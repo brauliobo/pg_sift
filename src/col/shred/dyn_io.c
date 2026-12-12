@@ -609,6 +609,18 @@ buf_read(const char *src, uint64 total, uint64 *pos, void *dst, uint64 n)
 	return true;
 }
 
+/* The next n bytes of src read into a new buffer, NULL when src ends before them */
+static void *
+buf_read_alloc(const char *src, uint64 total, uint64 *pos, uint64 n)
+{
+	void	   *dst = palloc(Max(n, 1));
+
+	if (buf_read(src, total, pos, dst, n))
+		return dst;
+	pfree(dst);
+	return NULL;
+}
+
 SiftDynPart *
 sift_dyn_deserialize(const void *buf, uint64 len)
 {
@@ -732,13 +744,10 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 				goto fail;
 			if (sc->dominant_tag == SIFT_DYN_BOOL && (hdr.flags & SIFT_DYN_WIRE_COMPACT_BOOL))
 			{
-				uint8	   *bv = palloc(Max(hdr.nrows, 1));
+				uint8	   *bv = buf_read_alloc(src, src_len, &pos, hdr.nrows);
 
-				if (!buf_read(src, src_len, &pos, bv, hdr.nrows))
-				{
-					pfree(bv);
+				if (bv == NULL)
 					goto fail;
-				}
 				sc->iv = palloc((Size) Max(hdr.nrows, 1) * sizeof(int64));
 				for (uint32 r = 0; r < hdr.nrows; r++)
 					sc->iv[r] = bv[r] != 0 ? 1 : 0;
@@ -746,13 +755,10 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 			}
 			else if (sc->dominant_tag == SIFT_DYN_INT64 && (ws.sc_flags & SIFT_DYN_SC_INT8))
 			{
-				int8	   *v8 = palloc(Max(hdr.nrows, 1));
+				int8	   *v8 = buf_read_alloc(src, src_len, &pos, hdr.nrows);
 
-				if (!buf_read(src, src_len, &pos, v8, hdr.nrows))
-				{
-					pfree(v8);
+				if (v8 == NULL)
 					goto fail;
-				}
 				sc->iv = palloc((Size) Max(hdr.nrows, 1) * sizeof(int64));
 				for (uint32 r = 0; r < hdr.nrows; r++)
 					sc->iv[r] = v8[r];
@@ -760,13 +766,10 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 			}
 			else if (sc->dominant_tag == SIFT_DYN_INT64 && (ws.sc_flags & SIFT_DYN_SC_INT32))
 			{
-				int32	   *v32 = palloc((Size) Max(hdr.nrows, 1) * sizeof(int32));
+				int32	   *v32 = buf_read_alloc(src, src_len, &pos, (uint64) hdr.nrows * sizeof(int32));
 
-				if (!buf_read(src, src_len, &pos, v32, (uint64) hdr.nrows * sizeof(int32)))
-				{
-					pfree(v32);
+				if (v32 == NULL)
 					goto fail;
-				}
 				sc->iv = palloc((Size) Max(hdr.nrows, 1) * sizeof(int64));
 				for (uint32 r = 0; r < hdr.nrows; r++)
 					sc->iv[r] = v32[r];
@@ -790,26 +793,20 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 				sc->slen = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint32));
 				if (ws.sc_flags & SIFT_DYN_SC_SOFF_U16)
 				{
-					uint16	   *o16 = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint16));
+					uint16	   *o16 = buf_read_alloc(src, src_len, &pos, (uint64) hdr.nrows * sizeof(uint16));
 
-					if (!buf_read(src, src_len, &pos, o16, (uint64) hdr.nrows * sizeof(uint16)))
-					{
-						pfree(o16);
+					if (o16 == NULL)
 						goto fail;
-					}
 					for (uint32 r = 0; r < hdr.nrows; r++)
 						sc->soff[r] = o16[r];
 					pfree(o16);
 				}
 				else if (ws.sc_flags & SIFT_DYN_SC_SOFF_U32)
 				{
-					uint32	   *o32 = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint32));
+					uint32	   *o32 = buf_read_alloc(src, src_len, &pos, (uint64) hdr.nrows * sizeof(uint32));
 
-					if (!buf_read(src, src_len, &pos, o32, (uint64) hdr.nrows * sizeof(uint32)))
-					{
-						pfree(o32);
+					if (o32 == NULL)
 						goto fail;
-					}
 					for (uint32 r = 0; r < hdr.nrows; r++)
 						sc->soff[r] = o32[r];
 					pfree(o32);
@@ -819,26 +816,20 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 
 				if (ws.sc_flags & SIFT_DYN_SC_SLEN_U8)
 				{
-					uint8	   *l8 = palloc(Max(hdr.nrows, 1));
+					uint8	   *l8 = buf_read_alloc(src, src_len, &pos, hdr.nrows);
 
-					if (!buf_read(src, src_len, &pos, l8, hdr.nrows))
-					{
-						pfree(l8);
+					if (l8 == NULL)
 						goto fail;
-					}
 					for (uint32 r = 0; r < hdr.nrows; r++)
 						sc->slen[r] = l8[r];
 					pfree(l8);
 				}
 				else if (ws.sc_flags & SIFT_DYN_SC_SLEN_U16)
 				{
-					uint16	   *l16 = palloc((Size) Max(hdr.nrows, 1) * sizeof(uint16));
+					uint16	   *l16 = buf_read_alloc(src, src_len, &pos, (uint64) hdr.nrows * sizeof(uint16));
 
-					if (!buf_read(src, src_len, &pos, l16, (uint64) hdr.nrows * sizeof(uint16)))
-					{
-						pfree(l16);
+					if (l16 == NULL)
 						goto fail;
-					}
 					for (uint32 r = 0; r < hdr.nrows; r++)
 						sc->slen[r] = l16[r];
 					pfree(l16);

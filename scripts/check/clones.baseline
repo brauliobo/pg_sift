@@ -399,7 +399,7 @@ src/col/shape.c	59
 src/col/shmstatus.c	16
 src/col/shred/avx2.c	12
 src/col/shred/avx512.c	30
-src/col/shred/dyn_io.c	151
+src/col/shred/dyn_io.c	120
 src/col/shred/kern.c	34
 src/col/shred/shred.c	18
 src/col/shred/spec.c	11
