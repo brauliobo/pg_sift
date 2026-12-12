@@ -25,7 +25,9 @@ node_start sg || bail "start failed"
 sql sg "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "extension failed"
 
 args=(--reps 5)
+partition_sizes=5
 if [[ $(knob SIFT_SCALING_GRID full quick) == quick ]]; then
+	partition_sizes=3
 	args+=(--quick --sizes arrival=1562,3125,6250 --sizes keyparts=6250,17500,50000
 		--sizes partitions=416,832,1664 --sizes pointkeys=1024,2048,4096 --sizes units=512,1024,2048)
 fi
@@ -37,8 +39,9 @@ grep ': psql:' "$(dir sg)/scaling.err" | cut -c1-300 | sed 's/^/# /' >&2	# a cas
 
 lines=$(grep '^SLOPE .* sift ' <<<"$out")
 n=$(grep -c . <<<"$lines")
-plan $((n + 5))
-check "the answers of the scan, of the point directory, of an IN list and of the point keys of an aggregate are the heap's (4 checks)" test "$(grep -c "^CHECK .* ok" <<<"$out")" == 4
+plan $((n + 6))
+check "the answers of the scan, of the point directory, of an IN list and of the point keys of an aggregate are the heap's (4 checks)" test "$(grep -Ec '^CHECK (units|pointkeys)@.* ok' <<<"$out")" == 4
+check "the 51-key request locks exactly 51 partitions at every size and returns the heap answer" test "$(grep -c '^CHECK partitions@.* ok' <<<"$out")" == "$partition_sizes"
 check "a slope that fails is measured again, and a growth every pass shows still fails (bench/scaling/test_retry.py)" python3 -B "$REPO/bench/scaling/test_retry.py"
 check "no check mismatched" test "$(grep -c '^CHECK .*MISMATCH' <<<"$out")" == 0
 check "no case failed to build or to measure" test "$(grep -c ',,,,,,,,ERROR' <<<"$out")" == 0

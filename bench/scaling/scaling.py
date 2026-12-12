@@ -111,14 +111,15 @@ def run_case(name, c, args, rows, sizes_override):
     failed = False
     sizes = sizes_override.get(name) or (c.sizes[:c.quick] if args.quick else c.sizes)
     for size in sizes:
-        if size == sizes[0] or c.per_size:
+        setup = size == sizes[0] or c.per_size
+        if setup:
             t0 = time.time()
             drop_schema(name)
             psql(f'create schema scal_{name};')
             psql(f'set search_path = scal_{name}, public; {c.setup(size if c.per_size else max(sizes))}')
             print(f'# {name}: built for {size if c.per_size else max(sizes)} {c.unit} in {time.time() - t0:.0f}s', file=sys.stderr, flush=True)
         psql(f'set search_path = scal_{name}, public; {c.at(size)}')
-        for n, chk in enumerate(c.check(size) if c.check and size == sizes[0] else []):
+        for n, chk in enumerate(c.check(size) if c.check and setup else []):
             res = {e: psql('\n'.join(f'set {x};' for x in COMMON + [f'search_path = scal_{name}, public'] + ENGINES[e]) + f'\n{chk}', check=False).strip() for e in ENGINES}
             # the same answer under both engines, and a boolean check says true ('t')
             same = len(set(res.values())) == 1 and 'ERR' not in res['sift'] and res['sift'] != 'f'

@@ -102,7 +102,7 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 		{sift_agg_first_value_distinct, PRICED, WINDOW | DISTINCT},
 		{sift_agg_key_push, KEYS, 0},
 		{sift_agg_pk_strip, ROWS, 0},
-		{sift_agg_scope_rewrite, SCOPE, 0},
+		{sift_agg_scope_rewrite, SCOPE, SUBLINK},
 		{sift_agg_distinct_semi_scope, PRICED, DISTINCT},
 	};
 	CteRewrites r = {.priced = union_collapsed || inlined > scope_keys, .rows = scope_keys > 0};
