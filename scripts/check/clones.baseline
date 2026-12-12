@@ -100,7 +100,6 @@ src/agg/topn/tourn.c	9
 src/agg/tseries_fast.c	22
 src/agg/two/disjoint.c	9
 src/agg/two/exec.c	9
-src/agg/two/fold.c	13
 src/agg/two/hash.c	22
 src/agg/unnest/cells.c	16
 src/agg/unnest/jsonb.c	10
@@ -115,7 +114,7 @@ src/agg/vk/run.c	34
 src/agg/vk/tab.c	8
 src/agg/win/frame.c	27
 src/agg/win/func.c	8
-src/agg/win/par.c	31
+src/agg/win/par.c	18
 src/agg/win/partsort.c	18
 src/agg/win/rolling.h	8
 src/agg/win/window.c	8

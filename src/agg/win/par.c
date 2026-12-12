@@ -111,24 +111,6 @@ sift_win_regroup_type_ok(SiftVecType t)
 		t == SVEC_STRVIEW || t == SVEC_BOOL || t == SVEC_DATUM;
 }
 
-static size_t
-elem_size(SiftVecType t)
-{
-	switch (t)
-	{
-		case SVEC_BOOL:
-			return sizeof(uint8);
-		case SVEC_I32:
-			return sizeof(int32);
-		case SVEC_NUM128:
-			return sizeof(SiftI128);
-		case SVEC_STRVIEW:
-			return sizeof(SiftStrView);
-		default:
-			return sizeof(int64);
-	}
-}
-
 static inline void
 copy_elem(char *dst, uint32 di, const char *src, uint32 si, size_t esz)
 {
@@ -148,7 +130,7 @@ row_bytes_of(const SiftVecType *type, int ncols)
 	uint64		b = sizeof(uint64) + 2 * sizeof(uint32);
 
 	for (int c = 0; c < ncols; c++)
-		b += elem_size(type[c]) + 1 + (type[c] == SVEC_STRVIEW || type[c] == SVEC_DATUM ? 32 : 0);
+		b += sift_vec_cell_size(type[c]) + 1 + (type[c] == SVEC_STRVIEW || type[c] == SVEC_DATUM ? 32 : 0);
 	return b;
 }
 
@@ -869,7 +851,7 @@ regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec
 	for (int c = 0; c < spec->ncols; c++)
 	{
 		SIFT_INVARIANT(sift_win_regroup_type_ok(spec->type[c]), "window: a column of a type the partition regroup does not hold");
-		g->esz[c] = elem_size(spec->type[c]);
+		g->esz[c] = sift_vec_cell_size(spec->type[c]);
 		if (spec->type[c] == SVEC_DATUM && OidIsValid(spec->typid[c]))
 			get_typlenbyval(getBaseType(spec->typid[c]), &g->typlen[c], &g->typbyval[c]);
 		g->obuf[c] = MemoryContextAllocAligned(cx, g->esz[c] * SIFT_VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
