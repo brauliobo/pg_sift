@@ -30,6 +30,9 @@ typedef struct SiftDictsEntry
 
 StaticAssertDecl(sizeof(SiftDictsEntry) == 24, "SiftDictsEntry must be 24 bytes");
 
+/* The strings of one dictionary of a part, SIFT_DICTS_CHUNK to a list of the codec, appended to sec (SEC_DICTS); the entry of it */
+extern SiftDictsEntry sift_part_put_str_dict(SiftPartBuf *sec, int c, const SiftDictEnc *d, const SiftCcPolicy *pol);
+
 struct SiftFsst;
 
 /* What the columns of a part are coded by besides their own dictionaries (part_codecs.c): per column a table of symbols or a zstd dictionary, with the bytes SEC_DICTS keeps; its memory context frees the zstd handles */

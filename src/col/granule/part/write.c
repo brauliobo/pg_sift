@@ -201,9 +201,8 @@ part_dict_encs(const SiftRows *rows)
 	return dicts;
 }
 
-/* The strings of one dictionary of the part, SIFT_DICTS_CHUNK to a list of the codec, appended to sec; the entry of it */
-static SiftDictsEntry
-put_str_dict(SiftPartBuf *sec, int c, const SiftDictEnc *d, const SiftCcPolicy *pol)
+SiftDictsEntry
+sift_part_put_str_dict(SiftPartBuf *sec, int c, const SiftDictEnc *d, const SiftCcPolicy *pol)
 {
 	SiftDictsEntry ent = {.col = c,.nchunks = SIFT_DICT_PACK_NC(SIFT_DICT_KIND_STR, (d->n + SIFT_DICTS_CHUNK - 1) / SIFT_DICTS_CHUNK),.n = d->n,.off = sec->len};
 
@@ -263,7 +262,7 @@ put_dicts(const SiftRows *rows, SiftCompressTier tier, SiftDictEnc **dicts, cons
 	for (int c = 0; c < rows->ncols; c++)
 	{
 		if (dicts != NULL && dicts[c] != NULL)
-			ent[k++] = put_str_dict(sec, c, dicts[c], &pol);
+			ent[k++] = sift_part_put_str_dict(sec, c, dicts[c], &pol);
 		else if (pc->raw[c] != NULL)
 		{
 			SiftDictKind kind = pc->cdict[c] != NULL ? SIFT_DICT_KIND_ZSTD : SIFT_DICT_KIND_FSST;

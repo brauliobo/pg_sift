@@ -109,6 +109,20 @@ sift_tid_hash_restore_offsets(uint32 *start, uint32 nb)
 
 extern char *sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int ng, bool rpack, uint64 *len);
 
+/* The section of a part whose addresses come granule after granule in the order of the rows (compaction, a join of parts): begin, add the addresses of each granule, end with the
+ * directory of the granules. The bucket and the tag of each row are kept, so the addresses are read once */
+typedef struct SiftTidHashBuild
+{
+	SiftTidHashHdr *hdr;
+	uint32	   *bkt;
+	uint16	   *fp;
+	uint64		pos;
+} SiftTidHashBuild;
+
+extern void sift_tid_hash_build_begin(SiftTidHashBuild *b, uint64 nrows, uint32 ng, uint64 *len);
+extern void sift_tid_hash_build_add(SiftTidHashBuild *b, const uint64 *tids, uint32 n);
+extern char *sift_tid_hash_build_end(SiftTidHashBuild *b, const SiftGranuleDesc *dir, uint32 ng);
+
 /* The rows of the part that may hold the address, ascending: *hits is a palloc'd array of them (n), from the two pages of the section the address names. A version 2 section names the rows whose tag is the address's; a version 1 section names the granules of a bucket (no row) */
 /* The bytes of one entry of a directory of that version */
 extern uint64 sift_tid_hash_slot_bytes(uint16 version);

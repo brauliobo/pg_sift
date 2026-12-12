@@ -89,6 +89,60 @@ sift_tid_hash_build(const SiftRows *rows, uint16 level, const int *gstart, int n
 	return (char *) hdr;
 }
 
+void
+sift_tid_hash_build_begin(SiftTidHashBuild *b, uint64 nrows, uint32 ng, uint64 *len)
+{
+	b->hdr = sift_tid_hash_alloc(nrows, ng, false, len);
+	/* check-memory: allow single-pass bucket/fp staging for one output part */
+	b->bkt = MemoryContextAllocHuge(CurrentMemoryContext, Max(nrows, 1) * sizeof(uint32));
+	/* check-memory: allow single-pass bucket/fp staging for one output part */
+	b->fp = MemoryContextAllocHuge(CurrentMemoryContext, Max(nrows, 1) * sizeof(uint16));
+	b->pos = 0;
+}
+
+void
+sift_tid_hash_build_add(SiftTidHashBuild *b, const uint64 *tids, uint32 n)
+{
+	uint32	   *start = (uint32 *) (b->hdr + 1);
+
+	for (uint32 r = 0; r < n; r++, b->pos++)
+	{
+		b->bkt[b->pos] = sift_tid_hash_bucket(tids[r], b->hdr->log2_buckets);
+		b->fp[b->pos] = sift_tid_hash_fp(tids[r]);
+		start[b->bkt[b->pos] + 1]++;
+	}
+}
+
+char *
+sift_tid_hash_build_end(SiftTidHashBuild *b, const SiftGranuleDesc *dir, uint32 ng)
+{
+	uint32		nb = UINT32_C(1) << b->hdr->log2_buckets;
+	uint32	   *start = (uint32 *) (b->hdr + 1);
+
+	for (uint32 k = 0; k < nb; k++)
+		start[k + 1] += start[k];
+	if (b->hdr->version == SIFT_TID_HASH_VER_V3)
+	{
+		SiftTidHashSlotV3 *slots = (SiftTidHashSlotV3 *) (start + nb + 1);
+
+		for (uint32 g = 0; g < ng; g++)
+			for (uint64 p = dir[g].row_base; p < dir[g].row_base + dir[g].nrows; p++)
+				slots[start[b->bkt[p]]++] = (SiftTidHashSlotV3) {(uint32) p, g, b->fp[p], 0};
+	}
+	else
+	{
+		SiftTidHashSlotV2 *slots = (SiftTidHashSlotV2 *) (start + nb + 1);
+
+		for (uint32 g = 0; g < ng; g++)
+			for (uint64 p = dir[g].row_base; p < dir[g].row_base + dir[g].nrows; p++)
+				slots[start[b->bkt[p]]++] = (SiftTidHashSlotV2) {(uint32) p, b->fp[p], (uint16) g};
+	}
+	pfree(b->bkt);
+	pfree(b->fp);
+	sift_tid_hash_restore_offsets(start, nb);
+	return (char *) b->hdr;
+}
+
 uint64
 sift_tid_hash_slot_bytes(uint16 version)
 {

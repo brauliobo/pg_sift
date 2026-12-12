@@ -100,21 +100,13 @@ any_tid_hash(SiftPart *const *src, int n)
 	return false;
 }
 
-/* The directory of the joined part built in a single pass over the _tid granules: row buckets and fingerprints are buffered once so _tid is never read twice */
+/* The directory of the joined part, the _tid granules read once */
 static char *
 join_tid_hash(Relation rel, SiftPart *const *src, int n, const uint32 *first, const SiftGranuleDesc *dir, uint32 ng, uint64 nrows, uint64 *len)
 {
-	SiftTidHashHdr *hdr = sift_tid_hash_alloc(nrows, ng, false, len);
-	uint32		nb = UINT32_C(1) << hdr->log2_buckets;
-	uint32		log2_buckets = hdr->log2_buckets;
-	uint32	   *start = (uint32 *) (hdr + 1);
-	const bool	v3 = hdr->version == SIFT_TID_HASH_VER_V3;
-	/* check-memory: allow single-pass bucket/fp staging for one joined part */
-	uint32	   *row_bkts = MemoryContextAllocHuge(CurrentMemoryContext, Max(nrows, 1) * sizeof(uint32));
-	/* check-memory: allow single-pass bucket/fp staging for one joined part */
-	uint16	   *row_fps = MemoryContextAllocHuge(CurrentMemoryContext, Max(nrows, 1) * sizeof(uint16));
-	uint64		pos = 0;
+	SiftTidHashBuild b;
 
+	sift_tid_hash_build_begin(&b, nrows, ng, len);
 	for (int i = 0; i < n; i++)
 	{
 		SiftGranuleDesc *pdir = sift_part_granule_dir(rel, src[i]);
@@ -122,61 +114,13 @@ join_tid_hash(Relation rel, SiftPart *const *src, int n, const uint32 *first, co
 		for (uint32 g = 0; g < src[i]->hdr.ngranules; g++)
 		{
 			uint64	   *tids = sift_part_read_tids(rel, src[i], pdir, g);
-			uint32		gr_rows = dir[first[i] + g].nrows;
 
-			for (uint32 r = 0; r < gr_rows; r++)
-			{
-				uint32		bkt = sift_tid_hash_bucket(tids[r], log2_buckets);
-
-				row_bkts[pos] = bkt;
-				row_fps[pos] = sift_tid_hash_fp(tids[r]);
-				start[bkt + 1]++;
-				pos++;
-			}
+			sift_tid_hash_build_add(&b, tids, dir[first[i] + g].nrows);
 			pfree(tids);
 		}
 		pfree(pdir);
 	}
-	for (uint32 k = 0; k < nb; k++)
-		start[k + 1] += start[k];
-	if (v3)
-	{
-		SiftTidHashSlotV3 *slots3 = (SiftTidHashSlotV3 *) (start + nb + 1);
-
-		for (uint32 g = 0; g < ng; g++)
-		{
-			uint64		base = dir[g].row_base;
-
-			for (uint32 r = 0; r < dir[g].nrows; r++)
-			{
-				uint64		p = base + r;
-				uint32		idx = start[row_bkts[p]]++;
-
-				slots3[idx] = (SiftTidHashSlotV3) {(uint32) p, g, row_fps[p], 0};
-			}
-		}
-	}
-	else
-	{
-		SiftTidHashSlotV2 *slots2 = (SiftTidHashSlotV2 *) (start + nb + 1);
-
-		for (uint32 g = 0; g < ng; g++)
-		{
-			uint64		base = dir[g].row_base;
-
-			for (uint32 r = 0; r < dir[g].nrows; r++)
-			{
-				uint64		p = base + r;
-				uint32		idx = start[row_bkts[p]]++;
-
-				slots2[idx] = (SiftTidHashSlotV2) {(uint32) p, row_fps[p], (uint16) g};
-			}
-		}
-	}
-	pfree(row_bkts);
-	pfree(row_fps);
-	sift_tid_hash_restore_offsets(start, nb);
-	return (char *) hdr;
+	return sift_tid_hash_build_end(&b, dir, ng);
 }
 
 /* The granules of the parts as the one section they become: asked for a range of its bytes, it reads the granule that holds it from its part (one at a time) and the padding between the granules is zero */
