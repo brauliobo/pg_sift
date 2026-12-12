@@ -44,3 +44,4 @@ agg/distinct/radix
 table/f2/vacuum_resident
 col/f2/scope_am_refresh
 col/f2/connect_parent
+maint/merge_stream
