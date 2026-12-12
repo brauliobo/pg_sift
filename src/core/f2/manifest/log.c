@@ -461,7 +461,6 @@ sift_source_close(SiftSourceCursor *cursor)
 	if (cursor->image != NULL)
 		pfree(cursor->image);
 	cursor->image = NULL;
-	cursor->offset = 0;
 }
 
 static Page
@@ -477,11 +476,31 @@ source_page(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, 
 	return p;
 }
 
+static SiftSourceDelta
+source_delta(BlockNumber blk, uint64 gen, const SiftPartListDeltaHdr *dh)
+{
+	const uint64 *drops = (const uint64 *) (dh + 1);
+	const SiftPartDesc *updates = (const SiftPartDesc *) (drops + dh->ndrop) + dh->nadd;
+	SiftSourceDelta d = {.block = blk,.gen = gen,.low = UINT64_MAX,.drops = dh->ndrop,.updates = dh->nupdate,.adds = dh->nadd};
+
+	for (int i = 0; i < dh->ndrop + dh->nupdate; i++)
+	{
+		const uint64 key = i < dh->ndrop ? drops[i] : updates[i - dh->ndrop].part_gen;
+
+		d.low = Min(d.low, key);
+		d.high = Max(d.high, key);
+	}
+	return d;
+}
+
 /* Apply newer edits to a checkpoint window or to the additions from one delta, oldest edit first. */
 static void
 source_edit(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, int at, SiftSourcePage *page)
 {
 	SiftSourceDelta *edit = &c->deltas[at];
+
+	/* Resume a partial page at its offset. Replay and decoding share one page of scratch. */
+	sift_source_close(c);
 	Page p = source_page(rel, entry, c, edit->block, edit->gen);
 	const SiftPartListDeltaHdr *dh = delta_hdr(rel, PLIST(p), p);
 	const uint64 *drops = (const uint64 *) (dh + 1);
@@ -525,11 +544,18 @@ sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor
 		const char *data;
 		Size stride;
 		uint32 count;
+		uint64 low = UINT64_MAX;
+		uint64 high = 0;
 
 		CHECK_FOR_INTERRUPTS();
+		if (!checkpoint && c->deltas[newer].adds == 0)
+		{
+			c->add--;
+			continue;
+		}
 		if (c->image == NULL)
 		{
-			if (checkpoint)
+			if (checkpoint && c->offset == 0)
 			{
 				c->chain.rel = rel;
 				sift_walk_step(&c->chain, blk);
@@ -545,7 +571,7 @@ sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor
 			{
 				if (c->checkpoint || c->depth == lengthof(c->deltas))
 					SIFT_CORRUPT(rel, "Block %u has an invalid delta chain.", blk);
-				c->deltas[c->depth++] = (SiftSourceDelta) {blk, gen, dh->ndrop, dh->nupdate};
+				c->deltas[c->depth++] = source_delta(blk, gen, dh);
 				c->add = c->depth;
 				c->next = l->next_blk;
 				c->gen = dh->prev_gen;
@@ -571,6 +597,8 @@ sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor
 		{
 			page->parts[i] = (SiftPartDesc) {0};
 			memcpy(&page->parts[i], data + c->offset++ * stride, stride);
+			low = Min(low, page->parts[i].part_gen);
+			high = Max(high, page->parts[i].part_gen);
 		}
 		if (c->offset == count)
 		{
@@ -578,11 +606,16 @@ sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor
 				c->next = l->next_blk;
 			else
 				c->add--;
+			c->offset = 0;
 			sift_source_close(c);
 		}
 		for (int i = newer - 1; i >= 0 && page->n; i--)
-			if (c->deltas[i].drops || c->deltas[i].updates)
+		{
+			const SiftSourceDelta *edit = &c->deltas[i];
+
+			if ((edit->drops || edit->updates) && low <= edit->high && edit->low <= high)
 				source_edit(rel, entry, c, i, page);
+		}
 		if (page->n > 0)
 		{
 			if (page->n > entry->nparts - c->ordinal)

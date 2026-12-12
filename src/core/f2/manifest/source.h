@@ -6,10 +6,13 @@
 
 typedef struct SiftSourceDelta
 {
-	BlockNumber block;
 	uint64		gen;
+	uint64		low;
+	uint64		high;
+	BlockNumber block;
 	uint16		drops;
 	uint16		updates;
+	uint16		adds;
 } SiftSourceDelta;
 
 typedef struct SiftSourceCursor
