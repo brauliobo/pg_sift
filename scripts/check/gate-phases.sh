@@ -2,10 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 registry=src/core/test_phase.h
-waits=$(git grep --untracked -hoE '^#define[[:space:]]+[A-Za-z_][A-Za-z0-9_]*\([a-z_]+\)[[:space:]]+sift_test_phase_wait\(' -- src |
+waits=$(git grep --untracked -hoE '^#define[[:space:]]+[A-Za-z_][A-Za-z0-9_]*\([a-z_]+\)[[:space:]].*sift_test_phase_wait\(' -- src |
 	sed -E 's/^#define[[:space:]]+([A-Za-z0-9_]+)\(.*/\1/' | sort -u | paste -sd'|' -)
 calls=$(git grep --untracked -nE "(^|[^A-Za-z0-9_])(sift_test_phase_wait|${waits})\(" -- 'src/*.c' 'src/*.h' |
 	grep -vE '^[^:]+:[0-9]+:[[:space:]]*#define' || true)
+bad=0
 awk -v registry="$registry" '
 	FILENAME == registry && $1 == "#define" && $2 ~ /^SIFT_(F2_GATE|TEST_PHASE)_/ {
 		if ($3 in id) {
@@ -40,4 +41,15 @@ awk -v registry="$registry" '
 		}
 	}
 	END { exit bad }
-' waits="sift_test_phase_wait|$waits" "$registry" - <<<"$calls"
+' waits="sift_test_phase_wait|$waits" "$registry" - <<<"$calls" || bad=1
+names=$(sed -nE 's/^#define[[:space:]]+(SIFT_(F2_GATE|TEST_PHASE)_[A-Za-z0-9_]+)[[:space:]].*/\1/p' "$registry" | paste -sd'|' -)
+if git grep --untracked -nE "^[[:space:]]*#[[:space:]]*define[[:space:]]+($names)([^A-Za-z0-9_]|$)" -- src ":!$registry" |
+	sed -E 's/^([^:]+:[0-9]+):[[:space:]]*#[[:space:]]*define[[:space:]]+([A-Za-z0-9_]+).*/\1: define \2 only in the registry src\/core\/test_phase.h/' | grep .; then
+	bad=1
+fi
+if git grep --untracked -nE 'sift_test_phase_gate[[:space:]]*[-+]|[-+][[:space:]]*sift_test_phase_gate' -- 'src/*.c' 'src/*.h' |
+	grep -vE '^src/bm25/build/test\.c:[0-9]+:[[:space:]]*sift_test_hold\(sift_test_phase_gate \+ phase\);$' |
+	sed -E 's/^([^:]+:[0-9]+):.*/\1: wait with sift_test_phase_wait() on a registry name, not on an offset of sift.test_phase_gate/' | grep .; then
+	bad=1
+fi
+exit "$bad"
