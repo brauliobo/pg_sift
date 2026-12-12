@@ -140,6 +140,7 @@ CHECKS+=(
 	'ring-counter	scripts/check/ring-counter.sh --selftest && scripts/check/ring-counter.sh'
 	'capacity	scripts/check/capacity.sh --selftest && scripts/check/capacity.sh'
 	'complexity	scripts/check/complexity.sh --selftest && scripts/check/complexity.sh'
+	'clones		python3 -I scripts/check/clones.py --selftest && python3 -I scripts/check/clones.py'
 	'no-pattern-kill	! git grep -nE "\\b(pkil[l]|killal[l])\\b" -- scripts test bench packaging .github Makefile ":!scripts/test/land.sh"'
 	'compat-calls	scripts/check/compat-calls.sh && scripts/check/compat-calls.sh --selftest'
 	'package-text	scripts/check/package-text.sh --selftest && scripts/check/package-text.sh'
