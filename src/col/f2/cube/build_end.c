@@ -540,9 +540,8 @@ uint64
 sift_sbld_stream_room(SiftScopeBuild *b)
 {
 	const Size	used = sift_mem_used(&b->mem);
-	const Size	room = b->budget + MemoryContextMemAllocated(b->acc_cx, true);
 
-	return Max((room - Min(used, room)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
+	return Max((b->budget - Min(used, b->budget)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
 }
 
 /* The next key to lay out and its nodes: of the runs when raw is not NULL, else of the run in hand, whose nodes are in its order from *n */
