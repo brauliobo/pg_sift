@@ -120,13 +120,35 @@ areas_owners() {
 	done
 	return 0
 }
+areas_replay() {
+	local path job phase selector failed=0
+	local -A selections=()
+	while IFS=$'\t' read -r path job phase; do
+		if [[ ! -f $path ]]; then
+			echo "$phase: restore $path or update the phase declaration" >&2
+			failed=1
+			continue
+		fi
+		for selector in areas_regex areas_fast_regex; do
+			if [[ -z ${selections[$selector:$path]:-} ]]; then
+				selections[$selector:$path]=$("$selector" "$path") || return
+			fi
+			if ! areas_match "$job" "${selections[$selector:$path]}"; then
+				echo "$phase: $selector misses $job for $path: route the owner to its fixture in areas.tsv" >&2
+				failed=1
+			fi
+		done
+	done
+	return "$failed"
+}
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
 	set -uo pipefail
 	areas_load "$2"
 	mode=$1; shift 2
 	case $mode in
+		--replay) areas_replay ;;
 		--owners) areas_owners "$@" ;;
 		--regex) areas_regex "$@" ;;
-		*) echo 'areas: expected --owners or --regex' >&2; exit 2 ;;
+		*) echo 'areas: expected --owners, --replay or --regex' >&2; exit 2 ;;
 	esac
 fi

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The production viability gate: what an operation holds, writes to pgsql_tmp and costs against the rows of its table, at 1x, 2x and 4x (test/t/agg/viability_gate.sh).
 
-27 cases across the four lifecycle classes (A creations, B writes, C maintenance, D reads, E error and cancel cleanup), each measured in fresh backends on tables of N, 2N and 4N rows
+The fixed-cardinality grouped case uses 1x, 4x and 16x inputs. It checks the aggregate and its context separately on every run.
+
+27 legacy cases across the four lifecycle classes (A creations, B writes, C maintenance, D reads, E error and cancel cleanup), each measured in fresh backends on tables of N, 2N and 4N rows
 (N = 32,768: whole granules of 8,192 rows, so no size is cut by a granule boundary). The tables are built with maintenance_work_mem 64 MB and the operation runs at 1 to 4 MB: a part
 built at the large budget holds several times the memory the operation may use, which is what a VACUUM of a 50 GB table finds. Reads are measured twice and the lower peak is kept.
 With P the peak anonymous memory the backend sampled itself (sift._test_rss_peak_*), X the bytes the memory scopes of sift counted (sift._test_mem_highwater, 0 when a path has no scope),
@@ -22,7 +24,7 @@ An operation that fails keeps what it measured up to the failure, a crash of a b
 """
 from __future__ import annotations
 
-import argparse, collections, concurrent.futures, os, re, shutil, subprocess, sys, tempfile, threading, time
+import argparse, collections, concurrent.futures, json, os, re, runpy, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -152,6 +154,8 @@ CASES = [
     Case("maint_autovacuum_isolation", "C", 2, "zero", 12, (), kind="av"),
     Case("maint_disk_amp_3cycles", "C", 2, "zero", 12, (), kind="disk", settings=Z1),
     read("read_f2_tbl_scan_wide", "select count(*), sum(length(txt)), sum(length(payload)), sum(length(doc->>'msg')) from read_tbl_{s}", "txt", "zero", fixtures=("table",)),
+    Case("read_agg_group_fixed_int", "D", 8, "zero", 0,
+         ("select k, count(*) as c, sum(v) as total from facts group by k",), kind="bounds"),
     read("read_agg_group_unique_int", "select k_hi, count(*), sum(amount) from read_col_{s} group by 1", "k_hi, amount"),
     read("read_agg_group_unique_text", "select txt, count(*), sum(amount) from read_col_{s} group by 1", "txt, amount"),
     read("read_agg_gen_agg_highcard", "select k_hi, string_agg(cat, ','), percentile_cont(0.5) within group (order by amount) from read_col_{s} group by 1", "k_hi, cat, amount"),
@@ -480,6 +484,77 @@ def attempt(env, ctl, c, s, n, dump, pm):
     return t, ok
 
 
+def run_group(c, env):
+    root = Path(__file__).resolve().parents[2]
+    extract = runpy.run_path(str(root / "test/perf_f2/run.py"))["extract_explain"]
+    check = runpy.run_path(str(root / "scripts/mem/slope.py"))["fixed_window"]
+    sizes = [1024, 4096, 16384]
+    windows = {"cold": ([], []), "warm": ([], [])}
+    query, = c.ops
+    measure = """
+select count(*) from sift._test_mem_highwater(true);
+explain (analyze, verbose, timing off, buffers, wal, costs off, format json) create temp table {name} as {query};
+select json_agg(json_build_array(peak,budget,begins,checks)) from sift._test_mem_highwater(true) where scope='agg_group';
+select sift._test_mem_admitted();
+\\echo END_TRIAL
+"""
+    oracle = """
+select count(*), sum(c), (select count(*) from ((table {name} except all table expected)
+    union all (table expected except all table {name})) d) from {name};
+"""
+    for n in sizes:
+        sql = BUILD + c.settings + f"""
+set jit=off;
+set work_mem='{c.budget_mb // 2}MB';
+set hash_mem_multiplier=2;
+set max_parallel_workers_per_gather=0;
+set sift.test_limits='f2_granule_rows=64';
+create table facts as select i id, i % 257 k, i % 17 v from generate_series(1,{n}) i;
+create index facts_col on facts using sift_col(id,k,v);
+vacuum (freeze, analyze) facts;
+select sum(rows), sum(granules) from sift.parts('facts_col') where level > 0;
+set sift.agg_force=on;
+{''.join(measure.format(name=name, query=query) for name in windows)}
+set sift.enable_agg=off;
+set sift.enable_scan=off;
+create temp table expected as {query};
+{''.join(oracle.format(name=name) for name in windows)}
+drop table facts;
+"""
+        out = subprocess.run(["psql", "-XqAt", "-v", "ON_ERROR_STOP=1"], input=sql, text=True, env=env,
+                             capture_output=True)
+        if out.returncode:
+            raise RuntimeError(out.stderr)
+        actual, results = out.stdout.split("\n", 1)
+        *trials, answers = results.split("END_TRIAL\n")
+        if actual != f"{n}|{n // 64}" or len(trials) != len(windows) or answers.splitlines() != [f"257|{n}|0"] * len(windows):
+            raise ValueError(f"{c.name}: verify granule counts and match both trials against native groups at {n}")
+        for (name, (peaks, scopes)), trial in zip(windows.items(), trials):
+            lines = trial.splitlines()
+            doc, = json.loads("\n".join(lines[1:-2]))
+            plan = extract(doc)
+            if plan["errors"] or plan["providers"] != ["Sift Aggregate"] or plan["workers"] or doc["Plan"]["Strategy"] != "Hashed":
+                raise ValueError(f"{c.name} {name}: exercise serial hashed Sift Aggregate: {plan}")
+            if plan["grans_scanned"] != n // 64 or doc["Plan"]["Actual Rows"] != 257:
+                raise ValueError(f"{c.name} {name}: scan every 64-row granule once and emit 257 groups at {n}")
+            if lines[-1] != "0" or any(plan[k] != 0 for k in ("spills", "spill_bytes", "temp_read", "temp_written")):
+                raise ValueError(f"{c.name} {name}: release all grants and keep the fixed window spill-free at {n}")
+            marks = json.loads(lines[-2])
+            if not marks or len(marks) != 1:
+                raise ValueError(f"{c.name} {name}: measure one agg_group owner at {n}")
+            peak, budget, begins, checks = marks[0]
+            if budget != c.budget_mb * MIB or begins != 1 or checks < 1 or peak <= 0:
+                raise ValueError(f"{c.name} {name}: measure the complete hash budget at {n}")
+            peaks.append((plan["peak_mem"], plan["grans_scanned"]))
+            scopes.append((peak, plan["grans_scanned"]))
+    for name, (peaks, scopes) in windows.items():
+        check(f"{c.name} {name} hash", sizes, [peaks], c.budget_mb * MIB)
+        check(f"{c.name} {name} agg_group", sizes, [scopes], c.budget_mb * MIB)
+        print(f"GATE_BOUNDS {c.name} {name} rows={sizes} granules={[n for _, n in peaks]} "
+              f"hash_bytes={[b for b, _ in peaks]} context_bytes={[b for b, _ in scopes]}", flush=True)
+    return Result(c, [], [], dict(tmp="0 B"))
+
+
 def run_scale(env, ctl, c, ns, dump, pm, skip_rss):
     trials, post_ok = [], True
     for (s, _), n in zip(SCALES, ns):
@@ -643,7 +718,9 @@ def run_case(c, lane, args, ns, dump_dir, pm, prior=None):
     t0 = time.monotonic()
     dump = f"{dump_dir}/copy-{os.getpid()}.bin" if COPY_FROM in c.ops else ""
     try:
-        if c.kind == "av":
+        if c.kind == "bounds":
+            r = run_group(c, env)
+        elif c.kind == "av":
             if not args.av_port:
                 raise RuntimeError("needs --av-host, --av-port and --av-log of the node with autovacuum_work_mem 2MB")
             r = run_av(env_of(args.av_host, args.av_port), c, ns, args.av_log)
@@ -669,7 +746,10 @@ def run(args):
     if not os.path.exists("/proc/self/status"):
         print("SKIP needs /proc")
         return 0
-    cases, dump_dir = rows_of(args.only), args.dir or tempfile.mkdtemp(prefix="prod-gate-", dir=os.environ.get("SIFT_TMP"))
+    cases = rows_of(args.only)
+    if not cases:
+        raise ValueError(f"no gate cases matched {args.only}")
+    dump_dir = args.dir or tempfile.mkdtemp(prefix="prod-gate-", dir=os.environ.get("SIFT_TMP"))
     admin = Ctl(env)
     pm = postmaster(admin)
     concurrent_cases = [c for c in cases if c.kind != "disk"]
@@ -681,8 +761,9 @@ def run(args):
     # Copy the shared fixtures before building the fixtures each lane reads.
     script(env, f"create database {dbs[0]};")
     script(envs[0], "create extension pg_sift; create extension pg_sift_test;")
-    with concurrent.futures.ThreadPoolExecutor(len(SCALES)) as ex:
-        list(ex.map(lambda x: script(envs[0], BUILD + fill(FIXTURES, x[0][0], x[1])), zip(SCALES, ns)))
+    if any(c.kind != "bounds" for c in cases):
+        with concurrent.futures.ThreadPoolExecutor(len(SCALES)) as ex:
+            list(ex.map(lambda x: script(envs[0], BUILD + fill(FIXTURES, x[0][0], x[1])), zip(SCALES, ns)))
     for db in dbs[1:]:
         script(env, f"create database {db} template {dbs[0]} strategy file_copy;")
     with concurrent.futures.ThreadPoolExecutor(len(SCALES)) as ex:
@@ -763,10 +844,10 @@ def selftest():
     assert cells_of(r) == ["x", "5.0MB (ex:2.0MB)", "5.0MB (ex:2.0MB)", "5.2MB (ex:2.0MB)", "1.03", "0.0", "1.0", "0 B", "-", "4.20", "PASS"], cells_of(r)
     assert cells_of(r._replace(fails=["cap=9.0MB>8.0MB"]))[-1] == "FAIL [cap=9.0MB>8.0MB]"
     names = [x.name for x in CASES]
-    assert len(names) == len(set(names)) == 27, len(names)
-    assert collections.Counter(x.cls for x in CASES) == {"A": 6, "B": 4, "C": 8, "D": 8, "E": 1}
-    assert all(x.temp in ("zero", "cap") and x.kind in ("scale", "av", "disk", "cleanup") for x in CASES)
-    assert all(bool(x.ops) == (x.kind == "scale") for x in CASES), "a case measured at three sizes has operations, the others run their own"
+    assert len(names) == len(set(names)) == 28, len(names)
+    assert collections.Counter(x.cls for x in CASES) == {"A": 6, "B": 4, "C": 8, "D": 9, "E": 1}
+    assert all(x.temp in ("zero", "cap") and x.kind in ("scale", "av", "disk", "cleanup", "bounds") for x in CASES)
+    assert all(bool(x.ops) == (x.kind in ("scale", "bounds")) for x in CASES), "a case measured at three sizes has operations, the others run their own"
     assert fill("{s} {n} {dump}", "2x", 5, "/d") == "2x 5 /d" and fill("'{k}'", "1x", 1) == "'{k}'"
     assert updates(32768).count("\n") == 99
     print("prod-viability-gate selftest: ok")

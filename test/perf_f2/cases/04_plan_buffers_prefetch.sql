@@ -1,7 +1,7 @@
 -- Family 4: Planning Buffers & Prefetch / Async Read Batches (5 cases)
 
 -- name: 22_plan_cold_warm_summary
-SELECT count(*) AS n, sum(f.amount) AS total_amount, avg(f.score) AS avg_score
+SELECT count(*) AS n, sum(f.amount) AS total_amount, round(avg(f.score)::numeric, 10) AS avg_score
 FROM facts f
 JOIN entity_groups eg ON eg.entity_id = f.entity_id
 WHERE eg.group_id = 3 AND eg.deleted_at IS NULL

@@ -23,6 +23,10 @@ the ceiling is the largest of three runs plus 15 percent and there is no floor. 
   scripts/mem/slope.py determinism [--rows N] --only RE                        the cases run forward, forward again and in reverse, each size measured once: no slope of the memory scopes of sift (exact bytes, not sampled) differs by more than max(2 B/row, 15%)
   scripts/mem/slope.py compare FILE FILE                                       the SLOPE lines of two runs, the same rule
   scripts/mem/slope.py selftest
+  scripts/mem/slope.py replay FILE
+
+Replay consumes a JSON array of trials: case, planned, launched, budget_bytes, expected (sum IDs to checkpoint totals),
+maximum (gauge IDs to independently computed capacities) and snapshots (two or more live row sets from sift.resource_usage() and the last summary, restricted to the phase's declared resources).
 
 A plain UPDATE or DELETE of {m} on the `sampled` basis (reported as `net_trigger`) is gated on what sift adds to PostgreSQL: the heap queues an AFTER ROW trigger event for every row it changes (16 B/row an UPDATE,
 12 B/row a DELETE) before any index reads it. The same statement runs on a heap copy {c} with a no-op row trigger and no sift index (CONTROL_SETUP), and the case passes when its slope less that control slope is
@@ -35,7 +39,8 @@ TSV columns: NAME KIND CEILING BASIS STATUS SETUP OPERATION [WARM] [REASON] [MIN
 PGUSER, PGDATABASE like psql, MEM_SLOPE_MWM (maintenance_work_mem, 1MB), MEM_SLOPE_RUNS (1), MEM_SLOPE_SHARD (I/N) and MEM_SLOPE_TSV (another table of cases); needs Linux (/proc) and an installed pg_sift and
 pg_sift_test. Kind `leak` repeats a statement in one backend and asserts that the memory its contexts hold (pg_backend_memory_contexts) does not follow the number of statements.
 """
-import concurrent.futures, contextlib, io, math, os, re, subprocess, sys, time
+from pathlib import Path
+import concurrent.futures, contextlib, io, json, math, os, re, subprocess, sys, time
 from typing import NamedTuple
 
 CLEAN = 12                 # bytes a row: the noise of a 150,000-row difference is 1.8 MB
@@ -247,6 +252,25 @@ def parse_shard(spec):
     return i, n
 
 
+def fixed_window(owner, sizes, trials, budget):
+    """Each trial is one complete 1x/4x/16x run, with an independent high water at each size."""
+    if not trials or len(sizes) != 3 or sizes[0] <= 0 or list(sizes) != [sizes[0] * k for k in (1, 4, 16)]:
+        raise ValueError(f"{owner}: exercise all three input sizes at 1x/4x/16x")
+    for run in trials:
+        if len(run) != len(sizes):
+            raise ValueError(f"{owner}: measure every scale")
+        for n, (peak, work) in zip(sizes, run):
+            if type(peak) is not int or not 0 <= peak <= budget:
+                raise ValueError(f"{owner} at {n}: bound the live peak {peak} to {budget} bytes")
+            if type(work) is not int or work <= 0:
+                raise ValueError(f"{owner} at {n}: measure useful work on nonempty input")
+        for (peak, work), (next_peak, next_work) in zip(run, run[1:]):
+            if next_peak > peak:
+                raise ValueError(f"{owner}: remove retained input growth ({peak} to {next_peak} bytes)")
+            if next_work > 5 * work:
+                raise ValueError(f"{owner}: bound adjacent work ({work} to {next_work}) to 5x")
+
+
 def allowance(slope):
     return max(VARIANCE_ROWS, VARIANCE_PCT * abs(slope))
 
@@ -411,7 +435,216 @@ def determinism(rows, only):
     return 1 if bad else 0
 
 
+def check_snapshots(phase, digest, trial):
+    """Validate coherent barriers and the last summary against independently counted fixture totals."""
+    def require(ok, reason):
+        if not ok:
+            raise ValueError(f"{phase['id']} ({phase['fixture']}): {reason}")
+
+    workers, planned = trial["launched"], trial["planned"]
+    require(0 <= workers <= planned, "verify actual worker launch")
+    participants = set(range(workers + 1))
+    resources = {r["id"]: r for r in phase["resources"]}
+    slots = {(i, k) for i in [None, *participants] for k in resources}
+    last = {}
+    execution = None
+    initial_seq = {}
+    barriers = trial["snapshots"]
+    require(len(barriers) >= 3, "publish two live checkpoints and a final summary")
+    for key, spec in resources.items():
+        if spec["reduction"] == "sum":
+            require(key in trial["expected"] and len(trial["expected"][key]) == len(barriers),
+                    f"{key}: provide independent counts for every checkpoint")
+        else:
+            require(key in trial["maximum"] and type(trial["maximum"][key]) is int,
+                    f"{key}: specify the independently computed window capacity")
+    for index, snapshot in enumerate(barriers):
+        final = index == len(barriers) - 1
+        rows = {}
+        for r in snapshot:
+            key, pid = r["resource_id"], r["participant_id"]
+            require(key in resources, f"bind {key} in the phase registry")
+            spec = resources[key]
+            identity = (r["schema_digest"], r["phase_id"], r["path_id"], r["unit"], r["owner_id"])
+            require(identity == (digest, phase["id"], phase["variant"], spec["unit"], spec["site"]),
+                    f"{key}: match the registry digest, phase, path, unit and owner")
+            operation = (r["registry_epoch"], r["db_oid"], r["leader_pid"], r["leader_start"],
+                         r["generation"], r["phase_seq"], r["pass_no"])
+            if execution is None:
+                execution = operation
+            require(r["operation_id"] == phase["operation"] and r["generation"] and execution == operation,
+                    "read one operation generation, phase and pass")
+            require(r["source"] == ("last" if final else "live"), "capture live barriers before completion")
+            require(r["scope"] == ("aggregate" if pid is None else "participant"), "separate aggregate and participant")
+            require((r["planned"], r["launched"], r["attached"]) == (planned, workers, workers),
+                    "report every launched worker")
+            require(r["measurement_state"] == "measured", f"{key}: publish a complete measurement")
+            require(r["status"] == "complete" if final else r["status"] in ("running", "waiting", "spilling"),
+                    f"{key}: report a successful phase")
+            require(not final or r["finished"] == workers, "finish every launched worker")
+            slot = (pid, key)
+            require(slot not in rows, f"{slot}: charge a shared owner only once")
+            rows[slot] = r
+            initial_seq.setdefault(slot, r["update_seq"])
+            if index == len(barriers) - 2:
+                require(r["update_seq"] > initial_seq[slot], f"{slot}: advance between live barriers")
+            gauge = spec["reduction"] == "gauge"
+            field = "total" if spec["reduction"] == "sum" else "concurrent_peak"
+            value = r[field]
+            require(type(value) is int and value >= 0, f"{slot}: report {field} even at zero")
+            if slot in last:
+                prev = last[slot]
+                require(r["participant_pid"] == prev["participant_pid"], f"{slot}: keep the same participant")
+                require(r["update_seq"] >= prev["update_seq"] and value >= prev[field],
+                        f"{slot}: preserve monotone checkpoints")
+                require(r["update_seq"] != prev["update_seq"] or r == prev, f"{slot}: publish each change")
+            if spec["kind"] == "hard":
+                require(r["bound_state"] == "finite" and type(r["effective_bound"]) is int and
+                        value <= r["effective_bound"], f"{slot}: enforce the declared limit before admission")
+            if gauge:
+                require(type(r["current_value"]) is int and 0 <= r["current_value"] <= value,
+                        f"{slot}: measure current and peak together")
+                require(not final or r["current_value"] == 0, f"{slot}: release the live window")
+                if r["reserved"] is not None:
+                    require(r["current_value"] <= r["reserved"] <= value, f"{slot}: conserve reservations")
+                    require(not final or not r["reserved"], f"{slot}: return the reservation")
+        require(rows.keys() == slots, f"report all workers and metrics, missing {slots - rows.keys()}")
+        for key, spec in resources.items():
+            total = rows[None, key]
+            parts = [rows[i, key] for i in participants]
+            if spec["reduction"] == "sum":
+                require(total["total"] == sum(p["total"] for p in parts), f"{key}: fold each participant once")
+                require(total["total"] == trial["expected"][key][index], f"{key}: match the fixture count")
+            else:
+                peak = total["concurrent_peak"]
+                require(max(p["concurrent_peak"] for p in parts) <= peak <= trial["maximum"][key],
+                        f"{key}: verify the concurrent peak against the fixture capacity")
+                if spec["reduction"] == "gauge":
+                    require(total["current_value"] == sum(p["current_value"] for p in parts),
+                            f"{key}: account for each live owner once")
+                    if any(r["reserved"] is not None for r in [total, *parts]):
+                        require(all(type(p["reserved"]) is int for p in parts) and
+                                total["reserved"] == sum(p["reserved"] for p in parts),
+                                f"{key}: reconcile reservations with the aggregate")
+                if spec["unit"] == "bytes":
+                    require(total["concurrent_peak"] <= trial["budget_bytes"], f"{key}: enforce the byte budget")
+        last = rows
+
+
+def replay(path):
+    root = Path(__file__).resolve().parents[2]
+    inventory = json.loads(subprocess.check_output([root / "scripts/gen/limits.sh", "--inventory"]))
+    phases = {p["case"]: p for p in inventory["phases"]}
+    trials = json.loads(path.read_text())
+    if not trials:
+        raise ValueError("record at least one diagnostic trial")
+    for trial in trials:
+        if trial["case"] not in phases:
+            raise ValueError(f"{trial['case']}: register a fixture before replay")
+        check_snapshots(phases[trial["case"]], inventory["schema_digest"], trial)
+    print(f"resource checkpoints: {len(trials)} trials passed")
+
+
+def snapshot_selftest():
+    from copy import deepcopy
+    specs = [("grant", "bytes", "gauge"), ("claims", "count", "sum"), ("spill", "bytes", "sum"),
+             ("retained", "rows", "gauge")]
+    resources = [dict(id=k, unit=u, reduction=m, site="owner", kind="hard" if m == "gauge" else "model")
+                 for k, u, m in specs]
+    phase = dict(id="group", operation="group", fixture="grouped", variant="hash", resources=resources)
+    cap = 65536
+    trial = dict(planned=4, launched=1, budget_bytes=cap, maximum={"grant": cap, "retained": 0},
+                 expected={"claims": [1, 1, 2, 2], "spill": [0] * 4}, snapshots=[])
+    for step in (1, 1, 2, 3):
+        snapshot = []
+        for pid in (None, 0, 1):
+            for key, unit, mode in specs:
+                current = cap if key == "grant" and step < 3 and pid in (None, step - 1) else 0
+                peak = cap if key == "grant" and (pid != 1 or step > 1) else 0
+                count = min(step, 2) if pid is None else int(pid < step)
+                snapshot.append(dict(schema_digest="schema", phase_id="group", path_id="hash", owner_id="owner",
+                                     operation_id="group", generation=1, registry_epoch="epoch", db_oid=1,
+                                     leader_pid=10, leader_start="start", phase_seq=1, pass_no=1,
+                                     participant_pid=None if pid is None else 10 + pid, participant_id=pid,
+                                     scope="aggregate" if pid is None else "participant",
+                                     source="last" if step == 3 else "live", planned=4, launched=1, attached=1,
+                                     finished=int(step == 3), status="complete" if step == 3 else "waiting",
+                                     resource_id=key, unit=unit, update_seq=step, measurement_state="measured",
+                                     bound_state="finite", effective_bound=cap,
+                                     concurrent_peak=peak if mode == "gauge" else None,
+                                     current_value=current if mode == "gauge" else None,
+                                     reserved=current if key == "grant" else None,
+                                     total=count if key == "claims" else 0))
+        trial["snapshots"].append(snapshot)
+    check_snapshots(phase, "schema", trial)
+    empty = deepcopy(trial)
+    empty["expected"]["claims"] = [0] * 4
+    for snapshot in empty["snapshots"]:
+        for row in snapshot:
+            row["total"] = 0
+    check_snapshots(phase, "schema", empty)
+
+    def reject(bad, reason):
+        try:
+            check_snapshots(phase, "schema", bad)
+        except ValueError as e:
+            assert reason in str(e), e
+        else:
+            raise AssertionError("accepted " + reason)
+
+    for reason, participants, key, changes in [
+        ("unit", [None], "grant", dict(unit="pages")),
+        ("complete measurement", [None], "grant", dict(measurement_state="unavailable")),
+        ("limit before admission", [None], "grant", dict(concurrent_peak=cap + 1)),
+        ("fold each", [0], "claims", dict(total=2)),
+        ("conserve reservations", [0], "grant", dict(reserved=cap + 1)),
+        ("account for each", [1], "grant", dict(current_value=cap, concurrent_peak=cap, reserved=cap)),
+        ("fixture count", [None, 0], "claims", dict(total=0)),
+        ("fixture count", [None, 0], "spill", dict(total=1)),
+        ("fixture capacity", [None, 0], "retained", dict(concurrent_peak=1, current_value=1)),
+        ("operation generation", [None], "claims", dict(generation=2)),
+        ("operation generation", [None], "claims", dict(pass_no=2)),
+        ("reconcile reservations", [1], "grant", dict(reserved=1, concurrent_peak=1)),
+        ("report concurrent_peak", [0], "grant", dict(concurrent_peak=None)),
+    ]:
+        bad = deepcopy(trial)
+        for row in bad["snapshots"][0]:
+            if row["participant_id"] in participants and row["resource_id"] == key:
+                row.update(changes)
+        reject(bad, reason)
+    bad = deepcopy(trial)
+    bad["snapshots"][0] = [r for r in bad["snapshots"][0] if r["participant_id"] != 1]
+    reject(bad, "all workers")
+    bad = deepcopy(trial)
+    bad["snapshots"][0].append(bad["snapshots"][0][0])
+    reject(bad, "only once")
+    bad = deepcopy(trial)
+    bad["maximum"]["grant"] = cap - 1
+    reject(bad, "fixture capacity")
+    trial["expected"]["spill"][-1] = 1
+    reject(trial, "spill: match the fixture count")
+
+
 def selftest():
+    snapshot_selftest()
+    sizes, budget = [4, 16, 64], 65536
+    valid = [(budget, n) for n in sizes]
+    fixed_window("group", sizes, [valid, valid], budget)
+    for bad, reason in [
+        ([(budget, 4), (budget + 1, 16), (0, 64)], "live peak"),
+        ([(n, n) for n in sizes], "retained input"),
+        ([(0, n * n) for n in sizes], "adjacent work"),
+        ([(budget, 4), (budget, 0), (budget, 64)], "useful work"),
+        ([(None, 4), *valid[1:]], "live peak"),
+        (valid[:-1], "every scale"),
+    ]:
+        try:
+            fixed_window("group", sizes, [valid, bad, valid], budget)
+        except ValueError as e:
+            assert reason in str(e), e
+        else:
+            raise AssertionError(f"accepted {reason}")
+
     assert verdict(5, CLEAN, "clean") == "PASS"
     assert verdict(CLEAN + 1, CLEAN, "clean") == "FAIL"
     assert verdict(90, 140, "open") == "PASS"
@@ -471,6 +704,8 @@ if __name__ == "__main__":
     rows = int(arg("--rows", 16384 if compact else 50000))
     if cmd == "selftest":
         sys.exit(selftest())
+    if cmd == "replay":
+        sys.exit(replay(Path(sys.argv[2])))
     if cmd == "list":
         print("\n".join(c.name for c in read_cases(only, shard)))
         sys.exit(0)

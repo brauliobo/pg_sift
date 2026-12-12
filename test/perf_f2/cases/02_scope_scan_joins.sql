@@ -53,7 +53,7 @@ GROUP BY 1
 ORDER BY 1;
 
 -- name: 13_scan_cte_union_all
-WITH base AS (
+WITH base AS NOT MATERIALIZED (
     SELECT f.event_date, f.kind, f.amount
     FROM facts f
     JOIN entity_groups eg ON eg.entity_id = f.entity_id

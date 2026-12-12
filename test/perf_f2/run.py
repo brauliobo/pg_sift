@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import re
 import subprocess
@@ -100,102 +99,71 @@ def walk_nodes(node: dict) -> list[dict]:
     return out
 
 
-def extract_explain(doc: dict) -> dict[str, object]:
-    planning = doc.get('Planning') or {}
-    plan_blks = int(planning.get('Shared Hit Blocks', 0)) + int(planning.get('Shared Read Blocks', 0))
-    plan_temp = int(planning.get('Temp Read Blocks', 0)) + int(planning.get('Temp Written Blocks', 0))
-    root = doc['Plan']
-    exec_blks = int(root.get('Shared Hit Blocks', 0)) + int(root.get('Shared Read Blocks', 0))
-    nodes = walk_nodes(root)
+def extract_explain(doc: dict) -> dict:
+    planning, root = doc['Planning'], doc['Plan']
+    nodes = [n for n in walk_nodes(root) if n['Actual Loops'] > 0]
+    providers = list(dict.fromkeys(n['Custom Plan Provider'] for n in nodes if n['Node Type'] == 'Custom Scan'))
+    aggregates = [n.get('Sift', {}) for n in nodes if n.get('Custom Plan Provider') == 'Sift Aggregate']
+    memory = [a.get('I/O and Memory', {}) for a in aggregates]
+    granules = [a.get('Granules', {}) for a in aggregates]
+    scopes = [n for n in nodes if n.get('Custom Plan Provider') == 'Sift Scope Scan']
+    vet = scopes + [a['Scope Work'] for a in aggregates if 'Scope Work' in a]
+    errors = []
 
-    providers: list[str] = []
-    temp_written = int(planning.get('Temp Written Blocks', 0))
-    scope_kept: int | None = None
-    scope_total: int | None = None
-    grans_scanned = 0
-    grans_pruned = 0
-    heap_vet_rows = 0
-    peak_mem = 0
-    aio_batches = 0
+    def metric(rows, key, reduce=sum):
+        if not rows:
+            return None
+        if any(type(row.get(key)) is not int or row[key] < 0 for row in rows):
+            errors.append(f'{key} unavailable: publish a nonnegative counter on every executed node')
+            return None
+        return reduce(row[key] for row in rows)
 
-    for n in nodes:
-        if n.get('Node Type') == 'Custom Scan' and n.get('Custom Plan Provider'):
-            p = str(n['Custom Plan Provider'])
-            if p not in providers:
-                providers.append(p)
-        temp_written += int(n.get('Temp Written Blocks', 0))
-        if 'Scope Granules Kept' in n:
-            val = int(n['Scope Granules Kept'])
-            scope_kept = val if scope_kept is None else scope_kept + val
-        if 'Scope Granules Total' in n:
-            val = int(n['Scope Granules Total'])
-            scope_total = val if scope_total is None else scope_total + val
-        if 'Rows Checked Against Heap' in n:
-            heap_vet_rows += int(n['Rows Checked Against Heap'])
-        if 'Peak Memory' in n:
-            peak_mem = max(peak_mem, int(n['Peak Memory']))
-
-        sift = n.get('Sift') or {}
-        gr = sift.get('Granules') or {}
-        grans_scanned += int(gr.get('Scanned', 0))
-        grans_pruned += (
-            int(gr.get('Pruned By Zone Map', 0))
-            + int(gr.get('Pruned By Skip Index', 0))
-            + int(gr.get('Pruned By Search', 0))
-            + int(gr.get('Pruned By Dictionary', 0))
-        )
-        sw = sift.get('Scope Work') or {}
-        if 'Rows Checked Against Heap' in sw:
-            heap_vet_rows += int(sw['Rows Checked Against Heap'])
-        iom = sift.get('I/O and Memory') or {}
-        if 'Peak Memory' in iom:
-            peak_mem = max(peak_mem, int(iom['Peak Memory']))
-        if 'Async Read Batches' in iom:
-            aio_batches += int(iom['Async Read Batches'])
-
+    for a, g in zip(aggregates, granules):
+        if 'Execution Fallback' in a:
+            errors.append(f"unexpected fallback: {a['Execution Fallback']}")
+        if not (g.get('Scanned') or g.get('Answered From Stored Aggregates')):
+            errors.append('empty scan: exercise the aggregate on nonempty granules')
+    workers = []
+    for n in nodes + [a.get('Execution', {}) for a in aggregates]:
+        if 'Workers Planned' in n or 'Workers Launched' in n:
+            planned = metric([n], 'Workers Planned')
+            launched = metric([n], 'Workers Launched')
+            workers.append((planned, launched))
+            if planned is not None and launched is not None and launched > planned:
+                errors.append(f'workers {planned}/{launched}: verify the actual launch')
+            if n.get('Node Type') in ('Gather', 'Gather Merge') and launched is not None:
+                for child in n['Plans']:
+                    if child.get('Parallel Aware') and child.get('Custom Plan Provider') == 'Sift Aggregate':
+                        ids = sorted(w['Worker Number'] for w in child.get('Workers', []) if w['Actual Loops'] > 0)
+                        if ids != list(range(launched)):
+                            errors.append(f'workers {ids}: report every launched aggregate worker')
+    for io in memory:
+        peak = io.get('Peak Memory')
+        budget = metric([io], 'Memory Budget')
+        if peak == 0:
+            errors.append('Peak Memory unavailable: measure the executed aggregate')
+        if budget == 0:
+            errors.append('Memory Budget unavailable: measure the aggregate grant')
+        if type(peak) is int and budget is not None and peak > budget:
+            errors.append(f'Peak Memory {peak} exceeds Memory Budget {budget} bytes')
     return {
-        'plan_blks': plan_blks,
-        'exec_blks': exec_blks,
-        'plan_temp': plan_temp,
-        'temp_written': temp_written,
+        'errors': errors,
+        'workers': workers,
+        'plan_blks': planning['Shared Hit Blocks'] + planning['Shared Read Blocks'],
+        'exec_blks': root['Shared Hit Blocks'] + root['Shared Read Blocks'],
+        'temp_read': metric([planning, root], 'Temp Read Blocks'),
+        'temp_written': metric([planning, root], 'Temp Written Blocks'),
         'providers': providers,
-        'scope_kept': scope_kept,
-        'scope_total': scope_total,
-        'grans_scanned': grans_scanned,
-        'grans_pruned': grans_pruned,
-        'heap_vet_rows': heap_vet_rows,
-        'peak_mem': peak_mem,
-        'aio_batches': aio_batches,
-        'plan_ms': float(doc.get('Planning Time', 0.0)),
-        'exec_ms': float(doc.get('Execution Time', 0.0)),
+        'scope_kept': metric([n for n in nodes if 'Scope Granules Kept' in n], 'Scope Granules Kept'),
+        'scope_total': metric([n for n in nodes if 'Scope Granules Total' in n], 'Scope Granules Total'),
+        'grans_scanned': metric(granules, 'Scanned'),
+        'grans_pruned': sum(v for g in granules for k, v in g.items() if k.startswith('Pruned By ')) if granules else None,
+        'heap_vet_rows': metric(vet, 'Rows Checked Against Heap'),
+        'peak_mem': metric(memory, 'Peak Memory', max),
+        'aio_batches': metric(memory, 'Async Read Batches'),
+        'spills': metric(memory, 'Spill Count'),
+        'spill_bytes': metric(memory, 'Spill Bytes'),
     }
-
-
-def values_equal(a: object, b: object, tol: float = 1e-9) -> bool:
-    if type(a) is type(b) and isinstance(a, (str, bool, type(None))):
-        return a == b
-    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool) and not isinstance(b, bool):
-        return math.isclose(float(a), float(b), rel_tol=tol, abs_tol=tol)
-    if isinstance(a, list) and isinstance(b, list):
-        return len(a) == len(b) and all(values_equal(x, y, tol) for x, y in zip(a, b))
-    if isinstance(a, dict) and isinstance(b, dict):
-        return a.keys() == b.keys() and all(values_equal(a[k], b[k], tol) for k in a)
-    if isinstance(a, str) and isinstance(b, str):
-        return a == b
-    try:
-        return math.isclose(float(a), float(b), rel_tol=tol, abs_tol=tol)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return a == b
-
-
-def row_sort_key(row: dict) -> str:
-    return json.dumps(row, sort_keys=True, separators=(',', ':'))
-
-
-def rows_match(on_rows: list[dict], off_rows: list[dict]) -> bool:
-    s_on = sorted(on_rows, key=row_sort_key)
-    s_off = sorted(off_rows, key=row_sort_key)
-    return values_equal(s_on, s_off)
 
 
 def sql_literal(s: str) -> str:
@@ -218,13 +186,14 @@ def run_case(db: str, case: dict[str, str], env: dict[str, str], workers: int) -
         f"SELECT coalesce(jsonb_agg(jsonb_build_object('arm', arm, 'used', used, 'slug', slug, 'reason', reason)), '[]'::jsonb)::text FROM sift.explain_why({sql_literal(sql)});",
         "SELECT '__ON_BEGIN__';",
         f'CREATE TEMP TABLE r_on AS {sql};',
-        "SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)::text FROM r_on r;",
-        "SELECT '__OFF_BEGIN__';",
         'SET sift.enable_agg = off;',
+        'SET sift.enable_scan = off;',
         f'CREATE TEMP TABLE r_off AS {sql};',
-        "SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb)::text FROM r_off r;",
+        'SELECT json_build_array((SELECT count(*) FROM r_on), NOT EXISTS ('
+        '(TABLE r_on EXCEPT ALL TABLE r_off) UNION ALL (TABLE r_off EXCEPT ALL TABLE r_on)));',
         'DROP TABLE r_on, r_off;',
         'RESET sift.enable_agg;',
+        'RESET sift.enable_scan;',
         teardown,
     ])
     out = psql_exec(db, script, env)
@@ -238,12 +207,9 @@ def run_case(db: str, case: dict[str, str], env: dict[str, str], workers: int) -
     cold_json = json.loads(section('__COLD_BEGIN__', '__WARM_BEGIN__'))[0]
     warm_json = json.loads(section('__WARM_BEGIN__', '__WHY_BEGIN__'))[0]
     why_rows = json.loads(section('__WHY_BEGIN__', '__ON_BEGIN__'))
-    on_rows = json.loads(section('__ON_BEGIN__', '__OFF_BEGIN__'))
-    off_rows = json.loads(section('__OFF_BEGIN__', None))
-
+    n_rows, parity = json.loads(section('__ON_BEGIN__', None))
     cold = extract_explain(cold_json)
     warm = extract_explain(warm_json)
-    parity = rows_match(on_rows, off_rows)
 
     return {
         'name': case['name'],
@@ -251,7 +217,7 @@ def run_case(db: str, case: dict[str, str], env: dict[str, str], workers: int) -
         'warm': warm,
         'why': why_rows,
         'parity': parity,
-        'n_rows': len(on_rows),
+        'n_rows': n_rows,
     }
 
 
@@ -272,6 +238,8 @@ def load_bounds(path: Path) -> dict[str, dict[str, str]]:
         if len(cols) != len(headers):
             raise RuntimeError(f'{path}: expected {len(headers)} columns, got {len(cols)}: {raw}')
         row = dict(zip(headers, cols))
+        if row['case'] in bounds:
+            raise ValueError(f"{path}: duplicate bounds for {row['case']}: keep one declaration")
         bounds[row['case']] = row
     return bounds
 
@@ -286,13 +254,34 @@ def check_case(res: dict[str, object], bound: dict[str, str]) -> list[str]:
     if not res['parity']:
         errs.append('parity mismatch vs sift.enable_agg=off')
 
-    # Check Custom Plan Provider
     req_prov = bound['provider']
-    if req_prov != '-':
-        allowed = [p.strip() for p in req_prov.split('|')]
-        warm_provs: list[str] = warm['providers']  # type: ignore[assignment]
-        if not any(p in allowed for p in warm_provs):
-            errs.append(f'provider {warm_provs} does not match required {req_prov}')
+    if not res['n_rows']:
+        errs.append('empty result: exercise the nonempty fixture')
+    if cold['workers'] != warm['workers']:
+        errs.append('workers: keep the launch topology fixed across cold and warm trials')
+    for label, trial in [('cold', cold), ('warm', warm)]:
+        errs.extend(f'{label} {error}' for error in trial['errors'])
+        if req_prov != '-' and not set(req_prov.split('|')).intersection(trial['providers']):
+            errs.append(f"{label} provider {trial['providers']}: exercise {req_prov}")
+        for key in ('temp_read', 'temp_written', 'spills', 'spill_bytes'):
+            if trial[key]:
+                errs.append(f'{label} {key}={trial[key]}: expected no spill')
+        for key, limit in [('plan_blks', label + '_plan_max'), ('exec_blks', label + '_exec_max'),
+                           ('scope_kept', 'scope_kept_max'), ('heap_vet_rows', 'heap_vet_max'),
+                           ('peak_mem', 'peak_mem_max'), ('aio_batches', 'aio_max')]:
+            actual = trial[key]
+            if bound[limit] == '-':
+                continue
+            if actual is None:
+                if int(bound[limit]) or key in ('peak_mem', 'aio_batches') and 'Sift Aggregate' in trial['providers']:
+                    errs.append(f'{label} {key} unavailable: instrument the required provider')
+            elif actual > int(bound[limit]):
+                errs.append(f'{label} {key}={actual}: required max {bound[limit]}')
+
+        if bound['min_pruned_pct'] != '-':
+            scanned, pruned = trial['grans_scanned'], trial['grans_pruned']
+            if scanned is None or pruned is None or pruned * 100 < float(bound['min_pruned_pct']) * (scanned + pruned):
+                errs.append(f'{label} pruning below minimum: scanned={scanned}, pruned={pruned}')
 
     # Check sift.explain_why unexpected refusals
     allowed_refusals = set()
@@ -316,44 +305,59 @@ def check_case(res: dict[str, object], bound: dict[str, str]) -> list[str]:
     if unexpected:
         errs.append(f'unexpected explain_why refusals: {", ".join(unexpected)}')
 
-    # Strict zero temp written blocks
-    if int(cold['temp_written']) != 0 or int(warm['temp_written']) != 0:  # type: ignore[arg-type]
-        errs.append(f"Temp Written Blocks non-zero (cold={cold['temp_written']}, warm={warm['temp_written']})")
-
-    # Buffer & counter ceilings
-    checks = [
-        ('cold_plan_blks', int(cold['plan_blks']), bound['cold_plan_max']),
-        ('warm_plan_blks', int(warm['plan_blks']), bound['warm_plan_max']),
-        ('cold_exec_blks', int(cold['exec_blks']), bound['cold_exec_max']),
-        ('warm_exec_blks', int(warm['exec_blks']), bound['warm_exec_max']),
-        ('heap_vet_rows', int(warm['heap_vet_rows']), bound['heap_vet_max']),
-        ('peak_mem_bytes', int(warm['peak_mem']), bound['peak_mem_max']),
-        ('aio_batches', int(warm['aio_batches']), bound['aio_max']),
-    ]
-    for label, actual, limit_s in checks:
-        if limit_s != '-' and actual > int(limit_s):
-            errs.append(f'{label}={actual} > max {limit_s}')
-
-    if bound['scope_kept_max'] != '-':
-        kept = warm['scope_kept']
-        if kept is None:
-            errs.append('Scope Granules Kept missing in plan')
-        elif int(kept) > int(bound['scope_kept_max']):  # type: ignore[arg-type]
-            errs.append(f"Scope Granules Kept={kept} > max {bound['scope_kept_max']}")
-
-    if bound['min_pruned_pct'] != '-':
-        scanned = int(warm['grans_scanned'])  # type: ignore[arg-type]
-        pruned = int(warm['grans_pruned'])  # type: ignore[arg-type]
-        total = scanned + pruned
-        pct = (100.0 * pruned / total) if total > 0 else 0.0
-        if pct < float(bound['min_pruned_pct']):
-            errs.append(f'granules pruned {pct:.1f}% < min {bound["min_pruned_pct"]}% (scanned={scanned}, pruned={pruned})')
-
     return errs
+
+
+def selftest(bounds):
+    name = '10_scan_star_dim_join'
+    bound = bounds[name]
+    blocks = {'Shared Hit Blocks': 1, 'Shared Read Blocks': 0, 'Temp Read Blocks': 0, 'Temp Written Blocks': 0}
+    memory = {'Peak Memory': int(bound['peak_mem_max']), 'Memory Budget': 1 << 20,
+              'Async Read Batches': 0, 'Spill Count': 0, 'Spill Bytes': 0}
+    aggregate = {'I/O and Memory': memory, 'Execution': {}, 'Granules': {'Scanned': 1},
+                 'Scope Work': {'Rows Checked Against Heap': 0}}
+    node = dict(blocks, **{'Node Type': 'Custom Scan', 'Custom Plan Provider': 'Sift Aggregate',
+                          'Actual Loops': 1, 'Scope Granules Kept': 1, 'Sift': aggregate})
+
+    def extract():
+        return extract_explain({'Planning': blocks, 'Plan': node})
+
+    good = extract()
+    result = dict(name=name, cold=good, warm=good, parity=True, why=[], n_rows=1)
+    assert not check_case(result, bound)
+    for owner, key, value, reason in [
+        (memory, 'Peak Memory', None, 'unavailable'),
+        (memory, 'Peak Memory', 0, 'unavailable'),
+        (memory, 'Memory Budget', 0, 'unavailable'),
+        (memory, 'Spill Count', None, 'unavailable'),
+        (memory, 'Spill Count', 1, 'spills'),
+        (memory, 'Peak Memory', memory['Peak Memory'] + 1, 'peak_mem'),
+        (aggregate['Granules'], 'Scanned', 0, 'empty scan'),
+        (node, 'Custom Plan Provider', 'Other', 'provider'),
+        (node, 'Actual Loops', 0, 'provider'),
+        (node, 'Temp Read Blocks', 1, 'temp_read'),
+        (node, 'Temp Written Blocks', 1, 'temp_written'),
+        (aggregate, 'Execution', {'Workers Planned': 2}, 'Workers Launched'),
+    ]:
+        before, owner[key] = owner[key], value
+        for label in ('cold', 'warm'):
+            errors = check_case(dict(result, **{label: extract()}), bound)
+            assert any(label in e and reason in e for e in errors), (name, key, errors)
+        owner[key] = before
+    gather = dict(blocks, **{'Node Type': 'Gather', 'Actual Loops': 1, 'Workers Planned': 2,
+                             'Workers Launched': 1, 'Plans': [node]})
+    node['Parallel Aware'] = True
+    node['Workers'] = [{'Worker Number': 0, 'Actual Loops': 1}]
+    doc = {'Planning': blocks, 'Plan': gather}
+    assert not extract_explain(doc)['errors']
+    node['Workers'].clear()
+    assert any('every launched' in e for e in extract_explain(doc)['errors'])
+    print('f2-perf-gate selftest: ok')
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('--selftest', action='store_true')
     ap.add_argument('--db', default=os.environ.get('F2_PERF_DB', 'f2_perf_gate'))
     ap.add_argument('--gen', type=Path, default=DEFAULT_GEN)
     ap.add_argument('--bounds', type=Path, default=DEFAULT_BOUNDS)
@@ -363,6 +367,25 @@ def main() -> int:
     ap.add_argument('--only', default='', help='regex filter on case names')
     ap.add_argument('--workers', type=int, default=0, help='max_parallel_workers_per_gather of the sessions: the bounds hold at 0, so a parallel run goes with --measure (its plans and parity)')
     args = ap.parse_args()
+
+    cases = parse_cases()
+    names = [c['name'] for c in cases]
+    if len(set(names)) != len(names):
+        raise ValueError('duplicate SQL case: give each statement a unique name')
+    bounds = load_bounds(args.bounds) if not args.measure else {}
+    if not args.measure and set(names) - bounds.keys():
+        raise ValueError(f'missing case bounds: {sorted(set(names) - bounds.keys())}')
+    if bounds.keys() - set(names):
+        raise ValueError(f'missing SQL dispatch: {sorted(bounds.keys() - set(names))}')
+    if args.selftest:
+        selftest(bounds)
+        return 0
+    if args.only:
+        rx = re.compile(args.only)
+        cases = [c for c in cases if rx.search(c['name'])]
+    if not cases:
+        print('ERROR: no cases matched', file=sys.stderr)
+        return 2
 
     env = dict(os.environ)
     env.setdefault('PGUSER', 'postgres')
@@ -384,15 +407,6 @@ def main() -> int:
             return 2
     load_s = time.monotonic() - t0
 
-    cases = parse_cases()
-    if args.only:
-        rx = re.compile(args.only)
-        cases = [c for c in cases if rx.search(c['name'])]
-    if not cases:
-        print('ERROR: no cases matched', file=sys.stderr)
-        return 2
-
-    bounds = load_bounds(args.bounds) if not args.measure and args.bounds.is_file() else {}
     failures = 0
 
     try:
@@ -406,6 +420,9 @@ def main() -> int:
             assert isinstance(cold, dict) and isinstance(warm, dict) and isinstance(why, list)
             provs = '|'.join(warm['providers']) or '-'  # type: ignore[arg-type]
             refusals = ','.join(f"{w['arm']}:{w['slug']}" for w in why if not w.get('used')) or '-'
+            topology = [f"{label} workers {trial['workers']}: exercise {args.workers} workers"
+                        for label, trial in [('cold', cold), ('warm', warm)]
+                        if args.workers and (args.workers, args.workers) not in trial['workers']]
             if args.measure:
                 print(
                     f"{c['name']}\t{provs}\t{cold['plan_blks']}\t{warm['plan_blks']}\t"
@@ -416,13 +433,13 @@ def main() -> int:
                     f"{warm['heap_vet_rows']}\t{warm['peak_mem']}\t{warm['aio_batches']}\t"
                     f"{warm['temp_written']}\t{res['parity']}\t{refusals}"
                 )
+                errors = topology + cold['errors'] + warm['errors']
+                if errors or not res['parity']:
+                    failures += 1
+                    print(f"FAIL {c['name']}: {errors} parity={res['parity']}", file=sys.stderr)
                 continue
 
-            if c['name'] not in bounds:
-                print(f"FAIL {c['name']}: missing row in {args.bounds}")
-                failures += 1
-                continue
-            errs = check_case(res, bounds[c['name']])
+            errs = check_case(res, bounds[c['name']]) + topology
             if errs:
                 failures += 1
                 print(f"FAIL {c['name']}: {'; '.join(errs)}")

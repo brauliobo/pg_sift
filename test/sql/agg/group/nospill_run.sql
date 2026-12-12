@@ -18,15 +18,36 @@ RESET sift.enable_agg;
 SET plan_cache_mode = force_generic_plan;
 PREPARE q AS SELECT k1, bit_or(val) AS b FROM events GROUP BY k1;
 SELECT arm, used, slug FROM sift.explain_why('SELECT k1, bit_or(val) FROM events GROUP BY k1');
-CREATE TEMP TABLE got AS EXECUTE q;
-SELECT count(*) AS groups, (SELECT count(*) FROM (TABLE want EXCEPT TABLE got) d) AS differ FROM got;
-DROP TABLE got;
+DO $$
+DECLARE
+	trial text;
+	doc jsonb;
+	node jsonb;
+	io jsonb;
+BEGIN
+	FOREACH trial IN ARRAY ARRAY['cold', 'warm'] LOOP
+		EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE got AS EXECUTE q' INTO doc;
+		node := doc->0->'Plan';
+		io := node->'Sift'->'I/O and Memory';
+		IF (node->>'Custom Plan Provider' = 'Sift Aggregate' AND node->>'Strategy' = 'Hashed'
+			AND (node->>'Actual Loops')::numeric = 1 AND (node->>'Actual Rows')::numeric = 20000
+			AND (io->>'Peak Memory')::bigint BETWEEN 1 AND (io->>'Memory Budget')::bigint
+			AND (io->>'Spill Count')::int = 0 AND (io->>'Spill Bytes')::bigint = 0
+			AND (node->>'Temp Read Blocks')::bigint = 0 AND (node->>'Temp Written Blocks')::bigint = 0) IS NOT TRUE THEN
+			RAISE EXCEPTION '% grouped scan must report its hash window and stay within budget', trial;
+		END IF;
+		IF EXISTS ((TABLE want EXCEPT ALL TABLE got) UNION ALL (TABLE got EXCEPT ALL TABLE want)) THEN
+			RAISE EXCEPTION '% grouped scan differs from native groups', trial;
+		END IF;
+		DROP TABLE got;
+	END LOOP;
+END $$;
 
 -- the table the scan holds passes the bound: the statement is run again as PostgreSQL plans it, with the rows the heap gives
 SET work_mem = '64kB';
 SET hash_mem_multiplier = 1;
 CREATE TEMP TABLE got AS EXECUTE q;
-SELECT count(*) AS groups, (SELECT count(*) FROM (TABLE want EXCEPT TABLE got) d) AS differ FROM got;
+SELECT count(*) AS groups, (SELECT count(*) FROM ((TABLE want EXCEPT ALL TABLE got) UNION ALL (TABLE got EXCEPT ALL TABLE want)) d) AS differ FROM got;
 
 -- a cursor that fetches some of its rows cannot run again: the error names the table
 DO $$
