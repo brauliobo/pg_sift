@@ -9,10 +9,10 @@
 #include "access/relation.h"
 #include "access/xact.h"
 #include "miscadmin.h"
+#include "storage/lmgr.h"
 #include "storage/predicate.h"
 
 #include "col/f2/compact/compact.h"
-#include "col/f2/cache.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/f2.h"
 #include "col/f2/key_sig.h"
@@ -28,6 +28,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "core/catname.h"
@@ -96,9 +97,6 @@ layout_uncommitted(Relation rel)
 	return false;
 }
 
-/* The times a flush reads the partitions again after a split or a merge took one it was about to write */
-#define SIFT_STAGE_ROUTE_TRIES	8
-
 static int
 del_cmp(const void *a, const void *b)
 {
@@ -115,10 +113,8 @@ typedef struct DelSet
 	int			n;
 } DelSet;
 
-/* The deletes of a partition (the entry of the manifest read it was cut by): v[from, to) of the sorted deletes of the transaction */
 typedef struct DelRun
 {
-	int			entry;
 	int			from;
 	int			to;
 	int			nupdates;
@@ -144,55 +140,14 @@ run_recs(const SiftStageDel *dels, const DelRun *r, int *nrecs, bool at_end)
 	return recs;
 }
 
-/* The deletes of the transaction sorted by key, cut into the runs of the partitions they belong to: the entries ascend as the deletes do, so one cursor over the entries serves them all */
-static DelRun *
-del_runs(const DelSet *ds, const SiftManifestRead *mr, int *nruns)
+static DelRun
+delete_run(DelSet ds, int from, const uint8 *lo, const uint8 *hi)
 {
-	DelRun	   *runs = palloc(Max(Min(ds->n, mr->n), 1) * sizeof(DelRun));
-	int			m = 0;
+	DelRun		run = {.from = from,.to = from};
 
-	*nruns = 0;
-	for (int i = 0, j; i < ds->n; i = j)
-	{
-		int			nupdates = ds->v[i].is_update;
-		while (m + 1 < mr->n && memcmp(mr->entries[m + 1].key_lo, ds->v[i].key, SIFT_BOUND_BYTES) <= 0)
-			m++;
-		for (j = i + 1; j < ds->n && (m + 1 >= mr->n || memcmp(ds->v[j].key, mr->entries[m + 1].key_lo, SIFT_BOUND_BYTES) < 0); j++)
-			nupdates += ds->v[j].is_update;
-		runs[(*nruns)++] = (DelRun) {.entry = m,.from = i,.to = j,.nupdates = nupdates};
-	}
-	return runs;
-}
-
-static void
-retries_exhausted(Relation rel)
-{
-	ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-					errmsg("sift index \"%s\": its partitions were split or merged %d times while the transaction wrote its rows", RelationGetRelationName(rel), SIFT_STAGE_ROUTE_TRIES)));
-}
-
-/* The upper bound of the partition at of the manifest read: the lower bound of the next one, NULL for the last */
-static const uint8 *
-key_hi_of(const SiftManifestRead *mr, int at)
-{
-	return at + 1 < mr->n ? mr->entries[at + 1].key_lo : NULL;
-}
-
-/* The partition at of the manifest read, with its lock: a split or a merge holds it to change the partition, so nothing changes it until the writer gives it back. False, and no lock, when the manifest has changed that partition since the read */
-static bool
-lock_partition(Relation rel, const SiftManifestRead *mr, int at)
-{
-	SiftPartitionEntry e;
-
-	return sift_l0_lock_range(rel, mr->entries[at].part_id, mr->entries[at].key_lo, key_hi_of(mr, at), &e);
-}
-
-/* The deletes of the runs from run on are the ones that are left: the earlier ones were written */
-static void
-keep_deletes_from(DelSet *ds, const DelRun *run)
-{
-	ds->v += run->from;
-	ds->n -= run->from;
+	while (run.to < ds.n && sift_manifest_contains(lo, hi, ds.v[run.to].key))
+		run.nupdates += ds.v[run.to++].is_update;
+	return run;
 }
 
 static void
@@ -207,45 +162,46 @@ sort_deletes(DelSet ds)
 }
 
 static DelSet
-sorted_deletes(const SiftTxnStage *st)
+sorted_deletes(const SiftTxnStage *st, bool at_end)
 {
-	DelSet		ds = {.v = palloc(st->ndels * sizeof(SiftStageDel)),.n = st->ndels};
+	DelSet		ds = {.v = st->dels,.n = st->ndels};
 
-	memcpy(ds.v, st->dels, st->ndels * sizeof(SiftStageDel));
+	if (!at_end)
+		ds.v = memcpy(palloc(ds.n * sizeof(*ds.v)), st->dels, ds.n * sizeof(*ds.v));
 	sort_deletes(ds);
 	return ds;
 }
 
-/* The deletes of the transaction for the partitions they belong to, after its rows; at the end the transaction's top xid ends them, the command stays. A partition that a split or a merge took since the manifest was read is read again with the deletes that are left */
 static void
-write_deletes(Relation rel, const SiftTxnStage *st, bool at_end)
+write_deletes(Relation rel, SiftTxnStage *st, bool at_end)
 {
-	DelSet		ds = sorted_deletes(st);
+	DelSet		ds = sorted_deletes(st, at_end);
 
-	for (int tries = 0; ds.n > 0; tries++)
+	for (int i = 0; i < ds.n;)
 	{
-		SiftManifestRead mr = tries == 0 ? st->routing : sift_plan_cache_directory(rel);
-		int			nruns;
-		DelRun	   *runs = del_runs(&ds, &mr, &nruns);
-		int			i = 0;
+		const uint8 *key = ds.v[i].key;
+		const SiftPartitionEntry *route = sift_manifest_route(rel, &st->routing, key);
+		SiftPartitionEntry e;
+		DelRun		run;
+		int			nrecs;
+		SiftPendDelRec *recs;
+		BlockNumber blocked_slab;
 
-		for (; i < nruns && lock_partition(rel, &mr, runs[i].entry); i++)
+		if (!sift_l0_lock_range(rel, route->part_id, route->key_lo, route->key_hi, &e))
 		{
-			const SiftPartitionEntry *e = &mr.entries[runs[i].entry];
-			int			nrecs;
-			SiftPendDelRec *recs = run_recs(ds.v, &runs[i], &nrecs, at_end);
+			uint64		id = route->part_id;
 
-			BlockNumber blocked_slab = sift_del_route(rel, e->part_id, e->key_lo, recs, nrecs, &st->spec);
-
-			sift_part_lock_release(rel, e->part_id, SIFT_PART_CHANGE, ExclusiveLock);
-			pfree(recs);
-			sift_del_route_finish(rel, e->part_id, e->key_lo, &st->spec, blocked_slab);
+			sift_manifest_route_reset(&st->routing);
+			sift_manifest_lock_part(rel, &id, &key, &e);
 		}
-		if (i == nruns)
-			break;
-		if (tries + 1 == SIFT_STAGE_ROUTE_TRIES)
-			retries_exhausted(rel);
-		keep_deletes_from(&ds, &runs[i]);
+		run = delete_run(ds, i, e.key_lo, e.key_hi);
+		recs = run_recs(ds.v, &run, &nrecs, at_end);
+		blocked_slab = sift_del_route(rel, e.part_id, e.key_lo, recs, nrecs, &st->spec);
+		sift_part_lock_release(rel, e.part_id, SIFT_PART_CHANGE, ExclusiveLock);
+		pfree(recs);
+		sift_del_route_finish(rel, e.part_id, e.key_lo, &st->spec, blocked_slab);
+		sift_route_stats.deletes += run.to - i;
+		i = run.to;
 	}
 }
 
@@ -307,12 +263,12 @@ sift_stage_conflict_in(Relation rel, BlockNumber *pages, int n)
 
 /* Drops the deletes of the runs that were written with the rows of their partition */
 static void
-drop_done_deletes(SiftTxnStage *st, const DelRun *runs, int nruns)
+drop_done_deletes(SiftTxnStage *st)
 {
 	int			kept = 0;
 
-	for (int r = 0; r < nruns; r++)
-		for (int i = runs[r].from; i < runs[r].to && !runs[r].done; i++)
+	for (int i = 0; i < st->ndels; i++)
+		if (!st->dels[i].written)
 			st->dels[kept++] = st->dels[i];
 	st->ndels = kept;
 }
@@ -423,7 +379,7 @@ fused_run(Relation rel, const SiftStagePart *p, const DelRun *run)
 
 /* The rows of a partition of an index over a heap as references to the tuples the heap holds: the rows are not written */
 static SiftL0Append
-append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
+append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run)
 {
 	uint32		n = p->rb->n;
 	SiftL0HeapRef *refs = palloc(n * sizeof(SiftL0HeapRef));
@@ -439,19 +395,19 @@ append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 		int			nrecs;
 		SiftPendDelRec *recs = run_recs(st->dels, run, &nrecs, true);
 
-		done = sift_l0_href_append_deleting(rel, p->part_id, p->key_lo, key_hi, refs, n, recs, nrecs);
+		done = sift_l0_href_append_deleting(rel, p->part_id, p->key_lo, p->key_hi, refs, n, recs, nrecs);
 		run->done = done == SIFT_L0_APPENDED;
 		pfree(recs);
 	}
 	if (done == SIFT_L0_NO_ROOM)
-		done = sift_l0_href_append(rel, p->part_id, p->key_lo, key_hi, refs, n, &st->spec, st->bulk_rows == 0);
+		done = sift_l0_href_append(rel, p->part_id, p->key_lo, p->key_hi, refs, n, &st->spec, st->bulk_rows == 0);
 	pfree(refs);
 	return done;
 }
 
 /* The rows of a partition as one batch of its micro-slab, with the deletes of the run when few of both are written */
 static SiftL0Append
-append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi, volatile bool *committed)
+append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, volatile bool *committed)
 {
 	SiftL0Append done = SIFT_L0_NO_ROOM;
 
@@ -461,20 +417,20 @@ append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 		int			nrecs;
 		SiftPendDelRec *recs = run_recs(st->dels, run, &nrecs, true);
 
-		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, key_hi, p->rb, recs, nrecs, committed);
+		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, p->key_hi, p->rb, recs, nrecs, committed);
 		run->done = done == SIFT_L0_APPENDED;
 		pfree(recs);
 	}
-	return done == SIFT_L0_NO_ROOM ? sift_l0_slab_append(rel, p->part_id, p->key_lo, key_hi, p->rb, &st->spec, committed) : done;
+	return done == SIFT_L0_NO_ROOM ? sift_l0_slab_append(rel, p->part_id, p->key_lo, p->key_hi, p->rb, &st->spec, committed) : done;
 }
 
 /* The part goes to the manifest while the partition is still the one its rows were routed to; false, the part given back, when a split or a merge changed it */
 static bool
-commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi, SiftPartDesc *d, volatile bool *committed)
+commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, SiftPartDesc *d, volatile bool *committed)
 {
 	SiftPartitionEntry now;
 
-	if (!sift_l0_lock_range(rel, p->part_id, p->key_lo, key_hi, &now))
+	if (!sift_l0_lock_range(rel, p->part_id, p->key_lo, p->key_hi, &now))
 	{
 		sift_compact_release_outputs(rel, p->part_id, d, 1);
 		return false;
@@ -490,7 +446,7 @@ commit_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_h
  * (a cancel, a lock_timeout while the lock is awaited) leaves unnamed are the next sweep's
  */
 static SiftL0Append
-write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi, volatile bool *compressed)
+write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, volatile bool *compressed)
 {
 	uint16		level = p->rb->n >= SIFT_L0_TO_L1_DIRECT_ROWS ? 1 : 0;
 	SiftCompressTier tier = level > 0 ? SIFT_TIER_WARM_L1 : SIFT_TIER_HOT_L0;
@@ -512,7 +468,7 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	old_cx = CurrentMemoryContext;
 	PG_TRY();
 	{
-		applied = commit_part(rel, st, p, key_hi, &d, &committed);
+		applied = commit_part(rel, st, p, &d, &committed);
 		written = false;
 	}
 	PG_CATCH();
@@ -536,7 +492,7 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 }
 
 static SiftL0Append
-flush_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi, bool *wrote_compressed)
+flush_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, bool *wrote_compressed)
 {
 	MemoryContext old_cx = CurrentMemoryContext;
 	volatile bool committed = false;
@@ -553,9 +509,9 @@ flush_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, cons
 #endif
 		{
 			if (p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
-				done = append_slab(rel, st, p, run, key_hi, &committed);
+				done = append_slab(rel, st, p, run, &committed);
 			if (done == SIFT_L0_NO_ROOM)
-				done = write_part(rel, st, p, key_hi, &compressed);
+				done = write_part(rel, st, p, &compressed);
 		}
 		/* Disarm wide-blob ownership immediately on commit so a post-commit error cannot free live extents. */
 		if (done == SIFT_L0_APPENDED)
@@ -588,7 +544,7 @@ end_scratch(MemoryContext scratch)
 }
 
 static SiftL0Append
-flush_ref_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi, bool *wrote_compressed)
+flush_ref_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, bool *wrote_compressed)
 {
 	uint64 budget = sift_stage_bulk_budget();
 
@@ -602,7 +558,7 @@ flush_ref_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, 
 		chunk.rb = sift_rowbuf_new(&st->spec);
 		sift_href_stage_values(rel, chunk.rb, p->rb, &next, budget);
 		if (chunk.rb->n > 0)
-			done = flush_values(rel, st, &chunk, first == 0 && next == p->rb->n ? run : NULL, key_hi, wrote_compressed);
+			done = flush_values(rel, st, &chunk, first == 0 && next == p->rb->n ? run : NULL, wrote_compressed);
 		if (done == SIFT_L0_MOVED)
 			release_rb_wide_blobs(rel, chunk.rb);
 		MemoryContextSwitchTo(old);
@@ -617,7 +573,7 @@ flush_ref_values(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, 
 }
 
 static SiftL0Append
-flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
+flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run)
 {
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	SiftL0Append done = SIFT_L0_NO_ROOM;
@@ -626,10 +582,10 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 	if (p->rb->n == 0)
 		return SIFT_L0_APPENDED;
 	if (st->row_source != SIFT_STAGE_VALUES && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
-		done = append_refs(rel, st, p, run, key_hi);
+		done = append_refs(rel, st, p, run);
 	if (done == SIFT_L0_NO_ROOM)
-		done = st->row_source == SIFT_STAGE_HEAP_REFS ? flush_ref_values(rel, st, p, run, key_hi, &compressed)
-														: flush_values(rel, st, p, run, key_hi, &compressed);
+		done = st->row_source == SIFT_STAGE_HEAP_REFS ? flush_ref_values(rel, st, p, run, &compressed)
+														: flush_values(rel, st, p, run, &compressed);
 	if (done == SIFT_L0_APPENDED)
 	{
 		if (store->host->reset_shred_keys != NULL)
@@ -665,7 +621,6 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 	MemoryContext scratch;
 	MemoryContext caller;
 	bool volatile written = false;
-	int			at;
 
 	if (p->rb->n == (int) st->bulk_rows)
 		st->bulk_rows = Max(st->bulk_rows, sift_batch_flush_rows(st->bulk_budget, p->rb->mem_bytes / p->rb->n));
@@ -676,8 +631,7 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 	caller = MemoryContextSwitchTo(scratch);
 	PG_TRY();
 	{
-		at = sift_stage_route(&st->routing, victim->key_lo);
-		written = flush_part(rel, st, victim, NULL, key_hi_of(&st->routing, at)) != SIFT_L0_MOVED;
+		written = flush_part(rel, st, victim, NULL) != SIFT_L0_MOVED;
 	}
 	PG_CATCH();
 	{
@@ -710,23 +664,22 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 		sift_uniq_shm_release(&rel->rd_locator);
 }
 
-/* The run of the deletes of the partition: the runs ascend by the lower bound of their entry, as the parts do */
-static DelRun *
-run_of(DelRun *runs, int nruns, const SiftManifestRead *mr, const SiftStagePart *p)
+static DelRun
+run_of(const SiftTxnStage *st, const SiftStagePart *p)
 {
 	int			lo = 0,
-				hi = nruns;
+				hi = st->ndels;
 
 	while (lo < hi)
 	{
 		int			mid = lo + ((hi - lo) >> 1);
 
-		if (memcmp(mr->entries[runs[mid].entry].key_lo, p->key_lo, SIFT_BOUND_BYTES) < 0)
+		if (memcmp(st->dels[mid].key, p->key_lo, SIFT_BOUND_BYTES) < 0)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
-	return lo < nruns && mr->entries[runs[lo].entry].part_id == p->part_id ? &runs[lo] : NULL;
+	return delete_run((DelSet) {.v = st->dels,.n = st->ndels}, lo, p->key_lo, p->key_hi);
 }
 
 static void
@@ -741,7 +694,7 @@ top_xid_rows(SiftRowBuf *rb)
 
 /* The rows of the buffers again by the partitions of the manifest as it is now (a split or a merge changed it since they were routed), one old buffer at a time: it is freed once its rows are in the new ones, so the rows are never held three times */
 static void
-reroute(Relation rel, SiftTxnStage *st, const SiftManifestRead *now)
+reroute(Relation rel, SiftTxnStage *st)
 {
 	SiftStagePart * volatile old = st->parts;
 	int volatile nold = st->nparts;
@@ -751,11 +704,8 @@ reroute(Relation rel, SiftTxnStage *st, const SiftManifestRead *now)
 	st->nparts = 0;
 	st->cap_parts = 0;
 	sift_stage_reset_parts(st);
-	prev = MemoryContextSwitchTo(st->cx);
-	pfree(st->routing.entries);
-	st->routing = *now;
-	st->routing.entries = memcpy(palloc(now->n * sizeof(SiftPartitionEntry)), now->entries, now->n * sizeof(SiftPartitionEntry));
-	MemoryContextSwitchTo(prev);
+	prev = CurrentMemoryContext;
+	sift_manifest_route_reset(&st->routing);
 	PG_TRY();
 	{
 		for (int i = 0; i < nold; i++)
@@ -764,7 +714,7 @@ reroute(Relation rel, SiftTxnStage *st, const SiftManifestRead *now)
 
 			for (int r = 0; r < from->n; r++)
 			{
-				SiftStagePart *p = sift_stage_part_get(st, &now->entries[sift_stage_route(now, from->keys[r])]);
+				SiftStagePart *p = sift_stage_part_get(rel, st, from->keys[r]);
 
 				sift_rowbuf_copy_row(p->rb, from, r, from->xmin[r], from->cmin[r], from->subxid[r]);
 				disarm_rb_wide_blobs(from, r, r + 1);
@@ -825,8 +775,10 @@ note_flushed_part(FlushedPart **flushed, int *nflushed, int *cap, const SiftStag
 }
 
 static bool
-flush_parts(Relation rel, SiftTxnStage *st, const SiftManifestRead *now, DelRun *runs, int nruns, FlushedPart **flushed, int *nflushed, int *cap)
+flush_parts(Relation rel, SiftTxnStage *st, bool at_end, FlushedPart **flushed, int *nflushed, int *cap)
 {
+	const bool maintain = sift_maint_here_available();
+
 	for (int i = 0; i < st->nparts; i++)
 	{
 		SiftStagePart *p = &st->parts[i];
@@ -834,9 +786,18 @@ flush_parts(Relation rel, SiftTxnStage *st, const SiftManifestRead *now, DelRun 
 		CHECK_FOR_INTERRUPTS();
 		if (p->rb->n == 0)
 			continue;
-		if (flush_part(rel, st, p, run_of(runs, nruns, now, p), key_hi_of(now, sift_stage_route(now, p->key_lo))) == SIFT_L0_MOVED)
+		DelRun run = at_end ? run_of(st, p) : (DelRun) {0};
+
+		if (flush_part(rel, st, p, run.from < run.to ? &run : NULL) == SIFT_L0_MOVED)
 			return false;
-		note_flushed_part(flushed, nflushed, cap, p);
+		if (run.done)
+		{
+			for (int j = run.from; j < run.to; j++)
+				st->dels[j].written = true;
+			sift_route_stats.deletes += run.to - run.from;
+		}
+		if (maintain)
+			note_flushed_part(flushed, nflushed, cap, p);
 		sift_stage_renew_part(st, p);
 	}
 	return true;
@@ -846,9 +807,7 @@ static void
 write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 {
 	MemoryContext old_cx = CurrentMemoryContext;
-	SiftManifestRead now;
-	DelRun * volatile runs = NULL;
-	int volatile nruns = 0;
+	bool volatile pinned = false;
 	FlushedPart *flushed = NULL;
 	int			nflushed = 0,
 				cap = 0;
@@ -865,25 +824,26 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	}
 	PG_TRY();
 	{
-		for (int tries = 0;; tries++)
+		if (!flush_parts(rel, st, at_end, &flushed, &nflushed, &cap))
 		{
-			now = tries == 0 ? st->routing : sift_plan_cache_directory(rel);
-			if (now.version != st->routing.version && !sift_manifest_same_topology(&now, &st->routing))
-				reroute(rel, st, &now);
-			nruns = 0;
-			runs = at_end ? del_runs(&(DelSet) {.v = st->dels,.n = st->ndels}, &now, (int *) &nruns) : NULL;
-			if (flush_parts(rel, st, &now, runs, nruns, &flushed, &nflushed, &cap))
-				break;
-			if (tries + 1 == SIFT_STAGE_ROUTE_TRIES)
-				retries_exhausted(rel);
 			if (at_end)
-				drop_done_deletes(st, runs, nruns);
+				drop_done_deletes(st);
+			LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock);
+			pinned = true;
+			reroute(rel, st);
+			bool written = flush_parts(rel, st, at_end, &flushed, &nflushed, &cap);
+
+			SIFT_INVARIANT(written, "sift index \"%s\": partition ownership changed while splits and merges were locked out", RelationGetRelationName(rel));
+			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock);
+			pinned = false;
 		}
 	}
 	PG_CATCH();
 	{
 		ErrorData  *edata;
 
+		if (pinned)
+			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock);
 		MemoryContextSwitchTo(old_cx);
 		edata = CopyErrorData();
 		FlushErrorState();
@@ -908,7 +868,7 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	}
 	if (at_end)
 	{
-		drop_done_deletes(st, runs, nruns);
+		drop_done_deletes(st);
 		sift_stage_del_index_reset(st);
 	}
 }

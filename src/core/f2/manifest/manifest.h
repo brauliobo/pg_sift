@@ -401,6 +401,36 @@ typedef struct SiftManifestRead
 	BlockNumber path_hi;
 } SiftManifestRead;
 
+/* One relation per cursor. Only the fences and owner remain useful until revalidation. */
+typedef struct SiftManifestRoute
+{
+	SiftPartitionEntry entry;
+	uint64		version;
+} SiftManifestRoute;
+
+static inline void
+sift_manifest_route_reset(SiftManifestRoute *route)
+{
+	route->entry.part_id = 0;
+}
+
+typedef struct SiftRouteStats
+{
+	uint64		entries;
+	uint64		descents;
+	uint64		pages;
+	uint64		misses;
+	uint64		checks;
+	uint64		moved;
+	uint64		stages;
+	uint64		deletes;
+} SiftRouteStats;
+
+extern SiftRouteStats sift_route_stats;
+extern const SiftPartitionEntry *sift_manifest_route(Relation rel, SiftManifestRoute *route, const uint8 *key);
+extern bool sift_manifest_route_check(Relation rel, uint64 part_id, const uint8 *lo, const uint8 *hi, SiftPartitionEntry *out);
+extern bool sift_manifest_contains(const uint8 *lo, const uint8 *hi, const uint8 *key);
+
 /* Whether the key range [lo, hi) meets [qlo, qhi); NULL bounds are unbounded */
 extern bool sift_manifest_overlaps(const uint8 *lo, const uint8 *hi, const uint8 *qlo, const uint8 *qhi);
 
@@ -455,9 +485,6 @@ extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, v
 extern void sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry);
 extern void sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out);
 extern uint64 sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *out);
-
-/* Whether two reads hold the same partitions over the same key ranges: only a split or a merge changes that, a flush, a fold or a compaction never does, so rows routed by one are routed by the other */
-extern bool sift_manifest_same_topology(const SiftManifestRead *a, const SiftManifestRead *b);
 
 /* The live entry of a partition, read now: false when the manifest has no such partition (a split or merge took it); call it under the partition's lock, never from an earlier read */
 extern bool sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out);

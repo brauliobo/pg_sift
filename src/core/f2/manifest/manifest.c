@@ -217,17 +217,6 @@ sift_manifest_read_packable(Relation rel)
 	return read_range_guarded(rel, NULL, NULL, true, NULL);
 }
 
-bool
-sift_manifest_same_topology(const SiftManifestRead *a, const SiftManifestRead *b)
-{
-	if (a->n != b->n)
-		return false;
-	for (int i = 0; i < a->n; i++)
-		if (a->entries[i].part_id != b->entries[i].part_id || memcmp(a->entries[i].key_lo, b->entries[i].key_lo, SIFT_BOUND_BYTES) != 0)
-			return false;
-	return true;
-}
-
 static void
 key_widen(SiftPartDirKey *k, int64 tmin, int64 tmax)
 {

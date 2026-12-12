@@ -8,6 +8,7 @@
 
 #include "access/htup_details.h"
 #include "access/relation.h"
+#include "executor/instrument.h"
 #include "funcapi.h"
 
 #include "col/f2/l0/shard_dir.h"
@@ -22,6 +23,31 @@ PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_holders);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_promote);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_totals);
 PG_FUNCTION_INFO_V1(sift_test_f2_stage_sub_scans);
+PG_FUNCTION_INFO_V1(sift_test_f2_stage_routes);
+
+Datum
+sift_test_f2_stage_routes(PG_FUNCTION_ARGS)
+{
+	static BufferUsage before;
+	static WalUsage wal;
+	SiftRouteStats s = sift_route_stats;
+	Datum		v[] = {Int64GetDatum(s.entries), Int64GetDatum(s.descents), Int64GetDatum(s.pages),
+		Int64GetDatum(s.misses), Int64GetDatum(s.checks), Int64GetDatum(s.moved),
+		Int64GetDatum(s.stages), Int64GetDatum(s.deletes),
+		Int64GetDatum(pgBufferUsage.temp_blks_read - before.temp_blks_read),
+		Int64GetDatum(pgBufferUsage.temp_blks_written - before.temp_blks_written),
+		Int64GetDatum(pgBufferUsage.shared_blks_hit - before.shared_blks_hit),
+		Int64GetDatum(pgBufferUsage.shared_blks_read - before.shared_blks_read),
+		Int64GetDatum(pgBufferUsage.shared_blks_dirtied - before.shared_blks_dirtied),
+		Int64GetDatum(pgBufferUsage.shared_blks_written - before.shared_blks_written),
+		Int64GetDatum(pgWalUsage.wal_bytes - wal.wal_bytes)};
+	bool		nulls[lengthof(v)] = {0};
+
+	before = pgBufferUsage;
+	wal = pgWalUsage;
+	sift_route_stats = (SiftRouteStats) {0};
+	return f2t_record_result(fcinfo, v, nulls);
+}
 
 static bool
 owns_declarations(const SiftPartSpec *spec, MemoryContext cx)

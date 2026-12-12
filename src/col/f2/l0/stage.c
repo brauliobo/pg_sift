@@ -14,10 +14,8 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/compact/compact.h"
-#include "col/f2/cache.h"
 #include "col/f2/batch.h"
 #include "col/f2/del/delete.h"
-#include "col/f2/batch.h"
 #include "col/f2/store/store.h"
 #include "col/f2/uniq/shm.h"
 #include "col/f2/vacuum/run.h"
@@ -55,24 +53,6 @@ sift_stage_define_gucs(void)
 	DefineCustomIntVariable("sift.dead_rewrite_pct",
 							"The share of dead rows (percent) at which a part is rewritten without them.",
 							NULL, &sift_dead_rewrite_pct, 10, 1, 100, PGC_SUSET, 0, NULL, NULL, NULL);
-}
-
-int
-sift_stage_route(const SiftManifestRead *m, const uint8 *key)
-{
-	int			lo = 0,
-				hi = m->n;
-
-	while (lo < hi)
-	{
-		int			mid = lo + ((hi - lo) >> 1);
-
-		if (memcmp(m->entries[mid].key_lo, key, SIFT_BOUND_BYTES) <= 0)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return Max(lo - 1, 0);
 }
 
 int
@@ -438,7 +418,7 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 	st->spec.scales = spec->scales ? memcpy(palloc(spec->ncols), spec->scales, spec->ncols) : NULL;
 	st->spec.key_leaf = spec->key_leaf ? memcpy(palloc(spec->ncols), spec->key_leaf, spec->ncols) : NULL;
 	st->spec.parent = spec->parent ? memcpy(palloc(spec->ncols * sizeof(int16)), spec->parent, spec->ncols * sizeof(int16)) : NULL;
-	st->routing = sift_plan_cache_directory(rel);
+	sift_route_stats.stages++;
 	st->tid_min = UINT64_MAX;
 	MemoryContextSwitchTo(TopTransactionContext);
 	stages = lappend(stages, st);
@@ -677,7 +657,7 @@ stage_row(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key, ui
 void
 sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem)
 {
-	SiftStagePart *p = sift_stage_part_get(st, &st->routing.entries[sift_stage_route(&st->routing, key)]);
+	SiftStagePart *p = sift_stage_part_get(rel, st, key);
 
 	stage_row(rel, st, p, key, tid, by.xid, by.cid, by.sub, cells, elem);
 }
@@ -688,7 +668,7 @@ sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const uint8 (*keys)[
 {
 	for (int i = 0; i < n; i++)
 	{
-		SiftStagePart *p = sift_stage_part_get(st, &st->routing.entries[sift_stage_route(&st->routing, keys[i])]);
+		SiftStagePart *p = sift_stage_part_get(rel, st, keys[i]);
 
 		stage_row(rel, st, p, keys[i], tids[i], by.xid, by.cid, by.sub, cells + (size_t) i * st->spec.ncols,
 			  elem != NULL ? elem + (size_t) i * st->spec.ncols : NULL);

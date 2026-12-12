@@ -426,6 +426,14 @@ sift_col_meta_note_failure(Relation rel, const ErrorData *err)
 	meta_note(rel, note_failure, err);
 }
 
+const SiftPartitionEntry *
+sift_col_meta_inline(Page page)
+{
+	const SiftMetaInlineHeader *h = INLINE_HDR(page);
+
+	return (const SiftPartitionEntry *) ((const char *) h + h->parts_off);
+}
+
 void
 sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n)
 {
@@ -437,7 +445,7 @@ sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n
 	{
 		*n = INLINE_HDR(page)->n_inline_parts;
 		*inline_entries = palloc(Max(*n, 1) * sizeof(SiftPartitionEntry));
-		memcpy(*inline_entries, (const char *) INLINE_HDR(page) + INLINE_HDR(page)->parts_off, *n * sizeof(SiftPartitionEntry));
+		memcpy(*inline_entries, sift_col_meta_inline(page), *n * sizeof(SiftPartitionEntry));
 	}
 }
 

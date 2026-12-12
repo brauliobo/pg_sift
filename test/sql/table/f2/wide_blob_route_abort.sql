@@ -1,4 +1,4 @@
--- Wide-blob retry-exhaustion release & wide extent accounting in sift_table under stage_route_moved faults.
+-- Wide-blob release and extent accounting in sift_table under stage_route_moved faults.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -11,7 +11,7 @@ CREATE TABLE wbr (id int, pad text, extra text) USING sift_table WITH (autovacuu
 INSERT INTO wbr SELECT 0, pg_temp.big_val(0), pg_temp.big_val(999);
 SELECT used_blocks AS base_blocks FROM sift.space('wbr') \gset
 
--- K=1 vs K=4 wide-blob bursts exhausting stage routing retries at commit must free all staged blob extents.
+-- K=1 vs K=4 wide-blob bursts failing under the split lock at commit must free all staged blob extents.
 BEGIN;
 SET LOCAL sift.test_dsm_fail = 'stage_route_moved';
 INSERT INTO wbr SELECT 1, pg_temp.big_val(1), pg_temp.big_val(-1);

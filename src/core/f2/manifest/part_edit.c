@@ -10,8 +10,10 @@
 #include "core/f2/manifest/int.h"
 #include "core/part_lock.h"
 
-uint64
-sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *out)
+SiftRouteStats sift_route_stats;
+
+static uint64
+find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *out, SiftRouteStats *stats)
 {
 	SiftStructRead read;
 	uint64 volatile ver = 0;
@@ -19,17 +21,29 @@ sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *o
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		SiftPartitionEntry *inl;
-		int			ninl;
-		SiftColMetaPageData meta = sift_mf_read_meta(&read, &inl, &ninl);
+		SiftStructRead pin;
+		SiftColMetaPageData meta;
+		int			pages = 0;
 
-		ver = meta.manifest_version;
-		if (inl == NULL)
-			sift_mf_find_key_at(rel, &meta, key, out);
-		else
+		sift_struct_read_lock(rel, &pin);
+		Page page = BufferGetPage(pin.meta);
+
+		meta = *SIFT_COL_META(page);
+		if (meta.inline_len != 0)
 		{
-			*out = inl[key == NULL ? 0 : sift_mf_leaf_search(inl, ninl, key)];
-			pfree(inl);
+			const SiftPartitionEntry *inl = sift_col_meta_inline(page);
+
+			*out = inl[key == NULL ? 0 : sift_mf_leaf_search(inl, meta.npartitions, key)];
+		}
+		sift_struct_read_end(&pin);
+		if (meta.inline_len == 0)
+			pages = sift_mf_find_key_at(rel, &meta, key, out);
+		ver = meta.manifest_version;
+		if (stats != NULL)
+		{
+			stats->entries++;
+			stats->descents++;
+			stats->pages += pages;
 		}
 	}
 	PG_FINALLY();
@@ -38,6 +52,45 @@ sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *o
 	}
 	PG_END_TRY();
 	return ver;
+}
+
+uint64
+sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *out)
+{
+	return find_key_ver(rel, key, out, NULL);
+}
+
+bool
+sift_manifest_contains(const uint8 *lo, const uint8 *hi, const uint8 *key)
+{
+	return bound_cmp(lo, key) <= 0 && (bound_inf(hi) || bound_cmp(key, hi) < 0);
+}
+
+const SiftPartitionEntry *
+sift_manifest_route(Relation rel, SiftManifestRoute *route, const uint8 *key)
+{
+	SiftPartitionEntry *e = &route->entry;
+
+	if (e->part_id != 0)
+	{
+		if (sift_manifest_contains(e->key_lo, e->key_hi, key))
+			return e;
+		sift_route_stats.misses++;
+	}
+	route->version = find_key_ver(rel, key, e, &sift_route_stats);
+	return e;
+}
+
+bool
+sift_manifest_route_check(Relation rel, uint64 part_id, const uint8 *lo, const uint8 *hi, SiftPartitionEntry *out)
+{
+	find_key_ver(rel, lo, out, &sift_route_stats);
+	sift_route_stats.checks++;
+	if (out->part_id == part_id && bound_cmp(out->key_lo, lo) == 0 &&
+		(hi == NULL ? bound_inf(out->key_hi) : bound_cmp(out->key_hi, hi) == 0))
+		return true;
+	sift_route_stats.moved++;
+	return false;
 }
 
 void

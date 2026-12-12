@@ -55,20 +55,26 @@ part_htab_rebuild(SiftTxnStage *st)
 }
 
 static SiftStagePart *
-sift_stage_part_find(const SiftTxnStage *st, uint64 part_id)
+sift_stage_part_find(const SiftTxnStage *st, const SiftPartitionEntry *e)
 {
 	if (st->part_htab != NULL)
-		for (uint32 h = part_home(st, part_id); st->part_htab[h] != 0; h = (h + 1) & st->part_htab_mask)
-			if (st->parts[st->part_htab[h] - 1].part_id == part_id)
-				return &st->parts[st->part_htab[h] - 1];
+		for (uint32 h = part_home(st, e->part_id); st->part_htab[h] != 0; h = (h + 1) & st->part_htab_mask)
+		{
+			SiftStagePart *p = &st->parts[st->part_htab[h] - 1];
+
+			if (p->part_id == e->part_id && memcmp(p->key_lo, e->key_lo, SIFT_BOUND_BYTES) == 0 &&
+				memcmp(p->key_hi, e->key_hi, SIFT_BOUND_BYTES) == 0)
+				return p;
+		}
 	return NULL;
 }
 
 SiftStagePart *
-sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e)
+sift_stage_part_get(Relation rel, SiftTxnStage *st, const uint8 *key)
 {
 	MemoryContext old;
-	SiftStagePart *p = sift_stage_part_find(st, e->part_id);
+	const SiftPartitionEntry *e = sift_manifest_route(rel, &st->routing, key);
+	SiftStagePart *p = sift_stage_part_find(st, e);
 
 	if (p != NULL)
 		return p;
@@ -81,6 +87,7 @@ sift_stage_part_get(SiftTxnStage *st, const SiftPartitionEntry *e)
 	p = &st->parts[st->nparts];
 	*p = (SiftStagePart) {.part_id = e->part_id,.rb = new_rowbuf(st),.tid_min = UINT64_MAX};
 	memcpy(p->key_lo, e->key_lo, SIFT_BOUND_BYTES);
+	memcpy(p->key_hi, e->key_hi, SIFT_BOUND_BYTES);
 	MemoryContextSwitchTo(old);
 	st->nparts++;
 	if (st->part_htab == NULL || (uint32) st->nparts * 2 > st->part_htab_mask + 1)

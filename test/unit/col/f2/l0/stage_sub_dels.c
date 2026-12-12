@@ -16,6 +16,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "core/f2/manifest/part_edit.c"
 #include "col/f2/l0/stage.c"
 #include "col/f2/l0/stage_del.c"
 #include "col/f2/l0/stage_part.c"
@@ -57,6 +58,12 @@ sift_mem_release_os(Size bytes)
 void
 bms_free(Bitmapset *a)
 {
+}
+
+bool
+sift_maint_here_available(void)
+{
+	return false;
 }
 
 bool
@@ -131,8 +138,7 @@ flush_deletes(void *arg)
 static void
 check_failed_flush(const char *what, const SubTransactionId *subs, int n, SubTransactionId sub, SubTransactionId parent)
 {
-	SiftPartitionEntry entry = {.part_id = 2};
-	SiftTxnStage st = {.cx = CurrentMemoryContext,.routing = {.entries = &entry,.n = 1}};
+	SiftTxnStage st = {.cx = CurrentMemoryContext,.routing.entry.part_id = 2};
 
 	stage_deletes(&st, subs, n);
 	SIFT_CHECKF(!pgshim_try(flush_deletes, &st), "%s: the flush of the deletes did not fail", what);
@@ -152,10 +158,9 @@ static void
 check_end_flush_index(void)
 {
 	static const SubTransactionId subs[] = {1, 1, 1, 1, 1};
-	SiftPartitionEntry entry = {.part_id = 2};
 	SiftRowBuf	rb = {0};
 	SiftStagePart part = {.rb = &rb};
-	SiftTxnStage st = {.cx = CurrentMemoryContext,.routing = {.entries = &entry,.n = 1},.parts = &part,.nparts = 1};
+	SiftTxnStage st = {.cx = CurrentMemoryContext,.parts = &part,.nparts = 1};
 
 	stage_deletes(&st, subs, lengthof(subs));
 	write_stage(NULL, &st, true);

@@ -356,18 +356,11 @@ sift_l0_lock_busy(Relation rel, uint64 part_id)
 bool
 sift_l0_lock_range(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, SiftPartitionEntry *e)
 {
-	SiftManifestRead now;
-	bool		held;
-
 	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
-	now = sift_manifest_read_range(rel, key_lo, key_hi);
-	held = now.n == 1 && now.entries[0].part_id == part_id && memcmp(now.entries[0].key_lo, key_lo, SIFT_BOUND_BYTES) == 0;
-	if (held)
-		*e = now.entries[0];
-	else
-		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
-	pfree(now.entries);
-	return held;
+	if (sift_manifest_route_check(rel, part_id, key_lo, key_hi, e))
+		return true;
+	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
+	return false;
 }
 
 /* The lock of the partition was busy (or not): after SIFT_COMB_HOT_STREAK busy ones in a row the partition is one the writers fight for */

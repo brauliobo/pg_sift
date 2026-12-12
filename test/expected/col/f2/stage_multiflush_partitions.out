@@ -52,4 +52,91 @@ SELECT count(*) = 228 AS total_rows, sum(v) = 8128 + 5050 AS total_sum FROM even
 (1 row)
 
 DROP TABLE events;
+SET work_mem = '4MB';
+SET maintenance_work_mem = '8MB';
+SET max_parallel_maintenance_workers = 0;
+SET jit = off;
+SET sift.enable_agg = off;
+CREATE FUNCTION pg_temp.routes(OUT entries bigint, OUT descents bigint, OUT pages bigint, OUT misses bigint,
+	OUT checks bigint, OUT moved bigint, OUT stages bigint, OUT deletes bigint,
+	OUT temp_read bigint, OUT temp_written bigint, OUT hits bigint, OUT reads bigint,
+	OUT dirtied bigint, OUT written bigint, OUT wal_bytes bigint)
+RETURNS record LANGUAGE C AS 'pg_sift', 'sift_test_f2_stage_routes';
+CREATE PROCEDURE pg_temp.route_writes(p int, fmt text) LANGUAGE plpgsql AS $$
+DECLARE
+	h int;
+	s record;
+BEGIN
+	PERFORM set_config('sift.format_version', fmt, false);
+	CREATE TABLE routed (id bigint, k bigint, v int) WITH (autovacuum_enabled = false);
+	CREATE TABLE twin (LIKE routed) WITH (autovacuum_enabled = false);
+	CREATE INDEX routed_idx ON routed USING sift_col (id, k, v) WITH (key_order = 'k', track_changes = 'ctid');
+	PERFORM sift._test_f2_split_many('routed_idx', 1, NULL, p - 1, 100);
+	COMMIT;
+	SELECT partdir_level INTO STRICT h FROM sift._test_f2_meta('routed_idx')
+	WHERE npartitions = p AND major || '.' || minor = fmt;
+	FOR pass IN 1..2 LOOP
+		FOR op IN 1..3 LOOP
+			PERFORM pg_temp.routes();
+			FOR i IN 1..16 LOOP
+				CASE op
+					WHEN 1 THEN INSERT INTO routed VALUES (i, 60000 + i, 1);
+					WHEN 2 THEN UPDATE routed SET k = k + 100 WHERE id = i;
+					WHEN 3 THEN DELETE FROM routed WHERE id = i;
+				END CASE;
+				IF NOT FOUND THEN RAISE EXCEPTION 'missing row %', i; END IF;
+				COMMIT;
+			END LOOP;
+			SELECT * INTO STRICT s FROM pg_temp.routes();
+			IF s.stages <> 16 OR s.checks <> 16 OR s.entries <> 32 OR s.descents <> 32
+				OR s.temp_read <> 0 OR s.temp_written <> 0
+				OR s.pages <> 32 * (h + 1) OR s.misses <> 0 OR s.moved <> 0
+				OR s.deletes <> (CASE WHEN op = 1 THEN 0 ELSE 16 END) THEN
+				RAISE EXCEPTION 'unexpected routing for % partitions, operation %: %', p, op, s;
+			END IF;
+			CASE op
+				WHEN 1 THEN INSERT INTO twin SELECT i, 60000 + i, 1 FROM generate_series(1, 16) i;
+				WHEN 2 THEN UPDATE twin SET k = k + 100;
+				WHEN 3 THEN DELETE FROM twin;
+			END CASE;
+			SET LOCAL enable_seqscan = off;
+			IF EXISTS ((TABLE routed EXCEPT ALL TABLE twin) UNION ALL (TABLE twin EXCEPT ALL TABLE routed)) THEN
+				RAISE EXCEPTION 'wrong rows after operation %', op;
+			END IF;
+			COMMIT;
+		END LOOP;
+	END LOOP;
+	IF EXISTS (SELECT FROM sift.check('routed_idx', false, 100)) THEN
+		RAISE EXCEPTION 'invalid index with % partitions', p;
+	END IF;
+	DROP TABLE routed, twin;
+END $$;
+CALL pg_temp.route_writes(32, '2.0');
+CALL pg_temp.route_writes(128, '2.0');
+CALL pg_temp.route_writes(512, '2.0');
+CALL pg_temp.route_writes(32, '2.1');
+CALL pg_temp.route_writes(128, '2.1');
+CALL pg_temp.route_writes(512, '2.1');
+CREATE TABLE routed (k bigint) WITH (autovacuum_enabled = false);
+CREATE INDEX routed_idx ON routed USING sift_col (k) WITH (key_order = 'k');
+DO $$ BEGIN PERFORM pg_temp.routes(); END $$;
+BEGIN;
+INSERT INTO routed VALUES (100), (99);
+SELECT sift._test_f2_split('routed_idx', 1, NULL, 100) AS right_id \gset
+SAVEPOINT s;
+INSERT INTO routed VALUES (101);
+ROLLBACK TO s;
+COMMIT;
+\pset format unaligned
+\pset tuples_only on
+SELECT moved = 1 AND misses = 1 AND pages = 0 AS split_rerouted FROM pg_temp.routes();
+t
+SELECT count(*) = 2 AND bool_and(has_slab) AS both_owners FROM sift._test_f2_partitions('routed_idx');
+t
+SET enable_seqscan = off;
+SELECT array_agg(k ORDER BY k) = ARRAY[99,100]::bigint[] AS split_rows FROM routed;
+t
+SELECT count(*) = 0 AS clean FROM sift.check('routed_idx', false, 100);
+t
+DROP TABLE routed;
 DROP EXTENSION pg_sift_test, pg_sift;

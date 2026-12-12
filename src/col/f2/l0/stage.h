@@ -20,6 +20,7 @@ typedef struct SiftStagePart
 {
 	uint64		part_id;
 	uint8		key_lo[SIFT_BOUND_BYTES];
+	uint8		key_hi[SIFT_BOUND_BYTES];
 	SiftRowBuf *rb;
 	uint64		mem_seen;		/* what of rb->mem_bytes the stage has counted */
 	uint32		rows_seen;		/* and of rb->n */
@@ -50,6 +51,7 @@ typedef struct SiftStageDel
 	TransactionId xmax;
 	CommandId	cmax;
 	SubTransactionId subxid;
+	bool		written;
 	bool		is_update;
 } SiftStageDel;
 
@@ -96,7 +98,7 @@ typedef struct SiftTxnStage
 	Oid			relid;
 	RelFileLocator locator;
 	SiftPartSpec spec;
-	SiftManifestRead routing;	/* the partitions as of the version the rows were routed by */
+	SiftManifestRoute routing;
 	SiftStagePart *parts;
 	int			nparts;
 	int			cap_parts;

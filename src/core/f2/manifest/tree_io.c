@@ -379,22 +379,24 @@ sift_mf_find_leaf(const Tree *t, const uint8 *key_lo)
 	return lo;
 }
 
-void
+int
 sift_mf_find_key_at(Relation rel, const SiftColMetaPageData *meta, const uint8 *key, SiftPartitionEntry *out)
 {
 	BlockNumber blk = meta->partdir_root_blk;
+	int			pages = 0;
 
 	for (int level = meta->partdir_level; level > 0; level--)
 	{
-		Page		p = sift_mf_read_dir(rel, blk, level, NULL);
+		Page		p = sift_mf_read_dir(rel, blk, level, &pages);
 
 		blk = INTK(p)[key == NULL ? 0 : sift_mf_int_search(INTK(p), PDIR(p)->nentries, key)].child_blk;
 		pfree(p);
 	}
-	Page p = sift_mf_read_dir(rel, blk, 0, NULL);
+	Page p = sift_mf_read_dir(rel, blk, 0, &pages);
 
 	*out = LEAF(p)[key == NULL ? 0 : sift_mf_leaf_search(LEAF(p), PDIR(p)->nentries, key)];
 	pfree(p);
+	return pages;
 }
 
 /* The first leaf entry whose range ends above lo (NULL: the first): the entries tile the key space, so that is the one that holds lo */
