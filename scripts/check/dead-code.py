@@ -7,7 +7,8 @@ functions. The scan reads the sources, not one build, so every flavor counts at 
 is a use from dead code: a function only a dead function or a dead ops table names is dead too (the scan runs to a fixed point). A static function, variable or macro of a
 .c file is used only by that file and the files that include it. The library builds the .c files the OBJS wildcard of the Makefile matches; the SQLite and MariaDB hosts
 and the unit tests build theirs by #include. scripts/check/dead-code.allow names the entry points nothing in the tree names: the ones the server or the loader calls by a
-fixed symbol.
+fixed symbol. A setting's registration (DefineCustom*Variable, or a {"sift.name", .., &variable} row of a table of settings) binds its variable without reading
+it: a setting whose variable nothing else reads is dead, unless its registration names a hook function.
   scripts/check/dead-code.py             the findings, exit 1 if any
   scripts/check/dead-code.py --selftest
 """
@@ -24,7 +25,8 @@ USE_DIRS = ('src', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefi
 INCLUDE_ROOTS = ('', 'src', 'test/unit', 'sqlite', 'mariadb')
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
-TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d\w*|->|[{}()\[\];=,*.]|\n')
+TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d\w*|->|[{}()\[\];=,*.&]|\n')
+REGISTER = re.compile(r'DefineCustom\w+Variable')
 IDENT = re.compile(r'[A-Za-z_]\w*')
 C_NAME = re.compile(r"\bAS\s+'[^']*'\s*,\s*'(\w+)'", re.I)
 NOT_TYPE = frozenset('return sizeof if while for switch case goto else do struct union enum'.split())
@@ -44,6 +46,7 @@ class CFile:
 
     def __init__(self, path, text):
         self.path, self.defs, self.uses, self.fields, self.includes, self.pastes, self.params, self.members = path, [], [], [], [], [], [], {}
+        self.binds = []   # (variable, owner, setting, the names of its registration)
         self.judged, self.dot_c = path.startswith(JUDGED), path.endswith('.c')
         self.code(self.directives(blank_comments(text)))
 
@@ -105,6 +108,7 @@ class CFile:
         line, depth, paren, prev, owner = 1, 0, 0, None, None
         decl, store, fn, enums, item, finfo, ptr, value, attr = None, set(), None, [], False, False, False, None, False
         tdef = None   # [first use, line, name, values] of the typedef being read: an enum type is used where one of its values is
+        regs = []     # for each open ( and {: [setting, names] when it registers a setting, else None
         toks = TOKEN.findall(text)
         nxt_at = [None] * len(toks)
         nxt = None
@@ -116,8 +120,17 @@ class CFile:
             if t == '\n':
                 line += 1
                 continue
+            if t in ('(', '{'):
+                name = nxt_at[i] if (nxt_at[i] or '').startswith('"sift.') and (t == '{' or REGISTER.fullmatch(prev or '')) else None
+                regs.append([name[1:-1], []] if name else None)
+            elif t in (')', '}') and regs:
+                regs.pop()
+            reg = regs[-1] if regs else None
+            if reg is not None and IDENT.fullmatch(t):
+                reg[1].append(t)
             if t[0] in '"\'':
-                self.uses += [(n, owner) for n in IDENT.findall(t)]
+                if reg is None:
+                    self.uses += [(n, owner) for n in IDENT.findall(t)]
                 prev = t
                 continue
             if t == '{':
@@ -189,6 +202,8 @@ class CFile:
                         owner = t
                         if defines:
                             self.define(t, 'variable', 'static' in store, line)
+                elif reg is not None and prev == '&':
+                    self.binds.append((t, owner, *reg))
                 else:
                     (self.fields if prev in ('.', '->') else self.uses).append((t, owner))
             prev = t
@@ -268,6 +283,15 @@ def analyze(files, makefile, allow):
                 included_by.setdefault(p, set()).add(f.path)
         # the macros right before the #include of an outside template (lib/sort_template.h, lib/simplehash.h) are its parameters
         f.uses += [(m, None) for inc, staged in f.params if resolve(f.path, inc, files) is None for m in staged]
+    # a registration that names a hook function reads the setting through it; one that does not only binds the variable
+    functions = {d[0] for f in cfiles.values() for d in f.defs if d[1] == 'function'}
+    settings = {}
+    for f in cfiles.values():
+        for var, owner, setting, names in f.binds:
+            if functions.intersection(names):
+                f.uses.append((var, owner))
+            else:
+                settings[var] = setting
     seen_by = {}
     def units(path):
         """The .c files whose translation unit holds path: it, and every .c file that includes it, directly or not."""
@@ -312,7 +336,8 @@ def analyze(files, makefile, allow):
         if now == dead:
             break
         dead = now
-    out = [(path, line, f'{kind} {name}: nothing uses it') for name, kind, local, path, line in defs if (name, path) in dead]
+    out = [(path, line, f'setting {settings[name]}: nothing reads its variable {name}' if kind == 'variable' and name in settings else f'{kind} {name}: nothing uses it')
+           for name, kind, local, path, line in defs if (name, path) in dead]
     built = built_by_make(makefile, files)
     for path in files:
         if path.startswith(JUDGED) and path.endswith(('.h', '.inc')) and path not in included_by:
@@ -344,7 +369,7 @@ def report(found):
     for path, line, msg in found:
         print(f'{path}:{line}: {msg}')
     if found:
-        print(f'dead-code: {len(found)} dead definitions or files: delete them, or wire up the caller that should use them')
+        print(f'dead-code: {len(found)} dead definitions or files: delete them (a setting with its registration and every SET of it), or wire up the caller that should use them')
         return 1
     print('dead-code: every function, variable, macro, enum value, header and .c file of src/ and test/unit has a use')
     return 0
@@ -401,7 +426,23 @@ int sift_types(void) { return word_of(); }
 __attribute__((constructor)) static void runtime_init(void) {}
 ''',
     'src/a/b/c/d/e/deep.c': 'void sift_deep(void) {}\n',
-    'src/a/user.c': '#include "a/ops.h"\n#include "a/used.h"\nint sift_user(void) { return ops_live.FIELD_MACRO(HEADER_MACRO_LIVE) + sift_types(); }\n',
+    'src/a/gucs.c': '''static bool guc_read;
+static bool guc_unread;
+static int guc_hooked;
+static bool guc_called;
+static bool check_hooked(int *newval, void **extra, GucSource source) { return *newval >= 0; }
+static const SiftTestBoolGuc gucs[] = {
+	{"sift.test_read", "Testing: read below.", &guc_read},
+	{"sift.test_unread", "Testing: bound, never read.", &guc_unread},
+};
+int sift_gucs(void) {
+	sift_test_bool_gucs(gucs);
+	DefineCustomIntVariable("sift.hooked", "d", NULL, &guc_hooked, 0, 0, 9, PGC_USERSET, 0, check_hooked, NULL, NULL);
+	DefineCustomBoolVariable("sift.called", "d", NULL, &guc_called, false, PGC_USERSET, 0, NULL, NULL, NULL);
+	return guc_read;
+}
+''',
+    'src/a/user.c': '#include "a/ops.h"\n#include "a/used.h"\nint sift_user(void) { return ops_live.FIELD_MACRO(HEADER_MACRO_LIVE) + sift_types() + sift_gucs(); }\n',
     'src/a/static_unit.c': 'static int unit_static(void) { return 1; }\n',
     'sql/pg_sift--1.0.sql': "CREATE FUNCTION f() RETURNS int AS 'MODULE_PATHNAME', 'sift_sql_live' LANGUAGE C;\nSELECT sift_sql_dead();\n",
     'test/t/gdb.sh': 'gdb -ex "break sift_user" -ex "call sift_by_dlsym()"\n',
@@ -411,6 +452,8 @@ SELFTEST_MAKEFILE = 'OBJS = $(patsubst %.c,%.o,$(wildcard $(SRC)/*/*.c $(SRC)/*/
 SELFTEST_WANT = [
     ('src/a/b/c/d/e/deep.c', 1, 'file: the library does not build it and nothing includes it'),
     ('src/a/b/c/d/e/deep.c', 1, 'function sift_deep: nothing uses it'),
+    ('src/a/gucs.c', 2, 'setting sift.test_unread: nothing reads its variable guc_unread'),
+    ('src/a/gucs.c', 4, 'setting sift.called: nothing reads its variable guc_called'),
     ('src/a/ops.c', 4, 'function cb_of_dead_table: nothing uses it'),
     ('src/a/ops.c', 5, 'function only_dead_calls: nothing uses it'),
     ('src/a/ops.c', 6, 'function dead_caller: nothing uses it'),
@@ -440,7 +483,7 @@ def selftest():
         extra = [g for g in got if g not in SELFTEST_WANT]
         print(f'dead-code selftest: FAIL\n  missed: {missing}\n  wrongly flagged: {extra}')
         return 1
-    print('dead-code selftest: ok (dead functions, statics, transitive callers, #if 0, macros, enum values, variables, types, ops tables, member names, constructors, SQL and string uses, unit includes, headers, files)')
+    print('dead-code selftest: ok (dead functions, statics, transitive callers, #if 0, macros, enum values, variables, types, ops tables, member names, constructors, settings nothing reads, SQL and string uses, unit includes, headers, files)')
     return 0
 
 
