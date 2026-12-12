@@ -116,10 +116,10 @@ BEGIN
 	END LOOP;
 	RETURN (SELECT used_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache') = 0;
 END $$;
-SET sift.shared_cache_kb = 1;
+SET sift.enable_shared_cache = off;
 DELETE FROM facts WHERE id % 16 = 11;
 SELECT check_read('wide_local', 'sum(v), sum((attrs->>''n'')::int)');
-RESET sift.shared_cache_kb;
+RESET sift.enable_shared_cache;
 DELETE FROM facts WHERE id % 16 = 12;
 SELECT check_read('shared');
 SELECT evict_block_cache() AS evicted \gset
