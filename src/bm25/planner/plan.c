@@ -49,7 +49,7 @@ scan_tlist(PlannerInfo *root, RelOptInfo *rel, List *residual, List *keys, List 
  * The scan also outputs the scores the query reads: PG evaluates an expression above a join in the
  * join's own target unless a child already outputs it, and only the scan can compute sift.score
  */
-static List *
+List *
 score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist)
 {
 	foreach_ptr(Node, e, score_exprs(root, rel))

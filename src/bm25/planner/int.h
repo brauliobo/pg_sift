@@ -90,6 +90,9 @@ extern bool keyed_order(PlannerInfo *root, RelOptInfo *rel, KeyedOrder *ko);
 /* bm25/planner/ties.c: a scan whose rows go to an incremental sort under a LIMIT is told to hand out the group tied with the last */
 extern void sift_tie_node(PlannedStmt *stmt, Plan *plan);
 
+/* bm25/planner/plan.c: tlist with each score expression of the scan of rel that it lacks added as a junk column (a copy when one is added) */
+extern List *score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist);
+
 /* bm25/planner/path.c */
 extern double sift_dict_cost(IndexOptInfo *index, List *queries);
 extern bool sift_query_estimate(IndexOptInfo *index, List *queries, double *docs, double *postings, Cost *dict);

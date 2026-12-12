@@ -605,16 +605,6 @@ fb_scan_tlist(PlannerInfo *root, RelOptInfo *rel, List *quals, List *cuts)
 	return tlist;
 }
 
-/* The scan outputs the scores the query reads: only a scan can compute them */
-static List *
-fb_score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist)
-{
-	foreach_ptr(Node, e, score_exprs(root, rel))
-		if (tlist_member((Expr *) e, tlist) == NULL)
-			tlist = lappend(list_copy(tlist), makeTargetEntry((Expr *) e, list_length(tlist) + 1, NULL, true));
-	return tlist;
-}
-
 /*
  * The sift index of rel whose key is doc, whose analyzer and BM25 parameters a plain match scores with: a full index before a
  * partial one, then the lowest OID, whatever the order of the index list; InvalidOid: none
@@ -705,7 +695,7 @@ fallback_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 			indexes = lappend_oid(indexes, OidIsValid(index) ? index : key_index(rel, doc));
 		}
 	}
-	cs->scan.plan.targetlist = fb_score_outputs(root, rel, tlist);
+	cs->scan.plan.targetlist = score_outputs(root, rel, tlist);
 	cs->scan.scanrelid = rel->relid;
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = fb_scan_tlist(root, rel, list_concat_copy(secure, plain), cuts);

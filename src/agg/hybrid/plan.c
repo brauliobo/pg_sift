@@ -671,15 +671,6 @@ scan_tlist(PlannerInfo *root, RelOptInfo *rel, List *quals)
 	return tlist;
 }
 
-static List *
-score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist)
-{
-	foreach_ptr(Node, e, score_exprs(root, rel))
-		if (tlist_member((Expr *) e, tlist) == NULL)
-			tlist = lappend(list_copy(tlist), makeTargetEntry((Expr *) e, list_length(tlist) + 1, NULL, true));
-	return tlist;
-}
-
 static Plan *
 sift_hybrid_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
