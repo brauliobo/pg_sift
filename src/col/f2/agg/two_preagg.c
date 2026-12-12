@@ -273,11 +273,68 @@ cell_matches(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftF2GranOffer *o, 
 	return true;
 }
 
+/* Pushes one output row of cell c for spine row sp (NULL without a spine) into the batch at n; returns the rows in the batch */
+typedef uint32 (*TwoPush) (TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, const TwoFoldGran *f, uint32 c,
+						   TupleTableSlot *sp, const void *arg, uint32 n);
+
+/* The distinct values one push of a distinct aggregate writes */
+typedef struct TwoDistPush
+{
+	int			j;
+	const SiftKeyDict *dict;
+	const int64 *values;
+	uint32		nv;
+} TwoDistPush;
+
+/* Pushes cell c once for each of its cmatch period rows, each lookup row from first and each spine row that matches */
+static uint32
+push_matches(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, const TwoFoldGran *f, uint32 c,
+			 const uint32 *rows, uint32 cmatch, const uint32 *first, TwoPush push, const void *arg, uint32 n)
+{
+	for (uint32 p = 0; p < cmatch; p++)
+	{
+		if (rows != NULL)
+		{
+			ctx->has_period_row = true;
+			ctx->period_row = rows[p];
+		}
+		do
+		{
+			if (ctx->sp.hash != NULL)
+			{
+				TupleTableSlot *sp;
+
+				two_preagg_probe_spine(ctx, o, grp);
+				while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
+					n = push(ctx, o, grp, f, c, sp, arg, n);
+			}
+			else
+				n = push(ctx, o, grp, f, c, NULL, arg, n);
+		} while (two_preagg_lookup_next(ctx, first));
+	}
+	return n;
+}
+
+/* arg: the cube of the cell */
+static uint32
+push_cell(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, const TwoFoldGran *f, uint32 c,
+		  TupleTableSlot *sp, const void *arg, uint32 n)
+{
+	cell_dims(ctx, o, grp, f, c, sp, n);
+	copy_cell_acc(ctx, f, arg, grp, c, &ctx->acc[n * ctx->outer_spec->naggs]);
+	if (++n == SIFT_VEC_LEN)
+	{
+		emit_cells(ctx, n);
+		batch_reset(ctx);
+		n = 0;
+	}
+	return n;
+}
+
 void
 two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const TwoFoldGran *f)
 {
 	const SiftPreaggGran *gran = &f->gran;
-	const int	naggs = ctx->outer_spec->naggs;
 	uint32		n = 0;
 
 	batch_reset(ctx);
@@ -290,45 +347,7 @@ two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPre
 
 		if (!cell_matches(ctx, f, o, grp, c, &rows, &cmatch, first))
 			continue;
-		for (uint32 p = 0; p < cmatch; p++)
-		{
-			if (rows != NULL)
-			{
-				ctx->has_period_row = true;
-				ctx->period_row = rows[p];
-			}
-			do
-			{
-				if (ctx->sp.hash != NULL)
-				{
-					TupleTableSlot *sp;
-
-					two_preagg_probe_spine(ctx, o, grp);
-					while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
-					{
-						cell_dims(ctx, o, grp, f, c, sp, n);
-						copy_cell_acc(ctx, f, cd, grp, c, &ctx->acc[n * naggs]);
-						if (++n == SIFT_VEC_LEN)
-						{
-							emit_cells(ctx, n);
-							batch_reset(ctx);
-							n = 0;
-						}
-					}
-				}
-				else
-				{
-					cell_dims(ctx, o, grp, f, c, NULL, n);
-					copy_cell_acc(ctx, f, cd, grp, c, &ctx->acc[n * naggs]);
-					if (++n == SIFT_VEC_LEN)
-					{
-						emit_cells(ctx, n);
-						batch_reset(ctx);
-						n = 0;
-					}
-				}
-			} while (two_preagg_lookup_next(ctx, first));
-		}
+		n = push_matches(ctx, o, grp, f, c, rows, cmatch, first, push_cell, cd, n);
 	}
 	if (n > 0)
 		emit_cells(ctx, n);
@@ -336,10 +355,17 @@ two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPre
 		ctx->has_period_row = false;
 }
 
+/* arg: the TwoDistPush of the values */
 static uint32
-push_dist_emit(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
-			   const TwoFoldGran *f, uint32 c, TupleTableSlot *sp, int j, const SiftKeyDict *dict, const int64 *values, uint32 nv, uint32 n)
+push_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, const TwoFoldGran *f, uint32 c,
+		  TupleTableSlot *sp, const void *arg, uint32 n)
 {
+	const TwoDistPush *dp = arg;
+	const int	j = dp->j;
+	const SiftKeyDict *dict = dp->dict;
+	const int64 *values = dp->values;
+	uint32		nv = dp->nv;
+
 	while (nv > 0)
 	{
 		const uint32 take = Min(nv, SIFT_VEC_LEN - n);
@@ -470,27 +496,7 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 				if ((mode == DIST_SRC_DIM && ((grp->dim_null_mask >> d) & 1)) ||
 					(am->has_bin && !two_bin_hits(cd, pb, grp, pb->bin_mask[j])))
 					continue;
-				for (uint32 p = 0; p < cmatch; p++)
-				{
-					if (rows != NULL)
-					{
-						ctx->has_period_row = true;
-						ctx->period_row = rows[p];
-					}
-					do
-					{
-						if (ctx->sp.hash != NULL)
-						{
-							TupleTableSlot *sp;
-
-							two_preagg_probe_spine(ctx, o, grp);
-							while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
-								n = push_dist_emit(ctx, o, grp, f, c, sp, j, dict, &value, 1, n);
-						}
-						else
-							n = push_dist_emit(ctx, o, grp, f, c, NULL, j, dict, &value, 1, n);
-					} while (two_preagg_lookup_next(ctx, first));
-				}
+				n = push_matches(ctx, o, grp, f, c, rows, cmatch, first, push_dist, &(TwoDistPush) {j, dict, &value, 1}, n);
 				continue;
 			}
 			for (int b = 0; b < nb; b++)
@@ -507,27 +513,8 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 				nv = fold_dist_values(ctx, f, ref, c, d, b, cap, &values);
 				if (nv == 0)
 					continue;
-				for (uint32 p = 0; p < cmatch; p++)
-				{
-					if (rows != NULL)
-					{
-						ctx->has_period_row = true;
-						ctx->period_row = rows[p];
-					}
-					do
-					{
-						if (ctx->sp.hash != NULL)
-						{
-							TupleTableSlot *sp;
-
-							two_preagg_probe_spine(ctx, o, grp);
-							while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
-								n = push_dist_emit(ctx, o, grp, f, c, sp, j, is_str ? &pb->ddict[d] : NULL, values, nv, n);
-						}
-						else
-							n = push_dist_emit(ctx, o, grp, f, c, NULL, j, is_str ? &pb->ddict[d] : NULL, values, nv, n);
-					} while (two_preagg_lookup_next(ctx, first));
-				}
+				n = push_matches(ctx, o, grp, f, c, rows, cmatch, first, push_dist,
+								 &(TwoDistPush) {j, is_str ? &pb->ddict[d] : NULL, values, nv}, n);
 			}
 		}
 		if (n > 0)
