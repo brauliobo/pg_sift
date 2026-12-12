@@ -356,8 +356,24 @@ test_shrink_flag_clears_after_idle_pass(void)
 	sift_fsm_push_free_run(&c, 160, 1);
 	sift_fsm_ctx_close(&c);
 
+	SIFT_COL_META(meta)->common.compat_flags |= SIFT_COMPAT_PACK_OWNERS;
+	sift_meta_seal(meta, SIFT_COL_META(meta)->common.struct_size);
+	PageSetLSN(meta, 100);
+	WalSnd	   *sender = &WalSndCtl->walsnds[0];
+
+	SpinLockInit(&sender->mutex);
+	sender->pid = 1;
+	sender->kind = REPLICATION_KIND_PHYSICAL;
+	sender->apply = 99;
+	mock_idx_rel.relpersistence = RELPERSISTENCE_PERMANENT;
 	mock_rel.rd_refcnt = 2;
 	res = sift_fsm_tail_shrink(&mock_rel, false);
+	SIFT_CHECKF(!res.lock_skipped && !SIFT_COL_META(meta)->shrink_blocked, "unreplayed payload cannot justify a cut lock");
+	SIFT_CHECK(FSMM(root)->quarantine_blocks == 8);
+	sender->apply = 100;
+	res = sift_fsm_tail_shrink(&mock_rel, false);
+	mock_idx_rel.relpersistence = 0;
+	sender->pid = 0;
 	mock_rel.rd_refcnt = 0;
 	SIFT_CHECKF(res.lock_skipped && SIFT_COL_META(meta)->shrink_blocked == 1, "a scanned relation blocks the shrink");
 
