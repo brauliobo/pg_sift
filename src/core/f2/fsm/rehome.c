@@ -67,13 +67,16 @@ bool
 sift_fsm_slab_room_below(Relation rel, BlockNumber from)
 {
 	uint32		lack = sift_fsm_meta_short_below(rel, from, true);
-	SiftExtent	ext[SIFT_FSM_NCLASSES];
+	uint32		needed = sift_fsm_meta_short_below(rel, from, false);
+	uint32		target = needed ? needed + SIFT_FSM_REHOME_SLACK : lack;
+	SiftExtent	ext;
 	int			n = 0;
 
-	for (uint32 want = lack > 0 ? Min(pg_nextpower2_32(lack), SIFT_FSM_META_SLAB) : 0; want > 0 && n == 0; want /= 2)
-		n = sift_fsm_alloc_below(rel, want, from, false, ext, lengthof(ext));
+	/* Take a contiguous prefix sized for the live pages and the copy-on-write path. */
+	for (uint32 want = Min(TYPEALIGN(SIFT_FSM_SLAB_FIRST, target), SIFT_FSM_META_SLAB); want > 0 && n == 0; want /= 2)
+		n = sift_fsm_alloc_below(rel, want, from, true, &ext, 1);
 	if (n > 0)
-		adopt_below(rel, ext, n);
+		adopt_below(rel, &ext, n);
 	return sift_fsm_meta_short_below(rel, from, false) == 0;
 }
 

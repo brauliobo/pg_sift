@@ -1,12 +1,18 @@
 #include "core/host.h"
 
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/part/format.h"
 #include "col/f2/scope/chunk_tree.h"
+#include "col/f2/store/store.h"
 #include "col/f2/tail_int.h"
 #include "col/f2/vacuum/run.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/manifest/batch.h"
+#include "core/f2/manifest/source.h"
+#include "core/horizon.h"
 #include "core/memtrack.h"
+#include "core/shm/struct_epoch.h"
 
 /* The end of the blocks [start, start + nblocks) as the file is held by them: those of the slabs that end the file hold all of it */
 static BlockNumber
@@ -40,6 +46,7 @@ tail_add(Relation rel, Tail *t, SiftTailKind kind, TailItem it, const SiftExtent
 	t->span[t->n] = s;
 	t->part[t->n] = part;
 	t->item[t->n++] = it;
+	sift_tail_sample(t);
 }
 
 /* A part with a stream of its own in blocks can have the pieces of it moved: where its header and extent list lie, and its deletion vector, hold the file at the end they reach. A part with no stream (all of it in its header) has a header to move and no pieces */
@@ -50,25 +57,46 @@ movable_part(const Tail *t, const SiftPart *p)
 
 	if (p == NULL || p->is_packed)
 		return m;
-	m.stream = p->extents;
-	m.nstream = (int) p->hdr.total_extents;
+	if (!t->resume)
+	{
+		m.stream = p->extents;
+		m.nstream = (int) p->hdr.total_extents;
+	}
 	m.meta_hi = holder_hi(t, p->header_blk, 1);
 	for (int i = 0; i < p->nextlist_pages; i++)
 		m.meta_hi = Max(m.meta_hi, holder_hi(t, p->extlist_pages[i], 1));
 	return m;
 }
 
-static void
+static bool
+admit_holder(Tail *t, const SiftPart *part, uint64 extra)
+{
+	TailResume *r = t->resume;
+	uint64		pages = 1 + (part ? part->nextlist_pages : 0) + extra;
+
+	if (!r)
+		return true;
+	if (t->n == r->limit || r->blocks + pages > SIFT_TAIL_MOVE_BLOCKS)
+	{
+		r->incomplete = !t->n;
+		return false;
+	}
+	r->blocks += pages;
+	return true;
+}
+
+static bool
 add_part(Relation rel, Tail *t, const SiftPartitionEntry *e, const SiftPartDesc *d)
 {
 	MemoryContext old = MemoryContextSwitchTo(t->scan);
 	bool		remote = (d->ext_flags & SIFT_PART_EXT_REMOTE) != 0;
+	bool		packed = (d->flags & SIFT_PART_FLAG_PACKED_SLOT) != 0;
 	int			n = 0;
-	SiftPart   *p = remote ? NULL : sift_part_open_desc(rel, d, (uint32) e->part_id);
-	SiftExtent *ext = remote ? palloc(sizeof(SiftExtent)) : sift_part_blocks(p, &n);
+	SiftPart   *p = remote || (t->resume && packed) ? NULL : sift_part_open_desc(rel, d, (uint32) e->part_id);
+	SiftExtent *ext = t->resume ? NULL : remote ? palloc(sizeof(SiftExtent)) : sift_part_blocks(p, &n);
 	SiftTailPart m = movable_part(t, p);
 
-	if (d->dv_blk != InvalidBlockNumber)
+	if (!t->resume && d->dv_blk != InvalidBlockNumber)
 	{
 		SiftExtent *dv;
 		int			ndv = sift_dv_extents(rel, d, &dv);
@@ -83,31 +111,50 @@ add_part(Relation rel, Tail *t, const SiftPartitionEntry *e, const SiftPartDesc 
 			m.dv_blocks = d->dv_nblocks;
 	}
 	MemoryContextSwitchTo(old);
-	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.packed = (d->flags & SIFT_PART_FLAG_PACKED_SLOT) != 0,.gen = d->part_gen}, ext, n, m);
+	if (!admit_holder(t, p, 0))
+		return false;
+	tail_add(rel, t, TAIL_PART, (TailItem) {.entry = e,.packed = packed,.gen = d->part_gen}, ext, n, m);
 	MemoryContextReset(t->scan);
+	return true;
 }
 
 static void
 add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 {
+	TailResume *r = t->resume;
 	int			nrefs;
 	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, meta, &nrefs);
 
-	for (int i = 0; i < nrefs; i++)
+	for (int i = r ? r->scope : 0; i < nrefs; i++)
 	{
-		if (!(refs[i].flags & SIFT_SCOPEREF_ACTIVE) || refs[i].header_blk == InvalidBlockNumber)
+		if (r)
+		{
+			r->scope = i;
+			if (t->n >= r->limit)
+				break;
+			r->scope++;
+		}
+		if (!(refs[i].flags & (r ? SIFT_SCOPEREF_HELD : SIFT_SCOPEREF_ACTIVE)) || refs[i].header_blk == InvalidBlockNumber)
 			continue;
 		{
-			int			n;
+			int			n = 0;
 			MemoryContext old = MemoryContextSwitchTo(t->scan);
 			SiftPart   *part = sift_part_open(rel, refs[i].header_blk, refs[i].meta_gen, 0);
-			SiftExtent *ext = sift_part_blocks(part, &n);
+			SiftExtent *ext = r ? NULL : sift_part_blocks(part, &n);
 			const SiftSecDirEntry *root = sift_part_section(part, SEC_SCOPE_ROOT);
 			TailItem	item = {.scope_ord = refs[i].scope_ord,.gen = refs[i].meta_gen,.scope_header = refs[i].header_blk,
 				.inline_extents = (SIFT_PAGE_PAYLOAD - part->hdr.extents_off - part->hdr.inline_meta_len) / sizeof(SiftExtent)};
 
 			MemoryContextSwitchTo(old);
-			tail_add(rel, t, TAIL_SCOPE, item, ext, n, movable_part(t, part));
+			if (!r || !r->chunk)
+			{
+				if (!admit_holder(t, part, 0))
+				{
+					r->scope = i;
+					break;
+				}
+				tail_add(rel, t, TAIL_SCOPE, item, ext, n, movable_part(t, part));
+			}
 			if (root != NULL)
 			{
 				ScopeChunkExtent *chunks;
@@ -117,7 +164,7 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 				(void) sift_scope_root_read(rel, part, root, &chunks, &count);
 				for (uint32 j = 0; j < part->hdr.total_extents; j++)
 					item.scope_root_blocks += part->extents[j].nblocks;
-				for (uint32 j = 0; j < count; j++)
+				for (uint32 j = r && r->chunk ? r->chunk - 1 : 0; j < count; j++)
 				{
 					SiftPart   *chunk;
 					TailItem	ci = item;
@@ -127,8 +174,16 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 						continue;
 					tmp = sift_mem_allocset_create(t->scan, "sift tail scope chunk");
 					MemoryContextSwitchTo(tmp);
-					chunk = sift_scope_extent_open(rel, &chunks[j]);
-					ext = sift_part_blocks(chunk, &n);
+					chunk = r && t->n == r->limit ? NULL : sift_scope_extent_open(rel, &chunks[j]);
+					if (!admit_holder(t, chunk, item.scope_root_blocks + 1 + part->nextlist_pages))
+					{
+						r->scope = i;
+						r->chunk = j + 1;
+						MemoryContextSwitchTo(old);
+						pfree(refs);
+						return;
+					}
+					ext = r ? NULL : sift_part_blocks(chunk, &n);
 					ci.gen = chunks[j].chunk_gen;
 					ci.scope_header = chunk->header_blk;
 					ci.scope_slot = j;
@@ -139,6 +194,8 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 				}
 				MemoryContextSwitchTo(old);
 			}
+			if (r)
+				r->chunk = 0;
 			MemoryContextReset(t->scan);
 		}
 	}
@@ -146,48 +203,108 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 		pfree(refs);
 }
 
-/* The holders of one window of the directory from key, which is left at the key after it (0 past the last partition), or of the whole directory when key is NULL */
+/* One lookup for the survey, two to verify a move, the commit's head and chain,
+ * and up to two walks and an anchor read to rewrite the list itself. */
+static int
+move_reads(int pages)
+{
+	return 3 * pages + 1;
+}
+
+static bool
+needs_checkpoint(const SiftPartitionEntry *e, const TailList *list, int pages, BlockNumber cut)
+{
+	const int	checkpoint = (e->nparts + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP;
+
+	if (!list->parts)
+		return true;
+	return pages > checkpoint && (list->highest >= cut || pages + move_reads(pages) > SIFT_TAIL_LIST_PAGES);
+}
+
+/* A packed slot swap checkpoints a single-page list at the same root switch. */
+static bool
+packed_swap(const TailList *list, BlockNumber cut)
+{
+	return list->entry.nparts == 1 && (list->parts[0].flags & SIFT_PART_FLAG_PACKED_SLOT) &&
+		list->parts[0].header_blk >= cut;
+}
+
+static bool
+admit_list(TailResume *r, TailList *list, int holders, int pages, BlockNumber cut, int *left)
+{
+	const int	n = list->nparts;
+	const BlockNumber tail = sift_partentry_disk_tail_blk(&list->entry);
+	int			take = 0;
+
+	r->prepared = 0;
+	if (packed_swap(list, cut) && (!BlockNumberIsValid(tail) || tail < cut))
+	{
+		*left -= 2 * pages + 1;
+		return *left >= 0;
+	}
+	if (list->highest >= cut || (BlockNumberIsValid(tail) && tail >= cut))
+		*left -= 2 * pages + 1;
+	while (take < Min(holders, n - r->offset) && move_reads(pages) <= *left)
+	{
+		*left -= move_reads(pages);
+		take++;
+		if (n > SIFT_PARTLIST_CAP)
+			pages++;
+	}
+	if (*left < 0 || (!take && n > r->offset))
+		return false;
+	list->parts += r->offset;
+	list->nparts = take;
+	r->offset = r->offset + take < n ? r->offset + take : 0;
+	return true;
+}
+
+/* The key names the next partition. A list split across locks retains its descriptor ordinal through header updates. */
 Tail
-sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key)
+sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *r)
 {
 	Tail		t = {.cx = CurrentMemoryContext,.scan = sift_mem_allocset_create(CurrentMemoryContext, "sift tail holder"),
-		.high_water = meta->high_water,.slab_lo = slab_lo};
-	uint8		from[SIFT_BOUND_BYTES] = {0};
-	const bool	window = key != NULL;
-	const int	max_lists = window ? SIFT_TAIL_MOVE_HOLDERS : INT_MAX;
-	int			left = window ? SIFT_TAIL_LIST_PAGES : INT_MAX;
-	int			holders = window ? SIFT_TAIL_MOVE_HOLDERS : INT_MAX;
-	int			cap = SIFT_TAIL_MOVE_HOLDERS;
+		.high_water = meta->high_water,.slab_lo = slab_lo,.resume = r};
+	const int	limit = r ? r->limit : SIFT_TAIL_MOVE_HOLDERS;
+	int			left = SIFT_TAIL_LIST_PAGES;
+	int			holders = limit;
 	bool		all_lists = true;
-
-	key = window ? key : from;
 	const bool	first = key[0] == 0;
 
-	t.lists = palloc0_array(TailList, cap);
-	t.slab_pins = t.slab_lo < t.high_water && sift_fsm_meta_short_below(rel, t.slab_lo, false) > 0;
-	do
+	if (r)
+		r->blocks = 0;
+	t.lists = palloc0_array(TailList, limit);
+	t.slab_pins = !r && t.slab_lo < t.high_water && sift_fsm_meta_short_below(rel, t.slab_lo, false) > 0;
+	while (!r || !r->directory_done)
 	{
 		SiftManifestRead leaf = sift_manifest_read_leaf_from(rel, key);
 		bool		full = false;
 
-		for (int i = 0; i < leaf.n && t.nlists < max_lists && left > 0; i++)
+		for (int i = 0; i < leaf.n && t.nlists < limit && left > 0; i++)
 		{
 			const SiftPartitionEntry *e = &leaf.entries[i];
-			TailList   *list;
+			TailList   *list = &t.lists[t.nlists];
+			int			before = left;
+			int			start = r ? r->offset : 0;
+			int			available = r ? Min(left, (int) (r->budget / (8 * BLCKSZ))) : left;
+			int			unused = left - available;
 
 			if (t.nlists > 0 && e->nparts > holders)
 			{
 				full = true;
 				break;
 			}
-			if (t.nlists == cap)
+			list->parts = sift_manifest_read_parts_bounded(rel, e, &list->nparts, &available, &list->highest);
+			left = available + unused;
+			if (r && e->nparts > SIFT_PARTLIST_CAP && r->prepared != e->part_id &&
+				needs_checkpoint(e, list, before - left, slab_lo))
 			{
-				t.lists = repalloc0_array(t.lists, TailList, cap, cap * 2);
-				cap *= 2;
+				if (!t.nlists)
+					r->checkpoint = *e;
+				full = true;
+				break;
 			}
-			list = &t.lists[t.nlists];
-			list->parts = sift_manifest_read_parts_bounded(rel, e, &list->nparts, &left, &list->highest);
-			if (list->parts == NULL)
+			if (!list->parts)
 			{
 				all_lists = false;
 				if (t.nlists > 0)
@@ -196,22 +313,132 @@ sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber sla
 					break;
 				}
 				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, e->part_id, e->key_lo);
+				if (r)
+				{
+					r->incomplete = true;
+					full = true;
+					break;
+				}
 			}
 			list->entry = *e;
 			list->path_hi = i == 0 ? leaf.path_hi : 0;
+			if (r && !admit_list(r, list, holders, before - left, slab_lo, &left))
+			{
+				r->incomplete = t.nlists == 0;
+				full = true;
+				break;
+			}
 			t.nlists++;
 			holders -= Min(holders, list->nparts);
-			memcpy(key, e->key_hi, SIFT_BOUND_BYTES);
 			for (int p = 0; p < list->nparts; p++)
-				add_part(rel, &t, &list->entry, &list->parts[p]);
+				if (!add_part(rel, &t, &list->entry, &list->parts[p]))
+				{
+					r->offset = start + p;
+					list->nparts = p;
+					if (p == 0)
+						t.nlists--;
+					full = true;
+					break;
+				}
+			if (full || (r && r->offset))
+			{
+				full = true;
+				break;
+			}
+			memcpy(key, e->key_hi, SIFT_BOUND_BYTES);
 		}
 		pfree(leaf.entries);
 		if (full)
 			break;
-	} while (key[0] != 0 && t.nlists < max_lists && left > 0);
+		if (key[0] == 0)
+		{
+			if (r)
+				r->directory_done = true;
+			break;
+		}
+		if (t.nlists == limit || left <= 0)
+			break;
+	}
 	t.complete = first && key[0] == 0 && all_lists;
-	if (first && meta->nscopes > 0)
+	if ((r ? r->directory_done : first) && meta->nscopes > 0)
 		add_scopes(rel, &t, meta);
+	sift_tail_sample(&t);
 	MemoryContextDelete(t.scan);
 	return t;
+}
+
+bool
+sift_tail_relist(Relation rel, const SiftPartitionEntry *e, uint64 version)
+{
+	SiftManifestBatch *volatile batch = NULL;
+	volatile bool committed = false;
+	SiftPartitionEntry now;
+	uint64		current;
+	volatile bool epoch = false;
+
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		/* Batch allocation and publication take the metapage exclusively. Without shared epochs the vacuum horizon fences retirement. */
+		epoch = sift_struct_epoch_enter(rel);
+		if (sift_manifest_find_entry_ver(rel, e->part_id, e->key_lo, &now, &current) && current == version)
+		{
+			SiftSourceCursor cursor;
+			SiftSourcePage page;
+			uint32		sig = sift_f2_spec_key_sig(&sift_f2_store_open(rel)->spec);
+
+			batch = sift_manifest_batch_begin(rel, &now, version, sig);
+			sift_source_begin(&cursor, &now);
+			while (sift_source_next(rel, &now, &cursor, &page))
+				for (uint32 i = 0; i < page.n; i++)
+					sift_manifest_batch_put(batch, &page.parts[i]);
+			sift_source_close(&cursor);
+			(void) sift_manifest_batch_publish(batch, &committed);
+		}
+	}
+	PG_FINALLY();
+	{
+		if (epoch)
+			sift_struct_epoch_leave(rel);
+		if (batch)
+			sift_manifest_batch_end(batch);
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	return committed;
+}
+
+bool
+sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t)
+{
+	for (int i = 0; i < t->nlists; i++)
+	{
+		const TailList *list = &t->lists[i];
+		const SiftPartitionEntry *e = &list->entry;
+		BlockNumber tail = sift_partentry_disk_tail_blk(e);
+		bool		move_tail = BlockNumberIsValid(tail) && tail >= lo;
+		bool		relist = list->highest >= lo || move_tail;
+
+		if (!move_tail && packed_swap(list, lo))
+			continue;
+		if (relist || list->path_hi >= lo)
+		{
+			if (relist && !move_tail)
+			{
+				if (!sift_tail_relist(rel, e, sift_col_meta_read(rel).manifest_version))
+					return false;
+			}
+			else
+				(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.relist = relist});
+			(void) sift_fsm_reclaim_exclusive(rel, true);
+		}
+	}
+	if (t->nlists && t->resume->directory_done && sift_manifest_scopedir_from(rel, lo))
+	{
+		const SiftPartitionEntry *e = &t->lists[0].entry;
+
+		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.relist_scopes = true});
+		(void) sift_fsm_reclaim_exclusive(rel, true);
+	}
+	return true;
 }

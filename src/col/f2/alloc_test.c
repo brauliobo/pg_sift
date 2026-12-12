@@ -20,6 +20,8 @@
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/int.h"
 #include "core/horizon.h"
+#include "core/progress.h"
+#include "core/test_phase.h"
 #include "core/maint/sched.h"
 #include "core/shm/struct_epoch.h"
 #include "core/visibility/visibility.h"
@@ -395,7 +397,10 @@ sift_test_f2_tail_relocate(PG_FUNCTION_ARGS)
 
 	int64		nblocks;
 	const bool	step = PG_NARGS() == 2 && PG_GETARG_BOOL(1);
+	const bool	trace = sift_test_phase_gate > 0 && sift_progress_begin(rel, SIFT_JOB_VACUUM);
 
+	if (trace)
+		sift_progress_phase(rel, "rehome");
 	if (step)
 		(void) sift_maint_step_begin();
 	PG_TRY();
@@ -406,6 +411,7 @@ sift_test_f2_tail_relocate(PG_FUNCTION_ARGS)
 	{
 		if (step)
 			sift_maint_step_end();
+		sift_progress_end(trace);
 	}
 	PG_END_TRY();
 	nblocks = RelationGetNumberOfBlocks(rel);

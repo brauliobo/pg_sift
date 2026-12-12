@@ -1,6 +1,7 @@
 #ifndef SIFT_COL_F2_TAIL_INT_H
 #define SIFT_COL_F2_TAIL_INT_H
 
+#include "col/f2/meta.h"
 #include "col/f2/tail_plan.h"
 #include "core/f2/manifest/manifest.h"
 
@@ -22,6 +23,33 @@ typedef struct TailItem
 	uint64		scope_root_blocks;
 } TailItem;
 
+typedef struct SiftRehomeStats
+{
+	uint64		requests, windows, holders, peak_holders, pages, peak_pages, peak_bytes, peak_writes;
+	uint64		changes, advances, before, after, moved, cut, used, reusable;
+	uint64		key_advances, offset_advances, checkpoints, checkpoint_pages;
+	uint64		hits, reads, dirtied, written, wal, temp_read, temp_written;
+	const char *reason;
+} SiftRehomeStats;
+
+extern SiftRehomeStats sift_rehome_stats;
+
+typedef struct TailResume
+{
+	uint8		key[SIFT_BOUND_BYTES];
+	int			offset;
+	int			scope;
+	uint32		chunk;
+	int			limit;
+	uint64		blocks;
+	Size		budget;
+	Size		peak;
+	bool		directory_done;
+	bool		incomplete;
+	SiftPartitionEntry checkpoint;
+	uint64		prepared;
+} TailResume;
+
 typedef struct TailList
 {
 	SiftPartitionEntry entry;
@@ -34,6 +62,7 @@ typedef struct TailList
 /* The holders found: the spans and the items are kept in cx; what one holder is read with (its opened part, its extents) lives in scan until the next holder, so that the parts of the relation are not open together */
 typedef struct Tail
 {
+	TailResume *resume;
 	TailList   *lists;
 	int			nlists;
 	bool		complete;
@@ -49,6 +78,19 @@ typedef struct Tail
 	int			cap;
 } Tail;
 
-extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key);
+static inline void
+sift_tail_sample(const Tail *t)
+{
+	if (t->resume)
+	{
+		Size		bytes = MemoryContextMemAllocated(t->cx, true);
+
+		t->resume->peak = Max(bytes, t->resume->peak);
+	}
+}
+
+extern bool sift_tail_relist(Relation rel, const SiftPartitionEntry *e, uint64 version);
+extern bool sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t);
+extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *resume);
 
 #endif

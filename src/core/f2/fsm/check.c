@@ -38,6 +38,8 @@ typedef struct SlabSplit
 	uint32		used;
 	uint32		room;
 	uint32		below;
+	BlockNumber top;
+	bool		boundary;
 } SlabSplit;
 
 static SlabSplit
@@ -52,6 +54,9 @@ split_slabs(Relation rel, BlockNumber from)
 		SiftFsmSlabDir d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
 
 		for (uint32 k = 0; k < d.n; k++)
+		{
+			s.top = Max(s.top, d.slab[k]->start);
+			s.boundary |= d.slab[k]->start == from;
 			if (d.slab[k]->start >= from)
 				s.used += sift_fsm_slab_used(d.slab[k]);
 			else
@@ -59,6 +64,7 @@ split_slabs(Relation rel, BlockNumber from)
 				s.room += d.slab[k]->nblocks - sift_fsm_slab_used(d.slab[k]);
 				s.below++;
 			}
+		}
 		sift_fsm_dir_free(&d);
 	}
 	PG_CATCH();
@@ -108,6 +114,43 @@ sift_fsm_slab_rehome_start(Relation rel, BlockNumber end)
 	PG_END_TRY();
 	UnlockReleaseBuffer(buf);
 	return start;
+}
+
+/* Group slabs above a reusable hole so that the same directory need not be surveyed for each slab. */
+BlockNumber
+sift_fsm_rehome_cut(Relation rel, BlockNumber top, BlockNumber end)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		buf = sift_fsm_share_root(rel);
+	BlockNumber cut = top;
+
+	PG_TRY();
+	{
+		Page		root = BufferGetPage(buf);
+		SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, NULL);
+		uint64		room = Min(sift_fsm_root_reusable(FSMM(root)), SIFT_FSM_MAX_EXTENT);
+
+		for (uint32 i = 1; i < d.n; i++)
+			if (d.slab[i]->start < cut && end - d.slab[i]->start <= room)
+				cut = d.slab[i]->start;
+		sift_fsm_dir_free(&d);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	UnlockReleaseBuffer(buf);
+	return cut;
+}
+
+bool
+sift_fsm_rehome_ready(Relation rel, BlockNumber top, BlockNumber cut)
+{
+	SlabSplit	s = split_slabs(rel, cut);
+
+	return s.boundary && s.top == top;
 }
 
 uint32

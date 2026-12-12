@@ -9,11 +9,13 @@
 #include "core/host.h"
 
 #include "commands/vacuum.h"
+#include "executor/instrument.h"
 #include "storage/lmgr.h"
 
 #include "core/shm/dsmreg.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
+#include "core/f2/manifest/owners.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/scope.h"
@@ -24,6 +26,7 @@
 #include "core/errctx.h"
 #include "core/tempfile.h"
 #include "core/f2/chain_io.h"
+#include "core/f2/gate.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
@@ -32,6 +35,7 @@
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/progress.h"
 #include "core/restrict.h"
 #include "core/wal_conflict.h"
 #include "core/worker.h"
@@ -524,7 +528,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	{
 		meta = sift_col_meta_read(rel);
 		MemoryContextSwitchTo(pass);
-		t = sift_tail_collect(rel, &meta, slab_run_start(rel, meta.high_water), key);
+		t = sift_tail_collect(rel, &meta, slab_run_start(rel, meta.high_water), key, NULL);
 		MemoryContextSwitchTo(move);
 		while (!sift_maint_standby_blocks_tail() && !sift_maint_step_spent(sift_f2_step_budget()))
 		{
@@ -601,35 +605,11 @@ rehome_headers(Relation rel, const Tail *t)
 		if (t->part[i].meta_hi == t->high_water &&
 			move_pieces(rel, t->span[i].kind, &t->item[i], &t->part[i], HEADER_ONLY, NULL) == PIECES_MOVED)
 			(void) sift_fsm_reclaim_exclusive(rel, true);
+		sift_tail_sample(t);
 		MemoryContextReset(move);
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(move);
-}
-
-static void
-rehome_manifest(Relation rel, BlockNumber lo, const Tail *t)
-{
-	for (int i = 0; i < t->nlists; i++)
-	{
-		const TailList *list = &t->lists[i];
-		const SiftPartitionEntry *e = &list->entry;
-		BlockNumber tail = sift_partentry_disk_tail_blk(e);
-		bool		relist = list->parts != NULL && (list->highest >= lo || (BlockNumberIsValid(tail) && tail >= lo));
-
-		if (relist || list->path_hi >= lo)
-		{
-			(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.relist = relist});
-			(void) sift_fsm_reclaim_exclusive(rel, true);
-		}
-	}
-	if (sift_manifest_scopedir_from(rel, lo))
-	{
-		const SiftPartitionEntry *e = &t->lists[0].entry;
-
-		(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo,.relist_scopes = true});
-		(void) sift_fsm_reclaim_exclusive(rel, true);
-	}
 }
 
 #define SIFT_TAIL_RELOC_MIN_PCT		5
@@ -648,65 +628,258 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
 	return reclaimable >= SIFT_TAIL_RELOC_MIN_BLOCKS || reclaimable * 100 >= (uint64) meta->high_water * SIFT_TAIL_RELOC_MIN_PCT;
 }
 
-/*
- * The highest slab can hold the tail up directly or leave a hole pinned by metadata below the tail. Move the part headers, manifest and
- * allocator lists down. When the slab ends the file, free extents below it can also supply room for metadata and the reserve. The relation is held, so that no reader keeps the pages replaced.
- */
-static void
-rehome_run(Relation rel)
-{
-	SiftColMetaPageData meta;
-	BlockNumber	top;
-	Tail		t;
+SiftRehomeStats sift_rehome_stats;
 
-	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
-		return;
-	meta = sift_col_meta_read(rel);
-	top = sift_fsm_slab_rehome_start(rel, meta.high_water);
-	if (top == InvalidBlockNumber || !reclaimable_significant(rel, &meta))
-		return;
-	if (!ConditionalLockRelation(rel, AccessExclusiveLock))
+typedef struct Rehome
+{
+	RelFileLocator locator;
+	BlockNumber hw, top, cut;
+	uint64		version;
+	TailResume resume;
+	uint64		owner_cursor;
+	bool		owners;
+	bool		finish;
+	bool		deferred;
+} Rehome;
+
+static bool
+rehome_begin(Relation rel, Rehome *h, const SiftColMetaPageData *meta)
+{
+	SiftRehomeStats *s = &sift_rehome_stats;
+	uint32		shortage;
+
+	h->top = sift_fsm_slab_rehome_start(rel, meta->high_water);
+	if (h->top == InvalidBlockNumber)
+		return false;
+	h->hw = meta->high_water;
+	h->locator = rel->rd_locator;
+	h->cut = sift_fsm_rehome_cut(rel, h->top, h->hw);
+	shortage = sift_fsm_meta_short_below(rel, h->cut, true);
+	if (!shortage && !sift_fsm_meta_used_from(rel, h->cut))
+		return false;
+	while (!sift_fsm_slab_room_below(rel, h->cut))
 	{
-		if (sift_worker_paced())
-			sift_pacer_note_lock_yield(RelationGetRelid(rel));
-		return;
+		uint32		left = sift_fsm_meta_short_below(rel, h->cut, true);
+
+		if (left >= shortage)
+		{
+			s->reason = "room";
+			return false;
+		}
+		shortage = left;
 	}
+	if (!s->windows)
+	{
+		s->before = h->hw;
+		s->cut = h->cut;
+		s->used = sift_fsm_meta_used_from(rel, h->cut);
+		s->reusable = sift_fsm_reusable_blocks(rel);
+	}
+	return true;
+}
+
+static bool
+rehome_window(Relation rel, Rehome *h)
+{
+	SiftRehomeStats *s = &sift_rehome_stats;
+	TailResume *r = &h->resume;
+	SiftColMetaPageData meta;
+	Tail		t;
+	uint64		holders = 0;
+
 	if (sift_maint_standby_streams() || sift_horizon_vacuum_reading(rel))
 	{
-		UnlockRelation(rel, AccessExclusiveLock);
-		return;
+		s->reason = "reader";
+		h->deferred = h->hw != 0;
+		return false;
 	}
-	PG_TRY();
+	sift_fsm_meta_pool_drain(rel);
+	(void) sift_fsm_reclaim_exclusive(rel, true);
+	meta = sift_col_meta_read(rel);
+	if (!h->hw)
 	{
-		sift_fsm_meta_pool_drain(rel);
-		(void) sift_fsm_reclaim_exclusive(rel, true);
-		meta = sift_col_meta_read(rel);
-		top = sift_fsm_slab_rehome_start(rel, meta.high_water);
-		if (top != InvalidBlockNumber && (sift_fsm_meta_used_from(rel, top) > 0 || sift_fsm_meta_short_below(rel, top, true) > 0) &&
-			sift_fsm_slab_room_below(rel, top))
-		{
-			t = sift_tail_collect(rel, &meta, top, NULL);
-			sift_fsm_meta_move_set(rel);
-			rehome_headers(rel, &t);
-			sift_compact_rehome_packed(rel, top, &t);
-			rehome_manifest(rel, top, &t);
-			(void) sift_fsm_rehome_lists(rel, top);
-			sift_fsm_meta_move_set(NULL);
-			(void) sift_fsm_tail_shrink(rel, false);
-			(void) sift_fsm_tail_shrink(rel, false);
-		}
+		if (!rehome_begin(rel, h, &meta))
+			return false;
 	}
-	PG_FINALLY();
+	else if (!RelFileLocatorEquals(rel->rd_locator, h->locator) || meta.high_water != h->hw ||
+			 meta.manifest_version != h->version || !sift_fsm_rehome_ready(rel, h->top, h->cut))
 	{
+		s->changes++;
+		h->deferred = true;
+		s->reason = "changed";
+		return false;
+	}
+	sift_fsm_meta_move_set(rel);
+	if (h->finish)
+	{
+		if (sift_fsm_meta_used_from(rel, h->cut))
+			s->moved += sift_fsm_rehome_lists(rel, h->cut);
 		sift_fsm_meta_move_set(NULL);
-		UnlockRelation(rel, AccessExclusiveLock);
+		if (sift_fsm_meta_used_from(rel, h->cut))
+		{
+			s->reason = "pinned";
+			return false;
+		}
+		(void) sift_fsm_tail_shrink(rel, false);
+		(void) sift_fsm_tail_shrink(rel, false);
+		s->after = sift_col_meta_read(rel).high_water;
+		s->reason = "complete";
+		return false;
 	}
-	PG_END_TRY();
+	if (h->owners)
+	{
+		int			moved;
+
+		h->finish = sift_manifest_rehome_owners(rel, h->cut, &h->owner_cursor, &moved);
+		s->moved += moved;
+		if (moved)
+			(void) sift_fsm_reclaim_exclusive(rel, true);
+	}
+	else
+	{
+		t = sift_tail_collect(rel, &meta, h->cut, r->key, r);
+		s->key_advances += t.nlists - (r->offset != 0 && t.nlists > 0);
+		s->offset_advances += r->offset != 0;
+		if (r->checkpoint.part_id)
+		{
+			h->version = meta.manifest_version;
+			return true;
+		}
+		if (r->incomplete)
+		{
+			h->deferred = true;
+			s->reason = "list";
+			return false;
+		}
+		uint32		before = sift_fsm_meta_used_from(rel, h->cut);
+		uint32		after;
+
+		holders = t.n;
+		if (!sift_tail_rehome_manifest(rel, h->cut, &t))
+		{
+			h->deferred = true;
+			s->reason = "changed";
+			s->changes++;
+			return false;
+		}
+		rehome_headers(rel, &t);
+		sift_compact_rehome_packed(rel, h->cut, &t);
+		after = sift_fsm_meta_used_from(rel, h->cut);
+		if (after < before)
+			s->moved += before - after;
+		h->owners = r->directory_done && r->scope == meta.nscopes;
+	}
+	h->version = sift_col_meta_read(rel).manifest_version;
+	s->holders += holders;
+	s->peak_holders = Max(s->peak_holders, holders);
+	s->windows++;
+	s->advances += !h->finish;
+	return true;
+}
+
+static bool
+rehome_run(Relation rel)
+{
+	SiftRehomeStats *s = &sift_rehome_stats;
+	Rehome		h = {0};
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	MemoryContext pass = CurrentMemoryContext;
+	MemoryContext window;
+	bool		more;
+	BufferUsage io = pgBufferUsage;
+	uint64		wal = pgWalUsage.wal_bytes;
+
+	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
+	{
+		s->reason = "reader";
+		return true;
+	}
+	if (sift_fsm_slab_rehome_start(rel, meta.high_water) == InvalidBlockNumber || !reclaimable_significant(rel, &meta))
+		return true;
+	h.resume.budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1), (Size) 2 << 20);
+	h.resume.limit = Min(SIFT_TAIL_MOVE_HOLDERS, h.resume.budget / (64 * 1024));
+	window = sift_mem_allocset_create(pass, "sift tail rehome window");
+	do
+	{
+		uint64		pages = sift_owner_stats.list_pages;
+		uint64		writes = sift_xlog_pages_written;
+		uint64		prior = s->holders;
+		uint64		owner_writes = sift_owner_stats.writes;
+		Size		bytes;
+
+		CHECK_FOR_INTERRUPTS();
+		s->requests++;
+		if (!ConditionalLockRelation(rel, AccessExclusiveLock))
+		{
+			if (sift_worker_paced())
+				sift_pacer_note_lock_yield(RelationGetRelid(rel));
+			h.deferred = h.hw != 0;
+			s->reason = "busy";
+			break;
+		}
+		MemoryContextSwitchTo(window);
+		PG_TRY();
+		{
+			more = rehome_window(rel, &h);
+		}
+		PG_FINALLY();
+		{
+			sift_fsm_meta_move_set(NULL);
+			UnlockRelation(rel, AccessExclusiveLock);
+			MemoryContextSwitchTo(pass);
+		}
+		PG_END_TRY();
+		pages = sift_owner_stats.list_pages - pages;
+		bytes = Max(h.resume.peak, MemoryContextMemAllocated(window, false));
+		if (sift_owner_stats.writes != owner_writes)
+			bytes += sift_owner_stats.peak;
+		s->pages += pages;
+		s->peak_pages = Max(s->peak_pages, pages);
+		s->peak_bytes = Max(s->peak_bytes, bytes);
+		s->peak_writes = Max(s->peak_writes, sift_xlog_pages_written - writes);
+		MemoryContextReset(window);
+		if (more && h.resume.checkpoint.part_id)
+		{
+			SiftPartitionEntry *e = &h.resume.checkpoint;
+
+			pages = sift_owner_stats.list_pages;
+			MemoryContextSwitchTo(window);
+			more = sift_tail_relist(rel, e, h.version);
+			MemoryContextSwitchTo(pass);
+			s->checkpoints++;
+			s->checkpoint_pages += sift_owner_stats.list_pages - pages;
+			MemoryContextReset(window);
+			h.resume.prepared = e->part_id;
+			e->part_id = 0;
+			h.version++;
+			if (!more)
+			{
+				h.deferred = true;
+				s->reason = "changed";
+				s->changes++;
+			}
+			continue;
+		}
+		sift_maint_stage(SIFT_PHASE_RELOCATE, s->holders, 0);
+		sift_progress_step(s->holders - prior, (sift_xlog_pages_written - writes) * BLCKSZ);
+		if (more && s->windows == 1)
+			SIFT_F2_GATE(SIFT_F2_GATE_REHOME_WINDOW);
+		if (more && h.finish)
+			SIFT_F2_GATE(SIFT_F2_GATE_REHOME_FINISH);
+	} while (more);
+	s->hits += pgBufferUsage.shared_blks_hit - io.shared_blks_hit;
+	s->reads += pgBufferUsage.shared_blks_read - io.shared_blks_read;
+	s->dirtied += pgBufferUsage.shared_blks_dirtied - io.shared_blks_dirtied;
+	s->written += pgBufferUsage.shared_blks_written - io.shared_blks_written;
+	s->wal += pgWalUsage.wal_bytes - wal;
+	s->temp_read += pgBufferUsage.temp_blks_read - io.temp_blks_read;
+	s->temp_written += pgBufferUsage.temp_blks_written - io.temp_blks_written;
+	return !h.deferred;
 }
 
 /* One window of the directory from key, which it advances; whether it moved something */
 static bool
-relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint8 *key)
+relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead, uint8 *key, bool *deferred)
 {
 	SiftColMetaPageData meta;
 	MemoryContext pass;
@@ -734,7 +907,14 @@ relocate_window(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 	pinned = top != InvalidBlockNumber ? sift_fsm_meta_used_from(rel, top) : 0;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	rehome_run(rel);
+	*deferred = !rehome_run(rel);
+	if (*deferred)
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(pass);
+		memset(key, 0, SIFT_BOUND_BYTES);
+		return false;
+	}
 	MemoryContextReset(pass);
 	(void) sift_fsm_reclaim(rel);
 	if (sift_fsm_reusable_blocks(rel) != 0)
@@ -761,11 +941,17 @@ relocate_cycles(Relation rel, const SiftF2Store *store, FullTransactionId horizo
 	for (int idle = 0; !sift_maint_step_spent(sift_f2_step_budget()) && (!step || idle < SIFT_TAIL_STEP_IDLE_WINDOWS);)
 	{
 		bool		moved;
+		bool		deferred = false;
 
 		CHECK_FOR_INTERRUPTS();
 		if (c->key[0] == 0)
 			c->cycle_hw = sift_col_meta_read(rel).high_water;
-		moved = relocate_window(rel, store, horizon, hot_cut, skip_scope, keep_dead, c->key);
+		moved = relocate_window(rel, store, horizon, hot_cut, skip_scope, keep_dead, c->key, &deferred);
+		if (deferred)
+		{
+			*c = (SiftTailCursor) {0};
+			return true;
+		}
 		c->progress |= moved;
 		idle = moved ? 0 : idle + 1;
 		if (c->key[0] != 0)
@@ -788,6 +974,7 @@ sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransaction
 	SiftTailCursor c = {0};
 	bool		more;
 
+	sift_rehome_stats = (SiftRehomeStats) {.reason = "idle"};
 	if (!sift_maint_step_active())
 		return relocate_cycles(rel, store, horizon, hot_cut, skip_scope, keep_dead, &c);
 	c = sift_maint_tail_cursor(RelationGetRelid(rel));

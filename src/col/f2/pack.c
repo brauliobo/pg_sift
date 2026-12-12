@@ -496,6 +496,7 @@ sift_compact_rehome_packed(Relation rel, BlockNumber from, const Tail *t)
 					continue;
 				MemoryContextSwitchTo(scratch);
 				survey_part(rel, &t->lists[i].entry, d, &cands, &n, &cap);
+				sift_tail_sample(t);
 				MemoryContextSwitchTo(caller);
 				MemoryContextReset(scratch);
 			}
@@ -507,6 +508,7 @@ sift_compact_rehome_packed(Relation rel, BlockNumber from, const Tail *t)
 			MemoryContextSwitchTo(scratch);
 			if (pack_bins(rel, cands + at, bins[b].n) > 0)
 				(void) sift_fsm_reclaim_exclusive(rel, true);
+			sift_tail_sample(t);
 			MemoryContextSwitchTo(caller);
 			MemoryContextReset(scratch);
 		}

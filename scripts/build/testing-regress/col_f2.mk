@@ -185,6 +185,7 @@ TESTING_REGRESS += col/f2/storage_swap_staged
 TESTING_REGRESS += col/f2/str_block_part_dict_fallback
 TESTING_REGRESS += col/f2/stream_skip_gcap
 TESTING_REGRESS += col/f2/stream_tranche_regress
+TESTING_REGRESS += col/f2/tail_rehome
 TESTING_REGRESS += col/f2/tier_drop_remote
 TESTING_REGRESS += col/f2/tier_orphans
 TESTING_REGRESS += col/f2/tier_policy_cache

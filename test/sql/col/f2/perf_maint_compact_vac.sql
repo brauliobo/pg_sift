@@ -340,6 +340,7 @@ SELECT dblink_disconnect('holder') = 'OK' AS holder_disconnected;
 -- 4g. The packed headers leave the top metadata slab when the directory spans several relocation windows, and the index
 -- shrinks as far as a pass over the whole directory takes it: in one foreground pass, and window by window in steps (across
 -- a merge and a split in the middle of a cycle).
+CREATE TEMP TABLE rehome AS SELECT 0 AS p, false AS pinned, 0 AS minor, s.* FROM sift._test_f2_rehome_stats() s WITH NO DATA;
 CREATE TEMP TABLE packed_tail (partitions int, mode text, blocks_before bigint, blocks bigint, packed_above bigint, clean boolean);
 CREATE FUNCTION pg_temp.packed_above(top bigint) RETURNS bigint LANGUAGE plpgsql AS $$
 BEGIN
@@ -354,6 +355,8 @@ DECLARE hole record;
         top bigint;
         blocks_before bigint;
         last record;
+        pinned boolean;
+        extra int := CASE WHEN mode = 'long' THEN 32 ELSE 0 END;
 BEGIN
 	CREATE TABLE packed_items (id bigint, label text, value_num bigint) WITH (autovacuum_enabled = false);
 	CREATE INDEX packed_items_idx ON packed_items USING sift_col (id, label, value_num) WITH (key_order = 'id');
@@ -361,6 +364,10 @@ BEGIN
 	PERFORM sift._test_f2_split_many('packed_items_idx', 1, NULL, partitions - 1, 1000);
 	PERFORM sift._test_f2_add_part('packed_items_idx', part_id, key_lo, 40, coalesce(key_lo, 0) + 10, part_id * 1000, 0, 1)
 	FROM sift._test_f2_partitions('packed_items_idx');
+	IF extra > 0 THEN
+		PERFORM sift._test_f2_add_part('packed_items_idx', 1, NULL, 8, 100 + i * 16, 100000 + i * 100, 0, 1)
+		FROM generate_series(1, extra) i;
+	END IF;
 	-- Put the packed pages in a fresh metadata slab, then make room below them.
 	SELECT high_water INTO top FROM sift.space('packed_items_idx');
 	LOOP
@@ -375,7 +382,15 @@ BEGIN
 	COMMIT;
 
 	SELECT relation_blocks INTO blocks_before FROM sift.space('packed_items_idx');
-	IF mode = 'fg' THEN
+	IF mode IN ('survey', 'long') THEN
+		PERFORM sift._test_f2_reclaim('packed_items_idx');
+		pinned := pg_temp.packed_above(top) > 0 AND
+			(SELECT sum(nparts) = partitions + extra AND max(nparts) = 1 + extra FROM sift._test_f2_partitions('packed_items_idx'));
+		PERFORM sift._test_f2_tail_relocate('packed_items_idx');
+		INSERT INTO rehome SELECT partitions + extra, pinned, (sift._test_f2_meta('packed_items_idx')).minor, s.*
+		FROM sift._test_f2_rehome_stats() s;
+		COMMIT;
+	ELSIF mode = 'fg' THEN
 		PERFORM sift._test_f2_tail_relocate('packed_items_idx');
 		COMMIT;
 	ELSE
@@ -396,7 +411,7 @@ BEGIN
 	COMMIT;
 	INSERT INTO packed_tail
 	SELECT partitions, mode, blocks_before, relation_blocks, pg_temp.packed_above(top),
-	       sift._test_f2_check('packed_items_idx') LIKE 'parts=' || partitions || ' %' AND sift._test_f2_sweep('packed_items_idx') = 0
+	       sift._test_f2_check('packed_items_idx') LIKE 'parts=' || (partitions + extra) || ' %' AND sift._test_f2_sweep('packed_items_idx') = 0
 	FROM sift.space('packed_items_idx');
 	DROP TABLE packed_items;
 	COMMIT;
@@ -412,9 +427,43 @@ CALL pg_temp.packed_tail(160, 'fg');
 CALL pg_temp.packed_tail(160, 'step');
 CALL pg_temp.packed_tail(320, 'fg');
 CALL pg_temp.packed_tail(320, 'step');
-SELECT partitions, mode, blocks_before > 1000 AS tail_pinned, packed_tail.blocks <= whole.blocks AS tail_shrunk, packed_above = 0 AS packed_moved, clean
-FROM packed_tail JOIN (VALUES (8, 26), (80, 138), (160, 202), (320, 394)) whole(partitions, blocks) USING (partitions)
+-- The whole-directory pass retains two anchor blocks, live metadata including packed ownership, and free slab pages.
+SELECT partitions, mode, blocks_before > 1000 AS tail_pinned,
+       packed_tail.blocks <= 2 + whole.live + whole.free_pages AS tail_shrunk, packed_above = 0 AS packed_moved, clean
+FROM packed_tail JOIN (VALUES (8, 16, 8), (80, 102, 10), (160, 198, 10), (320, 391, 33))
+     whole(partitions, live, free_pages) USING (partitions)
 ORDER BY partitions, mode;
+
+SET maintenance_work_mem = '8MB';
+SET work_mem = '4MB';
+SET sift.format_version = '2.0';
+CALL pg_temp.packed_tail(20, 'survey');
+CALL pg_temp.packed_tail(80, 'survey');
+CALL pg_temp.packed_tail(320, 'survey');
+SET sift.format_version = '2.1';
+CALL pg_temp.packed_tail(20, 'survey');
+CALL pg_temp.packed_tail(80, 'survey');
+CALL pg_temp.packed_tail(320, 'survey');
+CALL pg_temp.packed_tail(20, 'long');
+SELECT count(*) = 7 AND count(DISTINCT minor) = 2 AND bool_and(pinned AND cut > 10 AND cut < hw_before
+       AND used > 0 AND reusable * 20 >= hw_before AND moved > 0 AND hw_after BETWEEN 1 AND hw_before - 1
+       AND changes = 0 AND reason = 'complete') AS rehomed,
+       bool_and(requests >= windows AND windows > 0 AND holders >= p AND (p <= 32 OR key_advances > 0)
+       AND (p <> 52 OR offset_advances > 0)) AS resumed,
+       bool_and(peak_holders BETWEEN 1 AND 32 AND peak_pages BETWEEN 1 AND 128
+       AND peak_bytes BETWEEN 1 AND 2097152 AND peak_writes BETWEEN 1 AND 8192
+       AND temp_read = 0 AND temp_written = 0 AND hits + reads > 0 AND wal > 0) AS bounded
+FROM rehome;
+SELECT count(*) = 4 AND bool_and(b.pages + b.checkpoint_pages <= (a.pages + a.checkpoint_pages) * 5) AS linear,
+       bool_and(b.peak_bytes * 4 <= first.peak_bytes * 5) AS flat_scratch
+FROM rehome a JOIN rehome b ON b.minor = a.minor AND b.p = a.p * 4
+JOIN rehome first ON first.minor = a.minor AND first.p = 20;
+SELECT count(*) = 7 AND bool_and(clean AND blocks < blocks_before AND packed_above = 0
+       AND (partitions <> 320 OR blocks <= 410)) AS verified
+FROM packed_tail WHERE mode IN ('survey', 'long');
+RESET sift.format_version;
+RESET work_mem;
+SET maintenance_work_mem = '64MB';
 
 -- 4h. Relocation steps in fresh backends resume the cursor of the relation: only the last of ten windows holds movable
 -- data, and each step stops after two windows that move nothing.
