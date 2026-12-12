@@ -121,8 +121,9 @@ mc_match_db(const void *key, const void *val pg_attribute_unused(), void *arg)
 	return ((const RelFileLocator *) key)->dbOid == *(const Oid *) arg;
 }
 
-static void
-mc_invalidate_rel(const RelFileLocator *loc)
+/* The queue directory of the combiner, attached without making the table: false when no backend has made it */
+static bool
+mc_attach_existing_qdir(void)
 {
 	McTable    *t = mc_table;
 
@@ -131,36 +132,27 @@ mc_invalidate_rel(const RelFileLocator *loc)
 		void	   *raw = sift_dsm_find(MC_NAME, NULL);
 
 		if (raw == NULL)
-			return;
+			return false;
 		t = mc_base(raw);
 		sift_tranche_register(t->tranche, MC_NAME);
 		mc_table = t;
 		mc_tried = true;
 	}
-	if (!sift_shm_dhash_attach(&mc_qdir_loc, &t->qdir, false, "sift cache mc queues"))
-		return;
-	(void) sift_shm_dhash_delete(&mc_qdir_loc, loc, mc_rel_hash64(loc));
+	return sift_shm_dhash_attach(&mc_qdir_loc, &t->qdir, false, "sift cache mc queues");
+}
+
+static void
+mc_invalidate_rel(const RelFileLocator *loc)
+{
+	if (mc_attach_existing_qdir())
+		(void) sift_shm_dhash_delete(&mc_qdir_loc, loc, mc_rel_hash64(loc));
 }
 
 static void
 mc_invalidate_db(Oid db)
 {
-	McTable    *t = mc_table;
-
-	if (t == NULL)
-	{
-		void	   *raw = sift_dsm_find(MC_NAME, NULL);
-
-		if (raw == NULL)
-			return;
-		t = mc_base(raw);
-		sift_tranche_register(t->tranche, MC_NAME);
-		mc_table = t;
-		mc_tried = true;
-	}
-	if (!sift_shm_dhash_attach(&mc_qdir_loc, &t->qdir, false, "sift cache mc queues"))
-		return;
-	(void) sift_shm_dhash_delete_if(&mc_qdir_loc, mc_match_db, &db);
+	if (mc_attach_existing_qdir())
+		(void) sift_shm_dhash_delete_if(&mc_qdir_loc, mc_match_db, &db);
 }
 
 void
