@@ -232,7 +232,7 @@ src/col/f2/agg/scope/topn_fetch.c	10
 src/col/f2/agg/scope/window.c	12
 src/col/f2/agg/source.c	59
 src/col/f2/agg/two_preagg.c	99
-src/col/f2/agg/two_preagg_comp.c	75
+src/col/f2/agg/two_preagg_comp.c	33
 src/col/f2/agg/two_preagg_derived.c	8
 src/col/f2/agg/two_preagg_par.c	9
 src/col/f2/agg/two_preagg_spine.c	25

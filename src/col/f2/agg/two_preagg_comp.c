@@ -301,6 +301,41 @@ build_comp_index(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPrea
 	ctx->comp_ix = (TwoCompIndex) {.cd = ccd,.gran = comp_gran,.mask = size - 1,.slots = slots};
 }
 
+/*
+ * The dates of cell grp, whose month or unit starts on d0, stay in the cell when the query shifts them by its interval: a constant one, or the one
+ * of each row of the range dimension that matches (a cell whose range month is NULL matches none)
+ */
+static bool
+cell_shift_safe(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, uint32 nmatch, int32 d0)
+{
+	const SiftTwoExtPlan *ext = ctx->ext;
+	const TwoPartBind *pb = &ctx->pb;
+	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
+	uint32		nm = nmatch;
+
+	if (ext->month_iv_pay < 0)
+		return two_preagg_shifted_month_safe(d0, &ext->month_const_iv);
+	if (rdim == NULL)
+		return true;
+	if (ctx->use_month_cells)
+	{
+		if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
+			return true;
+		if (!sift_agg_preagg_month_cell_matches(rdim, sift_agg_preagg_cell_month(cd, grp, pb->eb.range_month_dim),
+												true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
+			return false;
+	}
+	for (uint32 p = 0; p < nm; p++)
+	{
+		bool		isnull = false;
+		const Interval *iv = two_preagg_rdim_interval_at(rdim, ext->month_iv_pay, ctx->match_rows[p], &isnull);
+
+		if (!isnull && !two_preagg_shifted_month_safe(d0, iv))
+			return false;
+	}
+	return true;
+}
+
 static bool
 has_nn_enum(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd)
 {
@@ -388,8 +423,6 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	}
 	if (ext->has_month && ext->month_shifted)
 	{
-		const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
-
 		for (uint32 c = 0; c < gran->ncells; c++)
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
@@ -404,32 +437,8 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 				continue;
 			else if ((d0 = sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), &ok)), !ok)
 				return false;
-			if (ext->month_iv_pay < 0)
-			{
-				if (!two_preagg_shifted_month_safe(d0, &ext->month_const_iv))
-					return false;
-			}
-			else if (rdim != NULL)
-			{
-				uint32		nm = nmatch;
-
-				if (ctx->use_month_cells)
-				{
-					if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
-						continue;
-					if (!sift_agg_preagg_month_cell_matches(rdim, sift_agg_preagg_cell_month(cd, grp, pb->eb.range_month_dim),
-															true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
-						return false;
-				}
-				for (uint32 p = 0; p < nm; p++)
-				{
-					bool		isnull = false;
-					const Interval *iv = two_preagg_rdim_interval_at(rdim, ext->month_iv_pay, ctx->match_rows[p], &isnull);
-
-					if (!isnull && !two_preagg_shifted_month_safe(d0, iv))
-						return false;
-				}
-			}
+			if (!cell_shift_safe(ctx, cd, grp, nmatch, d0))
+				return false;
 		}
 	}
 	if (pb->comp_cube >= 0)
@@ -896,7 +905,6 @@ two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
 	const TwoPartBind *pb = &ctx->pb;
-	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
 
 	if (ext == NULL || !ext->has_month || ext->month_unit == SIFT_MUNIT_MONTH)
 		return true;
@@ -916,34 +924,8 @@ two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 			d0 = month_unit_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), ext->month_unit, &ok);
 		if (!ok)
 			return false;
-		if (!ext->month_shifted)
-			continue;
-		if (ext->month_iv_pay < 0)
-		{
-			if (!two_preagg_shifted_month_safe(d0, &ext->month_const_iv))
-				return false;
-		}
-		else if (rdim != NULL)
-		{
-			uint32		nm = nmatch;
-
-			if (ctx->use_month_cells)
-			{
-				if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
-					continue;
-				if (!sift_agg_preagg_month_cell_matches(rdim, sift_agg_preagg_cell_month(cd, grp, pb->eb.range_month_dim),
-														true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
-					return false;
-			}
-			for (uint32 p = 0; p < nm; p++)
-			{
-				bool		isnull = false;
-				const Interval *iv = two_preagg_rdim_interval_at(rdim, ext->month_iv_pay, ctx->match_rows[p], &isnull);
-
-				if (!isnull && !two_preagg_shifted_month_safe(d0, iv))
-					return false;
-			}
-		}
+		if (ext->month_shifted && !cell_shift_safe(ctx, cd, grp, nmatch, d0))
+			return false;
 	}
 	return true;
 }
