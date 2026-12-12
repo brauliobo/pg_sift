@@ -118,7 +118,7 @@ sift_scube_measure_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y)
 	return is_float(a, m) ? sift_f8_cmp(bits_double(x), bits_double(y)) : SIFT_CMP3(x, y);
 }
 
-#define meas_less(a, m, x, y) (sift_scube_measure_cmp((a), (m), (x), (y)) < 0)
+#define meas_less(a, m, x, y) sift_scope_meas_less(&(a)->shape, (m), (x), (y))
 
 bool
 sift_scope_shape_equal(const SiftScopeShape *a, const SiftScopeShape *b)
@@ -524,40 +524,9 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 	src = scube_align_dim_bins(dst, src, &tmp, &copied);
 	s = dst->shape;
 	SIFT_INVARIANT(sift_scope_shape_equal(&s, &src->shape), "scope cube merge: shapes differ");
-	for (uint32 m = 0; m < s.nmeas; m++)
-	{
-		SiftScopeLeafAgg *l = &dst->leaf[m];
-		const SiftScopeLeafAgg *o = &src->leaf[m];
-		bool		dst_has, src_has;
-
-		if (o->zflags & SIFT_SLA_SKIP)
-		{
-			l->zflags |= SIFT_SLA_SKIP;
-			continue;
-		}
-		dst_has = dst->row_count > l->nnull;
-		src_has = src->row_count > o->nnull;
-
-		if (src_has && (!dst_has || meas_less(dst, m, o->min, l->min)))
-			l->min = o->min;
-		if (src_has && (!dst_has || meas_less(dst, m, l->max, o->max)))
-			l->max = o->max;
-		l->nnull += o->nnull;
-		l->sum += o->sum;
-		l->sum_f += o->sum_f;
-		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
-		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
-			l->zflags |= SIFT_SLA_SUMSQ_OVF;
-		sift_scube_leaf_bin_merge(l, o);
-	}
+	sift_scube_leaves_merge(&s, dst->leaf, dst->row_count, src->leaf, src->row_count);
 	if (src->has_time)
-	{
-		if (!dst->has_time || src->time_min < dst->time_min)
-			dst->time_min = src->time_min;
-		if (!dst->has_time || src->time_max > dst->time_max)
-			dst->time_max = src->time_max;
-		dst->has_time = true;
-	}
+		sift_scube_time_widen(&dst->has_time, &dst->time_min, &dst->time_max, src->time_min, src->time_max);
 	dst->row_count += src->row_count;
 	for (uint32 i = 0; i < ndim_all(dst); i++)
 	{

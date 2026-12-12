@@ -103,12 +103,6 @@ day_bits_double(int64 v)
 	return d;
 }
 
-static inline bool
-day_meas_less(SiftScopeShape shape, uint32 m, int64 x, int64 y)
-{
-	return ((shape.float_meas >> m) & 1) ? sift_f8_cmp(day_bits_double(x), day_bits_double(y)) < 0 : x < y;
-}
-
 void
 sift_sday_init(SiftScopeDayTable *t)
 {
@@ -260,9 +254,9 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 				if (__builtin_add_overflow(l->sumsq, sq, &l->sumsq))
 					l->zflags |= SIFT_SLA_SUMSQ_OVF;
 			}
-			if (first || day_meas_less(t->shape, m, v, l->min))
+			if (first || sift_scope_meas_less(&t->shape, m, v, l->min))
 				l->min = v;
-			if (first || day_meas_less(t->shape, m, l->max, v))
+			if (first || sift_scope_meas_less(&t->shape, m, l->max, v))
 				l->max = v;
 			sift_scube_shape_bin_add(&t->shape, bin_cut, l, m, v);
 		}
@@ -302,40 +296,9 @@ sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, 
 {
 	SiftScopeLeafAgg *leaf = t->shape.nmeas > 0 ? t->meas + (Size) de->slot * t->shape.nmeas : NULL;
 
-	for (uint32 m = 0; m < t->shape.nmeas; m++)
-	{
-		SiftScopeLeafAgg *l = &leaf[m];
-		const SiftScopeLeafAgg *o = &src_leaf[m];
-		bool		dst_has,
-					src_has;
-
-		if (o->zflags & SIFT_SLA_SKIP)
-		{
-			l->zflags |= SIFT_SLA_SKIP;
-			continue;
-		}
-		dst_has = de->row_count > l->nnull;
-		src_has = src_rows > o->nnull;
-		if (src_has && (!dst_has || day_meas_less(t->shape, m, o->min, l->min)))
-			l->min = o->min;
-		if (src_has && (!dst_has || day_meas_less(t->shape, m, l->max, o->max)))
-			l->max = o->max;
-		l->nnull += o->nnull;
-		l->sum += o->sum;
-		l->sum_f += o->sum_f;
-		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
-		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
-			l->zflags |= SIFT_SLA_SUMSQ_OVF;
-		sift_scube_leaf_bin_merge(l, o);
-	}
+	sift_scube_leaves_merge(&t->shape, leaf, de->row_count, src_leaf, src_rows);
 	if (src_has_time)
-	{
-		if (!de->has_time || src_tmin < de->time_min)
-			de->time_min = src_tmin;
-		if (!de->has_time || src_tmax > de->time_max)
-			de->time_max = src_tmax;
-		de->has_time = true;
-	}
+		sift_scube_time_widen(&de->has_time, &de->time_min, &de->time_max, src_tmin, src_tmax);
 	de->row_count += src_rows;
 }
 
@@ -904,40 +867,9 @@ sift_scube_merge_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 	SIFT_INVARIANT(s.nmeas == src->shape.nmeas && s.float_meas == src->shape.float_meas &&
 				   s.bin_meas == src->shape.bin_meas,
 				   "scope cube leaf merge: measure shapes differ");
-	for (uint32 m = 0; m < s.nmeas; m++)
-	{
-		SiftScopeLeafAgg *l = &dst->leaf[m];
-		const SiftScopeLeafAgg *o = &src->leaf[m];
-		bool		dst_has,
-					src_has;
-
-		if (o->zflags & SIFT_SLA_SKIP)
-		{
-			l->zflags |= SIFT_SLA_SKIP;
-			continue;
-		}
-		dst_has = dst->row_count > l->nnull;
-		src_has = src->row_count > o->nnull;
-		if (src_has && (!dst_has || day_meas_less(s, m, o->min, l->min)))
-			l->min = o->min;
-		if (src_has && (!dst_has || day_meas_less(s, m, l->max, o->max)))
-			l->max = o->max;
-		l->nnull += o->nnull;
-		l->sum += o->sum;
-		l->sum_f += o->sum_f;
-		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
-		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
-			l->zflags |= SIFT_SLA_SUMSQ_OVF;
-		sift_scube_leaf_bin_merge(l, o);
-	}
+	sift_scube_leaves_merge(&s, dst->leaf, dst->row_count, src->leaf, src->row_count);
 	if (src->has_time)
-	{
-		if (!dst->has_time || src->time_min < dst->time_min)
-			dst->time_min = src->time_min;
-		if (!dst->has_time || src->time_max > dst->time_max)
-			dst->time_max = src->time_max;
-		dst->has_time = true;
-	}
+		sift_scube_time_widen(&dst->has_time, &dst->time_min, &dst->time_max, src->time_min, src->time_max);
 	dst->row_count += src->row_count;
 }
 

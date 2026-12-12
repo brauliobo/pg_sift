@@ -151,7 +151,6 @@ static inline char *em_slot_at(const SiftEntityMonthAcc *a, uint32 idx) { return
 static inline EmLeaf *em_slot_leaves(char *slot) { return (EmLeaf *) (slot + sizeof(EmSlotHdr)); }
 static inline uint64 *em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8 bslot) { return (uint64 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf)) + (Size) bslot * 5; }
 static inline double em_bits_double(int64 v) { double d; memcpy(&d, &v, sizeof(d)); return d; }
-static inline bool em_meas_less(const SiftScopeShape *sh, uint32 m, int64 x, int64 y) { return ((sh->float_meas >> m) & 1) ? sift_f8_cmp(em_bits_double(x), em_bits_double(y)) < 0 : x < y; }
 
 static void
 em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst)
@@ -228,9 +227,9 @@ em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint3
 				el[m].sum_f += em_bits_double(v);
 			else
 				el[m].sum += v;
-			if (first || em_meas_less(sh, m, v, el[m].min))
+			if (first || sift_scope_meas_less(sh, m, v, el[m].min))
 				el[m].min = v;
-			if (first || em_meas_less(sh, m, el[m].max, v))
+			if (first || sift_scope_meas_less(sh, m, el[m].max, v))
 				el[m].max = v;
 			if (a->bin_slot[m] >= 0 && a->has_cut)
 			{
@@ -288,9 +287,9 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 		}
 		dst_has = h->row_count > el[m].nnull;
 		src_has = src->row_count > o->nnull;
-		if (src_has && (!dst_has || em_meas_less(sh, m, o->min, el[m].min)))
+		if (src_has && (!dst_has || sift_scope_meas_less(sh, m, o->min, el[m].min)))
 			el[m].min = o->min;
-		if (src_has && (!dst_has || em_meas_less(sh, m, el[m].max, o->max)))
+		if (src_has && (!dst_has || sift_scope_meas_less(sh, m, el[m].max, o->max)))
 			el[m].max = o->max;
 		el[m].nnull += o->nnull;
 		if ((sh->float_meas >> m) & 1)

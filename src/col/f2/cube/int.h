@@ -47,6 +47,20 @@ sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], S
 	l->bin_n[sift_scube_bin_idx(sh, bin_cut, m, v)]++;
 }
 
+/* x < y for measure m of shape s: a float measure holds the bits of a float8 */
+static inline bool
+sift_scope_meas_less(const SiftScopeShape *s, uint32 m, int64 x, int64 y)
+{
+	double		dx,
+				dy;
+
+	if (!((s->float_meas >> m) & 1))
+		return x < y;
+	memcpy(&dx, &x, sizeof(dx));
+	memcpy(&dy, &y, sizeof(dy));
+	return sift_f8_cmp(dx, dy) < 0;
+}
+
 static inline void
 sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 {
@@ -57,6 +71,47 @@ sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 	}
 	for (int b = 0; b < 5; b++)
 		l->bin_n[b] += o->bin_n[b];
+}
+
+/* Merges the per-measure leaves of src (over src_rows rows) into those of dst (over dst_rows rows), both of shape s */
+static inline void
+sift_scube_leaves_merge(const SiftScopeShape *s, SiftScopeLeafAgg *dst, uint64 dst_rows, const SiftScopeLeafAgg *src, uint64 src_rows)
+{
+	for (uint32 m = 0; m < s->nmeas; m++)
+	{
+		SiftScopeLeafAgg *l = &dst[m];
+		const SiftScopeLeafAgg *o = &src[m];
+		const bool	dst_has = dst_rows > l->nnull,
+					src_has = src_rows > o->nnull;
+
+		if (o->zflags & SIFT_SLA_SKIP)
+		{
+			l->zflags |= SIFT_SLA_SKIP;
+			continue;
+		}
+		if (src_has && (!dst_has || sift_scope_meas_less(s, m, o->min, l->min)))
+			l->min = o->min;
+		if (src_has && (!dst_has || sift_scope_meas_less(s, m, l->max, o->max)))
+			l->max = o->max;
+		l->nnull += o->nnull;
+		l->sum += o->sum;
+		l->sum_f += o->sum_f;
+		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
+		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
+			l->zflags |= SIFT_SLA_SUMSQ_OVF;
+		sift_scube_leaf_bin_merge(l, o);
+	}
+}
+
+/* Widens the time bounds of has_time/time_min/time_max to take in [src_min, src_max] */
+static inline void
+sift_scube_time_widen(bool *has_time, int64 *time_min, int64 *time_max, int64 src_min, int64 src_max)
+{
+	if (!*has_time || src_min < *time_min)
+		*time_min = src_min;
+	if (!*has_time || src_max > *time_max)
+		*time_max = src_max;
+	*has_time = true;
 }
 
 static inline void
