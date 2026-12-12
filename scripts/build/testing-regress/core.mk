@@ -25,6 +25,7 @@ TESTING_REGRESS += core/par/barrier
 TESTING_REGRESS += core/par/pool
 TESTING_REGRESS += core/par/pool_limits
 TESTING_REGRESS += core/r10_sql_api_safety
+TESTING_REGRESS += core/resource_usage
 TESTING_REGRESS += core/ring_wrap
 TESTING_REGRESS += core/scaling_ops_gate
 TESTING_REGRESS += core/shm_ledger
