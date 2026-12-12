@@ -897,3 +897,19 @@ agg_inner_quals(Node *n)
 	}
 	return q == NIL ? NULL : list_length(q) == 1 ? linitial(q) : (Node *) makeBoolExpr(AND_EXPR, q, -1);
 }
+
+bool
+agg_btree_pair_user_proc(Oid opf, Oid lt, Oid rt)
+{
+	HeapTuple	tup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf));
+	const bool	btree = HeapTupleIsValid(tup) && ((Form_pg_opfamily) GETSTRUCT(tup))->opfmethod == BTREE_AM_OID;
+	const Oid	eq = btree ? get_opfamily_member(opf, lt, rt, BTEqualStrategyNumber) : InvalidOid;
+	Oid			lhash = InvalidOid, rhash = InvalidOid;
+
+	if (HeapTupleIsValid(tup))
+		ReleaseSysCache(tup);
+	if (OidIsValid(eq))
+		get_op_hash_functions(eq, &lhash, &rhash);
+	return btree && ((OidIsValid(eq) && get_opcode(eq) >= FirstNormalObjectId) || lhash >= FirstNormalObjectId || rhash >= FirstNormalObjectId ||
+					 get_opfamily_proc(opf, lt, rt, BTORDER_PROC) >= FirstNormalObjectId);
+}

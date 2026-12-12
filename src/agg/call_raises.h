@@ -23,6 +23,8 @@ extern bool agg_node_raises_itself(Node *n);
  * (random of bounds, a file, a large object, a sample) or change what the session sees (a seed, a transaction id)
  */
 extern bool agg_volatile_call_quiet(const char *src, List *args);
+/* The btree family opf compares lt and rt by a function of a user's: its equality operator, the hash functions a hash join by it calls, or its comparison, which a merge join calls */
+extern bool agg_btree_pair_user_proc(Oid opf, Oid lt, Oid rt);
 /* The entry is a scan that raises by itself: a table function, a sampled relation, a materialized view of no data */
 extern bool agg_rte_raises_itself(const RangeTblEntry *rte);
 /* An unfolded call in a dropped pre-planning tree whose arguments hold no column or parameter, other than a widening cast of a constant */

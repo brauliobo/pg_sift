@@ -30,12 +30,10 @@ src/agg/hybrid/hybrid.c	16
 src/agg/inset/filter.c	8
 src/agg/join/batch_agg.c	61
 src/agg/join/batch_pipe.c	28
-src/agg/join/dim_guard.c	10
 src/agg/join/grace.c	45
 src/agg/join/join.c	16
 src/agg/join/pairs.c	20
 src/agg/join/push.c	10
-src/agg/join/raise_dims.c	10
 src/agg/join/shared_dim.c	16
 src/agg/jsonb_check.c	36
 src/agg/jsonb_exact.c	65

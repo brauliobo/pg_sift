@@ -58,23 +58,6 @@ sift_agg_join_rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels)
 		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_query_may_raise(rel->subroot) : agg_planned_dim_may_raise(root, (Node *) rte->subquery)));
 }
 
-/* the btree family opf compares lt and rt by a function of a user's: its equality operator, the hash functions a hash join by it calls, or its comparison, which a merge join calls */
-static bool
-user_btree_pair(Oid opf, Oid lt, Oid rt)
-{
-	HeapTuple	tup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf));
-	const bool	btree = HeapTupleIsValid(tup) && ((Form_pg_opfamily) GETSTRUCT(tup))->opfmethod == BTREE_AM_OID;
-	const Oid	eq = btree ? get_opfamily_member(opf, lt, rt, BTEqualStrategyNumber) : InvalidOid;
-	Oid			lhash = InvalidOid, rhash = InvalidOid;
-
-	if (HeapTupleIsValid(tup))
-		ReleaseSysCache(tup);
-	if (OidIsValid(eq))
-		get_op_hash_functions(eq, &lhash, &rhash);
-	return btree && ((OidIsValid(eq) && get_opcode(eq) >= FirstNormalObjectId) || lhash >= FirstNormalObjectId || rhash >= FirstNormalObjectId ||
-					 get_opfamily_proc(opf, lt, rt, BTORDER_PROC) >= FirstNormalObjectId);
-}
-
 /*
  * PostgreSQL derives an equality of two members of a class within rels, or of one and a constant, from the btree families of the class: a pair of types a family compares by a
  * function of a user's, or a type a user's comparison compares, may raise
@@ -86,7 +69,7 @@ derived_raises(const EquivalenceClass *ec, const List *members, int inside)
 	foreach_oid(opf, ec->ec_opfamilies)
 		foreach_node(EquivalenceMember, a, members)
 			foreach_node(EquivalenceMember, b, members)
-				if (user_btree_pair(opf, a->em_datatype, b->em_datatype)) return true;
+				if (agg_btree_pair_user_proc(opf, a->em_datatype, b->em_datatype)) return true;
 	foreach_node(EquivalenceMember, em, members)
 		if (agg_type_user_compared(em->em_datatype)) return true;
 	return false;

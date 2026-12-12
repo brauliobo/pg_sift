@@ -308,22 +308,6 @@ sift_agg_dim_expr_non_null(PlannerInfo *root, const Node *expr, Relids dim_rels)
 	return false;
 }
 
-static bool
-btree_pair_user_proc(Oid opf, Oid lt, Oid rt)
-{
-	HeapTuple	tup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf));
-	const bool	btree = HeapTupleIsValid(tup) && ((Form_pg_opfamily) GETSTRUCT(tup))->opfmethod == BTREE_AM_OID;
-	const Oid	eq = btree ? get_opfamily_member(opf, lt, rt, BTEqualStrategyNumber) : InvalidOid;
-	Oid			lhash = InvalidOid, rhash = InvalidOid;
-
-	if (HeapTupleIsValid(tup))
-		ReleaseSysCache(tup);
-	if (OidIsValid(eq))
-		get_op_hash_functions(eq, &lhash, &rhash);
-	return btree && ((OidIsValid(eq) && get_opcode(eq) >= FirstNormalObjectId) || lhash >= FirstNormalObjectId ||
-					 rhash >= FirstNormalObjectId || get_opfamily_proc(opf, lt, rt, BTORDER_PROC) >= FirstNormalObjectId);
-}
-
 bool
 sift_agg_join_eq_builtin_nonraising(PlannerInfo *root, const RestrictInfo *ri, const OpExpr *op)
 {
@@ -348,8 +332,8 @@ sift_agg_join_eq_builtin_nonraising(PlannerInfo *root, const RestrictInfo *ri, c
 			return false;
 	}
 	foreach_oid(opf, ri->mergeopfamilies)
-		if (opf >= FirstNormalObjectId || btree_pair_user_proc(opf, lt, rt) ||
-			btree_pair_user_proc(opf, lt, lt) || btree_pair_user_proc(opf, rt, rt))
+		if (opf >= FirstNormalObjectId || agg_btree_pair_user_proc(opf, lt, rt) ||
+			agg_btree_pair_user_proc(opf, lt, lt) || agg_btree_pair_user_proc(opf, rt, rt))
 			return false;
 	return true;
 }
