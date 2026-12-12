@@ -511,30 +511,6 @@ typedef struct EnumLeafDec
 	int32		target_code[SIFT_SCOPE_LIST_ENUM_MAX];
 } EnumLeafDec;
 
-static int32
-find_sorted_code(uint32 n, const uint32 *off, const char *bytes, const char *val)
-{
-	const uint32 len = (uint32) strlen(val);
-	uint32		lo = 0, hi = n;
-
-	while (lo < hi)
-	{
-		const uint32 mid = (lo + hi) / 2;
-		const uint32 size = off[mid + 1] - off[mid];
-		int			cmp = memcmp(bytes + off[mid], val, Min(size, len));
-
-		if (cmp == 0)
-			cmp = (size > len) - (size < len);
-		if (cmp == 0)
-			return (int32) mid;
-		if (cmp < 0)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return -1;
-}
-
 static const uint8 *
 read_chunk_tags(const SiftGranuleView *v, int phys, uint32 n)
 {
@@ -689,8 +665,8 @@ decode_one_list(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *
 						d->is_code = true;
 						for (int j = e; j < m->nenums; j++)
 							if (m->enums[j].leaf == d->leaf)
-								d->target_code[j] = !gd.part ? find_sorted_code(gd.n, gd.off, gd.bytes, m->enums[j].val) :
-									pd != NULL ? find_sorted_code(pd->n, pd->off, pd->bytes, m->enums[j].val) : -1;
+								d->target_code[j] = !gd.part ? sift_scope_dict_code(gd.n, gd.off, gd.bytes, m->enums[j].val) :
+									pd != NULL ? sift_scope_dict_code(pd->n, pd->off, pd->bytes, m->enums[j].val) : -1;
 					}
 					else
 					{

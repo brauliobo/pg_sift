@@ -690,8 +690,8 @@ sift_f2s_maps_added_parts_ok(Relation rel, SiftF2Store *store, const SiftF2Scope
 	return ok;
 }
 
-static int32
-dict_code(uint32 n, const uint32 *off, const char *bytes, const char *key)
+int32
+sift_scope_dict_code(uint32 n, const uint32 *off, const char *bytes, const char *key)
 {
 	const uint32 len = strlen(key);
 	uint32		lo = 0, hi = n;
@@ -723,7 +723,7 @@ part_code(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m,
 	{
 		const SiftPartDict *d = sift_part_dict_load(p->rel, sift_f2s_slot_part(p, s), key_leaf, SIFT_DICT_KIND_STR);
 
-		s->map_code[m->slot] = d == NULL ? -1 : dict_code(d->n, d->off, d->bytes, m->key);
+		s->map_code[m->slot] = d == NULL ? -1 : sift_scope_dict_code(d->n, d->off, d->bytes, m->key);
 		s->map_code_known |= bit;
 	}
 	return s->map_code[m->slot];
@@ -827,7 +827,7 @@ decode_group(const SiftF2ScopeParts *p, const SiftGranuleView *v, int parent, in
 	}
 	else if (!d.part)
 		for (int j = 0; j < nproj; j++)
-			proj[j].code = dict_code(d.n, d.off, d.bytes, proj[j].m->key);
+			proj[j].code = sift_scope_dict_code(d.n, d.off, d.bytes, proj[j].m->key);
 	decode_values(v, proj, nproj, n, p->sc->shape.float_meas);
 	project_rows(r, at, eoff, keys, code, key_null, proj, nproj);
 }

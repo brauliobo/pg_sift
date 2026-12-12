@@ -108,5 +108,7 @@ extern void sift_f2_scope_fuse_par_leader(SiftF2ScopeFuse *fz, SharedFileSet *sf
 										  int nranges, bool concurrent);
 extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
 extern void sift_f2_scope_fuse_par_cleanup(void *fuse_shm, dsa_area *dsa);
+/* the code of key among the n sorted strings of a dictionary (the bytes of code c at off[c] .. off[c + 1]), -1 when absent (map_meas.c) */
+extern int32 sift_scope_dict_code(uint32 n, const uint32 *off, const char *bytes, const char *key);
 
 #endif							/* SIFT_F2_SCOPE_BUILD_INT_H */
