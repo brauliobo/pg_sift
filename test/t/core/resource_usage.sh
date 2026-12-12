@@ -2,7 +2,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then echo '1..0 # SKIP requires Format 2 testing'; exit 0; fi
 
-plan 43
+plan 44
 node_init ru 0 "autovacuum = off
 sift.async_maintenance = off
 min_parallel_table_scan_size = 0
@@ -38,6 +38,21 @@ unavailable=$(sql ru "LOAD 'pg_sift'" "SET sift.test_dsm_fail='sift_progress_3'"
 		WHERE source='registry' OR (scope='aggregate' AND resource_id='rows.done') ORDER BY source" \
 	"DROP INDEX unreported") || bail "could not build without DSM"
 check "DSM shortage keeps local progress with no invented generation" test "$unavailable" = $'last|incomplete|16384|t\nregistry|unavailable||t'
+check "frame setup distinguishes missing relations from invalid counts" sql ru <<'SQL'
+DO $$
+BEGIN
+	BEGIN
+		PERFORM sift._test_progress_frames(0::regclass, 1);
+		RAISE EXCEPTION 'accepted a missing relation';
+	EXCEPTION WHEN undefined_table THEN NULL;
+	END;
+	BEGIN
+		PERFORM sift._test_progress_frames('facts', -1);
+		RAISE EXCEPTION 'accepted an invalid count';
+	EXCEPTION WHEN invalid_parameter_value THEN NULL;
+	END;
+END $$;
+SQL
 nested=$(sql ru <<'SQL'
 SET sift.test_limits = 'progress_slots=2';
 SELECT sift._test_progress_frames('facts',2);

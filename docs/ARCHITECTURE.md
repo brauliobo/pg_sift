@@ -95,6 +95,10 @@ Inspect refusals with `SET sift.explain_refusals = on`, `EXPLAIN (SIFT)` (PG 18+
 
 ### `EXPLAIN` Labels
 
+For each reported resource, `Path ID` identifies the phase variant and `Owner ID` identifies the registered site responsible for the resource.
+`Measurement State` distinguishes a measured value (including zero) from an unavailable or incomplete reading.
+`Bound State` indicates whether the bound is finite, pending, unbounded, observed only, or undeclared.
+
 `EXPLAIN (ANALYZE, SIFT)` (PostgreSQL 18+) and `EXPLAIN (ANALYZE)` report execution counters across `Sift Aggregate`, `Sift BM25 Search`, and `Sift Top-N`:
 
 - **Plan & index state:** `Index`, `Sift`, `Sift Index State`, `Sift Segments`, `Sift Buffered Rows`, `Sift Refusal`, `Candidate`, `Arm`, `Slug`, `Reason`, `SIMD`, `Search Work`, `Name`, `Text Index`

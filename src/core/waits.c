@@ -7,7 +7,6 @@
 #include "storage/latch.h"
 #include "utils/wait_event.h"
 
-#include "core/progress.h"
 #include "core/waits.h"
 
 static const char *const wait_names[SIFT_WAIT_COUNT] = {
@@ -33,11 +32,7 @@ sift_wait_event(SiftWait w)
 void
 sift_wait(SiftWait w, long ms)
 {
-	uint32		event = sift_wait_event(w);
-
-	sift_progress_wait(event);
-	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, ms, event);
-	sift_progress_wait(0);
+	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, ms, sift_wait_event(w));
 	ResetLatch(MyLatch);
 	CHECK_FOR_INTERRUPTS();
 }

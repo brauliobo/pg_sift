@@ -366,7 +366,7 @@ remember(Frame *f)
 }
 
 static void
-pop(bool success)
+release(bool success)
 {
 	Frame	   *f = active;
 
@@ -396,7 +396,7 @@ static void
 progress_exit(int code, Datum arg)
 {
 	while (depth)
-		pop(false);
+		release(false);
 }
 
 static void
@@ -422,7 +422,7 @@ progress_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId pare
 			sift_progress_resume();
 		}
 		while (depth && frames[depth - 1].sub == sub)
-			pop(false);
+			release(false);
 		if (last.sub == sub)
 			last.count = 0;
 	}
@@ -602,7 +602,7 @@ sift_progress_end(bool began)
 {
 	SIFT_TEST_MUTANT(1, return);
 	if (began)
-		pop(true);
+		release(true);
 }
 
 static bool
@@ -673,7 +673,7 @@ sift_progress_build_publish(void)
 void
 sift_progress_build_end(void)
 {
-	pop(true);
+	release(true);
 }
 
 SiftProgressHandle
@@ -725,7 +725,7 @@ void
 sift_progress_detach(void)
 {
 	if (active && active->ordinal)
-		pop(true);
+		release(true);
 }
 
 void
@@ -802,7 +802,7 @@ sift_progress_finish(MemoryContext cx)
 {
 	Frame	   *f = active;
 
-	pop(true);
+	release(true);
 	if (f && cx)
 	{
 		ProgressRow *copy = MemoryContextAlloc(cx, sizeof(*copy));
@@ -847,13 +847,14 @@ sift_progress_rows(PG_FUNCTION_ARGS)
 
 #ifdef SIFT_TESTING
 #include "access/relation.h"
+#include "core/catname.h"
 
 PG_FUNCTION_INFO_V1(sift_test_progress_frames);
 
 Datum
 sift_test_progress_frames(PG_FUNCTION_ARGS)
 {
-	Relation	rel = relation_open(PG_GETARG_OID(0), AccessShareLock);
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
 	SiftPhaseInputs in = sift_phase_inputs();
 	SiftResourceId id = sift_resource_id(agg_group_hash_admit, grant_bytes, bytes);
 	SiftProgressHandle stale;
@@ -863,8 +864,12 @@ sift_test_progress_frames(PG_FUNCTION_ARGS)
 	in.budget = sift_bound_value(8192);
 	in.shared = in.active = in.leader = sift_bound_value(0);
 	in.consumers = sift_bound_value(1);
-	if (count < 0 || count > PROGRESS_HISTORY + 1 || sift_test_progress_off || depth)
-		ereport(ERROR, (errmsg("invalid progress test setup")));
+	if (count < 0 || count > PROGRESS_HISTORY + 1)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid progress frame count")));
+	if (sift_test_progress_off || depth)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("progress reporting must be enabled and idle"),
+						errhint("Turn off sift.test_progress_off and finish any active operation.")));
 	sift_progress_build(rel);
 	stale = active->row.handle;
 	sift_progress_build_end();
