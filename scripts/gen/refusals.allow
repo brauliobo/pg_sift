@@ -232,7 +232,7 @@ unnest/table_elems.c: seed_declared sift_agg_table_elems_seed # shape and cost p
 unnest/unnest.c: sift_unnest_float_int # a cell of a leaf the cast cannot give: false sends its row to the heap, no arm of the planner is given up
 two/fold.c: direct_test direct_compare input_valid sift_two_fold_direct_value # executor expression binding and the result of a cell FILTER
 vexpr.c: sift_agg_cmp_op_of sift_agg_vec_type text_const # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-plan/path_build.c: renumber_aggs_walker sift_agg_collect_params subpath_has_gather # expression walkers and distinct-sort Gather predicate (caller prices AggPaths without Gather)
+plan/path_build.c: renumber_aggs_walker sift_agg_collect_params list_has_gather subpath_has_gather # expression walkers and distinct-sort Gather predicate (caller prices AggPaths without Gather)
 win/carry.c: sift_win_carry_take sift_win_carry_type_ok # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 win/datebin.c: sift_numavg_exact vec_i64 winx_flush winx_row # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 win/frame.c: row_excluded sift_win_frame_next sift_win_needs_frame_buf # frame buffer predicates and iterator: false is not excluded, EOF, or streaming frame

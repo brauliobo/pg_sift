@@ -176,6 +176,7 @@ extern void sift_agg_explain_count(ExplainState *es, const char *label, int64 va
 extern void sift_agg_stage_target(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *output_rel);
 
 extern Path *sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups);
+extern Path *sift_agg_postgres_serial_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups);
 /* A path of the operator: the cost, the order it keeps, the private list the plan callback reads; added to output_rel. custom_paths are the plans of the relations it reads besides its own scan (the dimensions of a join) */
 extern void sift_agg_add_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, List *pathkeys, List *custom_private, List *custom_paths);
 /* The same path, not added: for the operator above that takes it as its input */

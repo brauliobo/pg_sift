@@ -103,8 +103,7 @@ typedef struct CostPick
 } CostPick;
 
 /* what a row costs for the column c, which is read as text or as a number; a computed one (length, extract) is made from its source */
-static double
-col_ns(const SiftAggSpec *spec, const SiftAggCol *c, double text_ns, double number_ns)
+static double col_ns(const SiftAggSpec *spec, const SiftAggCol *c, double text_ns, double number_ns)
 {
 	const Oid	type = c->derive > 0 ? spec->derive[c->derive - 1].src.typid : c->typid;
 
@@ -127,15 +126,13 @@ static AttrNumber index_heap_attno(Oid indexoid, int attno)
 }
 
 /* The attribute of the table that column attno of the input of the spec is: of the index, or of the table itself */
-static AttrNumber
-spec_heap_attno(const SiftAggSpec *spec, int attno)
+static AttrNumber spec_heap_attno(const SiftAggSpec *spec, int attno)
 {
 	return attno <= 0 ? 0 : spec->is_table ? attno : index_heap_attno(spec->relid, attno);
 }
 
 /* The attribute of the table a Var of the quals reads: a scan key reads a column of the index (INDEX_VAR), a batch qual one of the table */
-static AttrNumber
-qual_heap_attno(const SiftAggSpec *spec, const Var *v)
+static AttrNumber qual_heap_attno(const SiftAggSpec *spec, const Var *v)
 {
 	return v->varno == INDEX_VAR ? spec_heap_attno(spec, v->varattno) : v->varattno;
 }
@@ -157,8 +154,7 @@ quals_of(const SiftAggSpec *spec)
 }
 
 /* the ns of a row for the text columns the quals of the scan read: their strings are decoded for every row, whether or not it passes; a column the query groups by (of few groups) is read as codes */
-static double
-text_qual_ns(const SiftAggSpec *spec, double groups)
+static double text_qual_ns(const SiftAggSpec *spec, double groups)
 {
 	Bitmapset  *cols = NULL;
 	double		ns = 0;
@@ -292,8 +288,7 @@ cold_ns(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec)
 	return PAR_COLD_NS;
 }
 
-static double
-unnest_rows(const SiftAggSpec *spec, double fact_rows)
+static double unnest_rows(const SiftAggSpec *spec, double fact_rows)
 {
 	const SiftAggExt *x = spec->ext;
 	const SiftCardStatsView *v;
@@ -407,8 +402,7 @@ pick_workers(void *arg, int max_by_granules)
 
 /* The cost of the parallel path: the serial cost of what the participants share scaled by the time of the workers, and the reads of the lookup tables; a forced one
  * (sift.test_agg_par_min_rows = 0) stays below the serial path, not below the other plans */
-static Cost
-par_total(const CostPick *c, int nworkers, bool forced)
+static Cost par_total(const CostPick *c, int nworkers, bool forced)
 {
 	const double share = parallel_ms(c, nworkers) / Max(c->serial_ms, 1e-6);
 
@@ -468,8 +462,7 @@ unnest_threads_wanted(const SiftAggSpec *spec)
 }
 
 /* The compute threads of the backend take the scan: a shape they run, a store with morsels, and the granules that are worth their start */
-static bool
-threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+static bool threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	const SiftStoreOps *ops = spec->nparts == 0 ? sift_store_ops_for_oid(spec->relid, spec->is_table) : NULL;
 	double		granules;
@@ -954,9 +947,16 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	spec.serial_because = NULL;
 	{
 		const Cost	ptotal = par_total(&pick, nworkers, in.force);
-		List	   *cpaths = sift_agg_spec_path_avgs(&spec) > 0 ?
-			list_make1(sift_agg_postgres_path(root, rel, output_rel, output_rel->reltarget, having, groups)) : child_paths;
+		List	   *cpaths = child_paths;
 
+		if (sift_agg_spec_path_avgs(&spec) > 0)
+		{
+			Path	   *pg_path = sift_agg_postgres_serial_path(root, rel, output_rel, output_rel->reltarget, having, groups);
+
+			if (pg_path == NULL)
+				return "no serial PostgreSQL fallback path is available for path averages";
+			cpaths = list_make1(pg_path);
+		}
 		cp = (CustomPath *) sift_agg_make_parallel_path(output_rel, methods, ptotal, ptotal,
 			total_groups / sift_agg_par_participants(nworkers), nworkers, NIL,
 			list_make3(sift_agg_spec_pack(&spec), scan_tlist, having), cpaths);

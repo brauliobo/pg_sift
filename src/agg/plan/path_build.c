@@ -60,11 +60,15 @@ sift_agg_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, dou
 	return &cp->path;
 }
 
+static bool subpath_has_gather(const Path *p);
+
 Path *
 sift_agg_make_parallel_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, int nworkers, List *pathkeys, List *custom_private, List *custom_paths)
 {
 	Path	   *p = sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths);
 
+	foreach_ptr(Path, child, custom_paths)
+		Assert(!subpath_has_gather(child));
 	p->parallel_aware = true;
 	p->parallel_safe = true;
 	p->parallel_workers = nworkers;
@@ -180,42 +184,88 @@ renumber_aggs_walker(Node *n, List **seen)
 	return expression_tree_walker(n, renumber_aggs_walker, seen);
 }
 
+static bool
+serial_fallback_path_ok(const Path *p)
+{
+	return p->param_info == NULL && !p->parallel_aware && p->parallel_safe && !subpath_has_gather(p);
+}
+
 static Path *
-find_groupingsets_path(const List *paths, ProjectionPath **pp_out)
+serial_input_path(const RelOptInfo *input_rel)
+{
+	Path	   *best = NULL;
+
+	if (input_rel->cheapest_total_path != NULL && serial_fallback_path_ok(input_rel->cheapest_total_path))
+		return input_rel->cheapest_total_path;
+	foreach_ptr(Path, p, input_rel->pathlist)
+		if (serial_fallback_path_ok(p) && (best == NULL || compare_path_costs(p, best, TOTAL_COST) < 0))
+			best = p;
+	return best;
+}
+
+static Path *
+find_groupingsets_path(const List *paths, bool serial_only, ProjectionPath **pp_out)
 {
 	foreach_ptr(Path, path, paths)
 	{
 		if (IsA(path, GroupingSetsPath))
 		{
-			*pp_out = NULL;
-			return path;
+			if (!serial_only || serial_fallback_path_ok(((const GroupingSetsPath *) path)->subpath))
+			{
+				*pp_out = NULL;
+				return path;
+			}
 		}
 		if (IsA(path, ProjectionPath) && IsA(((ProjectionPath *) path)->subpath, GroupingSetsPath))
 		{
-			*pp_out = (ProjectionPath *) path;
-			return ((ProjectionPath *) path)->subpath;
+			Path	   *sub = ((ProjectionPath *) path)->subpath;
+
+			if (!serial_only || serial_fallback_path_ok(((const GroupingSetsPath *) sub)->subpath))
+			{
+				*pp_out = (ProjectionPath *) path;
+				return sub;
+			}
 		}
 	}
 	return NULL;
 }
 
 static Path *
-postgres_groupingsets_path(PlannerInfo *root, RelOptInfo *out, PathTarget *target, List *having)
+postgres_groupingsets_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, bool serial_only)
 {
 	ProjectionPath *pp = NULL;
-	const GroupingSetsPath *gsp = (const GroupingSetsPath *) find_groupingsets_path(out->pathlist, &pp);
+	const GroupingSetsPath *gsp = (const GroupingSetsPath *) find_groupingsets_path(out->pathlist, serial_only, &pp);
 	AggClauseCosts costs = {0};
 	GroupingSetsPath *fresh;
+	Path	   *subpath;
 
 	if (gsp == NULL)
 		foreach_ptr(Path, path, out->pathlist)
 			if (IsA(path, CustomPath) &&
-				(gsp = (const GroupingSetsPath *) find_groupingsets_path(((const CustomPath *) path)->custom_paths, &pp)) != NULL)
+				(gsp = (const GroupingSetsPath *) find_groupingsets_path(((const CustomPath *) path)->custom_paths, serial_only, &pp)) != NULL)
 				break;
+	if (gsp == NULL && serial_only)
+	{
+		gsp = (const GroupingSetsPath *) find_groupingsets_path(out->pathlist, false, &pp);
+		if (gsp == NULL)
+			foreach_ptr(Path, path, out->pathlist)
+				if (IsA(path, CustomPath) &&
+					(gsp = (const GroupingSetsPath *) find_groupingsets_path(((const CustomPath *) path)->custom_paths, false, &pp)) != NULL)
+					break;
+	}
 	if (gsp == NULL)
 		return NULL;
+	subpath = gsp->subpath;
+	if (serial_only && !serial_fallback_path_ok(subpath))
+	{
+		subpath = serial_input_path(input_rel);
+		if (subpath == NULL)
+			return NULL;
+		if (gsp->subpath->pathkeys != NIL && !pathkeys_contained_in(gsp->subpath->pathkeys, subpath->pathkeys))
+			subpath = (Path *) create_sort_path(root, input_rel, subpath, gsp->subpath->pathkeys, -1.0);
+	}
 	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
-	fresh = create_groupingsets_path(root, out, gsp->subpath, copyObject(having), gsp->aggstrategy, gsp->rollups, &costs);
+	fresh = create_groupingsets_path(root, out, subpath, copyObject(having), gsp->aggstrategy, gsp->rollups, &costs);
 	if (pp != NULL)
 	{
 		fresh->path.pathtarget = gsp->path.pathtarget;
@@ -226,19 +276,21 @@ postgres_groupingsets_path(PlannerInfo *root, RelOptInfo *out, PathTarget *targe
 	return (Path *) fresh;
 }
 
-Path *
-sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups)
+static Path *
+postgres_path_for(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups, bool serial_only)
 {
 	AggClauseCosts costs = {0};
 	const bool	hashed = root->processed_groupClause != NIL && root->numOrderedAggs == 0 && grouping_is_hashable(root->processed_groupClause);
 	AggStrategy strategy = hashed ? AGG_HASHED : root->parse->groupClause != NIL ? AGG_SORTED : AGG_PLAIN;
-	Path	   *in = input_rel->cheapest_total_path;
+	Path	   *in = serial_only ? serial_input_path(input_rel) : input_rel->cheapest_total_path;
 	PathTarget *agg_target;
 	List	   *agg_having;
 	List	   *seen = NIL;
 
 	if (root->parse->groupingSets != NIL)
-		return postgres_groupingsets_path(root, out, target, having);
+		return postgres_groupingsets_path(root, input_rel, out, target, having, serial_only);
+	if (in == NULL)
+		return NULL;
 	agg_target = copy_pathtarget(target);
 	agg_having = copyObject(having);
 
@@ -250,6 +302,18 @@ sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
 	set_pathtarget_cost_width(root, agg_target);
 	return (Path *) create_agg_path(root, out, in, agg_target, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, agg_having, &costs, groups);
+}
+
+Path *
+sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups)
+{
+	return postgres_path_for(root, input_rel, out, target, having, groups, false);
+}
+
+Path *
+sift_agg_postgres_serial_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups)
+{
+	return postgres_path_for(root, input_rel, out, target, having, groups, true);
 }
 
 /* add_path can free a dominated path's top node, but its inputs remain in the planner context. */
@@ -300,6 +364,17 @@ total_cost_order(const ListCell *a, const ListCell *b)
 	return compare_path_costs(lfirst(a), lfirst(b), TOTAL_COST);
 }
 
+static bool subpath_has_gather(const Path *p);
+
+static bool
+list_has_gather(const List *paths)
+{
+	foreach_ptr(Path, child, paths)
+		if (subpath_has_gather(child))
+			return true;
+	return false;
+}
+
 static bool
 subpath_has_gather(const Path *p)
 {
@@ -309,26 +384,44 @@ subpath_has_gather(const Path *p)
 			return true;
 		if (IsA(p, SortPath))
 			p = ((const SortPath *) p)->subpath;
+		else if (IsA(p, IncrementalSortPath))
+			p = ((const IncrementalSortPath *) p)->spath.subpath;
 		else if (IsA(p, ProjectionPath))
 			p = ((const ProjectionPath *) p)->subpath;
 		else if (IsA(p, MaterialPath))
 			p = ((const MaterialPath *) p)->subpath;
+		else if (IsA(p, MemoizePath))
+			p = ((const MemoizePath *) p)->subpath;
+		else if (IsA(p, UniquePath))
+			p = ((const UniquePath *) p)->subpath;
 		else if (IsA(p, SubqueryScanPath))
 			p = ((const SubqueryScanPath *) p)->subpath;
+		else if (IsA(p, LimitPath))
+			p = ((const LimitPath *) p)->subpath;
+		else if (IsA(p, LockRowsPath))
+			p = ((const LockRowsPath *) p)->subpath;
+		else if (IsA(p, AggPath))
+			p = ((const AggPath *) p)->subpath;
+		else if (IsA(p, GroupPath))
+			p = ((const GroupPath *) p)->subpath;
+		else if (IsA(p, GroupingSetsPath))
+			p = ((const GroupingSetsPath *) p)->subpath;
+		else if (IsA(p, WindowAggPath))
+			p = ((const WindowAggPath *) p)->subpath;
+		else if (IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath))
+		{
+			const JoinPath *j = (const JoinPath *) p;
+
+			if (subpath_has_gather(j->outerjoinpath))
+				return true;
+			p = j->innerjoinpath;
+		}
 		else if (IsA(p, AppendPath))
-		{
-			foreach_ptr(Path, child, ((const AppendPath *) p)->subpaths)
-				if (subpath_has_gather(child))
-					return true;
-			return false;
-		}
+			return list_has_gather(((const AppendPath *) p)->subpaths);
 		else if (IsA(p, MergeAppendPath))
-		{
-			foreach_ptr(Path, child, ((const MergeAppendPath *) p)->subpaths)
-				if (subpath_has_gather(child))
-					return true;
-			return false;
-		}
+			return list_has_gather(((const MergeAppendPath *) p)->subpaths);
+		else if (IsA(p, CustomPath))
+			return list_has_gather(((const CustomPath *) p)->custom_paths);
 		else
 			return false;
 	}
