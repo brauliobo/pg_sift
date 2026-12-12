@@ -1,0 +1,57 @@
+#include "postgres.h"
+
+#include "port/pg_bitutils.h"
+
+#include "col/f2/f2.h"
+#include "col/f2/scope/build_int.h"
+#include "col/f2/scope/map_dispatch.h"
+
+const MapDispatch *
+sift_f2s_map_strings(SiftF2ScopeParts *p)
+{
+	if (p->map_strings == NULL)
+	{
+		const SiftScopeMapMeasures *maps = p->sc->map_meas;
+
+		p->map_strings = MemoryContextAllocZero(GetMemoryChunkContext(p), sizeof(MapDispatch));
+		for (int i = 0; i < maps->n; i++)
+		{
+			const SiftScopeMapMeasure *m = &maps->entry[i];
+
+			p->map_strings->bucket[string_bucket(m->key, strlen(m->key))] |= 1U << m->slot;
+		}
+	}
+	return p->map_strings;
+}
+
+int32
+sift_f2s_map_part_code(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m, int key_leaf)
+{
+	const uint32 bit = 1U << m->slot;
+
+	if (!(s->map_code_known & bit))
+	{
+		const SiftPartDict *d = sift_part_dict_load(p->rel, sift_f2s_slot_part(p, s), key_leaf, SIFT_DICT_KIND_STR);
+
+		s->map_code[m->slot] = d == NULL ? -1 : sift_scope_dict_code(d->n, d->off, d->bytes, m->key);
+		if (s->map_codes == NULL)
+			s->map_codes = MemoryContextAllocZero(GetMemoryChunkContext(p), sizeof(MapDispatch));
+		if (s->map_code[m->slot] >= 0)
+			s->map_codes->bucket[map_bucket(s->map_code[m->slot])] |= bit;
+		s->map_code_known |= bit;
+	}
+	return s->map_code[m->slot];
+}
+
+void
+sift_f2s_map_local_codes(MapDispatch *local, const SiftGranuleDict *d, SiftMapProjection *proj, uint32 slots)
+{
+	for (; slots != 0; slots &= slots - 1)
+	{
+		const int	j = pg_rightmost_one_pos32(slots);
+
+		proj[j].code = sift_scope_dict_code(d->n, d->off, d->bytes, proj[j].m->key);
+		if (proj[j].code >= 0)
+			local->bucket[map_bucket(proj[j].code)] |= 1U << j;
+	}
+}

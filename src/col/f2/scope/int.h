@@ -120,6 +120,7 @@ typedef struct SiftF2ScopeSlot
 	bool		cd_read;
 	uint32		map_code_known;
 	int32		map_code[SIFT_SCOPE_MEAS_CAP];
+	struct MapDispatch *map_codes;
 	bool		exc_read;
 	uint32		nexc;
 	const struct SiftVariantExcSummary *exc;	/* the leaves the part keeps exceptions of (SEC_VARIANT_EXC), read once */
@@ -213,6 +214,7 @@ typedef struct SiftF2ScopeParts
 	bool		need_summary_excl;
 	uint32		path_meas;
 	uint32		map_meas;
+	struct MapDispatch *map_strings;
 	uint32		list_meas;
 	bool		need_complete_maps;
 	SiftScopeNeedMask need;

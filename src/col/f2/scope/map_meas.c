@@ -5,6 +5,7 @@
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "nodes/value.h"
+#include "port/pg_bitutils.h"
 #include "utils/tuplesort.h"
 
 #include "col/f2/build/p1_summary.h"
@@ -12,6 +13,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/build_int.h"
+#include "col/f2/scope/map_dispatch.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/memtrack.h"
 #include "table/f2/tbl.h"
@@ -722,90 +724,83 @@ sift_scope_dict_code(uint32 n, const uint32 *off, const char *bytes, const char 
 	return -1;
 }
 
-static int32
-part_code(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasure *m, int key_leaf)
-{
-	const uint32 bit = 1U << m->slot;
-
-	if (!(s->map_code_known & bit))
-	{
-		const SiftPartDict *d = sift_part_dict_load(p->rel, sift_f2s_slot_part(p, s), key_leaf, SIFT_DICT_KIND_STR);
-
-		s->map_code[m->slot] = d == NULL ? -1 : sift_scope_dict_code(d->n, d->off, d->bytes, m->key);
-		s->map_code_known |= bit;
-	}
-	return s->map_code[m->slot];
-}
-
-typedef struct MapProjection
-{
-	const SiftScopeMapMeasure *m;
-	int			val;
-	int32		code;
-	uint32		key_len;
-	int64	   *out;
-	uint8	   *out_null;
-	const int64 *values;
-	const bool *nulls;
-} MapProjection;
-
 static void
-decode_values(const SiftGranuleView *v, MapProjection *proj, int nproj, uint32 n, uint32 float_meas)
+decode_values(const SiftGranuleView *v, SiftMapProjection *proj, uint32 slots, uint32 n, uint32 float_meas)
 {
-	for (int i = 0; i < nproj; i++)
+	while (slots != 0)
 	{
-		MapProjection *m = &proj[i];
-		int			j = 0;
+		const int	slot = pg_rightmost_one_pos32(slots);
+		const int	val = proj[slot].val;
+		int64	   *values = palloc(n * sizeof(int64));
+		bool	   *nulls = palloc(n * sizeof(bool));
 
-		while (j < i && proj[j].val != m->val)
-			j++;
-		if (j == i)
-		{
-			int64	   *values = palloc(n * sizeof(int64));
-			bool	   *nulls = palloc(n * sizeof(bool));
-
-			if (float_meas >> m->m->slot & 1)
-				sift_granule_f8(v, m->val, (double *) values, nulls);
-			else
-				sift_granule_ints(v, m->val, values, nulls);
-			m->values = values;
-			m->nulls = nulls;
-		}
+		if (float_meas >> slot & 1)
+			sift_granule_f8(v, val, (double *) values, nulls);
 		else
+			sift_granule_ints(v, val, values, nulls);
+		for (uint32 rest = slots; rest != 0; rest &= rest - 1)
 		{
-			m->values = proj[j].values;
-			m->nulls = proj[j].nulls;
+			const int	j = pg_rightmost_one_pos32(rest);
+
+			if (proj[j].val == val)
+			{
+				proj[j].values = values;
+				proj[j].nulls = nulls;
+				slots &= ~(1U << j);
+			}
 		}
 	}
 }
 
 static void
 project_rows(const SiftScopeRows *r, const uint16 *at, const uint32 *eoff, const SiftStrCell *keys, const uint32 *code,
-			 const bool *key_null, MapProjection *proj, int nproj)
+			 const bool *key_null, const MapDispatch *dispatch, const SiftMapProjection *proj, uint32 slots)
 {
+#ifdef SIFT_TESTING
+	uint64		probes = 0;
+	uint32		elements = 0;
+#endif
 	for (uint32 i = 0; i < r->n; i++)
 	{
 		const uint32 row = at == NULL ? i : at[i];
 
+#ifdef SIFT_TESTING
+		elements += eoff[row + 1] - eoff[row];
+#endif
 		for (uint32 e = eoff[row]; e < eoff[row + 1]; e++)
-			for (int j = 0; j < nproj; j++)
-			{
-				MapProjection *m = &proj[j];
-				const char *key = m->m->key;
-				const bool	match = code != NULL ? !key_null[e] && code[e] == (uint32) m->code :
-					!keys[e].isnull && keys[e].len == m->key_len && memcmp(keys[e].p, key, keys[e].len) == 0;
+		{
+			if (code != NULL ? key_null[e] : keys[e].isnull)
+				continue;
+			const uint32 bucket = code != NULL ? map_bucket(code[e]) : string_bucket(keys[e].p, keys[e].len);
+			uint32		candidates = dispatch->bucket[bucket] & slots;
 
+#ifdef SIFT_TESTING
+			probes++;
+#endif
+			for (; candidates != 0; candidates &= candidates - 1)
+			{
+				const SiftMapProjection *m = &proj[pg_rightmost_one_pos32(candidates)];
+				const bool	match = code != NULL ? code[e] == (uint32) m->code :
+					keys[e].len == m->key_len && memcmp(keys[e].p, m->m->key, keys[e].len) == 0;
+
+#ifdef SIFT_TESTING
+				probes++;
+#endif
 				if (match && !m->nulls[e])
 				{
 					m->out[i] = m->values[e];
 					m->out_null[i] = false;
 				}
 			}
+		}
 	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "sift scope map probes %s %d %u " UINT64_FORMAT, code != NULL ? "codes" : "bytes", pg_popcount32(slots), elements, probes);
+#endif
 }
 
 static void
-decode_group(const SiftF2ScopeParts *p, const SiftGranuleView *v, int parent, int key, MapProjection *proj, int nproj,
+decode_group(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleView *v, int parent, int key, SiftMapProjection *proj, uint32 slots,
 			 const uint16 *at, const SiftScopeRows *r)
 {
 	const uint32 nr = v->hdr->nrows;
@@ -816,6 +811,8 @@ decode_group(const SiftF2ScopeParts *p, const SiftGranuleView *v, int parent, in
 	uint32	   *code;
 	bool	   *key_null;
 	SiftGranuleDict d;
+	MapDispatch local = {0};
+	const MapDispatch *dispatch;
 	uint32		n;
 
 	sift_granule_ints(v, parent, len, len_null);
@@ -832,12 +829,17 @@ decode_group(const SiftF2ScopeParts *p, const SiftGranuleView *v, int parent, in
 		code = NULL;
 		keys = palloc(n * sizeof(*keys));
 		sift_granule_strs(v, key, keys);
+		dispatch = sift_f2s_map_strings(p);
 	}
-	else if (!d.part)
-		for (int j = 0; j < nproj; j++)
-			proj[j].code = sift_scope_dict_code(d.n, d.off, d.bytes, proj[j].m->key);
-	decode_values(v, proj, nproj, n, p->sc->shape.float_meas);
-	project_rows(r, at, eoff, keys, code, key_null, proj, nproj);
+	else if (d.part)
+		dispatch = s->map_codes;
+	else
+	{
+		sift_f2s_map_local_codes(&local, &d, proj, slots);
+		dispatch = &local;
+	}
+	decode_values(v, proj, slots, n, p->sc->shape.float_meas);
+	project_rows(r, at, eoff, keys, code, key_null, dispatch, proj, slots);
 }
 
 void
@@ -849,8 +851,9 @@ sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 	for (int i = 0; maps != NULL && i < maps->n; i++)
 	{
 		const int	group = parent_leaf(p, &maps->entry[i]);
-		MapProjection proj[SIFT_SCOPE_MEAS_CAP];
-		int			nproj = 0, parent = -1, key = -1;
+		SiftMapProjection proj[SIFT_SCOPE_MEAS_CAP];
+		uint32		slots = 0;
+		int			parent = -1, key = -1;
 
 		if ((done >> i & 1) || !(map_mask >> maps->entry[i].slot & 1))
 			continue;
@@ -872,17 +875,17 @@ sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 				continue;
 			if ((v->hdr->chunks[k + 1].enc & (SIFT_ENC_MASK | SIFT_ENC_PART_DICT)) == (SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT))
 			{
-				code = part_code(p, s, m, k);
+				code = sift_f2s_map_part_code(p, s, m, k);
 				if (code < 0)
 					continue;
 			}
 			parent = g;
 			key = k;
-			Assert(nproj < lengthof(proj));
-			proj[nproj++] = (MapProjection) {.m = m,.val = val,.code = code,.key_len = strlen(m->key),.out = out,.out_null = nulls};
+			slots |= 1U << m->slot;
+			proj[m->slot] = (SiftMapProjection) {.m = m,.val = val,.code = code,.key_len = strlen(m->key),.out = out,.out_null = nulls};
 		}
-		if (nproj != 0)
-			decode_group(p, v, parent, key, proj, nproj, at, r);
+		if (slots != 0)
+			decode_group(p, s, v, parent, key, proj, slots, at, r);
 	}
 }
 

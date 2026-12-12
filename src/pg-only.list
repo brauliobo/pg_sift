@@ -969,6 +969,8 @@ col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
 col/f2/scope/lz4file.c
 col/f2/scope/lz4file.h
+col/f2/scope/map_dispatch.c
+col/f2/scope/map_dispatch.h
 col/f2/scope/map_meas.c
 col/f2/scope/map_meas.h
 col/f2/scope/mem.c
