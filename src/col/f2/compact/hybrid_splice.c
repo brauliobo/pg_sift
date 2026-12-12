@@ -736,21 +736,8 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 		pfree(odesc);
 		return false;
 	}
-	if ((uint32) kept < nkeys)
-	{
-		uint32		shift = (nkeys - kept) * sizeof(SiftSkipColDesc);
-
-		for (int i = 0; i < kept; i++)
-		{
-			odesc[i].meta_off -= shift;
-			odesc[i].data_off -= shift;
-		}
-	}
-	oh = (SiftSkipIndexHeader) {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.nentries = (uint32) kept,.ngranules = ng};
-	sift_part_buf_append(out, &oh, sizeof(oh));
-	sift_part_buf_append(out, odesc, (uint64) kept * sizeof(SiftSkipColDesc));
-	sift_part_buf_append(out, body.data, body.len);
-	sift_part_buf_free(&body);
+	oh = (SiftSkipIndexHeader) {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = ng};
+	sift_skip_write_section(out, &oh, odesc, (int) nkeys, kept, &body);
 	pfree(odesc);
 	return true;
 }

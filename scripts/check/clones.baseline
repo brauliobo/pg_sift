@@ -244,11 +244,11 @@ src/col/f2/build/p1_summary.c	8
 src/col/f2/build/stage_cursor.c	76
 src/col/f2/build/stage_merge.c	18
 src/col/f2/build/stage_slice.c	32
-src/col/f2/build/stream_aux.c	34
+src/col/f2/build/stream_aux.c	16
 src/col/f2/build/stream_write.c	29
 src/col/f2/col_delta/srv.c	10
 src/col/f2/compact/epoch.c	38
-src/col/f2/compact/hybrid_splice.c	35
+src/col/f2/compact/hybrid_splice.c	22
 src/col/f2/compact/hybrid_write.c	19
 src/col/f2/compact/par.c	10
 src/col/f2/core_test.c	11
@@ -375,8 +375,8 @@ src/col/shred/kern.c	34
 src/col/shred/shred.c	18
 src/col/shred/spec.c	11
 src/col/shred/vec.h	12
-src/col/skip/build.c	26
-src/col/skip/join.c	46
+src/col/skip/build.c	8
+src/col/skip/join.c	21
 src/col/skip/probe.c	8
 src/col/source_fold.c	18
 src/col/track_hear.c	20
