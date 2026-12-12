@@ -16,6 +16,7 @@
 #include "agg/star/star.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/f2.h"
+#include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/lookup/sec.h"
@@ -214,23 +215,6 @@ sift_agg_preagg_bind_nullflag_preds(const SiftF2GranOffer *o, const SiftPreaggCu
 	}
 }
 
-static const SiftZone *
-read_leaf_zones(const SiftF2GranOffer *o, MemoryContext pcx, int phys)
-{
-	const SiftSecDirEntry *zs = sift_part_section(o->part, SEC_ZONES);
-	const uint32 ng = o->part->hdr.ngranules;
-	SiftZone   *z;
-	MemoryContext old;
-
-	if (zs == NULL || phys < 0 || phys >= o->part->hdr.ncols ||
-		zs->len != (uint64) o->part->hdr.ncols * ng * sizeof(SiftZone))
-		return NULL;
-	old = MemoryContextSwitchTo(pcx);
-	z = palloc(ng * sizeof(SiftZone));
-	sift_part_read_section_bytes(o->rel, o->part, zs, (uint64) phys * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
-	MemoryContextSwitchTo(old);
-	return z;
-}
 static bool
 boundary_aligned(SiftColOp op, int64 b, int64 unit_scale, bool monthly)
 {
@@ -426,7 +410,7 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 		}
 		if (!pb->pred_zones_done[k])
 		{
-			pb->pred_zones[k] = read_leaf_zones(o, pcx, phys);
+			pb->pred_zones[k] = sift_agg_preagg_read_zones(o, pcx, phys);
 			pb->pred_zones_done[k] = true;
 		}
 		if (pb->pred_zones[k] == NULL ||
@@ -554,7 +538,7 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 		return true;
 	if (!pb->range_zones_done)
 	{
-		pb->range_zones = read_leaf_zones(o, pcx, phys);
+		pb->range_zones = sift_agg_preagg_read_zones(o, pcx, phys);
 		pb->range_zones_done = true;
 	}
 	if (pb->range_zones == NULL || sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys))
