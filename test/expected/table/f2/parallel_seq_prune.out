@@ -60,3 +60,162 @@ JOIN (SELECT id FROM events WHERE id BETWEEN 30000 AND 30010) b ON a.id + 29900 
 
 DROP TABLE events;
 DROP FUNCTION plan_buffers(text);
+\pset format unaligned
+SET work_mem = '4MB';
+SET maintenance_work_mem = '8MB';
+SET sift.test_limits = 'f2_granule_rows=64,l0_slab_flush_rows=64';
+CREATE FUNCTION pg_temp.par_scan(regclass, text) RETURNS bigint AS 'pg_sift', 'sift_test_tbl_par_scan' LANGUAGE C STRICT;
+CREATE TABLE scan_parts(id int, v int) USING sift_table WITH (autovacuum_enabled = false, parallel_workers = 2);
+SELECT sift.table_set_option('scan_parts', 'key_order', 'id');
+table_set_option
+
+(1 row)
+CREATE TABLE scan_heap AS SELECT i AS id, i % 97 AS v FROM generate_series(1, 16384) i;
+\set ECHO none
+BEGIN;
+SELECT pg_temp.par_scan('scan_parts', 'estimate') AS setup_size \gset
+SELECT pg_temp.par_scan('scan_parts', 'initialize') AS setup_used \gset
+COMMIT;
+ANALYZE scan_parts;
+SELECT count(*) = 256 AND bool_and(kind = 'immutable' AND rows = 64 AND granules = 1) AS layout FROM sift.parts('scan_parts');
+layout
+t
+(1 row)
+CREATE FUNCTION pg_temp.scan_path(parallel_scan bool, predicate text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) SELECT count(*), sum(v) FROM scan_parts ' || predicate INTO plan;
+	RETURN jsonb_path_exists(plan, '$.** ? (@."Node Type" == "Seq Scan" && @."Parallel Aware" == $parallel)',
+							 jsonb_build_object('parallel', parallel_scan))
+		AND coalesce((jsonb_path_query_first(plan, '$.**."Workers Launched"'))::int, 0) = CASE WHEN parallel_scan THEN 2 ELSE 0 END
+		AND (plan #>> '{0,Plan,Temp Read Blocks}')::int = 0 AND (plan #>> '{0,Plan,Temp Written Blocks}')::int = 0;
+END $$;
+SET max_parallel_workers_per_gather = 0;
+CREATE FUNCTION pg_temp.scan_work() RETURNS text AS 'pg_sift', 'sift_test_tbl_scan_work' LANGUAGE C;
+SELECT pg_temp.scan_path(false, ''), count(*), sum(v) FROM scan_parts;
+scan_path|count|sum
+t|16384|786124
+(1 row)
+SELECT pg_temp.scan_work();
+scan_work
+windows=16 refs=16 units=16 claims=256 reads=256 skipped=0 rewinds=0 rescans=0
+(1 row)
+SELECT count(*), sum(v) FROM scan_parts WHERE id BETWEEN 4090 AND 4100;
+count|sum
+11|231
+(1 row)
+SELECT pg_temp.scan_work();
+scan_work
+windows=1 refs=2 units=2 claims=2 reads=2 skipped=254 rewinds=0 rescans=0
+(1 row)
+BEGIN;
+DECLARE parts SCROLL CURSOR FOR SELECT id FROM scan_parts;
+MOVE ALL IN parts;
+SELECT count(*) = 1 AND max(total_bytes) <= 65536 AS bounded FROM pg_backend_memory_contexts WHERE name = 'sift f2 scan';
+bounded
+t
+(1 row)
+FETCH LAST IN parts;
+id
+16384
+(1 row)
+MOVE BACKWARD 1088 IN parts;
+FETCH BACKWARD IN parts;
+id
+15295
+(1 row)
+FETCH FORWARD IN parts;
+id
+15296
+(1 row)
+FETCH FIRST IN parts;
+id
+1
+(1 row)
+CLOSE parts;
+SELECT pg_temp.scan_work();
+scan_work
+windows=48 refs=16 units=16 claims=275 reads=275 skipped=0 rewinds=2 rescans=1
+(1 row)
+COMMIT;
+SET max_parallel_workers_per_gather = 2;
+SET parallel_leader_participation = off;
+SELECT pg_temp.scan_path(true, ''), count(*), sum(v) FROM scan_parts;
+scan_path|count|sum
+t|16384|786124
+(1 row)
+RESET parallel_leader_participation;
+SELECT pg_temp.scan_path(true, 'WHERE id BETWEEN 4090 AND 4100'), count(*), sum(v) FROM scan_parts WHERE id BETWEEN 4090 AND 4100;
+scan_path|count|sum
+t|11|231
+(1 row)
+SELECT count(*) AS differences FROM ((TABLE scan_parts EXCEPT ALL TABLE scan_heap) UNION ALL (TABLE scan_heap EXCEPT ALL TABLE scan_parts)) d;
+differences
+0
+(1 row)
+CREATE FUNCTION pg_temp.pages(regclass, int DEFAULT 262144) RETURNS text AS 'pg_sift', 'sift_test_plan_pages' LANGUAGE C STRICT;
+SELECT pg_temp.pages('scan_parts');
+pages
+256 refs 256 granules 0 staged 16384 rows
+(1 row)
+BEGIN;
+SELECT pg_temp.par_scan('scan_parts', 'estimate') <= 262144 AS bounded_dsm;
+bounded_dsm
+t
+(1 row)
+SELECT pg_temp.par_scan('scan_parts', 'initialize') <= 262144 AS bounded_use;
+bounded_use
+t
+(1 row)
+COMMIT;
+BEGIN;
+SET LOCAL max_parallel_workers_per_gather = 0;
+DECLARE old_parts SCROLL CURSOR FOR SELECT id, v FROM scan_parts;
+FETCH 1 IN old_parts;
+id|v
+1|1
+(1 row)
+UPDATE scan_parts SET v = -1 WHERE id = 4097;
+MOVE FORWARD 4095 IN old_parts;
+FETCH 1 IN old_parts;
+id|v
+4097|23
+(1 row)
+SELECT v FROM scan_parts WHERE id = 4097;
+v
+-1
+(1 row)
+ROLLBACK;
+VACUUM (FREEZE, ANALYZE) scan_parts;
+SELECT count(*) AS parts, sum(granules) AS granules FROM sift.parts('scan_parts');
+parts|granules
+1|256
+(1 row)
+SELECT pg_temp.pages('scan_parts');
+pages
+1 refs 256 granules 0 staged 16384 rows
+(1 row)
+SELECT pg_temp.scan_path(true, ''), count(*), sum(v) FROM scan_parts;
+scan_path|count|sum
+t|16384|786124
+(1 row)
+SET max_parallel_workers_per_gather = 0;
+SELECT pg_temp.scan_path(false, ''), count(*), sum(v) FROM scan_parts;
+scan_path|count|sum
+t|16384|786124
+(1 row)
+SELECT pg_temp.scan_work();
+scan_work
+windows=1 refs=1 units=16 claims=256 reads=256 skipped=0 rewinds=0 rescans=0
+(1 row)
+SELECT count(*) AS differences FROM ((TABLE scan_parts EXCEPT ALL TABLE scan_heap) UNION ALL (TABLE scan_heap EXCEPT ALL TABLE scan_parts)) d;
+differences
+0
+(1 row)
+SELECT count(*) AS issues FROM sift.check('scan_parts');
+issues
+0
+(1 row)
+DROP TABLE scan_heap, scan_parts;
+RESET sift.test_limits;
+\pset format aligned

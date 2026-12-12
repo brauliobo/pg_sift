@@ -50,6 +50,7 @@ TESTING_REGRESS += table/f2/nested_meta_read
 TESTING_REGRESS += table/f2/owner_sql_search_path
 TESTING_REGRESS += table/f2/par_l0_rows
 TESTING_REGRESS += table/f2/par_scan_savepoint
+TESTING_REGRESS += table/f2/parallel_seq_prune
 TESTING_REGRESS += table/f2/parity
 TESTING_REGRESS += table/f2/partition_point
 TESTING_REGRESS += table/f2/plans
