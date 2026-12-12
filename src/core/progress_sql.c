@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "catalog/pg_class.h"
 #include "catalog/pg_collation_d.h"
@@ -52,6 +53,7 @@ limit_ids(const SiftResource *resource)
 static Datum
 limit_defaults(const SiftResource *resource, const SiftPhaseInputs *defaults)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, limit_defaults_visits, count));
 	ArrayBuildState *values = initArrayResult(INT8OID, CurrentMemoryContext, false);
 	char	   *ids = pstrdup(resource->limits);
 	char	   *next;
@@ -74,6 +76,7 @@ limit_defaults(const SiftResource *resource, const SiftPhaseInputs *defaults)
 Datum
 sift_resource_bounds(PG_FUNCTION_ARGS)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, resource_bounds_visits, count));
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	SiftPhaseInputs inputs = sift_phase_inputs();
 	SiftPhaseInputs defaults = inputs;
@@ -346,6 +349,7 @@ observation(const char *id, const char *unit, uint64 value)
 static void
 sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordinal)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, sample_rows_visits, count));
 	static const char *const names[] = {
 #define X(name) #name,
 		PROGRESS_BUFFERS(X)
@@ -410,6 +414,7 @@ merge_counter(ProgressSample *sum, uint64 *v, uint64 add)
 static void
 report_row(const ProgressRow *r, void *arg)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, report_row_visits, count));
 	Report	   *out = arg;
 	ProgressSample sum = r->participants[0];
 
@@ -457,6 +462,7 @@ registry(Report *out, TimestampTz epoch, uint64 loss)
 Datum
 sift_resource_usage(PG_FUNCTION_ARGS)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, resource_usage_visits, count));
 	Report		out = {.rsi = (ReturnSetInfo *) fcinfo->resultinfo};
 	const ProgressHistory *history = sift_progress_last();
 	uint64		loss = 0;
@@ -543,6 +549,7 @@ explain_reading(ExplainState *es, const ProgressRow *r, Reading m)
 void
 sift_progress_explain(ExplainState *es, SiftPhaseId phase, const ProgressRow *row)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, progress_explain_visits, count));
 	if (es->format == EXPLAIN_FORMAT_TEXT)
 		return;
 	ExplainOpenGroup("Sift Resources", "Sift Resources", false, es);

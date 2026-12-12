@@ -405,6 +405,8 @@ agg.parallel.stream|node_begin.visits|count|observed|agg_parallel/stream
 agg.parallel.stream|reader.visits|count|observed|agg_parallel/stream
 agg.parallel.stream|stream_units.visits|count|observed|agg_parallel/stream
 agg.parallel.stream|write_page.visits|count|observed|agg_parallel/stream
+agg.topn.execute|topn_run.visits|count|observed|agg_topn/execute
+agg.topn.execute|tourn_push.visits|count|observed|agg_topn/execute
 agg.topn.f2.expand|classified.granules|granules|model|read_agg_order_limit_and_full/topn
 agg.topn.f2.expand|frontier.tokens|tokens|hard|read_agg_order_limit_and_full/topn
 agg.topn.f2.expand|payload.loads|granules|model|read_agg_order_limit_and_full/topn
@@ -548,6 +550,21 @@ core.manifest.stream|source_edit.visits|count|observed|core_manifest/stream
 core.manifest.stream|source_next.visits|count|observed|core_manifest/stream
 core.memory.grant|release_grant.visits|count|observed|core_memory/grant
 core.memory.grant|take_bytes.visits|count|observed|core_memory/grant
+core.progress.publish|claim.visits|count|observed|core_progress/publish
+core.progress.publish|progress_enter.visits|count|observed|core_progress/publish
+core.progress.publish|progress_exit.visits|count|observed|core_progress/publish
+core.progress.publish|progress_finish.visits|count|observed|core_progress/publish
+core.progress.publish|progress_subxact.visits|count|observed|core_progress/publish
+core.progress.publish|record_value.visits|count|observed|core_progress/publish
+core.progress.read|limit_defaults.visits|count|observed|core_progress/read
+core.progress.read|progress_explain.visits|count|observed|core_progress/read
+core.progress.read|progress_rows.visits|count|observed|core_progress/read
+core.progress.read|progress_visit.visits|count|observed|core_progress/read
+core.progress.read|report_row.visits|count|observed|core_progress/read
+core.progress.read|resource_bounds.visits|count|observed|core_progress/read
+core.progress.read|resource_usage.visits|count|observed|core_progress/read
+core.progress.read|sample_rows.visits|count|observed|core_progress/read
+core.progress.read|snapshot.visits|count|observed|core_progress/read
 scope.build.project|batch_alloc.visits|count|observed|scope_build/project
 scope.build.project|decode_sel.visits|count|observed|scope_build/project
 scope.build.project|f2s_build_view.visits|count|observed|scope_build/project
@@ -647,7 +664,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_stage.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
-(282 rows)
+(299 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -704,6 +721,8 @@ agg.parallel.stream|node_begin.visits|count|
 agg.parallel.stream|reader.visits|count|
 agg.parallel.stream|stream_units.visits|count|
 agg.parallel.stream|write_page.visits|count|
+agg.topn.execute|topn_run.visits|count|
+agg.topn.execute|tourn_push.visits|count|
 agg.topn.f2.expand|classified.granules|granules|32
 agg.topn.f2.expand|frontier.tokens|tokens|64
 agg.topn.f2.expand|payload.loads|granules|31
@@ -847,6 +866,21 @@ core.manifest.stream|source_edit.visits|count|
 core.manifest.stream|source_next.visits|count|
 core.memory.grant|release_grant.visits|count|
 core.memory.grant|take_bytes.visits|count|
+core.progress.publish|claim.visits|count|
+core.progress.publish|progress_enter.visits|count|
+core.progress.publish|progress_exit.visits|count|
+core.progress.publish|progress_finish.visits|count|
+core.progress.publish|progress_subxact.visits|count|
+core.progress.publish|record_value.visits|count|
+core.progress.read|limit_defaults.visits|count|
+core.progress.read|progress_explain.visits|count|
+core.progress.read|progress_rows.visits|count|
+core.progress.read|progress_visit.visits|count|
+core.progress.read|report_row.visits|count|
+core.progress.read|resource_bounds.visits|count|
+core.progress.read|resource_usage.visits|count|
+core.progress.read|sample_rows.visits|count|
+core.progress.read|snapshot.visits|count|
 scope.build.project|batch_alloc.visits|count|
 scope.build.project|decode_sel.visits|count|
 scope.build.project|f2s_build_view.visits|count|
@@ -946,7 +980,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|
 table.vacuum.rewrite|vac_stage.visits|count|
 table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
-(282 rows)
+(299 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

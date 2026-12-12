@@ -4,6 +4,7 @@
  * winners' columns in order.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -432,6 +433,7 @@ topn_rewind(TopNState *st)
 static void
 topn_run(TopNState *st, EState *estate)
 {
+	sift_phase_visit(sift_resource_id(agg_topn_execute, topn_run_visits, count));
 	SiftAggInput in;
 	SiftAggVexpr quals;
 	bool		compiled,

@@ -1,0 +1,46 @@
+{
+  "operation": "core.progress",
+  "feature": "operation checkpoints",
+  "variant": "backend",
+  "entry": "core/progress.c@sift_progress_enter",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "publish read",
+  "phase": "publish",
+  "participants": "per backend",
+  "owners": [
+    "core/progress.c@claim",
+    "core/progress.c@progress_exit",
+    "core/progress.c@progress_subxact",
+    "core/progress.c@record_value",
+    "core/progress.c@sift_progress_enter",
+    "core/progress.c@sift_progress_finish"
+  ],
+  "windows": 1,
+  "inputs": {
+    "limit_rows": "rows"
+  },
+  "measured": {},
+  "site": "core/progress.c@sift_progress_enter",
+  "sites": {
+    "claim.visits": "core/progress.c@claim",
+    "progress_exit.visits": "core/progress.c@progress_exit",
+    "progress_subxact.visits": "core/progress.c@progress_subxact",
+    "record_value.visits": "core/progress.c@record_value",
+    "progress_finish.visits": "core/progress.c@sift_progress_finish"
+  },
+  "resources": [
+    ["claim.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["progress_exit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["progress_subxact.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["record_value.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["progress_enter.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["progress_finish.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_progress/publish",
+  "fixture": "test/sql/core/resource_usage.sql",
+  "path": "operation checkpoints",
+  "oracle": "completed winner count",
+  "axis": "limit_rows",
+  "pass": "one visit per owner invocation"
+}

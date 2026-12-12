@@ -1,0 +1,55 @@
+{
+  "operation": "core.progress",
+  "feature": "resource readers",
+  "variant": "backend",
+  "entry": "core/progress_sql.c@sift_resource_usage",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "publish read",
+  "phase": "read",
+  "participants": "per backend",
+  "owners": [
+    "core/progress.c@sift_progress_rows",
+    "core/progress.c@sift_progress_visit",
+    "core/progress.c@snapshot",
+    "core/progress_sql.c@limit_defaults",
+    "core/progress_sql.c@report_row",
+    "core/progress_sql.c@sample_rows",
+    "core/progress_sql.c@sift_progress_explain",
+    "core/progress_sql.c@sift_resource_bounds",
+    "core/progress_sql.c@sift_resource_usage"
+  ],
+  "windows": 1,
+  "inputs": {
+    "limit_rows": "rows"
+  },
+  "measured": {},
+  "site": "core/progress_sql.c@sift_resource_usage",
+  "sites": {
+    "progress_rows.visits": "core/progress.c@sift_progress_rows",
+    "progress_visit.visits": "core/progress.c@sift_progress_visit",
+    "snapshot.visits": "core/progress.c@snapshot",
+    "limit_defaults.visits": "core/progress_sql.c@limit_defaults",
+    "report_row.visits": "core/progress_sql.c@report_row",
+    "sample_rows.visits": "core/progress_sql.c@sample_rows",
+    "progress_explain.visits": "core/progress_sql.c@sift_progress_explain",
+    "resource_bounds.visits": "core/progress_sql.c@sift_resource_bounds"
+  },
+  "resources": [
+    ["progress_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["progress_visit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["snapshot.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["limit_defaults.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["report_row.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sample_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["progress_explain.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["resource_bounds.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["resource_usage.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_progress/read",
+  "fixture": "test/sql/core/resource_usage.sql",
+  "path": "resource readers",
+  "oracle": "SQL and EXPLAIN diagnostics",
+  "axis": "limit_rows",
+  "pass": "one visit per owner invocation"
+}

@@ -5949,8 +5949,7 @@ core/par/topk.c	loop*8	sift_par_topk_merge
 core/parbuild.c	allocate	sift_par_enter
 core/parbuild.c	loop	members_exit sift_par_barrier_await sift_par_barrier_finish sift_par_stop sift_par_terminate sift_par_wait
 core/part_lock.c	loop	appends_init sift_part_lock_held stripes_init
-core/progress.c	allocate loop*3 sql	sift_progress_rows
-core/progress.c	loop	progress_init sift_progress_begin
+core/progress.c	loop	progress_init
 core/quarantine/flags.c	allocate	sift_quar_meta_flagged
 core/quarantine/flags.c	callback	flag_forget
 core/quarantine/flags.c	loop	forget_registered sift_quar_spill_has sift_quarantine_needs_mark

@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "executor/instrument.h"
 #include "funcapi.h"
@@ -133,6 +134,7 @@ write_end(ProgressSlot *s)
 static void
 claim(Frame *f)
 {
+	sift_phase_visit(sift_resource_id(core_progress_publish, claim_visits, count));
 	Progress   *p = table();
 	int			n = (int) sift_limit(progress_slots, PROGRESS_SLOTS);
 	ProgressRow *r = &f->row;
@@ -178,6 +180,7 @@ claim(Frame *f)
 static bool
 snapshot(Progress *p, ProgressSlot *s, ProgressRow *row)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, snapshot_visits, count));
 	for (int attempt = 0; attempt < PROGRESS_ATTEMPTS; attempt++)
 	{
 		uint64		version = pg_atomic_read_u64(&s->data.version);
@@ -200,6 +203,7 @@ snapshot(Progress *p, ProgressSlot *s, ProgressRow *row)
 void
 sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, progress_visit_visits, count));
 	Size		size;
 	Progress   *p = epoch ? table() : sift_dsm_find(PROGRESS_NAME, &size);
 	ProgressRow row;
@@ -395,6 +399,7 @@ release(bool success)
 static void
 progress_exit(int code, Datum arg)
 {
+	sift_phase_visit(sift_resource_id(core_progress_publish, progress_exit_visits, count));
 	while (depth)
 		release(false);
 }
@@ -413,6 +418,7 @@ progress_xact(XactEvent event, void *arg)
 static void
 progress_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
 {
+	sift_phase_visit(sift_resource_id(core_progress_publish, progress_subxact_visits, count));
 	if (event == SUBXACT_EVENT_ABORT_SUB)
 	{
 		if (omitted && overflow_sub == sub)
@@ -731,6 +737,7 @@ sift_progress_detach(void)
 void
 sift_progress_enter(Relation rel, SiftPhaseId phase, const SiftPhaseInputs *inputs)
 {
+	sift_phase_visit(sift_resource_id(core_progress_publish, progress_enter_visits, count));
 	Frame	   *f = start(rel, SIFT_JOB_NONE, phase);
 	ProgressRow *r;
 
@@ -757,6 +764,7 @@ sift_progress_enter(Relation rel, SiftPhaseId phase, const SiftPhaseInputs *inpu
 static void
 record_value(SiftResourceId id, uint64 value, SiftBoundValue reserved)
 {
+	sift_phase_visit(sift_resource_id(core_progress_publish, record_value_visits, count));
 	ProgressSample *s;
 
 	if (!active || active->row.phase != sift_resources[id].phase)
@@ -800,6 +808,7 @@ sift_progress_reservation(SiftResourceId id, uint64 current, uint64 reserved)
 ProgressRow *
 sift_progress_finish(MemoryContext cx)
 {
+	sift_phase_visit(sift_resource_id(core_progress_publish, progress_finish_visits, count));
 	Frame	   *f = active;
 
 	release(true);
@@ -840,6 +849,7 @@ PG_FUNCTION_INFO_V1(sift_progress_rows);
 Datum
 sift_progress_rows(PG_FUNCTION_ARGS)
 {
+	sift_phase_visit(sift_resource_id(core_progress_read, progress_rows_visits, count));
 	InitMaterializedSRF(fcinfo, 0);
 	sift_progress_visit(legacy_row, fcinfo->resultinfo, NULL, NULL);
 	PG_RETURN_NULL();

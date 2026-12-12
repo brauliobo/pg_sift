@@ -227,7 +227,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `19a87527435e026b6bce2843c0151ddf9fa1f786cfcc110df8fe7741f76fa1ac`.
+Schema 1, `c7be7b11866c6de93b71eb828a79c3845e532167f0df4a307f4e0cba48320164`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -277,6 +277,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.parallel.stream` | `reader.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@sift_agg_par_reader` | `agg_parallel/stream` |
 | `agg.parallel.stream` | `stream_units.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@sift_agg_par_stream_units` | `agg_parallel/stream` |
 | `agg.parallel.stream` | `write_page.visits` | `count` | `observed` | `—` | `report` | `agg/par/units.c@write_page` | `agg_parallel/stream` |
+| `agg.topn.execute` | `topn_run.visits` | `count` | `observed` | `—` | `report` | `agg/topn/node.c@topn_run` | `agg_topn/execute` |
+| `agg.topn.execute` | `tourn_push.visits` | `count` | `observed` | `—` | `report` | `agg/topn/tourn.c@sift_tourn_push` | `agg_topn/execute` |
 | `agg.topn.f2.expand` | `frontier.tokens` | `tokens` | `hard` | `L(topn_frontier)` | `page siblings` | `agg/topn/tourn.c@sched_add` | `read_agg_order_limit_and_full/topn` |
 | `agg.topn.f2.expand` | `winners.rows` | `rows` | `hard` | `min(L(tourn_k), if_positive(limit_rows, add(limit_rows, offset_rows)))` | `decline larger K` | `agg/topn/tourn.c@sift_tourn_create` | `read_agg_order_limit_and_full/topn` |
 | `agg.topn.f2.expand` | `classified.granules` | `granules` | `model` | `granules` | `report` | `col/f2/agg/topn.c@top_expand` | `read_agg_order_limit_and_full/topn` |
@@ -483,6 +485,21 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.manifest.stream` | `source_next.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@sift_source_next` | `core_manifest/stream` |
 | `core.manifest.stream` | `source_delta.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@source_delta` | `core_manifest/stream` |
 | `core.manifest.stream` | `source_edit.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@source_edit` | `core_manifest/stream` |
+| `core.progress.publish` | `claim.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@claim` | `core_progress/publish` |
+| `core.progress.publish` | `progress_exit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@progress_exit` | `core_progress/publish` |
+| `core.progress.publish` | `progress_subxact.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@progress_subxact` | `core_progress/publish` |
+| `core.progress.publish` | `record_value.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@record_value` | `core_progress/publish` |
+| `core.progress.publish` | `progress_enter.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_enter` | `core_progress/publish` |
+| `core.progress.publish` | `progress_finish.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_finish` | `core_progress/publish` |
+| `core.progress.read` | `progress_rows.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_rows` | `core_progress/read` |
+| `core.progress.read` | `progress_visit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_visit` | `core_progress/read` |
+| `core.progress.read` | `snapshot.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@snapshot` | `core_progress/read` |
+| `core.progress.read` | `limit_defaults.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@limit_defaults` | `core_progress/read` |
+| `core.progress.read` | `report_row.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@report_row` | `core_progress/read` |
+| `core.progress.read` | `sample_rows.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@sample_rows` | `core_progress/read` |
+| `core.progress.read` | `progress_explain.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@sift_progress_explain` | `core_progress/read` |
+| `core.progress.read` | `resource_bounds.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@sift_resource_bounds` | `core_progress/read` |
+| `core.progress.read` | `resource_usage.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@sift_resource_usage` | `core_progress/read` |
 | `core.epoch.hold` | `reader_index.visits` | `count` | `observed` | `—` | `report` | `core/shm/struct_epoch.c@reader_index` | `core_epoch/hold` |
 | `core.epoch.hold` | `struct_epoch_hold.visits` | `count` | `observed` | `—` | `report` | `core/shm/struct_epoch.c@sift_struct_epoch_hold` | `core_epoch/hold` |
 | `core.memory.grant` | `release_grant.visits` | `count` | `observed` | `—` | `report` | `core/memtrack.c@release_grant` | `core_memory/grant` |

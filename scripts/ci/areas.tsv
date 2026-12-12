@@ -86,7 +86,7 @@
 # the fast tier: the tests of the area of a source file (the stack above it, and the other versions, run on the push to main)
 ^src/bm25/	fast:{bm25}|{search}|{cheap}
 ^src/col/	fast:{col}|{agg}|{cheap}
-^src/agg/topn/	fast:{agg}|{cheap}|^installcheck-col/f2/agg_bridge_topn_mem$
+^src/agg/topn/	fast:{agg}|{cheap}|^installcheck-col/f2/agg_bridge_topn_mem$|^installcheck-core/resource_usage$
 ^src/agg/	fast:{agg}|{cheap}
 ^src/table/f2/col_delta/point\.c$	^tap-shell-col/f2/delta_point_cost$
 ^src/table/f2/col_delta/point\.c$	fast:{tbl}|{cheap}|^tap-shell-col/f2/delta_point_cost$

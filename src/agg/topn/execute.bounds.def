@@ -1,0 +1,34 @@
+{
+  "operation": "agg.topn",
+  "feature": "Sift Top-N",
+  "variant": "local",
+  "entry": "agg/topn/node.c@topn_run",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "execute",
+  "phase": "execute",
+  "participants": "per backend",
+  "owners": [
+    "agg/topn/node.c@topn_run",
+    "agg/topn/tourn.c@sift_tourn_push"
+  ],
+  "windows": 1,
+  "inputs": {
+    "limit_rows": "rows"
+  },
+  "measured": {},
+  "site": "agg/topn/node.c@topn_run",
+  "sites": {
+    "tourn_push.visits": "agg/topn/tourn.c@sift_tourn_push"
+  },
+  "resources": [
+    ["topn_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tourn_push.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_topn/execute",
+  "fixture": "test/sql/core/resource_usage.sql",
+  "path": "Sift Top-N",
+  "oracle": "ordered native rows",
+  "axis": "limit_rows",
+  "pass": "one visit per owner invocation"
+}

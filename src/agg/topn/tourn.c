@@ -316,6 +316,7 @@ sched_pop(SiftTournament *t)
 bool
 sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1)
 {
+	sift_phase_visit(sift_resource_id(agg_topn_execute, tourn_push_visits, count));
 	SiftTopNSchedTok tok = {.part_slot = part_slot, .local_g = local_g, .part_idx = part_idx, .kind = (uint8) kind};
 
 	if (t->k == 0)

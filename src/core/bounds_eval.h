@@ -98,6 +98,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_agg_parallel_stream_write_page_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_topn_execute_topn_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_topn_execute_tourn_push_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_agg_topn_f2_expand_frontier_tokens:
 			return in->lim_topn_frontier;
 		case SIFT_RESOURCE_agg_topn_f2_expand_winners_rows:
@@ -509,6 +513,36 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_manifest_stream_source_delta_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_stream_source_edit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_publish_claim_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_publish_progress_exit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_publish_progress_subxact_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_publish_record_value_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_publish_progress_enter_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_publish_progress_finish_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_progress_rows_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_progress_visit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_snapshot_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_limit_defaults_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_report_row_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_sample_rows_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_progress_explain_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_resource_bounds_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_progress_read_resource_usage_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_epoch_hold_reader_index_visits:
 			return sift_bound_unknown();
