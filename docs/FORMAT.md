@@ -201,6 +201,8 @@ Structures of Format 2.0 that a reader or writer outside the owning source file 
 
 New Format 2.0 and 2.1 column indexes and tables require 8192-byte blocks (`BLCKSZ = 8192`). They set format bit 23 (`SIFT_COMPAT_PACK_OWNERS`) and use page type 51 (`SIFT_PT_PACK_OWNERS`) to track live slots on packed pages.
 
+Each owner node stores a 16-byte header followed by child references or sets of 16 slot generations. The used length ends after the last occupied entry. Omitted trailing entries are zero.
+
 Older stores remain readable. Packed operations require an offline `REINDEX` for older indexes or an offline rewrite for older tables. Online activation is unavailable.
 
 ## Standalone preaggregate granule directory

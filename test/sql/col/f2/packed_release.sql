@@ -7,13 +7,13 @@ SET client_min_messages = warning;
 CREATE TABLE readings (id bigint, label text, v bigint, tag bigint);
 CREATE TABLE reference_rows (LIKE readings);
 CREATE INDEX readings_idx ON readings USING sift_col (id, label, v, tag) WITH (key_order = 'id');
-SELECT sift._test_f2_split_many('readings_idx', 1, NULL, 1, 1000) = 1 AS split;
+SELECT sift._test_f2_split_many('readings_idx', 1, NULL, 7, 1000) = 7 AS split;
 DO $$
 BEGIN
 	FOR batch IN 0..1 LOOP
 		INSERT INTO reference_rows
 		SELECT j * 1000 + batch * 100 + k, 'item', k, batch
-		FROM generate_series(0, 1) j, generate_series(1, 8) k;
+		FROM generate_series(0, 7) j, generate_series(1, 8) k;
 		INSERT INTO readings SELECT * FROM reference_rows WHERE tag = batch;
 		COMMIT;
 		PERFORM sift._test_f2_slab_flush('readings_idx', part_id, key_lo) FROM sift._test_f2_partitions('readings_idx');
@@ -24,13 +24,15 @@ BEGIN
 	END LOOP;
 END
 $$;
-SELECT sift._test_f2_pack_tails('readings_idx') = 4 AS packed;
+SELECT publications AS prior FROM sift._test_f2_pack_stats() \gset
+SELECT sift._test_f2_pack_tails('readings_idx') = 16 AS packed;
 CREATE TEMP TABLE targets AS
-SELECT e.part_id, e.key_lo, array_agg(i.part_gen) AS gens, min(i.header_blk) AS blk
+SELECT e.part_id, e.key_lo, array_agg(i.part_gen) AS gens, array_agg(i.header_blk) AS blocks
 FROM sift._test_f2_partitions('readings_idx') e,
      LATERAL sift._test_f2_pack_info('readings_idx', e.part_id, e.key_lo) i
-WHERE i.packed GROUP BY 1, 2 HAVING count(*) = 2 AND min(i.header_blk) = max(i.header_blk);
-SELECT count(*) = 2 AND count(DISTINCT blk) = 1 AS shared FROM targets;
+WHERE i.packed GROUP BY 1, 2 HAVING count(*) = 2;
+SELECT count(*) = 16 AND count(DISTINCT blk) = 2 AS shared FROM targets, unnest(blocks) blk;
+SELECT publications - :prior = 1 AS joint_publication FROM sift._test_f2_pack_stats();
 SET enable_seqscan = off;
 CREATE TEMP VIEW differences AS
 (SELECT * FROM readings WHERE id > 0 EXCEPT ALL TABLE reference_rows)
@@ -39,7 +41,8 @@ SELECT sift._test_f2_partlist_reads() AS before \gset
 SELECT done FROM targets t, LATERAL sift._test_f2_compact('readings_idx', t.part_id, t.key_lo, t.gens) WHERE t.part_id = 1;
 SELECT sift._test_f2_partlist_reads() - :before <= 3 AS local_lists;
 SELECT NOT EXISTS (TABLE differences) AS shared_rows;
-SELECT done FROM targets t, LATERAL sift._test_f2_compact('readings_idx', t.part_id, t.key_lo, t.gens) WHERE t.part_id = 2;
+SELECT count(*) = 7 AND bool_and(done) AS done FROM targets t,
+     LATERAL sift._test_f2_compact('readings_idx', t.part_id, t.key_lo, t.gens) WHERE t.part_id > 1;
 SELECT NOT EXISTS (TABLE differences) AS released_rows;
 SELECT NOT EXISTS (SELECT FROM sift.check('readings_idx', true)) AS consistent;
 DROP VIEW differences;

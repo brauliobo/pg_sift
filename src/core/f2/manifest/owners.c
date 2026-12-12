@@ -234,17 +234,25 @@ node_size(int level)
 	return level == SIFT_OWNER_HEIGHT ? offsetof(OwnerNode, child) + 8 * sizeof(OwnerRef) : sizeof(OwnerNode);
 }
 
-static OwnerNode *
+static Size
+entry_size(int level)
+{
+	return level ? sizeof(OwnerRef) : SIFT_PACKED_MAX_SLOTS * sizeof(uint64);
+}
+
+static void
 read_node(Relation rel, OwnerRef ref, int level, uint32 prefix, OwnerNode *node, Page image)
 {
 	Page		page = sift_mf_read_image(rel, ref.blk, SIFT_PT_PACK_OWNERS, OWNER_MAGIC, ref.gen, 0, image);
+	Size		used = SiftPageGetUsed(page);
 
-	if (ref.gen == 0 || ref.reserved || SiftPageGetUsed(page) != node_size(level))
+	if (ref.gen == 0 || ref.reserved || used <= offsetof(OwnerNode, child) || used > node_size(level) ||
+		(used - offsetof(OwnerNode, child)) % entry_size(level) != 0)
 		SIFT_CORRUPT(rel, "Invalid packed owner reference at block %u.", ref.blk);
-	memcpy(node, SiftPageGetData(page), node_size(level));
+	memcpy(node, SiftPageGetData(page), used);
+	memset((char *) node + used, 0, node_size(level) - used);
 	if (node->layout != SIFT_OWNER_LAYOUT || node->reserved || node->level != level || node->prefix != prefix)
 		SIFT_CORRUPT(rel, "Invalid packed owner node at block %u.", ref.blk);
-	return node;
 }
 
 static void
@@ -325,14 +333,19 @@ rewrite_node(OwnerWrite *w, OwnerRef old, int level)
 		else
 			apply_page(w, node->slots[s->next.blk % OWNER_LEAVES]);
 	} while (s->next.blk != InvalidBlockNumber && prefix_of(s->next.blk, level) == prefix);
-	static const OwnerNode empty = {0};
-	if (memcmp(node->child, empty.child, node_size(level) - offsetof(OwnerNode, child)) == 0)
+	static const uint64 empty[SIFT_PACKED_MAX_SLOTS] = {0};
+	Size		step = entry_size(level);
+	Size		used = node_size(level);
+
+	while (used > offsetof(OwnerNode, child) && memcmp((char *) node + used - step, empty, step) == 0)
+		used -= step;
+	if (used == offsetof(OwnerNode, child))
 		return ref;
 	ref.blk = sift_mf_stage_block(w->rel, w->created, true);
 	ref.gen = sift_manifest_new_gen(w->rel, 1);
 	sift_page_init_part(img, SIFT_PT_PACK_OWNERS, ref.gen, 0);
-	memcpy(SiftPageGetData(img), node, node_size(level));
-	SiftPageSetUsed(img, node_size(level));
+	memcpy(SiftPageGetData(img), node, used);
+	SiftPageSetUsed(img, used);
 	sift_page_seal(img);
 	wal = pgWalUsage.wal_bytes;
 	sift_mf_write_image(w->rel, ref.blk, img);
