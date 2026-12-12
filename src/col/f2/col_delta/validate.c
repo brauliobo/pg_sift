@@ -1,11 +1,11 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "access/parallel.h"
 #include "commands/tablespace.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "storage/fd.h"
-#include "utils/guc.h"
 #include "utils/memutils.h"
 #include "utils/wait_event.h"
 
@@ -13,16 +13,16 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/f2.h"
 #include "col/f2/gbuf/gbuf.h"
-#include "col/f2/l0/slab.h"
+#include "col/f2/l0/batch_codec.h"
+#include "col/f2/l0/href_fetch.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/rowbuf/rowbuf.h"
-#include "col/f2/slab_view.h"
 #include "col/f2/store/store.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/walk.h"
-#include "core/cmp.h"
 #include "core/hash.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/xid_cache.h"
@@ -38,6 +38,9 @@ typedef struct RemapPages
 	off_t		offset;
 	File		file;
 	bool		dirty;
+	uint64		reads;
+	uint64		writes;
+	uint64		accesses;
 } RemapPages;
 
 typedef struct MoveSlot
@@ -50,9 +53,11 @@ typedef struct MoveSlot
 
 StaticAssertDecl(BLCKSZ % sizeof(MoveSlot) == 0, "move slots must fit within pages");
 
+#define VALIDATE_TID_KB 32
 #define LIVE_GENERATION UINT64_MAX
 #define REMAP_WALK_BYTES (2 * BLCKSZ + sizeof(SiftColDeltaRecs))	/* the pages a chain walk reads into, on the stack */
-#define REMAP_ALLOC_SLACK 64	/* the header of the AllocSet block and chunk of one allocation larger than a chunk */
+#define REMAP_RESIDENT_BYTES (2 * BLCKSZ)
+StaticAssertDecl(REMAP_RESIDENT_BYTES + 2 * BLCKSZ + REMAP_WALK_BYTES <= 64 * 1024, "validation move workspace exceeds its grant");
 
 typedef struct PartMoves
 {
@@ -60,36 +65,33 @@ typedef struct PartMoves
 	uint64		capacity;
 	SiftXidCache *xc;
 	const SiftPlanPartList *parts;
-	Size		resident;
 	uint64		records;
 } PartMoves;
 
-/*
- * The addresses a micro-slab holds as the snapshot of the validation sees them, read once for each head the slab has. The transactions that wrote the candidates' entries committed
- * before that snapshot, so a read during the validation has them all: an address it lacks is in no later read of that head either.
- */
-typedef struct SlabTids
+typedef struct SlabHead
 {
-	uint64		part_id;
+	uint64		generation;
 	BlockNumber head;
-	int			n;
-	uint64	   *tids;			/* ascending; NULL when work_mem has no room for them */
-} SlabTids;
+} SlabHead;
 
 struct SiftCdiValidation
 {
 	MemoryContext cx;
-	MemoryContext visit;		/* of each lookup, reset after it */
-	Snapshot	snapshot;
+	MemoryContext visit;
 	SiftXidCache xc;
 	RemapPages	tids;
+	RemapPages	slabs;
+	RemapPages	heads;
 	uint64		version;
 	bool		built;
-	List	   *slabs;			/* of SlabTids */
-#ifdef SIFT_TESTING
-	Size		peak;
+	uint64		distinct;
+	uint64		changes;
 	uint64		slab_reads;
-#endif
+	uint64		insertions;
+	uint64		probes;
+	uint64		misses;
+	uint64		remaps;
+	Size		peak;
 };
 
 static void
@@ -117,6 +119,7 @@ remap_pages_flush(RemapPages *pages)
 		PrepareTempTablespaces();
 		pages->file = OpenTemporaryFile(false);
 	}
+	pages->writes++;
 	if (FileWrite(pages->file, pages->page->data, BLCKSZ, pages->offset, WAIT_EVENT_BUFFILE_WRITE) != BLCKSZ)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not write validation remaps: %m")));
 }
@@ -127,6 +130,7 @@ remap_pages_at(RemapPages *pages, uint64 pos, bool write)
 	off_t		offset;
 	ssize_t		nread;
 
+	pages->accesses++;
 	if (pos < pages->bytes)
 	{
 		if (pages->resident == NULL)
@@ -141,6 +145,7 @@ remap_pages_at(RemapPages *pages, uint64 pos, bool write)
 			pages->page = palloc(sizeof(*pages->page));
 		if (pages->dirty)
 			remap_pages_flush(pages);
+		pages->reads += pages->file >= 0;
 		nread = pages->file < 0 ? 0 : FileRead(pages->file, pages->page->data, BLCKSZ, offset, WAIT_EVENT_BUFFILE_READ);
 		if (nread < 0)
 			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not read validation remaps: %m")));
@@ -265,7 +270,7 @@ collect_part(Relation index, const SiftPartitionEntry *entry, const SiftColDelta
 		SIFT_CORRUPT(index, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
 	moves->capacity = pg_nextpower2_64(2 * bound);
 	bytes = moves->capacity * sizeof(MoveSlot);
-	remap_pages_init(&moves->pages, Min(bytes, moves->resident));
+	remap_pages_init(&moves->pages, Min(bytes, REMAP_RESIDENT_BYTES));
 	why = sift_col_delta_walk_reverse(anchor, &reader, part_moves_page, moves);
 	if (why != NULL)
 		SIFT_CORRUPT(index, "%s (partition %llu).", why, (unsigned long long) entry->part_id);
@@ -286,29 +291,125 @@ collect_part(Relation index, const SiftPartitionEntry *entry, const SiftColDelta
 	}
 }
 
-/* What work_mem leaves to the slots' resident prefix and the slab addresses, beyond what the context has, the bitmap's page, the slots' spill page and the walk's pages. */
 static Size
-validation_room(SiftCdiValidation *c)
+resident_bytes(const RemapPages *pages)
 {
-	Size		limit = (Size) work_mem * 1024;
-	Size		used = MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES + (c->tids.page == NULL ? BLCKSZ + REMAP_ALLOC_SLACK : 0) +
-		BLCKSZ + 2 * REMAP_ALLOC_SLACK;
-
-	return limit > used ? limit - used : 0;
+	return (pages->resident ? GetMemoryChunkSpace(pages->resident) : 0) + (pages->page ? GetMemoryChunkSpace(pages->page) : 0);
 }
 
 static void
-note_peak(SiftCdiValidation *c pg_attribute_unused())
+note_peak(SiftCdiValidation *c)
 {
-#ifdef SIFT_TESTING
-	c->peak = Max(c->peak, MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES);
-#endif
+	Size		bytes = MemoryContextMemAllocated(c->cx, false) + REMAP_WALK_BYTES;
+
+	c->peak = Max(c->peak, bytes);
+}
+
+typedef struct SlabReader
+{
+	SiftCdiValidation *validation;
+	Relation	index;
+	const SiftPartSpec *spec;
+	PGAlignedBlock image;
+	bool		data;
+} SlabReader;
+
+#define SLAB_DECODER_BYTES (sizeof(SlabReader) + sizeof(SiftHrefIo) + sizeof(SiftL0ShardDirData) + sizeof(SiftL0TidScratch) + SIFT_L0_MICRO_MIN * sizeof(uint64))
+StaticAssertDecl(SLAB_DECODER_BYTES <= 64 * 1024, "validation slab decoder exceeds its grant");
+
+static void
+copy_slab_page(void *arg, BlockNumber blk, const char *pg)
+{
+	SlabReader *s = arg;
+
+	s->data = SiftPageGetOpaque((Page) pg)->type == SIFT_PT_L0_SLAB && !sift_l0_page_is_dir(pg);
+	if (!s->data)
+		return;
+	if (SIFT_L0_SL(pg)->magic != SIFT_L0_SLAB_MAGIC || !sift_l0_slab_sum_ok((Page) pg, false))
+		SIFT_CORRUPT(s->index, "Block %u: damaged slab page.", blk);
+	memcpy(s->image.data, pg, BLCKSZ);
+	s->validation->slab_reads++;
 }
 
 static void
-build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, const SiftStructRead *read)
+remember_tid(SiftCdiValidation *c, uint64 tid)
+{
+	tid_bit(&c->slabs, tid, true);
+	c->insertions++;
+}
+
+/* Decode and page membership only after the slab buffer lock has been released. */
+static void
+visit_slab_page(void *arg, BlockNumber blk)
+{
+	SlabReader *s = arg;
+	SiftCdiValidation *c = s->validation;
+	const char *pg = s->image.data;
+	const SiftL0SlabPageData *sl = SIFT_L0_SL(pg);
+	uint32		off = sizeof(*sl);
+
+	if (!s->data)
+		return;
+	if (sift_l0_href_is(pg))
+	{
+		const SiftL0HeapRef *refs = SIFT_L0_HREF_PTR(pg);
+
+		for (int r = 0; r < sl->page_rows; r++)
+			if (sift_vis_inserted_cached(&c->xc, refs[r].xmin, 0))
+				remember_tid(c, sift_f2_tid(&refs[r].ctid));
+		return;
+	}
+	for (int i = 0; i < sl->nbatches; i++)
+	{
+		const SiftL0BatchHeader *b = sift_l0_page_batch_at(s->index, blk, i, SiftPageGetData(pg), SiftPageGetUsed((Page) pg), off);
+
+		off += b->bytes;
+		if (sift_vis_inserted_cached(&c->xc, b->xmin, b->cmin))
+		{
+			uint64		tids[SIFT_L0_MICRO_MIN];
+
+			if (b->nrows > lengthof(tids))
+				SIFT_CORRUPT(s->index, "Block %u: slab batch exceeds the micro-batch size.", blk);
+
+			sift_l0_batch_tids(s->index, b, s->spec, tids);
+			for (int r = 0; r < b->nrows; r++)
+				remember_tid(c, tids[r]);
+		}
+	}
+}
+
+/* A committed root cannot be recycled while CIC holds the heap lock. A flush can move it to a part, but cannot revoke its coverage of the reference snapshot. */
+static void
+collect_slab(SlabReader *s, uint64 part_id, const SiftPartTailView *tv)
+{
+	SiftCdiValidation *c = s->validation;
+	SlabHead   *prior;
+	SiftHrefIo	io;
+	SiftL0ScanVisitor visitor = {.page = copy_slab_page,.after_page = visit_slab_page,.ctx = s};
+
+	if (!c->built && !BlockNumberIsValid(tv->l0_head))
+		return;
+	prior = remap_pages_at(&c->heads, part_id * sizeof(SlabHead), false);
+	if ((prior->head == tv->l0_head && prior->generation == tv->tail_gen) ||
+		(prior->head == 0 && !BlockNumberIsValid(tv->l0_head)))
+		return;
+	if (prior->head != 0)
+		c->changes++;
+	else
+		c->distinct++;
+	*(SlabHead *) remap_pages_at(&c->heads, part_id * sizeof(SlabHead), true) =
+		(SlabHead) {.head = tv->l0_head,.generation = tv->tail_gen};
+	if (!BlockNumberIsValid(tv->l0_head))
+		return;
+	sift_href_io_init(&io, s->index, (uint32) part_id);
+	sift_l0_scan(&io.io, tv->l0_head, &visitor, true);
+}
+
+static void
+build_membership(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view)
 {
 	MemoryContext old = MemoryContextSwitchTo(c->cx);
+	SlabReader	reader = {.validation = c,.index = index,.spec = &sift_f2_store_open(index)->spec};
 #ifdef SIFT_TESTING
 	int			chains = 0;
 	int			spilled = 0;
@@ -319,20 +420,17 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 	remap_pages_init(&c->tids, 0);
 	for (int i = 0; i < view->npartitions; i++)
 	{
-		SiftPartitionEntry entry = view->partitions[i];
+		const SiftPartitionEntry *entry = &view->partitions[i];
 		const SiftPlanPartList *parts = &view->partlists[i];
 		SiftPartTailView tv;
 		PartMoves	moves = {.xc = &c->xc,.parts = parts};
 
 		CHECK_FOR_INTERRUPTS();
-		if (parts->nparts == 0 || ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
-								  sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber))
+		sift_part_tail_read_captured(index, entry, view->manifest_version, &tv);
+		collect_slab(&reader, entry->part_id, &tv);
+		if (parts->nparts == 0 || !tv.has_col_delta)
 			continue;
-		sift_part_tail_read_captured(read->rel, &entry, view->manifest_version, &tv);
-		if (!tv.has_col_delta)
-			continue;
-		moves.resident = validation_room(c) / BLCKSZ * BLCKSZ;
-		collect_part(index, &entry, &tv.col_delta, &moves, &c->tids, view->manifest_version);
+		collect_part(index, entry, &tv.col_delta, &moves, &c->tids, view->manifest_version);
 #ifdef SIFT_TESTING
 		chains++;
 		spilled += moves.pages.file >= 0;
@@ -341,6 +439,7 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 		note_peak(c);
 		remap_pages_close(&moves.pages);
 	}
+	note_peak(c);
 	c->version = view->manifest_version;
 	c->built = true;
 #ifdef SIFT_TESTING
@@ -352,7 +451,7 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 }
 
 static bool
-locate_moved(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc pg_attribute_unused(), void *arg)
+locate_member(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc pg_attribute_unused(), void *arg)
 {
 	SiftCdiValidation *c = arg;
 	MemoryContext old;
@@ -360,13 +459,19 @@ locate_moved(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64 ti
 
 	SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED);
 	if (!c->built || c->version != view->manifest_version)
-		build_moves(c, read->rel, view, read);
-	if (c->tids.page == NULL)
-		return false;
-
+		build_membership(c, read->rel, view);
 	old = MemoryContextSwitchTo(c->cx);
-	found = tid_bit(&c->tids, tid, false);
-
+	c->probes++;
+	found = c->insertions && tid_bit(&c->slabs, tid, false);
+	if (!found)
+	{
+		c->misses++;
+		if (c->tids.page != NULL)
+		{
+			c->remaps++;
+			found = tid_bit(&c->tids, tid, false);
+		}
+	}
 	MemoryContextSwitchTo(old);
 	return found;
 }
@@ -379,7 +484,8 @@ sift_cdi_validation_begin(Snapshot snapshot)
 
 	c->cx = cx;
 	c->visit = sift_mem_allocset_create(cx, "sift f2 visit");
-	c->snapshot = snapshot;
+	remap_pages_init(&c->slabs, sift_limit(validation_tid_kb, VALIDATE_TID_KB) * 1024);
+	remap_pages_init(&c->heads, BLCKSZ);
 	remap_pages_init(&c->tids, 0);
 	sift_xid_cache_init(&c->xc, snapshot);
 	return c;
@@ -388,81 +494,19 @@ sift_cdi_validation_begin(Snapshot snapshot)
 void
 sift_cdi_validation_end(SiftCdiValidation *c)
 {
-#ifdef SIFT_TESTING
-	if (c->slab_reads > 0)
-		elog(DEBUG1, "sift validation slabs: slabs=%d reads=" UINT64_FORMAT " peak_bytes=%zu", list_length(c->slabs), c->slab_reads, c->peak);
-#endif
+	Size		membership = resident_bytes(&c->slabs) + resident_bytes(&c->heads) + 2 * sizeof(RemapPages);
+
+	note_peak(c);
+	elog(DEBUG1, "sift validation slabs: heads=" UINT64_FORMAT " changed=" UINT64_FORMAT " pages=" UINT64_FORMAT
+		 " tids=" UINT64_FORMAT " probes=" UINT64_FORMAT " misses=" UINT64_FORMAT " remaps=" UINT64_FORMAT
+		 " reads=" UINT64_FORMAT " writes=" UINT64_FORMAT " prefix=%zu peak=%zu accesses=" UINT64_FORMAT " participant=%d membership=%zu decoder=%zu",
+		 c->distinct, c->changes, c->slab_reads, c->insertions, c->probes, c->misses, c->remaps,
+		 c->slabs.reads + c->heads.reads, c->slabs.writes + c->heads.writes, c->slabs.bytes, c->peak,
+		 c->slabs.accesses + c->heads.accesses, ParallelWorkerNumber, membership, SLAB_DECODER_BYTES);
+	remap_pages_close(&c->slabs);
+	remap_pages_close(&c->heads);
 	remap_pages_close(&c->tids);
 	MemoryContextDelete(c->cx);
-}
-
-static void
-read_slab_tids(SiftCdiValidation *c, Relation index, const SiftF2Store *store, SlabTids *s, BlockNumber head)
-{
-	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
-	SiftRowBuf *rb = sift_rowbuf_new(&store->spec);
-	Size		bytes;
-
-	s->head = head;
-	sift_l0_slab_read(index, s->part_id, head, rb, &store->spec, c->snapshot, NULL, NULL);
-	if (s->tids != NULL)
-		pfree(s->tids);
-	s->tids = NULL;
-	s->n = rb->n;
-	bytes = Max(rb->n, 1) * sizeof(uint64);
-	if (bytes + REMAP_ALLOC_SLACK <= validation_room(c))
-	{
-		s->tids = MemoryContextAlloc(c->cx, bytes);
-		if (rb->n > 0)
-			memcpy(s->tids, rb->tid, rb->n * sizeof(uint64));
-		qsort(s->tids, rb->n, sizeof(uint64), sift_cmp_u64);
-		note_peak(c);
-	}
-	sift_rowbuf_free(rb);
-#ifdef SIFT_TESTING
-	c->slab_reads++;
-#endif
-}
-
-static SlabTids *
-slab_tids_of(SiftCdiValidation *c, uint64 part_id)
-{
-	SlabTids   *s;
-
-	foreach_ptr(SlabTids, t, c->slabs)
-	{
-		if (t->part_id == part_id)
-			return t;
-	}
-	s = MemoryContextAllocZero(c->cx, sizeof(SlabTids));
-	s->part_id = part_id;
-	s->head = InvalidBlockNumber;
-	c->slabs = lappend(c->slabs, s);
-	return s;
-}
-
-static bool
-slab_tids_hold(const SlabTids *s, uint64 tid)
-{
-	return bsearch(&tid, s->tids, s->n, sizeof(uint64), sift_cmp_u64) != NULL;
-}
-
-static bool
-find_in_slab(Relation index, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber head, uint64 tid, SiftF2Loc *loc, void *arg)
-{
-	SiftCdiValidation *c = arg;
-	MemoryContext old = MemoryContextSwitchTo(c->cx);
-	SlabTids   *s = slab_tids_of(c, e->part_id);
-
-	MemoryContextSwitchTo(old);
-	if (s->head != head)
-		read_slab_tids(c, index, store, s, head);
-	if (s->tids == NULL)
-		return sift_f2_slab_locate_tid(index, store, e, head, tid, loc);
-	if (!slab_tids_hold(s, tid))
-		return false;
-	*loc = (SiftF2Loc) {.entry = *e};
-	return true;
 }
 
 bool
@@ -471,7 +515,7 @@ sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid)
 	SiftF2Store *store = sift_f2_store_open(index);
 	SiftF2Loc	loc;
 
-	if (!sift_f2_locate_read_in(c->visit, index, store, tid, &c->xc, find_in_slab, locate_moved, c, &loc))
+	if (!sift_f2_locate_read_in(c->visit, index, store, tid, &c->xc, locate_member, c, &loc))
 		return false;
 	if (loc.gb != NULL)
 		sift_f2_gbuf_unref(loc.gb);

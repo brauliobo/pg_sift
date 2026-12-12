@@ -2,6 +2,7 @@
 
 #include "col/col.h"
 #include "col/f2/l0/batch_codec.h"
+#include "core/cmp.h"
 #include "core/damage.h"
 
 /*
@@ -213,14 +214,8 @@ encode_compact(const SiftRowBuf *rb, int from, int to)
 }
 
 static const char *
-get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 *tid, bool first, uint64 want)
+compact_tid(const char *p, const char *end, uint64 *tid, bool first)
 {
-	SiftCell   *cells = palloc0(Max(rb->ncols, 1) * sizeof(SiftCell));
-	SiftCell  **elem = palloc0(Max(rb->ncols, 1) * sizeof(SiftCell *));
-	const uint8 *mask;
-	uint8		key[SIFT_BOUND_BYTES];
-	int			ntop = 0;
-
 	if (first)
 	{
 		if (end - p < (ptrdiff_t) sizeof(uint64))
@@ -230,6 +225,19 @@ get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSp
 	}
 	else
 		*tid += (uint64) sift_unzigzag(get_varint(&p, end));
+	return p;
+}
+
+static const char *
+get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 *tid, bool first, uint64 want)
+{
+	SiftCell   *cells = palloc0(Max(rb->ncols, 1) * sizeof(SiftCell));
+	SiftCell  **elem = palloc0(Max(rb->ncols, 1) * sizeof(SiftCell *));
+	const uint8 *mask;
+	uint8		key[SIFT_BOUND_BYTES];
+	int			ntop = 0;
+
+	p = compact_tid(p, end, tid, first);
 	for (int c = 0; c < rb->ncols; c++)
 		ntop += !sift_rowbuf_is_child(rb, c);
 	if (end - p < (2 * ntop + 7) / 8)
@@ -420,41 +428,115 @@ sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, con
 	sift_rowbuf_add_granule(rb, &v, vers, spec, NULL);
 }
 
-void
-sift_l0_batch_tid_bounds(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec *spec, SiftRowBuf **scratch, uint64 *tid_min, uint64 *tid_max)
+/* Each child of a nonempty array takes at least one state byte. Keep only those children, in the order put_row_compact wrote them. */
+static int
+compact_children(SiftL0TidScratch *scratch, const SiftPartSpec *spec)
 {
+	int			n = 0;
+
+	for (int c = 0; c < spec->ncols; c++)
+	{
+		int			g = spec->parent[c];
+
+		if (g < 0 || !(scratch->nonempty[g / 8] & (1U << (g % 8))))
+			continue;
+		if (n == lengthof(scratch->children))
+			SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab row has more element columns than fit on a page"));
+		scratch->children[n++] = (uint32) g << 16 | c;
+	}
+	qsort(scratch->children, n, sizeof(uint32), sift_cmp_u32);
+	return n;
+}
+
+/* A second cursor over the top-level cells supplies array lengths without an allocation per schema column. */
+static const char *
+skip_compact_row(const char *p, const char *end, const SiftPartSpec *spec, int ntop)
+{
+	const uint8 *mask = (const uint8 *) take(&p, end, (2 * ntop + 7) / 8);
+	const char *lengths = p;
+	SiftL0TidScratch scratch;
+	int			n;
+	int			child = 0;
+
+	memset(scratch.nonempty, 0, sizeof(scratch.nonempty));
+	for (int c = 0, k = 0; c < spec->ncols; c++)
+	{
+		SiftCell	cell;
+
+		if (spec->parent != NULL && spec->parent[c] >= 0)
+			continue;
+		get_cell(&p, end, spec->kinds[c], (mask[k / 4] >> (2 * (k % 4))) & 3, &cell);
+		if (c <= PG_INT16_MAX && cell.i != 0)
+			scratch.nonempty[c / 8] |= 1U << (c % 8);
+		k++;
+	}
+	if (spec->parent == NULL)
+		return p;
+	n = compact_children(&scratch, spec);
+	for (int c = 0, k = 0; child < n; c++)
+	{
+		SiftCell	cell;
+
+		if (spec->parent[c] >= 0)
+			continue;
+		get_cell(&lengths, end, spec->kinds[c], (mask[k / 4] >> (2 * (k % 4))) & 3, &cell);
+		k++;
+		while (child < n && (scratch.children[child] >> 16) == (uint32) c)
+		{
+			uint16		col = (uint16) scratch.children[child++];
+
+			for (uint32 j = 0; j < (uint32) cell.i; j++)
+			{
+				int			state = (uint8) *take(&p, end, 1);
+				SiftCell	elem;
+
+				get_cell(&p, end, spec->kinds[col], state, &elem);
+			}
+		}
+	}
+	return p;
+}
+
+void
+sift_l0_batch_tids(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec *spec, uint64 *tids)
+{
+	if (b->nrows > SIFT_GRANULE_ROWS)
+		SIFT_DAMAGE_DATA(rel, errmsg("sift: invalid slab batch of %u rows", b->nrows));
 	if (batch_compact(rel, b))
 	{
 		const char *p = (const char *) b + SIFT_L0_COMPACT_HDR;
 		const char *end = (const char *) b + b->bytes;
 		uint64		tid = 0;
+		int			ntop = 0;
 
-		if (b->nrows == 1 && end - p >= (ptrdiff_t) sizeof(uint64))
-		{
-			memcpy(&tid, p, sizeof(tid));
-			*tid_min = Min(*tid_min, tid);
-			*tid_max = Max(*tid_max, tid);
-			return;
-		}
-		if (*scratch == NULL)
-			*scratch = sift_rowbuf_new(spec);
+		if (b->nrows > 1)
+			for (int c = 0; c < spec->ncols; c++)
+				ntop += spec->parent == NULL || spec->parent[c] < 0;
 		for (int r = 0; r < b->nrows; r++)
 		{
-			p = get_row_compact(p, end, *scratch, spec, b, &tid, r == 0, UINT64_MAX);
-			*tid_min = Min(*tid_min, tid);
-			*tid_max = Max(*tid_max, tid);
+			p = compact_tid(p, end, &tid, r == 0);
+			tids[r] = tid;
+			if (r + 1 < b->nrows)
+				p = skip_compact_row(p, end, spec, ntop);
 		}
-		return;
 	}
+	else
 	{
 		SiftGranuleView v = batch_granule(rel, b);
-		uint64		tids[SIFT_GRANULE_ROWS];
 
 		sift_granule_tids(&v, tids);
-		for (int r = 0; r < v.hdr->nrows; r++)
-		{
-			*tid_min = Min(*tid_min, tids[r]);
-			*tid_max = Max(*tid_max, tids[r]);
-		}
+	}
+}
+
+void
+sift_l0_batch_tid_bounds(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec *spec, uint64 *tid_min, uint64 *tid_max)
+{
+	uint64		tids[SIFT_GRANULE_ROWS];
+
+	sift_l0_batch_tids(rel, b, spec, tids);
+	for (int r = 0; r < b->nrows; r++)
+	{
+		*tid_min = Min(*tid_min, tids[r]);
+		*tid_max = Max(*tid_max, tids[r]);
 	}
 }

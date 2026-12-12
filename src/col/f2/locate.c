@@ -769,12 +769,11 @@ slab_l0_head(Relation rel, uint64 snap_ver, const SiftPartitionEntry *entry, Sla
 	return env->l0_head;
 }
 static bool
-locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *v, TidIndex *ix, uint64 tid, SiftF2SlabFinder find, void *find_arg, SiftF2Loc *loc)
+locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *v, TidIndex *ix, uint64 tid, SiftF2Loc *loc)
 {
 	bool		any = false;
 
-	/* A finder keeps the addresses of each slab: the envelopes, and the second pass over slabs grown since their envelopes were taken, serve reads of the slabs alone. */
-	for (int pass = 0; pass < 2 && (pass == 0 || (any && ix != NULL && find == NULL)); pass++)
+	for (int pass = 0; pass < 2 && (pass == 0 || (any && ix != NULL)); pass++)
 		for (int i = 0; i < v->npartitions; i++)
 		{
 			const SiftPartitionEntry *entry = &v->partitions[i];
@@ -795,8 +794,7 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 			if ((l0_head = slab_l0_head(rel, v->manifest_version, entry, env)) == InvalidBlockNumber)
 				continue;
 			any = true;
-			if (find != NULL ? find(rel, store, entry, l0_head, tid, loc, find_arg) :
-				slab_env_check(rel, store, entry->part_id, l0_head, env, tid, pass == 1) &&
+			if (slab_env_check(rel, store, entry->part_id, l0_head, env, tid, pass == 1) &&
 				sift_f2_slab_locate_tid(rel, store, entry, l0_head, tid, loc))
 				return true;
 		}
@@ -836,8 +834,8 @@ locate_candidate(VisitPart *vp, TidIndex *ix, const SiftStructRead *read, bool s
 #ifdef SIFT_TESTING
 	a->requests++;
 #endif
-	if (!found && !a->published)
-		found = locate_in_slabs(a->rel, vp->store, vp->view, stable ? NULL : ix, a->tid, a->find, a->arg, a->loc);
+	if (!found && !a->published && a->remap == NULL)
+		found = locate_in_slabs(a->rel, vp->store, vp->view, stable ? NULL : ix, a->tid, a->loc);
 	if (!found && a->remap != NULL)
 	{
 		found = a->remap(vp->view, read, a->tid, a->loc, a->arg);
@@ -963,9 +961,9 @@ sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc
 
 bool
 sift_f2_locate_read_in(MemoryContext pins, Relation rel, SiftF2Store *store, uint64 tid, struct SiftXidCache *live,
-					   SiftF2SlabFinder find, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
+					   SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
 {
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = true,.xc = live,.find = find,.remap = remap,.arg = arg};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = true,.xc = live,.remap = remap,.arg = arg};
 
 	return locate_point(pins, store, &a, NULL);
 }

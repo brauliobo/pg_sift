@@ -65,6 +65,43 @@ written_rows(void)
 }
 
 static void
+check_tids(const SiftRowBuf *rb, const SiftPartSpec *layout, StringInfo record)
+{
+	uint64		tids[SIFT_L0_MICRO_MIN];
+
+	sift_l0_batch_tids(NULL, (const SiftL0BatchHeader *) record->data, layout, tids);
+	for (int r = 0; r < rb->n; r++)
+		SIFT_CHECKF(tids[r] == rb->tid[r], "row %d has the original address", r);
+}
+
+static void
+run_array_tids(void *arg)
+{
+	const SiftCellKind types[] = {SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CELL_INT, SIFT_CELL_STR};
+	const int16 parents[] = {-1, -1, -1, 2, 1, 1};
+	const SiftPartSpec layout = {.ncols = lengthof(types),.kinds = types,.nsort = 1,.sort_cols = sort_cols,.parent = parents};
+	SiftRowBuf *rb = sift_rowbuf_new(&layout);
+	StringInfo	recs[4];
+	int			nrecs;
+
+	(void) arg;
+	for (int r = 0; r < 4; r++)
+	{
+		SiftCell	cells[6] = {{.i = r}, {.i = r % 3}, {.i = 2 - r % 3}};
+		SiftCell	nums[2] = {{.i = r}, {.isnull = true}};
+		SiftCell	strs[2] = {{.s = "one",.slen = 3}, {.s = "two",.slen = 3}};
+		const SiftCell *elements[] = {NULL, NULL, NULL, strs, nums, strs};
+		uint8		key[SIFT_BOUND_BYTES];
+
+		sift_row_key(&layout, cells, 12 - r, key);
+		sift_rowbuf_add(rb, 12 - r, 7, 0, 0, key, cells, elements);
+	}
+	SIFT_CHECK(sift_l0_encode_batches(rb, recs, &nrecs));
+	SIFT_CHECK(nrecs == 1);
+	check_tids(rb, &layout, recs[0]);
+}
+
+static void
 run_tags_round_trip(void *arg)
 {
 	SiftRowBuf *rb = written_rows(),
@@ -75,6 +112,7 @@ run_tags_round_trip(void *arg)
 	(void) arg;
 	sift_l0_encode_batches(rb, recs, &nrecs);
 	SIFT_CHECKF(nrecs == 1 && (((SiftL0BatchHeader *) recs[0]->data)->flags & SIFT_L0_BATCH_ROW_COMPACT), "%d batches", nrecs);
+	check_tids(rb, &spec, recs[0]);
 	sift_l0_decode_batch(NULL, back, &spec, (const SiftL0BatchHeader *) recs[0]->data, 0);
 	SIFT_CHECKF(back->n == lengthof(tags), "%d rows read back", back->n);
 	for (int r = 0; r < back->n; r++)
@@ -195,6 +233,7 @@ run_granule_round_trip(void *arg)
 	(void) arg;
 	SIFT_CHECK(sift_l0_encode_batches(rb, recs, &nrecs));
 	SIFT_CHECKF(nrecs == 1 && !(((SiftL0BatchHeader *) recs[0]->data)->flags & SIFT_L0_BATCH_ROW_COMPACT), "%d batches", nrecs);
+	check_tids(rb, &wide_spec, recs[0]);
 	sift_l0_decode_batch(NULL, back, &wide_spec, (const SiftL0BatchHeader *) recs[0]->data, 0);
 	SIFT_CHECKF(back->n == SIFT_L0_COMPACT_ROWS, "%d rows read back", back->n);
 	for (int r = 0; r < back->n; r++)
@@ -208,6 +247,8 @@ main(void)
 	sift_limit_eff[SIFT_LIM_rowbuf_rows] = ROWBUF_MAX_ROWS;
 	sift_limit_eff[SIFT_LIM_rowbuf_elems] = ROWBUF_MAX_ELEMS;
 	SIFT_CHECKF(pgshim_try(run_tags_round_trip, NULL), "a compact batch keeps the kinds of astext values: %s", pgshim_errmsg);
+	pgshim_reset();
+	SIFT_CHECKF(pgshim_try(run_array_tids, NULL), "addresses skip empty and interleaved element columns: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(!pgshim_try(run_cut_batch, NULL) && strstr(pgshim_errmsg, "ends inside a value") != NULL, "a batch cut inside a value is refused: %s", pgshim_errmsg);
 	pgshim_reset();

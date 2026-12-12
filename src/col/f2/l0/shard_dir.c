@@ -724,13 +724,13 @@ scan_batches(const char *pg, const SiftL0ScanVisitor *v)
 }
 
 static bool
-scan_slab_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor *v)
+scan_slab_chain(const SiftL0PageIO *io, BlockNumber tail, const SiftL0ScanVisitor *v, const char *first)
 {
 	uint32		walked = 0;
 
 	for (BlockNumber blk = tail; blk != NO_BLOCK; chain_step(&walked, blk))
 	{
-		const char *pg = io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB);
+		const char *pg = first != NULL && walked == 0 ? first : io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB);
 		const SiftL0SlabPageData *sl = SIFT_L0_SL(pg);
 		BlockNumber prev = sl->prev_blk;
 
@@ -794,11 +794,13 @@ scan_dir(const SiftL0PageIO *io, BlockNumber blk, const SiftL0ScanVisitor *v, bo
 
 	if (!sift_l0_page_is_dir(pg))
 	{
-		io->read_unlock(io->ctx, blk);
 		if (v->slab != NULL)
+		{
+			io->read_unlock(io->ctx, blk);
 			v->slab(v->ctx, blk);
+		}
 		else
-			(void) scan_slab_chain(io, blk, v);
+			(void) scan_slab_chain(io, blk, v, pg);
 		return NO_BLOCK;
 	}
 	d = *SIFT_L0_DIR(pg);
@@ -816,7 +818,7 @@ scan_dir(const SiftL0PageIO *io, BlockNumber blk, const SiftL0ScanVisitor *v, bo
 		}
 		else
 		{
-			if (!scan_slab_chain(io, d.slab_tail[s], v) || (v->stop && v->stop(v->ctx)))
+			if (!scan_slab_chain(io, d.slab_tail[s], v, NULL) || (v->stop && v->stop(v->ctx)))
 				return NO_BLOCK;
 			scan_pd_chain(io, d.pd_tail[s], v);
 		}

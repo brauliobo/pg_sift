@@ -779,7 +779,6 @@ typedef struct SlabTidBounds
 {
 	Relation	rel;
 	const SiftPartSpec *spec;
-	SiftRowBuf *scratch;
 	SiftChainStamp stamp;
 	uint64		tid_min;
 	uint64		tid_max;
@@ -805,7 +804,7 @@ bounds_batch(void *ctx, const SiftL0BatchHeader *b)
 {
 	SlabTidBounds *st = ctx;
 
-	sift_l0_batch_tid_bounds(st->rel, b, st->spec, &st->scratch, &st->tid_min, &st->tid_max);
+	sift_l0_batch_tid_bounds(st->rel, b, st->spec, &st->tid_min, &st->tid_max);
 }
 
 static void
@@ -873,15 +872,13 @@ sift_l0_slab_tid_bounds(Relation rel, uint64 part_id, BlockNumber head, const Si
 			{
 				const SiftL0BatchHeader *b = sift_l0_page_batch_at(rel, blk, i, SiftPageGetData(pg), used, off);
 
-				sift_l0_batch_tid_bounds(rel, b, spec, &st.scratch, &st.tid_min, &st.tid_max);
+				sift_l0_batch_tid_bounds(rel, b, spec, &st.tid_min, &st.tid_max);
 				off += b->bytes;
 			}
 			blk = SL(pg)->next_blk;
 			UnlockReleaseBuffer(buf);
 		}
 	}
-	if (st.scratch != NULL)
-		sift_rowbuf_free(st.scratch);
 	if (stamp != NULL)
 		*stamp = st.stamp;
 	*tid_min = st.tid_min;

@@ -166,7 +166,6 @@ typedef struct LocateArg
 	SiftF2RowAccept accept;
 	void	   *arg;
 	SiftF2LocateRemap remap;
-	SiftF2SlabFinder find;
 	SiftF2RowCheck check;
 	bool		published;
 #ifdef SIFT_TESTING
