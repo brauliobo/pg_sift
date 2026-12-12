@@ -121,7 +121,6 @@ src/agg/unnest/month_shift.c	98
 src/agg/unnest/test_dim.c	11
 src/agg/vexpr.c	29
 src/agg/vexpr/ext_exec.c	10
-src/agg/vexpr/ext_node.c	41
 src/agg/vexpr/kern.c	22
 src/agg/vexpr/test_parse.h	17
 src/agg/vexpr/vexpr.c	15

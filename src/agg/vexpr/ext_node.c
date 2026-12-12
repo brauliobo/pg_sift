@@ -153,51 +153,48 @@ match_op_node(SiftVexprAstCtx *ac, const OpExpr *op, bool is_regex, bool icase, 
 	return n;
 }
 
+static SiftVexprNode *
+pair_node(SiftVexprAstCtx *ac, const List *args, SiftVexprKind kind, SiftVecType ltype, SiftVecType rtype)
+{
+	SiftVexprNode *a,
+			   *b,
+			   *n;
+
+	if ((a = ac->conv_fn(ac->comp, linitial(args))) == NULL || (b = ac->conv_fn(ac->comp, lsecond(args))) == NULL)
+		return NULL;
+	if (a->type != ltype || b->type != rtype)
+		return NULL;
+	n = ext_node_new(ac, kind, SVEC_STRVIEW);
+	n->args[0] = a;
+	n->args[1] = b;
+	n->nargs = 2;
+	return n;
+}
+
+static SiftVexprNode *
+text_concat_node(SiftVexprAstCtx *ac, const List *args)
+{
+	SiftVexprNode *n;
+
+	if (!is_text_expr(linitial(args)) || !is_text_expr(lsecond(args)))
+		return NULL;
+	if ((n = pair_node(ac, args, SVX_STR_CONCAT, SVEC_STRVIEW, SVEC_STRVIEW)) != NULL)
+		n->flag = true;			/* strict */
+	return n;
+}
+
 SiftVexprNode *
 vx_ext_op_node(SiftVexprAstCtx *ac, const OpExpr *op, const char *name)
 {
 	if (list_length(op->args) != 2)
 		return NULL;
 	if (strcmp(name, "||") == 0)
-	{
-		const Node *l = linitial(op->args);
-		const Node *r = lsecond(op->args);
-		SiftVexprNode *a,
-				   *b,
-				   *n;
-
-		if (!is_text_expr(l) || !is_text_expr(r))
-			return NULL;
-		if ((a = ac->conv_fn(ac->comp, l)) == NULL || (b = ac->conv_fn(ac->comp, r)) == NULL)
-			return NULL;
-		if (a->type != SVEC_STRVIEW || b->type != SVEC_STRVIEW)
-			return NULL;
-		n = ext_node_new(ac, SVX_STR_CONCAT, SVEC_STRVIEW);
-		n->args[0] = a;
-		n->args[1] = b;
-		n->nargs = 2;
-		n->flag = true;			/* strict */
-		return n;
-	}
+		return text_concat_node(ac, op->args);
 	if (strcmp(name, "->>") == 0)
 	{
-		const Node *l = linitial(op->args);
-		const Node *r = lsecond(op->args);
-		SiftVexprNode *a,
-				   *b,
-				   *n;
-
-		if (getBaseType(exprType(l)) != JSONBOID || !is_text_expr(r))
+		if (getBaseType(exprType(linitial(op->args))) != JSONBOID || !is_text_expr(lsecond(op->args)))
 			return NULL;
-		if ((a = ac->conv_fn(ac->comp, l)) == NULL || (b = ac->conv_fn(ac->comp, r)) == NULL)
-			return NULL;
-		if (a->type != SVEC_DATUM || b->type != SVEC_STRVIEW)
-			return NULL;
-		n = ext_node_new(ac, SVX_JSONB_TEXT, SVEC_STRVIEW);
-		n->args[0] = a;
-		n->args[1] = b;
-		n->nargs = 2;
-		return n;
+		return pair_node(ac, op->args, SVX_JSONB_TEXT, SVEC_DATUM, SVEC_STRVIEW);
 	}
 	if (strcmp(name, "~~") == 0)
 		return match_op_node(ac, op, false, false, false);
@@ -362,25 +359,6 @@ vx_ext_func_node(SiftVexprAstCtx *ac, const FuncExpr *f, const char *name)
 	if (strcmp(name, "concat") == 0)
 		return concat_func_node(ac, f);
 	if (strcmp(name, "textcat") == 0 && list_length(f->args) == 2)
-	{
-		const Node *l = linitial(f->args);
-		const Node *r = lsecond(f->args);
-		SiftVexprNode *a,
-				   *b,
-				   *n;
-
-		if (!is_text_expr(l) || !is_text_expr(r))
-			return NULL;
-		if ((a = ac->conv_fn(ac->comp, l)) == NULL || (b = ac->conv_fn(ac->comp, r)) == NULL)
-			return NULL;
-		if (a->type != SVEC_STRVIEW || b->type != SVEC_STRVIEW)
-			return NULL;
-		n = ext_node_new(ac, SVX_STR_CONCAT, SVEC_STRVIEW);
-		n->args[0] = a;
-		n->args[1] = b;
-		n->nargs = 2;
-		n->flag = true;
-		return n;
-	}
+		return text_concat_node(ac, f->args);
 	return NULL;
 }
