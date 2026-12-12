@@ -16,6 +16,7 @@
 #include "col/f1/point.h"
 #include "col/f1/seg/seg.h"
 #include "col/f2/del/delete.h"
+#include "col/f2/f2.h"
 #include "col/leafshm.h"
 #include "col/scope/scope.h"
 #include "core/f1/lane.h"
@@ -123,6 +124,9 @@ static const SiftTestIntGuc col_int_gucs[] = {
 	{"sift.test_col_unit_floor", "Testing: rows per unit below which a promotion or overlay merge cuts by TID range (0 = a unit per superblock).", &sift_col_unit_floor, 2048, 0, 1 << 20},
 	{"sift.test_col_conn_refresh_pct", "Testing: percent of the parent rows whose keys changed from which a connection is stale.", &sift_col_connect_refresh_pct, 10, 0, 100},
 	{"sift.test_col_scope_refresh_pct", "Testing: percent of the scope pairs changed from which the scope segments are stale.", &sift_col_scope_refresh_pct, 10, 0, 100},
+	{"sift.test_check_owner_walks", "Testing: walks of the blocks of a relation of format major 2 the sift.check calls of this session made (set 0 before).", &sift_test_check_owner_walks},
+	{"sift.test_check_base_walks", "Testing: walks of the manifest of a base the sift.check calls of this session made for the deletion vectors of packed pre-aggregates (set 0 before).", &sift_test_check_base_walks},
+	{"sift.test_check_base_dirs", "Testing: granule directories of base parts the sift.check calls of this session read for the deletion vectors of packed pre-aggregates (set 0 before).", &sift_test_check_base_dirs},
 };
 
 static const SiftTestRealGuc col_real_gucs[] = {

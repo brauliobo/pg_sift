@@ -206,6 +206,13 @@ extern char *sift_f2_check_keys(Relation index);
 /* Every block below the high-water mark has one owner: a part, a list, a chain or a free list (f2_check_blocks.c); ERROR when a block has two or none */
 extern void sift_f2_check_blocks(Relation rel);
 
+#ifdef SIFT_TESTING
+/* Testing: walks of the blocks of a relation (sift_f2_check_blocks), of the manifest of a base for the deletion vectors of its packed pre-aggregates, and granule directories of base parts read for them */
+extern PGDLLIMPORT int sift_test_check_owner_walks;
+extern PGDLLIMPORT int sift_test_check_base_walks;
+extern PGDLLIMPORT int sift_test_check_base_dirs;
+#endif
+
 extern IndexBuildResult *sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info);
 extern void sift_f2_ambuildempty(Relation index);
 /* The row of a heap tuple in the stage of the transaction (col/f2/l0/stage.h) */

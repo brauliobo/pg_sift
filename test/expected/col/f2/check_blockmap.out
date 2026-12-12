@@ -214,5 +214,61 @@ SELECT dec_damage('sl1', 3);
 
 SELECT count(*) FROM sl1;
 ERROR:  sift index "sl1" is corrupted
-DROP TABLE ix, tb, ix2, tb2, sp0, sp1, sa0, sa1, dv, cd, sl0, sl1;
-DROP FUNCTION problems(regclass, text), dec_own(regclass, int), dec_damage(regclass, int), dec_section(regclass, int);
+-- One walk of the blocks of a relation, one walk of the base manifest for the deletion vectors of all the packed parts of a pre-aggregate, a base directory read for each of
+-- them, and the partitions of a base checked by parallel workers beside the leader; each of the three kinds of damage is still found
+CREATE FUNCTION walks(regclass) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	found text;
+BEGIN
+	PERFORM set_config(g, '0', false) FROM unnest('{sift.test_check_owner_walks, sift.test_check_base_walks, sift.test_check_base_dirs, sift.test_par_workers}'::text[]) g;
+	found := problems($1, '%');
+	RETURN found || ' owner_walks=' || current_setting('sift.test_check_owner_walks') || ' base_manifest_walks=' || current_setting('sift.test_check_base_walks') ||
+		' directories_read=' || current_setting('sift.test_check_base_dirs') || ' workers_launched>0=' || (current_setting('sift.test_par_workers')::int > 0);
+END $$;
+CREATE FUNCTION check_key_counts(regclass) RETURNS text AS '$libdir/pg_sift', 'sift_test_f2_check_keys' LANGUAGE C STRICT;
+CREATE FUNCTION check_rewrite(regclass, int, int) RETURNS text AS '$libdir/pg_sift', 'sift_test_check_rewrite' LANGUAGE C STRICT;
+CREATE FUNCTION check_legacy_delvec(regclass, int, bool DEFAULT false) RETURNS void AS '$libdir/pg_sift', 'sift_test_check_legacy_delvec' LANGUAGE C STRICT;
+\pset format unaligned
+\pset tuples_only on
+SET sift.test_limits = 'f2_granule_rows=64';
+SET maintenance_work_mem = '2MB';
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE pf (id int, day date, k int, v int) WITH (autovacuum_enabled = off);
+INSERT INTO pf SELECT i, DATE '2025-01-01' + (i - 1) / 256, i % 17, i * 3 FROM generate_series(1, 2048) i;
+VACUUM (FREEZE) pf;
+CREATE INDEX pf_base ON pf USING sift_col (day, id, k, v) WITH (key_order = 'day, id', time_slice = '1 day', preagg = 'off', track_changes = 'ctid');
+DELETE FROM pf WHERE id % 256 IN (1, 2);
+SELECT sift.maintain('pf_base') IS NOT NULL;
+t
+VACUUM (FREEZE) pf;
+CREATE INDEX pf_rollup ON pf USING sift_preagg (k) INCLUDE (v) WITH (base = 'pf_base', granularity = 'granule', refresh = 'manual');
+SELECT 'referenced_generations=' || count(*) FROM sift.parts('pf_base') WHERE level > 0;
+referenced_generations=8
+SELECT check_key_counts('pf_base') AS serial_keys \gset
+SET sift.test_limits = 'f2_granule_rows=64,check_key_units=4';
+SET max_parallel_maintenance_workers = 2;
+SELECT walks('pf_base');
+0 none owner_walks=1 base_manifest_walks=0 directories_read=0 workers_launched>0=true
+SELECT check_key_counts('pf_base') = :'serial_keys' AS all_keys_checked;
+t
+SELECT walks('pf_rollup');
+0 none owner_walks=1 base_manifest_walks=1 directories_read=8 workers_launched>0=false
+SELECT check_legacy_delvec('pf_rollup', 100, true);
+
+SELECT problems('pf_rollup', '%lists a dead row out of order or out of range%');
+1 true
+SELECT check_rewrite('pf_base', 4, 0) IS NOT NULL;
+t
+SELECT problems('pf_base', '%key marks%');
+1 true
+SELECT dec_own('pf_base', 0);
+
+SELECT problems('pf_base', '%is named twice%');
+1 true
+RESET max_parallel_maintenance_workers;
+RESET maintenance_work_mem;
+RESET sift.test_limits;
+\pset format aligned
+\pset tuples_only off
+DROP TABLE ix, tb, ix2, tb2, sp0, sp1, sa0, sa1, dv, cd, sl0, sl1, pf;
+DROP FUNCTION walks(regclass), check_key_counts(regclass), check_rewrite(regclass, int, int), check_legacy_delvec(regclass, int, bool), problems(regclass, text), dec_own(regclass, int), dec_damage(regclass, int), dec_section(regclass, int);

@@ -260,7 +260,6 @@ src/col/f2/build/stage_merge.c	18
 src/col/f2/build/stage_slice.c	50
 src/col/f2/build/stream_aux.c	34
 src/col/f2/build/stream_write.c	29
-src/col/f2/check.c	8
 src/col/f2/col_delta/srv.c	10
 src/col/f2/compact/epoch.c	38
 src/col/f2/compact/hybrid_dict.c	14

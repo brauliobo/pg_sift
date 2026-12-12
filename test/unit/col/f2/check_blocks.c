@@ -1,5 +1,5 @@
 /*
- * test/unit/col/f2/check_blocks.c - the block ownership pass of sift.check() (col/f2/check_blocks.c) ends a chain of list pages that loops outside the window it names: two part list
+ * test/unit/col/f2/check_blocks.c - the format-2 block walker stops a chain of part list pages that loops: two
  * pages that point at each other, each listing one part of a partition whose entry counts 4 billion, are refused as a loop once the walk passes the blocks of the file, answering a cancel
  * at every page, where the count of the parts listed wrapped and the walk never ended.
  */
@@ -16,7 +16,6 @@
 #include "test/common/pgshim.h"
 
 #include "core/f2/block_walk.c"
-#include "col/f2/check_blocks.c"
 
 #define NBLOCKS 4
 
@@ -77,28 +76,38 @@ list_page(BlockNumber blk, BlockNumber next)
 }
 
 static void
-walk_cycle(void *arg)
+count_list_page(void *arg, SiftF2BlockKind kind, uint64 gen, BlockNumber start, uint32 nblocks)
 {
-	BlockMap   *m = arg;
-	SiftF2BlockWalk w = {.rel = m->rel,.meta = m->meta,.emit = claim,.ctx = m,.strict = true};
-	SiftPartitionEntry e = {.part_id = 1,.manifest_blk = 2,.nparts = PG_UINT32_MAX};
+	int		   *pages = arg;
 
-	(void) walk_partition(&w, &e);
+	SIFT_CHECK(kind == SIFT_BLK_LIST);
+	SIFT_CHECK(start == 2 || start == 3);
+	SIFT_CHECK(nblocks == 1);
+	(*pages)++;
 }
 
 static void
-test_list_cycle_outside_window(void)
+walk_cycle(void *arg)
 {
-	uint8		owner[1] = {0};
-	BlockMap	m = {.rel = &fake_rel,.owner = owner,.from = 0,.span = 1,.complete = true};
+	SiftF2BlockWalk *w = arg;
+	SiftPartitionEntry e = {.part_id = 1,.manifest_blk = 2,.nparts = PG_UINT32_MAX};
 
-	m.meta.high_water = NBLOCKS;
+	(void) walk_partition(w, &e);
+}
+
+static void
+test_list_cycle(void)
+{
+	int			pages = 0;
+	SiftF2BlockWalk w = {.rel = &fake_rel,.meta = {.high_water = NBLOCKS},.emit = count_list_page,.ctx = &pages,.strict = true};
+
 	list_page(2, 3);
 	list_page(3, 2);
 	InterruptPending = true;
-	SIFT_CHECK(!pgshim_try(walk_cycle, &m));
+	SIFT_CHECK(!pgshim_try(walk_cycle, &w));
 	SIFT_CHECKF(pgshim_sqlstate == ERRCODE_INDEX_CORRUPTED, "the loop is not reported as damage: %s", pgshim_errmsg);
 	SIFT_CHECKF(interrupts == NBLOCKS + 1, "the walk answered %d cancels for %d pages", interrupts, NBLOCKS);
+	SIFT_CHECK(pages == NBLOCKS);
 	pgshim_reset();
 }
 
@@ -125,17 +134,15 @@ count_packed(void *arg, SiftF2BlockKind kind, uint64 gen, BlockNumber start, uin
 static void
 test_non_strict_list_cycle(void)
 {
-	uint8		owner[1] = {0};
-	BlockMap	m = {.rel = &fake_rel,.owner = owner,.from = 0,.span = 1,.complete = true};
-	SiftF2BlockWalk w = {.rel = m.rel,.meta = m.meta,.emit = claim,.ctx = &m,.strict = false};
+	int			pages = 0;
+	SiftF2BlockWalk w = {.rel = &fake_rel,.meta = {.high_water = NBLOCKS},.emit = count_list_page,.ctx = &pages};
 	SiftPartitionEntry e = {.part_id = 1,.manifest_blk = 2,.nparts = PG_UINT32_MAX};
 
-	m.meta.high_water = NBLOCKS;
-	w.meta = m.meta;
 	list_page(2, 3);
 	list_page(3, 2);
 	SIFT_CHECK(!walk_partition(&w, &e));
 	SIFT_CHECK(w.why != NULL);
+	SIFT_CHECK(pages == NBLOCKS);
 }
 
 static void
@@ -156,7 +163,7 @@ int
 main(void)
 {
 	BufferBlocks = calloc(NBLOCKS, BLCKSZ);
-	test_list_cycle_outside_window();
+	test_list_cycle();
 	test_non_strict_list_cycle();
 	test_packed_dedup();
 	free(BufferBlocks);

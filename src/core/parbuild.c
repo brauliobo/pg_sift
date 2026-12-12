@@ -5,6 +5,7 @@
 
 #include "access/genam.h"
 #include "access/parallel.h"
+#include "access/relation.h"
 #include "access/table.h"
 #include "access/xact.h"
 #include "catalog/index.h"
@@ -209,9 +210,9 @@ sift_par_worker_begin(SiftParWorker *w, shm_toc *toc)
 	pgstat_report_activity(STATE_RUNNING, debug_query_string);
 	if (!OidIsValid(common->heaprelid))
 	{
-		/* the merge of segments: the leader holds the index, which the worker reads */
+		/* the merge of segments, or a check: the leader holds the index or the sift_table, which the worker reads */
 		w->heap = NULL;
-		w->index = index_open(common->indexrelid, AccessShareLock);
+		w->index = relation_open(common->indexrelid, AccessShareLock);
 		w->indexlock = AccessShareLock;
 		w->info = NULL;
 	}
@@ -243,7 +244,7 @@ sift_par_worker_end(SiftParWorker *w)
 	if (w->restored)
 		UnregisterSnapshot(w->snapshot);
 	if (w->index)
-		index_close(w->index, w->indexlock);
+		relation_close(w->index, w->indexlock);
 	if (w->heap)
 		table_close(w->heap, w->heaplock);
 }

@@ -30,10 +30,12 @@
 #include "col/f2/tid/hash.h"
 #include "col/granule/part/int.h"
 #include "core/derived.h"
+#include "core/errctx.h"
 #include "core/memtrack.h"
 #include "col/shred/dyn.h"
 #include "col/skip/skip.h"
 #include "core/page_io.h"
+#include "core/parbuild.h"
 #include "table/f2/row/pack.h"
 
 static void
@@ -291,36 +293,181 @@ sift_f2_check_part(Relation rel, const SiftPartSpec *current, const SiftPartitio
 	check_sections(rel, spec, d, part, (uint32) e->part_id, granule_rows);
 }
 
+typedef struct KeyCheckCounts
+{
+	uint64		parts;
+	uint64		granules;
+	uint64		rows;
+} KeyCheckCounts;
+
+#define SIFT_CHECK_KEY_MAX_UNITS 32768
+
+typedef struct KeyCheckUnit
+{
+	SiftPartitionEntry entry;
+	SiftPartDesc desc;
+	bool		l0;
+} KeyCheckUnit;
+
+typedef struct KeyCheckShared
+{
+	SiftParCommon common;
+	pg_atomic_uint32 next;
+	uint32		nunits;
+	KeyCheckUnit units[FLEXIBLE_ARRAY_MEMBER];
+} KeyCheckShared;
+
+static KeyCheckCounts
+check_key_units(Relation rel, const KeyCheckUnit *units, uint32 nunits, pg_atomic_uint32 *next)
+{
+	const SiftPartSpec *spec = &sift_f2_store_open(rel)->spec;
+	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check part");
+	KeyCheckCounts counts = {0};
+	uint32		i;
+
+	while ((i = pg_atomic_fetch_add_u32(next, 1)) < nunits)
+	{
+		const KeyCheckUnit *u = &units[i];
+		MemoryContext old = MemoryContextSwitchTo(part_cx);
+
+		CHECK_FOR_INTERRUPTS();
+		if (u->l0)
+			sift_f2_check_l0(rel, spec, &u->entry);
+		else
+		{
+			sift_f2_check_part(rel, spec, &u->entry, &u->desc, &counts.granules, &counts.rows);
+			counts.parts++;
+		}
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(part_cx);
+	}
+	MemoryContextDelete(part_cx);
+	return counts;
+}
+
+PGDLLEXPORT void sift_f2_check_keys_worker(dsm_segment *seg, shm_toc *toc);
+
+void
+sift_f2_check_keys_worker(dsm_segment *seg pg_attribute_unused(), shm_toc *toc)
+{
+	SiftParWorker w;
+	SiftErrCtx	err;
+	KeyCheckShared *shared;
+
+	sift_par_worker_begin(&w, toc);
+	shared = w.shared;
+	sift_errctx_push_diagnostic(&err, RelationGetRelid(w.index));
+	((KeyCheckCounts *) w.parts)[ParallelWorkerNumber] = check_key_units(w.index, shared->units, shared->nunits, &shared->next);
+	sift_errctx_pop(&err);
+	sift_par_worker_end(&w);
+}
+
+static void
+add_key_check_counts(KeyCheckCounts *total, KeyCheckCounts batch)
+{
+	total->parts += batch.parts;
+	total->granules += batch.granules;
+	total->rows += batch.rows;
+}
+
+static bool
+check_key_batch_parallel(Relation rel, const KeyCheckUnit *units, uint32 nunits, KeyCheckCounts *counts)
+{
+	int			nworkers = Min(max_parallel_maintenance_workers, (int) nunits - 1);
+	Size		bytes = nunits * sizeof(*units);
+	SiftParLeader *leader = sift_par_enter(false);
+	KeyCheckShared *shared;
+
+	if (!sift_par_setup(leader, "sift_f2_check_keys_worker", nworkers, offsetof(KeyCheckShared, units) + bytes,
+						nworkers * sizeof(KeyCheckCounts), NULL))
+		return false;
+	shared = leader->shared;
+	shared->common = (SiftParCommon) {.indexrelid = RelationGetRelid(rel)};
+	shared->nunits = nunits;
+	pg_atomic_init_u32(&shared->next, 0);
+	memcpy(shared->units, units, bytes);
+	PG_TRY();
+	{
+		int			launched = sift_par_launch_workers(leader);
+
+		add_key_check_counts(counts, check_key_units(rel, shared->units, nunits, &shared->next));
+		sift_par_wait(leader);
+		for (int i = 0; i < launched; i++)
+			add_key_check_counts(counts, ((KeyCheckCounts *) leader->parts)[i]);
+	}
+	PG_FINALLY();
+	{
+		sift_par_end(leader);
+	}
+	PG_END_TRY();
+	return true;
+}
+
+static void
+check_key_batch(Relation rel, const KeyCheckUnit *units, uint32 nunits, bool parallel, MemoryContext batch_cx, KeyCheckCounts *counts)
+{
+	MemoryContext old = MemoryContextSwitchTo(batch_cx);
+
+	if (nunits != 0 && (nunits == 1 || !parallel || !check_key_batch_parallel(rel, units, nunits, counts)))
+	{
+		pg_atomic_uint32 next;
+
+		pg_atomic_init_u32(&next, 0);
+		add_key_check_counts(counts, check_key_units(rel, units, nunits, &next));
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(batch_cx);
+}
+
 char *
 sift_f2_check_keys(Relation rel)
 {
-	const SiftPartSpec *spec = &sift_f2_store_open(rel)->spec;
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check part");
-	uint64		parts = 0,
-				granules = 0,
-				rows = 0;
+	MemoryContext batch_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check work batch");
+	Size		budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4);
+	uint32		limit = Min((Size) sift_limit(check_key_units, SIFT_CHECK_KEY_MAX_UNITS), budget / (2 * sizeof(KeyCheckUnit)));
+	uint64		planned = mr.n;
+	uint32		nunits = 0;
+	KeyCheckCounts counts = {0};
+	bool		parallel = max_parallel_maintenance_workers > 0 && !RELATION_IS_LOCAL(rel) && !IsInParallelMode();
+
+	for (int i = 0; i < mr.n; i++)
+		planned += mr.entries[i].nparts;
+	uint32		cap = Min(planned, limit);
+	/* check-memory: allow one batch and its DSM copy in the maintenance budget */
+	KeyCheckUnit *units = palloc(cap * sizeof(*units));
 
 	for (int i = 0; i < mr.n; i++)
 	{
+		const SiftPartitionEntry *entry = &mr.entries[i];
 		int			np;
-		SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, entry, &np);
 
-		for (int p = 0; p < np; p++)
+		for (int p = 0;; p++)
 		{
-			MemoryContext old = MemoryContextSwitchTo(part_cx);
+			KeyCheckUnit *unit = &units[nunits++];
 
-			sift_f2_check_part(rel, spec, &mr.entries[i], &pd[p], &granules, &rows);
-			MemoryContextSwitchTo(old);
-			MemoryContextReset(part_cx);
+			unit->entry = *entry;
+			unit->l0 = p == np;
+			if (!unit->l0)
+				unit->desc = parts[p];
+			if (nunits == cap)
+			{
+				check_key_batch(rel, units, nunits, parallel, batch_cx, &counts);
+				nunits = 0;
+			}
+			if (p == np)
+				break;
 		}
-		parts += np;
-		pfree(pd);
-		sift_f2_check_l0(rel, spec, &mr.entries[i]);
+		pfree(parts);
 	}
-	MemoryContextDelete(part_cx);
+	check_key_batch(rel, units, nunits, parallel, batch_cx, &counts);
+	MemoryContextDelete(batch_cx);
+	pfree(units);
+	pfree(mr.entries);
 	sift_f2_check_objects(rel);
-	return psprintf("parts=%llu granules=%llu rows=%llu exact", (unsigned long long) parts, (unsigned long long) granules, (unsigned long long) rows);
+	return psprintf("parts=%llu granules=%llu rows=%llu exact", (unsigned long long) counts.parts,
+					(unsigned long long) counts.granules, (unsigned long long) counts.rows);
 }
 
 /* A pass costs a scan of the whole index, so a window never holds less than the heap blocks that a megabyte of bits covers */

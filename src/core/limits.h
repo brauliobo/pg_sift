@@ -443,7 +443,9 @@
 	X(cscan_limit_hint, "LIMIT_HINT_MAX", "bm25/cscan/int.h", 1048576, "rows", \
 	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1) \
 	X(wide_part_min_cols, "SIFT_WIDE_MIN_COLS", "col/f2/part/wide.h", 32, "columns", \
-	  "minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout", "narrower parts stay compact PAX", "-", 1)
+	  "minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout", "narrower parts stay compact PAX", "-", 1) \
+	X(check_key_units, "SIFT_CHECK_KEY_MAX_UNITS", "col/f2/check.c", 32768, "units", \
+	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1)
 
 typedef enum SiftLimitId
 {
