@@ -279,7 +279,7 @@ extern void	segw_write_points(SiftColSegWriter *w, SiftSectionRef *sec);
 extern void	segw_write_dicts(SiftColSegWriter *w, SiftSectionRef *sec);
 extern bool	segw_dict_uncached(const SiftColSegWriter *w, int c, int pct);
 
-extern SetsLeaf *	segw_layout_blobs(SiftColSegWriter *w, const SetAcc *acc, Size at, Size *start, Size *bytes, int *nleaves);
+extern SetsLeaf *	segw_layout_blobs(SiftColSegWriter *w, const SetAcc *acc, Size *at, uint64 *start, uint64 *bytes, int *nleaves);
 
 extern void	segw_write_blobs(SiftColSegWriter *w, const SetAcc *acc, uint32 magic, SetsLeaf *sl, int n);
 

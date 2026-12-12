@@ -210,15 +210,7 @@ write_pagg(SiftColSegWriter *w)
 		at = ALIGN8(at + (nsb + 1) * sizeof(uint64) + w->ecube.len);
 	}
 	if (ver > 2 && w->anysets)
-	{
-		Size		start,
-					bytes;
-
-		sets = segw_layout_blobs(w, w->set, at, &start, &bytes, &nsets);
-		PAGG_SETS(h) = start;
-		PAGG_SETS_BYTES(h) = bytes;
-		at = start + bytes;
-	}
+		sets = segw_layout_blobs(w, w->set, &at, &PAGG_SETS(h), &PAGG_SETS_BYTES(h), &nsets);
 	if (has_super)
 	{
 		PAGG_SUPERDIR(h) = at;
@@ -226,15 +218,7 @@ write_pagg(SiftColSegWriter *w)
 		at = ALIGN8(at + super.len);
 	}
 	if (ver > 4 && w->anyruns)
-	{
-		Size		start,
-					bytes;
-
-		runs = segw_layout_blobs(w, w->run, at, &start, &bytes, &nruns);
-		PAGG_RUNS(h) = start;
-		PAGG_RUNS_BYTES(h) = bytes;
-		at = start + bytes;
-	}
+		runs = segw_layout_blobs(w, w->run, &at, &PAGG_RUNS(h), &PAGG_RUNS_BYTES(h), &nruns);
 	if (ver > 5 && w->anyexc)
 	{
 		at = ALIGN8(at);
@@ -249,15 +233,7 @@ write_pagg(SiftColSegWriter *w)
 		}
 	}
 	if (ver > 6 && w->anyhll)
-	{
-		Size		start,
-					bytes;
-
-		hlls = segw_layout_blobs(w, w->hll, at, &start, &bytes, &nhlls);
-		PAGG_HLL(h) = start;
-		PAGG_HLL_BYTES(h) = bytes;
-		at = start + bytes;
-	}
+		hlls = segw_layout_blobs(w, w->hll, &at, &PAGG_HLL(h), &PAGG_HLL_BYTES(h), &nhlls);
 	if (ver > 7 && w->ktab.len > 0)
 	{
 		PAGG_KTAB(h) = ALIGN8(at);

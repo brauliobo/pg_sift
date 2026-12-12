@@ -206,14 +206,15 @@ segw_write_dicts(SiftColSegWriter *w, SiftSectionRef *sec)
 }
 
 /*
- * The records of the leaves of acc that have blobs (the small-set summaries, or the sorted runs) and where the section of them ends up, from at (8-aligned,
- * from the start of the header): *start and *bytes are what the header says of it
+ * The records of the leaves of acc that have blobs (the small-set summaries, the sorted runs or the sketches) and where the section of them ends up, from *at
+ * (8-aligned, from the start of the header), which moves past it: *start and *bytes are what the header says of it
  */
 SetsLeaf *
-segw_layout_blobs(SiftColSegWriter *w, const SetAcc *acc, Size at, Size *start, Size *bytes, int *nleaves)
+segw_layout_blobs(SiftColSegWriter *w, const SetAcc *acc, Size *at_io, uint64 *start, uint64 *bytes, int *nleaves)
 {
 	int			n = 0;
 	SetsLeaf   *sl = palloc0(w->schema->ncols * sizeof(SetsLeaf));
+	Size		at = *at_io;
 
 	*start = at;
 	for (int c = 0; c < w->schema->ncols; c++)
@@ -229,6 +230,7 @@ segw_layout_blobs(SiftColSegWriter *w, const SetAcc *acc, Size at, Size *start, 
 			at += (w->nsb + 1) * sizeof(uint64) + acc[c].blobs.len;
 		}
 	*bytes = ALIGN8(at) - *start;
+	*at_io = ALIGN8(at);
 	*nleaves = n;
 	return sl;
 }

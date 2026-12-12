@@ -191,7 +191,6 @@ src/col/f1/seg/test.c	40
 src/col/f1/seg/verify_super.c	20
 src/col/f1/seg_write/points.c	8
 src/col/f1/seg_write/seg_write.c	10
-src/col/f1/seg_write/summary.c	33
 src/col/f1/store_ops_zone.c	11
 src/col/f1/test/core.c	41
 src/col/f1/test/cube_damage.c	16
