@@ -1,7 +1,8 @@
 /*
  * test/unit/agg/fsum.c - the sign of a float sum of zeros (agg/fsum.h, the AGGA_SUM_F64_ROW combine of agg/acc.h): numbers that are all -0.0 sum to -0.0 as PostgreSQL's float8pl from the first
- * row gives, a +0.0 or numbers that cancel give +0.0, and a state of no number changes neither. The NaN of a sum is its last NaN with its sign and payload, quiet as float8pl leaves it unless
- * it is the only number, as PostgreSQL's sum then adds nothing (a combine takes the right one), and the sum of both infinities is the NaN the CPU makes of them, as PostgreSQL gives.
+ * row gives, a +0.0 or numbers that cancel give +0.0, and a state of no number changes neither. The NaN of a sum is the one the server's float8pl leaves of the rows in order, quiet unless
+ * it is the only number, as PostgreSQL's sum then adds nothing, for each server: an x86-64 or arm64 CPU (which keeps the first of two NaNs, or a signaling one first) with either operand of
+ * float8pl first. The sum of both infinities is the NaN the CPU makes of them, as PostgreSQL gives.
  */
 #include "postgres.h"
 
@@ -40,6 +41,15 @@ f8_of_bits(uint64 bits)
 	return f;
 }
 
+static uint64
+bits_of(double f)
+{
+	uint64		bits;
+
+	memcpy(&bits, &f, sizeof(bits));
+	return bits;
+}
+
 static bool
 same_bits(double a, double b)
 {
@@ -76,30 +86,108 @@ check_rows(double a, double b, double want, const char *what)
 	SIFT_CHECKF(same_bits(acc_f64(&d), want), "%s: %g", what, acc_f64(&d));
 }
 
+/* A server's float8pl: an arm64 CPU keeps a signaling NaN before a quiet one, then (as x86-64 always does) its first operand, which the server's compiler took from prev or next */
+typedef struct Server
+{
+	bool		arm;
+	bool		next_first;
+	const char *name;
+} Server;
+
+static double
+quiet(double x)
+{
+	return isnan(x) ? f8_of_bits(bits_of(x) | UINT64CONST(0x0008000000000000)) : x;
+}
+
+static double
+server_pl(const Server *sv, double prev, double next)
+{
+	const double a = sv->next_first ? next : prev,
+				b = sv->next_first ? prev : next;
+	const bool	a_sig = isnan(a) && !(bits_of(a) & UINT64CONST(0x0008000000000000)),
+				b_sig = isnan(b) && !(bits_of(b) & UINT64CONST(0x0008000000000000));
+
+	if (!isnan(a) && !isnan(b))
+		return a + b;
+	return quiet(!isnan(a) ? b : !isnan(b) ? a : sv->arm && !a_sig && b_sig ? b : a);
+}
+
+/* what sift_f8_pl_init reads from such a server */
+static uint8
+server_rule(const Server *sv)
+{
+	uint8		rule = 0;
+
+	for (int k = 0; k < 4; k++)
+	{
+		const double prev = f8_of_bits(k & 2 ? UINT64CONST(0x7ff0000000000001) : UINT64CONST(0x7ff8000000000001)),
+					next = f8_of_bits(k & 1 ? UINT64CONST(0x7ff0000000000002) : UINT64CONST(0x7ff8000000000002));
+
+		if (same_bits(server_pl(sv, prev, next), quiet(next)))
+			rule |= 1 << k;
+	}
+	return rule;
+}
+
+/* PostgreSQL's sum on that server: the first row, then float8pl of the sum and each row */
+static double
+server_sum(const Server *sv, const double *x, int n)
+{
+	double		sum = x[0];
+
+	for (int i = 1; i < n; i++)
+		sum = server_pl(sv, sum, x[i]);
+	return sum;
+}
+
+static void
+check_nans(const Server *sv, const double *x, int n, const char *what)
+{
+	char		name[128];
+
+	sift_f8_pl_next = server_rule(sv);
+	snprintf(name, sizeof(name), "%s (%s)", what, sv->name);
+	check_bins(x, n, server_sum(sv, x, n), name);
+}
+
 int
 main(void)
 {
 	const double neg[] = {-0.0, -0.0, -0.0},
 				mixed[] = {-0.0, 0.0, -0.0},
 				cancel[] = {-0.0, 1.5, -1.5, -0.0},
+				snan = f8_of_bits(UINT64CONST(0x7ff0000000000001)),
+				nsnan = f8_of_bits(UINT64CONST(0xfff0000000000007)),
+				payload = f8_of_bits(UINT64CONST(0xfff8000000000456)),
 				nan[] = {1.0, NAN, 2.0},
 				neg_nan[] = {1.0, -NAN, 2.0},
 				both_nan[] = {NAN, 1.0, NAN, -NAN, 2.0},
-				payload[] = {NAN, 1.0, f8_of_bits(UINT64CONST(0xfff8000000000456)), 2.0},
-				signaling[] = {1.0, f8_of_bits(UINT64CONST(0x7ff0000000000001))},
-				lone_signaling[] = {f8_of_bits(UINT64CONST(0x7ff0000000000001))},
+				payloads[] = {NAN, 1.0, payload, 2.0},
+				signaling[] = {1.0, snan},
+				lone_signaling[] = {snan},
+				quiet_then_signaling[] = {NAN, nsnan},
+				signaling_then_quiet[] = {snan, -NAN},
+				two_signaling[] = {snan, nsnan},
 				infs[] = {INFINITY, 1.0, -INFINITY};
+	const Server servers[] = {{false, true, "x86-64, next first"}, {false, false, "x86-64, prev first"}, {true, false, "arm64, prev first"}, {true, true, "arm64, next first"}};
 	const double inf = INFINITY;
 
 	check_bins(neg, lengthof(neg), -0.0, "all -0.0");
 	check_bins(mixed, lengthof(mixed), 0.0, "-0.0 and +0.0");
 	check_bins(cancel, lengthof(cancel), 0.0, "-0.0 and numbers that cancel");
-	check_bins(nan, lengthof(nan), NAN, "a NaN");
-	check_bins(neg_nan, lengthof(neg_nan), -NAN, "a negative NaN");
-	check_bins(both_nan, lengthof(both_nan), -NAN, "NaNs of both signs");
-	check_bins(payload, lengthof(payload), payload[2], "a NaN with a payload");
-	check_bins(signaling, lengthof(signaling), f8_of_bits(UINT64CONST(0x7ff8000000000001)), "a signaling NaN");
-	check_bins(lone_signaling, lengthof(lone_signaling), lone_signaling[0], "a lone signaling NaN");
+	for (int s = 0; s < lengthof(servers); s++)
+	{
+		check_nans(&servers[s], nan, lengthof(nan), "a NaN");
+		check_nans(&servers[s], neg_nan, lengthof(neg_nan), "a negative NaN");
+		check_nans(&servers[s], both_nan, lengthof(both_nan), "NaNs of both signs");
+		check_nans(&servers[s], payloads, lengthof(payloads), "a NaN with a payload");
+		check_nans(&servers[s], signaling, lengthof(signaling), "a signaling NaN");
+		check_nans(&servers[s], lone_signaling, lengthof(lone_signaling), "a lone signaling NaN");
+		check_nans(&servers[s], quiet_then_signaling, lengthof(quiet_then_signaling), "a quiet NaN, then a signaling one");
+		check_nans(&servers[s], signaling_then_quiet, lengthof(signaling_then_quiet), "a signaling NaN, then a quiet one");
+		check_nans(&servers[s], two_signaling, lengthof(two_signaling), "two signaling NaNs");
+	}
 	check_bins(infs, lengthof(infs), inf - inf, "both infinities");
 	check_rows(-0.0, -0.0, -0.0, "rows: all -0.0");
 	check_rows(-0.0, 0.0, 0.0, "rows: -0.0 and +0.0");

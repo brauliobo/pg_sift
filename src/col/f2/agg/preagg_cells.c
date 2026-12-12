@@ -24,7 +24,7 @@ static bool
 float_sum_acc(const SiftPreaggMeasure *pm, AggAcc *out)
 {
 	if (pm->flags & SIFT_PM_HAS_NAN)
-		*out = group_acc_of_f64_sum(sift_pm_nan(pm), 0, pm->count_nonnull);
+		*out = group_acc_of_f64_sum(sift_pm_nan_sum(pm), 0, pm->count_nonnull);
 	else if ((pm->flags & SIFT_PM_HAS_PINF) && (pm->flags & SIFT_PM_HAS_NINF))
 		*out = group_acc_of_f64_sum(sift_f8_inf_nan(), 0, pm->count_nonnull);
 	else if (pm->flags & SIFT_PM_HAS_PINF)

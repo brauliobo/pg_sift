@@ -6,6 +6,7 @@
 #include "core/horizon.h"
 #include "core/memtrack.h"
 #include "core/ops.h"
+#include "utils/fmgrprotos.h"
 
 #ifdef SIFT_TESTING
 
@@ -43,7 +44,7 @@ typedef struct OMeas
 	double		fsum;
 	double		fmin,
 				fmax,
-				nanv;			/* the last NaN: the sum of a cell that holds one; 0 without */
+				nanv;			/* the NaN of the server's float8pl over the values: the sum of a cell that holds one; 0 without */
 	bool		pinf,
 				ninf,
 				nonnan;
@@ -161,11 +162,10 @@ omeas_add(OMeas *a, const SiftPreaggCubeDesc *cd, int m, const OracleCols *oc, i
 	{
 		const double x = oc->fval[m][r];
 
+		if (isnan(x) || isnan(a->nanv))
+			a->nanv = a->cnt == 1 ? x : DatumGetFloat8(DirectFunctionCall2(float8pl, Float8GetDatum(isnan(a->nanv) ? a->nanv : 0), Float8GetDatum(x)));
 		if (isnan(x))
-		{
-			a->nanv = x;
 			return;
-		}
 		a->pinf |= isinf(x) && x > 0;
 		a->ninf |= isinf(x) && x < 0;
 		if (!isinf(x))
@@ -248,7 +248,7 @@ meas_matches(const SiftPreaggMeasure *pm, const OMeas *o, bool is_float)
 		const bool	nonnan = (pm->flags & SIFT_PM_HAS_NONNAN) != 0;
 
 		return !!(pm->flags & SIFT_PM_HAS_NAN) == isnan(o->nanv) && !!(pm->flags & SIFT_PM_HAS_PINF) == o->pinf && !!(pm->flags & SIFT_PM_HAS_NINF) == o->ninf && nonnan == o->nonnan &&
-			(isnan(o->nanv) ? memcmp(&pm->u.f.sum_hi, &o->nanv, sizeof(double)) == 0 : fabs(sum - o->fsum) <= 1e-12 * (fabs(o->fsum) + 1)) && (!nonnan || (pm->u.f.min_f == o->fmin && pm->u.f.max_f == o->fmax));
+			(isnan(o->nanv) ? memcmp(&(double) {sift_pm_nan_sum(pm)}, &o->nanv, sizeof(double)) == 0 : fabs(sum - o->fsum) <= 1e-12 * (fabs(o->fsum) + 1)) && (!nonnan || (pm->u.f.min_f == o->fmin && pm->u.f.max_f == o->fmax));
 	}
 }
 

@@ -7,8 +7,8 @@
  * one number is that number. The columns have 37 bits of room above a digit: a group may hold 2^37 numbers.
  *
  * The state is a AggAcc whose columns are v0, v1 and aux (the anchor bin, then the two below). n holds the count of rows in its low 48 bits, the anchor bin + 1 above them (0: no number but zeros yet) and
- * the flags of the numbers that are not finite. A NaN, or an infinity of each sign, is a flag: the sum is the last NaN met (its bits in v0, the bins dropped), quiet as float8pl leaves it unless it is the only
- * number, else the NaN
+ * the flags of the numbers that are not finite. A NaN, or an infinity of each sign, is a flag: the sum is the NaN float8pl leaves of the NaNs met (sift_f8_pl_nan; its bits in v0, the bins
+ * dropped), quiet unless it is the only number, else the NaN
  * of sift_f8_inf_nan when both infinities were met, else that infinity. A +0.0 is a flag too: the sum of
  * numbers that are all zeros is -0.0 without it, as PostgreSQL's float8pl from the first row gives.
  */
@@ -20,7 +20,7 @@
 #include "utils/float.h"
 
 #include "agg/acc_type.h"
-#include "core/cmp.h"
+#include "core/f8pl.h"
 
 #define SIFT_AGG_FSUM_BITS			26
 #define SIFT_AGG_FSUM_MASK			((UINT64CONST(1) << SIFT_AGG_FSUM_BITS) - 1)
@@ -164,12 +164,19 @@ fsum_nan(const AggAcc *a)
 	return nan;
 }
 
+/* the sum of a state that holds a NaN: a lone NaN as it is, else quiet as float8pl leaves it */
+static inline double
+fsum_nan_sum(const AggAcc *a)
+{
+	return fsum_count(a) == 1 ? fsum_nan(a) : sift_f8_quiet(fsum_nan(a));
+}
+
 /* a float of any kind into the bins and flags; the caller counts the row */
 static inline void
 fsum_add(AggAcc *a, double x)
 {
 	if (isnan(x))
-		fsum_set_nan(a, x);
+		fsum_set_nan(a, fsum_has_nan(a) ? sift_f8_pl_nan(fsum_nan_sum(a), x) : x);
 	else if (fsum_has_nan(a))
 		return;
 	else if (isinf(x))
@@ -189,7 +196,7 @@ fsum_combine(AggAcc *d, const AggAcc *s)
 	const uint64 flags = (uint64) (fsum_flags(d) | fsum_flags(s)) << SIFT_AGG_FSUM_FLAG_SHIFT;
 
 	if (fsum_has_nan(s))
-		fsum_set_nan(d, fsum_nan(s));
+		fsum_set_nan(d, fsum_has_nan(d) ? sift_f8_pl_nan(fsum_nan_sum(d), fsum_nan_sum(s)) : fsum_nan(s));
 	else if (!fsum_has_nan(d) && stop >= 0)
 	{
 		int64		sc[3];
@@ -234,7 +241,7 @@ fsum_value_unchecked(const AggAcc *a)
 	__int128	t;
 
 	if (flags & SIFT_AGG_FSUM_NAN)
-		return fsum_count(a) == 1 ? fsum_nan(a) : sift_f8_quiet(fsum_nan(a));
+		return fsum_nan_sum(a);
 	if ((flags & (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF)) == (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF))
 		return sift_f8_inf_nan();
 	if (flags & (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF))

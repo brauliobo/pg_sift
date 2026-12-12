@@ -121,6 +121,8 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 {
 	const bool	neg_zero = v == 0 && signbit(v) && (a->count_nonnull == 0 || (a->flags & SIFT_PM_SUM_NEG_ZERO));
 
+	if (isnan(v))
+		a->u.f.sum_lo = (a->flags & SIFT_PM_HAS_NAN) ? sift_f8_pl_nan(sift_pm_nan_sum(a), v) : v;
 	a->flags = neg_zero ? a->flags | SIFT_PM_SUM_NEG_ZERO : a->flags & ~SIFT_PM_SUM_NEG_ZERO;
 	a->count_nonnull++;
 	a->flags |= SIFT_PM_IS_FLOAT;
@@ -129,7 +131,6 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 	if (isnan(v))
 	{
 		a->u.f.sum_hi = v;
-		a->u.f.sum_lo = 0;
 		a->flags |= SIFT_PM_HAS_NAN;
 		return;
 	}
@@ -140,14 +141,14 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 	sift_preagg_extend_f8(a, v, v, 1, 1);
 }
 
-/* The sum of the later rows src folded into dst: the last NaN is the sum, a sum past the range of a double its running mean */
+/* The sum of the later rows src folded into dst: a NaN is the sum (sift_f8_pl_nan of the two) and src's last NaN the last, a sum past the range of a double its running mean */
 static inline void
 sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 {
 	if (src->flags & SIFT_PM_HAS_NAN)
 	{
-		dst->u.f.sum_hi = src->u.f.sum_hi;
-		dst->u.f.sum_lo = 0;
+		dst->u.f.sum_lo = (dst->flags & SIFT_PM_HAS_NAN) ? sift_f8_pl_nan(sift_pm_nan_sum(dst), sift_pm_nan_sum(src)) : sift_pm_nan_sum(src);
+		dst->u.f.sum_hi = sift_pm_nan(src);
 	}
 	else if (dst->flags & SIFT_PM_HAS_NAN)
 		return;

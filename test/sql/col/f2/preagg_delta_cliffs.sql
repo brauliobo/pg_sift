@@ -222,7 +222,7 @@ VACUUM (INDEX_CLEANUP ON) facts_z3;
 SELECT 'neg_zero_sum_rescanned' AS label, * FROM check_delta('SELECT dim1_id, float8send(sum(f)) FROM facts_z3 WHERE dim1_id > 0 GROUP BY dim1_id', true);
 \pset format aligned
 
--- 6. NaN: the bits agree with PostgreSQL, whose sum, min and max keep the last NaN of the rows, and with the NaN both infinities produce.
+-- 6. NaN: the bits agree with PostgreSQL, whose min and max keep the last NaN of the rows, whose sum keeps the NaN its float8pl keeps, and with the NaN both infinities produce.
 CREATE TABLE facts_n (id int, dim1_id int, f float8) WITH (autovacuum_enabled = false);
 INSERT INTO facts_n VALUES (1, 1, '-NaN'), (2, 1, 1), (3, 2, 'NaN'), (4, 2, 2), (5, 3, '-NaN'), (6, 3, '-NaN'), (7, 4, '-NaN'), (8, 4, 'Infinity'),
 	(9, 5, 'Infinity'), (10, 5, '-Infinity'), (11, 6, '-NaN'), (12, 6, 'Infinity'), (13, 6, '-Infinity'), (14, 7, 'NaN'), (15, 7, '-Infinity'),
@@ -238,7 +238,8 @@ SELECT 'nan_bits' AS label, * FROM check_delta('SELECT dim1_id, float8send(min(f
 	float8send(avg(f)) AS avg_bits FROM facts_n WHERE dim1_id BETWEEN 1 AND 8 GROUP BY dim1_id');
 SELECT 'nan_bits_across_cells' AS label, * FROM check_delta('SELECT float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits, float8send(sum(f)) AS sum_bits,
 	float8send(avg(f)) AS avg_bits FROM facts_n WHERE dim1_id IN (1, 3, 4, 6)');
-SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits, float8send(sum(f)) AS sum_bits, float8send(avg(f)) AS avg_bits
+-- the bits of min and max; those of a sum of NaNs depend on the server (which NaN its float8pl keeps), as nan_bits compares them with the heap
+SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits
 FROM facts_n WHERE dim1_id BETWEEN 1 AND 8 GROUP BY dim1_id ORDER BY 1;
 -- A partial key range forces a scan of the granule containing both single-sign groups.
 SELECT sign, path, stored, parity
@@ -302,7 +303,7 @@ FROM unnest(ARRAY['bits_dec_off', 'bits_dec_cube', 'bits_int_off', 'bits_int_cub
 CROSS JOIN LATERAL check_delta(format('SELECT g, float8send(min(f)), float8send(max(f)), float8send(sum(f)), float8send(avg(f))
 	FROM %I WHERE g >= 4 GROUP BY g', t)) d;
 SELECT t, bits_fetch_parity(t) AS fetch_parity FROM unnest(ARRAY['bits_dec_off', 'bits_int_off', 'bits_one_off']) t;
-SELECT g, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits, float8send(sum(f)) AS sum_bits, float8send(avg(f)) AS avg_bits
+SELECT g, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits
 FROM bits_dec_cube WHERE g >= 4 GROUP BY g ORDER BY g;
 \pset format aligned
 

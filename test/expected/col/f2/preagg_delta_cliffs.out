@@ -420,7 +420,7 @@ label|stored|delta|parity
 neg_zero_sum_rescanned|f|f|t
 (1 row)
 \pset format aligned
--- 6. NaN: the bits agree with PostgreSQL, whose sum, min and max keep the last NaN of the rows, and with the NaN both infinities produce.
+-- 6. NaN: the bits agree with PostgreSQL, whose min and max keep the last NaN of the rows, whose sum keeps the NaN its float8pl keeps, and with the NaN both infinities produce.
 CREATE TABLE facts_n (id int, dim1_id int, f float8) WITH (autovacuum_enabled = false);
 INSERT INTO facts_n VALUES (1, 1, '-NaN'), (2, 1, 1), (3, 2, 'NaN'), (4, 2, 2), (5, 3, '-NaN'), (6, 3, '-NaN'), (7, 4, '-NaN'), (8, 4, 'Infinity'),
 	(9, 5, 'Infinity'), (10, 5, '-Infinity'), (11, 6, '-NaN'), (12, 6, 'Infinity'), (13, 6, '-Infinity'), (14, 7, 'NaN'), (15, 7, '-Infinity'),
@@ -442,17 +442,18 @@ SELECT 'nan_bits_across_cells' AS label, * FROM check_delta('SELECT float8send(m
 label|stored|delta|parity
 nan_bits_across_cells|t|f|t
 (1 row)
-SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits, float8send(sum(f)) AS sum_bits, float8send(avg(f)) AS avg_bits
+-- the bits of min and max; those of a sum of NaNs depend on the server (which NaN its float8pl keeps), as nan_bits compares them with the heap
+SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits
 FROM facts_n WHERE dim1_id BETWEEN 1 AND 8 GROUP BY dim1_id ORDER BY 1;
-dim1_id|min_bits|max_bits|sum_bits|avg_bits
-1|\x3ff0000000000000|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000
-2|\x4000000000000000|\x7ff8000000000000|\x7ff8000000000000|\x7ff8000000000000
-3|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000
-4|\x7ff0000000000000|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000
-5|\xfff0000000000000|\x7ff0000000000000|\xfff8000000000000|\xfff8000000000000
-6|\xfff0000000000000|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000
-7|\xfff0000000000000|\x7ff8000000000000|\x7ff8000000000000|\x7ff8000000000000
-8|\x7ff8000000000000|\x7ff8000000000000|\x7ff8000000000000|\x7ff8000000000000
+dim1_id|min_bits|max_bits
+1|\x3ff0000000000000|\xfff8000000000000
+2|\x4000000000000000|\x7ff8000000000000
+3|\xfff8000000000000|\xfff8000000000000
+4|\x7ff0000000000000|\xfff8000000000000
+5|\xfff0000000000000|\x7ff0000000000000
+6|\xfff0000000000000|\xfff8000000000000
+7|\xfff0000000000000|\x7ff8000000000000
+8|\x7ff8000000000000|\x7ff8000000000000
 (8 rows)
 -- A partial key range forces a scan of the granule containing both single-sign groups.
 SELECT sign, path, stored, parity
@@ -568,21 +569,21 @@ bits_dec_off|t
 bits_int_off|t
 bits_one_off|t
 (3 rows)
-SELECT g, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits, float8send(sum(f)) AS sum_bits, float8send(avg(f)) AS avg_bits
+SELECT g, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits
 FROM bits_dec_cube WHERE g >= 4 GROUP BY g ORDER BY g;
-g|min_bits|max_bits|sum_bits|avg_bits
-4|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000
-5|\x7ff8000000000123|\x7ff8000000000123|\x7ff8000000000123|\x7ff8000000000123
-6|\xfff8000000000456|\xfff8000000000456|\xfff8000000000456|\xfff8000000000456
-7|\x8000000000000000|\x8000000000000000|\x8000000000000000|\x0000000000000000
-8|\x3ff8000000000000|\x7ff8000000000789|\x7ff8000000000789|\x7ff8000000000789
-9|\x8000000000000000|\x8000000000000000|\x0000000000000000|\x0000000000000000
-10|\x0000000000000000|\x0000000000000000|\x0000000000000000|\x0000000000000000
-11|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000|\xfff8000000000000
-12|\x7ff8000000000789|\x7ff8000000000789|\x7ff8000000000789|\x7ff8000000000789
-13|\x7ff0000000000001|\x7ff0000000000001|\x7ff0000000000001|\x7ff8000000000001
-14|\xfff0000000000007|\xfff0000000000007|\xfff8000000000007|\xfff8000000000007
-15|\x4014000000000000|\x7ff0000000000001|\x7ff8000000000001|\x7ff8000000000001
+g|min_bits|max_bits
+4|\xfff8000000000000|\xfff8000000000000
+5|\x7ff8000000000123|\x7ff8000000000123
+6|\xfff8000000000456|\xfff8000000000456
+7|\x8000000000000000|\x8000000000000000
+8|\x3ff8000000000000|\x7ff8000000000789
+9|\x8000000000000000|\x8000000000000000
+10|\x0000000000000000|\x0000000000000000
+11|\xfff8000000000000|\xfff8000000000000
+12|\x7ff8000000000789|\x7ff8000000000789
+13|\x7ff0000000000001|\x7ff0000000000001
+14|\xfff0000000000007|\xfff0000000000007
+15|\x4014000000000000|\x7ff0000000000001
 (12 rows)
 \pset format aligned
 DROP TABLE facts_f, events_map, entities, facts_tbl, facts_tbl2, facts_z, facts_z2, facts_z3, facts_n, bits_src, bits_dec_off, bits_dec_cube,

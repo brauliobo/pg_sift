@@ -1321,6 +1321,8 @@ core/f2/vm_xlog.c
 core/f2/vm_xlog.h
 core/f2/walk.c
 core/f2/walk.h
+core/f8pl.c
+core/f8pl.h
 core/filter_test.c
 core/follow.c
 core/handler.c

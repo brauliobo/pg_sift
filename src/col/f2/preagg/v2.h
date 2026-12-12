@@ -17,7 +17,7 @@
 #include <math.h>
 
 #include "core/calendar.h"
-#include "core/cmp.h"
+#include "core/f8pl.h"
 #include "core/hash.h"
 #include "core/int128.h"
 #include "core/host.h"
@@ -279,15 +279,25 @@ sift_pag_sum_add(uint64 *lo, int64 *hi, int64 v)
 	*lo += (uint64) v;
 }
 
-/* The NaN of a float measure with SIFT_PM_HAS_NAN: its sum holds the last NaN met as it is, which min and max give (cells written before it held the sum of the other values: the quiet NaN) */
+/* The NaN min and max give of a float measure with SIFT_PM_HAS_NAN: the last one met, as it is (cells written before it held the sum of the other values: the quiet NaN) */
 static inline double
 sift_pm_nan(const SiftPreaggMeasure *pm)
 {
 	return isnan(pm->u.f.sum_hi) ? pm->u.f.sum_hi : NAN;
 }
 
+/* The sum of a float measure with SIFT_PM_HAS_NAN: the NaN the server's float8pl leaves of the NaNs met (sift_f8_pl_nan), a lone one as it is, else quiet */
+static inline double
+sift_pm_nan_sum(const SiftPreaggMeasure *pm)
+{
+	const double nan = isnan(pm->u.f.sum_lo) ? pm->u.f.sum_lo : sift_pm_nan(pm);
+
+	return pm->count_nonnull == 1 ? nan : sift_f8_quiet(nan);
+}
+
 /*
- * The n-th float of one fact (the elements of a row in a group of a cube of SIFT_PCUBE_PER_FACT) added to their compensated sum, an infinity in the flags apart; a NaN is the sum from there on, the last one met. Finite values whose
+ * The n-th float of one fact (the elements of a row in a group of a cube of SIFT_PCUBE_PER_FACT) added to their compensated sum, an infinity in the flags apart; a NaN is the sum from there on, of
+ * several the one float8_accum's sum from zero leaves (sift_f8_pl_nan). Finite values whose
  * sum leaves the range of a double are kept as their running mean from there on (SIFT_PM_SUM_OVERFLOW), which stays finite.
  */
 static inline void
@@ -297,7 +307,7 @@ sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double 
 
 	if (isnan(v))
 	{
-		*sum = v;
+		*sum = (*flags & SIFT_PM_HAS_NAN) ? sift_f8_pl_nan(sift_f8_quiet(*sum), v) : v;
 		*flags |= SIFT_PM_HAS_NAN;
 	}
 	else if (*flags & SIFT_PM_HAS_NAN)

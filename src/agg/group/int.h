@@ -300,7 +300,7 @@ static inline void
 group_sum_f64(AggAcc *acc, double x)
 {
 	if (sift_agg_exact_float)
-		acc_set_f64(acc, float8_pl(acc_f64_row(acc), x));
+		acc_set_f64(acc, sift_f8_pl(acc_f64_row(acc), x));
 	else
 		fsum_add(acc, x);
 }

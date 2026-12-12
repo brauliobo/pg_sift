@@ -86,7 +86,7 @@ sum_f64_batch(AggAcc *acc, const double *x, const uint64 *mk, uint16 n_raw)
 		double		sum = acc_f64_row(acc);
 
 		AGG_FOR_EACH_ROW(mk, n_raw, r)
-			sum = float8_pl(sum, x[r]);
+			sum = sift_f8_pl(sum, x[r]);
 		acc_set_f64(acc, sum);
 	}
 	else if (!group_sum_f64_batch(acc, x, mk, n_raw))

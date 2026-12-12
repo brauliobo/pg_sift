@@ -92,7 +92,7 @@ sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 			fsum_combine(d, s);
 			break;
 		case AGGA_SUM_F64_ROW:
-			acc_set_f64(d, float8_pl(acc_f64_row(d), acc_f64_row(s)));
+			acc_set_f64(d, sift_f8_pl(acc_f64_row(d), acc_f64_row(s)));
 			d->n += s->n;
 			d->aux += s->aux;
 			break;
