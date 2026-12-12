@@ -549,12 +549,6 @@ sift_distinct_add(SiftDistinct *d, uint32 slot, const void *key, uint32 len)
 	dist_add_hashed(d, slot, key, len);
 }
 
-void
-sift_distinct_add_prehashed(SiftDistinct *d, uint32 slot, const void *key, uint32 len, uint64 hash)
-{
-	dist_add_with(d, hash, slot, key, len);
-}
-
 static inline bool
 slot_is_valued(const SiftDistinct *d, uint32 slot)
 {
@@ -578,14 +572,6 @@ sift_distinct_visit_values(SiftDistinct *d, const uint64 *slots, uint32 nwords, 
 	}
 	d->value_visit = visit;
 	d->value_arg = arg;
-}
-
-void
-sift_distinct_foreach_hashed(const SiftDistinct *d, SiftDistinctVisitHashed visit, void *arg)
-{
-	for (Size i = 0; i < d->cap; i++)
-		if (d->tab[i].key != NULL)
-			visit(arg, d->tab[i].slot, d->tab[i].key, d->tab[i].len, d->tab[i].hash);
 }
 
 void

@@ -50,11 +50,6 @@ typedef bool (*SiftDistinctKeyEqual) (void *arg, const uint8 *a, uint32 alen, co
 
 extern void sift_distinct_group_keys(SiftDistinct *d, SiftDistinctGroupHash hash, SiftDistinctKeyEqual equal);
 extern void sift_distinct_add(SiftDistinct *d, uint32 slot, const void *key, uint32 len);
-/*
- * The same with the hash of the key given by the caller, which must give the same hash to the same bytes in every add to the set (and never mix with sift_distinct_add in one set): the owner of
- * a partition of records that carry the hash of their key adds them without hashing them again. The bits of the hash that route a key to a partition are not the ones the table and the spill partitions use.
- */
-extern void sift_distinct_add_prehashed(SiftDistinct *d, uint32 slot, const void *key, uint32 len, uint64 hash);
 extern void sift_distinct_add_u64(SiftDistinct *d, uint32 slot, uint64 v);
 /* Empties a set that was never finished, or one that was, to hold the keys of another partition: its table and counts are kept for the next ones */
 extern void sift_distinct_reset(SiftDistinct *d);
@@ -86,8 +81,5 @@ extern void sift_distinct_add_dkey(SiftDistinct *d, uint32 slot, const SiftDisti
 typedef void (*SiftDistinctVisit) (void *arg, uint32 slot, const void *key, uint32 len);
 /* The keys of the slots whose bit is set in slots[0 .. nwords-1], each distinct key once, to visit as the set is finished (the table's, then those of each partition read back): the values a SUM or AVG adds */
 extern void sift_distinct_visit_values(SiftDistinct *d, const uint64 *slots, uint32 nwords, SiftDistinctVisit visit, void *arg);
-/* The same with the hash each key was added with */
-typedef void (*SiftDistinctVisitHashed) (void *arg, uint32 slot, const void *key, uint32 len, uint64 hash);
-extern void sift_distinct_foreach_hashed(const SiftDistinct *d, SiftDistinctVisitHashed visit, void *arg);
 
 #endif							/* SIFT_AGG_DISTINCT_DISTINCT_H */
