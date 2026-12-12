@@ -229,6 +229,7 @@ def report(found, allow):
 
 
 if arg == '--selftest':
+    subprocess.run([sys.executable, '-I', os.path.join(root, 'scripts', 'check', 'sites.py'), root, '--selftest'], check=True)
     def rules(src):
         return sorted(h[3] for h in hits('a.c', 'static int\nf(PlannerInfo *root, int x)\n{\n' + src + '\n}\n'))
     cases = {
