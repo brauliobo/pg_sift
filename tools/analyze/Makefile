@@ -12,12 +12,12 @@ CFLAGS += -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-f
 endif
 LIBS = $(PGLIB) -lpgcommon -lpgport $(SIFT_PGLIBS) -lm
 DATA ?= data
-# LeakSanitizer is on: the stub frees its palloc arena at exit (test/common/pgshim.c), so what it reports is a real malloc leak
+# LeakSanitizer is on: the stub frees its palloc arena at exit (test/common/mcxtshim.c), so what it reports is a real malloc leak
 
 HARNESS ?= harness
 MODULE   = $(SRC)/bm25/analyze
 OBJDIR   = $(HARNESS).$(if $(SANITIZE),asan,plain).obj
-OBJS     = $(addprefix $(OBJDIR)/,harness.o pgshim.o analyze.o config.o stem.o)
+OBJS     = $(addprefix $(OBJDIR)/,harness.o pgshim.o mcxtshim.o analyze.o config.o stem.o)
 vpath %.c $(MODULE) $(COMMON)
 
 $(HARNESS): $(OBJS)

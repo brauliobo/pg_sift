@@ -62,14 +62,6 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 }
 
 Size
-MemoryContextMemAllocated(MemoryContext context, bool recurse)
-{
-	(void) context;
-	(void) recurse;
-	return pgshim_live_bytes();
-}
-
-Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 {
 	(void) cls;

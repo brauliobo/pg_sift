@@ -18,7 +18,7 @@ reports the malloc leaks of every server process as it exits, minus PostgreSQL's
 own startup allocations (`scripts/mem/lsan.supp`); palloc memory belongs to memory
 contexts and is not a malloc leak. The standalone harnesses (`tools/analyze`,
 `tools/query`, `tools/codec`) run with leak detection too; their palloc stubs
-free the arena at exit (`test/common/pgshim.c`). Reports are written to
+free the arena at exit (`test/common/mcxtshim.c`). Reports are written to
 `$SIFT_TMP/sanitizer/`. The `canary` target loads a deliberately overflowing
 module (`asan_canary.c`) and checks that a report appears, which shows the
 pipeline works. Plain `scripts/pgtest.sh install` switches back to the normal
@@ -61,7 +61,7 @@ the ASan canary. Each SQL input is logged as `sift_fuzz input` before use.
 
 ## Coverage-guided targets (test/fuzz)
 
-`colchunk`, `bm25`, `shred` and `f2granule` link the decoders without a backend (`f2granule` links the symbols of the server its decoders do not reach as stubs, as `test/unit` does: `test/common/autostub.sh` makes a function that traps and a zeroed variable of the server's size): `test/common/pgshim.c` and `fz_shim.c` stand in for the allocator (every `palloc` is its own
+`colchunk`, `bm25`, `shred` and `f2granule` link the decoders without a backend (`f2granule` links the symbols of the server its decoders do not reach as stubs, as `test/unit` does: `test/common/autostub.sh` makes a function that traps and a zeroed variable of the server's size): `test/common/mcxtshim.c` and `fz_shim.c` stand in for the allocator (every `palloc` is its own
 malloc, so ASan sees an overrun of a palloc'd object; `MaxAllocSize` is enforced), for `ereport(ERROR)` (a `longjmp` to `fz_try`; the
 answer a decoder may give to corrupt bytes is DATA_CORRUPTED, INDEX_CORRUPTED, FEATURE_NOT_SUPPORTED or a limit, any other SQLSTATE is
 reported once as `FINDING-LOW`) and for the stream reader. They build with clang as libFuzzer binaries, with gcc (or `FZ_DRIVER=1`)

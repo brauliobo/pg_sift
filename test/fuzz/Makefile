@@ -1,4 +1,4 @@
-# The fuzz targets of scripts/run/fuzz.sh (colchunk, bm25, shred, f2granule; test/fuzz/README.md). No backend is linked: test/common/pgshim.c and c/shim.c stand in for it.
+# The fuzz targets of scripts/run/fuzz.sh (colchunk, bm25, shred, f2granule; test/fuzz/README.md). No backend is linked: test/common/pgshim.c, test/common/mcxtshim.c and c/shim.c stand in for it.
 #   nice make -j4 -C test/fuzz OUT=/tmp/x all         build the four targets
 #   make FZ_DRIVER=1 ...                              the portable coverage-guided driver (c/driver.c) instead of libFuzzer
 #
@@ -49,7 +49,7 @@ CORE     = col/codec/codec col/codec/filter col/codec/get col/codec/policy col/c
            col/f1/kern/avx512 col/f1/kern/neon col/f1/enc/enc col/schema col/f1/dict/dict col/f1/dict/order col/f1/dict/parse col/f1/dict/serialize col/f1/batch/batch col/f1/batch/unit col/f1/chunk col/f1/ctest col/f1/unit col/f1/unit_find col/shred/shred col/shred/dec col/shred/spec col/shred/kern col/shred/avx2 col/shred/avx512 col/shred/neon \
            bm25/kernels/kernels bm25/kernels/avx2 bm25/kernels/avx512 bm25/kernels/neon bm25/analyze/analyze bm25/analyze/config bm25/analyze/stem bm25/posting/posting bm25/postw bm25/posblk bm25/pos bm25/bitmap/bitmap bm25/blob bm25/bitmap/scalar \
            bm25/bitmap/avx2 bm25/bitmap/avx512 bm25/bitmap/neon core/span core/par/arena
-OBJ      = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/c/shim.o
+OBJ      = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o
 HDR      = $(wildcard $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h) $(wildcard c/*.h) $(COMMON)/pgshim.h Makefile
 ifndef FZ_LIBFUZZER
 DRIVER   = $(OUT)/c/driver.o
@@ -67,6 +67,7 @@ $(eval $(call common_obj,$(OUT),cpushim))
 
 # the stand-ins are not instrumented
 $(eval $(call common_obj,$(OUT),pgshim))
+$(eval $(call common_obj,$(OUT),mcxtshim))
 
 $(OUT)/c/shim.o: c/shim.c $(HDR)
 	@mkdir -p $(@D)

@@ -9,7 +9,7 @@ CFLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-saniti
 HARNESS ?= harness
 MODULE   = $(SRC)/bm25/query
 OBJDIR   = $(HARNESS).obj
-OBJS     = $(addprefix $(OBJDIR)/,harness.o pgshim.o query.o analyze.o match.o)
+OBJS     = $(addprefix $(OBJDIR)/,harness.o pgshim.o mcxtshim.o query.o analyze.o match.o)
 vpath %.c $(MODULE) $(COMMON)
 
 $(HARNESS): $(OBJS)

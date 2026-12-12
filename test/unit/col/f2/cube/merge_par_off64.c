@@ -43,7 +43,6 @@ ErrorContextCallback *error_context_stack = NULL;
 void ProcessInterrupts(void) {}
 void pg_re_throw(void) { if (PG_exception_stack != NULL) siglongjmp(*PG_exception_stack, 1); abort(); }
 MemoryContext sift_mem_allocset_create(MemoryContext p, const char *n) { return AllocSetContextCreateInternal(p, n, ALLOCSET_DEFAULT_SIZES); }
-Size MemoryContextMemAllocated(MemoryContext c, bool r) { (void) c; (void) r; return pgshim_live_bytes(); }
 Size sift_mem_budget_bytes(SiftBudgetClass c, int np, int no) { (void) c; return (Size) (64 << 20) / Max(np * no, 1); }
 
 /* RawBuf + in-memory SharedFileSet / BufFile mock scoped exclusively to merge_par.c */

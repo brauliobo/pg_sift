@@ -1,7 +1,6 @@
 /*
- * memshim.c - memory tracker stubs for the single heap in pgshim.c. A context holds no live bytes here, so the keys of a
- * unit scope build never pass their limit and it never cuts a run.
- * The server tests exercise cuts with sift._test_scope_summary('spans').
+ * memshim.c - memory tracker stubs for the single heap in pgshim.c. A tracker uses what its root context has allocated
+ * since its last reset, as on the server.
  */
 #include "postgres.h"
 
@@ -28,7 +27,7 @@ sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool ow
 __attribute__((weak)) Size
 sift_mem_used(SiftMemTracker *t)
 {
-	return t->last_used;
+	return t->last_used = MemoryContextMemAllocated(t->root_cx, true);
 }
 
 __attribute__((weak)) SiftMemPressure
