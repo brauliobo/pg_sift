@@ -37,26 +37,33 @@ sift_star_radix_free(SiftStarRadix *rx)
 	pfree(rx);
 }
 
+/* n cells of the classes cls, from the null flags, the string lengths and pointers and the integers of the row, into buf (decode_cells reads them) */
 static void
-encode_row(SiftBytes *buf, const SiftStarShape *sh, const SiftStarRow *row)
+encode_cells(SiftBytes *buf, int n, const SiftStarCls *cls, const bool *null, const uint32 *len, const char *const *str, const int64 *ival)
 {
-	sift_bytes_reset(buf);
-	for (int k = 0; k < sh->nkeys; k++)
+	for (int i = 0; i < n; i++)
 	{
-		const uint8 isnull = row->key_null[k] ? 1 : 0;
+		const uint8 isnull = null[i] ? 1 : 0;
 
 		sift_bytes_put(buf, &isnull, 1);
 		if (isnull)
 			continue;
-		if (sh->kcls[k] == SSC_STR)
+		if (cls[i] == SSC_STR)
 		{
-			sift_bytes_put(buf, &row->key_len[k], sizeof(uint32));
-			if (row->key_len[k] > 0)
-				sift_bytes_put(buf, row->key_p[k], row->key_len[k]);
+			sift_bytes_put(buf, &len[i], sizeof(uint32));
+			if (len[i] > 0)
+				sift_bytes_put(buf, str[i], len[i]);
 		}
 		else
-			sift_bytes_put(buf, &row->key_i[k], sizeof(int64));
+			sift_bytes_put(buf, &ival[i], sizeof(int64));
 	}
+}
+
+static void
+encode_row(SiftBytes *buf, const SiftStarShape *sh, const SiftStarRow *row)
+{
+	sift_bytes_reset(buf);
+	encode_cells(buf, sh->nkeys, sh->kcls, row->key_null, row->key_len, row->key_p, row->key_i);
 	if (sift_star_period(sh->mode))
 	{
 		const uint8 ln = row->lo_null ? 1 : 0;
@@ -67,22 +74,7 @@ encode_row(SiftBytes *buf, const SiftStarShape *sh, const SiftStarRow *row)
 		sift_bytes_put(buf, &row->lo, sizeof(int64));
 		sift_bytes_put(buf, &row->hi, sizeof(int64));
 	}
-	for (int c = 0; c < sh->npay; c++)
-	{
-		const uint8 isnull = row->pay_null[c] ? 1 : 0;
-
-		sift_bytes_put(buf, &isnull, 1);
-		if (isnull)
-			continue;
-		if (sh->pcls[c] == SSC_STR)
-		{
-			sift_bytes_put(buf, &row->pay_len[c], sizeof(uint32));
-			if (row->pay_len[c] > 0)
-				sift_bytes_put(buf, row->pay_p[c], row->pay_len[c]);
-		}
-		else
-			sift_bytes_put(buf, &row->pay_i[c], sizeof(int64));
-	}
+	encode_cells(buf, sh->npay, sh->pcls, row->pay_null, row->pay_len, row->pay_p, row->pay_i);
 }
 
 /* n cells of the classes cls from p into the null flags, the string lengths and pointers, and the integers of the row; the bytes after them */
