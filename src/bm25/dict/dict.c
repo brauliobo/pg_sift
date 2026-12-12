@@ -88,12 +88,6 @@ sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt6
 	return d;
 }
 
-SiftDict *
-sift_dict_open(SiftStreamReader *sr, const SiftSegHeaderData *hdr, MemoryContext mcxt)
-{
-	return sift_dict_open_fmt(sr, hdr, false, mcxt);
-}
-
 static SiftDictIdx64
 read_idx(SiftDict *d, uint64 b)
 {

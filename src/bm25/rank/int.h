@@ -51,7 +51,6 @@ extern float4 rank_theta(const SiftRanker *r, const SiftTopK *tk);
 extern void rank_sort_units(SiftRanker *r);
 extern void rank_widen(SiftRanker *r, float4 theta);
 extern void seg_rewind(RankSeg *rs);
-extern const SiftGroupBounds * term_bound_at(const RkTerm *t, uint32 gid);
 
 /* What two float4 sums of the same n leaf scores near x, added in different orders, may differ by: never under 2^-16 of x */
 static inline float4

@@ -955,14 +955,3 @@ sift_eval_estimate_src(Relation index, const SiftQuerySrc *srcs, int nqueries, S
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }
-
-void
-sift_eval_estimate(Relation index, text **queries, int nqueries, SiftEstimate *est)
-{
-	SiftQuerySrc *srcs = palloc(nqueries * sizeof(SiftQuerySrc));
-
-	for (int i = 0; i < nqueries; i++)
-		srcs[i] = (SiftQuerySrc) {&queries[i], 1, false};
-	sift_eval_estimate_src(index, srcs, nqueries, est);
-	pfree(srcs);
-}

@@ -33,8 +33,6 @@
 
 bool		sift_test_wbuf_narrow = false;
 
-#define corrupt SIFT_CORRUPT
-
 #define WBUF_SPLIT_ROOM	1024	/* a doc is split over pages rather than moved whole when the page has this much room left */
 #define WBUF_VACUUM_SEAL_PAGES 8	/* pages from which VACUUM seals an open buffer */
 /* STOR[STOR-BM25-06]: wbuf 1024B wide bloom (13.1%/pg) + 4B/term hash (33%/rec); ABI-locked, shrink via early seal */

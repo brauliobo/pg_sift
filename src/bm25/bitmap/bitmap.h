@@ -193,11 +193,6 @@ uint64_t sift_popcount(const uint8_t *p, size_t n);
 uint32_t sift_grp_ranks(const sift_grp *src, const sift_grp *sub, uint32_t *rank);
 static inline uint32_t sift_tf_at(const sift_cur *c, uint32_t rank) { return c->tf[rank >> 1] >> ((rank & 1) * 4) & 15; }
 static inline uint32_t sift_grp_ub(const sift_cur *c) { return c->ub ? c->ub[c->gr.i] : c->ub1; }
-/* bound of 16-page block b (0..15) of the current group, in ub units (0..255) */
-static inline float sift_blk_ub(const sift_cur *c, int b)
-{
-	return c->blk ? (float)c->ub[c->gr.i] * (float)(c->blk[c->gr.i * 8 + b / 2] >> (b & 1) * 4 & 15) / 15.0f : (float)sift_grp_ub(c);
-}
 
 /*
  * Chunk API: one term x one 256-page group as a

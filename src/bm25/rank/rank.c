@@ -221,18 +221,6 @@ term_in_block(const RkTerm *t, int b)
 	return t->act && term_has(t, b);
 }
 
-/* The bounds of a term's SB gid */
-const SiftGroupBounds *
-term_bound_at(const RkTerm *t, uint32 gid)
-{
-	int			lo = 0,
-				hi = t->ngb - 1;
-
-	SIFT_BISECT(int, mid, lo, hi, t->gb[mid].gid < gid);
-	Assert(t->gb[lo].gid == gid);
-	return &t->gb[lo];
-}
-
 /*
  * Marks the terms that can lift a document over theta in block b: a term
  * whose own bound, with the other leaves at their best, cannot exceed theta

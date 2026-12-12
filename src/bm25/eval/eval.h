@@ -112,7 +112,7 @@ extern void sift_plan_prefetch_blobs(const SiftPlan *plan);
 /* Tests of INCLUDE columns the ranker applies to the docs of a block; they must outlive the plan */
 extern void sift_plan_set_attrs(SiftPlan *plan, const SiftAttrTest *tests, int n);
 
-/* The documents the bound query is expected to match (the estimate of sift_eval_estimate, from the bound dictionaries) */
+/* The documents the bound query is expected to match (the estimate of sift_eval_estimate_src, from the bound dictionaries) */
 extern double sift_plan_docs(const SiftPlan *plan);
 
 /* The version of the directory the plan read (sift_vis_begin) */
@@ -313,8 +313,7 @@ typedef struct SiftEstimate
 	double		ndocs;			/* documents in the index */
 } SiftEstimate;
 
-extern void sift_eval_estimate(Relation index, text **queries, int nqueries, SiftEstimate *est);
-/* The postings a bound plan reads, as sift_eval_estimate's: for a caller that has bound it already */
+/* The postings a bound plan reads, as sift_eval_estimate_src's: for a caller that has bound it already */
 extern double sift_plan_est_postings(const SiftPlan *plan);
 extern void sift_eval_estimate_src(Relation index, const SiftQuerySrc *srcs, int nqueries, SiftEstimate *est);
 

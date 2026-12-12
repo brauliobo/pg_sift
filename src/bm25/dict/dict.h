@@ -124,7 +124,6 @@ extern void sift_dict_writer_finish(SiftDictWriter *w, SiftSegHeaderData *hdr);
 /* Reader, opened per segment by sift_seg_open() (allocates in mcxt) */
 typedef struct SiftDict SiftDict;
 
-extern SiftDict *sift_dict_open(SiftStreamReader *sr, const SiftSegHeaderData *hdr, MemoryContext mcxt);
 extern SiftDict *sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt64, MemoryContext mcxt);
 extern bool sift_dict_lookup(SiftDict *d, const char *term, int len, SiftTermInfo *info);
 
