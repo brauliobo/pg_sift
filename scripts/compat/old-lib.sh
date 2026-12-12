@@ -92,14 +92,15 @@ build() {
 			if [[ -n ${SIFT_OLD_SRC:-} ]]; then cp -a "$SIFT_OLD_SRC/." "$dir/src/"; else git -C "$REPO" archive "${rev%%-*}" | tar -x -C "$dir/src"; fi
 			[[ -z $patch ]] || patch -s -p1 -d "$dir/src" <"$patch" || { echo "FAIL applying $patch to $ref" >&2; exit 1; }
 			# the release flavor, the library users get (not the ASan one of a sanitized run: the older server does not preload the runtime); its own
-			# scratch and port (the port is only checked, the cluster is not started)
+			# scratch, port (only checked, the cluster is not started) and objects (beside those of the tree under test, never in them)
 			# CPATH and LIBRARY_PATH carry the directories of pg_config's flags to a release whose Makefile does not (lz4 and zstd of Homebrew): else it is built
 			# without them and cannot read the chunks this tree writes
 			local lld_flag=''
 			! command -v ld.lld >/dev/null || lld_flag='-fuse-ld=lld'
 			( cd "$dir/src" && CPATH=$(pg_config --cppflags | tr ' ' '\n' | sed -n 's/^-I//p' | paste -sd: -) LIBRARY_PATH=$(pg_config --ldflags | tr ' ' '\n' | sed -n 's/^-L//p' | paste -sd: -) \
 				CCACHE_BASEDIR="$dir/src" CCACHE_NOHASHDIR=1 SIFT_FAST_DEBUG=1 SIFT_MAKE_JOBS="${SIFT_MAKE_JOBS:-4}" PG_LDFLAGS="${PG_LDFLAGS:-} $lld_flag" \
-				SIFT_TMP=$dir SIFT_ROOT=$dir/root SIFT_PORT=56100 SIFT_TESTING= SIFT_FORMAT=2 SANITIZE= env -u SIFT_PREBUILT_ROOT scripts/pgtest.sh install >"$dir/build.log" 2>&1 ) ||
+				SIFT_TMP=$dir SIFT_ROOT=$dir/root SIFT_PORT=56100 SIFT_TESTING= SIFT_FORMAT=2 SANITIZE= SIFT_BUILD_DIR=${SIFT_BUILD_DIR:+$SIFT_BUILD_DIR-old-$rev} \
+				env -u SIFT_PREBUILT_ROOT scripts/pgtest.sh install >"$dir/build.log" 2>&1 ) ||
 				{ tail -20 "$dir/build.log" >&2; echo "FAIL building $OLD_REF" >&2; exit 1; }
 		fi
 		exec 9>&-
