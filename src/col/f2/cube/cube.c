@@ -881,30 +881,6 @@ sift_smonth_sort(const SiftScopeMonthTable *ct)
 	t->last = 0;
 }
 
-static uint32
-month_search(const SiftScopeMonthTable *t, int32 month_id, bool *found)
-{
-	uint32		lo = 0,
-				hi = t->n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (t->e[mid].month_id == month_id)
-		{
-			*found = true;
-			return mid;
-		}
-		if (t->e[mid].month_id < month_id)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	*found = false;
-	return lo;
-}
-
 /* The cube of a month, empty when it is new: the last one hit, else a binary search (ascending) or the index (appended); a month out of order among many is appended */
 SiftScopeCubeAcc *
 sift_smonth_get(SiftScopeMonthTable *t, int32 month_id, SiftScopeShape shape)
@@ -922,7 +898,7 @@ sift_smonth_get(SiftScopeMonthTable *t, int32 month_id, SiftScopeShape shape)
 		at = found ? (uint32) i : t->n;
 	}
 	else
-		at = month_search(t, month_id, &found);
+		at = sift_idix_search(t->e, sizeof(*t->e), t->n, month_id, &found);
 	if (found)
 	{
 		t->last = at;
@@ -960,7 +936,7 @@ const SiftScopeCubeAcc *
 sift_smonth_find(const SiftScopeMonthTable *t, int32 month_id)
 {
 	bool		found;
-	uint32		at = (sift_smonth_sort(t), month_search(t, month_id, &found));
+	uint32		at = (sift_smonth_sort(t), sift_idix_search(t->e, sizeof(*t->e), t->n, month_id, &found));
 
 	return found ? &t->e[at].cube : NULL;
 }

@@ -157,30 +157,6 @@ sift_sday_sort(const SiftScopeDayTable *ct)
 	t->last = 0;
 }
 
-static uint32
-day_search(const SiftScopeDayTable *t, int32 day_id, bool *found)
-{
-	uint32		lo = 0,
-				hi = t->n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (t->e[mid].day_id == day_id)
-		{
-			*found = true;
-			return mid;
-		}
-		if (t->e[mid].day_id < day_id)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	*found = false;
-	return lo;
-}
-
 static SiftScopeDayEntry *
 sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 {
@@ -202,7 +178,7 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 		at = found ? (uint32) i : t->n;
 	}
 	else
-		at = day_search(t, day_id, &found);
+		at = sift_idix_search(t->e, sizeof(*t->e), t->n, day_id, &found);
 	if (found)
 	{
 		t->last = at;

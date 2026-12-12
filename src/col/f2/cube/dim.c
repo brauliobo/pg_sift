@@ -331,6 +331,17 @@ sift_idix_find(const uint32 *ht, uint32 cap, const void *base, Size stride, int3
 	return -1;
 }
 
+uint32
+sift_idix_search(const void *base, Size stride, uint32 n, int32 id, bool *found)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	SIFT_BISECT(uint32, m, lo, hi, *(const int32 *) ((const char *) base + (Size) m * stride) < id);
+	*found = lo < n && *(const int32 *) ((const char *) base + (Size) lo * stride) == id;
+	return lo;
+}
+
 static inline double
 dim_bits_double(int64 v)
 {

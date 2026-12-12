@@ -140,6 +140,8 @@ extern uint64 sift_sdim_sub(const SiftScopeCubeAcc *a, SiftScopeDim *dd, SiftSco
 extern void sift_idix_rebuild(uint32 **ht, uint32 *cap, const void *base, Size stride, uint32 n);
 extern void sift_idix_note(uint32 *ht, uint32 cap, const void *base, Size stride, uint32 slot);
 extern int32 sift_idix_find(const uint32 *ht, uint32 cap, const void *base, Size stride, int32 id);
+/* The slot of id among n such entries in ascending order (found), else the slot it goes in */
+extern uint32 sift_idix_search(const void *base, Size stride, uint32 n, int32 id, bool *found);
 
 /* The order of the object a builder's parts end up in, where its rings break ties of time: by the rank of the part of a granule, then by granule */
 typedef struct SiftTopKOrder

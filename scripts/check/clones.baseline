@@ -259,9 +259,9 @@ src/col/f2/core_test.c	11
 src/col/f2/cube/assemble.c	10
 src/col/f2/cube/build.c	36
 src/col/f2/cube/build_end.c	86
-src/col/f2/cube/cube.c	94
+src/col/f2/cube/cube.c	77
 src/col/f2/cube/cubewire.c	19
-src/col/f2/cube/dayblock.c	76
+src/col/f2/cube/dayblock.c	59
 src/col/f2/cube/dayblock_emit.c	133
 src/col/f2/cube/delta.c	10
 src/col/f2/cube/dim.c	16
