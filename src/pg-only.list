@@ -704,6 +704,7 @@ col/f2/cube/refresh.c
 col/f2/cube/ring_io.c
 col/f2/cube/route.c
 col/f2/cube/route_parts.c
+col/f2/cube/same.c
 col/f2/cube/sdict.c
 col/f2/cube/span.h
 col/f2/cube/test/ceilings.c

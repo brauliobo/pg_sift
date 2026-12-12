@@ -10,18 +10,18 @@
 void
 sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit)
 {
-	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT);
+	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT, SIFT_SCOPE_SPILL_LZ4_LEVEL);
 }
 
 void
-sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots)
+sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots, int lz4_level)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
 
 	memset(p, 0, sizeof(*p));
 	p->mcxt = mcxt;
 	p->limit = limit;
-	sift_scope_spill_init_blk(&p->spill, NULL, mcxt, "scope pool", blk, nslots);
+	sift_scope_spill_init_blk(&p->spill, NULL, mcxt, "scope pool", blk, nslots, lz4_level);
 	initStringInfo(&p->bytes);
 	MemoryContextSwitchTo(old);
 }

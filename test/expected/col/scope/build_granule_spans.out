@@ -4,7 +4,7 @@ CREATE EXTENSION pg_sift_test;
 \pset format unaligned
 SELECT sift._test_scope_summary('spans', 1);
 _test_scope_summary
-spans runs_in_levels=1 split_granules=1 like_serial=1
+spans runs_in_levels=1 between_granules=1 split_granules=1 like_serial=1
 failures=0
 (1 row)
 \pset format aligned

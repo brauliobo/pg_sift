@@ -523,10 +523,12 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 		{
 			SiftScopeCubeAcc *mc = &months->e[i].cube;
 			uint64		matched_rows = 0;
-			SiftScopeCubeAcc rep = {.shape = mc->shape};
+			SiftScopeCubeAcc rep;
 			uint32		seen = 0;
 			bool		ht = false;
 			int64		tmin = 0, tmax = 0;
+
+			sift_scube_init(&rep, mc->shape);
 
 			for (uint32 j = 0; j < days->n; j++)
 			{
@@ -562,6 +564,7 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 			}
 			else
 				unrepaired_mo = true;
+			sift_scube_free(&rep);
 		}
 		if (!unrepaired_mo)
 		{

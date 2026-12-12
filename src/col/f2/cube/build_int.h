@@ -2,8 +2,8 @@
  * col/f2/cube/build_int.h - what build.c (the granules, the nodes), evict.c (the budget: evict open nodes, drop month cubes) and build_end.c (the
  * object, the runs) of the summary build share: the accumulators of a key and the state of one build.
  *
- * A build holds its keys in runs: when the tree of the build reaches its budget, the run writes the object of its granules to a temporary pool and
- * starts again empty; the end merges the runs as it merges the objects of the participants of a parallel build (merge.c).
+ * A build holds its keys in runs (build_run.c): when the state left after eviction reaches the run budget, each key of the run writes a raw record of
+ * its accumulators to a temporary pool and the run starts again with no key; the end merges the records of each key and lays the key out.
  */
 #ifndef SIFT_COL_SCOPE_BUILD_INT_H
 #define SIFT_COL_SCOPE_BUILD_INT_H
@@ -88,14 +88,6 @@ typedef struct KeyAcc
 	uint32		spill_arrival;	/* end of the most recent spill's L1 arrival range */
 } KeyAcc;
 
-/* The object of a run, or of runs merged: level 0 for a run, one more than its sources for a merge; it and what its pool allocates, the blocks a merge reads of it too, live in cx */
-typedef struct BuildRunObj
-{
-	MemoryContext cx;
-	SiftScopePool pool;
-	uint32		level;
-} BuildRunObj;
-
 typedef struct NodeRec
 {
 	SiftScopeL1Node d;			/* key_ordinal: the ordinal in the pair map until the end */
@@ -109,7 +101,9 @@ struct SiftScopeBuild
 {
 	MemoryContext mcxt;
 	MemoryContext out_cx;		/* the context the build began in, which outlasts it: where the object is written, as a writer of the caller may allocate there */
-	MemoryContext run_cx;		/* what a run holds (sift_sbld_run_begin), reset when it is cut */
+	MemoryContext run_cx;		/* what the build keeps across its runs (sift_sbld_state_begin): the pools, the slices, the homes, the entity months */
+	MemoryContext acc_cx;		/* of the run, what its keys hold: the accumulators, the key directory, the nodes; measured against acc_limit, reset when it is cut */
+	MemoryContext excl_cx;		/* of acc_cx, the KeyExclAcc of the keys: a slab, as an AllocSet would round each up to twice its size */
 	MemoryContext gran_cx;		/* what the granule in hand takes while it is cut into keys: it outlasts a run cut between two of them */
 	MemoryContext caller;		/* the context the sources allocate in: what they return lives as long as the caller says */
 	SiftScopeBuildSpec spec;
@@ -122,11 +116,15 @@ struct SiftScopeBuild
 	Size		open_live;		/* of live, what the open level-1 nodes hold */
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
-	SiftMemTracker mem;			/* the tree of the build: a run is cut when it reaches the budget */
+	Size		acc_limit;		/* the bytes acc_cx may hold: what the rest of the build leaves of the budget, at least half of it; halved while the server is short of memory */
+	Size		acc_room;		/* acc_limit in the bytes the accounting counts, scaled by what acc_cx measured at the last granule */
+	SiftMemTracker mem;			/* admission and peak memory of the whole build */
 	uint32		run_granules;	/* the granules the run took */
 	bool		in_granule;		/* a granule is in hand: a run cut now splits its keys between two runs */
-	uint64		run_evictions;	/* the open nodes the run evicted: its nodes are in arrival order */
-	BuildRunObj **runs;			/* the objects of the runs cut so far, in the order of their granules */
+	uint64		evictions;		/* the open nodes the build evicted or flushed at a cut: the nodes of a key are in arrival order */
+	SiftScopePool raw[2];		/* the records of the runs cut so far (build_run.c), and those of a level of their merge */
+	uint32		raw_at;			/* the pool of raw that holds the runs */
+	uint64	   *run_end;		/* where each run ends in its pool */
 	uint32		nruns;
 	uint32		capruns;
 	Size	   *open_size;		/* the bytes of the open node of each key of the run, by index: what a flush of it gives back */
@@ -160,7 +158,7 @@ struct SiftScopeBuild
 	bool		closed;
 };
 
-#define IN_BUILD(b)	MemoryContext old_cx_ = MemoryContextSwitchTo((b)->run_cx); (b)->caller = old_cx_
+#define IN_BUILD(b)	MemoryContext old_cx_ = MemoryContextSwitchTo((b)->acc_cx); (b)->caller = old_cx_
 #define OUT_BUILD()	MemoryContextSwitchTo(old_cx_)
 
 #define SRC_CALL(b, call) \
@@ -169,13 +167,6 @@ struct SiftScopeBuild
 		call; \
 		MemoryContextSwitchTo(o_); \
 	} while (0)
-
-/* What the accumulators of the keys may count up to: half of the budget, as the pools and the entity months take a quarter and the allocator keeps more than they count */
-static inline Size
-sift_sbld_acc_budget(const SiftScopeBuild *b)
-{
-	return b->budget / 2;
-}
 
 static inline bool
 sift_sbld_l1_meas_only(const SiftScopeBuild *b)
@@ -205,24 +196,45 @@ extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *sec,
 							  const NodeRec *nodes, const uint32 *node_at_arrival);
-/* Brings the accumulators back under the budget: flushes open nodes, then drops month cubes that the level-1 nodes hold */
-extern void sift_sbld_evict_if_over(SiftScopeBuild *b);
+/*
+ * Measures what the build holds: acc_limit is the budget less the rest of the build (its pools, and the largest granule so far), and acc_room is that
+ * in the bytes the accounting counts, scaled by what acc_cx has allocated: the room eviction works to until the next measure, at the end of a granule.
+ */
+extern void sift_sbld_measure(SiftScopeBuild *b);
+/* Brings the accumulators back under acc_room: flushes open nodes, then drops month cubes; true when what the keys hold still passes it */
+extern bool sift_sbld_evict_if_over(SiftScopeBuild *b);
 /* MemoryContext reset callbacks closing the BufFiles and the entity months of a run, and the pools of the runs, on abort */
 extern void sift_scope_build_reset_cb(void *arg);
 extern void sift_scope_build_run_reset_cb(void *arg);
-/* The state of a new run in run_cx */
+/* What the build keeps across its runs, in run_cx, and the state of its first run */
+extern void sift_sbld_state_begin(SiftScopeBuild *b);
+/* The state of a new run in acc_cx */
 extern void sift_sbld_run_begin(SiftScopeBuild *b);
+/* A key with nothing accumulated, in CurrentMemoryContext */
+extern KeyAcc *sift_sbld_key_new(const SiftScopeBuild *b, uint32 ord);
+/* The key of the run with the ordinal ord, made when the run has none */
+extern KeyAcc *sift_sbld_key_acc(SiftScopeBuild *b, uint32 ord);
+/* qsort comparators: keys by ordinal; nodes by the ordinal of their key, then by arrival */
+extern int	sift_sbld_key_ord_cmp(const void *a, const void *b);
+extern int	sift_sbld_node_arrival_cmp(const void *a, const void *b);
+/* Folds the level-2 months and days of a key that dropped them back from its nodes */
+extern void sift_sbld_l2_from_nodes(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const NodeRec *nodes, uint32 n);
 /* A run may be cut: the build writes a whole object (no mask of granules, no slices of an object it extends) and may write temporary files */
 extern bool sift_sbld_runs_allowed(const SiftScopeBuild *b);
-/* Writes the object of the run to a pool of its own and starts the next run; merges the runs as they pile up */
+/* Writes the record of each key of the run to the run pool and starts the next run */
 extern void sift_sbld_run_cut(SiftScopeBuild *b);
-/* Cuts the run when the tree of the build has reached its soft limit */
+/* Between two keys of a granule: cuts the run when its keys still hold more than acc_limit after eviction */
 extern void sift_sbld_cut_if_full(SiftScopeBuild *b);
-/* The last run written, the runs merged into out (or the output of the spec) */
+/* The last run written, the runs merged and laid out into out (or the output of the spec) */
 extern void sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out);
-/* The object of the run in hand to out, or output when it is not NULL; whole: the object of the build, which names the pairs; on an error the files of the build close */
-extern void sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool whole);
-/* What each pool of an emit stream may keep in memory: an even share of what the build has left of its budget */
+/* The keys of the runs, in the order of the ordinals, each folded from its records in CurrentMemoryContext with its nodes in *nodes */
+typedef struct SiftSbldRawIter SiftSbldRawIter;
+extern SiftSbldRawIter *sift_sbld_raw_open(const SiftScopeBuild *b);
+extern KeyAcc *sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes);
+extern void sift_sbld_raw_close(SiftSbldRawIter *it);
+/* The object of the build, from the keys of the run in hand or those of the runs, to out, or output when it is not NULL; on an error the files of the build close */
+extern void sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output);
+/* What each pool of an emit stream may keep in memory: an even share of what the build has left of its budget, the keys counted in as the emit frees each once written */
 extern uint64 sift_sbld_stream_room(SiftScopeBuild *b);
 
 #endif							/* SIFT_COL_SCOPE_BUILD_INT_H */

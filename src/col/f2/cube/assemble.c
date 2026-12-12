@@ -112,7 +112,7 @@ join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMe
 
 	for (uint32 r = 0; r < job->old->ntopk_rings; r++)
 		depth[r] = sift_scope_ring_depth(&job->spec, job->sub->nkeys, r);
-	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, depth, job->old->ntopk_rings, NULL, wide, false, false, ref_fn, ref_arg);
+	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, depth, job->old->ntopk_rings, wide, false, ref_fn, ref_arg);
 }
 
 /* ---------------------------------------------------------------------------

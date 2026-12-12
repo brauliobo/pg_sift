@@ -24,8 +24,6 @@
 static inline void
 merge_sample_peak(const SiftScopeMergeJob *job, MemoryContext root_cx)
 {
-	if (job->mem != NULL)
-		(void) sift_mem_used(job->mem);
 	if (job->peak_bytes != NULL)
 	{
 		uint64		cur = (uint64) MemoryContextMemAllocated(root_cx, true);
@@ -105,26 +103,6 @@ find_first_root_ge(const SiftScopeMeta *m, int64 target)
 	return lo;
 }
 
-/* The first ordinal at or after the cursors that a source holds: the keys no source holds are not visited */
-static uint32
-next_held(const SiftScopeMergeJob *job, const uint32 *cursor, SiftScopeL2Root *rbuf)
-{
-	uint32		next = UINT32_MAX;
-
-	for (uint32 s = 0; s < job->nsrc; s++)
-	{
-		const SiftScopeMeta *m = job->src[s].meta;
-		int32		ord;
-
-		if (cursor[s] >= m->hdr.nkeys)
-			continue;
-		ord = sift_spm_key_ordinal(job->pm, sift_scope_root_at(m, cursor[s], &rbuf[s])->scope_key);
-		SIFT_INVARIANT(ord >= 0, "scope merge: source %u has a key the pair map does not hold", s);
-		next = Min(next, (uint32) ord);
-	}
-	return next;
-}
-
 /* Streams keys [key_lo, key_hi) of the pair map that any source holds, one key and one L1 node at a time in a reset key_cx */
 void
 sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_base,
@@ -145,15 +123,11 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 	}
 	for (uint32 o = key_lo; o < key_hi; o++)
 	{
-		int64		key;
+		const int64 key = job->pm->scope_keys[o];
 		uint32		nhave = 0,
 					only = 0;
 
 		CHECK_FOR_INTERRUPTS();
-		o = Max(o, next_held(job, cursor, rbuf));
-		if (o >= key_hi)
-			break;
-		key = job->pm->scope_keys[o];
 		for (uint32 s = 0; s < job->nsrc; s++)
 		{
 			const SiftScopeMeta *m = job->src[s].meta;
@@ -173,7 +147,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 			MemoryContext old = MemoryContextSwitchTo(key_cx);
 
 			if (nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map == NULL &&
-				(job->run || !sift_join_key_has_coalescible(js[only].meta, js[only].root)))
+				!sift_join_key_has_coalescible(js[only].meta, js[only].root))
 			{
 				sift_join_rec_copy_stream(st, js[only].meta, cursor[only], js[only].root,
 										  js[only].slice_base != 0 ? sliced_ref : NULL,
@@ -181,7 +155,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 			}
 			else
 				(void) sift_join_key_stream(st, job->spec, key, js, job->nsrc, depth,
-											nrings, job->ring_order, wide, !job->run, job->runs, NULL, NULL);
+											nrings, wide, true, NULL, NULL);
 			if ((o & 63) == 0 || o + 1 == key_hi)
 				merge_sample_peak(job, root_cx);
 			MemoryContextSwitchTo(old);
@@ -259,17 +233,6 @@ merge_entity_months(const SiftScopeMergeJob *job, SiftScopePool *pool, uint64 po
 	return res;
 }
 
-/* The strings of a dictionary section */
-static uint32
-dict_count(const SiftScopeSection *dict)
-{
-	uint32		n = 0;
-
-	if (dict->len >= sizeof(n))
-		sift_scope_bytes_read(dict, 0, sizeof(n), &n);
-	return n;
-}
-
 /* The merged months stand for enough rows each, as one build of all of them decides (sift_em_begin): each source saw only its own entities */
 static bool
 entity_months_kept(const SiftScopeSection *sec, uint64 nrows)
@@ -296,7 +259,6 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	bool		all_em = true;
 
 	MemoryContext root_cx = CurrentMemoryContext;
-	MemoryContext out_cx = job->out_cx != NULL ? job->out_cx : root_cx;
 
 	if (job->peak_bytes != NULL)
 		*job->peak_bytes = 0;
@@ -304,8 +266,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	{
 		SIFT_INVARIANT(job->src[s].meta->ntopk_rings == m0->ntopk_rings && ((job->src[s].meta->hdr.flags ^ m0->hdr.flags) & ~LAYOUT_FLAGS) == 0,
 					   "scope merge: source %u has another shape (flags %x, %x)", s, job->src[s].meta->hdr.flags, m0->hdr.flags);
-		SIFT_INVARIANT(job->dict != NULL ? dict_count(&job->src[s].meta->dict) <= job->dict->n : sift_scope_sections_equal(&job->src[s].meta->dict, &m0->dict),
-					   "scope merge: source %u has another dictionary", s);
+		SIFT_INVARIANT(sift_scope_sections_equal(&job->src[s].meta->dict, &m0->dict), "scope merge: source %u has another dictionary", s);
 		if (!(job->src[s].meta->hdr.flags & SIFT_SMETA_ENTITY_MONTH))
 			all_em = false;
 		if (job->src[s].meta->ent_route.len > 0)
@@ -331,21 +292,16 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.rollup_def = m0->rollup_def;
 	em.nrollups_meta = m0->nrollups_meta;
 	em.parts = job->parts;
-	em.pairs = job->run ? NULL : job->pm;
+	em.pairs = job->pm;
 	em.l0 = sift_scpool_section(&l0->pool);
 	em.l0_entries = NULL;
 	em.l0_entries_sec = sift_scpool_section(&l0->entries_pool);
 	em.l0_nentries = l0->n;
-	if (job->dict != NULL)
-		em.dict_src = job->dict;
-	else
-		em.dict = m0->dict;
+	em.dict = m0->dict;
 	em.route_union = routes;
 	em.route_nunion = nroutes;
 
-	MemoryContextSwitchTo(out_cx);
-	st = *stp = sift_emit_stream_begin(out, job->spec->output, &em, pool_limit, root_cx);
-	MemoryContextSwitchTo(root_cx);
+	st = *stp = sift_emit_stream_begin(out, job->spec->output, &em, pool_limit, CurrentMemoryContext);
 	sift_emit_stream_set_peak(st, root_cx, job->peak_bytes);
 	merge_sample_peak(job, root_cx);
 	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
@@ -365,9 +321,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	}
 	merge_sample_peak(job, root_cx);
-	MemoryContextSwitchTo(out_cx);
 	sift_emit_stream_finish(st, &em);
-	MemoryContextSwitchTo(root_cx);
 	*stp = NULL;
 	pfree(slice_base);
 	pfree(routes);

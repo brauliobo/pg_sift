@@ -160,15 +160,18 @@ sift_mem_used(SiftMemTracker *t)
 	return used;
 }
 
-SiftMemPressure
-sift_mem_pressure(SiftMemTracker *t, bool exact)
+Size
+sift_mem_context_live(MemoryContext cx)
 {
-	Size		used = t->last_used;
-	SiftMemPressure p;
+	MemoryContextCounters c;
 
-	if (exact || (t->sample_cnt++ & t->sample_mask) == 0)
-		used = sift_mem_used(t);
-	p = used >= t->hard_limit ? SIFT_MEM_HARD : used >= t->soft_limit ? SIFT_MEM_SOFT : SIFT_MEM_OK;
+	MemoryContextMemConsumed(cx, &c);
+	return c.totalspace - c.freespace;
+}
+
+SiftMemPressure
+sift_mem_shared_pressure(const SiftMemTracker *t)
+{
 	if (t->admit_denied)
 		return SIFT_MEM_HARD;
 	if (sift_max_server_memory_usage > 0)
@@ -177,10 +180,19 @@ sift_mem_pressure(SiftMemTracker *t, bool exact)
 
 		if (st == SIFT_ADMIT_DENY)
 			return SIFT_MEM_HARD;
-		if (st == SIFT_ADMIT_SPILL && p == SIFT_MEM_OK)
+		if (st == SIFT_ADMIT_SPILL)
 			return SIFT_MEM_SOFT;
 	}
-	return p;
+	return SIFT_MEM_OK;
+}
+
+SiftMemPressure
+sift_mem_pressure(SiftMemTracker *t, bool exact)
+{
+	Size		used = exact || (t->sample_cnt++ & t->sample_mask) == 0 ? sift_mem_used(t) : t->last_used;
+	SiftMemPressure local = used >= t->hard_limit ? SIFT_MEM_HARD : used >= t->soft_limit ? SIFT_MEM_SOFT : SIFT_MEM_OK;
+
+	return Max(local, sift_mem_shared_pressure(t));
 }
 
 static bool

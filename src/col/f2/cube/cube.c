@@ -175,12 +175,13 @@ sift_dim_size(SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 ngroups)
 }
 
 void
-sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape)
+sift_scube_view(SiftScopeCubeAcc *a, SiftScopeShape shape, SiftScopeLeafAgg *leaf)
 {
 	SIFT_INVARIANT(shape.nmeas <= SIFT_SCOPE_MEAS_CAP && shape.ndims <= SIFT_SCOPE_DIMS_CAP && shape.nrollups <= SIFT_SCOPE_ROLLUPS_CAP &&
 				   shape.ndsets <= SIFT_SCOPE_DSETS_CAP, "scope cube shape out of range");
 	memset(a, 0, sizeof(*a));
 	a->shape = shape;
+	a->leaf = memset(leaf, 0, sizeof(SiftScopeLeafAgg) * shape.nmeas);
 	for (uint32 m = 0; m < shape.nmeas; m++)
 		a->leaf[m].zflags = (is_float(a, m) ? SIFT_SLA_FLOAT : 0) | ((shape.bin_meas >> m & 1) ? SIFT_SLA_BINS : 0);
 	for (uint32 d = 0; d < shape.ndims; d++)
@@ -192,6 +193,17 @@ sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape)
 			SIFT_INVARIANT(shape.rollup[r].dim[j] < shape.ndims, "scope cube: a rollup of a dim that is not there");
 		a->rollup[r].nk = shape.rollup[r].nd;
 	}
+}
+
+void sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape) { sift_scube_view(a, shape, palloc(sizeof(SiftScopeLeafAgg) * shape.nmeas)); }
+
+const SiftScopeCubeAcc *
+sift_scube_none(void)
+{
+	static SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
+	static const SiftScopeCubeAcc none = {.shape = {.nmeas = SIFT_SCOPE_MEAS_CAP}, .leaf = leaf};
+
+	return &none;
 }
 
 void
@@ -211,7 +223,7 @@ sift_scube_clear(SiftScopeCubeAcc *a)
 		keep[i].ht_cap = 0;
 	}
 	memcpy(sets, a->dset, sizeof(sets));
-	sift_scube_init(a, a->shape);
+	sift_scube_view(a, a->shape, a->leaf);
 	for (uint32 i = 0; i < ndim_all(a); i++)
 		*dim_at(a, i) = keep[i];
 	for (uint32 s = 0; s < a->shape.ndsets; s++)
@@ -222,8 +234,9 @@ sift_scube_clear(SiftScopeCubeAcc *a)
 		}
 }
 
+/* Releases the tables of the cube: its dims, rollups and distinct sets; the leaves stay */
 void
-sift_scube_free(SiftScopeCubeAcc *a)
+sift_scube_free_tables(SiftScopeCubeAcc *a)
 {
 	for (uint32 i = 0; i < ndim_all(a); i++)
 		sift_sdim_release(dim_at(a, i));
@@ -237,6 +250,15 @@ sift_scube_free(SiftScopeCubeAcc *a)
 	memset(a->dim, 0, sizeof(a->dim));
 	memset(a->rollup, 0, sizeof(a->rollup));
 	memset(a->dset, 0, sizeof(a->dset));
+}
+
+void
+sift_scube_free(SiftScopeCubeAcc *a)
+{
+	sift_scube_free_tables(a);
+	if (a->leaf != NULL)
+		pfree(a->leaf);
+	a->leaf = NULL;
 }
 
 static inline void
@@ -260,6 +282,8 @@ sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 {
 	sift_scube_sort(src);
 	*dst = *src;
+	dst->leaf = palloc(sizeof(SiftScopeLeafAgg) * src->shape.nmeas);
+	memcpy(dst->leaf, src->leaf, sizeof(SiftScopeLeafAgg) * src->shape.nmeas);
 	for (uint32 i = 0; i < ndim_all(src); i++)
 	{
 		const SiftScopeDim *sd = dim_at(src, i);
@@ -286,7 +310,7 @@ sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 Size
 sift_scube_bytes(const SiftScopeCubeAcc *a)
 {
-	Size		n = sizeof(*a);
+	Size		n = sizeof(*a) + sizeof(SiftScopeLeafAgg) * a->shape.nmeas;
 
 	for (uint32 i = 0; i < ndim_all(a); i++)
 		n += (Size) dim_at(a, i)->cap * sift_rec_size(&a->shape, dim_at(a, i)->nk) + (Size) dim_at(a, i)->ht_cap * sizeof(uint16);
@@ -701,86 +725,6 @@ sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 {
 	return sift_scube_sub_masked(dst, src, UINT32_MAX);
 }
-
-static bool
-group_same(const SiftScopeCubeAcc *a, const char *x, const char *y, uint32 nk, uint32 ignore)
-{
-	const SiftScopeGroupM *mx = sift_rec_m((char *) x, nk), *my = sift_rec_m((char *) y, nk);
-	const SiftScopeGroupExt *ex = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) x, nk) : NULL,
-				   *ey = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) y, nk) : NULL;
-	const SiftScopeGroupBins *bx = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) x, nk) : NULL,
-				   *by = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) y, nk) : NULL;
-
-	if (memcmp(x, y, sizeof(int64) * nk) != 0 || *sift_rec_cnt((char *) x, nk) != *sift_rec_cnt((char *) y, nk))
-		return false;
-	for (uint32 m = 0; m < a->shape.nmeas; m++)
-	{
-		if (mx[m].nn != my[m].nn || (is_float(a, m) ? sift_f8_cmp(mx[m].sum_f, my[m].sum_f) != 0 : mx[m].sum != my[m].sum))
-			return false;
-		if (ex != NULL && !(ignore & SIFT_SAME_EXTREMES) && mx[m].nn > 0 &&
-			(sift_scube_measure_cmp(a, m, ex[m].min, ey[m].min) != 0 || sift_scube_measure_cmp(a, m, ex[m].max, ey[m].max) != 0))
-			return false;
-		if (bx != NULL && ((a->shape.bin_meas >> m) & 1))
-		{
-			const uint32 bi = sift_shape_bin_ord(&a->shape, (int) m);
-
-			if (memcmp(bx[bi].bin_n, by[bi].bin_n, sizeof(bx[bi].bin_n)) != 0)
-				return false;
-		}
-	}
-	return true;
-}
-
-bool
-sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ignore)
-{
-	SiftScopeShape s = a->shape;
-
-	if (!sift_scope_shape_equal(&s, &b->shape) || a->row_count != b->row_count || (!(ignore & SIFT_SAME_TIME) && a->has_time != b->has_time))
-		return false;
-	sift_scube_sort(a);
-	sift_scube_sort(b);
-	if (!(ignore & SIFT_SAME_TIME) && a->has_time && (a->time_min != b->time_min || a->time_max != b->time_max))
-		return false;
-	for (uint32 m = 0; m < s.nmeas; m++)
-	{
-		const SiftScopeLeafAgg *x = &a->leaf[m],
-				   *y = &b->leaf[m];
-		bool		has = a->row_count > x->nnull;
-
-		if (x->nnull != y->nnull || x->sum != y->sum || sift_f8_cmp(x->sum_f, y->sum_f) != 0)
-			return false;
-		if (has && !(ignore & SIFT_SAME_EXTREMES) && (sift_scube_measure_cmp(a, m, x->min, y->min) != 0 || sift_scube_measure_cmp(a, m, x->max, y->max) != 0))
-			return false;
-	}
-	for (uint32 i = 0; i < ndim_all(a); i++)
-	{
-		const SiftScopeDim *x = dim_at(a, i),
-				   *y = dim_at(b, i);
-
-		if (x->overflow != y->overflow || x->ngroups != y->ngroups)
-			return false;
-		for (uint32 g = 0; g < x->ngroups; g++)
-			if (!group_same(a, sift_dim_rec(&s, x, g), sift_dim_rec(&s, y, g), x->nk, ignore))
-				return false;
-	}
-	if (!(ignore & SIFT_SAME_DSETS))
-		for (uint32 d = 0; d < s.ndsets; d++)
-		{
-			uint32		nx,
-						ny;
-			const uint32 *ix = sift_scube_dset_ids(a, d, &nx),
-					   *iy = sift_scube_dset_ids(b, d, &ny);
-			bool		ox = a->dset[d] != NULL && a->dset[d]->overflow;
-			bool		oy = b->dset[d] != NULL && b->dset[d]->overflow;
-
-			if (ox != oy || (!ox && (nx != ny || (nx > 0 && memcmp(ix, iy, sizeof(uint32) * nx) != 0))))
-				return false;
-		}
-	return true;
-}
-
-bool sift_scube_equal(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b) { return sift_scube_same(a, b, 0); }
 
 const SiftScopeGroup *
 sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key)

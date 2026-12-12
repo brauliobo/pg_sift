@@ -375,6 +375,7 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 	s.minmax = (h->flags & SIFT_SCUBE_MINMAX) != 0;
 	memset(a, 0, sizeof(*a));
 	a->shape = s;
+	a->leaf = palloc0(sizeof(SiftScopeLeafAgg) * s.nmeas);
 	a->row_count = h->row_count;
 	a->has_time = wire_get_u8(&c);
 	wire_get_bytes(&c, tb, sizeof(tb));
@@ -536,4 +537,100 @@ sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask,
 	if (raw != sbuf)
 		pfree(raw);
 	return ok;
+}
+
+/* The raw state of a cube, for a run of a build to read back in the same backend: the fields and the tables as they are in memory */
+void
+sift_scube_dump(StringInfo out, const SiftScopeCubeAcc *a)
+{
+	const uint32 ndim = a->shape.ndims + a->shape.nrollups;
+
+	sift_scube_sort(a);
+	appendBinaryStringInfo(out, &a->shape, sizeof(a->shape));
+	appendBinaryStringInfo(out, &a->row_count, sizeof(a->row_count));
+	appendBinaryStringInfo(out, &a->time_min, sizeof(a->time_min));
+	appendBinaryStringInfo(out, &a->time_max, sizeof(a->time_max));
+	appendBinaryStringInfo(out, &a->has_time, sizeof(a->has_time));
+	appendBinaryStringInfo(out, a->leaf, sizeof(SiftScopeLeafAgg) * a->shape.nmeas);
+	for (uint32 i = 0; i < ndim; i++)
+	{
+		const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
+
+		appendBinaryStringInfo(out, &d->ngroups, sizeof(d->ngroups));
+		appendBinaryStringInfo(out, &d->overflow, sizeof(d->overflow));
+		appendBinaryStringInfo(out, d->groups, (Size) d->ngroups * sift_rec_size(&a->shape, d->nk));
+	}
+	for (uint32 s = 0; s < a->shape.ndsets; s++)
+	{
+		const bool	overflow = a->dset[s] != NULL && a->dset[s]->overflow;
+		uint32		n;
+		const uint32 *ids = overflow ? NULL : sift_scube_dset_ids(a, s, &n);
+
+		n = overflow ? UINT32_MAX : ids == NULL ? 0 : n;
+		appendBinaryStringInfo(out, &n, sizeof(n));
+		if (!overflow && n > 0)
+			appendBinaryStringInfo(out, ids, sizeof(uint32) * n);
+	}
+}
+
+static const char *
+raw_take(WireCur *c, void *dst, Size n)
+{
+	const char *p = c->p;
+
+	if ((Size) (c->end - c->p) < n)
+		return NULL;
+	if (dst != NULL)
+		memcpy(dst, p, n);
+	c->p += n;
+	return p;
+}
+
+/* Reads what sift_scube_dump wrote into a, which owns its tables; false when the bytes do not hold a cube */
+bool
+sift_scube_undump(const char *p, uint32 len, SiftScopeCubeAcc *a)
+{
+	WireCur		c = {p, p + len, false};
+	SiftScopeShape shape;
+	uint32		ndim;
+	bool		ok;
+
+	if (!raw_take(&c, &shape, sizeof(shape)))
+		return false;
+	sift_scube_init(a, shape);
+	ndim = shape.ndims + shape.nrollups;
+	ok = raw_take(&c, &a->row_count, sizeof(a->row_count)) && raw_take(&c, &a->time_min, sizeof(a->time_min)) &&
+		raw_take(&c, &a->time_max, sizeof(a->time_max)) && raw_take(&c, &a->has_time, sizeof(a->has_time)) &&
+		raw_take(&c, a->leaf, sizeof(SiftScopeLeafAgg) * shape.nmeas);
+	for (uint32 i = 0; ok && i < ndim; i++)
+	{
+		SiftScopeDim *d = i < shape.ndims ? &a->dim[i] : &a->rollup[i - shape.ndims];
+		uint32		ng;
+		const char *g;
+
+		ok = raw_take(&c, &ng, sizeof(ng)) && raw_take(&c, &d->overflow, sizeof(d->overflow)) &&
+			(g = raw_take(&c, NULL, (Size) ng * sift_rec_size(&shape, d->nk))) != NULL;
+		if (ok && ng > 0)
+		{
+			sift_dim_size(a, d, ng);
+			memcpy(d->groups, g, (Size) ng * sift_rec_size(&shape, d->nk));
+		}
+	}
+	for (uint32 s = 0; ok && s < shape.ndsets; s++)
+	{
+		uint32		n;
+		const char *ids;
+
+		ok = raw_take(&c, &n, sizeof(n));
+		if (ok && n == UINT32_MAX)
+			sift_scube_dset_append(a, s, NULL, 1);
+		else if (ok && n > 0 && (ok = (ids = raw_take(&c, NULL, sizeof(uint32) * (Size) n)) != NULL))
+		{
+			uint32	   *v = palloc(sizeof(uint32) * n);
+
+			sift_scube_dset_append(a, s, memcpy(v, ids, sizeof(uint32) * n), n);
+			pfree(v);
+		}
+	}
+	return ok && c.p == c.end;
 }

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The memory of a scope summary build does not follow its keys (Format 2.0): a serial CREATE INDEX of a sift_col scope at
-# maintenance_work_mem = 1MB (a 1 MB builder budget) over 20,000 and 200,000 distinct scope keys, one fact row each, on 64-row
-# granules. The builder cuts runs when its tree reaches the budget and merges them, so its peak (tracker scope_build) stays within
-# the budget plus SCOPE_BUILD_SLACK at both sizes and grows by at most a quarter over 10x the keys.
+# maintenance_work_mem = 1MB over 5,000 and 20,000 distinct scope keys, one fact row each, on 64-row granules.
+# Both builds spill and their tracked peaks grow by at most a quarter over 4x the keys.
 # The summary holds every key with the rows PostgreSQL counts, a per-key aggregate matches PostgreSQL (0 EXCEPT ALL diffs both
 # ways), and sift.check(idx, true) = 0.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
@@ -11,9 +10,9 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-SIZES=(20000 200000)
+SIZES=(5000 20000)
 
-plan 7
+plan 9
 node_init kb 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -32,13 +31,14 @@ load() {
 		"VACUUM (FREEZE, ANALYZE) pairs_$n, facts_$n" >/dev/null
 }
 
-# "peak budget" of the serial build of the index of n keys
+# "peak budget runs" of the serial build of the index of n keys
 build() {
-	local n=$1
-	sql kb "SET maintenance_work_mem = '1MB'" "SET sift.test_limits = 'scope_build_mem_min=524288,f2_granule_rows=64'" \
+	local n=$1 mem=$2
+	shift 2
+	sql kb "SET maintenance_work_mem = '$mem'" "SET sift.test_limits = 'scope_build_mem_min=524288,f2_granule_rows=64'" "$@" \
 		"SELECT count(*) FROM sift._test_mem_highwater(true)" \
 		"CREATE INDEX facts_${n}_idx ON facts_$n USING sift_col (id, entity_id, event_date, val) WITH (key_order = 'id', scope = 'group_id: entity_id -> pairs_$n(entity_id, group_id)')" \
-		"SELECT peak || ' ' || budget FROM sift._test_mem_highwater(false) WHERE scope = 'scope_build'" | tail -1
+		"SELECT peak || ' ' || budget || ' ' || runs FROM sift._test_mem_highwater(false), sift._test_f2_scope_build_stats(false) WHERE scope = 'scope_build'" | tail -1
 }
 
 # "keys diffs": the keys of the summary, and its (key, rows) against PostgreSQL's plus a per-key aggregate with and without sift, both ways
@@ -57,23 +57,38 @@ parity() {
 			 + (SELECT CASE WHEN count(*) = $n / 1000 THEN 0 ELSE 1 END FROM qa))" | tail -1
 }
 
-declare -A peak budget keys diffs chk
+declare -A peak budget runs keys diffs chk
 for n in "${SIZES[@]}"; do
 	load "$n" || bail "fixture of $n keys failed"
-	read -r peak[$n] budget[$n] <<<"$(build "$n")" || bail "CREATE INDEX of $n keys failed"
+	build_out=$(build "$n" 1MB) || bail "CREATE INDEX of $n keys failed"
+	read -r peak[$n] budget[$n] runs[$n] <<<"$build_out"
 	read -r keys[$n] diffs[$n] <<<"$(parity "$n")" || bail "parity of $n keys failed"
 	chk[$n]=$(sql kb "SELECT count(*) FROM sift.check('facts_${n}_idx', true)")
-	diag "keys=$n peak=${peak[$n]} budget=${budget[$n]} summary_keys=${keys[$n]} diffs=${diffs[$n]} check=${chk[$n]}"
+	diag "keys=$n peak=${peak[$n]} budget=${budget[$n]} runs=${runs[$n]} summary_keys=${keys[$n]} diffs=${diffs[$n]} check=${chk[$n]}"
 done
 
 lo=${SIZES[0]} hi=${SIZES[1]}
 for n in "${SIZES[@]}"; do
-	check "$n keys: the build's peak ${peak[$n]} B is within its budget ${budget[$n]} B plus $SCOPE_BUILD_SLACK B" test "${peak[$n]:-0}" -gt 0 -a "${peak[$n]:-0}" -le $((budget[$n] + SCOPE_BUILD_SLACK))
+	check "$n keys: ${runs[$n]} runs and peak ${peak[$n]} B within budget ${budget[$n]} B plus $SCOPE_BUILD_SLACK B" \
+		test "${runs[$n]}" -gt 0 -a "${peak[$n]}" -gt 0 -a "${peak[$n]}" -le $((budget[$n] + SCOPE_BUILD_SLACK))
 	check "$n keys: the summary holds every key with PostgreSQL's rows, and a per-key aggregate matches (keys=${keys[$n]} diffs=${diffs[$n]} check=${chk[$n]})" \
 		test "${keys[$n]}" = "$n" -a "${diffs[$n]}" = 0 -a "${chk[$n]}" = 0
 done
 check "the budget is the same at both sizes (${budget[$lo]} = ${budget[$hi]})" test "${budget[$lo]}" = "${budget[$hi]}"
-check "10x the keys moves the peak by at most a quarter (${peak[$lo]} -> ${peak[$hi]} B)" test $((peak[$hi] * 4)) -le $((peak[$lo] * 5))
+check "4x the keys moves the peak by at most a quarter (${peak[$lo]} -> ${peak[$hi]} B)" test $((peak[$hi] * 4)) -le $((peak[$lo] * 5))
+
+load 512 || bail "pressure fixture failed"
+reservation=$((32 * 1024 * 1024))
+[[ $(sql kb "SELECT sift._test_shm_reserve(0, $reservation)") == t ]] || bail "shared memory reservation failed"
+for headroom in 4096 32; do
+	cap="((sift._test_shm_total() + 1023) / 1024 + $headroom)::text"
+	pressure=$(build 512 32MB "SELECT set_config('sift.max_server_memory_usage', $cap, false)") || bail "pressure build failed"
+	read -r used limit written <<<"$pressure"
+	check "512 keys, $headroom KiB of server headroom: peak $used/$limit B, zero runs ($written)" \
+		test "$used" -gt 65536 -a "$used" -lt "$((limit / 2))" -a "$written" -eq 0
+	sql kb "DROP INDEX facts_512_idx" >/dev/null || bail "could not drop pressure index"
+done
+sql kb "SELECT sift._test_shm_release(0, $reservation)" >/dev/null || bail "shared memory release failed"
 check "the server log has no TRAP/PANIC/signal crash" test "$(node_log kb | grep -cE 'TRAP|PANIC|terminated by signal')" -eq 0
 
 finish

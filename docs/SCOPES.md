@@ -109,7 +109,7 @@ GROUP BY r.kind;
 
 The pair relation needs a B-tree covering the member and scope keys, supplied here by its primary key. The `IN` predicate counts each matching record once. A partial scope can serve queries whose fact conditions imply its predicate. The `base`, `populate`, and `refresh` options control base selection, initial population, and refresh scheduling.
 
-A synchronous build can use parallel maintenance workers when the base has multiple parts and the maintenance memory budget can support them. A build holds its share of the maintenance memory budget however many keys the scope has: past it, it writes the keys it holds to a temporary file as a run and merges the runs at the end. Refreshes reuse existing rollups and rebuild the scope keys affected by new or replaced parts and pair edits. If the pair journal can no longer describe the changes, maintenance rebuilds the summary.
+A synchronous build can use parallel maintenance workers when the base has multiple parts and the maintenance memory budget can support them. A build flushes open nodes and drops month cubes to reclaim memory. If the remaining run state fills its share of the maintenance memory budget, the build writes it to a temporary file. It merges those runs at the end. Refreshes reuse existing rollups and rebuild the scope keys affected by new or replaced parts and pair edits. If the pair journal can no longer describe the changes, maintenance rebuilds the summary.
 
 ## 2. How the Entity-Once Engine Works
 

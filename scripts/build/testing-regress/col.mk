@@ -189,6 +189,7 @@ TESTING_REGRESS += col/scan/key_range
 TESTING_REGRESS += col/scan/unit_order
 TESTING_REGRESS += col/scope/alter
 TESTING_REGRESS += col/scope/am
+TESTING_REGRESS += col/scope/answers
 TESTING_REGRESS += col/scope/auto_rollup
 TESTING_REGRESS += col/scope/build
 TESTING_REGRESS += col/scope/build_admission_denied

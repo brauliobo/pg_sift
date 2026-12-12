@@ -338,9 +338,8 @@ SiftEmitStream *
 sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit, MemoryContext parent)
 {
 	MemoryContext caller = CurrentMemoryContext;
-	SiftEmitStream *st = emit_stream_alloc_init(parent, caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS,
-												sift_hdr_rings(&em->hdr), em->hdr.time_leaf >= 0,
-												(em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, pool_limit);
+	SiftEmitStream *st = emit_stream_alloc_init(parent, caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS, sift_hdr_rings(&em->hdr),
+												em->hdr.time_leaf >= 0, (em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, pool_limit);
 
 	st->local_out = (SiftScopeWrite) {.append = write_flat_cb, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
 	st->out = stream == NULL ? &st->local_out : stream;

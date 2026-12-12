@@ -306,7 +306,7 @@ CREATE FUNCTION sift._test_f2_scope_build_stats(reset bool DEFAULT false, OUT gr
 												OUT tail_reads int8, OUT route_granules int8, OUT row_decodes int8, OUT l1_flushes int8, OUT evictions int8,
 												OUT l2_spills int8, OUT l2_spill_bytes int8, OUT peak_live int8, OUT full int4, OUT parts int4, OUT dirty int4,
 												OUT combined int4, OUT overlay_skipped int8, OUT scope_validated_calls int8, OUT last_mode text,
-												OUT fused_sources int4, OUT merge_peak_bytes int8) RETURNS record
+												OUT fused_sources int4, OUT merge_peak_bytes int8, OUT runs int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_build_stats' LANGUAGE C STRICT;
 -- src/col/f2/compact/stats_test.c: the compactions this backend committed through VACUUM, sift.maintain() and sift.merge() since the last reset (deferred: given up), and the tiny parts
 -- sift_compact_pack_tails moved with the pages that gave back

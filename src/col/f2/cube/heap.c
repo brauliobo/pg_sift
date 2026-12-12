@@ -164,24 +164,19 @@ order_rank(const SiftTopKOrder *o, uint32 gidx)
 	return o->rank[lo];
 }
 
-int
-sift_topk_cmp(const SiftTopKOrder *order, const SiftScopeNewest *a, const SiftScopeNewest *b)
+/* sift_newest_cmp, with the ties of time across parts broken by their rank in the order of the heap */
+static int
+ring_cmp(const SiftTopKHeap *h, const SiftScopeNewest *a, const SiftScopeNewest *b)
 {
-	if (order != NULL && a->time == b->time && a->gidx != b->gidx)
+	if (h->order != NULL && a->time == b->time && a->gidx != b->gidx)
 	{
-		uint32		ra = order_rank(order, a->gidx),
-					rb = order_rank(order, b->gidx);
+		uint32		ra = order_rank(h->order, a->gidx),
+					rb = order_rank(h->order, b->gidx);
 
 		if (ra != rb)
 			return ra < rb ? -1 : 1;
 	}
 	return sift_newest_cmp(a, b);
-}
-
-static int
-ring_cmp(const SiftTopKHeap *h, const SiftScopeNewest *a, const SiftScopeNewest *b)
-{
-	return sift_topk_cmp(h->order, a, b);
 }
 
 static inline uint32

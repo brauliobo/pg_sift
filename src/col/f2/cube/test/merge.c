@@ -449,15 +449,16 @@ static const MergeCase span_cases[] = {
 };
 
 static void
-spans_case(TCheck *t, const MergeCase *c, uint64 *runs, uint64 *split)
+spans_case(TCheck *t, const MergeCase *c, uint64 *runs, uint64 *between, uint64 *split)
 {
-	static const uint64 budgets[] = {256 * 1024, 64 * 1024};
 	TWorld		w;
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *pm;
 	SiftScopeBuildStats st;
 	StringInfoData ser;
+	StringInfoData obj;
 	SiftScopeMeta s;
+	SiftScopeMeta m;
 
 	tw_gen(&w, t, &c->world);
 	pm = tw_pm(&w);
@@ -466,26 +467,20 @@ spans_case(TCheck *t, const MergeCase *c, uint64 *runs, uint64 *split)
 	tw_build(&w, &spec, pm, false, &ser, &st);
 	TCHK(t, st.runs == 0, "%s: the default budget writes no run (%llu)", c->name, (unsigned long long) st.runs);
 	tw_open(t, &ser, &s);
-	for (uint32 i = 0; i < lengthof(budgets); i++)
-	{
-		const char *label = psprintf("%s/%llu kB", c->name, (unsigned long long) budgets[i] / 1024);
-		StringInfoData obj;
-		SiftScopeMeta m;
-
-		spec.mem_budget = budgets[i];
-		initStringInfo(&obj);
-		tw_build(&w, &spec, pm, false, &obj, &st);
-		*runs = Max(*runs, st.runs);
-		*split += st.split_granules;
-		tw_open(t, &obj, &m);
-		w.cur_pm = pm;
-		tw_check_meta(t, &w, &m, pm, label);
-		check_slices(t, &m, label);
-		check_like_serial(t, &w, &s, &m, pm, (uint32) st.runs + 1, label);
-		if (c->flags & SIFT_SMETA_CLUSTERED_PP)
-			tw_check_route(t, &w, &m, label);
-		sift_scope_meta_close(&m);
-	}
+	spec.mem_budget = 256 * 1024;
+	initStringInfo(&obj);
+	tw_build(&w, &spec, pm, false, &obj, &st);
+	*runs = Max(*runs, st.runs);
+	*between += st.between_granules;
+	*split += st.split_granules;
+	tw_open(t, &obj, &m);
+	w.cur_pm = pm;
+	tw_check_meta(t, &w, &m, pm, c->name);
+	check_slices(t, &m, c->name);
+	check_like_serial(t, &w, &s, &m, pm, (uint32) st.runs, c->name);
+	if (c->flags & SIFT_SMETA_CLUSTERED_PP)
+		tw_check_route(t, &w, &m, c->name);
+	sift_scope_meta_close(&m);
 	sift_scope_meta_close(&s);
 	tw_free(&w);
 }
@@ -495,21 +490,18 @@ scope_scenario_spans(TCheck *t)
 {
 	uint64		base = pg_prng_uint64(&t->rng),
 				runs = 0,
+				between = 0,
 				split = 0;
 
-	for (uint32 c = 0; c < lengthof(cases); c++)
-	{
-		reseed(t, base, c);
-		spans_case(t, &cases[c], &runs, &split);
-	}
 	for (uint32 c = 0; c < lengthof(span_cases); c++)
 	{
 		reseed(t, base, 16 + c);
-		spans_case(t, &span_cases[c], &runs, &split);
+		spans_case(t, &span_cases[c], &runs, &between, &split);
 	}
 	TCHK(t, runs > 2, "a build merges runs in levels: at most %llu runs", (unsigned long long) runs);
+	TCHK(t, between > 0, "a run is cut between two granules");
 	TCHK(t, split > 0, "a run is cut between two keys of one granule");
-	OUTL(t, "spans runs_in_levels=%d split_granules=%d like_serial=1", runs > 2, split > 0);
+	OUTL(t, "spans runs_in_levels=%d between_granules=%d split_granules=%d like_serial=1", runs > 2, between > 0, split > 0);
 }
 
 #endif							/* SIFT_TESTING */

@@ -162,11 +162,9 @@ extern void sift_join_coal_fold_members(const SiftScopeL1Node *nd, const char *b
 extern bool sift_join_key_has_coalescible(const SiftScopeMeta *m, const SiftScopeL2Root *root);
 extern void sift_join_rec_copy_stream(SiftEmitStream *st, const SiftScopeMeta *m, uint32 ord,
 									  const SiftScopeL2Root *root, SiftJoinRefFn ref_fn, void *ref_arg);
-/* order: how the rings break ties of time (the runs of a builder that has one), NULL: by granule. by_source: the nodes of the key follow the sources, which are in
-   the order of their granules (the runs of one build), not their least members */
 extern bool sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 key,
-								 const SiftJoinSrc *src, uint32 nsrc, const uint32 *depth, uint32 nrings, const SiftTopKOrder *order,
-								 bool wide, bool coalesce_nodes, bool by_source, SiftJoinRefFn ref_fn, void *ref_arg);
+								 const SiftJoinSrc *src, uint32 nsrc, const uint32 *depth, uint32 nrings,
+								 bool wide, bool coalesce_nodes, SiftJoinRefFn ref_fn, void *ref_arg);
 
 /* Explicitly frees heap allocations owned by a SiftKeyRec (free_node_blocks: true when nr->block was palloc'd) */
 extern void sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks);

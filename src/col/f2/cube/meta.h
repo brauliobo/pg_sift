@@ -258,7 +258,7 @@ typedef struct SiftScopeCubeAcc
 	int64		time_min;
 	int64		time_max;
 	bool		has_time;
-	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
+	SiftScopeLeafAgg *leaf;		/* shape.nmeas entries, owned by the cube: sift_scube_free releases them */
 	SiftScopeDim dim[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeDim rollup[SIFT_SCOPE_ROLLUPS_CAP];
 	SiftScopeDSet *dset[SIFT_SCOPE_DSETS_CAP];
@@ -387,8 +387,13 @@ extern int64 sift_scope_year_end(int32 year);
 extern bool sift_scope_monthmap_tz_safe(bool zoned, bool tz_is_utc);
 extern bool sift_scope_months_inside(int64 lo, int64 hi, int32 *first, int32 *last);
 extern void sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape);
+/* An empty cube over the caller's leaf[shape.nmeas]: never given to sift_scube_free */
+extern void sift_scube_view(SiftScopeCubeAcc *a, SiftScopeShape shape, SiftScopeLeafAgg *leaf);
+/* The cube of a read that found no rows: every measure a reader asks for is zero; never freed */
+extern const SiftScopeCubeAcc *sift_scube_none(void);
 extern void sift_scube_clear(SiftScopeCubeAcc *a);
 extern void sift_scube_free(SiftScopeCubeAcc *a);
+extern void sift_scube_free_tables(SiftScopeCubeAcc *a);
 extern void sift_scube_flatten_leaves(SiftScopeCubeAcc *a);
 extern void sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
 /* A cube read in key order has its tables ascending: building leaves one append-only and hashed, and this puts it right (no change to what the cube holds) */
@@ -414,6 +419,8 @@ extern bool sift_scube_equal(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *
 extern bool sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ignore);
 extern void sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a);
 extern bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a);
+extern void sift_scube_dump(StringInfo out, const SiftScopeCubeAcc *a);
+extern bool sift_scube_undump(const char *p, uint32 len, SiftScopeCubeAcc *a);
 extern bool sift_scube_read_needs(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct, bool dim_bins);
 extern bool sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask, uint64 *row_count_out, uint64 *nnull_out, uint16 *zflags_out, uint16 *nmeas_out);
 extern const SiftScopeGroup *sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key);
@@ -584,7 +591,8 @@ typedef struct SiftScopeBuildStats
 	uint64		l2_spills;		/* evictions of a key's level-2 month/day cubes */
 	uint64		l2_spill_bytes;	/* evicted in-memory bytes with full L1 cubes, written spill bytes with measure-only L1 cubes */
 	uint64		peak_live;		/* the most bytes the accumulators held at the end of a granule, after eviction and spill */
-	uint64		runs;			/* the runs the build wrote to temporary files when its tree reached its budget */
+	uint64		runs;			/* the initial runs written to temporary files, including the tail */
+	uint64		between_granules;	/* cuts between granules */
 	uint64		split_granules;	/* of runs, those cut between two keys of one granule */
 } SiftScopeBuildStats;
 
@@ -975,12 +983,6 @@ typedef struct SiftScopeMergeJob
 	const SiftScopeMergeSrc *src;	/* of disjoint granules */
 	uint32		nsrc;
 	uint64	   *peak_bytes;		/* optional: high-water mark of CurrentMemoryContext tree during merge */
-	const struct SiftScopeDict *dict;	/* optional: the dictionary of the object, which each source's begins (the runs of one build); NULL: theirs, all alike */
-	struct SiftMemTracker *mem;	/* optional: measured where the merge samples its peak */
-	MemoryContext out_cx;		/* optional: the context the object is written in (a writer may allocate there); NULL: the merge's own */
-	bool		runs;			/* the sources are the runs of one build, in the order of their granules: a key's nodes keep that order, so the pieces of one node coalesce */
-	bool		run;			/* the object is a run of a build that another merge reads: its level-1 nodes are copied for the last merge to coalesce, and it names no pairs */
-	const struct SiftTopKOrder *ring_order;	/* optional: how the rings break ties of time (the runs of a builder that has one); NULL: by granule */
 } SiftScopeMergeJob;
 
 /* The object of the granules of every source: a key of one source is copied as bytes, a key of several is joined from their nodes; the slices of each follow those of the one before */

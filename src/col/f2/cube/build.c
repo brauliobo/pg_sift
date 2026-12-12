@@ -9,7 +9,7 @@
  * What a key accumulates is bounded: one open level-1 node (at most SIFT_SCOPE_L1_CAP granules), the running level-2 cube and a ring of
  * SIFT_SCOPE_TOPK_CAP rows. When the accumulators of all keys pass the memory budget the key with the largest open node is flushed (a heap
  * finds it without a scan); when the flushed nodes' month cubes of level 2 are what holds the memory, the least recently touched keys write
- * theirs to a temporary file and read them back when the object is laid out. When the tree of the build still reaches its budget, between
+ * theirs to a temporary file and read them back when the object is laid out. When the run still reaches its budget after eviction, between
  * two granules or two keys of one, the keys go out as a run (build_int.h), so the build holds no more keys than its budget takes.
  */
 /* check-memory: allow-allocs the arrays follow the keys and the level-1 nodes of one run, which the budget bounds, and the parts of one build */
@@ -92,7 +92,9 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	sift_sdict_init(&b->dict, cx);
 	b->gran_cx = sift_mem_allocset_create(cx, "scope summary build granule");
 	b->run_cx = sift_mem_allocset_create(cx, "scope summary build run");
-	sift_sbld_run_begin(b);
+	b->acc_cx = sift_mem_allocset_exact_create(cx, "scope summary build keys");
+	b->acc_limit = b->acc_room = b->budget / 2;
+	sift_sbld_state_begin(b);
 	return b;
 }
 
@@ -200,50 +202,6 @@ key_takes(const SiftScopeBuild *b, uint32 ord, uint32 gidx)
  * 1. Level-1 nodes
  * ------------------------------------------------------------------------- */
 
-/* Room for one more key in the arrays the run indexes by key */
-static void
-keys_grow(SiftScopeBuild *b)
-{
-	const uint32 cap = b->capkeys * 2;
-
-	b->keys = repalloc(b->keys, sizeof(KeyAcc *) * cap);
-	b->open_size = repalloc0(b->open_size, sizeof(Size) * b->capkeys, sizeof(Size) * cap);
-	b->l2m_size = repalloc0(b->l2m_size, sizeof(Size) * b->capkeys, sizeof(Size) * cap);
-	sift_mheap_grow(&b->open, cap, b->open_size);
-	sift_mheap_grow(&b->open_small, cap, b->open_size);
-	sift_mheap_grow(&b->l2m_heap, cap, b->l2m_size);
-	b->capkeys = cap;
-}
-
-static KeyAcc *
-key_acc(SiftScopeBuild *b, uint32 ord)
-{
-	bool		found;
-	KeyIndexEntry *e = key_index_insert(b->key_index, ord, &found);
-	KeyAcc	   *k;
-
-	if (found)
-		return b->keys[e->idx];
-	if (b->nactive == b->capkeys)
-		keys_grow(b);
-	e->idx = b->nactive++;
-	k = b->keys[e->idx] = palloc0(sizeof(*k));
-	k->idx = e->idx;
-	/* MEM[MEM-SCOPE-09]: key ring heap headers only until a row arrives (nrings * 24 B; was 1,040 B) */
-	k->ring = palloc0(sizeof(SiftTopKHeap) * b->nrings);
-	for (uint32 q = 0; q < b->nrings; q++)
-		k->ring[q] = (SiftTopKHeap) {.depth = b->depth[q],.order = b->ring_order};
-	k->ord = ord;
-	k->scope_key = b->pm->scope_keys[ord];
-	k->spill.file = -1;
-	sift_scube_init(&k->l1_all, sift_sbld_l1_shape(b));
-	sift_scube_init(&k->l2_all, b->spec.shape);
-	sift_smonth_init(&k->l1_months);
-	sift_smonth_init(&k->l2_months);
-	sift_sday_init(&k->l1_days);
-	sift_sday_init(&k->l2_days);
-	return k;
-}
 static void
 member_note(KeyAcc *k, int64 member, bool coded)
 {
@@ -468,7 +426,7 @@ static void
 close_ref(SiftScopeBuild *b, KeyAcc *k)
 {
 	if (k->nrefs == SIFT_SCOPE_L1_CAP)
-		sift_sbld_flush_l1(b, k, b->open_live > sift_sbld_acc_budget(b) / 2);
+		sift_sbld_flush_l1(b, k, b->open_live > b->acc_room / 2);
 	sift_sbld_account(b, k);
 }
 
@@ -522,7 +480,7 @@ key_ensure_l1_excl(SiftScopeBuild *b, KeyAcc *k)
 {
 	if (k->l1_excl == NULL)
 	{
-		k->l1_excl = palloc0(sizeof(KeyExclAcc));
+		k->l1_excl = MemoryContextAllocZero(b->excl_cx, sizeof(KeyExclAcc));
 		sift_scube_init(&k->l1_excl->all, sift_sbld_l1_shape(b));
 		sift_smonth_init(&k->l1_excl->months);
 		sift_sday_init(&k->l1_excl->days);
@@ -547,7 +505,7 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 	{
 		b->capslices = b->capslices == 0 ? 64 : b->capslices * 2;
 		/* check-memory: allow slice directory may exceed 1 GiB when level-0 slices exceed 33M */
-		b->slices = b->slices == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, (Size) b->capslices * sizeof(*b->slices)) : repalloc_huge(b->slices, (Size) b->capslices * sizeof(*b->slices));
+		b->slices = b->slices == NULL ? MemoryContextAllocHuge(b->run_cx, (Size) b->capslices * sizeof(*b->slices)) : repalloc_huge(b->slices, (Size) b->capslices * sizeof(*b->slices));
 	}
 	pfree(sb.data);
 	b->slices[b->nslices++] = e;
@@ -597,7 +555,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 				em_fold_granule(b, src, gidx, h, &gc, all_excl ? 1 : 0);
 		}
 		sift_sbld_cut_if_full(b);
-		k = key_acc(b, owners[i]);
+		k = sift_sbld_key_acc(b, owners[i]);
 		if (sift_sbld_l1_meas_only(b))
 		{
 			if (all_excl)
@@ -783,7 +741,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		const bool independent = stored && sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf);
 
 		sift_sbld_cut_if_full(b);
-		k = key_acc(b, s->ord);
+		k = sift_sbld_key_acc(b, s->ord);
 		if (independent)
 			sift_sbld_flush_l1(b, k, false);
 
@@ -995,9 +953,27 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 		b->stats.impure++;
 		granule_cut(b, src, gidx, &h, UINT32_MAX);
 	}
-	sift_sbld_evict_if_over(b);
 	b->run_granules++;
 	b->in_granule = false;
-	sift_sbld_cut_if_full(b);
+	sift_sbld_measure(b);
+	if (sift_sbld_evict_if_over(b) && sift_sbld_runs_allowed(b))
+		sift_sbld_run_cut(b);
 	OUT_BUILD();
+}
+
+void
+sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
+{
+	for (uint32 g = 0; g < b->total_granules; g++)
+		sift_scope_build_on_granule(b, src, g);
+}
+
+void
+sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
+{
+	for (uint32 i = 0; i < n; i++)
+	{
+		SIFT_INVARIANT(gidx[i] < b->total_granules && (i == 0 || gidx[i - 1] < gidx[i]), "scope build: a granule list that is not ascending or out of the parts");
+		sift_scope_build_on_granule(b, src, gidx[i]);
+	}
 }

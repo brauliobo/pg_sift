@@ -5,17 +5,20 @@
 #include "col/compress.h"
 #include "col/f2/scope/spill.h"
 
-/* A spill of blocks of blk bytes, nslots of them kept decompressed: a reader of many places at once (a merge of the runs of a build) wants more, smaller blocks */
+/*
+ * A spill of blocks of blk bytes, nslots of them kept decompressed, compressed at lz4_level: a reader of many places at once (a merge of the runs of a
+ * build) wants more, smaller blocks, and what it reads back once wants the fast level
+ */
 static inline void
-sift_scope_spill_init_blk(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name, uint32 blk, uint32 nslots)
+sift_scope_spill_init_blk(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name, uint32 blk, uint32 nslots, int lz4_level)
 {
-	*s = (SiftScopeSpill) {.file = file, .mcxt = mcxt, .name = name, .blk = blk, .nslots = Min(nslots, SIFT_SCOPE_SPILL_SLOTS)};
+	*s = (SiftScopeSpill) {.file = file, .mcxt = mcxt, .name = name, .blk = blk, .nslots = Min(nslots, SIFT_SCOPE_SPILL_SLOTS), .lz4_level = lz4_level};
 }
 
 static inline void
 sift_scope_spill_init(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name)
 {
-	sift_scope_spill_init_blk(s, file, mcxt, name, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT);
+	sift_scope_spill_init_blk(s, file, mcxt, name, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT, SIFT_SCOPE_SPILL_LZ4_LEVEL);
 }
 
 static inline void
@@ -63,7 +66,7 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 		const Size cap = sift_colz_bound(SIFT_CC_ALG_LZ4, s->wlen);
 
 		packed = palloc(cap);
-		const Size clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 3, src, s->wlen, packed, cap);
+		const Size clen = sift_colz_compress(SIFT_CC_ALG_LZ4, s->lz4_level, src, s->wlen, packed, cap);
 
 		if (clen > 0 && clen < bytes)
 		{

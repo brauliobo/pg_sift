@@ -443,11 +443,7 @@ read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 		sift_scube_free(&cube);
 	}
 	else if (!st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
-	{
-		SiftScopeCubeAcc none = {0};
-
-		add_row(st, &none, 0, 0);
-	}
+		add_row(st, sift_scube_none(), 0, 0);
 }
 
 /* The cubes of the keys added, for a statement that names several keys or none and does not group by them: the aggregates of the join over all of them (a row of the facts counts once for each key its member is in) */
@@ -510,11 +506,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		sift_scube_free(&all);
 	}
 	else if (!st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
-	{
-		SiftScopeCubeAcc none = {0};
-
-		add_row(st, &none, 0, 0);
-	}
+		add_row(st, sift_scube_none(), 0, 0);
 	return !st->inexact;
 }
 
@@ -614,7 +606,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 		if (nkeys == 0)
 		{
 			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
-				add_row(st, &(SiftScopeCubeAcc) {0}, 0, 0);
+				add_row(st, sift_scube_none(), 0, 0);
 			return !st->inexact;
 		}
 		for (uint32 i = 0; i < nkeys; i++)
@@ -822,7 +814,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		st->dset1_meas = sift_scope_merge_dset1_meas(merge);
 		sift_scope_merge_emit(merge, emit_row, st);
 		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_member && !st->spec->by_month && !st->spec->grouped_const && st->spec->nmap_groups == 0)
-			emit_row(st, 0, 0, &(SiftScopeCubeAcc) {0});
+			emit_row(st, 0, 0, sift_scube_none());
 	}
 	else if (merge != NULL)
 		sift_scope_merge_free(merge);

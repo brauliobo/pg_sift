@@ -650,7 +650,7 @@ test_lz4_merge_perf(void)
 		}
 		initStringInfo(&one_out);
 		st = sift_emit_stream_begin(&one_out, NULL, &em, 1024 * 1024, CurrentMemoryContext);
-		SIFT_CHECK(sift_join_key_stream(st, &spec, ref_root->scope_key, js, MP_NSRC, depth, 1, NULL, false, false, false, NULL, NULL));
+		SIFT_CHECK(sift_join_key_stream(st, &spec, ref_root->scope_key, js, MP_NSRC, depth, 1, false, false, NULL, NULL));
 		sift_emit_stream_finish(st, &em);
 		SIFT_CHECK(sift_scope_meta_open(&one_meta, one_out.data, one_out.len));
 		one_root = sift_scope_root_at(&one_meta, 0, &(SiftScopeL2Root) {0});

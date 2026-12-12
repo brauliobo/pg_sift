@@ -1,6 +1,7 @@
 /*
- * memshim.c - the memory context parent and the tracker of core/memtrack.c for the unit tests: the contexts of pgshim.c are one heap that a reset does not free, so a
- * tracker has no tree to measure and a scope summary build of a unit test holds one run (its runs are tested in the server: sift._test_scope_summary('spans')).
+ * memshim.c - memory tracker stubs for the single heap in pgshim.c. A context holds no live bytes here, so the keys of a
+ * unit scope build never pass their limit and it never cuts a run.
+ * The server tests exercise cuts with sift._test_scope_summary('spans').
  */
 #include "postgres.h"
 
@@ -15,13 +16,25 @@ MemoryContextGetParent(MemoryContext c)
 __attribute__((weak)) void
 sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, Size slice_bytes)
 {
-	*t = (SiftMemTracker) {.name = name, .root_cx = cx, .budget = slice_bytes, .owns_cx = owns_cx};
+	*t = (SiftMemTracker) {.name = name, .root_cx = cx, .budget = slice_bytes, .soft_limit = SIZE_MAX, .owns_cx = owns_cx};
 }
 
 __attribute__((weak)) Size
 sift_mem_used(SiftMemTracker *t)
 {
 	return t->last_used;
+}
+
+__attribute__((weak)) Size
+sift_mem_context_live(MemoryContext cx)
+{
+	return 0;
+}
+
+__attribute__((weak)) SiftMemPressure
+sift_mem_shared_pressure(const SiftMemTracker *t)
+{
+	return SIFT_MEM_OK;
 }
 
 __attribute__((weak)) SiftMemPressure

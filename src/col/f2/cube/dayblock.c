@@ -351,7 +351,8 @@ sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const S
 	for (uint32 i = 0; i < days->n; i++)
 	{
 		const SiftScopeDayEntry *de = &days->e[i];
-		SiftScopeCubeAcc acc = {0};
+		SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
+		SiftScopeCubeAcc acc = {.leaf = leaf};
 
 		acc.shape = cshape;
 		acc.row_count = de->row_count;
@@ -410,7 +411,8 @@ void
 sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 {
 	const SiftScopeDayEntry *de = &t->e[idx];
-	SiftScopeCubeAcc acc = {0};
+	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
+	SiftScopeCubeAcc acc = {.leaf = leaf};
 
 	acc.shape = (SiftScopeShape) {.nmeas = t->shape.nmeas, .float_meas = t->shape.float_meas, .bin_meas = t->shape.bin_meas, .minmax = t->shape.minmax};
 	acc.row_count = de->row_count;
@@ -854,7 +856,7 @@ sift_scube_flatten_leaves(SiftScopeCubeAcc *a)
 
 	if (a->shape.ndims == 0 && a->shape.nrollups == 0 && a->shape.ndsets == 0)
 		return;
-	sift_scube_free(a);
+	sift_scube_free_tables(a);
 	a->shape = flat;
 }
 

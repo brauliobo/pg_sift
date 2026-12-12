@@ -581,8 +581,8 @@ verify_float_spill_order(void)
 		uint32		spills;
 		double		sum;
 	} cases[] = {
-		{0, 1, 1, 1.0},
-		{SIFT_SMETA_L1_MEAS_ONLY, 1, 3, 0.0},
+		{0, 1, 3, 1.0},
+		{SIFT_SMETA_L1_MEAS_ONLY, 1, 3, 1.0},
 		{SIFT_SMETA_L1_MEAS_ONLY, 2, 2, 1.0}
 	};
 	MemWorld   *w = world_create(1);

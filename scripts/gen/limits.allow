@@ -13,7 +13,6 @@ PROBE_MEMO_SLOTS	entries in the batch-local star probe cache, with collisions re
 ROUTE_CHUNK_SLOTS	LRU chunk slots per cached scope summary reader (fixed window over decompressed 64 KB chunks)
 ROUTE_INDEX_SLOTS	cached chunk directory entries per scope summary reader (fixed 128-entry window)
 ROUTE_META_CACHE_SLOTS	slots in the per-backend scope summary reader cache (bounded by sift_backend_cache_kb; LRU eviction)
-RUN_POOL_SLOTS	decompressed blocks a merge of the runs of a scope summary build keeps of each run (about one for each place it reads at once): the fan-in of the merge counts them against the budget
 SPARSE_PART_MAX_GRANULES	maximum kept granules per part for the sparse point-read fast path; parts with more take the full pin path
 ESTIMATE_MEMO_MAX_KEY	size of the key of a planner memo: an internal cache bound with no visible effect
 MERGE_MAX_BYTES	no caller left: delete it in a cleanup

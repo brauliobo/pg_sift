@@ -396,7 +396,8 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 		return;
 	for (int g = 0; g < ngroups; g++)
 	{
-		SiftScopeCubeAcc syn = {0};
+		SiftScopeLeafAgg syn_leaf = {0};
+		SiftScopeCubeAcc syn = {.leaf = &syn_leaf};
 		const SiftScopeCubeAcc *use_c = c;
 		int			use_attno = sp->map_slots[grp_rep[g]];
 		int			nslots_in_g = 0;

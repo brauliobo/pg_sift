@@ -33,7 +33,7 @@ else
 	BUDGET_SECS=${BUDGET_SECS:-60}
 fi
 
-plan 24
+plan 25
 node_init pms 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -199,6 +199,7 @@ run_build() {
 		SELECT 'RSS_PEAK|' || sift._test_rss_peak_stop();
 		SELECT 'BSTATS|' || workers_launched || '|' || parts_written || '|' || ambuild_temp_bytes || '|' || ambuild_temp_files
 		FROM sift._test_build_stats();
+		SELECT 'RUNS|' || runs FROM sift._test_f2_scope_build_stats(false);
 		SELECT 'STATS|' || nkeys || '|' || l0_slices || '|' || l1_nodes || '|' || bytes
 		FROM sift.scope_stats('${idx}') WHERE scope_ord = 0;
 		SELECT 'RELSIZE|' || pg_relation_size('${idx}');
@@ -308,6 +309,7 @@ compare_scope_objects() {
 # Path 1a: Serial Fused CREATE INDEX (max_parallel_maintenance_workers = 0)
 # ============================================================================
 out_s=$(run_build facts_idx_s regular 0) || bail "serial CREATE INDEX failed"
+s_runs=$(parse_val RUNS "$out_s")
 q_s=$(verify_index_queries facts_idx_s) || bail "serial query verify failed"
 
 # Snapshot serial reference scope_keys (all 128 keys) + scope_latest Top-K rings,
@@ -521,6 +523,7 @@ check "all 128 scope keys present across serial ($s_kcnt), parallel ($p_kcnt), C
 	test "$s_kcnt" -eq 128 -a "$p_kcnt" -eq 128 -a "$c_kcnt" -eq 128
 check "serial scope_keys match PG SeqScan ground truth (0 EXCEPT ALL diffs: $s_gt_d)" \
 	test "${s_gt_d:-9}" -eq 0
+check "serial build writes at most one run ($s_runs)" test "${s_runs:-2}" -le 1
 check "parallel fused scope_keys match serial and PG SeqScan (0 EXCEPT ALL diffs: vs_gt=$p_gt_d vs_serial=$p_s_d)" \
 	test "${p_gt_d:-9}" -eq 0 -a "${p_s_d:-9}" -eq 0
 check "parallel CIC scope_keys match serial and PG SeqScan (0 EXCEPT ALL diffs: vs_gt=$c_gt_d vs_serial=$c_s_d, valid=$cic_valid)" \

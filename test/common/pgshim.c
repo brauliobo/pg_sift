@@ -432,6 +432,12 @@ GenerationContextCreate(MemoryContext parent, const char *name, Size minContextS
 	return (MemoryContext) 1;
 }
 
+__attribute__((weak)) MemoryContext
+SlabContextCreate(MemoryContext parent, const char *name, Size blockSize, Size chunkSize)
+{
+	return (MemoryContext) 1;
+}
+
 void
 MemoryContextDelete(MemoryContext c)
 {

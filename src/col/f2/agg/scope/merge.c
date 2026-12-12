@@ -354,10 +354,11 @@ emit_sorted(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg, int64 *nkeys_o
 		uint64		cnt;
 		int64		nk;
 		SiftScopeLeafAgg leaf[SIFT_SCOPE_LAYOUT_MEAS];
-		SiftScopeCubeAcc row_cube = {.shape = merge->shape};
+		SiftScopeCubeAcc row_cube;
 		MemoryContext old;
 		bool		same;
 
+		sift_scube_init(&row_cube, merge->shape);
 		decode_sort_row(merge, &k, &m, &cnt, &nk, leaf, &row_cube);
 		same = have && cur_month == m &&
 			(merge->compare == NULL || DatumGetInt32(FunctionCall2Coll(merge->compare, C_COLLATION_OID, cur_key, k)) == 0);
@@ -446,16 +447,20 @@ sift_scope_merge_emit_counted(SiftScopeMerge *merge, SiftScopeEmit emit, void *a
 	for (int at = 0; at < n;)
 	{
 		const ScopeCubeRow *first = rows[at++];
-		SiftScopeCubeAcc cube = {.shape = merge->shape,.row_count = first->count};
+		SiftScopeCubeAcc cube;
 		int64		nkeys = first->nkeys;
 
+		sift_scube_init(&cube, merge->shape);
+		cube.row_count = first->count;
 		memcpy(cube.leaf, first->leaf, bytes);
 		row_fill_dset(&cube, first);
 		while (at < n && compare_rows(first, rows[at], merge) == 0)
 		{
 			const ScopeCubeRow *row = rows[at++];
-			SiftScopeCubeAcc next = {.shape = merge->shape,.row_count = row->count};
+			SiftScopeCubeAcc next;
 
+			sift_scube_init(&next, merge->shape);
+			next.row_count = row->count;
 			nkeys += row->nkeys;
 			memcpy(next.leaf, row->leaf, bytes);
 			row_fill_dset(&next, row);

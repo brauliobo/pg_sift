@@ -28,8 +28,8 @@ node_cmp(const void *a, const void *b)
 	return x->first_arrival < y->first_arrival ? -1 : x->first_arrival > y->first_arrival;
 }
 
-static int
-key_ord_cmp(const void *a, const void *b)
+int
+sift_sbld_key_ord_cmp(const void *a, const void *b)
 {
 	const KeyAcc *x = *(KeyAcc *const *) a,
 			   *y = *(KeyAcc *const *) b;
@@ -37,8 +37,8 @@ key_ord_cmp(const void *a, const void *b)
 	return x->ord < y->ord ? -1 : x->ord > y->ord;
 }
 
-static int
-node_arrival_cmp(const void *a, const void *b)
+int
+sift_sbld_node_arrival_cmp(const void *a, const void *b)
 {
 	const NodeRec *x = a,
 			   *y = b;
@@ -219,8 +219,8 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const SiftS
 	}
 }
 
-static void
-l2_from_nodes(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const NodeRec *nodes, uint32 n)
+void
+sift_sbld_l2_from_nodes(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const NodeRec *nodes, uint32 n)
 {
 	for (uint32 j = 0; j < n; j++)
 	{
@@ -580,18 +580,37 @@ uint64
 sift_sbld_stream_room(SiftScopeBuild *b)
 {
 	const Size	used = sift_mem_used(&b->mem);
+	const Size	room = b->budget + MemoryContextMemAllocated(b->acc_cx, true);
 
-	return Max((b->budget - Min(used, b->budget)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
+	return Max((room - Min(used, room)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
+}
+
+/* The next key to lay out and its nodes: of the runs when raw is not NULL, else of the run in hand, whose nodes are in its order from *n */
+static KeyAcc *
+end_next_key(SiftScopeBuild *b, SiftSbldRawIter *raw, const SiftScopeSection *l1_sec, uint32 ki, uint32 *n, NodeRec **nodes, uint32 *nnodes)
+{
+	const uint32 first = *n;
+
+	if (raw != NULL)
+		return sift_sbld_raw_next(b, raw, l1_sec, nodes, nnodes);
+	if (ki == b->nactive)
+		return NULL;
+	while (*n < b->nnodes && b->nodes[*n].pm_ord == b->keys[ki]->ord)
+		(*n)++;
+	*nnodes = *n - first;
+	*nodes = *nnodes > 0 ? b->nodes + first : NULL;
+	return b->keys[ki];
 }
 
 /*
- * The summary of the run in hand streamed into out, or output when it is not NULL: the open stream in *stp and the entity months in em_pool, for the caller to close
- * them on an error. whole: the object is the whole build's, which names the pairs; a run's is merged into it
+ * The summary of the build streamed into out, or output when it is not NULL: the open stream in *stp and the entity months in em_pool, for the caller to close
+ * them on an error
  */
 static void
-build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool whole, SiftEmitStream *volatile *stp, SiftScopePool *em_pool)
+build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEmitStream *volatile *stp, SiftScopePool *em_pool)
 {
 	uint32		n = 0;
+	SiftSbldRawIter *raw;
 	SiftEmit	em;
 	SiftScopeBaseBins base_bins;
 	SiftEmitStream *st;
@@ -615,9 +634,9 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 		pfree(b->l2m_size);
 		b->l2m_size = NULL;
 	}
-	qsort(b->keys, b->nactive, sizeof(KeyAcc *), key_ord_cmp);
+	qsort(b->keys, b->nactive, sizeof(KeyAcc *), sift_sbld_key_ord_cmp);
 	if (b->nnodes > 1)
-		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->run_evictions > 0 ? node_arrival_cmp : node_cmp);
+		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->evictions > 0 ? sift_sbld_node_arrival_cmp : node_cmp);
 	l1_sec = sift_scpool_section(&b->l1pool);
 
 	memset(&em, 0, sizeof(em));
@@ -680,10 +699,10 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 	sift_emit_stream_raise_pools(st, sift_sbld_stream_room(b));
 
 	key_cx = sift_mem_allocset_create(b->run_cx, "scope build end key");
-	for (uint32 ki = 0; ki < b->nactive; ki++)
+	raw = b->nruns > 0 ? sift_sbld_raw_open(b) : NULL;
+	for (uint32 ki = 0;; ki++)
 	{
-		KeyAcc	   *k = b->keys[ki];
-		const uint32 i = k->ord;
+		KeyAcc	   *k;
 		SiftKeyRec	rec = {0};
 		SiftScopeYearTable l2_years = {0};
 		SiftKeyExcl excl_rec = {0};
@@ -691,8 +710,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 		NodeRec	   *ev_nodes;
 		StringInfoData final_blk = {0};
 		bool		has_final = false;
-		uint32		first = n,
-					ev_n,
+		uint32		ev_n,
 					raw_n,
 					final = 0;
 		uint32	   *remap;
@@ -703,13 +721,15 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 
 		CHECK_FOR_INTERRUPTS();
 		prev_cx = MemoryContextSwitchTo(key_cx);
+		k = end_next_key(b, raw, &l1_sec, ki, &n, &ev_nodes, &ev_n);
+		if (k == NULL)
+		{
+			MemoryContextSwitchTo(prev_cx);
+			break;
+		}
 		settle_key(b, k);
-		while (n < b->nnodes && b->nodes[n].pm_ord == i)
-			n++;
-		ev_n = n - first;
-		ev_nodes = ev_n > 0 ? b->nodes + first : NULL;
 		if (k->l2_from_l1)
-			l2_from_nodes(b, k, &l1_sec, ev_nodes, ev_n);
+			sift_sbld_l2_from_nodes(b, k, &l1_sec, ev_nodes, ev_n);
 		remap = palloc(sizeof(uint32) * Max(k->narrivals, 1));
 		if (k->spill.file >= 0)
 		{
@@ -726,7 +746,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 		}
 		raw_n = ev_n + (has_final ? 1 : 0);
 		sift_emit_stream_key_begin(st);
-		if (b->run_evictions > 0 && raw_n > 1)
+		if (b->evictions > 0 && raw_n > 1)
 		{
 			uint64		mtotal = 0;
 
@@ -742,15 +762,15 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 			if (has_final)
 			{
 				ins = 0;
-				while (ins < ev_n && node_cmp(&b->nodes[first + ins], &final_node) < 0)
+				while (ins < ev_n && node_cmp(&ev_nodes[ins], &final_node) < 0)
 					ins++;
 			}
 			for (uint32 j = 0; j < ins; j++)
-				emit_node_direct(st, &l1_sec, &b->nodes[first + j], NULL, remap, &final);
+				emit_node_direct(st, &l1_sec, &ev_nodes[j], NULL, remap, &final);
 			if (has_final)
 				emit_node_direct(st, &l1_sec, &final_node, final_blk.data, remap, &final);
 			for (uint32 j = ins; j < ev_n; j++)
-				emit_node_direct(st, &l1_sec, &b->nodes[first + j], NULL, remap, &final);
+				emit_node_direct(st, &l1_sec, &ev_nodes[j], NULL, remap, &final);
 			rec.nnodes = raw_n;
 			rec.root.member_count = (uint32) Min(k->member_total, UINT32_MAX);
 		}
@@ -838,10 +858,11 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 		if (mm.data != NULL)
 			pfree(mm.data);
 		release_key_acc(k);
-		b->keys[ki] = NULL;
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
 	}
+	if (raw != NULL)
+		sift_sbld_raw_close(raw);
 	MemoryContextDelete(key_cx);
 	sift_scpool_close(&b->l1pool);
 	if (b->nodes != NULL)
@@ -866,7 +887,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 	em.rollup_def = b->spec.shape.rollup;
 	em.nrollups_meta = b->spec.shape.nrollups;
 	em.parts = b->parts;
-	em.pairs = whole && b->mask == NULL ? b->pm : NULL;
+	em.pairs = b->mask == NULL ? b->pm : NULL;
 	em.dict_src = &b->dict;
 	if (b->em != NULL)
 	{
@@ -888,7 +909,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 }
 
 void
-sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool whole)
+sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output)
 {
 	MemoryContext cx = CurrentMemoryContext;
 	SiftEmitStream *volatile st = NULL;
@@ -896,7 +917,7 @@ sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, bool w
 
 	PG_TRY();
 	{
-		build_end_emit(b, out, output, whole, &st, em_pool);
+		build_end_emit(b, out, output, &st, em_pool);
 		sift_scpool_close(em_pool);
 	}
 	PG_CATCH();
@@ -916,7 +937,7 @@ void
 sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats)
 {
 	if (b->nruns == 0)
-		sift_sbld_emit(b, out, b->spec.output, true);
+		sift_sbld_emit(b, out, b->spec.output);
 	else
 		sift_sbld_runs_end(b, out);
 	sift_mem_end(&b->mem);
@@ -932,6 +953,8 @@ run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), voi
 	close_file(&b->spills);
 	close_file(&b->l0pool.spill.file);
 	close_file(&b->l1pool.spill.file);
+	close_file(&b->raw[0].spill.file);
+	close_file(&b->raw[1].spill.file);
 	drop_em(b->em);
 	b->em = NULL;
 }
@@ -943,16 +966,15 @@ build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), v
 		return;
 	b->closed = true;
 	run_close_files(b, close_file, drop_em);
-	for (uint32 i = 0; i < b->nruns; i++)
-		close_file(&b->runs[i]->pool.spill.file);
 	sift_mem_end(&b->mem);
 }
 
 void
 sift_scope_build_abort(SiftScopeBuild *b)
 {
-	if (b != NULL)
-		build_close_files(b, sift_buffile_close_unwind, sift_em_drop_unwind);
+	if (b == NULL || b->closed)
+		return;
+	build_close_files(b, sift_buffile_close_unwind, sift_em_drop_unwind);
 }
 
 void
@@ -961,7 +983,7 @@ sift_scope_build_reset_cb(void *arg)
 	build_close_files(arg, sift_buffile_close, sift_em_drop);
 }
 
-/* run_cx goes: at a run cut its files are closed already, on an abort they close here, before the memory they live in goes */
+/* run_cx goes with the build: on an abort its files close here, before the memory they live in goes */
 void
 sift_scope_build_run_reset_cb(void *arg)
 {
@@ -969,21 +991,4 @@ sift_scope_build_run_reset_cb(void *arg)
 
 	if (!b->closed)
 		run_close_files(b, sift_buffile_close, sift_em_drop);
-}
-
-void
-sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
-{
-	for (uint32 g = 0; g < b->total_granules; g++)
-		sift_scope_build_on_granule(b, src, g);
-}
-
-void
-sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
-{
-	for (uint32 i = 0; i < n; i++)
-	{
-		SIFT_INVARIANT(gidx[i] < b->total_granules && (i == 0 || gidx[i - 1] < gidx[i]), "scope build: a granule list that is not ascending or out of the parts");
-		sift_scope_build_on_granule(b, src, gidx[i]);
-	}
 }

@@ -410,7 +410,7 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, con
 
 /* Ring ring of the key: the entries of every source as far down as each is complete, into a heap of depth (0: SIFT_SCOPE_TOPK_CAP); true when it stopped short of the largest rows */
 static bool
-join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, const SiftTopKOrder *order, SiftTopKHeap *h)
+join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, SiftTopKHeap *h)
 {
 	SiftScopeNewest *cand = palloc(sizeof(SiftScopeNewest) * SIFT_SCOPE_TOPK_CAP * Max(nsrc, 1)),
 				slot[SIFT_SCOPE_TOPK_CAP],
@@ -421,7 +421,6 @@ join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, const 
 				none_valid = false;
 
 	h->depth = depth;
-	h->order = order;
 	for (uint32 s = 0; s < nsrc; s++)
 	{
 		const SiftScopeL2Root *r = src[s].root;
@@ -439,7 +438,7 @@ join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, const 
 				SiftScopeNewest last = slot[k - 1];
 
 				last.gidx = src_map_gidx(&src[s], last.gidx);
-				if (!limited || sift_topk_cmp(order, &last, &limit) > 0)
+				if (!limited || sift_newest_cmp(&last, &limit) > 0)
 					limit = last;
 			}
 			else
@@ -456,7 +455,7 @@ join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, const 
 			}
 	}
 	for (uint32 i = 0; i < n && !none_valid; i++)
-		if (!limited || sift_topk_cmp(order, &cand[i], &limit) >= 0)
+		if (!limited || sift_newest_cmp(&cand[i], &limit) >= 0)
 			sift_topk_offer_excl(h, cand[i].time, cand[i].gidx, cand[i].row_ord, cand_excl[i]);
 	pfree(cand);
 	pfree(cand_excl);
@@ -465,7 +464,7 @@ join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, const 
 
 /* The rings of the key: a key whose rings are all empty and complete has none; with extra rings, an empty one that stopped short says so */
 static void
-join_rings(const SiftJoinSrc *src, uint32 nsrc, uint32 nrings, const uint32 *depth, const SiftTopKOrder *order, bool wide, SiftKeyRec *rec)
+join_rings(const SiftJoinSrc *src, uint32 nsrc, uint32 nrings, const uint32 *depth, bool wide, SiftKeyRec *rec)
 {
 	SiftTopKHeap h[SIFT_SCOPE_TOPK_RINGS_CAP] = {{0}};
 	uint32		partial = 0;
@@ -474,7 +473,7 @@ join_rings(const SiftJoinSrc *src, uint32 nsrc, uint32 nrings, const uint32 *dep
 
 	for (uint32 r = 0; r < nrings; r++)
 	{
-		bool		part = join_ring(src, nsrc, r, depth != NULL ? depth[r] : 0, order, &h[r]);
+		bool		part = join_ring(src, nsrc, r, depth != NULL ? depth[r] : 0, &h[r]);
 
 		partial |= (uint32) part << r;
 		any |= h[r].n > 0 || (nrings > 1 && part);
@@ -705,8 +704,8 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 
 bool
 sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 key,
-					 const SiftJoinSrc *src, uint32 nsrc, const uint32 *depth, uint32 nrings, const SiftTopKOrder *order,
-					 bool wide, bool coalesce_nodes, bool by_source, SiftJoinRefFn ref_fn, void *ref_arg)
+					 const SiftJoinSrc *src, uint32 nsrc, const uint32 *depth, uint32 nrings,
+					 bool wide, bool coalesce_nodes, SiftJoinRefFn ref_fn, void *ref_arg)
 {
 	NodeSrc    *ns;
 	uint32		n = 0,
@@ -739,8 +738,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		pfree(ns);
 		return false;
 	}
-	if (!by_source)
-		qsort(ns, n, sizeof(*ns), node_src_cmp);
+	qsort(ns, n, sizeof(*ns), node_src_cmp);
 
 	sift_scube_init(&all, spec->shape);
 	sift_smonth_init(&months);
@@ -837,7 +835,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 	rec.root.all_cube_off = 0;
 	if (months.n > 0)
 		rec.root.flags |= SIFT_L2_HAS_MONTHS;
-	join_rings(src, nsrc, nrings, depth, order, wide, &rec);
+	join_rings(src, nsrc, nrings, depth, wide, &rec);
 	join_monthmap(src, nsrc, ns, n, months.n, &rec);
 	if (spec->time_leaf >= 0)
 	{

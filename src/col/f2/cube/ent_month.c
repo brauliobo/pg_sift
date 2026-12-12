@@ -153,12 +153,12 @@ static inline uint64 *em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8
 static inline double em_bits_double(int64 v) { double d; memcpy(&d, &v, sizeof(d)); return d; }
 
 static void
-em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst)
+em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst, SiftScopeLeafAgg *leaf)
 {
 	const EmSlotHdr *h = (const EmSlotHdr *) slot;
 	const EmLeaf *el = (const EmLeaf *) (slot + sizeof(EmSlotHdr));
 
-	sift_scube_init(dst, a->shape);
+	sift_scube_view(dst, a->shape, leaf);
 	dst->row_count = h->row_count;
 	dst->time_min = h->time_min;
 	dst->time_max = h->time_max;
@@ -555,6 +555,8 @@ em_write_run(SiftEntityMonthAcc *a, uint32 first, MemoryContext cx)
 static void
 em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 {
+	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
+
 	qsort(a->slots, a->n, a->slot_size, em_slot_cmp);
 	for (uint32 i = 0; i < a->n; i++)
 	{
@@ -563,7 +565,7 @@ em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 
 		if ((i & (EM_CHECK_STRIDE - 1)) == 0)
 			CHECK_FOR_INTERRUPTS();
-		em_slot_to_cube(a, slot, &cube);
+		em_slot_to_cube(a, slot, &cube, leaf);
 		(void) em_run_put(w, &((const EmSlotHdr *) slot)->k, &cube);
 	}
 }
@@ -798,6 +800,7 @@ typedef struct EmCursor
 	uint64		rem;
 	EmKey		k;
 	SiftScopeCubeAcc cube;
+	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];	/* the leaves of a cube of a slot in memory */
 	char	   *fbuf;
 	uint32		fpos;
 	uint32		flen;
@@ -837,7 +840,7 @@ em_cursor_next(EmCursor *c)
 		const char *slot = em_slot_at(c->acc, c->mem_pos++);
 
 		c->k = ((const EmSlotHdr *) slot)->k;
-		em_slot_to_cube(c->acc, slot, &c->cube);
+		em_slot_to_cube(c->acc, slot, &c->cube, c->leaf);
 		c->valid = true;
 		return;
 	}

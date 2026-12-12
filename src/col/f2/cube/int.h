@@ -209,8 +209,6 @@ typedef struct SiftTopKOrder
 
 /* Appends the part whose first granule is base (above those before it), allocating in cx */
 extern void sift_topk_order_add(SiftTopKOrder *o, MemoryContext cx, uint32 base, uint32 rank);
-/* sift_newest_cmp, with the ties of time across parts broken by their rank in order (NULL: by granule) */
-extern int	sift_topk_cmp(const SiftTopKOrder *order, const SiftScopeNewest *a, const SiftScopeNewest *b);
 
 /* the ring of a key under construction: a min-heap of the newest depth rows (0: SIFT_SCOPE_TOPK_CAP), its array grown 4, 16, depth as the key gets rows */
 typedef struct SiftTopKHeap
@@ -356,8 +354,8 @@ typedef struct SiftScopePool
 } SiftScopePool;
 
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
-/* A pool whose spill has blocks of blk bytes, nslots of them kept decompressed (sift_scope_spill_init_blk; sift_scpool_init takes the defaults) */
-extern void sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots);
+/* A pool whose spill has blocks of blk bytes, nslots of them kept decompressed, written at lz4_level (sift_scope_spill_init_blk; sift_scpool_init takes the defaults) */
+extern void sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots, int lz4_level);
 extern void sift_scpool_append(SiftScopePool *p, const void *data, uint64 len);
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
 extern bool sift_scpool_borrow(void *arg, const SiftScopeSection *s, uint64 off, uint64 len);

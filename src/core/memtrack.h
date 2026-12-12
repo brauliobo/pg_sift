@@ -74,6 +74,9 @@ extern void sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext
 extern void sift_mem_rebase(SiftMemTracker *t);
 extern void sift_mem_end(SiftMemTracker *t);
 extern Size sift_mem_used(SiftMemTracker *t);
+/* Bytes in live chunks and allocator metadata, excluding space reusable by the context tree. */
+extern Size sift_mem_context_live(MemoryContext cx);
+extern SiftMemPressure sift_mem_shared_pressure(const SiftMemTracker *t);
 extern SiftMemPressure sift_mem_pressure(SiftMemTracker *t, bool exact);
 extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
 /* the kB of a tuplesort that wants want_kb: all of it while sift.max_server_memory_usage has room, else the least a tuplesort takes, spilling to disk */
@@ -82,6 +85,13 @@ extern void *sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes);
 
 extern MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name);
 extern MemoryContext sift_mem_generation_create(MemoryContext parent, const char *name);
+
+/* An AllocSet whose blocks are at most SIFT_MEM_INIT_BLOCK: what is over a quarter of one is allocated at its own size, not doubled */
+static inline MemoryContext
+sift_mem_allocset_exact_create(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreateInternal(parent, name, 0, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK);
+}
 
 /* after a context tree that held freed_bytes is deleted: gives the heap back to the system once enough has been freed, never inside a loop */
 extern void sift_mem_release_os(Size freed_bytes);
