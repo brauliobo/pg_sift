@@ -377,6 +377,7 @@ CREATE FUNCTION sift._test_f2_poke_sealed(rel regclass, blkno int8, "offset" int
 CREATE FUNCTION sift._test_par_barrier(scenario text) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_par_barrier' LANGUAGE C STRICT;
 -- The bytes of sift.max_server_memory_usage the memory trackers of this backend hold admitted (src/core/memtrack_test.c)
 CREATE FUNCTION sift._test_mem_admitted() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_mem_admitted' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_mem_admission(OUT scope text, OUT bytes int8, OUT cap int8) RETURNS SETOF record AS 'MODULE_PATHNAME', 'sift_test_mem_admission' LANGUAGE C STRICT;
 -- Whether a queue worker stops after writing pages or logging a table lock (src/core/maint/step_test.c)
 CREATE FUNCTION sift._test_maint_step_spent(tier int4, written_kb int4, budget_bytes int4, lock_rel oid DEFAULT 0) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_maint_step_spent' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_phases(inputs jsonb DEFAULT '{}', OUT schema_version int4, OUT schema_digest text,

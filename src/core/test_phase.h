@@ -90,7 +90,10 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_F2_GATE_LOCATE_PUBLISHED, 71) \
 	X(SIFT_F2_GATE_LOCATE_MISS, 72) \
 	X(SIFT_F2_GATE_LOCATE_VISIBLE, 73) \
-	X(SIFT_F2_GATE_LOCATE_AGAIN, 74)
+	X(SIFT_F2_GATE_LOCATE_AGAIN, 74) \
+	X(SIFT_TEST_PHASE_AGG_INPUT, 111) \
+	X(SIFT_TEST_PHASE_AGG_HANDOFF, 112) \
+	X(SIFT_TEST_PHASE_MEM_SLOTS, 113)
 
 /* a test holds one gate for a build of either format */
 #define SIFT_PHASE_ALIASES(X) \
