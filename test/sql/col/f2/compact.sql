@@ -212,8 +212,10 @@ SELECT array_agg(round(bytes / 1048576.0)::int ORDER BY bytes) = ARRAY[5, 6, 7] 
 FROM sift.parts('keep_level_i') WHERE level = 1;
 SELECT part_gen AS dirty_gen FROM sift._test_f2_parts('keep_level_i', 1, NULL) WHERE ndead * 10 >= nrows \gset
 SET maintenance_work_mem = '32MB';
+SELECT sift._test_f2_compact_step('keep_level_i', 1, 1) AS l1_step;
+SELECT count(*) AS dirty_left_to_l2 FROM sift._test_f2_parts('keep_level_i', 1, NULL) WHERE part_gen = :dirty_gen;
 SELECT bool_or(step = 'done') AS reached_done
-FROM (SELECT sift._test_f2_compact_step('keep_level_i', 1, 1) AS step FROM generate_series(1, 4)) steps;
+FROM (SELECT sift._test_f2_compact_step('keep_level_i', 1, 2) AS step FROM generate_series(1, 4)) steps;
 SELECT bool_and(ndead = 0 AND part_gen <> :dirty_gen) AND sum(nrows) = 47600 AS rewrote_dirty_part
 FROM sift._test_f2_parts('keep_level_i', 1, NULL);
 RESET maintenance_work_mem;

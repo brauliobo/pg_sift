@@ -196,24 +196,37 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 	return groups;
 }
 
+/* A compact_l1 step (SIFT_COMPACT_LIGHT) runs the groups of level 0 only: its turn goes to the level-0 parts clients add, and compact_l2 takes the rest */
+static bool
+mode_runs_group(SiftCompactMode mode, const SiftPartDesc *parts, int np, const SiftCompactGroup *group)
+{
+	return mode != SIFT_COMPACT_LIGHT || sift_compact_group_l0(parts, np, group, false);
+}
+
 int
 sift_f2_vac_planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon,
-			   SiftCompactCut cut, bool keep_dead, SiftCompactMode mode, uint8 compact, bool *settle)
+			   SiftCompactCut cut, bool keep_dead, SiftCompactMode mode, uint8 compact, bool *settle, int *l2_groups)
 {
 	int			np,
-				ngroups;
+				ngroups,
+				runs = 0;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 	bool		settle_deltas;
 	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, keep_dead, mode, compact,
 											  compact_plan_budget(UINT64_MAX), &ngroups, &settle_deltas);
 
 	for (int k = 0; k < ngroups; k++)
+	{
+		runs += mode_runs_group(mode, parts, np, &groups[k]);
 		pfree(groups[k].gens);
+	}
 	pfree(groups);
 	pfree(parts);
 	if (settle != NULL)
 		*settle = settle_deltas;
-	return ngroups;
+	if (l2_groups != NULL)
+		*l2_groups = ngroups - runs;
+	return runs;
 }
 
 static int
@@ -359,7 +372,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	const SiftCompactAction rewrite = !keep_dead && (all || (compact & SIFT_COMPACT_REWRITE_DEAD) != 0)
 		? SIFT_COMPACT_DROP_DEAD : SIFT_COMPACT_TRY_JOIN;
 	if (!all && ngroups == 0 && plan_budget < full_budget &&
-		sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, keep_dead, mode, compact, NULL) > 0)
+		sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, keep_dead, mode, compact, NULL, NULL) > 0)
 		return SIFT_MSTEP_MORE;
 	if (ngroups == 0 && settle_deltas && !l0_only && !sift_maint_step_spent(sift_f2_step_budget()))
 		(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
@@ -367,8 +380,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	{
 		SiftCompactResult res = {0};
 		SiftCompactAction action = groups[k].join ? SIFT_COMPACT_JOIN_ONLY : rewrite;
-		if (l0_only ? !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead) :
-			mode == SIFT_COMPACT_LIGHT && !sift_compact_group_l0(parts, np, &groups[k], false))
+		if (l0_only ? !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead) : !mode_runs_group(mode, parts, np, &groups[k]))
 		{
 			if (l0_only && paced != NULL && r == SIFT_MSTEP_DONE)
 			{
@@ -416,10 +428,10 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 
 		if (sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh))
 		{
-			if ((*progress || (compact != 0 && *written > 0)) && sift_f2_vac_planned_groups(rel, spec, &fresh, horizon, cut, keep_dead, mode, compact, NULL) > 0)
+			if ((*progress || (compact != 0 && *written > 0)) && sift_f2_vac_planned_groups(rel, spec, &fresh, horizon, cut, keep_dead, mode, compact, NULL, NULL) > 0)
 				r = SIFT_MSTEP_MORE;
 			else if (mode == SIFT_COMPACT_LIGHT && !l0_only &&
-					 sift_f2_vac_planned_groups(rel, spec, &fresh, horizon, cut, keep_dead, SIFT_COMPACT_BACKGROUND, compact, NULL) > 0)
+					 sift_f2_vac_planned_groups(rel, spec, &fresh, horizon, cut, keep_dead, SIFT_COMPACT_BACKGROUND, compact, NULL, NULL) > 0)
 				(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_L2, fresh.part_id, fresh.key_lo);
 		}
 	}
@@ -509,13 +521,13 @@ hand_off(Relation rel, const SiftPartSpec *spec, const SiftManifestRead *mr, Ful
 	{
 		const SiftPartitionEntry *e = &mr->entries[i];
 		bool		settle_deltas;
-		int			ngroups = sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_AUTOVACUUM, 0, &settle_deltas);
+		int			ngroups = sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_AUTOVACUUM, 0, &settle_deltas, NULL);
 
 		if (sift_part_l0_head(rel, e) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo))
 			return false;
 		if (sift_f2_vac_has_high_cd(rel, e) || (ngroups > 0 && e->l0_count >= SIFT_COMPACT_L0_FANOUT) ||
 			((ngroups > 0 || settle_deltas) &&
-			 sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_BACKGROUND, 0, NULL) > 0))
+			 sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_BACKGROUND, 0, NULL, NULL) > 0))
 		{
 			if (!sift_f2_vac_request_compact(rel, e, true))
 				return false;

@@ -31,7 +31,7 @@ compact() {
 }
 queued_flush() {
 	sql "$p" "$@" 'BEGIN' 'SET LOCAL sift.async_maintenance = on' "SELECT sift._test_f2_slab_flush('${rel}_col', 1, NULL)" 'COMMIT' \
-		"SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = '${rel}_col'::regclass AND job = 'compact_l1'"
+		"SELECT coalesce(string_agg(job, ',' ORDER BY job), '-') FROM sift_internal.maint_queue() WHERE relation = '${rel}_col'::regclass AND job IN ('compact_l1', 'compact_l2')"
 }
 
 check "the build publishes one L2 and a consistent summary" test "$(levels)" = $'t\n0|0|1'
@@ -52,7 +52,7 @@ wait_for 'grep -qx t "$worker_output"' 15 || bail "maintenance slot was not held
 
 insert 769 832 || bail "insert for the settled gate failed"
 requests=$(queued_flush) || bail "settled gate flush failed"
-check "flush beside three settled L2 parts queues zero L1 compactions (${requests##*$'\n'})" test "$requests" = $'t\n0'
+check "flush beside three settled L2 parts queues no compaction (${requests##*$'\n'})" test "$requests" = $'t\n-'
 check "the settled gate leaves one L0 and no L1" test "$(levels)" = $'t\n1|0|3'
 sql "$p" CHECKPOINT || bail "checkpoint failed"
 compact 0
@@ -67,7 +67,7 @@ done
 
 insert 1345 1408 || bail "insert for the L1 gate failed"
 requests=$(queued_flush) || bail "L1 gate flush failed"
-check "flush beside three L1 parts queues one L1 compaction (${requests##*$'\n'})" test "$requests" = $'t\n1'
+check "flush beside three L1 parts queues one L2 compaction (${requests##*$'\n'})" test "$requests" = $'t\ncompact_l2'
 check "the L1 gate preserves the mixed levels" test "$(levels)" = $'t\n1|3|3'
 
 pg_ctl -D "$(dir "$p")/data" -m immediate -w stop >/dev/null || bail "immediate stop failed"
@@ -103,14 +103,14 @@ for day in 1 2; do day_insert $day 1024 && [[ $(flush) == t ]] || bail "time sli
 check "two small L1 parts of two days sit beside the L2" test "$(levels)" = $'t\n0|2|1'
 day_insert 3 64 || bail "time slice gate insert failed"
 gate=('BEGIN' 'SET LOCAL sift.async_maintenance = on' "SELECT sift._test_f2_slab_flush('days_col', 1, NULL)" 'COMMIT'
-	"SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'days_col'::regclass AND job = 'compact_l1'")
+	"SELECT coalesce(string_agg(job, ',' ORDER BY job), '-') FROM sift_internal.maint_queue() WHERE relation = 'days_col'::regclass AND job IN ('compact_l1', 'compact_l2')")
 requests=$(sql "$p" 'SELECT sift._test_maint_workers_hold(1) = 1' "${gate[@]}" \
 	"INSERT INTO days SELECT DATE '2025-01-03', i, i % 17 FROM generate_series(1, 1024) g(i)" "${gate[@]}" "SELECT sift.maintain('days_col') IS NOT NULL" \
 	"SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'days_col'::regclass" 'SELECT sift._test_maint_workers_hold(0)') ||
 	bail "time slice gate flushes failed"
 mapfile -t requests <<<"$requests"
-check "flush beside small L1 parts of two days queues zero L1 compactions (${requests[*]:0:3})" test "${requests[*]:0:3}" = 't t 0'
-check "flush of a second small L1 part of one day queues one L1 compaction (${requests[*]:3:2})" test "${requests[*]:3:2}" = 't 1'
+check "flush beside small L1 parts of two days queues no compaction (${requests[*]:0:3})" test "${requests[*]:0:3}" = 't t -'
+check "flush of a second small L1 part of one day queues one L2 compaction (${requests[*]:3:2})" test "${requests[*]:3:2}" = 't compact_l2'
 check "the maintenance drains the queue of the time slice index (${requests[*]:5})" test "${requests[*]:5}" = 't 0 0'
 check "the L1 parts of the second day merge and the first day's part stays in L1" test "$(sql "$p" "SELECT count(*) FROM sift.parts('days_col') WHERE level = 1")" = 1
 
@@ -129,7 +129,7 @@ check "two unbuilt L1 parts under the floor sit beside the L2 (${pair_levels//$'
 insert 2305 2368 || bail "small L1 gate insert failed"
 requests=$(queued_flush 'SELECT sift._test_maint_workers_hold(1) = 1' 'ALTER SYSTEM SET sift.async_maintenance = on' 'SELECT pg_reload_conf()') || bail "small L1 gate flush failed"
 sql "$p" 'SELECT sift._test_maint_workers_hold(0)' >/dev/null || bail "maintenance slot release failed"
-check "flush beside two small L1 parts queues one L1 compaction (${requests//$'\n'/ })" test "$requests" = $'t\nt\nt\n1'
+check "flush beside two small L1 parts queues one L2 compaction (${requests//$'\n'/ })" test "$requests" = $'t\nt\nt\ncompact_l2'
 l1_drained() { [[ $(levels) == $'t\n'*'|0|'* ]]; }
 check "background maintenance merges the small L1 parts" wait_for l1_drained 60
 check "the small L1 parts merge into the L2" test "$(levels)" = $'t\n1|0|1'

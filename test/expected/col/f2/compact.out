@@ -367,8 +367,16 @@ t
 (1 row)
 SELECT part_gen AS dirty_gen FROM sift._test_f2_parts('keep_level_i', 1, NULL) WHERE ndead * 10 >= nrows \gset
 SET maintenance_work_mem = '32MB';
+SELECT sift._test_f2_compact_step('keep_level_i', 1, 1) AS l1_step;
+l1_step
+done
+(1 row)
+SELECT count(*) AS dirty_left_to_l2 FROM sift._test_f2_parts('keep_level_i', 1, NULL) WHERE part_gen = :dirty_gen;
+dirty_left_to_l2
+1
+(1 row)
 SELECT bool_or(step = 'done') AS reached_done
-FROM (SELECT sift._test_f2_compact_step('keep_level_i', 1, 1) AS step FROM generate_series(1, 4)) steps;
+FROM (SELECT sift._test_f2_compact_step('keep_level_i', 1, 2) AS step FROM generate_series(1, 4)) steps;
 reached_done
 t
 (1 row)

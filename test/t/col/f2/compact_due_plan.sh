@@ -2,7 +2,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-# A flush queues a compact_l1 job exactly when that job, run next, changes the parts of the partition.
+# A flush queues a compaction job exactly when that job, run next, changes the parts of the partition: compact_l1 for groups of level 0, compact_l2 for those above.
 plan 11
 p=due
 node_init "$p" 1 "shared_preload_libraries = 'pg_sift'
@@ -23,31 +23,32 @@ sess_say worker 'SELECT sift._test_maint_workers_hold(1) = 1;'
 wait_for 'grep -qx t "$(dir "$p")/worker.out"' 15 || bail "maintenance slot was not held"
 
 gens() { sql "$p" "SELECT string_agg(part_gen::text, ',' ORDER BY part_gen) FROM sift.parts('$1')"; }
-queue() { sql "$p" "SELECT (count(*) > 0)::int FROM sift_internal.maint_queue() WHERE relation = '$1'::regclass AND job = 'compact_l1'"; }
-drained() { sql "$p" "SELECT sift.maintain('$1') IS NOT NULL" >/dev/null && [[ $(queue "$1") == 0 ]]; }
+queue() { sql "$p" "SELECT coalesce(string_agg(job, ',' ORDER BY job), '-') FROM sift_internal.maint_queue() WHERE relation = '$1'::regclass AND job IN ('compact_l1', 'compact_l2')"; }
+drained() { sql "$p" "SELECT sift.maintain('$1') IS NOT NULL" >/dev/null && [[ $(queue "$1") == - ]]; }
 
-# name, index, limits of the flush and the job, rows to insert, expected: queued and changed (1) or neither (0)
+# name, index, limits of the flush and the job, rows to insert, expected: the job queued (compact_l1, compact_l2), run at its tier, changed the parts, or none (-) and nothing changed
 flush_due() {
-	local name=$1 idx=$2 limits=$3 rows=$4 want=$5 queued flushed changed
+	local name=$1 idx=$2 limits=$3 rows=$4 want=$5 queued flushed changed tier=1
 	sql "$p" "INSERT INTO ${idx%_col} $rows" >/dev/null || bail "$name: insert failed"
 	queued=$(sql "$p" "SET sift.test_limits = 'f2_granule_rows=64$limits'" 'BEGIN' 'SET LOCAL sift.async_maintenance = on' \
 		"SELECT sift._test_f2_slab_flush('$idx', 1, NULL)" 'COMMIT') && [[ $queued == t ]] || bail "$name: flush failed"
 	queued=$(queue "$idx") && flushed=$(gens "$idx") || bail "$name: read the queue failed"
-	sql "$p" "SET sift.test_limits = 'f2_granule_rows=64$limits'" "SELECT sift._test_f2_compact_step('$idx', 1, 1)" >/dev/null ||
-		bail "$name: compact_l1 step failed"
+	[[ $queued == compact_l2 ]] && tier=2
+	sql "$p" "SET sift.test_limits = 'f2_granule_rows=64$limits'" "SELECT sift._test_f2_compact_step('$idx', 1, $tier)" >/dev/null ||
+		bail "$name: compaction step failed"
 	changed=0
 	[[ $(gens "$idx") == "$flushed" ]] || changed=1
-	check "$name: queued $queued, the job changed the parts: $changed" test "$queued|$changed" = "$want|$want"
+	check "$name: queued $queued, the job changed the parts: $changed" test "$queued|$changed" = "$want|$([[ $want == - ]] && echo 0 || echo 1)"
 	wait_for "drained $idx" 15 || bail "$name: the queue did not drain"
 }
 
-flush_due 'one L0 beside settled parts at the compact_l0_max limit' events_col ',compact_l0_max=1' 'SELECT i, i % 17 FROM generate_series(257, 320) g(i)' 1
-flush_due 'one L0 beside settled parts' events_col '' 'SELECT i, i % 17 FROM generate_series(321, 384) g(i)' 0
+flush_due 'one L0 beside settled parts at the compact_l0_max limit' events_col ',compact_l0_max=1' 'SELECT i, i % 17 FROM generate_series(257, 320) g(i)' compact_l1
+flush_due 'one L0 beside settled parts' events_col '' 'SELECT i, i % 17 FROM generate_series(321, 384) g(i)' -
 day_rows() { echo "SELECT DATE '2025-01-01' + $1, i, i % 17 FROM generate_series($2, $3) g(i)"; }
-flush_due 'a small L1 part of one day' days_col '' "$(day_rows 1 1 1024)" 0
-flush_due 'small L1 parts of two days' days_col '' "$(day_rows 2 1 1024)" 0
-flush_due 'a second small L1 part of one day' days_col '' "$(day_rows 2 2001 3024)" 1
-flush_due 'one L1 part across two days' days_col '' "SELECT DATE '2025-01-04' + i % 2, i, i % 17 FROM generate_series(1, 1024) g(i)" 1
+flush_due 'a small L1 part of one day' days_col '' "$(day_rows 1 1 1024)" -
+flush_due 'small L1 parts of two days' days_col '' "$(day_rows 2 1 1024)" -
+flush_due 'a second small L1 part of one day' days_col '' "$(day_rows 2 2001 3024)" compact_l2
+flush_due 'one L1 part across two days' days_col '' "SELECT DATE '2025-01-04' + i % 2, i, i % 17 FROM generate_series(1, 1024) g(i)" compact_l2
 
 stage_reads() {
 	local mode=$1 tbl="spread_$1" round

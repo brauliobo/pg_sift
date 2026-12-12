@@ -261,9 +261,12 @@ sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool plan
 	return true;
 }
 
-/* The plan of a compact_l1 job (SIFT_COMPACT_LIGHT) of the partition has groups: the flush queues the job on the plan it runs, never an empty one and never short of one */
+/*
+ * Whether a flush queues a job for the partition, and *kind: compact_l1 when the plan it runs has groups, else compact_l2 when the compact_l1 plan leaves it groups above level 0.
+ * Never an empty job, and none missed.
+ */
 static bool
-partition_compact_due(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, bool keep_dead)
+partition_compact_due(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, bool keep_dead, SiftMaintKind *kind)
 {
 	bool		due = false;
 
@@ -271,9 +274,13 @@ partition_compact_due(Relation rel, const SiftF2Store *store, const SiftPartitio
 	PG_TRY();
 	{
 		SiftPartitionEntry fresh;
+		int			l2_groups = 0;
 
-		due = sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) &&
-			sift_f2_vac_planned_groups(rel, &store->spec, &fresh, horizon, cut, keep_dead, SIFT_COMPACT_LIGHT, 0, NULL) > 0;
+		if (sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) &&
+			sift_f2_vac_planned_groups(rel, &store->spec, &fresh, horizon, cut, keep_dead, SIFT_COMPACT_LIGHT, 0, NULL, &l2_groups) > 0)
+			due = true, *kind = SIFT_MK_COMPACT_PART;
+		else if (l2_groups > 0)
+			due = true, *kind = SIFT_MK_COMPACT_L2;
 	}
 	PG_FINALLY();
 	{
@@ -299,18 +306,19 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 	for (int i = 0; i < n; i++)
 	{
 		bool		urgent = entries[i].l0_count > SIFT_COMPACT_L0_FANOUT;
+		SiftMaintKind kind;
 
 		waits |= !urgent && entries[i].l0_count > 0;
 		if (!sift_compact_light_maybe(&entries[i], &cut, keep_dead))
 			continue;
 		if (!FullTransactionIdIsValid(horizon))
 			horizon = sift_standby_safe_horizon(rel, false);
-		if (!partition_compact_due(rel, store, &entries[i], horizon, cut, keep_dead))
+		if (!partition_compact_due(rel, store, &entries[i], horizon, cut, keep_dead, &kind))
 			continue;
-		if (urgent)
-			(void) sift_f2_maint_wake(rel, SIFT_MK_COMPACT_PART, entries[i].part_id, entries[i].key_lo);
+		if (urgent && kind == SIFT_MK_COMPACT_PART)
+			(void) sift_f2_maint_wake(rel, kind, entries[i].part_id, entries[i].key_lo);
 		else
-			(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, entries[i].part_id, entries[i].key_lo);
+			(void) sift_f2_maint_request(rel, kind, entries[i].part_id, entries[i].key_lo);
 	}
 	if (waits && sift_f2_l0_crowded(rel))
 		(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, 0, NULL);
