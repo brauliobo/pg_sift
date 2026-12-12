@@ -42,6 +42,8 @@ typedef enum SiftSkipKind
 #define SIFT_SKIP_NKINDS		5
 #define SIFT_SKIP_DECL_BLOOM	UINT8_C(1)
 #define SIFT_SKIP_DECL_TRIGRAM	UINT8_C(2)
+/* The SIFT_SKIP_DECL_* kind of the item of a valid skip_index at *pp, after its column name (0 when it has none), and *pp past the item */
+extern uint8 sift_skip_decl_take(const char **pp);
 #define SIFT_SKIP_DESC_EXPLICIT	UINT8_C(1)	/* SiftSkipColDesc.flags: user-declared via skip_index DDL, exempt from auto-budget cap across joins */
 #define SIFT_SKIP_EXACT_MAX		16
 #define SIFT_SKIP_DICT_MAX		512

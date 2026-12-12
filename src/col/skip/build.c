@@ -696,3 +696,27 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 		return false;
 	return write_section(&b, (const bool *const *) empty, out);
 }
+
+uint8
+sift_skip_decl_take(const char **pp)
+{
+	const char *p = *pp;
+	uint8		flag = 0;
+
+	while (isspace((unsigned char) *p))
+		p++;
+	if (*p == ':')
+	{
+		p++;
+		while (isspace((unsigned char) *p))
+			p++;
+		if (strncmp(p, "bloom", 5) == 0 && (p[5] == '\0' || p[5] == ',' || isspace((unsigned char) p[5])))
+			flag = SIFT_SKIP_DECL_BLOOM;
+		else if (strncmp(p, "trigram", 7) == 0 && (p[7] == '\0' || p[7] == ',' || isspace((unsigned char) p[7])))
+			flag = SIFT_SKIP_DECL_TRIGRAM;
+	}
+	while (*p != '\0' && *p != ',')
+		p++;
+	*pp = p;
+	return flag;
+}

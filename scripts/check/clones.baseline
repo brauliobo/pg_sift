@@ -333,7 +333,6 @@ src/col/f2/preagg/test.c	33
 src/col/f2/pred/pred.c	16
 src/col/f2/prune.c	8
 src/col/f2/pull_prune.c	11
-src/col/f2/rel.c	16
 src/col/f2/rowbuf/rowbuf.h	8
 src/col/f2/scan/scan.c	29
 src/col/f2/scan/sparse_part.c	8
@@ -361,7 +360,6 @@ src/col/f2/slab_view.c	8
 src/col/f2/store/jsonb_member.c	30
 src/col/f2/store/ops_ext.c	24
 src/col/f2/store/scan_filter.c	29
-src/col/f2/store/schema.c	16
 src/col/f2/store/store.c	8
 src/col/f2/tail.c	15
 src/col/f2/tid/offsets_test.c	9

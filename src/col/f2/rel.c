@@ -193,37 +193,14 @@ sift_f2_skip_decl(Relation index, const SiftColSchema *schema, int n)
 	while (*p != '\0')
 	{
 		char	   *name;
-		uint8		flag = 0;
+		uint8		flag;
 
 		while (isspace((unsigned char) *p) || *p == ',')
 			p++;
 		if (*p == '\0')
 			break;
 		name = sift_ident_take(&p, ":,");
-		while (isspace((unsigned char) *p))
-			p++;
-		if (*p != ':')
-		{
-			pfree(name);
-			while (*p != '\0' && *p != ',')
-				p++;
-			continue;
-		}
-		p++;
-		while (isspace((unsigned char) *p))
-			p++;
-		if (strncmp(p, "bloom", 5) == 0 && (p[5] == '\0' || p[5] == ',' || isspace((unsigned char) p[5])))
-		{
-			flag = SIFT_SKIP_DECL_BLOOM;
-			p += 5;
-		}
-		else if (strncmp(p, "trigram", 7) == 0 && (p[7] == '\0' || p[7] == ',' || isspace((unsigned char) p[7])))
-		{
-			flag = SIFT_SKIP_DECL_TRIGRAM;
-			p += 7;
-		}
-		while (*p != '\0' && *p != ',')
-			p++;
+		flag = sift_skip_decl_take(&p);
 		for (int i = 0; flag != 0 && name[0] != '\0' && i < n; i++)
 		{
 			const SiftColDef *d = &schema->cols[i];

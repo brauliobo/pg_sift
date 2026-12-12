@@ -230,7 +230,7 @@ make_skip_policy(SiftF2Store *s, Relation rel)
 	{
 		const char *name_start;
 		size_t		name_len;
-		uint8		flag = 0;
+		uint8		flag;
 
 		while (isspace((unsigned char) *p) || *p == ',')
 			p++;
@@ -253,29 +253,7 @@ make_skip_policy(SiftF2Store *s, Relation rel)
 				p++;
 			name_len = (size_t) (p - name_start);
 		}
-		while (isspace((unsigned char) *p))
-			p++;
-		if (*p != ':')
-		{
-			while (*p != '\0' && *p != ',')
-				p++;
-			continue;
-		}
-		p++;
-		while (isspace((unsigned char) *p))
-			p++;
-		if (strncmp(p, "bloom", 5) == 0 && (p[5] == '\0' || p[5] == ',' || isspace((unsigned char) p[5])))
-		{
-			flag = SIFT_SKIP_DECL_BLOOM;
-			p += 5;
-		}
-		else if (strncmp(p, "trigram", 7) == 0 && (p[7] == '\0' || p[7] == ',' || isspace((unsigned char) p[7])))
-		{
-			flag = SIFT_SKIP_DECL_TRIGRAM;
-			p += 7;
-		}
-		while (*p != '\0' && *p != ',')
-			p++;
+		flag = sift_skip_decl_take(&p);
 		if (flag == 0 || name_len == 0)
 			continue;
 		for (int a = 1; a <= desc->natts; a++)
