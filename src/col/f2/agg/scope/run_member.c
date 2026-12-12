@@ -29,6 +29,20 @@ whole_month_range(const SiftScopeMonthWindow *w)
 }
 
 static bool
+window_has_month(const SiftScopeMonthWindow *w, int32 mo)
+{
+	return !w->ranged || ((!w->has_lo || mo >= w->first) && (w->hi_max || mo <= w->last));
+}
+
+/* row i of r has a time in the window: any row when the window is not ranged */
+static bool
+window_has_row(const SiftScopeMonthWindow *w, const SiftScopeRows *r, uint32 i)
+{
+	return !w->ranged ||
+		(r->time != NULL && (r->time_null == NULL || !r->time_null[i]) && window_has_month(w, sift_scope_month_of(r->time[i])));
+}
+
+static bool
 member_find_i64(const int64 *v, uint32 n, int64 x, uint32 *pos_out)
 {
 	uint32		lo = 0,
@@ -352,18 +366,8 @@ collect_gone(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w
 				continue;
 			if (!sp->by_month)
 			{
-				if (w->ranged)
-				{
-					if (drows.time == NULL || (drows.time_null != NULL && drows.time_null[i]))
-						continue;
-					{
-						const int32 mo = sift_scope_month_of(drows.time[i]);
-
-						if ((w->has_lo && mo < w->first) || (!w->hi_max && mo > w->last))
-							continue;
-					}
-				}
-				sift_scube_add_row(&ov->gone_all[mi], &drows, i, map, sc->meta.map_meas.slot_cut);
+				if (window_has_row(w, &drows, i))
+					sift_scube_add_row(&ov->gone_all[mi], &drows, i, map, sc->meta.map_meas.slot_cut);
 			}
 			else
 			{
@@ -372,7 +376,7 @@ collect_gone(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w
 				{
 					const int32 mo = sift_scope_month_of(drows.time[i]);
 
-					if (!w->ranged || ((!w->has_lo || mo >= w->first) && (w->hi_max || mo <= w->last)))
+					if (window_has_month(w, mo))
 						sift_scube_add_row(sift_smonth_get(&ov->gone_months[mi], mo, ov->em_sh), &drows, i, map, sc->meta.map_meas.slot_cut);
 				}
 			}
@@ -415,18 +419,8 @@ collect_added(SiftF2ScopeParts *p, const ScopeSpec *sp, const SiftScopeMonthWind
 		{
 			if (!sp->by_month)
 			{
-				if (w->ranged)
-				{
-					if (ar.time == NULL || (ar.time_null != NULL && ar.time_null[i]))
-						continue;
-					{
-						const int32 mo = sift_scope_month_of(ar.time[i]);
-
-						if ((w->has_lo && mo < w->first) || (!w->hi_max && mo > w->last))
-							continue;
-					}
-				}
-				sift_scube_add_row(&ov->added_all[mi], &ar, i, NULL, p->sc->bin_cut);
+				if (window_has_row(w, &ar, i))
+					sift_scube_add_row(&ov->added_all[mi], &ar, i, NULL, p->sc->bin_cut);
 			}
 			else if (ar.time == NULL || (ar.time_null != NULL && ar.time_null[i]))
 			{
@@ -437,7 +431,7 @@ collect_added(SiftF2ScopeParts *p, const ScopeSpec *sp, const SiftScopeMonthWind
 			{
 				const int32 mo = sift_scope_month_of(ar.time[i]);
 
-				if (!w->ranged || ((!w->has_lo || mo >= w->first) && (w->hi_max || mo <= w->last)))
+				if (window_has_month(w, mo))
 				{
 					sift_scube_add_row(sift_smonth_get(&ov->added_months[mi], mo, ov->em_sh), &ar, i, NULL, p->sc->bin_cut);
 					sift_scube_add_row(&ov->added_all[mi], &ar, i, NULL, p->sc->bin_cut);
@@ -601,7 +595,7 @@ sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain g
 				const SiftScopeCubeAcc *gm;
 				const SiftScopeCubeAcc *ac;
 
-				if (w->ranged && ((w->has_lo && mo < w->first) || (!w->hi_max && mo > w->last)))
+				if (!window_has_month(w, mo))
 					continue;
 				if (sp->time_type == DATEOID && sp->month_utc && !sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_MONTH, mo))
 				{
