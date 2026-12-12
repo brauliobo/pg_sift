@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/key_sig.h"
@@ -232,6 +233,7 @@ packed_swap(const TailList *list, BlockNumber cut)
 static bool
 admit_list(TailResume *r, TailList *list, int holders, int pages, BlockNumber cut, int *left)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, admit_list_visits, count));
 	const int	n = list->nparts;
 	const BlockNumber tail = sift_partentry_disk_tail_blk(&list->entry);
 	int			take = 0;
@@ -263,6 +265,7 @@ admit_list(TailResume *r, TailList *list, int holders, int pages, BlockNumber cu
 Tail
 sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *r)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, tail_collect_visits, count));
 	Tail		t = {.cx = CurrentMemoryContext,.scan = sift_mem_allocset_create(CurrentMemoryContext, "sift tail holder"),
 		.high_water = meta->high_water,.slab_lo = slab_lo,.resume = r};
 	const int	limit = r ? r->limit : SIFT_TAIL_MOVE_HOLDERS;
@@ -370,6 +373,7 @@ sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber sla
 bool
 sift_tail_relist(Relation rel, const SiftPartitionEntry *e, uint64 version)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, tail_relist_visits, count));
 	SiftManifestBatch *volatile batch = NULL;
 	volatile bool committed = false;
 	SiftPartitionEntry now;
@@ -411,6 +415,7 @@ sift_tail_relist(Relation rel, const SiftPartitionEntry *e, uint64 version)
 bool
 sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, tail_rehome_manifest_visits, count));
 	for (int i = 0; i < t->nlists; i++)
 	{
 		const TailList *list = &t->lists[i];

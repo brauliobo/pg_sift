@@ -861,6 +861,7 @@ col/f2/meta.c
 col/f2/meta.h
 col/f2/ops.c
 col/f2/order.c
+col/f2/pack.bounds.def
 col/f2/pack.c
 col/f2/pack_test.c
 col/f2/par.c
@@ -938,6 +939,7 @@ col/f2/prune.c
 col/f2/pull_prune.c
 col/f2/pull_prune.h
 col/f2/pull_prune_test.c
+col/f2/rehome.bounds.def
 col/f2/rel.c
 col/f2/rel_ops.c
 col/f2/rel_ops.h
@@ -1353,10 +1355,13 @@ core/f2/manifest/batch.h
 core/f2/manifest/check.c
 core/f2/manifest/combine.c
 core/f2/manifest/counters.c
+core/f2/manifest/inspect.bounds.def
 core/f2/manifest/int.h
 core/f2/manifest/log.c
 core/f2/manifest/manifest.c
 core/f2/manifest/manifest.h
+core/f2/manifest/ownership.bounds.def
+core/f2/manifest/retire.bounds.def
 core/f2/manifest/many.c
 core/f2/manifest/owners.c
 core/f2/manifest/owners.h

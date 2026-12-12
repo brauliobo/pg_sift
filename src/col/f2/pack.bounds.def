@@ -1,0 +1,40 @@
+{
+  "operation": "col.pack",
+  "feature": "col pack publish",
+  "variant": "publish",
+  "entry": "col/f2/pack.c@pack_batch",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "publish",
+  "phase": "publish",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/pack.c@pack_batch",
+    "col/f2/pack.c@pack_bins",
+    "col/f2/pack.c@swap_to_slots",
+    "col/f2/pack.c@write_bins"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/pack.c@pack_batch",
+  "sites": {
+    "pack_bins.visits": "col/f2/pack.c@pack_bins",
+    "swap_to_slots.visits": "col/f2/pack.c@swap_to_slots",
+    "write_bins.visits": "col/f2/pack.c@write_bins"
+  },
+  "resources": [
+    ["pack_batch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pack_bins.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["swap_to_slots.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_bins.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_pack/publish",
+  "fixture": "test/sql/col/f2/packed_release.sql",
+  "path": "col pack publish",
+  "oracle": "shared pages and heap parity",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

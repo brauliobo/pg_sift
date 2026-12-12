@@ -1,4 +1,6 @@
 #include "core/host.h"
+#include "core/bounds.h"
+#include "core/limits.h"
 
 #include "miscadmin.h"
 #include "executor/instrument.h"
@@ -58,6 +60,7 @@ typedef struct OwnerChanges
 	uint64		pos;
 	OwnerEdit	next;
 	int			used;
+	uint16		run_size;
 	bool		rehome;
 } OwnerChanges;
 
@@ -95,8 +98,9 @@ edit_cmp(const void *a, const void *b)
 static void
 flush_run(OwnerChanges *s)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, flush_run_visits, count));
 	int			n = s->used;
-	int			k = ((s->total - n) / OWNER_RUN) & 1;
+	int			k = ((s->total - n) / s->run_size) & 1;
 
 	qsort(s->input, n, sizeof(OwnerEdit), edit_cmp);
 	if (s->runs[k] == NULL)
@@ -109,11 +113,15 @@ flush_run(OwnerChanges *s)
 static void
 append_edit(Change *ch, OwnerEdit edit)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, append_edit_visits, count));
 	OwnerChanges *s = ch->owners;
 
 	if (s == NULL)
+	{
 		s = ch->owners = palloc0(sizeof(*s));
-	if (s->used == OWNER_RUN)
+		s->run_size = sift_limit(owner_run, OWNER_RUN);
+	}
+	if (s->used == s->run_size)
 		flush_run(s);
 	s->input[s->used++] = edit;
 	s->total++;
@@ -137,6 +145,7 @@ sift_mf_owner_change(Change *ch, const SiftPartDesc *before, const SiftPartDesc 
 void
 sift_mf_batch_owners(Change *ch)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_publish, mf_batch_owners_visits, count));
 	OwnerEdit	edit = {0};
 	uint64		left = sift_manifest_batch_packed_rewind(ch->batch);
 
@@ -151,6 +160,7 @@ sift_mf_batch_owners(Change *ch)
 static void
 merge_pair(BufFile **in, BufFile *out, uint64 left, uint64 right)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, merge_pair_visits, count));
 	uint64		n[2] = {left, right};
 	OwnerEdit	head[2];
 
@@ -173,13 +183,14 @@ merge_pair(BufFile **in, BufFile *out, uint64 left, uint64 right)
 static void
 sort_edits(OwnerChanges *s)
 {
-	if (s->total <= OWNER_RUN)
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, sort_edits_visits, count));
+	if (s->total <= s->run_size)
 	{
 		qsort(s->input, s->total, sizeof(OwnerEdit), edit_cmp);
 		return;
 	}
 	flush_run(s);
-	for (uint64 width = OWNER_RUN; width < s->total; width *= 2)
+	for (uint64 width = s->run_size; width < s->total; width *= 2)
 	{
 		BufFile    *out[2] = {NULL, NULL};
 		int			k = 0;
@@ -210,6 +221,7 @@ sort_edits(OwnerChanges *s)
 static void
 advance(OwnerChanges *s)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, advance_visits, count));
 	if (s->pos == s->total)
 		s->next.blk = InvalidBlockNumber;
 	else if (s->runs[0])
@@ -258,6 +270,7 @@ read_node(Relation rel, OwnerRef ref, int level, uint32 prefix, OwnerNode *node,
 static void
 apply_page(OwnerWrite *w, uint64 *gens)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, apply_page_visits, count));
 	OwnerChanges *s = w->ch->owners;
 	BlockNumber blk = s->next.blk;
 	Page		page = sift_mf_read_image(w->rel, blk, SIFT_PT_PACKED_PART, SIFT_PACKED_MAGIC, 0, 0, w->image.data);
@@ -299,6 +312,7 @@ apply_page(OwnerWrite *w, uint64 *gens)
 static OwnerRef
 rewrite_node(OwnerWrite *w, OwnerRef old, int level)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, rewrite_node_visits, count));
 	OwnerChanges *s = w->ch->owners;
 	uint32		prefix = prefix_of(s->next.blk, level);
 	OwnerNode  *node = &w->nodes[level];
@@ -363,6 +377,7 @@ owner_ref(SiftOwnerRoot root)
 static bool
 prepare_owners(Relation rel, Tree *t, Change *ch, BlkVec *created)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, prepare_owners_visits, count));
 	Buffer		buf;
 	const SiftColMetaPageData *meta;
 	OwnerWrite *w;
@@ -441,6 +456,7 @@ typedef struct OwnerWalk
 static bool
 walk_node(OwnerWalk *walk, OwnerRef ref, int level, uint32 prefix)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, walk_node_visits, count));
 	OwnerNode	node;
 
 	CHECK_FOR_INTERRUPTS();
@@ -479,6 +495,7 @@ walk_node(OwnerWalk *walk, OwnerRef ref, int level, uint32 prefix)
 static bool
 walk_root(OwnerWalk *walk)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_ownership, walk_root_visits, count));
 	const SiftColMetaPageData *m = SIFT_COL_META(BufferGetPage(sift_struct_read_meta(walk->rel)));
 
 	if (!(m->common.compat_flags & SIFT_COMPAT_PACK_OWNERS) || SIFT_OWNER_ROOT(m)->blk == InvalidBlockNumber)

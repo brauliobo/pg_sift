@@ -830,6 +830,7 @@ static bool
 compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, FullTransactionId horizon,
 			   SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res, SiftMemTracker *mem, CompactRun *run)
 {
+	sift_phase_visit(sift_resource_id(col_compact_publish, compact_online_visits, count));
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
 	CompactIn  *in;

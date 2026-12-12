@@ -2,6 +2,8 @@
  * core/f2/manifest/release.c - who may still read the blocks a commit of the manifest releases.
  */
 #include "core/host.h"
+#include "core/bounds.h"
+#include "core/limits.h"
 
 #include "access/xact.h"
 #include "executor/instrument.h"
@@ -64,6 +66,7 @@ sift_mf_commit_staged(BlkVec *created)
 static void
 discard_staged(Relation rel, BlkVec *created)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_retire, discard_staged_visits, count));
 	SiftSpool  *sp = created->staged;
 	BlockNumber blocks[64];
 
@@ -116,6 +119,7 @@ sift_mf_lock_release_room(Relation rel, int n, int nstruct)
 void
 sift_mf_retire_init(Change *ch)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_retire, mf_retire_init_visits, count));
 	ch->retire = palloc0(sizeof(SiftRetire));
 	ch->retire->structural.ext = ch->retire->ext;
 	ch->retire->payload.ext = ch->retire->ext + SIFT_FSM_PAGE_CAP;
@@ -143,7 +147,7 @@ sift_mf_retire(Relation rel, Change *ch, BlkVec *created, SiftExtent extent, boo
 {
 	SiftReleaseBatch *b = structural && sift_struct_epoch_attach() ? &ch->retire->structural : &ch->retire->payload;
 
-	if (b->used == SIFT_FSM_PAGE_CAP)
+	if (b->used == sift_limit(fsm_release_batch, SIFT_FSM_PAGE_CAP))
 		stage_batch(rel, b, created);
 	b->ext[b->used++] = extent;
 	b->count++;
@@ -153,6 +157,7 @@ sift_mf_retire(Relation rel, Change *ch, BlkVec *created, SiftExtent extent, boo
 void
 sift_mf_prepare_retire(Relation rel, Change *ch, BlkVec *created)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_retire, mf_prepare_retire_visits, count));
 	SiftReleaseBatch *s = &ch->retire->structural, *p = &ch->retire->payload;
 
 	for (int i = 0; i < ch->struct_release.n; i++)
@@ -164,14 +169,15 @@ sift_mf_prepare_retire(Relation rel, Change *ch, BlkVec *created)
 	if (ch->batch != NULL)
 	{
 		uint64		left = sift_manifest_batch_rewind(ch->batch);
+		int			cap = sift_limit(fsm_release_batch, SIFT_FSM_PAGE_CAP);
 
 		while (left)
 		{
 			int			n;
 
-			if (p->used == SIFT_FSM_PAGE_CAP)
+			if (p->used == cap)
 				stage_batch(rel, p, created);
-			n = sift_manifest_batch_next(ch->batch, p->ext + p->used, SIFT_FSM_PAGE_CAP - p->used);
+			n = sift_manifest_batch_next(ch->batch, p->ext + p->used, cap - p->used);
 			SIFT_INVARIANT(n > 0 && n <= left, "manifest batch retirement stream length mismatch");
 			for (int i = 0; i < n; i++)
 				p->blocks += p->ext[p->used++].nblocks;

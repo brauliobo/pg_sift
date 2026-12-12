@@ -3574,10 +3574,11 @@ col/f2/compact/batch.c	allocate	sift_compact_batch_stage
 col/f2/compact/batch.c	loop	sift_compact_batch_end stage_outputs
 col/f2/compact/compact.c	allocate	sift_partition_compact_opts
 col/f2/compact/compact.c	allocate loop*2	add_part_rows sift_compact_batch_write
+col/f2/compact/compact.c	allocate loop*3	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
 col/f2/compact/compact.c	allocate*2 loop	write_side
 col/f2/compact/compact.c	allocate*2 loop*2	par_written read_inputs
-col/f2/compact/compact.c	allocate*2 loop*3	compact_online sift_compact_write_slice
+col/f2/compact/compact.c	allocate*2 loop*3	sift_compact_write_slice
 col/f2/compact/compact.c	allocate*5 loop*11	write_outputs
 col/f2/compact/compact.c	loop	any_packed_slot folds_any row_fits_elems sink_any_at_cap sink_take
 col/f2/compact/compact.c	loop*2	sink_flush_due
@@ -3650,7 +3651,7 @@ col/f2/compact/merge.c	loop	sift_compact_merge_next sift_compact_merge_read sift
 col/f2/compact/neighbours.c	allocate loop*2	merge_pairs
 col/f2/compact/neighbours.c	loop	first_pair sift_compact_merge_due
 col/f2/compact/outputs.c	allocate loop*3	sift_compact_drop_dead_outputs
-col/f2/compact/outputs.c	allocate*2 loop*2	sift_compact_join_outputs sift_compact_release_packed_pages
+col/f2/compact/outputs.c	allocate*2 loop*2	sift_compact_join_outputs
 col/f2/compact/outputs.c	loop	sift_compact_release_outputs
 col/f2/compact/outputs.c	loop*2	sift_compact_preagg_slack
 col/f2/compact/par.c	allocate loop*2	slot_outputs
@@ -4313,12 +4314,13 @@ col/f2/order.c	loop	pick_entity pick_time
 col/f2/order.c	loop*2	sample_order
 col/f2/order.c	loop*3	sift_col_sample_visit
 col/f2/pack.c	allocate	sift_compact_pack_tails survey_part
+col/f2/pack.c	allocate loop	pack_bins
 col/f2/pack.c	allocate loop*3	assign_bins
 col/f2/pack.c	allocate loop*5	survey
 col/f2/pack.c	allocate*2 loop*3	sift_compact_rehome_packed
-col/f2/pack.c	loop	pack_batch pack_bin
-col/f2/pack.c	loop*2	group_slots source_pages swap_prepare
-col/f2/pack.c	loop*5	swap_to_slots
+col/f2/pack.c	loop*2	group_slots pack_batch source_pages swap_prepare
+col/f2/pack.c	loop*3	write_bins
+col/f2/pack.c	loop*4	swap_to_slots
 col/f2/par.c	allocate	plan_add sift_f2_par_plan_build sift_f2_scan_morsel_begin
 col/f2/par.c	callback	release_at_reset sift_f2_plan_window
 col/f2/par.c	loop	plan_unit
@@ -4344,11 +4346,8 @@ col/f2/part/idx.h	allocate loop*2	sift_part_gen_idx_init
 col/f2/part/idx.h	allocate loop*3	sift_u64_set_add
 col/f2/part/idx.h	loop	sift_u64_set_has
 col/f2/part/idx.h	loop*2	sift_part_gen_idx_find
-col/f2/part/packed.c	allocate loop*2	live_grow
-col/f2/part/packed.c	allocate loop*3	sift_live_packed_set_build
-col/f2/part/packed.c	loop	live_add live_find sift_pack_fit
+col/f2/part/packed.c	loop	sift_pack_fit
 col/f2/part/packed.c	loop write	sift_pack_write
-col/f2/part/packed.c	loop*2 read	sift_packed_unreferenced_in
 col/f2/part/pin_scan.c	allocate	pin_keep sift_f2_exc_blocks_pred sift_f2_pin_zones
 col/f2/part/pin_scan.c	allocate*2 loop	classify_granule_exc
 col/f2/part/pin_scan.c	loop	exc_find_idx pred_short_noncontainer_str sift_f2_exc_blocks_part_pred sift_f2_exc_has_wide_blob
@@ -5066,13 +5065,14 @@ col/f2/store/store.c	loop*2	store_att_sig store_invalidate
 col/f2/tail.c	allocate	move_below move_pieces_locked publish_move
 col/f2/tail.c	allocate*2	move_scope
 col/f2/tail.c	allocate*2 loop*3	move_dv
-col/f2/tail.c	loop	find_part rehome_headers rehome_manifest relocate_cycles skip_packed slab_run_start top_above
+col/f2/tail.c	loop	find_part rehome_begin rehome_headers rehome_run relocate_cycles skip_packed slab_run_start top_above
 col/f2/tail.c	loop*2	relocate_pieces relocate_run
 col/f2/tail.c	read	copy_dv_page
+col/f2/tail_collect.c	allocate loop*3	sift_tail_collect
 col/f2/tail_collect.c	allocate*2 loop	add_part
-col/f2/tail_collect.c	allocate*2 loop*3	sift_tail_collect
 col/f2/tail_collect.c	allocate*7 loop	tail_add
-col/f2/tail_collect.c	loop	movable_part
+col/f2/tail_collect.c	loop	admit_list movable_part sift_tail_rehome_manifest
+col/f2/tail_collect.c	loop*2	sift_tail_relist
 col/f2/tail_collect.c	loop*3	add_scopes
 col/f2/tail_plan.h	allocate loop*2	sift_tail_pick
 col/f2/tail_plan.h	loop	sift_tail_blocks_from sift_tail_stream_hi
@@ -5111,7 +5111,6 @@ col/f2/tier/hash.c	loop	sift_hex sift_hmac_sha256 sift_sha256_update sift_tier_c
 col/f2/tier/hash.c	loop*2	sift_sha256_final
 col/f2/tier/hash.c	loop*4	block
 col/f2/tier/host.c	allocate loop	sift_tier_host_read_ranges
-col/f2/tier/host.c	allocate*2 loop*2	packed_pages_add
 col/f2/tier/host.c	loop	sift_tier_release_extents
 col/f2/tier/host.c	loop*3	sift_tier_host_prime
 col/f2/tier/int.h	loop	sift_tier_pread_all sift_tier_write_all
@@ -5714,7 +5713,7 @@ core/f2/fsm/chain.c	loop*2 write	sift_fsm_spill_root_slab
 core/f2/fsm/chain.c	read	read_chain_buf
 core/f2/fsm/chain.c	write	chain_page_new chain_pick slab_set
 core/f2/fsm/chain.c	write*2	recycle_empty_step
-core/f2/fsm/check.c	loop	sift_fsm_root_reusable sift_fsm_slab_rehome_start sift_fsm_stats_fast split_slabs
+core/f2/fsm/check.c	loop	sift_fsm_rehome_cut sift_fsm_root_reusable sift_fsm_slab_rehome_start sift_fsm_stats_fast split_slabs
 core/f2/fsm/check.c	loop*9	sift_fsm_check
 core/f2/fsm/coalesce.c	allocate*3 loop	sift_fsm_coalesce_window
 core/f2/fsm/coalesce.c	loop*2	read_window
@@ -5763,11 +5762,12 @@ core/f2/fsm/slab.c	loop*3	sift_fsm_slabs_drop
 core/f2/fsm/slab.c	write	meta_take_record
 core/f2/fsm/slab.c	write*2	adopt_slab_try claim_slab_record
 core/f2/fsm/struct_queue.c	allocate loop	sift_fsm_reclaim_struct_batch
-core/f2/fsm/struct_queue.c	allocate loop write	write_batch
+core/f2/fsm/struct_queue.c	allocate loop*2 write	fence_batch
+core/f2/fsm/struct_queue.c	allocate write	sift_fsm_stage_batch
 core/f2/fsm/struct_queue.c	allocate write*2	sift_fsm_prepare_struct_tail
-core/f2/fsm/struct_queue.c	loop	append_entries reclaim_entries release_quarantine_batch sift_fsm_walk_struct_queue
-core/f2/fsm/struct_queue.c	loop write	sift_fsm_xlog_root
-core/f2/fsm/struct_queue.c	write	link_batch prepare_replay_fence reclaim_head release_struct
+core/f2/fsm/struct_queue.c	loop	append_entries reclaim_entries sift_fsm_walk_struct_queue
+core/f2/fsm/struct_queue.c	loop write	sift_fsm_attach_batches sift_fsm_xlog_root
+core/f2/fsm/struct_queue.c	write	link_batch prepare_replay_fence reclaim_head
 core/f2/fsm/struct_xlog.c	loop	sift_fsm_struct_reuse_redo
 core/f2/fsm/struct_xlog.c	loop write	sift_fsm_struct_reuse_log
 core/f2/fsm/sweep.c	allocate	remember_swept_clean
@@ -5787,7 +5787,8 @@ core/f2/io_stream.c	allocate	sift_ios_wide_read_block
 core/f2/io_stream.c	loop	next_block sift_ios_begin_range wide_shm_init
 core/f2/io_stream.c	loop*2 read	sift_ios_exec_slices
 core/f2/io_stream.c	read*2	sift_ios_next
-core/f2/manifest/check.c	allocate*2 loop*4	sift_manifest_check
+core/f2/manifest/check.c	allocate*2 loop*5	sift_manifest_check
+core/f2/manifest/check.c	loop	check_owner_slots
 core/f2/manifest/check.c	loop*2	check_header_blocks
 core/f2/manifest/combine.c	allocate*2 callback loop*3	publish_batch
 core/f2/manifest/combine.c	allocate*2 loop	read_dirty_leaves
@@ -5807,24 +5808,35 @@ core/f2/manifest/log.c	loop*3	source_edit
 core/f2/manifest/log.c	loop*4	sift_source_next
 core/f2/manifest/log.c	write	sift_mf_xlog_redo
 core/f2/manifest/log.c	write*2	sift_mf_xlog_init_page
-core/f2/manifest/manifest.c	allocate	read_range
+core/f2/manifest/manifest.c	allocate	read_range sift_mf_read_page
 core/f2/manifest/manifest.c	allocate loop	sift_mf_read_leaves
 core/f2/manifest/manifest.c	allocate loop*3	write_leaves
 core/f2/manifest/manifest.c	allocate loop*4	sift_mf_run_change write_interior
 core/f2/manifest/manifest.c	allocate loop*5	write_sparse
-core/f2/manifest/manifest.c	allocate read	sift_mf_read_page
 core/f2/manifest/manifest.c	allocate*2	sift_mf_blk_add
-core/f2/manifest/manifest.c	allocate*9 loop*10 write	sift_mf_publish
+core/f2/manifest/manifest.c	allocate*6 loop*5 write	sift_mf_publish
 core/f2/manifest/manifest.c	loop	collect_inline node_ref publish_init sift_manifest_lock_pair sift_mf_entry_no_parts
+core/f2/manifest/manifest.c	read	sift_mf_read_image
 core/f2/manifest/many.c	allocate loop*3	sift_manifest_commit_many
 core/f2/manifest/many.c	loop*2	build_commit_many
+core/f2/manifest/owners.c	allocate	append_edit walk_root
+core/f2/manifest/owners.c	allocate loop	prepare_owners
+core/f2/manifest/owners.c	loop	apply_page sift_mf_batch_owners
+core/f2/manifest/owners.c	loop*2	rewrite_node walk_node
+core/f2/manifest/owners.c	loop*2 read*2 write	merge_pair
+core/f2/manifest/owners.c	loop*4	sort_edits
+core/f2/manifest/owners.c	read	advance
+core/f2/manifest/owners.c	write	flush_run
 core/f2/manifest/part_edit.c	allocate*2 loop*2	sift_mf_drop_parts
-core/f2/manifest/part_edit.c	allocate*2 loop*3	edit_parts
+core/f2/manifest/part_edit.c	allocate*2 loop*4	edit_parts
 core/f2/manifest/part_edit.c	loop	sift_mf_apply_edit sift_mf_apply_tail_edit sift_mf_apply_updates sift_mf_least_gen write_edited_parts writes_l1_summary
 core/f2/manifest/partlist.c	allocate	sift_manifest_batch_begin
 core/f2/manifest/partlist.c	allocate*2 loop	sift_mf_read_parts
 core/f2/manifest/partlist.c	loop	batch_current retire_list sift_manifest_anchor_forget sift_manifest_batch_end sift_mf_decode_parts
 core/f2/manifest/rehome.c	loop	sift_manifest_read_parts_bounded
+core/f2/manifest/release.c	allocate	sift_mf_retire_init
+core/f2/manifest/release.c	loop	discard_staged
+core/f2/manifest/release.c	loop*5	sift_mf_prepare_retire
 core/f2/manifest/scopedir.c	allocate loop	read_scope_chain
 core/f2/manifest/scopedir.c	allocate*2 loop*7	sift_mf_build_scopes
 core/f2/manifest/scopedir.c	callback	scopedir_page

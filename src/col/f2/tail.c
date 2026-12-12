@@ -7,6 +7,7 @@
  * The metadata slab that ends the file is a holder too: its pages in use are taken down into the slabs below before the next cut.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "commands/vacuum.h"
 #include "executor/instrument.h"
@@ -645,6 +646,7 @@ typedef struct Rehome
 static bool
 rehome_begin(Relation rel, Rehome *h, const SiftColMetaPageData *meta)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, rehome_begin_visits, count));
 	SiftRehomeStats *s = &sift_rehome_stats;
 	uint32		shortage;
 
@@ -780,6 +782,7 @@ rehome_window(Relation rel, Rehome *h)
 static bool
 rehome_run(Relation rel)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, rehome_run_visits, count));
 	SiftRehomeStats *s = &sift_rehome_stats;
 	Rehome		h = {0};
 	SiftColMetaPageData meta = sift_col_meta_read(rel);

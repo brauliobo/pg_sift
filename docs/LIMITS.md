@@ -161,6 +161,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
 | inputs to one BM25 merge | `256 segments` | select a smaller group | — | `bm25/runs.h` `MAX_MERGE_FANIN` |
+| packed slot changes per sorted run | `256 edits` | merge runs from temporary files | — | `core/f2/manifest/owners.c` `OWNER_RUN` |
 | precision of a numeric in a wide leaf | `38 digits` | ERROR 54000 at build or merge | — | `core/wide_datum.h` `SIFT_COL_MAX_WIDE_SCALE` |
 | directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `1,024 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/f1/page.h` `SIFT_DIR_POLICY_MAX` |
 | resident bytes of one parallel BM25 run at the default maintenance_work_mem, further limited by the shared arena | `67,108,864 (64 MiB) bytes` | the rest goes to a temporary file | `maintenance_work_mem` | `bm25/runs/reader.c` |
@@ -198,6 +199,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | ranking units of a top-k query up to which the batched block-max ranking is used | `65,536 units` | normal plan: the query is ranked by max-score over the superblocks instead | — | `bm25/bounds.c` `RANK_BATCH_MAX_UNITS` |
 | blocks of segment pages one wave of the read-ahead of a ranked query asks for | `512 blocks` | the next wave starts after the blocks of this one | — | `core/f1/store/store.h` `SIFT_PREFETCH_MAX_BLKS` |
 | background maintenance workers the scheduler runs at one time | `256 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
+| retired extents per manifest release batch | `508 extents` | stage detached queue pages before publication | — | `core/f2/fsm/fsm.h` `SIFT_FSM_PAGE_CAP` |
 | slabs of the free-space map root | `198 slabs` | further slabs go in the chain | — | `core/f2/fsm/fsm.h` `SIFT_FSM_ROOT_SLABS` |
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
 | rows in a Format 2 granule | `8,192 rows` | the writer starts another granule | — | `core/granule_rows.h` `SIFT_GRANULE_ROWS` |
@@ -227,7 +229,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `39f0eca4d76f503afd232b007d366e0f404aa6d277c12324e7a6a5aa0c5aa881`.
+Schema 1, `1cf63e50559fb2333d223af278bcc6434aab248e853fad0b8a8b0ac61b3e6982`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -373,6 +375,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.publish` | `compact_batch_stage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_stage` | `col_compact/publish` |
 | `col.compact.publish` | `stage_outputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@stage_outputs` | `col_compact/publish` |
 | `col.compact.publish` | `compact_batch_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@sift_compact_batch_write` | `col_compact/publish` |
+| `col.compact.publish` | `compact_online.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@compact_online` | `col_compact/publish` |
 | `scope.cube.cut` | `granule_cut.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@granule_cut` | `scope_cube/cut` |
 | `scope.cube.cut` | `member_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@member_rows` | `scope_cube/cut` |
 | `scope.cube.cut` | `member_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@member_head` | `scope_cube/cut` |
@@ -425,6 +428,17 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.lookup.alter` | `list_lookup_check_type.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/depend.c@sift_list_lookup_check_type` | `col_lookup/alter` |
 | `col.lookup.alter` | `list_lookup_journal_alter.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/depend.c@sift_list_lookup_journal_alter` | `col_lookup/alter` |
 | `col.lookup.alter` | `list_lookup_reset.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/depend.c@sift_list_lookup_reset` | `col_lookup/alter` |
+| `col.pack.publish` | `pack_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_batch` | `col_pack/publish` |
+| `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
+| `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |
+| `col.pack.publish` | `write_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@write_bins` | `col_pack/publish` |
+| `col.tail.rehome` | `rehome_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail.c@rehome_run` | `col_tail/rehome` |
+| `col.tail.rehome` | `rehome_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail.c@rehome_begin` | `col_tail/rehome` |
+| `col.tail.rehome` | `admit_list.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@admit_list` | `col_tail/rehome` |
+| `col.tail.rehome` | `tail_collect.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_collect` | `col_tail/rehome` |
+| `col.tail.rehome` | `tail_rehome_manifest.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_rehome_manifest` | `col_tail/rehome` |
+| `col.tail.rehome` | `tail_relist.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_relist` | `col_tail/rehome` |
+| `col.tail.rehome` | `fsm_rehome_cut.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/check.c@sift_fsm_rehome_cut` | `col_tail/rehome` |
 | `scope.build.capture` | `f2s_clustering.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build.c@sift_f2s_clustering` | `scope_build/capture` |
 | `scope.build.capture` | `f2s_capture.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_scan.c@sift_f2s_capture` | `scope_build/capture` |
 | `scope.build.capture` | `f2s_cursor_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_scan.c@sift_f2s_cursor_find` | `scope_build/capture` |
@@ -521,11 +535,33 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.index.drop.cleanup` | `heap.cleanups` | `count` | `model` | `surviving_heaps` | `report` | `col/keystore/rel.c@clean_heaps` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.read` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@read_page` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.written` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@write_page` | `drop_col_index/cleanup` |
+| `core.manifest.inspect` | `manifest_check.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/check.c@sift_manifest_check` | `core_manifest/inspect` |
+| `core.manifest.inspect` | `check_owner_slots.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/check.c@check_owner_slots` | `core_manifest/inspect` |
+| `core.manifest.inspect` | `mf_read_image.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/manifest.c@sift_mf_read_image` | `core_manifest/inspect` |
+| `core.manifest.inspect` | `mf_read_page.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/manifest.c@sift_mf_read_page` | `core_manifest/inspect` |
+| `core.manifest.ownership` | `prepare_owners.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@prepare_owners` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `append_edit.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@append_edit` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `flush_run.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@flush_run` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `sort_edits.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@sort_edits` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `merge_pair.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@merge_pair` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `advance.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@advance` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `rewrite_node.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@rewrite_node` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `apply_page.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@apply_page` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `walk_root.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@walk_root` | `core_manifest/ownership` |
+| `core.manifest.ownership` | `walk_node.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@walk_node` | `core_manifest/ownership` |
 | `core.manifest.publish` | `mf_publish.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/manifest.c@sift_mf_publish` | `core_manifest/publish` |
 | `core.manifest.publish` | `batch_current.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/partlist.c@batch_current` | `core_manifest/publish` |
 | `core.manifest.publish` | `retire_list.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/partlist.c@retire_list` | `core_manifest/publish` |
 | `core.manifest.publish` | `manifest_batch_begin.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/partlist.c@sift_manifest_batch_begin` | `core_manifest/publish` |
 | `core.manifest.publish` | `manifest_batch_end.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/partlist.c@sift_manifest_batch_end` | `core_manifest/publish` |
+| `core.manifest.publish` | `edit_parts.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/part_edit.c@edit_parts` | `core_manifest/publish` |
+| `core.manifest.publish` | `mf_batch_owners.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/owners.c@sift_mf_batch_owners` | `core_manifest/publish` |
+| `core.manifest.retire` | `mf_prepare_retire.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/release.c@sift_mf_prepare_retire` | `core_manifest/retire` |
+| `core.manifest.retire` | `mf_retire_init.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/release.c@sift_mf_retire_init` | `core_manifest/retire` |
+| `core.manifest.retire` | `discard_staged.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/release.c@discard_staged` | `core_manifest/retire` |
+| `core.manifest.retire` | `fence_batch.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/struct_queue.c@fence_batch` | `core_manifest/retire` |
+| `core.manifest.retire` | `fsm_attach_batches.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/struct_queue.c@sift_fsm_attach_batches` | `core_manifest/retire` |
+| `core.manifest.retire` | `fsm_stage_batch.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/struct_queue.c@sift_fsm_stage_batch` | `core_manifest/retire` |
 | `core.manifest.stream` | `source_next.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@sift_source_next` | `core_manifest/stream` |
 | `core.manifest.stream` | `source_delta.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@source_delta` | `core_manifest/stream` |
 | `core.manifest.stream` | `source_edit.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@source_edit` | `core_manifest/stream` |

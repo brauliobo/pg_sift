@@ -1,0 +1,49 @@
+{
+  "operation": "col.tail",
+  "feature": "col tail rehome",
+  "variant": "rehome",
+  "entry": "col/f2/tail.c@rehome_run",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "rehome",
+  "phase": "rehome",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/tail.c@rehome_run",
+    "col/f2/tail.c@rehome_begin",
+    "col/f2/tail_collect.c@admit_list",
+    "col/f2/tail_collect.c@sift_tail_collect",
+    "col/f2/tail_collect.c@sift_tail_rehome_manifest",
+    "col/f2/tail_collect.c@sift_tail_relist",
+    "core/f2/fsm/check.c@sift_fsm_rehome_cut"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/tail.c@rehome_run",
+  "sites": {
+    "rehome_begin.visits": "col/f2/tail.c@rehome_begin",
+    "admit_list.visits": "col/f2/tail_collect.c@admit_list",
+    "tail_collect.visits": "col/f2/tail_collect.c@sift_tail_collect",
+    "tail_rehome_manifest.visits": "col/f2/tail_collect.c@sift_tail_rehome_manifest",
+    "tail_relist.visits": "col/f2/tail_collect.c@sift_tail_relist",
+    "fsm_rehome_cut.visits": "core/f2/fsm/check.c@sift_fsm_rehome_cut"
+  },
+  "resources": [
+    ["rehome_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["rehome_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["admit_list.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tail_collect.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tail_rehome_manifest.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tail_relist.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fsm_rehome_cut.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_tail/rehome",
+  "fixture": "test/sql/col/f2/tail_rehome.sql",
+  "path": "col tail rehome",
+  "oracle": "smaller index with identical rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

@@ -99,6 +99,7 @@ sift_partdir_build_root(Page page, bool tail_backed)
 Page
 sift_mf_read_image(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, Page copy)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_inspect, mf_read_image_visits, count));
 	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 
 	memcpy(copy, BufferGetPage(buf), BLCKSZ);
@@ -112,6 +113,7 @@ sift_mf_read_image(Relation rel, BlockNumber blk, SiftPageType type, uint32 magi
 Page
 sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_inspect, mf_read_page_visits, count));
 	Page		copy = sift_mf_read_image(rel, blk, type, magic, gen, part_id, palloc(BLCKSZ));
 
 	if (type == SIFT_PT_PARTLIST)

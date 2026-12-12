@@ -64,6 +64,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  float_sum_rows         | SIFT_AGG_FSUM_MAX_ROWS          |        137438953472 | t         | t
  fold_bytes             | FOLD_MAX_LEN                    |           715827882 | t         | t
  fsm_chain_slabs        | SIFT_FSM_CHAIN_SLABS            |                 203 | t         | t
+ fsm_release_batch      | SIFT_FSM_PAGE_CAP               |                 508 | t         | t
  fsm_root_slabs         | SIFT_FSM_ROOT_SLABS             |                 198 | t         | t
  gord_free_rows         | SIFT_CGORD_FREE_MAX             |               65536 | t         | t
  gord_mem_rows          | SIFT_CGORD_MEM_MAX              |             2097152 | t         | t
@@ -92,6 +93,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  mirror_bytes           | SEG_MIRROR_BYTES                |                6144 | t         | t
  num_expr_bits          | -                               |                  95 | t         | f
  num_factors            | SIFT_VN_MAX_FACTORS             |                   3 | t         | t
+ owner_run              | OWNER_RUN                       |                 256 | t         | t
  par_build_rows         | PAR_BUILD_ROWS                  |              150000 | t         | t
  par_build_workers      | MAX_WORKERS                     |                  15 | t         | t
  par_dist               | SIFT_PAR_MAX_DIST               |               65535 | t         | t
@@ -204,7 +206,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(201 rows)
+(203 rows)
 
 DO $$
 BEGIN
@@ -305,6 +307,10 @@ SET sift.test_limits = 'f2_granule_rows=0';
 ERROR:  limit "f2_granule_rows" must be positive
 SET sift.test_limits = 'shred_groups=0';
 ERROR:  limit "shred_groups" must be positive
+SET sift.test_limits = 'owner_run=0';
+ERROR:  limit "owner_run" must be positive
+SET sift.test_limits = 'fsm_release_batch=0';
+ERROR:  limit "fsm_release_batch" must be positive
 SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,dict_shm_cap_kb=256,max_wide_alloc_bytes=4194304,lookup_dense_max=2048';
 SELECT id, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;
           id          | effective 
@@ -474,6 +480,7 @@ col.build.validate|visit_slab_page.visits|count|observed|col_build/validate
 col.compact.publish|compact_batch_end.visits|count|observed|col_compact/publish
 col.compact.publish|compact_batch_stage.visits|count|observed|col_compact/publish
 col.compact.publish|compact_batch_write.visits|count|observed|col_compact/publish
+col.compact.publish|compact_online.visits|count|observed|col_compact/publish
 col.compact.publish|stage_outputs.visits|count|observed|col_compact/publish
 col.derived.refresh|derived_refresh.visits|count|observed|col_derived/refresh
 col.derived.refresh|live_tail_part.visits|count|observed|col_derived/refresh
@@ -511,6 +518,10 @@ col.lookup.alter|list_lookup_check_type.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_journal_alter.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_reset.visits|count|observed|col_lookup/alter
 col.lookup.alter|old_lookup_dependency.visits|count|observed|col_lookup/alter
+col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
+col.pack.publish|pack_bins.visits|count|observed|col_pack/publish
+col.pack.publish|swap_to_slots.visits|count|observed|col_pack/publish
+col.pack.publish|write_bins.visits|count|observed|col_pack/publish
 col.scan.schedule|add_part_units.visits|count|observed|col_scan/schedule
 col.scan.schedule|agg_scan_morsel_begin.visits|count|observed|col_scan/schedule
 col.scan.schedule|agg_scan_morsel_stream.visits|count|observed|col_scan/schedule
@@ -534,6 +545,13 @@ col.stage.flush|flush_parts.visits|count|observed|col_stage/flush
 col.stage.flush|reroute.visits|count|observed|col_stage/flush
 col.stage.flush|write_deletes.visits|count|observed|col_stage/flush
 col.stage.flush|write_stage.visits|count|observed|col_stage/flush
+col.tail.rehome|admit_list.visits|count|observed|col_tail/rehome
+col.tail.rehome|fsm_rehome_cut.visits|count|observed|col_tail/rehome
+col.tail.rehome|rehome_begin.visits|count|observed|col_tail/rehome
+col.tail.rehome|rehome_run.visits|count|observed|col_tail/rehome
+col.tail.rehome|tail_collect.visits|count|observed|col_tail/rehome
+col.tail.rehome|tail_rehome_manifest.visits|count|observed|col_tail/rehome
+col.tail.rehome|tail_relist.visits|count|observed|col_tail/rehome
 col.tid.locate|tid_index_build.visits|count|observed|col_tid/locate
 col.tid.locate|tid_index_matches.visits|count|observed|col_tid/locate
 col.tid.locate|visit_candidates.visits|count|observed|col_tid/locate
@@ -541,11 +559,33 @@ col.unnest.schedule|par_morsel_stream.visits|count|observed|col_unnest/schedule
 col.unnest.schedule|par_plan_stream.visits|count|observed|col_unnest/schedule
 core.epoch.hold|reader_index.visits|count|observed|core_epoch/hold
 core.epoch.hold|struct_epoch_hold.visits|count|observed|core_epoch/hold
+core.manifest.inspect|check_owner_slots.visits|count|observed|core_manifest/inspect
+core.manifest.inspect|manifest_check.visits|count|observed|core_manifest/inspect
+core.manifest.inspect|mf_read_image.visits|count|observed|core_manifest/inspect
+core.manifest.inspect|mf_read_page.visits|count|observed|core_manifest/inspect
+core.manifest.ownership|advance.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|append_edit.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|apply_page.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|flush_run.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|merge_pair.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|prepare_owners.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|rewrite_node.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|sort_edits.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|walk_node.visits|count|observed|core_manifest/ownership
+core.manifest.ownership|walk_root.visits|count|observed|core_manifest/ownership
 core.manifest.publish|batch_current.visits|count|observed|core_manifest/publish
+core.manifest.publish|edit_parts.visits|count|observed|core_manifest/publish
 core.manifest.publish|manifest_batch_begin.visits|count|observed|core_manifest/publish
 core.manifest.publish|manifest_batch_end.visits|count|observed|core_manifest/publish
+core.manifest.publish|mf_batch_owners.visits|count|observed|core_manifest/publish
 core.manifest.publish|mf_publish.visits|count|observed|core_manifest/publish
 core.manifest.publish|retire_list.visits|count|observed|core_manifest/publish
+core.manifest.retire|discard_staged.visits|count|observed|core_manifest/retire
+core.manifest.retire|fence_batch.visits|count|observed|core_manifest/retire
+core.manifest.retire|fsm_attach_batches.visits|count|observed|core_manifest/retire
+core.manifest.retire|fsm_stage_batch.visits|count|observed|core_manifest/retire
+core.manifest.retire|mf_prepare_retire.visits|count|observed|core_manifest/retire
+core.manifest.retire|mf_retire_init.visits|count|observed|core_manifest/retire
 core.manifest.stream|source_delta.visits|count|observed|core_manifest/stream
 core.manifest.stream|source_edit.visits|count|observed|core_manifest/stream
 core.manifest.stream|source_next.visits|count|observed|core_manifest/stream
@@ -708,7 +748,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_stage.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
-(343 rows)
+(377 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -834,6 +874,7 @@ col.build.validate|visit_slab_page.visits|count|
 col.compact.publish|compact_batch_end.visits|count|
 col.compact.publish|compact_batch_stage.visits|count|
 col.compact.publish|compact_batch_write.visits|count|
+col.compact.publish|compact_online.visits|count|
 col.compact.publish|stage_outputs.visits|count|
 col.derived.refresh|derived_refresh.visits|count|
 col.derived.refresh|live_tail_part.visits|count|
@@ -871,6 +912,10 @@ col.lookup.alter|list_lookup_check_type.visits|count|
 col.lookup.alter|list_lookup_journal_alter.visits|count|
 col.lookup.alter|list_lookup_reset.visits|count|
 col.lookup.alter|old_lookup_dependency.visits|count|
+col.pack.publish|pack_batch.visits|count|
+col.pack.publish|pack_bins.visits|count|
+col.pack.publish|swap_to_slots.visits|count|
+col.pack.publish|write_bins.visits|count|
 col.scan.schedule|add_part_units.visits|count|
 col.scan.schedule|agg_scan_morsel_begin.visits|count|
 col.scan.schedule|agg_scan_morsel_stream.visits|count|
@@ -894,6 +939,13 @@ col.stage.flush|flush_parts.visits|count|
 col.stage.flush|reroute.visits|count|
 col.stage.flush|write_deletes.visits|count|
 col.stage.flush|write_stage.visits|count|
+col.tail.rehome|admit_list.visits|count|
+col.tail.rehome|fsm_rehome_cut.visits|count|
+col.tail.rehome|rehome_begin.visits|count|
+col.tail.rehome|rehome_run.visits|count|
+col.tail.rehome|tail_collect.visits|count|
+col.tail.rehome|tail_rehome_manifest.visits|count|
+col.tail.rehome|tail_relist.visits|count|
 col.tid.locate|tid_index_build.visits|count|
 col.tid.locate|tid_index_matches.visits|count|
 col.tid.locate|visit_candidates.visits|count|
@@ -901,11 +953,33 @@ col.unnest.schedule|par_morsel_stream.visits|count|
 col.unnest.schedule|par_plan_stream.visits|count|
 core.epoch.hold|reader_index.visits|count|
 core.epoch.hold|struct_epoch_hold.visits|count|
+core.manifest.inspect|check_owner_slots.visits|count|
+core.manifest.inspect|manifest_check.visits|count|
+core.manifest.inspect|mf_read_image.visits|count|
+core.manifest.inspect|mf_read_page.visits|count|
+core.manifest.ownership|advance.visits|count|
+core.manifest.ownership|append_edit.visits|count|
+core.manifest.ownership|apply_page.visits|count|
+core.manifest.ownership|flush_run.visits|count|
+core.manifest.ownership|merge_pair.visits|count|
+core.manifest.ownership|prepare_owners.visits|count|
+core.manifest.ownership|rewrite_node.visits|count|
+core.manifest.ownership|sort_edits.visits|count|
+core.manifest.ownership|walk_node.visits|count|
+core.manifest.ownership|walk_root.visits|count|
 core.manifest.publish|batch_current.visits|count|
+core.manifest.publish|edit_parts.visits|count|
 core.manifest.publish|manifest_batch_begin.visits|count|
 core.manifest.publish|manifest_batch_end.visits|count|
+core.manifest.publish|mf_batch_owners.visits|count|
 core.manifest.publish|mf_publish.visits|count|
 core.manifest.publish|retire_list.visits|count|
+core.manifest.retire|discard_staged.visits|count|
+core.manifest.retire|fence_batch.visits|count|
+core.manifest.retire|fsm_attach_batches.visits|count|
+core.manifest.retire|fsm_stage_batch.visits|count|
+core.manifest.retire|mf_prepare_retire.visits|count|
+core.manifest.retire|mf_retire_init.visits|count|
 core.manifest.stream|source_delta.visits|count|
 core.manifest.stream|source_edit.visits|count|
 core.manifest.stream|source_next.visits|count|
@@ -1068,7 +1142,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|
 table.vacuum.rewrite|vac_stage.visits|count|
 table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
-(343 rows)
+(377 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

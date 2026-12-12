@@ -2,6 +2,7 @@
  * core/f2/manifest/check.c - the check of the partition directory of format major 2: its tiling of the key space, the totals each entry and the metapage keep and the header blocks of the parts.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "core/f2/manifest/int.h"
 #include "col/f2/part/format.h"
@@ -36,6 +37,7 @@ typedef struct CheckedOwners
 static void
 check_owner_slots(void *arg, BlockNumber blk, const uint64 *slots)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_inspect, check_owner_slots_visits, count));
 	CheckedOwners *check = arg;
 	uint64		expected[SIFT_PACKED_MAX_SLOTS] = {0};
 
@@ -90,6 +92,7 @@ check_header_blocks(Relation rel, HeaderRef *refs, uint64 n)
 uint64
 sift_manifest_check(Relation rel)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_inspect, manifest_check_visits, count));
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift manifest check");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	SiftPartitionEntry *inl;

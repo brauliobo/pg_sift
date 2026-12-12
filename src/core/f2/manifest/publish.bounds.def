@@ -12,7 +12,9 @@
     "core/f2/manifest/manifest.c@sift_mf_publish",
     "core/f2/manifest/partlist.c@batch_current",
     "core/f2/manifest/partlist.c@retire_list",
-    "core/f2/manifest/partlist.c@sift_manifest_batch_end"
+    "core/f2/manifest/partlist.c@sift_manifest_batch_end",
+    "core/f2/manifest/part_edit.c@edit_parts",
+    "core/f2/manifest/owners.c@sift_mf_batch_owners"
   ],
   "windows": 1,
   "inputs": {
@@ -24,14 +26,18 @@
     "batch_current.visits": "core/f2/manifest/partlist.c@batch_current",
     "retire_list.visits": "core/f2/manifest/partlist.c@retire_list",
     "manifest_batch_begin.visits": "core/f2/manifest/partlist.c@sift_manifest_batch_begin",
-    "manifest_batch_end.visits": "core/f2/manifest/partlist.c@sift_manifest_batch_end"
+    "manifest_batch_end.visits": "core/f2/manifest/partlist.c@sift_manifest_batch_end",
+    "edit_parts.visits": "core/f2/manifest/part_edit.c@edit_parts",
+    "mf_batch_owners.visits": "core/f2/manifest/owners.c@sift_mf_batch_owners"
   },
   "resources": [
     ["mf_publish.visits", "count", "observed", "sum", "visit", null, "report"],
     ["batch_current.visits", "count", "observed", "sum", "visit", null, "report"],
     ["retire_list.visits", "count", "observed", "sum", "visit", null, "report"],
     ["manifest_batch_begin.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["manifest_batch_end.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["manifest_batch_end.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["edit_parts.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mf_batch_owners.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "core_manifest/publish",
   "fixture": "test/sql/col/f2/pack_many_partitions.sql",

@@ -1,0 +1,46 @@
+{
+  "operation": "core.manifest",
+  "feature": "core manifest retire",
+  "variant": "retire",
+  "entry": "core/f2/manifest/release.c@sift_mf_prepare_retire",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "retire",
+  "phase": "retire",
+  "participants": "per backend",
+  "owners": [
+    "core/f2/manifest/release.c@sift_mf_prepare_retire",
+    "core/f2/manifest/release.c@sift_mf_retire_init",
+    "core/f2/manifest/release.c@discard_staged",
+    "core/f2/fsm/struct_queue.c@fence_batch",
+    "core/f2/fsm/struct_queue.c@sift_fsm_attach_batches",
+    "core/f2/fsm/struct_queue.c@sift_fsm_stage_batch"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "core/f2/manifest/release.c@sift_mf_prepare_retire",
+  "sites": {
+    "mf_retire_init.visits": "core/f2/manifest/release.c@sift_mf_retire_init",
+    "discard_staged.visits": "core/f2/manifest/release.c@discard_staged",
+    "fence_batch.visits": "core/f2/fsm/struct_queue.c@fence_batch",
+    "fsm_attach_batches.visits": "core/f2/fsm/struct_queue.c@sift_fsm_attach_batches",
+    "fsm_stage_batch.visits": "core/f2/fsm/struct_queue.c@sift_fsm_stage_batch"
+  },
+  "resources": [
+    ["mf_prepare_retire.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mf_retire_init.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["discard_staged.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fence_batch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fsm_attach_batches.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fsm_stage_batch.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_manifest/retire",
+  "fixture": "test/sql/col/f2/packed_release.sql",
+  "path": "core manifest retire",
+  "oracle": "released pages and surviving rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

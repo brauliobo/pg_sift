@@ -81,6 +81,8 @@
 	  "longest string that is a dictionary entry", "the unit stores its strings inline", "-", 1) \
 	X(dict_bytes, "SIFT_COL_DICT_MAX_BYTES", "col/api/format.h", SIFT_COL_DICT_MAX_BYTES, "bytes", \
 	  "one segment dictionary", "the unit stores its strings inline", "-", 1) \
+	X(owner_run, "OWNER_RUN", "core/f2/manifest/owners.c", 256, "edits", \
+	  "packed slot changes per sorted run", "merge runs from temporary files", "-", 1) \
 	X(par_build_rows, "PAR_BUILD_ROWS", "col/f1/build_par.c", 150000, "rows", \
 	  "rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table)", \
 	  "fewer workers are launched, down to the build of the leader alone: one segment", "max_parallel_maintenance_workers, the parallel_workers option of the table", 1) \
@@ -382,6 +384,8 @@
 	X(float_sum_rows, "SIFT_AGG_FSUM_MAX_ROWS", "agg/fsum.h", 137438953472, "rows", \
 	  "rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits)", \
 	  "an error (the float8 sum is over more rows than the bins hold)", "-", 1) \
+	X(fsm_release_batch, "SIFT_FSM_PAGE_CAP", "core/f2/fsm/fsm.h", SIFT_FSM_PAGE_CAP, "extents", \
+	  "retired extents per manifest release batch", "stage detached queue pages before publication", "-", 1) \
 	X(fsm_root_slabs, "SIFT_FSM_ROOT_SLABS", "core/f2/fsm/fsm.h", SIFT_FSM_ROOT_SLABS, "slabs", \
 	  "slabs of the free-space map root", "further slabs go in the chain", "-", 1) \
 	X(fsm_chain_slabs, "SIFT_FSM_CHAIN_SLABS", "core/f2/fsm/fsm.h", SIFT_FSM_CHAIN_SLABS, "slabs", \

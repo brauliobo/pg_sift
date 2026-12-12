@@ -290,6 +290,8 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_compact_publish_compact_batch_write_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_publish_compact_online_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_cube_cut_granule_cut_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_cube_cut_member_rows_visits:
@@ -393,6 +395,28 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_lookup_alter_list_lookup_journal_alter_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_lookup_alter_list_lookup_reset_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_pack_publish_pack_batch_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_pack_publish_pack_bins_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_pack_publish_swap_to_slots_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_pack_publish_write_bins_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tail_rehome_rehome_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tail_rehome_rehome_begin_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tail_rehome_admit_list_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tail_rehome_tail_collect_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tail_rehome_tail_rehome_manifest_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tail_rehome_tail_relist_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tail_rehome_fsm_rehome_cut_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_build_capture_f2s_clustering_visits:
 			return sift_bound_unknown();
@@ -586,6 +610,34 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
 		case SIFT_RESOURCE_col_index_drop_cleanup_temp_written:
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
+		case SIFT_RESOURCE_core_manifest_inspect_manifest_check_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_inspect_check_owner_slots_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_inspect_mf_read_image_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_inspect_mf_read_page_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_prepare_owners_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_append_edit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_flush_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_sort_edits_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_merge_pair_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_advance_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_rewrite_node_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_apply_page_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_walk_root_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_ownership_walk_node_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_publish_mf_publish_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_publish_batch_current_visits:
@@ -595,6 +647,22 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_manifest_publish_manifest_batch_begin_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_publish_manifest_batch_end_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_publish_edit_parts_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_publish_mf_batch_owners_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_retire_mf_prepare_retire_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_retire_mf_retire_init_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_retire_discard_staged_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_retire_fence_batch_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_retire_fsm_attach_batches_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_manifest_retire_fsm_stage_batch_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_stream_source_next_visits:
 			return sift_bound_unknown();

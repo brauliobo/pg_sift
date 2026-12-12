@@ -353,6 +353,11 @@ fmt|release_linear
 2.0|t
 2.1|t
 (2 rows)
+SELECT bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
+WHERE phase_id = 'core.manifest.publish';
+visited
+t
+(1 row)
 DROP TABLE release_work;
 RESET sift.format_version;
 RESET sift.enable_agg;

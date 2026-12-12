@@ -1,0 +1,58 @@
+{
+  "operation": "core.manifest",
+  "feature": "core manifest ownership",
+  "variant": "ownership",
+  "entry": "core/f2/manifest/owners.c@prepare_owners",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "ownership",
+  "phase": "ownership",
+  "participants": "per backend",
+  "owners": [
+    "core/f2/manifest/owners.c@prepare_owners",
+    "core/f2/manifest/owners.c@append_edit",
+    "core/f2/manifest/owners.c@flush_run",
+    "core/f2/manifest/owners.c@sort_edits",
+    "core/f2/manifest/owners.c@merge_pair",
+    "core/f2/manifest/owners.c@advance",
+    "core/f2/manifest/owners.c@rewrite_node",
+    "core/f2/manifest/owners.c@apply_page",
+    "core/f2/manifest/owners.c@walk_root",
+    "core/f2/manifest/owners.c@walk_node"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "core/f2/manifest/owners.c@prepare_owners",
+  "sites": {
+    "append_edit.visits": "core/f2/manifest/owners.c@append_edit",
+    "flush_run.visits": "core/f2/manifest/owners.c@flush_run",
+    "sort_edits.visits": "core/f2/manifest/owners.c@sort_edits",
+    "merge_pair.visits": "core/f2/manifest/owners.c@merge_pair",
+    "advance.visits": "core/f2/manifest/owners.c@advance",
+    "rewrite_node.visits": "core/f2/manifest/owners.c@rewrite_node",
+    "apply_page.visits": "core/f2/manifest/owners.c@apply_page",
+    "walk_root.visits": "core/f2/manifest/owners.c@walk_root",
+    "walk_node.visits": "core/f2/manifest/owners.c@walk_node"
+  },
+  "resources": [
+    ["prepare_owners.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["append_edit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["flush_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sort_edits.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_pair.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["advance.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["rewrite_node.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["apply_page.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["walk_root.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["walk_node.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_manifest/ownership",
+  "fixture": "test/sql/col/f2/packed_release.sql",
+  "path": "core manifest ownership",
+  "oracle": "packed generations and surviving rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

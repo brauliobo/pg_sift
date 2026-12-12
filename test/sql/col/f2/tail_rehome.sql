@@ -30,6 +30,8 @@ SET sift.enable_agg = off;
 WITH actual AS MATERIALIZED (SELECT id, amount FROM events WHERE k >= 0)
 SELECT count(*) AS differences FROM ((TABLE actual EXCEPT ALL TABLE expected) UNION ALL (TABLE expected EXCEPT ALL TABLE actual)) d;
 SELECT count(*) AS issues FROM sift.check('events_col', true);
+SELECT bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.tail.rehome';
 DROP TABLE events, expected;
 RESET enable_seqscan;
 RESET enable_indexscan;

@@ -2,6 +2,7 @@
  * core/f2/manifest/part_edit.c - the checks and edits of the parts of one partition that a commit applies (core/f2/manifest/manifest.c), and the read of the live entry of a partition.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "storage/lmgr.h"
 
@@ -430,6 +431,7 @@ typedef struct EditedParts
 static void
 edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, const SiftManifestEdit *e, EditedParts *ep)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_publish, edit_parts_visits, count));
 	SiftGenMap	map;
 	bool		f21 = sift_meta_is_f21(&t->meta.common);
 	bool		has_new_anchor = !sift_partentry_is_tail_backed(ent) &&

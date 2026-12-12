@@ -423,6 +423,11 @@ FROM tail_io small, tail_io mid, tail_io large WHERE small.partitions = 4 AND mi
 relocate_bounded|pack_bounded|no_moves|partlists_bounded|scan_flat|check_clean
 t|t|t|t|t|t
 (1 row)
+SELECT backend_visits > 0 AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.compact.publish' AND resource_id = 'compact_online.visits';
+visited
+t
+(1 row)
 SELECT dblink_disconnect('holder') = 'OK' AS holder_disconnected;
 holder_disconnected
 t

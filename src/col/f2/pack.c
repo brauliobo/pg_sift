@@ -5,6 +5,7 @@
  * its last part, so that no page is released while a descriptor names it.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "commands/vacuum.h"
 #include "port/pg_bitutils.h"
@@ -256,6 +257,7 @@ group_slots(const PackCand *c, int n, PackGroup *groups)
 static void
 write_bins(Relation rel, const PackCand *c, int n, const SiftPackItem *items, SiftPartDesc **targets, SiftUncommittedGuard *guard)
 {
+	sift_phase_visit(sift_resource_id(col_pack_publish, write_bins_visits, count));
 	for (int i = 0, end; i < n; i = end)
 	{
 		bool		live = false;
@@ -282,6 +284,7 @@ static int
 swap_to_slots(Relation rel, const PackCand *c, int n, const SiftPackItem *items,
 			  SiftUncommittedGuard *guard, volatile bool *committed)
 {
+	sift_phase_visit(sift_resource_id(col_pack_publish, swap_to_slots_visits, count));
 	PackGroup	groups[SIFT_PACKED_MAX_SLOTS];
 	SiftPartDesc *targets[SIFT_PACKED_MAX_SLOTS] = {NULL};
 	SiftPartitionEntry entries[SIFT_PACKED_MAX_SLOTS];
@@ -353,6 +356,7 @@ swap_to_slots(Relation rel, const PackCand *c, int n, const SiftPackItem *items,
 static int
 pack_bins(Relation rel, const PackCand *c, int n)
 {
+	sift_phase_visit(sift_resource_id(col_pack_publish, pack_bins_visits, count));
 	SiftPackItem items[SIFT_PACKED_MAX_SLOTS] = {0};
 	int			swapped = 0;
 	bool		from_packed = false;
@@ -401,6 +405,7 @@ pack_bins(Relation rel, const PackCand *c, int n)
 static int
 pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 {
+	sift_phase_visit(sift_resource_id(col_pack_publish, pack_batch_visits, count));
 	int			packed = 0;
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext batch_cx = sift_mem_allocset_create(caller, "sift pack batch");

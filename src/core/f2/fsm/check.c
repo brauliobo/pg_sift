@@ -2,6 +2,7 @@
  * core/f2/fsm/check.c - what the allocator of format major 2 says of its own metadata: whether a block is one of the metadata slabs and the check of every list against the counts of the root (core/f2/fsm/fsm.c).
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/meta.h"
 #include "core/f2/fsm/int.h"
@@ -120,6 +121,7 @@ sift_fsm_slab_rehome_start(Relation rel, BlockNumber end)
 BlockNumber
 sift_fsm_rehome_cut(Relation rel, BlockNumber top, BlockNumber end)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, fsm_rehome_cut_visits, count));
 	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		buf = sift_fsm_share_root(rel);
 	BlockNumber cut = top;

@@ -1,0 +1,40 @@
+{
+  "operation": "core.manifest",
+  "feature": "core manifest inspect",
+  "variant": "inspect",
+  "entry": "core/f2/manifest/check.c@sift_manifest_check",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "inspect",
+  "phase": "inspect",
+  "participants": "per backend",
+  "owners": [
+    "core/f2/manifest/check.c@sift_manifest_check",
+    "core/f2/manifest/check.c@check_owner_slots",
+    "core/f2/manifest/manifest.c@sift_mf_read_image",
+    "core/f2/manifest/manifest.c@sift_mf_read_page"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "core/f2/manifest/check.c@sift_manifest_check",
+  "sites": {
+    "check_owner_slots.visits": "core/f2/manifest/check.c@check_owner_slots",
+    "mf_read_image.visits": "core/f2/manifest/manifest.c@sift_mf_read_image",
+    "mf_read_page.visits": "core/f2/manifest/manifest.c@sift_mf_read_page"
+  },
+  "resources": [
+    ["manifest_check.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["check_owner_slots.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mf_read_image.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mf_read_page.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_manifest/inspect",
+  "fixture": "test/sql/col/f2/packed_release.sql",
+  "path": "core manifest inspect",
+  "oracle": "live packed slots and released rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

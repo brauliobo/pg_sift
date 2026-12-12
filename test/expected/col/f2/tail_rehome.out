@@ -39,6 +39,11 @@ SELECT count(*) AS issues FROM sift.check('events_col', true);
 issues
 0
 (1 row)
+SELECT bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.tail.rehome';
+visited
+t
+(1 row)
 DROP TABLE events, expected;
 RESET enable_seqscan;
 RESET enable_indexscan;

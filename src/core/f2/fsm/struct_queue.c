@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 
@@ -215,6 +216,7 @@ append_entries(Page page, const SiftExtent *ext, int n, uint64 fence)
 void
 sift_fsm_stage_batch(Relation rel, SiftReleaseBatch *b, BlockNumber blk)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_retire, fsm_stage_batch_visits, count));
 	uint16		flags = SIFT_FSM_PAGE_DEFERRED;
 	uint32		holdoff = InterruptHoldoffCount;
 	SiftXlog   *x = palloc0(sizeof(*x));
@@ -259,6 +261,7 @@ sift_fsm_stage_batch(Relation rel, SiftReleaseBatch *b, BlockNumber blk)
 static void
 fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_retire, fence_batch_visits, count));
 	uint32		holdoff = InterruptHoldoffCount;
 	SiftXlog   *x = palloc0(sizeof(*x));
 
@@ -314,6 +317,7 @@ link_batch(Relation rel, SiftXlog *x, BlockNumber *head, BlockNumber *tail, cons
 void
 sift_fsm_attach_batches(Relation rel, SiftXlog *x, const SiftRetire *release, FullTransactionId safexid)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_retire, fsm_attach_batches_visits, count));
 	Page		root = sift_fsm_xlog_root(rel, x);
 	const SiftReleaseBatch *s = &release->structural, *p = &release->payload;
 

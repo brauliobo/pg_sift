@@ -335,6 +335,8 @@ SELECT small.relocate_buffers > 0 AND large.relocate_buffers * 2 <= small.reloca
        large.scan_buffers * 2 <= mid.scan_buffers * 3 AS scan_flat,
        small.clean AND mid.clean AND large.clean AS check_clean
 FROM tail_io small, tail_io mid, tail_io large WHERE small.partitions = 4 AND mid.partitions = 16 AND large.partitions = 64;
+SELECT backend_visits > 0 AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.compact.publish' AND resource_id = 'compact_online.visits';
 SELECT dblink_disconnect('holder') = 'OK' AS holder_disconnected;
 
 -- 4g. The packed headers leave the top metadata slab when the directory spans several relocation windows, and the index
