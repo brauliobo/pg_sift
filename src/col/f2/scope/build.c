@@ -6,6 +6,10 @@
 
 #include "access/relation.h"
 #include "commands/progress.h"
+#ifdef SIFT_TESTING
+#include "executor/instrument.h"
+#include "core/f2/gate.h"
+#endif
 #include "miscadmin.h"
 #include "pgstat.h"
 #include "utils/snapmgr.h"
@@ -320,12 +324,42 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 		{
 			sift_scope_build_on_granule(b, &src, p->s[i].base + g);
 			sift_f2s_granule_done(p, &p->s[i], g);
+#ifdef SIFT_TESTING
+			if (i == 0 && g == 0 && p->sc->report_progress)
+				SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
+#endif
 		}
 #ifdef SIFT_TESTING
 	sift_f2s_pair_fold(pm, false);
 #endif
 	sift_scope_build_end(b, out, SIFT_SCOPE_BUILD_STATS);
 }
+
+#ifdef SIFT_TESTING
+static Size
+retained_metadata(const SiftF2ScopeParts *p)
+{
+	Size		bytes = GetMemoryChunkSpace(p->s);
+
+	for (int i = 0; i < p->n; i++)
+	{
+		const SiftF2ScopeSlot *s = &p->s[i];
+
+		if (s->part != NULL)
+			bytes += GetMemoryChunkSpace(s->part);
+		if (s->gdir != NULL)
+			bytes += GetMemoryChunkSpace(s->gdir);
+		if (s->zones != NULL)
+		{
+			bytes += GetMemoryChunkSpace(s->zones);
+			for (uint32 c = 0; c < s->part->hdr.ncols; c++)
+				if (s->zones[c] != NULL)
+					bytes += GetMemoryChunkSpace(s->zones[c]);
+		}
+	}
+	return bytes;
+}
+#endif
 
 static SiftManifestScopeRef
 build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
@@ -355,6 +389,11 @@ build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2
 	if (sift_f2s_use_l1_meas_only(rel, &spec.shape))
 		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
 	spec.nrows = sift_f2s_parts_rows(p);
+#ifdef SIFT_TESTING
+	if (cfg->report_progress)
+		elog(DEBUG1, "scope inference pid=%d leader=%zu retained=%zu", MyProcPid,
+			 MemoryContextMemAllocated(GetMemoryChunkContext(p), true), retained_metadata(p));
+#endif
 	if (cfg->report_progress)
 		scan_progress(p, spec.nrows);
 	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
@@ -419,8 +458,21 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2S
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2ScopeCfg cfg = *base;
 	SiftManifestScopeRef ref;
+#ifdef SIFT_TESTING
+	const BufferUsage start = pgBufferUsage;
+	const WalUsage wal = pgWalUsage;
+#endif
 
 	ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, 0, summary);
+#ifdef SIFT_TESTING
+	if (cfg.report_progress)
+		elog(DEBUG1, "scope summary pid=%d hits=" INT64_FORMAT " reads=" INT64_FORMAT " dirtied=" INT64_FORMAT " written=" INT64_FORMAT
+			 " temp_read=" INT64_FORMAT " temp_written=" INT64_FORMAT " wal=" UINT64_FORMAT,
+			 MyProcPid, pgBufferUsage.shared_blks_hit - start.shared_blks_hit, pgBufferUsage.shared_blks_read - start.shared_blks_read,
+			 pgBufferUsage.shared_blks_dirtied - start.shared_blks_dirtied, pgBufferUsage.shared_blks_written - start.shared_blks_written,
+			 (pgBufferUsage.temp_blks_read - start.temp_blks_read) * BLCKSZ, (pgBufferUsage.temp_blks_written - start.temp_blks_written) * BLCKSZ,
+			 pgWalUsage.wal_bytes - wal.wal_bytes);
+#endif
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return ref;

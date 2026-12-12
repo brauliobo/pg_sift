@@ -288,8 +288,8 @@ build_claimed(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker
 		sift_scope_build_end(b, NULL, NULL);
 		(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
-		elog(DEBUG1, "sift scope build: participant granules = " UINT64_FORMAT ", directory loads = " UINT64_FORMAT ", peak bytes = %zu, budget = %zu",
-			 done, sift_test_granule_dir_loads, mem->peak_bytes, mem->budget);
+		elog(DEBUG1, "id=%d pid=%d sift scope build: participant granules = " UINT64_FORMAT ", directory loads = " UINT64_FORMAT ", peak bytes = %zu, budget = %zu",
+			 who, MyProcPid, done, sift_test_granule_dir_loads, mem->peak_bytes, mem->budget);
 #endif
 	}
 	PG_CATCH();
@@ -462,6 +462,8 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 			build_claimed(&scan, sh, out, mem, who);
 		out_len[who] = sift_handoff_finish(out);
 #ifdef SIFT_TESTING
+		if (sh->mode == MODE_BUILD)
+			elog(DEBUG1, "scope handoff id=%d spill=" UINT64_FORMAT, who, out_len[who].disk_len);
 		elog(DEBUG2, "scope span usage %d %s %zu %zu " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " UINT64_FORMAT,
 			 MyProcPid, sh->mode == MODE_MAPS ? "maps" : "fold", mem->peak_bytes, mem->budget,
 			 pgBufferUsage.shared_blks_hit - start.shared_blks_hit, pgBufferUsage.shared_blks_read - start.shared_blks_read,
@@ -708,6 +710,10 @@ launch(SiftF2ScopePar *par, const ParShared *hdr)
 		pfree(ldr);
 		return false;
 	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope launch layout=%zu lengths=%zu dsm=%zu", size, sizeof(SiftHandoffLen) * (par->nworkers + 1),
+		 dsm_segment_map_length(ldr->pcxt->seg));
+#endif
 	sh = ldr->shared;
 	fill(par, sh, &header);
 	memset(ldr->parts, 0, sizeof(SiftHandoffLen) * (par->nworkers + 1));
