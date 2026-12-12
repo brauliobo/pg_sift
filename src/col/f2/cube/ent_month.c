@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/ent_month.c - entity-month summaries with sparse-cardinality rejection and binary compaction of LZ4-framed spills.
+ * col/f2/cube/ent_month.c - entity-month summaries with sparse-cardinality rejection and base-8 compaction of LZ4-framed spills.
  */
 /* check-memory: allow-allocs entity-month accumulator spills sorted LZ4 runs to BufFile past budget */
 #include "core/host.h"
@@ -18,6 +18,7 @@
 #include "core/tempfile.h"
 
 #define EM_FRAME_BLK	(64 * 1024)
+#define EM_FAN_IN		8
 #define EM_CHECK_STRIDE	256
 #define EM_MAX_RUNS		64
 #define EM_HLL_BITS		11
@@ -96,6 +97,7 @@ struct SiftEntityMonthAcc
 	bool		has_cut;		/* bin_cut holds the cuts of shape.bin_meas: else no bin is known */
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	Size		budget;
+	uint32		frame_blk;		/* the raw bytes of a spill frame: EM_FAN_IN of them fit in half the budget */
 	Size		slot_size;
 	int8		bin_slot[SIFT_SCOPE_MEAS_CAP];
 	uint8		nbins;
@@ -151,6 +153,7 @@ static inline char *em_slot_at(const SiftEntityMonthAcc *a, uint32 idx) { return
 static inline EmLeaf *em_slot_leaves(char *slot) { return (EmLeaf *) (slot + sizeof(EmSlotHdr)); }
 static inline uint64 *em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8 bslot) { return (uint64 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf)) + (Size) bslot * 5; }
 static inline double em_bits_double(int64 v) { double d; memcpy(&d, &v, sizeof(d)); return d; }
+static inline void em_time_add(EmSlotHdr *h, int64 lo, int64 hi) { h->time_min = h->has_time ? Min(h->time_min, lo) : lo; h->time_max = h->has_time ? Max(h->time_max, hi) : hi; h->has_time = 1; }
 
 static void
 em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst, SiftScopeLeafAgg *leaf)
@@ -255,15 +258,7 @@ em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint3
 		MemoryContextSwitchTo(old);
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
-	{
-		const int64 t = r->time[row];
-
-		if (!h->has_time || t < h->time_min)
-			h->time_min = t;
-		if (!h->has_time || t > h->time_max)
-			h->time_max = t;
-		h->has_time = 1;
-	}
+		em_time_add(h, r->time[row], r->time[row]);
 	h->row_count++;
 }
 
@@ -318,13 +313,7 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 		MemoryContextSwitchTo(old);
 	}
 	if (src->has_time)
-	{
-		if (!h->has_time || src->time_min < h->time_min)
-			h->time_min = src->time_min;
-		if (!h->has_time || src->time_max > h->time_max)
-			h->time_max = src->time_max;
-		h->has_time = 1;
-	}
+		em_time_add(h, src->time_min, src->time_max);
 	h->row_count += src->row_count;
 }
 
@@ -369,6 +358,7 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 		a->bin_slot[m] = (m < a->shape.nmeas && ((a->shape.bin_meas >> m) & 1)) ? (int8) a->nbins++ : -1;
 	a->slot_size = sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf) + (Size) a->nbins * 5 * sizeof(uint64);
 	a->budget = Max((Size) sift_limit_or(scope_em_budget, budget), 256 * sizeof(uint32) + em_slot_width(a));
+	a->frame_blk = (uint32) Min(EM_FRAME_BLK, Max(BLCKSZ, a->budget / (2 * EM_FAN_IN)));
 	return a;
 }
 
@@ -469,12 +459,14 @@ typedef struct EmRunWriter
 	EmSpillRun	run;
 	StringInfoData cb;
 	StringInfoData fbuf;
+	uint32		frame_blk;
 } EmRunWriter;
 
 static void
-em_run_begin(EmRunWriter *w)
+em_run_begin(EmRunWriter *w, uint32 frame_blk)
 {
 	w->run = (EmSpillRun) {.f = BufFileCreateTemp(false)};
+	w->frame_blk = frame_blk;
 	initStringInfo(&w->cb);
 	initStringInfo(&w->fbuf);
 }
@@ -490,7 +482,7 @@ em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
 	sift_scube_write(&w->cb, cube);
 	clen = (uint32) w->cb.len;
 	rec_len = (uint32) sizeof(EmKey) + (uint32) sizeof(clen) + clen;
-	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > EM_FRAME_BLK)
+	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > w->frame_blk)
 		em_flush_frame(w->run.f, &w->fbuf);
 	appendBinaryStringInfo(&w->fbuf, (const char *) k, sizeof(EmKey));
 	appendBinaryStringInfo(&w->fbuf, (const char *) &clen, sizeof(clen));
@@ -522,7 +514,7 @@ em_write_run(SiftEntityMonthAcc *a, uint32 first, MemoryContext cx)
 
 	PG_TRY();
 	{
-		em_run_begin(w);
+		em_run_begin(w, a->frame_blk);
 		if (first == a->nruns)
 			em_fill_slots(a, w);
 		else
@@ -570,6 +562,8 @@ em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 	}
 }
 
+static inline uint32 em_carry(uint64 s) { uint32 c = 0; for (; s % EM_FAN_IN == EM_FAN_IN - 1; s /= EM_FAN_IN) c++; return c; }
+
 static void
 em_spill(SiftEntityMonthAcc *a)
 {
@@ -583,8 +577,8 @@ em_spill(SiftEntityMonthAcc *a)
 		return;
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
-	/* The runs represent the set bits of spills, largest first. A carry merges the slots and the suffix it replaces. */
-	em_write_run(a, a->nruns - pg_rightmost_one_pos64(++a->spills), old);
+	/* The runs are the digits of spills in base EM_FAN_IN, largest first. A carry merges the slots and the full levels it replaces. */
+	em_write_run(a, a->nruns - em_carry(a->spills++) * (EM_FAN_IN - 1), old);
 	em_release_dims(a, false);
 	a->n = 0;
 	if (a->ht != NULL)
@@ -852,7 +846,7 @@ em_cursor_next(EmCursor *c)
 		BufFileReadExact(*c->run_f, &fh, sizeof(fh));
 		if (fh.raw_len > c->fcap)
 		{
-			c->fcap = Max(fh.raw_len, (uint32) EM_FRAME_BLK);
+			c->fcap = fh.raw_len;
 			c->fbuf = c->fbuf == NULL ? palloc(c->fcap) : repalloc(c->fbuf, c->fcap);
 		}
 		if (fh.comp_len > 0)

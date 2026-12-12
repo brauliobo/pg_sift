@@ -43,7 +43,7 @@ spill_case(uint32 nspills)
 		for (uint32 i = 0; i < 64; i++)
 			sift_em_add_row(a, 2 + s * 64 + i, &r, 0, 0);
 		em_spill(a);
-		SIFT_CHECK(pgshim_buffile_live() <= 10);
+		SIFT_CHECK(pgshim_buffile_live() <= (EM_FAN_IN - 1) * 4);
 	}
 	value = 7;
 	sift_em_add_row(a, 0, &r, 0, 0);

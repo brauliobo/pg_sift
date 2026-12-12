@@ -68,7 +68,7 @@ raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 	sift_scpool_init_blk(p, b->run_cx, Max(b->budget / 8, (uint64) BLCKSZ), RUN_POOL_BLK, merge_fan_in(b), RUN_POOL_LZ4_LEVEL);
 }
 
-/* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes and the entity months, which take an eighth of the budget each */
+/* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes, which take an eighth of the budget each, and the entity months, a quarter */
 void
 sift_sbld_state_begin(SiftScopeBuild *b)
 {
@@ -80,7 +80,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 		sift_homes_init(&b->homes, b->run_cx);
 	if (b->spec.flags & SIFT_SMETA_ENTITY_MONTH)
 	{
-		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 8, b->spec.nrows);
+		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 4, b->spec.nrows);
 		if (b->spec.em_dropped != NULL)
 			sift_em_set_abort(b->em, b->spec.em_dropped);
 	}
