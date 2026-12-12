@@ -723,7 +723,7 @@ sift_dict_enc_build(const SiftColIn *col, int n)
 }
 
 uint32
-sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len)
+sift_dict_find(const SiftDictEnc *d, const char *s, uint32 len)
 {
 	uint32		lo = 0,
 				hi = d->n;
@@ -742,8 +742,16 @@ sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len)
 		else
 			hi = mid;
 	}
-	SIFT_INVARIANT(false, "a string of a column is in the dictionary of its part");
-	return 0;
+	return PG_UINT32_MAX;
+}
+
+uint32
+sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len)
+{
+	const uint32 code = sift_dict_find(d, s, len);
+
+	SIFT_INVARIANT(code != PG_UINT32_MAX, "a string of a column is in the dictionary of its part");
+	return code;
 }
 
 static uint64

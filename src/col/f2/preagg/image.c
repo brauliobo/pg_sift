@@ -98,7 +98,7 @@ sift_preagg_image_codes(SiftPreaggImage *images, int leaf, SiftColIn *col, int n
 		else
 		{
 			Assert(dict != NULL);
-			codes[r] = sift_hybrid_dict_find(dict, bytes + header, col->slen[r] - header);
+			codes[r] = sift_dict_find(dict, bytes + header, col->slen[r] - header);
 			if (codes[r] == PG_UINT32_MAX)
 				return false;
 		}

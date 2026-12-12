@@ -163,7 +163,6 @@ extern void sift_hybrid_pass_freeze_gd(const SiftHybridCtx *hx, SiftGranuleDesc 
 extern void sift_hybrid_emit_side(SiftHybridCtx *hx, SiftHybridOutGran *grans, uint32 ng, int64 epoch_id,
 								  SiftCompactResult *res, SiftPartDesc **out, int *nout);
 
-extern uint32 sift_hybrid_dict_find(const SiftDictEnc *d, const char *s, uint32 len);
 extern uint32 *sift_hybrid_encode_col_dcodes(const SiftDictEnc *d, const SiftColIn *sl, int nv);
 extern bool sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom_has_pass,
 										const bool *part_has_pass);

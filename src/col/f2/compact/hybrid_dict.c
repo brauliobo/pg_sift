@@ -45,29 +45,6 @@ str_ref_cmp(const void *a, const void *b)
 	return c != 0 ? c : (x->len > y->len) - (x->len < y->len);
 }
 
-uint32
-sift_hybrid_dict_find(const SiftDictEnc *d, const char *s, uint32 len)
-{
-	uint32		lo = 0,
-				hi = d->n;
-
-	while (lo < hi)
-	{
-		uint32		mid = (lo + hi) / 2;
-		int			c = memcmp(d->p[mid], s, Min(d->len[mid], len));
-
-		if (c == 0)
-			c = (d->len[mid] > len) - (d->len[mid] < len);
-		if (c == 0)
-			return mid;
-		if (c < 0)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return PG_UINT32_MAX;
-}
-
 uint32 *
 sift_hybrid_encode_col_dcodes(const SiftDictEnc *d, const SiftColIn *sl, int nv)
 {
@@ -79,7 +56,7 @@ sift_hybrid_encode_col_dcodes(const SiftDictEnc *d, const SiftColIn *sl, int nv)
 			dc[r] = 0;
 		else
 		{
-			uint32		code = sift_hybrid_dict_find(d, sl->s[r], sl->slen[r]);
+			uint32		code = sift_dict_find(d, sl->s[r], sl->slen[r]);
 
 			if (code == PG_UINT32_MAX)
 			{

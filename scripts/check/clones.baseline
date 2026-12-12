@@ -249,7 +249,6 @@ src/col/f2/build/stream_aux.c	34
 src/col/f2/build/stream_write.c	29
 src/col/f2/col_delta/srv.c	10
 src/col/f2/compact/epoch.c	38
-src/col/f2/compact/hybrid_dict.c	14
 src/col/f2/compact/hybrid_splice.c	35
 src/col/f2/compact/hybrid_write.c	19
 src/col/f2/compact/par.c	10
@@ -364,7 +363,6 @@ src/col/f2/write.c	24
 src/col/f2/zone_test.c	8
 src/col/granule/cfilt/simd_neon.c	78
 src/col/granule/cfilt/simd_x86.c	67
-src/col/granule/enc_str.c	14
 src/col/granule/granule.c	18
 src/col/granule/part/join.c	19
 src/col/granule/part/read_tids.c	15
