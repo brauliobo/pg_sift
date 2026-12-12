@@ -131,7 +131,6 @@ src/agg/win/rolling.h	8
 src/agg/win/window.c	8
 src/agg/window.c	10
 src/bm25/attr.h	24
-src/bm25/bounds.c	9
 src/bm25/dict/fst_nfa.c	54
 src/bm25/facet/f2_facet.c	24
 src/bm25/facet/facet.c	24
@@ -179,8 +178,6 @@ src/col/f1/pagg.c	18
 src/col/f1/preagg/opt.c	72
 src/col/f1/preagg/super.c	9
 src/col/f1/preagg_read/preagg_read.c	36
-src/col/f1/scan/scope.c	9
-src/col/f1/scope/fill.c	9
 src/col/f1/seg/maint.c	34
 src/col/f1/seg/net.c	9
 src/col/f1/seg/pagg.c	56

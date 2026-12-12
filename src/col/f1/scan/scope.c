@@ -368,15 +368,7 @@ first_of_member(const ScopePairs *ps, int64 member)
 	uint32		lo = 0,
 				hi = ps->n;
 
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (ps->p[mid].member < member)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	SIFT_BISECT(uint32, mid, lo, hi, ps->p[mid].member < member);
 	return lo;
 }
 

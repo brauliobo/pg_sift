@@ -21,6 +21,7 @@
 
 #include "col/f1/am.h"
 #include "col/scope/scope.h"
+#include "core/cmp.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 
@@ -606,15 +607,7 @@ pairs_first(const ScopeMap *m, int64 member)
 	uint64		lo = 0,
 				hi = m->npairs;
 
-	while (lo < hi)
-	{
-		uint64		mid = lo + (hi - lo) / 2;
-
-		if (m->pairs[mid].member < member)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	SIFT_BISECT(uint64, mid, lo, hi, m->pairs[mid].member < member);
 	return lo;
 }
 

@@ -263,15 +263,7 @@ bridge_first_sb(const SiftTidBridge *br, uint32 sb)
 	uint32		lo = 0,
 				hi = br->nsbs;
 
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (br->sbs[mid].sb < sb)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	SIFT_BISECT(uint32, mid, lo, hi, br->sbs[mid].sb < sb);
 	return lo;
 }
 
