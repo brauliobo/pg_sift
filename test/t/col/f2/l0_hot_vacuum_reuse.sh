@@ -35,13 +35,13 @@ check "single-row UPDATEs leave the old references in the directory" test "$(sql
 
 waiting() { sql hv "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '$1%' AND wait_event_type = 'Lock' AND wait_event = '$2'"; }
 sess_open hv gate
-sess_say gate "SELECT pg_advisory_lock($((G + 15))); \\echo held"
+sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_SLAB_FLUSH)))); \\echo held"
 wait_for "grep -q '^held\$' $D/gate.out" 30 || bail "the gate was not taken"
 (sql hv "SET sift.test_phase_gate = $G" "VACUUM hc" >"$D/vacuum.out" 2>&1; echo $? >"$D/vacuum.rc") &
 check "the VACUUM waits at its first flush of the slab" wait_for "[[ \$(waiting VACUUM advisory) == 1 ]]" 60
 (sql hv "INSERT INTO hc (v) SELECT 3 FROM generate_series(1, 300)" >/dev/null; echo $? >"$D/insert.rc") &
 check "the INSERT ends while the VACUUM waits at its gate" wait_for "[[ -f '$D/insert.rc' ]]" 60
-sess_say gate "SELECT pg_advisory_unlock($((G + 15)));"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_SLAB_FLUSH))));"
 wait_for "[[ -f '$D/vacuum.rc' && -f '$D/insert.rc' ]]" 120 || bail "the VACUUM or the INSERT did not finish"
 sess_close gate
 check "the VACUUM and the INSERT succeeded" test "$(cat "$D/vacuum.rc") $(cat "$D/insert.rc")" == "0 0"

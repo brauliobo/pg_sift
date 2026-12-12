@@ -47,7 +47,7 @@ SQL
 check "cancel during attach rolls back the parallel scope build" test "$canceled" = $'57014\nt'
 
 gate=6200
-lookup_gate=$((gate + 66))
+lookup_gate=$((gate + $(phase SIFT_F2_GATE_SCOPE_LOOKUP)))
 tap_tx_hold scope lookup_gate "SELECT pg_advisory_lock($lookup_gate)"
 sess_open scope build
 sess_say build "\\set ON_ERROR_STOP on"

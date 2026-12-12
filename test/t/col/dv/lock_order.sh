@@ -35,7 +35,7 @@ check "the index has two immutable segments" test "$(tr -cd , <<<"$before" | wc 
 rm -f "$D/H.in"; mkfifo "$D/H.in"
 psql -X -At -q -h "$(node_sock dl)" -p "$(port dl)" -U postgres -d "$(node_db dl)" <"$D/H.in" >"$D/H.out" 2>&1 &
 exec {FD}>"$D/H.in"
-echo "SELECT pg_advisory_lock($((G + 45)));" >&"$FD"
+echo "SELECT pg_advisory_lock($((G + $(phase SIFT_TEST_PHASE_COL_DELETE))));" >&"$FD"
 echo '\echo gate_taken' >&"$FD"
 wait_for "grep -q gate_taken '$D/H.out'" 30 || bail "the gate was not taken"
 
@@ -46,7 +46,7 @@ check "the delete waits at its gate with the units of its rows found" wait_for "
 check "the merge waits for the tombstone lock the delete holds" wait_for "[[ \$(waiting 'SELECT sift.col_merge' page) == 1 ]]" 60
 check "the merge has replaced nothing while the delete is held" test "$(gens)" == "$before"
 
-echo "SELECT pg_advisory_unlock($((G + 45)));" >&"$FD"
+echo "SELECT pg_advisory_unlock($((G + $(phase SIFT_TEST_PHASE_COL_DELETE))));" >&"$FD"
 wait_for "[[ -f '$D/delete.rc' && -f '$D/merge.rc' ]]" 120 || bail "the delete and the merge did not finish"
 check "the delete wrote its records and the merge carried them to marks: both succeeded" test "$(cat "$D/delete.rc")|$(cat "$D/merge.rc")" == "0|0"
 check "the merge replaced the segments after the delete" test "$(gens)" != "$before"

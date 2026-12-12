@@ -32,7 +32,7 @@ same() { [[ $(sql jv "$(READ 12)") == "$(sql jv "SET sift.enable_agg = off" "$(R
 
 GATE=7300
 rm -f "$D/held"
-{ echo "SELECT pg_advisory_lock($((GATE + 6)));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql jv >/dev/null 2>&1 &
+{ echo "SELECT pg_advisory_lock($((GATE + $(phase SIFT_TEST_PHASE_COL_JOURNAL))));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql jv >/dev/null 2>&1 &
 HOLDER=$!
 until [[ -e $D/held ]]; do sleep 0.05; done
 sql jv "SET sift.test_phase_gate = $GATE" "CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH ($SCOPE)" >"$D/build.out" 2>&1 &

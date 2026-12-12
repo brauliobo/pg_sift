@@ -33,13 +33,13 @@ gated() {
 	rm -f "$D/H.in"; mkfifo "$D/H.in"
 	psql -X -At -q -h "$D/sock" -p "$(port mr)" -U postgres -d postgres <"$D/H.in" >"$D/H.out" 2>&1 &
 	exec {H}>"$D/H.in"
-	echo "SELECT pg_advisory_lock($((G + 11)));" >&"$H"
+	echo "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_COMPACT))));" >&"$H"
 	echo '\echo @@held' >&"$H"
 	wait_for "grep -q '@@held' '$D/H.out'" 30 || bail "the gate was not taken"
 	(sql mr "SET sift.test_phase_gate = $G" "VACUUM dp" >"$D/vacuum.out" 2>&1; echo $? >"$D/vacuum.rc") &
 	check "the compaction waits with its outputs written" wait_for "[[ \$(waiting 'VACUUM dp') == 1 ]]" 60
 	check "the UPDATE of the $1 rows commits meanwhile" test "$(sql mr "WITH u AS (UPDATE dp SET v = v + 1 RETURNING 1) SELECT count(*) FROM u")" == "$1"
-	echo "SELECT pg_advisory_unlock($((G + 11)));" >&"$H"
+	echo "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_COMPACT))));" >&"$H"
 	wait_for "[[ -f '$D/vacuum.rc' ]]" 120 || bail "the VACUUM did not finish"
 	exec {H}>&-
 	wait

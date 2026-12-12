@@ -37,7 +37,7 @@ done
 check "the fixture has two distinct compactable partitions" test "$(sql cpu \
 	"SELECT count(*) FROM sift._test_f2_partitions('t_col') WHERE l0_parts >= 2")" = 2
 
-tap_tx_hold cpu shares "SELECT pg_advisory_lock(42046)"
+tap_tx_hold cpu shares "SELECT pg_advisory_lock($((42000 + $(phase SIFT_F2_GATE_COMPACT_PAR_SHARE))))"
 sql cpu "LOAD 'pg_sift'" "VACUUM (PARALLEL 2) control" >"$(dir cpu)/control.out" 2>&1 &
 control=$!
 parallel_share() { [[ $(sql cpu "SELECT count(*) FROM pg_stat_activity
@@ -53,7 +53,7 @@ sql cpu "ALTER DATABASE $(node_db cpu) SET sift.test_limits = 'compact_l0_fanout
 	"ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "worker setup failed"
 enabled() { [[ $(sql cpu "SHOW sift.async_maintenance") == on ]]; }
 wait_for enabled 10 || bail "maintenance was not enabled"
-tap_tx_hold cpu gate "SELECT pg_advisory_lock(42011), pg_advisory_lock(42046)"
+tap_tx_hold cpu gate "SELECT pg_advisory_lock($((42000 + $(phase SIFT_F2_GATE_COMPACT)))), pg_advisory_lock($((42000 + $(phase SIFT_F2_GATE_COMPACT_PAR_SHARE))))"
 
 sql cpu "SELECT sift._test_f2_maint_enqueue_part('t_col', 3, part_id, key_lo, 1) FROM sift._test_f2_partitions('t_col') WHERE part_id = $first" >/dev/null || bail "first compact enqueue failed"
 held() { [[ $(sql cpu "SELECT count(*) FROM sift.activity(true)
@@ -130,7 +130,7 @@ check "the scoped autovacuum steps have zero peak auxiliary workers" zero_aux_wo
 check "autovacuum spawned zero pthreads and zero PG helpers" test 	"$(grep -cE "^autovacuum worker .*\\[$pid\\].*sift test: (spawned .* pthread helpers|launched .* PG parallel helpers)" "$log")" = 0
 
 stale_scope || bail "scope did not become stale for the background refresh"
-tap_tx_hold cpu scope_gate "SELECT pg_advisory_lock(42013)"
+tap_tx_hold cpu scope_gate "SELECT pg_advisory_lock($((42000 + $(phase SIFT_F2_GATE_SCOPE))))"
 sql cpu "ALTER SYSTEM SET autovacuum = off" \
 	"ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable maintenance failed"
 wait_for enabled 10 || bail "maintenance was not enabled"

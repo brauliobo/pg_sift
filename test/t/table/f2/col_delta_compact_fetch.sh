@@ -33,20 +33,20 @@ run_race() {
 	local tag=$1 phase=$2 expected=$3 old reader
 	shift 3
 	fixture
-	if [[ $phase == 32 ]]; then
+	if [[ $phase == SIFT_F2_GATE_BITMAP_VIEW ]]; then
 		check "bitmap starts with a pending delete chain" test "$(pending)" = 'recs=3 pages=1'
-	elif [[ $phase == 36 || $phase == 38 ]]; then
+	elif [[ $phase == SIFT_F2_GATE_CD_WRITERS || $phase == SIFT_F2_GATE_CD_LOG ]]; then
 		sql race "UPDATE race_rows SET v = v + 1" "UPDATE race_rows SET v = v + 1" >/dev/null || bail "populate indexed column deltas"
 		check "row lock starts with indexed column deltas" test \
 			"$(sql race "SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('race_rows') WHERE what = 'col_delta'")" -gt 4
 	fi
 	old=$(gen) || bail "read original generation"
-	tap_tx_hold race gate "SELECT pg_advisory_lock($((G + phase)))"
+	tap_tx_hold race gate "SELECT pg_advisory_lock($((G + $(phase "$phase"))))"
 	sql race "SET sift.test_phase_gate = $G" "$@" >"$reader_log" 2>&1 &
 	reader=$!
 	tap_tx_wait_blocked race || bail "$tag gate: $(cat "$reader_log")"
 	sql race "VACUUM (FREEZE) race_rows" >/dev/null || bail "compact while $tag waits"
-	if [[ $phase == 32 ]]; then
+	if [[ $phase == SIFT_F2_GATE_BITMAP_VIEW ]]; then
 		check "bitmap resumes after the delete chain was folded" test "$(pending)" = 'recs=0 pages=0'
 	fi
 	check "$tag: VACUUM publishes a replacement" test "$(gen)" -gt "$old"
@@ -61,28 +61,28 @@ seq_rows=$'7998|8098\n7999|7999\n8000|8000'
 agg_rows=$(sql race "SELECT count(*), sum(i + CASE WHEN i % 3 = 0 THEN 100 ELSE 0 END)
 	FROM generate_series(1, 10000) i WHERE i NOT BETWEEN 8001 AND 8003") || bail "aggregate oracle"
 
-run_race point 31 '42|142|2' "BEGIN ISOLATION LEVEL REPEATABLE READ" "SET enable_seqscan = off" \
+run_race point SIFT_F2_GATE_CD_FETCH '42|142|2' "BEGIN ISOLATION LEVEL REPEATABLE READ" "SET enable_seqscan = off" \
 	"SELECT id, v, k FROM race_rows WHERE id = 42" "COMMIT"
-run_race bitmap 32 "$seq_rows" "BEGIN ISOLATION LEVEL SERIALIZABLE" \
+run_race bitmap SIFT_F2_GATE_BITMAP_VIEW "$seq_rows" "BEGIN ISOLATION LEVEL SERIALIZABLE" \
 	"SET enable_seqscan = off" "SET enable_indexscan = off" "SET enable_indexonlyscan = off" \
 	"SELECT id, v FROM race_rows WHERE id BETWEEN 7998 AND 8003 ORDER BY id" "COMMIT"
-run_race update 33 '42|143' "BEGIN" "UPDATE race_rows SET v = v + 1 WHERE id = 42 RETURNING id, v" "COMMIT"
+run_race update SIFT_F2_GATE_LOCKED_FETCH '42|143' "BEGIN" "UPDATE race_rows SET v = v + 1 WHERE id = 42 RETURNING id, v" "COMMIT"
 check "the locked update is visible after commit" test "$(row_value)" = '42|143'
 sql race "VACUUM (FREEZE) race_rows" >/dev/null || bail "compact the committed update"
 check "the locked update is visible after vacuum" test "$(row_value)" = '42|143'
-run_race sequential 34 "$seq_rows" "BEGIN ISOLATION LEVEL REPEATABLE READ" "SET sift.enable_agg = off" \
+run_race sequential SIFT_F2_GATE_SCAN_VIEW "$seq_rows" "BEGIN ISOLATION LEVEL REPEATABLE READ" "SET sift.enable_agg = off" \
 	"SET enable_indexscan = off" "SET enable_indexonlyscan = off" "SET enable_bitmapscan = off" \
 	"SELECT id, v FROM race_rows WHERE id BETWEEN 7998 AND 8003 ORDER BY id" "COMMIT"
-run_race aggregate 34 "$agg_rows" "BEGIN ISOLATION LEVEL SERIALIZABLE" "SET sift.agg_force = on" \
+run_race aggregate SIFT_F2_GATE_SCAN_VIEW "$agg_rows" "BEGIN ISOLATION LEVEL SERIALIZABLE" "SET sift.agg_force = on" \
 	"SELECT count(*), sum(v) FROM race_rows" "COMMIT"
-run_race lock 35 '42|142' "BEGIN ISOLATION LEVEL SERIALIZABLE" "SET enable_seqscan = off" \
+run_race lock SIFT_F2_GATE_ROW_STATE '42|142' "BEGIN ISOLATION LEVEL SERIALIZABLE" "SET enable_seqscan = off" \
 	"SELECT id, v FROM race_rows WHERE id = 42 FOR UPDATE" "COMMIT"
-run_race 'indexed lock' 36 '42|144' "SET enable_seqscan = off" "SET sift.backend_cache_kb = 0" \
+run_race 'indexed lock' SIFT_F2_GATE_CD_WRITERS '42|144' "SET enable_seqscan = off" "SET sift.backend_cache_kb = 0" \
 	"SELECT id, v FROM race_rows WHERE id = 42 FOR UPDATE"
 cached_lock="SELECT id, v FROM race_rows WHERE id = 42 FOR UPDATE"
-run_race 'cold cached indexed lock' 38 $'42|144\nt' "SET enable_seqscan = off" "SET sift.backend_cache_kb = 32768" \
+run_race 'cold cached indexed lock' SIFT_F2_GATE_CD_LOG $'42|144\nt' "SET enable_seqscan = off" "SET sift.backend_cache_kb = 32768" \
 	"$cached_lock" "SELECT sift._test_chain_cache_pages() > 0"
-run_race 'warm cached indexed lock' 38 $'42|144\n42|144\nt' "RESET sift.test_phase_gate" \
+run_race 'warm cached indexed lock' SIFT_F2_GATE_CD_LOG $'42|144\n42|144\nt' "RESET sift.test_phase_gate" \
 	"SET enable_seqscan = off" "SET sift.backend_cache_kb = 32768" "$cached_lock" \
 	"CREATE TEMP TABLE cache_warm AS SELECT sift._test_chain_cache_pages() AS pages" \
 	"SET sift.test_phase_gate = $G" "$cached_lock" \
@@ -97,7 +97,7 @@ DELETE FROM race_rows WHERE id = 8001;
 SQL
 old=$(gen) || bail "read the generation before the delete fold"
 check "point fetch starts with a pending delete" test "$(pending)" = 'recs=1 pages=1'
-tap_tx_hold race gate "SELECT pg_advisory_lock($((G + 37)))"
+tap_tx_hold race gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_POINT_DELETE))))"
 sql race "SET sift.test_phase_gate = $G" "SET enable_seqscan = off" \
 	"SELECT id FROM race_rows WHERE id = 8001" >"$reader_log" 2>&1 &
 reader=$!
@@ -119,7 +119,7 @@ sess_open race canceled
 sess_say canceled "SET application_name = 'cancel_locate'; SET sift.backend_cache_kb = 32768;"
 sess_say canceled "SELECT race_locate('race_rows', '$tid'), race_gcache_refs();"
 wait_for "grep -qx 't|0' '$(dir race)/canceled.out'" 60 || bail "warm the granule cache"
-tap_tx_hold race gate "SELECT pg_advisory_lock($((G + 39)))"
+tap_tx_hold race gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_LOCATE_META))))"
 sess_say canceled "\\set VERBOSITY verbose"
 sess_say canceled "SET sift.test_phase_gate = $G; SELECT race_locate('race_rows', '$tid');"
 tap_tx_wait_blocked race || bail "post-lookup metapage gate"

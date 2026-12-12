@@ -33,7 +33,7 @@ WANT=$(truth)
 
 ctl fail/503/2 >/dev/null
 sess_open s3 gate
-sess_say gate "SELECT pg_advisory_lock(7012); SELECT 'locked';"
+sess_say gate "SELECT pg_advisory_lock($((7000 + $(phase SIFT_F2_GATE_TIER)))); SELECT 'locked';"
 wait_for "grep -q locked $ND/gate.out" 30 || bail "the tier gate did not lock"
 sess_open s3 upload
 sess_say upload "SET application_name = 'tier_upload'; SET sift.test_phase_gate = 7000; VACUUM ev; SELECT 'uploaded';"

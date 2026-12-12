@@ -96,6 +96,8 @@ await_exit() { wait_for "! kill -0 $1 2>/dev/null" 60; } # PID
 # the gates: GATE_SET (statements of the session that runs the operation), GATE_LOCK (what the holder session takes) and GATE_COND (the row of pg_locks of that advisory lock)
 adv2() { GATE_LOCK="pg_advisory_lock(20983, $1)"; GATE_COND="classid = 20983 AND objid = $1 AND objsubid = 2"; }
 adv1() { GATE_LOCK="pg_advisory_lock($1)"; GATE_COND="classid = 0 AND objid = $1 AND objsubid = 1"; }
+# phase_gate NAME [STATEMENT...]: the gate of the phase NAME of src/core/test_phase.h under sift.test_phase_gate = 7000, and the statements of the session
+phase_gate() { adv1 $((7000 + $(phase "$1"))); GATE_SET=("SET sift.test_phase_gate = 7000" "${@:2}"); }
 gate_spec() { # GATE: the gate of the phase "gate:GATE"
 	GATE_SET=()
 	case $1 in
@@ -106,18 +108,18 @@ gate_spec() { # GATE: the gate of the phase "gate:GATE"
 		rebuild) adv2 11; GATE_SET=("SET sift.test_rebuild_gate = on" "SET sift.agg_force = on" "SET max_parallel_workers_per_gather = 0") ;;
 		intern) adv2 12; GATE_SET=("SET sift.test_intern_gate = on") ;;
 		bulkdelete) adv1 100; GATE_SET=("SET sift.test_bulkdelete_gate = 100") ;;
-		tail) adv1 7004; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		fill) adv1 7005; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		journal) adv1 7006; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		load) adv1 7068; GATE_SET=("SET sift.test_phase_gate = 7000" "SET max_parallel_maintenance_workers = 2" "SET maintenance_work_mem = '256MB'" "SET sift.test_load_unit_bytes = 128") ;;
-		tombrewrite) adv1 7007; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		tombwrite) adv1 7008; GATE_SET=("SET sift.test_phase_gate = 7000" "SET sift.backend_cache_kb = 16") ;;
-		tombmerge) adv1 7009; GATE_SET=("SET sift.test_phase_gate = 7000" "SET sift.backend_cache_kb = 16") ;;
-		f2manifest) adv1 7010; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		f2compact) adv1 7011; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		f2tier) adv1 7012; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		f2scope) adv1 7013; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
-		f2coldelta) adv1 7014; GATE_SET=("SET sift.test_phase_gate = 7000") ;;
+		tail) phase_gate SIFT_TEST_PHASE_COL_TAIL ;;
+		fill) phase_gate SIFT_TEST_PHASE_COL_FILL ;;
+		journal) phase_gate SIFT_TEST_PHASE_COL_JOURNAL ;;
+		load) phase_gate SIFT_TEST_PHASE_TBL_LOAD "SET max_parallel_maintenance_workers = 2" "SET maintenance_work_mem = '256MB'" "SET sift.test_load_unit_bytes = 128" ;;
+		tombrewrite) phase_gate SIFT_TEST_PHASE_TOMB ;;
+		tombwrite) phase_gate SIFT_TEST_PHASE_SRUN_WRITE "SET sift.backend_cache_kb = 16" ;;
+		tombmerge) phase_gate SIFT_TEST_PHASE_SRUN_MERGE "SET sift.backend_cache_kb = 16" ;;
+		f2manifest) phase_gate SIFT_F2_GATE_MANIFEST ;;
+		f2compact) phase_gate SIFT_F2_GATE_COMPACT ;;
+		f2tier) phase_gate SIFT_F2_GATE_TIER ;;
+		f2scope) phase_gate SIFT_F2_GATE_SCOPE ;;
+		f2coldelta) phase_gate SIFT_F2_GATE_COL_DELTA ;;
 		alter) adv2 14; GATE_SET=("SET sift.test_alter_gate = on") ;;
 		repair_before) adv2 15; GATE_SET=("SET sift.test_repair_gate = on") ;;
 		repair_after) adv2 16; GATE_SET=("SET sift.test_repair_gate = on") ;;

@@ -30,7 +30,7 @@ same() { [[ $(sql fs "$READ") == "$(sql fs "SET sift.enable_agg = off" "$READ")"
 # the build waits after its scan (sift.test_phase_gate + the write phase) for an advisory lock this session holds; a writer of the pairs starts meanwhile
 GATE=7100
 rm -f "$D/held"
-{ echo "SELECT pg_advisory_lock($(( GATE + 3 )));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql fs >/dev/null 2>&1 &
+{ echo "SELECT pg_advisory_lock($((GATE + $(phase SIFT_TEST_PHASE_COL_BUILD_WRITE))));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql fs >/dev/null 2>&1 &
 HOLDER=$!
 until [[ -e $D/held ]]; do sleep 0.05; done
 sql fs "SET sift.test_phase_gate = $GATE" "CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH ($SCOPE)" >"$D/build.out" 2>&1 &

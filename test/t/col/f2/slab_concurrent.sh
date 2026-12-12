@@ -35,7 +35,7 @@ DELETE FROM facts WHERE id = :rid;
 SQL
 
 # the gate is shut for 30 ms at a time (a session holds its advisory lock) and open for the time the next session takes to connect
-gatekeeper() { while [[ ! -e $D/stop ]]; do sql sc "SELECT pg_advisory_lock($((GATE + 15)))" "SELECT pg_sleep(0.03)" >/dev/null 2>&1; done; }
+gatekeeper() { while [[ ! -e $D/stop ]]; do sql sc "SELECT pg_advisory_lock($((GATE + $(phase SIFT_F2_GATE_SLAB_FLUSH))))" "SELECT pg_sleep(0.03)" >/dev/null 2>&1; done; }
 flusher() {
 	while [[ ! -e $D/stop ]]; do
 		sql sc "SET sift.test_phase_gate = $GATE" "SELECT count(*) FROM (SELECT sift._test_f2_slab_flush('facts_idx'::regclass, 1::int8, NULL::int8) FROM generate_series(1, 20)) f" >>"$D/flush.n" 2>>"$D/flusher.err" || echo failed >>"$D/flusher.err"

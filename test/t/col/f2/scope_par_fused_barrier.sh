@@ -194,7 +194,7 @@ check "CIC w=3: cubes/rings match baseline, fused>=1, reread=0, check=0, tmpdir=
 
 # 5. Cancel leader while 4 workers are parked inside Phase 3 barrier (SIFT_F2_GATE_SCOPE = GATE + 13)
 GATE=7300
-SCOPE_LOCK=$((GATE + 13))
+SCOPE_LOCK=$((GATE + $(phase SIFT_F2_GATE_SCOPE)))
 tap_tx_hold pfb phase3_cancel "SELECT pg_advisory_lock($SCOPE_LOCK)"
 psql_run -c "SET TimeZone = 'UTC'" \
 	-c "SET jit = off" \

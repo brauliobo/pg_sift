@@ -89,7 +89,7 @@ kill_held() { # LOCK TYPE SETTING...
 # a parallel worker, killed while the scan runs: the workers wait to start the scan (sift.test_phase_gate + the scan phase)
 D=$(dir primary)
 GATE=7000
-check "a parallel worker was found and killed, the build failed" kill_held $(( GATE + 2 )) 'parallel worker' "SET sift.test_phase_gate = $GATE"
+check "a parallel worker was found and killed, the build failed" kill_held $((GATE + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN))) 'parallel worker' "SET sift.test_phase_gate = $GATE"
 if restart; then ok "the primary restarts and the standby streams again"; recovered "worker killed in the scan" || true
 else not_ok "the primary restarts and the standby streams again"; fi
 
@@ -97,7 +97,7 @@ sql primary "${OPTS[@]}" "$BUILD" >/dev/null
 FORMAT=$(sql primary "SELECT format_major FROM sift.status('t_idx')")
 sql primary "DROP INDEX t_idx" >/dev/null
 if (( FORMAT == 2 )); then
-	for point in "manifest:$(( GATE + 10 )):SET sift.test_phase_gate = $GATE" "published:20983, 8:SET sift.test_build_gate = on"; do
+	for point in "manifest:$((GATE + $(phase SIFT_F2_GATE_MANIFEST))):SET sift.test_phase_gate = $GATE" "published:20983, 8:SET sift.test_build_gate = on"; do
 		IFS=: read -r what lock setting <<<"$point"
 		label="leader killed $([[ $what == manifest ]] && echo "at the commit of the manifest that takes the parts" || echo "once the parts are published")"
 		if ! kill_held "$lock" 'client backend' "$setting"; then not_ok "$label: the build was not held there"

@@ -99,7 +99,7 @@ done_tail() { [[ $(sql primary "SELECT last_skip FROM sift.activity(true)
 	WHERE job = 'tail_shrink' AND kind = 'completed'") == standby_stream ]]; }
 size_before=$(sql primary "SELECT pg_relation_size('t_col')")
 filenode=$(sql primary "SELECT pg_relation_filenode('t_col')")
-tap_tx_hold primary gate "SELECT pg_advisory_lock(43026)"
+tap_tx_hold primary gate "SELECT pg_advisory_lock($((43000 + $(phase SIFT_F2_GATE_TRUNCATE))))"
 sql primary "SELECT sift._test_maint_enqueue('t_col'::regclass::oid, 8)" >/dev/null || bail "enqueue failed"
 tap_tx_wait_blocked primary || bail "tail shrink did not reach the truncate gate"
 check "the gated worker holds the truncate lock and no standby is connected yet" test "$(sql primary 	"SELECT EXISTS (SELECT FROM pg_locks l JOIN sift.activity(true) a USING (pid)

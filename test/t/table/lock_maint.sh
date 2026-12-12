@@ -9,8 +9,8 @@
 
 ROWS=$(knob SIFT_LM_ROWS 20000 4000)
 GATE=7000
-PH_LOAD="68 17"
-PH_TOMB="7 11"
+PH_LOAD="SIFT_TEST_PHASE_TBL_LOAD SIFT_F2_GATE_BULK_INSERT"
+PH_TOMB="SIFT_TEST_PHASE_TOMB SIFT_F2_GATE_COMPACT"
 node_init primary 2 "autovacuum = off
 max_worker_processes = 16
 max_parallel_workers = 8"
@@ -29,7 +29,7 @@ HOLDER=
 hold() { # PHASES: a session that holds the gates of the phases until release
 	local p
 	rm -f "$D/held"
-	{ for p in $1; do echo "SELECT pg_advisory_lock($((GATE + p)));"; done; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
+	{ for p in $1; do echo "SELECT pg_advisory_lock($((GATE + $(phase "$p"))));"; done; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
 	HOLDER=$!
 	wait_for "[[ -e $D/held ]]" 60 || bail "the holder of the gate did not start"
 }
@@ -39,7 +39,7 @@ release() {
 }
 waiting_at() { # PHASES: a backend waits for the gate of one of them
 	local p ids=
-	for p in $1; do ids+=${ids:+,}$((GATE + p)); done
+	for p in $1; do ids+=${ids:+,}$((GATE + $(phase "$p"))); done
 	[[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid IN ($ids)") -ge 1 ]]
 }
 

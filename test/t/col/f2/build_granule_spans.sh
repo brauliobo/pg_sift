@@ -272,7 +272,7 @@ VACUUM (FREEZE, ANALYZE) facts;
 CREATE INDEX facts_base ON facts USING sift_col (day, id, member, kind, amount)
 WITH (key_order = 'day, id', time_slice = '1 day', preagg = 'off', track_changes = 'ctid');
 SQL
-tap_tx_hold spans lookup_gate "SELECT pg_advisory_lock($((gate + 41)))"
+tap_tx_hold spans lookup_gate "SELECT pg_advisory_lock($((gate + $(phase SIFT_F2_GATE_SCOPE_LOOKUP))))"
 sess_open spans admit
 sess_say admit "\\set ON_ERROR_STOP off"
 sess_say admit "SET application_name = 'admit_build'; SET maintenance_work_mem = '4MB'; SET max_parallel_maintenance_workers = 2;" \
@@ -283,7 +283,7 @@ sess_say admit "\\echo state|:SQLSTATE"
 sess_say admit "ROLLBACK TO build; SELECT 'admitted|' || sift._test_mem_admitted() || '|' ||" \
 	"(SELECT max(peak) >= 65536 FROM sift._test_mem_highwater() WHERE scope = 'scope_par_build'); COMMIT; DROP TABLE facts;"
 leader="FROM pg_stat_activity JOIN pg_locks USING (pid) WHERE application_name = 'admit_build' AND backend_type = 'client backend'
- AND locktype = 'advisory' AND objid = $((gate + 41)) AND NOT granted"
+ AND locktype = 'advisory' AND objid = $((gate + $(phase SIFT_F2_GATE_SCOPE_LOOKUP))) AND NOT granted"
 wait_for '[[ $(sql spans "SELECT count(*) $leader") == 1 ]]' 60 || bail "the scope build leader did not reach the lookup gate"
 sql spans "SELECT pg_cancel_backend(pid) $leader" >/dev/null
 sess_close admit

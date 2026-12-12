@@ -8,7 +8,7 @@
 
 N=$(knob SIFT_TH_ROWS 100000 20000)
 GATE=7000
-PH_TOMB=7
+PH_TOMB=SIFT_TEST_PHASE_TOMB
 APPENDS=300
 # Format 1: the tombstone log and the rewrite that holds its lock; Format 2 keeps its deletes in deletion vectors and has no such log
 node_init primary 2 "autovacuum = off
@@ -21,7 +21,7 @@ plan 6
 HOLDER=
 hold() { # PHASE
 	rm -f "$D/held"
-	{ echo "SELECT pg_advisory_lock($((GATE + $1)));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
+	{ echo "SELECT pg_advisory_lock($((GATE + $(phase "$1"))));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
 	HOLDER=$!
 	wait_for "[[ -e $D/held ]]" 60 || bail "the holder of the gate did not start"
 }
@@ -29,7 +29,7 @@ release() {
 	sql primary "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(600)%' AND pid <> pg_backend_pid()" >/dev/null 2>&1
 	wait "$HOLDER" 2>/dev/null
 }
-waiting_at() { [[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $((GATE + $1))") -ge 1 ]]; }
+waiting_at() { [[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $((GATE + $(phase "$1")))") -ge 1 ]]; }
 # the last rewrite of the log: "exclusive hold H us, T entries appended meanwhile, K kept"
 last_rewrite() { node_log primary | grep "sift tomb rewrite" | tail -1; }
 field() { sed -E "s/.*exclusive hold ([0-9]+) us, ([0-9]+) entries appended meanwhile, ([0-9]+) kept.*/\\$1/" <<<"$(last_rewrite)"; }

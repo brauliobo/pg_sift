@@ -22,7 +22,7 @@ check "the index has a cached snapshot to retire" test "$(sql unwind "SELECT sif
 flush="SELECT sift._test_f2_slab_flush('events_idx', p.part_id, p.key_lo)
        FROM sift._test_f2_partitions('events_idx') AS p WHERE p.key_lo IS NOT DISTINCT FROM"
 gate=81000
-tap_tx_hold unwind batch "SELECT pg_advisory_lock($((gate + 65)))"
+tap_tx_hold unwind batch "SELECT pg_advisory_lock($((gate + $(phase SIFT_F2_GATE_COMBINE))))"
 sql unwind "SET sift.test_phase_gate = $gate" "SET sift.test_dsm_fail = 'manifest_drop_snap'" \
 	"$flush NULL" "SELECT 1" >"$d/leader.out" 2>&1 &
 leader=$!
@@ -53,7 +53,7 @@ CREATE INDEX items_idx ON items USING sift_col (id, value_num) WITH (track_chang
 INSERT INTO items VALUES (1, 1);
 SELECT sift._test_f2_l0_hot_promote('items_idx', true);
 SQL
-tap_tx_hold unwind shard "SELECT pg_advisory_lock($((gate + 65)))"
+tap_tx_hold unwind shard "SELECT pg_advisory_lock($((gate + $(phase SIFT_F2_GATE_COMBINE))))"
 sql unwind "SET sift.test_phase_gate = $gate" "INSERT INTO items VALUES (2, 2)" >"$d/writer.out" 2>&1 &
 writer=$!
 tap_tx_wait_blocked unwind || bail "the writer did not take its stripe"

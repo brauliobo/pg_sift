@@ -27,7 +27,7 @@ gate_waiting() {
 	[[ $(sql mv "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 20983 AND objid = $1 AND objsubid = 2 AND NOT granted") == 1 ]]
 }
 validation_waiting() {
-	[[ $(sql mv "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = $((G + 44)) AND objsubid = 1 AND NOT granted") == 1 ]]
+	[[ $(sql mv "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = $((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED))) AND objsubid = 1 AND NOT granted") == 1 ]]
 }
 waits_for_writer() {
 	[[ $(sql mv "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
@@ -43,7 +43,7 @@ fold() {
 # reindex IDS DURING: the writer moves the rows IDS between ready and the reference snapshot; DURING runs while the validation waits between its two reads of an address
 reindex() {
 	sess_open mv gates
-	sess_say gates "SELECT pg_advisory_lock(20983, 8), pg_advisory_lock($((G + 44))); SELECT 'locked';"
+	sess_say gates "SELECT pg_advisory_lock(20983, 8), pg_advisory_lock($((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED)))); SELECT 'locked';"
 	wait_for "grep -qx locked '$D/gates.out'" 20 || bail "gate lock"
 	sess_open mv build
 	sess_say build "\set ON_ERROR_STOP on"
@@ -59,7 +59,7 @@ reindex() {
 	sess_close writer
 	wait_for validation_waiting 30 || bail "the validation did not reach its gate: $(grep -E "validation|ERROR|built" "$D/build.out" | tr "\n" " ") pages=$(delta_pages) locks=$(sql mv "SELECT string_agg(locktype || objid::text || granted::text, ',') FROM pg_locks WHERE locktype = 'advisory'")"
 	[[ -z $2 ]] || eval "$2"
-	sess_say gates "SELECT pg_advisory_unlock($((G + 44)));"
+	sess_say gates "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED))));"
 	sess_close gates
 	sess_close build
 }

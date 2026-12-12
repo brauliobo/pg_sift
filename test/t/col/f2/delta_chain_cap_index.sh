@@ -33,7 +33,7 @@ for p in 1 2 3; do
 done
 check "the chain starts at cap - 1 (3 pages)" test "$(pages)" == 3
 
-tap_tx_hold ci gate "SELECT pg_advisory_lock($((G + 16)))"
+tap_tx_hold ci gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_COL_DELTA_RUN))))"
 sql ci "SET application_name = 'cap_writer'" "SET sift.test_phase_gate = $G" \
 	"UPDATE items SET v1 = v1 + 100, v2 = repeat('w1_', 900) || id WHERE id = 201" >"$D/w1.out" 2>&1 &
 W1=$!

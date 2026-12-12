@@ -77,7 +77,7 @@ sql primary "DROP TABLE lp" >/dev/null
 HOLDER=
 hold() {
 	rm -f "$D/held"
-	{ echo "SELECT pg_advisory_lock($((GATE + 68)));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
+	{ echo "SELECT pg_advisory_lock($((GATE + $(phase SIFT_TEST_PHASE_TBL_LOAD))));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
 	HOLDER=$!
 	for _ in $(seq 1200); do [[ -e $D/held ]] && return 0; sleep 0.05; done
 	bail "the holder of the gate did not start"

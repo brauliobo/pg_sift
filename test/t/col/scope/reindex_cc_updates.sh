@@ -34,7 +34,7 @@ TOP="SELECT id, ts FROM facts WHERE m IN (SELECT m FROM pairs WHERE t = 1) ORDER
 COUNT="SELECT count(*) FROM facts f JOIN pairs p ON p.m = f.m WHERE p.t = 1"
 same() { [[ $(sql ru "SET sift.agg_force = on" "$1") == "$(sql ru "SET sift.enable_agg = off" "SET sift.enable_col_scan = off" "$1")" ]] || { diag "$(sql ru "SET sift.agg_force = on" "$1")"; return 1; }; }
 build_waits() { [[ $(sql ru "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 20983 AND objid = 8 AND NOT granted") == 1 ]]; }
-validation_waits() { [[ $(sql ru "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = $((G + 44)) AND objsubid = 1 AND NOT granted") -ge 1 ]]; }
+validation_waits() { [[ $(sql ru "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = $((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED))) AND objsubid = 1 AND NOT granted") -ge 1 ]]; }
 ready() { [[ $(sql ru "SELECT indisready AND NOT indisvalid FROM pg_index WHERE indexrelid = 'facts_col_ccnew'::regclass") == t ]]; }
 inserted() { sed -n 's/.*sift concurrent validation: .*, \([0-9]*\) missing inserted/\1/p' "$D/build.out"; }
 not_failed() { ! grep -q ERROR "$D/build.out"; }
@@ -44,7 +44,7 @@ delta_pages() { sql ru "SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('
 # the validation. AFTER_UPDATE runs while the writer still holds back validation.
 reindex() {
 	sess_open ru gate
-	sess_say gate "SELECT pg_advisory_lock(20983, 8); SELECT pg_advisory_lock($((G + 44))) WHERE $1; SELECT 'locked';"
+	sess_say gate "SELECT pg_advisory_lock(20983, 8); SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED)))) WHERE $1; SELECT 'locked';"
 	wait_for "grep -qx locked '$D/gate.out'" 20 || bail "gate lock"
 	sess_open ru build
 	sess_say build "\\set ON_ERROR_STOP on"
@@ -79,7 +79,7 @@ fold() {
 		[[ $(delta_pages "$copy") == 0 ]]
 }
 check "the copy's chains fold while the validation waits between its reads" wait_for fold 30
-sess_say gate "SELECT pg_advisory_unlock($((G + 44)));"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED))));"
 sess_close gate
 sess_close build
 check "the REINDEX succeeds" not_failed

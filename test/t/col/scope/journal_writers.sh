@@ -22,7 +22,7 @@ sql jw "CREATE EXTENSION pg_sift_test CASCADE" \
 SCOPE="scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)'"
 CIC="CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH ($SCOPE)"
 GATE=7300
-TAIL=4 JOURNAL=6 FILL=5
+TAIL=SIFT_TEST_PHASE_COL_TAIL JOURNAL=SIFT_TEST_PHASE_COL_JOURNAL FILL=SIFT_TEST_PHASE_COL_FILL
 
 # sess NAME opens a session, say NAME 'SQL;' sends to it, hear NAME waits for it to answer
 sess() { rm -f "$D/$1.in"; mkfifo "$D/$1.in"; psql -X -At -q -h "$(node_sock jw)" -p "$(port jw)" -U postgres -d "$(node_db jw)" <"$D/$1.in" >"$D/$1.out" 2>&1 & eval "exec {FD_$1}>\"$D/$1.in\""; }
@@ -34,10 +34,10 @@ hear() { SEQ=$((SEQ + 1)); say "$1" "\\echo sync$SEQ"; wait_for "grep -q '^sync$
 build_event() { sql jw "SELECT coalesce(max(wait_event_type || ':' || wait_event), 'running') FROM pg_stat_activity WHERE datname = current_database() AND query LIKE 'CREATE INDEX CONCURRENTLY events_col%' AND pid <> pg_backend_pid()"; }
 blocked() { [[ $(build_event) == Lock:virtualxid || $(build_event) == Lock:transactionid ]]; }
 at_blocked() { wait_for blocked 60 || bail "the build is at $(build_event), not blocked on a writer"; }
-at_gate() { wait_for "[[ \$(sql jw \"SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.datname = current_database() AND a.query LIKE 'CREATE INDEX CONCURRENTLY events_col%' AND NOT l.granted AND l.locktype = 'advisory' AND l.objid = $((GATE + $1)) AND a.pid <> pg_backend_pid()\") == 1 ]]" 60 || bail "the build is not at gate $1 (it is at $(build_event))"; }
+at_gate() { wait_for "[[ \$(sql jw \"SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.datname = current_database() AND a.query LIKE 'CREATE INDEX CONCURRENTLY events_col%' AND NOT l.granted AND l.locktype = 'advisory' AND l.objid = $((GATE + $(phase "$1"))) AND a.pid <> pg_backend_pid()\") == 1 ]]" 60 || bail "the build is not at gate $1 (it is at $(build_event))"; }
 past_gate() { wait_for "[[ \$(build_event) != Lock:advisory ]]" 60 || bail "the build stays at a gate"; }
-gates_up() { sess H; say H "SELECT pg_advisory_lock($((GATE + TAIL))), pg_advisory_lock($((GATE + JOURNAL))), pg_advisory_lock($((GATE + FILL)));"; hear H; }
-gate_open() { say H "SELECT pg_advisory_unlock($((GATE + $1)));"; hear H; }
+gates_up() { sess H; say H "SELECT pg_advisory_lock($((GATE + $(phase $TAIL)))), pg_advisory_lock($((GATE + $(phase $JOURNAL)))), pg_advisory_lock($((GATE + $(phase $FILL))));"; hear H; }
+gate_open() { say H "SELECT pg_advisory_unlock($((GATE + $(phase "$1"))));"; hear H; }
 build_start() { (sql jw "SET sift.test_create_format1 = off" "SET sift.test_phase_gate = $GATE" "$CIC" >"$D/build.out" 2>&1; echo $? >"$D/build.rc") & BUILDER=$!; }
 build_ends() { wait_for "! kill -0 $BUILDER 2>/dev/null" 120 || bail "the build does not end: $(build_event)"; wait "$BUILDER"; [[ $(cat "$D/build.rc") == 0 ]]; }
 

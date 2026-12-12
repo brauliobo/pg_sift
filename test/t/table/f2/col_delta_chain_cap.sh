@@ -40,7 +40,7 @@ check "chain starts at cap - 1 (3 pages)" test "$(pages)" == 3
 rm -f "$D/H.in"; mkfifo "$D/H.in"
 psql -X -At -q -h "$D/sock" -p "$(port cc)" -U postgres -d postgres <"$D/H.in" >"$D/H.out" 2>&1 &
 exec {H}>"$D/H.in"
-echo "SELECT pg_advisory_lock($((G + 16)));" >&"$H"
+echo "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_COL_DELTA_RUN))));" >&"$H"
 echo '\echo @@held' >&"$H"
 wait_for "grep -q '@@held' '$D/H.out'" 30 || bail "the gate was not taken"
 
@@ -58,7 +58,7 @@ sql cc "UPDATE items SET v2 = repeat('w3_', 900) || id WHERE id = 301" \
 	"UPDATE items_h SET v2 = repeat('w3_', 900) || id WHERE id = 301" >/dev/null
 check "chain reached cap (4 pages)" test "$(pages)" == 4
 
-echo "SELECT pg_advisory_unlock($((G + 16)));" >&"$H"
+echo "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_COL_DELTA_RUN))));" >&"$H"
 wait "$W1" || bail "writer 1 failed: $(cat "$D/w1.out")"
 wait "$W2" || bail "writer 2 failed: $(cat "$D/w2.out")"
 exec {H}>&-

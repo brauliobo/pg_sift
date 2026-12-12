@@ -23,7 +23,7 @@ before=$(parts)
 rm -f "$D/H.in"; mkfifo "$D/H.in"
 psql -X -At -q -h "$D/sock" -p "$(port rr)" -U postgres -d postgres <"$D/H.in" >"$D/H.out" 2>&1 &
 exec {H}>"$D/H.in"
-echo "SELECT pg_advisory_lock($((G + 16)));" >&"$H"
+echo "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_COL_DELTA_RUN))));" >&"$H"
 echo '\echo @@held' >&"$H"
 wait_for "grep -q '@@held' '$D/H.out'" 30 || bail "the gate was not taken"
 sql rr "SET application_name = 'run_writer'" "SET sift.test_phase_gate = $G" "BEGIN" "UPDATE cd SET b = b || 'x' WHERE id IN (10, 2500, 5000)" "COMMIT" \
@@ -32,7 +32,7 @@ WRITER=$!
 check "the commit waits with its run encoded" wait_for "[[ \$(waiting) == 1 ]]" 60
 sql rr "INSERT INTO cd SELECT g, g, repeat('n', 40) FROM generate_series(6001, 12000) g" >/dev/null
 check "a part of another writer joined the partition meanwhile" test "$(parts)" -gt "$before"
-echo "SELECT pg_advisory_unlock($((G + 16)));" >&"$H"
+echo "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_COL_DELTA_RUN))));" >&"$H"
 wait "$WRITER"
 exec {H}>&-
 wait

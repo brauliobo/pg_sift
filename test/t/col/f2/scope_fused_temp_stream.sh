@@ -12,7 +12,7 @@ plan 7
 
 NROWS=${NROWS:-200000}
 G=7400
-NEXT=$((G + 23))
+NEXT=$((G + $(phase SIFT_F2_GATE_SCOPE_NEXT)))
 
 node_init fts 0 "autovacuum = off
 sift.async_maintenance = off

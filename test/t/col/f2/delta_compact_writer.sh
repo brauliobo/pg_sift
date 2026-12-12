@@ -45,7 +45,7 @@ parity() {
 
 writer_at() {
 	[[ $(sql race "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
-		WHERE a.application_name = 'delta_writer' AND l.locktype = 'advisory' AND NOT l.granted AND l.objid = $((G + $1))") == 1 ]]
+		WHERE a.application_name = 'delta_writer' AND l.locktype = 'advisory' AND NOT l.granted AND l.objid = $((G + $(phase "$1")))") == 1 ]]
 }
 
 run_race() {
@@ -53,9 +53,9 @@ run_race() {
 	[[ $version != *-legacy ]] || tails=0
 	writer_log="$(dir race)/writer.out"
 	fixture "$version" || bail "fixture $tag"
-	tap_tx_hold race gate "SELECT pg_advisory_lock($((G + 30)))"
+	tap_tx_hold race gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_CD_LOCATE))))"
 	if [[ $phase == flush ]]; then
-		tap_tx_hold race run "SELECT pg_advisory_lock($((G + 16)))"
+		tap_tx_hold race run "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_COL_DELTA_RUN))))"
 	fi
 	{
 		echo "SET application_name = 'delta_writer'; BEGIN ISOLATION LEVEL $isolation;"
@@ -71,11 +71,11 @@ run_race() {
 	} | sql race >"$writer_log" 2>&1 &
 	local writer=$!
 	if [[ $phase == flush ]]; then
-		wait_for 'writer_at 16' 20 || bail "flush batch $tag: $(cat "$writer_log")"
+		wait_for 'writer_at SIFT_F2_GATE_COL_DELTA_RUN' 20 || bail "flush batch $tag: $(cat "$writer_log")"
 		compact || bail "first replacement $tag"
 		tap_tx_release run
 	fi
-	wait_for 'writer_at 30' 20 || bail "writer gate $tag: $(cat "$writer_log")"
+	wait_for 'writer_at SIFT_F2_GATE_CD_LOCATE' 20 || bail "writer gate $tag: $(cat "$writer_log")"
 	check "$tag publishes a replacement while the writer waits" compact
 	tap_tx_release gate
 	wait "$writer" || bail "commit $tag: $(cat "$writer_log")"

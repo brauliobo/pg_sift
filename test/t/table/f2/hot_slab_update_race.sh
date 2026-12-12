@@ -37,14 +37,14 @@ echo "INSERT INTO m_tbl SELECT nextval('hot_seq'), g % 64, g, repeat('x', 40) FR
 pgbench -h "$(node_sock hsu)" -p "$(port hsu)" -U postgres -n -c 1 -j 1 -t 50 -f "$D/fill.sql" postgres >/dev/null 2>&1 || bail "fill failed"
 
 sess_open hsu gate
-sess_say gate "SELECT pg_advisory_lock($((G + 10))); \echo held"
+sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_MANIFEST)))); \echo held"
 wait_for "grep -q '^held$' '$D/gate.out'" 30 || bail "gate lock failed"
 
 (sql hsu "SET sift.test_phase_gate = $G" "SELECT sift.promote('m_tbl')" >"$D/prom.out" 2>&1; echo $? >"$D/prom.rc") &
 FPID=$!
 wait_for "[[ \$(sql hsu \"SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%sift.promote%' AND wait_event_type = 'Lock' AND wait_event = 'advisory'\") == 1 ]]" 30 || bail "flusher did not reach gate"
 
-sess_say gate "SELECT pg_advisory_unlock($((G + 10))); \echo released"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_MANIFEST)))); \echo released"
 wait_for "grep -q '^released$' '$D/gate.out'" 30 || bail "gate unlock failed"
 
 # Both a key-changing UPDATE (deferrable PK resolution) and a non-key UPDATE on rows in the active directory must succeed.

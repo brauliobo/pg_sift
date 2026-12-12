@@ -8,8 +8,8 @@
 
 ROWS=$(knob SIFT_TF_ROWS 20000 6000)
 GATE=7000
-PH_WRITE=8
-PH_MERGE=9
+PH_WRITE=SIFT_TEST_PHASE_SRUN_WRITE
+PH_MERGE=SIFT_TEST_PHASE_SRUN_MERGE
 node_init primary 2 "autovacuum = off
 sift.test_create_format1 = on"
 node_start primary || bail "primary start failed"
@@ -27,7 +27,7 @@ tmpfiles() { sql primary "SELECT count(*) FROM pg_ls_tmpdir()" | tail -1; }
 HOLDER=
 hold() { # PHASE
 	rm -f "$D/held"
-	{ echo "SELECT pg_advisory_lock($((GATE + $1)));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
+	{ echo "SELECT pg_advisory_lock($((GATE + $(phase "$1"))));"; echo "\\! touch '$D/held'"; echo "SELECT pg_sleep(600);"; } | sql primary >/dev/null 2>&1 &
 	HOLDER=$!
 	wait_for "[[ -e $D/held ]]" 60 || bail "the holder of the gate did not start"
 }
@@ -35,7 +35,7 @@ release() {
 	sql primary "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep(600)%' AND pid <> pg_backend_pid()" >/dev/null 2>&1
 	wait "$HOLDER" 2>/dev/null
 }
-waiting_at() { [[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $((GATE + $1))") -ge 1 ]]; }
+waiting_at() { [[ $(sql primary "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = $((GATE + $(phase "$1")))") -ge 1 ]]; }
 victim() { sql primary "SELECT pid FROM pg_stat_activity WHERE query LIKE '%UPDATE lt SET amount = amount + 1%' AND pid <> pg_backend_pid() AND state = 'active' LIMIT 1"; }
 want=$(digest lt)
 

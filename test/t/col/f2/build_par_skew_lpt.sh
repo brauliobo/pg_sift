@@ -47,7 +47,7 @@ files_q() {
 }
 
 sess_open lpt gate
-sess_say gate "SELECT pg_advisory_lock($((G + 13))); \\echo @@held"
+sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_SCOPE)))); \\echo @@held"
 wait_for "grep -q '@@held' '$D/gate.out'" 30 || bail "gate lock failed"
 
 sess_open lpt par
@@ -59,7 +59,7 @@ sess_say par "SET application_name = 'lpt_par'; $SETUP SET sift.test_phase_gate 
 wait_for "[[ \$(sql lpt \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'lpt_par' AND backend_type = 'client backend' AND wait_event = 'advisory'\") -ge 1 ]]" 120 ||
 	bail "parallel build did not reach the scope gate"
 AT_GATE=$(sql lpt "$(files_q)")
-sess_say gate "SELECT pg_advisory_unlock($((G + 13)));"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_SCOPE))));"
 sess_close gate
 wait_for "grep -qx par_done '$D/par.out'" 120 || bail "parallel build did not finish"
 STATS=$(sed -n 's/^STATS://p' "$D/par.out" | tail -n 1)

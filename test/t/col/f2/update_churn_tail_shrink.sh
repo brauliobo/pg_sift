@@ -178,7 +178,7 @@ snapshot_matches() {
 	grep -qF 'Bitmap Index Scan on events_col' "$D/snapshot.out" && grep -qxF 'snapshot_diff|8192|1|0' "$D/snapshot.out"
 }
 check "the held snapshot reads every row through events_col after the cut" snapshot_matches
-tap_tx_hold churn truncate_gate "SELECT pg_advisory_lock(43026)"
+tap_tx_hold churn truncate_gate "SELECT pg_advisory_lock($((43000 + $(phase SIFT_F2_GATE_TRUNCATE))))"
 sess_say snapshot "COMMIT;"
 sess_close snapshot || bail "snapshot release failed"
 

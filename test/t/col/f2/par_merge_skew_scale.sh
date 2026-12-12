@@ -372,7 +372,7 @@ sql pms "DROP INDEX facts_cic_p" >/dev/null || bail "drop facts_cic_p failed"
 # ============================================================================
 G=5900
 sess_open pms gate
-sess_say gate "SELECT pg_advisory_lock($((G + 2))); \\echo @@held"
+sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN)))); \\echo @@held"
 wait_for "grep -q '@@held' '$D/gate.out'" 30 || bail "cancel gate lock failed"
 
 (psql_fresh <<-SQL >"$D/cancel.out" 2>&1
@@ -392,13 +392,13 @@ SQL
 cancel_bg=$!
 
 wait_for "[[ \$(sql pms \"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'pms_cancel' AND wait_event_type = 'Lock' AND wait_event = 'advisory'\") -ge 1 ]]" 30 || {
-	sess_say gate "SELECT pg_advisory_unlock($((G + 2)));"
+	sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN))));"
 	sess_close gate
 	bail "parallel cancel build did not reach SIFT_F2_GATE_BUILD_SCAN"
 }
 
 cancel_sent=$(sql pms "SELECT count(*) FILTER (WHERE pg_cancel_backend(pid)) FROM pg_stat_activity WHERE application_name = 'pms_cancel' AND backend_type = 'client backend'")
-sess_say gate "SELECT pg_advisory_unlock($((G + 2)));"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN))));"
 sess_close gate
 
 cancel_rc=0

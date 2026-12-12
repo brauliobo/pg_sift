@@ -40,7 +40,7 @@ wait_for "grep -qx pinned '$D/snapshot.out'" 10 || bail "snapshot was not pinned
 
 G=6700
 sess_open cic gate
-sess_say gate "SELECT pg_advisory_lock($((G + 2))); SELECT 'held';"
+sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN)))); SELECT 'held';"
 wait_for "grep -qx held '$D/gate.out'" 30 || bail "scope build gate was not held"
 
 start_lsn=$(sql cic "SELECT pg_current_wal_insert_lsn()")
@@ -63,7 +63,7 @@ sql cic "SET lock_timeout = '2s'" "INSERT INTO facts VALUES (32769, 1, '2025-08-
 sql cic "SET lock_timeout = '2s'" "INSERT INTO pairs (member, tenant) VALUES (2, 1)" >"$D/pairs-writer.out" 2>&1 & pair_writer=$! # timeout-ok: the gated build uses an established journal and must allow pair writes.
 check "CIC allows fact writes within lock_timeout" wait "$fact_writer"
 check "CIC allows pair writes within lock_timeout" wait "$pair_writer"
-sess_say gate "SELECT pg_advisory_unlock($((G + 2)));"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN))));"
 sess_close gate
 
 old_snapshot_wait() {

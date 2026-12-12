@@ -33,7 +33,7 @@ SPEC="USING sift_col (grp, id, metric, label) WITH (key_order = 'grp')"
 SETUP="SET maintenance_work_mem = '16MB'; SET max_parallel_maintenance_workers = 4;"
 
 sess_open pch gate
-sess_say gate "SELECT pg_advisory_lock($((G + 2))); \\echo @@held"
+sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN)))); \\echo @@held"
 wait_for "grep -q '@@held' '$D/gate.out'" 30 || bail "gate lock failed"
 
 sess_open pch build
@@ -48,7 +48,7 @@ killed=$(sql pch "SELECT count(*) FILTER (WHERE pg_terminate_backend(pid)) FROM 
 	WHERE application_name = 'pch_build' AND backend_type = 'parallel worker' AND wait_event = 'advisory' LIMIT 1) w")
 wait_for "grep -q build_done '$D/build.out'" 30 || bail "the leader did not stop"
 elapsed_ms=$((($(date +%s%N) - t0) / 1000000))
-sess_say gate "SELECT pg_advisory_unlock($((G + 2)));"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_TEST_PHASE_COL_BUILD_SCAN))));"
 sess_close gate
 sess_close build
 msg=$(grep -m1 'ERROR' "$D/build.out" || true)

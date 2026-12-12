@@ -50,14 +50,14 @@ check "the scan of the standby is parallel" grep -q 'Workers Planned' <<<"$out"
 
 D=$(dir "$s")
 sess_open "$s" gate
-sess_say gate "SELECT pg_advisory_lock($((G + 21))); \\echo held"
+sess_say gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_SLAB_REREAD)))); \\echo held"
 wait_for "grep -q '^held\$' '$D/gate.out'" 30 || bail "gate lock failed"
 (sql "$s" "${par[@]}" "SET sift.test_phase_gate = $G" "$Q" >"$D/scan.out" 2>&1; echo $? >"$D/scan.rc") &
 SPID=$!
 wait_for "[[ \$(sql $s \"SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'parallel worker' AND wait_event = 'advisory'\") -ge 1 ]]" 30 || bail "no worker reached the gate"
 batches 100 399 1000 || bail "append failed"
 check "the standby replays the appends while the workers wait" catchup "$p" "$s"
-sess_say gate "SELECT pg_advisory_unlock($((G + 21))); \\echo released"
+sess_say gate "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_SLAB_REREAD)))); \\echo released"
 wait_for "grep -q '^released\$' '$D/gate.out'" 30 || bail "gate unlock failed"
 wait "$SPID" || true
 sess_close gate

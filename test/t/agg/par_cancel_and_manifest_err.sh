@@ -206,7 +206,7 @@ sql pcm \
 
 # Phase A: release all four faulting flushes together at SIFT_F2_GATE_MANIFEST (10).
 batch_gate=77110
-tap_tx_hold pcm batch_start "SELECT pg_advisory_lock($((batch_gate + 10)))"
+tap_tx_hold pcm batch_start "SELECT pg_advisory_lock($((batch_gate + $(phase SIFT_F2_GATE_MANIFEST))))"
 batch_pids=()
 for w in 0 1 2 3; do
 	(

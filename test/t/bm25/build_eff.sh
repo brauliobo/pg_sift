@@ -38,7 +38,7 @@ table_plain=$(sql be "SELECT pg_stat_reset()" "SET temp_file_limit = '0'" "CREAT
 sql be "DROP INDEX items_plain" >/dev/null || bail "drop failed"
 
 sess_open be guards
-sess_say guards "SELECT pg_advisory_lock($((gate + 55))); \\echo attr_locked"
+sess_say guards "SELECT pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_ATTR_SOURCE)))); \\echo attr_locked"
 wait_for "grep -q '^attr_locked$' $(dir be)/guards.out" 10 || bail "attribute guard failed"
 attr_timeout="SET lock_timeout = '2s'" # timeout-ok: the guard holds the attribute lookup lock until the build returns
 for rel in docs items; do
@@ -57,7 +57,7 @@ for rel in docs items; do
 	diag "$rel plain build: $baseline table buffer accesses"
 	check "$rel INCLUDE adds at most four table buffer accesses" test "$blocks" -le "$((baseline + 4))"
 done
-sess_say guards "SELECT pg_advisory_unlock($((gate + 55)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_ATTR_SOURCE))));"
 
 fields=$(sql be "SET sift.test_range_bytes = 4096" "SET sift.test_run_docs = 4096" "SET sift.test_range_pieces = 0" \
 	"CREATE INDEX docs_fields ON docs USING sift (sift.sections(title, body)) INCLUDE (grp) WITH (fields = 'title,body', prefix_index = 3)" \
@@ -307,7 +307,7 @@ check "sift_table unique BM25 builds in parallel with no temporary files" test "
 sql be "INSERT INTO docs VALUES (0, 'ordered', 'item token2', -1)" >/dev/null 2>&1 &&
 	bail "the unique index accepted a duplicate"
 sql be "DROP INDEX docs_unique" "INSERT INTO docs VALUES (0, 'ordered', 'item token2', -1)" >/dev/null || bail "duplicate fixture failed"
-sess_say guards "SELECT pg_advisory_lock($((gate + 53))); \echo write_locked"
+sess_say guards "SELECT pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_WRITE)))); \echo write_locked"
 wait_for "grep -q '^write_locked$' $(dir be)/guards.out" 10 || bail "write guard failed"
 sess_open be unique
 sess_say unique "SET sift.test_phase_gate = $gate; SET sift.test_par_workers = 0; SET maintenance_work_mem = '2MB'; CREATE UNIQUE INDEX docs_duplicate ON docs USING sift (body); \echo unique_state :SQLSTATE"
@@ -318,10 +318,10 @@ check "the duplicate build launched workers and aborted before writing any segme
 	bash -c 'grep -Eq "^unique_workers [1-9][0-9]*$" "$1" && [[ $2 == t ]]' _ "$(dir be)/unique.out" \
 	"$(sql be "SELECT to_regclass('docs_duplicate') IS NULL")"
 sess_close unique
-sess_say guards "SELECT pg_advisory_unlock($((gate + 53)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_WRITE))));"
 sql be "DELETE FROM docs WHERE id = 0" >/dev/null || bail "duplicate fixture cleanup failed"
 
-sess_say guards "SELECT pg_advisory_lock($((gate + 57))), pg_advisory_lock($((gate + 58))); \echo merge_locked"
+sess_say guards "SELECT pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_MERGE_PROGRESS)))), pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_MERGE_DONE)))); \echo merge_locked"
 wait_for "grep -q '^merge_locked$' $(dir be)/guards.out" 10 || bail "merge guard failed"
 sess_open be shrink
 sess_say shrink "SET sift.test_phase_gate = $gate; SET max_parallel_maintenance_workers = 0; SET sift.test_run_docs = 1300; SET sift.test_merge_fanin = 2; CREATE INDEX fitting_shrink ON fitting USING sift (body); \echo shrink_state :SQLSTATE"
@@ -330,17 +330,17 @@ wait_for '[[ $(sql be "$merging AND tuples_done = 1024") == 1024\|* ]]' 10 || ba
 IFS='|' read -r done total <<<"$(sql be "$merging")"
 diag "early merge progress: $done/$total"
 check "shrinking runs reports its first batch within five percent" test "$((done * 20))" -le "$total"
-sess_say guards "SELECT pg_advisory_unlock($((gate + 57)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_MERGE_PROGRESS))));"
 wait_for '[[ -n $(sql be "$merging AND tuples_done = tuples_total AND tuples_total > 0") ]]' 10 || bail "run shrinking did not report completion"
 out=$(sql be "$merging")
 diag "final merge progress: $out"
 check "subsequent merge passes finish against the initial total" test "$out" = "$total|$total"
-sess_say guards "SELECT pg_advisory_unlock($((gate + 58)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_MERGE_DONE))));"
 wait_for "grep -q '^shrink_state 00000$' $(dir be)/shrink.out" 10 || bail "run shrinking failed"
 sess_close shrink
 sql be "DROP INDEX fitting_shrink" >/dev/null || bail "drop failed"
 
-sess_say guards "SELECT pg_advisory_lock($((gate + 56))); \echo fst_locked"
+sess_say guards "SELECT pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_FST_PROGRESS)))); \echo fst_locked"
 wait_for "grep -q '^fst_locked$' $(dir be)/guards.out" 10 || bail "FST guard failed"
 sess_open be fst
 sess_say fst "SET application_name = 'build_fst_abort'; SET sift.test_phase_gate = $gate; SET sift.test_run_docs = 4096; SET sift.test_range_bytes = 4096; CREATE INDEX docs_fst_abort ON docs USING sift (body); \echo fst_state :SQLSTATE"
@@ -352,23 +352,23 @@ check "FST worker cancellation cleans up the aborted index and its temporary fil
 	bash -c 'grep -qx "fst_state 57014" "$1" && [[ $2 == t ]]' _ "$(dir be)/fst.out" \
 	"$(sql be "SELECT to_regclass('docs_fst_abort') IS NULL AND NOT EXISTS (SELECT 1 FROM pg_ls_dir('base/pgsql_tmp', true, false))")"
 sess_close fst
-sess_say guards "SELECT pg_advisory_unlock($((gate + 56)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_FST_PROGRESS))));"
 
-sess_say guards "SELECT pg_advisory_lock($((gate + 50))), pg_advisory_lock($((gate + 59))), pg_advisory_lock($((gate + 54))); \\echo progress_locked"
+sess_say guards "SELECT pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_SCAN)))), pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_SCAN_DONE)))), pg_advisory_lock($((gate + $(phase SIFT_TEST_PHASE_BM25_WRITE_PROGRESS)))); \\echo progress_locked"
 wait_for "grep -q '^progress_locked$' $(dir be)/guards.out" 10 || bail "progress guard failed"
 sess_open be builder
 sess_say builder "SET sift.test_phase_gate = $gate; CREATE INDEX CONCURRENTLY docs_cic ON docs USING sift (body) INCLUDE (grp); \\echo built :SQLSTATE"
 scan="SELECT pid, tuples_done FROM pg_stat_progress_create_index WHERE relid = 'docs'::regclass AND phase LIKE '%scanning table'"
 workers_done="SELECT count(*) FROM pg_stat_activity w JOIN ($scan) p ON p.pid = w.leader_pid WHERE w.wait_event = 'ParallelCreateIndexScan'"
 wait_for '[[ $(sql be "$workers_done") == 2 ]]' 10 || bail "workers did not finish the scan while the leader was gated"
-sess_say guards "SELECT pg_advisory_unlock($((gate + 50)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_SCAN))));"
 scan_done="SELECT p.tuples_done FROM ($scan) p JOIN pg_locks l USING (pid)
-	WHERE l.locktype = 'advisory' AND l.classid = 0 AND l.objid = $((gate + 59)) AND l.objsubid = 1 AND NOT l.granted"
+	WHERE l.locktype = 'advisory' AND l.classid = 0 AND l.objid = $((gate + $(phase SIFT_TEST_PHASE_BM25_SCAN_DONE))) AND l.objsubid = 1 AND NOT l.granted"
 wait_for '[[ -n $(sql be "$scan_done") ]]' 10 || bail "scan progress did not reach the gate"
 out=$(sql be "$scan_done")
 diag "final scan progress: $out / $rows"
 check "the leader reports every document scanned by the workers" test "$out" = "$rows"
-sess_say guards "SELECT pg_advisory_unlock($((gate + 59)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_SCAN_DONE))));"
 progress="SELECT tuples_done, tuples_total, blocks_total > 0 AND blocks_done <= blocks_total FROM pg_stat_progress_create_index WHERE command = 'CREATE INDEX CONCURRENTLY' AND phase LIKE '%writing segments' AND tuples_done BETWEEN 1 AND tuples_total - 1"
 wait_for "[[ -n \$(sql be \"$progress\") ]]" 10 || bail "write progress did not reach the gate"
 out=$(sql be "$progress")
@@ -381,7 +381,7 @@ sql be "$writer_timeout" "INSERT INTO docs VALUES ($((rows + 1)), 'ordered', 'it
 sess_open be blocker
 sess_say blocker "BEGIN; LOCK TABLE docs IN ROW EXCLUSIVE MODE; \echo writer_locked"
 wait_for "grep -q '^writer_locked$' $(dir be)/blocker.out" 10 || bail "writer guard failed"
-sess_say guards "SELECT pg_advisory_unlock($((gate + 54)));"
+sess_say guards "SELECT pg_advisory_unlock($((gate + $(phase SIFT_TEST_PHASE_BM25_WRITE_PROGRESS))));"
 ready="SELECT indisready AND NOT indisvalid FROM pg_index WHERE indexrelid = 'docs_cic'::regclass"
 wait_for '[[ $(sql be "$ready") == t ]]' 10 || bail "CIC index did not become ready"
 sql be "$writer_timeout" "INSERT INTO docs VALUES ($((rows + 2)), 'ordered', 'item', -1)" \

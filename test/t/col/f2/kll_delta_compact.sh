@@ -19,7 +19,7 @@ sql kll 'CREATE EXTENSION pg_sift_test CASCADE' 'CREATE TABLE sample (id int, v 
 delta_pages() { sql kll "SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('sample_col') WHERE what = 'col_delta'"; }
 check "the source part has a column delta" test "$(delta_pages)" -gt 0
 
-tap_tx_hold kll gate "SELECT pg_advisory_lock($((G + 42)))"
+tap_tx_hold kll gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_KLL_VIEW))))"
 reader_log="$(dir kll)/reader.out"
 query="SELECT sift.approx_percentile('sample', 'v', 1)"
 sql kll "SET sift.test_phase_gate = $G" '\set VERBOSITY verbose' "$query" >"$reader_log" 2>&1 &

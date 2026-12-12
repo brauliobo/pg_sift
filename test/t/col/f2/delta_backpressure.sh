@@ -126,7 +126,7 @@ delete_queued() { sql fold "SELECT count(*) FROM sift_internal.maint_queue() WHE
 pending() { sql fold "SELECT sift._test_f2_pending('budget_idx', 1, NULL)"; }
 sql fold "DELETE FROM budget_rows WHERE id = 7999" >/dev/null || bail "create a dead heap tuple for bulk delete"
 sql fold "SET sift.async_maintenance = on" "SELECT sift._test_maint_enqueue('budget_idx', 2)" >/dev/null || bail "queue a fold before bulk delete"
-tap_tx_hold fold bulk_settled 'SELECT pg_advisory_lock(8228)'
+tap_tx_hold fold bulk_settled "SELECT pg_advisory_lock($((8200 + $(phase SIFT_F2_GATE_VACUUM_BULK_SETTLED))))"
 sess_open fold bulk_vacuum
 sess_say bulk_vacuum 'SET sift.test_phase_gate = 8200; VACUUM (PARALLEL 0, INDEX_CLEANUP ON, TRUNCATE FALSE) budget_rows; \echo bulk-vacuum-finished'
 tap_tx_wait_blocked fold || bail "vacuum did not finish bulk delete"
@@ -140,7 +140,7 @@ sess_close bulk_vacuum
 check "cleanup settles the concurrent delete after the bulk pass" test "$(pending)" = 'recs=0 pages=0'
 
 sql fold "SET sift.async_maintenance = on" "SELECT sift._test_maint_enqueue('budget_idx', 2)" >/dev/null || bail "queue a fold before vacuum"
-tap_tx_hold fold vacuum_checked 'SELECT pg_advisory_lock(8264)'
+tap_tx_hold fold vacuum_checked "SELECT pg_advisory_lock($((8200 + $(phase SIFT_F2_GATE_VACUUM_COMPACTED))))"
 sess_open fold vacuum
 sess_say vacuum 'SET sift.test_phase_gate = 8200; VACUUM (TRUNCATE FALSE) budget_rows; \echo vacuum-finished'
 tap_tx_wait_blocked fold || bail "vacuum did not finish checking the partitions"

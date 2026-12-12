@@ -17,7 +17,7 @@ check "the slab has one hot partition" test "$(sql hf "SELECT sift._test_f2_l0_h
 before=$(sql hf "SELECT manifest_version FROM sift._test_f2_meta('t_col')")
 work=$(dir hf)
 gate=9100
-tap_tx_hold hf prepare "SELECT pg_advisory_lock($((gate + 27)))"
+tap_tx_hold hf prepare "SELECT pg_advisory_lock($((gate + $(phase SIFT_F2_GATE_HOT_FLUSH_PREPARE))))"
 PGAPPNAME=budgeted_flusher sql hf "SET sift.test_phase_gate = $gate" \
 	"SELECT busy, step_bytes, wal_bytes FROM budgeted_step('t_col', 1, 1 << 20)" >"$work/flush.out" 2>&1 &
 flusher=$!
@@ -63,7 +63,7 @@ check "a quiet budgeted flush under DSM miss writes all rows cleanly" test "$(sq
 	"SELECT NOT bool_or(has_slab) AND sum(total_rows) = 200 AND NOT EXISTS (SELECT FROM sift.check('t_nodsm_col', true))
 	 FROM sift._test_f2_partitions('t_nodsm_col')")" = $'t\nt'
 before=$(sql hf "SELECT manifest_version FROM sift._test_f2_meta('t_dsm_col')")
-tap_tx_hold hf prepare "SELECT pg_advisory_lock($((gate + 27)))"
+tap_tx_hold hf prepare "SELECT pg_advisory_lock($((gate + $(phase SIFT_F2_GATE_HOT_FLUSH_PREPARE))))"
 PGAPPNAME=budgeted_flusher sql hf "SET sift.test_dsm_fail = 'sift_l0_gc'" "SET sift.test_phase_gate = $gate" \
 	"SELECT busy, step_bytes, wal_bytes FROM budgeted_step('t_dsm_col', 1, 1 << 20)" >"$work/dsm_flush.out" 2>&1 &
 flusher=$!

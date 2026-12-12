@@ -54,8 +54,8 @@ configure() { # KIND on|off
 	fi
 }
 # the advisory lock the worker of each kind waits for at its gate, and the condition of pg_locks that finds it
-LOCK_col="pg_advisory_lock(20983, 12)" LOCK_col_f2="pg_advisory_lock(7015)" LOCK_bm25="pg_advisory_lock(20983, 17)"
-GATE_col="classid = 20983 AND objid = 12 AND objsubid = 2" GATE_col_f2="classid = 0 AND objid = 7015 AND objsubid = 1" GATE_bm25="classid = 20983 AND objid = 17 AND objsubid = 2"
+LOCK_col="pg_advisory_lock(20983, 12)" LOCK_col_f2="pg_advisory_lock($((7000 + $(phase SIFT_F2_GATE_SLAB_FLUSH))))" LOCK_bm25="pg_advisory_lock(20983, 17)"
+GATE_col="classid = 20983 AND objid = 12 AND objsubid = 2" GATE_col_f2="classid = 0 AND objid = $((7000 + $(phase SIFT_F2_GATE_SLAB_FLUSH))) AND objsubid = 1" GATE_bm25="classid = 20983 AND objid = 17 AND objsubid = 2"
 waiting() { [[ $(sql wk "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND $1 AND NOT granted") -ge 1 ]]; }
 worker_pid() { sql wk "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND $1 AND NOT granted LIMIT 1"; }
 answers() { # KIND: the answers through the index and without it, equal

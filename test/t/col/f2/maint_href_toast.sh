@@ -6,9 +6,9 @@
 
 plan 36
 gate=77100
-slab_gate=$((gate + 41))
-vacuum_gate=$((gate + 28))
-quarantine_gate=$((gate + 40))
+slab_gate=$((gate + $(phase SIFT_TEST_PHASE_MAINT_SLAB_SNAPSHOT)))
+vacuum_gate=$((gate + $(phase SIFT_F2_GATE_VACUUM_BULK_SETTLED)))
+quarantine_gate=$((gate + $(phase SIFT_TEST_PHASE_QUARANTINE_NO_SNAPSHOT)))
 fixture() {
 	sql "$node" >/dev/null <<'SQL'
 CREATE EXTENSION pg_sift;

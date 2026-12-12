@@ -23,7 +23,7 @@ checked() { out=$(sql fo "SELECT count(*) FROM sift.check('t_col'::regclass)" 2>
 rm -f "$D/H.in"; mkfifo "$D/H.in"
 psql -X -At -q -h "$D/sock" -p "$(port fo)" -U postgres -d postgres <"$D/H.in" >"$D/H.out" 2>&1 &
 exec {H}>"$D/H.in"
-echo "SELECT pg_advisory_lock($((G + 10)));" >&"$H"
+echo "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_MANIFEST))));" >&"$H"
 echo '\echo @@held' >&"$H"
 wait_for "grep -q '@@held' '$D/H.out'" 30 || bail "the gate was not taken"
 sql fo "SET application_name = 'gated'" "SET sift.test_phase_gate = $G" "INSERT INTO t SELECT g, g FROM generate_series(6001, 12000) g" >"$D/gated.out" 2>&1 &
@@ -31,7 +31,7 @@ GATED=$!
 wait_for "[[ \$(waiting) == 1 ]]" 60 || bail "the gated flush did not wait at the commit of its manifest"
 out=$(sql fo "SET lock_timeout = '300ms'" "INSERT INTO t SELECT g, g FROM generate_series(12001, 18000) g" 2>&1) # timeout-ok: the gated flush holds the lock of the partition until the gate opens, so the wait can only end by the timeout
 check "the other flush fails waiting for the lock of the partition" grep -q 'lock timeout' <<<"$out"
-echo "SELECT pg_advisory_unlock($((G + 10)));" >&"$H"
+echo "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_MANIFEST))));" >&"$H"
 wait "$GATED"
 check "the gated flush commits" test $? == 0
 exec {H}>&-

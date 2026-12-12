@@ -26,7 +26,7 @@ SQL
 delta_pages() { sql scope "SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('sample_col') WHERE what = 'col_delta'"; }
 check "the source part has a column delta" test "$(delta_pages)" -gt 0
 
-tap_tx_hold scope gate "SELECT pg_advisory_lock($((G + 43)))"
+tap_tx_hold scope gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_SCOPE_DELTAS))))"
 reader_log="$(dir scope)/reader.out"
 sql scope "SET sift.test_phase_gate = $G" 'SET sift.agg_force = on' '\set VERBOSITY verbose' \
 	"SELECT count(*) FROM sample WHERE sift.in_scope('sample_col', 'grp', member, 1::bigint)

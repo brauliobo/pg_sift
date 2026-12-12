@@ -24,7 +24,7 @@ sift.test_create_format1 = off"
 node_start cl || bail "start failed"
 D=$(dir cl)
 FG=7101			# the advisory lock the expression of the btree and GIN indexes waits for in the build
-SG=7200			# sift.test_phase_gate of the build of sift_col: the phase gates are SG + the phase (2 scan, 3 write, 4 tail, 5 fill, 6 the journal of a relation of pairs that has none, while the build holds what it holds to make it)
+SG=7200			# sift.test_phase_gate of the build of sift_col: the phase gates are SG + the ID of a phase in src/core/test_phase.h (SIFT_TEST_PHASE_COL_JOURNAL: the journal of a relation of pairs that has none, while the build holds what it holds to make it)
 STRONG="'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'"
 sql cl "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE FUNCTION gate_i(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS \$\$ BEGIN IF current_setting('application_name') = 'build' THEN PERFORM pg_advisory_lock($FG); PERFORM pg_advisory_unlock($FG); END IF; RETURN \$1; END \$\$" \
@@ -117,10 +117,10 @@ run_kind() {
 	local phases=("$@")
 	[[ $mode == reindex ]] && stmt="REINDEX INDEX CONCURRENTLY $idx" || stmt=$create
 	[[ $mode == reindex ]] && { sql cl "$create" >/dev/null || bail "$kind: setup failed"; }
-	for ph in "${phases[@]}"; do gate_hold "$([[ $gate == fn ]] && echo $FG || echo $((SG + ph)))"; done
+	for ph in "${phases[@]}"; do gate_hold "$([[ $gate == fn ]] && echo $FG || echo $((SG + $(phase "$ph"))))"; done
 	build_bg "$gate" "$stmt"
 	for ph in "${phases[@]}"; do
-		key=$([[ $gate == fn ]] && echo $FG || echo $((SG + ph)))
+		key=$([[ $gate == fn ]] && echo $FG || echo $((SG + $(phase "$ph"))))
 		wait_for "at_gate $key" 120 || bail "$kind: the build did not reach phase $ph ($(sql cl "SELECT wait_event_type, wait_event, state FROM pg_stat_activity WHERE application_name = 'build'") $(head -n 3 "$D/build.out"))"
 		BPID=$(build_pid)
 		check "$kind phase $ph: the build holds nothing stronger than ShareUpdateExclusiveLock on the tables ($(held_modes))" test -z "$(strong_held)"
@@ -158,7 +158,7 @@ run_kind() {
 # kill_kind KIND INDEX CREATE-SQL GATE HOW(terminate|cancel) PHASE: the build is killed in a phase; the INVALID index is dropped by a plain DROP INDEX CONCURRENTLY IF EXISTS
 kill_kind() {
 	local kind=$1 idx=$2 create=$3 gate=$4 how=$5 ph=$6 key
-	key=$([[ $gate == fn ]] && echo $FG || echo $((SG + ph)))
+	key=$([[ $gate == fn ]] && echo $FG || echo $((SG + $(phase "$ph"))))
 	gate_hold "$key"
 	build_bg "$gate" "$create"
 	wait_for "at_gate $key" 120 || bail "$kind: the build did not reach phase $ph"
@@ -182,7 +182,7 @@ kill_kind() {
 # open_writer KIND INDEX CREATE-SQL GATE: a writer of both tables stays open from the first phase; the build waits for it where it waits for writers, asks for no lock, and the new writers complete
 open_writer() {
 	local kind=$1 idx=$2 create=$3 gate=$4 ph=$5 key
-	key=$([[ $gate == fn ]] && echo $FG || echo $((SG + ph)))
+	key=$([[ $gate == fn ]] && echo $FG || echo $((SG + $(phase "$ph"))))
 	gate_hold "$key"
 	build_bg "$gate" "$create"
 	wait_for "at_gate $key" 120 || bail "$kind: the build did not reach phase $ph"
@@ -212,23 +212,23 @@ for kind in $KINDS; do
 	PT=pairs
 	case $kind in
 		btree)
-			C="CREATE INDEX CONCURRENTLY k_ix ON t (gate_i(v))" ; G=fn ; P=(1) ;;
+			C="CREATE INDEX CONCURRENTLY k_ix ON t (gate_i(v))" ; G=fn ; P=(expression) ;;
 		gin)
-			C="CREATE INDEX CONCURRENTLY k_ix ON t USING gin (gate_a(a))" ; G=fn ; P=(1) ;;
+			C="CREATE INDEX CONCURRENTLY k_ix ON t USING gin (gate_a(a))" ; G=fn ; P=(expression) ;;
 		sift_plain)
-			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v) WITH (track_changes = 'off')" ; G=sift ; P=(2 3 4) ;;
+			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v) WITH (track_changes = 'off')" ; G=sift ; P=(SIFT_TEST_PHASE_COL_BUILD_SCAN SIFT_TEST_PHASE_COL_BUILD_WRITE SIFT_TEST_PHASE_COL_TAIL) ;;
 		sift_track)
-			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v)" ; G=sift ; P=(2 3 4) ;;
+			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v)" ; G=sift ; P=(SIFT_TEST_PHASE_COL_BUILD_SCAN SIFT_TEST_PHASE_COL_BUILD_WRITE SIFT_TEST_PHASE_COL_TAIL) ;;
 		sift_scope)
-			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v) WITH (scope = 'tenant: m -> pairs(m, t) max_multiplicity(8)')" ; G=sift ; P=(2 3 4 5) ;;
+			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v) WITH (scope = 'tenant: m -> pairs(m, t) max_multiplicity(8)')" ; G=sift ; P=(SIFT_TEST_PHASE_COL_BUILD_SCAN SIFT_TEST_PHASE_COL_BUILD_WRITE SIFT_TEST_PHASE_COL_TAIL SIFT_TEST_PHASE_COL_FILL) ;;
 		sift_scope_new_journal)
-			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v) WITH (scope = 'tenant: m -> pairs2(m, t) max_multiplicity(8)')" ; G=sift ; P=(2 3 4 6 5) ; PT=pairs2 ;;
+			C="CREATE INDEX CONCURRENTLY k_ix ON t USING sift_col (id, m, d, v) WITH (scope = 'tenant: m -> pairs2(m, t) max_multiplicity(8)')" ; G=sift ; P=(SIFT_TEST_PHASE_COL_BUILD_SCAN SIFT_TEST_PHASE_COL_BUILD_WRITE SIFT_TEST_PHASE_COL_TAIL SIFT_TEST_PHASE_COL_JOURNAL SIFT_TEST_PHASE_COL_FILL) ; PT=pairs2 ;;
 		reindex_btree)
-			C="CREATE INDEX k_ix ON t (gate_i(v))" ; G=fn ; P=(1) ;;
+			C="CREATE INDEX k_ix ON t (gate_i(v))" ; G=fn ; P=(expression) ;;
 		reindex_gin)
-			C="CREATE INDEX k_ix ON t USING gin (gate_a(a))" ; G=fn ; P=(1) ;;
+			C="CREATE INDEX k_ix ON t USING gin (gate_a(a))" ; G=fn ; P=(expression) ;;
 		reindex_sift_scope)
-			C="CREATE INDEX k_ix ON t USING sift_col (id, m, d, v) WITH (scope = 'tenant: m -> pairs(m, t) max_multiplicity(8)')" ; G=sift ; P=(2 3 4 5) ;;
+			C="CREATE INDEX k_ix ON t USING sift_col (id, m, d, v) WITH (scope = 'tenant: m -> pairs(m, t) max_multiplicity(8)')" ; G=sift ; P=(SIFT_TEST_PHASE_COL_BUILD_SCAN SIFT_TEST_PHASE_COL_BUILD_WRITE SIFT_TEST_PHASE_COL_TAIL SIFT_TEST_PHASE_COL_FILL) ;;
 		*) bail "unknown kind $kind" ;;
 	esac
 	if [[ $kind == reindex_* ]]; then

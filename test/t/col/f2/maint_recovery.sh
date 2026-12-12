@@ -46,7 +46,7 @@ sql retry "SET sift.async_maintenance = on" "DELETE FROM quiet_rows WHERE id = 1
 check "a committed quiet delete keeps a queued P0 request" test "$(queued retry quiet_idx)" = 1
 
 check "a short pending chain starts behind the slab" test "$(pending slab_idx)" = 'recs=64 pages=1'
-tap_tx_hold retry hot_flush_gate 'SELECT pg_advisory_lock(8127)'
+tap_tx_hold retry hot_flush_gate "SELECT pg_advisory_lock($((8100 + $(phase SIFT_F2_GATE_HOT_FLUSH_PREPARE))))"
 sql retry "SET sift.async_maintenance = on" "SELECT sift._test_f2_maint_enqueue_part('slab_idx', 1, part_id, key_lo) FROM sift._test_f2_partitions('slab_idx') WHERE part_id = 1" >/dev/null || bail "queue the slab flush"
 sess_say legacy 'SELECT sift._test_worker_slots(0); \echo legacy-released'
 wait_for "grep -qx legacy-released '$D/legacy.out'" 10 || bail "release Sift worker slots"
@@ -121,14 +121,14 @@ SQL
 	wait_for "grep -qx late-prepared '$D/deleting.out'" 10 || bail "prepare a delete across the shortage"
 
 	if [[ -n $preload ]]; then
-		tap_tx_hold "$node" manifest_gate 'SELECT pg_advisory_lock(8310)'
+		tap_tx_hold "$node" manifest_gate "SELECT pg_advisory_lock($((8300 + $(phase SIFT_F2_GATE_MANIFEST))))"
 	fi
 	for holder in "${holders[@]}"; do
 		[[ $(sql "$node" "SELECT pg_terminate_backend($holder, 5000)") == t ]] || bail "release the PostgreSQL worker slot"
 done
 	if [[ -n $preload ]]; then
 		check "the preloaded launcher dispatches retained work with no SQL wake" \
-			wait_for "grep -q 'still waiting for .* on advisory lock .*8310,1]' '$D/postgres.log'" 30
+			wait_for "grep -q 'still waiting for .* on advisory lock .*$((8300 + $(phase SIFT_F2_GATE_MANIFEST))),1]' '$D/postgres.log'" 30
 		tap_tx_release manifest_gate
 
 		late_waiting() {
@@ -194,13 +194,13 @@ INSERT INTO next_rows SELECT g FROM generate_series(1, 4096) g;
 CREATE INDEX next_idx ON next_rows USING sift_col (id) WITH (track_changes = 'id');
 SQL
 	D=$(dir "$handoff")
-	tap_tx_hold "$handoff" first_gate 'SELECT pg_advisory_lock(8410)'
+	tap_tx_hold "$handoff" first_gate "SELECT pg_advisory_lock($((8400 + $(phase SIFT_F2_GATE_MANIFEST))))"
 	sess_open "$handoff" successor_gate
 	sess_say successor_gate '\connect successor'
-	sess_say successor_gate 'SELECT pg_advisory_lock(8410); \echo successor-held'
+	sess_say successor_gate "SELECT pg_advisory_lock($((8400 + $(phase SIFT_F2_GATE_MANIFEST)))); \\echo successor-held"
 	wait_for "grep -qx successor-held '$D/successor_gate.out'" 10 || bail "hold successor manifest gate"
 	sql "$handoff" "SET sift.test_phase_gate = 0" "DELETE FROM first_rows WHERE id = 1" || bail "start the only maintenance worker"
-	lock_wait="still waiting for .* on advisory lock .*8410,1]"
+	lock_wait="still waiting for .* on advisory lock .*$((8400 + $(phase SIFT_F2_GATE_MANIFEST))),1]"
 	check "$handoff: the first database occupies the only Sift slot" wait_for "grep -q '$lock_wait' '$D/postgres.log'" 30
 	if [[ $handoff == last ]]; then
 		sql "$handoff" 'SELECT sift._test_maint_pg_worker(false)' >/dev/null || bail "fill the last PostgreSQL slot"

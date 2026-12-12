@@ -12,7 +12,7 @@ max_parallel_maintenance_workers = 0"
 node_start em || bail "start failed"
 D=$(dir em)
 base=7400
-gate=$((base + 24))
+gate=$((base + $(phase SIFT_F2_GATE_SCOPE_EM)))
 settings="SET maintenance_work_mem = '1MB'; SET sift.test_limits = 'scope_em_budget=2600,f2_granule_rows=128';"
 spec="USING sift_col (id, entity_id, happened, doc) WITH (
 	key_order = 'entity_id, happened',
