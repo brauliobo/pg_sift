@@ -9,18 +9,22 @@
 #include "access/htup_details.h"
 #include "access/table.h"
 #include "access/tableam.h"
+#include "common/int.h"
 #include "catalog/index.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "lib/qunique.h"
 #include "miscadmin.h"
 #include "pgstat.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/check_aux.h"
 #include "col/f2/check_int.h"
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/f2.h"
+#include "col/f2/gbuf/gbuf.h"
 #include "col/f2/marks.h"
 #include "col/f2/part/wide.h"
 #include "col/f2/point_dir.h"
@@ -31,6 +35,7 @@
 #include "col/granule/part/int.h"
 #include "core/derived.h"
 #include "core/errctx.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/shred/dyn.h"
 #include "col/skip/skip.h"
@@ -470,83 +475,168 @@ sift_f2_check_keys(Relation rel)
 					(unsigned long long) counts.granules, (unsigned long long) counts.rows);
 }
 
-/* A pass costs a scan of the whole index, so a window never holds less than the heap blocks that a megabyte of bits covers */
-#define HEAP_WINDOW_MIN_BYTES	(1024 * 1024)
+/* A pass costs a scan of the whole index, so the set of its addresses never holds less than a megabyte; the heap pass finds the addresses above the set in the index this many at a time */
+#define HEAP_TIDS_MIN_BYTES	(1024 * 1024)
+#define HEAP_RECHECK_BATCH	8192
 
-/* The rows of a window of heap blocks the index holds, one bit for each address the window can have: what a pass of the check keeps, however large the table is */
-typedef struct HeapWindow
+/* The live addresses of the index, sorted: those of the blocks below cut, which one pass of the index keeps within the budget; the heap pass finds the others in the index by address */
+typedef struct HeapTids
 {
-	uint8	   *seen;
-	BlockNumber from;
-	uint32		nblocks;
-	BlockNumber max_index_block;
+	uint64	   *tids;
+	int64		n;
+	int64		cap;
+	BlockNumber cut;
+} HeapTids;
+
+/* The addresses of the heap above the cut that the index pass dropped, found in the index a batch at a time in address order, at the row written there or one a column delta moved there */
+typedef struct HeapCheck
+{
 	Relation	index;
-} HeapWindow;
+	SiftCdiValidation *moves;
+	HeapTids	kept;
+	uint64	   *recheck;
+	int			nrecheck;
+	int			recheck_cap;
+} HeapCheck;
 
-static bool
-window_bit(const HeapWindow *w, const ItemPointerData *tid, uint64 *bit)
+#ifdef SIFT_TESTING
+int			sift_test_check_index_passes = 0;
+int			sift_test_check_heap_passes = 0;
+int			sift_test_check_rechecks = 0;
+#endif
+
+static int
+tid_cmp(const void *a, const void *b)
 {
-	BlockNumber blk = ItemPointerGetBlockNumber(tid);
-	OffsetNumber off = ItemPointerGetOffsetNumber(tid);
+	return pg_cmp_u64(*(const uint64 *) a, *(const uint64 *) b);
+}
 
-	if (blk < w->from || (uint64) (blk - w->from) >= w->nblocks || off < FirstOffsetNumber || off > SIFT_MAX_OFFSET)
-		return false;
-	*bit = (uint64) (blk - w->from) * SIFT_MAX_OFFSET + off - FirstOffsetNumber;
-	return true;
+static int64
+tids_from_block(const HeapTids *t, BlockNumber blk)
+{
+	int64		lo = 0,
+				hi = t->n;
+
+	while (lo < hi)
+	{
+		int64		mid = lo + (hi - lo) / 2;
+
+		if (t->tids[mid] >> 16 < blk)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
 }
 
 static void
-heap_tid_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *state)
+tids_sort(HeapTids *t)
 {
-	const HeapWindow *w = state;
-	uint64		bit;
-
-	if (alive && !(window_bit(w, tid, &bit) && (w->seen[bit / 8] & (1 << (bit % 8)))))
-		SIFT_CORRUPT(w->index, "The heap tuple (%u,%u) is visible to the snapshot and is not in the index.", ItemPointerGetBlockNumber(tid), (unsigned) ItemPointerGetOffsetNumber(tid));
+	qsort(t->tids, t->n, sizeof(uint64), tid_cmp);
+	t->n = qunique(t->tids, t->n, sizeof(uint64), tid_cmp);
 }
 
-/* The heap tuples of the blocks [from, from + span) that the snapshot of the index scan sees and the window does not hold are not in the index */
+/* A full set keeps the blocks below the address in its middle: a block holds fewer addresses than half the set (cap >= 2 * SIFT_MAX_OFFSET), so the cut keeps at least one */
 static void
-heap_window_check(Relation heap, Relation index, Snapshot snap, HeapWindow *w, BlockNumber span)
+tids_cut(HeapTids *t)
 {
-	IndexInfo  *info = BuildIndexInfo(index);
-	ItemPointerData lo,
-				hi;
-	BlockNumber hi_blk = (span == InvalidBlockNumber || (uint64) w->from + span - 1 > MaxBlockNumber) ? MaxBlockNumber : (BlockNumber) ((uint64) w->from + span - 1);
-
-	info->ii_Concurrent = true;
-	ItemPointerSet(&lo, w->from, FirstOffsetNumber);
-	ItemPointerSet(&hi, hi_blk, MaxOffsetNumber);
-	table_index_build_range_scan(heap, index, info, true, false, false, 0, InvalidBlockNumber, heap_tid_cb, w, sift_table_beginscan_tidrange(heap, snap, &lo, &hi));
+	tids_sort(t);
+	if (t->n < t->cap)
+		return;
+	t->cut = (BlockNumber) (t->tids[t->n / 2] >> 16);
+	t->n = tids_from_block(t, t->cut);
 }
 
 static void
 mark_live_rows(void *arg, const SiftF2Batch *b)
 {
-	HeapWindow *w = arg;
+	HeapTids   *t = arg;
 
 	for (int r = 0; r < b->n; r++)
-		if ((b->live[r >> 6] >> (r & 63)) & 1)
+		if ((b->live[r >> 6] >> (r & 63)) & 1 && (BlockNumber) (b->tid[r] >> 16) < t->cut)
 		{
-			ItemPointerData tid;
-			uint64		bit;
-
-			sift_f2_tid_set(&tid, b->tid[r]);
-			w->max_index_block = Max(w->max_index_block, ItemPointerGetBlockNumber(&tid));
-			if (window_bit(w, &tid, &bit))
-				w->seen[bit / 8] |= 1 << (bit % 8);
+			if (t->n == t->cap)
+			{
+				tids_cut(t);
+				if ((BlockNumber) (b->tid[r] >> 16) >= t->cut)
+					continue;
+			}
+			t->tids[t->n++] = b->tid[r];
 		}
 }
 
 static void
-index_window_fill(Relation heap, Relation index, Snapshot snap, HeapWindow *w)
+index_tids_fill(Relation heap, Relation index, Snapshot snap, HeapTids *t)
 {
 	IndexScanDesc scan = sift_index_beginscan(heap, index, snap, 0);
 
 	index_rescan(scan, NULL, 0, NULL, 0);
 	pgstat_count_index_scan(index);
-	sift_f2_scan_sink(scan, mark_live_rows, w, NULL, 0);
+	sift_f2_scan_sink(scan, mark_live_rows, t, NULL, 0);
 	index_endscan(scan);
+	tids_sort(t);
+#ifdef SIFT_TESTING
+	sift_test_check_index_passes++;
+#endif
+}
+
+static void
+report_missing(Relation index, uint64 tid)
+{
+	SIFT_CORRUPT(index, "The heap tuple (%u,%u) is visible to the snapshot and is not in the index.", (BlockNumber) (tid >> 16), (unsigned) (tid & 0xFFFF));
+}
+
+static void
+recheck_flush(HeapCheck *hc)
+{
+	qsort(hc->recheck, hc->nrecheck, sizeof(uint64), tid_cmp);
+	for (int i = 0; i < hc->nrecheck; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		if (!sift_cdi_validation_holds(hc->index, hc->moves, hc->recheck[i]))
+			report_missing(hc->index, hc->recheck[i]);
+	}
+#ifdef SIFT_TESTING
+	sift_test_check_rechecks += hc->nrecheck;
+#endif
+	hc->nrecheck = 0;
+}
+
+static void
+heap_tid_cb(Relation index, ItemPointer tid, Datum *values, bool *isnull, bool alive, void *state)
+{
+	HeapCheck  *hc = state;
+	uint64		addr = sift_f2_tid(tid);
+
+	if (!alive)
+		return;
+	if (ItemPointerGetBlockNumber(tid) >= hc->kept.cut)
+	{
+		hc->recheck[hc->nrecheck++] = addr;
+		if (hc->nrecheck == hc->recheck_cap)
+			recheck_flush(hc);
+	}
+	else if (bsearch(&addr, hc->kept.tids, hc->kept.n, sizeof(uint64), tid_cmp) == NULL)
+		report_missing(index, addr);
+}
+
+/* The heap tuples that the snapshot of the index scan sees, in one pass over the heap */
+static void
+heap_tids_check(Relation heap, Relation index, Snapshot snap, HeapCheck *hc)
+{
+	IndexInfo  *info = BuildIndexInfo(index);
+	ItemPointerData lo,
+				hi;
+
+	info->ii_Concurrent = true;
+	ItemPointerSet(&lo, 0, FirstOffsetNumber);
+	ItemPointerSet(&hi, MaxBlockNumber, MaxOffsetNumber);
+	table_index_build_range_scan(heap, index, info, true, false, false, 0, InvalidBlockNumber, heap_tid_cb, hc, sift_table_beginscan_tidrange(heap, snap, &lo, &hi));
+	if (hc->nrecheck > 0)
+		recheck_flush(hc);
+#ifdef SIFT_TESTING
+	sift_test_check_heap_passes++;
+#endif
 }
 
 /*
@@ -569,31 +659,22 @@ sift_f2_check_heap(Relation index)
 {
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	Snapshot	snap = heap_check_snapshot(index);
-	Size		bytes = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) HEAP_WINDOW_MIN_BYTES), (Size) 256 << 20);
-	/* check-memory: allow one window of the maintenance budget */
-	HeapWindow	w = {.seen = palloc(bytes),.nblocks = (uint32) ((uint64) bytes * 8 / SIFT_MAX_OFFSET),.index = index};
-	bool		tail_checked = false;
+	Size		bytes = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) HEAP_TIDS_MIN_BYTES), (Size) 256 << 20);
+	int64		cap = Max(sift_limit_or(check_heap_tids, bytes / sizeof(uint64)), 2 * SIFT_MAX_OFFSET);
+	HeapCheck	hc = {
+		.index = index,
+		.moves = sift_cdi_validation_begin(snap),
+		/* check-memory: allow one set of addresses of the maintenance budget */
+		.kept = {.tids = palloc(cap * sizeof(uint64)),.cap = cap,.cut = InvalidBlockNumber},
+		.recheck_cap = (int) Min(cap / 8 + 1, HEAP_RECHECK_BATCH),
+	};
 
-	for (;;)
-	{
-		memset(w.seen, 0, bytes);
-		index_window_fill(heap, index, snap, &w);
-		heap_window_check(heap, index, snap, &w, w.nblocks);
-		if ((uint64) w.from + w.nblocks > MaxBlockNumber)
-		{
-			tail_checked = true;
-			break;
-		}
-		w.from += w.nblocks;
-		if (w.from > w.max_index_block)
-			break;
-	}
-	if (!tail_checked)
-	{
-		w.nblocks = 0;
-		heap_window_check(heap, index, snap, &w, InvalidBlockNumber);
-	}
-	pfree(w.seen);
+	hc.recheck = palloc(hc.recheck_cap * sizeof(uint64));
+	index_tids_fill(heap, index, snap, &hc.kept);
+	heap_tids_check(heap, index, snap, &hc);
+	sift_cdi_validation_end(hc.moves);
+	pfree(hc.recheck);
+	pfree(hc.kept.tids);
 	UnregisterSnapshot(snap);
 	table_close(heap, AccessShareLock);
 }

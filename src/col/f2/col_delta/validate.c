@@ -130,24 +130,30 @@ remap_pages_at(RemapPages *pages, uint64 pos, bool write)
 }
 
 /* Slot hashes live only until one partition's latest moves have been added to the exact heap-address bitmap. */
+static uint64
+slot_pos(PartMoves *moves, uint64 gen, uint64 row)
+{
+	uint64		mask = moves->capacity - 1;
+
+	for (uint64 i = sift_fmix64(gen ^ (row * SIFT_FIB64)) & mask;; i = (i + 1) & mask)
+	{
+		const MoveSlot *slot = remap_pages_at(&moves->pages, i * sizeof(MoveSlot), false);
+
+		if (slot->gen == 0 || (slot->gen == gen && slot->row == row))
+			return i * sizeof(MoveSlot);
+	}
+}
+
 static bool
 slot_find(PartMoves *moves, MoveSlot item, bool insert)
 {
-	uint64		mask = moves->capacity - 1;
-	uint64		i = sift_fmix64(item.gen ^ (item.row * SIFT_FIB64)) & mask;
+	uint64		pos = slot_pos(moves, item.gen, item.row);
+	const MoveSlot *slot = remap_pages_at(&moves->pages, pos, false);
+	bool		found = slot->gen != 0;
 
-	for (;; i = (i + 1) & mask)
-	{
-		uint64		pos = i * sizeof(MoveSlot);
-		MoveSlot   *slot = remap_pages_at(&moves->pages, pos, false);
-		bool		found = slot->gen == item.gen && slot->row == item.row;
-
-		if (!found && slot->gen != 0)
-			continue;
-		if (insert && (!found || slot->seq < item.seq))
-			*(MoveSlot *) remap_pages_at(&moves->pages, pos, true) = item;
-		return found;
-	}
+	if (insert && (!found || slot->seq < item.seq))
+		*(MoveSlot *) remap_pages_at(&moves->pages, pos, true) = item;
+	return found;
 }
 
 static bool
@@ -166,7 +172,7 @@ static void
 part_moves_start(PartMoves *moves)
 {
 	for (int p = 0; p < moves->parts->nparts; p++)
-		slot_find(moves, (MoveSlot) {.gen = moves->parts->parts[p].part_gen,.row = LIVE_GENERATION}, true);
+		slot_find(moves, (MoveSlot) {.gen = moves->parts->parts[p].part_gen,.row = LIVE_GENERATION,.tid = (uint64) p}, true);
 }
 
 static void
@@ -196,6 +202,19 @@ part_moves_page(void *arg, const char *page, int depth)
 		if (slot_find(moves, (MoveSlot) {.gen = h.part_gen,.row = LIVE_GENERATION}, false))
 			slot_find(moves, (MoveSlot) {.gen = h.part_gen,.row = (uint64) h.granule_id << 16 | h.row_ordinal,.tid = (uint64) col.val.i,.seq = seq}, true);
 	}
+}
+
+/* A row the reference snapshot sees deleted has no address: its latest move gives the new one to no row */
+static bool
+move_deleted(Relation index, const SiftPartitionEntry *entry, PartMoves *moves, const MoveSlot *move)
+{
+	int			p = (int) ((const MoveSlot *) remap_pages_at(&moves->pages, slot_pos(moves, move->gen, LIVE_GENERATION), false))->tid;
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(index, sift_f2_store_open(index), &moves->parts->parts[p], (uint32) entry->part_id));
+	const SiftDvGran *dg = sift_f2_pin_dv_granule(index, pin, (uint32) (move->row >> 16));
+	bool		deleted = dg != NULL && sift_dv_row_deleted(dg, (uint16) move->row, moves->xc);
+
+	sift_f2_pin_unhold(pin);
+	return deleted;
 }
 
 static void
@@ -229,16 +248,17 @@ collect_part(Relation index, const SiftPartitionEntry *entry, const SiftColDelta
 
 	for (uint64 i = 0; moves->records > 0 && i < moves->capacity; i++)
 	{
-		const MoveSlot *slot = remap_pages_at(&moves->pages, i * sizeof(*slot), false);
-		uint16		off = (uint16) slot->tid;
+		MoveSlot	slot = *(const MoveSlot *) remap_pages_at(&moves->pages, i * sizeof(slot), false);
+		uint16		off = (uint16) slot.tid;
 
-		if (i % (BLCKSZ / sizeof(*slot)) == 0)
+		if (i % (BLCKSZ / sizeof(slot)) == 0)
 			CHECK_FOR_INTERRUPTS();
-		if (slot->gen == 0 || slot->row == LIVE_GENERATION)
+		if (slot.gen == 0 || slot.row == LIVE_GENERATION)
 			continue;
 		if (!OffsetNumberIsValid(off) || off > MaxHeapTuplesPerPage)
 			SIFT_CORRUPT(index, "a column delta remaps a row to an invalid heap offset");
-		tid_bit(tids, slot->tid, true);
+		if (!move_deleted(index, entry, moves, &slot))
+			tid_bit(tids, slot.tid, true);
 	}
 }
 
@@ -337,17 +357,20 @@ sift_cdi_validation_end(SiftCdiValidation *c)
 	MemoryContextDelete(c->cx);
 }
 
-/* The second lookup uses one manifest version for the raw part and its moves. A fold publishes the moved address with its deleter. */
+/*
+ * A row the reference snapshot sees alive at the address: written there, or moved there. The second lookup uses one manifest version for the raw part and its moves. A fold publishes
+ * the moved address with its deleter.
+ */
 bool
 sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid)
 {
 	SiftF2Store *store = sift_f2_store_open(index);
 	SiftF2Loc	loc;
 
-	if (!sift_f2_locate_read(index, store, tid, sift_f2_gcache_get, &loc))
+	if (!sift_f2_locate_read(index, store, tid, sift_f2_gcache_get, &c->xc, &loc))
 	{
 		SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED);
-		if (!sift_f2_locate_published_if(index, store, tid, false, NULL, locate_moved, c, &loc))
+		if (!sift_f2_locate_published_if(index, store, tid, true, &c->xc, NULL, locate_moved, c, &loc))
 			return false;
 	}
 	if (loc.gb != NULL)

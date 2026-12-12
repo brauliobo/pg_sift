@@ -707,7 +707,7 @@ sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, 
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: only a writer locates a published row by its column delta remaps, and the append counts it keys them by are not replayed");
 
-	return sift_f2_locate_published_if(index, store, tid, true, not_moved_on, locate_remapped, &current, loc);
+	return sift_f2_locate_published_if(index, store, tid, true, NULL, not_moved_on, locate_remapped, &current, loc);
 }
 
 static void

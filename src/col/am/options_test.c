@@ -127,6 +127,9 @@ static const SiftTestIntGuc col_int_gucs[] = {
 	{"sift.test_check_owner_walks", "Testing: walks of the blocks of a relation of format major 2 the sift.check calls of this session made (set 0 before).", &sift_test_check_owner_walks},
 	{"sift.test_check_base_walks", "Testing: walks of the manifest of a base the sift.check calls of this session made for the deletion vectors of packed pre-aggregates (set 0 before).", &sift_test_check_base_walks},
 	{"sift.test_check_base_dirs", "Testing: granule directories of base parts the sift.check calls of this session read for the deletion vectors of packed pre-aggregates (set 0 before).", &sift_test_check_base_dirs},
+	{"sift.test_check_index_passes", "Testing: passes over the index the heap checks of sift.check of this session made (set 0 before).", &sift_test_check_index_passes},
+	{"sift.test_check_heap_passes", "Testing: passes over the heap the heap checks of sift.check of this session made (set 0 before).", &sift_test_check_heap_passes},
+	{"sift.test_check_rechecks", "Testing: heap addresses above the kept set that the heap checks of sift.check of this session found in the index by address (set 0 before).", &sift_test_check_rechecks},
 };
 
 static const SiftTestRealGuc col_real_gucs[] = {

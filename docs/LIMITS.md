@@ -126,6 +126,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | offset ceiling of SEC_SKIP_INDEX in a part | `4,294,967,295 (~4 GiB) bytes` | excess streams are dropped when building or joining skipping indexes | — | `col/skip/skip.h` `SIFT_SKIP_MAX_OFF` |
 | validation TID batch read from the heap-ordered sort | `1,073,741,823 (~1024 MiB) bytes` | a heap page shared by consecutive batches is read once | `maintenance_work_mem` | `col/f2/heap_probe.c` |
 | validation visibility bitset cache before falling back to per-block VM reads | `1,073,741,823 (~1024 MiB) bytes` | VM pages beyond the cached range are checked in heap block order | `maintenance_work_mem` | `col/f2/heap_probe.c` |
+| live index addresses one pass of sift.check(..., heapallindexed) keeps in memory (half of maintenance_work_mem, 8 bytes each, at least 1 MB and at most 256 MB) | `33,554,432 addresses` | the heap tuples of the blocks above the kept ones are looked up in the index by address, in batches | `maintenance_work_mem` | `col/f2/check.c` |
 | scopes declared on one sift_col index | `4 scopes` | CREATE INDEX or ALTER INDEX rejected | `scope option` | `col/api/meta.h` `SIFT_SCOPE_MAX` |
 | largest k parameter of a KLL quantile sketch in sketches option | `1,024 parameter k` | CREATE INDEX or ALTER INDEX rejected | `sketches option` | `col/kll.h` `SIFT_KLL_K_MAX` |
 | concurrent deletes adopted into a Format Major 2 compaction output | `1,073,741,823 deletes` | compaction retries with current inputs | — | `col/f2/compact/adopt.h` `SIFT_COMPACT_ADOPT_MAX` |

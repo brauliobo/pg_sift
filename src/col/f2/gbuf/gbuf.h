@@ -254,13 +254,14 @@ typedef struct SiftF2Loc
 extern bool sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);
 
 /*
- * A row that has the address (with live_only, one that is not dead), for the caller to take or leave: of the rows of one address the heap gave to rows in turn, the first that accept takes.
+ * A row that has the address (with live_only, one whose deletion the snapshot of xc does not see; xc NULL: one that is not dead), for the caller to take or leave: of the rows of one address the heap gave to rows in turn, the first that accept takes.
  * remap looks further, in the same manifest version, when no part holds the address; it may find a row it names without loading it (loc->gb NULL).
  */
 typedef bool (*SiftF2RowAccept) (const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int row, void *arg);
 struct SiftPlanSnapshot;
 typedef bool (*SiftF2LocateRemap) (const struct SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc, void *arg);
-extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
+struct SiftXidCache;
+extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
 extern bool sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntry *entry, const SiftPartDesc *desc, uint32 granule, uint16 row, SiftF2Loc *loc);
 
 /* The row of the address in a part of an index that the column delta chain has not moved on to another address; a table has no such rows, and finds the first (col/f2/col_delta/srv.c) */
@@ -279,8 +280,8 @@ extern SiftF2TidScan *sift_f2_tid_scan_open(Relation rel, SiftF2Store *store, Me
 extern const struct SiftPlanSnapshot *sift_f2_tid_scan_view(const SiftF2TidScan *scan);
 extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uint64 tid_hi, SiftF2GranuleLoader load, SiftF2GranuleVisit cb, void *arg);
 
-/* The row of a TID, with a reference in loc->gb, whether published or still in a micro-slab. */
-extern bool sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc);
+/* The row of a TID, with a reference in loc->gb, whether published or still in a micro-slab; with live, a published row whose deletion that snapshot sees is not found */
+extern bool sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2Loc *loc);
 
 /* Where the row at an address lies in the parts as published, as a key whose high bits tell its part and whose low bits its granule (UINT64_MAX: in no part, a row of a slab): sorting addresses by it puts those of one granule together */
 extern uint64 sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid);

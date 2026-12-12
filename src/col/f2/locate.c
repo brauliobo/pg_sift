@@ -677,26 +677,24 @@ typedef struct LocateArg
 	uint64		tid;
 	SiftF2Loc  *loc;
 	bool		live_only;
+	struct SiftXidCache *xc;
 	SiftF2RowAccept accept;
 	void	   *accept_arg;
 } LocateArg;
 
 static bool
-row_removed(Relation rel, const SiftF2GranuleBuf *gb, int row)
+row_removed(Relation rel, const SiftF2GranuleBuf *gb, int row, struct SiftXidCache *xc)
 {
 	const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, gb->pin, gb->granule_id);
-	bool		dead = false;
 
-	if (dg != NULL)
-		(void) sift_dv_find(dg, (uint16) row, &dead);
-	return dead;
+	return dg != NULL && sift_dv_row_deleted(dg, (uint16) row, xc);
 }
 
 static int
 live_row_of(SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const LocateArg *a)
 {
 	for (int row = sift_f2_gbuf_row_of(gb, a->tid); row >= 0; row = sift_f2_gbuf_row_next(gb, a->tid, row))
-		if (!row_removed(a->rel, gb, row) && (a->accept == NULL || a->accept(gb, entry, row, a->accept_arg)))
+		if (!row_removed(a->rel, gb, row, a->xc) && (a->accept == NULL || a->accept(gb, entry, row, a->accept_arg)))
 			return row;
 	return -1;
 }
@@ -725,7 +723,7 @@ sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntr
 		if (granule >= pin->part->hdr.ngranules || row >= pin->gdir[granule].nrows)
 			SIFT_DAMAGE_DATA(rel, errmsg("sift: a column delta names a row outside its granule"));
 		loc->gb = sift_f2_gcache_get(rel, store, pin, granule);
-		if (row_removed(rel, loc->gb, row))
+		if (row_removed(rel, loc->gb, row, NULL))
 		{
 			sift_f2_gbuf_unref(loc->gb);
 			loc->gb = NULL;
@@ -742,10 +740,11 @@ sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntr
 }
 
 bool
-sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
+sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg,
+							SiftF2Loc *loc)
 {
 	MemoryContext pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live_only,.accept = accept,.accept_arg = arg};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live_only,.xc = xc,.accept = accept,.accept_arg = arg};
 	bool volatile found;
 
 	for (;;)
@@ -790,7 +789,7 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool l
 bool
 sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
 {
-	return sift_f2_locate_published_if(rel, store, tid, rel->rd_rel->relkind == RELKIND_INDEX, NULL, NULL, NULL, loc);
+	return sift_f2_locate_published_if(rel, store, tid, rel->rd_rel->relkind == RELKIND_INDEX, NULL, NULL, NULL, NULL, loc);
 }
 
 bool
@@ -917,9 +916,9 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 }
 
 bool
-sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2Loc *loc)
+sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2Loc *loc)
 {
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live != NULL,.xc = live};
 	MemoryContext pins;
 	const SiftPlanSnapshot *v;
 	TidIndex   *ix;

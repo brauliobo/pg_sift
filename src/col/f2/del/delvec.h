@@ -117,6 +117,10 @@ extern uint64 sift_dv_ndead(const SiftDv *dv);
 /* The deleter of a dead row: its entry in the granule, or NULL when the row is not dead */
 extern const SiftDvXmaxEntry *sift_dv_find(const SiftDvGran *g, uint16 row, bool *dead);
 
+/* Whether the snapshot xc stands for sees a deletion of the row (xc NULL: any deletion it keeps) */
+struct SiftXidCache;
+extern bool sift_dv_row_deleted(const SiftDvGran *g, uint16 row, struct SiftXidCache *xc);
+
 /* The deleter of a row, or NULL for a live row. Lookups in ascending order walk the dead rows once. */
 typedef struct SiftDvCursor
 {

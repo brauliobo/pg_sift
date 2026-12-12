@@ -198,6 +198,15 @@ dv_row_seen(const SiftDvGran *g, int i, Snapshot snap, SiftXidCache *xc)
 	return snap == NULL || g->xmax == NULL || sift_vis_deleted_cached(xc, g->xmax[i].xmax, g->xmax[i].cmax);
 }
 
+bool
+sift_dv_row_deleted(const SiftDvGran *g, uint16 row, SiftXidCache *xc)
+{
+	bool		dead;
+	const SiftDvXmaxEntry *x = sift_dv_find(g, row, &dead);
+
+	return dead && (xc == NULL || g->xmax == NULL || sift_vis_deleted_cached(xc, x->xmax, x->cmax));
+}
+
 uint16
 sift_dv_mask64(const SiftDvGran *g, Snapshot snap, uint64 *words128)
 {

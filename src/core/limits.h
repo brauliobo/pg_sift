@@ -383,6 +383,8 @@
 	  "validation TID batch read from the heap-ordered sort", "a heap page shared by consecutive batches is read once", "maintenance_work_mem", 1) \
 	X(probe_vm_bytes, "-", "col/f2/heap_probe.c", MaxAllocSize, "bytes", \
 	  "validation visibility bitset cache before falling back to per-block VM reads", "VM pages beyond the cached range are checked in heap block order", "maintenance_work_mem", 1) \
+	X(check_heap_tids, "-", "col/f2/check.c", 33554432, "addresses", \
+	  "live index addresses one pass of sift.check(..., heapallindexed) keeps in memory (half of maintenance_work_mem, 8 bytes each, at least 1 MB and at most 256 MB)", "the heap tuples of the blocks above the kept ones are looked up in the index by address, in batches", "maintenance_work_mem", 1) \
 	X(cte_read_steps, "SIFT_CTE_READ_MAX_STEPS", "agg/plan/cte_read.h", 4096, "steps", \
 	  "query-level visits while checking whether readers of a shared CTE raise alike", "the CTE stays materialized (normal plan)", "-", 1) \
 	X(vexpr_in_elems, "SIFT_VEXPR_MAX_IN_ELEMS", "agg/vexpr/vexpr.h", SIFT_VEXPR_MAX_IN_ELEMS, "elements", \

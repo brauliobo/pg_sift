@@ -211,6 +211,10 @@ extern void sift_f2_check_blocks(Relation rel);
 extern PGDLLIMPORT int sift_test_check_owner_walks;
 extern PGDLLIMPORT int sift_test_check_base_walks;
 extern PGDLLIMPORT int sift_test_check_base_dirs;
+/* Testing: passes of sift_f2_check_heap over the index and over the heap, and the heap addresses it found in the index one by one */
+extern PGDLLIMPORT int sift_test_check_index_passes;
+extern PGDLLIMPORT int sift_test_check_heap_passes;
+extern PGDLLIMPORT int sift_test_check_rechecks;
 #endif
 
 extern IndexBuildResult *sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info);

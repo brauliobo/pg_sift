@@ -1,6 +1,6 @@
 /*
  * test/unit/col/f2/check_and_build_caps.c - unit checks for:
- *   1) window_bit() in col/f2/check.c at blk - from = 15,000,000 (past 2^32 bits)
+ *   1) the heap TID set in col/f2/check.c retains whole heap blocks below the cut, even at large block numbers
  *   2) build_target_parts() in col/f2/build/build.c exceeding 1024 for a 512 GiB estimate
  *      and staying bounded by SIFT_BUILD_MAX_PARTS, capacity / 2, and MaxAllocSize / sizeof(SiftF2BuildRange).
  */
@@ -28,28 +28,18 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 }
 
 static void
-test_window_bit_wide(void)
+test_heap_tid_cut(void)
 {
-	HeapWindow	w = {.from = 100,.nblocks = 20000000};
-	ItemPointerData tid;
-	uint64		bit = 0;
+	const uint64 lo = UINT64CONST(15000100) << 16;
+	const uint64 hi = (uint64) MaxBlockNumber << 16;
+	uint64		tids[] = {hi + 1, lo + 2, lo + 1, hi + 2};
+	HeapTids	set = {.tids = tids,.n = lengthof(tids),.cap = lengthof(tids),.cut = InvalidBlockNumber};
 
-	ItemPointerSet(&tid, 15000100, FirstOffsetNumber);
-	SIFT_CHECK(window_bit(&w, &tid, &bit));
-	SIFT_CHECKF(bit == (uint64) 15000000 * SIFT_MAX_OFFSET,
-				"window_bit at blk-from=15M returned %llu, expected %llu",
-				(unsigned long long) bit, (unsigned long long) ((uint64) 15000000 * SIFT_MAX_OFFSET));
-	SIFT_CHECK(bit > PG_UINT32_MAX);
-
-	ItemPointerSet(&tid, 15000100, SIFT_MAX_OFFSET);
-	SIFT_CHECK(window_bit(&w, &tid, &bit));
-	SIFT_CHECK(bit == (uint64) 15000000 * SIFT_MAX_OFFSET + SIFT_MAX_OFFSET - FirstOffsetNumber);
-
-	w.from = MaxBlockNumber - 5;
-	w.nblocks = 100;
-	ItemPointerSet(&tid, MaxBlockNumber, FirstOffsetNumber);
-	SIFT_CHECK(window_bit(&w, &tid, &bit));
-	SIFT_CHECK(bit == (uint64) 5 * SIFT_MAX_OFFSET);
+	tids_cut(&set);
+	SIFT_CHECK(set.cut == MaxBlockNumber);
+	SIFT_CHECK(set.n == 2);
+	SIFT_CHECK(set.tids[0] == lo + 1);
+	SIFT_CHECK(set.tids[1] == lo + 2);
 }
 
 static void
@@ -77,7 +67,7 @@ main(void)
 	sift_limit_eff[SIFT_LIM_rowbuf_rows] = ROWBUF_MAX_ROWS;
 	sift_limit_eff[SIFT_LIM_rowbuf_elems] = ROWBUF_MAX_ELEMS;
 
-	test_window_bit_wide();
+	test_heap_tid_cut();
 	test_build_target_parts_512g();
 	return sift_check_summary();
 }
