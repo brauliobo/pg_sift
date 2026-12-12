@@ -242,6 +242,18 @@ filter_reset(SlabFilter *f)
 	f->full = false;
 }
 
+/* Empties the filter of a chain that changed under it, keeping the chain it reads */
+static void
+filter_restart(SlabFilter *f)
+{
+	const bool	was_dir = f->is_dir;
+	const uint64 dg = f->dir_gen;
+
+	filter_reset(f);
+	f->is_dir = was_dir;
+	f->dir_gen = dg;
+}
+
 static void
 filter_drop(FilterEntry *e)
 {
@@ -439,17 +451,7 @@ refresh_refs(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNum
 		blk = prev;
 	}
 	if (!matched && reset_on_miss && f->stamped)
-	{
-		bool		was_dir = f->is_dir;
-		uint64		dg = f->dir_gen;
-		BlockNumber ft = f->tail;
-
-		filter_reset(f);
-		f->tail = ft;
-		f->is_dir = was_dir;
-		f->dir_gen = dg;
-		f->stamped = true;
-	}
+		filter_restart(f);
 	if (n > 0)
 		filter_fold(f, heap, tids, 0, n, key_fp, arg);
 	if (tids != NULL)
@@ -526,17 +528,7 @@ refresh_batches(SlabFilter *f, SlabTail *s, Relation index, Relation heap, Block
 			blk = prev;
 		}
 		if (!matched && reset_on_miss && f->stamped)
-		{
-			bool		was_dir = f->is_dir;
-			uint64		dg = f->dir_gen;
-			BlockNumber ft = f->tail;
-
-			filter_reset(f);
-			f->tail = ft;
-			f->is_dir = was_dir;
-			f->dir_gen = dg;
-			f->stamped = true;
-		}
+			filter_restart(f);
 		s->blk = tail;
 		s->page_gen = tail_gen;
 		s->nrefs = tail_batches;
@@ -557,17 +549,7 @@ refresh_batches(SlabFilter *f, SlabTail *s, Relation index, Relation heap, Block
 		if (!s->stamped || s->blk != tail || (uint32) rb->n < s->nrefs)
 		{
 			if (reset_on_miss && f->stamped)
-			{
-				bool		was_dir = f->is_dir;
-				uint64		dg = f->dir_gen;
-				BlockNumber ft = f->tail;
-
-				filter_reset(f);
-				f->tail = ft;
-				f->is_dir = was_dir;
-				f->dir_gen = dg;
-				f->stamped = true;
-			}
+				filter_restart(f);
 			s->nrefs = 0;
 		}
 		from_row = s->nrefs;
