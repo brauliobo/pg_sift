@@ -33,7 +33,7 @@ index_of() {
 }
 
 declare -A M
-# measure KEY TABLE MEM: VACUUM in a backend of its own, with CPU time and counted and resident peaks.
+# measure KEY TABLE MEM: VACUUM in a backend of its own, with document reads and counted and resident peaks.
 measure() {
 	local n=$1 name=$2 mem=$3 line metrics k v
 	metrics=$(sql bb <<EOF
@@ -43,15 +43,12 @@ SELECT pg_stat_force_next_flush() AS flush \gset
 SELECT temp_bytes AS t0 FROM pg_stat_database WHERE datname = current_database() \gset
 SELECT sift._test_thp_disable() AS thp \gset
 SELECT count(*) AS alloc FROM sift._test_malloc_stats(true) \gset
-SELECT pg_backend_pid() AS pid \gset
-\\setenv PID :pid
 SELECT sift._test_rss_peak_start() AS base \gset
 SELECT clock_timestamp() AS ts0 \gset
-\\! sed 's/.*) //' /proc/\$PID/stat | awk -v k=cpu0 '{ print k "|" (\$12 + \$13) }'
 VACUUM $name;
-\\! sed 's/.*) //' /proc/\$PID/stat | awk -v k=cpu1 '{ print k "|" (\$12 + \$13) }'
 SELECT 'ms', (extract(epoch FROM clock_timestamp() - :'ts0'::timestamptz) * 1000)::int;
 SELECT 'rss', sift._test_rss_peak_stop() - :base;
+SELECT 'docs', value FROM sift._test_read_stats() WHERE key = 'stream_docs';
 SELECT pg_stat_force_next_flush() AS flush \gset
 SELECT 'temp', temp_bytes - :t0 FROM pg_stat_database WHERE datname = current_database();
 SELECT 'exact', sum(peak) FROM sift._test_mem_highwater() WHERE parent IS NULL;
@@ -63,9 +60,15 @@ SELECT 'file', pg_relation_size('${name}_i');
 EOF
 	) || bail "VACUUM $name failed"
 	while IFS='|' read -r k v; do M[$n.$k]=$v; done <<<"$metrics"
-	M[$n.cpu]=$(( (M[$n.cpu1] - M[$n.cpu0]) * 1000 / $(getconf CLK_TCK) ))
-	line="$name: ${M[$n.ms]} ms, cpu ${M[$n.cpu]} ms, rss ${M[$n.rss]} kB, exact ${M[$n.exact]} B, merge ${M[$n.merge]} B, temp ${M[$n.temp]} B, rewrote ${M[$n.rewritten]} B, ${M[$n.segs]} segments ${M[$n.live]} B, file ${M[$n.file]} B"
+	line="$name: ${M[$n.ms]} ms, ${M[$n.docs]} docs decoded, rss ${M[$n.rss]} kB, exact ${M[$n.exact]} B, merge ${M[$n.merge]} B, temp ${M[$n.temp]} B, rewrote ${M[$n.rewritten]} B, ${M[$n.segs]} segments ${M[$n.live]} B, file ${M[$n.file]} B"
 	diag "$line"
+}
+
+check_docs() {
+	local a=${M[$1.docs]} b=${M[$2.docs]} c=${M[$3.docs]}
+	out="documents decoded $a $b $c"
+	check "$4 VACUUM decodes at most 5 times as many documents for postings over 4x the rows" \
+		test "$a" -gt 0 -a "$b" -gt 0 -a "$c" -gt 0 -a "$c" -le "$((5 * a))"
 }
 
 R1=$ROWS R2=$((2 * ROWS)) R4=$((4 * ROWS))
@@ -98,9 +101,7 @@ if [[ -z ${SIFT_PRELOAD:-} ]]; then
 else
 	skip 1 "a sanitizer's quarantine holds the freed chunks, so the resident peak follows what the rewrite freed (the counted scopes are judged)"
 fi
-out="cpu ms ${M[$R1.cpu]} ${M[$R2.cpu]} ${M[$R4.cpu]}"
-check "its CPU time grows at most 5.5 times over 4x the rows" \
-	awk -v a="${M[$R1.cpu]}" -v c="${M[$R4.cpu]}" 'BEGIN { exit !(c <= 5.5 * (a < 20 ? 20 : a)) }'
+check_docs "$R1" "$R2" "$R4" "segmented"
 out="file ${M[$R1.file]} ${M[$R2.file]} ${M[$R4.file]} live ${M[$R1.live]} ${M[$R2.live]} ${M[$R4.live]}"
 check "the file stays within twice the live segments at every size" \
 	awk -v a="${M[$R1.file]}" -v b="${M[$R2.file]}" -v c="${M[$R4.file]}" -v x="${M[$R1.live]}" -v y="${M[$R2.live]}" -v z="${M[$R4.live]}" \
@@ -178,9 +179,7 @@ out="overlap depths ${depths[*]}, segments after VACUUM ${M[o$O1.segs]} ${M[o$O2
 check "VACUUM merges the overlapping segments at each scale" \
 	test "${depths[0]}" -ge 12 -a "${depths[1]}" -ge 12 -a "${depths[2]}" -ge 12 \
 	-a "${M[o$O1.segs]}" -eq 1 -a "${M[o$O2.segs]}" -eq 1 -a "${M[o$O4.segs]}" -eq 1
-out="cpu ms ${M[o$O1.cpu]} ${M[o$O2.cpu]} ${M[o$O4.cpu]}"
-check "overlapping segment VACUUM CPU time grows at most 5.5 times over 4x the rows and a deeper overlap" \
-	awk -v a="${M[o$O1.cpu]}" -v c="${M[o$O4.cpu]}" 'BEGIN { exit !(c <= 5.5 * (a < 20 ? 20 : a)) }'
+check_docs "o$O1" "o$O2" "o$O4" "overlapping segment"
 out="exact bytes ${M[o$O1.exact]} ${M[o$O2.exact]} ${M[o$O4.exact]}"
 check "overlapping segment VACUUM alpha_mem stays within 1.15 under a 2 MB budget as the rows and the overlap depth grow" \
 	awk -v a="${M[o$O1.exact]}" -v b="${M[o$O2.exact]}" -v c="${M[o$O4.exact]}" -v cap=$((2 * MB)) \

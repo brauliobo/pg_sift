@@ -203,6 +203,7 @@ typedef struct SiftPostStats
 	uint64		blobs;			/* term blobs copied out of the index */
 	uint64		blob_bytes;
 	uint64		blob_hits;		/* term blobs found in the backend's cache instead */
+	uint64		stream_docs;	/* documents decoded for postings, including repeated loads */
 	uint64		group_tf;		/* groups whose tf stream was decoded whole */
 	uint64		pos_ckpt_bytes;
 	uint64		stream_groups;

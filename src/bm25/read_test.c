@@ -79,6 +79,7 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		{"floor_searches", sift_rank_stats.floor_searches},
 		{"pos_ckpt_bytes", sift_post_stats.pos_ckpt_bytes},
 		{"stream_groups", sift_post_stats.stream_groups},
+		{"stream_docs", sift_post_stats.stream_docs},
 		{"zone_drops", sift_rank_stats.zone_drops},
 		{"semi_cache_hits", sift_semi_cache_hits},
 		{"group_tf", sift_post_stats.group_tf},

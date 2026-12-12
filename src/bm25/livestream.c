@@ -139,6 +139,9 @@ sbdocs_build(DocCache *dc, uint32 sb)
 
 	if (!sift_seg_docs(seg, sb, &ch))
 		corrupt(seg, "A posting lies in SB %u, which has no docs.", sb);
+#ifdef SIFT_TESTING
+	sift_post_stats.stream_docs += ch.ndocs;
+#endif
 	dirty_everywhere(seg, &ch);
 	dm = indexed(seg, &ch);
 	bits = SIFT_DL_CODE_BITS(dm->dlcode);
