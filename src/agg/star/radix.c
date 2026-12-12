@@ -85,31 +85,36 @@ encode_row(SiftBytes *buf, const SiftStarShape *sh, const SiftStarRow *row)
 	}
 }
 
+/* n cells of the classes cls from p into the null flags, the string lengths and pointers, and the integers of the row; the bytes after them */
+static const uint8 *
+decode_cells(const uint8 *p, int n, const SiftStarCls *cls, bool *null, uint32 *len, const char **str, int64 *ival)
+{
+	for (int i = 0; i < n; i++)
+	{
+		null[i] = (*p++ != 0);
+		if (null[i])
+			continue;
+		if (cls[i] == SSC_STR)
+		{
+			memcpy(&len[i], p, sizeof(uint32));
+			p += sizeof(uint32);
+			str[i] = (const char *) p;
+			p += len[i];
+		}
+		else
+		{
+			memcpy(&ival[i], p, sizeof(int64));
+			p += sizeof(int64);
+		}
+	}
+	return p;
+}
+
 static void
 decode_row(const uint8 *p, const SiftStarShape *sh, SiftStarRow *row)
 {
 	*row = (SiftStarRow) {0};
-	for (int k = 0; k < sh->nkeys; k++)
-	{
-		row->key_null[k] = (*p++ != 0);
-		if (row->key_null[k])
-			continue;
-		if (sh->kcls[k] == SSC_STR)
-		{
-			uint32		len;
-
-			memcpy(&len, p, sizeof(uint32));
-			p += sizeof(uint32);
-			row->key_len[k] = len;
-			row->key_p[k] = (const char *) p;
-			p += len;
-		}
-		else
-		{
-			memcpy(&row->key_i[k], p, sizeof(int64));
-			p += sizeof(int64);
-		}
-	}
+	p = decode_cells(p, sh->nkeys, sh->kcls, row->key_null, row->key_len, row->key_p, row->key_i);
 	if (sift_star_period(sh->mode))
 	{
 		row->lo_null = (*p++ != 0);
@@ -119,27 +124,7 @@ decode_row(const uint8 *p, const SiftStarShape *sh, SiftStarRow *row)
 		memcpy(&row->hi, p, sizeof(int64));
 		p += sizeof(int64);
 	}
-	for (int c = 0; c < sh->npay; c++)
-	{
-		row->pay_null[c] = (*p++ != 0);
-		if (row->pay_null[c])
-			continue;
-		if (sh->pcls[c] == SSC_STR)
-		{
-			uint32		len;
-
-			memcpy(&len, p, sizeof(uint32));
-			p += sizeof(uint32);
-			row->pay_len[c] = len;
-			row->pay_p[c] = (const char *) p;
-			p += len;
-		}
-		else
-		{
-			memcpy(&row->pay_i[c], p, sizeof(int64));
-			p += sizeof(int64);
-		}
-	}
+	decode_cells(p, sh->npay, sh->pcls, row->pay_null, row->pay_len, row->pay_p, row->pay_i);
 }
 
 void
