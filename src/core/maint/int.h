@@ -66,6 +66,7 @@ typedef enum CutSkip
 extern SiftShrinkBlock sift_cut_say_skipped(Relation rel, const char *what, int elevel, CutSkip why, int64 blocks, int waited, int64 more);
 extern void sift_cut_say_truncated(Relation rel, const char *what, int elevel, BlockNumber freed, bool online);
 extern void sift_cut_say_relocated(Relation rel, int elevel, uint64 bytes);
+extern int	merge_locked(Relation index, bool force);
 extern SiftStepResult merge_next(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint64 *busy);
 
 #endif							/* SIFT_MAINT_INT_H */

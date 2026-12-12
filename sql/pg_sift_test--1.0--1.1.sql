@@ -222,6 +222,12 @@ CREATE FUNCTION sift._test_agg_check(query text, node text, bridges text[], orde
 CREATE FUNCTION sift._test_agg_card(query text, OUT npreds int4, OUT nrest int4, OUT replaced bool, OUT pg_rows float8, OUT rows float8, OUT calls int4)
 	AS 'MODULE_PATHNAME', 'sift_test_agg_card' LANGUAGE C STRICT;
 
+CREATE FUNCTION sift._test_merge_work(reset bool, OUT loads int8, OUT visits int8, OUT orderings int8,
+	OUT comparisons int8, OUT additions int8, OUT removals int8, OUT rechecks int8, OUT publications int8,
+	OUT recycles int8, OUT max_inputs int8, OUT workspace int8, OUT hits int8, OUT reads int8,
+	OUT dirtied int8, OUT written int8, OUT temp_reads int8, OUT temp_writes int8, OUT wal int8)
+	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_merge_work' LANGUAGE C STRICT;
+
 -- The queue of the background maintenance (src/core/maint/step_test.c): _test_maint_enqueue requests a step of an index of format major 2 as a trigger does (kind 3 is the compaction of a part),
 -- _test_maint_stats reads the counters of the queue and how many requests it holds.
 CREATE FUNCTION sift._test_maint_enqueue(index regclass, kind int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_maint_enqueue' LANGUAGE C STRICT;
