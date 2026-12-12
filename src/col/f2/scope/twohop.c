@@ -208,7 +208,6 @@ sorted_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 				pa = 0,
 				pb = 0;
 
-	sift_scope_spool_sort(pairs);
 	for (; sift_scope_spool_next(pairs, &a, &b); pa = a, pb = b)
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -269,12 +268,16 @@ check_pair_types(Relation rel, AttrNumber member, AttrNumber key, const char *wh
 }
 
 static SiftScopePairMap *
-spool_map(SiftScopeSpool *pairs, SiftScopeSpool *keys, SiftMemTracker *mem, bool multiset)
+spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 {
 	SiftScopePairMap *pm;
 
 	if (sift_scope_spool_spilled(pairs))
+	{
+		SiftScopeSpool *keys = sift_scope_spool_sort(pairs);
+
 		pm = keys ? sift_f2s_pair_pages(pairs, keys, multiset) : sorted_map(pairs, mem, multiset);
+	}
 	else
 	{
 		uint32		n;
@@ -282,8 +285,6 @@ spool_map(SiftScopeSpool *pairs, SiftScopeSpool *keys, SiftMemTracker *mem, bool
 
 		pm = sift_spm_build(rows, n, multiset);
 	}
-	if (keys)
-		sift_scope_spool_free(keys);
 	sift_scope_spool_free(pairs);
 	sift_mem_end(mem);
 	return pm;
@@ -299,7 +300,7 @@ SiftScopePairMap *
 sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern)
 {
 	SiftMemTracker mem;
-	SiftScopeSpool *pairs, *keys = NULL;
+	SiftScopeSpool *pairs;
 	Relation	rel;
 	AttrNumber	m0,
 				k0;
@@ -315,12 +316,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 		sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_create(CurrentMemoryContext, "scope pairs"), true, 262144);
 	else
 		sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	pairs = sift_scope_spool_new(&mem);
-	if (intern && !coded)
-	{
-		keys = sift_scope_spool_new(&mem);
-		sift_scope_spool_index(pairs, keys);
-	}
+	pairs = intern && !coded ? sift_scope_spool_indexed(&mem) : sift_scope_spool_new(&mem);
 	if (intern && mm != NULL)
 		sift_keymap_collect_begin(mm);
 	if (intern && km != NULL)
@@ -335,12 +331,10 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 	{
 		if (sift_scope_spool_spilled(pairs))
 		{
-			SiftScopeSpool *mapped = sift_scope_spool_new(&mem);
+			SiftScopeSpool *mapped = sift_scope_spool_indexed(&mem);
 			int64		a,
 						b;
 
-			keys = sift_scope_spool_new(&mem);
-			sift_scope_spool_index(mapped, keys);
 			sift_scope_spool_sort(pairs);
 			while (sift_scope_spool_next(pairs, &a, &b))
 			{
@@ -367,7 +361,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 		pfree(member_codes);
 	if (key_codes != NULL)
 		pfree(key_codes);
-	return spool_map(pairs, keys, &mem, multiset);
+	return spool_map(pairs, &mem, multiset);
 }
 
 static void
@@ -730,7 +724,7 @@ sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 		sift_mem_end(&mem);
 		return NULL;
 	}
-	return spool_map(pairs, NULL, &mem, sift_scope_pairs_multiset(index, sc->spec));
+	return spool_map(pairs, &mem, sift_scope_pairs_multiset(index, sc->spec));
 }
 
 typedef struct JournalGroups
@@ -830,7 +824,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
 				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
 		sift_scope_spool_free(groups);
-		map = spool_map(pairs, NULL, &mem, false);
+		map = spool_map(pairs, &mem, false);
 	}
 	else
 	{

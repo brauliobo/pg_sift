@@ -453,7 +453,6 @@ sift_f2s_pair_pages(SiftScopeSpool *pairs, SiftScopeSpool *keys, bool multiset)
 	int64		id, key, prev = 0;
 	Span		span = {0};
 
-	sift_scope_spool_sort(keys);
 	while (sift_scope_spool_next(keys, &key, &id))
 	{
 		if (!p->ref.nkeys || prev != key)
@@ -462,7 +461,6 @@ sift_f2s_pair_pages(SiftScopeSpool *pairs, SiftScopeSpool *keys, bool multiset)
 	}
 	finish_keys(p);
 	*pm = view(p);
-	sift_scope_spool_sort(pairs);
 	while (sift_scope_spool_next(pairs, &id, &key))
 	{
 		if (p->ref.npairs == 0 || id != span.id)

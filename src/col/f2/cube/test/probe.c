@@ -21,14 +21,12 @@ probed_of(SiftScopeMemberKey *pairs, uint32 n)
 	SiftScopePairMap *pm;
 
 	sift_mem_init(&mem, "scope probe test", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	rows = sift_scope_spool_new(&mem);
-	keys = sift_scope_spool_new(&mem);
-	sift_scope_spool_index(rows, keys);
+	rows = sift_scope_spool_indexed(&mem);
 	for (uint32 i = 0; i < n; i++)
 		sift_scope_spool_put(rows, pairs[i].member, pairs[i].key);
+	keys = sift_scope_spool_sort(rows);
 	pm = sift_f2s_pair_pages(rows, keys, false);
 	sift_scope_spool_free(rows);
-	sift_scope_spool_free(keys);
 	sift_mem_end(&mem);
 	return pm;
 }

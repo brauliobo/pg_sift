@@ -25,13 +25,14 @@ struct SiftScopeSpool
 	uint64		at;
 	uint32		n;
 	uint32		page_rows;
-	Row			rows[SIFT_PAIR_RUN_ROWS];
+	uint32		run_rows;
 #ifdef SIFT_TESTING
 	uint64		comparisons;
 	uint64		reads;
 	uint64		writes;
 	uint32		passes;
 #endif
+	Row			rows[FLEXIBLE_ARRAY_MEMBER];
 };
 
 static int
@@ -48,13 +49,28 @@ row_order(const void *a, const void *b, void *arg)
 	return x->key < y->key ? -1 : x->key > y->key;
 }
 
+static SiftScopeSpool *
+new_spool(SiftMemTracker *mem, uint32 rows)
+{
+	SiftScopeSpool *s = sift_mem_alloc(mem, mem->root_cx, add_size(sizeof(*s), mul_size(rows, sizeof(Row))));
+
+	*s = (SiftScopeSpool) {.mem = mem,.run_rows = rows};
+	(void) sift_mem_used(mem);
+	return s;
+}
+
 SiftScopeSpool *
 sift_scope_spool_new(SiftMemTracker *mem)
 {
-	SiftScopeSpool *s = MemoryContextAllocZero(mem->root_cx, sizeof(*s));
+	return new_spool(mem, SIFT_PAIR_RUN_ROWS / 2);
+}
 
-	s->mem = mem;
-	(void) sift_mem_used(mem);
+SiftScopeSpool *
+sift_scope_spool_indexed(SiftMemTracker *mem)
+{
+	SiftScopeSpool *s = new_spool(mem, SIFT_PAIR_RUN_ROWS);
+
+	s->keys = new_spool(mem, 0);
 	return s;
 }
 
@@ -84,41 +100,38 @@ new_file(SiftScopeSpool *s)
 }
 
 static void
-spill(SiftScopeSpool *s)
+write_run(SiftScopeSpool *s, Row *rows, uint32 n)
 {
-	qsort_arg(s->rows, s->n, sizeof(Row), row_order, s);
-	BufFileWrite(s->file, s->rows, s->n * sizeof(Row));
+	if (s->file == NULL)
+		s->file = new_file(s);
+	qsort_arg(rows, n, sizeof(Row), row_order, s);
+	BufFileWrite(s->file, rows, n * sizeof(Row));
 #ifdef SIFT_TESTING
-	s->writes += s->n;
+	s->writes += n;
 #endif
-	s->n = 0;
-}
-
-void
-sift_scope_spool_index(SiftScopeSpool *s, SiftScopeSpool *keys)
-{
-	s->keys = keys;
 }
 
 static void
-sort_put(SiftScopeSpool *s, int64 a, int64 b)
+spill(SiftScopeSpool *s)
 {
-	if (s->n == SIFT_PAIR_RUN_ROWS)
+	write_run(s, s->rows, s->n);
+	if (s->keys != NULL)
 	{
-		if (s->file == NULL)
-			s->file = new_file(s);
-		spill(s);
+		for (uint32 i = 0; i < s->n; i++)
+			s->rows[i] = (Row) {s->rows[i].key, 0};
+		write_run(s->keys, s->rows, s->n);
+		s->keys->total += s->n;
 	}
-	s->rows[s->n++] = (Row) {a, b};
-	s->total++;
+	s->n = 0;
 }
 
 void
 sift_scope_spool_put(SiftScopeSpool *s, int64 a, int64 b)
 {
-	sort_put(s, a, b);
-	if (s->keys != NULL)
-		sort_put(s->keys, b, 0);
+	if (s->n == s->run_rows)
+		spill(s);
+	s->rows[s->n++] = (Row) {a, b};
+	s->total++;
 }
 
 static void
@@ -173,36 +186,46 @@ merge_runs(SiftScopeSpool *s, Run *run, BufFile *out, uint64 start, uint64 width
 	}
 }
 
-void
+static void
+merge_passes(SiftScopeSpool *s, uint32 run_rows)
+{
+	const Size bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
+	Row		   *pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
+	Run			run[FAN_IN];
+
+	s->page_rows = bytes / FAN_IN / sizeof(Row);
+	for (int i = 0; i < FAN_IN; i++)
+		run[i].page = pages + i * s->page_rows;
+	for (uint64 width = run_rows; width < s->total; width *= FAN_IN)
+	{
+		BufFile    *out = new_file(s);
+
+		for (uint64 i = 0; i < s->total; i += FAN_IN * width)
+			merge_runs(s, run, out, i, width);
+		BufFileClose(s->file);
+		s->file = out;
+#ifdef SIFT_TESTING
+		s->passes++;
+#endif
+	}
+	pfree(pages);
+	sift_scope_spool_rewind(s);
+}
+
+SiftScopeSpool *
 sift_scope_spool_sort(SiftScopeSpool *s)
 {
 	if (s->file == NULL)
-		qsort_arg(s->rows, s->n, sizeof(Row), row_order, s);
-	else
 	{
-		const Size bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
-		Row		   *pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
-		Run			run[FAN_IN];
-
-		s->page_rows = bytes / FAN_IN / sizeof(Row);
-		for (int i = 0; i < FAN_IN; i++)
-			run[i].page = pages + i * s->page_rows;
-		spill(s);
-		for (uint64 width = SIFT_PAIR_RUN_ROWS; width < s->total; width *= FAN_IN)
-		{
-			BufFile    *out = new_file(s);
-
-			for (uint64 i = 0; i < s->total; i += FAN_IN * width)
-				merge_runs(s, run, out, i, width);
-			BufFileClose(s->file);
-			s->file = out;
-#ifdef SIFT_TESTING
-			s->passes++;
-#endif
-		}
-		pfree(pages);
+		qsort_arg(s->rows, s->n, sizeof(Row), row_order, s);
+		s->at = 0;
+		return NULL;
 	}
-	sift_scope_spool_rewind(s);
+	spill(s);
+	merge_passes(s, s->run_rows);
+	if (s->keys != NULL)
+		merge_passes(s->keys, s->run_rows);
+	return s->keys;
 }
 
 void
@@ -243,6 +266,8 @@ sift_scope_spool_free(SiftScopeSpool *s)
 		 " written=" UINT64_FORMAT " comparisons=" UINT64_FORMAT " stream=%s",
 		 s->total, s->passes, s->reads, s->writes, s->comparisons, s->keys ? "members" : "keys");
 #endif
+	if (s->keys != NULL)
+		sift_scope_spool_free(s->keys);
 	if (s->file != NULL)
 		BufFileClose(s->file);
 	pfree(s);

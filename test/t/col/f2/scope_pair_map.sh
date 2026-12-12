@@ -7,7 +7,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 fi
 
 deep=$(knob SIFT_PAIR_FULL 1 0)
-plan $((8 + 10 * (deep ? 16 : 5)))
+plan $((9 + 10 * (deep ? 16 : 5)))
 node_init pairs 0 "autovacuum = off
 sift.async_maintenance = off
 jit = off
@@ -34,6 +34,25 @@ SELECT count(*) FILTER (WHERE level > 0), sum(granules) FILTER (WHERE level > 0)
 SQL
 ) || bail "create facts"
 check "one part with 128 granules holds all facts" test "$out" = '1|128|128|8192|8192'
+
+out=$(sql pairs 2>&1 <<SQL
+SET sift.test_limits = 'f2_granule_rows=64';
+CREATE TABLE links(entity_id int NOT NULL, group_id int NOT NULL);
+INSERT INTO links SELECT i, i % 4 FROM generate_series(0, 2047) i;
+CREATE UNIQUE INDEX links_pairs ON links(group_id, entity_id);
+SET temp_file_limit = 0;
+CREATE INDEX facts_scope ON facts USING sift_scope(entity_id, day)
+	WITH (pairs = 'links(entity_id, group_id) using links_pairs', measures = 'amount', refresh = 'manual');
+RESET temp_file_limit;
+SET sift.enable_agg = off;
+CREATE TEMP TABLE expected AS SELECT group_id, count(*), sum(amount) FROM facts JOIN links USING (entity_id) GROUP BY group_id;
+CREATE TEMP TABLE actual AS SELECT * FROM stored_totals('facts_base', 'facts_scope');
+SELECT NOT EXISTS (TABLE expected EXCEPT ALL TABLE actual) AND NOT EXISTS (TABLE actual EXCEPT ALL TABLE expected);
+DROP INDEX facts_scope;
+DROP TABLE links;
+SQL
+) || bail "$out"
+check "a full pair run matches the native join without temporary files" test "$out" = t
 
 verify="SET sift.agg_force = on;
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) TABLE totals;
@@ -144,7 +163,7 @@ SQL
 	sort=$(awk -F'|' '$1 == "scope pairs" && $3 == 262144 && $4 == 1 && $5 > 0 {print $2}' <<<"$out")
 	[[ $peak =~ ^[1-9][0-9]*$ && $sort =~ ^[1-9][0-9]*$ ]] || bail "missing map or transient peak: $out"
 	check "$label bounded member and key sort passes" awk -v rows="$rows" '
-		BEGIN {for (run = 1024; run < rows; run *= 8) passes++}
+		BEGIN {for (run = 2048; run < rows; run *= 8) passes++}
 		/scope pair sort:/ {
 			split($0, v, /[= ]+/)
 			n++

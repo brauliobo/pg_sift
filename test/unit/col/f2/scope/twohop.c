@@ -83,12 +83,13 @@ row_order(const void *a, const void *b)
 	return x->key < y->key ? -1 : x->key > y->key;
 }
 
-void
+SiftScopeSpool *
 sift_scope_spool_sort(SiftScopeSpool *s)
 {
 	if (s->n > 0)
 		qsort(s->v, s->n, sizeof(*s->v), row_order);
 	s->at = 0;
+	return NULL;
 }
 
 void
@@ -155,6 +156,7 @@ matches_array_build(int round)
 	}
 	largest = 0;
 	huge_allocs = 0;
+	sift_scope_spool_sort(s);
 	sorted = sorted_map(s, NULL, multiset);
 	SIFT_CHECKF(huge_allocs >= 4, "sorted_map used %u huge allocs, expected at least 4", huge_allocs);
 	SIFT_CHECKF(largest <= Max(sizeof(int64) * Max(sorted->nmembers, sorted->nkeys),
