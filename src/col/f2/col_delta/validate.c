@@ -20,6 +20,7 @@
 #include "col/f2/store/store.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/manifest/walk.h"
 #include "core/cmp.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
@@ -27,7 +28,6 @@
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
-#include "table/f2/gcache.h"
 
 /* A fixed address space that uses a resident prefix and one buffer for the rest, backed by a sparse temporary file. */
 typedef struct RemapPages
@@ -328,7 +328,8 @@ build_moves(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view, 
 		if (parts->nparts == 0 || ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
 								  sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber))
 			continue;
-		if (!sift_part_tail_read_chain_at(read, &entry, view->manifest_version, UINT64_MAX, &tv) || !tv.has_col_delta)
+		sift_part_tail_read_captured(read->rel, &entry, view->manifest_version, &tv);
+		if (!tv.has_col_delta)
 			continue;
 		moves.resident = validation_room(c) / BLCKSZ * BLCKSZ;
 		collect_part(index, &entry, &tv.col_delta, &moves, &c->tids, view->manifest_version);
@@ -357,6 +358,7 @@ locate_moved(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64 ti
 	MemoryContext old;
 	bool		found;
 
+	SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED);
 	if (!c->built || c->version != view->manifest_version)
 		build_moves(c, read->rel, view, read);
 	if (c->tids.page == NULL)
@@ -463,22 +465,14 @@ find_in_slab(Relation index, const SiftF2Store *store, const SiftPartitionEntry 
 	return true;
 }
 
-/*
- * A row the reference snapshot sees alive at the address: written there, or moved there. The second lookup uses one manifest version for the raw part and its moves. A fold publishes
- * the moved address with its deleter.
- */
 bool
 sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid)
 {
 	SiftF2Store *store = sift_f2_store_open(index);
 	SiftF2Loc	loc;
 
-	if (!sift_f2_locate_read_in(c->visit, index, store, tid, sift_f2_gcache_get, find_in_slab, c, &c->xc, &loc))
-	{
-		SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED);
-		if (!sift_f2_locate_published_in(c->visit, index, store, tid, true, &c->xc, NULL, locate_moved, c, &loc))
-			return false;
-	}
+	if (!sift_f2_locate_read_in(c->visit, index, store, tid, &c->xc, find_in_slab, locate_moved, c, &loc))
+		return false;
 	if (loc.gb != NULL)
 		sift_f2_gbuf_unref(loc.gb);
 	return true;

@@ -1,10 +1,4 @@
-/*
- * test/unit/table/f2/dirty_skew.c - SNAPSHOT_DIRTY and raw row-version manifest-skew & DV-tail refresh invariants:
- *   1. Neon's hardening window between manifest_now and horizon_read_guard re-checks manifest_now inside PG_TRY before dirty_dead.
- *   2. sift_tbl_f2_locate_visible retries when manifest moves during dirty_dead and refreshes DV tails via sift_dvd_part_takes.
- *   3. row_visible rejects SNAPSHOT_DIRTY so no unguarded dirty path remains.
- *   4. sift_tbl_f2_row_raw_versions (state.c) refreshes DV tails, guards NULL pin (slab rows), and retries on manifest skew.
- */
+/* Dirty scan relocation, staged waits and row-version checks on a located candidate. */
 #define SIFT_S49_STANDALONE 1
 
 #include "postgres.h"
@@ -142,32 +136,28 @@ sift_stage_find_delete(Relation rel pg_attribute_unused(), uint64 tid pg_attribu
 }
 
 const SiftPendDelLog *
-sift_pend_del_log(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entry pg_attribute_unused(), uint64 epoch pg_attribute_unused())
+sift_pend_del_log(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entry pg_attribute_unused(), uint64 captured_version pg_attribute_unused(), uint64 epoch pg_attribute_unused())
 {
 	return NULL;
 }
 
 bool
-sift_tbl_f2_locate_or_wait(Relation rel pg_attribute_unused(), SiftF2Store *store pg_attribute_unused(), uint64 tid pg_attribute_unused(),
-						   Snapshot snapshot pg_attribute_unused(), SiftF2Loc *loc, bool *waiting)
+sift_tbl_f2_wait_staged(Relation rel pg_attribute_unused(), uint64 tid pg_attribute_unused(), Snapshot snapshot pg_attribute_unused())
 {
-	locate_calls++;
-	if (mock_locate_waiting)
-	{
-		*waiting = true;
-		return false;
-	}
-	*waiting = false;
-	*loc = mock_loc;
-	return true;
+	return mock_locate_waiting;
 }
 
 bool
-sift_f2_locate_cached_read(Relation rel pg_attribute_unused(), SiftF2Store *store pg_attribute_unused(),
-						   uint64 tid pg_attribute_unused(), SiftF2Loc *loc)
+sift_f2_locate_checked(Relation rel, SiftF2Store *store pg_attribute_unused(), uint64 tid, SiftF2RowCheck check, void *arg, SiftF2Loc *loc, uint64 *version)
 {
 	locate_calls++;
+	*loc = (SiftF2Loc) {0};
+	if (mock_locate_waiting)
+		return false;
 	*loc = mock_loc;
+	if (version != NULL)
+		*version = mock_manifest_ver;
+	check(rel, tid, loc, arg);
 	return true;
 }
 
@@ -245,55 +235,45 @@ main(void)
 
 	pgshim_error_hook = pgtry_throw;
 
-	/* 1. Neon hardening: manifest skew between initial check and horizon_read_guard aborts before dirty_dead */
 	reset_state(&pin, &gb);
 	bump_in_guard = 1;
-	SIFT_CHECK(sift_tbl_f2_locate_visible(NULL, &store, mock_tid, &vis, false, &loc, &ver, &waiting));
-	SIFT_CHECKF(locate_calls == 2 && pin_dv_calls == 1 && guard_depth == 0 && unref_calls == 1 && ver == 11 && !waiting,
-				"neon guard recheck retried once before dirty_dead (locate=%d dv=%d unref=%d ver=%llu)",
-				locate_calls, pin_dv_calls, unref_calls, (unsigned long long) ver);
+	SIFT_CHECK(!sift_tbl_f2_vis_dirty_point(&vis, &gb, 0, &mock_loc.entry, mock_manifest_ver, &retry));
+	SIFT_CHECKF(retry && pin_dv_calls == 0 && guard_depth == 0, "guard skew invalidates the scan before reading its deletion vector");
 
-	/* 2. Post-guard manifest skew + DV-tail refresh via sift_dvd_part_takes */
 	reset_state(&pin, &gb);
 	bump_in_pin_dv = 1;
 	use_refreshed_dv = true;
+	SIFT_CHECK(!sift_tbl_f2_vis_dirty_point(&vis, &gb, 0, &mock_loc.entry, mock_manifest_ver, &retry));
+	SIFT_CHECKF(retry && guard_depth == 0, "skew during a deletion-vector read invalidates the scan");
 	SIFT_CHECKF(!sift_tbl_f2_locate_visible(NULL, &store, mock_tid, &vis, true, &loc, &ver, &waiting),
-				"row deleted in refreshed DV tail is invisible after retry");
-	SIFT_CHECKF(locate_calls == 2 && hold_calls == 2 && unhold_calls == 2 && loc.gb == NULL && !waiting,
-				"skew retry unheld both attempts cleanly (locate=%d hold=%d unhold=%d)", locate_calls, hold_calls, unhold_calls);
+				"row deleted in the refreshed deletion vector is invisible");
+	SIFT_CHECKF(locate_calls == 1 && hold_calls == 0 && unref_calls == 1 && loc.gb == NULL && !waiting,
+				"only a visible result transfers a granule hold");
 
-	/* 3. Staged insert waiting returns true with waiting=true */
+	/* Staged insert waiting returns true with waiting=true */
 	reset_state(&pin, &gb);
 	mock_locate_waiting = true;
 	SIFT_CHECK(sift_tbl_f2_locate_visible(NULL, &store, mock_tid, &vis, true, &loc, &ver, &waiting));
 	SIFT_CHECKF(waiting && loc.gb == NULL && hold_calls == 0, "waiting staged insert returns true with waiting=true");
 
-	/* 4. Pre-fix row_visible path refuses SNAPSHOT_DIRTY */
+	/* row_visible path refuses SNAPSHOT_DIRTY */
 	reset_state(&pin, &gb);
 	SIFT_CHECKF(!pgshim_try(call_vis_point_dirty, &gb), "row_visible invariant rejects SNAPSHOT_DIRTY");
 	pgshim_reset();
 
-	/* 5. sift_tbl_f2_row_raw_versions / sift_row_state_read: DV-tail refresh, NULL pin, and manifest skew retry */
 	reset_state(&pin, &gb);
 	use_refreshed_dv = true;
-	rs = sift_tbl_f2_row_raw_versions(NULL, mock_tid, &mock_loc, mock_manifest_ver, &retry);
-	SIFT_CHECKF(!retry && rs.found && rs.xmax == 501 && pin.dv_current,
-				"row_raw_versions refreshed DV tail and saw xmax=501 (got %u)", rs.xmax);
+	rs = sift_row_state_read(NULL, mock_tid);
+	SIFT_CHECKF(locate_calls == 1 && unref_calls == 1 && rs.found && rs.xmax == 501 && pin.dv_current,
+				"the row state reads the refreshed deletion vector and releases the candidate");
 
 	reset_state(&pin, &gb);
 	gb.pin = NULL;
-	rs = sift_tbl_f2_row_raw_versions(NULL, mock_tid, &mock_loc, mock_manifest_ver, &retry);
-	SIFT_CHECKF(!retry && rs.found && rs.xmax == InvalidTransactionId && pin_dv_calls == 0,
-				"row_raw_versions handled NULL pin safely");
+	rs = sift_row_state_at(NULL, mock_tid, &mock_loc);
+	SIFT_CHECKF(rs.found && rs.xmax == InvalidTransactionId && pin_dv_calls == 0 && guard_depth == 0,
+				"a slab row needs no deletion vector");
 
-	reset_state(&pin, &gb);
-	bump_in_guard = 1;
-	use_refreshed_dv = true;
-	rs = sift_row_state_read(NULL, mock_tid);
-	SIFT_CHECKF(locate_calls == 2 && unref_calls == 2 && rs.xmax == 501 && guard_depth == 0,
-				"sift_row_state_read retried on guard skew and returned xmax=501 (locate=%d xmax=%u)", locate_calls, rs.xmax);
-
-	/* 6. SNAPSHOT_DIRTY scan delete visibility: vis_deletes preserves snap->xmin/xmax and scan_dirty_row populates them per row */
+	/* SNAPSHOT_DIRTY scan delete visibility: vis_deletes preserves snap->xmin/xmax and scan_dirty_row populates them per row */
 	{
 		static uint16 drows[1] = {0};
 		static SiftDvXmaxEntry dxmax[1] = {{.xmax = 501,.cmax = 0}};

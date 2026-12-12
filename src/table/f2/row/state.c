@@ -33,9 +33,9 @@ newer_deleter(TransactionId xmax)
 }
 
 static void
-pending_state(Relation rel, const SiftPartitionEntry *entry, uint64 tid, SiftRowState *rs)
+pending_state(Relation rel, const SiftF2Loc *loc, uint64 tid, SiftRowState *rs)
 {
-	const SiftPendDelLog *log = sift_pend_del_log(rel, entry, 0);
+	const SiftPendDelLog *log = sift_pend_del_log(rel, &loc->entry, loc->captured_version, 0);
 
 	for (int i = log == NULL ? -1 : sift_pend_del_log_newest(log, tid); i >= 0; i = sift_pend_del_log_prev(log, i))
 	{
@@ -93,82 +93,48 @@ stage_state(Relation rel, uint64 tid, SiftRowState *rs)
 	rs->succ = succ;
 }
 
-SiftRowState
-sift_tbl_f2_row_raw_versions(Relation rel, uint64 tid, const SiftF2Loc *loc, uint64 manifest_ver, bool *retry)
+static void
+read_state(Relation rel, uint64 tid, const SiftF2Loc *loc, void *arg)
 {
-	SiftRowState rs = {.found = true,.part_id = loc->entry.part_id,.xmax = InvalidTransactionId};
+	SiftRowState *rs = arg;
 	SiftF2GranuleBuf *gb = loc->gb;
-	bool		skew = false;
 
-	if (retry != NULL)
-		*retry = false;
-	rs.xmin = gb->is_all_frozen ? FrozenTransactionId : gb->is_single_xact ? gb->single_xmin : gb->vers[loc->row].xmin;
-	rs.cmin = gb->is_single_xact ? gb->single_cmin : gb->is_all_frozen ? 0 : gb->vers[loc->row].cmin;
-	if (retry != NULL && sift_vis_f2_manifest_now(rel) != manifest_ver)
-	{
-		*retry = true;
-		return rs;
-	}
-	if (sift_horizon_read_guard(rel))
-	{
-		PG_TRY();
-		{
-			if (retry != NULL && sift_vis_f2_manifest_now(rel) != manifest_ver)
-				skew = true;
-			else
-			{
-				vector_state(rel, gb, loc->row, &rs);
-				pending_state(rel, &loc->entry, tid, &rs);
-			}
-		}
-		PG_FINALLY();
-		{
-			sift_horizon_read_unguard(rel, true);
-		}
-		PG_END_TRY();
-		if (skew)
-		{
-			*retry = true;
-			return rs;
-		}
-	}
-	else
-	{
-		vector_state(rel, gb, loc->row, &rs);
-		pending_state(rel, &loc->entry, tid, &rs);
-	}
-	stage_state(rel, tid, &rs);
-	if (retry != NULL && sift_vis_f2_manifest_now(rel) != manifest_ver)
-		*retry = true;
-	return rs;
+	*rs = (SiftRowState) {.found = true,.part_id = loc->entry.part_id};
+	rs->xmin = gb->is_all_frozen ? FrozenTransactionId : gb->is_single_xact ? gb->single_xmin : gb->vers[loc->row].xmin;
+	rs->cmin = gb->is_single_xact ? gb->single_cmin : gb->is_all_frozen ? 0 : gb->vers[loc->row].cmin;
+	vector_state(rel, gb, loc->row, rs);
+	pending_state(rel, loc, tid, rs);
+	stage_state(rel, tid, rs);
 }
 
 SiftRowState
 sift_row_state_at(Relation rel, uint64 tid, const SiftF2Loc *loc)
 {
-	return sift_tbl_f2_row_raw_versions(rel, tid, loc, 0, NULL);
+	SiftRowState rs;
+	bool		guarded = sift_horizon_read_guard(rel);
+
+	PG_TRY();
+	{
+		read_state(rel, tid, loc, &rs);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_read_unguard(rel, guarded);
+	}
+	PG_END_TRY();
+	return rs;
 }
 
 SiftRowState
 sift_row_state_read(Relation rel, uint64 tid)
 {
-	SiftF2Store *store = sift_f2_store_open(rel);
+	SiftF2Loc	loc;
+	SiftRowState rs;
 
-	for (;;)
-	{
-		SiftF2Loc	loc;
-		SiftRowState rs;
-		uint64		ver = sift_vis_f2_manifest_now(rel);
-		bool		retry = false;
-
-		if (!sift_f2_locate_cached_read(rel, store, tid, &loc))
-			return (SiftRowState) {0};
-		rs = sift_tbl_f2_row_raw_versions(rel, tid, &loc, ver, &retry);
-		sift_f2_gbuf_unref(loc.gb);
-		if (!retry)
-			return rs;
-		CHECK_FOR_INTERRUPTS();
-	}
+	if (!sift_f2_locate_checked(rel, sift_f2_store_open(rel), tid, read_state, &rs, &loc, NULL))
+		return (SiftRowState) {0};
+	sift_f2_gbuf_unref(loc.gb);
+	return rs;
 }
 
 /* The writers of the column deltas of the row, judged by the snapshot (an open cursor or the reader of a wCTE does not see the later or the running command): the one whose entry of the row lock has not committed is the newest, wherever its record is */
@@ -191,51 +157,42 @@ delta_writers(Relation rel, uint64 tid, Snapshot snap, const SiftRowLockPeek *he
 	return w;
 }
 
-/*
- * A column delta is a new version of the row in place: the snapshot sees the version of the newest delta it sees (the insert without one), and a newer delta that it does not see is the
- * update that ended that version, as the xmax of the old tuple of a heap UPDATE is
- */
+typedef struct SysAttr
+{
+	Snapshot	snap;
+	SiftRowLockPeek held;
+	SiftRowState state;
+	SiftColDeltaWriters writers;
+} SysAttr;
+
+static void
+read_sysattr(Relation rel, uint64 tid, const SiftF2Loc *loc, void *arg)
+{
+	SysAttr    *a = arg;
+
+	a->held = sift_tbl_rowlock_peek(rel, tid);
+	read_state(rel, tid, loc, &a->state);
+	a->writers = delta_writers(rel, tid, a->snap, &a->held, loc);
+}
+
 SiftRowState
 sift_row_sysattr_read(Relation rel, uint64 tid, Snapshot snap)
 {
-	SiftF2Store *store = sift_f2_store_open(rel);
-	SiftRowState rs = {0};
-	SiftRowLockPeek held = {0};
-	SiftColDeltaWriters w = {0};
+	SysAttr		a = {.snap = snap};
+	SiftF2Loc	loc;
+	SiftRowState rs;
+	SiftColDeltaWriters w;
 
-	for (;;)
+	if (sift_f2_locate_checked(rel, sift_f2_store_open(rel), tid, read_sysattr, &a, &loc, NULL))
+		sift_f2_gbuf_unref(loc.gb);
+	else
 	{
-		SiftF2Loc	loc;
-		uint64		ver;
-		bool		retry = false;
-
-		held = sift_tbl_rowlock_peek(rel, tid);
-		ver = sift_vis_f2_manifest_now(rel);
-		if (sift_f2_locate_cached_read(rel, store, tid, &loc))
-		{
-			rs = sift_tbl_f2_row_raw_versions(rel, tid, &loc, ver, &retry);
-			if (!retry)
-			{
-				w = delta_writers(rel, tid, snap, &held, &loc);
-				if (sift_vis_f2_manifest_now(rel) != ver)
-					retry = true;
-			}
-			sift_f2_gbuf_unref(loc.gb);
-		}
-		else
-		{
-			if (sift_vis_f2_manifest_now(rel) != ver)
-				retry = true;
-			else
-			{
-				rs.found = sift_stage_find_insert(rel, tid, &rs.xmin, &rs.cmin);
-				stage_state(rel, tid, &rs);
-			}
-		}
-		if (!retry)
-			break;
-		CHECK_FOR_INTERRUPTS();
+		a = (SysAttr) {.held = sift_tbl_rowlock_peek(rel, tid)};
+		a.state.found = sift_stage_find_insert(rel, tid, &a.state.xmin, &a.state.cmin);
+		stage_state(rel, tid, &a.state);
 	}
+	rs = a.state;
+	w = a.writers;
 	if (w.seen.found)
 	{
 		rs.xmin = w.seen.xid;
@@ -244,7 +201,7 @@ sift_row_sysattr_read(Relation rel, uint64 tid, Snapshot snap)
 	if (TransactionIdIsValid(rs.xmax))
 		return rs;
 	if (!w.newest.found)
-		rs.xmax = held.locker;
+		rs.xmax = a.held.locker;
 	else if (!w.seen.found || w.seen.xid != w.newest.xid || w.seen.cid != w.newest.cid)
 	{
 		rs.xmax = w.newest.xid;
@@ -320,102 +277,85 @@ sift_row_visible_successor(Relation rel, uint64 tid, Snapshot snap, uint64 *succ
 	return rs.found && rs.has_succ && sift_vis_deleted(rs.xmax, rs.cmax, snap);
 }
 
+typedef struct LockedRow
+{
+	CommandId	cid;
+	bool		raised;
+	Snapshot	snap;
+	TM_FailureData *tmfd;
+	SiftColDeltaVerdict verdict;
+} LockedRow;
+
+static void
+check_locked(Relation rel, uint64 tid, const SiftF2Loc *loc, void *arg)
+{
+	LockedRow  *r = arg;
+	SiftColDeltaVerdict *v = &r->verdict;
+
+	SIFT_F2_GATE(SIFT_F2_GATE_ROW_STATE);
+	*v = (SiftColDeltaVerdict) {.result = TM_Ok};
+	if (r->raised)
+	{
+		SiftRowState rs;
+
+		read_state(rel, tid, loc, &rs);
+		v->result = sift_row_state_result(&rs, r->cid, r->tmfd, tid);
+	}
+	if (v->result == TM_Ok && r->snap != NULL)
+	{
+		*v = sift_col_delta_modify_verdict(rel, loc, tid, r->cid, r->snap);
+		if (v->result != TM_Ok)
+		{
+			r->tmfd->xmax = v->xmax;
+			r->tmfd->cmax = v->cmax;
+			sift_tbl_tid_unpack(&r->tmfd->ctid, tid);
+		}
+	}
+}
+
 TM_Result
 sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Snapshot delta_snapshot, TM_FailureData *tmfd, SiftF2Loc *locked)
 {
-	SiftF2Store *store = sift_f2_store_open(rel);
+	LockedRow	r = {.cid = cid,.raised = raised,.snap = delta_snapshot,.tmfd = tmfd};
 	SiftF2Loc	loc;
-	TM_Result	res = TM_Ok;
-	bool		acked;
 
-	for (;;)
+	if (!sift_f2_locate_checked(rel, sift_f2_store_open(rel), tid, check_locked, &r, &loc, NULL))
 	{
-		uint64		ver = sift_vis_f2_manifest_now(rel);
-		bool		retry = false;
-
-		res = TM_Ok;
-		acked = false;
-		if (!sift_f2_locate_cached_read(rel, store, tid, &loc))
-		{
-			if (sift_vis_f2_manifest_now(rel) != ver)
-			{
-				CHECK_FOR_INTERRUPTS();
-				continue;
-			}
-			if (!raised && locked == NULL)
-				return TM_Ok;
-			sift_tbl_tid_unpack(&tmfd->ctid, tid);
-			return TM_Deleted;
-		}
-		loc.gb = sift_f2_gbuf_hold(loc.gb);
-		SIFT_F2_GATE(SIFT_F2_GATE_ROW_STATE);
-		retry = sift_vis_f2_manifest_now(rel) != ver;
-		if (!retry && raised)
-		{
-			SiftRowState rs = sift_tbl_f2_row_raw_versions(rel, tid, &loc, ver, &retry);
-
-			if (!retry)
-				res = sift_row_state_result(&rs, cid, tmfd, tid);
-		}
-		if (!retry && res == TM_Ok && delta_snapshot != NULL)
-		{
-			SiftColDeltaVerdict v = sift_col_delta_modify_verdict(rel, &loc, tid, cid, delta_snapshot);
-
-			res = v.result;
-			acked = v.acked;
-			if (res != TM_Ok)
-			{
-				tmfd->xmax = v.xmax;
-				tmfd->cmax = v.cmax;
-				sift_tbl_tid_unpack(&tmfd->ctid, tid);
-			}
-			retry = sift_vis_f2_manifest_now(rel) != ver;
-		}
-		if (retry)
-		{
-			sift_f2_gbuf_unhold(loc.gb);
-			CHECK_FOR_INTERRUPTS();
-			continue;
-		}
-		break;
+		if (!raised && locked == NULL)
+			return TM_Ok;
+		sift_tbl_tid_unpack(&tmfd->ctid, tid);
+		return TM_Deleted;
 	}
-	/* consume the EPQ acknowledgement only after the manifest version check commits to this verdict */
-	if (res == TM_Ok && acked && locked != NULL)
-		sift_epq_ack_drop(&rel->rd_locator, tid, cid);
-	if (res == TM_Ok && locked != NULL)
+	if (r.verdict.result == TM_Ok && locked != NULL)
+	{
+		loc.gb = sift_f2_gbuf_hold(loc.gb);
+		if (r.verdict.acked)
+			sift_epq_ack_drop(&rel->rd_locator, tid, cid);
 		*locked = loc;
+	}
 	else
-		sift_f2_gbuf_unhold(loc.gb);
-	return res;
+		sift_f2_gbuf_unref(loc.gb);
+	return r.verdict.result;
+}
+
+static void
+read_latest(Relation rel, uint64 tid, const SiftF2Loc *loc, void *arg)
+{
+	*(SiftColDeltaLast *) arg = sift_col_delta_latest_of(rel, loc, tid);
 }
 
 bool
 sift_row_delta_ack(Relation rel, uint64 tid, CommandId cid)
 {
-	SiftF2Store *store = sift_f2_store_open(rel);
+	SiftF2Loc	loc;
+	SiftColDeltaLast last;
 
-	for (;;)
-	{
-		uint64		ver = sift_vis_f2_manifest_now(rel);
-		SiftF2Loc	loc;
-		bool		acked = false;
-
-		if (!sift_f2_locate_cached_read(rel, store, tid, &loc))
-		{
-			if (sift_vis_f2_manifest_now(rel) != ver)
-			{
-				CHECK_FOR_INTERRUPTS();
-				continue;
-			}
-			return false;
-		}
-		if ((loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-			acked = sift_col_delta_ack_latest(rel, &loc, tid, cid);
-		sift_f2_gbuf_unref(loc.gb);
-		if (sift_vis_f2_manifest_now(rel) == ver)
-			return acked;
-		CHECK_FOR_INTERRUPTS();
-	}
+	if (!sift_f2_locate_checked(rel, sift_f2_store_open(rel), tid, read_latest, &last, &loc, NULL))
+		return false;
+	sift_f2_gbuf_unref(loc.gb);
+	if (last.found)
+		sift_epq_ack_record(&rel->rd_locator, tid, cid, &last);
+	return last.found;
 }
 
 uint32

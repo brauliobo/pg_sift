@@ -31,6 +31,7 @@
 #include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
+#include "core/f2/manifest/walk.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/limits.h"
 #include "core/page_io.h"
@@ -314,7 +315,11 @@ sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const 
 	{
 		uint64		appends = sift_part_appends(&rel->rd_locator, (uint32) entry.part_id);
 
-		if (sift_part_tail_read_chain_at(&read, &entry, 0, t.part_gen, &tv) && tv.has_col_delta)
+		if (loc->captured_version != 0)
+			sift_part_tail_read_captured(rel, &entry, loc->captured_version, &tv);
+		else if (!sift_part_tail_read_chain_at(&read, &entry, 0, t.part_gen, &tv))
+			tv.has_col_delta = false;
+		if (tv.has_col_delta)
 			w = writers_of_chain(rel, &entry, &tv, &t, ops, appends);
 	}
 	PG_FINALLY();
@@ -325,7 +330,7 @@ sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const 
 	return w;
 }
 
-static SiftColDeltaLast
+SiftColDeltaLast
 sift_col_delta_latest_of(Relation rel, const SiftF2Loc *loc, uint64 tid)
 {
 	SiftColDeltaOps ops;
@@ -348,17 +353,6 @@ sift_col_delta_modify_verdict(Relation rel, const SiftF2Loc *loc, uint64 tid, Co
 	sift_tbl_f2_vis_begin(&vis, rel, snap);
 	ops.ctx = &vis;
 	return sift_col_delta_judge(&rel->rd_locator, tid, cid, &last, &ops);
-}
-
-bool
-sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64 tid, CommandId cid)
-{
-	SiftColDeltaLast last = sift_col_delta_latest_of(rel, loc, tid);
-
-	if (!last.found)
-		return false;
-	sift_epq_ack_record(&rel->rd_locator, tid, cid, &last);
-	return true;
 }
 
 /* ---- the plan of an UPDATE ---- */

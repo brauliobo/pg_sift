@@ -1,6 +1,8 @@
 #ifndef SIFT_F2_TID_INTERVAL_H
 #define SIFT_F2_TID_INTERVAL_H
 
+#include "col/f2/cache.h"
+#include "col/f2/gbuf/int.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
@@ -63,5 +65,152 @@ tree_walk(const IntervalTree *t, int first, uint64 lo, bool (*hit) (int i, void 
 	}
 	return false;
 }
+
+typedef struct GranSlot
+{
+	uint64		tid_min;
+	uint64		tid_max;
+	uint32		gid;
+} GranSlot;
+
+typedef struct SiftGranIntervalIdx
+{
+	int			n;
+	GranSlot   *slots;			/* ascending by tid_min */
+	IntervalTree tree;
+} SiftGranIntervalIdx;
+
+typedef struct GranHits
+{
+	const SiftGranIntervalIdx *ix;
+	uint32	   *gids;
+	int			n;
+} GranHits;
+
+/* The envelope of the addresses of a part (SiftPartDesc.tid_min, tid_max) */
+typedef struct TidSlot
+{
+	uint64		tid_min;
+	uint64		tid_max;
+	int32		partition;
+	int32		part;
+} TidSlot;
+
+typedef struct SlabEnv
+{
+	BlockNumber head;
+	BlockNumber l0_head;
+	uint64		appends;
+	SiftChainStamp stamp;
+	uint64		tid_min;
+	uint64		tid_max;
+	bool		l0_known;
+	bool		known;
+} SlabEnv;
+
+typedef struct TidPartition
+{
+	uint64		id;
+	uint64		gen;
+} TidPartition;
+
+/* The interval tree depends on the ordered part lists. A change to scopes alone preserves every slot. */
+typedef struct TidIndex
+{
+	RelFileLocator locator;		/* first: the hash key */
+	Oid			relid;
+	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the index is made */
+	uint64		manifest_version;
+	uint64		tick;			/* sift_cache_tick() of its last use */
+	int			visits;			/* the lookups that walk it now: it is neither evicted nor rebuilt under them */
+	MemoryContext cx;			/* what the index holds */
+	int			n;
+	TidSlot    *slots;			/* the parts with an envelope, ascending by tid_min */
+	IntervalTree tree;
+	int			nloose;
+	TidSlot    *loose;			/* the parts without one: every address may be in them */
+	int			npartitions;
+	TidPartition *partitions;
+	SlabEnv    *slabs;			/* [v->npartitions] cached TID envelopes of un-flushed slabs, lazily filled */
+	dlist_node	lru_node;		/* in tid_lru, the one used longest ago first */
+	dlist_node	rel_node;		/* in the list of its relation */
+} TidIndex;
+
+static bool
+tid_index_matches(const TidIndex *ix, const SiftPlanSnapshot *v)
+{
+	if (ix->manifest_version == UINT64_MAX || ix->npartitions != v->npartitions)
+		return false;
+	for (int i = 0; i < v->npartitions; i++)
+		if (ix->partitions[i].id != v->partitions[i].part_id || ix->partitions[i].gen != v->partitions[i].manifest_gen)
+			return false;
+	return true;
+}
+
+typedef bool (*TidSlotVisit) (const TidSlot *slot, void *arg);
+
+typedef struct SlotWalk
+{
+	const TidIndex *ix;
+	TidSlotVisit visit;
+	void	   *arg;
+} SlotWalk;
+
+typedef struct LocateArg
+{
+	Relation	rel;
+	uint64		tid;
+	SiftF2Loc  *loc;
+	bool		live_only;
+	struct SiftXidCache *xc;
+	SiftF2RowAccept accept;
+	void	   *arg;
+	SiftF2LocateRemap remap;
+	SiftF2SlabFinder find;
+	SiftF2RowCheck check;
+	bool		published;
+#ifdef SIFT_TESTING
+	int			requests;
+	int			granules;
+#endif
+} LocateArg;
+
+#ifdef SIFT_TESTING
+#include "executor/instrument.h"
+#include "pgstat.h"
+
+static uint64 locate_sleeps;
+#define pg_usleep(us) do { locate_sleeps++; pg_usleep(us); } while (0)
+
+typedef struct LocateUsage
+{
+	BufferUsage buffers;
+	int64		blocks;
+	uint64		wal;
+	uint64		sleeps;
+} LocateUsage;
+
+static LocateUsage
+locate_usage(Relation rel)
+{
+	int64		blocks = pgstat_should_count_relation(rel) ? rel->pgstat_info->counts.blocks_fetched : -1;
+
+	return (LocateUsage) {pgBufferUsage, blocks, pgWalUsage.wal_bytes, locate_sleeps};
+}
+
+static void
+locate_report(Relation rel, const LocateUsage *before, bool found, int requests, int granules)
+{
+	BufferUsage io = {0};
+	int64		blocks = before->blocks >= 0 ? rel->pgstat_info->counts.blocks_fetched - before->blocks : -1;
+
+	BufferUsageAccumDiff(&io, &pgBufferUsage, &before->buffers);
+	elog(DEBUG1, "sift locate: found=%d tid_requests=%d granules=%d blocks=" INT64_FORMAT " sleeps=" UINT64_FORMAT " hits=" INT64_FORMAT " reads=" INT64_FORMAT
+		 " dirtied=" INT64_FORMAT " written=" INT64_FORMAT " temp_read=" INT64_FORMAT " temp_written=" INT64_FORMAT " wal=" UINT64_FORMAT,
+		 found, requests, granules, blocks, locate_sleeps - before->sleeps, io.shared_blks_hit, io.shared_blks_read, io.shared_blks_dirtied, io.shared_blks_written,
+		 io.temp_blks_read * BLCKSZ, io.temp_blks_written * BLCKSZ, pgWalUsage.wal_bytes - before->wal);
+}
+
+#endif
 
 #endif

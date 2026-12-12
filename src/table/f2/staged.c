@@ -7,7 +7,6 @@
 #include "utils/snapshot.h"
 
 #include "core/compat.h"
-#include "table/f2/gcache.h"
 #include "table/f2/spec.h"
 #include "table/f2/tbl.h"
 
@@ -17,24 +16,18 @@
  * inserter still runs: one that ended since the first look wrote the row at its pre-commit flush, and may have dropped its mark too (the mark goes after the row is written).
  */
 bool
-sift_tbl_f2_locate_or_wait(Relation rel, SiftF2Store *store, uint64 tid, Snapshot snapshot, SiftF2Loc *loc, bool *waiting)
+sift_tbl_f2_wait_staged(Relation rel, uint64 tid, Snapshot snapshot)
 {
 	TransactionId xmin = InvalidTransactionId;
 	uint32		token = 0;
 
-	*waiting = false;
-	if (sift_f2_locate_cached_read(rel, store, tid, loc))
-		return true;
-	if (snapshot->snapshot_type != SNAPSHOT_DIRTY)
-		return false;
 	SIFT_POINT("sift-staged-unwritten");
 	if (sift_tbl_rowlock_probe_staged(rel, tid, &xmin, &token) != SIFT_SPEC_ACTIVE)
-		return sift_f2_locate_cached_read(rel, store, tid, loc);
+		return false;
 	snapshot->xmin = xmin;
 	snapshot->xmax = InvalidTransactionId;
 	snapshot->speculativeToken = token;
-	*waiting = true;
-	return false;
+	return true;
 }
 
 void

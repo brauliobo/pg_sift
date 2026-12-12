@@ -128,8 +128,8 @@ sift_tbl_f2_pending_index_head(Relation rel, uint64 part_id, BlockNumber pd_head
 }
 
 /* The snapshot sees the row at tid deleted by a pending delete of the partition or by one the transaction has not written yet: two lookups by address, none of them reads the chain again */
-bool
-sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid)
+static bool
+pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 captured_version, uint64 tid)
 {
 	TransactionId xmax;
 	CommandId	cmax;
@@ -142,7 +142,7 @@ sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 
 	if (sift_stage_find_delete(v->rel, tid, &xmax, &cmax, &has_succ, &succ) && change_visible(v, xmax, cmax, false))
 		return true;
 	SIFT_F2_GATE(SIFT_F2_GATE_POINT_DELETE);
-	log = sift_pend_del_log(v->rel, entry, v->snap->curcid == v->pd_cid ? v->pd_epoch : 0);
+	log = sift_pend_del_log(v->rel, entry, captured_version, v->snap->curcid == v->pd_cid ? v->pd_epoch : 0);
 	for (int i = log != NULL ? sift_pend_del_log_newest(log, tid) : -1; i >= 0; i = sift_pend_del_log_prev(log, i))
 	{
 		const SiftPendDelRec *r = sift_pend_del_log_rec(log, i);
@@ -151,6 +151,12 @@ sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 
 			return true;
 	}
 	return false;
+}
+
+bool
+sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid)
+{
+	return pending_dead(v, entry, 0, tid);
 }
 
 /* ---- granules ---- */
@@ -181,7 +187,7 @@ row_inserted(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row)
  * instead of mixing a stale deletion vector with a newer partition entry; in-place DV delta-tail appends without a manifest bump are detected by re-checking stream length.
  */
 static bool
-dirty_dead(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 tid)
+dirty_dead(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 captured_version, uint64 tid)
 {
 	const SiftDvGran *dvg;
 
@@ -189,7 +195,18 @@ dirty_dead(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionE
 		gb->pin->dv_current = false;
 	dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	return (dvg != NULL && row_dead_in_dv(v, dvg, row)) ||
-		(entry != NULL && sift_tbl_f2_pending_dead(v, entry, tid));
+		(entry != NULL && pending_dead(v, entry, captured_version, tid));
+}
+
+static bool
+dirty_inserted(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 tid)
+{
+	v->snap->xmin = v->snap->xmax = InvalidTransactionId;
+	v->snap->speculativeToken = 0;
+	if (!row_inserted(v, gb, row))
+		return false;
+	sift_tbl_rowlock_dirty_probe(v->rel, tid, entry, v->snap);
+	return true;
 }
 
 static bool
@@ -199,11 +216,8 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 	bool		dead = false;
 
 	*retry = false;
-	v->snap->xmin = v->snap->xmax = InvalidTransactionId;
-	v->snap->speculativeToken = 0;
-	if (!row_inserted(v, gb, row))
+	if (!dirty_inserted(v, gb, row, entry, tid))
 		return false;
-	sift_tbl_rowlock_dirty_probe(v->rel, tid, entry, v->snap);
 	if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
 	{
 		*retry = true;
@@ -216,7 +230,7 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 			if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
 				*retry = true;
 			else
-				dead = dirty_dead(v, gb, row, entry, tid);
+				dead = dirty_dead(v, gb, row, entry, 0, tid);
 		}
 		PG_FINALLY();
 		{
@@ -227,7 +241,7 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 			return false;
 	}
 	else
-		dead = dirty_dead(v, gb, row, entry, tid);
+		dead = dirty_dead(v, gb, row, entry, 0, tid);
 	if (dead)
 		return false;
 	if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
@@ -239,7 +253,7 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 }
 
 static bool
-row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel, const SiftPartitionEntry *entry)
+row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel, const SiftPartitionEntry *entry, uint64 captured_version)
 {
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	uint64		tid = sift_f2_gbuf_tids(gb)[row];
@@ -249,19 +263,19 @@ row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIn
 		return false;
 	if (dvg != NULL && row_dead_in_dv(v, dvg, row))
 		return false;
-	return !(entry != NULL ? sift_tbl_f2_pending_dead(v, entry, tid) : pdel != NULL && sift_pdel_idx_has(pdel, tid));
+	return !(entry != NULL ? pending_dead(v, entry, captured_version, tid) : pdel != NULL && sift_pdel_idx_has(pdel, tid));
 }
 
 bool
 sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel)
 {
-	return row_visible(v, gb, row, pdel, NULL);
+	return row_visible(v, gb, row, pdel, NULL, 0);
 }
 
 bool
 sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry)
 {
-	return row_visible(v, gb, row, NULL, entry);
+	return row_visible(v, gb, row, NULL, entry, 0);
 }
 
 static void
@@ -589,68 +603,55 @@ sift_tbl_f2_filter_page(SiftTblVis *vis, BlockNumber vblock, uint64 *offmask, Si
 		offmask[w] &= visible[w];
 }
 
+typedef struct PointVisibility
+{
+	SiftTblVis *vis;
+	bool		visible;
+} PointVisibility;
+
+static void
+check_visible(Relation rel pg_attribute_unused(), uint64 tid, const SiftF2Loc *loc, void *arg)
+{
+	PointVisibility *p = arg;
+	SiftTblVis *v = p->vis;
+
+	SIFT_POINT("sift-fetch-located");
+	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
+		p->visible = dirty_inserted(v, loc->gb, loc->row, &loc->entry, tid) &&
+			!dirty_dead(v, loc->gb, loc->row, &loc->entry, loc->captured_version, tid);
+	else
+		p->visible = row_visible(v, loc->gb, loc->row, NULL, &loc->entry, loc->captured_version);
+	SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_VISIBLE);
+}
+
 bool
 sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
 						   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting)
 {
-	Snapshot	snapshot = vis->snap;
+	PointVisibility p = {.vis = vis};
 
 	*waiting = false;
-	memset(loc, 0, sizeof(*loc));
-	for (;;)
+	*store = sift_f2_store_open(rel);
+	if (!sift_f2_locate_checked(rel, *store, tid, check_visible, &p, loc, manifest_ver))
 	{
-		uint64		ver;
-		bool		retry = false;
-		bool volatile ok = false;
-
-		*store = sift_f2_store_open(rel);
-		ver = sift_vis_f2_manifest_now(rel);
-		if (!sift_tbl_f2_locate_or_wait(rel, *store, tid, snapshot, loc, waiting))
-		{
-			if (*waiting || sift_vis_f2_manifest_now(rel) == ver)
-				return *waiting;
-			CHECK_FOR_INTERRUPTS();
-			continue;
-		}
-		if (hold_gb)
-			loc->gb = sift_f2_gbuf_hold(loc->gb);
-		PG_TRY();
-		{
-			bool		visible;
-
-			SIFT_POINT("sift-fetch-located");
-			visible = snapshot->snapshot_type == SNAPSHOT_DIRTY ?
-				sift_tbl_f2_vis_dirty_point(vis, loc->gb, loc->row, &loc->entry, ver, &retry) :
-				sift_tbl_f2_vis_point(vis, loc->gb, loc->row, &loc->entry);
-
-			retry |= sift_vis_f2_manifest_now(rel) != ver;
-			ok = visible && !retry;
-		}
-		PG_FINALLY();
-		{
-			if (!ok)
-			{
-				if (hold_gb)
-					sift_f2_gbuf_unhold(loc->gb);
-				else
-					sift_f2_gbuf_unref(loc->gb);
-				loc->gb = NULL;
-			}
-		}
-		PG_END_TRY();
-		if (!ok)
-		{
-			if (retry)
-			{
-				CHECK_FOR_INTERRUPTS();
-				continue;
-			}
+		if (vis->snap->snapshot_type != SNAPSHOT_DIRTY)
 			return false;
+		if (sift_tbl_f2_wait_staged(rel, tid, vis->snap))
+		{
+			*waiting = true;
+			return true;
 		}
-		if (manifest_ver != NULL)
-			*manifest_ver = ver;
-		return true;
+		if (!sift_f2_locate_checked(rel, *store, tid, check_visible, &p, loc, manifest_ver))
+			return false;
 	}
+	if (!p.visible)
+	{
+		sift_f2_gbuf_unref(loc->gb);
+		loc->gb = NULL;
+	}
+	else if (hold_gb)
+		loc->gb = sift_f2_gbuf_hold(loc->gb);
+	return p.visible;
 }
 
 bool

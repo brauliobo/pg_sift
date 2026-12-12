@@ -554,12 +554,17 @@ test_tid_index_evict_during_room(void)
 	tid_visit_done(ix);
 	SIFT_CHECK(ix->visits == 0);
 
+	snap.manifest_version++;
+	SIFT_CHECK(tid_index_of(&rel, &snap, CurrentMemoryContext) == ix && ix->manifest_version == 2);
+	tid_visit_done(ix);
+
 	/* Stale manifest_version: sift_cache_room evicts the old TidIndex before replacement; must not UAF/double-free. */
-	snap.manifest_version = 2;
+	entry.manifest_gen++;
+	snap.manifest_version++;
 	evict_during_room = true;
 	ix = tid_index_of(&rel, &snap, CurrentMemoryContext);
 	evict_during_room = false;
-	SIFT_CHECK(ix != NULL && ix->manifest_version == 2);
+	SIFT_CHECK(ix != NULL && ix->manifest_version == 3);
 	tid_visit_done(ix);
 	tid_index_drop(ix);
 	pgshim_reset();

@@ -32,6 +32,7 @@
 #include "col/f2/scan/int.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/manifest/walk.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
@@ -653,8 +654,8 @@ not_moved_on(const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int ro
 	SiftPartTailView tv;
 
 	SIFT_F2_GATE(SIFT_F2_GATE_CD_LOCATE);
-	if (!sift_part_tail_read_chain(current->index, entry, 0, gb->pin->part_gen, &tv) ||
-		!address_is_current(current->index, entry, &tv, gb, (uint16) row))
+	sift_part_tail_read_captured(current->index, entry, 0, &tv);
+	if (!address_is_current(current->index, entry, &tv, gb, (uint16) row))
 		return false;
 	if (current->tail != NULL)
 		*current->tail = tv;
@@ -682,7 +683,8 @@ locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64
 								 sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber))
 			continue;
 		appends = sift_part_appends(&current->index->rd_locator, (uint32) entry.part_id);
-		if (!sift_part_tail_read_chain_at(read, &entry, view->manifest_version, UINT64_MAX, &tv) || !tv.has_col_delta)
+		sift_part_tail_read_captured(read->rel, &entry, view->manifest_version, &tv);
+		if (!tv.has_col_delta)
 			continue;
 		hit = published_remap(current->index, current->cache, &entry, &tv, view->manifest_version, appends, tid);
 		if (hit.part_gen == 0)
@@ -707,7 +709,7 @@ sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, 
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: only a writer locates a published row by its column delta remaps, and the append counts it keys them by are not replayed");
 
-	return sift_f2_locate_published_if(index, store, tid, true, NULL, not_moved_on, locate_remapped, &current, loc);
+	return sift_f2_locate_published_if(index, store, tid, true, not_moved_on, locate_remapped, &current, loc);
 }
 
 static void

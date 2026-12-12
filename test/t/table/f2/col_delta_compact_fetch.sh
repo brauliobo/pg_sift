@@ -61,6 +61,7 @@ seq_rows=$'7998|8098\n7999|7999\n8000|8000'
 agg_rows=$(sql race "SELECT count(*), sum(i + CASE WHEN i % 3 = 0 THEN 100 ELSE 0 END)
 	FROM generate_series(1, 10000) i WHERE i NOT BETWEEN 8001 AND 8003") || bail "aggregate oracle"
 
+run_race visibility SIFT_F2_GATE_LOCATE_VISIBLE '42|142|2' "SET enable_seqscan = off" "SELECT id, v, k FROM race_rows WHERE id = 42"
 run_race point SIFT_F2_GATE_CD_FETCH '42|142|2' "BEGIN ISOLATION LEVEL REPEATABLE READ" "SET enable_seqscan = off" \
 	"SELECT id, v, k FROM race_rows WHERE id = 42" "COMMIT"
 run_race bitmap SIFT_F2_GATE_BITMAP_VIEW "$seq_rows" "BEGIN ISOLATION LEVEL SERIALIZABLE" \
@@ -111,13 +112,40 @@ check "the point fetch excludes the deleted row" test ! -s "$reader_log"
 [[ ! -s $reader_log ]] || diag "$(cat "$reader_log")"
 
 sql race "CREATE FUNCTION race_locate(regclass, tid) RETURNS bool AS 'pg_sift', 'sift_test_f2_locate_ref' LANGUAGE C STRICT" \
-	"CREATE FUNCTION race_gcache_refs() RETURNS bigint AS 'pg_sift', 'sift_test_f2_gcache_refs' LANGUAGE C" \
 	"CREATE FUNCTION race_wait_meta_cleanup(regclass) RETURNS bool AS 'pg_sift', 'sift_test_f2_wait_meta_cleanup' LANGUAGE C STRICT" \
 	>/dev/null || bail "install refcount probes"
 tid=$(sql race "SELECT ctid FROM race_rows WHERE id = 42") || bail "find the published TID"
+locate_probes race
+for n in 0 1 4 16; do
+	locate_hold race SIFT_F2_GATE_LOCATE_PUBLISHED
+	sql race "SET sift.test_phase_gate = $G" "SET client_min_messages = DEBUG1" \
+		"SELECT race_locate('race_rows', '(9999,1)')" "SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('race_rows')" >"$reader_log" 2>&1 &
+	reader=$!
+	locate_publish race race_rows "$n" "$reader_log"
+	wait "$reader" || bail "miss: $(tail -20 "$reader_log")"
+	locate_check "$reader_log" "absent TID $n" 0
+	check "absent TID $n stays absent" grep -qx f "$reader_log"
+	for gate_name in SIFT_F2_GATE_LOCATE_VISIBLE SIFT_F2_GATE_ROW_STATE; do
+		lock=""
+		[[ $gate_name != SIFT_F2_GATE_ROW_STATE ]] || lock="FOR UPDATE"
+		locate_hold race "$gate_name"
+		sql race "SET sift.test_phase_gate = $G" "SET client_min_messages = DEBUG1" "SET enable_seqscan = off" \
+			"SELECT id, v FROM race_rows WHERE id = 42 $lock" "SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('race_rows')" >"$reader_log" 2>&1 &
+		reader=$!
+		locate_publish race race_rows "$n" "$reader_log"
+		wait "$reader" || bail "fetch: $(tail -20 "$reader_log")"
+		locate_check "$reader_log" "$gate_name $n"
+		check "$gate_name $n returns the row once" test "$(grep -E '^[0-9]+[|]' "$reader_log")" = '42|42'
+	done
+done
+
+locate_cancel race race_rows SIFT_F2_GATE_LOCATE_VISIBLE "SELECT id, v FROM race_rows WHERE id = 42" '42|42'
+locate_cancel race race_rows SIFT_F2_GATE_ROW_STATE "$cached_lock" '42|42'
+locate_cancel race race_rows SIFT_F2_GATE_LOCATE_PUBLISHED "SELECT race_locate('race_rows', '(9999,1)')" f
+
 sess_open race canceled
 sess_say canceled "SET application_name = 'cancel_locate'; SET sift.backend_cache_kb = 32768;"
-sess_say canceled "SELECT race_locate('race_rows', '$tid'), race_gcache_refs();"
+sess_say canceled "SELECT race_locate('race_rows', '$tid'), locate_refs();"
 wait_for "grep -qx 't|0' '$(dir race)/canceled.out'" 60 || bail "warm the granule cache"
 tap_tx_hold race gate "SELECT pg_advisory_lock($((G + $(phase SIFT_F2_GATE_LOCATE_META))))"
 sess_say canceled "\\set VERBOSITY verbose"
@@ -134,7 +162,7 @@ wait_for "grep -qx t '$(dir race)/cleaner.out'" 60 || bail "metapage pin survive
 check "the canceled lookup releases the metapage pin before the gate opens" test "$(cat "$(dir race)/cleaner.out")" = t
 sess_close cleaner
 tap_tx_release gate
-sess_say canceled "RESET sift.test_phase_gate; SELECT race_gcache_refs();"
+sess_say canceled "RESET sift.test_phase_gate; SELECT locate_refs();"
 sess_close canceled
 check "the canceled lookup leaves no extra granule cache references" test "$(tail -n 1 "$(dir race)/canceled.out")" = 0
 

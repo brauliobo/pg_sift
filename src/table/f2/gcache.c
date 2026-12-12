@@ -14,7 +14,6 @@
 #include "utils/rel.h"
 
 #include "col/f2/gbuf/int.h"
-#include "col/f2/l0/stage.h"
 #include "core/cachebudget.h"
 #include "core/f2/meta.h"
 #include "core/catname.h"
@@ -839,9 +838,7 @@ sift_f2_gcache_forget(const RelFileLocator *locator)
 bool
 sift_f2_locate_cached_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
 {
-	if (sift_stage_holds_in(rel, tid, tid))
-		sift_stage_flush(rel);
-	return sift_f2_locate_read(rel, store, tid, sift_f2_gcache_get, NULL, NULL, NULL, loc);
+	return sift_f2_locate_checked(rel, store, tid, NULL, NULL, loc, NULL);
 }
 
 #ifdef SIFT_TESTING

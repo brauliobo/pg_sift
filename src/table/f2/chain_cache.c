@@ -19,6 +19,7 @@
 #include "core/f2/gate.h"
 #include "core/compat.h"
 #include "core/f2/meta.h"
+#include "core/f2/manifest/walk.h"
 #include "core/part_lock.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -432,7 +433,7 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, BlockNumber pd_head, Slot
 }
 
 static BlockNumber
-cached_pd_head(Relation rel, const SiftPartitionEntry *entry)
+cached_pd_head(Relation rel, const SiftPartitionEntry *entry, uint64 captured_version)
 {
 	BlockNumber tail_blk;
 	uint64		appends;
@@ -444,17 +445,17 @@ cached_pd_head(Relation rel, const SiftPartitionEntry *entry)
 	tail_blk = sift_partentry_disk_tail_blk(entry);
 	if (tail_blk == InvalidBlockNumber)
 		return InvalidBlockNumber;
-	if (RecoveryInProgress())
-	{
-		sift_part_tail_read(rel, entry, &tv);
-		return tv.pd_head;
-	}
-	appends = sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
+	appends = RecoveryInProgress() ? 0 : sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
 	m = &pd_head_memo[((uint64) entry->part_id ^ rel->rd_locator.relNumber) & (lengthof(pd_head_memo) - 1)];
-	if (m->valid && RelFileLocatorEquals(m->loc, rel->rd_locator) && m->part_id == entry->part_id &&
+	if (!RecoveryInProgress() && m->valid && RelFileLocatorEquals(m->loc, rel->rd_locator) && m->part_id == entry->part_id &&
 		m->tail_blk == tail_blk && m->manifest_gen == entry->manifest_gen && m->appends == appends)
 		return m->pd_head;
-	sift_part_tail_read(rel, entry, &tv);
+	if (captured_version != 0)
+		sift_part_tail_read_captured(rel, entry, captured_version, &tv);
+	else
+		sift_part_tail_read(rel, entry, &tv);
+	if (RecoveryInProgress())
+		return tv.pd_head;
 	*m = (PdHeadMemo) {
 		.loc = rel->rd_locator,.part_id = entry->part_id,.manifest_gen = entry->manifest_gen,
 		.appends = appends,.relhash = sift_f2_rel_hash(rel),.tail_blk = tail_blk,
@@ -464,11 +465,11 @@ cached_pd_head(Relation rel, const SiftPartitionEntry *entry)
 }
 
 const SiftPendDelLog *
-sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
+sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 captured_version, uint64 epoch)
 {
 	Slot	   *s;
 	MemoryContext old;
-	BlockNumber pd_head = cached_pd_head(rel, entry);
+	BlockNumber pd_head = cached_pd_head(rel, entry, captured_version);
 	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = pd_head};
 
 	if (pd_head == InvalidBlockNumber)

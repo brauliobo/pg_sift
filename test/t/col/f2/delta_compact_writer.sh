@@ -5,7 +5,7 @@
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test' >&2; exit 0; }
 
 G=7800
-plan 108
+done_testing
 node_init race 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
@@ -88,6 +88,27 @@ run_race() {
 	check "$tag has exact heap/index parity after VACUUM" parity
 	check "$tag passes sift.check" test "$(sql race "SELECT count(*) FROM sift.check('race_idx', true)")" = 0
 }
+
+locate_probes race
+for n in 0 1 4 16 compact; do
+	fixture 2.1 || bail "writer setup"
+	log="$(dir race)/writer.out"
+	locate_hold race SIFT_F2_GATE_LOCATE_PUBLISHED
+	sql race "SET sift.test_phase_gate = $G" "SET client_min_messages = DEBUG1" \
+		"UPDATE race_rows SET v = v + 100 WHERE id = 42 RETURNING id, v" "SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('race_idx')" >"$log" 2>&1 &
+	writer=$!
+	if [[ $n == compact ]]; then
+		locate_publish race race_idx 1 "$log" compact
+	else
+		locate_publish race race_idx "$n" "$log"
+	fi
+	wait "$writer" || bail "writer: $(tail -20 "$log")"
+	locate_check "$log" "writer $n"
+	check "writer $n keeps each row once" parity
+done
+
+locate_cancel race race_idx SIFT_F2_GATE_LOCATE_PUBLISHED "UPDATE race_rows SET v = v + 1 WHERE id = 42 RETURNING id, v" '42|143'
+check "rolled back writer leaves the original row intact" parity
 
 for version in 2.1 2.0 2.0-legacy; do
 	for isolation in 'READ COMMITTED' 'REPEATABLE READ' SERIALIZABLE; do

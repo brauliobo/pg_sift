@@ -9,7 +9,7 @@
 
 [[ ${SIFT_FORMAT:-2} != 1 && -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs Format 2 and pg_sift_test'; exit 0; }
 G=7900
-plan 15
+done_testing
 node_init mv 0 "autovacuum = off
 sift.async_maintenance = off
 max_parallel_maintenance_workers = 0"
@@ -23,6 +23,14 @@ sql mv "CREATE EXTENSION pg_sift_test CASCADE" \
 Q="SELECT count(*) || ':' || sum(v) FROM h"
 ans() { sql mv "SET sift.enable_agg = $([[ $1 == heap ]] && echo off || echo on)" "SET sift.test_no_heapfree = $([[ $1 == checked ]] && echo on || echo off)" "$Q" | tail -n 1; }
 one_answer() { out="free $(ans free) checked $(ans checked) heap $(ans heap)"; [[ $(ans free) == $(ans heap) && $(ans checked) == $(ans heap) ]]; }
+same_rows() {
+	local q="SELECT id, count(*), sum(g), sum(v) FROM h GROUP BY id ORDER BY id" indexed heap plan
+	plan=$(sql mv "SET sift.agg_force = on" "EXPLAIN (COSTS OFF) $q") || return
+	[[ $plan == *"Index: h_x"* ]] || { diag "$plan"; return 1; }
+	indexed=$(sql mv "SET sift.agg_force = on" "$q") || return
+	heap=$(sql mv "SET sift.enable_agg = off" "SET sift.enable_scan = off" "$q") || return
+	[[ $indexed == "$heap" && $(wc -l <<<"$heap") == 2000 ]]
+}
 gate_waiting() {
 	[[ $(sql mv "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 20983 AND objid = $1 AND objsubid = 2 AND NOT granted") == 1 ]]
 }
@@ -46,8 +54,12 @@ reindex() {
 	sess_say gates "SELECT pg_advisory_lock(20983, 8), pg_advisory_lock($((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED)))); SELECT 'locked';"
 	wait_for "grep -qx locked '$D/gates.out'" 20 || bail "gate lock"
 	sess_open mv build
-	sess_say build "\set ON_ERROR_STOP on"
-	sess_say build "LOAD 'pg_sift'; SET sift.test_build_gate = on; SET sift.test_phase_gate = $G; SET client_min_messages = DEBUG1; REINDEX INDEX CONCURRENTLY h_x; SELECT 'built';"
+	if [[ ${3:-} == cancel ]]; then
+		sess_say build "\set VERBOSITY verbose"
+	else
+		sess_say build "\set ON_ERROR_STOP on"
+	fi
+	sess_say build "LOAD 'pg_sift'; SET sift.test_build_gate = on; SET sift.test_phase_gate = $G; SET client_min_messages = DEBUG1; REINDEX INDEX CONCURRENTLY h_x; SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins(coalesce(to_regclass('h_x_ccnew'), 'h_x'::regclass)); SELECT 'built';"
 	wait_for "gate_waiting 8" 20 || bail "the build did not reach its gate: $(tail -20 "$D/build.out")"
 	sess_open mv writer
 	sess_say writer "BEGIN; UPDATE h SET v = v WHERE false; SELECT 'holding';"
@@ -61,8 +73,36 @@ reindex() {
 	[[ -z $2 ]] || eval "$2"
 	sess_say gates "SELECT pg_advisory_unlock($((G + $(phase SIFT_F2_GATE_VALIDATE_MOVED))));"
 	sess_close gates
+	if [[ ${3:-} == cancel ]]; then
+		locate_cancel_waiter mv "$D/build.out"
+		sess_say build "\set ON_ERROR_STOP on"
+		sess_say build "RESET sift.test_phase_gate; RESET sift.test_build_gate; DROP INDEX h_x_ccnew;"
+		sess_say build "BEGIN; SAVEPOINT undo; UPDATE h SET v = v + 1 WHERE id = 4; ROLLBACK TO undo; COMMIT;"
+		sess_say build "REINDEX INDEX CONCURRENTLY h_x; SELECT 'reused';"
+	elif [[ ${3:-} == fold ]]; then
+		locate_publish mv h_x_ccnew 1 "$D/build.out" fold
+	elif [[ -n ${3:-} ]]; then
+		locate_publish mv h_x_ccnew "$3" "$D/build.out"
+	fi
 	sess_close build
 }
+
+locate_probes mv
+for n in 0 1 4 16 fold; do
+	locate_hold mv SIFT_F2_GATE_LOCATE_MISS
+	reindex "4" "" "$n"
+	locate_check "$D/build.out" "validation $n"
+	check "validation $n inserts no duplicate" test "$(inserted)" = 0
+	check "validation $n keeps exactly the heap rows" same_rows
+done
+
+locate_hold mv SIFT_F2_GATE_LOCATE_MISS
+before=$(sql mv "SELECT v FROM h WHERE id = 4")
+reindex "4" "" cancel
+check "canceled validation releases references and pins" grep -qx 'refs=0|pins=0' "$D/build.out"
+check "the same session reindexes after rollback" grep -qx reused "$D/build.out"
+check "only the concurrent writer committed" test "$(sql mv "SELECT v FROM h WHERE id = 4")" = "$((before + 1))"
+check "no stale index or duplicate after cancellation" same_rows
 
 reindex "5, 777, 1500" ""
 check "REINDEX CONCURRENTLY completes after the writer" grep -qx built "$D/build.out"
