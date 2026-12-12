@@ -31,21 +31,6 @@
 #include "core/memtrack.h"
 #include "table/f2/col_delta/col_delta.h"
 
-static void
-note_miss(SiftAggPreagg *pa, Relation rel, const char *slug, bool fixable)
-{
-	if (!OidIsValid(pa->relid) && rel != NULL)
-		pa->relid = RelationGetRelid(rel);
-	for (int i = 0; i < pa->nmisses; i++)
-		if (pa->misses[i].fixable == fixable && strcmp(pa->misses[i].slug, slug) == 0)
-		{
-			pa->misses[i].units++;
-			return;
-		}
-	if (pa->nmisses < lengthof(pa->misses))
-		pa->misses[pa->nmisses++] = (typeof(pa->misses[0])) {slug, fixable, 1};
-}
-
 static bool def_plain(const SiftColDef *d) { return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && !(d->flags & SIFT_COLD_LOSSY) && (d->path == NULL || d->path[0] == '\0'); }
 static bool path_scalar(const SiftColDef *d) { return d->kind == SIFT_COLK_SCALAR && sift_col_def_has_kinds(d) && !(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)); }
 static bool path_astext_scalar(const SiftColDef *d) { return d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT && (d->flags & SIFT_COLD_ASTEXT) && sift_col_def_has_kinds(d) && !(d->flags & SIFT_COLD_LOSSY); }
@@ -136,26 +121,48 @@ sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g)
 }
 
 void
+sift_preagg_note_miss(SiftPreaggMisses *ms, Relation rel, const char *slug, bool fixable)
+{
+	if (!OidIsValid(ms->relid) && rel != NULL)
+		ms->relid = RelationGetRelid(rel);
+	for (int i = 0; i < ms->n; i++)
+		if (ms->at[i].fixable == fixable && strcmp(ms->at[i].slug, slug) == 0)
+		{
+			ms->at[i].units++;
+			return;
+		}
+	if (ms->n < lengthof(ms->at))
+		ms->at[ms->n++] = (typeof(ms->at[0])) {slug, fixable, 1};
+}
+
+void
+sift_preagg_report_misses(const SiftPreaggMisses *ms)
+{
+	int64		total = 0;
+
+	for (int i = 0; i < ms->n; i++)
+	{
+		sift_stats_rollup_miss(ms->relid, ms->at[i].slug, ms->at[i].fixable, 1, ms->at[i].units);
+		total += ms->at[i].units;
+	}
+	if (total > 0)
+		sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, total);
+}
+
+void
 sift_agg_preagg_end(SiftAggPreagg *pa)
 {
-	int64		total_miss = 0;
-
-	for (int i = 0; i < pa->nmisses; i++)
-	{
-		sift_stats_rollup_miss(pa->relid, pa->misses[i].slug, pa->misses[i].fixable, 1, pa->misses[i].units);
-		total_miss += pa->misses[i].units;
-		if (pa->misses[i].fixable && (strcmp(pa->misses[i].slug, "no_preagg") == 0 ||
-			strcmp(pa->misses[i].slug, "no_matching_cube") == 0))
+	sift_preagg_report_misses(&pa->misses);
+	for (int i = 0; i < pa->misses.n; i++)
+		if (pa->misses.at[i].fixable && (strcmp(pa->misses.at[i].slug, "no_preagg") == 0 ||
+			strcmp(pa->misses.at[i].slug, "no_matching_cube") == 0))
 		{
-			Relation    base = relation_open(pa->relid, NoLock);
-			Oid         table = base->rd_index != NULL ? base->rd_index->indrelid : pa->relid;
+			Relation    base = relation_open(pa->misses.relid, NoLock);
+			Oid         table = base->rd_index != NULL ? base->rd_index->indrelid : pa->misses.relid;
 
-			sift_stats_rollup_advice(pa->relid, pa->misses[i].slug, table, sift_agg_index_advice(base, pa->spec));
+			sift_stats_rollup_advice(pa->misses.relid, pa->misses.at[i].slug, table, sift_agg_index_advice(base, pa->spec));
 			relation_close(base, NoLock);
 		}
-	}
-	if (total_miss > 0)
-		sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, total_miss);
 	sift_agg_preagg_close_stored(pa);
 	MemoryContextDelete(pa->pcx);
 	MemoryContextDelete(pa->gcx);
@@ -662,51 +669,51 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG))
 	{
-		note_miss(pa, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
+		sift_preagg_note_miss(&pa->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
 	}
 	if ((!pb->bound || pb->derived || pb->gen != o->desc->part_gen) && !sift_agg_preagg_bind_part(pa, o, NULL))
 	{
-		note_miss(pa, o->rel, "no_matching_cube", true);
+		sift_preagg_note_miss(&pa->misses, o->rel, "no_matching_cube", true);
 		return false;
 	}
 	if (!pb->usable)
 	{
-		note_miss(pa, o->rel, "no_matching_cube", true);
+		sift_preagg_note_miss(&pa->misses, o->rel, "no_matching_cube", true);
 		return false;
 	}
 	if (!sift_agg_preagg_preds_answerable(pb, o))
 	{
-		note_miss(pa, o->rel, "pred_not_in_cube", true);
+		sift_preagg_note_miss(&pa->misses, o->rel, "pred_not_in_cube", true);
 		return false;
 	}
 	if (!patch_answerable(pa, pb, o))
 	{
-		note_miss(pa, o->rel, "col_delta_patch", false);
+		sift_preagg_note_miss(&pa->misses, o->rel, "col_delta_patch", false);
 		return false;
 	}
 	if (!sift_agg_preagg_granule_visible(pa, o))
 	{
-		note_miss(pa, o->rel, "unsettled_visibility", true);
+		sift_preagg_note_miss(&pa->misses, o->rel, "unsettled_visibility", true);
 		return false;
 	}
 	if ((nexcl = sift_preagg_excl_rows(o, excl)) < 0)
 	{
-		note_miss(pa, o->rel, "too_many_dead_rows", true);
+		sift_preagg_note_miss(&pa->misses, o->rel, "too_many_dead_rows", true);
 		return false;
 	}
 	if (nexcl > 0 && ((pb->has_dist && has_dict_dist(pa, pb)) || (pb->reads.float_sum != 0 && sift_agg_exact_float)))
 	{
-		note_miss(pa, o->rel, "dead_rows_unsubtractable", true);
+		sift_preagg_note_miss(&pa->misses, o->rel, "dead_rows_unsubtractable", true);
 		return false;
 	}
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
 	if (gran.ncells == 0)
-		note_miss(pa, o->rel, "granule_skipped", false);
+		sift_preagg_note_miss(&pa->misses, o->rel, "granule_skipped", false);
 	else if (!paths_exact(pa, pb, o))
-		note_miss(pa, o->rel, "variant_overflow", false);
+		sift_preagg_note_miss(&pa->misses, o->rel, "variant_overflow", false);
 	else if ((nexcl == 0 || correct_cells(pa, pb, o, &gran, excl, nexcl)) &&
 			 (o->patch == NULL || repatch_cells(pa, pb, o, &gran, excl, nexcl)))
 	{
@@ -725,10 +732,10 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		else
 			done = sift_agg_preagg_fold_cells(pa, pb, o, &gran);
 		if (!done)
-			note_miss(pa, o->rel, "subtract_fallback", false);
+			sift_preagg_note_miss(&pa->misses, o->rel, "subtract_fallback", false);
 	}
 	else
-		note_miss(pa, o->rel, "subtract_fallback", false);
+		sift_preagg_note_miss(&pa->misses, o->rel, "subtract_fallback", false);
 	MemoryContextSwitchTo(old);
 	if (done)
 	{

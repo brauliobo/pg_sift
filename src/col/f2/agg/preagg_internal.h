@@ -133,14 +133,7 @@ struct SiftAggPreagg
 	SiftVec		dvec;
 	void	   *ddata;
 	int64	   *scratch;
-	Oid			relid;
-	struct
-	{
-		const char *slug;
-		bool		fixable;
-		int64		units;
-	}			misses[8];
-	int			nmisses;
+	SiftPreaggMisses misses;
 };
 
 extern bool sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *offer, const SiftDerivedRecord *record);

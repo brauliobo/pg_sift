@@ -16,21 +16,6 @@
 #include "core/cmp.h"
 #include "core/popcount.h"
 
-static void
-note_miss(SiftAggMapPreagg *m, Relation rel, const char *slug, bool fixable)
-{
-	if (!OidIsValid(m->relid) && rel != NULL)
-		m->relid = RelationGetRelid(rel);
-	for (int i = 0; i < m->nmisses; i++)
-		if (m->misses[i].fixable == fixable && strcmp(m->misses[i].slug, slug) == 0)
-		{
-			m->misses[i].units++;
-			return;
-		}
-	if (m->nmisses < lengthof(m->misses))
-		m->misses[m->nmisses++] = (typeof(m->misses[0])) {slug, fixable, 1};
-}
-
 SiftAggMapPreagg *
 sift_agg_map_preagg_begin(UnRun *u)
 {
@@ -112,15 +97,7 @@ sift_agg_map_preagg_begin(UnRun *u)
 void
 sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 {
-	int64		total_miss = 0;
-
-	for (int i = 0; i < m->nmisses; i++)
-	{
-		sift_stats_rollup_miss(m->relid, m->misses[i].slug, m->misses[i].fixable, 1, m->misses[i].units);
-		total_miss += m->misses[i].units;
-	}
-	if (total_miss > 0)
-		sift_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, total_miss);
+	sift_preagg_report_misses(&m->misses);
 	foreach_ptr(SiftPreaggStored, stored, m->stored)
 		sift_preagg_stored_close(stored);
 	sift_agg_map_dim_close(m);
@@ -601,19 +578,19 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (m->stored == NIL && (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
 	{
-		note_miss(m, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
+		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
 	}
 	if (o->patch != NULL)
 	{
-		note_miss(m, o->rel, "col_delta_patch", false);
+		sift_preagg_note_miss(&m->misses, o->rel, "col_delta_patch", false);
 		return false;
 	}
 	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored_granules)
 		sift_agg_map_bind_granule(m, o);
 	if (!pb->usable)
 	{
-		note_miss(m, o->rel, "no_matching_cube", true);
+		sift_preagg_note_miss(&m->misses, o->rel, "no_matching_cube", true);
 		return false;
 	}
 	if (pb->stored != NULL && o->vis == SIFT_GVIS_PER_ROW)
@@ -621,18 +598,18 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	cd = &pb->pp->cube[pb->cube];
 	if (!sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets, pb->eb.pred_dim, cd, &pb->pbind))
 	{
-		note_miss(m, o->rel, "pred_not_in_cube", true);
+		sift_preagg_note_miss(&m->misses, o->rel, "pred_not_in_cube", true);
 		return false;
 	}
 	if (!sift_agg_preagg_rows_known(&m->u->vet, &m->u->vis, o))
 	{
-		note_miss(m, o->rel, "unsettled_visibility", true);
+		sift_preagg_note_miss(&m->misses, o->rel, "unsettled_visibility", true);
 		return false;
 	}
 	if ((pb->stored == NULL || pb->stored->granularity != SIFT_PREAGG_GRANULE) &&
 		sift_preagg_dead_rows(o, dead) != 0)
 	{
-		note_miss(m, o->rel, "dead_rows_in_granule", true);
+		sift_preagg_note_miss(&m->misses, o->rel, "dead_rows_in_granule", true);
 		return false;
 	}
 	absence = sift_agg_preagg_vqual_absence(pb->eb.vq, o);
@@ -648,7 +625,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 													&m->match_rows, &m->match_cap, &nmatch)) ||
 		(!pruned && !sift_agg_map_dim_gran_ok(m, o, &pruned)))
 	{
-		note_miss(m, o->rel, "pred_not_in_cube", true);
+		sift_preagg_note_miss(&m->misses, o->rel, "pred_not_in_cube", true);
 		return false;
 	}
 	if (pruned)
@@ -662,16 +639,16 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	if (gran.ncells > 0)
 	{
 		if (pb->has_dist && !dist_gran_ok(m, o, cd, &gran))
-			note_miss(m, o->rel, "dist_overflow", false);
+			sift_preagg_note_miss(&m->misses, o->rel, "dist_overflow", false);
 		else if (!sift_agg_preagg_elem_verify_cells(o, m->u->ps.pred, m->u->ps.npred, cd, pb->dict, &gran,
 													&pb->pbind, &pb->eb, m->psets, pb->key_dim, pb->is_per_fact,
 													m->use_vq_cells,
 													m->month_key_idx >= 0 && !m->has_const_month) ||
 				 !sift_agg_map_dim_verify_shift(m, o, cd, &gran, nmatch, cell_passes))
-			note_miss(m, o->rel, "pred_not_in_cube", true);
+			sift_preagg_note_miss(&m->misses, o->rel, "pred_not_in_cube", true);
 		else if (m->has_count_rows && m->dim_ctx.kdim >= 0 &&
 				 !sift_agg_map_dim_kmap_gran_injective(m, o, cd, &gran, nmatch, &kmap_ops))
-			note_miss(m, o->rel, "kmap_collision", false);
+			sift_preagg_note_miss(&m->misses, o->rel, "kmap_collision", false);
 		else
 		{
 			m->has_period_row = false;
@@ -694,7 +671,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		}
 	}
 	else
-		note_miss(m, o->rel, "granule_skipped", false);
+		sift_preagg_note_miss(&m->misses, o->rel, "granule_skipped", false);
 	MemoryContextSwitchTo(old);
 	if (done && pb->stored != NULL)
 	{

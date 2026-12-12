@@ -184,14 +184,7 @@ struct SiftAggMapPreagg
 	MapDimCtx	dim_ctx;
 	bool		req_const_null[SIFT_AGG_MAX_KEYS * 2 + 1];
 	int64		req_const_val[SIFT_AGG_MAX_KEYS * 2 + 1];
-	Oid			relid;
-	struct
-	{
-		const char *slug;
-		bool		fixable;
-		int64		units;
-	}			misses[8];
-	int			nmisses;
+	SiftPreaggMisses misses;
 };
 
 extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);

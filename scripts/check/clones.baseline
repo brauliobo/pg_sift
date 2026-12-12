@@ -208,11 +208,10 @@ src/col/f1_engine/store_ops_unnest_test.c	36
 src/col/f2/agg/bridge.c	19
 src/col/f2/agg/card.c	49
 src/col/f2/agg/datum.c	11
-src/col/f2/agg/map_preagg.c	41
+src/col/f2/agg/map_preagg.c	31
 src/col/f2/agg/map_preagg_bind.c	8
 src/col/f2/agg/map_preagg_dim.c	25
 src/col/f2/agg/map_preagg_kmap.c	51
-src/col/f2/agg/preagg.c	10
 src/col/f2/agg/preagg_elem.c	40
 src/col/f2/agg/preagg_injective.c	17
 src/col/f2/agg/preagg_pred.c	36

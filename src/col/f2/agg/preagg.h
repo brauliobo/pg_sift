@@ -24,6 +24,23 @@
 typedef struct AggVisMap AggVisMap;
 typedef struct SiftAggPreagg SiftAggPreagg;
 
+/* The preagg misses of one scan, by slug, for sift.col_rollup_misses() */
+typedef struct SiftPreaggMisses
+{
+	Oid			relid;
+	int			n;
+	struct
+	{
+		const char *slug;
+		bool		fixable;
+		int64		units;
+	}			at[8];
+} SiftPreaggMisses;
+
+extern void sift_preagg_note_miss(SiftPreaggMisses *ms, Relation rel, const char *slug, bool fixable);
+/* Rolls the misses up into the session stats */
+extern void sift_preagg_report_misses(const SiftPreaggMisses *ms);
+
 /* The generation of the dictionary of a part of host (0: no part), which tells it from the dictionaries of the parts of the other children of a partitioned table */
 extern uint64 sift_agg_dict_gen(Relation host, uint64 part_gen);
 
