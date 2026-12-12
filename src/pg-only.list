@@ -710,6 +710,7 @@ col/f2/cube/map_meas.c
 col/f2/cube/map_meas.h
 col/f2/cube/mask.c
 col/f2/cube/mask.h
+col/f2/cube/merge.bounds.def
 col/f2/cube/merge.c
 col/f2/cube/merge_par.c
 col/f2/cube/merge_par.h
