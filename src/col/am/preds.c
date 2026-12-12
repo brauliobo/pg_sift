@@ -6,6 +6,7 @@
 /* check-memory: allow-allocs every array here follows the keys, predicates, slots or constants of one plan or query, not the rows of the table */
 #include "postgres.h"
 #include <math.h>
+#include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
 #include "lib/stringinfo.h"
 #include "nodes/makefuncs.h"
@@ -17,6 +18,7 @@
 #include "utils/date.h"
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
+#include "utils/typcache.h"
 #include "utils/uuid.h"
 #include "col/am.h"
 #include "col/am/preds.h"
@@ -541,10 +543,8 @@ sift_col_eq_pred(int leaf, const OpExpr *eq, SiftColPred *p, SiftColValue *v)
 
 /* The leaf holds the scaled integer of a narrow numeric and the bytes of a text: a wide or imaged numeric, a char without a length and a text of a nondeterministic collation are equal by more than their stored form, so the heap decides */
 static bool
-leaf_decides(const SiftColDef *def, Oid typid, Oid collid)
+leaf_decides(const SiftColDef *def, Oid base, Oid collid)
 {
-	Oid			base = getBaseType(typid);
-
 	if (base == NUMERICOID)
 		return !sift_col_def_is_wide(def) && def->store == SIFT_COLS_INT;
 	if (base == BPCHAROID && (def->flags & SIFT_COLD_LOSSY))
@@ -722,6 +722,18 @@ json_null_pred(ColKeys *k, const ScanKeyData *key, SiftColPred *p)
 	k->recheck |= leaf < 0;
 }
 
+static const TypeCacheEntry *
+key_base_type(Oid type, int32 *typmod)
+{
+	const TypeCacheEntry *entry = lookup_type_cache(type, TYPECACHE_DOMAIN_BASE_INFO);
+
+	if (!OidIsValid(entry->domainBaseType))
+		return entry;
+	if (typmod != NULL)
+		*typmod = entry->domainBaseTypmod;
+	return lookup_type_cache(entry->domainBaseType, 0);
+}
+
 /* The predicates of the keys; false when one cannot be satisfied (an operator is strict: a NULL operand matches nothing) */
 bool
 sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *preds)
@@ -731,8 +743,11 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 		const ScanKeyData *key = &keys[i];
 		int			leaf = k->first[key->sk_attno];
 		Form_pg_attribute att = TupleDescAttr(k->idesc, key->sk_attno - 1);
-		Oid			coltype = getBaseType(att->atttypid);
-		Oid			argtype = OidIsValid(key->sk_subtype) ? getBaseType(key->sk_subtype) : coltype;
+		int32		typmod = att->atttypmod;
+		const TypeCacheEntry *type = key_base_type(att->atttypid, &typmod);
+		Oid			coltype = type->type_id;
+		Oid			argtype = OidIsValid(key->sk_subtype) && key->sk_subtype != coltype ?
+			key_base_type(key->sk_subtype, NULL)->type_id : coltype;
 		SiftColPred *p = &preds[i];
 
 		*p = (SiftColPred) {.col = leaf,.collid = k->defs[leaf].store == SIFT_COLS_STR ? key->sk_collation : InvalidOid};
@@ -805,7 +820,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			p->nvals = 1;
 			p->vals = v;
 		}
-		else if (key->sk_strategy >= COL_STRAT_RANGE_FIRST || (key->sk_strategy == BTEqualStrategyNumber && type_is_range(coltype)) ||
+		else if (key->sk_strategy >= COL_STRAT_RANGE_FIRST || (key->sk_strategy == BTEqualStrategyNumber && type->typtype == TYPTYPE_RANGE) ||
 				 (key->sk_strategy == COL_STRAT_NE && ((argtype != coltype && !sift_int_pair(coltype, argtype)) || k->defs[leaf].type == SIFT_COLT_NUMERIC)))
 			key_any(p, k);			/* a containment operator or = on a range the lanes do not cover (numrange, a range of a user type): the heap decides */
 		else if (k->defs[leaf].type == SIFT_COLT_NUMERIC)
@@ -819,7 +834,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 		{
 			ArrayType  *arr = DatumGetArrayTypeP(key->sk_argument);
 			Oid			arrtype = ARR_ELEMTYPE(arr),
-						elemtype = getBaseType(arrtype);
+						elemtype = key_base_type(arrtype, NULL)->type_id;
 			int16		len;
 			bool		byval;
 			char		align;
@@ -842,7 +857,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			for (int j = 0; j < n; j++)
 				if (!nl[j])
 				{
-					key_value(elemtype, sift_col_att_typmod(att), el[j], &vals[m]);
+					key_value(elemtype, typmod, el[j], &vals[m]);
 					nan |= key_is_float(elemtype) && isnan(vals[m].v.f);
 					m++;
 				}
@@ -899,7 +914,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 				p->vals = v;
 				continue;
 			}
-			key_value(argtype, sift_col_att_typmod(att), key->sk_argument, v);
+			key_value(argtype, typmod, key->sk_argument, v);
 			if (key->sk_strategy == COL_STRAT_LIKE || key->sk_strategy == COL_STRAT_STARTS_WITH)
 			{
 				like_pred(k, p, v, key->sk_strategy == COL_STRAT_STARTS_WITH, k->infix);
