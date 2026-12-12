@@ -368,9 +368,9 @@ collect_enum_granules(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftPart *part, i
 }
 
 void
-sift_f2s_lists_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeListMeasures *lists)
+sift_f2s_lists_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeListMeasures *lists)
 {
-	const SiftF2Store *store = p->store;
+	const SiftF2Store *store = scan->store;
 
 	memset(lists, 0, sizeof(*lists));
 	if (!sift_f2s_lists_possible(store, cfg))
@@ -400,9 +400,10 @@ sift_f2s_lists_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeListMeas
 			ec->leaf = (uint16) e;
 			ec->exact = true;
 		}
-		for (int si = 0; si < p->n; si++)
+		for (uint32 si = 0; si < scan->input->nparts; si++)
 		{
-			SiftF2ScopeSlot *s = &p->s[si];
+			SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, si);
+			SiftF2ScopeSlot *s = p->s;
 			SiftPart   *part = sift_f2s_slot_part(p, s);
 			const int	pphys = phys_direct(p, s, parent);
 			const int	vphys = phys_direct(p, s, v);

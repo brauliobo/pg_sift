@@ -445,7 +445,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 				 SiftEmitStream *volatile *stp)
 {
 	const SiftScopeMeta *m0 = job->src[0].meta;
-	const uint32 total = job->nparts == 0 ? 0 : job->parts[job->nparts - 1].base_granule_idx + job->parts[job->nparts - 1].ngranules;
+	const uint32 total = sift_scope_merge_granules(job);
 	uint64		pool_limit = job->spec->pool_limit != 0 ? job->spec->pool_limit :
 		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
 	uint32	   *slice_base = palloc(sizeof(uint32) * job->nsrc);
@@ -473,11 +473,8 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 
 	memset(&em, 0, sizeof(em));
 	em.hdr = m0->hdr;
-	em.hdr.nparts = job->nparts;
+	sift_emit_parts(&em, job->spec->source, job->parts, job->nparts);
 	em.hdr.total_granules = total;
-	em.hdr.max_part_gen = 0;
-	for (uint32 i = 0; i < job->nparts; i++)
-		em.hdr.max_part_gen = Max(em.hdr.max_part_gen, job->parts[i].part_gen);
 	em.hdr.schema_hash = job->spec->schema_hash;
 	em.hdr.meta_epoch = job->spec->meta_epoch;
 	memcpy(em.hdr.stamps, job->spec->stamps, sizeof(em.hdr.stamps));
@@ -488,7 +485,6 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.ndims_meta = m0->ndims_meta;
 	em.rollup_def = m0->rollup_def;
 	em.nrollups_meta = m0->nrollups_meta;
-	em.parts = job->parts;
 	em.pairs = job->pm;
 	em.l0 = sift_scpool_section(&l0->pool);
 	em.l0_entries = NULL;

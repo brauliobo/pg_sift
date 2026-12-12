@@ -79,6 +79,8 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->mcxt = cx;
 	b->out_cx = MemoryContextGetParent(cx);
 	b->spec = *spec;
+	if (spec->source != NULL)
+		b->total_granules = spec->source->granules;
 	b->pm = pm;
 	b->nrings = Max(spec->ntopk_rings, 1);
 	for (uint32 r = 0; r < b->nrings; r++)
@@ -876,7 +878,7 @@ static void
 note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h)
 {
 	sift_homes_runs(&b->homes, src, gidx, h, b->caller);
-	sift_homes_keep_part(&b->homes, part_gen_of(b, gidx));
+	sift_homes_keep_part(&b->homes, b->spec.source != NULL ? b->spec.source->active_gen : part_gen_of(b, gidx));
 }
 
 void

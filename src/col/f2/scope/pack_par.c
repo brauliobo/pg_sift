@@ -141,6 +141,15 @@ pack_threads(uint32 nsub)
 	return Max(1, Min(Min(max_parallel_maintenance_workers + 1, SIFT_PAR_MAX_THREADS), (int) nsub));
 }
 
+static uint32
+pack_slots(uint32 count, Size raw, Size cap, Size metadata, bool planes)
+{
+	const Size	budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 8, SIFT_SCOPE_PACK_WINDOW_MAX);
+	const Size	slot = raw + cap + metadata + (planes ? SIFT_SCOPE_CHUNK_BYTES : 0);
+
+	return Min(count, Max((Size) 1, budget / slot));
+}
+
 static void
 pack_window(PackWindow *w, int nthreads)
 {
@@ -172,8 +181,7 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 	uint32		nsub;
 	const Size	cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
 	int			nthreads;
-	uint32		per_window,
-				wsubs;
+	uint32		wsubs;
 	ScopeSubChunk *index;
 	char	   *raw,
 			   *slots,
@@ -188,18 +196,19 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 						errmsg("scope summary packed section exceeds sub-chunk limit"),
 						errhint("Use fewer keys per member or cluster the scope.")));
 	nsub = (uint32) nsub64;
-	nthreads = pack_threads(nsub);
-	per_window = (uint32) Max((Size) nthreads,
-							  Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8), SIFT_SCOPE_PACK_WINDOW_MAX) /
-							  (2 * SIFT_SCOPE_CHUNK_BYTES + cap));
-	wsubs = Min(Max(nsub, 1), per_window);
+	wsubs = pack_slots(Max(nsub, 1), SIFT_SCOPE_CHUNK_BYTES, cap, sizeof(PackedSub), nspans > 0);
+	nthreads = pack_threads(wsubs);
 	index = palloc0((Size) Max(nsub, 1) * sizeof(ScopeSubChunk));
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */
 	raw = MemoryContextAllocHuge(CurrentMemoryContext, (Size) wsubs * SIFT_SCOPE_CHUNK_BYTES);
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */
 	slots = MemoryContextAllocHuge(CurrentMemoryContext, (Size) wsubs * cap);
-	/* check-memory: allow a sub-chunk of scratch for each thread */
-	planes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nthreads * SIFT_SCOPE_CHUNK_BYTES);
+	planes = NULL;
+	if (nspans > 0)
+	{
+		/* check-memory: allow a sub-chunk of scratch for each thread */
+		planes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) nthreads * SIFT_SCOPE_CHUNK_BYTES);
+	}
 	subs = palloc(wsubs * sizeof(PackedSub));
 	if (raw_crc_out != NULL)
 		INIT_CRC32C(full_crc);
@@ -267,8 +276,12 @@ pack_subs_core(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, co
 			*raw_crc_out = full_crc;
 		}
 	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope publication live=%zu", MemoryContextMemAllocated(CurrentMemoryContext, true));
+#endif
 	pfree(subs);
-	pfree(planes);
+	if (planes != NULL)
+		pfree(planes);
 	pfree(slots);
 	pfree(raw);
 	if (wr_out != NULL)
@@ -510,9 +523,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				win_cap;
 	Size		sum_small = 0,
 				slot_cap,
-				raw_cap,
-				budget;
-	int			nthreads;
+				raw_cap;
 	char	   *raw_buf,
 			   *slots;
 	SmallPackJob *jobs;
@@ -545,10 +556,8 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		}
 		return;
 	}
-	nthreads = pack_threads(nsmall);
 	slot_cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, max_small), (Size) max_small);
-	budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8), SIFT_SCOPE_PACK_WINDOW_MAX);
-	win_cap = Min(nsmall, (uint32) Max((Size) nthreads, budget / (2 * (Size) max_small + slot_cap)));
+	win_cap = pack_slots(nsmall, max_small, slot_cap, sizeof(SmallPackJob), nspans > 0);
 	raw_cap = Max((Size) max_small, Min(sum_small, (Size) win_cap * (Size) max_small));
 	/* check-memory: allow bounded small-chunk pack window <= Min(maint_eighth, 64 MiB) */
 	raw_buf = MemoryContextAllocHuge(CurrentMemoryContext, raw_cap);
@@ -742,17 +751,8 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	}
 	new_idx = palloc0((Size) nsub * sizeof(ScopeSubChunk));
 	cap = Max(sift_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CHUNK_BYTES);
-	nthreads = pack_threads(nsub);
-	if (nthreads > 1)
-	{
-		uint32		per_window = (uint32) Max((Size) nthreads,
-											  Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8), SIFT_SCOPE_PACK_WINDOW_MAX) /
-											  (2 * SIFT_SCOPE_CHUNK_BYTES + cap));
-
-		wsubs = Min(nsub, per_window);
-	}
-	else
-		wsubs = 1;
+	wsubs = pack_slots(nsub, SIFT_SCOPE_CHUNK_BYTES, cap, sizeof(PackedSub), false);
+	nthreads = pack_threads(wsubs);
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */
 	raw = MemoryContextAllocHuge(CurrentMemoryContext, (Size) wsubs * SIFT_SCOPE_CHUNK_BYTES);
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */

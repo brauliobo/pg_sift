@@ -18,7 +18,7 @@
 #include "core/page_io.h"
 #include "table/f2/tbl.h"
 
-#include "col/f2/scope/int.h"
+#include "col/f2/scope/build_int.h"
 
 SiftF2ScopeSlot *
 sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g)
@@ -187,9 +187,9 @@ batch_alloc(SiftF2ScopeParts *p, MemoryContext cx, Size size)
 static void
 read_headers(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint32 hdrlen)
 {
-	const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
+	const SiftGranuleDesc *dir = sift_f2s_slot_gdesc(p, s, g);
 	const SiftSecDirEntry *gs = sift_part_section(s->part, SEC_GRANULES);
-	const uint32 end = p->batch_mem == NULL ? s->ng : p->claim_end;
+	const uint32 end = s->first + s->count;
 	MemoryContext cx = sift_f2s_cx(p, &p->batch_cx, "sift scope batch headers");
 	SiftByteRange ranges[SLOT_BATCH_MAX_GRANS];
 	Size		room = SLOT_BATCH_MAX_BYTES;
@@ -207,7 +207,7 @@ read_headers(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint32 hdrlen)
 	Assert(g < end && end <= s->ng);
 	while (n < SLOT_BATCH_MAX_GRANS && n < end - g)
 	{
-		const SiftGranuleDesc *gd = &dir[g + n];
+		const SiftGranuleDesc *gd = &dir[n];
 
 		if (!sift_part_granule_fits(s->part, gs, gd))
 			SIFT_CORRUPT(p->rel, "Granule %u of the scope base lies outside its section.", g + n);
@@ -241,7 +241,7 @@ sift_f2s_build_view(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranu
 	sift_phase_visit(sift_resource_id(scope_build_project, f2s_build_view_visits, count));
 	if (p->batch_slot != s - p->s || g < p->batch_g0 || g >= p->batch_g1)
 		read_headers(p, s, g, hdrlen);
-	*gd = sift_f2s_slot_gdir(p, s)[g];
+	*gd = *sift_f2s_slot_gdesc(p, s, g);
 	rec = p->batch_headers + (g - p->batch_g0) * hdrlen;
 	if (!sift_part_granule_head_ok(s->part, rec, gd))
 		SIFT_CORRUPT(p->rel, "Granule %u of the scope base does not start with its header.", g);
@@ -265,7 +265,7 @@ void
 sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleView *v, bool *want)
 {
 	const SiftGranuleHeader *h = v->hdr;
-	const uint64 base = sift_part_section(s->part, SEC_GRANULES)->off + sift_f2s_slot_gdir(p, s)[g].data_off;
+	const uint64 base = sift_part_section(s->part, SEC_GRANULES)->off + sift_f2s_slot_gdesc(p, s, g)->data_off;
 	const char **chunks = palloc0(h->nchunks * sizeof(*chunks));
 	SiftByteRange *ranges = palloc(h->nchunks * sizeof(*ranges));
 	Size		bytes = 0;
@@ -315,7 +315,7 @@ sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, co
 	char	   *rec;
 
 	sift_phase_visit(sift_resource_id(scope_build_project, f2s_slot_granule_cols_visits, count));
-	*gd = sift_f2s_slot_gdir(p, s)[g];
+	*gd = *sift_f2s_slot_gdesc(p, s, g);
 	/* check-memory: allow bounded to one granule record */
 	rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
 	sift_part_read_granule_into(p->rel, part, g, want, gd, rec);
@@ -417,8 +417,8 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 		sc->shape.ndsets != 0 || sc->map_meas != NULL || sc->list_meas != NULL || sc->path_meas != 0 ||
 		!(s->d.ext_flags & SIFT_PART_EXT_PREAGG))
 		return false;
-	gdir = sift_f2s_slot_gdir(p, s);
-	if (gdir[g].flags & SIFT_GDESC_PREAGG_SKIP)
+	gdir = sift_f2s_slot_gdesc(p, s, g);
+	if (gdir->flags & SIFT_GDESC_PREAGG_SKIP)
 		return false;
 	if (sc->time_leaf >= 0)
 	{
@@ -522,14 +522,49 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 const SiftGranuleDesc *
 sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 {
+	Assert(s->scan == NULL);
 	if (s->gdir == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
 
+		s->count = s->ng;
 		s->gdir = sift_part_granule_dir(p->rel, sift_f2s_slot_part(p, s));
 		MemoryContextSwitchTo(old);
 	}
 	return s->gdir;
+}
+
+const SiftGranuleDesc *
+sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
+{
+	if (s->scan == NULL)
+		return &sift_f2s_slot_gdir(p, s)[g];
+	if (g < s->first || g >= s->first + s->count)
+	{
+		SiftPart   *part = sift_f2s_slot_part(p, s);
+		const SiftSecDirEntry *sec = sift_part_section(part, SEC_GRANULE_DIR);
+
+		if (sec == NULL || part->hdr.ngranules != s->ng || sec->len != (uint64) s->ng * sizeof(*s->gdir) || g >= s->end)
+			SIFT_SEG_CORRUPT(p->rel, s->part_gen, "The granule directory does not hold granule %u.", g);
+#ifdef SIFT_TESTING
+		if (s->count != 0)
+			sift_f2s_note_window(s->scan);
+#endif
+		MemoryContextReset(s->window);
+		s->zones = NULL;
+		s->first = g;
+		s->count = Min(s->end - g, SLOT_BATCH_MAX_GRANS);
+		s->gdir = MemoryContextAlloc(s->window, s->count * sizeof(*s->gdir));
+		sift_part_read_section_bytes(p->rel, part, sec, (uint64) g * sizeof(*s->gdir), s->count * sizeof(*s->gdir), s->gdir);
+#ifdef SIFT_TESTING
+		if (s->scan->windows == 0 || g == 0)
+			sift_test_granule_dir_loads++;
+		s->scan->windows++;
+		s->scan->directory_bytes += s->count * sizeof(*s->gdir);
+		s->scan->max_window = Max(s->scan->max_window, s->count);
+#endif
+	}
+	return &s->gdir[g - s->first];
 }
 
 /* The chunk of the part that holds the leaf: the leaf itself in an index and in a part that has the schema of the table */
@@ -553,8 +588,11 @@ slot_col_zones(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys)
 {
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 
+	MemoryContext cx = s->window != NULL ? s->window : GetMemoryChunkContext(p);
+	const Size	len = (Size) (s->window != NULL ? s->count : s->ng) * sizeof(SiftZone);
+
 	if (s->zones == NULL)
-		s->zones = MemoryContextAllocZero(GetMemoryChunkContext(p), part->hdr.ncols * sizeof(*s->zones));
+		s->zones = MemoryContextAllocZero(cx, part->hdr.ncols * sizeof(*s->zones));
 	if (s->zones[phys] == NULL)
 	{
 		const SiftSecDirEntry *sec = sift_part_section(part, SEC_ZONES);
@@ -562,8 +600,12 @@ slot_col_zones(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys)
 
 		if (sec == NULL || sec->len != (uint64) part->hdr.ncols * bytes)
 			SIFT_CORRUPT(p->rel, "The zones of part %llu are not those of its granules.", (unsigned long long) s->part_gen);
-		s->zones[phys] = MemoryContextAlloc(GetMemoryChunkContext(p), Max(bytes, 1));
-		sift_part_read_section_bytes(p->rel, part, sec, (uint64) phys * bytes, bytes, s->zones[phys]);
+		s->zones[phys] = MemoryContextAlloc(cx, Max(len, 1));
+		sift_part_read_section_bytes(p->rel, part, sec, (uint64) phys * bytes + (uint64) s->first * sizeof(SiftZone), len, s->zones[phys]);
+#ifdef SIFT_TESTING
+		if (s->scan != NULL)
+			s->scan->zone_bytes += len;
+#endif
 	}
 	return s->zones[phys];
 }
@@ -572,7 +614,7 @@ slot_col_zones(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys)
 static SiftZone
 missing_zone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf, uint32 g)
 {
-	return (SiftZone) {.flags = SIFT_ZONE_NONE,.nnull = s->map->missing_null[leaf] ? sift_f2s_slot_gdir(p, s)[g].nrows : 0};
+	return (SiftZone) {.flags = SIFT_ZONE_NONE,.nnull = s->map->missing_null[leaf] ? sift_f2s_slot_gdesc(p, s, g)->nrows : 0};
 }
 
 SiftZone
@@ -583,7 +625,9 @@ sift_f2s_slot_zone(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf, uint32 g)
 	if (p->sc->mem != NULL && leaf == p->sc->member_leaf)
 		return (SiftZone) {.flags = SIFT_ZONE_NONE};
 	phys = sift_f2s_slot_phys(p, s, leaf);
-	return phys < 0 ? missing_zone(p, s, leaf, g) : slot_col_zones(p, s, phys)[g];
+	if (s->scan != NULL)
+		(void) sift_f2s_slot_gdesc(p, s, g);
+	return phys < 0 ? missing_zone(p, s, leaf, g) : slot_col_zones(p, s, phys)[g - s->first];
 }
 
 bool

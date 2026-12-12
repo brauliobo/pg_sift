@@ -8,8 +8,54 @@ fi
 
 . "$SIFT_REPO/test/t/col/f2/scope_cic_fixture.bash"
 
+scope_windows() {
+	local layout=$1 granules=$2
+	sed -n 's/^.*scope summary //p' <<<"$scope_output" | awk -v g="$granules" -v ids="$scope_pids" -v layout="$layout" '
+		BEGIN {
+			n = split(ids, pid, ",")
+			for (i in pid) live[pid[i]] = 1
+			p = layout == "one" ? 1 : g
+		}
+		/^samples=[0-9]+$/ { split($1, a, "="); samples++; if (a[2] > 8) bad = 1 }
+		/^(manifest|shapes|fold) / {
+			delete v
+			for (i = 2; i <= NF; i++) {
+				if ($i !~ /^[a-z]+=[0-9]+$/) bad = 1
+				split($i, a, "="); v[a[1]] = a[2] + 0
+			}
+			if ($1 == "manifest") {
+				manifests++
+				if (v["parts"] != p || v["max"] <= 0 || v["max"] > 16) bad = 1
+				next
+			}
+			if (v["peak"] <= 0 || v["peak"] > 262144 || v["max"] <= 0 || v["max"] > 64) bad = 1
+			if ($1 == "shapes") {
+				shapes++
+				if (v["parts"] != p || v["dimensions"] != 4*g || v["zones"] != 9*g*24) bad = 1
+				count = g
+			} else {
+				if (!live[v["pid"]] || seen[v["pid"]]++ || !("first" in v) || v["end"] > g) bad = 1
+				count = v["end"] - v["first"]
+				if (count <= 0 || v["spans"] <= 0 || v["zones"] != 4*count*24) bad = 1
+				spans += v["spans"]
+				stop[v["first"]] = v["end"]
+				folds++
+			}
+			if (v["dir"] != 64*count || v["windows"] != (p == 1 ? int((count+63)/64) : count)) bad = 1
+		}
+		END {
+			pos = 0
+			for (i = 0; i < n; i++) {
+				if (!(pos in stop)) exit 1
+				pos = stop[pos]
+			}
+			exit bad || manifests != 1 || samples != 1 || shapes != 1 || folds != n || pos != g || spans < p || spans > p+n-1
+		}'
+}
+
 scope_measure() {
 	local label=$1 granules=$2 mode=$3 leader retained peak shared limit=2097152
+	check "$label bounded metadata and contiguous granule coverage" scope_windows "$layout" "$granules"
 	leader=$(sed -n 's/.*scope inference pid=[0-9]* leader=\([0-9]*\) retained=.*/\1/p' <<<"$scope_output")
 	retained=$(sed -n 's/.*scope inference .* retained=\([0-9]*\)$/\1/p' <<<"$scope_output")
 	[[ $leader =~ ^[1-9][0-9]*$ && $retained =~ ^[1-9][0-9]*$ && $retained -le $leader ]] || bail "missing inference readings"
@@ -26,7 +72,7 @@ scope_measure() {
 			awk -v ids="$scope_pids" -v g="$granules" '
 			BEGIN { if (split(ids, pid, ",") != 3) exit 1; for (i in pid) live[pid[i]]=1 }
 			{
-				if (!live[$2] || seen[$2]++ || who[$1]++ || $3 <= 0 || $4 <= 0 || $4 > $5 || $5 > 2097152) exit 1
+				if (!live[$2] || seen[$2]++ || who[$1]++ || $3 <= 0 || $4 <= 0 || $4 > $5 || $5 > 1835008) exit 1
 				done += $3
 				if ($4 > peak) peak = $4
 			}

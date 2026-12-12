@@ -290,7 +290,7 @@ src_head(void *arg, uint32 gidx, SiftScopeGranHead *h)
 	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
 	SiftZone	z = sift_f2s_slot_zone(p, s, p->sc->member_leaf, g);
 
-	*h = (SiftScopeGranHead) {.nrows = sift_f2s_slot_gdir(p, s)[g].nrows,.member = zone_of(&z, 1)};
+	*h = (SiftScopeGranHead) {.nrows = sift_f2s_slot_gdesc(p, s, g)->nrows,.member = zone_of(&z, 1)};
 	if (p->sc->time_leaf >= 0)
 	{
 		z = sift_f2s_slot_zone(p, s, p->sc->time_leaf, g);
@@ -734,7 +734,7 @@ ent_dead_count(void *arg, uint32 gidx, uint32 *nrows)
 	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
 	const uint16 *rows;
 
-	*nrows = sift_f2s_slot_gdir(p, s)[g].nrows;
+	*nrows = sift_f2s_slot_gdesc(p, s, g)->nrows;
 	return sift_f2s_granule_gone(p, s, g, &rows);
 }
 
@@ -747,7 +747,7 @@ dead_rows_of(SiftF2ScopeParts *p, uint32 gidx)
 	SiftScopeRows *r;
 	const uint16 *ords;
 	const uint32 nd = sift_f2s_granule_gone(p, s, g, &ords);
-	const bool	few = nd * 8 < sift_f2s_slot_gdir(p, s)[g].nrows;
+	const bool	few = nd * 8 < sift_f2s_slot_gdesc(p, s, g)->nrows;
 	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
 	all.want_filter = p->meta_excl_covered;

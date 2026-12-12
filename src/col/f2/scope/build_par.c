@@ -1,7 +1,7 @@
 /*
  * col/f2/scope/build_par.c - the summary of a scope built by the participants of a parallel index build (max_parallel_maintenance_workers).
  *
- * Each participant claims bounded spans of granules in global order; the leader merges their objects. Map discovery counts whole parts
+ * Each participant owns a contiguous range of global granule ordinals; the leader merges their objects. Map discovery counts whole parts
  * so that part-wide dictionaries contribute once. Both phases use the same workers and split the serial build's memory: a participant's builder
  * takes its share less what the participant holds when it begins. What the participants hand over goes through the shared memory of the build,
  * the bytes the serial build keeps its object in, and only what does not fit to a temporary file (handoff.h).
@@ -27,6 +27,7 @@
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/scope/probe.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/derived/span.h"
 #include "col/f2/scope/scope.h"
 #include "core/errctx.h"
@@ -48,14 +49,6 @@
 #define MODE_BUILD	2
 #define BUILDER_PART 2			/* a participant's builder takes 1/BUILDER_PART of what its share leaves (build_budget) */
 
-typedef struct ParPart
-{
-	SiftPartDesc d;
-	uint64		part_id;
-	uint32		base;
-	uint32		ng;
-} ParPart;
-
 typedef struct ParShared
 {
 	SiftParCommon common;
@@ -69,7 +62,7 @@ typedef struct ParShared
 	SiftScopeMapMeasures maps;
 	SiftScopeListMeasures lists;
 	SiftScopeBuildSpec spec;
-	uint32		nparts;
+	SiftScopeInput input;
 	SiftPairRef pairs;
 	uint32		dict_n;
 	Size		pairs_off;
@@ -77,7 +70,7 @@ typedef struct ParShared
 	Size		dict_data_off;
 	Size		handoff_off;
 	uint64		handoff_slot;
-	pg_atomic_uint64 next;
+	pg_atomic_uint64 next_map_part;
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	int			nparticipants;
 	bool		report_progress;
@@ -99,40 +92,53 @@ struct SiftF2ScopePar
 	SiftScopeStorage storage;
 	Snapshot	snap;
 	const SiftScopePairMap *pm;
-	ParPart    *parts;
-	uint32		nparts;
+	SiftScopeInput *input;
 	int			nworkers;
 	uint64		handoff_bytes;
+	Size		share;
 	ParPool    *pool;
 };
 
-#define PARTS_OF(sh)	((ParPart *) ((char *) (sh) + MAXALIGN(sizeof(ParShared))))
 #define AT(sh, off)		((void *) ((char *) (sh) + (off)))
 
-SiftF2ScopePar *
-sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, const SiftF2ScopeParts *p, Snapshot snap)
-{
-	SiftF2ScopePar *par;
-	int			np;
-	uint64		ng,
-				share;
+static Size layout(const SiftF2ScopePar *par, ParShared *sh);
 
-	if (p->n == 0 || cfg->run == NULL || pm->base != NULL ||
+SiftF2ScopePar *
+sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, SiftScopeInput *input, Snapshot snap, Size sort_bytes)
+{
+	const Size budget = sift_f2s_build_mem(cfg);
+	const Size manifest = storage->build != NULL && storage->build->mem != NULL ? sift_mem_used(storage->build->mem) : 0;
+	const Size held = MemoryContextMemAllocated(CurrentMemoryContext, true) + manifest;
+	const Size shared_cap = budget / 12;
+	const Size fold = budget - budget / 8;
+	const Size minimum = Max((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN),
+		(uint64) BUILDER_PART * pm->nkeys * sift_scope_build_key_bytes(cfg->shape, cfg->time_leaf >= 0));
+	SiftF2ScopePar par = {.heap = heap,.storage = *storage,.snap = snap,.pm = pm,.input = input};
+
+	if (input->nparts == 0 || cfg->run == NULL || pm->base != NULL ||
 		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
 		return NULL;
-	ng = (uint64) p->s[p->n - 1].base + p->s[p->n - 1].ng;
-	/* a span reaches every key of a scope its key order does not cluster, so a participant may keep the state of all of them */
-	share = Max((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN),
-				(uint64) BUILDER_PART * pm->nkeys * sift_scope_build_key_bytes(cfg->shape, cfg->time_leaf >= 0));
-	np = Min((int) Min((uint64) cfg->run->workers + 1, ng), (int) Min(sift_f2s_build_mem(cfg) / share, INT_MAX));
-	if (np < 2)
-		return NULL;
-	par = palloc0(sizeof(*par));
-	*par = (SiftF2ScopePar) {.heap = heap,.storage = *storage,.snap = snap,.pm = pm,.nparts = p->n,.nworkers = np - 1,.handoff_bytes = sift_f2s_obj_limit()};
-	par->parts = palloc(sizeof(ParPart) * p->n);
-	for (int i = 0; i < p->n; i++)
-		par->parts[i] = (ParPart) {p->s[i].d, p->s[i].part_id, p->s[i].base, p->s[i].ng};
-	return par;
+	for (int np = Min((uint32) cfg->run->workers + 1, input->granules); np >= 2; np--)
+	{
+		ParShared header = {0};
+		SiftF2ScopePar *result;
+		Size		shared;
+
+		par.nworkers = np - 1;
+		par.handoff_bytes = 0;
+		shared = layout(&par, &header) + MAXALIGN(np * sizeof(SiftHandoffLen));
+		if (shared > shared_cap || held + Max(minimum, sort_bytes) > budget / np)
+			continue;
+		par.handoff_bytes = Min(sift_f2s_obj_limit(), shared_cap - shared);
+		shared += par.handoff_bytes;
+		par.share = Min(fold / np, Min((budget - shared - held) / np, budget / np - held));
+		if (par.share < minimum)
+			continue;
+		result = palloc_object(SiftF2ScopePar);
+		*result = par;
+		return result;
+	}
+	return NULL;
 }
 
 static void
@@ -142,106 +148,77 @@ map_sink(void *arg, const SiftScopeMapMeasure *m, uint64 count)
 	sift_handoff_write(arg, &count, sizeof(count));
 }
 
-typedef struct ParScan
+static bool
+claim(ParShared *sh, uint32 *part)
 {
-	MemoryContext cx;
-	Relation	rel;
-	Relation	heap;
-	SiftF2Store *store;
-	const SiftF2ScopeCfg *cfg;
-	Snapshot	snap;
-	SiftScopePairMap *pm;
-	const SiftScopeDimPlan *dim_plan;
-	const ParPart *part;
-	SiftF2ScopeParts *p;
-} ParScan;
+	const uint64 next = pg_atomic_fetch_add_u64(&sh->next_map_part, 1);
 
-/* Claims advance in manifest order. Keep the directory and dictionaries across spans of one part only. */
-static void
-scan_part(ParScan *scan, const ParPart *part, int excl_leaf)
-{
-	MemoryContext old;
-
-	MemoryContextReset(scan->cx);
-	old = MemoryContextSwitchTo(scan->cx);
-	scan->part = part;
-	scan->p = sift_f2s_parts_new(scan->rel, scan->store, scan->heap, scan->cfg, scan->snap, scan->pm, 1);
-	scan->p->excl_leaf = excl_leaf;
-	scan->p->dim_plan = scan->dim_plan;
-	sift_f2s_parts_add(scan->p, &part->d, part->part_id, part->base, part->ng);
-	MemoryContextSwitchTo(old);
+	if (next >= sh->input.nparts)
+		return false;
+	*part = (uint32) next;
+	return true;
 }
 
 static void
-count_maps(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker *mem)
+count_maps(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker *mem)
 {
-	for (;;)
-	{
-		const uint64 i = pg_atomic_fetch_add_u64(&sh->next, 1);
+	uint32		i;
 
-		if (i >= sh->nparts)
-			break;
-		scan_part(scan, &PARTS_OF(sh)[i], sh->excl_leaf);
+	while (claim(sh, &i))
+	{
+		SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, i);
 		MemoryContext old = MemoryContextSwitchTo(scan->cx);
 
 #ifdef SIFT_TESTING
-		elog(DEBUG2, "scope span discover %d " UINT64_FORMAT, MyProcPid, scan->part->d.part_gen);
+		elog(DEBUG2, "scope span discover %d " UINT64_FORMAT, MyProcPid, p->s->part_gen);
 #endif
-		sift_f2s_maps_count(scan->p, scan->p->s, map_sink, w);
+		sift_f2s_maps_count(p, p->s, map_sink, w);
 		MemoryContextSwitchTo(old);
 		(void) sift_mem_used(mem);
 	}
 }
 
-static SiftBuildSpan
-claim(ParScan *scan, ParShared *sh, uint64 remaining, uint64 budget)
-{
-	uint64		next = pg_atomic_read_u64(&sh->next);
-	const ParPart *part = scan->part != NULL ? scan->part : PARTS_OF(sh);
-
-	for (;;)
-	{
-		while (next >= (uint64) part->base + part->ng)
-		{
-			part++;
-			Assert(part < PARTS_OF(sh) + sh->nparts);
-		}
-		if (scan->part != part)
-			scan_part(scan, part, sh->excl_leaf);
-		const uint32 first = next - part->base;
-		const uint32 limit = first + Min(part->ng - first, remaining);
-		const SiftGranuleDesc *dir = sift_f2s_slot_gdir(scan->p, scan->p->s);
-		const uint64 end = (uint64) part->base + sift_build_span_end(dir, first, limit, budget);
-
-		if (pg_atomic_compare_exchange_u64(&sh->next, &next, end))
-			return (SiftBuildSpan) {next, end};
-	}
-}
-
-/* The accumulators of a participant's builder take half of what its share leaves after what the participant holds: its pools, its entity months and its blocks the rest */
+/* The scan releases its window before the handoff writer needs both compression buffers. */
 static void
 build_budget(SiftScopeBuildSpec *spec, SiftMemTracker *mem)
 {
-	const Size	held = sift_mem_used(mem);
+	const Size	held = sift_mem_used(mem) + Max(mem->budget / 4, 2 * SIFT_SCOPE_SPILL_BLK);
 
 	spec->mem_budget = (mem->budget - Min(held, mem->budget / 2)) / BUILDER_PART;
-	spec->pool_limit = sift_scope_inline_pool_cap(Max(spec->mem_budget / 8, (uint64) BLCKSZ));
+	spec->pool_limit = Min(sift_f2s_obj_limit(), spec->mem_budget / 8);
+}
+
+typedef struct ParOutput
+{
+	SiftHandoffWriter *writer;
+	SiftMemTracker *mem;
+} ParOutput;
+
+static void
+write_object(void *arg, const void *bytes, uint64 len)
+{
+	ParOutput  *out = arg;
+	const uint64 before = out->writer->raw_len;
+
+	sift_handoff_write(out->writer, bytes, len);
+	if (before / BLCKSZ != out->writer->raw_len / BLCKSZ)
+		(void) sift_mem_used(out->mem);
 }
 
 static void
-build_claimed(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker *mem, int who)
+build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker *mem, int who, const SiftScopeDimPlan *dim_plan)
 {
 	SiftScopeBuildSpec spec = sh->spec;
 	SiftScopeMapMeasures maps = sh->maps;
 	SiftScopeListMeasures lists = sh->lists;
-	SiftScopeWrite out = {.append = sift_handoff_write,.arg = w};
-	const ParPart *parts = PARTS_OF(sh);
+	ParOutput sink = {w, mem};
+	SiftScopeWrite out = {.append = write_object,.arg = &sink};
 	SiftScopeBuild *volatile b = NULL;
 	MemoryContext cx = CurrentMemoryContext;
-	const ParPart *last = &parts[sh->nparts - 1];
-	const uint64 total = (uint64) last->base + last->ng;
-	const SiftBuildSpan quota = sift_build_span(total, who, sh->nparticipants);
+	const SiftBuildSpan quota = sift_build_span(sh->input.granules, who, sh->nparticipants);
 
+	sift_f2s_cursor_source(scan);
+	spec.source = &scan->source;
 	build_budget(&spec, mem);
 	spec.map_meas = &maps;
 	spec.list_meas = &lists;
@@ -251,45 +228,13 @@ build_claimed(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker
 	PG_TRY();
 	{
 		b = sift_scope_build_begin(&spec, scan->pm);
-#ifdef SIFT_TESTING
-		sift_f2s_pair_fold(scan->pm, true);
-#endif
-		sift_f2s_dims_seed(b, scan->dim_plan);
-		for (uint32 i = 0; i < sh->nparts; i++)
-			(void) sift_scope_build_add_part(b, parts[i].d.part_gen, parts[i].ng);
-
-		const uint64 limit = quota.end - quota.first;
-		uint64		done = 0;
-
-		while (done < limit)
-		{
-			const SiftBuildSpan span = claim(scan, sh, limit - done, spec.mem_budget);
-			const SiftScopeGranSource src = sift_f2s_source(scan->p);
-
-			scan->p->claim_end = span.end - scan->part->base;
-			scan->p->batch_mem = mem;
-#ifdef SIFT_TESTING
-			elog(DEBUG2, "scope span claim %d " UINT64_FORMAT " %u %u", MyProcPid, scan->part->d.part_gen, (uint32) (span.first - scan->part->base), scan->p->claim_end);
-#endif
-			for (uint64 g = span.first; g < span.end; g++)
-			{
-				sift_scope_build_on_granule(b, &src, (uint32) g);
-				sift_f2s_granule_done(scan->p, scan->p->s, (uint32) g - scan->part->base);
-				(void) sift_mem_used(mem);
-				if (done == 0 && g == span.first)
-					SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
-			}
-			done += span.end - span.first;
-		}
-		MemoryContextReset(scan->cx);
-#ifdef SIFT_TESTING
-		sift_f2s_pair_fold(scan->pm, false);
-#endif
+		sift_f2s_dims_seed(b, dim_plan);
+		sift_f2s_scan(scan, b, sh->excl_leaf, dim_plan, quota.first, quota.end, mem);
 		sift_scope_build_end(b, NULL, NULL);
 		(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
 		elog(DEBUG1, "id=%d pid=%d sift scope build: participant granules = " UINT64_FORMAT ", directory loads = " UINT64_FORMAT ", peak bytes = %zu, budget = %zu",
-			 who, MyProcPid, done, sift_test_granule_dir_loads, mem->peak_bytes, mem->budget);
+			 who, MyProcPid, quota.end - quota.first, sift_test_granule_dir_loads, mem->peak_bytes, mem->budget);
 #endif
 	}
 	PG_CATCH();
@@ -375,6 +320,12 @@ handoff_open(ParShared *sh, int who, int mode, SiftHandoffLen len, SiftHandoffRe
 {
 	file_name(name, mode, who);
 	sift_handoff_reader_open(r, handoff_slot(sh, who), len, &sh->fileset, name);
+	if (r->file != NULL)
+	{
+		const Size slots = sh->spec.mem_budget / 4 / sh->nparticipants / r->lz4.blk;
+
+		r->lz4.nslots = Min(r->lz4.nslots, Max(slots, 1));
+	}
 }
 
 /* One participant (who: 0 the leader, the workers after it): its claims counted or summarized into its slot of the handoff */
@@ -447,8 +398,8 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 			}
 		}
 	}
-	ParScan		scan = {.cx = sift_mem_allocset_create(cx, "sift scope scan part"),.rel = storage->base,.heap = heap,
-		.store = store,.cfg = &cfg,.snap = snap,.pm = &pm,.dim_plan = &dim_plan};
+	SiftScopeCursor scan = {.cx = sift_mem_allocset_create(cx, "sift scope scan part"),.rel = storage->base,.heap = heap,
+		.store = store,.cfg = &cfg,.snap = snap,.pm = &pm,.input = &sh->input};
 
 	file_name(name, sh->mode, who);
 	sift_handoff_writer_init(out, handoff_slot(sh, who), sh->handoff_slot, &sh->fileset, name, cx);
@@ -457,9 +408,12 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	PG_TRY();
 	{
 		if (sh->mode == MODE_MAPS)
+		{
 			count_maps(&scan, sh, out, mem);
+			sift_f2s_cursor_close(&scan);
+		}
 		else
-			build_claimed(&scan, sh, out, mem, who);
+			build_claimed(&scan, sh, out, mem, who, &dim_plan);
 		out_len[who] = sift_handoff_finish(out);
 #ifdef SIFT_TESTING
 		if (sh->mode == MODE_BUILD)
@@ -510,21 +464,15 @@ struct ParMergeReaders
 	SiftHandoffReader *readers;
 	SiftScopeMeta *metas;
 	SiftScopeMergeSrc *src;
-	SiftScopePartMapEntry *parts;
 };
 
 static void
 open_merge_readers(ParShared *sh, const SiftHandoffLen *out_len, int np, ParMergeReaders *mr)
 {
-	const ParPart *pp = PARTS_OF(sh);
-
 	mr->np = np;
 	mr->readers = palloc0(sizeof(SiftHandoffReader) * np);
 	mr->metas = palloc0(sizeof(SiftScopeMeta) * np);
 	mr->src = palloc0(sizeof(SiftScopeMergeSrc) * np);
-	mr->parts = palloc(sizeof(SiftScopePartMapEntry) * Max(sh->nparts, 1));
-	for (uint32 i = 0; i < sh->nparts; i++)
-		mr->parts[i] = (SiftScopePartMapEntry) {pp[i].d.part_gen, pp[i].base, pp[i].ng};
 	for (int who = 0; who < np; who++)
 	{
 		char		name[MAXPGPATH];
@@ -549,8 +497,6 @@ close_merge_readers(ParMergeReaders *mr)
 			sift_scope_meta_close(&mr->metas[who]);
 		sift_handoff_reader_close(&mr->readers[who]);
 	}
-	if (mr->parts != NULL)
-		pfree(mr->parts);
 	if (mr->src != NULL)
 		pfree(mr->src);
 	if (mr->metas != NULL)
@@ -563,7 +509,7 @@ static void
 merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerCleanup *wc)
 {
 	MemoryContext old = CurrentMemoryContext;
-	MemoryContext mcx = sift_mem_allocset_create(old, "sift scope parallel merge worker");
+	MemoryContext mcx = sift_mem_allocset_exact_create(old, "sift scope parallel merge worker");
 	SiftScopePairMap pm;
 	ParMergeReaders mr = {0};
 	SiftScopeMergeJob job;
@@ -577,7 +523,7 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 		pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
 		open_merge_readers(sh, out_len, sh->nparticipants, &mr);
 		job = (SiftScopeMergeJob) {
-			.spec = &sh->spec,.pm = &pm,.parts = mr.parts,.nparts = sh->nparts,
+			.spec = &sh->spec,.pm = &pm,
 			.src = mr.src,.nsrc = (uint32) sh->nparticipants
 		};
 		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard");
@@ -655,7 +601,7 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 static Size
 layout(const SiftF2ScopePar *par, ParShared *sh)
 {
-	Size		at = add_size(MAXALIGN(sizeof(ParShared)), MAXALIGN(mul_size(sizeof(ParPart), par->nparts)));
+	Size		at = MAXALIGN(sizeof(ParShared));
 
 	sh->pairs_off = at;
 	at = add_size(at, MAXALIGN(sift_f2s_pair_bytes(par->pm)));
@@ -672,13 +618,12 @@ static void
 fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr)
 {
 	*sh = *hdr;
-	sh->nparts = par->nparts;
-	pg_atomic_init_u64(&sh->next, 0);
+	sh->input = *par->input;
 	sh->em_dropped = 0;
+	pg_atomic_init_u64(&sh->next_map_part, 0);
 	sh->nparticipants = 0;
 	sh->merge_active = false;
 	sift_par_barrier_init(&sh->phase);
-	memcpy(PARTS_OF(sh), par->parts, sizeof(ParPart) * par->nparts);
 	sh->pairs = sift_f2s_pair_share(par->pm, AT(sh, sh->pairs_off));
 }
 
@@ -792,7 +737,7 @@ sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg 
 {
 	ParShared	hdr = header(par, cfg, MODE_MAPS);
 
-	hdr.spec.mem_budget = sift_f2s_build_mem(cfg) / (par->nworkers + 1);
+	hdr.spec.mem_budget = par->share;
 	if (!launch(par, &hdr))
 	{
 		par->nworkers = 0;
@@ -800,11 +745,12 @@ sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg 
 	}
 	PG_TRY();
 	{
-		Tuplesortstate *sort = sift_f2s_maps_sort();
+		Tuplesortstate *sort;
 		SiftParLeader *ldr = par->pool->leader;
 
 		participate(&par->storage, par->heap, par->snap, ldr->shared, ldr->parts, 0, NULL);
 		sift_par_barrier_lead(&par->pool->phase, par_barrier_event());
+		sort = sift_f2s_maps_sort(cfg);
 		collect_maps(sort, ldr->shared, ldr->parts);
 		sift_f2s_maps_pick(sort, store, cfg, maps);
 	}
@@ -844,7 +790,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 
 	sift_par_barrier_lead(phase, ev);
 
-	mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope parallel merge");
+	mcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift scope parallel merge");
 	old = MemoryContextSwitchTo(mcx);
 	PG_TRY();
 	{
@@ -857,7 +803,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 			lspec.output = &flat_wr;
 		}
 		job = (SiftScopeMergeJob) {
-			.spec = &lspec,.pm = bo->par->pm,.parts = mr.parts,.nparts = bo->par->nparts,
+			.spec = &lspec,.pm = bo->par->pm,
 			.src = mr.src,.nsrc = (uint32) np,.peak_bytes = &peak
 		};
 
@@ -898,7 +844,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 }
 
 static void
-fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan)
+fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan, Size share)
 {
 	sh->nrings = cfg->nrings;
 	memcpy(sh->ring_leaf, cfg->ring_leaf, sizeof(sh->ring_leaf));
@@ -909,13 +855,14 @@ fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftSc
 	if (cfg->list_meas != NULL)
 		sh->lists = *cfg->list_meas;
 	sh->spec = *spec;
+	sh->spec.source = NULL;
 	sh->spec.map_meas = NULL;
 	sh->spec.list_meas = NULL;
 	sh->spec.output = sh->spec.scratch = NULL;
 	sh->spec.em_dropped = NULL;
 	sh->spec.end_peak_bytes = NULL;
-	sh->spec.mem_budget = spec->mem_budget / sh->nparticipants;
-	sh->spec.pool_limit = sift_scope_inline_pool_cap(Max(sh->spec.mem_budget / 8, (uint64) BLCKSZ));
+	sh->spec.mem_budget = share;
+	sh->spec.pool_limit = Min(sift_f2s_obj_limit(), sh->spec.mem_budget / 8);
 	if (dim_plan != NULL)
 	{
 		uint32	   *lens = AT(sh, sh->dict_lens_off);
@@ -930,7 +877,6 @@ fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftSc
 			data += lens[k];
 		}
 	}
-	pg_atomic_write_u64(&sh->next, 0);
 	sh->mode = MODE_BUILD;
 }
 
@@ -948,7 +894,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 		SiftParLeader *ldr = pool->leader;
 		ParShared  *sh = ldr->shared;
 
-		fill_build(sh, cfg, excl_leaf, spec, dim_plan);
+		fill_build(sh, cfg, excl_leaf, spec, dim_plan, par->share);
 		sift_par_barrier_lead(&pool->phase, par_barrier_event());
 		participate(&par->storage, par->heap, par->snap, sh, ldr->parts, 0, NULL);
 		collect_objects(&bo, ldr, &pool->phase, sh, ldr->parts, sh->nparticipants);

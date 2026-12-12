@@ -7,7 +7,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 || -z ${SIFT_TESTING:-} ]]; then
 fi
 
 deep=$(knob SIFT_PAIR_FULL 1 0)
-plan $((9 + 10 * (deep ? 16 : 5)))
+plan $((9 + 11 * (deep ? 16 : 5)))
 node_init pairs 0 "autovacuum = off
 sift.async_maintenance = off
 jit = off
@@ -122,7 +122,7 @@ DROP INDEX facts_scope;
 DROP TABLE links CASCADE;
 SQL
 	) || bail "$out"
-	diag "$label $(grep -E '^(input|workers|matches|stored)\||scope pair|participant granules|Scope Source:|Stored Summaries Read:|^Custom Scan|building sift_scope' <<<"$out" | xargs)"
+	diag "$label $(grep -E '^(input|workers|matches|stored)\||scope pair|scope publication|participant granules|Scope Source:|Stored Summaries Read:|^Custom Scan|building sift_scope' <<<"$out" | xargs)"
 	check "$label index, rows, members, keys and statistics" test "$(grep '^input|' <<<"$out")" = "input|$order|$unique|$rows|$n|4|$stats"
 	if ((admitted)); then
 		check "$label two workers and leader fold 128 granules" test "$(grep '^workers|' <<<"$out")" = 'workers|2|parallel|0' -a \
@@ -152,13 +152,24 @@ SQL
 			ords += v[10]
 		}
 		END {exit bad || n != participants || points != 8192 || ords != 8192 + links % 8192}' <<<"$out"
-	check "$label shared descriptor and aligned launch size" awk -v workers="$admitted" '
+	check "$label shared layout and participant grants" awk -v workers="$admitted" '
+		/participant granules/ {
+			if ($NF <= 0 || $NF > 1835008 || $(NF-3) + 0 <= 0 || $(NF-3) + 0 > $NF) bad++
+			folds++
+		}
 		/scope pair shared:/ {
 			split($0, v, /[= ]+/)
 			n++
 			if (v[6] <= 0 || v[8] != 0 || v[10] <= 12288 || v[10] > 524288) bad++
 		}
-		END {exit bad || n != (workers > 0)}' <<<"$out"
+		END {exit bad || n != (workers > 0) || folds != (workers ? workers+1 : 0)}' <<<"$out"
+	check "$label publication fits the leader budget" awk -v limit="$((admitted ? 2097152 : mb * 1048576))" -v mode="$mode" '
+		/scope publication live=/ {
+			split($NF, v, "=")
+			if (v[2] <= 0 || v[2] > limit) bad++
+			n++
+		}
+		END {exit bad || (!n && (mode == "reverse" || mode == "duplicates"))}' <<<"$out"
 	peak=$(awk -F'|' '$1 == "scope pair map" && $3 == 131072 && $4 == 1 && $5 > 0 {print $2}' <<<"$out")
 	sort=$(awk -F'|' '$1 == "scope pairs" && $3 == 262144 && $4 == 1 && $5 > 0 {print $2}' <<<"$out")
 	[[ $peak =~ ^[1-9][0-9]*$ && $sort =~ ^[1-9][0-9]*$ ]] || bail "missing map or transient peak: $out"

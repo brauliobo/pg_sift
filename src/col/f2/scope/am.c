@@ -267,7 +267,8 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
 {
 	const SiftScopeStorage storage = {.base = base->rel,.summaries = index,.build = build,.publication_cost = build->publication_cost};
-	const SiftManifestRead parts = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
+	const SiftManifestRead parts = {.entries = plan != NULL ? plan->partitions : NULL,.n = plan != NULL ? plan->npartitions : 0,
+		.version = build->ledger.header.synced_base_manifest_version};
 	const SiftF2ScopeRun run = {.workers = info != NULL ? info->ii_ParallelWorkers : 0,.concurrent = info != NULL && info->ii_Concurrent};
 	SiftF2ScopeCfg cfg;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, 1) : NULL;
@@ -278,7 +279,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (snap == NULL)
 		return true;
 	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
-	if (!sift_f2s_buildable(heap, base->rel, base->store, &cfg, &parts, snap))
+	if (!sift_f2s_input_buildable(heap, base->rel, base->store, &cfg, &parts, snap, build->am_state))
 	{
 		UnregisterSnapshot(snap);
 		build->ledger.header.derived_state = SIFT_DERIVED_STALE;

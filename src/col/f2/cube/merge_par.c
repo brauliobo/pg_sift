@@ -135,8 +135,7 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 		return false;
 
 	m0 = job->src[0].meta;
-	total_grans = job->nparts == 0 ? 0 :
-		job->parts[job->nparts - 1].base_granule_idx + job->parts[job->nparts - 1].ngranules;
+	total_grans = sift_scope_merge_granules(job);
 	plan->nsrc = job->nsrc;
 	plan->nkeys = job->pm->nkeys;
 	plan->nrings = m0->ntopk_rings;

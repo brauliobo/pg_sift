@@ -615,11 +615,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.hdr.member_leaf = b->spec.member_leaf;
 	em.hdr.time_leaf = b->spec.time_leaf;
 	em.hdr.topk = b->spec.topk;
-	em.hdr.nparts = b->nparts;
+	sift_emit_parts(&em, b->spec.source, b->parts, b->nparts);
 	em.hdr.total_granules = b->total_granules;
-	em.hdr.max_part_gen = 0;
-	for (uint32 i = 0; i < b->nparts; i++)
-		em.hdr.max_part_gen = Max(em.hdr.max_part_gen, b->parts[i].part_gen);
 	em.hdr.schema_hash = b->spec.schema_hash;
 	em.hdr.meta_epoch = b->spec.meta_epoch;
 	memcpy(em.hdr.stamps, b->spec.stamps, sizeof(em.hdr.stamps));
@@ -859,7 +856,6 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.ndims_meta = b->spec.shape.ndims;
 	em.rollup_def = b->spec.shape.rollup;
 	em.nrollups_meta = b->spec.shape.nrollups;
-	em.parts = b->parts;
 	em.pairs = b->mask == NULL && !b->spec.partial ? b->pm : NULL;
 	em.dict_src = &b->dict;
 	MemoryContextSwitchTo(b->out_cx);

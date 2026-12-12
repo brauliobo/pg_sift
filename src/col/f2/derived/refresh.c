@@ -27,6 +27,7 @@
 #include "col/f2/preagg/am.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/build_int.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/vacuum/run.h"
@@ -456,6 +457,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	const SiftPlanSnapshot *plan = NULL;
 	bool        same;
 	bool        same_mode;
+	bool        scope_snapshot;
 	bool        scope_hot = false;
 	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
 	volatile bool changed = false;
@@ -468,6 +470,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	*header = sift_derived_identity(base, index);
 	sift_derived_ledger_read(index, &meta, &previous, false);
 	same = sift_derived_same_base(header, &previous.header);
+	scope_snapshot = base->rel != NULL && populate && ops->kind == SIFT_AM_SCOPE && (!same || previous.n == 0);
 	same_mode = ((header->link_mode == SIFT_DERIVED_GRANULE_LINKS) == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS));
 	sift_uncommitted_guard_init(&build->guard, index);
 	PG_TRY();
@@ -480,6 +483,22 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		{
 			if (step != NULL)
 				*step = header->derived_state == SIFT_DERIVED_BUILDING ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+		}
+		else if (scope_snapshot)
+		{
+			MemoryContext old;
+			SiftScopeInput *input;
+
+			build->mem = palloc0_object(SiftMemTracker);
+			sift_mem_init(build->mem, "scope_manifest", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+			old = MemoryContextSwitchTo(build->mem->root_cx);
+			input = sift_f2s_snapshot(base->rel, &header->synced_base_manifest_version);
+			build->am_state = input;
+			(void) sift_mem_used(build->mem);
+			MemoryContextSwitchTo(old);
+			if (info != NULL && input->rows > 0)
+				sift_f2_progress_parts(index, input->rows, 0);
+			header->derived_state = SIFT_DERIVED_READY;
 		}
 		else if (populate)
 		{
@@ -500,7 +519,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		if (plan != NULL && !scope_hot && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
 			l1_parts_current(heap, index, base, ops, &previous, plan))
 			sift_uncommitted_guard_disarm(&build->guard);
-		else if (build->ledger.output != NULL || scope_hot || !same || !same_mode || (plan != NULL && ops->build == NULL) ||
+		else if (build->ledger.output != NULL || scope_snapshot || scope_hot || !same || !same_mode || (plan != NULL && ops->build == NULL) ||
 			header->derived_state != previous.header.derived_state ||
 			header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
 			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)))
@@ -515,7 +534,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			SiftMaintStep parts = plan != NULL && ops->build == NULL ?
 				build_parts(heap, index, base, old, plan, build, info, cap, building) : SIFT_MSTEP_DONE;
 
-			if (parts == SIFT_MSTEP_BUSY || (plan != NULL && ops->build != NULL && ops->build(heap, index, base, old, plan, build, info, cap)))
+			if (parts == SIFT_MSTEP_BUSY || ((plan != NULL || scope_snapshot) && ops->build != NULL &&
+				ops->build(heap, index, base, old, plan, build, info, cap)))
 			{
 				Assert(step != NULL);
 				*step = parts == SIFT_MSTEP_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_MORE;
@@ -586,6 +606,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		MemoryContextSwitchTo(build->guard.cx);
 		error = CopyErrorData();
 		FlushErrorState();
+		if (scope_snapshot && build->mem != NULL)
+			sift_mem_end(build->mem);
 		if (build->ledger.output != NULL)
 			sift_derived_output_end(build);
 		sift_uncommitted_guard_finish(&build->guard, !build->guard.armed);
@@ -604,6 +626,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			 pgBufferUsage.temp_blks_written - io.temp_blks_written);
 #endif
 	}
+	if (scope_snapshot)
+		sift_mem_end(build->mem);
 	sift_horizon_read_unguard(base->rel, guarded);
 	return changed;
 }

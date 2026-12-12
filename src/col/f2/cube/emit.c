@@ -347,6 +347,17 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 }
 
 void
+sift_emit_parts(SiftEmit *em, const SiftScopePartSource *source, const SiftScopePartMapEntry *parts, uint32 n)
+{
+	em->source = source;
+	em->parts = parts;
+	em->hdr.nparts = source != NULL ? source->nparts : n;
+	em->hdr.max_part_gen = source != NULL ? source->max_gen : 0;
+	for (uint32 i = 0; i < n; i++)
+		em->hdr.max_part_gen = Max(em->hdr.max_part_gen, parts[i].part_gen);
+}
+
+void
 sift_emit_l1_node(SiftScopeWrite *out, uint64 l1_start, uint32 node_id, uint32 key_ord,
 				  const SiftKeyNodeRec *nr, SiftScopeL1Node *out_desc, uint32 *out_hi, bool *l1_off64)
 {
@@ -506,7 +517,10 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 	hdr->nl0_slices = em->l0_nentries;
 	s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_HDR);
 	sift_scope_write(out, (char *) hdr, sizeof(*hdr));
-	sift_scope_write(out, (char *) em->parts, (uint64) hdr->nparts * sizeof(SiftScopePartMapEntry));
+	if (em->source != NULL)
+		em->source->write(em->source->arg, out);
+	else
+		sift_scope_write(out, (char *) em->parts, (uint64) hdr->nparts * sizeof(SiftScopePartMapEntry));
 	sift_emit_end_section(out, dir, nsec, s);
 
 	/* SEC_SCOPE_DICT sits after SEC_SCOPE_HDR so chunk_tree packs it in its own sub-chunked section outside hot_hdr */

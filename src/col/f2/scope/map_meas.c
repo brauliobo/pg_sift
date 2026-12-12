@@ -241,7 +241,7 @@ put_cells(Relation rel, const SiftPreaggPart *pp, int cube, SiftF2sMapSink sink,
 void
 sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink, void *arg)
 {
-	SiftPart   *part = sift_part_open_desc(p->rel, &s->d, (uint32) s->part_id);
+	SiftPart   *part = sift_f2s_slot_part(p, s);
 	const SiftPreaggPart *pp = sift_preagg_part_open(p->rel, part);
 
 	for (int v = 0; v < p->store->ncols; v++)
@@ -265,10 +265,8 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 		dict = sift_part_dict_load(p->rel, part, k, SIFT_DICT_KIND_STR);
 		if (dict == NULL)
 		{
-			const SiftGranuleDesc *gdir = sift_f2s_slot_gdir(p, s);
-
 			for (uint32 g = 0; !inexact && g < s->ng; g++)
-				if (sift_f2s_slot_zone(p, s, key, g).nnull < gdir[g].nrows)
+				if (sift_f2s_slot_zone(p, s, key, g).nnull < sift_f2s_slot_gdesc(p, s, g)->nrows)
 					inexact = true;
 			if (inexact)
 				put_sentinel(sink, arg, v, key);
@@ -381,9 +379,9 @@ rank_candidates(Tuplesortstate *sort, MapCount *top, int cap, MapLeafState *st, 
 }
 
 Tuplesortstate *
-sift_f2s_maps_sort(void)
+sift_f2s_maps_sort(const SiftF2ScopeCfg *cfg)
 {
-	return tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8) / 1024, NULL, TUPLESORT_NONE);
+	return tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, sift_f2s_build_mem(cfg) / 8 / 1024, NULL, TUPLESORT_NONE);
 }
 
 static void
@@ -489,25 +487,22 @@ sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 }
 
 void
-sift_f2s_maps_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+sift_f2s_maps_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
 	Tuplesortstate *sort;
-	MemoryContext cx;
 
-	if (!sift_f2s_maps_possible(p->store, cfg))
+	if (!sift_f2s_maps_possible(scan->store, cfg))
 		return;
-	sort = sift_f2s_maps_sort();
-	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope map discovery");
-	for (int s = 0; s < p->n; s++)
+	sort = sift_f2s_maps_sort(cfg);
+	for (uint32 i = 0; i < scan->input->nparts; i++)
 	{
-		MemoryContext old = MemoryContextSwitchTo(cx);
+		SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, i);
+		MemoryContext old = MemoryContextSwitchTo(scan->cx);
 
-		sift_f2s_maps_count(p, &p->s[s], sift_f2s_maps_sort_put, sort);
+		sift_f2s_maps_count(p, p->s, sift_f2s_maps_sort_put, sort);
 		MemoryContextSwitchTo(old);
-		MemoryContextReset(cx);
 	}
-	MemoryContextDelete(cx);
-	sift_f2s_maps_pick(sort, p->store, cfg, maps);
+	sift_f2s_maps_pick(sort, scan->store, cfg, maps);
 }
 
 static int

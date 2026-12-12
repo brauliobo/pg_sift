@@ -8,13 +8,14 @@
 #include "commands/progress.h"
 #ifdef SIFT_TESTING
 #include "executor/instrument.h"
-#include "core/f2/gate.h"
 #endif
 #include "miscadmin.h"
 #include "pgstat.h"
 #include "utils/snapmgr.h"
 
+#include "col/api/predicate.h"
 #include "col/f2/scope/scope.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
@@ -27,13 +28,13 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/sift.h"
+#include "core/tempfile.h"
 #include "table/f2/tbl.h"
 
 #include "col/f2/scope/build_int.h"
-#include "col/f2/scope/dims.h"
+#include "col/f2/scope/dims_int.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
-#include "col/f2/scope/probe.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 
@@ -53,9 +54,7 @@ build_stamps(Relation rel, int ord, const SiftScopeSpec *sp, Snapshot snap, Sift
 uint64
 sift_f2s_build_mem(const SiftF2ScopeCfg *cfg)
 {
-	uint64		maint = (uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) >> (cfg->run != NULL && cfg->run->sort_resident);
-
-	return Max(maint, Min((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN), maint * 2));
+	return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) >> (cfg->run != NULL && cfg->run->sort_resident);
 }
 
 void
@@ -178,19 +177,89 @@ sift_f2s_decide(const SiftF2sShapes *shapes, SiftF2ScopeCfg *cfg, const SiftF2St
 static bool
 parts_direct(void *arg, int leaf)
 {
-	return sift_f2s_leaf_direct(arg, leaf);
+	const SiftScopeCursor *scan = arg;
+
+	return !sift_f2s_is_table(scan->store) || !scan->stats[leaf].inexact;
 }
 
 static void
 parts_shape(void *arg, int leaf, SiftF2LeafShape *sh)
 {
-	sift_f2s_leaf_shape(arg, leaf, sh);
+	const SiftScopeCursor *scan = arg;
+
+	*sh = scan->stats[leaf].shape;
 }
 
-static SiftF2sShapes
-sift_f2s_parts_shapes(SiftF2ScopeParts *p)
+static void
+include_zone(SiftScopeLeafStats *st, const SiftZone *z, uint32 rows)
 {
-	return (SiftF2sShapes) {p, parts_direct, parts_shape};
+	st->shape.nrows += rows;
+	st->shape.nnull += z->nnull;
+	st->present |= rows > 0 && !(z->flags & SIFT_ZONE_KEY_ALL_ABSENT);
+	st->absent |= rows > 0 && !(z->flags & SIFT_ZONE_KEY_ALL_PRESENT);
+	if (sift_zone_has_int_range(z))
+	{
+		if (!st->range || z->min < st->min)
+			st->min = z->min;
+		if (!st->range || z->max > st->max)
+			st->max = z->max;
+		st->range = true;
+	}
+	if (!(z->flags & SIFT_ZONE_NONE))
+	{
+		st->shape.nzones += st->started;
+		st->shape.nrise += st->started && z->min > st->prev;
+		st->prev = z->min;
+		st->started = true;
+	}
+}
+
+static void
+infer_shapes(SiftScopeCursor *scan, const SiftScopeBuildSpec *spec)
+{
+	const SiftF2Store *store = scan->store;
+	const SiftF2ScopeCfg *cfg = scan->cfg;
+
+	sift_f2s_cursor_begin_pass(scan);
+	scan->stats = palloc0_array(SiftScopeLeafStats, store->ncols);
+	for (int l = 0; l < store->ncols; l++)
+	{
+		const SiftColDef *d = &store->schema->cols[l];
+		const bool ring = cfg->time_leaf >= 0 && !cfg->explicit_rings && sift_f2s_ring_kind(d) != 0;
+		const bool excl = !spec->store_l0 && !spec->row_filter && (d->type == SIFT_COLT_TIMESTAMPTZ ||
+			d->type == SIFT_COLT_TIMESTAMP || d->type == SIFT_COLT_DATE || d->type == SIFT_COLT_BOOL);
+
+		scan->stats[l].dimension = sift_f2s_dim_zones(store, cfg, l);
+		scan->stats[l].shape_needed = scan->stats[l].dimension ||
+			((ring || excl) && l != cfg->member_leaf && l != cfg->time_leaf && sift_f2s_kept(store, cfg->spec, l));
+	}
+	for (uint32 i = 0; i < scan->input->nparts; i++)
+	{
+		SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, i);
+		SiftF2ScopeSlot *s = p->s;
+
+		for (int l = 0; l < store->ncols; l++)
+			scan->stats[l].inexact |= !sift_f2s_dim_leaf_exact_all(p, l);
+		for (uint32 g = 0; g < s->ng; g++)
+		{
+			const uint32 rows = sift_f2s_slot_gdesc(p, s, g)->nrows;
+
+			for (int l = 0; l < store->ncols; l++)
+			{
+				SiftScopeLeafStats *st = &scan->stats[l];
+				SiftZone	z;
+
+				if (!st->shape_needed)
+					continue;
+				z = sift_f2s_slot_zone(p, s, l, g);
+				include_zone(st, &z, rows);
+#ifdef SIFT_TESTING
+				scan->dim_zones += st->dimension;
+#endif
+			}
+		}
+	}
+	sift_f2s_cursor_close(scan);
 }
 
 #define CLUSTER_SAMPLE_GRANULES	16
@@ -212,22 +281,24 @@ distinct_homes(const SiftEntHome *runs, uint32 n)
 
 /* STOR[STOR-SCOPE-03]: entity route kept only if granules are clustered (<= max 2 or keys/8 homes) */
 static uint32
-sift_f2s_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm)
+sift_f2s_clustering(SiftScopeCursor *scan, const SiftScopePairMap *pm)
 {
 	const uint32 want = sift_spm_cluster_auto(pm);
-	const SiftScopeGranSource src = sift_f2s_source(p);
+	const uint32 total = scan->input->granules;
 	SiftEntHome *runs;
-	uint32		total = 0,
-				sampled = 0;
+	uint32		sampled = 0;
 	uint64		homes = 0;
 
-	for (int i = 0; want != 0 && i < p->n; i++)
-		total += p->s[i].ng;
 	if (want == 0 || total == 0)
 		return 0;
 	runs = palloc(sizeof(*runs) << SIFT_GRANULE_ROW_BITS);
 	for (uint32 g = 0; g < total; g += Max(total / CLUSTER_SAMPLE_GRANULES, 1), sampled++)
+	{
+		SiftF2ScopeParts *p = sift_f2s_cursor_part(scan, sift_f2s_cursor_find(scan, g));
+		const SiftScopeGranSource src = sift_f2s_source(p);
+
 		homes += distinct_homes(runs, src.runs(src.arg, g, runs));
+	}
 	pfree(runs);
 	return homes <= (uint64) sampled * Max(2, pm->nkeys / 8) ? want : 0;
 }
@@ -246,24 +317,34 @@ sift_f2s_prepare_table_build(Relation heap, Relation index)
 }
 
 bool
-sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
+sift_f2s_input_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg,
+						 const SiftManifestRead *mr, Snapshot snap, SiftScopeInput *input)
 {
-	SiftF2ScopeParts *p;
-	bool		ok;
+	SiftScopeCursor scan = {.rel = rel,.store = store,.heap = heap,.cfg = cfg,.snap = snap,.input = input};
+	bool		ok = true;
 
 	if (!sift_f2s_is_table(store))
 		return true;
+	if (input != NULL && input->has_l0)
+		return false;
 	for (int i = 0; i < mr->n; i++)
 		if (sift_part_l0_head(rel, &mr->entries[i]) != InvalidBlockNumber)
 			return false;
-	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(mr));
-	sift_f2s_parts_of_manifest(p, mr, 0);
-	ok = sift_f2s_parts_exact(p) && (cfg->owner != NULL
-		? sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, mr->version)
+	scan.cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope build check");
+	if (input == NULL)
+		sift_f2s_capture(&scan, mr, 0);
+	for (uint32 i = 0; ok && i < scan.input->nparts; i++)
+		ok = sift_f2s_parts_exact(sift_f2s_cursor_part(&scan, i));
+	sift_f2s_cursor_close(&scan);
+	MemoryContextDelete(scan.cx);
+	return ok && (cfg->owner != NULL ? sift_f2s_cfg_deltas_clear(rel, store, cfg, NULL, mr->version)
 		: sift_f2s_deltas_clear(rel, store, cfg->ord, mr->version));
-	if (p->gcx != NULL)
-		MemoryContextDelete(p->gcx);
-	return ok;
+}
+
+bool
+sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap)
+{
+	return sift_f2s_input_buildable(heap, rel, store, cfg, mr, snap, NULL);
 }
 
 uint64
@@ -277,12 +358,8 @@ sift_f2s_parts_rows(const SiftF2ScopeParts *p)
 }
 
 static void
-scan_progress(const SiftF2ScopeParts *p, uint64 rows)
+scan_progress(uint64 blocks, uint64 rows)
 {
-	uint64 blocks = 0;
-
-	for (int i = 0; i < p->n; i++)
-		blocks += SIFT_PAYLOAD_PAGES(p->s[i].d.nbytes);
 	pgstat_progress_update_multi_param(5, (const int[]) {
 		PROGRESS_CREATEIDX_PHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE,
 		PROGRESS_SCAN_BLOCKS_TOTAL, PROGRESS_SCAN_BLOCKS_DONE
@@ -299,7 +376,7 @@ sift_f2s_granule_done(SiftF2ScopeParts *p, SiftF2ScopeSlot *slot, uint32 g)
 		const uint64 first = (pages * g + slot->ng - 1) / slot->ng;
 		const uint64 blocks = (pages * (g + 1) + slot->ng - 1) / slot->ng - first;
 
-		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, sift_f2s_slot_gdir(p, slot)[g].nrows);
+		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, sift_f2s_slot_gdesc(p, slot, g)->nrows);
 		if (blocks > 0)
 			pgstat_progress_parallel_incr_param(PROGRESS_SCAN_BLOCKS_DONE, blocks);
 	}
@@ -307,106 +384,91 @@ sift_f2s_granule_done(SiftF2ScopeParts *p, SiftF2ScopeSlot *slot, uint32 g)
 
 /* The granules of every part summarized by one builder */
 static void
-build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan, StringInfo out)
+build_serial(SiftScopeCursor *scan, int excl_leaf, const SiftScopeBuildSpec *spec, const SiftScopeDimPlan *dim_plan)
 {
-	SiftScopeBuild *b = sift_scope_build_begin(spec, pm);
-	SiftScopeGranSource src = sift_f2s_source(p);
+	MemoryContext cx = CurrentMemoryContext;
+	SiftMemTracker *mem = palloc0_object(SiftMemTracker);
+	SiftScopeBuild *volatile b = NULL;
 
-#ifdef SIFT_TESTING
-	sift_f2s_pair_fold(pm, true);
-#endif
-	p->dim_plan = dim_plan;
-	sift_f2s_dims_seed(b, dim_plan);
-	for (int i = 0; i < p->n; i++)
-		(void) sift_scope_build_add_part(b, p->s[i].part_gen, p->s[i].ng);
-	for (int i = 0; i < p->n; i++)
-		for (uint32 g = 0; g < p->s[i].ng; g++)
-		{
-			sift_scope_build_on_granule(b, &src, p->s[i].base + g);
-			sift_f2s_granule_done(p, &p->s[i], g);
-#ifdef SIFT_TESTING
-			if (i == 0 && g == 0 && p->sc->report_progress)
-				SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
-#endif
-		}
-#ifdef SIFT_TESTING
-	sift_f2s_pair_fold(pm, false);
-#endif
-	sift_scope_build_end(b, out, SIFT_SCOPE_BUILD_STATS);
-}
-
-#ifdef SIFT_TESTING
-static Size
-retained_metadata(const SiftF2ScopeParts *p)
-{
-	Size		bytes = GetMemoryChunkSpace(p->s);
-
-	for (int i = 0; i < p->n; i++)
+	sift_mem_init_sub(mem, "scope_serial_scan", scan->cx, false, spec->mem_budget);
+	PG_TRY();
 	{
-		const SiftF2ScopeSlot *s = &p->s[i];
-
-		if (s->part != NULL)
-			bytes += GetMemoryChunkSpace(s->part);
-		if (s->gdir != NULL)
-			bytes += GetMemoryChunkSpace(s->gdir);
-		if (s->zones != NULL)
-		{
-			bytes += GetMemoryChunkSpace(s->zones);
-			for (uint32 c = 0; c < s->part->hdr.ncols; c++)
-				if (s->zones[c] != NULL)
-					bytes += GetMemoryChunkSpace(s->zones[c]);
-		}
+		b = sift_scope_build_begin(spec, scan->pm);
+		sift_f2s_dims_seed(b, dim_plan);
+		sift_f2s_scan(scan, b, excl_leaf, dim_plan, 0, scan->input->granules, mem);
+		sift_scope_build_end(b, NULL, SIFT_SCOPE_BUILD_STATS);
 	}
-	return bytes;
+	PG_CATCH();
+	{
+		ErrorData  *e = sift_error_take(cx);
+
+		sift_scope_build_abort(b);
+		sift_mem_end(mem);
+		sift_error_rethrow(e);
+	}
+	PG_END_TRY();
+	sift_mem_end(mem);
+	pfree(mem);
 }
-#endif
 
 static SiftManifestScopeRef
-build_summary_parts(const SiftScopeStorage *storage, SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
+build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
 {
 	Relation	rel = storage->summaries;
-	SiftF2Store *store = p->store;
-	SiftScopePairMap *pm = p->pm;
+	SiftF2Store *store = scan->store;
+	SiftScopePairMap *pm = scan->pm;
 	SiftScopeMapMeasures maps = {0};
 	SiftScopeListMeasures lists = {0};
 	SiftScopeBuildSpec spec;
 	SiftScopeDimPlan dim_plan = {0};
-	SiftF2sShapes shapes = sift_f2s_parts_shapes(p);
-	ScopeObjectOutput out = {.limit = sift_f2s_obj_limit()};
+	SiftF2sShapes shapes = {scan, parts_direct, parts_shape};
+	ScopeObjectOutput out;
 	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
 	const uint64 started = sift_maint_step_bytes();
 	const uint64 gen = 0;
 	int16		excl_leaf;
 
 	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
-		sift_f2s_maps_infer(p, cfg, &maps);
-	sift_f2s_lists_infer(p, cfg, &lists);
-	sift_f2s_spec_init(sift_scope_am_owner(storage), store, cfg, p->snap, gen, &spec);
+		sift_f2s_maps_infer(scan, cfg, &maps);
+	sift_f2s_lists_infer(scan, cfg, &lists);
+	sift_f2s_spec_init(sift_scope_am_owner(storage), store, cfg, scan->snap, gen, &spec);
 	spec.flags |= flags | (cfg->mem != NULL ? SIFT_SMETA_CODED_MEM : 0);
-	excl_leaf = sift_f2s_decide(&shapes, cfg, store, spec.row_filter ? 0 : sift_f2s_clustering(p, pm), &spec);
-	p->excl_leaf = excl_leaf;
-	sift_f2s_dims_infer(p, cfg, &spec, &dim_plan);
+	infer_shapes(scan, &spec);
+#ifdef SIFT_TESTING
+	if (cfg->report_progress)
+		elog(DEBUG1, "scope summary shapes parts=%u windows=%u max=%u peak=%zu dir=" UINT64_FORMAT " zones=" UINT64_FORMAT " dimensions=" UINT64_FORMAT,
+			 scan->opened, scan->windows, scan->max_window, scan->peak, scan->directory_bytes, scan->zone_bytes, scan->dim_zones);
+#endif
+	excl_leaf = sift_f2s_decide(&shapes, cfg, store, spec.row_filter ? 0 : sift_f2s_clustering(scan, pm), &spec);
+	sift_f2s_dims_infer(scan, cfg, &spec, &dim_plan);
+#ifdef SIFT_TESTING
+	if (cfg->report_progress)
+		elog(DEBUG1, "scope summary samples=%u", scan->samples);
+#endif
 	if (sift_f2s_use_l1_meas_only(rel, &spec.shape))
 		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
-	spec.nrows = sift_f2s_parts_rows(p);
+	sift_f2s_cursor_close(scan);
+	spec.nrows = scan->input->rows;
+	spec.source = &scan->source;
 #ifdef SIFT_TESTING
 	if (cfg->report_progress)
 		elog(DEBUG1, "scope inference pid=%d leader=%zu retained=%zu", MyProcPid,
-			 MemoryContextMemAllocated(GetMemoryChunkContext(p), true), retained_metadata(p));
+			 MemoryContextMemAllocated(CurrentMemoryContext, true) + GetMemoryChunkSpace(scan->input),
+			 GetMemoryChunkSpace(scan->input) + GetMemoryChunkSpace(scan->stats) + MemoryContextMemAllocated(scan->cx, true));
 #endif
 	if (cfg->report_progress)
-		scan_progress(p, spec.nrows);
-	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
+		scan_progress(scan->input->pages, spec.nrows);
+	spec.pool_limit = Min(sift_f2s_obj_limit(), spec.mem_budget / 8);
+	sift_f2s_obj_init(&out, spec.pool_limit);
 	spec.output = &output;
 	if (par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL))
 		SIFT_SCOPE_NOTE("parallel", false);
 	else
 	{
-		build_serial(p, pm, &spec, &dim_plan, NULL);
+		build_serial(scan, excl_leaf, &spec, &dim_plan);
 		SIFT_SCOPE_NOTE("build", true);
 	}
-	for (int i = 0; i < p->n; i++)
-		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
+	sift_f2_scope_refreshes.reread_granules += scan->input->granules;
 	return sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);
 }
 
@@ -416,7 +478,8 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 					  const SiftManifestRead *mr, SiftScopePairMap *pairs, Snapshot snap, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
 {
 	Relation	owner = sift_scope_am_owner(storage);
-	SiftF2ScopeParts *p;
+	SiftScopeCursor scan = {.rel = storage->base,.heap = heap,.store = store,.cfg = cfg,.snap = snap,
+		.cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope scan part")};
 	SiftF2ScopePar *par;
 	SiftManifestScopeRef ref;
 	bool		load_pairs = pairs == NULL;
@@ -430,14 +493,19 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 		pairs->from_btree &= !keep_pairs;
 		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
 	}
-	p = sift_f2s_parts_new(storage->base, store, heap, cfg, snap, pairs, sift_f2s_parts_in_manifest(mr));
-	sift_f2s_parts_of_manifest(p, mr, flags);
-	par = sift_f2s_par_begin(storage, heap, cfg, pairs, p, snap);
-	ref = build_summary_parts(storage, p, cfg, par, keep_pairs, flags, summary);
+	scan.pm = pairs;
+	if (storage->build != NULL && storage->build->am_state != NULL)
+		scan.input = storage->build->am_state;
+	else
+		sift_f2s_capture(&scan, mr, flags);
+	sift_f2s_cursor_source(&scan);
+	par = sift_f2s_par_begin(storage, heap, cfg, pairs, scan.input, snap,
+		sift_f2s_maps_possible(store, cfg) ? sift_f2s_build_mem(cfg) / 8 : 0);
+	ref = build_summary_parts(storage, &scan, cfg, par, keep_pairs, flags, summary);
 	if (load_pairs)
 		sift_spm_free(pairs);
-	if (p->gcx != NULL)
-		MemoryContextDelete(p->gcx);
+	sift_f2s_cursor_close(&scan);
+	MemoryContextDelete(scan.cx);
 	return ref;
 }
 

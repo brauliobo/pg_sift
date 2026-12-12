@@ -145,6 +145,7 @@ TESTING_REGRESS += col/f2/scope_buckets_live
 TESTING_REGRESS += col/f2/scope_build_bloat
 TESTING_REGRESS += col/f2/scope_build_evict_l1pool
 TESTING_REGRESS += col/f2/scope_build_low_mem
+TESTING_REGRESS += col/f2/scope_build_windows
 TESTING_REGRESS += col/f2/scope_cache_safety
 TESTING_REGRESS += col/f2/scope_chunk_part_4gb
 TESTING_REGRESS += col/f2/scope_coded_refresh_and_edit
