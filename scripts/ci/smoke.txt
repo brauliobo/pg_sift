@@ -34,3 +34,12 @@ col/f2/build_eff_preagg_matrix
 bm25/facet_reduce
 col/track/drop_concurrently
 agg/scope/pair_edit_live
+col/f2/parallel_conc
+bm25/merge/fanin
+col/scope/am
+table/f2/cursor_release_order
+col/f2/scope_spill_directory
+col/f2/agg_bridge_topn_mem
+agg/distinct/radix
+table/f2/vacuum_resident
+col/f2/scope_am_refresh

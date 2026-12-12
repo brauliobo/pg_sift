@@ -132,4 +132,3 @@ src/table/f2/ddl.c	hot_blocking_attrs	guarded	the index OID comes from RelationG
 src/col/am/lock.c	auto_parents	fixed	pg_constraint is a fixed system catalog; its scan reads validated foreign keys by child relation OID
 src/col/am/lock.c	named_parents	guarded	the parent lookup allows missing relations and tests OidIsValid; get_attnum returns InvalidAttrNumber for a missing column and the result is tested before making a parent key
 src/col/am/lock.c	prelock_parent	guarded	the parent is opened under AccessShareLock and the serving index OID is checked before opening the index; index_open raises for a missing index
-src/col/am/preds.c	key_base_type	guarded	the type comes from the index descriptor, scan key or array element. lookup_type_cache raises for an unknown type and the domain base OID is checked before use
