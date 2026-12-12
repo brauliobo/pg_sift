@@ -33,18 +33,8 @@ parse_using(const char *p, char **name, const char **err)
 static const char *
 parse_rel(const char *p, SiftScopeRel *r, const char *ra, const char *rb, const char **err)
 {
-	char	   *name;
-
-	if ((p = sift_conn_read_name(sift_conn_skip_ws(p), &name, err)) == NULL)
+	if ((p = sift_conn_read_qualified(sift_conn_skip_ws(p), &r->schema, &r->name, err)) == NULL)
 		return NULL;
-	if (*p == '.')
-	{
-		r->schema = name;
-		if ((p = sift_conn_read_name(p + 1, &r->name, err)) == NULL)
-			return NULL;
-	}
-	else
-		r->name = name;
 	p = sift_conn_skip_ws(p);
 	if (*p != '(')
 	{

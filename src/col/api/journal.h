@@ -71,6 +71,7 @@ extern SiftConnSpecs *sift_conn_parse(const char *text, const char **err);
 /* What the declarations of connect and scope (col/scope/scope.h) share: the name and blank readers of their grammar, the column of the index of a table column, the integer types, and the oid of a named table */
 extern const char *sift_conn_skip_ws(const char *p);
 extern const char *sift_conn_read_name(const char *p, char **out, const char **err);
+extern const char *sift_conn_read_qualified(const char *p, char **schema, char **name, const char **err);
 extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
 /* The column the records of the journal of the index are tagged by (0: none) */
 extern AttrNumber sift_conn_journal_tagatt(Relation index);

@@ -168,7 +168,7 @@ src/col/f1/amscan/ranges.c	18
 src/col/f1/batch/batch.c	80
 src/col/f1/batch/unit.c	11
 src/col/f1/conn/conn.c	11
-src/col/f1/conn/decl.c	36
+src/col/f1/conn/decl.c	28
 src/col/f1/delta.c	48
 src/col/f1/dict/order.c	8
 src/col/f1/dict/parse.c	16
@@ -387,7 +387,7 @@ src/col/granule/point_test.c	9
 src/col/granule/put.c	22
 src/col/like/neon.c	8
 src/col/like/x86.c	8
-src/col/scope/parse.c	53
+src/col/scope/parse.c	46
 src/col/shape.c	59
 src/col/shmstatus.c	16
 src/col/shred/avx2.c	12

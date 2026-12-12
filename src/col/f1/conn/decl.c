@@ -85,13 +85,29 @@ sift_conn_read_name(const char *p, char **out, const char **err)
 	return p;
 }
 
+/* [schema.]name: *schema is left as it is when the name has none */
+const char *
+sift_conn_read_qualified(const char *p, char **schema, char **name, const char **err)
+{
+	char	   *first;
+
+	if ((p = sift_conn_read_name(p, &first, err)) == NULL)
+		return NULL;
+	if (*p != '.')
+	{
+		*name = first;
+		return p;
+	}
+	*schema = first;
+	return sift_conn_read_name(p + 1, name, err);
+}
+
 /* One connection, from *pp to its end (a ';' or the end of the text); NULL with *err set when it does not parse */
 static SiftConnSpec *
 parse_one(const char **pp, const char **err)
 {
 	SiftConnSpec *s = palloc0(sizeof(SiftConnSpec));
 	const char *p = sift_conn_skip_ws(*pp);
-	char	   *name;
 
 	if ((p = sift_conn_read_name(p, &s->fk, err)) == NULL)
 		return NULL;
@@ -102,16 +118,8 @@ parse_one(const char **pp, const char **err)
 		return NULL;
 	}
 	p = sift_conn_skip_ws(p + 2);
-	if ((p = sift_conn_read_name(p, &name, err)) == NULL)
+	if ((p = sift_conn_read_qualified(p, &s->parent_schema, &s->parent_table, err)) == NULL)
 		return NULL;
-	if (*p == '.')
-	{
-		s->parent_schema = name;
-		if ((p = sift_conn_read_name(p + 1, &s->parent_table, err)) == NULL)
-			return NULL;
-	}
-	else
-		s->parent_table = name;
 	p = sift_conn_skip_ws(p);
 	if (*p != '(')
 	{
