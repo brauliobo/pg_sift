@@ -28,8 +28,11 @@ test_ties_within_bytes(void)
 	SiftTopNWinRow row;
 	uint32		n = 0;
 
+	sift_tourn_page_frontier(t, 64);
+	SIFT_CHECK(t->st.frontier_bytes >= sizeof(*t) + 64 * sizeof(*t->sched));
 	for (uint64 tid = 1; tid <= 10; tid++)
 		SIFT_CHECK(offer(t, tid));
+	SIFT_CHECK(t->st.tie_bytes >= t->tie_cap * sizeof(*t->tie));
 	SIFT_CHECKF(t->tie_cap <= t->max_tie_rows, "%u ties held for at most %llu", t->tie_cap, (unsigned long long) t->max_tie_rows);
 	sift_tourn_finish(t);
 	while (sift_tourn_next(t, &row))

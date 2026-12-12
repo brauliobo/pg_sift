@@ -47,6 +47,7 @@ typedef struct Chunk
 	struct Chunk *prev,
 			   *next;
 	size_t		size;
+	size_t		space;
 	size_t		off;			/* of the chunk header from the block (aligned allocations) */
 	ShimCx	   *cx;
 	uint64		gen;
@@ -125,6 +126,7 @@ chunk_alloc(MemoryContext cx, size_t size, size_t align, int flags)
 	Chunk    *c;
 	size_t		al = align > 16 ? align : 16;
 	size_t		hdr = TYPEALIGN(al, sizeof(Chunk));
+	size_t		space = TYPEALIGN(al, hdr + size);
 	uint8	   *base;
 
 	if (!registered)
@@ -134,7 +136,7 @@ chunk_alloc(MemoryContext cx, size_t size, size_t align, int flags)
 	}
 	if (size > MaxAllocSize && !(flags & MCXT_ALLOC_HUGE))
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("invalid memory alloc request size %zu", size)));
-	if (size > MAX_LIVE || live + size > MAX_LIVE || !(base = aligned_alloc(al, (hdr + size + al - 1) & ~(al - 1))))
+	if (size > MAX_LIVE || live + size > MAX_LIVE || !(base = aligned_alloc(al, space)))
 	{
 		if (flags & MCXT_ALLOC_NO_OOM)
 			return NULL;
@@ -142,6 +144,7 @@ chunk_alloc(MemoryContext cx, size_t size, size_t align, int flags)
 	}
 	c = (Chunk *) (base + hdr) - 1;
 	c->size = size;
+	c->space = space;
 	c->off = hdr;
 	c->cx = shim_cx(cx);
 	c->gen = c->cx != NULL ? c->cx->gen : 0;
@@ -410,6 +413,14 @@ MemoryContext
 AllocSetContextCreateInternal(MemoryContext parent, const char *name, Size a, Size b, Size c)
 {
 	return cx_create(parent);
+}
+
+Size
+GetMemoryChunkSpace(void *p)
+{
+	const Chunk *c = (Chunk *) p - 1;
+
+	return c->space;
 }
 
 __attribute__((weak)) Size
