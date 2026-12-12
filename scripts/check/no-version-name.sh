@@ -5,6 +5,7 @@ hits() {
 	LC_ALL=C perl -ne '
 		my ($path, $line, $text) = split /\0/, $_, 3;
 		my $candidate = $text;
+		$path = "src/$1" if $path eq "test/mem/owners.tsv" && $text =~ /^([^\t]+)\t/;
 		$candidate =~ s/\bipv6\b|v[16][0-9]|\@v[16]\b|\bv[16]\.[0-9]|\bv5_to_v6\b/ /ig;
 		$candidate =~ s/\b(?:PG_FUNCTION_INFO_V1|preagg_v1|baseline\s+v1)\b/ /ig;
 		$candidate =~ s/\bdir_v1\b/ /g if $path =~ m{^(?:src/col/f2/l0|test/unit/col/f2)/shard_dir\.[ch]$};
@@ -29,6 +30,8 @@ if [[ ${1:-} == --selftest ]]; then
 	actual=$(printf 'fixture\x001\x00%s\n' "${bad[@]}" "${good[@]}" | hits)
 	expected=$(printf 'fixture:1:%s\n' "${bad[@]}")
 	[[ $actual == "$expected" ]] || { printf 'no-version-name: selftest failed\n%s\n' "$actual" >&2; exit 1; }
+	ledger=$(printf 'test/mem/owners.tsv\x001\x00%s\tloop\thits_v1\n' col/f2/tid/hash.c col/cluster.c | hits)
+	[[ $ledger == $'src/col/cluster.c:1:col/cluster.c\tloop\thits_v1' ]] || exit 1
 	echo 'no-version-name: selftest passed'
 	exit
 fi

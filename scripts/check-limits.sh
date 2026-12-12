@@ -6,6 +6,7 @@
 #   - Every registered limit has a test reference in test/ or an explicit justified exemption in scripts/check/limits-test.allow (with no stale exemptions).
 #
 #   scripts/check-limits.sh            run all checks against the repository
+#   scripts/check-limits.sh --owners     list unresolved resource owners by source, call kinds and functions
 #   scripts/check-limits.sh --selftest   run self-tests on synthetic trees
 set -euo pipefail
 
@@ -21,10 +22,12 @@ sys.dont_write_bytecode = True
 os.chdir(sys.argv[1])
 sys.path.insert(0, 'scripts/gen')
 from bounds import registry, render, selftest as bounds_selftest
+sys.path.insert(0, 'scripts/check')
+import phase_coverage
 
 MODE = sys.argv[2] if len(sys.argv) > 2 else ''
-if MODE not in ('', '--selftest'):
-    print('usage: check-limits.sh [--selftest]', file=sys.stderr)
+if MODE not in ('', '--selftest', '--owners'):
+    print('usage: check-limits.sh [--selftest|--owners]', file=sys.stderr)
     sys.exit(2)
 
 
@@ -474,7 +477,9 @@ def check_repo(root, check_tests=True):
     # Test reference or justified exemption in scripts/check/limits-test.allow
     if root == sys.argv[1]:
         try:
-            _, outputs = render(registry(by_id, src_texts), by_id)
+            schema, outputs = render(registry(by_id, src_texts), by_id)
+            fixture = lambda path: strip_test_comments(read(path), path)
+            errors.extend(phase_coverage.check(schema, outputs, src_texts, MODE == '--owners', fixture))
             for path, content in outputs.items():
                 if not os.path.exists(path) or read(path) != content:
                     errors.append(path + ': regenerate phase declarations with scripts/gen/limits.sh')
@@ -606,6 +611,8 @@ def selftest():
 
 if MODE == '--selftest':
     bounds_selftest()
+    phase_coverage.selftest()
+    subprocess.run([sys.executable, '-I', 'test/perf_f2/run.py', '--selftest'], check=True)
     selftest()
     sys.exit(0)
 
@@ -615,5 +622,6 @@ if errs:
     for e in errs:
         print('check-limits: ' + e, file=sys.stderr)
     sys.exit(1)
-print('check-limits: ok, %d limits registered (%d hooked), every limit has a live caller and test coverage' % (total, hooked))
+if MODE != '--owners':
+    print('check-limits: ok, %d limits registered (%d hooked), every limit has a live caller and test coverage' % (total, hooked))
 PY
