@@ -658,7 +658,7 @@ tap_slot() {
 smoke_sql() {
 	local t tests
 	mapfile -t tests <"$REPO/scripts/ci/smoke.txt" || return 1
-	for t in "${tests[@]}"; do
+	for t in ${tests[@]+"${tests[@]}"}; do
 		regress "$t" || return 1
 	done
 }
