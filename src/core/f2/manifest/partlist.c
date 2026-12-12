@@ -1,11 +1,15 @@
 #include "core/host.h"
 
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/format.h"
 #include "core/f2/chain_io.h"
+#include "core/f2/gate.h"
+#include "core/f2/manifest/batch.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/test.h"
 #include "core/f2/walk.h"
 #include "core/page_io.h"
+#include "core/spool.h"
 
 typedef struct PartReadArg
 {
@@ -180,4 +184,265 @@ sift_mf_write_partlist(Relation rel, uint64 part_id, uint64 gen, const SiftPartD
 	PartListArg a = {part_id, gen, parts, anchor};
 
 	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, SIFT_PARTLIST_CAP, sift_mf_chain_blk, created, partlist_fill, &a});
+}
+
+typedef struct BatchVector
+{
+	BlockNumber blk;
+	uint32		len;
+} BatchVector;
+
+typedef struct BatchSlot
+{
+	uint64		gen;
+	BlockNumber blk;
+	uint16		slot;
+} BatchSlot;
+
+struct SiftManifestBatch
+{
+	Relation	rel;
+	uint64		version;
+	uint32		key_sig;
+	SiftPartitionEntry before;
+	SiftPartitionEntry after;
+	SiftColDeltaAnchor anchor;
+	uint64		least;
+	FullTransactionId oldest;
+	BlockNumber pending;
+	BlockNumber current;
+	SiftSpoolPool pool;
+	SiftSpool  *created;
+	SiftSpool  *retired;
+	SiftSpool  *vectors;
+	SiftSpool  *packed;
+	uint64		remaining;
+	uint64		slots;
+	volatile bool *committed;
+	SiftPartDesc page[SIFT_PARTLIST_CAP];
+	int			n;
+};
+
+SiftManifestBatch *
+sift_manifest_batch_begin(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)
+{
+	SiftManifestBatch *b = palloc0(sizeof(*b));
+
+	b->rel = rel;
+	b->version = version;
+	b->key_sig = key_sig;
+	b->before = b->after = *before;
+	sift_mf_entry_no_parts(&b->after);
+	b->after.manifest_blk = b->current = b->pending = InvalidBlockNumber;
+	b->after.manifest_gen = sift_manifest_new_gen(rel, 1);
+	b->least = PG_UINT64_MAX;
+	b->pool.budget = BLCKSZ;
+	b->created = sift_spool_pool(&b->pool);
+	b->retired = sift_spool_pool(&b->pool);
+	b->vectors = sift_spool_pool(&b->pool);
+	b->packed = sift_spool_pool(&b->pool);
+	if (!sift_partentry_is_tail_backed(before))
+		b->anchor = sift_manifest_read_col_delta(rel, before);
+	else
+		b->anchor = sift_col_delta_anchor_none();
+	return b;
+}
+
+static void
+batch_page(SiftManifestBatch *b, BlockNumber next)
+{
+	PGAlignedBlock img;
+	PartListArg a = {b->after.part_id, b->after.manifest_gen, b->page, b->current == b->after.manifest_blk ? &b->anchor : NULL};
+
+	partlist_fill(img.data, 0, b->n, next, &a);
+	sift_mf_write_image(b->rel, b->current, img.data);
+	b->n = 0;
+}
+
+void
+sift_manifest_batch_put(SiftManifestBatch *b, const SiftPartDesc *part)
+{
+	sift_mf_check_added(b->rel, &b->before, part);
+	if (b->current == InvalidBlockNumber || b->n == SIFT_PARTLIST_CAP)
+	{
+		BlkVec		created = {.v = &b->pending,.max = 1};
+
+		sift_mf_new_page_blk(b->rel, &created);
+		BlockNumber blk = b->pending;
+
+		sift_spool_write(b->created, &blk, sizeof(blk));
+		b->pending = InvalidBlockNumber;
+		if (b->current == InvalidBlockNumber)
+			b->after.manifest_blk = blk;
+		else
+			batch_page(b, blk);
+		b->current = blk;
+	}
+	SIFT_INVARIANT(b->n < lengthof(b->page), "sift: replacement list page exceeds its capacity");
+	b->page[b->n++] = *part;
+	sift_mf_fold_add(&b->after, part, 1);
+	b->least = Min(b->least, part->part_gen);
+	b->oldest = sift_mf_older_active(b->oldest, part->min_xid);
+}
+
+void
+sift_manifest_batch_expect(SiftManifestBatch *b, const SiftPartDesc *input, uint32 dv_len)
+{
+	if (input->dv_blk != InvalidBlockNumber)
+	{
+		BatchVector v = {input->dv_blk, dv_len};
+
+		sift_spool_write(b->vectors, &v, sizeof(v));
+	}
+	if (input->flags & SIFT_PART_FLAG_PACKED_SLOT)
+	{
+		BatchSlot s = {input->part_gen, input->header_blk, SIFT_PART_PACK_SLOT(input->flags)};
+
+		sift_spool_write(b->packed, &s, sizeof(s));
+	}
+}
+
+uint64
+sift_manifest_batch_packed_rewind(SiftManifestBatch *b)
+{
+	sift_spool_rewind(b->packed);
+	return b->slots = sift_spool_len(b->packed) / sizeof(BatchSlot);
+}
+
+bool
+sift_manifest_batch_packed_next(SiftManifestBatch *b, BlockNumber *block, uint16 *slot, uint64 *gen)
+{
+	BatchSlot s;
+
+	if (!b->slots)
+		return false;
+	sift_spool_read(b->packed, &s, sizeof(s));
+	b->slots--;
+	*block = s.blk;
+	*slot = s.slot;
+	*gen = s.gen;
+	return true;
+}
+
+void
+sift_manifest_batch_retire(SiftManifestBatch *b, const SiftExtent *ext, int n)
+{
+	sift_spool_write(b->retired, ext, n * sizeof(*ext));
+}
+
+uint64
+sift_manifest_batch_rewind(SiftManifestBatch *b)
+{
+	sift_spool_rewind(b->retired);
+	return b->remaining = sift_spool_len(b->retired) / sizeof(SiftExtent);
+}
+
+int
+sift_manifest_batch_next(SiftManifestBatch *b, SiftExtent *out, int capacity)
+{
+	int			n = Min(b->remaining, (uint64) capacity);
+
+	sift_spool_read(b->retired, out, n * sizeof(*out));
+	b->remaining -= n;
+	return n;
+}
+
+static void
+retire_list(SiftManifestBatch *b)
+{
+	SiftWalk w = SIFT_WALK_INIT(b->rel, "the replaced part list");
+	uint64 gen = b->before.manifest_gen;
+
+	for (BlockNumber blk = b->before.manifest_blk; sift_walk_on(&w, blk);)
+	{
+		Page p = sift_mf_read_page(b->rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, gen, b->before.part_id, NULL);
+		SiftPartListPageData *l = PLIST(p);
+
+		if (l->flags & SIFT_PARTLIST_FLAG_DELTA)
+			gen = ((SiftPartListDeltaHdr *) l->parts)->prev_gen;
+		sift_manifest_batch_retire(b, &(SiftExtent) {blk, 1}, 1);
+		blk = l->next_blk;
+		pfree(p);
+	}
+}
+
+static bool
+batch_current(SiftManifestBatch *b, const SiftPartitionEntry *now, uint64 version)
+{
+	if (now->part_id != b->before.part_id || now->manifest_blk != b->before.manifest_blk ||
+		now->manifest_gen != b->before.manifest_gen || (version != b->version && memcmp(now, &b->before, sizeof(*now)) != 0))
+		return false;
+	sift_spool_rewind(b->vectors);
+	for (uint64 i = 0; i < sift_spool_len(b->vectors); i += sizeof(BatchVector))
+	{
+		BatchVector v;
+
+		sift_spool_read(b->vectors, &v, sizeof(v));
+		if (sift_dv_stream_len(b->rel, v.blk) != v.len)
+			return false;
+	}
+	return true;
+}
+
+static void
+build_batch(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
+{
+	SiftManifestBatch *b = arg;
+	const SiftPartitionEntry *e = &b->before;
+
+	sift_mf_read_leaves(rel, t, sift_mf_find_leaf(t, e->key_lo), 1, ch, 2);
+	int			i = sift_mf_leaf_search(ch->ents, ch->nents, e->key_lo);
+
+	if (i >= ch->nents || !batch_current(b, &ch->ents[i], t->meta.manifest_version))
+	{
+		ch->conflict = true;
+		return;
+	}
+	ch->ents[i] = b->after;
+	ch->committed = b->committed;
+	ch->batch = b;
+	ch->new_min_xid = b->oldest;
+	sift_mf_note_key_sig(ch, b->key_sig);
+	sift_mf_note_list(ch, b->least);
+	sift_mf_account(ch, e, &b->after);
+}
+
+bool
+sift_manifest_batch_publish(SiftManifestBatch *b, volatile bool *committed)
+{
+	const uint64 part_id = b->before.part_id;
+
+	b->committed = committed;
+	if (b->n)
+		batch_page(b, InvalidBlockNumber);
+	else if (b->before.flags & SIFT_PARTENTRY_HAS_COL_DELTA)
+		return false;
+	sift_mf_refresh_hot_active(&b->after);
+	retire_list(b);
+	SIFT_F2_GATE(SIFT_F2_GATE_MANIFEST);
+	sift_mf_run_change(b->rel, &part_id, 1, build_batch, b, b->before.key_lo, false);
+	return *committed;
+}
+
+void
+sift_manifest_batch_end(SiftManifestBatch *b)
+{
+	if (b->committed == NULL || !*b->committed)
+	{
+		if (b->pending != InvalidBlockNumber)
+			sift_fsm_release_unpublished_blocks_quiet(b->rel, &b->pending, &(int) {1});
+		sift_spool_rewind(b->created);
+		for (uint64 i = 0; i < sift_spool_len(b->created); i += sizeof(BlockNumber))
+		{
+			BlockNumber blk;
+
+			sift_spool_read(b->created, &blk, sizeof(blk));
+			sift_fsm_release_unpublished_blocks_quiet(b->rel, &blk, &(int) {1});
+		}
+	}
+	sift_spool_close(b->created);
+	sift_spool_close(b->retired);
+	sift_spool_close(b->vectors);
+	sift_spool_close(b->packed);
+	pfree(b);
 }

@@ -45,6 +45,8 @@ typedef struct Tree
 /* A change of the directory: the leaves [first, first + span) are replaced by the ones that hold ents, and the totals of the metapage move by the deltas */
 typedef struct Change
 {
+	struct SiftManifestBatch *batch;
+	bool		conflict;
 	int			first;
 	int			span;
 	const int  *leaves;

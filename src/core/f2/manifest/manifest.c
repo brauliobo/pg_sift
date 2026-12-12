@@ -19,6 +19,7 @@
 #include "core/f2/chain_io.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/f2/manifest/batch.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/test.h"
 #include "core/hash.h"
@@ -563,6 +564,22 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		}
 	}
 
+	if (ch->batch != NULL)
+	{
+		BlockNumber blk;
+		uint16		slot;
+		uint64		gen;
+		SiftExtent *prefix = palloc_array(SiftExtent, SIFT_FSM_PAGE_CAP);
+
+		if (sift_manifest_batch_packed_rewind(ch->batch) && sift_manifest_batch_packed_next(ch->batch, &blk, &slot, &gen))
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							errmsg("sift: retiring packed part %llu at block %u slot %u requires packed ownership tracking",
+								   (unsigned long long) gen, blk, slot)));
+		sift_manifest_batch_rewind(ch->batch);
+
+		ch->nrelease = sift_manifest_batch_next(ch->batch, prefix, SIFT_FSM_PAGE_CAP);
+		ch->release = prefix;
+	}
 	rel_ext = palloc_extended(((Size) ch->old.n + dead.n + ch->span + ch->struct_release.n + ch->nrelease) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
 	for (int i = 0; i < dead.n; i++)
 		rel_ext[nrel++] = (SiftExtent) {dead.v[i], 1};
@@ -699,6 +716,14 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		sift_fsm_release_quiet(rel, rel_ext + first_batch, nrel - first_batch, FullTransactionIdFromU64(safexid_u64));
 		RESUME_INTERRUPTS();
 	}
+	if (ch->batch != NULL)
+	{
+		SiftExtent ext[SIFT_FSM_PAGE_CAP];
+		int n;
+
+		while ((n = sift_manifest_batch_next(ch->batch, ext, lengthof(ext))) > 0)
+			sift_fsm_release_quiet(rel, ext, n, FullTransactionIdFromU64(safexid_u64));
+	}
 	*version = new_version;
 	return true;
 }
@@ -764,6 +789,8 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			t = path_key != NULL ? sift_mf_read_tree_path(rel, path_key) : sift_mf_read_tree_paths(rel, NULL, 0);
 			*created = (BlkVec) {0};
 			build(rel, t, &ch, created, arg);
+			if (ch.conflict)
+				break;
 			if (publish.lock == NULL && combine &&
 				sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version))
 			{
