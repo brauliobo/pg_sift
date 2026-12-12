@@ -98,17 +98,13 @@ f8_bits(double v)
 	return b;
 }
 
-/*
- * Workload: 60 months (5 years) daily, 16 measures (8 float8, 8 int64),
- * 4 dims (1 dict-coded) + 2 rollups, DUAL_EXCL, 2 TopK rings, 2 parts x 30 granules.
- * Each granule covers 2 months (3 days/month per key), so both participants hold
- * half the days of every month for every key -> forces sift_join_key() for every key.
- */
+/* Both participants contribute a live day to every month of every key and an excluded day to each quarter. */
 #define M_NPARTS		2U
-#define M_PGRANS		30U
-#define M_NGRANS		(M_NPARTS * M_PGRANS)
 #define M_NMONTHS		60U
-#define M_ROWS_PER_KEY	6U
+#define M_MONTHS_PER_GRAN	3U
+#define M_PGRANS		(M_NMONTHS / M_MONTHS_PER_GRAN)
+#define M_NGRANS		(M_NPARTS * M_PGRANS)
+#define M_ROWS_PER_KEY	(M_MONTHS_PER_GRAN + 1)
 #define M_NMEAS			16U
 #define M_NDIMS			4U
 #define M_NROLLUPS		2U
@@ -162,7 +158,7 @@ world_create(uint32 nkeys)
 	for (uint32 g = 0; g < M_NGRANS; g++)
 	{
 		const uint32 part = g / M_PGRANS;
-		const uint32 mo_pair = g % M_PGRANS;
+		const uint32 quarter = g % M_PGRANS;
 		const size_t base = (size_t) g * grows;
 
 		for (uint32 k = 0; k < nkeys; k++)
@@ -170,17 +166,16 @@ world_create(uint32 nkeys)
 			for (uint32 j = 0; j < M_ROWS_PER_KEY; j++)
 			{
 				const size_t idx = base + (size_t) k * M_ROWS_PER_KEY + j;
-				const int32 mo = w->base_mo + (int32) (mo_pair * 2 + (j / 3));
-				const int64 day_off = (int64) (part * 10 + (j % 3) * 3 + (k % 3));
+				const int32 mo = w->base_mo + (int32) (quarter * M_MONTHS_PER_GRAN + j % M_MONTHS_PER_GRAN);
+				const int64 day_off = (int64) (part * 10 + j * 3 + (k % 3));
 				const int64 ts = sift_scope_month_start(mo) + day_off * M_DAY_USEC + (int64) (k * 1000 + j * 17);
 				const uint32 seq = (uint32) (g * 97 + k * 13 + j * 7);
 
 				/* 2 members per key so keys have multiple distinct members */
-				w->member[idx] = 1 + (int64) k * 2 + (int64) (j & 1);
+				w->member[idx] = 1 + (int64) k * 2 + (int64) ((part + j) & 1);
 				w->time[idx] = ts;
 				w->extra[idx] = (int64) ((seq * 29) % 100000) + (int64) g * 1000;
-				/* 1 in 6 rows excluded (excluded = 1 -> excluded, 0 -> live) */
-				w->excl_null[idx] = (j == 5) ? 1 : 0;
+				w->excl_null[idx] = j == M_MONTHS_PER_GRAN;
 				w->dim[0][idx] = (int64) ((seq + k) % M_DICT_CARD);
 				w->dim[1][idx] = (int64) ((seq / 3 + j) % 6);
 				w->dim[2][idx] = (int64) ((seq / 5 + part) % 4);
@@ -333,9 +328,19 @@ seed_world_dict(SiftScopeBuild *b, MemWorld *w)
 	w->dmap.nmap[0] = M_DICT_CARD;
 }
 
+static size_t
+finish_measurement(void)
+{
+	const size_t peak = pgshim_peak_bytes();
+
+	SIFT_CHECKF(pgshim_buffile_live() == 0, "leaked BufFiles: %zu", pgshim_buffile_live());
+	pgshim_reset();
+	return peak;
+}
+
 /* Builds granules [g0, g1) within budget and measures peak RAM specifically during sift_scope_build_end() */
 static size_t
-run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, uint32 flags, uint64 budget,
+run_build_measured(MemWorld *w, uint32 g0, uint32 g1, uint32 flags, uint64 budget,
 				   RawBuf *out, SiftScopeBuildStats *stats)
 {
 	SiftScopeWrite wr = {.append = rawbuf_append, .arg = out};
@@ -346,7 +351,7 @@ run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, uint
 	rawbuf_init(out);
 	spec.flags |= flags;
 	spec.mem_budget = budget;
-	b = sift_scope_build_begin(&spec, pm);
+	b = sift_scope_build_begin(&spec, world_pairs(w->nkeys));
 	seed_world_dict(b, w);
 	for (uint32 p = 0; p < M_NPARTS; p++)
 		(void) sift_scope_build_add_part(b, 100 + p, M_PGRANS);
@@ -355,12 +360,12 @@ run_build_measured(MemWorld *w, SiftScopePairMap *pm, uint32 g0, uint32 g1, uint
 
 	pgshim_reset_peak_bytes();
 	sift_scope_build_end(b, NULL, stats);
-	return pgshim_peak_bytes();
+	return finish_measurement();
 }
 
 /* Runs 2-participant sift_scope_merge() and measures peak working RAM */
 static size_t
-run_merge_measured(MemWorld *w, SiftScopePairMap *pm, const RawBuf *p0, const RawBuf *p1, RawBuf *out)
+run_merge_measured(MemWorld *w, const RawBuf *p0, const RawBuf *p1, RawBuf *out)
 {
 	SiftScopeWrite wr = {.append = rawbuf_append, .arg = out};
 	SiftScopeBuildSpec spec = world_spec(w, &wr);
@@ -368,6 +373,7 @@ run_merge_measured(MemWorld *w, SiftScopePairMap *pm, const RawBuf *p0, const Ra
 	SiftScopeSection s1 = {.len = p1->len, .read = rawbuf_read, .arg = (void *) p1};
 	SiftScopeMeta m0 = {0},
 				m1 = {0};
+	SiftScopePairMap *pm = world_pairs(w->nkeys);
 	SiftScopeMergeSrc msrc[2];
 	SiftScopePartMapEntry parts[M_NPARTS];
 
@@ -384,7 +390,7 @@ run_merge_measured(MemWorld *w, SiftScopePairMap *pm, const RawBuf *p0, const Ra
 
 	sift_scope_meta_close(&m0);
 	sift_scope_meta_close(&m1);
-	return pgshim_peak_bytes();
+	return finish_measurement();
 }
 
 /* Verifies full decoded parity across every section: L1, L2, Year, DayBlock, Excl, MonthMap, TopK, Dict, EntityMonth */
@@ -476,7 +482,7 @@ verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 bas
 
 		SIFT_CHECKF(r1->scope_key == r2->scope_key && r1->row_count == r2->row_count &&
 					r1->time_min == r2->time_min && r1->time_max == r2->time_max &&
-					r1->nmonths == r2->nmonths,
+					r1->nmonths == M_NMONTHS && r1->nmonths == r2->nmonths,
 					"%s: key %u root mismatch", label, k);
 		/* L2 all-time */
 		SIFT_CHECKF(sift_scope_key_cube(&a, r1, SIFT_SCOPE_NO_MONTH, &c1) &&
@@ -811,7 +817,6 @@ static ScaleMetrics
 run_scale(uint32 nkeys, bool run_byte_parity)
 {
 	MemWorld   *w = world_create(nkeys);
-	SiftScopePairMap *pm = world_pairs(nkeys);
 	RawBuf		serial_buf,
 				p0_buf,
 				p1_buf,
@@ -820,21 +825,25 @@ run_scale(uint32 nkeys, bool run_byte_parity)
 	ScaleMetrics m = {0};
 	char		label[64];
 
-	m.build_end_peak = run_build_measured(w, pm, 0, M_NGRANS, 0, M_BUDGET, &serial_buf, NULL);
-	(void) run_build_measured(w, pm, 0, M_NGRANS / 2, 0, M_BUDGET, &p0_buf, NULL);
-	(void) run_build_measured(w, pm, M_NGRANS / 2, M_NGRANS, 0, M_BUDGET, &p1_buf, NULL);
-	m.merge_peak = run_merge_measured(w, pm, &p0_buf, &p1_buf, &merged_buf);
+	m.build_end_peak = run_build_measured(w, 0, M_NGRANS, 0, M_BUDGET, &serial_buf, NULL);
+	(void) run_build_measured(w, 0, M_NGRANS / 2, 0, M_BUDGET, &p0_buf, NULL);
+	(void) run_build_measured(w, M_NGRANS / 2, M_NGRANS, 0, M_BUDGET, &p1_buf, NULL);
+	m.merge_peak = run_merge_measured(w, &p0_buf, &p1_buf, &merged_buf);
+	rawbuf_free(&p0_buf);
+	rawbuf_free(&p1_buf);
 
 	snprintf(label, sizeof(label), "nkeys=%u", nkeys);
 	verify_full_parity(&serial_buf, &merged_buf, w->base_mo, label);
+	rawbuf_free(&merged_buf);
 
 	for (size_t i = 0; i < lengthof(formats); i++)
 	{
 		RawBuf tight_buf;
 		SiftScopeBuildStats tight = {0};
 
-		m.tight_end_peak[i] = run_build_measured(w, pm, 0, M_NGRANS, formats[i], 64U << 10, &tight_buf, &tight);
+		m.tight_end_peak[i] = run_build_measured(w, 0, M_NGRANS, formats[i], 64U << 10, &tight_buf, &tight);
 		snprintf(label, sizeof(label), "nkeys=%u measure-only L1=%d", nkeys, formats[i] != 0);
+		SIFT_CHECKF(tight.runs > 2, "%s: a 64 KiB budget needs a multi-pass merge", label);
 		SIFT_CHECKF(tight.l2_spills > 0 && tight.l2_spill_bytes > 0 && tight.evictions > 0,
 					"%s: a 64 KiB budget evicts level-2 cubes and open nodes", label);
 		verify_full_parity(&serial_buf, &tight_buf, w->base_mo, label);
@@ -844,10 +853,7 @@ run_scale(uint32 nkeys, bool run_byte_parity)
 		test_byte_parity_and_abort(&serial_buf);
 
 	rawbuf_free(&serial_buf);
-	rawbuf_free(&p0_buf);
-	rawbuf_free(&p1_buf);
-	rawbuf_free(&merged_buf);
-	sift_spm_free(pm);
+	pgshim_reset();
 	world_free(w);
 	return m;
 }
@@ -862,6 +868,7 @@ main(void)
 
 	verify_damaged_days();
 	verify_float_spill_order();
+	pgshim_reset();
 	m32 = run_scale(32, true);
 	m128 = run_scale(128, false);
 
