@@ -39,6 +39,7 @@ CHECKS+=(
 	'classified	scripts/check/classified.sh --selftest && scripts/check/classified.sh'
 	'fuzz-core	python3 -I scripts/check/fuzz-core.py --selftest && python3 -I scripts/check/fuzz-core.py'
 	'alignment	python3 -I scripts/check/alignment.py --selftest && python3 -I scripts/check/alignment.py'
+	'dead-code	python3 -I scripts/check/dead-code.py --selftest && python3 -I scripts/check/dead-code.py'
 	'reference	scripts/gen/reference.sh --check'
 	'update-drops	scripts/build/sql-parts.sh build && m=$(sed -n "s/^default_version *= *.\([0-9]*[.][0-9]*\).*/\1/p" pg_sift.control) && ! grep -nE "^(DROP|ALTER [A-Z ]* (DROP|RENAME))" sql/pg_sift--[0-9.]*--$m.sql'
 	'changelog-summary	[ "$(sed -n "/^## Unreleased/,/^## [^U]/p" CHANGELOG.md | grep -c "things worth reading")" -le 1 ] || { echo "CHANGELOG.md: Unreleased has two summary entries (\"things worth reading\"); a merge left the old wording beside the new one"; exit 1; }'

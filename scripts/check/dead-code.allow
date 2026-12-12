@@ -1,0 +1,3 @@
+# Entry points that no file of the tree names: the server, the loader or the C runtime calls them by a fixed symbol.
+main	the C runtime starts a unit test or a tool there
+_PG_init	the server calls it when it loads the library
