@@ -395,6 +395,13 @@ typedef struct SiftScopeChunkStats
 	int64		reused_decompressed_bytes;
 	int64		reused_hot_hits;
 	int64		reused_hot_misses;
+	int64		hot_packed_bytes;
+	int64		cold_packed_bytes;
+	int64		header_packed_bytes;
+	int64		route_packed_bytes;
+	int64		entity_month_packed_bytes;
+	int64		dict_packed_bytes;
+	int64		monthmap_packed_bytes;
 } SiftScopeChunkStats;
 
 extern SiftScopeChunkStats sift_f2_scope_chunk_stats;

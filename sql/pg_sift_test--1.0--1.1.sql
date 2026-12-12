@@ -370,7 +370,14 @@ CREATE FUNCTION sift._test_f2_write_cells(reset bool DEFAULT false, OUT detoasts
 CREATE FUNCTION sift._test_f2_scope_pack_stats(reset bool DEFAULT false, OUT reused_chunks int8, OUT total_chunks int8, OUT decompressed_bytes int8,
 	OUT extent_writes int8, OUT extent_reuses int8, OUT reused_bytes_written int8,
 	OUT extent_payload_written int8, OUT reused_hot_hits int8, OUT reused_hot_misses int8,
-	OUT extent_bytes_written int8, OUT reused_decompressed_bytes int8, OUT root_payload_written int8) RETURNS record
+	OUT extent_bytes_written int8, OUT reused_decompressed_bytes int8, OUT root_payload_written int8,
+	OUT hot_packed_bytes int8,
+	OUT cold_packed_bytes int8,
+	OUT header_packed_bytes int8,
+	OUT route_packed_bytes int8,
+	OUT entity_month_packed_bytes int8,
+	OUT dict_packed_bytes int8,
+	OUT monthmap_packed_bytes int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_pack_stats' LANGUAGE C STRICT;
 -- src/col/f2/format_test.c: Format 2.0 / 2.1 versioning, capability flags and per-part header version inspection
 CREATE FUNCTION sift._test_f2_upgrade_format(rel regclass, target_minor int4, add_compat_flags int8 DEFAULT 0) RETURNS text

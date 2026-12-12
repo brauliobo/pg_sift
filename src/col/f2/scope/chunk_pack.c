@@ -925,6 +925,20 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		for (uint32 p = 0; p < npatches; p++)
 			memcpy(si->data + patches[p].idx_off, patches[p].index, (Size) patches[p].nsub * sizeof(ScopeSubChunk));
 	}
+#ifdef SIFT_TESTING
+	sift_f2_scope_chunk_stats.hot_packed_bytes = 0;
+	sift_f2_scope_chunk_stats.cold_packed_bytes = 0;
+	sift_f2_scope_chunk_stats.header_packed_bytes = cth.hot_hdr_len;
+	sift_f2_scope_chunk_stats.route_packed_bytes = cth.reserved[1];
+	sift_f2_scope_chunk_stats.entity_month_packed_bytes = em_len;
+	sift_f2_scope_chunk_stats.dict_packed_bytes = dict_len;
+	sift_f2_scope_chunk_stats.monthmap_packed_bytes = cold.monthmap.blob_len;
+	for (uint16 c = 0; c < nchunks; c++)
+	{
+		sift_f2_scope_chunk_stats.hot_packed_bytes += chunks[c].hot_len;
+		sift_f2_scope_chunk_stats.cold_packed_bytes += chunks[c].cold_len;
+	}
+#endif
 	complete = true;
 
 cleanup:

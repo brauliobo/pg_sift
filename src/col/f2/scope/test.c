@@ -548,8 +548,8 @@ Datum
 sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 {
 	TupleDesc	desc;
-	Datum		v[12];
-	bool		nulls[12] = {false};
+	Datum		v[19];
+	bool		nulls[lengthof(v)] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
@@ -565,6 +565,13 @@ sift_test_f2_scope_pack_stats(PG_FUNCTION_ARGS)
 	v[9] = Int64GetDatum(sift_f2_scope_chunk_stats.extent_bytes_written);
 	v[10] = Int64GetDatum(sift_f2_scope_chunk_stats.reused_decompressed_bytes);
 	v[11] = Int64GetDatum(sift_f2_scope_chunk_stats.root_payload_written);
+	v[12] = Int64GetDatum(sift_f2_scope_chunk_stats.hot_packed_bytes);
+	v[13] = Int64GetDatum(sift_f2_scope_chunk_stats.cold_packed_bytes);
+	v[14] = Int64GetDatum(sift_f2_scope_chunk_stats.header_packed_bytes);
+	v[15] = Int64GetDatum(sift_f2_scope_chunk_stats.route_packed_bytes);
+	v[16] = Int64GetDatum(sift_f2_scope_chunk_stats.entity_month_packed_bytes);
+	v[17] = Int64GetDatum(sift_f2_scope_chunk_stats.dict_packed_bytes);
+	v[18] = Int64GetDatum(sift_f2_scope_chunk_stats.monthmap_packed_bytes);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		sift_f2_scope_chunk_stats = (SiftScopeChunkStats) {0};
