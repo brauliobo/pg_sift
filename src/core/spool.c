@@ -7,6 +7,7 @@
 #include "core/spool.h"
 
 #define SPOOL_FIRST_BYTES	4096
+#define SPOOL_POOL_FIRST_BYTES	256
 #define SPOOL_SHARES		32
 #define SPOOL_BLOCK_BYTES	8192
 
@@ -246,7 +247,7 @@ spill(SiftSpool *sp)
 static void
 grow(SiftSpool *sp, uint64 need)
 {
-	Size		cap = Max(sp->cap, SPOOL_FIRST_BYTES);
+	Size		cap = Max(sp->cap, sp->pool ? SPOOL_POOL_FIRST_BYTES : SPOOL_FIRST_BYTES);
 
 	while (cap < need)
 		cap *= 2;
@@ -296,6 +297,12 @@ uint64
 sift_spool_len(const SiftSpool *sp)
 {
 	return sp->ref.len;
+}
+
+bool
+sift_spool_spilled(const SiftSpool *sp)
+{
+	return sp->file != NULL;
 }
 
 void

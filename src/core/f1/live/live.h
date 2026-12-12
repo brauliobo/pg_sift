@@ -108,7 +108,7 @@ typedef struct SiftLive2RegionRef
 	uint64		end;
 } SiftLive2RegionRef;
 
-extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows, bool fields,
+extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, SiftSpool *regions, SiftSpool *rows, bool fields,
 							 BlockNumber *first, uint32 *npages);
 
 /* The header, checked against the run (ERRCODE_INDEX_CORRUPTED when the run cannot hold what it lists) */

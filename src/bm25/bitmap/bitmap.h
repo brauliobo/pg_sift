@@ -128,6 +128,11 @@ size_t sift_encode_bound(uint32_t n);
  * out == NULL returns the exact size.
  */
 size_t sift_encode(const sift_tid *tids, const uint8_t *tf, const uint8_t *ub, uint32_t n, const sift_enc_opts *o, uint8_t *out);
+/* A LIST blob without tf written a block at a time: the head for n tids whose largest offset is maxoff, then each SIFT_LIST_BLOCK tids
+ * (the last block may be short); out == NULL returns the size */
+typedef struct sift_list_enc { uint32_t ob; uint64_t prev; } sift_list_enc;
+size_t sift_list_head(sift_list_enc *e, uint32_t n, uint32_t maxoff, uint8_t *out);
+size_t sift_list_block(sift_list_enc *e, const sift_tid *t, uint32_t cnt, uint8_t *out);
 uint32_t sift_blob_n(const uint8_t *blob);
 /* NULL when every length, count and offset the cursors follow lies inside blob[0, len); else what is wrong */
 const char *sift_blob_check(const uint8_t *blob, size_t len);

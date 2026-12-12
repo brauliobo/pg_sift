@@ -21,6 +21,7 @@ bm25/query/query.c
 bm25/query/analyze.c
 bm25/query/match.c
 bm25/posting/posting.c
+bm25/posting/keys.c
 bm25/postw/postw.c
 bm25/postw/spool.c
 bm25/pos.c

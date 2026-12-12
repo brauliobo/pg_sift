@@ -192,9 +192,9 @@ sift_seg_page_mask_live(SiftSegment *seg, const SiftDocChunk *dc, int page, uint
 		return live2_mask(seg, dc->sb, page, mask);
 	dm = indexed(seg, dc);
 	const uint64 *bits = (const uint64 *) live_sb_bits(seg, dm, dc);
-	int			nw = dm->rows[page] ? (dm->rowlen[page] + 63) / 64 : 0,
-				left = sift_kern->expand(mask, mask, dm->om + dm->maskidx[page] * SIFT_OFFMASK_WORDS, bits,
-										 dc->rank_base % 8 + dm->before[page], nw);
+	int			nw = dm->ix->rows[page] ? (dm->ix->rowlen[page] + 63) / 64 : 0,
+				left = sift_kern->expand(mask, mask, dm->om + dm->ix->maskidx[page] * SIFT_OFFMASK_WORDS, bits,
+										 dc->rank_base % 8 + dm->ix->before[page], nw);
 
 	memset(mask + nw, 0, (SIFT_OFFMASK_WORDS - nw) * sizeof(uint64));
 	return left;
@@ -259,8 +259,8 @@ count_live1(SiftSegment *seg, const SiftDocChunk *dc, const sift_grp *g, const u
 }
 
 /* The live docs of an SB as a group of bitmaps: every doc of a clean SB (rows of a segment with live rows, else the docmap's offsets expanded by the liveness bits); NULL for an SB without docs */
-static const sift_grp *
-seg_live_group(SiftSegment *seg, uint32 sb, sift_grp *legacy)
+const sift_grp *
+sift_seg_live_rows(SiftSegment *seg, uint32 sb, sift_grp *legacy)
 {
 	SiftDocChunk dc;
 	DocMap	   *dm;
@@ -294,7 +294,7 @@ live_seek(sift_cur *c, uint32_t target)
 		return &c->g;
 	for (uint32 sb = Max(target, seg->hdr->sb_lo); sift_seg_docs_next(seg, sb, &dc); sb = dc.sb + 1)
 	{
-		const sift_grp *g = seg_live_group(seg, dc.sb, &legacy);
+		const sift_grp *g = sift_seg_live_rows(seg, dc.sb, &legacy);
 		Size		len;
 
 		if (g == NULL)
@@ -545,7 +545,7 @@ sift_seg_live_rank(SiftSegment *seg, SiftKey key)
 	}
 	if (found)
 	{
-		rank = dc.rank_base + docmap(seg)->before[page];
+		rank = dc.rank_base + docmap(seg)->ix->before[page];
 		for (int w = 0; w < off / 64; w++)
 			rank += pg_popcount64(present[w]);
 		rank += pg_popcount64(present[off / 64] & ((UINT64CONST(1) << (off % 64)) - 1));
@@ -621,7 +621,7 @@ sb_dead(SiftSegment *seg, const SiftDocChunk *dc, IndexBulkDeleteCallback cb, vo
 			continue;
 		sift_seg_page(seg, dc, p, present, NULL);
 		sift_seg_page_live(seg, dc, p, live);
-		r = dc->rank_base + dm->before[p];
+		r = dc->rank_base + dm->ix->before[p];
 		for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
 			for (uint64 m = present[wd]; m; m &= m - 1, r++)
 			{
@@ -709,7 +709,7 @@ typedef struct DeadScan
 static sift_grp *
 dead_rows(SiftSegment *seg, DocMap *dm, int64 i, MemoryContext cx)
 {
-	uint32		sb = dm->dir[i].sb;
+	uint32		sb = docref(seg, dm, i).sb;
 	const sift_grp *rows;
 	sift_grp   *g;
 	uint64	   *out;
@@ -835,7 +835,7 @@ scan_dead(SiftSegment *seg, const SiftLive2HeaderData *h, void (*put) (void *, u
 	live2(seg)->rok = false;
 	for (int64 i = 0; i < dm->nsb; i++)
 	{
-		uint32		sb = dm->dir[i].sb,
+		uint32		sb = docref(seg, dm, i).sb,
 					byte = (sb - seg->hdr->sb_lo) / 8,
 					base = byte / BLCKSZ * BLCKSZ;
 		sift_grp   *g;

@@ -80,7 +80,7 @@ static int
 merge_alone(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, int n, const SiftScoreRef *ref, SiftSegEntry *neu)
 {
 	SiftSegment *segs[MAX_MERGE_FANIN];
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment merge");
+	MemoryContext cxt = AllocSetContextCreate(CurrentMemoryContext, "sift segment merge", ALLOCSET_SMALL_SIZES);
 	MemoryContext old;
 	BufferAccessStrategy bas;
 	uint64		ndocs = 0,
@@ -148,7 +148,7 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	/* the context of the workers needs a transaction id from before its parallel mode, which a VACUUM must not take: one process merges, streaming the segments with no file of ranges */
 	if (nworkers < 1)
 		return merge_alone(index, wt, in, n, ref, neu);
-	cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment merge");
+	cxt = AllocSetContextCreate(CurrentMemoryContext, "sift segment merge", ALLOCSET_SMALL_SIZES);
 #ifdef SIFT_TESTING
 	mem_watch(cxt);
 #endif

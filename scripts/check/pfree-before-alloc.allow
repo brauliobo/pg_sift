@@ -50,7 +50,6 @@ src/bm25/score_fallback.c	add_leaf	c->maxleaf
 src/bm25/step.c	merge_sel_busy_add	sel->busycap
 src/bm25/step.c	merge_sel_room	sel->cap
 src/bm25/step.c	pack_doc	pk->cap
-src/bm25/writer.c	flush_sb	w->maxsb
 src/col/f1/amscan/amscan.c	col_getbitmap	so->cap
 src/col/f1/batch/int.h	code_map	t->cap
 src/col/f1/build/run.c	build_cb	b->maxrows

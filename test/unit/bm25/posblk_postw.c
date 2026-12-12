@@ -1,6 +1,6 @@
 /*
  * test/unit/bm25/posblk_postw.c - bimodal/multi-field gap fallback in bm25/posblk.c
- * and dense-SB geometric growth + poslen spool budget in bm25/postw/.
+ * and dense-SB geometric growth + poslen spool budget in bm25/postw/, and a staged term written as in memory, LIST or GROUPED.
  */
 #include "postgres.h"
 
@@ -27,11 +27,25 @@ count_repalloc_huge(void *p, Size n)
 #undef repalloc_huge
 
 static uint64 sw_bytes;
+static uint8 *sw_buf;
+static uint64 sw_cap;
+
+static uint8 *
+sw_room(size_t len)
+{
+	if (sw_buf == NULL || sw_bytes + len > sw_cap)
+	{
+		sw_cap = Max(Max(2 * sw_cap, sw_bytes + len), 4096);
+		sw_buf = sw_buf ? repalloc(sw_buf, sw_cap) : palloc(sw_cap);
+	}
+	sw_bytes += len;
+	return sw_buf + sw_bytes - len;
+}
 
 void
 sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len)
 {
-	sw_bytes += len;
+	memcpy(sw_room(len), data, len);
 }
 
 uint64
@@ -43,13 +57,30 @@ sift_sw_tell(const SiftStreamWriter *sw)
 void
 sift_sw_write_file(SiftStreamWriter *sw, BufFile *file, uint64 len)
 {
-	sw_bytes += len;
+	memset(sw_room(len), 0, len);
 }
 
 void
 sift_sw_write_spool(SiftStreamWriter *sw, SiftSpool *sp)
 {
-	sw_bytes += sift_spool_len(sp);
+	uint64		len = sift_spool_len(sp);
+
+	sift_spool_rewind(sp);
+	sift_spool_read(sp, sw_room(len), len);
+	sift_spool_close(sp);
+}
+
+void
+sift_sw_write_spool32(SiftStreamWriter *sw, SiftSpool *sp)
+{
+	uint64		v;
+
+	sift_spool_rewind(sp);
+	for (uint64 left = sift_spool_len(sp) / sizeof(v); left > 0; left--)
+	{
+		sift_spool_read(sp, &v, sizeof(v));
+		memcpy(sw_room(sizeof(uint32)), &(uint32) {(uint32) v}, sizeof(uint32));
+	}
 	sift_spool_close(sp);
 }
 
@@ -297,10 +328,94 @@ check_postw_dense_sb_and_poslen(void)
 	}
 }
 
+/* The keys of a term: a few blocks of each superblock, one block of each superblock, or consecutive blocks full of postings */
+typedef enum TermKeys
+{
+	KEYS_DENSE,
+	KEYS_SPARSE,
+	KEYS_CONTIGUOUS,
+} TermKeys;
+
+static SiftKey
+term_key(TermKeys spread, uint32 i)
+{
+	if (spread == KEYS_SPARSE)
+		return (((uint64) i * 3) << SIFT_SB_SHIFT) << 16 | 1;
+	if (spread == KEYS_CONTIGUOUS)
+		return ((uint64) (i / 200) << 16) | (i % 200 + 1);
+	return (((uint64) (i / 700) << SIFT_SB_SHIFT) << 16) | ((uint64) (i % 700 / 7 * 2) << 16) | (i % 7 * 37 + 1);
+}
+
+/* The blob of a term of n postings with positions, staged from spool_postings on (0: never), and its info */
+static uint8 *
+postw_term_blob(TermKeys spread, uint32 n, uint32 spool_postings, SiftTermInfo *info, bool *staged)
+{
+	SiftScoreRef ref = {.k1 = 1.2f,.b = 0.75f,.avgdl = 100.0f};
+	SiftPostingWriter *w = sift_postw_begin((SiftStreamWriter *) 1, &ref, CurrentMemoryContext);
+	uint8	   *blob;
+
+	w->grouped_min = 8192;
+	if (spool_postings)
+		sift_postw_spool(w, (Size) spool_postings * SIFT_POSTW_BYTES);
+	sift_postw_posblk(w);
+	*staged = false;
+	for (uint32 i = 0; i < n; i++)
+	{
+		SiftKey		key = term_key(spread, i);
+		uint8		tf = 1;
+		uint16		dl = 100;
+		uint32		pos = i % 50,
+					plen;
+		uint8		rec[16];
+
+		plen = (uint32) (encode_posting(rec, &pos, 1) - rec);
+		sift_postw_add(w, &key, &tf, &dl, 1, rec, &plen);
+		*staged |= w->sp != NULL;
+	}
+	sw_bytes = 0;
+	sift_postw_end_term(w, info);
+	blob = palloc(info->post_len);
+	memcpy(blob, sw_buf + info->post_off, info->post_len);
+	return blob;
+}
+
+/* A term staged below grouped_min is the LIST blob the writer makes of it in memory, byte for byte */
+static void
+check_staged_matches_memory(void)
+{
+	const uint32 ns[] = {300, 6000, 8191, 8192, 8193, 20000};
+	bool		kinds[2] = {false, false};
+
+	for (TermKeys spread = KEYS_DENSE; spread <= KEYS_CONTIGUOUS; spread++)
+		for (uint32 c = 0; c < lengthof(ns); c++)
+		{
+			uint32		n = ns[c];
+			SiftTermInfo mem,
+						staged;
+			bool		was_staged;
+			uint8	   *a = postw_term_blob(spread, n, 0, &mem, &was_staged);
+			uint8	   *b = postw_term_blob(spread, n, 100, &staged, &was_staged);
+
+			SIFT_CHECKF(was_staged, "keys %d n %u: the term was not staged", spread, n);
+			SIFT_CHECKF(n >= 8192 || (mem.flags & SIFT_TERM_SPARSE), "keys %d n %u: the term in memory is not LIST", spread, n);
+			if (n >= 8192)
+				kinds[(mem.flags & SIFT_TERM_SPARSE) != 0] = true;
+			SIFT_CHECKF(staged.flags == mem.flags && staged.df == mem.df && staged.post_len == mem.post_len &&
+						staged.codec_len == mem.codec_len && staged.pos_len == mem.pos_len && staged.max_bound == mem.max_bound,
+						"keys %d n %u: staged info differs (flags %x/%x, len %u/%u, codec %u/%u)", spread, n, staged.flags,
+						mem.flags, (uint32) staged.post_len, (uint32) mem.post_len, (uint32) staged.codec_len, (uint32) mem.codec_len);
+			SIFT_CHECKF(memcmp(a, b, Min(staged.post_len, mem.post_len)) == 0, "keys %d n %u: staged blob differs", spread, n);
+			pfree(a);
+			pfree(b);
+		}
+	SIFT_CHECKF(kinds[0] && kinds[1], "the terms of grouped_min postings or more are not both GROUPED and LIST");
+}
+
 int
 main(void)
 {
 	check_posblk_bimodal();
 	check_postw_dense_sb_and_poslen();
+	check_staged_matches_memory();
 	return sift_check_summary();
 }

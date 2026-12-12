@@ -81,12 +81,32 @@ typedef struct SiftFieldDlTrailer
 
 StaticAssertDecl(sizeof(SiftFieldDlTrailer) == 272, "SiftFieldDlTrailer must be 272 bytes");
 
+#define SIFT_DOCDIR_WINDOW	64
+#define SIFT_DOCDIR_RANKS	64
+#define SIFT_DIRTY_WINDOW	256
+
+typedef struct DocIndex
+{
+	uint32		before[SIFT_SB_PAGES];	/* docs on earlier pages (present pages) */
+	uint8		maskidx[SIFT_SB_PAGES]; /* present-page index (present pages) */
+	const uint8 *rows[SIFT_SB_PAGES];	/* the stored dl row of each present page, NULL for the others */
+	uint16		rowlen[SIFT_SB_PAGES];	/* slots of the row: its page's highest present offset */
+	uint32		xoff[SIFT_SB_PAGES];	/* where the row of the page starts in xdl */
+} DocIndex;
+
 /* Reader docmap state */
 typedef struct DocMap
 {
 	SiftDocSBRef *dir;
 	uint64	   *rank_base;
 	uint32		nsb;
+	uint32		dir_first;
+	uint32		rank_step;
+	uint32		rank_at;
+	uint64		rank;
+	uint32		dirty_first;
+	uint8		dirty[SIFT_DIRTY_WINDOW];
+	SiftDocSBRef current;
 	uint64		dir_off;
 	uint64		recs_end;		/* where the SB records end: the directory, or the INCLUDE records after them */
 	uint32		ncols;			/* INCLUDE columns the segment holds */
@@ -117,14 +137,10 @@ typedef struct DocMap
 	const uint8 *row0;			/* the dl rows of the pages, after the chunk */
 	int			dlcode;			/* width of the dl rows (SIFT_DL_CODE_BITS) */
 	bool		indexed;		/* before, maskidx, rows and rowlen are set */
-	uint32		before[SIFT_SB_PAGES];	/* docs on earlier pages (present pages) */
-	uint8		maskidx[SIFT_SB_PAGES]; /* present-page index (present pages) */
-	const uint8 *rows[SIFT_SB_PAGES];	/* the stored dl row of each present page, NULL for the others */
-	uint16		rowlen[SIFT_SB_PAGES];	/* slots of the row: its page's highest present offset */
+	DocIndex   *ix;
 	MemoryContext mcxt;
 	uint16	   *xdl;			/* narrow rows expanded to 16 bits, one after the other, for the pages in xdone */
 	Size		xcap;
-	uint32		xoff[SIFT_SB_PAGES];	/* where the row of the page starts in xdl */
 	uint64		xdone[SIFT_PAGEMASK_WORDS];
 	bool		live_ok;		/* live_bits holds the bits of SB live_sb */
 	uint32		live_sb;
@@ -139,41 +155,46 @@ typedef struct DocMap
  * look up. Terms come in dictionary order and each one runs through the SBs, so the SBs a term touches are kept (the most
  * recently used within a budget) instead of the dl of the whole segment.
  */
+typedef struct SBDocSlots
+{
+	uint32		base[SIFT_PAGEMASK_WORDS + 1];
+	uint16		start[SIFT_SB_PAGES + 1];
+} SBDocSlots;
+
 typedef struct SBDocs
 {
-	struct SBDocs *newer;
-	struct SBDocs *older;
 	struct DocCache *dc;		/* whose entry it is */
-	int64		at;				/* in the SB directory */
-	Size		size;
+	struct SBDocs *collision;	/* the next entry of its bucket */
+	uint32		sb;
 	uint8	   *dl;				/* the rows of its pages one after the other, bits bits a slot */
 	uint8	   *dead;			/* a bit for each doc slot of dl: vacuumed (NULL in a clean SB) */
-	uint16		dl_base;
-	uint8		bits;			/* 1, 4, 8 or 16: width of the delta from dl_base */
-	uint32		start[SIFT_SB_PAGES + 1];	/* of the row of each page in dl, and the slots of all of them */
+	uint8		bits;			/* 4, 8 or 16: width of the stored dl rows (SIFT_DL_CODE_BITS) */
+	SBDocSlots slots;
 } SBDocs;
 
-/* The entries of one or more doc caches, least recently used last, with a running total of their bytes. */
-typedef struct DocLru
+/* The entries of one or more doc caches that fit their budget, kept for every term: a term reads its SBs in order, so evicting would miss on all */
+typedef struct DocSet
 {
-	SBDocs	   *newest;
-	SBDocs	   *oldest;
 	Size		used;
 	Size		budget;
 	MemoryContext entries;
-} DocLru;
+	char	   *share;			/* the budget reserved up front, its buckets first, or NULL: an allocation each */
+	SBDocs	  **buckets;
+	Size		nbuckets;
+} DocSet;
 
 typedef struct DocCache
 {
 	SiftSegment *seg;
 	MemoryContext mcxt;
-	SBDocs	  **sb;				/* by position in the SB directory */
-	DocLru		own;
-	DocLru	   *lru;			/* own, or the one a merge's inputs share */
+	DocSet		own;
+	DocSet	   *set;			/* own, or the one a merge's inputs share */
+	SBDocs	   *spare;			/* the SB read last that the set had no room for */
 } DocCache;
 
 /* livestream.c: the dl cache, for what looks the docs of the postings of a term up */
-extern SIFT_INTERNAL void doccache_init(DocCache *dc, SiftSegment *seg, MemoryContext mcxt, Size budget);
+extern SIFT_INTERNAL void doccache_init(DocCache *dc, SiftSegment *seg, MemoryContext mcxt, Size budget, DocSet *shared);
+extern SIFT_INTERNAL void doccache_release(DocCache *dc);
 extern SIFT_INTERNAL SBDocs *sbdocs_get(DocCache *dc, uint32 sb);
 extern SIFT_INTERNAL uint16 sbdocs_raw(DocCache *dc, const SBDocs *e, SiftKey key, uint32 *slot);
 
@@ -201,7 +222,7 @@ seg_live(const SiftSegment *seg)
 extern SIFT_INTERNAL DocMap *docmap(SiftSegment *seg);
 extern SIFT_INTERNAL void index_sb(SiftSegment *seg, DocMap *dm);
 extern SIFT_INTERNAL void load_sb(SiftSegment *seg, DocMap *dm, int64 i);
-extern SIFT_INTERNAL int64 sb_search(DocMap *dm, uint32 sb);
+extern SIFT_INTERNAL SiftDocSBRef docref(SiftSegment *seg, DocMap *dm, uint32 i);
 extern SIFT_INTERNAL DocMap *loaded(SiftSegment *seg, const SiftDocChunk *dc);
 extern SIFT_INTERNAL DocMap *indexed(SiftSegment *seg, const SiftDocChunk *dc);
 extern SIFT_INTERNAL void expand_row(DocMap *dm, int page);
@@ -211,10 +232,10 @@ static inline const uint16 *
 dl_row(DocMap *dm, int page)
 {
 	if (dm->dlcode == 0)
-		return (const uint16 *) dm->rows[page];
+		return (const uint16 *) dm->ix->rows[page];
 	if (!(dm->xdone[page / 64] >> (page % 64) & 1))
 		expand_row(dm, page);
-	return dm->xdl + dm->xoff[page];
+	return dm->xdl + dm->ix->xoff[page];
 }
 
 /* liveness.c: the format 2 liveness rows and the dead postings */

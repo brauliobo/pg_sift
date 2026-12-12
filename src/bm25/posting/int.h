@@ -6,6 +6,7 @@
 
 #include "bm25/kernels/kernels.h"
 #include "bm25/posting/posting.h"
+#include "core/spool.h"
 
 /* LEB128 at *pp; false when it runs past end */
 static inline bool
@@ -129,8 +130,37 @@ sift_posbuf_reserve(SiftPosBuf *out, uint32 n)
 extern bool sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k);
 extern bool sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v);
 extern void sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out);
-extern Size sift_posblk_stream(BufFile *src, BufFile *dst, Size len, uint32 k);
+extern Size sift_posblk_stream(BufFile *src, SiftSpool *dst, Size len, uint32 k);
 extern bool sift_posblk_record(SiftPosBlk *bk, uint32 i, SiftPosBytes *out);
 extern bool sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, SiftPosBytes *out, Size *lend);
+
+/* The keys of a term, as deltas in a spool (bm25/posting/keys.c) */
+typedef struct SiftKeySpool
+{
+	SiftSpool  *sp;
+	SiftKey		last;
+	uint32		maxoff;
+	uint32		n;
+} SiftKeySpool;
+
+/* A read of the keys of a spool from its start: head is the next key, n the keys not handed out yet */
+typedef struct SiftKeyRead
+{
+	SiftSpool  *sp;
+	uint64		left;			/* bytes of the spool not read yet */
+	uint32		at;
+	uint32		len;
+	uint32		n;
+	SiftKey		last;
+	SiftKey		head;
+	uint8		buf[1024];
+} SiftKeyRead;
+
+extern void sift_keyspool_add(SiftKeySpool *ks, const SiftKey *keys, uint32 n);
+extern void sift_keyspool_read(SiftKeySpool *ks, SiftKeyRead *r);
+/* The keys of the next group (one SIFT_GID) into keys, as many as it has; 0 past the last */
+extern uint32 sift_keyspool_group(SiftKeyRead *r, SiftKey *keys);
+/* The LIST codec of the n keys: its size, also written to sw when there is one */
+extern uint64 sift_keyspool_list(SiftKeySpool *ks, SiftStreamWriter *sw);
 
 #endif							/* SIFT_POSTING_INT_H */

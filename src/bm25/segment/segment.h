@@ -150,6 +150,7 @@ typedef struct SiftSegment
 	void	   *docmap;			/* private: SB directory and the loaded SB */
 	void	   *live;			/* private: dirty-SB bitmap */
 	void	   *l2;				/* private: format 2 liveness (header, rows of the SB read last) */
+	SiftKey		first_live;
 	uint8		fmt;			/* segment format: SIFT_SEGFMT_* */
 	bool		uncached;		/* read once by a maintenance pass: what it reads is not kept by the backend (bm25/segcache.c) */
 } SiftSegment;
@@ -374,6 +375,9 @@ extern sift_cur *sift_seg_live_cursor(SiftSegment *seg, MemoryContext cx);
 /* Keeps in mask, a subset of the present offsets of a page of a dirty SB (dc->dirty), the live ones; returns how many are left */
 extern int	sift_seg_page_mask_live(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *mask);
 
+/* The live docs of an SB as a group of bitmaps, a row per page with live docs (legacy is its storage for old segments); NULL for an SB without */
+extern const sift_grp *sift_seg_live_rows(SiftSegment *seg, uint32 sb, sift_grp *legacy);
+
 extern bool sift_seg_lookup(SiftSegment *seg, const char *term, int len, SiftTermInfo *info);
 
 /* Does the dictionary term still have a posting of a live doc (always true in a clean segment) */
@@ -508,8 +512,9 @@ typedef struct SiftSegReaders SiftSegReaders;
 
 extern SiftSegReaders *sift_seg_readers(Size budget, int depth);
 /* What a merge holds for an input of nsb SBs, and more for each input that reads a term */
-extern Size sift_seg_input_bytes(uint32 nsb);
-extern Size sift_seg_reading_bytes(void);
+extern Size sift_seg_input_bytes(void);
+extern Size sift_seg_term_bytes(void);
+extern Size sift_seg_sb_bytes(void);
 /* readers: NULL for a cursor of the docs */
 extern SiftSegCursor *sift_seg_cursor(SiftSegment *seg, SiftSegReaders *readers, const char *lo, int lolen);
 /* fdl: the lengths of the fields of the doc (sift_seg_cursor_nfields of them), valid until the next call; NULL for none */

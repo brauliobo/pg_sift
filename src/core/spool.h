@@ -52,6 +52,7 @@ extern void sift_spool_skip(SiftSpool *sp, Size len);
 extern SiftSpool *sift_spool_begin(void);
 extern void sift_spool_write(SiftSpool *sp, const void *data, Size len);
 extern uint64 sift_spool_len(const SiftSpool *sp);
+extern bool sift_spool_spilled(const SiftSpool *sp);
 /* The next read starts at the first byte, and the spool is not written to after */
 extern void sift_spool_rewind(SiftSpool *sp);
 /* The next len bytes; fewer than len left is an error */

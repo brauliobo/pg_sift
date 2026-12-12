@@ -173,6 +173,12 @@ sift_sw_write_spool(SiftStreamWriter *sw, SiftSpool *sp)
 	UNREACHED("sift_sw_write_spool");
 }
 
+void
+sift_sw_write_spool32(SiftStreamWriter *sw, SiftSpool *sp)
+{
+	UNREACHED("sift_sw_write_spool32");
+}
+
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 {

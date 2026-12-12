@@ -2,11 +2,11 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 # One VACUUM of a BM25 index stays within what maintenance_work_mem, autovacuum_work_mem and temp_file_limit allow, whatever the size of the index: a VACUUM someone runs merges the index to one segment
 # (sift.vacuum_rewrite_limit holds an autovacuum pass back, not that VACUUM), writes temporary files within 2.5 times the limit (the segments it merges are streamed, not dumped to runs), holds memory that does not follow the
-# rows (counted memory within the budget and slope at most 8 B/row of the resident peak, which counts the pages the rewrite touches), leaves the file within twice the live segments, copies at most
+# rows (the same peak at 1x, 2x and 4x, slope at most 2 B/row of the counted scopes and 8 B/row of the resident peak, which counts the pages the rewrite touches), leaves the file within twice the live segments, copies at most
 # the limit of the file in the space step, and a merge that fails, is cancelled or whose backend is terminated leaves no temporary file; an autovacuum worker takes its budget from autovacuum_work_mem.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 28
+plan 31
 ROWS=$(knob SIFT_BMV_ROWS 50000 25000)
 LIMIT=2
 MB=1048576
@@ -86,6 +86,11 @@ out="exact ${M[$R1.exact]} ${M[$R2.exact]} ${M[$R4.exact]} bytes, budget $MB"
 check "counted VACUUM memory stays within 1 MiB at every scale" \
 	awk -v a="${M[$R1.exact]}" -v b="${M[$R2.exact]}" -v c="${M[$R4.exact]}" -v cap="$MB" \
 		'BEGIN { exit !(a > 0 && b > 0 && c > 0 && a <= cap && b <= cap && c <= cap) }'
+out="exact ${M[$R1.exact]} ${M[$R2.exact]} ${M[$R4.exact]}"
+check "the memory it counts is the same at 4x as at 1x (at most 1.15 times)" \
+	awk -v a="${M[$R1.exact]}" -v c="${M[$R4.exact]}" 'BEGIN { exit !(c <= 1.15 * a) }'
+check "... and grows at most 2 B/row" \
+	awk -v a="${M[$R1.exact]}" -v c="${M[$R4.exact]}" -v r=$((R4 - R1)) 'BEGIN { exit !((c - a) / r <= 2) }'
 out="rss ${M[$R1.rss]} ${M[$R2.rss]} ${M[$R4.rss]} kB"
 if [[ -z ${SIFT_PRELOAD:-} ]]; then
 	check "its resident peak grows at most 8 B/row" \
@@ -126,6 +131,10 @@ check "dense positional staging is the output and one position block of records,
 		-v x="${M[dense64.rewritten]}" -v y="${M[dense128.rewritten]}" -v z="${M[dense256.rewritten]}" \
 		'BEGIN { a -= x; b -= y; c -= z; lo = a < b ? (a < c ? a : c) : (b < c ? b : c);
 			hi = a > b ? (a > c ? a : c) : (b > c ? b : c); exit !(lo >= 0 && hi <= 1048576 && hi - lo <= 65536) }'
+out="dense counted bytes ${M[dense64.exact]} ${M[dense128.exact]} ${M[dense256.exact]}"
+check "counted dense VACUUM memory stays within 2 MiB at every scale" \
+	awk -v a="${M[dense64.exact]}" -v b="${M[dense128.exact]}" -v c="${M[dense256.exact]}" -v cap="$BOUND" \
+		'BEGIN { exit !(a > 0 && b > 0 && c > 0 && a <= cap && b <= cap && c <= cap) }'
 out="dense RSS KiB ${M[dense64.rss]} ${M[dense128.rss]} ${M[dense256.rss]}"
 if [[ -z ${SIFT_PRELOAD:-} ]]; then
 	check "dense position readers keep resident memory within 2 MiB and flat within 256 KiB" \
@@ -170,10 +179,10 @@ check "VACUUM merges the overlapping segments at each scale" \
 	test "${depths[0]}" -ge 12 -a "${depths[1]}" -ge 12 -a "${depths[2]}" -ge 12 \
 	-a "${M[o$O1.segs]}" -eq 1 -a "${M[o$O2.segs]}" -eq 1 -a "${M[o$O4.segs]}" -eq 1
 out="cpu ms ${M[o$O1.cpu]} ${M[o$O2.cpu]} ${M[o$O4.cpu]}"
-check "overlapping segment VACUUM CPU time grows at most 5.5 times over 4x the rows" \
+check "overlapping segment VACUUM CPU time grows at most 5.5 times over 4x the rows and a deeper overlap" \
 	awk -v a="${M[o$O1.cpu]}" -v c="${M[o$O4.cpu]}" 'BEGIN { exit !(c <= 5.5 * (a < 20 ? 20 : a)) }'
 out="exact bytes ${M[o$O1.exact]} ${M[o$O2.exact]} ${M[o$O4.exact]}"
-check "overlapping segment VACUUM alpha_mem stays within 1.15 under a 2 MB budget" \
+check "overlapping segment VACUUM alpha_mem stays within 1.15 under a 2 MB budget as the rows and the overlap depth grow" \
 	awk -v a="${M[o$O1.exact]}" -v b="${M[o$O2.exact]}" -v c="${M[o$O4.exact]}" -v cap=$((2 * MB)) \
 	'BEGIN { exit !(a > 0 && b > 0 && c > 0 && a <= cap && b <= cap && c <= cap && b <= 1.15 * a && c <= 1.15 * a) }'
 
@@ -219,8 +228,7 @@ sql bb "SET max_parallel_maintenance_workers = 0" "CREATE TABLE p (id int PRIMAR
 	"INSERT INTO p SELECT i, 'common u' || i || ' v' || (i * 7919 % 100003) FROM generate_series(1, 150000) i" \
 	"CREATE INDEX p_i ON p USING sift (body) WITH (positions = false, build_segments = 4, vacuum_segments = 1)" >/dev/null || bail "table p failed"
 files0=$(tmplog) empty0=$(emptylog)
-# 2 MB merges the four segments at once (a merge holds sift_seg_merge_fanin inputs), whose dictionary and term still outgrow their shares
-sql bb "SET max_parallel_maintenance_workers = 0" "SET maintenance_work_mem = '2MB'" "SET log_temp_files = 0" "SELECT sift.merge('p_i', true)" >/dev/null || bail "merge of p failed"
+sql bb "SET max_parallel_maintenance_workers = 0" "SET maintenance_work_mem = '1MB'" "SET log_temp_files = 0" "SELECT sift.merge('p_i', true)" >/dev/null || bail "merge of p failed"
 out="temporary files of the merge: $(($(tmplog) - files0)), empty: $(($(emptylog) - empty0))"
 check "a merge opens no temporary file that stays empty" test "$(($(emptylog) - empty0))" -eq 0
 check "... and at most 5 (the live docs, the dictionary and its index, the blob of the term of every document)" test "$(($(tmplog) - files0))" -le 5

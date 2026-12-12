@@ -584,6 +584,8 @@ extern void sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len);
 extern void sift_sw_write_file(SiftStreamWriter *sw, BufFile *file, uint64 len);
 /* All of a spool, which is closed after */
 extern void sift_sw_write_spool(SiftStreamWriter *sw, SiftSpool *sp);
+/* A spool of uint64 values, each written as its low 32 bits; the spool is closed after */
+extern void sift_sw_write_spool32(SiftStreamWriter *sw, SiftSpool *sp);
 
 /*
  * Zero-pads (align: power of two <= SIFT_SIMD_ALIGN) so the next byte's

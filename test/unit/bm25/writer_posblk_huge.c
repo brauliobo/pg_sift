@@ -1,6 +1,5 @@
 /*
- * test/unit/bm25/writer_posblk_huge.c - 64-bit directory array sizing in writer.c (sbdir/adir/fdir
- * past MaxAllocSize without uint32 maxsb*ncols overflow) and Size-length huge byte buffers in
+ * test/unit/bm25/writer_posblk_huge.c - spooled document, attribute and field directories in writer.c, and huge byte buffers in
  * posblk.c / pos.c / postw/ past 1 GiB (MaxAllocSize).
  */
 #include "postgres.h"
@@ -124,63 +123,47 @@ check_pos_reader_huge(void)
 }
 
 static void
-run_flush_sb(void *arg)
+check_writer_dirs(void)
 {
-	flush_sb(arg);
-}
-
-/*
- * Exercise flush_sb() growing sbdir/adir/fdir past MaxAllocSize:
- * maxsb = 4194304 -> 8388608; with ncols = 4 (40 B/entry -> 1.34 GB),
- * then fdir alone at maxsb = 8388608 -> 16777216 with nf = 5 (1.34 GB).
- */
-static void
-check_writer_dir_huge(void)
-{
-	SiftSegmentWriter w = {.pool = {.budget = sift_merge_writer_bytes(128 * 1024)}};
+	SiftSegmentWriter w = {.pool = {.budget = 64 * 1024},.fmt = SIFT_SEGFMT_FIELDDL,.slotcap = 1};
 	uint64		offmask[SIFT_SB_PAGES * SIFT_OFFMASK_WORDS] = {0};
 	uint16		dl[1] = {1};
+	const int	nsb = 80;
 
 	w.mcxt = CurrentMemoryContext;
-	w.fmt = SIFT_SEGFMT_RANKBITS;
 	w.offmask = offmask;
 	w.dl = dl;
-	w.slotcap = 1;
 	w.pool.used = OFFMASK_BYTES + slot_bytes(&w, w.slotcap);
-	w.nslots = 1;
-	w.pagemask[0] = 1;
-	w.maxoff[0] = 1;
-	w.offmask[0] = 1;
-	w.sb_ndocs = 1;
-	w.sb_maxdl = 1;
-	w.maxsb = 4194304;
-	w.nsb = w.maxsb;
-	w.sbdir = MemoryContextAllocHuge(CurrentMemoryContext, (Size) w.maxsb * sizeof(SiftDocSBRef));
-	sift_segw_attrs(&w, &(SiftAttrSrc) {.ncols = 4});
-	SIFT_CHECKF(pgshim_try(run_flush_sb, &w), "writer adir grow failed: %s", pgshim_errmsg);
-	SIFT_CHECK(w.maxsb == 8388608);
-	pfree(w.adir);
+	w.sbdir = sift_spool_pool(&w.pool);
+	sift_segw_attrs(&w, &(SiftAttrSrc) {.ncols = 2});
+	sift_segw_fields(&w, 2);
+	for (int i = 0; i < nsb; i++)
+	{
+		w.sb = 2 * i;
+		w.pagemask[0] = w.maxoff[0] = w.offmask[0] = 1;
+		w.sb_ndocs = w.sb_maxdl = w.nslots = w.dl[0] = 1;
+		w.fdl[0] = w.fdl[1] = 1;
+		flush_sb(&w);
+	}
+	SIFT_CHECK(w.nsb == nsb);
+	SIFT_CHECK(sift_spool_len(w.sbdir) == nsb * sizeof(SiftDocSBRef));
+	SIFT_CHECK(sift_spool_len(w.adir) == nsb * w.attr.ncols * sizeof(SiftAttrDirEntry));
+	SIFT_CHECK(sift_spool_len(w.fdir) == nsb * w.nf * sizeof(SiftFieldDlRef));
+	sift_spool_rewind(w.sbdir);
+	for (int i = 0; i < nsb; i++)
+	{
+		SiftDocSBRef ref;
+
+		sift_spool_read(w.sbdir, &ref, sizeof(ref));
+		SIFT_CHECK(ref.sb == 2 * i && ref.ndocs == 1);
+	}
 	for (int c = 0; c < w.attr.ncols; c++)
 		sift_spool_close(w.arecs[c]);
-	w.adir = NULL;
-	w.attr.ncols = 0;
-
-	w.pagemask[0] = 1;
-	w.maxoff[0] = 1;
-	w.offmask[0] = 1;
-	w.sb_ndocs = 1;
-	w.sb_maxdl = 1;
-	w.nslots = 1;
-	w.nsb = w.maxsb;
-	sift_segw_fields(&w, 5);
-	for (int f = 0; f < w.nf; f++)
-		w.fdl[f] = 1;
-	SIFT_CHECKF(pgshim_try(run_flush_sb, &w), "writer fdir grow failed: %s", pgshim_errmsg);
-	SIFT_CHECK(w.maxsb == 16777216);
+	sift_spool_close(w.sbdir);
+	sift_spool_close(w.adir);
+	sift_spool_close(w.fdir);
 	sift_spool_close(w.frecs);
 	pfree(w.fdl);
-	pfree(w.fdir);
-	pfree(w.sbdir);
 }
 
 int
@@ -188,6 +171,6 @@ main(void)
 {
 	check_posblk_leb_huge();
 	check_pos_reader_huge();
-	check_writer_dir_huge();
+	check_writer_dirs();
 	return sift_check_summary();
 }

@@ -389,16 +389,18 @@ emit_zeros(LiveEmit *e, uint64 len)
 }
 
 void
-sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, const SiftLive2RegionRef *reg, uint32 nreg, SiftSpool *rows, bool fields,
+sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, SiftSpool *regions, SiftSpool *rows, bool fields,
 				 BlockNumber *first, uint32 *npages)
 {
 	SiftLive2HeaderData h = {.nsb = nsb,.nslots = nslots};
 	uint64		dirty_len = TYPEALIGN(8, (nsb + 7) / 8);
 	LiveEmit	e = {.wt = wt,.gen = gen};
-	uint64		rowbytes = nreg ? reg[nreg - 1].end : 0;
+	uint64		rowbytes = sift_spool_len(rows),
+				refs = sift_spool_len(regions) / sizeof(SiftLive2RegionRef),
+				end = 0;
+	SiftLive2RegionRef ref = {.after = PG_UINT32_MAX};
 	uint64		offsets[256];
-	uint32		i = 0,
-				ref = 0;
+	uint32		i = 0;
 	char	   *buf = palloc(SIFT_PAGE_PAYLOAD);
 
 	h.reg_off = sizeof(h) + dirty_len + (fields ? sizeof(((SiftLive2Dead *) NULL)->fdl) : 0);
@@ -408,18 +410,33 @@ sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, con
 	e.first = *first = sift_wt_reserve(wt, *npages);
 	emit(&e, &h, sizeof(h));
 	emit_zeros(&e, h.reg_off - sizeof(h));
+	sift_spool_rewind(regions);
+	if (refs > 0)
+	{
+		sift_spool_read(regions, &ref, sizeof(ref));
+		refs--;
+	}
 	while (i <= nsb)
 	{
 		uint32		n = Min(nsb + 1 - i, lengthof(offsets));
 
 		for (uint32 j = 0; j < n; j++, i++)
 		{
-			if (ref < nreg && reg[ref].after == i)
-				ref++;
-			offsets[j] = ref ? reg[ref - 1].end : 0;
+			if (ref.after == i)
+			{
+				end = ref.end;
+				ref.after = PG_UINT32_MAX;
+				if (refs > 0)
+				{
+					sift_spool_read(regions, &ref, sizeof(ref));
+					refs--;
+				}
+			}
+			offsets[j] = end;
 		}
 		emit(&e, offsets, n * sizeof(uint64));
 	}
+	sift_spool_close(regions);
 	sift_spool_rewind(rows);
 	for (uint64 left = rowbytes, n; left > 0; left -= n)
 	{

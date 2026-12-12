@@ -37,26 +37,43 @@ sift_seg_read_plan_add(SiftSegReadPlan *plan, const SiftSegEntry *seg)
 		active += plan->edges[i] & 1 ? -1 : 1;
 		plan->depth = Max(plan->depth, active);
 	}
-	plan->inputs += sift_seg_input_bytes(seg->sb_hi - seg->sb_lo + 1);
+	plan->inputs += sift_seg_input_bytes();
 }
 
+/* What the inputs hold while they read terms: each reader its term, and one the SB whose docs it decodes */
+static Size
+read_plan_term_bytes(const SiftSegReadPlan *plan)
+{
+	return plan->inputs + plan->depth * sift_seg_term_bytes() + sift_seg_sb_bytes();
+}
+
+/* ... and the most they hold, as each reader of the docs holds its SB */
 static Size
 read_plan_bytes(const SiftSegReadPlan *plan)
 {
-	return plan->inputs + plan->depth * sift_seg_reading_bytes();
+	return plan->inputs + plan->depth * Max(sift_seg_term_bytes(), sift_seg_sb_bytes()) + sift_seg_sb_bytes();
 }
 
-/* The doc cache keeps at least a quarter of the readers' share, including for a forced pairwise merge. */
+/* Leave a quarter of the readers' share for decoded documents. */
 static Size
 read_plan_room(Size reader)
 {
 	return reader - reader / 4;
 }
 
+/* The documents decoded for the terms take what the readers of terms leave of the readers' share: at least the quarter the plan leaves, at most half */
+static Size
+read_plan_docs(const SiftSegReadPlan *plan, Size reader)
+{
+	return Min(reader / 2, reader - Min(read_plan_term_bytes(plan), read_plan_room(reader)));
+}
+
 bool
 sift_seg_read_plan_fits(const SiftSegReadPlan *plan, Size budget)
 {
-	return read_plan_bytes(plan) <= read_plan_room(sift_merge_reader_bytes(budget));
+	Size		reader = sift_merge_reader_bytes(budget);
+
+	return plan->inputs <= reader / 4 && read_plan_bytes(plan) <= read_plan_room(reader);
 }
 
 /*
@@ -76,14 +93,14 @@ open_seg_readers(SiftSegment **segs, int nsegs, Size budget, bool terms, const S
 
 		for (int i = 0; i < nsegs; i++)
 			sift_seg_read_plan_add(&plan, &segs[i]->entry);
-		readers = sift_seg_readers(reader - Min(read_plan_bytes(&plan), read_plan_room(reader)), plan.depth);
+		readers = sift_seg_readers(read_plan_docs(&plan, reader), plan.depth);
 	}
 
 	*positions = true;
 	for (int i = 0; i < nsegs; i++)
 	{
 		rd[i].idx = i;
-		rd[i].klo = (SiftKey) segs[i]->hdr->sb_lo * SIFT_SB_PAGES << 16;
+		rd[i].klo = Max(segs[i]->first_live, (SiftKey) segs[i]->hdr->sb_lo * SIFT_SB_PAGES << 16);
 		rd[i].khi = (((SiftKey) segs[i]->hdr->sb_hi + 1) * SIFT_SB_PAGES << 16) - 1;
 		rd[i].sc = sift_seg_cursor(segs[i], readers, lo ? lo->term : NULL, lo ? lo->len : 0);
 		rd[i].nf = sift_seg_cursor_nfields(rd[i].sc);
@@ -185,13 +202,14 @@ sift_segs_write_docs(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget
 	close_seg_readers(rd, nsegs);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
+	sift_segw_finish_docs(mo.sw);
 	return mo.sw;
 }
 
 void
 sift_segs_write_range(SiftSegment **segs, int nsegs, Size budget, const SiftTermCut *lo, const SiftTermCut *hi, SiftSegmentWriter *rw)
 {
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment range");
+	MemoryContext cxt = AllocSetContextCreate(CurrentMemoryContext, "sift segment range", ALLOCSET_SMALL_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	MergeOut	mo = {.sw = rw,.budget = budget};
 	bool		positions;
@@ -207,10 +225,10 @@ sift_segs_write_range(SiftSegment **segs, int nsegs, Size budget, const SiftTerm
 void
 sift_segs_write(SiftSegment **segs, int nsegs, Size budget, SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, SiftSegEntry *entry)
 {
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment write");
+	MemoryContext cxt = AllocSetContextCreate(CurrentMemoryContext, "sift segment write", ALLOCSET_SMALL_SIZES);
 	SiftSegmentWriter *sw = sift_segs_write_docs(segs, nsegs, budget, wt, gen, ref, cxt);
 
-	sift_segw_spool(sw, sift_merge_term_bytes(budget));
+	sift_segw_spool(sw, sift_merge_term_bytes(sift_merge_writer_bytes(budget)));
 	sift_segs_write_range(segs, nsegs, budget, NULL, NULL, sw);
 	sift_segw_finish(sw, entry);
 	MemoryContextDelete(cxt);

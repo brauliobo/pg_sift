@@ -46,29 +46,25 @@ struct SiftSegmentWriter
 	uint32		nslots;			/* the slots of the rows so far, ... */
 	uint32		slotcap;		/* ... and of dl and of each field of fdl */
 	uint16	   *dl;				/* the rows of the present pages one after the other */
-	SiftDocSBRef *sbdir;
+	SiftSpool  *sbdir;
 	uint32		nsb;
-	uint32		maxsb;
 	/* format 2: the live rows of every SB, spooled, and where each present region ends */
 	int			fmt;
 	SiftSpool  *liverows;
-	SiftLive2RegionRef *reg;
-	uint32		nreg;
-	uint32		maxreg;
+	SiftSpool  *reg;
 	/* the INCLUDE columns (SIFT_SEGFMT_ATTR): the values of the SB being accumulated, and the records of the SBs flushed, spooled until the docmap ends */
 	SiftAttrSrc attr;
 	SiftSpoolPool pool;			/* the writer's share of the budget: its SB buffers and every spool of a section written out of order */
 	SiftSpoolArena *arena;
 	SiftAttrInput ain[SIFT_ATTR_MAXCOLS];
 	SiftSpool  *arecs[SIFT_ATTR_MAXCOLS];	/* the records of each column */
-	uint64		arec_len[SIFT_ATTR_MAXCOLS];
-	SiftAttrDirEntry *adir;			/* [SB][col] */
+	SiftSpool  *adir;			/* [SB][col] */
 	/* the length of each field of every doc (SIFT_SEGFMT_FIELDDL): the rows of the SB being accumulated, the records of the SBs flushed (SB by SB, field by field) and where they are */
 	int			nf;
 	uint16	   *fdl;			/* [field][slotcap]: the rows as dl's */
 	SiftSpool  *frecs;
 	uint64		frec_len;
-	SiftFieldDlRef *fdir;		/* [SB][field] */
+	SiftSpool  *fdir;		/* [SB][field] */
 	SiftFieldDlTrailer ft;
 	/* terms */
 	SiftPostingWriter *pw;
@@ -146,13 +142,14 @@ sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, Memory
 	w->slotcap = MAXOFF;
 	w->dl = palloc0(w->slotcap * sizeof(uint16));
 	w->pool.used = OFFMASK_BYTES + slot_bytes(w, w->slotcap);
-	w->maxsb = 64;
-	w->sbdir = palloc(w->maxsb * sizeof(SiftDocSBRef));
+	w->sbdir = sift_spool_pool(&w->pool);
 	if (w->fmt >= SIFT_SEGFMT_LIVEROWS)
 	{
-		w->liverows = sift_spool_pool(&w->pool);
-		w->maxreg = 64;
-		w->reg = palloc(w->maxreg * sizeof(*w->reg));
+		Size		live_budget = w->pool.budget / 16;
+
+		w->pool.budget -= live_budget;
+		w->liverows = sift_spool_budget(live_budget);
+		w->reg = sift_spool_pool(&w->pool);
 	}
 	w->termlen = -1;
 	MemoryContextSwitchTo(old);
@@ -174,6 +171,7 @@ write_region(SiftSegmentWriter *w, const uint64 *om, int np)
 {
 	SiftLive2RegionData r = {.np = np};
 	uint32		idx = w->sb - w->hdr.sb_lo;
+	SiftLive2RegionRef ref = {.after = idx + 1};
 	int			nw = 1,
 				k = 0;
 
@@ -181,18 +179,11 @@ write_region(SiftSegmentWriter *w, const uint64 *om, int np)
 		nw = Max(nw, (w->maxoff[p] + 63) / 64);
 	r.w = nw * sizeof(uint64);
 	memcpy(r.pages, w->pagemask, sizeof(r.pages));
-	if (w->nreg == w->maxreg)
-	{
-		w->maxreg *= 2;
-		/* check-memory: allow at most one region per superblock of a relation. */
-		SIFT_REGROW_HUGE_IN(w->mcxt, w->reg, (Size) w->maxreg * sizeof(*w->reg));
-	}
-	w->reg[w->nreg] = (SiftLive2RegionRef) {.after = idx + 1,
-		.end = (w->nreg ? w->reg[w->nreg - 1].end : 0) + sizeof(r) + (uint64) np * r.w};
-	w->nreg++;
 	sift_spool_write(w->liverows, &r, sizeof(r));
 	for (; k < np; k++)
 		sift_spool_write(w->liverows, om + SIFT_OFFMASK_WORDS * k, r.w);
+	ref.end = sift_spool_len(w->liverows);
+	sift_spool_write(w->reg, &ref, sizeof(ref));
 }
 
 /* STOR[STOR-BM25-07]: DOCMAP per-SB dl_code (1 doc dl>255 doubles 256-pg SB dl rows to 16b; v7 per-page) */
@@ -251,7 +242,7 @@ sift_segw_fields(SiftSegmentWriter *w, int nfields)
 	w->fdl = palloc0((Size) nfields * w->slotcap * sizeof(uint16));
 	w->pool.used += (Size) nfields * w->slotcap * sizeof(uint16);
 	w->frecs = sift_spool_pool(&w->pool);
-	w->fdir = palloc((Size) w->maxsb * nfields * sizeof(SiftFieldDlRef));
+	w->fdir = sift_spool_pool(&w->pool);
 	w->ft = (SiftFieldDlTrailer) {.magic = SIFT_FIELDDL_MAGIC,.nfields = nfields};
 	MemoryContextSwitchTo(old);
 }
@@ -287,7 +278,7 @@ flush_fields(SiftSegmentWriter *w)
 			}
 		}
 		w->frec_len += ref.len;
-		w->fdir[(Size) w->nsb * w->nf + f] = ref;
+		sift_spool_write(w->fdir, &ref, sizeof(ref));
 	}
 }
 
@@ -313,7 +304,7 @@ sift_segw_attrs(SiftSegmentWriter *w, const SiftAttrSrc *src)
 	w->fmt = Max(w->fmt, SIFT_SEGFMT_ATTR);
 	for (int c = 0; c < src->ncols; c++)
 		w->arecs[c] = attr_spool(w);
-	w->adir = palloc((Size) w->maxsb * src->ncols * sizeof(SiftAttrDirEntry));
+	w->adir = sift_spool_pool(&w->pool);
 	MemoryContextSwitchTo(old);
 }
 
@@ -466,9 +457,8 @@ flush_attr(SiftSegmentWriter *w)
 			in->rows = NULL;
 		}
 		total = sift_spool_len(out) - start;
-		w->adir[(Size) w->nsb * w->attr.ncols + c] = (SiftAttrDirEntry) {{start, (uint32) total, 0}, hdr};
+		sift_spool_write(w->adir, &(SiftAttrDirEntry) {{start, (uint32) total, 0}, hdr}, sizeof(SiftAttrDirEntry));
 		sift_spool_write(out, "\0\0\0", ALIGN4(total) - total);
-		w->arec_len[c] = sift_spool_len(out);
 	}
 }
 
@@ -494,24 +484,13 @@ flush_sb(SiftSegmentWriter *w)
 	hdr[1] = sift_chunk_encode(w->pagemask, om, SIFT_CT_AUTO, NULL);
 	chunk = palloc(hdr[1]);
 	sift_chunk_encode(w->pagemask, om, SIFT_CT_AUTO, chunk);
-	if (w->nsb == w->maxsb)
-	{
-		w->maxsb *= 2;
-		/* check-memory: allow at most one entry per superblock of a relation. */
-		w->sbdir = repalloc_huge(w->sbdir, (Size) w->maxsb * sizeof(SiftDocSBRef));
-		if (w->adir)
-			/* check-memory: allow at most one entry per superblock and attribute column. */
-			w->adir = repalloc_huge(w->adir, (Size) w->maxsb * w->attr.ncols * sizeof(SiftAttrDirEntry));
-		if (w->fdir)
-			/* check-memory: allow at most one entry per superblock and field. */
-			w->fdir = repalloc_huge(w->fdir, (Size) w->maxsb * w->nf * sizeof(SiftFieldDlRef));
-	}
 	if (w->attr.ncols)
 		flush_attr(w);
 	if (w->nf)
 		flush_fields(w);
 	sw_pad4(w->sw);
-	w->sbdir[w->nsb++] = (SiftDocSBRef) {w->sb, w->sb_ndocs, sift_sw_tell(w->sw)};
+	sift_spool_write(w->sbdir, &(SiftDocSBRef) {w->sb, w->sb_ndocs, sift_sw_tell(w->sw)}, sizeof(SiftDocSBRef));
+	w->nsb++;
 	sift_sw_write(w->sw, hdr, sizeof(hdr));
 	sift_sw_write(w->sw, chunk, hdr[1]);
 	sw_pad4(w->sw);
@@ -629,45 +608,57 @@ postw_open(SiftSegmentWriter *w)
 		sift_postw_f21(w->pw);
 }
 
-/* Appends the spooled records of one kind to the stream, where the directory entries that point into them (ref, each of stride bytes) get their offsets */
-static void
-copy_records(SiftSegmentWriter *w, SiftSpool *records, uint64 *start, uint64 len)
-{
-	sift_sw_write_spool(w->sw, records);
-	*start += len;
-}
-
-/* The end of DOCMAP of format 5 and later: the directory of the SBs, then the INCLUDE and field records' directories and the field trailer, then recs_end, the INCLUDE columns and the SBs */
+/* The end of DOCMAP of format 5 and later: the records, their directories, and the trailers. */
 static void
 write_trailer(SiftSegmentWriter *w)
 {
 	uint64		recs_end = sift_sw_tell(w->sw),
-				start = recs_end;
+				astart[SIFT_ATTR_MAXCOLS],
+				fstart = 0;
 	uint32		nc = w->attr.ncols,
 				colflags = (nc ? nc | SIFT_ATTR_ZONES : 0) | (w->fmt >= SIFT_SEGFMT_F21 && w->nf > 0 ? SIFT_ATTR_HAS_FIELDDL : 0);
 
 	for (uint32 c = 0; c < nc; c++)
 	{
-		copy_records(w, w->arecs[c], &start, w->arec_len[c]);
+		astart[c] = sift_sw_tell(w->sw);
+		sift_sw_write_spool(w->sw, w->arecs[c]);
 		w->arecs[c] = NULL;
-		for (uint32 i = 0; i < w->nsb; i++)
-			w->adir[(Size) i * nc + c].ref.off += start - w->arec_len[c];
 	}
 	if (w->nf)
 	{
-		copy_records(w, w->frecs, &start, w->frec_len);
+		fstart = sift_sw_tell(w->sw);
+		sift_sw_write_spool(w->sw, w->frecs);
 		w->frecs = NULL;
 		sw_pad4(w->sw);
-		for (Size i = 0; i < (Size) w->nsb * w->nf; i++)
-			w->fdir[i].off += start - w->frec_len;
 	}
-	sift_sw_write(w->sw, w->sbdir, (Size) w->nsb * sizeof(SiftDocSBRef));
+	sift_sw_write_spool(w->sw, w->sbdir);
 	if (nc)
-		sift_sw_write(w->sw, w->adir, (Size) w->nsb * nc * sizeof(SiftAttrDirEntry));
+	{
+		sift_spool_rewind(w->adir);
+		for (uint32 i = 0; i < w->nsb; i++)
+			for (uint32 c = 0; c < nc; c++)
+			{
+				SiftAttrDirEntry entry;
+
+				sift_spool_read(w->adir, &entry, sizeof(entry));
+				entry.ref.off += astart[c];
+				sift_sw_write(w->sw, &entry, sizeof(entry));
+			}
+		sift_spool_close(w->adir);
+	}
 	if (w->nf)
 	{
 		w->ft.fdir_off = sift_sw_tell(w->sw);
-		sift_sw_write(w->sw, w->fdir, (Size) w->nsb * w->nf * sizeof(SiftFieldDlRef));
+		sift_spool_rewind(w->fdir);
+		for (Size i = 0; i < (Size) w->nsb * w->nf; i++)
+		{
+			SiftFieldDlRef entry;
+
+			sift_spool_read(w->fdir, &entry, sizeof(entry));
+			entry.off += fstart;
+			sift_sw_write(w->sw, &entry, sizeof(entry));
+		}
+		sift_spool_close(w->fdir);
 		sift_sw_write(w->sw, &w->ft, sizeof(w->ft));
 	}
 	sift_sw_write(w->sw, &recs_end, sizeof(uint64));
@@ -699,7 +690,7 @@ sift_segw_finish_docs(SiftSegmentWriter *w)
 		write_trailer(w);
 	else
 	{
-		sift_sw_write(w->sw, w->sbdir, (Size) w->nsb * sizeof(SiftDocSBRef));
+		sift_sw_write_spool(w->sw, w->sbdir);
 		sift_sw_write(w->sw, &w->nsb, sizeof(uint32));
 	}
 	report_write(w);
@@ -952,10 +943,9 @@ sift_segw_finish(SiftSegmentWriter *w, SiftSegEntry *entry)
 	ext = sift_sw_finish(w->sw, &n);
 	if (w->liverows)
 	{
-		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->nreg, w->liverows,
+		sift_live2_write(w->wt, w->gen, w->hdr.sb_hi - w->hdr.sb_lo + 1, sift_dict_writer_nslots(w->dw), w->reg, w->liverows,
 						 w->fmt >= SIFT_SEGFMT_FIELDLIVE && w->nf > 0,
 						 &w->hdr.live_first, &w->hdr.live_npages);
-		pfree(w->reg);
 		w->liverows = NULL;
 	}
 	else

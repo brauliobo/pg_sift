@@ -85,7 +85,7 @@ bmw_put(SiftPostingWriter *w, uint8 tf, uint16 dl, bool staged)
 	{
 		if (staged && w->sp)
 		{
-			BufFileWrite(w->sp->bmw, &w->bmw_cur, sizeof(w->bmw_cur));
+			sift_spool_write(w->sp->bmw, &w->bmw_cur, sizeof(w->bmw_cur));
 			w->sp->nbmw++;
 		}
 		else
@@ -117,7 +117,7 @@ pos_append(SiftPostingWriter *w, const uint8 *pos, Size len)
 {
 	check_blob_size(w, (uint64) w->poslen + len);
 	if (w->sp)
-		BufFileWrite(w->sp->pos, pos, len);
+		sift_spool_write(w->sp->pos, pos, len);
 	else
 	{
 		if (w->poslen + len > w->poscap)
@@ -178,7 +178,7 @@ pos_raw_add(SiftPostingWriter *w, const uint8 *pos, Size len)
 	}
 	if (need > w->raw.cap)
 	{
-		const Size	cap = Max(need, w->raw.cap + w->raw.cap / 2);
+		const Size	cap = TYPEALIGN(BLCKSZ, need);
 
 		/* check-memory: allow bounded by the raw records of one position block */
 		sift_regrow_safe(w->mcxt, w->raw.data, w->raw.cap, cap, 1);
@@ -261,13 +261,13 @@ pos_source(SiftPostingWriter *w, uint64 rank, const uint8 *prefix, Size len, Sif
 		postw_pos_block_end(w, rank + 1 - SIFT_POS_EVERY, SIFT_POS_EVERY);
 }
 
-/* The writer keeps SIFT_POSTW_BYTES of each posting (sift_seg_postings), 24 with the records and checkpoints of positions: staging begins sooner by as much */
+/* Bound staging by the posting buffers: the LIST/GROUPED threshold applies to terms encoded in memory. */
 #define POSTW_POS_BYTES		24
 
 static inline uint32
 spool_limit(const SiftPostingWriter *w, bool haspos)
 {
-	return haspos ? Max(w->grouped_min, (uint64) w->spool_min * SIFT_POSTW_BYTES / POSTW_POS_BYTES) : w->spool_min;
+	return haspos ? Max(SIFT_INLINE_MAX + 1, (uint64) w->spool_min * SIFT_POSTW_BYTES / POSTW_POS_BYTES) : w->spool_min;
 }
 
 static inline uint64
@@ -426,7 +426,7 @@ grouped_pays(const SiftPostingWriter *w, uint32 n, sift_enc_opts *opts, uint32 *
 	gbytes = sift_encode(w->keys, NULL, NULL, n, opts, NULL) + (size_t) *ng * sizeof(SiftGroupScore) +
 		(size_t) *nrows * SIFT_BLKS_PER_SB;
 	lbytes = sift_encode(w->keys, NULL, NULL, n, &lopts, NULL);
-	return gbytes * 10 <= lbytes * 11;
+	return GROUPED_PAYS(gbytes, lbytes);
 }
 
 /*
@@ -568,7 +568,7 @@ sift_postw_spool(SiftPostingWriter *w, Size term_bytes)
 {
 	if (w->sw)
 	{
-		w->spool_min = (uint32) Min(Max(term_bytes / SIFT_POSTW_BYTES, w->grouped_min), PG_INT32_MAX);
+		w->spool_min = (uint32) Min(Max(term_bytes / SIFT_POSTW_BYTES, SIFT_INLINE_MAX + 1), PG_INT32_MAX);
 		w->pos_share = term_bytes / 2;
 	}
 }

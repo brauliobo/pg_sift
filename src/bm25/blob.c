@@ -44,11 +44,11 @@ static size_t grp_bytes(const grp_info *g)
 
 static inline uint64_t key_of(sift_tid t, uint32_t ob) { return (uint64_t)SIFT_BLK(t) << ob | (SIFT_OFF(t) - 1); }
 
-static uint32_t list_ob(const sift_tid *t, uint32_t n)
+static uint32_t list_maxoff(const sift_tid *t, uint32_t n)
 {
 	uint32_t m = 1;
 	for (uint32_t i = 0; i < n; i++) m = SIFT_OFF(t[i]) > m ? SIFT_OFF(t[i]) : m;
-	return nbits(m - 1);
+	return m;
 }
 
 static uint64_t popcount_n(const uint8_t *p, size_t n)
@@ -182,42 +182,38 @@ const char *sift_blob_check(const uint8_t *blob, size_t len)
 	return sift_blob_kind(blob) == SIFT_LIST ? check_list(blob, len) : sift_blob_kind(blob) == SIFT_GROUPED ? check_grouped(blob, len) : "blob kind is unknown";
 }
 
-static size_t list_size(const sift_tid *t, uint32_t n)
+size_t sift_list_head(sift_list_enc *e, uint32_t n, uint32_t maxoff, uint8_t *out)
 {
-	uint32_t ob = list_ob(t, n);
-	size_t s = 2 + sift_varint_len(n);
-	uint64_t prev = 0;
-	for (uint32_t i = 0; i < n; i += SIFT_LIST_BLOCK) {
-		uint32_t cnt = blk_cnt(n, i);
-		uint64_t x0 = key_of(t[i], ob), u = key_of(t[i + cnt - 1], ob) - x0 + 1;
-		uint32_t l = ef_l(u, cnt);
-		s += sift_varint_len(x0 - prev) + sift_varint_len(u - 1) + ef_lows(cnt, l) + ef_highs(u, cnt, l);
-		prev = x0 + u - 1;
-	}
-	return s;
+	*e = (sift_list_enc){ .ob = nbits(maxoff - 1) };
+	if (!out) return 2 + sift_varint_len(n);
+	out[0] = SIFT_LIST, out[1] = (uint8_t)e->ob;
+	return (size_t)(sift_put_varint(out + 2, n) - out);
 }
 
-static uint8_t *write_list(const sift_tid *t, uint32_t n, uint32_t ob, uint8_t *p)
+size_t sift_list_block(sift_list_enc *e, const sift_tid *t, uint32_t cnt, uint8_t *out)
 {
-	uint64_t prev = 0;
-	for (uint32_t i = 0; i < n; i += SIFT_LIST_BLOCK) {
-		uint32_t cnt = blk_cnt(n, i);
-		uint64_t x0 = key_of(t[i], ob), u = key_of(t[i + cnt - 1], ob) - x0 + 1, acc = 0;
-		uint32_t l = ef_l(u, cnt), nb = 0;
-		p = sift_put_varint(sift_put_varint(p, x0 - prev), u - 1);
-		uint8_t *highs = p + ef_lows(cnt, l);
-		memset(highs, 0, ef_highs(u, cnt, l));
-		for (uint32_t k = 0; k < cnt; k++) {
-			uint64_t v = key_of(t[i + k], ob) - x0, h = (v >> l) + k;
-			acc |= (v & ((1ull << l) - 1)) << nb;
-			for (nb += l; nb >= 8; nb -= 8, acc >>= 8) *p++ = (uint8_t)acc;
-			highs[h >> 3] |= (uint8_t)(1u << (h & 7));
-		}
-		if (nb) *p++ = (uint8_t)acc;
-		p = highs + ef_highs(u, cnt, l);
-		prev = x0 + u - 1;
+	uint64_t x0 = key_of(t[0], e->ob), u = key_of(t[cnt - 1], e->ob) - x0 + 1, acc = 0, prev = e->prev;
+	uint32_t l = ef_l(u, cnt), nb = 0;
+	e->prev = x0 + u - 1;
+	if (!out) return sift_varint_len(x0 - prev) + sift_varint_len(u - 1) + ef_lows(cnt, l) + ef_highs(u, cnt, l);
+	uint8_t *p = sift_put_varint(sift_put_varint(out, x0 - prev), u - 1), *highs = p + ef_lows(cnt, l);
+	memset(highs, 0, ef_highs(u, cnt, l));
+	for (uint32_t k = 0; k < cnt; k++) {
+		uint64_t v = key_of(t[k], e->ob) - x0, h = (v >> l) + k;
+		acc |= (v & ((1ull << l) - 1)) << nb;
+		for (nb += l; nb >= 8; nb -= 8, acc >>= 8) *p++ = (uint8_t)acc;
+		highs[h >> 3] |= (uint8_t)(1u << (h & 7));
 	}
-	return p;
+	if (nb) *p++ = (uint8_t)acc;
+	return (size_t)(highs + ef_highs(u, cnt, l) - out);
+}
+
+static size_t list_size(const sift_tid *t, uint32_t n)
+{
+	sift_list_enc e;
+	size_t s = sift_list_head(&e, n, list_maxoff(t, n), NULL);
+	for (uint32_t i = 0; i < n; i += SIFT_LIST_BLOCK) s += sift_list_block(&e, t + i, blk_cnt(n, i), NULL);
+	return s;
 }
 
 static size_t grouped_size(const sift_tid *t, uint32_t n, int ctype, int poff64, uint32_t *ng)
@@ -299,15 +295,15 @@ size_t sift_encode(const sift_tid *t, const uint8_t *tf, const uint8_t *ub, uint
 	uint8_t *p;
 	out[0] = (uint8_t)(kind | ((wtf ? SIFT_F_TF : 0) | (kind == SIFT_GROUPED && p64 ? SIFT_F_POFF64 : 0)) << 4);
 	if (kind == SIFT_LIST) {
-		uint32_t ob = list_ob(t, n);
-		out[1] = (uint8_t)ob;
-		p = sift_put_varint(out + 2, n);
+		sift_list_enc e;
+		p = out + sift_list_head(&e, n, list_maxoff(t, n), out);
+		out[0] |= (wtf ? SIFT_F_TF : 0) << 4;
 		if (wtf) {
 			uint32_t m = 0;
 			for (uint32_t i = 0; i < n; i++) m = (ub ? ub[i] : 255u) > m ? (ub ? ub[i] : 255u) : m;
 			*p++ = (uint8_t)m;
 		}
-		p = write_list(t, n, ob, p);
+		for (uint32_t i = 0; i < n; i += SIFT_LIST_BLOCK) p += sift_list_block(&e, t + i, blk_cnt(n, i), p);
 	} else {
 		out[1] = out[2] = out[3] = 0;
 		st32(out + 4, n);

@@ -82,7 +82,7 @@ drop_buffer(void **buf)
 
 /*
  * The buffers of the SB read last, as large as the largest SB the pass met: a segment read once gives them back when it is closed, and a
- * merge's input whenever it stops reading (its docs are read, or a term's postings)
+ * merge's input once its docs are read, and once it built the doc cache entry of an SB
  */
 void
 sift_seg_release_sb(SiftSegment *seg)
@@ -92,6 +92,7 @@ sift_seg_release_sb(SiftSegment *seg)
 
 	if (dm != NULL)
 	{
+		drop_buffer((void **) &dm->ix);
 		drop_buffer((void **) &dm->rec);
 		drop_buffer((void **) &dm->om);
 		drop_buffer((void **) &dm->live_om);
@@ -140,33 +141,75 @@ seg_read(SiftSegment *seg, uint64 off, size_t len, void *scratch)
 	return scratch;
 }
 
-/* Reads and checks the SB directory (24 bytes per SB, sums the ranks) */
+static void
+read_docrefs(SiftSegment *seg, DocMap *dm, uint32 start, uint32 n)
+{
+	Size		bytes = n * sizeof(SiftDocSBRef);
+
+	seg_read(seg, dm->dir_off + (uint64) start * sizeof(SiftDocSBRef), bytes, dm->dir);
+#ifdef SIFT_TESTING
+	sift_docdir_stats.bytes_read += bytes;
+#endif
+}
+
+SiftDocSBRef
+docref(SiftSegment *seg, DocMap *dm, uint32 i)
+{
+	if (!seg->uncached)
+		return dm->dir[i];
+	if (i < dm->dir_first || i - dm->dir_first >= SIFT_DOCDIR_WINDOW)
+	{
+		dm->dir_first = i / SIFT_DOCDIR_WINDOW * SIFT_DOCDIR_WINDOW;
+		read_docrefs(seg, dm, dm->dir_first, Min(SIFT_DOCDIR_WINDOW, dm->nsb - dm->dir_first));
+	}
+	return dm->dir[i - dm->dir_first];
+}
+
+/* Check the entire directory once. An uncached reader keeps only a window and evenly spaced rank checkpoints. */
 static void
 docmap_read(SiftSegment *seg, DocMap *dm, void *handle)
 {
-	const SiftSectionRef *s = &seg->hdr->sections[SIFT_SEC_DOCMAP];
+	SiftDocSBRef prev = {0};
 	uint64		rank = 0;
 
-	seg_read(seg, dm->dir_off, dm->nsb * sizeof(SiftDocSBRef), dm->dir);
-#ifdef SIFT_TESTING
-	sift_docdir_stats.bytes_read += dm->nsb * sizeof(SiftDocSBRef);
-#endif
+	if (!seg->uncached)
+		read_docrefs(seg, dm, 0, dm->nsb);
 	for (uint32 i = 0; i < dm->nsb; i++)
 	{
-		const SiftDocSBRef *r = &dm->dir[i];
+		SiftDocSBRef r = docref(seg, dm, i);
 
-		if (r->sb < seg->hdr->sb_lo || r->sb > seg->hdr->sb_hi || (i > 0 && r->sb <= dm->dir[i - 1].sb) ||
-			r->off % 4 != 0 || r->off < (i > 0 ? dm->dir[i - 1].off + 8 : s->off) ||
-			r->off + 8 > dm->recs_end || r->ndocs == 0)
-			corrupt(seg, "DOCMAP entry %u (SB %u at %llu, %u docs) is out of order.",
-					i, r->sb, ULL(r->off), r->ndocs);
-		dm->rank_base[i] = rank;
-		rank += r->ndocs;
+		if (r.sb < seg->hdr->sb_lo || r.sb > seg->hdr->sb_hi || (i > 0 && r.sb <= prev.sb) ||
+			r.off % 4 != 0 || r.off < (i > 0 ? prev.off + 8 : seg->hdr->sections[SIFT_SEC_DOCMAP].off) ||
+			dm->recs_end < 8 || r.off > dm->recs_end - 8 || r.ndocs == 0)
+			corrupt(seg, "DOCMAP entry %u (SB %u at %llu, %u docs) is out of order.", i, r.sb, ULL(r.off), r.ndocs);
+		if (i % dm->rank_step == 0)
+			dm->rank_base[i / dm->rank_step] = rank;
+		rank += r.ndocs;
+		prev = r;
+		if (i % SIFT_DOCDIR_WINDOW == 0)
+			CHECK_FOR_INTERRUPTS();
 	}
-	dm->rank_base[dm->nsb] = rank;
 	if (rank != seg->hdr->ndocs)
 		corrupt(seg, "DOCMAP lists %llu docs, the header %llu.", ULL(rank), ULL(seg->hdr->ndocs));
 	sift_docdir_ready(handle);
+}
+
+static uint64
+docdir_rank(SiftSegment *seg, DocMap *dm, uint32 i)
+{
+	uint32		base = i / dm->rank_step;
+	uint32		at = base * dm->rank_step;
+	uint64		rank = dm->rank_base[base];
+
+	if (dm->rank_step == 1)
+		return rank;
+	if (at < dm->rank_at && dm->rank_at <= i)
+		at = dm->rank_at, rank = dm->rank;
+	for (; at < i; at++)
+		rank += docref(seg, dm, at).ndocs;
+	dm->rank_at = i;
+	dm->rank = rank;
+	return rank;
 }
 
 DocMap *
@@ -234,7 +277,16 @@ docmap(SiftSegment *seg)
 		dm->dir_off = s->off + s->len - sizeof(uint32) - nsb * sizeof(SiftDocSBRef);
 		dm->recs_end = dm->dir_off;
 	}
-	if (!sift_docdir_get(seg, nsb, &dm->dir, &dm->rank_base, &handle))
+	dm->rank_step = 1;
+	if (seg->uncached)
+	{
+		dm->dir = MemoryContextAlloc(seg->mcxt, SIFT_DOCDIR_WINDOW * sizeof(SiftDocSBRef));
+		dm->rank_base = MemoryContextAlloc(seg->mcxt, SIFT_DOCDIR_RANKS * sizeof(uint64));
+		dm->dir_first = dm->dirty_first = UINT32_MAX;
+		dm->rank_step = (nsb + SIFT_DOCDIR_RANKS - 1) / SIFT_DOCDIR_RANKS;
+		docmap_read(seg, dm, NULL);
+	}
+	else if (!sift_docdir_get(seg, nsb, &dm->dir, &dm->rank_base, &handle))
 		docmap_read(seg, dm, handle);
 	dm->cur = -1;
 	seg->docmap = dm;
@@ -249,20 +301,22 @@ void
 index_sb(SiftSegment *seg, DocMap *dm)
 {
 	const uint8 *row = dm->row0;
-	uint32		sb = dm->dir[dm->cur].sb,
+	uint32		sb = dm->current.sb,
 				k = 0,
 				ndocs = 0,
 				nslots = 0;
 
 	if (dm->indexed)
 		return;
+	if (dm->ix == NULL)
+		dm->ix = MemoryContextAlloc(dm->mcxt, sizeof(DocIndex));
 	for (int p = 0; p < SIFT_SB_PAGES; p++)
 	{
 		const uint64 *om = dm->om + k * SIFT_OFFMASK_WORDS;
 		int			maxoff = 0,
 					wd;
 
-		dm->rows[p] = NULL;
+		dm->ix->rows[p] = NULL;
 		if (!(dm->pagemask[p / 64] & (1ULL << (p % 64))))
 			continue;
 		for (wd = dm->nwmax - 1; wd >= 0 && om[wd] == 0; wd--)
@@ -271,26 +325,20 @@ index_sb(SiftSegment *seg, DocMap *dm)
 			maxoff = wd * 64 + 64 - __builtin_clzll(om[wd]);
 		if (maxoff == 0 || maxoff > MAXOFF)
 			corrupt(seg, "DOCMAP record of SB %u has an empty or oversized page %d.", sb, p);
-		dm->before[p] = ndocs;
-		dm->maskidx[p] = k++;
-		dm->rows[p] = row;
-		dm->rowlen[p] = maxoff;
-		dm->xoff[p] = nslots;
+		dm->ix->before[p] = ndocs;
+		dm->ix->maskidx[p] = k++;
+		dm->ix->rows[p] = row;
+		dm->ix->rowlen[p] = maxoff;
+		dm->ix->xoff[p] = nslots;
 		nslots += (maxoff + 15) & ~15;
 		row += SIFT_DL_ROW_BYTES(dm->dlcode, maxoff);
 		for (int j = 0; j <= wd; j++)
 			ndocs += sift_pc64(om[j]);
 	}
-	if (ndocs != dm->dir[dm->cur].ndocs)
-		corrupt(seg, "DOCMAP record of SB %u has offsets for %u docs, its directory entry %u.", sb, ndocs, dm->dir[dm->cur].ndocs);
+	if (ndocs != dm->current.ndocs)
+		corrupt(seg, "DOCMAP record of SB %u has offsets for %u docs, its directory entry %u.", sb, ndocs, dm->current.ndocs);
 	if (row > dm->rec + dm->reclen || ALIGN4(row - dm->rec) != dm->reclen)
 		corrupt(seg, "DOCMAP record of SB %u spans %llu bytes, its rows %llu.", sb, ULL(dm->reclen), ULL(row - dm->rec));
-	if (dm->dlcode != 0 && nslots > dm->xcap)
-	{
-		const Size	cap = Max(nslots, 4096);
-
-		sift_window_grow_safe(dm->mcxt, dm->xdl, dm->xcap, cap, sizeof(uint16), 0, SIFT_SIMD_ALIGN);
-	}
 	dm->xslots = nslots;
 	memset(dm->xdone, 0, sizeof(dm->xdone));
 	dm->indexed = true;
@@ -299,14 +347,16 @@ index_sb(SiftSegment *seg, DocMap *dm)
 void
 load_sb(SiftSegment *seg, DocMap *dm, int64 i)
 {
-	const SiftDocSBRef *r = &dm->dir[i];
-	uint64		len = (i + 1 < dm->nsb ? dm->dir[i + 1].off : dm->recs_end) - r->off;
+	SiftDocSBRef r;
+	uint64		len;
 	uint64		all[SIFT_PAGEMASK_WORDS] = {~0ULL, ~0ULL, ~0ULL, ~0ULL};
 	uint32	   *h;
 	const char *bad;
 
 	if (dm->cur == i)
 		return;
+	r = docref(seg, dm, i);
+	len = (i + 1 < dm->nsb ? docref(seg, dm, i + 1).off : dm->recs_end) - r.off;
 	dm->cur = -1;
 	dm->indexed = false;
 	/* MEM[MEM-BM25-05]: SiftSegment DocMap (om 16KB + rec HUGE + xdl 149KB + adir per opened segment) */
@@ -318,69 +368,110 @@ load_sb(SiftSegment *seg, DocMap *dm, int64 i)
 
 		sift_window_grow_safe(seg->mcxt, dm->rec, dm->reccap, cap, 1, 16, SIFT_SIMD_ALIGN);
 	}
-	seg_read(seg, r->off, len, dm->rec);
+	seg_read(seg, r.off, len, dm->rec);
 	memset(dm->rec + len, 0, 16);
 	h = (uint32 *) dm->rec;
 	dm->dlcode = h[0] >> SIFT_DL_CODE_SHIFT;
 	h[0] &= (1U << SIFT_DL_CODE_SHIFT) - 1;
-	if (h[0] != r->ndocs || 8 + (uint64) h[1] > len || h[1] < 4 || sift_chunk_count(dm->rec + 8) != h[0])
-		corrupt(seg, "DOCMAP record of SB %u has %u docs and a chunk of %u bytes.", r->sb, h[0], h[1]);
+	if (h[0] != r.ndocs || 8 + (uint64) h[1] > len || h[1] < 4 || sift_chunk_count(dm->rec + 8) != h[0])
+		corrupt(seg, "DOCMAP record of SB %u has %u docs and a chunk of %u bytes.", r.sb, h[0], h[1]);
 	if (dm->dlcode > 2)
-		corrupt(seg, "DOCMAP record of SB %u has dl rows of width code %d.", r->sb, dm->dlcode);
+		corrupt(seg, "DOCMAP record of SB %u has dl rows of width code %d.", r.sb, dm->dlcode);
 	if ((bad = sift_chunk_check(dm->rec + 8, h[1])) != NULL)
-		corrupt(seg, "DOCMAP record of SB %u has a page chunk of %u bytes that is %s.", r->sb, h[1], bad);
+		corrupt(seg, "DOCMAP record of SB %u has a page chunk of %u bytes that is %s.", r.sb, h[1], bad);
 	sift_chunk_pagemask(dm->rec + 8, dm->pagemask);
 	dm->np = 0;
 	for (int j = 0; j < SIFT_PAGEMASK_WORDS; j++)
 		dm->np += sift_pc64(dm->pagemask[j]);
 	if (sift_chunk_offsets(dm->rec + 8, all, dm->om) != dm->np)
-		corrupt(seg, "DOCMAP record of SB %u has offsets for another number of pages than the %d it lists.", r->sb, dm->np);
+		corrupt(seg, "DOCMAP record of SB %u has offsets for another number of pages than the %d it lists.", r.sb, dm->np);
 	dm->nwmax = (sift_chunk_width(dm->rec + 8) + 7) / 8;
 	dm->row0 = dm->rec + ALIGN4(8 + h[1]);
 	dm->reclen = len;
+	dm->current = r;
 	dm->cur = i;
 }
 
-/* Is the SB's bit of the dirty-SB bitmap set */
-static bool
-sb_bit_dirty(const SiftSegment *seg, uint32 sb)
+static void
+load_live_header(SiftSegment *seg, const SiftLive *l)
 {
-	return seg->live && (((uint8 *) seg->live)[(sb - seg->hdr->sb_lo) / 8] >> ((sb - seg->hdr->sb_lo) % 8)) & 1;
+	if (seg->live)
+		return;
+	seg->live = MemoryContextAlloc(seg->mcxt, (l->nsb + 7) / 8);
+	if (seg->fmt >= SIFT_SEGFMT_LIVEROWS)
+		sift_live2_dirty(l, &live2(seg)->h, seg->live);
+	else
+		sift_live_dirty(l, seg->live);
+}
+
+static bool
+sb_bit_dirty(SiftSegment *seg, uint32 sb)
+{
+	SiftLive	l = seg_live(seg);
+	uint32		idx = sb - seg->hdr->sb_lo;
+	uint32		byte = idx / 8;
+
+	if (!(seg->entry.flags & SIFT_SEG_DIRTY))
+		return false;
+	if (seg->uncached)
+	{
+		DocMap	   *dm = docmap(seg);
+
+		if (byte < dm->dirty_first || byte - dm->dirty_first >= SIFT_DIRTY_WINDOW)
+		{
+			uint64		start = seg->fmt >= SIFT_SEGFMT_LIVEROWS ? sift_live2_dirty_start(&live2(seg)->h) : sizeof(SiftLiveHeaderData);
+
+			dm->dirty_first = byte / SIFT_DIRTY_WINDOW * SIFT_DIRTY_WINDOW;
+			sift_live_copy(&l, start + dm->dirty_first, Min(SIFT_DIRTY_WINDOW, (l.nsb + 7) / 8 - dm->dirty_first), dm->dirty);
+		}
+		return (dm->dirty[byte - dm->dirty_first] >> (idx % 8)) & 1;
+	}
+	load_live_header(seg, &l);
+	return (((uint8 *) seg->live)[byte] >> (idx % 8)) & 1;
 }
 
 static void
 fill_chunk(SiftSegment *seg, DocMap *dm, int64 i, SiftDocChunk *dc)
 {
 	load_sb(seg, dm, i);
-	dc->sb = dm->dir[i].sb;
-	dc->ndocs = dm->dir[i].ndocs;
+	dc->sb = dm->current.sb;
+	dc->ndocs = dm->current.ndocs;
 	memcpy(dc->pagemask, dm->pagemask, sizeof(dc->pagemask));
-	dc->rank_base = dm->rank_base[i];
+	dc->rank_base = docdir_rank(seg, dm, i);
 	dc->dirty = sb_bit_dirty(seg, dc->sb);
 }
 
-/* Index of the first SB entry >= sb */
-int64
-sb_search(DocMap *dm, uint32 sb)
+static int64
+sb_search(SiftSegment *seg, DocMap *dm, uint32 sb)
 {
 	int64		lo = 0,
 				hi = dm->nsb;
 
-	SIFT_BISECT(int64, mid, lo, hi, dm->dir[mid].sb < sb);
+	if (seg->uncached && dm->dir_first < dm->nsb)
+	{
+		uint32		end = Min(dm->dir_first + SIFT_DOCDIR_WINDOW, dm->nsb);
+
+		if (sb > dm->dir[end - dm->dir_first - 1].sb)
+			lo = end;
+		else
+		{
+			hi = dm->dir_first;
+			if (sb >= dm->dir[0].sb)
+				lo = hi, hi = end;
+		}
+	}
+	SIFT_BISECT(int64, mid, lo, hi, docref(seg, dm, mid).sb < sb);
 	return lo;
 }
-
-static void load_live_header(SiftSegment *seg);
 
 bool
 sift_seg_docs_next(SiftSegment *seg, uint32 sb, SiftDocChunk *dc)
 {
 	DocMap	   *dm = docmap(seg);
-	int64		i = sb_search(dm, sb);
+	int64		i = dm->cur >= 0 && sb == dm->current.sb + 1 ? dm->cur + 1 : sb_search(seg, dm, sb);
 
 	if (i == dm->nsb)
 		return false;
-	load_live_header(seg);
 	fill_chunk(seg, dm, i, dc);
 	return true;
 }
@@ -394,22 +485,7 @@ sift_seg_docs(SiftSegment *seg, uint32 sb, SiftDocChunk *dc)
 bool
 sift_seg_sb_dirty(SiftSegment *seg, uint32 sb)
 {
-	load_live_header(seg);
 	return sb >= seg->hdr->sb_lo && sb <= seg->hdr->sb_hi && sb_bit_dirty(seg, sb);
-}
-
-static void
-load_live_header(SiftSegment *seg)
-{
-	SiftLive	l = seg_live(seg);
-
-	if (seg->live || !(seg->entry.flags & SIFT_SEG_DIRTY))
-		return;
-	seg->live = MemoryContextAlloc(seg->mcxt, (l.nsb + 7) / 8);
-	if (seg->fmt >= SIFT_SEGFMT_LIVEROWS)
-		sift_live2_dirty(&l, &live2(seg)->h, seg->live);
-	else
-		sift_live_dirty(&l, seg->live);
 }
 
 DocMap *
@@ -417,11 +493,11 @@ loaded(SiftSegment *seg, const SiftDocChunk *dc)
 {
 	DocMap	   *dm = seg->docmap ? seg->docmap : docmap(seg);
 
-	if (dm->cur < 0 || dm->dir[dm->cur].sb != dc->sb)
+	if (dm->cur < 0 || dm->current.sb != dc->sb)
 	{
-		int64		i = sb_search(dm, dc->sb);
+		int64		i = sb_search(seg, dm, dc->sb);
 
-		if (i == dm->nsb || dm->dir[i].sb != dc->sb)
+		if (i == dm->nsb || docref(seg, dm, i).sb != dc->sb)
 			SIFT_SEG_CORRUPT(seg->index, seg->entry.gen, "Superblock %u has no docs.", dc->sb);
 		load_sb(seg, dm, i);
 	}
@@ -469,11 +545,13 @@ expand_dl(uint16 *dst, const uint8 *src, int n, int bits)
 #endif
 }
 
-/* Expands the dl row of a present page of the indexed SB (narrow records only) */
+/* Expands the dl row of a present page of the indexed SB (narrow records only); its first row grows the window to the SB */
 pg_noinline void
 expand_row(DocMap *dm, int page)
 {
-	expand_dl(dm->xdl + dm->xoff[page], dm->rows[page], dm->rowlen[page], SIFT_DL_CODE_BITS(dm->dlcode));
+	if (dm->xslots > dm->xcap)
+		sift_window_grow_safe(dm->mcxt, dm->xdl, dm->xcap, Max(dm->xslots, 4096), sizeof(uint16), 0, SIFT_SIMD_ALIGN);
+	expand_dl(dm->xdl + dm->ix->xoff[page], dm->ix->rows[page], dm->ix->rowlen[page], SIFT_DL_CODE_BITS(dm->dlcode));
 	dm->xdone[page / 64] |= 1ULL << (page % 64);
 }
 
@@ -491,7 +569,7 @@ sift_seg_page(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *presen
 		return false;
 	}
 	if (present)
-		memcpy(present, dm->om + dm->maskidx[page] * SIFT_OFFMASK_WORDS, SIFT_OFFMASK_WORDS * sizeof(uint64));
+		memcpy(present, dm->om + dm->ix->maskidx[page] * SIFT_OFFMASK_WORDS, SIFT_OFFMASK_WORDS * sizeof(uint64));
 	if (dl)
 		*dl = dl_row(dm, page);
 	return true;
@@ -542,14 +620,14 @@ field_rows(SiftSegment *seg, DocMap *dm, int f)
 	}
 	seg_read(seg, dm->ft->fdir_off + ((uint64) dm->cur * dm->ft->nfields + f) * sizeof(ref), sizeof(ref), &ref);
 	if (ref.dlcode > 2)
-		corrupt(seg, "Field length record of SB %u has rows of width code %d.", dm->dir[dm->cur].sb, ref.dlcode);
+		corrupt(seg, "Field length record of SB %u has rows of width code %d.", dm->current.sb, ref.dlcode);
 	if (ref.len != 0 && (ref.off < dm->recs_end || !sift_range_within(ref.off, ref.len, dm->dir_off)))
-		corrupt(seg, "Field length record of SB %u (%u bytes at %llu) is outside the records.", dm->dir[dm->cur].sb, ref.len, ULL(ref.off));
+		corrupt(seg, "Field length record of SB %u (%u bytes at %llu) is outside the records.", dm->current.sb, ref.len, ULL(ref.off));
 	for (int p = 0; p < SIFT_SB_PAGES; p++)
-		if (dm->rows[p])
-			bytes += SIFT_DL_ROW_BYTES(ref.dlcode, dm->rowlen[p]);
+		if (dm->ix->rows[p])
+			bytes += SIFT_DL_ROW_BYTES(ref.dlcode, dm->ix->rowlen[p]);
 	if (ref.len != 0 && ref.len != bytes)
-		corrupt(seg, "Field length record of SB %u spans %u bytes, its rows %llu.", dm->dir[dm->cur].sb, ref.len, ULL(bytes));
+		corrupt(seg, "Field length record of SB %u spans %u bytes, its rows %llu.", dm->current.sb, ref.len, ULL(bytes));
 	memset(dm->fxdl[f], 0, (dm->xslots + 16) * sizeof(uint16));
 	if (ref.len > 0)
 	{
@@ -566,13 +644,13 @@ field_rows(SiftSegment *seg, DocMap *dm, int f)
 		row = dm->frec;
 		for (int p = 0; p < SIFT_SB_PAGES; p++)
 		{
-			if (!dm->rows[p])
+			if (!dm->ix->rows[p])
 				continue;
 			if (ref.dlcode == 0)
-				memcpy(dm->fxdl[f] + dm->xoff[p], row, dm->rowlen[p] * sizeof(uint16));
+				memcpy(dm->fxdl[f] + dm->ix->xoff[p], row, dm->ix->rowlen[p] * sizeof(uint16));
 			else
-				expand_dl(dm->fxdl[f] + dm->xoff[p], row, dm->rowlen[p], SIFT_DL_CODE_BITS(ref.dlcode));
-			row += SIFT_DL_ROW_BYTES(ref.dlcode, dm->rowlen[p]);
+				expand_dl(dm->fxdl[f] + dm->ix->xoff[p], row, dm->ix->rowlen[p], SIFT_DL_CODE_BITS(ref.dlcode));
+			row += SIFT_DL_ROW_BYTES(ref.dlcode, dm->ix->rowlen[p]);
 		}
 	}
 	dm->fxsb[f] = dm->cur;
@@ -589,7 +667,7 @@ sift_seg_block_field_dl(SiftSegment *seg, const SiftDocChunk *dc, int block, uin
 	{
 		int			page = block * SIFT_BLK_PAGES + pg;
 
-		rows[pg] = (want >> pg & 1) && (dm->pagemask[page / 64] & (1ULL << (page % 64))) ? all + dm->xoff[page] : NULL;
+		rows[pg] = (want >> pg & 1) && (dm->pagemask[page / 64] & (1ULL << (page % 64))) ? all + dm->ix->xoff[page] : NULL;
 	}
 }
 
@@ -619,7 +697,7 @@ attr_dir_ref(SiftSegment *seg, DocMap *dm, int64 i, int col)
 
 	if (dm->adir)
 		return dm->adir + pos;
-	if (bytes > ATTR_POINT_MIN && dm->areads < ATTR_POINT_READS && !sift_segcache_has(&seg->sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
+	if (seg->uncached || (bytes > ATTR_POINT_MIN && dm->areads < ATTR_POINT_READS && !sift_segcache_has(&seg->sr, SIFT_SEGCACHE_ATTRDIR, off, bytes)))
 	{
 		dm->areads++;
 		seg_read(seg, off + pos, stride, &dm->atmp);
@@ -641,7 +719,7 @@ attr_ref(SiftSegment *seg, DocMap *dm, int64 i, int col)
 {
 	const SiftAttrRef *a = (const SiftAttrRef *) attr_dir_ref(seg, dm, i, col);
 	if (a->off < dm->recs_end || a->len < sizeof(SiftAttrColHdr) || a->off % 4 != 0 || !sift_range_within(a->off, a->len, dm->dir_off))
-		corrupt(seg, "INCLUDE record of SB %u (%u bytes at %llu) is outside the records.", dm->dir[i].sb, a->len, ULL(a->off));
+		corrupt(seg, "INCLUDE record of SB %u (%u bytes at %llu) is outside the records.", docref(seg, dm, i).sb, a->len, ULL(a->off));
 	return a;
 }
 
@@ -670,19 +748,19 @@ attr_load(SiftSegment *seg, DocMap *dm, int col)
 	if (!(h->flags & SIFT_ATTR_NOROWS))
 	{
 		if (h->width == 0 || (h->width > SIFT_ATTR_MAXWIDTH && h->width != SIFT_ATTR_RAW))
-			corrupt(seg, "INCLUDE record of SB %u has a column of width %u.", dm->dir[i].sb, h->width);
+			corrupt(seg, "INCLUDE record of SB %u has a column of width %u.", docref(seg, dm, i).sb, h->width);
 		if (dm->arow[col] == NULL)
 			dm->arow[col] = MemoryContextAlloc(seg->mcxt, SIFT_SB_PAGES * sizeof(uint32));
 		for (int p = 0; p < SIFT_SB_PAGES; p++)
 		{
 			dm->arow[col][p] = 0;
-			if (dm->rows[p] == NULL)
+			if (dm->ix->rows[p] == NULL)
 				continue;
 			dm->arow[col][p] = off;
-			off += ATTR_ROW_BYTES(dm->rowlen[p], h->width);
+			off += ATTR_ROW_BYTES(dm->ix->rowlen[p], h->width);
 		}
 		if (off > a->len)
-			corrupt(seg, "INCLUDE record of SB %u has rows for %llu bytes, its length %u.", dm->dir[i].sb, ULL(off), a->len);
+			corrupt(seg, "INCLUDE record of SB %u has rows for %llu bytes, its length %u.", docref(seg, dm, i).sb, ULL(off), a->len);
 	}
 	dm->acur[col] = i;
 	return h;
@@ -726,8 +804,8 @@ sift_seg_attr_excludes(SiftSegment *seg, uint32 sb, const SiftAttrTest *tests, i
 	if (seg->fmt < SIFT_SEGFMT_ATTR)
 		return false;
 	dm = seg->docmap ? seg->docmap : docmap(seg);
-	i = sb_search(dm, sb);
-	if (i == dm->nsb || dm->dir[i].sb != sb)
+	i = sb_search(seg, dm, sb);
+	if (i == dm->nsb || docref(seg, dm, i).sb != sb)
 		return false;
 	for (int k = 0; k < n; k++)
 	{
@@ -761,8 +839,8 @@ sift_seg_block_attr(SiftSegment *seg, const SiftDocChunk *dc, int block, uint32 
 	{
 		int			page = block * SIFT_BLK_PAGES + pg;
 
-		out->row[pg] = !out->norows && (want >> pg & 1) && dm->rows[page] ? dm->arec[col] + dm->arow[col][page] : NULL;
-		out->nslots[pg] = dm->rowlen[page];
+		out->row[pg] = !out->norows && (want >> pg & 1) && dm->ix->rows[page] ? dm->arec[col] + dm->arow[col][page] : NULL;
+		out->nslots[pg] = dm->ix->rowlen[page];
 	}
 }
 

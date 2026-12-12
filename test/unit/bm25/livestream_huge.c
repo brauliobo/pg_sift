@@ -17,22 +17,8 @@
 #define NPOST		64
 #define REC_LEN		4096
 
-static SiftDocSBRef sbref;
-static DocMap dm = {.dir = &sbref,.nsb = 1};
 static uint8 rec[REC_LEN];
 static int	nsent;
-
-DocMap *
-docmap(SiftSegment *seg)
-{
-	return &dm;
-}
-
-int64
-sb_search(DocMap *m, uint32 sb)
-{
-	return 0;
-}
 
 uint64_t
 sift_grp_count(const sift_grp *g)
@@ -76,28 +62,27 @@ postings(void *arg, const SiftKey *keys, const uint8 *tf, const uint16 *dl, cons
 static const SiftSegSink sink = {.postings = postings};
 static Stream s;
 static StreamWork work;
+static SBDocs docs = {.bits = 8,.slots = {.start = {0, NPOST}}};
 static sift_grp g = {.pages = {1}};
 
 static void
 group(void *arg)
 {
 	stream_group_tf(&s, NULL, &g);
-	stream_slice_add(&s, &g, s.dc.sb[0], 0, 0, 0, (SiftPosReader *) rec);
+	stream_slice_add(&s, &g, &docs, 0, 0, 0, (SiftPosReader *) rec);
 }
 
 /* A stream whose one SB has NPOST docs on its first page, each of dl 1 */
 static void
 stream_init(void)
 {
-	static SBDocs e = {.dl_base = 1,.bits = 8,.start = {0, NPOST}};
-	static SBDocs *sb = &e;
 	static uint8 dl[NPOST];
 
 	for (int i = 0; i < NPOST; i++)
 		dl[i] = 1;
-	e.dl = dl;
+	docs.dl = dl;
 	work = (StreamWork) {.cxt = CurrentMemoryContext};
-	s = (Stream) {.sink = &sink, .field = -1, .dc = {.sb = &sb}, .w = &work};
+	s = (Stream) {.sink = &sink, .field = -1, .w = &work};
 	nsent = 0;
 }
 

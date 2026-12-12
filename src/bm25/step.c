@@ -664,13 +664,14 @@ merge_budget(void)
 }
 
 /*
- * The segments a merge of VACUUM takes, the smallest, to bring excess segments down to the target: all of them at once when one merge
- * reads that many (each doc rewritten once), else as many as leave every later merge full (a k-way merge tree with the fewest rewrites)
+ * Of the want segments a merge of VACUUM would bring down to one, the smallest it takes when it reads at most fanin: all of them when it
+ * can (each doc rewritten once), else the fewest that leave one full merge for the rest, else fanin. How many segments a merge reads
+ * follows their overlap, so no tree of later merges is planned.
  */
 static int
-vacuum_round(int excess, int fanin)
+vacuum_round(int want, int fanin)
 {
-	return excess + 1 <= fanin ? excess + 1 : (excess - 1) % (fanin - 1) + 2;
+	return want <= fanin ? want : Min(fanin, Max(2, want + 1 - fanin));
 }
 
 /* The policy's choice (smallest first) cut to the smallest segments whose bytes fit one merge; a merge of fewer than two is none */
@@ -698,16 +699,19 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	if (vacuum && n > 1)
 		n = Min(n, excess + 1);
 
-	/* Pairwise merges stay possible whatever the budget. */
+	/*
+	 * A pair always goes through, so a merge makes progress at any budget and past the rewrite limit: its two readers hold a fixed amount
+	 * whatever the segments. The readers' share and the limit only cap the inputs past the second.
+	 */
 	for (; k < Min(n, MAX_MERGE_FANIN) && sel->seg[k].bytes <= hard - total; k++)
 	{
 		total += sel->seg[k].bytes;
 		sift_seg_read_plan_add(&plan, &sel->seg[k]);
-		if (k >= 2 && (total > soft || !sift_seg_read_plan_fits(&plan, budget)))
+		if (k >= 2 && (!sift_seg_read_plan_fits(&plan, budget) || total > soft))
 			break;
 	}
 	if (vacuum && k > 1)
-		k = vacuum_round(excess, k);
+		k = vacuum_round(n, k);
 	sel->cut = k < n;
 	return k < Min(n, 2) ? 0 : k;
 }

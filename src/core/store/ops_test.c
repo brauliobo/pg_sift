@@ -542,7 +542,7 @@ sift_test_live2_clear(PG_FUNCTION_ARGS)
 	MAINT_LOCK(index, ShareLock);
 	l.gen = sift_store_new_gen(index);
 	wt = sift_wt_begin(index, SIFT_WRITE_SHARED);
-	sift_live2_write(wt, l.gen, nsb, nslots, NULL, 0, rows, false, &l.first, &l.npages);
+	sift_live2_write(wt, l.gen, nsb, nslots, sift_spool_begin(), rows, false, &l.first, &l.npages);
 	sift_wt_finish(wt);
 	sift_live_copy(&l, 0, sizeof(h), (uint8 *) &h);
 	bit = (h.tbl_off + (uint64) nslots * sizeof(uint32)) * 8 - 1;

@@ -87,3 +87,21 @@ sift_sw_write_spool(SiftStreamWriter *sw, SiftSpool *sp)
 	pfree(buf);
 	sift_spool_close(sp);
 }
+
+void
+sift_sw_write_spool32(SiftStreamWriter *sw, SiftSpool *sp)
+{
+	uint64		wide[256];
+	uint32		narrow[lengthof(wide)];
+
+	sift_spool_rewind(sp);
+	for (uint64 left = sift_spool_len(sp) / sizeof(uint64), k; left > 0; left -= k)
+	{
+		k = Min(left, lengthof(wide));
+		sift_spool_read(sp, wide, k * sizeof(uint64));
+		for (uint32 i = 0; i < k; i++)
+			narrow[i] = (uint32) wide[i];
+		sift_sw_write(sw, narrow, k * sizeof(uint32));
+	}
+	sift_spool_close(sp);
+}

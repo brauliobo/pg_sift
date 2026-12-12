@@ -123,8 +123,8 @@ typedef struct LegacyFields
 static uint64
 doc_rank(const SiftDocChunk *dc, const DocMap *dm, int page, int off)
 {
-	const uint64 *om = dm->om + dm->maskidx[page] * SIFT_OFFMASK_WORDS;
-	uint64		rank = dc->rank_base + dm->before[page];
+	const uint64 *om = dm->om + dm->ix->maskidx[page] * SIFT_OFFMASK_WORDS;
+	uint64		rank = dc->rank_base + dm->ix->before[page];
 
 	for (int w = 0; w < off / 64; w++)
 		rank += sift_pc64(om[w]);
@@ -158,7 +158,7 @@ legacy_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 						off = (int) (key & 0xFFFF) - 1;
 			uint16	   *dl;
 
-			if (dm->rows[page] == NULL || off < 0 || off >= dm->rowlen[page])
+			if (dm->ix->rows[page] == NULL || off < 0 || off >= dm->ix->rowlen[page])
 				corrupt(lf->seg, "A posting of SB %u is at offset %d of page %d, which has no doc there.", dc.sb, off + 1, page);
 			dl = &lf->dl[doc_rank(&dc, dm, page, off) * lf->nf + f];
 			*dl = Min(*dl + lf->tf[j], SIFT_MAX_DL);

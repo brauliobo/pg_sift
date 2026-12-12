@@ -219,7 +219,7 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 
 typedef struct FileBits
 {
-	BufFile *file;
+	SiftSpool *out;
 	uint64 acc;
 	int bits;
 	uint32 used;
@@ -236,7 +236,7 @@ file_bits(FileBits *w, uint32 value, int n)
 	{
 		if (w->used == sizeof(w->bytes))
 		{
-			BufFileWrite(w->file, w->bytes, w->used);
+			sift_spool_write(w->out, w->bytes, w->used);
 			w->flushed += w->used;
 			w->used = 0;
 		}
@@ -333,13 +333,13 @@ stream_gaps(BufFile *src, int k, FileBits *w, int kr, bool upper)
 }
 
 static uint64
-stream_block(BufFile *src, BufFile *dst, uint64 from, Size len, int k)
+stream_block(BufFile *src, SiftSpool *dst, uint64 from, Size len, int k)
 {
 	PositionBlock b = read_block(src, k);
 	uint64 bits = (uint64) k * b.width, gbits = 0;
 	int kr = 0;
 	uint8 header;
-	FileBits w = {.file = dst};
+	FileBits w = {.out = dst};
 
 	if (b.multi)
 	{
@@ -352,20 +352,20 @@ stream_block(BufFile *src, BufFile *dst, uint64 from, Size len, int k)
 	if ((bits + 7) / 8 > len)
 	{
 		SIFT_INVARIANT(BufFileSeek(src, 0, from, SEEK_SET) == 0, "sift: could not rewind the raw position block");
-		BufFileWrite(dst, &(uint8) {BLK_RAW}, 1);
+		sift_spool_write(dst, &(uint8) {BLK_RAW}, 1);
 		for (Size left = len; left > 0;)
 		{
 			int take = Min(left, sizeof(w.bytes));
 
 			CHECK_FOR_INTERRUPTS();
 			BufFileReadExact(src, w.bytes, take);
-			BufFileWrite(dst, w.bytes, take);
+			sift_spool_write(dst, w.bytes, take);
 			left -= take;
 		}
 		return len + 1;
 	}
 	header = b.width | (b.multi ? BLK_MULTI : 0);
-	BufFileWrite(dst, &header, 1);
+	sift_spool_write(dst, &header, 1);
 	if (b.multi)
 		file_bits(&w, b.multi, k);
 	for (int i = 0; i < k; i++)
@@ -391,13 +391,13 @@ stream_block(BufFile *src, BufFile *dst, uint64 from, Size len, int k)
 	}
 	if (w.bits)
 		file_bits(&w, 0, 8 - w.bits);
-	BufFileWrite(dst, w.bytes, w.used);
+	sift_spool_write(dst, w.bytes, w.used);
 	return 1 + w.flushed + w.used;
 }
 
 /* The block of the k records of len bytes at the start of src, appended to dst a page at a time; returns its bytes */
 Size
-sift_posblk_stream(BufFile *src, BufFile *dst, Size len, uint32 k)
+sift_posblk_stream(BufFile *src, SiftSpool *dst, Size len, uint32 k)
 {
 	SIFT_INVARIANT(BufFileSeek(src, 0, 0, SEEK_SET) == 0, "sift: could not rewind the raw position block");
 	return stream_block(src, dst, 0, len, k);

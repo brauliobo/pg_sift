@@ -80,7 +80,7 @@ write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *r
 		SiftSegment *segs[MAX_MERGE_FANIN];
 
 		for (int s = 0; s < rg->nsegs; s++)
-			segs[s] = sift_seg_open(index, &rg->seg[s], CurrentMemoryContext);
+			segs[s] = sift_seg_open_once(index, &rg->seg[s], CurrentMemoryContext);
 		sift_segs_write_range(segs, rg->nsegs, budget, lo, hi, rw);
 		for (int s = 0; s < rg->nsegs; s++)
 			sift_seg_close(segs[s]);

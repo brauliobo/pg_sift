@@ -13,22 +13,22 @@
 #include "core/spool.h"
 
 /*
- * The blob of a GROUPED term staged group by group (SiftPostingWriter.spool_min), so that the memory of a term does not
- * grow with its postings: the containers of the groups, their index and scores, the three parts of the tf stream and the
- * checkpoints and records of the positions are spools and temporary files, copied into the segment when the term ends.
- * Only the current group is held for encoding.
+ * The blob of a term staged group by group (SiftPostingWriter.spool_min), so that the memory of a term does not
+ * grow with its postings: its keys, the scores of its groups, the three parts of the tf stream and the checkpoints and records
+ * of the positions are spools, copied into the segment when the term ends; all but the keys and the records share one budget, which
+ * takes the share of the records in a term without positions. Only the current group and the current position block
+ * are held for encoding. A term is LIST or GROUPED as in memory (grouped_pays): its codec is encoded out of the keys when it ends.
  */
 typedef struct TermSpool
 {
-	SiftSpoolPool pool;			/* the share of the index and scores of the groups */
-	BufFile    *payload;
-	BufFile    *l1;
-	BufFile    *nib;
-	BufFile    *esc;
-	BufFile    *ckpt;
-	BufFile    *pos;
-	BufFile    *bmw;			/* Format 2.1: completed SiftBmw128 blocks */
-	uint64		npayload;
+	SiftSpoolPool pool;
+	SiftKeySpool keys;
+	SiftSpool  *l1;
+	SiftSpool  *nib;
+	SiftSpool  *esc;
+	SiftSpool  *ckpt;
+	SiftSpool  *pos;
+	SiftSpool  *bmw;			/* Format 2.1: completed SiftBmw128 blocks */
 	uint64		nstaged;		/* postings staged */
 	uint32		nnib;			/* L1 members and escape bytes of the groups staged */
 	uint32		nesc;
@@ -36,9 +36,6 @@ typedef struct TermSpool
 	uint8		pend_l1;		/* the partial last byte of the L1 bits and of the nibbles */
 	uint8		pend_nib;
 	uint32		ng;
-	SiftSpool  *key;			/* the codec index of the blob, ng entries (poff and base ng + 1 once complete) */
-	SiftSpool  *poff;
-	SiftSpool  *base;
 	SiftSpool  *gs;
 	SiftSpool  *rows;			/* the block bound rows of the groups that have one */
 	uint32		nrows;
@@ -62,7 +59,7 @@ struct SiftPostingWriter
 	uint32		grouped_min;	/* df from which the term is GROUPED */
 	uint64		expected;	/* live postings when the merge already knows the count */
 	uint32		spool_min;		/* GROUPED terms of this many postings or more are staged (0 = never) */
-	Size		pos_share;		/* the record bytes of a term in memory, and the share of its staging */
+	Size		pos_share;
 	int			ctype;			/* container choice of GROUPED terms (SIFT_CT_*) */
 	uint32		open_start;		/* first posting of the last group in keys (staging keeps it) */
 	TermSpool  *sp;				/* the staging of the current term, once it reached spool_min */
@@ -93,6 +90,8 @@ struct SiftPostingWriter
 	bool		field_length_unknown;
 };
 
+#define GROUPED_PAYS(gbytes, lbytes)	((gbytes) * 10 <= (lbytes) * 11)
+
 extern void postw_blob_too_big(bool fmt64);
 extern uint8 *postw_out_buf(SiftPostingWriter *w, Size len);
 extern void postw_pos_block_end(SiftPostingWriter *w, uint64 rank, uint32 n);
@@ -109,22 +108,11 @@ check_blob_size(const SiftPostingWriter *w, uint64 bytes)
 }
 
 static inline void
-ckpt_write_one(BufFile *f, uint64 v, bool fmt64)
+ckpt_write_one(SiftSpool *sp, uint64 v, bool fmt64)
 {
 	uint32		v32 = (uint32) v;
 
-	BufFileWrite(f, fmt64 ? (const void *) &v : (const void *) &v32, fmt64 ? sizeof(uint64) : sizeof(uint32));
-}
-
-/* The end of the group that starts at posting i, by bisection: the keys ascend, so do the group ids */
-static inline uint32
-group_end(const SiftPostingWriter *w, uint32 i, uint32 n)
-{
-	uint32		lo = i + 1,
-				hi = n;
-
-	SIFT_BISECT(uint32, mid, lo, hi, SIFT_GID(w->keys[mid]) == SIFT_GID(w->keys[i]));
-	return lo;
+	sift_spool_write(sp, fmt64 ? (const void *) &v : (const void *) &v32, fmt64 ? sizeof(uint64) : sizeof(uint32));
 }
 
 /*

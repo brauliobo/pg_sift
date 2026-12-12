@@ -55,16 +55,16 @@ walk_docs(Walk *w)
 		w->st->parts.docmap_presence += dm->reclen;
 		for (int p = 0; p < SIFT_SB_PAGES; p++)
 		{
-			const uint64 *om = dm->om + dm->maskidx[p] * SIFT_OFFMASK_WORDS;
-			BlockNumber blk = dm->dir[i].sb * SIFT_SB_PAGES + p;
-			const uint16 *row = dm->rows[p] ? dl_row(dm, p) : NULL;
+			const uint64 *om = dm->om + dm->ix->maskidx[p] * SIFT_OFFMASK_WORDS;
+			BlockNumber blk = dm->current.sb * SIFT_SB_PAGES + p;
+			const uint16 *row = dm->ix->rows[p] ? dl_row(dm, p) : NULL;
 
 			if (row)
 			{
-				w->st->parts.docmap_dl += SIFT_DL_ROW_BYTES(dm->dlcode, dm->rowlen[p]);
-				w->st->parts.docmap_presence -= SIFT_DL_ROW_BYTES(dm->dlcode, dm->rowlen[p]);
+				w->st->parts.docmap_dl += SIFT_DL_ROW_BYTES(dm->dlcode, dm->ix->rowlen[p]);
+				w->st->parts.docmap_presence -= SIFT_DL_ROW_BYTES(dm->dlcode, dm->ix->rowlen[p]);
 			}
-			for (int o = 0; row && o < dm->rowlen[p]; o++)
+			for (int o = 0; row && o < dm->ix->rowlen[p]; o++)
 			{
 				uint16		v = row[o];
 
@@ -139,7 +139,7 @@ verify_live2(Walk *w)
 	live2(seg)->rok = false;
 	for (int64 i = 0; i < dm->nsb; i++)
 	{
-		uint32		sb = dm->dir[i].sb,
+		uint32		sb = docref(seg, dm, i).sb,
 					idx = sb - seg->hdr->sb_lo;
 		const sift_grp *rows;
 		uint64		sbdead = 0;
@@ -154,11 +154,11 @@ verify_live2(Walk *w)
 		rowbytes += sizeof(SiftLive2RegionData) + (uint64) dm->np * rows->w;
 		for (int p = 0; p < SIFT_SB_PAGES; p++)
 		{
-			const uint64 *om = dm->om + dm->maskidx[p] * SIFT_OFFMASK_WORDS,
+			const uint64 *om = dm->om + dm->ix->maskidx[p] * SIFT_OFFMASK_WORDS,
 					   *live = (const uint64 *) (rows->off + (Size) k * rows->w);
 			const uint16 *dl;
 
-			if (!dm->rows[p])
+			if (!dm->ix->rows[p])
 				continue;
 			dl = dl_row(dm, p);
 			for (int wd = 0; wd < SIFT_OFFMASK_WORDS; wd++)
@@ -451,7 +451,7 @@ sift_seg_walk(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegSta
 	w.tids = palloc(SIFT_GRP_MAXTIDS * sizeof(sift_tid));
 	w.gtf = palloc(SIFT_GRP_MAXTIDS + SIFT_KERN_PAD);
 	w.gdl = palloc(SIFT_GRP_MAXTIDS * sizeof(uint16));
-	doccache_init(&w.dc, seg, CurrentMemoryContext, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2);
+	doccache_init(&w.dc, seg, CurrentMemoryContext, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 2, NULL);
 	st->dict_bytes = s[SIFT_SEC_DICT].len + s[SIFT_SEC_DICTIDX].len + seg->hdr->dictroot_n * sizeof(uint64) +
 		sift_dict_fst_bytes(seg->dict);
 	walk_docs(&w);
