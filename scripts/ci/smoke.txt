@@ -48,3 +48,5 @@ maint/merge_stream
 col/f2/scope_merge_lz4_excl
 agg/par/mem_admission
 col/f2/shrink_preflight
+col/conn/coexist
+col/scope/journal_edges
