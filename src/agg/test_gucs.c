@@ -10,7 +10,6 @@
 
 #include "agg/test_gucs.h"
 
-int			sift_search_chunk_sbs = 32;
 int			sift_agg_par_min_rows = 80000;
 
 #ifdef SIFT_TESTING
@@ -43,7 +42,6 @@ static const SiftTestBoolGuc agg_bool_gucs[] = {
 static const SiftTestIntGuc agg_int_gucs[] = {
 	{"sift.test_item_gate", "Testing: the participants of a parallel aggregate wait for the advisory lock of this number before each item (0 = none).", &test_item_gate},
 	{"sift.test_agg_par_min_rows", "Testing: rows below which an aggregate scan takes no workers (0 = the workers the settings allow, whatever they save).", &sift_agg_par_min_rows, 80000},
-	{"sift.test_search_chunk_sbs", "Testing: superblocks of a chunk of a search scan.", &sift_search_chunk_sbs, 32, 1, 1024},
 };
 
 void

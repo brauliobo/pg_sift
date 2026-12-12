@@ -129,46 +129,6 @@ NOTICE:  table "ct_b" does not exist, skipping
        | two_keys=same+topn 25
 (1 row)
 
-SET sift.test_search_chunk_sbs = 1;
-SELECT * FROM ct_stage('chunks of one superblock');
-          stage           |         results         
---------------------------+-------------------------
- chunks of one superblock | boolean=same+topn 10   +
-                          | col_or=same+topn 10    +
-                          | date_asc=same+topn 15  +
-                          | date_desc=same+topn 15 +
-                          | date_nf=same+topn 15   +
-                          | date_nl=same+topn 15   +
-                          | expr_out=same+topn 8   +
-                          | few=same+topn 31       +
-                          | filters=same+topn 12   +
-                          | float_all=same+topn 40 +
-                          | float_asc=same+topn 9  +
-                          | float_desc=same+topn 9 +
-                          | fuzzy=same+topn 10     +
-                          | id_desc=same+topn 6    +
-                          | in_or=same+topn 10     +
-                          | junk_key=same+topn 8   +
-                          | newest=same+topn 10    +
-                          | no_filter=same+topn 10 +
-                          | no_search=same+topn 10 +
-                          | none=same+topn 0       +
-                          | num_asc=same+topn 20   +
-                          | num_desc=same+topn 20  +
-                          | num_nan=same+topn 30   +
-                          | offset=same+topn 5     +
-                          | oldest=same+topn 7     +
-                          | phrase=same+topn 10    +
-                          | prefix=same+topn 10    +
-                          | seq_asc=same+topn 10   +
-                          | seq_desc=same+topn 10  +
-                          | seq_plain=same+topn 10 +
-                          | text_key=same+topn 10  +
-                          | three_keys=same+topn 25+
-                          | two_keys=same+topn 25
-(1 row)
-
-RESET sift.test_search_chunk_sbs;
 SELECT ct_check('SELECT id, ts FROM ct WHERE memo @@> $1 ORDER BY ts DESC, id LIMIT 10', 'cable wire') AS param;
     param     
 --------------

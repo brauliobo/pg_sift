@@ -6,9 +6,6 @@
 
 #include "postgres.h"
 
-/* Superblocks whose matches a search scan holds at a time (a page of matches takes 64 bytes) */
-extern PGDLLIMPORT int sift_search_chunk_sbs;
-
 /* Rows below which an aggregate scan takes no workers; 0 asks for them whatever they save (sift.test_agg_par_min_rows) */
 extern PGDLLIMPORT int sift_agg_par_min_rows;
 

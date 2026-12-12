@@ -60,7 +60,6 @@ static const SiftTestBoolGuc col_bool_gucs[] = {
 	{"sift.test_col_parallel_always", "Testing: a parallel sift_col build with key_cut launches its workers whatever its merge costs (off: only when the merge is made in slices).", &sift_test_col_parallel_always, true},
 	{"sift.test_col_build_runs_overlap", "Testing: a sift_col build with key_cut writes the runs of the table's order, which overlap in the key, to leave a rewrite to do.", &sift_test_col_build_runs_overlap},
 	{"sift.test_col_no_present", "Testing: a sift_col build writes no presence leaf for the jsonb documents (the layout of an index made before 4.2).", &sift_test_col_no_present},
-	{"sift.test_col_rollup_on_demand", "Testing: a scan that reads units for lack of their rollups asks the worker to rebuild them.", &sift_col_rollup_on_demand, true},
 	{"sift.test_col_wbuf_ref", "Testing: a row goes to the write buffer as a reference to its heap tuple, not as its values.", &sift_col_wbuf_ref, true},
 	{"sift.test_col_wbuf_key_range", "Testing: the pages of the write buffers of an integer key_cut index hold the range of their keys.", &sift_col_wbuf_key_range, true},
 	{"sift.test_col_auto_connect", "Testing: CREATE INDEX connects an index to the sift_col indexes its foreign keys reference.", &sift_col_auto_connect, true},

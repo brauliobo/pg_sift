@@ -52,8 +52,6 @@ CREATE FUNCTION kt_units(q text, OUT units int, OUT pre int, OUT scanned int) LA
 DECLARE l text;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
-	-- a counted statement asks for no rollup: a worker that replaced a segment under it would make the statement read every unit (agg_preagg_elem)
-	PERFORM set_config('sift.test_col_rollup_on_demand', 'off', true);
 	PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
 		IF l ~ '^\s*Granules: ' THEN

@@ -146,11 +146,6 @@ extern PGDLLIMPORT int64 sift_col_dead_segments;
 /* The addresses of dead rows the probes of compact order blocks listed (tests) */
 extern PGDLLIMPORT int64 sift_col_probe_dead;
 
-/*
- * The on-demand refresh of the rollups (col/f1/rollup.c): a scan asks for the segment gen of index to be rewritten with the rollups the index writes now.
- * Writes no page; false when the request was not taken (switched off, a standby). The GUC sift.col_rollup_on_demand.
- */
-extern bool sift_col_rollup_on_demand;
 extern bool sift_cluster_advice;
 /* A NOTICE for each cap of the options (cube(...) groups per unit, key_columns) that leaves 10% of the units or more without a histogram or the keys of a leaf; after a build and a refresh */
 /* What the build says about an index, in one NOTICE (col/f1/build/choices.c): the kinds of rows it derives, as bits */

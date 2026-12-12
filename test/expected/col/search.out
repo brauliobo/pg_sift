@@ -107,39 +107,6 @@ SELECT * FROM cs_stage('build');
        | wildcard=same+search 5
 (1 row)
 
-SET sift.test_search_chunk_sbs = 1;
-SELECT * FROM cs_stage('chunks of one superblock');
-          stage           |         results         
---------------------------+-------------------------
- chunks of one superblock | and=same+search 5      +
-                          | boost=same+search 5    +
-                          | col_or=same+search 1   +
-                          | expr_key=same+search 14+
-                          | filters=same+search 40 +
-                          | float_sum=same+search 5+
-                          | fuzzy=same+search 5    +
-                          | generic=same+search 5  +
-                          | global=same+search 1   +
-                          | having=same+search 40  +
-                          | idx_func=same+search 5 +
-                          | in_or=same 1           +
-                          | none=same+search 0     +
-                          | none_all=same+search 1 +
-                          | not=same+search 5      +
-                          | not_match=same 1       +
-                          | notphrase=same+search 5+
-                          | null=same 1            +
-                          | nulls=same+search 2    +
-                          | or=same+search 40      +
-                          | phrase=same+search 5   +
-                          | prefix=same+search 5   +
-                          | regex=same+search 5    +
-                          | term=same+search 5     +
-                          | two=same+search 1      +
-                          | wildcard=same+search 5
-(1 row)
-
-RESET sift.test_search_chunk_sbs;
 SELECT cs_check('SELECT status, count(*) AS n FROM cs WHERE memo @@> $1 GROUP BY status ORDER BY status', 'cable wire') AS param;
      param     
 ---------------

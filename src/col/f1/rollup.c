@@ -47,7 +47,6 @@
 #define ROLLUP_DONE			256		/* refreshed segments remembered */
 #define ROLLUP_WORKERS		8		/* databases with a worker running */
 
-bool		sift_col_rollup_on_demand = true;
 #ifdef SIFT_TESTING
 int			sift_test_col_rollup_panic = 0;
 int			sift_test_col_refresh_sleep_ms = 0;
