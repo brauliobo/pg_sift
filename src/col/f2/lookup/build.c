@@ -101,13 +101,14 @@ prepare_view(Relation index, const SiftListLookupSource *binding)
 	cx = sift_mem_allocset_create(parent, "sift derived list snapshot");
 	old = MemoryContextSwitchTo(cx);
 	source = binding != NULL ? *binding : sift_list_lookup_source(index);
-	if (sift_list_lookup_resolve(&source, &r, false, NULL))
+	view.status = sift_list_lookup_resolve(&source, &r, false, NULL);
+	if (view.status == SIFT_LOOKUP_OK)
 	{
 		view = sift_derived_cache_prepare_view(&r, parent);
 		if (view.snapshot && r.where)
 			view.where = MemoryContextStrdup(parent, r.where);
 	}
-	sift_list_lookup_resolved_close(&r, view.snapshot ? NoLock : AccessShareLock);
+	sift_list_lookup_resolved_close(&r, view.probe ? NoLock : AccessShareLock);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	if (view.snapshot)
@@ -147,23 +148,51 @@ sift_derived_list_prepare(Relation index)
 	return prepare_view(index, NULL);
 }
 
+static const char *
+lookup_stage(SiftLookupStatus status)
+{
+	switch (status)
+	{
+		case SIFT_LOOKUP_BUSY:
+			return "lock acquisition";
+		case SIFT_LOOKUP_BIND:
+			return "relation and column resolution";
+		case SIFT_LOOKUP_PREDICATE:
+			return "predicate preparation";
+		case SIFT_LOOKUP_JOURNAL:
+			return "journal validation";
+		case SIFT_LOOKUP_SNAPSHOT:
+			return "snapshot acquisition";
+		case SIFT_LOOKUP_PROBE:
+			return "probe planning";
+		case SIFT_LOOKUP_CACHE:
+			return "cache initialization";
+		case SIFT_LOOKUP_OK:
+			pg_unreachable();
+	}
+	pg_unreachable();
+}
+
 static void
-lookup_unavailable(Relation index)
+lookup_unavailable(const SiftListLookupSource *source, SiftLookupStatus status)
 {
 	ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-					errmsg("could not open the list_lookup cache for index \"%s\"", RelationGetRelationName(index)),
+					errmsg("could not open the list_lookup cache for index \"%s\"", RelationGetRelationName(source->index)),
+					errdetail("Failed at %s for relations \"%s\" and \"%s\".", lookup_stage(status),
+							  source->decl->relation[0], source->decl->relation[1]),
 					errhint("Check the lookup tables and their key journals. A large lookup table needs a matching btree index.")));
 }
 
 SiftDerivedListBuildView
-sift_derived_list_prepare_on(const SiftListLookupSource *source)
+sift_derived_list_prepare_on(const SiftListLookupSource *source, bool defer_busy)
 {
 	SiftDerivedListBuildView view = prepare_view(source->index, source);
 
-	if (view.snapshot == NULL || view.probe == NULL)
+	if (view.status != SIFT_LOOKUP_OK)
 	{
 		sift_derived_list_view_end(&view);
-		lookup_unavailable(source->index);
+		if (!defer_busy || view.status != SIFT_LOOKUP_BUSY)
+			lookup_unavailable(source, view.status);
 	}
 	return view;
 }
@@ -277,7 +306,7 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 	MemoryContext old;
 
 	if (b == NULL)
-		lookup_unavailable(source->index);
+		lookup_unavailable(source, SIFT_LOOKUP_CACHE);
 	old = MemoryContextSwitchTo(b->cx);
 	definition.ncols += b->h.n_out;
 	b->explicit_plan = true;

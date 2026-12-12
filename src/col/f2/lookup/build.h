@@ -14,11 +14,13 @@ typedef struct SiftDerivedLookupProbe SiftDerivedLookupProbe;
 typedef struct SiftDerivedListStamps
 {
 	Oid			journal[2];
+	Oid			entity;
 	SiftConnStamp stamp[2];
 } SiftDerivedListStamps;
 
 typedef struct SiftDerivedListBuildView
 {
+	SiftLookupStatus status;
 	Snapshot	snapshot;
 	SiftDerivedListStamps stamps;
 	const SiftDerivedLookupProbe *probe;
@@ -47,7 +49,7 @@ extern bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftC
 extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len);
 extern void sift_derived_list_abort(SiftDerivedListBuild *b);
 
-extern SiftDerivedListBuildView sift_derived_list_prepare_on(const SiftListLookupSource *source);
+extern SiftDerivedListBuildView sift_derived_list_prepare_on(const SiftListLookupSource *source, bool defer_busy);
 
 #ifdef SIFT_TESTING
 extern int sift_test_derived_entity_batches;

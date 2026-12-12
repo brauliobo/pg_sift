@@ -280,60 +280,64 @@ entity_pk_i64(Oid type, Datum value)
 	return type == INT8OID ? DatumGetInt64(value) : type == INT4OID ? DatumGetInt32(value) : DatumGetInt16(value);
 }
 
+static RegProcedure
+entity_eq(Oid type)
+{
+	return type == INT8OID ? F_INT8EQ : type == INT4OID ? F_INT4EQ : F_INT2EQ;
+}
+
 static bool
-entity_btree_ok(SiftDerivedListCache *c, Relation idx)
+entity_btree_ok(const SiftListLookupResolved *r, Snapshot snap, Relation idx, Oid type)
 {
 	Oid			op;
-	RegProcedure eq = c->entity_pk_type == INT8OID ? F_INT8EQ : c->entity_pk_type == INT4OID ? F_INT4EQ : F_INT2EQ;
+	RegProcedure eq = entity_eq(type);
 
-	if (!sift_derived_btree_usable(idx, c->snap) ||
-		idx->rd_index->indkey.values[0] != c->r.entity_pk || sift_derived_has_index_predicate(idx))
+	if (!sift_derived_btree_usable(idx, snap) ||
+		idx->rd_index->indkey.values[0] != r->entity_pk || sift_derived_has_index_predicate(idx))
 		return false;
-	op = get_opfamily_member(idx->rd_opfamily[0], c->entity_pk_type, c->entity_pk_type, BTEqualStrategyNumber);
+	op = get_opfamily_member(idx->rd_opfamily[0], type, type, BTEqualStrategyNumber);
 	if (!OidIsValid(op) || get_opcode(op) != eq)
 		return false;
-	c->entity_pk_eq = eq;
 	return true;
 }
 
 static bool
-entity_open_index(SiftDerivedListCache *c)
+entity_open_index(const SiftListLookupResolved *r, Snapshot snap, Relation *result)
 {
 	Relation	idx;
 	List	   *oids;
 	bool		blocked = false;
 
-	c->entity_pk_type = getBaseType(get_atttype(RelationGetRelid(c->r.heap[0]), c->r.entity_pk));
-	get_typlenbyvalalign(c->entity_pk_type, &c->entity_pk_typlen, &c->entity_pk_byval, &c->entity_pk_align);
-	if (!sift_list_lookup_open_index(c->r.unique, false, &idx))
+	Oid type = getBaseType(get_atttype(RelationGetRelid(r->heap[0]), r->entity_pk));
+	if (!sift_list_lookup_open_index(r->unique, false, &idx))
 		return false;
-	if (entity_btree_ok(c, idx))
+	if (entity_btree_ok(r, snap, idx, type))
 	{
-		c->entity_idx = idx;
+		*result = idx;
 		return true;
 	}
 	if (idx)
 		index_close(idx, AccessShareLock);
-	oids = RelationGetIndexList(c->r.heap[0]);
+	oids = RelationGetIndexList(r->heap[0]);
 	foreach_oid(oid, oids)
 	{
-		if (oid == c->r.unique)
+		if (oid == r->unique)
 			continue;
 		if (!sift_list_lookup_open_index(oid, false, &idx))
 		{
 			blocked = true;
 			continue;
 		}
-		if (entity_btree_ok(c, idx))
+		if (entity_btree_ok(r, snap, idx, type))
 		{
-			c->entity_idx = idx;
+			*result = idx;
 			break;
 		}
 		if (idx)
 			index_close(idx, AccessShareLock);
 	}
 	list_free(oids);
-	return c->entity_idx || !blocked;
+	return *result || !blocked;
 }
 
 static bool
@@ -601,7 +605,7 @@ derived_header(const SiftListLookupResolved *r, const SiftDerivedListBuildView *
 SiftDerivedListBuildView
 sift_derived_cache_prepare_view(const SiftListLookupResolved *r, MemoryContext cx)
 {
-	SiftDerivedListBuildView view = {0};
+	SiftDerivedListBuildView view = {.status = SIFT_LOOKUP_SNAPSHOT};
 	Snapshot	snap;
 	SiftConnWhy why;
 
@@ -612,6 +616,7 @@ sift_derived_cache_prepare_view(const SiftListLookupResolved *r, MemoryContext c
 		return view;
 	if (!IsParallelWorker())
 		sift_f2_journal_flush();
+	view.status = SIFT_LOOKUP_JOURNAL;
 	why = take_stamps(r, snap, false, view.stamps.stamp);
 	if (why == SIFT_CONN_TRIMMED)
 	{
@@ -622,11 +627,24 @@ sift_derived_cache_prepare_view(const SiftListLookupResolved *r, MemoryContext c
 	}
 	if (why == SIFT_CONN_OK)
 	{
+		Relation	entity = NULL;
+
+		if (!entity_open_index(r, snap, &entity))
+		{
+			view.status = SIFT_LOOKUP_BUSY;
+			return view;
+		}
+		view.status = SIFT_LOOKUP_OK;
 		view.snapshot = RegisterSnapshot(snap);
 		view.owns_snapshot = true;
 		view.header = derived_header(r, &view);
 		/* Predicate normalization needs a subtransaction, which workers cannot start. */
-		view.probe = sift_derived_lookup_plan(r, snap, cx, &view.probe_bytes);
+		view.probe = sift_derived_lookup_plan(r, snap, cx, &view.probe_bytes, &view.status);
+		if (entity)
+		{
+			view.stamps.entity = RelationGetRelid(entity);
+			index_close(entity, view.probe ? NoLock : AccessShareLock);
+		}
 		for (int i = 0; i < 2; i++)
 			view.stamps.journal[i] = RelationGetRelid(r->journal[i]);
 	}
@@ -700,14 +718,14 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 	r = &c->r;
 	stored.ncols = ncols;
 	binding.schema = &stored;
-	if (!sift_list_lookup_resolve(&binding, r, false, view ? view->stamps.journal : NULL))
+	if (sift_list_lookup_resolve(&binding, r, false, view ? view->stamps.journal : NULL) != SIFT_LOOKUP_OK)
 		goto fail;
 	if (snap)
 	{
 		if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable() || !sift_derived_qual_direct(r->qual))
 			goto fail;
 		local.snapshot = c->snap = RegisterSnapshot(snap);
-		local.probe = sift_derived_lookup_plan(r, snap, cx, &local.probe_bytes);
+		local.probe = sift_derived_lookup_plan(r, snap, cx, &local.probe_bytes, &local.status);
 		view = &local;
 	}
 	else if (view)
@@ -721,8 +739,16 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 			goto fail;
 	}
 	c->h = derived_header(r, view);
-	if (!entity_open_index(c))
-		goto fail;
+	c->entity_pk_type = getBaseType(get_atttype(RelationGetRelid(r->heap[0]), r->entity_pk));
+	get_typlenbyvalalign(c->entity_pk_type, &c->entity_pk_typlen, &c->entity_pk_byval, &c->entity_pk_align);
+	c->entity_pk_eq = entity_eq(c->entity_pk_type);
+	if (snap)
+	{
+		if (!entity_open_index(r, snap, &c->entity_idx))
+			goto fail;
+	}
+	else if (OidIsValid(view->stamps.entity))
+		c->entity_idx = index_open(sift_rel_must_exist(view->stamps.entity), AccessShareLock);
 	if (view->probe == NULL)
 		goto fail;
 	sift_derived_lookup_open_probe(c, view->probe);

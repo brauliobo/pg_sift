@@ -171,7 +171,7 @@ compressed_parts(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, 
 	return parts;
 }
 
-static bool
+static SiftMaintStep
 build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap, bool building)
 {
@@ -187,7 +187,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (spec == NULL)
 	{
 		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
-		return false;
+		return SIFT_MSTEP_DONE;
 	}
 	build->previous = previous;
 	if (ops->kind == SIFT_AM_PREAGG)
@@ -198,7 +198,9 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		{
 			SiftDerivedListBuildView *view = palloc_object(SiftDerivedListBuildView);
 
-			*view = sift_derived_list_prepare_on(&preagg->lookup);
+			*view = sift_derived_list_prepare_on(&preagg->lookup, info == NULL);
+			if (view->status == SIFT_LOOKUP_BUSY)
+				return SIFT_MSTEP_BUSY;
 			view->cx = build->guard.cx;
 			build->lookup_view = view;
 		}
@@ -280,7 +282,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (info != NULL)
 		sift_f2_build_set_derived_parts(n, build->guard.nparts);
 #endif
-	return more;
+	return more ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
 }
 
 static bool
@@ -333,14 +335,14 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 }
 
 bool
-sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, bool *more)
+sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 
 	if (populate && sift_vacuum_snapshot_blocked())
 	{
-		if (more != NULL)
-			*more = true;
+		if (step != NULL)
+			*step = SIFT_MSTEP_MORE;
 		return false;
 	}
 	SiftColMetaPageData meta = sift_col_meta_read(index);
@@ -389,24 +391,27 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		{
 			const SiftDerivedLedger *old = same ? &previous : NULL;
 			const bool building = previous.header.derived_state == SIFT_DERIVED_BUILDING;
-			const uint64 cap = more == NULL ? UINT64_MAX :
+			const uint64 cap = step == NULL ? UINT64_MAX :
 				building && ops->build == NULL ? build->budget : Min(sift_vacuum_rewrite_cap(), build->budget);
 
 			if (ops->kind == SIFT_AM_SCOPE && sift_maint_step_active())
 				build->publication_cost = sift_derived_ledger_write_cost(index, &previous);
-			if (plan != NULL && ops->build != NULL && ops->build(heap, index, base, old, plan, build, info, cap))
+			SiftMaintStep parts = plan != NULL && ops->build == NULL ?
+				build_parts(heap, index, base, old, plan, build, info, cap, building) : SIFT_MSTEP_DONE;
+
+			if (parts == SIFT_MSTEP_BUSY || (plan != NULL && ops->build != NULL && ops->build(heap, index, base, old, plan, build, info, cap)))
 			{
-				Assert(more != NULL);
-				*more = true;
+				Assert(step != NULL);
+				*step = parts == SIFT_MSTEP_BUSY ? SIFT_MSTEP_BUSY : SIFT_MSTEP_MORE;
 				sift_uncommitted_guard_disarm(&build->guard);
 			}
 			else
 			{
 				bool		records_same;
 
-				if (plan != NULL && ops->build == NULL && build_parts(heap, index, base, old, plan, build, info, cap, building))
+				if (parts == SIFT_MSTEP_MORE)
 				{
-					*more = true;
+					*step = SIFT_MSTEP_MORE;
 					header->synced_base_manifest_version = 0;
 					if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
 						header->derived_state = SIFT_DERIVED_BUILDING;
@@ -419,7 +424,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 				if (changed && build->publication_cost > 0 && !build->publication_admitted &&
 					!sift_maint_step_can_write_est(sift_f2_step_budget(), build->publication_cost, true))
 				{
-					*more = true;
+					*step = SIFT_MSTEP_MORE;
 					changed = false;
 				}
 				if (changed)
@@ -697,7 +702,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 	SiftDerivedBase base;
 	TimestampTz start = GetCurrentTimestamp();
 	bool        changed;
-	bool        more = false;
+	SiftMaintStep step = SIFT_MSTEP_DONE;
 
 	if (!OidIsValid(heapoid))
 		return SIFT_MSTEP_GONE;
@@ -735,14 +740,14 @@ derived_step(Oid indexoid, MaintainResult *res)
 	base = sift_derived_bind(heap, index);
 	if (!sift_index_quarantined(index))
 	{
-		changed = sift_derived_refresh(heap, index, &base, true, NULL, &more);
+		changed = sift_derived_refresh(heap, index, &base, true, NULL, &step);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
 		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am)
 			sift_f2s_bridge_prune(base.rel);
 		if (changed && !spent)
 			(void) sift_fsm_tail_shrink(index, false);
-		if (changed || (!(more && spent) && sift_col_meta_read(index).failures_consec > 0))
+		if (changed || (step != SIFT_MSTEP_BUSY && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
 	if (res != NULL)
@@ -750,7 +755,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 	index_close(index, ShareUpdateExclusiveLock);
 	sift_derived_base_close(&base, heap);
 	table_close(heap, AccessShareLock);
-	return more ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+	return step;
 }
 
 SiftMaintStep

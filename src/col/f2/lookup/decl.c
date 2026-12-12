@@ -489,7 +489,7 @@ sift_list_lookup_open_index(Oid oid, bool ddl, Relation *index)
 }
 
 static Relation
-find_journal(Relation heap, bool ddl)
+find_journal(Relation heap, bool ddl, SiftLookupStatus *status)
 {
 	const Oid heap_oid = RelationGetRelid(heap);
 	List	   *oids = RelationGetIndexList(heap);
@@ -501,7 +501,10 @@ find_journal(Relation heap, bool ddl)
 		Relation	j;
 
 		if (!sift_list_lookup_open_index(oid, ddl, &j))
+		{
+			*status = SIFT_LOOKUP_BUSY;
 			break;
+		}
 		if (!j)
 			continue;
 		if (journal_index(j, heap_oid) && !sift_index_quarantined(j))
@@ -618,7 +621,7 @@ sift_list_lookup_resolved_close(SiftListLookupResolved *r, LOCKMODE lock)
 }
 
 static Relation
-open_heap(Oid fact, const char *schema, const char *name, bool ddl)
+open_heap(Oid fact, const char *schema, const char *name, bool ddl, SiftLookupStatus *status)
 {
 	Oid			oid;
 
@@ -627,8 +630,13 @@ open_heap(Oid fact, const char *schema, const char *name, bool ddl)
 	else
 	{
 		oid = sift_conn_relation_oid(fact, schema, name, NoLock, true);
-		if (!OidIsValid(oid) || !ConditionalLockRelationOid(oid, AccessShareLock))
+		if (!OidIsValid(oid))
 			return NULL;
+		if (!ConditionalLockRelationOid(oid, AccessShareLock))
+		{
+			*status = SIFT_LOOKUP_BUSY;
+			return NULL;
+		}
 		if (sift_conn_relation_oid(fact, schema, name, NoLock, true) != oid)
 		{
 			UnlockRelationOid(oid, AccessShareLock);
@@ -638,7 +646,7 @@ open_heap(Oid fact, const char *schema, const char *name, bool ddl)
 	return relation_open(sift_rel_must_exist(oid), NoLock);
 }
 
-bool
+SiftLookupStatus
 sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResolved *r, bool ddl, const Oid *journals)
 {
 	Relation	index = source->index;
@@ -669,55 +677,56 @@ sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResol
 	for (int i = 0; i < 2; i++)
 	{
 		Oid			oid;
+		SiftLookupStatus status = SIFT_LOOKUP_BIND;
 
-		r->heap[i] = open_heap(index->rd_index->indrelid, d->schema[i], d->relation[i], ddl);
+		r->heap[i] = open_heap(index->rd_index->indrelid, d->schema[i], d->relation[i], ddl, &status);
 		if (!r->heap[i])
-			return false;
+			return status;
 		oid = RelationGetRelid(r->heap[i]);
 		if (oid == index->rd_index->indrelid)
 		{
 			if (ddl)
 				ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup relations must differ from the indexed table")));
-			return false;
+			return SIFT_LOOKUP_BIND;
 		}
 		if (pg_class_aclcheck(oid, index->rd_rel->relowner, ACL_SELECT) != ACLCHECK_OK)
 		{
 			if (!ddl)
-				return false;
+				return SIFT_LOOKUP_BIND;
 			aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_TABLE, d->relation[i]);
 		}
 		if (r->heap[i]->rd_rel->relkind != RELKIND_RELATION || r->heap[i]->rd_rel->relam != HEAP_TABLE_AM_OID)
 		{
 			if (ddl)
 				ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("list_lookup: %s must be a heap table", d->relation[i])));
-			return false;
+			return SIFT_LOOKUP_BIND;
 		}
 	}
 	r->entity_pk = column(r->heap[0], d->entity_pk, true, ddl);
 	r->entity_attr = column(r->heap[0], d->entity_attr, false, ddl);
 	r->lk_attr = column(r->heap[1], d->lk_attr, false, ddl);
 	if (!r->entity_pk || !r->entity_attr || !r->lk_attr)
-		return false;
+		return SIFT_LOOKUP_BIND;
 	r->unique = sift_col_row_key_unique(r->heap[0], r->entity_pk);
 	if (!OidIsValid(r->unique))
 	{
 		if (ddl)
 			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup entity key must be unique")));
-		return false;
+		return SIFT_LOOKUP_BIND;
 	}
 	for (int i = 0; i < 2; i++)
 	{
 		if (d->key[i] && !(r->key[i] = column(r->heap[1], d->key[i], false, ddl)))
-			return false;
+			return SIFT_LOOKUP_BIND;
 		if (d->out[i] && !(r->out[i] = column(r->heap[1], d->out[i], false, ddl)))
-			return false;
+			return SIFT_LOOKUP_BIND;
 	}
 	if (ddl)
 		r->qual = owner_predicate(index, r->heap[1], d->where, &r->where_columns);
 	else
 	{
 		if (!sift_list_lookup_predicate(index, r->heap[1], d->where, &r->qual))
-			return false;
+			return SIFT_LOOKUP_PREDICATE;
 		where_value_atts_walker((Node *) r->qual, &r->where_value_atts);
 	}
 	r->where = d->where;
@@ -727,29 +736,30 @@ sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResol
 	{
 		const int i = first ^ j;
 		Relation	journal;
+		SiftLookupStatus status = SIFT_LOOKUP_JOURNAL;
 
 		if (journals)
 		{
 			if (!sift_list_lookup_open_index(journals[i], ddl, &journal))
-				return false;
+				return SIFT_LOOKUP_BUSY;
 		}
 		else
-			journal = find_journal(r->heap[i], ddl);
+			journal = find_journal(r->heap[i], ddl, &status);
 		if (!journal)
 		{
 			if (!ddl)
-				return false;
+				return status;
 			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("list_lookup: %s has no Format 2 key journal", d->relation[i]),
 							errhint("Create a non-partial sift_col index with track_changes on an integer primary key.")));
 		}
 		r->journal[i] = journal;
 	}
-	return true;
+	return SIFT_LOOKUP_OK;
 
 bad_leaf:
 	if (ddl)
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("list_lookup: invalid foreign key, list, element key or bypass leaf")));
-	return false;
+	return SIFT_LOOKUP_BIND;
 }
 
 Node *
@@ -867,7 +877,7 @@ sift_list_lookup_ddl(const SiftListLookupSource *source)
 {
 	SiftListLookupResolved r = {0};
 
-	if (source->decl != NULL && sift_list_lookup_resolve(source, &r, true, NULL))
+	if (source->decl != NULL && sift_list_lookup_resolve(source, &r, true, NULL) == SIFT_LOOKUP_OK)
 	{
 		clear_lookup_columns(source->index, NULL);
 		depend_on_lookup(source->index, &r);

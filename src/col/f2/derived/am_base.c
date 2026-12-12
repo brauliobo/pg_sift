@@ -118,7 +118,7 @@ derived_validate_spec(Relation heap, Relation index, const SiftDerivedBase *base
 
 		if (preagg->lookup.decl != NULL)
 		{
-			SiftDerivedListBuildView view = sift_derived_list_prepare_on(&preagg->lookup);
+			SiftDerivedListBuildView view = sift_derived_list_prepare_on(&preagg->lookup, false);
 
 			sift_derived_list_view_end(&view);
 		}

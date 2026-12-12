@@ -641,6 +641,7 @@ CREATE INDEX facts_items_unusable ON facts USING sift_preagg (entity_id)
 WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = :'facts_lookup');
 ERROR:  could not open the list_lookup cache for index "facts_items_unusable"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 \set SHOW_CONTEXT errors
 SELECT to_regclass('facts_items_unusable') IS NULL AS unusable_lookup_rejected;
@@ -660,11 +661,13 @@ CREATE INDEX new_facts_lookup ON new_facts USING sift_preagg (entity_id)
 WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = :'facts_lookup');
 ERROR:  could not open the list_lookup cache for index "new_facts_lookup"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 CREATE INDEX CONCURRENTLY new_facts_concurrent ON new_facts USING sift_preagg (entity_id)
 WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = :'facts_lookup');
 ERROR:  could not open the list_lookup cache for index "new_facts_concurrent"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 \set SHOW_CONTEXT errors
 SELECT to_regclass('new_facts_lookup') IS NULL AS empty_lookup_rejected;
@@ -689,6 +692,7 @@ CREATE INDEX new_facts_l0_lookup ON new_facts USING sift_preagg (entity_id)
 WITH (unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = :'facts_lookup');
 ERROR:  could not open the list_lookup cache for index "new_facts_l0_lookup"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 \set SHOW_CONTEXT errors
 SELECT to_regclass('new_facts_l0_lookup') IS NULL AS l0_lookup_rejected;
@@ -711,36 +715,42 @@ WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(
       granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
         where lower(state || '''') = ''open''')
 ERROR:  could not open the list_lookup cache for index "empty_facts_items_async"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 CREATE INDEX CONCURRENTLY empty_facts_items_async_cic ON empty_facts USING sift_preagg (entity_id)
 WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
         where lower(state || '''') = ''open''')
 ERROR:  could not open the list_lookup cache for index "empty_facts_items_async_cic"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 CREATE INDEX facts_items_async ON facts USING sift_preagg (entity_id)
 WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
         where lower(state || '''') = ''open''')
 ERROR:  could not open the list_lookup cache for index "facts_items_async"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 CREATE INDEX CONCURRENTLY facts_items_async_cic ON facts USING sift_preagg (entity_id)
 WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
         where lower(state || '''') = ''open''')
 ERROR:  could not open the list_lookup cache for index "facts_items_async_cic"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 CREATE INDEX new_facts_items_async ON new_facts USING sift_preagg (entity_id)
 WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
         where lower(state || '''') = ''open''')
 ERROR:  could not open the list_lookup cache for index "new_facts_items_async"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 CREATE INDEX CONCURRENTLY new_facts_items_async_cic ON new_facts USING sift_preagg (entity_id)
 WITH (populate = 'async', unnest = 'doc.items', dims = 'label', measures = 'avg(score), per_fact',
       granularity = 'granule', list_lookup = 'entity_id -> orders(entity_id, kind) | items(kind, raw_key=key) -> (label)
         where lower(state || '''') = ''open''')
 ERROR:  could not open the list_lookup cache for index "new_facts_items_async_cic"
+DETAIL:  Failed at probe planning for relations "orders" and "items".
 HINT:  Check the lookup tables and their key journals. A large lookup table needs a matching btree index.
 \set SHOW_CONTEXT errors
 SELECT to_regclass('facts_items_async') IS NULL

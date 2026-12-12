@@ -6,10 +6,13 @@ plan 8
 node_init pa 0 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = on
+sift.max_maint_workers = 2
+sift.maintenance_naptime = 200
 statement_timeout = '30s'"
 node_start pa || bail "start failed"
 sql pa <<'SQL' >/dev/null || bail "setup failed"
 CREATE EXTENSION pg_sift;
+CREATE EXTENSION pg_sift_test;
 SET sift.async_maintenance = off;
 CREATE TABLE tenants(id int PRIMARY KEY, kind text, code int NOT NULL UNIQUE);
 CREATE TABLE labels(id int PRIMARY KEY, kind text, tag text, label text);
@@ -32,7 +35,14 @@ sess_say blocker "BEGIN; LOCK labels IN ACCESS EXCLUSIVE MODE; SELECT 'locked';"
 wait_for "grep -q locked '$(dir pa)/blocker.out'" 5 || bail "lookup lock"
 out=$(sql pa "SELECT busy FROM sift.maintain('summary')" 2>&1)
 check "lookup contention reports busy instead of failing maintenance" test "$out" = t
+queue_state() {
+	sql pa "SELECT CASE WHEN count(*) = 0 THEN 'done' ELSE max(last_skip) END FROM sift_internal.maint_queue() WHERE relation = 'summary'::regclass"
+}
+sql pa "SELECT sift._test_maint_enqueue('summary', 10)" >/dev/null || bail "enqueue refresh"
+wait_for '[[ $(queue_state) == lock_busy ]]' 10 || bail "worker did not defer refresh: $(queue_state)"
 sess_close blocker
+wait_for '[[ $(queue_state) == done ]]' 10 || bail "worker did not drain refresh: $(queue_state)"
+[[ $(sql pa "SELECT maint_failures FROM sift.status('summary')") == 0 ]] || bail "worker failed refresh"
 out=$(sql pa "SELECT NOT busy FROM sift.maintain('summary')")
 check "refresh succeeds after unlock" test "$out" = t
 out=$(sql pa <<'SQL' 2>&1

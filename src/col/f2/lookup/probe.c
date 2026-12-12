@@ -729,7 +729,7 @@ pack_lookup_probe(const BtreeCand *cand, MemoryContext cx, Size *size)
 }
 
 SiftDerivedLookupProbe *
-sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size)
+sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size, SiftLookupStatus *status)
 {
 	List	   *oids = RelationGetIndexList(r->heap[1]);
 	BtreeCand	best = {0};
@@ -757,7 +757,10 @@ sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryC
 	}
 	list_free(oids);
 	if (!best.idx && (blocked || RelationGetNumberOfBlocks(r->heap[1]) > DERIVED_LOOKUP_HEAP_PAGES))
+	{
+		*status = blocked ? SIFT_LOOKUP_BUSY : SIFT_LOOKUP_PROBE;
 		return NULL;
+	}
 	probe = pack_lookup_probe(&best, cx, size);
 	if (best.idx)
 		index_close(best.idx, NoLock);

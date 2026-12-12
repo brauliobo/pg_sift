@@ -138,7 +138,7 @@ struct SiftDerivedListCache
 
 extern const SiftDerivedStr *sift_derived_str_intern_datum(SiftDerivedListCache *c, Datum value, MemoryContext fallback_cx, Size budget);
 extern void sift_derived_lookup_cache_init(SiftDerivedListCache *c);
-extern SiftDerivedLookupProbe *sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size);
+extern SiftDerivedLookupProbe *sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size, SiftLookupStatus *status);
 extern void sift_derived_lookup_open_probe(SiftDerivedListCache *c, const SiftDerivedLookupProbe *probe);
 extern bool sift_derived_qual_direct(List *qual);
 extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);

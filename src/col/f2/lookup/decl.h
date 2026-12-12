@@ -22,6 +22,18 @@ typedef struct SiftListLookupDecl
 	char	   *bypass;
 } SiftListLookupDecl;
 
+typedef enum SiftLookupStatus
+{
+	SIFT_LOOKUP_OK,
+	SIFT_LOOKUP_BUSY,
+	SIFT_LOOKUP_BIND,
+	SIFT_LOOKUP_PREDICATE,
+	SIFT_LOOKUP_JOURNAL,
+	SIFT_LOOKUP_SNAPSHOT,
+	SIFT_LOOKUP_PROBE,
+	SIFT_LOOKUP_CACHE
+} SiftLookupStatus;
+
 typedef struct SiftListLookupResolved
 {
 	Relation	heap[2];
@@ -43,7 +55,7 @@ typedef struct SiftListLookupSource
 	const SiftListLookupDecl *decl;
 } SiftListLookupSource;
 
-extern bool sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResolved *r, bool ddl, const Oid *journals);
+extern SiftLookupStatus sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResolved *r, bool ddl, const Oid *journals);
 extern void sift_list_lookup_resolved_close(SiftListLookupResolved *r, LOCKMODE lock);
 extern bool sift_list_lookup_open_index(Oid oid, bool ddl, Relation *index);
 extern bool sift_list_lookup_prepare_error(int code);
