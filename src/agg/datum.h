@@ -51,6 +51,8 @@ extern void sift_agg_refuse_nan(const SiftVec *v, const SiftBatchSel *bs);
 
 /* The result d of a PostgreSQL expression of the native base type typid, into row r of the data of a native vector: an integer, a double or a string view of the bytes of the datum */
 extern void sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d);
+/* The value d of typid (a domain counts as its base type) into row n of v, a native vector of its class or a SVEC_DATUM, made valid there: a value passed by reference is copied into the current memory context */
+extern void sift_agg_vec_put_datum(SiftVec *v, uint32 n, Oid typid, Datum d);
 /* The type of the native vector the results of typid are (SVEC_I64, SVEC_F64 or SVEC_STRVIEW) */
 extern SiftVecType sift_agg_result_vec_type(Oid typid);
 

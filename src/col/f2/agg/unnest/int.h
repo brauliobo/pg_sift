@@ -262,6 +262,8 @@ extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
  * batches are filtered by the quals again) (where.c); true when every qual is one of them
  */
 extern bool sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar, const SiftColPred **preds_out, int *npred_out);
+/* Whether every value of an IN list of the dimension's key is among the keys of the exact push of the dimension (an empty list or push is not) */
+extern bool sift_f2_unnest_in_dim_keys(const SiftColPred *in, const SiftStarDim *dim);
 extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
 /* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */
 extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, SiftF2PullSpec *ps);

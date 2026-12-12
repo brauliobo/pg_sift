@@ -95,19 +95,6 @@ two_preagg_rdim_interval_at(const SiftStarDim *rdim, int pay, uint32 row, bool *
 	return *isnull ? NULL : (const Interval *) (uintptr_t) val;
 }
 
-static bool
-in_dim_keys_local(const SiftColPred *in, const SiftStarDim *dim)
-{
-	const SiftStarPush push = sift_star_push(dim, 0);
-
-	if (push.kind != SSP_EXACT || push.nkeys == 0 || in->nvals == 0)
-		return false;
-	for (int i = 0; i < in->nvals; i++)
-		if (!sift_set_meets_i64(push.keys, push.nkeys, in->vals[i].v.i, in->vals[i].v.i))
-			return false;
-	return true;
-}
-
 bool
 two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 {
@@ -148,7 +135,7 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 
 			for (int k = 0; k < u->ps.npred; k++)
 				if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN &&
-					in_dim_keys_local(&u->ps.pred[k], dim))
+					sift_f2_unnest_in_dim_keys(&u->ps.pred[k], dim))
 				{
 					has_in = true;
 					break;
@@ -470,25 +457,6 @@ put_i_vec(SiftVec *v, uint32 n, int64 x)
 	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 }
 
-static void
-put_datum_to_vec(SiftVec *v, uint32 n, Oid typid, Datum d)
-{
-	typid = getBaseType(typid);
-	if (v->type == SVEC_STRVIEW)
-		sift_agg_result_put(TEXTOID, v->data, n, datumCopy(d, false, -1));
-	else if (v->type == SVEC_I32)
-		((int32 *) v->data)[n] = typid == INT2OID ? (int32) DatumGetInt16(d) : DatumGetInt32(d);
-	else if (v->type == SVEC_F64)
-		((double *) v->data)[n] = typid == FLOAT4OID ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
-	else if (v->type == SVEC_BOOL)
-		((uint8 *) v->data)[n] = DatumGetBool(d);
-	else if (v->type == SVEC_DATUM)
-		((Datum *) v->data)[n] = datumCopy(d, v->typbyval, v->typlen);
-	else
-		((int64 *) v->data)[n] = DatumGetInt64(d);
-	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
-}
-
 void
 two_preagg_put_attr_val(const SiftF2GranOffer *o, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
 						int dim, int zleaf, const SiftZone *zones, SiftVec *v, uint32 n)
@@ -693,7 +661,7 @@ two_preagg_const_keys(TwoPreaggCtx *ctx)
 				continue;
 			key.data = &ctx->sp.const_key[i];
 			key.valid = &valid;
-			put_datum_to_vec(&key, 0, ctx->outer_spec->key[i].typid, c->constvalue);
+			sift_agg_vec_put_datum(&key, 0, ctx->outer_spec->key[i].typid, c->constvalue);
 			ctx->sp.const_valid |= UINT32_C(1) << i;
 		}
 	}
@@ -724,7 +692,7 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 					ctx->sp.spine_cx->ecxt_outertuple = sp_slot;
 					d = ExecEvalExpr(ctx->sp.spine_expr[i], ctx->sp.spine_cx, &isnull);
 					if (!isnull)
-						put_datum_to_vec(v, n, ctx->outer_spec->key[i].typid, d);
+						sift_agg_vec_put_datum(v, n, ctx->outer_spec->key[i].typid, d);
 					ResetExprContext(ctx->sp.spine_cx);
 					MemoryContextSwitchTo(old);
 				}
@@ -757,7 +725,7 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 					Datum		d = eval_two_jexpr(ctx, o, grp, ctx->sp.key_jexpr[i], &isnull);
 
 					if (!isnull)
-						put_datum_to_vec(v, n, ctx->outer_spec->key[i].typid, d);
+						sift_agg_vec_put_datum(v, n, ctx->outer_spec->key[i].typid, d);
 					MemoryContextSwitchTo(old);
 				}
 				break;

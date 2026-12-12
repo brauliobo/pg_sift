@@ -38,25 +38,6 @@ outer_vec_type(Oid typid)
 }
 
 static void
-put_datum_to_vec(SiftVec *v, uint32 n, Oid typid, Datum d)
-{
-	typid = getBaseType(typid);
-	if (v->type == SVEC_STRVIEW)
-		sift_agg_result_put(TEXTOID, v->data, n, datumCopy(d, false, -1));
-	else if (v->type == SVEC_I32)
-		((int32 *) v->data)[n] = typid == INT2OID ? (int32) DatumGetInt16(d) : DatumGetInt32(d);
-	else if (v->type == SVEC_F64)
-		((double *) v->data)[n] = typid == FLOAT4OID ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
-	else if (v->type == SVEC_BOOL)
-		((uint8 *) v->data)[n] = DatumGetBool(d);
-	else if (v->type == SVEC_DATUM)
-		((Datum *) v->data)[n] = datumCopy(d, v->typbyval, v->typlen);
-	else
-		((int64 *) v->data)[n] = DatumGetInt64(d);
-	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
-}
-
-static void
 put_dim_val_to_vec(const SiftF2Scope *sc, int dim, int64 gkey, SiftVec *v, uint32 n)
 {
 	const SiftScopeDimKind dk = (SiftScopeDimKind) sc->meta.dim_desc[dim].kind;
@@ -321,10 +302,10 @@ emit_one_target(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *out
 			spine_cx->ecxt_outertuple = sp;
 			d = ExecEvalExpr(spine_expr[i], spine_cx, &isnull);
 			if (!isnull)
-				put_datum_to_vec(&kv_buf[i], 0, tp->outer_spec->key[i].typid, d);
+				sift_agg_vec_put_datum(&kv_buf[i], 0, tp->outer_spec->key[i].typid, d);
 		}
 		else if (kp->kind == STWO_KEY_CONST && !tp->ext->consts[kp->idx]->constisnull)
-			put_datum_to_vec(&kv_buf[i], 0, tp->outer_spec->key[i].typid, tp->ext->consts[kp->idx]->constvalue);
+			sift_agg_vec_put_datum(&kv_buf[i], 0, tp->outer_spec->key[i].typid, tp->ext->consts[kp->idx]->constvalue);
 		else if (kp->kind == STWO_KEY_RDIM_PAY)
 			put_rdim_val_to_vec(tp->rdim, g->period_row, kp->idx, &kv_buf[i], 0);
 		else if (kp->kind == STWO_KEY_MONTH)

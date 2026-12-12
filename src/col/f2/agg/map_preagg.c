@@ -32,19 +32,6 @@ note_miss(SiftAggMapPreagg *m, Relation rel, const char *slug, bool fixable)
 }
 
 static bool
-in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
-{
-	const SiftStarPush push = sift_star_push(dim, 0);
-
-	if (push.kind != SSP_EXACT || push.nkeys == 0 || in->nvals == 0)
-		return false;
-	for (int i = 0; i < in->nvals; i++)
-		if (!sift_set_meets_i64(push.keys, push.nkeys, in->vals[i].v.i, in->vals[i].v.i))
-			return false;
-	return true;
-}
-
-static bool
 dim_keys_pulled(const UnRun *u, int d)
 {
 	const SiftAggPipe *p = u->pipe;
@@ -59,7 +46,7 @@ dim_keys_pulled(const UnRun *u, int d)
 	if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
 		return false;
 	for (int k = 0; k < u->ps.npred; k++)
-		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && in_dim_keys(&u->ps.pred[k], dim))
+		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && sift_f2_unnest_in_dim_keys(&u->ps.pred[k], dim))
 			return true;
 	return false;
 }

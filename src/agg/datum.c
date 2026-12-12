@@ -243,6 +243,25 @@ sift_agg_vec_datum(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnul
 	return nan ? sift_agg_numeric_nan() : sift_agg_native_datum(v, r, typid, scale);
 }
 
+void
+sift_agg_vec_put_datum(SiftVec *v, uint32 n, Oid typid, Datum d)
+{
+	typid = getBaseType(typid);
+	if (v->type == SVEC_STRVIEW)
+		sift_agg_result_put(TEXTOID, v->data, n, datumCopy(d, false, -1));
+	else if (v->type == SVEC_I32)
+		((int32 *) v->data)[n] = typid == INT2OID ? (int32) DatumGetInt16(d) : DatumGetInt32(d);
+	else if (v->type == SVEC_F64)
+		((double *) v->data)[n] = typid == FLOAT4OID ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
+	else if (v->type == SVEC_BOOL)
+		((uint8 *) v->data)[n] = DatumGetBool(d);
+	else if (v->type == SVEC_DATUM)
+		((Datum *) v->data)[n] = datumCopy(d, v->typbyval, v->typlen);
+	else
+		((int64 *) v->data)[n] = DatumGetInt64(d);
+	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+}
+
 SiftVecType
 sift_agg_result_vec_type(Oid typid)
 {
