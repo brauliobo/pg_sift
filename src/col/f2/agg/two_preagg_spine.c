@@ -131,29 +131,6 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 	return true;
 }
 
-static bool
-is_nn_elem_test(const Node *q, int nn_ecol)
-{
-	const NullTest *nt;
-	const Node *arg;
-	const Var  *v;
-
-	while (q != NULL && IsA(q, RelabelType))
-		q = (const Node *) ((const RelabelType *) q)->arg;
-	if (q == NULL || !IsA(q, NullTest))
-		return false;
-	nt = (const NullTest *) q;
-	if (nt->argisrow || nt->nulltesttype != IS_NOT_NULL)
-		return false;
-	arg = (const Node *) nt->arg;
-	while (arg != NULL && IsA(arg, RelabelType))
-		arg = (const Node *) ((const RelabelType *) arg)->arg;
-	if (arg == NULL || !IsA(arg, Var))
-		return false;
-	v = (const Var *) arg;
-	return v->varno == INDEX_VAR && v->varattno == SIFT_AGG_ELEM_VATT + nn_ecol;
-}
-
 int
 two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext)
 {
@@ -330,7 +307,7 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 		List	   *kept = NIL;
 
 		foreach_ptr(Node, q, ctx->inner_spec->ext->elem_where)
-			if (!is_nn_elem_test(q, nn_ecol))
+			if (!sift_f2_unnest_nn_elem(q, nn_ecol))
 				kept = lappend(kept, q);
 		kept = list_concat_copy(kept, ext->mapped_elem_quals);
 		ctx->eev = kept != NIL ? sift_agg_elem_eval_open(CurrentMemoryContext, kept) : NULL;

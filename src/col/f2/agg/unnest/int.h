@@ -264,6 +264,8 @@ extern bool sift_f2_unnest_in_dim_keys(const SiftColPred *in, const SiftStarDim 
 extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
 /* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */
 extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, SiftF2PullSpec *ps);
+/* whether q is an IS NOT NULL test of element column ecol (where.c) */
+extern bool sift_f2_unnest_nn_elem(const Node *q, int ecol);
 
 /* the pull of the run ends, its granules read and pruned counted (run.c) */
 extern void sift_f2_unnest_pull_end(UnRun *u);

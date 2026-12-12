@@ -215,3 +215,27 @@ sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, Sif
 	if (leaves != NULL)
 		sift_agg_star_add_key_filters(star, (uint32) bms_num_members(leaves));
 }
+
+bool
+sift_f2_unnest_nn_elem(const Node *q, int ecol)
+{
+	const NullTest *nt;
+	const Node *arg;
+	const Var  *v;
+
+	while (q != NULL && IsA(q, RelabelType))
+		q = (const Node *) ((const RelabelType *) q)->arg;
+	if (q == NULL || !IsA(q, NullTest))
+		return false;
+	nt = (const NullTest *) q;
+	if (nt->argisrow || nt->nulltesttype != IS_NOT_NULL)
+		return false;
+	arg = (const Node *) nt->arg;
+	while (arg != NULL && IsA(arg, RelabelType))
+		arg = (const Node *) ((const RelabelType *) arg)->arg;
+	if (arg == NULL || !IsA(arg, Var))
+		return false;
+	v = (const Var *) arg;
+	return v->varno == INDEX_VAR && v->varattno == SIFT_AGG_ELEM_VATT + ecol;
+}
+

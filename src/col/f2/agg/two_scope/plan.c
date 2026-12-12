@@ -90,29 +90,6 @@ two_scope_intersect_day_spans(const DaySpan *a, int na, const DaySpan *b, int nb
 }
 
 static bool
-is_nn_elem_node(const Node *q, int ecol)
-{
-	const NullTest *nt;
-	const Node *arg;
-	const Var  *v;
-
-	while (q != NULL && IsA(q, RelabelType))
-		q = (const Node *) ((const RelabelType *) q)->arg;
-	if (q == NULL || !IsA(q, NullTest))
-		return false;
-	nt = (const NullTest *) q;
-	if (nt->argisrow || nt->nulltesttype != IS_NOT_NULL)
-		return false;
-	arg = (const Node *) nt->arg;
-	while (arg != NULL && IsA(arg, RelabelType))
-		arg = (const Node *) ((const RelabelType *) arg)->arg;
-	if (arg == NULL || !IsA(arg, Var))
-		return false;
-	v = (const Var *) arg;
-	return v->varno == INDEX_VAR && v->varattno == SIFT_AGG_ELEM_VATT + ecol;
-}
-
-static bool
 list_compile_bin_mask(const SiftScopeListMeasure *lm, const SiftTwoBinPred *bp, uint8 *mask_out)
 {
 	uint8		acc = bp->is_or ? 0 : 63;
@@ -247,7 +224,7 @@ find_list_measure(TwoScopePlan *tp)
 		list_length(tp->inner_spec->ext->elem_where) != 1)
 		return false;
 	val_ecol = pg_rightmost_one_pos64(tp->ext->elem_notnull_cols);
-	if (!is_nn_elem_node((const Node *) linitial(tp->inner_spec->ext->elem_where), val_ecol))
+	if (!sift_f2_unnest_nn_elem((const Node *) linitial(tp->inner_spec->ext->elem_where), val_ecol))
 		return false;
 	if (val_ecol >= x->ncols || x->col_leaf[val_ecol] < 0)
 		return false;
