@@ -1,5 +1,4 @@
-# ALTER INDEX of a sift_col index whose track_changes names a row key column checks that column on the table while it holds the index. A statement that holds the table and then asks for the
-# index waits for the ALTER, so the check must not wait for the table: the ALTER is refused at once (55P03, "run the statement again"), not left to a deadlock the server breaks.
+# The table holder can still alter the index while the tracking change waits for the table. Its commit releases the waiting ALTER.
 # requires: col
 
 setup
@@ -21,15 +20,13 @@ teardown
 }
 
 session s1
-setup		{ SET deadlock_timeout = '100ms'; }
 step s1b	{ BEGIN; }
 step s1set	{ ALTER INDEX iso_rk_idx SET (track_changes = 'id'); }
 step s1r	{ ROLLBACK; }
 
 session s2
-setup		{ SET deadlock_timeout = '100ms'; }
 step s2lock	{ BEGIN; LOCK TABLE iso_rk IN ACCESS EXCLUSIVE MODE; }
 step s2idx	{ ALTER INDEX iso_rk_idx RESET (track_changes); }
 step s2c	{ COMMIT; }
 
-permutation s2lock s1b s1set s2idx s1r s2c
+permutation s2lock s1b s1set s2idx s2c s1r

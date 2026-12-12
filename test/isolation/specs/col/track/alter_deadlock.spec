@@ -1,6 +1,4 @@
-# ALTER INDEX ... SET (track_changes) of a sift_col index of format major 2 holds the index and needs the table (to drop or make the row triggers). A statement that holds the table and then
-# asks for the index (a second ALTER INDEX) is waiting for the first, so the first must not wait for the table: it is refused at once (55P03, "run the statement again"), not left to a
-# deadlock that the server breaks after deadlock_timeout.
+# The table holder can still alter the index while the tracking change waits for the table. Its commit releases the waiting ALTER.
 # requires: col
 
 setup
@@ -22,15 +20,13 @@ teardown
 }
 
 session s1
-setup		{ SET deadlock_timeout = '100ms'; }
 step s1b	{ BEGIN; }
 step s1off	{ ALTER INDEX iso_d_idx SET (track_changes = 'off'); }
 step s1r	{ ROLLBACK; }
 
 session s2
-setup		{ SET deadlock_timeout = '100ms'; }
 step s2b	{ BEGIN; SELECT count(*) AS n FROM iso_d; }
 step s2on	{ ALTER INDEX iso_d_idx RESET (track_changes); }
 step s2c	{ COMMIT; }
 
-permutation s2b s1b s1off s2on s1r s2c
+permutation s2b s1b s1off s2on s2c s1r
