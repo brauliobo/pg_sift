@@ -49,6 +49,18 @@ typedef struct Cursor
 	bool		vm_visible;
 } Cursor;
 
+/* The columns and masks of rows read, and the memory of their long strings and datums: the store's own go with the cursor that moves on */
+typedef struct SrcCols
+{
+	void	   *data[SIFT_AGG_MAX_COLS];
+	uint64	   *valid[SIFT_AGG_MAX_COLS];
+	uint64	   *nan[SIFT_AGG_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
+	bool		has_nan[SIFT_AGG_MAX_COLS];
+	uint64	   *mbits[SIFT_AGG_MAX_MASKS];
+	uint64	   *mvalid[SIFT_AGG_MAX_MASKS];
+	MemoryContext cx;
+} SrcCols;
+
 typedef struct JoinSrc
 {
 	SiftAggSource base;
@@ -75,30 +87,18 @@ typedef struct JoinSrc
 	bool		has_quals;
 	SiftVexprCtx *vctx;
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
-	void	   *data[SIFT_AGG_MAX_COLS];
-	uint64	   *valid[SIFT_AGG_MAX_COLS];
-	uint64	   *nan[SIFT_AGG_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
-	bool		has_nan[SIFT_AGG_MAX_COLS];
+	SrcCols		out;
 	int16		typlen[SIFT_AGG_MAX_COLS];
 	bool		typbyval[SIFT_AGG_MAX_COLS];
 	bool		bare[SIFT_AGG_MAX_COLS];
 	SiftVexprMaskIn masks[SIFT_AGG_MAX_MASKS];
-	uint64	   *mbits[SIFT_AGG_MAX_MASKS];
-	uint64	   *mvalid[SIFT_AGG_MAX_MASKS];
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
-	MemoryContext strings;		/* the bytes of the long strings of the batch: the store's own go with the cursor that moves on */
 	/* parallel morsel state (used when in.par != NULL) */
 	const SiftSourceParState *par;
 	F2MorselCursor par_cur;
-	MemoryContext par_gran_cx;
+	SrcCols		gran;		/* the rows of one granule */
 	uint64	   *par_tag;
-	void	   *par_data[SIFT_AGG_MAX_COLS];
-	uint64	   *par_valid[SIFT_AGG_MAX_COLS];
-	uint64	   *par_nan[SIFT_AGG_MAX_COLS];
-	bool		par_has_nan[SIFT_AGG_MAX_COLS];
-	uint64	   *par_mbits[SIFT_AGG_MAX_MASKS];
-	uint64	   *par_mvalid[SIFT_AGG_MAX_MASKS];
 	int			par_nrows;
 	int			par_pos;
 } JoinSrc;
@@ -239,13 +239,13 @@ unreadable(const JoinSrc *s, int leaf)
 }
 
 static SiftStrView
-text_cell(JoinSrc *s, const ColView *cv, int r)
+text_cell(JoinSrc *s, SrcCols *o, const ColView *cv, int r)
 {
 	SiftStrView v = sift_f2_agg_text_view(cv, r, s->in.is_table);
 
 	if (v.len > 12)
 	{
-		char	   *own = MemoryContextAlloc(s->strings, v.len);
+		char	   *own = MemoryContextAlloc(o->cx, v.len);
 
 		memcpy(own, v.u.ptr, v.len);
 		v.u.ptr = own;
@@ -254,15 +254,15 @@ text_cell(JoinSrc *s, const ColView *cv, int r)
 }
 
 static void
-put_col(JoinSrc *s, int i, const ColView *cv, int r, int n)
+put_col(JoinSrc *s, SrcCols *o, int i, const ColView *cv, int r, int n)
 {
 	if (s->in.col[i].type == SVEC_DATUM)
 	{
 		Datum		d = (Datum) 0;
-		const bool	ok = sift_f2_table_datum(&s->store->schema->cols[s->leaf[i]], s->in.col[i].typid, s->typlen[i], s->bare[i], cv, r, s->strings, &d);
+		const bool	ok = sift_f2_table_datum(&s->store->schema->cols[s->leaf[i]], s->in.col[i].typid, s->typlen[i], s->bare[i], cv, r, o->cx, &d);
 
-		s->valid[i][n >> 6] |= (uint64) ok << (n & 63);
-		((Datum *) s->data[i])[n] = d;
+		o->valid[i][n >> 6] |= (uint64) ok << (n & 63);
+		((Datum *) o->data[i])[n] = d;
 		return;
 	}
 	const bool	valid = !cv->isnull[r];
@@ -271,63 +271,63 @@ put_col(JoinSrc *s, int i, const ColView *cv, int r, int n)
 	{
 		if (s->in.col[i].typid != NUMERICOID || cv->tag[r] != SIFT_COLTAG_UNSURE)
 			unreadable(s, s->leaf[i]);
-		s->nan[i][n >> 6] |= (uint64) 1 << (n & 63);
-		s->has_nan[i] = true;
+		o->nan[i][n >> 6] |= (uint64) 1 << (n & 63);
+		o->has_nan[i] = true;
 	}
-	s->valid[i][n >> 6] |= (uint64) valid << (n & 63);
+	o->valid[i][n >> 6] |= (uint64) valid << (n & 63);
 	switch (s->in.col[i].type)
 	{
 		case SVEC_I32:
-			((int32 *) s->data[i])[n] = valid ? (int32) cv->i[r] : 0;
+			((int32 *) o->data[i])[n] = valid ? (int32) cv->i[r] : 0;
 			break;
 		case SVEC_BOOL:
-			((uint8 *) s->data[i])[n] = valid && cv->i[r] != 0;
+			((uint8 *) o->data[i])[n] = valid && cv->i[r] != 0;
 			break;
 		case SVEC_F64:
-			((double *) s->data[i])[n] = valid ? cv->f[r] : 0;
+			((double *) o->data[i])[n] = valid ? cv->f[r] : 0;
 			break;
 		case SVEC_STRVIEW:
-			((SiftStrView *) s->data[i])[n] = valid ? text_cell(s, cv, r) : (SiftStrView) {0};
+			((SiftStrView *) o->data[i])[n] = valid ? text_cell(s, o, cv, r) : (SiftStrView) {0};
 			break;
 		default:
-			((int64 *) s->data[i])[n] = valid ? cv->i[r] : 0;
+			((int64 *) o->data[i])[n] = valid ? cv->i[r] : 0;
 			break;
 	}
 }
 
 static void
-put_mask(JoinSrc *s, int m, const ColView *cv, int r, int n)
+put_mask(SrcCols *o, int m, const ColView *cv, int r, int n)
 {
 	const bool	valid = !cv->isnull[r];
 
-	s->mvalid[m][n >> 6] |= (uint64) valid << (n & 63);
-	s->mbits[m][n >> 6] |= (uint64) (valid && cv->i[r] != 0) << (n & 63);
+	o->mvalid[m][n >> 6] |= (uint64) valid << (n & 63);
+	o->mbits[m][n >> 6] |= (uint64) (valid && cv->i[r] != 0) << (n & 63);
 }
 
 static void
 put_row(JoinSrc *s, const SiftF2Batch *b, int r, int n)
 {
 	for (int i = 0; i < s->in.ncols; i++)
-		put_col(s, i, &b->views[s->leaf[i]], r, n);
+		put_col(s, &s->out, i, &b->views[s->leaf[i]], r, n);
 	for (int m = 0; m < s->in.nmasks; m++)
-		put_mask(s, m, &b->views[s->mask_leaf[m]], r, n);
+		put_mask(&s->out, m, &b->views[s->mask_leaf[m]], r, n);
 	s->tag[n] = b->tid[r];
 }
 
 static void
 batch_start(JoinSrc *s)
 {
-	MemoryContextReset(s->strings);
+	MemoryContextReset(s->out.cx);
 	for (int i = 0; i < s->in.ncols; i++)
 	{
-		memset(s->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		memset(s->nan[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		s->has_nan[i] = false;
+		memset(s->out.valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
+		memset(s->out.nan[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
+		s->out.has_nan[i] = false;
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
-		memset(s->mbits[m], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		memset(s->mvalid[m], 0, SIFT_VEC_WORDS * sizeof(uint64));
+		memset(s->out.mbits[m], 0, SIFT_VEC_WORDS * sizeof(uint64));
+		memset(s->out.mvalid[m], 0, SIFT_VEC_WORDS * sizeof(uint64));
 	}
 }
 
@@ -346,7 +346,7 @@ batch_fill(JoinSrc *s)
 		merge_pop(s);
 	}
 	for (int i = 0; i < s->in.ncols; i++)
-		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->data[i], s->valid[i], s->has_nan[i] ? s->nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
+		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->out.data[i], s->out.valid[i], s->out.has_nan[i] ? s->out.nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
 	return n;
 }
 
@@ -362,10 +362,10 @@ cover_zone(const JoinSrc *s, int n)
 	for (int i = 0; i < s->in.ncols; i++)
 		if (s->in.col[i].typid == TIMESTAMPTZOID || s->in.col[i].typid == TIMESTAMPOID)
 			for (int r = 0; r < n; r++)
-				if ((s->valid[i][r >> 6] >> (r & 63)) & 1)
+				if ((s->out.valid[i][r >> 6] >> (r & 63)) & 1)
 				{
-					lo = Min(lo, ((int64 *) s->data[i])[r]);
-					hi = Max(hi, ((int64 *) s->data[i])[r]);
+					lo = Min(lo, ((int64 *) s->out.data[i])[r]);
+					hi = Max(hi, ((int64 *) s->out.data[i])[r]);
 				}
 	if (lo <= hi)
 		zone_cover(s->quals.zone, lo, hi);
@@ -377,7 +377,7 @@ static void
 par_gran_sink(void *arg, const SiftF2Batch *b)
 {
 	JoinSrc	   *s = arg;
-	MemoryContext old = MemoryContextSwitchTo(s->par_gran_cx);
+	MemoryContext old = MemoryContextSwitchTo(s->gran.cx);
 	const int	words = (b->n + 63) / 64;
 	int			n = 0;
 
@@ -386,82 +386,24 @@ par_gran_sink(void *arg, const SiftF2Batch *b)
 	{
 		const size_t width = s->in.col[i].type == SVEC_I32 ? sizeof(int32) : s->in.col[i].type == SVEC_STRVIEW ? sizeof(SiftStrView) : sizeof(int64);
 
-		s->par_data[i] = palloc0(Max(b->n, 1) * width);
-		s->par_valid[i] = palloc0(Max(words, 1) * sizeof(uint64));
-		s->par_nan[i] = palloc0(Max(words, 1) * sizeof(uint64));
-		s->par_has_nan[i] = false;
+		s->gran.data[i] = palloc_aligned(Max(b->n, 1) * width, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		s->gran.valid[i] = palloc0(Max(words, 1) * sizeof(uint64));
+		s->gran.nan[i] = palloc0(Max(words, 1) * sizeof(uint64));
+		s->gran.has_nan[i] = false;
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
-		s->par_mbits[m] = palloc0(Max(words, 1) * sizeof(uint64));
-		s->par_mvalid[m] = palloc0(Max(words, 1) * sizeof(uint64));
+		s->gran.mbits[m] = palloc0(Max(words, 1) * sizeof(uint64));
+		s->gran.mvalid[m] = palloc0(Max(words, 1) * sizeof(uint64));
 	}
 	for (int r = 0; r < b->n; r++)
 	{
 		if (!((b->live[r >> 6] >> (r & 63)) & 1))
 			continue;
 		for (int i = 0; i < s->in.ncols; i++)
-		{
-			const ColView *cv = &b->views[s->leaf[i]];
-
-			if (s->in.col[i].type == SVEC_DATUM)
-			{
-				Datum		d = (Datum) 0;
-				const bool	ok = sift_f2_table_datum(&s->store->schema->cols[s->leaf[i]], s->in.col[i].typid, s->typlen[i], s->bare[i], cv, r, s->par_gran_cx, &d);
-
-				s->par_valid[i][n >> 6] |= (uint64) ok << (n & 63);
-				((Datum *) s->par_data[i])[n] = d;
-				continue;
-			}
-			const bool	valid = !cv->isnull[r];
-
-			if (!valid && cv->tag != NULL && cv->tag[r] != 0)
-			{
-				if (s->in.col[i].typid != NUMERICOID || cv->tag[r] != SIFT_COLTAG_UNSURE)
-					unreadable(s, s->leaf[i]);
-				s->par_nan[i][n >> 6] |= (uint64) 1 << (n & 63);
-				s->par_has_nan[i] = true;
-			}
-			s->par_valid[i][n >> 6] |= (uint64) valid << (n & 63);
-			switch (s->in.col[i].type)
-			{
-				case SVEC_I32:
-					((int32 *) s->par_data[i])[n] = valid ? (int32) cv->i[r] : 0;
-					break;
-				case SVEC_BOOL:
-					((uint8 *) s->par_data[i])[n] = valid && cv->i[r] != 0;
-					break;
-				case SVEC_F64:
-					((double *) s->par_data[i])[n] = valid ? cv->f[r] : 0;
-					break;
-				case SVEC_STRVIEW:
-					if (valid)
-					{
-						SiftStrView sv = sift_f2_agg_text_view(cv, r, s->in.is_table);
-
-						if (sv.len > 12)
-						{
-							char	   *own = palloc(sv.len);
-
-							memcpy(own, sv.u.ptr, sv.len);
-							sv.u.ptr = own;
-						}
-						((SiftStrView *) s->par_data[i])[n] = sv;
-					}
-					break;
-				default:
-					((int64 *) s->par_data[i])[n] = valid ? cv->i[r] : 0;
-					break;
-			}
-		}
+			put_col(s, &s->gran, i, &b->views[s->leaf[i]], r, n);
 		for (int m = 0; m < s->in.nmasks; m++)
-		{
-			const ColView *cv = &b->views[s->mask_leaf[m]];
-			const bool	valid = !cv->isnull[r];
-
-			s->par_mvalid[m][n >> 6] |= (uint64) valid << (n & 63);
-			s->par_mbits[m][n >> 6] |= (uint64) (valid && cv->i[r] != 0) << (n & 63);
-		}
+			put_mask(&s->gran, m, &b->views[s->mask_leaf[m]], r, n);
 		s->par_tag[n++] = b->tid[r];
 	}
 	s->par_nrows = n;
@@ -481,7 +423,7 @@ par_refill(JoinSrc *s)
 			return false;
 		s->par_nrows = 0;
 		s->par_pos = 0;
-		MemoryContextReset(s->par_gran_cx);
+		MemoryContextReset(s->gran.cx);
 		sift_f2_store_scan_morsel(s->scan, ref, g, 1, par_gran_sink, s);
 	}
 	return true;
@@ -521,30 +463,30 @@ par_batch_fill(JoinSrc *s)
 	{
 		const size_t width = s->in.col[i].type == SVEC_I32 ? sizeof(int32) : s->in.col[i].type == SVEC_STRVIEW ? sizeof(SiftStrView) : sizeof(int64);
 
-		memcpy(s->data[i], (char *) s->par_data[i] + (Size) p0 * width, (Size) n * width);
+		memcpy(s->out.data[i], (char *) s->gran.data[i] + (Size) p0 * width, (Size) n * width);
 		for (int k = 0; k < n; k++)
 		{
 			const int	r = p0 + k;
 
-			if ((s->par_valid[i][r >> 6] >> (r & 63)) & 1)
-				s->valid[i][k >> 6] |= UINT64_C(1) << (k & 63);
-			if (s->par_has_nan[i] && ((s->par_nan[i][r >> 6] >> (r & 63)) & 1))
+			if ((s->gran.valid[i][r >> 6] >> (r & 63)) & 1)
+				s->out.valid[i][k >> 6] |= UINT64_C(1) << (k & 63);
+			if (s->gran.has_nan[i] && ((s->gran.nan[i][r >> 6] >> (r & 63)) & 1))
 			{
-				s->nan[i][k >> 6] |= UINT64_C(1) << (k & 63);
-				s->has_nan[i] = true;
+				s->out.nan[i][k >> 6] |= UINT64_C(1) << (k & 63);
+				s->out.has_nan[i] = true;
 			}
 		}
-		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->data[i], s->valid[i], s->has_nan[i] ? s->nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
+		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->out.data[i], s->out.valid[i], s->out.has_nan[i] ? s->out.nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 		for (int k = 0; k < n; k++)
 		{
 			const int	r = p0 + k;
 
-			if ((s->par_mvalid[m][r >> 6] >> (r & 63)) & 1)
-				s->mvalid[m][k >> 6] |= UINT64_C(1) << (k & 63);
-			if ((s->par_mbits[m][r >> 6] >> (r & 63)) & 1)
-				s->mbits[m][k >> 6] |= UINT64_C(1) << (k & 63);
+			if ((s->gran.mvalid[m][r >> 6] >> (r & 63)) & 1)
+				s->out.mvalid[m][k >> 6] |= UINT64_C(1) << (k & 63);
+			if ((s->gran.mbits[m][r >> 6] >> (r & 63)) & 1)
+				s->out.mbits[m][k >> 6] |= UINT64_C(1) << (k & 63);
 		}
 	memcpy(s->tag, s->par_tag + p0, (Size) n * sizeof(uint64));
 	s->par_pos += n;
@@ -652,15 +594,15 @@ vectors_new(JoinSrc *s)
 	{
 		const size_t width = s->in.col[i].type == SVEC_I32 ? sizeof(int32) : s->in.col[i].type == SVEC_STRVIEW ? sizeof(SiftStrView) : sizeof(int64);
 
-		s->data[i] = palloc_aligned((SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-		s->valid[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-		s->nan[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		s->out.data[i] = palloc_aligned((SIFT_VEC_LEN + SIFT_VEC_PAD) * width, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		s->out.valid[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		s->out.nan[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 	{
-		s->mbits[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-		s->mvalid[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-		s->masks[m] = (SiftVexprMaskIn) {.bits = s->mbits[m],.valid = s->mvalid[m]};
+		s->out.mbits[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+		s->out.mvalid[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+		s->masks[m] = (SiftVexprMaskIn) {.bits = s->out.mbits[m],.valid = s->out.mvalid[m]};
 	}
 }
 
@@ -673,7 +615,7 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 
 	s->cx = cx;
 	s->run_cx = sift_mem_allocset_create(cx, "sift agg source run");
-	s->strings = sift_mem_allocset_create(cx, "sift agg source strings");
+	s->out.cx = sift_mem_allocset_create(cx, "sift agg source strings");
 	s->in = *in;
 	s->sorted = sorted;
 	s->snap = estate->es_snapshot;
@@ -708,7 +650,7 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 	if (in->par != NULL)
 	{
 		s->par = in->par;
-		s->par_gran_cx = sift_mem_allocset_create(cx, "sift agg source par gran");
+		s->gran.cx = sift_mem_allocset_create(cx, "sift agg source par gran");
 		sift_f2_store_scan_morsel_begin(s->scan, in->par->staged_dead);
 	}
 	MemoryContextSwitchTo(old);
