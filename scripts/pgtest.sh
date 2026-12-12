@@ -10,6 +10,7 @@
 #   scripts/pgtest.sh psql [...] psql into the test database
 #   scripts/pgtest.sh env        print exports for libpq clients (eval "$(...)")
 #   scripts/pgtest.sh conf       print the postgresql.conf lines that make sift loadable
+#   scripts/pgtest.sh smoke     run the SQL schedule in order, stopping at the first failure, then check standby reads
 #   scripts/pgtest.sh regress [t...]  make installcheck against the cluster; with test names, ONE pg_regress run for all of them in one fresh database
 #                                (contrib_regression_<first>, the output in $SIFT_TMP/regress/<first>), then one leak check of the server log and one look at what the run left in the
 #                                database (scripts/run/leftovers.sql, exceptions in scripts/run/leftovers.allow). A run that only differs names the tests that differ and runs each alone; a run
@@ -654,7 +655,16 @@ tap_slot() {
 	SIFT_TMP=$TMP/tap-slot/$SLOT SIFT_PORT=$((PORT + 10 * SLOT)) SIFT_PORT_MAX=$((PORT + 10 * SLOT + 9)) "$REPO/scripts/run/budget.sh" tap "$2"
 }
 
+smoke_sql() {
+	local t tests
+	mapfile -t tests <"$REPO/scripts/ci/smoke.txt" || return 1
+	for t in "${tests[@]}"; do
+		regress "$t" || return 1
+	done
+}
+
 case ${1:-} in
+	smoke) run smoke_sql && "$0" tap col/f2/standby_par_slab ;;
 	install) install ;;
 	start) start ;;
 	stop) stop ;;
