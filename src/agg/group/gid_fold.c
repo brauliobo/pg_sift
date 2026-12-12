@@ -44,6 +44,24 @@ gid_map_ptrs(void *const *ptrs, const uint16 *sel, uint16 n, uint32 *gid_by_row,
 	return ng;
 }
 
+/* The sums of the int32 or int64 rows of each batch group, widened to 128 bits */
+static void
+gid_sum_i128(SiftI128 *sum, const SiftVec *v, const uint32 *gid_by_row, const uint16 *sel, uint16 nv, uint32 ng)
+{
+	if (v->type == SVEC_I32)
+	{
+		int64		sum64[SIFT_VEC_LEN];
+
+		memset(sum64, 0, ng * sizeof(int64));
+		sift_aggk->sum_gid_i32(sum64, gid_by_row, v->data, sel, nv);
+		for (uint32 bg = 0; bg < ng; bg++)
+			sum[bg] = sift_i128_of_i64(sum64[bg]);
+		return;
+	}
+	memset(sum, 0, ng * sizeof(SiftI128));
+	sift_aggk->sum_gid_i64_to_i128(sum, gid_by_row, v->data, sel, nv);
+}
+
 void
 group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, uint16 n, SiftVec *const *argvec)
 {
@@ -94,8 +112,7 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 			{
 				SiftI128	sum128[SIFT_VEC_LEN];
 
-				memset(sum128, 0, ng * sizeof(SiftI128));
-				sift_aggk->sum_gid_i64_to_i128(sum128, gid_by_row, v->data, sel_v, nv);
+				gid_sum_i128(sum128, v, gid_by_row, sel_v, nv, ng);
 				for (uint32 bg = 0; bg < ng; bg++)
 					if (cnt[bg] > 0)
 					{
@@ -262,40 +279,19 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			}
 			else if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 			{
-				if (v->type == SVEC_I32)
-				{
-					int64		sum64[SIFT_VEC_LEN];
+				SiftI128	sum128[SIFT_VEC_LEN];
 
-					memset(sum64, 0, ng * sizeof(int64));
-					sift_aggk->sum_gid_i32(sum64, gid_by_row, v->data, sel_v, nv);
-					for (uint32 bg = 0; bg < ng; bg++)
-						if (cnt[bg] > 0)
-						{
-							AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
-							SiftI128	s = acc_i128(acc);
+				gid_sum_i128(sum128, v, gid_by_row, sel_v, nv, ng);
+				for (uint32 bg = 0; bg < ng; bg++)
+					if (cnt[bg] > 0)
+					{
+						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
+						SiftI128	s = acc_i128(acc);
 
-							sift_i128_add(&s, sift_i128_of_i64(sum64[bg]));
-							acc_set_i128(acc, s);
-							acc->n += cnt[bg];
-						}
-				}
-				else
-				{
-					SiftI128	sum128[SIFT_VEC_LEN];
-
-					memset(sum128, 0, ng * sizeof(SiftI128));
-					sift_aggk->sum_gid_i64_to_i128(sum128, gid_by_row, v->data, sel_v, nv);
-					for (uint32 bg = 0; bg < ng; bg++)
-						if (cnt[bg] > 0)
-						{
-							AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
-							SiftI128	s = acc_i128(acc);
-
-							sift_i128_add(&s, sum128[bg]);
-							acc_set_i128(acc, s);
-							acc->n += cnt[bg];
-						}
-				}
+						sift_i128_add(&s, sum128[bg]);
+						acc_set_i128(acc, s);
+						acc->n += cnt[bg];
+					}
 			}
 			else if (v->type == SVEC_F64)
 			{
