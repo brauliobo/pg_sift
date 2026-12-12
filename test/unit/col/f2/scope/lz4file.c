@@ -9,7 +9,6 @@
 #include "postgres.h"
 
 #include <lz4.h>
-#include <lz4hc.h>
 #include "storage/buffile.h"
 
 static uint64 bytes_read;
@@ -148,7 +147,7 @@ directory_roundtrip(uint32 blocks, bool compressible)
 	pgshim_reset_peak_bytes();
 	f = BufFileCreateTemp(false);
 	sift_lz4w_init(&w, f, CurrentMemoryContext);
-	const int scratch = w.lz4_level >= 3 ? LZ4_sizeofStateHC() : LZ4_sizeofState();
+	const int scratch = LZ4_sizeofState();
 
 	SIFT_CHECK(scratch <= 68 * 1024 && LZ4_compressBound(blk) <= 68 * 1024);
 	sift_lz4w_write(&w, raw, prefix);

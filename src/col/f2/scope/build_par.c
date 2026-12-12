@@ -11,7 +11,10 @@
 #include "access/genam.h"
 #include "access/parallel.h"
 #include "access/table.h"
+#include "commands/progress.h"
 #include "executor/instrument.h"
+#include "pgstat.h"
+#include "core/f2/progress.h"
 #include "storage/dsm.h"
 #include "utils/memutils.h"
 #include "miscadmin.h"
@@ -506,6 +509,12 @@ close_merge_readers(ParMergeReaders *mr)
 }
 
 static void
+range_done(void)
+{
+	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
+}
+
+static void
 merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerCleanup *wc)
 {
 	MemoryContext old = CurrentMemoryContext;
@@ -523,7 +532,7 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 		pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
 		open_merge_readers(sh, out_len, sh->nparticipants, &mr);
 		job = (SiftScopeMergeJob) {
-			.spec = &sh->spec,.pm = &pm,
+			.spec = &sh->spec,.pm = &pm,.range_done = sh->merge_plan.report_ranges ? range_done : NULL,
 			.src = mr.src,.nsrc = (uint32) sh->nparticipants
 		};
 		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard");
@@ -789,6 +798,8 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 	uint64		peak = 0;
 
 	sift_par_barrier_lead(phase, ev);
+	if (sh->report_progress)
+		sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
 
 	mcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift scope parallel merge");
 	old = MemoryContextSwitchTo(mcx);
@@ -808,6 +819,18 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 		};
 
 		sh->merge_active = sift_scope_par_merge_plan(&job, np, &sh->merge_plan);
+		if (sh->report_progress && !bo->par->heap->rd_rel->relispartition)
+		{
+			uint32		active = 0;
+
+			for (uint32 i = 0; i < sh->merge_plan.nitems; i++)
+				active += sh->merge_plan.items[i].weight != 0;
+			sh->merge_plan.report_ranges = true;
+			job.range_done = range_done;
+			pgstat_progress_update_multi_param(2, (const int[]) {
+				PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_CREATEIDX_PARTITIONS_DONE
+			}, (const int64[]) {2 * active + 1, 0});
+		}
 		sift_par_barrier_lead(phase, ev);
 		sift_par_barrier_finish(phase);
 

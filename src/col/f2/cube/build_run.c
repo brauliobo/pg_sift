@@ -13,8 +13,6 @@
 #include "col/f2/cube/build_int.h"
 
 #define RUN_POOL_BLK	(8 * 1024)
-/* The runs are read back once, by their merge: the fast LZ4 level */
-#define RUN_POOL_LZ4_LEVEL 1
 
 typedef struct RawHead
 {
@@ -65,7 +63,7 @@ merge_fan_in(const SiftScopeBuild *b)
 static void
 raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 {
-	sift_scpool_init_blk(p, b->run_cx, Max(b->budget / 8, (uint64) BLCKSZ), RUN_POOL_BLK, merge_fan_in(b), RUN_POOL_LZ4_LEVEL);
+	sift_scpool_init_blk(p, b->run_cx, Max(b->budget / 8, (uint64) BLCKSZ), RUN_POOL_BLK, merge_fan_in(b));
 }
 
 /* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes, which take an eighth of the budget each, and the entity months, an eighth */

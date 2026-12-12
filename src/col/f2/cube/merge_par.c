@@ -286,6 +286,8 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 		PG_END_TRY();
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(wcx);
+		if (job->range_done != NULL)
+			job->range_done();
 	}
 	MemoryContextDelete(wcx);
 }
@@ -637,6 +639,8 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 			sift_buffile_close(&f);
 		}
 		PG_END_TRY();
+		if (job->range_done != NULL)
+			job->range_done();
 		if (job->peak_bytes != NULL && (idx % 8 == 0 || idx + 1 == plan->nitems))
 		{
 			/* check-complexity: allow mem-alloc-hot: strided every 8 shards (<= 32 samples per merge) */

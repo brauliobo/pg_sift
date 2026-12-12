@@ -21,6 +21,7 @@
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/progress.h"
 #include "core/horizon.h"
 #include "core/cmp.h"
 #include "core/limits.h"
@@ -396,6 +397,8 @@ build_serial(SiftScopeCursor *scan, int excl_leaf, const SiftScopeBuildSpec *spe
 		b = sift_scope_build_begin(spec, scan->pm);
 		sift_f2s_dims_seed(b, dim_plan);
 		sift_f2s_scan(scan, b, excl_leaf, dim_plan, 0, scan->input->granules, mem);
+		if (scan->cfg->report_progress)
+			sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
 		sift_scope_build_end(b, NULL, SIFT_SCOPE_BUILD_STATS);
 	}
 	PG_CATCH();
@@ -427,6 +430,8 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 	const uint64 started = sift_maint_step_bytes();
 	const uint64 gen = 0;
 	int16		excl_leaf;
+	bool		parallel;
+	SiftManifestScopeRef ref;
 
 	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
 		sift_f2s_maps_infer(scan, cfg, &maps);
@@ -461,7 +466,8 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 	spec.pool_limit = Min(sift_f2s_obj_limit(), spec.mem_budget / 8);
 	sift_f2s_obj_init(&out, spec.pool_limit);
 	spec.output = &output;
-	if (par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL))
+	parallel = par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL);
+	if (parallel)
 		SIFT_SCOPE_NOTE("parallel", false);
 	else
 	{
@@ -469,7 +475,10 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 		SIFT_SCOPE_NOTE("build", true);
 	}
 	sift_f2_scope_refreshes.reread_granules += scan->input->granules;
-	return sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);
+	ref = sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);
+	if (parallel && cfg->report_progress && !scan->heap->rd_rel->relispartition)
+		pgstat_progress_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
+	return ref;
 }
 
 /* keep_pairs retains pairs for the validation of a concurrent build to diff. */

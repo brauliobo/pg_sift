@@ -7,7 +7,6 @@
 #define SIFT_SCOPE_SPILL_SLOTS 32
 #define SIFT_SCOPE_SPILL_SLOTS_DEFAULT 2
 #define SIFT_SCOPE_SPILL_PAGE 64
-#define SIFT_SCOPE_SPILL_LZ4_LEVEL 3
 
 typedef struct SiftScopeSpill
 {
@@ -16,7 +15,6 @@ typedef struct SiftScopeSpill
 	const char *name;
 	uint32		blk;			/* the raw bytes of a block */
 	uint32		nslots;			/* the blocks it keeps decompressed, at most SIFT_SCOPE_SPILL_SLOTS */
-	int			lz4_level;
 	uint64		raw_len;
 	uint64		disk_len;
 	uint32		nblks;

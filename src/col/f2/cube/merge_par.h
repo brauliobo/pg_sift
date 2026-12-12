@@ -31,6 +31,7 @@ typedef struct SiftScopeParMergePlan
 	uint32		nkeys;
 	uint32		nrings;
 	bool		wide;
+	bool		report_ranges;
 	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];
 	uint32		slice_base[SIFT_SCOPE_PAR_MERGE_MAX_SRC];
 	SiftScopeParMergeItem items[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS];

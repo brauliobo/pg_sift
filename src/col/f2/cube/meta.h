@@ -993,6 +993,7 @@ typedef struct SiftScopeMergeJob
 	const SiftScopeMergeSrc *src;	/* of disjoint granules */
 	uint32		nsrc;
 	uint64	   *peak_bytes;		/* optional: high-water mark of CurrentMemoryContext tree during merge */
+	void		(*range_done) (void);
 } SiftScopeMergeJob;
 
 /* The object of the granules of every source: a key of one source is copied as bytes, a key of several is joined from their nodes; the slices of each follow those of the one before */
