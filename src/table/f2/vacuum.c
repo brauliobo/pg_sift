@@ -7,6 +7,7 @@
  * let go of its dead rows), and last the oldest transaction id any page of the table still holds is computed again and becomes relfrozenxid.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "core/derived.h"
 
@@ -316,6 +317,7 @@ slab_flush_due(Relation rel, const SiftPartitionEntry *cand, const SiftPartTailV
 static void
 collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, bool aggressive)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, collect_partition_visits, count));
 	Relation	rel = vc->rel;
 	SiftPartitionEntry e;
 	SiftPartTailView tv;
@@ -594,6 +596,7 @@ dv_oldest(Relation rel, const SiftPartDesc *d, FullTransactionId lowest)
 static FullTransactionId
 partition_oldest(Relation rel, const SiftPartitionEntry *e, FullTransactionId lowest)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, partition_oldest_visits, count));
 	SiftSourceCursor cursor;
 	SiftSourcePage page;
 	SiftPartTailView tv;

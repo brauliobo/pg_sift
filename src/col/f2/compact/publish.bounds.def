@@ -1,0 +1,40 @@
+{
+  "operation": "col.compact",
+  "feature": "col compact publish",
+  "variant": "publish",
+  "entry": "col/f2/compact/compact.c@sift_partition_compact_opts",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "publish",
+  "phase": "publish",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/compact/batch.c@sift_compact_batch_end",
+    "col/f2/compact/batch.c@sift_compact_batch_stage",
+    "col/f2/compact/batch.c@stage_outputs",
+    "col/f2/compact/compact.c@sift_compact_batch_write"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/compact/batch.c@sift_compact_batch_end",
+  "sites": {
+    "compact_batch_stage.visits": "col/f2/compact/batch.c@sift_compact_batch_stage",
+    "stage_outputs.visits": "col/f2/compact/batch.c@stage_outputs",
+    "compact_batch_write.visits": "col/f2/compact/compact.c@sift_compact_batch_write"
+  },
+  "resources": [
+    ["compact_batch_end.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_batch_stage.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stage_outputs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_batch_write.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_compact/publish",
+  "fixture": "test/sql/col/f2/perf_maint_compact_vac.sql",
+  "path": "col compact publish",
+  "oracle": "surviving rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

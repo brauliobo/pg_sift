@@ -83,6 +83,8 @@ SELECT count(*) AS differences FROM (
 ) d;
 DROP TABLE grouped, facts;
 
+SELECT backend_visits > 0 AS published FROM sift._test_phases()
+WHERE phase_id = 'core.manifest.publish' AND resource_id = 'mf_publish.visits';
 SELECT phase_id, resource_id, unit, kind, test_id FROM sift._test_phases() ORDER BY 1,2;
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(

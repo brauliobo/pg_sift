@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/format.h"
@@ -226,6 +227,7 @@ struct SiftManifestBatch
 SiftManifestBatch *
 sift_manifest_batch_begin(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_publish, manifest_batch_begin_visits, count));
 	SiftManifestBatch *b = palloc0(sizeof(*b));
 
 	b->rel = rel;
@@ -354,6 +356,7 @@ sift_manifest_batch_next(SiftManifestBatch *b, SiftExtent *out, int capacity)
 static uint64
 retire_list(SiftManifestBatch *b)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_publish, retire_list_visits, count));
 	SiftWalk w = SIFT_WALK_INIT(b->rel, "the replaced part list");
 	uint64 gen = b->before.manifest_gen;
 
@@ -374,6 +377,7 @@ retire_list(SiftManifestBatch *b)
 static bool
 batch_current(SiftManifestBatch *b, const SiftPartitionEntry *now, uint64 version)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_publish, batch_current_visits, count));
 	if (now->part_id != b->before.part_id || now->manifest_blk != b->before.manifest_blk ||
 		now->manifest_gen != b->before.manifest_gen || (version != b->version && memcmp(now, &b->before, sizeof(*now)) != 0))
 		return false;
@@ -436,6 +440,7 @@ sift_manifest_batch_publish(SiftManifestBatch *b, volatile bool *committed)
 void
 sift_manifest_batch_end(SiftManifestBatch *b)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_publish, manifest_batch_end_visits, count));
 	if (b->committed == NULL || !*b->committed)
 	{
 		if (b->pending != InvalidBlockNumber)

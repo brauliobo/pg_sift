@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "commands/vacuum.h"
@@ -790,6 +791,7 @@ typedef struct CompactRun
 bool
 sift_compact_batch_write(SiftCompactBatch *b, SiftSpool *source, int n, SiftMemTracker *mem, SiftCompactChunk *run, SiftCompactResult *res)
 {
+	sift_phase_visit(sift_resource_id(col_compact_publish, compact_batch_write_visits, count));
 	Relation	rel = b->rel;
 	uint64		id = b->entry->part_id;
 	SiftXidHorizonCache hc;

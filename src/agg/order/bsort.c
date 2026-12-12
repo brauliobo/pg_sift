@@ -3,6 +3,7 @@
  * for SiftBlockSort (agg/order/bsort.h); external spill/merge/cursors live in bsort_merge.c.
  */
 #include "agg/order/bsort_int.h"
+#include "core/bounds.h"
 
 #include "port/atomics.h"
 #include "core/par/pool.h"
@@ -501,6 +502,7 @@ sift_bsort_set_bound(SiftBlockSort *s, int64 bound)
 static void *
 grow_run_buffer(SiftBlockSort *s, void *old, Size used, Size bytes)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, grow_run_buffer_visits, count));
 	/* MEM[MEM-AGG-25]: run_room reserves the new capacity with the original buffer still live */
 	void	   *buf = MemoryContextAlloc(s->cx, bytes);
 
@@ -516,6 +518,7 @@ grow_run_buffer(SiftBlockSort *s, void *old, Size used, Size bytes)
 static void
 run_room(SiftBlockSort *s, uint64 aligned)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, run_room_visits, count));
 	uint64		entries;
 	uint64		arena;
 

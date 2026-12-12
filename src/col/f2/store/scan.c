@@ -9,6 +9,7 @@
  * driver (f2_scan.c).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "core/scan_types.h"
 
@@ -177,6 +178,7 @@ tid_excludes(const SiftStoreScan *s, bool has_col_delta, uint64 tid_min, uint64 
 bool
 sift_store_part_wanted(const SiftStoreScan *s, bool has_cd, const SiftPartDesc *d, const bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, store_part_wanted_visits, count));
 	if (sift_store_gen_skipped(s->o->skip_gens, s->o->nskip_gens, d->part_gen) || !sift_f2_part_overlaps(d, &s->ks) || tid_excludes(s, has_cd, d->tid_min, d->tid_max))
 		return false;
 	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
@@ -824,6 +826,7 @@ typedef struct MorselPart
 void
 sift_f2_store_morsel_stream(SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, f2_store_morsel_stream_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 
 	s->staged_px = sift_pdel_lookup(lookup, arg);

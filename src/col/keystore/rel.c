@@ -454,6 +454,7 @@ drop_file(void)
 static void
 write_page(DropSet *set)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, write_page_visits, count));
 	Size		bytes = set->n * sizeof(uint64);
 
 	if (FileWrite(set->file, set->keys, bytes, set->written * sizeof(uint64), WAIT_EVENT_BUFFILE_WRITE) != (ssize_t) bytes)
@@ -484,6 +485,7 @@ add_drop(DropSet *set, Oid heap, TransactionId xid)
 static int
 read_page(File file, uint64 *keys, uint64 start, uint64 end, int width)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, read_page_visits, count));
 	int			n = Min(end - start, (uint64) width);
 	Size		bytes = n * sizeof(uint64);
 
@@ -518,6 +520,7 @@ run_ready(DropRun *run, File src, int width)
 static void
 merge_pair(DropSet *set, File src, uint64 start, uint64 mid, uint64 end)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, merge_pair_visits, count));
 	int			width = Max(1, set->width / 3);
 	DropRun		left = {.keys = set->keys + width, .pos = start, .end = mid};
 	DropRun		right = {.keys = set->keys + 2 * width, .pos = mid, .end = end};
@@ -542,6 +545,7 @@ merge_pair(DropSet *set, File src, uint64 start, uint64 mid, uint64 end)
 static void
 merge_drops(DropSet *set)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, merge_drops_visits, count));
 	uint64		count = set->written;
 
 	for (uint64 run = set->width; run < count; run *= 2)
@@ -561,6 +565,7 @@ merge_drops(DropSet *set)
 static bool
 clean_heaps(DropSet *set)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, clean_heaps_visits, count));
 	Oid			last = InvalidOid;
 	uint64		count = set->written + set->n;
 
@@ -604,6 +609,7 @@ clean_heaps(DropSet *set)
 static DropSet *
 new_drops(MemoryContext context)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, new_drops_visits, count));
 	SiftPhaseInputs in = sift_phase_inputs();
 	DropSet    *set = MemoryContextAllocZero(context, sizeof(DropSet));
 

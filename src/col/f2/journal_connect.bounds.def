@@ -1,0 +1,30 @@
+{
+  "operation": "col.journal",
+  "feature": "col journal connect",
+  "variant": "connect",
+  "entry": "col/f2/connect.c@sift_f2_connect_build",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "connect",
+  "phase": "connect",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/connect.c@needs_journal"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/connect.c@needs_journal",
+  "sites": {},
+  "resources": [
+    ["needs_journal.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_journal/connect",
+  "fixture": "test/sql/col/f2/connect_journal.sql",
+  "path": "col journal connect",
+  "oracle": "journal state",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

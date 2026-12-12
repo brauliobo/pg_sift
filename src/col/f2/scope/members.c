@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "fmgr.h"
 #include "miscadmin.h"
@@ -73,6 +74,7 @@ sift_f2s_member_add(SiftF2MemberRead *r, int64 member, const int64 *key)
 static void
 member_finish(SiftF2MemberRead *r, Oid type, uint32 groups)
 {
+	sift_phase_visit(sift_resource_id(scope_members_sort, member_finish_visits, count));
 	const bool	weighted = !r->by_key && r->nkeys > 1;
 	const Size	bytes = (Size) r->total * (sizeof(Datum) + (weighted ? sizeof(uint32) : 0));
 

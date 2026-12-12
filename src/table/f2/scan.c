@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/htup_details.h"
 #include "access/tsmapi.h"
@@ -207,6 +208,7 @@ capture_root(SiftTblF2Scan *s)
 static bool
 next_source(SiftTblF2Scan *s, UnitCursor *c, ScanPartRef *part)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, next_source_visits, count));
 	Relation rel = s->base.rs_rd;
 	SiftScanWork *work = s->par ? &s->par->work : &s->work;
 
@@ -290,6 +292,7 @@ cursor_take(SiftTblF2Scan *s, UnitCursor *c, ScanPartRef *part)
 static bool
 list_units(SiftTblF2Scan *s, UnitCursor *c, ScanWindow *w, int64 base)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, list_units_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	ScanPartRef part;
 	SiftScanWork *work = s->par ? &s->par->work : &s->work;
@@ -360,6 +363,7 @@ scan_units_restart(SiftTblF2Scan *s)
 static bool
 seek_window(SiftTblF2Scan *s, int64 g)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, seek_window_visits, count));
 	if (g < s->span_lo)
 	{
 		s->work.rewinds++;
@@ -393,6 +397,7 @@ scan_complete_units(SiftTblF2Scan *s)
 TableScanDesc
 sift_tbl_f2_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc pscan, uint32 flags)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, tbl_f2_scan_begin_visits, count));
 	SiftTblF2Scan *s = palloc0(sizeof(SiftTblF2Scan));
 	bool		by_ordinal = (flags & (SO_TYPE_SEQSCAN | SO_TYPE_TIDRANGESCAN | SO_TYPE_ANALYZE)) != 0;
 
@@ -659,6 +664,7 @@ next_selected(const SiftTblF2Scan *s, int step)
 static bool
 claim_span(SiftTblF2Scan *s)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, claim_span_visits, count));
 	SiftTblF2Parallel *par = s->par;
 	ScanWindow *w = &par->window;
 	UnitCursor *c = &par->cursor;
@@ -710,6 +716,7 @@ claim_span(SiftTblF2Scan *s)
 static bool
 next_granule(SiftTblF2Scan *s, int step)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, next_granule_visits, count));
 	for (;;)
 	{
 		s->G += step;

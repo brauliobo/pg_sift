@@ -7,6 +7,7 @@
  * leaf has, after the essential bounds alone left it worth a look.
  */
 #include "bm25/rank/int.h"
+#include "core/bounds.h"
 
 #include "core/cmp.h"
 
@@ -668,6 +669,7 @@ unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 int
 unit_stream_batch(UnitStream *st, const SiftTopK *tk, Unit *batch, int size)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, unit_stream_batch_visits, count));
 	int			n = 0;
 	Unit		u;
 	float4		theta = sift_kern_topk_theta(tk);

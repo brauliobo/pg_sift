@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/heapam.h"
 #include "access/htup_details.h"
@@ -146,6 +147,7 @@ window_size(const ValidationPlan *plan, uint32 start)
 static ValidationPlan *
 plan_validation(Relation heap, File *spill)
 {
+	sift_phase_visit(sift_resource_id(col_build_validate, plan_validation_visits, count));
 	BlockNumber nblocks = RelationGetNumberOfBlocks(heap);
 	uint32		nwords = ((uint64) nblocks + 63) / 64;
 	uint32		capacity = sift_limit(validation_words, VALIDATE_WORDS);
@@ -193,6 +195,7 @@ plan_validation(Relation heap, File *spill)
 static bool
 claim_word(ValidationPlan *plan, File spill, BlockNumber *base, uint64 *word)
 {
+	sift_phase_visit(sift_resource_id(col_build_validate, claim_word_visits, count));
 	bool		waiting = false;
 
 	for (;;)
@@ -595,6 +598,7 @@ uint64
 sift_f2_validate_concurrent(Relation heap, Relation index, IndexInfo *info, Snapshot snapshot, ValidateIndexState *state,
 							SiftF2BuildSnapshot *build)
 {
+	sift_phase_visit(sift_resource_id(col_build_validate, f2_validate_concurrent_visits, count));
 	ValidationInsert ins = {.heap = heap,.index = index,.info = info,.state = state,.estate = CreateExecutorState()};
 	int			workers = 0;
 	uint64		worker_blocks = 0;

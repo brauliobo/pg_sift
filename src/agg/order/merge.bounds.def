@@ -1,0 +1,61 @@
+{
+  "operation": "agg.order",
+  "feature": "agg order merge",
+  "variant": "merge",
+  "entry": "agg/order/bsort.c@sift_bsort_finish",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "merge",
+  "phase": "merge",
+  "participants": "per backend",
+  "owners": [
+    "agg/order/bsort.c@grow_run_buffer",
+    "agg/order/bsort.c@run_room",
+    "agg/order/bsort_merge.c@bsort_materialize_random_file",
+    "agg/order/bsort_merge.c@bsort_merge_runs",
+    "agg/order/bsort_merge.c@bsort_spill_current_run",
+    "agg/order/bsort_merge.c@finish_run",
+    "agg/order/bsort_merge.c@heap_init_runs",
+    "agg/order/bsort_merge.c@merge_group",
+    "agg/order/bsort_merge.c@read_random_row",
+    "agg/order/bsort_merge.c@row_buffer",
+    "agg/order/bsort_merge.c@write_run_record"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "agg/order/bsort.c@grow_run_buffer",
+  "sites": {
+    "run_room.visits": "agg/order/bsort.c@run_room",
+    "bsort_materialize_random_file.visits": "agg/order/bsort_merge.c@bsort_materialize_random_file",
+    "bsort_merge_runs.visits": "agg/order/bsort_merge.c@bsort_merge_runs",
+    "bsort_spill_current_run.visits": "agg/order/bsort_merge.c@bsort_spill_current_run",
+    "finish_run.visits": "agg/order/bsort_merge.c@finish_run",
+    "heap_init_runs.visits": "agg/order/bsort_merge.c@heap_init_runs",
+    "merge_group.visits": "agg/order/bsort_merge.c@merge_group",
+    "read_random_row.visits": "agg/order/bsort_merge.c@read_random_row",
+    "row_buffer.visits": "agg/order/bsort_merge.c@row_buffer",
+    "write_run_record.visits": "agg/order/bsort_merge.c@write_run_record"
+  },
+  "resources": [
+    ["grow_run_buffer.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["run_room.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bsort_materialize_random_file.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bsort_merge_runs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bsort_spill_current_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["finish_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["heap_init_runs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_group.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["read_random_row.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["row_buffer.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_run_record.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_order/merge",
+  "fixture": "test/sql/agg/order/spill.sql",
+  "path": "agg order merge",
+  "oracle": "sorted rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

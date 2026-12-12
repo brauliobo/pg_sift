@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/compact/compact.h"
 #include "core/cmp.h"
@@ -69,6 +70,7 @@ vac_append(SiftVacRuns *runs, const SiftPartDesc *part, uint64 xid, uint64 gen)
 void
 sift_vac_runs_add(SiftVacRuns *runs, SiftSourcePage *page)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_runs_add_visits, count));
 	qsort(page->parts, page->n, sizeof(SiftPartDesc), vac_age_cmp);
 	for (uint32 i = 0; i < page->n; i++)
 	{
@@ -108,6 +110,7 @@ vac_run_next(const SiftVacRuns *runs, RunHead *h)
 static SiftVacRuns
 vac_merge_runs(SiftVacRuns *runs)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_merge_runs_visits, count));
 	SiftVacRuns out = {.pool = runs->pool,.by_key = runs->by_key};
 	RunHead		h[2] = {0};
 
@@ -141,6 +144,7 @@ vac_merge_runs(SiftVacRuns *runs)
 static SiftSpool *
 vac_finish_sort(SiftVacRuns *runs)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_finish_sort_visits, count));
 	uint32		passes = 0;
 
 	while (runs->runs > 1)
@@ -175,6 +179,7 @@ typedef struct StrayTree
 static void
 vac_tree_node(StrayTree *tree, uint64 index, StrayRange *range, bool write)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_tree_node_visits, count));
 	if (tree->nodes)
 	{
 		if (write)
@@ -264,6 +269,7 @@ vac_attach(StrayTree *tree, const SiftVacItem *host, uint64 first, uint64 start,
 SiftSpool *
 sift_vac_runs_finish(SiftVacRuns *runs)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_runs_finish_visits, count));
 	bool		mixed = runs->hosts && runs->strays;
 	SiftSpool  *ordered = vac_finish_sort(runs);
 	SiftVacRuns strays = {.pool = runs->pool,.by_key = true};

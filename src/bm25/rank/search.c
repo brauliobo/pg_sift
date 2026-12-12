@@ -2,6 +2,7 @@
  * bm25/rank/search.c - the ranked search: best-first over units and blocks, verification and the top-k.
  */
 #include "bm25/rank/int.h"
+#include "core/bounds.h"
 #include "bm25/deadkeys.h"
 #include "core/memtrack.h"
 
@@ -646,6 +647,7 @@ rank_units_batched(SiftRanker *r, SiftTopK *tk)
 static void
 rank_units_streamed(SiftRanker *r, SiftTopK *tk)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, rank_units_streamed_visits, count));
 	Unit		seed[RANK_SEED], batch[RANK_FIRST_BATCH];
 	int			nseed = r->k > 0 && !r->windowed ? rank_seed_units(r, seed) : 0;
 	int			size = r->mode == SIFT_RM_BATCH_BMW ? RANK_FIRST_BATCH : 1;

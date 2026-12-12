@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -121,6 +122,7 @@ participant_end(Participant *p)
 static void
 execute_claims(Participant *p)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, execute_claims_visits, count));
 	ClaimWindow *w = p->window;
 
 	for (int i = w->head[p->who]; i >= 0; i = w->claims[i].next)
@@ -149,6 +151,7 @@ execute_claims(Participant *p)
 void
 sift_preagg_span_worker(dsm_segment *seg, shm_toc *toc)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, preagg_span_worker_visits, count));
 	SiftParWorker worker;
 	Participant *p = palloc0_object(Participant);
 	MemoryContext old = CurrentMemoryContext;
@@ -214,6 +217,7 @@ part_done(Schedule *s, uint64 rows)
 static void
 flush_claims(Schedule *s)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, flush_claims_visits, count));
 	Participant *p = &s->leader;
 	ClaimWindow *w = p->window;
 
@@ -307,6 +311,7 @@ record_order(const uint8 *a, uint32 alen, uint64 ak, const uint8 *b, uint32 blen
 static int
 least_loaded(const Schedule *s)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, least_loaded_visits, count));
 	int at = 0;
 
 	for (int i = 1; i < s->participants; i++)
@@ -318,6 +323,7 @@ least_loaded(const Schedule *s)
 static void
 assign_split(Schedule *s, const SiftDerivedSourcePart *src)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, assign_split_visits, count));
 	const uint32 ng = src->part.ngranules;
 	const int owner = least_loaded(s);
 
@@ -352,6 +358,7 @@ assign_split(Schedule *s, const SiftDerivedSourcePart *src)
 static bool
 visit_parts(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, visit_parts_visits, count));
 	Schedule *s = arg;
 	SiftSourceCursor cursor;
 	SiftSourcePage page;
@@ -416,6 +423,7 @@ visit_parts(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailVie
 static void
 dispatch(Schedule *s, const SiftManifestWalk *walk)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, dispatch_visits, count));
 	Participant *p = &s->leader;
 	const int n = s->participants;
 	SiftDerivedOutput *out = palloc0_object(SiftDerivedOutput);
@@ -487,6 +495,7 @@ dispatch(Schedule *s, const SiftManifestWalk *walk)
 static void
 run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info, int planned)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, run_schedule_visits, count));
 	Participant *p = &s->leader;
 	const int useful = Max(s->nparts - 1, (int) Min(s->split, INT_MAX) - 1);
 	const bool locked = BufferIsValid(sift_struct_read_meta(walk->rel));
@@ -579,6 +588,7 @@ run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info, i
 bool
 sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info, SiftDerivedBuild *build)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, derived_schedule_visits, count));
 	const SiftPreaggIndexSpec *spec = sift_derived_ops(index)->prepare(heap, index, base, false);
 	SiftStructRead read;
 	MemoryContext old = CurrentMemoryContext;

@@ -1,0 +1,33 @@
+{
+  "operation": "col.derived",
+  "feature": "col derived refresh",
+  "variant": "refresh",
+  "entry": "col/f2/derived/refresh.c@live_tail_part",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "refresh",
+  "phase": "refresh",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/refresh.c@move_idle_tail"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/derived/refresh.c@live_tail_part",
+  "sites": {
+    "move_idle_tail.visits": "col/f2/derived/refresh.c@move_idle_tail"
+  },
+  "resources": [
+    ["live_tail_part.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["move_idle_tail.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/refresh",
+  "fixture": "test/sql/col/f2/derived_preagg_global_inc.sql",
+  "path": "col derived refresh",
+  "oracle": "grouped rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

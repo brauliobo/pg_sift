@@ -1,0 +1,39 @@
+{
+  "operation": "col.stage",
+  "feature": "col stage decode",
+  "variant": "decode",
+  "entry": "col/f2/l0/batch_codec.c@sift_l0_batch_tid_bounds",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "decode",
+  "phase": "decode",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/l0/batch_codec.c@compact_children",
+    "col/f2/l0/batch_codec.c@sift_l0_batch_tids",
+    "col/f2/l0/batch_codec.c@skip_compact_row"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/l0/batch_codec.c@sift_l0_batch_tid_bounds",
+  "sites": {
+    "compact_children.visits": "col/f2/l0/batch_codec.c@compact_children",
+    "l0_batch_tids.visits": "col/f2/l0/batch_codec.c@sift_l0_batch_tids",
+    "skip_compact_row.visits": "col/f2/l0/batch_codec.c@skip_compact_row"
+  },
+  "resources": [
+    ["compact_children.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["l0_batch_tid_bounds.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["l0_batch_tids.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["skip_compact_row.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_stage/decode",
+  "fixture": "test/sql/col/f2/stage_multiflush_partitions.sql",
+  "path": "col stage decode",
+  "oracle": "staged rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

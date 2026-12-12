@@ -1,0 +1,51 @@
+{
+  "operation": "col.index",
+  "feature": "col index retire",
+  "variant": "retire",
+  "entry": "col/f1/track/drop.c@sift_col_track_dropping",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "retire",
+  "phase": "retire",
+  "participants": "per backend",
+  "owners": [
+    "col/keystore/rel.c@clean_heaps",
+    "col/keystore/rel.c@merge_drops",
+    "col/keystore/rel.c@merge_pair",
+    "col/keystore/rel.c@new_drops",
+    "col/keystore/rel.c@read_page",
+    "col/keystore/rel.c@write_page",
+    "core/ops.c@sift_object_access"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f1/track/drop.c@sift_col_track_dropping",
+  "sites": {
+    "clean_heaps.visits": "col/keystore/rel.c@clean_heaps",
+    "merge_drops.visits": "col/keystore/rel.c@merge_drops",
+    "merge_pair.visits": "col/keystore/rel.c@merge_pair",
+    "new_drops.visits": "col/keystore/rel.c@new_drops",
+    "read_page.visits": "col/keystore/rel.c@read_page",
+    "write_page.visits": "col/keystore/rel.c@write_page",
+    "object_access.visits": "core/ops.c@sift_object_access"
+  },
+  "resources": [
+    ["col_track_dropping.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["clean_heaps.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_drops.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_pair.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["new_drops.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["read_page.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_page.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["object_access.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_index/retire",
+  "fixture": "test/sql/col/keystore_prepared_drop.sql",
+  "path": "col index retire",
+  "oracle": "surviving indexes",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

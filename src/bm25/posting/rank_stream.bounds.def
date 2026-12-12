@@ -1,0 +1,60 @@
+{
+  "operation": "bm25.rank",
+  "feature": "bm25 rank stream",
+  "variant": "stream",
+  "entry": "bm25/rank/search.c@rank_units_streamed",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "stream",
+  "phase": "stream",
+  "participants": "per backend",
+  "owners": [
+    "bm25/bitmap/bitmap.c@gallop32",
+    "bm25/bitmap/bitmap.c@gallop_tid",
+    "bm25/posting/posting.c@sift_post_bounds",
+    "bm25/posting/posting.c@sift_post_open_stream",
+    "bm25/posting/posting.c@sift_post_window_seek",
+    "bm25/posting/window.h@expand_bounds",
+    "bm25/posting/window.h@stream_scores",
+    "bm25/posting/window.h@window_scores",
+    "bm25/posting/window.h@window_seek",
+    "bm25/rank/stream.c@unit_stream_batch"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "bm25/posting/posting.c@sift_post_bounds",
+  "sites": {
+    "gallop32.visits": "bm25/bitmap/bitmap.c@gallop32",
+    "gallop_tid.visits": "bm25/bitmap/bitmap.c@gallop_tid",
+    "post_open_stream.visits": "bm25/posting/posting.c@sift_post_open_stream",
+    "post_window_seek.visits": "bm25/posting/posting.c@sift_post_window_seek",
+    "expand_bounds.visits": "bm25/posting/window.h@expand_bounds",
+    "stream_scores.visits": "bm25/posting/window.h@stream_scores",
+    "window_scores.visits": "bm25/posting/window.h@window_scores",
+    "window_seek.visits": "bm25/posting/window.h@window_seek",
+    "rank_units_streamed.visits": "bm25/rank/search.c@rank_units_streamed",
+    "unit_stream_batch.visits": "bm25/rank/stream.c@unit_stream_batch"
+  },
+  "resources": [
+    ["gallop32.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["gallop_tid.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["post_bounds.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["post_open_stream.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["post_window_seek.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["expand_bounds.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stream_scores.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["window_scores.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["window_seek.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["rank_units_streamed.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["unit_stream_batch.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "bm25_rank/stream",
+  "fixture": "test/sql/bm25/rank/cached_bounds.sql",
+  "path": "bm25 rank stream",
+  "oracle": "ranked hits",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

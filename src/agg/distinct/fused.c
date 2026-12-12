@@ -2,6 +2,7 @@
  * agg/distinct/fused.c - SiftFusedDistinct implementation (agg/distinct/fused.h).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
@@ -170,6 +171,7 @@ sift_fused_add_batch(SiftFusedDistinct *f, const uint32 *gids, const uint64 *val
 void
 sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, fused_each_visits, count));
 	if (f->bk == NULL)
 	{
 		for (uint64 i = 0; i < f->cap; i++)

@@ -7,6 +7,7 @@
  * eliminating O(chunks * total_vocab) keyword-index dictionary walks.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -174,6 +175,7 @@ create_htab(MemoryContext cx)
 static void
 flush_counts(F2FacetCtx *c, bool last)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, flush_counts_visits, count));
 	HASH_SEQ_STATUS seq;
 	F2FacetEntry *e;
 

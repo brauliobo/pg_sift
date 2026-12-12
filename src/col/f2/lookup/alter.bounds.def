@@ -1,0 +1,46 @@
+{
+  "operation": "col.lookup",
+  "feature": "col lookup alter",
+  "variant": "alter",
+  "entry": "col/f2/lookup/depend.c@sift_list_lookup_ddl",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "alter",
+  "phase": "alter",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/lookup/depend.c@clear_lookup_columns",
+    "col/f2/lookup/depend.c@depend_on_lookup",
+    "col/f2/lookup/depend.c@old_lookup_dependency",
+    "col/f2/lookup/depend.c@sift_list_lookup_check_type",
+    "col/f2/lookup/depend.c@sift_list_lookup_journal_alter",
+    "col/f2/lookup/depend.c@sift_list_lookup_reset"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/lookup/depend.c@sift_list_lookup_check_type",
+  "sites": {
+    "clear_lookup_columns.visits": "col/f2/lookup/depend.c@clear_lookup_columns",
+    "depend_on_lookup.visits": "col/f2/lookup/depend.c@depend_on_lookup",
+    "old_lookup_dependency.visits": "col/f2/lookup/depend.c@old_lookup_dependency",
+    "list_lookup_journal_alter.visits": "col/f2/lookup/depend.c@sift_list_lookup_journal_alter",
+    "list_lookup_reset.visits": "col/f2/lookup/depend.c@sift_list_lookup_reset"
+  },
+  "resources": [
+    ["clear_lookup_columns.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["depend_on_lookup.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["old_lookup_dependency.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["list_lookup_check_type.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["list_lookup_journal_alter.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["list_lookup_reset.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_lookup/alter",
+  "fixture": "test/t/col/f2/track_alter_online.sh",
+  "path": "col lookup alter",
+  "oracle": "lookup values",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

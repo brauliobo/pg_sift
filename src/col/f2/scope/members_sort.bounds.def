@@ -1,0 +1,40 @@
+{
+  "operation": "scope.members",
+  "feature": "scope members sort",
+  "variant": "sort",
+  "entry": "col/f2/scope/spool.c@sift_scope_spool_sort",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "sort",
+  "phase": "sort",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/members.c@member_finish",
+    "col/f2/scope/spool.c@merge_passes",
+    "col/f2/scope/spool.c@sift_scope_spool_put",
+    "col/f2/scope/spool.c@write_run"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/scope/spool.c@sift_scope_spool_put",
+  "sites": {
+    "member_finish.visits": "col/f2/scope/members.c@member_finish",
+    "merge_passes.visits": "col/f2/scope/spool.c@merge_passes",
+    "write_run.visits": "col/f2/scope/spool.c@write_run"
+  },
+  "resources": [
+    ["member_finish.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_passes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scope_spool_put.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_run.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_members/sort",
+  "fixture": "test/t/col/f2/scope_pair_map.sh",
+  "path": "scope members sort",
+  "oracle": "distinct members",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

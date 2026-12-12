@@ -1,0 +1,45 @@
+{
+  "operation": "scope.spill",
+  "feature": "scope spill encode",
+  "variant": "encode",
+  "entry": "col/f2/scope/spill_impl.h@sift_scope_spill_flush",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "encode",
+  "phase": "encode",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/lz4file.c@sift_lz4r_open",
+    "col/f2/scope/lz4file.c@sift_lz4w_finish",
+    "col/f2/scope/lz4file.c@write_column",
+    "col/f2/scope/spill_impl.h@sift_scope_spill_index",
+    "col/f2/scope/spill_impl.h@sift_scope_spill_window"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/scope/lz4file.c@sift_lz4r_open",
+  "sites": {
+    "lz4w_finish.visits": "col/f2/scope/lz4file.c@sift_lz4w_finish",
+    "write_column.visits": "col/f2/scope/lz4file.c@write_column",
+    "scope_spill_flush.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_flush",
+    "scope_spill_index.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_index",
+    "scope_spill_window.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_window"
+  },
+  "resources": [
+    ["lz4r_open.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["lz4w_finish.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_column.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scope_spill_flush.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scope_spill_index.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scope_spill_window.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_spill/encode",
+  "fixture": "test/sql/col/f2/scope_spill_directory.sql",
+  "path": "scope spill encode",
+  "oracle": "summary rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

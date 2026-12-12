@@ -1,0 +1,63 @@
+{
+  "operation": "col.derived",
+  "feature": "col derived schedule",
+  "variant": "schedule",
+  "entry": "col/f2/derived/schedule.c@sift_derived_schedule",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "schedule",
+  "phase": "schedule",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/ledger_dir.c@fill_node",
+    "col/f2/derived/ledger_dir.c@sift_derived_output_end",
+    "col/f2/derived/par.c@sift_derived_parallel_build",
+    "col/f2/derived/schedule.c@assign_split",
+    "col/f2/derived/schedule.c@dispatch",
+    "col/f2/derived/schedule.c@execute_claims",
+    "col/f2/derived/schedule.c@flush_claims",
+    "col/f2/derived/schedule.c@least_loaded",
+    "col/f2/derived/schedule.c@run_schedule",
+    "col/f2/derived/schedule.c@sift_preagg_span_worker",
+    "col/f2/derived/schedule.c@visit_parts"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/derived/ledger_dir.c@sift_derived_output_end",
+  "sites": {
+    "fill_node.visits": "col/f2/derived/ledger_dir.c@fill_node",
+    "derived_parallel_build.visits": "col/f2/derived/par.c@sift_derived_parallel_build",
+    "assign_split.visits": "col/f2/derived/schedule.c@assign_split",
+    "dispatch.visits": "col/f2/derived/schedule.c@dispatch",
+    "execute_claims.visits": "col/f2/derived/schedule.c@execute_claims",
+    "flush_claims.visits": "col/f2/derived/schedule.c@flush_claims",
+    "least_loaded.visits": "col/f2/derived/schedule.c@least_loaded",
+    "run_schedule.visits": "col/f2/derived/schedule.c@run_schedule",
+    "derived_schedule.visits": "col/f2/derived/schedule.c@sift_derived_schedule",
+    "preagg_span_worker.visits": "col/f2/derived/schedule.c@sift_preagg_span_worker",
+    "visit_parts.visits": "col/f2/derived/schedule.c@visit_parts"
+  },
+  "resources": [
+    ["fill_node.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_output_end.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_parallel_build.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["assign_split.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["dispatch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["execute_claims.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["flush_claims.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["least_loaded.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["run_schedule.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_schedule.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["preagg_span_worker.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["visit_parts.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/schedule",
+  "fixture": "test/t/col/f2/preagg_schedule.sh",
+  "path": "col derived schedule",
+  "oracle": "grouped rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

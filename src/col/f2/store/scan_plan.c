@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "lib/stringinfo.h"
 
@@ -20,6 +21,7 @@ typedef struct UnitList
 static void
 add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPartTailView *tv, uint64 version, uint32 cd_view_off)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, add_part_units_visits, count));
 	SiftParPartRef ref = {.desc = *d,.cd_view_off = cd_view_off};
 	SiftF2Spans spans;
 	int nspans;
@@ -56,6 +58,7 @@ add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const
 void
 sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, f2_store_par_plan_visits, count));
 	UnitList	u = {.out = out,.cap = 16};
 	StringInfoData shared;
 	int			nstaged;

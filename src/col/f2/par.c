@@ -4,6 +4,7 @@
  * (f2_scan.c): this file only decides which participant reads which run, and keeps the part a participant has open between its runs.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/relscan.h"
 #include "miscadmin.h"
@@ -80,6 +81,7 @@ visit_part(PartStream *p, const SiftPartitionEntry *e, const SiftPartTailView *t
 static bool
 stream_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 version, void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, stream_partition_visits, count));
 	PartStream *p = arg;
 	SiftSourceCursor cursor;
 	SiftSourcePage page;

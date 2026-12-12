@@ -3,6 +3,7 @@
  */
 
 #include "bm25/merge/merge.h"
+#include "core/bounds.h"
 #include "core/cmp.h"
 
 static int
@@ -60,6 +61,7 @@ candidate_cmp(const void *a, const void *b)
 static void
 immutables(const SiftDirSnapshot *snap, const SiftMergePolicy *pol, SiftMergeQueue *q)
 {
+	sift_phase_visit(sift_resource_id(bm25_merge_choose, immutables_visits, count));
 	q->half = pol->max_merge_bytes ? pol->max_merge_bytes / 2 : PG_UINT64_MAX;
 	q->order = palloc(Max(snap->nsegs, 1) * sizeof(*q->order));
 	for (int i = 0; i < snap->nsegs; i++)
@@ -92,6 +94,7 @@ sift_merge_exclude(SiftMergeQueue *q, int i)
 void
 sift_merge_replace(SiftMergeQueue *q, SiftDirSnapshot *snap, int n, const SiftSegEntry *out)
 {
+	sift_phase_visit(sift_resource_id(bm25_merge_choose, merge_replace_visits, count));
 	const SiftSegEntry **first = q->order + q->first;
 	const SiftSegEntry *slot = *first;
 
@@ -152,6 +155,7 @@ sift_merge_pick_dead(Relation index, const SiftMergePolicy *pol, const SiftDirSn
 int
 sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot *snap, bool force, SiftSegEntry *sel)
 {
+	sift_phase_visit(sift_resource_id(bm25_merge_choose, merge_pick_visits, count));
 	SiftMergeQueue local = {0};
 	SiftMergeQueue *q = pol->queue ? pol->queue : &local;
 	int			fanin = pol->fanin,

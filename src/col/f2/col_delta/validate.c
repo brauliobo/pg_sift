@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/htup_details.h"
 #include "access/parallel.h"
@@ -320,6 +321,7 @@ StaticAssertDecl(SLAB_DECODER_BYTES <= 64 * 1024, "validation slab decoder excee
 static void
 copy_slab_page(void *arg, BlockNumber blk, const char *pg)
 {
+	sift_phase_visit(sift_resource_id(col_build_validate, copy_slab_page_visits, count));
 	SlabReader *s = arg;
 
 	s->data = SiftPageGetOpaque((Page) pg)->type == SIFT_PT_L0_SLAB && !sift_l0_page_is_dir(pg);
@@ -342,6 +344,7 @@ remember_tid(SiftCdiValidation *c, uint64 tid)
 static void
 visit_slab_page(void *arg, BlockNumber blk)
 {
+	sift_phase_visit(sift_resource_id(col_build_validate, visit_slab_page_visits, count));
 	SlabReader *s = arg;
 	SiftCdiValidation *c = s->validation;
 	const char *pg = s->image.data;
@@ -408,6 +411,7 @@ collect_slab(SlabReader *s, uint64 part_id, const SiftPartTailView *tv)
 static void
 build_membership(SiftCdiValidation *c, Relation index, const SiftPlanSnapshot *view)
 {
+	sift_phase_visit(sift_resource_id(col_build_validate, build_membership_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(c->cx);
 	SlabReader	reader = {.validation = c,.index = index,.spec = &sift_f2_store_open(index)->spec};
 #ifdef SIFT_TESTING

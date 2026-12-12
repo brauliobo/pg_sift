@@ -1,0 +1,54 @@
+{
+  "operation": "col.scan",
+  "feature": "col scan schedule",
+  "variant": "schedule",
+  "entry": "col/f2/agg/scan_plan.c@sift_agg_scan_plan_stream",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "schedule",
+  "phase": "schedule",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/scan_plan.c@sift_agg_scan_morsel_begin",
+    "col/f2/agg/scan_plan.c@sift_agg_scan_morsel_stream",
+    "col/f2/agg/scan_plan.c@sift_agg_scan_plan",
+    "col/f2/par.c@stream_partition",
+    "col/f2/store/scan.c@sift_f2_store_morsel_stream",
+    "col/f2/store/scan.c@sift_store_part_wanted",
+    "col/f2/store/scan_plan.c@add_part_units",
+    "col/f2/store/scan_plan.c@sift_f2_store_par_plan"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/agg/scan_plan.c@sift_agg_scan_morsel_begin",
+  "sites": {
+    "agg_scan_morsel_stream.visits": "col/f2/agg/scan_plan.c@sift_agg_scan_morsel_stream",
+    "agg_scan_plan.visits": "col/f2/agg/scan_plan.c@sift_agg_scan_plan",
+    "agg_scan_plan_stream.visits": "col/f2/agg/scan_plan.c@sift_agg_scan_plan_stream",
+    "stream_partition.visits": "col/f2/par.c@stream_partition",
+    "f2_store_morsel_stream.visits": "col/f2/store/scan.c@sift_f2_store_morsel_stream",
+    "store_part_wanted.visits": "col/f2/store/scan.c@sift_store_part_wanted",
+    "add_part_units.visits": "col/f2/store/scan_plan.c@add_part_units",
+    "f2_store_par_plan.visits": "col/f2/store/scan_plan.c@sift_f2_store_par_plan"
+  },
+  "resources": [
+    ["agg_scan_morsel_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["agg_scan_morsel_stream.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["agg_scan_plan.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["agg_scan_plan_stream.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stream_partition.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_store_morsel_stream.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["store_part_wanted.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["add_part_units.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_store_par_plan.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_scan/schedule",
+  "fixture": "test/sql/col/f2/parallel_conc.sql",
+  "path": "col scan schedule",
+  "oracle": "parallel rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

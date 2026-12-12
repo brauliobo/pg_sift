@@ -1,5 +1,6 @@
 /* sift_bitmap: posting formats, cursors and operator trees.  See bm25/bitmap/bitmap.h. */
 #include <stdlib.h>
+#include "core/bounds.h"
 #include "bm25/bitmap/kern.h"
 #include "bm25/bitmap/int.h"
 #include "core/fmv.h"
@@ -121,8 +122,10 @@ SIFT_FMV_DEFINE(static, uint32_t, keys_below, (const uint32_t *SIFT_RESTRICT key
 #define GALLOP_SCAN_MAX 64
 
 /* first index >= i with key[idx] >= v (galloping, the last window of at most 64 keys counted at once) */
-static uint32_t gallop32(const uint32_t *key, uint32_t n, uint32_t i, uint64_t v)
+static uint32_t
+gallop32(const uint32_t *key, uint32_t n, uint32_t i, uint64_t v)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, gallop32_visits, count));
 	uint32_t step = 1, lo = i, hi = i, t;
 	if (v > UINT32_MAX) return n;
 	t = (uint32_t)v;
@@ -137,8 +140,10 @@ static uint32_t gallop32(const uint32_t *key, uint32_t n, uint32_t i, uint64_t v
 	return lo;
 }
 
-static uint32_t gallop_tid(const sift_tid *t, uint32_t n, uint32_t i, uint32_t gid)
+static uint32_t
+gallop_tid(const sift_tid *t, uint32_t n, uint32_t i, uint32_t gid)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, gallop_tid_visits, count));
 	uint32_t step = 1, lo = i, hi = i;
 	while (hi < n && SIFT_GID(t[hi]) < gid) lo = hi + 1, hi += step, step <<= 1;
 	if (hi > n) hi = n;
@@ -307,8 +312,7 @@ static inline void ef_hdr(const uint8_t *p, const uint8_t *end, uint64_t lim, ui
 /* up to m postings of the block from the k-th one, whose high bit is at bit pos of the high bits, into out; *next is the bit after the last one read */
 static uint32_t ef_slice(const ef_blk *b, uint32_t ob, uint32_t k, uint64_t pos, uint32_t m, sift_tid *out, uint64_t *next)
 {
-	uint32_t l = b->l, n = 0;
-	uint64_t mask = (1ull << l) - 1, omask = (1ull << ob) - 1;
+	uint32_t l = b->l, n = 0; uint64_t mask = (1ull << l) - 1, omask = (1ull << ob) - 1;
 	size_t nw = (size_t)(b->end - b->highs + 7) / 8;
 	/* the high bits are the block's own bytes: a block whose bits run out before cnt postings is damaged */
 	for (size_t wi = pos / 64; wi < nw && n < m && k < b->cnt; wi++) {
@@ -345,8 +349,7 @@ static void ls_slice(sift_cur *c, uint32_t target)
 	uint32_t k = c->ls.ck;
 	uint64_t pos = c->ls.cpos, tk = (uint64_t) target << SIFT_GROUP_SHIFT << c->ls.ob;
 	if (tk > b->x0 + (1ull << b->l) && (k == 0 || SIFT_GID(c->ls.blk[c->ls.bn - 1]) < target)) {
-		uint32_t rk;
-		uint64_t rp;
+		uint32_t rk; uint64_t rp;
 		ef_rank(b, (tk - b->x0) >> b->l, &rk, &rp);
 		if (rk > k) k = rk, pos = rp;
 	}
@@ -444,8 +447,7 @@ void sift_cur_gid_span(const sift_cur *c, uint32_t *lo, uint32_t *hi)
 		*lo = SIFT_GID(c->ls.t[0]), *hi = SIFT_GID(c->ls.t[n - 1]);
 		return;
 	}
-	const uint8_t *p = c->ls.p;
-	uint64_t prev = c->ls.prev, first = 0;
+	const uint8_t *p = c->ls.p; uint64_t prev = c->ls.prev, first = 0;
 	for (uint32_t i = 0; i < n; i += SIFT_LIST_BLOCK) {
 		ef_blk b;
 		ef_hdr(p, c->ls.end, c->ls.lim, prev, blk_cnt(n, i), !c->tf, &b);
@@ -511,8 +513,7 @@ void sift_cur_blob(sift_cur *c, const uint8_t *blob, size_t len, uint8_t *buf)
 	if (len < 3 || (blob[0] >> 4 & ~(SIFT_F_TF | SIFT_F_POFF64))) sift_codec_corrupt("blob header is invalid");
 	int wtf = blob[0] >> 4 & SIFT_F_TF;
 	if (sift_blob_kind(blob) == SIFT_LIST) {
-		uint64_t nn;
-		const uint8_t *p;
+		uint64_t nn; const uint8_t *p;
 		if (blob[0] >> 4 & SIFT_F_POFF64) sift_codec_corrupt("blob header is invalid");
 		if (blob[1] > SIFT_LIST_OB_MAX) sift_codec_corrupt("LIST offset bits out of range");
 		if (!(p = sift_get_varint_n(blob + 2, end, &nn)) || nn > UINT32_MAX || (wtf && p >= end)) sift_codec_corrupt("LIST header overruns the blob");
@@ -636,8 +637,7 @@ static const sift_grp *and_seek_lim(sift_cur *c, uint32_t target, uint32_t limit
 	if (c->state == 2) return NULL;
 	if (c->state == 1 && c->g.gid >= target) return &c->g;
 	sift_cur **kid = c->op.kid;
-	uint64_t m[4];
-	int found;
+	uint64_t m[4]; int found;
 	while ((found = and_align_lim(kid, c->op.k, &target, m, limit)) > 0) {
 		sift_k->and2(&kid[0]->g, &kid[1]->g, m, &c->g, c->buf);
 		for (int i = 2; i < c->op.k && !pages_empty(c->g.pages); i++) sift_k->and2(&c->g, &kid[i]->g, c->g.pages, &c->g, c->buf);

@@ -4,6 +4,7 @@
  * the heap that orders the readers
  */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "core/cmp.h"
 #include "core/limits.h"
 #include "core/varint.h"
@@ -199,6 +200,7 @@ run_sample(RunIO *io, const char *term, int len)
 void
 run_finish(SiftRun *run, RunIO *io)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, run_finish_visits, count));
 	uint64		end = io_tell(io);
 
 	io_varint(io, 0);

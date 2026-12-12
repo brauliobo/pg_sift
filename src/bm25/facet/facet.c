@@ -9,6 +9,7 @@
  * each distinct value once. PostgreSQL sorts the results within work_mem.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -572,6 +573,7 @@ findex_dict_terms(const Facets *f, const SiftIndexState *st, uint64 cap)
 static void
 count_forward(Facets *f, SiftIndexState *st)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, count_forward_visits, count));
 	Snapshot	snapshot = GetActiveSnapshot();
 	EState	   *estate = CreateExecutorState();
 	IndexInfo  *fiinfo = BuildIndexInfo(f->findex);
@@ -629,6 +631,7 @@ count_forward(Facets *f, SiftIndexState *st)
 static binaryheap *
 open_streams(Facets *f)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, open_streams_visits, count));
 	binaryheap *heap = binaryheap_allocate(f->nseg, facet_first, NULL);
 
 	for (int i = 0; i < f->nseg; i++)
@@ -646,6 +649,7 @@ open_streams(Facets *f)
 static void
 count_dict(Facets *f, SiftIndexState *st)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, count_dict_visits, count));
 	binaryheap *heap;
 
 	SIFT_FACET_ADD(dict_chunks, 1);
@@ -723,6 +727,7 @@ want_forward(const Facets *f, const SiftIndexState *fst, uint32 lo_sb)
 static void
 facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool nulls)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, facet_results_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(f->mcxt);
 	SiftIndexState *st = sift_state_open(f->index, f->mcxt);
 	SiftQuery  *q = sift_state_query(st, query, len);

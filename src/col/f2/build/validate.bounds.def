@@ -1,0 +1,45 @@
+{
+  "operation": "col.build",
+  "feature": "col build validate",
+  "variant": "validate",
+  "entry": "col/f2/build/validate.c@sift_f2_validate_concurrent",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "validate",
+  "phase": "validate",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/build/validate.c@claim_word",
+    "col/f2/build/validate.c@plan_validation",
+    "col/f2/col_delta/validate.c@build_membership",
+    "col/f2/col_delta/validate.c@copy_slab_page",
+    "col/f2/col_delta/validate.c@visit_slab_page"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/build/validate.c@sift_f2_validate_concurrent",
+  "sites": {
+    "claim_word.visits": "col/f2/build/validate.c@claim_word",
+    "plan_validation.visits": "col/f2/build/validate.c@plan_validation",
+    "build_membership.visits": "col/f2/col_delta/validate.c@build_membership",
+    "copy_slab_page.visits": "col/f2/col_delta/validate.c@copy_slab_page",
+    "visit_slab_page.visits": "col/f2/col_delta/validate.c@visit_slab_page"
+  },
+  "resources": [
+    ["claim_word.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["plan_validation.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_validate_concurrent.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["build_membership.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["copy_slab_page.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["visit_slab_page.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_build/validate",
+  "fixture": "test/sql/col/f2/cic_validation.sql",
+  "path": "col build validate",
+  "oracle": "indexed rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

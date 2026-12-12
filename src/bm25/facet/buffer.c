@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
@@ -13,6 +14,7 @@
 static void
 read_buffer(SiftFacetBuffer *b, Relation index, const SiftSegEntry *entry, uint32 cutoff, SiftFacetVisit visit, void *arg)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, read_buffer_visits, count));
 	SiftWbufReader *r = sift_wbuf_open(index, entry, CurrentMemoryContext, NULL, NULL);
 	SiftWbufDoc	doc;
 
@@ -50,6 +52,7 @@ read_buffer(SiftFacetBuffer *b, Relation index, const SiftSegEntry *entry, uint3
 void
 sift_facet_buffer_count(SiftFacetBuffer *b, SiftIndexState *st, uint32 cutoff, int kb, SiftFacetVisit visit, void *arg)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, facet_buffer_count_visits, count));
 	if (!b->ordered)
 	{
 		if (cutoff != UINT32_MAX)

@@ -1,0 +1,42 @@
+{
+  "operation": "core.manifest",
+  "feature": "core manifest publish",
+  "variant": "publish",
+  "entry": "core/f2/manifest/partlist.c@sift_manifest_batch_begin",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "publish",
+  "phase": "publish",
+  "participants": "per backend",
+  "owners": [
+    "core/f2/manifest/manifest.c@sift_mf_publish",
+    "core/f2/manifest/partlist.c@batch_current",
+    "core/f2/manifest/partlist.c@retire_list",
+    "core/f2/manifest/partlist.c@sift_manifest_batch_end"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "core/f2/manifest/manifest.c@sift_mf_publish",
+  "sites": {
+    "batch_current.visits": "core/f2/manifest/partlist.c@batch_current",
+    "retire_list.visits": "core/f2/manifest/partlist.c@retire_list",
+    "manifest_batch_begin.visits": "core/f2/manifest/partlist.c@sift_manifest_batch_begin",
+    "manifest_batch_end.visits": "core/f2/manifest/partlist.c@sift_manifest_batch_end"
+  },
+  "resources": [
+    ["mf_publish.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["batch_current.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["retire_list.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["manifest_batch_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["manifest_batch_end.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_manifest/publish",
+  "fixture": "test/sql/col/f2/pack_many_partitions.sql",
+  "path": "core manifest publish",
+  "oracle": "packed rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

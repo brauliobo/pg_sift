@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "catalog/pg_collation_d.h"
 #include "catalog/pg_operator_d.h"
@@ -65,6 +66,7 @@ put_result(FacetOutput *out, const char *term, int len, int64 count)
 static void
 load_pending(FacetOutput *out)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, load_pending_visits, count));
 	SiftSpool  *sp = out->pending;
 
 	SIFT_FACET_ADD(handoff_bytes, sift_spool_len(sp));
@@ -89,6 +91,7 @@ load_pending(FacetOutput *out)
 static void
 begin_sort(SiftFacetReduce *r, FacetOutput *out, bool partial, int other_kb)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, begin_sort_visits, count));
 	AttrNumber	cols[] = {2, 1};
 	Oid			ops[] = {InvalidOid, TextLessOperator},
 				colls[] = {InvalidOid, C_COLLATION_OID};
@@ -118,6 +121,7 @@ begin_sort(SiftFacetReduce *r, FacetOutput *out, bool partial, int other_kb)
 SiftFacetReduce *
 sift_facet_begin(MemoryContext owner, ReturnSetInfo *rsinfo, int64 lim, bool partial, int source_kb)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, facet_begin_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(owner);
 	SiftFacetReduce *r = palloc0(sizeof(*r));
 
@@ -165,6 +169,7 @@ perform_sort(Tuplesortstate *sort, bool partial)
 static void
 fold(SiftFacetReduce *r, TupleTableSlot *slot)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, fold_visits, count));
 	FacetOutput result = {.slot = r->input.slot, .pending = sift_spool_budget(4096)};
 	char		term[SIFT_MAX_TERM_BYTES];
 	int			len = 0;
@@ -207,6 +212,7 @@ fold(SiftFacetReduce *r, TupleTableSlot *slot)
 void
 sift_facet_finish(SiftFacetReduce *r, int64 missing)
 {
+	sift_phase_visit(sift_resource_id(bm25_facet_reduce, facet_finish_visits, count));
 	TupleTableSlot *out = MakeSingleTupleTableSlot(r->rsinfo->setDesc, &TTSOpsMinimalTuple);
 
 	if (r->input.pending)

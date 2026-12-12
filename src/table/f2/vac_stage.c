@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/compact/batch.h"
 #include "col/f2/f2.h"
@@ -32,6 +33,7 @@ sift_vac_part_mem(const SiftPartDesc *d)
 static void
 stage_window(SiftCompactBatch *b, SiftSpool *group, uint64 bytes, int n, uint64 *left)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, stage_window_visits, count));
 	sift_spool_rewind(group);
 	if (*left && sift_f2_vac_can_rewrite(bytes, n))
 	{
@@ -53,6 +55,7 @@ stage_window(SiftCompactBatch *b, SiftSpool *group, uint64 bytes, int n, uint64 
 static void
 stage_chunks(SiftCompactBatch *b, SiftSpool *ordered, SiftSpoolPool *pool, uint64 *left)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, stage_chunks_visits, count));
 	const uint64 budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 	const uint64 output_budget = sift_f2_vac_output_budget();
 	SiftSpool  *group = sift_spool_pool(pool);
@@ -84,6 +87,7 @@ stage_chunks(SiftCompactBatch *b, SiftSpool *ordered, SiftSpoolPool *pool, uint6
 static bool
 vac_classify_parts(Relation rel, const SiftPartitionEntry *e, FullTransactionId target, int dead_pct, SiftVacRuns *runs, SiftSpool *keep)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_classify_parts_visits, count));
 	SiftSourceCursor cursor;
 	SiftSourcePage page;
 	uint32		peak = 0;
@@ -122,6 +126,7 @@ vac_classify_parts(Relation rel, const SiftPartitionEntry *e, FullTransactionId 
 static void
 keep_parts(SiftCompactBatch *b, SiftSpool *keep, FullTransactionId raw_oldest)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, keep_parts_visits, count));
 	SiftXidHorizonCache hc;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vacuum survivor");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -167,6 +172,7 @@ bool
 sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest,
 			   FullTransactionId raw_oldest, FullTransactionId target, uint64 *left, bool *plan, bool *deferred)
 {
+	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_stage_visits, count));
 	SiftSpoolPool pool = {.budget = Min(112 * 1024, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 8)};
 	SiftVacRuns runs = {.pool = &pool};
 	SiftPartitionEntry entry;

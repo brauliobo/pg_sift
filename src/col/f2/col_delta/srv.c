@@ -3,6 +3,7 @@
  * AFTER UPDATE row trigger of track_changes stages instead of a tombstone and a new entry.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "core/page_io.h"
 
@@ -268,6 +269,7 @@ slot_drop(SiftCdiMapSlot *slot)
 static int
 point_row(Relation rel, const SiftF2PartPin *pin, uint32 g, int leaf, int64 value)
 {
+	sift_phase_visit(sift_resource_id(table_delta_lookup, point_row_visits, count));
 	MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift delta key");
 	MemoryContext old = MemoryContextSwitchTo(tmp);
 	SiftLazyGranule lg;
@@ -300,6 +302,7 @@ point_row(Relation rel, const SiftF2PartPin *pin, uint32 g, int leaf, int64 valu
 const SiftColPred *
 sift_cdi_point_pred(Relation rel, const F2Scan *s)
 {
+	sift_phase_visit(sift_resource_id(table_delta_lookup, cdi_point_pred_visits, count));
 	const SiftF2Rel *f = sift_f2_rel(rel);
 	int			leaf = f->nkey ? f->key_cols[0] : -1;
 	const SiftColSchema *schema = sift_col_rel(rel)->schema;

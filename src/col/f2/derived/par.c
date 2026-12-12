@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -369,6 +370,7 @@ bool
 sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 							const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, derived_parallel_build_visits, count));
 	const Oid heapoid = RelationGetRelid(heap);
 	const Oid indexoid = RelationGetRelid(index);
 	const bool refresh = info == NULL;

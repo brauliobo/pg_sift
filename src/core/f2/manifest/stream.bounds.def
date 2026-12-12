@@ -1,0 +1,36 @@
+{
+  "operation": "core.manifest",
+  "feature": "core manifest stream",
+  "variant": "stream",
+  "entry": "core/f2/manifest/log.c@sift_source_next",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "stream",
+  "phase": "stream",
+  "participants": "per backend",
+  "owners": [
+    "core/f2/manifest/log.c@source_delta",
+    "core/f2/manifest/log.c@source_edit"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "core/f2/manifest/log.c@sift_source_next",
+  "sites": {
+    "source_delta.visits": "core/f2/manifest/log.c@source_delta",
+    "source_edit.visits": "core/f2/manifest/log.c@source_edit"
+  },
+  "resources": [
+    ["source_next.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["source_delta.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["source_edit.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_manifest/stream",
+  "fixture": "test/t/col/f2/build_granule_spans.sh",
+  "path": "core manifest stream",
+  "oracle": "indexed rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

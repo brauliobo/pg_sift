@@ -2,6 +2,7 @@
  * their count, so an append keeps the older runs and a probe clears one bit per
  * run. Only page addresses are shared. Visibility is decided on every probe. */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 #include "utils/rel.h"
@@ -103,6 +104,7 @@ run_key(PointRead *r, PointCursor cur)
 static PointRun *
 build_run(PointRead *r, PointCursor cur, const SiftShmBlockKey *key)
 {
+	sift_phase_visit(sift_resource_id(table_delta_lookup, build_run_visits, count));
 	uint32		stop = cur.left & (cur.left - 1);
 	Size		limit = Min((Size) work_mem * 1024 / 4, (Size) 1024 * 1024);
 	Size		bytes = Min(limit, (Size) BLCKSZ);
@@ -178,6 +180,7 @@ done:
 static void
 visit_page(PointRead *r, PointQuery *q)
 {
+	sift_phase_visit(sift_resource_id(table_delta_lookup, visit_page_visits, count));
 	SiftColDeltaTarget *t = q->target;
 	SiftColDeltaRecs it;
 	SiftColDeltaEntryHdr h;
@@ -211,6 +214,7 @@ answered(const PointQuery *q)
 static void
 matches(PointRead *r, const PointRun *run, PointQuery *q)
 {
+	sift_phase_visit(sift_resource_id(table_delta_lookup, matches_visits, count));
 	uint32		lo = 0, hi = run->n;
 	BlockNumber last = InvalidBlockNumber;
 
@@ -263,6 +267,7 @@ probe_run(PointRead *r, PointCursor cur, PointQuery *q)
 void
 sift_col_delta_index_pages(Relation rel, uint32 part_id, BlockNumber head, int added)
 {
+	sift_phase_visit(sift_resource_id(table_delta_lookup, col_delta_index_pages_visits, count));
 	PointRead	r = {.disk = {.rel = rel,.part_id = part_id}};
 	PointCursor cur;
 	int			stop;
@@ -309,6 +314,7 @@ void
 sift_col_delta_point(Relation rel, uint32 part_id, const SiftPartTailView *tv, uint64 ver,
 					 SiftColDeltaTarget *target, const SiftColDeltaOps *ops, SiftColDeltaCollector *collector)
 {
+	sift_phase_visit(sift_resource_id(table_delta_lookup, col_delta_point_visits, count));
 	PointRead	r = {.disk = {.rel = rel,.part_id = part_id,.snap_manifest_ver = ver}};
 	PointQuery	q = {.target = target,.ops = ops,.collector = collector,.reverse = target->part_gen == 0};
 	bool		indexed = tv->col_delta.npages > SIFT_CDDIR_FLAT_PAGES && sift_shm_block_cache_enabled();

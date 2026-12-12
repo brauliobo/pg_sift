@@ -4,6 +4,7 @@
  * collected within maintenance_work_mem: past it they go to sorts that write their runs to temporary files (spool.h), and the map is made from their sorted rows.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -843,6 +844,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 void
 sift_f2s_read_members(SiftF2MemberRead *r, Relation heap, Relation index, const SiftScopeSpec *spec, Snapshot snap, SiftKeyMap *km)
 {
+	sift_phase_visit(sift_resource_id(scope_members_lookup, f2s_read_members_visits, count));
 	Relation	rel;
 	AttrNumber	member, key;
 	const Oid	btree = sift_scope_relation_index(heap, index, spec, &rel, &member, &key);

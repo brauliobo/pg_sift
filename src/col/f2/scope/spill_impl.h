@@ -2,6 +2,7 @@
 #define SIFT_F2_SCOPE_SPILL_IMPL_H
 
 #include "core/limits.h"
+#include "core/bounds.h"
 #include "core/tempfile.h"
 #include "col/codec/codec.h"
 #include "col/compress.h"
@@ -44,6 +45,7 @@ sift_scope_spill_seek(SiftScopeSpill *s, uint64 off)
 static inline void
 sift_scope_spill_index(SiftScopeSpill *s, uint32 bytes, uint8 lz4)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_index_visits, count));
 	const uint32 n = s->nblks;
 	const uint64 end = s->disk_len + bytes;
 
@@ -82,6 +84,7 @@ sift_scope_spill_index(SiftScopeSpill *s, uint32 bytes, uint8 lz4)
 static inline uint32
 sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_window_visits, count));
 	if (blk - s->first >= s->count)
 	{
 		const uint32 first = blk - blk % SIFT_SCOPE_SPILL_PAGE;
@@ -110,6 +113,7 @@ sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
 static inline void
 sift_scope_spill_flush(SiftScopeSpill *s)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_flush_visits, count));
 	MemoryContext old;
 	char	   *packed = NULL;
 	const char *src = s->wbuf;

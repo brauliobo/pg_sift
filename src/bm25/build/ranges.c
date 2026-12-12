@@ -5,6 +5,7 @@
  * ranges so encoding can overlap stitching and building the dictionary.
  */
 #include "bm25/build/int.h"
+#include "core/bounds.h"
 #include "core/spill_gate.h"
 #include "bm25/dict/fst.h"
 #include "core/meta_peek.h"
@@ -66,6 +67,7 @@ plan_runs(SiftBuildShared *shared)
 static void
 write_terms(SiftBuildShared *shared, Relation index, int i, SiftSegmentWriter *rw, Size budget)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, write_terms_visits, count));
 	SiftBuildRanges *rg = &shared->ranges;
 	const SiftTermCut *lo = i > 0 ? &rg->cut[i - 1] : NULL,
 			   *hi = i < rg->nranges - 1 ? &rg->cut[i] : NULL;
@@ -705,6 +707,7 @@ admit_writers(BuildState *bs, SiftRun **runs, int nruns)
 bool
 sift_ranges_write(BuildState *bs, SiftRun **runs, int nruns, bool spool, uint64 gen, SiftSegEntry *entry)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, ranges_write_visits, count));
 	SiftBuildShared *shared = bs->shared;
 	SiftBuildRanges *rg = &shared->ranges;
 	SiftRunPlan plan = {.cuts = rg->cut};

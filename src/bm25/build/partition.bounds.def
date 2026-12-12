@@ -1,0 +1,51 @@
+{
+  "operation": "bm25.build",
+  "feature": "bm25 build partition",
+  "variant": "partition",
+  "entry": "bm25/build/ranges.c@sift_ranges_write",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "partition",
+  "phase": "partition",
+  "participants": "per backend",
+  "owners": [
+    "bm25/build/ranges.c@write_terms",
+    "bm25/runs/cuts.c@merge_samples",
+    "bm25/runs/cuts.c@next_sample",
+    "bm25/runs/cuts.c@open_samples",
+    "bm25/runs/cuts.c@reader_to_term",
+    "bm25/runs/cuts.c@sift_runs_cuts",
+    "bm25/runs/reader.c@run_finish"
+  ],
+  "windows": 1,
+  "inputs": {
+    "runs": "count"
+  },
+  "measured": {},
+  "site": "bm25/build/ranges.c@sift_ranges_write",
+  "sites": {
+    "write_terms.visits": "bm25/build/ranges.c@write_terms",
+    "merge_samples.visits": "bm25/runs/cuts.c@merge_samples",
+    "next_sample.visits": "bm25/runs/cuts.c@next_sample",
+    "open_samples.visits": "bm25/runs/cuts.c@open_samples",
+    "reader_to_term.visits": "bm25/runs/cuts.c@reader_to_term",
+    "runs_cuts.visits": "bm25/runs/cuts.c@sift_runs_cuts",
+    "run_finish.visits": "bm25/runs/reader.c@run_finish"
+  },
+  "resources": [
+    ["ranges_write.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_terms.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_samples.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["next_sample.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["open_samples.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["reader_to_term.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["runs_cuts.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["run_finish.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "bm25_build/partition",
+  "fixture": "test/sql/bm25/build/run_cuts.sql",
+  "path": "bm25 build partition",
+  "oracle": "matching documents",
+  "axis": "runs",
+  "pass": "one visit per owner invocation"
+}

@@ -726,6 +726,7 @@ merge_segments(Relation index, SiftWriteTarget *wt, const void *arg)
 static bool
 claim_all(Relation index, MergeSel *sel)
 {
+	sift_phase_visit(sift_resource_id(bm25_merge_choose, claim_all_visits, count));
 	for (int i = 0; i < sel->n; i++)
 		if (!claim(index, sel->seg[i].gen, false))
 		{
@@ -821,6 +822,7 @@ merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, Merge
 int
 merge_locked(Relation index, bool force)
 {
+	sift_phase_visit(sift_resource_id(bm25_merge_choose, merge_locked_visits, count));
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift merge selection");
 	SiftMergeQueue queue = {0};
 	MergeSel	sel = {.selection = cx,.queue = &queue};

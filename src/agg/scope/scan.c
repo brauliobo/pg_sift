@@ -6,6 +6,7 @@
  */
 /* check-memory: allow-allocs the members of one key and the keys of one scan */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -219,6 +220,7 @@ weight_entry(const SiftScopeWeights *w, Datum value)
 static int64
 member_pairs(const SiftScopeMembers *m)
 {
+	sift_phase_visit(sift_resource_id(scope_members_lookup, member_pairs_visits, count));
 	int64		pairs = 0;
 
 	if (m->nkeys == NULL)

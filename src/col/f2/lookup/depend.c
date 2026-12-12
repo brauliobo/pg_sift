@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/reloptions.h"
@@ -48,6 +49,7 @@ typedef struct OldLookupDeps
 static bool
 old_lookup_dependency(Oid relid, const OldLookupDeps *old)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_alter, old_lookup_dependency_visits, count));
 	Oid         table = old->standalone ? IndexGetRelation(relid, true) : InvalidOid;
 	bool        matches = false;
 
@@ -59,6 +61,7 @@ old_lookup_dependency(Oid relid, const OldLookupDeps *old)
 static void
 clear_lookup_columns(Relation index, const OldLookupDeps *old)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_alter, clear_lookup_columns_visits, count));
 	Relation	catalog = table_open(DependRelationId, RowExclusiveLock);
 	ScanKeyData keys[2];
 	SysScanDesc scan;
@@ -83,6 +86,7 @@ clear_lookup_columns(Relation index, const OldLookupDeps *old)
 static void
 depend_on_lookup(Relation index, const SiftListLookupResolved *r)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_alter, depend_on_lookup_visits, count));
 	ObjectAddress from;
 	ObjectAddress to;
 	AttrNumber	entity[] = {r->entity_pk, r->entity_attr};
@@ -148,6 +152,7 @@ sift_list_lookup_ddl(const SiftListLookupSource *source)
 void
 sift_list_lookup_reset(Relation index, Datum before)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_alter, list_lookup_reset_visits, count));
 	const char *lookup = NULL;
 	const char *unnest = NULL;
 	const char *current;
@@ -178,6 +183,7 @@ sift_list_lookup_reset(Relation index, Datum before)
 void
 sift_list_lookup_journal_alter(Relation index, Datum before)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_alter, list_lookup_journal_alter_visits, count));
 	const SiftColOptions *old = (const SiftColOptions *) am_col_amoptions(before, false);
 	const char *key = old && old->track_changes ? GET_STRING_RELOPTION(old, track_changes) : "auto";
 	SiftDependScan scan;
@@ -211,6 +217,7 @@ sift_list_lookup_journal_alter(Relation index, Datum before)
 void
 sift_list_lookup_check_type(Oid heap, const char *col)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_alter, list_lookup_check_type_visits, count));
 	AttrNumber	att = get_attnum(heap, col);
 	SiftDependScan scan;
 	SiftDependEdge e;

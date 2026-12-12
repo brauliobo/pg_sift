@@ -4,6 +4,7 @@
  * the write of one range of them
  */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "core/cmp.h"
 #include "bm25/runs/int.h"
 #include "core/memtrack.h"
@@ -67,6 +68,7 @@ typedef struct SampleCursor
 static void
 open_samples(SampleCursor *cur, SiftRun *run, SiftSpool *pool, SiftRunPlan *plan)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, open_samples_visits, count));
 	RunIO	   *io = &cur->io;
 	SiftSpool  *sp = runs_run_open(run);
 
@@ -103,6 +105,7 @@ open_samples(SampleCursor *cur, SiftRun *run, SiftSpool *pool, SiftRunPlan *plan
 static bool
 next_sample(SampleCursor *cur)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, next_sample_visits, count));
 	if (!cur->left)
 		return false;
 	cur->left--;
@@ -141,6 +144,7 @@ static int
 merge_samples(SampleCursor *cursor, int nruns, binaryheap *heap, uint64 total, int target,
 			  uint64 *starts, SiftSpool *offsets, SiftRunPlan *plan)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, merge_samples_visits, count));
 	uint64		acc = 0;
 	int			ncuts = 0;
 
@@ -189,6 +193,7 @@ merge_samples(SampleCursor *cursor, int nruns, binaryheap *heap, uint64 total, i
 int
 sift_runs_cuts(SiftRun **runs, int nruns, uint64 min_bytes, int target, SiftRunPlan *plan, const char *name)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, runs_cuts_visits, count));
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift run cuts");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	SampleCursor *cursor = palloc0(nruns * sizeof(*cursor));
@@ -262,6 +267,7 @@ sift_runs_cuts(SiftRun **runs, int nruns, uint64 min_bytes, int target, SiftRunP
 static void
 reader_to_term(RunReader *rd, uint64 at, const SiftTermCut *lo)
 {
+	sift_phase_visit(sift_resource_id(bm25_build_partition, reader_to_term_visits, count));
 	if (!at)
 		return;
 	io_seek_phys(&rd->io, at);

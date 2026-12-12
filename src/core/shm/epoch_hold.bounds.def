@@ -1,0 +1,33 @@
+{
+  "operation": "core.epoch",
+  "feature": "core epoch hold",
+  "variant": "hold",
+  "entry": "core/shm/struct_epoch.c@sift_struct_epoch_hold",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "hold",
+  "phase": "hold",
+  "participants": "per backend",
+  "owners": [
+    "core/shm/struct_epoch.c@reader_index"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "core/shm/struct_epoch.c@sift_struct_epoch_hold",
+  "sites": {
+    "reader_index.visits": "core/shm/struct_epoch.c@reader_index"
+  },
+  "resources": [
+    ["reader_index.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["struct_epoch_hold.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_epoch/hold",
+  "fixture": "test/sql/table/f2/cursor_release_order.sql",
+  "path": "core epoch hold",
+  "oracle": "visible rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/col.h"
 #include "col/f2/l0/batch_codec.h"
@@ -432,6 +433,7 @@ sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, con
 static int
 compact_children(SiftL0TidScratch *scratch, const SiftPartSpec *spec)
 {
+	sift_phase_visit(sift_resource_id(col_stage_decode, compact_children_visits, count));
 	int			n = 0;
 
 	for (int c = 0; c < spec->ncols; c++)
@@ -452,6 +454,7 @@ compact_children(SiftL0TidScratch *scratch, const SiftPartSpec *spec)
 static const char *
 skip_compact_row(const char *p, const char *end, const SiftPartSpec *spec, int ntop)
 {
+	sift_phase_visit(sift_resource_id(col_stage_decode, skip_compact_row_visits, count));
 	const uint8 *mask = (const uint8 *) take(&p, end, (2 * ntop + 7) / 8);
 	const char *lengths = p;
 	SiftL0TidScratch scratch;
@@ -500,6 +503,7 @@ skip_compact_row(const char *p, const char *end, const SiftPartSpec *spec, int n
 void
 sift_l0_batch_tids(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec *spec, uint64 *tids)
 {
+	sift_phase_visit(sift_resource_id(col_stage_decode, l0_batch_tids_visits, count));
 	if (b->nrows > SIFT_GRANULE_ROWS)
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: invalid slab batch of %u rows", b->nrows));
 	if (batch_compact(rel, b))
@@ -531,6 +535,7 @@ sift_l0_batch_tids(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec 
 void
 sift_l0_batch_tid_bounds(Relation rel, const SiftL0BatchHeader *b, const SiftPartSpec *spec, uint64 *tid_min, uint64 *tid_max)
 {
+	sift_phase_visit(sift_resource_id(col_stage_decode, l0_batch_tid_bounds_visits, count));
 	uint64		tids[SIFT_GRANULE_ROWS];
 
 	sift_l0_batch_tids(rel, b, spec, tids);

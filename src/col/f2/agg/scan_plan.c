@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "col/dictshm/dictshm.h"
 #include "col/f2/agg/scan_int.h"
@@ -19,6 +20,7 @@ prepare_index_plan(SiftAggScan *s, const SiftScopeRouter *router)
 void
 sift_agg_scan_plan_stream(SiftAggScan *s, const SiftScopeRouter *router, Size bytes, SiftPlanEmit emit, void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, agg_scan_plan_stream_visits, count));
 	if (s->scan != NULL)
 	{
 		prepare_index_plan(s, router);
@@ -41,6 +43,7 @@ index_morsels(SiftAggScan *s, const uint64 *dead, uint32 n, bool (*lookup) (void
 void
 sift_agg_scan_morsel_stream(SiftAggScan *s, bool (*lookup) (void *, uint64), void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, agg_scan_morsel_stream_visits, count));
 	if (s->scan != NULL)
 		index_morsels(s, NULL, 0, lookup, arg);
 	else
@@ -50,6 +53,7 @@ sift_agg_scan_morsel_stream(SiftAggScan *s, bool (*lookup) (void *, uint64), voi
 void
 sift_agg_scan_plan(SiftAggScan *s, const SiftScopeRouter *router, SiftParPlan *out)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, agg_scan_plan_visits, count));
 	if (s->scan != NULL)
 	{
 		prepare_index_plan(s, router);
@@ -64,6 +68,7 @@ sift_agg_scan_plan(SiftAggScan *s, const SiftScopeRouter *router, SiftParPlan *o
 void
 sift_agg_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged)
 {
+	sift_phase_visit(sift_resource_id(col_scan_schedule, agg_scan_morsel_begin_visits, count));
 	if (s->scan != NULL)
 		index_morsels(s, staged_dead, nstaged, NULL, NULL);
 	else

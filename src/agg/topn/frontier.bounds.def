@@ -1,0 +1,40 @@
+{
+  "operation": "agg.topn",
+  "feature": "agg topn frontier",
+  "variant": "frontier",
+  "entry": "agg/topn/node.c@topn_tournament",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "frontier",
+  "phase": "frontier",
+  "participants": "per backend",
+  "owners": [
+    "agg/topn/tourn.c@sift_tourn_page_frontier",
+    "col/f2/agg/topn.c@expand_partition",
+    "col/f2/agg/topn.c@part_of",
+    "col/f2/agg/topn.c@sift_f2_agg_topn_open"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "agg/topn/tourn.c@sift_tourn_page_frontier",
+  "sites": {
+    "expand_partition.visits": "col/f2/agg/topn.c@expand_partition",
+    "part_of.visits": "col/f2/agg/topn.c@part_of",
+    "f2_agg_topn_open.visits": "col/f2/agg/topn.c@sift_f2_agg_topn_open"
+  },
+  "resources": [
+    ["tourn_page_frontier.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["expand_partition.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["part_of.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_agg_topn_open.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_topn/frontier",
+  "fixture": "test/sql/col/f2/agg_bridge_topn_mem.sql",
+  "path": "agg topn frontier",
+  "oracle": "ordered rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

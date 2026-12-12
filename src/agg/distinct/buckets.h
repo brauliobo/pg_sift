@@ -3,6 +3,7 @@
 #define SIFT_AGG_DISTINCT_BUCKETS_H
 
 #include "miscadmin.h"
+#include "core/bounds.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
@@ -89,6 +90,7 @@ du_pair_cmp(const void *a, const void *b)
 static void
 bucket_ordered(DuBucket *b)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, bucket_ordered_visits, count));
 	uint32		out = 1;
 
 	DU_STAT(sift_du_stats.sorted++);
@@ -110,6 +112,7 @@ bucket_ordered(DuBucket *b)
 static void
 bucket_hash(DuBucket *b, uint32 *slots, uint64 cap)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, bucket_hash_visits, count));
 	uint32		out = 0;
 
 	memset(slots, 0, cap * sizeof(uint32));
@@ -142,6 +145,7 @@ bucket_hash(DuBucket *b, uint32 *slots, uint64 cap)
 static bool
 bucket_dedup(DuSet *d, DuBucket *b, bool final, uint64 window)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, bucket_dedup_visits, count));
 	const uint64 cap = pg_nextpower2_64(Max(64, (uint64) b->n * 2));
 
 	DU_STAT(sift_du_stats.visits += b->n);
@@ -175,6 +179,7 @@ bucket_dedup(DuSet *d, DuBucket *b, bool final, uint64 window)
 static bool
 buckets_reduce(DuSet *d, bool final)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, buckets_reduce_visits, count));
 	const uint64 window = final ? (uint64) sift_limit(dist_final_scratch, PG_UINT32_MAX) : UINT64_MAX;
 	uint64		kept = 0;
 
@@ -210,6 +215,7 @@ buckets_reduce(DuSet *d, bool final)
 static bool
 bucket_put(DuSet *d, DuPair e, uint64 h)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, bucket_put_visits, count));
 	DuBucket   *b = bucket_of(d, h);
 	uint64		counters = 0;
 
@@ -247,6 +253,7 @@ bucket_put(DuSet *d, DuPair e, uint64 h)
 static bool
 to_buckets(DuSet *d)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, to_buckets_visits, count));
 	const uint64 live = bucket_bytes(d);
 	const uint64 directory = DU64G_BUCKETS * sizeof(DuBucket);
 	uint64		bytes = directory;
@@ -314,6 +321,7 @@ to_buckets(DuSet *d)
 static void
 buckets_free(DuSet *d)
 {
+	sift_phase_visit(sift_resource_id(agg_distinct_reduce, buckets_free_visits, count));
 	for (int i = 0; d->bk != NULL && i < DU64G_BUCKETS; i++)
 		if (d->bk[i].p != NULL)
 			pfree(d->bk[i].p);

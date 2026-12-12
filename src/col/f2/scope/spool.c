@@ -98,6 +98,7 @@ new_file(SiftScopeSpool *s)
 static void
 write_run(SiftScopeSpool *s, Row *rows, uint32 n)
 {
+	sift_phase_visit(sift_resource_id(scope_members_sort, write_run_visits, count));
 	if (s->file == NULL)
 		s->file = new_file(s);
 	qsort_arg(rows, n, sizeof(Row), row_order, s);
@@ -125,6 +126,7 @@ spill(SiftScopeSpool *s)
 void
 sift_scope_spool_put(SiftScopeSpool *s, int64 a, int64 b)
 {
+	sift_phase_visit(sift_resource_id(scope_members_sort, scope_spool_put_visits, count));
 	if (s->n == s->run_rows)
 	{
 		const Size bytes = mul_size(s->run_rows, 2 * sizeof(Row));
@@ -199,6 +201,7 @@ merge_runs(SiftScopeSpool *s, Run *run, BufFile *out, uint64 start, uint64 width
 static void
 merge_passes(SiftScopeSpool *s, uint32 run_rows)
 {
+	sift_phase_visit(sift_resource_id(scope_members_sort, merge_passes_visits, count));
 	const Size bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
 	Row		   *pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
 	Run			run[FAN_IN];

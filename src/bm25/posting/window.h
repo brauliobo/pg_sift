@@ -1,5 +1,6 @@
 #ifndef SIFT_POSTING_WINDOW_H
 #define SIFT_POSTING_WINDOW_H
+#include "core/bounds.h"
 
 static void
 metadata_read(SiftPostingCursor *c, uint64 off, Size bytes, void *dst)
@@ -18,6 +19,7 @@ metadata_decoded(uint32 n)
 static uint32
 window_scores(SiftPostingCursor *c, SiftPostWindow *w, uint32 first)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, window_scores_visits, count));
 	SiftPostStream *s = c->stream;
 
 	w->first = first;
@@ -37,6 +39,7 @@ window_scores(SiftPostingCursor *c, SiftPostWindow *w, uint32 first)
 static void
 stream_scores(SiftPostingCursor *c)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, stream_scores_visits, count));
 	SiftPostStream *s = c->stream;
 
 	for (uint32 end = c->ng; end > 0;)
@@ -57,6 +60,7 @@ stream_scores(SiftPostingCursor *c)
 static void
 window_seek(SiftPostingCursor *c, SiftPostWindow *w, uint32 first)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, window_seek_visits, count));
 	SiftPostStream *s = c->stream;
 	uint32		at = 0, row = 0;
 
@@ -91,6 +95,7 @@ window_seek(SiftPostingCursor *c, SiftPostWindow *w, uint32 first)
 static void
 expand_bounds(SiftGroupBounds *bounds, const uint32 *keys, const SiftGroupScore *score, const uint8 *row, uint32 n)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, expand_bounds_visits, count));
 	for (uint32 j = 0; j < n; j++)
 	{
 		SiftGroupBounds *b = &bounds[j];

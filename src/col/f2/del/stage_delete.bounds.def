@@ -1,0 +1,39 @@
+{
+  "operation": "col.stage",
+  "feature": "col stage delete",
+  "variant": "delete",
+  "entry": "col/f2/l0/stage_del.c@sift_stage_del_stream",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "delete",
+  "phase": "delete",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/del/pend.h@sift_pdel_lookup",
+    "col/f2/l0/stage_del.c@index_deletes",
+    "col/f2/l0/stage_del.c@sift_stage_del_index_reset"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/del/pend.h@sift_pdel_lookup",
+  "sites": {
+    "index_deletes.visits": "col/f2/l0/stage_del.c@index_deletes",
+    "stage_del_index_reset.visits": "col/f2/l0/stage_del.c@sift_stage_del_index_reset",
+    "stage_del_stream.visits": "col/f2/l0/stage_del.c@sift_stage_del_stream"
+  },
+  "resources": [
+    ["pdel_lookup.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["index_deletes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stage_del_index_reset.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stage_del_stream.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_stage/delete",
+  "fixture": "test/sql/col/f2/build_stage_epoch_deletes.sql",
+  "path": "col stage delete",
+  "oracle": "surviving rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

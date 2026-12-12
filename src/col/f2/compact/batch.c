@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/compact/batch.h"
 #include "col/f2/key_sig.h"
@@ -20,6 +21,7 @@ sift_compact_batch_begin(SiftCompactBatch *b, uint64 version)
 static void
 stage_outputs(SiftCompactBatch *b, SiftCompactChunk *run, SiftCompactResult *res)
 {
+	sift_phase_visit(sift_resource_id(col_compact_publish, stage_outputs_visits, count));
 	res->nparts_out = run->nout;
 	for (int i = 0; i < run->nout; i++)
 	{
@@ -38,6 +40,7 @@ stage_outputs(SiftCompactBatch *b, SiftCompactChunk *run, SiftCompactResult *res
 uint64
 sift_compact_batch_stage(SiftCompactBatch *b, SiftSpool *source, int n)
 {
+	sift_phase_visit(sift_resource_id(col_compact_publish, compact_batch_stage_visits, count));
 	Relation rel = b->rel;
 	uint64 id = b->entry->part_id;
 	SiftMemTracker mem;
@@ -87,6 +90,7 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 void
 sift_compact_batch_end(SiftCompactBatch *b)
 {
+	sift_phase_visit(sift_resource_id(col_compact_publish, compact_batch_end_visits, count));
 	if (!b->committed)
 	{
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vacuum abandon");

@@ -7,6 +7,7 @@
  * is built anew from the new root: nothing it wrote was reachable.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/xact.h"
 #include "storage/lmgr.h"
@@ -506,6 +507,7 @@ bool
 sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version,
 				volatile SiftManifestPublish *publish)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_publish, mf_publish_visits, count));
 	BlkVec		dead = {0};
 	BlockNumber root;
 	int			level,

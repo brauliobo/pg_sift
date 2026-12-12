@@ -5,6 +5,7 @@
  */
 /* check-memory: allow-allocs the codes of the keys of one statement and their members */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "catalog/pg_class_d.h"
 #include "utils/lsyscache.h"
@@ -57,6 +58,7 @@ static void
 scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, bool by_key, SiftScopeMembers *out,
 				  const struct SiftScopeRouter **router)
 {
+	sift_phase_visit(sift_resource_id(scope_members_lookup, f1_scope_key_members_visits, count));
 	int64	   *codes = palloc(Max(nkeys, 1) * sizeof(int64));
 
 	for (int i = 0; i < nkeys; i++)

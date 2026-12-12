@@ -1,0 +1,42 @@
+{
+  "operation": "bm25.merge",
+  "feature": "bm25 merge choose",
+  "variant": "choose",
+  "entry": "bm25/merge/merge.c@sift_merge_pick",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "choose",
+  "phase": "choose",
+  "participants": "per backend",
+  "owners": [
+    "bm25/merge/merge.c@immutables",
+    "bm25/merge/merge.c@sift_merge_replace",
+    "bm25/step.c@claim_all",
+    "bm25/step.c@merge_locked"
+  ],
+  "windows": 1,
+  "inputs": {
+    "segments": "segments"
+  },
+  "measured": {},
+  "site": "bm25/merge/merge.c@sift_merge_pick",
+  "sites": {
+    "immutables.visits": "bm25/merge/merge.c@immutables",
+    "merge_replace.visits": "bm25/merge/merge.c@sift_merge_replace",
+    "claim_all.visits": "bm25/step.c@claim_all",
+    "merge_locked.visits": "bm25/step.c@merge_locked"
+  },
+  "resources": [
+    ["immutables.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_pick.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_replace.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["claim_all.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_locked.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "bm25_merge/choose",
+  "fixture": "test/sql/bm25/merge/fanin.sql",
+  "path": "bm25 merge choose",
+  "oracle": "matching documents",
+  "axis": "segments",
+  "pass": "one visit per owner invocation"
+}

@@ -1,0 +1,48 @@
+{
+  "operation": "table.delta",
+  "feature": "table delta lookup",
+  "variant": "lookup",
+  "entry": "table/f2/col_delta/point.c@sift_col_delta_point",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "lookup",
+  "phase": "lookup",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/col_delta/srv.c@point_row",
+    "col/f2/col_delta/srv.c@sift_cdi_point_pred",
+    "table/f2/col_delta/point.c@build_run",
+    "table/f2/col_delta/point.c@matches",
+    "table/f2/col_delta/point.c@sift_col_delta_index_pages",
+    "table/f2/col_delta/point.c@visit_page"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/col_delta/srv.c@sift_cdi_point_pred",
+  "sites": {
+    "point_row.visits": "col/f2/col_delta/srv.c@point_row",
+    "build_run.visits": "table/f2/col_delta/point.c@build_run",
+    "matches.visits": "table/f2/col_delta/point.c@matches",
+    "col_delta_index_pages.visits": "table/f2/col_delta/point.c@sift_col_delta_index_pages",
+    "col_delta_point.visits": "table/f2/col_delta/point.c@sift_col_delta_point",
+    "visit_page.visits": "table/f2/col_delta/point.c@visit_page"
+  },
+  "resources": [
+    ["point_row.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["cdi_point_pred.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["build_run.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["matches.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["col_delta_index_pages.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["col_delta_point.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["visit_page.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "table_delta/lookup",
+  "fixture": "test/t/col/f2/delta_point_cost.sh",
+  "path": "table delta lookup",
+  "oracle": "visible rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

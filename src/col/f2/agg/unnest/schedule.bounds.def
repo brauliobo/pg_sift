@@ -1,0 +1,33 @@
+{
+  "operation": "col.unnest",
+  "feature": "col unnest schedule",
+  "variant": "schedule",
+  "entry": "col/f2/agg/unnest/morsel.c@par_plan_stream",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "schedule",
+  "phase": "schedule",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/unnest/morsel.c@par_morsel_stream"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/agg/unnest/morsel.c@par_morsel_stream",
+  "sites": {
+    "par_plan_stream.visits": "col/f2/agg/unnest/morsel.c@par_plan_stream"
+  },
+  "resources": [
+    ["par_morsel_stream.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["par_plan_stream.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_unnest/schedule",
+  "fixture": "test/sql/col/f2/delta_unnest_pull.sql",
+  "path": "col unnest schedule",
+  "oracle": "expanded rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

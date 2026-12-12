@@ -7,6 +7,7 @@
  * new index, so the triggers follow the index that stays.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "funcapi.h"
 
@@ -166,6 +167,7 @@ static void gone_xact(XactEvent event, void *arg);
 void
 sift_col_track_dropping(Oid indexoid, Oid heapoid, bool concurrent)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, col_track_dropping_visits, count));
 	sift_drop_stats.events++;
 	sift_cwbuf_arena_forget(indexoid);
 	if (!concurrent)

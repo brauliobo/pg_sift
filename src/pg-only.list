@@ -262,6 +262,7 @@ bm25/facet/buffer.h
 bm25/facet/f2_facet.c
 bm25/facet/f2_facet.h
 bm25/facet/facet.c
+bm25/facet/reduce.bounds.def
 bm25/facet/recheck.c
 bm25/facet/recheck.h
 bm25/facet/reduce.c
@@ -271,6 +272,7 @@ bm25/facet/rls.h
 bm25/funcs.c
 bm25/hitspill.c
 bm25/maint.c
+bm25/merge/choose.bounds.def
 bm25/merge/ranges.c
 bm25/merge/select.bounds.def
 bm25/planner/attr.c
@@ -282,6 +284,7 @@ bm25/planner/planner.c
 bm25/planner/planner.h
 bm25/planner/post.c
 bm25/planner/ties.c
+bm25/posting/rank_stream.bounds.def
 bm25/pushdown.c
 bm25/pushdown.h
 bm25/read_test.c
@@ -398,6 +401,7 @@ col/f1/test/
 col/f1/tomblog.c
 col/f1/track/drop.c
 col/f1/track/dv.c
+col/f1/track/index_retire.bounds.def
 col/f1/track/made.c
 col/f1/track/rows.c
 col/f1/track/track.c
@@ -511,6 +515,7 @@ col/f2/agg/scan_arms.c
 col/f2/agg/scan_fill.c
 col/f2/agg/scan_int.h
 col/f2/agg/scan_plan.c
+col/f2/agg/scan_schedule.bounds.def
 col/f2/agg/scan_table.c
 col/f2/agg/scope/dim_ext.c
 col/f2/agg/scope/dim_set.c
@@ -568,6 +573,7 @@ col/f2/agg/unnest/two_stream_outer.h
 col/f2/agg/unnest/two_stream_par.c
 col/f2/agg/unnest/two_stream_par.h
 col/f2/agg/unnest/two_stream_plan.c
+col/f2/agg/unnest/schedule.bounds.def
 col/f2/agg/unnest/where.c
 col/f2/agg/unnest/xtest.c
 col/f2/agg/zones.c
@@ -577,6 +583,7 @@ col/f2/batch.c
 col/f2/batch.h
 col/f2/build/build.c
 col/f2/build/build.h
+col/f2/build/validate.bounds.def
 col/f2/build/commit.c
 col/f2/build/int.h
 col/f2/build/loser.c
@@ -617,6 +624,7 @@ col/f2/check_test.c
 col/f2/choices.c
 col/f2/choices.h
 col/f2/cluster.c
+col/f2/col_delta/delta_lookup.bounds.def
 col/f2/col_delta/diff.c
 col/f2/col_delta/diff.h
 col/f2/col_delta/fallback.c
@@ -632,6 +640,7 @@ col/f2/compact/batch.c
 col/f2/compact/batch.h
 col/f2/compact/compact.c
 col/f2/compact/compact.h
+col/f2/compact/publish.bounds.def
 col/f2/compact/dead.c
 col/f2/compact/dead.h
 col/f2/compact/dict.c
@@ -758,6 +767,7 @@ col/f2/del/pend_xlog.c
 col/f2/del/route.c
 col/f2/del/slab.c
 col/f2/del/slab.h
+col/f2/del/stage_delete.bounds.def
 col/f2/drop/parts.c
 col/f2/drop/parts.h
 col/f2/drop/plan.c
@@ -784,6 +794,7 @@ col/f2/heap_probe.h
 col/f2/inspect.c
 col/f2/journal.c
 col/f2/journal.h
+col/f2/journal_connect.bounds.def
 col/f2/journal_create.c
 col/f2/key_sig.c
 col/f2/key_sig.h
@@ -808,6 +819,7 @@ col/f2/l0/slab.h
 col/f2/l0/slab_flush.c
 col/f2/l0/stage.c
 col/f2/l0/stage.h
+col/f2/l0/stage_decode.bounds.def
 col/f2/l0/stage_del.c
 col/f2/l0/stage_flush.c
 col/f2/l0/stage_int.h
@@ -817,6 +829,7 @@ col/f2/l0/stats_test.c
 col/f2/l0/xlog.c
 col/f2/locate.bounds.def
 col/f2/locate.c
+col/f2/lookup/alter.bounds.def
 col/f2/maint.c
 col/f2/marks.c
 col/f2/marks.h
@@ -992,6 +1005,8 @@ col/f2/scope/mem.c
 col/f2/scope/mem.h
 col/f2/scope/members.c
 col/f2/scope/members.h
+col/f2/scope/members_lookup.bounds.def
+col/f2/scope/members_sort.bounds.def
 col/f2/scope/over.c
 col/f2/scope/over_cache.c
 col/f2/scope/over_days.c
@@ -1016,6 +1031,7 @@ col/f2/scope/scope.c
 col/f2/scope/scope.h
 col/f2/scope/slot.c
 col/f2/scope/spill.h
+col/f2/scope/spill_encode.bounds.def
 col/f2/scope/spill_impl.h
 col/f2/scope/spool.c
 col/f2/scope/spool.h
@@ -1322,6 +1338,8 @@ core/f2/manifest/int.h
 core/f2/manifest/log.c
 core/f2/manifest/manifest.c
 core/f2/manifest/manifest.h
+core/f2/manifest/publish.bounds.def
+core/f2/manifest/stream.bounds.def
 core/f2/manifest/many.c
 core/f2/manifest/pages.c
 core/f2/manifest/part_edit.c
@@ -1468,6 +1486,7 @@ core/shm/dhash.h
 core/shm/dsa_attach.h
 core/shm/dsmreg.c
 core/shm/dsmreg.h
+core/shm/epoch_hold.bounds.def
 core/shm/lease.c
 core/shm/lease.h
 core/shm/lease_int.h

@@ -4,6 +4,7 @@
  */
 
 #include "bm25/kernels/kernels.h"
+#include "core/bounds.h"
 #include "bm25/posting/posting.h"
 #include "bm25/posting/int.h"
 #include "bm25/segment/segment.h"
@@ -295,6 +296,7 @@ stream_key(SiftPostingCursor *c, uint32 i)
 uint32
 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, post_window_seek_visits, count));
 	SiftPostStream *s = c->stream;
 	uint32		lo = start, hi = c->ng;
 
@@ -404,6 +406,7 @@ stream_directory(SiftPostingCursor *c, uint64 tables)
 SiftPostingCursor *
 sift_post_open_stream(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, post_open_stream_visits, count));
 	uint32		head[3];
 	Size		len;
 	uint64		tables;
@@ -571,6 +574,7 @@ sift_post_max_bound(const SiftPostingCursor *c)
 const SiftGroupBounds *
 sift_post_bounds(SiftPostingCursor *c, int *n)
 {
+	sift_phase_visit(sift_resource_id(bm25_rank_stream, post_bounds_visits, count));
 	if (c->stream)
 	{
 		*n = c->ng;

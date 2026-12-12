@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "agg/order/bsort.h"
 #include "col/f2/derived/ledger_dir.h"
@@ -173,6 +174,7 @@ sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRecord *r)
 void
 sift_derived_output_end(SiftDerivedBuild *build)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, derived_output_end_visits, count));
 	SiftDerivedOutput *out = build->ledger.output;
 
 	if (build->guard.armed)
@@ -219,6 +221,7 @@ node_items(const SiftDerivedLedger *ledger, const DirShape *shape, const BlockNu
 static void
 fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_derived_schedule, fill_node_visits, count));
 	const DirWrite *w = arg;
 	const int at = w->ordinals[p];
 	const int n = entry_count(w->shape, w->level, at);

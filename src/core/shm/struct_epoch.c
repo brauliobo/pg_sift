@@ -1,4 +1,5 @@
 #include "core/shm/budget.h"
+#include "core/bounds.h"
 #include "core/host.h"
 
 #include "access/relation.h"
@@ -118,6 +119,7 @@ sift_struct_epoch_attach(void)
 static uint32
 reader_index(const BackendReaders *b, uint32 count, RelFileLocator locator)
 {
+	sift_phase_visit(sift_resource_id(core_epoch_hold, reader_index_visits, count));
 	for (uint32 i = 0; i < count; i++)
 		if (RelFileLocatorEquals(b->slots[i].locator, locator))
 			return i;
@@ -199,6 +201,7 @@ release_hold(void *arg)
 bool
 sift_struct_epoch_hold(Relation rel, MemoryContext owner)
 {
+	sift_phase_visit(sift_resource_id(core_epoch_hold, struct_epoch_hold_visits, count));
 	EpochHold *hold = MemoryContextAlloc(owner, sizeof(*hold));
 
 	if (!sift_struct_epoch_enter(rel))

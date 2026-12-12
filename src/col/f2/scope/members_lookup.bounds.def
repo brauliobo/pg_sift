@@ -1,0 +1,39 @@
+{
+  "operation": "scope.members",
+  "feature": "scope members lookup",
+  "variant": "lookup",
+  "entry": "agg/scope/scan.c@member_pairs",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "lookup",
+  "phase": "lookup",
+  "participants": "per backend",
+  "owners": [
+    "col/f1_engine/store_ops_scope.c@scope_key_members",
+    "col/f2/scope/twohop.c@sift_f2s_read_members",
+    "col/f2/store/ops_scope.c@scope_key_members"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/scope/twohop.c@sift_f2s_read_members",
+  "sites": {
+    "member_pairs.visits": "agg/scope/scan.c@member_pairs",
+    "f1_scope_key_members.visits": "col/f1_engine/store_ops_scope.c@scope_key_members",
+    "f2_scope_key_members.visits": "col/f2/store/ops_scope.c@scope_key_members"
+  },
+  "resources": [
+    ["member_pairs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f1_scope_key_members.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_read_members.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_scope_key_members.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_members/lookup",
+  "fixture": "test/sql/agg/scope/member_scale_dedup.sql",
+  "path": "scope members lookup",
+  "oracle": "distinct members",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

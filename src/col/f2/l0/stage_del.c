@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "port/pg_bitutils.h"
 
@@ -26,6 +27,7 @@ sift_stage_del_index_add(SiftTxnStage *st, int i)
 static void
 index_deletes(SiftTxnStage *st)
 {
+	sift_phase_visit(sift_resource_id(col_stage_delete, index_deletes_visits, count));
 	memset(st->del_htab, 0, st->del_htab_cap * sizeof(uint32));
 	for (int i = 0; i < st->ndels; i++)
 		sift_stage_del_index_add(st, i);
@@ -35,6 +37,7 @@ index_deletes(SiftTxnStage *st)
 void
 sift_stage_del_index_reset(SiftTxnStage *st)
 {
+	sift_phase_visit(sift_resource_id(col_stage_delete, stage_del_index_reset_visits, count));
 	uint32		cap = pg_nextpower2_32(Max((uint32) st->ndels * 2, DEL_HTAB_MIN));
 	MemoryContext old = MemoryContextSwitchTo(st->cx);
 
@@ -153,6 +156,7 @@ delete_order(const void *a, const void *b)
 void
 sift_stage_del_stream(SiftTxnStage *st, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_stage_delete, stage_del_stream_visits, count));
 	uint64 ids[128];
 	int n = 0;
 

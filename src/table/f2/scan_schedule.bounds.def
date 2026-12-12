@@ -1,0 +1,57 @@
+{
+  "operation": "table.scan",
+  "feature": "table scan schedule",
+  "variant": "schedule",
+  "entry": "table/f2/scan.c@sift_tbl_f2_scan_begin",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "schedule",
+  "phase": "schedule",
+  "participants": "per backend",
+  "owners": [
+    "table/f2/scan.c@claim_span",
+    "table/f2/scan.c@list_units",
+    "table/f2/scan.c@next_granule",
+    "table/f2/scan.c@next_source",
+    "table/f2/scan.c@seek_window",
+    "table/f2/scan_parallel.c@scan_read_directory",
+    "table/f2/scan_parallel.c@sift_scan_freeze_parts",
+    "table/f2/scan_parallel.c@sift_scan_next_partition",
+    "table/f2/scan_parallel.c@sift_tbl_f2_parallelscan_reinitialize"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "table/f2/scan.c@sift_tbl_f2_scan_begin",
+  "sites": {
+    "claim_span.visits": "table/f2/scan.c@claim_span",
+    "list_units.visits": "table/f2/scan.c@list_units",
+    "next_granule.visits": "table/f2/scan.c@next_granule",
+    "next_source.visits": "table/f2/scan.c@next_source",
+    "seek_window.visits": "table/f2/scan.c@seek_window",
+    "scan_read_directory.visits": "table/f2/scan_parallel.c@scan_read_directory",
+    "scan_freeze_parts.visits": "table/f2/scan_parallel.c@sift_scan_freeze_parts",
+    "scan_next_partition.visits": "table/f2/scan_parallel.c@sift_scan_next_partition",
+    "tbl_f2_parallelscan_reinitialize.visits": "table/f2/scan_parallel.c@sift_tbl_f2_parallelscan_reinitialize"
+  },
+  "resources": [
+    ["claim_span.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["list_units.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["next_granule.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["next_source.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["seek_window.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tbl_f2_scan_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_read_directory.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_freeze_parts.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scan_next_partition.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tbl_f2_parallelscan_reinitialize.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "table_scan/schedule",
+  "fixture": "test/sql/table/f2/parallel_seq_prune.sql",
+  "path": "table scan schedule",
+  "oracle": "parallel rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

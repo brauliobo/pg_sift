@@ -3,6 +3,7 @@
  * random-access materialized tape, and cursor operations for SiftBlockSort.
  */
 #include "agg/order/bsort_int.h"
+#include "core/bounds.h"
 
 static BsTape
 tape_create(void)
@@ -37,6 +38,7 @@ start_run(SiftBlockSort *s, const BsTape *tape)
 static void
 finish_run(SiftBlockSort *s, BsTape *tape)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, finish_run_visits, count));
 	const BsRun *run = &s->output;
 
 	BufFileWrite(tape->headers, run, sizeof(*run));
@@ -48,6 +50,7 @@ finish_run(SiftBlockSort *s, BsTape *tape)
 static void
 write_run_record(BsTape *tape, BsRun *run, uint32 len_flags, uint64 k0, const uint8 *data)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, write_run_record_visits, count));
 	uint32		len = len_flags & BSORT_LEN_MASK;
 
 	BufFileWrite(tape->data, &len_flags, sizeof(len_flags));
@@ -61,6 +64,7 @@ write_run_record(BsTape *tape, BsRun *run, uint32 len_flags, uint64 k0, const ui
 void
 bsort_spill_current_run(SiftBlockSort *s)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, bsort_spill_current_run_visits, count));
 	MemoryContext old;
 	uint64		emit_n;
 
@@ -172,6 +176,7 @@ mrun_read_bytes(SiftBlockSort *s, BsMergeRun *r, void *dst, uint32 n)
 static uint8 *
 row_buffer(SiftBlockSort *s, uint8 *buf, uint32 *cap, uint32 len)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, row_buffer_visits, count));
 	if (len > *cap)
 	{
 		/* check-memory: allow one aligned record for each admitted reader and the output */
@@ -243,6 +248,7 @@ heap_sift_down(SiftBlockSort *s, uint32 i)
 static void
 heap_init_runs(SiftBlockSort *s, uint32 nruns)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, heap_init_runs_visits, count));
 	uint32		stride = s->stats.input_buffer;
 	Size		size = nruns * (sizeof(BsMergeRun) + stride + sizeof(uint32));
 	uint8	   *buf;
@@ -317,6 +323,7 @@ heap_next_row(SiftBlockSort *s, const uint8 **out, uint32 *out_len_flags, uint64
 static void
 merge_group(SiftBlockSort *s, BsTape *dst, uint32 count)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, merge_group_visits, count));
 	const uint8 *row;
 	uint32		lf;
 	uint64		k0;
@@ -336,6 +343,7 @@ merge_group(SiftBlockSort *s, BsTape *dst, uint32 count)
 static void
 bsort_materialize_random_file(SiftBlockSort *s)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, bsort_materialize_random_file_visits, count));
 	BufFile    *rf = BufFileCreateTemp(false);
 	int			prev_fn = 0;
 	off_t		prev_off = 0;
@@ -378,6 +386,7 @@ bsort_materialize_random_file(SiftBlockSort *s)
 void
 bsort_merge_runs(SiftBlockSort *s)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, bsort_merge_runs_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	uint64		fixed = bsort_memory(s) + BSORT_TAPE_BYTES + SIFT_MEM_EXACT_BLOCK + 2 * (uint64) s->row_bytes;
 	uint64		room = s->budget > fixed ? s->budget - fixed : 0;
@@ -415,6 +424,7 @@ bsort_merge_runs(SiftBlockSort *s)
 static void
 read_random_row(SiftBlockSort *s, const uint8 **out, uint32 *out_len)
 {
+	sift_phase_visit(sift_resource_id(agg_order_merge, read_random_row_visits, count));
 	BsRandPos  *p = &s->rpos;
 	BsRandHdr	hdr;
 

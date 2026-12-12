@@ -3,6 +3,7 @@
  * and compact custom-RMGR WAL for newly initialized manifest pages (SIFT_XLOG_MF_INIT).
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/xlog.h"
 #include "access/xloginsert.h"
@@ -479,6 +480,7 @@ source_page(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, 
 static SiftSourceDelta
 source_delta(BlockNumber blk, uint64 gen, const SiftPartListDeltaHdr *dh)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_stream, source_delta_visits, count));
 	const uint64 *drops = (const uint64 *) (dh + 1);
 	const SiftPartDesc *updates = (const SiftPartDesc *) (drops + dh->ndrop) + dh->nadd;
 	SiftSourceDelta d = {.block = blk,.gen = gen,.low = UINT64_MAX,.drops = dh->ndrop,.updates = dh->nupdate,.adds = dh->nadd};
@@ -497,6 +499,7 @@ source_delta(BlockNumber blk, uint64 gen, const SiftPartListDeltaHdr *dh)
 static void
 source_edit(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, int at, SiftSourcePage *page)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_stream, source_edit_visits, count));
 	SiftSourceDelta *edit = &c->deltas[at];
 
 	/* Resume a partial page at its offset. Replay and decoding share one page of scratch. */
@@ -534,6 +537,7 @@ source_edit(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, 
 bool
 sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, SiftSourcePage *page)
 {
+	sift_phase_visit(sift_resource_id(core_manifest_stream, source_next_visits, count));
 	while (c->next != InvalidBlockNumber || c->add > 0)
 	{
 		const bool checkpoint = c->next != InvalidBlockNumber;

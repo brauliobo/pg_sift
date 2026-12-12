@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -362,6 +363,7 @@ derived_reclaim_due(Relation index)
 static const SiftPart *
 live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw)
 {
+	sift_phase_visit(sift_resource_id(col_derived_refresh, live_tail_part_visits, count));
 	Buffer buf = sift_blk_read(index, hw - 1, BUFFER_LOCK_SHARE);
 	Page page = BufferGetPage(buf);
 	uint64 gen = sift_page_layout_ok(page) && SiftPageGetOpaque(page)->type == SIFT_PT_DATA ? SiftPageGetOpaque(page)->gen : 0;
@@ -383,6 +385,7 @@ live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw
 static bool
 move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
 {
+	sift_phase_visit(sift_resource_id(col_derived_refresh, move_idle_tail_visits, count));
 	const SiftF2Free space = sift_f2_inspect_free(index);
 	const uint64 available = space.reusable_blocks + space.quarantine_blocks;
 	uint64 reusable = space.reusable_blocks;

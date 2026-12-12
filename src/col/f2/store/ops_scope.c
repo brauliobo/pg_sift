@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs the codes of the keys of one statement */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -131,6 +132,7 @@ static void
 scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, bool by_key, SiftScopeMembers *out,
 				  const struct SiftScopeRouter **router)
 {
+	sift_phase_visit(sift_resource_id(scope_members_lookup, f2_scope_key_members_visits, count));
 	SiftErrCtx	ctx;
 	SiftKeyMap *km;
 	uint32		n;

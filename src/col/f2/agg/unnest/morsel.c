@@ -4,6 +4,7 @@
  * elements (col/f2/agg/map_preagg.h) answer the granules of the units they can, into the same groups.
  */
 #include "col/f2/agg/unnest/int.h"
+#include "core/bounds.h"
 
 #include "col/f2/plan_stream.h"
 #include "col/f2/del/pend.h"
@@ -73,6 +74,7 @@ unnest_scan(UnPar *p, const struct SiftScopeRouter *router)
 static void
 par_plan_stream(struct SiftAggScan *scan, const struct SiftScopeRouter *router, Size bytes, SiftPlanEmit emit, void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_unnest_schedule, par_plan_stream_visits, count));
 	IndexScanDesc is = unnest_scan((UnPar *) scan, router);
 
 	sift_f2_par_plan_stream(is, bytes, emit, arg);
@@ -82,6 +84,7 @@ par_plan_stream(struct SiftAggScan *scan, const struct SiftScopeRouter *router, 
 static void
 par_morsel_stream(struct SiftAggScan *scan, bool (*lookup) (void *, uint64), void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_unnest_schedule, par_morsel_stream_visits, count));
 	UnPar *p = (UnPar *) scan;
 	MemoryContext old = MemoryContextSwitchTo(p->cx);
 

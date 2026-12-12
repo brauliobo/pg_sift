@@ -3,6 +3,7 @@
  * (see core/ops.h). Nothing here runs on the query or aminsert paths.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -445,6 +446,7 @@ forget_queued_maintenance(Oid relid)
 static void
 sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId, void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_index_retire, object_access_visits, count));
 	const SiftCatalog *cat;
 	HeapTuple	tuple;
 	Form_pg_class cls;

@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -48,6 +49,7 @@ sift_scan_freeze_required(Relation rel, SiftF2Store *store)
 void
 sift_scan_freeze_parts(SiftTblF2Parallel *par, const SiftPlanSnapshot *view, Size end)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, scan_freeze_parts_visits, count));
 	par->root.version = view->manifest_version;
 	par->root.block = InvalidBlockNumber;
 	for (int i = 0; i < view->npartitions; i++)
@@ -78,6 +80,7 @@ sift_tbl_f2_read_root(Relation rel)
 void
 sift_tbl_f2_parallelscan_reinitialize(Relation rel pg_attribute_unused(), ParallelTableScanDesc pscan)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, tbl_f2_parallelscan_reinitialize_visits, count));
 	SiftTblF2Parallel *par = (SiftTblF2Parallel *) pscan;
 
 	memset(&par->cursor, 0, sizeof(par->cursor));
@@ -88,6 +91,7 @@ sift_tbl_f2_parallelscan_reinitialize(Relation rel pg_attribute_unused(), Parall
 static void
 scan_read_directory(Relation rel, UnitCursor *c, BlockNumber block, int level, SiftScanWork *work)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, scan_read_directory_visits, count));
 	Page p = sift_mf_read_dir(rel, block, level, NULL);
 	uint16 n = PDIR(p)->nentries;
 
@@ -105,6 +109,7 @@ scan_read_directory(Relation rel, UnitCursor *c, BlockNumber block, int level, S
 bool
 sift_scan_next_partition(Relation rel, ScanRoot root, UnitCursor *c, SiftScanWork *work)
 {
+	sift_phase_visit(sift_resource_id(table_scan_schedule, scan_next_partition_visits, count));
 	if (!c->started)
 	{
 		scan_read_directory(rel, c, root.block, root.level, work);

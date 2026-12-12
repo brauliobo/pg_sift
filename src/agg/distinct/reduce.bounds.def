@@ -1,0 +1,51 @@
+{
+  "operation": "agg.distinct",
+  "feature": "agg distinct reduce",
+  "variant": "reduce",
+  "entry": "agg/distinct/fused.c@sift_fused_each",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "reduce",
+  "phase": "reduce",
+  "participants": "per backend",
+  "owners": [
+    "agg/distinct/buckets.h@bucket_dedup",
+    "agg/distinct/buckets.h@bucket_hash",
+    "agg/distinct/buckets.h@bucket_ordered",
+    "agg/distinct/buckets.h@bucket_put",
+    "agg/distinct/buckets.h@buckets_free",
+    "agg/distinct/buckets.h@buckets_reduce",
+    "agg/distinct/buckets.h@to_buckets"
+  ],
+  "windows": 1,
+  "inputs": {
+    "groups": "count"
+  },
+  "measured": {},
+  "site": "agg/distinct/fused.c@sift_fused_each",
+  "sites": {
+    "bucket_dedup.visits": "agg/distinct/buckets.h@bucket_dedup",
+    "bucket_hash.visits": "agg/distinct/buckets.h@bucket_hash",
+    "bucket_ordered.visits": "agg/distinct/buckets.h@bucket_ordered",
+    "bucket_put.visits": "agg/distinct/buckets.h@bucket_put",
+    "buckets_free.visits": "agg/distinct/buckets.h@buckets_free",
+    "buckets_reduce.visits": "agg/distinct/buckets.h@buckets_reduce",
+    "to_buckets.visits": "agg/distinct/buckets.h@to_buckets"
+  },
+  "resources": [
+    ["bucket_dedup.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bucket_hash.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bucket_ordered.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bucket_put.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["buckets_free.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["buckets_reduce.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["to_buckets.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fused_each.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_distinct/reduce",
+  "fixture": "test/sql/agg/distinct/radix.sql",
+  "path": "agg distinct reduce",
+  "oracle": "grouped counts",
+  "axis": "groups",
+  "pass": "one visit per owner invocation"
+}

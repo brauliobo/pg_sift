@@ -109,6 +109,7 @@ pending(TopSrc *s, uint32 pi)
 static TopPart *
 part_of(TopSrc *s, uint32 pi, uint32 pj)
 {
+	sift_phase_visit(sift_resource_id(agg_topn_frontier, part_of_visits, count));
 	TopPart    *p = &s->current;
 	const SiftPlanSnapshot *plan = s->c->plan;
 	MemoryContext old = MemoryContextSwitchTo(s->pcx);
@@ -317,6 +318,7 @@ top_seed(void *src, SiftTournament *t)
 static void
 expand_partition(TopSrc *s, SiftTournament *t, uint32 pi)
 {
+	sift_phase_visit(sift_resource_id(agg_topn_frontier, expand_partition_visits, count));
 	const SiftPlanSnapshot *plan = s->c->plan;
 	const SiftPlanPartList *list = &plan->partlists[pi];
 	const SiftPartitionEntry *e = &plan->partitions[pi];
@@ -557,6 +559,7 @@ static const SiftTournOps top_ops = {.expand = top_expand,.frontier_next = top_f
 bool
 sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAggInput *in, const SiftAggVexpr *quals, List *clauses, SiftAggTopNSource *dst)
 {
+	sift_phase_visit(sift_resource_id(agg_topn_frontier, f2_agg_topn_open_visits, count));
 	MemoryContext cx = sift_mem_allocset_create(estate->es_query_cxt, "sift f2 agg topn");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TopSrc	   *s = palloc0(sizeof(TopSrc));

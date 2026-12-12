@@ -3,6 +3,7 @@
  * PostgreSQL BufFiles (including SharedFileSet files without SEEK_END).
  */
 #include "col/f2/scope/lz4file.h"
+#include "core/bounds.h"
 #include "col/f2/scope/spill_impl.h"
 
 #define SIFT_LZ4F_MAGIC UINT32_C(0x534C5A34)	/* "SLZ4" */
@@ -37,6 +38,7 @@ lz4_dir_bytes(uint32 nblks)
 static void
 write_column(SiftLz4Writer *w, BufFile *spool, void *buf, Size cap, uint64 left)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, write_column_visits, count));
 	if (spool != NULL)
 		sift_scope_spill_position(w, spool, 0);
 	while (left > 0)
@@ -54,6 +56,7 @@ write_column(SiftLz4Writer *w, BufFile *spool, void *buf, Size cap, uint64 left)
 uint64
 sift_lz4w_finish(SiftLz4Writer *w)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, lz4w_finish_visits, count));
 	SiftLz4Footer ft;
 	uint64		total;
 
@@ -80,6 +83,7 @@ sift_lz4w_finish(SiftLz4Writer *w)
 void
 sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, lz4r_open_visits, count));
 	SiftLz4Footer ft;
 
 	sift_scope_spill_init(r, f, CurrentMemoryContext, "scope summary");

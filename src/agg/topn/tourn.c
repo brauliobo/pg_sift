@@ -8,6 +8,7 @@
  * skipped.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 #include "storage/buffile.h"
@@ -246,6 +247,7 @@ tok_before(SiftTournament *t, const SiftTopNSchedTok *a, const SiftTopNSchedTok 
 void
 sift_tourn_page_frontier(SiftTournament *t, uint32 capacity)
 {
+	sift_phase_visit(sift_resource_id(agg_topn_frontier, tourn_page_frontier_visits, count));
 	if (capacity < 4)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("a Top-N frontier needs at least four tokens")));
 	t->sched = MemoryContextAlloc(t->cxt, capacity * sizeof(*t->sched));

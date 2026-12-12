@@ -7,6 +7,7 @@
 #define SIFT_PEND_DEL_H
 
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/granule/granule.h"
 #include "core/f2/manifest/manifest.h"
@@ -198,6 +199,7 @@ typedef struct SiftPendDelIndex
 static inline SiftPendDelIndex *
 sift_pdel_lookup(bool (*lookup) (void *, uint64), void *arg)
 {
+	sift_phase_visit(sift_resource_id(col_stage_delete, pdel_lookup_visits, count));
 	if (lookup == NULL)
 		return NULL;
 	SiftPendDelIndex *px = palloc0(sizeof(*px));

@@ -2,6 +2,7 @@
  * col/f2/connect.c - connect on an index of format major 2 (col/f2/connect.h).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/table.h"
 #include "access/xact.h"
@@ -184,6 +185,7 @@ sift_f2_connect_resolve(Relation heap, Relation index)
 static bool
 needs_journal(Oid index, Oid heap)
 {
+	sift_phase_visit(sift_resource_id(col_journal_connect, needs_journal_visits, count));
 	SiftDependScan scan;
 	SiftDependEdge e;
 	bool		found = false;
