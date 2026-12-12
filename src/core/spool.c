@@ -299,6 +299,12 @@ sift_spool_len(const SiftSpool *sp)
 	return sp->ref.len;
 }
 
+uint64
+sift_spool_temp_bytes(const SiftSpool *sp)
+{
+	return sp->ref.len - sp->ref.mem;
+}
+
 bool
 sift_spool_spilled(const SiftSpool *sp)
 {
