@@ -141,7 +141,7 @@ limits_check(char **newval, void **extra, GucSource source)
 					   i == SIFT_LIM_fsm_root_slabs || i == SIFT_LIM_fsm_chain_slabs ||
 					   i == SIFT_LIM_tbl_wbuf_min_kb || i == SIFT_LIM_max_wide_alloc_bytes ||
 					   i == SIFT_LIM_s3_part_min || i == SIFT_LIM_rowbuf_rows ||
-					   i == SIFT_LIM_rowbuf_elems ||
+					   i == SIFT_LIM_rowbuf_elems || i == SIFT_LIM_bm25_facet_chunk_sbs ||
 					   i == SIFT_LIM_probe_batch_bytes || i == SIFT_LIM_doc_terms ||
 					   i == SIFT_LIM_defaults_total_bytes || i == SIFT_LIM_merge_fanin ||
 					   i == SIFT_LIM_unit_rows || i == SIFT_LIM_compact_fanout ||

@@ -410,6 +410,8 @@
 	X(vexpr_in_elems, "SIFT_VEXPR_MAX_IN_ELEMS", "agg/vexpr/vexpr.h", SIFT_VEXPR_MAX_IN_ELEMS, "elements", \
 	  "elements of a constant IN list compiled into a batch filter expression", \
 	  "larger IN lists are evaluated by PostgreSQL's expression evaluator", "-", 1) \
+	X(bm25_facet_chunk_sbs, "-", "bm25/facet/facet.c", 4294967295, "superblocks", \
+	  "matching superblocks in one keyword facet pass", "continue in the next pass when the groups reach this limit or fill work_mem", "work_mem", 1) \
 	X(doc_terms, "SIFT_MAX_DOC_TERMS", "core/sift.h", SIFT_MAX_DOC_TERMS, "terms", \
 	  "distinct analyzed terms in a single BM25 document", \
 	  "ERROR 54000 before the bag overflows", "-", 1) \
