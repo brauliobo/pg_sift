@@ -9,6 +9,7 @@
 #include "access/table.h"
 #include "access/xact.h"
 #include "catalog/index.h"
+#include "optimizer/optimizer.h"
 #include "pgstat.h"
 #include "postmaster/bgworker.h"
 #include "storage/condition_variable.h"
@@ -88,6 +89,16 @@ sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared
 		shm_toc_insert(pcxt->toc, KEY_QUERY_TEXT, query);
 	}
 	return true;
+}
+
+double
+sift_par_divisor(int nworkers)
+{
+	double		divisor = Max(nworkers, 1);
+
+	if (nworkers > 0 && parallel_leader_participation)
+		divisor = nworkers + Max(1.0 - 0.3 * nworkers, 0.0);
+	return divisor;
 }
 
 int

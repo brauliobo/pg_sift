@@ -35,6 +35,7 @@
 #include "bm25/planner/int.h"
 #include "bm25/pushdown.h"
 #include "core/catalog.h"
+#include "core/parbuild.h"
 #include "core/limits.h"
 #include "core/quarantine/quarantine.h"
 
@@ -469,17 +470,6 @@ scan_workers(RelOptInfo *rel, ScanCand *c, const ScanCost *sc, SiftScanMode mode
 	return Max(nworkers, 0);
 }
 
-/* How many times faster the participants of nworkers workers do the shared work (cost_seqscan's divisor) */
-static double
-parallel_divisor(int nworkers)
-{
-	double		divisor = Max(nworkers, 1);
-
-	if (nworkers > 0 && parallel_leader_participation)
-		divisor = nworkers + Max(1.0 - 0.3 * nworkers, 0.0);
-	return divisor;
-}
-
 void
 scan_est(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, SiftScanMode mode, BitmapHeapPath *filter, ScanEst *est)
 {
@@ -504,7 +494,7 @@ scan_path(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, const ScanEst *est, S
 	CustomPath *cp;
 	ScanCost	sc = est->sc;
 	SiftFilterEst fe = est->fe;
-	double		divisor = parallel_divisor(nworkers),
+	double		divisor = sift_par_divisor(nworkers),
 				pass,
 				verify;
 	bool		limited;
@@ -764,7 +754,7 @@ count_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, Sca
 {
 	CustomPath *cp = make_path(heapoid, output_rel, c, SIFT_MODE_COUNT, 0, 0, &sift_count_path_methods, NULL);
 	ScanCost	sc;
-	double		divisor = parallel_divisor(nworkers);
+	double		divisor = sift_par_divisor(nworkers);
 	Cost		dict,
 				vet,
 				shared;

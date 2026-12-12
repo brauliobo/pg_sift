@@ -6,7 +6,9 @@
 #include "commands/progress.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/paths.h"
+#include "optimizer/plancat.h"
 #include "pgstat.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
@@ -385,18 +387,30 @@ insert_candidates(ValidationInsert *ins, Snapshot snapshot, Tuplestorestate *row
 	ExecDropSingleTupleTableSlot(slot);
 }
 
-/* Sized like a parallel CREATE INDEX (plan_create_index_workers), by the heap blocks the plan selected: none below min_parallel_table_scan_size. */
+/*
+ * Sized as the planner sizes a parallel sequential scan of the blocks the plan selected: compute_parallel_worker gives the workers (none below
+ * min_parallel_table_scan_size), and they run only when the part of the scan's cpu_tuple_cost they take off the leader (cost_seqscan's divisor)
+ * exceeds parallel_setup_cost. A parallel_workers reloption decides for itself, as it does for a parallel CREATE INDEX.
+ */
 static int
 validation_workers(Relation heap, BlockNumber selected)
 {
 	RelOptInfo *rel = makeNode(RelOptInfo);
+	BlockNumber pages;
+	double		tuples,
+				allvisfrac,
+				cpu;
 	int			workers;
 
 	rel->reloptkind = RELOPT_BASEREL;
 	rel->rel_parallel_workers = RelationGetParallelWorkers(heap, -1);
 	workers = compute_parallel_worker(rel, selected, -1, max_parallel_maintenance_workers);
 	pfree(rel);
-	return workers;
+	if (workers == 0 || RelationGetParallelWorkers(heap, -1) != -1)
+		return workers;
+	estimate_rel_size(heap, NULL, &pages, &tuples, &allvisfrac);
+	cpu = (pages > 0 ? tuples / pages : 0) * selected * cpu_tuple_cost;
+	return cpu - cpu / sift_par_divisor(workers) > parallel_setup_cost ? workers : 0;
 }
 
 static int

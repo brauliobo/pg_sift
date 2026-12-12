@@ -144,7 +144,7 @@ check "heap coverage uses one index pass" test "$coverage" = $'0\n1'
 sql cv <<'SQL' >/dev/null || bail "validation fixtures failed"
 CREATE TABLE large_rows (id int, note int, padding text) WITH (fillfactor = 40, parallel_workers = 4);
 INSERT INTO large_rows SELECT i, 0, repeat('x', 960) FROM generate_series(1, 50000) i;
-CREATE TABLE unique_rows (id int, key int, padding text);
+CREATE TABLE unique_rows (id int, key int, padding text) WITH (parallel_workers = 4);
 INSERT INTO unique_rows SELECT i, i, repeat('x', 100) FROM generate_series(1, 8192) i;
 VACUUM (FREEZE, ANALYZE) large_rows, unique_rows;
 SQL

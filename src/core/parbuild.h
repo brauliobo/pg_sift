@@ -48,6 +48,9 @@ extern PGDLLIMPORT int sift_test_par_workers;
 
 extern int sift_par_launch_workers(SiftParLeader *ldr);
 
+/* How many times faster the participants of nworkers workers do the shared work (cost_seqscan's divisor) */
+extern double sift_par_divisor(int nworkers);
+
 /* Waits for the workers and adds their WAL and buffer usage to the leader's */
 extern void sift_par_wait(SiftParLeader *ldr);
 
