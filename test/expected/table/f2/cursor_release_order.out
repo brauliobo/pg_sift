@@ -1,0 +1,333 @@
+-- Scans that end in any order (cursors closed early, a savepoint rollback, a failed scan) keep retired pages of a sift_table
+-- until the last scan that depends on them ends, and every answer matches a heap twin. Ten cursors over sixteen partitions
+-- exceed the per-file reader slots, so this also covers the backend-wide protection. Runs on Format 2.0 and 2.1 tables.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test;
+SET sift.async_maintenance = off;
+\set VERBOSITY terse
+\set fmt '2.0'
+\ir test/common/sql/table/f2/cursor_release_order.sql
+SET sift.format_version = :'fmt';
+CREATE TABLE ro(bucket int, id int) PARTITION BY LIST (bucket);
+SELECT format('CREATE TABLE ro_%s PARTITION OF ro FOR VALUES IN (%s) USING sift_table', i, i)
+FROM generate_series(1, 16) i \gexec
+CREATE TABLE ro_1 PARTITION OF ro FOR VALUES IN (1) USING sift_table
+CREATE TABLE ro_2 PARTITION OF ro FOR VALUES IN (2) USING sift_table
+CREATE TABLE ro_3 PARTITION OF ro FOR VALUES IN (3) USING sift_table
+CREATE TABLE ro_4 PARTITION OF ro FOR VALUES IN (4) USING sift_table
+CREATE TABLE ro_5 PARTITION OF ro FOR VALUES IN (5) USING sift_table
+CREATE TABLE ro_6 PARTITION OF ro FOR VALUES IN (6) USING sift_table
+CREATE TABLE ro_7 PARTITION OF ro FOR VALUES IN (7) USING sift_table
+CREATE TABLE ro_8 PARTITION OF ro FOR VALUES IN (8) USING sift_table
+CREATE TABLE ro_9 PARTITION OF ro FOR VALUES IN (9) USING sift_table
+CREATE TABLE ro_10 PARTITION OF ro FOR VALUES IN (10) USING sift_table
+CREATE TABLE ro_11 PARTITION OF ro FOR VALUES IN (11) USING sift_table
+CREATE TABLE ro_12 PARTITION OF ro FOR VALUES IN (12) USING sift_table
+CREATE TABLE ro_13 PARTITION OF ro FOR VALUES IN (13) USING sift_table
+CREATE TABLE ro_14 PARTITION OF ro FOR VALUES IN (14) USING sift_table
+CREATE TABLE ro_15 PARTITION OF ro FOR VALUES IN (15) USING sift_table
+CREATE TABLE ro_16 PARTITION OF ro FOR VALUES IN (16) USING sift_table
+CREATE TABLE ro_heap AS SELECT i AS bucket, g AS id FROM generate_series(1, 16) i, generate_series(1, 128) g;
+INSERT INTO ro SELECT * FROM ro_heap;
+VACUUM (FREEZE, ANALYZE) ro;
+SELECT count(*) AS partitions_in_format FROM pg_partition_tree('ro') t CROSS JOIN LATERAL sift.status(t.relid)
+WHERE t.isleaf AND format_major || '.' || format_minor = :'fmt';
+ partitions_in_format 
+----------------------
+                   16
+(1 row)
+
+CREATE VIEW ro_watched(ord, rel) AS VALUES
+	(1, 'ro_1'::regclass), (2, 'ro_2'::regclass), (9, 'ro_9'::regclass), (10, 'ro_10'::regclass), (11, 'ro_11'::regclass);
+BEGIN;
+SET LOCAL sift.enable_scan = off;
+SET LOCAL sift.enable_agg = off;
+SELECT format('DECLARE c%s SCROLL CURSOR FOR SELECT id FROM ro_%s', i, i), format('MOVE NEXT IN c%s', i)
+FROM generate_series(1, 10) i \gexec
+DECLARE c1 SCROLL CURSOR FOR SELECT id FROM ro_1
+MOVE NEXT IN c1
+DECLARE c2 SCROLL CURSOR FOR SELECT id FROM ro_2
+MOVE NEXT IN c2
+DECLARE c3 SCROLL CURSOR FOR SELECT id FROM ro_3
+MOVE NEXT IN c3
+DECLARE c4 SCROLL CURSOR FOR SELECT id FROM ro_4
+MOVE NEXT IN c4
+DECLARE c5 SCROLL CURSOR FOR SELECT id FROM ro_5
+MOVE NEXT IN c5
+DECLARE c6 SCROLL CURSOR FOR SELECT id FROM ro_6
+MOVE NEXT IN c6
+DECLARE c7 SCROLL CURSOR FOR SELECT id FROM ro_7
+MOVE NEXT IN c7
+DECLARE c8 SCROLL CURSOR FOR SELECT id FROM ro_8
+MOVE NEXT IN c8
+DECLARE c9 SCROLL CURSOR FOR SELECT id FROM ro_9
+MOVE NEXT IN c9
+DECLARE c10 SCROLL CURSOR FOR SELECT id FROM ro_10
+MOVE NEXT IN c10
+SAVEPOINT tail;
+DECLARE rest CURSOR FOR SELECT id FROM ro WHERE bucket > 10;
+MOVE ALL IN rest;
+ROLLBACK TO tail;
+SELECT sift._test_f2_scopes(rel, 0, 0) IS NOT NULL AS published FROM ro_watched;
+ published 
+-----------
+ t
+ t
+ t
+ t
+ t
+(5 rows)
+
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS wide_protects_all
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ wide_protects_all 
+-------------------
+ 11111
+(1 row)
+
+CLOSE c1;
+CLOSE c3;
+SAVEPOINT undo;
+SELECT count(*) FROM ro_1 WHERE 1 / (id - 64) <> 7;
+psql:test/common/sql/table/f2/cursor_release_order.sql:28: ERROR:  division by zero
+ROLLBACK TO undo;
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS holes_keep_all
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ holes_keep_all 
+----------------
+ 11111
+(1 row)
+
+CLOSE c10;
+FETCH FIRST IN c9;
+ id 
+----
+  1
+(1 row)
+
+FETCH LAST IN c9;
+ id  
+-----
+ 128
+(1 row)
+
+FETCH ABSOLUTE 64 IN c2;
+ id 
+----
+ 64
+(1 row)
+
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS last_wide_reader_keeps_all
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ last_wide_reader_keeps_all 
+----------------------------
+ 11111
+(1 row)
+
+CLOSE c9;
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS per_file_after_wide
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ per_file_after_wide 
+---------------------
+ 01000
+(1 row)
+
+CLOSE ALL;
+COMMIT;
+(SELECT bucket, count(*), sum(id) FROM ro GROUP BY bucket EXCEPT ALL SELECT bucket, count(*), sum(id) FROM ro_heap GROUP BY bucket)
+UNION ALL
+(SELECT bucket, count(*), sum(id) FROM ro_heap GROUP BY bucket EXCEPT ALL SELECT bucket, count(*), sum(id) FROM ro GROUP BY bucket);
+ bucket | count | sum 
+--------+-------+-----
+(0 rows)
+
+DROP VIEW ro_watched;
+DROP TABLE ro, ro_heap;
+\set fmt '2.1'
+\ir test/common/sql/table/f2/cursor_release_order.sql
+SET sift.format_version = :'fmt';
+CREATE TABLE ro(bucket int, id int) PARTITION BY LIST (bucket);
+SELECT format('CREATE TABLE ro_%s PARTITION OF ro FOR VALUES IN (%s) USING sift_table', i, i)
+FROM generate_series(1, 16) i \gexec
+CREATE TABLE ro_1 PARTITION OF ro FOR VALUES IN (1) USING sift_table
+CREATE TABLE ro_2 PARTITION OF ro FOR VALUES IN (2) USING sift_table
+CREATE TABLE ro_3 PARTITION OF ro FOR VALUES IN (3) USING sift_table
+CREATE TABLE ro_4 PARTITION OF ro FOR VALUES IN (4) USING sift_table
+CREATE TABLE ro_5 PARTITION OF ro FOR VALUES IN (5) USING sift_table
+CREATE TABLE ro_6 PARTITION OF ro FOR VALUES IN (6) USING sift_table
+CREATE TABLE ro_7 PARTITION OF ro FOR VALUES IN (7) USING sift_table
+CREATE TABLE ro_8 PARTITION OF ro FOR VALUES IN (8) USING sift_table
+CREATE TABLE ro_9 PARTITION OF ro FOR VALUES IN (9) USING sift_table
+CREATE TABLE ro_10 PARTITION OF ro FOR VALUES IN (10) USING sift_table
+CREATE TABLE ro_11 PARTITION OF ro FOR VALUES IN (11) USING sift_table
+CREATE TABLE ro_12 PARTITION OF ro FOR VALUES IN (12) USING sift_table
+CREATE TABLE ro_13 PARTITION OF ro FOR VALUES IN (13) USING sift_table
+CREATE TABLE ro_14 PARTITION OF ro FOR VALUES IN (14) USING sift_table
+CREATE TABLE ro_15 PARTITION OF ro FOR VALUES IN (15) USING sift_table
+CREATE TABLE ro_16 PARTITION OF ro FOR VALUES IN (16) USING sift_table
+CREATE TABLE ro_heap AS SELECT i AS bucket, g AS id FROM generate_series(1, 16) i, generate_series(1, 128) g;
+INSERT INTO ro SELECT * FROM ro_heap;
+VACUUM (FREEZE, ANALYZE) ro;
+SELECT count(*) AS partitions_in_format FROM pg_partition_tree('ro') t CROSS JOIN LATERAL sift.status(t.relid)
+WHERE t.isleaf AND format_major || '.' || format_minor = :'fmt';
+ partitions_in_format 
+----------------------
+                   16
+(1 row)
+
+CREATE VIEW ro_watched(ord, rel) AS VALUES
+	(1, 'ro_1'::regclass), (2, 'ro_2'::regclass), (9, 'ro_9'::regclass), (10, 'ro_10'::regclass), (11, 'ro_11'::regclass);
+BEGIN;
+SET LOCAL sift.enable_scan = off;
+SET LOCAL sift.enable_agg = off;
+SELECT format('DECLARE c%s SCROLL CURSOR FOR SELECT id FROM ro_%s', i, i), format('MOVE NEXT IN c%s', i)
+FROM generate_series(1, 10) i \gexec
+DECLARE c1 SCROLL CURSOR FOR SELECT id FROM ro_1
+MOVE NEXT IN c1
+DECLARE c2 SCROLL CURSOR FOR SELECT id FROM ro_2
+MOVE NEXT IN c2
+DECLARE c3 SCROLL CURSOR FOR SELECT id FROM ro_3
+MOVE NEXT IN c3
+DECLARE c4 SCROLL CURSOR FOR SELECT id FROM ro_4
+MOVE NEXT IN c4
+DECLARE c5 SCROLL CURSOR FOR SELECT id FROM ro_5
+MOVE NEXT IN c5
+DECLARE c6 SCROLL CURSOR FOR SELECT id FROM ro_6
+MOVE NEXT IN c6
+DECLARE c7 SCROLL CURSOR FOR SELECT id FROM ro_7
+MOVE NEXT IN c7
+DECLARE c8 SCROLL CURSOR FOR SELECT id FROM ro_8
+MOVE NEXT IN c8
+DECLARE c9 SCROLL CURSOR FOR SELECT id FROM ro_9
+MOVE NEXT IN c9
+DECLARE c10 SCROLL CURSOR FOR SELECT id FROM ro_10
+MOVE NEXT IN c10
+SAVEPOINT tail;
+DECLARE rest CURSOR FOR SELECT id FROM ro WHERE bucket > 10;
+MOVE ALL IN rest;
+ROLLBACK TO tail;
+SELECT sift._test_f2_scopes(rel, 0, 0) IS NOT NULL AS published FROM ro_watched;
+ published 
+-----------
+ t
+ t
+ t
+ t
+ t
+(5 rows)
+
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS wide_protects_all
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ wide_protects_all 
+-------------------
+ 11111
+(1 row)
+
+CLOSE c1;
+CLOSE c3;
+SAVEPOINT undo;
+SELECT count(*) FROM ro_1 WHERE 1 / (id - 64) <> 7;
+psql:test/common/sql/table/f2/cursor_release_order.sql:28: ERROR:  division by zero
+ROLLBACK TO undo;
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS holes_keep_all
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ holes_keep_all 
+----------------
+ 11111
+(1 row)
+
+CLOSE c10;
+FETCH FIRST IN c9;
+ id 
+----
+  1
+(1 row)
+
+FETCH LAST IN c9;
+ id  
+-----
+ 128
+(1 row)
+
+FETCH ABSOLUTE 64 IN c2;
+ id 
+----
+ 64
+(1 row)
+
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS last_wide_reader_keeps_all
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ last_wide_reader_keeps_all 
+----------------------------
+ 11111
+(1 row)
+
+CLOSE c9;
+SELECT count(sift._test_f2_reclaim(rel)) FROM ro_watched;
+ count 
+-------
+     5
+(1 row)
+
+SELECT string_agg((struct_pending_blocks > 0)::int::text, '' ORDER BY ord) AS per_file_after_wide
+FROM ro_watched CROSS JOIN LATERAL sift.status(rel);
+ per_file_after_wide 
+---------------------
+ 01000
+(1 row)
+
+CLOSE ALL;
+COMMIT;
+(SELECT bucket, count(*), sum(id) FROM ro GROUP BY bucket EXCEPT ALL SELECT bucket, count(*), sum(id) FROM ro_heap GROUP BY bucket)
+UNION ALL
+(SELECT bucket, count(*), sum(id) FROM ro_heap GROUP BY bucket EXCEPT ALL SELECT bucket, count(*), sum(id) FROM ro GROUP BY bucket);
+ bucket | count | sum 
+--------+-------+-----
+(0 rows)
+
+DROP VIEW ro_watched;
+DROP TABLE ro, ro_heap;
+DROP EXTENSION pg_sift_test;

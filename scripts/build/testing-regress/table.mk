@@ -29,6 +29,7 @@ TESTING_REGRESS += table/f2/col_delta_summ
 TESTING_REGRESS += table/f2/col_delta_trigger
 TESTING_REGRESS += table/f2/col_delta_vacuum
 TESTING_REGRESS += table/f2/copy_schema_evol
+TESTING_REGRESS += table/f2/cursor_release_order
 TESTING_REGRESS += table/f2/dml_error_release
 TESTING_REGRESS += table/f2/drop_in_txn
 TESTING_REGRESS += table/f2/drop_parts_before
