@@ -57,10 +57,13 @@ sift_scope_inline_pool_cap(uint64 maint_eighth)
 	return Min(raw, max_cap);
 }
 
+/* A key of one row: its accumulator, the leaves of its two cubes and, with a time leaf, a month cube and a day at each level */
 Size
-sift_scope_build_key_bytes(void)
+sift_scope_build_key_bytes(SiftScopeShape shape, bool timed)
 {
-	return sizeof(KeyAcc);
+	const Size	leaves = sizeof(SiftScopeLeafAgg) * shape.nmeas;
+
+	return sizeof(KeyAcc) + 2 * leaves + (timed ? 2 * (sizeof(SiftScopeMonthEntry) + leaves + sizeof(SiftScopeDayEntry)) : 0);
 }
 
 SiftScopeBuild *

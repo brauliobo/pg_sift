@@ -44,6 +44,7 @@
 
 #define MODE_MAPS	1
 #define MODE_BUILD	2
+#define BUILDER_PART 2			/* a participant's builder takes 1/BUILDER_PART of what its share leaves (build_budget) */
 
 typedef struct ParPart
 {
@@ -129,7 +130,8 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 		return NULL;
 	ng = (uint64) p->s[p->n - 1].base + p->s[p->n - 1].ng;
 	/* a span reaches every key of a scope its key order does not cluster, so a participant may keep the state of all of them */
-	share = Max((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN), (uint64) pm->nkeys * sift_scope_build_key_bytes());
+	share = Max((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN),
+				(uint64) BUILDER_PART * pm->nkeys * sift_scope_build_key_bytes(cfg->shape, cfg->time_leaf >= 0));
 	np = Min((int) Min((uint64) cfg->run->workers + 1, ng), (int) Min(sift_f2s_build_mem(cfg) / share, INT_MAX));
 	if (np < 2)
 		return NULL;
@@ -203,7 +205,7 @@ build_budget(SiftScopeBuildSpec *spec, SiftMemTracker *mem)
 {
 	const Size	held = sift_mem_used(mem);
 
-	spec->mem_budget = (mem->budget - Min(held, mem->budget / 2)) / 2;
+	spec->mem_budget = (mem->budget - Min(held, mem->budget / 2)) / BUILDER_PART;
 	spec->pool_limit = sift_scope_inline_pool_cap(Max(spec->mem_budget / 8, (uint64) BLCKSZ));
 }
 

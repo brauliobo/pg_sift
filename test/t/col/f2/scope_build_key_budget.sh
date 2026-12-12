@@ -3,7 +3,8 @@
 # maintenance_work_mem = 1MB over 5,000 and 20,000 distinct scope keys, one fact row each, on 64-row granules.
 # Both builds spill and their tracked peaks grow by at most a quarter over 4x the keys.
 # The summary holds every key with the rows PostgreSQL counts, a per-key aggregate matches PostgreSQL (0 EXCEPT ALL diffs both
-# ways), and sift.check(idx, true) = 0.
+# ways), and sift.check(idx, true) = 0. A rebuild with two workers stays serial while a participant's builder cannot hold the state of
+# all 20,000 keys (128MB) and is parallel when it can (1GB).
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
@@ -12,7 +13,7 @@ if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; 
 
 SIZES=(5000 20000)
 
-plan 9
+plan 10
 node_init kb 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -76,6 +77,10 @@ for n in "${SIZES[@]}"; do
 done
 check "the budget is the same at both sizes (${budget[$lo]} = ${budget[$hi]})" test "${budget[$lo]}" = "${budget[$hi]}"
 check "4x the keys moves the peak by at most a quarter (${peak[$lo]} -> ${peak[$hi]} B)" test $((peak[$hi] * 4)) -le $((peak[$lo] * 5))
+rebuild_workers() { sql kb "SET max_parallel_maintenance_workers = 2" "SET maintenance_work_mem = '$1'" "SELECT sift._test_f2_scope_rebuild('facts_${hi}_idx')" | tail -1; }
+narrow=$(rebuild_workers 128MB) wide=$(rebuild_workers 1GB)
+check "$hi keys: a rebuild is serial while a participant cannot hold every key (128MB: $narrow workers, 1GB: $wide)" \
+	test "$narrow" = 0 -a "$wide" = 2
 
 load 512 || bail "pressure fixture failed"
 reservation=$((32 * 1024 * 1024))
