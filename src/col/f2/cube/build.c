@@ -56,6 +56,12 @@ sift_scope_inline_pool_cap(uint64 maint_eighth)
 	return Min(raw, max_cap);
 }
 
+Size
+sift_scope_build_key_bytes(void)
+{
+	return sizeof(KeyAcc);
+}
+
 SiftScopeBuild *
 sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 {

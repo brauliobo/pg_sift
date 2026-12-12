@@ -628,6 +628,8 @@ typedef struct SiftScopeBuildSpec
 typedef struct SiftScopeBuild SiftScopeBuild;
 
 extern SiftScopeBuild *sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm);
+/* What a build keeps of each key it has seen until its end, whatever its budget: a builder that sees nkeys keys needs nkeys times this */
+extern Size sift_scope_build_key_bytes(void);
 /* Registers the next entity part and returns the global index of its granule 0 */
 extern uint32 sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules);
 /* The canonical codes of the n strings of a part's dictionary, in the order of its local codes (the map of SiftScopeGranCube) */

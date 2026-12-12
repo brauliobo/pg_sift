@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 26
+plan 27
 node_init wa 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = on
 autovacuum_naptime = '1s'
@@ -195,4 +195,6 @@ scope_rebuilt() {
 			AND NOT EXISTS (SELECT FROM sift.check('facts_idx', true))") == t ]]
 }
 check "one fresh step charges scope data and WAL above the cap and the index checks clean" scope_rebuilt
+over=$(sed -n 's/.*SIFTMEM_SCOPE name=scope_par_build peak=\([0-9]*\) budget=\([0-9]*\) .*/\1 \2/p' "$(dir wa)/postgres.log" | awk '$1 > $2' | wc -l)
+check "no participant of a scope build over 8000 keys holds more than its share of the build memory" test "$over" -eq 0
 finish

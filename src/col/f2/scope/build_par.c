@@ -121,13 +121,16 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 {
 	SiftF2ScopePar *par;
 	int			np;
-	uint64		ng;
+	uint64		ng,
+				share;
 
 	if (p->n == 0 || cfg->run == NULL || pm->base != NULL ||
 		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
 		return NULL;
 	ng = (uint64) p->s[p->n - 1].base + p->s[p->n - 1].ng;
-	np = Min((int) Min((uint64) cfg->run->workers + 1, ng), (int) Min(sift_f2s_build_mem(cfg) / sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN), INT_MAX));
+	/* a span reaches every key of a scope its key order does not cluster, so a participant may keep the state of all of them */
+	share = Max((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN), (uint64) pm->nkeys * sift_scope_build_key_bytes());
+	np = Min((int) Min((uint64) cfg->run->workers + 1, ng), (int) Min(sift_f2s_build_mem(cfg) / share, INT_MAX));
 	if (np < 2)
 		return NULL;
 	par = palloc0(sizeof(*par));
