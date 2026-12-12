@@ -12,30 +12,13 @@
 
 #include "agg/par/run_int.h"
 #include "agg/qual/bqual.h"
-
-static bool
-op_of(const char *name, ParQualOp *op)
-{
-	static const struct
-	{
-		const char *name;
-		ParQualOp	op;
-	}			ops[] = {{"=", PQO_EQ}, {"<>", PQO_NE}, {"<", PQO_LT}, {"<=", PQO_LE}, {">", PQO_GT}, {">=", PQO_GE}};
-
-	for (int i = 0; i < lengthof(ops); i++)
-		if (strcmp(name, ops[i].name) == 0)
-		{
-			*op = ops[i].op;
-			return true;
-		}
-	return false;
-}
+#include "agg/vexpr.h"
 
 /* the operator with its operands swapped: a constant on the left */
-static ParQualOp
-commuted(ParQualOp op)
+static SiftCmpOp
+commuted(SiftCmpOp op)
 {
-	return op == PQO_LT ? PQO_GT : op == PQO_LE ? PQO_GE : op == PQO_GT ? PQO_LT : op == PQO_GE ? PQO_LE : op;
+	return op == SCMP_LT ? SCMP_GT : op == SCMP_LE ? SCMP_GE : op == SCMP_GT ? SCMP_LT : op == SCMP_GE ? SCMP_LE : op;
 }
 
 static Node *
@@ -74,7 +57,7 @@ int_of(const Const *c)
 }
 
 static bool
-int_qual(const Var *v, const Const *c, ParQualOp op, ParQual *q)
+int_qual(const Var *v, const Const *c, SiftCmpOp op, ParQual *q)
 {
 	if (!(is_int_type(v->vartype) ? is_int_type(c->consttype) : is_time_type(v->vartype) && c->consttype == v->vartype))
 		return false;
@@ -91,7 +74,7 @@ int_clause(Node *clause, const int *first, ParShape *sh, ParQual *q)
 	Node	   *l,
 			   *r;
 	const char *name;
-	ParQualOp	cmp = PQO_EQ;
+	int			cmp = SCMP_EQ;
 	bool		swapped = false;
 
 	if (!IsA(clause, OpExpr) || list_length((op = (const OpExpr *) clause)->args) != 2 || get_func_namespace(get_opcode(op->opno)) != PG_CATALOG_NAMESPACE ||
@@ -110,7 +93,7 @@ int_clause(Node *clause, const int *first, ParShape *sh, ParQual *q)
 	if (l == NULL || r == NULL || !IsA(l, Var) || !IsA(r, Const) || ((const Var *) l)->varno != SIFT_AGG_BQ_RELID ||
 		((const Var *) l)->varattno <= 0 || ((const Var *) l)->varattno >= SIFT_AGG_IXPR_VATT || ((const Const *) r)->constisnull)
 		return false;
-	if (!(is_int_type(((const Var *) l)->vartype) || is_time_type(((const Var *) l)->vartype)) || !op_of(name, &cmp) ||
+	if (!(is_int_type(((const Var *) l)->vartype) || is_time_type(((const Var *) l)->vartype)) || !sift_agg_cmp_op_of(name, &cmp) ||
 		!int_qual((const Var *) l, (const Const *) r, swapped ? commuted(cmp) : cmp, q))
 		return false;
 	q->at = par_add_leaf(sh, first != NULL ? first[((const Var *) l)->varattno] : 0, false);
@@ -154,15 +137,15 @@ int_holds(const ParQual *q, int64 v)
 {
 	switch (q->op)
 	{
-		case PQO_EQ:
+		case SCMP_EQ:
 			return v == q->ival;
-		case PQO_NE:
+		case SCMP_NE:
 			return v != q->ival;
-		case PQO_LT:
+		case SCMP_LT:
 			return v < q->ival;
-		case PQO_LE:
+		case SCMP_LE:
 			return v <= q->ival;
-		case PQO_GT:
+		case SCMP_GT:
 			return v > q->ival;
 		default:
 			return v >= q->ival;

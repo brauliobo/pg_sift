@@ -7,6 +7,7 @@
 
 #include "postgres.h"
 
+#include "agg/kern/kern.h"
 #include "agg/text_qual.h"
 
 typedef enum ParQualKind
@@ -15,21 +16,11 @@ typedef enum ParQualKind
 	PQK_TEXT
 } ParQualKind;
 
-typedef enum ParQualOp
-{
-	PQO_EQ,
-	PQO_NE,
-	PQO_LT,
-	PQO_LE,
-	PQO_GT,
-	PQO_GE
-} ParQualOp;
-
 typedef struct ParQual
 {
 	ParQualKind kind;
 	int			at;				/* the leaf of the shape the qual reads */
-	ParQualOp	op;
+	SiftCmpOp	op;
 	int64		ival;
 	SiftTextQual text;
 } ParQual;
