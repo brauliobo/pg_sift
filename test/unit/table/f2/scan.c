@@ -1,5 +1,5 @@
 /*
- * test/unit/table/f2/scan.c - ScanUnit size, deduplicated part descriptors, and dynamic parallel unit granularity (table/f2/scan.c). A page of a bitmap or a sample scan
+ * test/unit/table/f2/scan.c - Bounded scan windows, granule coverage and captured column deltas (table/f2/scan.c). A page of a bitmap or a sample scan
  * holds every version the snapshot sees at its virtual block, more than the offsets of a block where versions of a row overlap, and ignores the offsets of a bitmap that no
  * block holds (0 and past SIFT_TBL_ROWS_PER_VBLOCK).
  */
@@ -16,42 +16,12 @@
 #include "test/common/bench.h"
 
 #include "table/f2/scan.c"
+#include "table/f2/scan_parallel.c"
 #include "table/f2/page.c"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 MemoryContext TopTransactionContext = (MemoryContext) 1;
 int			ParallelWorkerNumber = -1;
-
-static List *
-stub_list_make1(void *p)
-{
-	List	   *l = palloc0(sizeof(List));
-
-	l->type = T_List;
-	l->length = 1;
-	l->max_length = 1;
-	l->elements = palloc(sizeof(ListCell));
-	l->elements[0].ptr_value = p;
-	return l;
-}
-
-List *
-lappend(List *list, void *datum)
-{
-	if (list == NIL)
-		return stub_list_make1(datum);
-	list->elements = repalloc(list->elements, sizeof(ListCell) * (list->length + 1));
-	list->elements[list->length++].ptr_value = datum;
-	return list;
-}
-
-List *
-list_delete_nth_cell(List *list, int n)
-{
-	memmove(&list->elements[n], &list->elements[n + 1], sizeof(ListCell) * (list->length - n - 1));
-	list->length--;
-	return list->length == 0 ? NIL : list;
-}
 
 static SiftPlanSnapshot *fake_view;
 
@@ -59,29 +29,6 @@ MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
 	return CurrentMemoryContext;
-}
-
-void
-sift_stage_flush_with_deletes(Relation rel)
-{
-}
-
-SiftF2Store *
-sift_f2_store_open(Relation rel)
-{
-	return NULL;
-}
-
-const SiftTblF2Prune *
-sift_tbl_f2_prune_take_parallel(Oid relid)
-{
-	return NULL;
-}
-
-const SiftPlanSnapshot *
-sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt)
-{
-	return fake_view;
 }
 
 bool
@@ -99,45 +46,6 @@ sift_tbl_f2_prune_spans(const SiftTblF2Prune *prune, Relation rel, SiftF2Store *
 	spans->items[0][0] = 0;
 	spans->items[0][1] = ngran;
 	return 1;
-}
-
-int
-sift_xact_callback(XactCallback cb, void *arg)
-{
-	return 0;
-}
-
-SubTransactionId
-GetCurrentSubTransactionId(void)
-{
-	return TopSubTransactionId;
-}
-
-void
-sift_subxact_callback(SubXactCallback cb, void *arg)
-{
-}
-
-Size
-sift_morsel_size(uint32 n_parts)
-{
-	return sizeof(SiftMorselQueue) + (Size) (n_parts + 1) * sizeof(uint32);
-}
-
-static uint32 last_morsel_parts;
-static uint64 last_morsel_total;
-
-void
-sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants)
-{
-	uint64		total = 0;
-
-	for (uint32 i = 0; i < n_parts; i++)
-		total += granules[i];
-	last_morsel_parts = n_parts;
-	last_morsel_total = total;
-	q->total = (uint32) total;
-	q->n_parts = n_parts;
 }
 
 /* the granule the page visit finds: its rows at offsets 1..PAGE_OFFS of virtual block PAGE_VBLOCK, each PAGE_VERSIONS times */
@@ -282,16 +190,17 @@ int
 main(void)
 {
 	enum { NPARTS = 20, GRANULES_PER_PART = 125000 };
-	RelationData rel = {.rd_id = 12345};
+	UnitCursor cursor = {0};
+	ScanWindow window = {0};
+	SiftTblF2Scan scan = {.cx = CurrentMemoryContext};
 	SiftPlanSnapshot view = {0};
 	SiftPartitionEntry part_entry = {.part_id = 1,.flags = SIFT_PARTENTRY_HAS_COL_DELTA};
 	SiftColDeltaDirEntry cd_entries[5] = {{.blkno = 42}};
 	SiftPartTailView tail = {.has_col_delta = true,.cd_entries = cd_entries,.ncd_entries = lengthof(cd_entries)};
 	SiftPartDesc *descs;
 	SiftPlanPartList partlist = {0};
-	Size		est,
-				len;
-	ParallelTableScanDesc pscan;
+	Size bytes = offsetof(SiftTblF2Parallel, frozen) + sizeof(ScanPartRef) * NPARTS + sizeof(cd_entries);
+	uint64 total = 0;
 	SiftTblF2Parallel *par;
 
 	sift_limit_eff[SIFT_LIM_f2_granule_rows] = SIFT_GRANULE_ROWS;
@@ -311,19 +220,34 @@ main(void)
 	view.tails = &tail;
 	fake_view = &view;
 
-	est = sift_tbl_f2_parallelscan_estimate(&rel);
-	SIFT_CHECKF(est <= 4 * 1024 * 1024, "parallel DSM estimate %zu exceeds 4 MiB bound for %d granules", est, NPARTS * GRANULES_PER_PART);
-	pscan = palloc0(est);
-	len = sift_tbl_f2_parallelscan_initialize(&rel, pscan);
-	SIFT_CHECKF(len <= est, "initialize len %zu exceeds estimate %zu", len, est);
-	par = (SiftTblF2Parallel *) pscan;
+	SIFT_CHECK(sizeof(SiftTblF2Parallel) <= 256 * 1024);
+	SIFT_CHECK(sizeof(UnitCursor) + sizeof(ScanWindow) + 2 * BLCKSZ <= 64 * 1024);
+	par = palloc0(bytes);
+	sift_scan_freeze_parts(par, &view, bytes);
 	cd_entries[0].blkno = 43;
-	SIFT_CHECK(par_parts(par)[0].cd_nentries == lengthof(cd_entries));
-	SIFT_CHECK(par_parts(par)[NPARTS - 1].cd_off == par_parts(par)[0].cd_off);
-	SIFT_CHECK(((SiftColDeltaDirEntry *) ((char *) par + par_parts(par)[0].cd_off))[0].blkno == 42);
-	SIFT_CHECKF(last_morsel_parts == par->nunits, "morsel queue parts match nunits");
-	SIFT_CHECKF(last_morsel_total == (uint64) NPARTS * GRANULES_PER_PART, "total granules preserved (%llu)", (unsigned long long) last_morsel_total);
-	pfree(pscan);
+	SIFT_CHECK(par->nfrozen == NPARTS);
+	SIFT_CHECK(par->frozen[0].tail.ncd_entries == lengthof(cd_entries));
+	SIFT_CHECK(par->frozen[NPARTS - 1].cd_off == par->frozen[0].cd_off);
+	SIFT_CHECK(((SiftColDeltaDirEntry *) ((char *) par + par->frozen[0].cd_off))[0].blkno == 42);
+	scan.par = par;
+	scan.root = par->root;
+	while (list_units(&scan, &cursor, &window, total))
+	{
+		SIFT_CHECK(window.nparts <= 16 && window.n <= 32);
+		for (int i = 0; i < window.n; i++)
+		{
+			ScanUnit *unit = &window.units[i];
+			ScanPartRef *part = &window.parts[unit->part_idx];
+
+			SIFT_CHECK(part->desc.part_gen == total / GRANULES_PER_PART + 1);
+			SIFT_CHECK(unit->first == total % GRANULES_PER_PART && unit->n > 0);
+			SIFT_CHECK(window.prefix[i] == total);
+			total += unit->n;
+			SIFT_CHECK(window.prefix[i + 1] == total);
+		}
+	}
+	SIFT_CHECK(total == (uint64) NPARTS * GRANULES_PER_PART);
+	pfree(par);
 	pfree(descs);
 	check_page_versions();
 	return sift_check_summary();

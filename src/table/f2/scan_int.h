@@ -6,6 +6,18 @@
 
 #include "table/f2/tbl.h"
 
+typedef struct SiftScanWork
+{
+	uint64		windows, claims, skipped, reads, rewinds, rescans;
+	uint32		parts, units;
+	uint64		directory_pages, source_pages;
+	Size		peak;
+} SiftScanWork;
+
+#ifdef SIFT_TESTING
+extern SiftScanWork sift_last_scan_work;
+#endif
+
 struct SiftPlanSnapshot;
 typedef struct SiftTblF2Sample SiftTblF2Sample;
 typedef struct SiftTblF2Page SiftTblF2Page;

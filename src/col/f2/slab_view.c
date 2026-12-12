@@ -165,17 +165,14 @@ sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d,
 }
 
 /* The descriptor the part of the slab of e has, or false when the statement sees no row in it; the rows are kept in mcxt for the parts made again from it */
-static bool
-sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, SiftPartDesc *d, MemoryContext mcxt, uint64 tid)
+bool
+sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, SiftPartDesc *d, MemoryContext mcxt)
 {
 	MemoryContext caller = MemoryContextSwitchTo(mcxt);
-	SiftRowBuf *rb = slab_rows(rel, &store->spec, e->part_id, l0_head, -1, tid);
+	SiftRowBuf *rb = slab_rows(rel, &store->spec, e->part_id, l0_head, -1, 0);
 	MemoryContext scratch;
-	int			row = 0;
 
-	while (tid != 0 && row < rb->n && rb->tid[row] != tid)
-		row++;
-	if (row == rb->n)
+	if (rb->n == 0)
 	{
 		MemoryContextSwitchTo(caller);
 		sift_rowbuf_free(rb);
@@ -234,7 +231,7 @@ sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap
 		SiftPartDesc *parts;
 		BlockNumber l0_head = snap->tails[i].l0_head;
 
-		if (l0_head == InvalidBlockNumber || !sift_f2_slab_desc_read(rel, store, &snap->partitions[i], l0_head, &d, mcxt, 0))
+		if (l0_head == InvalidBlockNumber || !sift_f2_slab_desc_read(rel, store, &snap->partitions[i], l0_head, &d, mcxt))
 			continue;
 		if (view == NULL)
 		{

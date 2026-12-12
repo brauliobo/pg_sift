@@ -17,6 +17,7 @@ typedef struct SiftStructEpochStats
 
 extern SiftStructEpochStats sift_struct_epoch_stats;
 extern bool sift_struct_epoch_enter(Relation rel);
+extern bool sift_struct_epoch_hold(Relation rel, MemoryContext owner);
 extern void sift_struct_epoch_leave(Relation rel);
 extern bool sift_struct_epoch_attach(void);
 extern uint64 sift_struct_epoch_advance(uint64 persisted);

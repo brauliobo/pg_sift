@@ -154,14 +154,14 @@ sift_struct_epoch_enter(Relation rel)
 	return true;
 }
 
-void
-sift_struct_epoch_leave(Relation rel)
+static void
+leave_file(RelFileLocator locator)
 {
 	uint32 n = sift_struct_epoch_active();
 
 	if (n <= STRUCT_READERS)
 	{
-		uint32 i = reader_index(mine, n, rel->rd_locator);
+		uint32 i = reader_index(mine, n, locator);
 
 		SIFT_INVARIANT(i < n, "structural read ends on its registered file");
 		if (--mine->slots[i].depth != 0)
@@ -172,6 +172,43 @@ sift_struct_epoch_leave(Relation rel)
 	SpinLockAcquire(&mine->lock);
 	pg_atomic_write_u32(&mine->count, n - 1);
 	SpinLockRelease(&mine->lock);
+}
+
+void
+sift_struct_epoch_leave(Relation rel)
+{
+	leave_file(rel->rd_locator);
+}
+
+typedef struct EpochHold
+{
+	MemoryContextCallback release;
+	RelFileLocator locator;
+} EpochHold;
+
+static void
+release_hold(void *arg)
+{
+	EpochHold *hold = arg;
+
+	if (sift_struct_epoch_active())
+		leave_file(hold->locator);
+}
+
+bool
+sift_struct_epoch_hold(Relation rel, MemoryContext owner)
+{
+	EpochHold *hold = MemoryContextAlloc(owner, sizeof(*hold));
+
+	if (!sift_struct_epoch_enter(rel))
+	{
+		pfree(hold);
+		return false;
+	}
+	hold->locator = rel->rd_locator;
+	hold->release = (MemoryContextCallback) {release_hold, hold, NULL};
+	MemoryContextRegisterResetCallback(owner, &hold->release);
+	return true;
 }
 
 uint64

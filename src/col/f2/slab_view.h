@@ -24,6 +24,7 @@ sift_f2_slab_desc(const SiftPartDesc *d)
 /* Direct 1-row locate of tid in the micro-slab at l0_head of partition e (no sort, no in-memory part build) */
 extern bool sift_f2_slab_locate_tid(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, uint64 tid, SiftF2Loc *loc);
 
+extern bool sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, SiftPartDesc *d, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap, MemoryContext mcxt);
 
 /*
