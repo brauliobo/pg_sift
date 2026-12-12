@@ -17,7 +17,7 @@ src/agg/gen/sort.c	38
 src/agg/gpu.c	9
 src/agg/gpu/slot.c	13
 src/agg/group/cells.c	52
-src/agg/group/gid_fold.c	56
+src/agg/group/gid_fold.c	36
 src/agg/group/rec.c	11
 src/agg/group/spill.c	11
 src/agg/ht/generic.c	8

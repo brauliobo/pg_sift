@@ -44,6 +44,32 @@ gid_map_ptrs(void *const *ptrs, const uint16 *sel, uint16 n, uint32 *gid_by_row,
 	return ng;
 }
 
+/* The least (is_min) or greatest float8 row of each batch group, in mn or mx */
+static const double *
+gid_best_f64(double *mn, double *mx, bool is_min, const SiftVec *v, const uint32 *gid_by_row, const uint16 *sel, uint16 nv, uint32 ng)
+{
+	for (uint32 bg = 0; bg < ng; bg++)
+	{
+		mn[bg] = INFINITY;
+		mx[bg] = -INFINITY;
+	}
+	sift_aggk->minmax_gid_f64(mn, mx, gid_by_row, v->data, sel, nv);
+	return is_min ? mn : mx;
+}
+
+/* The same for int64 rows */
+static const int64 *
+gid_best_i64(int64 *mn, int64 *mx, bool is_min, const SiftVec *v, const uint32 *gid_by_row, const uint16 *sel, uint16 nv, uint32 ng)
+{
+	for (uint32 bg = 0; bg < ng; bg++)
+	{
+		mn[bg] = INT64_MAX;
+		mx[bg] = INT64_MIN;
+	}
+	sift_aggk->minmax_gid_i64(mn, mx, gid_by_row, v->data, sel, nv);
+	return is_min ? mn : mx;
+}
+
 /* The sums of the int32 or int64 rows of each batch group, widened to 128 bits */
 static void
 gid_sum_i128(SiftI128 *sum, const SiftVec *v, const uint32 *gid_by_row, const uint16 *sel, uint16 nv, uint32 ng)
@@ -146,21 +172,16 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 		}
 		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && v->type == SVEC_F64)
 		{
+			const bool	is_min = a->kind == SAGG_MIN;
 			double		fmn[SIFT_VEC_LEN],
 						fmx[SIFT_VEC_LEN];
-			const bool	is_min = a->kind == SAGG_MIN;
+			const double *best = gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_v, nv, ng);
 
-			for (uint32 bg = 0; bg < ng; bg++)
-			{
-				fmn[bg] = INFINITY;
-				fmx[bg] = -INFINITY;
-			}
-			sift_aggk->minmax_gid_f64(fmn, fmx, gid_by_row, v->data, sel_v, nv);
 			for (uint32 bg = 0; bg < ng; bg++)
 				if (cnt[bg] > 0)
 				{
 					uint64	   *st = (uint64 *) uniq[bg] + wo;
-					const double cand = is_min ? fmn[bg] : fmx[bg];
+					const double cand = best[bg];
 					double		cur;
 
 					memcpy(&cur, &st[1], sizeof(cur));
@@ -171,21 +192,16 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 		}
 		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && v->type == SVEC_I64)
 		{
+			const bool	is_min = a->kind == SAGG_MIN;
 			int64		imn[SIFT_VEC_LEN],
 						imx[SIFT_VEC_LEN];
-			const bool	is_min = a->kind == SAGG_MIN;
+			const int64 *best = gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_v, nv, ng);
 
-			for (uint32 bg = 0; bg < ng; bg++)
-			{
-				imn[bg] = INT64_MAX;
-				imx[bg] = INT64_MIN;
-			}
-			sift_aggk->minmax_gid_i64(imn, imx, gid_by_row, v->data, sel_v, nv);
 			for (uint32 bg = 0; bg < ng; bg++)
 				if (cnt[bg] > 0)
 				{
 					uint64	   *st = (uint64 *) uniq[bg] + wo;
-					const int64 cand = is_min ? imn[bg] : imx[bg];
+					const int64 cand = best[bg];
 
 					if (st[0] == 0 || (is_min ? cand < (int64) st[1] : cand > (int64) st[1]))
 						st[1] = (uint64) cand;
@@ -295,21 +311,16 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			}
 			else if (v->type == SVEC_F64)
 			{
+				const bool	is_min = a->kind == SAGG_MIN;
 				double		fmn[SIFT_VEC_LEN],
 							fmx[SIFT_VEC_LEN];
-				const bool	is_min = a->kind == SAGG_MIN;
+				const double *best = gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_v, nv, ng);
 
-				for (uint32 bg = 0; bg < ng; bg++)
-				{
-					fmn[bg] = INFINITY;
-					fmx[bg] = -INFINITY;
-				}
-				sift_aggk->minmax_gid_f64(fmn, fmx, gid_by_row, v->data, sel_v, nv);
 				for (uint32 bg = 0; bg < ng; bg++)
 					if (cnt[bg] > 0)
 					{
 						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
-						const double cand = is_min ? fmn[bg] : fmx[bg];
+						const double cand = best[bg];
 
 						if (acc->n == 0 || sift_f8_takes(cand, acc_f64(acc), is_min))
 							acc_set_f64(acc, cand);
@@ -318,21 +329,16 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			}
 			else
 			{
+				const bool	is_min = a->kind == SAGG_MIN;
 				int64		imn[SIFT_VEC_LEN],
 							imx[SIFT_VEC_LEN];
-				const bool	is_min = a->kind == SAGG_MIN;
+				const int64 *best = gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_v, nv, ng);
 
-				for (uint32 bg = 0; bg < ng; bg++)
-				{
-					imn[bg] = INT64_MAX;
-					imx[bg] = INT64_MIN;
-				}
-				sift_aggk->minmax_gid_i64(imn, imx, gid_by_row, v->data, sel_v, nv);
 				for (uint32 bg = 0; bg < ng; bg++)
 					if (cnt[bg] > 0)
 					{
 						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
-						const int64 cand = is_min ? imn[bg] : imx[bg];
+						const int64 cand = best[bg];
 
 						if (acc->n == 0 || (is_min ? cand < (int64) acc->v0 : cand > (int64) acc->v0))
 							acc->v0 = (uint64) cand;
