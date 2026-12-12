@@ -45,6 +45,7 @@ Every row reports `status`:
 | Area | Change in 6.0 | Required Action |
 |---|---|---|
 | `sift_col` on-disk format | New indexes and `REINDEX` write Format Major 2 (`2.1` by default); v5 Format 1 indexes keep full read and write support | **None.** Optionally run `REINDEX INDEX CONCURRENTLY <idx>;` to adopt Format Major 2 |
+| Format 2 manifest waits | Readers and writers waiting for manifest publication now report `LWLock` / `SiftManifestPublishWait`. Maintenance sleeps still use `Extension` / `SiftMaintenanceNap`. | Update wait-event filters. PostgreSQL can display `extension` in sessions that have not registered the lock tranche. |
 | Format 2 scope summaries | A cube with the `SIFT_SCUBE_NULL_LEAVES` flag (bit 6) stores masks for omitted all-NULL measures and their float and bin flags. Unflagged cubes keep their previous layout. | **None.** This version reads both layouts. Earlier binaries reject the new flag. Upgrade readers before writers and rebuild affected indexes with the target binary on downgrade. |
 | `sift_table` on-disk format | New tables write Format Major 2 (`2.1` by default); v5 Format 1 tables keep full read and write support | **None.** Optionally run `VACUUM FULL <t>;` or `SELECT sift.upgrade_table('<t>');` to adopt Format Major 2 |
 | `sift` (BM25) on-disk format | `1.10` for new fielded indexes by default (`1.9` with `sift.format_version = '2.0'`) | **None** on upgrade from 5.1 |

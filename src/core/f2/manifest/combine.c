@@ -287,6 +287,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	uint32		holdoff = InterruptHoldoffCount;
 	volatile uint64 version = 0;
 	volatile bool batch_committed = false;
+	volatile SiftManifestPublish publish = {0};
 
 	for (uint32 i = 0; i < n; i++)
 	{
@@ -296,7 +297,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	PG_TRY();
 	{
 		MemoryContextSwitchTo(scratch);
-		for (int tries = 0;; tries++)
+		for (;;)
 		{
 			Tree	   *t;
 			Change		ch = {.committed = &batch_committed};
@@ -330,18 +331,18 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 				collect_release(rel, deltas[i], &ch, freed);
 			}
 			ch.release = freed;
-			if (sift_mf_publish(rel, t, &ch, created, &version))
+			if (sift_mf_publish(rel, t, &ch, created, &version, &publish))
 				break;
 			sift_mf_free_created(rel, created);
 			*created = (BlkVec) {0};
 			MemoryContextReset(scratch);
-			sift_mf_commit_retry(rel, tries, "combined manifest commit");
 		}
 	}
 	PG_CATCH();
 	{
 		ErrorData  *edata;
 
+		sift_manifest_publish_unlock(publish);
 		MemoryContextSwitchTo(old);
 		InterruptHoldoffCount = holdoff;
 		if (batch_committed)
@@ -373,6 +374,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
+	sift_manifest_publish_unlock(publish);
 	if (c->committed != NULL)
 		*c->committed = true;
 	if (c->caller_created != NULL)

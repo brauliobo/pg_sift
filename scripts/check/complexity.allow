@@ -13,7 +13,6 @@ hash-seq-hot	src/bm25/wbind.c	1	a bounded table walked once per call
 hash-seq-hot	src/col/f2/gbuf/int.h	1	a bounded table walked once per call
 hash-seq-hot	src/core/f1/tomb/tomb.c	1	a bounded table walked once per call
 hash-seq-hot	src/table/f1/store.c	3	a bounded table walked once per call
-manifest-unbounded	src/col/f2/cache.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/choices.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection of a whole relation

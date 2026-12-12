@@ -39,31 +39,17 @@ sift_mf_free_created_quiet(Relation rel, BlkVec *created)
 	sift_fsm_release_unpublished_blocks_quiet(rel, created->v, &created->n);
 }
 
-/*
- * Block 0 locked with room in the queue of released extents for the n the commit releases in its record: what makes the room (a new tail page, a grown slab, an extension of the relation,
- * a reclaim that reads the horizon) is done under no lock of the commit, and done again in the rare case another release took the room before block 0 was taken
- */
+/* If another release took the prepared space, grow the queues without dropping Block 0. */
 Buffer
 sift_mf_lock_release_room(Relation rel, int n, int nstruct)
 {
-	for (int tries = 0;; tries++)
-	{
-		Buffer		buf0;
+	Buffer		buf0;
 
-		CHECK_FOR_INTERRUPTS();
-		if (n > 0)
-			sift_fsm_prepare_release(rel, n);
-		if (nstruct > 0 && tries > 0)
-			(void) sift_fsm_prepare_struct_release(rel, nstruct);
-		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-		if ((n == 0 || sift_fsm_release_room(rel, n)) && (nstruct == 0 || sift_fsm_struct_release_room(rel, nstruct)))
-			return buf0;
-		UnlockReleaseBuffer(buf0);
-		if (tries + 1 >= SIFT_MF_RETRY_MAX)
-			ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
-							errmsg("sift index \"%s\": could not reserve release queue room after %d attempts",
-								   RelationGetRelationName(rel), tries + 1),
-							errhint("Concurrent manifest commits contended for the release queue; retry the statement.")));
-		sift_mf_retry_nap(tries);
-	}
+	if (n > 0)
+		sift_fsm_prepare_release(rel, n);
+	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	if ((n == 0 || sift_fsm_release_room(rel, n)) && (nstruct == 0 || sift_fsm_struct_release_room(rel, nstruct)))
+		return buf0;
+	UnlockReleaseBuffer(buf0);
+	return sift_fsm_reserve_release(rel, n, nstruct);
 }

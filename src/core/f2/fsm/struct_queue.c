@@ -99,8 +99,8 @@ sift_fsm_struct_release_room(Relation rel, int n)
 	return struct_release_room(rel, n, false);
 }
 
-static void
-prepare_tail(FsmCtx *c, int n)
+void
+sift_fsm_prepare_struct_tail(FsmCtx *c, int n)
 {
 	Relation rel = c->rel;
 	uint32 holdoff = InterruptHoldoffCount;
@@ -160,7 +160,7 @@ make_release_room(FsmCtx *c, void *arg)
 	if (sift_fsm_stats_fast(c->rel).struct_pending_blocks + n > SIFT_FSM_POOL_SPAN)
 		sift_fsm_reclaim_struct_batch(c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES);
 	if (n <= SIFT_FSM_PAGE_CAP)
-		prepare_tail(c, n);
+		sift_fsm_prepare_struct_tail(c, n);
 }
 
 bool

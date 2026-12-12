@@ -150,7 +150,7 @@ collect_inline(const SiftPartitionEntry *ents, int n, const uint8 *lo, const uin
 }
 
 static SiftManifestRead
-read_range(const SiftStructRead *read, const uint8 *lo, const uint8 *hi, bool pack)
+read_range(const SiftStructRead *read, const uint8 *lo, const uint8 *hi, bool pack, SiftColMetaPageData *page)
 {
 	SiftPartitionEntry *inl;
 	int			ninl;
@@ -159,6 +159,8 @@ read_range(const SiftStructRead *read, const uint8 *lo, const uint8 *hi, bool pa
 	SiftManifestRead out = {.entries = palloc_extended((Size) Max(ninl, 16) * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE),.version = meta.manifest_version};
 	int			cap = Max(ninl, 16);
 
+	if (page != NULL)
+		*page = meta;
 	if (inl != NULL)
 	{
 		collect_inline(inl, ninl, lo, hi, &out, pack);
@@ -171,15 +173,19 @@ read_range(const SiftStructRead *read, const uint8 *lo, const uint8 *hi, bool pa
 
 
 static SiftManifestRead
-read_range_guarded(Relation rel, const uint8 *lo, const uint8 *hi, bool pack)
+read_range_guarded(Relation rel, const uint8 *lo, const uint8 *hi, bool pack, SiftColMetaPageData *page)
 {
 	SiftStructRead read;
 	SiftManifestRead out;
 
+#ifdef SIFT_TESTING
+	if (lo == NULL && hi == NULL && !pack)
+		sift_test_manifest_full_reads++;
+#endif
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		out = read_range(&read, lo, hi, pack);
+		out = read_range(&read, lo, hi, pack, page);
 	}
 	PG_FINALLY();
 	{
@@ -194,19 +200,21 @@ uint64 sift_test_manifest_full_reads;
 #endif
 
 SiftManifestRead
+sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page)
+{
+	return read_range_guarded(rel, NULL, NULL, false, page);
+}
+
+SiftManifestRead
 sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 {
-#ifdef SIFT_TESTING
-	if (lo == NULL && hi == NULL)
-		sift_test_manifest_full_reads++;
-#endif
-	return read_range_guarded(rel, lo, hi, false);
+	return read_range_guarded(rel, lo, hi, false, NULL);
 }
 
 SiftManifestRead
 sift_manifest_read_packable(Relation rel)
 {
-	return read_range_guarded(rel, NULL, NULL, true);
+	return read_range_guarded(rel, NULL, NULL, true, NULL);
 }
 
 bool
@@ -459,19 +467,54 @@ sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitio
 }
 
 
-/* Attempt tries of a manifest commit (what) lost the race with another: the error once it was the last, else the nap before the next */
-void
-sift_mf_commit_retry(Relation rel, int tries, const char *what)
+#define PUBLISH_TRANCHE "SiftManifestPublishWait"
+#define PUBLISH_STRIPES 256
+
+static void
+publish_init(SIFT_DSM_INIT_ARGS)
 {
-	if (tries + 1 >= SIFT_MF_RETRY_MAX)
-		ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-						errmsg("sift index \"%s\": %s failed after %d concurrent retries", RelationGetRelationName(rel), what, tries + 1),
-						errhint("Retry the statement.")));
-	sift_mf_retry_nap(tries);
+	LWLockPadded *locks = (LWLockPadded *) TYPEALIGN(PG_CACHE_LINE_SIZE, ptr);
+	int			tranche = sift_tranche_new(PUBLISH_TRANCHE);
+
+	for (int i = 0; i < PUBLISH_STRIPES; i++)
+		LWLockInitialize(&locks[i].lock, tranche);
+}
+
+/* Partition and combiner locks precede publication. A publisher may allocate pages, so this lock must precede Block 0. */
+SiftManifestPublish
+sift_manifest_publish_lock(Relation rel, LWLockMode mode)
+{
+	static LWLockPadded *locks;
+	uint64		key = ((uint64) rel->rd_locator.dbOid << 32) | rel->rd_locator.relNumber;
+	LWLock	   *lock;
+
+	if (locks == NULL)
+	{
+		Size		bytes = PUBLISH_STRIPES * sizeof(*locks) + PG_CACHE_LINE_SIZE;
+		void	   *raw = sift_dsm_join(PUBLISH_TRANCHE, bytes, publish_init);
+
+		locks = (LWLockPadded *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
+		sift_tranche_register(locks[0].lock.tranche, PUBLISH_TRANCHE);
+	}
+	lock = &locks[sift_fmix64(key) % PUBLISH_STRIPES].lock;
+	LWLockAcquire(lock, mode);
+	return (SiftManifestPublish) {lock, InterruptHoldoffCount};
+}
+
+void
+sift_manifest_publish_unlock(SiftManifestPublish publish)
+{
+	if (publish.lock != NULL)
+	{
+		/* PostgreSQL resets the interrupt holdoff on ERROR, including errors caught by a combiner leader. */
+		InterruptHoldoffCount = Max(InterruptHoldoffCount, publish.holdoff);
+		LWLockRelease(publish.lock);
+	}
 }
 
 bool
-sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version)
+sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version,
+				volatile SiftManifestPublish *publish)
 {
 	BlkVec		dead = {0};
 	BlockNumber root;
@@ -567,6 +610,9 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		for (int i = 0; i < ch->ntail_bump; i++)
 			bump_ptrs[i] = sift_part_append_counter(&rel->rd_locator, (uint32) ch->tail_bump_parts[i]);
 	}
+	/* Keep the lock across a lost version check, so the next build starts from a stable root. */
+	if (publish->lock == NULL)
+		*publish = sift_manifest_publish_lock(rel, LW_EXCLUSIVE);
 	holdoff = InterruptHoldoffCount;
 	PG_TRY();
 	{
@@ -701,13 +747,17 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 	uint64		ids[2];
 	uint64		version = 0;
 	int volatile locked = 0;
+	volatile SiftManifestPublish publish = {0};
 	volatile bool combined_committed = false;
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest change");
 	BlkVec	   *created = palloc0(sizeof(BlkVec));
+	bool		topology = nlocks == 2;
 
 	Assert(nlocks <= lengthof(ids));
 	nlocks = ordered_part_ids(lock_ids, nlocks, ids);
+	if (topology)
+		LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 	PG_TRY();
 	{
 		for (int i = 0; i < nlocks; i++)
@@ -716,7 +766,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			locked++;
 		}
 		MemoryContextSwitchTo(scratch);
-		for (int tries = 0;; tries++)
+		for (;;)
 		{
 			Tree	   *t;
 			Change		ch = {0};
@@ -725,23 +775,24 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			t = path_key != NULL ? sift_mf_read_tree_path(rel, path_key) : sift_mf_read_tree_paths(rel, NULL, 0);
 			*created = (BlkVec) {0};
 			build(rel, t, &ch, created, arg);
-			if (combine && sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version))
+			if (publish.lock == NULL && combine &&
+				sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version))
 			{
 				created->n = 0;
 				break;
 			}
-			if (sift_mf_publish(rel, t, &ch, created, &version))
+			if (sift_mf_publish(rel, t, &ch, created, &version, &publish))
 				break;
 			sift_mf_free_created(rel, created);
 			*created = (BlkVec) {0};
 			MemoryContextReset(scratch);
-			sift_mf_commit_retry(rel, tries, "manifest commit");
 		}
 	}
 	PG_CATCH();
 	{
 		ErrorData  *edata;
 
+		sift_manifest_publish_unlock(publish);
 		MemoryContextSwitchTo(old);
 		edata = CopyErrorData();
 		FlushErrorState();
@@ -756,14 +807,19 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		pfree(created);
 		for (int i = locked - 1; i >= 0; i--)
 			sift_part_lock_release(rel, ids[i], SIFT_PART_CHANGE, ExclusiveLock);
+		if (topology)
+			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
+	sift_manifest_publish_unlock(publish);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	pfree(created);
 	for (int i = locked - 1; i >= 0; i--)
 		sift_part_lock_release(rel, ids[i], SIFT_PART_CHANGE, ExclusiveLock);
+	if (topology)
+		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 	return version;
 }
 
@@ -794,25 +850,13 @@ sift_manifest_commit_directory(Relation rel, SiftManifestEdit *edit)
 {
 	static const uint8 first_key[SIFT_BOUND_BYTES] = {0};
 	SiftPartitionEntry ent;
+	const uint8 *key = first_key;
 	uint64		locked;
 	uint64 volatile version = 0;
 
-	for (uint32 tries = 0;; tries++)
-	{
-		uint32		backoff_us;
-
-		sift_manifest_find_key(rel, first_key, &ent);
-		locked = ent.part_id;
-		sift_manifest_lock_pair(rel, locked, locked, true);
-		sift_manifest_find_key(rel, first_key, &ent);
-		if (ent.part_id == locked)
-			break;
-		sift_manifest_lock_pair(rel, locked, locked, false);
-		CHECK_FOR_INTERRUPTS();
-		backoff_us = Min(100U << Min(tries, 7U), 10000U);
-		pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyProcPid ^ tries) % (backoff_us / 2 + 1))));
-		CHECK_FOR_INTERRUPTS();
-	}
+	sift_manifest_find_key(rel, key, &ent);
+	locked = ent.part_id;
+	sift_manifest_lock_part(rel, &locked, &key, &ent);
 	edit->part_id = ent.part_id;
 	edit->key_lo = ent.key_lo;
 	PG_TRY();

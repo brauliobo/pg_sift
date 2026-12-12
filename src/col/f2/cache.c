@@ -316,25 +316,14 @@ typedef struct ShmPartList
 	SiftPartDesc parts[FLEXIBLE_ARRAY_MEMBER];
 } ShmPartList;
 
-typedef struct ShmDirectory
-{
-	SiftManifestRead mr;
-	SiftManifestScopeRef *scopes;
-	int			nscopes;
-} ShmDirectory;
-
 static void
 shm_directory_copy(const SiftShmManifestSnap *shm, void *arg)
 {
-	ShmDirectory *d = arg;
+	SiftManifestRead *mr = arg;
 
-	d->mr = (SiftManifestRead) {.n = shm->npartitions,.version = shm->manifest_version};
-	d->mr.entries = palloc(Max(d->mr.n, 1) * sizeof(SiftPartitionEntry));
-	memcpy(d->mr.entries, sift_shm_snap_part_entries(shm), d->mr.n * sizeof(SiftPartitionEntry));
-	d->nscopes = shm->nscopes;
-	d->scopes = palloc(Max(d->nscopes, 1) * sizeof(SiftManifestScopeRef));
-	if (d->nscopes > 0)
-		memcpy(d->scopes, sift_shm_snap_scopes(shm), d->nscopes * sizeof(SiftManifestScopeRef));
+	*mr = (SiftManifestRead) {.n = shm->npartitions,.version = shm->manifest_version};
+	mr->entries = palloc(Max(mr->n, 1) * sizeof(SiftPartitionEntry));
+	memcpy(mr->entries, sift_shm_snap_part_entries(shm), mr->n * sizeof(SiftPartitionEntry));
 }
 
 static int
@@ -355,73 +344,34 @@ same_part_list(const void *a, const void *b)
 	return x->part_id == y->part_id && x->manifest_gen == y->manifest_gen && x->manifest_blk == y->manifest_blk;
 }
 
-/* The entries of the partitions and the scope refs of the version the registry holds a snapshot of, else those the pages hold (and the registry gets them for the next backend); *shared: the registry's snapshot of that version serves the part lists */
 static SiftManifestRead
-read_all_parts(Relation rel)
+read_disk_directory(Relation rel, SiftShmIndexMeta *meta, SiftManifestScopeRef **scopes, int *nscopes)
 {
-	return sift_manifest_read_range(rel, NULL, NULL);
-}
-
-static SiftManifestRead
-read_directory(Relation rel, const SiftShmIndexMeta *meta, bool *shared, SiftManifestScopeRef **scopes, int *nscopes)
-{
-	ShmDirectory d;
+	SiftColMetaPageData page;
 	SiftManifestRead mr;
 
-	if (sift_shm_snap_with_epoch(&rel->rd_locator, meta->manifest_version, shm_directory_copy, &d))
-	{
-		*shared = true;
-		*scopes = d.scopes;
-		*nscopes = d.nscopes;
-		PLAN_STAT(shm_loads, 1);
-		sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
-		return d.mr;
-	}
 	sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
-	mr = read_all_parts(rel);
+	mr = sift_manifest_read_directory(rel, &page);
 	if (mr.version != meta->manifest_version)
-	{
-		*scopes = NULL;
-		*nscopes = 0;
-		*shared = false;
-		return mr;
-	}
+		*meta = sift_col_meta_shm(rel, &page);
 	*scopes = sift_manifest_read_scope_dir(rel, meta->scope_dir_blk, meta->nscopes, meta->scope_dir_gen, nscopes);
-	*shared = false;
-	if (((meta->state_flags & SIFT_SHM_SLOT_VALID) || RecoveryInProgress()) &&
-		!(meta->state_flags & SIFT_SHM_SLOT_HAS_SNAP) && mr.version == meta->manifest_version)
+	if (((meta->state_flags & SIFT_SHM_SLOT_VALID) || RecoveryInProgress()) && !(meta->state_flags & SIFT_SHM_SLOT_HAS_SNAP))
 	{
-		SiftShmSnapSpec spec = {.manifest_version = meta->manifest_version,.scope_dir_gen = meta->scope_dir_gen,.npartitions = mr.n,.nscopes = *nscopes,.part_entries = mr.entries,
-		.part_entry_size = sizeof(SiftPartitionEntry),.scopes = *scopes,.scope_entry_size = sizeof(SiftManifestScopeRef),.part_order = part_order,.same_part_list = same_part_list};
+		SiftShmSnapSpec spec = {
+			.manifest_version = meta->manifest_version,
+			.scope_dir_gen = meta->scope_dir_gen,
+			.npartitions = (uint32) mr.n,
+			.nscopes = (uint32) *nscopes,
+			.part_entries = mr.entries,
+			.part_entry_size = sizeof(SiftPartitionEntry),
+			.scopes = *scopes,
+			.scope_entry_size = sizeof(SiftManifestScopeRef),
+			.part_order = part_order,
+			.same_part_list = same_part_list
+		};
 
 		if (sift_shm_manifest_publish(meta, &spec))
-		{
-			*shared = true;
 			PLAN_STAT(shm_publishes, 1);
-		}
-	}
-	return mr;
-}
-
-/* The directory of the version *meta names. A commit writes the pages of its version before the registry names it, so a read of the pages may find a later version than the registry's: meta then becomes the one the pages hold, as often as writers keep moving it (a cancel ends the chase) */
-static SiftManifestRead
-read_directory_of(Relation rel, SiftShmIndexMeta *meta, bool *shared, SiftManifestScopeRef **scopes, int *nscopes)
-{
-	SiftManifestRead mr = read_directory(rel, meta, shared, scopes, nscopes);
-	uint32		backoff_us = 100;
-
-	for (uint32 retry = 0; mr.version != meta->manifest_version; retry++)
-	{
-		SiftColMetaPageData page;
-		uint32		jitter = (uint32) sift_fmix64((uint64) MyProcPid ^ retry);
-
-		CHECK_FOR_INTERRUPTS();
-		pg_usleep((long) (backoff_us / 2 + jitter % (backoff_us / 2 + 1)));
-		backoff_us = Min(backoff_us * 2, 10000U);
-		CHECK_FOR_INTERRUPTS();
-		page = sift_col_meta_read(rel);
-		*meta = sift_col_meta_shm(rel, &page);
-		mr = read_directory(rel, meta, shared, scopes, nscopes);
 	}
 	return mr;
 }
@@ -581,61 +531,24 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 
 	PG_TRY();
 	{
-		for (;;)
+		new_shm = sift_shm_snap_pin_cache(&rel->rd_locator, at.manifest_version);
+		if (new_shm == NULL)
 		{
+			mr = read_disk_directory(rel, &at, &scopes, &nscopes);
 			new_shm = sift_shm_snap_pin_cache(&rel->rd_locator, at.manifest_version);
-			if (new_shm != NULL)
-			{
-				mr.entries = (SiftPartitionEntry *) sift_shm_snap_part_entries(new_shm);
-				mr.n = (int) new_shm->npartitions;
-				mr.version = new_shm->manifest_version;
-				scopes = (SiftManifestScopeRef *) sift_shm_snap_scopes(new_shm);
-				nscopes = (int) new_shm->nscopes;
-				PLAN_STAT(shm_loads, 1);
-				sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
-				break;
-			}
-			sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
-			mr = read_all_parts(rel);
-			scopes = sift_manifest_read_scope_dir(rel, at.scope_dir_blk, at.nscopes, at.scope_dir_gen, &nscopes);
-			if (mr.version == at.manifest_version)
-			{
-				if (((at.state_flags & SIFT_SHM_SLOT_VALID) || RecoveryInProgress()) &&
-					!(at.state_flags & SIFT_SHM_SLOT_HAS_SNAP))
-				{
-					SiftShmSnapSpec spec = {
-						.manifest_version = at.manifest_version,
-						.scope_dir_gen = at.scope_dir_gen,
-						.npartitions = (uint32) mr.n,
-						.nscopes = (uint32) nscopes,
-						.part_entries = mr.entries,
-						.part_entry_size = sizeof(SiftPartitionEntry),
-						.scopes = scopes,
-						.scope_entry_size = sizeof(SiftManifestScopeRef),
-						.part_order = part_order,
-						.same_part_list = same_part_list
-					};
-
-					if (sift_shm_manifest_publish(&at, &spec))
-						PLAN_STAT(shm_publishes, 1);
-				}
-				/* Try zero-copy borrow of the snapshot we (or a racing backend) just published */
-				new_shm = sift_shm_snap_pin_cache(&rel->rd_locator, at.manifest_version);
-				if (new_shm != NULL)
-				{
-					mr.entries = (SiftPartitionEntry *) sift_shm_snap_part_entries(new_shm);
-					mr.n = (int) new_shm->npartitions;
-					scopes = (SiftManifestScopeRef *) sift_shm_snap_scopes(new_shm);
-					nscopes = (int) new_shm->nscopes;
-				}
-				break;
-			}
-			CHECK_FOR_INTERRUPTS();
-			{
-				SiftColMetaPageData page = sift_col_meta_read(rel);
-
-				at = sift_col_meta_shm(rel, &page);
-			}
+		}
+		else
+		{
+			PLAN_STAT(shm_loads, 1);
+			sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
+		}
+		if (new_shm != NULL)
+		{
+			mr.entries = (SiftPartitionEntry *) sift_shm_snap_part_entries(new_shm);
+			mr.n = (int) new_shm->npartitions;
+			mr.version = new_shm->manifest_version;
+			scopes = (SiftManifestScopeRef *) sift_shm_snap_scopes(new_shm);
+			nscopes = (int) new_shm->nscopes;
 		}
 
 		{
@@ -848,7 +761,6 @@ sift_plan_cache_directory(Relation rel)
 	const SiftPlanSnapshot *s = cached(&rel->rd_locator);
 	SiftManifestScopeRef *scopes;
 	int nscopes;
-	bool shared;
 	SiftManifestRead mr;
 
 	if (s != NULL && s->manifest_version == meta.manifest_version && (!s->shm_owned_arrays || s->shm_snap != NULL))
@@ -860,7 +772,13 @@ sift_plan_cache_directory(Relation rel)
 			memcpy(copy, s->partitions, bytes);
 		return (SiftManifestRead) {.entries = copy,.n = s->npartitions,.version = s->manifest_version};
 	}
-	mr = read_directory_of(rel, &meta, &shared, &scopes, &nscopes);
+	if (sift_shm_snap_with_epoch(&rel->rd_locator, meta.manifest_version, shm_directory_copy, &mr))
+	{
+		PLAN_STAT(shm_loads, 1);
+		sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
+		return mr;
+	}
+	mr = read_disk_directory(rel, &meta, &scopes, &nscopes);
 	if (scopes != NULL)
 		pfree(scopes);
 	return mr;

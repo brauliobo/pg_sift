@@ -76,10 +76,11 @@ RecoveryInProgress(void)
 }
 
 SiftManifestRead
-sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
+sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page)
 {
 	SiftManifestRead mr = {.n = npartitions,.version = 1};
 
+	*page = (SiftColMetaPageData) {.manifest_version = mr.version};
 	mr.entries = palloc0(npartitions * sizeof(SiftPartitionEntry));
 	for (int i = 0; i < npartitions; i++)
 	{

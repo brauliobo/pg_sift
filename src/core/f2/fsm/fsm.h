@@ -256,6 +256,7 @@ extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks,
 /* ERROR (54000) when a high-water mark at start moved n blocks on would reach the virtual lock blocks of the relation (SIFT_F2_LOCK_FLOOR) */
 extern void sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n);
 extern void sift_fsm_prepare_release(Relation rel, int n);
+extern Buffer sift_fsm_reserve_release(Relation rel, int n, int nstruct);
 extern bool sift_fsm_release_room(Relation rel, int n);
 extern bool sift_fsm_prepare_struct_release(Relation rel, int n);
 extern bool sift_fsm_struct_release_room(Relation rel, int n);

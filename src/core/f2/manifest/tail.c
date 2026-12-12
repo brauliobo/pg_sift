@@ -405,41 +405,38 @@ static SiftPartTailView *
 plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bool load_cddir,
 		   SiftPlanPartMatch match, void *arg)
 {
-	for (int tries = 0;; tries++)
-	{
-		const SiftPlanSnapshot *plan = *plan_p;
-		SiftPartTailView *tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
-		SiftStructRead read;
-		bool volatile stale = false;
+	const SiftPlanSnapshot *plan = *plan_p;
+	SiftPartTailView *tails;
+	SiftStructRead read;
+	volatile SiftManifestPublish publish = {0};
 
-		if (load_cddir && !plan_needs_hydration(plan, match, arg))
-			read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
-		else
-		{
-			sift_struct_read_begin(rel, &read);
-			PG_TRY();
-			{
-				stale = current_manifest_ver(&read) != plan->manifest_version &&
-					(!load_cddir || !snapshot_entries_match(&read, plan));
-				if (!stale)
-					read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
-			}
-			PG_FINALLY();
-			{
-				sift_struct_read_end(&read);
-			}
-			PG_END_TRY();
-		}
-		if (!stale)
-			return tails;
-		pfree(tails);
-		CHECK_FOR_INTERRUPTS();
-		if (tries + 1 >= SIFT_MF_RETRY_MAX)
-			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-							errmsg("sift index \"%s\": paired tail snapshot retry limit exceeded", RelationGetRelationName(rel))));
-		sift_mf_retry_nap(tries);
-		*plan_p = sift_plan_cache_get(rel, mcxt);
+	if (load_cddir && !plan_needs_hydration(plan, match, arg))
+	{
+		tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
+		read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+		return tails;
 	}
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		if (current_manifest_ver(&read) != plan->manifest_version &&
+			(!load_cddir || !snapshot_entries_match(&read, plan)))
+		{
+			/* A standby or a nested locked read already holds Block 0 across the refresh. */
+			if (read.meta == InvalidBuffer)
+				publish = sift_manifest_publish_lock(rel, LW_SHARED);
+			*plan_p = plan = sift_plan_cache_get(rel, mcxt);
+		}
+		tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
+		read_plan_tails(rel, plan, mcxt, load_cddir, match, arg, tails);
+	}
+	PG_FINALLY();
+	{
+		sift_manifest_publish_unlock(publish);
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	return tails;
 }
 
 SiftPartTailView *

@@ -154,6 +154,7 @@ extern Buffer sift_fsm_share_list_page(Relation rel, BlockNumber blk, uint16 siz
 extern FsmCtx sift_fsm_ctx_open(Relation rel);
 extern void sift_fsm_ctx_horizon(FsmCtx *c);
 extern void sift_fsm_queue_new_tail(FsmCtx *c);
+extern void sift_fsm_prepare_struct_tail(FsmCtx *c, int n);
 extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff);
 extern bool sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExtent *e, uint32 holdoff);

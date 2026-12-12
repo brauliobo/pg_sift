@@ -10,8 +10,6 @@
 #include "core/f2/manifest/int.h"
 #include "core/part_lock.h"
 
-#define SIFT_PART_LOCK_RETRIES	10000
-
 uint64
 sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPartitionEntry *out)
 {
@@ -69,37 +67,40 @@ void
 sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry)
 {
 	uint8		key[SIFT_BOUND_BYTES];
+	bool volatile pinned = false;
+	bool volatile locked = false;
 
 	memcpy(key, *key_lo, sizeof(key));
-	for (int tries = 0;; tries++)
+	PG_TRY();
 	{
-		CHECK_FOR_INTERRUPTS();
 		sift_part_lock_acquire(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
-		PG_TRY();
+		locked = true;
+		sift_manifest_find_key(rel, key, entry);
+		if (entry->part_id != *part_id)
 		{
-			sift_manifest_find_key(rel, key, entry);
-		}
-		PG_CATCH();
-		{
+			/* Split pins precede partition locks. Re-read the contents after waiting for the new owner. */
 			sift_part_lock_release(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock);
-			PG_RE_THROW();
+			locked = false;
+			LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock);
+			pinned = true;
+			sift_manifest_find_key(rel, key, entry);
+			*part_id = entry->part_id;
+			sift_part_lock_acquire(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
+			locked = true;
+			sift_manifest_find_key(rel, key, entry);
+			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock);
 		}
-		PG_END_TRY();
-		if (entry->part_id == *part_id && bound_cmp(entry->key_lo, key) == 0)
-		{
-			*key_lo = entry->key_lo;
-			return;
-		}
-		sift_part_lock_release(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock);
-		*part_id = entry->part_id;
-		memcpy(key, entry->key_lo, sizeof(key));
-		if (tries + 1 >= SIFT_PART_LOCK_RETRIES)
-			ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
-							errmsg("sift index \"%s\": could not lock partition after %d split/merge retries",
-								   RelationGetRelationName(rel), tries + 1),
-							errhint("Concurrent splits or merges contended with the partition lock; retry the statement.")));
-		sift_mf_retry_nap(tries);
 	}
+	PG_CATCH();
+	{
+		if (locked)
+			sift_part_lock_release(rel, *part_id, SIFT_PART_CHANGE, ExclusiveLock);
+		if (pinned)
+			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	*key_lo = entry->key_lo;
 }
 
 /* An update replaces a descriptor as the caller prepared it: it must have been prepared from the descriptor the manifest holds now, or the blocks it frees were freed already */

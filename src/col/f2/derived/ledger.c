@@ -363,6 +363,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	LedgerWrite w = {ledger, 0, guard};
 	Relation	track = sift_maint_step_active() && index->rd_rel->relam == sift_catalog()->scope_am ? index : NULL;
 	Relation	old_track = sift_f2_track_metadata(track);
+	volatile SiftManifestPublish publish = {0};
 
 	sift_uncommitted_guard_init(guard, index);
 	PG_TRY();
@@ -373,6 +374,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		BlockNumber blk = ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
+		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
 		Buffer      buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
 		FullTransactionId horizon = ReadNextFullTransactionId();
 		SiftXlog    x = sift_xlog_start(index);
@@ -398,6 +400,8 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			sift_xlog_done(&x);
 			(void) sift_shm_manifest_publish(&shm_meta, NULL);
 		}
+		sift_manifest_publish_unlock(publish);
+		publish.lock = NULL;
 		sift_uncommitted_guard_disarm(guard);
 		sift_uncommitted_guard_disarm(parts);
 		if (previous != NULL)
@@ -405,6 +409,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	}
 	PG_CATCH();
 	{
+		sift_manifest_publish_unlock(publish);
 		(void) sift_f2_track_metadata(old_track);
 		sift_uncommitted_guard_rethrow(guard, !guard->armed);
 	}

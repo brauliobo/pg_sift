@@ -9,6 +9,7 @@ This file is the changelog of the PostgreSQL extension. The SQLite extension (`s
 
 ## Unreleased
 
+- Fixed: col: Format 2 readers and writers make progress during sustained single-row updates. A stale plan refreshes under the manifest publication lock, avoiding repeated maintenance naps and retry-limit errors. Contention appears as the `SiftManifestPublishWait` LWLock.
 - Changed: col: scope index builds keep only the measures with values for each key and partition excess entity-month rows by hash. Scope cubes can now omit all-NULL measures on disk. Existing summaries remain readable without a rebuild.
 
 - Removed: pg_sift: the testing-build setting `sift.test_par_stats` and `bench/steps/scope_parallel.py`, which parsed the per-participant log lines the setting turned on; no aggregate has written them since the legacy engine was retired.

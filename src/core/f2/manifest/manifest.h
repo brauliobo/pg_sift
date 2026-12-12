@@ -411,6 +411,15 @@ sift_time_meets(int64 tmin, int64 tmax, int64 lo, int64 hi)
 	return tmin <= tmax && lo <= tmax && hi >= tmin;
 }
 
+typedef struct SiftManifestPublish
+{
+	LWLock	   *lock;
+	uint32		holdoff;
+} SiftManifestPublish;
+
+extern SiftManifestPublish sift_manifest_publish_lock(Relation rel, LWLockMode mode);
+extern void sift_manifest_publish_unlock(SiftManifestPublish publish);
+
 typedef struct SiftStructRead
 {
 	Relation rel;
@@ -426,6 +435,8 @@ extern void sift_struct_read_end(SiftStructRead *read);
 /* Block 0 of rel when a struct read of this backend holds it share-locked, else InvalidBuffer: a reader nested in that read reads the held page */
 extern Buffer sift_struct_read_meta(Relation rel);
 
+struct SiftColMetaPageData;
+extern SiftManifestRead sift_manifest_read_directory(Relation rel, struct SiftColMetaPageData *page);
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 extern SiftManifestRead sift_manifest_read_packable(Relation rel);
 extern bool sift_manifest_pack_due(Relation rel);
@@ -463,7 +474,6 @@ extern SiftColDeltaAnchor sift_manifest_read_col_delta(Relation rel, const SiftP
 extern void sift_manifest_anchor_forget(void);
 
 /* The scope refs the metapage's directory chain holds, ascending by scope_ord; NULL and *nscopes = 0 without reading a page when the index has no scope */
-struct SiftColMetaPageData;
 extern SiftManifestScopeRef *sift_manifest_read_scopes(Relation rel, const struct SiftColMetaPageData *meta, int *nscopes);
 extern SiftManifestScopeRef *sift_manifest_read_scope_dir(Relation rel, BlockNumber scope_dir_blk, uint32 nscopes, uint64 scope_dir_gen, int *nread);
 

@@ -755,6 +755,28 @@ sift_fsm_prepare_release(Relation rel, int n)
 	sift_fsm_ctx_close(&c);
 }
 
+Buffer
+sift_fsm_reserve_release(Relation rel, int n, int nstruct)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+
+	PG_TRY();
+	{
+		if (nstruct > 0)
+			sift_fsm_prepare_struct_tail(&c, nstruct);
+		if (n > 0 && !sift_fsm_release_room(rel, n))
+			sift_fsm_queue_new_tail(&c);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_ctx_catch(&c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return c.buf0;
+}
+
 static void
 release_loop(FsmCtx *c, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid)
 {
