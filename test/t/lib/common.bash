@@ -137,9 +137,11 @@ sed_i() { sed -i.bak "$1" "$2" && rm -f "$2.bak"; }
 # build_old REF: sets OLDROOT to the root of the released library REF (scripts/compat/old-lib.sh); the test is skipped when the release cannot be built on this host
 build_old() {
 	local rc=0
+	diag "preparing old library $1" >&2
 	OLDROOT=$(SIFT_OLD_REF=$1 "$REPO/scripts/compat/old-lib.sh" build) || rc=$?
 	((rc != 77)) || { echo "1..0 # SKIP the release $1 cannot be built on this host (scripts/compat/old-lib.sh)"; exit 0; }
 	((rc == 0)) || bail "cannot build $1"
+	diag "old library $1 ready" >&2
 }
 
 dir() { echo "$TAPDIR/$1"; }

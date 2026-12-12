@@ -81,6 +81,9 @@ jobs:
           if [[ "${{ contains(format(' {0} ', join(fromJSON(inputs.builds).*.flavors, ' ')), ' sb8 ') }}" == true ]]; then
             echo "SIFT_SB_DIR=$RUNNER_TEMP/bin/root-sb8" >> "$GITHUB_ENV"
           fi
+          if [[ "${{ contains(fromJSON(inputs.builds).*.name, 'fuzz') }}" == true ]]; then
+            echo "FZ_PREBUILT=$RUNNER_TEMP/bin/root-fuzz" >> "$GITHUB_ENV"
+          fi
           if [[ -n "${{ inputs.prev_bin }}" ]]; then
             echo "SIFT_PREBUILT_OLD_ROOT=$RUNNER_TEMP/bin-prev/root-testing" >> "$GITHUB_ENV"
           elif [[ "${{ contains(fromJSON(inputs.builds).*.name, 'prev-pg') }}" == true ]]; then
@@ -308,7 +311,6 @@ jobs:
         env:
           SIFT_CI_NO_HARNESS: 1
           SIFT_CI_STATS: 1
-          FZ_PREBUILT: ${{ contains(fromJSON(inputs.builds).*.name, 'fuzz') && format('{0}/bin/root-fuzz', runner.temp) || '' }}
           # a job that hangs is stopped with the end of its log after 15 minutes (scripts/ci/config.sh): the limit of the workflow ends the whole shard, and its logs are lost; the exhaustive fault matrix (`only`) takes longer
           CI_JOB_TIMEOUT: ${{ matrix.long && '3600' || '' }}
 

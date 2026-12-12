@@ -114,6 +114,7 @@ CHECKS+=(
 	'isa-scan	scripts/build/isa-scan.sh --selftest'
 	'no-ifunc	scripts/check/no-ifunc.sh --selftest'
 	'readme-tables	python3 -I scripts/check/readme-tables.py --selftest && python3 -I scripts/check/readme-tables.py'
+	'ci-staged-roots	if sed "1,/^ *id: needs$/d" .github/workflows/ci-pg-test.yml | grep -E "(SIFT_PREBUILT_[A-Z_]+|SIFT_SB_DIR|FZ_PREBUILT)(=|: )"; then echo "Set staged roots before shard planning so warm-up and make check select the same jobs"; exit 1; fi'
 	'ci-claim	scripts/test/ci-claim.sh'
 	'ci-stop	scripts/test/ci-stop.sh'
 	'build-id	scripts/test/build-id.sh'
