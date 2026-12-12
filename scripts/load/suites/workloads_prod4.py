@@ -27,6 +27,7 @@ class Wave4(Limits):
     prepared_lost: int | None = 0
     lock_unenforced: int | None = 0
     prepared_overlock: int | None = 0
+    shm_over_share: int | None = 0
 
 
 def own(w, i: int, n: int) -> int:
@@ -233,13 +234,13 @@ def feat_scope_live_churn_acl(ctx):
         db.run('DROP OWNED BY load_sc_probe; DROP ROLE load_sc_probe')
 
 
-POOLS = 'SELECT pool, used_bytes, refusals FROM sift.shared_memory_pools() ORDER BY pool'
+POOLS = 'SELECT pool, used_bytes, refusals, coalesce(greatest(used_bytes, peak_bytes) - limit_bytes, 0) FROM sift.shared_memory_pools() ORDER BY pool'
 RESET = 'DISCARD ALL; SET search_path = load_case, public'
 SHM_RINGS = ('col_dict', 'col_leaf')
 
 
 def pools(db) -> dict:
-    return {p: (int(u), int(r)) for p, u, r in (row.split('|') for row in db.run(POOLS))}
+    return {p: (int(u), int(r), int(o)) for p, u, r, o in (row.split('|') for row in db.run(POOLS))}
 
 
 def pool_conn_churn_shm_ledger(ctx):
@@ -248,7 +249,7 @@ def pool_conn_churn_shm_ledger(ctx):
     committed row kept, the index paths answer what the heap does, the memory of the pooled backends after the load, nothing refused by the pools of the shared memory, and
     a second of the 4 alone beside the idle pool leaves the pools holding no more than before it (the tables they drop and the credit of every backend that exits given
     back; the pooled writers grow the manifest of their tables by design, and the rings of the shared dictionaries and leaf statistics take a page at a time up to their
-    share, which the ledger evicts under pressure: SHM_RINGS)"""
+    share, wrapping within it: SHM_RINGS, which must never hold or have held more than their share)"""
     db = ctx.db
     engines(db)
     ws = ctx.sessions(52)
@@ -282,10 +283,11 @@ def pool_conn_churn_shm_ledger(ctx):
     ctx.close_sessions()
     grown = {p: p1[p][0] - p0[p][0] for p in p0}
     held = sum(g for p, g in grown.items() if p not in SHM_RINGS)
+    over = sum(max(0, p1[p][2]) for p in SHM_RINGS)
     left = int(db.val("SELECT count(*) FROM pg_class WHERE relname LIKE 'cc\\_%' AND relnamespace = 'load_case'::regnamespace"))
     return base(ctx, busy, 'w', **add(multi_kept(db, 'e', ws[:24]), {'lost_rows': left}), oracle_mismatch=oracles(db), shm_used_after=max(0, held),
-                shm_refusals=sum(p1[p][1] - r0[p][1] for p in p0), cycles=sum(w.ledger for w in ws[48:]), shm_grown=','.join(f'{p}:{g}' for p, g in grown.items()),
-                **mem_delta(ctx, before, after))
+                shm_refusals=sum(p1[p][1] - r0[p][1] for p in p0), shm_over_share=over, cycles=sum(w.ledger for w in ws[48:]),
+                shm_grown=','.join(f'{p}:{g}' for p, g in grown.items()), **mem_delta(ctx, before, after))
 
 
 TPC = 8
