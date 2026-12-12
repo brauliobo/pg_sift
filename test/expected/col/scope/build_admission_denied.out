@@ -1,6 +1,8 @@
 -- A scope build whose first pair finds sift.max_server_memory_usage full (col/f2/scope/spool.c): the spool goes to its sort before it holds a row, its sorts
 -- take the least memory a sort takes and spill to disk (the tracker peaks near 330 kB, 3.6 MB at a quarter of maintenance_work_mem), and the index builds and answers as PostgreSQL does.
+-- Format 2 only: Format 1 reads the pairs from their btree and sorts none, and refuses the 8 entries a row of this scope.
 CREATE EXTENSION pg_sift_test;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE TABLE pairs (entity_id int NOT NULL, group_id int NOT NULL, PRIMARY KEY (entity_id, group_id));
 INSERT INTO pairs SELECT e, g FROM generate_series(1, 2500) e, generate_series(0, 7) g;
 CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, event_date timestamptz NOT NULL, val int NOT NULL);
