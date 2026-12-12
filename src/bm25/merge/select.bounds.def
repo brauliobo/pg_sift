@@ -1,0 +1,21 @@
+{
+  "operation": "bm25.merge.step", "feature": "BM25 merge", "variant": "nonforce.same_tier",
+  "entry": "bm25/step.c@merge_once", "budget": "MAINT", "source": "maintenance_work_mem",
+  "lifecycle": "select claim merge publish recycle", "phase": "select", "participants": "leader",
+  "owners": ["bm25/merge/merge.c@sift_merge_pick"],
+  "pass": "one directory load per stable generation", "windows": 1,
+  "inputs": {"fanin": "segments", "feasible_readers": "segments"},
+  "measured": {"generations": "count"},
+  "site": "bm25/merge/merge.c@immutables",
+  "sites": {
+    "inputs.segments": "bm25/merge/merge.c@sift_merge_pick",
+    "directory.loads": "bm25/step.c@merge_once"
+  },
+  "resources": [
+    ["candidate.visits", "segments", "observed", "sum", "work", null, "report"],
+    ["inputs.segments", "segments", "hard", "gauge", "admission", "min(mul(2, fanin), min(L(bm25_merge_inputs), feasible_readers))", "split selection"],
+    ["directory.loads", "count", "model", "sum", "io", "generations", "report"]
+  ],
+  "case": "maint_bm25_merge/policy", "fixture": "test/sql/bm25/merge/fanin.sql",
+  "path": "non-force merge", "oracle": "native hits and serial scores", "axis": "segments"
+}

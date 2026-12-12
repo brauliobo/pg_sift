@@ -18,6 +18,9 @@
 #include "core/cache_slot.h"
 #include "core/meta_peek.h"
 
+#define SLOT_BATCH_MAX_GRANS 64
+#define SLOT_BATCH_MAX_BYTES (8U << 20)
+
 typedef struct SiftScopeMeasureOption
 {
 	int			leaf;

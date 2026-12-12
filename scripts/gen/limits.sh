@@ -17,13 +17,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 mode=${1:-write}
-[[ $mode == write || $mode == --check ]] || { echo "usage: $0 [--check]" >&2; exit 2; }
+[[ $mode == write || $mode == --check || $mode == --inventory ]] || { echo "usage: $0 [--check|--inventory]" >&2; exit 2; }
 exec python3 -I - "$mode" <<'PY'
+import json
 import os
 import re
 import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, 'scripts/gen')
+from bounds import inventory, markdown, registry, render
 from lib import err, errors, exit_on_errors, read, split_args, strip_comments
 
 mode = sys.argv[1]
@@ -38,6 +40,7 @@ LIMIT_NAME = re.compile(r'_MAX_|_LIMIT|_ENTRIES$|_SLOTS$|_QUEUE$|_WORKERS$')
 
 
 # ---- the sources: every #define, the sift_limit() sites ----
+sources = {}
 defs = {}      # name -> [(file from src/, line, body, function-like)]
 sites = []     # (file, line, id, macro text)
 for dirpath, _, files in os.walk(SRC):
@@ -47,6 +50,7 @@ for dirpath, _, files in os.walk(SRC):
         path = os.path.join(dirpath, fn)
         rel = os.path.relpath(path, SRC)
         text = strip_comments(read(path))
+        sources[rel] = text
         lines = text.split('\n')
         i = 0
         while i < len(lines):
@@ -59,7 +63,7 @@ for dirpath, _, files in os.walk(SRC):
             m = re.match(r'\s*#\s*define\s+(\w+)(\()?\s*(.*)$', line)
             if m:
                 defs.setdefault(m.group(1), []).append((rel, start + 1, m.group(3).strip(), bool(m.group(2))))
-        if rel != 'core/limits.h':
+        if rel not in ('core/limits.h', 'core/bounds_eval.h'):
             for m in re.finditer(r'\bsift_limit(?:_or)?\(\s*(\w+)\s*,\s*([^;]*?)\)', text):
                 sites.append((rel, text.count('\n', 0, m.start()) + 1, m.group(1), m.group(2).strip()))
 
@@ -171,6 +175,14 @@ for name, ds in sorted(defs.items()):
 
 # ---- the sites that can be lowered ----
 by_id = {r['id']: r for r in rows}
+try:
+    phases = registry(by_id, sources)
+    schema, outputs = render(phases, by_id)
+except ValueError as e:
+    err(str(e))
+exit_on_errors('limits: ')
+for m in re.finditer(r'\bsift_limit\((\w+), (\w+)\)', outputs['src/core/bounds_eval.h']):
+    sites.append(('core/bounds_eval.h', 1, m[1], m[2]))
 seen = set()
 for rel, line, rid, mac in sites:
     r = by_id.get(rid)
@@ -240,14 +252,18 @@ def gen():
     return '\n'.join(o)
 
 
-doc = gen()
-docpath = os.path.join(ROOT, 'docs', 'LIMITS.md')
-if mode == '--check':
-    if not os.path.exists(docpath) or read(docpath) != doc + '\n':
-        err('docs/LIMITS.md is not what the registry generates: run scripts/gen/limits.sh')
-elif not errors:
-    with open(docpath, 'w', encoding='utf-8') as f:
-        f.write(doc + '\n')
+exit_on_errors('limits: ')
+if mode == '--inventory':
+    print(json.dumps(dict(schema, modules=inventory(phases, sources)), indent=2))
+    sys.exit(0)
+outputs['docs/LIMITS.md'] = gen() + '\n' + markdown(schema)
+for path, content in outputs.items():
+    if mode == '--check':
+        if not os.path.exists(path) or read(path) != content:
+            err(path + ' is stale: run scripts/gen/limits.sh')
+    elif not os.path.exists(path) or read(path) != content:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(content)
 exit_on_errors('limits: ')
 print('limits: ok, %d limits registered, %d macros with a reason to have no row' % (len(rows), len(allow)))
 PY

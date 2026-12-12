@@ -186,7 +186,6 @@ SIFT_STREAM_NO_LIMIT	the most items (columns, keys, filters, masks, operations) 
 SIFT_TBL_LOG_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_TIDB_MAX_OFFSET	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_TIER_MAX_REFS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_TOURN_MAX_K	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_TOURN_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_BOUNDS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_COLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
@@ -238,8 +237,6 @@ SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (1024) per chunked scope me
 SIFT_SCOPE_CHUNK_MAX_RAW	2 GiB per-chunk raw byte cap for chunked scope streams (col/f2/scope/chunk_tree.h): keeps uint32 hot_raw_len, cold_raw_len, hot_len, and cold_len well below UINT32_MAX
 SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	maximum dynamic work-stealing key-range shard items (256) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): larger key spaces partition into at most this many shards; output is byte-identical
 SIFT_SCOPE_PAR_MERGE_MAX_SRC	maximum parallel scope merge sources (64) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): merges with more sources fall back to serial merge; output is byte-identical
-SLOT_BATCH_MAX_GRANS	granules (64) per batched segment read request in scope feeder (col/f2/scope/slot.c): larger scans read in consecutive 64-granule waves
-SLOT_BATCH_MAX_BYTES	bytes (8 MB) per batched segment read request in scope feeder (col/f2/scope/slot.c): larger batches split across read waves
 INV_MAX_BUDGET	the most memory (256 MB) the bm25 build buffer takes, whatever maintenance_work_mem or the build budget say (bm25/inv.c): the buffer spills to a run at it, so that no array of it passes 1 GB; the index is the same
 ROUTE_MAX_SHARE_PCT	percent (60) of the granules of a scope summary the keys of a read may take for a router to be built (col/f2/scope/route.c): above it no router is built and the scan reads the granules; the rows are the same
 SET_INIT_SLOTS	slots (64) the group table of a grouping set of a Sift Aggregate scan starts with (agg/group/group.c): it grows with its groups

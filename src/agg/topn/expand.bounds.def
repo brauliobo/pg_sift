@@ -1,0 +1,23 @@
+{
+  "operation": "agg.topn.f2", "feature": "Top-N", "variant": "cpu.unsorted.local",
+  "entry": "agg/topn/node.c@topn_tournament", "budget": "WORK", "source": "work_mem",
+  "lifecycle": "seed expand offer fetch", "phase": "expand", "participants": "leader",
+  "owners": ["col/f2/agg/topn.c@top_expand"],
+  "pass": "one expansion per descriptor", "windows": 1,
+  "inputs": {"limit_rows": "rows", "offset_rows": "rows"},
+  "measured": {"granules": "granules", "scanned": "granules"},
+  "site": "agg/topn/tourn.c@sched_add",
+  "sites": {
+    "winners.rows": "agg/topn/tourn.c@sift_tourn_create",
+    "classified.granules": "col/f2/agg/topn.c@top_expand",
+    "payload.loads": "col/f2/agg/topn.c@top_expand"
+  },
+  "resources": [
+    ["frontier.tokens", "tokens", "hard", "gauge", "admission", "L(topn_frontier)", "page siblings"],
+    ["winners.rows", "rows", "hard", "gauge", "admission", "min(L(tourn_k), if_positive(limit_rows, add(limit_rows, offset_rows)))", "decline larger K"],
+    ["classified.granules", "granules", "model", "sum", "work", "granules", "report"],
+    ["payload.loads", "granules", "model", "sum", "io", "scanned", "report"]
+  ],
+  "case": "read_agg_order_limit_and_full/topn", "fixture": "test/sql/col/f2/agg_bridge_topn_mem.sql",
+  "path": "Sift Top-N", "oracle": "ordered native rows", "axis": "granules"
+}

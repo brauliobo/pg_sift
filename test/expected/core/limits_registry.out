@@ -14,6 +14,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  arena_slots            | ARENA_SLOTS                     |                 256 | t         | t
  arith_stack            | SIFT_ARITH_MAX_STACK            |                   8 | t         | t
  arith_tokens           | SIFT_ARITH_MAX_TOKENS           |                  32 | t         | t
+ bm25_merge_inputs      | MAX_MERGE_FANIN                 |                 256 | t         | t
  boost                  | SIFT_MAX_BOOST                  | 1000000000000000000 | t         | t
  calendar_groups        | SIFT_PAGG_CAL_GROUPS            |                1024 | t         | t
  check_heap_tids        | -                               |            33554432 | t         | t
@@ -127,7 +128,9 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  rowlock_rel_rows       | SIFT_ROWLOCK_REL_ROW_CAP        |               32768 | t         | t
  rowlock_staged         | SIFT_ROWLOCK_STAGED_CAP         |                4096 | t         | t
  s3_part_min            | S3_PART_MIN                     |            16777216 | t         | t
+ scope_batch_bytes      | SLOT_BATCH_MAX_BYTES            |             8388608 | t         | t
  scope_batch_entries    | SIFT_SCOPE_BATCH_MAX_ENTRIES    |          2147483648 | t         | t
+ scope_batch_granules   | SLOT_BATCH_MAX_GRANS            |                  64 | t         | t
  scope_build_mem_min    | SIFT_SCOPE_BUILD_MEM_MIN        |            16777216 | t         | t
  scope_em_budget        | -                               |             2097152 | t         | t
  scope_max              | SIFT_SCOPE_MAX                  |                   4 | t         | t
@@ -160,6 +163,8 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  term_tf                | SIFT_MAX_TF                     |                 255 | t         | t
  tid_index_max          | TID_INDEX_MAX                   |                  64 | t         | t
  tier_single_put_max    | SIFT_TIER_SINGLE_PUT_MAX        |          5368709120 | t         | t
+ topn_frontier          | SIFT_TOPN_FRONTIER              |                  64 | t         | t
+ tourn_k                | SIFT_TOURN_MAX_K                |              100000 | t         | t
  unit_bytes             | SIFT_COL_UNIT_MAX_BYTES         |          1073741823 | t         | t
  unit_rows              | SIFT_COL_UNIT_MAX_ROWS          |               74496 | t         | t
  vexpr_args             | SIFT_VEXPR_MAX_ARGS             |                 255 | t         | t
@@ -177,7 +182,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(174 rows)
+(179 rows)
 
 DO $$
 BEGIN
@@ -302,4 +307,131 @@ DETAIL:  The query has 5 bytes, the maximum is 0.
 CONTEXT:  sift index "public.items_idx"
 RESET sift.test_limits;
 DROP TABLE items;
+\pset format unaligned
+SET sift.test_create_format1 = off;
+SET jit = off;
+SET max_parallel_workers_per_gather = 0;
+SET sift.agg_force = on;
+SET sift.test_limits = 'f2_granule_rows=64';
+CREATE TABLE facts (id int, k int, v int);
+INSERT INTO facts SELECT i, i % 257, i % 17 FROM generate_series(1,1024) i;
+CREATE INDEX facts_col ON facts USING sift_col (id, k, v);
+ANALYZE facts;
+DO $$
+DECLARE plan jsonb;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON)
+	         SELECT k,count(*),sum(v) FROM facts GROUP BY k' INTO plan;
+	IF (plan->0->'Plan' @> '{"Custom Plan Provider":"Sift Aggregate","Strategy":"Hashed","Actual Rows":257}') IS NOT TRUE THEN
+		RAISE EXCEPTION 'expected 257 hashed groups, got %', plan;
+	END IF;
+END $$;
+CREATE TEMP TABLE grouped AS SELECT k,count(*) AS n,sum(v) AS total FROM facts GROUP BY k;
+SET sift.enable_agg = off;
+WITH native AS (SELECT k,count(*),sum(v) FROM facts GROUP BY k)
+SELECT count(*) AS differences FROM (
+	(TABLE grouped EXCEPT ALL TABLE native) UNION ALL (TABLE native EXCEPT ALL TABLE grouped)
+) d;
+differences
+0
+(1 row)
+DROP TABLE grouped, facts;
+SELECT phase_id, resource_id, unit, kind, test_id FROM sift._test_phases() ORDER BY 1,2;
+phase_id|resource_id|unit|kind|test_id
+agg.group.hash.admit|grant.bytes|bytes|hard|read_agg_group_unique_int/grouped
+agg.group.hash.admit|participants.admitted|count|model|read_agg_group_unique_int/grouped
+agg.group.hash.admit|temp.bytes|bytes|model|read_agg_group_unique_int/grouped
+agg.topn.f2.expand|classified.granules|granules|model|read_agg_order_limit_and_full/topn
+agg.topn.f2.expand|frontier.tokens|tokens|hard|read_agg_order_limit_and_full/topn
+agg.topn.f2.expand|payload.loads|granules|model|read_agg_order_limit_and_full/topn
+agg.topn.f2.expand|winners.rows|rows|hard|read_agg_order_limit_and_full/topn
+bm25.merge.step.select|candidate.visits|segments|observed|maint_bm25_merge/policy
+bm25.merge.step.select|directory.loads|count|model|maint_bm25_merge/policy
+bm25.merge.step.select|inputs.segments|segments|hard|maint_bm25_merge/policy
+scope.cic.fold|batch.bytes|bytes|hard|create_f2_col_cic/scope
+scope.cic.fold|batch.granules|granules|hard|create_f2_col_cic/scope
+scope.cic.fold|payload.bytes|bytes|model|create_f2_col_cic/scope
+scope.cic.fold|payload.loads|granules|model|create_f2_col_cic/scope
+scope.cic.fold|pool.bytes|bytes|hard|create_f2_col_cic/scope
+(15 rows)
+SELECT count(*) AS mismatches FROM sift._test_phases()
+WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
+	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
+	'Phase ID', phase_id, 'Resource ID', resource_id, 'Unit', unit, 'Kind', kind)
+	OR schema_version <> 1 OR length(schema_digest) <> 64;
+mismatches
+0
+(1 row)
+SELECT phase_id, resource_id, unit, bound FROM sift._test_phases('{
+	"budget":131072,"shared":0,"leader":1,"active":3,"consumers":4,"participants":4,
+	"limit_rows":5,"offset_rows":9,"granules":32,"scanned":31,
+	"fanin":2,"feasible_readers":9,"generations":1,
+	"claim_end":64,"cursor":63,"required_granules":128,"projected_bytes":12345,
+	"batch_grant":8388609,"pool_grant":16384
+}') ORDER BY 1,2;
+phase_id|resource_id|unit|bound
+agg.group.hash.admit|grant.bytes|bytes|32767
+agg.group.hash.admit|participants.admitted|count|4
+agg.group.hash.admit|temp.bytes|bytes|0
+agg.topn.f2.expand|classified.granules|granules|32
+agg.topn.f2.expand|frontier.tokens|tokens|64
+agg.topn.f2.expand|payload.loads|granules|31
+agg.topn.f2.expand|winners.rows|rows|14
+bm25.merge.step.select|candidate.visits|segments|
+bm25.merge.step.select|directory.loads|count|1
+bm25.merge.step.select|inputs.segments|segments|4
+scope.cic.fold|batch.bytes|bytes|8388608
+scope.cic.fold|batch.granules|granules|1
+scope.cic.fold|payload.bytes|bytes|12345
+scope.cic.fold|payload.loads|granules|128
+scope.cic.fold|pool.bytes|bytes|16384
+(15 rows)
+SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
+SELECT resource_id, bound FROM sift._test_phases('{
+	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,
+	"limit_rows":2,"offset_rows":2,"fanin":2,"feasible_readers":4
+}') WHERE kind = 'hard' AND bound IS NOT NULL ORDER BY 1;
+resource_id|bound
+batch.bytes|4
+batch.granules|2
+frontier.tokens|2
+inputs.segments|3
+pool.bytes|8
+winners.rows|3
+(6 rows)
+RESET sift.test_limits;
+SELECT resource_id, bound FROM sift._test_phases('{
+	"budget":1,"shared":1,"leader":0,"active":0,"consumers":4,
+	"claim_end":0,"cursor":0,"required_granules":0,"projected_bytes":0,
+	"limit_rows":0,"offset_rows":18446744073709551615,"fanin":2,"feasible_readers":0
+}') WHERE bound = 0 ORDER BY 1;
+resource_id|bound
+batch.granules|0
+grant.bytes|0
+inputs.segments|0
+payload.bytes|0
+payload.loads|0
+temp.bytes|0
+winners.rows|0
+(7 rows)
+SELECT resource_id, bound FROM sift._test_phases('{
+	"budget":1,"shared":2,"leader":0,"active":0,"consumers":1,
+	"claim_end":0,"cursor":1,"limit_rows":18446744073709551615,"offset_rows":1,
+	"fanin":9223372036854775808,"feasible_readers":2,"required_granules":18446744073709551615
+}') WHERE bound IS NOT NULL ORDER BY 1;
+resource_id|bound
+frontier.tokens|64
+payload.loads|18446744073709551615
+temp.bytes|0
+(3 rows)
+SELECT count(*) AS invalid_grants FROM sift._test_phases('{"budget":10,"shared":0,"leader":0,"active":0,"consumers":0}')
+WHERE resource_id = 'grant.bytes' AND bound IS NOT NULL;
+invalid_grants
+0
+(1 row)
+SELECT count(*) FROM sift._test_phases('{"budget":-1}');
+ERROR:  expected an unsigned integer for budget
+SELECT count(*) FROM sift._test_phases('{"budget":18446744073709551616}');
+ERROR:  expected an unsigned integer for budget
+\pset format aligned
 DROP EXTENSION pg_sift_test;

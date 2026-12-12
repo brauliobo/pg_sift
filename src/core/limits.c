@@ -1,15 +1,18 @@
-/*
- * core/limits.c - test-only (SIFT_TESTING): the defaults of the limit registry (core/limits.h), sift.test_limits and sift._test_limits().
- * A release build compiles none of it: sift_limit() is the default macro there.
- */
 #include "postgres.h"
+
+#include "agg/topn/tourn.h"
+#include "bm25/runs.h"
+#include "col/f2/cube/int.h"
+#include "col/f2/scope/int.h"
+#include "core/bounds.h"
+#include "core/limits.h"
+#include "core/bounds_eval.h"
 
 #ifdef SIFT_TESTING
 
 #include "funcapi.h"
 #include "utils/builtins.h"
 #include "core/test_guc.h"
-
 #include "agg/vexpr/vexpr.h"
 #include "agg/vk/vk.h"
 #include "agg/win/datebin.h"
@@ -26,7 +29,6 @@
 #include "col/compress.h"
 #include "col/f2/compact/adopt.h"
 #include "col/f2/compact/compact.h"
-#include "col/f2/cube/int.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/defaults.h"
 #include "col/f2/del/delvec.h"
@@ -49,7 +51,6 @@
 #include "col/keystore/keystore.h"
 #include "core/range.h"
 #include "core/wide_datum.h"
-#include "core/limits.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/sched.h"
 #include "core/sift.h"

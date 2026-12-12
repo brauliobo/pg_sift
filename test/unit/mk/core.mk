@@ -1,5 +1,5 @@
 # The header-only structures of core/ (core/u64set.h, core/cmp.h): no source of src/ is linked.
-TESTS += core/u64set core/part_lock core/cmp
+TESTS += core/u64set core/part_lock core/cmp core/bounds
 
 TESTS += col/batch_bits col/heapfree/stamp_words
 AUTOSTUB += col/heapfree/stamp_words

@@ -1,0 +1,22 @@
+{
+  "operation": "scope.cic", "feature": "scope build", "variant": "sync.sift_scope",
+  "entry": "col/f2/derived/am_base.c@concurrent_scan", "budget": "MAINT", "source": "maintenance_work_mem",
+  "lifecycle": "prepare discover? fold handoff publish validate", "phase": "fold", "participants": "leader+workers",
+  "owners": ["col/f2/scope/build_par.c@build_claimed", "col/f2/scope/build.c@build_serial"],
+  "pass": "once per required granule in pass two", "windows": 1,
+  "inputs": {"claim_end": "granules", "cursor": "granules", "batch_grant": "bytes", "pool_grant": "bytes"},
+  "measured": {"required_granules": "granules", "projected_bytes": "bytes"},
+  "site": "col/f2/scope/slot.c@sift_f2s_slot_granule_cols",
+  "sites": {
+    "pool.bytes": "col/f2/scope/build_par.c@build_claimed"
+  },
+  "resources": [
+    ["payload.loads", "granules", "model", "sum", "work", "required_granules", "report"],
+    ["payload.bytes", "bytes", "model", "sum", "io", "projected_bytes", "report"],
+    ["batch.granules", "granules", "hard", "gauge", "admission", "min(L(scope_batch_granules), sub(claim_end, cursor))", "split"],
+    ["batch.bytes", "bytes", "hard", "gauge", "admission", "min(L(scope_batch_bytes), batch_grant)", "stream"],
+    ["pool.bytes", "bytes", "hard", "gauge", "admission", "min(L(scope_pool_inline), pool_grant)", "spill"]
+  ],
+  "case": "create_f2_col_cic/scope", "fixture": "test/t/col/f2/scope_cic_memory.sh",
+  "path": "stored summary", "oracle": "native groups and sift.check", "axis": "granules"
+}

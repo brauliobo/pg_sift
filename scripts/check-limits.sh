@@ -18,6 +18,9 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
+os.chdir(sys.argv[1])
+sys.path.insert(0, 'scripts/gen')
+from bounds import registry, render, selftest as bounds_selftest
 
 MODE = sys.argv[2] if len(sys.argv) > 2 else ''
 if MODE not in ('', '--selftest'):
@@ -469,6 +472,15 @@ def check_repo(root, check_tests=True):
             errors.append('limits.h: %s (%s): macro has no live caller in src/ (dead entry)' % (r['id'], r['macro']))
 
     # Test reference or justified exemption in scripts/check/limits-test.allow
+    if root == sys.argv[1]:
+        try:
+            _, outputs = render(registry(by_id, src_texts), by_id)
+            for path, content in outputs.items():
+                if not os.path.exists(path) or read(path) != content:
+                    errors.append(path + ': regenerate phase declarations with scripts/gen/limits.sh')
+        except ValueError as e:
+            errors.append(str(e))
+
     if check_tests:
         test_words = set()
         for tf in list_test_files(root):
@@ -593,6 +605,7 @@ def selftest():
 
 
 if MODE == '--selftest':
+    bounds_selftest()
     selftest()
     sys.exit(0)
 

@@ -95,6 +95,8 @@ core/format_ux.h
 core/hash.h
 core/i64set.h
 core/granule_rows.h
+core/bounds.h
+core/bounds_gen.h
 core/limits.h
 core/cachebudget.h
 core/memtrack.h

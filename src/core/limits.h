@@ -30,6 +30,16 @@
 #define SIFT_SEC_DECOMP_MAX 135266304
 
 #define SIFT_LIMITS(X) \
+	X(scope_batch_granules, "SLOT_BATCH_MAX_GRANS", "col/f2/scope/int.h", SLOT_BATCH_MAX_GRANS, "granules", \
+	  "granules in a scope payload batch", "split the batch", "-", 1) \
+	X(scope_batch_bytes, "SLOT_BATCH_MAX_BYTES", "col/f2/scope/int.h", SLOT_BATCH_MAX_BYTES, "bytes", \
+	  "scope payload batch target after the first record", "start another batch", "-", 1) \
+	X(tourn_k, "SIFT_TOURN_MAX_K", "agg/topn/tourn.h", SIFT_TOURN_MAX_K, "rows", \
+	  "LIMIT plus OFFSET of a Top-N tournament", "a larger tournament is rejected", "-", 1) \
+	X(topn_frontier, "SIFT_TOPN_FRONTIER", "agg/topn/tourn.h", SIFT_TOPN_FRONTIER, "tokens", \
+	  "declared Top-N frontier window", "page sibling descriptors at the declared boundary", "-", 1) \
+	X(bm25_merge_inputs, "MAX_MERGE_FANIN", "bm25/runs.h", MAX_MERGE_FANIN, "segments", \
+	  "inputs to one BM25 merge", "select a smaller group", "-", 1) \
 	X(merge_fanin, "MERGE_MAX_FANIN", "col/f1/maint/int.h", 64, "segments", \
 	  "segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB)", "the step merges the cheapest window of them; a forced merge goes on in passes", "maintenance_work_mem", 1) \
 	X(skip_pending, "GORD_PEND_MAX", "col/f1/amscan/ord_merge_int.h", 1048576, "entries", \

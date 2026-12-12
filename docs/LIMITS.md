@@ -8,6 +8,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
+| LIMIT plus OFFSET of a Top-N tournament | `100,000 rows` | a larger tournament is rejected | — | `agg/topn/tourn.h` `SIFT_TOURN_MAX_K` |
+| declared Top-N frontier window | `64 tokens` | page sibling descriptors at the declared boundary | — | `agg/topn/tourn.h` `SIFT_TOPN_FRONTIER` |
 | parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts | `65,536 parts` | ERROR 54000 naming work_mem and hash_mem_multiplier | `work_mem, hash_mem_multiplier` | `agg/star/cost.h` `STAR_MAX_PARTS` |
 | LAG and LEAD offset the window operator reads | `4,096 rows` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_OFFSET` |
 | rows a window of a SiftAgg scan holds while it puts them together by PARTITION BY (no array of them passes 1 GB; work_mem bounds them sooner at its default) | `67,108,863 rows` | ERROR 54000 naming work_mem | `work_mem` | `agg/win/par.c` `RG_MAX_ROWS` |
@@ -49,6 +51,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
+| granules in a scope payload batch | `64 granules` | split the batch | — | `col/f2/scope/int.h` `SLOT_BATCH_MAX_GRANS` |
+| scope payload batch target after the first record | `8,388,608 (8 MiB) bytes` | start another batch | — | `col/f2/scope/int.h` `SLOT_BATCH_MAX_BYTES` |
 | segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB) | `64 segments` | the step merges the cheapest window of them; a forced merge goes on in passes | `maintenance_work_mem` | `col/f1/maint/int.h` `MERGE_MAX_FANIN` |
 | the entries an OFFSET over a global order leaves to the heap to confirm, and the entries of one group of an order read group after group that it checks at once (12 bytes each); a longer one is walked | `1,048,576 entries` | the entries the skip leaves are read one by one, as without the skip (the rows are the same) | — | `col/f1/amscan/ord_merge_int.h` `GORD_PEND_MAX` |
 | the bytes a seekable chunk of an order array (a fence key every 32 entries) may take, against the plain chunk of the same entries: the writer keeps the seekable form of a chunk up to this; 0 writes none | `115 percent` | the chunk is written plain and read by the old walk (the rows are the same) | — | `col/f1/gorder/gorder.h` `SIFT_CGORD_SEEK_MAX_PCT` |
@@ -147,6 +151,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
+| inputs to one BM25 merge | `256 segments` | select a smaller group | — | `bm25/runs.h` `MAX_MERGE_FANIN` |
 | precision of a numeric in a wide leaf | `38 digits` | ERROR 54000 at build or merge | — | `core/wide_datum.h` `SIFT_COL_MAX_WIDE_SCALE` |
 | directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `1,024 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/f1/page.h` `SIFT_DIR_POLICY_MAX` |
 | a BM25 token | `255 bytes` | the token is its first 236 bytes and a hash of all of it | — | `core/sift.h` `SIFT_MAX_TERM_BYTES` |
@@ -198,3 +203,30 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | partition locks held on one sift_table before escalating to a relation lock | `16 partitions` | the transaction locks the whole relation | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_PART_TO_REL_AT` |
 | staged row lock entries held by one transaction in shared memory | `4,096 rows` | falls back to coarse partition/relation locks | — | `table/f2/lock/lock.c` `SIFT_ROWLOCK_STAGED_CAP` |
 
+## Resource declarations
+
+Schema 1, `aee4a9d4a22d3dd4b3889d7314939c30c47527c035dc6b51fbe1a2a5ab15af45`.
+
+These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
+The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
+Hard rules apply before admission. Models compare independent inputs after execution. Observations have no cap.
+Zero input counts as zero. A missing input, overflow, negative difference or invalid divisor yields no finite bound.
+Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings and all source paths by module.
+
+| Phase | Resource | Unit | Kind | Rule | Action | Owner | Test |
+|---|---|---|---|---|---|---|---|
+| `agg.group.hash.admit` | `grant.bytes` | `bytes` | `hard` | `floor_div(sub(sub(sub(budget, shared), leader), active), consumers)` | `reduce concurrency or decline` | `agg/par/group_fold.c@local_make` | `read_agg_group_unique_int/grouped` |
+| `agg.group.hash.admit` | `participants.admitted` | `count` | `model` | `participants` | `report` | `agg/par/scan.c@sift_agg_par_worker_budget` | `read_agg_group_unique_int/grouped` |
+| `agg.group.hash.admit` | `temp.bytes` | `bytes` | `model` | `zero(bytes)` | `report` | `agg/par/scan.c@sift_agg_par_worker_budget` | `read_agg_group_unique_int/grouped` |
+| `agg.topn.f2.expand` | `frontier.tokens` | `tokens` | `hard` | `L(topn_frontier)` | `page siblings` | `agg/topn/tourn.c@sched_add` | `read_agg_order_limit_and_full/topn` |
+| `agg.topn.f2.expand` | `winners.rows` | `rows` | `hard` | `min(L(tourn_k), if_positive(limit_rows, add(limit_rows, offset_rows)))` | `decline larger K` | `agg/topn/tourn.c@sift_tourn_create` | `read_agg_order_limit_and_full/topn` |
+| `agg.topn.f2.expand` | `classified.granules` | `granules` | `model` | `granules` | `report` | `col/f2/agg/topn.c@top_expand` | `read_agg_order_limit_and_full/topn` |
+| `agg.topn.f2.expand` | `payload.loads` | `granules` | `model` | `scanned` | `report` | `col/f2/agg/topn.c@top_expand` | `read_agg_order_limit_and_full/topn` |
+| `bm25.merge.step.select` | `candidate.visits` | `segments` | `observed` | `—` | `report` | `bm25/merge/merge.c@immutables` | `maint_bm25_merge/policy` |
+| `bm25.merge.step.select` | `inputs.segments` | `segments` | `hard` | `min(mul(2, fanin), min(L(bm25_merge_inputs), feasible_readers))` | `split selection` | `bm25/merge/merge.c@sift_merge_pick` | `maint_bm25_merge/policy` |
+| `bm25.merge.step.select` | `directory.loads` | `count` | `model` | `generations` | `report` | `bm25/step.c@merge_once` | `maint_bm25_merge/policy` |
+| `scope.cic.fold` | `payload.loads` | `granules` | `model` | `required_granules` | `report` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
+| `scope.cic.fold` | `payload.bytes` | `bytes` | `model` | `projected_bytes` | `report` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
+| `scope.cic.fold` | `batch.granules` | `granules` | `hard` | `min(L(scope_batch_granules), sub(claim_end, cursor))` | `split` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
+| `scope.cic.fold` | `batch.bytes` | `bytes` | `hard` | `min(L(scope_batch_bytes), batch_grant)` | `stream` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
+| `scope.cic.fold` | `pool.bytes` | `bytes` | `hard` | `min(L(scope_pool_inline), pool_grant)` | `spill` | `col/f2/scope/build_par.c@build_claimed` | `create_f2_col_cic/scope` |

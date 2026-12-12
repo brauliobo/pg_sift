@@ -268,6 +268,7 @@ bm25/funcs.c
 bm25/hitspill.c
 bm25/maint.c
 bm25/merge/ranges.c
+bm25/merge/select.bounds.def
 bm25/planner/attr.c
 bm25/planner/int.h
 bm25/planner/match.c
@@ -958,6 +959,7 @@ col/f2/scope/dims_int.h
 col/f2/scope/dims_p1.c
 col/f2/scope/ent.c
 col/f2/scope/ent_batch.c
+col/f2/scope/fold.bounds.def
 col/f2/scope/handoff.c
 col/f2/scope/handoff.h
 col/f2/scope/hot_cache.c
@@ -1191,6 +1193,7 @@ col/track_hear.h
 col/types.c
 core/adapt_pipe.c
 core/adapt_pipe.h
+core/bounds_eval.h
 core/cache_lru.c
 core/cache_lru.h
 core/cache_slot.c
@@ -1407,6 +1410,9 @@ core/parbuild.h
 core/parbuild_test.c
 core/part_lock.c
 core/part_lock.h
+core/phase.c
+core/phase.h
+core/phase_test.c
 core/progress.c
 core/progress.h
 core/quarantine/flags.c

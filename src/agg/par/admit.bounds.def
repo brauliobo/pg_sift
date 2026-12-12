@@ -1,0 +1,20 @@
+{
+  "operation": "agg.group.hash", "feature": "grouped aggregation", "variant": "parallel.grouped",
+  "entry": "agg/par/node.c@sift_agg_par_node_estimate", "budget": "HASH", "source": "get_hash_memory_limit",
+  "lifecycle": "admit scan merge release", "phase": "admit", "participants": "leader+workers",
+  "owners": ["agg/par/scan.c@sift_agg_par_share", "agg/par/group_fold.c@local_make"],
+  "pass": "once per concurrent grant", "windows": 1,
+  "inputs": {"budget": "bytes", "shared": "bytes", "leader": "bytes", "active": "bytes", "consumers": "count"},
+  "measured": {"participants": "count"},
+  "site": "agg/par/scan.c@sift_agg_par_worker_budget",
+  "sites": {
+    "grant.bytes": "agg/par/group_fold.c@local_make"
+  },
+  "resources": [
+    ["grant.bytes", "bytes", "hard", "gauge", "admission", "floor_div(sub(sub(sub(budget, shared), leader), active), consumers)", "reduce concurrency or decline"],
+    ["participants.admitted", "count", "model", "sum", "work", "participants", "report"],
+    ["temp.bytes", "bytes", "model", "sum", "io", "zero(bytes)", "report"]
+  ],
+  "case": "read_agg_group_unique_int/grouped", "fixture": "test/sql/agg/par/twolevel_spill_budget.sql",
+  "path": "Sift Aggregate", "oracle": "native groups", "axis": "participants"
+}

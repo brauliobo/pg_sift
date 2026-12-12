@@ -169,9 +169,6 @@ sift_f2s_slot_preagg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return s->preagg;
 }
 
-#define SLOT_BATCH_MAX_GRANS 64
-#define SLOT_BATCH_MAX_BYTES (8U << 20)
-
 char *
 sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd)
 {

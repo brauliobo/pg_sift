@@ -25,6 +25,7 @@
 
 #define SIFT_TOURN_MAX_KEYS		4
 #define SIFT_TOURN_MAX_K		100000
+#define SIFT_TOPN_FRONTIER		64
 
 typedef enum SiftTournKind
 {
