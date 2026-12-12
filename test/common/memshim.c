@@ -8,6 +8,12 @@
 #include "core/memtrack.h"
 
 __attribute__((weak)) MemoryContext
+sift_mem_allocset_exact_create(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreateInternal(parent, name, 0, SIFT_MEM_EXACT_BLOCK, SIFT_MEM_EXACT_BLOCK);
+}
+
+__attribute__((weak)) MemoryContext
 MemoryContextGetParent(MemoryContext c)
 {
 	return c;
@@ -23,12 +29,6 @@ __attribute__((weak)) Size
 sift_mem_used(SiftMemTracker *t)
 {
 	return t->last_used;
-}
-
-__attribute__((weak)) Size
-sift_mem_context_live(MemoryContext cx)
-{
-	return 0;
 }
 
 __attribute__((weak)) SiftMemPressure

@@ -117,7 +117,8 @@ struct SiftScopeBuild
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
 	Size		acc_limit;		/* the bytes acc_cx may hold: what the rest of the build leaves of the budget, at least half of it; halved while the server is short of memory */
-	Size		acc_room;		/* acc_limit in the bytes the accounting counts, scaled by what acc_cx measured at the last granule */
+	Size		gran_peak;		/* the most a granule held in gran_cx */
+	Size		acc_room;		/* acc_limit in the bytes the accounting counts, scaled by what acc_cx had allocated at the last granule */
 	SiftMemTracker mem;			/* admission and peak memory of the whole build */
 	uint32		run_granules;	/* the granules the run took */
 	bool		in_granule;		/* a granule is in hand: a run cut now splits its keys between two runs */

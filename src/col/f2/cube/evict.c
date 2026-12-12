@@ -363,11 +363,14 @@ fit_l2(SiftScopeBuild *b, Size room)
 void
 sift_sbld_measure(SiftScopeBuild *b)
 {
-	const Size	real = sift_mem_context_live(b->acc_cx);
+	const Size	used = sift_mem_used(&b->mem);
+	const Size	acc = MemoryContextMemAllocated(b->acc_cx, true);
+	const Size	gran = MemoryContextMemAllocated(b->gran_cx, true);
+	const Size	held = used - acc - gran + (b->gran_peak = Max(b->gran_peak, gran));
+	const Size	share = Max(b->budget > held ? b->budget - held : 0, b->budget / 2);
 
-	sift_mem_used(&b->mem);
-	b->acc_limit = sift_mem_shared_pressure(&b->mem) == SIFT_MEM_OK ? b->budget / 2 : b->budget / 4;
-	b->acc_room = real > b->live ? (Size) ((double) b->acc_limit * b->live / real) : b->acc_limit;
+	b->acc_limit = sift_mem_shared_pressure(&b->mem) == SIFT_MEM_OK ? share : share / 2;
+	b->acc_room = acc > b->live ? (Size) ((double) b->acc_limit * b->live / acc) : b->acc_limit;
 }
 
 /* Whether a run cut is what frees the keys: the state of the keys that stays (no open node, no month cube) holds the room of the accumulators */

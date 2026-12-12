@@ -160,15 +160,6 @@ sift_mem_used(SiftMemTracker *t)
 	return used;
 }
 
-Size
-sift_mem_context_live(MemoryContext cx)
-{
-	MemoryContextCounters c;
-
-	MemoryContextMemConsumed(cx, &c);
-	return c.totalspace - c.freespace;
-}
-
 SiftMemPressure
 sift_mem_shared_pressure(const SiftMemTracker *t)
 {
@@ -264,6 +255,12 @@ MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
 	return AllocSetContextCreateInternal(parent, name, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK);
+}
+
+MemoryContext
+sift_mem_allocset_exact_create(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreateInternal(parent, name, 0, SIFT_MEM_EXACT_BLOCK, SIFT_MEM_EXACT_BLOCK);
 }
 
 MemoryContext

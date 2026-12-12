@@ -33,6 +33,7 @@ typedef enum SiftBudgetClass
 #define SIFT_MEM_MIN_SORT_KB		64
 
 #define SIFT_MEM_INIT_BLOCK			(8 * 1024)
+#define SIFT_MEM_EXACT_BLOCK		(2 * 1024)	/* the blocks of sift_mem_allocset_exact_create */
 #define SIFT_MEM_GEN_BLOCK			(64 * 1024)
 #define SIFT_MEM_MAX_BLOCK			(256 * 1024)
 
@@ -74,8 +75,6 @@ extern void sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext
 extern void sift_mem_rebase(SiftMemTracker *t);
 extern void sift_mem_end(SiftMemTracker *t);
 extern Size sift_mem_used(SiftMemTracker *t);
-/* Bytes in live chunks and allocator metadata, excluding space reusable by the context tree. */
-extern Size sift_mem_context_live(MemoryContext cx);
 extern SiftMemPressure sift_mem_shared_pressure(const SiftMemTracker *t);
 extern SiftMemPressure sift_mem_pressure(SiftMemTracker *t, bool exact);
 extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
@@ -86,12 +85,11 @@ extern void *sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes);
 extern MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name);
 extern MemoryContext sift_mem_generation_create(MemoryContext parent, const char *name);
 
-/* An AllocSet whose blocks are at most SIFT_MEM_INIT_BLOCK: what is over a quarter of one is allocated at its own size, not doubled */
-static inline MemoryContext
-sift_mem_allocset_exact_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreateInternal(parent, name, 0, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK);
-}
+/*
+ * An AllocSet of 2 kB blocks: a chunk over 256 bytes is a block of its own size that pfree gives back, so arrays that grow by repalloc leave no
+ * chunks of their smaller sizes on its free lists, and what it has allocated stays what its callers hold
+ */
+extern MemoryContext sift_mem_allocset_exact_create(MemoryContext parent, const char *name);
 
 /* after a context tree that held freed_bytes is deleted: gives the heap back to the system once enough has been freed, never inside a loop */
 extern void sift_mem_release_os(Size freed_bytes);
