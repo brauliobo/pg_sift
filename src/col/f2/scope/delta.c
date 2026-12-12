@@ -212,14 +212,54 @@ fold_into(SiftScopeCubeAcc *dst, bool *have, SiftScopeCubeAcc *src)
 	}
 }
 
+#define RANGE_SAFE_MIN INT64CONST(-200000000000000000)
+#define RANGE_SAFE_MAX INT64CONST(9000000000000000000)
+
+/* The bounds [*lo, *hi) of a range of a key, an open end taken from the times the key holds widened to whole months or days: false, with *served, when no range is left to read */
+static bool
+range_bounds(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds qq, bool has_lo, bool hi_max, bool months, int64 *lo, int64 *hi, bool *served)
+{
+	if (!has_lo || hi_max)
+	{
+		SiftScopeCubeAcc all;
+		SiftScopeQueryNeeds aq = {.month = SIFT_SCOPE_NO_MONTH,.has_need = qq.has_need,.need = qq.need,.unfiltered_excl = qq.unfiltered_excl};
+		bool		exact = true;
+		bool		has_all = sift_f2_scope_key_cube(sc, key, &aq, &all, &exact);
+
+		if (!has_all || !all.has_time)
+		{
+			if (has_all)
+				sift_scube_free(&all);
+			*served = exact;
+			return false;
+		}
+		if (!has_lo)
+			*lo = all.time_min < RANGE_SAFE_MIN ? all.time_min
+				: months ? sift_scope_month_first(sift_scope_month_of(all.time_min)) : sift_scope_day_start(sift_scope_day_of(all.time_min));
+		if (hi_max)
+			*hi = all.time_max > RANGE_SAFE_MAX ? PG_INT64_MAX
+				: months ? sift_scope_month_end(sift_scope_month_of(all.time_max)) : sift_scope_day_end(sift_scope_day_of(all.time_max));
+		sift_scube_free(&all);
+	}
+	if (*lo < RANGE_SAFE_MIN || *hi > RANGE_SAFE_MAX)
+	{
+		*served = false;
+		return false;
+	}
+	if (*lo >= *hi)
+	{
+		*served = true;
+		return false;
+	}
+	return true;
+}
+
 /* Serve ranged queries with dim_mask != 0: full interior months from summary cubes, slicing granules only for boundary days */
 static bool
 range_cube_dims(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds qq,
 				bool has_lo, bool hi_max, int64 lo, int64 hi, SiftScopeCubeAcc *out, bool *served)
 {
 	const SiftScopeMeta *m = &sc->meta;
-	const int64 safe_min = INT64CONST(-200000000000000000);
-	const int64 safe_max = INT64CONST(9000000000000000000);
 	SiftScopeL2Root scratch;
 	const SiftScopeL2Root *r = sift_scope_l2_find(m, key, &scratch);
 	int64		c_lo = lo,
@@ -231,35 +271,8 @@ range_cube_dims(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds qq,
 	bool		have = false;
 	bool		exact = true;
 
-	if (!has_lo || hi_max)
-	{
-		SiftScopeCubeAcc all;
-		SiftScopeQueryNeeds aq = {.month = SIFT_SCOPE_NO_MONTH,.has_need = qq.has_need,.need = qq.need,.unfiltered_excl = qq.unfiltered_excl};
-		bool		has_all = sift_f2_scope_key_cube(sc, key, &aq, &all, &exact);
-
-		if (!has_all || !all.has_time)
-		{
-			if (has_all)
-				sift_scube_free(&all);
-			*served = exact;
-			return false;
-		}
-		if (!has_lo)
-			c_lo = all.time_min >= safe_min ? sift_scope_month_first(sift_scope_month_of(all.time_min)) : all.time_min;
-		if (hi_max)
-			c_hi = all.time_max <= safe_max ? sift_scope_month_end(sift_scope_month_of(all.time_max)) : PG_INT64_MAX;
-		sift_scube_free(&all);
-	}
-	if (c_lo < safe_min || c_hi > safe_max)
-	{
-		*served = false;
+	if (!range_bounds(sc, key, qq, has_lo, hi_max, true, &c_lo, &c_hi, served))
 		return false;
-	}
-	if (c_lo >= c_hi)
-	{
-		*served = true;
-		return false;
-	}
 	m_lo = sift_scope_month_of(c_lo);
 	m_hi = sift_scope_month_of(c_hi - 1);
 	if (sc->nchanged == 0)
@@ -332,8 +345,6 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 	SiftF2ScopeParts *p = sc->entity.arg;
 	const SiftScopeMeta *m = &sc->meta;
 	SiftScopeQueryNeeds qq = *q;
-	const int64 safe_min = INT64CONST(-200000000000000000);
-	const int64 safe_max = INT64CONST(9000000000000000000);
 	SiftScopeL2Root scratch;
 	const SiftScopeL2Root *r;
 	int64		c_lo = lo,
@@ -371,35 +382,8 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 		return false;
 	}
 	r = sift_scope_l2_find(m, key, &scratch);
-	if (!has_lo || hi_max)
-	{
-		SiftScopeCubeAcc all;
-		SiftScopeQueryNeeds aq = {.month = SIFT_SCOPE_NO_MONTH,.has_need = qq.has_need,.need = qq.need,.unfiltered_excl = qq.unfiltered_excl};
-		bool		has_all = sift_f2_scope_key_cube(sc, key, &aq, &all, &exact);
-
-		if (!has_all || !all.has_time)
-		{
-			if (has_all)
-				sift_scube_free(&all);
-			*served = exact;
-			return false;
-		}
-		if (!has_lo)
-			c_lo = all.time_min >= safe_min ? sift_scope_day_start(sift_scope_day_of(all.time_min)) : all.time_min;
-		if (hi_max)
-			c_hi = all.time_max <= safe_max ? sift_scope_day_end(sift_scope_day_of(all.time_max)) : PG_INT64_MAX;
-		sift_scube_free(&all);
-	}
-	if (c_lo < safe_min || c_hi > safe_max)
-	{
-		*served = false;
+	if (!range_bounds(sc, key, qq, has_lo, hi_max, false, &c_lo, &c_hi, served))
 		return false;
-	}
-	if (c_lo >= c_hi)
-	{
-		*served = true;
-		return false;
-	}
 
 	d_lo = sift_scope_day_of(c_lo);
 	w_dlo = (c_lo == sift_scope_day_start(d_lo)) ? d_lo : d_lo + 1;
