@@ -3739,8 +3739,9 @@ col/f2/cube/cubewire.c	allocate*2 loop*2	sift_scube_undump
 col/f2/cube/cubewire.c	loop	get_leaf get_leaf_nn put_null_leaves
 col/f2/cube/cubewire.c	loop*2	put_dsets sift_scube_dump
 col/f2/cube/cubewire.c	loop*3	put_payload
-col/f2/cube/cubewire.c	loop*7	put_dim
+col/f2/cube/cubewire.c	loop*6	get_columns
 col/f2/cube/cubewire.c	loop*8	get_dim
+col/f2/cube/cubewire.c	loop*9	put_dim
 col/f2/cube/dayblock.c	allocate	day_raw lz4_wrap_read lz4_wrap_write
 col/f2/cube/dayblock.c	allocate loop	sift_dayblock_pack_month
 col/f2/cube/dayblock.c	allocate*2 loop	sift_syear_from_months
@@ -3778,7 +3779,7 @@ col/f2/cube/dirty_sub.c	loop*6	repair_node_from_days
 col/f2/cube/dset_filter.c	loop	sift_dset_filter_cube_row
 col/f2/cube/dset_filter.c	loop*2	sift_dset_filter_pick
 col/f2/cube/emit.c	allocate	sift_emit_block
-col/f2/cube/emit.c	allocate loop	sift_l2_block sift_scope_stream_range
+col/f2/cube/emit.c	allocate loop	sift_scope_stream_range sift_scope_write_months
 col/f2/cube/emit.c	allocate*3 loop*7	sift_emit_object
 col/f2/cube/emit.c	callback	sift_scope_write_flat
 col/f2/cube/emit.c	loop	rebase_cells sift_emit_parts sift_emit_tail_sections sift_put_refs sift_scope_months_cover
@@ -3836,9 +3837,9 @@ col/f2/cube/join.c	allocate*3 loop*4	sift_join_key_stream
 col/f2/cube/join.c	allocate*5 loop*7	join_monthmap
 col/f2/cube/join.c	loop	coalesce_run decode_node_block decode_refs_buf ensure_refs finish_node_refs sift_join_rec_copy_stream
 col/f2/cube/join.c	loop*2	join_rings
+col/f2/cube/join_coal.c	allocate loop	sift_l1_encode_full
 col/f2/cube/join_coal.c	allocate loop*2	sift_scope_excl_merge_key
 col/f2/cube/join_coal.c	allocate loop*3	sift_join_merge_l2_sources
-col/f2/cube/join_coal.c	allocate*2 loop*2	sift_l1_encode_full
 col/f2/cube/join_coal.c	allocate*4 loop*4	sift_join_coal_fold_members
 col/f2/cube/join_coal.c	loop	sift_join_key_has_coalescible
 col/f2/cube/join_coal.c	loop*2	dayblocks_unpack_sec
@@ -4710,7 +4711,7 @@ col/f2/scope/chunk_em.c	allocate*2	emit_span
 col/f2/scope/chunk_em.c	loop	emit_raw sift_scope_em_decode sift_scope_em_pack
 col/f2/scope/chunk_em.c	loop*2	emit_entries
 col/f2/scope/chunk_pack.c	allocate loop	raw_range_crc
-col/f2/scope/chunk_pack.c	allocate*2 loop*8	ctree_pack_impl
+col/f2/scope/chunk_pack.c	allocate*2 loop*9	ctree_pack_impl
 col/f2/scope/chunk_pack.c	allocate*4	pack_single_blob
 col/f2/scope/chunk_pack.c	callback	read_cold
 col/f2/scope/chunk_pack.c	loop	collect_clipped_spans estimate_packed sift_scope_chunk_planes sift_scope_spans_valid

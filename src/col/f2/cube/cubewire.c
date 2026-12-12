@@ -9,6 +9,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the groups of one cube (at most SIFT_SCOPE_DIM_GROUPS a dim) and its sets, not the rows of a table */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/codec/codec.h"
 #include "col/compress.h"
@@ -27,6 +28,7 @@ put_dim(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uint32 wire_bin_mea
 	const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
 	uint32		nk = d->nk;
 
+	sift_phase_visit(sift_resource_id(scope_cube_pack, put_dim_visits, count));
 	sift_sdim_sort(&a->shape, (SiftScopeDim *) d);
 	if (i >= a->shape.ndims)
 	{
@@ -278,6 +280,7 @@ get_columns(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, bool wire_dim_bins
 {
 	const uint32 nk = d->nk;
 
+	sift_phase_visit(sift_resource_id(scope_cube_pack, get_columns_visits, count));
 	for (uint32 m = 0; m < a->shape.nmeas && !c->bad; m++)
 	{
 		for (uint32 g = 0; g < d->ngroups; g++)

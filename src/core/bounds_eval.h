@@ -318,6 +318,16 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_merge_keys_win_l1_read_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_pack_ctree_pack_impl_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_pack_get_columns_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_pack_put_dim_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_pack_scope_write_months_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_pack_l1_encode_full_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_stage_delete_pdel_lookup_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_stage_delete_index_deletes_visits:

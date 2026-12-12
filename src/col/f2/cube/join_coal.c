@@ -5,6 +5,7 @@
  */
 /* check-memory: allow-allocs member/bloom scratch buffers are bounded to one L1 node (<= 64 granule refs) */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
@@ -38,6 +39,7 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 					const SiftScopeCubeAcc *excl_all, const SiftScopeMonthTable *excl_months,
 					const SiftScopeDayTable *excl_days)
 {
+	sift_phase_visit(sift_resource_id(scope_cube_pack, l1_encode_full_visits, count));
 	d->nrefs = nrefs;
 	d->row_count = all->row_count;
 	d->time_min = all->has_time ? all->time_min : 0;

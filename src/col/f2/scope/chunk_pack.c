@@ -14,6 +14,7 @@
 #include "col/f2/cube/wire.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/store/store.h"
+#include "core/bounds.h"
 #include "core/f2/meta.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -579,6 +580,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	uint64		monthmap_meta = 0;
 	bool		complete = false;
 
+	sift_phase_visit(sift_resource_id(scope_cube_pack, ctree_pack_impl_visits, count));
 	if (pack_stopped(out))
 		return false;
 #ifdef SIFT_TESTING

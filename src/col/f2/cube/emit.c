@@ -145,6 +145,7 @@ sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint3
 	SiftScopeMonthCell *cells = palloc(sizeof(*cells) * months->n);
 	uint32		dir;
 
+	sift_phase_visit(sift_resource_id(scope_cube_pack, scope_write_months_visits, count));
 	for (uint32 i = 0; i < months->n; i++)
 	{
 		uint32		at = blk->len;
