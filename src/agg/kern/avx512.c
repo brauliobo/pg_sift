@@ -33,60 +33,36 @@ gid_max_nosel(const uint32 *gid, int from, int n)
 
 /* ---- bitmaps ---- */
 
-F5 uint16
-mask_andn_del_avx512(uint64 *dst, const uint64 *del, uint16 n)
+/* dst = a & b, or a & ~b (andn), and c when not NULL, over n bits; the count of the bits set */
+K5 uint16
+mask_op(uint64 *dst, const uint64 *a, const uint64 *b, const uint64 *c, uint16 n, bool andn)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
+	const int	full = AK_NW(n) - ((n & 63) != 0);
 	uint32		pc = 0;
 	int			w = 0;
 
 	for (; w + 8 <= full; w += 8)
 	{
-		__m512i		x = _mm512_andnot_si512(LD(del + w), LD(dst + w));
+		__m512i		x = andn ? _mm512_andnot_si512(LD(b + w), LD(a + w)) : _mm512_and_si512(LD(a + w), LD(b + w));
 
+		if (c)
+			x = _mm512_and_si512(x, LD(c + w));
 		ST(dst + w, x);
 		pc += (uint32) sift_hsum_u64x8(_mm512_popcnt_epi64(x));
 	}
-	for (; w < full; w++)
-	{
-		dst[w] &= ~del[w];
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	if (w < nw)
-	{
-		dst[w] = dst[w] & ~del[w] & AK_TAIL(n);
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	return pc;
+	return ak_mask_rest(dst, a, b, c, w, n, andn, pc);
+}
+
+F5 uint16
+mask_andn_del_avx512(uint64 *dst, const uint64 *del, uint16 n)
+{
+	return mask_op(dst, dst, del, NULL, n, true);
 }
 
 F5 uint16
 mask_and_avx512(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
-	uint32		pc = 0;
-	int			w = 0;
-
-	for (; w + 8 <= full; w += 8)
-	{
-		__m512i		x = _mm512_and_si512(LD(a + w), LD(b + w));
-
-		ST(dst + w, x);
-		pc += (uint32) sift_hsum_u64x8(_mm512_popcnt_epi64(x));
-	}
-	for (; w < full; w++)
-	{
-		dst[w] = a[w] & b[w];
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	if (w < nw)
-	{
-		dst[w] = a[w] & b[w] & AK_TAIL(n);
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	return pc;
+	return mask_op(dst, a, b, NULL, n, false);
 }
 
 F5 uint16
@@ -120,26 +96,7 @@ mask_to_sel16_avx512(uint16 *sel, const uint64 *mask, uint16 n)
 F5 uint16
 key_present_apply_avx512(uint64 *dst, const uint64 *kp, const uint64 *doc_valid, uint16 n, bool negate)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
-	uint32		pc = 0;
-	int			w = 0;
-
-	for (; w + 8 <= full; w += 8)
-	{
-		__m512i		x = _mm512_and_si512(LD(dst + w), negate ? _mm512_andnot_si512(LD(kp + w), LD(doc_valid + w)) : LD(kp + w));
-
-		ST(dst + w, x);
-		pc += (uint32) sift_hsum_u64x8(_mm512_popcnt_epi64(x));
-	}
-	for (; w < nw; w++)
-	{
-		dst[w] &= negate ? ~kp[w] & doc_valid[w] : kp[w];
-		if (w == nw - 1)
-			dst[w] &= AK_TAIL(n);
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	return pc;
+	return negate ? mask_op(dst, dst, kp, doc_valid, n, true) : mask_op(dst, dst, kp, NULL, n, false);
 }
 
 /* ---- hashing ---- */

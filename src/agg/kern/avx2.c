@@ -37,60 +37,36 @@ gid_max_nosel(const uint32 *gid, int from, int n)
 
 /* ---- bitmaps ---- */
 
-F2 uint16
-mask_andn_del_avx2(uint64 *dst, const uint64 *del, uint16 n)
+/* dst = a & b, or a & ~b (andn), and c when not NULL, over n bits; the count of the bits set */
+K2 uint16
+mask_op(uint64 *dst, const uint64 *a, const uint64 *b, const uint64 *c, uint16 n, bool andn)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
+	const int	full = AK_NW(n) - ((n & 63) != 0);
 	uint32		pc = 0;
 	int			w = 0;
 
 	for (; w + 4 <= full; w += 4)
 	{
-		__m256i		x = _mm256_andnot_si256(LD(del + w), LD(dst + w));
+		__m256i		x = andn ? _mm256_andnot_si256(LD(b + w), LD(a + w)) : _mm256_and_si256(LD(a + w), LD(b + w));
 
+		if (c)
+			x = _mm256_and_si256(x, LD(c + w));
 		ST(dst + w, x);
 		pc += pc4(x);
 	}
-	for (; w < full; w++)
-	{
-		dst[w] &= ~del[w];
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	if (w < nw)
-	{
-		dst[w] = dst[w] & ~del[w] & AK_TAIL(n);
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	return pc;
+	return ak_mask_rest(dst, a, b, c, w, n, andn, pc);
+}
+
+F2 uint16
+mask_andn_del_avx2(uint64 *dst, const uint64 *del, uint16 n)
+{
+	return mask_op(dst, dst, del, NULL, n, true);
 }
 
 F2 uint16
 mask_and_avx2(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
-	uint32		pc = 0;
-	int			w = 0;
-
-	for (; w + 4 <= full; w += 4)
-	{
-		__m256i		x = _mm256_and_si256(LD(a + w), LD(b + w));
-
-		ST(dst + w, x);
-		pc += pc4(x);
-	}
-	for (; w < full; w++)
-	{
-		dst[w] = a[w] & b[w];
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	if (w < nw)
-	{
-		dst[w] = a[w] & b[w] & AK_TAIL(n);
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	return pc;
+	return mask_op(dst, a, b, NULL, n, false);
 }
 
 /* The indexes of the set bits of one word: a run of 64, the few bits one by one, or a byte table eight indexes at a time */
@@ -142,26 +118,7 @@ mask_to_sel16_avx2(uint16 *sel, const uint64 *mask, uint16 n)
 F2 uint16
 key_present_apply_avx2(uint64 *dst, const uint64 *kp, const uint64 *doc_valid, uint16 n, bool negate)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
-	uint32		pc = 0;
-	int			w = 0;
-
-	for (; w + 4 <= full; w += 4)
-	{
-		__m256i		x = _mm256_and_si256(LD(dst + w), negate ? _mm256_andnot_si256(LD(kp + w), LD(doc_valid + w)) : LD(kp + w));
-
-		ST(dst + w, x);
-		pc += pc4(x);
-	}
-	for (; w < nw; w++)
-	{
-		dst[w] &= negate ? ~kp[w] & doc_valid[w] : kp[w];
-		if (w == nw - 1)
-			dst[w] &= AK_TAIL(n);
-		pc += _mm_popcnt_u64(dst[w]);
-	}
-	return pc;
+	return negate ? mask_op(dst, dst, kp, doc_valid, n, true) : mask_op(dst, dst, kp, NULL, n, false);
 }
 
 /* ---- hashing ---- */

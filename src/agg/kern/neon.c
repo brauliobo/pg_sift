@@ -31,60 +31,36 @@ gid_max_nosel(const uint32 *gid, int from, int n)
 #define AK_GID_MAX_NOSEL	gid_max_nosel
 #include "agg/kern/gid.h"
 
-static uint16
-mask_andn_del_neon(uint64 *dst, const uint64 *del, uint16 n)
+/* dst = a & b, or a & ~b (andn), and c when not NULL, over n bits; the count of the bits set */
+NK uint16
+mask_op(uint64 *dst, const uint64 *a, const uint64 *b, const uint64 *c, uint16 n, bool andn)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
+	const int	full = AK_NW(n) - ((n & 63) != 0);
 	uint32		pc = 0;
 	int			w = 0;
 
 	for (; w + 2 <= full; w += 2)
 	{
-		uint64x2_t	x = vbicq_u64(vld1q_u64(dst + w), vld1q_u64(del + w));
+		uint64x2_t	x = andn ? vbicq_u64(vld1q_u64(a + w), vld1q_u64(b + w)) : vandq_u64(vld1q_u64(a + w), vld1q_u64(b + w));
 
+		if (c)
+			x = vandq_u64(x, vld1q_u64(c + w));
 		vst1q_u64(dst + w, x);
 		pc += pc2(x);
 	}
-	for (; w < full; w++)
-	{
-		dst[w] &= ~del[w];
-		pc += __builtin_popcountll(dst[w]);
-	}
-	if (w < nw)
-	{
-		dst[w] = dst[w] & ~del[w] & AK_TAIL(n);
-		pc += __builtin_popcountll(dst[w]);
-	}
-	return pc;
+	return ak_mask_rest(dst, a, b, c, w, n, andn, pc);
+}
+
+static uint16
+mask_andn_del_neon(uint64 *dst, const uint64 *del, uint16 n)
+{
+	return mask_op(dst, dst, del, NULL, n, true);
 }
 
 static uint16
 mask_and_neon(uint64 *dst, const uint64 *a, const uint64 *b, uint16 n)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
-	uint32		pc = 0;
-	int			w = 0;
-
-	for (; w + 2 <= full; w += 2)
-	{
-		uint64x2_t	x = vandq_u64(vld1q_u64(a + w), vld1q_u64(b + w));
-
-		vst1q_u64(dst + w, x);
-		pc += pc2(x);
-	}
-	for (; w < full; w++)
-	{
-		dst[w] = a[w] & b[w];
-		pc += __builtin_popcountll(dst[w]);
-	}
-	if (w < nw)
-	{
-		dst[w] = a[w] & b[w] & AK_TAIL(n);
-		pc += __builtin_popcountll(dst[w]);
-	}
-	return pc;
+	return mask_op(dst, a, b, NULL, n, false);
 }
 
 static uint16
@@ -115,29 +91,11 @@ mask_to_sel16_neon(uint16 *sel, const uint64 *mask, uint16 n)
 	return k;
 }
 
+/* dst &= kp, or dst &= (~kp & doc_valid), over n bits */
 static uint16
 key_present_apply_neon(uint64 *dst, const uint64 *kp, const uint64 *doc_valid, uint16 n, bool negate)
 {
-	const int	nw = AK_NW(n),
-				full = nw - ((n & 63) != 0);
-	uint32		pc = 0;
-	int			w = 0;
-
-	for (; w + 2 <= full; w += 2)
-	{
-		uint64x2_t	x = vandq_u64(vld1q_u64(dst + w), negate ? vbicq_u64(vld1q_u64(doc_valid + w), vld1q_u64(kp + w)) : vld1q_u64(kp + w));
-
-		vst1q_u64(dst + w, x);
-		pc += pc2(x);
-	}
-	for (; w < nw; w++)
-	{
-		dst[w] &= negate ? ~kp[w] & doc_valid[w] : kp[w];
-		if (w == nw - 1)
-			dst[w] &= AK_TAIL(n);
-		pc += __builtin_popcountll(dst[w]);
-	}
-	return pc;
+	return negate ? mask_op(dst, dst, kp, doc_valid, n, true) : mask_op(dst, dst, kp, NULL, n, false);
 }
 
 /* ---- hashing: four rows an iteration (two independent chains), the last rows one at a time ---- */

@@ -313,6 +313,20 @@ ak_any_row(const uint64 *mask, uint16 n)
 	return false;
 }
 
+/* dst = a & b (a & ~b when andn), and c when not NULL, over the words [w, AK_NW(n)) of n bits (after the vector lanes): pc plus the bits set */
+static inline uint32
+ak_mask_rest(uint64 *dst, const uint64 *a, const uint64 *b, const uint64 *c, int w, uint16 n, bool andn, uint32 pc)
+{
+	const int	nw = AK_NW(n);
+
+	for (; w < nw; w++)
+	{
+		dst[w] = a[w] & (andn ? ~b[w] : b[w]) & (c ? c[w] : ~UINT64CONST(0)) & (w == nw - 1 ? AK_TAIL(n) : ~UINT64CONST(0));
+		pc += sift_pc64(dst[w]);
+	}
+	return pc;
+}
+
 /* The rows [i, n) of v (after the vector lanes, which found a and b) folded into the minimum *mn and the maximum *mx */
 static inline bool
 ak_minmax_rest_i32(int32 *mn, int32 *mx, int32 a, int32 b, const int32 *v, const uint64 *mask, int i, uint16 n)
