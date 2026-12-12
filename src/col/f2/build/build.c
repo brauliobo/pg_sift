@@ -85,7 +85,7 @@ commit_parts(BuildState *bs, const SiftPartDesc *parts, int n)
 }
 
 static void
-commit_written(BuildState *bs)
+commit_written(BuildState *bs, bool ended)
 {
 	const uint32 holdoff = InterruptHoldoffCount;
 
@@ -95,38 +95,8 @@ commit_written(BuildState *bs)
 	{
 		commit_parts(bs, bs->written, bs->nwritten);
 		bs->nwritten = 0;
-	}
-	PG_CATCH();
-	{
-		if (bs->commit_lock != NULL)
-		{
-			InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);
-			LWLockRelease(bs->commit_lock);
-		}
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	if (bs->commit_lock != NULL)
-		LWLockRelease(bs->commit_lock);
-}
-
-static void
-commit_run_tail(BuildState *bs)
-{
-	const uint32 holdoff = InterruptHoldoffCount;
-
-	if (bs->nended == 0)
-		return;
-	if (bs->commit_lock != NULL)
-		LWLockAcquire(bs->commit_lock, LW_EXCLUSIVE);
-	PG_TRY();
-	{
-		if (bs->nwritten > 0)
-		{
-			commit_parts(bs, bs->written, bs->nwritten);
-			bs->nwritten = 0;
-		}
-		write_ended(bs);
+		if (ended)
+			write_ended(bs);
 	}
 	PG_CATCH();
 	{
@@ -201,7 +171,7 @@ write_part_rb(BuildState *bs, SiftRowBuf *rb, uint32 flags)
 	bs->parts_written++;
 	bs->tiny |= bs->written[bs->nwritten++].nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
 	if (bs->nwritten == SIFT_PARTLIST_CAP)
-		commit_written(bs);
+		commit_written(bs, false);
 }
 
 static void
@@ -231,7 +201,8 @@ write_run(BuildState *bs)
 	}
 	else
 		write_part_rb(bs, bs->rb, SIFT_PART_FLAG_BUILT | (cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &bs->f->spec) ? sift_epoch_part_flag(&cut, single_ep) : 0));
-	commit_run_tail(bs);
+	if (bs->nended > 0)
+		commit_written(bs, true);
 	{
 		Size		run_freed = MemoryContextMemAllocated(bs->runcx, true);
 
@@ -686,7 +657,7 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 	if (bs->hand != NULL)
 		hand_over(bs);
 	else
-		commit_written(bs);
+		commit_written(bs, false);
 	return reltuples;
 }
 

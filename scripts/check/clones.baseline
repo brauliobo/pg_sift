@@ -239,7 +239,6 @@ src/col/f2/agg/unnest/par_gen.c	10
 src/col/f2/agg/unnest/rows.c	9
 src/col/f2/agg/unnest/run.c	64
 src/col/f2/agg/zones.c	11
-src/col/f2/build/build.c	26
 src/col/f2/build/p1_codecs.c	8
 src/col/f2/build/p1_summary.c	8
 src/col/f2/build/stage_cursor.c	76
