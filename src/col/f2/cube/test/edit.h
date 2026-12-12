@@ -43,6 +43,8 @@ extern void tw_check_latest(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftSc
  * scope (SIFT_SMETA_CLUSTERED: members also move from key to key, which moves no row; clustered by primary key the route must still name where the rows are)
  */
 extern void tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMeta *mold, uint64 epoch, uint32 flags, EditStats *es);
+/* The two nodes name the same granules, and the slices they name hold the same cubes, whatever the numbers of the slices */
+extern bool tw_nodes_alike(const SiftScopeMeta *ma, const SiftScopeL1Node *a, const SiftScopeMeta *mb, const SiftScopeL1Node *b);
 /* a and b are the same cube, but for the bounds a subtraction cannot keep: the time bounds, and the extremes unless the query reads them */
 
 #endif							/* SIFT_TESTING */

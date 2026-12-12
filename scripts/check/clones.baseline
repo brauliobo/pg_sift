@@ -288,10 +288,10 @@ src/col/f2/cube/ring_io.c	19
 src/col/f2/cube/route.c	50
 src/col/f2/cube/route_parts.c	52
 src/col/f2/cube/test/core.c	21
-src/col/f2/cube/test/edit.c	51
+src/col/f2/cube/test/edit.c	39
 src/col/f2/cube/test/format.c	17
 src/col/f2/cube/test/prod.c	8
-src/col/f2/cube/test/refresh.c	29
+src/col/f2/cube/test/refresh.c	17
 src/col/f2/cube/test/rings.c	9
 src/col/f2/cube/test/shape.c	20
 src/col/f2/cube/test/stream_merge.c	43

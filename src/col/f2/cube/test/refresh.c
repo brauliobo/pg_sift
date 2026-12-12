@@ -10,7 +10,7 @@
 
 #include "core/cmp.h"
 #include "col/f2/cube/int.h"
-#include "col/f2/cube/test/world.h"
+#include "col/f2/cube/test/edit.h"
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
@@ -73,38 +73,6 @@ node_bytes_equal(const SiftScopeMeta *ma, const SiftScopeL1Node *a, const SiftSc
 {
 	return a->ref_len == b->ref_len && a->all_cube_len == b->all_cube_len && memcmp(ma->l1.p + a->ref_off, mb->l1.p + b->ref_off, a->ref_len) == 0 &&
 		memcmp(ma->l1.p + a->all_cube_off, mb->l1.p + b->all_cube_off, a->all_cube_len) == 0;
-}
-
-/* The two nodes name the same granules and the slices they name hold the same cubes, whatever the numbers of the slices */
-static bool
-node_alike(const SiftScopeMeta *ma, const SiftScopeL1Node *a, const SiftScopeMeta *mb, const SiftScopeL1Node *b)
-{
-	SiftScopeGranRef ra[SIFT_SCOPE_L1_CAP],
-				rb[SIFT_SCOPE_L1_CAP];
-	uint32		n = sift_scope_node_refs(ma, a, ra);
-
-	if (n != sift_scope_node_refs(mb, b, rb) || a->all_cube_len != b->all_cube_len ||
-		memcmp(ma->l1.p + a->all_cube_off, mb->l1.p + b->all_cube_off, a->all_cube_len) != 0)
-		return false;
-	for (uint32 i = 0; i < n; i++)
-	{
-		SiftScopeCubeAcc ca,
-					cb;
-		bool		same;
-
-		if (ra[i].global_granule_idx != rb[i].global_granule_idx || (ra[i].slice_id == SIFT_SCOPE_PURE_GRANULE) != (rb[i].slice_id == SIFT_SCOPE_PURE_GRANULE) || (ra[i].slice_id == SIFT_SCOPE_INLINE_SCAN) != (rb[i].slice_id == SIFT_SCOPE_INLINE_SCAN))
-			return false;
-		if (!SIFT_SCOPE_REF_SLICED(ra[i].slice_id))
-			continue;
-		if (!sift_scope_slice_cube(ma, ra[i].slice_id, &ca) || !sift_scope_slice_cube(mb, rb[i].slice_id, &cb))
-			return false;
-		same = sift_scube_equal(&ca, &cb);
-		sift_scube_free(&ca);
-		sift_scube_free(&cb);
-		if (!same)
-			return false;
-	}
-	return true;
 }
 
 /* The nodes of the key in new that are byte for byte nodes of the key in old */
@@ -440,7 +408,7 @@ compact_round(TCheck *t, TWorld *w, SiftScopePairMap *pm, StringInfo obj, SiftSc
 			for (uint32 j = 0; j < cnt; j++)
 				holds_old |= refs[j].global_granule_idx >= lo && refs[j].global_granule_idx < hi;
 			for (uint32 j = 0; j < n->l1_count; j++)
-				copied |= node_alike(m, &m->nodes[o->l1_first + i], &mn, &mn.nodes[n->l1_first + j]);
+				copied |= tw_nodes_alike(m, &m->nodes[o->l1_first + i], &mn, &mn.nodes[n->l1_first + j]);
 			if (holds_old)
 				(*moved_nodes)++;
 			else

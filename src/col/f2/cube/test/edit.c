@@ -244,9 +244,8 @@ pool_is_tight(const SiftScopeMeta *m)
 	return bytes == end;
 }
 
-/* The two nodes name the same granules, and the slices they name hold the same cubes, whatever the numbers of the slices */
-static bool
-nodes_alike(const SiftScopeMeta *ma, const SiftScopeL1Node *a, const SiftScopeMeta *mb, const SiftScopeL1Node *b)
+bool
+tw_nodes_alike(const SiftScopeMeta *ma, const SiftScopeL1Node *a, const SiftScopeMeta *mb, const SiftScopeL1Node *b)
 {
 	SiftScopeGranRef ra[SIFT_SCOPE_L1_CAP],
 				rb[SIFT_SCOPE_L1_CAP];
@@ -484,7 +483,7 @@ tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMeta *mold, ui
 			const SiftScopeL1Node *a = &mold->nodes[o->l1_first + i],
 					   *b = &mnew.nodes[n->l1_first + i];
 
-			TCHK(t, nodes_alike(mold, a, &mnew, b), "an untouched node was not copied as it was");
+			TCHK(t, tw_nodes_alike(mold, a, &mnew, b), "an untouched node was not copied as it was");
 			es->carried_nodes++;
 		}
 	}
