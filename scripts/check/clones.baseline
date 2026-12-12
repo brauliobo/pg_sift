@@ -260,7 +260,7 @@ src/col/f2/cube/join_coal.c	16
 src/col/f2/cube/list_meas.c	8
 src/col/f2/cube/map_meas.c	8
 src/col/f2/cube/merge_par.c	34
-src/col/f2/cube/object.c	65
+src/col/f2/cube/object.c	37
 src/col/f2/cube/pairmap.c	16
 src/col/f2/cube/pool.c	10
 src/col/f2/cube/refresh.c	83

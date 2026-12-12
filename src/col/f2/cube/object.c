@@ -869,28 +869,22 @@ excl_find_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeExclFooter *ft, S
 	return false;
 }
 
-bool
-sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftScopeCubeAcc *out)
+static bool
+excl_find_cell(const SiftScopeMeta *m, uint64 base, uint32 n, Size size, Size key_at, int32 key, void *cell)
 {
-	SiftScopeExclFooter ft;
-	SiftScopeExclKey ek;
 	uint32		lo = 0,
-				hi;
+				hi = n;
 
-	if (!excl_find_key(m, key_ord, &ft, &ek))
-		return false;
-	if (month == SIFT_SCOPE_NO_MONTH)
-		return cube_at(&m->excl, ek.all_off, ek.all_len, out);
-	hi = ek.nmonths;
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
-		SiftScopeExclMonthCell mc;
+		int32		k;
 
-		sift_scope_bytes_read(&m->excl, ft.months_off + (uint64) (ek.month_dir_off + mid) * sizeof(mc), sizeof(mc), &mc);
-		if (mc.month_id == month)
-			return cube_at(&m->excl, mc.cube_off, mc.cube_len, out);
-		if (mc.month_id < month)
+		sift_scope_bytes_read(&m->excl, base + (uint64) mid * size, size, cell);
+		memcpy(&k, (char *) cell + key_at, sizeof(k));
+		if (k == key)
+			return true;
+		if (k < key)
 			lo = mid + 1;
 		else
 			hi = mid;
@@ -899,30 +893,32 @@ sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftSc
 }
 
 bool
+sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftScopeCubeAcc *out)
+{
+	SiftScopeExclFooter ft;
+	SiftScopeExclKey ek;
+	SiftScopeExclMonthCell mc;
+
+	if (!excl_find_key(m, key_ord, &ft, &ek))
+		return false;
+	if (month == SIFT_SCOPE_NO_MONTH)
+		return cube_at(&m->excl, ek.all_off, ek.all_len, out);
+	return excl_find_cell(m, ft.months_off + (uint64) ek.month_dir_off * sizeof(mc), ek.nmonths, sizeof(mc),
+						  offsetof(SiftScopeExclMonthCell, month_id), month, &mc) &&
+		cube_at(&m->excl, mc.cube_off, mc.cube_len, out);
+}
+
+bool
 sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out)
 {
 	SiftScopeExclFooter ft;
 	SiftScopeExclKey ek;
-	uint32		lo = 0,
-				hi;
+	SiftScopeYearCell yc;
 
-	if (!excl_find_key(m, key_ord, &ft, &ek) || ek.nyears == 0)
-		return false;
-	hi = ek.nyears;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-		SiftScopeYearCell yc;
-
-		sift_scope_bytes_read(&m->excl, ft.years_off + (uint64) (ek.year_dir_off + mid) * sizeof(yc), sizeof(yc), &yc);
-		if (yc.year == year)
-			return cube_at(&m->excl, yc.cube_off, yc.cube_len, out);
-		if (yc.year < year)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return false;
+	return excl_find_key(m, key_ord, &ft, &ek) &&
+		excl_find_cell(m, ft.years_off + (uint64) ek.year_dir_off * sizeof(yc), ek.nyears, sizeof(yc),
+					   offsetof(SiftScopeYearCell, year), year, &yc) &&
+		cube_at(&m->excl, yc.cube_off, yc.cube_len, out);
 }
 
 bool
