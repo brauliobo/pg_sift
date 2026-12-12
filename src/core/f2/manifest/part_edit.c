@@ -9,7 +9,6 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
 #include "core/part_lock.h"
-#include "core/waits.h"
 
 #define SIFT_PART_LOCK_RETRIES	10000
 
@@ -99,8 +98,7 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 							errmsg("sift index \"%s\": could not lock partition after %d split/merge retries",
 								   RelationGetRelationName(rel), tries + 1),
 							errhint("Concurrent splits or merges contended with the partition lock; retry the statement.")));
-		if (tries >= 8)
-			sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
+		sift_mf_retry_nap(tries);
 	}
 }
 

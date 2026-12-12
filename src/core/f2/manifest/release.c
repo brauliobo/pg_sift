@@ -8,7 +8,6 @@
 
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/int.h"
-#include "core/waits.h"
 
 /*
  * Whether the blocks a commit releases wait for the xid of its own transaction. A VACUUM's xid is not in the snapshots of other backends (PROC_IN_VACUUM), and a worker of a parallel
@@ -65,7 +64,6 @@ sift_mf_lock_release_room(Relation rel, int n, int nstruct)
 							errmsg("sift index \"%s\": could not reserve release queue room after %d attempts",
 								   RelationGetRelationName(rel), tries + 1),
 							errhint("Concurrent manifest commits contended for the release queue; retry the statement.")));
-		if (tries >= 8)
-			sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
+		sift_mf_retry_nap(tries);
 	}
 }

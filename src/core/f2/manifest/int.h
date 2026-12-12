@@ -11,8 +11,17 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
 #include "core/shm/struct_epoch.h"
+#include "core/waits.h"
 
 #define SIFT_MF_RETRY_MAX 10000
+
+/* After attempt tries of a step that races other backends failed: the nap before the next, none for the first eight and then a longer one each time, up to ten */
+static inline void
+sift_mf_retry_nap(int tries)
+{
+	if (tries >= 8)
+		sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
+}
 
 typedef struct BlkVec
 {
@@ -312,6 +321,7 @@ extern void sift_mf_read_leaves(Relation rel, Tree *t, int first, int span, Chan
 extern int	sift_mf_find_entry_idx(const Change *ch, uint64 part_id, const uint8 *key_lo);
 extern void sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitionEntry *after);
 extern bool sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version);
+extern void sift_mf_commit_retry(Relation rel, int tries, const char *what);
 extern void sift_mf_free_created(Relation rel, BlkVec *created);
 extern void sift_mf_free_created_quiet(Relation rel, BlkVec *created);
 

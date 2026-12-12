@@ -423,11 +423,10 @@ src/core/f1/dirchain/test.c	34
 src/core/f1/store/test.c	8
 src/core/f2/fsm/chain.c	9
 src/core/f2/fsm/sweep.c	21
-src/core/f2/manifest/combine.c	43
+src/core/f2/manifest/combine.c	38
 src/core/f2/manifest/int.h	22
 src/core/f2/manifest/log.c	15
-src/core/f2/manifest/manifest.c	18
-src/core/f2/manifest/release.c	8
+src/core/f2/manifest/manifest.c	13
 src/core/f2/ux.c	8
 src/core/filter.c	11
 src/core/format_ux.c	8

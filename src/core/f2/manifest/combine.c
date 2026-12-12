@@ -26,12 +26,10 @@
 #include "core/manifest_combiner.h"
 #include "core/memtrack.h"
 #include "core/sift.h"
-#include "core/waits.h"
 #include "core/shm/dhash.h"
 #include "core/shm/manifest.h"
 
 #define MC_NAME			"sift_shm_mc_2"
-#define MC_PUBLISH_RETRIES	10000
 
 StaticAssertDecl(sizeof(SiftPartitionEntry) == SIFT_MC_ENTRY_BYTES, "the entry of a partition is what the combiner carries");
 
@@ -337,13 +335,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 			sift_mf_free_created(rel, created);
 			*created = (BlkVec) {0};
 			MemoryContextReset(scratch);
-			if (tries + 1 >= MC_PUBLISH_RETRIES)
-				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-								errmsg("sift index \"%s\": combined manifest commit failed after %d concurrent retries",
-									   RelationGetRelationName(rel), tries + 1),
-								errhint("Retry the statement.")));
-			if (tries >= 8)
-				sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
+			sift_mf_commit_retry(rel, tries, "combined manifest commit");
 		}
 	}
 	PG_CATCH();

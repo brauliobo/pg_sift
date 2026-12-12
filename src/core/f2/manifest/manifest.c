@@ -27,7 +27,6 @@
 #include "core/part_lock.h"
 #include "core/shm/lease.h"
 #include "core/sift.h"
-#include "core/waits.h"
 
 
 void
@@ -460,6 +459,17 @@ sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitio
 }
 
 
+/* Attempt tries of a manifest commit (what) lost the race with another: the error once it was the last, else the nap before the next */
+void
+sift_mf_commit_retry(Relation rel, int tries, const char *what)
+{
+	if (tries + 1 >= SIFT_MF_RETRY_MAX)
+		ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+						errmsg("sift index \"%s\": %s failed after %d concurrent retries", RelationGetRelationName(rel), what, tries + 1),
+						errhint("Retry the statement.")));
+	sift_mf_retry_nap(tries);
+}
+
 bool
 sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version)
 {
@@ -725,13 +735,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			sift_mf_free_created(rel, created);
 			*created = (BlkVec) {0};
 			MemoryContextReset(scratch);
-			if (tries + 1 >= SIFT_MF_RETRY_MAX)
-				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-								errmsg("sift index \"%s\": manifest commit failed after %d concurrent retries",
-									   RelationGetRelationName(rel), tries + 1),
-								errhint("Retry the statement.")));
-			if (tries >= 8)
-				sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
+			sift_mf_commit_retry(rel, tries, "manifest commit");
 		}
 	}
 	PG_CATCH();

@@ -16,7 +16,6 @@
 #include "core/part_lock.h"
 #include "core/shm/dsmreg.h"
 #include "core/shm/manifest.h"
-#include "core/waits.h"
 #include "table/f2/col_delta/dir.h"
 
 #define PT(p)	((const SiftPartTailPageData *) SiftPageGetData(p))
@@ -438,8 +437,7 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, bo
 		if (tries + 1 >= SIFT_MF_RETRY_MAX)
 			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
 							errmsg("sift index \"%s\": paired tail snapshot retry limit exceeded", RelationGetRelationName(rel))));
-		if (tries >= 8)
-			sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
+		sift_mf_retry_nap(tries);
 		*plan_p = sift_plan_cache_get(rel, mcxt);
 	}
 }
