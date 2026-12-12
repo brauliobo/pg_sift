@@ -120,15 +120,12 @@ src/agg/win/window.c	8
 src/agg/window.c	10
 src/bm25/attr.h	11
 src/bm25/dict/fst_nfa.c	54
-src/bm25/facet/f2_facet.c	12
-src/bm25/facet/facet.c	12
 src/bm25/kernels/avx2.c	22
 src/bm25/kernels/avx512.c	8
 src/bm25/kernels/neon.c	14
 src/bm25/planner/match.c	25
 src/bm25/posting/posting.c	24
 src/bm25/query/match.c	9
-src/bm25/read_test.c	11
 src/bm25/score_fallback.c	8
 src/bm25/segment/sql.c	25
 src/bm25/segment/test.c	8

@@ -134,7 +134,14 @@ int64
 sift_eval_pages_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 					   SiftPageStepFn fn, void *fnarg, SiftNextRangeFn next, void *next_arg)
 {
-	return eval_pages(plan, vis, verify, arg, NULL, fn, fnarg, next, next_arg);
+	/* A range owns its iterator and phrase cursors. Only the binding survives the range. */
+	SiftPlan	range = *plan;
+	int64		n;
+
+	range.mcxt = CurrentMemoryContext;
+	n = eval_pages(&range, vis, verify, arg, NULL, fn, fnarg, next, next_arg);
+	plan->stats = range.stats;
+	return n;
 }
 
 static void

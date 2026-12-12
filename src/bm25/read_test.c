@@ -57,6 +57,9 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		{"dict_scan_blocks", sift_dict_scan_blocks},
 		{"dict_fst_queries", sift_dict_fst_queries},
 		{"dict_fst_bytes", sift_dict_fst_bytes_seen},
+#define FACET_STAT(name) {"facet_" #name, sift_facet_stats.name},
+		SIFT_FACET_STATS(FACET_STAT)
+#undef FACET_STAT
 		{"f2_facets", sift_facet_f2_hits},
 		{"f2_facet_fallbacks", sift_facet_f2_fallbacks},
 		{"uniq_bloom_stores", uniq_stores},
@@ -113,6 +116,7 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		sift_dict_scan_blocks = 0;
 		sift_dict_fst_queries = 0;
 		sift_dict_fst_bytes_seen = 0;
+		memset(&sift_facet_stats, 0, sizeof(sift_facet_stats));
 		sift_facet_f2_hits = 0;
 		sift_facet_f2_fallbacks = 0;
 		memset(&sift_docdir_stats, 0, sizeof(sift_docdir_stats));
