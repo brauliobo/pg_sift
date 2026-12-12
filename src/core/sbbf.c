@@ -312,12 +312,6 @@ sift_sbbf_probe_batch_at(const SiftSbbfOps *ops, const void *blocks, uint32 nblo
 	return (uint16) left;
 }
 
-uint16
-sift_sbbf_probe_batch(const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n)
-{
-	return sift_sbbf_probe_batch_at(sift_sbbf_ops_for(sift_cpu.active), blocks, nblocks, hashes, io_mask, n);
-}
-
 /* ops->probe_word over the hashes in groups of 64: every group is tested whole, the answer of the group is its count of hits against its size */
 static bool
 probe_groups(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 nhashes, bool all)

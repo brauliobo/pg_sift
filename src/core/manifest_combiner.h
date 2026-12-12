@@ -83,7 +83,6 @@ sift_mc_queue_index(const RelFileLocator *rel)
 	return sift_fmix64(sift_fold64(key, rel->relNumber)) & (SIFT_MC_QUEUES - 1);
 }
 
-extern Size sift_mc_shmem_size(void);
 extern void sift_mc_init(SiftManifestCommitCombiner *mc, int tranche_id);
 
 /* Returns the manifest_version the batch of this delta published */

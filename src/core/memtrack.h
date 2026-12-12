@@ -80,14 +80,6 @@ extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
 extern int	sift_mem_sort_kb(int want_kb);
 extern void *sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes);
 
-static inline Size
-sift_mem_remaining(SiftMemTracker *t, bool exact)
-{
-	Size		used = exact ? sift_mem_used(t) : t->last_used;
-
-	return used < t->hard_limit ? t->hard_limit - used : 0;
-}
-
 extern MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name);
 extern MemoryContext sift_mem_generation_create(MemoryContext parent, const char *name);
 

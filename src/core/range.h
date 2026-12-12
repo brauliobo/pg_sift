@@ -85,8 +85,6 @@ extern bool sift_bound_prefix_next(const SiftBound *p, SiftBound *out);
 
 extern bool sift_range_overlap(const SiftRange *a, const SiftRange *b);
 extern bool sift_range_contains(const SiftRange *r, const SiftBound *key);
-/* May the range hold a key that has the prefix */
-extern bool sift_range_meets_prefix(const SiftRange *r, const SiftBound *prefix);
 
 /*
  * The heaviest set of the n closed ranges r[i] = [lo, hi] (hi a bound) that are strictly apart (the hi of each below the lo of the next), with the weight of each: their indexes

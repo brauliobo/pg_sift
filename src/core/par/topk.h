@@ -37,12 +37,6 @@ extern bool sift_par_topk_init(SiftParTopK *tk, SiftArena *a, uint32 k, size_t e
 /* The candidate, when it ranks among the K best; false when store has no room (the heap is as it was) */
 extern bool sift_par_topk_offer(SiftParTopK *tk, const void *cand);
 
-static inline const void *
-sift_par_topk_elem(const SiftParTopK *tk, uint32 i)
-{
-	return tk->slot + (size_t) i * tk->elem_size;
-}
-
 /* The worst of the K best; NULL until the heap holds K */
 static inline const void *
 sift_par_topk_worst(const SiftParTopK *tk)

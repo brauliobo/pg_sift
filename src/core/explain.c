@@ -65,15 +65,6 @@ sift_explain_int(SiftExplainLine *ln, const char *prop, const char *unit, const 
 }
 
 void
-sift_explain_ms(SiftExplainLine *ln, const char *prop, const char *words, double ms, int flags)
-{
-	if (ln->es->format != EXPLAIN_FORMAT_TEXT)
-		ExplainPropertyFloat(prop, "ms", ms, 3, ln->es);
-	else if (ms != 0 || ln->es->verbose || (flags & SIFT_XI_KEEP))
-		text_item(ln, psprintf("%.3f", ms), "ms", words, flags);
-}
-
-void
 sift_explain_pct(SiftExplainLine *ln, const char *prop, const char *words, double pct, int flags)
 {
 	if (ln->es->format != EXPLAIN_FORMAT_TEXT)

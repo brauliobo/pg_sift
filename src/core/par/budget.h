@@ -67,34 +67,4 @@ sift_par_budget_worker_limit(const SiftParMemBudget *b, uint32 planned_participa
 	return Max(slice, Max(min_slice, SIFT_PAR_BUDGET_MIN_SLICE));
 }
 
-static inline void
-sift_par_budget_note(SiftParMemBudget *b, uint64 old_bytes, uint64 new_bytes)
-{
-	uint64		live;
-	uint64		total;
-	uint64		peak;
-
-	if (new_bytes >= old_bytes)
-		live = pg_atomic_fetch_add_u64(&b->live_bytes, new_bytes - old_bytes) + (new_bytes - old_bytes);
-	else
-	{
-		const uint64 diff = old_bytes - new_bytes;
-		uint64		cur = pg_atomic_read_u64(&b->live_bytes);
-
-		while (!pg_atomic_compare_exchange_u64(&b->live_bytes, &cur, cur > diff ? cur - diff : 0))
-			;
-		live = cur > diff ? cur - diff : 0;
-	}
-	total = live + pg_atomic_read_u64(&b->reserved_bytes);
-	peak = pg_atomic_read_u64(&b->peak_bytes);
-	while (total > peak && !pg_atomic_compare_exchange_u64(&b->peak_bytes, &peak, total))
-		;
-}
-
-static inline uint64
-sift_par_budget_peak(const SiftParMemBudget *b)
-{
-	return pg_atomic_read_u64((pg_atomic_uint64 *) &b->peak_bytes);
-}
-
 #endif							/* SIFT_CORE_PAR_BUDGET_H */

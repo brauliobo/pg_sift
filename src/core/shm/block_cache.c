@@ -594,7 +594,6 @@ sift_shm_block_cache_prepare(void)
 }
 
 bool sift_shm_block_cache_get(const SiftShmBlockKey *key, SiftShmBlockPin *pin) { return bc_get_internal(key, pin, false); }
-bool sift_shm_block_cache_pin(const SiftShmBlockKey *key, SiftShmBlockPin *pin) { return bc_get_internal(key, pin, false); }
 bool sift_shm_block_cache_pin_session(const SiftShmBlockKey *key, SiftShmBlockPin *pin) { return bc_get_internal(key, pin, true); }
 
 void
@@ -820,7 +819,6 @@ bc_put_internal(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 }
 
 bool sift_shm_block_cache_put(const SiftShmBlockKey *key, const void *data, uint32 bytes, uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin) { return bc_put_internal(key, data, bytes, codec_tag, aux_meta, out_pin, false); }
-bool sift_shm_block_cache_put_session(const SiftShmBlockKey *key, const void *data, uint32 bytes, uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin) { return bc_put_internal(key, data, bytes, codec_tag, aux_meta, out_pin, true); }
 
 bool
 sift_shm_block_cache_put_or_get(const SiftShmBlockKey *key, const void *data, uint32 bytes,

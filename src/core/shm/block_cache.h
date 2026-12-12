@@ -28,7 +28,6 @@ typedef enum SiftShmBlockKind
 	SIFT_SHM_BLK_NKINDS
 } SiftShmBlockKind;
 
-#define SIFT_SHM_BLK_F_COMPRESSED	(1U << 0)
 #define SIFT_SHM_BLK_F_DECODED		(1U << 1)
 #define SIFT_SHM_BLK_F_F21			(1U << 2)
 
@@ -108,9 +107,6 @@ extern bool sift_shm_block_cache_prepare(void);
 /* Look up and pin a block zero-copy in CurrentResourceOwner. Returns false on miss. */
 extern bool sift_shm_block_cache_get(const SiftShmBlockKey *key, SiftShmBlockPin *pin);
 
-/* Explicit pin alias for get (zero-copy pin registered with CurrentResourceOwner). */
-extern bool sift_shm_block_cache_pin(const SiftShmBlockKey *key, SiftShmBlockPin *pin);
-
 /* Pin a block with session lifetime (not bound to CurrentResourceOwner; unpin explicitly or via MemoryContextCallback). */
 extern bool sift_shm_block_cache_pin_session(const SiftShmBlockKey *key, SiftShmBlockPin *pin);
 
@@ -128,10 +124,6 @@ extern bool sift_shm_block_cache_put(const SiftShmBlockKey *key, const void *dat
 /* Single-flight helper: returns existing pinned entry if already cached, else inserts and pins it. */
 extern bool sift_shm_block_cache_put_or_get(const SiftShmBlockKey *key, const void *data, uint32 bytes,
 											uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin);
-
-/* Insert and optionally return a session-lifetime pin. */
-extern bool sift_shm_block_cache_put_session(const SiftShmBlockKey *key, const void *data, uint32 bytes,
-											 uint32 codec_tag, uint32 aux_meta, SiftShmBlockPin *out_pin);
 
 /* Invalidate all cached blocks of a dropped/reindexed/truncated relation or database. */
 extern void sift_shm_block_cache_invalidate_rel(const RelFileLocator *locator);

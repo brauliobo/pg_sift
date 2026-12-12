@@ -291,13 +291,6 @@ typedef UpperUniquePath SiftSortedUniquePath;
 #define sift_tupdesc_finalize(desc)	((void) (desc))
 #endif
 
-/* An InitPlan as the deparser prints the generator of a Param: 19 flags it and prints "InitPlan <name>", 17 and 18 print the name as it is */
-#if PG_VERSION_NUM >= 190000
-#define sift_initplan_named(sp, name)	((sp)->isInitPlan = true, (sp)->plan_name = (name))
-#else
-#define sift_initplan_named(sp, name)	((sp)->plan_name = "InitPlan " name)
-#endif
-
 /* ExecutorRun and its hook lost execute_once (18) */
 #if PG_VERSION_NUM >= 180000
 #define SIFT_RUN_PARAMS			QueryDesc *qd, ScanDirection dir, uint64 count
@@ -456,8 +449,6 @@ sift_plain_index_scans_restore(RelOptInfo *rel pg_attribute_unused(), uint64 sav
 #define sift_count_search(scan)	do { if ((scan)->instrument) (scan)->instrument->nsearches++; } while (0)
 
 #define sift_pathkey_descending(pk)	((pk)->pk_cmptype == COMPARE_GT)
-/* SortGroupClause.reverse_sort is PostgreSQL 18's: before it the direction is the sort operator's own (> for descending) */
-#define sift_sortclause_reverse(sgc, pk)	((sgc)->reverse_sort = sift_pathkey_descending(pk))
 
 /*
  * A zone name in date_trunc(unit, timestamptz, name) and AT TIME ZONE is read as an abbreviation of the session's zone first (the POSIX zone UTC+3 has the abbreviation
@@ -485,11 +476,7 @@ typedef CompareType SiftCmpStrategy;
 #define SIFT_CMP_LT		COMPARE_LT
 #define SIFT_CMP_GT		COMPARE_GT
 
-/* The columns of a range table entry as names and Vars (expandRTE of the entry's own level, no dropped columns) */
-#define sift_expand_rte(rte, rti, names, vars) \
-	expandRTE((rte), (rti), 0, VAR_RETURNING_DEFAULT, -1, false, (names), (vars))
-
-/* The same with a NULL constant for each dropped column, so that the list is indexed by attribute number */
+/* The columns of a range table entry as names and Vars (expandRTE of the entry's own level), with a NULL constant for each dropped column, so that the list is indexed by attribute number */
 #define sift_expand_rte_dropped(rte, rti, names, vars) \
 	expandRTE((rte), (rti), 0, VAR_RETURNING_DEFAULT, -1, true, (names), (vars))
 
@@ -519,15 +506,11 @@ sift_tbm_next(SiftTbmIter *it, BlockNumber *blockno, bool *lossy, OffsetNumber *
 #define sift_count_search(scan)		((void) 0)
 #define sift_session_abbrev_not_utc(name)	false
 #define sift_pathkey_descending(pk)	((pk)->pk_strategy == BTGreaterStrategyNumber)
-#define sift_sortclause_reverse(sgc, pk)	((void) 0)
 #define sift_pathkey_sortop(pk, typ)	get_opfamily_member((pk)->pk_opfamily, (typ), (typ), (pk)->pk_strategy)
 
 typedef int16 SiftCmpStrategy;
 #define SIFT_CMP_LT		BTLessStrategyNumber
 #define SIFT_CMP_GT		BTGreaterStrategyNumber
-
-#define sift_expand_rte(rte, rti, names, vars) \
-	expandRTE((rte), (rti), 0, -1, false, (names), (vars))
 
 #define sift_expand_rte_dropped(rte, rti, names, vars) \
 	expandRTE((rte), (rti), 0, -1, true, (names), (vars))
@@ -639,25 +622,8 @@ sift_collation_deterministic(Oid collid)
 	return loc == NULL || loc->deterministic;
 }
 
-/* ReplaceVarsFromTargetList takes the result relation (18) */
-#if PG_VERSION_NUM >= 180000
-#define sift_replace_vars_from_targetlist(n, varno, rte, tlist) \
-	ReplaceVarsFromTargetList(n, varno, 0, rte, tlist, 0, REPLACEVARS_REPORT_ERROR, 0, NULL)
-#else
-#define sift_replace_vars_from_targetlist(n, varno, rte, tlist) \
-	ReplaceVarsFromTargetList(n, varno, 0, rte, tlist, REPLACEVARS_REPORT_ERROR, 0, NULL)
-#endif
-
-/* A replace_rte_variables callback gets a const Var (19) */
-#if PG_VERSION_NUM >= 190000
-#define SIFT_CALLBACK_VAR	const Var
-#else
-#define SIFT_CALLBACK_VAR	Var
-#endif
-
 /* The result relations of a PlannedStmt are a set of relids (19), a list of range table indexes before */
 #if PG_VERSION_NUM >= 190000
-#define sift_clear_result_relations(ps)	((ps)->resultRelationRelids = NULL)
 #define sift_result_rel_count(ps)		bms_num_members((ps)->resultRelationRelids)
 #define sift_result_rel_collect(ps, rels, n) \
 	do { \
@@ -665,7 +631,6 @@ sift_collation_deterministic(Oid collid)
 			(rels)[(n)++] = rt_fetch(_rti, (ps)->rtable)->relid; \
 	} while (0)
 #else
-#define sift_clear_result_relations(ps)	((ps)->resultRelations = NIL)
 #define sift_result_rel_count(ps)		list_length((ps)->resultRelations)
 #define sift_result_rel_collect(ps, rels, n) \
 	do { \
@@ -679,13 +644,6 @@ sift_collation_deterministic(Oid collid)
 #define sift_read_parallel_messages()	ProcessParallelMessages()
 #else
 #define sift_read_parallel_messages()	HandleParallelMessages()
-#endif
-
-/* The semi join that keeps the rows of its inner side exists from 18; a case label, empty before */
-#if PG_VERSION_NUM >= 180000
-#define SIFT_CASE_JOIN_RIGHT_SEMI	case JOIN_RIGHT_SEMI:
-#else
-#define SIFT_CASE_JOIN_RIGHT_SEMI
 #endif
 
 /* The comparison a RowCompareExpr makes: a CompareType (18), a RowCompareType before */

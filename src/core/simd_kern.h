@@ -186,11 +186,4 @@ extern bool sift_colk_contains1(const uint8 *s, uint32 len, const uint8 *needle,
 /* Registers the rebind with the cpu module; _PG_init */
 extern void sift_col_kernels_init(void);
 
-/* Bit i of bits = b[i] != 0, i < n (a null flag array): the u8 range test [1, 255] */
-static inline void
-sift_colk_nonzero(const uint8 *b, uint32 n, uint64 *bits)
-{
-	sift_colk->range[SIFT_COLW_8](b, n, 1, 254, bits);
-}
-
 #endif							/* SIFT_COL_KERN_H */

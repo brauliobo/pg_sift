@@ -19,8 +19,7 @@ typedef enum SiftIoMode
 {
 	SIFT_IOS_FULL_SEQ,			/* the whole byte range of a part or section: sequential, a ring of its own when it is long */
 	SIFT_IOS_MAINT_SEQ,			/* a compaction or a vacuum reads it: the same, maintenance look-ahead and the vacuum ring */
-	SIFT_IOS_SELECTIVE,			/* the chunks of some columns: blocks that jump, so the stream prefetches each one */
-	SIFT_IOS_POINT_BATCH		/* a few blocks that a lookup needs: no ring, they stay in shared buffers */
+	SIFT_IOS_SELECTIVE			/* the chunks of some columns: blocks that jump, so the stream prefetches each one */
 } SiftIoMode;
 
 /* One block to read and what is copied out of it: slices [slice_first, slice_first + slice_count) of the caller's table */
@@ -127,7 +126,6 @@ extern void sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_
 extern void sift_ios_wide_note_stream(void);
 extern void sift_ios_wide_note_disk(uint64 bytes);
 extern const SiftWideIoStats *sift_ios_wide_stats(void);
-extern SiftWideIoStats *sift_ios_wide_stats_mut(void);
 extern void sift_ios_wide_stats_reset(void);
 
 #ifdef SIFT_TESTING

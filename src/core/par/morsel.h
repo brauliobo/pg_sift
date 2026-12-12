@@ -16,8 +16,7 @@
  *
  * A Top-N tournament over the granules (agg/topn/tourn.h) shares what it has learned in topn_theta (a SiftAtomicBound), alone on its own cache line pair: the encoded
  * bound of the K-th best row of the participant that is furthest along (0 = none yet). It only grows (a compare-and-swap that keeps the larger), and every
- * participant reads it before it takes a granule; once a granule cannot hold a row better than the bound, the rest of the list cannot either and
- * sift_morsel_stop ends it for all.
+ * participant reads it before it takes a granule and skips a granule that cannot hold a row better than the bound.
  *
  * The queue is in shared memory, allocated with sift_morsel_size() bytes aligned to a cache line, and has no pointer: it is valid at any address.
  *
@@ -79,8 +78,6 @@ extern bool sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel
 /* The bound shared by a Top-N tournament: 0 until a participant has K rows; sift_morsel_theta_raise keeps the larger of the stored and the given bits */
 extern uint64 sift_morsel_theta_load(SiftMorselQueue *q);
 extern void sift_morsel_theta_raise(SiftMorselQueue *q, uint64 bits);
-/* Ends the list for every participant: the claims that follow find nothing */
-extern void sift_morsel_stop(SiftMorselQueue *q);
 /* The run of the next claim of a list with `left` granules left (the guided size) */
 extern uint32 sift_morsel_run(uint32 left, uint32 n_participants);
 

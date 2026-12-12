@@ -255,15 +255,6 @@ sift_maint_heat_decay_due(SiftMaintShmem *m, TimestampTz now)
 		pg_atomic_write_u32(&m->heat[i], pg_atomic_read_u32(&m->heat[i]) >> Min(naps, 31));
 }
 
-void
-sift_maint_fg_note(SiftMaintShmem *m, bool write)
-{
-	SIFT_SHM_BACKEND_LOCAL uint32 ops;
-
-	if ((++ops & 63) == 0)
-		pg_atomic_fetch_add_u64(write ? &m->fg_write_ops : &m->fg_read_ops, 1);
-}
-
 bool
 sift_maint_idle(SiftMaintShmem *m)
 {

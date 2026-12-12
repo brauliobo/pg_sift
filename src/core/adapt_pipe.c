@@ -191,13 +191,6 @@ sift_apipe_order(const SiftAdaptivePipeline *p, uint16 *n)
 	return p->next;
 }
 
-void
-sift_apipe_set_disabled(SiftAdaptivePipeline *p, uint16 slot, bool disabled)
-{
-	p->ops[slot].disabled = disabled;
-	make_next(p);
-}
-
 bool
 sift_apipe_dense(const SiftAdaptivePipeline *p)
 {

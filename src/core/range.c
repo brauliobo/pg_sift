@@ -314,15 +314,6 @@ sift_range_contains(const SiftRange *r, const SiftBound *key)
 	return sift_bound_cmp(&r->lo, key) <= 0 && starts_below_end(key, r);
 }
 
-bool
-sift_range_meets_prefix(const SiftRange *r, const SiftBound *prefix)
-{
-	SiftRange	keys = {.lo = *prefix};
-
-	sift_bound_prefix_next(prefix, &keys.hi);
-	return sift_range_overlap(r, &keys);
-}
-
 /* The number of the n ascending lower bounds that are below the key (strictly), or at or below it with inclusive */
 static uint32_t
 count_below(const void *refs, SiftBoundAt at, uint32_t n, const SiftBound *key, bool inclusive)

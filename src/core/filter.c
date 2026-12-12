@@ -97,13 +97,6 @@ sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt)
 }
 
 void
-sift_filter_reset(SiftFilter *f)
-{
-	f->nsb = f->nrow = 0;
-	f->exact_pages = f->lossy_pages = f->tuples = 0;
-}
-
-void
 sift_filter_add_page(SiftFilter *f, BlockNumber blk, const uint64 *offmask)
 {
 	int			page = blk & (SIFT_SB_PAGES - 1);

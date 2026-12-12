@@ -22,7 +22,6 @@
 #include "core/host.h"
 
 #define SIFT_SBBF_BLOCK_BYTES	32
-#define SIFT_SBBF_WORD_ROWS		64
 #define SIFT_SBBF_BPK			10		/* bits for each distinct key: a false positive rate of about 1.2% */
 #define SIFT_SBBF_BPK_LEAN		8		/* the form for a filter that does not fit its budget at SIFT_SBBF_BPK: a fifth smaller, a false positive rate of about 2.4% */
 
@@ -87,7 +86,6 @@ extern bool sift_sbbf_probe(const void *blocks, uint32 nblocks, uint64 hash);
  * in the filter, the others clear; a clear bit is not read. Returns the number of bits left. At the active level, or at the given one.
  */
 extern uint16 sift_sbbf_probe_batch_at(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n);
-extern uint16 sift_sbbf_probe_batch(const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n);
 
 /* Some / every one of the hashes[0..nhashes) is in the filter (false / true for none) */
 extern bool sift_sbbf_probe_any_at(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 nhashes);

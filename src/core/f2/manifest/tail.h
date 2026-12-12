@@ -117,12 +117,6 @@ extern SiftPartTailView *sift_plan_hydrate_tails(Relation rel, const struct Sift
 extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
 extern void sift_plan_ensure_hydrated(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 
-/* In-place updates under the partition change lock on an existing PartTail page (bumps sift_part_append_counter). */
-extern void sift_part_tail_update_l0(Relation rel, uint64 part_id, BlockNumber tail_blk, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows);
-extern void sift_part_tail_update_pd(Relation rel, uint64 part_id, BlockNumber tail_blk, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs);
-extern void sift_part_tail_update_l0_pd(Relation rel, uint64 part_id, BlockNumber tail_blk, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
-										bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs);
-extern void sift_part_tail_update_col_delta(Relation rel, uint64 part_id, BlockNumber tail_blk, const SiftColDeltaAnchor *a);
 /* Updates PartTail in place under the partition lock when safe (tail exists, no parts/extents change, tail stays non-empty); else calls sift_manifest_commit. */
 extern void sift_part_tail_commit_heads(Relation rel, const struct SiftPartitionEntry *entry, const SiftPartTailView *tv, const struct SiftManifestEdit *edit);
 extern void sift_part_tail_apply_xlog_l0_pd(Page tail_page, uint32 part_id, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,

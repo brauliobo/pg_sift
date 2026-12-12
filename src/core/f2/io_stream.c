@@ -324,12 +324,6 @@ sift_ios_wide_stats(void)
 	return &wide_io_stats;
 }
 
-SiftWideIoStats *
-sift_ios_wide_stats_mut(void)
-{
-	return &wide_io_stats;
-}
-
 void
 sift_ios_wide_stats_reset(void)
 {

@@ -24,7 +24,6 @@
 #define SIFT_COMB_HOT_EPOCHS	4
 #define SIFT_COMB_HOT_STREAK	2
 
-#define SIFT_COMB_IDLE			0U
 #define SIFT_COMB_WAITING		1U
 #define SIFT_COMB_DONE			2U
 #define SIFT_COMB_RETRY			3U	/* the leader failed or exited before it applied the request: its writer parks it again */

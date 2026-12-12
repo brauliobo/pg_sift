@@ -137,14 +137,6 @@ sift_err_fill(SiftErr *err, SiftErrCode code, uint32 arg0, uint32 arg1, const ch
 	snprintf(err->msg, sizeof(err->msg), "%s", msg);
 }
 
-bool
-sift_errlatch_fail(SiftErrLatch *latch, SiftErr *err, SiftErrCode code, const char *msg)
-{
-	sift_err_fill(err, code, 0, 0, msg);
-	sift_errlatch_post(latch, err);
-	return false;
-}
-
 void
 sift_err_rethrow(Relation rel, const SiftErr *err)
 {

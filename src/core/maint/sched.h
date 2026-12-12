@@ -713,7 +713,6 @@ extern void sift_maint_heat_note(SiftMaintShmem *m, Oid rel);
 extern uint32 sift_maint_heat(SiftMaintShmem *m, Oid rel);
 /* The heat of every relation halves for each naptime gone since it last did, by the request that finds it due: nothing wakes to decay it */
 extern void sift_maint_heat_decay_due(SiftMaintShmem *m, TimestampTz now);
-extern void sift_maint_fg_note(SiftMaintShmem *m, bool write);
 
 /* A coherent copy of the table without the lock of the writers (a seqlock, the lock after SIFT_MAINT_SNAP_TRIES misses): the rows sorted by priority, the running ones first */
 #define SIFT_MAINT_SNAP_TRIES	8

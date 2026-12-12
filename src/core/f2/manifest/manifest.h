@@ -321,35 +321,6 @@ StaticAssertDecl(sizeof(SiftPartListDeltaHdr) == 32, "SiftPartListDeltaHdr must 
 StaticAssertDecl(offsetof(SiftPartDesc, ngranules) == SIFT_PARTDESC_LEGACY_SIZE, "legacy part descriptor prefix");
 StaticAssertDecl(sizeof(SiftPartDesc) == 312, "SiftPartDesc must be 312 bytes");
 
-static inline uint64
-sift_part_bloom_mix(uint64 x)
-{
-	x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
-	x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
-	return x ^ (x >> 31);
-}
-
-static inline void
-sift_part_bloom_add(uint64 bloom[4], int64 member)
-{
-	const uint64 h1 = sift_part_bloom_mix((uint64) member);
-	const uint64 h2 = sift_part_bloom_mix(h1 ^ UINT64_C(0x9e3779b97f4a7c15));
-
-	bloom[h1 & 3] |= (UINT64_C(1) << ((h1 >> 2) & 63)) | (UINT64_C(1) << ((h1 >> 8) & 63));
-	bloom[h2 & 3] |= (UINT64_C(1) << ((h2 >> 2) & 63)) | (UINT64_C(1) << ((h2 >> 8) & 63));
-}
-
-static inline bool
-sift_part_bloom_has(const uint64 bloom[4], int64 member)
-{
-	const uint64 h1 = sift_part_bloom_mix((uint64) member);
-	const uint64 h2 = sift_part_bloom_mix(h1 ^ UINT64_C(0x9e3779b97f4a7c15));
-	const uint64 m1 = (UINT64_C(1) << ((h1 >> 2) & 63)) | (UINT64_C(1) << ((h1 >> 8) & 63));
-	const uint64 m2 = (UINT64_C(1) << ((h2 >> 2) & 63)) | (UINT64_C(1) << ((h2 >> 8) & 63));
-
-	return ((bloom[h1 & 3] & m1) == m1) && ((bloom[h2 & 3] & m2) == m2);
-}
-
 /* No row of the part has an address in [lo, hi]: an address has an offset, so a part with tid_max 0 has no envelope and is never excluded */
 static inline bool
 sift_part_tid_excludes(const SiftPartDesc *d, uint64 lo, uint64 hi)

@@ -90,7 +90,6 @@ sift_pacer_fg_sample_begin(TimestampTz *t0)
 
 /* An operation of the foreground took usecs: feeds both averages and marks the foreground as seen now */
 extern void sift_pacer_record_foreground(int64 usecs);
-extern void sift_pacer_record_foreground_db(Oid db, int64 usecs);
 
 /* A step of a worker could not take a lock that the foreground holds and gave way */
 extern void sift_pacer_note_lock_yield(Oid rel);

@@ -435,12 +435,6 @@ feed_foreground(Oid db, int64 usecs, TimestampTz now)
 }
 
 void
-sift_pacer_record_foreground_db(Oid db, int64 usecs)
-{
-	feed_foreground(db, usecs, GetCurrentTimestamp());
-}
-
-void
 sift_pacer_record_foreground(int64 usecs)
 {
 	feed_foreground(MyDatabaseId, usecs, GetCurrentTimestamp());

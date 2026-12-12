@@ -18,7 +18,6 @@
 #define SIFT_HORIZON_SAMPLE_SECS	15
 #define SIFT_STANDBY_SAFE_LAG_SECS	60
 #define SIFT_F2_PACE_UNIT_PAGES		16	/* the pages of one sleep of the pacer (128 kB) */
-#define SIFT_F2_PACE_WINDOW_SECS	10	/* the WAL rate is kept over windows of this length: an idle worker has no credit to spend in a burst */
 
 typedef struct SiftHorizonSample
 {

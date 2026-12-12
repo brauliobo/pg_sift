@@ -92,12 +92,6 @@ extern const char *sift_tier_page_check(const Page page, uint64 gen);
 /* The ref of the part of generation part_gen in refs (ascending part_gen), or NULL */
 extern const SiftTierPartRef *sift_tier_refs_find(const SiftTierPartRef *refs, int n, uint64 part_gen);
 
-/*
- * The refs of a directory with the edit applied: the refs of set replace the ref of their part_gen or are added, the refs of drop_gens are removed. dst has room for n + nset refs; returns the count.
- * A ref with the same part_gen twice in set, or a part_gen in drop_gens that the directory does not hold, is -1 (the caller raises).
- */
-extern int	sift_tier_refs_apply(SiftTierPartRef *dst, const SiftTierPartRef *refs, int n, const SiftTierPartRef *set, int nset, const uint64 *drop_gens, int ndrop);
-
 /* The refs in ascending part_gen without duplicates, every flag known and every byte_len and header_len set: NULL, else the first fault */
 extern const char *sift_tier_refs_check(const SiftTierPartRef *refs, int n);
 

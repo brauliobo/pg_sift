@@ -36,9 +36,6 @@ extern void sift_explain_begin(SiftExplainLine *ln, ExplainState *es, const char
 /* A counter: field prop (with unit, if any) in the structured formats, "v unit words" in text */
 extern void sift_explain_int(SiftExplainLine *ln, const char *prop, const char *unit, const char *words, int64 v, int flags);
 
-/* A time in milliseconds, three decimals */
-extern void sift_explain_ms(SiftExplainLine *ln, const char *prop, const char *words, double ms, int flags);
-
 /* A percentage with one decimal */
 extern void sift_explain_pct(SiftExplainLine *ln, const char *prop, const char *words, double pct, int flags);
 

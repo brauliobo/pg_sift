@@ -141,13 +141,6 @@ sift_morsel_theta_raise(SiftMorselQueue *q, uint64 bits)
 	sift_bound_raise(&q->topn_theta, bits);
 }
 
-void
-sift_morsel_stop(SiftMorselQueue *q)
-{
-	for (uint32 l = 0; l < q->n_lanes; l++)
-		pg_atomic_write_u32(&q->lanes[l].cursor, q->lanes[l].end);
-}
-
 /* ---- the driver ---- */
 
 SiftParArenas *

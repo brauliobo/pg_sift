@@ -88,7 +88,6 @@ extern void sift_apipe_record(SiftAdaptivePipeline * p, uint16 slot, uint32 rows
 extern void sift_apipe_granule_done(SiftAdaptivePipeline * p, bool survived);
 /* The conjuncts to run on the next granule, in order: n of them */
 extern const uint16 *sift_apipe_order(const SiftAdaptivePipeline * p, uint16 *n);
-extern void sift_apipe_set_disabled(SiftAdaptivePipeline * p, uint16 slot, bool disabled);
 /* The scan reads whole chunks (dense) rather than the rows the filters leave (selective) while most granules keep rows */
 extern bool sift_apipe_dense(const SiftAdaptivePipeline * p);
 

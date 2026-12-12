@@ -26,7 +26,6 @@
 #include "core/popcount.h"
 
 #define SIFT_RESTRICT		restrict
-#define SIFT_FMV_HIDDEN		__attribute__((visibility("hidden")))
 #define SIFT_FMV_NOINLINE	__attribute__((noinline))
 
 #if defined(__has_feature)

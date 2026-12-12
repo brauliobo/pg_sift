@@ -599,31 +599,6 @@ update_in_place(Relation rel, uint64 part_id, BlockNumber tail_blk,
 }
 
 void
-sift_part_tail_update_l0(Relation rel, uint64 part_id, BlockNumber tail_blk, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows)
-{
-	update_in_place(rel, part_id, tail_blk, true, l0_head, l0_pages, l0_rows, false, InvalidBlockNumber, 0, 0, false, NULL);
-}
-
-void
-sift_part_tail_update_pd(Relation rel, uint64 part_id, BlockNumber tail_blk, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs)
-{
-	update_in_place(rel, part_id, tail_blk, false, InvalidBlockNumber, 0, 0, true, pd_head, pd_pages, pd_recs, false, NULL);
-}
-
-void
-sift_part_tail_update_l0_pd(Relation rel, uint64 part_id, BlockNumber tail_blk, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
-							bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs)
-{
-	update_in_place(rel, part_id, tail_blk, set_l0, l0_head, l0_pages, l0_rows, set_pd, pd_head, pd_pages, pd_recs, false, NULL);
-}
-
-void
-sift_part_tail_update_col_delta(Relation rel, uint64 part_id, BlockNumber tail_blk, const SiftColDeltaAnchor *a)
-{
-	update_in_place(rel, part_id, tail_blk, false, InvalidBlockNumber, 0, 0, false, InvalidBlockNumber, 0, 0, true, a);
-}
-
-void
 sift_part_tail_commit_heads(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftManifestEdit *edit)
 {
 	if (sift_partentry_is_tail_backed(entry) && tv->tail_blk != InvalidBlockNumber &&

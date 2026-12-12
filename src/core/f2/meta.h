@@ -27,7 +27,7 @@ typedef enum SiftAmKind
 	SIFT_AM_BM25 = 1,
 	SIFT_AM_COL = 2,
 	SIFT_AM_TABLE = 3,
-	SIFT_AM_VSTORE = 4,
+	/* 4 is retired and never written */
 	SIFT_AM_PROJ = 5,
 	SIFT_AM_PREAGG = 6,
 	SIFT_AM_SCOPE = 7
@@ -160,12 +160,6 @@ static inline bool
 sift_meta_is_f21(const SiftMetaCommon *hdr)
 {
 	return hdr->format_major == SIFT_FORMAT2_MAJOR && hdr->format_minor >= SIFT_F2_FMT_2_1;
-}
-
-static inline bool
-sift_meta_has_f21_cap(const SiftMetaCommon *hdr, uint64 cap)
-{
-	return sift_meta_is_f21(hdr) && (hdr->compat_flags & cap) != 0;
 }
 
 #define SIFT_META_CRC_FROM		offsetof(SiftMetaCommon, compat_flags)

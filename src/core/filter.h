@@ -46,7 +46,6 @@ extern SiftFilter *sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContex
  * and add the pages of the next range. Lossy pages and the byte budget of sift_filter_build do not apply.
  */
 extern SiftFilter *sift_filter_create(MemoryContext mcxt);
-extern void sift_filter_reset(SiftFilter *f);
 extern void sift_filter_add_page(SiftFilter *f, BlockNumber blk, const uint64 *offmask);
 
 static inline bool

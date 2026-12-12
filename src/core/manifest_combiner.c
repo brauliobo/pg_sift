@@ -9,12 +9,6 @@ typedef struct McAdapter
 	void	   *ctx;
 } McAdapter;
 
-Size
-sift_mc_shmem_size(void)
-{
-	return sizeof(SiftManifestCommitCombiner);
-}
-
 void
 sift_mc_init(SiftManifestCommitCombiner *mc, int tranche_id)
 {

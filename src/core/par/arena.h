@@ -107,8 +107,7 @@ typedef enum SiftErrCode
 	SIFT_ERR_LIMIT,				/* 54000 */
 	SIFT_ERR_ARENA_FULL,		/* arg0: bytes asked, arg1: bytes left; the leader runs the work on the backend path */
 	SIFT_ERR_SERIAL,			/* what the worker holds is not for a worker (a value it does not fold): nothing of it is done, and the leader runs it on the backend path */
-	SIFT_ERR_WORK_MEM,			/* the leader spills */
-	SIFT_ERR_CANCEL				/* the leader checks for interrupts */
+	SIFT_ERR_WORK_MEM			/* the leader spills */
 } SiftErrCode;
 
 typedef struct SiftErr
@@ -236,8 +235,6 @@ extern bool sift_errlatch_peek(const SiftErrLatch *latch);
 extern bool sift_errlatch_get(const SiftErrLatch *latch, SiftErr *err);
 
 extern void sift_err_fill(SiftErr *err, SiftErrCode code, uint32 arg0, uint32 arg1, const char *msg);
-/* err is filled and posted; false, so that the failing call returns it */
-extern bool sift_errlatch_fail(SiftErrLatch *latch, SiftErr *err, SiftErrCode code, const char *msg);
 
 /* On the backend: raises the error of a worker as the decoder raises it there (rel: the index, NULL for the one of the context scope, core/errctx.h) */
 extern void sift_err_rethrow(Relation rel, const SiftErr *err) __attribute__((noreturn));

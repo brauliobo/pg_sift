@@ -11,8 +11,6 @@
 #include "port/atomics.h"
 
 #define SIFT_UNIT_QUEUE_BYTES		256
-#define SIFT_UNIT_QUEUE_SHARE		8	/* a claim is 1/8 of the units left ... */
-#define SIFT_UNIT_QUEUE_MAX_CLAIM	16	/* ... and at most this many */
 
 typedef struct SiftUnitQueue
 {
@@ -23,11 +21,5 @@ typedef struct SiftUnitQueue
 } SiftUnitQueue;
 
 StaticAssertDecl(sizeof(SiftUnitQueue) == SIFT_UNIT_QUEUE_BYTES, "SiftUnitQueue must be 256 bytes");
-
-extern void sift_unit_queue_init(SiftUnitQueue *q, uint64 nunits);
-extern void sift_unit_queue_reset(SiftUnitQueue *q);
-
-/* The next run of units [*first, *first + *count) for the caller; false when none is left */
-extern bool sift_unit_queue_next(SiftUnitQueue *q, uint64 *first, uint32 *count);
 
 #endif							/* SIFT_UNIT_QUEUE_H */
