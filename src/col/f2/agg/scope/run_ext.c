@@ -25,6 +25,7 @@
 
 #include "agg/agg.h"
 #include "col/f2/agg/scope/topn_ext.h"
+#include "col/f2/cube/leaf_f8.h"
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
 #include "core/hash.h"
@@ -510,7 +511,10 @@ ext_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExe
 			}
 			b->aggs[j].cnt += m->nn;
 			if ((shape.float_meas >> a->arg.attno) & 1)
-				b->aggs[j].sum_f += m->sum_f;
+			{
+				if (!sift_scube_f8_add(&b->aggs[j].sum_f, m->sum_f))
+					return (void) (*inexact = true);
+			}
 			else
 				b->aggs[j].sum += m->sum;
 		}

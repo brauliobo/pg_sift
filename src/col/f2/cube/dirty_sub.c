@@ -472,7 +472,7 @@ merge_leaf_bounds(SiftScopeCubeAcc *dst, const SiftScopeLeafAgg *src, uint64 src
 	for (uint32 m = 0; m < dst->shape.nmeas; m++)
 	{
 		if ((loss->float_leaves >> m) & 1)
-			dst->leaf[m].sum_f += src[m].sum_f;
+			sift_scube_leaf_add_f(&dst->leaf[m], src[m].sum_f);
 		if (((loss->leaves >> m) & 1) && src_rows > src[m].nnull)
 		{
 			bool		have = (*seen >> m) & 1;
@@ -551,7 +551,10 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 				for (uint32 m = 0; m < mc->shape.nmeas; m++)
 				{
 					if ((loss_mo->float_leaves >> m) & 1)
+					{
 						mc->leaf[m].sum_f = rep.leaf[m].sum_f;
+						mc->leaf[m].zflags |= rep.leaf[m].zflags & SIFT_SLA_SKIP;
+					}
 					if ((seen >> m) & 1)
 					{
 						mc->leaf[m].min = rep.leaf[m].min;

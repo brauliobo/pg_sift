@@ -11,6 +11,7 @@
 
 #include "core/cmp.h"
 #include "col/f2/cube/meta.h"
+#include "col/f2/cube/leaf_f8.h"
 
 static inline int
 sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 m, int64 v)
@@ -95,7 +96,7 @@ sift_scube_leaves_merge(const SiftScopeShape *s, SiftScopeLeafAgg *dst, uint64 d
 			l->max = o->max;
 		l->nnull += o->nnull;
 		l->sum += o->sum;
-		l->sum_f += o->sum_f;
+		sift_scube_leaf_add_f(l, o->sum_f);
 		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
 		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
 			l->zflags |= SIFT_SLA_SUMSQ_OVF;

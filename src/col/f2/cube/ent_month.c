@@ -10,6 +10,7 @@
 
 #include "col/compress.h"
 #include "col/f2/cube/ent_month_int.h"
+#include "col/f2/cube/leaf_f8.h"
 #include "core/cmp.h"
 #include "core/errctx.h"
 #include "core/hash.h"
@@ -227,7 +228,7 @@ em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint3
 			const bool	first = h->row_count == el[m].nnull;
 
 			if ((sh->float_meas >> m) & 1)
-				el[m].sum_f += em_bits_double(v);
+				h->skip_mask |= (uint32) !sift_scube_f8_add(&el[m].sum_f, em_bits_double(v)) << m;
 			else
 				el[m].sum += v;
 			if (first || sift_scope_meas_less(sh, m, v, el[m].min))
@@ -288,7 +289,7 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 			el[m].max = o->max;
 		el[m].nnull += o->nnull;
 		if ((sh->float_meas >> m) & 1)
-			el[m].sum_f += o->sum_f;
+			h->skip_mask |= (uint32) !sift_scube_f8_add(&el[m].sum_f, o->sum_f) << m;
 		else
 			el[m].sum += o->sum;
 		if (a->bin_slot[m] >= 0)

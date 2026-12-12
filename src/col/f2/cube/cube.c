@@ -428,7 +428,7 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 			bool		first = a->row_count == l->nnull;
 
 			if (is_float(a, m))
-				l->sum_f += bits_double(v);
+				sift_scube_leaf_add_f(l, bits_double(v));
 			else
 			{
 				SiftCI128	sq = (SiftCI128) v * v;

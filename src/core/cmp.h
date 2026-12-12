@@ -75,6 +75,16 @@ sift_f8_quiet(double nan)
 	return nan;
 }
 
+/* A NaN without the quiet bit */
+static inline bool
+sift_f8_signaling(double x)
+{
+	uint64_t	bits;
+
+	memcpy(&bits, &x, sizeof(bits));
+	return isnan(x) && !(bits & UINT64_C(0x0008000000000000));
+}
+
 /* The NaN the CPU makes of +Infinity + -Infinity, as float8pl gives for a sum of both */
 static inline double
 sift_f8_inf_nan(void)

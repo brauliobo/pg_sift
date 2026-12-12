@@ -245,7 +245,7 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 			bool		first = de->row_count == l->nnull;
 
 			if ((t->shape.float_meas >> m) & 1)
-				l->sum_f += day_bits_double(v);
+				sift_scube_leaf_add_f(l, day_bits_double(v));
 			else
 			{
 				SiftCI128	sq = (SiftCI128) v * v;

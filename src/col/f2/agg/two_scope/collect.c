@@ -13,6 +13,7 @@
 #include "col/f2/agg/scope/int.h"
 #include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/agg/two_scope/int.h"
+#include "col/f2/cube/leaf_f8.h"
 #include "col/f2/cube/span.h"
 #include "col/f2/scope/dims_int.h"
 #include "core/cmp.h"
@@ -410,7 +411,8 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			ht[h] = (*nout_io) - first_idx;
 		}
 		g->cnt += rv.gm[lm->avg_slot].nn;
-		g->avg_leaf.sum_f += rv.gm[lm->avg_slot].sum_f;
+		if (!sift_scube_f8_add(&g->avg_leaf.sum_f, rv.gm[lm->avg_slot].sum_f))
+			return false;
 		if ((tp->list_need_mask >> lm->cnt_slot) & 1)
 			g->cnt_leaf.sum += rv.gm[lm->cnt_slot].sum;
 		for (int e = 0; e < lm->nenums; e++)

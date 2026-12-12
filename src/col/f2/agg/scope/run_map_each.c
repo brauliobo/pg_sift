@@ -21,6 +21,7 @@
 
 #include "agg/agg.h"
 #include "col/f2/agg/scope/topn_ext.h"
+#include "col/f2/cube/leaf_f8.h"
 #include "col/f2/cube/span.h"
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
@@ -217,7 +218,7 @@ merge_slot_leaf(SiftScopeLeafAgg *dst, uint64 *total_nn, const SiftScopeCubeAcc 
 	*total_nn += nn;
 	merge_minmax(&dst->min, &dst->max, src->min, src->max, (dst->zflags & SIFT_SLA_FLOAT) != 0, false);
 	if (dst->zflags & SIFT_SLA_FLOAT)
-		dst->sum_f += src->sum_f;
+		sift_scube_leaf_add_f(dst, src->sum_f);
 	else
 		dst->sum += src->sum;
 	if ((dst->zflags & SIFT_SLA_BINS) && (src->zflags & SIFT_SLA_BINS))
@@ -424,6 +425,8 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 		}
 		if (!have_rows)
 			continue;
+		if (syn.leaf[0].zflags & SIFT_SLA_SKIP)
+			return (void) (*inexact = true);
 		if (ngroups != sp->nmap_active)
 		{
 			syn.shape = c->shape;
@@ -610,7 +613,10 @@ map_dim_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDi
 		}
 		b->aggs[j].cnt += m->nn;
 		if ((shape.float_meas >> use_att) & 1)
-			b->aggs[j].sum_f += m->sum_f;
+		{
+			if (!sift_scube_f8_add(&b->aggs[j].sum_f, m->sum_f))
+				return (void) (*inexact = true);
+		}
 		else
 			b->aggs[j].sum += m->sum;
 	}

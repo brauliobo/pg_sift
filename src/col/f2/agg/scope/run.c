@@ -85,7 +85,7 @@ typedef struct ScopeState
 	int64		nkeys;			/* the keys the run had (-1: not run) */
 	const char *fallback;		/* why the run took the join (NULL: it read the summary) */
 	SiftAggSpec *scan_spec;				/* the newest rows of a key (spec->topk): the columns of the rows */
-	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits, or a bucket has no label: the join answers */
+	bool		inexact;		/* a minimum or maximum cannot be kept after the pair edits, a measure holds NaNs of distinct bits, or a bucket has no label: the join answers */
 	SiftScopeServeMode mode;	/* how the summary served the read */
 	SiftF2Scope *sc;			/* active summary during read_summary for dim_run */
 	SiftScopeDimExec dx;		/* prepared dim join keys & dict codes */
@@ -859,7 +859,7 @@ scope_run(ScopeState *st, EState *estate)
 			MemoryContextReset(period_cx);
 	}
 	if (!st->from_summary && st->fallback == NULL)
-		st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
+		st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits, or a sum meets NaNs of distinct bits" : "the summary is not exact for the snapshot";
 	(void) sift_mem_used(&st->mt);
 	MemoryContextSwitchTo(old);
 	if (period_cx != st->rcx)

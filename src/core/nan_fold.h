@@ -35,15 +35,6 @@ sift_nan_op(bool avg, bool float4)
 	return (SiftNanOp) (2 * avg + float4);
 }
 
-static inline bool
-sift_f8_signaling(double x)
-{
-	uint64		bits;
-
-	memcpy(&bits, &x, sizeof(bits));
-	return isnan(x) && !(bits & UINT64CONST(0x0008000000000000));
-}
-
 /* prev + next by op when either is a NaN: that NaN, of two the one the server's op keeps, quiet */
 static inline double
 sift_nan_fold(SiftNanOp op, double prev, double next)

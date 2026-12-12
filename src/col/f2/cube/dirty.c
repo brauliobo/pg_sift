@@ -167,7 +167,7 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 			*seen |= UINT32_C(1) << m;
 		}
 		if ((loss->float_leaves >> m & 1) && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
-			leaf->sum_f += src->leaf[m].sum_f;
+			sift_scube_leaf_add_f(leaf, src->leaf[m].sum_f);
 	}
 	for (uint32 d = 0; (loss->groups | loss->float_groups) != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
 	{
@@ -216,7 +216,10 @@ sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const S
 	for (uint32 m = 0; m < all->shape.nmeas; m++)
 	{
 		if (loss->float_leaves >> m & 1)
+		{
 			all->leaf[m].sum_f = repair->leaf[m].sum_f;
+			all->leaf[m].zflags |= repair->leaf[m].zflags & SIFT_SLA_SKIP;
+		}
 		if (seen >> m & 1)
 		{
 			all->leaf[m].min = repair->leaf[m].min;

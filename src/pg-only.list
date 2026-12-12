@@ -683,6 +683,7 @@ col/f2/cube/int.h
 col/f2/cube/join.c
 col/f2/cube/join_coal.c
 col/f2/cube/l1_meas.h
+col/f2/cube/leaf_f8.h
 col/f2/cube/list_meas.c
 col/f2/cube/list_meas.h
 col/f2/cube/map_meas.c
