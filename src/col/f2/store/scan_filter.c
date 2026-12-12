@@ -21,10 +21,8 @@ typedef struct StoreGranFilter
 } StoreGranFilter;
 
 void
-sift_store_partition_dirty(const SiftStoreScan *s, int i, bool dirty[SIFT_MANIFEST_TIME_COLS])
+sift_store_partition_dirty(const SiftPartTailView *tv, bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
-	const SiftPartTailView *tv = &s->view->tails[i];
-
 	if (!tv->has_col_delta)
 		return;
 	dirty[0] = (tv->col_delta.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
@@ -32,9 +30,9 @@ sift_store_partition_dirty(const SiftStoreScan *s, int i, bool dirty[SIFT_MANIFE
 }
 
 bool
-sift_store_partition_in_window(const SiftStoreScan *s, int i, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS])
+sift_store_partition_in_window(const SiftStoreScan *s, const SiftPartTailView *tv, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
-	BlockNumber l0_head = s->view->tails[i].l0_head;
+	BlockNumber l0_head = tv->l0_head;
 
 	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
 	{

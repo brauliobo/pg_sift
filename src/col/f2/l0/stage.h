@@ -193,6 +193,7 @@ extern bool sift_stage_find_insert(Relation rel, uint64 tid, TransactionId *xmin
 extern bool sift_stage_cancel_tid(SiftTxnStage *st, uint64 tid);
 
 /* The addresses the snapshot sees deleted by what the transaction staged for the relation, ascending (NULL: none) */
+extern void sift_stage_stream_dead(Relation rel, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg);
 extern uint64 *sift_stage_dead(Relation rel, Snapshot snap, int *n);
 
 /* The records the host staged (column deltas) are written, when there are any: a read of the relation starting again sees them in place */

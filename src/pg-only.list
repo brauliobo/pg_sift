@@ -510,6 +510,7 @@ col/f2/agg/scan.h
 col/f2/agg/scan_arms.c
 col/f2/agg/scan_fill.c
 col/f2/agg/scan_int.h
+col/f2/agg/scan_plan.c
 col/f2/agg/scan_table.c
 col/f2/agg/scope/dim_ext.c
 col/f2/agg/scope/dim_set.c
@@ -843,6 +844,7 @@ col/f2/part/wide_write.c
 col/f2/pending.c
 col/f2/pin_win.c
 col/f2/pin_win.h
+col/f2/plan_stream.h
 col/f2/point_dir.c
 col/f2/point_dir.h
 col/f2/point_dir_test.c
@@ -1049,6 +1051,7 @@ col/f2/store/scan.c
 col/f2/store/scan.h
 col/f2/store/scan_filter.c
 col/f2/store/scan_int.h
+col/f2/store/scan_plan.c
 col/f2/store/scan_views.c
 col/f2/store/schema.c
 col/f2/store/schema.h

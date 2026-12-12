@@ -37,6 +37,7 @@ extern void scan_span(Relation rel, F2Scan *s, const SiftColSchema *schema, Sift
 extern void scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px, Snapshot snap);
 extern void compile_preds(F2Scan *s, const SiftColSchema *schema);
 /* The units of the plan the key ranges, the time window and the parts to skip leave; want_px: each carries the pending deletes of its partition and staged those of the transaction */
+extern bool sift_f2_part_wanted(F2Scan *s, const SiftPartTailView *tv, const SiftPartDesc *d);
 extern void walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg);
 
 #endif

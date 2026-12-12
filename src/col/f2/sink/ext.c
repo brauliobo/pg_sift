@@ -142,12 +142,12 @@ sift_f2_pull_begin(Relation rel, Snapshot snap, const SiftF2PullSpec *spec)
 }
 
 SiftF2Pull *
-sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *spec, const uint64 *staged_dead, uint32 nstaged)
+sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *spec, const struct SiftPendDelIndex *staged)
 {
 	SiftF2Pull *p = pull_new(index, snap, spec);
 	MemoryContext old = MemoryContextSwitchTo(p->cx);
 	index_leaves(p);
-	p->staged_px = sift_f2_staged_index(staged_dead, (int) nstaged);
+	p->staged_px = staged;
 	p->plan = &no_partitions;
 	MemoryContextSwitchTo(old);
 	return pull_vectors(p);

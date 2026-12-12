@@ -5,6 +5,9 @@
  */
 #include "col/f2/agg/unnest/int.h"
 
+#include "col/f2/plan_stream.h"
+#include "col/f2/del/pend.h"
+#include "col/f2/f2.h"
 #include "col/f2/sink/sink.h"
 #include "core/compat.h"
 #include "col/f2/scope/route.h"
@@ -57,14 +60,40 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 }
 
 /* every unit of the index the router of a scope route leaves: the predicates of the statement are the pull's, which rules out the granules of a unit it reads */
-static void
-par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftParPlan *out)
+static IndexScanDesc
+unnest_scan(UnPar *p, const struct SiftScopeRouter *router)
 {
-	UnPar	   *p = (UnPar *) scan;
 	IndexScanDesc is = sift_index_beginscan(p->heap, p->index, p->u.snap, 0);
 
 	index_rescan(is, NULL, 0, NULL, 0);
 	sift_f2_scan_set_scope_router(is, router);
+	return is;
+}
+
+static void
+par_plan_stream(struct SiftAggScan *scan, const struct SiftScopeRouter *router, Size bytes, SiftPlanEmit emit, void *arg)
+{
+	IndexScanDesc is = unnest_scan((UnPar *) scan, router);
+
+	sift_f2_par_plan_stream(is, bytes, emit, arg);
+	index_endscan(is);
+}
+
+static void
+par_morsel_stream(struct SiftAggScan *scan, bool (*lookup) (void *, uint64), void *arg)
+{
+	UnPar *p = (UnPar *) scan;
+	MemoryContext old = MemoryContextSwitchTo(p->cx);
+
+	p->u.pull = sift_f2_pull_begin_units(p->index, p->u.snap, &p->u.ps, sift_pdel_lookup(lookup, arg));
+	MemoryContextSwitchTo(old);
+}
+
+static void
+par_plan(struct SiftAggScan *scan, const struct SiftScopeRouter *router, SiftParPlan *out)
+{
+	IndexScanDesc is = unnest_scan((UnPar *) scan, router);
+
 	sift_f2_par_plan_build(is, out);
 	index_endscan(is);
 }
@@ -75,7 +104,7 @@ par_morsel_begin(struct SiftAggScan *scan, const uint64 *staged_dead, uint32 nst
 	UnPar	   *p = (UnPar *) scan;
 	MemoryContext old = MemoryContextSwitchTo(p->cx);
 
-	p->u.pull = sift_f2_pull_begin_units(p->index, p->u.snap, &p->u.ps, staged_dead, nstaged);
+	p->u.pull = sift_f2_pull_begin_units(p->index, p->u.snap, &p->u.ps, sift_f2_staged_index(staged_dead, nstaged));
 	MemoryContextSwitchTo(old);
 }
 
@@ -108,6 +137,8 @@ par_end(struct SiftAggScan *scan)
 
 const SiftStoreParOps sift_f2_unnest_par_ops = {
 	.begin = par_begin,
+	.plan_stream = par_plan_stream,
+	.morsel_begin_stream = par_morsel_stream,
 	.plan = par_plan,
 	.morsel_begin = par_morsel_begin,
 	.morsel = par_morsel,

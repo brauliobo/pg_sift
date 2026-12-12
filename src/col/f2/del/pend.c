@@ -154,7 +154,8 @@ sift_pdel_idx_free(SiftPendDelIndex *px)
 {
 	if (px == NULL)
 		return;
-	pfree(px->htab);
+	if (px->htab != NULL)
+		pfree(px->htab);
 	pfree(px);
 }
 

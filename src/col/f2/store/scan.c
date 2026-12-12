@@ -14,12 +14,12 @@
 
 #include "access/htup_details.h"
 #include "lib/ilist.h"
-#include "lib/stringinfo.h"
 #include "pgstat.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/f2/plan_stream.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/f2/gbuf/gbuf.h"
@@ -174,10 +174,9 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 static bool
 tid_excludes(const SiftStoreScan *s, bool has_col_delta, uint64 tid_min, uint64 tid_max) { return s->o->tid_range && sift_f2_tid_range_excludes(s->o->tid_lo, s->o->tid_hi, has_col_delta, tid_min, tid_max); }
 
-static bool
-part_wanted(const SiftStoreScan *s, int part_idx, const SiftPartDesc *d, const bool dirty[SIFT_MANIFEST_TIME_COLS])
+bool
+sift_store_part_wanted(const SiftStoreScan *s, bool has_cd, const SiftPartDesc *d, const bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
-	const bool	has_cd = s->view->tails != NULL ? s->view->tails[part_idx].has_col_delta : sift_part_has_col_delta(s->o->rel, &s->view->partitions[part_idx]);
 	if (sift_store_gen_skipped(s->o->skip_gens, s->o->nskip_gens, d->part_gen) || !sift_f2_part_overlaps(d, &s->ks) || tid_excludes(s, has_cd, d->tid_min, d->tid_max))
 		return false;
 	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
@@ -602,12 +601,12 @@ run_add_partition(SiftStoreScan *s, int i)
 	bool		dirty[SIFT_MANIFEST_TIME_COLS] = {false};
 	SiftPendDelIndex *px;
 
-	sift_store_partition_dirty(s, i, dirty);
-	if (!sift_store_partition_in_window(s, i, e, dirty)) return;
+	sift_store_partition_dirty(&s->view->tails[i], dirty);
+	if (!sift_store_partition_in_window(s, &s->view->tails[i], e, dirty)) return;
 	px = s->vis == &table_vis ? table_pending(s, e->part_id, s->view->tails[i].pd_head) : index_pending(s, e->part_id, s->view->tails[i].pd_head);
 	s->pxs = lappend(s->pxs, px);
 	for (int j = 0; j < list->nparts; j++)
-		if (part_wanted(s, i, &list->parts[j], dirty))
+		if (sift_store_part_wanted(s, s->view->tails[i].has_col_delta, &list->parts[j], dirty))
 			s->run = lappend(s->run, part_new(s, e, &list->parts[j], px));
 }
 
@@ -822,78 +821,14 @@ typedef struct MorselPart
 	bool		have_px;
 } MorselPart;
 
-typedef struct UnitList
-{
-	SiftParPlan *out;
-	uint32		cap;
-} UnitList;
-
-static void
-add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPartTailView *tv, uint32 cd_view_off)
-{
-	SiftParPartRef ref = {.desc = *d,.cd_view_off = cd_view_off};
-	SiftF2Spans spans;
-	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_pin_open(s->o->rel, s->store, d, (uint32) e->part_id));
-	int			nspans = sift_f2_granule_spans(s->o->rel, pin->part, &s->f, &s->ks, &s->plan, &spans, CurrentMemoryContext);
-
-	sift_par_part_ref_set_entry(&ref, e, tv, s->view->manifest_version);
-	sift_f2_pin_unhold(pin);
-	if (u->out->nrefs + nspans > u->cap)
-		u->out->refs = repalloc(u->out->refs, (u->cap = Max(2 * u->cap, u->out->nrefs + nspans)) * sizeof(SiftParPartRef));
-	for (int i = 0; i < nspans; i++)
-	{
-		ref.g_base = spans.items[i][0];
-		ref.hdr.ngranules = spans.items[i][1] - spans.items[i][0];
-		((SiftParPartRef *) u->out->refs)[u->out->nrefs++] = ref;
-	}
-	sift_f2_spans_release(&spans);
-}
-
 void
-sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
+sift_f2_store_morsel_stream(SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg)
 {
-	UnitList	u = {.out = out,.cap = 16};
-	StringInfoData shared;
-	int			nstaged;
-	uint64	   *staged;
-	uint64		count;
+	MemoryContext old = MemoryContextSwitchTo(s->cx);
 
-	*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(u.cap * sizeof(SiftParPartRef))};
-	if (s->view == NULL)
-		s->view = s->o->plan != NULL ? s->o->plan : sift_f2_parallel_view(s->o->rel, s->store, s->cx);
-	sift_plan_ensure_hydrated(s->o->rel, &s->view, s->cx);
-	sift_col_delta_scan_set_view(s->delta, s->view);
-	staged = sift_stage_dead(s->o->rel, s->o->snap, &nstaged);
-	count = nstaged;
-	initStringInfo(&shared);
-	appendBinaryStringInfo(&shared, (const char *) &count, sizeof(count));
-	if (nstaged > 0)
-		appendBinaryStringInfo(&shared, (const char *) staged, nstaged * sizeof(*staged));
-	if (staged != NULL)
-		pfree(staged);
-	for (int i = 0; s->possible && i < s->view->npartitions; i++)
-	{
-		const SiftPartitionEntry *e = &s->view->partitions[i];
-		const SiftPartTailView *tv = &s->view->tails[i];
-		bool		dirty[SIFT_MANIFEST_TIME_COLS] = {false};
-		uint32		cd_view_off = 0;
-
-		sift_store_partition_dirty(s, i, dirty);
-		if (!sift_store_partition_in_window(s, i, e, dirty))
-			continue;
-		for (int j = 0; j < s->view->partlists[i].nparts; j++)
-			if (part_wanted(s, i, &s->view->partlists[i].parts[j], dirty))
-			{
-				if (cd_view_off == 0 && tv->ncd_entries > 0)
-				{
-					cd_view_off = shared.len;
-					appendBinaryStringInfo(&shared, (const char *) tv->cd_entries, tv->ncd_entries * sizeof(*tv->cd_entries));
-				}
-				add_part_units(s, &u, e, &s->view->partlists[i].parts[j], tv, cd_view_off);
-			}
-	}
-	out->staged_dead = (uint64 *) shared.data;
-	out->nstaged = shared.len / sizeof(uint64);
+	s->staged_px = sift_pdel_lookup(lookup, arg);
+	s->morsel = palloc0(sizeof(MorselPart));
+	MemoryContextSwitchTo(old);
 }
 
 void

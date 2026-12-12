@@ -153,7 +153,8 @@ extern const SiftF2ExtBatch *sift_f2_pull_next(SiftF2Pull *p);
  * worker writes nothing), and nothing is read until sift_f2_pull_unit names a unit. Then sift_f2_pull_next gives the granules [first, first + n) of the unit (or its slab) that the predicates leave,
  * and NULL after them.
  */
-extern SiftF2Pull *sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *spec, const uint64 *staged_dead, uint32 nstaged);
+struct SiftPendDelIndex;
+extern SiftF2Pull *sift_f2_pull_begin_units(Relation index, Snapshot snap, const SiftF2PullSpec *spec, const struct SiftPendDelIndex *staged);
 extern void sift_f2_pull_unit(SiftF2Pull *p, const SiftParPartRef *ref, uint32 first, uint32 n);
 /* The payload (a jsonb datum, len bytes) of row `row` of the slice just given, of column i of the spec when it is a leaf of a key of a document and the row holds a value of a JSON type the leaf cannot store (it is NULL in the column); NULL for any other row. Valid until the next slice */
 extern const char *sift_f2_pull_payload(SiftF2Pull *p, int i, uint16 row, uint32 *len);

@@ -51,6 +51,8 @@ const SiftZoneOps sift_f2_zone_ops = {
 
 const SiftStoreParOps sift_f2_par_ops = {
 	.begin = sift_agg_scan_begin,
+	.plan_stream = sift_agg_scan_plan_stream,
+	.morsel_begin_stream = sift_agg_scan_morsel_stream,
 	.plan = sift_agg_scan_plan,
 	.morsel_begin = sift_agg_scan_morsel_begin,
 	.morsel = sift_agg_scan_morsel,

@@ -3,6 +3,7 @@
 #include "port/pg_bitutils.h"
 
 #include "col/f2/l0/stage_int.h"
+#include "col/f2/part/vis.h"
 
 #define DEL_HTAB_MIN	64
 
@@ -22,6 +23,14 @@ sift_stage_del_index_add(SiftTxnStage *st, int i)
 	st->del_htab[p] = i + 1;
 }
 
+static void
+index_deletes(SiftTxnStage *st)
+{
+	memset(st->del_htab, 0, st->del_htab_cap * sizeof(uint32));
+	for (int i = 0; i < st->ndels; i++)
+		sift_stage_del_index_add(st, i);
+}
+
 /* The table again for the deletes of dels: after a subtransaction dropped some, a flush emptied them, or the table is over three quarters full */
 void
 sift_stage_del_index_reset(SiftTxnStage *st)
@@ -38,9 +47,7 @@ sift_stage_del_index_reset(SiftTxnStage *st)
 		st->del_htab = palloc(cap * sizeof(uint32));
 	MemoryContextSwitchTo(old);
 	st->del_htab_cap = cap;
-	memset(st->del_htab, 0, cap * sizeof(uint32));
-	for (int i = 0; i < st->ndels; i++)
-		sift_stage_del_index_add(st, i);
+	index_deletes(st);
 }
 
 /* The row of dels that deletes tid, -1 for none */
@@ -133,4 +140,40 @@ sift_stage_del_end_sub(SiftTxnStage *st, SubTransactionId sub, SubTransactionId 
 		st->ndels = kept;
 		sift_stage_del_index_reset(st);
 	}
+}
+
+static int
+delete_order(const void *a, const void *b)
+{
+	const SiftStageDel *x = a, *y = b;
+
+	return sift_stage_addr_cmp(&x->tid, &y->tid);
+}
+
+void
+sift_stage_del_stream(SiftTxnStage *st, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg)
+{
+	uint64 ids[128];
+	int n = 0;
+
+	if (st == NULL || st->ndels == 0)
+		return;
+	qsort(st->dels, st->ndels, sizeof(SiftStageDel), delete_order);
+	st->dels_disordered = true;
+	index_deletes(st);
+	for (int i = 0; i < st->ndels; i++)
+	{
+		const SiftStageDel *d = &st->dels[i];
+
+		if (!sift_vis_deleted(d->xmax, d->cmax, snap))
+			continue;
+		if (n == lengthof(ids))
+		{
+			emit(arg, ids, n);
+			n = 0;
+		}
+		ids[n++] = d->tid;
+	}
+	if (n)
+		emit(arg, ids, n);
 }

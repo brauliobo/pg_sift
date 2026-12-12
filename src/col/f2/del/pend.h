@@ -190,8 +190,23 @@ typedef struct SiftPendDelIndex
 	uint32		n;
 	uint32		mask;			/* the slots of htab less one: a power of two, at least twice n */
 	uint64	   *htab;			/* an address in the slot of its hash, 0 for a free one (an address has an offset, so is not 0) */
+	bool		(*lookup) (void *, uint64);
+	void	   *arg;
 	const struct SiftPendDelIndex *parent;	/* a set built once for a scan (its transaction's staged deletes) that this one adds to; not owned */
 } SiftPendDelIndex;
+
+static inline SiftPendDelIndex *
+sift_pdel_lookup(bool (*lookup) (void *, uint64), void *arg)
+{
+	if (lookup == NULL)
+		return NULL;
+	SiftPendDelIndex *px = palloc0(sizeof(*px));
+
+	px->lookup = lookup;
+	px->arg = arg;
+	px->tid_max = px->blk_bloom = PG_UINT64_MAX;
+	return px;
+}
 
 /* The set of the n addresses (n > 0, in any order) */
 extern SiftPendDelIndex *sift_pdel_idx_build(const uint64 *tids, int n);
@@ -215,9 +230,13 @@ static inline bool
 sift_pdel_idx_has(const SiftPendDelIndex *px, uint64 tid)
 {
 	for (; px != NULL; px = px->parent)
+	{
+		if (px->lookup != NULL)
+			return px->lookup(px->arg, tid);
 		for (uint32 slot = (uint32) ((tid * UINT64CONST(0x9E3779B97F4A7C15)) >> 32) & px->mask; px->htab[slot] != 0; slot = (slot + 1) & px->mask)
 			if (px->htab[slot] == tid)
 				return true;
+	}
 	return false;
 }
 

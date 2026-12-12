@@ -10,6 +10,8 @@
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
+#include "col/f2/plan_stream.h"
+#include "col/f2/pull_prune.h"
 #include "col/f2/scan/par_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/del/pend.h"
@@ -20,12 +22,117 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/scope/route.h"
 #include "core/errctx.h"
+#include "core/f2/manifest/source.h"
 #include "core/f2/meta.h"
 #include "core/memtrack.h"
+
+typedef struct PartStream
+{
+	SiftPlanStream stream;
+	SiftPlanVisit visit;
+	void	   *state;
+	MemoryContext part_cx;
+} PartStream;
+
+#define STREAM_FIXED (sizeof(PartStream) + sizeof(SiftSourceCursor) + sizeof(SiftSourcePage) + sizeof(SiftParPartRef) + sizeof(SiftF2Spans) + sizeof(SiftPartDesc))
+
+static void
+stream_charge(SiftPlanStream *s, Size allocated)
+{
+	s->peak = Max(s->peak, allocated + STREAM_FIXED);
+	if (s->peak > s->bytes)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("parallel scan metadata exceeds its reserved window"),
+						errhint("Increase work_mem or disable parallel aggregation.")));
+}
+
+static void
+emit_page(SiftPlanStream *s, const SiftParPlan *page)
+{
+	MemoryContext old = MemoryContextSwitchTo(s->caller);
+
+	stream_charge(s, MemoryContextMemAllocated(s->cx, true));
+	s->emit(s->arg, page);
+	MemoryContextSwitchTo(old);
+}
+
+void
+sift_f2_stream_ref(SiftPlanStream *stream, const SiftParPartRef *ref)
+{
+	emit_page(stream, &(SiftParPlan) {.ref_bytes = sizeof(*ref),.refs = (void *) ref,.nrefs = 1});
+}
+
+static void
+emit_staged(void *arg, uint64 *ids, int n)
+{
+	emit_page(arg, &(SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.staged_dead = ids,.nstaged = n});
+}
+
+static void
+visit_part(PartStream *p, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 version, const SiftPartDesc *d)
+{
+	MemoryContext old = MemoryContextSwitchTo(p->part_cx);
+
+	p->visit(p->state, &p->stream, e, tv, version, d);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(p->part_cx);
+}
+
+static bool
+stream_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 version, void *arg)
+{
+	PartStream *p = arg;
+	SiftSourceCursor cursor;
+	SiftSourcePage page;
+
+	sift_source_begin(&cursor, e);
+	while (sift_source_next(rel, e, &cursor, &page))
+	{
+		stream_charge(&p->stream, cursor.peak + MemoryContextMemAllocated(p->part_cx, false));
+		for (uint32 i = 0; i < page.n; i++)
+			visit_part(p, e, tv, version, &page.parts[i]);
+	}
+	if (BlockNumberIsValid(tv->l0_head))
+		visit_part(p, e, tv, version, NULL);
+	return false;
+}
+
+Size
+sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg, SiftPlanVisit visit, void *state)
+{
+	PartStream p = {.stream = {emit, arg, CurrentMemoryContext, NULL, bytes},.visit = visit,.state = state};
+	SiftStructRead read;
+
+	if (bytes < (SIFT_PARTDIR_MAX_LEVEL + 4) * BLCKSZ + STREAM_FIXED)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("parallel scan window cannot hold one manifest page and its cursor"),
+						errhint("Increase work_mem or disable parallel aggregation.")));
+	p.stream.cx = AllocSetContextCreate(CurrentMemoryContext, "sift plan stream", ALLOCSET_SMALL_SIZES);
+	p.part_cx = AllocSetContextCreate(p.stream.cx, "sift plan part", ALLOCSET_SMALL_SIZES);
+	MemoryContextSwitchTo(p.stream.cx);
+	if (!RecoveryInProgress() && sift_stage_has_pending(rel))
+		sift_stage_flush(rel);
+	sift_stage_stream_dead(rel, snap, emit_staged, &p.stream);
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftManifestWalk walk = sift_manifest_walk_open(&read);
+
+		sift_manifest_walk_partitions(&walk, stream_partition, &p);
+		sift_manifest_walk_close(&walk);
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(p.stream.caller);
+	MemoryContextDelete(p.stream.cx);
+	return p.stream.peak;
+}
 
 typedef struct PlanBuild
 {
 	const SiftF2Rel *f;
+	SiftPlanStream *stream;
 	SiftParPlan *out;
 	uint32		cap;
 	FullTransactionId heard_xmin;	/* valid: the index heard every delete the snapshot sees (sift_f2_deletes_heard), and the xmin of the snapshot */
@@ -35,6 +142,11 @@ typedef struct PlanBuild
 static void
 plan_add(PlanBuild *b, const SiftParPartRef *ref)
 {
+	if (b->stream != NULL)
+	{
+		sift_f2_stream_ref(b->stream, ref);
+		return;
+	}
 	if (b->out->nrefs == b->cap)
 		b->out->refs = repalloc(b->out->refs, (b->cap *= 2) * sizeof(SiftParPartRef));
 	((SiftParPartRef *) b->out->refs)[b->out->nrefs++] = *ref;
@@ -100,13 +212,18 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 		sift_l0_slab_units(rel, u->e->part_id, ref.l0_head, plan_slab, &(SlabPlan) {b, &ref});
 		return;
 	}
-	part = sift_part_open_desc(rel, u->d, (uint32) u->e->part_id);
-	nspans = sift_f2_granule_spans(rel, part, b->f, &s->keys, &s->keyplan, &spans, CurrentMemoryContext);
 	ref.desc = *u->d;
 	if (sift_vis_part_inserts_settled(u->d, b->heard_xmin) && u->d->dv_blk == InvalidBlockNumber && u->tv->pd_head == InvalidBlockNumber && !u->tv->has_col_delta)
 		ref.hdr.flags |= SIFT_PAR_PART_ALL_VISIBLE;
 	if (u->tv->pd_head != InvalidBlockNumber)
 		ref.hdr.flags |= SIFT_PAR_PART_HAS_PEND_DEL;
+	if (u->d->ngranules && !s->npreds && !s->union_keys)
+	{
+		plan_span(b, &ref, s->router, 0, u->d->ngranules);
+		return;
+	}
+	part = sift_part_open_desc(rel, u->d, (uint32) u->e->part_id);
+	nspans = sift_f2_granule_spans(rel, part, b->f, &s->keys, &s->keyplan, &spans, CurrentMemoryContext);
 	for (int i = 0; i < nspans; i++)
 		plan_span(b, &ref, s->router, spans.items[i][0], spans.items[i][1]);
 	sift_f2_spans_release(&spans);
@@ -139,6 +256,52 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out)
 	walk_units(rel, s, plan, snap, staged, nstaged, false, plan_unit, &b);
 	out->staged_dead = staged;
 	out->nstaged = (uint32) nstaged;
+}
+
+typedef struct IndexStream
+{
+	PlanBuild build;
+	IndexScanDesc scan;
+} IndexStream;
+
+static void
+stream_unit(void *arg, SiftPlanStream *stream, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 version, const SiftPartDesc *d)
+{
+	IndexStream *p = arg;
+	F2Scan *s = p->scan->opaque;
+	Relation rel = p->scan->indexRelation;
+	SiftF2TimeWin win = sift_f2_time_window_clean_flags(tv->has_col_delta ? tv->col_delta.flags : 0, &s->time);
+
+	if (!sift_f2_entry_meets_keys(e, &s->keys))
+		return;
+	if (d != NULL)
+	{
+		if (!sift_f2_part_wanted(s, tv, d) || !sift_f2_entry_meets_time(e, &win) || !sift_f2_part_meets_time(d, &win))
+			return;
+	}
+	else if (s->survey || !sift_f2_slab_wanted(rel, s, e, tv->l0_head))
+		return;
+	p->build.stream = stream;
+	p->build.manifest_ver = version;
+	plan_unit(s, rel, &(F2Unit) {e, d, NULL, tv, version}, &p->build);
+}
+
+Size
+sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void *arg)
+{
+	F2Scan *s = scan->opaque;
+	Relation rel = scan->indexRelation;
+	Snapshot snap = scan->xs_snapshot != NULL ? scan->xs_snapshot : GetActiveSnapshot();
+	IndexStream p = {.scan = scan,.build = {.f = sift_f2_rel(rel),
+		.heard_xmin = sift_f2_deletes_heard(rel, scan->heapRelation, snap) ? sift_vis_snap_xmin(snap) : InvalidFullTransactionId}};
+
+	if (!s->prepared)
+		sift_f2_scan_prepare(scan, s);
+	if (!s->possible)
+		return 0;
+	if (!s->compiled)
+		compile_preds(s, sift_col_rel(rel)->schema);
+	return sift_f2_stream_parts(rel, snap, bytes, emit, arg, stream_unit, &p);
 }
 
 /* What a participant keeps between the runs of granules it takes: the pending deletes of the partition and the part it has open */
@@ -189,7 +352,7 @@ release_at_reset(void *arg)
 }
 
 void
-sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves, const uint64 *staged_dead, uint32 nstaged)
+sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves, const struct SiftPendDelIndex *staged)
 {
 	F2Scan	   *s = scan->opaque;
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
@@ -206,7 +369,7 @@ sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const 
 						errhint("Run the statement with sift.enable_agg = off: the heap decides such a qual.")));
 	if (!s->compiled)
 		compile_preds(s, sift_col_rel(scan->indexRelation)->schema);
-	m->staged_px = sift_f2_staged_index(staged_dead, (int) nstaged);
+	m->staged_px = staged;
 	m->part_cx = sift_mem_allocset_create(s->cx, "sift f2 morsel part");
 	m->release = (MemoryContextCallback) {.func = release_at_reset,.arg = m};
 	MemoryContextRegisterResetCallback(s->cx, &m->release);

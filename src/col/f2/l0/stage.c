@@ -893,6 +893,12 @@ sift_stage_flush_host_pending(Relation rel)
 		sift_stage_flush(rel);
 }
 
+void
+sift_stage_stream_dead(Relation rel, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg)
+{
+	sift_stage_del_stream(stage_of(rel), snap, emit, arg);
+}
+
 uint64 *
 sift_stage_dead(Relation rel, Snapshot snap, int *n)
 {

@@ -29,7 +29,6 @@
 #include "agg/test_gucs.h"
 #include "col/f2/agg/preagg.h"
 #include "agg/scope/scope.h"
-#include "col/dictshm/dictshm.h"
 #include "agg/star/run.h"
 #include "agg/vet.h"
 #include "agg/qual/bqual.h"
@@ -896,32 +895,6 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	if (s->preagg != NULL)
 		sift_f2_scan_set_gran_sink(s->scan, sift_agg_preagg_try_granule, s->preagg);
 	return s;
-}
-
-void
-sift_agg_scan_plan(SiftAggScan *s, const SiftScopeRouter *router, SiftParPlan *out)
-{
-	if (s->scan != NULL)
-	{
-		(void) sift_dictshm_prepare();
-		if (router != NULL)
-			sift_agg_vis_set_sparse(&s->vis, router->mask.kept <= 256 || router->mask.kept * 8 <= router->mask.n);
-		sift_f2_scan_set_scope_router(s->scan, router);
-		sift_f2_par_plan_build(s->scan, out);
-	}
-	else if (s->unsatisfiable)
-		*out = (SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.refs = palloc(sizeof(SiftParPartRef))};
-	else
-		sift_f2_store_par_plan(s->store_scan, out);
-}
-
-void
-sift_agg_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged)
-{
-	if (s->scan != NULL)
-		sift_f2_scan_morsel_begin(s->scan, sift_f2_agg_sink, s, s->leaves, s->nleaves, staged_dead, nstaged);
-	else
-		sift_f2_store_scan_morsel_begin(s->store_scan, staged_dead);
 }
 
 void

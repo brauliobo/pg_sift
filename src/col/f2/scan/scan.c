@@ -706,6 +706,14 @@ sift_f2_last_overlapping(const SiftPlanSnapshot *plan, int from, const uint8 *hi
 	return a - 1;
 }
 
+bool
+sift_f2_part_wanted(F2Scan *s, const SiftPartTailView *tv, const SiftPartDesc *d)
+{
+	return (s->router == NULL || sift_scope_router_wants_part(s->router, d->part_gen)) &&
+		sift_f2_part_overlaps(d, &s->keys) && !part_skipped(s, d->part_gen) &&
+		!sift_f2_scan_bridge_part_skip(s, tv->has_col_delta, d) && !sift_f2_scan_tid_part_skip(s, tv->has_col_delta, d);
+}
+
 void
 walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)
 {
@@ -739,10 +747,7 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 			px = sift_f2_pending_index_head(rel, e->part_id, tv->pd_head, snap, staged_px);
 		for (int p = 0; p < list->nparts; p++)
 		{
-			if (s->router != NULL && !sift_scope_router_wants_part(s->router, list->parts[p].part_gen))
-				continue;
-			if (!sift_f2_part_overlaps(&list->parts[p], &s->keys) || part_skipped(s, list->parts[p].part_gen) || sift_f2_scan_bridge_part_skip(s, tv->has_col_delta, &list->parts[p]) ||
-				sift_f2_scan_tid_part_skip(s, tv->has_col_delta, &list->parts[p]))
+			if (!sift_f2_part_wanted(s, tv, &list->parts[p]))
 				continue;
 			if (!in_window || !sift_f2_part_meets_time(&list->parts[p], &win))
 				F2_STAT(parts_time_skipped);

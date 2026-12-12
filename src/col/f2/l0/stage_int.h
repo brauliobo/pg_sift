@@ -53,6 +53,7 @@ extern void sift_stage_conflict_in(Relation rel, BlockNumber *pages, int n);
 extern void sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p);
 
 extern void sift_stage_del_index_add(SiftTxnStage *st, int i);
+extern void sift_stage_del_stream(SiftTxnStage *st, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg);
 extern void sift_stage_del_index_reset(SiftTxnStage *st);
 extern void sift_stage_del_end_sub(SiftTxnStage *st, SubTransactionId sub, SubTransactionId parent);
 
