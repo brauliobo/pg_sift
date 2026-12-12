@@ -83,22 +83,12 @@ sift_colk_int_stats_avx2(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *
 			q1 += a1[j];
 		}
 	}
-	for (; i < n; i++)
-	{
-		int64		v = a[i];
-		uint64		sqr = (uint64) v * (uint64) v;	/* unsigned: a value past 2^31 (a float key, a wide integer) is not in the contract, but its square must not be undefined */
-
-		s = (int64) ((uint64) s + (uint64) v);
-		lo = Min(lo, v);
-		hi = Max(hi, v);
-		q0 += sqr & 0xFFFFFFFF;
-		q1 += sqr >> 32;
-	}
-	*mn = lo;
-	*mx = hi;
-	*sum = s;
-	sq[0] = q0;
-	sq[1] = q1;
+	sift_colk_int_stats_scalar(a + i, n - i, mn, mx, sum, sq);
+	*mn = Min(*mn, lo);
+	*mx = Max(*mx, hi);
+	*sum = (int64) ((uint64) *sum + (uint64) s);
+	sq[0] += q0;
+	sq[1] += q1;
 }
 
 SIFT_TARGET_AVX2 void

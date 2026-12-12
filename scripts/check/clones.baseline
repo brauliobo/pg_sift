@@ -158,9 +158,9 @@ src/col/f1/dict/order.c	8
 src/col/f1/dict/parse.c	16
 src/col/f1/gquant.c	20
 src/col/f1/kern/anc.h	18
-src/col/f1/kern/avx2.c	56
+src/col/f1/kern/avx2.c	42
 src/col/f1/kern/avx512.c	16
-src/col/f1/kern/kern.c	23
+src/col/f1/kern/kern.c	9
 src/col/f1/kern/neon.c	17
 src/col/f1/maint/fold.c	9
 src/col/f1/maint/funcs.c	18
