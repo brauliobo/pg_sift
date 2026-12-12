@@ -1,0 +1,5 @@
+\set ECHO none
+parallel scope|2|t
+summary all|t|t|t
+summary month|t|t|t
+summary topk|t|t

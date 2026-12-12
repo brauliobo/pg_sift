@@ -430,7 +430,9 @@ join_ring(const SiftJoinSrc *src, uint32 nsrc, uint32 ring, uint32 depth, SiftTo
 		if (r == NULL)
 			continue;
 		k = sift_scope_topk_get_ring(src[s].meta, r, ring, slot);
-		excl = sift_scope_ring_excl_mask(src[s].meta, r, ring);
+		excl = sift_scope_ring_excl_mask_ord(src[s].meta,
+											 src[s].root_ord != UINT32_MAX ? src[s].root_ord : sift_scope_root_ordinal(src[s].meta, r),
+											 ring);
 		if (k == SIFT_SCOPE_TOPK_CAP || (sift_scope_ring_present(src[s].meta, r, ring) && sift_scope_ring_partial(r, ring)))
 		{
 			if (k > 0)

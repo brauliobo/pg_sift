@@ -562,6 +562,7 @@ typedef struct SiftRefreshJob
 extern void sift_refresh_job_changed(SiftRefreshJob *job, const SiftScopeDirty *dirty, uint32 ndirty);
 
 /* join.c: one key of a new object from the nodes of the key in several objects */
+extern uint64 sift_scope_ring_excl_mask_ord(const SiftScopeMeta *m, uint32 ord, uint32 ring);
 typedef struct SiftJoinSrc
 {
 	const SiftScopeMeta *meta;

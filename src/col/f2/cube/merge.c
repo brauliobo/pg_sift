@@ -103,23 +103,211 @@ find_first_root_ge(const SiftScopeMeta *m, int64 target)
 	return lo;
 }
 
+/* Sequential read windows for stream-backed metadata sections (l2 roots, l1 nodes/hi, topk, monthmap) so 2-slot LZ4 readers do not thrash per key */
+#define MERGE_SEC_WIN_BYTES	(16 * 1024)
+#define MERGE_SEC_WIN_SLACK	(2 * 1024)
+
+typedef struct MergeSecWin
+{
+	SiftScopeSection orig;
+	MemoryContext mcxt;
+	uint64		min_off;
+	uint64		max_end;
+	uint64		win_off;
+	uint32		win_len;
+	char	   *buf;
+} MergeSecWin;
+
+typedef struct MergeSrcWin
+{
+	MergeSecWin l2;
+	MergeSecWin l1_nodes;
+	MergeSecWin l1_hi;
+	MergeSecWin topk;
+	MergeSecWin monthmap;
+	MergeSecWin excl_keys;
+	SiftScopeExclFooter excl_ft;
+	uint64		excl_ft_abs;
+	bool		has_excl_ft;
+	uint64		nodes_abs;
+	uint64		hi_abs;
+	bool		has_l1_hi;
+} MergeSrcWin;
+
+static void
+sec_win_init(MergeSecWin *w, const SiftScopeSection *s, uint64 rel_min, uint64 rel_end, MemoryContext mcxt)
+{
+	*w = (MergeSecWin) {
+		.orig = *s,
+		.mcxt = mcxt,
+		.min_off = s->off + rel_min,
+		.max_end = s->off + Min(rel_end, s->len),
+	};
+}
+
+static void
+sec_win_read(void *arg, uint64 abs_off, uint64 len, void *dst)
+{
+	MergeSecWin *w = arg;
+	uint64		new_off = abs_off;
+
+	if (len == 0)
+		return;
+	if (abs_off < w->min_off || abs_off >= w->max_end || len > w->max_end - abs_off || len > MERGE_SEC_WIN_BYTES)
+	{
+		w->orig.read(w->orig.arg, abs_off, len, dst);
+		return;
+	}
+	if (w->buf != NULL && abs_off >= w->win_off && abs_off - w->win_off <= w->win_len &&
+		len <= w->win_len - (abs_off - w->win_off))
+	{
+		memcpy(dst, w->buf + (abs_off - w->win_off), (Size) len);
+		return;
+	}
+	if (w->buf == NULL)
+		w->buf = MemoryContextAlloc(w->mcxt, MERGE_SEC_WIN_BYTES);
+	if (w->win_len > 0 && abs_off >= w->win_off && abs_off - w->win_off < w->win_len)
+	{
+		const uint64 slack = Min(abs_off - w->min_off, Min((uint64) MERGE_SEC_WIN_SLACK, (uint64) (MERGE_SEC_WIN_BYTES - len)));
+
+		new_off = abs_off - slack;
+	}
+	w->win_off = new_off;
+	w->win_len = (uint32) Min((uint64) MERGE_SEC_WIN_BYTES, w->max_end - new_off);
+	w->orig.read(w->orig.arg, w->win_off, w->win_len, w->buf);
+	memcpy(dst, w->buf + (abs_off - w->win_off), (Size) len);
+}
+
+static void
+win_l1_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	MergeSrcWin *sw = arg;
+
+	if (off < sw->nodes_abs)
+		sw->l1_nodes.orig.read(sw->l1_nodes.orig.arg, off, len, dst);
+	else if (!sw->has_l1_hi || off < sw->hi_abs)
+		sec_win_read(&sw->l1_nodes, off, len, dst);
+	else
+		sec_win_read(&sw->l1_hi, off, len, dst);
+}
+
+static void
+win_excl_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	MergeSrcWin *sw = arg;
+
+	if (!sw->has_excl_ft && off == sw->excl_ft_abs && len == sizeof(sw->excl_ft))
+	{
+		sw->excl_keys.orig.read(sw->excl_keys.orig.arg, off, len, &sw->excl_ft);
+		if (sw->excl_ft.keys_off <= sw->excl_keys.orig.len &&
+			(uint64) sw->excl_ft.nkeys * sizeof(SiftScopeExclKey) <= sw->excl_keys.orig.len - sw->excl_ft.keys_off)
+		{
+			sw->excl_keys.min_off = sw->excl_keys.orig.off + sw->excl_ft.keys_off;
+			sw->excl_keys.max_end = sw->excl_keys.min_off + (uint64) sw->excl_ft.nkeys * sizeof(SiftScopeExclKey);
+		}
+		sw->has_excl_ft = true;
+		memcpy(dst, &sw->excl_ft, sizeof(sw->excl_ft));
+		return;
+	}
+	if (sw->has_excl_ft && off == sw->excl_ft_abs && len == sizeof(sw->excl_ft))
+	{
+		memcpy(dst, &sw->excl_ft, sizeof(sw->excl_ft));
+		return;
+	}
+	sec_win_read(&sw->excl_keys, off, len, dst);
+}
+
+static void
+merge_win_setup(SiftScopeMeta *m, MergeSrcWin *sw, MemoryContext mcxt)
+{
+	memset(sw, 0, sizeof(*sw));
+	if (m->l2.p == NULL && m->l2.read != NULL && m->hdr.nkeys > 0)
+	{
+		const uint64 end = m->roots_off + (uint64) m->hdr.nkeys * sizeof(SiftScopeL2Root);
+
+		sec_win_init(&sw->l2, &m->l2, m->roots_off, end, mcxt);
+		m->l2.read = sec_win_read;
+		m->l2.arg = &sw->l2;
+	}
+	if (m->l1.p == NULL && m->l1.read != NULL && m->hdr.nl1_nodes > 0)
+	{
+		const uint64 hi_off = m->nodes_off + (uint64) m->hdr.nl1_nodes * sizeof(SiftScopeL1Node);
+		const uint64 hi_end = m->l1_off64 ? hi_off + (uint64) m->hdr.nl1_nodes * sizeof(uint32) : hi_off;
+
+		sw->nodes_abs = m->l1.off + m->nodes_off;
+		sw->hi_abs = m->l1.off + hi_off;
+		sw->has_l1_hi = m->l1_off64;
+		sec_win_init(&sw->l1_nodes, &m->l1, m->nodes_off, hi_off, mcxt);
+		if (m->l1_off64)
+			sec_win_init(&sw->l1_hi, &m->l1, hi_off, hi_end, mcxt);
+		m->l1.read = win_l1_read;
+		m->l1.arg = sw;
+	}
+	if (m->topk.p == NULL && m->topk.read != NULL && m->topk.read != sift_scope_topk_read_blocks && m->topk.len > 0)
+	{
+		sec_win_init(&sw->topk, &m->topk, 0, m->topk.len, mcxt);
+		m->topk.read = sec_win_read;
+		m->topk.arg = &sw->topk;
+	}
+	if (m->monthmap.p == NULL && m->monthmap.read != NULL && m->monthmap.len > 0)
+	{
+		sec_win_init(&sw->monthmap, &m->monthmap, 0, m->monthmap.len, mcxt);
+		m->monthmap.read = sec_win_read;
+		m->monthmap.arg = &sw->monthmap;
+	}
+	if (m->excl.p == NULL && m->excl.read != NULL && m->excl.len >= sizeof(SiftScopeExclFooter))
+	{
+		sec_win_init(&sw->excl_keys, &m->excl, m->excl.len, m->excl.len, mcxt);
+		sw->excl_ft_abs = m->excl.off + m->excl.len - sizeof(SiftScopeExclFooter);
+		m->excl.read = win_excl_read;
+		m->excl.arg = sw;
+	}
+}
+
+static void
+merge_win_free(MergeSrcWin *sw)
+{
+	if (sw->l2.buf != NULL)
+		pfree(sw->l2.buf);
+	if (sw->l1_nodes.buf != NULL)
+		pfree(sw->l1_nodes.buf);
+	if (sw->l1_hi.buf != NULL)
+		pfree(sw->l1_hi.buf);
+	if (sw->topk.buf != NULL)
+		pfree(sw->topk.buf);
+	if (sw->monthmap.buf != NULL)
+		pfree(sw->monthmap.buf);
+	if (sw->excl_keys.buf != NULL)
+		pfree(sw->excl_keys.buf);
+}
+
 /* Streams keys [key_lo, key_hi) of the pair map that any source holds, one key and one L1 node at a time in a reset key_cx */
 void
 sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_base,
 						   const uint32 *depth, uint32 nrings, bool wide,
 						   uint32 key_lo, uint32 key_hi, SiftEmitStream *st, MemoryContext root_cx)
 {
+	MemoryContext win_cx = CurrentMemoryContext;
+	SiftScopeMeta *src_meta = palloc(sizeof(SiftScopeMeta) * Max(job->nsrc, 1));
+	MergeSrcWin *src_win = palloc(sizeof(MergeSrcWin) * Max(job->nsrc, 1));
 	SiftJoinSrc *js = palloc0(sizeof(SiftJoinSrc) * job->nsrc);
 	SiftScopeL2Root *rbuf = palloc(sizeof(SiftScopeL2Root) * job->nsrc);
 	uint32	   *cursor = palloc0(sizeof(uint32) * job->nsrc);
 	MemoryContext key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope merge key");
+
+
+	for (uint32 s = 0; s < job->nsrc; s++)
+	{
+		src_meta[s] = *job->src[s].meta;
+		merge_win_setup(&src_meta[s], &src_win[s], win_cx);
+	}
 
 	if (key_lo < key_hi && key_lo > 0)
 	{
 		const int64 start_key = sift_spm_key_of(job->pm, key_lo);
 
 		for (uint32 s = 0; s < job->nsrc; s++)
-			cursor[s] = find_first_root_ge(job->src[s].meta, start_key);
+			cursor[s] = find_first_root_ge(&src_meta[s], start_key);
 	}
 	for (uint32 o = key_lo; o < key_hi; o++)
 	{
@@ -130,7 +318,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 		CHECK_FOR_INTERRUPTS();
 		for (uint32 s = 0; s < job->nsrc; s++)
 		{
-			const SiftScopeMeta *m = job->src[s].meta;
+			const SiftScopeMeta *m = &src_meta[s];
 			const SiftScopeL2Root *r = cursor[s] < m->hdr.nkeys ? sift_scope_root_at(m, cursor[s], &rbuf[s]) : NULL;
 
 			js[s] = (SiftJoinSrc) {.meta = m,.root_ord = cursor[s],.gidx_shift = job->src[s].gidx_shift,
@@ -167,9 +355,9 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 	if (key_lo == 0 && key_hi == job->pm->nkeys)
 	{
 		for (uint32 s = 0; s < job->nsrc; s++)
-			SIFT_INVARIANT(cursor[s] == job->src[s].meta->hdr.nkeys,
+			SIFT_INVARIANT(cursor[s] == src_meta[s].hdr.nkeys,
 						   "scope merge: source %u has a key the pair map does not order (%u of %u)",
-						   s, cursor[s], job->src[s].meta->hdr.nkeys);
+						   s, cursor[s], src_meta[s].hdr.nkeys);
 	}
 	else if (key_lo < key_hi)
 	{
@@ -177,7 +365,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 
 		for (uint32 s = 0; s < job->nsrc; s++)
 		{
-			const SiftScopeMeta *m = job->src[s].meta;
+			const SiftScopeMeta *m = &src_meta[s];
 
 			if (key_hi == job->pm->nkeys)
 				SIFT_INVARIANT(cursor[s] == m->hdr.nkeys,
@@ -188,7 +376,11 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 							   "scope merge: source %u has a key the pair map does not order", s);
 		}
 	}
+	for (uint32 s = 0; s < job->nsrc; s++)
+		merge_win_free(&src_win[s]);
 	MemoryContextDelete(key_cx);
+	pfree(src_meta);
+	pfree(src_win);
 	pfree(js);
 	pfree(rbuf);
 	pfree(cursor);

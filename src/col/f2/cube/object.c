@@ -974,16 +974,21 @@ sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months)
 }
 
 uint64
-sift_scope_ring_excl_mask(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring)
+sift_scope_ring_excl_mask_ord(const SiftScopeMeta *m, uint32 ord, uint32 ring)
 {
 	SiftScopeExclFooter ft;
 	SiftScopeExclKey ek;
-	uint32		ord;
 
-	if (!(m->hdr.flags & SIFT_SMETA_DUAL_EXCL) || m->excl.len == 0 || ring >= SIFT_SCOPE_TOPK_RINGS_CAP)
-		return 0;
-	ord = sift_scope_root_ordinal(m, r);
-	if (ord == UINT32_MAX || !excl_find_key(m, ord, &ft, &ek))
+	if (!(m->hdr.flags & SIFT_SMETA_DUAL_EXCL) || m->excl.len == 0 || ring >= SIFT_SCOPE_TOPK_RINGS_CAP ||
+		ord == UINT32_MAX || !excl_find_key(m, ord, &ft, &ek))
 		return 0;
 	return ek.ring_excl_mask[ring];
+}
+
+uint64
+sift_scope_ring_excl_mask(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring)
+{
+	if (!(m->hdr.flags & SIFT_SMETA_DUAL_EXCL) || m->excl.len == 0 || ring >= SIFT_SCOPE_TOPK_RINGS_CAP)
+		return 0;
+	return sift_scope_ring_excl_mask_ord(m, sift_scope_root_ordinal(m, r), ring);
 }
