@@ -8,7 +8,9 @@
  *   score   P0 10000..29999 (the mark of a quarantine 20000+)   P1 1000..9999   P2 200..999   P3 50..199
  *   aging   a waiting P1..P3 request gains SIFT_MAINT_AGE_STEP points for every SIFT_MAINT_AGE_QUANTUM_US, to at most 9999: it ends up ahead
  *           of every younger P1 request and never ahead of a P0 one. Every SIFT_MAINT_FAIR_EVERY-th claim takes the oldest aged request of
- *           any tier, so even a steady stream of P0 requests cannot hold a request back for ever.
+ *           any tier, so even a steady stream of P0 requests cannot hold a request back for ever. The launcher does the same across
+ *           databases: every SIFT_MAINT_FAIR_EVERY-th worker it reserves goes to the database of the oldest request that waited
+ *           SIFT_MAINT_STARVED_NAPS naps without a worker, so a busy database cannot hold the worker slots of the others back for ever.
  *   claims  a claim records the pid of its owner. The reaper gives back the claim of a pid that is gone, and the slot of a worker that
  *           never started (its lease ran out) or is gone, so a worker that dies leaves nothing behind.
  *   hosts   the clock, the liveness of a pid, the start of a worker and the pacer go through SiftMaintHost: the server maps it to latches,
@@ -447,6 +449,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 			uint32		nqueued;
 			uint32		nclaimed;
 			uint32		claim_seq;
+			uint32		spawn_seq;		/* worker slots the launcher reserved: every SIFT_MAINT_FAIR_EVERY-th goes to the oldest starved request */
 			uint32		next_gen;
 			uint32		magic;
 			uint32		tranche;

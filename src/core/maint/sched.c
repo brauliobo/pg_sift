@@ -924,9 +924,12 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 		SiftPacerTier best_tier = (SiftPacerTier) m->slot[i].tier;
 		int			mw = (int) pg_atomic_read_u32(&m->max_workers);
 		bool		unserved_cold = mw < 2 || sift_maint_workers_taken(m) + 1 < mw;
+		bool		turn = (m->spawn_seq + 1) % SIFT_MAINT_FAIR_EVERY == 0 &&
+			(j = sift_maint_pick_paced(m, host, best_db, true, now, PICK_STARVED, true, false, &defer, NULL)) >= 0;
 
-		j = sift_maint_pick_paced(m, host, InvalidOid, unserved_cold, now, PICK_UNSERVED, true, false, &defer, NULL);
-		if (j >= 0 && (best_tier > SIFT_TIER_P0 || m->slot[j].tier == SIFT_TIER_P0))
+		if (!turn)
+			j = sift_maint_pick_paced(m, host, InvalidOid, unserved_cold, now, PICK_UNSERVED, true, false, &defer, NULL);
+		if (j >= 0 && (turn || best_tier > SIFT_TIER_P0 || m->slot[j].tier == SIFT_TIER_P0))
 		{
 			db = m->slot[j].db;
 			tier = (SiftPacerTier) m->slot[j].tier;
@@ -962,6 +965,7 @@ sift_maint_kick_but(SiftMaintShmem *m, const SiftMaintHost *host, Oid skip)
 
 			res = !need ? SIFT_KICK_WOKE : (t = reserve_locked(m, db, tier, now, cap, pool)).worker >= 0 ? SIFT_KICK_SPAWNED : SIFT_KICK_NOSLOT;
 		}
+		m->spawn_seq += res == SIFT_KICK_SPAWNED;
 		sift_maint_end(m);
 	}
 	if (res == SIFT_KICK_SPAWNED && reserve_over_shared_limit(m, host, t))
