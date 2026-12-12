@@ -123,6 +123,48 @@ hpack_load8_wide(const uint8 *p, uint32 bits, uint32 b2, uint32 b4, uint32 b6, _
 	return _mm256_blend_epi32(a, b, 0xF0);
 }
 
+/* The state of the 8-value loads of a horizontally packed array: the shuffles of its width and the bytes it holds */
+typedef struct HpackLoad
+{
+	__m256i		sh0,
+				vsh0,
+				sh1,
+				vsh1,
+				vmask;
+	uint32		bits,
+				b2,
+				b4,
+				b6,
+				guard;
+	size_t		total;
+} HpackLoad;
+
+SIFT_TARGET_AVX2 static inline void
+hpack_load_init(HpackLoad *l, uint32 bits, uint32 n)
+{
+	*l = (HpackLoad) {.bits = bits,.guard = hpack_guard_bytes(bits),.total = ((size_t) n * bits + 7) / 8};
+	if (bits <= 25)
+		hpack_prep25(bits, &l->sh0, &l->vsh0, &l->vmask, &l->b4);
+	else if (bits != 32)
+		hpack_prep64(bits, &l->sh0, &l->vsh0, &l->sh1, &l->vsh1, &l->vmask, &l->b2, &l->b4, &l->b6);
+}
+
+/* Word w (values 64w to 64w + 63) is read without a load past the packed bytes */
+static inline bool
+hpack_word_fits(const HpackLoad *l, uint32 w)
+{
+	size_t		off = (size_t) w * l->bits * 8;
+
+	return off + (size_t) 7 * l->bits + l->guard <= l->total || (l->bits == 32 && off + 256 <= l->total);
+}
+
+/* Values 64w + 8g to 64w + 8g + 7 */
+SIFT_TARGET_AVX2 static inline __m256i
+hpack_load8(const HpackLoad *l, const uint8 *packed, uint32 w, uint32 g)
+{
+	return hpack_load8_wide(packed + (size_t) w * l->bits * 8 + (size_t) g * l->bits, l->bits, l->b2, l->b4, l->b6, l->sh0, l->vsh0, l->sh1, l->vsh1, l->vmask);
+}
+
 SIFT_TARGET_AVX2 void
 sift_cf_range_w8_avx2(const uint8 *p, uint32 n, uint8 a, uint8 span, uint64 *out)
 {
@@ -158,36 +200,21 @@ sift_cf_range_w8_avx2(const uint8 *p, uint32 n, uint8 a, uint8 span, uint64 *out
 SIFT_TARGET_AVX2 uint32
 sift_cf_range_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, uint32 a, uint32 span, uint64 *out)
 {
-	size_t		total = ((size_t) n * bits + 7) / 8;
-	uint32		guard = hpack_guard_bytes(bits);
-	__m256i		sh0 = _mm256_setzero_si256(),
-				vsh0 = _mm256_setzero_si256(),
-				sh1 = _mm256_setzero_si256(),
-				vsh1 = _mm256_setzero_si256(),
-				vmask = _mm256_setzero_si256();
-	uint32		b2 = 0,
-				b4 = 0,
-				b6 = 0;
+	HpackLoad	l;
 	const __m256i va = _mm256_set1_epi32((int) a),
 				vs = _mm256_set1_epi32((int) span);
 	uint32		w = 0;
 
 	if (bits < 1 || bits > 32)
 		return 0;
-	if (bits <= 25)
-		hpack_prep25(bits, &sh0, &vsh0, &vmask, &b4);
-	else if (bits != 32)
-		hpack_prep64(bits, &sh0, &vsh0, &sh1, &vsh1, &vmask, &b2, &b4, &b6);
-	for (; (w + 1) * 64 <= n; w++)
+	hpack_load_init(&l, bits, n);
+	for (; (w + 1) * 64 <= n && hpack_word_fits(&l, w); w++)
 	{
-		size_t		off = (size_t) w * bits * 8;
 		uint64		m = 0;
 
-		if (off + (size_t) 7 * bits + guard > total && !(bits == 32 && off + 256 <= total))
-			break;
 		for (uint32 g = 0; g < 8; g++)
 		{
-			__m256i		u = hpack_load8_wide(packed + off + (size_t) g * bits, bits, b2, b4, b6, sh0, vsh0, sh1, vsh1, vmask);
+			__m256i		u = hpack_load8(&l, packed, w, g);
 			__m256i		d = _mm256_sub_epi32(u, va);
 			__m256i		cmp = _mm256_cmpeq_epi32(_mm256_min_epu32(d, vs), d);
 			uint32		m8 = (uint32) _mm256_movemask_ps(_mm256_castsi256_ps(cmp));
@@ -202,17 +229,8 @@ sift_cf_range_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, uint32 a, u
 SIFT_TARGET_AVX2 uint32
 sift_cf_bitmap_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, const uint64 *bm, uint64 lim, uint64 *out)
 {
-	size_t		total = ((size_t) n * bits + 7) / 8;
-	uint32		guard = hpack_guard_bytes(bits);
 	uint32		lim32 = lim > PG_UINT32_MAX ? PG_UINT32_MAX : (uint32) lim;
-	__m256i		sh0 = _mm256_setzero_si256(),
-				vsh0 = _mm256_setzero_si256(),
-				sh1 = _mm256_setzero_si256(),
-				vsh1 = _mm256_setzero_si256(),
-				vmask = _mm256_setzero_si256();
-	uint32		b2 = 0,
-				b4 = 0,
-				b6 = 0;
+	HpackLoad	l;
 	const __m256i vlim = _mm256_set1_epi32((int) lim32),
 				v31 = _mm256_set1_epi32(31),
 				v1 = _mm256_set1_epi32(1),
@@ -222,20 +240,14 @@ sift_cf_bitmap_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, const uint
 
 	if (bits < 1 || bits > 32)
 		return 0;
-	if (bits <= 25)
-		hpack_prep25(bits, &sh0, &vsh0, &vmask, &b4);
-	else if (bits != 32)
-		hpack_prep64(bits, &sh0, &vsh0, &sh1, &vsh1, &vmask, &b2, &b4, &b6);
-	for (; (w + 1) * 64 <= n; w++)
+	hpack_load_init(&l, bits, n);
+	for (; (w + 1) * 64 <= n && hpack_word_fits(&l, w); w++)
 	{
-		size_t		off = (size_t) w * bits * 8;
 		uint64		m = 0;
 
-		if (off + (size_t) 7 * bits + guard > total && !(bits == 32 && off + 256 <= total))
-			break;
 		for (uint32 g = 0; g < 8; g++)
 		{
-			__m256i		u = hpack_load8_wide(packed + off + (size_t) g * bits, bits, b2, b4, b6, sh0, vsh0, sh1, vsh1, vmask);
+			__m256i		u = hpack_load8(&l, packed, w, g);
 			__m256i		in_rng = _mm256_cmpeq_epi32(_mm256_min_epu32(u, vlim), u);
 			__m256i		safe_u = _mm256_and_si256(u, in_rng);
 			__m256i		widx = _mm256_srli_epi32(safe_u, 5);
@@ -254,37 +266,22 @@ sift_cf_bitmap_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, const uint
 SIFT_TARGET_AVX2 uint32
 sift_cf_set_hpack_avx2(const uint8 *packed, uint32 bits, uint32 n, const uint32 *vals, uint32 nset, uint64 *out)
 {
-	size_t		total = ((size_t) n * bits + 7) / 8;
-	uint32		guard = hpack_guard_bytes(bits);
-	__m256i		sh0 = _mm256_setzero_si256(),
-				vsh0 = _mm256_setzero_si256(),
-				sh1 = _mm256_setzero_si256(),
-				vsh1 = _mm256_setzero_si256(),
-				vmask = _mm256_setzero_si256(),
-				vkeys[16];
-	uint32		b2 = 0,
-				b4 = 0,
-				b6 = 0,
-				w = 0;
+	HpackLoad	l;
+	__m256i		vkeys[16];
+	uint32		w = 0;
 
 	if (bits < 1 || bits > 32 || nset == 0 || nset > 16)
 		return 0;
 	for (uint32 k = 0; k < nset; k++)
 		vkeys[k] = _mm256_set1_epi32((int) vals[k]);
-	if (bits <= 25)
-		hpack_prep25(bits, &sh0, &vsh0, &vmask, &b4);
-	else if (bits != 32)
-		hpack_prep64(bits, &sh0, &vsh0, &sh1, &vsh1, &vmask, &b2, &b4, &b6);
-	for (; (w + 1) * 64 <= n; w++)
+	hpack_load_init(&l, bits, n);
+	for (; (w + 1) * 64 <= n && hpack_word_fits(&l, w); w++)
 	{
-		size_t		off = (size_t) w * bits * 8;
 		uint64		m = 0;
 
-		if (off + (size_t) 7 * bits + guard > total && !(bits == 32 && off + 256 <= total))
-			break;
 		for (uint32 g = 0; g < 8; g++)
 		{
-			__m256i		u = hpack_load8_wide(packed + off + (size_t) g * bits, bits, b2, b4, b6, sh0, vsh0, sh1, vsh1, vmask);
+			__m256i		u = hpack_load8(&l, packed, w, g);
 			__m256i		acc = _mm256_cmpeq_epi32(u, vkeys[0]);
 
 			for (uint32 k = 1; k < nset; k++)
