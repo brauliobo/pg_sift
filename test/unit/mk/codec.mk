@@ -42,4 +42,4 @@ FX_col/codec/enc/wide  = $(CPU)
 
 TESTS    += col/f1/setsum
 AUTOSTUB += col/f1/setsum
-LIB_col/f1/setsum = col/f1/setsum.c
+LIB_col/f1/setsum = col/f1/setsum.c col/f1/point.c

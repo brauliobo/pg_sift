@@ -17,6 +17,20 @@ summary_size(const int64 *keys, uint32 n, Size budget)
 	return size;
 }
 
+static void
+check_summary(const int64 *keys, uint32 n, uint8 kind)
+{
+	StringInfoData out;
+	SiftCSet	set;
+
+	initStringInfo(&out);
+	SIFT_CHECK(sift_cset_build(keys, n, SIFT_CSET_LIMIT, &out));
+	SIFT_CHECK(sift_cset_open((const uint8 *) out.data, out.len, &set));
+	SIFT_CHECK(set.kind == kind && set.n == n);
+	SIFT_CHECK(sift_cset_matches(&set, keys, n));
+	pfree(out.data);
+}
+
 int
 main(void)
 {
@@ -29,6 +43,8 @@ main(void)
 		if (i % 100 < 50)
 			runs[n++] = i;
 	SIFT_CHECK(n == lengthof(runs));
+	check_summary(sparse, SIFT_CSET_LIMIT, SIFT_CSET_EXACT);
+	check_summary(sparse, SIFT_CSET_LIMIT + 1, SIFT_CSET_BLOOM);
 	SIFT_CHECK(summary_size(sparse, lengthof(sparse), 0) == -1);
 	SIFT_CHECK(summary_size(sparse, lengthof(sparse), 1) == -1);
 	SIFT_CHECK(summary_size(sparse, lengthof(sparse), 16) == -1);
