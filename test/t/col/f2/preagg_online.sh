@@ -94,16 +94,23 @@ out=$(sql pa "SELECT NOT busy FROM sift.maintain('totals')" "SELECT state FROM s
 check "populate while another session owns the table DDL lock" test "$out" = $'t\nready'
 sess_close ddl
 sql pa <<'SQL' >/dev/null || bail "churn"
-SET sift.async_maintenance = off;
+\ir test/common/sql/col/f2/derived.sql
+SET sift.agg_force = on;
+SELECT $$SELECT m.key, count(*), sum(m.value::float8)
+         FROM metrics, jsonb_each_text(doc) m GROUP BY 1$$ AS q \gset
 CREATE TABLE sizes(physical bigint, payload bigint);
 SELECT format('UPDATE metrics SET doc = ''{"a":3,"b":4,"c":5}'' WHERE id=%s',i*997),
        'VACUUM metrics', 'SELECT * FROM sift.maintain(''totals'')',
        'SELECT * FROM sift.maintain(''totals'')',
-       'INSERT INTO sizes SELECT size_bytes,data_bytes FROM sift.status(''totals'')'
+       'INSERT INTO sizes SELECT size_bytes,data_bytes FROM sift.status(''totals'')',
+       CASE WHEN i = 1 THEN format($sql$CREATE TABLE moved AS
+           SELECT pg_temp.derived_same(%L) AS parity, pg_temp.derived_uses(pg_temp.derived_plan(%L), 'totals') AS used$sql$,
+           :'q', :'q') END
 FROM generate_series(1,10)i \gexec
 SQL
-out=$(sql pa "SELECT count(*) FROM sift.health('totals') WHERE check_name='derived_lag'")
-check "single-row changes catch up" test "$out" = 0
+out=$(sql pa "SELECT parity, used, NOT EXISTS (SELECT FROM sift.check('totals')),
+              NOT EXISTS (SELECT FROM sift.health('totals') WHERE check_name='derived_lag') FROM moved")
+check "relocated groups match the heap and single-row changes catch up" test "$out" = 't|t|t|t'
 out=$(sql pa "SELECT physical, payload, physical <= 2*payload + 10*current_setting('block_size')::int
               FROM sizes ORDER BY physical - 2*payload DESC LIMIT 1")
 diag "physical bytes, payload bytes, within budget: $out"

@@ -17,7 +17,9 @@
 
 #include "agg/stats.h"
 #include "col/f2/cache.h"
+#include "col/f2/part/format.h"
 #include "col/f2/derived/derived.h"
+#include "col/f2/tail_int.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/lookup/build.h"
@@ -28,13 +30,17 @@
 #include "core/catalog.h"
 #include "core/crash_point.h"
 #include "core/compat.h"
+#include "core/f2/inspect.h"
 #include "core/f2/progress.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
+#include "core/maint/maint.h"
 #include "core/maint/pace.h"
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
+#include "core/page_io.h"
+#include "core/restrict.h"
 #include "core/sql/inspect_ops.h"
 #include "core/sql/sql.h"
 #include "core/meta_peek.h"
@@ -334,6 +340,92 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 	return n == prev_gens;
 }
 
+static bool
+derived_reclaim_due(Relation index)
+{
+	const SiftF2Free space = sift_f2_inspect_free(index);
+	const uint64 blocks = space.quarantine_blocks + space.reusable_blocks + space.struct_pending_blocks;
+
+	return blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+		blocks * 100 >= (uint64) RelationGetNumberOfBlocks(index) * SIFT_TAIL_SHRINK_FREE_PCT;
+}
+
+static const SiftPart *
+live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw)
+{
+	Buffer buf = sift_blk_read(index, hw - 1, BUFFER_LOCK_SHARE);
+	Page page = BufferGetPage(buf);
+	uint64 gen = sift_page_layout_ok(page) && SiftPageGetOpaque(page)->type == SIFT_PT_DATA ? SiftPageGetOpaque(page)->gen : 0;
+
+	UnlockReleaseBuffer(buf);
+	if (gen == 0)
+		return NULL;
+	for (int i = 0; i < previous->n; i++)
+		if (previous->records[i].link.derived_gen == gen)
+		{
+			const SiftPart *part = sift_part_open_desc(index, &previous->records[i].part, sift_derived_part_id(index));
+			SiftTailPart tail = {.stream = part->extents,.nstream = part->hdr.total_extents};
+
+			return !part->is_packed && !part->remote && sift_tail_stream_hi(&tail) == hw ? part : NULL;
+		}
+	return NULL;
+}
+
+static bool
+move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommittedGuard *guard)
+{
+	const SiftF2Free space = sift_f2_inspect_free(index);
+	const uint64 available = space.reusable_blocks + space.quarantine_blocks;
+	uint64 reusable = space.reusable_blocks;
+	const BlockNumber hw = sift_col_meta_read(index).high_water;
+	BlockNumber cut;
+	SiftDerivedLedger next = *previous;
+	const SiftPart *part;
+	SiftPartMove move;
+	SiftExtent *to;
+	uint64 want;
+	int nto;
+
+	if (previous->nblocks > SIFT_TAIL_LIST_PAGES || available < SIFT_TAIL_SHRINK_MIN_BLOCKS ||
+		available * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT || hw > RelationGetNumberOfBlocks(index) ||
+		sift_maint_standby_blocks_tail() || sift_xid_unassignable())
+		return false;
+	part = live_tail_part(index, previous, hw);
+	if (!part)
+		return false;
+	if (space.quarantine_blocks && !sift_maint_standby_streams() && !sift_fsm_scanned_here(index) &&
+		ConditionalLockRelation(index, AccessExclusiveLock))
+	{
+		if (!sift_horizon_vacuum_reading(index) && !sift_maint_standby_streams())
+			(void) sift_fsm_reclaim_exclusive(index, true);
+		UnlockRelation(index, AccessExclusiveLock);
+		reusable = sift_fsm_reusable_blocks(index);
+	}
+	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
+		return false;
+	cut = hw - Min(reusable, SIFT_TAIL_MOVE_BLOCKS);
+	want = sift_tail_blocks_from(part->extents, part->hdr.total_extents, cut);
+	if (!sift_maint_step_can_write_est(sift_f2_step_budget(),
+				sift_maint_page_write_cost(index, want + 5 + 6 * previous->nblocks), false))
+		return false;
+	const int max = Min(want, SIFT_TAIL_MAX_PIECES);
+
+	to = palloc_array(SiftExtent, max);
+	nto = sift_fsm_alloc_below(index, want, cut, false, to, max);
+	if (!nto)
+		return false;
+	sift_uncommitted_guard_track_extents(guard, to, nto);
+	move = sift_part_move_tail_guarded(index, part, cut, to, nto, guard);
+	next.records = palloc_array(SiftDerivedRecord, previous->n);
+	memcpy(next.records, previous->records, previous->n * sizeof(*next.records));
+	for (int i = 0; i < next.n; i++)
+		if (next.records[i].link.derived_gen == part->hdr.part_gen)
+			next.records[i].part.header_blk = move.header_blk;
+	sift_derived_ledger_write(index, &next, previous, guard);
+	sift_fsm_release(index, move.freed, move.nfreed, ReadNextFullTransactionId());
+	return true;
+}
+
 bool
 sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step)
 {
@@ -445,6 +537,21 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		}
 		else
 			sift_uncommitted_guard_disarm(&build->guard);
+		if (!changed && step && *step == SIFT_MSTEP_DONE && !sift_maint_step_spent(sift_f2_step_budget()) &&
+			derived_reclaim_due(index))
+		{
+			SiftTailShrinkResult shrink = sift_fsm_tail_shrink(index, false);
+
+			if (ops->kind == SIFT_AM_PREAGG && previous.header.derived_state == SIFT_DERIVED_READY &&
+				!shrink.lock_skipped && !shrink.standby_skipped && !sift_maint_step_spent(sift_f2_step_budget()))
+			{
+				sift_uncommitted_guard_init(&build->guard, index);
+				if (move_idle_tail(index, &previous, &build->guard))
+					(void) sift_fsm_tail_shrink(index, true);
+				else
+					sift_uncommitted_guard_disarm(&build->guard);
+			}
+		}
 	}
 	PG_CATCH();
 	{
@@ -747,6 +854,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 			sift_f2s_bridge_prune(base.rel);
 		if (changed && !spent)
 			(void) sift_fsm_tail_shrink(index, false);
+		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_due(index))
+			step = SIFT_MSTEP_MORE;
 		if (changed || (step != SIFT_MSTEP_BUSY && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
