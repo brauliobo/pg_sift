@@ -128,7 +128,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  rowlock_rel_rows       | SIFT_ROWLOCK_REL_ROW_CAP        |               32768 | t         | t
  rowlock_staged         | SIFT_ROWLOCK_STAGED_CAP         |                4096 | t         | t
  s3_part_min            | S3_PART_MIN                     |            16777216 | t         | t
- scope_batch_bytes      | SLOT_BATCH_MAX_BYTES            |             8388608 | t         | t
+ scope_batch_bytes      | SLOT_BATCH_MAX_BYTES            |              131072 | t         | t
  scope_batch_entries    | SIFT_SCOPE_BATCH_MAX_ENTRIES    |          2147483648 | t         | t
  scope_batch_granules   | SLOT_BATCH_MAX_GRANS            |                  64 | t         | t
  scope_build_mem_min    | SIFT_SCOPE_BUILD_MEM_MIN        |            16777216 | t         | t
@@ -380,7 +380,7 @@ agg.topn.f2.expand|winners.rows|rows|14
 bm25.merge.step.select|candidate.visits|segments|
 bm25.merge.step.select|directory.loads|count|1
 bm25.merge.step.select|inputs.segments|segments|4
-scope.cic.fold|batch.bytes|bytes|8388608
+scope.cic.fold|batch.bytes|bytes|131072
 scope.cic.fold|batch.granules|granules|1
 scope.cic.fold|payload.bytes|bytes|12345
 scope.cic.fold|payload.loads|granules|128

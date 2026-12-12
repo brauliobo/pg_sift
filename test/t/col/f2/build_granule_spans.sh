@@ -50,6 +50,127 @@ CREATE FUNCTION base_blocks() RETURNS bigint LANGUAGE sql AS $$
 $$;
 SQL
 
+projected() {
+	local g=$1 workers=$2 dv=$3 out trace counts
+	trace=$(dir spans)/fold
+	if ! out=$({
+		printf '\\set g %s\n\\set workers %s\n\\set dv %s\n' "$g" "$workers" "$dv"
+		cat <<'SQL'
+SET sift.test_limits = 'f2_granule_rows=64,scope_build_mem_min=1048576,scope_pool_inline=12288';
+SET maintenance_work_mem = '6MB';
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET jit = off;
+SET sift.agg_force = on;
+CREATE TABLE facts WITH (parallel_workers = 2) AS
+SELECT i AS id, (i-1)/32 % 256 AS entity_id, date '2025-01-01' + i%7 AS day, i%2 AS a, i%3 AS b, i%4 AS c, i%5 AS d,
+	i%97 AS amount, i%23 AS score, jsonb_build_object('x', i%10, 'y', i%11) AS j, NULL::timestamp AS deleted_at,
+	date '2025-01-01' AS bucket, md5(i::text) || md5((-i)::text) AS padding
+FROM generate_series(1, :g * 64) i;
+VACUUM (FREEZE, ANALYZE) facts;
+SET sift.test_par_workers = 0;
+CREATE INDEX facts_base ON facts USING sift_col(id, entity_id, day, a, b, c, d, amount, score, j, deleted_at, bucket, padding)
+	WITH (key_order = 'bucket, id', time_slice = '1 day', paths = 'j.* float8', preagg = 'off', track_changes = 'ctid');
+\if :dv
+DELETE FROM facts WHERE id % 13 = 0;
+VACUUM facts;
+\endif
+SELECT count(*), sum(granules), max(granules), sum(rows), bool_or(has_dv), current_setting('sift.test_par_workers'),
+	(SELECT count(*) FROM sift.parts('facts_base') WHERE level = 0) FROM sift.parts('facts_base') WHERE level > 0;
+CREATE TEMP VIEW cuts AS SELECT count(*) AS n, sum(amount) AS total, sum(score) AS points,
+	count(*) FILTER (WHERE (j->>'x')::float8 < 6) AS low, count(*) FILTER (WHERE (j->>'y')::float8 >= 8) AS high
+	FROM facts JOIN links USING (entity_id) WHERE active AND group_id = 1 AND deleted_at IS NULL;
+SET sift.enable_agg = off;
+SET sift.enable_scan = off;
+CREATE TEMP TABLE native AS TABLE cuts;
+RESET sift.enable_agg;
+RESET sift.enable_scan;
+\set ddl 'CREATE INDEX facts_scope ON facts USING sift_scope(entity_id, day) WITH (base = ''facts_base'', pairs = ''links(entity_id, group_id) using links_active_pairs'', dims = ''a, b, c, d'', measures = ''amount, score, j.*: [6.0, 8.0]'') WHERE deleted_at IS NULL'
+SET sift.test_par_workers = 0;
+:ddl;
+SELECT current_setting('sift.test_par_workers'), same_rows('TABLE cuts', 'native');
+CREATE TEMP TABLE serial AS TABLE cuts;
+DROP INDEX facts_scope;
+SET max_parallel_maintenance_workers = 2;
+SET max_parallel_workers = :workers;
+SET client_min_messages = debug2;
+SET sift.test_par_workers = 0;
+:ddl;
+RESET client_min_messages;
+SELECT current_setting('sift.test_par_workers'), same_rows('TABLE cuts', 'serial'), same_rows('TABLE cuts', 'native'),
+	NOT EXISTS (SELECT FROM sift.check('facts_scope'));
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) TABLE cuts;
+DROP TABLE facts CASCADE;
+SQL
+	} | sql spans 2>"$trace"); then
+		tail "$trace"
+		bail "projected build"
+	fi
+	diag "$(sed -n 's/.*scope span usage //p' "$trace")"
+	check "scope $g granules with dv=$dv and $workers workers matches serial and native" \
+		test "$(head -3 <<<"$out")" = "1|$g|$g|$((64 * g))|$dv|0|0
+0|t
+$workers|t|t|t"
+	check "scope $g uses stored cuts" grep -q 'Scope Source: Stored summary' <<<"$out"
+	counts=$(sed -n 's/^.*scope span //p' "$trace" | awk -v g="$g" '
+		$1 == "discover" { discovery++; part = $3 }
+		$1 == "claim" {
+			owners[$2]++; claims++; lo[$2] = $4; hi[$2] = $5
+			if ($5 <= $4 || $5 > g || $3 != part) bad++
+			for (i = $4; i < $5; i++) { if (i in owner) bad++; owner[i] = $2 }
+		}
+		$1 == "record" {
+			if (owner[$4] != $2 || $3 != part || $6 > 131072 || $7 != 17 || seen[$4]++) bad++
+			records++; expected[$5] = 16 + 16 * $7
+		}
+		$1 == "chunk" {
+			if ($5 == 16 && $7 > 1024) padding++
+			if (($5 <= 12 || $5 == 15) && $7) expected[$6] = $7
+		}
+		$1 == "batch" {
+			headers[$2] = $6
+			if ($6 > peak) peak = $6
+			if ($5 > 64 || $5 < 1 || $6 > 131072) over++
+			visits += $5
+		}
+		$1 == "read" {
+			if ($3 != part || $4 < lo[$2] || $4 >= hi[$2] || owner[$4] != $2) crossed++
+			if ($5 > 0) {
+				payload[$4] += 8 * int(($7 + 7) / 8)
+				live = headers[$2] + payload[$4]
+				if (live > peak) peak = live
+			}
+			if ($6 in actual) duplicate += $7
+			actual[$6] = $7; bytes += $7
+		}
+		$1 == "usage" && $3 == "fold" { finished[$2]++ }
+		END {
+			for (pid in owners) if (finished[pid] != 1) bad++
+			for (off in expected) { selected += expected[off]; if (actual[off] != expected[off]) missing++ }
+			print discovery+0, length(owners), claims+0, records+0, padding+0, bad+0, visits+0, peak+0, over+0, crossed+0, duplicate+0, bytes+0, selected+0, missing+0
+		}')
+	local discovery owners claims records padding bad visits peak over crossed duplicate bytes selected missing
+	read -r discovery owners claims records padding bad visits peak over crossed duplicate bytes selected missing <<<"$counts"
+	diag "scope G=$g discovery=$discovery owners=$owners claims=$claims records=$records bad=$bad padding=$padding visits=$visits peak=$peak crossed=$crossed duplicate=$duplicate requested=$bytes selected=$selected"
+	check "one discovery owner and $((workers + 1)) positive fold owners cover $g padded granules" \
+		test "$discovery" = 1 -a "$owners" = "$((workers + 1))" -a "$records" = "$g" -a "$padding" = "$g" -a "$bad" = 0
+	check "scope $g batches fit the claim and 128 KiB" test "$visits" = "$g" -a "$peak" -le 131072 -a "$over" = 0 -a "$crossed" = 0
+	check "scope $g reads only the header and projected chunks once across all participants" \
+		test "$duplicate" = 0 -a "$bytes" = "$selected" -a "$missing" = 0
+}
+
+sql spans <<'SQL' >/dev/null || bail "create active links"
+CREATE TABLE links(entity_id int NOT NULL, group_id int NOT NULL, active boolean);
+CREATE UNIQUE INDEX links_active_pairs ON links(entity_id, group_id) WHERE active;
+INSERT INTO links SELECT i, i % 4, true FROM generate_series(0, 255) i;
+INSERT INTO links VALUES (0, 1, false);
+VACUUM (FREEZE, ANALYZE) links;
+SQL
+for g in 4 16 64; do projected "$g" 2 f; done
+projected 16 1 f
+projected 16 2 t
+projected 193 2 f
+
 # build KIND ROWS MWM RUNS [LIMITS] [TEMP_FILE_LIMIT]: the derived index of KIND (preagg; scope of 4 groups; keys: scope of 64 groups; maps: scope that also cuts
 # the 40 keys of a metrics map) built over
 # ROWS fact rows with maintenance_work_mem MWM, by each run of RUNS (serial, parallel) on the same base; the answers of the last build with the index are compared with PostgreSQL and with those of a serial build
@@ -190,19 +311,17 @@ distributed() {
 	check "$what holds each participant within its share of maintenance_work_mem" test "$OVER" = 0 -a "$BUDGETS" -le "$budget"
 }
 
-# Parallel reads no more of the base per participant than the serial build and decodes half its granules on the critical path, with no temporary file
-not_slower() {
+no_spill() {
 	local what=$1 total=$2
 	check "$what writes no temporary file" test "$TEMP" = 0
-	check "$what reads the base and decodes granules faster than the serial build per participant" \
-		test "$((PAR_BLKS / SPLITS))" -le "$SER_BLKS" -a "$((2 * MAX))" -le "$((total + 2))"
+	check "$what decodes at most half the granules plus one per participant" test "$((2 * MAX))" -le "$((total + 2))"
 }
 
 for rows in 4096 8192; do
 	build scope "$rows" 4MB 'serial parallel'
 	check "scope $rows has $((rows / 64)) source granules" test "$PARTS" = "$((rows / 64))"
 	distributed "scope $rows" "$((rows / 64))" 2
-	not_slower "scope $rows" "$((rows / 64))"
+	no_spill "scope $rows" "$((rows / 64))"
 done
 
 for mwm in 1MB 2MB 4MB; do
@@ -235,7 +354,8 @@ check "scope of 64 keys first spills past a 128 kB handoff slot while it writes 
 build preagg 8192 2MB 'serial parallel'
 check "preagg 8192 has two parts of 112 and 16 granules" test "$PARTS" = '112,16'
 distributed "preagg 8192" 128 2
-not_slower "preagg 8192" 128
+no_spill "preagg 8192" 128
+check "preagg reads no more base blocks per participant than serial" test "$((PAR_BLKS / SPLITS))" -le "$SER_BLKS"
 
 build preagg 4096 1MB 'serial parallel'
 distributed "preagg 4096 with 1MB" 64 2

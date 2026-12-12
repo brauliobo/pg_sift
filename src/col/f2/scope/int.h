@@ -19,7 +19,7 @@
 #include "core/meta_peek.h"
 
 #define SLOT_BATCH_MAX_GRANS 64
-#define SLOT_BATCH_MAX_BYTES (8U << 20)
+#define SLOT_BATCH_MAX_BYTES (128U << 10)
 
 typedef struct SiftScopeMeasureOption
 {

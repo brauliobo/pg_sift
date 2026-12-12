@@ -140,7 +140,6 @@ phys_cfg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return c;
 }
 
-/* batch: a build reads every column of the granules in order, a read ahead of whole records; a query reads only the columns it wants */
 static void
 decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, bool batch, SiftScopeRows *r)
 {
@@ -153,7 +152,6 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	const int	excl_phys = want_filter ? sift_f2s_slot_phys(p, s, p->excl_leaf) : -1;
 	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
 	SiftGranuleDesc gd;
-	char	   *rec;
 	SiftGranuleView v;
 	RowSel		sel;
 
@@ -174,10 +172,29 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
-	if (p->predicate != NULL && !batch)
-		sift_f2s_predicate_want(p, s, want);
-	rec = sift_f2s_slot_granule_cols(p, s, g, batch ? NULL : want, &gd);
-	v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
+	if (batch)
+	{
+		bool	   *first = want;
+
+		v = sift_f2s_build_view(p, s, g, &gd);
+		if (p->predicate != NULL)
+		{
+			first = palloc0(part->hdr.ncols);
+			sift_f2s_predicate_want(p, s, first);
+			if (excl_phys >= 0)
+				first[excl_phys] = true;
+		}
+		sift_f2s_project(p, s, g, &v, first);
+	}
+	else
+	{
+		char	   *rec;
+
+		if (p->predicate != NULL)
+			sift_f2s_predicate_want(p, s, want);
+		rec = sift_f2s_slot_granule_cols(p, s, g, want, &gd);
+		v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
+	}
 	sel = (RowSel) {at, at != NULL ? nat : gd.nrows};
 	*r = (SiftScopeRows) {.n = sel.n,.want_extra = want_extra,.want_filter = want_filter,
 		.dset_filter_meas_p1 = (need & SIFT_F2S_NEED_MEAS) && sc->shape.ndsets >= 2 && sc->dset_filter_meas >= 0 &&
@@ -203,6 +220,8 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 		}
 		r->excluded = memset(palloc(sel.n), 1, sel.n);
 	}
+	if (batch && p->predicate != NULL)
+		sift_f2s_project(p, s, g, &v, want);
 	if (need & SIFT_F2S_NEED_MEMBER)
 		r->member = sc->mem != NULL ? sift_f2s_mem_ints(sc->mem, &v, sc->member_leaf, sel.at, sel.n, &r->member_null) : col_ints(&v, sc->member_leaf, sel, &r->member_null);
 	if (sc->time_leaf >= 0 && (need & SIFT_F2S_NEED_TIME))

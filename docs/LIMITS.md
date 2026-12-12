@@ -52,7 +52,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
 | granules in a scope payload batch | `64 granules` | split the batch | — | `col/f2/scope/int.h` `SLOT_BATCH_MAX_GRANS` |
-| scope payload batch target after the first record | `8,388,608 (8 MiB) bytes` | start another batch | — | `col/f2/scope/int.h` `SLOT_BATCH_MAX_BYTES` |
+| scope payload batch target after the first record | `131,072 (128 KiB) bytes` | start another batch | — | `col/f2/scope/int.h` `SLOT_BATCH_MAX_BYTES` |
 | segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB) | `64 segments` | the step merges the cheapest window of them; a forced merge goes on in passes | `maintenance_work_mem` | `col/f1/maint/int.h` `MERGE_MAX_FANIN` |
 | the entries an OFFSET over a global order leaves to the heap to confirm, and the entries of one group of an order read group after group that it checks at once (12 bytes each); a longer one is walked | `1,048,576 entries` | the entries the skip leaves are read one by one, as without the skip (the rows are the same) | — | `col/f1/amscan/ord_merge_int.h` `GORD_PEND_MAX` |
 | the bytes a seekable chunk of an order array (a fence key every 32 entries) may take, against the plain chunk of the same entries: the writer keeps the seekable form of a chunk up to this; 0 writes none | `115 percent` | the chunk is written plain and read by the old walk (the rows are the same) | — | `col/f1/gorder/gorder.h` `SIFT_CGORD_SEEK_MAX_PCT` |
@@ -205,7 +205,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `aee4a9d4a22d3dd4b3889d7314939c30c47527c035dc6b51fbe1a2a5ab15af45`.
+Schema 1, `b8f864af9c90a3a08aa371904350d15635cb480f67dd9ed0663124414e6c6caa`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.

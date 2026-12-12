@@ -11,6 +11,7 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/hot_cache.h"
+#include "col/granule/part/int.h"
 #include "core/memtrack.h"
 #include "core/int128.h"
 #include "core/page_io.h"
@@ -169,69 +170,146 @@ sift_f2s_slot_preagg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return s->preagg;
 }
 
+static char *
+batch_alloc(SiftF2ScopeParts *p, MemoryContext cx, Size size)
+{
+	if (p->batch_mem == NULL)
+		return MemoryContextAlloc(cx, size);
+	if (sift_mem_would_exceed(p->batch_mem, size))
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope build needs %zu bytes for projected granule data", size),
+						errhint("Raise maintenance_work_mem.")));
+	return sift_mem_alloc(p->batch_mem, cx, size);
+}
+
+static void
+read_headers(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint32 hdrlen)
+{
+	const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
+	const SiftSecDirEntry *gs = sift_part_section(s->part, SEC_GRANULES);
+	const uint32 end = p->batch_mem == NULL ? s->ng : p->claim_end;
+	MemoryContext cx = sift_f2s_cx(p, &p->batch_cx, "sift scope batch headers");
+	SiftByteRange ranges[SLOT_BATCH_MAX_GRANS];
+	Size		room = SLOT_BATCH_MAX_BYTES;
+	uint32		n = 0;
+
+	MemoryContextReset(cx);
+	if (p->batch_mem != NULL)
+	{
+		const Size	held = sift_mem_used(p->batch_mem);
+		const Size	budget = p->batch_mem->hard_limit;
+
+		room = Min(room, budget - Min(held, budget));
+	}
+	Assert(g < end && end <= s->ng);
+	while (n < SLOT_BATCH_MAX_GRANS && n < end - g)
+	{
+		const SiftGranuleDesc *gd = &dir[g + n];
+
+		if (!sift_part_granule_fits(s->part, gs, gd))
+			SIFT_CORRUPT(p->rel, "Granule %u of the scope base lies outside its section.", g + n);
+		if (n > 0 && gd->data_len > room)
+			break;
+		ranges[n] = (SiftByteRange) {gs->off + gd->data_off, hdrlen, n * hdrlen};
+		n++;
+		if (gd->data_len >= room)
+			break;
+		room -= gd->data_len;
+	}
+	p->batch_headers = batch_alloc(p, cx, n * hdrlen);
+#ifdef SIFT_TESTING
+	elog(DEBUG2, "scope span batch %d " UINT64_FORMAT " %u %u %u", MyProcPid, s->part_gen, g, n, n * hdrlen);
+	for (uint32 i = 0; i < n; i++)
+		elog(DEBUG2, "scope span read %d " UINT64_FORMAT " %u -1 " UINT64_FORMAT " %u", MyProcPid, s->part_gen, g + i, ranges[i].off, ranges[i].len);
+#endif
+	sift_part_read_ranges(p->rel, s->part, ranges, n, p->batch_headers, SIFT_IOS_MAINT_SEQ);
+	p->batch_slot = (int) (s - p->s);
+	p->batch_g0 = g;
+	p->batch_g1 = g + n;
+}
+
+SiftGranuleView
+sift_f2s_build_view(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleDesc *gd)
+{
+	const uint32 hdrlen = sift_part_granule_hdrlen(s->part);
+	const char *rec;
+	SiftGranuleView v;
+
+	if (p->batch_slot != s - p->s || g < p->batch_g0 || g >= p->batch_g1)
+		read_headers(p, s, g, hdrlen);
+	*gd = sift_f2s_slot_gdir(p, s)[g];
+	rec = p->batch_headers + (g - p->batch_g0) * hdrlen;
+	if (!sift_part_granule_head_ok(s->part, rec, gd))
+		SIFT_CORRUPT(p->rel, "Granule %u of the scope base does not start with its header.", g);
+	v = sift_granule_open_part(p->rel, s->part, rec, gd->data_len, gd);
+#ifdef SIFT_TESTING
+	if (client_min_messages <= DEBUG2)
+	{
+		const uint64 base = sift_part_section(s->part, SEC_GRANULES)->off + gd->data_off;
+
+		elog(DEBUG2, "scope span record %d " UINT64_FORMAT " %u " UINT64_FORMAT " %u %u", MyProcPid, s->part_gen, g, base, gd->data_len, v.hdr->nchunks);
+		for (int i = 1; i < v.hdr->nchunks; i++)
+			elog(DEBUG2, "scope span chunk %d " UINT64_FORMAT " %u %d " UINT64_FORMAT " %u", MyProcPid, s->part_gen, g, i,
+				 base + v.hdr->chunks[i].off, v.hdr->chunks[i].len);
+	}
+#endif
+	return v;
+}
+
+/* The header window stays live across a claim. Only the current granule owns payload, even for records larger than the window. */
+void
+sift_f2s_project(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftGranuleView *v, bool *want)
+{
+	const SiftGranuleHeader *h = v->hdr;
+	const uint64 base = sift_part_section(s->part, SEC_GRANULES)->off + sift_f2s_slot_gdir(p, s)[g].data_off;
+	const char **chunks = palloc0(h->nchunks * sizeof(*chunks));
+	SiftByteRange *ranges = palloc(h->nchunks * sizeof(*ranges));
+	Size		bytes = 0;
+	int			n = 0;
+
+	for (int c = 1; c < h->nchunks; c++)
+	{
+		const SiftChunkRef *ref = &h->chunks[c];
+		const int	group = ref->flags >> SIFT_CHUNK_GROUP_SHIFT;
+
+		if (want[c - 1] && (ref->flags & SIFT_CHUNK_ELEMS) && group + 1 < h->nchunks)
+			want[group] = true;
+	}
+	for (int c = 1; c < h->nchunks; c++)
+	{
+		const SiftChunkRef *ref = &h->chunks[c];
+
+		if (v->chunks != NULL)
+			chunks[c] = v->chunks[c];
+		if (!want[c - 1] || chunks[c] != NULL || ref->len == 0)
+			continue;
+		ranges[n++] = (SiftByteRange) {base + ref->off, ref->len, bytes};
+		bytes = MAXALIGN(bytes + ref->len);
+#ifdef SIFT_TESTING
+		elog(DEBUG2, "scope span read %d " UINT64_FORMAT " %u %d " UINT64_FORMAT " %u", MyProcPid, s->part_gen, g, c, ranges[n - 1].off, ranges[n - 1].len);
+#endif
+	}
+	if (n > 0)
+	{
+		char	   *buf = batch_alloc(p, CurrentMemoryContext, bytes);
+		int			i = 0;
+
+		sift_part_read_ranges(p->rel, s->part, ranges, n, buf, SIFT_IOS_MAINT_SEQ);
+		for (int c = 1; c < h->nchunks; c++)
+			if (want[c - 1] && chunks[c] == NULL && h->chunks[c].len != 0)
+				chunks[c] = buf + ranges[i++].dst_off;
+	}
+	v->chunks = chunks;
+	pfree(ranges);
+}
+
 char *
 sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd)
 {
-	const SiftGranuleDesc *gdir = sift_f2s_slot_gdir(p, s);
 	SiftPart   *part = sift_f2s_slot_part(p, s);
-	const int	slot_idx = (int) (s - p->s);
 	char	   *rec;
 
-	*gd = gdir[g];
-	if (want == NULL)
-	{
-		const SiftSecDirEntry *gs = sift_part_section(part, SEC_GRANULES);
-
-		if (gs != NULL && s->ng > 1 && part->remote == NULL)
-		{
-			if (p->batch_slot != slot_idx || g < p->batch_g0 || g >= p->batch_g1)
-			{
-				uint32		cnt = 0;
-				uint64		total = 0;
-				SiftByteRange ranges[SLOT_BATCH_MAX_GRANS];
-				char	   *buf;
-				MemoryContext old;
-
-				if (p->batch_cx == NULL)
-					p->batch_cx = sift_mem_allocset_create(GetMemoryChunkContext(p), "sift scope batch granules");
-				else
-					MemoryContextReset(p->batch_cx);
-				old = MemoryContextSwitchTo(p->batch_cx);
-				while (g + cnt < s->ng && cnt < SLOT_BATCH_MAX_GRANS &&
-					   (cnt == 0 || total + gdir[g + cnt].data_len <= SLOT_BATCH_MAX_BYTES))
-				{
-					uint64		len = gdir[g + cnt].data_len;
-
-					ranges[cnt] = (SiftByteRange) {
-						.off = gs->off + gdir[g + cnt].data_off,
-						.len = (uint32) len,
-						.dst_off = (uint32) total
-					};
-					total += len;
-					cnt++;
-				}
-				/* check-memory: allow bounded to 8 MiB granule batch window */
-				buf = MemoryContextAllocHuge(p->batch_cx, Max(total, 1));
-				sift_part_read_ranges(p->rel, part, ranges, (int) cnt, buf, SIFT_IOS_MAINT_SEQ);
-				p->batch_rec = palloc(cnt * sizeof(char *));
-				p->batch_len = palloc(cnt * sizeof(uint32));
-				for (uint32 i = 0; i < cnt; i++)
-				{
-					p->batch_rec[i] = buf + ranges[i].dst_off;
-					p->batch_len[i] = ranges[i].len;
-				}
-				p->batch_slot = slot_idx;
-				p->batch_g0 = g;
-				p->batch_g1 = g + cnt;
-				MemoryContextSwitchTo(old);
-			}
-			return p->batch_rec[g - p->batch_g0];
-		}
-		/* check-memory: allow bounded to one granule record */
-		rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
-		sift_part_read_granule_into(p->rel, part, g, NULL, gd, rec);
-		return rec;
-	}
+	*gd = sift_f2s_slot_gdir(p, s)[g];
 	/* check-memory: allow bounded to one granule record */
 	rec = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
 	sift_part_read_granule_into(p->rel, part, g, want, gd, rec);

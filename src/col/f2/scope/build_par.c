@@ -11,6 +11,7 @@
 #include "access/genam.h"
 #include "access/parallel.h"
 #include "access/table.h"
+#include "executor/instrument.h"
 #include "storage/dsm.h"
 #include "utils/memutils.h"
 #include "miscadmin.h"
@@ -201,6 +202,9 @@ count_maps(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker *m
 		scan_part(scan, &PARTS_OF(sh)[i], sh->excl_leaf);
 		MemoryContext old = MemoryContextSwitchTo(scan->cx);
 
+#ifdef SIFT_TESTING
+		elog(DEBUG2, "scope span discover %d " UINT64_FORMAT, MyProcPid, scan->part->d.part_gen);
+#endif
 		sift_f2s_maps_count(scan->p, scan->p->s, map_sink, w);
 		MemoryContextSwitchTo(old);
 		(void) sift_mem_used(mem);
@@ -276,15 +280,18 @@ build_claimed(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker
 			const SiftBuildSpan span = claim(scan, sh, limit - done, spec.mem_budget);
 			const SiftScopeGranSource src = sift_f2s_source(scan->p);
 
+			scan->p->claim_end = span.end - scan->part->base;
+			scan->p->batch_mem = mem;
+#ifdef SIFT_TESTING
+			elog(DEBUG2, "scope span claim %d " UINT64_FORMAT " %u %u", MyProcPid, scan->part->d.part_gen, (uint32) (span.first - scan->part->base), scan->p->claim_end);
+#endif
 			for (uint64 g = span.first; g < span.end; g++)
 			{
 				sift_scope_build_on_granule(b, &src, (uint32) g);
 				sift_f2s_granule_done(scan->p, scan->p->s, (uint32) g - scan->part->base);
 				(void) sift_mem_used(mem);
-#ifdef SIFT_TESTING
 				if (done == 0 && g == span.first)
 					SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
-#endif
 			}
 			done += span.end - span.first;
 		}
@@ -404,6 +411,9 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 
 	sift_mem_init_sub(mem, "scope_par_build", cx, false, sh->spec.mem_budget);
 #ifdef SIFT_TESTING
+	const BufferUsage start = pgBufferUsage;
+	const uint64 wal = pgWalUsage.wal_bytes;
+
 	sift_test_granule_dir_loads = 0;
 #endif
 	store = sift_f2_store_open(storage->base);
@@ -470,6 +480,14 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 		else
 			build_claimed(&scan, sh, out, mem, who);
 		out_len[who] = sift_handoff_finish(out);
+#ifdef SIFT_TESTING
+		elog(DEBUG2, "scope span usage %d %s %zu %zu " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " INT64_FORMAT " " UINT64_FORMAT,
+			 MyProcPid, sh->mode == MODE_MAPS ? "maps" : "fold", mem->peak_bytes, mem->budget,
+			 pgBufferUsage.shared_blks_hit - start.shared_blks_hit, pgBufferUsage.shared_blks_read - start.shared_blks_read,
+			 pgBufferUsage.shared_blks_dirtied - start.shared_blks_dirtied, pgBufferUsage.shared_blks_written - start.shared_blks_written,
+			 pgBufferUsage.temp_blks_read - start.temp_blks_read, pgBufferUsage.temp_blks_written - start.temp_blks_written,
+			 pgWalUsage.wal_bytes - wal);
+#endif
 		participant_end(wc);
 	}
 	PG_CATCH();
