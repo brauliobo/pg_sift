@@ -2,7 +2,7 @@
  * agg/topn/tourn.h - the Top-N tournament: ORDER BY k0 [, k1 ..] LIMIT n OFFSET m over parts of granules whose zones (the range of each key, whether it holds NULLs)
  * are known before a granule is read. The units that may hold a better row are scheduled best first: a priority queue of partitions, parts and granules, each
  * with the best value its zone allows for the leading key. The best n + m rows so far are a heap whose root is the worst of them, theta; when the next unit
- * cannot beat theta, no unit left can on the leading key and the tournament ends without reading them. A unit is expanded only when it is popped: a
+ * cannot beat theta on the leading key, its page is done. Unseen pages and suspended parent heaps retain their own bounds. A unit is expanded only when it is popped: a
  * partition is opened into parts, a part into granules, and a part sorted by the leading key into one frontier granule at a time (the next is queued when
  * the frontier is read), so that a partition that never reaches the top is never opened.
  *
@@ -105,6 +105,7 @@ typedef struct SiftTournOps
 /* queue: the parallel participants' shared bound, NULL when serial; max_bytes bounds the rows kept beyond n + m for WITH TIES */
 extern SiftTournament *sift_tourn_create(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes, SiftMorselQueue *queue);
 extern void sift_tourn_free(SiftTournament *t);
+extern void sift_tourn_page_frontier(SiftTournament *t, uint32 capacity);
 
 /* Queues a unit with the bounds of its leading key and, when known, of the second (NULL: unknown); a unit that cannot beat theta is counted and dropped */
 extern bool sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1);
@@ -129,6 +130,17 @@ extern bool sift_tourn_next(SiftTournament *t, SiftTopNWinRow *row);
 
 typedef struct SiftTournStats
 {
+	uint64		frontier_pushes;
+	uint64		frontier_pops;
+	uint64		frontier_comparisons;
+	uint32		frontier_tokens;
+	uint32		frontier_capacity;
+	Size		frontier_bytes;
+	Size		source_bytes;
+	Size		source_live;
+	Size		tie_bytes;
+	uint64		unsorted_granules;
+	uint64		key_rows;
 	uint64		partitions_pruned;
 	uint64		parts_pruned;
 	uint64		granules_pruned;
@@ -137,7 +149,7 @@ typedef struct SiftTournStats
 	bool		early_terminated;
 } SiftTournStats;
 
-extern const SiftTournStats *sift_tourn_stats(const SiftTournament *t);
+extern SiftTournStats *sift_tourn_stats(SiftTournament *t);
 
 /* float8 to int64 in the order of PostgreSQL: -Infinity < numbers < +Infinity < NaN, and -0 = 0 */
 static inline int64

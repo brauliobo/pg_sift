@@ -31,11 +31,13 @@ typedef struct SiftSourceCursor
 	SiftSourceDelta deltas[SIFT_PARTLIST_DELTA_MAX_DEPTH + 4];
 } SiftSourceCursor;
 
+#define SIFT_SOURCE_PAGE_PARTS 16
+
 typedef struct SiftSourcePage
 {
 	uint32		first;
 	uint32		n;
-	SiftPartDesc parts[16];
+	SiftPartDesc parts[SIFT_SOURCE_PAGE_PARTS];
 } SiftSourcePage;
 
 /* Keep the captured entry under its structural read. A partial window owns an unpinned page until close or exhaustion. */

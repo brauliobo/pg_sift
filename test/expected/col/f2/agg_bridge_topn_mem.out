@@ -159,3 +159,17 @@ RESET sift.agg_force;
 RESET sift.enable_agg;
 DROP FUNCTION topn_blocks(text);
 DROP TABLE probe, items;
+\set ECHO none
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t
+t

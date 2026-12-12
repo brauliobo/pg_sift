@@ -129,3 +129,6 @@ RESET sift.enable_agg;
 
 DROP FUNCTION topn_blocks(text);
 DROP TABLE probe, items;
+
+\set ECHO none
+\ir test/common/sql/col/f2/topn_frontier.sql

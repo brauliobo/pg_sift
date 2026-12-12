@@ -95,7 +95,6 @@ src/agg/spec_pack.c	10
 src/agg/star/exec.c	8
 src/agg/star/leaves.c	16
 src/agg/star/radix.c	20
-src/agg/topn/tourn.c	9
 src/agg/tseries_fast.c	22
 src/agg/two/disjoint.c	9
 src/agg/two/exec.c	9

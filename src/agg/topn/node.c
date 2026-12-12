@@ -29,6 +29,7 @@
 #include "core/errctx.h"
 #include "core/explain.h"
 #include "core/memtrack.h"
+#include "core/phase.h"
 
 /* offset + limit for the tournament; false when a run must sort the rows it is given: LIMIT ALL, WITH TIES, a sum past SIFT_TOURN_MAX_K */
 static bool
@@ -547,6 +548,22 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		const SiftTournStats *ts = sift_tourn_stats(st->tourn);
 		const SiftAggSkipStats none = {0}, *skips = st->src.skips != NULL ? st->src.skips : &none;
 
+		if (es->verbose && ts->frontier_capacity)
+		{
+			if (ts->unsorted_granules)
+				sift_explain_resource(es, SIFT_RESOURCE_agg_topn_f2_expand_frontier_tokens);
+			sift_agg_explain_count(es, "Frontier Tokens", ts->frontier_tokens);
+			sift_agg_explain_count(es, "Frontier Capacity", ts->frontier_capacity);
+			sift_agg_explain_count(es, "Frontier Pushes", ts->frontier_pushes);
+			sift_agg_explain_count(es, "Frontier Pops", ts->frontier_pops);
+			sift_agg_explain_count(es, "Frontier Comparisons", ts->frontier_comparisons);
+			sift_agg_explain_count(es, "Frontier Bytes", ts->frontier_bytes);
+			sift_agg_explain_count(es, "Source Metadata Bytes", ts->source_bytes);
+			sift_agg_explain_count(es, "Source Live Bytes", ts->source_live);
+			sift_agg_explain_count(es, "Tie Buffer Bytes", ts->tie_bytes);
+			sift_agg_explain_count(es, "Unsorted Granules", ts->unsorted_granules);
+			sift_agg_explain_count(es, "Key Rows", ts->key_rows);
+		}
 		sift_agg_explain_count(es, "Top-N Candidate Rows", (int64) st->spec->rows);
 		sift_agg_explain_count(es, "Partitions Skipped", (int64) (ts->partitions_pruned + skips->partitions));
 		sift_agg_explain_count(es, "Storage Parts Skipped", (int64) (ts->parts_pruned + skips->parts));

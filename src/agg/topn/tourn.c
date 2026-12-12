@@ -4,7 +4,7 @@
  *
  * Whether a unit can be skipped is decided on its best value of the leading key and, when the leading keys tie, of the second: a bound of NULLs and numbers
  * is a class (2: NULLs come first and the unit may hold one, 1: a number, 0: NULLs come last and the unit holds nothing else) and a value, and theta is the same
- * pair. A unit strictly below theta on the leading key ends the tournament, because every unit still queued is below it too; below on the second key it is only
+ * pair. A unit strictly below theta on the leading key ends the current heap, because every unit still queued in it is below it too; below on the second key it is only
  * skipped.
  */
 #include "postgres.h"
@@ -16,6 +16,7 @@
 #include "agg/scalar.h"
 #include "agg/topn/tourn.h"
 #include "core/compat.h"
+#include "core/host.h"
 
 typedef enum Verdict
 {
@@ -35,6 +36,8 @@ struct SiftTournament
 	SiftTopNSchedTok *sched;
 	uint32		sched_len;
 	uint32		sched_cap;
+	uint32		sched_base;
+	uint32		depth;
 	SiftTopNWinRow *win;
 	uint32		win_len;
 	uint32		win_cap;
@@ -83,8 +86,8 @@ sift_tourn_free(SiftTournament *t)
 	pfree(t);
 }
 
-const SiftTournStats *
-sift_tourn_stats(const SiftTournament *t)
+SiftTournStats *
+sift_tourn_stats(SiftTournament *t)
 {
 	return &t->st;
 }
@@ -228,8 +231,9 @@ count_pruned(SiftTournament *t, const SiftTopNSchedTok *tok)
 /* ---- the queue of units: the best bound at the root ---- */
 
 static bool
-tok_before(const SiftTournament *t, const SiftTopNSchedTok *a, const SiftTopNSchedTok *b)
+tok_before(SiftTournament *t, const SiftTopNSchedTok *a, const SiftTopNSchedTok *b)
 {
+	t->st.frontier_comparisons++;
 	if (a->null_prio != b->null_prio)
 		return a->null_prio > b->null_prio;
 	if (a->null_prio == 1 && a->best_val != b->best_val)
@@ -239,10 +243,25 @@ tok_before(const SiftTournament *t, const SiftTopNSchedTok *a, const SiftTopNSch
 	return a->part_slot != b->part_slot ? a->part_slot < b->part_slot : a->local_g < b->local_g;
 }
 
+void
+sift_tourn_page_frontier(SiftTournament *t, uint32 capacity)
+{
+	if (capacity < 4)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("a Top-N frontier needs at least four tokens")));
+	t->sched = MemoryContextAlloc(t->cxt, capacity * sizeof(*t->sched));
+	t->sched_cap = capacity;
+	t->depth = 1;
+	t->st.frontier_capacity = capacity;
+	t->st.frontier_bytes = GetMemoryChunkSpace(t->sched) + GetMemoryChunkSpace(t);
+}
+
 static void
 sched_add(SiftTournament *t, const SiftTopNSchedTok *tok)
 {
+	SiftTopNSchedTok *heap;
 	uint32		i;
+
+	SIFT_INVARIANT(!t->depth || t->sched_len + t->depth < t->sched_cap, "Top-N frontier exceeded its token limit");
 
 	if (t->sched_len == t->sched_cap)
 	{
@@ -250,33 +269,38 @@ sched_add(SiftTournament *t, const SiftTopNSchedTok *tok)
 		t->sched = t->sched ? repalloc(t->sched, (Size) t->sched_cap * sizeof(*t->sched)) :
 			MemoryContextAlloc(t->cxt, (Size) t->sched_cap * sizeof(*t->sched));
 	}
-	for (i = t->sched_len++; i > 0 && tok_before(t, tok, &t->sched[(i - 1) / 2]); i = (i - 1) / 2)
-		t->sched[i] = t->sched[(i - 1) / 2];
-	t->sched[i] = *tok;
+	heap = t->sched + t->sched_base;
+	for (i = t->sched_len++ - t->sched_base; i > 0 && tok_before(t, tok, &heap[(i - 1) / 2]); i = (i - 1) / 2)
+		heap[i] = heap[(i - 1) / 2];
+	heap[i] = *tok;
+	t->st.frontier_pushes++;
+	t->st.frontier_tokens = Max(t->st.frontier_tokens, t->sched_len + t->depth);
 }
 
 static SiftTopNSchedTok
 sched_pop(SiftTournament *t)
 {
-	const SiftTopNSchedTok top = t->sched[0],
-				last = t->sched[--t->sched_len];
+	SiftTopNSchedTok *heap = t->sched + t->sched_base;
+	const uint32 n = --t->sched_len - t->sched_base;
+	const SiftTopNSchedTok top = heap[0], last = heap[n];
 	uint32		i = 0;
 
 	for (;;)
 	{
 		uint32		c = 2 * i + 1;
 
-		if (c >= t->sched_len)
+		if (c >= n)
 			break;
-		if (c + 1 < t->sched_len && tok_before(t, &t->sched[c + 1], &t->sched[c]))
+		if (c + 1 < n && tok_before(t, &heap[c + 1], &heap[c]))
 			c++;
-		if (!tok_before(t, &t->sched[c], &last))
+		if (!tok_before(t, &heap[c], &last))
 			break;
-		t->sched[i] = t->sched[c];
+		heap[i] = heap[c];
 		i = c;
 	}
-	if (t->sched_len)
-		t->sched[i] = last;
+	if (n)
+		heap[i] = last;
+	t->st.frontier_pops++;
 	return top;
 }
 
@@ -363,6 +387,7 @@ tie_add(SiftTournament *t, const SiftTopNWinRow *row)
 	{
 		t->tie_cap = (uint32) Min(Max((uint64) t->tie_cap * 2, 64), t->max_tie_rows);
 		t->tie = t->tie ? repalloc(t->tie, (Size) t->tie_cap * sizeof(*t->tie)) : MemoryContextAlloc(t->cxt, (Size) t->tie_cap * sizeof(*t->tie));
+		t->st.tie_bytes = GetMemoryChunkSpace(t->tie);
 	}
 	t->tie[t->tie_len++] = *row;
 }
@@ -508,17 +533,17 @@ sift_tourn_step(SiftTournament *t, const SiftTournOps *ops, void *src)
 	SiftTopNSchedTok tok;
 	Verdict		v;
 
-	if (t->sched_len == 0)
+	if (t->sched_len == t->sched_base)
 		return false;
 	tok = sched_pop(t);
 	v = tok_verdict(t, &tok);
 	if (v == V_CANNOT_KEY0)
 	{
 		count_pruned(t, &tok);
-		for (uint32 i = 0; i < t->sched_len; i++)
+		for (uint32 i = t->sched_base; i < t->sched_len; i++)
 			count_pruned(t, &t->sched[i]);
-		t->sched_len = 0;
-		t->st.early_terminated = true;
+		t->sched_len = t->sched_base;
+		t->st.early_terminated = t->depth == 0;
 		return false;
 	}
 	if (v == V_CANNOT)
@@ -530,8 +555,23 @@ sift_tourn_step(SiftTournament *t, const SiftTournOps *ops, void *src)
 	{
 		case STOK_PARTITION:
 		case STOK_PART:
-			ops->expand(src, t, &tok);
-			break;
+			{
+				const uint32 base = t->sched_base;
+
+				if (t->depth)
+				{
+					t->sched_base = t->sched_len;
+					t->depth++;
+				}
+				ops->expand(src, t, &tok);
+				if (t->depth)
+				{
+					Assert(t->sched_len == t->sched_base);
+					t->sched_base = base;
+					t->depth--;
+				}
+				break;
+			}
 		case STOK_KEY_FRONTIER:
 			ops->frontier_next(src, t, &tok);
 			sift_fallthrough;
