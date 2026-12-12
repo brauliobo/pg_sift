@@ -50,10 +50,6 @@ array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) w->expr);	2 * the WHEN
 array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) w->result);	2 * the WHENs + 1 is checked against SIFT_VEXPR_MAX_ARGS before the loop
 array-append	src/agg/vexpr.c	args[n++] = conv(c, (Node *) ce->defresult);	2 * the WHENs + 1 is checked against SIFT_VEXPR_MAX_ARGS before the loop
 array-append	src/agg/vexpr.c	args[n++] = conv(c, arg);	the arguments are at most SIFT_VEXPR_MAX_ARGS (checked before the loop)
-array-append	src/agg/vexpr/ext_exec.c	digits[n++] = (char) ('0' + (int) (cur % 10));	a 128-bit magnitude has at most 39 decimal digits and the array holds 48
-array-append	src/agg/vexpr/ext_exec.c	text[o++] = '-';	the text holds the sign, at most 39 digits and a point: 64 bytes
-array-append	src/agg/vexpr/ext_exec.c	text[o++] = digits[i];	the text holds the sign, at most 39 digits and a point: 64 bytes
-array-append	src/agg/vexpr/ext_exec.c	text[o++] = '.';	the text holds the sign, at most 39 digits and a point: 64 bytes
 blocknumber-sum	src/col/f2/part/format.c	BlockNumber blk = ext[e].start + b;	the extents are blocks of this relation that sift_bulk_extend has just extended it to, and PostgreSQL refuses a relation past MaxBlockNumber
 blocknumber-sum	src/table/f2/blob.c	BlockNumber blk = ref->ext[e].start + b;	the extents of a blob reference are blocks of this relation written by this file, and sift_blk_read refuses a block past its end
 cast-after-product	src/agg/vexpr/cal.c	d[i] = (int64) (q * per - bias + shift);	q is the floor of u / per, so q * per is at most u, which fits 64 bits
@@ -70,9 +66,6 @@ array-append	src/col/f2/point_dir.c	k.leaf[k.nleaves++] = weak[i].col;	the mask 
 array-append	src/col/f2/point_dir.c	pc->vals[pc->nvals++] = pred[0]->vals[j];	one value at most per input constant, and vals is allocated for all of them
 array-append	src/col/f2/pack.c	edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = entries[g].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,	one edit for each group of the batch, which has at most SIFT_PACKED_MAX_SLOTS parts and so as many groups
 array-append	src/agg/cost/card_est.c	w = a->heap[a->nheap++] = palloc(p->nvals * sizeof(uint64)); /* check-memory: allow the values of one IN list of the query */	pred_vals runs once for each of the at most SIFT_CARD_MAX_PREDS predicates of an estimate and heap holds that many
-array-append	src/agg/group/out.c	out[o++] = '-';	out takes the sign, at most 58 digits of the 192-bit magnitude of wide_numeric (39 of a 128-bit one), the point and the NUL: 61 of its 96 (the scale is at most SIFT_COL_MAX_WIDE_SCALE, 38, so it adds no digit beyond those)
-array-append	src/agg/group/out.c	out[o++] = rev[i];	out takes the sign, at most 58 digits of the 192-bit magnitude of wide_numeric (39 of a 128-bit one), the point and the NUL: 61 of its 96 (the scale is at most SIFT_COL_MAX_WIDE_SCALE, 38, so it adds no digit beyond those)
-array-append	src/agg/group/out.c	out[o++] = '.';	out takes the sign, at most 58 digits of the 192-bit magnitude of wide_numeric (39 of a 128-bit one), the point and the NUL: 61 of its 96 (the scale is at most SIFT_COL_MAX_WIDE_SCALE, 38, so it adds no digit beyond those)
 array-append	src/agg/group/out.c	rev[n++] = '0' + (int) rem;	a 192-bit magnitude has at most 58 digits and the loop adds zeros only up to scale + 1, with the scale at most SIFT_COL_MAX_WIDE_SCALE (38): n stays under the 72 of rev
 array-append	src/agg/par/group_key.c	w[i++] = r->count;	w holds pgk_word_rec_size / 8 words: nk + nsum, plus the count of a partial record; pgk_word_rec_size rounds raw records up and sizes partial records exactly
 array-append	src/agg/par/group_key.c	w[i++] = r->sum[m];	w holds pgk_word_rec_size / 8 words: nk + nsum, plus the count of a partial record; pgk_word_rec_size rounds raw records up and sizes partial records exactly
