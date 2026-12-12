@@ -327,6 +327,10 @@
 	X(zstd_dict_bytes, "SIFT_ZSTD_DICT_MAX_BYTES", "col/compress.h", SIFT_ZSTD_DICT_MAX_BYTES, "bytes", \
 	  "the dictionary of the zstd compression of a part", \
 	  "a larger dictionary is not written; the part is compressed without it", "-", 1) \
+	X(bsort_run_rows, "-", "agg/order/bsort.c", PG_UINT32_MAX, "rows", \
+	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
+	X(bsort_bytes, "-", "agg/group/order.c", 268435455, "bytes", \
+	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
 	X(par_dist, "SIFT_PAR_MAX_DIST", "agg/par/par.h", PG_UINT16_MAX, "aggregates", \
 	  "count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs", \
 	  "the scan runs without parallel workers", "-", 1) \
