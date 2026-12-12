@@ -66,12 +66,10 @@ mock_buffile_read_exact(BufFile *f, void *ptr, size_t size)
 
 #define BufFileSeek			mock_buffile_seek
 #define BufFileSeekBlock	mock_buffile_seek_block
-#define BufFileWrite		mock_buffile_write
 #define BufFileReadExact	mock_buffile_read_exact
 #include "col/f2/scope/pack.c"
 #undef BufFileSeek
 #undef BufFileSeekBlock
-#undef BufFileWrite
 #undef BufFileReadExact
 
 #include "col/f2/cube/int.h"

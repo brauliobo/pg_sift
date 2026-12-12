@@ -565,15 +565,6 @@ sift_f2_build_stats_monotonic(void)
 {
 }
 
-static double
-now_ms(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (double) ts.tv_sec * 1000.0 + (double) ts.tv_nsec / 1e6;
-}
-
 static void
 test_c1_stream_km_str_uaf(void)
 {

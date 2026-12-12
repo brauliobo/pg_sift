@@ -20,7 +20,6 @@ SiftCpu		sift_cpu = {.flags = SIFT_CPU_AVX2,.detected = SIFT_SIMD_AVX2,.active =
 #define NCOND		SIFT_AGG_MAX_CASE
 #define DICT_N		97
 #define MAX_THREADS	4
-#define NA_INF		2
 #define MINUTE		INT64CONST(60000000)
 #define HOUR		INT64CONST(3600000000)
 
