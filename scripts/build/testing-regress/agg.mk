@@ -245,6 +245,7 @@ TESTING_REGRESS += agg/par/hybrid_dist_tail
 TESTING_REGRESS += agg/par/jsonb_length_anti_join
 TESTING_REGRESS += agg/par/jsonb_unnest
 TESTING_REGRESS += agg/par/lookup
+TESTING_REGRESS += agg/par/mem_admission
 TESTING_REGRESS += agg/par/partitions
 TESTING_REGRESS += agg/par/pct_cont
 TESTING_REGRESS += agg/par/pruned_gates

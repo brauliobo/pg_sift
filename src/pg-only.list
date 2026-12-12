@@ -1488,6 +1488,7 @@ core/shm/dsa_attach.h
 core/shm/dsmreg.c
 core/shm/dsmreg.h
 core/shm/epoch_hold.bounds.def
+core/shm/grant.bounds.def
 core/shm/lease.c
 core/shm/lease.h
 core/shm/lease_int.h

@@ -46,3 +46,5 @@ col/f2/scope_am_refresh
 col/f2/connect_parent
 maint/merge_stream
 col/f2/scope_merge_lz4_excl
+agg/par/mem_admission
+col/f2/shrink_preflight
