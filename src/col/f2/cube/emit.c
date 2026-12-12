@@ -169,8 +169,8 @@ sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all
 	}
 }
 
-static void
-write_flat(void *arg, const void *bytes, uint64 n)
+void
+sift_scope_write_flat(void *arg, const void *bytes, uint64 n)
 {
 	appendBinaryStringInfo(arg, bytes, n);
 }
@@ -283,11 +283,15 @@ l0_read_batch(const SiftEmit *em, uint32 pos, SiftScopeL0SliceEntry *buf, uint32
 void
 sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em, bool *off64)
 {
-	uint64		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_L0_SLICE);
 	bool		use64 = em->l0.len > UINT32_MAX;
 	uint64		cur = 0;
 
-	sift_scope_stream_range(out, &em->l0, 0, em->l0.len);
+	dir[*nsec] = (SiftScopeSecEntry) {SEC_SCOPE_L0_SLICE, 0, 0, 0, 0};
+	if (out->len == 0)
+		sift_scope_stream_range(out, &em->l0, 0, em->l0.len);
+	else
+		SIFT_INVARIANT(em->l0.p == NULL && em->l0.read == NULL && out->len == em->l0.len,
+					   "scope object: unexpected bytes before slice directory");
 	sift_scope_write_pad(out);
 	for (uint32 pos = 0; pos < em->l0_nentries;)
 	{
@@ -343,7 +347,7 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 		sift_scope_write(out, (char *) f, sizeof(f));
 		sift_scope_write(out, (char *) &em->l0.len, sizeof(uint64));
 	}
-	sift_emit_end_section(out, dir, nsec, s);
+	sift_emit_end_section(out, dir, nsec, 0);
 }
 
 void
@@ -590,7 +594,7 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 void
 sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs)
 {
-	SiftScopeWrite local = {.append = write_flat, .arg = flat, .len = flat != NULL ? flat->len : 0};
+	SiftScopeWrite local = {.append = sift_scope_write_flat, .arg = flat, .len = flat != NULL ? flat->len : 0};
 	SiftScopeWrite *out = stream == NULL ? &local : stream;
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
 	uint32		nsec = 0;

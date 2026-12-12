@@ -5,7 +5,7 @@
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
 \ir test/common/sql/col/f2/derived.sql
-SET sift.test_limits = 'f2_granule_rows=64,scope_build_mem_min=1048576,scope_pool_inline=12288';
+SET sift.test_limits = 'f2_granule_rows=64,scope_build_mem_min=1048576,scope_pool_inline=12288,scope_spill_blk=1024';
 
 CREATE TABLE links (member int, grp int, PRIMARY KEY (member, grp));
 INSERT INTO links SELECT i, i % 32 FROM generate_series(0, 63) i;

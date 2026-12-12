@@ -72,10 +72,10 @@ sift_lz4w_finish(SiftLz4Writer *w)
 		.magic = SIFT_LZ4F_MAGIC,
 		.nblks = w->nblks,
 		.raw_len = w->raw_len,
-		.dir_off = w->disk_len
+		.dir_off = spill_file_offset(w, w->disk_len)
 	};
 	BufFileWrite(w->file, &ft, sizeof(ft));
-	total = w->disk_len + lz4_dir_bytes(w->nblks) + sizeof(ft);
+	total = ft.dir_off + lz4_dir_bytes(w->nblks) + sizeof(ft);
 	sift_scope_spill_free(w);
 	return total;
 }

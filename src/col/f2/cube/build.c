@@ -79,6 +79,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->mcxt = cx;
 	b->out_cx = MemoryContextGetParent(cx);
 	b->spec = *spec;
+	SIFT_INVARIANT(spec->output == NULL || spec->output->len == 0, "scope build: the output is not empty");
 	if (spec->source != NULL)
 		b->total_granules = spec->source->granules;
 	b->pm = pm;
@@ -496,7 +497,9 @@ static uint32
 store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 {
 	StringInfoData sb;
-	uint64		off = b->l0pool.len;
+	SiftScopeWrite *out = b->spec.output;
+	const bool	direct = out != NULL && out->append != NULL;
+	uint64		off = direct ? out->len : b->l0pool.len;
 	SiftScopeL0SliceEntry e = {gidx, (uint32) cube->row_count, 0, 0, 0, 0};
 
 	e.time_min = cube->has_time ? cube->time_min : 0;
@@ -505,7 +508,10 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 	sift_scube_write(&sb, cube);
 	e.cube_off = (uint32) off;
 	e.cube_len = sb.len;
-	sift_scpool_append(&b->l0pool, sb.data, sb.len);
+	if (direct)
+		sift_scope_write(out, sb.data, sb.len);
+	else
+		sift_scpool_append(&b->l0pool, sb.data, sb.len);
 	if (b->nslices == b->capslices)
 	{
 		b->capslices = b->capslices == 0 ? 64 : b->capslices * 2;

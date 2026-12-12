@@ -36,14 +36,13 @@ merge_sample_peak(const SiftScopeMergeJob *job, MemoryContext root_cx)
 
 typedef struct MergeL0
 {
-	SiftScopePool pool;
 	SiftScopePool entries_pool;
 	uint32		n;
 } MergeL0;
 
 /* The slices of every source, each source's after the ones before; base[s]: the number of the first slice of source s */
 static void
-merge_slices(const SiftScopeMergeJob *job, uint64 pool_limit, uint32 *base, MergeL0 *l0)
+merge_slices(const SiftScopeMergeJob *job, uint64 pool_limit, uint32 *base, MergeL0 *l0, SiftScopeWrite *out)
 {
 	uint64		total = 0;
 	uint64		ent_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
@@ -54,25 +53,37 @@ merge_slices(const SiftScopeMergeJob *job, uint64 pool_limit, uint32 *base, Merg
 	if (total >= SIFT_SCOPE_INLINE_SCAN)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("scope summary has %llu level-0 slices", (unsigned long long) total),
 						errhint("Use fewer keys per member or cluster the scope.")));
-	sift_scpool_init(&l0->pool, CurrentMemoryContext, pool_limit);
 	sift_scpool_init(&l0->entries_pool, CurrentMemoryContext, ent_limit);
 	l0->n = 0;
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
 		const SiftScopeMeta *m = job->src[s].meta;
+		uint64		start = 0,
+					bytes = 0;
 
 		base[s] = l0->n;
 		for (uint32 i = 0; i < m->hdr.nl0_slices; i++)
 		{
 			SiftScopeL0SliceEntry e = *sift_scope_slice_at(m, i, &(SiftScopeL0SliceEntry) {0});
 
-			sift_scpool_append_section(&l0->pool, &m->l0, sift_scope_l0_cube_off(m, i, &e), e.cube_len);
-			e.cube_off = (uint32) (l0->pool.len - e.cube_len);
+			const uint64 off = sift_scope_l0_cube_off(m, i, &e);
+
+			if ((i & 255) == 0)
+				CHECK_FOR_INTERRUPTS();
+			if (off != start + bytes)
+			{
+				sift_scope_stream_range(out, &m->l0, start, bytes);
+				start = off;
+				bytes = 0;
+			}
+			e.cube_off = (uint32) (out->len + bytes);
+			bytes += e.cube_len;
 			e.global_granule_idx = sift_src_map_gidx(job->src[s].part_gidx_map, job->src[s].npart_gidx_map,
 													 job->src[s].gidx_shift, e.global_granule_idx);
 			sift_scpool_append(&l0->entries_pool, &e, sizeof(e));
 			l0->n++;
 		}
+		sift_scope_stream_range(out, &m->l0, start, bytes);
 	}
 }
 
@@ -469,7 +480,11 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 		if (job->src[s].meta->ent_route.len > 0)
 			routes[nroutes++] = job->src[s].meta->ent_route;
 	}
-	merge_slices(job, pool_limit, slice_base, l0);
+	SiftScopeWrite flat = {.append = sift_scope_write_flat,.arg = out,.len = out == NULL ? 0 : out->len};
+	SiftScopeWrite *dest = job->spec->output != NULL ? job->spec->output : &flat;
+
+	SIFT_INVARIANT(dest->len == 0, "scope merge: the output is not empty");
+	merge_slices(job, pool_limit, slice_base, l0, dest);
 
 	memset(&em, 0, sizeof(em));
 	em.hdr = m0->hdr;
@@ -486,7 +501,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.rollup_def = m0->rollup_def;
 	em.nrollups_meta = m0->nrollups_meta;
 	em.pairs = job->pm;
-	em.l0 = sift_scpool_section(&l0->pool);
+	em.l0.len = dest->len;
 	em.l0_entries = NULL;
 	em.l0_entries_sec = sift_scpool_section(&l0->entries_pool);
 	em.l0_nentries = l0->n;
@@ -494,11 +509,10 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.route_union = routes;
 	em.route_nunion = nroutes;
 
-	st = *stp = sift_emit_stream_begin(out, job->spec->output, &em, pool_limit, CurrentMemoryContext);
+	st = *stp = sift_emit_stream_begin(NULL, dest, &em, pool_limit, CurrentMemoryContext);
 	sift_emit_stream_set_peak(st, root_cx, job->peak_bytes);
 	merge_sample_peak(job, root_cx);
 	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
-	sift_scpool_close(&l0->pool);
 	sift_scpool_close(&l0->entries_pool);
 	em.l0 = (SiftScopeSection) {0};
 	em.l0_entries = NULL;
@@ -531,7 +545,6 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMer
 	PG_TRY();
 	{
 		merge_with_pools(job, out, keys_fn, arg, l0, em_pool, &st);
-		sift_scpool_close(&l0->pool);
 		sift_scpool_close(&l0->entries_pool);
 		sift_scpool_close(em_pool);
 	}
@@ -540,7 +553,6 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMer
 		ErrorData  *e = sift_error_take(cx);
 
 		sift_emit_stream_abort(st);
-		sift_scpool_close_unwind(&l0->pool);
 		sift_scpool_close_unwind(&l0->entries_pool);
 		sift_scpool_close_unwind(em_pool);
 		sift_error_rethrow(e);

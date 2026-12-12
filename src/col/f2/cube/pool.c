@@ -36,9 +36,11 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 		MemoryContext old = MemoryContextSwitchTo(p->mcxt);
 
 		p->spill.file = BufFileCreateTemp(false);
+		p->spill.prefix = p->bytes.data;
+		p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
+		p->spill.owns_prefix = true;
 		if (p->bytes.len > 0)
 			sift_scope_spill_append(&p->spill, p->bytes.data, (uint64) p->bytes.len);
-		pfree(p->bytes.data);
 		p->bytes = (StringInfoData) {0};
 		MemoryContextSwitchTo(old);
 	}
@@ -48,6 +50,59 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 		appendBinaryStringInfo(&p->bytes, data, (int) len);
 	p->len += len;
 	p->owned_len += len;
+}
+
+bool
+sift_scpool_copy_blocks(SiftScopePool *p, SiftScopeSpill *src, uint64 off, uint64 len)
+{
+	SiftScopeSpill *dst = &p->spill;
+	const uint32 blk = src->blk;
+	char	   *buf;
+	MemoryContext old;
+
+	if (src->file == NULL || len < blk || off % blk != 0 || p->owned_len % blk != 0 ||
+		(dst->file == NULL && p->owned_len + len <= p->limit))
+		return false;
+	if (dst->file == NULL)
+	{
+		dst->blk = blk;
+		dst->nslots = Max(1, Min(SIFT_SCOPE_SPILL_SLOTS, SIFT_SCOPE_SPILL_SLOTS * SIFT_SCOPE_POOL_BLK / blk));
+	}
+	if (dst->blk != blk)
+		return false;
+	old = MemoryContextSwitchTo(p->mcxt);
+	buf = palloc(blk);
+	while (len > 0)
+	{
+		const uint32 take = Min(len, blk);
+
+		CHECK_FOR_INTERRUPTS();
+		if (dst->file != NULL && take == blk)
+		{
+			const uint32 b = off / blk;
+			const uint32 i = sift_scope_spill_window(src, b);
+			const uint32 span = spill_encoded_size(src, i, b, blk);
+
+			Assert(dst->wlen == 0);
+			sift_scope_spill_seek(src, src->blk_off[i]);
+			spill_read_encoded(src, src->blk_off[i], buf, span);
+			spill_write(dst, buf, span);
+			sift_scope_spill_index(dst, span, src->blk_lz4[i]);
+			dst->raw_len += blk;
+			p->owned_len += blk;
+			p->len += blk;
+		}
+		else
+		{
+			sift_scope_spill_read(src, off, take, buf);
+			sift_scpool_append(p, buf, take);
+		}
+		off += take;
+		len -= take;
+	}
+	pfree(buf);
+	MemoryContextSwitchTo(old);
+	return true;
 }
 
 void

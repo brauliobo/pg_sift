@@ -35,10 +35,16 @@ sift_scope_spill_position(SiftScopeSpill *s, BufFile *file, uint64 off)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in %s file: %m", s->name)));
 }
 
+static inline uint64
+spill_file_offset(const SiftScopeSpill *s, uint64 off)
+{
+	return off - Min(off, s->prefix_cap);
+}
+
 static inline void
 sift_scope_spill_seek(SiftScopeSpill *s, uint64 off)
 {
-	sift_scope_spill_position(s, s->file, off);
+	sift_scope_spill_position(s, s->file, spill_file_offset(s, off));
 }
 
 /* The first page stays inline. Longer streams spool the two columns in footer order. */
@@ -110,6 +116,35 @@ sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
 	return blk - s->first;
 }
 
+/* An encoded block never exceeds its input, so the writer can reuse the consumed prefix in place. */
+static inline void
+spill_write(SiftScopeSpill *s, const char *src, uint32 bytes)
+{
+	if (s->need_seek)
+	{
+		sift_scope_spill_seek(s, s->disk_len);
+		s->need_seek = false;
+	}
+	if (s->owns_prefix && s->disk_len + bytes > s->prefix_cap)
+	{
+		BufFileWrite(s->file, s->prefix, s->disk_len);
+		pfree(s->prefix);
+		s->prefix = NULL;
+		s->prefix_cap = 0;
+		s->owns_prefix = false;
+	}
+	if (s->disk_len < s->prefix_cap)
+	{
+		const uint32 take = Min(bytes, s->prefix_cap - s->disk_len);
+
+		memcpy(s->prefix + s->disk_len, src, take);
+		src += take;
+		bytes -= take;
+	}
+	if (bytes != 0)
+		BufFileWrite(s->file, src, bytes);
+}
+
 static inline void
 sift_scope_spill_flush(SiftScopeSpill *s)
 {
@@ -123,11 +158,6 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 	if (bytes == 0)
 		return;
 	old = MemoryContextSwitchTo(s->mcxt);
-	if (s->need_seek)
-	{
-		sift_scope_spill_seek(s, s->disk_len);
-		s->need_seek = false;
-	}
 	if (sift_colz_available(SIFT_CC_ALG_LZ4))
 	{
 		const Size cap = sift_colz_bound(SIFT_CC_ALG_LZ4, s->wlen);
@@ -142,7 +172,7 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 			lz4 = true;
 		}
 	}
-	BufFileWrite(s->file, src, bytes);
+	spill_write(s, src, bytes);
 	if (packed != NULL)
 		pfree(packed);
 	sift_scope_spill_index(s, bytes, lz4);
@@ -173,27 +203,50 @@ sift_scope_spill_append(SiftScopeSpill *s, const char *src, uint64 len)
 }
 
 static inline void
-sift_scope_spill_read_block(SiftScopeSpill *s, uint32 blk, uint32 raw, char *dst, char **compressed, Size *capacity)
+spill_read_encoded(SiftScopeSpill *s, uint64 off, char *dst, Size len)
 {
-	const uint32 i = sift_scope_spill_window(s, blk);
+	if (off < s->prefix_cap)
+	{
+		const Size take = Min(len, s->prefix_cap - off);
+
+		memcpy(dst, s->prefix + off, take);
+		dst += take;
+		len -= take;
+	}
+	if (len != 0)
+		BufFileReadExact(s->file, dst, len);
+}
+
+static inline uint32
+spill_encoded_size(SiftScopeSpill *s, uint32 i, uint32 blk, uint32 raw)
+{
 	const uint64 span = s->blk_off[i + 1] - s->blk_off[i];
 	const bool lz4 = s->blk_lz4[i] != 0;
 
 	SIFT_INVARIANT(lz4 ? span > 0 && span < raw : span == raw,
 				   "%s: block %u spans %llu bytes for %u", s->name, blk, (unsigned long long) span, raw);
-	if (lz4)
+	return (uint32) span;
+}
+
+static inline void
+sift_scope_spill_read_block(SiftScopeSpill *s, uint32 blk, uint32 raw, char *dst, char **compressed, Size *capacity)
+{
+	const uint32 i = sift_scope_spill_window(s, blk);
+	const uint32 span = spill_encoded_size(s, i, blk, raw);
+
+	if (s->blk_lz4[i])
 	{
 		if (span > *capacity)
 		{
 			*compressed = *compressed == NULL ? palloc((Size) span) : repalloc(*compressed, (Size) span);
 			*capacity = (Size) span;
 		}
-		BufFileReadExact(s->file, *compressed, (Size) span);
+		spill_read_encoded(s, s->blk_off[i], *compressed, (Size) span);
 		SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, *compressed, (Size) span, dst, raw),
 					   "%s: damaged LZ4 block", s->name);
 	}
 	else
-		BufFileReadExact(s->file, dst, raw);
+		spill_read_encoded(s, s->blk_off[i], dst, raw);
 }
 
 static inline const char *
@@ -264,6 +317,8 @@ sift_scope_spill_free(SiftScopeSpill *s)
 {
 	if (s->wbuf != NULL)
 		pfree(s->wbuf);
+	if (s->owns_prefix)
+		pfree(s->prefix);
 	sift_buffile_close(&s->offsets);
 	sift_buffile_close(&s->flags);
 	for (uint32 i = 0; i < SIFT_SCOPE_SPILL_SLOTS; i++)

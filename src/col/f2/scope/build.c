@@ -34,6 +34,7 @@
 
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims_int.h"
+#include "col/f2/scope/handoff.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
@@ -414,6 +415,15 @@ build_serial(SiftScopeCursor *scan, int excl_leaf, const SiftScopeBuildSpec *spe
 	pfree(mem);
 }
 
+static bool
+copy_handoff(void *arg, const SiftScopeSection *sec, uint64 off, uint64 len)
+{
+	ScopeObjectOutput *out = arg;
+	SiftHandoffReader *reader = sec->arg;
+
+	return sec->read == sift_handoff_read && sift_scpool_copy_blocks(&out->pool, &reader->lz4, sec->off + off, len);
+}
+
 static SiftManifestScopeRef
 build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftF2ScopePar *par, bool keep_pairs, uint32 flags, SiftPartDesc *summary)
 {
@@ -426,7 +436,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 	SiftScopeDimPlan dim_plan = {0};
 	SiftF2sShapes shapes = {scan, parts_direct, parts_shape};
 	ScopeObjectOutput out;
-	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out};
+	SiftScopeWrite output = {.append = sift_f2s_obj_append, .arg = &out, .borrow = copy_handoff};
 	const uint64 started = sift_maint_step_bytes();
 	const uint64 gen = 0;
 	int16		excl_leaf;

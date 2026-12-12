@@ -33,7 +33,6 @@ typedef struct SiftHandoffWriter
 typedef struct SiftHandoffReader
 {
 	const char *shm;
-	SiftHandoffLen len;
 	BufFile    *file;
 	SiftLz4Reader lz4;
 } SiftHandoffReader;
@@ -43,7 +42,7 @@ extern void sift_handoff_write(void *arg, const void *bytes, uint64 len);
 /* The tail compressed and its file closed: what a reader needs */
 extern SiftHandoffLen sift_handoff_finish(SiftHandoffWriter *w);
 
-extern void sift_handoff_reader_open(SiftHandoffReader *r, const char *shm, SiftHandoffLen len, SharedFileSet *fs, const char *name);
+extern void sift_handoff_reader_open(SiftHandoffReader *r, char *shm, SiftHandoffLen len, SharedFileSet *fs, const char *name);
 extern void sift_handoff_read(void *arg, uint64 off, uint64 len, void *dst);
 extern void sift_handoff_reader_close(SiftHandoffReader *r);
 

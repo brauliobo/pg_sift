@@ -128,12 +128,6 @@ stream_grow_huge(MemoryContext mcxt, void *p, uint32 *cap, Size elem_size, uint3
 }
 
 static void
-write_flat_cb(void *arg, const void *bytes, uint64 n)
-{
-	appendBinaryStringInfo(arg, bytes, (int) n);
-}
-
-static void
 close_pool_if(SiftScopePool *p, bool *flag)
 {
 	if (*flag)
@@ -341,7 +335,7 @@ sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *
 	SiftEmitStream *st = emit_stream_alloc_init(parent, caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS, sift_hdr_rings(&em->hdr),
 												em->hdr.time_leaf >= 0, (em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, pool_limit);
 
-	st->local_out = (SiftScopeWrite) {.append = write_flat_cb, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
+	st->local_out = (SiftScopeWrite) {.append = sift_scope_write_flat, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
 	st->out = stream == NULL ? &st->local_out : stream;
 	st->raw_topk = (em->hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && sift_colz_available(SIFT_CC_ALG_ZSTD);
 	st->topk_pool.borrow_source = st->out->borrow_source;
@@ -350,7 +344,6 @@ sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *
 	st->year_pool.borrow_source = st->day_pool.borrow_source = st->excl_pool.borrow_source = st->out->borrow_source;
 	st->mm_wr.borrow = st->l2_wr.borrow = sift_scpool_borrow;
 	st->year_wr.borrow = st->day_wr.borrow = st->excl_wr.borrow = sift_scpool_borrow;
-	SIFT_INVARIANT(st->out->len == 0, "scope object: the output is not empty");
 	MemoryContextSwitchTo(caller);
 	sift_emit_l0_section(st->out, st->dir, &st->nsec, em, &st->l0_off64);
 	st->l1_start = sift_emit_begin_section(st->out, st->dir, &st->nsec, SEC_SCOPE_L1);

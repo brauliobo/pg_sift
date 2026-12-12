@@ -633,7 +633,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		memcpy(&em.hdr.reserved[0], &d, sizeof(d));
 	}
 
-	em.l0 = sift_scpool_section(&b->l0pool);
+	em.l0 = output != NULL && output->len != 0 ? (SiftScopeSection) {.len = output->len} : sift_scpool_section(&b->l0pool);
 	em.l0_entries = b->slices;
 	em.l0_nentries = b->nslices;
 

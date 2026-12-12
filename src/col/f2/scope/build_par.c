@@ -181,7 +181,6 @@ count_maps(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTr
 	}
 }
 
-/* The scan releases its window before the handoff writer needs both compression buffers. */
 static void
 build_budget(SiftScopeBuildSpec *spec, SiftMemTracker *mem)
 {
@@ -780,9 +779,13 @@ typedef struct BuildOut
 } BuildOut;
 
 static void
-flat_write_cb(void *arg, const void *bytes, uint64 n)
+finish_ranges(const SiftScopeMergeJob *job, void *arg)
 {
-	appendBinaryStringInfo((StringInfo) arg, bytes, (int) n);
+	SiftParLeader *ldr = arg;
+	ParShared  *sh = ldr->shared;
+
+	sift_scope_par_merge_worker(job, &sh->merge_plan, &sh->fileset, "mshard");
+	sift_par_wait(ldr);
 }
 
 static void
@@ -810,7 +813,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 		lspec = *bo->spec;
 		if (lspec.output == NULL && bo->out != NULL)
 		{
-			flat_wr = (SiftScopeWrite) {.append = flat_write_cb,.arg = bo->out,.len = (uint64) bo->out->len};
+			flat_wr = (SiftScopeWrite) {.append = sift_scope_write_flat,.arg = bo->out,.len = (uint64) bo->out->len};
 			lspec.output = &flat_wr;
 		}
 		job = (SiftScopeMergeJob) {
@@ -836,10 +839,8 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 
 		if (sh->merge_active)
 		{
-			sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard");
-			MemoryContextSwitchTo(old);
-			sift_par_wait(ldr);
-			MemoryContextSwitchTo(mcx);
+			job.await_ranges = finish_ranges;
+			job.range_arg = ldr;
 			sift_scope_par_merge_finish(&job, &sh->merge_plan, &sh->fileset, "mshard");
 		}
 		else

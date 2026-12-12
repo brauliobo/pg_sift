@@ -17,6 +17,9 @@ typedef struct SiftScopeSpill
 	uint32		nslots;			/* the blocks it keeps decompressed, at most SIFT_SCOPE_SPILL_SLOTS */
 	uint64		raw_len;
 	uint64		disk_len;
+	char	   *prefix;
+	uint64		prefix_cap;
+	bool		owns_prefix;
 	uint32		nblks;
 	uint32		first;
 	uint32		count;

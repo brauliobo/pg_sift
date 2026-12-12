@@ -411,6 +411,7 @@ extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit)
 /* A pool whose spill has blocks of blk bytes, nslots of them kept decompressed (sift_scope_spill_init_blk; sift_scpool_init takes the defaults) */
 extern void sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots);
 extern void sift_scpool_append(SiftScopePool *p, const void *data, uint64 len);
+extern bool sift_scpool_copy_blocks(SiftScopePool *p, SiftScopeSpill *src, uint64 off, uint64 len);
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
 extern bool sift_scpool_borrow(void *arg, const SiftScopeSection *s, uint64 off, uint64 len);
 extern bool sift_scpool_same_source(const SiftScopeSection *s, uint64 off, uint64 len, const void *source, uint64 source_off);
@@ -711,6 +712,7 @@ extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide);
 extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst);
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
+extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
 extern void sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len);
 extern void sift_emit_object(StringInfo flat, SiftScopeWrite *stream, SiftEmit *em, SiftKeyRec *recs, uint32 nrecs);
 extern uint64 sift_block_end(const SiftScopeL1Node *n);

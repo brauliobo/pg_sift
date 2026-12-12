@@ -26,6 +26,9 @@ sift_handoff_write(void *arg, const void *bytes, uint64 len)
 	w->raw_len += len;
 	if (take == len)
 		return;
+#ifdef SIFT_TESTING
+	const bool inline_dir = w->lz4.offsets == NULL;
+#endif
 	if (w->file == NULL)
 	{
 		MemoryContext old = MemoryContextSwitchTo(w->mcxt);
@@ -33,10 +36,10 @@ sift_handoff_write(void *arg, const void *bytes, uint64 len)
 		w->file = BufFileCreateFileSet(&w->fs->fs, w->name);
 		MemoryContextSwitchTo(old);
 		sift_lz4w_init(&w->lz4, w->file, w->mcxt);
+		w->lz4.prefix = w->shm;
+		w->lz4.prefix_cap = w->shm_len;
+		sift_lz4w_write(&w->lz4, w->shm, w->shm_len);
 	}
-#ifdef SIFT_TESTING
-	const bool inline_dir = w->lz4.offsets == NULL;
-#endif
 	sift_lz4w_write(&w->lz4, (const char *) bytes + take, len - take);
 #ifdef SIFT_TESTING
 	if (inline_dir && w->lz4.offsets != NULL)
@@ -63,17 +66,19 @@ sift_handoff_finish(SiftHandoffWriter *w)
 }
 
 void
-sift_handoff_reader_open(SiftHandoffReader *r, const char *shm, SiftHandoffLen len, SharedFileSet *fs, const char *name)
+sift_handoff_reader_open(SiftHandoffReader *r, char *shm, SiftHandoffLen len, SharedFileSet *fs, const char *name)
 {
-	*r = (SiftHandoffReader) {.shm = shm,.len = len};
+	*r = (SiftHandoffReader) {.shm = shm};
 	if (len.disk_len == 0)
 		return;
 	r->file = BufFileOpenFileSet(&fs->fs, name, O_RDONLY, false);
 	sift_lz4r_open(&r->lz4, r->file, len.disk_len);
+	r->lz4.prefix = shm;
+	r->lz4.prefix_cap = len.shm_len;
 #ifdef SIFT_TESTING
 	elog(DEBUG1, "scope handoff read %s block %u blocks %u capacity %zu", name, r->lz4.blk, r->lz4.nblks, lengthof(r->lz4.blk_off) - 1);
 #endif
-	SIFT_INVARIANT(len.shm_len + r->lz4.raw_len == len.raw_len, "scope handoff: %s holds %llu bytes past the %llu of its slot, not %llu",
+	SIFT_INVARIANT(r->lz4.raw_len == len.raw_len, "scope handoff: %s holds %llu bytes including the %llu of its slot, not %llu",
 				   name, (unsigned long long) r->lz4.raw_len, (unsigned long long) len.shm_len, (unsigned long long) len.raw_len);
 }
 
@@ -81,12 +86,10 @@ void
 sift_handoff_read(void *arg, uint64 off, uint64 len, void *dst)
 {
 	SiftHandoffReader *r = arg;
-	const uint64 take = off < r->len.shm_len ? Min(len, r->len.shm_len - off) : 0;
-
-	if (take > 0)
-		memcpy(dst, r->shm + off, take);
-	if (take < len)
-		sift_lz4r_read(&r->lz4, off + take - r->len.shm_len, len - take, (char *) dst + take);
+	if (r->file == NULL)
+		memcpy(dst, r->shm + off, len);
+	else
+		sift_lz4r_read(&r->lz4, off, len, dst);
 }
 
 void

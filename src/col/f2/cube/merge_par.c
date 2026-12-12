@@ -556,6 +556,8 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 
 	(void) slice_base;
 	(void) wide;
+	if (job->await_ranges != NULL)
+		job->await_ranges(job, job->range_arg);
 	sift_emit_stream_stitch_info(st, &info);
 
 	for (uint32 idx = 0; idx < plan->nitems; idx++)
