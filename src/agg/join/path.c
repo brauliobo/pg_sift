@@ -27,6 +27,7 @@
 #include "agg/agg.h"
 #include "agg/budget.h"
 #include "agg/cscan.h"
+#include "core/dispatch.h"
 #include "core/catalog.h"
 #include "agg/batch.h"
 #include "agg/datum.h"
@@ -353,6 +354,7 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	SiftJoinType type;
 	double		build_bytes;
 
+	SIFT_PLAN_COUNT(joins);
 	if (shape.type == SSJ_OTHER || (extra->restrictlist == NIL && jointype != JOIN_FULL) ||
 		!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL ||
 		outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||

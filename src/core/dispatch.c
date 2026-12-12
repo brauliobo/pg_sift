@@ -31,6 +31,7 @@
 
 #ifdef SIFT_TESTING
 #include "fmgr.h"
+#include "utils/builtins.h"
 #endif
 
 typedef struct Hooks
@@ -286,6 +287,41 @@ entry_planner(SIFT_PLANNER_PARAMS)
 	PG_END_TRY();
 	return stmt;
 }
+
+#ifdef SIFT_TESTING
+SiftPlanWork *sift_plan_work;
+static SiftPlanWork last_work;
+
+static PlannedStmt *
+test_planner(SIFT_PLANNER_PARAMS)
+{
+	SiftPlanWork work = {0};
+	SiftPlanWork *parent = sift_plan_work;
+	PlannedStmt *stmt;
+
+	sift_plan_work = &work;
+	PG_TRY();
+	{
+		stmt = entry_planner(SIFT_PLANNER_ARGS(parse));
+		last_work = work;
+	}
+	PG_FINALLY();
+	{
+		sift_plan_work = parent;
+	}
+	PG_END_TRY();
+	return stmt;
+}
+
+PG_FUNCTION_INFO_V1(sift_test_plan_work);
+
+Datum
+sift_test_plan_work(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_TEXT_P(cstring_to_text(psprintf(UINT64_FORMAT "," UINT64_FORMAT "," UINT64_FORMAT "," UINT64_FORMAT,
+											 last_work.joins, last_work.specs, last_work.legs, last_work.btrees)));
+}
+#endif
 
 #if PG_VERSION_NUM < 190000
 static void
@@ -543,7 +579,11 @@ sift_dispatch_begin(void)
 void
 sift_dispatch_end(void)
 {
+#ifdef SIFT_TESTING
+	TAKE(planner_hook, planner, test_planner);
+#else
 	TAKE(planner_hook, planner, entry_planner);
+#endif
 #if PG_VERSION_NUM < 190000
 	TAKE(get_relation_info_hook, rel_info, entry_rel_info);
 #else

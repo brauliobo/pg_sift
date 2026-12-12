@@ -8,6 +8,21 @@
 #include "storage/relfilelocator.h"
 #include "utils/inval.h"
 
+#ifdef SIFT_TESTING
+typedef struct SiftPlanWork
+{
+	uint64		joins;
+	uint64		specs;
+	uint64		legs;
+	uint64		btrees;
+} SiftPlanWork;
+
+extern SiftPlanWork *sift_plan_work;
+#define SIFT_PLAN_COUNT(field) do { if (sift_plan_work) sift_plan_work->field++; } while (0)
+#else
+#define SIFT_PLAN_COUNT(field) ((void) 0)
+#endif
+
 /* _PG_init: begin before the first hook of a subsystem is installed, end after the last one that serves a statement of a relation of the library */
 extern void sift_dispatch_begin(void);
 extern void sift_dispatch_end(void);

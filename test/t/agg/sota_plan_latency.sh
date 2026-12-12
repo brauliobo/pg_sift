@@ -2,11 +2,11 @@
 # tap: pooled
 # Warm planning of the SOTA suite (test/sql/agg/sota_*.sql, the schema of test/common/sql/agg/sota_base.sql): a point lookup (S01), the cyclic eight-table join
 # over three column indexes (S17), the 64-column sift_table (S23), GROUPING SETS over a month key (S24) and the twelve-CTE report over 64 partitions (S30).
-# Each statement is planned six times in one backend with EXPLAIN (FORMAT JSON, BUFFERS, SUMMARY): the fastest planning stays under a ceiling far above
-# the targets of the SOTA phases (1 ms, 3 ms for S17, 5 ms for S30), so that a busy runner never fails it while a planner that loops or rereads its
-# metadata does; and once warm, planning reads no shared block. With four workers (sift.test_agg_par_min_rows = 0: the fixture holds one granule), the forced
+# After one warm-up, each plan must read no shared blocks and repeat the same join and metadata work. Timing is diagnostic.
+# With four workers (sift.test_agg_par_min_rows = 0: the fixture holds one granule), the forced
 # sift_table scan of S05 and the ratio Top-K of S21b launch workers under the node and answer as PostgreSQL.
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
+[[ -n ${SIFT_TESTING-1} ]] || { echo '1..0 # SKIP needs testing planner counters and sift.agg_force'; exit 0; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 REPO=${SIFT_REPO:?}
@@ -15,16 +15,19 @@ node_init spl 73 "autovacuum = off"
 node_start spl || bail "start failed"
 sql spl "CREATE EXTENSION pg_sift" >/dev/null || bail "extension failed"
 sql spl <"$REPO/test/common/sql/agg/sota_base.sql" >/dev/null || bail "fixture failed"
+major=$(sql spl "SELECT current_setting('server_version_num')::int / 10000")
+sql spl "CREATE FUNCTION sota.plan_work() RETURNS text AS 'pg_sift', 'sift_test_plan_work' LANGUAGE C" >/dev/null || bail "counter setup failed"
 sql spl "SET search_path = sota, public" \
-	"CREATE FUNCTION warm_plan(q text, OUT ms numeric, OUT shared_read bigint) LANGUAGE plpgsql AS \$\$
+	"CREATE FUNCTION warm_plan(q text) RETURNS TABLE(ms numeric, shared_read bigint, work text) LANGUAGE plpgsql AS \$\$
 	DECLARE j json;
 	BEGIN
-		ms := 'Infinity';
 		FOR i IN 1..6 LOOP
 			EXECUTE 'EXPLAIN (FORMAT JSON, BUFFERS, SUMMARY) ' || q INTO j;
-			ms := least(ms, (j -> 0 ->> 'Planning Time')::numeric);
+			work := plan_work();
+			ms := (j -> 0 ->> 'Planning Time')::numeric;
+			shared_read := (j -> 0 -> 'Planning' ->> 'Shared Read Blocks')::bigint;
+			IF i > 1 THEN RETURN NEXT; END IF;
 		END LOOP;
-		shared_read := coalesce((j -> 0 -> 'Planning' ->> 'Shared Read Blocks')::bigint, 0);
 	END \$\$" >/dev/null || bail "setup failed"
 
 S01="SELECT count(*) AS n, sum(amount) AS s FROM facts WHERE entity_id = 42 AND occurred_at >= '2024-03-01' AND occurred_at < '2024-09-01'"
@@ -53,21 +56,26 @@ S30="WITH
 		LEFT JOIN p_scope ps ON ps.region_id = r.id)
 	SELECT * FROM report"
 
-# latency NAME QUERY CEILING_MS: the fastest of six warm plannings is under the ceiling, and the last one read no shared block
+# Expected work per warm plan: join candidates, scope specs, pair legs, recorded btrees.
 latency() {
-	local out ms read
-	out=$(sql spl "SET search_path = sota, public" "SELECT ms || '|' || shared_read FROM warm_plan(\$q\$$2\$q\$)")
-	IFS='|' read -r ms read <<<"$out"
-	diag "$1: warm planning ${ms} ms, ${read} shared blocks read"
-	check "$1 plans in under $3 ms once warm" awk -v m="$ms" -v c="$3" 'BEGIN { exit !(m != "" && m < c) }'
+	local out ms read work
+	out=$(sql spl "SET search_path = sota, public" "SELECT min(ms), max(shared_read), string_agg(DISTINCT work, ';') FROM warm_plan(\$q\$$2\$q\$)")
+	IFS='|' read -r ms read work <<<"$out"
+	diag "$1: warm planning ${ms} ms, ${read} shared blocks read, PG$major work $work"
 	check "$1 reads no shared block to plan once warm" test "$read" == 0
+	check "$1 repeats the PG$major planner work ($3)" test "$work" == "$3"
 }
 
-latency S01 "$S01" 25
-latency S17 "$S17" 60
-latency S23 "$S23" 25
-latency S24 "$S24" 25
-latency S30 "$S30" 100
+case $major in
+	17|18|19)
+		latency S01 "$S01" 0,1,0,0
+		latency S17 "$S17" 1220,15,2,0
+		latency S23 "$S23" 0,0,0,0
+		latency S24 "$S24" 0,1,0,0
+		latency S30 "$S30" 48,69,4,0
+		;;
+	*) bail "no planner work baseline for PG$major" ;;
+esac
 
 S05="SELECT channel, tier, count(*) AS n, sum(amount) AS s, avg(latency_ms) AS a, count(DISTINCT entity_id) AS accounts FROM facts_tbl GROUP BY 1, 2"
 S21b="SELECT tenant_uuid, weight - weight % 10 AS bucket, sum(weight) / count(*) AS ratio FROM events GROUP BY 1, 2 ORDER BY ratio DESC, 1, 2 LIMIT 10 OFFSET 2"

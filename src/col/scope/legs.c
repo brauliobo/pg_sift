@@ -10,6 +10,7 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
+#include "core/dispatch.h"
 #include "core/cachebudget.h"
 #include "core/catmemo.h"
 
@@ -55,6 +56,7 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 	MemoryContext cx,
 				old;
 
+	SIFT_PLAN_COUNT(legs);
 	for (int i = 0; snap.keep && i < LEGS_MEMO_N; i++)
 		if (legs_memo[i].memo.cx != NULL && legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == snap.gen)
 		{

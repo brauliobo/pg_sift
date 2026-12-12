@@ -400,6 +400,7 @@ recorded_btree(Oid index, Relation rel, AttrNumber member, AttrNumber key)
 {
 	Oid			btree;
 
+	SIFT_PLAN_COUNT(btrees);
 	for (int i = 0; i < BTREE_MEMO_N; i++)
 		if (btree_memo[i].index == index && btree_memo[i].rel == RelationGetRelid(rel) && btree_memo[i].member == member && btree_memo[i].key == key)
 			return btree_memo[i].btree;

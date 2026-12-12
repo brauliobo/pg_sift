@@ -10,6 +10,7 @@
 #include "utils/builtins.h"
 #include "utils/rel.h"
 
+#include "core/dispatch.h"
 #include "core/ring.h"
 #include "col/am.h"
 #include "core/catalog.h"
@@ -235,6 +236,7 @@ sift_scope_specs(Relation index)
 				old;
 	int			slot;
 
+	SIFT_PLAN_COUNT(specs);
 	if (index->rd_rel->relam == sift_catalog()->scope_am)
 	{
 		const char *pairs = sift_scope_am_pairs(index);
