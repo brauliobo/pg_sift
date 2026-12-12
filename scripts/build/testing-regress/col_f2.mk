@@ -164,6 +164,7 @@ TESTING_REGRESS += col/f2/scope_live_zero_blackout
 TESTING_REGRESS += col/f2/scope_map_cic
 TESTING_REGRESS += col/f2/scope_maps_buckets_keys
 TESTING_REGRESS += col/f2/scope_merge_lz4_excl
+TESTING_REGRESS += col/f2/scope_merge_ranges
 TESTING_REGRESS += col/f2/scope_merge_scale
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_prebuilt
