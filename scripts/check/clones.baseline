@@ -98,7 +98,7 @@ src/agg/scope/periods.c	22
 src/agg/scope/periods_case.c	31
 src/agg/scope/rewrite.c	8
 src/agg/scope/unread.c	23
-src/agg/scope/window.c	72
+src/agg/scope/window.c	12
 src/agg/sip.c	18
 src/agg/spec_pack.c	10
 src/agg/star/exec.c	21

@@ -452,6 +452,34 @@ append_range_bound(ScopePlan *p, Node *l, Node *lo_node, int lo_strat, Node *hi_
 	return true;
 }
 
+/* The bound of a date or timestamp range as the start (lower) or the end (upper) of a half-open [lo, hi); false when it is not finite or a step overflows */
+static bool
+half_open_bound(const RangeBound *b, bool is_date, int64 *out)
+{
+	if (b->infinite)
+	{
+		*out = is_date ? (b->lower ? DATEVAL_NOBEGIN : DATEVAL_NOEND) : (b->lower ? DT_NOBEGIN : DT_NOEND);
+		return true;
+	}
+	*out = is_date ? DatumGetDateADT(b->val) : DatumGetInt64(b->val);
+	if (is_date ? DATE_NOT_FINITE((DateADT) *out) : TIMESTAMP_NOT_FINITE(*out))
+		return false;
+	if (b->inclusive == b->lower)
+		return true;
+	if (is_date ? *out >= PG_INT32_MAX - 1 || !IS_VALID_DATE(*out + 1) : *out >= END_TIMESTAMP)
+		return false;
+	(*out)++;
+	return true;
+}
+
+static Node *
+bound_const(Oid elem_type, bool is_date, int64 v)
+{
+	if (is_date)
+		return (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum((DateADT) v), false, true);
+	return (Node *) makeConst(elem_type, -1, InvalidOid, sizeof(int64), Int64GetDatum(v), false, true);
+}
+
 /* time <@ range_const (or range_const @> time), across daterange/tsrange/tstzrange */
 static bool
 compile_range_qual(ScopePlan *p, const OpExpr *op, Node *l, Node *r)
@@ -497,6 +525,9 @@ compile_range_qual(ScopePlan *p, const OpExpr *op, Node *l, Node *r)
 		RangeBound	lower,
 					upper;
 		bool		empty = false;
+		const bool	is_date = elem_type == DATEOID;
+		int64		lo,
+					hi;
 
 		range_deserialize(rt, DatumGetRangeTypeP(rc->constvalue), &lower, &upper, &empty);
 		if (empty)
@@ -505,84 +536,12 @@ compile_range_qual(ScopePlan *p, const OpExpr *op, Node *l, Node *r)
 			hi_node = (Node *) makeNullConst(elem_type, -1, InvalidOid);
 			return append_range_bound(p, l, lo_node, lo_strat, hi_node, hi_strat);
 		}
-		if (elem_type == DATEOID)
-		{
-			DateADT		lo_d,
-						hi_d;
-
-			if (lower.infinite)
-				lo_d = DATEVAL_NOBEGIN;
-			else
-			{
-				lo_d = DatumGetDateADT(lower.val);
-				if (DATE_NOT_FINITE(lo_d))
-					return false;
-				if (!lower.inclusive)
-				{
-					if (lo_d >= PG_INT32_MAX - 1 || !IS_VALID_DATE(lo_d + 1))
-						return false;
-					lo_d++;
-				}
-			}
-			if (upper.infinite)
-			{
-				hi_d = DATEVAL_NOEND;
-				hi_strat = BTLessEqualStrategyNumber;
-			}
-			else
-			{
-				hi_d = DatumGetDateADT(upper.val);
-				if (DATE_NOT_FINITE(hi_d))
-					return false;
-				if (upper.inclusive)
-				{
-					if (hi_d >= PG_INT32_MAX - 1 || !IS_VALID_DATE(hi_d + 1))
-						return false;
-					hi_d++;
-				}
-			}
-			lo_node = (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum(lo_d), false, true);
-			hi_node = (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum(hi_d), false, true);
-		}
-		else
-		{
-			int64		lo_t,
-						hi_t;
-
-			if (lower.infinite)
-				lo_t = DT_NOBEGIN;
-			else
-			{
-				lo_t = DatumGetInt64(lower.val);
-				if (TIMESTAMP_NOT_FINITE(lo_t))
-					return false;
-				if (!lower.inclusive)
-				{
-					if (lo_t >= END_TIMESTAMP)
-						return false;
-					lo_t++;
-				}
-			}
-			if (upper.infinite)
-			{
-				hi_t = DT_NOEND;
-				hi_strat = BTLessEqualStrategyNumber;
-			}
-			else
-			{
-				hi_t = DatumGetInt64(upper.val);
-				if (TIMESTAMP_NOT_FINITE(hi_t))
-					return false;
-				if (upper.inclusive)
-				{
-					if (hi_t >= END_TIMESTAMP)
-						return false;
-					hi_t++;
-				}
-			}
-			lo_node = (Node *) makeConst(elem_type, -1, InvalidOid, sizeof(int64), Int64GetDatum(lo_t), false, true);
-			hi_node = (Node *) makeConst(elem_type, -1, InvalidOid, sizeof(int64), Int64GetDatum(hi_t), false, true);
-		}
+		if (!half_open_bound(&lower, is_date, &lo) || !half_open_bound(&upper, is_date, &hi))
+			return false;
+		if (upper.infinite)
+			hi_strat = BTLessEqualStrategyNumber;
+		lo_node = bound_const(elem_type, is_date, lo);
+		hi_node = bound_const(elem_type, is_date, hi);
 		return append_range_bound(p, l, lo_node, lo_strat, hi_node, hi_strat);
 	}
 }
