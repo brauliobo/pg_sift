@@ -979,6 +979,8 @@ col/f2/scope/map_meas.c
 col/f2/scope/map_meas.h
 col/f2/scope/mem.c
 col/f2/scope/mem.h
+col/f2/scope/members.c
+col/f2/scope/members.h
 col/f2/scope/over.c
 col/f2/scope/over_cache.c
 col/f2/scope/over_days.c

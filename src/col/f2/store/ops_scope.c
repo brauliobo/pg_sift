@@ -128,7 +128,7 @@ scope_time_span(Relation index, const ScanKeyData *quals, int nquals)
 
 /* The members of the keys and the granules of the keys that the summary names (NULL when it cannot route) */
 static void
-scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, SiftScopeMembers *out,
+scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, bool by_key, SiftScopeMembers *out,
 				  const struct SiftScopeRouter **router)
 {
 	SiftErrCtx	ctx;
@@ -139,13 +139,16 @@ scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_t
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	km = sift_keymap_type(key_type) ? sift_f2_scope_keymap(rel, ord) : NULL;
 	codes = key_codes_of(key_type, km, keys, nkeys, &n);
-	sift_f2s_key_members(heap, rel, ord, snap, km, codes, n, member_type, out);
-	*router = NULL;
-	if (out->n > 0 && heap != rel)
+	sift_f2s_key_members(heap, rel, ord, snap, km, codes, n, member_type, by_key, out);
+	for (uint32 i = 0; i < (by_key ? n : 1); i++)
 	{
-		const SiftScopeSpan span = scope_time_span(rel, quals, nquals);
+		router[i] = NULL;
+		if (out[i].n > 0 && out[i].member != NULL && heap != rel)
+		{
+			const SiftScopeSpan span = scope_time_span(rel, quals, nquals);
 
-		*router = sift_f2_scope_build_router(rel, ord, snap, codes, n, km, &span, cx);
+			router[i] = sift_f2_scope_build_router(rel, ord, snap, codes + i, by_key ? 1 : n, km, &span, cx);
+		}
 	}
 	sift_errctx_pop(&ctx);
 }

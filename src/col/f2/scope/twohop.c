@@ -24,12 +24,12 @@
 #include "col/ixscan.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/members.h"
 #include "col/f2/scope/probe.h"
 #include "col/scope/scope.h"
 #include "core/cache_slot.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
-#include "core/store/ops.h"
 
 bool
 sift_f2s_int_type(Oid type)
@@ -37,8 +37,8 @@ sift_f2s_int_type(Oid type)
 	return type == INT2OID || type == INT4OID || type == INT8OID;
 }
 
-static void
-scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, SiftKeyMap *mb, Snapshot snap, SiftScopeSpool *out)
+static SiftScopeSpool *
+scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, SiftKeyMap *mb, Snapshot snap, SiftScopeSpool *out, SiftF2MemberRead *read)
 {
 	Relation	ix = index_open(btree, AccessShareLock);
 	const Oid	ta = TupleDescAttr(rel->rd_att, a - 1)->atttypid,
@@ -49,6 +49,8 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 	bool		na,
 				nb;
 
+	if (out == NULL && (ix->rd_index->indkey.values[0] != a || (ix->rd_indoption[0] & INDOPTION_DESC)))
+		out = sift_scope_spool_new(&read->mem);
 	if (ma != NULL)
 		sift_keymap_hold(ma);
 	if (mb != NULL)
@@ -66,10 +68,17 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 #endif
 		if (!na && !nb)
 		{
-			const int64 code_a = sift_scope_key_code(ta, ma, x),
-						code_b = sift_scope_key_code(tb, mb, y);
+			const int64 code_b = sift_scope_key_code(tb, mb, y);
+			const int64 *match = read ? sift_f2s_selected_key(read, code_b) : NULL;
+			int64		code_a;
 
-			sift_scope_spool_put(out, code_a, code_b);
+			if (read != NULL && match == NULL)
+				continue;
+			code_a = sift_scope_key_code(ta, ma, x);
+			if (out != NULL)
+				sift_scope_spool_put(out, code_a, code_b);
+			else if (!sift_f2s_member_add(read, code_a, match))
+				break;
 		}
 	}
 #ifdef SIFT_TESTING
@@ -79,8 +88,11 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 		sift_keymap_release(mb);
 	if (ma != NULL)
 		sift_keymap_release(ma);
+	if (read != NULL)
+		(void) sift_mem_used(&read->mem);
 	sift_ixscan_end(&s);
 	index_close(ix, NoLock);
+	return out;
 }
 
 /* The members of each group the joined path gives a key: the (group, member) rows of the via relation that meet the (group, key) rows, both read ascending (a group's keys once each) */
@@ -129,7 +141,7 @@ join_via(SiftScopeSpool *groups, SiftScopeSpool *hop, SiftScopeSpool *out)
 
 static void
 scan_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *mm, SiftKeyMap *km, Snapshot snap,
-		  SiftMemTracker *mem, SiftScopeSpool *pairs)
+		  SiftMemTracker *mem, SiftScopeSpool *pairs, SiftF2MemberRead *read)
 {
 	SiftScopeSpool *groups = sift_scope_spool_new(mem),
 			   *hop = sift_scope_spool_new(mem);
@@ -142,8 +154,8 @@ scan_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *
 	const Oid	b1 = sift_scope_hop_index(heap, index, spec, 1, &joined, &g1, &k1),
 				b2 = sift_scope_hop_index(heap, index, spec, 2, &via, &g2, &m2);
 
-	scan_pairs(b1, joined, g1, NULL, k1, km, snap, groups);
-	scan_pairs(b2, via, g2, NULL, m2, mm, snap, hop);
+	scan_pairs(b1, joined, g1, NULL, k1, km, snap, groups, read);
+	scan_pairs(b2, via, g2, NULL, m2, mm, snap, hop, NULL);
 	join_via(groups, hop, pairs);
 	sift_scope_spool_free(groups);
 	sift_scope_spool_free(hop);
@@ -313,9 +325,9 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 		sift_keymap_collect_begin(mm);
 	if (intern && km != NULL)
 		sift_keymap_collect_begin(km);
-	scan_pairs(b0, rel, m0, mm, k0, km, snap, pairs);
+	scan_pairs(b0, rel, m0, mm, k0, km, snap, pairs, NULL);
 	if (sc->spec->joined != NULL)
-		scan_hops(heap, index, sc->spec, mm, km, snap, &mem, pairs);
+		scan_hops(heap, index, sc->spec, mm, km, snap, &mem, pairs, NULL);
 	member_codes = intern && mm != NULL ? sift_keymap_collect_end(mm, true) : NULL;
 	key_codes = intern && km != NULL ? sift_keymap_collect_end(km, true) : NULL;
 	table_close(rel, NoLock);
@@ -477,35 +489,6 @@ key_index(Relation rel, Oid btree, Form_pg_attribute key, AttrNumber cover)
 
 #define PROBE_CACHE_COLLECT_MAX 65536U
 
-typedef struct ProbeBudget
-{
-	uint64		limit;
-	uint64		emitted;
-	uint64		est;
-	bool		exceeded;
-} ProbeBudget;
-
-static inline bool
-probe_budget_hit(ProbeBudget *b, uint64 add)
-{
-	if (b == NULL)
-		return false;
-	b->emitted += add;
-	if (b->emitted > b->limit)
-	{
-		b->est = b->emitted;
-		b->exceeded = true;
-		return true;
-	}
-	return false;
-}
-
-static bool
-budget_exceeded(const ProbeBudget *b)
-{
-	return b != NULL && b->exceeded;
-}
-
 /* The a of the rows of a btree led by b, for one b at a time: from the probe cache of the backend while the read is not SERIALIZABLE (whose probes take the predicate locks), else the btree */
 typedef struct Prober
 {
@@ -518,16 +501,14 @@ typedef struct Prober
 	ScanKeyData sk;
 	int64	   *collected;
 	uint32		cap;
-	ProbeBudget *budget;
 } Prober;
 
 typedef void (*ProbeSink) (void *arg, int64 b, int64 a);
 
 static void
-prober_init(Prober *pr, Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *ma, SiftKeyMap *mb, Snapshot snap,
-			ProbeBudget *budget)
+prober_init(Prober *pr, Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *ma, SiftKeyMap *mb, Snapshot snap)
 {
-	*pr = (Prober) {.a = a,.b = b,.ma = ma,.mb = mb,.budget = budget,
+	*pr = (Prober) {.a = a,.b = b,.ma = ma,.mb = mb,
 		.cacheable = ma == NULL && mb == NULL && snap != NULL && snap->snapshot_type == SNAPSHOT_MVCC && !IsolationIsSerializable()};
 	sift_ixscan_init2(&pr->s, rel, ix, snap, 1, a->attnum, b->attnum);
 	sift_scope_key_eq_init(&pr->sk, 1, b->atttypid, b->attcollation, 0);
@@ -550,7 +531,7 @@ prober_end(Prober *pr)
 }
 
 static bool
-prober_cached(Prober *pr, int64 key, ProbeSink sink, void *arg, bool *over)
+prober_cached(Prober *pr, int64 key, ProbeSink sink, void *arg)
 {
 	const int64 *hit;
 	uint32		nhit;
@@ -558,27 +539,25 @@ prober_cached(Prober *pr, int64 key, ProbeSink sink, void *arg, bool *over)
 
 	if (!pr->cacheable || !sift_f2s_probe_cache_get(pr->s.rel, pr->s.ix, pr->a->attnum, pr->b->attnum, key, pr->s.snap, &hit, &nhit, &pin))
 		return false;
-	*over = probe_budget_hit(pr->budget, nhit);
-	for (uint32 i = 0; !*over && i < nhit; i++)
+	for (uint32 i = 0; i < nhit; i++)
 		sink(arg, key, hit[i]);
 	sift_pin_cache_unpin(pin);
 	return true;
 }
 
-/* Hands sink the a of each row whose b is key; false: the budget is exceeded */
-static bool
+/* Hands sink the a of each row whose b is key */
+static void
 prober_key(Prober *pr, int64 key, ProbeSink sink, void *arg)
 {
-	bool		over = false,
-				cache_this = pr->cacheable,
+	bool		cache_this = pr->cacheable,
 				na,
 				nb;
 	uint32		nc = 0;
 	Datum		x,
 				y;
 
-	if (prober_cached(pr, key, sink, arg, &over))
-		return !over;
+	if (prober_cached(pr, key, sink, arg))
+		return;
 	pr->sk.sk_argument = sift_scope_key_datum(pr->b->atttypid, pr->mb, key);
 	sift_ixscan_rescan(&pr->s, &pr->sk);
 	while (sift_ixscan_next(&pr->s, &x, &na, &y, &nb))
@@ -589,18 +568,15 @@ prober_key(Prober *pr, int64 key, ProbeSink sink, void *arg)
 		if (na || nb || sift_scope_key_code(pr->b->atttypid, pr->mb, y) != key)
 			continue;
 		code = sift_scope_key_code(pr->a->atttypid, pr->ma, x);
-		if ((over = probe_budget_hit(pr->budget, 1)))
-			break;
 		sink(arg, key, code);
 		cache_this &= nc < PROBE_CACHE_COLLECT_MAX;
 		if (cache_this)
 			probe_collect(&pr->collected, &pr->cap, &nc, code);
 	}
-	if (cache_this && !over)
+	if (cache_this)
 		sift_f2s_probe_cache_put(pr->s.rel, pr->s.ix, pr->a->attnum, pr->b->attnum, key, pr->s.snap, pr->collected, nc);
 	if (!pr->b->attbyval)
 		pfree(DatumGetPointer(pr->sk.sk_argument));
-	return !over;
 }
 
 typedef struct EmitArg
@@ -640,22 +616,23 @@ emit_group(void *arg, int64 group pg_attribute_unused(), int64 code)
 
 static void
 probe_keys(Relation rel, Relation ix, Form_pg_attribute a, Form_pg_attribute b, SiftKeyMap *ma, SiftKeyMap *mb, Snapshot snap,
-		   const int64 *keys, uint32 nkeys, SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse, ProbeBudget *budget)
+		   const int64 *keys, uint32 nkeys, SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse, SiftMemTracker *mem)
 {
 	EmitArg		e = {.pairs = pairs,.filter = filter,.nfilter = nfilter,.reverse = reverse};
 	Prober		pr;
 
-	prober_init(&pr, rel, ix, a, b, ma, mb, snap, budget);
+	prober_init(&pr, rel, ix, a, b, ma, mb, snap);
 	for (uint32 k = 0; k < nkeys; k++)
-		if (!prober_key(&pr, keys[k], emit_pair, &e))
-			break;
+		prober_key(&pr, keys[k], emit_pair, &e);
+	if (mem != NULL)
+		(void) sift_mem_used(mem);
 	prober_end(&pr);
 }
 
 /* The members of the groups of the (group, key) rows, paired with the keys of their group */
 static void
 probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute member, SiftKeyMap *mm, Snapshot snap, SiftScopeSpool *groups,
-		  SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse, ProbeBudget *budget)
+		  SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse)
 {
 	EmitArg		e = {.pairs = pairs,.filter = filter,.nfilter = nfilter,.reverse = reverse};
 	Prober		pr;
@@ -664,13 +641,12 @@ probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute 
 				next_key;
 	uint32		cap = 0;
 	int64	   *keys = NULL;
-	bool		more,
-				within = true;
+	bool		more;
 
-	prober_init(&pr, via, ix, member, group, mm, NULL, snap, budget);
+	prober_init(&pr, via, ix, member, group, mm, NULL, snap);
 	sift_scope_spool_sort(groups);
 	more = sift_scope_spool_next(groups, &next, &next_key);
-	while (more && within)
+	while (more)
 	{
 		e.nkeys = 0;
 		g = next;
@@ -681,7 +657,7 @@ probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute 
 			more = sift_scope_spool_next(groups, &next, &next_key);
 		} while (more && next == g);
 		e.keys = keys;
-		within = prober_key(&pr, g, emit_group, &e);
+		prober_key(&pr, g, emit_group, &e);
 	}
 	if (keys != NULL)
 		pfree(keys);
@@ -690,7 +666,7 @@ probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute 
 
 static bool
 probe_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap *mm, SiftKeyMap *km,
-		   Snapshot snap, const int64 *keys, uint32 nkeys, SiftMemTracker *mem, SiftScopeSpool *pairs, ProbeBudget *budget)
+		   Snapshot snap, const int64 *keys, uint32 nkeys, SiftMemTracker *mem, SiftScopeSpool *pairs)
 {
 	Relation	joined,
 				via;
@@ -705,9 +681,8 @@ probe_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap 
 	{
 		SiftScopeSpool *groups = sift_scope_spool_new(mem);
 
-		probe_keys(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1), NULL, km, snap, keys, nkeys, groups, NULL, 0, false, budget);
-		if (!budget_exceeded(budget))
-			probe_via(via, vix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1), mm, snap, groups, pairs, NULL, 0, false, budget);
+		probe_keys(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1), NULL, km, snap, keys, nkeys, groups, NULL, 0, false, mem);
+		probe_via(via, vix, TupleDescAttr(via->rd_att, g2 - 1), TupleDescAttr(via->rd_att, m2 - 1), mm, snap, groups, pairs, NULL, 0, false);
 		sift_scope_spool_free(groups);
 	}
 	if (jix != NULL)
@@ -719,9 +694,9 @@ probe_hops(Relation heap, Relation index, const SiftScopeSpec *spec, SiftKeyMap 
 	return probed;
 }
 
-static SiftScopePairMap *
-probe_pairs_budgeted(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km,
-					 const int64 *keys, uint32 nkeys, ProbeBudget *budget)
+SiftScopePairMap *
+sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km,
+					 const int64 *keys, uint32 nkeys)
 {
 	Relation	rel,
 				ix;
@@ -745,23 +720,17 @@ probe_pairs_budgeted(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	}
 	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	pairs = sift_scope_spool_new(&mem);
-	probe_keys(rel, ix, TupleDescAttr(rel->rd_att, member - 1), TupleDescAttr(rel->rd_att, key - 1), mm, km, snap, keys, nkeys, pairs, NULL, 0, false, budget);
+	probe_keys(rel, ix, TupleDescAttr(rel->rd_att, member - 1), TupleDescAttr(rel->rd_att, key - 1), mm, km, snap, keys, nkeys, pairs, NULL, 0, false, &mem);
 	index_close(ix, NoLock);
 	table_close(rel, NoLock);
-	probed = !budget_exceeded(budget) && (sc->spec->joined == NULL || probe_hops(heap, index, sc->spec, mm, km, snap, keys, nkeys, &mem, pairs, budget));
-	if (!probed || budget_exceeded(budget))
+	probed = sc->spec->joined == NULL || probe_hops(heap, index, sc->spec, mm, km, snap, keys, nkeys, &mem, pairs);
+	if (!probed)
 	{
 		sift_scope_spool_free(pairs);
 		sift_mem_end(&mem);
 		return NULL;
 	}
 	return spool_map(pairs, NULL, &mem, sift_scope_pairs_multiset(index, sc->spec));
-}
-
-SiftScopePairMap *
-sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys)
-{
-	return probe_pairs_budgeted(heap, index, sc, snap, km, keys, nkeys, NULL);
 }
 
 typedef struct JournalGroups
@@ -859,7 +828,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 	if (jix != NULL && edited_direct(p, direct, b0, member, key, mm, pairs) && edited_groups(p, via, b2, g2, m2, mm, groups))
 	{
 		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
-				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true, NULL);
+				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
 		sift_scope_spool_free(groups);
 		map = spool_map(pairs, NULL, &mem, false);
 	}
@@ -877,113 +846,39 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 	return map;
 }
 
-static uint32
-owned_keys(const SiftScopePairMap *pm, uint32 member, const int64 *keys, uint32 nkeys)
-{
-	uint32		c = 0,
-				prev = UINT32_MAX;
-
-	for (uint64 i = pm->offsets[member]; i < pm->offsets[member + 1]; i++)
-	{
-		const uint32 ord = pm->key_ordinals[i];
-
-		if (ord != prev)
-			c += bsearch(&pm->scope_keys[ord], keys, nkeys, sizeof(int64), sift_cmp_i64) != NULL;
-		prev = ord;
-	}
-	return c;
-}
-
-/* Pre-check estimated group cardinality against work_mem before materializing 100K+ pairs */
-static bool
-key_members_over_budget(Relation index, int ord, Snapshot snap, const int64 *keys, uint32 nkeys, uint64 *est_out)
-{
-	const uint64 max_members = Max(((uint64) work_mem * 1024) / (sizeof(Datum) + sizeof(uint32)), 1);
-	SiftScopeMeta meta;
-	uint64		total = 0;
-
-	if (nkeys == 0 || !sift_f2s_object(index, ord, &meta, SIFT_SMETA_OPEN_LAZY_TOPK))
-		return false;
-	if (sift_f2s_pairs_unchanged(index, ord, &meta, snap))
-	{
-		for (uint32 i = 0; i < nkeys; i++)
-		{
-			SiftScopeL2Root scratch;
-			const SiftScopeL2Root *r = sift_scope_l2_find(&meta, keys[i], &scratch);
-
-			if (r != NULL)
-				total += r->member_count;
-		}
-	}
-	sift_scope_meta_close(&meta);
-	if (total > max_members)
-	{
-		*est_out = total;
-		return true;
-	}
-	return false;
-}
-
-/* The members of the pairs of the scope keys as the snapshot sees them, ascending, as values of the member column (the codes of a string member decoded), and how many of the keys each has a pair
- * with: the pairs of the declaration, its predicates and both of its paths included */
-static bool
-pairs_table_large(Relation heap, Relation index, const SiftF2ScopeCfg *sc)
+void
+sift_f2s_read_members(SiftF2MemberRead *r, Relation heap, Relation index, const SiftScopeSpec *spec, Snapshot snap, SiftKeyMap *km)
 {
 	Relation	rel;
-	AttrNumber	member,
-				key;
-	bool		large;
+	AttrNumber	member, key;
+	const Oid	btree = sift_scope_relation_index(heap, index, spec, &rel, &member, &key);
+	Form_pg_attribute fm = TupleDescAttr(rel->rd_att, member - 1),
+				fk = TupleDescAttr(rel->rd_att, key - 1);
+	Relation	ix = key_index(rel, btree, fk, member);
+	SiftScopeSpool *pairs = ix || spec->joined || r->map ? sift_scope_spool_new(&r->mem) : NULL;
 
-	(void) sift_scope_relation_index(heap, index, sc->spec, &rel, &member, &key);
-	large = RelationGetNumberOfBlocks(rel) > 16;
+	if (ix != NULL)
+	{
+		probe_keys(rel, ix, fm, fk, r->map, km, snap, r->keys, r->nkeys, pairs, NULL, 0, false, &r->mem);
+		index_close(ix, NoLock);
+	}
+	else
+		pairs = scan_pairs(btree, rel, member, r->map, key, km, snap, pairs, r);
 	table_close(rel, NoLock);
-	return large;
-}
-
-void
-sift_f2s_key_members(Relation heap, Relation index, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, SiftScopeMembers *out)
-{
-	SiftF2ScopeCfg sc;
-	SiftScopePairMap *pm;
-	SiftKeyMap *mm;
-	ProbeBudget budget = {
-		.limit = Max(((uint64) work_mem * 1024) / (sizeof(Datum) + sizeof(uint32)), 1)
-	};
-	SiftF2Store *store = sift_f2_store_open(index);
-
-	sift_f2s_cfg(index, store, ord, &sc);
-	sc.mem = sift_f2s_mem_open(heap, index, store, &sc, false);
-	pm = probe_pairs_budgeted(heap, index, &sc, snap, km, keys, nkeys, &budget);
-	if (budget.exceeded)
+	if (spec->joined && !probe_hops(heap, index, spec, r->map, km, snap, r->keys, r->nkeys, &r->mem, pairs))
+		scan_hops(heap, index, spec, r->map, km, snap, &r->mem, pairs, r);
+	if (pairs != NULL)
 	{
-		out->member = NULL;
-		out->nkeys = NULL;
-		out->n = (uint32) Min(budget.est, (uint64) UINT32_MAX);
-		return;
-	}
-	if (pm == NULL)
-	{
-		if (pairs_table_large(heap, index, &sc) && key_members_over_budget(index, ord, snap, keys, nkeys, &budget.est))
+		int64		m, k;
+
+		sift_scope_spool_sort(pairs);
+		while (sift_scope_spool_next(pairs, &m, &k))
 		{
-			out->member = NULL;
-			out->nkeys = NULL;
-			out->n = (uint32) Min(budget.est, (uint64) UINT32_MAX);
-			return;
+			CHECK_FOR_INTERRUPTS();
+			if (!sift_f2s_member_add(r, m, sift_f2s_selected_key(r, k)))
+				break;
 		}
-		pm = sift_f2s_load_pairs(heap, index, &sc, snap, km, false);
+		(void) sift_mem_used(&r->mem);
+		sift_scope_spool_free(pairs);
 	}
-	mm = sift_f2s_mem_map(sc.mem);
-	out->member = palloc(Max(pm->nmembers, 1) * sizeof(Datum));
-	out->nkeys = palloc(Max(pm->nmembers, 1) * sizeof(uint32));
-	out->n = 0;
-	for (uint32 i = 0; i < pm->nmembers; i++)
-	{
-		const uint32 c = owned_keys(pm, i, keys, nkeys);
-
-		if (c == 0)
-			continue;
-		out->member[out->n] = sift_scope_key_datum(member_type, mm, pm->member_ids[i]);
-		out->nkeys[out->n++] = c;
-	}
-	sift_spm_free(pm);
 }

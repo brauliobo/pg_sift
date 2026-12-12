@@ -1,4 +1,4 @@
--- 100K-member scope summary and multi-key overlapping retry-dedup O(M) memory scaling (Format 2.0).
+-- 100K-member scope summary and multi-key overlapping member O(M) memory scaling (Format 2.0).
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -104,7 +104,7 @@ FROM sift._test_mem_highwater(true);
 (1 row)
 
 DROP TABLE facts_big, entity_groups_big;
--- (b) Overlapping multi-key key_members_retry_dedup 2-point scaling (K = 6 vs K = 24, M = 2,000 distinct members).
+-- (b) Overlapping multi-key deduplication 2-point scaling (K = 6 vs K = 24, M = 2,000 distinct members).
 CREATE TABLE entity_groups (
 	entity_id int NOT NULL,
 	group_id int NOT NULL,
@@ -170,7 +170,7 @@ SELECT
 
 RESET work_mem;
 -- 2-point O(M) memory scaling check: K = 6 (12K raw pairs) vs K = 24 (48K raw pairs) under work_mem = 128kB
--- Both exceed raw pair budget (10,922) and invoke key_members_retry_dedup; peak memory must stay O(M) (ratio <= 2.0x).
+-- Both exceed raw pair budget (10,922) and need deduplication; peak memory must stay O(M) (ratio <= 2.0x).
 CREATE TEMP TABLE dedup_peaks (k int, mode text, peak int8, same bool, source text, no_fallback bool);
 SELECT count(*) AS reset FROM sift._test_mem_highwater(true) \gset
 INSERT INTO dedup_peaks
@@ -223,4 +223,121 @@ ORDER BY a.mode;
 
 DROP TABLE dedup_peaks, facts, entity_groups;
 DROP FUNCTION scope_check(text, text);
+\pset format unaligned
+CREATE TABLE links (entity_id int, group_id int, PRIMARY KEY (entity_id, group_id)) WITH (autovacuum_enabled = false);
+INSERT INTO links SELECT i, CASE WHEN i <= 32 THEN 1 ELSE 99 END FROM generate_series(1,1024) i;
+CREATE INDEX links_journal ON links USING sift_col (entity_id, group_id) WITH (track_changes = 'ctid');
+CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, metric int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO facts SELECT i, 1 + (i-1)%256, date '2025-01-01' + i%7, 17*i%1000 FROM generate_series(1,8192) i;
+CREATE INDEX facts_col ON facts USING sift_col (id, entity_id, event_date, metric)
+	WITH (key_order = 'entity_id, event_date', scope = 'group_id: entity_id -> links(entity_id, group_id) max_multiplicity(32)');
+VACUUM (FREEZE, ANALYZE) facts, links;
+SET plan_cache_mode = force_generic_plan;
+SET sift.agg_force = on;
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+SET enable_memoize = off;
+SET enable_material = off;
+SET enable_indexscan = off;
+SET enable_indexonlyscan = off;
+SET enable_bitmapscan = off;
+SET work_mem = '256kB';
+CREATE FUNCTION pg_temp.pair_reads(k int, keyed bool DEFAULT false)
+RETURNS TABLE(mode text, path_ok bool, selected int, scans bigint, visits bigint, bounded bool, same bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+	q text;
+	p jsonb;
+	args text := format('(%L::int[])', ARRAY(SELECT generate_series(1,k)));
+	ix oid := CASE WHEN keyed THEN to_regclass('links_key') ELSE 'links_pkey'::regclass END;
+	full_scans bigint;
+BEGIN
+	FOREACH mode IN ARRAY ARRAY['grouped','semi'] LOOP
+		q := CASE mode WHEN 'grouped' THEN
+			'SELECT group_id, count(*), sum(metric) FROM facts JOIN links ON links.entity_id = facts.entity_id
+			 WHERE group_id = ANY($1) AND metric >= 100 AND metric < 300 GROUP BY group_id'
+		ELSE
+			'SELECT count(*), sum(metric) FROM facts WHERE entity_id IN (SELECT entity_id FROM links WHERE group_id = ANY($1))
+			 AND metric >= 100 AND metric < 300'
+		END;
+		SET LOCAL sift.enable_agg = on;
+		SET LOCAL sift.enable_scan = on;
+		EXECUTE 'PREPARE members(int[]) AS ' || q;
+		EXECUTE 'EXPLAIN EXECUTE members' || args;
+		PERFORM sift._test_mem_highwater(true);
+		PERFORM sift._test_scope_member_probes(true);
+		full_scans := pg_stat_get_xact_numscans('links_pkey'::regclass);
+		scans := pg_stat_get_xact_numscans(ix);
+		visits := pg_stat_get_xact_tuples_returned(ix);
+		EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, BUFFERS ON, WAL ON, FORMAT JSON) EXECUTE members' || args INTO p;
+		scans := pg_stat_get_xact_numscans(ix) - scans;
+		visits := pg_stat_get_xact_tuples_returned(ix) - visits;
+		SELECT h.budget = 65536 AND h.peak BETWEEN 1 AND h.budget AND h.begins = 1
+			AND sift._test_scope_member_probes(true) BETWEEN 1 AND 4 * visits
+			AND pg_stat_get_xact_numscans('links_pkey'::regclass) - full_scans = (NOT keyed)::int
+		INTO bounded FROM sift._test_mem_highwater(true) h WHERE scope = 'agg_scope_dedup';
+		p := p->0->'Plan';
+		path_ok := p->>'Custom Plan Provider' = 'Sift Scope Scan' AND p->>'Scope Source' = 'Member scan'
+			AND NOT (p ? 'Scope Fallback') AND NOT (p ? 'Partitions Considered') AND (p->>'Actual Loops')::int = 1
+			AND (p->>'Scope Key Count')::int = k AND (p ? 'Scope Group Key') = (mode = 'grouped')
+			AND (p->>'Temp Read Blocks')::int = 0 AND (p->>'Temp Written Blocks')::int = 0;
+		selected := (p->>'Scope Members')::int;
+		EXECUTE 'CREATE TEMP TABLE actual AS EXECUTE members' || args;
+		DEALLOCATE members;
+		SET LOCAL sift.enable_agg = off;
+		SET LOCAL sift.enable_scan = off;
+		EXECUTE 'WITH expected AS (' || q || ') SELECT NOT EXISTS ((TABLE expected EXCEPT ALL TABLE actual)
+			UNION ALL (TABLE actual EXCEPT ALL TABLE expected))' INTO same USING ARRAY(SELECT generate_series(1,k));
+		DROP TABLE actual;
+		RETURN NEXT;
+	END LOOP;
+END $$;
+SELECT * FROM pg_temp.pair_reads(1);
+mode|path_ok|selected|scans|visits|bounded|same
+grouped|t|32|1|1024|t|t
+semi|t|32|1|1024|t|t
+(2 rows)
+INSERT INTO links SELECT i, 99 FROM generate_series(1025,4096) i;
+VACUUM (FREEZE, ANALYZE) links;
+SELECT * FROM pg_temp.pair_reads(1);
+mode|path_ok|selected|scans|visits|bounded|same
+grouped|t|32|1|4096|t|t
+semi|t|32|1|4096|t|t
+(2 rows)
+INSERT INTO links SELECT i, 99 FROM generate_series(4097,16384) i;
+VACUUM (FREEZE, ANALYZE) links;
+SELECT * FROM pg_temp.pair_reads(1);
+mode|path_ok|selected|scans|visits|bounded|same
+grouped|t|32|1|16384|t|t
+semi|t|32|1|16384|t|t
+(2 rows)
+UPDATE links SET group_id = (entity_id-1)%4+1 WHERE entity_id <= 32;
+VACUUM (FREEZE, ANALYZE) links;
+SELECT * FROM pg_temp.pair_reads(4);
+mode|path_ok|selected|scans|visits|bounded|same
+grouped|t|32|1|16384|t|t
+semi|t|32|1|16384|t|t
+(2 rows)
+UPDATE links SET group_id = (entity_id-1)%16+1 WHERE entity_id <= 32;
+VACUUM (FREEZE, ANALYZE) links;
+SELECT * FROM pg_temp.pair_reads(16);
+mode|path_ok|selected|scans|visits|bounded|same
+grouped|t|32|1|16384|t|t
+semi|t|32|1|16384|t|t
+(2 rows)
+INSERT INTO links VALUES (1,2), (2,1);
+SELECT * FROM pg_temp.pair_reads(16);
+mode|path_ok|selected|scans|visits|bounded|same
+grouped|t|34|1|16386|t|t
+semi|t|34|1|16386|t|t
+(2 rows)
+CREATE INDEX links_key ON links (group_id, entity_id);
+BEGIN ISOLATION LEVEL SERIALIZABLE;
+SELECT * FROM pg_temp.pair_reads(16, true);
+mode|path_ok|selected|scans|visits|bounded|same
+grouped|t|34|16|34|t|t
+semi|t|34|16|34|t|t
+(2 rows)
+COMMIT;
+DROP TABLE facts, links;
 DROP EXTENSION pg_sift_test;

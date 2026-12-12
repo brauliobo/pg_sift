@@ -54,29 +54,32 @@ scope_key_codes(Oid key_type, Oid typid)
 
 /* The members the pairs give the keys under snap, as values of member_type, each with how many of the keys it has a pair with */
 static void
-scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, SiftScopeMembers *out,
+scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, bool by_key, SiftScopeMembers *out,
 				  const struct SiftScopeRouter **router)
 {
 	int64	   *codes = palloc(Max(nkeys, 1) * sizeof(int64));
-	uint32		n;
-	SiftScopePair *pairs;
 
 	for (int i = 0; i < nkeys; i++)
 		codes[i] = sift_scope_key_code(key_type, NULL, keys[i]);
-	pairs = sift_scope_key_pairs(heap, rel, sift_scope_specs(rel)->s[ord]->key_name, NULL, snap, codes, nkeys, &n);
-	out->member = palloc(Max(n, 1) * sizeof(Datum));
-	out->nkeys = palloc(Max(n, 1) * sizeof(uint32));
-	out->n = 0;
-	for (uint32 i = 0; i < n; i++)
+	for (int g = 0; g < (by_key ? nkeys : 1); g++, out++, router++)
 	{
-		if (i == 0 || pairs[i].member != pairs[i - 1].member)
+		uint32		n;
+		SiftScopePair *pairs = sift_scope_key_pairs(heap, rel, sift_scope_specs(rel)->s[ord]->key_name, NULL, snap, codes + g, by_key ? 1 : nkeys, &n);
+
+		out->member = palloc(Max(n, 1) * sizeof(Datum));
+		out->nkeys = palloc(Max(n, 1) * sizeof(uint32));
+		out->n = 0;
+		for (uint32 i = 0; i < n; i++)
 		{
-			out->member[out->n] = sift_scope_key_datum(member_type, NULL, pairs[i].member);
-			out->nkeys[out->n++] = 0;
+			if (i == 0 || pairs[i].member != pairs[i - 1].member)
+			{
+				out->member[out->n] = sift_scope_key_datum(member_type, NULL, pairs[i].member);
+				out->nkeys[out->n++] = 0;
+			}
+			out->nkeys[out->n - 1]++;
 		}
-		out->nkeys[out->n - 1]++;
+		*router = NULL;
 	}
-	*router = NULL;
 }
 
 static void
