@@ -17,6 +17,8 @@ typedef struct BlkVec
 	BlockNumber *v;
 	int			n;
 	int			max;
+	struct SiftSpool *staged;
+	BlockNumber pending;
 } BlkVec;
 
 /* The directory as it is at one version: the references to its leaves in key order, and the interior pages above them */
@@ -58,6 +60,10 @@ typedef struct Change
 	int64		d_bytes;
 	int			d_partitions;
 	int64		d_l0;
+	struct SiftRetire *retire;
+	struct OwnerChanges *owners;
+	SiftOwnerRoot old_owners;
+	SiftOwnerRoot new_owners;
 	BlkVec		old;			/* the pages of the lists the change replaces */
 	BlkVec		struct_release;	/* retired PartTail / CDDIR pages routed to struct_q */
 	const SiftExtent *release;
@@ -271,8 +277,8 @@ extern uint64 sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlock
 /* The edit applied to its entry among the leaves the change read */
 extern void sift_mf_apply_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, const SiftManifestEdit *e);
 extern void sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, SiftPartitionEntry *ent, const SiftManifestEdit *e);
-extern int	sift_mf_drop_parts(Relation rel, SiftPartDesc *parts, int n, const SiftManifestEdit *e, uint64 **expire, int *nexpire);
-extern void sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, SiftPartDesc *parts, const SiftGenMap *map, const SiftManifestEdit *e);
+extern int	sift_mf_drop_parts(Relation rel, Change *ch, SiftPartDesc *parts, int n, const SiftManifestEdit *e, uint64 **expire, int *nexpire);
+extern void sift_mf_apply_updates(Relation rel, Change *ch, const SiftPartitionEntry *ent, SiftPartDesc *parts, const SiftGenMap *map, const SiftManifestEdit *e);
 extern void sift_mf_collect_range(Relation rel, BlockNumber blk, int level, const uint8 *lo, const uint8 *hi, SiftManifestRead *out, int cap, bool pack);
 extern uint32 sift_mf_dir_pack_count(Page page);
 extern void sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts, int n);
@@ -280,6 +286,9 @@ extern void sift_mf_fold_entry(SiftPartitionEntry *e, const SiftPartDesc *parts,
 extern void sift_mf_entry_no_parts(SiftPartitionEntry *e);
 extern void sift_mf_refresh_hot_active(SiftPartitionEntry *e);
 extern void sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out);
+extern Page sift_mf_read_image(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, Page copy);
+extern BlockNumber sift_mf_stage_block(Relation rel, BlkVec *created, bool preferred);
+extern void sift_mf_commit_staged(BlkVec *created);
 extern Page sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages);
 extern Page sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages);
 extern Tree *sift_mf_read_tree_path(Relation rel, const uint8 *key_lo);
@@ -313,6 +322,15 @@ extern int	sift_mf_find_entry_idx(const Change *ch, uint64 part_id, const uint8 
 extern void sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitionEntry *after);
 extern bool sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version,
 							volatile SiftManifestPublish *publish);
+extern void sift_mf_owner_change(Change *ch, const SiftPartDesc *before, const SiftPartDesc *after);
+extern void sift_mf_batch_owners(Change *ch);
+extern bool sift_mf_prepare_owners(Relation rel, Tree *t, Change *ch, BlkVec *created);
+typedef void (*SiftOwnerVisit) (void *arg, BlockNumber blk, const uint64 *slots);
+extern void sift_mf_verify_owners(Relation rel, uint64 version, SiftOwnerVisit visit, void *arg);
+extern void sift_mf_walk_owners(Relation rel, void (*visit) (void *, BlockNumber), void *arg);
+extern void sift_mf_retire_init(Change *ch);
+extern void sift_mf_retire(Relation rel, Change *ch, BlkVec *created, SiftExtent extent, bool structural);
+extern void sift_mf_prepare_retire(Relation rel, Change *ch, BlkVec *created);
 extern void sift_mf_free_created(Relation rel, BlkVec *created);
 extern void sift_mf_free_created_quiet(Relation rel, BlkVec *created);
 

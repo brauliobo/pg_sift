@@ -117,7 +117,6 @@ typedef struct SiftCompactGroup
 
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
 extern void sift_compact_release_part(const SiftPart *part, SiftExtent **rel_ext, int *nrel);
-extern int	sift_compact_release_packed_pages(Relation rel, uint64 part_id, const char *base, Size stride, int ngens, SiftExtent *out);
 
 /* The output parts given back at once, as no manifest ever held them; the deletion vector an output carried over, which is replaced */
 extern void sift_compact_release_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, int nout);
@@ -278,12 +277,12 @@ extern void sift_compact_rehome_packed(Relation rel, BlockNumber from, const str
 /* Test-only totals of the compactions and packs this backend made (compact/stats_test.c); nothing in a release build */
 #ifdef SIFT_TESTING
 extern void sift_compact_note(const SiftCompactResult *res, bool join_only, bool done);
-extern void sift_compact_note_pack(int parts, const SiftExtent *freed, int nfreed);
+extern void sift_compact_note_pack(int parts, int pages);
 #define SIFT_COMPACT_NOTE(res, join_only, done)	sift_compact_note(res, join_only, done)
-#define SIFT_COMPACT_NOTE_PACK(parts, freed, n)	sift_compact_note_pack(parts, freed, n)
+#define SIFT_COMPACT_NOTE_PACK(parts, n)	sift_compact_note_pack(parts, n)
 #else
 #define SIFT_COMPACT_NOTE(res, join_only, done)	((void) 0)
-#define SIFT_COMPACT_NOTE_PACK(parts, freed, n)	((void) 0)
+#define SIFT_COMPACT_NOTE_PACK(parts, n)	((void) 0)
 #endif
 
 #endif							/* SIFT_COMPACT_H */

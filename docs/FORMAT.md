@@ -197,6 +197,12 @@ A word is eight bytes of the page, least significant byte first: 32 vblocks of t
 
 Structures of Format 2.0 that a reader or writer outside the owning source file needs to know byte for byte. Every struct has a `StaticAssertDecl` of its size and of the offsets named here.
 
+## Packed page ownership
+
+New Format 2.0 and 2.1 column indexes and tables require 8192-byte blocks (`BLCKSZ = 8192`). They set format bit 23 (`SIFT_COMPAT_PACK_OWNERS`) and use page type 51 (`SIFT_PT_PACK_OWNERS`) to track live slots on packed pages.
+
+Older stores remain readable. Packed operations require an offline `REINDEX` for older indexes or an offline rewrite for older tables. Online activation is unavailable.
+
 ## Standalone preaggregate granule directory
 
 A granule-grain preaggregate uses `SIFT_PT_DERIVED_LINK` (50) with the required compatibility bit `SIFT_F21_PREAGG_GRANULE_DIR` (17). The directory indexes immutable summary parts by source generation and granule ordinal. Its levels group entries into fixed-size pages. Refresh copies changed leaves and their paths to the root, then publishes the anchor through the derived ledger. Retired pages wait for the reader horizon before reuse.

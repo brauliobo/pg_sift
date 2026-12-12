@@ -16,6 +16,7 @@
 #include "core/catname.h"
 #include "core/cmp.h"
 #include "core/f2/fsm/int.h"
+#include "core/f2/fsm/retire.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/int.h"
 #include "core/horizon.h"
@@ -92,12 +93,7 @@ sift_test_f2_alloc_below(PG_FUNCTION_ARGS)
 	int			n = sift_fsm_alloc_below(rel, PG_GETARG_INT64(1), PG_GETARG_INT64(2), false, ext, SIFT_FSM_NCLASSES + 1);
 
 	for (int i = 0; i < n; i++)
-	{
-		Datum		v[2] = {Int64GetDatum(ext[i].start), Int32GetDatum(ext[i].nblocks)};
-		bool		nl[2] = {0};
-
-		f2t_srf_put(rsi, v, nl);
-	}
+		f2t_srf_put(rsi, (Datum[]) {Int64GetDatum(ext[i].start), Int32GetDatum(ext[i].nblocks)}, (bool[]) {false, false});
 	index_close(rel, NoLock);
 	return (Datum) 0;
 }
@@ -113,12 +109,7 @@ sift_test_f2_alloc_stream(PG_FUNCTION_ARGS)
 	int			n = sift_fsm_alloc_stream(rel, nblocks, ext, (int) nblocks + 1);
 
 	for (int i = 0; i < n; i++)
-	{
-		Datum		v[2] = {Int64GetDatum(ext[i].start), Int32GetDatum(ext[i].nblocks)};
-		bool		nl[2] = {0};
-
-		f2t_srf_put(rsi, v, nl);
-	}
+		f2t_srf_put(rsi, (Datum[]) {Int64GetDatum(ext[i].start), Int32GetDatum(ext[i].nblocks)}, (bool[]) {false, false});
 	index_close(rel, NoLock);
 	return (Datum) 0;
 }
@@ -245,21 +236,22 @@ Datum
 sift_test_f2_struct_batch(PG_FUNCTION_ARGS)
 {
 	Relation rel = f2t_open_index(fcinfo, AccessExclusiveLock);
-	SiftExtent retired[SIFT_FSM_PAGE_CAP + 1];
-	BlockNumber queue_pages[2];
+	Change ch = {0};
+	BlkVec created = {0};
 	FsmCtx c;
 	SiftXlog x;
 
-	for (int i = 0; i < lengthof(retired); i++)
-		retired[i] = (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1};
-	for (int i = 0; i < lengthof(queue_pages); i++)
-		queue_pages[i] = sift_fsm_alloc_meta_page(rel);
-	SIFT_INVARIANT(sift_fsm_prepare_struct_release(rel, lengthof(retired)), "the structural epoch is available");
+	sift_mf_retire_init(&ch);
+	for (int i = 0; i <= SIFT_FSM_PAGE_CAP; i++)
+		sift_mf_retire(rel, &ch, &created, (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1}, true);
+	sift_mf_prepare_retire(rel, &ch, &created);
+	SIFT_INVARIANT(ch.retire->structural.head != InvalidBlockNumber, "the structural batch must use detached pages");
 	c = sift_fsm_ctx_open(rel);
 	x = sift_xlog_start(rel);
 	(void) sift_xlog_register(&x, c.buf0, 0);
-	sift_fsm_publish_release_in(rel, &x, retired, lengthof(retired), lengthof(retired), queue_pages, InvalidFullTransactionId);
+	sift_fsm_attach_batches(rel, &x, ch.retire, InvalidFullTransactionId);
 	sift_fsm_xlog_done(&c, &x);
+	sift_mf_commit_staged(&created);
 	sift_fsm_ctx_close(&c);
 	index_close(rel, NoLock);
 	PG_RETURN_VOID();

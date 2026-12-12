@@ -862,6 +862,7 @@ col/f2/meta.h
 col/f2/ops.c
 col/f2/order.c
 col/f2/pack.c
+col/f2/pack_test.c
 col/f2/par.c
 col/f2/part/dyn_part.c
 col/f2/part/format.c
@@ -1335,6 +1336,7 @@ core/f2/fsm/rehome.c
 core/f2/fsm/release.c
 core/f2/fsm/release_guard.c
 core/f2/fsm/release_guard.h
+core/f2/fsm/retire.h
 core/f2/fsm/shrink.c
 core/f2/fsm/slab.c
 core/f2/fsm/struct_queue.c
@@ -1356,6 +1358,8 @@ core/f2/manifest/log.c
 core/f2/manifest/manifest.c
 core/f2/manifest/manifest.h
 core/f2/manifest/many.c
+core/f2/manifest/owners.c
+core/f2/manifest/owners.h
 core/f2/manifest/pages.c
 core/f2/manifest/part_edit.c
 core/f2/manifest/partlist.c

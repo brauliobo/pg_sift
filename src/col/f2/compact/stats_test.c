@@ -58,12 +58,8 @@ sift_compact_note(const SiftCompactResult *res, bool join_only, bool done)
 
 /* parts moved into one new shared page, freed the header blocks they left */
 void
-sift_compact_note_pack(int parts, const SiftExtent *freed, int nfreed)
+sift_compact_note_pack(int parts, int pages)
 {
-	int64		pages = 0;
-
-	for (int i = 0; i < nfreed; i++)
-		pages += freed[i].nblocks;
 	totals.pack_parts_packed += parts;
 	totals.pack_pages_freed += pages - (parts > 0);
 }

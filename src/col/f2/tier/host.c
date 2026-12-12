@@ -12,6 +12,7 @@
 #include "col/f2/tier/host.h"
 #include "col/f2/part/format.h"
 #include "core/damage.h"
+#include "core/f2/manifest/owners.h"
 #include "core/part_lock.h"
 
 /* The backend and the cache of the policy that names the part, as the session has them now */
@@ -156,63 +157,13 @@ sift_tier_unlock_part(Relation rel, uint64 part_id)
 	sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 }
 
-static int
-ref_by_gen(const void *a, const void *b)
-{
-	uint64		x = ((const SiftPartRef *) a)->part_gen,
-				y = ((const SiftPartRef *) b)->part_gen;
-
-	return x < y ? -1 : x > y;
-}
-
-static int
-blk_cmp(const void *a, const void *b)
-{
-	BlockNumber x = *(const BlockNumber *) a,
-				y = *(const BlockNumber *) b;
-
-	return x < y ? -1 : x > y;
-}
-
-/* The packed pages the dropped parts are slots of that no part which stays is a slot of: each once, the manifest read once for all */
-static void
-packed_pages_add(Relation rel, uint64 part_id, const SiftPartGenIndex *by_gen, const uint64 *gens, int ngens, SiftExtent **v, int *n)
-{
-	SiftPartRef *leaving = palloc(Max(ngens, 1) * sizeof(SiftPartRef));
-	BlockNumber *pages = palloc(Max(ngens, 1) * sizeof(BlockNumber));
-	int			nleaving = 0;
-	SiftLivePackedSet live;
-
-	for (int i = 0; i < ngens; i++)
-	{
-		const SiftPartDesc *d = sift_part_gen_idx_find(by_gen, gens[i]);
-
-		if (d != NULL && (d->flags & SIFT_PART_FLAG_PACKED_SLOT))
-		{
-			pages[nleaving] = d->header_blk;
-			leaving[nleaving++] = (SiftPartRef) {(uint32) part_id, d->part_gen};
-		}
-	}
-	if (nleaving > 0)
-	{
-		qsort(leaving, nleaving, sizeof(SiftPartRef), ref_by_gen);
-		qsort(pages, nleaving, sizeof(BlockNumber), blk_cmp);
-		sift_live_packed_set_build(rel, &live);
-		for (int i = 0; i < nleaving; i++)
-			if ((i == 0 || pages[i] != pages[i - 1]) && sift_packed_unreferenced_in(rel, pages[i], leaving, nleaving, &live))
-				sift_ext_append(v, n, &(SiftExtent) {pages[i], 1}, 1);
-		sift_live_packed_set_free(&live);
-	}
-	pfree(pages);
-	pfree(leaving);
-}
-
 int
 sift_tier_release_extents(Relation rel, uint64 part_id, const SiftPartDesc *parts, int nparts, const uint64 *gens, int ngens, bool dropped, SiftExtent **out)
 {
 	SiftExtent *v = NULL;
 	int			n = 0;
 	SiftPartGenIndex by_gen;
+	bool		checked = false;
 
 	sift_part_gen_idx_init(&by_gen, parts, nparts);
 	for (int i = 0; i < ngens; i++)
@@ -221,6 +172,11 @@ sift_tier_release_extents(Relation rel, uint64 part_id, const SiftPartDesc *part
 
 		if (d == NULL)
 			continue;
+		if (!checked && dropped && (d->flags & SIFT_PART_FLAG_PACKED_SLOT))
+		{
+			sift_manifest_require_owners(rel);
+			checked = true;
+		}
 		if (!(d->ext_flags & SIFT_PART_EXT_REMOTE) && !(d->flags & SIFT_PART_FLAG_PACKED_SLOT))
 		{
 			int			nb;
@@ -231,8 +187,6 @@ sift_tier_release_extents(Relation rel, uint64 part_id, const SiftPartDesc *part
 		if (dropped)
 			sift_dv_extents_push(rel, d, &v, &n);
 	}
-	if (dropped)
-		packed_pages_add(rel, part_id, &by_gen, gens, ngens, &v, &n);
 	sift_part_gen_idx_free(&by_gen);
 	*out = v;
 	return n;

@@ -1,0 +1,75 @@
+CREATE EXTENSION pg_sift_test CASCADE;
+NOTICE:  installing required extension "pg_sift"
+SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
+SET sift.enable_agg = off;
+SET client_min_messages = warning;
+\pset format unaligned
+CREATE TABLE readings (id bigint, label text, v bigint, tag bigint);
+CREATE TABLE reference_rows (LIKE readings);
+CREATE INDEX readings_idx ON readings USING sift_col (id, label, v, tag) WITH (key_order = 'id');
+SELECT sift._test_f2_split_many('readings_idx', 1, NULL, 1, 1000) = 1 AS split;
+split
+t
+(1 row)
+DO $$
+BEGIN
+	FOR batch IN 0..1 LOOP
+		INSERT INTO reference_rows
+		SELECT j * 1000 + batch * 100 + k, 'item', k, batch
+		FROM generate_series(0, 1) j, generate_series(1, 8) k;
+		INSERT INTO readings SELECT * FROM reference_rows WHERE tag = batch;
+		COMMIT;
+		PERFORM sift._test_f2_slab_flush('readings_idx', part_id, key_lo) FROM sift._test_f2_partitions('readings_idx');
+		PERFORM sift._test_f2_compact('readings_idx', e.part_id, e.key_lo, ARRAY[d.part_gen])
+		FROM sift._test_f2_partitions('readings_idx') e,
+		     LATERAL sift._test_f2_parts('readings_idx', e.part_id, e.key_lo) d WHERE d.level = 0;
+		COMMIT;
+	END LOOP;
+END
+$$;
+SELECT sift._test_f2_pack_tails('readings_idx') = 4 AS packed;
+packed
+t
+(1 row)
+CREATE TEMP TABLE targets AS
+SELECT e.part_id, e.key_lo, array_agg(i.part_gen) AS gens, min(i.header_blk) AS blk
+FROM sift._test_f2_partitions('readings_idx') e,
+     LATERAL sift._test_f2_pack_info('readings_idx', e.part_id, e.key_lo) i
+WHERE i.packed GROUP BY 1, 2 HAVING count(*) = 2 AND min(i.header_blk) = max(i.header_blk);
+SELECT count(*) = 2 AND count(DISTINCT blk) = 1 AS shared FROM targets;
+shared
+t
+(1 row)
+SET enable_seqscan = off;
+CREATE TEMP VIEW differences AS
+(SELECT * FROM readings WHERE id > 0 EXCEPT ALL TABLE reference_rows)
+UNION ALL (TABLE reference_rows EXCEPT ALL SELECT * FROM readings WHERE id > 0);
+SELECT sift._test_f2_partlist_reads() AS before \gset
+SELECT done FROM targets t, LATERAL sift._test_f2_compact('readings_idx', t.part_id, t.key_lo, t.gens) WHERE t.part_id = 1;
+done
+t
+(1 row)
+SELECT sift._test_f2_partlist_reads() - :before <= 3 AS local_lists;
+local_lists
+t
+(1 row)
+SELECT NOT EXISTS (TABLE differences) AS shared_rows;
+shared_rows
+t
+(1 row)
+SELECT done FROM targets t, LATERAL sift._test_f2_compact('readings_idx', t.part_id, t.key_lo, t.gens) WHERE t.part_id = 2;
+done
+t
+(1 row)
+SELECT NOT EXISTS (TABLE differences) AS released_rows;
+released_rows
+t
+(1 row)
+SELECT NOT EXISTS (SELECT FROM sift.check('readings_idx', true)) AS consistent;
+consistent
+t
+(1 row)
+DROP VIEW differences;
+DROP TABLE targets, readings, reference_rows;
+DROP EXTENSION pg_sift_test, pg_sift;

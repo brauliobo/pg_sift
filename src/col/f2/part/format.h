@@ -301,35 +301,6 @@ extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **imag
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
 extern void sift_tier_host_read_ranges(Relation rel, struct SiftTierRemote *remote, const struct SiftByteRange *ranges, int n, char *dst_base);
 
-typedef struct SiftPartRef
-{
-	uint32		part_id;
-	uint64		part_gen;
-} SiftPartRef;
-
-/* The slots every part of the manifest holds, by (packed page, generation), read in one pass: with it a batch of pages is judged without a read of the manifest for each slot of each */
-typedef struct SiftLivePackedKey
-{
-	BlockNumber header_blk;		/* InvalidBlockNumber: the slot of the table is empty */
-	uint64		part_gen;
-} SiftLivePackedKey;
-
-typedef struct SiftLivePackedSet
-{
-	SiftLivePackedKey *slots;
-	uint32		mask;
-	uint32		count;
-	uint64		version;
-} SiftLivePackedSet;
-
-extern void sift_live_packed_set_build(Relation rel, SiftLivePackedSet *set);
-extern void sift_live_packed_set_add(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen);
-extern void sift_live_packed_set_remove(SiftLivePackedSet *set, BlockNumber blk, uint64 part_gen);
-extern void sift_live_packed_set_free(SiftLivePackedSet *set);
-
-/* Whether the parts leaving release the packed page blk, judged by a set built when the manifest was last read (leaving ascending by part_gen): parts it names that have left since keep their page for the next judgement, none that came since is missed */
-extern bool sift_packed_unreferenced_in(Relation rel, BlockNumber blk, const SiftPartRef *leaving, int nleaving, const SiftLivePackedSet *live);
-
 /* A batch of parts whose bytes are written as one packed page: the slot of item i is i */
 typedef struct SiftPackItem
 {

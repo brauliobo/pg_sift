@@ -4,9 +4,19 @@
 
 #include "col/f2/meta.h"
 #include "core/f2/fsm/int.h"
+#include "core/f2/fsm/retire.h"
 #include "core/f2/fsm/struct_xlog.h"
 #include "core/horizon.h"
 #include "core/shm/struct_epoch.h"
+
+/* Block 0 covers the P2 link even when a detached queue page has an older LSN. */
+bool
+sift_fsm_payload_replayed(Relation rel, Page meta)
+{
+	return !(SIFT_COL_META(meta)->common.compat_flags & SIFT_COMPAT_PACK_OWNERS) ||
+		!RelationNeedsWAL(rel) || rel->rd_createSubid != InvalidSubTransactionId ||
+		rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId || PageGetLSN(meta) <= sift_standby_replay_floor();
+}
 
 void
 sift_fsm_root_struct_init(Page root)
@@ -202,30 +212,78 @@ append_entries(Page page, const SiftExtent *ext, int n, uint64 fence)
 	sift_fsm_list_seal(page);
 }
 
-static void
-write_batch(Relation rel, const SiftExtent *ext, int n, const BlockNumber *pages, uint16 cls, uint64 fence)
+void
+sift_fsm_stage_batch(Relation rel, SiftReleaseBatch *b, BlockNumber blk)
 {
-	int npages = sift_fsm_pages_for(n);
-	uint16 flags = SIFT_FSM_PAGE_DEFERRED;
-	uint32 holdoff = InterruptHoldoffCount;
-	SiftXlog *x = palloc0(sizeof(*x));
+	uint16		flags = SIFT_FSM_PAGE_DEFERRED;
+	uint32		holdoff = InterruptHoldoffCount;
+	SiftXlog   *x = palloc0(sizeof(*x));
 
-	if (cls == SIFT_FSM_CLASS_STRUCT_Q)
+	if (b->cls == SIFT_FSM_CLASS_STRUCT_Q)
 		flags |= SIFT_FSM_PAGE_STRUCT_BATCH;
+	Buffer		root = sift_fsm_share_root(rel);
+
 	PG_TRY();
 	{
-		for (int i = 0; i < npages; i++)
+		sift_fsm_release_guard(rel, BufferGetPage(root), b->ext, b->used);
+	}
+	PG_FINALLY();
+	{
+		sift_xlog_catch_release(x, holdoff, root);
+	}
+	PG_END_TRY();
+	PG_TRY();
+	{
+		Page		page;
+
+		*x = sift_xlog_start(rel);
+		page = sift_xlog_register(x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
+		sift_fsm_init_list_page(page, b->cls, flags, b->head);
+		append_entries(page, b->ext, b->used, 0);
+		sift_xlog_done(x);
+		if (b->head == InvalidBlockNumber)
+			b->tail = blk;
+		b->head = blk;
+		b->used = 0;
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	pfree(x);
+}
+
+/* Detached batches acquire their reader fence under the same block 0 lock as the root switch. */
+static void
+fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	SiftXlog   *x = palloc0(sizeof(*x));
+
+	PG_TRY();
+	{
+		BlockNumber blk = b->head;
+
+		for (int left = b->count; left > 0;)
 		{
-			int take = Min(n, SIFT_FSM_PAGE_CAP);
-			Page page;
+			Page		page;
+			SiftFsmPageData *p;
 
 			*x = sift_xlog_start(rel);
-			page = sift_xlog_register(x, sift_blk_new(rel, pages[i]), GENERIC_XLOG_FULL_IMAGE);
-			sift_fsm_init_list_page(page, cls, flags, i + 1 < npages ? pages[i + 1] : InvalidBlockNumber);
-			append_entries(page, ext, take, fence);
+			page = sift_xlog_register(x, sift_fsm_lock_list_page(rel, blk, b->cls), 0);
+			p = FSMP(page);
+			if (p->nentries == 0 || p->nentries > left)
+				SIFT_CORRUPT(rel, "Invalid detached release page at block %u.", blk);
+			for (int i = 0; i < p->nentries; i++)
+				p->ext[i].retire_epoch = fence;
+			left -= p->nentries;
+			if ((left == 0) != (blk == b->tail && p->next_blk == InvalidBlockNumber))
+				SIFT_CORRUPT(rel, "Invalid detached release tail at block %u.", blk);
+			blk = p->next_blk;
+			sift_fsm_list_seal(page);
 			sift_xlog_done(x);
-			ext += take;
-			n -= take;
 		}
 	}
 	PG_CATCH();
@@ -238,75 +296,59 @@ write_batch(Relation rel, const SiftExtent *ext, int n, const BlockNumber *pages
 }
 
 static void
-link_batch(Relation rel, SiftXlog *x, uint16 cls, BlockNumber *head, BlockNumber *tail, const BlockNumber *pages, int n)
+link_batch(Relation rel, SiftXlog *x, BlockNumber *head, BlockNumber *tail, const SiftReleaseBatch *b, uint64 fence)
 {
-	/* The detached pages become reachable in the record that also publishes the new manifest. */
+	fence_batch(rel, b, fence);
 	if (!BlockNumberIsValid(*tail))
-		*head = pages[0];
+		*head = b->head;
 	else
 	{
-		Page old_tail = sift_xlog_register(x, sift_fsm_lock_list_page(rel, *tail, cls), 0);
+		Page		old = sift_xlog_register(x, sift_fsm_lock_list_page(rel, *tail, b->cls), 0);
 
-		FSMP(old_tail)->next_blk = pages[0];
-		sift_fsm_list_seal(old_tail);
+		FSMP(old)->next_blk = b->head;
+		sift_fsm_list_seal(old);
 	}
-	*tail = pages[sift_fsm_pages_for(n) - 1];
-}
-
-static void
-release_struct(Relation rel, SiftXlog *x, Page root, const SiftExtent *ext, int n, const BlockNumber *pages)
-{
-	SiftFsmStructQueue *q = FSMSTRUCT(root);
-	uint64 epoch = q->struct_epoch = sift_struct_epoch_advance(q->struct_epoch);
-
-	if (pages == NULL)
-	{
-		Page tail = sift_xlog_register(x, sift_fsm_lock_list_page(rel, q->tail, SIFT_FSM_CLASS_STRUCT_Q), 0);
-
-		append_entries(tail, ext, n, epoch);
-	}
-	else
-	{
-		write_batch(rel, ext, n, pages, SIFT_FSM_CLASS_STRUCT_Q, epoch);
-		link_batch(rel, x, SIFT_FSM_CLASS_STRUCT_Q, &q->head, &q->tail, pages, n);
-	}
-	q->extents += n;
-	q->blocks += n;
-	sift_fsm_root_seal(root);
-}
-
-static void
-release_quarantine_batch(Relation rel, SiftXlog *x, Page root, const SiftExtent *ext, int n, const BlockNumber *pages, FullTransactionId safexid)
-{
-	SiftFsmMetaPageData *m = FSMM(root);
-
-	write_batch(rel, ext, n, pages, SIFT_FSM_CLASS_QUEUE, U64FromFullTransactionId(safexid));
-	link_batch(rel, x, SIFT_FSM_CLASS_QUEUE, &m->quarantine_head, &m->quarantine_tail, pages, n);
-	m->quarantine_extents += n;
-	for (int i = 0; i < n; i++)
-	{
-		m->quarantine_blocks += ext[i].nblocks;
-		if (sift_fsm_root_v2(root))
-			sift_fsm_quarantine_note(FSMV2(root), safexid);
-	}
-	sift_fsm_root_seal(root);
+	*tail = b->tail;
 }
 
 void
-sift_fsm_publish_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, int nstruct, const BlockNumber *queue_pages, FullTransactionId safexid)
+sift_fsm_attach_batches(Relation rel, SiftXlog *x, const SiftRetire *release, FullTransactionId safexid)
 {
-	Page root = sift_fsm_xlog_root(rel, x);
+	Page		root = sift_fsm_xlog_root(rel, x);
+	const SiftReleaseBatch *s = &release->structural, *p = &release->payload;
 
-	sift_fsm_release_guard(rel, root, ext, n);
-	if (nstruct == 0 && queue_pages != NULL)
-		release_quarantine_batch(rel, x, root, ext, n, queue_pages, safexid);
-	else
+	if (s->used + p->used)
+		sift_fsm_release_guard(rel, root, release->ext, s->used + p->used);
+	if (s->count)
 	{
-		if (nstruct > 0)
-			release_struct(rel, x, root, ext, nstruct, queue_pages);
-		if (n > nstruct)
-			sift_fsm_release_mvcc_in(rel, x, root, ext + nstruct, n - nstruct, safexid);
+		SiftFsmStructQueue *q = FSMSTRUCT(root);
+		uint64		epoch = q->struct_epoch = sift_struct_epoch_advance(q->struct_epoch);
+
+		if (s->used)
+		{
+			Page		tail = sift_xlog_register(x, sift_fsm_lock_list_page(rel, q->tail, s->cls), 0);
+
+			append_entries(tail, s->ext, s->used, epoch);
+		}
+		else
+			link_batch(rel, x, &q->head, &q->tail, s, epoch);
+		q->extents += s->count;
+		q->blocks += s->blocks;
 	}
+	if (p->used)
+		sift_fsm_release_mvcc_in(rel, x, root, p->ext, p->used, safexid);
+	else if (p->count)
+	{
+		SiftFsmMetaPageData *m = FSMM(root);
+
+		link_batch(rel, x, &m->quarantine_head, &m->quarantine_tail, p, U64FromFullTransactionId(safexid));
+		m->quarantine_extents += p->count;
+		m->quarantine_blocks += p->blocks;
+		if (sift_fsm_root_v2(root))
+			for (int i = 0; i < p->count; i++)
+				sift_fsm_quarantine_note(FSMV2(root), safexid);
+	}
+	sift_fsm_root_seal(root);
 }
 
 static uint32

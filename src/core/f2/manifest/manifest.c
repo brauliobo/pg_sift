@@ -19,10 +19,12 @@
 #include "core/errctx.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/gate.h"
+#include "core/f2/fsm/retire.h"
 #include "core/f2/manifest/manifest.h"
-#include "core/f2/manifest/batch.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/test.h"
+#include "core/f2/manifest/owners.h"
+#include "executor/instrument.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -95,9 +97,8 @@ sift_partdir_build_root(Page page, bool tail_backed)
 }
 
 Page
-sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages)
+sift_mf_read_image(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, Page copy)
 {
-	Page		copy = palloc(BLCKSZ);
 	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 
 	memcpy(copy, BufferGetPage(buf), BLCKSZ);
@@ -105,6 +106,19 @@ sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic
 	sift_page_expect(rel, copy, blk, type, gen, part_id);
 	if (*(uint32 *) SiftPageGetData(copy) != magic || !sift_page_sum_ok(copy))
 		SIFT_CORRUPT(rel, "Block %u: the magic or the checksum of the manifest page is wrong.", blk);
+	return copy;
+}
+
+Page
+sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages)
+{
+	Page		copy = sift_mf_read_image(rel, blk, type, magic, gen, part_id, palloc(BLCKSZ));
+
+	if (type == SIFT_PT_PARTLIST)
+	{
+		sift_owner_stats.list_pages++;
+		sift_owner_stats.descriptors += PLIST(copy)->nparts;
+	}
 	if (pages != NULL)
 		(*pages)++;
 	return copy;
@@ -510,14 +524,10 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	sift_phase_visit(sift_resource_id(core_manifest_publish, mf_publish_visits, count));
 	BlkVec		dead = {0};
 	BlockNumber root;
-	int			level,
-				first_batch, ndir, nstruct,
-				nrel = 0;
-	BlockNumber *queue_pages = NULL;
+	int			level;
+	SiftRetire *release;
 	uint64		new_version = t->meta.manifest_version + 1;
-	SiftExtent *rel_ext;
 	FullTransactionId safexid;
-	uint64 volatile safexid_u64;
 	Buffer volatile buf0 = InvalidBuffer;
 	pg_atomic_uint64 **bump_ptrs = NULL;
 	SiftXlog   *x = palloc0(sizeof(SiftXlog));
@@ -528,6 +538,23 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 				held = false;
 	uint32		holdoff;
 
+	uint64		locked_start = 0;
+
+	if (ch->batch != NULL)
+		sift_mf_batch_owners(ch);
+	sift_mf_retire_init(ch);
+	release = ch->retire;
+	if (ch->owners != NULL)
+	{
+		if (publish->lock == NULL)
+			*publish = sift_manifest_publish_lock(rel, LW_EXCLUSIVE);
+		locked_start = pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read;
+		if (!sift_mf_prepare_owners(rel, t, ch, created))
+		{
+			sift_owner_stats.conflicts++;
+			return false;
+		}
+	}
 	if (ch->leaves != NULL)
 	{
 		SiftPartDirKey *refs = palloc(t->nleaves * sizeof(SiftPartDirKey));
@@ -566,52 +593,16 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		}
 	}
 
-	if (ch->batch != NULL)
-	{
-		BlockNumber blk;
-		uint16		slot;
-		uint64		gen;
-		SiftExtent *prefix = palloc_array(SiftExtent, SIFT_FSM_PAGE_CAP);
-
-		if (sift_manifest_batch_packed_rewind(ch->batch) && sift_manifest_batch_packed_next(ch->batch, &blk, &slot, &gen))
-			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-							errmsg("sift: retiring packed part %llu at block %u slot %u requires packed ownership tracking",
-								   (unsigned long long) gen, blk, slot),
-							errdetail("A shared block can be released only after its last live slot is removed.")));
-		sift_manifest_batch_rewind(ch->batch);
-
-		ch->nrelease = sift_manifest_batch_next(ch->batch, prefix, SIFT_FSM_PAGE_CAP);
-		ch->release = prefix;
-	}
-	rel_ext = palloc_extended(((Size) ch->old.n + dead.n + ch->span + ch->struct_release.n + ch->nrelease) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
 	for (int i = 0; i < dead.n; i++)
-		rel_ext[nrel++] = (SiftExtent) {dead.v[i], 1};
+		sift_mf_retire(rel, ch, created, (SiftExtent) {dead.v[i], 1}, true);
 	for (int i = 0; i < ch->span; i++)
-		rel_ext[nrel++] = (SiftExtent) {t->leaves[ch->leaves != NULL ? ch->leaves[i] : ch->first + i].child_blk, 1};
-	for (int i = 0; i < ch->struct_release.n; i++)
-		rel_ext[nrel++] = (SiftExtent) {ch->struct_release.v[i], 1};
-	ndir = nrel;
-	nstruct = sift_fsm_prepare_struct_release(rel, ndir) ? ndir : 0;
-	for (int i = 0; i < ch->old.n; i++)
-		rel_ext[nrel++] = (SiftExtent) {ch->old.v[i], 1};
-	for (int i = 0; i < ch->nrelease; i++)
-		rel_ext[nrel++] = ch->release[i];
-
-	first_batch = Max(ndir, nstruct + Min(nrel - nstruct, (int) SIFT_FSM_PAGE_CAP));
-	if (ndir > SIFT_FSM_PAGE_CAP)
 	{
-		int npages = (ndir - 1) / SIFT_FSM_PAGE_CAP + 1;
+		int			leaf = ch->leaves != NULL ? ch->leaves[i] : ch->first + i;
 
-		queue_pages = palloc_array(BlockNumber, npages);
-		for (int i = 0; i < npages; i++)
-		{
-			queue_pages[i] = sift_fsm_alloc_meta_page(rel);
-			sift_mf_blk_add(created, queue_pages[i]);
-		}
+		sift_mf_retire(rel, ch, created, (SiftExtent) {t->leaves[leaf].child_blk, 1}, true);
 	}
-
-	safexid = sift_manifest_waits_own_xid(rel, nrel - nstruct) ? GetTopFullTransactionId() : InvalidFullTransactionId;
-	safexid_u64 = U64FromFullTransactionId(safexid);
+	sift_mf_prepare_retire(rel, ch, created);
+	safexid = sift_manifest_waits_own_xid(rel, release->payload.count) ? GetTopFullTransactionId() : InvalidFullTransactionId;
 	sift_mf_key_cut(rel, &t->meta, ch);
 	if (ch->ntail_bump > 0)
 	{
@@ -633,25 +624,25 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			sift_shm_manifest_attach();
 			held = sift_shm_manifest_hold(&rel->rd_locator, new_version, &previous_l0);
 		}
-		buf0 = sift_mf_lock_release_room(rel, queue_pages != NULL && nstruct == 0 ? 0 : first_batch - nstruct, queue_pages == NULL ? nstruct : 0);
+		buf0 = sift_mf_lock_release_room(rel, release->payload.used, release->structural.used);
 		SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
 		m = SIFT_COL_META(BufferGetPage(buf0));
-		if (m->manifest_version != t->meta.manifest_version)
+		if (m->manifest_version != t->meta.manifest_version || m->partdir_root_blk != t->meta.partdir_root_blk ||
+			(ch->owners != NULL && memcmp(SIFT_OWNER_ROOT(m), &ch->old_owners, sizeof(SiftOwnerRoot)) != 0))
 		{
 			UnlockReleaseBuffer(buf0);
 			buf0 = InvalidBuffer;
+			if (ch->owners != NULL)
+				sift_owner_stats.conflicts++;
 			matched = false;
 		}
 		else
 		{
 			Page		p0;
-			FullTransactionId sx = FullTransactionIdFromU64(safexid_u64);
+			FullTransactionId sx = safexid;
 
-			if (nrel > nstruct && !FullTransactionIdIsValid(sx) && !sift_manifest_unshared(rel))
-			{
+			if (release->payload.count && !FullTransactionIdIsValid(sx) && !sift_manifest_unshared(rel))
 				sx = ReadNextFullTransactionId();
-				safexid_u64 = U64FromFullTransactionId(sx);
-			}
 #ifdef SIFT_TESTING
 			if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_reserve") != NULL)
 				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the extents of the commit find no room in the release queue (manifest_reserve)")));	/* check-errors: allow */
@@ -667,17 +658,33 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			m->manifest_version = new_version;
 			m->partdir_root_blk = root;
 			m->partdir_level = level;
+			if (ch->owners != NULL)
+				*SIFT_OWNER_ROOT(m) = ch->new_owners;
 			m->common.ro_compat_flags |= SIFT_ROCOMPAT_PACK_COUNTS;
 			sift_col_meta_set_inline(p0, ch->ents, !t->sparse && ch->first == 0 && ch->span == t->nleaves && ch->nents <= SIFT_META_INLINE_MAX_PARTS ? ch->nents : -1);
 			sift_mf_stamp_change(m, ch);
 			sift_meta_seal(p0, m->common.struct_size);
 			committed = *m;
-			if (first_batch > 0)
-				sift_fsm_publish_release_in(rel, x, rel_ext, first_batch, nstruct, queue_pages, sx);
+			if (release->payload.count || release->structural.count)
+			{
+				uint64		pages = pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read;
+				uint64		wal = pgWalUsage.wal_bytes;
+
+				sift_fsm_attach_batches(rel, x, release, sx);
+				sift_owner_stats.queue_pages += pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read - pages;
+				sift_owner_stats.queue_wal += pgWalUsage.wal_bytes - wal;
+			}
 			sift_xlog_done(x);
+			if (ch->owners != NULL)
+			{
+				sift_owner_stats.publications++;
+				sift_owner_stats.retired += release->packed;
+				sift_owner_stats.locked_pages += pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read - locked_start;
+			}
 			for (int i = 0; i < ch->ntail_bump; i++)
 				(void) pg_atomic_fetch_add_u64(bump_ptrs[i], 1);
 			created->n = 0;
+			created->pending = InvalidBlockNumber;
 			*version = new_version;
 			if (ch->committed != NULL)
 				*ch->committed = true;
@@ -698,6 +705,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 		return false;
 	}
+	sift_mf_commit_staged(created);
 	if (t->meta.manifest_version == 1)
 		previous_l0 = 1;
 	shm_meta = sift_col_meta_shm(rel, &committed);
@@ -713,20 +721,6 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 			sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 	}
 	PG_END_TRY();
-	if (nrel > first_batch)
-	{
-		HOLD_INTERRUPTS();
-		sift_fsm_release_quiet(rel, rel_ext + first_batch, nrel - first_batch, FullTransactionIdFromU64(safexid_u64));
-		RESUME_INTERRUPTS();
-	}
-	if (ch->batch != NULL)
-	{
-		SiftExtent ext[SIFT_FSM_PAGE_CAP];
-		int n;
-
-		while ((n = sift_manifest_batch_next(ch->batch, ext, lengthof(ext))) > 0)
-			sift_fsm_release_quiet(rel, ext, n, FullTransactionIdFromU64(safexid_u64));
-	}
 	*version = new_version;
 	return true;
 }

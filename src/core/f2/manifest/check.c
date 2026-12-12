@@ -22,7 +22,37 @@ typedef struct HeaderRef
 {
 	BlockNumber blk;
 	uint16		flags;
+	uint64		gen;
 } HeaderRef;
+
+typedef struct CheckedOwners
+{
+	Relation	rel;
+	HeaderRef  *refs;
+	uint64		n;
+	uint64		pos;
+} CheckedOwners;
+
+static void
+check_owner_slots(void *arg, BlockNumber blk, const uint64 *slots)
+{
+	CheckedOwners *check = arg;
+	uint64		expected[SIFT_PACKED_MAX_SLOTS] = {0};
+
+	while (check->pos < check->n && check->refs[check->pos].blk <= blk)
+	{
+		const HeaderRef *r = &check->refs[check->pos++];
+
+		if (r->flags & SIFT_PART_FLAG_PACKED_SLOT)
+		{
+			if (r->blk != blk)
+				SIFT_CORRUPT(check->rel, "No ownership leaf for packed block %u.", r->blk);
+			expected[SIFT_PART_PACK_SLOT(r->flags)] = r->gen;
+		}
+	}
+	if (memcmp(expected, slots, sizeof(expected)) != 0)
+		SIFT_CORRUPT(check->rel, "The owner directory and descriptors disagree at packed block %u.", blk);
+}
 
 static int
 header_ref_cmp(const void *a, const void *b)
@@ -165,7 +195,7 @@ sift_manifest_check(Relation rel)
 			if (bound_cmp(parts[j].key_lo, e->key_lo) < 0 || (!bound_inf(e->key_hi) && bound_cmp(parts[j].key_hi, e->key_hi) >= 0))
 				SIFT_CORRUPT(rel, "A part of partition %llu lies outside its range.", (unsigned long long) e->part_id);
 			if (!(parts[j].ext_flags & SIFT_PART_EXT_REMOTE))
-				refs[nrefs++] = (HeaderRef) {parts[j].header_blk, parts[j].flags};
+				refs[nrefs++] = (HeaderRef) {parts[j].header_blk, parts[j].flags, parts[j].part_gen};
 			else if (parts[j].header_blk != InvalidBlockNumber || (tref = sift_tier_refs_find(tiers, ntier, parts[j].part_gen)) == NULL || !(tref->flags & SIFT_TIER_REMOTE_ONLY) ||
 					 (tref->flags & SIFT_TIER_DELETE_PENDING))
 				SIFT_CORRUPT(rel, "Part %llu is in object storage and the tier directory has no live ref for it.", (unsigned long long) parts[j].part_gen);
@@ -179,6 +209,15 @@ sift_manifest_check(Relation rel)
 		pfree(parts);
 	}
 	check_header_blocks(rel, refs, nrefs);
+	if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS)
+	{
+		CheckedOwners check = {rel, refs, nrefs, 0};
+
+		sift_mf_verify_owners(rel, meta.manifest_version, check_owner_slots, &check);
+		for (uint64 i = check.pos; i < nrefs; i++)
+			if (refs[i].flags & SIFT_PART_FLAG_PACKED_SLOT)
+				SIFT_CORRUPT(rel, "Missing owner directory entry for packed block %u.", refs[i].blk);
+	}
 	if (nremote != (uint64) nlive_refs)
 		SIFT_CORRUPT(rel, "The tier directory holds %d live refs, the part lists name %llu parts in object storage.", nlive_refs, (unsigned long long) nremote);
 	if (rows != meta.total_rows || dead != meta.total_dead || bytes != meta.total_bytes)

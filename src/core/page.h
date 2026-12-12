@@ -46,7 +46,8 @@ typedef enum SiftPageType
 	SIFT_PT_COL_DELTA_DIR,		/* radix-indexed directory of SIFT_PT_COL_DELTA data pages ("CDDR", table/f2/col_delta/dir.h) */
 	SIFT_PT_FSM_SLABS,			/* a page of the chain of the metadata slabs that the allocator root has no room for ("FSLB", core/f2/fsm/fsm.h) */
 	SIFT_PT_PART_TAIL			/* mutable per-partition tail page ("PTAL", core/f2/manifest/tail.h) */,
-	SIFT_PT_DERIVED_LINK = 50	/* "DLNK" */
+	SIFT_PT_DERIVED_LINK = 50,	/* "DLNK" */
+	SIFT_PT_PACK_OWNERS = 51
 } SiftPageType;
 
 StaticAssertDecl(SIFT_PT_SCOPEDIR == 41, "SIFT_PT_SCOPEDIR is page type 41");

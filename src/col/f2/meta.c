@@ -2,6 +2,7 @@
  * col/col_meta.c - open, read and build the metapage of a sift_col index or sift_table of format major 2 (col/col_meta.h).
  */
 #include "core/host.h"
+#include "core/f2/manifest/owners.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -43,7 +44,7 @@ check_inline(Relation rel, Page page, const SiftColMetaPageData *m)
 {
 	const SiftMetaInlineHeader *h = INLINE_HDR(page);
 
-	if (!(m->common.ro_compat_flags & SIFT_ROCOMPAT_META_INLINE) || m->inline_off != sizeof(SiftColMetaPageData) || m->common.struct_size != (uint32) m->inline_off + m->inline_len ||
+	if (!(m->common.ro_compat_flags & SIFT_ROCOMPAT_META_INLINE) || m->inline_off != sift_col_meta_size(m) || m->common.struct_size != (uint32) m->inline_off + m->inline_len ||
 		m->inline_len < sizeof(SiftMetaInlineHeader) || h->magic != SIFT_META_INLINE_MAGIC || h->version != SIFT_META_INLINE_VERSION || h->parts_off != sizeof(SiftMetaInlineHeader) ||
 		h->n_inline_parts > SIFT_META_INLINE_MAX_PARTS || m->inline_len != sizeof(SiftMetaInlineHeader) + h->n_inline_parts * sizeof(SiftPartitionEntry) || h->n_inline_parts != m->npartitions)
 		SIFT_CORRUPT(rel, "The inline summary of the metapage is damaged (%u bytes at %u, %u partitions of %u).", m->inline_len, m->inline_off, h->n_inline_parts, m->npartitions);
@@ -72,8 +73,23 @@ sift_col_meta_validate(Relation rel, Page page, bool for_write)
 		am = rel->rd_rel->relkind == RELKIND_INDEX ? SIFT_AM_COL : SIFT_AM_TABLE;
 	(void) sift_store_open_meta(rel, page, am, sizeof(SiftColMetaPageData), for_write);
 	m = SIFT_COL_META(page);
+	if (m->common.compat_flags & SIFT_COMPAT_PACK_OWNERS)
+	{
+		const SiftOwnerRoot *root = SIFT_OWNER_ROOT(m);
+
+		if (BLCKSZ != 8192 || m->common.struct_size != sift_col_meta_size(m) + m->inline_len ||
+			root->layout != SIFT_OWNER_LAYOUT || root->height != SIFT_OWNER_HEIGHT || root->reserved ||
+			(root->blk == InvalidBlockNumber ? root->gen != 0 : root->gen == 0 || root->blk < SIFT_FIRST_SLAB_BLKNO || root->blk >= m->high_water))
+			SIFT_CORRUPT(rel, "The packed ownership root is invalid.");
+	}
+	if (m->inline_len == 0 && m->inline_off != 0)
+		SIFT_CORRUPT(rel, "The absent inline summary has a nonzero offset.");
 	if (m->inline_len != 0)
+	{
+		if (m->inline_off != sift_col_meta_size(m) || m->inline_len < sizeof(SiftMetaInlineHeader))
+			SIFT_CORRUPT(rel, "The inline summary offset or length is invalid.");
 		check_inline(rel, page, m);
+	}
 	if (m->partdir_level > SIFT_PARTDIR_MAX_LEVEL || m->fsm_meta_blk != SIFT_FSM_BLKNO || m->high_water < SIFT_FIRST_SLAB_BLKNO ||
 		m->meta_slab_end > m->high_water || m->partdir_root_blk == InvalidBlockNumber || m->partdir_root_blk >= m->high_water)
 		SIFT_CORRUPT(rel, "The metapage anchors are out of range (partition directory %u at level %u, allocator %u, high water %u).",
@@ -473,21 +489,21 @@ void
 sift_col_meta_set_inline(Page p0, const SiftPartitionEntry *ents, int n)
 {
 	SiftColMetaPageData *m = SIFT_COL_META(p0);
-	SiftMetaInlineHeader *h = (SiftMetaInlineHeader *) ((char *) m + sizeof(SiftColMetaPageData));
+	SiftMetaInlineHeader *h = (SiftMetaInlineHeader *) ((char *) m + sift_col_meta_size(m));
 
 	Assert(n <= SIFT_META_INLINE_MAX_PARTS);
 	if (n < 0)
 	{
 		m->inline_off = m->inline_len = 0;
 		memset(h, 0, sizeof(SiftMetaInlineHeader) + SIFT_META_INLINE_MAX_PARTS * sizeof(SiftPartitionEntry));
-		sift_meta_seal(p0, sizeof(SiftColMetaPageData));
+		sift_meta_seal(p0, sift_col_meta_size(m));
 		return;
 	}
 	*h = (SiftMetaInlineHeader) {.magic = SIFT_META_INLINE_MAGIC,.version = SIFT_META_INLINE_VERSION,.flags = SIFT_META_INLINE_PARTDIR,.time_leaf = {-1, -1},.n_inline_parts = n,
 	.parts_off = sizeof(SiftMetaInlineHeader)};
 	memcpy((char *) h + sizeof(SiftMetaInlineHeader), ents, n * sizeof(SiftPartitionEntry));
 	memset((char *) h + sizeof(SiftMetaInlineHeader) + n * sizeof(SiftPartitionEntry), 0, (SIFT_META_INLINE_MAX_PARTS - n) * sizeof(SiftPartitionEntry));
-	m->inline_off = sizeof(SiftColMetaPageData);
+	m->inline_off = sift_col_meta_size(m);
 	m->inline_len = sizeof(SiftMetaInlineHeader) + n * sizeof(SiftPartitionEntry);
 	m->common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
 	sift_meta_seal(p0, (Size) m->inline_off + m->inline_len);
@@ -509,6 +525,14 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = minor,.am_kind = am,
 	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_L1_COUNT | (tail_backed ? SIFT_COMPAT_PART_TAIL : 0),
 	.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2 | (minor >= SIFT_F2_FMT_2_1 ? SIFT_ROCOMPAT_PREAGG_EXTREMA : 0)};
+	if (am == SIFT_AM_COL || am == SIFT_AM_TABLE)
+	{
+		if (BLCKSZ != 8192)
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift: packed ownership requires 8 KiB database pages"),
+							errdetail("This server uses %d-byte pages.", BLCKSZ)));
+		m->common.compat_flags |= SIFT_COMPAT_PACK_OWNERS;
+		*SIFT_OWNER_ROOT(m) = (SiftOwnerRoot) {.blk = InvalidBlockNumber,.layout = SIFT_OWNER_LAYOUT,.height = SIFT_OWNER_HEIGHT};
+	}
 	m->schema_hash = schema_hash;
 	m->state_flags = state_flags;
 	m->next_gen = 1;
@@ -641,6 +665,12 @@ sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat
 
 	buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	cur = SIFT_COL_META(BufferGetPage(buf));
+	if (add_compat_flags & ~cur->common.compat_flags & SIFT_COMPAT_PACK_OWNERS)
+	{
+		UnlockReleaseBuffer(buf);
+		sift_manifest_require_owners(rel);
+		pg_unreachable();
+	}
 	if (cur->common.format_minor >= target_minor && (cur->common.compat_flags & add_compat_flags) == add_compat_flags)
 	{
 		UnlockReleaseBuffer(buf);

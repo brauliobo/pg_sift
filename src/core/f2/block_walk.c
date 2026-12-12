@@ -572,6 +572,12 @@ walk_partition(SiftF2BlockWalk *w, const SiftPartitionEntry *e)
 		walk_chain(w, SIFT_BLK_PEND, tv.pd_head, &PEND_DEL);
 }
 
+static void
+emit_owner(void *arg, BlockNumber blk)
+{
+	emit_one(arg, SIFT_BLK_DIR, 0, blk, 1);
+}
+
 static bool
 walk_partition_metadata(SiftF2BlockWalk *w, SiftManifestRead *mr)
 {
@@ -579,6 +585,8 @@ walk_partition_metadata(SiftF2BlockWalk *w, SiftManifestRead *mr)
 	int cap = SIFT_PARTDIR_LEAF_CAP;
 	BlockNumber *tier = sift_manifest_tier_blocks(w->rel, &w->meta, &ntier);
 
+	if (w->meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS)
+		sift_mf_walk_owners(w->rel, emit_owner, w);
 	emit_blocks(w, SIFT_BLK_TIER, tier, ntier);
 	if (tier != NULL)
 		pfree(tier);

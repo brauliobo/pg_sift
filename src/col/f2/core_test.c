@@ -12,6 +12,7 @@
 #ifdef SIFT_TESTING
 
 #include "col/f2/test_int.h"
+#include "col/f2/tier/host.h"
 #include "col/f2/scan/int.h"
 #include "col/granule/cfilt/cc.h"
 #include "core/inspect.h"
@@ -533,23 +534,16 @@ sift_test_f2_drop_part(PG_FUNCTION_ARGS)
 {
 	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
 	SiftPartitionEntry entry;
-	int			n,
-				nb;
+	int			n;
 	SiftPartDesc *parts = f2t_find_parts(rel, fcinfo, 1, 2, &n, &entry);
 	SiftPartDesc *d = f2t_find_gen(parts, n, PG_GETARG_INT64(3));
-	SiftPart   *p = sift_part_open(rel, d->header_blk, d->part_gen, (uint32) entry.part_id);
-	SiftExtent *blocks = sift_part_blocks(p, &nb);
-	SiftExtent *rel_ext = palloc((nb + 1) * sizeof(SiftExtent));
 	uint64		gen = d->part_gen;
 	SiftManifestEdit e = {.part_id = entry.part_id,.key_lo = entry.key_lo,.drop_gens = &gen,.ndrop = 1};
-	int			nrel = nb;
+	SiftExtent *ext;
 	uint64		version;
 
-	memcpy(rel_ext, blocks, nb * sizeof(SiftExtent));
-	if (d->dv_blk != InvalidBlockNumber)
-		rel_ext[nrel++] = (SiftExtent) {d->dv_blk, d->dv_nblocks};
-	e.release = rel_ext;
-	e.nrelease = nrel;
+	e.nrelease = sift_tier_release_extents(rel, entry.part_id, parts, n, &gen, 1, true, &ext);
+	e.release = ext;
 	version = sift_manifest_commit(rel, &e);
 	index_close(rel, NoLock);
 	PG_RETURN_INT64(version);

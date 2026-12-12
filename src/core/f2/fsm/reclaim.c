@@ -231,6 +231,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				meta_only = false,
 				slab_moved = false;
 	uint64		freed_before = 0;
+	const bool replayed = sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0));
 	const BlockNumber file_end = mode == REPACK_PREVIEW ? RelationGetNumberOfBlocks(rel) : InvalidBlockNumber;
 
 	for (;;)
@@ -265,7 +266,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 			FullTransactionId lag = quarantine_lag(c, m->quarantine_blocks);
 
 			if (new_hw == NULL && mode != REPACK_RELIST &&
-				(m->quarantine_head == InvalidBlockNumber ||
+				(!replayed || m->quarantine_head == InvalidBlockNumber ||
 				 (sift_fsm_root_v2(root) && !xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))))
 			{
 				action = 1;
@@ -278,7 +279,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				const SiftFsmExtent *q = &queue.v[i];
 				bool		meta = sift_fsm_dir_find(&dir, q->start) >= 0;
 				CHECK_FOR_INTERRUPTS();
-				if (!matured(c, q, lag) || (meta_only && !meta))
+				if (!replayed || !matured(c, q, lag) || (meta_only && !meta))
 					sift_fsm_extvec_add(&pending, q->start, q->nblocks, q->safexid);
 				else
 				{
@@ -509,10 +510,7 @@ sift_fsm_coalesce_lists(FsmCtx *c, int target)
 	return changed;
 }
 
-/*
- * What a pass under the lock would do, planned by that pass and written nowhere, so that a shrink takes the lock only for work it does: new_hw, the block it would truncate the file to, and
- * freed, the blocks of the file whose quarantine only the lock matures (they join the free lists, and the passes after it cut them once nothing in use stands above them)
- */
+/* Preview the locked cut and the replayed blocks below EOF that only the cut lock would mature. */
 void
 sift_fsm_preview_cut(FsmCtx *c, void *arg)
 {
@@ -723,7 +721,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	c->reclaimed_batch = true;
 	lag = quarantine_lag(c, FSMM(root)->quarantine_blocks);
 	head = FSMM(root)->quarantine_head;
-	if (head == InvalidBlockNumber ||
+	if (head == InvalidBlockNumber || !sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0)) ||
 		!xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))
 	{
 		UnlockReleaseBuffer(rootbuf);

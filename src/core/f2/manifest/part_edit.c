@@ -170,7 +170,7 @@ check_expected(Relation rel, const SiftPartDesc *now, const SiftPartDesc *expect
  * generations among them that are in object storage are *expire (NULL when none), their refs stay, waiting for the deletion of their objects
  */
 int
-sift_mf_drop_parts(Relation rel, SiftPartDesc *parts, int n, const SiftManifestEdit *e, uint64 **expire, int *nexpire)
+sift_mf_drop_parts(Relation rel, Change *ch, SiftPartDesc *parts, int n, const SiftManifestEdit *e, uint64 **expire, int *nexpire)
 {
 	SiftGenMap	map;
 	bool	   *gone;
@@ -190,6 +190,7 @@ sift_mf_drop_parts(Relation rel, SiftPartDesc *parts, int n, const SiftManifestE
 		if (at < 0 || gone[at])
 			ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift index \"%s\": partition %llu has no part of generation %llu", RelationGetRelationName(rel),
 																   (unsigned long long) e->part_id, (unsigned long long) e->drop_gens[i])));
+		sift_mf_owner_change(ch, &parts[at], NULL);
 		gone[at] = true;
 		if (parts[at].ext_flags & SIFT_PART_EXT_REMOTE)
 		{
@@ -206,7 +207,7 @@ sift_mf_drop_parts(Relation rel, SiftPartDesc *parts, int n, const SiftManifestE
 }
 
 void
-sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, SiftPartDesc *parts, const SiftGenMap *map, const SiftManifestEdit *e)
+sift_mf_apply_updates(Relation rel, Change *ch, const SiftPartitionEntry *ent, SiftPartDesc *parts, const SiftGenMap *map, const SiftManifestEdit *e)
 {
 	for (int i = 0; i < e->nupdate; i++)
 	{
@@ -234,6 +235,7 @@ sift_mf_apply_updates(Relation rel, const SiftPartitionEntry *ent, SiftPartDesc 
 				upd.member_max = prev.member_max;
 				memcpy(upd.member_bloom, prev.member_bloom, sizeof(upd.member_bloom));
 			}
+			sift_mf_owner_change(ch, &prev, &upd);
 			parts[at] = upd;
 		}
 	}
@@ -433,6 +435,9 @@ edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, con
 	bool		has_new_anchor = !sift_partentry_is_tail_backed(ent) &&
 		(e->set_col_delta ? sift_col_delta_anchor_has_chain(&e->new_col_delta) : (ent->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0);
 
+	for (int i = 0; i < e->nadd; i++)
+		SIFT_INVARIANT(!(e->add_parts[i].flags & SIFT_PART_FLAG_PACKED_SLOT), "a packed descriptor must replace an existing generation");
+
 	/* Format 2.1 O(1) ADD-only fast path: peek head page only once the partlist exceeds one page */
 	if (f21 && sift_partentry_has_l1_count(ent) && !e->relist && e->ndrop == 0 && e->nupdate == 0 && e->nadd > 0 &&
 		ent->manifest_blk != InvalidBlockNumber && ent->nparts > 0 &&
@@ -460,9 +465,9 @@ edit_parts(Relation rel, Tree *t, Change *ch, const SiftPartitionEntry *ent, con
 		ep->prev_depth = sift_mf_peek_head(rel, ent, NULL, NULL);
 	ep->parts = sift_mf_read_parts_chain(rel, ent, &ep->n, &ep->old_blks, &t->pages, &ep->anchor);
 	ep->parts = repalloc_extended(ep->parts, Max((Size) ep->n + e->nadd, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
-	ep->n = sift_mf_drop_parts(rel, ep->parts, ep->n, e, &ep->expire, &ep->nexpire);
+	ep->n = sift_mf_drop_parts(rel, ch, ep->parts, ep->n, e, &ep->expire, &ep->nexpire);
 	sift_gen_map_init(&map, ep->parts, ep->n, e->nadd);
-	sift_mf_apply_updates(rel, ent, ep->parts, &map, e);
+	sift_mf_apply_updates(rel, ch, ent, ep->parts, &map, e);
 	if (f21 && e->nupdate > 0)
 	{
 		ep->merged_updates = palloc(e->nupdate * sizeof(SiftPartDesc));

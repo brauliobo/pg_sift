@@ -260,7 +260,6 @@ extern Buffer sift_fsm_reserve_release(Relation rel, int n, int nstruct);
 extern bool sift_fsm_release_room(Relation rel, int n);
 extern bool sift_fsm_prepare_struct_release(Relation rel, int n);
 extern bool sift_fsm_struct_release_room(Relation rel, int n);
-extern void sift_fsm_publish_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, int nstruct, const BlockNumber *queue_pages, FullTransactionId safexid);
 extern void sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /* Moves the extents whose safexid has passed the horizon to the free lists, coalesced and cut into classes again; returns the blocks that became free */

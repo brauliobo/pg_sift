@@ -345,7 +345,7 @@ SELECT major, minor, struct_size, npartitions, manifest_version, next_gen, total
 FROM sift._test_f2_meta('t_idx');
  major | minor | struct_size | npartitions | manifest_version | next_gen | total_rows | partdir_level | data_zone_blocks 
 -------+-------+-------------+-------------+------------------+----------+------------+---------------+------------------
-     2 |     1 |         432 |           1 |                1 |        1 |          0 |             0 |                0
+     2 |     1 |         448 |           1 |                1 |        1 |          0 |             0 |                0
 (1 row)
 
 SELECT sift._test_f2_check('t_idx');
@@ -547,7 +547,7 @@ SELECT sift._test_f2_add_part('t_idx', 1, NULL, 100, 0, 1) > 0 AS added;
 SELECT struct_size FROM sift._test_f2_meta('t_idx');
  struct_size 
 -------------
-         432
+         448
 (1 row)
 
 -- No scope: no page read, no row

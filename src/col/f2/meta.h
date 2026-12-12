@@ -85,6 +85,27 @@ StaticAssertDecl(SIFT_META_FLAG_QUARANTINED == SIFT_F2_META_PREFIX_QUARANTINED, 
 StaticAssertDecl(sizeof(SiftColMetaPageData) == 432, "SiftColMetaPageData must be 432 bytes with no padding");
 StaticAssertDecl(sizeof(SiftColMetaPageData) <= SIFT_PAGE_PAYLOAD, "SiftColMetaPageData must fit block 0");
 
+typedef struct SiftOwnerRoot
+{
+	BlockNumber blk;
+	uint16		layout;
+	uint8		height;
+	uint8		reserved;
+	uint64		gen;
+} SiftOwnerRoot;
+
+#define SIFT_OWNER_HEIGHT 4
+#define SIFT_OWNER_LAYOUT 1
+#define SIFT_OWNER_ROOT(m) ((SiftOwnerRoot *) ((char *) (m) + sizeof(SiftColMetaPageData)))
+
+static inline Size
+sift_col_meta_size(const SiftColMetaPageData *m)
+{
+	return sizeof(*m) + ((m->common.compat_flags & SIFT_COMPAT_PACK_OWNERS) ? sizeof(SiftOwnerRoot) : 0);
+}
+
+StaticAssertDecl(sizeof(SiftOwnerRoot) == 16 && offsetof(SiftOwnerRoot, gen) == 8, "packed owner root layout");
+
 #define SIFT_COL_META(page)		((SiftColMetaPageData *) SiftPageGetData(page))
 
 /*
@@ -113,7 +134,7 @@ typedef struct SiftMetaInlineHeader
 } SiftMetaInlineHeader;
 
 StaticAssertDecl(sizeof(SiftMetaInlineHeader) == 32, "SiftMetaInlineHeader must be 32 bytes");
-StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftMetaInlineHeader) + SIFT_META_INLINE_MAX_PARTS * sizeof(SiftPartitionEntry) <= SIFT_PAGE_PAYLOAD, "the inline summary fits block 0");
+StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftOwnerRoot) + sizeof(SiftMetaInlineHeader) + SIFT_META_INLINE_MAX_PARTS * sizeof(SiftPartitionEntry) <= SIFT_PAGE_PAYLOAD, "the inline summary fits block 0");
 
 /* The blocks a fresh index starts with: the metapage, the root of the partition directory, the allocator root, the first metadata slab */
 #define SIFT_FIRST_SLAB_BLKNO	2

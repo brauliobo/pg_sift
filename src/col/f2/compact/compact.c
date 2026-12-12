@@ -1,5 +1,6 @@
 #include "core/host.h"
 #include "core/bounds.h"
+#include "core/f2/manifest/owners.h"
 
 #include "access/transam.h"
 #include "commands/vacuum.h"
@@ -833,7 +834,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	SiftPartDesc *parts;
 	CompactIn  *in;
 	int			nparts, nrel = 0;
-	SiftExtent *rel_ext = palloc(sizeof(SiftExtent)), *packed_rel;
+	SiftExtent *rel_ext = palloc(sizeof(SiftExtent));
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.drop_gens = gens,.ndrop = ngens,.key_sig = sift_f2_spec_key_sig(spec)};
 	SiftCompactDeletes delta = {0};
 	SiftXidHorizonCache hc;
@@ -847,6 +848,8 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	const bool bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc, NULL);
+	if (any_packed_slot(in, ngens))
+		sift_manifest_require_owners(rel);
 	void	   *fold = run->fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
 	const uint64 slack = sift_compact_preagg_slack(parts, nparts, gens, ngens);
 	pfree(parts);
@@ -902,9 +905,6 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (parts == NULL || (delta.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &delta, out, nout)))
 		goto abandon;
 	res->promoted = nout > 0;
-	packed_rel = palloc(Max(ngens, 1) * sizeof(SiftExtent));
-	sift_ext_append(&rel_ext, &nrel, packed_rel, sift_compact_release_packed_pages(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, packed_rel));
-	pfree(packed_rel);
 	for (int i = 0; i < ngens; i++)
 	{
 		res->promoted = res->promoted && out[0].level > in[i].d.level;
