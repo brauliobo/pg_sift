@@ -11,13 +11,13 @@
 #include "agg/acc.h"
 
 static AggAcc
-bins_of(const double *x, int n)
+bins_of(const double *x, int n, SiftNanOp op)
 {
 	AggAcc		a = {0};
 
 	for (int i = 0; i < n; i++)
 	{
-		fsum_add(&a, x[i]);
+		fsum_add(&a, x[i], op);
 		a.n++;
 	}
 	return a;
@@ -56,20 +56,33 @@ same_bits(double a, double b)
 	return memcmp(&a, &b, sizeof(a)) == 0;
 }
 
-static void
-check_bins(const double *x, int n, double want, const char *what)
+/* the sum of x by op, as is for sum and quiet for the running sum of avg, which starts from +0.0 */
+static double
+sum_by(const AggAcc *a, SiftNanOp op)
 {
-	AggAcc		all = bins_of(x, n),
-				left = bins_of(x, n / 2),
-				right = bins_of(x + n / 2, n - n / 2),
+	return op == SIFT_NAN_PL8 ? fsum_value(a) : sift_f8_quiet(fsum_value(a));
+}
+
+static void
+check_bins_by(const double *x, int n, SiftNanOp op, double want, const char *what)
+{
+	AggAcc		all = bins_of(x, n, op),
+				left = bins_of(x, n / 2, op),
+				right = bins_of(x + n / 2, n - n / 2, op),
 				none = {0},
 				empty_part = fsum_of_double(0.0, 0);
 
-	SIFT_CHECKF(same_bits(fsum_value(&all), want), "%s: %g", what, fsum_value(&all));
-	fsum_combine(&left, &right);
-	fsum_combine(&left, &none);
-	fsum_combine(&left, &empty_part);
-	SIFT_CHECKF(same_bits(fsum_value(&left), want), "%s, combined: %g", what, fsum_value(&left));
+	SIFT_CHECKF(same_bits(sum_by(&all, op), want), "%s: %g", what, sum_by(&all, op));
+	fsum_combine(&left, &right, op);
+	fsum_combine(&left, &none, op);
+	fsum_combine(&left, &empty_part, op);
+	SIFT_CHECKF(same_bits(sum_by(&left, op), want), "%s, combined: %g", what, sum_by(&left, op));
+}
+
+static void
+check_bins(const double *x, int n, double want, const char *what)
+{
+	check_bins_by(x, n, SIFT_NAN_PL8, want, what);
 }
 
 static void
@@ -80,9 +93,9 @@ check_rows(double a, double b, double want, const char *what)
 				t = row_of(b),
 				none = {0};
 
-	sift_agg_acc_combine(AGGA_SUM_F64_ROW, &d, &s);
-	sift_agg_acc_combine(AGGA_SUM_F64_ROW, &d, &none);
-	sift_agg_acc_combine(AGGA_SUM_F64_ROW, &d, &t);
+	sift_agg_acc_combine(AGGA_SUM_F64_ROW, SIFT_NAN_PL8, &d, &s);
+	sift_agg_acc_combine(AGGA_SUM_F64_ROW, SIFT_NAN_PL8, &d, &none);
+	sift_agg_acc_combine(AGGA_SUM_F64_ROW, SIFT_NAN_PL8, &d, &t);
 	SIFT_CHECKF(same_bits(acc_f64(&d), want), "%s: %g", what, acc_f64(&d));
 }
 
@@ -113,7 +126,7 @@ server_pl(const Server *sv, double prev, double next)
 	return quiet(!isnan(a) ? b : !isnan(b) ? a : sv->arm && !a_sig && b_sig ? b : a);
 }
 
-/* what sift_f8_pl_init reads from such a server */
+/* what sift_nan_init reads of float8pl from such a server */
 static uint8
 server_rule(const Server *sv)
 {
@@ -130,6 +143,15 @@ server_rule(const Server *sv)
 	return rule;
 }
 
+/* ... and of float8_accum, whose running sum is never a signaling NaN: the rule of a quiet prev */
+static uint8
+server_accum_rule(const Server *sv)
+{
+	const uint8 rule = server_rule(sv) & 3;
+
+	return rule | rule << 2;
+}
+
 /* PostgreSQL's sum on that server: the first row, then float8pl of the sum and each row */
 static double
 server_sum(const Server *sv, const double *x, int n)
@@ -141,14 +163,28 @@ server_sum(const Server *sv, const double *x, int n)
 	return sum;
 }
 
+/* the running sum of avg on that server: float8_accum adds each row to +0.0 */
+static double
+server_avg_sum(const Server *sv, const double *x, int n)
+{
+	double		sum = 0.0;
+
+	for (int i = 0; i < n; i++)
+		sum = server_pl(sv, sum, x[i]);
+	return sum;
+}
+
 static void
 check_nans(const Server *sv, const double *x, int n, const char *what)
 {
 	char		name[128];
 
-	sift_f8_pl_next = server_rule(sv);
+	sift_nan_next[SIFT_NAN_PL8] = server_rule(sv);
+	sift_nan_next[SIFT_NAN_ACC8] = server_accum_rule(sv);
 	snprintf(name, sizeof(name), "%s (%s)", what, sv->name);
 	check_bins(x, n, server_sum(sv, x, n), name);
+	snprintf(name, sizeof(name), "%s, avg (%s)", what, sv->name);
+	check_bins_by(x, n, SIFT_NAN_ACC8, server_avg_sum(sv, x, n), name);
 }
 
 int

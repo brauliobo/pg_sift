@@ -173,7 +173,7 @@ combine_accs(ParLocal *l, AggAcc *dst, const AggAcc *src, const char *tail)
 		else if (group_is_ext(&e->spec->agg[j]))
 			group_ext_merge(l->g, &e->spec->agg[j], &dst[j], &src[j]);
 		else
-			sift_agg_acc_combine(e->op[j], &dst[j], &src[j]);
+			sift_agg_acc_combine(e->op[j], sift_agg_nan_op(&e->spec->agg[j]), &dst[j], &src[j]);
 }
 
 /* The hash the group has in its table: the key of the group is in the bytes after [plen][nulls]; a set of no keys is hashed by the value */
@@ -863,7 +863,8 @@ par_local_take_sums(void *into, const void *from)
 
 	for (int k = 0; k < f->g->ndist; k++)
 		if (group_dist_valued(f->g, (uint32) k))
-			sift_agg_acc_combine(f->env->op[f->g->dagg[k]], &t->set[0].plain[f->g->dagg[k]], &f->g->set[0].plain[f->g->dagg[k]]);
+			sift_agg_acc_combine(f->env->op[f->g->dagg[k]], sift_agg_nan_op(&f->env->spec->agg[f->g->dagg[k]]), &t->set[0].plain[f->g->dagg[k]],
+								 &f->g->set[0].plain[f->g->dagg[k]]);
 }
 
 void

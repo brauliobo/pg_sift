@@ -5,7 +5,10 @@
 #ifndef SIFT_AGG_WIN_FRAME_H
 #define SIFT_AGG_WIN_FRAME_H
 
+#include "catalog/pg_type_d.h"
+
 #include "agg/window.h"
+#include "core/nan_fold.h"
 
 typedef struct SiftWinFrameBuf SiftWinFrameBuf;
 
@@ -26,5 +29,12 @@ extern void sift_win_frame_finish(SiftWinFrameBuf *fb);
 extern bool sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row);
 
 extern bool sift_win_frame_draining(const SiftWinFrameBuf *fb);
+
+/* the addition of a float SUM or AVG */
+static inline SiftNanOp
+sift_win_nan_op(const SiftWinFuncSpec *fn)
+{
+	return sift_nan_op(fn->kind == SWIN_AVG, fn->arg_typid == FLOAT4OID);
+}
 
 #endif							/* SIFT_AGG_WIN_FRAME_H */

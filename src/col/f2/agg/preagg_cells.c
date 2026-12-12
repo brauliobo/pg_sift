@@ -21,10 +21,10 @@ float_sum_lost(const SiftAggCall *a, const SiftPreaggMeasure *pm)
 }
 
 static bool
-float_sum_acc(const SiftPreaggMeasure *pm, AggAcc *out)
+float_sum_acc(const SiftPreaggMeasure *pm, AggAcc *out, bool avg)
 {
 	if (pm->flags & SIFT_PM_HAS_NAN)
-		*out = group_acc_of_f64_sum(sift_pm_nan_sum(pm), 0, pm->count_nonnull);
+		*out = group_acc_of_f64_sum(avg ? sift_pm_nan_avg(pm) : sift_pm_nan_sum(pm), 0, pm->count_nonnull);
 	else if ((pm->flags & SIFT_PM_HAS_PINF) && (pm->flags & SIFT_PM_HAS_NINF))
 		*out = group_acc_of_f64_sum(sift_f8_inf_nan(), 0, pm->count_nonnull);
 	else if (pm->flags & SIFT_PM_HAS_PINF)
@@ -56,7 +56,7 @@ sift_agg_preagg_try_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, 
 	if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 	{
 		if (is_float)
-			return float_sum_acc(pm, out);
+			return float_sum_acc(pm, out, a->kind == SAGG_AVG);
 		else
 			acc_set_i128(out, (SiftI128) {(uint64) pm->u.i.sum_lo, pm->u.i.sum_hi});
 	}

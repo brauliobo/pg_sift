@@ -75,9 +75,9 @@ wide_batch(AggAcc *acc, const SiftVec *v, const uint64 *mk, uint16 n_raw)
 			wide_row(acc, v, (uint16) r);
 }
 
-/* the rows of mk of a float sum, counted by the caller after them: under sift.agg_exact_float in their order from the running sum, else into the bins */
+/* the rows of mk of a float sum, counted by the caller after them, a NaN after another by op: under sift.agg_exact_float in their order from the running sum, else into the bins */
 static void
-sum_f64_batch(AggAcc *acc, const double *x, const uint64 *mk, uint16 n_raw)
+sum_f64_batch(AggAcc *acc, const double *x, const uint64 *mk, uint16 n_raw, SiftNanOp op)
 {
 	uint32		r;
 
@@ -86,12 +86,12 @@ sum_f64_batch(AggAcc *acc, const double *x, const uint64 *mk, uint16 n_raw)
 		double		sum = acc_f64_row(acc);
 
 		AGG_FOR_EACH_ROW(mk, n_raw, r)
-			sum = sift_f8_pl(sum, x[r]);
+			sum = sift_f8_add(op, sum, x[r]);
 		acc_set_f64(acc, sum);
 	}
 	else if (!group_sum_f64_batch(acc, x, mk, n_raw))
 		AGG_FOR_EACH_ROW(mk, n_raw, r)
-			fsum_add(acc, x[r]);
+			fsum_add(acc, x[r], op);
 }
 
 /* sift.arg_max, sift.arg_min: n the rows with a cmp, v0 the order key of the best cmp, v1 its val, aux 1 when that val is NULL (agg/argext/argext.h) */
@@ -129,7 +129,7 @@ fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, c
 		case SAGG_SUM:
 		case SAGG_AVG:
 			if (v->type == SVEC_F64)
-				group_sum_f64(acc, ((const double *) v->data)[r]);
+				group_sum_f64(acc, ((const double *) v->data)[r], sift_agg_nan_op(a));
 			else if (group_sum_wide(a))
 				wide_row(acc, v, r);
 			else
@@ -254,7 +254,7 @@ plain_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const
 			case SAGG_SUM:
 			case SAGG_AVG:
 				if (v->type == SVEC_F64)
-					sum_f64_batch(acc, v->data, mk, bs->n_raw);
+					sum_f64_batch(acc, v->data, mk, bs->n_raw, sift_agg_nan_op(a));
 				else if (group_sum_wide(a))
 					wide_batch(acc, v, mk, bs->n_raw);
 				else if (v->type == SVEC_I32)
@@ -647,7 +647,7 @@ group_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *
 	else if (group_is_ext(a))
 		group_ext_merge(g, a, d, s);
 	else
-		sift_agg_acc_combine(group_acc_op(a), d, s);
+		sift_agg_acc_combine(group_acc_op(a), sift_agg_nan_op(a), d, s);
 }
 
 static void

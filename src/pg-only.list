@@ -1323,8 +1323,6 @@ core/f2/vm_xlog.c
 core/f2/vm_xlog.h
 core/f2/walk.c
 core/f2/walk.h
-core/f8pl.c
-core/f8pl.h
 core/filter_test.c
 core/follow.c
 core/handler.c
@@ -1378,6 +1376,9 @@ core/memtrack.c
 core/memtrack_test.c
 core/meta_peek.c
 core/meta_peek.h
+core/nan_fold.c
+core/nan_fold.h
+core/nan_probe.c
 core/opclass.c
 core/opclass.h
 core/ops.c

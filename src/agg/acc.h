@@ -76,7 +76,7 @@ acc_set_i128(AggAcc *a, SiftI128 s)
 }
 
 static inline void
-sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
+sift_agg_acc_combine(AggAccOp op, SiftNanOp nan, AggAcc *d, const AggAcc *s)
 {
 	switch (op)
 	{
@@ -89,10 +89,10 @@ sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 			d->aux |= s->aux;
 			break;
 		case AGGA_SUM_F64:
-			fsum_combine(d, s);
+			fsum_combine(d, s, nan);
 			break;
 		case AGGA_SUM_F64_ROW:
-			acc_set_f64(d, sift_f8_pl(acc_f64_row(d), acc_f64_row(s)));
+			acc_set_f64(d, sift_f8_add(nan, acc_f64_row(d), acc_f64_row(s)));
 			d->n += s->n;
 			d->aux += s->aux;
 			break;

@@ -281,14 +281,14 @@ sift_agg_has_record_tail(const SiftAggCall *a)
 
 extern PGDLLIMPORT bool sift_agg_exact_float;
 
-/* a float into the sum of a group: in the order of the rows under sift.agg_exact_float, else into the bins of agg/fsum.h (the caller counts the row after it) */
+/* a float into the sum of a group, a NaN after another by op: in the order of the rows under sift.agg_exact_float, else into the bins of agg/fsum.h (the caller counts the row after it) */
 static inline void
-group_sum_f64(AggAcc *acc, double x)
+group_sum_f64(AggAcc *acc, double x, SiftNanOp op)
 {
 	if (sift_agg_exact_float)
-		acc_set_f64(acc, sift_f8_pl(acc_f64_row(acc), x));
+		acc_set_f64(acc, sift_f8_add(op, acc_f64_row(acc), x));
 	else
-		fsum_add(acc, x);
+		fsum_add(acc, x, op);
 }
 
 /* the sum of n numbers a cube of the index kept as hi + lo, as the state group_sum_f64 keeps it */
@@ -301,8 +301,9 @@ group_acc_of_f64_sum(double hi, double lo, int64 n)
 		acc_set_f64(&acc, hi + lo);
 	else
 	{
-		fsum_add(&acc, hi);
-		fsum_add(&acc, lo);
+		fsum_put(&acc, hi);
+		if (!fsum_has_nan(&acc))
+			fsum_put(&acc, lo);
 	}
 	return acc;
 }

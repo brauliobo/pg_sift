@@ -181,6 +181,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 				pa->is_float = true;
 				pa->v_slot = sh->v_slot[j] = sh->nsum;
 				sh->gs.float_sums |= UINT64CONST(1) << sh->nsum;
+				sh->gs.avg_sums |= (uint64) (a->kind == SAGG_AVG) << sh->nsum;
 				sh->nsum += 4;
 			}
 			else if (a->arg.typid == INT8OID)
@@ -525,13 +526,8 @@ sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh,
 					}
 					if (pa->is_float)
 					{
-						AggAcc		acc = {0};
+						const AggAcc acc = fsum_of_double(fv, ok);
 
-						if (ok)
-						{
-							acc.n = 1;
-							fsum_add(&acc, fv);
-						}
 						w->arg[pa->v_slot + 0][out_n] = (uint64) acc.n;
 						w->arg[pa->v_slot + 1][out_n] = acc.v0;
 						w->arg[pa->v_slot + 2][out_n] = (uint64) acc.v1;

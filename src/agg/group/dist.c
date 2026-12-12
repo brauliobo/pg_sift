@@ -130,7 +130,7 @@ add_value(const SiftAggCall *a, AggAcc *acc, const uint8 *value)
 		double		d;
 
 		memcpy(&d, &x, sizeof(d));
-		group_sum_f64(acc, d);
+		group_sum_f64(acc, d, sift_agg_nan_op(a));
 	}
 	else
 	{

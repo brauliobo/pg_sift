@@ -211,9 +211,9 @@ fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf)
 			continue;
 		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
 		{
-			sift_preagg_add_f8(&g->m[m], c->f[mr], true);
+			sift_preagg_add_f8(&g->m[m], c->f[mr], true, cd->meas_kind[m] == SIFT_PMEAS_F4);
 			if (rf != NULL)
-				sift_pag_fact_add_f8(&rf->f.fsum[m], &rf->f.fcomp[m], &rf->f.flags[m], ++rf->f.cnt[m], c->f[mr]);
+				sift_pag_fact_add_f8(&rf->f.fsum[m], &rf->f.fcomp[m], &rf->f.flags[m], ++rf->f.cnt[m], c->f[mr], sift_nan_op(true, cd->meas_kind[m] == SIFT_PMEAS_F4));
 		}
 		else
 		{
@@ -276,7 +276,7 @@ flush_row_facts(const SiftPreaggCubeDesc *cd, Grp *groups, const RowFactAcc *rfa
 			if (rfa[k].f.cnt[m] == 0)
 				continue;
 			favg = sift_pag_facts_mean(&rfa[k].f, m, cd->meas_kind[m] >= SIFT_PMEAS_F4);
-			sift_preagg_add_f8(&g->fm[m], favg, true);
+			sift_preagg_add_f8(&g->fm[m], favg, true, cd->meas_kind[m] == SIFT_PMEAS_F4);
 			if (cd->bin_meas == m + 1)
 				g->fact_bins.n[sift_pag_bin_f8(cd->bin_cut, favg)]++;
 		}

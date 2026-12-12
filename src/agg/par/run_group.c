@@ -104,7 +104,10 @@ aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 			if (!par_src_of(sh, sp, first, &a->arg, &sh->sum_src[m]))
 				return false;
 			if (floating)
+			{
 				sh->gs.float_sums |= UINT64CONST(1) << m;
+				sh->gs.avg_sums |= (uint64) (a->kind == SAGG_AVG) << m;
+			}
 			else if (bigint)
 				sh->gs.wide_sums |= UINT64CONST(1) << m;
 			sh->nsum += w;
@@ -307,9 +310,8 @@ fill_float_sum(const ParLoad *ld, const ParSrc *src, SiftArena *scratch, const u
 		}
 		else
 		{
-			AggAcc		a = {.n = 1};
+			const AggAcc a = fsum_of_double(cv->f[r], 1);
 
-			fsum_add(&a, cv->f[r]);
 			words[0][i] = (uint64) a.n;
 			words[1][i] = a.v0;
 			words[2][i] = (uint64) a.v1;

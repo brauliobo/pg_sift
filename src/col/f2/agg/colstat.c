@@ -347,7 +347,7 @@ fold_totals(const AggColStat *cs, uint64 nrows, const ColTotals *tot)
 			acc_set_i128(&acc, t->sum);
 		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && t != NULL)
 			acc.v0 = (uint64) (a->kind == SAGG_MIN ? t->min : t->max);
-		sift_agg_acc_combine(group_acc_op(a), &cs->g->set[0].plain[j], &acc);
+		sift_agg_acc_combine(group_acc_op(a), sift_agg_nan_op(a), &cs->g->set[0].plain[j], &acc);
 	}
 }
 

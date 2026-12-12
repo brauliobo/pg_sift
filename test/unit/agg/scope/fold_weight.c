@@ -108,7 +108,7 @@ mock_fold_one(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r)
 		case SAGG_SUM:
 		case SAGG_AVG:
 			if (v->type == SVEC_F64)
-				group_sum_f64(acc, ((const double *) v->data)[r]);
+				group_sum_f64(acc, ((const double *) v->data)[r], sift_agg_nan_op(a));
 			else if (group_sum_wide(a))
 			{
 				if (v->type == SVEC_NUM128)
@@ -180,7 +180,7 @@ sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *co
 
 			if (sift_agg_kind_distinct(a->kind))
 				continue;
-			sift_agg_acc_combine(group_acc_op(a), &mock_acc[j], &acc[(Size) r * naggs + j]);
+			sift_agg_acc_combine(group_acc_op(a), sift_agg_nan_op(a), &mock_acc[j], &acc[(Size) r * naggs + j]);
 		}
 	}
 }

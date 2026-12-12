@@ -20,6 +20,7 @@
 #include "agg/vclass.h"
 #include "agg/vec.h"
 #include "agg/win/datebin.h"
+#include "core/nan_fold.h"
 #include "core/tidbridge.h"
 #include "col/am.h"
 #include "core/store/ops.h"
@@ -208,6 +209,13 @@ sift_agg_folds_overflow(const SiftAggCall *a)
 	const SiftAggKind base = sift_agg_kind_base(a->kind);
 
 	return (base == SAGG_SUM || base == SAGG_AVG || (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_VAR_SAMP)) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
+}
+
+/* The addition by which a float sum or average folds its NaNs as PostgreSQL's float8pl, float4pl, float8_accum or float4_accum does */
+static inline SiftNanOp
+sift_agg_nan_op(const SiftAggCall *a)
+{
+	return sift_nan_op(sift_agg_kind_base(a->kind) == SAGG_AVG, a->arg.typid == FLOAT4OID);
 }
 
 /* The merge of two states of the aggregate may raise whatever their values: the combine of a generic aggregate, the sum of the distinct floats of a group (its values are no state until

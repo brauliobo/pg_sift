@@ -17,7 +17,7 @@
 #include <math.h>
 
 #include "core/calendar.h"
-#include "core/f8pl.h"
+#include "core/nan_fold.h"
 #include "core/hash.h"
 #include "core/int128.h"
 #include "core/host.h"
@@ -213,7 +213,7 @@ typedef struct SiftPreaggSketchRef
 #define SIFT_PM_SUM_OVERFLOW	(UINT32_C(1) << 3)
 #define SIFT_PM_IS_FLOAT		(UINT32_C(1) << 4)
 #define SIFT_PM_IS_NUM64		(UINT32_C(1) << 5)
-#define SIFT_PM_HAS_NONNAN		(UINT32_C(1) << 6)	/* a float: min_f and max_f are those of the values that are not NaN, and there is one */
+#define SIFT_PM_HAS_NONNAN		(UINT32_C(1) << 6)	/* a float: min_f (and max_f without SIFT_PM_HAS_NAN) are those of the values that are not NaN, and there is one */
 #define SIFT_PM_SUM_NEG_ZERO	(UINT32_C(1) << 7)	/* a float: every value is -0.0, and so is the sum, as float8pl from the first row gives */
 
 typedef struct SiftPreaggMeasure
@@ -286,7 +286,7 @@ sift_pm_nan(const SiftPreaggMeasure *pm)
 	return isnan(pm->u.f.sum_hi) ? pm->u.f.sum_hi : NAN;
 }
 
-/* The sum of a float measure with SIFT_PM_HAS_NAN: the NaN the server's float8pl leaves of the NaNs met (sift_f8_pl_nan), a lone one as it is, else quiet */
+/* The sum of a float measure with SIFT_PM_HAS_NAN: the NaN the server's float8pl or float4pl leaves of the NaNs met (sift_nan_fold) in sum_lo, a lone one as it is, else quiet */
 static inline double
 sift_pm_nan_sum(const SiftPreaggMeasure *pm)
 {
@@ -296,18 +296,28 @@ sift_pm_nan_sum(const SiftPreaggMeasure *pm)
 }
 
 /*
+ * The mean of a float measure with SIFT_PM_HAS_NAN: the NaN the running sum of the server's float8_accum or float4_accum leaves of the NaNs met, quiet. max_f holds it, as the greatest value
+ * of the measure is NaN; cells written before it hold a number there and give the sum's.
+ */
+static inline double
+sift_pm_nan_avg(const SiftPreaggMeasure *pm)
+{
+	return sift_f8_quiet(isnan(pm->u.f.max_f) ? pm->u.f.max_f : sift_pm_nan_sum(pm));
+}
+
+/*
  * The n-th float of one fact (the elements of a row in a group of a cube of SIFT_PCUBE_PER_FACT) added to their compensated sum, an infinity in the flags apart; a NaN is the sum from there on, of
- * several the one float8_accum's sum from zero leaves (sift_f8_pl_nan). Finite values whose
+ * several the one the mean's addition op leaves (sift_nan_fold). Finite values whose
  * sum leaves the range of a double are kept as their running mean from there on (SIFT_PM_SUM_OVERFLOW), which stays finite.
  */
 static inline void
-sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double v)
+sift_pag_fact_add_f8(double *sum, double *comp, uint32 *flags, uint32 n, double v, SiftNanOp op)
 {
 	double		t;
 
 	if (isnan(v))
 	{
-		*sum = (*flags & SIFT_PM_HAS_NAN) ? sift_f8_pl_nan(sift_f8_quiet(*sum), v) : v;
+		*sum = (*flags & SIFT_PM_HAS_NAN) ? sift_nan_fold(op, *sum, v) : v;
 		*flags |= SIFT_PM_HAS_NAN;
 	}
 	else if (*flags & SIFT_PM_HAS_NAN)

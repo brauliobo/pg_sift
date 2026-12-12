@@ -130,7 +130,7 @@ pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, co
 
 				memcpy(&dst, s + c->sum0 + m, sizeof(dst));
 				memcpy(&src, r->sum + m, sizeof(src));
-				fsum_combine(&dst, &src);
+				fsum_combine(&dst, &src, sift_nan_op((sp->avg_sums >> m) & 1, false));
 				memcpy(s + c->sum0 + m, &dst, sizeof(dst));
 				m += 4;
 			}

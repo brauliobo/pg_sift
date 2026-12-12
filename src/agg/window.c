@@ -17,7 +17,6 @@
 #include "agg/window.h"
 #include "agg/win/datebin.h"
 #include "agg/win/frame.h"
-#include "core/f8pl.h"
 #include "core/limits.h"
 #include "agg/win/rolling.h"
 
@@ -428,7 +427,7 @@ accumulate(SiftWindowExec *w, int f, SiftWinVal arg, bool null)
 	if (fn->kind == SWIN_SUM || fn->kind == SWIN_AVG)
 	{
 		if (flt)
-			s->sum_f = s->count ? sift_f8_pl(s->sum_f, arg.f) : arg.f;
+			s->sum_f = s->count ? sift_f8_add(sift_win_nan_op(fn), s->sum_f, arg.f) : arg.f;
 		else
 			s->sum_i = ak_i128_of(ak_u128_of(s->sum_i) + (ak_u128) (__int128) arg.i);
 	}

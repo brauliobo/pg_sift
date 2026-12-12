@@ -201,18 +201,18 @@ check_overflow(void)
 	const SiftPreaggMeasure neg_one = {.count_nonnull = 1,.u.i = {.sum_hi = -1,.sum_lo = -1}};
 	const SiftPreaggMeasure neg_over = {.count_nonnull = 2,.flags = SIFT_PM_IS_FLOAT | SIFT_PM_SUM_OVERFLOW,.u.f.sum_hi = -DBL_MAX};
 
-	SIFT_CHECK(!sift_preagg_measure_merge(&positive, &one));
-	SIFT_CHECK(!sift_preagg_measure_merge(&negative, &neg_one));
-	SIFT_CHECK(sift_preagg_measure_merge(&positive, &neg_one) && positive.u.i.sum_hi == PG_INT64_MAX && positive.u.i.sum_lo == -2);
-	SIFT_CHECK(sift_preagg_measure_merge(&negative, &one) && negative.u.i.sum_hi == PG_INT64_MIN && negative.u.i.sum_lo == 1);
-	sift_preagg_add_f8(&finite, 15, true);
-	sift_preagg_add_f8(&overflow, DBL_MAX, true);
-	sift_preagg_add_f8(&overflow, DBL_MAX, true);
-	SIFT_CHECK(sift_preagg_measure_merge(&finite, &overflow));
+	SIFT_CHECK(!sift_preagg_measure_merge(&positive, &one, false));
+	SIFT_CHECK(!sift_preagg_measure_merge(&negative, &neg_one, false));
+	SIFT_CHECK(sift_preagg_measure_merge(&positive, &neg_one, false) && positive.u.i.sum_hi == PG_INT64_MAX && positive.u.i.sum_lo == -2);
+	SIFT_CHECK(sift_preagg_measure_merge(&negative, &one, false) && negative.u.i.sum_hi == PG_INT64_MIN && negative.u.i.sum_lo == 1);
+	sift_preagg_add_f8(&finite, 15, true, false);
+	sift_preagg_add_f8(&overflow, DBL_MAX, true, false);
+	sift_preagg_add_f8(&overflow, DBL_MAX, true, false);
+	SIFT_CHECK(sift_preagg_measure_merge(&finite, &overflow, false));
 	SIFT_CHECK(finite.count_nonnull == 3 && (finite.flags & SIFT_PM_SUM_OVERFLOW) != 0);
 	SIFT_CHECK(!isfinite(finite.u.f.sum_hi) || !isfinite(finite.u.f.sum_lo));
 	SIFT_CHECK(finite.u.f.min_f == 15 && finite.u.f.max_f == DBL_MAX);
-	SIFT_CHECK(sift_preagg_measure_merge(&overflow, &neg_over));
+	SIFT_CHECK(sift_preagg_measure_merge(&overflow, &neg_over, false));
 	SIFT_CHECK(overflow.u.f.sum_hi > 0 && isnan(overflow.u.f.sum_lo));
 }
 

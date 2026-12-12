@@ -710,7 +710,7 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 		{
 			sf->f.cnt[m]++;
 			if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-				sift_pag_fact_add_f8(&sf->f.fsum[m], &sf->f.fcomp[m], &sf->f.flags[m], sf->f.cnt[m], rv->fval[m][mi]);
+				sift_pag_fact_add_f8(&sf->f.fsum[m], &sf->f.fcomp[m], &sf->f.flags[m], sf->f.cnt[m], rv->fval[m][mi], sift_nan_op(true, cd->meas_kind[m] == SIFT_PMEAS_F4));
 			else
 				sift_pag_sum_add(&sf->f.isum_lo[m], &sf->f.isum_hi[m], rv->ival[m][mi]);
 		}

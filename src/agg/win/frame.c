@@ -21,7 +21,6 @@
 #include "agg/kern/int.h"
 #include "agg/scalar.h"
 #include "agg/win/frame.h"
-#include "core/f8pl.h"
 #include "core/memtrack.h"
 
 typedef struct FrameCell
@@ -743,7 +742,7 @@ eval_agg_range(SiftWinFrameBuf *fb, int f, const SiftWinFuncSpec *fn, SiftWinExc
 		if (scratch->cell[f].null) continue;
 		if (fn->kind == SWIN_SUM || fn->kind == SWIN_AVG)
 		{
-			if (flt) sum_f = cnt ? sift_f8_pl(sum_f, scratch->cell[f].arg.f) : scratch->cell[f].arg.f;
+			if (flt) sum_f = cnt ? sift_f8_add(sift_win_nan_op(fn), sum_f, scratch->cell[f].arg.f) : scratch->cell[f].arg.f;
 			else sum_i = ak_i128_of(ak_u128_of(sum_i) + (ak_u128) (__int128) scratch->cell[f].arg.i);
 		}
 		else if (fn->kind == SWIN_MIN || fn->kind == SWIN_MAX)

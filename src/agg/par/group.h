@@ -41,6 +41,7 @@ typedef struct SiftParGroupSpec
 	uint32		strs;			/* bit j: key j is a text, else a word */
 	uint8		nsum;			/* the accumulator words after the count */
 	uint64		float_sums;		/* bit m: an AggAcc for a float sum starts at word m */
+	uint64		avg_sums;		/* bit m: that float sum is an avg's, whose NaNs fold as float8_accum's */
 	uint64		wide_sums;		/* bit m: a 128-bit integer sum (lo, hi) starts at word m */
 	uint64		min_i64;		/* bit m: 2-word (has_val, int64) MIN starts at word m */
 	uint64		max_i64;		/* bit m: 2-word (has_val, int64) MAX starts at word m */

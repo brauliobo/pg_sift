@@ -328,7 +328,7 @@ sift_two_stream_outer_add(StreamOuterBatch *b, SiftVec *const *words, const Stre
 			else
 			{
 				if ((p->f64 & bit) != 0)
-					fsum_add(&acc[j], DatumGetFloat8(v));
+					fsum_add(&acc[j], DatumGetFloat8(v), sift_agg_nan_op(&spec->agg[j]));
 				else if ((p->sums & bit) != 0)
 				{
 					SiftI128 sum = acc_i128(&acc[j]);

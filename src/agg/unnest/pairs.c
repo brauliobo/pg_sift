@@ -20,7 +20,7 @@
 #include "agg/vexpr/str.h"
 #include "agg/vexpr/vexpr.h"
 #include "core/errctx.h"
-#include "core/f8pl.h"
+#include "core/nan_fold.h"
 #include "core/memtrack.h"
 #include "core/popcount.h"
 
@@ -417,7 +417,7 @@ sift_un_emit_arith_pairs(const SiftUnEmit *em, int k, uint32 m)
 				const double b = st[--sp],
 							a = st[--sp];
 
-				st[sp++] = tok == SIFT_ARITH_ADD ? sift_f8_pl(a, b) : tok == SIFT_ARITH_SUB ? float8_mi(a, b) : float8_mul(a, b);
+				st[sp++] = tok == SIFT_ARITH_ADD ? sift_f8_add(SIFT_NAN_PL8, a, b) : tok == SIFT_ARITH_SUB ? float8_mi(a, b) : float8_mul(a, b);
 			}
 		}
 		out[r] = st[0];

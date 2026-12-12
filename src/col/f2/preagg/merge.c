@@ -258,7 +258,7 @@ merge_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPrea
 		return false;
 	out->row_count += in->row_count;
 	for (int m = 0; m < cd->nmeasures; m++)
-		if (!sift_preagg_measure_merge((SiftPreaggMeasure *) sift_pag_measure(cd, out, m), sift_pag_measure(cd, in, m)))
+		if (!sift_preagg_measure_merge((SiftPreaggMeasure *) sift_pag_measure(cd, out, m), sift_pag_measure(cd, in, m), cd->meas_kind[m] == SIFT_PMEAS_F4))
 			return false;
 	if (cd->bin_meas && !merge_bins((SiftPreaggBins *) sift_pag_bins(cd, out), sift_pag_bins(cd, in)))
 		return false;
@@ -271,7 +271,7 @@ merge_cell(const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *out, const SiftPrea
 			return false;
 		*count += src_count;
 		for (int m = 0; m < cd->nmeasures; m++)
-			if (!sift_preagg_measure_merge((SiftPreaggMeasure *) sift_pag_fact_meas(cd, out, m), sift_pag_fact_meas(cd, in, m)))
+			if (!sift_preagg_measure_merge((SiftPreaggMeasure *) sift_pag_fact_meas(cd, out, m), sift_pag_fact_meas(cd, in, m), cd->meas_kind[m] == SIFT_PMEAS_F4))
 				return false;
 		if (cd->bin_meas && !merge_bins((SiftPreaggBins *) sift_pag_fact_bins(cd, out), sift_pag_fact_bins(cd, in)))
 			return false;

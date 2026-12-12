@@ -92,31 +92,40 @@ sift_preagg_f8_same(double a, double b)
 	return memcmp(&a, &b, sizeof(a)) == 0;
 }
 
+/* min and max of later values not NaN into a: a max under SIFT_PM_HAS_NAN, where max_f holds the NaN of the mean, is NaN */
 static inline void
 sift_preagg_extend_f8(SiftPreaggMeasure *a, double min, double max, uint32 nmin, uint32 nmax)
 {
 	const bool first = !(a->flags & SIFT_PM_HAS_NONNAN),
+				nan = (a->flags & SIFT_PM_HAS_NAN) != 0,
 				same_min = sift_preagg_f8_same(min, a->u.f.min_f),
 				same_max = sift_preagg_f8_same(max, a->u.f.max_f),
 				new_min = first || (!same_min && sift_f8_takes(min, a->u.f.min_f, true)),
 				new_max = first || (!same_max && sift_f8_takes(max, a->u.f.max_f, false));
 
 	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, nmin, new_min, same_min);
-	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, nmax, new_max, same_max);
+	if (!nan)
+		sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, nmax, new_max, same_max);
 	if (new_min)
 		a->u.f.min_f = min;
-	if (new_max)
+	if (new_max && !nan)
 		a->u.f.max_f = max;
 	a->flags |= SIFT_PM_HAS_NONNAN;
 }
 
+/* v of a float4 or float8 measure into a: a NaN after another by the server's addition of sum (sum_lo) and of avg (max_f), and as the last NaN (sum_hi) */
 static inline void
-sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
+sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum, bool float4)
 {
 	const bool	neg_zero = v == 0 && signbit(v) && (a->count_nonnull == 0 || (a->flags & SIFT_PM_SUM_NEG_ZERO));
 
-	if (isnan(v))
-		a->u.f.sum_lo = (a->flags & SIFT_PM_HAS_NAN) ? sift_f8_pl_nan(sift_pm_nan_sum(a), v) : v;
+	if (isnan(v) && (a->flags & SIFT_PM_HAS_NAN))
+	{
+		a->u.f.sum_lo = sift_nan_fold(sift_nan_op(false, float4), sift_pm_nan_sum(a), v);
+		a->u.f.max_f = sift_nan_fold(sift_nan_op(true, float4), sift_pm_nan_avg(a), v);
+	}
+	else if (isnan(v))
+		a->u.f.sum_lo = a->u.f.max_f = v;
 	a->flags = neg_zero ? a->flags | SIFT_PM_SUM_NEG_ZERO : a->flags & ~SIFT_PM_SUM_NEG_ZERO;
 	a->count_nonnull++;
 	a->flags |= SIFT_PM_IS_FLOAT;
@@ -135,14 +144,18 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 	sift_preagg_extend_f8(a, v, v, 1, 1);
 }
 
-/* The sum of the later rows src folded into dst: a NaN is the sum (sift_f8_pl_nan of the two) and src's last NaN the last, a sum past the range of a double its running mean */
+/* The sum of the later rows src folded into dst: a NaN is the sum and the mean (sift_nan_fold of the two) and src's last NaN the last, a sum past the range of a double its running mean */
 static inline void
-sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
+sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src, bool float4)
 {
 	if (src->flags & SIFT_PM_HAS_NAN)
 	{
-		dst->u.f.sum_lo = (dst->flags & SIFT_PM_HAS_NAN) ? sift_f8_pl_nan(sift_pm_nan_sum(dst), sift_pm_nan_sum(src)) : sift_pm_nan_sum(src);
+		const bool	nan = (dst->flags & SIFT_PM_HAS_NAN) != 0;
+
+		dst->u.f.sum_lo = nan ? sift_nan_fold(sift_nan_op(false, float4), sift_pm_nan_sum(dst), sift_pm_nan_sum(src)) : sift_pm_nan_sum(src);
+		dst->u.f.max_f = nan ? sift_nan_fold(sift_nan_op(true, float4), sift_pm_nan_avg(dst), sift_pm_nan_avg(src)) : sift_pm_nan_avg(src);
 		dst->u.f.sum_hi = sift_pm_nan(src);
+		dst->flags |= SIFT_PM_HAS_NAN;
 	}
 	else if (dst->flags & SIFT_PM_HAS_NAN)
 		return;
@@ -164,7 +177,7 @@ sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 }
 
 static inline bool
-sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
+sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src, bool float4)
 {
 	if (dst->count_nonnull == 0)
 	{
@@ -182,7 +195,7 @@ sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 		if (PG_UINT32_MAX - dst->special < src->special)
 			return false;
 		dst->special += src->special;
-		sift_preagg_merge_sum_f8(dst, src);
+		sift_preagg_merge_sum_f8(dst, src, float4);
 		if (src->flags & SIFT_PM_HAS_NONNAN)
 			sift_preagg_extend_f8(dst, src->u.f.min_f, src->u.f.max_f,
 								 sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN), sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX));

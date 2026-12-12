@@ -8,8 +8,7 @@
 #include <stdalign.h>
 #include "utils/float.h"
 #include "agg/kern/int.h"
-#include "agg/window.h"
-#include "core/f8pl.h"
+#include "agg/win/frame.h"
 
 typedef struct RollingState
 {
@@ -146,7 +145,7 @@ rolling_eval(const SiftWinFuncSpec *fn, RollingState *rs, uint64 target, uint64 
 		*out = rs->rb_val[sl];
 		return true;
 	}
-	/* Bounded float8 SUM/AVG: left-to-right float8_pl preserves exact IEEE-754 parity with PostgreSQL. */
+	/* Bounded float SUM/AVG: left to right by the server's addition (sift_win_nan_op) gives PostgreSQL's bits */
 	if (flt && (fn->kind == SWIN_SUM || fn->kind == SWIN_AVG) && fn->frame_start != SIFT_WIN_FRAME_UNBOUNDED)
 	{
 		double		sum = 0.0;
@@ -158,7 +157,7 @@ rolling_eval(const SiftWinFuncSpec *fn, RollingState *rs, uint64 target, uint64 
 
 			if (!rs->rb_null[sl])
 			{
-				sum = cnt ? sift_f8_pl(sum, rs->rb_val[sl].f) : rs->rb_val[sl].f;
+				sum = cnt ? sift_f8_add(sift_win_nan_op(fn), sum, rs->rb_val[sl].f) : rs->rb_val[sl].f;
 				cnt++;
 			}
 		}
@@ -182,7 +181,7 @@ rolling_eval(const SiftWinFuncSpec *fn, RollingState *rs, uint64 target, uint64 
 		if (fn->kind == SWIN_SUM || fn->kind == SWIN_AVG)
 		{
 			if (flt)
-				rs->sum_f = rs->count ? sift_f8_pl(rs->sum_f, rs->rb_val[sl].f) : rs->rb_val[sl].f;
+				rs->sum_f = rs->count ? sift_f8_add(sift_win_nan_op(fn), rs->sum_f, rs->rb_val[sl].f) : rs->rb_val[sl].f;
 			else
 				rs->sum_i = ak_i128_of(ak_u128_of(rs->sum_i) + (ak_u128) (__int128) rs->rb_val[sl].i);
 		}

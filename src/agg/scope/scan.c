@@ -471,7 +471,7 @@ scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, ui
 	}
 	if (v->type == SVEC_F64)
 	{
-		fsum_add(acc, ((const double *) v->data)[r]);
+		fsum_add(acc, ((const double *) v->data)[r], sift_agg_nan_op(a));
 		if (fsum_top(acc) >= 0)
 		{
 			int64 c[3];

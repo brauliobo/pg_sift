@@ -37,10 +37,10 @@
 #include "core/catalog.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
-#include "core/f8pl.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/vm_xlog.h"
 #include "core/memtrack.h"
+#include "core/nan_fold.h"
 #include "core/shm/block_cache.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
@@ -365,7 +365,7 @@ _PG_init(void)
 	refuse_second_load();
 	sift_dispatch_begin();
 	sift_cpu_init();
-	sift_f8_pl_init(float8pl);
+	sift_nan_init();
 	sift_init();
 	sift_cpu_register(codec_rebind);
 	sift_vis_init();

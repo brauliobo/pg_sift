@@ -43,7 +43,7 @@ sift_two_stream_accumulate(AggAcc *acc, bool avg, double score, int64 max_rows)
 	acc->n++;
 	if (avg)
 	{
-		fsum_add(acc, score);
+		fsum_add(acc, score, SIFT_NAN_ACC8);
 		return !fsum_may_overflow(acc, false) && fsum_count(acc) < max_rows;
 	}
 	return true;
