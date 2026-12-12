@@ -195,7 +195,7 @@ src/col/f1/store_ops_zone.c	11
 src/col/f1/test/core.c	41
 src/col/f1/test/cube_damage.c	16
 src/col/f1/test/scope.c	37
-src/col/f1/test/set_damage.c	130
+src/col/f1/test/set_damage.c	86
 src/col/f1/test/tomblog.c	22
 src/col/f1/track/drop.c	34
 src/col/f1/track/track.c	17

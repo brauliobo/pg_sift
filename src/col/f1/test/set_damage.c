@@ -33,6 +33,35 @@ PG_FUNCTION_INFO_V1(sift_test_col_ktab_file_damage);
 
 PG_FUNCTION_INFO_V1(sift_test_col_point_file_damage);
 
+/* The counts of a damage test of the blobs of the units (sift._test_col_set_damage, sift._test_col_run_damage), in the order of their SQL columns */
+typedef struct BlobDamage
+{
+	int64		blobs,
+				kinds[2],		/* the blobs of each of the two kinds the SQL columns name: exact and bloom, ord and ident */
+				intact,
+				matching,
+				cut,
+				cut_accepted,
+				named,
+				named_accepted,
+				damaged,
+				accepted,
+				missed;
+} BlobDamage;
+
+static Datum
+blob_damage_row(FunctionCallInfo fcinfo, const BlobDamage *d)
+{
+	const int64 n[] = {d->blobs, d->kinds[0], d->kinds[1], d->intact, d->matching, d->cut, d->cut_accepted, d->named, d->named_accepted, d->damaged,
+					   d->accepted, d->missed};
+	Datum		v[lengthof(n)];
+	bool		nulls[lengthof(n)] = {false};
+
+	for (int i = 0; i < lengthof(n); i++)
+		v[i] = Int64GetDatum(n[i]);
+	return sift_result_row(fcinfo, v, nulls);
+}
+
 /*
  * sift._test_col_set_damage(index, units): the small-set summaries of the first units of the index, opened as stored, cut at every length, with
  * each byte (of a large blob a sample of them) set to some other values (one at a time) and with the fields of the header the decoder must check set by name (flag bits, kind, count,
@@ -46,23 +75,10 @@ sift_test_col_set_damage(PG_FUNCTION_ARGS)
 	int			maxunits = PG_GETARG_INT32(1);
 	TestScan	ts;
 	SiftColUnit unit;
-	int64		blobs = 0,
-				exact = 0,
-				bloom = 0,
-				intact = 0,
-				matching = 0,
-				cut = 0,
-				cut_accepted = 0,
-				named = 0,
-				named_accepted = 0,
-				damaged = 0,
-				accepted = 0,
-				missed = 0;
-	Datum		v[12];
-	bool		nulls[12] = {false};
+	BlobDamage	d = {0};
 
 	ctest_scan_open(&ts, PG_GETARG_OID(0), "", TEST_NOWBUF);
-	while (blobs < maxunits && ctest_test_next(&ts, &unit))
+	while (d.blobs < maxunits && ctest_test_next(&ts, &unit))
 	{
 		SiftColSegment *seg;
 		uint32		u,
@@ -77,7 +93,7 @@ sift_test_col_set_damage(PG_FUNCTION_ARGS)
 		rec = sift_cseg_unit(seg, u, &rlen);
 		if (!sift_cunit_parse(rec, rlen, sc, &uv))
 			elog(ERROR, "unit does not parse");
-		for (int c = 0; c < sc->ncols && blobs < maxunits; c++)
+		for (int c = 0; c < sc->ncols && d.blobs < maxunits; c++)
 		{
 			const uint8 *blob = sift_cseg_set(seg, c, u, &len);
 			uint8	   *copy,
@@ -90,7 +106,7 @@ sift_test_col_set_damage(PG_FUNCTION_ARGS)
 
 			if (blob == NULL)
 				continue;
-			blobs++;
+			d.blobs++;
 			orig = palloc(len);
 			memcpy(orig, blob, len);		/* the next call on seg reuses the buffer */
 			copy = palloc(len);
@@ -108,22 +124,22 @@ sift_test_col_set_damage(PG_FUNCTION_ARGS)
 			}
 			if (sift_cset_open(orig, len, &s))
 			{
-				intact++;
-				exact += s.kind == SIFT_CSET_EXACT;
-				bloom += s.kind == SIFT_CSET_BLOOM;
-				matching += sift_cset_matches(&s, keys, nd);
+				d.intact++;
+				d.kinds[0] += s.kind == SIFT_CSET_EXACT;
+				d.kinds[1] += s.kind == SIFT_CSET_BLOOM;
+				d.matching += sift_cset_matches(&s, keys, nd);
 			}
 			/* copy is the blob and nothing else: a cut reads its first l bytes, a damage changes one byte and puts it back (a whole copy for each of them is quadratic in the blob) */
 			memcpy(copy, orig, len);
 			for (uint32 l = 0; l < len; l++)
 			{
-				cut++;
-				cut_accepted += sift_cset_open(copy, l, &s);
+				d.cut++;
+				d.cut_accepted += sift_cset_open(copy, l, &s);
 			}
 			for (uint32 i = 0; i < len; i++)
 			{
 				/* a large blob (a filter of thousands of keys): every byte of its first and last 64, and about 256 of the others, a different set for each blob; a damaged byte costs a comparison with the chunk (sift_cset_matches) when the decoder accepts it, so all of them are quadratic in the keys */
-				if (len > 512 && i >= 64 && i + 64 < len && (i + blobs) % (len / 256) != 0)
+				if (len > 512 && i >= 64 && i + 64 < len && (i + d.blobs) % (len / 256) != 0)
 					continue;
 				for (int k = 0; k < lengthof(vals); k++)
 				{
@@ -133,11 +149,11 @@ sift_test_col_set_damage(PG_FUNCTION_ARGS)
 					if (i == 0 && orig[0] == SIFT_CSET_PLIST && vals[k] == SIFT_CSET_EXACT)
 						continue;
 					copy[i] = vals[k];
-					damaged++;
+					d.damaged++;
 					if (sift_cset_open(copy, len, &s))
 					{
-						accepted++;
-						missed += sift_cset_matches(&s, keys, nd);
+						d.accepted++;
+						d.missed += sift_cset_matches(&s, keys, nd);
 					}
 				}
 				copy[i] = orig[i];
@@ -172,14 +188,14 @@ sift_test_col_set_damage(PG_FUNCTION_ARGS)
 							memset(copy + SIFT_CSET_HDR, 0, len - SIFT_CSET_HDR);	/* an empty filter */
 						break;
 					default:											/* one byte of the body gone */
-						named++;
-						named_accepted += sift_cset_open(copy, len - 1, &s);
+						d.named++;
+						d.named_accepted += sift_cset_open(copy, len - 1, &s);
 						continue;
 				}
 				if (f == 8 && (orig[0] == SIFT_CSET_EXACT || orig[0] == SIFT_CSET_PLIST))
 					continue;
-				named++;
-				named_accepted += sift_cset_open(copy, len, &s);
+				d.named++;
+				d.named_accepted += sift_cset_open(copy, len, &s);
 			}
 			pfree(orig);
 			pfree(copy);
@@ -187,19 +203,7 @@ sift_test_col_set_damage(PG_FUNCTION_ARGS)
 		}
 	}
 	ctest_scan_close(&ts);
-	v[0] = Int64GetDatum(blobs);
-	v[1] = Int64GetDatum(exact);
-	v[2] = Int64GetDatum(bloom);
-	v[3] = Int64GetDatum(intact);
-	v[4] = Int64GetDatum(matching);
-	v[5] = Int64GetDatum(cut);
-	v[6] = Int64GetDatum(cut_accepted);
-	v[7] = Int64GetDatum(named);
-	v[8] = Int64GetDatum(named_accepted);
-	v[9] = Int64GetDatum(damaged);
-	v[10] = Int64GetDatum(accepted);
-	v[11] = Int64GetDatum(missed);
-	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
+	PG_RETURN_DATUM(blob_damage_row(fcinfo, &d));
 }
 
 static void
@@ -410,23 +414,10 @@ sift_test_col_run_damage(PG_FUNCTION_ARGS)
 	int			maxunits = PG_GETARG_INT32(1);
 	TestScan	ts;
 	SiftColUnit unit;
-	int64		blobs = 0,
-				ord = 0,
-				ident = 0,
-				intact = 0,
-				matching = 0,
-				cut = 0,
-				cut_accepted = 0,
-				named = 0,
-				named_accepted = 0,
-				damaged = 0,
-				accepted = 0,
-				missed = 0;
-	Datum		v[12];
-	bool		nulls[12] = {false};
+	BlobDamage	d = {0};
 
 	ctest_scan_open(&ts, PG_GETARG_OID(0), "", TEST_NOWBUF);
-	while (blobs < maxunits && ctest_test_next(&ts, &unit))
+	while (d.blobs < maxunits && ctest_test_next(&ts, &unit))
 	{
 		SiftColSegment *seg;
 		uint32		u,
@@ -440,7 +431,7 @@ sift_test_col_run_damage(PG_FUNCTION_ARGS)
 		rec = sift_cseg_unit(seg, u, &rlen);
 		if (!sift_cunit_parse(rec, rlen, sc, &uv))
 			elog(ERROR, "unit does not parse");
-		for (int c = 0; c < sc->ncols && blobs < maxunits; c++)
+		for (int c = 0; c < sc->ncols && d.blobs < maxunits; c++)
 		{
 			SiftCRun	r,
 						r2;
@@ -456,7 +447,7 @@ sift_test_col_run_damage(PG_FUNCTION_ARGS)
 
 			if (!sift_cseg_run(seg, c, u, &r, &at))
 				continue;
-			blobs++;
+			d.blobs++;
 			len = sift_crun_total(&r);
 			orig = palloc(len);
 			copy = palloc(len);
@@ -469,17 +460,17 @@ sift_test_col_run_damage(PG_FUNCTION_ARGS)
 			col = (SiftCPaggCol) {keys, ch.nulls, ch.ovf, ch.n, true};
 			addr = palloc((Size) ch.n * sizeof(SiftKey));
 			sift_cunit_keys(&uv, seg->sbdir[u].id, addr);
-			ord += r.kind == SIFT_CRUN_ORD;
-			ident += r.kind == SIFT_CRUN_IDENT;
+			d.kinds[0] += r.kind == SIFT_CRUN_ORD;
+			d.kinds[1] += r.kind == SIFT_CRUN_IDENT;
 			if (sift_crun_head(orig, len, r.n, &r2))
 			{
-				intact++;
-				matching += sift_crun_matches(&sc->cols[c], &col, addr, orig, len);
+				d.intact++;
+				d.matching += sift_crun_matches(&sc->cols[c], &col, addr, orig, len);
 			}
 			for (uint32 l = 0; l < len; l++)
 			{
-				cut++;
-				cut_accepted += sift_crun_head(orig, l, r.n, &r2);
+				d.cut++;
+				d.cut_accepted += sift_crun_head(orig, l, r.n, &r2);
 			}
 			for (uint32 i = 0; i < len; i++)
 				for (int k = 0; k < lengthof(vals); k++)
@@ -488,11 +479,11 @@ sift_test_col_run_damage(PG_FUNCTION_ARGS)
 					if (copy[i] == vals[k])
 						continue;
 					copy[i] = vals[k];
-					damaged++;
+					d.damaged++;
 					if (sift_crun_head(copy, len, r.n, &r2) && sift_crun_entries(&r2, copy + SIFT_CRUN_HDR, 0, r2.n, ords))
 					{
-						accepted++;
-						missed += sift_crun_matches(&sc->cols[c], &col, addr, copy, len);
+						d.accepted++;
+						d.missed += sift_crun_matches(&sc->cols[c], &col, addr, copy, len);
 					}
 				}
 			/* the named damages of the header: flag bits, kind, the row count, counts that do not fit, the width */
@@ -513,8 +504,8 @@ sift_test_col_run_damage(PG_FUNCTION_ARGS)
 					case 6: memcpy(copy + 12, &big, 4); break;
 					default: copy[1] = copy[1] == 4 ? 1 : 4; break;
 				}
-				named++;
-				named_accepted += sift_crun_head(copy, len, r.n, &r2);
+				d.named++;
+				d.named_accepted += sift_crun_head(copy, len, r.n, &r2);
 			}
 			pfree(orig);
 			pfree(copy);
@@ -523,18 +514,6 @@ sift_test_col_run_damage(PG_FUNCTION_ARGS)
 		}
 	}
 	ctest_scan_close(&ts);
-	v[0] = Int64GetDatum(blobs);
-	v[1] = Int64GetDatum(ord);
-	v[2] = Int64GetDatum(ident);
-	v[3] = Int64GetDatum(intact);
-	v[4] = Int64GetDatum(matching);
-	v[5] = Int64GetDatum(cut);
-	v[6] = Int64GetDatum(cut_accepted);
-	v[7] = Int64GetDatum(named);
-	v[8] = Int64GetDatum(named_accepted);
-	v[9] = Int64GetDatum(damaged);
-	v[10] = Int64GetDatum(accepted);
-	v[11] = Int64GetDatum(missed);
-	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
+	PG_RETURN_DATUM(blob_damage_row(fcinfo, &d));
 }
 #endif							/* SIFT_TESTING */
