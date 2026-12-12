@@ -104,8 +104,9 @@ ALTER INDEX facts_a_s SET (scope = 'off');
 SELECT * FROM edges WHERE index = 'facts_a_s';
    index   |   depends_on   | journal 
 -----------+----------------+---------
+ facts_a_s | parents_a_pkey | f
  facts_a_s | parents_a_sift | f
-(1 row)
+(2 rows)
 
 DROP TABLE facts_a, parents_a;
 -- a quarantined journal tagged by the scope key is passed over for a journal in service that is not tagged yet: the new scope index takes that one

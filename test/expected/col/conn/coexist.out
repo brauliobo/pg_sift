@@ -49,12 +49,14 @@ SELECT * FROM conns;
 
 SELECT c.relname AS child, p.relname AS depends_on FROM pg_depend d JOIN pg_class c ON c.oid = d.objid JOIN pg_class p ON p.oid = d.refobjid
 WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass AND c.relname LIKE 'facts_%' AND p.relname LIKE 'parents_%' ORDER BY 1, 2;
-    child    | depends_on 
--------------+------------
+    child    |  depends_on  
+-------------+--------------
  facts_auto  | parents_f2
+ facts_auto  | parents_pkey
  facts_f1    | parents_f1
  facts_named | parents_f2
-(3 rows)
+ facts_named | parents_pkey
+(5 rows)
 
 -- a child whose format is not chosen yet builds in Format 2 when a Format 2 parent serves
 CREATE INDEX facts_default ON facts USING sift_col (id, parent_id, v) WITH (connect = 'parent_id -> parents(id)');
