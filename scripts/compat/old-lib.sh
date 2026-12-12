@@ -7,7 +7,7 @@
 #                                                       own, cached); prints the root. REF+patch is REF with scripts/compat/old-lib-patches/v4.x-metapage-tail.patch
 #   scripts/compat/old-lib.sh cases [K/N]                the cases of test/t/compat/old_lib_refusal.sh that read a release of the Kth of N slices of RELEASES (default 1/1), one a line:
 #                                                       LABEL MODE RELEASE [VAR=VALUE]. scripts/ci/plan.sh runs each slice in a CI job of its own
-#   scripts/compat/old-lib.sh warm [K/N...]              build the releases of the slices named (default 1/1) into the cache, one after the other with SIFT_MAKE_JOBS: CI runs it before the
+#   scripts/compat/old-lib.sh warm [K/N|REF...]          build the releases of the slices named (default 1/1), and each REF, into the cache, one after the other with SIFT_MAKE_JOBS: CI runs it before the
 #                                                       tests on a miss of its cache, so that no test builds a release in a lane that shares the runner with tests that time themselves
 #   scripts/compat/old-lib.sh check DATADIR PORT SOCKDIR the checks against the data directory of a stopped cluster (tables ctl, unf, unf_v,
 #                                                       unf_f of `run`) with a server that loads the older library
@@ -788,7 +788,7 @@ cases() {
 
 warm() {
 	local item rc
-	for item in $(for k in "${@:-1/1}"; do slice "$k"; done | sort -u); do
+	for item in $(for k in "${@:-1/1}"; do if [[ $k == */* ]]; then slice "$k"; else echo "$k"; fi; done | sort -u); do
 		rc=0
 		( OLD_REF=$item SIFT_OLD_DIR= SIFT_OLD_PATCH= build >/dev/null ) || rc=$?
 		((rc == 0 || rc == 77)) || { echo "FAIL building $item" >&2; exit 1; }

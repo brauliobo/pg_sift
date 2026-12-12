@@ -6,7 +6,7 @@ TOOLCHAIN_USE='build_old|compat/old-lib\.sh|old-lib-check|SIFT_PG_OLD|pg_upgrade
 [[ -n ${SIFT_SB_DIR:-} ]] || TOOLCHAIN_USE+='|scaling-gate'   # the 8-page flavour of scripts/run/scaling-gate.sh compiles unless the build stage staged it (SIFT_SB_DIR)
 # HISTORY_USE: what a test says when it reads a release tag or builds a release from it. pg_upgrade.sh builds the old side from a copy of the working tree unless SIFT_PG_OLD_REF names a
 # release (pg_upgrade_31, 32 and 33 do), so the test of the plain upgrade reads no tag
-HISTORY_USE='compat/old-lib\.sh|old-lib-check|git -C|git (archive|show|tag|describe)|build_old (v[0-9]|"\$(ref|OLD_REF))'
+HISTORY_USE='compat/old-lib\.sh|old-lib-check|git -C|git (archive|show|tag|describe)|build_old (v[0-9]|"\$(ref|OLD_REF|\{[A-Za-z0-9_]+:-))'
 NO_HISTORY_JOBS=' tap-shell-compat/pg_upgrade/basic '
 # needs_toolchain ID: whether the job compiles (the compiler, the headers of the libraries): the fuzz harnesses and the analyzers, a test that builds an older release,
 # the 8-page flavour or pg_upgrade's target. Every other job runs on the staged roots of scripts/ci/build.sh
@@ -34,16 +34,30 @@ code_files() {
 declare -A USES_TOOLCHAIN=() USES_HISTORY=()
 while IFS= read -r f; do USES_TOOLCHAIN[$f]=1; done < <(code_files "$TOOLCHAIN_USE")
 while IFS= read -r f; do USES_HISTORY[$f]=1; done < <(code_files "$HISTORY_USE")
-# tap_uses ID FILES: look up the script of a TAP job in the files that need a resource.
-tap_uses() {
+# tap_file ID VAR: the script of a TAP job into VAR (no fork: called for each job of every plan)
+tap_file() {
 	local f=${1#tap-shell-}
-	local -n files=$2
 	if [[ $1 == tap-shell-* ]]; then
 		[[ -f $REPO/test/t/$f.sh ]] || f=${f%-*}
-		[[ -v files[$REPO/test/t/$f.sh] ]]
+		printf -v "$2" '%s' "$REPO/test/t/$f.sh"
 	else
-		[[ -v files[$REPO/test/t/${1#tap-}.pl] ]]
+		printf -v "$2" '%s' "$REPO/test/t/${1#tap-}.pl"
 	fi
+}
+# tap_uses ID FILES: look up the script of a TAP job in the files that need a resource.
+tap_uses() {
+	local file
+	local -n files=$2
+	tap_file "$1" file
+	[[ -v files[$file] ]]
+}
+# old_lib_refs ID: the older libraries a shell TAP job builds by a ref its code names (build_old REF, build_old "${VAR:-REF}"), one a line. The workflow builds them
+# before the tests (scripts/ci.sh --old-libs), as it does the releases of old_lib_refusal: built in the test, a 6.0 tree took its lane past CI_JOB_TIMEOUT
+old_lib_refs() {
+	local file
+	[[ $1 == tap-shell-* ]] || return 0
+	tap_file "$1" file
+	grep -vE '^[[:space:]]*#' "$file" | grep -oE 'build_old ("\$\{[A-Za-z0-9_]+:-)?[0-9A-Za-z][0-9A-Za-z._+-]*' | sed -E 's/^build_old ("\$\{[A-Za-z0-9_]+:-)?//'
 }
 _needs_toolchain() {
 	case $1 in

@@ -2,7 +2,7 @@
 # The tier settings of a run: plan or run, cores, PostgreSQL major, lanes, scratch budget and cap, and the timeout of a job.
 # Everything below reads MODE, PLAN, LANES, BUDGET_MB, MAX_MB and JOB_TIMEOUT from here. Sourced by scripts/ci.sh; not a script of its own.
 PLAN=
-[[ $MODE != --plan && $MODE != --toolchain && $MODE != --history ]] || { PLAN=${MODE#--}; MODE=${2:-quick}; }
+[[ $MODE != --plan && $MODE != --toolchain && $MODE != --history && $MODE != --old-libs ]] || { PLAN=${MODE#--}; MODE=${2:-quick}; }
 [[ $MODE == quick ]] || { usage; exit 1; }
 # SIFT_FORMAT: the format the run creates (scripts/pgtest.sh): 2 (default) or 1, which runs the same jobs on Format 1.0 but those that the Format 2.0 run covers or that do not depend on the
 # format (scripts/ci/format1-skip.txt, and every job that builds an older release). SIFT_CI_SKIP adds a regex on job names.

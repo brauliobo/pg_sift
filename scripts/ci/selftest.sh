@@ -614,6 +614,11 @@ if [[ $MODE == --selftest ]]; then
 				      $PLAN_OUT == *'tap-shell-compat/pg_upgrade/v3'* ]]; then
 					history yes "shard $k/$ns builds a tagged release but does not fetch its history" 2 18 "$k/$ns"
 				fi
+				if [[ $PLAN_OUT == *'tap-shell-compat/l1_summary_base '* ]]; then
+					history yes "shard $k/$ns builds the library of l1_summary_base but does not fetch its history" 2 18 "$k/$ns"
+					[[ $(env SIFT_CI_PG_MAJOR=18 SIFT_CI_SHARD="$k/$ns" "$0" --old-libs quick) == *b3f9c58e77* ]] ||
+						{ echo "FAIL: formats: --old-libs of shard $k/$ns does not name the library l1_summary_base builds"; bad=1; }
+				fi
 			done
 		done
 		wait ${pids[@]+"${pids[@]}"}

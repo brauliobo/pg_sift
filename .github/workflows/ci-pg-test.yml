@@ -111,6 +111,7 @@ jobs:
             echo "previous-testing=yes" >> "$GITHUB_OUTPUT"
           fi
           echo "old-lib=$(grep -E '^tap-shell-compat/old_lib_refusal-[0-9]+ ' <<<"$plan" | grep -oE 'SIFT_OLD_LIB_SLICE=[0-9]+/[0-9]+' | cut -d= -f2 | paste -sd ' ')" >> "$GITHUB_OUTPUT"
+          echo "old-lib-refs=$(scripts/ci.sh --old-libs | paste -sd ' ')" >> "$GITHUB_OUTPUT"
           hist_files=$(grep -rlE --include='*.sh' --include='*.pl' 'build_old|old-lib\.sh|old-lib-check|git -C' test/t | sed -E 's#^test/t/(.*)\.sh$#tap-shell-\1#; s#^test/t/(.*)\.pl$#tap-\1#' | sort -u | paste -sd '|')
           mapfile -t hist_jobs < <(awk '{print $1}' <<<"$plan" | { grep -E "^($hist_files)(-[0-9]+)?$" || true; } | LC_ALL=C sort)
           echo "history-jobs=$(printf '%s\n' "${hist_jobs[@]}" | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
@@ -291,11 +292,11 @@ jobs:
             ${{ steps.oldlib.outputs.jobs }}
             ${{ steps.oldlib.outputs.prefix }}
 
-      # every release the refusal TAP reads that the restored cache has no root of (a miss, a seed of another shard, a run cut before its roots were whole), built here with
+      # every release the refusal TAP reads, and every library a job names for build_old (scripts/ci.sh --old-libs), that the restored cache has no root of (a miss, a seed of another shard, a run cut before its roots were whole), built here with
       # every core: built in the TAP, they took its lane past its time limit and the cores from the lanes beside it that time themselves. A full cache makes it a no-op
       - name: Build the older releases
-        if: ${{ steps.needs.outputs.old-lib != '' }}
-        run: SIFT_MAKE_JOBS=$(nproc) scripts/compat/old-lib.sh warm ${{ steps.needs.outputs.old-lib }}
+        if: ${{ steps.needs.outputs.old-lib != '' || steps.needs.outputs.old-lib-refs != '' }}
+        run: SIFT_MAKE_JOBS=$(nproc) scripts/compat/old-lib.sh warm ${{ steps.needs.outputs.old-lib }} ${{ steps.needs.outputs.old-lib-refs }}
 
       # the last stage of make check is the leak gate (scripts/mem/leakcheck.sh): leak warnings, crashes and sanitizer
       # reports in the server logs of every suite, and the cluster checks recorded at each shutdown

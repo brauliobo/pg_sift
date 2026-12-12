@@ -99,6 +99,11 @@ if [[ $PLAN == toolchain || $PLAN == history ]]; then
 	echo no
 	exit 0
 fi
+# --old-libs: the older libraries the jobs of this shard name for build_old (needs.sh, old_lib_refs), one a line, for the workflow to build before the tests
+if [[ $PLAN == old-libs ]]; then
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do needs_git_history "$id" && old_lib_refs "$id"; done | LC_ALL=C sort -u
+	exit 0
+fi
 if [[ -n $PLAN ]]; then
 	for id in ${J_ID[@]+"${J_ID[@]}"}; do where=pool; [[ -v J_AFTER[$id] ]] && where=after; echo "$id ${J_SUITE[$id]} $where ${J_CMD[$id]}"; done   # no $(...) here: a fork for each of 400 jobs
 	exit 0

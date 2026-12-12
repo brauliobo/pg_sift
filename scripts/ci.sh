@@ -13,6 +13,7 @@
 #   scripts/ci.sh --plan [quick]      the jobs and whether each runs in the pool or after it; --selftest checks that on every PostgreSQL major
 #   scripts/ci.sh --toolchain [quick]        yes when a job of the shard (SIFT_CI_SHARD) compiles, else no: the workflow installs the compiler and its cache only for yes
 #   scripts/ci.sh --history [quick]          yes when a job of the shard reads a release tag or builds an older release, else no: the workflow fetches the tag history only for yes
+#   scripts/ci.sh --old-libs [quick]         the older libraries the jobs of the shard name for build_old, one a line: the workflow builds them before the tests
 #   SIFT_FORMAT=1 scripts/ci.sh ...   the Format 1.0 run: the testing library creates Format 1.0 (scripts/pgtest.sh), jobs of scripts/ci/format1-skip.txt are not queued (default 2)
 #   SIFT_CI_SKIP=REGEX                jobs whose names match are not queued (the workflow runs `hardened` as a job of its own)
 #
