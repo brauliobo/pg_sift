@@ -179,39 +179,42 @@ read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, ui
 		UnlockReleaseBuffer(buf);
 }
 
-/* Raw physical read from a part's WAL-logged PG extents (used by Format 2.1 wide column-stream parts) */
-void
-sift_part_read_phys_bytes(Relation rel, const SiftPart *part, uint64 phys_off, uint64 len, void *dst)
+/* len bytes of the payload at off, over more than one page, read as one stream of the part's extents */
+static void
+read_streamed(Relation rel, const SiftPart *part, uint64 off, uint64 len, char *out)
 {
-	char	   *out = dst;
-	uint64		first,
-				last;
 	SiftExtentReadStream ios;
 	Buffer		buf;
 
-	if (len == 0)
-		return;
-	first = SIFT_PAYLOAD_PAGE(phys_off);
-	last = SIFT_PAYLOAD_PAGE(phys_off + len - 1);
-	if (first == last)
-	{
-		read_in_page(rel, part, first, SIFT_PAYLOAD_OFF(phys_off), len, out);
-		return;
-	}
-	sift_ios_begin_range(&ios, rel, part->extents, part->pagestart, part->hdr.total_extents, first, last + 1,
-						 SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, part->io_mode);
+	sift_ios_begin_range(&ios, rel, part->extents, part->pagestart, part->hdr.total_extents, SIFT_PAYLOAD_PAGE(off),
+						 SIFT_PAYLOAD_PAGE(off + len - 1) + 1, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, part->io_mode);
 	while (BufferIsValid(buf = sift_ios_next(&ios, NULL)))
 	{
-		uint64		in_page = SIFT_PAYLOAD_OFF(phys_off),
+		uint64		in_page = SIFT_PAYLOAD_OFF(off),
 					n = Min(len, SIFT_PAGE_PAYLOAD - in_page);
 
 		memcpy(out, SiftPageGetData(BufferGetPage(buf)) + in_page, n);
 		UnlockReleaseBuffer(buf);
 		out += n;
-		phys_off += n;
+		off += n;
 		len -= n;
 	}
 	sift_ios_end(&ios);
+}
+
+/* Raw physical read from a part's WAL-logged PG extents (used by Format 2.1 wide column-stream parts) */
+void
+sift_part_read_phys_bytes(Relation rel, const SiftPart *part, uint64 phys_off, uint64 len, void *dst)
+{
+	uint64		first;
+
+	if (len == 0)
+		return;
+	first = SIFT_PAYLOAD_PAGE(phys_off);
+	if (first == SIFT_PAYLOAD_PAGE(phys_off + len - 1))
+		read_in_page(rel, part, first, SIFT_PAYLOAD_OFF(phys_off), len, dst);
+	else
+		read_streamed(rel, part, phys_off, len, dst);
 }
 
 void
@@ -220,8 +223,6 @@ sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len,
 	char	   *out = dst;
 	uint64		first = SIFT_PAYLOAD_PAGE(off),
 				last;
-	SiftExtentReadStream ios;
-	Buffer		buf;
 
 	check_range(rel, part, off, len);
 	if (len == 0)
@@ -263,19 +264,7 @@ sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len,
 		}
 		return;
 	}
-	sift_ios_begin_range(&ios, rel, part->extents, part->pagestart, part->hdr.total_extents, first, last + 1, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, part->io_mode);
-	while (BufferIsValid(buf = sift_ios_next(&ios, NULL)))
-	{
-		uint64		in_page = SIFT_PAYLOAD_OFF(off),
-					n = Min(len, SIFT_PAGE_PAYLOAD - in_page);
-
-		memcpy(out, SiftPageGetData(BufferGetPage(buf)) + in_page, n);
-		UnlockReleaseBuffer(buf);
-		out += n;
-		off += n;
-		len -= n;
-	}
-	sift_ios_end(&ios);
+	read_streamed(rel, part, off, len, out);
 }
 
 static int
