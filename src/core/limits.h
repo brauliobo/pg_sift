@@ -285,6 +285,14 @@
 	X(agg_derived, "SIFT_AGG_MAX_DERIVE", "agg/engine.h", 64, "expressions", \
 	  "different computed keys, arguments and FILTER clauses (length, extract, CASE, arithmetic, exact numeric products, expressions PostgreSQL evaluates) of one SiftAgg scan", \
 	  "normal plan", "-", 1) \
+	X(dist_fused_radix, "FUSED_RADIX_CAP", "agg/distinct/fused.c", 65536, "entries", \
+	  "hash slots before filtered distinct counts share radix buckets", "pairs move to buckets or spill", "work_mem", 1) \
+	X(dist_pair_radix, "DU64G_RADIX_CAP", "agg/distinct/u64.c", 131072, "entries", \
+	  "hash slots before grouped distinct counts use radix buckets", "pairs move to buckets or spill", "work_mem", 1) \
+	X(dist_final_scratch, "-", "agg/distinct/buckets.h", PG_UINT32_MAX, "entries", \
+	  "scratch table for the final reduction of one distinct bucket", "larger buckets reduce in place", "work_mem", 1) \
+	X(dist_bucket_bytes, "-", "agg/group/dist_tiered.c", 4194304, "bytes", \
+	  "share of hash memory for grouped distinct counts at the default settings", "larger sets spill", "work_mem", 1) \
 	X(agg_case_conds, "SIFT_AGG_MAX_CASE", "agg/engine.h", 4, "conditions", \
 	  "equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more)", \
 	  "normal plan", "-", 1) \

@@ -47,6 +47,10 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  dict_lookup_min        | CDICT_LOOKUP_MIN                |                1024 | t         | t
  dict_shm_cap_kb        | -                               |                4096 | t         | t
  dict_tsig_min          | CDICT_TSIG_MIN_KB               |                1024 | t         | t
+ dist_bucket_bytes      | -                               |             4194304 | t         | t
+ dist_final_scratch     | -                               |          4294967295 | t         | t
+ dist_fused_radix       | FUSED_RADIX_CAP                 |               65536 | t         | t
+ dist_pair_radix        | DU64G_RADIX_CAP                 |              131072 | t         | t
  doc_length             | SIFT_MAX_DL                     |               65535 | t         | t
  doc_terms              | SIFT_MAX_DOC_TERMS              |             1048576 | t         | t
  drop_events            | SIFT_DROP_PAGE_EVENTS           |                1024 | t         | t
@@ -192,7 +196,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(189 rows)
+(193 rows)
 
 DO $$
 BEGIN

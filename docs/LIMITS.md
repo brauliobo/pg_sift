@@ -17,6 +17,10 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | magnitude of the scaled integer a row of an exact numeric product takes in a SiftAgg scan (below 2^95, so that 2^32 rows add up in the 128 bits of a sum) | `95 bits` | ERROR 22003, the hint names sift.enable_agg = off | — | `agg/expr/num.c` |
 | factors of an exact numeric product (a * b * c) of a SiftAgg scan, each a numeric column with a constant added and a constant multiplied | `3 factors` | normal plan | — | `agg/expr/num.h` `SIFT_VN_MAX_FACTORS` |
 | different computed keys, arguments and FILTER clauses (length, extract, CASE, arithmetic, exact numeric products, expressions PostgreSQL evaluates) of one SiftAgg scan | `64 expressions` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_DERIVE` |
+| hash slots before filtered distinct counts share radix buckets | `65,536 entries` | pairs move to buckets or spill | `work_mem` | `agg/distinct/fused.c` `FUSED_RADIX_CAP` |
+| hash slots before grouped distinct counts use radix buckets | `131,072 entries` | pairs move to buckets or spill | `work_mem` | `agg/distinct/u64.c` `DU64G_RADIX_CAP` |
+| scratch table for the final reduction of one distinct bucket | `4,294,967,295 entries` | larger buckets reduce in place | `work_mem` | `agg/distinct/buckets.h` |
+| share of hash memory for grouped distinct counts at the default settings | `4,194,304 (4 MiB) bytes` | larger sets spill | `work_mem` | `agg/group/dist_tiered.c` |
 | equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more) | `4 conditions` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_CASE` |
 | columns, constant and operators of an arithmetic expression of float8 columns in the scan of an unnest (postfix) | `32 tokens` | normal plan | — | `agg/plan/rewrite.h` `SIFT_ARITH_MAX_TOKENS` |
 | operands an arithmetic expression of the scan of an unnest holds at once while it is computed | `8 values` | normal plan | — | `agg/plan/rewrite.h` `SIFT_ARITH_MAX_STACK` |
