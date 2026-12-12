@@ -526,8 +526,9 @@ take_int(SiftPreaggMeasure *pm, int64 x, bool minmax)
 	return true;
 }
 
+/* x leaves the float measure pm; neg_zeros: its values may be -0.0 (a mean of integers never is), so a zero sum of the rows left may have lost its sign */
 static bool
-take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax)
+take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax, bool neg_zeros)
 {
 	const bool	same_min = sift_preagg_f8_same(x, pm->u.f.min_f);
 	const bool	same_max = sift_preagg_f8_same(x, pm->u.f.max_f);
@@ -542,7 +543,7 @@ take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax)
 		const double lo = pm->u.f.sum_lo + (fabs(pm->u.f.sum_hi) >= fabs(v) ? (pm->u.f.sum_hi - t) + v : (v - t) + pm->u.f.sum_hi);
 
 		if (pm->non_finite != 0 || (pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_SUM_OVERFLOW)) != 0 ||
-			!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo) || !isfinite(t) || !isfinite(lo) || sift_preagg_sum_sign_lost(pm, t, lo))
+			!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo) || !isfinite(t) || !isfinite(lo) || (neg_zeros && sift_preagg_sum_sign_lost(pm, t, lo)))
 			return false;
 		pm->u.f.sum_hi = t;
 		pm->u.f.sum_lo = lo;
@@ -670,11 +671,12 @@ subtract_row_facts(const SiftPreaggCubeDesc *cd, void *work, const SiftPreaggRea
 		(*fc)--;
 		for (int m = 0; m < cd->nmeasures; m++)
 		{
+			const bool	fkind = cd->meas_kind[m] >= SIFT_PMEAS_F4;
 			double		favg;
 
 			if (sfa[k].cnt[m] == 0)
 				continue;
-			if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
+			if (fkind)
 				favg = sift_pag_fact_mean_f8(sfa[k].fsum[m], sfa[k].fcomp[m], sfa[k].flags[m], sfa[k].cnt[m]);
 			else
 			{
@@ -683,7 +685,7 @@ subtract_row_facts(const SiftPreaggCubeDesc *cd, void *work, const SiftPreaggRea
 				favg = (double) isum / (double) sfa[k].cnt[m];
 			}
 			if (((reads->meas >> m) & 1) &&
-				!take_float((SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m), favg, (reads->float_sum >> m) & 1, (reads->minmax >> m) & 1))
+				!take_float((SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m), favg, (reads->float_sum >> m) & 1, (reads->minmax >> m) & 1, fkind))
 				return false;
 			if (cd->bin_meas == m + 1 && !take_bin((SiftPreaggBins *) sift_pag_fact_bins(cd, grp), sift_pag_bin_f8(cd->bin_cut, favg)))
 				return false;
@@ -710,7 +712,7 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 		if (rv->mnull[m] == NULL || rv->mnull[m][mi])
 			continue;
 		if (((reads->meas >> m) & 1) &&
-			!(cd->meas_kind[m] >= SIFT_PMEAS_F4 ? take_float(pm, rv->fval[m][mi], (reads->float_sum >> m) & 1, minmax) : take_int(pm, rv->ival[m][mi], minmax)))
+			!(cd->meas_kind[m] >= SIFT_PMEAS_F4 ? take_float(pm, rv->fval[m][mi], (reads->float_sum >> m) & 1, minmax, true) : take_int(pm, rv->ival[m][mi], minmax)))
 			return false;
 		if (cd->bin_meas == m + 1)
 		{
