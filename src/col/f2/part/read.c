@@ -287,6 +287,36 @@ byte_range_cmp(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
+uint32
+sift_part_slice_ranges(const SiftPart *part, const SiftByteRange *sorted, int n, SiftBlockReq *reqs, SiftCopySlice *slices)
+{
+	uint32		nreqs = 0,
+				nslices = 0;
+
+	for (int i = 0; i < n; i++)
+	{
+		uint64		off = sorted[i].off,
+					len = sorted[i].len;
+		uint32		done = 0;
+
+		while (len > 0)
+		{
+			uint64		page = SIFT_PAYLOAD_PAGE(off),
+						in_page = SIFT_PAYLOAD_OFF(off),
+						k = Min(len, SIFT_PAGE_PAYLOAD - in_page);
+
+			if (nreqs == 0 || reqs[nreqs - 1].logical_page != page)
+				reqs[nreqs++] = (SiftBlockReq) {.blkno = sift_part_page_block(part, page),.logical_page = (uint32) page,.slice_first = nslices};
+			reqs[nreqs - 1].slice_count++;
+			slices[nslices++] = (SiftCopySlice) {.page_off = (uint16) in_page,.len = (uint16) k,.dst_off = sorted[i].dst_off + done};
+			off += k;
+			len -= k;
+			done += k;
+		}
+	}
+	return nreqs;
+}
+
 void
 sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base, SiftIoMode mode)
 {
@@ -294,8 +324,7 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	uint64		cap = 0;
 	SiftBlockReq *reqs;
 	SiftCopySlice *slices;
-	uint32		nreqs = 0,
-				nslices = 0;
+	uint32		nreqs;
 
 	if (part->wide != NULL)
 	{
@@ -328,27 +357,7 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	}
 	reqs = palloc(Max(cap, 1) * sizeof(SiftBlockReq));
 	slices = palloc(Max(cap, 1) * sizeof(SiftCopySlice));
-	for (int i = 0; i < n; i++)
-	{
-		uint64		off = sorted[i].off,
-					len = sorted[i].len;
-		uint32		done = 0;
-
-		while (len > 0)
-		{
-			uint64		page = SIFT_PAYLOAD_PAGE(off),
-						in_page = SIFT_PAYLOAD_OFF(off),
-						k = Min(len, SIFT_PAGE_PAYLOAD - in_page);
-
-			if (nreqs == 0 || reqs[nreqs - 1].logical_page != page)
-				reqs[nreqs++] = (SiftBlockReq) {.blkno = sift_part_page_block(part, page),.logical_page = (uint32) page,.slice_first = nslices};
-			reqs[nreqs - 1].slice_count++;
-			slices[nslices++] = (SiftCopySlice) {.page_off = in_page,.len = k,.dst_off = sorted[i].dst_off + done};
-			off += k;
-			len -= k;
-			done += k;
-		}
-	}
+	nreqs = sift_part_slice_ranges(part, sorted, n, reqs, slices);
 	if (part_bc_eligible(rel, part) && nreqs > 0)
 	{
 		uint32		nmiss = 0;

@@ -384,6 +384,8 @@ typedef struct SiftByteRange
 
 /* The ranges read together: every block they touch is read once, by one stream, and each range copied from it into dst_base + dst_off */
 extern void sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *ranges, int n, char *dst_base, SiftIoMode mode);
+/* the page reads (returned: how many) and the copies out of them of n byte ranges in order of offset */
+extern uint32 sift_part_slice_ranges(const SiftPart *part, const SiftByteRange *sorted, int n, SiftBlockReq *reqs, SiftCopySlice *slices);
 
 /* The blocks the part owns, for the release of a dropped part: header page, extent-list pages and the extents of the stream (none for a packed part or a part in object storage) */
 extern SiftExtent *sift_part_blocks(const SiftPart *part, int *n);

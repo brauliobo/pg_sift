@@ -96,8 +96,7 @@ visit_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *range
 	uint64		cap = 0;
 	SiftBlockReq *reqs;
 	SiftCopySlice *slices;
-	uint32		nreqs = 0,
-				nslices = 0;
+	uint32		nreqs;
 	BufferAccessStrategy bas;
 	ReadStream *rs;
 	VisitStreamCtx st;
@@ -130,27 +129,7 @@ visit_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *range
 	reqs = palloc((Size) cap * sizeof(SiftBlockReq));
 	/* check-memory: allow bounded to one TID visit window (at most 16 MiB) */
 	slices = palloc((Size) cap * sizeof(SiftCopySlice));
-	for (int i = 0; i < n; i++)
-	{
-		uint64		off = sorted[i].off,
-					len = sorted[i].len;
-		uint32		done = 0;
-
-		while (len > 0)
-		{
-			uint64		page = SIFT_PAYLOAD_PAGE(off),
-						in_page = SIFT_PAYLOAD_OFF(off),
-						k = Min(len, SIFT_PAGE_PAYLOAD - in_page);
-
-			if (nreqs == 0 || reqs[nreqs - 1].logical_page != page)
-				reqs[nreqs++] = (SiftBlockReq) {.blkno = sift_part_page_block(part, page),.logical_page = (uint32) page,.slice_first = nslices};
-			reqs[nreqs - 1].slice_count++;
-			slices[nslices++] = (SiftCopySlice) {.page_off = (uint16) in_page,.len = (uint16) k,.dst_off = sorted[i].dst_off + done};
-			off += k;
-			len -= k;
-			done += k;
-		}
-	}
+	nreqs = sift_part_slice_ranges(part, sorted, n, reqs, slices);
 	if (nreqs <= 1)
 	{
 		pfree(sorted);
