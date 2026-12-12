@@ -34,6 +34,7 @@ struct SiftEmitStream
 	uint32		nsec;
 	uint64		l1_start;
 	uint64		desc_limit;
+	uint64		shared_room;
 
 	bool		wide;
 	uint32		nrings;
@@ -156,6 +157,31 @@ sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit)
 #define RAISE_POOL(p) if (st->has_##p && st->p.spill.file == NULL) st->p.limit = Max(st->p.limit, limit);
 	STREAM_POOLS(RAISE_POOL)
 #undef RAISE_POOL
+}
+
+static void
+stream_share_room(SiftEmitStream *st)
+{
+	uint64		used = 0,
+				avail;
+
+#define ADD_POOL(p) if (st->has_##p && st->p.spill.file == NULL) used += st->p.owned_len;
+	STREAM_POOLS(ADD_POOL)
+#undef ADD_POOL
+	avail = st->shared_room > used ? st->shared_room - used : 0;
+#define SHARE_POOL(p) if (st->has_##p && st->p.spill.file == NULL) \
+	st->p.limit = Min(Max(st->p.owned_len + avail, (uint64) BLCKSZ), (uint64) (MaxAllocSize / 2) - 1);
+	STREAM_POOLS(SHARE_POOL)
+#undef SHARE_POOL
+}
+
+void
+sift_emit_stream_share_room(SiftEmitStream *st, uint64 room)
+{
+	if (temp_file_limit == 0)
+		return;
+	st->shared_room = room;
+	stream_share_room(st);
 }
 
 static void
@@ -639,6 +665,8 @@ sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 
 	/* 7. Record finalized L2 root & sparse KEYDIR entry */
 	stream_record_root(st, &root);
+	if (st->shared_room > 0)
+		stream_share_room(st);
 	if ((key_ord & 63) == 0)
 		stream_sample_peak(st);
 }

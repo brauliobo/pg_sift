@@ -123,8 +123,7 @@ table_at(const char *p, uint64 off, size_t align)
 	return p != NULL && ((uintptr_t) (p + off) & (align - 1)) == 0 ? p + off : NULL;
 }
 
-static bool
-filter_valid(const SiftScopeMetaHeader *h)
+static bool filter_valid(const SiftScopeMetaHeader *h)
 {
 	if (!((h->flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) ? h->reserved[1] <= INT16_MAX : h->reserved[1] == 0))
 		return false;
@@ -145,8 +144,7 @@ sift_scope_dset_filter_meas(const SiftScopeMeta *m)
 }
 
 /* The description of the rings of a header: none without SIFT_SMETA_MULTI_TOPK, else 2..SIFT_SCOPE_TOPK_RINGS_CAP rings of leaves that are there */
-static bool
-rings_valid(const SiftScopeMetaHeader *h, uint32 *nrings)
+static bool rings_valid(const SiftScopeMetaHeader *h, uint32 *nrings)
 {
 	SiftScopeTopKDesc d;
 
@@ -164,8 +162,7 @@ rings_valid(const SiftScopeMetaHeader *h, uint32 *nrings)
 }
 
 /* Unpacks the ring section of an object that stored it LZ4-compressed: topk then reads the raw bytes, as the offsets of the roots count them */
-static bool
-topk_unpack(SiftScopeMeta *m, bool lz4)
+static bool topk_unpack(SiftScopeMeta *m, bool lz4)
 {
 	uint32		raw_len;
 	uint64		clen;
@@ -506,8 +503,7 @@ sift_bloom_blocks(uint32 members)
 	return Max(1, (members * 10 + 255) / 256);
 }
 
-static inline uint64
-member_hash(int64 member)
+static inline uint64 member_hash(int64 member)
 {
 	return hash_bytes_uint32_extended((uint32) member, (uint64) (member >> 32));
 }
@@ -522,8 +518,7 @@ sift_bloom_add(char *bits, uint32 nblocks, int64 member)
 		blk[i] |= 1U << (((uint32) h * bloom_salt[i]) >> 27);
 }
 
-static bool
-sift_bloom_block_has(const char *block, int64 member)
+static bool sift_bloom_block_has(const char *block, int64 member)
 {
 	uint64		h = member_hash(member);
 	uint32		blk[8];
@@ -620,8 +615,7 @@ cube_at_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, 
 	return ok;
 }
 
-static inline bool
-cube_at(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeAcc *out)
+static inline bool cube_at(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeAcc *out)
 {
 	return cube_at_needs(s, off, len, true, true, out);
 }
@@ -738,7 +732,19 @@ sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, Sif
 				hi;
 	uint64		pool,
 				off;
+	if (m->l2.len > 0)
+	{
+		SiftScopeL2Root scratch;
+		const SiftScopeL2Root *r = sift_scope_root_at(m, key_ord, &scratch);
 
+		if (r->nmonths == 1)
+		{
+			SiftScopeMonthCell cell;
+
+			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r), sizeof(cell), &cell);
+			return sift_scope_year_of(cell.month_id) == year && sift_scope_key_cube(m, r, cell.month_id, out);
+		}
+	}
 	if (m->l2_year.len == 0 || !footer_read(&m->l2_year, &cnt, &pool, sizeof(SiftScopeYearCell), &off, NULL) || cnt == 0)
 		return false;
 	hi = cnt;

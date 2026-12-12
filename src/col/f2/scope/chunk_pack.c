@@ -128,6 +128,8 @@ write_chunk(SiftScopeWrite *out, const char *data, uint32 len)
 	return out->len - len;
 }
 
+#define SIFT_SCOPE_DERIVED_LEVEL 9
+
 /* A stream that may pack into one page: up to two sub-chunks */
 static bool
 small_stream(uint64 len)
@@ -548,6 +550,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				em_meta_off = 0,
 				route_start = 0,
 				tail_start;
+	bool		wide_keys;
 	bool		have_cold_end = false, have_hot_hdr = false, have_dict = false, have_em = false, have_route = false;
 	uint64		hdr_off = 0,
 				chunks_off = 0;
@@ -675,6 +678,12 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			target = (uint16) Min((uint32) SIFT_SCOPE_CTREE_MAX_CHUNKS, Max((uint32) target, (uint32) 128));
 	}
 	cold_target = hot_target = target;
+	wide_keys = out->mark != NULL && hot_data_len > SIFT_PAYLOAD_BYTES(kl.nkeys);
+	if (wide_keys && old_ctree == NULL)
+	{
+		cold_target = Min(target, 1 + cold_data_len / SIFT_SCOPE_CHUNK_BYTES);
+		hot_target = Min(target, 1 + hot_data_len / SIFT_SCOPE_CHUNK_BYTES);
+	}
 	if (out->reference_reused && old_ctree == NULL && hot_data_len + cold_data_len >= SIFT_SCOPE_COW_SAMPLE_MIN)
 	{
 		const uint64 cold = estimate_packed(raw_obj, 0, cold_data_len, cold_end, spans, (uint32) nspans);
@@ -843,13 +852,13 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 
 			if (!pack_stream_chunks(raw_obj, out, hot_segs, nhot_segs, hot_segs, nhot_segs,
 							   nchunks, hot_hdr_start, cold_end, spans, (uint32) nspans,
-							   stream_level(hot_data_len), true, old_ctree, old_compact,
+							   out->mark != NULL ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(hot_data_len), true, old_ctree, old_compact,
 									chunk_dirty, chunks, patches, &npatches))
 				goto cleanup;
 			cth.cold_stream_off = out->len;
 			if (!pack_stream_chunks(out->mark != NULL ? &masked : raw_obj, out, cold_segs, ncold_segs, hot_segs, nhot_segs,
 							   nchunks, cold_end, cold_end, spans, (uint32) nspans,
-							   stream_level(cold_data_len), false, old_ctree, old_compact,
+							   out->mark != NULL ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(cold_data_len), false, old_ctree, old_compact,
 									chunk_dirty, chunks, patches, &npatches))
 				goto cleanup;
 		}

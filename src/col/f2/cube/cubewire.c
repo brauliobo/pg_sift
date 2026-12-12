@@ -47,39 +47,44 @@ put_dim(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uint32 wire_bin_mea
 	}
 	for (uint32 g = 0; g < d->ngroups; g++)
 		wire_put_var(out, *sift_rec_cnt(sift_dim_rec(&a->shape, d, g), nk));
-	for (uint32 g = 0; g < d->ngroups; g++)
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
-		char	   *rec = sift_dim_rec(&a->shape, d, g);
-		const SiftScopeGroupM *gm = sift_rec_m(rec, nk);
-		const SiftScopeGroupExt *ext = a->shape.minmax ? sift_rec_ext(&a->shape, rec, nk) : NULL;
-		const SiftScopeGroupBins *bins = (a->shape.dim_bins && wire_bin_meas != 0) ? sift_rec_bins(&a->shape, rec, nk) : NULL;
-		uint32		nn_mask = 0;
-
-		for (uint32 m = 0; m < a->shape.nmeas; m++)
-			if (gm[m].nn > 0)
-				nn_mask |= 1U << m;
-		wire_put_var(out, nn_mask);
-		for (uint32 m = 0; m < a->shape.nmeas; m++)
+		for (uint32 g = 0; g < d->ngroups; g++)
+			wire_put_var(out, sift_rec_m(sift_dim_rec(&a->shape, d, g), nk)[m].nn);
+		for (uint32 g = 0; g < d->ngroups; g++)
 		{
-			if (!(nn_mask & (1U << m)))
-				continue;
-			wire_put_var(out, gm[m].nn);
-			if (is_float(a, m))
-				appendBinaryStringInfo(out, (char *) &gm[m].sum_f, sizeof(double));
-			else
-				wire_put_var128(out, wire_zig128(gm[m].sum));
-			if (ext != NULL)
-			{
-				wire_put_var(out, wire_zig(ext[m].min));
-				wire_put_var(out, wire_zig(ext[m].max));
-			}
-			if (bins != NULL && ((wire_bin_meas >> m) & 1))
-			{
-				const SiftScopeGroupBins *gb = &bins[sift_shape_bin_ord(&a->shape, (int) m)];
+			const SiftScopeGroupM *gm = sift_rec_m(sift_dim_rec(&a->shape, d, g), nk) + m;
 
-				for (int b = 0; b < 5; b++)
-					wire_put_var(out, gb->bin_n[b]);
+			if (gm->nn == 0)
+				continue;
+			if (is_float(a, m))
+				appendBinaryStringInfo(out, (char *) &gm->sum_f, sizeof(double));
+			else
+				wire_put_var128(out, wire_zig128(gm->sum));
+		}
+		if (a->shape.minmax)
+			for (uint32 g = 0; g < d->ngroups; g++)
+			{
+				char	   *rec = sift_dim_rec(&a->shape, d, g);
+				const SiftScopeGroupExt *ext = sift_rec_ext(&a->shape, rec, nk) + m;
+
+				if (!sift_rec_m(rec, nk)[m].nn)
+					continue;
+				wire_put_var(out, wire_zig(ext->min));
+				wire_put_var(out, wire_zig(ext->max));
 			}
+		if ((wire_bin_meas >> m) & 1)
+		{
+			uint32		ord = sift_shape_bin_ord(&a->shape, m);
+
+			for (int b = 0; b < 5; b++)
+				for (uint32 g = 0; g < d->ngroups; g++)
+				{
+					char	   *rec = sift_dim_rec(&a->shape, d, g);
+
+					if (sift_rec_m(rec, nk)[m].nn)
+						wire_put_var(out, sift_rec_bins(&a->shape, rec, nk)[ord].bin_n[b]);
+				}
 		}
 	}
 }
@@ -235,7 +240,7 @@ sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
 	h.flags |= (a->shape.minmax ? SIFT_SCUBE_MINMAX : 0) |
 		(a->shape.ndsets > 0 ? SIFT_SCUBE_HAS_DSETS : 0) |
 		(a->shape.nrollups > 0 ? SIFT_SCUBE_HAS_ROLLUP : 0) |
-		((a->shape.ndims > 0 || a->shape.nrollups > 0) ? SIFT_SCUBE_SPARSE_DIM : 0) |
+		((a->shape.ndims > 0 || a->shape.nrollups > 0) ? SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_COLUMNS : 0) |
 		(wire_bin_meas != 0 ? SIFT_SCUBE_DIM_BINS : 0);
 	h.nleaf_aggs = a->shape.nmeas;
 	h.ndims = a->shape.ndims;
@@ -269,7 +274,69 @@ sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
 }
 
 static void
-get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool sparse, bool wire_dim_bins)
+get_columns(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, bool wire_dim_bins)
+{
+	const uint32 nk = d->nk;
+
+	for (uint32 m = 0; m < a->shape.nmeas && !c->bad; m++)
+	{
+		for (uint32 g = 0; g < d->ngroups; g++)
+		{
+			char	   *rec = sift_dim_rec(&a->shape, d, g);
+			uint64		count = *sift_rec_cnt(rec, nk);
+			uint64		nn = wire_get_var(c);
+
+			if (nn > count)
+				c->bad = true;
+			sift_rec_m(rec, nk)[m].nn = nn;
+		}
+		for (uint32 g = 0; g < d->ngroups; g++)
+		{
+			SiftScopeGroupM *gm = sift_rec_m(sift_dim_rec(&a->shape, d, g), nk) + m;
+
+			if (gm->nn == 0)
+				continue;
+			if (is_float(a, m))
+				wire_get_bytes(c, &gm->sum_f, sizeof(double));
+			else
+				gm->sum = wire_unzig128(wire_get_var128(c));
+		}
+		if (a->shape.minmax)
+			for (uint32 g = 0; g < d->ngroups; g++)
+			{
+				char	   *rec = sift_dim_rec(&a->shape, d, g);
+				SiftScopeGroupExt *ext = sift_rec_ext(&a->shape, rec, nk) + m;
+
+				if (!sift_rec_m(rec, nk)[m].nn)
+					continue;
+				ext->min = wire_unzig(wire_get_var(c));
+				ext->max = wire_unzig(wire_get_var(c));
+			}
+		if (wire_dim_bins && ((a->shape.bin_meas >> m) & 1))
+		{
+			uint32		ord = sift_shape_bin_ord(&a->shape, m);
+
+			for (int b = 0; b < 5; b++)
+				for (uint32 g = 0; g < d->ngroups; g++)
+				{
+					char	   *rec = sift_dim_rec(&a->shape, d, g);
+					uint64		nn = sift_rec_m(rec, nk)[m].nn;
+					uint64		v;
+
+					if (nn == 0)
+						continue;
+					v = wire_get_var(c);
+					if (v > nn)
+						c->bad = true;
+					if (a->shape.dim_bins)
+						sift_rec_bins(&a->shape, rec, nk)[ord].bin_n[b] = v;
+				}
+		}
+	}
+}
+
+static void
+get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, uint16 flags, bool wire_dim_bins)
 {
 	SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
 	uint64		ng;
@@ -317,6 +384,11 @@ get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool sparse, bool wire_dim_bi
 	}
 	for (uint32 g = 0; g < ng; g++)
 		*sift_rec_cnt(sift_dim_rec(&a->shape, d, g), nk) = wire_get_var(c);
+	if (flags & SIFT_SCUBE_COLUMNS)
+	{
+		get_columns(c, a, d, wire_dim_bins);
+		return;
+	}
 	for (uint32 g = 0; g < ng; g++)
 	{
 		char	   *rec = sift_dim_rec(&a->shape, d, g);
@@ -324,7 +396,7 @@ get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, bool sparse, bool wire_dim_bi
 		SiftScopeGroupExt *ext = a->shape.minmax ? sift_rec_ext(&a->shape, rec, nk) : NULL;
 		SiftScopeGroupBins *bins = a->shape.dim_bins ? sift_rec_bins(&a->shape, rec, nk) : NULL;
 
-		if (sparse)
+		if (flags & SIFT_SCUBE_SPARSE_DIM)
 		{
 			uint64		nn_mask = wire_get_var(c);
 
@@ -471,7 +543,7 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 		c.bad = true;
 	a->shape.dim_bins = wire_dim_bins && want_dim_bins && a->shape.bin_meas != 0;
 	for (uint32 i = 0; i < s.ndims + s.nrollups && !c.bad; i++)
-		get_dim(&c, a, i, (h->flags & SIFT_SCUBE_SPARSE_DIM) != 0, wire_dim_bins);
+		get_dim(&c, a, i, h->flags, wire_dim_bins);
 	if (!c.bad && (h->flags & SIFT_SCUBE_HAS_DSETS))
 	{
 		if (distinct)
@@ -494,19 +566,29 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 	return true;
 }
 
+static bool
+read_header(const char *p, uint32 len, SiftScopeCubeHeader *h)
+{
+	if (len < sizeof(*h))
+		return false;
+	memcpy(h, p, sizeof(*h));
+	if ((h->flags & ~SIFT_SCUBE_KNOWN) || h->nleaf_aggs > SIFT_SCOPE_MEAS_CAP ||
+		h->ndims > SIFT_SCOPE_DIMS_CAP || h->nrollups > SIFT_SCOPE_ROLLUPS_CAP ||
+		!!(h->flags & SIFT_SCUBE_HAS_ROLLUP) != (h->nrollups > 0))
+		return false;
+	if ((h->flags & (SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_COLUMNS)) &&
+		(!(h->flags & SIFT_SCUBE_SPARSE_DIM) || (h->ndims == 0 && h->nrollups == 0)))
+		return false;
+	return (uint64) h->comp_len + sizeof(*h) == len;
+}
+
 bool
 sift_scube_read_needs(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct, bool dim_bins)
 {
 	SiftScopeCubeHeader h;
 	bool		ok;
 
-	if (len < sizeof(h))
-		return false;
-	memcpy(&h, p, sizeof(h));
-	if ((h.flags & ~SIFT_SCUBE_KNOWN) || h.nleaf_aggs > SIFT_SCOPE_MEAS_CAP || h.ndims > SIFT_SCOPE_DIMS_CAP || h.nrollups > SIFT_SCOPE_ROLLUPS_CAP ||
-		!!(h.flags & SIFT_SCUBE_HAS_ROLLUP) != (h.nrollups > 0) ||
-		((h.flags & SIFT_SCUBE_DIM_BINS) && (!(h.flags & SIFT_SCUBE_SPARSE_DIM) || (h.ndims == 0 && h.nrollups == 0))) ||
-		(uint64) h.comp_len + sizeof(h) != len)
+	if (!read_header(p, len, &h))
 		return false;
 	if (!(h.flags & SIFT_SCUBE_LZ4))
 		return h.comp_len == h.raw_len && get_payload(p + sizeof(h), h.raw_len, &h, a, distinct, dim_bins);
@@ -564,14 +646,7 @@ sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask,
 	char	   *raw;
 	bool		ok;
 
-	if (len < sizeof(h))
-		return false;
-	memcpy(&h, p, sizeof(h));
-	if ((h.flags & ~SIFT_SCUBE_KNOWN) || h.nleaf_aggs > SIFT_SCOPE_MEAS_CAP ||
-		h.ndims > SIFT_SCOPE_DIMS_CAP || h.nrollups > SIFT_SCOPE_ROLLUPS_CAP ||
-		!!(h.flags & SIFT_SCUBE_HAS_ROLLUP) != (h.nrollups > 0) ||
-		((h.flags & SIFT_SCUBE_DIM_BINS) && (!(h.flags & SIFT_SCUBE_SPARSE_DIM) || (h.ndims == 0 && h.nrollups == 0))) ||
-		(uint64) h.comp_len + sizeof(h) != len)
+	if (!read_header(p, len, &h))
 		return false;
 	*row_count_out = h.row_count;
 	*nmeas_out = h.nleaf_aggs;

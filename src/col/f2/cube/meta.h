@@ -98,7 +98,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCUBE_SPARSE_DIM		(1U << 4)
 #define SIFT_SCUBE_DIM_BINS			(1U << 5)
 #define SIFT_SCUBE_NULL_LEAVES		(1U << 6)
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES)
+#define SIFT_SCUBE_COLUMNS			(1U << 7)
+#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS)
 #define SIFT_SCUBE_LZ4_MIN			256
 
 /* what sift_scube_sub could not keep exact */
@@ -617,7 +618,7 @@ typedef struct SiftScopeBuildSpec
 	int16		time_leaf;		/* -1: no time leaf, no months and no ring */
 	int16		null_filter_leaf;	/* with SIFT_SMETA_NULL_FILTERED: the leaf whose non-NULL rows the scope leaves out; else unused */
 	uint8		topk;			/* 0: adaptive ring depth */
-	bool		store_l0;		/* each contributing granule stores its cube in the object */
+	bool		store_l0;		/* retain whole and single-key slices even without base preaggregates */
 	bool		row_filter;		/* rows.excluded carries the scope predicate */
 	uint8		ntopk_rings;	/* 0 or 1: the ring of the time leaf; up to SIFT_SCOPE_TOPK_RINGS_CAP with the extra order leaves */
 	int16		extra_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];	/* the order leaf of ring 1..ntopk_rings - 1 */

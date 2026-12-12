@@ -170,6 +170,7 @@ TESTING_REGRESS += col/f2/scope_merge_scale
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_regress
+TESTING_REGRESS += col/f2/scope_sparse_summary
 TESTING_REGRESS += col/f2/scope_spill_directory
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/shrink_preflight

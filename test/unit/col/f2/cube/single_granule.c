@@ -370,7 +370,7 @@ stored_l0(bool partial)
 	SiftScopeGranRef refs[lengthof(pairs)];
 	SiftScopeCubeAcc cube;
 	SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP];
-	const uint32 count = partial ? 5 : 60;
+	const uint32 count = partial ? SIFT_SCOPE_MIN_SLICE_ROWS : 60;
 
 	fill(&w.g[0], 1, 60, 0, count);
 	spec.topk = 3;

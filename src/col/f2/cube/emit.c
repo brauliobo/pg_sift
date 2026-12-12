@@ -139,12 +139,36 @@ sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows)
 	return in_months == rows;
 }
 
+uint32
+sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len)
+{
+	SiftScopeMonthCell *cells = palloc(sizeof(*cells) * months->n);
+	uint32		dir;
+
+	for (uint32 i = 0; i < months->n; i++)
+	{
+		uint32		at = blk->len;
+		uint32		len;
+
+		sift_scube_write(blk, &months->e[i].cube);
+		len = blk->len - at;
+		if (months->n == 1 && len == all_len && memcmp(blk->data + all_off, blk->data + at, len) == 0)
+		{
+			blk->len = at;
+			at = all_off;
+		}
+		cells[i] = (SiftScopeMonthCell) {months->e[i].month_id, at, len};
+	}
+	dir = blk->len;
+	appendBinaryStringInfo(blk, (char *) cells, months->n * sizeof(*cells));
+	pfree(cells);
+	return dir;
+}
+
 /* The level-2 block of a key: its all-time cube, the cubes of its months, their directory */
 void
 sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months)
 {
-	SiftScopeMonthCell *cells = NULL;
-
 	root->all_cube_off = blk->len;
 	sift_scube_write(blk, all);
 	root->all_cube_len = blk->len - root->all_cube_off;
@@ -155,20 +179,7 @@ sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all
 						errhint("Narrow the timestamp range per scope key.")));
 	root->nmonths = (uint16) months->n;
 	if (months->n > 0)
-		cells = palloc(sizeof(*cells) * months->n);
-	for (uint32 i = 0; i < months->n; i++)
-	{
-		uint32		at = blk->len;
-
-		sift_scube_write(blk, &months->e[i].cube);
-		cells[i] = (SiftScopeMonthCell) {months->e[i].month_id, at, blk->len - at};
-	}
-	if (cells != NULL)
-	{
-		root->month_dir_off = blk->len;
-		appendBinaryStringInfo(blk, (char *) cells, months->n * sizeof(*cells));
-		pfree(cells);
-	}
+		root->month_dir_off = sift_scope_write_months(blk, months, root->all_cube_off, root->all_cube_len);
 }
 
 void

@@ -454,7 +454,7 @@ as_lz4(StringInfo out, const StringInfoData *cube)
 	pfree(packed);
 }
 
-static void unknown_flag(SiftScopeCubeHeader *h) { h->flags |= 0x80; }
+static void unknown_flag(SiftScopeCubeHeader *h) { h->flags |= 0x8000; }
 static void lz4_flag(SiftScopeCubeHeader *h) { h->flags ^= SIFT_SCUBE_LZ4; }
 static void huge_raw(SiftScopeCubeHeader *h) { h->raw_len = UINT32_MAX; }
 static void short_raw(SiftScopeCubeHeader *h) { h->raw_len = h->comp_len; }

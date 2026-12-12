@@ -712,6 +712,7 @@ extern uint32 sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint3
 extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide);
 extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst);
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
+extern uint32 sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
 extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
 extern void sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len);

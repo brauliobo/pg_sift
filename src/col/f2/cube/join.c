@@ -833,7 +833,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		rec.root.flags |= SIFT_L2_HAS_MONTHS;
 	join_rings(src, nsrc, nrings, depth, wide, &rec);
 	join_monthmap(src, nsrc, ns, n, months.n, &rec);
-	if (spec->time_leaf >= 0)
+	if (months.n > 1)
 	{
 		rec.l2_years = palloc(sizeof(SiftScopeYearTable));
 		sift_syear_from_months(rec.l2_years, spec->shape, &months);

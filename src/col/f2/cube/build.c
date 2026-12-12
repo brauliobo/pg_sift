@@ -259,14 +259,12 @@ node_append(SiftScopeBuild *b, const NodeRec *n)
 	}
 	b->nodes[b->nnodes++] = *n;
 }
-static bool
-has_time(const SiftScopeBuild *b)
+static bool has_time(const SiftScopeBuild *b)
 {
 	return b->spec.time_leaf >= 0;
 }
 
-static bool
-roll_day_to_month(const SiftScopeBuild *b)
+static bool roll_day_to_month(const SiftScopeBuild *b)
 {
 	return has_time(b) && (sift_sbld_l1_meas_only(b) ||
 						   (b->spec.shape.ndims == 0 && b->spec.shape.nrollups == 0 && b->spec.shape.ndsets == 0));
@@ -303,8 +301,7 @@ sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo bl
 	k->member_total += d->member_count;
 }
 
-static void
-write_l1_node(SiftScopeBuild *b, KeyAcc *k)
+static void write_l1_node(SiftScopeBuild *b, KeyAcc *k)
 {
 	NodeRec		n;
 	StringInfoData blk;
@@ -412,8 +409,7 @@ months_note_days(KeyAcc *k, const SiftScopeDayTable *days, uint32 ordinal)
 		sift_mmap_add(&k->mmap, sift_scope_month_of(sift_scope_day_start(days->e[i].day_id)), ordinal);
 }
 
-static void
-ref_append(KeyAcc *k, uint32 gidx, uint32 slice_id)
+static void ref_append(KeyAcc *k, uint32 gidx, uint32 slice_id)
 {
 	if (k->nrefs == 0)
 		k->first_arrival = k->narrivals;
@@ -430,8 +426,7 @@ months_note(KeyAcc *k, const SiftScopeMonthTable *months, uint32 ordinal)
 		sift_mmap_add(&k->mmap, months->e[i].month_id, ordinal);
 }
 
-static void
-close_ref(SiftScopeBuild *b, KeyAcc *k)
+static void close_ref(SiftScopeBuild *b, KeyAcc *k)
 {
 	if (k->nrefs == SIFT_SCOPE_L1_CAP)
 		sift_sbld_flush_l1(b, k, b->open_live > b->acc_room / 2);
@@ -683,6 +678,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	const SiftScopeDictMap *map = NULL;
 	SiftMemberships mset = {.cx = b->gran_cx, .head = UINT64_MAX};
 	uint32	   *sel;
+	uint32		first_ord = UINT32_MAX;
+	bool		one_key = true;
 	int64		prev = 0;
 	SiftScopeOwners owners = {0};
 	bool		have = false,
@@ -723,7 +720,13 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		while (sift_spm_next(&it, &ord))
 		{
 			if (ord != skip_ord && key_takes(b, ord, gidx))
+			{
 				sift_sbld_member_put(&mset, ord, r, excl);
+				if (first_ord == UINT32_MAX)
+					first_ord = ord;
+				else if (ord != first_ord)
+					one_key = false;
+			}
 		}
 	}
 	if (mset.total == 0)
@@ -798,7 +801,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		}
 		uint32		n = member_rows(&mset, sel);
 
-		stored = b->spec.store_l0 || mset.head >> 32 == ord ||
+		stored = (b->spec.store_l0 && (one_key || n == h->nrows)) ||
+			mset.head >> 32 == ord ||
 			(n != h->nrows && n >= sift_scope_min_slice_rows(h->nrows));
 		independent = stored && sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf);
 		if (independent)

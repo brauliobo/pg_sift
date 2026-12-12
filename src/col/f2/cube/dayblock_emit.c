@@ -130,7 +130,7 @@ sift_emit_years_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, ui
 
 	if (yt == NULL)
 	{
-		if (r->from != NULL)
+		if (r->from != NULL && r->root.nmonths > 1)
 			copy_year_from_meta(r->from, r->from_ord, key_ord, out, base, cells, nc, cap, dir_mcxt);
 		return;
 	}

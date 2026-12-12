@@ -30,7 +30,7 @@ SELECT i % 4096 + 1 member, timestamptz '2020-01-01' + i * interval '30 seconds'
     i % 5 a, i % 7 b, (i % 11)::text c,
     jsonb_build_object('a', i % 11, 'b', i % 10, 'c', i % 9, 'd', i % 8,
                        'e', i % 7, 'f', i % 6, 'g', i % 5, 'h', i % 4) ratings
-FROM generate_series(1, 32768) i;
+FROM generate_series(1, 65536) i;
 VACUUM (FREEZE, ANALYZE) facts, pairs;
 CREATE INDEX facts_col ON facts USING sift_col(member, stamp, deleted_at, kind, product, a, b, c, ratings)
     WITH (key_order = 'stamp, member', paths = 'ratings.* float8', preagg = 'off', track_changes = 'ctid');
@@ -55,10 +55,10 @@ sess_close build || bail "build failed"
 temp=$(( $(temp_bytes) - before ))
 bytes=$(sql wide "SELECT pg_relation_size('facts_scope')")
 base=$(sql wide "SELECT pg_relation_size('facts_col')")
-diag "scope=$bytes base=$base temp=$temp rows=32768 phases=$(cut -d'|' -f1 "$D/progress" | uniq)"
-check "scan reports tuples" grep -Eq '[|][1-9][0-9]*[|]32768$' "$D/progress"
+diag "scope=$bytes base=$base temp=$temp rows=65536 phases=$(cut -d'|' -f1 "$D/progress" | uniq)"
+check "scan reports tuples" grep -Eq '[|][1-9][0-9]*[|]65536$' "$D/progress"
 check "progress identifies summary work after scanning" grep -Eiq 'scope|merg' "$D/progress"
-known_red "wide scope fits the 1.6x base size target" test "$((100 * bytes))" -le "$((160 * base))"
+check "wide scope fits the 1.6x base size target" test "$((100 * bytes))" -le "$((160 * base))"
 check "temporary bytes fit five index copies" test "$temp" -le "$((5 * bytes))"
 sess_open wide serial
 sess_say serial "\set ON_ERROR_STOP on"

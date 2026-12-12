@@ -362,7 +362,7 @@ spill_directory() {
 			print matched+0, opened+0, used+0, m+0, c+0, n+0
 		}' <<<"$trace")
 	check "$what writes, reopens and reads all three handoff files" test "$files" = 3 -a "$reads" = "$consumed"
-	if ((block == 1024 && previous > 0)); then
+	if ((block == 512 && previous > 0)); then
 		check "$what writes at most five times as many blocks for four times the rows" test "$total" -le "$((5 * previous))"
 	fi
 	previous=$total
@@ -375,7 +375,7 @@ spill_directory() {
 previous=0
 granule=$(knob SIFT_SCOPE_SPILL_GRANULE 64 16)
 for n in 64 256 1024; do
-	spill_directory "$granule" "$((n * granule))" 1024
+	spill_directory "$granule" "$((n * granule))" 512
 done
 spill_directory "$granule" "$((256 * granule))" 65536
 
@@ -440,7 +440,7 @@ for phase_name in SIFT_F2_GATE_SCOPE_LOOKUP SIFT_F2_GATE_SCOPE_HANDOFF SIFT_F2_G
 	tap_tx_hold spans held "SELECT pg_advisory_lock($lock)"
 	sess_open spans admit
 	sess_say admit "SET application_name = 'admit_build'; SET maintenance_work_mem = '8MB'; SET max_parallel_maintenance_workers = 2;" \
-		"SET sift.test_limits = 'f2_granule_rows=16,scope_build_mem_min=786432,scope_pool_inline=4096,scope_spill_blk=1024';" \
+		"SET sift.test_limits = 'f2_granule_rows=16,scope_build_mem_min=786432,scope_pool_inline=4096,scope_spill_blk=512';" \
 		"SELECT sift._test_mem_highwater(true) \\g /dev/null"
 	sess_say admit "BEGIN; SET LOCAL sift.test_phase_gate = $gate; SAVEPOINT build; SET sift.test_par_workers = 0;" \
 		"CREATE INDEX facts_derived ON facts USING sift_scope (member, day) WITH (base = 'facts_base', pairs = 'members(member, grp)', dims = 'kind', measures = 'amount');"

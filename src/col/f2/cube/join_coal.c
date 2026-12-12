@@ -86,19 +86,8 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 	d->nmonths = (uint16) months->n;
 	if (d->nmonths > 0)
 	{
-		SiftScopeMonthCell *cells = palloc(sizeof(*cells) * d->nmonths);
-
 		d->flags |= SIFT_L1_HAS_MONTHS;
-		for (uint32 i = 0; i < d->nmonths; i++)
-		{
-			uint32		at = blk->len;
-
-			sift_scube_write(blk, &months->e[i].cube);
-			cells[i] = (SiftScopeMonthCell) {months->e[i].month_id, at, blk->len - at};
-		}
-		d->month_dir_off = blk->len;
-		appendBinaryStringInfo(blk, (char *) cells, d->nmonths * sizeof(*cells));
-		pfree(cells);
+		d->month_dir_off = sift_scope_write_months(blk, months, d->all_cube_off, d->all_cube_len);
 	}
 	if (days != NULL && days->n > 0)
 	{

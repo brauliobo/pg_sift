@@ -671,7 +671,11 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	else
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-	sift_emit_stream_raise_pools(st, sift_sbld_stream_room(b));
+	{
+		const Size	used = sift_mem_used(&b->mem);
+
+		sift_emit_stream_share_room(st, b->budget - Min(used, b->budget));
+	}
 
 	key_cx = sift_mem_allocset_create(b->run_cx, "scope build end key");
 	raw = b->nruns > 0 ? sift_sbld_raw_open(b) : NULL;
@@ -773,7 +777,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		rec.root.all_cube_off = 0;
 		if (has_time)
 		{
-			sift_syear_from_months(&l2_years, b->spec.shape, &k->l2_months);
+			if (k->l2_months.n > 1)
+				sift_syear_from_months(&l2_years, b->spec.shape, &k->l2_months);
 			rec.l2_years = &l2_years;
 			rec.l2_days = &k->l2_days;
 		}
