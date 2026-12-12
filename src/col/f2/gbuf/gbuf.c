@@ -17,6 +17,7 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/slab_view.h"
 #include "core/cachebudget.h"
+#include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
@@ -797,15 +798,7 @@ tid_lower_bound(const SiftF2GranuleBuf *gb, uint64 tid)
 	int			lo = 0,
 				hi = gb->nrows;
 
-	while (lo < hi)
-	{
-		int			mid = lo + (hi - lo) / 2;
-
-		if (gb->tids[mid] < tid)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	SIFT_BISECT(int, m, lo, hi, gb->tids[m] < tid);
 	return lo;
 }
 

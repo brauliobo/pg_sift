@@ -136,7 +136,7 @@ src/agg/win/partsort.c	18
 src/agg/win/rolling.h	8
 src/agg/win/window.c	8
 src/agg/window.c	10
-src/bm25/attr.h	24
+src/bm25/attr.h	11
 src/bm25/bounds.c	9
 src/bm25/dict/fst_nfa.c	54
 src/bm25/facet/f2_facet.c	24
@@ -149,7 +149,6 @@ src/bm25/posting/posting.c	24
 src/bm25/query/match.c	9
 src/bm25/read_test.c	11
 src/bm25/score_fallback.c	8
-src/bm25/segment/segment.c	13
 src/bm25/segment/sql.c	29
 src/bm25/segment/test.c	23
 src/bm25/unique.c	8
@@ -315,7 +314,6 @@ src/col/f2/del/pend.c	9
 src/col/f2/del/slab.c	11
 src/col/f2/derived/bind.c	9
 src/col/f2/enc_test.c	9
-src/col/f2/gbuf/gbuf.c	11
 src/col/f2/gbuf/pin.c	16
 src/col/f2/heap_probe.c	19
 src/col/f2/journal_create.c	8

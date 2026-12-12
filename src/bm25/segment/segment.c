@@ -689,21 +689,7 @@ zone_fails(const SiftAttrTest *t, int64 lo, int64 hi)
 		case SIFT_AT_GE:
 			return empty || hi < t->v;
 		case SIFT_AT_IN:
-			{
-				int			a = 0,
-							z = t->nset;
-
-				while (a < z)
-				{
-					int			mid = a + (z - a) / 2;
-
-					if (t->set[mid] < lo)
-						a = mid + 1;
-					else
-						z = mid;
-				}
-				return empty || a == t->nset || t->set[a] > hi;
-			}
+			return empty || !sift_set_meets_i64(t->set, t->nset, lo, hi);
 		case SIFT_AT_NOTNULL:
 			return empty;
 		default:				/* SIFT_AT_ISNULL: the headers do not say whether a doc is NULL */

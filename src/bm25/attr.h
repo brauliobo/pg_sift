@@ -6,6 +6,8 @@
 
 #include "core/host.h"
 
+#include "core/cmp.h"
+
 enum SiftAttrState
 {
 	SIFT_AV_VALUE = 0,
@@ -61,21 +63,7 @@ sift_attr_test_pass(const SiftAttrTest *t, int state, int64 v)
 		case SIFT_AT_GE:
 			return v >= t->v;
 		case SIFT_AT_IN:
-			{
-				int			lo = 0,
-							hi = t->nset;
-
-				while (lo < hi)
-				{
-					int			mid = lo + (hi - lo) / 2;
-
-					if (t->set[mid] < v)
-						lo = mid + 1;
-					else
-						hi = mid;
-				}
-				return lo < t->nset && t->set[lo] == v;
-			}
+			return sift_set_meets_i64(t->set, t->nset, v, v);
 		default:
 			return true;		/* SIFT_AT_NOTNULL */
 	}
