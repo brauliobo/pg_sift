@@ -131,7 +131,8 @@ check_reader_pair(void)
 	SiftSegReadPlan plan = {0};
 	SiftSegEntry e = {0};
 	Size		lo = 0,
-				hi = reader_budget;
+				hi = reader_budget,
+				saved = reader_budget;
 	int			n = 0;
 
 	sift_seg_read_plan_add(&plan, &e);
@@ -145,12 +146,17 @@ check_reader_pair(void)
 		else
 			lo = mid;
 	}
+	reader_budget = 64 * 1024;
+	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 2, "minimum pair admitted at 64kB: %d, %s", n, pgshim_errmsg);
+	pgshim_reset();
 	reader_budget = lo;
-	SIFT_CHECKF(!pgshim_try(pick_with_budget, &n) && pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-				"pair admitted below its budget: %d", n);
+	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 2, "minimum pair admitted below reader plan budget: %d, %s", n, pgshim_errmsg);
 	pgshim_reset();
 	reader_budget = hi;
 	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 2, "pair at its budget: %d, %s", n, pgshim_errmsg);
+	pgshim_reset();
+	reader_budget = saved;
+	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 8, "full tier admitted with room: %d, %s", n, pgshim_errmsg);
 	pgshim_reset();
 }
 

@@ -128,7 +128,10 @@ EXCEPTION WHEN program_limit_exceeded THEN
 END
 $$;
 SET sift.test_limits = 'bm25_merge_inputs=2';
+SET maintenance_work_mem = '64kB';
 SELECT sift.merge('pair_idx') = 1 AS pair_fits;
+SELECT sift.verify('pair_idx', true) IS NOT NULL AS pair_verified;
+SET maintenance_work_mem = '8MB';
 DROP INDEX pair_idx;
 SELECT pg_temp.policy_test(16, 2) AS pairs, pg_temp.policy_test(16, 2, true) AS forced;
 RESET sift.test_limits;

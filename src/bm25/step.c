@@ -582,11 +582,15 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	if (vacuum && n > 1)
 		n = Min(n, excess + 1);
 
+	/*
+	 * A pair always goes through, so a merge makes progress at any budget and past the rewrite limit: its two readers hold a fixed amount
+	 * whatever the segments. The readers' share and the limit only cap the inputs past the second.
+	 */
 	for (; k < Min(n, MAX_MERGE_FANIN) && sel->seg[k].bytes <= hard - total; k++)
 	{
 		total += sel->seg[k].bytes;
 		sift_seg_read_plan_add(&plan, &sel->seg[k]);
-		if (!sift_seg_read_plan_fits(&plan, budget) || (k >= 2 && total > soft))
+		if (k >= 2 && (!sift_seg_read_plan_fits(&plan, budget) || total > soft))
 			break;
 	}
 	if (!force && !vacuum && n > 1)
@@ -597,7 +601,7 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	}
 	else
 		k = Min(k, (int) inputs.lim_bm25_merge_inputs.value);
-	if (k < Min(n, 2) && (k == inputs.lim_bm25_merge_inputs.value || !sift_seg_read_plan_fits(&plan, budget)))
+	if (k < Min(n, 2) && k == inputs.lim_bm25_merge_inputs.value)
 		ereport(ERROR,
 				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 				 errmsg("insufficient capacity for the minimum BM25 merge inputs"),
