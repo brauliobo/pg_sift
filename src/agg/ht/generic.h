@@ -37,4 +37,24 @@ extern uint32 sift_genkey_code_hash(const SiftGenKey *k, uint32 code);
 extern void sift_genkey_reset(SiftGenKey *k);
 extern void sift_genkey_free(SiftGenKey *k);
 
+/* The slot table of an empty chained key table grown (zeroed, in cx) to hold n <= 65536 keys at half load; the new n */
+static inline uint32
+sift_genkey_presize_tab(MemoryContext cx, uint32 **tab, uint32 *nslots, uint32 n)
+{
+	uint32		slots = *nslots;
+
+	n = Min(n, (uint32) 65536);
+	while (slots < 65536 && (uint64) n * 2 > slots)
+		slots <<= 1;
+	if (slots > *nslots)
+	{
+		uint32	   *ntab = MemoryContextAllocExtended(cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+
+		pfree(*tab);
+		*nslots = slots;
+		*tab = ntab;
+	}
+	return n;
+}
+
 #endif							/* SIFT_AGG_GROUP_HT_GENERIC_H */

@@ -6,6 +6,7 @@
 
 #include "common/hashfn.h"
 
+#include "agg/ht/generic.h"
 #include "agg/ht/rawkey.h"
 
 #define RAW_FIRST_TABLE	64
@@ -47,23 +48,11 @@ sift_rawkeys_new(MemoryContext cx)
 void
 sift_rawkeys_presize(SiftRawKeys *m, uint32 n)
 {
-	uint32		slots = m->slots;
 	uint32		cap;
 
 	if (m->count > 0)
 		return;
-	n = Min(n, (uint32) 65536);
-	while (slots < 65536 && (uint64) n * 2 > slots)
-		slots <<= 1;
-	if (slots > m->slots)
-	{
-		uint32	   *ntab = MemoryContextAllocExtended(m->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-
-		pfree(m->tab);
-		m->slots = slots;
-		m->tab = ntab;
-	}
-	cap = Min(n, (uint32) 65536);
+	cap = sift_genkey_presize_tab(m->cx, &m->tab, &m->slots, n);
 	if (m->ent == NULL && cap > RAW_FIRST_TABLE)
 	{
 		m->cap = cap;

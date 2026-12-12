@@ -85,23 +85,11 @@ sift_genkey_new(MemoryContext cx, Oid typid, Oid collid)
 void
 sift_genkey_presize(SiftGenKey *k, uint32 n)
 {
-	uint32		slots = k->slots;
 	uint32		cap;
 
 	if (k->count > 0)
 		return;
-	n = Min(n, (uint32) 65536);
-	while (slots < 65536 && (uint64) n * 2 > slots)
-		slots <<= 1;
-	if (slots > k->slots)
-	{
-		uint32	   *ntab = MemoryContextAllocExtended(k->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-
-		pfree(k->tab);
-		k->slots = slots;
-		k->tab = ntab;
-	}
-	cap = Min(n, (uint32) 65536);
+	cap = sift_genkey_presize_tab(k->cx, &k->tab, &k->slots, n);
 	if (k->vals == NULL && cap > GEN_FIRST_TABLE)
 	{
 		k->cap = cap;
