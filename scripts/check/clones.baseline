@@ -382,7 +382,7 @@ src/core/tidbridge.c	11
 src/table/am.c	8
 src/table/f1/am.c	12
 src/table/f1/load/refusal.c	16
-src/table/f1/scan.c	27
+src/table/f1/scan.c	18
 src/table/f1/seg.c	11
 src/table/f1/slot.c	9
 src/table/f2/am.c	11

@@ -52,6 +52,38 @@ par_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransactionId p
 		par_images = NIL;
 }
 
+static SiftTblSeg *
+segment_map(SiftTblSeg *map, const SiftTblScanSeg *seg)
+{
+	if (map->gen != seg->gen)
+	{
+		map->gen = seg->gen;
+		map->hdr = seg->hdr;
+		map->vbase = seg->vbase;
+		map->vcap = seg->vcap;
+		map->npages = 0;
+	}
+	return map;
+}
+
+static uint32
+snapshot_segments(Relation rel, const SiftTblRel *st, SiftTblScanSeg *segs, SiftTblSeg *map)
+{
+	uint32		pages = 0;
+
+	/* Leave the first page table ready for a forward scan. */
+	for (int i = st->nwbuf - 1; i >= 0; i--)
+	{
+		const SiftTblSeg *w = &st->wbuf[i];
+
+		segs[i] = (SiftTblScanSeg) {.gen = w->gen,.hdr = w->hdr,.vbase = w->vbase,.vcap = w->vcap};
+		sift_tbl_seg_load(rel, segment_map(map, &segs[i]));
+		segs[i].npages = map->npages;
+		pages += map->npages;
+	}
+	return pages;
+}
+
 static ParImage *
 par_image_build(Relation rel)
 {
@@ -59,11 +91,10 @@ par_image_build(Relation rel)
 	ParImage   *im;
 	MemoryContext old;
 	Size		dir_len;
-	SiftTblParSeg *seg;
+	SiftTblScanSeg *seg;
+	SiftTblSeg	map = {0};
 
 	sift_tbl_refresh(rel, st);
-	for (int i = 0; i < st->nwbuf; i++)
-		sift_tbl_seg_load(rel, &st->wbuf[i]);
 	sift_xact_touch();
 	if (!par_hooked)
 	{
@@ -75,20 +106,14 @@ par_image_build(Relation rel)
 	dir_len = sift_dir_bytes(st->dir);
 	im = palloc0(sizeof(ParImage));
 	im->relid = RelationGetRelid(rel);
-	im->len = SIFT_TBL_PAR_SEGS_AT(dir_len) + st->nwbuf * sizeof(SiftTblParSeg);
+	im->len = SIFT_TBL_PAR_SEGS_AT(dir_len) + st->nwbuf * sizeof(SiftTblScanSeg);
 	im->par = palloc0(im->len);
 	MemoryContextSwitchTo(old);
 	im->par->nsegs = st->nwbuf;
 	im->par->dir_len = dir_len;
 	memcpy(im->par->data, st->dir, dir_len);
-	seg = (SiftTblParSeg *) ((char *) im->par + SIFT_TBL_PAR_SEGS_AT(dir_len));
-	for (int i = 0; i < st->nwbuf; i++)
-	{
-		const SiftTblSeg *w = &st->wbuf[i];
-
-		seg[i] = (SiftTblParSeg) {.gen = w->gen,.hdr = w->hdr,.vbase = w->vbase,.vcap = w->vcap,.npages = w->npages};
-		im->par->nwbuf += w->npages;
-	}
+	seg = (SiftTblScanSeg *) ((char *) im->par + SIFT_TBL_PAR_SEGS_AT(dir_len));
+	im->par->nwbuf = snapshot_segments(rel, st, seg, &map);
 	im->par->nunits = im->par->nwbuf + SIFT_TBL_NEXT_VBLOCK(&st->dir->meta) / SIFT_SB_PAGES + 1;
 	return im;
 }
@@ -108,25 +133,26 @@ Size
 sift_tbl_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan)
 {
 	SiftTblParallel *par = (SiftTblParallel *) pscan;
-	ParImage   *im = NULL;
-	ListCell   *lc;
+	Size		len = 0;
 
-	foreach(lc, par_images)
-		if (((ParImage *) lfirst(lc))->relid == RelationGetRelid(rel))
+	foreach_ptr(ParImage, im, par_images)
+		if (im->relid == RelationGetRelid(rel))
 		{
-			im = lfirst(lc);
-			par_images = foreach_delete_current(par_images, lc);
+			len = im->len;
+			memcpy(par, im->par, len);
+			par_images = foreach_delete_current(par_images, im);
+			pfree(im->par);
+			pfree(im);
 			break;
 		}
-	SIFT_INVARIANT(im != NULL, "sift_table: a parallel scan is initialized without the image its size was taken from");
-	memcpy(par, im->par, im->len);
+	SIFT_INVARIANT(len > 0, "sift_table: a parallel scan is initialized without the image its size was taken from");
 	sift_set_phs_rel(pscan, rel);
 	par->base.phs_syncscan = false;
 	par->base.phs_snapshot_any = false;
 	par->base.phs_snapshot_off = 0;
 	pg_atomic_init_u64(&par->next, 0);
 	SIFT_COL_OPEN_GATE();
-	return im->len;
+	return len;
 }
 
 void
@@ -139,6 +165,8 @@ sift_tbl_parallelscan_reinitialize(Relation rel, ParallelTableScanDesc pscan)
 static void
 scan_rewind(SiftTblScan *s)
 {
+	s->cursor.index = 0;
+	s->cursor.first = 0;
 	s->dpos = 0;
 	s->nrows = s->ri = 0;
 	s->cur = NULL;
@@ -156,33 +184,21 @@ scan_open_state(Relation rel, SiftTblScan *s)
 	{
 		s->dir = sift_tbl_par_dir(s->par);
 		sift_tomb_sync_at(rel, &st->tomb, s->dir);
+		s->seg = sift_tbl_par_seg(s->par);
+		s->nseg = s->par->nsegs;
+		s->ndpages = s->par->nwbuf;
 	}
 	else
 	{
+		SiftTblScanSeg *seg = palloc_array(SiftTblScanSeg, st->nwbuf);
+
 		sift_tomb_sync(rel, &st->tomb);
 		s->dir = sift_dir_copy(st->dir);
+		s->ndpages = snapshot_segments(rel, st, seg, &s->map);
+		s->seg = seg;
+		s->nseg = st->nwbuf;
 	}
-	s->nseg = s->par ? s->par->nsegs : st->nwbuf;
-	s->seg = s->nseg ? palloc0(s->nseg * sizeof(SiftTblSeg)) : NULL;
-	for (int i = 0; i < s->nseg; i++)
-	{
-		if (s->par)
-		{
-			/* the leader's list, not the directory as it is now: every participant reads the same units */
-			s->seg[i].gen = sift_tbl_par_seg(s->par)[i].gen;
-			s->seg[i].hdr = sift_tbl_par_seg(s->par)[i].hdr;
-			s->seg[i].vbase = sift_tbl_par_seg(s->par)[i].vbase;
-			s->seg[i].vcap = sift_tbl_par_seg(s->par)[i].vcap;
-		}
-		else
-			s->seg[i] = st->wbuf[i];
-		sift_tbl_seg_load(rel, &s->seg[i]);
-		if (s->par)
-			s->seg[i].npages = Min(s->seg[i].npages, sift_tbl_par_seg(s->par)[i].npages);
-	}
-	s->ndpages = 0;
-	for (int i = 0; i < s->nseg; i++)
-		s->ndpages += s->seg[i].npages;
+	s->cursor = (SiftTblCursor) {0};
 	scan_rewind(s);
 }
 
@@ -190,10 +206,14 @@ scan_open_state(Relation rel, SiftTblScan *s)
 static void
 scan_close_state(SiftTblScan *s)
 {
-	if (s->seg)
-		pfree(s->seg);
+	elog(DEBUG1, "sift_table buffer walk pages=" UINT64_FORMAT " comparisons=" UINT64_FORMAT " transitions=" UINT64_FORMAT
+		 " reversals=" UINT64_FORMAT " map=%zu", s->cursor.requests, s->cursor.comparisons, s->cursor.transitions,
+		 s->cursor.reversals, sizeof(s->map) + s->nseg * sizeof(*s->seg));
 	if (!s->par)
+	{
+		pfree((SiftTblScanSeg *) s->seg);
 		pfree((SiftDirSnapshot *) s->dir);
+	}
 	if (s->g)
 		sift_tbl_gscan_end(s->g);
 	s->seg = NULL;
@@ -292,29 +312,41 @@ scan_groups(Relation rel, SiftTblScan *s, uint32 lo, uint32 hi)
 	return true;
 }
 
-/* The segment of the write buffer page number lin (of all the pages in the segments' order) and its page index there */
-static SiftTblSeg *
-wbuf_page(SiftTblScan *s, uint32 lin, uint32 *idx)
+/* Bitmap and sample scans address the same snapshot by virtual block. */
+bool
+scan_load_vblock(SiftTblScan *s, BlockNumber vblock, uint64 *gen)
 {
-	SiftTblSeg *seg = s->seg;
+	int			lo = 0,
+				hi = s->nseg;
 
-	while (lin >= seg->npages)
-		lin -= (seg++)->npages;
-	*idx = lin;
-	return seg;
+	while (lo < hi)
+	{
+		int			mid = (lo + hi) / 2;
+		const SiftTblScanSeg *seg = &s->seg[mid];
+		bool		held;
+
+		if (vblock < seg->vbase)
+			hi = mid;
+		else if (vblock >= seg->vbase + seg->vcap)
+			lo = mid + 1;
+		else
+			return sift_tbl_load_vblock_in(s->base.rs_rd, segment_map(&s->map, seg), 1, vblock, s->copy, gen, &held);
+	}
+	return false;
 }
 
-/* Reads page idx of seg into the copy; false when there is nothing to scan in it (outside the TID range, or bytes of an overflowing row) */
 static bool
-load_page(Relation rel, SiftTblScan *s, SiftTblSeg *seg, uint32 idx)
+load_page(SiftTblScan *s, const SiftTblScanSeg *seg, uint32 idx)
 {
+	Relation	rel = s->base.rs_rd;
 	Buffer		buf;
 	Page		page;
 
 	if (s->range && (seg->vbase + idx < ItemPointerGetBlockNumberNoCheck(&s->mintid) ||
 					 seg->vbase + idx > ItemPointerGetBlockNumberNoCheck(&s->maxtid)))
 		return false;
-	buf = ReadBuffer(rel, seg->page[idx]);
+	s->cursor.requests++;
+	buf = ReadBuffer(rel, sift_tbl_wbuf_page(rel, segment_map(&s->map, seg), idx));
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	sift_store_check_page(rel, buf, SIFT_PT_WBUFDATA, seg->gen);
 	page = BufferGetPage(buf);
@@ -332,20 +364,43 @@ load_page(Relation rel, SiftTblScan *s, SiftTblSeg *seg, uint32 idx)
 	return true;
 }
 
+/* The snapshot fixes each ordinal range even if the open buffer acquires pages later. */
+bool
+scan_load_ordinal(SiftTblScan *s, uint32 ordinal)
+{
+	SiftTblCursor *c = &s->cursor;
+	const SiftTblScanSeg *seg;
+	uint32		idx;
+
+	c->comparisons += 2;
+	while (ordinal < c->first)
+	{
+		c->first -= s->seg[--c->index].npages;
+		c->transitions++;
+		c->comparisons++;
+	}
+	while (ordinal >= c->first + s->seg[c->index].npages)
+	{
+		c->first += s->seg[c->index++].npages;
+		c->transitions++;
+		c->comparisons++;
+	}
+	seg = &s->seg[c->index];
+	idx = ordinal - c->first;
+	return load_page(s, seg, idx);
+}
+
 /* The next unit of work: a write buffer page with rows (into s->copy) or the column groups */
 static ScanUnit
 scan_next_unit(Relation rel, SiftTblScan *s)
 {
 	for (;;)
 	{
-		SiftTblSeg *seg;
-		uint32		idx;
+		uint32		ordinal;
 
 		if (s->par)
 		{
-			uint64		u = pg_atomic_fetch_add_u64(&s->par->next, 1),
-						base = 0;
-			int			i;
+			uint64		u = pg_atomic_fetch_add_u64(&s->par->next, 1);
 
 			if (u >= s->par->nunits)
 				return UNIT_NONE;
@@ -355,10 +410,7 @@ scan_next_unit(Relation rel, SiftTblScan *s)
 					return UNIT_GROUPS;
 				continue;
 			}
-			for (i = 0; i < s->nseg && u >= base + sift_tbl_par_seg(s->par)[i].npages; i++)
-				base += sift_tbl_par_seg(s->par)[i].npages;
-			seg = &s->seg[i];
-			idx = u - base;
+			ordinal = u;
 		}
 		else
 		{
@@ -369,28 +421,23 @@ scan_next_unit(Relation rel, SiftTblScan *s)
 				s->groups_done = true;
 				return scan_groups(rel, s, 0, PG_UINT32_MAX) ? UNIT_GROUPS : UNIT_NONE;
 			}
-			seg = wbuf_page(s, s->dpos++, &idx);
+			ordinal = s->dpos++;
 		}
-		if (load_page(rel, s, seg, idx))
+		if (scan_load_ordinal(s, ordinal))
 			return UNIT_WBUF_PAGE;
 	}
 }
 
 /* The write buffer page before the one in the copy, backward; UNIT_NONE before the first */
 static ScanUnit
-scan_prev_unit(Relation rel, SiftTblScan *s)
+scan_prev_unit(SiftTblScan *s)
 {
 	while (s->dpos > 1)
-	{
-		uint32		idx;
-		SiftTblSeg *seg = wbuf_page(s, --s->dpos - 1, &idx);
-
-		if (load_page(rel, s, seg, idx))
+		if (scan_load_ordinal(s, --s->dpos - 1))
 		{
 			s->ri = s->nrows + 1;
 			return UNIT_WBUF_PAGE;
 		}
-	}
 	return UNIT_NONE;
 }
 
@@ -447,7 +494,7 @@ scan_next_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv)
 
 /* Backward from the row last returned: the same versions in the opposite order (the column groups from their last row, then the write buffer pages) */
 static bool
-scan_prev_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv)
+scan_prev_version(SiftTblScan *s, SiftTblRowVer *rv)
 {
 	for (;;)
 	{
@@ -473,7 +520,7 @@ scan_prev_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv)
 			sift_tbl_rowver(rv, &tid, s->rec);
 			return true;
 		}
-		else if (scan_prev_unit(rel, s) == UNIT_NONE)
+		else if (scan_prev_unit(s) == UNIT_NONE)
 			return false;
 	}
 }
@@ -482,6 +529,8 @@ scan_prev_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv)
 static void
 scan_seek_end(Relation rel, SiftTblScan *s)
 {
+	s->cursor.index = s->nseg;
+	s->cursor.first = s->ndpages;
 	s->dpos = s->ndpages + 1;
 	s->groups_done = true;
 	if ((s->in_groups = scan_groups(rel, s, 0, PG_UINT32_MAX)))
@@ -523,7 +572,7 @@ scan_next_slot(Relation rel, SiftTblScan *s, TupleTableSlot *slot, bool forward)
 {
 	SiftTblRowVer rv;
 
-	while (forward ? scan_next_version(rel, s, &rv) : scan_prev_version(rel, s, &rv))
+	while (forward ? scan_next_version(rel, s, &rv) : scan_prev_version(s, &rv))
 		if ((s->in_groups && sift_tbl_gscan_plain(s->g)) || sift_tbl_visible(rel, s->st, s->base.rs_snapshot, &rv))
 		{
 			scan_store(rel, s, &rv, slot);
@@ -563,6 +612,9 @@ getnextslot(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot)
 	bool		forward = ScanDirectionIsForward(direction);
 
 	s->desc = slot->tts_tupleDescriptor;
+	if (!s->fresh && s->cursor.forward != forward)
+		s->cursor.reversals++;
+	s->cursor.forward = forward;
 	if (!forward && s->fresh)
 		scan_seek_end(scan->rs_rd, s);
 	s->fresh = false;

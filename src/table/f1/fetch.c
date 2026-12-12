@@ -646,14 +646,13 @@ static void
 page_rows(Relation rel, SiftTblScan *s, BlockNumber vblock, const OffsetNumber *offsets, int n, bool chain)
 {
 	uint64		gen;
-	bool		held;
 	int			cnt = n < 0 ? SIFT_TBL_MAX_OFF : n;
 	uint64		emitted[SIFT_OFFMASK_WORDS] = {0};
 
 	s->nbrows = s->bri = 0;
 	s->nlrows = s->lri = s->nltids = s->lti = 0;
 	/* the write buffers the scan began with, like its column groups (s->dir): a UPDATE reads the directory again at every row */
-	if (!sift_tbl_load_vblock_in(rel, s->seg, s->nseg, vblock, s->copy, &gen, &held))
+	if (!scan_load_vblock(s, vblock, &gen))
 	{
 		bitmap_group_page(rel, s, vblock, offsets, n, chain);
 		return;

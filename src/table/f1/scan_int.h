@@ -6,14 +6,31 @@
 
 #include "table/f1/table.h"
 
-typedef struct SiftTblParSeg
+typedef struct SiftTblScanSeg
 {
 	uint64		gen;
-	BlockNumber hdr;
 	uint64		vbase;
-	uint32		vcap;
-	uint32		npages;
-} SiftTblParSeg;
+	BlockNumber hdr;
+	uint16		vcap;
+	uint16		npages;
+} SiftTblScanSeg;
+
+StaticAssertDecl(SIFT_TBL_MAX_WBUF_PAGES <= PG_UINT16_MAX, "snapshot page counts fit");
+StaticAssertDecl(SIFT_DIR_POLICY_MAX * sizeof(SiftTblScanSeg) + sizeof(SiftTblSeg) <= 32 * 1024,
+				 "write buffer snapshot and current page map fit the scan window");
+
+typedef struct SiftTblCursor
+{
+	int			index;
+	uint32		first;
+	bool		forward;
+	uint64		requests;
+	uint64		comparisons;
+	uint64		transitions;
+	uint64		reversals;
+} SiftTblCursor;
+
+StaticAssertDecl(sizeof(SiftTblCursor) <= 128, "write buffer cursor fits");
 
 /* What the leader shares: the header, then the directory it read (dir_len bytes), then nsegs write buffer segments */
 typedef struct SiftTblParallel
@@ -35,10 +52,10 @@ sift_tbl_par_dir(const SiftTblParallel *par)
 	return (const SiftDirSnapshot *) par->data;
 }
 
-static inline const SiftTblParSeg *
+static inline const SiftTblScanSeg *
 sift_tbl_par_seg(const SiftTblParallel *par)
 {
-	return (const SiftTblParSeg *) ((const char *) par + SIFT_TBL_PAR_SEGS_AT(par->dir_len));
+	return (const SiftTblScanSeg *) ((const char *) par + SIFT_TBL_PAR_SEGS_AT(par->dir_len));
 }
 
 typedef struct SiftTblScan
@@ -52,11 +69,13 @@ typedef struct SiftTblScan
 	TupleDesc	desc;			/* of the rows returned: the slot's, which is the old one while ALTER TABLE rewrites */
 	bool		snap_registered;
 	int			nseg;
-	SiftTblSeg *seg;			/* private copy of the write buffers (page tables complete) */
+	const SiftTblScanSeg *seg;	/* page counts fixed when the scan opened */
+	SiftTblCursor cursor;
+	SiftTblSeg	map;			/* one segment's page table, loaded on demand */
 	uint32		dpos;			/* write buffer pages passed, in the segments' order: the page in the copy is number dpos - 1 */
 	uint32		ndpages;
 	bool		fresh;			/* at the start or at the end: a forward scan goes on from the first row, a backward one from the last */
-	SiftTblSeg *cur;			/* segment of the page copy */
+	const SiftTblScanSeg *cur;	/* segment of the page copy */
 	BlockNumber curv;			/* vblock of the page copy */
 	Page		copy;
 	uint32		nrows;
@@ -89,7 +108,6 @@ typedef struct SiftTblScan
 	uint64		an_next;		/* visits so far */
 	uint64		an_p;			/* physical blocks of the table */
 	uint64		an_m;			/* visits the sampler will make at most */
-	uint64		an_wbuf;		/* write buffer pages */
 	uint64	   *an_ranges;		/* [an_nranges][2] vblocks [from, to) of the groups */
 	int			an_nranges;
 	uint64		an_v;			/* vblocks of the groups */
@@ -105,6 +123,8 @@ typedef struct SiftTblScan
 	double		aweight;
 } SiftTblScan;
 
+extern bool scan_load_ordinal(SiftTblScan *s, uint32 ordinal);
+extern bool scan_load_vblock(SiftTblScan *s, BlockNumber vblock, uint64 *gen);
 extern bool scan_next_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv);
 extern void scan_store(Relation rel, SiftTblScan *s, SiftTblRowVer *rv, TupleTableSlot *slot);
 

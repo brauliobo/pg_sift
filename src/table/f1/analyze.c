@@ -46,8 +46,6 @@ analyze_start(SiftTblScan *s)
 	s->an_started = true;
 	s->an_p = RelationGetNumberOfBlocks(rel);
 	s->an_m = Min(s->an_p, 300 * (uint64) default_statistics_target);
-	for (int i = 0; i < s->nseg; i++)
-		s->an_wbuf += s->seg[i].npages;
 	/* the vblocks of the groups: [0, next) without the ranges of the write buffers, which the directory lists in ascending order */
 	s->an_ranges = palloc((s->nseg + 1) * 2 * sizeof(uint64));
 	for (int i = 0; i <= s->nseg; i++)
@@ -89,7 +87,7 @@ analyze_group_vblock(const SiftTblScan *s, uint64 n)
 static void
 analyze_group_block(SiftTblScan *s, uint64 c)
 {
-	uint64		g = Max(s->an_p - s->an_wbuf, 1),
+	uint64		g = Max(s->an_p - s->ndpages, 1),
 				from = c * s->an_v / g,
 				to = (c + 1) * s->an_v / g;
 
@@ -133,10 +131,7 @@ sift_tbl_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream)
 {
 	SiftTblScan *s = (SiftTblScan *) scan;
 	Buffer		buf = read_stream_next_buffer(stream, NULL);
-	uint64		b,
-				base = 0;
-	int			i;
-	SiftTblSeg *seg;
+	uint64		b;
 
 	if (!BufferIsValid(buf))
 		return false;
@@ -148,25 +143,10 @@ sift_tbl_scan_analyze_next_block(TableScanDesc scan, ReadStream *stream)
 	s->an_cur = s->an_end = 0;
 	s->aweight = 1;
 	b = s->an_next++ * s->an_p / s->an_m;
-	if (b >= s->an_wbuf)
-	{
-		analyze_group_block(s, b - s->an_wbuf);
-		return true;
-	}
-	for (i = 0; b >= base + s->seg[i].npages; i++)
-		base += s->seg[i].npages;
-	seg = &s->seg[i];
-	buf = ReadBuffer(scan->rs_rd, seg->page[b - base]);
-	LockBuffer(buf, BUFFER_LOCK_SHARE);
-	sift_store_check_page(scan->rs_rd, buf, SIFT_PT_WBUFDATA, seg->gen);
-	if (!(TBL_PAGE(BufferGetPage(buf))->flags & SIFT_TBL_PAGE_OVFDATA))
-	{
-		memcpy(s->copy, BufferGetPage(buf), BLCKSZ);
-		s->cur = seg;
-		s->curv = seg->vbase + (b - base);
-		s->nrows = TBL_PAGE(s->copy)->nrows;
-	}
-	UnlockReleaseBuffer(buf);
+	if (b < s->ndpages)
+		(void) scan_load_ordinal(s, b);
+	else
+		analyze_group_block(s, b - s->ndpages);
 	return true;
 }
 
