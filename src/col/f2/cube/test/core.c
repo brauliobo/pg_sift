@@ -598,7 +598,7 @@ scenario_lookup(TCheck *t)
 	{
 		const SiftScopeL2Root *r = sift_scope_root_at(&m, i - 1, &(SiftScopeL2Root) {0});
 		SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP], truth[SIFT_SCOPE_TOPK_CAP];
-		const uint32 expected = tw_truth_newest(&w, tpm, r->scope_key, SIFT_SCOPE_TOPK_CAP, truth);
+		const uint32 expected = tw_truth_ring(&w, tpm, r->scope_key, 0, SIFT_SCOPE_TOPK_CAP, truth);
 		const uint32 found = sift_scope_topk_get(&m, r, ring);
 
 		TCHK(t, found == expected, "key block ring count");
@@ -668,7 +668,7 @@ scenario_topk(TCheck *t)
 			{
 				SiftScopeNewest ring[SIFT_SCOPE_TOPK_CAP];
 				uint32		nr = sift_scope_topk_get(&m, r, ring),
-							nt = tw_truth_newest(&w, tpm, key, 64, truth);
+							nt = tw_truth_ring(&w, tpm, key, 0, 64, truth);
 
 				TCHK(t, nr == nt, "key %lld: ring of %u, truth %u", (long long) key, nr, nt);
 				for (uint32 i = 0; i < Min(nr, nt); i++)
@@ -678,7 +678,7 @@ scenario_topk(TCheck *t)
 			for (int c = 0; c < 3; c++)
 			{
 				uint32		from_ring,
-							nt = tw_truth_newest(&w, tpm, key, counts[c], truth),
+							nt = tw_truth_ring(&w, tpm, key, 0, counts[c], truth),
 							ng = sift_scope_latest(&m, r, counts[c], false, &e, got, &from_ring);
 
 				TCHK(t, ng == nt, "round %d key %lld latest %u: %u rows, truth %u", round, (long long) key, counts[c], ng, nt);
@@ -714,7 +714,7 @@ scenario_topk(TCheck *t)
 		for (uint32 i = 0; i < nrefs; i++)
 			total += w.g[refs[i].global_granule_idx].nstr;
 		w.strides_scanned = 0;
-		nt = tw_truth_newest(&w, tpm, key, 8, truth);
+		nt = tw_truth_ring(&w, tpm, key, 0, 8, truth);
 		ng = sift_scope_latest(&m, r, 8, true, &e, got, &from_ring);
 		TCHK(t, ng == nt && from_ring == 0, "filtered latest 8 of key %lld: %u rows, truth %u", (long long) key, ng, nt);
 		for (uint32 i = 0; i < Min(ng, nt); i++)

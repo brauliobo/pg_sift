@@ -34,12 +34,6 @@ typedef struct RingAcc
 	int64		slots;
 } RingAcc;
 
-static uint32
-truth_ring(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 ring, uint32 n, SiftScopeNewest *out)
-{
-	return ring == 0 ? tw_truth_newest(w, pm, key, n, out) : tw_truth_ring(w, pm, key, ring, n, out);
-}
-
 static void
 rings_check(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, const char *label, bool exact_slots, RingAcc *a)
 {
@@ -64,7 +58,7 @@ rings_check(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, 
 						nt;
 
 			w->filter = false;
-			nt = truth_ring(w, pm, key, ring, SIFT_SCOPE_TOPK_CAP, truth);
+			nt = tw_truth_ring(w, pm, key, ring, SIFT_SCOPE_TOPK_CAP, truth);
 			if (exact_slots)
 			{
 				TCHK(t, nr <= nt && memcmp(slot, truth, sizeof(*slot) * nr) == 0, "%s: key %lld ring %u: %u entries, truth %u", label, (long long) key, ring, nr, nt);
@@ -90,7 +84,7 @@ rings_check(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, 
 					bool		tie;
 
 					w->filter = filtered;
-					nt1 = truth_ring(w, pm, key, ring, n + 1, truth);
+					nt1 = tw_truth_ring(w, pm, key, ring, n + 1, truth);
 					w->ring_scans = 0;
 					ng = sift_scope_latest_ring(m, r, ring, n, filtered, &e, got, &from_ring, &tie);
 					TCHK(t, ng == Min(nt1, n) && memcmp(got, truth, sizeof(*got) * ng) == 0, "%s: key %lld ring %u latest %u (filtered %d): %u rows, truth %u", label, (long long) key, ring, n, filtered, ng, Min(nt1, n));
@@ -122,7 +116,7 @@ rings_check(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, 
 					if (tie)
 					{
 						SiftScopeNewest *all = palloc(sizeof(*all) * 60000);
-						uint32		nall = truth_ring(w, pm, key, ring, 60000, all),
+						uint32		nall = tw_truth_ring(w, pm, key, ring, 60000, all),
 									want = 0,
 									nties = sift_scope_ring_ties(m, r, ring, got[ng - 1].time, &e, &ties);
 
@@ -566,7 +560,7 @@ rings_zipf(TCheck *t, int64 *saving, ZipfBytes *z)
 		for (uint32 ring = 0; ring < m.ntopk_rings; ring++)
 		{
 			uint32		nr = sift_scope_topk_get_ring(&m, r, ring, slot),
-						nt = truth_ring(&w, tpm, r->scope_key, ring, SIFT_SCOPE_TOPK_CAP, truth);
+						nt = tw_truth_ring(&w, tpm, r->scope_key, ring, SIFT_SCOPE_TOPK_CAP, truth);
 
 			TCHK(t, nr <= nt && memcmp(slot, truth, sizeof(*slot) * nr) == 0 && (nr == nt || sift_scope_ring_partial(r, ring)),
 				 "zipf: key %lld ring %u: %u entries, truth %u", (long long) r->scope_key, ring, nr, nt);

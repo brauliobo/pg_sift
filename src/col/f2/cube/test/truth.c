@@ -52,43 +52,6 @@ tw_truth_cube(const TWorld *w, SiftScopePairMap *pm, const int64 *key, int32 mon
 }
 
 uint32
-tw_truth_newest(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 n, SiftScopeNewest *out)
-{
-	uint32		cap = 1024,
-				cnt = 0;
-	SiftScopeNewest *c = palloc(sizeof(*c) * cap);
-
-	for (uint32 gi = 0; gi < w->ngran; gi++)
-	{
-		const TGran *g = &w->g[gi];
-
-		if (g->retired)
-			continue;
-		for (uint32 i = 0; i < g->n; i++)
-		{
-			uint64		lo,
-						hi;
-			bool		owned = false;
-
-			if (g->tnull[i] || g->dead[i] || g->mnull[i] || !TW_FILTER(w, g, i) || !TW_IN_SCOPE(w, g, i) || !sift_spm_find(pm, g->member[i], &lo, &hi))
-				continue;
-			for (uint64 q = lo; q < hi; q++)
-				owned |= pm->scope_keys[pm->key_ordinals[q]] == key;
-			if (!owned)
-				continue;
-			if (cnt == cap)
-				c = repalloc(c, sizeof(*c) * (cap *= 2));
-			c[cnt++] = (SiftScopeNewest) {g->time[i], gi, i};
-		}
-	}
-	qsort(c, cnt, sizeof(*c), tw_newest_desc_cmp);
-	cnt = Min(cnt, n);
-	memcpy(out, c, sizeof(*c) * cnt);
-	pfree(c);
-	return cnt;
-}
-
-uint32
 tw_truth_ring(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 ring, uint32 n, SiftScopeNewest *out)
 {
 	uint32		cap = 1024,
@@ -107,7 +70,7 @@ tw_truth_ring(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 ring, uin
 						hi;
 			bool		owned = false;
 
-			if (g->xnull[ring - 1][i] || g->dead[i] || g->mnull[i] || !TW_FILTER(w, g, i) || !TW_IN_SCOPE(w, g, i) || !sift_spm_find(pm, g->member[i], &lo, &hi))
+			if ((ring == 0 ? g->tnull : g->xnull[ring - 1])[i] || g->dead[i] || g->mnull[i] || !TW_FILTER(w, g, i) || !TW_IN_SCOPE(w, g, i) || !sift_spm_find(pm, g->member[i], &lo, &hi))
 				continue;
 			for (uint64 q = lo; q < hi; q++)
 				owned |= pm->scope_keys[pm->key_ordinals[q]] == key;
@@ -115,7 +78,7 @@ tw_truth_ring(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 ring, uin
 				continue;
 			if (cnt == cap)
 				c = repalloc(c, sizeof(*c) * (cap *= 2));
-			c[cnt++] = (SiftScopeNewest) {g->x[ring - 1][i], gi, i};
+			c[cnt++] = (SiftScopeNewest) {(ring == 0 ? g->time : g->x[ring - 1])[i], gi, i};
 		}
 	}
 	qsort(c, cnt, sizeof(*c), tw_newest_desc_cmp);

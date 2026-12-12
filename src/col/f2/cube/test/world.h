@@ -146,9 +146,7 @@ extern void tw_compact(TWorld *w, TCheck *t, uint32 part, uint32 new_rows, SiftS
 
 /* The cube of the rows of key (all rows when key is NULL) in month, live rows only when live is set; false when it has no row */
 extern bool tw_truth_cube(const TWorld *w, SiftScopePairMap *pm, const int64 *key, int32 month, bool live, SiftScopeCubeAcc *out);
-/* The newest n rows of a key that pass the filter and are live, newest first */
-extern uint32 tw_truth_newest(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 n, SiftScopeNewest *out);
-/* The same for the order leaf of ring 1..3: the rows that hold a value, largest first */
+/* The n rows of a key that pass the filter, are live and hold a value of ring 0 (the time) or of the order leaf of ring 1..3, largest first */
 extern uint32 tw_truth_ring(const TWorld *w, SiftScopePairMap *pm, int64 key, uint32 ring, uint32 n, SiftScopeNewest *out);
 /* Compares every key's all-time and monthly cubes and the key count with the brute force over pm; returns the keys that have rows */
 extern uint32 tw_check_meta(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *pm, const char *label);

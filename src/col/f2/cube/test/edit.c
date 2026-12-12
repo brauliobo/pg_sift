@@ -214,7 +214,7 @@ tw_check_latest(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap *
 						from_ring;
 
 			w->filter = filtered;
-			nt = tw_truth_newest(w, tpm, key, 20, truth);
+			nt = tw_truth_ring(w, tpm, key, 0, 20, truth);
 			if (r == NULL)
 			{
 				TCHK(t, nt == 0, "%s: key %lld has newest rows but no root", label, (long long) key);

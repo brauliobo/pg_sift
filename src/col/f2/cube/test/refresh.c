@@ -331,7 +331,7 @@ check_rings_after(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftScopePairMap
 						from_ring;
 
 			w->filter = filtered;
-			nt = tw_truth_newest(w, pm, key, 100, truth);
+			nt = tw_truth_ring(w, pm, key, 0, 100, truth);
 			ng = sift_scope_latest(m, r, 100, filtered, &e, got, &from_ring);
 			TCHK(t, ng == nt && memcmp(got, truth, sizeof(*got) * ng) == 0, "%s: key %lld latest 100 (filtered %d): %u rows, truth %u", label, (long long) key, filtered, ng, nt);
 			if (!filtered)
