@@ -109,6 +109,27 @@ sift_term_cmp(const char *a, int alen, const char *b, int blen)
 		} \
 	} while (0)
 
+/* The first index of the ascending v[0..n) that is not below x (n: none) */
+static inline uint32_t
+sift_i64_lower_bound(const int64_t *v, uint32_t n, int64_t x)
+{
+	uint32_t	lo = 0,
+				hi = n;
+
+	SIFT_BISECT(uint32_t, m, lo, hi, v[m] < x);
+	return lo;
+}
+
+static inline uint32_t
+sift_u64_lower_bound(const uint64_t *v, uint32_t n, uint64_t x)
+{
+	uint32_t	lo = 0,
+				hi = n;
+
+	SIFT_BISECT(uint32_t, m, lo, hi, v[m] < x);
+	return lo;
+}
+
 /* The first index of [lo, n) at which the ascending keys are not below at: a step or two when the lists run side by side, a bisection of the distance when not */
 static inline uint32_t
 sift_u64_from(const uint64_t *keys, uint32_t lo, uint32_t n, uint64_t at)

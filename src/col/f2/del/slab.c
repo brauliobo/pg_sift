@@ -2,6 +2,7 @@
  * col/f2/del/slab.c - see f2_del_slab.h.
  */
 #include "core/host.h"
+#include "core/cmp.h"
 #include "core/limits.h"
 
 #include "col/f2/del/slab.h"
@@ -9,18 +10,8 @@
 static bool
 has_tid(const uint64 *v, uint32 n, uint64 tid)
 {
-	uint32		lo = 0,
-				hi = n;
+	uint32		lo = sift_u64_lower_bound(v, n, tid);
 
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (v[mid] < tid)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
 	return lo < n && v[lo] == tid;
 }
 

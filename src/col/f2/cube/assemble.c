@@ -155,38 +155,12 @@ bit_set(uint64 *bits, uint32 g)
 	bits[g >> 6] |= UINT64CONST(1) << (g & 63);
 }
 
-static uint32
-i64_lower_bound(const int64 *v, uint32 n, int64 x)
-{
-	uint32		lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (v[mid] < x)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
 static bool
 i64_in_sorted(const int64 *v, uint32 n, int64 x)
 {
-	uint32		pos = i64_lower_bound(v, n, x);
+	uint32		pos = sift_i64_lower_bound(v, n, x);
 
 	return pos < n && v[pos] == x;
-}
-
-static bool
-i64_range_hits(const int64 *v, uint32 n, int64 lo, int64 hi)
-{
-	uint32		pos = i64_lower_bound(v, n, lo);
-
-	return pos < n && v[pos] <= hi;
 }
 
 static void
@@ -387,7 +361,7 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 					*nout = 0;
 					return false;
 				}
-				uint32		at = i64_lower_bound(job->sub->member_ids, job->sub->nmembers, nd->member_lo);
+				uint32		at = sift_i64_lower_bound(job->sub->member_ids, job->sub->nmembers, nd->member_lo);
 
 				for (; at < job->sub->nmembers && job->sub->member_ids[at] <= nd->member_hi; at++)
 					if (sift_scope_node_has_member(old, nd, job->sub->member_ids[at]))
@@ -470,7 +444,7 @@ em_mark_affected_granules(const SiftRefreshJob *job, const SiftScopeGranSource *
 			if (!bit_test(live_bits, g) || bit_test(scan_bits, g))
 				continue;
 			src->head(src->arg, g, &h);
-			if (h.nrows > 0 && (!h.member.has_min_max || i64_range_hits(unmapped, nunmapped, h.member.min, h.member.max)))
+			if (h.nrows > 0 && (!h.member.has_min_max || sift_set_meets_i64(unmapped, nunmapped, h.member.min, h.member.max)))
 				bit_set(scan_bits, g);
 		}
 		pfree(unmapped);

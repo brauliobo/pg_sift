@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs the arrays hold memberships of the edited scope members */
 #include "core/host.h"
+#include "core/cmp.h"
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/l1_meas.h"
@@ -79,23 +80,6 @@ note_pair_changes(const SiftScopeMeta *old, const SiftScopePairMap *pm, int64 me
 		pfree(keys);
 }
 
-static uint32
-first_member(const int64 *members, uint32 n, int64 member)
-{
-	uint32		lo = 0, hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (members[mid] < member)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
 uint32
 sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int64 *members, uint32 nm, SiftScopeDirty **out)
 {
@@ -120,7 +104,7 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 			{
 				const SiftScopeL1Node *nd1 = sift_scope_node_at(old, root->l1_first + v, &(SiftScopeL1Node) {0});
 
-				for (uint32 j = first_member(sorted, nm, nd1->member_lo); j < nm && sorted[j] <= nd1->member_hi; j++)
+				for (uint32 j = sift_i64_lower_bound(sorted, nm, nd1->member_lo); j < nm && sorted[j] <= nd1->member_hi; j++)
 					if (sift_scope_node_has_member(old, nd1, sorted[j]))
 						note(&c, root->scope_key, sorted[j]);
 			}

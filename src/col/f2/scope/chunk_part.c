@@ -10,6 +10,7 @@
 #include "col/compress.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/scope/chunk_tree.h"
+#include "core/cmp.h"
 
 typedef struct SecPlan
 {
@@ -740,23 +741,6 @@ sift_scope_partition_stream(const ScopeKeyLayout *kl, const SiftScopeSecEntry *d
 										  SIFT_SCOPE_CHUNK_MAX_RAW, false, segs);
 }
 
-static uint16
-stream_lower_bound(const uint64 *start, uint16 n, uint64 off)
-{
-	uint16		lo = 0, hi = n;
-
-	while (lo < hi)
-	{
-		uint16		mid = lo + (hi - lo) / 2;
-
-		if (start[mid] < off)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
 uint16
 sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *old, bool hot,
 						   ScopeStreamSeg *segs, uint16 nsegs)
@@ -776,7 +760,7 @@ sift_scope_preserve_stream(const SiftScopeSection *obj, const ScopeChunkReader *
 	{
 		const SiftScopePoolRef *ref = &p->refs[i];
 		const uint64 from = ref->source.off;
-		uint16		k = stream_lower_bound(start, old->hdr.nchunks, Max(from, base) - base);
+		uint16		k = sift_u64_lower_bound(start, old->hdr.nchunks, Max(from, base) - base);
 
 		for (; k < old->hdr.nchunks && base + start[k + 1] <= from + ref->len; k++)
 		{

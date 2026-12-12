@@ -569,24 +569,6 @@ two_lists_cubes(const SiftScopeEntity *e, SiftScopeSpan span, const int64 *a, ui
 	return n;
 }
 
-static uint32
-batch_at(const int64 *all, uint32 n, int64 member)
-{
-	uint32		lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (all[mid] < member)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
 SiftScopePatch
 sift_scope_cube_patch(SiftScopeCubeAcc *acc, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, const int64 *added, uint32 nadded, const int64 *removed, uint32 nremoved)
 {
@@ -600,14 +582,14 @@ sift_scope_cube_patch(SiftScopeCubeAcc *acc, const SiftScopeQueryNeeds *q, const
 	n = two_lists_cubes(e, sift_scope_span_month(q->month), added, nadded, removed, nremoved, &all, &cubes, &has);
 	for (uint32 i = 0; i < nremoved && rc == SIFT_PATCH_OK; i++)
 	{
-		const uint32 at = batch_at(all, n, removed[i]);
+		const uint32 at = sift_i64_lower_bound(all, n, removed[i]);
 
 		if (has[at] && !sift_scope_cube_take_out(acc, &cubes[at], q))
 			rc = SIFT_PATCH_RESCAN;
 	}
 	for (uint32 i = 0; i < nadded && rc == SIFT_PATCH_OK; i++)
-		if (has[batch_at(all, n, added[i])])
-			sift_scube_merge(acc, &cubes[batch_at(all, n, added[i])], NULL);
+		if (has[sift_i64_lower_bound(all, n, added[i])])
+			sift_scube_merge(acc, &cubes[sift_i64_lower_bound(all, n, added[i])], NULL);
 	for (uint32 i = 0; i < n; i++)
 		if (has[i])
 			sift_scube_free(&cubes[i]);

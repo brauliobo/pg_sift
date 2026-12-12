@@ -540,15 +540,7 @@ sift_f2s_has_row(const uint16 *rows, uint32 n, uint32 row)
 	uint32		lo = 0,
 				hi = n;
 
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (rows[mid] < row)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
+	SIFT_BISECT(uint32, m, lo, hi, rows[m] < row);
 	return lo < n && rows[lo] == row;
 }
 

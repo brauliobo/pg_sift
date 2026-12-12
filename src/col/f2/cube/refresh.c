@@ -28,25 +28,6 @@ in_sorted(const uint32 *v, uint32 n, uint32 x)
 	return n > 0 && bsearch(&x, v, n, sizeof(uint32), u32_cmp) != NULL;
 }
 
-/* The first index of v[0..n) that is not less than x */
-static uint32
-lower_bound(const int64 *v, uint32 n, int64 x)
-{
-	uint32		lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (v[mid] < x)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo;
-}
-
 /* The union of two ascending lists, distinct; returns the count */
 static uint32
 union_sorted(const uint32 *a, uint32 na, const uint32 *b, uint32 nb, uint32 *out)
@@ -523,7 +504,7 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 		}
 		else
 		{
-			for (uint32 i = lower_bound(pm->member_ids, pm->nmembers, h.member.min);
+			for (uint32 i = sift_i64_lower_bound(pm->member_ids, pm->nmembers, h.member.min);
 				 i < pm->nmembers && pm->member_ids[i] <= h.member.max; i++)
 				for (uint64 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
 					hit[pm->key_ordinals[j]] = true;

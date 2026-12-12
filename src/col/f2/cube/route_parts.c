@@ -16,18 +16,8 @@
 static uint32
 u64_index(const uint64 *v, uint32 n, uint64 x)
 {
-	uint32		lo = 0,
-				hi = n;
+	uint32		lo = sift_u64_lower_bound(v, n, x);
 
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (v[mid] < x)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
 	SIFT_INVARIANT(lo < n && v[lo] == x, "scope route: part_gen missing from table");
 	return lo;
 }
@@ -35,18 +25,8 @@ u64_index(const uint64 *v, uint32 n, uint64 x)
 static uint32
 i64_index(const int64 *v, uint32 n, int64 x)
 {
-	uint32		lo = 0,
-				hi = n;
+	uint32		lo = sift_i64_lower_bound(v, n, x);
 
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (v[mid] < x)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
 	SIFT_INVARIANT(lo < n && v[lo] == x, "scope route: home key missing from table");
 	return lo;
 }
