@@ -13,7 +13,10 @@
     "col/f2/scope/lz4file.c@sift_lz4w_finish",
     "col/f2/scope/lz4file.c@write_column",
     "col/f2/scope/spill_impl.h@sift_scope_spill_index",
-    "col/f2/scope/spill_impl.h@sift_scope_spill_window"
+    "col/f2/scope/spill_impl.h@sift_scope_spill_read_block",
+    "col/f2/scope/spill_impl.h@sift_scope_spill_window",
+    "col/f2/scope/spill_impl.h@spill_read_encoded",
+    "col/f2/scope/spill_impl.h@spill_write"
   ],
   "windows": 1,
   "inputs": {
@@ -26,7 +29,10 @@
     "write_column.visits": "col/f2/scope/lz4file.c@write_column",
     "scope_spill_flush.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_flush",
     "scope_spill_index.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_index",
-    "scope_spill_window.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_window"
+    "scope_spill_read_block.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_read_block",
+    "scope_spill_window.visits": "col/f2/scope/spill_impl.h@sift_scope_spill_window",
+    "spill_read_encoded.visits": "col/f2/scope/spill_impl.h@spill_read_encoded",
+    "spill_write.visits": "col/f2/scope/spill_impl.h@spill_write"
   },
   "resources": [
     ["lz4r_open.visits", "count", "observed", "sum", "visit", null, "report"],
@@ -34,7 +40,10 @@
     ["write_column.visits", "count", "observed", "sum", "visit", null, "report"],
     ["scope_spill_flush.visits", "count", "observed", "sum", "visit", null, "report"],
     ["scope_spill_index.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["scope_spill_window.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["scope_spill_read_block.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scope_spill_window.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["spill_read_encoded.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["spill_write.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "scope_spill/encode",
   "fixture": "test/sql/col/f2/scope_spill_directory.sql",

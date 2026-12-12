@@ -120,6 +120,7 @@ sift_scope_spill_window(SiftScopeSpill *s, uint32 blk)
 static inline void
 spill_write(SiftScopeSpill *s, const char *src, uint32 bytes)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, spill_write_visits, count));
 	if (s->need_seek)
 	{
 		sift_scope_spill_seek(s, s->disk_len);
@@ -205,6 +206,7 @@ sift_scope_spill_append(SiftScopeSpill *s, const char *src, uint64 len)
 static inline void
 spill_read_encoded(SiftScopeSpill *s, uint64 off, char *dst, Size len)
 {
+	sift_phase_visit(sift_resource_id(scope_spill_encode, spill_read_encoded_visits, count));
 	if (off < s->prefix_cap)
 	{
 		const Size take = Min(len, s->prefix_cap - off);
@@ -234,6 +236,7 @@ sift_scope_spill_read_block(SiftScopeSpill *s, uint32 blk, uint32 raw, char *dst
 	const uint32 i = sift_scope_spill_window(s, blk);
 	const uint32 span = spill_encoded_size(s, i, blk, raw);
 
+	sift_phase_visit(sift_resource_id(scope_spill_encode, scope_spill_read_block_visits, count));
 	if (s->blk_lz4[i])
 	{
 		if (span > *capacity)

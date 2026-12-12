@@ -3,6 +3,7 @@
  * manifest, the refresh of the ones that are not what the parts and the pairs are now, and the blocks of a summary.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/relation.h"
 #include "commands/progress.h"
@@ -222,6 +223,7 @@ infer_shapes(SiftScopeCursor *scan, const SiftScopeBuildSpec *spec)
 	const SiftF2Store *store = scan->store;
 	const SiftF2ScopeCfg *cfg = scan->cfg;
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, infer_shapes_visits, count));
 	sift_f2s_cursor_begin_pass(scan);
 	scan->stats = palloc0_array(SiftScopeLeafStats, store->ncols);
 	for (int l = 0; l < store->ncols; l++)
@@ -291,6 +293,7 @@ sift_f2s_clustering(SiftScopeCursor *scan, const SiftScopePairMap *pm)
 	uint32		sampled = 0;
 	uint64		homes = 0;
 
+	sift_phase_visit(sift_resource_id(scope_build_capture, f2s_clustering_visits, count));
 	if (want == 0 || total == 0)
 		return 0;
 	runs = palloc(sizeof(*runs) << SIFT_GRANULE_ROW_BITS);
@@ -325,6 +328,7 @@ sift_f2s_input_buildable(Relation heap, Relation rel, SiftF2Store *store, const 
 	SiftScopeCursor scan = {.rel = rel,.store = store,.heap = heap,.cfg = cfg,.snap = snap,.input = input};
 	bool		ok = true;
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, f2s_input_buildable_visits, count));
 	if (!sift_f2s_is_table(store))
 		return true;
 	if (input != NULL && input->has_l0)
@@ -392,6 +396,7 @@ build_serial(SiftScopeCursor *scan, int excl_leaf, const SiftScopeBuildSpec *spe
 	SiftMemTracker *mem = palloc0_object(SiftMemTracker);
 	SiftScopeBuild *volatile b = NULL;
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, build_serial_visits, count));
 	sift_mem_init_sub(mem, "scope_serial_scan", scan->cx, false, spec->mem_budget);
 	PG_TRY();
 	{

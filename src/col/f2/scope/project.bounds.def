@@ -10,11 +10,13 @@
   "participants": "per backend",
   "owners": [
     "col/f2/scope/build_fused.c@fuse_close",
+    "col/f2/scope/dims.c@int_dim_card",
     "col/f2/scope/ent.c@decode_sel",
     "col/f2/scope/slot.c@batch_alloc",
     "col/f2/scope/slot.c@read_headers",
     "col/f2/scope/slot.c@sift_f2s_build_view",
-    "col/f2/scope/slot.c@sift_f2s_project"
+    "col/f2/scope/slot.c@sift_f2s_project",
+    "col/f2/scope/slot.c@sift_f2s_slot_gdesc"
   ],
   "windows": 1,
   "inputs": {
@@ -24,19 +26,23 @@
   "site": "col/f2/scope/slot.c@sift_f2s_slot_granule_cols",
   "sites": {
     "fuse_close.visits": "col/f2/scope/build_fused.c@fuse_close",
+    "int_dim_card.visits": "col/f2/scope/dims.c@int_dim_card",
     "decode_sel.visits": "col/f2/scope/ent.c@decode_sel",
     "batch_alloc.visits": "col/f2/scope/slot.c@batch_alloc",
     "read_headers.visits": "col/f2/scope/slot.c@read_headers",
     "f2s_build_view.visits": "col/f2/scope/slot.c@sift_f2s_build_view",
-    "f2s_project.visits": "col/f2/scope/slot.c@sift_f2s_project"
+    "f2s_project.visits": "col/f2/scope/slot.c@sift_f2s_project",
+    "f2s_slot_gdesc.visits": "col/f2/scope/slot.c@sift_f2s_slot_gdesc"
   },
   "resources": [
     ["fuse_close.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["int_dim_card.visits", "count", "observed", "sum", "visit", null, "report"],
     ["decode_sel.visits", "count", "observed", "sum", "visit", null, "report"],
     ["batch_alloc.visits", "count", "observed", "sum", "visit", null, "report"],
     ["read_headers.visits", "count", "observed", "sum", "visit", null, "report"],
     ["f2s_build_view.visits", "count", "observed", "sum", "visit", null, "report"],
     ["f2s_project.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_slot_gdesc.visits", "count", "observed", "sum", "visit", null, "report"],
     ["f2s_slot_granule_cols.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "scope_build/project",

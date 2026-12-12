@@ -7,6 +7,7 @@
  */
 /* check-memory: allow-allocs the keys and the run offsets of one build, which the budget bounds */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "storage/fd.h"
 
 #include "core/granule_rows.h"
@@ -56,6 +57,7 @@ member_file(MemoryContext cx)
 static void
 member_write(SiftMemberships *m)
 {
+	sift_phase_visit(sift_resource_id(scope_cube_cut, member_write_visits, count));
 	qsort(m->items, m->n, sizeof(*m->items), member_cmp);
 	if (m->file == NULL)
 		m->file = member_file(m->cx);
@@ -71,6 +73,7 @@ member_write(SiftMemberships *m)
 void
 sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 row, bool excluded)
 {
+	sift_phase_visit(sift_resource_id(scope_cube_cut, sbld_member_put_visits, count));
 	if (m->total == 0)
 		m->items = MemoryContextAlloc(m->cx, MEMBER_RUN * sizeof(*m->items));
 	else if (m->n == MEMBER_RUN)
@@ -82,6 +85,7 @@ sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 row, bool excluded)
 static uint64
 member_head(BufFile *file, MemberCursor *c)
 {
+	sift_phase_visit(sift_resource_id(scope_cube_cut, member_head_visits, count));
 	if (c->pos == c->end)
 		return UINT64_MAX;
 	if (c->pos % MEMBER_PAGE == 0)
@@ -101,6 +105,7 @@ member_merge(SiftMemberships *m, BufFile *out, uint64 *pages, uint64 first, uint
 	uint64		a = member_head(m->file, &left);
 	uint64		b = member_head(m->file, &right);
 
+	sift_phase_visit(sift_resource_id(scope_cube_cut, member_merge_visits, count));
 	while (a != UINT64_MAX || b != UINT64_MAX)
 	{
 		MemberCursor *c = a <= b ? &left : &right;
@@ -115,6 +120,7 @@ member_merge(SiftMemberships *m, BufFile *out, uint64 *pages, uint64 first, uint
 void
 sift_sbld_member_sort(SiftMemberships *m)
 {
+	sift_phase_visit(sift_resource_id(scope_cube_cut, sbld_member_sort_visits, count));
 	if (m->file == NULL)
 		qsort(m->items, m->total, sizeof(*m->items), member_cmp);
 	else
@@ -145,6 +151,7 @@ sift_sbld_member_sort(SiftMemberships *m)
 void
 sift_sbld_member_next(SiftMemberships *m)
 {
+	sift_phase_visit(sift_resource_id(scope_cube_cut, sbld_member_next_visits, count));
 	if (m->pos == m->total)
 	{
 		m->head = UINT64_MAX;

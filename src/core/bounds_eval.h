@@ -290,6 +290,24 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_compact_publish_compact_batch_write_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_granule_cut_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_member_rows_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_member_head_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_member_merge_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_member_write_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_sbld_member_next_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_sbld_member_put_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_cube_cut_sbld_member_sort_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_flat_scope_write_flat_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_merge_keys_merge_key_range_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_merge_keys_sec_win_read_visits:
@@ -309,6 +327,8 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_derived_refresh_live_tail_part_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_derived_refresh_move_idle_tail_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_refresh_derived_refresh_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_derived_schedule_fill_node_visits:
 			return sift_bound_unknown();
@@ -374,6 +394,12 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_lookup_alter_list_lookup_reset_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_capture_f2s_clustering_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_capture_f2s_capture_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_capture_f2s_cursor_find_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_cic_fold_payload_loads:
 			return in->required_granules;
 		case SIFT_RESOURCE_scope_cic_fold_payload_bytes:
@@ -399,6 +425,38 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_members_sort_scope_spool_put_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_members_sort_write_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_build_end_emit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_emit_parts_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_merge_entries_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_merge_slices_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_merge_with_pools_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_pool_read_owned_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_pool_write_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_scpool_copy_blocks_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_scpool_init_entries_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_collect_objects_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_finish_ranges_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_open_merge_readers_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_range_done_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_f2s_par_begin_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_merge_write_object_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_pack_scope_pack_small_run_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_pair_probe_spm_key_ordinal_visits:
 			return sift_bound_unknown();
@@ -462,6 +520,8 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_build_project_fuse_close_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_int_dim_card_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_build_project_decode_sel_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_build_project_batch_alloc_visits:
@@ -472,7 +532,29 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_build_project_f2s_project_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_project_f2s_slot_gdesc_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_build_project_f2s_slot_granule_cols_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_build_serial_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_infer_shapes_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_f2s_input_buildable_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_capture_entry_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_input_add_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_input_at_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_input_cleanup_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_f2s_scan_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_f2s_snapshot_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_scan_write_parts_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_spill_encode_lz4r_open_visits:
 			return sift_bound_unknown();
@@ -484,7 +566,13 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_spill_encode_scope_spill_index_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_spill_encode_scope_spill_read_block_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_spill_encode_scope_spill_window_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_spill_encode_spill_read_encoded_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_spill_encode_spill_write_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_index_drop_cleanup_page_events:
 			return in->lim_drop_events;

@@ -444,6 +444,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 
+	sift_phase_visit(sift_resource_id(col_derived_refresh, derived_refresh_visits, count));
 	if (populate && sift_vacuum_snapshot_blocked())
 	{
 		if (step != NULL)

@@ -475,6 +475,7 @@ col.compact.publish|compact_batch_end.visits|count|observed|col_compact/publish
 col.compact.publish|compact_batch_stage.visits|count|observed|col_compact/publish
 col.compact.publish|compact_batch_write.visits|count|observed|col_compact/publish
 col.compact.publish|stage_outputs.visits|count|observed|col_compact/publish
+col.derived.refresh|derived_refresh.visits|count|observed|col_derived/refresh
 col.derived.refresh|live_tail_part.visits|count|observed|col_derived/refresh
 col.derived.refresh|move_idle_tail.visits|count|observed|col_derived/refresh
 col.derived.schedule|assign_split.visits|count|observed|col_derived/schedule
@@ -565,18 +566,58 @@ core.progress.read|resource_bounds.visits|count|observed|core_progress/read
 core.progress.read|resource_usage.visits|count|observed|core_progress/read
 core.progress.read|sample_rows.visits|count|observed|core_progress/read
 core.progress.read|snapshot.visits|count|observed|core_progress/read
+scope.build.capture|f2s_capture.visits|count|observed|scope_build/capture
+scope.build.capture|f2s_clustering.visits|count|observed|scope_build/capture
+scope.build.capture|f2s_cursor_find.visits|count|observed|scope_build/capture
+scope.build.flat|scope_write_flat.visits|count|observed|scope_build/flat
+scope.build.merge|build_end_emit.visits|count|observed|scope_build/merge
+scope.build.merge|collect_objects.visits|count|observed|scope_build/merge
+scope.build.merge|emit_parts.visits|count|observed|scope_build/merge
+scope.build.merge|f2s_par_begin.visits|count|observed|scope_build/merge
+scope.build.merge|finish_ranges.visits|count|observed|scope_build/merge
+scope.build.merge|merge_entries.visits|count|observed|scope_build/merge
+scope.build.merge|merge_slices.visits|count|observed|scope_build/merge
+scope.build.merge|merge_with_pools.visits|count|observed|scope_build/merge
+scope.build.merge|open_merge_readers.visits|count|observed|scope_build/merge
+scope.build.merge|pool_read_owned.visits|count|observed|scope_build/merge
+scope.build.merge|pool_write.visits|count|observed|scope_build/merge
+scope.build.merge|range_done.visits|count|observed|scope_build/merge
+scope.build.merge|scpool_copy_blocks.visits|count|observed|scope_build/merge
+scope.build.merge|scpool_init_entries.visits|count|observed|scope_build/merge
+scope.build.merge|write_object.visits|count|observed|scope_build/merge
+scope.build.pack|scope_pack_small_run.visits|count|observed|scope_build/pack
 scope.build.project|batch_alloc.visits|count|observed|scope_build/project
 scope.build.project|decode_sel.visits|count|observed|scope_build/project
 scope.build.project|f2s_build_view.visits|count|observed|scope_build/project
 scope.build.project|f2s_project.visits|count|observed|scope_build/project
+scope.build.project|f2s_slot_gdesc.visits|count|observed|scope_build/project
 scope.build.project|f2s_slot_granule_cols.visits|count|observed|scope_build/project
 scope.build.project|fuse_close.visits|count|observed|scope_build/project
+scope.build.project|int_dim_card.visits|count|observed|scope_build/project
 scope.build.project|read_headers.visits|count|observed|scope_build/project
+scope.build.scan|build_serial.visits|count|observed|scope_build/scan
+scope.build.scan|capture_entry.visits|count|observed|scope_build/scan
+scope.build.scan|f2s_input_buildable.visits|count|observed|scope_build/scan
+scope.build.scan|f2s_scan.visits|count|observed|scope_build/scan
+scope.build.scan|f2s_snapshot.visits|count|observed|scope_build/scan
+scope.build.scan|infer_shapes.visits|count|observed|scope_build/scan
+scope.build.scan|input_add.visits|count|observed|scope_build/scan
+scope.build.scan|input_at.visits|count|observed|scope_build/scan
+scope.build.scan|input_cleanup.visits|count|observed|scope_build/scan
+scope.build.scan|write_parts.visits|count|observed|scope_build/scan
 scope.cic.fold|batch.bytes|bytes|hard|create_f2_col_cic/scope
 scope.cic.fold|batch.granules|granules|hard|create_f2_col_cic/scope
 scope.cic.fold|payload.bytes|bytes|model|create_f2_col_cic/scope
 scope.cic.fold|payload.loads|granules|model|create_f2_col_cic/scope
 scope.cic.fold|pool.bytes|bytes|hard|create_f2_col_cic/scope
+scope.cube.cut|granule_cut.visits|count|observed|scope_cube/cut
+scope.cube.cut|member_head.visits|count|observed|scope_cube/cut
+scope.cube.cut|member_merge.visits|count|observed|scope_cube/cut
+scope.cube.cut|member_rows.visits|count|observed|scope_cube/cut
+scope.cube.cut|member_write.visits|count|observed|scope_cube/cut
+scope.cube.cut|sbld_member_next.visits|count|observed|scope_cube/cut
+scope.cube.cut|sbld_member_put.visits|count|observed|scope_cube/cut
+scope.cube.cut|sbld_member_sort.visits|count|observed|scope_cube/cut
 scope.members.lookup|f1_scope_key_members.visits|count|observed|scope_members/lookup
 scope.members.lookup|f2_scope_key_members.visits|count|observed|scope_members/lookup
 scope.members.lookup|f2s_read_members.visits|count|observed|scope_members/lookup
@@ -623,7 +664,10 @@ scope.spill.encode|lz4r_open.visits|count|observed|scope_spill/encode
 scope.spill.encode|lz4w_finish.visits|count|observed|scope_spill/encode
 scope.spill.encode|scope_spill_flush.visits|count|observed|scope_spill/encode
 scope.spill.encode|scope_spill_index.visits|count|observed|scope_spill/encode
+scope.spill.encode|scope_spill_read_block.visits|count|observed|scope_spill/encode
 scope.spill.encode|scope_spill_window.visits|count|observed|scope_spill/encode
+scope.spill.encode|spill_read_encoded.visits|count|observed|scope_spill/encode
+scope.spill.encode|spill_write.visits|count|observed|scope_spill/encode
 scope.spill.encode|write_column.visits|count|observed|scope_spill/encode
 table.delta.lookup|build_run.visits|count|observed|table_delta/lookup
 table.delta.lookup|cdi_point_pred.visits|count|observed|table_delta/lookup
@@ -664,7 +708,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_stage.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
-(299 rows)
+(343 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -791,6 +835,7 @@ col.compact.publish|compact_batch_end.visits|count|
 col.compact.publish|compact_batch_stage.visits|count|
 col.compact.publish|compact_batch_write.visits|count|
 col.compact.publish|stage_outputs.visits|count|
+col.derived.refresh|derived_refresh.visits|count|
 col.derived.refresh|live_tail_part.visits|count|
 col.derived.refresh|move_idle_tail.visits|count|
 col.derived.schedule|assign_split.visits|count|
@@ -881,18 +926,58 @@ core.progress.read|resource_bounds.visits|count|
 core.progress.read|resource_usage.visits|count|
 core.progress.read|sample_rows.visits|count|
 core.progress.read|snapshot.visits|count|
+scope.build.capture|f2s_capture.visits|count|
+scope.build.capture|f2s_clustering.visits|count|
+scope.build.capture|f2s_cursor_find.visits|count|
+scope.build.flat|scope_write_flat.visits|count|
+scope.build.merge|build_end_emit.visits|count|
+scope.build.merge|collect_objects.visits|count|
+scope.build.merge|emit_parts.visits|count|
+scope.build.merge|f2s_par_begin.visits|count|
+scope.build.merge|finish_ranges.visits|count|
+scope.build.merge|merge_entries.visits|count|
+scope.build.merge|merge_slices.visits|count|
+scope.build.merge|merge_with_pools.visits|count|
+scope.build.merge|open_merge_readers.visits|count|
+scope.build.merge|pool_read_owned.visits|count|
+scope.build.merge|pool_write.visits|count|
+scope.build.merge|range_done.visits|count|
+scope.build.merge|scpool_copy_blocks.visits|count|
+scope.build.merge|scpool_init_entries.visits|count|
+scope.build.merge|write_object.visits|count|
+scope.build.pack|scope_pack_small_run.visits|count|
 scope.build.project|batch_alloc.visits|count|
 scope.build.project|decode_sel.visits|count|
 scope.build.project|f2s_build_view.visits|count|
 scope.build.project|f2s_project.visits|count|
+scope.build.project|f2s_slot_gdesc.visits|count|
 scope.build.project|f2s_slot_granule_cols.visits|count|
 scope.build.project|fuse_close.visits|count|
+scope.build.project|int_dim_card.visits|count|
 scope.build.project|read_headers.visits|count|
+scope.build.scan|build_serial.visits|count|
+scope.build.scan|capture_entry.visits|count|
+scope.build.scan|f2s_input_buildable.visits|count|
+scope.build.scan|f2s_scan.visits|count|
+scope.build.scan|f2s_snapshot.visits|count|
+scope.build.scan|infer_shapes.visits|count|
+scope.build.scan|input_add.visits|count|
+scope.build.scan|input_at.visits|count|
+scope.build.scan|input_cleanup.visits|count|
+scope.build.scan|write_parts.visits|count|
 scope.cic.fold|batch.bytes|bytes|131072
 scope.cic.fold|batch.granules|granules|1
 scope.cic.fold|payload.bytes|bytes|12345
 scope.cic.fold|payload.loads|granules|128
 scope.cic.fold|pool.bytes|bytes|16384
+scope.cube.cut|granule_cut.visits|count|
+scope.cube.cut|member_head.visits|count|
+scope.cube.cut|member_merge.visits|count|
+scope.cube.cut|member_rows.visits|count|
+scope.cube.cut|member_write.visits|count|
+scope.cube.cut|sbld_member_next.visits|count|
+scope.cube.cut|sbld_member_put.visits|count|
+scope.cube.cut|sbld_member_sort.visits|count|
 scope.members.lookup|f1_scope_key_members.visits|count|
 scope.members.lookup|f2_scope_key_members.visits|count|
 scope.members.lookup|f2s_read_members.visits|count|
@@ -939,7 +1024,10 @@ scope.spill.encode|lz4r_open.visits|count|
 scope.spill.encode|lz4w_finish.visits|count|
 scope.spill.encode|scope_spill_flush.visits|count|
 scope.spill.encode|scope_spill_index.visits|count|
+scope.spill.encode|scope_spill_read_block.visits|count|
 scope.spill.encode|scope_spill_window.visits|count|
+scope.spill.encode|spill_read_encoded.visits|count|
+scope.spill.encode|spill_write.visits|count|
 scope.spill.encode|write_column.visits|count|
 table.delta.lookup|build_run.visits|count|
 table.delta.lookup|cdi_point_pred.visits|count|
@@ -980,7 +1068,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|
 table.vacuum.rewrite|vac_stage.visits|count|
 table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
-(299 rows)
+(343 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

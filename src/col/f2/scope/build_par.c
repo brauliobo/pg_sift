@@ -7,6 +7,7 @@
  * the bytes the serial build keeps its object in, and only what does not fit to a temporary file (handoff.h).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/parallel.h"
@@ -118,6 +119,7 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 		(uint64) BUILDER_PART * pm->nkeys * sift_scope_build_key_bytes(cfg->shape, cfg->time_leaf >= 0));
 	SiftF2ScopePar par = {.heap = heap,.storage = *storage,.snap = snap,.pm = pm,.input = input};
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, f2s_par_begin_visits, count));
 	if (input->nparts == 0 || cfg->run == NULL || pm->base != NULL ||
 		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
 		return NULL;
@@ -202,6 +204,7 @@ write_object(void *arg, const void *bytes, uint64 len)
 	ParOutput  *out = arg;
 	const uint64 before = out->writer->raw_len;
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, write_object_visits, count));
 	sift_handoff_write(out->writer, bytes, len);
 	if (before / BLCKSZ != out->writer->raw_len / BLCKSZ)
 		(void) sift_mem_used(out->mem);
@@ -471,6 +474,7 @@ struct ParMergeReaders
 static void
 open_merge_readers(ParShared *sh, const SiftHandoffLen *out_len, int np, ParMergeReaders *mr)
 {
+	sift_phase_visit(sift_resource_id(scope_build_merge, open_merge_readers_visits, count));
 	mr->np = np;
 	mr->readers = palloc0(sizeof(SiftHandoffReader) * np);
 	mr->metas = palloc0(sizeof(SiftScopeMeta) * np);
@@ -510,6 +514,7 @@ close_merge_readers(ParMergeReaders *mr)
 static void
 range_done(void)
 {
+	sift_phase_visit(sift_resource_id(scope_build_merge, range_done_visits, count));
 	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
 }
 
@@ -784,6 +789,7 @@ finish_ranges(const SiftScopeMergeJob *job, void *arg)
 	SiftParLeader *ldr = arg;
 	ParShared  *sh = ldr->shared;
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, finish_ranges_visits, count));
 	sift_scope_par_merge_worker(job, &sh->merge_plan, &sh->fileset, "mshard");
 	sift_par_wait(ldr);
 }
@@ -800,6 +806,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 	SiftScopeMergeJob job;
 	uint64		peak = 0;
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, collect_objects_visits, count));
 	sift_par_barrier_lead(phase, ev);
 	if (sh->report_progress)
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);

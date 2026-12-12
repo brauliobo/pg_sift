@@ -537,6 +537,7 @@ sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 const SiftGranuleDesc *
 sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 {
+	sift_phase_visit(sift_resource_id(scope_build_project, f2s_slot_gdesc_visits, count));
 	if (s->scan == NULL)
 		return &sift_f2s_slot_gdir(p, s)[g];
 	if (g < s->first || g >= s->first + s->count)

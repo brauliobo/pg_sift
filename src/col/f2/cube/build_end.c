@@ -5,6 +5,7 @@
  */
 /* check-memory: allow-allocs arrays follow the keys and L1 nodes of one run, which the budget bounds */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "storage/fd.h"
 
 #include "core/cmp.h"
@@ -580,6 +581,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	MemoryContext key_cx;
 	uint64		pool_limit;
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, build_end_emit_visits, count));
 	sift_mheap_free(&b->open);
 	sift_mheap_free(&b->open_small);
 	sift_mheap_free(&b->l2m_heap);

@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 #include "storage/fd.h"
@@ -14,6 +15,7 @@
 static void
 input_cleanup(void *arg)
 {
+	sift_phase_visit(sift_resource_id(scope_build_scan, input_cleanup_visits, count));
 	FileSetDeleteAll(arg);
 }
 
@@ -23,6 +25,7 @@ input_add(SiftScopeCursor *scan, const SiftPartDesc *d, uint64 part_id)
 	SiftScopeInput *in = scan->input;
 	SiftScopeInputPart part = {*d, part_id, in->granules};
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, input_add_visits, count));
 	if (part.d.ngranules == 0)
 	{
 		MemoryContext old = MemoryContextSwitchTo(scan->cx);
@@ -66,6 +69,7 @@ capture_entry(SiftScopeCursor *scan, const SiftPartitionEntry *entry, uint32 fla
 	SiftSourceCursor cursor;
 	SiftSourcePage page;
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, capture_entry_visits, count));
 	sift_source_begin(&cursor, entry);
 	while (sift_source_next(scan->rel, entry, &cursor, &page))
 	{
@@ -106,6 +110,7 @@ sift_f2s_snapshot(Relation rel, uint64 *version)
 	SiftScopeCursor scan = {.rel = rel,.input = palloc0_object(SiftScopeInput),
 		.cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope manifest")};
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, f2s_snapshot_visits, count));
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
@@ -131,6 +136,7 @@ sift_f2s_snapshot(Relation rel, uint64 *version)
 void
 sift_f2s_capture(SiftScopeCursor *scan, const SiftManifestRead *mr, uint32 flags)
 {
+	sift_phase_visit(sift_resource_id(scope_build_capture, f2s_capture_visits, count));
 	scan->input = palloc0_object(SiftScopeInput);
 	for (int i = 0; i < mr->n; i++)
 		capture_entry(scan, &mr->entries[i], flags);
@@ -143,6 +149,7 @@ input_at(SiftScopeCursor *scan, uint32 i)
 	SiftScopeInput *in = scan->input;
 	SiftScopeInputPart part;
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, input_at_visits, count));
 	Assert(i < in->nparts);
 	if (in->nparts <= lengthof(in->local))
 		return in->local[i];
@@ -166,6 +173,7 @@ write_parts(void *arg, SiftScopeWrite *out)
 {
 	SiftScopeCursor *scan = arg;
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, write_parts_visits, count));
 	for (uint32 i = 0; i < scan->input->nparts; i++)
 	{
 		const SiftScopeInputPart part = input_at(scan, i);
@@ -235,6 +243,7 @@ sift_f2s_cursor_find(SiftScopeCursor *scan, uint32 g)
 	uint32		lo = 0,
 				hi = scan->input->nparts;
 
+	sift_phase_visit(sift_resource_id(scope_build_capture, f2s_cursor_find_visits, count));
 	while (lo + 1 < hi)
 	{
 		const uint32 mid = lo + (hi - lo) / 2;
@@ -261,6 +270,7 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 {
 	uint32		i;
 
+	sift_phase_visit(sift_resource_id(scope_build_scan, f2s_scan_visits, count));
 	sift_f2s_cursor_begin_pass(scan);
 	i = first == 0 ? 0 : sift_f2s_cursor_find(scan, first);
 #ifdef SIFT_TESTING

@@ -1,0 +1,57 @@
+{
+  "operation": "scope.build",
+  "feature": "scope build scan",
+  "variant": "scan",
+  "entry": "col/f2/scope/build_scan.c@sift_f2s_scan",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "scan",
+  "phase": "scan",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/build.c@build_serial",
+    "col/f2/scope/build.c@infer_shapes",
+    "col/f2/scope/build.c@sift_f2s_input_buildable",
+    "col/f2/scope/build_scan.c@capture_entry",
+    "col/f2/scope/build_scan.c@input_add",
+    "col/f2/scope/build_scan.c@input_at",
+    "col/f2/scope/build_scan.c@input_cleanup",
+    "col/f2/scope/build_scan.c@sift_f2s_snapshot",
+    "col/f2/scope/build_scan.c@write_parts"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/scope/build_scan.c@sift_f2s_scan",
+  "sites": {
+    "build_serial.visits": "col/f2/scope/build.c@build_serial",
+    "infer_shapes.visits": "col/f2/scope/build.c@infer_shapes",
+    "f2s_input_buildable.visits": "col/f2/scope/build.c@sift_f2s_input_buildable",
+    "capture_entry.visits": "col/f2/scope/build_scan.c@capture_entry",
+    "input_add.visits": "col/f2/scope/build_scan.c@input_add",
+    "input_at.visits": "col/f2/scope/build_scan.c@input_at",
+    "input_cleanup.visits": "col/f2/scope/build_scan.c@input_cleanup",
+    "f2s_snapshot.visits": "col/f2/scope/build_scan.c@sift_f2s_snapshot",
+    "write_parts.visits": "col/f2/scope/build_scan.c@write_parts"
+  },
+  "resources": [
+    ["build_serial.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["infer_shapes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_input_buildable.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["capture_entry.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["input_add.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["input_at.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["input_cleanup.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_scan.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_snapshot.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_parts.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_build/scan",
+  "fixture": "test/sql/col/f2/scope_build_windows.sql",
+  "path": "scope build scan",
+  "oracle": "summary rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

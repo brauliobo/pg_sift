@@ -1,0 +1,51 @@
+{
+  "operation": "scope.cube",
+  "feature": "scope cube cut",
+  "variant": "cut",
+  "entry": "col/f2/cube/build.c@granule_cut",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "cut",
+  "phase": "cut",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/cube/build.c@member_rows",
+    "col/f2/cube/build_run.c@member_head",
+    "col/f2/cube/build_run.c@member_merge",
+    "col/f2/cube/build_run.c@member_write",
+    "col/f2/cube/build_run.c@sift_sbld_member_next",
+    "col/f2/cube/build_run.c@sift_sbld_member_put",
+    "col/f2/cube/build_run.c@sift_sbld_member_sort"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/cube/build.c@granule_cut",
+  "sites": {
+    "member_rows.visits": "col/f2/cube/build.c@member_rows",
+    "member_head.visits": "col/f2/cube/build_run.c@member_head",
+    "member_merge.visits": "col/f2/cube/build_run.c@member_merge",
+    "member_write.visits": "col/f2/cube/build_run.c@member_write",
+    "sbld_member_next.visits": "col/f2/cube/build_run.c@sift_sbld_member_next",
+    "sbld_member_put.visits": "col/f2/cube/build_run.c@sift_sbld_member_put",
+    "sbld_member_sort.visits": "col/f2/cube/build_run.c@sift_sbld_member_sort"
+  },
+  "resources": [
+    ["granule_cut.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["member_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["member_head.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["member_merge.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["member_write.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sbld_member_next.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sbld_member_put.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sbld_member_sort.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_cube/cut",
+  "fixture": "test/t/col/f2/scope_cic_fanout.sh",
+  "path": "scope cube cut",
+  "oracle": "membership parity",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

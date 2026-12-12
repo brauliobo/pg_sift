@@ -4,6 +4,7 @@
  * a single thread writes, byte for byte: what a thread does to a sub-chunk depends on its bytes only.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "core/worker.h"
 
@@ -493,6 +494,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	SmallPackJob *jobs;
 	uint16		c0 = 0;
 
+	sift_phase_visit(sift_resource_id(scope_build_pack, scope_pack_small_run_visits, count));
 	for (uint16 c = 0; c < nplan; c++)
 		if (plan[c].rlen > 0 && !plan[c].borrowed)
 		{

@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs bounded strings per dim and one granule */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "mb/pg_wchar.h"
 #include "utils/memutils.h"
@@ -43,6 +44,7 @@ int_dim_card(SiftScopeCursor *scan, int leaf, uint32 *card_out)
 	const uint64 nnull = st->shape.nnull;
 	const int	nsamp = scan->input->granules > 1 ? 2 : 1;
 
+	sift_phase_visit(sift_resource_id(scope_build_project, int_dim_card_visits, count));
 	if (nnull == st->shape.nrows)
 		return false;
 	if (st->range && (uint64) st->max - (uint64) st->min < SIFT_F2S_DIM_MAX_CARD)

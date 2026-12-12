@@ -7,6 +7,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the keys and level-1 nodes of one summary, which the build holds by design (88 bytes a node, 104 a key) */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "common/hashfn.h"
 
 #include "col/f2/cube/int.h"
@@ -173,6 +174,7 @@ sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all
 void
 sift_scope_write_flat(void *arg, const void *bytes, uint64 n)
 {
+	sift_phase_visit(sift_resource_id(scope_build_flat, scope_write_flat_visits, count));
 	appendBinaryStringInfo(arg, bytes, n);
 }
 
@@ -383,6 +385,7 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 void
 sift_emit_parts(SiftEmit *em, const SiftScopePartSource *source, const SiftScopePartMapEntry *parts, uint32 n)
 {
+	sift_phase_visit(sift_resource_id(scope_build_merge, emit_parts_visits, count));
 	em->source = source;
 	em->parts = parts;
 	em->hdr.nparts = source != NULL ? source->nparts : n;

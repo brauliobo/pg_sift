@@ -9,6 +9,7 @@
  */
 /* check-memory: allow-allocs small per-source cursor arrays follow participant count of one merge */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "storage/fd.h"
 
 #include "core/bounds.h"
@@ -61,6 +62,7 @@ merge_entries(void *arg, uint64 off, uint64 len, void *dst)
 	SiftScopeL0SliceEntry *e = dst;
 	uint32		pos = off / sizeof(*e);
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, merge_entries_visits, count));
 	if (pos == 0)
 	{
 		l0->source = l0->first = 0;
@@ -95,6 +97,7 @@ merge_entries(void *arg, uint64 off, uint64 len, void *dst)
 static void
 merge_slices(const SiftScopeMergeJob *job, SiftScopeWrite *out, uint32 *base, MergeL0 *l0)
 {
+	sift_phase_visit(sift_resource_id(scope_build_merge, merge_slices_visits, count));
 	l0->job = job;
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
@@ -491,6 +494,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 
 	MemoryContext root_cx = CurrentMemoryContext;
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, merge_with_pools_visits, count));
 	if (job->peak_bytes != NULL)
 		*job->peak_bytes = 0;
 	for (uint32 s = 0; s < job->nsrc; s++)

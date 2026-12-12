@@ -14,6 +14,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the keys and the level-1 nodes of one run, which the budget bounds, and the parts of one build */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "storage/fd.h"
 #include "core/cmp.h"
 #include "core/granule_rows.h"
@@ -665,6 +666,7 @@ member_rows(SiftMemberships *m, uint32 *sel)
 	const uint64 group = m->head >> 31;
 	uint32		n = 0;
 
+	sift_phase_visit(sift_resource_id(scope_cube_cut, member_rows_visits, count));
 	do
 	{
 		sel[n++] = m->head & INT32_MAX;
@@ -687,6 +689,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 				dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0,
 				want_em = em_want(b, gidx);
 
+	sift_phase_visit(sift_resource_id(scope_cube_cut, granule_cut_visits, count));
 	memset(&rows, 0, sizeof(rows));
 	rows.want_filter = b->spec.row_filter || (b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
 	for (uint32 r = 1; r < b->nrings; r++)

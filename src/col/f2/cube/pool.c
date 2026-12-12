@@ -2,6 +2,7 @@
  * col/f2/cube/pool.c - hybrid inline-or-LZ4-compressed-BufFile byte pools for scope summary builds and refreshes (col/f2/cube/int.h).
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/cube/int.h"
 #include "core/tempfile.h"
@@ -32,6 +33,7 @@ sift_scpool_init_entries(SiftScopePool *p, MemoryContext parent)
 {
 	const int	cap = SIFT_SCOPE_POOL_BLK * 3 / 4;
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, scpool_init_entries_visits, count));
 	*p = (SiftScopePool) {.mcxt = parent, .limit = cap - 1, .spill.name = "scope slice directory",
 		.bytes = {.data = MemoryContextAlloc(parent, cap), .maxlen = cap}};
 	p->bytes.data[0] = '\0';
@@ -40,6 +42,7 @@ sift_scpool_init_entries(SiftScopePool *p, MemoryContext parent)
 static void
 pool_write(SiftScopePool *p, const char *data, uint64 len)
 {
+	sift_phase_visit(sift_resource_id(scope_build_merge, pool_write_visits, count));
 	if (p->spill.blk == 0)
 	{
 		BufFileWrite(p->spill.file, data, len);
@@ -93,6 +96,7 @@ sift_scpool_copy_blocks(SiftScopePool *p, SiftScopeSpill *src, uint64 off, uint6
 	char	   *buf;
 	MemoryContext old;
 
+	sift_phase_visit(sift_resource_id(scope_build_merge, scpool_copy_blocks_visits, count));
 	if (src->file == NULL || len < blk || off % blk != 0 || p->owned_len % blk != 0 ||
 		(dst->file == NULL && p->owned_len + len <= p->limit))
 		return false;
@@ -285,6 +289,7 @@ sift_scpool_append_section(SiftScopePool *p, const SiftScopeSection *s, uint64 o
 static void
 pool_read_owned(SiftScopePool *p, uint64 off, uint64 len, void *dst)
 {
+	sift_phase_visit(sift_resource_id(scope_build_merge, pool_read_owned_visits, count));
 	if (p->spill.file == NULL)
 		memcpy(dst, p->bytes.data + off, len);
 	else if (p->spill.blk == 0)

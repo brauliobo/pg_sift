@@ -1,0 +1,37 @@
+{
+  "operation": "scope.build",
+  "feature": "scope build capture",
+  "variant": "capture",
+  "entry": "col/f2/scope/build_scan.c@sift_f2s_capture",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "capture",
+  "phase": "capture",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/build.c@sift_f2s_clustering",
+    "col/f2/scope/build_scan.c@sift_f2s_capture",
+    "col/f2/scope/build_scan.c@sift_f2s_cursor_find"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/scope/build_scan.c@sift_f2s_capture",
+  "sites": {
+    "f2s_clustering.visits": "col/f2/scope/build.c@sift_f2s_clustering",
+    "f2s_cursor_find.visits": "col/f2/scope/build_scan.c@sift_f2s_cursor_find"
+  },
+  "resources": [
+    ["f2s_clustering.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_capture.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_cursor_find.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_build/capture",
+  "fixture": "test/sql/col/f2/scope_assemble_stream.sql",
+  "path": "scope build capture",
+  "oracle": "summary rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

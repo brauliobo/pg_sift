@@ -1,0 +1,30 @@
+{
+  "operation": "scope.build",
+  "feature": "scope build flat",
+  "variant": "flat",
+  "entry": "col/f2/cube/emit.c@sift_scope_write_flat",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "flat",
+  "phase": "flat",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/cube/emit.c@sift_scope_write_flat"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/cube/emit.c@sift_scope_write_flat",
+  "sites": {},
+  "resources": [
+    ["scope_write_flat.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_build/flat",
+  "fixture": "test/sql/col/f2/scope_par_fused.sql",
+  "path": "scope build flat",
+  "oracle": "summary bytes",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

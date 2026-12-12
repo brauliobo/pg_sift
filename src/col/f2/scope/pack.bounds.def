@@ -1,0 +1,30 @@
+{
+  "operation": "scope.build",
+  "feature": "scope build pack",
+  "variant": "pack",
+  "entry": "col/f2/scope/pack_par.c@sift_scope_pack_small_run",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "pack",
+  "phase": "pack",
+  "participants": "leader+workers",
+  "owners": [
+    "col/f2/scope/pack_par.c@sift_scope_pack_small_run"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/scope/pack_par.c@sift_scope_pack_small_run",
+  "sites": {},
+  "resources": [
+    ["scope_pack_small_run.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_build/pack",
+  "fixture": "test/sql/col/f2/scope_merge_ranges.sql",
+  "path": "scope build pack",
+  "oracle": "summary chunks",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}
