@@ -65,6 +65,21 @@ typedef struct PackWindow
 	atomic_bool stop;
 } PackWindow;
 
+/* Takes the next of n items for thread into *i; false once they are all taken or the window stopped, which a cancel does */
+static bool
+queue_next(atomic_uint *next, atomic_bool *stop, uint32 n, int thread, uint32 *i)
+{
+	if (atomic_load_explicit(stop, memory_order_relaxed))
+		return false;
+	if (thread == 0 && (QueryCancelPending || ProcDiePending))
+	{
+		atomic_store_explicit(stop, true, memory_order_relaxed);
+		return false;
+	}
+	*i = atomic_fetch_add_explicit(next, 1, memory_order_relaxed);
+	return *i < n;
+}
+
 static void
 pack_one(PackWindow *w, int thread, uint32 i)
 {
@@ -111,21 +126,10 @@ static void
 pack_loop(int thread, void *arg)
 {
 	PackWindow *w = arg;
+	uint32		i;
 
-	while (!atomic_load_explicit(&w->stop, memory_order_relaxed))
-	{
-		uint32		i;
-
-		if (thread == 0 && (QueryCancelPending || ProcDiePending))
-		{
-			pack_stop(w);
-			return;
-		}
-		i = atomic_fetch_add_explicit(&w->next, 1, memory_order_relaxed);
-		if (i >= w->nsub)
-			return;
+	while (queue_next(&w->next, &w->stop, w->nsub, thread, &i))
 		pack_one(w, thread, i);
-	}
 }
 
 /* The threads a window is packed on: the backend's and the maintenance workers it may have, as many as the window has sub-chunks */
@@ -406,21 +410,10 @@ static void
 small_pack_loop(int thread, void *arg)
 {
 	SmallPackWindow *w = arg;
+	uint32		i;
 
-	while (!atomic_load_explicit(&w->stop, memory_order_relaxed))
-	{
-		uint32		i;
-
-		if (thread == 0 && (QueryCancelPending || ProcDiePending))
-		{
-			small_pack_stop(w);
-			return;
-		}
-		i = atomic_fetch_add_explicit(&w->next, 1, memory_order_relaxed);
-		if (i >= w->njobs)
-			return;
+	while (queue_next(&w->next, &w->stop, w->njobs, thread, &i))
 		small_pack_one(w, thread, i);
-	}
 }
 
 static const ScopePlaneSpan *
