@@ -30,3 +30,7 @@ col/f2/perf_maint_compact_vac
 bm25/build/run_cuts
 col/f2/cic_validation
 col/f2/journal_default
+col/f2/build_eff_preagg_matrix
+bm25/facet_reduce
+col/track/drop_concurrently
+agg/scope/pair_edit_live
