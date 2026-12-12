@@ -42,6 +42,7 @@ src/table/f1/load/	src/table/v1/load.c	load_
 src/agg/par/	src/agg/par.c	
 src/agg/vk/	src/agg/vk.c	
 src/bm25/runs/	src/bm25/runs.c	runs_
+src/bm25/postw/	src/bm25/postw.c	postw_
 src/col/f1/maint/merge_pick.c	src/col/v1/maint/merge.c	maint_
 src/col/f2/gbuf/	src/col/f2/gbuf/gbuf.c	
 src/col/f2/agg/	src/col/f2/agg/scan.c	sift_f2_agg_

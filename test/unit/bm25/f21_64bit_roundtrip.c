@@ -24,6 +24,7 @@
 #include "bm25/posting/int.h"
 #include "bm25/bitmap/bitmap.h"
 #include "core/memtrack.h"
+#include "core/spool.h"
 #include "core/tidbridge.h"
 
 /* In-memory stream writer & reader backing SiftDictWriter / SiftDict */
@@ -119,13 +120,14 @@ test_dict_64bit_offsets(void)
 	SiftStreamReader sr;
 	SiftSegHeaderData hdr;
 	SiftDict   *dict;
+	SiftSpoolPool pool = {.budget = (Size) 64 << 20};
 	char		term[32];
 	uint64		cur_off = 0;
 
 	membuf_reset();
 	memset(&hdr, 0, sizeof(hdr));
 	memset(&sr, 0, sizeof(sr));
-	dw = sift_dict_writer_begin_fmt(sw, true, true, true, (Size) 64 << 20, NULL);
+	dw = sift_dict_writer_begin_fmt(sw, true, true, true, &pool, NULL);
 	for (int i = 0; i < 64; i++)
 	{
 		SiftTermInfo in = {0};
@@ -186,7 +188,7 @@ test_dict_64bit_offsets(void)
 	/* Verify Format 2.0 (32-bit) legacy dict round-trip alongside Format 2.1 */
 	membuf_reset();
 	memset(&hdr, 0, sizeof(hdr));
-	dw = sift_dict_writer_begin_fmt(sw, true, true, false, (Size) 64 << 20, NULL);
+	dw = sift_dict_writer_begin_fmt(sw, true, true, false, &pool, NULL);
 	cur_off = 0;
 	for (int i = 0; i < 16; i++)
 	{

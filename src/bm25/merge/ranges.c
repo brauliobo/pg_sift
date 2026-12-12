@@ -89,18 +89,18 @@ merge_alone(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, int n, 
 	SiftMemTracker mt_bm25_merge;
 	int			nlive;
 
-#ifdef SIFT_TESTING
-	mem_watch(cxt);
-#endif
 	sift_mem_init_sub(&mt_bm25_merge, "bm25_merge", cxt, false, budget);
+#ifdef SIFT_TESTING
+	mem_watch_tracker(&mt_bm25_merge);
+#endif
 	old = MemoryContextSwitchTo(cxt);
 	bas = GetAccessStrategy(BAS_BULKREAD);
-	MemoryContextSwitchTo(old);
 	nlive = open_live(index, in, n, cxt, bas, segs, &ndocs, &sum_dl);
 	if (nlive > 0)
 		sift_segs_write(segs, nlive, budget, wt, sift_store_new_gen(index), ref, neu);
 	close_live(segs, nlive);
 	sift_mem_assert_within(&mt_bm25_merge);
+	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cxt);
 	sift_mem_trim_if_free(budget);
 	return nlive > 0;

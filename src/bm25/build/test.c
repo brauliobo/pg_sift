@@ -2,6 +2,7 @@
  * bm25/build/test.c - the test hooks of a bm25 build, compiled only with SIFT_TESTING: the peak memory of a build (sift.test_build_peak), the cancelled merge and the phase gates.
  */
 #include "bm25/build/int.h"
+#include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
 
@@ -13,6 +14,7 @@ int			sift_test_phase_gate = 0;
 
 /* The most memory (kB) the build allocated, sampled where a build is at its largest */
 static MemoryContext mem_root;
+static SiftMemTracker *mem_tracker;
 static MemoryContextCallback mem_root_cb;
 static SiftBuildShared *mem_shared;
 static int	mem_slot;
@@ -30,6 +32,7 @@ void
 mem_clear(void)
 {
 	mem_root = NULL;
+	mem_tracker = NULL;
 	mem_shared = NULL;
 	mem_slot = -1;
 }
@@ -40,6 +43,8 @@ mem_sample(void)
 	Size		local = mem_root ? MemoryContextMemAllocated(mem_root, true) : 0;
 	int			kb = 0;
 
+	if (mem_tracker)
+		sift_memtrack_note(mem_tracker, local);
 	if (mem_shared == NULL)
 	{
 		sift_test_build_peak = Max(sift_test_build_peak, (int) Min((local + 1023) / 1024, INT_MAX));
@@ -79,6 +84,7 @@ mem_root_gone(void *arg)
 	if (mem_root == arg)
 	{
 		mem_root = NULL;
+		mem_tracker = NULL;
 		sift_test_merge_term = NULL;
 	}
 }
@@ -87,11 +93,19 @@ void
 mem_watch(MemoryContext cxt)
 {
 	mem_root = cxt;
+	mem_tracker = NULL;
 	test_merges = 0;
 	sift_test_merge_term = test_merge_term;
 	mem_root_cb.func = mem_root_gone;
 	mem_root_cb.arg = cxt;
 	MemoryContextRegisterResetCallback(cxt, &mem_root_cb);
+}
+
+void
+mem_watch_tracker(SiftMemTracker *tracker)
+{
+	mem_watch(tracker->root_cx);
+	mem_tracker = tracker;
 }
 
 /* With sift_test_phase_gate set, entering a phase of the build waits for the advisory lock gate + phase (held by the test) */

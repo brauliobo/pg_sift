@@ -267,9 +267,8 @@ struct SiftPosReader
 	PosWin		win;
 	SiftPosBytes leb;
 	uint32		blk;			/* of the next block */
-	uint32		npost;			/* postings of the decoded block, and how many were given */
-	uint32		given;
-	Size		lend[SIFT_POS_EVERY];	/* end of each one's record in leb */
+	SiftPosBlk	bk;
+	uint32		given;			/* posting ordinal in the term */
 };
 
 #define POS_READER_WINDOW	65536
@@ -299,40 +298,37 @@ sift_post_pos_reader(SiftPostingCursor *c, MemoryContext mcxt)
 	return r;
 }
 
-/* The next record of a term with position blocks: the postings of the next block turn into records when the last one was given */
+/* Reads one posting by rank, seeking over blocks and gaps of dead postings. */
 static const uint8 *
-pos_next_block(SiftPosReader *r, uint32 *len)
+pos_block_record(SiftPosReader *r, uint32 rank, uint32 *len)
 {
-	if (r->given == r->npost)
+	uint32		blk = rank >> SIFT_POS_SHIFT;
+
+	if (rank >= r->c->info.df)
+		corrupt_pos(r->c);
+	if (r->blk != blk + 1)
 	{
 		uint32		k,
 					blen;
-		const uint8 *p;
+		const uint8 *p = pos_block(r->c, &r->win, blk, &k, &blen);
 
-		if (r->blk >= r->c->nck)
+		if (!sift_posblk_open(&r->bk, p, blen, k))
 			corrupt_pos(r->c);
-		p = pos_block(r->c, &r->win, r->blk, &k, &blen);
-		r->leb.len = 0;
-		if (!sift_posblk_leb(p, blen, k, &r->leb, r->lend))
-			corrupt_pos(r->c);
-		r->npost = k;
-		r->blk++;
-		r->given = 0;
+		r->blk = blk + 1;
 	}
-	*len = r->lend[r->given] - (r->given ? r->lend[r->given - 1] : 0);
-	return r->leb.data + (r->given ? r->lend[r->given - 1] : 0);
+	r->leb.len = 0;
+	if (!sift_posblk_record(&r->bk, rank & (SIFT_POS_EVERY - 1), &r->leb))
+		corrupt_pos(r->c);
+	r->given = rank + 1;
+	*len = r->leb.len;
+	return r->leb.data;
 }
 
 const uint8 *
 sift_post_pos_next(SiftPosReader *r, uint32 *len)
 {
 	if (r->c->info.flags & SIFT_TERM_POS2)
-	{
-		const uint8 *rec = pos_next_block(r, len);
-
-		r->given++;
-		return rec;
-	}
+		return pos_block_record(r, r->given, len);
 	for (;;)
 	{
 		const uint8 *rec = r->buf + r->pos;
@@ -346,6 +342,7 @@ sift_post_pos_next(SiftPosReader *r, uint32 *len)
 		{
 			*len = end - rec;
 			r->pos += *len;
+			r->given++;
 			return rec;
 		}
 		if (r->next >= r->recs)
@@ -367,6 +364,16 @@ sift_post_pos_next(SiftPosReader *r, uint32 *len)
 	}
 }
 
+const uint8 *
+sift_post_pos_record(SiftPosReader *r, uint32 rank, uint32 *len)
+{
+	if (r->c->info.flags & SIFT_TERM_POS2)
+		return pos_block_record(r, rank, len);
+	while (r->given < rank)
+		sift_post_pos_next(r, len);
+	return sift_post_pos_next(r, len);
+}
+
 /* The next record starts where the checkpoint of its block says (a term with checkpoints of its own: not an inline one, nor one in position blocks) */
 bool
 sift_post_pos_ckpt_ok(SiftPosReader *r, uint32 rank)
@@ -385,6 +392,6 @@ uint64
 sift_post_pos_rest(const SiftPosReader *r)
 {
 	if (r->c->info.flags & SIFT_TERM_POS2)
-		return (r->npost - r->given) + (r->c->nck - r->blk);
+		return r->c->info.df - r->given;
 	return (r->len - r->pos) + (r->recs - r->next);
 }

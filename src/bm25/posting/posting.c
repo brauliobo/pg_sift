@@ -1,6 +1,6 @@
 /*
  * bm25/posting/posting.c - term blob reader: the posting cursor over a term blob (layout in bm25/posting/posting.h;
- * the writer is postw.c, the position records pos.c).
+ * the writer is postw/, the position records pos.c).
  */
 
 #include "bm25/kernels/kernels.h"

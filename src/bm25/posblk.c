@@ -5,7 +5,7 @@
  * (4 bits), for each posting with several its occurrences less one in Elias gamma, then the low bits of all the gaps less one
  * and the quotients of them in unary. A posting is read alone: its first position is at a fixed place, the gaps of the ones
  * before it are skipped by counting the ends of unary codes. The writer and the merge hold the records of a posting as LEB128
- * varints (bm25/analyze/analyze.h), the reader turns a block back into them (sift_posblk_leb) for what copies records.
+ * varints (bm25/analyze/analyze.h), the reader turns a posting back into them (sift_posblk_record) for what copies records.
  */
 #include "core/host.h"
 
@@ -126,12 +126,11 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 	const uint8 *raw = p;
 	uint32		first[SIFT_POS_EVERY],
 				cnt[SIFT_POS_EVERY],
-				sbuf[512],
-			   *gap = len <= lengthof(sbuf) ? sbuf : MemoryContextAllocHuge(CurrentMemoryContext, len * sizeof(uint32)),
 				ngap = 0,
 				maxfirst = 0,
 				multi = 0,
 				v;
+	const uint8 *gaps[SIFT_POS_EVERY];
 	uint64		gsum = 0,
 				bits,
 				gbits = 0;
@@ -149,12 +148,10 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 		{
 			cnt[i] = leb(&p) + 2;
 			multi |= 1U << i;
+			gaps[i] = p;
+			ngap += cnt[i] - 1;
 			for (uint32 j = 1; j < cnt[i]; j++)
-			{
-				v = leb(&p);
-				gap[ngap++] = v;
-				gsum += v;
-			}
+				gsum += leb(&p);
 		}
 	}
 	wf = maxfirst ? pg_leftmost_one_pos32(maxfirst) + 1 : 0;
@@ -175,8 +172,6 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 		out->data[out->len++] = BLK_RAW;
 		memcpy(out->data + out->len, raw, len);
 		out->len += len;
-		if (gap != sbuf)
-			pfree(gap);
 		return;
 	}
 	sift_posbytes_grow(out, out->len + 1 + bits / 8 + 8);
@@ -199,31 +194,27 @@ sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out)
 			bw_unary(&w, nb);
 			bw_put(&w, (cnt[i] - 1) & ((1U << nb) - 1), nb);
 		}
-		for (uint32 j = 0; j < ngap; j++)
-			bw_put(&w, gap[j] & (((uint32) 1 << kr) - 1), kr);
-		for (uint32 j = 0; j < ngap; j++)
-			bw_unary(&w, gap[j] >> kr);
+		if (kr)
+			for (uint32 i = 0; i < k; i++)
+				if (cnt[i] > 1)
+				{
+					const uint8 *q = gaps[i];
+
+					for (uint32 j = 1; j < cnt[i]; j++)
+						bw_put(&w, leb(&q) & ((1U << kr) - 1), kr);
+				}
+		for (uint32 i = 0; i < k; i++)
+			if (cnt[i] > 1)
+			{
+				const uint8 *q = gaps[i];
+
+				for (uint32 j = 1; j < cnt[i]; j++)
+					bw_unary(&w, leb(&q) >> kr);
+			}
 	}
 	for (; w.n > 0; w.n -= 8, w.acc >>= 8)
 		*w.p++ = (uint8) w.acc;
 	out->len = w.p - out->data;
-	if (gap != sbuf)
-		pfree(gap);
-}
-
-static inline uint64
-ckpt_read_one(BufFile *f, bool fmt64)
-{
-	uint64		v64 = 0;
-	uint32		v32 = 0;
-
-	if (fmt64)
-	{
-		BufFileReadExact(f, &v64, sizeof(v64));
-		return v64;
-	}
-	BufFileReadExact(f, &v32, sizeof(v32));
-	return v32;
 }
 
 typedef struct FileBits
@@ -404,49 +395,12 @@ stream_block(BufFile *src, BufFile *dst, uint64 from, Size len, int k)
 	return 1 + w.flushed + w.used;
 }
 
+/* The block of the k records of len bytes at the start of src, appended to dst a page at a time; returns its bytes */
 Size
-sift_posblk_spool(BufFile **records, BufFile **checkpoints, uint64 n, Size rawlen, bool fmt64, MemoryContext mcxt)
+sift_posblk_stream(BufFile *src, BufFile *dst, Size len, uint32 k)
 {
-	uint64 nck = (n + SIFT_POS_EVERY - 1) / SIFT_POS_EVERY;
-	uint64 from, size = 0;
-	BufFile *blocks = BufFileCreateTemp(false), *ckpt = BufFileCreateTemp(false);
-	uint8 raw[BLCKSZ];
-	SiftPosBytes out = {.mcxt = mcxt};
-
-	SIFT_INVARIANT(BufFileSeek(*checkpoints, 0, 0, SEEK_SET) == 0 && BufFileSeek(*records, 0, 0, SEEK_SET) == 0,
-				   "sift: could not rewind build position blocks");
-	from = ckpt_read_one(*checkpoints, fmt64);
-	SIFT_INVARIANT(from == 0, "sift: invalid initial position checkpoint");
-	for (uint64 i = 0; i < nck; i++)
-	{
-		uint64 to = i + 1 < nck ? ckpt_read_one(*checkpoints, fmt64) : rawlen;
-		uint64 len = to - from;
-		uint32 k = Min(SIFT_POS_EVERY, n - i * SIFT_POS_EVERY);
-
-		CHECK_FOR_INTERRUPTS();
-		if (fmt64)
-			BufFileWrite(ckpt, &size, sizeof(size));
-		else
-			BufFileWrite(ckpt, &(uint32) {(uint32) size}, sizeof(uint32));
-		if (len > sizeof(raw))
-			size += stream_block(*records, blocks, from, len, k);
-		else
-		{
-			BufFileReadExact(*records, raw, len);
-			out.len = 0;
-			sift_posblk_put(raw, len, k, &out);
-			BufFileWrite(blocks, out.data, out.len);
-			size += out.len;
-		}
-		from = to;
-	}
-	BufFileClose(*records);
-	BufFileClose(*checkpoints);
-	*records = blocks;
-	*checkpoints = ckpt;
-	if (out.data)
-		pfree(out.data);
-	return size;
+	SIFT_INVARIANT(BufFileSeek(src, 0, 0, SEEK_SET) == 0, "sift: could not rewind the raw position block");
+	return stream_block(src, dst, 0, len, k);
 }
 
 /* Bits of a block: nb <= 56 at bit bp (the 8 bytes from the byte of bp are readable) */
@@ -703,60 +657,67 @@ sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v)
 	return true;
 }
 
-/*
- * Appends to out the records of the k postings of the block (len bytes, 8 more readable behind it) as the writer takes them, lend[i]
- * being where the one of posting i ends in out; false when the block is not exactly what sift_posblk_put makes
- */
+/* Appends one posting's LEB128 record, using the block's forward unary cursor. */
+bool
+sift_posblk_record(SiftPosBlk *bk, uint32 i, SiftPosBytes *out)
+{
+	uint32		n = bk->cnt[i];
+	uint8	   *p;
+	uint64		rbp,
+				v;
+
+	if (bk->b[0] & BLK_RAW)
+	{
+		Size		len = bk->gofs[i + 1] - bk->gofs[i];
+
+		sift_posbytes_grow(out, out->len + len);
+		memcpy(out->data + out->len, bk->b + bk->gofs[i], len);
+		out->len += len;
+		return true;
+	}
+	sift_posbytes_grow(out, out->len + (Size) 5 * (n + (uint64) 1) + 8);
+	p = out->data + out->len;
+	v = br_get(bk->b, bk->first_bp + (uint64) i * bk->wf, bk->wf) << 1 | (n > 1);
+	p = sift_put_varint(p, v);
+	if (n > 1)
+	{
+		if (!unary_seek(bk, bk->gofs[i]))
+			return false;
+		p = sift_put_varint(p, n - 2);
+		rbp = bk->rb + bk->gofs[i] * bk->kr;
+		for (uint32 j = 1; j < n; j++)
+		{
+			uint32		g;
+
+			if (!next_gap(bk, &rbp, &g))
+				return false;
+			if (g < 0x80)
+				*p++ = (uint8) g;
+			else
+				p = sift_put_varint(p, g);
+		}
+		bk->ug += n - 1;
+	}
+	out->len = p - out->data;
+	if (i + 1 < bk->k)
+		return true;
+	if (bk->multi && !unary_seek(bk, bk->gofs[bk->k]))
+		return false;
+	return ((bk->multi ? bk->upos : bk->end_bp) + 7) / 8 == bk->nbits / 8;
+}
+
 bool
 sift_posblk_leb(const uint8 *b, uint32 len, uint32 k, SiftPosBytes *out, Size *lend)
 {
 	SiftPosBlk	bk;
-	uint8	   *p;
-	uint64		rbp;
 
 	if (!sift_posblk_open(&bk, b, len, k))
 		return false;
-	if (b[0] & BLK_RAW)
-	{
-		Size		base = out->len,
-					rawlen = len - 1;
-
-		sift_posbytes_grow(out, base + rawlen);
-		memcpy(out->data + base, b + 1, rawlen);
-		for (uint32 i = 0; i < k; i++)
-			lend[i] = base + (Size) (bk.gofs[i + 1] - 1);
-		out->len = base + rawlen;
-		return true;
-	}
-	sift_posbytes_grow(out, out->len + (Size) 5 * (2 * (Size) k + bk.gofs[k]) + 8);
-	p = out->data + out->len;
-	rbp = bk.rb;
 	for (uint32 i = 0; i < k; i++)
 	{
-		uint32		n = bk.cnt[i];
-		uint64		v = br_get(b, bk.first_bp + (uint64) i * bk.wf, bk.wf) << 1 | (n > 1);
-
-		if (v < 0x80)
-			*p++ = (uint8) v;
-		else
-			p = sift_put_varint(p, v);
-		if (n > 1)
-		{
-			p = sift_put_varint(p, n - 2);
-			for (uint32 j = 1; j < n; j++)
-			{
-				uint32		g;
-
-				if (!next_gap(&bk, &rbp, &g))
-					return false;
-				if (g < 0x80)
-					*p++ = (uint8) g;
-				else
-					p = sift_put_varint(p, g);
-			}
-		}
-		lend[i] = p - out->data;
+		if (!sift_posblk_record(&bk, i, out))
+			return false;
+		lend[i] = out->len;
 	}
-	out->len = p - out->data;
-	return (((bk.multi ? bk.upos : bk.end_bp) + 7) / 8) == len;
+	return true;
 }

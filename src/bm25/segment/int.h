@@ -148,22 +148,19 @@ typedef struct SBDocs
 	Size		size;
 	uint8	   *dl;				/* the rows of its pages one after the other, bits bits a slot */
 	uint8	   *dead;			/* a bit for each doc slot of dl: vacuumed (NULL in a clean SB) */
-	uint8		bits;			/* 4, 8 or 16: what the longest doc of the SB needs */
+	uint16		dl_base;
+	uint8		bits;			/* 1, 4, 8 or 16: width of the delta from dl_base */
 	uint32		start[SIFT_SB_PAGES + 1];	/* of the row of each page in dl, and the slots of all of them */
 } SBDocs;
 
-/*
- * The entries of one or more doc caches, least recently used last, within budget: the bytes of the entries, or with held set what those
- * contexts hold besides the entries (the inputs of a merge share one: SiftSegReaders)
- */
+/* The entries of one or more doc caches, least recently used last, with a running total of their bytes. */
 typedef struct DocLru
 {
 	SBDocs	   *newest;
 	SBDocs	   *oldest;
 	Size		used;
 	Size		budget;
-	MemoryContext held[2];
-	MemoryContext entries;		/* ... which are in this context, under held[1] */
+	MemoryContext entries;
 } DocLru;
 
 typedef struct DocCache

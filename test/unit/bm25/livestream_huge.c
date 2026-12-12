@@ -82,14 +82,14 @@ static void
 group(void *arg)
 {
 	stream_group_tf(&s, NULL, &g);
-	stream_slice_add(&s, &g, s.dc.sb[0], 0, 0, (SiftPosReader *) rec);
+	stream_slice_add(&s, &g, s.dc.sb[0], 0, 0, 0, (SiftPosReader *) rec);
 }
 
 /* A stream whose one SB has NPOST docs on its first page, each of dl 1 */
 static void
 stream_init(void)
 {
-	static SBDocs e = {.bits = 8,.start = {0, NPOST}};
+	static SBDocs e = {.dl_base = 1,.bits = 8,.start = {0, NPOST}};
 	static SBDocs *sb = &e;
 	static uint8 dl[NPOST];
 

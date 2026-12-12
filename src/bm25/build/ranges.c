@@ -606,9 +606,13 @@ sift_ranges_stitch(SiftBuildShared *shared, Relation index, SiftSegmentWriter *s
 
 	/* A segment merge keeps its destination writer live while making a range. Give each its own maintenance slice. */
 	if (rg->nsegs > 0)
-		{
+	{
+		SiftSegReadPlan plan = {0};
+
 		budget = budget >= 2 * SIFT_MEM_MIN_MAINT_BYTES ? budget - SIFT_MEM_MIN_MAINT_BYTES : 0;
-		if (rg->nsegs > sift_seg_merge_fanin(budget))
+		for (int i = 0; i < rg->nsegs; i++)
+			sift_seg_read_plan_add(&plan, &rg->seg[i]);
+		if (!sift_seg_read_plan_fits(&plan, budget))
 			budget = 0;
 	}
 	else

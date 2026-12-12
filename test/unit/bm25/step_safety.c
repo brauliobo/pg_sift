@@ -139,6 +139,36 @@ check_merge_busy_grow(void *arg)
 }
 
 static void
+check_merge_overlap(void)
+{
+	SiftSegEntry segs[10] = {0};
+	int			n = 0;
+
+	for (uint32 lo = 0; lo < 4; lo++)
+		for (uint32 hi = lo; hi < 4; hi++)
+			segs[n++] = (SiftSegEntry) {.sb_lo = lo, .sb_hi = hi};
+	for (unsigned mask = 1; mask < (1U << n); mask++)
+	{
+		SiftSegReadPlan plan = {0};
+		int			count[4] = {0},
+					depth = 0;
+
+		for (int i = n - 1; i >= 0; i--)
+		{
+			if ((mask & (1U << i)) == 0)
+				continue;
+			sift_seg_read_plan_add(&plan, &segs[i]);
+			for (uint32 sb = segs[i].sb_lo; sb <= segs[i].sb_hi; sb++)
+			{
+				count[sb]++;
+				depth = Max(depth, count[sb]);
+			}
+			SIFT_CHECKF(plan.depth == depth, "expected overlap depth %d, got %d (set %u, input %d)", depth, plan.depth, mask, i);
+		}
+	}
+}
+
+static void
 check_pack_doc_huge(void *arg)
 {
 	/* Each term adds PACK_TERM (6) + 255 = 261 bytes; pick nterms so packed size > MaxAllocSize */
@@ -180,6 +210,7 @@ check_pack_doc_huge(void *arg)
 int
 main(void)
 {
+	check_merge_overlap();
 	SIFT_CHECKF(pgshim_try(check_pack_doc_huge, NULL), "pack_doc huge test failed: %s", pgshim_errmsg);
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(check_merge_busy_grow, NULL), "merge_once busycap test failed: %s", pgshim_errmsg);

@@ -1,6 +1,6 @@
 /*
  * test/unit/bm25/posblk_postw.c - bimodal/multi-field gap fallback in bm25/posblk.c
- * and dense-SB geometric growth + poslen spool budget in bm25/postw.c.
+ * and dense-SB geometric growth + poslen spool budget in bm25/postw/.
  */
 #include "postgres.h"
 
@@ -22,7 +22,8 @@ count_repalloc_huge(void *p, Size n)
 
 #define repalloc_huge count_repalloc_huge
 #include "bm25/posblk.c"
-#include "bm25/postw.c"
+#include "bm25/postw/postw.c"
+#include "bm25/postw/spool.c"
 #undef repalloc_huge
 
 static uint64 sw_bytes;
@@ -43,6 +44,13 @@ void
 sift_sw_write_file(SiftStreamWriter *sw, BufFile *file, uint64 len)
 {
 	sw_bytes += len;
+}
+
+void
+sift_sw_write_spool(SiftStreamWriter *sw, SiftSpool *sp)
+{
+	sw_bytes += sift_spool_len(sp);
+	sift_spool_close(sp);
 }
 
 uint8
@@ -106,6 +114,14 @@ verify_roundtrip(const uint8 *rec, Size rec_len, uint32 k, const uint32 *exp_pos
 	SIFT_CHECKF(sift_posblk_leb(buf, (uint32) blk.len, k, &back, lend), "%s: sift_posblk_leb failed", label);
 	SIFT_CHECKF(back.len == rec_len && memcmp(back.data, rec, rec_len) == 0 && lend[k - 1] == rec_len,
 				"%s: leb roundtrip mismatch (len %zu vs %zu)", label, (size_t) back.len, (size_t) rec_len);
+	SIFT_CHECK(sift_posblk_open(&bk, buf, (uint32) blk.len, k));
+	for (uint32 i = 1; i < k; i += 2)
+	{
+		back.len = 0;
+		SIFT_CHECKF(sift_posblk_record(&bk, i, &back), "%s: record %u is unreadable", label, i);
+		SIFT_CHECKF(back.len == lend[i] - lend[i - 1] && memcmp(back.data, rec + lend[i - 1], back.len) == 0,
+					"%s: record %u differs after skipping a posting", label, i);
+	}
 
 	/* Truncated / corrupt header must fail cleanly */
 	back.len = 0;
@@ -204,7 +220,7 @@ check_postw_dense_sb_and_poslen(void)
 		SiftPostingWriter *w = sift_postw_begin((SiftStreamWriter *) 1, &ref, CurrentMemoryContext);
 
 		w->grouped_min = 1000;
-		sift_postw_spool(w, 2000);
+		sift_postw_spool(w, 2000 * SIFT_POSTW_BYTES);
 		for (uint32 i = 0; i < 1900; i += 64)
 		{
 			int			n = (int) Min(64, 1900 - i);
@@ -218,6 +234,7 @@ check_postw_dense_sb_and_poslen(void)
 			}
 			sift_postw_add(w, keys, tf, dl, n, NULL, NULL);
 		}
+		SIFT_CHECKF(w->sp == NULL, "writer staged below spool_limit");
 		SIFT_CHECKF(w->cap == 2000, "below spool_limit cap %u != 2000 (overshot spool_limit)", w->cap);
 		sift_postw_end_term(w, &info);
 	}
@@ -227,7 +244,7 @@ check_postw_dense_sb_and_poslen(void)
 		SiftPostingWriter *w = sift_postw_begin((SiftStreamWriter *) 1, &ref, CurrentMemoryContext);
 
 		w->grouped_min = 1000;
-		sift_postw_spool(w, 2000);
+		sift_postw_spool(w, 2000 * SIFT_POSTW_BYTES);
 		repalloc_huge_calls = 0;
 		for (uint32 i = 0; i < 20000; i += 64)
 		{
@@ -258,7 +275,7 @@ check_postw_dense_sb_and_poslen(void)
 
 		/* Valid LEB128 position record of ~1000 bytes (first=0, 1000 gaps of 0) */
 		p = sift_put_varint(p, 1);
-		p = sift_put_varint(p, 998);
+		p = sift_put_varint(p, 999);
 		memset(p, 0, 1000);
 		plen[0] = (uint32) ((p - rec) + 1000);
 

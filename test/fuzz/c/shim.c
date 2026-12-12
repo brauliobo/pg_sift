@@ -16,6 +16,7 @@
 #include "col/col.h"
 #include "col/shred/shred.h"
 #include "core/f1/store/store.h"
+#include "core/memtrack.h"
 #include "shim.h"
 
 extern void kt_cpu_init(void);	/* test/common/cpushim.c */
@@ -164,6 +165,18 @@ void
 sift_sw_write_file(SiftStreamWriter *sw, BufFile *file, uint64 len)
 {
 	UNREACHED("sift_sw_write_file");
+}
+
+void
+sift_sw_write_spool(SiftStreamWriter *sw, SiftSpool *sp)
+{
+	UNREACHED("sift_sw_write_spool");
+}
+
+Size
+sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	UNREACHED("sift_mem_budget_bytes");
 }
 
 /* The stream a target reads: one buffer, bounds-checked as the real reader checks a segment (sift_sr_get is the only place that knows the size) */

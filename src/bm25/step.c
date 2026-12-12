@@ -663,13 +663,6 @@ merge_budget(void)
 	return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
 }
 
-/* What the readers hold for an input (sift_seg_input_bytes) */
-static Size
-input_bytes(const SiftSegEntry *e)
-{
-	return sift_seg_input_bytes(e->sb_hi - e->sb_lo + 1);
-}
-
 /*
  * The segments a merge of VACUUM takes, the smallest, to bring excess segments down to the target: all of them at once when one merge
  * reads that many (each doc rewritten once), else as many as leave every later merge full (a k-way merge tree with the fewest rewrites)
@@ -690,28 +683,31 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	uint64		total = 0,
 				hard = merge_hard_cap(index),
 				soft = merge_soft_cap(goal);
-	Size		room = sift_seg_inputs_room(merge_budget()),
-				held = 0;
-	int			k = 0,
-				fanin = Max(2, sift_seg_merge_fanin(merge_budget()));
+	Size		budget = merge_budget();
+	SiftSegReadPlan plan = {0};
+	int			k = 0;
+	bool		vacuum = counted && goal == SIFT_GOAL_VACUUM;
 
 	for (int i = 0; i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes > hard / 2)
 			excess--;
-	if (counted && goal == SIFT_GOAL_VACUUM && excess > 0)
-		n = pick_smallest(snap, vacuum_round(excess, fanin), sift_index_options(index)->merge_fanin, hard, sel);
+	if (vacuum && excess > 0)
+		n = pick_smallest(snap, Min(excess + 1, MAX_MERGE_FANIN), sift_index_options(index)->merge_fanin, hard, sel);
 	if (n == 0)
 		n = pick_policy(index, snap, force, counted && excess <= 0, hard, sel);
-	/* VACUUM merges down to the target and no further */
-	if (counted && goal == SIFT_GOAL_VACUUM && n > 1)
+	if (vacuum && n > 1)
 		n = Min(n, excess + 1);
 
-	/* pairwise merges stay possible whatever the budget */
-	while (k < n && k < fanin && sel->seg[k].bytes <= hard - total && (k < 2 || (total + sel->seg[k].bytes <= soft && held + input_bytes(&sel->seg[k]) <= room)))
+	/* Pairwise merges stay possible whatever the budget. */
+	for (; k < Min(n, MAX_MERGE_FANIN) && sel->seg[k].bytes <= hard - total; k++)
 	{
-		held += input_bytes(&sel->seg[k]);
-		total += sel->seg[k++].bytes;
+		total += sel->seg[k].bytes;
+		sift_seg_read_plan_add(&plan, &sel->seg[k]);
+		if (k >= 2 && (total > soft || !sift_seg_read_plan_fits(&plan, budget)))
+			break;
 	}
+	if (vacuum && k > 1)
+		k = vacuum_round(excess, k);
 	sel->cut = k < n;
 	return k < Min(n, 2) ? 0 : k;
 }

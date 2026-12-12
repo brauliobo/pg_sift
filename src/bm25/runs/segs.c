@@ -14,6 +14,51 @@
 
 #define ULL(x)			((unsigned long long) (x))
 
+static void
+read_plan_edge(SiftSegReadPlan *plan, uint64 edge)
+{
+	int		i = plan->nedges++;
+
+	for (; i > 0 && plan->edges[i - 1] > edge; i--)
+		plan->edges[i] = plan->edges[i - 1];
+	plan->edges[i] = edge;
+}
+
+/* An input starts when the merge reaches its first SB. Starts precede ends of the same SB. */
+void
+sift_seg_read_plan_add(SiftSegReadPlan *plan, const SiftSegEntry *seg)
+{
+	int		active = 0;
+
+	read_plan_edge(plan, (uint64) seg->sb_lo * 2);
+	read_plan_edge(plan, (uint64) seg->sb_hi * 2 + 1);
+	for (int i = 0; i < plan->nedges; i++)
+	{
+		active += plan->edges[i] & 1 ? -1 : 1;
+		plan->depth = Max(plan->depth, active);
+	}
+	plan->inputs += sift_seg_input_bytes(seg->sb_hi - seg->sb_lo + 1);
+}
+
+static Size
+read_plan_bytes(const SiftSegReadPlan *plan)
+{
+	return plan->inputs + plan->depth * sift_seg_reading_bytes();
+}
+
+/* The doc cache keeps at least a quarter of the readers' share, including for a forced pairwise merge. */
+static Size
+read_plan_room(Size reader)
+{
+	return reader - reader / 4;
+}
+
+bool
+sift_seg_read_plan_fits(const SiftSegReadPlan *plan, Size budget)
+{
+	return read_plan_bytes(plan) <= read_plan_room(sift_merge_reader_bytes(budget));
+}
+
 /*
  * The input segments of a merge read directly: a reader of each is a RunReader with a cursor in place of a run file, so that the merge of
  * docs and terms is the one of runs. The segments have a live doc each (sift_seg_live_stats).
@@ -22,7 +67,17 @@ static RunReader *
 open_seg_readers(SiftSegment **segs, int nsegs, Size budget, bool terms, const SiftTermCut *lo, bool *positions)
 {
 	RunReader  *rd = palloc0(nsegs * sizeof(RunReader));
-	SiftSegReaders *readers = terms ? sift_seg_readers(sift_merge_reader_bytes(budget), segs[0]->mcxt) : NULL;
+	SiftSegReaders *readers = NULL;
+
+	if (terms)
+	{
+		SiftSegReadPlan plan = {0};
+		Size		reader = sift_merge_reader_bytes(budget);
+
+		for (int i = 0; i < nsegs; i++)
+			sift_seg_read_plan_add(&plan, &segs[i]->entry);
+		readers = sift_seg_readers(reader - Min(read_plan_bytes(&plan), read_plan_room(reader)), plan.depth);
+	}
 
 	*positions = true;
 	for (int i = 0; i < nsegs; i++)

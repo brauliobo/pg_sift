@@ -230,6 +230,8 @@ typedef struct SiftBuildPart
 extern void mem_watch(MemoryContext cxt);
 extern void mem_track(SiftBuildShared *shared, int slot);
 extern void mem_clear(void);
+struct SiftMemTracker;
+extern void mem_watch_tracker(struct SiftMemTracker *tracker);
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
 
 static inline bool

@@ -156,24 +156,16 @@ extern SiftRun *sift_inv_spill_fileset(SiftInvBuf *buf, RunHome *home);
 /* The most runs one merge reads: its buffers must fit the budget, the leader reads this many of each worker */
 #define MAX_MERGE_FANIN	256
 
-/*
- * What the readers' share (sift_merge_reader_bytes) leaves for the inputs of a merge of segments (sift_seg_input_bytes each) once those
- * that read a term at once hold their work (SIFT_SEG_READING_AT_ONCE times sift_seg_reading_bytes), and so the most inputs of one SB
- */
-static inline Size
-sift_seg_inputs_room(Size budget)
+typedef struct SiftSegReadPlan
 {
-	Size		reader = sift_merge_reader_bytes(budget),
-				reading = SIFT_SEG_READING_AT_ONCE * sift_seg_reading_bytes();
+	uint64		edges[2 * MAX_MERGE_FANIN];
+	int			nedges;
+	int			depth;
+	Size		inputs;
+} SiftSegReadPlan;
 
-	return reader > reading ? reader - reading : 0;
-}
-
-static inline int
-sift_seg_merge_fanin(Size budget)
-{
-	return Min(MAX_MERGE_FANIN, sift_seg_inputs_room(budget) / sift_seg_input_bytes(1));
-}
+extern void sift_seg_read_plan_add(SiftSegReadPlan *plan, const SiftSegEntry *seg);
+extern bool sift_seg_read_plan_fits(const SiftSegReadPlan *plan, Size budget);
 
 /*
  * The segment of a group of runs written by several processes, each a range of the terms (the build of a parallel CREATE INDEX): the

@@ -21,7 +21,8 @@ bm25/query/query.c
 bm25/query/analyze.c
 bm25/query/match.c
 bm25/posting/posting.c
-bm25/postw.c
+bm25/postw/postw.c
+bm25/postw/spool.c
 bm25/pos.c
 bm25/posblk.c
 bm25/dict/dict.c
@@ -122,6 +123,7 @@ core/popcount.h
 core/ring.h
 bm25/posting/posting.h
 bm25/posting/int.h
+bm25/postw/int.h
 bm25/prefix.h
 bm25/deadkeys.h
 bm25/wmemo.h

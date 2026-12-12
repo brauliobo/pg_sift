@@ -137,9 +137,9 @@ extern void sift_postw_add_source(SiftPostingWriter *w, SiftKey key, uint8 tf, u
 
 /*
  * A term that takes term_bytes (SIFT_POSTW_BYTES a posting, and SIFT_GROUPED_MIN_DF postings) is staged group by group
- * in temporary files while it arrives, and its blob is copied from them when it ends, the same bytes as from memory. The
- * memory of a term is then the postings of its last group and 36 bytes of each group (a superblock), whatever its df;
- * below term_bytes it is the postings (SIFT_POSTW_BYTES each, as without). A writer without a stream stages nothing.
+ * in temporary files while it arrives, and its blob is copied from them when it ends, the same bytes as from memory. Its
+ * memory is then the postings of its last group and what its spools keep of their share, whatever its df; below
+ * term_bytes it is the postings (SIFT_POSTW_BYTES each, as without). A writer without a stream stages nothing.
  */
 #define SIFT_POSTW_BYTES	10
 extern void sift_postw_spool(SiftPostingWriter *w, Size term_bytes);
@@ -288,6 +288,7 @@ typedef struct SiftPosReader SiftPosReader;
 
 extern SiftPosReader *sift_post_pos_reader(SiftPostingCursor *c, MemoryContext mcxt);
 extern const uint8 *sift_post_pos_next(SiftPosReader *r, uint32 *len);
+extern const uint8 *sift_post_pos_record(SiftPosReader *r, uint32 rank, uint32 *len);
 /* What sift_seg_walk checks of a term's records: the next one starts at its block's checkpoint, and none is left after the last posting */
 extern bool sift_post_pos_ckpt_ok(SiftPosReader *r, uint32 rank);
 extern uint64 sift_post_pos_rest(const SiftPosReader *r);

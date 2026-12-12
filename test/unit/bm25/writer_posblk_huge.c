@@ -1,7 +1,7 @@
 /*
  * test/unit/bm25/writer_posblk_huge.c - 64-bit directory array sizing in writer.c (sbdir/adir/fdir
  * past MaxAllocSize without uint32 maxsb*ncols overflow) and Size-length huge byte buffers in
- * posblk.c / pos.c / postw.c past 1 GiB (MaxAllocSize).
+ * posblk.c / pos.c / postw/ past 1 GiB (MaxAllocSize).
  */
 #include "postgres.h"
 
@@ -14,7 +14,8 @@
 
 #include "bm25/posblk.c"
 #include "bm25/pos.c"
-#include "bm25/postw.c"
+#include "bm25/postw/postw.c"
+#include "bm25/postw/spool.c"
 #include "bm25/writer.c"
 
 void
@@ -136,7 +137,7 @@ run_flush_sb(void *arg)
 static void
 check_writer_dir_huge(void)
 {
-	SiftSegmentWriter w = {.budget = 128 * 1024};
+	SiftSegmentWriter w = {.pool = {.budget = sift_merge_writer_bytes(128 * 1024)}};
 	uint64		offmask[SIFT_SB_PAGES * SIFT_OFFMASK_WORDS] = {0};
 	uint16		dl[1] = {1};
 
@@ -145,6 +146,7 @@ check_writer_dir_huge(void)
 	w.offmask = offmask;
 	w.dl = dl;
 	w.slotcap = 1;
+	w.pool.used = OFFMASK_BYTES + slot_bytes(&w, w.slotcap);
 	w.nslots = 1;
 	w.pagemask[0] = 1;
 	w.maxoff[0] = 1;

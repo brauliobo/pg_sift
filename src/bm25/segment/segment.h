@@ -496,20 +496,17 @@ extern void sift_seg_stream(SiftSegment *seg, Size budget, const SiftSegSink *si
 
 /*
  * The same live part of a segment as a cursor, for a merge that reads its input segments directly: the docs in key order, or the
- * terms from lo (NULL: the first) with a live posting, each with its postings in key order. A cursor reads either, not both. next_term gives info->df an upper bound on live postings; the term and info are valid until the next call.
+ * terms from lo (NULL: the first), each with its live postings in key order. A cursor reads either, not both. next_term gives info->df an upper bound on live postings; the term and info are valid until the next call.
  */
 typedef struct SiftSegCursor SiftSegCursor;
 
 /*
  * The readers of a merge: the cursors over its input segments share the work of reading a term's postings (its decode state and the
- * arrays of its group and pending postings), which a cursor holds only while it reads them, and one doc cache, whose entries go before
- * what the inputs (the contexts of their segments, inputs, and of the cursors, the current one) and the entries hold passes budget
+ * arrays of its group and pending postings), which a cursor holds only while it reads them, and share a doc cache.
  */
 typedef struct SiftSegReaders SiftSegReaders;
 
-extern SiftSegReaders *sift_seg_readers(Size budget, MemoryContext inputs);
-/* The inputs of a merge that read a term at once: those whose key ranges meet, two where a segment ends in the SB the next begins */
-#define SIFT_SEG_READING_AT_ONCE	2
+extern SiftSegReaders *sift_seg_readers(Size budget, int depth);
 /* What a merge holds for an input of nsb SBs, and more for each input that reads a term */
 extern Size sift_seg_input_bytes(uint32 nsb);
 extern Size sift_seg_reading_bytes(void);

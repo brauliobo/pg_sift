@@ -147,7 +147,7 @@ CASES = [
     Case("maint_f2_maintain_api", "C", 2, "zero", 12, ("select * from sift.maintain('c4h_{s}_col')", "select * from sift.maintain('c4t_{s}')"), settings=Z1,
          setup=heap("c4h", "delete from c4h_{s} where k_lo < 2;") + tbl("c4t", "delete from c4t_{s} where k_lo < 2;"), drop=drops("c4h", "c4t"), settled=True),
     Case("maint_f2_check_verify", "C", 2, "zero", 12, ("select count(*) from sift.check('c5_{s}_col', true)",), setup=heap("c5"), drop=drops("c5"), settings=Z1),
-    Case("maint_bm25_vacuum_bound", "C", 2, "cap", 12, ("vacuum c6_{s}",), setup=segments("c6", expr="title || ' ' || txt"), drop=drops("c6"), cap_mb=2.5,
+    Case("maint_bm25_vacuum_bound", "C", 2, "cap", 12, ("vacuum c6_{s}",), setup=segments("c6", expr="title || ' ' || txt"), drop=drops("c6"), cap_mb=2,
          settings="set sift.vacuum_rewrite_limit=1;"),
     Case("maint_autovacuum_isolation", "C", 2, "zero", 12, (), kind="av"),
     Case("maint_disk_amp_3cycles", "C", 2, "zero", 12, (), kind="disk", settings=Z1),

@@ -11,7 +11,11 @@ void
 batch_flush(Batch *bt)
 {
 	if (bt->n)
+	{
 		sift_postw_add(bt->pw, bt->keys, bt->tf, bt->dl, bt->n, bt->haspos ? bt->pos : NULL, bt->plen);
+		if (bt->poslen >= bt->pos_limit / 4)
+			MEM_SAMPLE();
+	}
 	bt->n = 0;
 	bt->poslen = 0;
 }
@@ -263,9 +267,10 @@ merge_posting(Batch *bt, RunReader *r, uint8 *buf, Size cap)
 	}
 }
 
-static void
-merge_postings(Batch *bt, RunReader **cur, int n, RunReader **act)
+static bool
+merge_postings(MergeOut *mo, Batch *bt, RunReader **cur, int n, RunReader **act, const char *term, int len, uint64 df)
 {
+	bool		wrote = false;
 	int			live = 0,
 				next = 0;
 	uint8		pos[BLCKSZ];
@@ -295,7 +300,12 @@ merge_postings(Batch *bt, RunReader **cur, int n, RunReader **act)
 			}
 		}
 		if (live == 0)
-			break;
+			return wrote;
+		if (!wrote)
+		{
+			out_begin_term(mo, bt, term, len, df);
+			wrote = true;
+		}
 		r = act[0];
 		limit = next < n ? cur[next]->klo : PG_UINT64_MAX;
 		if (live > 1)
@@ -359,13 +369,14 @@ runs_merge_terms(RunReader *rd, int nruns, bool positions, MergeOut *mo, const S
 			bt->haspos &= cur[i]->thaspos;
 			df += cur[i]->df;
 		}
-		out_begin_term(mo, bt, term, len, df);
-		merge_postings(bt, cur, k, act);
-		batch_flush(bt);
-		if (mo->sw)
-			sift_segw_end_term(mo->sw);
-		else
-			runs_run_note_term(mo->run, len, df, bt->termpos);
+		if (merge_postings(mo, bt, cur, k, act, term, len, df))
+		{
+			batch_flush(bt);
+			if (mo->sw)
+				sift_segw_end_term(mo->sw);
+			else
+				runs_run_note_term(mo->run, len, df, bt->termpos);
+		}
 		for (int i = 0; i < k; i++)
 		{
 			runs_reader_next_term(cur[i]);

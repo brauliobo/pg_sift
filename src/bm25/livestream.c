@@ -25,18 +25,6 @@ lru_push(DocLru *lru, SBDocs *e)
 	lru->newest = e;
 }
 
-/* What the cache is charged with, add more bytes of entries */
-static Size
-lru_charge(const DocLru *lru, Size add)
-{
-	Size		held = lru->used + add;
-
-	if (lru->held[0])
-		held += MemoryContextMemAllocated(lru->held[0], true) + MemoryContextMemAllocated(lru->held[1], true) -
-			MemoryContextMemAllocated(lru->entries, true);
-	return held;
-}
-
 /*
  * The dirty bit of an SB is cached when the segment is first asked for docs, and goes stale when docs are deleted through the
  * same SiftSegment later (the MariaDB merge drops its dead documents first): a segment with a vacuumed doc is dirty in every SB
@@ -71,27 +59,55 @@ sbdocs_layout(SiftSegment *seg, const SiftDocChunk *ch, SBDocs *e)
 static inline uint16
 sbdocs_slot_dl(const SBDocs *e, uint32 slot)
 {
-	if (e->bits == 16)
-		return ((const uint16 *) e->dl)[slot];
-	return e->bits == 8 ? e->dl[slot] : e->dl[slot / 2] >> (slot % 2 * 4) & 15;
+	uint16		code;
+
+	switch (e->bits)
+	{
+		case 1:
+			code = (e->dl[slot / 8] >> (slot % 8)) & 1;
+			break;
+		case 4:
+			code = (e->dl[slot / 2] >> (slot % 2 * 4)) & 15;
+			break;
+		case 8:
+			code = e->dl[slot];
+			break;
+		default:
+			code = ((const uint16 *) e->dl)[slot];
+			break;
+	}
+	return code ? e->dl_base + code - 1 : 0;
 }
 
 static inline void
 sbdocs_put_dl(SBDocs *e, uint32 slot, uint16 dl)
 {
-	if (e->bits == 16)
-		((uint16 *) e->dl)[slot] = dl;
-	else if (e->bits == 8)
-		e->dl[slot] = dl;
-	else
-		e->dl[slot / 2] |= dl << (slot % 2 * 4);
+	uint16		code = dl ? dl - e->dl_base + 1 : 0;
+
+	switch (e->bits)
+	{
+		case 1:
+			e->dl[slot / 8] |= code << (slot % 8);
+			break;
+		case 4:
+			e->dl[slot / 2] |= code << (slot % 2 * 4);
+			break;
+		case 8:
+			e->dl[slot] = code;
+			break;
+		default:
+			((uint16 *) e->dl)[slot] = code;
+			break;
+	}
 }
 
-/* The bits a slot of the SB needs for the longest of its docs */
-static uint8
-sbdocs_bits(SiftSegment *seg, const SiftDocChunk *ch, const SBDocs *e)
+/* Store nonzero lengths as deltas from their minimum. Zero remains an empty slot. */
+static void
+sbdocs_format(SiftSegment *seg, const SiftDocChunk *ch, SBDocs *e)
 {
-	uint16		maxdl = 0;
+	uint16		mindl = PG_UINT16_MAX,
+				maxdl = 0;
+	uint32		span;
 
 	for (int p = 0; p < SIFT_SB_PAGES; p++)
 	{
@@ -101,9 +117,15 @@ sbdocs_bits(SiftSegment *seg, const SiftDocChunk *ch, const SBDocs *e)
 			continue;
 		sift_seg_page(seg, ch, p, NULL, &dl);
 		for (uint32 i = 0; i < e->start[p + 1] - e->start[p]; i++)
-			maxdl = Max(maxdl, dl[i]);
+			if (dl[i])
+			{
+				mindl = Min(mindl, dl[i]);
+				maxdl = Max(maxdl, dl[i]);
+			}
 	}
-	return maxdl < 16 ? 4 : maxdl < 256 ? 8 : 16;
+	e->dl_base = maxdl ? mindl : 1;
+	span = maxdl ? maxdl - mindl : 0;
+	e->bits = span == 0 ? 1 : span < 15 ? 4 : span < 255 ? 8 : 16;
 }
 
 /* The vacuumed docs of page p in e->dead */
@@ -140,7 +162,7 @@ sbdocs_build(DocCache *dc, int64 at)
 	sift_seg_docs(seg, docmap(seg)->dir[at].sb, &ch);
 	dirty_everywhere(seg, &ch);
 	sbdocs_layout(seg, &ch, &layout);
-	layout.bits = sbdocs_bits(seg, &ch, &layout);
+	sbdocs_format(seg, &ch, &layout);
 	total = layout.start[SIFT_SB_PAGES];
 	dllen = ((Size) total * layout.bits + 7) / 8;
 	deadlen = ch.dirty ? (total + 7) / 8 : 0;
@@ -150,6 +172,7 @@ sbdocs_build(DocCache *dc, int64 at)
 	e->dc = dc;
 	memcpy(e->start, layout.start, sizeof(layout.start));
 	e->bits = layout.bits;
+	e->dl_base = layout.dl_base;
 	e->dl = (uint8 *) (e + 1);
 	e->dead = e->dl + dllen;
 	for (int p = 0; p < SIFT_SB_PAGES; p++)
@@ -191,7 +214,7 @@ sbdocs_get(DocCache *dc, uint32 sb)
 		return e;
 	}
 	e = sbdocs_build(dc, at);
-	while (lru->oldest && lru_charge(lru, e->size) > lru->budget)
+	while (lru->oldest && lru->used + e->size > lru->budget)
 	{
 		SBDocs	   *old = lru->oldest;
 
@@ -215,10 +238,13 @@ sbdocs_raw(DocCache *dc, const SBDocs *e, SiftKey key, uint32 *slot)
 {
 	int			page = sift_key_block(key) & (SIFT_SB_PAGES - 1),
 				off = (key & 0xFFFF) - 1;
+	uint16		dl = 0;
 
-	if (off < 0 || (uint32) off >= e->start[page + 1] - e->start[page] || sbdocs_slot_dl(e, *slot = e->start[page] + off) == 0)
+	if (off >= 0 && (uint32) off < e->start[page + 1] - e->start[page])
+		dl = sbdocs_slot_dl(e, *slot = e->start[page] + off);
+	if (dl == 0)
 		corrupt(dc->seg, "Posting (%u,%u) is not a doc of the segment.", sift_key_block(key), (uint32) (key & 0xFFFF));
-	return sbdocs_slot_dl(e, *slot);
+	return dl;
 }
 
 /* The dl of the doc with this key, 0 when it was vacuumed */
@@ -275,8 +301,7 @@ struct SiftSegReaders
 	DocLru		lru;			/* the doc caches of the cursors */
 	StreamWork *free;
 	int			made;
-	int			want;			/* the works it makes before it takes one from a parked cursor (sift_seg_reading_bytes) */
-	struct SiftSegCursor *parked;	/* the cursors that hold a work on a term they have not begun to deliver, oldest first */
+	int			want;			/* peak overlap of the readers' superblock ranges */
 };
 
 typedef struct Stream
@@ -297,14 +322,13 @@ typedef struct Stream
 } Stream;
 
 SiftSegReaders *
-sift_seg_readers(Size budget, MemoryContext inputs)
+sift_seg_readers(Size budget, int depth)
 {
 	SiftSegReaders *pool = palloc0(sizeof(SiftSegReaders));
 
 	pool->cxt = CurrentMemoryContext;
-	pool->want = SIFT_SEG_READING_AT_ONCE;
-	pool->lru = (DocLru) {.budget = budget,.held = {inputs, CurrentMemoryContext},
-	.entries = AllocSetContextCreate(CurrentMemoryContext, "sift doc cache", ALLOCSET_SMALL_SIZES)};
+	pool->want = depth;
+	pool->lru = (DocLru) {.budget = budget, .entries = AllocSetContextCreate(CurrentMemoryContext, "sift doc cache", ALLOCSET_SMALL_SIZES)};
 	return pool;
 }
 
@@ -393,7 +417,7 @@ stream_group_tf(Stream *s, SiftPostingCursor *c, const sift_grp *g)
 
 /* Adds the live postings of slice w of the group to the pending ones, rank: of its first posting in the group; pr: the records of the term (read in step with the postings) */
 static uint32
-stream_slice_add(Stream *s, const sift_grp *g, const SBDocs *e, int w, uint32 rank, SiftPosReader *pr)
+stream_slice_add(Stream *s, const sift_grp *g, const SBDocs *e, int w, uint32 rank, uint32 group_rank, SiftPosReader *pr)
 {
 	uint32		k = stream_slice(s, g, w);
 	StreamWork *sw = s->w;
@@ -424,6 +448,8 @@ stream_slice_add(Stream *s, const sift_grp *g, const SBDocs *e, int w, uint32 ra
 			s->poslen += len;
 			sw->plen[s->n] = len;
 		}
+		else if (s->sink == NULL)
+			sw->plen[s->n] = group_rank + rank + j;
 		sw->keys[s->n] = sw->tids[j];
 		sw->tf[s->n] = sw->gtf[rank + j];
 		if (s->field >= 0)
@@ -456,7 +482,7 @@ stream_slice_add(Stream *s, const sift_grp *g, const SBDocs *e, int w, uint32 ra
 
 /* Live postings of the term, counted without delivering them */
 static uint64
-stream_count(Stream *s, SiftPostingCursor *c)
+stream_live_count(Stream *s, SiftPostingCursor *c)
 {
 	uint64		live = 0;
 
@@ -475,14 +501,14 @@ stream_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 	Stream	   *s = arg;
 	SiftPostingCursor *c = sift_post_open_stream(&s->seg->sr, info, s->w->tcxt);
 	bool		haspos = (info->flags & SIFT_TERM_POS) != 0,
-				buffered = s->dirty && info->df <= STREAM_POSTINGS;
+				buffered = s->dirty && !haspos && info->df <= STREAM_POSTINGS;
 	SiftPosReader *pr = haspos ? sift_post_pos_reader(c, s->w->tcxt) : NULL;
 	SiftTermInfo live = *info;
 
 	s->field = s->sink->field_posting_dl && SIFT_FIELD_TERM(term[0], s->nf) ? (unsigned char) term[0] - SIFT_FIELD_BASE : -1;
 	/* the df of a term goes first: known, counted, or (a small term of a vacuumed segment) that of its buffered postings */
 	if (s->dirty && !buffered)
-		live.df = stream_count(s, c);
+		live.df = stream_live_count(s, c);
 	if (!buffered && live.df > 0)
 		s->sink->term(s->arg, term, len, &live);
 	s->streaming = !buffered;
@@ -494,7 +520,7 @@ stream_term(void *arg, const char *term, int len, const SiftTermInfo *info)
 			stream_group_tf(s, c, g);
 			for (int w = 0, rank = 0; w < STREAM_SLICES; w++)
 			{
-				rank += stream_slice_add(s, g, docs, w, rank, pr);
+				rank += stream_slice_add(s, g, docs, w, rank, 0, pr);
 				if (!buffered)
 					stream_flush(s, haspos);
 			}
@@ -580,8 +606,6 @@ struct SiftSegCursor
 	Stream		s;
 	MemoryContext cxt;
 	SiftSegReaders *pool;			/* where the work of a term comes from (s.w while the cursor holds one) */
-	struct SiftSegCursor *next_parked;	/* in pool->parked */
-	bool		parked;
 	/* docs */
 	uint32		next_sb;
 	bool		docs_started;
@@ -601,7 +625,7 @@ struct SiftSegCursor
 	int			w;
 	uint32		rank;
 	uint32		ri;				/* of the pending postings, the next to deliver */
-	Size		poff;			/* ... and where its record starts in s.pos */
+	uint32		group_rank;		/* first posting of the current group in the term */
 };
 
 SiftSegCursor *
@@ -629,49 +653,16 @@ sift_seg_cursor(SiftSegment *seg, SiftSegReaders *pool, const char *lo, int lole
 	return c;
 }
 
-static void
-park(SiftSegCursor *c)
-{
-	SiftSegCursor **at = &c->pool->parked;
-
-	while (*at)
-		at = &(*at)->next_parked;
-	*at = c;
-	c->next_parked = NULL;
-	c->parked = true;
-}
-
-static void
-unpark(SiftSegCursor *c)
-{
-	SiftSegCursor **at = &c->pool->parked;
-
-	while (*at != c)
-		at = &(*at)->next_parked;
-	*at = c->next_parked;
-	c->parked = false;
-}
-
-static void term_close(SiftSegCursor *c);
-
-/* A work for the term of a cursor: a free one, a new one while the pool has made fewer than it wants, else the oldest parked cursor's */
 static StreamWork *
 work_take(SiftSegReaders *pool)
 {
 	StreamWork *w = pool->free;
-	SiftSegCursor *victim = pool->parked;
 
 	if (w)
 		pool->free = w->next;
-	else if (pool->made >= pool->want && victim)
-	{
-		unpark(victim);
-		term_close(victim);
-		w = pool->free;
-		pool->free = w->next;
-	}
 	else
 	{
+		SIFT_INVARIANT(pool->made < pool->want, "sift: merge inputs exceed their planned overlap depth");
 		w = work_new(pool->cxt);
 		pool->made++;
 	}
@@ -684,17 +675,14 @@ term_open(SiftSegCursor *c)
 {
 	Stream	   *s = &c->s;
 
-	if (s->w == NULL)
-		s->w = work_take(c->pool);
-	MemoryContextReset(s->w->tcxt);
+	s->w = work_take(c->pool);
 	c->pc = sift_post_open_stream(&s->seg->sr, &c->found, s->w->tcxt);
-	c->pr = (c->found.flags & SIFT_TERM_POS) ? sift_post_pos_reader(c->pc, s->w->tcxt) : NULL;
-	s->n = c->ri = 0;
-	s->poslen = c->poff = 0;
+	c->pr = NULL;
+	s->n = c->ri = c->group_rank = 0;
 	c->g = NULL;
 }
 
-/* ... and gives the work and the SB its segment read back: the term is read, or the cursor only looked for its next live one */
+/* Gives the work and the SB its segment read back when the term ends. */
 static void
 term_close(SiftSegCursor *c)
 {
@@ -709,8 +697,6 @@ term_close(SiftSegCursor *c)
 void
 sift_seg_cursor_close(SiftSegCursor *c)
 {
-	if (c->parked)
-		unpark(c);
 	term_close(c);
 	MemoryContextDelete(c->cxt);
 }
@@ -782,9 +768,10 @@ cursor_fill(SiftSegCursor *c)
 	while (c->ri == s->n)
 	{
 		s->n = c->ri = 0;
-		s->poslen = c->poff = 0;
 		if (c->g == NULL || c->w == STREAM_SLICES)
 		{
+			if (c->g)
+				c->group_rank += c->rank;
 			CHECK_FOR_INTERRUPTS();
 			if ((c->g = sift_next(sift_post_cursor(c->pc))) == NULL)
 				return false;
@@ -793,42 +780,37 @@ cursor_fill(SiftSegCursor *c)
 			c->rank = 0;
 		}
 		/* the entry of the SB, looked up again at every slice: the other inputs of a merge evict from the same cache between them */
-		c->rank += stream_slice_add(s, c->g, sbdocs_get(&s->dc, c->g->gid), c->w++, c->rank, c->pr);
+		c->rank += stream_slice_add(s, c->g, sbdocs_get(&s->dc, c->g->gid), c->w++, c->rank, c->group_rank, NULL);
 	}
 	return true;
 }
 
-/*
- * The next term with a live posting, its first postings read to know it. The cursor keeps the work that holds them, parked: a merge keeps
- * every input on its next term but reads few at a time, so that a cursor that needs a work while the pool has what it wants takes the
- * oldest parked one's (which opens its term again when it is read, sift_seg_cursor_posting)
- */
+/* Read dictionary entries independently of the posting cursors. */
 bool
 sift_seg_cursor_term(SiftSegCursor *c, const char **term, int *len, SiftTermInfo *info)
 {
 	Stream	   *s = &c->s;
-	bool		live = false;
 
-	if (c->parked)
-		unpark(c);
-	else
-		SIFT_INVARIANT(s->w == NULL, "sift: a merge input left its term with postings unread, holding what reading it takes");
-	while (!live && sift_dict_iter_next(c->dit, term, len, &c->found))
+	SIFT_INVARIANT(s->w == NULL, "sift: a merge input left its postings unread");
+	while (sift_dict_iter_next(c->dit, term, len, &c->found))
 	{
+		bool		live = true;
+
 		s->field = SIFT_FIELD_TERM((*term)[0], s->nf) ? (unsigned char) (*term)[0] - SIFT_FIELD_BASE : -1;
-		if (s->field >= 0 && s->legacy == NULL && s->seg->fmt < SIFT_SEGFMT_FIELDDL)
-			s->legacy = sift_seg_legacy_field_dl(s->seg, s->nf, c->cxt);
-		term_open(c);
-		live = cursor_fill(c);
+		if (s->dirty && !(c->found.flags & SIFT_TERM_POS))
+		{
+			/* A dead term without positions must not drop the live inputs' positions. */
+			term_open(c);
+			live = stream_live_count(s, c->pc) != 0;
+			term_close(c);
+		}
+		if (live)
+		{
+			*info = c->found;
+			return true;
+		}
 	}
-	*info = c->found;
-	if (!live)
-	{
-		term_close(c);
-		return false;
-	}
-	park(c);
-	return true;
+	return false;
 }
 
 bool
@@ -836,10 +818,12 @@ sift_seg_cursor_posting(SiftSegCursor *c, SiftKey *key, uint8 *tf, uint16 *dl, c
 {
 	Stream	   *s = &c->s;
 
-	if (c->parked)
-		unpark(c);
-	else if (s->w == NULL)
+	if (s->w == NULL)
+	{
+		if (s->field >= 0 && s->legacy == NULL && s->seg->fmt < SIFT_SEGFMT_FIELDDL)
+			s->legacy = sift_seg_legacy_field_dl(s->seg, s->nf, c->cxt);
 		term_open(c);
+	}
 	if (!cursor_fill(c))
 	{
 		term_close(c);
@@ -848,11 +832,11 @@ sift_seg_cursor_posting(SiftSegCursor *c, SiftKey *key, uint8 *tf, uint16 *dl, c
 	*key = s->w->keys[c->ri];
 	*tf = s->w->tf[c->ri];
 	*dl = s->w->dl[c->ri];
-	if (c->pr)
+	if (c->found.flags & SIFT_TERM_POS)
 	{
-		*len = s->w->plen[c->ri];
-		*rec = s->w->pos + c->poff;
-		c->poff += *len;
+		if (c->pr == NULL)
+			c->pr = sift_post_pos_reader(c->pc, s->w->tcxt);
+		*rec = sift_post_pos_record(c->pr, s->w->plen[c->ri], len);
 	}
 	else
 		*rec = NULL, *len = 0;
