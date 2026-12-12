@@ -375,6 +375,17 @@ buf_write(char **buf, uint64 *len, uint64 *cap, const void *src, uint64 n)
 	*len += n;
 }
 
+/* Writes the n values of src, each cast to T */
+#define DYN_WRITE_NARROW(T, buf, len, cap, src, n) \
+	do { \
+		T		   *narrow_ = palloc((Size) Max((n), 1) * sizeof(T)); \
+\
+		for (uint32 r_ = 0; r_ < (n); r_++) \
+			narrow_[r_] = (T) (src)[r_]; \
+		buf_write((buf), (len), (cap), narrow_, (uint64) (n) * sizeof(T)); \
+		pfree(narrow_); \
+	} while (0)
+
 void *
 sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 {
@@ -478,23 +489,9 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 		else if (sc->dominant_tag == SIFT_DYN_INT64)
 		{
 			if (sc_flags & SIFT_DYN_SC_INT8)
-			{
-				int8	   *v8 = palloc(Max(p->stats.nrows, 1));
-
-				for (uint32 r = 0; r < p->stats.nrows; r++)
-					v8[r] = (int8) sc->iv[r];
-				buf_write(&raw, &raw_len, &raw_cap, v8, p->stats.nrows);
-				pfree(v8);
-			}
+				DYN_WRITE_NARROW(int8, &raw, &raw_len, &raw_cap, sc->iv, p->stats.nrows);
 			else if (sc_flags & SIFT_DYN_SC_INT32)
-			{
-				int32	   *v32 = palloc((Size) Max(p->stats.nrows, 1) * sizeof(int32));
-
-				for (uint32 r = 0; r < p->stats.nrows; r++)
-					v32[r] = (int32) sc->iv[r];
-				buf_write(&raw, &raw_len, &raw_cap, v32, (uint64) p->stats.nrows * sizeof(int32));
-				pfree(v32);
-			}
+				DYN_WRITE_NARROW(int32, &raw, &raw_len, &raw_cap, sc->iv, p->stats.nrows);
 			else
 				buf_write(&raw, &raw_len, &raw_cap, sc->iv, (uint64) p->stats.nrows * sizeof(int64));
 		}
@@ -503,44 +500,16 @@ sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out)
 		else
 		{
 			if (sc_flags & SIFT_DYN_SC_SOFF_U16)
-			{
-				uint16	   *o16 = palloc((Size) Max(p->stats.nrows, 1) * sizeof(uint16));
-
-				for (uint32 r = 0; r < p->stats.nrows; r++)
-					o16[r] = (uint16) sc->soff[r];
-				buf_write(&raw, &raw_len, &raw_cap, o16, (uint64) p->stats.nrows * sizeof(uint16));
-				pfree(o16);
-			}
+				DYN_WRITE_NARROW(uint16, &raw, &raw_len, &raw_cap, sc->soff, p->stats.nrows);
 			else if (sc_flags & SIFT_DYN_SC_SOFF_U32)
-			{
-				uint32	   *o32 = palloc((Size) Max(p->stats.nrows, 1) * sizeof(uint32));
-
-				for (uint32 r = 0; r < p->stats.nrows; r++)
-					o32[r] = (uint32) sc->soff[r];
-				buf_write(&raw, &raw_len, &raw_cap, o32, (uint64) p->stats.nrows * sizeof(uint32));
-				pfree(o32);
-			}
+				DYN_WRITE_NARROW(uint32, &raw, &raw_len, &raw_cap, sc->soff, p->stats.nrows);
 			else
 				buf_write(&raw, &raw_len, &raw_cap, sc->soff, (uint64) p->stats.nrows * sizeof(uint64));
 
 			if (sc_flags & SIFT_DYN_SC_SLEN_U8)
-			{
-				uint8	   *l8 = palloc(Max(p->stats.nrows, 1));
-
-				for (uint32 r = 0; r < p->stats.nrows; r++)
-					l8[r] = (uint8) sc->slen[r];
-				buf_write(&raw, &raw_len, &raw_cap, l8, p->stats.nrows);
-				pfree(l8);
-			}
+				DYN_WRITE_NARROW(uint8, &raw, &raw_len, &raw_cap, sc->slen, p->stats.nrows);
 			else if (sc_flags & SIFT_DYN_SC_SLEN_U16)
-			{
-				uint16	   *l16 = palloc((Size) Max(p->stats.nrows, 1) * sizeof(uint16));
-
-				for (uint32 r = 0; r < p->stats.nrows; r++)
-					l16[r] = (uint16) sc->slen[r];
-				buf_write(&raw, &raw_len, &raw_cap, l16, (uint64) p->stats.nrows * sizeof(uint16));
-				pfree(l16);
-			}
+				DYN_WRITE_NARROW(uint16, &raw, &raw_len, &raw_cap, sc->slen, p->stats.nrows);
 			else
 				buf_write(&raw, &raw_len, &raw_cap, sc->slen, (uint64) p->stats.nrows * sizeof(uint32));
 		}
