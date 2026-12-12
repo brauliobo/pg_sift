@@ -83,7 +83,6 @@ extern void sift_tbl_utility_init(void);
 
 /* The sift_table that an ALTER TABLE, VACUUM FULL or CLUSTER running now rewrites into rel (the new heap of make_new_heap), InvalidOid when rel is no such heap */
 extern Oid	sift_tbl_rewrite_source(Relation rel);
-extern bool sift_tbl_vacuum_full(void);
 
 /* The table of the relation, and of a format major */
 extern const SiftTableFormatOps *sift_tbl_ops(Relation rel);

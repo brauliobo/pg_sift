@@ -54,7 +54,7 @@
 #define SIFT_TBL_VBLOCKS_SB		SIFT_SB_PAGES
 #define SIFT_TBL_ROW_MAX_INLINE	(BLCKSZ / 2)	/* a row above this goes to overflow pages */
 
-/* The next vblock to hand out: the field a table has no other use for (col-core: SIFT_COL_META_NEXT_VBLOCK) */
+/* The next vblock to hand out: the field a table has no other use for */
 #define SIFT_TBL_NEXT_VBLOCK(meta)	((meta)->sum_dl)
 
 /* Write buffer header page: SiftWbufHeaderData (lane 0 is the page chain) then this */

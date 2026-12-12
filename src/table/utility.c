@@ -56,12 +56,6 @@ PG_FUNCTION_INFO_V1(sift_derived_ddl);
 static bool rewriting = false;
 static bool vacuum_full_rewrite = false;
 
-bool
-sift_tbl_vacuum_full(void)
-{
-	return vacuum_full_rewrite;
-}
-
 static bool
 rewrites_tables(Node *parse)
 {

@@ -140,12 +140,6 @@ sift_rowlock_spill_has_runs(void)
 	return spill_nruns > 0;
 }
 
-uint64
-sift_rowlock_spill_count(void)
-{
-	return spill_total_recs;
-}
-
 static void
 spill_ensure_env(void)
 {

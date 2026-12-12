@@ -200,34 +200,6 @@ pool_push_excluding_resv(SiftVblkRelPool *p, uint64 lo, uint64 hi)
 	pool_insert_run_raw(p, (BlockNumber) lo, (uint32) Min(hi - lo, (uint64) PG_UINT32_MAX));
 }
 
-typedef struct PushArg
-{
-	BlockNumber lo;
-	uint32		count;
-} PushArg;
-
-static void
-push_mutate_cb(void *val, bool created pg_attribute_unused(), void *arg)
-{
-	SiftVblkRelPool *p = val;
-	const PushArg *a = arg;
-
-	pool_push_excluding_resv(p, (uint64) a->lo, (uint64) a->lo + a->count);
-}
-
-void
-sift_tbl_vm_recycle_push(Relation rel, BlockNumber lo, uint32 count)
-{
-	PushArg		arg = {.lo = lo,.count = count};
-
-	if (count == 0 || rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
-		return;
-	if (!recycle_attach(true))
-		return;
-	(void) sift_shm_dhash_mutate(&recycle_loc, &rel->rd_locator, recycle_hash64(&rel->rd_locator),
-								 true, push_mutate_cb, &arg, NULL);
-}
-
 typedef struct PopArg
 {
 	uint64		want;

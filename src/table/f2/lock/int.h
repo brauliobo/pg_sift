@@ -42,9 +42,6 @@ extern SiftRowLockKey sift_touched_key(uint32 i);
 extern int32 sift_touched_sub_first(SubTransactionId sub);
 extern int32 sift_touched_next(uint32 i);
 
-/* order[0..n): the positions in the window touched[at[0..n)] (at NULL: touched[base, base + n)) sorted by the stripe of their rows, for one lock of each stripe */
-extern void sift_touched_by_stripe(const uint32 *at, uint32 base, uint32 n, uint16 *order);
-
 /* The positions of the rows of the relation (of the partition, unless SIFT_ESC_PART_ALL) that the subtransaction holds, highest first, so that removing them in that order moves none of
  * the others; NULL with none, else palloc'd */
 extern uint32 *sift_touched_sub_of(const RelFileLocator *loc, uint64 part_id, SubTransactionId sub, uint32 *n);
@@ -65,7 +62,6 @@ extern void sift_touched_reset(void);
 typedef void (*SiftSpillBatchFn) (const SiftTouched *recs, uint32 n, void *arg);
 extern bool sift_rowlock_spill_can_write(void);
 extern bool sift_rowlock_spill_has_runs(void);
-extern uint64 sift_rowlock_spill_count(void);
 extern void sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n);
 extern bool sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,
 											 bool aborting, SiftSpillBatchFn fn, void *arg);

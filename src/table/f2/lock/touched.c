@@ -452,27 +452,6 @@ sift_touched_next(uint32 i)
 	return row_at(i)->sub_next;
 }
 
-void
-sift_touched_by_stripe(const uint32 *at, uint32 base, uint32 n, uint16 *order)
-{
-	uint16		first[SIFT_ROWLOCK_PARTITIONS + 1] = {0};
-
-	for (uint32 i = 0; i < n; i++)
-	{
-		const SiftRowLockKey k = sift_touched_key(at != NULL ? at[i] : base + i);
-
-		first[sift_rowlock_stripe_of(&k) + 1]++;
-	}
-	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
-		first[si + 1] += first[si];
-	for (uint32 i = 0; i < n; i++)
-	{
-		const SiftRowLockKey k = sift_touched_key(at != NULL ? at[i] : base + i);
-
-		order[first[sift_rowlock_stripe_of(&k)]++] = (uint16) i;
-	}
-}
-
 static int
 descending(const void *a, const void *b)
 {

@@ -56,7 +56,6 @@
 #define SIFT_TBL_VBLOCK_BULK_RESERVE 8192	/* the same for a bulk insert: one Block 0 lock per 2,383,872 rows */
 #define SIFT_TBL_OFFMASK_WORDS		((SIFT_TBL_ROWS_PER_VBLOCK + 64) / 64)
 #define SIFT_TBL_SCAN_UNIT_GRANULES	16
-#define SIFT_TBL_PARALLEL_SLACK		64
 
 /* ---- addresses ---- */
 

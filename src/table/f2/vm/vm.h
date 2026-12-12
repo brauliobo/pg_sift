@@ -100,7 +100,6 @@ extern bool sift_tbl_vm_orphan_clear(Relation rel, SiftVmOrphanSeen seen);
 
 /* Vblock recycling (table/f2/vm/recycle.c): reuses completely empty closed vblocks before bumping Block-0 next_vblock */
 extern void sift_tbl_vm_recycle_init(void);
-extern void sift_tbl_vm_recycle_push(Relation rel, BlockNumber lo, uint32 count);
 extern BlockNumber sift_tbl_vm_recycle_pop(Relation rel, uint64 want, uint64 min_want, uint64 *got, uint64 *resv_token);
 extern void sift_tbl_vm_recycle_confirm(const RelFileLocator *loc, uint64 resv_token);
 extern uint64 sift_tbl_vm_recycle_gen(Relation rel);
