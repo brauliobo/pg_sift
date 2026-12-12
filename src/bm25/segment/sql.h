@@ -1,10 +1,11 @@
 /*
- * bm25/segment/sql.h - the three helpers of the SQL-callable functions on segments (segment_sql.c, segment_test.c).
+ * bm25/segment/sql.h - the helpers of the SQL-callable functions on segments (segment_sql.c, segment_test.c).
  */
 #ifndef SIFT_BM25_SEGMENT_SQL_H
 #define SIFT_BM25_SEGMENT_SQL_H
 
 #include "postgres.h"
+#include "funcapi.h"
 #include "core/catname.h"
 #include "core/inspect.h"
 #include "core/ops.h"
@@ -23,6 +24,15 @@ open_sift(Oid relid, const char *col_use)
 	sift_inspect_require_ready(index);
 	sift_check_inspect(RelationGetRelid(index));
 	return index;
+}
+
+/* A set-returning function on the segments of the sift index of its first argument: its rows made ready, the index opened, and its directory as it is now */
+static inline SiftDirSnapshot *
+open_sift_srf(FunctionCallInfo fcinfo, Relation *index)
+{
+	InitMaterializedSRF(fcinfo, 0);
+	*index = open_sift(PG_GETARG_OID(0), NULL);
+	return sift_dir_read(*index);
 }
 
 static inline SiftScoreRef

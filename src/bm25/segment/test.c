@@ -52,12 +52,9 @@ sift_test_postings(PG_FUNCTION_ARGS)
 {
 	PostingsOut o = {(ReturnSetInfo *) fcinfo->resultinfo};
 	Relation	index;
-	SiftDirSnapshot *snap;
+	SiftDirSnapshot *snap = open_sift_srf(fcinfo, &index);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift test postings");
 
-	InitMaterializedSRF(fcinfo, 0);
-	index = open_sift(PG_GETARG_OID(0), NULL);
-	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		SiftScoreRef ref = meta_ref(snap);
@@ -105,12 +102,9 @@ sift_test_segment_parts(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index;
-	SiftDirSnapshot *snap;
+	SiftDirSnapshot *snap = open_sift_srf(fcinfo, &index);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift test parts");
 
-	InitMaterializedSRF(fcinfo, 0);
-	index = open_sift(PG_GETARG_OID(0), NULL);
-	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		SiftScoreRef ref = meta_ref(snap);
@@ -183,13 +177,10 @@ sift_test_attr_dump(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index;
-	SiftDirSnapshot *snap;
+	SiftDirSnapshot *snap = open_sift_srf(fcinfo, &index);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift test attr");
 	static const char *const names[] = {"value", "null", "unknown"};
 
-	InitMaterializedSRF(fcinfo, 0);
-	index = open_sift(PG_GETARG_OID(0), NULL);
-	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		SiftSegment *seg;
@@ -251,11 +242,8 @@ sift_test_segment_formats(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index;
-	SiftDirSnapshot *snap;
+	SiftDirSnapshot *snap = open_sift_srf(fcinfo, &index);
 
-	InitMaterializedSRF(fcinfo, 0);
-	index = open_sift(PG_GETARG_OID(0), NULL);
-	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		Datum		v[3] = {Int64GetDatum(snap->segs[i].gen), CStringGetTextDatum(kind_name(snap->segs[i].kind)),

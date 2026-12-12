@@ -149,8 +149,8 @@ src/bm25/posting/posting.c	24
 src/bm25/query/match.c	9
 src/bm25/read_test.c	11
 src/bm25/score_fallback.c	8
-src/bm25/segment/sql.c	29
-src/bm25/segment/test.c	23
+src/bm25/segment/sql.c	25
+src/bm25/segment/test.c	8
 src/bm25/unique.c	8
 src/bm25/wbind.c	18
 src/col/am/options.c	18

@@ -285,12 +285,9 @@ sift_segment_postings(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsinfo = (ReturnSetInfo *) fcinfo->resultinfo;
 	Relation	index;
-	SiftDirSnapshot *snap;
+	SiftDirSnapshot *snap = open_sift_srf(fcinfo, &index);
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "sift segment postings");
 
-	InitMaterializedSRF(fcinfo, 0);
-	index = open_sift(PG_GETARG_OID(0), NULL);
-	snap = sift_dir_read(index);
 	for (int i = 0; i < snap->nsegs; i++)
 	{
 		SiftScoreRef ref = meta_ref(snap);
