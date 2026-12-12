@@ -97,7 +97,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCUBE_MINMAX			(1U << 3)
 #define SIFT_SCUBE_SPARSE_DIM		(1U << 4)
 #define SIFT_SCUBE_DIM_BINS			(1U << 5)
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS)
+#define SIFT_SCUBE_NULL_LEAVES		(1U << 6)
+#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES)
 #define SIFT_SCUBE_LZ4_MIN			256
 
 /* what sift_scube_sub could not keep exact */
@@ -258,7 +259,8 @@ typedef struct SiftScopeCubeAcc
 	int64		time_min;
 	int64		time_max;
 	bool		has_time;
-	SiftScopeLeafAgg *leaf;		/* shape.nmeas entries, owned by the cube: sift_scube_free releases them */
+	uint32		null_leaves;	/* build groups omit these all-NULL measures from leaf, in measure order */
+	SiftScopeLeafAgg *leaf;
 	SiftScopeDim dim[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeDim rollup[SIFT_SCOPE_ROLLUPS_CAP];
 	SiftScopeDSet *dset[SIFT_SCOPE_DSETS_CAP];

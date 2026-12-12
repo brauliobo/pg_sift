@@ -9,6 +9,8 @@ This file is the changelog of the PostgreSQL extension. The SQLite extension (`s
 
 ## Unreleased
 
+- Changed: col: scope index builds keep only the measures with values for each key and partition excess entity-month rows by hash. Scope cubes can now omit all-NULL measures on disk. Existing summaries remain readable without a rebuild.
+
 - Removed: pg_sift: the testing-build setting `sift.test_par_stats` and `bench/steps/scope_parallel.py`, which parsed the per-participant log lines the setting turned on; no aggregate has written them since the legacy engine was retired.
 - Removed: pg_sift: the testing-build settings `sift.test_search_chunk_sbs` and `sift.test_col_rollup_on_demand`, which nothing read any more.
 - Removed: pg_sift: the testing-build setting `sift.test_scope_patch`. Nothing read it since the Format 1 scope read path was removed; a `postgresql.conf` of a testing build that sets it warns that the parameter is removed.

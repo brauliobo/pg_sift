@@ -68,7 +68,7 @@ raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 	sift_scpool_init_blk(p, b->run_cx, Max(b->budget / 8, (uint64) BLCKSZ), RUN_POOL_BLK, merge_fan_in(b), RUN_POOL_LZ4_LEVEL);
 }
 
-/* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes, which take an eighth of the budget each, and the entity months, a quarter */
+/* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes, which take an eighth of the budget each, and the entity months, an eighth */
 void
 sift_sbld_state_begin(SiftScopeBuild *b)
 {
@@ -80,7 +80,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 		sift_homes_init(&b->homes, b->run_cx);
 	if (b->spec.flags & SIFT_SMETA_ENTITY_MONTH)
 	{
-		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 4, b->spec.nrows);
+		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 8, b->spec.nrows);
 		if (b->spec.em_dropped != NULL)
 			sift_em_set_abort(b->em, b->spec.em_dropped);
 	}
@@ -141,8 +141,8 @@ sift_sbld_key_new(const SiftScopeBuild *b, uint32 ord)
 	k->ord = ord;
 	k->scope_key = b->pm->scope_keys[ord];
 	k->spill.file = -1;
-	sift_scube_init(&k->l1_all, sift_sbld_l1_shape(b));
-	sift_scube_init(&k->l2_all, b->spec.shape);
+	sift_scube_init_group(&k->l1_all, sift_sbld_l1_shape(b));
+	sift_scube_init_group(&k->l2_all, b->spec.shape);
 	sift_smonth_init(&k->l1_months);
 	sift_smonth_init(&k->l2_months);
 	sift_sday_init(&k->l1_days);

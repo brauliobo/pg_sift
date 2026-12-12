@@ -103,6 +103,48 @@ typedef struct SpillHead
 	uint32		comp_bytes;		/* 0: cubes stored uncompressed (raw_bytes on disk) */
 } SpillHead;
 
+/* A length byte, six 32-bit fields and the file offset, all unsigned varints. File zero means no predecessor. */
+#define SPILL_HEAD_BYTES (6 * 5 + 10)
+
+static Size
+spill_head_write(BufFile *f, const SpillHead *h)
+{
+	uint8		buf[1 + SPILL_HEAD_BYTES];
+	uint8	   *p = buf + 1;
+
+	p = sift_put_varint(p, (uint32) h->prev.file + 1);
+	p = sift_put_varint(p, h->prev.off);
+	p = sift_put_varint(p, h->first_arrival);
+	p = sift_put_varint(p, h->nmonths);
+	p = sift_put_varint(p, h->nexcl_months);
+	p = sift_put_varint(p, h->raw_bytes);
+	p = sift_put_varint(p, h->comp_bytes);
+	buf[0] = p - buf - 1;
+	BufFileWrite(f, buf, p - buf);
+	return p - buf;
+}
+
+static void
+spill_head_read(BufFile *f, SpillHead *h)
+{
+	uint8		len;
+	char		buf[SPILL_HEAD_BYTES];
+	WireCur		c;
+
+	BufFileReadExact(f, &len, 1);
+	SIFT_INVARIANT(len <= sizeof(buf), "scope summary: invalid spill header length");
+	BufFileReadExact(f, buf, len);
+	wire_cur(&c, buf, len);
+	h->prev.file = (int64) wire_get_var(&c) - 1;
+	h->prev.off = wire_get_var(&c);
+	h->first_arrival = wire_get_var(&c);
+	h->nmonths = wire_get_var(&c);
+	h->nexcl_months = wire_get_var(&c);
+	h->raw_bytes = wire_get_var(&c);
+	h->comp_bytes = wire_get_var(&c);
+	SIFT_INVARIANT(!c.bad && c.p == c.end, "scope summary: damaged spill header");
+}
+
 /* Restore one spill's full month cubes and return the start of its L1 arrival range. */
 static uint32
 unspill_months(SiftScopeBuild *b, KeyAcc *k)
@@ -114,7 +156,7 @@ unspill_months(SiftScopeBuild *b, KeyAcc *k)
 	uint32		ntotal;
 
 	SIFT_INVARIANT(BufFileSeek(b->spills, k->spill.file, k->spill.off, SEEK_SET) == 0, "scope summary: could not seek the spill file");
-	BufFileReadExact(b->spills, &h, sizeof(h));
+	spill_head_read(b->spills, &h);
 	SIFT_INVARIANT(h.nexcl_months == 0 || k->excl != NULL, "scope summary: spilled excl cubes without KeyExclAcc");
 	ntotal = h.nmonths + h.nexcl_months;
 	dir = palloc(sizeof(uint32) * 2 * ntotal);
@@ -230,6 +272,7 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 	char	   *packed = NULL;
 	const char *body;
 	uint32		body_len;
+	Size		head_len;
 
 	sift_smonth_sort(&k->l2_months);
 	if (h.nexcl_months > 0)
@@ -280,7 +323,7 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 		MemoryContextSwitchTo(old);
 	}
 	BufFileTell(b->spills, &k->spill.file, &k->spill.off);
-	BufFileWrite(b->spills, &h, sizeof(h));
+	head_len = spill_head_write(b->spills, &h);
 	BufFileWrite(b->spills, dir, sizeof(uint32) * 2 * ntotal);
 	BufFileWrite(b->spills, body, body_len);
 	k->spill_arrival = k->first_arrival;
@@ -288,7 +331,7 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 		pfree(packed);
 	pfree(dir);
 	pfree(cubes.data);
-	return sizeof(h) + sizeof(uint32) * 2 * ntotal + body_len;
+	return head_len + sizeof(uint32) * 2 * ntotal + body_len;
 }
 
 static void
@@ -423,7 +466,7 @@ sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k)
 	if (k->excl == NULL)
 	{
 		k->excl = MemoryContextAllocZero(b->excl_cx, sizeof(KeyExclAcc));
-		sift_scube_init(&k->excl->all, b->spec.shape);
+		sift_scube_init_group(&k->excl->all, b->spec.shape);
 		sift_smonth_init(&k->excl->months);
 		sift_sday_init(&k->excl->days);
 	}

@@ -566,6 +566,41 @@ check_rich(TCheck *t, const TWorld *w, const SiftScopeCubeAcc *c, const char *la
 	}
 }
 
+static void
+check_sparse_leaves(TCheck *t)
+{
+	const uint32 high = UINT32_C(1) << 31;
+	SiftScopeShape sh = {.nmeas = 32, .float_meas = high, .bin_meas = high, .ndims = 1, .dim_bins = true};
+	SiftScopeCubeAcc a, back;
+	SiftScopeRows rows = {0};
+	int64		value = 7;
+	uint8		empty = 1;
+	uint64		count, nn[SIFT_SCOPE_MEAS_CAP];
+	uint16		n, flags[SIFT_SCOPE_MEAS_CAP];
+	StringInfoData buf;
+
+	for (uint32 m = 0; m < sh.nmeas; m++)
+	{
+		rows.meas[m] = &value;
+		rows.meas_null[m] = &empty;
+	}
+	rows.dim[0] = &value;
+	rows.meas[2] = NULL;
+	rows.meas_null[3] = NULL;
+	sift_scube_init(&a, sh);
+	sift_scube_add_row(&a, &rows, 0, NULL, NULL);
+	initStringInfo(&buf);
+	sift_scube_write(&buf, &a);
+	TCHK(t, wire_flag(&buf, SIFT_SCUBE_NULL_LEAVES), "the group omits its all-NULL measures");
+	TCHK(t, sift_scube_read(buf.data, buf.len, &back) && sift_scube_equal(&a, &back), "sparse group reads back");
+	sift_scube_free(&back);
+	TCHK(t, sift_scube_read_leaf_nn(buf.data, buf.len, high, &count, nn, flags, &n) &&
+		 n == 32 && count == 1 && nn[31] == 1 && flags[31] == (SIFT_SLA_FLOAT | SIFT_SLA_BINS) &&
+		 nn[3] == 0 && flags[2] == SIFT_SLA_SKIP, "count-only read keeps nulls, skipped measures and float bins");
+	sift_scube_free(&a);
+	pfree(buf.data);
+}
+
 void
 scope_scenario_cubewire(TCheck *t)
 {
@@ -590,6 +625,7 @@ scope_scenario_cubewire(TCheck *t)
 				refused_prefixes = 0,
 				refused_flips = 0;
 
+	check_sparse_leaves(t);
 	tpm = tw_new_summary(&w, t, &sp, 0, &spec, &obj, &mobj);
 	tw_check_meta(t, &w, &mobj, tpm, "rich object");
 	TCHK(t, tw_truth_cube(&w, tpm, NULL, SIFT_SCOPE_NO_MONTH, false, &all), "the table has rows");

@@ -17,6 +17,7 @@ SELECT sift._test_scope_summary('evict', 1);
 (1 row)
 
 DO $$ BEGIN
+	ASSERT sift._test_scope_summary('cubewire', 1) LIKE '%failures=0';
 	ASSERT sift._test_scope_summary('lookup', 1) LIKE '%failures=0';
 END $$;
 DROP EXTENSION pg_sift_test;

@@ -869,7 +869,7 @@ sift_scube_merge_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 	SIFT_INVARIANT(s.nmeas == src->shape.nmeas && s.float_meas == src->shape.float_meas &&
 				   s.bin_meas == src->shape.bin_meas,
 				   "scope cube leaf merge: measure shapes differ");
-	sift_scube_leaves_merge(&s, dst->leaf, dst->row_count, src->leaf, src->row_count);
+	sift_scube_fold_leaves(dst, src);
 	if (src->has_time)
 		sift_scube_time_widen(&dst->has_time, &dst->time_min, &dst->time_max, src->time_min, src->time_max);
 	dst->row_count += src->row_count;

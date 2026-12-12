@@ -6,6 +6,7 @@
 #define SIFT_COL_SCOPE_ENT_MONTH_INT_H
 
 #include "col/f2/cube/int.h"
+#include "core/hash.h"
 
 typedef struct EmKey
 {
@@ -23,6 +24,123 @@ em_key_cmp(const EmKey *x, const EmKey *y)
 		return x->month_id < y->month_id ? -1 : 1;
 	return (x->is_excl > y->is_excl) - (x->is_excl < y->is_excl);
 }
+
+#define EM_CHECK_STRIDE	256
+#define EM_MAX_RUNS		64
+#define EM_HLL_BITS		11
+#define EM_HLL_M		(1U << EM_HLL_BITS)
+#define EM_PARTS_MAX	8
+
+typedef struct EmSlotHdr
+{
+	EmKey		k;
+	uint64		row_count;
+	int64		time_min;
+	int64		time_max;
+	uint32		skip_mask;
+	uint32		bin_mask;
+	uint32		dim_slot;
+	uint8		has_time;
+	uint8		pad[3];
+} EmSlotHdr;
+
+StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
+
+typedef struct EmLeaf
+{
+	uint64		nnull;
+	int64		min;
+	int64		max;
+	union
+	{
+		SiftCI128_a8 sum;
+		double		sum_f;
+	};
+} EmLeaf;
+
+typedef struct EmSpillRun
+{
+	BufFile    *f;
+	uint64		n;
+} EmSpillRun;
+
+/* A partition holds the buffer of its file and the frame it fills */
+#define EM_PART_MEM		(2 * BLCKSZ)
+
+typedef struct EmPartFile
+{
+	EmSpillRun	run;
+	StringInfoData frame;
+	uint32		used;			/* the hash bits the partitions above it took */
+} EmPartFile;
+
+/* The frame of a spill file being read */
+typedef struct EmFrameIn
+{
+	char	   *buf;
+	uint32		pos;
+	uint32		len;
+	uint32		cap;
+} EmFrameIn;
+
+struct SiftEntityMonthAcc
+{
+	MemoryContext mcxt;
+	SiftScopeShape shape;
+	bool		has_cut;		/* bin_cut holds the cuts of shape.bin_meas: else no bin is known */
+	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
+	Size		budget;
+	uint32		frame_blk;		/* the raw bytes of a spill frame: EM_FAN_IN of them fit in half the budget */
+	Size		slot_size;
+	int8		bin_slot[SIFT_SCOPE_MEAS_CAP];
+	uint8		nbins;
+	uint32		max_entries;
+	bool		sparse;
+	volatile uint32 *abort_flag;
+	uint32		calls;
+	uint32		hll_adds;
+	uint8		hll[EM_HLL_M];
+	char	   *slots;
+	SiftScopeDim *slot_dims;
+	uint32		ndim_all;
+	Size		dim_bytes;
+	uint32		n;
+	uint32		cap;
+	uint32	   *ht;
+	uint32		ht_cap;
+	EmSpillRun runs[EM_MAX_RUNS];
+	uint32		nruns;
+	uint64		spills;
+	uint32		nparts;			/* 0, or the partitions the rows of keys a full table has no slot for go to */
+	uint32		part_bits;
+	uint32		part_used;		/* the hash bits the levels above the slots took */
+	bool		parted;
+	EmPartFile	parts[EM_PARTS_MAX];
+	EmPartFile *pend;			/* the partitions still to fold, the deepest last */
+	uint32		npend;
+	uint32		pend_cap;
+};
+
+static inline uint64 sift_em_hash64(const EmKey *k) { return sift_fmix64((uint64) k->entity_id) ^ sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl); }
+static inline Size sift_em_slot_width(const SiftEntityMonthAcc *a) { return a->slot_size + (Size) a->ndim_all * sizeof(SiftScopeDim); }
+
+static inline Size
+sift_em_mem_used(const SiftEntityMonthAcc *a)
+{
+	return (Size) a->cap * sift_em_slot_width(a) +
+		(Size) a->ht_cap * sizeof(uint32) + a->dim_bytes + (Size) a->nparts * EM_PART_MEM;
+}
+
+extern char *sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok);
+extern void sift_em_add_row_key(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map);
+extern void sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map);
+extern void sift_em_spill(SiftEntityMonthAcc *a);
+extern bool sift_em_aborted(SiftEntityMonthAcc *a);
+extern bool sift_em_part_open(SiftEntityMonthAcc *a);
+extern void sift_em_close_parts(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *));
+extern void sift_em_drain_parts(SiftEntityMonthAcc *a);
+extern void sift_em_flush_frame(BufFile *f, StringInfo frame);
+extern void sift_em_frame_next(BufFile *f, EmFrameIn *in);
 
 /* Streaming output builder for SEC_SCOPE_ENTITY_MONTH: cubes, pooled fences/entries, footer */
 typedef struct EmOut

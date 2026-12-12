@@ -42,7 +42,7 @@ spill_case(uint32 nspills)
 			sift_em_add_row(a, 1, &r, 0, 1);
 		for (uint32 i = 0; i < 64; i++)
 			sift_em_add_row(a, 2 + s * 64 + i, &r, 0, 0);
-		em_spill(a);
+		sift_em_spill(a);
 		SIFT_CHECK(pgshim_buffile_live() <= (EM_FAN_IN - 1) * 4);
 	}
 	value = 7;
@@ -73,11 +73,111 @@ check_slot_budget(void)
 	SiftScopeRows r = {0};
 	uint32		n = 0;
 
-	while (a->nruns == 0 && n < 25000)
+	while (!a->parted && n < 25000)
 		sift_em_add_row(a, ++n, &r, 0, 0);
-	SIFT_CHECKF(a->nruns == 1 && n > 19000 && em_mem_used(a) <= a->budget,
-				"first spill at %u rows with %zu of %zu bytes reserved", n, em_mem_used(a), a->budget);
+	SIFT_CHECKF(a->parted && a->nruns == 0 && n > 8000 && sift_em_mem_used(a) <= a->budget / 2,
+				"first partitioned row at %u rows with %zu of %zu bytes reserved", n, sift_em_mem_used(a), a->budget);
 	sift_em_drop(a);
+	SIFT_CHECK(pgshim_buffile_live() == 0);
+	MemoryContextDelete(cx);
+}
+
+/* Keys past the slots go to partitions, and partitions past the slots a level further down: every key still sums all of its rows */
+static void
+check_parts(uint32 nkeys, uint32 min_runs)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month partition test", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	SiftScopeShape shape = {.nmeas = 1};
+	SiftEntityMonthAcc *a = sift_em_begin(cx, shape, NULL, 2 * 1024 * 1024, 0);
+	SiftScopePool pool;
+	SiftScopeWrite out = {.append = sift_scpool_write_cb,.arg = &pool};
+	SiftScopeMeta m = {0};
+	SiftScopeCubeAcc c;
+	int64		value = 0;
+	SiftScopeRows r = {.meas = {&value}};
+
+	for (uint32 pass = 0; pass < 2; pass++)
+		for (uint32 k = 0; k < nkeys; k++)
+		{
+			value = (int64) k * 2 + pass;
+			sift_em_add_row(a, k, &r, 0, 0);
+		}
+	SIFT_CHECK(a->parted && a->spills == 0);
+	sift_em_drain_parts(a);
+	SIFT_CHECKF(a->spills >= min_runs, "%u keys spilled %llu runs", nkeys, (unsigned long long) a->spills);
+	sift_scpool_init(&pool, cx, 64 * 1024);
+	SIFT_CHECK(sift_em_finish(a, &out));
+	m.entity_month = sift_scpool_section(&pool);
+	SIFT_CHECK(sift_em_nentries(&m.entity_month) == nkeys);
+	for (uint32 k = 0; k < nkeys; k += nkeys / 97)
+	{
+		SIFT_CHECK(sift_scope_entity_month_cube(&m, k, SIFT_SCOPE_NO_MONTH, 0, true, false, shape, &c));
+		SIFT_CHECK(c.row_count == 2 && c.leaf[0].sum == (int64) k * 4 + 1);
+		sift_scube_free(&c);
+	}
+	sift_scpool_close(&pool);
+	SIFT_CHECK(pgshim_buffile_live() == 0);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+}
+
+/* A participant that gives up while partitions wait drops them all: the end folds nothing */
+static void
+check_parts_abort(void)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month partition abort test", ALLOCSET_DEFAULT_SIZES);
+	SiftEntityMonthAcc *a = sift_em_begin(cx, (SiftScopeShape) {.nmeas = 1}, NULL, 2 * 1024 * 1024, 0);
+	volatile uint32 flag = 0;
+	SiftScopeRows r = {0};
+
+	sift_em_set_abort(a, &flag);
+	for (uint32 k = 0; k < 60000; k++)
+		sift_em_add_row(a, k, &r, 0, 0);
+	SIFT_CHECK(a->parted);
+	flag = 1;
+	sift_em_drain_parts(a);
+	SIFT_CHECK(a->sparse && a->npend == 0 && pgshim_buffile_live() == 0);
+	MemoryContextDelete(cx);
+}
+
+/* Too many keys for the rows is known from every key, partitioned or not: the accumulator drops before its partitions grow */
+static void
+check_parts_sparse(void)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month sparse partition test", ALLOCSET_DEFAULT_SIZES);
+	SiftEntityMonthAcc *a = sift_em_begin(cx, (SiftScopeShape) {.nmeas = 1}, NULL, 64 * 1024, (uint64) 1000 * SIFT_ENT_MONTH_MIN_ROWS);
+	SiftScopeRows r = {0};
+	uint32		k = 0;
+
+	pgshim_buffile_reset_stats();
+	while (!a->sparse && k < 100000)
+		sift_em_add_row(a, k++, &r, 0, 0);
+	SIFT_CHECKF(a->sparse && k < 2000 && pgshim_buffile_bytes_written() < 64 * 1024,
+				"dropped after %u keys with %llu bytes written", k, (unsigned long long) pgshim_buffile_bytes_written());
+	SIFT_CHECK(pgshim_buffile_live() == 0);
+	MemoryContextDelete(cx);
+}
+
+static void
+check_small_budget(void)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month small budget", ALLOCSET_DEFAULT_SIZES);
+	SiftScopeShape shape = {.nmeas = 1};
+	SiftScopeRows rows = {0};
+	SiftEntityMonthAcc *a = sift_em_begin(cx, shape, NULL, 128 * 1024, 0);
+
+	for (uint32 k = 0; k < 128; k++)
+		sift_em_add_row(a, k, &rows, 0, 0);
+	SIFT_CHECKF(!a->parted && a->n == 128, "128 keys fit before partitioning, held %u", a->n);
+	sift_em_drop(a);
+	temp_file_limit = 0;
+	pgshim_buffile_reset_stats();
+	a = sift_em_begin(cx, shape, NULL, 128 * 1024, 0);
+	for (uint32 k = 0; k < 4096; k++)
+		sift_em_add_row(a, k, &rows, 0, 0);
+	SIFT_CHECKF(a->sparse && pgshim_buffile_creates() == 0, "no-temp build retained %zu bytes", sift_em_mem_used(a));
+	temp_file_limit = -1;
 	MemoryContextDelete(cx);
 }
 
@@ -118,6 +218,11 @@ main(void)
 		   (unsigned long long) small, (unsigned long long) large);
 	SIFT_CHECKF(large <= 30 * small, "15x more spills must write at most 30x the bytes");
 	check_slot_budget();
+	check_small_budget();
+	check_parts(60000, 8);
+	check_parts(300000, 64);
+	check_parts_abort();
+	check_parts_sparse();
 	check_dim_budget();
 	return sift_check_summary();
 }

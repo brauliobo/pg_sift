@@ -1,7 +1,7 @@
 /*
  * col/f2/cube/cubewire.c - the bytes of a cube (SiftScopeCubeHeader, then the payload).
  *
- * The payload: the time bounds, nleaf_aggs leaf aggregates, then for each dim and rollup: ngroups, overflow, the keys (delta, varint), the
+ * The payload: the time bounds, optional masks of all-NULL leaves and their float and bin flags, the remaining leaf aggregates, then for each dim and rollup: ngroups, overflow, the keys (delta, varint), the
  * counts, the per-measure non-NULL counts and sums (zigzag varint; the float8 sum as 8 bytes) and, when the cube keeps them, the minimum and
  * maximum of each measure of each group; a rollup first says which dims it is over. Then the distinct sets: the ids, delta, varint.
  * A cube of SIFT_SCUBE_LZ4_MIN bytes or more is stored LZ4-compressed when that makes it smaller; the header says so and holds both lengths.
@@ -105,18 +105,97 @@ put_dsets(StringInfo out, const SiftScopeCubeAcc *a)
 	}
 }
 
+static uint32
+put_null_leaves(StringInfo out, const SiftScopeCubeAcc *a)
+{
+	uint32		nulls = 0, floats = 0, bins = 0;
+
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg empty;
+		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
+		const uint32 bit = UINT32_C(1) << m;
+
+		if (l->nnull != a->row_count || (l->zflags & ~(SIFT_SLA_FLOAT | SIFT_SLA_BINS)))
+			continue;
+		nulls |= bit;
+		if (l->zflags & SIFT_SLA_FLOAT)
+			floats |= bit;
+		if (l->zflags & SIFT_SLA_BINS)
+			bins |= bit;
+	}
+	if (nulls == 0 || sift_varint_len(nulls) + sift_varint_len(floats) + sift_varint_len(bins) >=
+		5 * sift_pc64(nulls) + sizeof(double) * sift_pc64(floats) + 5 * sift_pc64(bins))
+		return 0;
+	wire_put_var(out, nulls);
+	wire_put_var(out, floats);
+	wire_put_var(out, bins);
+	return nulls;
+}
+
+static uint32
+get_null_leaves(WireCur *c, const SiftScopeCubeHeader *h, SiftScopeShape *s)
+{
+	uint64		nulls, floats, bins;
+
+	if (!(h->flags & SIFT_SCUBE_NULL_LEAVES))
+		return 0;
+	nulls = wire_get_var(c);
+	floats = wire_get_var(c);
+	bins = wire_get_var(c);
+	if (nulls == 0 || (nulls >> h->nleaf_aggs) != 0 || ((floats | bins) & ~nulls) != 0)
+		c->bad = true;
+	s->float_meas = (uint32) floats;
+	s->bin_meas = (uint32) bins;
+	return (uint32) nulls;
+}
+
 static void
+get_leaf(WireCur *c, SiftScopeLeafAgg *l, SiftScopeShape *s, uint32 m, uint32 nulls, uint64 rows)
+{
+	const uint32 bit = UINT32_C(1) << m;
+
+	if (nulls & bit)
+	{
+		l->zflags = sift_scube_leaf_flags(s, m);
+		l->nnull = rows;
+		return;
+	}
+	l->zflags = wire_get_u8(c);
+	l->nnull = wire_get_var(c);
+	l->min = wire_unzig(wire_get_var(c));
+	l->max = wire_unzig(wire_get_var(c));
+	l->sum = wire_unzig128(wire_get_var128(c));
+	if (l->zflags & SIFT_SLA_FLOAT)
+	{
+		wire_get_bytes(c, &l->sum_f, sizeof(double));
+		s->float_meas |= bit;
+	}
+	if (l->zflags & SIFT_SLA_BINS)
+	{
+		s->bin_meas |= bit;
+		for (int b = 0; b < 5; b++)
+			l->bin_n[b] = wire_get_var(c);
+	}
+}
+
+static uint32
 put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas)
 {
 	SiftScopeShape s = a->shape;
 	int64		tb[2] = {a->time_min, a->time_max};
+	uint32		nulls;
 
 	wire_put_u8(out, a->has_time);
 	appendBinaryStringInfo(out, (char *) tb, sizeof(tb));
+	nulls = put_null_leaves(out, a);
 	for (uint32 m = 0; m < s.nmeas; m++)
 	{
-		const SiftScopeLeafAgg *l = &a->leaf[m];
+		SiftScopeLeafAgg empty;
+		const SiftScopeLeafAgg *l = sift_scube_leaf_at(a, m, &empty);
 
+		if ((nulls >> m) & 1)
+			continue;
 		wire_put_u8(out, (uint8) l->zflags);
 		wire_put_var(out, l->nnull);
 		/* STOR[STOR-SCOPE-08]: cube leaf min/max/sum zigzag varints (float 9-10 B; raw 8 B deferred) */
@@ -133,6 +212,7 @@ put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas)
 		put_dim(out, a, i, wire_bin_meas);
 	if (s.ndsets > 0)
 		put_dsets(out, a);
+	return nulls;
 }
 
 void
@@ -147,12 +227,12 @@ sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
 
 	if (a->shape.dim_bins && (a->shape.ndims > 0 || a->shape.nrollups > 0))
 		for (uint32 m = 0; m < a->shape.nmeas; m++)
-			if (((a->shape.bin_meas >> m) & 1) && (a->leaf[m].zflags & SIFT_SLA_BINS))
+			if (((a->shape.bin_meas >> m) & 1) && (sift_scube_leaf_at(a, m, &(SiftScopeLeafAgg) {0})->zflags & SIFT_SLA_BINS))
 				wire_bin_meas |= UINT32_C(1) << m;
 
 	initStringInfo(&raw);
-	put_payload(&raw, a, wire_bin_meas);
-	h.flags = (a->shape.minmax ? SIFT_SCUBE_MINMAX : 0) |
+	h.flags = put_payload(&raw, a, wire_bin_meas) ? SIFT_SCUBE_NULL_LEAVES : 0;
+	h.flags |= (a->shape.minmax ? SIFT_SCUBE_MINMAX : 0) |
 		(a->shape.ndsets > 0 ? SIFT_SCUBE_HAS_DSETS : 0) |
 		(a->shape.nrollups > 0 ? SIFT_SCUBE_HAS_ROLLUP : 0) |
 		((a->shape.ndims > 0 || a->shape.nrollups > 0) ? SIFT_SCUBE_SPARSE_DIM : 0) |
@@ -366,6 +446,7 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 	WireCur		c;
 	SiftScopeShape s = {0};
 	int64		tb[2];
+	uint32		nulls;
 	const bool	wire_dim_bins = (h->flags & SIFT_SCUBE_DIM_BINS) != 0;
 
 	wire_cur(&c, p, len);
@@ -383,27 +464,9 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 	a->time_max = tb[1];
 	for (uint32 d = 0; d < s.ndims; d++)
 		a->dim[d].nk = 1;
-	for (uint32 m = 0; m < s.nmeas; m++)
-	{
-		SiftScopeLeafAgg *l = &a->leaf[m];
-
-		l->zflags = wire_get_u8(&c);
-		l->nnull = wire_get_var(&c);
-		l->min = wire_unzig(wire_get_var(&c));
-		l->max = wire_unzig(wire_get_var(&c));
-		l->sum = wire_unzig128(wire_get_var128(&c));
-		if (l->zflags & SIFT_SLA_FLOAT)
-		{
-			wire_get_bytes(&c, &l->sum_f, sizeof(double));
-			a->shape.float_meas |= 1U << m;
-		}
-		if (l->zflags & SIFT_SLA_BINS)
-		{
-			a->shape.bin_meas |= 1U << m;
-			for (int b = 0; b < 5; b++)
-				l->bin_n[b] = wire_get_var(&c);
-		}
-	}
+	nulls = get_null_leaves(&c, h, &a->shape);
+	for (uint32 m = 0; m < s.nmeas && !c.bad; m++)
+		get_leaf(&c, &a->leaf[m], &a->shape, m, nulls, h->row_count);
 	if (wire_dim_bins && a->shape.bin_meas == 0)
 		c.bad = true;
 	a->shape.dim_bins = wire_dim_bins && want_dim_bins && a->shape.bin_meas != 0;
@@ -462,40 +525,25 @@ sift_scube_read_needs(const char *p, uint32 len, SiftScopeCubeAcc *a, bool disti
 bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a) { return sift_scube_read_needs(p, len, a, true, true); }
 
 static bool
-get_leaf_nn(const char *p, uint32 len, uint16 nleaf_aggs, uint32 meas_mask,
+get_leaf_nn(const char *p, uint32 len, const SiftScopeCubeHeader *h, uint32 meas_mask,
 			uint64 *nnull_out, uint16 *zflags_out)
 {
 	WireCur		c;
+	SiftScopeShape shape = {0};
 	int64		tb[2];
-	uint32		rem = meas_mask;
+	uint32		nulls, rem = meas_mask;
 
 	wire_cur(&c, p, len);
 	(void) wire_get_u8(&c);
 	wire_get_bytes(&c, tb, sizeof(tb));
-	for (uint32 m = 0; m < nleaf_aggs && !c.bad; m++)
+	nulls = get_null_leaves(&c, h, &shape);
+	for (uint32 m = 0; m < h->nleaf_aggs && !c.bad; m++)
 	{
-		const uint8 zf = wire_get_u8(&c);
-		const uint64 nn = wire_get_var(&c);
+		SiftScopeLeafAgg l;
 
-		(void) wire_get_var(&c);
-		(void) wire_get_var(&c);
-		(void) wire_get_var128(&c);
-		if (zf & SIFT_SLA_FLOAT)
-		{
-			if ((Size) (c.end - c.p) < sizeof(double))
-			{
-				c.bad = true;
-				break;
-			}
-			c.p += sizeof(double);
-		}
-		if (zf & SIFT_SLA_BINS)
-			for (int b = 0; b < 5; b++)
-				(void) wire_get_var(&c);
-		if (c.bad)
-			break;
-		zflags_out[m] = zf;
-		nnull_out[m] = nn;
+		get_leaf(&c, &l, &shape, m, nulls, h->row_count);
+		zflags_out[m] = l.zflags;
+		nnull_out[m] = l.nnull;
 		if (meas_mask != 0)
 		{
 			rem &= ~(UINT32_C(1) << m);
@@ -528,12 +576,12 @@ sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask,
 	*row_count_out = h.row_count;
 	*nmeas_out = h.nleaf_aggs;
 	if (!(h.flags & SIFT_SCUBE_LZ4))
-		return h.comp_len == h.raw_len && get_leaf_nn(p + sizeof(h), h.raw_len, h.nleaf_aggs, meas_mask, nnull_out, zflags_out);
+		return h.comp_len == h.raw_len && get_leaf_nn(p + sizeof(h), h.raw_len, &h, meas_mask, nnull_out, zflags_out);
 	if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len || !sift_colz_available(SIFT_CC_ALG_LZ4))
 		return false;
 	raw = h.raw_len <= sizeof(sbuf) ? sbuf : palloc(h.raw_len);
 	ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p + sizeof(h), h.comp_len, raw, h.raw_len) &&
-		get_leaf_nn(raw, h.raw_len, h.nleaf_aggs, meas_mask, nnull_out, zflags_out);
+		get_leaf_nn(raw, h.raw_len, &h, meas_mask, nnull_out, zflags_out);
 	if (raw != sbuf)
 		pfree(raw);
 	return ok;
@@ -551,7 +599,9 @@ sift_scube_dump(StringInfo out, const SiftScopeCubeAcc *a)
 	appendBinaryStringInfo(out, &a->time_min, sizeof(a->time_min));
 	appendBinaryStringInfo(out, &a->time_max, sizeof(a->time_max));
 	appendBinaryStringInfo(out, &a->has_time, sizeof(a->has_time));
-	appendBinaryStringInfo(out, a->leaf, sizeof(SiftScopeLeafAgg) * a->shape.nmeas);
+	appendBinaryStringInfo(out, &a->null_leaves, sizeof(a->null_leaves));
+	if (a->leaf != NULL)
+		appendBinaryStringInfo(out, a->leaf, sizeof(*a->leaf) * (a->shape.nmeas - sift_pc64(a->null_leaves)));
 	for (uint32 i = 0; i < ndim; i++)
 	{
 		const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
@@ -597,11 +647,18 @@ sift_scube_undump(const char *p, uint32 len, SiftScopeCubeAcc *a)
 
 	if (!raw_take(&c, &shape, sizeof(shape)))
 		return false;
-	sift_scube_init(a, shape);
+	sift_scube_init_group(a, shape);
 	ndim = shape.ndims + shape.nrollups;
 	ok = raw_take(&c, &a->row_count, sizeof(a->row_count)) && raw_take(&c, &a->time_min, sizeof(a->time_min)) &&
 		raw_take(&c, &a->time_max, sizeof(a->time_max)) && raw_take(&c, &a->has_time, sizeof(a->has_time)) &&
-		raw_take(&c, a->leaf, sizeof(SiftScopeLeafAgg) * shape.nmeas);
+		raw_take(&c, &a->null_leaves, sizeof(a->null_leaves)) && ((uint64) a->null_leaves >> shape.nmeas) == 0;
+	if (ok)
+	{
+		const Size bytes = sizeof(*a->leaf) * (shape.nmeas - sift_pc64(a->null_leaves));
+
+		a->leaf = palloc(bytes);
+		ok = raw_take(&c, a->leaf, bytes) != NULL;
+	}
 	for (uint32 i = 0; ok && i < ndim; i++)
 	{
 		SiftScopeDim *d = i < shape.ndims ? &a->dim[i] : &a->rollup[i - shape.ndims];

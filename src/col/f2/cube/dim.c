@@ -351,15 +351,6 @@ dim_bits_double(int64 v)
 	return d;
 }
 
-static inline int64
-dim_mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
-{
-	if (map == NULL || map->map[d] == NULL || v < 0)
-		return v;
-	SIFT_INVARIANT(v >= 0 && (uint64) v < map->nmap[d], "scope cube: dictionary code %lld outside its part dictionary", (long long) v);
-	return map->map[d][v];
-}
-
 void
 sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2])
 {
@@ -432,7 +423,7 @@ sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftSc
 
 			if (r->dim[comp] == NULL)
 				break;
-			key[j] = dim_mapped_key(map, comp, r->dim[comp][row]);
+			key[j] = sift_scube_dim_key(map, comp, r->dim[comp][row]);
 		}
 		if (j == d->nk && (rec = sift_sdim_group_for(s, d, key)) != NULL)
 			sift_scube_shape_dim_note(s, rec, d->nk, r, row, valid, bin_cut);
@@ -555,7 +546,7 @@ sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const
 				{
 					const uint32 comp = i < s->ndims ? i : s->rollup[i - s->ndims].dim[j];
 
-					key[j] = dim_mapped_key(map, comp, sift_rec_key(srec)[j]);
+					key[j] = sift_scube_dim_key(map, comp, sift_rec_key(srec)[j]);
 				}
 				if ((drec = sift_sdim_group_for(s, dd, key)) == NULL)
 					break;

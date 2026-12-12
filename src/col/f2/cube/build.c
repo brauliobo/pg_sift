@@ -335,7 +335,7 @@ open_node_reset(SiftScopeBuild *b, KeyAcc *k, bool release)
 		return;
 	}
 	sift_sbld_release_open_l1(k);
-	sift_scube_init(&k->l1_all, sift_sbld_l1_shape(b));
+	sift_scube_init_group(&k->l1_all, sift_sbld_l1_shape(b));
 }
 
 void
@@ -484,7 +484,7 @@ key_ensure_l1_excl(SiftScopeBuild *b, KeyAcc *k)
 	if (k->l1_excl == NULL)
 	{
 		k->l1_excl = MemoryContextAllocZero(b->excl_cx, sizeof(KeyExclAcc));
-		sift_scube_init(&k->l1_excl->all, sift_sbld_l1_shape(b));
+		sift_scube_init_group(&k->l1_excl->all, sift_sbld_l1_shape(b));
 		sift_smonth_init(&k->l1_excl->months);
 		sift_sday_init(&k->l1_excl->days);
 	}

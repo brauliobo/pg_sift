@@ -175,15 +175,13 @@ sift_dim_size(SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 ngroups)
 }
 
 void
-sift_scube_view(SiftScopeCubeAcc *a, SiftScopeShape shape, SiftScopeLeafAgg *leaf)
+sift_scube_init_group(SiftScopeCubeAcc *a, SiftScopeShape shape)
 {
 	SIFT_INVARIANT(shape.nmeas <= SIFT_SCOPE_MEAS_CAP && shape.ndims <= SIFT_SCOPE_DIMS_CAP && shape.nrollups <= SIFT_SCOPE_ROLLUPS_CAP &&
 				   shape.ndsets <= SIFT_SCOPE_DSETS_CAP, "scope cube shape out of range");
 	memset(a, 0, sizeof(*a));
 	a->shape = shape;
-	a->leaf = memset(leaf, 0, sizeof(SiftScopeLeafAgg) * shape.nmeas);
-	for (uint32 m = 0; m < shape.nmeas; m++)
-		a->leaf[m].zflags = (is_float(a, m) ? SIFT_SLA_FLOAT : 0) | ((shape.bin_meas >> m & 1) ? SIFT_SLA_BINS : 0);
+	a->null_leaves = (uint32) ((UINT64_C(1) << shape.nmeas) - 1);
 	for (uint32 d = 0; d < shape.ndims; d++)
 		a->dim[d].nk = 1;
 	for (uint32 r = 0; r < shape.nrollups; r++)
@@ -192,6 +190,80 @@ sift_scube_view(SiftScopeCubeAcc *a, SiftScopeShape shape, SiftScopeLeafAgg *lea
 		for (uint32 j = 0; j < shape.rollup[r].nd; j++)
 			SIFT_INVARIANT(shape.rollup[r].dim[j] < shape.ndims, "scope cube: a rollup of a dim that is not there");
 		a->rollup[r].nk = shape.rollup[r].nd;
+	}
+}
+
+void
+sift_scube_view(SiftScopeCubeAcc *a, SiftScopeShape shape, SiftScopeLeafAgg *leaf)
+{
+	sift_scube_init_group(a, shape);
+	a->null_leaves = 0;
+	a->leaf = memset(leaf, 0, sizeof(*leaf) * shape.nmeas);
+	for (uint32 m = 0; m < shape.nmeas; m++)
+		a->leaf[m].zflags = sift_scube_leaf_flags(&shape, m);
+}
+
+/* A measure first seen after some rows starts with all those rows NULL. */
+static void
+grow_leaves(SiftScopeCubeAcc *a, uint32 need)
+{
+	uint32		add = a->null_leaves & need;
+	uint32		n = a->shape.nmeas - sift_pc64(a->null_leaves);
+	uint32		to = n + sift_pc64(add);
+	Size		bytes = sizeof(*a->leaf) * to;
+
+	if (!add)
+		return;
+	a->leaf = a->leaf == NULL ? palloc(bytes) : repalloc(a->leaf, bytes);
+	for (int m = a->shape.nmeas - 1; m >= 0 && to > n; m--)
+	{
+		if (add >> m & 1)
+			a->leaf[--to] = (SiftScopeLeafAgg) {.zflags = sift_scube_leaf_flags(&a->shape, m), .nnull = a->row_count};
+		else if (!(a->null_leaves >> m & 1))
+			a->leaf[--to] = a->leaf[--n];
+	}
+	a->null_leaves &= ~add;
+}
+
+static void
+row_leaves(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row)
+{
+	uint32		need = 0;
+
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
+		if (r->meas[m] == NULL || r->meas_null[m] == NULL || r->meas_null[m][row] != 1)
+			need |= UINT32_C(1) << m;
+	grow_leaves(a, need);
+}
+
+void
+sift_scube_fold_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
+{
+	if (!src->null_leaves && !dst->null_leaves)
+	{
+		sift_scube_leaves_merge(&dst->shape, dst->leaf, dst->row_count, src->leaf, src->row_count);
+		return;
+	}
+	if (dst->null_leaves)
+	{
+		uint32		need = 0;
+
+		for (uint32 m = 0; m < dst->shape.nmeas; m++)
+		{
+			SiftScopeLeafAgg empty;
+			const SiftScopeLeafAgg *o = sift_scube_leaf_at(src, m, &empty);
+
+			if (o->nnull != src->row_count || o->zflags != sift_scube_leaf_flags(&dst->shape, m))
+				need |= UINT32_C(1) << m;
+		}
+		grow_leaves(dst, need);
+	}
+	for (uint32 m = 0, i = 0; m < dst->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg empty;
+
+		if (!(dst->null_leaves >> m & 1))
+			sift_scube_leaf_merge(&dst->shape, m, &dst->leaf[i++], dst->row_count, sift_scube_leaf_at(src, m, &empty), src->row_count);
 	}
 }
 
@@ -223,7 +295,14 @@ sift_scube_clear(SiftScopeCubeAcc *a)
 		keep[i].ht_cap = 0;
 	}
 	memcpy(sets, a->dset, sizeof(sets));
-	sift_scube_view(a, a->shape, a->leaf);
+	if (a->null_leaves || a->leaf == NULL)
+	{
+		if (a->leaf != NULL)
+			pfree(a->leaf);
+		sift_scube_init_group(a, a->shape);
+	}
+	else
+		sift_scube_view(a, a->shape, a->leaf);
 	for (uint32 i = 0; i < ndim_all(a); i++)
 		*dim_at(a, i) = keep[i];
 	for (uint32 s = 0; s < a->shape.ndsets; s++)
@@ -283,7 +362,13 @@ sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 	sift_scube_sort(src);
 	*dst = *src;
 	dst->leaf = palloc(sizeof(SiftScopeLeafAgg) * src->shape.nmeas);
-	memcpy(dst->leaf, src->leaf, sizeof(SiftScopeLeafAgg) * src->shape.nmeas);
+	dst->null_leaves = 0;
+	for (uint32 m = 0; m < src->shape.nmeas; m++)
+	{
+		SiftScopeLeafAgg empty;
+
+		dst->leaf[m] = *sift_scube_leaf_at(src, m, &empty);
+	}
 	for (uint32 i = 0; i < ndim_all(src); i++)
 	{
 		const SiftScopeDim *sd = dim_at(src, i);
@@ -310,7 +395,7 @@ sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 Size
 sift_scube_bytes(const SiftScopeCubeAcc *a)
 {
-	Size		n = sizeof(*a) + sizeof(SiftScopeLeafAgg) * a->shape.nmeas;
+	Size		n = sizeof(*a) + sizeof(SiftScopeLeafAgg) * (a->shape.nmeas - sift_pc64(a->null_leaves));
 
 	for (uint32 i = 0; i < ndim_all(a); i++)
 		n += (Size) dim_at(a, i)->cap * sift_rec_size(&a->shape, dim_at(a, i)->nk) + (Size) dim_at(a, i)->ht_cap * sizeof(uint16);
@@ -379,15 +464,6 @@ sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n)
 
 uint32 sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d) { uint32 n; (void) sift_scube_dset_ids(a, d, &n); return n; }
 
-static inline int64
-mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
-{
-	if (map == NULL || map->map[d] == NULL || v < 0)
-		return v;
-	SIFT_INVARIANT(v >= 0 && (uint64) v < map->nmap[d], "scope cube: dictionary code %lld outside its part dictionary", (long long) v);
-	return map->map[d][v];
-}
-
 /* One row into a group record of histogram d */
 static void
 group_note(const SiftScopeCubeAcc *a, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2])
@@ -407,9 +483,18 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 	SiftScopeShape s = a->shape;
 	bool		valid[SIFT_SCOPE_MEAS_CAP];
 
-	for (uint32 m = 0; m < s.nmeas; m++)
+	if (a->null_leaves)
+		row_leaves(a, r, row);
+	for (uint32 m = 0, i = 0; m < s.nmeas; m++)
 	{
-		SiftScopeLeafAgg *l = &a->leaf[m];
+		SiftScopeLeafAgg *l;
+
+		if (a->null_leaves >> m & 1)
+		{
+			valid[m] = false;
+			continue;
+		}
+		l = &a->leaf[i++];
 
 		if (r->meas[m] == NULL || (r->meas_null[m] != NULL && r->meas_null[m][row] == SIFT_MEAS_ASIDE))
 		{
@@ -462,7 +547,7 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 		uint32		j;
 
 		for (j = 0; j < d->nk && r->dim[comp_dim(a, i, j)] != NULL; j++)
-			key[j] = mapped_key(map, comp_dim(a, i, j), r->dim[comp_dim(a, i, j)][row]);
+			key[j] = sift_scube_dim_key(map, comp_dim(a, i, j), r->dim[comp_dim(a, i, j)][row]);
 		if (j == d->nk && (rec = sift_sdim_group_for(&a->shape, d, key)) != NULL)
 			group_note(a, rec, d->nk, r, row, valid, bin_cut);
 	}
@@ -547,7 +632,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 	src = scube_align_dim_bins(dst, src, &tmp, &copied);
 	s = dst->shape;
 	SIFT_INVARIANT(sift_scope_shape_equal(&s, &src->shape), "scope cube merge: shapes differ");
-	sift_scube_leaves_merge(&s, dst->leaf, dst->row_count, src->leaf, src->row_count);
+	sift_scube_fold_leaves(dst, src);
 	if (src->has_time)
 		sift_scube_time_widen(&dst->has_time, &dst->time_min, &dst->time_max, src->time_min, src->time_max);
 	dst->row_count += src->row_count;
@@ -574,7 +659,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 			int64		key[SIFT_SCOPE_RDIMS_CAP];
 
 			for (uint32 j = 0; j < sd->nk; j++)
-				key[j] = mapped_key(map, comp_dim(dst, i, j), sift_rec_key(srec)[j]);
+				key[j] = sift_scube_dim_key(map, comp_dim(dst, i, j), sift_rec_key(srec)[j]);
 			if ((drec = sift_sdim_group_for(&dst->shape, dd, key)) == NULL)
 				break;
 			group_merge(dst, drec, srec, sd->nk);

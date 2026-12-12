@@ -96,7 +96,7 @@ $(OUT)/shred: $(OUT)/c/shred.o $(OBJ) $(DRIVER)
 F2SRC    = col/fsst col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ)) col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_write \
            col/f2/del/delvec_append table/f2/col_delta/col_delta table/f2/col_delta/batch_enc col/f2/cube/cubewire col/f2/cube/cube col/f2/cube/dim col/f2/cube/tstride \
            col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
-           col/f2/cube/object col/f2/cube/ring_io col/f2/cube/map_meas col/f2/cube/dayblock col/f2/cube/ent_month col/f2/cube/ent_month_read col/f2/cube/pool col/f2/cube/emit_stream col/f2/cube/emit \
+           col/f2/cube/object col/f2/cube/ring_io col/f2/cube/map_meas col/f2/cube/dayblock col/f2/cube/ent_month col/f2/cube/ent_month_part col/f2/cube/ent_month_read col/f2/cube/pool col/f2/cube/emit_stream col/f2/cube/emit \
            col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern col/granule/cfilt/simd_x86 col/granule/cfilt/simd_neon \
            col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter
 F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/c/f2sec.o

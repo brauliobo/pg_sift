@@ -113,6 +113,77 @@ check_wire_group_count(void)
 	SIFT_CHECKF(!read_groups(UINT64CONST(1) << 40), "a group count past 32 bits is read");
 }
 
+static void
+check_null_masks(void)
+{
+	const uint64 masks[][3] = {{0, 0, 0}, {3, 0, 0}, {1, 2, 0}, {1, 0, 2}, {UINT64CONST(1) << 32, 0, 0}};
+	SiftScopeCubeHeader h = {.flags = SIFT_SCUBE_NULL_LEAVES, .nleaf_aggs = 1, .row_count = 1};
+	const int64 tb[2] = {0};
+	StringInfoData buf;
+	SiftScopeCubeAcc a;
+	uint64		rows, nn;
+	uint16		flags, n;
+
+	initStringInfo(&buf);
+	for (uint32 i = 0; i < lengthof(masks); i++)
+	{
+		resetStringInfo(&buf);
+		appendBinaryStringInfo(&buf, (const char *) &h, sizeof(h));
+		wire_put_u8(&buf, 0);
+		appendBinaryStringInfo(&buf, (const char *) tb, sizeof(tb));
+		for (uint32 j = 0; j < 3; j++)
+			wire_put_var(&buf, masks[i][j]);
+		h.raw_len = h.comp_len = buf.len - sizeof(h);
+		memcpy(buf.data, &h, sizeof(h));
+		SIFT_CHECKF(!sift_scube_read(buf.data, buf.len, &a), "bad NULL mask %u accepted", i);
+		SIFT_CHECKF(!sift_scube_read_leaf_nn(buf.data, buf.len, 1, &rows, &nn, &flags, &n), "bad count mask %u accepted", i);
+	}
+	pfree(buf.data);
+}
+
+static void
+check_late_measures(void)
+{
+	const SiftScopeShape shape = {.nmeas = 32};
+	const uint32 order[] = {31, 8, 0, 27};
+	SiftScopeRows r = {.n = 1};
+	SiftScopeCubeAcc group, dense, run, merged, back;
+	StringInfoData buf;
+	int64		value = 0;
+	uint8		empty = 1;
+
+	sift_scube_init_group(&group, shape);
+	sift_scube_init(&dense, shape);
+	for (uint32 m = 0; m < shape.nmeas; m++)
+	{
+		r.meas[m] = &value;
+		r.meas_null[m] = &empty;
+	}
+	for (uint32 i = 0; i < lengthof(order); i++)
+	{
+		value = order[i] + 1;
+		r.meas_null[order[i]] = NULL;
+		sift_scube_add_row(&group, &r, 0, NULL, NULL);
+		sift_scube_add_row(&dense, &r, 0, NULL, NULL);
+	}
+	SIFT_CHECK(sift_scube_bytes(&group) < sift_scube_bytes(&dense));
+	initStringInfo(&buf);
+	sift_scube_dump(&buf, &group);
+	SIFT_CHECK(sift_scube_undump(buf.data, buf.len, &run));
+	sift_scube_init_group(&merged, shape);
+	sift_scube_merge(&merged, &run, NULL);
+	sift_scube_free(&run);
+	resetStringInfo(&buf);
+	sift_scube_write(&buf, &merged);
+	SIFT_CHECK(sift_scube_read(buf.data, buf.len, &back));
+	SIFT_CHECK(sift_scube_equal(&dense, &back));
+	sift_scube_free(&back);
+	sift_scube_free(&merged);
+	sift_scube_free(&dense);
+	sift_scube_free(&group);
+	pfree(buf.data);
+}
+
 /* Rows of one measure binned around cuts that go before the cube they made is copied and used */
 static void
 check_cuts_not_kept(void)
@@ -197,6 +268,8 @@ main(void)
 {
 	check_key_refs_overflow();
 	check_wire_group_count();
+	check_null_masks();
+	check_late_measures();
 	check_cuts_not_kept();
 	check_dset_cap_and_wire();
 	return sift_check_summary();

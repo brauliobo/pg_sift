@@ -18,6 +18,7 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/build_int.h"
+#include "col/f2/cube/ent_month_int.h"
 #include "col/f2/cube/wire.h"
 #include "core/memtrack.h"
 #include "storage/fd.h"
@@ -644,7 +645,7 @@ test_em_sparse_early_drop(void)
 	uint8		mnul[8];
 	SiftScopeRows r = {0};
 	uint64		early_drop_bytes;
-	size_t		spilled_runs,
+	size_t		spilled_files,
 				spilled_bytes;
 	bool		ok;
 
@@ -682,16 +683,16 @@ test_em_sparse_early_drop(void)
 	initStringInfo(&out);
 	wr = (SiftScopeWrite) {.append = bloat_strinfo_append, .arg = &out};
 	ok = sift_em_finish(em, &wr);
-	spilled_runs = pgshim_buffile_creates();
+	spilled_files = pgshim_buffile_creates();
 	spilled_bytes = pgshim_buffile_peak_bytes_live();
 
-	printf("test_em_sparse_early_drop: ok=%d runs=%zu (<=4) spilled_bytes=%zu early_drop_bytes=%llu ratio=%.2fx (<=2.50x)\n",
-		   ok ? 1 : 0, spilled_runs, spilled_bytes, (unsigned long long) early_drop_bytes,
+	printf("test_em_sparse_early_drop: ok=%d files=%zu (<=4 runs + %d partitions) spilled_bytes=%zu early_drop_bytes=%llu ratio=%.2fx (<=2.50x)\n",
+		   ok ? 1 : 0, spilled_files, EM_PARTS_MAX, spilled_bytes, (unsigned long long) early_drop_bytes,
 		   early_drop_bytes > 0 ? (double) spilled_bytes / (double) early_drop_bytes : 0.0);
 
 	SIFT_CHECKF(!ok, "sparse entity_month (200K distinct > 10K max_entries) must be dropped");
-	SIFT_CHECKF(spilled_runs <= 4,
-				"sparse entity_month spilled too many runs before early drop: %zu (> 4)", spilled_runs);
+	SIFT_CHECKF(spilled_files <= 4 + EM_PARTS_MAX,
+				"sparse entity_month spilled too many files before early drop: %zu (> 4 runs + %d partitions)", spilled_files, EM_PARTS_MAX);
 	SIFT_CHECKF((double) spilled_bytes <= 2.5 * (double) early_drop_bytes,
 				"sparse entity_month spilled too many bytes before early drop: %zu vs 2.5*%llu",
 				spilled_bytes, (unsigned long long) early_drop_bytes);

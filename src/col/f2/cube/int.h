@@ -13,6 +13,15 @@
 #include "col/f2/cube/meta.h"
 #include "col/f2/cube/leaf_f8.h"
 
+static inline int64
+sift_scube_dim_key(const SiftScopeDictMap *map, uint32 d, int64 v)
+{
+	if (map == NULL || map->map[d] == NULL || v < 0)
+		return v;
+	SIFT_INVARIANT(v >= 0 && (uint64) v < map->nmap[d], "scope cube: dictionary code %lld outside its part dictionary", (long long) v);
+	return map->map[d][v];
+}
+
 static inline int
 sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 m, int64 v)
 {
@@ -74,34 +83,62 @@ sift_scube_leaf_bin_merge(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 		l->bin_n[b] += o->bin_n[b];
 }
 
+extern void sift_scube_init_group(SiftScopeCubeAcc *a, SiftScopeShape shape);
+extern void sift_scube_fold_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
+
+static inline uint16
+sift_scube_leaf_flags(const SiftScopeShape *s, uint32 m)
+{
+	return ((s->float_meas >> m & 1) ? SIFT_SLA_FLOAT : 0) | ((s->bin_meas >> m & 1) ? SIFT_SLA_BINS : 0);
+}
+
+static inline uint32
+sift_scube_leaf_slot(const SiftScopeCubeAcc *a, uint32 m)
+{
+	return m - sift_pc64(a->null_leaves & ((UINT32_C(1) << m) - 1));
+}
+
+static inline const SiftScopeLeafAgg *
+sift_scube_leaf_at(const SiftScopeCubeAcc *a, uint32 m, SiftScopeLeafAgg *empty)
+{
+	if (!a->null_leaves)
+		return &a->leaf[m];
+	if (!(a->null_leaves >> m & 1))
+		return &a->leaf[sift_scube_leaf_slot(a, m)];
+	*empty = (SiftScopeLeafAgg) {.zflags = sift_scube_leaf_flags(&a->shape, m), .nnull = a->row_count};
+	return empty;
+}
+
+static inline void
+sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, uint64 dst_rows, const SiftScopeLeafAgg *o, uint64 src_rows)
+{
+	const bool	dst_has = dst_rows > l->nnull,
+				src_has = src_rows > o->nnull;
+
+	if (o->zflags & SIFT_SLA_SKIP)
+	{
+		l->zflags |= SIFT_SLA_SKIP;
+		return;
+	}
+	if (src_has && (!dst_has || sift_scope_meas_less(s, m, o->min, l->min)))
+		l->min = o->min;
+	if (src_has && (!dst_has || sift_scope_meas_less(s, m, l->max, o->max)))
+		l->max = o->max;
+	l->nnull += o->nnull;
+	l->sum += o->sum;
+	sift_scube_leaf_add_f(l, o->sum_f);
+	l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
+	if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
+		l->zflags |= SIFT_SLA_SUMSQ_OVF;
+	sift_scube_leaf_bin_merge(l, o);
+}
+
 /* Merges the per-measure leaves of src (over src_rows rows) into those of dst (over dst_rows rows), both of shape s */
 static inline void
 sift_scube_leaves_merge(const SiftScopeShape *s, SiftScopeLeafAgg *dst, uint64 dst_rows, const SiftScopeLeafAgg *src, uint64 src_rows)
 {
 	for (uint32 m = 0; m < s->nmeas; m++)
-	{
-		SiftScopeLeafAgg *l = &dst[m];
-		const SiftScopeLeafAgg *o = &src[m];
-		const bool	dst_has = dst_rows > l->nnull,
-					src_has = src_rows > o->nnull;
-
-		if (o->zflags & SIFT_SLA_SKIP)
-		{
-			l->zflags |= SIFT_SLA_SKIP;
-			continue;
-		}
-		if (src_has && (!dst_has || sift_scope_meas_less(s, m, o->min, l->min)))
-			l->min = o->min;
-		if (src_has && (!dst_has || sift_scope_meas_less(s, m, l->max, o->max)))
-			l->max = o->max;
-		l->nnull += o->nnull;
-		l->sum += o->sum;
-		sift_scube_leaf_add_f(l, o->sum_f);
-		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
-		if (__builtin_add_overflow(l->sumsq, o->sumsq, &l->sumsq))
-			l->zflags |= SIFT_SLA_SUMSQ_OVF;
-		sift_scube_leaf_bin_merge(l, o);
-	}
+		sift_scube_leaf_merge(s, m, &dst[m], dst_rows, &src[m], src_rows);
 }
 
 /* Widens the time bounds of has_time/time_min/time_max to take in [src_min, src_max] */
