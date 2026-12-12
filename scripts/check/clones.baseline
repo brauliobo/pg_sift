@@ -459,5 +459,5 @@ src/table/f2/col_delta/fold.c	10
 src/table/f2/col_delta/scan.c	8
 src/table/f2/gcache.c	9
 src/table/f2/lock/ovf_hash.h	24
-src/table/f2/lock/spill.c	56
+src/table/f2/lock/spill.c	18
 src/table/f2/slot.c	9

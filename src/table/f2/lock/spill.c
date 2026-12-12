@@ -269,6 +269,44 @@ cursor_refill(int idx, SpillCursor *c)
 		c->rem -= c->len;
 }
 
+/* The k-way merge of the runs by key: the first record of the next key in prev, false once every run is read */
+static bool
+spill_next_key(SpillCursor *cur, int k, bool *have_prev, SiftTouched *prev)
+{
+	for (;;)
+	{
+		int			best = -1;
+		SiftTouched rec;
+
+		for (int i = 0; i < k; i++)
+			if (!cur[i].eof && (best < 0 || spill_rec_cmp(&cur[i].buf[cur[i].pos], &cur[best].buf[cur[best].pos]) < 0))
+				best = i;
+		if (best < 0)
+			return false;
+		rec = cur[best].buf[cur[best].pos++];
+		if (cur[best].pos >= cur[best].len)
+			cursor_refill(best, &cur[best]);
+		if (!*have_prev || !spill_same_key(&rec, prev))
+		{
+			*prev = rec;
+			*have_prev = true;
+			return true;
+		}
+	}
+}
+
+/* rec joins the batch, which goes to fn first when it is full */
+static void
+spill_batch_add(SiftTouched *batch, uint32 *nbatch, const SiftTouched *rec, SiftSpillBatchFn fn, void *arg)
+{
+	if (*nbatch >= SIFT_SPILL_BATCH)
+	{
+		fn(batch, *nbatch, arg);
+		*nbatch = 0;
+	}
+	batch[(*nbatch)++] = *rec;
+}
+
 bool
 sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,
 								 bool aborting, SiftSpillBatchFn fn, void *arg)
@@ -324,40 +362,9 @@ sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubT
 			cur[i].rem = spill_runs[i].nrecs;
 			cursor_refill(i, &cur[i]);
 		}
-		while (ok)
-		{
-			int			best = -1;
-
-			for (int i = 0; i < k; i++)
-			{
-				if (cur[i].eof)
-					continue;
-				if (best < 0 || spill_rec_cmp(&cur[i].buf[cur[i].pos], &cur[best].buf[cur[best].pos]) < 0)
-					best = i;
-			}
-			if (best < 0)
-				break;
-			{
-				SiftTouched rec = cur[best].buf[cur[best].pos++];
-
-				if (cur[best].pos >= cur[best].len)
-					cursor_refill(best, &cur[best]);
-				if (!have_prev || !spill_same_key(&rec, &prev))
-				{
-					prev = rec;
-					have_prev = true;
-					if (!spill_rec_matches(&rec, loc, part_id, subxid))
-						continue;
-					if (nbatch >= SIFT_SPILL_BATCH)
-					{
-						fn(batch, nbatch, arg);
-						nbatch = 0;
-					}
-					if (nbatch < SIFT_SPILL_BATCH)
-						batch[nbatch++] = rec;
-				}
-			}
-		}
+		while (ok && spill_next_key(cur, k, &have_prev, &prev))
+			if (spill_rec_matches(&prev, loc, part_id, subxid))
+				spill_batch_add(batch, &nbatch, &prev, fn, arg);
 		if (ok && nbatch > 0)
 			fn(batch, nbatch, arg);
 	}
@@ -412,48 +419,18 @@ sift_rowlock_spill_consume_batches(const RelFileLocator *loc, uint64 part_id, Su
 			cur[i].rem = spill_runs[i].nrecs;
 			cursor_refill(i, &cur[i]);
 		}
-		for (;;)
+		while (spill_next_key(cur, k, &have_prev, &prev))
 		{
-			int			best = -1;
-
-			for (int i = 0; i < k; i++)
+			if (spill_rec_matches(&prev, loc, part_id, subxid))
+				spill_batch_add(batch, &nbatch, &prev, fn, arg);
+			else
 			{
-				if (cur[i].eof)
-					continue;
-				if (best < 0 || spill_rec_cmp(&cur[i].buf[cur[i].pos], &cur[best].buf[cur[best].pos]) < 0)
-					best = i;
-			}
-			if (best < 0)
-				break;
-			{
-				SiftTouched rec = cur[best].buf[cur[best].pos++];
-
-				if (cur[best].pos >= cur[best].len)
-					cursor_refill(best, &cur[best]);
-				if (!have_prev || !spill_same_key(&rec, &prev))
+				keep_buf[keep_nbuf++] = prev;
+				if (keep_nbuf == SIFT_SPILL_READ_BUF)
 				{
-					prev = rec;
-					have_prev = true;
-					if (spill_rec_matches(&rec, loc, part_id, subxid))
-					{
-						if (nbatch >= SIFT_SPILL_BATCH)
-						{
-							fn(batch, nbatch, arg);
-							nbatch = 0;
-						}
-						batch[nbatch++] = rec;
-					}
-					else
-					{
-						if (keep_nbuf < SIFT_SPILL_READ_BUF)
-							keep_buf[keep_nbuf++] = rec;
-						if (keep_nbuf == SIFT_SPILL_READ_BUF)
-						{
-							spill_flush_keep(&keep_bf, keep_buf, keep_nbuf);
-							keep_nrecs += keep_nbuf;
-							keep_nbuf = 0;
-						}
-					}
+					spill_flush_keep(&keep_bf, keep_buf, keep_nbuf);
+					keep_nrecs += keep_nbuf;
+					keep_nbuf = 0;
 				}
 			}
 		}
