@@ -308,14 +308,16 @@ if args.selftest:
             probe(a, 'computed', (1, 0), 'a compile with a computed include is never remembered')
             (a / 'src/h.h').write_text('#error shadow\n')
             probe(a, 'computed', (1, 1), 'a header that shadows a computed include')
-            for n, (text, name) in enumerate((
+            has_embed = subprocess.run([os.environ.get('CC', 'cc'), '-fsyntax-only', '-x', 'c', '-'], input='#ifndef __has_embed\n#error\n#endif\n',
+                                       text=True, capture_output=True).returncode == 0
+            for n, (text, name) in enumerate(form for form in (
                     ('#include /* c */ H\n', 'h.h'), ('#/**/include H\n', 'h.h'), ('#include \\\nH\n', 'h.h'),
                     ('#include \\\r\nH\r\n', 'h.h'), ('#include \\ \nH\n', 'h.h'), ('%:include H\n', 'h.h'), ('%:include "h.h"\n', 'h.h'),
                     ('#import H\n', 'h.h'), ('#import "h.h"\n', 'h.h'), ('char *o = "/*";\n#include H\nchar *c = "*/";\n', 'h.h'),
                     ("int o = '/*';\n#include H\nint c = '*/';\n", 'h.h'), ('#include "dir//h.h"\n', 'dir/h.h'),
                     ('#include "x/*y*/h.h"\n', 'x/*y*/h.h'), ('#if __has_include(H)\n#error found\n#endif\n', 'new.h'),
                     ('#define HAS __has_include\n#if HAS(H)\n#error found\n#endif\n', 'new.h'),
-                    ('#if __has_embed(H)\n#error found\n#endif\n', 'new.h'), ('#if __has_embed("new.h")\n#error found\n#endif\n', 'new.h'))):
+                    ('#if __has_embed(H)\n#error found\n#endif\n', 'new.h'), ('#if __has_embed("new.h")\n#error found\n#endif\n', 'new.h')) if has_embed or '__has_embed' not in form[0]):
                 a = tree(f'form{n}', f'#define H "{name}"\n' + text)
                 if name != 'new.h':
                     (a / 'hdr' / name).parent.mkdir(parents=True, exist_ok=True)
