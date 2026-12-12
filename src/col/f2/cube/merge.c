@@ -41,18 +41,8 @@ typedef struct MergeL0
 	uint32		n;
 	uint32		source;
 	uint32		first;
-	uint64		cube_base;
+	uint64		cur_off;
 } MergeL0;
-
-static uint64
-cube_bytes(const SiftScopeMeta *m)
-{
-	uint64		bytes;
-
-	sift_scope_bytes_read(&m->l0, m->l0.len - sizeof(bytes), sizeof(bytes), &bytes);
-	SIFT_INVARIANT(bytes <= m->slices_off, "scope merge: level-0 pool extends into its directory");
-	return bytes;
-}
 
 /* The emitter consumes consecutive batches, starting again at zero for a wide offset table. */
 static void
@@ -66,7 +56,7 @@ merge_entries(void *arg, uint64 off, uint64 len, void *dst)
 	if (pos == 0)
 	{
 		l0->source = l0->first = 0;
-		l0->cube_base = 0;
+		l0->cur_off = 0;
 	}
 	while (len > 0)
 	{
@@ -75,10 +65,22 @@ merge_entries(void *arg, uint64 off, uint64 len, void *dst)
 		uint32		i = pos - l0->first;
 		uint32		take = Min(len / sizeof(*e), m->hdr.nl0_slices - i);
 
+		if (take == 0)
+		{
+			l0->first = pos;
+			l0->source++;
+			continue;
+		}
 		sift_scope_bytes_read(&m->l0, m->slices_off + (uint64) i * sizeof(*e), take * sizeof(*e), e);
 		for (uint32 j = 0; j < take; j++)
 		{
-			e[j].cube_off += (uint32) l0->cube_base;
+			if (e[j].cube_len > 0)
+			{
+				e[j].cube_off = (uint32) l0->cur_off;
+				l0->cur_off += e[j].cube_len;
+			}
+			else
+				e[j].cube_off = 0;
 			e[j].global_granule_idx = sift_src_map_gidx(src->part_gidx_map, src->npart_gidx_map,
 													  src->gidx_shift, e[j].global_granule_idx);
 		}
@@ -89,7 +91,6 @@ merge_entries(void *arg, uint64 off, uint64 len, void *dst)
 		{
 			l0->first = pos;
 			l0->source++;
-			l0->cube_base += cube_bytes(m);
 		}
 	}
 }
@@ -103,13 +104,57 @@ merge_slices(const SiftScopeMergeJob *job, SiftScopeWrite *out, uint32 *base, Me
 	{
 		const SiftScopeMeta *m = job->src[s].meta;
 		uint64		total = (uint64) l0->n + m->hdr.nl0_slices;
+		uint64		start = 0,
+					bytes = 0;
 
 		if (total >= SIFT_SCOPE_INLINE_SCAN)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("scope summary has %llu level-0 slices", (unsigned long long) total),
 							errhint("Use fewer keys per member or cluster the scope.")));
 		base[s] = l0->n;
 		l0->n = (uint32) total;
-		sift_scope_stream_range(out, &m->l0, 0, cube_bytes(m));
+		for (uint32 pos = 0; pos < m->hdr.nl0_slices;)
+		{
+			SiftScopeL0SliceEntry batch[64];
+			uint32		hi[64];
+			uint32		take = Min(lengthof(batch), m->hdr.nl0_slices - pos);
+
+			CHECK_FOR_INTERRUPTS();
+			sift_scope_bytes_read(&m->l0, m->slices_off + (uint64) pos * sizeof(batch[0]),
+								  (uint64) take * sizeof(batch[0]), batch);
+			if (m->l0_off64)
+			{
+				const uint64 hi_off = m->slices_off + (uint64) m->hdr.nl0_slices * sizeof(batch[0]);
+
+				sift_scope_bytes_read(&m->l0, hi_off + (uint64) pos * sizeof(hi[0]),
+									  (uint64) take * sizeof(hi[0]), hi);
+			}
+			for (uint32 j = 0; j < take; j++)
+			{
+				const uint64 off = m->l0_off64 ? (((uint64) hi[j] << 32) | batch[j].cube_off) : (uint64) batch[j].cube_off;
+
+				if (batch[j].cube_len == 0)
+					continue;
+				if (off != start + bytes)
+				{
+					if (bytes > 0)
+					{
+						SIFT_INVARIANT(start + bytes <= m->slices_off,
+									   "scope merge: level-0 pool extends into its directory");
+						sift_scope_stream_range(out, &m->l0, start, bytes);
+					}
+					start = off;
+					bytes = 0;
+				}
+				bytes += batch[j].cube_len;
+			}
+			pos += take;
+		}
+		if (bytes > 0)
+		{
+			SIFT_INVARIANT(start + bytes <= m->slices_off,
+						   "scope merge: level-0 pool extends into its directory");
+			sift_scope_stream_range(out, &m->l0, start, bytes);
+		}
 	}
 }
 

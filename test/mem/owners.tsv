@@ -3858,7 +3858,8 @@ col/f2/cube/merge.c	allocate*2 loop	merge_with_pools
 col/f2/cube/merge.c	allocate*5 loop*8	sift_scope_merge_key_range
 col/f2/cube/merge.c	callback	win_excl_read win_l1_read
 col/f2/cube/merge.c	callback loop*2	merge_entries
-col/f2/cube/merge.c	loop	find_first_root_ge merge_keys_serial merge_slices
+col/f2/cube/merge.c	loop	find_first_root_ge merge_keys_serial
+col/f2/cube/merge.c	loop*3	merge_slices
 col/f2/cube/merge_par.c	allocate loop	stitch_shards_cb
 col/f2/cube/merge_par.c	allocate*2 loop*3	stitch_roots_and_topk
 col/f2/cube/merge_par.c	loop	key_weight shard_copy_to_write sift_scope_par_merge_worker

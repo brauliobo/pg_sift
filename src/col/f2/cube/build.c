@@ -838,6 +838,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		close_ref(b, k);
 		sift_scube_free(&thin);
 	}
+	pfree(sel);
 	if (mset.file != NULL)
 		BufFileClose(mset.file);
 	return true;
