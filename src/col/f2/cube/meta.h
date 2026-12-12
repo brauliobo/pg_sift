@@ -640,6 +640,7 @@ typedef struct SiftScopeBuildSpec
 	uint32	   *ndirty_keys_out;
 	bool		(*rebuild_cost) (void *arg, const int64 *keys, uint32 nkeys, uint64 reread, uint64 live);
 	void	   *rebuild_arg;
+	const struct SiftScopePartSource *source;
 } SiftScopeBuildSpec;
 
 typedef struct SiftScopeBuild SiftScopeBuild;

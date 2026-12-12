@@ -422,6 +422,16 @@ extern void sift_scpool_seal(SiftScopePool *p);
 extern void sift_scpool_close(SiftScopePool *p);
 /* sift_scpool_close in a PG_CATCH after sift_error_take (core/tempfile.h) */
 extern void sift_scpool_close_unwind(SiftScopePool *p);
+typedef struct SiftScopePartSource
+{
+	uint32		nparts;
+	uint32		granules;
+	uint64		max_gen;
+	uint64		active_gen;
+	void	   *arg;
+	void		(*write) (void *arg, SiftScopeWrite *out);
+} SiftScopePartSource;
+
 /* The two sections hold the same bytes */
 extern bool sift_scope_sections_equal(const SiftScopeSection *a, const SiftScopeSection *b);
 
@@ -467,7 +477,22 @@ typedef struct SiftEmit
 	uint32		nretired_gens;
 	const SiftScopePairMap *pairs;
 	SiftScopeSection entity_month;
+	const SiftScopePartSource *source;
 } SiftEmit;
+
+extern void sift_emit_parts(SiftEmit *em, const SiftScopePartSource *source, const SiftScopePartMapEntry *parts, uint32 n);
+
+static inline uint32
+sift_scope_merge_granules(const SiftScopeMergeJob *job)
+{
+	if (job->spec->source != NULL)
+		return job->spec->source->granules;
+	if (job->nparts == 0)
+		return 0;
+	const SiftScopePartMapEntry *last = &job->parts[job->nparts - 1];
+
+	return last->base_granule_idx + last->ngranules;
+}
 
 /* What a build of a clustered scope keeps of the entity runs: those of the granule in hand, and (clustered by primary key) the homes of every entity so far */
 typedef struct SiftHomeSet

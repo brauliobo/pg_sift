@@ -12,11 +12,12 @@ extern bool sift_f2s_bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, co
 extern bool sift_f2s_map_cuts_match(const SiftF2ScopeCfg *cfg, const SiftScopeMapMeasures *maps);
 extern bool sift_f2s_maps_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta);
 extern bool sift_f2s_maps_match(const SiftF2ScopeCfg *cfg, const List *maps);
-extern void sift_f2s_maps_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
+struct SiftScopeCursor;
+extern void sift_f2s_maps_infer(struct SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
 /* The inference in steps, for the participants of a parallel build: each counts the map keys of its parts into a sink, the leader sorts what they all counted and picks */
 typedef void (*SiftF2sMapSink) (void *arg, const SiftScopeMapMeasure *m, uint64 count);
 extern void sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink, void *arg);
-extern Tuplesortstate *sift_f2s_maps_sort(void);
+extern Tuplesortstate *sift_f2s_maps_sort(const SiftF2ScopeCfg *cfg);
 extern void sift_f2s_maps_sort_put(void *sort, const SiftScopeMapMeasure *m, uint64 count);
 extern void sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
 struct SiftBuildSharedCodecs;

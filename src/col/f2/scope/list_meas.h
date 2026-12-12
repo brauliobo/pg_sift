@@ -9,7 +9,8 @@ extern bool sift_f2s_list_reads(const SiftF2Store *store, const SiftF2ScopeCfg *
 extern bool sift_f2s_bind_lists(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeListMeasures *lists);
 extern bool sift_f2s_lists_buckets_match(const SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftScopeMeta *meta);
 extern bool sift_f2s_lists_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta);
-extern void sift_f2s_lists_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeListMeasures *lists);
+struct SiftScopeCursor;
+extern void sift_f2s_lists_infer(struct SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeListMeasures *lists);
 struct SiftBuildSharedCodecs;
 extern bool sift_f2s_lists_from_p1(const SiftF2Store *store, const struct SiftBuildSharedCodecs *codecs, SiftF2ScopeCfg *cfg, SiftScopeListMeasures *lists);
 extern void sift_f2s_lists_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 list_mask, bool *want);

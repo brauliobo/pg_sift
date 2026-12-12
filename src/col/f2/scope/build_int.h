@@ -9,10 +9,97 @@
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
 
+#include "core/memtrack.h"
+
 #include "col/f2/cube/int.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/refresh_policy.h"
+
+typedef struct SiftScopeInputPart
+{
+	SiftPartDesc d;
+	uint64		part_id;
+	uint32		base;
+} SiftScopeInputPart;
+
+typedef struct SiftScopeInput
+{
+	FileSet		files;
+	SiftScopeInputPart local[12];
+	bool		has_l0;
+	uint32		nparts;
+	uint32		granules;
+	uint64		rows;
+	uint64		pages;
+	uint64		max_gen;
+} SiftScopeInput;
+
+typedef struct SiftScopeLeafStats
+{
+	SiftF2LeafShape shape;
+	int64		prev;
+	int64		min;
+	int64		max;
+	bool		dimension;
+	bool		shape_needed;
+	bool		range;
+	bool		started;
+	bool		inexact;
+	bool		present;
+	bool		absent;
+} SiftScopeLeafStats;
+
+typedef struct SiftScopeCursor
+{
+	SiftScopeInput *input;
+	BufFile    *file;
+	MemoryContext cx;
+	Relation	rel;
+	Relation	heap;
+	SiftF2Store *store;
+	const SiftF2ScopeCfg *cfg;
+	Snapshot	snap;
+	SiftScopePairMap *pm;
+	SiftF2ScopeParts *part;
+	SiftScopeLeafStats *stats;
+	SiftScopePartSource source;
+	Size		peak;
+#ifdef SIFT_TESTING
+	uint32		descriptors;
+	uint32		max_parts;
+#endif
+	uint32		samples;
+	uint64		dim_zones;
+	uint32		opened;
+	uint32		windows;
+	uint32		max_window;
+	uint64		directory_bytes;
+	uint64		zone_bytes;
+	uint32		index;
+	uint32		next;
+} SiftScopeCursor;
+
+#ifdef SIFT_TESTING
+static inline void
+sift_f2s_note_window(SiftScopeCursor *scan)
+{
+	const Size	used = MemoryContextMemAllocated(scan->cx, true);
+
+	scan->peak = Max(scan->peak, used);
+}
+#endif
+
+extern SiftScopeInput *sift_f2s_snapshot(Relation rel, uint64 *version);
+extern void sift_f2s_capture(SiftScopeCursor *scan, const SiftManifestRead *mr, uint32 flags);
+extern uint32 sift_f2s_cursor_find(SiftScopeCursor *scan, uint32 g);
+extern SiftF2ScopeParts *sift_f2s_cursor_part(SiftScopeCursor *scan, uint32 i);
+extern void sift_f2s_cursor_begin_pass(SiftScopeCursor *scan);
+extern void sift_f2s_cursor_close(SiftScopeCursor *scan);
+extern void sift_f2s_cursor_source(SiftScopeCursor *scan);
+struct SiftScopeDimPlan;
+extern void sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf,
+						  const struct SiftScopeDimPlan *dims, uint32 first, uint32 end, SiftMemTracker *mem);
 
 /* The bytes of a summary object: in memory up to limit, in an LZ4-compressed temp pool past it */
 typedef struct ScopeObjectOutput
@@ -66,6 +153,7 @@ extern SiftManifestScopeRef sift_f2s_write_summary(Relation rel, int ord, const 
 extern SiftManifestScopeRef sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutput *obj, uint64 gen, uint32 nkeys, uint32 smeta_flags, ScopeChunkReader *old_ctree, const bool *chunk_dirty, bool prebuilt, SiftPartDesc *part, uint64 started);
 extern void sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec);
 extern void sift_f2s_prepare_table_build(Relation heap, Relation index);
+extern bool sift_f2s_input_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap, SiftScopeInput *input);
 extern bool sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftManifestRead *mr, Snapshot snap);
 extern SiftManifestScopeRef sift_f2s_build_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);
 /* one(...) in a memory context of its own: the reference to the part it wrote is all that stays */
@@ -93,7 +181,7 @@ extern uint64 sift_f2s_build_mem(const SiftF2ScopeCfg *cfg);
 /* build_par.c: the build by the participants of a parallel index build; NULL from begin, or false from a step, when the leader builds alone */
 typedef struct SiftF2ScopePar SiftF2ScopePar;
 struct SiftScopeDimPlan;
-extern SiftF2ScopePar *sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, const SiftF2ScopeParts *p, Snapshot snap);
+extern SiftF2ScopePar *sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, SiftScopeInput *input, Snapshot snap, Size sort_bytes);
 extern bool sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
 extern bool sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const struct SiftScopeDimPlan *dim_plan, StringInfo out);
 

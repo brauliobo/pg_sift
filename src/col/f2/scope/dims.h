@@ -30,7 +30,9 @@ typedef struct SiftScopeDimPlan
 extern bool sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
 
 /* Discover low-cardinality dims + rollups from the parts of p; updates cfg, spec and plan */
-extern void sift_f2s_dims_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
+struct SiftScopeCursor;
+extern bool sift_f2s_dim_zones(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf);
+extern void sift_f2s_dims_infer(struct SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan);
 /* Discover low-cardinality dims + rollups from Phase 1 summary (build_fused.c); false when Phase 1 cannot decide exactly */
 struct SiftBuildSharedCodecs;
 extern bool sift_f2s_dims_from_p1(const SiftF2Store *store, const struct SiftBuildSharedCodecs *codecs,

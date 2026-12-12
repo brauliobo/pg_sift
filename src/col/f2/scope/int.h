@@ -129,6 +129,11 @@ typedef struct SiftF2ScopeSlot
 	const struct SiftVariantExcSummary *exc;	/* the leaves the part keeps exceptions of (SEC_VARIANT_EXC), read once */
 	const struct SiftPreaggPart *preagg;
 	bool		preagg_read;
+	struct SiftScopeCursor *scan;
+	MemoryContext window;
+	uint32		first;
+	uint32		count;
+	uint32		end;
 } SiftF2ScopeSlot;
 
 /* part_gen -> a small integer (the slot of the part, its index in a manifest, ...): open-addressed, load at most one half; a gen of 0 is no key */
@@ -211,7 +216,6 @@ typedef struct SiftF2ScopeParts
 	uint32		batch_g0;
 	uint32		batch_g1;
 	char	   *batch_headers;
-	uint32		claim_end;
 	struct SiftMemTracker *batch_mem;
 	bool		meta_dual_excl;
 	bool		meta_excl_covered;
@@ -376,6 +380,7 @@ extern bool sift_f2s_parts_exact(SiftF2ScopeParts *p);
 extern uint16 sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta);
 extern SiftScopeGranSource sift_f2s_source(SiftF2ScopeParts *p);
 extern SiftScopeEntity sift_f2s_entity(SiftF2ScopeParts *p);
+extern const SiftGranuleDesc *sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
 extern const SiftGranuleDesc *sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint64 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 extern void sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeSpan *span, SiftScopeReadMask *mask);
