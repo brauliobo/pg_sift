@@ -743,7 +743,17 @@ bool
 sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg,
 							SiftF2Loc *loc)
 {
-	MemoryContext pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
+	MemoryContext visit = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
+	bool		found = sift_f2_locate_published_in(visit, rel, store, tid, live_only, xc, accept, remap, arg, loc);
+
+	MemoryContextDelete(visit);
+	return found;
+}
+
+bool
+sift_f2_locate_published_in(MemoryContext pinned, Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept,
+							SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
+{
 	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live_only,.xc = xc,.accept = accept,.accept_arg = arg};
 	bool volatile found;
 
@@ -777,12 +787,11 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool l
 			}
 		}
 		PG_END_TRY();
+		MemoryContextReset(pinned);
 		if (current)
 			break;
-		MemoryContextReset(pinned);
 		CHECK_FOR_INTERRUPTS();
 	}
-	MemoryContextDelete(pinned);
 	return found;
 }
 
@@ -922,14 +931,23 @@ bool
 sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2SlabFinder find, void *find_arg,
 					SiftF2Loc *loc)
 {
+	MemoryContext visit = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
+	bool		found = sift_f2_locate_read_in(visit, rel, store, tid, load, find, find_arg, live, loc);
+
+	MemoryContextDelete(visit);
+	return found;
+}
+
+bool
+sift_f2_locate_read_in(MemoryContext pins, Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2SlabFinder find, void *find_arg,
+					   struct SiftXidCache *live, SiftF2Loc *loc)
+{
 	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live != NULL,.xc = live};
-	MemoryContext pins;
 	const SiftPlanSnapshot *v;
 	TidIndex   *ix;
 	VisitPart	vp;
 	bool		found;
 
-	pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
 	for (uint32 tries = 0;; tries++)
 	{
 		uint64		ver;
@@ -940,15 +958,14 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 		ix = tid_index_of(rel, v, pins);
 		vp = (VisitPart) {rel, store, v, tid, tid, true, load, locate_cb, &a};
 		found = tid_index_visit(ix, tid, tid, visit_part, &vp) || locate_in_slabs(rel, store, v, ix, tid, find, find_arg, loc);
+		MemoryContextReset(pins);
 		if (found || sift_f2_manifest_meta(rel).manifest_version == ver)
 			break;
-		MemoryContextReset(pins);
 		CHECK_FOR_INTERRUPTS();
 		backoff_us = Min(100U << Min(tries, 7U), 10000U);
 		pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyProcPid ^ tries) % (backoff_us / 2 + 1))));
 		CHECK_FOR_INTERRUPTS();
 	}
-	MemoryContextDelete(pins);
 	return found;
 }
 

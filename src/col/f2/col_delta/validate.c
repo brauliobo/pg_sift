@@ -22,6 +22,7 @@
 #include "core/f2/manifest/int.h"
 #include "core/cmp.h"
 #include "core/hash.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
@@ -78,6 +79,7 @@ typedef struct SlabTids
 struct SiftCdiValidation
 {
 	MemoryContext cx;
+	MemoryContext visit;		/* of each lookup, reset after it */
 	Snapshot	snapshot;
 	SiftXidCache xc;
 	RemapPages	tids;
@@ -374,6 +376,7 @@ sift_cdi_validation_begin(Snapshot snapshot)
 	SiftCdiValidation *c = MemoryContextAllocZero(cx, sizeof(*c));
 
 	c->cx = cx;
+	c->visit = sift_mem_allocset_create(cx, "sift f2 visit");
 	c->snapshot = snapshot;
 	remap_pages_init(&c->tids, 0);
 	sift_xid_cache_init(&c->xc, snapshot);
@@ -470,10 +473,10 @@ sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid)
 	SiftF2Store *store = sift_f2_store_open(index);
 	SiftF2Loc	loc;
 
-	if (!sift_f2_locate_read(index, store, tid, sift_f2_gcache_get, &c->xc, find_in_slab, c, &loc))
+	if (!sift_f2_locate_read_in(c->visit, index, store, tid, sift_f2_gcache_get, find_in_slab, c, &c->xc, &loc))
 	{
 		SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED);
-		if (!sift_f2_locate_published_if(index, store, tid, true, &c->xc, NULL, locate_moved, c, &loc))
+		if (!sift_f2_locate_published_in(c->visit, index, store, tid, true, &c->xc, NULL, locate_moved, c, &loc))
 			return false;
 	}
 	if (loc.gb != NULL)

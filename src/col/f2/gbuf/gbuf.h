@@ -262,6 +262,9 @@ struct SiftPlanSnapshot;
 typedef bool (*SiftF2LocateRemap) (const struct SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc, void *arg);
 struct SiftXidCache;
 extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
+/* The same, pinning what the lookup reads in visit, a context it resets when done: a caller of many lookups keeps one */
+extern bool sift_f2_locate_published_in(MemoryContext visit, Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept,
+										SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
 extern bool sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntry *entry, const SiftPartDesc *desc, uint32 granule, uint16 row, SiftF2Loc *loc);
 
 /* The row of the address in a part of an index that the column delta chain has not moved on to another address; a table has no such rows, and finds the first (col/f2/col_delta/srv.c) */
@@ -287,6 +290,9 @@ typedef bool (*SiftF2SlabFinder) (Relation rel, const SiftF2Store *store, const 
  * whose deletion that snapshot sees is not found */
 extern bool sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2SlabFinder find, void *find_arg,
 								SiftF2Loc *loc);
+/* The same, pinning what the lookup reads in visit, a context it resets when done: a caller of many lookups keeps one */
+extern bool sift_f2_locate_read_in(MemoryContext visit, Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2SlabFinder find, void *find_arg,
+								   struct SiftXidCache *live, SiftF2Loc *loc);
 
 /* Where the row at an address lies in the parts as published, as a key whose high bits tell its part and whose low bits its granule (UINT64_MAX: in no part, a row of a slab): sorting addresses by it puts those of one granule together */
 extern uint64 sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid);
