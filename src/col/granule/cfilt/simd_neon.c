@@ -136,6 +136,50 @@ sift_cf_range_w8_neon(const uint8 *p, uint32 n, uint8 a, uint8 span, uint64 *out
 	}
 }
 
+/* The state of the 4-value loads of a horizontally packed array: the tables and shifts of its width and the bytes it holds */
+typedef struct NeonLoad
+{
+	uint8x16_t	tbl0,
+				tbl1,
+				tbl64[4];
+	int32x4_t	sh0,
+				sh1;
+	int64x2_t	sh64[4];
+	uint32x4_t	vmask32;
+	uint64x2_t	vmask64;
+	uint32		bits,
+				b4,
+				boff[4],
+				guard;
+	size_t		total;
+} NeonLoad;
+
+static inline void
+neon_load_init(NeonLoad *l, uint32 bits, uint32 n)
+{
+	*l = (NeonLoad) {.bits = bits,.guard = hpack_guard_bytes(bits),.total = ((size_t) n * bits + 7) / 8};
+	if (bits <= 25)
+		neon_prep25(bits, &l->tbl0, &l->sh0, &l->tbl1, &l->sh1, &l->vmask32, &l->b4);
+	else if (bits != 32)
+		neon_prep64(bits, l->tbl64, l->sh64, &l->vmask64, l->boff);
+}
+
+/* Word w (values 64w to 64w + 63) is read without a load past the packed bytes */
+static inline bool
+neon_word_fits(const NeonLoad *l, uint32 w)
+{
+	size_t		off = (size_t) w * l->bits * 8;
+
+	return off + (size_t) 7 * l->bits + l->guard <= l->total || (l->bits == 32 && off + 256 <= l->total);
+}
+
+/* Values half * 4 to half * 4 + 3 of the 8 that start at p */
+static inline uint32x4_t
+neon_load4(const NeonLoad *l, const uint8 *p, uint32 half)
+{
+	return neon_load4_wide(p, l->bits, half, half ? l->tbl1 : l->tbl0, half ? l->sh1 : l->sh0, l->vmask32, l->b4, l->tbl64, l->sh64, l->vmask64, l->boff);
+}
+
 static inline uint8x16_t
 neon_pack_cmp16(uint32x4_t c0, uint32x4_t c1, uint32x4_t c2, uint32x4_t c3)
 {
@@ -145,42 +189,26 @@ neon_pack_cmp16(uint32x4_t c0, uint32x4_t c1, uint32x4_t c2, uint32x4_t c3)
 uint32
 sift_cf_range_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, uint32 a, uint32 span, uint64 *out)
 {
-	size_t		total = ((size_t) n * bits + 7) / 8;
-	uint32		guard = hpack_guard_bytes(bits);
-	uint8x16_t	tbl0 = {0},
-				tbl1 = {0},
-				tbl64[4] = {0};
-	int32x4_t	sh0 = {0},
-				sh1 = {0};
-	int64x2_t	sh64[4] = {0};
-	uint32x4_t	vmask32 = {0};
-	uint64x2_t	vmask64 = {0};
-	uint32		b4 = 0,
-				boff[4] = {0};
+	NeonLoad	l;
 	const uint32x4_t va = vdupq_n_u32(a),
 				vs = vdupq_n_u32(span);
 	uint32		w = 0;
 
 	if (bits < 1 || bits > 32)
 		return 0;
-	if (bits <= 25)
-		neon_prep25(bits, &tbl0, &sh0, &tbl1, &sh1, &vmask32, &b4);
-	else if (bits != 32)
-		neon_prep64(bits, tbl64, sh64, &vmask64, boff);
-	for (; (w + 1) * 64 <= n; w++)
+	neon_load_init(&l, bits, n);
+	for (; (w + 1) * 64 <= n && neon_word_fits(&l, w); w++)
 	{
-		size_t		off = (size_t) w * bits * 8;
+		const uint8 *word = packed + (size_t) w * bits * 8;
 		uint8x16_t	bytes[4];
 
-		if (off + (size_t) 7 * bits + guard > total && !(bits == 32 && off + 256 <= total))
-			break;
 		for (uint32 q = 0; q < 4; q++)
 		{
-			const uint8 *p = packed + off + (size_t) (q * 2) * bits;
-			uint32x4_t	u0 = neon_load4_wide(p, bits, 0, tbl0, sh0, vmask32, b4, tbl64, sh64, vmask64, boff);
-			uint32x4_t	u1 = neon_load4_wide(p, bits, 1, tbl1, sh1, vmask32, b4, tbl64, sh64, vmask64, boff);
-			uint32x4_t	u2 = neon_load4_wide(p + bits, bits, 0, tbl0, sh0, vmask32, b4, tbl64, sh64, vmask64, boff);
-			uint32x4_t	u3 = neon_load4_wide(p + bits, bits, 1, tbl1, sh1, vmask32, b4, tbl64, sh64, vmask64, boff);
+			const uint8 *p = word + (size_t) (q * 2) * bits;
+			uint32x4_t	u0 = neon_load4(&l, p, 0);
+			uint32x4_t	u1 = neon_load4(&l, p, 1);
+			uint32x4_t	u2 = neon_load4(&l, p + bits, 0);
+			uint32x4_t	u3 = neon_load4(&l, p + bits, 1);
 
 			bytes[q] = neon_pack_cmp16(vcleq_u32(vsubq_u32(u0, va), vs), vcleq_u32(vsubq_u32(u1, va), vs),
 									   vcleq_u32(vsubq_u32(u2, va), vs), vcleq_u32(vsubq_u32(u3, va), vs));
@@ -193,38 +221,22 @@ sift_cf_range_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, uint32 a, u
 uint32
 sift_cf_bitmap_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, const uint64 *bm, uint64 lim, uint64 *out)
 {
-	size_t		total = ((size_t) n * bits + 7) / 8;
-	uint32		guard = hpack_guard_bytes(bits);
-	uint8x16_t	tbl0 = {0},
-				tbl1 = {0},
-				tbl64[4] = {0};
-	int32x4_t	sh0 = {0},
-				sh1 = {0};
-	int64x2_t	sh64[4] = {0};
-	uint32x4_t	vmask32 = {0};
-	uint64x2_t	vmask64 = {0};
-	uint32		b4 = 0,
-				boff[4] = {0};
+	NeonLoad	l;
 	uint32		w = 0;
 
 	if (bits < 1 || bits > 32)
 		return 0;
-	if (bits <= 25)
-		neon_prep25(bits, &tbl0, &sh0, &tbl1, &sh1, &vmask32, &b4);
-	else if (bits != 32)
-		neon_prep64(bits, tbl64, sh64, &vmask64, boff);
-	for (; (w + 1) * 64 <= n; w++)
+	neon_load_init(&l, bits, n);
+	for (; (w + 1) * 64 <= n && neon_word_fits(&l, w); w++)
 	{
-		size_t		off = (size_t) w * bits * 8;
+		const uint8 *word = packed + (size_t) w * bits * 8;
 		uint64		m = 0;
 
-		if (off + (size_t) 7 * bits + guard > total && !(bits == 32 && off + 256 <= total))
-			break;
 		for (uint32 g = 0; g < 8; g++)
 		{
-			const uint8 *p = packed + off + (size_t) g * bits;
-			uint32x4_t	u0 = neon_load4_wide(p, bits, 0, tbl0, sh0, vmask32, b4, tbl64, sh64, vmask64, boff);
-			uint32x4_t	u1 = neon_load4_wide(p, bits, 1, tbl1, sh1, vmask32, b4, tbl64, sh64, vmask64, boff);
+			const uint8 *p = word + (size_t) g * bits;
+			uint32x4_t	u0 = neon_load4(&l, p, 0);
+			uint32x4_t	u1 = neon_load4(&l, p, 1);
 			uint32		lanes[8];
 
 			vst1q_u32(lanes + 0, u0);
@@ -241,44 +253,28 @@ sift_cf_bitmap_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, const uint
 uint32
 sift_cf_set_hpack_neon(const uint8 *packed, uint32 bits, uint32 n, const uint32 *vals, uint32 nset, uint64 *out)
 {
-	size_t		total = ((size_t) n * bits + 7) / 8;
-	uint32		guard = hpack_guard_bytes(bits);
-	uint8x16_t	tbl0 = {0},
-				tbl1 = {0},
-				tbl64[4] = {0};
-	int32x4_t	sh0 = {0},
-				sh1 = {0};
-	int64x2_t	sh64[4] = {0};
-	uint32x4_t	vmask32 = {0},
-				vkeys[16];
-	uint64x2_t	vmask64 = {0};
-	uint32		b4 = 0,
-				boff[4] = {0},
-				w = 0;
+	NeonLoad	l;
+	uint32x4_t	vkeys[16];
+	uint32		w = 0;
 
 	if (bits < 1 || bits > 32 || nset == 0 || nset > 16)
 		return 0;
 	for (uint32 k = 0; k < nset; k++)
 		vkeys[k] = vdupq_n_u32(vals[k]);
-	if (bits <= 25)
-		neon_prep25(bits, &tbl0, &sh0, &tbl1, &sh1, &vmask32, &b4);
-	else if (bits != 32)
-		neon_prep64(bits, tbl64, sh64, &vmask64, boff);
-	for (; (w + 1) * 64 <= n; w++)
+	neon_load_init(&l, bits, n);
+	for (; (w + 1) * 64 <= n && neon_word_fits(&l, w); w++)
 	{
-		size_t		off = (size_t) w * bits * 8;
+		const uint8 *word = packed + (size_t) w * bits * 8;
 		uint8x16_t	bytes[4];
 
-		if (off + (size_t) 7 * bits + guard > total && !(bits == 32 && off + 256 <= total))
-			break;
 		for (uint32 q = 0; q < 4; q++)
 		{
-			const uint8 *p = packed + off + (size_t) (q * 2) * bits;
+			const uint8 *p = word + (size_t) (q * 2) * bits;
 			uint32x4_t	u[4] = {
-				neon_load4_wide(p, bits, 0, tbl0, sh0, vmask32, b4, tbl64, sh64, vmask64, boff),
-				neon_load4_wide(p, bits, 1, tbl1, sh1, vmask32, b4, tbl64, sh64, vmask64, boff),
-				neon_load4_wide(p + bits, bits, 0, tbl0, sh0, vmask32, b4, tbl64, sh64, vmask64, boff),
-				neon_load4_wide(p + bits, bits, 1, tbl1, sh1, vmask32, b4, tbl64, sh64, vmask64, boff)
+				neon_load4(&l, p, 0),
+				neon_load4(&l, p, 1),
+				neon_load4(&l, p + bits, 0),
+				neon_load4(&l, p + bits, 1)
 			};
 			uint32x4_t	c[4];
 

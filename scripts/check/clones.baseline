@@ -355,7 +355,7 @@ src/col/f2/uniq/slab.c	65
 src/col/f2/view.c	12
 src/col/f2/write.c	24
 src/col/f2/zone_test.c	8
-src/col/granule/cfilt/simd_neon.c	72
+src/col/granule/cfilt/simd_neon.c	19
 src/col/granule/cfilt/simd_x86.c	20
 src/col/granule/enc_str.c	14
 src/col/granule/granule.c	18
