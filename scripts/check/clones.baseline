@@ -76,12 +76,12 @@ src/agg/par/winpart.c	18
 src/agg/plan/all_rewrite.c	8
 src/agg/plan/ast.c	14
 src/agg/plan/cte.c	38
-src/agg/plan/cte_hoist.c	50
+src/agg/plan/cte_hoist.c	36
 src/agg/plan/cte_read.c	59
 src/agg/plan/cte_read_body.c	10
 src/agg/plan/cte_read_eval.c	8
-src/agg/plan/cte_read_left.c	28
-src/agg/plan/cte_read_props.c	14
+src/agg/plan/cte_read_left.c	8
+src/agg/plan/cte_read_props.c	8
 src/agg/plan/cte_read_series.c	58
 src/agg/plan/flat_rewrite.c	27
 src/agg/plan/lateral_inline.c	16

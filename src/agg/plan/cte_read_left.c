@@ -365,27 +365,6 @@ sift_cte_left_column_nonconstant(const Query *q, const List *stack, const Var *v
 	return nonconstant;
 }
 
-static bool
-rel_unnullable_here(const Node *n, Index rti)
-{
-	if (n == NULL)
-		return false;
-	if (IsA(n, RangeTblRef))
-		return ((const RangeTblRef *) n)->rtindex == (int) rti;
-	if (IsA(n, FromExpr))
-	{
-		foreach_ptr(Node, item, ((const FromExpr *) n)->fromlist)
-			if (rel_unnullable_here(item, rti))
-				return true;
-		return false;
-	}
-	return IsA(n, JoinExpr) &&
-		((((const JoinExpr *) n)->jointype == JOIN_INNER &&
-		  (rel_unnullable_here(((const JoinExpr *) n)->larg, rti) || rel_unnullable_here(((const JoinExpr *) n)->rarg, rti))) ||
-		 (((const JoinExpr *) n)->jointype == JOIN_LEFT && rel_unnullable_here(((const JoinExpr *) n)->larg, rti)) ||
-		 (((const JoinExpr *) n)->jointype == JOIN_RIGHT && rel_unnullable_here(((const JoinExpr *) n)->rarg, rti)));
-}
-
 static bool resolve_const_col(const Query *q, const List *stack, AttrNumber attno, Const **out, int depth);
 
 static bool
@@ -508,7 +487,7 @@ resolve_const_expr(const Query *q, const List *stack, const Node *e, Const **out
 				return resolve_const_expr(q, stack, (const Node *) list_nth(rte->groupexprs, v->varattno - 1), out, depth + 1);
 		}
 #endif
-		return rel_unnullable_here((const Node *) q->jointree, v->varno) &&
+		return sift_cte_rel_unnullable_in_from((const Node *) q->jointree, v->varno) &&
 			resolve_const_var(q, stack, v, out, depth);
 	}
 	return false;

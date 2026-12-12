@@ -262,35 +262,6 @@ hoistable_where_sublink(const List *parents_top_first, const CommonTableExpr *ta
 }
 
 static bool
-rte_unnullable_in_from(const Node *n, Index rti)
-{
-	if (n == NULL)
-		return false;
-	if (IsA(n, RangeTblRef))
-		return ((const RangeTblRef *) n)->rtindex == (int) rti;
-	if (IsA(n, FromExpr))
-	{
-		foreach_ptr(Node, item, ((const FromExpr *) n)->fromlist)
-			if (rte_unnullable_in_from(item, rti))
-				return true;
-		return false;
-	}
-	if (IsA(n, JoinExpr))
-	{
-		const JoinExpr *j = (const JoinExpr *) n;
-
-		if (j->jointype == JOIN_INNER)
-			return rte_unnullable_in_from(j->larg, rti) || rte_unnullable_in_from(j->rarg, rti);
-		if (j->jointype == JOIN_LEFT || j->jointype == JOIN_SEMI || j->jointype == JOIN_ANTI)
-			return rte_unnullable_in_from(j->larg, rti);
-		if (j->jointype == JOIN_RIGHT)
-			return rte_unnullable_in_from(j->rarg, rti);
-		return false;
-	}
-	return false;
-}
-
-static bool
 reader_reads_cte_unnullable(const Query *reader, const CommonTableExpr *dep, int ctelevelsup)
 {
 	Index		rti = 0;
@@ -301,7 +272,7 @@ reader_reads_cte_unnullable(const Query *reader, const CommonTableExpr *dep, int
 	{
 		rti++;
 		if (rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup == (Index) ctelevelsup &&
-			strcmp(rte->ctename, dep->ctename) == 0 && rte_unnullable_in_from((const Node *) reader->jointree, rti))
+			strcmp(rte->ctename, dep->ctename) == 0 && sift_cte_rel_unnullable_in_from((const Node *) reader->jointree, rti))
 			return true;
 	}
 	return false;
