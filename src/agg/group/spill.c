@@ -47,7 +47,7 @@ uint64
 group_group_bytes(const SiftAggGroup *g)
 {
 	const uint32 chunk = group_batch_chunk_cap(g);
-	uint64		bytes = g->tx.cap + (uint64) g->code_cap * (sizeof(*g->code_slots) + sizeof(*g->code_epoch)) + (g->gkeys != NULL ? sift_agg_genkeys_bytes(g->gkeys) : 0) + g->wb.cap;
+	uint64		bytes = sizeof(*g) + g->tx.cap + (uint64) g->code_cap * (sizeof(*g->code_slots) + sizeof(*g->code_epoch)) + (g->gkeys != NULL ? sift_agg_genkeys_bytes(g->gkeys) : 0) + g->wb.cap;
 
 	if (g->gen != NULL)
 		bytes += agg_gen_bytes(g->gen);
@@ -66,6 +66,8 @@ group_group_bytes(const SiftAggGroup *g)
 			bytes += sift_ht_bytes(ht);
 			if (ht->count + chunk > ht->grow_at)
 				bytes += 2 * (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1);
+			if (!ht->inline_ext && ht->count + chunk > ht->ext_cap)
+				bytes += 2 * (uint64) ht->ext_cap * ht->ext_stride;
 		}
 	}
 	return bytes;
@@ -575,14 +577,13 @@ group_presize_room(const SiftAggGroup *g, const AggSet *set, uint64 max_presize)
 void
 group_mem_begin(SiftAggGroup *g)
 {
-	sift_mem_init_sub(&g->mt, group_states_spill(g) ? "agg_group" : "agg_group_nospill", g->cx, false, g->budget);
+	sift_mem_init_slice(&g->mt, group_states_spill(g) ? "agg_group" : "agg_group_nospill", g->cx, false, SIFT_BUDGET_HASH_MEM, g->budget);
 }
 
-/* A participant of a parallel run holds what it may before it hands its groups over (sift_agg_group_scan_sink): no budget of its own to check */
 void
 group_mem_check(SiftAggGroup *g, bool exact)
 {
-	if (g->budget == UINT64_MAX)
+	if (g->dist_put != NULL)
 		return;
 	if (exact)
 		sift_mem_assert_within(&g->mt);
@@ -624,7 +625,7 @@ spill_io_budget(const SiftAggGroup *g)
 {
 	const int	active = spill_active_sets(g);
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	return avail / 2 / active;
+	return avail / 4 / active;
 }
 
 /*
@@ -649,8 +650,8 @@ spill_local_cap(const SiftAggGroup *g)
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 	const uint64 total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * spill_active_sets(g);
 	const uint64 bytes = avail > total_io + (avail / 4) ? (avail - total_io) / active : avail / active / 4;
-	const uint64 floor = active == 1 || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP ? SIFT_SPILL_LOCAL_CAP : SIFT_HT_MIN_SLOTS;
-	const uint64 slots = Max(floor, Min(bytes / per_slot, (uint64) 1 << 30));
+	const uint64 room = bytes > sizeof(*g) ? bytes - sizeof(*g) : 0;
+	const uint64 slots = Max(SIFT_HT_MIN_SLOTS, Min(room / per_slot, (uint64) 1 << 30));
 
 	return pg_prevpower2_32((uint32) slots);
 }
@@ -872,7 +873,7 @@ group_spill_if_over(SiftAggGroup *g)
 
 	group_note_peak(g);
 	group_mem_check(g, false);
-	if (g->frozen || group_rows_sorting(g))
+	if (g->dist_put != NULL || g->frozen || group_rows_sorting(g))
 		return;
 	if (g->nsets == 1)
 		group_try_twolevel(g, &g->set[0]);
@@ -913,6 +914,8 @@ group_rows_if_over(SiftAggGroup *g, uint64 arena_cap)
 	uint64		bytes,
 				growth;
 
+	if (g->dist_put != NULL)
+		return;
 	if (g->frozen)
 	{
 		group_rows_spill_if_grown(g);

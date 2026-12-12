@@ -10,13 +10,32 @@
 #include "access/parallel.h"
 #include "nodes/pathnodes.h"
 
+#include "core/memtrack.h"
 #include "agg/engine.h"
 #include "agg/par/node.h"
 #include "agg/par/par.h"
 #include "agg/par/topk.h"
 
+typedef struct SiftAggParReader SiftAggParReader;
+
+extern uint64 sift_agg_par_stream_units(SiftAggParNode *pn);
+extern SiftAggParReader *sift_agg_par_reader(SiftAggParDsmHdr *h);
+extern void sift_agg_par_reader_close(SiftAggParReader *r);
+extern void sift_agg_par_begin_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, const SiftStoreParOps *ops, SiftAggScan *scan, uint32 child);
+extern const SiftParPartHdr *sift_agg_par_read_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, SiftMorsel *range, SiftMorsel *unit);
+
+typedef struct SiftAggParOwner
+{
+	SiftMemGrant grant;
+	ParallelContext *launch;
+} SiftAggParOwner;
+
+extern void sift_agg_par_launched(SiftAggParOwner *owner, MemoryContext cx, SiftParMemBudget *budget);
+
 struct SiftAggParNode
 {
+	SiftAggParOwner owner;
+	MemoryContextCallback cleanup;
 	const SiftAggSpec *spec;
 	TupleDesc	desc;
 	const SiftAggScanSrc *base;	/* the relations of the scan: one, or a partition each */
@@ -36,6 +55,7 @@ struct SiftAggParNode
 	uint64	   *staged_start;	/* [nsources + 1]: where the deletes of each source start in staged_dead */
 	SiftAggParEngine eng;
 	SiftAggParRun *run;
+	MemoryContext run_cx;
 	SiftAggParTopK *topk;		/* ORDER BY .. LIMIT of the groups: the participant gives its best K only */
 
 	/* what the participants did, read from the shared block when the node shuts down */

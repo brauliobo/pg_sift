@@ -59,7 +59,8 @@ BEGIN
 	EXECUTE 'SELECT md5(coalesce(string_agg(t::text, E''\n''), '''')) FROM (' || q || ') AS t' INTO ref;
 	PERFORM set_config('sift.enable_agg', old_agg, true);
 	PERFORM set_config('max_parallel_workers_per_gather', old_w, true);
-	ok_plan := (NOT expect_threads OR threaded > 0) AND (NOT expect_gather OR has_gather);
+	ok_plan := (NOT expect_threads OR threaded > 0) AND
+		CASE WHEN expect_gather IS NULL THEN NOT has_gather ELSE NOT expect_gather OR has_gather END;
 	same := got IS NOT DISTINCT FROM ref;
 	RETURN NEXT;
 END $f$;
@@ -144,14 +145,24 @@ SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET sift.test_agg_par_min_rows = 0;
 SET max_parallel_workers_per_gather = 2;
-SELECT 'radix_sql_spill_64kb' AS tag, * FROM check_par_case(
+DO $$
+BEGIN
+	IF NOT (SELECT ok_plan AND same FROM check_par_case(
+		'SELECT k1, count(*), sum(v), min(pad), max(pad), count(DISTINCT k2) FROM rdr_fact GROUP BY k1 ORDER BY k1',
+		false, NULL)) THEN
+		RAISE EXCEPTION 'expected serial parity at 64 KiB';
+	END IF;
+END $$;
+SET work_mem = '2MB';
+SELECT 'radix_sql_spill_2mib' AS tag, * FROM check_par_case(
 	'SELECT k1, count(*), sum(v), min(pad), max(pad), count(DISTINCT k2) FROM rdr_fact GROUP BY k1 ORDER BY k1',
 	false, true);
          tag          | ok_plan | same 
 ----------------------+---------+------
- radix_sql_spill_64kb | t       | t
+ radix_sql_spill_2mib | t       | t
 (1 row)
 
+SET work_mem = '64kB';
 SELECT m AS mode, r.launched = 2 AS launched_all, r.bad AS wrong, r.spilled > 0 AS spilled
 FROM (VALUES (0), (1), (2), (3)) AS v(m),
      LATERAL sift._test_radix_par(29, 2, 12, 4000, m, 64, 1) AS r

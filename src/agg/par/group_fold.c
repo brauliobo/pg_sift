@@ -5,70 +5,29 @@
  * A record is a SiftAggRecHdr and the engine's payload. A group of a set of keys is its accumulators and, for a wide key, the bytes of the key after them; the state of a set of no keys is its
  * accumulators (AGGREC_PLAIN); a row of a COUNT(DISTINCT) is the bytes of its key (AGGREC_DIST), which the owner of the hash adds to the exact set of its own state. The hash of a record is the one the
  * group has in its table (of the bytes of the value, for a set of no keys), so every record of a group (its accumulators and its distinct values) reaches the one partition that owns it and the
- * counts of the group are final there. A participant that scans adds the values of its rows to an exact set of its own and hands the keys it holds over as records when the set is full or the scan
- * is done: a value goes once for every time the set was emptied, not once for every row, which is exact because the partition counts it once.
+ * counts of the group are final there. A participant can suppress repeated keys in a small cache before forwarding them to the partition owner.
  */
 #include "postgres.h"
 
 #include "miscadmin.h"
 
+#include "core/test_phase.h"
+
+#include "agg/batch.h"
 #include "agg/datum.h"
 #include "agg/ext.h"
 #include "agg/gpu/scan.h"
-#include "agg/group/int.h"
 #include "agg/group/compact.h"
 #include "agg/gen/gen.h"
-#include "agg/par/dist.h"
-#include "agg/par/pg.h"
+#include "agg/par/fold.h"
 #include "agg/topn/topk_run.h"
 #include "core/memtrack.h"
 
-/* MEM[MEM-AGG-17]: parallel worker SiftDistinct (the seen set is bounded by the hand over of par_local_load counting its bytes, not by a budget that would spill it; the heap goes back to the system when a worker state ends) */
-#define SEEN_NO_BUDGET		(UINT64CONST(1) << 40)
+/* MEM[MEM-AGG-17]: repeated keys may be suppressed locally. The partition owner does exact deduplication. */
 #define SEEN_ENTRY_BYTES	64		/* what an entry of the set of a participant takes, to tell when it is full */
 
 /* What a group of a table of a participant takes while the table is as full as it may be: two slots of the table (its load is at most 7/8 of a power of 2) and the state block */
 #define SCAN_GROUP_BYTES(spec)	(2 * (sizeof(SiftAggSlot64) + 1) + (Size) Max((spec)->naggs, 1) * sizeof(AggAcc))
-
-typedef struct ParEnv
-{
-	const SiftAggSpec *spec;
-	SiftAggSpec	part_spec;		/* spec for the states of a partition: presized for its share of the groups of the query */
-	SiftAggSpec	scan_spec;		/* spec for the states a participant folds its rows into: presized for the groups that fit its share of the memory */
-	MemoryContext cx;
-	TupleDesc	desc;
-	MemoryContext tuple_cx;		/* what a finished group is made in: the per-tuple memory of the node */
-	SiftAggParDsmHdr *hdr;
-	const SiftAggScanSrc *sources;
-	struct SiftAggStarRun *star;	/* the lookup tables of the joins (NULL: none) */
-	uint32		nsources;
-	Snapshot	snap;
-	SiftAggScan **scan;			/* of each source, begun by the first morsel of it */
-	SiftAggScanStats stats;
-	SiftAggScanStats seen;
-	AggAccOp    *op;
-	struct ParLocal *cur;
-	void		(*relief) (void *arg);	/* what the scan runs after a batch: the participant hands over what it holds over its share */
-	SiftAggRecPut dist_put;
-	void	   *relief_arg;
-	bool		lean;			/* the COUNT(DISTINCT) aggregates are those of agg/par/dist.h */
-	bool		has_tail;		/* a record of a group may have bytes after its accumulators (tail_build) */
-} ParEnv;
-
-typedef struct ParLocal
-{
-	ParEnv	   *env;
-	MemoryContext cx;
-	SiftAggGroup *g;
-	bool		scanning;
-	SiftDistinct *seen;			/* the distinct values of the rows scanned since the last hand over, by (set, aggregate) */
-	uint8	   *rec;
-	Size		rec_cap;
-	SiftAggParDistOut *dist_out;	/* a participant that scans: its COUNT(DISTINCT) rows (agg/par/dist.h) */
-	SiftAggParDist *dist;		/* the owner of a partition: the values of its COUNT(DISTINCT) aggregates (agg/par/dist.h) */
-	SiftHugeBytes keys;
-	SiftHugeBytes tail;			/* the bytes after the accumulators of the record in hand */
-} ParLocal;
 
 #define PAR_TAIL_CHUNK	((Size) 64 << 20)
 
@@ -224,48 +183,95 @@ put_dist_record(ParLocal *l, uint32 set_idx, uint32 slot, const void *bytes, uin
 	put(arg, rec, rlen);
 }
 
-/* A row of a COUNT(DISTINCT): a set of no keys keeps the hash that routes its value (every later step takes it from the record), a grouped one hashes the key bytes alone */
+static void dist_flush_put(void *arg, const uint8 *rec, uint32 len);
+
 static void
 park_dist(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 {
 	ParLocal   *l = arg;
 	const uint32 id = (set_idx << 16) | slot;
 
-	if (l->g->set[set_idx].nk == 0)
-		sift_distinct_add_prehashed(l->seen, id, bytes, len, dist_record_hash(l, set_idx, bytes, len));
-	else
-		sift_distinct_add(l->seen, id, bytes, len);
+	if (!sift_dist_cache_seen(l->seen, sift_aggk_hash_bytes(bytes, len), id, bytes, len))
+		put_dist_record(l, set_idx, slot, bytes, len, dist_record_hash(l, set_idx, bytes, len), dist_flush_put, l);
 }
 
-typedef struct ExportArg
+/* At a resize the input still owns the old array. The control array and
+ * aligned slot and state arrays each need a block header and padding. */
+static uint64
+batch_growth(const SiftAggGroup *g, uint32 rows)
 {
-	ParLocal   *l;
-	SiftAggRecPut put;
-	void	   *arg;
-} ExportArg;
+	uint64		growth = 0;
 
-static void
-export_seen(void *arg, uint32 id, const void *bytes, uint32 len, uint64 hash)
-{
-	const ExportArg *x = arg;
-	const uint32 set_idx = id >> 16;
+	for (int i = 0; i < g->nsets; i++)
+	{
+		const SiftSaltedHT *ht = &g->set[i].ht;
+		const uint64 groups = (uint64) ht->count + rows;
 
-	put_dist_record(x->l, set_idx, id & 0xFFFFU, bytes, len, x->l->g->set[set_idx].nk == 0 ? hash : dist_record_hash(x->l, set_idx, bytes, len), x->put, x->arg);
-}
+		if (!g->set[i].nk)
+			continue;
+		if (groups > ht->grow_at)
+		{
+			uint64 cap = Max(ht->capacity, SIFT_HT_MIN_SLOTS);
 
-static SiftDistinct *
-seen_new(ParLocal *l)
-{
-	return sift_distinct_create(l->cx, SEEN_NO_BUDGET);
+			while (groups > cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN)
+				cap *= 2;
+			growth += cap * (sizeof(SiftAggSlot64) + 1) + 2 * SIFT_MEM_EXACT_BLOCK;
+		}
+		if (!ht->inline_ext && groups > ht->ext_cap)
+		{
+			uint64 cap = Max(ht->ext_cap, SIFT_HT_MIN_SLOTS);
+
+			while (cap < groups)
+				cap *= 2;
+			growth += (cap + cap / 2 - Min(ht->ext_cap, cap / 2)) * ht->ext_stride + SIFT_MEM_EXACT_BLOCK;
+		}
+	}
+	return growth;
 }
 
 static void
 batch_to_local(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	ParEnv	   *e = arg;
+	ParLocal   *l = e->cur;
+	SiftAggGroup *g = l->g;
 
-	sift_agg_group_update(e->cur->g, bs, keyvec, argvec);
-	if (e->relief != NULL)
+	l->growth = batch_growth(g, bs->n_active);
+	if (l->growth && e->relief)
+	{
+		e->relief(e->relief_arg);
+		l->growth = 0;
+		const Size	held = sift_mem_used(&g->mt);
+		const uint64 growth = batch_growth(g, bs->n_active);
+
+		if (!sift_mem_fits(g->budget, held, growth))
+		{
+			SiftBatchSel slice = {.n_raw = bs->n_raw};
+			SiftBatchIter it;
+			uint32		row;
+
+			if (bs->n_active <= 1)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("one aggregate row exceeds its share of work_mem"),
+								errdetail("The group holds %zu bytes and needs " UINT64_FORMAT " more within " UINT64_FORMAT " bytes.",
+										  held, growth, g->budget)));
+			sift_batch_iter_init(&it, bs);
+			while (sift_batch_iter_next(&it, &row))
+			{
+				slice.mask[row / 64] |= UINT64CONST(1) << (row % 64);
+				if (++slice.n_active == (bs->n_active + 1) / 2)
+				{
+					batch_to_local(arg, &slice, keyvec, argvec);
+					memset(slice.mask, 0, sizeof(slice.mask));
+					slice.n_active = 0;
+				}
+			}
+			if (slice.n_active)
+				batch_to_local(arg, &slice, keyvec, argvec);
+			return;
+		}
+	}
+	sift_agg_group_update(g, bs, keyvec, argvec);
+	if (e->relief)
 		e->relief(e->relief_arg);
 }
 
@@ -273,12 +279,10 @@ static SiftAggScan *
 open_scan(ParEnv *e, uint32 child)
 {
 	const SiftAggScanSrc *src = &e->sources[child];
-	uint32		nstaged;
-	const uint64 *staged = sift_agg_par_staged_dead(e->hdr, child, &nstaged);
 	MemoryContext old = MemoryContextSwitchTo(e->cx);
 
 	e->scan[child] = sift_agg_src_par(src)->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, e->snap, &e->stats, e->star, NULL, batch_to_local, e);
-	sift_agg_src_par(src)->morsel_begin(e->scan[child], staged, nstaged);
+	sift_agg_par_begin_unit(e->hdr, e->reader, sift_agg_src_par(src), e->scan[child], child);
 	MemoryContextSwitchTo(old);
 	return e->scan[child];
 }
@@ -288,13 +292,12 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole, bool scan)
 {
 	ParLocal   *l = MemoryContextAllocZero(e->cx, sizeof(ParLocal));
 	MemoryContext old = CurrentMemoryContext;
-	const uint64 budget = e->hdr == NULL ? (uint64) get_hash_memory_limit() :
-		(scan || whole) ? Max((uint64) get_hash_memory_limit(), sift_agg_par_share(e->hdr) * 3) :
-		sift_agg_par_worker_budget(e->hdr);
+	const uint64 budget = sift_agg_par_share(e->hdr);
 
 	l->env = e;
-	l->cx = sift_mem_allocset_create(e->cx, "sift agg parallel state");
+	l->cx = sift_mem_allocset_exact_create(e->cx, "sift agg parallel state");
 	l->g = sift_agg_group_new_within(spec, l->cx, e->desc, budget);
+	l->g->mt.parent = &e->owner;
 	MemoryContextSwitchTo(l->cx);
 	if (l->g->gkeys != NULL)
 		sift_hbytes_init(&l->keys, l->cx);
@@ -303,6 +306,13 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole, bool scan)
 	if (!whole)
 		for (int s = 0; s < l->g->nsets; s++)
 			l->g->set[s].plain_row = false;
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d make seg=%u owner=%s parent=%s request=" UINT64_FORMAT " grant=%zu class=%d live=%zu direct=%zu",
+			 sift_test_phase_gate, MyProcPid, e->hdr->seg_handle, whole ? "whole" : scan ? "scan" : "merge",
+			 l->g->mt.parent ? l->g->mt.parent->name : "none", budget, l->g->mt.budget, l->g->mt.cls,
+			 MemoryContextMemAllocated(l->cx, true), MemoryContextMemAllocated(e->cx, false));
+#endif
 	return l;
 }
 
@@ -331,6 +341,11 @@ par_local_free(void *local)
 
 	sift_agg_group_free(l->g);
 	MemoryContextDelete(l->cx);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d free seg=%u bytes=%zu", sift_test_phase_gate, MyProcPid, l->env->hdr->seg_handle, peak);
+#endif
+	pfree(l);
 	sift_mem_release_os(peak);
 }
 
@@ -366,10 +381,11 @@ scan_into(ParLocal *l)
 
 		l->scanning = true;
 		if (e->lean)
-			l->dist_out = sift_agg_par_dist_out_new(l->g, sift_agg_par_share(e->hdr), e->dist_put != NULL ? dist_flush_put : NULL, l);
+			l->dist_out = sift_agg_par_dist_out_new(l->g, sift_agg_par_share(e->hdr), dist_flush_put, l);
 		else
 		{
-			l->seen = seen_new(l);
+			if (l->g->ndist > 0)
+				l->seen = palloc0(SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen));
 			sift_agg_group_scan_sink(l->g, park_dist, l);
 		}
 		MemoryContextSwitchTo(old);
@@ -393,11 +409,18 @@ par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 {
 	ParLocal   *l = local;
 	ParEnv	   *e = l->env;
-	const SiftParPartHdr *ref = sift_par_ref((const char *) e->hdr + e->hdr->parts_off, e->hdr->part_ref_bytes, m->part);
-	SiftAggScan *scan = e->scan[ref->child_idx] != NULL ? e->scan[ref->child_idx] : open_scan(e, ref->child_idx);
+	SiftMorsel	range = *m;
 
 	scan_into(l);
-	sift_agg_src_par(&e->sources[ref->child_idx])->morsel(scan, l->g, ref, m->first, m->n);
+	while (range.n)
+	{
+		SiftMorsel	unit;
+		const SiftParPartHdr *ref = sift_agg_par_read_unit(e->hdr, e->reader, &range, &unit);
+		const uint32 k = ref->child_idx;
+		SiftAggScan *scan = e->scan[k] ? e->scan[k] : open_scan(e, k);
+
+		sift_agg_src_par(&e->sources[k])->morsel(scan, l->g, ref, unit.first, unit.n);
+	}
 	st->rows_scanned += e->stats.rows - e->seen.rows;
 	st->grans_scanned += e->stats.grans - e->seen.grans;
 	st->grans_pruned_zone += e->stats.grans_pruned_zone - e->seen.grans_pruned_zone;
@@ -432,11 +455,11 @@ par_local_load(const void *local)
 	if (g->gkeys != NULL)
 		bytes += sift_agg_genkeys_bytes(g->gkeys);
 
-	if (l->scanning)
-		bytes += l->env->lean ? sift_agg_par_dist_load(l->dist_out) : sift_distinct_bytes(l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES;
+	if (l->scanning && g->ndist > 0)
+		bytes += l->env->lean ? sift_agg_par_dist_load(l->dist_out) : SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES;
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
-	return bytes;
+	return Max(bytes, MemoryContextMemAllocated(l->cx, true)) + l->growth;
 }
 
 static uint64
@@ -612,14 +635,8 @@ par_local_export(void *local, const SiftAggRecSink *sink)
 		pg_atomic_write_u32(&l->env->hdr->overflow_risk, 1);
 	if (l->scanning && l->env->lean)
 		sift_agg_par_dist_export(l->dist_out, sink->put, sink->arg);
-	else if (l->scanning)
-	{
-		ExportArg	x = {l, sink->put, sink->arg};
-
+	else if (l->seen != NULL)
 		group_dist_dict_drain(l->g, park_dist, l);
-		sift_distinct_foreach_hashed(l->seen, export_seen, &x);
-		sift_distinct_reset(l->seen);
-	}
 	if (l->g->gen != NULL)
 		agg_gen_hold(l->g->gen);
 	for (int s = 0; s < l->g->nsets; s++)
@@ -786,9 +803,14 @@ par_local_bound(void *local)
 {
 	ParLocal   *l = local;
 
-	l->g->budget = get_hash_memory_limit();
+	l->g->dist_put = NULL;
+	l->g->dist_arg = NULL;
 	if (l->g->gen != NULL)
 		l->g->gen->limit = l->g->budget;
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d bound grant=" UINT64_FORMAT, sift_test_phase_gate, MyProcPid, l->g->budget);
+#endif
 }
 
 static void
@@ -882,10 +904,12 @@ sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryC
 	e->desc = desc;
 	e->tuple_cx = tuple_cx;
 	e->hdr = hdr;
+	sift_mem_init_slice(&e->owner, "agg_participant", cx, false, SIFT_BUDGET_HASH_MEM, hdr->mem_budget.slot_bytes);
 	e->sources = sources;
 	e->star = star;
 	e->nsources = hdr->n_children;
 	e->snap = snap;
+	e->reader = sift_agg_par_reader(hdr);
 	e->scan = e->nsources > 0 ? MemoryContextAllocZero(cx, e->nsources * sizeof(SiftAggScan *)) : NULL;
 	e->lean = sift_agg_par_dist_lean(spec);
 	e->op = MemoryContextAlloc(cx, Max(spec->naggs, 1) * sizeof(AggAccOp));
@@ -940,7 +964,15 @@ sift_agg_par_engine_end(SiftAggParEngine *eng)
 	for (uint32 k = 0; k < e->nsources; k++)
 	{
 		if (e->scan[k] != NULL)
+		{
 			sift_agg_src_par(&e->sources[k])->end(e->scan[k]);
+#ifdef SIFT_TESTING
+			if (sift_test_phase_gate)
+				elog(LOG, "ADMIT %d %d source_end child=%u", sift_test_phase_gate, MyProcPid, k);
+#endif
+		}
 		e->scan[k] = NULL;
 	}
+	sift_agg_par_reader_close(e->reader);
+	e->reader = NULL;
 }

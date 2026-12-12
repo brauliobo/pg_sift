@@ -92,6 +92,8 @@ coord_init(void *raw, dsm_segment *seg, uint32 n_parts, uint32 max_chunks, int n
 	memset(c, 0, sizeof(*c));
 	c->n_participants = n_workers + 1;
 	c->n_parts = n_parts;
+	c->stage_cap = (uint32) Max((uint64) SIFT_RADIX_STAGE_MIN,
+								 Min((uint64) SIFT_RADIX_STAGE, get_hash_memory_limit() / c->n_participants / 4 / n_parts));
 	c->radix_bits = __builtin_ctz(c->n_parts);
 	c->max_chunks = max_chunks;
 	c->local_cap = local_cap;
@@ -106,6 +108,7 @@ coord_init(void *raw, dsm_segment *seg, uint32 n_parts, uint32 max_chunks, int n
 	pg_atomic_init_u64(&c->total_groups_out, 0);
 	for (uint32 p = 0; p < c->n_parts; p++)
 	{
+		SpinLockInit(&c->parts[p].rollover);
 		pg_atomic_init_u64(&c->parts[p].head, 0);
 		pg_atomic_init_u64(&c->parts[p].est_rows, 0);
 		pg_atomic_init_u32(&c->parts[p].spilled, 0);
@@ -272,20 +275,11 @@ struct SiftRadixLocal
 	bool		has_ht;			/* false: the caller keeps the groups (sift_radix_local_new_raw) */
 };
 
-static uint32
-radix_stage_cap(const SiftParCoord *c)
-{
-	const uint64 worker_budget = get_hash_memory_limit() / Max(c->n_participants, 1U);
-	const uint64 per_part = worker_budget / (4 * Max(c->n_parts, 1U));
-
-	return (uint32) Max((uint64) SIFT_RADIX_STAGE_MIN, Min((uint64) SIFT_RADIX_STAGE, per_part));
-}
-
 static void
 local_init_common(SiftRadixLocal *l, SiftParCoord *c)
 {
 	l->coord = c;
-	l->stage_cap = radix_stage_cap(c);
+	l->stage_cap = c->stage_cap;
 	l->stage = palloc(sizeof(uint8) * l->stage_cap * c->n_parts);
 	l->stage_used = palloc0(sizeof(uint32) * c->n_parts);
 	l->stage_items = palloc0(sizeof(uint32) * c->n_parts);
@@ -360,15 +354,29 @@ reserve(SiftRadixLocal *l, SiftRadixPart *part, uint32 len, uint32 *chunk, uint3
 		}
 		else
 		{
-			const uint32 idx = take_chunk(l);
+			uint32		idx;
 			SiftRadixChunk *ch;
 
+			/* A concurrent writer may have published a fresh head while
+			 * this writer was waiting. Only its publisher takes a chunk. */
+			SpinLockAcquire(&part->rollover);
+			head = pg_atomic_read_u64(&part->head);
+			if (HEAD_CHUNK(head) != cur)
+			{
+				SpinLockRelease(&part->rollover);
+				continue;
+			}
+			idx = take_chunk(l);
 			if (idx == SIFT_RADIX_NO_CHUNK)
+			{
+				SpinLockRelease(&part->rollover);
 				return false;
+			}
 			ch = chunk_at(c, idx);
 			pg_atomic_init_u32(&ch->committed, 0);
-			head = pg_atomic_exchange_u64(&part->head, HEAD(idx, len));
-			ch->next_chunk = HEAD_CHUNK(head);
+			ch->next_chunk = cur;
+			(void) pg_atomic_exchange_u64(&part->head, HEAD(idx, len));
+			SpinLockRelease(&part->rollover);
 			*chunk = idx;
 			*at = 0;
 		}

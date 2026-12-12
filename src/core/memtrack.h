@@ -27,7 +27,7 @@ typedef enum SiftBudgetClass
 	SIFT_BUDGET_MAINT_MEM = 2	/* maintenance_work_mem */
 } SiftBudgetClass;
 
-/* the least a slice is when a budget is divided among many: one block of I/O; a setting under it is the slice */
+/* Minimum working sets for sizing decisions. */
 #define SIFT_MEM_MIN_QUERY_BYTES	((Size) 256 * 1024)
 #define SIFT_MEM_MIN_MAINT_BYTES	((Size) 1024 * 1024)
 #define SIFT_MEM_MIN_SORT_KB		64
@@ -39,6 +39,12 @@ typedef enum SiftBudgetClass
 
 #define SIFT_MEM_SOFT_PCT			80
 #define SIFT_MEM_HARD_PCT			95
+
+typedef struct SiftMemGrant
+{
+	MemoryContextCallback cleanup;
+	Size		held;
+} SiftMemGrant;
 
 typedef struct SiftMemTracker
 {
@@ -56,23 +62,26 @@ typedef struct SiftMemTracker
 	Size		admitted_bytes;	/* bytes currently admitted to cluster-wide sift.max_server_memory_usage */
 	bool		admit_denied;	/* true when cluster-wide admission refused growth: spill immediately */
 	bool		owns_cx;		/* sift_mem_end() deletes root_cx */
-	struct SiftMemTracker *parent;	/* the tracker of the tree this one is part of: measured with it */
+	struct SiftMemTracker *parent;	/* server credit is held at the root */
 	Size		base;			/* what the tree held when the tracker began (sift_mem_rebase): not counted */
 } SiftMemTracker;
 
 /* the kB of SIFT_BUDGET_MAINT_MEM: autovacuum_work_mem in an autovacuum worker that has one, else maintenance_work_mem (for the callers whose API takes kB) */
 extern int	sift_mem_maint_kb(void);
+extern Size sift_mem_raw_bytes(SiftBudgetClass cls);
+/* Sizing policy for legacy callers. A minimum working set does not reserve credit. */
 extern Size sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators);
 
 /* a tracker over parent_cx itself (create_child false) or over a child of it that sift_mem_end() deletes, with the slice of cls that nparticipants processes and noperators operators leave */
 extern void sift_mem_init(SiftMemTracker *t, const char *name, MemoryContext parent_cx, bool create_child,
 						  SiftBudgetClass cls, int nparticipants, int noperators);
 
-/* a tracker over cx with an explicit slice of a larger budget */
+extern void sift_mem_init_slice(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, SiftBudgetClass cls, Size budget);
 extern void sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, Size slice_bytes);
 
 /* the tree already holds what its owner built before this path began: only what it grows by counts */
 extern void sift_mem_rebase(SiftMemTracker *t);
+extern void sift_mem_commit(SiftMemGrant *grant, MemoryContext cx, Size bytes);
 extern void sift_mem_end(SiftMemTracker *t);
 extern Size sift_mem_used(SiftMemTracker *t);
 extern SiftMemPressure sift_mem_shared_pressure(const SiftMemTracker *t);
@@ -128,11 +137,12 @@ sift_alloc_grow(Size cap, Size need, const char *what)
 
 #ifdef SIFT_TESTING
 extern void sift_mem_assert_within(SiftMemTracker *t);
+extern void sift_mem_assert_sample(SiftMemTracker *t);
 extern void sift_memtrack_define_test_gucs(void);
 extern void sift_memtrack_begin(SiftMemTracker *t);
 extern void sift_memtrack_note(SiftMemTracker *t, Size used);
 #define sift_mem_assert_sampled(t) \
-	do { if (((t)->sample_cnt++ & (t)->sample_mask) == 0) sift_mem_assert_within(t); } while (0)
+	do { if (((t)->sample_cnt++ & (t)->sample_mask) == 0) sift_mem_assert_sample(t); } while (0)
 #else
 #define sift_mem_assert_within(t) ((void) 0)
 #define sift_mem_assert_sampled(t) ((void) 0)

@@ -19,6 +19,7 @@
 #endif
 
 #include "core/memtrack.h"
+#include "core/par/budget.h"
 #include "core/dispatch.h"
 #include "core/shm/budget.h"
 
@@ -69,32 +70,37 @@ sift_mem_maint_kb(void)
 }
 
 Size
-sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
+sift_mem_raw_bytes(SiftBudgetClass cls)
 {
-	Size		raw;
-	Size		floor;
-	Size		divisor = (Size) Max(nparticipants, 1) * (Size) Max(noperators, 1);
-
 	switch (cls)
 	{
 		case SIFT_BUDGET_WORK_MEM:
-			raw = (Size) work_mem * 1024;
-			floor = SIFT_MEM_MIN_QUERY_BYTES;
-			break;
+			return (Size) work_mem * 1024;
 		case SIFT_BUDGET_HASH_MEM:
-			raw = get_hash_memory_limit();
-			floor = SIFT_MEM_MIN_QUERY_BYTES;
-			break;
-		default:
-			raw = (Size) sift_mem_maint_kb() * 1024;
-			floor = SIFT_MEM_MIN_MAINT_BYTES;
-			break;
+			return get_hash_memory_limit();
+		case SIFT_BUDGET_MAINT_MEM:
+			return (Size) sift_mem_maint_kb() * 1024;
 	}
-	return Max(raw / divisor, Min(raw, floor));
+	pg_unreachable();
 }
 
-static void
-tracker_set(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, SiftBudgetClass cls, Size budget)
+static Size
+share(Size raw, int participants, int operators)
+{
+	return raw / Max(participants, 1) / Max(operators, 1);
+}
+
+Size
+sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	const Size	raw = sift_mem_raw_bytes(cls);
+	const Size	floor = cls == SIFT_BUDGET_MAINT_MEM ? SIFT_MEM_MIN_MAINT_BYTES : SIFT_MEM_MIN_QUERY_BYTES;
+
+	return Max(share(raw, nparticipants, noperators), Min(raw, floor));
+}
+
+void
+sift_mem_init_slice(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, SiftBudgetClass cls, Size budget)
 {
 	*t = (SiftMemTracker) {
 		.name = name, .root_cx = cx, .cls = cls, .budget = budget,
@@ -108,21 +114,62 @@ void
 sift_mem_init(SiftMemTracker *t, const char *name, MemoryContext parent_cx, bool create_child,
 			  SiftBudgetClass cls, int nparticipants, int noperators)
 {
-	MemoryContext cx = create_child ? sift_mem_allocset_create(parent_cx, name) : parent_cx;
+	const Size	budget = share(sift_mem_raw_bytes(cls), nparticipants, noperators);
+	MemoryContext cx = parent_cx;
+	const bool	charge = create_child && sift_max_server_memory_usage > 0;
 
-	tracker_set(t, name, cx, create_child, cls, sift_mem_budget_bytes(cls, nparticipants, noperators));
+	if (create_child && budget < SIFT_MEM_EXACT_BLOCK)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("%s cannot fit its memory context in %zu bytes", name, budget),
+						errdetail("The first block needs %zu bytes.", (Size) SIFT_MEM_EXACT_BLOCK)));
+	if (charge && !sift_shm_mem_admit(SIFT_MEM_EXACT_BLOCK))
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+						errmsg("%s cannot start within sift.max_server_memory_usage (%d kB)", name, sift_max_server_memory_usage)));
+	if (create_child)
+		cx = sift_mem_allocset_exact_create(parent_cx, name);
+	sift_mem_init_slice(t, name, cx, create_child, cls, budget);
+	if (charge)
+		t->admitted_bytes = SIFT_MEM_EXACT_BLOCK;
 }
 
 void
 sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, Size slice_bytes)
 {
-	tracker_set(t, name, cx, owns_cx, SIFT_BUDGET_MAINT_MEM, slice_bytes);
+	sift_mem_init_slice(t, name, cx, owns_cx, SIFT_BUDGET_MAINT_MEM, slice_bytes);
+}
+
+static void
+release_grant(void *arg)
+{
+	SiftMemGrant *grant = arg;
+
+	sift_shm_mem_release(grant->held);
+	grant->held = 0;
+}
+
+void
+sift_mem_commit(SiftMemGrant *grant, MemoryContext cx, Size bytes)
+{
+	if (sift_max_server_memory_usage == 0)
+		return;
+	if (grant->cleanup.func == NULL)
+	{
+		grant->cleanup = (MemoryContextCallback) {.func = release_grant, .arg = grant};
+		MemoryContextRegisterResetCallback(cx, &grant->cleanup);
+	}
+	if (bytes < grant->held)
+		sift_shm_mem_release(grant->held - bytes);
+	else if (!sift_shm_mem_admit(bytes - grant->held))
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+						errmsg("cannot reserve %zu bytes within sift.max_server_memory_usage (%d kB)",
+							   bytes, sift_max_server_memory_usage)));
+	grant->held = bytes;
 }
 
 static void
 mem_sync_admit(SiftMemTracker *t, Size used)
 {
-	if (sift_max_server_memory_usage <= 0)
+	if (sift_max_server_memory_usage <= 0 || t->parent != NULL)
 		return;
 	if (used >= t->admitted_bytes + SIFT_MEM_ADMIT_STEP)
 	{
@@ -195,7 +242,7 @@ server_denies(Size extra)
 bool
 sift_mem_would_exceed(SiftMemTracker *t, Size extra)
 {
-	return sift_mem_used(t) + extra > t->hard_limit || server_denies(extra);
+	return !sift_mem_fits(t->hard_limit, sift_mem_used(t), extra) || server_denies(extra);
 }
 
 int
@@ -207,20 +254,41 @@ sift_mem_sort_kb(int want_kb)
 void *
 sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes)
 {
-	if (bytes > MaxAllocSize || bytes > t->budget)
+	/* The exact AllocSet uses fixed blocks up to 256 bytes per chunk. Larger
+	 * requests own a block, including its header, chunk header and alignment. */
+	const Size	growth = bytes > MaxAllocSize ? SIZE_MAX : Max(SIFT_MEM_EXACT_BLOCK, MAXALIGN(bytes) + 128);
+	const Size	held = MemoryContextMemAllocated(t->root_cx, true);
+	Size		credit = 0;
+	void	   *ptr;
+
+	Assert(cx == t->root_cx && t->owns_cx);
+	if (!sift_mem_fits(t->budget, held, growth))
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("%s needs an allocation of %zu bytes, more than its memory budget of %zu bytes", t->name, bytes, t->budget),
+						errmsg("%s cannot grow by %zu bytes with %zu of %zu bytes held", t->name, bytes, held, t->budget),
 						errhint("Raise %s.", t->cls != SIFT_BUDGET_MAINT_MEM ? "work_mem" : maint_is_autovacuum() ? "autovacuum_work_mem" : "maintenance_work_mem")));
-	if (sift_max_server_memory_usage > 0 && bytes >= SIFT_MEM_ADMIT_STEP)
+	if (sift_max_server_memory_usage > 0 && held + growth > t->admitted_bytes)
 	{
-		if (!sift_shm_mem_admit(bytes))
+		credit = held + growth - t->admitted_bytes;
+		if (!sift_shm_mem_admit(credit))
 			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
-							errmsg("%s needs %zu bytes, exceeding sift.max_server_memory_usage (%d kB)",
-								   t->name, bytes, sift_max_server_memory_usage),
-							errhint("Raise sift.max_server_memory_usage or reduce concurrent query memory.")));
-		t->admitted_bytes += bytes;
+							errmsg("%s exceeds sift.max_server_memory_usage (%d kB)", t->name, sift_max_server_memory_usage)));
 	}
-	return MemoryContextAlloc(cx, bytes);
+	ptr = MemoryContextAllocExtended(cx, bytes, MCXT_ALLOC_NO_OOM);
+	if (ptr == NULL)
+	{
+		sift_shm_mem_release(credit);
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
+	}
+	t->admitted_bytes += credit;
+	if (t->admitted_bytes > 0)
+	{
+		const Size	used = MemoryContextMemAllocated(t->root_cx, true);
+
+		Assert(used <= t->admitted_bytes);
+		sift_shm_mem_release(t->admitted_bytes - used);
+		t->admitted_bytes = used;
+	}
+	return ptr;
 }
 
 void
@@ -234,16 +302,16 @@ sift_mem_end(SiftMemTracker *t)
 {
 	Size		freed = 0;
 
-	if (t->admitted_bytes > 0)
-	{
-		sift_shm_mem_release(t->admitted_bytes);
-		t->admitted_bytes = 0;
-	}
 	t->admit_denied = false;
 	if (t->owns_cx && t->root_cx != NULL)
 	{
 		freed = MemoryContextMemAllocated(t->root_cx, true);
 		MemoryContextDelete(t->root_cx);
+	}
+	if (t->admitted_bytes > 0)
+	{
+		sift_shm_mem_release(t->admitted_bytes);
+		t->admitted_bytes = 0;
 	}
 	t->root_cx = NULL;
 	sift_mem_note_freed(freed);

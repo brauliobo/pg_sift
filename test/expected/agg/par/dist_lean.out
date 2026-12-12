@@ -150,8 +150,26 @@ SELECT * FROM held('SELECT s, count(DISTINCT (g, v)) AS d FROM dl GROUP BY s ORD
  t        | Repartition groups by hash | t
 (1 row)
 
--- the memory of the sets and of the partitions is as small as it can be: the sets move to the exact generic set and the records go to files
 SET work_mem = '64kB';
+DO $$
+DECLARE
+	q text;
+BEGIN
+	FOREACH q IN ARRAY ARRAY[
+		'SELECT count(DISTINCT g), count(DISTINCT n) FROM dl',
+		'SELECT r, count(DISTINCT g) AS d, count(DISTINCT n) AS e, count(*) FROM dl GROUP BY r ORDER BY r',
+		'SELECT t, count(DISTINCT g) AS d, count(*) FROM dl GROUP BY t ORDER BY t',
+		'SELECT k, count(DISTINCT n) AS d, count(DISTINCT v) AS e, count(*) FROM dl GROUP BY k ORDER BY k NULLS FIRST',
+		'SELECT s, r, count(DISTINCT n) AS d, count(*) FROM dl GROUP BY s, r ORDER BY s, r'
+	] LOOP
+		SET LOCAL sift.enable_agg = on;
+		SET LOCAL max_parallel_workers_per_gather = 3;
+		IF NOT (SELECT strategy IS NULL AND same FROM held(q)) THEN
+			RAISE EXCEPTION 'expected serial aggregate parity at 64 KiB for %', q;
+		END IF;
+	END LOOP;
+END $$;
+SET work_mem = '2MB';
 SELECT * FROM held('SELECT count(DISTINCT g), count(DISTINCT n) FROM dl');
  parallel |              strategy               | same 
 ----------+-------------------------------------+------

@@ -41,7 +41,8 @@
 #define SIFT_PAR_WIDE_WORKERS		4
 #define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/radix.h): a participant of this node makes its own */
 #define SIFT_PAR_LOCAL_BYTES		((uint64) 32 << 20)	/* the table of a participant: it is handed over at this many bytes, or at its share of the hash memory when that is less; the groups of a query that fit it are exported once, at the end of the scan */
-#define SIFT_PAR_MIN_SHARE_BYTES	((uint64) 64 << 10)	/* floor per active worker under tight work_mem */
+#define SIFT_PAR_MIN_SHARE_BYTES	SIFT_PAR_BUDGET_MIN_SLICE
+#define SIFT_PAR_SCAN_BYTES			(3 * SIFT_PAR_MIN_SHARE_BYTES + 4 * BLCKSZ)
 #define SIFT_PAR_MAX_DIST			PG_UINT16_MAX
 #define SIFT_PAR_DIST_FLAT_SHARE	0.3			/* the share of the rows whose values a participant of a query of no keys hands over: it dedups them first */
 
@@ -205,7 +206,7 @@ typedef struct SiftAggParEngine
 	void		(*local_merge) (void *local, const uint8 *rec);
 	/* The records of a block of a partition (whole records, one after the other), merged with one switch of memory context and one check of the memory for all of them */
 	void		(*local_merge_block) (void *local, const uint8 *block, uint32 len);
-	/* Restore the serial budget when the keeper starts merging the other participants. */
+	/* Finish exporting before the keeper starts merging. */
 	void		(*local_bound) (void *local);
 	/* Reserve room in a partition that is about to merge at most n groups. */
 	void		(*local_presize) (void *local, uint64 n);
@@ -250,6 +251,7 @@ typedef struct SiftAggParDsmHdr
 	dsm_handle	seg_handle;			/* the workers find their segment by it: InitializeWorkerCustomScan has the table of contents, not the segment */
 	uint32		plain_slot_bytes;	/* of the record each participant leaves for the final state (the distinct strategy) */
 	uint32		n_children;			/* the relations the parts are of (the partitions of a table, else one) */
+	bool		streamed;
 	bool		alone;				/* the leader runs the scan by itself (its lookup tables need passes of the scan, or join no row): the workers return nothing */
 
 	/* byte offsets from this header, each on a cache line */
@@ -274,7 +276,7 @@ typedef struct SiftAggParDsmHdr
 	pg_atomic_uint32 overflow_next_part pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	pg_atomic_uint32 aborted pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* a participant aborted: no survivor emits partial rows */
 	SiftParPartialRing ring;
-	SiftParMemBudget mem_budget;		/* query-global shared memory budget (budget / active_workers) */
+	SiftParMemBudget mem_budget;		/* fixed slots, including late arrivals */
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftAggParDsmHdr;
 
 /* What the block holds, for its size and its offsets */
@@ -293,11 +295,17 @@ typedef struct SiftAggParShape
 	uint32		radix_nparts;
 	uint32		plain_slot_bytes;
 	Size		lookup_bytes;
-	uint64		mem_budget;			/* query-global memory budget (0: default 4 MiB for unit tests) */
+	uint64		mem_budget;
+	Size		prefix_bytes;
+	Size		leader_bytes;
+	Size		shared_bytes;
+	uint32		consumers;
 } SiftAggParShape;
 
 extern uint32 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes);
 extern uint32 sift_agg_par_radix_parts(SiftAggParStrategy strategy, int nworkers);
+extern int	sift_agg_par_fit_workers(int workers, bool rows, bool distinct);
+extern Size sift_agg_par_admit(SiftAggParShape *sh);
 extern Size sift_agg_par_dsm_size(const SiftAggParShape *sh);
 /* Lays the block out in raw (sift_agg_par_dsm_size bytes) and initializes every shared word; granules[p] is the granules of part p */
 extern SiftAggParDsmHdr *sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules);
@@ -371,6 +379,8 @@ typedef struct SiftAggParRun
 	SiftAggTopKRun *topk;			/* the heap the groups of the participant go to instead of the Gather */
 	int			pid;
 	bool		attached;
+	bool		admitted;
+	uint32		generation;
 	SiftAggParStage stage;
 	void	   *local;				/* the state the scan folds into; the kept table, or the one of the final row */
 	void	   *plocal;				/* the state of the partitions: holds the one being emitted while emitting, else it is empty */
@@ -402,6 +412,9 @@ extern void sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *
 extern int	sift_agg_par_attach(SiftAggParRun *r);
 extern void sift_agg_par_leave(SiftAggParRun *r);
 extern void sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r));
+#ifdef SIFT_TESTING
+extern void sift_agg_test_checkpoint(const SiftAggParRun *r, bool handoff);
+#endif
 extern void sift_agg_par_export(SiftAggParRun *r);
 extern void sift_agg_par_export_plain(SiftAggParRun *r);
 extern void sift_agg_par_finish_stages(SiftAggParRun *r);

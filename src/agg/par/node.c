@@ -7,6 +7,9 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
+#include "core/test_phase.h"
+
 #include "access/parallel.h"
 #include "optimizer/optimizer.h"
 #include "storage/dsm.h"
@@ -206,7 +209,7 @@ sift_agg_par_shape_fill(SiftAggParShape *sh, const SiftAggSpec *spec, SiftAggPar
 		.radix_nparts = radix_nparts,
 		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),
 		.lookup_bytes = lookup_bytes,
-		.mem_budget = get_hash_memory_limit(),
+		.mem_budget = sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM),
 	};
 }
 
@@ -242,8 +245,11 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 static void
 plan_free(SiftAggParNode *pn)
 {
+	if (pn->cleanup.func)
+		pn->cleanup.func(pn);
 	pfree(pn->plan.refs);
-	pfree(pn->plan.staged_dead);
+	if (pn->plan.staged_dead)
+		pfree(pn->plan.staged_dead);
 	pfree(pn->staged_start);
 	pn->plan.refs = NULL;
 	pn->plan.staged_dead = NULL;
@@ -255,15 +261,20 @@ static uint64
 list_units(SiftAggParNode *pn)
 {
 	SiftAggScanStats stats = {0};
-	SiftParPlan *each = palloc(pn->nsources * sizeof(SiftParPlan));
-	SiftAggScan **scan = palloc(pn->nsources * sizeof(SiftAggScan *));
+	SiftParPlan *each;
+	SiftAggScan **scan;
 	Size		ref_bytes = 0;
 	uint64		granules = 0;
 	uint32		nrefs = 0,
 				nstaged = 0;
 
+	sift_mem_commit(&pn->owner.grant, pn->mcx, sift_mem_raw_bytes(pn->spec->rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM));
 	if (pn->staged_start != NULL)
 		plan_free(pn);
+	if (sift_agg_src_par(pn->sources)->plan_stream)
+		return sift_agg_par_stream_units(pn);
+	each = palloc(pn->nsources * sizeof(SiftParPlan));
+	scan = palloc(pn->nsources * sizeof(SiftAggScan *));
 	for (int k = 0; k < pn->nsources; k++)
 	{
 		const SiftAggScanSrc *src = &pn->sources[k];
@@ -316,11 +327,16 @@ static Size
 estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 {
 	const SiftAggSpec *spec = pn->spec;
+	const Size	leader = GetMemoryChunkSpace(pn) + GetMemoryChunkSpace(pn->sources) + GetMemoryChunkSpace(pn->plan.refs) +
+		(pn->plan.staged_dead ? GetMemoryChunkSpace(pn->plan.staged_dead) : 0) + GetMemoryChunkSpace(pn->staged_start);
+
 	if (spec->rows)
 	{
 		pn->shape = (SiftAggParShape) {.strategy = SAGG_P_ROWS,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
-			.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.lookup_bytes = lookup_bytes};
-		return sift_agg_par_dsm_size(&pn->shape);
+			.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.lookup_bytes = lookup_bytes,
+			.mem_budget = sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM)};
+		pn->shape.leader_bytes = leader;
+		return sift_agg_par_admit(&pn->shape);
 	}
 	const SiftAggParStrategy strategy = (SiftAggParStrategy) spec->par_strategy;
 	const uint32 radix_nparts = sift_agg_par_radix_parts(strategy, pcxt->nworkers);
@@ -328,7 +344,8 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 
 	sift_agg_par_shape_fill(&pn->shape, spec, strategy, pcxt->nworkers, pn->plan.nrefs, pn->plan.ref_bytes,
 							pn->nsources, pn->plan.nstaged, chunk_budget(pn, npart, radix_nparts), lookup_bytes);
-	return sift_agg_par_dsm_size(&pn->shape);
+	pn->shape.leader_bytes = leader;
+	return sift_agg_par_admit(&pn->shape);
 }
 
 Size
@@ -371,6 +388,7 @@ units_share(SiftAggParNode *pn, SiftAggParDsmHdr *h)
 	memcpy(sift_agg_par_staged_starts(h), pn->staged_start, (Size) (pn->nsources + 1) * sizeof(uint64));
 	if (pn->plan.nstaged > 0)
 		memcpy(sift_agg_par_staged_starts(h) + pn->nsources + 1, pn->plan.staged_dead, (Size) pn->plan.nstaged * sizeof(uint64));
+	h->streamed = pn->cleanup.func != NULL;
 	h->n_parts = pn->plan.nrefs;
 	h->n_staged_dead = pn->plan.nstaged;
 	return true;
@@ -385,12 +403,20 @@ sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *ch
 	pfree(granules);
 	(void) units_share(pn, h);
 	pn->hdr = h;
+	pn->owner.launch = pcxt;
 	if (pn->star != NULL)
 		lookup_share(pn, pcxt, h, h->lookup_bytes);
 	else if (pn->alone)
 		set_alone(pn, pcxt, h, true);
 	pn->have_total = false;
 	pn->total = (SiftAggParWorkerStats) {0};
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d coordinator seg=%u participating=%d meta=%zu query=%zu",
+			 sift_test_phase_gate, MyProcPid, h->seg_handle, parallel_leader_participation,
+			 pn->shape.leader_bytes,
+			 MemoryContextMemAllocated(pn->mcx, true));
+#endif
 }
 
 /*
@@ -407,6 +433,7 @@ sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *
 	sift_agg_par_node_end(pn);
 	pn->have_total = false;
 	pn->total = (SiftAggParWorkerStats) {0};
+	pn->owner.launch = pcxt;
 	pn->hdr = sift_agg_par_dsm_block(chunk);
 	if (pn->force_alone)
 	{
@@ -448,6 +475,24 @@ sift_agg_par_node_worker(SiftAggParNode *pn, void *chunk)
 	}
 }
 
+/* Only the leader knows when LaunchParallelWorkers has closed. Retire
+ * vacant slots without changing the grant of any participant already in. */
+void
+sift_agg_par_launched(SiftAggParOwner *owner, MemoryContext cx, SiftParMemBudget *budget)
+{
+	if (owner->launch != NULL)
+	{
+		const uint32 consumers = owner->launch->nworkers_launched + 1;
+		const Size	fixed = pg_atomic_read_u64(&budget->reserved_bytes);
+
+		const bool	closed = sift_par_budget_close(budget, consumers);
+
+		SIFT_INVARIANT(closed, "the launch covers every claimed slot");
+		sift_mem_commit(&owner->grant, cx, fixed + consumers * budget->slot_bytes);
+		owner->launch = NULL;
+	}
+}
+
 bool
 sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull)
 {
@@ -456,12 +501,15 @@ sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull)
 
 	if (pn->hdr->alone)
 		return false;
-	old = MemoryContextSwitchTo(pn->mcx);
+	sift_agg_par_launched(&pn->owner, pn->mcx, &pn->hdr->mem_budget);
+	if (pn->run == NULL)
+		pn->run_cx = sift_mem_allocset_exact_create(pn->mcx, "sift agg participant");
+	old = MemoryContextSwitchTo(pn->run_cx);
 	if (pn->run == NULL)
 	{
-		sift_agg_par_engine_make(&pn->eng, pn->spec, pn->mcx, pn->tuple_cx, pn->desc, pn->hdr, pn->sources, pn->star, pn->snap);
+		sift_agg_par_engine_make(&pn->eng, pn->spec, pn->run_cx, pn->tuple_cx, pn->desc, pn->hdr, pn->sources, pn->star, pn->snap);
 		if (pn->spec->topk > 0)
-			pn->topk = sift_agg_par_topk_new(pn->mcx, pn->spec, pn->desc);
+			pn->topk = sift_agg_par_topk_new(pn->run_cx, pn->spec, pn->desc);
 		pn->run = sift_agg_par_run_new(pn->hdr, &pn->eng, pn->topk != NULL ? sift_agg_par_topk_heap(pn->topk) : NULL);
 	}
 	got = pn->topk != NULL ? sift_agg_par_topk_next(pn->topk, pn->run, values, isnull) : sift_agg_par_next(pn->run, values, isnull);
@@ -469,38 +517,39 @@ sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull)
 	return got;
 }
 
-void
-sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stats)
+static void
+scan_reserved_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stats)
 {
 	SiftAggParDsmHdr *h = pn->hdr;
 	uint32		pid;
 	SiftAggScan **scan;
 	SiftAggParWorkerStats *work;
 	SiftMorsel	m;
+	SiftAggParReader *reader;
 
-	if (h->alone)
-		return;
 	pid = pg_atomic_fetch_add_u32(&h->next_pid, 1);
+	reader = sift_agg_par_reader(h);
 	scan = palloc0(pn->nsources * sizeof(*scan));
 	work = sift_agg_par_stats(h, (int) pid);
 	while (sift_morsel_claim(sift_agg_par_morsels(h), pid, &m))
 	{
-		const SiftParPartHdr *ref = sift_par_ref((const char *) h + h->parts_off, h->part_ref_bytes, m.part);
-		const uint32 k = ref->child_idx;
-		const SiftAggScanSrc *src = &pn->sources[k];
-		const SiftStoreParOps *ops = sift_agg_src_par(src);
-
-		CHECK_FOR_INTERRUPTS();
-		if (scan[k] == NULL)
+		while (m.n)
 		{
-			uint32 nstaged;
-			const uint64 *staged = sift_agg_par_staged_dead(h, k, &nstaged);
+			SiftMorsel	unit;
+			const SiftParPartHdr *ref = sift_agg_par_read_unit(h, reader, &m, &unit);
+			const uint32 k = ref->child_idx;
+			const SiftAggScanSrc *src = &pn->sources[k];
+			const SiftStoreParOps *ops = sift_agg_src_par(src);
 
-			scan[k] = ops->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, stats, pn->star, rows, NULL, NULL);
-			ops->morsel_begin(scan[k], staged, nstaged);
+			CHECK_FOR_INTERRUPTS();
+			if (scan[k] == NULL)
+			{
+				scan[k] = ops->begin(src->spec, src->heap, src->index, src->keys, src->nkeys, src->quals, pn->snap, stats, pn->star, rows, NULL, NULL);
+				sift_agg_par_begin_unit(h, reader, ops, scan[k], k);
+			}
+			sift_agg_rows_source(rows, k);
+			ops->morsel(scan[k], NULL, ref, unit.first, unit.n);
 		}
-		sift_agg_rows_source(rows, k);
-		ops->morsel(scan[k], NULL, ref, m.first, m.n);
 		work->morsels_stolen++;
 	}
 	for (int k = 0; k < pn->nsources; k++)
@@ -524,7 +573,33 @@ sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *
 		work->dirty_rows = stats->dirty_rows;
 		work->workers = 1;
 	}
+	sift_agg_par_reader_close(reader);
 	pfree(scan);
+}
+
+void
+sift_agg_par_node_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stats)
+{
+	SiftParMemBudget *budget = &pn->hdr->mem_budget;
+	const uint32 generation = budget->generation;
+
+	if (pn->hdr->alone)
+		return;
+	sift_agg_par_launched(&pn->owner, pn->mcx, budget);
+	const bool	joined = sift_par_budget_join(budget, generation);
+
+	SIFT_INVARIANT(joined, "a parallel row scan takes an unclaimed slot");
+	PG_TRY();
+	{
+		scan_reserved_rows(pn, rows, stats);
+	}
+	PG_FINALLY();
+	{
+		const bool	released = sift_par_budget_leave(budget, generation);
+
+		SIFT_INVARIANT(released, "row scan releases the slot it acquired");
+	}
+	PG_END_TRY();
 }
 
 /* This process is done with the run: it leaves the barrier and publishes its counters before the segment goes away */
@@ -541,6 +616,9 @@ sift_agg_par_node_end(SiftAggParNode *pn)
 		sift_agg_par_topk_end(pn->topk);
 	pn->topk = NULL;
 	sift_agg_par_engine_end(&pn->eng);
+	if (pn->run_cx != NULL)
+		MemoryContextDelete(pn->run_cx);
+	pn->run_cx = NULL;
 }
 
 static void
@@ -571,6 +649,14 @@ sift_agg_par_node_shutdown(SiftAggParNode *pn)
 		elog(DEBUG1, "sift agg %s: %u of %u radix partitions spilled", sift_agg_par_strategy_name(h->strategy), sift_par_coord_parts_spilled(sift_agg_par_coord(h)), h->radix_nparts);
 	pn->escalated = pg_atomic_read_u32(&h->escalated) != 0;
 	pn->have_total = true;
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate && !IsParallelWorker() && h->strategy != SAGG_P_ROWS)
+		elog(LOG, "ADMIT %d %d shutdown seg=%u active=%u peak=" UINT64_FORMAT " rows=" UINT64_FORMAT " groups=" UINT64_FORMAT
+			 " recs=" UINT64_FORMAT " payload=" UINT64_FORMAT " spills=%u parts=" UINT64_FORMAT " escalated=%d",
+			 sift_test_phase_gate, MyProcPid, h->seg_handle, pg_atomic_read_u32(&h->mem_budget.active_workers),
+			 h->mem_budget.peak_reserved, pn->total.rows_scanned, pn->total.groups_emitted, pn->ring_recs, pn->ring_bytes,
+			 sift_par_coord_parts_spilled(sift_agg_par_coord(h)), pn->total.radix_parts_claimed, pn->escalated);
+#endif
 }
 
 void

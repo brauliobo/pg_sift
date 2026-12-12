@@ -1,8 +1,7 @@
 /*
  * agg/par/dist.c - COUNT(DISTINCT integer column) of the parallel Sift Aggregate over the flat sets of agg/distinct/u64.h (agg/par/dist.h).
  *
- * A participant of a query of no keys leaves the values of its rows to the flat set the serial run fills (group_dist.c) and empties it into the partitions when it is full: its values repeat, so a
- * third of the rows is what it hands over. A participant of a GROUP BY makes a record of every row through the sink of group_dist.c: the set of (group, value) pairs is as large as the rows, and
+ * A participant of a query of no keys empties bounded integer sets into the partitions when they fill. A participant of a GROUP BY makes a record of every row through the sink of group_dist.c: the set of (group, value) pairs is as large as the rows, and
  * its random probes leave the cache; the owner of a partition, which holds a share of the pairs, counts them in a cache. The owner fills a flat set with the records it is given, a batch at a
  * time (the prefetching of the sets works on batches), and the finish of its group reads the counts from it as it does in a serial run. A set that outgrows its budget at the owner moves to the exact
  * generic set, which spills, so that a partition larger than its memory is still counted.
@@ -16,8 +15,6 @@
 #define DIST_BATCH			512
 #define DIST_PREFIX_MAX		((uint32) 1 << 20)	/* the bytes of the groups of the records a batch holds: a batch of wide groups is handed over before it is full */
 #define DIST_OUT_FLUSH_MAX	((uint64) 32 << 20)
-#define DIST_OUT_FLUSH_MIN	((uint64) 64 << 10)
-#define DIST_MORSEL_BYTES	((uint64) SIFT_MORSEL_MAX * 8192 * sizeof(uint64) * 2)	/* what the values of one morsel add to a flat set of a participant: a flat set has room for its share and for them, whatever the batches in which the hand over runs */
 
 static inline bool
 flat_kind(const SiftAggCall *a)
@@ -59,10 +56,11 @@ struct SiftAggParDistOut
 {
 	SiftAggGroup *g;
 	SiftDistCache *cache;
-	SiftBytes	recs;			/* a GROUP BY: the records of its rows, as they will go to the partitions */
+	SiftDistinctU64 **flat;
+	SiftBytes	recs;			/* scratch for one grouped value */
 	SiftAggRecPut put;
 	void	   *put_arg;
-	uint64		flush_bytes;	/* the records it hands over at: a quarter of its share, at most DIST_OUT_FLUSH_MAX */
+	uint64		flush_bytes;	/* total for all local integer sets */
 };
 
 /* The routing hash of the group of a prefix (its nulls, then its key): the one the group has in its table, so that the value reaches the partition of the group's accumulators */
@@ -126,12 +124,53 @@ row_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
 	size = MAXALIGN((Size) value_head(plen) + plen);
 	sift_agg_par_check_record_size(size);
 	rlen = (uint32) size;
-	if (o->put != NULL && o->recs.len > 0 && (uint64) o->recs.len + rlen > o->flush_bytes)
-		sift_agg_par_dist_export(o, o->put, o->put_arg);
 	fill_value(sift_bytes_room(&o->recs, rlen), rlen, slot, prefix_hash(&o->g->set[set_idx], b + sizeof(plen), plen), (uint64) value, b + sizeof(plen), plen);
-	o->recs.len += rlen;
-	if (o->put != NULL && o->recs.len >= o->flush_bytes)
-		sift_agg_par_dist_export(o, o->put, o->put_arg);
+	o->put(o->put_arg, o->recs.buf, rlen);
+}
+
+typedef struct PlainSink
+{
+	SiftAggRecPut put;
+	void	   *arg;
+	uint32		slot;
+} PlainSink;
+
+static void
+put_plain(void *arg, uint64 value)
+{
+	const PlainSink *to = arg;
+	uint8		rec[sizeof(SiftAggDistRec)];
+
+	fill_head(rec, sizeof(rec), to->slot, sift_aggk_hash1(value), value, 0);
+	to->put(to->arg, rec, sizeof(rec));
+}
+
+static void
+flush_plain(SiftAggParDistOut *o, PlainSink *sink)
+{
+	SiftDistinctU64 **set = &o->flat[sink->slot];
+
+	sift_du64_each(*set, put_plain, sink);
+	sift_du64_free(*set);
+	*set = NULL;
+}
+
+static void
+plain_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len)
+{
+	SiftAggParDistOut *o = arg;
+	uint64		value;
+
+	memcpy(&value, (const uint8 *) bytes + len - sizeof(value), sizeof(value));
+	if (!o->flat[slot])
+		o->flat[slot] = sift_du64_create(o->g->cx, o->flush_bytes / o->g->ndist);
+	if (!sift_du64_add(o->flat[slot], &value, 1))
+	{
+		PlainSink sink = {o->put, o->put_arg, slot};
+
+		flush_plain(o, &sink);
+		put_plain(&sink, value);
+	}
 }
 
 SiftAggParDistOut *
@@ -142,7 +181,7 @@ sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void
 	o->g = g;
 	o->put = put;
 	o->put_arg = put_arg;
-	o->flush_bytes = Max(Min(share / 4, DIST_OUT_FLUSH_MAX), DIST_OUT_FLUSH_MIN);
+	o->flush_bytes = Min(share / 4, DIST_OUT_FLUSH_MAX);
 	if (g->set[0].nk > 0)
 	{
 		o->cache = MemoryContextAllocZero(g->cx, SIFT_DIST_CACHE_SLOTS * sizeof(SiftDistCache));
@@ -152,8 +191,8 @@ sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void
 	else
 	{
 		group_dist_unfuse(g);
-		g->dist_budget = (uint64) g->ndist * 2 * (share + DIST_MORSEL_BYTES);
-		g->budget = 2 * g->dist_budget;
+		o->flat = MemoryContextAllocZero(g->cx, sizeof(*o->flat) * g->ndist);
+		sift_agg_group_scan_sink(g, plain_sink, o);
 	}
 	return o;
 }
@@ -161,61 +200,20 @@ sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void
 uint64
 sift_agg_par_dist_load(const SiftAggParDistOut *o)
 {
-	const SiftAggGroup *g = o->g;
-	const AggSet *set = &g->set[0];
-	uint64		bytes = 0;
+	uint64		bytes = o->recs.cap;
 
-	if (set->nk > 0)
-		return o->recs.len;
-	for (int k = 0; k < g->ndist; k++)
-		bytes += set->dstate.flat != NULL && set->dstate.flat[k] != NULL ? sift_du64_bytes_after(set->dstate.flat[k], SIFT_VEC_LEN) : 0;
+	for (int k = 0; o->flat && k < o->g->ndist; k++)
+		if (o->flat[k])
+			bytes += sift_du64_bytes_after(o->flat[k], SIFT_VEC_LEN);
 	return bytes;
-}
-
-static void
-put_plain(void *arg, uint64 value)
-{
-	const struct
-	{
-		SiftAggRecPut put;
-		void	   *arg;
-		uint32		slot;
-	}		   *to = arg;
-	uint8		rec[sizeof(SiftAggDistRec)];
-
-	fill_head(rec, sizeof(rec), to->slot, sift_aggk_hash1(value), value, 0);
-	to->put(to->arg, rec, sizeof(rec));
 }
 
 void
 sift_agg_par_dist_export(SiftAggParDistOut *o, SiftAggRecPut put, void *arg)
 {
-	AggSet	   *set = &o->g->set[0];
-
-	if (set->nk > 0)
-	{
-		for (uint32 at = 0; at < o->recs.len; at += ((const SiftAggDistRec *) (o->recs.buf + at))->len)
-			put(arg, o->recs.buf + at, ((const SiftAggDistRec *) (o->recs.buf + at))->len);
-		sift_bytes_reset(&o->recs);
-		return;
-	}
-	for (int k = 0; k < o->g->ndist; k++)
-	{
-		SIFT_INVARIANT(set->dstate.flat_moved == NULL || !set->dstate.flat_moved[k], "the flat set of a participant holds the values of a morsel over its share");
-		if (set->dstate.flat != NULL && set->dstate.flat[k] != NULL)
-		{
-			const struct
-			{
-				SiftAggRecPut put;
-				void	   *arg;
-				uint32		slot;
-			}			to = {put, arg, (uint32) k};
-
-			sift_du64_each(set->dstate.flat[k], put_plain, (void *) &to);
-			sift_du64_free(set->dstate.flat[k]);
-			set->dstate.flat[k] = NULL;
-		}
-	}
+	for (int k = 0; o->flat && k < o->g->ndist; k++)
+		if (o->flat[k])
+			flush_plain(o, &(PlainSink) {put, arg, k});
 }
 
 /* ---- the owner of a partition ---- */

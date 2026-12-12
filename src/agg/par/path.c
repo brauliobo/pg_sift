@@ -783,8 +783,9 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 			return why;
 	}
 	workers = (int) Min(max_parallel_workers_per_gather, granule_worker_budget(root, rel, &spec, 0));
+	workers = sift_agg_par_fit_workers(workers, true, false);
 	if (workers < 1)
-		return "it reads too few granules to share with workers";
+		return "the granules or work_mem cannot support parallel workers";
 	local = sift_agg_copy_custom_path(path);
 	spec.par_strategy = SAGG_P_ROWS;
 	spec.par_workers = workers;
@@ -929,6 +930,9 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 		pick.values |= sift_agg_kind_distinct(spec.agg[j].kind);
 	pick.pairs = osa_pairs(root, rel, &spec, pick.rows, pick.groups);
 	in = par_input(root, rel, output_rel, &spec, having, groups, &pick);
+	in.max_workers = sift_agg_par_fit_workers(in.max_workers, false, in.has_distinct);
+	if (in.max_workers == 0)
+		return "the hash memory budget cannot support parallel workers";
 	strategy = sift_agg_par_choose_strategy(&in, &nworkers, &why);
 	if (strategy == SAGG_P_SERIAL)
 		return why;

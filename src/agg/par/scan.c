@@ -6,6 +6,9 @@
 #include "core/shm/budget.h"
 #include "core/host.h"
 
+#include "miscadmin.h"
+#include "core/test_phase.h"
+
 #include "access/parallel.h"
 #include "executor/nodeAgg.h"
 #include "optimizer/optimizer.h"
@@ -14,6 +17,7 @@
 #include "agg/topn/topk_run.h"
 #include "agg/test_gucs.h"
 #include "core/dispatch.h"
+#include "core/phase.h"
 
 uint32
 sift_agg_par_barrier_event(void)
@@ -32,22 +36,31 @@ sift_agg_par_barrier_event(void)
 uint64
 sift_agg_par_worker_budget(const SiftAggParDsmHdr *hdr)
 {
-	const uint64 hash_lim = (uint64) get_hash_memory_limit();
-	const uint64 dsm_bytes = (uint64) hdr->radix_max_chunks * SIFT_RADIX_CHUNK_SIZE;
-	const uint64 avail = hash_lim > dsm_bytes ? hash_lim - dsm_bytes : hash_lim / 2;
-	const uint64 npart = (uint64) hdr->nworkers_planned + 1;
-	const uint64 floor = Min(hash_lim / npart, SIFT_PAR_MIN_SHARE_BYTES);
+	const SiftParMemBudget *budget = &hdr->mem_budget;
+	const uint64 fixed = pg_atomic_read_u64((pg_atomic_uint64 *) &budget->reserved_bytes);
+	SiftPhaseInputs in = sift_phase_inputs();
+	SiftBoundValue grant;
 
-	return Max(avail / npart, Max(floor, (uint64) 64 * 1024));
+	in.budget = sift_bound_value(budget->total_budget);
+	in.shared = sift_bound_value(fixed - budget->leader_bytes);
+	in.leader = sift_bound_value(budget->leader_bytes);
+	in.active = sift_bound_value(0);
+	in.consumers = sift_bound_value(budget->slots);
+	grant = sift_resource_bound(SIFT_RESOURCE_agg_group_hash_admit_grant_bytes, &in);
+	SIFT_INVARIANT(sift_resources[SIFT_RESOURCE_agg_group_hash_admit_grant_bytes].phase == SIFT_PHASE_agg_group_hash_admit &&
+				   grant.known && grant.value >= SIFT_PAR_MIN_SHARE_BYTES, "the aggregate layout admits every participant");
+	return grant.value;
 }
 
 uint64
 sift_agg_par_share(const SiftAggParDsmHdr *hdr)
 {
-	const uint32 planned = Max((uint32) hdr->nworkers_planned + (parallel_leader_participation ? 1U : 0U), 1U);
-	const uint64 slice = sift_par_budget_worker_limit(&hdr->mem_budget, planned, SIFT_PAR_MIN_SHARE_BYTES);
+	const SiftParCoord *coord = sift_agg_par_coord((SiftAggParDsmHdr *) hdr);
+	const uint64 staging = (uint64) coord->stage_cap * coord->n_parts;
+	const uint64 groups = hdr->mem_budget.slot_bytes - staging - SIFT_PAR_SCAN_BYTES;
+	const uint64 owners = hdr->strategy == SAGG_P_RADIX_UNGROUPED_DIST ? 2 : 1;
 
-	return Min(slice, SIFT_PAR_LOCAL_BYTES);
+	return Min(groups / owners, SIFT_PAR_LOCAL_BYTES);
 }
 
 SiftAggParRun *
@@ -82,10 +95,11 @@ sift_agg_par_attach(SiftAggParRun *r)
 
 	r->pid = (int) pg_atomic_fetch_add_u32(&r->hdr->next_pid, 1);
 	SIFT_INVARIANT((uint32) r->pid <= r->hdr->nworkers_planned, "parallel aggregate participant index fits the shared block");
-	sift_par_budget_join(&r->hdr->mem_budget);
+	r->generation = r->hdr->mem_budget.generation;
+	r->admitted = sift_par_budget_join(&r->hdr->mem_budget, r->generation);
+	SIFT_INVARIANT(r->admitted, "a parallel aggregate participant takes an unclaimed reservation");
 	phase = BarrierAttach(&r->hdr->phase_barrier);
 	r->attached = true;
-	r->export_cap = sift_agg_par_share(r->hdr);
 	return phase;
 }
 
@@ -95,8 +109,19 @@ sift_agg_par_leave(SiftAggParRun *r)
 	if (!r->attached)
 		return;
 	r->attached = false;
-	sift_par_budget_leave(&r->hdr->mem_budget);
 	BarrierDetach(&r->hdr->phase_barrier);
+}
+
+static void
+release_slot(SiftAggParRun *r)
+{
+	if (r->admitted)
+	{
+		const bool	released = sift_par_budget_leave(&r->hdr->mem_budget, r->generation);
+
+		SIFT_INVARIANT(released, "the participant releases its reservation in the same generation");
+		r->admitted = false;
+	}
 }
 
 /* A guarded run on the stack of the process, and the run it is inside of */
@@ -120,6 +145,7 @@ guarded_abort(void)
 			g->run = NULL;
 			pg_atomic_write_u32(&r->hdr->aborted, 1);
 			sift_agg_par_leave(r);
+			release_slot(r);
 		}
 }
 
@@ -160,6 +186,7 @@ sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r))
 		guarded = g.outer;
 		pg_atomic_write_u32(&r->hdr->aborted, 1);
 		sift_agg_par_leave(r);
+		release_slot(r);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -175,6 +202,10 @@ sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 	SiftMorsel	m;
 
 	r->eng->scan_hook(r->eng->env, relief, put_record, r);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		sift_agg_test_checkpoint(r, false);
+#endif
 	while (sift_morsel_claim(mq, (uint32) r->pid, &m))
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -185,6 +216,10 @@ sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 			return;
 		r->eng->scan_morsel(r->local, &m, &r->stats);
 		r->stats.morsels_stolen++;
+#ifdef SIFT_TESTING
+		if (sift_test_phase_gate)
+			elog(LOG, "ADMIT %d %d claim start=%u n=%u", sift_test_phase_gate, MyProcPid, mq->part_start[m.part] + m.first, m.n);
+#endif
 		relief(r);
 	}
 	if (r->eng->scan_unmatched != NULL &&
@@ -192,6 +227,10 @@ sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 		BarrierArriveAndWait(&r->hdr->phase_barrier, sift_agg_par_barrier_event()) &&
 		pg_atomic_read_u32(&r->hdr->aborted) == 0)
 		r->eng->scan_unmatched(r->local);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		sift_agg_test_checkpoint(r, true);
+#endif
 }
 
 static void
@@ -230,8 +269,15 @@ void
 sift_agg_par_export(SiftAggParRun *r)
 {
 	const SiftAggRecSink sink = {put_record, room_record, r};
+#ifdef SIFT_TESTING
+	const uint64 before = r->ring_recs;
+#endif
 
 	r->eng->local_export(r->local, &sink);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d export groups=" UINT64_FORMAT, sift_test_phase_gate, MyProcPid, r->ring_recs - before);
+#endif
 	if (r->hdr->strategy == SAGG_P_TWO_STAGE && sift_par_coord_spilled(r->coord))
 		pg_atomic_write_u32(&r->hdr->escalated, 1);
 }
@@ -292,6 +338,10 @@ sift_agg_par_merge_part_keep(SiftAggParRun *r, void *into, uint32 part, bool kee
 	MergeArg	m = {r->eng, into};
 
 	sift_radix_scan_part(r->coord, part, keep, merge_block, &m);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d merge part=%u keep=%d", sift_test_phase_gate, MyProcPid, part, keep);
+#endif
 }
 
 void
@@ -318,6 +368,11 @@ sift_agg_par_finish_stages(SiftAggParRun *r)
 
 	r->rl = NULL;
 	sift_radix_local_finish(rl);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d writer_end recs=" UINT64_FORMAT " payload=" UINT64_FORMAT, sift_test_phase_gate, MyProcPid,
+			 r->ring_recs, r->ring_bytes);
+#endif
 	pg_atomic_fetch_add_u64(&r->hdr->ring.total_recs, (int64) r->ring_recs);
 	pg_atomic_fetch_add_u64(&r->hdr->ring.total_bytes, (int64) r->ring_bytes);
 	r->ring_recs = r->ring_bytes = 0;
@@ -348,7 +403,13 @@ sift_agg_par_run_end(SiftAggParRun *r)
 		r->eng->local_free(r->plocal);
 	if (r->rl != NULL)
 		sift_radix_local_abort(r->rl);
+	release_slot(r);
 	sift_agg_par_run_publish(r);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(LOG, "ADMIT %d %d end slot=%d rows=" UINT64_FORMAT " groups=" UINT64_FORMAT " parts=" UINT64_FORMAT,
+			 sift_test_phase_gate, MyProcPid, r->pid, r->stats.rows_scanned, r->stats.groups_emitted, r->stats.radix_parts_claimed);
+#endif
 	pfree(r);
 }
 

@@ -10,6 +10,7 @@
 #ifdef SIFT_TESTING
 
 #include "fmgr.h"
+#include "miscadmin.h"
 #include "funcapi.h"
 #include "storage/ipc.h"
 #include "utils/builtins.h"
@@ -17,14 +18,140 @@
 
 #include "core/host.h"
 #include "core/memtrack.h"
+#include "core/par/budget.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
 #include "core/test_guc.h"
+#include "core/test_phase.h"
 
 PG_FUNCTION_INFO_V1(sift_test_mem_highwater);
 PG_FUNCTION_INFO_V1(sift_test_mem_kinds_fn);
 PG_FUNCTION_INFO_V1(sift_test_mem_trace_fn);
 PG_FUNCTION_INFO_V1(sift_test_mem_admitted);
+PG_FUNCTION_INFO_V1(sift_test_mem_admission);
+
+static void
+measurement(ReturnSetInfo *rs, const char *name, uint64 bytes, uint64 cap)
+{
+	Datum		values[] = {CStringGetTextDatum(name), Int64GetDatum(bytes), Int64GetDatum(cap)};
+	bool		nulls[3] = {0};
+
+	tuplestore_putvalues(rs->setResult, rs->setDesc, values, nulls);
+}
+
+static bool
+try_allocation(SiftMemTracker *t, Size size)
+{
+	volatile bool accepted = false;
+
+	SIFT_PG_TRY_QUIET();
+	{
+		char	   *next = sift_mem_alloc(t, t->root_cx, size);
+
+		memset(next, 1, size);
+		accepted = true;
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		if (geterrcode() != ERRCODE_PROGRAM_LIMIT_EXCEEDED)
+			PG_RE_THROW();
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+	return accepted;
+}
+
+static void
+resize_probe(ReturnSetInfo *rs, SiftMemTracker *t, Size b)
+{
+	const Size	old = b * 3 / 4;
+	char	   *value = sift_mem_alloc(t, t->root_cx, old);
+	const Size	admitted = sift_shm_mem_admitted();
+	const Size	live = MemoryContextMemAllocated(t->root_cx, true);
+
+	value[0] = value[old - 1] = 42;
+	measurement(rs, "oversize", try_allocation(t, b + 1), 0);
+	measurement(rs, "unchanged", sift_shm_mem_admitted() != admitted ||
+				MemoryContextMemAllocated(t->root_cx, true) != live || value[0] != 42 || value[old - 1] != 42, 0);
+	measurement(rs, "preflight", !sift_mem_would_exceed(t, b / 2), 0);
+	measurement(rs, "resize", old + (try_allocation(t, b / 2) ? b / 2 : 0), b);
+	measurement(rs, "original", value[0] != 42 || value[old - 1] != 42, 0);
+	measurement(rs, "context", MemoryContextMemAllocated(t->root_cx, true), live);
+	measurement(rs, "ledger", sift_shm_mem_admitted(), admitted);
+}
+
+Datum
+sift_test_mem_admission(PG_FUNCTION_ARGS)
+{
+	ReturnSetInfo *rs = (ReturnSetInfo *) fcinfo->resultinfo;
+	const char *names[] = {"work", "hash", "maint"};
+	const uint64 budgets[] = {131072, 262144, 1048576};
+	SiftMemTracker slots[3][2];
+	SiftMemTracker t;
+
+	InitMaterializedSRF(fcinfo, 0);
+	for (int c = 0; c < lengthof(names); c++)
+		for (int i = 0; i < 2; i++)
+		{
+			SiftMemTracker *slot = &slots[c][i];
+
+			sift_mem_init(slot, names[c], CurrentMemoryContext, true, c, 2, 2);
+			measurement(rs, names[c], slot->budget, budgets[c] / 4);
+			elog(LOG, "ADMIT %d %d slot owner=%s id=%d class=%d parent=%s request=" UINT64_FORMAT " grant=%zu live=%zu",
+				 sift_test_phase_gate, MyProcPid, names[c], i, slot->cls, slot->parent ? slot->parent->name : "none", budgets[c] / 4,
+				 slot->budget, MemoryContextMemAllocated(slot->root_cx, true));
+		}
+	sift_test_phase_wait(SIFT_TEST_PHASE_MEM_SLOTS);
+	for (int c = 0; c < lengthof(names); c++)
+	{
+		const uint64 b = budgets[c];
+		const uint64 demand[] = {0, b - 1, b, b + 1};
+
+		for (int i = 0; i < 2; i++)
+			sift_mem_end(&slots[c][i]);
+		for (int i = 0; i < lengthof(demand); i++)
+		{
+			SiftParMemBudget shared = {0};
+
+			const bool accepted = sift_par_budget_init(&shared, b, demand[i]);
+			measurement(rs, psprintf("%s.shared%d", names[c], i),
+						accepted ? sift_par_budget_worker_limit(&shared, 4, SIFT_PAR_BUDGET_MIN_SLICE) : 0,
+						i == 0 && b / 4 >= SIFT_PAR_BUDGET_MIN_SLICE ? b / 4 : 0);
+			measurement(rs, psprintf("%s.reserved%d", names[c], i), pg_atomic_read_u64(&shared.reserved_bytes),
+						demand[i] > b ? 0 : demand[i]);
+		}
+	}
+	sift_mem_init(&t, "resize", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
+	resize_probe(rs, &t, budgets[0]);
+	sift_mem_end(&t);
+	measurement(rs, "release", sift_shm_mem_admitted(), 0);
+	return (Datum) 0;
+}
+
+static bool
+serial_tracker(const SiftMemTracker *t)
+{
+	return sift_test_phase_gate && strcmp(t->name, "agg_group") == 0 && strcmp(t->root_cx->name, "sift agg groups") == 0;
+}
+
+static void
+serial_release(void *arg)
+{
+	elog(LOG, "ADMIT %d %d free bytes=%zu", sift_test_phase_gate, MyProcPid, MemoryContextMemAllocated(arg, true));
+}
+
+static void
+serial_checkpoint(const SiftMemTracker *t, bool handoff)
+{
+	elog(LOG, "ADMIT %d %d %s owner=serial parent=%s request=%zu grant=%zu class=%d live=%zu query=%zu", sift_test_phase_gate, MyProcPid,
+		 handoff ? "handoff" : "input", t->parent ? t->parent->name : "none", get_hash_memory_limit(), t->budget, t->cls,
+		 MemoryContextMemAllocated(t->root_cx, true),
+		 MemoryContextMemAllocated(MemoryContextGetParent(t->root_cx), true));
+	if (handoff)
+		sift_test_phase_wait(SIFT_TEST_PHASE_AGG_HANDOFF);
+	else
+		sift_test_phase_wait(SIFT_TEST_PHASE_AGG_INPUT);
+}
 
 #define MARK_NAMES 256
 #define ASSERT_PCT 115
@@ -115,6 +242,15 @@ sift_memtrack_begin(SiftMemTracker *t)
 {
 	MemMark    *m = mark_of(t->name);
 
+	if (serial_tracker(t))
+	{
+		MemoryContextCallback *cb = MemoryContextAlloc(TopTransactionContext, sizeof(*cb));
+
+		cb->func = serial_release;
+		cb->arg = t->root_cx;
+		MemoryContextRegisterResetCallback(t->root_cx, cb);
+		serial_checkpoint(t, false);
+	}
 	m->begins++;
 	m->budget = t->budget;
 	m->parent = t->parent ? t->parent->name : NULL;
@@ -285,6 +421,14 @@ census_note(SiftMemTracker *t)
 
 void
 sift_mem_assert_within(SiftMemTracker *t)
+{
+	if (serial_tracker(t))
+		serial_checkpoint(t, true);
+	sift_mem_assert_sample(t);
+}
+
+void
+sift_mem_assert_sample(SiftMemTracker *t)
 {
 	Size		used;
 	Size		limit;

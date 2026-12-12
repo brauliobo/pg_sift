@@ -77,6 +77,22 @@ SELECT * FROM held('SELECT sum(DISTINCT a), avg(DISTINCT b), sum(DISTINCT n), av
 SELECT * FROM held('SELECT g % 3 AS k, sum(DISTINCT b), avg(DISTINCT n) FROM pe GROUP BY ROLLUP (g % 3) ORDER BY k NULLS LAST');
 -- more distinct values than a work_mem of 64kB holds: the exact set spills and the sums are the heap's
 SET work_mem = '64kB';
+DO $$
+DECLARE
+	q text;
+BEGIN
+	FOREACH q IN ARRAY ARRAY[
+		'SELECT i % 1000 AS k, sum(DISTINCT i), avg(DISTINCT a), sum(DISTINCT f) FROM pe GROUP BY i % 1000',
+		'SELECT g % 2 AS k, sum(DISTINCT i), avg(DISTINCT i), sum(DISTINCT f) FILTER (WHERE f < 1e9) FROM pe GROUP BY g % 2'
+	] LOOP
+		SET LOCAL sift.enable_agg = on;
+		SET LOCAL max_parallel_workers_per_gather = 2;
+		IF NOT (SELECT agg AND NOT parallel AND same FROM held(q)) THEN
+			RAISE EXCEPTION 'expected serial aggregate parity at 64 KiB for %', q;
+		END IF;
+	END LOOP;
+END $$;
+SET work_mem = '2MB';
 SELECT * FROM held('SELECT i % 1000 AS k, sum(DISTINCT i), avg(DISTINCT a), sum(DISTINCT f) FROM pe GROUP BY i % 1000');
 SELECT * FROM held('SELECT g % 2 AS k, sum(DISTINCT i), avg(DISTINCT i), sum(DISTINCT f) FILTER (WHERE f < 1e9) FROM pe GROUP BY g % 2');
 RESET work_mem;

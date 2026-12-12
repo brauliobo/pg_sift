@@ -6,13 +6,13 @@ SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET min_parallel_table_scan_size = 0;
 SET max_parallel_workers_per_gather = 1;
--- 200 groups of a 4 kB state each hold three times the least share of a participant, over 10 granules: the rows that make the parallel node win
+-- 200 groups of a 4 kB state each exceed the share of a participant, over 10 granules: the rows that make the parallel node win
 CREATE TABLE facts AS
 SELECT i, (i % 200)::int AS category_id, repeat(lpad(to_hex(i), 8, '0'), 512) AS body
 FROM generate_series(1, 20000) AS i;
 CREATE INDEX facts_col ON facts USING sift_col (category_id, body);
 VACUUM (ANALYZE, FREEZE) facts;
-SET work_mem = '64kB';
+SET work_mem = '512kB';
 -- the strategy of the parallel node, and more records than each participant handing every group over once
 CREATE FUNCTION exported_per_batch(q text, OUT strategy text, OUT exported boolean) LANGUAGE plpgsql AS $f$
 DECLARE plan text := ''; line text;

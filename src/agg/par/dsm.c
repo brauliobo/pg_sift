@@ -8,7 +8,14 @@
  */
 #include "core/host.h"
 
+#ifdef SIFT_TESTING
+#include "miscadmin.h"
+#include "core/test_phase.h"
+#endif
+
 #include "agg/par/par.h"
+#include "core/memtrack.h"
+#include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
 
 #define BLOCK_ALIGN	SIFT_PAR_SHM_ALIGN
@@ -76,6 +83,65 @@ sift_agg_par_dsm_size(const SiftAggParShape *sh)
 	return h.total_bytes + BLOCK_ALIGN;
 }
 
+static uint64
+window_bytes(bool rows, bool distinct)
+{
+	/* A distinct fold keeps a second plain state or a group-value cache. */
+	const uint64 states = distinct ? 2 : 1;
+	const uint64 input = SIFT_PAR_SCAN_BYTES + states * 2 * SIFT_PAR_MIN_SHARE_BYTES;
+
+	/* One sixteenth of a slot is the radix writer's staging area. */
+	return rows ? SIFT_PAR_MIN_SHARE_BYTES : input + (input + 14) / 15;
+}
+
+int
+sift_agg_par_fit_workers(int workers, bool rows, bool distinct)
+{
+	const Size	budget = sift_mem_raw_bytes(rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM);
+	const SiftAggParShape sh = {.strategy = rows ? SAGG_P_ROWS : SAGG_P_RADIX_GROUPED};
+	const Size	fixed = sift_agg_par_dsm_size(&sh);
+	const uint64 slots = budget > fixed ? (budget - fixed) / window_bytes(rows, distinct) : 0;
+
+	if (slots <= parallel_leader_participation)
+		return 0;
+	return (int) Min((uint64) workers, slots - parallel_leader_participation);
+}
+
+Size
+sift_agg_par_admit(SiftAggParShape *sh)
+{
+	const bool	rows = sh->strategy == SAGG_P_ROWS;
+	const Size	bytes = add_size(sh->prefix_bytes, sift_agg_par_dsm_size(sh));
+	const Size	pool = rows ? 0 : (Size) dsm_chunks(sh->max_chunks) * SIFT_RADIX_CHUNK_SIZE;
+	const Size	fixed = add_size(bytes - pool, add_size(sh->shared_bytes, sh->leader_bytes));
+	const Size	available = sh->mem_budget > fixed ? sh->mem_budget - fixed : 0;
+	const Size	min_pool = rows ? 0 : SIFT_RADIX_CHUNK_SIZE;
+	Size		private_bytes;
+
+	sh->consumers = sh->nworkers + parallel_leader_participation;
+	private_bytes = mul_size(sh->consumers, window_bytes(rows, sh->n_dist != 0));
+	if (available < min_pool || available - min_pool < private_bytes)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("parallel aggregate cannot fit its shared state and %u participants in %zu bytes",
+							   sh->consumers, (Size) sh->mem_budget),
+						errhint("Raise work_mem or reduce max_parallel_workers_per_gather.")));
+	if (sh->strategy == SAGG_P_RADIX_GROUPED)
+	{
+		/* Give the scan room to keep a full local table through the last
+		 * accumulator slab resize when the partitions still fit alongside it. */
+		const Size stride = Max(sh->n_aggs, 1U) * sizeof(AggAcc);
+		const Size table = SIFT_PAR_LOCAL_GROUPS * (sizeof(SiftAggSlot64) + 1 + stride + stride / 2);
+		const Size local = table + SIFT_PAR_SCAN_BYTES + 2 * SIFT_PAR_MIN_SHARE_BYTES + sh->radix_nparts * SIFT_RADIX_STAGE;
+		const Size complete = mul_size(sh->consumers, local);
+		const Size output = mul_size(sh->consumers, SIFT_PAR_LOCAL_GROUPS * (stride + sizeof(SiftAggRecHdr)));
+
+		if (complete <= available && available - complete >= Max(min_pool, output))
+			private_bytes = complete;
+	}
+	sh->max_chunks = Min(pool, available - private_bytes) / SIFT_RADIX_CHUNK_SIZE;
+	return bytes - pool + (Size) sh->max_chunks * SIFT_RADIX_CHUNK_SIZE;
+}
+
 static void
 init_shared_words(SiftAggParDsmHdr *h)
 {
@@ -101,6 +167,14 @@ sift_agg_par_dsm_block(void *chunk)
 	return (SiftAggParDsmHdr *) LINE(chunk);
 }
 
+#ifdef SIFT_TESTING
+static void
+admission_detach(dsm_segment *seg, Datum gate)
+{
+	elog(LOG, "ADMIT %d %d detach seg=%u", DatumGetInt32(gate), MyProcPid, dsm_segment_handle(seg));
+}
+#endif
+
 SiftAggParDsmHdr *
 sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, const uint32 *granules)
 {
@@ -125,13 +199,40 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 	h->plain_slot_bytes = sh->plain_slot_bytes;
 	h->seg_handle = dsm_segment_handle(seg);
 	h->ring.max_chunks = max_chunks;
-	sift_par_budget_init(&h->mem_budget,
-						 sh->mem_budget > 0 ? sh->mem_budget : ((uint64) 4 << 20),
-						 (uint64) max_chunks * SIFT_RADIX_CHUNK_SIZE);
+	const Size	shared = h->total_bytes + BLOCK_ALIGN + sh->prefix_bytes + sh->shared_bytes;
+	SiftParMemBudget *budget = &h->mem_budget;
+
+	const bool	initialized = sift_par_budget_init(budget, sh->mem_budget, shared + sh->leader_bytes);
+
+	SIFT_INVARIANT(initialized, "the admitted aggregate layout fits its budget");
+	budget->leader_bytes = sh->leader_bytes;
+	budget->slots = sh->consumers;
+	budget->slot_bytes = sh->strategy == SAGG_P_ROWS ?
+		sift_par_budget_worker_limit(budget, budget->slots, SIFT_PAR_MIN_SHARE_BYTES) : sift_agg_par_worker_budget(h);
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), sh->n_parts, granules, (uint32) sh->nworkers + 1);
 	if (sh->strategy != SAGG_P_ROWS)
-		sift_par_coord_init_custom((char *) h + h->coord_off, seg, sh->radix_nparts, max_chunks, sh->nworkers, SIFT_PAR_LOCAL_GROUPS);
+	{
+		SiftParCoord *coord = sift_par_coord_init_custom((char *) h + h->coord_off, seg, sh->radix_nparts,
+														max_chunks, sh->nworkers, SIFT_PAR_LOCAL_GROUPS);
+
+		coord->stage_cap = TYPEALIGN_DOWN(8, Min(SIFT_RADIX_STAGE, budget->slot_bytes / 16 / sh->radix_nparts));
+	}
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+	{
+		on_dsm_detach(seg, admission_detach, Int32GetDatum(sift_test_phase_gate));
+		elog(LOG, "ADMIT %d %d layout seg=%u gen=%u plan=%u strategy=%u bound=" UINT64_FORMAT
+			 " shared=%zu align=%zu header=%zu refs=%zu dead=%zu queue=%zu coord=%zu pool=" UINT64_FORMAT
+			 " plain=%zu dist=%zu stats=%zu lookup=%zu",
+			 sift_test_phase_gate, MyProcPid, h->seg_handle, h->rescan_gen, h->nworkers_planned, h->strategy,
+			 h->mem_budget.total_budget, h->total_bytes + BLOCK_ALIGN, (Size) BLOCK_ALIGN,
+			 h->parts_off, h->staged_dead_off - h->parts_off, h->morsel_off - h->staged_dead_off,
+			 h->coord_off - h->morsel_off, h->plain_off - h->coord_off,
+			 (uint64) max_chunks * SIFT_RADIX_CHUNK_SIZE, h->dist_off - h->plain_off,
+			 h->stats_off - h->dist_off, h->lookup_off - h->stats_off, h->total_bytes - h->lookup_off);
+	}
+#endif
 	return h;
 }
 
@@ -139,16 +240,16 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 void
 sift_agg_par_dsm_reinit(SiftAggParDsmHdr *h, const uint32 *granules)
 {
-	const uint64 total_budget = h->mem_budget.total_budget;
-	const uint64 reserved = (uint64) h->radix_max_chunks * SIFT_RADIX_CHUNK_SIZE;
+	SiftParMemBudget *budget = &h->mem_budget;
 
+	const bool	reset = sift_par_budget_reset(budget);
+
+	SIFT_INVARIANT(reset, "the previous scan released its grants");
+	budget->slots = h->nworkers_planned + parallel_leader_participation;
+	h->rescan_gen = budget->generation;
 	memset((char *) h + h->plain_off, 0, h->lookup_off - h->plain_off);
-	sift_par_budget_init(&h->mem_budget, total_budget, reserved);
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), h->n_parts, granules, (uint32) h->nworkers_planned + 1);
 	if (h->strategy != SAGG_P_ROWS)
-	{
 		sift_par_coord_reset(sift_agg_par_coord(h));
-		h->rescan_gen = sift_agg_par_coord(h)->rescan_gen;
-	}
 }

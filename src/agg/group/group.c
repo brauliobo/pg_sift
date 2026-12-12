@@ -723,15 +723,17 @@ group_presize_set(SiftAggGroup *g, AggSet *set)
 		sift_ht_presize(&set->ht, (uint32) Min(est, room));
 }
 
-/* The state of a participant of a parallel run: its rows of a COUNT(DISTINCT) go to put, and its table holds what a participant may hold before it hands its groups over, whatever work_mem says */
+/* The state of a participant of a parallel run: its rows of a COUNT(DISTINCT) go to put, and its table holds what a participant may hold before it hands its groups over */
 void
 sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg)
 {
 	g->dist_put = put;
 	g->dist_arg = arg;
+	/* Only the export table reaches the parallel merge. Compact growth can spill to a private file. */
+	for (int s = 0; s < g->nsets; s++)
+		g->set[s].cmp_off = true;
 	if (g->gen != NULL)
 		agg_gen_unbound(g->gen);
-	g->budget = UINT64_MAX;
 	g->dist_budget = 0;
 }
 
@@ -983,4 +985,5 @@ sift_agg_group_free(SiftAggGroup *g)
 		MemoryContextDelete(g->tx.chunks);
 	if (g->gkeys != NULL)
 		sift_agg_genkeys_free(g->gkeys);
+	sift_mem_end(&g->mt);
 }

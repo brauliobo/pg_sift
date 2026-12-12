@@ -65,6 +65,7 @@ struct HybridAggPar
 
 	HybridParHdr *hdr;
 	SiftAggParDsmHdr *agg_hdr;
+	SiftAggParOwner owner;
 	SiftAggParShape shape;
 	SiftAggParEngine eng;
 	SiftAggParRun *run;
@@ -128,6 +129,9 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 	if (!force && e->rows * e->sel_bm25 < Max((double) sift_agg_par_min_rows, SIFT_HYB_PAR_MIN_ROWS))
 		return;
 	nworkers = force ? max_parallel_workers_per_gather : Min(max_parallel_workers_per_gather, Max(1, (int) ceil(Max(e->heap_blocks, 1.0) / 4.0)));
+	nworkers = sift_agg_par_fit_workers(nworkers, false, sift_agg_par_count_distinct(spec) != 0);
+	if (nworkers == 0)
+		return;
 	if (sift_agg_par_count_distinct(spec) > 0)
 		strategy = spec->nkeys == 0 ? SAGG_P_RADIX_UNGROUPED_DIST : SAGG_P_RADIX_GROUPED;
 	else if (groups <= (double) sift_agg_par_two_stage_cap((uint32) nworkers))
@@ -207,6 +211,9 @@ share_dir_dsa(HybridAggPar *par)
 		par->dir_buf = sift_index_dir_export(par->h->text_index, &par->dir_len);
 	if (par->dir_buf == NULL || par->dir_len == 0 || dsa == NULL)
 		return InvalidDsaPointer;
+	if (par->dir_len > par->shape.shared_bytes)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("hybrid directory exceeds the reserved parallel layout"),
+						errdetail("The directory needs %zu bytes and the layout reserves %zu.", (Size) par->dir_len, par->shape.shared_bytes)));
 	dp = dsa_allocate_extended(dsa, par->dir_len, DSA_ALLOC_NO_OOM);
 	if (!DsaPointerIsValid(dp))
 		return InvalidDsaPointer;
@@ -258,13 +265,17 @@ sift_hybrid_agg_par_estimate(HybridAggPar *par, ParallelContext *pcxt)
 	const uint32 radix_nparts = sift_agg_par_radix_parts(strategy, pcxt->nworkers);
 	MemoryContext old = MemoryContextSwitchTo(par->mcx);
 
+	sift_mem_commit(&par->owner.grant, par->mcx, sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM));
 	if (par->dir_buf == NULL)
 		par->dir_buf = sift_index_dir_export(par->h->text_index, &par->dir_len);
 	plan_units(par, pcxt->nworkers);
 	sift_agg_par_shape_fill(&par->shape, spec, strategy, pcxt->nworkers, 1, 0, 0, 0,
 							chunk_budget(spec, pcxt->nworkers + 1, radix_nparts), 0);
 	MemoryContextSwitchTo(old);
-	return SIFT_PAR_SHM_ALIGN + TYPEALIGN(SIFT_PAR_SHM_ALIGN, sizeof(HybridParHdr)) + sift_agg_par_dsm_size(&par->shape);
+	par->shape.prefix_bytes = SIFT_PAR_SHM_ALIGN + TYPEALIGN(SIFT_PAR_SHM_ALIGN, sizeof(HybridParHdr));
+	par->shape.leader_bytes = GetMemoryChunkSpace(par) + (par->dir_buf ? GetMemoryChunkSpace(par->dir_buf) : 0);
+	par->shape.shared_bytes = MAXALIGN(par->dir_len);
+	return sift_agg_par_admit(&par->shape);
 }
 
 void
@@ -282,6 +293,7 @@ sift_hybrid_agg_par_initialize(HybridAggPar *par, ParallelContext *pcxt, void *c
 	hdr->agg_off = agg_off;
 	hdr->dir_dp = share_dir_dsa(par);
 	init_hdr_atomics(hdr);
+	par->owner.launch = pcxt;
 	par->agg_hdr = sift_agg_par_dsm_init((char *) hdr + agg_off, pcxt->seg, &par->shape, granules);
 	par->hdr = hdr;
 	par->published = false;
@@ -298,6 +310,8 @@ sift_hybrid_agg_par_reinitialize(HybridAggPar *par, ParallelContext *pcxt, void 
 
 	sift_hybrid_agg_par_end(par);
 	free_dir_dsa(par);
+	par->owner.launch = pcxt;
+	sift_mem_commit(&par->owner.grant, par->mcx, par->shape.mem_budget);
 	plan_units(par, pcxt->nworkers);
 	hdr->n_units = par->n_units;
 	hdr->blk_step = par->blk_step;
@@ -360,6 +374,7 @@ sift_hybrid_agg_par_next(HybridAggPar *par, Datum *values, bool *isnull)
 	HybridAggPar *prev = cur_par;
 	bool		got;
 
+	sift_agg_par_launched(&par->owner, par->mcx, &par->agg_hdr->mem_budget);
 	if (par->run == NULL)
 	{
 		sift_agg_par_engine_make(&par->eng, par->spec, par->mcx, par->tuple_cx, par->desc, par->agg_hdr, NULL, NULL, par->h->css.ss.ps.state->es_snapshot);

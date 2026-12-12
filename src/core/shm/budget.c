@@ -59,7 +59,7 @@ typedef struct SiftShmLedger
 {
 	SiftShmPoolSlot pool[SIFT_SHM_NPOOL];
 	pg_atomic_uint64 total;
-	pg_atomic_uint64 backend_mem;	/* cluster-wide backend cache + admitted query reservations */
+	pg_atomic_uint64 committed;	/* all pools, backend caches and operator grants */
 	pg_atomic_uint64 admit_spills;
 	pg_atomic_uint64 admit_denials;
 	char		pad[PG_CACHE_LINE_SIZE - 4 * sizeof(pg_atomic_uint64)];
@@ -285,7 +285,7 @@ ledger_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u64(&l->pool[i].standby_bypassed, 0);
 	}
 	pg_atomic_init_u64(&l->total, 0);
-	pg_atomic_init_u64(&l->backend_mem, 0);
+	pg_atomic_init_u64(&l->committed, 0);
 	pg_atomic_init_u64(&l->admit_spills, 0);
 	pg_atomic_init_u64(&l->admit_denials, 0);
 }
@@ -324,33 +324,37 @@ atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
 }
 
 static bool
-ledger_take_total(SiftShmLedger *l, Size bytes, SiftShmPressure *pressure)
+take_bytes(pg_atomic_uint64 *counter, Size bytes, uint64 limit, uint64 *after)
 {
-	Size		limit = sift_shm_limit_bytes() - bytes;
-	Size		srv_limit = sift_shm_server_memory_limit();
-	uint64		used = pg_atomic_read_u64(&l->total);
+	uint64		used = pg_atomic_read_u64(counter);
 
 	for (uint32 spins = 0;;)
 	{
-		uint64		ceiling = limit;
-
-		if (srv_limit > 0)
-		{
-			uint64		bm = pg_atomic_read_u64(&l->backend_mem);
-
-			if (bytes > srv_limit || bm > srv_limit - bytes)
-				return false;
-			ceiling = Min(ceiling, srv_limit - bytes - bm);
-		}
-		if (used > ceiling)
-		{
-			*pressure = (SiftShmPressure) {SIFT_SHM_NPOOL, used - ceiling};
+		if (bytes > limit || used > limit - bytes)
 			return false;
-		}
-		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
+		if (pg_atomic_compare_exchange_u64(counter, &used, used + bytes))
+		{
+			*after = used + bytes;
 			return true;
+		}
 		sift_spin_backoff_no_cfi(&spins);
 	}
+}
+
+static bool
+ledger_take_total(SiftShmLedger *l, Size bytes, SiftShmPressure *pressure)
+{
+	const Size	server = sift_shm_server_memory_limit();
+	uint64		after;
+
+	if (take_bytes(&l->total, bytes, sift_shm_limit_bytes(), &after))
+	{
+		if (take_bytes(&l->committed, bytes, server > 0 ? server : UINT64_MAX, &after))
+			return true;
+		atomic_sub_sat(&l->total, bytes);
+	}
+	*pressure = (SiftShmPressure) {SIFT_SHM_NPOOL, bytes};
+	return false;
 }
 
 static bool
@@ -401,6 +405,7 @@ ledger_give(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 {
 	Assert(pg_atomic_read_u64(&l->pool[pool].bytes_used) >= bytes);
 	/* the reverse of admission (pool, then total): the total never holds bytes no pool holds, so its check cannot fail for a release in flight */
+	atomic_sub_sat(&l->committed, bytes);
 	atomic_sub_sat(&l->total, bytes);
 	atomic_sub_sat(&l->pool[pool].bytes_used, bytes);
 }
@@ -454,12 +459,12 @@ return_credits(int code, Datum arg)
 	}
 	if (local_admitted > 0)
 	{
-		atomic_sub_sat(&ledger->backend_mem, (Size) local_admitted);
+		atomic_sub_sat(&ledger->committed, (Size) local_admitted);
 		local_admitted = 0;
 	}
 	if (DatumGetBool(arg) && local_backend_cache > 0)
 	{
-		atomic_sub_sat(&ledger->backend_mem, (Size) local_backend_cache);
+		atomic_sub_sat(&ledger->committed, (Size) local_backend_cache);
 		local_backend_cache = 0;
 	}
 }
@@ -504,7 +509,7 @@ sift_shm_server_memory_used(void)
 
 	if (l == NULL)
 		return 0;
-	return (Size) (pg_atomic_read_u64(&l->total) + pg_atomic_read_u64(&l->backend_mem));
+	return (Size) pg_atomic_read_u64(&l->committed);
 }
 
 SiftMemAdmitState
@@ -515,6 +520,8 @@ sift_shm_mem_pressure(Size extra)
 
 	if (limit == 0)
 		return SIFT_ADMIT_OK;
+	if (ledger_get() == NULL)
+		return SIFT_ADMIT_DENY;
 	used = sift_shm_server_memory_used();
 	if (extra > limit || used > limit - extra)
 		return SIFT_ADMIT_DENY;
@@ -528,41 +535,30 @@ sift_shm_mem_admit(Size bytes)
 {
 	SiftShmLedger *l;
 	Size		limit = sift_shm_server_memory_limit();
-	bool		evicted = false;
+	uint64		after;
 
 	if (limit == 0 || bytes == 0)
 		return true;
 	l = ledger_get();
 	if (l == NULL)
-		return true;
+		return false;
 	ensure_exit_hooks();
-	for (;;)
+	while (!take_bytes(&l->committed, bytes, limit, &after))
 	{
-		uint64		bm = pg_atomic_read_u64(&l->backend_mem);
-		uint64		shm = pg_atomic_read_u64(&l->total);
-
-		if (bytes > limit || shm + bm > limit - bytes)
+		if (bytes > limit || sift_shm_evict(SIFT_SHM_NPOOL, Max(bytes, (Size) 512 * 1024)) == 0)
 		{
-			if (!evicted && sift_shm_evict(SIFT_SHM_NPOOL, Max(bytes, (Size) 512 * 1024)) > 0)
-			{
-				evicted = true;
-				pg_atomic_fetch_add_u64(&l->admit_spills, 1);
-				continue;
-			}
 			pg_atomic_fetch_add_u64(&l->admit_denials, 1);
 			return false;
 		}
-		if (pg_atomic_compare_exchange_u64(&l->backend_mem, &bm, bm + bytes))
-		{
-			local_admitted += (int64) bytes;
-			if (shm + bm + bytes >= (limit / 100) * ADMIT_SOFT_PCT)
-			{
-				pg_atomic_fetch_add_u64(&l->admit_spills, 1);
-				(void) sift_shm_evict(SIFT_SHM_NPOOL, Max(bytes, (Size) 256 * 1024));
-			}
-			return true;
-		}
+		pg_atomic_fetch_add_u64(&l->admit_spills, 1);
 	}
+	local_admitted += (int64) bytes;
+	if (after >= (limit / 100) * ADMIT_SOFT_PCT)
+	{
+		pg_atomic_fetch_add_u64(&l->admit_spills, 1);
+		(void) sift_shm_evict(SIFT_SHM_NPOOL, Max(bytes, (Size) 256 * 1024));
+	}
+	return true;
 }
 
 #ifdef SIFT_TESTING
@@ -587,7 +583,7 @@ sift_shm_mem_release(Size bytes)
 		Size		give = Min(bytes, (Size) local_admitted);
 
 		local_admitted -= (int64) give;
-		atomic_sub_sat(&l->backend_mem, give);
+		atomic_sub_sat(&l->committed, give);
 	}
 }
 
@@ -599,21 +595,23 @@ sift_shm_backend_cache_note(int64 delta)
 	if (delta == 0 || sift_max_server_memory_usage == 0)
 		return;
 	l = ledger_get();
-	if (l == NULL)
-		return;
-	ensure_exit_hooks();
 	if (delta > 0)
 	{
+		uint64		after;
+
+		ensure_exit_hooks();
+		if (l == NULL || !take_bytes(&l->committed, delta, sift_shm_server_memory_limit(), &after))
+			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+							errmsg("backend cache exceeds sift.max_server_memory_usage (%d kB)", sift_max_server_memory_usage)));
 		local_backend_cache += delta;
-		pg_atomic_fetch_add_u64(&l->backend_mem, (uint64) delta);
 	}
-	else
+	else if (l != NULL)
 	{
 		Size		sub = Min((Size) (-delta), (Size) Max(local_backend_cache, (int64) 0));
 
 		local_backend_cache -= (int64) sub;
 		if (sub > 0)
-			atomic_sub_sat(&l->backend_mem, sub);
+			atomic_sub_sat(&l->committed, sub);
 	}
 }
 

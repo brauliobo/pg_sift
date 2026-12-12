@@ -32,6 +32,7 @@
 #include "storage/shm_mq.h"
 #include "storage/shm_toc.h"
 #include "storage/sharedfileset.h"
+#include "storage/spin.h"
 
 #define SIFT_MIN_RADIX_PARTS	4
 #define SIFT_MAX_RADIX_PARTS	256
@@ -57,6 +58,7 @@
 typedef struct SiftRadixPart
 {
 	pg_atomic_uint64 head;
+	slock_t		rollover;
 	pg_atomic_uint64 est_rows;	/* the records pushed, added once by each participant when its scan is done: an upper bound of the groups */
 	pg_atomic_uint32 spilled;	/* a participant wrote a block of this partition to its file */
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRadixPart;
@@ -90,6 +92,7 @@ typedef struct SiftParCoord
 	uint32		local_cap;
 	uint32		rescan_gen;		/* the generation of the spill files: a rescan of the node never meets the files of the scan before it */
 	uint32		n_participants;
+	uint32		stage_cap;
 	Size		mq_size;		/* the bytes of the queue of a worker */
 	Size		chunk_pool_off;
 	Size		mq_off;
