@@ -82,7 +82,7 @@ src/agg/plan/cte_read_body.c	10
 src/agg/plan/cte_read_eval.c	8
 src/agg/plan/cte_read_left.c	8
 src/agg/plan/cte_read_props.c	8
-src/agg/plan/cte_read_series.c	58
+src/agg/plan/cte_read_series.c	16
 src/agg/plan/flat_rewrite.c	27
 src/agg/plan/lateral_inline.c	16
 src/agg/plan/lateral_union.c	68

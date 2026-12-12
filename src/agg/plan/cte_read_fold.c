@@ -48,12 +48,24 @@ has_user_func_walker(Node *n, void *cx)
 		(IsA(n, Query) ? cx != NULL : expression_tree_walker(n, has_user_func_walker, cx));
 }
 
+bool
+sift_cte_run_caught(SiftSubxactFn fn, void *arg)
+{
+	ErrorData  *e;
+
+	if (IsParallelWorker() || !IsTransactionState())
+		return false;
+	e = sift_run_in_subxact(fn, arg, NULL, NULL, 0);
+	if (e != NULL)
+		FreeErrorData(e);
+	return e == NULL;
+}
+
 /* Fold in a subtransaction, as even a branch the outer planner can drop may raise here. */
 static bool
 fold_consts(Node *n, Node **out, FoldMode mode, int depth)
 {
 	FoldConstsCtx ctx = {.n = n,.out = n};
-	ErrorData  *e;
 
 	*out = n;
 	if (n == NULL)
@@ -63,11 +75,8 @@ fold_consts(Node *n, Node **out, FoldMode mode, int depth)
 		return false;
 	if (has_user_func_walker(n, mode == FOLD_SPINE ? &mode : NULL))
 		return mode == FOLD_BEST_EFFORT;
-	if (IsParallelWorker() || !IsTransactionState())
+	if (!sift_cte_run_caught(fold_consts_cb, &ctx))
 		return false;
-	e = sift_run_in_subxact(fold_consts_cb, &ctx, NULL, NULL, 0);
-	if (e != NULL)
-		return (FreeErrorData(e), false);
 	*out = ctx.out;
 	return true;
 }

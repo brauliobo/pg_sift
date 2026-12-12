@@ -8,6 +8,8 @@
 
 #include "nodes/parsenodes.h"
 
+#include "core/subxact.h"
+
 #define RT_WHOLE			1
 #define RT_UNCOND			2
 #define RT_UNCOND_W			4
@@ -61,6 +63,8 @@ typedef struct CteBodyRaises
 	bool		exact_where;
 } CteBodyRaises;
 
+/* fn(arg) in a subtransaction, its error dropped: false when it raised, or when no subtransaction can run here (a parallel worker, no transaction) */
+extern bool sift_cte_run_caught(SiftSubxactFn fn, void *arg);
 extern bool sift_cte_check_body(Query *top, const Query *owner, const CommonTableExpr *cte, const List *ancestors,
 							   const List *parents_top_first, const List *safe_queries, bool force_where_raises, CteBodyRaises *out);
 extern bool sift_cte_fold_consts(Node *n, Node **out);

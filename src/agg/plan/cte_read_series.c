@@ -3,8 +3,6 @@
  */
 #include "postgres.h"
 
-#include "access/parallel.h"
-#include "access/xact.h"
 #include "catalog/pg_proc_d.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
@@ -28,7 +26,6 @@
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "core/sift.h"
-#include "core/subxact.h"
 
 typedef struct SrfScan
 {
@@ -152,16 +149,9 @@ sift_cte_ts_pl_interval_safe(Oid ts_type, Datum ts, Datum iv, Datum *out)
 	SeriesPlCtx sctx = {ts_type == TIMESTAMPOID ? F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL
 												: F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL,
 						ts, ts, iv, true, 0};
-	ErrorData  *e;
 
-	if (IsParallelWorker() || !IsTransactionState())
+	if (!sift_cte_run_caught(series_pl_cb, &sctx))
 		return false;
-	e = sift_run_in_subxact(series_pl_cb, &sctx, NULL, NULL, 0);
-	if (e != NULL)
-	{
-		FreeErrorData(e);
-		return false;
-	}
 	*out = sctx.nxt;
 	return true;
 }
@@ -250,16 +240,9 @@ sift_cte_fold_values_expr(Node *n, Node **out)
 	if (folded != NULL && !IsA(folded, Const) && !tz_calendar_only_walker(folded, NULL))
 	{
 		EvalExprCtx ctx = {.n = folded, .out = folded};
-		ErrorData  *e;
 
-		if (IsParallelWorker() || !IsTransactionState())
+		if (!sift_cte_run_caught(eval_expr_cb, &ctx))
 			return false;
-		e = sift_run_in_subxact(eval_expr_cb, &ctx, NULL, NULL, 0);
-		if (e != NULL)
-		{
-			FreeErrorData(e);
-			return false;
-		}
 		folded = ctx.out;
 	}
 	*out = folded;
@@ -368,16 +351,9 @@ eval_series_row(Oid funcid, List *args, bool *nonempty, bool *raises,
 					const Datum step_d = c2 != NULL ? c2->constvalue : DirectFunctionCall1(int8_numeric, Int64GetDatum(1));
 					NumAddCtx	nctx = {.start = c0->constvalue, .stop = c1->constvalue, .step = step_d,
 										.compute_nxt = multi_out != NULL || second_out != NULL};
-					ErrorData  *e;
 
-					if (IsParallelWorker() || !IsTransactionState())
+					if (!sift_cte_run_caught(num_add_cb, &nctx))
 						return false;
-					e = sift_run_in_subxact(num_add_cb, &nctx, NULL, NULL, 0);
-					if (e != NULL)
-					{
-						FreeErrorData(e);
-						return false;
-					}
 					if (first_out != NULL)
 						*first_out = (Const *) c0;
 					if (nctx.compute_nxt)
@@ -420,16 +396,9 @@ eval_series_row(Oid funcid, List *args, bool *nonempty, bool *raises,
 				{
 					SeriesPlCtx sctx = {funcid, c0->constvalue, c1->constvalue, c2->constvalue,
 										multi_out != NULL || second_out != NULL, 0};
-					ErrorData  *e;
 
-					if (IsParallelWorker() || !IsTransactionState())
+					if (!sift_cte_run_caught(series_pl_cb, &sctx))
 						return false;
-					e = sift_run_in_subxact(series_pl_cb, &sctx, NULL, NULL, 0);
-					if (e != NULL)
-					{
-						FreeErrorData(e);
-						return false;
-					}
 					if (first_out != NULL)
 						*first_out = (Const *) c0;
 					if (sctx.compute_nxt)
