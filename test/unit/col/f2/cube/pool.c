@@ -11,7 +11,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#define RAW_LEN		(3 * SIFT_SCOPE_SPILL_BLK + 100)
+#define RAW_LEN		(3 * SIFT_SCOPE_POOL_BLK + 100)
 
 static char raw[RAW_LEN];
 static char got[RAW_LEN];
@@ -83,10 +83,10 @@ main(void)
 	SIFT_CHECKF(pool.spill.file != NULL && pool.spill.nblks == 3 && (pool.spill.blk_lz4[1] & 1), "the pool spilled %u blocks", pool.spill.nblks);
 	SIFT_CHECKF(pgshim_try(read_all, NULL) && memcmp(raw, got, RAW_LEN) == 0, "the pool reads back what was appended");
 	SIFT_CHECKF(read_with_span((uint64) 1 << 30), "a block spanning 1 GiB is an error naming the block");
-	SIFT_CHECKF(read_with_span(SIFT_SCOPE_SPILL_BLK), "a compressed block as long as its raw bytes is an error naming the block");
+	SIFT_CHECKF(read_with_span(SIFT_SCOPE_POOL_BLK), "a compressed block as long as its raw bytes is an error naming the block");
 	SIFT_CHECKF(read_with_span(0), "a compressed block of no bytes is an error naming the block");
 	pool.spill.blk_lz4[1] = 0;
-	SIFT_CHECKF(read_with_span(SIFT_SCOPE_SPILL_BLK - 1), "a raw block shorter than a block is an error naming the block");
+	SIFT_CHECKF(read_with_span(SIFT_SCOPE_POOL_BLK - 1), "a raw block shorter than a block is an error naming the block");
 	sift_scpool_close(&pool);
 	borrowed_ranges();
 	return sift_check_summary();

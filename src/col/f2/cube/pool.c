@@ -10,7 +10,7 @@
 void
 sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit)
 {
-	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS_DEFAULT, SIFT_SCOPE_SPILL_LZ4_LEVEL);
+	sift_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS, SIFT_SCOPE_SPILL_LZ4_LEVEL);
 }
 
 void

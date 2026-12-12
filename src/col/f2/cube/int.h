@@ -367,6 +367,9 @@ typedef struct SiftScopePool
 	SiftScopeSpill spill;
 } SiftScopePool;
 
+/* A pool is read at random, a record at a time: each read decompresses a block */
+#define SIFT_SCOPE_POOL_BLK	(8 * 1024)
+
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
 /* A pool whose spill has blocks of blk bytes, nslots of them kept decompressed, written at lz4_level (sift_scope_spill_init_blk; sift_scpool_init takes the defaults) */
 extern void sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots, int lz4_level);
