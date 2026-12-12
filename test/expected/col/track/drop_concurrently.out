@@ -249,6 +249,50 @@ SELECT triggers, complete FROM sift.col_tracking('t_c');
  t        | t
 (1 row)
 
+-- A savepoint can undo just one of the drops, including a transient index created inside it.
+CREATE TABLE keep_heap (id int);
+INSERT INTO keep_heap VALUES (1), (1), (2);
+CREATE INDEX keep_idx ON keep_heap USING sift_col (id) WITH (track_changes = 'ctid');
+CREATE INDEX t_extra ON t USING sift_col (id, g, v);
+\pset format unaligned
+SELECT * FROM sift._test_col_drop_stats(true) \gset before_
+BEGIN;
+DROP INDEX t_extra;
+SAVEPOINT other;
+DROP INDEX keep_idx;
+CREATE INDEX transient_idx ON keep_heap USING sift_col (id);
+DROP INDEX transient_idx;
+ROLLBACK TO other;
+PREPARE TRANSACTION 'track_partial';
+SELECT events, owners, unique_heaps, cleanups, outstanding FROM sift._test_col_drop_stats();
+events|owners|unique_heaps|cleanups|outstanding
+3|3|1|1|0
+(1 row)
+SELECT count(*) AS restored_locks FROM pg_locks WHERE pid IS NULL AND relation = 'keep_heap'::regclass;
+restored_locks
+0
+(1 row)
+COMMIT PREPARED 'track_partial';
+SET sift.agg_force = on;
+WITH restored AS (SELECT id, count(*) FROM keep_heap GROUP BY id),
+     native AS (SELECT id, count(*) FROM (VALUES (1), (1), (2)) v(id) GROUP BY id)
+SELECT count(*) AS differences FROM (
+	(TABLE restored EXCEPT ALL TABLE native) UNION ALL (TABLE native EXCEPT ALL TABLE restored)
+) d;
+differences
+0
+(1 row)
+RESET sift.agg_force;
+SELECT * FROM state();
+idxs|of_index|on_table|orphans
+t_c|2|2|0
+(1 row)
+SELECT triggers, complete FROM sift.col_tracking('keep_idx');
+triggers|complete
+t|t
+(1 row)
+\pset format aligned
+DROP TABLE keep_heap;
 -- REINDEX CONCURRENTLY keeps the two triggers, which then belong to the index that stays
 REINDEX INDEX CONCURRENTLY t_c;
 SELECT * FROM state();
@@ -312,7 +356,14 @@ SELECT * FROM state();
  t_c,t_other |        4 |        4 |       0
 (1 row)
 
+\pset format unaligned
+SELECT * FROM sift._test_col_drop_stats(true) \gset before_
 DROP INDEX CONCURRENTLY t_other;
+SELECT events, owners, deferred, unique_heaps, cleanups, outstanding FROM sift._test_col_drop_stats();
+events|owners|deferred|unique_heaps|cleanups|outstanding
+1|1|1|1|1|0
+(1 row)
+\pset format aligned
 SELECT * FROM state();
  idxs | of_index | on_table | orphans 
 ------+----------+----------+---------

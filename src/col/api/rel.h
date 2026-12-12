@@ -71,7 +71,7 @@ extern void sift_col_prepare_connect(Node *parse);
 extern const char *sift_col_track_deaf(Relation heap);
 extern bool sift_col_track_awaits_update(void);
 extern void sift_col_track_init(void);
-extern void sift_col_track_dropping(Oid relid);
+extern void sift_col_track_dropping(Oid indexoid, Oid heapoid, bool concurrent);
 extern Oid sift_col_track_function(bool missing_ok);
 typedef struct SiftColTrackEntry
 {

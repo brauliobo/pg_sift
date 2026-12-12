@@ -8,6 +8,8 @@
  */
 #include "postgres.h"
 
+#include "funcapi.h"
+
 #include "access/genam.h"
 #include "access/htup_details.h"
 #include "access/skey.h"
@@ -40,6 +42,7 @@
 #include "utils/timestamp.h"
 
 #include "col/f1/am.h"
+#include "col/keystore/keystore.h"
 #include "core/inspect.h"
 #include "core/depend.h"
 #include "core/dispatch.h"
@@ -152,42 +155,52 @@ orphan_triggers(Oid funcoid)
 	return orphans;
 }
 
-/*
- * The triggers of an index that is deleted go with it, in the transaction that deletes it: no index depends on them any more, and this transaction removes them before it commits
- * (DROP INDEX CONCURRENTLY, DROP INDEX, ALTER TABLE .. DROP COLUMN, DROP OWNED; a table or schema that goes takes them with it). The statement that deletes the index cannot do it:
- * DROP INDEX CONCURRENTLY must find no transaction id yet, and deletes what depends on the index first. The object access hook (sift_object_access) names each sift_col index
- * that is deleted, and the transaction asks the catalog about them just before it commits, once it has an xid (a transaction that deletes has). The library that a session loads
- * while it deletes its first index (the access method handler runs inside the drop) was not there for the hook of that index: the transactions of the statement that loaded it look for the orphans (DROP INDEX CONCURRENTLY deletes in the last of four).
- * No relcache callback does this: a backend has ten slots of them for all its libraries (scripts/check/relcache-slots.sh).
- */
-static Oid *gone;
-static int	ngone;
-static int	gone_cap;
-static TimestampTz loaded_stmt;	/* the statement that loaded the library, 0: none or ended */
+/* The first statement to load the library can already have passed the drop hook. */
+static TimestampTz loaded_stmt;
+/* PostgreSQL accepts one index per DROP INDEX CONCURRENTLY. Only that pair crosses internal commits. */
+static Oid	concurrent_index;
+static Oid	concurrent_heap;
 
 static void gone_xact(XactEvent event, void *arg);
 
 void
-sift_col_track_dropping(Oid relid)
+sift_col_track_dropping(Oid indexoid, Oid heapoid, bool concurrent)
 {
-	HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
-	bool		ours;
-
-	if (!HeapTupleIsValid(tp))
-		return;
-	ours = ((Form_pg_class) GETSTRUCT(tp))->relkind == RELKIND_INDEX && ((Form_pg_class) GETSTRUCT(tp))->relam == sift_col_am_oid();
-	ReleaseSysCache(tp);
-	if (!ours)
-		return;
-	sift_cwbuf_arena_forget(relid);
-	if (ngone == gone_cap)
+	sift_drop_stats.events++;
+	sift_cwbuf_arena_forget(indexoid);
+	if (!concurrent)
 	{
-		gone_cap = gone_cap ? gone_cap * 2 : 16;
-		gone = gone ? repalloc(gone, gone_cap * sizeof(Oid)) : MemoryContextAlloc(TopMemoryContext, gone_cap * sizeof(Oid));
+		sift_keystore_note_drop(heapoid);
+		return;
 	}
-	gone[ngone++] = relid;
+	concurrent_index = indexoid;
+	concurrent_heap = heapoid;
+	sift_drop_stats.deferred++;
 	sift_xact_keep_for_statement(gone_xact);
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_col_drop_stats);
+
+Datum
+sift_test_col_drop_stats(PG_FUNCTION_ARGS)
+{
+	const SiftDropStats *s = &sift_drop_stats;
+	TupleDesc	desc;
+	Datum		values[] = {
+		Int64GetDatum(s->events), Int64GetDatum(s->owners), Int64GetDatum(s->deferred),
+		Int64GetDatum(s->unique_heaps), Int64GetDatum(s->cleanups), Int64GetDatum(s->runs),
+		Int64GetDatum(s->temp_read), Int64GetDatum(s->temp_written),
+		Int64GetDatum(s->queued + OidIsValid(concurrent_index)), Int64GetDatum(s->peak_bytes)
+	};
+	bool		nulls[lengthof(values)] = {false};
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	if (PG_GETARG_BOOL(0))
+		sift_drop_stats = (SiftDropStats) {.queued = s->queued};
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, values, nulls)));
+}
+#endif
 
 /*
  * The libraries' background worker (sift_col_track_orphans_main) removes what the transaction could not: DROP TRIGGER takes the ACCESS EXCLUSIVE lock of the table, which waits for every
@@ -402,28 +415,26 @@ remove_orphans(Oid funcoid)
 static void
 gone_xact(XactEvent event, void *arg)
 {
-	bool		deleted = false;
+	bool		deleted;
+	bool		loading;
 	Oid			funcoid;
 
-	int			kept = 0;
-	bool		loading;
-
 	if (event == XACT_EVENT_ABORT)
-		ngone = 0;
+		concurrent_index = concurrent_heap = InvalidOid;
 	if (loaded_stmt != 0 && GetCurrentStatementStartTimestamp() != loaded_stmt)
 		loaded_stmt = 0;
-	loading = loaded_stmt != 0 && TransactionIdIsValid(GetTopTransactionIdIfAny());
-	if ((event != XACT_EVENT_PRE_COMMIT && event != XACT_EVENT_PRE_PREPARE) || (ngone == 0 && !loading))
+	if (!sift_xact_is_pre_end(event) || RecoveryInProgress())
 		return;
-	/* DROP INDEX CONCURRENTLY names its index in the first of its transactions and deletes it in the last: the ones still there wait for the next */
-	for (int i = 0; i < ngone; i++)
-		if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(gone[i])))
-			gone[kept++] = gone[i];
-		else
-			deleted = true;
-	ngone = kept;
+	if (OidIsValid(concurrent_index) && !SearchSysCacheExists1(RELOID, ObjectIdGetDatum(concurrent_index)))
+	{
+		sift_xact_touch();
+		sift_keystore_note_drop(concurrent_heap);
+		concurrent_index = concurrent_heap = InvalidOid;
+	}
+	deleted = sift_keystore_finish_drops();
+	loading = loaded_stmt != 0 && TransactionIdIsValid(GetTopTransactionIdIfAny());
 	/* no function, no trigger of ours (an extension that is not at the release that has it yet) */
-	if ((!deleted && !loading) || RecoveryInProgress() || !OidIsValid(funcoid = sift_col_track_function(true)))
+	if ((!deleted && !loading) || !OidIsValid(funcoid = sift_col_track_function(true)))
 		return;
 	/* the hook did not see the deletes of the statement that loaded the library: the triggers with no index tell */
 	if (!deleted && orphan_triggers(funcoid) == NIL)

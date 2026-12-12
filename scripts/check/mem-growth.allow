@@ -22,9 +22,7 @@ lifetime	col/am/rel.c	memset(MemoryContextAlloc(CacheMemoryContext, sz), 0x7f, s
 lifetime	col/am/ioss.c	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);	bounded: emptied at the end of the transaction (ioss_pending)
 lifetime	core/shm/dsmreg.c	cx = MemoryContextSwitchTo(TopMemoryContext);	bounded: one record per attached dynamic shared memory segment, with its settings
 lifetime	col/names.c	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);	bounded: one name per index the statement or the backend asked about, flushed by the relcache callback
-lifetime	col/f1/track/drop.c	gone = gone ? repalloc(gone, gone_cap * sizeof(Oid)) : MemoryContextAlloc(TopMemoryContext, gone_cap * sizeof(Oid));	open: an array of dropped index oids, doubling: one per index dropped in a transaction; the release at transaction end is not proved
 lifetime	col/types.c	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);	bounded: the type cache of the extension's own types, a fixed set
-lifetime	col/keystore/rel.c	gone = gone ? repalloc(gone, gone_cap * sizeof(Oid)) : MemoryContextAlloc(TopMemoryContext, gone_cap * sizeof(Oid));	open: an array of the tables of the indexes dropped in a transaction, doubling: one per index dropped in it; the release at transaction end (gone_xact) is not proved
 lifetime	col/f1/wbuf/pending.c	MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);	bounded: pending rows of the transaction, flushed at its end
 lifetime	core/reads.c	pending = pending ? repalloc(pending, cap * sizeof(Pending)) : MemoryContextAlloc(TopMemoryContext, cap * sizeof(Pending));	open: an array of write-buffer reads pending in the transaction, doubling; the release at transaction end is not proved
 lifetime	table/f1/load/load.c	MemoryContextSwitchTo(TopMemoryContext);	bounded: the context of one bulk load, deleted when the load ends

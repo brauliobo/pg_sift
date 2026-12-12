@@ -24,17 +24,18 @@
 #include "catalog/pg_am.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_depend.h"
-#include "catalog/pg_index.h"
 #include "catalog/pg_type.h"
 #include "commands/comment.h"
 #include "commands/defrem.h"
 #include "commands/matview.h"
 #include "commands/tablecmds.h"
+#include "commands/tablespace.h"
 #include "common/int.h"
 #include "miscadmin.h"
 #include "parser/analyze.h"
 #include "parser/parser.h"
 #include "rewrite/rewriteDefine.h"
+#include "storage/fd.h"
 #include "storage/lmgr.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
@@ -42,13 +43,18 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/resowner.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
+#include "utils/wait_event.h"
 
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
+#include "core/bounds.h"
 #include "core/catalog.h"
+#include "core/cmp.h"
+#include "core/limits.h"
 #include "core/depend.h"
 #include "core/dispatch.h"
 #include "core/inspect.h"
@@ -418,6 +424,225 @@ sift_keystore_drop_unused(Relation heap)
 	}
 }
 
+/* The high word groups heaps. The low word identifies drops undone by a savepoint, even for indexes created in it. */
+typedef struct DropSet
+{
+	uint64		keys[SIFT_DROP_PAGE_EVENTS];
+	int			n;
+	int			width;
+	File		file;
+	uint64		written;
+} DropSet;
+
+static DropSet *drops;
+static SubTransactionId first_drop;
+SiftDropStats sift_drop_stats;
+
+static File
+drop_file(void)
+{
+	ResourceOwner saved = CurrentResourceOwner;
+	File		file;
+
+	PrepareTempTablespaces();
+	CurrentResourceOwner = TopTransactionResourceOwner;
+	file = OpenTemporaryFile(false);
+	CurrentResourceOwner = saved;
+	return file;
+}
+
+static void
+write_page(DropSet *set)
+{
+	Size		bytes = set->n * sizeof(uint64);
+
+	if (FileWrite(set->file, set->keys, bytes, set->written * sizeof(uint64), WAIT_EVENT_BUFFILE_WRITE) != (ssize_t) bytes)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not write index drop events: %m")));
+	sift_drop_stats.temp_written += bytes;
+	set->written += set->n;
+	set->n = 0;
+}
+
+static void
+spill_page(DropSet *set)
+{
+	if (set->file < 0)
+		set->file = drop_file();
+	sift_sort_u64(set->keys, set->n);
+	write_page(set);
+	sift_drop_stats.runs++;
+}
+
+static void
+add_drop(DropSet *set, Oid heap, TransactionId xid)
+{
+	if (set->n == set->width)
+		spill_page(set);
+	set->keys[set->n++] = ((uint64) heap << 32) | xid;
+}
+
+static int
+read_page(File file, uint64 *keys, uint64 start, uint64 end, int width)
+{
+	int			n = Min(end - start, (uint64) width);
+	Size		bytes = n * sizeof(uint64);
+
+	if (FileRead(file, keys, bytes, start * sizeof(uint64), WAIT_EVENT_BUFFILE_READ) != (ssize_t) bytes)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not read index drop events: %m")));
+	sift_drop_stats.temp_read += bytes;
+	return n;
+}
+
+typedef struct DropRun
+{
+	uint64	   *keys;
+	uint64		pos;
+	uint64		end;
+	int			at;
+	int			n;
+} DropRun;
+
+static bool
+run_ready(DropRun *run, File src, int width)
+{
+	if (run->pos == run->end)
+		return false;
+	if (run->at == run->n)
+	{
+		run->at = 0;
+		run->n = read_page(src, run->keys, run->pos, run->end, width);
+	}
+	return true;
+}
+
+static void
+merge_pair(DropSet *set, File src, uint64 start, uint64 mid, uint64 end)
+{
+	int			width = Max(1, set->width / 3);
+	DropRun		left = {.keys = set->keys + width, .pos = start, .end = mid};
+	DropRun		right = {.keys = set->keys + 2 * width, .pos = mid, .end = end};
+
+	while (left.pos < mid || right.pos < end)
+	{
+		bool		have_left = run_ready(&left, src, width);
+		bool		have_right = run_ready(&right, src, width);
+		DropRun    *next = !have_right || (have_left && left.keys[left.at] <= right.keys[right.at]) ? &left : &right;
+
+		if (set->n == width)
+		{
+			CHECK_FOR_INTERRUPTS();
+			write_page(set);
+		}
+		set->keys[set->n++] = next->keys[next->at++];
+		next->pos++;
+	}
+}
+
+/* Fixed-width runs need no directory. Split the resident page between both readers and the output. */
+static void
+merge_drops(DropSet *set)
+{
+	uint64		count = set->written;
+
+	for (uint64 run = set->width; run < count; run *= 2)
+	{
+		File		src = set->file;
+
+		set->file = drop_file();
+		set->written = 0;
+		for (uint64 base = 0; base < count; base += 2 * run)
+			merge_pair(set, src, base, Min(base + run, count), Min(base + 2 * run, count));
+		if (set->n)
+			write_page(set);
+		FileClose(src);
+	}
+}
+
+static bool
+clean_heaps(DropSet *set)
+{
+	Oid			last = InvalidOid;
+	uint64		count = set->written + set->n;
+
+	if (set->file < 0)
+		sift_sort_u64(set->keys, set->n);
+	else
+	{
+		spill_page(set);
+		merge_drops(set);
+	}
+	for (uint64 pos = 0; pos < count; pos += set->width)
+	{
+		if (set->file >= 0)
+			set->n = read_page(set->file, set->keys, pos, count, set->width);
+		for (int i = 0; i < set->n; i++)
+		{
+			uint64		key = set->keys[i];
+			Oid			heapoid = key >> 32;
+			TransactionId xid = (TransactionId) key;
+			Relation	heap;
+
+			if (heapoid == last || (TransactionIdIsValid(xid) && !TransactionIdIsCurrentTransactionId(xid)))
+				continue;
+			last = heapoid;
+			sift_drop_stats.unique_heaps++;
+			heap = try_table_open(heapoid, AccessShareLock);
+			if (heap != NULL)
+			{
+				sift_keystore_drop_unused(heap);
+				sift_drop_stats.cleanups++;
+				table_close(heap, NoLock);
+			}
+		}
+	}
+	if (set->file >= 0)
+		FileClose(set->file);
+	pfree(set);
+	return OidIsValid(last);
+}
+
+static DropSet *
+new_drops(MemoryContext context)
+{
+	SiftPhaseInputs in = sift_phase_inputs();
+	DropSet    *set = MemoryContextAllocZero(context, sizeof(DropSet));
+
+	sift_drop_stats.peak_bytes = Max(sift_drop_stats.peak_bytes, GetMemoryChunkSpace(set));
+	set->width = sift_resource_bound(sift_resource_id(col_index_drop_cleanup, page_events, count), &in).value;
+	set->file = -1;
+	return set;
+}
+
+void
+sift_keystore_note_drop(Oid heapoid)
+{
+	if (drops == NULL)
+	{
+		drops = new_drops(TopTransactionContext);
+		first_drop = GetCurrentSubTransactionId();
+	}
+	add_drop(drops, heapoid, IsSubTransaction() ? GetCurrentTransactionId() : InvalidTransactionId);
+	sift_drop_stats.queued++;
+}
+
+bool
+sift_keystore_finish_drops(void)
+{
+	bool		deleted;
+
+	if (drops == NULL)
+		return false;
+	PushActiveSnapshot(GetTransactionSnapshot());
+	/* Removing an unused journal can itself report a column index drop. Finish collecting before sorting. */
+	sift_scope_journal_drop_unused();
+	deleted = clean_heaps(drops);
+	drops = NULL;
+	sift_drop_stats.queued = 0;
+	PopActiveSnapshot();
+	CommandCounterIncrement();
+	return deleted;
+}
+
 PG_FUNCTION_INFO_V1(sift_col_value_store_drop_unused);
 
 /*
@@ -433,7 +658,7 @@ sift_col_value_store_drop_unused(PG_FUNCTION_ARGS)
 	ScanKeyData key[2];
 	SysScanDesc scan;
 	HeapTuple	tup;
-	List	   *heaps = NIL;
+	DropSet    *heaps = NULL;
 
 	sift_require_writable("sift._col_value_store_drop_unused()");
 	sift_scope_journal_drop_unused();
@@ -449,62 +674,43 @@ sift_col_value_store_drop_unused(PG_FUNCTION_ARGS)
 		Oid			heap = d->classid == RelationRelationId ? store_table(d->objid) : InvalidOid;
 
 		if (OidIsValid(heap))
-			heaps = list_append_unique_oid(heaps, heap);
+		{
+			if (heaps == NULL)
+				heaps = new_drops(CurrentMemoryContext);
+			add_drop(heaps, heap, InvalidTransactionId);
+		}
 	}
 	systable_endscan(scan);
 	table_close(drel, AccessShareLock);
-	foreach_oid(heapoid, heaps)
-	{
-		Relation	heap = try_table_open(heapoid, AccessShareLock);
-
-		if (heap != NULL)
-		{
-			sift_keystore_drop_unused(heap);
-			table_close(heap, NoLock);
-		}
-	}
+	if (heaps != NULL)
+		clean_heaps(heaps);
 	PG_RETURN_VOID();
 }
 
-/* The tables an index that was dropped in this transaction was on, to look at their stores before the commit or the prepare (gone_xact) */
-static Oid *gone;
-static int	ngone,
-			gone_cap;
-
-/* An index of ours is being dropped: its table is looked at for stores that no index uses before the transaction commits */
-void
-sift_keystore_note_drop(Oid relid)
+static void
+drop_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
 {
-	HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum(relid));
-	bool		ours;
-
-	if (!HeapTupleIsValid(tp))
+	if (drops == NULL || sub != first_drop)
 		return;
-	ours = ((Form_pg_class) GETSTRUCT(tp))->relkind == RELKIND_INDEX && ((Form_pg_class) GETSTRUCT(tp))->relam == sift_col_am_oid();
-	ReleaseSysCache(tp);
-	if (!ours)
-		return;
-	tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(relid));
-	if (HeapTupleIsValid(tp))
+	if (event == SUBXACT_EVENT_COMMIT_SUB)
+		first_drop = parent;
+	else if (event == SUBXACT_EVENT_ABORT_SUB)
 	{
-		if (ngone == gone_cap)
-		{
-			gone_cap = gone_cap ? gone_cap * 2 : 16;
-			gone = gone ? repalloc(gone, gone_cap * sizeof(Oid)) : MemoryContextAlloc(TopMemoryContext, gone_cap * sizeof(Oid));
-		}
-		gone[ngone++] = ((Form_pg_index) GETSTRUCT(tp))->indrelid;
-		ReleaseSysCache(tp);
+		if (drops->file >= 0)
+			FileClose(drops->file);
+		pfree(drops);
+		drops = NULL;
+		sift_drop_stats.queued = 0;
 	}
 }
 
 static void
-gone_xact(XactEvent event, void *arg)
+layout_xact(XactEvent event, void *arg)
 {
-	List	   *heaps = NIL;
-
 	if (sift_xact_is_end(event))
 	{
-		ngone = 0;
+		drops = NULL;
+		sift_drop_stats.queued = 0;
 		pending_layout = NIL;
 	}
 	if (!sift_xact_is_pre_end(event) || RecoveryInProgress())
@@ -512,31 +718,13 @@ gone_xact(XactEvent event, void *arg)
 	foreach_oid(store, pending_layout)
 		if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(store)))
 			init_store(store);
-	if (ngone == 0)
-		return;
-	for (int i = 0; i < ngone; i++)
-		if (SearchSysCacheExists1(RELOID, ObjectIdGetDatum(gone[i])))
-			heaps = list_append_unique_oid(heaps, gone[i]);
-	ngone = 0;
-	PushActiveSnapshot(GetTransactionSnapshot());	/* the commit of a VACUUM has none, and the catalog deletes want one */
-	sift_scope_journal_drop_unused();
-	foreach_oid(heapoid, heaps)
-	{
-		Relation	heap = try_table_open(heapoid, AccessShareLock);
-
-		if (heap == NULL)
-			continue;
-		sift_keystore_drop_unused(heap);
-		table_close(heap, NoLock);
-	}
-	PopActiveSnapshot();
-	CommandCounterIncrement();
 }
 
 void
 sift_keystore_init(void)
 {
-	sift_xact_callback(gone_xact, NULL);
+	sift_xact_callback(layout_xact, NULL);
+	sift_subxact_callback(drop_subxact, NULL);
 }
 
 /* The owner of the stores of the table is the table's (ALTER TABLE ... OWNER TO), as an index's is */

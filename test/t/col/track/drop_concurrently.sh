@@ -7,7 +7,7 @@
 # triggers of the index that stays, a drop that times out waiting for a writer leaves a valid-looking tracked table (the index invalid, its triggers in place) that drops on the next try,
 # and no run leaves a trigger that no index depends on.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 13
+plan 16
 
 SECS=$(knob SIFT_DC_SECS 12 3)
 ROWS=$(knob SIFT_DC_ROWS 20000 4000)
@@ -37,6 +37,38 @@ failed() { sed -n 's/^number of failed transactions: \([0-9]*\).*/\1/p' "$D/pgbe
 # the triggers of one tracked index, as the build of h_x made them
 TRIG=$(ntrig)
 ((TRIG > 0)) || bail "h_x has no trigger"
+# At the trigger gate the final drop transaction owns the heap cleanup lock. A new writer must still be able to enter.
+sql n "CREATE INDEX h_gate ON h USING sift_col (id, g, v)" >/dev/null || bail "gate index setup failed"
+tap_tx_hold n gate "SELECT pg_advisory_lock(20983, 9)"
+sess_open n dropping
+sess_say dropping "SET application_name = 'tracked_drop'; SET sift.test_drop_gate = on; SELECT events FROM sift._test_col_drop_stats(true);"
+sess_say dropping "DROP INDEX CONCURRENTLY h_gate;"
+tap_tx_wait_blocked n || bail "drop did not reach the trigger gate"
+check "only the deleting transaction cleans the heap" test "$(sql n "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+	WHERE a.application_name = 'tracked_drop' AND l.locktype = 'object' AND l.classid = 'pg_class'::regclass
+	AND l.objid = 'h'::regclass AND l.granted AND l.mode = 'ExclusiveLock'")" = 1
+tap_tx_hold n writer "BEGIN; UPDATE h SET v = v + 1 WHERE id = 1"
+tap_tx_release gate
+sess_say dropping "SELECT events, owners, deferred, unique_heaps, cleanups, outstanding FROM sift._test_col_drop_stats();"
+sess_close dropping
+tap_tx_release writer
+check "the concurrent drop was deferred exactly once, with no event left" grep -qx '1|1|1|1|1|0' "$D/dropping.out"
+wait_for '[[ $(orphans) == 0 && $(ntrig) == $TRIG ]]' 120 || bail "orphan after deferred cleanup"
+
+# Cancel the wait for a conflicting writer and reuse the same backend.
+sql n "CREATE INDEX h_cancel ON h USING sift_col (id, g, v)" >/dev/null || bail "cancel index setup failed"
+tap_tx_hold n writer "BEGIN; LOCK TABLE h IN ROW EXCLUSIVE MODE"
+sess_open n cancelling
+sess_say cancelling "SET application_name = 'cancel_drop'; SELECT events FROM sift._test_col_drop_stats(true);"
+sess_say cancelling "DROP INDEX CONCURRENTLY h_cancel;"
+tap_tx_wait_blocked n 1 virtualxid || bail "drop did not wait for the writer"
+sql n "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name = 'cancel_drop'" >/dev/null
+sess_say cancelling "SELECT deferred, cleanups, outstanding FROM sift._test_col_drop_stats(true);"
+sess_close cancelling
+tap_tx_release writer
+check "cancelling an outstanding drop leaves no cleanup for the next transaction" grep -qx '1|0|0' "$D/cancelling.out"
+sql n "DROP INDEX CONCURRENTLY h_cancel" >/dev/null || bail "drop after cancellation failed"
+
 # 1. a concurrent copy and DROP INDEX CONCURRENTLY of it, in a loop, under 8 writers
 d0=$(deadlocks)
 pgbench_bg n 8 "$((SECS + 2))" -f "$D/w.sql"

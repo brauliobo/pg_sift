@@ -35,8 +35,24 @@ extern void sift_keystore_follow_owner(Oid heapoid);
 extern void sift_keystore_follow_names(Oid heapoid);
 
 /* The hooks of src/core/ops.c: the library loads (the transaction callback that drops a store with its last index), an index is being dropped */
+typedef struct SiftDropStats
+{
+	uint64		events;
+	uint64		owners;
+	uint64		deferred;
+	uint64		unique_heaps;
+	uint64		cleanups;
+	uint64		runs;
+	uint64		temp_read;
+	uint64		temp_written;
+	uint64		queued;
+	uint64		peak_bytes;
+} SiftDropStats;
+
+extern SiftDropStats sift_drop_stats;
 extern void sift_keystore_init(void);
-extern void sift_keystore_note_drop(Oid relid);
+extern void sift_keystore_note_drop(Oid heapoid);
+extern bool sift_keystore_finish_drops(void);
 
 extern void sift_keystore_finish_layout(Relation rel);
 

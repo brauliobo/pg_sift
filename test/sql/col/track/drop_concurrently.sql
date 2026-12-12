@@ -60,6 +60,36 @@ SELECT * FROM state();
 SELECT writes();
 SELECT triggers, complete FROM sift.col_tracking('t_c');
 
+-- A savepoint can undo just one of the drops, including a transient index created inside it.
+CREATE TABLE keep_heap (id int);
+INSERT INTO keep_heap VALUES (1), (1), (2);
+CREATE INDEX keep_idx ON keep_heap USING sift_col (id) WITH (track_changes = 'ctid');
+CREATE INDEX t_extra ON t USING sift_col (id, g, v);
+\pset format unaligned
+SELECT * FROM sift._test_col_drop_stats(true) \gset before_
+BEGIN;
+DROP INDEX t_extra;
+SAVEPOINT other;
+DROP INDEX keep_idx;
+CREATE INDEX transient_idx ON keep_heap USING sift_col (id);
+DROP INDEX transient_idx;
+ROLLBACK TO other;
+PREPARE TRANSACTION 'track_partial';
+SELECT events, owners, unique_heaps, cleanups, outstanding FROM sift._test_col_drop_stats();
+SELECT count(*) AS restored_locks FROM pg_locks WHERE pid IS NULL AND relation = 'keep_heap'::regclass;
+COMMIT PREPARED 'track_partial';
+SET sift.agg_force = on;
+WITH restored AS (SELECT id, count(*) FROM keep_heap GROUP BY id),
+     native AS (SELECT id, count(*) FROM (VALUES (1), (1), (2)) v(id) GROUP BY id)
+SELECT count(*) AS differences FROM (
+	(TABLE restored EXCEPT ALL TABLE native) UNION ALL (TABLE native EXCEPT ALL TABLE restored)
+) d;
+RESET sift.agg_force;
+SELECT * FROM state();
+SELECT triggers, complete FROM sift.col_tracking('keep_idx');
+\pset format aligned
+DROP TABLE keep_heap;
+
 -- REINDEX CONCURRENTLY keeps the two triggers, which then belong to the index that stays
 REINDEX INDEX CONCURRENTLY t_c;
 SELECT * FROM state();
@@ -80,7 +110,11 @@ SELECT triggers, complete, heap_free FROM sift.col_tracking('t_c');
 -- the other index of the table is not touched by dropping an index
 CREATE INDEX t_other ON t USING sift_col (id, g, v);
 SELECT * FROM state();
+\pset format unaligned
+SELECT * FROM sift._test_col_drop_stats(true) \gset before_
 DROP INDEX CONCURRENTLY t_other;
+SELECT events, owners, deferred, unique_heaps, cleanups, outstanding FROM sift._test_col_drop_stats();
+\pset format aligned
 SELECT * FROM state();
 SELECT writes();
 

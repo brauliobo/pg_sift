@@ -481,12 +481,15 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 	if (access == OAT_DROP)
 	{
 		if (col)
-			sift_col_track_dropping(objectId), sift_keystore_note_drop(objectId);
+		{
+			ObjectAccessDrop *drop = arg;
+			Oid			heapoid = IndexGetRelation(objectId, false);
+
+			sift_drop_stats.owners++;
+			sift_col_track_dropping(objectId, heapoid, (drop->dropflags & PERFORM_DELETION_CONCURRENTLY) != 0);
+		}
 		if (stored)
-			{
-				sift_xact_touch();
-				forget_queued_maintenance(objectId);
-			}
+			forget_queued_maintenance(objectId);
 		if (table && stored)
 			sift_tbl_dropping(objectId);
 		return;

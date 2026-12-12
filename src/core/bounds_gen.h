@@ -3,7 +3,7 @@
 #define SIFT_BOUNDS_GEN_H
 
 #define SIFT_BOUNDS_VERSION 1
-#define SIFT_BOUNDS_DIGEST "e32002d3377b5992672c2454801955694cce8edc09c8a9f38626e7784c918694"
+#define SIFT_BOUNDS_DIGEST "ed0a852d0e6387a31b690d6b9468b5ef753e5734cf1cacc853505b1416f56f10"
 
 #define SIFT_OPERATIONS(X) \
 	X(agg_group_hash_admit, "agg.group.hash.admit", SIFT_BUDGET_HASH_MEM, 1, "agg.group.hash", "admit", "get_hash_memory_limit", "read_agg_group_unique_int/grouped", "test/sql/agg/par/twolevel_spill_budget.sql", "agg/par/node.c@sift_agg_par_node_estimate", "agg/par/scan.c@sift_agg_par_worker_budget", "budget,shared,leader,active,consumers,participants", "parallel.grouped", "leader+workers", "admit scan merge release", "once per concurrent grant", "agg/par/scan.c@sift_agg_par_share,agg/par/group_fold.c@local_make") \
