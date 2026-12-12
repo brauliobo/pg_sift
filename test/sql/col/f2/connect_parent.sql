@@ -16,6 +16,23 @@ SELECT o AS track FROM pg_class c, unnest(c.reloptions) o WHERE c.relname = 'ite
 SELECT count(*) > 0 AS triggers FROM pg_trigger WHERE tgrelid = 'items'::regclass AND tgfoid = 'sift.col_track_old_rows'::regproc;
 SELECT stamp FROM sift.col_connection_state('items_col');
 
+CREATE TABLE products (id int PRIMARY KEY, price int);
+INSERT INTO products VALUES (1, 10), (2, 20);
+CREATE INDEX products_col ON products USING sift_col (price);
+CREATE INDEX events_products ON events USING sift_col (item_id) WITH (connect = 'item_id -> products(id)');
+REINDEX INDEX events_products;
+ALTER TABLE products RENAME COLUMN id TO product_id;
+DO $$
+BEGIN
+  ALTER TABLE products DROP CONSTRAINT products_pkey;
+  RAISE EXCEPTION 'connection lost its journal key';
+EXCEPTION WHEN dependent_objects_still_exist THEN NULL;
+END $$;
+COPY (SELECT sum(price) FROM products JOIN events ON product_id = item_id) TO STDOUT;
+ALTER INDEX events_products RESET (connect);
+ALTER TABLE products DROP CONSTRAINT products_pkey;
+DROP TABLE products;
+
 SET sift.test_create_format1 = on;
 CREATE TABLE orders (id int PRIMARY KEY, n int);
 INSERT INTO orders SELECT i, i FROM generate_series(1, 200) i;

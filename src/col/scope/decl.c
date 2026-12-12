@@ -27,6 +27,7 @@
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/optimizer.h"
+#include "storage/lmgr.h"
 #include "utils/rls.h"
 #include "utils/acl.h"
 #include "utils/ruleutils.h"
@@ -117,8 +118,7 @@ index_attr_map(Relation index)
 }
 
 /* cols(..): each name is a column of the index, once. The member key and the derived key are kept whether or not they are named, so naming them is not an error */
-static void
-check_cols(Relation index, const SiftScopeSpec *s)
+static void check_cols(Relation index, const SiftScopeSpec *s)
 {
 	HTAB	   *ht;
 	bool		seen_key = false;
@@ -155,8 +155,7 @@ check_cols(Relation index, const SiftScopeSpec *s)
  * rows are pairs (WHERE deleted_at IS NULL): PostgreSQL accepts only an immutable one. Unique, the rows that satisfy it are the pairs, one row each; not unique, a pair may be several rows (a
  * multiset: the pairs are the distinct (member, scope_key) of the rows) and the readers count it once.
  */
-static bool
-is_pair_btree(Relation idx, AttrNumber member, AttrNumber key)
+static bool is_pair_btree(Relation idx, AttrNumber member, AttrNumber key)
 {
 	const FormData_pg_index *i = idx->rd_index;
 
@@ -287,8 +286,7 @@ sift_scope_relation(Relation heap, Relation index, const SiftScopeSpec *s, Relat
  * builds needs what the join the index answers needs of its reader: SELECT on the columns of the pairs (the member, the scope key and what the predicate of the btree reads), and no
  * row-level security that hides rows from it (the segments would hold them). The readers are checked by the executor as for the join (the statement keeps the relation in its range table).
  */
-static void
-check_select(const SiftScopeSpec *s, Relation rel, AttrNumber att)
+static void check_select(const SiftScopeSpec *s, Relation rel, AttrNumber att)
 {
 	Oid			role = GetUserId();
 	const char *table = quote_qualified_identifier(get_namespace_name(RelationGetNamespace(rel)), RelationGetRelationName(rel));
@@ -302,8 +300,7 @@ check_select(const SiftScopeSpec *s, Relation rel, AttrNumber att)
 					errhint("GRANT SELECT (%s) ON %s TO %s.", quote_identifier(get_attname(RelationGetRelid(rel), att, false)), table, quote_identifier(GetUserNameFromId(role, false)))));
 }
 
-static void
-check_readable(const SiftScopeSpec *s, Relation rel, AttrNumber a, AttrNumber b)
+static void check_readable(const SiftScopeSpec *s, Relation rel, AttrNumber a, AttrNumber b)
 {
 	check_select(s, rel, a);
 	check_select(s, rel, b);
@@ -314,8 +311,7 @@ check_readable(const SiftScopeSpec *s, Relation rel, AttrNumber a, AttrNumber b)
 }
 
 /* ... and of the columns that the predicate of the btree that defines the pairs reads */
-static void
-check_predicate(const SiftScopeSpec *s, Relation rel, Oid btree)
+static void check_predicate(const SiftScopeSpec *s, Relation rel, Oid btree)
 {
 	Bitmapset  *atts = NULL;
 	int			x = -1;
@@ -387,8 +383,7 @@ static struct
 static SiftRing btree_memo_ring;
 static bool btree_memo_hooked;
 
-static void
-btree_memo_inval(Datum arg, int cacheid, uint32 hashvalue)
+static void btree_memo_inval(Datum arg, int cacheid, uint32 hashvalue)
 {
 	for (int i = 0; i < BTREE_MEMO_N; i++)
 		if (hashvalue == 0 || btree_memo[i].index_hash == hashvalue || btree_memo[i].btree_hash == hashvalue)
@@ -514,30 +509,50 @@ sift_scope_is_journal(Oid oid)
 	return ctid;
 }
 
-/*
- * The dependencies of the index on btrees and journal indexes (its scopes'): the ones that are not in keep are removed, the ones of keep that are not there are made. The parent
- * indexes of its connections are the business of sift_conn_resolve, which removes the edges to sift_col indexes it does not name: its removal is made visible first.
- */
-static void
-sync_edges(Oid index, List *keep)
+/* pg_restore must build the primary key before a child can resolve an automatically tracked parent. */
+static List *
+keep_parent_key(List *keep, Oid edge)
 {
-	List	   *stale = NIL,
-			   *present = NIL;
+	Relation	idx = index_open(edge, AccessShareLock);
+
+	if (!sift_col_row_key_on(idx))
+	{
+		Relation	parent = table_open(idx->rd_index->indrelid, AccessShareLock);
+		AttrNumber	key;
+		Oid			pk = sift_col_primary_key(parent, &key);
+
+		LockRelationOid(pk, AccessShareLock);
+		if (sift_col_primary_key(parent, &key) != pk)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("connect: parent primary key changed during binding")));
+		keep = list_append_unique_oid(keep, pk);
+		table_close(parent, NoLock);
+	}
+	index_close(idx, AccessShareLock);
+	return keep;
+}
+
+/* sift_conn_resolve has already reconciled the parent indexes. Sync their keys and the scope indexes together. */
+static void sync_edges(Relation rel, List *keep)
+{
+	Oid			index = RelationGetRelid(rel);
+	List	   *present = NIL;
 	ObjectAddress from;
 
 	CommandCounterIncrement();
 	foreach_oid(edge, dependent_indexes(index))
 	{
 		if (sift_col_is_index_oid(edge) && (!sift_scope_is_journal(edge) ||
-			(get_rel_relam(index) == sift_catalog()->scope_am && IndexGetRelation(edge, true) == IndexGetRelation(index, true))))
+			(rel->rd_rel->relam == sift_catalog()->scope_am && IndexGetRelation(edge, true) == rel->rd_index->indrelid)))
+		{
+			if (sift_col_is_index(rel))
+				keep = keep_parent_key(keep, edge);
 			continue;
-		if (list_member_oid(keep, edge))
-			present = lappend_oid(present, edge);
-		else
-			stale = lappend_oid(stale, edge);
+		}
+		present = lappend_oid(present, edge);
 	}
-	foreach_oid(old, stale)
-		sift_undepend(RelationRelationId, index, DEPENDENCY_NORMAL, RelationRelationId, old);
+	foreach_oid(old, present)
+		if (!list_member_oid(keep, old))
+			sift_undepend(RelationRelationId, index, DEPENDENCY_NORMAL, RelationRelationId, old);
 	ObjectAddressSet(from, RelationRelationId, index);
 	foreach_oid(btree, keep)
 		if (!list_member_oid(present, btree))
@@ -547,6 +562,8 @@ sync_edges(Oid index, List *keep)
 			ObjectAddressSet(to, RelationRelationId, btree);
 			sift_depend(&from, &to, DEPENDENCY_NORMAL);
 		}
+	list_free(present);
+	list_free(keep);
 	CommandCounterIncrement();
 }
 
@@ -673,8 +690,7 @@ require_journal(const SiftScopeSpec *s, Relation rel, int h, const AttrNumber *a
 	*needs = lappend(*needs, n);
 }
 
-static int
-need_cmp(const ListCell *a, const ListCell *b)
+static int need_cmp(const ListCell *a, const ListCell *b)
 {
 	return pg_cmp_u32(RelationGetRelid(((const JournalNeed *) lfirst(a))->rel), RelationGetRelid(((const JournalNeed *) lfirst(b))->rel));
 }
@@ -774,8 +790,7 @@ sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake m
 		make_journals(needs, make, &keep);
 	foreach_ptr(RelationData, r, opened)
 		table_close(r, NoLock);
-	sync_edges(RelationGetRelid(index), keep);
-	list_free(keep);
+	sync_edges(index, keep);
 	list_free_deep(keys);
 	list_free_deep(needs);
 	list_free(opened);
@@ -844,8 +859,7 @@ column_is_text(Relation index, const SiftScopeSpec *s, bool key)
 	return OidIsValid(rel) && sift_keymap_type(get_atttype(rel, get_attnum(rel, key ? s->rel.b : s->rel.a)));
 }
 
-static bool
-key_is_coded(Relation index, const SiftScopeSpec *s)
+static bool key_is_coded(Relation index, const SiftScopeSpec *s)
 {
 	return column_is_text(index, s, true);
 }
