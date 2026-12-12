@@ -110,7 +110,7 @@ src/agg/vexpr/kern.c	22
 src/agg/vexpr/test_parse.h	17
 src/agg/vexpr/vexpr.c	15
 src/agg/vk/mem.c	15
-src/agg/vk/run.c	34
+src/agg/vk/run.c	8
 src/agg/vk/tab.c	8
 src/agg/win/frame.c	27
 src/agg/win/func.c	8

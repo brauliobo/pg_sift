@@ -458,6 +458,28 @@ read_out(RunCtx *rc, uint64_t from, uint64_t bytes)
 	return copy_buffer(rc->vk, &rc->vk->out, &rc->vk->hout, &cp, 1, rc->cancelled);
 }
 
+/* grows *buf from prev to need bytes of the per-job host memory, or sets the error over (past the budget) or oom */
+static bool
+grow_job_host(SiftVk *vk, const SiftVkJob *job, void **buf, uint64_t prev, uint64_t need, const char *over, const char *oom)
+{
+	void	   *b;
+
+	if (!host_alloc_fits(vk, job, need, prev))
+	{
+		snprintf(vk->err, sizeof(vk->err), "%s", over);
+		return false;
+	}
+	b = realloc(*buf, need);
+	if (!b)
+	{
+		snprintf(vk->err, sizeof(vk->err), "%s", oom);
+		return false;
+	}
+	*buf = b;
+	account_job_host(vk, (int64_t) need - (int64_t) prev);
+	return true;
+}
+
 /* the first bytes of the result in the buffer of the device as host memory: hout when it holds them, else the chunks of hout gathered in a buffer of the host */
 static const void *
 read_result(RunCtx *rc, uint64_t bytes)
@@ -469,23 +491,10 @@ read_result(RunCtx *rc, uint64_t bytes)
 		return read_out(rc, 0, bytes) ? vk->hout.map : NULL;
 	if (vk->rbuf_cap < bytes)
 	{
-		const uint64_t prev = vk->rbuf != NULL ? vk->rbuf_cap : 0;
-		void	   *b;
-
-		if (!host_alloc_fits(vk, rc->job, bytes, prev))
-		{
-			snprintf(vk->err, sizeof(vk->err), "the device result exceeds the host memory budget");
+		if (!grow_job_host(vk, rc->job, &vk->rbuf, vk->rbuf != NULL ? vk->rbuf_cap : 0, bytes,
+						   "the device result exceeds the host memory budget", "no host memory for the device result"))
 			return NULL;
-		}
-		b = realloc(vk->rbuf, bytes);
-		if (!b)
-		{
-			snprintf(vk->err, sizeof(vk->err), "no host memory for the device result");
-			return NULL;
-		}
-		vk->rbuf = b;
 		vk->rbuf_cap = bytes;
-		account_job_host(vk, (int64_t) bytes - (int64_t) prev);
 	}
 	while (off < bytes)
 	{
@@ -744,23 +753,10 @@ stash_cands(SiftVk *vk, const SiftVkJob *job, uint32_t keep, const Cand *c, uint
 
 	if (vk->topn_cap < cap)
 	{
-		const uint64_t prev = vk->topn_buf != NULL ? vk->topn_cap * sizeof(Cand) : 0;
-		void	   *b;
-
-		if (!host_alloc_fits(vk, job, need, prev))
-		{
-			snprintf(vk->err, sizeof(vk->err), "the top-N candidates exceed the host memory budget");
+		if (!grow_job_host(vk, job, &vk->topn_buf, vk->topn_buf != NULL ? vk->topn_cap * sizeof(Cand) : 0, need,
+						   "the top-N candidates exceed the host memory budget", "no host memory for the top-N candidates"))
 			return NULL;
-		}
-		b = realloc(vk->topn_buf, need);
-		if (!b)
-		{
-			snprintf(vk->err, sizeof(vk->err), "no host memory for the top-N candidates");
-			return NULL;
-		}
-		vk->topn_buf = b;
 		vk->topn_cap = cap;
-		account_job_host(vk, (int64_t) need - (int64_t) prev);
 	}
 	memcpy((Cand *) vk->topn_buf + keep, c, (size_t) n * sizeof(Cand));
 	return vk->topn_buf;
