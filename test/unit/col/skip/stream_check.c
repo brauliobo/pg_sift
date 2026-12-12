@@ -31,13 +31,6 @@ ProcessInterrupts(void)
 {
 }
 
-void
-appendStringInfoSpaces(StringInfo s, int n)
-{
-	while (n-- > 0)
-		appendStringInfoChar(s, ' ');
-}
-
 const char *
 sift_index_ident(Relation index)
 {

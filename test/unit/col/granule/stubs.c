@@ -53,13 +53,6 @@ sift_crc32c(const void *data, Size len)
 	return crc;
 }
 
-void
-appendStringInfoSpaces(StringInfo s, int n)
-{
-	while (n-- > 0)
-		appendStringInfoChar(s, ' ');
-}
-
 void *
 palloc_aligned(Size size, Size alignto, int flags)
 {

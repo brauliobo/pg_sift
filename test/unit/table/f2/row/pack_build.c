@@ -26,13 +26,6 @@ ProcessInterrupts(void)
 	interrupts++;
 }
 
-void
-appendStringInfoSpaces(StringInfo s, int n)
-{
-	while (n-- > 0)
-		appendStringInfoChar(s, ' ');
-}
-
 bool
 sift_colz_available(int alg)
 {

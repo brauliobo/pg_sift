@@ -28,13 +28,6 @@ ProcessInterrupts(void)
 	interrupts++;
 }
 
-void
-appendStringInfoSpaces(StringInfo s, int n)
-{
-	while (n-- > 0)
-		appendStringInfoChar(s, ' ');
-}
-
 SiftColIn
 sift_colin_slice(const SiftColIn *c, int from)
 {

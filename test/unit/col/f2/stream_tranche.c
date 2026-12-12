@@ -103,13 +103,6 @@ pg_re_throw(void)
 	ereport(ERROR, (errmsg("pg_re_throw")));
 }
 
-void
-appendStringInfoSpaces(StringInfo str, int count)
-{
-	while (count-- > 0)
-		appendStringInfoChar(str, ' ');
-}
-
 typedef struct MockShmemEntry
 {
 	char		name[64];

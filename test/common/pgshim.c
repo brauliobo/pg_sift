@@ -147,6 +147,15 @@ appendStringInfoChar(StringInfo s, char c)
 }
 
 void
+appendStringInfoSpaces(StringInfo s, int n)
+{
+	enlargeStringInfo(s, n);
+	memset(s->data + s->len, ' ', n);
+	s->len += n;
+	s->data[s->len] = '\0';
+}
+
+void
 appendStringInfo(StringInfo s, const char *fmt,...)
 {
 	char		buf[256];

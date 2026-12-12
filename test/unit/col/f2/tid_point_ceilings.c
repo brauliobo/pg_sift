@@ -58,15 +58,6 @@ sift_index_ident(Relation index)
 	return "items_idx";
 }
 
-void
-appendStringInfoSpaces(StringInfo str, int count)
-{
-	enlargeStringInfo(str, count);
-	memset(str->data + str->len, ' ', count);
-	str->len += count;
-	str->data[str->len] = '\0';
-}
-
 static void
 probe_match_cb(void *arg, uint32 granule, uint16 row)
 {

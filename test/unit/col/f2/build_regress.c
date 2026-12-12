@@ -80,13 +80,6 @@ pg_re_throw(void)
 	ereport(ERROR, (errmsg("pg_re_throw")));
 }
 
-void
-appendStringInfoSpaces(StringInfo str, int count)
-{
-	while (count-- > 0)
-		appendStringInfoChar(str, ' ');
-}
-
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)
 {
