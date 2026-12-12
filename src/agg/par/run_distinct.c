@@ -141,14 +141,6 @@ distinct_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads,
 	sz->state_want = base + base / 4;
 }
 
-static void *
-batch_array(SiftArena *scratch, uint32 n, size_t size, SiftErr *err)
-{
-	void	   *a = sift_arena_alloc(scratch, n * size, 8);
-
-	return a != NULL ? a : (par_arena_full(scratch, err), NULL);
-}
-
 static bool
 fill_keys(const ParShape *sh, const ParLoad *ld, SiftArena *scratch, SiftParDistinctBatch *b, SiftErr *err)
 {
@@ -157,14 +149,14 @@ fill_keys(const ParShape *sh, const ParLoad *ld, SiftArena *scratch, SiftParDist
 
 	if (sh->dist_knulls)
 	{
-		knulls = batch_array(scratch, ld->nact, sizeof(uint64), err);
+		knulls = par_rows_array(scratch, ld->nact, sizeof(uint64), err);
 		if (knulls == NULL)
 			return false;
 		memset(knulls, 0, ld->nact * sizeof(uint64));
 	}
 	for (int i = 0; i < sh->nk; i++)
 	{
-		void	   *out = batch_array(scratch, ld->nact, sh->ktext[i] ? sizeof(SiftStrRef) : sizeof(uint64), err);
+		void	   *out = par_rows_array(scratch, ld->nact, sh->ktext[i] ? sizeof(SiftStrRef) : sizeof(uint64), err);
 
 		if (out == NULL)
 			return false;
@@ -204,19 +196,16 @@ fill_sums(const SiftAggSpec *sp, const ParShape *sh, const ParLoad *ld, SiftAren
 
 		if (a->kind == SAGG_COUNT)
 		{
-			const ColView *cv = &ld->cv[sh->sum_src[m].at];
-			uint64	   *cnt = batch_array(scratch, ld->nact, sizeof(uint64), err);
+			uint64	   *cnt = par_nonnull_flags(ld, &ld->cv[sh->sum_src[m].at], scratch, err);
 
 			if (cnt == NULL)
 				return false;
-			PAR_EACH_ROW(ld, r, k)
-				cnt[k] = cv->isnull[r] ? 0 : 1;
 			b->sum[m++] = cnt;
 		}
 		else if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 		{
-			uint64	   *sum = batch_array(scratch, ld->nact, sizeof(uint64), err);
-			uint64	   *cnt = batch_array(scratch, ld->nact, sizeof(uint64), err);
+			uint64	   *sum = par_rows_array(scratch, ld->nact, sizeof(uint64), err);
+			uint64	   *cnt = par_rows_array(scratch, ld->nact, sizeof(uint64), err);
 
 			if (sum == NULL || cnt == NULL)
 				return false;
@@ -233,7 +222,7 @@ fill_sums(const SiftAggSpec *sp, const ParShape *sh, const ParLoad *ld, SiftAren
 static bool
 fill_text_values(const ColView *cv, const ParLoad *ld, SiftArena *scratch, SiftParDistinctBatch *b, SiftErr *err)
 {
-	SiftStrRef *s = batch_array(scratch, ld->nact, sizeof(SiftStrRef), err);
+	SiftStrRef *s = par_rows_array(scratch, ld->nact, sizeof(SiftStrRef), err);
 
 	if (s == NULL)
 		return false;
@@ -246,8 +235,8 @@ fill_text_values(const ColView *cv, const ParLoad *ld, SiftArena *scratch, SiftP
 static bool
 fill_word_values(const ColView *cv, const ParLoad *ld, SiftArena *scratch, SiftParDistinctBatch *b, SiftErr *err)
 {
-	uint64	   *v = batch_array(scratch, ld->nact, sizeof(uint64), err);
-	uint8	   *null = batch_array(scratch, ld->nact, sizeof(uint8), err);
+	uint64	   *v = par_rows_array(scratch, ld->nact, sizeof(uint64), err);
+	uint8	   *null = par_rows_array(scratch, ld->nact, sizeof(uint8), err);
 
 	if (v == NULL || null == NULL)
 		return false;
@@ -267,7 +256,7 @@ fill_mm(const ParShape *sh, const ParLoad *ld, SiftArena *scratch, SiftParDistin
 	for (int m = 0; m < sh->ds.nmm; m++)
 	{
 		const ColView *cv = &ld->cv[sh->mm_at[m]];
-		SiftStrRef *s = batch_array(scratch, ld->nact, sizeof(SiftStrRef), err);
+		SiftStrRef *s = par_rows_array(scratch, ld->nact, sizeof(SiftStrRef), err);
 
 		if (s == NULL)
 			return false;

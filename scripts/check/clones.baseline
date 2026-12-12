@@ -62,8 +62,8 @@ src/agg/par/path.c	22
 src/agg/par/pinrun.c	10
 src/agg/par/qual.c	11
 src/agg/par/radix.c	8
-src/agg/par/run_distinct.c	16
-src/agg/par/run_group.c	21
+src/agg/par/run_distinct.c	8
+src/agg/par/run_group.c	8
 src/agg/par/star_run.c	12
 src/agg/par/tseries_run.c	12
 src/agg/par/winpart.c	18
@@ -362,7 +362,7 @@ src/col/f2/scope/unnamed.c	12
 src/col/f2/sink/ext.c	18
 src/col/f2/slab_view.c	8
 src/col/f2/store/jsonb_member.c	30
-src/col/f2/store/ops_ext.c	24
+src/col/f2/store/ops_ext.c	16
 src/col/f2/store/scan_filter.c	29
 src/col/f2/store/schema.c	16
 src/col/f2/store/store.c	8

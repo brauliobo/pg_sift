@@ -152,6 +152,25 @@ par_arena_full(SiftArena *a, SiftErr *err)
 	return false;
 }
 
+void *
+par_rows_array(SiftArena *scratch, uint32 n, size_t size, SiftErr *err)
+{
+	void	   *a = sift_arena_alloc(scratch, n * size, 8);
+
+	return a != NULL ? a : (par_arena_full(scratch, err), NULL);
+}
+
+uint64 *
+par_nonnull_flags(const ParLoad *ld, const ColView *cv, SiftArena *scratch, SiftErr *err)
+{
+	uint64	   *flag = par_rows_array(scratch, ld->nact, sizeof(uint64), err);
+
+	if (flag != NULL)
+		PAR_EACH_ROW(ld, r, i)
+			flag[i] = cv->isnull[r] ? 0 : 1;
+	return flag;
+}
+
 bool
 par_serial(SiftErr *err, const char *why)
 {

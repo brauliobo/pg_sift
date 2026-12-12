@@ -137,6 +137,10 @@ extern bool par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh, 
 extern bool par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *err);
 extern bool par_arena_full(SiftArena *a, SiftErr *err);
 extern bool par_serial(SiftErr *err, const char *why);
+/* An array of n elements of size bytes in scratch; NULL, with err filled, when the arena is full */
+extern void *par_rows_array(SiftArena *scratch, uint32 n, size_t size, SiftErr *err);
+/* 1 for each row of ld that passes and is not null in cv, else 0 (the COUNT(x) of the row); NULL when the arena is full */
+extern uint64 *par_nonnull_flags(const ParLoad *ld, const ColView *cv, SiftArena *scratch, SiftErr *err);
 
 static inline SiftStrRef
 par_str_at(const ParLoad *ld, const ColView *cv, uint32 r)
