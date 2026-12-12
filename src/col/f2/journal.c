@@ -480,20 +480,6 @@ hold(Oid index, uint32 kind, int64 key)
 	held.recs[held.n++] = (Held) {.index = index,.slot = xid % SIFT_KJ_SLOTS,.xid = xid,.subid = subid,.kind = kind,.key = key};
 }
 
-static bool
-key_word(Oid typid, Datum d, int64 *out)
-{
-	if (typid == INT2OID)
-		*out = DatumGetInt16(d);
-	else if (typid == INT4OID)
-		*out = DatumGetInt32(d);
-	else if (typid == INT8OID)
-		*out = DatumGetInt64(d);
-	else
-		return false;
-	return true;
-}
-
 /* The lineage of the journal, read once for each relcache entry of the index (a journal made invalidates it); 0: none */
 static uint64
 lineage_of(Relation index)
@@ -530,7 +516,7 @@ sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old)
 	Datum		key = heap_getattr(old, att, desc, &isnull);
 	int64		k = 1;
 
-	if (isnull || key_word(TupleDescAttr(desc, att - 1)->atttypid, key, &k))
+	if (isnull || sift_col_int_datum(TupleDescAttr(desc, att - 1)->atttypid, key, &k))
 		hold(index, isnull ? SIFT_KJ_ADD : SIFT_KJ_CHG, k);
 }
 

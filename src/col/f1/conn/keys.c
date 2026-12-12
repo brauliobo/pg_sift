@@ -35,30 +35,11 @@ struct SiftConnKeySet
 	bool	   *again;			/* sorted set: the key is held by two visible rows */
 };
 
-static bool
-key_of(Oid typid, Datum d, int64 *out)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			*out = DatumGetInt16(d);
-			return true;
-		case INT4OID:
-			*out = DatumGetInt32(d);
-			return true;
-		case INT8OID:
-			*out = DatumGetInt64(d);
-			return true;
-		default:
-			return false;
-	}
-}
-
 /* The key of a value: its integer, or its code when the column has a map (false for a value without one) */
 static bool
 value_key(Oid typid, Datum d, SiftKeyMap *km, int64 *k)
 {
-	return km != NULL ? sift_keymap_code(km, d, k) : key_of(typid, d, k);
+	return km != NULL ? sift_keymap_code(km, d, k) : sift_col_int_datum(typid, d, k);
 }
 
 /* The integer key of a column of the row (its code when km maps the column), false for a NULL */
@@ -86,7 +67,7 @@ sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w)
 		*w = (int64) sift_member_hash(typid, d);
 		return true;
 	}
-	return key_of(typid, d, w);
+	return sift_col_int_datum(typid, d, w);
 }
 
 /*

@@ -74,6 +74,25 @@ static const TypeTag tag_aliases[] = {
 	{INETOID, SIFT_COLT_VARLENA}, {CIDROID, SIFT_COLT_VARLENA}, {BITOID, SIFT_COLT_VARLENA}, {VARBITOID, SIFT_COLT_VARLENA}
 };
 
+bool
+sift_col_int_datum(Oid typid, Datum d, int64 *out)
+{
+	switch (typid)
+	{
+		case INT2OID:
+			*out = DatumGetInt16(d);
+			return true;
+		case INT4OID:
+			*out = DatumGetInt32(d);
+			return true;
+		case INT8OID:
+			*out = DatumGetInt64(d);
+			return true;
+		default:
+			return false;
+	}
+}
+
 /* The format's tag of a PostgreSQL type, and the type a tag stands for: the one place the engine's logical types meet type OIDs */
 uint8
 sift_col_type_of_oid(Oid typid)

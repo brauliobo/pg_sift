@@ -163,25 +163,6 @@ derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt 
 	return ok;
 }
 
-static bool
-int64_of_datum(Oid typid, Datum d, int64 *out)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			*out = DatumGetInt16(d);
-			return true;
-		case INT4OID:
-			*out = DatumGetInt32(d);
-			return true;
-		case INT8OID:
-			*out = DatumGetInt64(d);
-			return true;
-		default:
-			return false;
-	}
-}
-
 bool
 sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp)
 {
@@ -284,7 +265,7 @@ prepare_one_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int 
 		typid = TupleDescAttr(slot->tts_tupleDescriptor, 0)->atttypid;
 		if (isnull)
 			continue;
-		if (!int64_of_datum(typid, d, &v))
+		if (!sift_col_int_datum(typid, d, &v))
 			return 0;
 		if (ext != NULL && retry_active &&
 			!sift_f2_scope_sorted_has_i64(ext->joins[join_idx].active_fks, ext->joins[join_idx].n_active_fks, v))

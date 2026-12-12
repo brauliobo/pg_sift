@@ -71,26 +71,6 @@ journal_lineage(Relation index)
 	return k.lineage;
 }
 
-/* The int8 value of an int2, int4 or int8 key; false for any other type */
-static bool
-key64(Oid typid, Datum d, int64 *out)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			*out = DatumGetInt16(d);
-			return true;
-		case INT4OID:
-			*out = DatumGetInt32(d);
-			return true;
-		case INT8OID:
-			*out = DatumGetInt64(d);
-			return true;
-		default:
-			return false;
-	}
-}
-
 /* What a journal records of a member: its integer, or for a text, varchar or uuid member (a scope relation's) the word of its bytes (sift_member_hash) */
 static bool
 journal_word(Oid typid, Datum d, bool member, int64 *out)
@@ -100,7 +80,7 @@ journal_word(Oid typid, Datum d, bool member, int64 *out)
 		*out = (int64) sift_member_hash(typid, d);
 		return true;
 	}
-	return key64(typid, d, out);
+	return sift_col_int_datum(typid, d, out);
 }
 
 static bool
