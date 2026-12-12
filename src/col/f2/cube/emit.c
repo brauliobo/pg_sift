@@ -7,6 +7,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the keys and level-1 nodes of one summary, which the build holds by design (88 bytes a node, 104 a key) */
 #include "core/host.h"
+#include "common/hashfn.h"
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
@@ -266,7 +267,7 @@ sift_emit_end_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec,
 	dir[(*nsec)++].len = out->len - start;
 }
 
-#define L0_EMIT_BATCH 256
+#define L0_EMIT_BATCH 64
 
 static uint32
 l0_read_batch(const SiftEmit *em, uint32 pos, SiftScopeL0SliceEntry *buf, uint32 cap)
@@ -285,6 +286,11 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 {
 	bool		use64 = em->l0.len > UINT32_MAX;
 	uint64		cur = 0;
+#ifdef SIFT_TESTING
+	uint64		entry_hash = 0;
+	uint64		memberships = 0;
+	uint32		visited = 0;
+#endif
 
 	dir[*nsec] = (SiftScopeSecEntry) {SEC_SCOPE_L0_SLICE, 0, 0, 0, 0};
 	if (out->len == 0)
@@ -308,11 +314,35 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 				SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, off, batch[i].cube_len),
 							   "scope object: level-0 slice outside pool");
 				cur = off + batch[i].cube_len;
+#ifdef SIFT_TESTING
+				entry_hash = hash_bytes_extended((const unsigned char *) &batch[i], sizeof(batch[i]), entry_hash);
+				memberships += batch[i].row_count;
+				visited++;
+#endif
 			}
 		}
 		sift_scope_write(out, (char *) batch, (uint64) take * sizeof(SiftScopeL0SliceEntry));
 		pos += take;
 	}
+#ifdef SIFT_TESTING
+	if (em->l0_entries == NULL && em->l0_nentries != 0)
+	{
+		const SiftScopeSection *sec = &em->l0_entries_sec;
+		const bool	spilled = sec->read == sift_scpool_read;
+		const bool	merged = sec->p == NULL && !spilled;
+		Size		bytes = L0_EMIT_BATCH * sizeof(SiftScopeL0SliceEntry);
+
+		if (!merged)
+		{
+			const SiftScopePool *pool = sec->arg;
+
+			bytes += sizeof(SiftScopePool) + GetMemoryChunkSpace(spilled ? (void *) pool->spill.file : (void *) sec->p);
+		}
+		elog(DEBUG1, "scope directory pid=%d visited=%u memberships=%llu bytes=%zu written=%llu read=%llu spill=%d merge=%d hash=%llu",
+			 MyProcPid, visited, (unsigned long long) memberships, bytes, merged ? 0ULL : (unsigned long long) sec->len,
+			 (unsigned long long) visited * sizeof(SiftScopeL0SliceEntry), spilled, merged, (unsigned long long) entry_hash);
+	}
+#endif
 	if (use64)
 	{
 		cur = 0;

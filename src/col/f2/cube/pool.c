@@ -26,6 +26,29 @@ sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 
 	MemoryContextSwitchTo(old);
 }
 
+/* Fixed-width directories need no block index. The writer and reader share the BufFile buffer. */
+void
+sift_scpool_init_entries(SiftScopePool *p, MemoryContext parent)
+{
+	const int	cap = SIFT_SCOPE_POOL_BLK * 3 / 4;
+
+	*p = (SiftScopePool) {.mcxt = parent, .limit = cap - 1, .spill.name = "scope slice directory",
+		.bytes = {.data = MemoryContextAlloc(parent, cap), .maxlen = cap}};
+	p->bytes.data[0] = '\0';
+}
+
+static void
+pool_write(SiftScopePool *p, const char *data, uint64 len)
+{
+	if (p->spill.blk == 0)
+	{
+		BufFileWrite(p->spill.file, data, len);
+		p->spill.disk_len += len;
+	}
+	else
+		sift_scope_spill_append(&p->spill, data, len);
+}
+
 void
 sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 {
@@ -36,16 +59,26 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 		MemoryContext old = MemoryContextSwitchTo(p->mcxt);
 
 		p->spill.file = BufFileCreateTemp(false);
-		p->spill.prefix = p->bytes.data;
-		p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
-		p->spill.owns_prefix = true;
+#ifdef SIFT_TESTING
+		if (p->spill.blk == 0)
+			elog(DEBUG1, "scope directory transition pid=%d bytes=%zu", MyProcPid,
+				 sizeof(*p) + GetMemoryChunkSpace(p->bytes.data) + GetMemoryChunkSpace(p->spill.file));
+#endif
+		if (p->spill.blk != 0)
+		{
+			p->spill.prefix = p->bytes.data;
+			p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
+			p->spill.owns_prefix = true;
+		}
 		if (p->bytes.len > 0)
-			sift_scope_spill_append(&p->spill, p->bytes.data, (uint64) p->bytes.len);
+			pool_write(p, p->bytes.data, p->bytes.len);
+		if (p->spill.blk == 0)
+			pfree(p->bytes.data);
 		p->bytes = (StringInfoData) {0};
 		MemoryContextSwitchTo(old);
 	}
 	if (p->spill.file != NULL)
-		sift_scope_spill_append(&p->spill, (const char *) data, len);
+		pool_write(p, data, len);
 	else
 		appendBinaryStringInfo(&p->bytes, data, (int) len);
 	p->len += len;
@@ -254,6 +287,13 @@ pool_read_owned(SiftScopePool *p, uint64 off, uint64 len, void *dst)
 {
 	if (p->spill.file == NULL)
 		memcpy(dst, p->bytes.data + off, len);
+	else if (p->spill.blk == 0)
+	{
+		if (off != p->spill.disk_len)
+			sift_scope_spill_seek(&p->spill, off);
+		BufFileReadExact(p->spill.file, dst, len);
+		p->spill.disk_len = off + len;
+	}
 	else
 		sift_scope_spill_read(&p->spill, off, len, dst);
 }

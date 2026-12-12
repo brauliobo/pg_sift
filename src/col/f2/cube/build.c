@@ -16,6 +16,7 @@
 #include "core/host.h"
 #include "storage/fd.h"
 #include "core/cmp.h"
+#include "core/granule_rows.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
@@ -96,7 +97,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->reset_cb.arg = b;
 	MemoryContextRegisterResetCallback(cx, &b->reset_cb);
 	sift_sdict_init(&b->dict, cx);
-	b->gran_cx = sift_mem_allocset_create(cx, "scope summary build granule");
+	b->gran_cx = sift_mem_allocset_exact_create(cx, "scope summary build granule");
 	b->run_cx = sift_mem_allocset_exact_create(cx, "scope summary build run");
 	b->acc_cx = sift_mem_allocset_exact_create(cx, "scope summary build keys");
 	b->acc_limit = b->acc_room = b->budget / 2;
@@ -500,8 +501,12 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 	SiftScopeWrite *out = b->spec.output;
 	const bool	direct = out != NULL && out->append != NULL;
 	uint64		off = direct ? out->len : b->l0pool.len;
+	uint64		id = b->spec.slice_base + b->entries_pool.len / sizeof(SiftScopeL0SliceEntry);
 	SiftScopeL0SliceEntry e = {gidx, (uint32) cube->row_count, 0, 0, 0, 0};
 
+	if (id >= SIFT_SCOPE_INLINE_SCAN)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many level-0 scope slices"),
+						errhint("Use fewer keys per member or cluster the scope.")));
 	e.time_min = cube->has_time ? cube->time_min : 0;
 	e.time_max = cube->has_time ? cube->time_max : 0;
 	initStringInfo(&sb);
@@ -512,15 +517,12 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 		sift_scope_write(out, sb.data, sb.len);
 	else
 		sift_scpool_append(&b->l0pool, sb.data, sb.len);
-	if (b->nslices == b->capslices)
-	{
-		b->capslices = b->capslices == 0 ? 64 : b->capslices * 2;
-		/* check-memory: allow slice directory may exceed 1 GiB when level-0 slices exceed 33M */
-		b->slices = b->slices == NULL ? MemoryContextAllocHuge(b->run_cx, (Size) b->capslices * sizeof(*b->slices)) : repalloc_huge(b->slices, (Size) b->capslices * sizeof(*b->slices));
-	}
 	pfree(sb.data);
-	b->slices[b->nslices++] = e;
-	return b->spec.slice_base + b->nslices - 1;
+#ifdef SIFT_TESTING
+	b->directory_hash = hash_bytes_extended((const unsigned char *) &e, sizeof(e), b->directory_hash);
+#endif
+	sift_scpool_append(&b->entries_pool, &e, sizeof(e));
+	return (uint32) id;
 }
 
 static bool
@@ -657,26 +659,18 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 		sift_scube_free(&remapped);
 }
 
-typedef struct Slot
+static uint32
+member_rows(SiftMemberships *m, uint32 *sel)
 {
-	uint32		ord;
-	uint32		n;
-	uint32		cap;
-	uint32	   *rows;
-	uint32		nexcl;
-	uint32		capexcl;
-	uint32	   *excl_rows;
-} Slot;
+	const uint64 group = m->head >> 31;
+	uint32		n = 0;
 
-static void
-slot_push(MemoryContext cx, uint32 **arr, uint32 *n, uint32 *cap, uint32 r)
-{
-	if (*n == *cap)
+	do
 	{
-		*cap = *cap == 0 ? 64 : *cap * 2;
-		*arr = *arr == NULL ? MemoryContextAlloc(cx, *cap * sizeof(uint32)) : repalloc(*arr, *cap * sizeof(uint32));
-	}
-	(*arr)[(*n)++] = r;
+		sel[n++] = m->head & INT32_MAX;
+		sift_sbld_member_next(m);
+	} while (m->head >> 31 == group && n < SIFT_GRANULE_ROWS);
+	return n;
 }
 
 /* A granule of several members: the rows of each key become one thin cube */
@@ -685,10 +679,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 {
 	SiftScopeRows rows;
 	const SiftScopeDictMap *map = NULL;
-	key_index_hash *slot_of;
-	Slot	   *slots = NULL;
-	uint32		ns = 0,
-				capslots = 0;
+	SiftMemberships mset = {.cx = b->gran_cx, .head = UINT64_MAX};
+	uint32	   *sel;
 	int64		prev = 0;
 	SiftScopeOwners owners = {0};
 	bool		have = false,
@@ -703,7 +695,6 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	SRC_CALL(b, src->rows(src->arg, gidx, &rows, &map));
 	if (rows.n == 0)
 		return false;
-	slot_of = key_index_create(b->gran_cx, KEYS_INIT, NULL);
 	b->stats.row_decodes++;
 	for (uint32 r = 0; r < rows.n; r++)
 	{
@@ -728,72 +719,60 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 
 		while (sift_spm_next(&it, &ord))
 		{
-			KeyIndexEntry *e;
-			bool		found;
-			Slot	   *s;
-
-			if (ord == skip_ord || !key_takes(b, ord, gidx))
-				continue;
-			e = key_index_insert(slot_of, ord, &found);
-			if (!found)
-			{
-				if (ns == capslots)
-				{
-					capslots = capslots == 0 ? 8 : capslots * 2;
-					slots = slots == NULL ? MemoryContextAlloc(b->gran_cx, capslots * sizeof(Slot)) : repalloc(slots, capslots * sizeof(Slot));
-				}
-				e->idx = ns;
-				slots[ns++] = (Slot) {ord, 0, 0, NULL, 0, 0, NULL};
-			}
-			s = &slots[e->idx];
-			if (excl)
-				slot_push(b->gran_cx, &s->excl_rows, &s->nexcl, &s->capexcl, r);
-			else
-				slot_push(b->gran_cx, &s->rows, &s->n, &s->cap, r);
+			if (ord != skip_ord && key_takes(b, ord, gidx))
+				sift_sbld_member_put(&mset, ord, r, excl);
 		}
 	}
-	for (uint32 si = 0; si < ns; si++)
+	if (mset.total == 0)
+		return true;
+	sift_sbld_member_sort(&mset);
+#ifdef SIFT_TESTING
+	b->memberships += mset.total;
+	b->membership_spills += mset.file != NULL;
+#endif
+	/* Each selected row overwrites four bytes of an already consumed six-byte membership. */
+	sel = mset.items != NULL ? (uint32 *) mset.items : MemoryContextAlloc(b->gran_cx, sizeof(uint32) * SIFT_GRANULE_ROWS);
+	b->gran_peak = Max(b->gran_peak, Max(mset.peak, MemoryContextMemAllocated(b->gran_cx, true)) + sizeof(mset));
+	while (mset.head != UINT64_MAX)
 	{
-		Slot	   *s = &slots[si];
+		uint32		ord = mset.head >> 32;
 		KeyAcc	   *k;
 		SiftScopeCubeAcc thin;
 		uint32		slice = SIFT_SCOPE_PURE_GRANULE;
-		const bool stored = b->spec.store_l0 || (s->n != h->nrows && s->n >= sift_scope_min_slice_rows(h->nrows));
-		const bool independent = stored && sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf);
+		bool		stored,
+				independent;
 
 		sift_sbld_cut_if_full(b);
-		k = sift_sbld_key_acc(b, s->ord);
-		if (independent)
-			sift_sbld_flush_l1(b, k, false);
-
-		sift_scube_init(&thin, b->spec.shape);
-		if (s->nexcl > 0)
+		k = sift_sbld_key_acc(b, ord);
+		while (mset.head >> 31 == (uint64) ord * 2)
 		{
+			uint32		nexcl = member_rows(&mset, sel);
+
 			key_ensure_l1_excl(b, k);
 			if (sift_sbld_l1_meas_only(b))
-				sift_sbld_cut_excl_l1_meas(b, k, &rows, s->excl_rows, s->nexcl, map);
+				sift_sbld_cut_excl_l1_meas(b, k, &rows, sel, nexcl, map);
 			else
 			{
-				sift_scube_add_rows(&k->l1_excl->all, &rows, s->excl_rows, s->nexcl, map, b->spec.bin_cut);
+				sift_scube_add_rows(&k->l1_excl->all, &rows, sel, nexcl, map, b->spec.bin_cut);
 				if (has_time(b))
 				{
-					sift_smonth_add_rows(&k->l1_excl->months, b->spec.shape, &rows, s->excl_rows, s->nexcl, map, b->spec.bin_cut);
-					sift_sday_add_rows(&k->l1_excl->days, b->spec.shape, &rows, s->excl_rows, s->nexcl, map, b->spec.bin_cut);
+					sift_smonth_add_rows(&k->l1_excl->months, b->spec.shape, &rows, sel, nexcl, map, b->spec.bin_cut);
+					sift_sday_add_rows(&k->l1_excl->days, b->spec.shape, &rows, sel, nexcl, map, b->spec.bin_cut);
 				}
 			}
 			if (has_time(b) && rows.time != NULL)
-				for (uint32 i = 0; i < s->nexcl; i++)
+				for (uint32 i = 0; i < nexcl; i++)
 				{
-					uint32		er = s->excl_rows[i];
+					uint32		er = sel[i];
 
 					if (rows.time_null == NULL || !rows.time_null[er])
 						sift_mmap_add(&k->mmap, sift_scope_month_of(rows.time[er]), k->narrivals);
 				}
 			if (dual && !(b->spec.flags & SIFT_SMETA_NULL_FILTERED))
 			{
-				for (uint32 i = 0; i < s->nexcl; i++)
+				for (uint32 i = 0; i < nexcl; i++)
 				{
-					uint32		r = s->excl_rows[i];
+					uint32		r = sel[i];
 
 					if (rows.member_null != NULL && rows.member_null[r])
 						continue;
@@ -807,47 +786,57 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 							sift_topk_offer_excl(&k->ring[q], rows.extra[q - 1][r], gidx, r, true);
 				}
 			}
-			pfree(s->excl_rows);
 		}
-		if (s->n == 0)
+		if (mset.head >> 32 != ord)
 		{
 			ref_append(k, gidx, SIFT_SCOPE_INLINE_SCAN);
 			close_ref(b, k);
-			sift_scube_free(&thin);
 			continue;
 		}
-		if (stored)
-		{
-			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map, b->spec.bin_cut);
-			slice = store_slice(b, gidx, &thin);
-		}
-		else if (s->n != h->nrows)
-			slice = SIFT_SCOPE_INLINE_SCAN;
-		sift_sbld_l1_push_rows(b, k, &rows, s->rows, s->n, map);
-		for (uint32 i = 0; i < s->n; i++)
-		{
-			uint32		r = s->rows[i];
+		uint32		n = member_rows(&mset, sel);
 
-			if (rows.member_null != NULL && rows.member_null[r])
-				continue;
-			member_note(k, rows.member[r], !k->members_unknown);
-			if (has_time(b) && !(b->spec.flags & SIFT_SMETA_MULTISET) && (rows.time_null == NULL || !rows.time_null[r]) &&
-				sift_topk_wants(&k->ring[0], rows.time[r]))
-				sift_topk_offer(&k->ring[0], rows.time[r], gidx, r);
-			for (uint32 q = 1; q < b->nrings; q++)
-				if ((rows.want_extra >> (q - 1) & 1) && (rows.extra_null[q - 1] == NULL || !rows.extra_null[q - 1][r]) &&
-					sift_topk_wants(&k->ring[q], rows.extra[q - 1][r]))
-					sift_topk_offer(&k->ring[q], rows.extra[q - 1][r], gidx, r);
+		stored = b->spec.store_l0 || mset.head >> 32 == ord ||
+			(n != h->nrows && n >= sift_scope_min_slice_rows(h->nrows));
+		independent = stored && sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf);
+		if (independent)
+			sift_sbld_flush_l1(b, k, false);
+		sift_scube_init(&thin, b->spec.shape);
+		for (;;)
+		{
+			if (stored)
+				sift_scube_add_rows(&thin, &rows, sel, n, map, b->spec.bin_cut);
+			sift_sbld_l1_push_rows(b, k, &rows, sel, n, map);
+			for (uint32 i = 0; i < n; i++)
+			{
+				uint32		r = sel[i];
+
+				if (rows.member_null != NULL && rows.member_null[r])
+					continue;
+				member_note(k, rows.member[r], !k->members_unknown);
+				if (has_time(b) && !(b->spec.flags & SIFT_SMETA_MULTISET) && (rows.time_null == NULL || !rows.time_null[r]) &&
+					sift_topk_wants(&k->ring[0], rows.time[r]))
+					sift_topk_offer(&k->ring[0], rows.time[r], gidx, r);
+				for (uint32 q = 1; q < b->nrings; q++)
+					if ((rows.want_extra >> (q - 1) & 1) && (rows.extra_null[q - 1] == NULL || !rows.extra_null[q - 1][r]) &&
+						sift_topk_wants(&k->ring[q], rows.extra[q - 1][r]))
+						sift_topk_offer(&k->ring[q], rows.extra[q - 1][r], gidx, r);
+			}
+			if (mset.head >> 32 != ord)
+				break;
+			n = member_rows(&mset, sel);
 		}
+		if (stored)
+			slice = store_slice(b, gidx, &thin);
+		else if (n != h->nrows)
+			slice = SIFT_SCOPE_INLINE_SCAN;
 		ref_append(k, gidx, slice);
 		if (independent)
 			sift_sbld_flush_l1(b, k, false);
 		close_ref(b, k);
 		sift_scube_free(&thin);
-		pfree(s->rows);
 	}
-	if (slots != NULL)
-		pfree(slots);
+	if (mset.file != NULL)
+		BufFileClose(mset.file);
 	return true;
 }
 

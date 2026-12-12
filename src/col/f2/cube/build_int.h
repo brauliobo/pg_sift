@@ -16,6 +16,29 @@
 #include "col/f2/cube/wire.h"
 #include "core/memtrack.h"
 
+typedef struct SiftMembership
+{
+	uint16		hi;
+	uint16		lo;
+	uint16		row;
+} SiftMembership;
+
+typedef struct SiftMemberships
+{
+	MemoryContext cx;
+	BufFile    *file;
+	SiftMembership *items;
+	uint32		n;
+	uint64		total;
+	uint64		pos;
+	uint64		head;
+	Size		peak;
+} SiftMemberships;
+
+extern void sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 row, bool excluded);
+extern void sift_sbld_member_sort(SiftMemberships *m);
+extern void sift_sbld_member_next(SiftMemberships *m);
+
 typedef struct SpillAt
 {
 	int			file;
@@ -29,7 +52,7 @@ typedef struct KeyExclAcc
 	SiftScopeDayTable days;
 } KeyExclAcc;
 
-#define KEYS_INIT			64		/* the keys a run makes room for at first, and the slots of a granule */
+#define KEYS_INIT			64		/* the keys a run makes room for at first */
 
 typedef struct KeyIndexEntry
 {
@@ -136,9 +159,12 @@ struct SiftScopeBuild
 	BufFile	   *spills;
 	const SiftScopeGranMask *mask;
 	SiftScopePool l0pool;
-	SiftScopeL0SliceEntry *slices;
-	uint32		nslices;
-	uint32		capslices;
+	SiftScopePool entries_pool;
+#ifdef SIFT_TESTING
+	uint64		directory_hash;
+	uint64		memberships;
+	uint64		membership_spills;
+#endif
 	SiftScopePool l1pool;
 	NodeRec    *nodes;
 	uint32		nnodes;

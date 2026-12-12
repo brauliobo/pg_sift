@@ -634,8 +634,15 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 
 	em.l0 = output != NULL && output->len != 0 ? (SiftScopeSection) {.len = output->len} : sift_scpool_section(&b->l0pool);
-	em.l0_entries = b->slices;
-	em.l0_nentries = b->nslices;
+	em.l0_entries_sec = sift_scpool_section(&b->entries_pool);
+	em.l0_nentries = em.l0_entries_sec.len / sizeof(SiftScopeL0SliceEntry);
+#ifdef SIFT_TESTING
+	if (em.l0_nentries)
+		elog(DEBUG1, "scope fanout pid=%d granules=%llu decodes=%llu runs=%llu slices=%u memberships=%llu spills=%llu scratch=%zu hash=%llu",
+			 MyProcPid, (unsigned long long) b->stats.impure, (unsigned long long) b->stats.row_decodes,
+			 (unsigned long long) b->stats.runs, em.l0_nentries, (unsigned long long) b->memberships,
+			 (unsigned long long) b->membership_spills, b->gran_peak, (unsigned long long) b->directory_hash);
+#endif
 
 	pool_limit = sift_sbld_stream_room(b);
 	MemoryContextSwitchTo(b->out_cx);
@@ -645,13 +652,9 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		sift_emit_stream_set_peak(st, b->mcxt, b->spec.end_peak_bytes);
 	/* SEC_SCOPE_L0_SLICE is already written; close l0pool & slices before per-key work */
 	sift_scpool_close(&b->l0pool);
-	if (b->slices != NULL)
-	{
-		pfree(b->slices);
-		b->slices = NULL;
-	}
+	sift_scpool_close(&b->entries_pool);
 	em.l0 = (SiftScopeSection) {0};
-	em.l0_entries = NULL;
+	em.l0_entries_sec = (SiftScopeSection) {0};
 	/* The entity months take no rows from the keys: written before the keys, their table is gone when a key is decoded */
 	if (b->em != NULL)
 	{
@@ -908,6 +911,7 @@ run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), voi
 {
 	close_file(&b->spills);
 	close_file(&b->l0pool.spill.file);
+	close_file(&b->entries_pool.spill.file);
 	close_file(&b->l1pool.spill.file);
 	close_file(&b->raw[0].spill.file);
 	close_file(&b->raw[1].spill.file);

@@ -653,8 +653,6 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	SiftEmit	em;
 	uint64		pool_inline = job->spec.pool_limit != 0 ? job->spec.pool_limit :
 		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
-	uint64		ent_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
-		Min(pool_inline, (uint64) SIFT_EMIT_STREAM_POOL_CAP);
 
 	SIFT_INVARIANT(Max(job->spec.ntopk_rings, 1) == old->ntopk_rings, "scope refresh: %u rings against the %u of the object", job->spec.ntopk_rings, old->ntopk_rings);
 	SIFT_INVARIANT((job->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) == (old->hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) &&
@@ -741,7 +739,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	SIFT_INVARIANT(sift_scope_meta_open_range(&fresh, &rebuilt, 0), "scope refresh: the rebuilt nodes do not open");
 
 	sift_scpool_init(&pool, CurrentMemoryContext, pool_inline);
-	sift_scpool_init(&entries_pool, CurrentMemoryContext, ent_limit);
+	sift_scpool_init_entries(&entries_pool, CurrentMemoryContext);
 	pool.borrow_source = job->spec.output == NULL ? NULL : job->spec.output->borrow_source;
 	for (uint32 i = 0; i < base; i++)
 	{

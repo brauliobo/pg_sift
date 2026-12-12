@@ -9,8 +9,153 @@
 #include "core/host.h"
 #include "storage/fd.h"
 
+#include "core/granule_rows.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
+
+/* Sort by key, excluded rows first, then row ordinal. */
+#define MEMBER_PAGE (BLCKSZ / sizeof(uint64))
+#define MEMBER_RUN SIFT_GRANULE_ROWS
+#define MEMBER_INCLUDED (1U << 15)
+
+StaticAssertDecl(MEMBER_RUN <= MEMBER_INCLUDED, "row and exclusion must fit in 16 bits");
+
+static inline uint64
+membership_key(const SiftMembership *item)
+{
+	return ((uint64) item->hi << 48) | ((uint64) item->lo << 32) |
+		((uint32) (item->row & MEMBER_INCLUDED) << 16) | (item->row & (MEMBER_INCLUDED - 1));
+}
+
+static int
+member_cmp(const void *a, const void *b)
+{
+	const uint64 x = membership_key(a);
+	const uint64 y = membership_key(b);
+
+	return (x > y) - (x < y);
+}
+
+typedef struct MemberCursor
+{
+	uint64		pos;
+	uint64		end;
+	uint64	   *page;
+} MemberCursor;
+
+static BufFile *
+member_file(MemoryContext cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	BufFile    *file = BufFileCreateTemp(false);
+
+	MemoryContextSwitchTo(old);
+	return file;
+}
+
+static void
+member_write(SiftMemberships *m)
+{
+	qsort(m->items, m->n, sizeof(*m->items), member_cmp);
+	if (m->file == NULL)
+		m->file = member_file(m->cx);
+	for (uint32 i = 0; i < m->n; i++)
+	{
+		uint64		value = membership_key(&m->items[i]);
+
+		BufFileWrite(m->file, &value, sizeof(value));
+	}
+	m->n = 0;
+}
+
+void
+sift_sbld_member_put(SiftMemberships *m, uint32 ord, uint32 row, bool excluded)
+{
+	if (m->total == 0)
+		m->items = MemoryContextAlloc(m->cx, MEMBER_RUN * sizeof(*m->items));
+	else if (m->n == MEMBER_RUN)
+		member_write(m);
+	m->items[m->n++] = (SiftMembership) {ord >> 16, (uint16) ord, row | (excluded ? 0 : MEMBER_INCLUDED)};
+	m->total++;
+}
+
+static uint64
+member_head(BufFile *file, MemberCursor *c)
+{
+	if (c->pos == c->end)
+		return UINT64_MAX;
+	if (c->pos % MEMBER_PAGE == 0)
+	{
+		CHECK_FOR_INTERRUPTS();
+		SIFT_INVARIANT(BufFileSeekBlock(file, c->pos / MEMBER_PAGE) == 0, "scope membership run: seek failed");
+		BufFileReadExact(file, c->page, Min(MEMBER_PAGE, c->end - c->pos) * sizeof(uint64));
+	}
+	return c->page[c->pos % MEMBER_PAGE];
+}
+
+static void
+member_merge(SiftMemberships *m, BufFile *out, uint64 *pages, uint64 first, uint64 width)
+{
+	MemberCursor left = {first, Min(first + width, m->total), pages};
+	MemberCursor right = {left.end, Min(left.end + width, m->total), pages + MEMBER_PAGE};
+	uint64		a = member_head(m->file, &left);
+	uint64		b = member_head(m->file, &right);
+
+	while (a != UINT64_MAX || b != UINT64_MAX)
+	{
+		MemberCursor *c = a <= b ? &left : &right;
+		uint64	   *item = a <= b ? &a : &b;
+
+		BufFileWrite(out, item, sizeof(*item));
+		c->pos++;
+		*item = member_head(m->file, c);
+	}
+}
+
+void
+sift_sbld_member_sort(SiftMemberships *m)
+{
+	if (m->file == NULL)
+		qsort(m->items, m->total, sizeof(*m->items), member_cmp);
+	else
+	{
+		uint64	   *pages;
+
+		member_write(m);
+		m->peak = MemoryContextMemAllocated(m->cx, false);
+		pfree(m->items);
+		m->items = NULL;
+		pages = MemoryContextAlloc(m->cx, (Size) 2 * BLCKSZ);
+		for (uint64 width = MEMBER_RUN; width < m->total; width *= 2)
+		{
+			BufFile    *out = member_file(m->cx);
+
+			m->peak = Max(m->peak, MemoryContextMemAllocated(m->cx, false) + 2 * sizeof(MemberCursor));
+			for (uint64 first = 0; first < m->total; first += 2 * width)
+				member_merge(m, out, pages, first, width);
+			BufFileClose(m->file);
+			m->file = out;
+		}
+		pfree(pages);
+		SIFT_INVARIANT(BufFileSeekBlock(m->file, 0) == 0, "scope membership run: rewind failed");
+	}
+	sift_sbld_member_next(m);
+}
+
+void
+sift_sbld_member_next(SiftMemberships *m)
+{
+	if (m->pos == m->total)
+	{
+		m->head = UINT64_MAX;
+		return;
+	}
+	if (m->file == NULL)
+		m->head = membership_key(&m->items[m->pos]);
+	else
+		BufFileReadExact(m->file, &m->head, sizeof(m->head));
+	m->pos++;
+}
 
 #define RUN_POOL_BLK	(8 * 1024)
 
@@ -73,6 +218,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	const uint64 pool_limit = Max(b->budget / 8, (uint64) BLCKSZ);
 
 	sift_scpool_init(&b->l0pool, b->run_cx, pool_limit);
+	sift_scpool_init_entries(&b->entries_pool, b->run_cx);
 	sift_scpool_init(&b->l1pool, b->run_cx, pool_limit);
 	if (b->spec.flags & SIFT_SMETA_CLUSTERED)
 		sift_homes_init(&b->homes, b->run_cx);
