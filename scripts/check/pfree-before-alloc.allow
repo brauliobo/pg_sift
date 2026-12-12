@@ -11,8 +11,6 @@ src/agg/dictseen.c	run_room	r->off
 src/agg/dictseen.c	run_room	r->off_cap
 src/agg/dictseen.c	seen_add	d->arena_cap
 src/agg/distinct/distinct.c	dist_sort_group	b->cap
-src/agg/distinct/fused.c	bucket_dedup	f->scratch
-src/agg/distinct/u64.c	bucket_dedup	d->scratch
 src/agg/distinct/u64.c	sift_du64g_groups	d->gcount
 src/agg/group/compact.c	codes_of_part	c->code_ent
 src/agg/group/compact.c	codes_of_part	c->code_id

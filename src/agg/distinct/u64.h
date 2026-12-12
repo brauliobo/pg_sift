@@ -84,4 +84,21 @@ extern void sift_du64g_pairs(SiftDu64G *d, SiftDu64GPair fn, void *arg);
 extern uint64 sift_du64g_bytes(const SiftDu64G *d);
 extern void sift_du64g_free(SiftDu64G *d);
 
+/* A bucket's dedup table: scratch (of *scratch_cap entries) grown to cap zeroed entries of size bytes; NULL when the growth takes
+ * bytes, what the set holds, past budget */
+static inline void *
+sift_du_scratch(MemoryContext cx, void *scratch, uint64 *scratch_cap, uint64 cap, Size size, uint64 bytes, uint64 budget)
+{
+	if (cap > *scratch_cap)
+	{
+		if (bytes + (cap - *scratch_cap) * size > budget)
+			return NULL;
+		if (scratch != NULL)
+			pfree(scratch);
+		scratch = MemoryContextAllocExtended(cx, cap * size, MCXT_ALLOC_HUGE);
+		*scratch_cap = cap;
+	}
+	return memset(scratch, 0, cap * size);
+}
+
 #endif							/* SIFT_AGG_DISTINCT_U64_H */

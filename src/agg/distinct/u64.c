@@ -420,20 +420,15 @@ static bool
 bucket_dedup(SiftDu64G *d, DuBucket *b)
 {
 	const uint64 cap = pg_nextpower2_64(Max(64, (uint64) b->n * 2));
+	DuPair	   *scratch;
 
 	if (b->n == 0)
 		return true;
-	if (cap > d->scratch_cap)
-	{
-		if (sift_du64g_bytes(d) + (cap - d->scratch_cap) * sizeof(DuPair) > d->budget)
-			return false;
-		if (d->scratch != NULL)
-			pfree(d->scratch);
-		d->scratch = MemoryContextAllocExtended(d->cx, cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
-		d->scratch_cap = cap;
-	}
-	memset(d->scratch, 0, cap * sizeof(DuPair));
-	b->n = sift_du64g_dedup_bucket(d->scratch, cap, b->p, b->n);
+	scratch = sift_du_scratch(d->cx, d->scratch, &d->scratch_cap, cap, sizeof(DuPair), sift_du64g_bytes(d), d->budget);
+	if (scratch == NULL)
+		return false;
+	d->scratch = scratch;
+	b->n = sift_du64g_dedup_bucket(scratch, cap, b->p, b->n);
 	return true;
 }
 

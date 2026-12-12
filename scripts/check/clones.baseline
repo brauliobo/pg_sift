@@ -3,9 +3,9 @@ src/agg/bridge_test.c	9
 src/agg/call_raises.c	8
 src/agg/dictseen.c	9
 src/agg/distinct/distinct.c	8
-src/agg/distinct/fused.c	84
+src/agg/distinct/fused.c	79
 src/agg/distinct/tiered.c	16
-src/agg/distinct/u64.c	84
+src/agg/distinct/u64.c	79
 src/agg/exists_plan.c	10
 src/agg/explain.c	14
 src/agg/explain_stats.c	8

@@ -187,20 +187,15 @@ static bool
 bucket_dedup(SiftFusedDistinct *f, FusedBucket *b)
 {
 	const uint64 cap = pg_nextpower2_64(Max(64, (uint64) b->n * 2));
+	SiftFusedEntry *scratch;
 
 	if (b->n == 0)
 		return true;
-	if (cap > f->scratch_cap)
-	{
-		if (sift_fused_bytes(f) + (cap - f->scratch_cap) * sizeof(SiftFusedEntry) > f->budget)
-			return false;
-		if (f->scratch != NULL)
-			pfree(f->scratch);
-		f->scratch = MemoryContextAllocExtended(f->cx, cap * sizeof(SiftFusedEntry), MCXT_ALLOC_HUGE);
-		f->scratch_cap = cap;
-	}
-	memset(f->scratch, 0, cap * sizeof(SiftFusedEntry));
-	b->n = dedup_bucket_entries(f->scratch, cap, b->p, b->n);
+	scratch = sift_du_scratch(f->cx, f->scratch, &f->scratch_cap, cap, sizeof(SiftFusedEntry), sift_fused_bytes(f), f->budget);
+	if (scratch == NULL)
+		return false;
+	f->scratch = scratch;
+	b->n = dedup_bucket_entries(scratch, cap, b->p, b->n);
 	return true;
 }
 
