@@ -578,14 +578,21 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 			all_read_rtis = bms_add_member(all_read_rtis, rti);
 			bms_free(cols);
 		}
-		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
+		else if (rte->rtekind == RTE_SUBQUERY || ((mcte = cte_target(rte, rw)) != NULL && sift_cte_inlined(mcte)))
 		{
-			ReaderOutputs child = outputs;
+			const bool	setop = rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL;
+			List	   *trimmed = mcte != NULL ? list_copy_tail(stack, rte->ctelevelsup) : stack;
+			ReaderOutputs child = setop ? outputs : child_outputs(f, rti, outputs, rw);
 
-			if (!sift_cte_union_all(q->setOperations))
+			if (setop && !sift_cte_union_all(q->setOperations))
 				child.guaranteed.all = child.possible.all = true;
-			uncovered |= walk_level(rte->subquery, child, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
-									&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
+			rw->stack = trimmed;
+			uncovered |= walk_level(mcte != NULL ? castNode(Query, mcte->ctequery) : rte->subquery, child, (rt_flags[rti] & RT_WHOLE) != 0,
+									(rt_flags[rti] & RT_UNCOND) != 0, rw, &child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach,
+									&child_mat_deps);
+			rw->stack = stack;
+			if (trimmed != stack)
+				list_free(trimmed);
 			if (rt_flags[rti] & RT_LOCAL_UNCOND_W)
 			{
 				uncond_reach |= child_uncond_reach;
@@ -600,58 +607,12 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 					read_reach_rtis = bms_add_member(read_reach_rtis, rti);
 			}
 		}
-		else if (rte->rtekind == RTE_SUBQUERY)
+		else if (mcte != NULL && !mcte->cterecursive)
 		{
-			uncovered |= walk_level(rte->subquery, child_outputs(f, rti, outputs, rw), (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
-									&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
+			if (rt_flags[rti] & RT_UNCOND)
+				rw->uncond_ctes = list_append_unique_ptr(rw->uncond_ctes, mcte);
 			if (rt_flags[rti] & RT_LOCAL_UNCOND_W)
-			{
-				uncond_reach |= child_uncond_reach;
-				if (child_uncond_reach)
-					uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
-				local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
-			}
-			if (child_reads)
-			{
-				all_read_rtis = bms_add_member(all_read_rtis, rti);
-				if (sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
-					read_reach_rtis = bms_add_member(read_reach_rtis, rti);
-			}
-		}
-		else if ((mcte = cte_target(rte, rw)) != NULL)
-		{
-			if (sift_cte_inlined(mcte))
-			{
-				List	   *trimmed = list_copy_tail(stack, rte->ctelevelsup);
-
-				const ReaderOutputs child = child_outputs(f, rti, outputs, rw);
-				rw->stack = trimmed;
-				uncovered |= walk_level(castNode(Query, mcte->ctequery), child, (rt_flags[rti] & RT_WHOLE) != 0, (rt_flags[rti] & RT_UNCOND) != 0, rw,
-										&child_raises, &child_reads, &child_bar, &child_qbar, &child_uncond_reach, &child_mat_deps);
-				rw->stack = stack;
-				if (trimmed != stack)
-					list_free(trimmed);
-				if (rt_flags[rti] & RT_LOCAL_UNCOND_W)
-				{
-					uncond_reach |= child_uncond_reach;
-					if (child_uncond_reach)
-						uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
-					local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
-				}
-				if (child_reads)
-				{
-					all_read_rtis = bms_add_member(all_read_rtis, rti);
-					if (sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
-						read_reach_rtis = bms_add_member(read_reach_rtis, rti);
-				}
-			}
-			else if (!mcte->cterecursive)
-			{
-				if (rt_flags[rti] & RT_UNCOND)
-					rw->uncond_ctes = list_append_unique_ptr(rw->uncond_ctes, mcte);
-				if (rt_flags[rti] & RT_LOCAL_UNCOND_W)
-					local_mat_deps = list_append_unique_ptr(local_mat_deps, mcte);
-			}
+				local_mat_deps = list_append_unique_ptr(local_mat_deps, mcte);
 		}
 		list_free(child_mat_deps);
 		if (child_raises == READER_RAISES && !child_reads)
