@@ -31,6 +31,30 @@ sift_rec_bins(const SiftScopeShape *s, char *rec, uint32 nk)
 		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0)));
 }
 
+/* The fields of a record of a dim or a rollup with nk keys */
+typedef struct SiftScopeRecView
+{
+	const int64 *keys;
+	uint64		cnt;
+	const SiftScopeGroupM *gm;
+	const SiftScopeGroupExt *ge;	/* NULL without minmax */
+	const SiftScopeGroupBins *gb;	/* NULL without dim_bins */
+} SiftScopeRecView;
+
+static inline SiftScopeRecView
+sift_rec_view(const SiftScopeShape *s, const char *rec, uint32 nk)
+{
+	const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
+
+	return (SiftScopeRecView) {
+		.keys = (const int64 *) rec,
+		.cnt = *(const uint64 *) (rec + (Size) nk * sizeof(int64)),
+		.gm = gm,
+		.ge = s->minmax ? (const SiftScopeGroupExt *) ((const char *) gm + (Size) s->nmeas * sizeof(SiftScopeGroupM)) : NULL,
+		.gb = s->dim_bins ? sift_rec_bins(s, (char *) rec, nk) : NULL,
+	};
+}
+
 #define SIFT_SCOPE_KEY_BLOCK		256
 
 /* SEC_SCOPE_TOPK: legacy LZ4 has a uint32 raw length, while the blocks end with a fence per key block and a final end fence. */

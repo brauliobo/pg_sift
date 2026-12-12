@@ -355,40 +355,34 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 	rsz = sift_rec_size(&c->shape, nk);
 	for (uint32 i = 0; i < sd->ngroups; i++)
 	{
-		const char *rec = sd->groups + (Size) i * rsz;
-		const int64 *keys = (const int64 *) rec;
-		const uint64 cnt = *(const uint64 *) (rec + (Size) nk * sizeof(int64));
-		const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
-		const SiftScopeGroupExt *ge = c->shape.minmax ?
-			(const SiftScopeGroupExt *) ((const char *) gm + (Size) c->shape.nmeas * sizeof(SiftScopeGroupM)) : NULL;
-		const SiftScopeGroupBins *gb = c->shape.dim_bins ? sift_rec_bins(&c->shape, (char *) rec, nk) : NULL;
+		const SiftScopeRecView rv = sift_rec_view(&c->shape, sd->groups + (Size) i * rsz, nk);
 		bool		inexact = false;
 		uint32		h;
 		TwoEmitGroup *g = NULL;
 
 		CHECK_FOR_INTERRUPTS();
-		if (cnt == 0 || gm[lm->avg_slot].nn == 0)
+		if (rv.cnt == 0 || rv.gm[lm->avg_slot].nn == 0)
 			continue;
 		for (int k = 0; k < tp->outer_spec->nkeys; k++)
 			if (tp->kbind[k].dim >= 0 && tp->kbind[k].is_str &&
-				keys[dim_slot[tp->kbind[k].dim]] == SIFT_SCOPE_DIM_DICT_UNSEEN)
+				rv.keys[dim_slot[tp->kbind[k].dim]] == SIFT_SCOPE_DIM_DICT_UNSEEN)
 				return false;
 		for (int k = 0; k < tp->ext->n_spine_keys; k++)
 			if (tp->skbind[k].dim >= 0 && tp->skbind[k].is_str &&
-				keys[dim_slot[tp->skbind[k].dim]] == SIFT_SCOPE_DIM_DICT_UNSEEN)
+				rv.keys[dim_slot[tp->skbind[k].dim]] == SIFT_SCOPE_DIM_DICT_UNSEEN)
 				return false;
-		if (!dim_filters_match(tp, keys, dim_slot, &inexact))
+		if (!dim_filters_match(tp, rv.keys, dim_slot, &inexact))
 		{
 			if (inexact)
 				return false;
 			continue;
 		}
-		h = hash_out_dim_keys(tp, used_dims, n_used_dims, keys, dim_slot, ht_cap);
+		h = hash_out_dim_keys(tp, used_dims, n_used_dims, rv.keys, dim_slot, ht_cap);
 		while (ht[h] != 0)
 		{
 			TwoEmitGroup *cand = &(*out_io)[first_idx + ht[h] - 1];
 
-			if (out_dim_keys_eq(tp, cand, keys, dim_slot))
+			if (out_dim_keys_eq(tp, cand, rv.keys, dim_slot))
 			{
 				g = cand;
 				break;
@@ -412,27 +406,27 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			g->has_dim_keys = true;
 			for (int d = 0; d < SIFT_SCOPE_DIMS_CAP; d++)
 				if (dim_slot[d] >= 0)
-					g->dim_keys[d] = keys[dim_slot[d]];
+					g->dim_keys[d] = rv.keys[dim_slot[d]];
 			ht[h] = (*nout_io) - first_idx;
 		}
-		g->cnt += gm[lm->avg_slot].nn;
-		g->avg_leaf.sum_f += gm[lm->avg_slot].sum_f;
+		g->cnt += rv.gm[lm->avg_slot].nn;
+		g->avg_leaf.sum_f += rv.gm[lm->avg_slot].sum_f;
 		if ((tp->list_need_mask >> lm->cnt_slot) & 1)
-			g->cnt_leaf.sum += gm[lm->cnt_slot].sum;
+			g->cnt_leaf.sum += rv.gm[lm->cnt_slot].sum;
 		for (int e = 0; e < lm->nenums; e++)
 			if ((tp->used_enum_mask >> e) & 1)
-				g->enum_leaf[e].sum += gm[lm->enums[e].slot].sum;
+				g->enum_leaf[e].sum += rv.gm[lm->enums[e].slot].sum;
 		if (tp->need_bins)
 		{
-			const SiftScopeGroupBins *eb = &gb[sift_shape_bin_ord(&c->shape, lm->avg_slot)];
+			const SiftScopeGroupBins *eb = &rv.gb[sift_shape_bin_ord(&c->shape, lm->avg_slot)];
 
 			g->has_bins = true;
 			for (int b = 0; b < 5; b++)
 				g->avg_bins.bin_n[b] += eb->bin_n[b];
 		}
-		if (tp->need_minmax && ge != NULL)
+		if (tp->need_minmax && rv.ge != NULL)
 		{
-			const SiftScopeGroupExt *ex = &ge[lm->avg_slot];
+			const SiftScopeGroupExt *ex = &rv.ge[lm->avg_slot];
 
 			if (!g->has_minmax)
 			{

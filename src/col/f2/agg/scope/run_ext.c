@@ -730,24 +730,18 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 
 		for (uint32 i = 0; i < sd->ngroups; i++)
 		{
-			const char *rec = sd->groups + (Size) i * rsz;
-			const int64 *keys = (const int64 *) rec;
-			const uint64 cnt = *(const uint64 *) (rec + (Size) nk * sizeof(int64));
-			const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
-			const SiftScopeGroupExt *ge = cube->shape.minmax ?
-				(const SiftScopeGroupExt *) ((const char *) gm + (Size) cube->shape.nmeas * sizeof(SiftScopeGroupM)) : NULL;
-			const SiftScopeGroupBins *gb = cube->shape.dim_bins ? sift_rec_bins(&cube->shape, (char *) rec, nk) : NULL;
+			const SiftScopeRecView rv = sift_rec_view(&cube->shape, sd->groups + (Size) i * rsz, nk);
 
 			CHECK_FOR_INTERRUPTS();
-			if (cnt == 0)
+			if (rv.cnt == 0)
 				continue;
-			if (!sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot, inexact))
+			if (!sift_f2_scope_ext_cell_matches(sp, sc, dx, rv.keys, dim_slot, inexact))
 			{
 				if (*inexact)
 					return;
 				continue;
 			}
-			ext_accumulate(sp, sc, dx, ext, cube->shape, keys, dim_slot, cnt, gm, ge, gb, &single, inexact);
+			ext_accumulate(sp, sc, dx, ext, cube->shape, rv.keys, dim_slot, rv.cnt, rv.gm, rv.ge, rv.gb, &single, inexact);
 			if (*inexact)
 				return;
 		}
@@ -769,39 +763,33 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 		ht = palloc0(ht_cap * sizeof(uint32));
 		for (uint32 i = 0; i < sd->ngroups; i++)
 		{
-			const char *rec = sd->groups + (Size) i * rsz;
-			const int64 *keys = (const int64 *) rec;
-			const uint64 cnt = *(const uint64 *) (rec + (Size) nk * sizeof(int64));
-			const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
-			const SiftScopeGroupExt *ge = cube->shape.minmax ?
-				(const SiftScopeGroupExt *) ((const char *) gm + (Size) cube->shape.nmeas * sizeof(SiftScopeGroupM)) : NULL;
-			const SiftScopeGroupBins *gb = cube->shape.dim_bins ? sift_rec_bins(&cube->shape, (char *) rec, nk) : NULL;
+			const SiftScopeRecView rv = sift_rec_view(&cube->shape, sd->groups + (Size) i * rsz, nk);
 
 
 			ExtBucket  *b;
 
 			CHECK_FOR_INTERRUPTS();
-			if (cnt == 0)
+			if (rv.cnt == 0)
 				continue;
 			for (int s = 0; s < sp->ngroup_dims; s++)
 				if (sp->dim_groups[s].join < 0 &&
 					sc->meta.dim_desc[sp->dim_groups[s].dim].kind == SIFT_SDIM_DICT &&
-					keys[dim_slot[sp->dim_groups[s].dim]] == SIFT_SCOPE_DIM_DICT_UNSEEN)
+					rv.keys[dim_slot[sp->dim_groups[s].dim]] == SIFT_SCOPE_DIM_DICT_UNSEEN)
 				{
 					*inexact = true;
 					return;
 				}
-			if (!sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot, inexact))
+			if (!sift_f2_scope_ext_cell_matches(sp, sc, dx, rv.keys, dim_slot, inexact))
 			{
 				if (*inexact)
 					return;
 				continue;
 			}
 			if (ext == NULL)
-				b = find_bucket_i64(buckets, &nb, ht, ht_cap - 1, keys[dim_slot[sp->dim_groups[0].dim]], sp->naggs);
+				b = find_bucket_i64(buckets, &nb, ht, ht_cap - 1, rv.keys[dim_slot[sp->dim_groups[0].dim]], sp->naggs);
 			else
 			{
-				if (!sift_f2_scope_resolve_dim_out(sp, sc, ext, keys, dim_slot, rvals, rnulls, inexact))
+				if (!sift_f2_scope_resolve_dim_out(sp, sc, ext, rv.keys, dim_slot, rvals, rnulls, inexact))
 				{
 					if (*inexact)
 						return;
@@ -809,7 +797,7 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 				}
 				b = ext_find_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, rvals, rnulls);
 			}
-			ext_accumulate(sp, sc, dx, ext, cube->shape, keys, dim_slot, cnt, gm, ge, gb, b, inexact);
+			ext_accumulate(sp, sc, dx, ext, cube->shape, rv.keys, dim_slot, rv.cnt, rv.gm, rv.ge, rv.gb, b, inexact);
 			if (*inexact)
 				return;
 		}
