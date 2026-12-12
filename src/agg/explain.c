@@ -18,6 +18,7 @@
 
 #include "agg/explain.h"
 #include "agg/expr/num.h"
+#include "agg/join/lookup.h"
 #include "agg/order/cut.h"
 #include "agg/par/par.h"
 #include "agg/qual/bqual.h"
@@ -183,38 +184,9 @@ join_tag(SiftAggJoinMode mode)
 	}
 }
 
-typedef struct LookupReads
-{
-	double		read;
-	double		loaded;
-	double		index_scans;
-	double		probes;
-} LookupReads;
-
-/* the rows the scans of the lookup plans read, the rows they passed on and the index scans they ran, as the Lookup line of SiftAgg counts them */
-static bool
-lookup_reads(PlanState *ps, LookupReads *r)
-{
-	const Plan *plan = ps->plan;
-	SiftNodeInstr *in = ps->instrument;
-
-	if (in != NULL)
-	{
-		InstrEndLoop(in);
-		if (IsA(plan, SeqScan) || IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) || IsA(plan, BitmapHeapScan))
-		{
-			r->read += in->ntuples + in->nfiltered1 + in->nfiltered2;
-			r->loaded += in->ntuples;
-		}
-		if (IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) || IsA(plan, BitmapIndexScan))
-			r->index_scans += in->nloops;
-	}
-	return planstate_tree_walker(ps, lookup_reads, r);
-}
-
 /* the runs of the sub-select of a probed dimension, one for each key: the loops of its LIMIT */
 static bool
-probe_runs(PlanState *ps, LookupReads *r)
+probe_runs(PlanState *ps, SiftLookupReads *r)
 {
 	if (IsA(ps->plan, Limit) && ps->instrument != NULL)
 	{
@@ -228,14 +200,14 @@ probe_runs(PlanState *ps, LookupReads *r)
 static void
 explain_lookup_reads(CustomScanState *css, const SiftAggExt *ext, uint64 rows_shared, int first_rows, ExplainState *es)
 {
-	LookupReads r = {0};
+	SiftLookupReads r = {0};
 	SiftExplainLine ln;
 
 	if (!es->analyze)
 		return;
 	for (int d = 0; d < ext->ndims; d++)
 	{
-		lookup_reads(list_nth(css->custom_ps, d), &r);
+		sift_lookup_reads(list_nth(css->custom_ps, d), &r);
 		if (ext->dim[d].probed)
 			probe_runs(list_nth(css->custom_ps, d), &r);
 	}

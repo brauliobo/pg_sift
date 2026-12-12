@@ -8,7 +8,6 @@ src/agg/distinct/fused.c	84
 src/agg/distinct/tiered.c	16
 src/agg/distinct/u64.c	84
 src/agg/exists_plan.c	10
-src/agg/explain.c	14
 src/agg/explain_stats.c	8
 src/agg/filter/eval.c	16
 src/agg/first/node.c	17
@@ -34,7 +33,6 @@ src/agg/join/batch_pipe.c	28
 src/agg/join/dim_guard.c	10
 src/agg/join/grace.c	45
 src/agg/join/join.c	16
-src/agg/join/lookup.c	14
 src/agg/join/pairs.c	20
 src/agg/join/push.c	10
 src/agg/join/raise_dims.c	10

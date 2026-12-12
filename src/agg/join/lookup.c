@@ -187,15 +187,8 @@ sift_agg_resid_filter_head(SiftAggResid *r, int dim, int n, const SiftVec *const
 	resid_filter(r, &(*head)[n - 1], cols, bs);
 }
 
-typedef struct LookupReads
-{
-	double		read;
-	double		loaded;
-	double		index_scans;
-} LookupReads;
-
-static bool
-lookup_reads(PlanState *ps, LookupReads *r)
+bool
+sift_lookup_reads(PlanState *ps, SiftLookupReads *r)
 {
 	const Plan *plan = ps->plan;
 	SiftNodeInstr *in = ps->instrument;
@@ -211,19 +204,19 @@ lookup_reads(PlanState *ps, LookupReads *r)
 		if (IsA(plan, IndexScan) || IsA(plan, IndexOnlyScan) || IsA(plan, BitmapIndexScan))
 			r->index_scans += in->nloops;
 	}
-	return planstate_tree_walker(ps, lookup_reads, r);
+	return planstate_tree_walker(ps, sift_lookup_reads, r);
 }
 
 void
 sift_agg_explain_lookup_reads(List *dims, ExplainState *es)
 {
-	LookupReads r = {0};
+	SiftLookupReads r = {0};
 	SiftExplainLine ln;
 
 	if (!es->analyze)
 		return;
 	foreach_ptr(PlanState, ps, dims)
-		lookup_reads(ps, &r);
+		sift_lookup_reads(ps, &r);
 	sift_explain_begin(&ln, es, "Lookup");
 	sift_explain_int(&ln, "Lookup Rows Read", NULL, "rows read", (int64) r.read, SIFT_XI_KEEP);
 	sift_explain_int(&ln, "Lookup Rows Loaded", NULL, "rows loaded", (int64) r.loaded, SIFT_XI_KEEP);

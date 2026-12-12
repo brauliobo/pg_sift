@@ -54,6 +54,18 @@ extern void sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const
 /* The same with only the first n conditions of that kind, in the order they run (n 0: all rows pass) */
 extern void sift_agg_resid_filter_head(SiftAggResid *r, int dim, int n, const SiftVec *const *cols, SiftBatchSel *bs);
 
+/* What the scans of the plans of lookups ran, as the Lookup lines of EXPLAIN ANALYZE count it; probes: the direct probes of a child plan (agg/explain.c) */
+typedef struct SiftLookupReads
+{
+	double		read;			/* rows the scans read */
+	double		loaded;			/* rows they passed on */
+	double		index_scans;
+	double		probes;
+} SiftLookupReads;
+
+/* Adds what the scans of the plan of ps and below it ran to r (a planstate_tree_walker) */
+extern bool sift_lookup_reads(PlanState *ps, SiftLookupReads *r);
+
 /* The Lookup line of EXPLAIN ANALYZE: the rows the plans of the dimensions (dims, their PlanStates) read and passed on, and the index scans they ran */
 extern void sift_agg_explain_lookup_reads(List *dims, ExplainState *es);
 
