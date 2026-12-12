@@ -88,10 +88,7 @@ extern int	sift_agg_scope_find_layout_dim(const ScopePlan *p, int col, int path,
 extern bool sift_agg_scope_compile_dim_set(ScopePlan *p, const ScalarArrayOpExpr *sa);
 
 /* dim_compose.c */
-extern bool sift_agg_scope_check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, RelOptInfo *drel,
-										 RelOptInfo *out, GroupPathExtraData *extra,
-										 AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type,
-										 bool *is_left_out, bool *check_dup_out, bool *used_out);
+extern bool sift_agg_scope_add_dim_rel(ScopePlan *p, RelOptInfo *drel, RelOptInfo *out, GroupPathExtraData *extra, Relids *dim_relids);
 
 /* map_each.c: CROSS JOIN LATERAL jsonb_each(map) over complete SiftScopeMapMeasures */
 extern bool sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,

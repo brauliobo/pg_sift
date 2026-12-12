@@ -217,30 +217,8 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 			{
 				p.dim_rels = palloc_array(ScopeDimRel, nr - 2);
 				for (int di = 0; di < nr && dims_ok; di++)
-				{
-					RelOptInfo *dr;
-					AttrNumber	pk_att = InvalidAttrNumber,
-								fk_att = InvalidAttrNumber;
-					Oid			pk_type = InvalidOid;
-					bool		is_left = false,
-								check_dup = false,
-								used_out = false;
-
-					if (di == fi || di == pi)
-						continue;
-					dr = root->simple_rel_array[rtis[di]];
-					if (dr == NULL || !sift_agg_scope_check_dim_rel(root, fact, p.pairs, dr, out, extra,
-																	&pk_att, &fk_att, &pk_type,
-																	&is_left, &check_dup, &used_out))
-						dims_ok = false;
-					else
-					{
-						const int	k = p.ndim_rels++;
-
-						p.dim_rels[k] = (ScopeDimRel) {.rel = dr,.pk_att = pk_att,.fk_att = fk_att,.pk_type = pk_type,.left = is_left,.check_dup = check_dup};
-						dim_relids = bms_add_member(dim_relids, dr->relid);
-					}
-				}
+					if (di != fi && di != pi)
+						dims_ok = sift_agg_scope_add_dim_rel(&p, root->simple_rel_array[rtis[di]], out, extra, &dim_relids);
 				if (!dims_ok || !sift_agg_scope_facts_joininfo_ok(root, fact, dim_relids))
 				{
 					bms_free(dim_relids);

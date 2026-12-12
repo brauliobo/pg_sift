@@ -885,11 +885,16 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 }
 
 bool
-sift_agg_scope_check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, RelOptInfo *drel, RelOptInfo *out, GroupPathExtraData *extra,
-							 AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type, bool *is_left_out, bool *check_dup_out, bool *used_out)
+sift_agg_scope_add_dim_rel(ScopePlan *p, RelOptInfo *drel, RelOptInfo *out, GroupPathExtraData *extra, Relids *dim_relids)
 {
-	bool		is_union_all = false;
-	Oid			pk_index = InvalidOid;
+	PlannerInfo *root = p->root;
+	bool		is_union_all = false,
+				is_left = false,
+				used_out = false;
+	Oid			pk_index = InvalidOid,
+				pk_type = InvalidOid;
+	AttrNumber	pk_att = InvalidAttrNumber,
+				fk_att = InvalidAttrNumber;
 	double		scoped_members_est;
 
 	if (drel == NULL || drel->reloptkind != RELOPT_BASEREL ||
@@ -897,16 +902,18 @@ sift_agg_scope_check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pa
 		!sift_agg_scope_dim_rel_source_ok(root, drel, &is_union_all) ||
 		!agg_rel_security_ok(root, drel))
 		return false;
-	scoped_members_est = Min(pairs->rows, fact->rows);
+	scoped_members_est = Min(p->pairs->rows, p->fact->rows);
 	if (Min(drel->rows, scoped_members_est) > SIFT_SCOPE_DIM_JOIN_PLAN_ROWS)
 		return false;
 	foreach_node(RestrictInfo, ri, drel->baserestrictinfo)
 		if (!agg_node_alone((Node *) ri->clause) || agg_planned_dim_may_raise(root, (Node *) ri->clause))
 			return false;
-	if (!sift_agg_scope_dim_join_edge(root, fact, drel, is_left_out, pk_att, fk_att, pk_type, &pk_index, !is_union_all, false))
+	if (!sift_agg_scope_dim_join_edge(root, p->fact, drel, &is_left, &pk_att, &fk_att, &pk_type, &pk_index, !is_union_all, false) ||
+		!sift_agg_scope_check_dim_output_usage(root, drel->relid, out, extra, pk_att, &used_out))
 		return false;
-	*check_dup_out = is_union_all;
-	return sift_agg_scope_check_dim_output_usage(root, drel->relid, out, extra, *pk_att, used_out);
+	p->dim_rels[p->ndim_rels++] = (ScopeDimRel) {.rel = drel,.pk_att = pk_att,.fk_att = fk_att,.pk_type = pk_type,.left = is_left,.check_dup = is_union_all};
+	*dim_relids = bms_add_member(*dim_relids, drel->relid);
+	return true;
 }
 
 bool
@@ -939,26 +946,8 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 				continue;
 			p.dim_rels = palloc_array(ScopeDimRel, nr - 2);
 			for (int di = 0; di < nr && dims_ok; di++)
-			{
-				RelOptInfo *dr;
-				AttrNumber	pk_att = InvalidAttrNumber, fk_att = InvalidAttrNumber;
-				Oid			pk_type = InvalidOid;
-				bool		is_left = false, check_dup = false, used_out = false;
-
-				if (di == fi || di == pi)
-					continue;
-				dr = root->simple_rel_array[rtis[di]];
-				if (dr == NULL || !sift_agg_scope_check_dim_rel(root, fact, p.pairs, dr, out, extra, &pk_att, &fk_att, &pk_type,
-																 &is_left, &check_dup, &used_out))
-					dims_ok = false;
-				else
-				{
-					int			k = p.ndim_rels++;
-
-					p.dim_rels[k] = (ScopeDimRel) {.rel = dr,.pk_att = pk_att,.fk_att = fk_att,.pk_type = pk_type,.left = is_left,.check_dup = check_dup};
-					dim_relids = bms_add_member(dim_relids, dr->relid);
-				}
-			}
+				if (di != fi && di != pi)
+					dims_ok = sift_agg_scope_add_dim_rel(&p, root->simple_rel_array[rtis[di]], out, extra, &dim_relids);
 			if (!dims_ok || p.ndim_rels == 0 || !sift_agg_scope_facts_joininfo_ok(root, fact, dim_relids))
 			{
 				bms_free(dim_relids);
