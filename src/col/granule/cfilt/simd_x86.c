@@ -139,7 +139,7 @@ typedef struct HpackLoad
 	size_t		total;
 } HpackLoad;
 
-SIFT_TARGET_AVX2 static inline void
+SIFT_TARGET_AVX2 static pg_attribute_always_inline void
 hpack_load_init(HpackLoad *l, uint32 bits, uint32 n)
 {
 	*l = (HpackLoad) {.bits = bits,.guard = hpack_guard_bytes(bits),.total = ((size_t) n * bits + 7) / 8};
