@@ -1282,3 +1282,4 @@ src/col/dictshm/ring.c	src/col/dictshm/dictshm.c
 src/col/f2/vacuum/seal.c	src/col/f2/vacuum/run.c	
 src/col/f2/build/loser.c	src/col/f2/build/stage_merge.c	cursor_
 src/col/f2/scope/members.c	src/col/f2/scope/twohop.c	sift_f2s_
+src/bm25/step_run.c	src/bm25/step.c	

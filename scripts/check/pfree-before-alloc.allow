@@ -46,8 +46,6 @@ src/bm25/prefix.c	union_merge_scratch	u->keys
 src/bm25/prefix.c	union_merge_scratch	u->mtf
 src/bm25/runs/segs.c	seg_sample	ss->cap
 src/bm25/score_fallback.c	add_leaf	c->maxleaf
-src/bm25/step.c	merge_sel_busy_add	sel->busycap
-src/bm25/step.c	merge_sel_room	sel->cap
 src/bm25/step.c	pack_doc	pk->cap
 src/col/f1/amscan/amscan.c	col_getbitmap	so->cap
 src/col/f1/batch/int.h	code_map	t->cap

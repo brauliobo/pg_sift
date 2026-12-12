@@ -1,5 +1,5 @@
 /*
- * test/unit/bm25/step_safety.c - C7 (MergeSel busycap growth across merge_once retries)
+ * test/unit/bm25/step_safety.c - busy claims during merge selection
  * and H12b (pack_doc huge allocation past MaxAllocSize).
  */
 #include "postgres.h"
@@ -16,7 +16,6 @@ int			temp_file_limit = -1;
 
 #include "core/sift.h"
 
-/* Stubs for merge_once retry loop (C7) */
 static SiftOptions stub_opts = {
 	.write_buffer_limit = 1024,
 	.merge_fanin = 4,
@@ -36,11 +35,12 @@ test_sift_index_options(Relation index)
 
 static int	dir_read_calls;
 static int	claim_calls;
+static Size reader_budget = (Size) 64 * 1024 * 1024;
 
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 {
-	return (Size) 64 * 1024 * 1024;
+	return reader_budget;
 }
 
 int
@@ -55,35 +55,27 @@ sift_store_meta_has_flag(Relation index, uint32 flag)
 	return false;
 }
 
+uint32
+sift_dir_version(Relation index)
+{
+	return dir_read_calls;
+}
+
 SiftDirSnapshot *
 sift_dir_read(Relation index)
 {
-	/*
-	 * Always returns 4 immutable segments (so snap->nsegs never exceeds sel->cap == 4),
-	 * rotating generations on each read so concurrent workers keep claiming new gens.
-	 */
-	int			nsegs = 4;
+	int			nsegs = 16;
 	SiftDirSnapshot *snap = palloc0(sizeof(SiftDirSnapshot) + nsegs * sizeof(SiftSegEntry));
-	uint64		base = (uint64) dir_read_calls++ * 10 + 1;
 
+	snap->version = ++dir_read_calls;
 	snap->nsegs = nsegs;
 	for (int i = 0; i < nsegs; i++)
 	{
-		snap->segs[i].gen = base + i;
+		snap->segs[i].gen = i + 1;
 		snap->segs[i].kind = SIFT_SEG_IMMUTABLE;
 		snap->segs[i].bytes = 4096;
 	}
 	return snap;
-}
-
-SiftDirSnapshot *
-sift_dir_copy(const SiftDirSnapshot *src)
-{
-	Size		sz = sizeof(SiftDirSnapshot) + src->nsegs * sizeof(SiftSegEntry);
-	SiftDirSnapshot *dst = palloc(sz);
-
-	memcpy(dst, src, sz);
-	return dst;
 }
 
 void
@@ -92,20 +84,6 @@ sift_dir_free(SiftDirSnapshot *snap)
 	if (snap->chain != NULL)
 		pfree(snap->chain);
 	pfree(snap);
-}
-
-int
-sift_merge_pick(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot *snap, bool force, SiftSegEntry *out)
-{
-	int			n = 0;
-
-	/* Stop after 4 rounds (16 busy generations > initial sel->cap of 4) */
-	if (dir_read_calls > 4)
-		return 0;
-	for (int i = 0; i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE)
-			out[n++] = snap->segs[i];
-	return n >= 2 ? n : 0;
 }
 
 LockAcquireResult
@@ -122,20 +100,117 @@ LockRelease(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
 }
 
 static void
-check_merge_busy_grow(void *arg)
+check_merge_busy(void *arg)
 {
 	RelationData fake = {0};
 	uint64		busy = 0;
-	bool		cut = false;
 	SiftStepResult r;
 
 	fake.rd_id = 42;
 	dir_read_calls = 0;
 	claim_calls = 0;
-	r = merge_once(&fake, false, SIFT_GOAL_ANY, false, &busy, &cut);
+	r = merge_next(&fake, false, SIFT_GOAL_ANY, false, &busy);
 	SIFT_CHECKF(r == SIFT_STEP_IDLE, "expected SIFT_STEP_IDLE, got %d", (int) r);
 	SIFT_CHECKF(busy == 1, "expected first busy gen 1, got %llu", (unsigned long long) busy);
-	SIFT_CHECKF(claim_calls == 16, "expected 16 claim attempts across 4 retries, got %d", claim_calls);
+	SIFT_CHECKF(dir_read_calls == 1, "expected one load, got %d", dir_read_calls);
+	SIFT_CHECKF(claim_calls == 13, "expected 13 busy generations before fewer than four remain, got %d", claim_calls);
+}
+
+static void
+pick_with_budget(void *arg)
+{
+	SiftDirSnapshot *snap = sift_dir_read(NULL);
+	MergeSel	sel = {.seg = palloc(snap->nsegs * sizeof(SiftSegEntry))};
+
+	*(int *) arg = pick_merge(NULL, snap, false, SIFT_GOAL_ANY, &sel);
+}
+
+static void
+check_reader_pair(void)
+{
+	SiftSegReadPlan plan = {0};
+	SiftSegEntry e = {0};
+	Size		lo = 0,
+				hi = reader_budget;
+	int			n = 0;
+
+	sift_seg_read_plan_add(&plan, &e);
+	sift_seg_read_plan_add(&plan, &e);
+	while (lo + 1 < hi)
+	{
+		Size		mid = lo + (hi - lo) / 2;
+
+		if (sift_seg_read_plan_fits(&plan, mid))
+			hi = mid;
+		else
+			lo = mid;
+	}
+	reader_budget = lo;
+	SIFT_CHECKF(!pgshim_try(pick_with_budget, &n) && pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+				"pair admitted below its budget: %d", n);
+	pgshim_reset();
+	reader_budget = hi;
+	SIFT_CHECKF(pgshim_try(pick_with_budget, &n) && n == 2, "pair at its budget: %d, %s", n, pgshim_errmsg);
+	pgshim_reset();
+}
+
+static void
+check_merge_sequence(void *arg)
+{
+	SiftDirSnapshot *snap = palloc0(sizeof(SiftDirSnapshot) + 6 * sizeof(SiftSegEntry));
+	SiftDirSnapshot *fresh = palloc0(sizeof(SiftDirSnapshot) + 6 * sizeof(SiftSegEntry));
+	SiftMergePolicy policy = {.tier_base = 1,.fanin = 2,.max_merge_bytes = 12};
+	SiftSegEntry inputs[6],
+				expected[6];
+
+	for (unsigned shape = 0; shape < (1U << 12); shape++)
+	{
+		SiftMergeQueue q = {0};
+		SiftMergePolicy retained = policy;
+		uint64		gen = 7;
+
+		retained.queue = &q;
+		snap->nsegs = fresh->nsegs = 6;
+		for (int i = 0; i < 6; i++)
+			snap->segs[i] = fresh->segs[i] = (SiftSegEntry) {
+				.kind = SIFT_SEG_IMMUTABLE,.gen = i + 1,.bytes = 1U << ((shape >> (2 * i)) & 3)
+			};
+		for (;;)
+		{
+			int			n = sift_merge_pick(NULL, &retained, snap, false, inputs);
+			int			want = sift_merge_pick(NULL, &policy, fresh, false, expected);
+			int			k = 0;
+			bool		written = shape % 3 != 0,
+						placed = false;
+			SiftSegEntry out = {.kind = SIFT_SEG_IMMUTABLE,.gen = gen++};
+
+			SIFT_CHECKF(n == want && !memcmp(inputs, expected, n * sizeof(*inputs)), "stale pick for shape %u", shape);
+			if (!n)
+				break;
+			n = Min(n, 2 + (int) (shape % 3));
+			for (int i = 0; i < n; i++)
+				out.bytes += inputs[i].bytes;
+			for (int i = 0; i < fresh->nsegs; i++)
+			{
+				int			j = 0;
+
+				while (j < n && inputs[j].gen != fresh->segs[i].gen)
+					j++;
+				if (j == n)
+					fresh->segs[k++] = fresh->segs[i];
+				else if (written && !placed)
+				{
+					fresh->segs[k++] = out;
+					placed = true;
+				}
+			}
+			fresh->nsegs = k;
+			sift_merge_replace(&q, snap, n, written ? &out : NULL);
+		}
+		pfree(q.order);
+	}
+	pfree(fresh);
+	pfree(snap);
 }
 
 static void
@@ -211,9 +286,12 @@ int
 main(void)
 {
 	check_merge_overlap();
+	SIFT_CHECKF(pgshim_try(check_merge_sequence, NULL), "merge sequence test failed: %s", pgshim_errmsg);
+	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(check_pack_doc_huge, NULL), "pack_doc huge test failed: %s", pgshim_errmsg);
 	pgshim_reset();
-	SIFT_CHECKF(pgshim_try(check_merge_busy_grow, NULL), "merge_once busycap test failed: %s", pgshim_errmsg);
+	SIFT_CHECKF(pgshim_try(check_merge_busy, NULL), "merge claims test failed: %s", pgshim_errmsg);
 	pgshim_reset();
+	check_reader_pair();
 	return sift_check_summary();
 }

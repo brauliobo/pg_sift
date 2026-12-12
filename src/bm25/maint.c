@@ -116,6 +116,7 @@ static const SiftMaintOps bm25_ops = {
 	.vacuum_seal = sift_wbuf_seal_vacuum,
 	.promote_next = promote_next,
 	.merge_next = merge_next,
+	.merge_locked = merge_locked,
 	.bulkdelete_immutable = bulkdelete_immutable,
 	.bulkdelete_wbuf = bulkdelete_wbuf,
 	.vacuum_truncate = vacuum_truncates,

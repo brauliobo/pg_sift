@@ -49,11 +49,14 @@ sift_mops_sql_merge(const SiftMaintOps *ops, PG_FUNCTION_ARGS)
 	sift_maint_lock(index, true);
 	sift_errctx_push(&ctx, RelationGetRelid(index));
 	promote_locked(ops, index, force && ops->force_seals, true);
-	while (ops->merge_next(index, force && n == 0, SIFT_GOAL_ANY, true, &busy) == SIFT_STEP_DONE)
-	{
-		n++;
-		CHECK_FOR_INTERRUPTS();
-	}
+	if (ops->merge_locked)
+		n = ops->merge_locked(index, force);
+	else
+		while (ops->merge_next(index, force && n == 0, SIFT_GOAL_ANY, true, &busy) == SIFT_STEP_DONE)
+		{
+			n++;
+			CHECK_FOR_INTERRUPTS();
+		}
 	sift_errctx_pop(&ctx);
 	sift_maint_unlock(index);
 	/* also when no merge was due: the end a merge left is cut by the first call that finds the lock free, however many calls the busy ones were */

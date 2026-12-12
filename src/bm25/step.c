@@ -1,20 +1,18 @@
 /*
- * bm25/step.c - the maintenance steps of a BM25 index: the claims on the segments a step replaces, a step run in a
- * subtransaction, the promotion of a sealed write buffer and the tiered merge.
+ * bm25/step.c - the maintenance steps of a BM25 index: the claims on the segments a step replaces, the
+ * promotion of a sealed write buffer and the tiered merge.
  */
 #include "postgres.h"
 
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "access/tableam.h"
-#include "access/xact.h"
 #include "catalog/index.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "executor/executor.h"
-#include "mb/pg_wchar.h"
 #include "miscadmin.h"
-#include "core/errctx.h"
 #include "core/sift.h"
 #include "port/pg_bswap.h"
 #include "storage/fd.h"
@@ -25,9 +23,9 @@
 #include "utils/builtins.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
+#include "utils/timestamp.h"
 #include "utils/snapmgr.h"
 #include "utils/tuplesort.h"
-#include "utils/timestamp.h"
 
 #include "bm25/analyze/analyze.h"
 #include "bm25/doc.h"
@@ -37,20 +35,73 @@
 #include "core/compat.h"
 #include "core/f1/lane.h"
 #include "core/maint/pacer.h"
-#include "core/quarantine/quarantine.h"
 #include "core/maint/maint.h"
 #include "core/maint/int.h"
 #include "core/maint/vacuum.h"
 #include "bm25/merge/merge.h"
 #include "bm25/wbuf.h"
-#include "core/subxact.h"
 #include "core/varint.h"
 #include "core/visibility/visibility.h"
 #include "core/memtrack.h"
-#include "core/meta_peek.h"
+#include "core/bounds.h"
 #include "table/dispatch.h"
 
-#define CLAIM_TRIES			8		/* picks of a step whose segments others replaced meanwhile */
+#ifdef SIFT_TESTING
+#include "core/catname.h"
+#include "core/sql/sql.h"
+#include "executor/instrument.h"
+
+SiftMergeWork sift_merge_work;
+static BufferUsage selection_io;
+static WalUsage selection_wal;
+
+PG_FUNCTION_INFO_V1(sift_test_merge_work);
+PG_FUNCTION_INFO_V1(sift_test_merge_claim);
+
+Datum
+sift_test_merge_claim(PG_FUNCTION_ARGS)
+{
+	Relation	index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
+	bool		claimed = claim(index, PG_GETARG_INT64(1), false);
+
+	index_close(index, RowExclusiveLock);
+	PG_RETURN_BOOL(claimed);
+}
+
+Datum
+sift_test_merge_work(PG_FUNCTION_ARGS)
+{
+	Datum		v[] = {
+		Int64GetDatum(sift_merge_work.loads),
+		Int64GetDatum(sift_merge_work.visits),
+		Int64GetDatum(sift_merge_work.orderings),
+		Int64GetDatum(sift_merge_work.comparisons),
+		Int64GetDatum(sift_merge_work.additions),
+		Int64GetDatum(sift_merge_work.removals),
+		Int64GetDatum(sift_merge_work.rechecks),
+		Int64GetDatum(sift_merge_work.publications),
+		Int64GetDatum(sift_merge_work.recycles),
+		Int64GetDatum(sift_merge_work.max_inputs),
+		Int64GetDatum(sift_merge_work.workspace),
+		Int64GetDatum(selection_io.shared_blks_hit),
+		Int64GetDatum(selection_io.shared_blks_read),
+		Int64GetDatum(selection_io.shared_blks_dirtied),
+		Int64GetDatum(selection_io.shared_blks_written),
+		Int64GetDatum(selection_io.temp_blks_read),
+		Int64GetDatum(selection_io.temp_blks_written),
+		Int64GetDatum(selection_wal.wal_bytes)
+	};
+	bool		nulls[lengthof(v)] = {0};
+
+	if (PG_GETARG_BOOL(0))
+	{
+		sift_merge_work = (SiftMergeWork) {0};
+		selection_io = (BufferUsage) {0};
+		selection_wal = (WalUsage) {0};
+	}
+	return sift_result_row(fcinfo, v, nulls);
+}
+#endif
 
 bool
 claim(Relation index, uint64 gen, bool wait)
@@ -86,145 +137,6 @@ score_ref(Relation index)
 	const SiftOptions *opts = sift_index_options(index);
 
 	return (SiftScoreRef) {(float4) opts->k1, (float4) opts->b, 0};
-}
-
-/* Counts the failure for the backoff and keeps what sift.workers shows of it */
-static bool
-stamp_failure(SiftMetaPageData *meta, void *arg)
-{
-	const ErrorData *err = arg;
-	uint32		failures = meta->flags & SIFT_META_FAILURES_MASK;
-	TimestampTz now = GetCurrentTimestamp();
-
-	meta->flags = (meta->flags & ~SIFT_META_FAILURES_MASK) | Min(failures + 1, SIFT_META_FAILURES_MASK);
-	meta->failures_total = Min(meta->failures_total + 1, PG_UINT32_MAX - 1);
-	meta->maint_requested_at = meta->maint_failed_at = now;
-	meta->maint_errcode = err->sqlerrcode;
-	memset(meta->maint_errmsg, 0, sizeof(meta->maint_errmsg));
-	memcpy(meta->maint_errmsg, err->message, pg_mbcliplen(err->message, strlen(err->message), sizeof(meta->maint_errmsg) - 1));
-	return true;
-}
-
-/* The WARNING of a maintenance step that failed and is retried: kind is "sift" or "sift_col", index the open index for the hint (NULL: it is gone) */
-static void
-sift_maint_warn_failure(const char *kind, const char *name, Relation index, ErrorData *err)
-{
-	ereport(WARNING,
-			(errcode(err->sqlerrcode),
-			 errmsg("%s index \"%s\": maintenance failed: %s", kind, name, err->message),
-			 errdetail("It is retried later, after a growing delay."),
-			 index ? errhint("Inspect SELECT * FROM sift.health(%s); or retry with SELECT sift.merge(%s);",
-							 quote_literal_cstr(sift_index_ident(index)), quote_literal_cstr(sift_index_ident(index))) : 0));
-}
-
-/* What a worker that failed says, from a transaction of its own (the one that failed is gone), with the index open for the hint of the warning; the index may be gone as well */
-static void
-warn_worker_failure(const char *kind, Oid indexoid, const char *name, ErrorData *err)
-{
-	Relation	index;
-
-	StartTransactionCommand();
-	index = sift_try_open_index(indexoid, AccessShareLock);
-	if (sift_damage_caught(err))
-		ereport(WARNING,
-				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-				 errmsg("%s index \"%s\" is quarantined; maintenance stopped", kind, name),
-				 index ? errhint("Queries and maintenance run without it. Rebuild online: REINDEX INDEX CONCURRENTLY %s;", sift_index_ident(index)) : 0));
-	else
-		sift_maint_warn_failure(kind, name, index, err);
-	if (index != NULL)
-		index_close(index, AccessShareLock);
-	CommitTransactionCommand();
-}
-
-/* A background worker whose transaction failed (sift_col steps run outside a subtransaction): its own transaction keeps the failure like run_step does */
-static void
-sift_maint_record_failure(Oid indexoid, ErrorData *err)
-{
-	Relation	index;
-
-	StartTransactionCommand();
-	index = sift_try_open_index(indexoid, RowExclusiveLock);
-	if (index != NULL)
-	{
-		if (sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR)
-			sift_meta_update(index, stamp_failure, err);
-		index_close(index, RowExclusiveLock);
-	}
-	CommitTransactionCommand();
-}
-
-/*
- * A worker whose transaction failed (called from its PG_CATCH, in the memory context it was running in): the error is kept where sift.workers and the backoff of the requests find it,
- * warned as a failed BM25 step is, and the worker goes on or ends as its caller says. Cancellation and shutdown go on as they were.
- */
-void
-sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, MemoryContext cx)
-{
-	ErrorData  *err;
-
-	MemoryContextSwitchTo(cx);
-	err = CopyErrorData();
-	FlushErrorState();
-	AbortCurrentTransaction();
-	if (ERRCODE_TO_CATEGORY(err->sqlerrcode) == ERRCODE_OPERATOR_INTERVENTION)
-		sift_error_rethrow(err);
-	warn_worker_failure(kind, indexoid, name, err);
-	if (!sift_damage_caught(err))
-		sift_maint_record_failure(indexoid, err);
-	FreeErrorData(err);
-}
-
-typedef struct RunStepCtx
-{
-	Relation	index;
-	SiftWriteTarget *wt;
-	StepFn		fn;
-	const void *arg;
-} RunStepCtx;
-
-static void
-run_step_cb(void *arg)
-{
-	RunStepCtx *ctx = arg;
-
-	SIFT_TEST_GATE(sift_test_step_gate && MyBackendType == B_BG_WORKER, 17);
-	ctx->fn(ctx->index, ctx->wt, ctx->arg);
-}
-
-/*
- * Runs fn in a subtransaction, so an ERROR rolls back every buffer lock and pin it held and leaves
- * the blocks fn took in wt unreferenced, which are then returned to the free list. propagate: the
- * ERROR goes on to the caller (an explicit sift.promote() or sift.merge()); otherwise it is logged
- * as a WARNING, counted for the backoff and the step reports SIFT_STEP_FAILED. Cancellation and shutdown
- * always go on. Frees recycled extents first, so the step finds contiguous space.
- */
-SiftStepResult
-run_step(Relation index, bool propagate, StepFn fn, const void *arg)
-{
-	SiftWriteTarget *wt;
-	RunStepCtx	ctx;
-	ErrorData  *err = NULL;
-
-	sift_recycle(index);
-	wt = sift_wt_begin(index, SIFT_WRITE_SHARED);
-	ctx = (RunStepCtx) {.index = index,.wt = wt,.fn = fn,.arg = arg};
-	err = sift_run_in_subxact(run_step_cb, &ctx, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
-	if (err == NULL)
-		return SIFT_STEP_DONE;
-	sift_wt_abort(wt);
-	if (propagate || sift_subxact_must_rethrow(err))
-		sift_subxact_rethrow(err);
-	if (sift_damage_caught(err))
-	{
-		sift_quarantine_stopped(index, SIFT_SKIP_VACUUM);
-		FreeErrorData(err);
-		return SIFT_STEP_FAILED;
-	}
-	sift_maint_warn_failure("sift", RelationGetRelationName(index), index, err);
-	sift_meta_update(index, stamp_failure, err);
-	FreeErrorData(err);
-	return SIFT_STEP_FAILED;
 }
 
 /*
@@ -532,42 +444,26 @@ promote_next(Relation index, bool propagate, uint64 *busy)
 
 typedef struct MergeSel
 {
+	MemoryContext selection;
 	int			n;
 	bool		cut;			/* the pick holds more segments than the merge reads at once: the rest wait for another */
-	int			cap;			/* the entries seg has room for: those of the directory last read */
 	SiftSegEntry *seg;
-	int			nbusy;			/* generations others claimed: the policy leaves them out */
-	int			busycap;
-	uint64	   *busy;
+	SiftDirSnapshot *snap;
+	SiftMergeQueue *queue;
+	uint64		busy;
 } MergeSel;
 
 static void
-merge_sel_room(MergeSel *sel, int nsegs)
+forget_selection(MergeSel *sel)
 {
-	if (nsegs <= sel->cap)
-		return;
-	sel->cap = Max(nsegs, 2 * sel->cap);
-	sel->seg = sel->seg ? repalloc(sel->seg, (Size) sel->cap * sizeof(SiftSegEntry)) : palloc((Size) sel->cap * sizeof(SiftSegEntry));
-}
-
-static void
-merge_sel_busy_add(MergeSel *sel, uint64 gen)
-{
-	if (sel->nbusy == sel->busycap)
+	if (sel->queue && sel->queue->order)
 	{
-		sel->busycap = Max(8, 2 * sel->busycap);
-		sel->busy = sel->busy ? repalloc(sel->busy, (Size) sel->busycap * sizeof(uint64)) : palloc((Size) sel->busycap * sizeof(uint64));
+		pfree(sel->queue->order);
+		*sel->queue = (SiftMergeQueue) {0};
 	}
-	sel->busy[sel->nbusy++] = gen;
-}
-
-static bool
-is_busy(const MergeSel *sel, uint64 gen)
-{
-	for (int i = 0; i < sel->nbusy; i++)
-		if (sel->busy[i] == gen)
-			return true;
-	return false;
+	pfree(sel->seg);
+	sift_dir_free(sel->snap);
+	*sel = (MergeSel) {.selection = sel->selection,.queue = sel->queue};
 }
 
 /*
@@ -578,25 +474,11 @@ static int
 pick_policy(Relation index, const SiftDirSnapshot *snap, bool force, bool dead_only, uint64 hard, MergeSel *msel)
 {
 	SiftMergePolicy pol = {.tier_base = (uint64) sift_index_options(index)->write_buffer_limit * 1024, .fanin = sift_index_options(index)->merge_fanin,
-						   .dead_pct = sift_index_options(index)->dead_rewrite_pct, .max_merge_bytes = hard};
-	SiftDirSnapshot *view = NULL;
-	int			n;
+						   .dead_pct = sift_index_options(index)->dead_rewrite_pct, .max_merge_bytes = hard, .queue = msel->queue};
 
-	if (msel->nbusy > 0)
-	{
-		/* a segment another step claimed is still an entry of the directory but is not offered */
-		view = sift_dir_copy(snap);
-		for (int i = 0; i < view->nsegs; i++)
-			if (is_busy(msel, view->segs[i].gen))
-				view->segs[i].kind = SIFT_SEG_WBUF_SEALED;
-	}
 	if (dead_only)
-		n = sift_merge_pick_dead(index, &pol, view ? view : snap, msel->seg);
-	else
-		n = sift_merge_pick(index, &pol, view ? view : snap, force, msel->seg);
-	if (view)
-		pfree(view);
-	return n;
+		return sift_merge_pick_dead(index, &pol, snap, msel->seg);
+	return sift_merge_pick(index, &pol, snap, force, msel->seg);
 }
 
 /*
@@ -613,7 +495,7 @@ pick_smallest(const SiftDirSnapshot *snap, int want, int fanin, uint64 hard, Mer
 				k = 0;
 
 	for (int i = 0; i < snap->nsegs; i++)
-		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes <= hard / 2 && !is_busy(sel, snap->segs[i].gen))
+		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes <= hard / 2)
 			imm[n++] = snap->segs[i];
 	qsort(imm, n, sizeof(SiftSegEntry), sift_seg_bytes_cmp);
 	for (; k < Min(n, want) && (k < 1 || imm[k].bytes <= fanin * sum); k++)
@@ -686,10 +568,11 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 				soft = merge_soft_cap(goal);
 	Size		budget = merge_budget();
 	SiftSegReadPlan plan = {0};
+	SiftPhaseInputs inputs = sift_phase_inputs();
 	int			k = 0;
 	bool		vacuum = counted && goal == SIFT_GOAL_VACUUM;
 
-	for (int i = 0; i < snap->nsegs; i++)
+	for (int i = 0; counted && i < snap->nsegs; i++)
 		if (snap->segs[i].kind == SIFT_SEG_IMMUTABLE && snap->segs[i].bytes > hard / 2)
 			excess--;
 	if (vacuum && excess > 0)
@@ -699,17 +582,26 @@ pick_merge(Relation index, const SiftDirSnapshot *snap, bool force, SiftMergeGoa
 	if (vacuum && n > 1)
 		n = Min(n, excess + 1);
 
-	/*
-	 * A pair always goes through, so a merge makes progress at any budget and past the rewrite limit: its two readers hold a fixed amount
-	 * whatever the segments. The readers' share and the limit only cap the inputs past the second.
-	 */
 	for (; k < Min(n, MAX_MERGE_FANIN) && sel->seg[k].bytes <= hard - total; k++)
 	{
 		total += sel->seg[k].bytes;
 		sift_seg_read_plan_add(&plan, &sel->seg[k]);
-		if (k >= 2 && (!sift_seg_read_plan_fits(&plan, budget) || total > soft))
+		if (!sift_seg_read_plan_fits(&plan, budget) || (k >= 2 && total > soft))
 			break;
 	}
+	if (!force && !vacuum && n > 1)
+	{
+		inputs.fanin = sift_bound_value(sift_index_options(index)->merge_fanin);
+		inputs.feasible_readers = sift_bound_value(k);
+		k = (int) sift_resource_bound(sift_resource_id(bm25_merge_step_select, inputs_segments, segments), &inputs).value;
+	}
+	else
+		k = Min(k, (int) inputs.lim_bm25_merge_inputs.value);
+	if (k < Min(n, 2) && (k == inputs.lim_bm25_merge_inputs.value || !sift_seg_read_plan_fits(&plan, budget)))
+		ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("insufficient capacity for the minimum BM25 merge inputs"),
+				 errhint("Increase maintenance_work_mem or reduce max_parallel_maintenance_workers.")));
 	if (vacuum && k > 1)
 		k = vacuum_round(n, k);
 	sel->cut = k < n;
@@ -819,90 +711,151 @@ merge_segments(Relation index, SiftWriteTarget *wt, const void *arg)
 	sift_wt_finish(wt);
 	sift_maint_replace(index, wt, mi.gens, in->n, written ? &neu : NULL, mi.release, mi.nrelease,
 					   psprintf("merged %d segments of", in->n), start, written ? neu.ndocs : 0);
+	MERGE_WORK(publications++);
+	MERGE_WORK(max_inputs = Max(sift_merge_work.max_inputs, in->n));
+	if (in->selection)
+	{
+		sift_merge_replace(in->queue, in->snap, in->n, written ? &neu : NULL);
+		in->snap->version++;
+	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }
 
-/* Claims the selected segments; false when another step has some, which the next pick then leaves out */
+/* A busy generation still counts towards the directory bound but cannot be offered again. */
 static bool
 claim_all(Relation index, MergeSel *sel)
 {
-	int			nbusy = sel->nbusy;
-
 	for (int i = 0; i < sel->n; i++)
 		if (!claim(index, sel->seg[i].gen, false))
-			merge_sel_busy_add(sel, sel->seg[i].gen);
-	if (sel->nbusy == nbusy)
-		return true;
-	for (int i = 0; i < sel->n; i++)
-		if (!is_busy(sel, sel->seg[i].gen))
-			unclaim(index, sel->seg[i].gen);
-	return false;
+		{
+			uint64		gen = sel->seg[i].gen;
+
+			if (!sel->busy)
+				sel->busy = gen;
+			for (int j = 0; j < i; j++)
+				unclaim(index, sel->seg[j].gen);
+			if (sel->queue && sel->queue->order)
+				sift_merge_exclude(sel->queue, i);
+			else
+				for (int j = 0; j < sel->snap->nsegs; j++)
+					if (sel->snap->segs[j].gen == gen)
+						sel->snap->segs[j].kind = SIFT_SEG_WBUF_SEALED;
+			return false;
+		}
+	return true;
 }
 
 static bool
 all_there(Relation index, const MergeSel *sel)
 {
 	SiftDirSnapshot *snap;
-	bool		all = true;
+	bool		all;
 
 	snap = sift_dir_read(index);
+	all = !sel->selection || snap->version == sel->snap->version;
 	for (int i = 0; i < sel->n; i++)
 		all &= has_segment(snap, sel->seg[i].gen, SIFT_SEG_IMMUTABLE);
 	sift_dir_free(snap);
 	return all;
 }
 
-/* One merge of segments nobody else is at; busy: the generation of one that is, when that left nothing to merge; cut: the merge left segments of the pick for another */
 static SiftStepResult
-merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint64 *busy, bool *cut)
+merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, MergeSel *sel)
 {
-	SiftDirSnapshot *snap = NULL;
-	MergeSel   *sel = palloc0(sizeof(MergeSel));
-	SiftStepResult	r = SIFT_STEP_IDLE;
+	SiftStepResult r = SIFT_STEP_IDLE;
 
-	for (int tries = 0; tries < CLAIM_TRIES && r == SIFT_STEP_IDLE; tries++)
+	for (;;)
 	{
-		if (snap != NULL)
-			sift_dir_free(snap);
-		snap = sift_dir_read(index);
-		merge_sel_room(sel, snap->nsegs);
-		if ((sel->n = pick_merge(index, snap, force, goal, sel)) == 0)
-			break;
-		/* a pick that met claimed segments learned them (at least one more), so it is not a try: the policy offers the rest next, and a step that leaves the claimed ones to their owners reaches a merge of its own */
-		if (!claim_all(index, sel))
+		MemoryContext parent = CurrentMemoryContext;
+#ifdef SIFT_TESTING
+		BufferUsage io = pgBufferUsage;
+		WalUsage	wal = pgWalUsage;
+#endif
+
+		CHECK_FOR_INTERRUPTS();
+		if (sel->selection)
+			MemoryContextSwitchTo(sel->selection);
+		if (sel->snap && sift_dir_version(index) != sel->snap->version)
+			forget_selection(sel);
+		if (!sel->snap)
 		{
-			tries--;
-			continue;
+			sel->snap = sift_dir_read(index);
+			MERGE_WORK(loads++);
+			sel->seg = palloc(Max(sel->snap->nsegs, 1) * sizeof(*sel->seg));
 		}
+		sel->n = pick_merge(index, sel->snap, force, goal, sel);
+#ifdef SIFT_TESTING
+		if (sel->selection)
+		{
+			int64		bytes = MemoryContextMemAllocated(sel->selection, false) + sizeof(*sel) + sizeof(*sel->queue) +
+				sizeof(SiftSegReadPlan) + sizeof(SiftPhaseInputs) + sizeof(BufferUsage) + sizeof(WalUsage);
+
+			sift_merge_work.workspace = Max(sift_merge_work.workspace, bytes);
+			BufferUsageAccumDiff(&selection_io, &pgBufferUsage, &io);
+			WalUsageAccumDiff(&selection_wal, &pgWalUsage, &wal);
+		}
+#endif
+		MemoryContextSwitchTo(parent);
+		if (!sel->n)
+			return SIFT_STEP_IDLE;
+		if (!claim_all(index, sel))
+			continue;
+		MERGE_WORK(rechecks++);
 		if (all_there(index, sel))
 			r = run_step(index, propagate, merge_segments, sel);
-		/* STOR[STOR-BM25-13]: post-merge freelist recycle + tail truncate check (bounds 2.5x peak merge high_water) */
 		if (r == SIFT_STEP_DONE)
+		{
+			MERGE_WORK(recycles++);
 			sift_recycle(index);
+		}
 		for (int i = 0; i < sel->n; i++)
 			unclaim(index, sel->seg[i].gen);
+		if (r != SIFT_STEP_IDLE)
+			return r;
+		forget_selection(sel);
 	}
-	if (r == SIFT_STEP_IDLE && sel->nbusy > 0)
-		*busy = sel->busy[0];
-	*cut = sel->cut;
-	if (sel->seg)
-		pfree(sel->seg);
-	if (sel->busy)
-		pfree(sel->busy);
-	pfree(sel);
-	sift_dir_free(snap);
-	return r;
 }
 
-/* One merge, or for force every merge it takes to bring all the immutable segments into one when the memory reads fewer at once */
+/* Force may take several passes but counts as one SQL merge. */
+int
+merge_locked(Relation index, bool force)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift merge selection");
+	SiftMergeQueue queue = {0};
+	MergeSel	sel = {.selection = cx,.queue = &queue};
+	int			n = 0;
+
+	while (merge_once(index, force, SIFT_GOAL_ANY, true, &sel) == SIFT_STEP_DONE)
+	{
+		if (!force || n == 0)
+			n++;
+		force = force && sel.cut;
+		if (sel.busy)
+			forget_selection(&sel);
+	}
+	MemoryContextDelete(cx);
+	return n;
+}
+
 SiftStepResult
 merge_next(Relation index, bool force, SiftMergeGoal goal, bool propagate, uint64 *busy)
 {
-	bool		cut;
-	SiftStepResult r = merge_once(index, force, goal, propagate, busy, &cut);
+	SiftMergeQueue queue = {0};
+	MergeSel	sel = {.queue = goal == SIFT_GOAL_VACUUM ? NULL : &queue};
+	SiftStepResult r = SIFT_STEP_IDLE;
+	bool		more;
 
-	while (force && cut && r == SIFT_STEP_DONE && merge_once(index, true, goal, propagate, busy, &cut) == SIFT_STEP_DONE)
-		CHECK_FOR_INTERRUPTS();
+	do
+	{
+		SiftStepResult step = merge_once(index, force, goal, propagate, &sel);
+
+		if (r == SIFT_STEP_IDLE)
+			r = step;
+		if (step == SIFT_STEP_IDLE && sel.busy)
+			*busy = sel.busy;
+		more = force && sel.cut && step == SIFT_STEP_DONE;
+		forget_selection(&sel);
+	} while (more);
 	return r;
 }
