@@ -283,7 +283,7 @@ src/col/f2/cube/test/edit.c	21
 src/col/f2/cube/test/prod.c	8
 src/col/f2/cube/test/refresh.c	29
 src/col/f2/cube/test/rings.c	9
-src/col/f2/cube/test/stream_merge.c	43
+src/col/f2/cube/test/stream_merge.c	17
 src/col/f2/cube/test/truth.c	17
 src/col/f2/cube/topk.c	29
 src/col/f2/cube/wire.h	26

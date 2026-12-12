@@ -832,6 +832,54 @@ check_dual_excl_meta(TCheck *t, const TWorld *w, const SiftScopeMeta *m, SiftSco
 	TCHK(t, m->hdr.nkeys == present_keys, "%s: nkeys=%u want %u", label, m->hdr.nkeys, present_keys);
 }
 
+typedef struct DualExclRun
+{
+	TWorld		w;
+	SiftScopePairMap *pm;
+	SiftScopePool pool;
+	SiftScopeWrite wr;
+	SiftScopeBuildSpec spec;
+	SiftScopeBuildStats st;
+	SiftScopeMeta m;
+} DualExclRun;
+
+/* A production-shape world and a sparse DUAL_EXCL build spec under budget that writes to a pool of pool_cap bytes */
+static void
+dual_excl_begin(TCheck *t, DualExclRun *r, const TWorldSpec *ws, bool sparse_excl, uint64 budget, uint32 pool_cap,
+				uint64 *end_peak)
+{
+	*r = (DualExclRun) {0};
+	tw_gen(&r->w, t, ws);
+	tw_apply_prod_shape(&r->w, sparse_excl);
+	r->pm = tw_pm(&r->w);
+	sift_scpool_init(&r->pool, CurrentMemoryContext, pool_cap);
+	r->wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &r->pool, .read = sift_scpool_read};
+	tw_spec(&r->w, &r->spec, 0);
+	r->spec.flags = (r->spec.flags & ~SIFT_SMETA_NULL_FILTERED) | SIFT_SMETA_DUAL_EXCL;
+	r->spec.mem_budget = budget;
+	r->spec.pool_limit = pool_cap;
+	r->spec.output = &r->wr;
+	r->spec.end_peak_bytes = end_peak;
+}
+
+static void
+dual_excl_open(TCheck *t, DualExclRun *r, const char *label)
+{
+	SiftScopeSection sec = sift_scpool_section(&r->pool);
+
+	TCHK(t, sift_scope_meta_open_range(&r->m, &sec, 0), "%s: meta opens", label);
+	check_dual_excl_meta(t, &r->w, &r->m, r->pm, label);
+}
+
+static void
+dual_excl_free(DualExclRun *r)
+{
+	sift_scope_meta_close(&r->m);
+	sift_scpool_close(&r->pool);
+	sift_spm_free(r->pm);
+	tw_free(&r->w);
+}
+
 /* 5. Multi-key deferred-l1_rows build_end O(1 key) RAM bound + streaming L1 coalescing parity */
 static void
 check_build_end_multikey_mem(TCheck *t, uint64 *out_pre_end, uint64 *out_end_peak, uint64 *out_coal_peak)
@@ -842,14 +890,7 @@ check_build_end_multikey_mem(TCheck *t, uint64 *out_pre_end, uint64 *out_end_pea
 			.nmembers = 512, .maxrows = 240, .granule_rows = 256, .nparts = 4,
 			.months = 36, .nkeys = 512, .keys_per_member = 4, .null_filtered = true
 		};
-		TWorld		w;
-		SiftScopePairMap *pm;
-		SiftScopeBuildSpec spec;
-		SiftScopePool out_pool;
-		SiftScopeWrite out_wr;
-		SiftScopeBuildStats st = {0};
-		SiftScopeMeta m;
-		SiftScopeSection out_sec;
+		DualExclRun r;
 		MemoryContext build_cx,
 					old_cx;
 		SiftScopeBuild *b;
@@ -857,35 +898,24 @@ check_build_end_multikey_mem(TCheck *t, uint64 *out_pre_end, uint64 *out_end_pea
 		uint64		pre_end = 0,
 					end_peak = 0;
 
-		tw_gen(&w, t, &ws);
-		tw_apply_prod_shape(&w, true);
-		pm = tw_pm(&w);
-		sift_scpool_init(&out_pool, CurrentMemoryContext, 64 * 1024);
-		out_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &out_pool, .read = sift_scpool_read};
-		tw_spec(&w, &spec, 0);
-		spec.flags = (spec.flags & ~SIFT_SMETA_NULL_FILTERED) | SIFT_SMETA_DUAL_EXCL;
-		spec.mem_budget = 16 * 1024 * 1024;
-		spec.pool_limit = 64 * 1024;
-		spec.output = &out_wr;
-		spec.end_peak_bytes = &end_peak;
-
+		dual_excl_begin(t, &r, &ws, true, 16 * 1024 * 1024, 64 * 1024, &end_peak);
 		old_cx = CurrentMemoryContext;
 		build_cx = sift_mem_allocset_create(old_cx, "test build_end multikey");
 		MemoryContextSwitchTo(build_cx);
-		b = sift_scope_build_begin(&spec, pm);
+		b = sift_scope_build_begin(&r.spec, r.pm);
 		MemoryContextSwitchTo(old_cx);
-		src = tw_source(&w);
-		tw_dict_maps(&w, b);
-		w.cur_pm = pm;
-		for (uint32 p = 0; p < w.nparts; p++)
+		src = tw_source(&r.w);
+		tw_dict_maps(&r.w, b);
+		r.w.cur_pm = r.pm;
+		for (uint32 p = 0; p < r.w.nparts; p++)
 		{
-			uint32		base = sift_scope_build_add_part(b, w.part_gen[p], w.part_n[p]);
+			uint32		base = sift_scope_build_add_part(b, r.w.part_gen[p], r.w.part_n[p]);
 
-			for (uint32 gi = 0; gi < w.part_n[p]; gi++)
+			for (uint32 gi = 0; gi < r.w.part_n[p]; gi++)
 				sift_scope_build_on_granule(b, &src, base + gi);
 		}
 		pre_end = (uint64) MemoryContextMemAllocated(build_cx, true);
-		sift_scope_build_end(b, NULL, &st);
+		sift_scope_build_end(b, NULL, &r.st);
 		MemoryContextDelete(build_cx);
 
 		*out_pre_end = pre_end;
@@ -893,23 +923,17 @@ check_build_end_multikey_mem(TCheck *t, uint64 *out_pre_end, uint64 *out_end_pea
 		OUTL(t, "build_end_5a pre_end=%llu end_peak=%llu delta=%lld peak_live=%llu evictions=%llu l1_flushes=%llu l2_spills=%llu pure=%llu impure=%llu",
 			 (unsigned long long) pre_end, (unsigned long long) end_peak,
 			 (long long) end_peak - (long long) pre_end,
-			 (unsigned long long) st.peak_live, (unsigned long long) st.evictions,
-			 (unsigned long long) st.l1_flushes, (unsigned long long) st.l2_spills,
-			 (unsigned long long) st.pure, (unsigned long long) st.impure);
-		TCHK(t, end_peak > 0 && end_peak < 2 * spec.mem_budget,
+			 (unsigned long long) r.st.peak_live, (unsigned long long) r.st.evictions,
+			 (unsigned long long) r.st.l1_flushes, (unsigned long long) r.st.l2_spills,
+			 (unsigned long long) r.st.pure, (unsigned long long) r.st.impure);
+		TCHK(t, end_peak > 0 && end_peak < 2 * r.spec.mem_budget,
 			 "build_end_multikey: end_peak=%llu >= 2*budget (%llu)",
-			 (unsigned long long) end_peak, (unsigned long long) (2 * spec.mem_budget));
+			 (unsigned long long) end_peak, (unsigned long long) (2 * r.spec.mem_budget));
 		TCHK(t, end_peak <= pre_end + 4 * 1024 * 1024,
 			 "build_end_multikey: end_peak=%llu spiked >4 MiB above pre_end=%llu",
 			 (unsigned long long) end_peak, (unsigned long long) pre_end);
-
-		out_sec = sift_scpool_section(&out_pool);
-		TCHK(t, sift_scope_meta_open_range(&m, &out_sec, 0), "build_end_multikey: meta opens");
-		check_dual_excl_meta(t, &w, &m, pm, "build_end_multikey");
-		sift_scope_meta_close(&m);
-		sift_scpool_close(&out_pool);
-		sift_spm_free(pm);
-		tw_free(&w);
+		dual_excl_open(t, &r, "build_end_multikey");
+		dual_excl_free(&r);
 	}
 
 	/* 5b. Eviction + streaming L1 coalescing with final open L1 node under tiny budget */
@@ -918,43 +942,19 @@ check_build_end_multikey_mem(TCheck *t, uint64 *out_pre_end, uint64 *out_end_pea
 			.nmembers = 96, .maxrows = 120, .granule_rows = 128, .nparts = 4,
 			.months = 18, .nkeys = 16, .keys_per_member = 4, .null_filtered = true
 		};
-		TWorld		w;
-		SiftScopePairMap *pm;
-		SiftScopeBuildSpec spec;
-		SiftScopePool out_pool;
-		SiftScopeWrite out_wr;
-		SiftScopeBuildStats st = {0};
-		SiftScopeMeta m;
-		SiftScopeSection out_sec;
+		DualExclRun r;
 		uint64		coal_peak = 0;
 
-		tw_gen(&w, t, &ws);
-		tw_apply_prod_shape(&w, false);
-		pm = tw_pm(&w);
-		sift_scpool_init(&out_pool, CurrentMemoryContext, 32 * 1024);
-		out_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = &out_pool, .read = sift_scpool_read};
-		tw_spec(&w, &spec, 0);
-		spec.flags = (spec.flags & ~SIFT_SMETA_NULL_FILTERED) | SIFT_SMETA_DUAL_EXCL;
-		spec.mem_budget = 256 * 1024;
-		spec.pool_limit = 32 * 1024;
-		spec.output = &out_wr;
-		spec.end_peak_bytes = &coal_peak;
-
-		tw_build(&w, &spec, pm, true, NULL, &st);
+		dual_excl_begin(t, &r, &ws, false, 256 * 1024, 32 * 1024, &coal_peak);
+		tw_build(&r.w, &r.spec, r.pm, true, NULL, &r.st);
 		*out_coal_peak = coal_peak;
-		TCHK(t, st.evictions > 0, "build_end_coal: expected evictions > 0");
+		TCHK(t, r.st.evictions > 0, "build_end_coal: expected evictions > 0");
 		TCHK(t, coal_peak > 0 && coal_peak < 4 * 1024 * 1024,
 			 "build_end_coal: coal_peak=%llu >= 4 MiB", (unsigned long long) coal_peak);
-
-		out_sec = sift_scpool_section(&out_pool);
-		TCHK(t, sift_scope_meta_open_range(&m, &out_sec, 0), "build_end_coal: meta opens");
-		TCHK(t, m.hdr.nl1_nodes <= st.l1_flushes,
-			 "build_end_coal: nl1_nodes=%u > l1_flushes=%llu", m.hdr.nl1_nodes, (unsigned long long) st.l1_flushes);
-		check_dual_excl_meta(t, &w, &m, pm, "build_end_coal");
-		sift_scope_meta_close(&m);
-		sift_scpool_close(&out_pool);
-		sift_spm_free(pm);
-		tw_free(&w);
+		dual_excl_open(t, &r, "build_end_coal");
+		TCHK(t, r.m.hdr.nl1_nodes <= r.st.l1_flushes,
+			 "build_end_coal: nl1_nodes=%u > l1_flushes=%llu", r.m.hdr.nl1_nodes, (unsigned long long) r.st.l1_flushes);
+		dual_excl_free(&r);
 	}
 }
 
