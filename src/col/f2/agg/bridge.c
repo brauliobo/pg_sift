@@ -519,11 +519,7 @@ batch_finish(F2Src *s, int n, SiftAggBatch *out)
 	uint16		left;
 
 	for (int i = 0; i < s->in.ncols; i++)
-	{
-		const SiftAggInCol *ic = &s->in.col[i];
-
-		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,.type = ic->type,.scale = ic->scale};
-	}
+		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->data[i], s->valid[i], s->has_nan[i] ? s->nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
 	for (int m = 0; m < s->in.nmasks; m++)
 		s->masks[m] = (SiftVexprMaskIn) {.bits = s->mbits[m],.valid = s->mvalid[m]};
 	*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.mask = s->live_mask,.tag = s->tag};

@@ -29,6 +29,16 @@ typedef struct SiftAggInCol
 	bool		jsonb_cast;		/* attno is a key's leaf read as (doc -> 'key')::float8 (SiftAggCol.jsonb_cast): a value the leaf cannot hold is cast from its jsonb, not from its `->>` text */
 } SiftAggInCol;
 
+/* The vector of n rows of column ic of a batch: an SVEC_DATUM column carries its type (typlen, typbyval of ic->typid) */
+static inline SiftVec
+sift_agg_in_vec(const SiftAggInCol *ic, void *data, uint64 *valid, uint64 *nan, uint16 n, int16 typlen, bool typbyval)
+{
+	const bool	datum = ic->type == SVEC_DATUM;
+
+	return (SiftVec) {.data = data,.valid = valid,.nan = nan,.len = n,.dense = true,.type = ic->type,.scale = ic->scale,
+		.typid = datum ? ic->typid : InvalidOid,.typlen = datum ? typlen : 0,.typbyval = datum && typbyval};
+}
+
 /* A boolean the scan decodes as a bitmap: a boolean column, or the presence of a key in a jsonb column */
 typedef struct SiftAggInMask
 {

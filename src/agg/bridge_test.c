@@ -351,7 +351,7 @@ fill_col(TestCore *c, int i, int from, int n)
 		else
 			((int64 *) c->data[i])[r] = value_i64(ic->typid, ic->scale, d);
 	}
-	c->vec[i] = (SiftVec) {.data = c->data[i],.valid = c->valid[i],.len = (uint16) n,.all_valid = false,.dense = true,.type = ic->type,.scale = ic->scale};
+	c->vec[i] = sift_agg_in_vec(ic, c->data[i], c->valid[i], NULL, (uint16) n, TupleDescAttr(c->t->desc, att - 1)->attlen, TupleDescAttr(c->t->desc, att - 1)->attbyval);
 }
 
 static void

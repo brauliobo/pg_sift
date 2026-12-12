@@ -346,9 +346,7 @@ batch_fill(JoinSrc *s)
 		merge_pop(s);
 	}
 	for (int i = 0; i < s->in.ncols; i++)
-		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,
-			.type = s->in.col[i].type,.scale = s->in.col[i].scale,.typid = s->in.col[i].type == SVEC_DATUM ? s->in.col[i].typid : InvalidOid,
-			.typlen = s->typlen[i],.typbyval = s->typbyval[i]};
+		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->data[i], s->valid[i], s->has_nan[i] ? s->nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
 	return n;
 }
 
@@ -536,9 +534,7 @@ par_batch_fill(JoinSrc *s)
 				s->has_nan[i] = true;
 			}
 		}
-		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,
-			.type = s->in.col[i].type,.scale = s->in.col[i].scale,.typid = s->in.col[i].type == SVEC_DATUM ? s->in.col[i].typid : InvalidOid,
-			.typlen = s->typlen[i],.typbyval = s->typbyval[i]};
+		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->data[i], s->valid[i], s->has_nan[i] ? s->nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 		for (int k = 0; k < n; k++)

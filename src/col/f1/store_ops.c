@@ -603,8 +603,7 @@ batch_fill(SiftF1Src *s)
 			break;
 	}
 	for (int i = 0; i < s->in.ncols; i++)
-		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.len = (uint16) n,.dense = true,.type = s->in.col[i].type,.scale = s->in.col[i].scale,
-			.nan = s->has_nan[i] ? s->nan[i] : NULL,.typid = s->in.col[i].type == SVEC_DATUM ? s->in.col[i].typid : InvalidOid,.typlen = s->typlen[i],.typbyval = s->typbyval[i]};
+		s->vec[i] = sift_agg_in_vec(&s->in.col[i], s->data[i], s->valid[i], s->has_nan[i] ? s->nan[i] : NULL, (uint16) n, s->typlen[i], s->typbyval[i]);
 	return n;
 }
 
