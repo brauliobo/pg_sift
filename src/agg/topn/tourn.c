@@ -258,13 +258,19 @@ sift_tourn_page_frontier(SiftTournament *t, uint32 capacity)
 	t->st.frontier_bytes = GetMemoryChunkSpace(t->sched) + GetMemoryChunkSpace(t);
 }
 
+static uint32
+frontier_tokens(const SiftTournament *t)
+{
+	return t->sched_len + t->depth;
+}
+
 static void
 sched_add(SiftTournament *t, const SiftTopNSchedTok *tok)
 {
 	SiftTopNSchedTok *heap;
 	uint32		i;
 
-	SIFT_INVARIANT(!t->depth || t->sched_len + t->depth < t->sched_cap, "Top-N frontier exceeded its token limit");
+	SIFT_INVARIANT(!t->depth || frontier_tokens(t) < t->sched_cap, "Top-N frontier exceeded its token limit");
 
 	if (t->sched_len == t->sched_cap)
 	{
@@ -277,7 +283,7 @@ sched_add(SiftTournament *t, const SiftTopNSchedTok *tok)
 		heap[i] = heap[(i - 1) / 2];
 	heap[i] = *tok;
 	t->st.frontier_pushes++;
-	t->st.frontier_tokens = Max(t->st.frontier_tokens, t->sched_len + t->depth);
+	t->st.frontier_tokens = Max(t->st.frontier_tokens, frontier_tokens(t));
 }
 
 static SiftTopNSchedTok
@@ -325,7 +331,7 @@ sift_tourn_push(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 
 		return false;
 	}
 	sched_add(t, &tok);
-	sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), t->sched_len);
+	sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), frontier_tokens(t));
 	return true;
 }
 
@@ -594,9 +600,9 @@ sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src)
 	sift_progress_value(sift_resource_id(agg_topn_f2_expand, winners_rows, rows), t->win_len);
 	while (sift_tourn_step(t, ops, src))
 	{
-		sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), t->sched_len);
+		sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), frontier_tokens(t));
 		sift_progress_value(sift_resource_id(agg_topn_f2_expand, winners_rows, rows), t->win_len);
 		sift_progress_pass(SIFT_PHASE_agg_topn_f2_expand);
 	}
-	sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), t->sched_len);
+	sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), frontier_tokens(t));
 }

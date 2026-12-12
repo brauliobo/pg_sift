@@ -150,7 +150,7 @@ DECLARE
 	token jsonb;
 	matches int;
 BEGIN
-	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON)
+	EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON)
 		SELECT id,score FROM facts ORDER BY score DESC,id LIMIT 5' INTO p;
 	node := jsonb_path_query_first(p, 'strict $.** ? (@."Custom Plan Provider" == "Sift Top-N")');
 	SELECT count(*) INTO matches FROM sift.resource_usage() u
@@ -162,7 +162,8 @@ BEGIN
 	IF matches <> 26 THEN RAISE EXCEPTION 'expected 4 declarations and 22 observations, got %',matches; END IF;
 	SELECT * INTO STRICT saved FROM sift.resource_usage() WHERE source='last' AND scope='aggregate' AND resource_id='frontier.tokens';
 	SELECT entry INTO STRICT token FROM jsonb_array_elements(node->'Sift Resources') entry WHERE entry->>'Resource ID'='frontier.tokens';
-	IF (saved.generation > 0 AND saved.update_seq < saved.pass_no AND saved.effective_bound = 64 AND saved.concurrent_peak BETWEEN 2 AND 64 AND saved.status='complete'
+	IF (saved.generation > 0 AND saved.update_seq < saved.pass_no AND saved.effective_bound = 64 AND saved.concurrent_peak BETWEEN 2 AND 64
+		AND saved.current_value = 0 AND saved.concurrent_peak = (node->>'Frontier Tokens')::numeric AND saved.status='complete'
 		AND token @> jsonb_build_object('Generation', saved.generation, 'Phase ID',saved.phase_id, 'Unit',saved.unit,
 		'Concurrent Peak',saved.concurrent_peak,'Status',saved.status,'Schema Digest',saved.schema_digest)) IS NOT TRUE THEN
 		RAISE EXCEPTION 'mismatched resources: %, %',token,saved;

@@ -471,7 +471,10 @@ topn_run(TopNState *st, EState *estate)
 	sift_agg_source_close(source, st->spec->is_table, NoLock);
 	st->tourn = topn_tournament(st->cx, st->spec, &st->src);
 	if (report)
+	{
+		sift_progress_value(sift_resource_id(agg_topn_f2_expand, frontier_tokens, tokens), 0);
 		st->resources = sift_progress_finish(estate->es_instrument ? st->cx : NULL);
+	}
 	st->skip -= (int64) st->src.skipped;
 	topn_rewind(st);
 }
