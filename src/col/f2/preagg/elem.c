@@ -601,6 +601,19 @@ sift_pag_plan_derived(const SiftRows *rows, const SiftDictEnc *const *dicts, Sif
 	return plan->ncubes != 0;
 }
 
+/* Appends the column dim of kind to the cube dims unless dim is no column; false when the column finds no room */
+static bool
+dims_push(int *dims, uint8 *dkind, int *nd, int dim, uint8 kind)
+{
+	if (dim < 0)
+		return true;
+	if (*nd >= SIFT_PREAGG_MAX_DIMS)
+		return false;
+	dims[*nd] = dim;
+	dkind[(*nd)++] = kind;
+	return true;
+}
+
 static void
 add_elem_combo_group(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, int group1, int nf_leaf, int d0, uint8 k0, int d1, uint8 k1, int elem_leaf, uint8 elem_kind, uint32 groups, const int *dist, int ndist)
 {
@@ -610,28 +623,11 @@ add_elem_combo_group(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, in
 
 	if (plan->ncubes >= SIFT_PREAGG_MAX_CUBES)
 		return;
-	if (nf_leaf >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
-	{
-		dims[nd] = nf_leaf;
-		dkind[nd++] = SIFT_PDIM_NULLFLAG;
-	}
-	if (d0 >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
-	{
-		dims[nd] = d0;
-		dkind[nd++] = k0;
-	}
-	if (d1 >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
-	{
-		dims[nd] = d1;
-		dkind[nd++] = k1;
-	}
-	if (elem_leaf >= 0)
-	{
-		if (nd >= SIFT_PREAGG_MAX_DIMS)
-			return;
-		dims[nd] = elem_leaf;
-		dkind[nd++] = elem_kind;
-	}
+	dims_push(dims, dkind, &nd, nf_leaf, SIFT_PDIM_NULLFLAG);
+	dims_push(dims, dkind, &nd, d0, k0);
+	dims_push(dims, dkind, &nd, d1, k1);
+	if (!dims_push(dims, dkind, &nd, elem_leaf, elem_kind))
+		return;
 	if (!cube_exists_group(rows, plan, flags, group1, dims, dkind, nd))
 		add_cube_group(rows, plan, flags, group1, dims, dkind, nd, groups, dist, ndist);
 }
@@ -701,32 +697,12 @@ add_map_row_dim_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, Sif
 
 		if (rdim == ent_leaf || rdim == mon_leaf || rdim == nf_leaf || rdim < 0 || rdim >= rows->ncols)
 			continue;
-		if (flags == SIFT_PCUBE_KIND && nf_leaf >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
-		{
-			dims[nd] = nf_leaf;
-			dkind[nd++] = SIFT_PDIM_NULLFLAG;
-		}
-		if (ent_leaf >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
-		{
-			dims[nd] = ent_leaf;
-			dkind[nd++] = SIFT_PDIM_INT64;
-		}
-		if (mon_leaf >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
-		{
-			dims[nd] = mon_leaf;
-			dkind[nd++] = SIFT_PDIM_MONTH;
-		}
-		if (nd >= SIFT_PREAGG_MAX_DIMS)
+		if (flags == SIFT_PCUBE_KIND)
+			dims_push(dims, dkind, &nd, nf_leaf, SIFT_PDIM_NULLFLAG);
+		dims_push(dims, dkind, &nd, ent_leaf, SIFT_PDIM_INT64);
+		dims_push(dims, dkind, &nd, mon_leaf, SIFT_PDIM_MONTH);
+		if (!dims_push(dims, dkind, &nd, rdim, rkind) || !dims_push(dims, dkind, &nd, elem_leaf, elem_kind))
 			continue;
-		dims[nd] = rdim;
-		dkind[nd++] = rkind;
-		if (elem_leaf >= 0)
-		{
-			if (nd >= SIFT_PREAGG_MAX_DIMS)
-				continue;
-			dims[nd] = elem_leaf;
-			dkind[nd++] = elem_kind;
-		}
 		if (cube_exists_group(rows, plan, flags, g1, dims, dkind, nd) ||
 			!joint_fits_group(rows, dicts, flags, g1, dims, dkind, nd, groups))
 			continue;
