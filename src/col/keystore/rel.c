@@ -49,6 +49,7 @@
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
 #include "core/catalog.h"
+#include "core/depend.h"
 #include "core/dispatch.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
@@ -105,24 +106,15 @@ typedef bool (*StoreVisit) (Oid store, void *arg);
 static void
 each_store(Oid heapoid, StoreVisit fn, void *arg)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	List	   *found = NIL;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heapoid));
-	scan = systable_beginscan(drel, DependReferenceIndexId, true, NULL, 2, key);
-	while (HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_AUTO && d->objsubid == 0 && d->refobjsubid == 0)
-			found = lappend_oid(found, d->objid);
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, RelationRelationId, heapoid, true);
+	while (sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_AUTO && e.rel_subid == 0 && e.subid == 0)
+			found = lappend_oid(found, e.rel);
+	sift_depend_scan_end(&scan);
 	foreach_oid(oid, found)
 		if (sift_keystore_is_store(oid) && fn(oid, arg))
 			break;
@@ -297,23 +289,14 @@ create_store(Relation heap, Relation index, const char *col)
 static bool
 index_depends_on(Oid index, Oid store)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	bool		found = false;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(index));
-	scan = systable_beginscan(drel, DependDependerIndexId, true, NULL, 2, key);
-	while (!found && HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		found = d->refclassid == RelationRelationId && d->refobjid == store && d->deptype == DEPENDENCY_NORMAL;
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, RelationRelationId, index, false);
+	while (!found && sift_depend_scan_next(&scan, &e))
+		found = e.rel == store && e.deptype == DEPENDENCY_NORMAL;
+	sift_depend_scan_end(&scan);
 	return found;
 }
 
@@ -388,24 +371,15 @@ sift_keystore_ensure_all(List *needs, Relation index)
 static Oid
 store_table(Oid store)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	Oid			heap = InvalidOid;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(store));
-	scan = systable_beginscan(drel, DependDependerIndexId, true, NULL, 2, key);
-	while (!OidIsValid(heap) && HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->deptype == DEPENDENCY_AUTO && d->refclassid == RelationRelationId)
-			heap = d->refobjid;
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, RelationRelationId, store, false);
+	while (!OidIsValid(heap) && sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_AUTO)
+			heap = e.rel;
+	sift_depend_scan_end(&scan);
 	return heap;
 }
 
@@ -413,23 +387,14 @@ store_table(Oid store)
 static bool
 unused_visit(Oid store, void *arg)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	bool		used = false;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(store));
-	scan = systable_beginscan(drel, DependReferenceIndexId, true, NULL, 2, key);
-	while (!used && HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		used = d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL;
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, RelationRelationId, store, true);
+	while (!used && sift_depend_scan_next(&scan, &e))
+		used = e.deptype == DEPENDENCY_NORMAL;
+	sift_depend_scan_end(&scan);
 	if (!used)
 		*(List **) arg = lappend_oid(*(List **) arg, store);
 	return false;

@@ -26,6 +26,7 @@
 #include "col/scope/scope.h"
 #include "core/catname.h"
 #include "core/catalog.h"
+#include "core/depend.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 
@@ -129,31 +130,24 @@ sift_scope_notice_relation(const char *key_name, const char *name, Relation rel)
 List *
 sift_scope_users(Oid index)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	List	   *users = NIL;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(index));
-	scan = systable_beginscan(drel, DependReferenceIndexId, true, NULL, 2, key);
-	while (HeapTupleIsValid(tup = systable_getnext(scan)))
+	sift_depend_scan_begin(&scan, RelationRelationId, index, true);
+	while (sift_depend_scan_next(&scan, &e))
 	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->refobjsubid == 0 && get_rel_relkind(d->objid) == RELKIND_INDEX)
+		if (e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
 		{
-			Relation	user = index_open(d->objid, AccessShareLock);
+			Relation	user = index_open(e.rel, AccessShareLock);
 
 			if ((sift_col_is_index(user) || (user->rd_rel->relam == sift_catalog()->scope_am &&
 				user->rd_index->indrelid != IndexGetRelation(index, true))) && sift_scope_specs(user) != NULL)
-				users = lappend_oid(users, d->objid);
+				users = lappend_oid(users, e.rel);
 			index_close(user, AccessShareLock);
 		}
 	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_end(&scan);
 	return users;
 }
 

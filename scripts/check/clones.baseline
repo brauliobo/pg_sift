@@ -167,8 +167,8 @@ src/col/f1/amscan/ordpath.c	20
 src/col/f1/amscan/ranges.c	18
 src/col/f1/batch/batch.c	80
 src/col/f1/batch/unit.c	11
-src/col/f1/conn/conn.c	38
-src/col/f1/conn/decl.c	48
+src/col/f1/conn/conn.c	26
+src/col/f1/conn/decl.c	36
 src/col/f1/conn/keys.c	15
 src/col/f1/delta.c	48
 src/col/f1/dict/order.c	8
@@ -204,7 +204,6 @@ src/col/f1/test/cube_damage.c	16
 src/col/f1/test/scope.c	37
 src/col/f1/test/set_damage.c	130
 src/col/f1/test/tomblog.c	22
-src/col/f1/track/drop.c	34
 src/col/f1/track/track.c	17
 src/col/f1/wbuf/read.c	18
 src/col/f1/wbuf_test.c	9
@@ -323,7 +322,6 @@ src/col/f2/l0/shard_io.c	44
 src/col/f2/l0/slab.c	56
 src/col/f2/l0/stage_test.c	9
 src/col/f2/lookup/cache.c	10
-src/col/f2/lookup/decl.c	9
 src/col/f2/maint.c	9
 src/col/f2/marks.c	8
 src/col/f2/meta.c	24
@@ -394,11 +392,8 @@ src/col/granule/part/read_tids.c	15
 src/col/granule/part/write.c	8
 src/col/granule/point_test.c	9
 src/col/granule/put.c	22
-src/col/keystore/rel.c	48
 src/col/like/neon.c	8
 src/col/like/x86.c	8
-src/col/scope/decl.c	12
-src/col/scope/guard.c	12
 src/col/scope/parse.c	53
 src/col/shape.c	59
 src/col/shmstatus.c	16
@@ -431,7 +426,6 @@ src/core/filter.c	11
 src/core/format_ux.c	8
 src/core/maint/db.c	22
 src/core/memtrack_test.c	17
-src/core/ops.c	11
 src/core/progress.c	10
 src/core/quarantine/sql.c	8
 src/core/shm/combiner.c	20

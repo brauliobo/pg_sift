@@ -35,6 +35,7 @@
 #include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "core/catname.h"
+#include "core/depend.h"
 #include "core/dispatch.h"
 #include "core/sift.h"
 #include "bm25/analyze/analyze.h"
@@ -209,25 +210,16 @@ has_index_am(Oid heapoid, Oid am)
 }
 
 static bool
-has_col_dependents(Relation depend, Oid target)
+has_col_dependents(Oid target)
 {
-	ScanKeyData keys[2];
-	SysScanDesc scan;
-	HeapTuple	tuple;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	bool		found = false;
 
-	ScanKeyInit(&keys[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&keys[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(target));
-	scan = systable_beginscan(depend, DependReferenceIndexId, true, NULL, lengthof(keys), keys);
-	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tuple);
-
-		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 &&
-			(found = sift_col_is_index_oid(d->objid)))
-			break;
-	}
-	systable_endscan(scan);
+	sift_depend_scan_begin(&scan, RelationRelationId, target, true);
+	while (!found && sift_depend_scan_next(&scan, &e))
+		found = e.deptype == DEPENDENCY_NORMAL && e.rel_subid == 0 && sift_col_is_index_oid(e.rel);
+	sift_depend_scan_end(&scan);
 	return found;
 }
 
@@ -235,16 +227,14 @@ static bool
 btree_target_has_col_dependents(Oid heapoid, Oid indexoid)
 {
 	Relation	heap = relation_open(heapoid, NoLock);
-	Relation	depend = table_open(DependRelationId, AccessShareLock);
 	List	   *indexes = RelationGetIndexList(heap);
-	bool		found = has_col_dependents(depend, heapoid) || has_col_dependents(depend, indexoid);
+	bool		found = has_col_dependents(heapoid) || has_col_dependents(indexoid);
 
 	/* The concurrent swap has already moved dependencies to the replacement index. */
 	foreach_oid(oid, indexes)
-		if (found || (sift_relid_relam(oid) == BTREE_AM_OID && (found = has_col_dependents(depend, oid))))
+		if (found || (sift_relid_relam(oid) == BTREE_AM_OID && (found = has_col_dependents(oid))))
 			break;
 	list_free(indexes);
-	table_close(depend, AccessShareLock);
 	relation_close(heap, NoLock);
 	return found;
 }

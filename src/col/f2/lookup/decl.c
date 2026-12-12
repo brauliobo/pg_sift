@@ -16,6 +16,7 @@
 #include "utils/acl.h"
 #include "utils/fmgroids.h"
 #include "core/errctx.h"
+#include "core/depend.h"
 #include "core/restrict.h"
 #include "catalog/dependency.h"
 #include "catalog/pg_am_d.h"
@@ -901,31 +902,20 @@ void
 sift_list_lookup_check_type(Oid heap, const char *col)
 {
 	AttrNumber	att = get_attnum(heap, col);
-	Relation	catalog;
-	ScanKeyData keys[3];
-	SysScanDesc scan;
-	HeapTuple	tuple;
+	SiftDependScan scan;
+	SiftDependEdge e;
 
 	if (!AttributeNumberIsValid(att))
 		return;
-	catalog = table_open(DependRelationId, AccessShareLock);
-	ScanKeyInit(&keys[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&keys[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heap));
-	ScanKeyInit(&keys[2], Anum_pg_depend_refobjsubid, BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(att));
-	scan = systable_beginscan(catalog, DependReferenceIndexId, true, NULL, lengthof(keys), keys);
-	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tuple);
-
-		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 &&
-			(sift_col_is_index_oid(d->objid) || sift_relid_relam(d->objid) == sift_catalog()->preagg_am) &&
-			IndexGetRelation(d->objid, true) != heap)
+	sift_depend_scan_begin(&scan, RelationRelationId, heap, true);
+	while (sift_depend_scan_next(&scan, &e))
+		if (e.subid == att && e.deptype == DEPENDENCY_NORMAL && e.rel_subid == 0 &&
+			(sift_col_is_index_oid(e.rel) || sift_relid_relam(e.rel) == sift_catalog()->preagg_am) &&
+			IndexGetRelation(e.rel, true) != heap)
 			ereport(ERROR, (errcode(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
 							errmsg("cannot alter type of a column used by list_lookup"),
-							errdetail("Index %s depends on column \"%s\".", get_rel_name(d->objid), col)));
-	}
-	systable_endscan(scan);
-	table_close(catalog, AccessShareLock);
+							errdetail("Index %s depends on column \"%s\".", get_rel_name(e.rel), col)));
+	sift_depend_scan_end(&scan);
 }
 
 void

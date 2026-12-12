@@ -1202,6 +1202,8 @@ core/compat.h
 core/compat_plan.h
 core/crash_point.h
 core/crash_point_test.c
+core/depend.c
+core/depend.h
 core/derived.h
 core/dispatch.c
 core/dispatch.h

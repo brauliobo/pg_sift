@@ -35,6 +35,7 @@
 #include "col/pg.h"
 #include "col/scope/scope.h"
 #include "core/meta_peek.h"
+#include "core/depend.h"
 #include "core/restrict.h"
 #include "core/sql/sql.h"
 
@@ -226,25 +227,15 @@ sift_conn_integer_type(Oid typid)
 static void
 drop_stale_edges(Oid child, List *keep)
 {
-	Relation	drel = table_open(DependRelationId, RowExclusiveLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	List	   *stale = NIL;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(child));
-	scan = systable_beginscan(drel, DependDependerIndexId, true, NULL, 2, key);
-	while (HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->refclassid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && !list_member_oid(keep, d->refobjid) &&
-			sift_col_is_index_oid(d->refobjid) && !sift_scope_is_journal(d->refobjid))
-			stale = lappend_oid(stale, d->refobjid);
-	}
-	systable_endscan(scan);
-	table_close(drel, RowExclusiveLock);
+	sift_depend_scan_begin(&scan, RelationRelationId, child, false);
+	while (sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && !list_member_oid(keep, e.rel) && sift_col_is_index_oid(e.rel) && !sift_scope_is_journal(e.rel))
+			stale = lappend_oid(stale, e.rel);
+	sift_depend_scan_end(&scan);
 	foreach_oid(old, stale)
 		sift_undepend(RelationRelationId, child, DEPENDENCY_NORMAL, RelationRelationId, old);
 	list_free(stale);

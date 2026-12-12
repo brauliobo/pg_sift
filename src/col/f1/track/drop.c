@@ -41,6 +41,7 @@
 
 #include "col/f1/am.h"
 #include "core/inspect.h"
+#include "core/depend.h"
 #include "core/dispatch.h"
 #include "core/memtrack.h"
 #include "core/restrict.h"
@@ -67,24 +68,15 @@ sift_col_track_delete_trigger(Oid trigger)
 static Oid
 depends_index(Oid trigger)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	Oid			index = InvalidOid;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(TriggerRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(trigger));
-	scan = systable_beginscan(drel, DependReferenceIndexId, true, NULL, 2, key);
-	while (!OidIsValid(index) && HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->refobjsubid == 0 && get_rel_relkind(d->objid) == RELKIND_INDEX)
-			index = d->objid;
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, TriggerRelationId, trigger, true);
+	while (!OidIsValid(index) && sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
+			index = e.rel;
+	sift_depend_scan_end(&scan);
 	return index;
 }
 
@@ -92,24 +84,15 @@ depends_index(Oid trigger)
 static Oid
 legacy_index(Oid trigger)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	Oid			index = InvalidOid;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(TriggerRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(trigger));
-	scan = systable_beginscan(drel, DependDependerIndexId, true, NULL, 2, key);
-	while (!OidIsValid(index) && HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->refclassid == RelationRelationId && d->deptype == DEPENDENCY_AUTO && d->refobjsubid == 0 && get_rel_relkind(d->refobjid) == RELKIND_INDEX)
-			index = d->refobjid;
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, TriggerRelationId, trigger, false);
+	while (!OidIsValid(index) && sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_AUTO && e.rel_subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
+			index = e.rel;
+	sift_depend_scan_end(&scan);
 	return index;
 }
 

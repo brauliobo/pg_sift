@@ -42,6 +42,7 @@
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
 #include "core/dispatch.h"
+#include "core/depend.h"
 #include "core/meta_peek.h"
 #include "core/ring.h"
 #include "core/restrict.h"
@@ -336,24 +337,15 @@ open_hop(Relation heap, const SiftScopeSpec *s, int hop, Relation *rel, AttrNumb
 static List *
 dependent_indexes(Oid index)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	List	   *edges = NIL;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(index));
-	scan = systable_beginscan(drel, DependDependerIndexId, true, NULL, 2, key);
-	while (HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->refclassid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && d->refobjsubid == 0 && get_rel_relkind(d->refobjid) == RELKIND_INDEX)
-			edges = lappend_oid(edges, d->refobjid);
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, RelationRelationId, index, false);
+	while (sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_NORMAL && e.subid == 0 && e.rel_subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX)
+			edges = lappend_oid(edges, e.rel);
+	sift_depend_scan_end(&scan);
 	return edges;
 }
 

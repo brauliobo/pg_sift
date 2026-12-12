@@ -32,6 +32,7 @@
 #include "col/f1/conn/conn.h"
 #include "col/scope/scope.h"
 #include "core/cmp.h"
+#include "core/depend.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
@@ -283,24 +284,15 @@ sift_conn_enable(Relation heap, Relation index, bool read_after, AttrNumber tag_
 List *
 sift_conn_children(Oid parent_index)
 {
-	Relation	drel = table_open(DependRelationId, AccessShareLock);
-	ScanKeyData key[2];
-	SysScanDesc scan;
-	HeapTuple	tup;
+	SiftDependScan scan;
+	SiftDependEdge e;
 	List	   *children = NIL;
 
-	ScanKeyInit(&key[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&key[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(parent_index));
-	scan = systable_beginscan(drel, DependReferenceIndexId, true, NULL, 2, key);
-	while (HeapTupleIsValid(tup = systable_getnext(scan)))
-	{
-		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tup);
-
-		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 && d->refobjsubid == 0 && get_rel_relkind(d->objid) == RELKIND_INDEX && get_rel_relam(d->objid) == sift_col_am_oid())
-			children = lappend_oid(children, d->objid);
-	}
-	systable_endscan(scan);
-	table_close(drel, AccessShareLock);
+	sift_depend_scan_begin(&scan, RelationRelationId, parent_index, true);
+	while (sift_depend_scan_next(&scan, &e))
+		if (e.deptype == DEPENDENCY_NORMAL && e.rel_subid == 0 && e.subid == 0 && get_rel_relkind(e.rel) == RELKIND_INDEX && get_rel_relam(e.rel) == sift_col_am_oid())
+			children = lappend_oid(children, e.rel);
+	sift_depend_scan_end(&scan);
 	return children;
 }
 
