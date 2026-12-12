@@ -154,6 +154,8 @@
 	X(max_segments, "SIFT_DIR_POLICY_MAX", "core/f1/page.h", SIFT_DIR_POLICY_MAX, "segments", \
 	  "directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768", \
 	  "writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE)", "-", 1) \
+	X(run_resident_bytes, "-", "bm25/runs/reader.c", 67108864, "bytes", \
+	  "resident bytes of one parallel BM25 run at the default maintenance_work_mem, further limited by the shared arena", "the rest goes to a temporary file", "maintenance_work_mem", 1) \
 	X(term_bytes, "SIFT_MAX_TERM_BYTES", "core/sift.h", SIFT_MAX_TERM_BYTES, "bytes", \
 	  "a BM25 token", "the token is its first 236 bytes and a hash of all of it", "-", 1) \
 	X(term_tf, "SIFT_MAX_TF", "core/sift.h", SIFT_MAX_TF, "occurrences", \

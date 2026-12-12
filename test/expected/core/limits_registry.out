@@ -127,6 +127,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  rowlock_part_rel       | SIFT_ROWLOCK_PART_TO_REL_AT     |                  16 | t         | t
  rowlock_rel_rows       | SIFT_ROWLOCK_REL_ROW_CAP        |               32768 | t         | t
  rowlock_staged         | SIFT_ROWLOCK_STAGED_CAP         |                4096 | t         | t
+ run_resident_bytes     | -                               |            67108864 | t         | t
  s3_part_min            | S3_PART_MIN                     |            16777216 | t         | t
  scope_batch_bytes      | SLOT_BATCH_MAX_BYTES            |              131072 | t         | t
  scope_batch_entries    | SIFT_SCOPE_BATCH_MAX_ENTRIES    |          2147483648 | t         | t
@@ -182,7 +183,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(179 rows)
+(180 rows)
 
 DO $$
 BEGIN

@@ -5,6 +5,7 @@
  */
 #include "core/host.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "core/varint.h"
 #include "bm25/runs/int.h"
 #ifdef SIFT_HAVE_LZ4
@@ -44,6 +45,10 @@ void
 io_init_write(RunIO *io, SiftRun *run, Size budget)
 {
 	memset(io, 0, sizeof(*io));
+#ifdef SIFT_TESTING
+	if (run->fileset)
+		run->resident_limit = Min(run->resident_limit, (Size) sift_limit_or(run_resident_bytes, run->resident_limit));
+#endif
 	io->spool = run_open_write(run);
 	io->cap = Min(IO_BUF, Max((Size) BLCKSZ, budget / 16));
 	io->buf = palloc(io->cap);
