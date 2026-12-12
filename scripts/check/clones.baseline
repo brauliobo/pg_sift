@@ -210,7 +210,7 @@ src/col/f2/agg/map_preagg_dim.c	25
 src/col/f2/agg/map_preagg_kmap.c	65
 src/col/f2/agg/preagg.c	10
 src/col/f2/agg/preagg_dist.c	11
-src/col/f2/agg/preagg_elem.c	51
+src/col/f2/agg/preagg_elem.c	37
 src/col/f2/agg/preagg_injective.c	17
 src/col/f2/agg/preagg_pred.c	36
 src/col/f2/agg/proj/key.c	8
@@ -230,7 +230,7 @@ src/col/f2/agg/two_preagg.c	99
 src/col/f2/agg/two_preagg_derived.c	8
 src/col/f2/agg/two_preagg_par.c	9
 src/col/f2/agg/two_preagg_spine.c	8
-src/col/f2/agg/two_scope/collect.c	47
+src/col/f2/agg/two_scope/collect.c	33
 src/col/f2/agg/two_scope/emit.c	8
 src/col/f2/agg/two_scope/plan.c	8
 src/col/f2/agg/unnest/cols.c	8

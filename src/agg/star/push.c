@@ -155,6 +155,29 @@ push_of_column(const SiftStarDim *d, int k)
 	return push;
 }
 
+bool
+sift_star_dim_range(const SiftStarDim *dim, uint32 r, int64 *lo_out, int64 *hi_out)
+{
+	int64		lo = dim->rng_lo[r],
+				hi = dim->rng_hi[r];
+
+	if (!dim->shape.lo_inc)
+	{
+		if (lo == PG_INT64_MAX)
+			return false;
+		lo++;
+	}
+	if (!dim->shape.hi_inc)
+	{
+		if (hi == PG_INT64_MIN)
+			return false;
+		hi--;
+	}
+	*lo_out = lo;
+	*hi_out = hi;
+	return lo <= hi;
+}
+
 static SiftStarPush
 period_push(const SiftStarDim *d)
 {
@@ -168,22 +191,10 @@ period_push(const SiftStarDim *d)
 	ranges = palloc((Size) d->nrng * sizeof(SiftStarRange));
 	for (uint32 i = 0; i < d->nrng; i++)
 	{
-		int64		lo = d->rng_lo[i],
-					hi = d->rng_hi[i];
+		int64		lo,
+					hi;
 
-		if (!sh->lo_inc)
-		{
-			if (lo == PG_INT64_MAX)
-				continue;
-			lo++;
-		}
-		if (!sh->hi_inc)
-		{
-			if (hi == PG_INT64_MIN)
-				continue;
-			hi--;
-		}
-		if (lo > hi)
+		if (!sift_star_dim_range(d, i, &lo, &hi))
 			continue;
 		if (nr == 0)
 			ranges[nr++] = (SiftStarRange) {lo, hi};

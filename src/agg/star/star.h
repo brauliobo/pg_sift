@@ -260,6 +260,8 @@ sift_star_parts_split(const SiftStarShape *sh)
 extern uint32 sift_star_row_part(const SiftStarShape *sh, const SiftStarRow *row, uint32 nparts);
 /* whether the rows of the table fall in more than one of nparts parts: when not (one key, or NULL keys), more parts never make the part of the table smaller */
 extern bool sift_star_dim_splits(const SiftStarDim *d, uint32 nparts);
+/* the closed bounds of period r of the dimension, its open ends stepped in (push.c); false when it holds no value */
+extern bool sift_star_dim_range(const SiftStarDim *dim, uint32 r, int64 *lo_out, int64 *hi_out);
 extern uint32 sift_star_probe_part(const SiftStarShape *sh, const SiftStarProbe *p, uint32 r, uint32 nparts);
 
 /* match[r] = the 1-based first dimension row of the key of fact row r (0: none) for the rows of active; returns the rows that matched. An equi join only */

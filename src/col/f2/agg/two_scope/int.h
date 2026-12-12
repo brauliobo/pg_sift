@@ -112,7 +112,6 @@ typedef struct TwoScopePlan
 
 extern int	two_scope_merge_day_spans(DaySpan *sp, int n);
 extern int	two_scope_intersect_day_spans(const DaySpan *a, int na, const DaySpan *b, int nb, DaySpan *out);
-extern bool two_scope_rdim_bounds_of(const SiftStarDim *dim, uint32 r, int64 *lo_out, int64 *hi_out);
 extern void two_scope_prepare_dim_filters(TwoScopePlan *tp, const SiftF2Scope *sc);
 extern bool two_scope_collect_span_cube(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 										const SiftScopeQueryNeeds *q, const DaySpan *spans, int nspans,

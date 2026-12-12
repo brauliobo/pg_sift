@@ -135,29 +135,6 @@ dim_filters_match(const TwoScopePlan *tp, const int64 *keys, const int *dim_slot
 	return true;
 }
 
-bool
-two_scope_rdim_bounds_of(const SiftStarDim *dim, uint32 r, int64 *lo_out, int64 *hi_out)
-{
-	int64		lo = dim->rng_lo[r];
-	int64		hi = dim->rng_hi[r];
-
-	if (!dim->shape.lo_inc)
-	{
-		if (lo == PG_INT64_MAX)
-			return false;
-		lo++;
-	}
-	if (!dim->shape.hi_inc)
-	{
-		if (hi == PG_INT64_MIN)
-			return false;
-		hi--;
-	}
-	*lo_out = lo;
-	*hi_out = hi;
-	return lo <= hi;
-}
-
 static SiftScopeMonthWindow
 window_from_days(const DaySpan *s, int64 unit)
 {

@@ -488,7 +488,7 @@ rdim_rows_distinct_ok(const TwoScopePlan *tp)
 		int64		la,
 					ha;
 
-		if (!two_scope_rdim_bounds_of(dim, a, &la, &ha))
+		if (!sift_star_dim_range(dim, a, &la, &ha))
 			continue;
 		for (uint32 b = a + 1; b < dim->nrng; b++)
 		{
@@ -498,7 +498,7 @@ rdim_rows_distinct_ok(const TwoScopePlan *tp)
 						rb = dim->rng_ord[b] + 1;
 			bool		same = true;
 
-			if (!two_scope_rdim_bounds_of(dim, b, &lb, &hb) || Max(la, lb) > Min(ha, hb))
+			if (!sift_star_dim_range(dim, b, &lb, &hb) || Max(la, lb) > Min(ha, hb))
 				continue;
 			for (int k = 0; k < nrpay && same; k++)
 			{
@@ -804,7 +804,7 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 							isect[SIFT_PREAGG_VQUAL_MAX_SPANS];
 				int			ni;
 
-				if (!two_scope_rdim_bounds_of(tp.rdim, r, &rlo, &rhi))
+				if (!sift_star_dim_range(tp.rdim, r, &rlo, &rhi))
 					continue;
 				rspan = (DaySpan) {rlo, rhi};
 				ni = two_scope_intersect_day_spans(tp.base_spans, tp.n_base_spans, &rspan, 1, isect);

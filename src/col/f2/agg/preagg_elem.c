@@ -509,29 +509,6 @@ range_rows_distinct_ok(const SiftStarDim *dim, const int *rpay, int nkeys, const
 	return true;
 }
 
-static bool
-range_bounds_of(const SiftStarDim *dim, uint32 r, int64 *lo_out, int64 *hi_out)
-{
-	int64		lo = dim->rng_lo[r],
-				hi = dim->rng_hi[r];
-
-	if (!dim->shape.lo_inc)
-	{
-		if (lo == PG_INT64_MAX)
-			return false;
-		lo++;
-	}
-	if (!dim->shape.hi_inc)
-	{
-		if (hi == PG_INT64_MIN)
-			return false;
-		hi--;
-	}
-	*lo_out = lo;
-	*hi_out = hi;
-	return lo <= hi;
-}
-
 bool
 sift_agg_preagg_month_cell_matches(const SiftStarDim *dim, int32 month_id, bool distinct_pay,
 								   const int *rpay, int nkeys, uint32 *match_rows, uint32 *nmatch)
@@ -545,7 +522,7 @@ sift_agg_preagg_month_cell_matches(const SiftStarDim *dim, int32 month_id, bool 
 		int64		lo,
 					hi;
 
-		if (!range_bounds_of(dim, r, &lo, &hi) || m_hi < lo || m_lo > hi)
+		if (!sift_star_dim_range(dim, r, &lo, &hi) || m_hi < lo || m_lo > hi)
 			continue;
 		if (lo <= m_lo && m_hi <= hi)
 			match_rows[(*nmatch)++] = dim->rng_ord[r];
@@ -598,7 +575,7 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 		int64		lo,
 					hi;
 
-		if (!range_bounds_of(dim, r, &lo, &hi) || z->max < lo || z->min > hi)
+		if (!sift_star_dim_range(dim, r, &lo, &hi) || z->max < lo || z->min > hi)
 			continue;
 		if (lo <= z->min && z->max <= hi && z->nnull == 0)
 			(*match_rows)[(*nmatch)++] = dim->rng_ord[r];
@@ -626,7 +603,7 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 			int64		lo,
 						hi;
 
-			if (!range_bounds_of(dim, r, &lo, &hi) || max_day < lo || min_day > hi)
+			if (!sift_star_dim_range(dim, r, &lo, &hi) || max_day < lo || min_day > hi)
 				continue;
 			if (lo > min_day && !boundary_aligned(SIFT_COLOP_GE, lo, 1, true))
 				return false;
