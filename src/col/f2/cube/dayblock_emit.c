@@ -113,6 +113,23 @@ sift_emit_years_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, ui
 	}
 }
 
+/* The end of a section of cubes: the n records of dir (elem bytes each, freed here) after the pool of cubes from base, then the count and the pool's length */
+static void
+write_dir_tail(SiftScopeWrite *out, uint64 base, void *dir, uint32 n, Size elem)
+{
+	const uint32 f[2] = {n, 0};
+	uint64		pool;
+
+	sift_scope_write_pad(out);
+	pool = out->len - base;
+	if (n > 0)
+		sift_scope_write(out, dir, (uint64) n * elem);
+	sift_scope_write(out, f, sizeof(f));
+	sift_scope_write(out, &pool, sizeof(pool));
+	if (dir != NULL)
+		pfree(dir);
+}
+
 void
 sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 {
@@ -120,21 +137,10 @@ sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 	SiftScopeYearCell *cells = NULL;
 	uint32		nc = 0,
 				cap = 0;
-	uint64		pool;
-	uint32		f[2];
 
 	for (uint32 i = 0; i < nrecs; i++)
 		sift_emit_years_key(i, &recs[i], out, base, &cells, &nc, &cap, CurrentMemoryContext);
-	sift_scope_write_pad(out);
-	pool = out->len - base;
-	if (nc > 0)
-		sift_scope_write(out, cells, (uint64) nc * sizeof(*cells));
-	f[0] = nc;
-	f[1] = 0;
-	sift_scope_write(out, f, sizeof(f));
-	sift_scope_write(out, &pool, sizeof(pool));
-	if (cells != NULL)
-		pfree(cells);
+	write_dir_tail(out, base, cells, nc, sizeof(*cells));
 }
 
 static void
@@ -221,21 +227,10 @@ sift_emit_dayblocks(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 	SiftScopeDayBlockEntry *entries = NULL;
 	uint32		ne = 0,
 				cap = 0;
-	uint64		pool;
-	uint32		f[2];
 
 	for (uint32 i = 0; i < nrecs; i++)
 		sift_emit_dayblocks_key(i, &recs[i], out, base, &entries, &ne, &cap, CurrentMemoryContext);
-	sift_scope_write_pad(out);
-	pool = out->len - base;
-	if (ne > 0)
-		sift_scope_write(out, entries, (uint64) ne * sizeof(*entries));
-	f[0] = ne;
-	f[1] = 0;
-	sift_scope_write(out, f, sizeof(f));
-	sift_scope_write(out, &pool, sizeof(pool));
-	if (entries != NULL)
-		pfree(entries);
+	write_dir_tail(out, base, entries, ne, sizeof(*entries));
 }
 
 static bool

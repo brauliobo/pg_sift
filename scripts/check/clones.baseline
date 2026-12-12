@@ -263,7 +263,7 @@ src/col/f2/cube/build_end.c	86
 src/col/f2/cube/cube.c	94
 src/col/f2/cube/cubewire.c	19
 src/col/f2/cube/dayblock.c	76
-src/col/f2/cube/dayblock_emit.c	169
+src/col/f2/cube/dayblock_emit.c	133
 src/col/f2/cube/delta.c	10
 src/col/f2/cube/dim.c	16
 src/col/f2/cube/dirty.c	19
