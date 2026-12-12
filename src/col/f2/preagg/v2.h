@@ -19,6 +19,7 @@
 #include "core/calendar.h"
 #include "core/cmp.h"
 #include "core/hash.h"
+#include "core/int128.h"
 #include "core/host.h"
 
 #include "col/granule/granule.h"
@@ -222,7 +223,7 @@ typedef struct SiftPreaggMeasure
 	union
 	{
 		uint32		scale;		/* the scale of a numeric */
-		uint32		non_finite;	/* the count of non-finite floats (NaN, +-Inf) */
+		uint32		special;	/* the count of the floats a subtraction cannot take from the sum (NaN, +-Inf, -0.0): without a -0.0, a sum of zero is +0.0 */
 	};
 	union
 	{
@@ -331,6 +332,25 @@ sift_pag_fact_mean_f8(double sum, double comp, uint32 flags, uint32 n)
 	if (flags & (SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF))
 		return flags & SIFT_PM_HAS_PINF ? INFINITY : -INFINITY;
 	return flags & SIFT_PM_SUM_OVERFLOW ? sum : sum / n + comp / n;
+}
+
+/* The per-measure sums of one fact, whose mean a per-fact cube adds as one value */
+typedef struct SiftPagFacts
+{
+	uint32		cnt[SIFT_PREAGG_MAX_MEAS];
+	uint32		flags[SIFT_PREAGG_MAX_MEAS];
+	double		fsum[SIFT_PREAGG_MAX_MEAS];
+	double		fcomp[SIFT_PREAGG_MAX_MEAS];
+	uint64		isum_lo[SIFT_PREAGG_MAX_MEAS];
+	int64		isum_hi[SIFT_PREAGG_MAX_MEAS];
+} SiftPagFacts;
+
+static inline double
+sift_pag_facts_mean(const SiftPagFacts *f, int m, bool fkind)
+{
+	if (fkind)
+		return sift_pag_fact_mean_f8(f->fsum[m], f->fcomp[m], f->flags[m], f->cnt[m]);
+	return (double) sift_i128_from_parts(f->isum_hi[m], f->isum_lo[m]) / (double) f->cnt[m];
 }
 
 #define SIFT_PAG_DIST_LIST_MAX	64

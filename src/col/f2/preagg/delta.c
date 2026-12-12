@@ -526,13 +526,12 @@ take_int(SiftPreaggMeasure *pm, int64 x, bool minmax)
 	return true;
 }
 
-/* x leaves the float measure pm; neg_zeros: its values may be -0.0 (a mean of integers never is), so a zero sum of the rows left may have lost its sign */
 static bool
-take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax, bool neg_zeros)
+take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax)
 {
 	const bool	same_min = sift_preagg_f8_same(x, pm->u.f.min_f);
 	const bool	same_max = sift_preagg_f8_same(x, pm->u.f.max_f);
-	const bool	uniform = sift_preagg_f8_same(pm->u.f.min_f, pm->u.f.max_f) && pm->u.f.min_f != 0.0 && pm->non_finite == 0;
+	const bool	uniform = sift_preagg_f8_same(pm->u.f.min_f, pm->u.f.max_f) && pm->u.f.min_f != 0.0 && pm->special == 0;
 
 	if (!isfinite(x))
 		return false;
@@ -542,8 +541,8 @@ take_float(SiftPreaggMeasure *pm, double x, bool sum_read, bool minmax, bool neg
 		const double t = pm->u.f.sum_hi + v;
 		const double lo = pm->u.f.sum_lo + (fabs(pm->u.f.sum_hi) >= fabs(v) ? (pm->u.f.sum_hi - t) + v : (v - t) + pm->u.f.sum_hi);
 
-		if (pm->non_finite != 0 || (pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_SUM_OVERFLOW)) != 0 ||
-			!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo) || !isfinite(t) || !isfinite(lo) || (neg_zeros && sift_preagg_sum_sign_lost(pm, t, lo)))
+		if (pm->special != 0 || (pm->flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_SUM_OVERFLOW)) != 0 ||
+			!isfinite(pm->u.f.sum_hi) || !isfinite(pm->u.f.sum_lo) || !isfinite(t) || !isfinite(lo))
 			return false;
 		pm->u.f.sum_hi = t;
 		pm->u.f.sum_lo = lo;
@@ -628,12 +627,7 @@ take_bin(SiftPreaggBins *bins, int b)
 typedef struct SubFactAcc
 {
 	uint32		cidx;
-	uint32		cnt[SIFT_PREAGG_MAX_MEAS];
-	uint32		flags[SIFT_PREAGG_MAX_MEAS];
-	double		fsum[SIFT_PREAGG_MAX_MEAS];
-	double		fcomp[SIFT_PREAGG_MAX_MEAS];
-	uint64		isum_lo[SIFT_PREAGG_MAX_MEAS];
-	int64		isum_hi[SIFT_PREAGG_MAX_MEAS];
+	SiftPagFacts f;
 } SubFactAcc;
 
 typedef struct SubFactSlot
@@ -671,21 +665,13 @@ subtract_row_facts(const SiftPreaggCubeDesc *cd, void *work, const SiftPreaggRea
 		(*fc)--;
 		for (int m = 0; m < cd->nmeasures; m++)
 		{
-			const bool	fkind = cd->meas_kind[m] >= SIFT_PMEAS_F4;
 			double		favg;
 
-			if (sfa[k].cnt[m] == 0)
+			if (sfa[k].f.cnt[m] == 0)
 				continue;
-			if (fkind)
-				favg = sift_pag_fact_mean_f8(sfa[k].fsum[m], sfa[k].fcomp[m], sfa[k].flags[m], sfa[k].cnt[m]);
-			else
-			{
-				const __int128 isum = sift_i128_from_parts(sfa[k].isum_hi[m], sfa[k].isum_lo[m]);
-
-				favg = (double) isum / (double) sfa[k].cnt[m];
-			}
+			favg = sift_pag_facts_mean(&sfa[k].f, m, cd->meas_kind[m] >= SIFT_PMEAS_F4);
 			if (((reads->meas >> m) & 1) &&
-				!take_float((SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m), favg, (reads->float_sum >> m) & 1, (reads->minmax >> m) & 1, fkind))
+				!take_float((SiftPreaggMeasure *) sift_pag_fact_meas(cd, grp, m), favg, (reads->float_sum >> m) & 1, (reads->minmax >> m) & 1))
 				return false;
 			if (cd->bin_meas == m + 1 && !take_bin((SiftPreaggBins *) sift_pag_fact_bins(cd, grp), sift_pag_bin_f8(cd->bin_cut, favg)))
 				return false;
@@ -712,7 +698,7 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 		if (rv->mnull[m] == NULL || rv->mnull[m][mi])
 			continue;
 		if (((reads->meas >> m) & 1) &&
-			!(cd->meas_kind[m] >= SIFT_PMEAS_F4 ? take_float(pm, rv->fval[m][mi], (reads->float_sum >> m) & 1, minmax, true) : take_int(pm, rv->ival[m][mi], minmax)))
+			!(cd->meas_kind[m] >= SIFT_PMEAS_F4 ? take_float(pm, rv->fval[m][mi], (reads->float_sum >> m) & 1, minmax) : take_int(pm, rv->ival[m][mi], minmax)))
 			return false;
 		if (cd->bin_meas == m + 1)
 		{
@@ -722,11 +708,11 @@ subtract_cell_entry(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, SiftPrea
 		}
 		if (sf != NULL)
 		{
-			sf->cnt[m]++;
+			sf->f.cnt[m]++;
 			if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-				sift_pag_fact_add_f8(&sf->fsum[m], &sf->fcomp[m], &sf->flags[m], sf->cnt[m], rv->fval[m][mi]);
+				sift_pag_fact_add_f8(&sf->f.fsum[m], &sf->f.fcomp[m], &sf->f.flags[m], sf->f.cnt[m], rv->fval[m][mi]);
 			else
-				sift_pag_sum_add(&sf->isum_lo[m], &sf->isum_hi[m], rv->ival[m][mi]);
+				sift_pag_sum_add(&sf->f.isum_lo[m], &sf->f.isum_hi[m], rv->ival[m][mi]);
 		}
 	}
 	for (int d = 0; d < cd->ndistinct; d++)

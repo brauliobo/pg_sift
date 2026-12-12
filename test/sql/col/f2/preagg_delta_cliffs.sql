@@ -205,6 +205,23 @@ VACUUM (INDEX_CLEANUP ON) facts_z2;
 SELECT 'signed_zero_repeated_extreme' AS label, * FROM check_delta('SELECT dim1_id, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits FROM facts_z2 GROUP BY dim1_id');
 \pset format aligned
 
+-- a sum left at zero is +0.0 unless the cell holds a -0.0: a cell without one subtracts its dead rows, one with one rescans its granule
+CREATE TABLE facts_z3 (LIKE facts_z) WITH (autovacuum_enabled = false);
+INSERT INTO facts_z3 VALUES (1, 1, '0'), (2, 1, '0'), (3, 1, 5), (4, 2, '-0'), (5, 2, 5);
+INSERT INTO facts_z3 SELECT i, 0, i FROM generate_series(6, 1000) i;
+CREATE INDEX facts_z3_idx ON facts_z3 USING sift_col (id, dim1_id, f) WITH (key_order = 'id', preagg = 'cube(dim1_id)');
+VACUUM (FREEZE, ANALYZE) facts_z3;
+DELETE FROM facts_z3 WHERE id = 3;
+VACUUM (INDEX_CLEANUP ON) facts_z3;
+\pset format unaligned
+SELECT 'zero_sum_subtracted' AS label, * FROM check_delta('SELECT dim1_id, float8send(sum(f)) FROM facts_z3 WHERE dim1_id > 0 GROUP BY dim1_id');
+\pset format aligned
+DELETE FROM facts_z3 WHERE id = 5;
+VACUUM (INDEX_CLEANUP ON) facts_z3;
+\pset format unaligned
+SELECT 'neg_zero_sum_rescanned' AS label, * FROM check_delta('SELECT dim1_id, float8send(sum(f)) FROM facts_z3 WHERE dim1_id > 0 GROUP BY dim1_id', true);
+\pset format aligned
+
 -- 6. NaN: the bits agree with PostgreSQL, whose sum, min and max keep the last NaN of the rows, and with the NaN both infinities produce.
 CREATE TABLE facts_n (id int, dim1_id int, f float8) WITH (autovacuum_enabled = false);
 INSERT INTO facts_n VALUES (1, 1, '-NaN'), (2, 1, 1), (3, 2, 'NaN'), (4, 2, 2), (5, 3, '-NaN'), (6, 3, '-NaN'), (7, 4, '-NaN'), (8, 4, 'Infinity'),
@@ -289,7 +306,7 @@ SELECT g, float8send(min(f)) AS min_bits, float8send(max(f)) AS max_bits, float8
 FROM bits_dec_cube WHERE g >= 4 GROUP BY g ORDER BY g;
 \pset format aligned
 
-DROP TABLE facts_f, events_map, entities, facts_tbl, facts_tbl2, facts_z, facts_z2, facts_n, bits_src, bits_dec_off, bits_dec_cube,
+DROP TABLE facts_f, events_map, entities, facts_tbl, facts_tbl2, facts_z, facts_z2, facts_z3, facts_n, bits_src, bits_dec_off, bits_dec_cube,
 	bits_int_off, bits_int_cube, bits_one_off, bits_one_cube;
 DROP FUNCTION check_delta(text, bool), bits_fetch_parity(text);
 DROP EXTENSION dblink;

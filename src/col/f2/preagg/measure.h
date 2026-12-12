@@ -124,29 +124,20 @@ sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum)
 	a->flags = neg_zero ? a->flags | SIFT_PM_SUM_NEG_ZERO : a->flags & ~SIFT_PM_SUM_NEG_ZERO;
 	a->count_nonnull++;
 	a->flags |= SIFT_PM_IS_FLOAT;
+	if (!isfinite(v) || (v == 0 && signbit(v)))
+		a->special++;
 	if (isnan(v))
 	{
 		a->u.f.sum_hi = v;
 		a->u.f.sum_lo = 0;
 		a->flags |= SIFT_PM_HAS_NAN;
-		a->non_finite++;
 		return;
 	}
 	if (isinf(v))
-	{
 		a->flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
-		a->non_finite++;
-	}
 	else if (sum)
 		sift_preagg_add_finite(a, v);
 	sift_preagg_extend_f8(a, v, v, 1, 1);
-}
-
-/* Whether the sum t + lo of the rows left is a zero whose sign the cell no longer knows: -0.0 when they are all -0.0, +0.0 when they are not */
-static inline bool
-sift_preagg_sum_sign_lost(const SiftPreaggMeasure *pm, double t, double lo)
-{
-	return t == 0 && lo == 0 && pm->count_nonnull > 1 && !(pm->flags & SIFT_PM_SUM_NEG_ZERO);
 }
 
 /* The sum of the later rows src folded into dst: the last NaN is the sum, a sum past the range of a double its running mean */
@@ -193,9 +184,9 @@ sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src)
 		return false;
 	if (dst->flags & SIFT_PM_IS_FLOAT)
 	{
-		if (PG_UINT32_MAX - dst->non_finite < src->non_finite)
+		if (PG_UINT32_MAX - dst->special < src->special)
 			return false;
-		dst->non_finite += src->non_finite;
+		dst->special += src->special;
 		sift_preagg_merge_sum_f8(dst, src);
 		if (src->flags & SIFT_PM_HAS_NONNAN)
 			sift_preagg_extend_f8(dst, src->u.f.min_f, src->u.f.max_f,

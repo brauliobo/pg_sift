@@ -44,12 +44,7 @@ typedef struct Grp
 typedef struct RowFactAcc
 {
 	uint64		group;
-	uint32		cnt[SIFT_PREAGG_MAX_MEAS];
-	uint32		flags[SIFT_PREAGG_MAX_MEAS];
-	double		fsum[SIFT_PREAGG_MAX_MEAS];
-	double		fcomp[SIFT_PREAGG_MAX_MEAS];
-	uint64		isum_lo[SIFT_PREAGG_MAX_MEAS];
-	int64		isum_hi[SIFT_PREAGG_MAX_MEAS];
+	SiftPagFacts f;
 } RowFactAcc;
 
 typedef struct GranCtx
@@ -218,15 +213,15 @@ fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf)
 		{
 			sift_preagg_add_f8(&g->m[m], c->f[mr], true);
 			if (rf != NULL)
-				sift_pag_fact_add_f8(&rf->fsum[m], &rf->fcomp[m], &rf->flags[m], ++rf->cnt[m], c->f[mr]);
+				sift_pag_fact_add_f8(&rf->f.fsum[m], &rf->f.fcomp[m], &rf->f.flags[m], ++rf->f.cnt[m], c->f[mr]);
 		}
 		else
 		{
 			sift_preagg_add_i64(&g->m[m], c->i[mr]);
 			if (rf != NULL)
 			{
-				rf->cnt[m]++;
-				sift_pag_sum_add(&rf->isum_lo[m], &rf->isum_hi[m], c->i[mr]);
+				rf->f.cnt[m]++;
+				sift_pag_sum_add(&rf->f.isum_lo[m], &rf->f.isum_hi[m], c->i[mr]);
 			}
 		}
 		if (cd->bin_meas == m + 1)
@@ -278,16 +273,9 @@ flush_row_facts(const SiftPreaggCubeDesc *cd, Grp *groups, const RowFactAcc *rfa
 		{
 			double		favg;
 
-			if (rfa[k].cnt[m] == 0)
+			if (rfa[k].f.cnt[m] == 0)
 				continue;
-			if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
-				favg = sift_pag_fact_mean_f8(rfa[k].fsum[m], rfa[k].fcomp[m], rfa[k].flags[m], rfa[k].cnt[m]);
-			else
-			{
-				const __int128 isum = sift_i128_from_parts(rfa[k].isum_hi[m], rfa[k].isum_lo[m]);
-
-				favg = (double) isum / (double) rfa[k].cnt[m];
-			}
+			favg = sift_pag_facts_mean(&rfa[k].f, m, cd->meas_kind[m] >= SIFT_PMEAS_F4);
 			sift_preagg_add_f8(&g->fm[m], favg, true);
 			if (cd->bin_meas == m + 1)
 				g->fact_bins.n[sift_pag_bin_f8(cd->bin_cut, favg)]++;
