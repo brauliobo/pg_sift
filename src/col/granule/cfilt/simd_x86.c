@@ -159,7 +159,7 @@ hpack_word_fits(const HpackLoad *l, uint32 w)
 }
 
 /* Values 64w + 8g to 64w + 8g + 7 */
-SIFT_TARGET_AVX2 static inline __m256i
+SIFT_TARGET_AVX2 static pg_attribute_always_inline __m256i
 hpack_load8(const HpackLoad *l, const uint8 *packed, uint32 w, uint32 g)
 {
 	return hpack_load8_wide(packed + (size_t) w * l->bits * 8 + (size_t) g * l->bits, l->bits, l->b2, l->b4, l->b6, l->sh0, l->vsh0, l->sh1, l->vsh1, l->vmask);
