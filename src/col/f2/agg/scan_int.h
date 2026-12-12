@@ -88,18 +88,6 @@ typedef struct AggBin
 	SiftVec		vec;
 } AggBin;
 
-/* a key or argument computed from columns (SiftAggDerive): its vector for the batch */
-typedef struct AggDerived
-{
-	const SiftAggDerive *d;
-	const SiftVec *src;
-	SiftVec    *cond[SIFT_AGG_MAX_CASE];
-	const struct AggDerived *prefix;	/* SVD_NUM_EXPR: the derivation of the first factors of this one, whose vector it multiplies */
-	SiftAggPgExpr *pg;			/* SVD_PG_EXPR: the evaluator, and the vectors of the columns it reads */
-	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
-	SiftVxOut	out;
-} AggDerived;
-
 struct SiftAggScan
 {
 	const SiftAggSpec *spec;
@@ -123,7 +111,7 @@ struct SiftAggScan
 	int			nbins;
 	AggBin	   *bins;
 	int			nderived;
-	AggDerived  *derived;
+	SiftAggDerived  *derived;
 	bool		is_table;		/* the host is a sift_table: the cells of its leaves are the datum of the attribute */
 	Relation	host;			/* the index, or the sift_table, the scan reads: the columns of the quals the keys do not say are those of its input */
 	SiftAggBq   *bq;				/* those quals (SiftAggSpec.vqual), run over every batch */
@@ -205,8 +193,6 @@ extern void sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec
 /* The granules the scan counted since the last call, added to its stats */
 extern void sift_f2_agg_flush_grans(AggScan *s);
 extern void sift_f2_agg_derive_columns(AggScan *s);
-/* derivation k of the scan arg (an AggScan) for the rows of bs (SiftAggDeriveFn) */
-extern void sift_f2_agg_derive_rows(void *arg, int k, const SiftBatchSel *bs);
 extern void sift_f2_agg_bin_keys(AggScan *s, const SiftBatchSel *bs);
 /* The rows of the slice of n rows from off that are live and visible, in s->bs */
 extern uint16 sift_f2_agg_vet_slice(AggScan *s, const SiftPartDesc *part, const uint64 *live, const uint64 *tid, SiftVetWhy why, int off, int n);

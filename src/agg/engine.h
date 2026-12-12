@@ -721,9 +721,11 @@ extern SiftAggGroup *sift_agg_group_new(const SiftAggSpec *spec, MemoryContext c
 extern SiftAggGroup *sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc desc, uint64 budget);
 /* keyvec[i] is key i and argvec[j] the argument of aggregate j (NULL for count(*)); the rows are those of bs */
 extern void sift_agg_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
-/* The derived columns of a batch that go to the groups g (NULL: elsewhere): derive(arg, k, rows) computes column k for rows. A column only the aggregates with a FILTER read is computed for the rows their clauses keep (group_derive.c) */
-typedef void (*SiftAggDeriveFn) (void *arg, int k, const SiftBatchSel *rows);
-extern void sift_agg_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec, SiftAggDeriveFn derive, void *arg);
+/* The derived columns of a batch that go to the groups g (NULL: elsewhere). A column only the aggregates with a FILTER read is computed for the rows their clauses keep */
+typedef struct SiftAggDerived SiftAggDerived;
+extern void sift_agg_derive_batch(SiftAggGroup *g, SiftAggDerived *derived, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec);
+/* The vector of dv for the rows of bs, into dv->out */
+extern void sift_agg_derived_eval(SiftAggDerived *dv, const SiftBatchSel *bs);
 /* Rows that no key or filter tells apart, for a statement of count(*) alone (sift_agg_spec_count_only) */
 extern bool sift_agg_spec_count_only(const SiftAggSpec *spec);
 /* The grouping set every other lies inside, when the states of every aggregate add exactly: the scan updates it alone and sums the others from it (agg/group/sets.c); -1 for none */

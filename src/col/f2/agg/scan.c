@@ -276,10 +276,10 @@ setup_derived(AggScan *s, const int *first)
 {
 	const SiftAggSpec *spec = s->spec;
 
-	s->derived = palloc0(Max(spec->nderive, 1) * sizeof(AggDerived));
+	s->derived = palloc0(Max(spec->nderive, 1) * sizeof(SiftAggDerived));
 	for (int k = 0; k < spec->nderive; k++)
 	{
-		AggDerived  *dv = &s->derived[s->nderived++];
+		SiftAggDerived  *dv = &s->derived[s->nderived++];
 
 		dv->d = &spec->derive[k];
 		for (int j = 0; j < k && dv->prefix == NULL; j++)
@@ -427,25 +427,11 @@ sift_f2_agg_scan_end(AggScan *s)
 }
 
 void
-sift_f2_agg_derive_rows(void *arg, int k, const SiftBatchSel *bs)
-{
-	AggScan	   *s = arg;
-	const AggDerived *dv = &s->derived[k];
-
-	if (dv->d->kind == SVD_PG_EXPR)
-		sift_agg_pgexpr_derive(dv->pg, dv->pgin, bs, &s->derived[k].out);
-	else if (dv->d->kind == SVD_NUM_EXPR)
-		sift_vn_derive(dv->d, dv->cond, dv->prefix ? &dv->prefix->out.vec : NULL, dv->prefix ? dv->prefix->d->ncond : 0, bs, &s->derived[k].out);
-	else
-		sift_vx_derive(dv->d, dv->src, dv->cond, bs, &s->derived[k].out);
-}
-
-void
 sift_f2_agg_derive_columns(AggScan *s)
 {
 	SiftAggGroup *g = s->pipe != NULL ? NULL : s->emit == NULL ? s->group : s->into;
 
-	sift_agg_derive_batch(g, s->nderived, &s->bs, s->argvec, sift_f2_agg_derive_rows, s);
+	sift_agg_derive_batch(g, s->derived, s->nderived, &s->bs, s->argvec);
 	if (s->spec->affine)
 		sift_vx_affine_check(s->spec, s->keyvec[0], &s->bs);
 }

@@ -100,6 +100,18 @@ typedef struct SiftAggPgExpr
 	bool		isnull[SIFT_VEC_LEN];
 } SiftAggPgExpr;
 
+/* a key or argument computed from columns (SiftAggDerive): its vector for the batch */
+struct SiftAggDerived
+{
+	const SiftAggDerive *d;
+	const SiftVec *src;
+	SiftVec    *cond[SIFT_AGG_MAX_CASE];
+	const SiftAggDerived *prefix;	/* SVD_NUM_EXPR: the derivation of the first factors of this one, whose vector it multiplies */
+	SiftAggPgExpr *pg;			/* SVD_PG_EXPR: the evaluator, and the vectors of the columns it reads */
+	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
+	SiftVxOut	out;
+};
+
 /*
  * The expression can run over the native vectors: no volatile function, no set-returning function, no aggregate or window, and only the Vars of the inputs. A sub-plan or an executor parameter it holds
  * is one the scan may start when a row first needs it (lut_subplan_ok, initplan_ok of agg/safety.h), and only when root is given: the scan of a node that prepares them (sift_agg_exec_begin).

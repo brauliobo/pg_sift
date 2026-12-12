@@ -430,7 +430,7 @@ raise_late_row(const void *arg, int k)
 	raise_row(lr->s, &lr->s->cols[k], lr->views, lr->tid, lr->off + lr->i);
 }
 
-static int	derived_raising(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i);
+static int	derived_raising(const AggScan *s, const AggRaises *r, const SiftAggDerived *dv, int i);
 
 /* the column k of the scan whose cast raised in row i that the vector v of the batch is, or a derivation of it reads first (-1: none) */
 static int
@@ -446,7 +446,7 @@ vec_raising(const AggScan *s, const AggRaises *r, const SiftVec *v, int i)
 }
 
 static int
-derived_raising(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i)
+derived_raising(const AggScan *s, const AggRaises *r, const SiftAggDerived *dv, int i)
 {
 	int			k = dv->src != NULL ? vec_raising(s, r, dv->src, i) : -1;
 
@@ -544,7 +544,7 @@ groups_raising(const AggScan *s, const AggRaises *r, int i)
 static void
 join_derive(const AggScan *s, bool *joined, int slot)
 {
-	for (const AggDerived *dv = slot >= s->ncols && slot < s->ncols + s->nderived ? &s->derived[slot - s->ncols] : NULL; dv != NULL; dv = dv->prefix)
+	for (const SiftAggDerived *dv = slot >= s->ncols && slot < s->ncols + s->nderived ? &s->derived[slot - s->ncols] : NULL; dv != NULL; dv = dv->prefix)
 		joined[dv - s->derived] = true;
 }
 
@@ -566,7 +566,7 @@ derive_joined(AggScan *s, const AggRaises *r, int i)
 	for (int c = 0; c < x->nrcol; c++)
 		join_derive(s, joined, s->pipe->rslot[c]);
 	for (int k = 0; k < s->nderived; k++)
-		sift_f2_agg_derive_rows(s, k, joined[k] && derived_raising(s, r, &s->derived[k], i) < 0 ? &s->bs : &none);
+		sift_agg_derived_eval(&s->derived[k], joined[k] && derived_raising(s, r, &s->derived[k], i) < 0 ? &s->bs : &none);
 	sift_f2_agg_bin_keys(s, &none);
 	pfree(joined);
 }

@@ -9,6 +9,7 @@
 
 #include "agg/group/int.h"
 #include "agg/expr/num.h"
+#include "agg/expr/pg.h"
 
 static void
 mark_open(bool *open, const SiftAggCol *c)
@@ -83,7 +84,18 @@ rows_of_clauses(const SiftAggGroup *g, uint64 clauses, const SiftBatchSel *bs, S
 }
 
 void
-sift_agg_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec, SiftAggDeriveFn derive, void *arg)
+sift_agg_derived_eval(SiftAggDerived *dv, const SiftBatchSel *bs)
+{
+	if (dv->d->kind == SVD_PG_EXPR)
+		sift_agg_pgexpr_derive(dv->pg, dv->pgin, bs, &dv->out);
+	else if (dv->d->kind == SVD_NUM_EXPR)
+		sift_vn_derive(dv->d, dv->cond, dv->prefix ? &dv->prefix->out.vec : NULL, dv->prefix ? dv->prefix->d->ncond : 0, bs, &dv->out);
+	else
+		sift_vx_derive(dv->d, dv->src, dv->cond, bs, &dv->out);
+}
+
+void
+sift_agg_derive_batch(SiftAggGroup *g, SiftAggDerived *derived, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec)
 {
 	MemoryContext old;
 	bool		later = false;
@@ -94,7 +106,7 @@ sift_agg_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, Sift
 		if (g != NULL && g->dclause[k] != 0)
 			later = true;
 		else
-			derive(arg, k, bs);
+			sift_agg_derived_eval(&derived[k], bs);
 	if (!later)
 		return;
 	old = MemoryContextSwitchTo(g->cx);
@@ -107,6 +119,6 @@ sift_agg_derive_batch(SiftAggGroup *g, int nderive, const SiftBatchSel *bs, Sift
 			SiftBatchSel rows;
 
 			rows_of_clauses(g, g->dclause[k], bs, &rows);
-			derive(arg, k, &rows);
+			sift_agg_derived_eval(&derived[k], &rows);
 		}
 }

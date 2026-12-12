@@ -59,17 +59,6 @@ typedef struct FoldBin
 	SiftVec		vec;
 } FoldBin;
 
-typedef struct FoldDerived
-{
-	const SiftAggDerive *d;
-	const SiftVec *src;
-	SiftVec    *cond[SIFT_AGG_MAX_CASE];
-	const struct FoldDerived *prefix;
-	SiftAggPgExpr *pg;
-	const SiftVec *pgin[SIFT_AGG_MAX_COLS];
-	SiftVxOut	out;
-} FoldDerived;
-
 struct SiftSrcFold
 {
 	SiftSrcFoldArgs a;
@@ -87,7 +76,7 @@ struct SiftSrcFold
 	int			nbins;
 	FoldBin	   *bins;
 	int			nderived;
-	FoldDerived *derived;
+	SiftAggDerived *derived;
 	SiftAggBq   *bq;
 	SiftAggBq   *bq_prefix;
 	SiftAggBq   *bq_uncast;		/* those of them that convert no value of a key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
@@ -226,10 +215,10 @@ setup_derived(SiftSrcFold *f)
 {
 	const SiftAggSpec *spec = f->a.spec;
 
-	f->derived = palloc0(Max(spec->nderive, 1) * sizeof(FoldDerived));
+	f->derived = palloc0(Max(spec->nderive, 1) * sizeof(SiftAggDerived));
 	for (int k = 0; k < spec->nderive; k++)
 	{
-		FoldDerived *dv = &f->derived[f->nderived++];
+		SiftAggDerived *dv = &f->derived[f->nderived++];
 
 		dv->d = &spec->derive[k];
 		for (int j = 0; j < k && dv->prefix == NULL; j++)
@@ -492,25 +481,11 @@ take_gate(SiftSrcFold *f)
 }
 
 static void
-derive_rows(void *arg, int k, const SiftBatchSel *bs)
-{
-	SiftSrcFold *f = arg;
-	const FoldDerived *dv = &f->derived[k];
-
-	if (dv->d->kind == SVD_PG_EXPR)
-		sift_agg_pgexpr_derive(dv->pg, dv->pgin, bs, &f->derived[k].out);
-	else if (dv->d->kind == SVD_NUM_EXPR)
-		sift_vn_derive(dv->d, dv->cond, dv->prefix ? &dv->prefix->out.vec : NULL, dv->prefix ? dv->prefix->d->ncond : 0, bs, &f->derived[k].out);
-	else
-		sift_vx_derive(dv->d, dv->src, dv->cond, bs, &f->derived[k].out);
-}
-
-static void
 derive_columns(SiftSrcFold *f)
 {
 	SiftAggGroup *g = f->pipe != NULL ? NULL : f->a.emit == NULL ? f->a.group : f->into;
 
-	sift_agg_derive_batch(g, f->nderived, &f->bs, f->argvec, derive_rows, f);
+	sift_agg_derive_batch(g, f->derived, f->nderived, &f->bs, f->argvec);
 	if (f->a.spec->affine)
 		sift_vx_affine_check(f->a.spec, f->keyvec[0], &f->bs);
 }
