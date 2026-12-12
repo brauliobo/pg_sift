@@ -71,6 +71,7 @@ struct SiftPartStreamWriter
 	/* Streaming extent writer */
 	SiftPartBuf stream_buf;
 	bool		streaming_started;
+	bool		split_epochs;
 	SiftExtent *extents;
 	int			nextents;
 	int			ext_cap;

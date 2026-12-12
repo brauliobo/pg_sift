@@ -16,6 +16,8 @@ loser_cmp_nodes(const SiftLoserTree *lt, const SiftLoserNode *a, const SiftLoser
 		return b->cursor_idx < 0 ? 0 : 1;
 	if (b->cursor_idx < 0)
 		return -1;
+	if (a->epoch != b->epoch)
+		return a->epoch < b->epoch ? -1 : 1;
 	if (a->key_hi != b->key_hi)
 		return a->key_hi < b->key_hi ? -1 : 1;
 	if (a->key_lo != b->key_lo)
@@ -23,12 +25,31 @@ loser_cmp_nodes(const SiftLoserTree *lt, const SiftLoserNode *a, const SiftLoser
 	return sift_f2_stage_cursor_cmp_tail(lt->cursors[a->cursor_idx], lt->cursors[b->cursor_idx], lt->keys_cover_order);
 }
 
-static inline SiftLoserNode
-node_for_cursor(const StageSliceCursor *cur, int32 idx)
+static int64
+cursor_epoch_id(const SiftCompactCut *cut, const SiftPartSpec *spec, const StageSliceCursor *cur)
 {
+	int			tc = spec->time_cols[cut->slot] - 1;
+	const StageColView *cv;
+
+	if (tc < 0)
+		return SIFT_EPOCH_NULL;
+	cv = &cur->cols[tc];
+	if (cv->all_null || (cv->isnull != NULL && cv->isnull[cur->row]))
+		return SIFT_EPOCH_NULL;
+	return sift_epoch_of(cut, cv->i[cur->row]);
+}
+
+static inline SiftLoserNode
+node_for_cursor(const SiftLoserTree *lt, int32 idx)
+{
+	const StageSliceCursor *cur = idx >= 0 ? lt->cursors[idx] : NULL;
+
 	if (cur == NULL || cur->done)
 		return (SiftLoserNode) {.cursor_idx = -1,.key_hi = UINT64_MAX,.key_lo = UINT64_MAX};
-	return (SiftLoserNode) {.cursor_idx = idx,.key_hi = cur->key_hi,.key_lo = cur->key_lo};
+	return (SiftLoserNode) {
+		.cursor_idx = idx,.key_hi = cur->key_hi,.key_lo = cur->key_lo,
+		.epoch = lt->cut ? cursor_epoch_id(lt->cut, cur->spec, cur) : 0
+	};
 }
 
 static void
@@ -51,7 +72,7 @@ replay_from_leaf(SiftLoserTree *lt, SiftLoserNode cand, int leaf_idx)
 }
 
 SiftLoserTree *
-sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool keys_cover_order)
+sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool keys_cover_order, const SiftCompactCut *cut)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftLoserTree *lt = palloc0(sizeof(SiftLoserTree));
@@ -62,9 +83,10 @@ sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool
 	lt->k_pow2 = kp2;
 	lt->cursors = cursors;
 	lt->keys_cover_order = keys_cover_order;
+	lt->cut = cut;
 	lt->tree = palloc((Size) kp2 * sizeof(SiftLoserNode));
 	for (int i = 0; i < kp2; i++)
-		win[kp2 + i] = node_for_cursor(i < k ? cursors[i] : NULL, i < k ? i : -1);
+		win[kp2 + i] = node_for_cursor(lt, i < k ? i : -1);
 	for (int p = kp2 - 1; p >= 1; p--)
 	{
 		SiftLoserNode *l = &win[2 * p];
@@ -104,7 +126,7 @@ sift_loser_tree_advance(SiftLoserTree *lt, int *exhausted_idx)
 
 	*exhausted_idx = -1;
 	if (sift_f2_stage_cursor_advance(cur))
-		cand = node_for_cursor(cur, idx);
+		cand = node_for_cursor(lt, idx);
 	else
 	{
 		*exhausted_idx = idx;

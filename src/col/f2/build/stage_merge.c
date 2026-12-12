@@ -11,7 +11,6 @@
 #include "storage/fd.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
-#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "col/f2/build/int.h"
@@ -19,17 +18,13 @@
 #include "col/f2/build/stream_write.h"
 #include "col/f2/compact/epoch.h"
 #include "col/f2/part/format.h"
-#include "core/f2/fsm/fsm.h"
-#include "core/hash.h"
+#include "core/f2/gate.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/range.h"
 #include "core/tempfile.h"
 
-#define STAGE_EPOCH_OPEN_MIN	2
-#define STAGE_EPOCH_WRITER_MEM	(512 * 1024)
-#define STAGE_EPOCH_OPEN_MAX	128
-#define STAGE_EPOCH_OVF_FILES	8
+#define STAGE_EPOCH_FANIN 8
 
 typedef struct BatchSpillHandle
 {
@@ -38,58 +33,20 @@ typedef struct BatchSpillHandle
 	BufFile    *file;
 } BatchSpillHandle;
 
-typedef struct StageEpochSlot
-{
-	int64		epoch_id;
-	SiftPartStreamWriter *sw;
-} StageEpochSlot;
-
-typedef struct StageOvfFile
-{
-	BufFile    *file;
-	SiftRowBuf *rb;
-	SiftF2StageDel *dels;
-	int			ndels;
-	int			dels_cap;
-	SiftF2StageSlice slice;
-} StageOvfFile;
-
-typedef struct StageOvfRank
-{
-	int64		epoch_id;
-	int			file;
-} StageOvfRank;
-
-typedef struct StageEpochSink
+typedef struct StagePartSink
 {
 	SiftF2Build *bs;
 	SiftF2Stage *st;
 	int			part_idx;
-	SiftCompactCut cut;
 	uint64		est_rows;
 	uint64		est_bytes;
 	MemoryContext merge_cx;
+	int64		epoch;
+	SiftPartStreamWriter *writer;
 
-	StageEpochSlot *open;
-	int			nopen;
-	int			open_max;
-	int		   *ht;
-	int			ht_mask;
-
-	StageOvfFile ovf[STAGE_EPOCH_OVF_FILES];
-	HTAB	   *ovf_rank;
-	int			novf_epochs;
-	BufFile    *drain[STAGE_EPOCH_OVF_FILES];
-	int			ndrain;
-
-	SiftPartDesc *done;
-	int			ndone;
-	int			done_cap;
-
-	SiftPendDelRec *ended;
-	int			nended;
-	int			ended_cap;
-} StageEpochSink;
+	SiftPartDesc desc;
+	bool		unrecorded;
+} StagePartSink;
 
 static void
 free_consumed_slice(SiftF2Stage *st, const SiftF2StageSlice *s)
@@ -188,360 +145,58 @@ open_batch_cursors(SiftF2Stage *st, MemoryContext batch_cx, SiftF2StageSlice *ba
 	}
 }
 
-static int64
-cursor_epoch_id(const SiftCompactCut *cut, const SiftPartSpec *spec, const StageSliceCursor *cur)
-{
-	int			tc = spec->time_cols[cut->slot] - 1;
-	const StageColView *cv;
-
-	if (tc < 0)
-		return SIFT_EPOCH_NULL;
-	cv = &cur->cols[tc];
-	if (cv->all_null || (cv->isnull != NULL && cv->isnull[cur->row]))
-		return SIFT_EPOCH_NULL;
-	return sift_epoch_of(cut, cv->i[cur->row]);
-}
-
 static void
-epoch_sink_finish_slot(StageEpochSink *es, int idx)
+part_sink_finish_part(StagePartSink *es)
 {
-	SiftPartStreamWriter *sw = es->open[idx].sw;
+	SiftPartStreamWriter *sw = es->writer;
 	const SiftPendDelRec *ended = NULL;
 	int			nended = 0;
-	SiftPartDesc desc;
-	MemoryContext old;
 
 	if (sw == NULL)
 		return;
-	desc = sift_part_stream_finish(sw, &ended, &nended);
-	old = MemoryContextSwitchTo(es->merge_cx);
-	if (es->ndone == es->done_cap)
-	{
-		es->done_cap = Max(8, es->done_cap * 2);
-		es->done = es->done ? repalloc(es->done, (Size) es->done_cap * sizeof(SiftPartDesc))
-			: palloc((Size) es->done_cap * sizeof(SiftPartDesc));
-	}
-	es->done[es->ndone++] = desc;
-	if (nended > 0)
-	{
-		if (es->nended + nended > es->ended_cap)
-		{
-			es->ended_cap = Max(32, Max(es->ended_cap * 2, es->nended + nended));
-			es->ended = es->ended ? repalloc(es->ended, (Size) es->ended_cap * sizeof(SiftPendDelRec))
-				: palloc((Size) es->ended_cap * sizeof(SiftPendDelRec));
-		}
-		memcpy(es->ended + es->nended, ended, (Size) nended * sizeof(SiftPendDelRec));
-		es->nended += nended;
-	}
-	MemoryContextSwitchTo(old);
+	es->desc = sift_part_stream_finish(sw, &ended, &nended);
+	es->unrecorded = true;
+	sift_f2_build_record_part(es->bs, es->part_idx, &es->desc, ended, nended);
+	es->unrecorded = false;
 	sift_part_stream_free(sw);
-	es->open[idx].sw = NULL;
+	es->writer = NULL;
+	if (es->st->cut.epoch_kind != SIFT_EPOCH_NONE)
+		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_WRITE);
 }
 
 static void
-epoch_sink_ht_rebuild(StageEpochSink *es)
+part_sink_push_row(StagePartSink *es, StageSliceCursor *top, int64 epoch)
 {
-	memset(es->ht, 0xFF, (Size) (es->ht_mask + 1) * sizeof(int));
-	for (int i = 0; i < es->nopen; i++)
-	{
-		int			at;
-
-		if (es->open[i].sw == NULL)
-			continue;
-		at = (int) (sift_fmix64((uint64) es->open[i].epoch_id) & (uint64) es->ht_mask);
-		while (es->ht[at] >= 0)
-			at = (at + 1) & es->ht_mask;
-		es->ht[at] = i;
-	}
-}
-
-static void
-epoch_sink_init(StageEpochSink *es, SiftF2Build *bs, SiftF2Stage *st, int part_idx,
-				SiftCompactCut cut, uint64 est_rows, uint64 est_bytes, MemoryContext merge_cx)
-{
-	MemoryContext old = MemoryContextSwitchTo(merge_cx);
-	int			open_max = (int) Min((Size) STAGE_EPOCH_OPEN_MAX,
-									 Max((Size) STAGE_EPOCH_OPEN_MIN, st->budget / STAGE_EPOCH_WRITER_MEM));
-	int			ht_cap = 64;
-
-	while (ht_cap < open_max * 2)
-		ht_cap <<= 1;
-	*es = (StageEpochSink) {
-		.bs = bs,.st = st,.part_idx = part_idx,.cut = cut,
-		.est_rows = est_rows,.est_bytes = est_bytes,.merge_cx = merge_cx,
-		.open = palloc0((Size) open_max * sizeof(StageEpochSlot)),
-		.open_max = open_max,
-		.ht = palloc((Size) ht_cap * sizeof(int)),
-		.ht_mask = ht_cap - 1
-	};
-	memset(es->ht, 0xFF, (Size) ht_cap * sizeof(int));
-	MemoryContextSwitchTo(old);
-}
-
-static SiftPartStreamWriter *
-epoch_sink_writer(StageEpochSink *es, int64 ep, bool allow_evict)
-{
-	int			at = (int) (sift_fmix64((uint64) ep) & (uint64) es->ht_mask);
-	int			slot = -1;
-	uint64		part_rows;
-	uint64		part_bytes;
-	bool		evicted = false;
-
-	while (es->ht[at] >= 0)
-	{
-		int			idx = es->ht[at];
-
-		if (es->open[idx].epoch_id == ep && es->open[idx].sw != NULL)
-			return es->open[idx].sw;
-		at = (at + 1) & es->ht_mask;
-	}
-
-	if (es->nopen < es->open_max)
-		slot = es->nopen++;
-	else if (!allow_evict)
-		return NULL;
-	else
-	{
-		uint64		best_bytes = 0;
-
-		slot = 0;
-		for (int i = 0; i < es->nopen; i++)
-		{
-			uint64		b = sift_part_stream_bytes(es->open[i].sw);
-
-			if (b >= best_bytes)
-			{
-				best_bytes = b;
-				slot = i;
-			}
-		}
-		epoch_sink_finish_slot(es, slot);
-		evicted = true;
-	}
-	part_rows = Max(es->est_rows / 4, UINT64CONST(1));
-	part_bytes = Max(es->est_bytes / 4, UINT64CONST(1));
-	es->open[slot].epoch_id = ep;
+	if (es->writer == NULL || es->epoch != epoch)
 	{
 		MemoryContext old = MemoryContextSwitchTo(es->merge_cx);
 
-		es->open[slot].sw = sift_part_stream_begin(es->bs, es->part_idx, es->st->shared_codecs, part_rows, part_bytes);
+		part_sink_finish_part(es);
+		es->epoch = epoch;
+		es->writer = sift_part_stream_begin(es->bs, es->part_idx, es->st->shared_codecs, es->est_rows, es->est_bytes);
+		if (es->st->cut.epoch_kind != SIFT_EPOCH_NONE)
+			sift_part_stream_set_epoch(es->writer, sift_epoch_part_flag(&es->st->cut, epoch));
 		MemoryContextSwitchTo(old);
 	}
-	sift_part_stream_set_flags(es->open[slot].sw, sift_epoch_part_flag(&es->cut, ep));
-	if (evicted)
-		epoch_sink_ht_rebuild(es);
-	else
-		es->ht[at] = slot;
-	return es->open[slot].sw;
+	sift_part_stream_push_cursor_row(es->writer, top);
 }
 
 static void
-epoch_sink_flush_ovf(StageEpochSink *es, StageOvfFile *f)
+part_sink_abort(StagePartSink *es)
 {
-	Size		freed;
-	Size		chunk_written;
-
-	if (f->rb == NULL || f->rb->n == 0)
-		return;
-	freed = f->rb->mem_bytes;
-	chunk_written = sift_f2_stage_stream_chunk(f->rb, f->dels, f->ndels, f->file);
-	sift_stage_stats_add_spill(es->st, chunk_written, 0, 0);
-	sift_build_rowbuf_reset(f->rb);
-	if (freed > f->rb->mem_bytes)
-		sift_mem_release_os(freed - f->rb->mem_bytes);
-	f->ndels = 0;
-}
-
-/* The overflow file of epoch ep: the epochs get them in the order their first rows come, open_max to a file, so that each file but the last is drained by one pass of open writers */
-static StageOvfFile *
-epoch_sink_ovf_file(StageEpochSink *es, int64 ep)
-{
-	StageOvfRank *r;
-	StageOvfFile *f;
-	bool		found;
-
-	if (es->ovf_rank == NULL)
+	if (es->writer != NULL)
 	{
-		HASHCTL		hc = {.keysize = sizeof(int64),.entrysize = sizeof(StageOvfRank),.hcxt = es->merge_cx};
-
-		es->ovf_rank = hash_create("sift f2 stage overflow epochs", 256, &hc, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		sift_part_stream_abort(es->writer);
+		sift_part_stream_free(es->writer);
 	}
-	r = hash_search(es->ovf_rank, &ep, HASH_ENTER, &found);
-	if (!found)
-		r->file = Min(es->novf_epochs++ / es->open_max, STAGE_EPOCH_OVF_FILES - 1);
-	f = &es->ovf[r->file];
-	if (f->file == NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(es->merge_cx);
-		Size		hdr_written;
-
-		f->file = BufFileCreateTemp(false);
-		sift_stage_stats_add_spill(es->st, 0, 1, 0);
-		f->slice = (SiftF2StageSlice) {.part_idx = (uint32) es->part_idx,.in_spill = true};
-		hdr_written = sift_f2_stage_stream_begin(f->file, &f->slice.fileno, &f->slice.offset);
-		sift_stage_stats_add_spill(es->st, hdr_written, 0, 0);
-		if (f->rb == NULL)
-			/* check-memory: allow bounded by SIFT_STAGE_CHUNK_TARGET_RAW for each of STAGE_EPOCH_OVF_FILES */
-			f->rb = sift_rowbuf_new(&es->st->f->spec);
-		MemoryContextSwitchTo(old);
-	}
-	return f;
-}
-
-static void
-epoch_sink_push_row(StageEpochSink *es, StageSliceCursor *top)
-{
-	int64		ep = cursor_epoch_id(&es->cut, &es->st->f->spec, top);
-	SiftPartStreamWriter *ew = epoch_sink_writer(es, ep, temp_file_limit == 0);
-	StageOvfFile *f;
-	SiftF2StageDel del;
-	bool		has_del = false;
-
-	if (ew != NULL)
-	{
-		sift_part_stream_push_cursor_row(ew, top);
-		return;
-	}
-	/* Spill overflow epochs (> open_max) in key_order to avoid thrashing tiny parts */
-	f = epoch_sink_ovf_file(es, ep);
-	sift_f2_stage_cursor_emit(top, f->rb, &del, &has_del);
-	if (has_del)
-	{
-		if (f->ndels == f->dels_cap)
-		{
-			MemoryContext old = MemoryContextSwitchTo(es->merge_cx);
-
-			f->dels_cap = Max(32, f->dels_cap * 2);
-			f->dels = f->dels ? repalloc(f->dels, (Size) f->dels_cap * sizeof(SiftF2StageDel))
-				: palloc((Size) f->dels_cap * sizeof(SiftF2StageDel));
-			MemoryContextSwitchTo(old);
-		}
-		f->dels[f->ndels++] = del;
-	}
-	if (f->rb->n >= SIFT_STAGE_CHUNK_ROWS ||
-		sift_stage_rowbuf_used(f->rb) >= SIFT_STAGE_CHUNK_TARGET_RAW ||
-		sift_rowbuf_at_cap(f->rb, 0))
-		epoch_sink_flush_ovf(es, f);
-}
-
-static void
-epoch_sink_close_open(StageEpochSink *es)
-{
-	for (int i = 0; i < es->nopen; i++)
-		epoch_sink_finish_slot(es, i);
-	es->nopen = 0;
-	memset(es->ht, 0xFF, (Size) (es->ht_mask + 1) * sizeof(int));
-}
-
-/* The overflow files become the files to drain, in the order of their passes: a file is opened only after the one before it, so they are a prefix of ovf. The next overflow ranks its epochs anew */
-static void
-epoch_sink_take_ovf(StageEpochSink *es, SiftF2StageSlice *drained)
-{
-	int			b;
-
-	for (b = 0; b < STAGE_EPOCH_OVF_FILES && es->ovf[b].file != NULL; b++)
-	{
-		StageOvfFile *f = &es->ovf[b];
-		Size		end_written;
-
-		epoch_sink_flush_ovf(es, f);
-		end_written = sift_f2_stage_stream_end(f->file);
-		sift_stage_stats_add_spill(es->st, end_written, 0, 1);
-		drained[b] = f->slice;
-		es->drain[b] = f->file;
-		f->file = NULL;
-	}
-	es->ndrain = b;
-	if (es->ovf_rank != NULL)
-		hash_destroy(es->ovf_rank);
-	es->ovf_rank = NULL;
-	es->novf_epochs = 0;
-}
-
-static void
-epoch_sink_free_ovf(StageEpochSink *es)
-{
-	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
-		if (es->ovf[b].rb != NULL)
-		{
-			Size		freed = es->ovf[b].rb->mem_bytes;
-
-			sift_rowbuf_free(es->ovf[b].rb);
-			es->ovf[b].rb = NULL;
-			sift_mem_release_os(freed);
-		}
-}
-
-static void
-epoch_sink_finish_all(StageEpochSink *es, const bool *is_group_parent)
-{
-	StringInfoData shared_comp;
-	SiftF2StageSlice drained[STAGE_EPOCH_OVF_FILES];
-
-	initStringInfo(&shared_comp);
-	for (;;)
-	{
-		epoch_sink_take_ovf(es, drained);
-		epoch_sink_close_open(es);
-		if (es->ndrain == 0)
-			break;
-		for (int d = 0; d < es->ndrain; d++)
-		{
-			StageSliceCursor *cur = sift_f2_stage_cursor_open(es->merge_cx, &drained[d], &es->st->f->spec,
-															  is_group_parent, SIFT_STAGE_CURSOR_READAHEAD,
-															  NULL, es->drain[d], false, &shared_comp);
-
-			while (!cur->done)
-			{
-				CHECK_FOR_INTERRUPTS();
-				epoch_sink_push_row(es, cur);
-				(void) sift_f2_stage_cursor_advance(cur);
-			}
-			sift_f2_stage_cursor_close(cur);
-			BufFileClose(es->drain[d]);
-			es->drain[d] = NULL;
-			if (d + 1 < es->ndrain)
-				epoch_sink_close_open(es);
-		}
-	}
-	epoch_sink_free_ovf(es);
-	if (shared_comp.data != NULL)
-		pfree(shared_comp.data);
-}
-
-static void
-epoch_sink_abort(StageEpochSink *es)
-{
-	if (es->open != NULL)
-		for (int i = 0; i < es->nopen; i++)
-			if (es->open[i].sw != NULL)
-			{
-				sift_part_stream_abort(es->open[i].sw);
-				sift_part_stream_free(es->open[i].sw);
-				es->open[i].sw = NULL;
-			}
-	es->nopen = 0;
-	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
-		sift_buffile_close_unwind(&es->ovf[b].file);
-	for (int d = 0; d < es->ndrain; d++)
-		sift_buffile_close_unwind(&es->drain[d]);
-	for (int b = 0; b < STAGE_EPOCH_OVF_FILES; b++)
-		if (es->ovf[b].rb != NULL)
-		{
-			sift_rowbuf_free(es->ovf[b].rb);
-			es->ovf[b].rb = NULL;
-		}
-	if (es->ndone > 0)
-	{
-		sift_part_stream_release_parts(sift_f2_build_index(es->bs), sift_f2_build_part_id(es->bs, es->part_idx), es->done, es->ndone);
-		es->ndone = 0;
-	}
+	if (es->unrecorded)
+		sift_part_stream_release_parts(sift_f2_build_index(es->bs), sift_f2_build_part_id(es->bs, es->part_idx), &es->desc, 1);
 }
 
 static void
 stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *batch, int k,
 				  const bool *is_group_parent, const StageReduce *rd, int reduce_out_slot,
-				  SiftF2StageSlice *reduced_out, SiftPartStreamWriter *sw, StageEpochSink *es, SiftF2UniqueOrdered *unique)
+				  SiftF2StageSlice *reduced_out, StagePartSink *es, SiftF2UniqueOrdered *unique)
 {
 	BufFile    *reduce_out = reduced_out != NULL ? rd->files[reduce_out_slot] : NULL;
 	MemoryContext batch_cx = sift_mem_allocset_create(merge_cx, "sift f2 stage batch");
@@ -559,6 +214,7 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 	uint32		io_cap = (uint32) Min((Size) SIFT_STAGE_CURSOR_READAHEAD,
 									  Max((Size) 4096, st->budget / (8 * (Size) Max(k, 1))));
 	Size		reduce_target = Min((Size) SIFT_STAGE_CHUNK_TARGET_RAW, Max((Size) 16384, st->budget / 12));
+	int			reduce_rows = st->cut.epoch_kind != SIFT_EPOCH_NONE ? st->epoch_rows : SIFT_STAGE_CHUNK_ROWS;
 	Size		batch_freed;
 
 	initStringInfo(&shared_comp);
@@ -574,7 +230,8 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 	PG_TRY();
 	{
 		open_batch_cursors(st, batch_cx, batch, k, spec, is_group_parent, rd->files, reduce_out, io_cap, &shared_comp, cursors, handles);
-		lt = sift_loser_tree_create(batch_cx, cursors, k, !validate && st->keys_cover_order);
+		lt = sift_loser_tree_create(batch_cx, cursors, k, !validate && st->keys_cover_order,
+									validate || st->cut.epoch_kind == SIFT_EPOCH_NONE ? NULL : &st->cut);
 
 		for (;;)
 		{
@@ -586,14 +243,12 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 			if (top == NULL)
 				break;
 			CHECK_FOR_INTERRUPTS();
-			if (es != NULL || sw != NULL)
+			if (es != NULL)
 				SIFT_STAGE_COUNT(write_payload_rows);
 			if (unique != NULL)
 				sift_f2_unique_order_visit(unique, top);
 			else if (es != NULL)
-				epoch_sink_push_row(es, top);
-			else if (sw != NULL)
-				sift_part_stream_push_cursor_row(sw, top);
+				part_sink_push_row(es, top, lt->tree[0].epoch);
 			else
 			{
 				sift_f2_stage_cursor_emit(top, dst_rb, &del, &has_del);
@@ -607,7 +262,7 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 					}
 					dels[ndels++] = del;
 				}
-				if (dst_rb->n >= SIFT_STAGE_CHUNK_ROWS || sift_stage_rowbuf_used(dst_rb) >= reduce_target || sift_rowbuf_at_cap(dst_rb, 0))
+				if (dst_rb->n >= reduce_rows || sift_stage_rowbuf_used(dst_rb) >= reduce_target || sift_rowbuf_at_cap(dst_rb, 0))
 				{
 					Size		freed = dst_rb->mem_bytes;
 					Size		chunk_written pg_attribute_unused() = sift_f2_stage_stream_chunk(dst_rb, dels, ndels, reduce_out);
@@ -679,8 +334,24 @@ reduce_into(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *in, int n
 {
 	SiftF2StageSlice merged;
 
-	stage_merge_batch(st, merge_cx, in, n, is_group_parent, rd, rslot, &merged, NULL, NULL, NULL);
+	stage_merge_batch(st, merge_cx, in, n, is_group_parent, rd, rslot, &merged, NULL, NULL);
 	*out = merged;
+}
+
+static void
+reduce_append(SiftF2Stage *st, StageReduce *rd, int rslot)
+{
+	if (rd->files[rslot] == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(st->cx);
+
+		rd->files[rslot] = BufFileCreateTemp(false);
+		MemoryContextSwitchTo(old);
+		sift_stage_stats_add_spill(st, 0, 1, 0);
+	}
+	SIFT_STAGE_COUNT(buf_file_seeks);
+	if (BufFileSeek(rd->files[rslot], rd->end_fileno[rslot], rd->end_offset[rslot], SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build reduce seek failed")));	/* check-errors: allow */
 }
 
 int
@@ -693,18 +364,8 @@ sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *
 		int			next_k = 0;
 		int			batch_limit = k < 2 * fanin ? (k - fanin + 1) : k;
 
-		if (rd->files[rslot] == NULL)
-		{
-			MemoryContext old = MemoryContextSwitchTo(st->cx);
-
-			rd->files[rslot] = BufFileCreateTemp(false);
-			MemoryContextSwitchTo(old);
-			sift_stage_stats_add_spill(st, 0, 1, 0);
-		}
 		SIFT_STAGE_COUNT(reduce_passes);
-		SIFT_STAGE_COUNT(buf_file_seeks);
-		if (BufFileSeek(rd->files[rslot], rd->end_fileno[rslot], rd->end_offset[rslot], SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("sift: staged build reduce seek failed")));	/* check-errors: allow */
+		reduce_append(st, rd, rslot);
 
 		for (int off = 0; off < k;)
 		{
@@ -728,71 +389,30 @@ sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *
 }
 
 static void
-merge_epochs(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, SiftF2StageSlice *slices, int k,
+merge_parts(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, SiftF2StageSlice *slices, int k,
 			 const bool *is_group_parent, const StageReduce *rd, uint64 total_rows, uint64 est_bytes)
 {
-	StageEpochSink *es = MemoryContextAllocZero(merge_cx, sizeof(StageEpochSink));
-	bool volatile recorded = false;
+	StagePartSink *es = MemoryContextAlloc(merge_cx, sizeof(StagePartSink));
 
-	epoch_sink_init(es, bs, st, part_idx, sift_f2_rel_cut(st->f), total_rows, est_bytes, merge_cx);
+	if (st->cut.epoch_kind != SIFT_EPOCH_NONE)
+	{
+		total_rows = Max(total_rows / 4, UINT64CONST(1));
+		est_bytes = Max(est_bytes / 4, UINT64CONST(1));
+	}
+
+	*es = (StagePartSink) {
+		.bs = bs,.st = st,.part_idx = part_idx,.merge_cx = merge_cx,.est_rows = total_rows,.est_bytes = est_bytes
+	};
 	PG_TRY();
 	{
-		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, es, NULL);
-		epoch_sink_finish_all(es, is_group_parent);
-		if (es->ndone > 0)
-		{
-			sift_f2_build_record_parts(bs, part_idx, es->done, es->ndone, es->ended, es->nended);
-			recorded = true;
-		}
+		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, es, NULL);
+		part_sink_finish_part(es);
 	}
 	PG_CATCH();
 	{
 		ErrorData  *edata = sift_error_take(caller);
 
-		if (!recorded)
-			epoch_sink_abort(es);
-		sift_error_rethrow(edata);
-	}
-	PG_END_TRY();
-}
-
-static void
-merge_one(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, SiftF2StageSlice *slices, int k,
-		  const bool *is_group_parent, const StageReduce *rd, uint64 total_rows, uint64 est_bytes)
-{
-	SiftPartStreamWriter *volatile sw = NULL;
-	SiftPartDesc *desc = MemoryContextAlloc(merge_cx, sizeof(SiftPartDesc));
-	bool volatile unrecorded = false;
-
-	PG_TRY();
-	{
-		const SiftPendDelRec *ended = NULL;
-		int			nended = 0;
-
-		sw = sift_part_stream_begin(bs, part_idx, st->shared_codecs, total_rows, est_bytes);
-		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, sw, NULL, NULL);
-		*desc = sift_part_stream_finish(sw, &ended, &nended);
-		unrecorded = true;
-		sift_f2_build_record_parts(bs, part_idx, desc, 1, ended, nended);
-		unrecorded = false;
-		sift_part_stream_free(sw);
-		sw = NULL;
-	}
-	PG_CATCH();
-	{
-		ErrorData  *edata;
-
-		MemoryContextSwitchTo(caller);
-		edata = CopyErrorData();
-		FlushErrorState();
-		if (unrecorded)
-			sift_part_stream_release_parts(sift_f2_build_index(bs), sift_f2_build_part_id(bs, part_idx), desc, 1);
-		if (sw != NULL)
-		{
-			sift_part_stream_abort(sw);
-			sift_part_stream_free(sw);
-			sw = NULL;
-		}
+		part_sink_abort(es);
 		sift_error_rethrow(edata);
 	}
 	PG_END_TRY();
@@ -839,36 +459,124 @@ project_key_slices(SiftF2StageSlice *slices, int count)
 	}
 }
 
+typedef struct StageRunStream
+{
+	StageSliceIter input;
+	SiftF2Stage *st;
+	StageReduce *rd;
+	MemoryContext cx;
+	const bool *parents;
+	bool		validate;
+	int			fanin;
+} StageRunStream;
+
+/* Each level consumes consecutive groups of the level below. Its file alternates
+ * with its inputs, and the directory holds at most fanin descriptors per level. */
+static int
+read_runs(StageRunStream *stream, int level, uint64 span, int n, SiftF2StageSlice *batch)
+{
+	int			k = 0;
+
+	if (level == 0)
+	{
+		for (int i = 0; i < n; i++)
+			batch[i] = *sift_stage_next(stream->st, &stream->input);
+		if (stream->validate)
+			project_key_slices(batch, n);
+		return n;
+	}
+	while (n > 0)
+	{
+		SiftF2StageSlice inputs[STAGE_EPOCH_FANIN];
+		int			take = (int) Min((uint64) n, span);
+		int			count = read_runs(stream, level - 1, span / stream->fanin, take, inputs);
+		int			slot = (level - 1) & 1;
+		StageReduce *rd = stream->rd;
+
+		if (take == 1)
+			batch[k] = inputs[0];
+		else
+		{
+			reduce_append(stream->st, rd, slot);
+			reduce_into(stream->st, stream->cx, inputs, count, stream->parents, rd, slot, &batch[k]);
+			BufFileTell(rd->files[slot], &rd->end_fileno[slot], &rd->end_offset[slot]);
+		}
+		k++;
+		n -= take;
+	}
+	return k;
+}
+
+static int
+epoch_runs(SiftF2Stage *st, int part, MemoryContext cx, const bool *parents, StageReduce *rd, bool validate,
+		   SiftF2StageSlice *batch, uint64 *rows, uint64 *bytes)
+{
+	StageRunStream stream = {.input = sift_stage_slices(st, part),.st = st,.rd = rd,.cx = cx,.parents = parents,.validate = validate};
+	StageSliceIter it = stream.input;
+	const SiftF2StageSlice *s;
+	Size		cursor = 24 * 1024;
+	Size		reserved = sift_epoch_stream_target(st->budget) + st->budget / 4;
+	int			cap = Min(STAGE_EPOCH_FANIN, sift_limit(stage_fanin_cap, SIFT_STAGE_FANIN_CAP));
+	int			n = 0;
+	int			level = 0;
+	uint64		span = 1;
+
+	while ((s = sift_stage_next(st, &it)) != NULL)
+	{
+		SiftF2StageSlice run = *s;
+		Size		need;
+
+		if (validate)
+			project_key_slices(&run, 1);
+		need = cursor_bytes(validate ? &st->key_spec : &st->f->spec, &run);
+		cursor = Max(cursor, need);
+		*rows += s->nrows;
+		*bytes += s->comp_len;
+		n++;
+	}
+	stream.fanin = Max(2, Min(cap, (int) ((st->budget - reserved) / cursor)));
+	while (span * stream.fanin < (uint64) n)
+	{
+		span *= stream.fanin;
+		level++;
+	}
+	SIFT_STAGE_ADD(reduce_passes, level);
+	return read_runs(&stream, level, span, n, batch);
+}
+
 static void
 merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, StageReduce *rd, SiftF2UniqueOrdered *unique)
 {
-	SiftF2StageSlice *slices = NULL;
+	SiftF2StageSlice batch[STAGE_EPOCH_FANIN];
+	SiftF2StageSlice *slices = batch;
 	uint64		total_rows = 0;
 	uint64		est_bytes = 0;
-	int			k = sift_f2_stage_collect_slices(st, part_idx, &slices, &total_rows, &est_bytes);
-	int			fanin;
-	bool	   *is_group_parent;
-	bool		any_spilled = false;
 	bool		validate = unique != NULL;
-	SiftCompactCut cut = sift_f2_rel_cut(st->f);
-	bool		split_epochs = cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &st->f->spec);
+	bool	   *is_group_parent = sift_stage_group_parents(merge_cx, validate ? &st->key_spec : &st->f->spec);
+	int			k;
 
+	if (st->cut.epoch_kind != SIFT_EPOCH_NONE && temp_file_limit != 0)
+		k = epoch_runs(st, part_idx, merge_cx, is_group_parent, rd, validate, slices, &total_rows, &est_bytes);
+	else
+	{
+		bool		any_spilled = false;
+		int			fanin;
+
+		k = sift_f2_stage_collect_slices(st, part_idx, &slices, &total_rows, &est_bytes);
+		if (validate)
+			project_key_slices(slices, k);
+		for (int i = 0; i < k && !any_spilled; i++)
+			any_spilled = slices[i].in_spill;
+		fanin = !any_spilled && temp_file_limit == 0 ? k : sift_f2_stage_merge_fanin(st, slices, k, any_spilled);
+		if (k > fanin)
+			k = sift_f2_stage_reduce(st, merge_cx, slices, k, fanin, is_group_parent, rd);
+	}
 	if (k == 0)
 		return;
 	if (validate)
-		project_key_slices(slices, k);
-	for (int i = 0; i < k && !any_spilled; i++)
-		any_spilled = slices[i].in_spill;
-	fanin = !any_spilled && temp_file_limit == 0 ? k : sift_f2_stage_merge_fanin(st, slices, k, any_spilled);
-	is_group_parent = sift_stage_group_parents(merge_cx, validate ? &st->key_spec : &st->f->spec);
-	if (k > fanin)
-		k = sift_f2_stage_reduce(st, merge_cx, slices, k, fanin, is_group_parent, rd);
-	if (validate)
-		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, NULL, unique);
-	else if (split_epochs)
-		merge_epochs(st, bs, part_idx, caller, merge_cx, slices, k, is_group_parent, rd, total_rows, est_bytes);
+		stage_merge_batch(st, merge_cx, slices, k, is_group_parent, rd, 0, NULL, NULL, unique);
 	else
-		merge_one(st, bs, part_idx, caller, merge_cx, slices, k, is_group_parent, rd, total_rows, est_bytes);
+		merge_parts(st, bs, part_idx, caller, merge_cx, slices, k, is_group_parent, rd, total_rows, est_bytes);
 }
 
 static void

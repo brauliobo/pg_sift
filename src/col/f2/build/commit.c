@@ -17,6 +17,7 @@
 #include "col/f2/store/store.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/memtrack.h"
 
 void
 sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ranges, int n)
@@ -53,6 +54,8 @@ sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Siz
 {
 	MemoryContext old = MemoryContextSwitchTo(bs->cx);
 
+	if (!parallel)
+		bs->range_out = palloc0_array(SiftF2BuildRangeOut, bs->ranges);
 	bs->stage = sift_f2_stage_begin(bs->index, bs->f, bs->splits, bs->ranges, bs->budget, parallel,
 									direct_spill, est_stage_bytes,
 									worker_id, nparticipants, dsa, fileset, slots,
@@ -129,81 +132,65 @@ sift_f2_build_worker_budget(const SiftF2Build *bs)
 	return (Size) bs->budget;
 }
 
-void
-sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs, int nparts,
-						   const SiftPendDelRec *ended, int nended)
+/* Each range has one writer. Finished parts pass directly to the leader's manifest edit. */
+static void *
+range_reserve(SiftF2Build *bs, dsa_area *dsa, void **local, dsa_pointer *dp, Size *cap, Size used, Size need)
 {
-	if (nparts <= 0)
-		return;
-	if (bs->fuse != NULL)
-		for (int i = 0; i < nparts; i++)
-			sift_f2_scope_fuse_part(bs->fuse, range, bs->splits[range].id, &descs[i]);
-	if (bs->range_out != NULL)
+	if (need > *cap)
 	{
-		SiftF2BuildRangeOut *out = &bs->range_out[range];
-		dsa_area   *dsa = bs->stage != NULL ? sift_f2_stage_dsa(bs->stage) : NULL;
+		Size		bytes = sift_alloc_grow(*cap, need, "staged build output");
 
-		out->nparts = nparts;
-		if (nparts == 1)
+		if (dsa != NULL)
 		{
-			out->desc = descs[0];
-			out->parts_dp = InvalidDsaPointer;
+			dsa_pointer next = dsa_allocate(dsa, bytes);
+
+			if (*dp != InvalidDsaPointer)
+			{
+				memcpy(dsa_get_address(dsa, next), dsa_get_address(dsa, *dp), used);
+				dsa_free(dsa, *dp);
+			}
+			*dp = next;
 		}
 		else
-		{
-			dsa_pointer dp = dsa_allocate(dsa, (Size) nparts * sizeof(SiftPartDesc));
-
-			memcpy(dsa_get_address(dsa, dp), descs, (Size) nparts * sizeof(SiftPartDesc));
-			out->parts_dp = dp;
-		}
-		if (nended > 0 && dsa != NULL)
-		{
-			dsa_pointer dp = dsa_allocate(dsa, (Size) nended * sizeof(SiftPendDelRec));
-
-			memcpy(dsa_get_address(dsa, dp), ended, (Size) nended * sizeof(SiftPendDelRec));
-			out->dels_dp = dp;
-			out->ndels = nended;
-		}
-		else
-		{
-			out->dels_dp = InvalidDsaPointer;
-			out->ndels = 0;
-		}
-		pg_write_barrier();
-		out->has_part = true;
+			*local = *local ? repalloc(*local, bytes) : MemoryContextAlloc(bs->cx, bytes);
+		*cap = bytes;
 	}
+	return dsa ? dsa_get_address(dsa, *dp) : *local;
+}
+
+void
+sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc, const SiftPendDelRec *ended, int nended)
+{
+	SiftF2BuildRangeOut *out = &bs->range_out[range];
+	dsa_area   *dsa = sift_f2_stage_dsa(bs->stage);
+
+	if (bs->fuse != NULL)
+		sift_f2_scope_fuse_part(bs->fuse, range, bs->splits[range].id, desc);
+	if (nended > 0)
+	{
+		Size		used = (Size) out->ndels * sizeof(*ended);
+		Size		bytes = (Size) nended * sizeof(*ended);
+		SiftPendDelRec *dels = range_reserve(bs, dsa, &out->local_dels, &out->dels_dp, &out->dels_cap, used, used + bytes);
+
+		memcpy(dels + out->ndels, ended, bytes);
+		out->ndels += nended;
+	}
+	if (out->nparts == 0)
+		out->desc = *desc;
 	else
 	{
-		MemoryContext old = MemoryContextSwitchTo(bs->cx);
+		Size		used = (Size) out->nparts * sizeof(*desc);
+		SiftPartDesc *parts = range_reserve(bs, dsa, &out->local_parts, &out->parts_dp, &out->parts_cap, used, used + sizeof(*desc));
 
-		if (bs->ranged_parts == NULL)
-		{
-			bs->ranged_parts = palloc0((Size) bs->ranges * sizeof(SiftPartDesc));
-			bs->ranged_multi = palloc0((Size) bs->ranges * sizeof(SiftPartDesc *));
-			bs->ranged_nparts = palloc0((Size) bs->ranges * sizeof(int));
-			bs->ranged_has_part = palloc0((Size) bs->ranges * sizeof(bool));
-			bs->ranged_dels = palloc0((Size) bs->ranges * sizeof(SiftPendDelRec *));
-			bs->ranged_ndels = palloc0((Size) bs->ranges * sizeof(int));
-		}
-		bs->ranged_nparts[range] = nparts;
-		if (nparts == 1)
-			bs->ranged_parts[range] = descs[0];
-		else
-		{
-			bs->ranged_multi[range] = palloc((Size) nparts * sizeof(SiftPartDesc));
-			memcpy(bs->ranged_multi[range], descs, (Size) nparts * sizeof(SiftPartDesc));
-		}
-		if (nended > 0)
-		{
-			bs->ranged_dels[range] = palloc((Size) nended * sizeof(SiftPendDelRec));
-			memcpy(bs->ranged_dels[range], ended, (Size) nended * sizeof(SiftPendDelRec));
-			bs->ranged_ndels[range] = nended;
-		}
-		bs->ranged_has_part[range] = true;
-		MemoryContextSwitchTo(old);
+		if (out->nparts == 1)
+			parts[0] = out->desc;
+		parts[out->nparts] = *desc;
 	}
-	SIFT_STAGE_ADD(stream_parts_written, nparts);
-	bs->parts_written += nparts;
+	out->nparts++;
+	pg_write_barrier();
+	out->has_part = true;
+	SIFT_STAGE_COUNT(stream_parts_written);
+	bs->parts_written++;
 }
 
 void
@@ -257,6 +244,34 @@ sift_f2_build_drop(SiftF2Build *bs, bool unwind)
 	(unwind ? sift_f2_stage_abort : sift_f2_stage_end) (st);
 }
 
+static const SiftPartDesc *
+range_parts(SiftF2BuildRangeOut *out, dsa_area *dsa)
+{
+	if (out->nparts == 1)
+		return &out->desc;
+	return dsa ? dsa_get_address(dsa, out->parts_dp) : out->local_parts;
+}
+
+static void
+range_free(SiftF2BuildRangeOut *out, dsa_area *dsa)
+{
+	if (out->parts_cap)
+	{
+		if (dsa)
+			dsa_free(dsa, out->parts_dp);
+		else
+			pfree(out->local_parts);
+	}
+	if (out->dels_cap)
+	{
+		if (dsa)
+			dsa_free(dsa, out->dels_dp);
+		else
+			pfree(out->local_dels);
+	}
+	*out = (SiftF2BuildRangeOut) {0};
+}
+
 void
 sift_f2_build_abort_ranged(SiftF2Build *bs)
 {
@@ -267,45 +282,11 @@ sift_f2_build_abort_ranged(SiftF2Build *bs)
 	dsa = sift_f2_stage_dsa(bs->stage);
 	for (int r = 0; r < bs->ranges; r++)
 	{
-		if (bs->range_out != NULL)
-		{
-			SiftF2BuildRangeOut *out = &bs->range_out[r];
+		SiftF2BuildRangeOut *out = &bs->range_out[r];
 
-			if (!out->has_part)
-				continue;
-			if (out->nparts > 1 && out->parts_dp != InvalidDsaPointer && dsa != NULL)
-			{
-				const SiftPartDesc *descs = dsa_get_address(dsa, out->parts_dp);
-
-				sift_part_stream_release_parts(bs->index, bs->splits[r].id, descs, out->nparts);
-				dsa_free(dsa, out->parts_dp);
-				out->parts_dp = InvalidDsaPointer;
-			}
-			else if (out->nparts >= 1)
-				sift_part_stream_release_parts(bs->index, bs->splits[r].id, &out->desc, 1);
-			if (out->dels_dp != InvalidDsaPointer && dsa != NULL)
-			{
-				dsa_free(dsa, out->dels_dp);
-				out->dels_dp = InvalidDsaPointer;
-			}
-			out->has_part = false;
-			out->nparts = 0;
-		}
-		else if (bs->ranged_has_part != NULL && bs->ranged_has_part[r])
-		{
-			int			np = bs->ranged_nparts[r];
-
-			if (np > 1 && bs->ranged_multi[r] != NULL)
-			{
-				sift_part_stream_release_parts(bs->index, bs->splits[r].id, bs->ranged_multi[r], np);
-				pfree(bs->ranged_multi[r]);
-				bs->ranged_multi[r] = NULL;
-			}
-			else if (np >= 1)
-				sift_part_stream_release_parts(bs->index, bs->splits[r].id, &bs->ranged_parts[r], 1);
-			bs->ranged_has_part[r] = false;
-			bs->ranged_nparts[r] = 0;
-		}
+		if (out->has_part)
+			sift_part_stream_release_parts(bs->index, bs->splits[r].id, range_parts(out, dsa), out->nparts);
+		range_free(out, dsa);
 	}
 	bs->ranged_committed = true;
 }
@@ -323,30 +304,15 @@ sift_f2_build_commit_ranged(SiftF2Build *bs)
 	edits = palloc0((Size) bs->ranges * sizeof(SiftManifestEdit));
 	for (int r = 0; r < bs->ranges; r++)
 	{
-		bool		has_part = bs->range_out != NULL ? bs->range_out[r].has_part
-			: (bs->ranged_has_part != NULL && bs->ranged_has_part[r]);
-		const SiftPartDesc *descs;
-		int			nparts;
+		SiftF2BuildRangeOut *out = &bs->range_out[r];
 
-		if (!has_part)
+		if (!out->has_part)
 			continue;
-		if (bs->range_out != NULL)
-		{
-			nparts = bs->range_out[r].nparts > 0 ? bs->range_out[r].nparts : 1;
-			descs = (nparts > 1 && bs->range_out[r].parts_dp != InvalidDsaPointer)
-				? (const SiftPartDesc *) dsa_get_address(dsa, bs->range_out[r].parts_dp)
-				: &bs->range_out[r].desc;
-		}
-		else
-		{
-			nparts = bs->ranged_nparts[r] > 0 ? bs->ranged_nparts[r] : 1;
-			descs = nparts > 1 ? bs->ranged_multi[r] : &bs->ranged_parts[r];
-		}
 		edits[nedits++] = (SiftManifestEdit) {
 			.part_id = bs->splits[r].id,
 			.key_lo = bs->splits[r].lo,
-			.add_parts = descs,
-			.nadd = nparts
+			.add_parts = range_parts(out, dsa),
+			.nadd = out->nparts
 		};
 	}
 	if (nedits > 0)
@@ -355,41 +321,15 @@ sift_f2_build_commit_ranged(SiftF2Build *bs)
 	pfree(edits);
 	for (int r = 0; r < bs->ranges; r++)
 	{
-		if (bs->range_out != NULL)
-		{
-			if (bs->range_out[r].parts_dp != InvalidDsaPointer && dsa != NULL)
-			{
-				dsa_free(dsa, bs->range_out[r].parts_dp);
-				bs->range_out[r].parts_dp = InvalidDsaPointer;
-			}
-			if (bs->range_out[r].ndels > 0 && bs->range_out[r].dels_dp != InvalidDsaPointer)
-			{
-				SiftPendDelRec *recs = dsa != NULL ? dsa_get_address(dsa, bs->range_out[r].dels_dp) : NULL;
+		SiftF2BuildRangeOut *out = &bs->range_out[r];
 
-				if (recs != NULL)
-				{
-					sift_del_route(bs->index, bs->splits[r].id, bs->splits[r].lo, recs, bs->range_out[r].ndels, &bs->f->spec);
-					dsa_free(dsa, bs->range_out[r].dels_dp);
-					bs->range_out[r].dels_dp = InvalidDsaPointer;
-				}
-			}
-		}
-		else
+		if (out->ndels > 0)
 		{
-			if (bs->ranged_multi != NULL && bs->ranged_multi[r] != NULL)
-			{
-				pfree(bs->ranged_multi[r]);
-				bs->ranged_multi[r] = NULL;
-			}
-			if (bs->ranged_dels != NULL && bs->ranged_ndels[r] > 0)
-			{
-				sift_del_route(bs->index, bs->splits[r].id, bs->splits[r].lo,
-							   bs->ranged_dels[r], bs->ranged_ndels[r], &bs->f->spec);
-				pfree(bs->ranged_dels[r]);
-				bs->ranged_dels[r] = NULL;
-				bs->ranged_ndels[r] = 0;
-			}
+			SiftPendDelRec *recs = dsa ? dsa_get_address(dsa, out->dels_dp) : out->local_dels;
+
+			sift_del_route(bs->index, bs->splits[r].id, bs->splits[r].lo, recs, out->ndels, &bs->f->spec);
 		}
+		range_free(out, dsa);
 	}
 	sift_col_shred_reset_keys(sift_col_rel(bs->index)->shred);
 	return nedits > 0;

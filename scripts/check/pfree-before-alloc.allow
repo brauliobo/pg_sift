@@ -95,14 +95,9 @@ src/col/f2/agg/unnest/xtest.c	xtest_reserve	xt->cap
 src/col/f2/build/p1_codecs.c	build_str_codec	sbuf.data
 src/col/f2/build/p1_codecs.c	build_str_codec	table.data
 src/col/f2/build/p1_summary.c	dict_set_insert_id	cs->dict_cap
-src/col/f2/build/stage.c	sift_f2_stage_flush_work	st->dels_cap
-src/col/f2/build/stage.c	sift_f2_stage_flush_work	st->perm_cap
 src/col/f2/build/stage_cursor.c	cursor_ensure_comp	cur->comp_cap
 src/col/f2/build/stage_cursor.c	cursor_ensure_raw	cur->raw_cap
 src/col/f2/build/stage_cursor.c	load_chunk	cur->scratch_cap
-src/col/f2/build/stage_merge.c	epoch_sink_finish_slot	es->done_cap
-src/col/f2/build/stage_merge.c	epoch_sink_finish_slot	es->ended_cap
-src/col/f2/build/stage_merge.c	epoch_sink_push_row	f->dels_cap
 src/col/f2/build/stream_aux.c	skip_stream_of	w->skip_cap
 src/col/f2/build/stream_finish.c	sift_stream_emit_page	w->ext_cap
 src/col/f2/build/stream_write.c	sift_part_stream_push_cursor_row	w->ended_cap

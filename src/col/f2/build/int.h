@@ -51,12 +51,6 @@ struct SiftF2Build
 	const SiftF2BuildRange *splits;
 	double		est_comp_bytes;
 	SiftF2BuildRangeOut *range_out;
-	SiftPartDesc *ranged_parts;
-	SiftPartDesc **ranged_multi;
-	int		   *ranged_nparts;
-	bool	   *ranged_has_part;
-	SiftPendDelRec **ranged_dels;
-	int		   *ranged_ndels;
 	bool		ranged_committed;
 	SiftF2Stage *stage;
 	bool		presorted;

@@ -75,10 +75,11 @@ sift_stream_write_bytes(SiftPartStreamWriter *w, const void *data, uint64 len, b
 {
 	uint64		pos = 0;
 	uint64		rem;
+	Size		target = w->split_epochs ? sift_epoch_stream_target(w->budget) : SIFT_STREAM_STAGE_BYTES;
 
 	sift_part_buf_append(&w->stream_buf, data, len);
 	w->stream_off += len;
-	if (!w->streaming_started && w->stream_buf.len >= SIFT_STREAM_STAGE_BYTES)
+	if (!w->streaming_started && w->stream_buf.len >= target)
 		w->streaming_started = true;
 	if (!w->streaming_started)
 		return;

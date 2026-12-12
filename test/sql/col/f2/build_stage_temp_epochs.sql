@@ -142,7 +142,7 @@ SELECT count(*) = 0 AS ep24_check_clean FROM sift.check('facts_ep_idx', heapalli
 SELECT sift_helpers.f2_same('SELECT extract(year FROM event_date)::int AS yr, count(*), round(sum(val1)::numeric, 2) FROM facts_ep GROUP BY 1 ORDER BY 1') AS ep24_year_parity,
        sift_helpers.f2_same('SELECT count(*), round(sum(val1)::numeric, 2) FROM facts_ep WHERE entity_id = 42 AND event_date >= ''2015-01-01'' AND event_date < ''2018-01-01''') AS ep24_window_parity;
 
--- 3. 48-epoch time_slice = 'month' non-time-sorted build (>32 epochs exercises epoch overflow pass cleanly)
+-- 3. 48-epoch time_slice = 'month' non-time-sorted build
 DROP INDEX facts_ep_idx;
 TRUNCATE facts_ep;
 INSERT INTO facts_ep
@@ -166,7 +166,7 @@ SELECT (SELECT count(*) FROM sift.parts('facts_ep48_idx')) <= partitions * 48 AS
        sift_helpers.f2_same('SELECT date_trunc(''month'', event_date) AS mo, count(*), round(sum(val1)::numeric, 2) FROM facts_ep GROUP BY 1 ORDER BY 1') AS ep48_month_parity
 FROM sift._test_build_stats();
 
--- 4. 400-epoch time_slice = 'day' build: the overflow epochs spill to several files by the pass that opens them, the last file spilling again
+-- 4. 400-epoch time_slice = 'day' build
 DROP INDEX facts_ep48_idx;
 TRUNCATE facts_ep;
 INSERT INTO facts_ep
@@ -191,6 +191,90 @@ SELECT (SELECT count(*) FROM sift.parts('facts_ep400_idx')) <= partitions * 400 
 FROM sift._test_build_stats();
 
 DROP TABLE facts_ep;
+
+\set ECHO none
+\pset format unaligned
+\pset tuples_only on
+SET work_mem = '4MB';
+SET temp_file_limit = -1;
+CREATE TEMP TABLE epoch_work (
+    fmt text, workers int, days int, staged bool, geometry bool, keys_ok bool, clean bool, daily bool, bytes bigint
+);
+
+-- Ordered unique keys force staging even when the sample fits in one range.
+SELECT format('SET sift.format_version = %L', fmt),
+       format('SET sift.test_limits = %L', CASE WHEN fmt = '2.1' AND workers = 2 AND days = 256
+              THEN 'f2_granule_rows=64,stage_fanin_cap=2' ELSE 'f2_granule_rows=64' END),
+       format('SET max_parallel_maintenance_workers = %s', workers),
+       format('SET maintenance_work_mem = %L', mem),
+       'CREATE TABLE epoch_rows (entity_id int, event_date date, amount int)
+        WITH (autovacuum_enabled = false, parallel_workers = 2)',
+       format($q$INSERT INTO epoch_rows
+                  SELECT e, date '1999-12-31' + d, e + d
+                  FROM generate_series(1, 32) e CROSS JOIN generate_series(0, %s - 1) d ORDER BY e, d$q$, days),
+       'VACUUM (FREEZE, ANALYZE) epoch_rows',
+       'CREATE TEMP TABLE expected_days AS SELECT event_date, count(*), sum(amount) FROM epoch_rows GROUP BY 1',
+       'SET sift.test_par_workers = 0',
+       $q$CREATE UNIQUE INDEX epoch_idx ON epoch_rows USING sift_col (entity_id, event_date) INCLUDE (amount)
+          WITH (key_order = 'entity_id, event_date', time_slice = 'day', preagg = 'off')$q$,
+       format($q$INSERT INTO epoch_work
+          WITH actual AS (SELECT event_date, count(*), sum(amount) FROM epoch_rows GROUP BY 1)
+          SELECT current_setting('sift.format_version'), %1$s, %2$s,
+                 workers_launched = %1$s AND current_setting('sift.test_par_workers')::int = %1$s
+                 AND stage_chunks_encoded > 0 AND write_payload_rows = 32 * %2$s
+                 AND ambuild_temp_files <= 4 AND (reduce_passes > 0 OR ambuild_temp_bytes = 0)
+                 AND (current_setting('sift.format_version') <> '2.1' OR %1$s <> 2 OR %2$s <> 256 OR reduce_passes > 0),
+                 partitions = 1 AND parts_written = %2$s AND
+                 (SELECT count(*) = %2$s AND bool_and(rows = 32) FROM sift.parts('epoch_idx') WHERE level > 0),
+                 sift._test_f2_check_keys('epoch_idx') ~ ' exact$',
+                 NOT EXISTS (SELECT FROM sift.check('epoch_idx', heapallindexed => true)),
+                 NOT EXISTS ((TABLE actual EXCEPT ALL TABLE expected_days) UNION ALL
+                             (TABLE expected_days EXCEPT ALL TABLE actual)),
+                 ambuild_temp_bytes
+          FROM sift._test_build_stats(), sift._test_build_unique_stats()$q$, workers, days),
+       'DROP TABLE expected_days, epoch_rows'
+FROM (VALUES ('2.0'), ('2.1')) f(fmt)
+CROSS JOIN (VALUES (0, '1MB'), (2, '8MB')) w(workers, mem)
+CROSS JOIN (VALUES (16), (64), (256)) d(days)
+ORDER BY fmt, workers, days \gexec
+
+WITH steps AS (
+    SELECT *, lag(bytes, 1, 0) OVER (PARTITION BY fmt, workers ORDER BY days) AS previous_bytes FROM epoch_work
+)
+SELECT fmt, workers, days, staged, geometry, keys_ok, clean, daily,
+       previous_bytes = 0 OR bytes <= 5 * previous_bytes AS linear_temp
+FROM steps ORDER BY fmt, workers, days;
+DROP TABLE epoch_work;
+
+SET max_parallel_maintenance_workers = 0;
+SET maintenance_work_mem = '1MB';
+SET temp_file_limit = 0;
+CREATE TABLE epoch_edge (id int, d date, amount int) WITH (autovacuum_enabled = false);
+INSERT INTO epoch_edge
+SELECT e, d, e FROM generate_series(1, 8) e,
+    unnest(ARRAY[date '-infinity', '1999-12-31', '2000-01-01', 'infinity', NULL]) d;
+INSERT INTO epoch_edge VALUES (2, '2000-01-01', -1);
+\set edge_build 'CREATE UNIQUE INDEX edge_idx ON epoch_edge USING sift_col (id, d) INCLUDE (amount) NULLS NOT DISTINCT WITH (key_order = ''id, d'', time_slice = ''day'', preagg = ''off'')'
+SELECT sift_helpers.statement_outcome(:'edge_build') LIKE '23505 %' AS rejected \gset
+SELECT 'duplicate', :'rejected'::bool, parts_written_before_error = 0, write_payload_rows = 0
+FROM sift._test_build_unique_stats();
+BEGIN;
+DELETE FROM epoch_edge WHERE amount < 0;
+:edge_build;
+SELECT 'no temp', parts_written = 5, ambuild_temp_bytes = 0, write_payload_rows = 41
+FROM sift._test_build_stats(), sift._test_build_unique_stats();
+COMMIT;
+SELECT 'endpoints', count(*) = 40, sum(amount) = 180, count(*) FILTER (WHERE d IS NULL) = 8 FROM epoch_edge;
+SELECT 'deletes', count(*) = 0 FROM sift.check('edge_idx', heapallindexed => true);
+DROP TABLE epoch_edge;
+RESET sift.format_version;
+RESET sift.test_limits;
+RESET temp_file_limit;
+RESET work_mem;
+\pset format aligned
+\pset tuples_only off
+\set ECHO all
+
 RESET maintenance_work_mem;
 RESET min_parallel_table_scan_size;
 RESET max_parallel_maintenance_workers;

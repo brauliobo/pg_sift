@@ -106,6 +106,26 @@ init_key_spec(SiftF2Stage *st, Relation index)
 	}
 }
 
+/* Leave the writer a quarter of the stage and the codec and read-ahead an eighth each.
+ * Size both the first runs and the reducer's chunks for a pair of decoded inputs. */
+static int
+epoch_window_rows(const SiftPartSpec *spec, Size budget)
+{
+	Size		available = budget - sift_epoch_stream_target(budget) - budget / 4;
+	int			rows = SIFT_STAGE_CHUNK_ROWS / 2;
+
+	while (rows > 1)
+	{
+		Size		raw = (Size) rows * (sizeof(uint64) + spec->ncols * sizeof(int64));
+		Size		scratch = sift_f2_stage_chunk_scratch(spec, rows, rows, raw);
+
+		if (scratch + raw + BLCKSZ <= available / 2)
+			break;
+		rows /= 2;
+	}
+	return rows;
+}
+
 SiftF2Stage *
 sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
 					Size budget, bool parallel, bool direct_spill, Size est_stage_bytes,
@@ -122,6 +142,11 @@ sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *
 	SiftF2Stage *st = palloc0(sizeof(SiftF2Stage));
 
 	st->f = f;
+	st->cut = sift_f2_rel_cut(f);
+	if (!sift_epoch_cut_splits(&st->cut, &f->spec))
+		st->cut.epoch_kind = SIFT_EPOCH_NONE;
+	if (st->cut.epoch_kind != SIFT_EPOCH_NONE)
+		st->epoch_rows = epoch_window_rows(&f->spec, budget);
 	init_key_spec(st, index);
 	st->splits = splits;
 	st->nparts = nparts;
@@ -524,12 +549,92 @@ append_keys(SiftF2Stage *st, const SiftRowBuf *rb, int lo, int hi, SiftF2StageSl
 	slice->key_comp_len = (uint32) st->slice_buf.len - slice->comp_len;
 }
 
+static int
+run_deletes(SiftF2Stage *st, const SiftRowBuf *rb, const StageDelHash *dh, const int *perm, int n)
+{
+	int			ndels = 0;
+
+	if (dh->slots != NULL)
+	{
+		for (int k = 0; k < n; k++)
+		{
+			const SiftPendDelRec *d = sift_stage_del_hash_find(dh, rb->tid[perm[k]]);
+
+			if (d == NULL)
+				continue;
+			if (ndels == st->dels_cap)
+			{
+				const int	cap = Min(n, Max(32, st->dels_cap * 2));
+				const Size	bytes = (Size) cap * sizeof(SiftF2StageDel);
+
+				st->dels_tmp = st->dels_tmp ? repalloc(st->dels_tmp, bytes) : palloc(bytes);
+				st->dels_cap = cap;
+			}
+			st->dels_tmp[ndels++] = (SiftF2StageDel) {.row_idx = (uint32) k,.xmax = d->xmax,.cmax = d->cmax};
+		}
+	}
+	return ndels;
+}
+
+typedef struct EpochOrder
+{
+	const SiftF2Stage *st;
+	const SiftRowBuf *rb;
+	const int  *keys;
+} EpochOrder;
+
+/* The position in the sorted key projection breaks ties, including ties at NULL dates. */
+static int
+epoch_cmp(const void *a, const void *b, void *arg)
+{
+	const EpochOrder *order = arg;
+	const SiftF2Stage *st = order->st;
+	int			i = *(const int *) a;
+	int			j = *(const int *) b;
+	int64		x = sift_epoch_of_row(&st->cut, &st->f->spec, order->rb, order->keys[i]);
+	int64		y = sift_epoch_of_row(&st->cut, &st->f->spec, order->rb, order->keys[j]);
+
+	return x == y ? i - j : x < y ? -1 : 1;
+}
+
+static void
+store_run(SiftF2Stage *st, const SiftRowBuf *rb, const StageDelHash *dh, int part, int lo, int n, int *epochs)
+{
+	const int  *keys = st->perm + lo;
+	const int  *payload = keys;
+	SiftF2StageSlice slice = {.part_idx = (uint32) part,.worker_id = (uint32) st->worker_id,.nrows = (uint32) n};
+
+	if (epochs)
+	{
+		EpochOrder	order = {st, rb, keys};
+
+		for (int i = 0; i < n; i++)
+			epochs[i] = i;
+		qsort_arg(epochs, n, sizeof(int), epoch_cmp, &order);
+		for (int i = 0; i < n; i++)
+			epochs[i] = keys[epochs[i]];
+		payload = epochs;
+	}
+	slice.ndels = run_deletes(st, rb, dh, payload, n);
+	resetStringInfo(&st->slice_buf);
+	slice.raw_len = sift_f2_stage_append_slice_perm(rb, payload, 0, n, st->dels_tmp, slice.ndels, &st->slice_buf);
+	slice.comp_len = (uint32) st->slice_buf.len;
+	if (st->key_spec.ncols > 0)
+	{
+		if (epochs && slice.ndels)
+			run_deletes(st, rb, dh, keys, n);
+		append_keys(st, rb, lo, lo + n, &slice);
+	}
+	store_slice(st, slice);
+}
+
 void
 sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *ended, int nended)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->cx);
 	StageDelHash dh = {0};
 	int			cur_lo = 0;
+	int		   *epoch_perm = NULL;
 
 	if (rb->n == 0)
 	{
@@ -540,52 +645,29 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 		sift_p1_summary_observe_rowbuf(st->p1, rb);
 	if (rb->n > st->perm_cap)
 	{
-		MemoryContext old_p = MemoryContextSwitchTo(st->cx);
+		const Size	bytes = ((Size) rb->max + st->epoch_rows) * sizeof(int);
 
-		st->perm_cap = Max(rb->n, st->perm_cap * 2);
-		/* check-memory: allow bounded by working SiftRowBuf cap */
-		st->perm = st->perm ? repalloc_huge(st->perm, (Size) st->perm_cap * sizeof(int)) : MemoryContextAllocHuge(st->cx, (Size) st->perm_cap * sizeof(int));
-		MemoryContextSwitchTo(old_p);
+		st->perm = st->perm ? repalloc(st->perm, bytes) : palloc(bytes);
+		st->perm_cap = rb->max;
 	}
 	sift_rowbuf_sort_perm(rb, &st->f->spec, st->perm);
+	if (st->epoch_rows)
+		epoch_perm = st->perm + st->perm_cap;
 	if (nended > 0)
 		dh = sift_stage_del_hash_build(ended, nended);
 
 	for (int p = 0; p < st->nparts && cur_lo < rb->n; p++)
 	{
 		int			hi = (p + 1 < st->nparts) ? sift_stage_find_split_perm(rb, st->perm, cur_lo, rb->n, st->splits[p + 1].lo) : rb->n;
-		int			ndels = 0;
-		SiftF2StageSlice slice = {.part_idx = (uint32) p,.worker_id = (uint32) st->worker_id};
 
-		CHECK_FOR_INTERRUPTS();
-		if (hi <= cur_lo)
-			continue;
-		if (nended > 0)
+		while (cur_lo < hi)
 		{
-			for (int k = cur_lo; k < hi; k++)
-			{
-				const SiftPendDelRec *d = sift_stage_del_hash_find(&dh, rb->tid[st->perm[k]]);
+			int			n = epoch_perm ? Min(hi - cur_lo, st->epoch_rows) : hi - cur_lo;
 
-				if (d == NULL)
-					continue;
-				if (ndels == st->dels_cap)
-				{
-					st->dels_cap = Max(32, st->dels_cap * 2);
-					st->dels_tmp = st->dels_tmp ? repalloc(st->dels_tmp, (Size) st->dels_cap * sizeof(SiftF2StageDel))
-						: palloc((Size) st->dels_cap * sizeof(SiftF2StageDel));
-				}
-				st->dels_tmp[ndels++] = (SiftF2StageDel) {.row_idx = (uint32) (k - cur_lo),.xmax = d->xmax,.cmax = d->cmax};
-			}
+			CHECK_FOR_INTERRUPTS();
+			store_run(st, rb, &dh, p, cur_lo, n, epoch_perm);
+			cur_lo += n;
 		}
-		slice.nrows = (uint32) (hi - cur_lo);
-		slice.ndels = (uint32) ndels;
-		resetStringInfo(&st->slice_buf);
-		slice.raw_len = sift_f2_stage_append_slice_perm(rb, st->perm, cur_lo, hi, st->dels_tmp, ndels, &st->slice_buf);
-		slice.comp_len = (uint32) st->slice_buf.len;
-		if (st->key_spec.ncols > 0)
-			append_keys(st, rb, cur_lo, hi, &slice);
-		store_slice(st, slice);
-		cur_lo = hi;
 	}
 	if (dh.slots != NULL)
 		pfree(dh.slots);
@@ -751,57 +833,62 @@ sift_f2_stage_abort(SiftF2Stage *st)
 	stage_close(st, sift_buffile_close_unwind);
 }
 
-static SiftF2StageSlice *
-reserve_slices(SiftF2StageSlice *slices, int *cap, int want)
+StageSliceIter
+sift_stage_slices(const SiftF2Stage *st, int part)
 {
-	if (want > *cap)
-	{
-		Size		bytes = sift_alloc_grow((Size) *cap * sizeof(*slices), (Size) want * sizeof(*slices), "staged partition slices");
+	return (StageSliceIter) {.part = part,.local = st->parallel ? -1 : st->part_head[part]};
+}
 
-		*cap = (int) (bytes / sizeof(*slices));
-		slices = repalloc(slices, bytes);
+const SiftF2StageSlice *
+sift_stage_next(const SiftF2Stage *st, StageSliceIter *it)
+{
+	if (!st->parallel)
+	{
+		const StageLocalSlice *entry;
+
+		if (it->local < 0)
+			return NULL;
+		entry = &st->local[it->local];
+		it->local = entry->next_in_part;
+		return &entry->s;
 	}
-	return slices;
+	while (it->left == 0)
+	{
+		const SiftF2StageWorkerSlot *slot;
+		const SiftF2StageSlice *slices;
+		const uint32 *offsets;
+
+		if (it->worker == st->nparticipants)
+			return NULL;
+		slot = &st->slots[it->worker++];
+		if (slot->nslices == 0)
+			continue;
+		slices = dsa_get_address(st->dsa, slot->slices_dp);
+		offsets = (const uint32 *) (slices + slot->nslices);
+		it->next = slices + offsets[it->part];
+		it->left = offsets[it->part + 1] - offsets[it->part];
+	}
+	it->left--;
+	return it->next++;
 }
 
 int
 sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out)
 {
-	int			cap = 16, n = 0;
-	SiftF2StageSlice *arr = palloc_array(SiftF2StageSlice, cap);
+	StageSliceIter it = sift_stage_slices(st, part_idx);
+	const SiftF2StageSlice *s;
+	int			n = 0;
 
-	if (st->parallel)
-	{
-		for (int w = 0; w < st->nparticipants; w++)
-		{
-			const SiftF2StageWorkerSlot *slot = &st->slots[w];
-			const SiftF2StageSlice *ws;
-			const uint32 *part_off;
-			uint32		lo, add;
-
-			if (slot->nslices == 0)
-				continue;
-			ws = dsa_get_address(st->dsa, slot->slices_dp);
-			part_off = (const uint32 *) (ws + slot->nslices);
-			lo = part_off[part_idx];
-			add = part_off[part_idx + 1] - lo;
-			arr = reserve_slices(arr, &cap, n + add);
-			memcpy(arr + n, ws + lo, add * sizeof(*arr));
-			n += add;
-		}
-	}
-	else
-		for (int idx = st->part_head[part_idx]; idx >= 0; idx = st->local[idx].next_in_part)
-		{
-			arr = reserve_slices(arr, &cap, n + 1);
-			arr[n++] = st->local[idx].s;
-		}
 	*total_rows_out = *est_bytes_out = 0;
-	for (int i = 0; i < n; i++)
+	while ((s = sift_stage_next(st, &it)) != NULL)
 	{
-		*total_rows_out += arr[i].nrows;
-		*est_bytes_out += arr[i].comp_len;
+		*total_rows_out += s->nrows;
+		*est_bytes_out += s->comp_len;
+		n++;
 	}
-	*out = arr;
+	*out = palloc_array(SiftF2StageSlice, n);
+	it = sift_stage_slices(st, part_idx);
+	for (int i = 0; i < n; i++)
+		(*out)[i] = *sift_stage_next(st, &it);
 	return n;
 }

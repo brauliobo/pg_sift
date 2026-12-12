@@ -556,15 +556,10 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 }
 
 void
-sift_part_stream_set_flags(SiftPartStreamWriter *w, uint32 flags)
+sift_part_stream_set_epoch(SiftPartStreamWriter *w, uint32 flags)
 {
+	w->split_epochs = true;
 	w->extra_part_flags = flags;
-}
-
-uint64
-sift_part_stream_bytes(const SiftPartStreamWriter *w)
-{
-	return w->stream_off + w->gbuf_str_bytes;
 }
 
 void

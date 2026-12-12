@@ -1,0 +1,4 @@
+\set ECHO none
+build|t|t|t|t
+daily|same
+clean|t

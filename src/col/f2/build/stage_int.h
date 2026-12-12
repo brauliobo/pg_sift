@@ -98,6 +98,7 @@ typedef struct StageSliceCursor
 typedef struct SiftLoserNode
 {
 	int32		cursor_idx;
+	int64		epoch;
 	uint64		key_hi;
 	uint64		key_lo;
 } SiftLoserNode;
@@ -108,6 +109,7 @@ typedef struct SiftLoserTree
 	int			k_pow2;
 	SiftLoserNode *tree;
 	StageSliceCursor **cursors;
+	const SiftCompactCut *cut;
 	bool		keys_cover_order;
 } SiftLoserTree;
 
@@ -155,7 +157,8 @@ extern Size sift_f2_stage_stream_begin(BufFile *out, int *fileno, int64 *offset)
 extern Size sift_f2_stage_stream_chunk(const SiftRowBuf *rb, const SiftF2StageDel *dels, int ndels, BufFile *out);
 extern Size sift_f2_stage_stream_end(BufFile *out);
 
-extern SiftLoserTree *sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool keys_cover_order);
+extern SiftLoserTree *sift_loser_tree_create(MemoryContext cx, StageSliceCursor **cursors, int k, bool keys_cover_order,
+											  const SiftCompactCut *cut);
 extern StageSliceCursor *sift_loser_tree_winner(const SiftLoserTree *lt);
 extern void sift_loser_tree_advance(SiftLoserTree *lt, int *exhausted_idx);
 
@@ -176,6 +179,8 @@ typedef struct StageLocalSlice
 struct SiftF2Stage
 {
 	const SiftF2Rel *f;
+	SiftCompactCut cut;
+	int			epoch_rows;
 	const SiftF2BuildRange *splits;
 	int			nparts;
 	Size		budget;
@@ -236,6 +241,17 @@ extern void sift_stage_spill_bucket_name(char *buf, Size len, int bucket_id, int
 extern void sift_stage_drop_bucket(SiftF2Stage *st, int bucket_id);
 extern void sift_f2_stage_claim_order(const SiftF2Stage *st, uint32 *order, uint32 *rem);
 
+typedef struct StageSliceIter
+{
+	int			part;
+	int			local;
+	int			worker;
+	const SiftF2StageSlice *next;
+	uint32		left;
+} StageSliceIter;
+
+extern StageSliceIter sift_stage_slices(const SiftF2Stage *st, int part);
+extern const SiftF2StageSlice *sift_stage_next(const SiftF2Stage *st, StageSliceIter *it);
 extern int sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out);
 struct SiftF2UniqueOrdered;
 extern void sift_f2_stage_merge_partition(SiftF2Stage *st, SiftF2Build *bs, int part_idx, struct SiftF2UniqueOrdered *unique);
