@@ -508,6 +508,13 @@ find_journal(Relation heap, bool ddl)
 		{
 			if (ddl ? sift_f2_journal_ready(heap, j) : sift_jrnl_on(j))
 			{
+				if (ddl && !ConditionalLockRelation(j, ShareUpdateExclusiveLock))
+					ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
+									errmsg("could not lock list_lookup journal \"%s\"", RelationGetRelationName(j))));
+				if (ddl && (!journal_index(j, heap_oid) || !sift_f2_journal_ready(heap, j)))
+					ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+									errmsg("list_lookup journal \"%s\" changed during binding", RelationGetRelationName(j)),
+									errhint("Verify track_changes on the journal and recreate the lookup index.")));
 				found = j;
 				break;
 			}
@@ -896,6 +903,39 @@ sift_list_lookup_reset(Relation index, Datum before)
 	for (int i = 0; i < lengthof(deps.table); i++)
 		deps.table[i] = sift_conn_relation_oid(deps.fact, d->schema[i], d->relation[i], NoLock, true);
 	clear_lookup_columns(index, &deps);
+}
+
+void
+sift_list_lookup_journal_alter(Relation index, Datum before)
+{
+	const SiftColOptions *old = (const SiftColOptions *) am_col_amoptions(before, false);
+	const char *key = old && old->track_changes ? GET_STRING_RELOPTION(old, track_changes) : "auto";
+	SiftDependScan scan;
+	SiftDependEdge e;
+
+	if (strcmp(key, sift_col_options_row_key(index)) == 0)
+		return;
+	sift_depend_scan_begin(&scan, RelationRelationId, RelationGetRelid(index), true);
+	while (sift_depend_scan_next(&scan, &e))
+	{
+		Relation	user;
+
+		if (e.deptype != DEPENDENCY_NORMAL || e.subid || e.rel_subid ||
+			(!sift_col_is_index_oid(e.rel) && sift_relid_relam(e.rel) != sift_catalog()->preagg_am) ||
+			IndexGetRelation(e.rel, true) == index->rd_index->indrelid)
+			continue;
+		if (!sift_list_lookup_open_index(e.rel, false, &user))
+			ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
+							errmsg("could not lock dependent index \"%s\"", get_rel_name(e.rel))));
+		if (!user)
+			continue;
+		if (sift_list_lookup_option(user))
+			ereport(ERROR, (errcode(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+							errmsg("cannot change track_changes on list_lookup journal \"%s\"", RelationGetRelationName(index)),
+							errdetail("Index \"%s\" depends on this journal.", RelationGetRelationName(user))));
+		index_close(user, AccessShareLock);
+	}
+	sift_depend_scan_end(&scan);
 }
 
 void

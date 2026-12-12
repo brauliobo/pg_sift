@@ -191,6 +191,7 @@ void
 sift_f2_alter_check(Relation index, Datum before)
 {
 	sift_col_warn_f2_deprecated_relopts(index, before);
+	sift_list_lookup_journal_alter(index, before);
 	sift_list_lookup_reset(index, before);
 	sift_col_alter_reconcile(index);
 }

@@ -11,11 +11,11 @@ node_start pa || bail "start failed"
 sql pa <<'SQL' >/dev/null || bail "setup failed"
 CREATE EXTENSION pg_sift;
 SET sift.async_maintenance = off;
-CREATE TABLE tenants(id int PRIMARY KEY, kind text);
+CREATE TABLE tenants(id int PRIMARY KEY, kind text, code int NOT NULL UNIQUE);
 CREATE TABLE labels(id int PRIMARY KEY, kind text, tag text, label text);
-INSERT INTO tenants VALUES (1, 'a');
+INSERT INTO tenants VALUES (1, 'a', 10);
 INSERT INTO labels VALUES (1, 'a', 'x', 'first');
-CREATE INDEX tenants_j ON tenants USING sift_col(id) WITH (track_changes = 'id');
+CREATE INDEX tenants_j ON tenants USING sift_col(id, code) WITH (track_changes = 'id');
 CREATE INDEX labels_j ON labels USING sift_col(id) WITH (track_changes = 'id');
 CREATE TABLE events(id int PRIMARY KEY, tenant int, doc jsonb);
 INSERT INTO events SELECT i, 1, '{"items":[{"tag":"x","score":8}]}' FROM generate_series(1,1000) i;
@@ -36,18 +36,34 @@ sess_close blocker
 out=$(sql pa "SELECT NOT busy FROM sift.maintain('summary')")
 check "refresh succeeds after unlock" test "$out" = t
 out=$(sql pa <<'SQL' 2>&1
+BEGIN;
 DO $$
 BEGIN
-  ALTER INDEX tenants_j RESET (track_changes);
-EXCEPTION WHEN dependent_objects_still_exist THEN
-  NULL;
+  BEGIN
+    ALTER INDEX tenants_j RESET (track_changes);
+    RAISE EXCEPTION 'journal reset was accepted';
+  EXCEPTION WHEN dependent_objects_still_exist THEN
+    IF SQLERRM NOT LIKE '%tenants_j%' THEN RAISE; END IF;
+  END;
+  BEGIN
+    ALTER INDEX tenants_j SET (track_changes = 'code');
+    RAISE EXCEPTION 'journal key change was accepted';
+  EXCEPTION WHEN dependent_objects_still_exist THEN NULL;
+  END;
+  BEGIN
+    ALTER INDEX labels_j SET (track_changes = 'off');
+    RAISE EXCEPTION 'journal disable was accepted';
+  EXCEPTION WHEN dependent_objects_still_exist THEN NULL;
+  END;
+  ALTER INDEX tenants_j SET (track_changes = 'id');
 END $$;
+COMMIT;
 UPDATE events SET doc = '{"items":[{"tag":"x","score":2}]}' WHERE id = 2;
 SELECT NOT busy FROM sift.maintain('summary');
 SQL
 )
 check "a journal reset cannot strand its dependent summary" test "$out" = t
-sql pa "ALTER INDEX tenants_j SET (track_changes = 'id')" >/dev/null || bail "restore journal"
+sql pa "UPDATE labels SET label = 'second'" >/dev/null || bail "change mapping"
 out=$(sql pa "SELECT NOT busy FROM sift.maintain('summary')")
 check "valid journals allow refresh after reset attempt" test "$out" = t
 sql pa <<'SQL' >/dev/null || bail "map setup"
@@ -84,4 +100,5 @@ diag "physical bytes, payload bytes, within budget: $out"
 check "idle summary fits two live payloads plus fixed pages" test "${out##*|}" = t
 out=$(sql pa "REINDEX INDEX CONCURRENTLY summary" "SELECT state FROM sift.status('summary')")
 check "concurrent rebuild leaves the lookup summary ready" test "$out" = ready
+sql pa "DROP INDEX summary" "ALTER INDEX tenants_j RESET (track_changes)" >/dev/null || bail "release journal"
 finish
