@@ -587,6 +587,22 @@ run_partdir_4level(void *arg)
 		} while (key[0] != 0);
 		SIFT_CHECKF(path_hi >= hi_l2, "the leaf walk must pass the high level-2 page %u, its highest path page is %u", hi_l2, path_hi);
 	}
+
+	/* An inline summary in the metapage does not hide the directory pages that hold its entries: the leaf and its path are still named */
+	{
+		uint8		key[SIFT_BOUND_BYTES] = {0};
+		SiftManifestRead walked = sift_manifest_read_leaf_from(NULL, key);
+		SiftManifestRead summarized;
+
+		mock_inline[0] = walked.entries[0];
+		mock_ninline = 1;
+		summarized = sift_manifest_read_leaf_from(NULL, key);
+		mock_ninline = 0;
+		SIFT_CHECKF(summarized.path_hi == walked.path_hi && summarized.n == walked.n,
+					"with an inline summary the leaf read names path page %u and %d entries, the directory %u and %d", summarized.path_hi, summarized.n, walked.path_hi, walked.n);
+		pfree(walked.entries);
+		pfree(summarized.entries);
+	}
 }
 
 static void

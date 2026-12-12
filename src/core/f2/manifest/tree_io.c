@@ -72,37 +72,30 @@ sift_manifest_pack_due(Relation rel)
 	return due;
 }
 
+/* The entries of the leaf that holds lo, from lo on, read from the directory pages, never the inline summary of the metapage: path_hi is the highest page of the path to that leaf, which a commit of its first entry writes again */
 static SiftManifestRead
 read_leaf_from(const SiftStructRead *read, const uint8 *lo)
 {
 	Relation rel = read->rel;
-	SiftManifestRead out;
+	SiftColMetaPageData meta = sift_mf_read_meta(read, NULL, NULL);
+	SiftManifestRead out = {.version = meta.manifest_version};
+	BlockNumber blk = meta.partdir_root_blk;
+	Page		page;
 	int			start;
-	SiftColMetaPageData meta = sift_mf_read_meta(read, &out.entries, &out.n);
 
-	out.version = meta.manifest_version;
-	out.pages = 0;
-	out.path_hi = 0;
-	if (out.entries == NULL)
+	for (int level = meta.partdir_level; level > 0; level--)
 	{
-		BlockNumber blk = meta.partdir_root_blk;
-		Page		page;
-
-		for (int level = meta.partdir_level; level > 0; level--)
-		{
-			out.path_hi = Max(out.path_hi, blk);
-			page = sift_mf_read_dir(rel, blk, level, &out.pages);
-			blk = INTK(page)[sift_mf_int_search(INTK(page), PDIR(page)->nentries, lo)].child_blk;
-			pfree(page);
-		}
 		out.path_hi = Max(out.path_hi, blk);
-		page = sift_mf_read_dir(rel, blk, 0, &out.pages);
-		out.n = PDIR(page)->nentries;
-		out.entries = memcpy(palloc(out.n * sizeof(*out.entries)), LEAF(page), out.n * sizeof(*out.entries));
+		page = sift_mf_read_dir(rel, blk, level, &out.pages);
+		blk = INTK(page)[sift_mf_int_search(INTK(page), PDIR(page)->nentries, lo)].child_blk;
 		pfree(page);
 	}
+	out.path_hi = Max(out.path_hi, blk);
+	page = sift_mf_read_dir(rel, blk, 0, &out.pages);
+	out.n = PDIR(page)->nentries;
+	out.entries = memcpy(palloc(out.n * sizeof(*out.entries)), LEAF(page), out.n * sizeof(*out.entries));
+	pfree(page);
 	start = sift_mf_leaf_search(out.entries, out.n, lo);
-
 	out.n -= start;
 	memmove(out.entries, out.entries + start, out.n * sizeof(*out.entries));
 	return out;
