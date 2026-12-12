@@ -30,20 +30,6 @@ sift_pack_plan(const uint8 *width, const bool *sign, int nk, SiftPackSpec *ps)
 	return at <= SIFT_PACK_MAX_BYTES;
 }
 
-static inline int64
-vec_int(const SiftVec *v, uint16 r)
-{
-	switch (v->type)
-	{
-		case SVEC_I32:
-			return ((const int32 *) v->data)[r];
-		case SVEC_BOOL:
-			return ((const uint8 *) v->data)[r];
-		default:
-			return ((const int64 *) v->data)[r];
-	}
-}
-
 uint64
 sift_pack_key(const SiftPackSpec *ps, const int64 *x, uint64 nulls, SiftInlineKey16 *k)
 {
@@ -75,7 +61,7 @@ sift_pack_batch(const SiftPackSpec *ps, SiftVec *const *kv, const uint16 *sel, u
 			const SiftVec *v = kv[i];
 			const bool	valid = v->all_valid || ((v->valid[r >> 6] >> (r & 63)) & 1);
 
-			x[i] = valid ? vec_int(v, r) : 0;
+			x[i] = valid ? sift_vec_int(v, r) : 0;
 			nulls |= (uint64) !valid << i;
 		}
 		hash[k] = sift_pack_key(ps, x, nulls, &keys[k]);
@@ -183,7 +169,7 @@ sift_wide_batch_build(SiftWideBatch *wb, const int *kidx, int nk, SiftVec *const
 			}
 			else
 			{
-				const int64 x = vec_int(kv, r);
+				const int64 x = sift_vec_int(kv, r);
 
 				batch_room(wb, at + sizeof(int64));
 				memcpy(wb->buf + at, &x, sizeof(x));

@@ -176,16 +176,6 @@ sift_win_frame_draining(const SiftWinFrameBuf *fb)
 	return fb != NULL && fb->finished && fb->emit_pos < fb->nrows;
 }
 
-static inline int64
-vec_int_at(const SiftVec *v, uint32 r)
-{
-	if (v->type == SVEC_I32)
-		return ((const int32 *) v->data)[r];
-	if (v->type == SVEC_BOOL)
-		return ((const uint8 *) v->data)[r];
-	return ((const int64 *) v->data)[r];
-}
-
 static void
 spill_start(SiftWinFrameBuf *fb)
 {
@@ -313,7 +303,7 @@ read_arg_cell(SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r, Frame
 		case SVEC_I64:
 		case SVEC_BOOL:
 		case SVEC_NUM64:
-			fr->cell[f].arg.i = vec_int_at(v, r);
+			fr->cell[f].arg.i = sift_vec_int(v, r);
 			break;
 		case SVEC_F64:
 			fr->cell[f].arg.f = ((const double *) v->data)[r];
@@ -431,7 +421,7 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 			if (v2 == NULL || !sift_vec_valid_at(v2, orig_r))
 				fr->cell[f].nth_null = true;
 			else
-				fr->cell[f].nth = vec_int_at(v2, orig_r);
+				fr->cell[f].nth = sift_vec_int(v2, orig_r);
 		}
 	}
 	if (fb->spilled)

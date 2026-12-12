@@ -135,6 +135,21 @@ sift_vec_cell_size(SiftVecType t)
 	return t == SVEC_BOOL ? 1 : t == SVEC_I32 || t == SVEC_DICT32 ? 4 : t == SVEC_I64 || t == SVEC_F64 || t == SVEC_NUM64 || t == SVEC_DATUM ? 8 : t == SVEC_NUM256 ? 32 : 16;
 }
 
+/* Row r of an integer vector (int32, bool or the int64 layout of the other types) widened to int64 */
+static inline int64
+sift_vec_int(const SiftVec *v, uint32 r)
+{
+	switch (v->type)
+	{
+		case SVEC_I32:
+			return ((const int32 *) v->data)[r];
+		case SVEC_BOOL:
+			return ((const uint8 *) v->data)[r];
+		default:
+			return ((const int64 *) v->data)[r];
+	}
+}
+
 /* The active rows of a batch of n_raw <= SIFT_VEC_LEN rows: the bitmap always, the selection vector once an operator asks for it */
 typedef struct SiftBatchSel
 {

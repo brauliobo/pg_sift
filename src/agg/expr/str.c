@@ -124,12 +124,6 @@ valid_at(const SiftVec *v, uint16 r)
 	return v->all_valid || ((v->valid[r >> 6] >> (r & 63)) & 1);
 }
 
-static inline int64
-int_of(const SiftVec *v, uint16 r)
-{
-	return v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : v->type == SVEC_BOOL ? ((const uint8 *) v->data)[r] : ((const int64 *) v->data)[r];
-}
-
 #define FOR_ACTIVE(bs, r) \
 	for (uint16 w_ = 0; w_ < ((bs)->n_raw + 63) / 64; w_++) \
 		for (uint64 bits_ = (bs)->mask[w_]; bits_ != 0; bits_ &= bits_ - 1) \
@@ -151,7 +145,7 @@ extract_rows(const SiftVec *src, const SiftBatchSel *bs, SiftVxOut *o, int64 uni
 	FOR_ACTIVE(bs, r)
 	{
 		int64		x = 0;
-		const bool	ok = valid_at(src, r) && sift_vx_extract_one(int_of(src, r), unit_us, &x);
+		const bool	ok = valid_at(src, r) && sift_vx_extract_one(sift_vec_int(src, r), unit_us, &x);
 
 		oi[r] = x;
 		set_valid(o, r, ok);
@@ -217,7 +211,7 @@ sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond,
 				bool		hold = true;
 
 				for (int i = 0; i < d->ncond && hold; i++)
-					hold = valid_at(cond[i], r) && int_of(cond[i], r) == d->cval[i];
+					hold = valid_at(cond[i], r) && sift_vec_int(cond[i], r) == d->cval[i];
 				ov[r] = hold ? sv[r] : else_view;
 				set_valid(o, r, !hold || valid_at(src, r));
 			}
@@ -235,7 +229,7 @@ sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatc
 	{
 		if (valid_at(key, r))
 		{
-			const int64 x = int_of(key, r);
+			const int64 x = sift_vec_int(key, r);
 
 			if (!sift_vx_affine_holds(spec, x))
 				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg(spec->aff_type == INT8OID ? "bigint out of range" : "integer out of range")));

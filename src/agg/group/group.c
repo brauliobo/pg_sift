@@ -57,7 +57,7 @@ wide_row(AggAcc *acc, const SiftVec *v, uint16 r)
 			acc_wide_add_i128(acc, ((const SiftI128 *) v->data)[r]);
 			break;
 		default:
-			acc_wide_add_i64(acc, int_at(v, r));
+			acc_wide_add_i64(acc, sift_vec_int(v, r));
 			break;
 	}
 }
@@ -106,7 +106,7 @@ fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, c
 	if (a->kind == SAGG_ARG_MAX || a->kind == SAGG_ARG_MIN)
 	{
 		if (is_valid(v2, r))
-			sift_argacc_offer(&acc->n, &acc->v0, &acc->v1, &acc->aux, a->kind == SAGG_ARG_MAX ? SIFT_ARG_MAX : SIFT_ARG_MIN, sift_argext_cmp_key(v2, r), int_at(v, r), !is_valid(v, r));
+			sift_argacc_offer(&acc->n, &acc->v0, &acc->v1, &acc->aux, a->kind == SAGG_ARG_MAX ? SIFT_ARG_MAX : SIFT_ARG_MIN, sift_argext_cmp_key(v2, r), sift_vec_int(v, r), !is_valid(v, r));
 		return;
 	}
 	if (a->kind == SAGG_GROUPING)
@@ -136,7 +136,7 @@ fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, c
 			{
 				SiftI128	s = acc_i128(acc);
 
-				sift_i128_add(&s, sift_i128_of_i64(int_at(group_sum_narrow(v), r)));
+				sift_i128_add(&s, sift_i128_of_i64(sift_vec_int(group_sum_narrow(v), r)));
 				acc_set_i128(acc, s);
 			}
 			acc->n++;
@@ -155,7 +155,7 @@ fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, c
 				}
 				else
 				{
-					int64		x = int_at(v, r);
+					int64		x = sift_vec_int(v, r);
 
 					if (acc->n == 0 || (mn ? x < (int64) acc->v0 : x > (int64) acc->v0))
 						acc->v0 = (uint64) x;
@@ -456,7 +456,7 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 		{
 			const uint16 r = g->sel[k];
 			const bool	valid = is_valid(kv, r);
-			const int64 x = valid ? int_at(kv, r) : 0;
+			const int64 x = valid ? sift_vec_int(kv, r) : 0;
 
 			g->ikey[k].i64[0] = x;
 			g->ikey[k].i64[1] = !valid;

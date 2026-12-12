@@ -42,7 +42,7 @@ sift_agg_vec_datum(const SiftVec *v, uint16 row, Oid typid, int scale, bool *isn
 		return (Datum) 0;
 	}
 	*isnull = false;
-	return Int64GetDatum(int_at(v, row));
+	return Int64GetDatum(sift_vec_int(v, row));
 }
 
 bool
@@ -114,13 +114,13 @@ mock_fold_one(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r)
 				if (v->type == SVEC_NUM128)
 					acc_wide_add_i128(acc, ((const SiftI128 *) v->data)[r]);
 				else
-					acc_wide_add_i64(acc, int_at(v, r));
+					acc_wide_add_i64(acc, sift_vec_int(v, r));
 			}
 			else
 			{
 				SiftI128	s = acc_i128(acc);
 
-				sift_i128_add(&s, v->type == SVEC_NUM128 ? ((const SiftI128 *) v->data)[r] : sift_i128_of_i64(int_at(v, r)));
+				sift_i128_add(&s, v->type == SVEC_NUM128 ? ((const SiftI128 *) v->data)[r] : sift_i128_of_i64(sift_vec_int(v, r)));
 				acc_set_i128(acc, s);
 			}
 			acc->n++;
@@ -128,7 +128,7 @@ mock_fold_one(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r)
 		case SAGG_MIN:
 		case SAGG_MAX:
 			{
-				const int64 x = int_at(v, r);
+				const int64 x = sift_vec_int(v, r);
 				const bool	mn = a->kind == SAGG_MIN;
 
 				if (acc->n == 0 || (mn ? x < (int64) acc->v0 : x > (int64) acc->v0))
@@ -137,7 +137,7 @@ mock_fold_one(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r)
 			}
 			break;
 		case SAGG_COUNT_DISTINCT:
-			mock_dist_add(int_at(v, r));
+			mock_dist_add(sift_vec_int(v, r));
 			acc->v0 = (uint64) mock_dist_n;
 			break;
 		case SAGG_STDDEV_POP:

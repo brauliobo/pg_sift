@@ -2,7 +2,6 @@
 src/agg/bridge_test.c	9
 src/agg/call_raises.c	24
 src/agg/date_bounds.c	46
-src/agg/datum.c	8
 src/agg/dictseen.c	9
 src/agg/distinct/distinct.c	8
 src/agg/distinct/fused.c	84
@@ -11,7 +10,7 @@ src/agg/distinct/u64.c	84
 src/agg/exists_plan.c	10
 src/agg/explain.c	14
 src/agg/explain_stats.c	8
-src/agg/filter/eval.c	24
+src/agg/filter/eval.c	16
 src/agg/first/node.c	17
 src/agg/fuse/safety.c	8
 src/agg/fuse/safety_plan.c	43
@@ -20,9 +19,7 @@ src/agg/gpu.c	26
 src/agg/gpu/slot.c	13
 src/agg/group/cells.c	52
 src/agg/group/dist_tiered.c	62
-src/agg/group/fast.c	8
 src/agg/group/gid_fold.c	84
-src/agg/group/int.h	8
 src/agg/group/out.c	10
 src/agg/group/rec.c	11
 src/agg/group/spill.c	11

@@ -437,7 +437,7 @@ scale_wide_add(AggAcc *dst, const SiftVec *v, uint16 r, uint32 mult)
 	{
 		case SVEC_NUM256: acc_wide_add_i256(&step, &((const SiftI256 *) v->data)[r]); break;
 		case SVEC_NUM128: acc_wide_add_i128(&step, ((const SiftI128 *) v->data)[r]); break;
-		default: acc_wide_add_i64(&step, int_at(v, r)); break;
+		default: acc_wide_add_i64(&step, sift_vec_int(v, r)); break;
 	}
 	for (uint32 m = mult; m != 0; m >>= 1)
 	{
@@ -485,7 +485,7 @@ scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, ui
 		scale_wide_add(acc, v, r, extra);
 	else
 	{
-		const __int128 u = (__int128) int_at(group_sum_narrow(v), r) * extra;
+		const __int128 u = (__int128) sift_vec_int(group_sum_narrow(v), r) * extra;
 		acc_set_i128(acc, (SiftI128) {.lo = (uint64) u,.hi = (int64) (u >> 64)});
 		acc->n = extra;
 	}

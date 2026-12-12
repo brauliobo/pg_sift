@@ -35,20 +35,6 @@ op_holds(SiftPredOp op, int c)
 	}
 }
 
-static inline int64
-int_at(const SiftVec *v, uint32 r)
-{
-	switch (v->type)
-	{
-		case SVEC_I32:
-			return ((const int32 *) v->data)[r];
-		case SVEC_BOOL:
-			return ((const uint8 *) v->data)[r];
-		default:
-			return ((const int64 *) v->data)[r];
-	}
-}
-
 static inline const uint8 *
 str_bytes(const SiftStrView *s)
 {
@@ -92,7 +78,7 @@ pred_value(const SiftVec *v, uint32 r, SiftPredKind kind)
 		str_cell(v, r, &bytes, &len);
 		return (SiftPredValue) {.s = {bytes, len}};
 	}
-	return (SiftPredValue) {.i = int_at(v, r)};
+	return (SiftPredValue) {.i = sift_vec_int(v, r)};
 }
 
 static int
@@ -256,7 +242,7 @@ pred_holds(const SiftPred *p, const SiftVec *v, uint32 r)
 	if (!valid)
 		return false;
 	if (p->kind == SPK_INT)
-		return op_holds(p->op, sift_i64_cmp(int_at(v, r), p->i));
+		return op_holds(p->op, sift_i64_cmp(sift_vec_int(v, r), p->i));
 	if (p->kind == SPK_F64)
 		return op_holds(p->op, sift_f8_cmp(((const double *) v->data)[r], p->f));
 	{

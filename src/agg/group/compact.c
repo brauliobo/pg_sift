@@ -64,7 +64,7 @@ state_fold(SiftAggGroup *g, const SiftAggCall *a, uint64 *state, const SiftVec *
 	{
 		if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 		{
-			const int64 x = int_at(v, r);
+			const int64 x = sift_vec_int(v, r);
 
 			if (a->arg.typid == INT8OID)
 			{
@@ -260,7 +260,7 @@ key_rows(SiftCompact *c, SiftAggGroup *g, const AggSet *set, SiftVec *const *key
 		for (uint16 k = 0; k < n; k++)
 		{
 			const bool	valid = is_valid(kv, g->sel[k]);
-			const int64 x = !valid ? 0 : c->strk == 0 ? (int64) text_id(c, g, kv, g->sel[k]) : int_at(kv, g->sel[k]);
+			const int64 x = !valid ? 0 : c->strk == 0 ? (int64) text_id(c, g, kv, g->sel[k]) : sift_vec_int(kv, g->sel[k]);
 
 			g->ikey[k].i64[0] = x;
 			g->ikey[k].i64[1] = !valid;
@@ -285,7 +285,7 @@ key_rows(SiftCompact *c, SiftAggGroup *g, const AggSet *set, SiftVec *const *key
 			const bool	valid = is_valid(kvs[i], g->sel[k]);
 
 			nulls |= (uint64) !valid << i;
-			w[i] = !valid ? 0 : i == c->strk ? text_id(c, g, kvs[i], g->sel[k]) : (uint64) int_at(kvs[i], g->sel[k]);
+			w[i] = !valid ? 0 : i == c->strk ? text_id(c, g, kvs[i], g->sel[k]) : (uint64) sift_vec_int(kvs[i], g->sel[k]);
 		}
 		w[c->strk] |= nulls << 32;
 		g->hash[k] = cmp_key_hash(c, w);

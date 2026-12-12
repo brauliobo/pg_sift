@@ -269,7 +269,7 @@ group_dist_tiered_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argv
 				sift_tiered_add_nan(acc);
 			continue;
 		}
-		val = (uint64) int_at(v, r);
+		val = (uint64) sift_vec_int(v, r);
 		if (sift_tiered_try_inline(acc, val))
 			continue;
 		if (!sift_tiered_add_slow(g->cx, avail, &set->dstate.tiered[slot], &set->dstate.gflat[slot], acc, g->slots[k]->ext_idx, val))
@@ -431,12 +431,12 @@ group_dist_fused_group_arms(SiftAggGroup *g, AggSet *set, int f, const SiftVec *
 		}
 		if (fused_moved(set, f))
 		{
-			fused_emit_mask_to_dist(g, set, fg, g->slots[k], (uint64) int_at(v, r), mask);
+			fused_emit_mask_to_dist(g, set, fg, g->slots[k], (uint64) sift_vec_int(v, r), mask);
 			continue;
 		}
 		Assert(m < FUSED_TILE_LEN);
 		gids[m] = g->slots[k]->ext_idx;
-		vals[m] = (uint64) int_at(v, r);
+		vals[m] = (uint64) sift_vec_int(v, r);
 		masks[m] = mask;
 		sidx[m++] = k;
 		if (m == FUSED_TILE_LEN)
@@ -469,12 +469,12 @@ group_dist_fused_plain_arms(SiftAggGroup *g, AggSet *set, int f, const SiftVec *
 			continue;
 		if (fused_moved(set, f))
 		{
-			fused_emit_mask_to_dist(g, set, fg, NULL, (uint64) int_at(v, (uint16) r), mask);
+			fused_emit_mask_to_dist(g, set, fg, NULL, (uint64) sift_vec_int(v, (uint16) r), mask);
 			continue;
 		}
 		Assert(m < FUSED_TILE_LEN);
 		gids[m] = 0;
-		vals[m] = (uint64) int_at(v, (uint16) r);
+		vals[m] = (uint64) sift_vec_int(v, (uint16) r);
 		masks[m++] = mask;
 		if (m == FUSED_TILE_LEN)
 		{
@@ -537,7 +537,7 @@ group_dist_fused_single(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *arg
 		}
 		Assert(m < FUSED_TILE_LEN);
 		gids[m] = g->slots[k]->ext_idx;
-		vals[m] = (uint64) int_at(v, r);
+		vals[m] = (uint64) sift_vec_int(v, r);
 		masks[m] = arm_bit;
 		sidx[m++] = k;
 		if (m == FUSED_TILE_LEN)

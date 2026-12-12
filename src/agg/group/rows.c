@@ -360,7 +360,7 @@ rows_key_hash(SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, uint16
 			kh = sift_aggk_hash_bytes(d->bytes + d->off[c], d->off[c + 1] - d->off[c]);
 		}
 		else
-			kh = sift_aggk_hash1((uint64) int_at(v, r));
+			kh = sift_aggk_hash1((uint64) sift_vec_int(v, r));
 		hash = sift_aggk_hash1(hash ^ kh);
 	}
 	return hash;

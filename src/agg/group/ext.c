@@ -225,10 +225,10 @@ group_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const Sif
 			break;
 		case SAGG_BOOL_OR:
 		case SAGG_BOOL_AND:
-			sift_bool_offer((SiftBoolAcc *) acc, a->kind == SAGG_BOOL_OR, int_at(v, r) != 0);
+			sift_bool_offer((SiftBoolAcc *) acc, a->kind == SAGG_BOOL_OR, sift_vec_int(v, r) != 0);
 			break;
 		case SAGG_COUNT_ROWS:
-			count_row(acc, int_at(v, r));
+			count_row(acc, sift_vec_int(v, r));
 			break;
 		case SAGG_STRING_AGG:
 		default:

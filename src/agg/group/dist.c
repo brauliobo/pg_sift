@@ -487,14 +487,14 @@ group_dist_plain(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64
 			continue;
 		if (g->dist_put == NULL && !row_key)
 		{
-			sift_distinct_add_u64(d, slot, (uint64) int_at(v, r));
+			sift_distinct_add_u64(d, slot, (uint64) sift_vec_int(v, r));
 			continue;
 		}
 		sift_dkey_reset(&g->dkey);
 		if (row_key)
 			append_row(g, a, j, argvec, r);
 		else
-			sift_dkey_i64(&g->dkey, int_at(v, r));
+			sift_dkey_i64(&g->dkey, sift_vec_int(v, r));
 		if (g->dist_put != NULL)
 			g->dist_put(g->dist_arg, (uint32) (set - g->set), slot, g->dkey.buf, g->dkey.len);
 		else
@@ -513,7 +513,7 @@ group_dist_flat(SiftAggGroup *g, AggSet *set, int j, uint16 n_raw, const uint64 
 
 	AGG_FOR_EACH_ROW(take, n_raw, r)
 		if (is_valid(v, r))
-			vals[n++] = (uint64) int_at(v, r);
+			vals[n++] = (uint64) sift_vec_int(v, r);
 	if (n > 0)
 		flat_add(g, set, (uint32) g->dslot[j], vals, n);
 }
@@ -725,7 +725,7 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 			continue;
 		}
 		b->gid[m] = g->slots[k]->ext_idx;
-		b->val[m] = (uint64) int_at(argvec[j], r);
+		b->val[m] = (uint64) sift_vec_int(argvec[j], r);
 		b->row[m++] = k;
 	}
 	if (m == 0 || (done = sift_du64g_add_batch(d, b->gid, b->val, m)) == m)

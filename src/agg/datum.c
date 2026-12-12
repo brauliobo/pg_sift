@@ -43,20 +43,6 @@ sift_agg_key_generic(const SiftAggSpec *s, const SiftAggCol *c)
 	return (sift_agg_type_generic(c->typid) || text_by_collation) && !(c->derive > 0 && s->derive[c->derive - 1].kind == SVD_EXTRACT);
 }
 
-static inline int64
-int_of(const SiftVec *v, uint16 r)
-{
-	switch (v->type)
-	{
-		case SVEC_I32:
-			return ((const int32 *) v->data)[r];
-		case SVEC_BOOL:
-			return ((const uint8 *) v->data)[r];
-		default:
-			return ((const int64 *) v->data)[r];
-	}
-}
-
 static Datum
 numeric_of(SiftI128 x, int scale)
 {
@@ -102,7 +88,7 @@ interval_of(const SiftInterval16 *iv)
 static Datum
 int_datum(const SiftVec *v, uint16 r, Oid typid, int scale)
 {
-	const int64 x = int_of(v, r);
+	const int64 x = sift_vec_int(v, r);
 
 	switch (typid)
 	{

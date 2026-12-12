@@ -245,20 +245,6 @@ is_valid(const SiftVec *v, uint16 r)
 	return v->all_valid || ((v->valid[r >> 6] >> (r & 63)) & 1);
 }
 
-static inline int64
-int_at(const SiftVec *v, uint16 r)
-{
-	switch (v->type)
-	{
-		case SVEC_I32:
-			return ((const int32 *) v->data)[r];
-		case SVEC_BOOL:
-			return ((const uint8 *) v->data)[r];
-		default:
-			return ((const int64 *) v->data)[r];
-	}
-}
-
 /* group_ext.c: stddev, variance, bool_or, bool_and, and min, max of text */
 extern bool group_sum_f64_batch(AggAcc *acc, const double *v, const uint64 *mask, uint16 n);
 extern void fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const SiftVec *v, const SiftVec *v2, uint16 r);

@@ -286,14 +286,6 @@ group_of(Regroup *g, const int64 *key, const bool *nulls)
 	return g->ngroups - 1;
 }
 
-static inline int64
-int_at(const SiftVec *v, uint32 r)
-{
-	if (v->type == SVEC_BOOL)
-		return ((const uint8 *) v->data)[r];
-	return v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : ((const int64 *) v->data)[r];
-}
-
 static void
 free_chunks(RgChunk *ch)
 {
@@ -586,7 +578,7 @@ part_key_value(Regroup *g, int k, const SiftVec *v, uint32 r, bool *is_null)
 	if (g->gen[k] == NULL)
 	{
 		*is_null = !sift_vec_valid_at(v, r);
-		return *is_null ? 0 : int_at(v, r);
+		return *is_null ? 0 : sift_vec_int(v, r);
 	}
 	if (sift_vec_nan_at(v, r))
 	{

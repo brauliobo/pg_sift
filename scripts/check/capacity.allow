@@ -1,7 +1,7 @@
 # Sites of scripts/check/capacity.sh that are bounded some other way. RULE, PATH, the text of the line, the reason: one tab between them.
 # A line that matches no site fails the check, so this list shrinks with the code. A site that is not bounded is fixed, not listed.
 array-append	src/agg/hybrid/exec_fold.c	keys[n++] = key;	the batch is flushed at POINT_BATCH rows, right after the append, and n starts again at 0
-array-append	src/agg/group/dist.c	vals[n++] = (uint64) int_at(v, r);	vals is SIFT_VEC_LEN long and the loop visits the rows of one vector
+array-append	src/agg/group/dist.c	vals[n++] = (uint64) sift_vec_int(v, r);	vals is SIFT_VEC_LEN long and the loop visits the rows of one vector
 array-append	src/bm25/tail.c	present[npresent++] = i;	present is nsegs + 1 long and i is one of the equal-term segments, each seen once
 array-append	src/col/f2/tid/interval.h	stack[sp++] = (TreeWalk) {1, 0, t->leaves};	the stack of 64 holds the two children of each of at most 32 levels of a tree of fewer than 2^32 leaves
 array-append	src/col/f2/tid/interval.h	stack[sp++] = (TreeWalk) {2 * w.node, w.from, mid};	the stack of 64 holds the two children of each of at most 32 levels of a tree of fewer than 2^32 leaves
