@@ -181,6 +181,20 @@ sift_sbld_l1_shape(const SiftScopeBuild *b)
 	return sift_sbld_l1_meas_only(b) ? sift_scope_meas_only_shape(b->spec.shape) : b->spec.shape;
 }
 
+static inline void
+sift_sbld_excl_free(KeyExclAcc **e)
+{
+	if (*e == NULL)
+		return;
+	sift_scube_free(&(*e)->all);
+	sift_smonth_free(&(*e)->months);
+	sift_sday_free(&(*e)->days);
+	pfree(*e);
+	*e = NULL;
+}
+
+/* Returns the arrays of the open L1 node of a key to the allocator */
+extern void sift_sbld_release_open_l1(KeyAcc *k);
 /* Encodes the open L1 node of a key into *n and *blk (in CurrentMemoryContext) without appending to l1pool/nodes */
 extern void sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo blk);
 /* Folds a key's open L1 cubes into its running L2 cubes (in CurrentMemoryContext) */

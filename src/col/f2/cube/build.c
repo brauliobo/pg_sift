@@ -331,25 +331,25 @@ open_node_reset(SiftScopeBuild *b, KeyAcc *k, bool release)
 		}
 		return;
 	}
-	sift_scube_free(&k->l1_all);
+	sift_sbld_release_open_l1(k);
 	sift_scube_init(&k->l1_all, sift_sbld_l1_shape(b));
+}
+
+void
+sift_sbld_release_open_l1(KeyAcc *k)
+{
+	sift_scube_free(&k->l1_all);
 	sift_smonth_free(&k->l1_months);
 	sift_sday_free(&k->l1_days);
+	sift_sbld_excl_free(&k->l1_excl);
 	if (k->l1_rows.data != NULL)
 		pfree(k->l1_rows.data);
 	memset(&k->l1_rows, 0, sizeof(k->l1_rows));
-	if (k->l1_excl != NULL)
-	{
-		sift_scube_free(&k->l1_excl->all);
-		sift_smonth_free(&k->l1_excl->months);
-		sift_sday_free(&k->l1_excl->days);
-		pfree(k->l1_excl);
-		k->l1_excl = NULL;
-	}
 	if (k->members != NULL)
 		pfree(k->members);
 	k->members = NULL;
-	k->capmembers = 0;
+	k->nmembers = k->capmembers = 0;
+	k->nrefs = 0;
 }
 
 /*

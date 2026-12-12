@@ -288,14 +288,7 @@ sift_scope_sub_state_free(SiftKeySubState *st)
 	sift_scube_free(&st->all);
 	sift_smonth_free(&st->months);
 	sift_sday_free(&st->days);
-	if (st->excl != NULL)
-	{
-		sift_scube_free(&st->excl->all);
-		sift_smonth_free(&st->excl->months);
-		sift_sday_free(&st->excl->days);
-		pfree(st->excl);
-		st->excl = NULL;
-	}
+	sift_key_excl_free(&st->excl);
 }
 
 void

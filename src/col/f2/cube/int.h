@@ -313,6 +313,19 @@ typedef struct SiftKeyExcl
 	uint64		ring_excl_mask[SIFT_SCOPE_TOPK_RINGS_CAP];
 } SiftKeyExcl;
 
+static inline void
+sift_key_excl_free(SiftKeyExcl **e)
+{
+	if (*e == NULL)
+		return;
+	sift_scube_free(&(*e)->all);
+	sift_syear_free(&(*e)->years);
+	sift_smonth_free(&(*e)->months);
+	sift_sday_free(&(*e)->days);
+	pfree(*e);
+	*e = NULL;
+}
+
 typedef struct SiftKeyRec
 {
 	SiftScopeL2Root root;

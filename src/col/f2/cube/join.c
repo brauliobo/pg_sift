@@ -689,13 +689,7 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 		pfree(cmembers);
 	if (cbloom != NULL)
 		pfree(cbloom);
-	if (c_excl != NULL)
-	{
-		sift_scube_free(&c_excl->all);
-		sift_smonth_free(&c_excl->months);
-		sift_sday_free(&c_excl->days);
-		pfree(c_excl);
-	}
+	sift_key_excl_free(&c_excl);
 	sift_scube_free(&c_all);
 	sift_smonth_free(&c_months);
 	sift_sday_free(&c_days);

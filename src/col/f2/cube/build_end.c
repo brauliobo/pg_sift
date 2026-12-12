@@ -325,13 +325,7 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 		pfree(cmembers);
 	if (bloom != NULL)
 		pfree(bloom);
-	if (c_excl != NULL)
-	{
-		sift_scube_free(&c_excl->all);
-		sift_smonth_free(&c_excl->months);
-		sift_sday_free(&c_excl->days);
-		pfree(c_excl);
-	}
+	sift_sbld_excl_free(&c_excl);
 	sift_scube_free(&c_all);
 	sift_smonth_free(&c_months);
 	sift_sday_free(&c_days);
@@ -529,47 +523,13 @@ settle_key(const SiftScopeBuild *b, KeyAcc *k)
 }
 
 static void
-release_key_open_l1(KeyAcc *k)
-{
-	sift_scube_free(&k->l1_all);
-	sift_smonth_free(&k->l1_months);
-	sift_sday_free(&k->l1_days);
-	if (k->l1_excl != NULL)
-	{
-		sift_scube_free(&k->l1_excl->all);
-		sift_smonth_free(&k->l1_excl->months);
-		sift_sday_free(&k->l1_excl->days);
-		pfree(k->l1_excl);
-		k->l1_excl = NULL;
-	}
-	if (k->l1_rows.data != NULL)
-	{
-		pfree(k->l1_rows.data);
-		memset(&k->l1_rows, 0, sizeof(k->l1_rows));
-	}
-	if (k->members != NULL)
-	{
-		pfree(k->members);
-		k->members = NULL;
-		k->nmembers = k->capmembers = 0;
-	}
-	k->nrefs = 0;
-}
-
-static void
 release_key_acc(KeyAcc *k)
 {
-	release_key_open_l1(k);
+	sift_sbld_release_open_l1(k);
 	sift_scube_free(&k->l2_all);
 	sift_smonth_free(&k->l2_months);
 	sift_sday_free(&k->l2_days);
-	if (k->excl != NULL)
-	{
-		sift_scube_free(&k->excl->all);
-		sift_smonth_free(&k->excl->months);
-		sift_sday_free(&k->excl->days);
-		pfree(k->excl);
-	}
+	sift_sbld_excl_free(&k->excl);
 	sift_mmap_free(&k->mmap);
 	if (k->ring != NULL)
 		pfree(k->ring);
@@ -742,7 +702,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			has_final = true;
 			sift_sbld_encode_l1_node(b, k, &final_node, &final_blk);
 			sift_sbld_fold_l1_to_l2(b, k);
-			release_key_open_l1(k);
+			sift_sbld_release_open_l1(k);
 		}
 		raw_n = ev_n + (has_final ? 1 : 0);
 		sift_emit_stream_key_begin(st);

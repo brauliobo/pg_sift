@@ -969,13 +969,6 @@ sift_key_rec_free(SiftKeyRec *rec, bool free_node_blocks)
 		sift_sday_free(rec->l2_days);
 		pfree(rec->l2_days);
 	}
-	if (rec->excl != NULL)
-	{
-		sift_scube_free(&rec->excl->all);
-		sift_syear_free(&rec->excl->years);
-		sift_smonth_free(&rec->excl->months);
-		sift_sday_free(&rec->excl->days);
-		pfree(rec->excl);
-	}
+	sift_key_excl_free(&rec->excl);
 	memset(rec, 0, sizeof(*rec));
 }
