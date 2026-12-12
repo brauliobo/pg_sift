@@ -218,7 +218,6 @@ DO $$
 DECLARE
 	n int;
 	budget int;
-	fan int;
 	q text;
 	p jsonb;
 	runs int;
@@ -226,11 +225,11 @@ DECLARE
 	headers int;
 	payload bigint;
 BEGIN
-	FOR n, budget, fan, depth, headers IN VALUES
-		(512, 262144, 8, 2, 16 + 2),
-		(2048, 262144, 8, 2, 64 + 8),
-		(8192, 262144, 8, 3, 256 + 32 + 4),
-		(2048, 65536, 2, 6, 64 + 32 + 16 + 8 + 4 + 2)
+	FOR n, budget, depth, headers IN VALUES
+		(512, 262144, 2, 16 + 2),
+		(2048, 262144, 2, 64 + 8),
+		(8192, 262144, 3, 256 + 32 + 4),
+		(2048, 65536, 2, 64 + 8)
 	LOOP
 		PERFORM set_config('sift.test_limits', 'bsort_run_rows=32,bsort_bytes=' || budget, true);
 		q := format('SELECT entity_id %% %s AS k, count(*) AS c, sum(metric_i) AS s FROM facts_20 GROUP BY 1 ORDER BY k', n);
@@ -241,11 +240,11 @@ BEGIN
 		IF (p->>'Custom Plan Provider' = 'Sift Aggregate' AND p->'Plans' IS NULL
 			AND (p->>'Groups Sorted')::int = n AND (p->>'Actual Rows')::numeric = n
 			AND (p->>'Group Output Batches')::int = 0 AND (p->>'Sort Initial Runs')::int = runs
-			AND (p->>'Sort Peak Headers')::int BETWEEN 1 AND fan + 1 AND (p->>'Sort Fan-in')::int = fan
+			AND (p->>'Sort Peak Headers')::int BETWEEN 1 AND 9 AND (p->>'Sort Fan-in')::int = 8
 			AND (p->>'Sort Budget')::int = budget AND (p->>'Sort Peak Bytes')::int BETWEEN 1 AND budget
-			AND (p->>'Sort Input Buffer')::int BETWEEN 1 AND (CASE fan WHEN 8 THEN 4096 ELSE 1024 END)
+			AND (p->>'Sort Input Buffer')::int BETWEEN 1 AND budget / 64
 			AND (p->>'Sort Run Comparisons')::bigint BETWEEN 1 AND 32 * n
-			AND (p->>'Sort Merge Comparisons')::bigint BETWEEN 1 AND (CASE fan WHEN 8 THEN 9 ELSE 5 END) * n * depth
+			AND (p->>'Sort Merge Comparisons')::bigint BETWEEN 1 AND 9 * n * depth
 			AND (p->>'Sort Merge Rows')::bigint = n * depth AND payload > 0
 			AND (p->>'Temp Written Blocks')::bigint > 0 AND (p->>'Temp Read Blocks')::bigint > 0
 			AND (p->>'Sort Bytes Written')::bigint BETWEEN depth * payload AND depth * payload + 32 * headers

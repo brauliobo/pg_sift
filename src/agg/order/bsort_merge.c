@@ -394,7 +394,7 @@ bsort_merge_runs(SiftBlockSort *s)
 	uint32		fan;
 
 	s->stats.input_buffer = Min(BSORT_READ_BUF, MAXALIGN_DOWN(s->budget / 64));
-	fan = Min(256, s->budget / (32 * 1024));
+	fan = Min(256, s->budget / 8 / s->stats.input_buffer);
 	fan = Max(2, Min(fan, room / (reader + s->stats.input_buffer)));
 	s->stats.fan = fan;
 	tape_rewind(&s->tape);
