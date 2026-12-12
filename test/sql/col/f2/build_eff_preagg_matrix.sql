@@ -245,6 +245,15 @@ SELECT 'tail delta refresh', NOT EXISTS (SELECT FROM sift.parts('patch_pa')),
 DROP TABLE patch_facts, dv_facts;
 RESET sift.test_limits;
 
+\set days 16
+\set planned 2
+\set available 1
+\ir test/common/sql/col/f2/derived_daily.sql
+SET temp_file_limit = 0;
+\ir test/common/sql/col/f2/derived_daily_build.sql
+RESET temp_file_limit;
+DROP TABLE daily, native;
+
 DROP TABLE typed, events;
 DROP TABLE facts, vendors, category_map, preagg_wal_mark;
 DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;

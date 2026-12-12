@@ -288,13 +288,14 @@ retire_records(Relation index, const SiftDerivedLedger *ledger, const SiftDerive
 			   BlockNumber *blocks, int nblocks)
 {
 	/* check-memory: allow one generation per live ledger record */
-	uint64 *gens = palloc_array(uint64, Max(ledger->n, 1));
+	const int nlive = previous->n == 0 ? 0 : ledger->n;
+	uint64 *gens = palloc_array(uint64, Max(nlive, 1));
 	const SiftDerivedRecord **old = palloc_array(const SiftDerivedRecord *, Max(previous->n, 1));
 	int current = 0;
 
-	for (int i = 0; i < ledger->n; i++)
+	for (int i = 0; i < nlive; i++)
 		gens[i] = ledger->records[i].link.derived_gen;
-	qsort(gens, ledger->n, sizeof(*gens), compare_gen);
+	qsort(gens, nlive, sizeof(*gens), compare_gen);
 	for (int i = 0; i < previous->n; i++)
 		old[i] = &previous->records[i];
 	qsort(old, previous->n, sizeof(*old), compare_record_gen);
@@ -350,6 +351,8 @@ sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous
 static bool
 ledger_has_lookup_refs(const SiftDerivedLedger *ledger)
 {
+	if (ledger->output != NULL)
+		return false;
 	for (int i = 0; i < ledger->n; i++)
 		if (ledger->records[i].link.flags & SIFT_DERIVED_LOOKUP_REFS)
 			return true;
@@ -404,7 +407,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		publish.lock = NULL;
 		sift_uncommitted_guard_disarm(guard);
 		sift_uncommitted_guard_disarm(parts);
-		if (previous != NULL)
+		if (previous != NULL && (previous->n != 0 || previous->nblocks != 0))
 			retire_records(index, ledger, previous, horizon, blocks, nblocks);
 	}
 	PG_CATCH();

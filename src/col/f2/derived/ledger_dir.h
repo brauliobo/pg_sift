@@ -3,6 +3,16 @@
 
 #include "col/f2/derived/derived.h"
 
+typedef struct SiftDerivedOutput
+{
+	struct SiftSpool *records;
+	struct SiftBlockSort *sort;
+	struct SiftSpool *pending;
+	int			written;
+} SiftDerivedOutput;
+
+extern void sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRecord *r);
+extern void sift_derived_output_end(SiftDerivedBuild *build);
 extern void sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only,
 								  SiftDerivedRecord *first);
 extern BlockNumber sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger,

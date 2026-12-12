@@ -202,7 +202,8 @@ write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDer
 	in->part_gen = record->link.derived_gen = sift_manifest_new_gen(index, 1);
 	in->compress_sections = true;
 	record->part = sift_part_write(index, in);
-	sift_uncommitted_guard_track_part(&build->guard, &record->part, SIFT_DERIVED_PART_ID);
+	if (build->ledger.output == NULL)
+		sift_uncommitted_guard_track_part(&build->guard, &record->part, SIFT_DERIVED_PART_ID);
 }
 
 static char *
@@ -487,6 +488,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			else
 			{
 				complete &= add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, dicts, images);
+				build->granules_read++;
 				build->base_rows_rescanned += dir[g].nrows;
 			}
 			rows += dir[g++].nrows;

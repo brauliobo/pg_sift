@@ -55,6 +55,7 @@ typedef struct SiftDerivedLedger
 {
 	SiftDerivedLinkHeader header;
 	SiftDerivedRecord *records;
+	struct SiftDerivedOutput *output;
 	BlockNumber *blocks;
 	int         n;
 	int         nblocks;
@@ -72,6 +73,7 @@ typedef struct SiftDerivedBuild
 	uint64      publication_cost;
 	bool        publication_admitted;
 	uint64      base_rows_rescanned;
+	uint64      granules_read;
 	SiftUncommittedGuard guard;
 } SiftDerivedBuild;
 
@@ -82,6 +84,8 @@ typedef struct SiftDerivedSourcePart
 	bool        patched;
 } SiftDerivedSourcePart;
 
+extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
+								  const IndexInfo *info, SiftDerivedBuild *build);
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
 #define SIFT_DERIVED_PART_ID 1

@@ -8,10 +8,48 @@
 #include "col/f2/test_int.h"
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/f2/manifest/source.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_upgrade_format);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_caps);
 PG_FUNCTION_INFO_V1(sift_test_f2_part_versions);
+PG_FUNCTION_INFO_V1(sift_test_source_pages);
+
+Datum
+sift_test_source_pages(PG_FUNCTION_ARGS)
+{
+	Relation rel = f2t_open_index(fcinfo, AccessShareLock);
+	SiftStructRead read;
+	SiftSourceCursor cursor;
+	SiftSourcePage page;
+	int count = 0;
+	int pages = 0;
+
+	sift_struct_read_begin(rel, &read);
+	PG_TRY();
+	{
+		SiftPartitionEntry entry;
+		int n;
+		const SiftPartDesc *expected = f2t_find_parts(rel, fcinfo, 1, 2, &n, &entry);
+
+		sift_source_begin(&cursor, &entry);
+		while (sift_source_next(rel, &entry, &cursor, &page))
+		{
+			SIFT_INVARIANT(page.first == count && page.n > 0 && page.n <= lengthof(page.parts) && count + page.n <= n &&
+						   memcmp(expected + count, page.parts, page.n * sizeof(*expected)) == 0, "match the captured part list");
+			count += page.n;
+			pages++;
+		}
+		SIFT_INVARIANT(count == n, "read all live descriptors");
+	}
+	PG_FINALLY();
+	{
+		sift_struct_read_end(&read);
+	}
+	PG_END_TRY();
+	index_close(rel, NoLock);
+	return f2t_record_result(fcinfo, (Datum[]) {Int32GetDatum(count), Int32GetDatum(pages), Int32GetDatum(cursor.depth)}, (bool[3]) {0});
+}
 
 /* (rel, target_minor, add_compat_flags): monotonically upgrades format_minor and returns 'major.minor' */
 Datum

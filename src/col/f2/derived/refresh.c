@@ -7,6 +7,7 @@
 #include "catalog/pg_index.h"
 #include "commands/vacuum.h"
 #include "datatype/timestamp.h"
+#include "executor/instrument.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
 #include "utils/hsearch.h"
@@ -20,6 +21,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/tail_int.h"
+#include "col/f2/derived/ledger_dir.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/lookup/build.h"
@@ -29,6 +31,7 @@
 #include "col/f2/vacuum/run.h"
 #include "core/catalog.h"
 #include "core/crash_point.h"
+#include "core/errctx.h"
 #include "core/compat.h"
 #include "core/f2/inspect.h"
 #include "core/f2/progress.h"
@@ -68,27 +71,33 @@ void
 sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 {
 	SiftDerivedLedger *l = &build->ledger;
+	const int max_records = MaxAllocSize / sizeof(*record);
 
 	if (build->mem != NULL)
 		(void) sift_mem_used(build->mem);
-	if (l->n == build->capacity)
+	if (l->n == max_records)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many derived parts for one index"),
+				errhint("Use separate projection indexes on table partitions.")));
+	if (l->output != NULL)
+		sift_derived_output_put(l->output, record);
+	else
 	{
-		MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
+		if (l->n == build->capacity)
+		{
+			MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
 
-		const int   max_records = MaxAllocSize / sizeof(*l->records);
-
-		if (l->n == max_records)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many derived parts for one index"),
-					errhint("Use separate projection indexes on table partitions.")));
-		build->capacity = Min(Max(build->capacity * 2, 16), max_records);
-		/* check-memory: allow the records for a snapshot of the compressed base parts */
-		l->records = l->records != NULL ? repalloc_array(l->records, SiftDerivedRecord, build->capacity) :
-			palloc_array(SiftDerivedRecord, build->capacity);
-		MemoryContextSwitchTo(old);
+			const int capacity = Min(Max(build->capacity * 2, 16), max_records);
+			/* check-memory: allow the records for a snapshot of the compressed base parts */
+			l->records = l->records != NULL ? repalloc_array(l->records, SiftDerivedRecord, capacity) :
+				palloc_array(SiftDerivedRecord, capacity);
+			build->capacity = capacity;
+			MemoryContextSwitchTo(old);
+		}
+		if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS && l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
+			l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
+		l->records[l->n] = *record;
 	}
-	if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS && l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
-		l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
-	l->records[l->n++] = *record;
+	l->n++;
 	if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
 		l->header.total_linked_rows += record->part.nrows;
 	else
@@ -447,6 +456,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	bool        scope_hot = false;
 	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
 	volatile bool changed = false;
+#ifdef SIFT_TESTING
+	const BufferUsage io = pgBufferUsage;
+	const WalUsage wal = pgWalUsage;
+#endif
 
 	build->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
 	*header = sift_derived_identity(base, index);
@@ -458,6 +471,13 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	{
 		if (base->rel == NULL)
 			header->derived_state = SIFT_DERIVED_DETACHED;
+		else if (populate && previous.n == 0 && header->link_mode == SIFT_DERIVED_GRANULE_LINKS &&
+				 (info != NULL || previous.header.derived_state == SIFT_DERIVED_BUILDING) &&
+				 sift_derived_schedule(heap, index, base, info, build))
+		{
+			if (step != NULL)
+				*step = header->derived_state == SIFT_DERIVED_BUILDING ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
+		}
 		else if (populate)
 		{
 			plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
@@ -474,10 +494,11 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		}
 		else
 			header->derived_state = SIFT_DERIVED_BUILDING;
-		if (!scope_hot && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
+		if (plan != NULL && !scope_hot && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
 			l1_parts_current(heap, index, base, ops, &previous, plan))
 			sift_uncommitted_guard_disarm(&build->guard);
-		else if (scope_hot || !same || !same_mode || (plan != NULL && ops->build == NULL) || header->derived_state != previous.header.derived_state ||
+		else if (build->ledger.output != NULL || scope_hot || !same || !same_mode || (plan != NULL && ops->build == NULL) ||
+			header->derived_state != previous.header.derived_state ||
 			header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
 			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)))
 		{
@@ -555,11 +576,31 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	}
 	PG_CATCH();
 	{
+		ErrorData  *error;
+
 		sift_derived_list_view_end(build->lookup_view);
 		sift_horizon_read_unguard(base->rel, guarded);
-		sift_uncommitted_guard_rethrow(&build->guard, !build->guard.armed);
+		MemoryContextSwitchTo(build->guard.cx);
+		error = CopyErrorData();
+		FlushErrorState();
+		if (build->ledger.output != NULL)
+			sift_derived_output_end(build);
+		sift_uncommitted_guard_finish(&build->guard, !build->guard.armed);
+		sift_error_rethrow(error);
 	}
 	PG_END_TRY();
+	if (build->ledger.output != NULL)
+	{
+		sift_derived_output_end(build);
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "sift preagg io: hits=" INT64_FORMAT " reads=" INT64_FORMAT " dirty=" INT64_FORMAT " writes=" INT64_FORMAT
+			 " wal=" UINT64_FORMAT " temp_in=" INT64_FORMAT " temp_out=" INT64_FORMAT,
+			 pgBufferUsage.shared_blks_hit - io.shared_blks_hit, pgBufferUsage.shared_blks_read - io.shared_blks_read,
+			 pgBufferUsage.shared_blks_dirtied - io.shared_blks_dirtied, pgBufferUsage.shared_blks_written - io.shared_blks_written,
+			 pgWalUsage.wal_bytes - wal.wal_bytes, pgBufferUsage.temp_blks_read - io.temp_blks_read,
+			 pgBufferUsage.temp_blks_written - io.temp_blks_written);
+#endif
+	}
 	sift_horizon_read_unguard(base->rel, guarded);
 	return changed;
 }

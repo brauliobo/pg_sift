@@ -1,8 +1,11 @@
 #include "postgres.h"
 
+#include "agg/order/bsort.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "core/f2/chain_io.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/spool.h"
 
 #define GRANULE_DIR_MAGIC UINT32_C(0x50474431)
 #define GRANULE_DIR_LEVELS 4
@@ -145,6 +148,57 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 		check_record(index, ledger, &ledger->records[i], i == 0 ? NULL : &ledger->records[i - 1], packed);
 }
 
+typedef struct PendingPart
+{
+	uint64 gen;
+	BlockNumber block;
+} PendingPart;
+
+void
+sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRecord *r)
+{
+	if (out->pending != NULL && r->link.derived_gen != 0)
+	{
+		const PendingPart part = {r->part.part_gen, r->part.header_blk};
+
+		sift_spool_write(out->pending, &part, sizeof(part));
+		out->written++;
+	}
+	if (out->records != NULL)
+		sift_spool_write(out->records, r, sizeof(*r));
+	else
+		sift_bsort_put_raw(out->sort, r->link.src_gen, r, sizeof(*r));
+}
+
+void
+sift_derived_output_end(SiftDerivedBuild *build)
+{
+	SiftDerivedOutput *out = build->ledger.output;
+
+	if (build->guard.armed)
+	{
+		MemoryContext cleanup = sift_mem_allocset_create(CurrentMemoryContext, "sift unpublished granule");
+		MemoryContext old = MemoryContextSwitchTo(cleanup);
+
+		sift_spool_rewind(out->pending);
+		for (int i = 0; i < out->written; i++)
+		{
+			PendingPart part;
+
+			sift_spool_read(out->pending, &part, sizeof(part));
+			sift_fsm_release_part_quiet(build->guard.rel, part.block, part.gen, SIFT_DERIVED_PART_ID);
+			MemoryContextReset(cleanup);
+		}
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(cleanup);
+	}
+	sift_spool_close(out->pending);
+	if (out->records != NULL)
+		sift_spool_close(out->records);
+	if (out->sort != NULL)
+		sift_bsort_end(out->sort);
+}
+
 typedef struct DirWrite
 {
 	const SiftDerivedLedger *ledger;
@@ -179,7 +233,20 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 	page->ordinal = at;
 	if (w->level == w->shape->levels - 1)
 		page->root = w->ledger->header;
-	if (n != 0)
+	if (w->level == 0 && w->ledger->output != NULL && w->ledger->output->records != NULL)
+		sift_spool_read(w->ledger->output->records, page->entries, bytes);
+	else if (w->level == 0 && w->ledger->output != NULL)
+		for (int i = 0; i < n; i++)
+		{
+			const uint8 *record;
+			uint32 len;
+			const bool found = sift_bsort_next_raw(w->ledger->output->sort, &record, &len);
+
+			SIFT_INVARIANT(found && len == sizeof(SiftDerivedRecord),
+						   "read a sorted granule directory record");
+			memcpy(page->entries + i * len, record, len);
+		}
+	else if (n != 0)
 		memcpy(page->entries, node_items(w->ledger, w->shape, w->blocks, w->level, at), bytes);
 	SiftPageSetUsed(image, DIR_HEADER + bytes);
 	sift_page_seal(image);
@@ -202,6 +269,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 		int ordinals[64];
 		int nwrites = 0;
 
+		const bool streaming = level == 0 && ledger->output != NULL;
+
 		w.level = level;
 		w.ordinals = ordinals;
 		for (int at = 0; at < shape.count[level]; at++)
@@ -220,7 +289,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 			}
 			*out = pending[nwrites] = sift_uncommitted_guard_alloc_meta(guard, index);
 			ordinals[nwrites++] = at;
-			if (nwrites == lengthof(pending))
+			/* The page writer fills a batch backwards. A streamed leaf consumes its input in ordinal order. */
+			if (streaming || nwrites == lengthof(pending))
 			{
 				sift_f2_pages_write(index, pending, nwrites, fill_node, &w);
 				nwrites = 0;
