@@ -84,7 +84,7 @@ src/agg/plan/cte_read_props.c	8
 src/agg/plan/cte_read_series.c	16
 src/agg/plan/flat_rewrite.c	27
 src/agg/plan/lateral_inline.c	16
-src/agg/plan/lateral_union.c	68
+src/agg/plan/lateral_union.c	52
 src/agg/plan/mark_join.c	42
 src/agg/plan/order.c	25
 src/agg/plan/part.c	14

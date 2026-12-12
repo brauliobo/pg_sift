@@ -655,6 +655,23 @@ walk_short_branch(Node *branch, Node *(*fn) (Node *, void *), void *ctx, int *in
 	return out;
 }
 
+static void
+collect_first_uncond(const List *args, const int *in_short, List **uncond)
+{
+	if (*in_short == 0 && args != NIL)
+		collect_uncond_walker((Node *) linitial(args), uncond);
+}
+
+static List *
+walk_short_list(const List *args, bool first_uncond, Node *(*fn) (Node *, void *), void *ctx, int *in_short, const List *uncond)
+{
+	List	   *out = NIL;
+
+	foreach_ptr(Node, a, args)
+		out = lappend(out, first_uncond && foreach_current_index(a) == 0 ? fn(a, ctx) : walk_short_branch(a, fn, ctx, in_short, uncond));
+	return out;
+}
+
 Node *
 sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const PlannerInfo *root, int *in_short)
 {
@@ -701,16 +718,11 @@ sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const P
 	if (IsA(n, CoalesceExpr))
 	{
 		CoalesceExpr *cx = makeNode(CoalesceExpr);
-		List	   *args = NIL;
 		List	   *uncond = NIL;
 
 		*cx = *(const CoalesceExpr *) n;
-		if (*in_short == 0 && cx->args != NIL)
-			collect_uncond_walker((Node *) linitial(cx->args), &uncond);
-		foreach_ptr(Node, a, cx->args)
-			args = lappend(args, foreach_current_index(a) == 0 ? fn(a, ctx) :
-						   walk_short_branch(a, fn, ctx, in_short, uncond));
-		cx->args = args;
+		collect_first_uncond(cx->args, in_short, &uncond);
+		cx->args = walk_short_list(cx->args, true, fn, ctx, in_short, uncond);
 		list_free(uncond);
 		return (Node *) cx;
 	}
@@ -726,49 +738,30 @@ sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const P
 	if (is_andclause(n) || is_orclause(n))
 	{
 		BoolExpr   *bx = makeNode(BoolExpr);
-		List	   *args = NIL;
 		List	   *uncond = NIL;
 
 		*bx = *(const BoolExpr *) n;
-		if (*in_short == 0 && bx->args != NIL)
-			collect_uncond_walker((Node *) linitial(bx->args), &uncond);
-		foreach_ptr(Node, a, bx->args)
-			args = lappend(args, foreach_current_index(a) == 0 ? fn(a, ctx) :
-						   walk_short_branch(a, fn, ctx, in_short, uncond));
-		bx->args = args;
+		collect_first_uncond(bx->args, in_short, &uncond);
+		bx->args = walk_short_list(bx->args, true, fn, ctx, in_short, uncond);
 		list_free(uncond);
 		return (Node *) bx;
 	}
 	if (IsA(n, RowCompareExpr))
 	{
 		RowCompareExpr *rc = makeNode(RowCompareExpr);
-		List	   *largs = NIL;
-		List	   *rargs = NIL;
 		List	   *uncond = NIL;
 
 		*rc = *(const RowCompareExpr *) n;
-		if (*in_short == 0)
-		{
-			if (rc->largs != NIL)
-				collect_uncond_walker((Node *) linitial(rc->largs), &uncond);
-			if (rc->rargs != NIL)
-				collect_uncond_walker((Node *) linitial(rc->rargs), &uncond);
-		}
-		foreach_ptr(Node, a, rc->largs)
-			largs = lappend(largs, foreach_current_index(a) == 0 ? fn(a, ctx) :
-							walk_short_branch(a, fn, ctx, in_short, uncond));
-		foreach_ptr(Node, a, rc->rargs)
-			rargs = lappend(rargs, foreach_current_index(a) == 0 ? fn(a, ctx) :
-							walk_short_branch(a, fn, ctx, in_short, uncond));
-		rc->largs = largs;
-		rc->rargs = rargs;
+		collect_first_uncond(rc->largs, in_short, &uncond);
+		collect_first_uncond(rc->rargs, in_short, &uncond);
+		rc->largs = walk_short_list(rc->largs, true, fn, ctx, in_short, uncond);
+		rc->rargs = walk_short_list(rc->rargs, true, fn, ctx, in_short, uncond);
 		list_free(uncond);
 		return (Node *) rc;
 	}
 	if (IsA(n, JsonExpr))
 	{
 		JsonExpr   *je = makeNode(JsonExpr);
-		List	   *passing = NIL;
 		List	   *uncond = NIL;
 
 		*je = *(const JsonExpr *) n;
@@ -776,9 +769,7 @@ sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const P
 			collect_uncond_walker(je->formatted_expr, &uncond);
 		je->formatted_expr = fn(je->formatted_expr, ctx);
 		je->path_spec = walk_short_branch(je->path_spec, fn, ctx, in_short, uncond);
-		foreach_ptr(Node, v, je->passing_values)
-			passing = lappend(passing, walk_short_branch(v, fn, ctx, in_short, uncond));
-		je->passing_values = passing;
+		je->passing_values = walk_short_list(je->passing_values, false, fn, ctx, in_short, uncond);
 		if (je->on_empty != NULL)
 		{
 			JsonBehavior *b = makeNode(JsonBehavior);
