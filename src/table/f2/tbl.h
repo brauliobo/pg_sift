@@ -262,8 +262,8 @@ extern void sift_tbl_f2_bulk_end(SiftTblF2Bulk *b);
 
 typedef struct SiftTblVis SiftTblVis;
 
-/* Finds the row at an address; for a dirty snapshot and an address a running insert has staged: false with *waiting set and the snapshot told whom to wait for (table/f2/spec.h) */
-extern bool sift_tbl_f2_locate_or_wait(Relation rel, SiftF2Store *store, uint64 tid, Snapshot snapshot, SiftF2Loc *loc, bool *waiting);
+/* A dirty snapshot learns whom to wait for when a running insert staged this address. */
+extern bool sift_tbl_f2_wait_staged(Relation rel, uint64 tid, Snapshot snapshot);
 /* Locates tid and checks visibility under vis (retrying on manifest skew for SNAPSHOT_DIRTY); returns true if visible or waiting on a staged insert (*waiting). */
 extern bool sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
 									   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting);

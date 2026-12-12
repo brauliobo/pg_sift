@@ -248,7 +248,11 @@ typedef struct SiftF2Loc
 	SiftPartitionEntry entry;
 	SiftF2GranuleBuf *gb;
 	uint16		row;
+	uint64		captured_version;	/* only during the check of a protected candidate */
 } SiftF2Loc;
+
+typedef void (*SiftF2RowCheck) (Relation rel, uint64 tid, const SiftF2Loc *loc, void *arg);
+extern bool sift_f2_locate_checked(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, SiftF2Loc *loc, uint64 *version);
 
 /* The row as the parts the manifest lists have it, without writing the stage or the slabs: a row they hold is not found */
 extern bool sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);
@@ -261,10 +265,7 @@ typedef bool (*SiftF2RowAccept) (const SiftF2GranuleBuf *gb, const SiftPartition
 struct SiftPlanSnapshot;
 typedef bool (*SiftF2LocateRemap) (const struct SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc, void *arg);
 struct SiftXidCache;
-extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
-/* The same, pinning what the lookup reads in visit, a context it resets when done: a caller of many lookups keeps one */
-extern bool sift_f2_locate_published_in(MemoryContext visit, Relation rel, SiftF2Store *store, uint64 tid, bool live_only, struct SiftXidCache *xc, SiftF2RowAccept accept,
-										SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
+extern bool sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
 extern bool sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntry *entry, const SiftPartDesc *desc, uint32 granule, uint16 row, SiftF2Loc *loc);
 
 /* The row of the address in a part of an index that the column delta chain has not moved on to another address; a table has no such rows, and finds the first (col/f2/col_delta/srv.c) */
@@ -286,13 +287,9 @@ extern void sift_f2_tid_scan_visit(const SiftF2TidScan *scan, uint64 tid_lo, uin
 /* Finds tid in the micro-slab at l0_head of partition e from addresses the caller keeps of it */
 typedef bool (*SiftF2SlabFinder) (Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, uint64 tid, SiftF2Loc *loc, void *arg);
 
-/* The row of a TID, whether published or still in a micro-slab (read again unless find is given), with a reference in loc->gb when load or find gives one; with live, a published row
- * whose deletion that snapshot sees is not found */
-extern bool sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, struct SiftXidCache *live, SiftF2SlabFinder find, void *find_arg,
-								SiftF2Loc *loc);
-/* The same, pinning what the lookup reads in visit, a context it resets when done: a caller of many lookups keeps one */
-extern bool sift_f2_locate_read_in(MemoryContext visit, Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleLoader load, SiftF2SlabFinder find, void *find_arg,
-								   struct SiftXidCache *live, SiftF2Loc *loc);
+/* Look up a live address in parts, slabs and remaps of one view. Reset visit after the lookup. */
+extern bool sift_f2_locate_read_in(MemoryContext visit, Relation rel, SiftF2Store *store, uint64 tid, struct SiftXidCache *live,
+								   SiftF2SlabFinder find, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc);
 
 /* Where the row at an address lies in the parts as published, as a key whose high bits tell its part and whose low bits its granule (UINT64_MAX: in no part, a row of a slab): sorting addresses by it puts those of one granule together */
 extern uint64 sift_f2_locate_order(Relation rel, SiftF2Store *store, uint64 tid);

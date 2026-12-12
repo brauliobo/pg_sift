@@ -81,7 +81,11 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_F2_GATE_HOT_SEAL, 67)	/* a hot-dir flush counted the slab it seals and has not committed the anchor that drains it */ \
 	X(SIFT_TEST_PHASE_TBL_LOAD, 68)	/* a participant of a load of Format 1 writes a group */ \
 	X(SIFT_TEST_PHASE_TBL_PUBLISH, 69)	/* the backend of a load is about to publish the segments taken */ \
-	X(SIFT_TEST_PHASE_TBL_STOP, 70)	/* the backend of a load is about to publish the last segments */
+	X(SIFT_TEST_PHASE_TBL_STOP, 70)	/* the backend of a load is about to publish the last segments */ \
+	X(SIFT_F2_GATE_LOCATE_PUBLISHED, 71) \
+	X(SIFT_F2_GATE_LOCATE_MISS, 72) \
+	X(SIFT_F2_GATE_LOCATE_VISIBLE, 73) \
+	X(SIFT_F2_GATE_LOCATE_AGAIN, 74)
 
 /* a test holds one gate for a build of either format */
 #define SIFT_PHASE_ALIASES(X) \
