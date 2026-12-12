@@ -551,21 +551,7 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 		pfree(list);
 		return false;
 	}
-	if (kept < w->nskip_streams)
-	{
-		uint32		shift = (uint32) ((w->nskip_streams - kept) * sizeof(SiftSkipColDesc));
-
-		for (int i = 0; i < kept; i++)
-		{
-			desc[i].meta_off -= shift;
-			desc[i].data_off -= shift;
-		}
-	}
-	h.nentries = (uint32) kept;
-	sift_part_buf_append(out, &h, sizeof(h));
-	sift_part_buf_append(out, desc, (uint64) kept * sizeof(SiftSkipColDesc));
-	sift_part_buf_append(out, body.data, body.len);
-	sift_part_buf_free(&body);
+	sift_skip_write_section(out, &h, desc, w->nskip_streams, kept, &body);
 	pfree(desc);
 	pfree(list);
 	return true;

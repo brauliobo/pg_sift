@@ -225,21 +225,7 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *a
 			pfree(desc);
 			return false;
 		}
-		if (kept < nkeys)
-		{
-			uint32		shift = (uint32) ((nkeys - kept) * sizeof(SiftSkipColDesc));
-
-			for (int i = 0; i < kept; i++)
-			{
-				desc[i].meta_off -= shift;
-				desc[i].data_off -= shift;
-			}
-		}
-		h.nentries = (uint32) kept;
-		sift_part_buf_append(out, &h, sizeof(h));
-		sift_part_buf_append(out, desc, (uint64) kept * sizeof(SiftSkipColDesc));
-		sift_part_buf_append(out, body.data, body.len);
-		sift_part_buf_free(&body);
+		sift_skip_write_section(out, &h, desc, nkeys, kept, &body);
 		pfree(desc);
 	}
 	return true;
