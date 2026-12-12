@@ -229,31 +229,26 @@ sift_pipe_batch_free(SiftPipeBatch *b)
 	memset(b, 0, sizeof(*b));
 }
 
-static void
-put_cell(SiftPipeBatch *b, int c, uint16 r, Datum d, bool isnull)
+void
+sift_batch_put_value(SiftVecType type, void *data, uint16 r, Datum d, Oid typid, bool typbyval, int16 typlen, MemoryContext cx)
 {
-	SiftVec    *v = &b->col[c];
-
-	if (isnull)
-		return;
-	v->valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-	if (v->type == SVEC_DATUM)
+	if (type == SVEC_DATUM)
 	{
-		Datum	   *dst = (Datum *) v->data;
+		Datum	   *dst = (Datum *) data;
 
-		if (b->typbyval[c])
+		if (typbyval)
 			dst[r] = d;
 		else
 		{
-			MemoryContext old = MemoryContextSwitchTo(b->batch_cx);
+			MemoryContext old = MemoryContextSwitchTo(cx);
 
-			dst[r] = datumCopy(d, false, b->typlen[c]);
+			dst[r] = datumCopy(d, false, typlen);
 			MemoryContextSwitchTo(old);
 		}
 	}
-	else if (v->type == SVEC_STRVIEW)
+	else if (type == SVEC_STRVIEW)
 	{
-		MemoryContext old = MemoryContextSwitchTo(b->batch_cx);
+		MemoryContext old = MemoryContextSwitchTo(cx);
 		struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d));
 		const char *src = VARDATA_ANY(t);
 		const uint32 len = VARSIZE_ANY_EXHDR(t);
@@ -276,11 +271,22 @@ put_cell(SiftPipeBatch *b, int c, uint16 r, Datum d, bool isnull)
 			memcpy(sv.prefix, copy, 4);
 			sv.u.ptr = copy;
 		}
-		((SiftStrView *) v->data)[r] = sv;
+		((SiftStrView *) data)[r] = sv;
 		MemoryContextSwitchTo(old);
 	}
 	else
-		sift_agg_result_put(b->typid[c], v->data, r, d);
+		sift_agg_result_put(typid, data, r, d);
+}
+
+static void
+put_cell(SiftPipeBatch *b, int c, uint16 r, Datum d, bool isnull)
+{
+	SiftVec    *v = &b->col[c];
+
+	if (isnull)
+		return;
+	v->valid[r >> 6] |= UINT64CONST(1) << (r & 63);
+	sift_batch_put_value(v->type, v->data, r, d, b->typid[c], b->typbyval[c], b->typlen[c], b->batch_cx);
 }
 
 void

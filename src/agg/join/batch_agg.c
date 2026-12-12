@@ -715,48 +715,7 @@ eval_batch_col(BaggState *st, BaggColEval *ce, const SiftPipeBatch *b)
 		if (isnull)
 			continue;
 		ce->valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-		if (ce->vtype == SVEC_DATUM)
-		{
-			if (ce->typbyval)
-				((Datum *) ce->data)[r] = val;
-			else
-			{
-				MemoryContext old = MemoryContextSwitchTo(st->eval_cx);
-
-				((Datum *) ce->data)[r] = datumCopy(val, false, ce->typlen);
-				MemoryContextSwitchTo(old);
-			}
-		}
-		else if (ce->vtype == SVEC_STRVIEW)
-		{
-			MemoryContext old = MemoryContextSwitchTo(st->eval_cx);
-			struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(val));
-			const char *src = VARDATA_ANY(t);
-			const uint32 len = VARSIZE_ANY_EXHDR(t);
-			SiftStrView sv = {.len = len};
-
-			if (len <= 12)
-			{
-				const uint32 p = Min(len, 4);
-
-				if (p > 0)
-					memcpy(sv.prefix, src, p);
-				if (len > 4)
-					memcpy(sv.u.tail, src + 4, len - 4);
-			}
-			else
-			{
-				char	   *copy = palloc(len);
-
-				memcpy(copy, src, len);
-				memcpy(sv.prefix, copy, 4);
-				sv.u.ptr = copy;
-			}
-			((SiftStrView *) ce->data)[r] = sv;
-			MemoryContextSwitchTo(old);
-		}
-		else
-			sift_agg_result_put(ce->typid, ce->data, r, val);
+		sift_batch_put_value(ce->vtype, ce->data, r, val, ce->typid, ce->typbyval, ce->typlen, st->eval_cx);
 	}
 	return &ce->vec;
 }

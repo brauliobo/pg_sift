@@ -32,8 +32,7 @@ src/agg/ht/spill.c	8
 src/agg/ht/twolevel.c	16
 src/agg/hybrid/hybrid.c	16
 src/agg/inset/filter.c	8
-src/agg/join/batch_agg.c	61
-src/agg/join/batch_pipe.c	28
+src/agg/join/batch_agg.c	33
 src/agg/join/dim_guard.c	10
 src/agg/join/grace.c	45
 src/agg/join/join.c	16
