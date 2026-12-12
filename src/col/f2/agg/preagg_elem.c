@@ -651,38 +651,46 @@ sift_agg_preagg_star_vec_type(const struct SiftStarDim *dim, int pay)
 	}
 }
 
+/* Reads payload column pay of dim row dr into row pos of v; returns whether it is not null */
+static bool
+range_gather(const struct SiftStarDim *dim, int pay, uint32 dr, SiftVec *v, uint32 pos)
+{
+	uint64		nn[SIFT_VEC_WORDS];
+
+	if (v->type == SVEC_STRVIEW)
+	{
+		SiftStrView sv = {0};
+
+		sift_star_gather_str(dim, pay, &dr, 1, &sv, nn);
+		((SiftStrView *) v->data)[pos] = sv;
+	}
+	else
+	{
+		uint64		val = 0;
+
+		sift_star_gather_bits(dim, pay, &dr, 1, &val, nn);
+		((uint64 *) v->data)[pos] = val;
+	}
+	return (nn[0] & 1) != 0;
+}
+
 void
 sift_agg_preagg_range_set_period(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys, SiftVec *rvec, uint64 **rvalid)
 {
-	const uint32 dr = row + 1;
-
 	for (int i = 0; i < nkeys; i++)
 	{
-		const int	pay = rpay[i];
-		uint64		val = 0,
-					nn[SIFT_VEC_WORDS];
+		bool		valid;
 
-		if (pay < 0)
+		if (rpay[i] < 0)
 			continue;
-		if (rvec[i].type == SVEC_STRVIEW)
-		{
-			SiftStrView sv = {0};
-			SiftStrView *dst = (SiftStrView *) rvec[i].data;
-
-			sift_star_gather_str(dim, pay, &dr, 1, &sv, nn);
-			for (uint32 k = 0; k < SIFT_VEC_LEN; k++)
-				dst[k] = sv;
-		}
-		else
-		{
-			uint64	   *dst = (uint64 *) rvec[i].data;
-
-			sift_star_gather_bits(dim, pay, &dr, 1, &val, nn);
-			for (uint32 k = 0; k < SIFT_VEC_LEN; k++)
-				dst[k] = val;
-		}
-		rvec[i].all_valid = (nn[0] & 1) != 0;
-		memset(rvalid[i], (nn[0] & 1) ? 0xff : 0x00, SIFT_VEC_WORDS * sizeof(uint64));
+		valid = range_gather(dim, rpay[i], row + 1, &rvec[i], 0);
+		for (uint32 k = 1; k < SIFT_VEC_LEN; k++)
+			if (rvec[i].type == SVEC_STRVIEW)
+				((SiftStrView *) rvec[i].data)[k] = ((SiftStrView *) rvec[i].data)[0];
+			else
+				((uint64 *) rvec[i].data)[k] = ((uint64 *) rvec[i].data)[0];
+		rvec[i].all_valid = valid;
+		memset(rvalid[i], valid ? 0xff : 0x00, SIFT_VEC_WORDS * sizeof(uint64));
 	}
 }
 
@@ -690,29 +698,7 @@ void
 sift_agg_preagg_range_set_period_row(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys,
 									 SiftVec *rvec, uint64 **rvalid, uint32 pos)
 {
-	const uint32 dr = row + 1;
-
 	for (int i = 0; i < nkeys; i++)
-	{
-		const int	pay = rpay[i];
-		uint64		val = 0,
-					nn[SIFT_VEC_WORDS];
-
-		if (pay < 0)
-			continue;
-		if (rvec[i].type == SVEC_STRVIEW)
-		{
-			SiftStrView sv = {0};
-
-			sift_star_gather_str(dim, pay, &dr, 1, &sv, nn);
-			((SiftStrView *) rvec[i].data)[pos] = sv;
-		}
-		else
-		{
-			sift_star_gather_bits(dim, pay, &dr, 1, &val, nn);
-			((uint64 *) rvec[i].data)[pos] = val;
-		}
-		if (nn[0] & 1)
+		if (rpay[i] >= 0 && range_gather(dim, rpay[i], row + 1, &rvec[i], pos))
 			rvalid[i][pos >> 6] |= UINT64CONST(1) << (pos & 63);
-	}
 }

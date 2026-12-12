@@ -753,6 +753,37 @@ sift_agg_map_dim_ldim_next(const SiftAggMapPreagg *m, uint32 dr)
 	return dim->dense ? 0 : dim->next[dr - 1];
 }
 
+/* Copies the payload columns in used of row dr of a dim into row n of vec, setting the valid bit of each non-null one */
+static void
+gather_pay(const SiftStarDim *dim, uint32 dr, uint32 used, const SiftVec *vec, uint64 *const *valid, uint32 n)
+{
+	for (uint32 mask = used; mask != 0; mask &= mask - 1)
+	{
+		const int	p = pg_rightmost_one_pos32(mask);
+		uint64		nn[SIFT_VEC_WORDS] = {0};
+
+		if (vec[p].type == SVEC_STRVIEW)
+		{
+			SiftStrView sv = {0};
+
+			sift_star_gather_str(dim, p, &dr, 1, &sv, nn);
+			((SiftStrView *) vec[p].data)[n] = sv;
+		}
+		else
+		{
+			uint64		val = 0;
+
+			if (vec[p].type == SVEC_DATUM && dim->shape.pcls[p] == SSC_STR)
+				sift_star_gather_datum(dim, p, &dr, 1, &val, nn);
+			else
+				sift_star_gather_bits(dim, p, &dr, 1, &val, nn);
+			((uint64 *) vec[p].data)[n] = val;
+		}
+		if (nn[0] & 1)
+			valid[p][n >> 6] |= UINT64CONST(1) << (n & 63);
+	}
+}
+
 void
 sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n)
 {
@@ -819,41 +850,7 @@ sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32
 		}
 	}
 	if (dc->ldim >= 0 && dc->ldim_pay_used != 0)
-	{
-		const SiftStarDim *dim = m->u->pipe->dim[dc->ldim];
-		const uint32 dr = dc->ldim_row;
-
-		for (uint32 mask = dc->ldim_pay_used; mask != 0; mask &= mask - 1)
-		{
-			const int	p = pg_rightmost_one_pos32(mask);
-			const SiftVecType vt = dc->lvec[p].type;
-			uint64		nn[SIFT_VEC_WORDS] = {0};
-
-			if (vt == SVEC_STRVIEW)
-			{
-				SiftStrView sv = {0};
-
-				sift_star_gather_str(dim, p, &dr, 1, &sv, nn);
-				((SiftStrView *) dc->lvec[p].data)[n] = sv;
-			}
-			else if (vt == SVEC_DATUM && dim->shape.pcls[p] == SSC_STR)
-			{
-				uint64		val = 0;
-
-				sift_star_gather_datum(dim, p, &dr, 1, &val, nn);
-				((uint64 *) dc->lvec[p].data)[n] = val;
-			}
-			else
-			{
-				uint64		val = 0;
-
-				sift_star_gather_bits(dim, p, &dr, 1, &val, nn);
-				((uint64 *) dc->lvec[p].data)[n] = val;
-			}
-			if (nn[0] & 1)
-				dc->lvalid[p][n >> 6] |= UINT64CONST(1) << (n & 63);
-		}
-	}
-	if (dc->kdim >= 0 && dc->kdim_pay_used != 0)
-		sift_agg_map_dim_kdim_cell(m, n);
+		gather_pay(m->u->pipe->dim[dc->ldim], dc->ldim_row, dc->ldim_pay_used, dc->lvec, dc->lvalid, n);
+	if (dc->kdim >= 0 && dc->kdim_pay_used != 0 && dc->kdim_row != 0)
+		gather_pay(m->u->pipe->dim[dc->kdim], dc->kdim_row, dc->kdim_pay_used, dc->kvec, dc->kvalid, n);
 }

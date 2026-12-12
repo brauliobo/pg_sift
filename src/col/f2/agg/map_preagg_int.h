@@ -230,7 +230,6 @@ extern bool sift_agg_kmap_dim_keys_unique(const SiftStarDim *dim);
 extern bool sift_agg_map_dim_kmap_keys_ok(const SiftAggMapPreagg *m);
 extern uint32 sift_agg_map_dim_kdim_first(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp);
 extern uint32 sift_agg_map_dim_kdim_next(const SiftAggMapPreagg *m, uint32 dr);
-extern void sift_agg_map_dim_kdim_cell(SiftAggMapPreagg *m, uint32 n);
 extern uint32 sift_agg_map_kmap_fold_cell(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 										  uint32 cmatch, uint32 n, MapFoldCellFn fn);
 extern bool sift_agg_map_dim_kmap_gran_injective(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,

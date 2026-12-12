@@ -203,11 +203,10 @@ src/col/f2/agg/card.c	49
 src/col/f2/agg/datum.c	11
 src/col/f2/agg/map_preagg.c	41
 src/col/f2/agg/map_preagg_bind.c	8
-src/col/f2/agg/map_preagg_dim.c	25
-src/col/f2/agg/map_preagg_kmap.c	65
+src/col/f2/agg/map_preagg_kmap.c	40
 src/col/f2/agg/preagg.c	10
 src/col/f2/agg/preagg_dist.c	11
-src/col/f2/agg/preagg_elem.c	51
+src/col/f2/agg/preagg_elem.c	33
 src/col/f2/agg/preagg_injective.c	17
 src/col/f2/agg/preagg_pred.c	36
 src/col/f2/agg/proj/key.c	8

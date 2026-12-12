@@ -387,47 +387,6 @@ sift_agg_map_dim_kdim_next(const SiftAggMapPreagg *m, uint32 dr)
 	return dr == 0 ? 0 : dim->next[dr - 1];
 }
 
-void
-sift_agg_map_dim_kdim_cell(SiftAggMapPreagg *m, uint32 n)
-{
-	const MapDimCtx *dc = &m->dim_ctx;
-	const SiftStarDim *dim = m->u->pipe->dim[dc->kdim];
-	const uint32 dr = dc->kdim_row;
-
-	if (dr == 0)
-		return;
-	for (uint32 mask = dc->kdim_pay_used; mask != 0; mask &= mask - 1)
-	{
-		const int	p = pg_rightmost_one_pos32(mask);
-		const SiftVecType vt = dc->kvec[p].type;
-		uint64		nn[SIFT_VEC_WORDS] = {0};
-
-		if (vt == SVEC_STRVIEW)
-		{
-			SiftStrView sv = {0};
-
-			sift_star_gather_str(dim, p, &dr, 1, &sv, nn);
-			((SiftStrView *) dc->kvec[p].data)[n] = sv;
-		}
-		else if (vt == SVEC_DATUM && dim->shape.pcls[p] == SSC_STR)
-		{
-			uint64		val = 0;
-
-			sift_star_gather_datum(dim, p, &dr, 1, &val, nn);
-			((uint64 *) dc->kvec[p].data)[n] = val;
-		}
-		else
-		{
-			uint64		val = 0;
-
-			sift_star_gather_bits(dim, p, &dr, 1, &val, nn);
-			((uint64 *) dc->kvec[p].data)[n] = val;
-		}
-		if (nn[0] & 1)
-			dc->kvalid[p][n >> 6] |= UINT64CONST(1) << (n & 63);
-	}
-}
-
 static bool
 kmap_col_depends(const SiftAggMapPreagg *m, const SiftAggCol *c)
 {
