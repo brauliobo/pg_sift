@@ -10,6 +10,11 @@ PG_CONFIG      ?= pg_config
 export PATH    := $(if $(findstring /,$(PG_CONFIG)),$(dir $(PG_CONFIG)):)$(PATH)
 include $(SRC)/areas.mk
 
+# The sources that write and read a Format 2 granule, which test/unit (mk/granule.mk) and the f2granule target of test/fuzz link
+GRANULE_WRITE  = col/granule/enc.c col/granule/enc_alp.c col/granule/enc_frame.c col/granule/put.c col/granule/enc_str.c col/granule/promo.c col/granule/promo_prefix.c col/granule/tid.c
+GRANULE_READ   = col/granule/granule.c col/granule/dec.c col/granule/dec_alprd.c col/granule/dec_alp.c col/granule/dec_fsst.c col/granule/dec_a.c col/granule/codes.c col/granule/point_decode.c \
+                 col/granule/vec.c col/f2/view.c col/granule/cfilt/str_simd.c col/like/simd.c col/like/x86.c col/like/neon.c
+
 CC             ?= gcc
 CCACHE         ?= $(shell command -v ccache)
 SIFT_PREFIX_MAP := -ffile-prefix-map=$(abspath $(ROOT))=.
