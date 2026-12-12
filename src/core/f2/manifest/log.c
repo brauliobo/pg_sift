@@ -13,6 +13,8 @@
 #include "col/f2/part/format.h"
 #include "core/damage.h"
 #include "core/f2/manifest/int.h"
+#include "core/f2/manifest/source.h"
+#include "core/f2/manifest/test.h"
 #include "core/f2/vm_xlog.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -441,4 +443,158 @@ sift_mf_fold_add(SiftPartitionEntry *e, const SiftPartDesc *parts, int n)
 	sift_mf_set_pack_count(e, pack);
 	sift_mf_set_l1_summary(e, l1, small_l1, hot);
 	sift_mf_refresh_hot_active(e);
+}
+
+void
+sift_source_begin(SiftSourceCursor *cursor, const SiftPartitionEntry *entry)
+{
+	*cursor = (SiftSourceCursor) {.next = entry->manifest_blk,.gen = entry->manifest_gen,
+		.chain = SIFT_WALK_INIT(NULL, "the list of a partition")};
+#ifdef SIFT_TESTING
+	sift_test_manifest_partlist_reads += entry->manifest_blk != InvalidBlockNumber;
+#endif
+}
+
+void
+sift_source_close(SiftSourceCursor *cursor)
+{
+	if (cursor->image != NULL)
+		pfree(cursor->image);
+	cursor->image = NULL;
+	cursor->offset = 0;
+}
+
+static Page
+source_page(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, BlockNumber blk, uint64 gen)
+{
+	Page p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, gen, (uint32) entry->part_id, NULL);
+	const SiftPartListPageData *l = PLIST(p);
+
+	c->reads++;
+	c->peak = Max(c->peak, MemoryContextMemAllocated(CurrentMemoryContext, false));
+	if (l->part_id != entry->part_id || l->manifest_gen != gen)
+		SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu has mismatched header.", blk, (unsigned long long) entry->part_id);
+	return p;
+}
+
+/* Apply newer edits to a checkpoint window or to the additions from one delta, oldest edit first. */
+static void
+source_edit(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, int at, SiftSourcePage *page)
+{
+	SiftSourceDelta *edit = &c->deltas[at];
+	Page p = source_page(rel, entry, c, edit->block, edit->gen);
+	const SiftPartListDeltaHdr *dh = delta_hdr(rel, PLIST(p), p);
+	const uint64 *drops = (const uint64 *) (dh + 1);
+	const SiftPartDesc *updates = (const SiftPartDesc *) (drops + dh->ndrop) + dh->nadd;
+	uint32 n = 0;
+
+	for (uint32 i = 0; i < page->n; i++)
+	{
+		SiftPartDesc *d = &page->parts[i];
+		int j = 0;
+
+		while (j < dh->ndrop && drops[j] != d->part_gen)
+			j++;
+		if (j < dh->ndrop)
+		{
+			edit->drops--;
+			continue;
+		}
+		for (j = 0; j < dh->nupdate; j++)
+			if (updates[j].part_gen == d->part_gen)
+			{
+				*d = updates[j];
+				edit->updates--;
+			}
+		page->parts[n++] = *d;
+	}
+	page->n = n;
+	pfree(p);
+}
+
+bool
+sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, SiftSourcePage *page)
+{
+	while (c->next != InvalidBlockNumber || c->add > 0)
+	{
+		const bool checkpoint = c->next != InvalidBlockNumber;
+		const int newer = checkpoint ? c->depth : c->add - 1;
+		const BlockNumber blk = checkpoint ? c->next : c->deltas[newer].block;
+		const uint64 gen = checkpoint ? c->gen : c->deltas[newer].gen;
+		const SiftPartListPageData *l;
+		const char *data;
+		Size stride;
+		uint32 count;
+
+		CHECK_FOR_INTERRUPTS();
+		if (c->image == NULL)
+		{
+			if (checkpoint)
+			{
+				c->chain.rel = rel;
+				sift_walk_step(&c->chain, blk);
+			}
+			c->image = source_page(rel, entry, c, blk, gen);
+		}
+		l = PLIST(c->image);
+		if (l->flags & SIFT_PARTLIST_FLAG_DELTA)
+		{
+			const SiftPartListDeltaHdr *dh = delta_hdr(rel, l, c->image);
+
+			if (checkpoint)
+			{
+				if (c->checkpoint || c->depth == lengthof(c->deltas))
+					SIFT_CORRUPT(rel, "Block %u has an invalid delta chain.", blk);
+				c->deltas[c->depth++] = (SiftSourceDelta) {blk, gen, dh->ndrop, dh->nupdate};
+				c->add = c->depth;
+				c->next = l->next_blk;
+				c->gen = dh->prev_gen;
+				sift_source_close(c);
+				continue;
+			}
+			data = (const char *) (dh + 1) + dh->ndrop * sizeof(uint64);
+			count = dh->nadd;
+			stride = sizeof(SiftPartDesc);
+		}
+		else
+		{
+			c->checkpoint = true;
+			stride = sift_partlist_stride(l);
+			count = l->nparts;
+			data = (const char *) l->parts;
+			if (!checkpoint || !count || offsetof(SiftPartListPageData, parts) + count * stride > SiftPageGetUsed(c->image))
+				SIFT_CORRUPT(rel, "Block %u has an invalid checkpoint part list.", blk);
+		}
+		page->first = c->ordinal;
+		page->n = Min(lengthof(page->parts), count - c->offset);
+		for (uint32 i = 0; i < page->n; i++)
+		{
+			page->parts[i] = (SiftPartDesc) {0};
+			memcpy(&page->parts[i], data + c->offset++ * stride, stride);
+		}
+		if (c->offset == count)
+		{
+			if (checkpoint)
+				c->next = l->next_blk;
+			else
+				c->add--;
+			sift_source_close(c);
+		}
+		for (int i = newer - 1; i >= 0 && page->n; i--)
+			if (c->deltas[i].drops || c->deltas[i].updates)
+				source_edit(rel, entry, c, i, page);
+		if (page->n > 0)
+		{
+			if (page->n > entry->nparts - c->ordinal)
+				SIFT_CORRUPT(rel, "Block %u exceeds the part count of the manifest.", blk);
+			c->ordinal += page->n;
+			return true;
+		}
+	}
+	for (int i = 0; i < c->depth; i++)
+		if (c->deltas[i].drops || c->deltas[i].updates)
+			SIFT_CORRUPT(rel, "Block %u edits an unknown part.", c->deltas[i].block);
+	if (c->ordinal != entry->nparts)
+		SIFT_CORRUPT(rel, "The part list holds %u parts, the directory says %u.", c->ordinal, entry->nparts);
+	return false;
 }

@@ -1310,6 +1310,7 @@ core/f2/manifest/partlist.c
 core/f2/manifest/rehome.c
 core/f2/manifest/release.c
 core/f2/manifest/scopedir.c
+core/f2/manifest/source.h
 core/f2/manifest/split.c
 core/f2/manifest/tail.c
 core/f2/manifest/tail.h
