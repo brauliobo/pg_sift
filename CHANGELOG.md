@@ -9,6 +9,7 @@ This file is the changelog of the PostgreSQL extension. The SQLite extension (`s
 
 ## Unreleased
 
+- Removed: pg_sift: the testing-build setting `sift.test_par_stats` and `bench/steps/scope_parallel.py`, which parsed the per-participant log lines the setting turned on; no aggregate has written them since the legacy engine was retired.
 - Removed: pg_sift: the testing-build settings `sift.test_search_chunk_sbs` and `sift.test_col_rollup_on_demand`, which nothing read any more.
 - Removed: pg_sift: the testing-build setting `sift.test_scope_patch`. Nothing read it since the Format 1 scope read path was removed; a `postgresql.conf` of a testing build that sets it warns that the parameter is removed.
 - Changed (breaking): shm: `sift.shared_cache_kb` is a server setting (`postgresql.conf`, or `ALTER SYSTEM` and a reload): `SET` and `ALTER ROLE` or `ALTER DATABASE .. SET` of it now fail, so no session takes more than the server's share of a pool or of the limit, and the fixed tables of the dictionaries and leaf statistics have one size for every backend. Remove the `ALTER ROLE` and `ALTER DATABASE .. SET sift.shared_cache_kb` entries before upgrading: each connection they apply to warns `cannot be changed now` (see [docs/UPGRADING.md](docs/UPGRADING.md)).

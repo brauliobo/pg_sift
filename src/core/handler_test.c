@@ -66,7 +66,6 @@ static const SiftTestBoolGuc handler_bool_gucs[] = {
 	{"sift.test_par_gate", "Testing: a worker of a parallel aggregate waits for advisory lock (0x51F7, 10) before it opens anything of the leader's statement.", &sift_test_par_gate},
 	{"sift.test_rebuild_gate", "Testing: the reader that owns the rebuild of an arena slot of a write buffer waits for advisory lock (0x51F7, 11) once it owns it.", &sift_test_rebuild_gate},
 	{"sift.test_intern_gate", "Testing: a session that interned strings into a shared value store waits for advisory lock (0x51F7, 12) before it merges the runs of the store.", &sift_test_intern_gate},
-	{"sift.test_par_stats", "Testing: each participant of a parallel aggregate logs its instructions, blocks, memory and group table (bench/steps/scope_parallel.py reads them).", &sift_test_par_stats},
 	{"sift.test_ahead_cold", "Testing: a segment reader reads ahead from its first read, as one whose pages are not in shared buffers does.", &sift_test_ahead_cold},
 	{"sift.test_space_error", "Testing: error after publishing an open write buffer relocation.", &sift_test_space_error},
 };
