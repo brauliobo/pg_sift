@@ -143,6 +143,18 @@ ak_##name##_##suffix ARGS \
 
 #define AK_HASH_STEP(h, x, mix)	sift_aggk_hash1((mix) ? (((h) << 5) | ((h) >> 59)) ^ (x) : (x))
 
+/* The hash of rows from .. n-1 of 128-bit keys, the low half then the high: the rows after the vector lanes, or all of them */
+static inline void
+ak_hash_i128_rows(uint64 *h, const SiftI128 *v, const uint16 *sel, int from, uint16 n, bool mix)
+{
+	for (int i = from; i < n; i++)
+	{
+		const SiftI128 *x = &v[ROW_OF_SEL(sel, i)];
+
+		h[i] = AK_HASH_STEP(AK_HASH_STEP(h[i], x->lo, mix), (uint64) x->hi, true);
+	}
+}
+
 /* The indexes of the set bits of a byte, 8 bytes a row, for the selection vector of the vector levels */
 extern const uint8 ak_byte_idx[256][8];
 

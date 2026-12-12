@@ -120,12 +120,7 @@ ak_hash_i32_scalar(uint64 *h, const int32 *v, const uint16 *sel, uint16 n, bool 
 void
 ak_hash_i128_scalar(uint64 *h, const SiftI128 *v, const uint16 *sel, uint16 n, bool mix)
 {
-	for (int i = 0; i < n; i++)
-	{
-		const SiftI128 *x = &v[ROW_OF(sel, i)];
-
-		h[i] = AK_HASH_STEP(AK_HASH_STEP(h[i], x->lo, mix), (uint64) x->hi, true);
-	}
+	ak_hash_i128_rows(h, v, sel, 0, n, mix);
 }
 
 void

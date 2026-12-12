@@ -136,12 +136,7 @@ hash_i128_avx512(uint64 *h, const SiftI128 *v, const uint16 *sel, uint16 n, bool
 		ld128x8(v, sel, i, &lo, &hi);
 		ST(h + i, hash_step(hash_step(mix ? LD(h + i) : _mm512_setzero_si512(), lo, mix), hi, true));
 	}
-	for (; i < n; i++)
-	{
-		const SiftI128 *x = &v[ROW_OF_SEL(sel, i)];
-
-		h[i] = AK_HASH_STEP(AK_HASH_STEP(h[i], x->lo, mix), (uint64) x->hi, true);
-	}
+	ak_hash_i128_rows(h, v, sel, i, n, mix);
 }
 
 /* A view of at most 12 bytes hashes by its two halves with no dereference; the longer views of a block of eight (up to two) are hashed by the scalar function, a block with more all of it */

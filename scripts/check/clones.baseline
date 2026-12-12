@@ -38,9 +38,9 @@ src/agg/join/shared_dim.c	16
 src/agg/jsonb_check.c	28
 src/agg/jsonb_exact.c	57
 src/agg/jsonb_exact_safe.c	77
-src/agg/kern/avx2.c	26
+src/agg/kern/avx2.c	21
 src/agg/kern/avx2_fold.c	66
-src/agg/kern/avx512.c	31
+src/agg/kern/avx512.c	26
 src/agg/kern/avx512_fold.c	49
 src/agg/kern/cases.h	9
 src/agg/kern/int.h	16

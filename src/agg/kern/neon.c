@@ -158,12 +158,7 @@ hash_i128_neon(uint64 *h, const SiftI128 *v, const uint16 *sel, uint16 n, bool m
 		ld128x2(v, sel, i, &lo, &hi);
 		vst1q_u64(h + i, neon_hash_step(neon_hash_step(mix ? vld1q_u64(h + i) : vdupq_n_u64(0), lo, mix), hi, true));
 	}
-	for (; i < n; i++)
-	{
-		const SiftI128 *x = &v[ROW_OF_SEL(sel, i)];
-
-		h[i] = AK_HASH_STEP(AK_HASH_STEP(h[i], x->lo, mix), (uint64) x->hi, true);
-	}
+	ak_hash_i128_rows(h, v, sel, i, n, mix);
 }
 
 /* A view of at most 12 bytes hashes by its two halves with no dereference; two rows of which one is longer go through the scalar function */

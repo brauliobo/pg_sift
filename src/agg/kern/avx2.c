@@ -158,12 +158,7 @@ hash_i128_avx2(uint64 *h, const SiftI128 *v, const uint16 *sel, uint16 n, bool m
 		ld128x4(v, sel, i, &lo, &hi);
 		ST(h + i, hash_step(hash_step(mix ? LD(h + i) : _mm256_setzero_si256(), lo, mix), hi, true));
 	}
-	for (; i < n; i++)
-	{
-		const SiftI128 *x = &v[ROW_OF_SEL(sel, i)];
-
-		h[i] = AK_HASH_STEP(AK_HASH_STEP(h[i], x->lo, mix), (uint64) x->hi, true);
-	}
+	ak_hash_i128_rows(h, v, sel, i, n, mix);
 }
 
 /* A view of at most 12 bytes hashes by its two halves with no dereference; the lanes of a longer one are the scalar function of the row */
