@@ -221,10 +221,9 @@ src/col/f2/agg/zones.c	11
 src/col/f2/build/p1_codecs.c	8
 src/col/f2/build/p1_summary.c	8
 src/col/f2/build/stage_cursor.c	76
-src/col/f2/build/stage_merge.c	18
 src/col/f2/build/stage_slice.c	32
 src/col/f2/build/stream_aux.c	16
-src/col/f2/build/stream_write.c	29
+src/col/f2/build/stream_write.c	19
 src/col/f2/col_delta/srv.c	10
 src/col/f2/compact/epoch.c	38
 src/col/f2/compact/hybrid_splice.c	35
@@ -391,7 +390,6 @@ src/table/f2/col_delta/compact.c	18
 src/table/f2/col_delta/dir.c	22
 src/table/f2/col_delta/flush.c	8
 src/table/f2/col_delta/fold.c	10
-src/table/f2/col_delta/scan.c	8
 src/table/f2/gcache.c	9
 src/table/f2/lock/ovf_hash.h	24
 src/table/f2/lock/spill.c	18
