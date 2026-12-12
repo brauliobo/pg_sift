@@ -30,6 +30,7 @@ typedef enum SiftShmBlockKind
 
 #define SIFT_SHM_BLK_F_DECODED		(1U << 1)
 #define SIFT_SHM_BLK_F_F21			(1U << 2)
+#define SIFT_SHM_BLK_F_DELTA		(1U << 3)
 
 /* Fixed-width zero-padded cache key (32 bytes). Always initialize via sift_shm_block_key_init*(). */
 typedef struct SiftShmBlockKey
