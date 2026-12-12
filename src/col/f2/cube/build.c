@@ -91,7 +91,7 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	MemoryContextRegisterResetCallback(cx, &b->reset_cb);
 	sift_sdict_init(&b->dict, cx);
 	b->gran_cx = sift_mem_allocset_create(cx, "scope summary build granule");
-	b->run_cx = sift_mem_allocset_create(cx, "scope summary build run");
+	b->run_cx = sift_mem_allocset_exact_create(cx, "scope summary build run");
 	b->acc_cx = sift_mem_allocset_exact_create(cx, "scope summary build keys");
 	b->acc_limit = b->acc_room = b->budget / 2;
 	sift_sbld_state_begin(b);

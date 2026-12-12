@@ -655,6 +655,20 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	em.l0 = (SiftScopeSection) {0};
 	em.l0_entries = NULL;
+	/* The entity months take no rows from the keys: written before the keys, their table is gone when a key is decoded */
+	if (b->em != NULL)
+	{
+		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = em_pool};
+
+		sift_scpool_init(em_pool, b->run_cx, pool_limit);
+		if (sift_em_finish(b->em, &em_wr))
+			em.entity_month = sift_scpool_section(em_pool);
+		else
+			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+		b->em = NULL;
+	}
+	else
+		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	sift_emit_stream_raise_pools(st, sift_sbld_stream_room(b));
 
 	key_cx = sift_mem_allocset_create(b->run_cx, "scope build end key");
@@ -848,19 +862,6 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.parts = b->parts;
 	em.pairs = b->mask == NULL ? b->pm : NULL;
 	em.dict_src = &b->dict;
-	if (b->em != NULL)
-	{
-		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = em_pool};
-
-		sift_scpool_init(em_pool, b->run_cx, pool_limit);
-		if (sift_em_finish(b->em, &em_wr))
-			em.entity_month = sift_scpool_section(em_pool);
-		else
-			em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-		b->em = NULL;
-	}
-	else
-		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	MemoryContextSwitchTo(b->out_cx);
 	sift_emit_stream_finish(st, &em);
 	*stp = NULL;

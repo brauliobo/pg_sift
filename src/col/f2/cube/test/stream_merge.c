@@ -880,62 +880,72 @@ dual_excl_free(DualExclRun *r)
 	tw_free(&r->w);
 }
 
+/* 5a. 512 keys, dims, rollups, 36 months, deferred l1_rows, sparse DUAL_EXCL: before its keys a build holds no chunks it freed */
+static void
+check_build_end_multikey_budget(TCheck *t, uint64 budget, uint64 *out_pre_end, uint64 *out_end_peak)
+{
+	TWorldSpec	ws = {
+		.nmembers = 512, .maxrows = 240, .granule_rows = 256, .nparts = 4,
+		.months = 36, .nkeys = 512, .keys_per_member = 4, .null_filtered = true
+	};
+	DualExclRun r;
+	MemoryContext build_cx,
+				old_cx;
+	SiftScopeBuild *b;
+	SiftScopeGranSource src;
+	MemoryContextCounters held = {0};
+	uint64		pre_end = 0,
+				end_peak = 0;
+
+	dual_excl_begin(t, &r, &ws, true, budget, 64 * 1024, &end_peak);
+	old_cx = CurrentMemoryContext;
+	build_cx = sift_mem_allocset_create(old_cx, "test build_end multikey");
+	MemoryContextSwitchTo(build_cx);
+	b = sift_scope_build_begin(&r.spec, r.pm);
+	MemoryContextSwitchTo(old_cx);
+	src = tw_source(&r.w);
+	tw_dict_maps(&r.w, b);
+	r.w.cur_pm = r.pm;
+	for (uint32 p = 0; p < r.w.nparts; p++)
+	{
+		uint32		base = sift_scope_build_add_part(b, r.w.part_gen[p], r.w.part_n[p]);
+
+		for (uint32 gi = 0; gi < r.w.part_n[p]; gi++)
+			sift_scope_build_on_granule(b, &src, base + gi);
+	}
+	pre_end = (uint64) MemoryContextMemAllocated(build_cx, true);
+	MemoryContextMemConsumed(build_cx, &held);
+	TCHK(t, held.freespace <= held.totalspace / 8, "build_end_multikey: the build holds %zu free of %zu bytes before its keys at a budget of %llu",
+		 held.freespace, held.totalspace, (unsigned long long) budget);
+	sift_scope_build_end(b, NULL, &r.st);
+	MemoryContextDelete(build_cx);
+
+	*out_pre_end = pre_end;
+	*out_end_peak = end_peak;
+	OUTL(t, "build_end_5a budget=%llu pre_end=%llu end_peak=%llu delta=%lld peak_live=%llu evictions=%llu l1_flushes=%llu l2_spills=%llu pure=%llu impure=%llu runs=%llu free=%zu/%zu",
+		 (unsigned long long) budget, (unsigned long long) pre_end, (unsigned long long) end_peak,
+		 (long long) end_peak - (long long) pre_end,
+		 (unsigned long long) r.st.peak_live, (unsigned long long) r.st.evictions,
+		 (unsigned long long) r.st.l1_flushes, (unsigned long long) r.st.l2_spills,
+		 (unsigned long long) r.st.pure, (unsigned long long) r.st.impure, (unsigned long long) r.st.runs, held.freespace, held.totalspace);
+	TCHK(t, end_peak > 0 && end_peak < 2 * r.spec.mem_budget,
+		 "build_end_multikey: end_peak=%llu >= 2*budget (%llu)",
+		 (unsigned long long) end_peak, (unsigned long long) (2 * r.spec.mem_budget));
+	TCHK(t, end_peak <= pre_end + 4 * 1024 * 1024,
+		 "build_end_multikey: end_peak=%llu spiked >4 MiB above pre_end=%llu",
+		 (unsigned long long) end_peak, (unsigned long long) pre_end);
+	dual_excl_open(t, &r, "build_end_multikey");
+	dual_excl_free(&r);
+}
+
 /* 5. Multi-key deferred-l1_rows build_end O(1 key) RAM bound + streaming L1 coalescing parity */
 static void
 check_build_end_multikey_mem(TCheck *t, uint64 *out_pre_end, uint64 *out_end_peak, uint64 *out_coal_peak)
 {
-	/* 5a. 512 keys with dims, rollups, 36 months/days, ndsets=0 (deferred l1_rows) & sparse DUAL_EXCL under 16 MiB budget */
-	{
-		TWorldSpec	ws = {
-			.nmembers = 512, .maxrows = 240, .granule_rows = 256, .nparts = 4,
-			.months = 36, .nkeys = 512, .keys_per_member = 4, .null_filtered = true
-		};
-		DualExclRun r;
-		MemoryContext build_cx,
-					old_cx;
-		SiftScopeBuild *b;
-		SiftScopeGranSource src;
-		uint64		pre_end = 0,
-					end_peak = 0;
+	uint64		small[2] = {0};
 
-		dual_excl_begin(t, &r, &ws, true, 16 * 1024 * 1024, 64 * 1024, &end_peak);
-		old_cx = CurrentMemoryContext;
-		build_cx = sift_mem_allocset_create(old_cx, "test build_end multikey");
-		MemoryContextSwitchTo(build_cx);
-		b = sift_scope_build_begin(&r.spec, r.pm);
-		MemoryContextSwitchTo(old_cx);
-		src = tw_source(&r.w);
-		tw_dict_maps(&r.w, b);
-		r.w.cur_pm = r.pm;
-		for (uint32 p = 0; p < r.w.nparts; p++)
-		{
-			uint32		base = sift_scope_build_add_part(b, r.w.part_gen[p], r.w.part_n[p]);
-
-			for (uint32 gi = 0; gi < r.w.part_n[p]; gi++)
-				sift_scope_build_on_granule(b, &src, base + gi);
-		}
-		pre_end = (uint64) MemoryContextMemAllocated(build_cx, true);
-		sift_scope_build_end(b, NULL, &r.st);
-		MemoryContextDelete(build_cx);
-
-		*out_pre_end = pre_end;
-		*out_end_peak = end_peak;
-		OUTL(t, "build_end_5a pre_end=%llu end_peak=%llu delta=%lld peak_live=%llu evictions=%llu l1_flushes=%llu l2_spills=%llu pure=%llu impure=%llu",
-			 (unsigned long long) pre_end, (unsigned long long) end_peak,
-			 (long long) end_peak - (long long) pre_end,
-			 (unsigned long long) r.st.peak_live, (unsigned long long) r.st.evictions,
-			 (unsigned long long) r.st.l1_flushes, (unsigned long long) r.st.l2_spills,
-			 (unsigned long long) r.st.pure, (unsigned long long) r.st.impure);
-		TCHK(t, end_peak > 0 && end_peak < 2 * r.spec.mem_budget,
-			 "build_end_multikey: end_peak=%llu >= 2*budget (%llu)",
-			 (unsigned long long) end_peak, (unsigned long long) (2 * r.spec.mem_budget));
-		TCHK(t, end_peak <= pre_end + 4 * 1024 * 1024,
-			 "build_end_multikey: end_peak=%llu spiked >4 MiB above pre_end=%llu",
-			 (unsigned long long) end_peak, (unsigned long long) pre_end);
-		dual_excl_open(t, &r, "build_end_multikey");
-		dual_excl_free(&r);
-	}
-
+	check_build_end_multikey_budget(t, 16 * 1024 * 1024, out_pre_end, out_end_peak);
+	check_build_end_multikey_budget(t, 2 * 1024 * 1024, &small[0], &small[1]);
 	/* 5b. Eviction + streaming L1 coalescing with final open L1 node under tiny budget */
 	{
 		TWorldSpec	ws = {
