@@ -1,86 +1,83 @@
 /*
- * agg/order/bsort_merge.c - external single-BufFile run I/O, bounded-memory k-way merge,
+ * agg/order/bsort_merge.c - external run tapes, bounded-memory k-way merge,
  * random-access materialized tape, and cursor operations for SiftBlockSort.
  */
 #include "agg/order/bsort_int.h"
 
-/* ---- Buffered single-BufFile run I/O ---- */
-
-static void
-wbuf_flush(SiftBlockSort *s, BufFile *f)
+static BsTape
+tape_create(void)
 {
-	if (s->wbuf_used == 0)
-		return;
-	BufFileWrite(f, s->wbuf, s->wbuf_used);
-	s->wbuf_used = 0;
+	BsTape		tape = {.data = BufFileCreateTemp(false), .headers = BufFileCreateTemp(false)};
+
+	return tape;
+}
+
+void
+bsort_tape_close(BsTape *tape)
+{
+	BufFileClose(tape->data);
+	BufFileClose(tape->headers);
+	tape->data = tape->headers = NULL;
 }
 
 static void
-wbuf_write(SiftBlockSort *s, BufFile *f, const void *data, uint32 len)
+tape_rewind(const BsTape *tape)
 {
-	if (s->wbuf == NULL)
-		s->wbuf = MemoryContextAlloc(s->cx, BSORT_WRITE_BUF);
-	if (len > BSORT_WRITE_BUF)
-	{
-		wbuf_flush(s, f);
-		BufFileWrite(f, data, len);
-		return;
-	}
-	if (s->wbuf_used + len > BSORT_WRITE_BUF)
-		wbuf_flush(s, f);
-	memcpy(s->wbuf + s->wbuf_used, data, len);
-	s->wbuf_used += len;
+	if (BufFileSeek(tape->headers, 0, 0, SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind external block sort directory")));
 }
 
 static void
-write_run_record(SiftBlockSort *s, BufFile *f, uint32 len_flags, uint64 k0, const uint8 *data)
+start_run(SiftBlockSort *s, const BsTape *tape)
+{
+	s->output = (BsRun) {0};
+	BufFileTell(tape->data, &s->output.fileno, &s->output.offset);
+}
+
+static void
+finish_run(SiftBlockSort *s, BsTape *tape)
+{
+	const BsRun *run = &s->output;
+
+	BufFileWrite(tape->headers, run, sizeof(*run));
+	tape->nruns++;
+	s->stats.written += sizeof(*run) + run->bytes;
+	s->spilled_bytes += run->bytes;
+}
+
+static void
+write_run_record(BsTape *tape, BsRun *run, uint32 len_flags, uint64 k0, const uint8 *data)
 {
 	uint32		len = len_flags & BSORT_LEN_MASK;
 
-	wbuf_write(s, f, &len_flags, sizeof(len_flags));
-	wbuf_write(s, f, &k0, sizeof(k0));
+	BufFileWrite(tape->data, &len_flags, sizeof(len_flags));
+	BufFileWrite(tape->data, &k0, sizeof(k0));
 	if (len > 0)
-		wbuf_write(s, f, data, len);
+		BufFileWrite(tape->data, data, len);
+	run->nrows++;
+	run->bytes += BSORT_RUN_HDR_BYTES + len;
 }
 
 void
 bsort_spill_current_run(SiftBlockSort *s)
 {
 	MemoryContext old;
-	BsRun		run;
 	uint64		emit_n;
 
-	if (s->nrows == 0)
-		return;
 	bsort_sort_in_memory(s);
-	emit_n = (s->bound > 0 && s->nrows > (uint64) s->bound) ? (uint64) s->bound : s->nrows;
-
+	emit_n = s->bound > 0 ? Min(s->nrows, (uint64) s->bound) : s->nrows;
 	old = MemoryContextSwitchTo(s->cx);
-	if (s->spill_file == NULL)
-		s->spill_file = BufFileCreateTemp(false);
-	wbuf_flush(s, s->spill_file);
-	BufFileTell(s->spill_file, &run.fileno, &run.offset);
-	run.nrows = emit_n;
-	run.bytes = 0;
+	if (s->tape.data == NULL)
+		s->tape = tape_create();
+	start_run(s, &s->tape);
 	for (uint64 i = 0; i < emit_n; i++)
 	{
 		const BsEntry *e = &s->entries[i];
-		uint32		len = e->len_flags & BSORT_LEN_MASK;
 
-		write_run_record(s, s->spill_file, e->len_flags, e->k0, s->arena + e->off);
-		run.bytes += BSORT_RUN_HDR_BYTES + len;
+		write_run_record(&s->tape, &s->output, e->len_flags, e->k0, s->arena + e->off);
 	}
-	wbuf_flush(s, s->spill_file);
-	if (s->nruns == s->runs_cap)
-	{
-		const Size bytes = sift_alloc_grow(s->runs_cap * sizeof(BsRun), Max(s->nruns + 1, 16U) * sizeof(BsRun),
-										  "block sort run directory");
-
-		s->runs = s->runs ? repalloc(s->runs, bytes) : palloc(bytes);
-		s->runs_cap = bytes / sizeof(BsRun);
-	}
-	s->runs[s->nruns++] = run;
-	s->spilled_bytes += run.bytes;
+	finish_run(s, &s->tape);
+	bsort_memory(s);
 	s->nrows = 0;
 	s->arena_used = 0;
 	MemoryContextSwitchTo(old);
@@ -95,16 +92,17 @@ bsort_try_prune_bound(SiftBlockSort *s)
 	uint8	   *new_arena;
 	uint64		off = 0;
 
-	if (s->bound <= 0 || s->nruns > 0 || s->nrows < (uint64) s->bound * 2 || (uint64) s->bound > 2000000)
+	if (s->bound <= 0 || s->tape.nruns > 0 || s->nrows < (uint64) s->bound * 2 || (uint64) s->bound > 2000000)
 		return false;
 	bsort_sort_in_memory(s);
 	keep = (uint64) s->bound;
 	for (uint64 i = 0; i < keep; i++)
 		need += MAXALIGN(s->entries[i].len_flags & BSORT_LEN_MASK);
-	if (need + keep * sizeof(BsEntry) > (s->budget * 3) / 4)
+	if (!bsort_fits(s, Max(need, (uint64) BSORT_INIT_ARENA)))
 		return false;
-	/* MEM[MEM-AGG-25]: compacted Top-K block buffer strictly within 3/4 of budget */
+	/* MEM[MEM-AGG-25]: compacted Top-K block buffer admitted alongside the original */
 	new_arena = MemoryContextAlloc(s->cx, Max(need, (uint64) BSORT_INIT_ARENA));
+	bsort_memory(s);
 	for (uint64 i = 0; i < keep; i++)
 	{
 		uint32		len = s->entries[i].len_flags & BSORT_LEN_MASK;
@@ -125,9 +123,9 @@ bsort_try_prune_bound(SiftBlockSort *s)
 /* ---- k-way Merge Engine ---- */
 
 static void
-mrun_fill(BsMergeRun *r)
+mrun_fill(SiftBlockSort *s, BsMergeRun *r)
 {
-	uint32		want = (uint32) Min((uint64) r->buf_cap, r->rem_bytes);
+	uint32		want = (uint32) Min((uint64) r->buf_cap, r->run.bytes);
 
 	r->buf_pos = 0;
 	if (want == 0)
@@ -135,16 +133,17 @@ mrun_fill(BsMergeRun *r)
 		r->buf_len = 0;
 		return;
 	}
-	if (BufFileSeek(r->file, r->fileno, r->pos, SEEK_SET) != 0)
+	if (BufFileSeek(s->tape.data, r->run.fileno, r->run.offset, SEEK_SET) != 0)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek external block sort run")));
-	BufFileReadExact(r->file, r->buf, want);
-	BufFileTell(r->file, &r->fileno, &r->pos);
-	r->rem_bytes -= want;
+	BufFileReadExact(s->tape.data, r->buf, want);
+	BufFileTell(s->tape.data, &r->run.fileno, &r->run.offset);
+	r->run.bytes -= want;
+	s->stats.read += want;
 	r->buf_len = want;
 }
 
 static void
-mrun_read_bytes(BsMergeRun *r, void *dst, uint32 n)
+mrun_read_bytes(SiftBlockSort *s, BsMergeRun *r, void *dst, uint32 n)
 {
 	uint8	   *out = dst;
 
@@ -154,7 +153,7 @@ mrun_read_bytes(BsMergeRun *r, void *dst, uint32 n)
 
 		if (avail == 0)
 		{
-			mrun_fill(r);
+			mrun_fill(s, r);
 			avail = r->buf_len - r->buf_pos;
 			if (avail == 0)
 				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("unexpected EOF in external block sort run")));
@@ -170,31 +169,37 @@ mrun_read_bytes(BsMergeRun *r, void *dst, uint32 n)
 	}
 }
 
+static uint8 *
+row_buffer(SiftBlockSort *s, uint8 *buf, uint32 *cap, uint32 len)
+{
+	if (len > *cap)
+	{
+		/* check-memory: allow one aligned record for each admitted reader and the output */
+		uint8	   *next = MemoryContextAlloc(s->cx, len);
+
+		bsort_memory(s);
+		if (buf != NULL)
+			pfree(buf);
+		*cap = len;
+		return next;
+	}
+	return buf;
+}
+
 static bool
 mrun_advance(SiftBlockSort *s, BsMergeRun *r)
 {
 	uint32		len;
 
-	if (r->rem_rows == 0)
-	{
-		r->active = false;
+	if (r->run.nrows == 0)
 		return false;
-	}
-	r->rem_rows--;
-	mrun_read_bytes(r, &r->cur_len_flags, sizeof(r->cur_len_flags));
-	mrun_read_bytes(r, &r->cur_k0, sizeof(r->cur_k0));
+	r->run.nrows--;
+	mrun_read_bytes(s, r, &r->cur_len_flags, sizeof(r->cur_len_flags));
+	mrun_read_bytes(s, r, &r->cur_k0, sizeof(r->cur_k0));
 	len = r->cur_len_flags & BSORT_LEN_MASK;
-	if (len > r->cur_cap)
-	{
-		uint32		ncap = Max(len, 256);
-
-		/* check-memory: allow single external-merge row buffer bounded by row length */
-		r->cur_row = r->cur_row ? repalloc(r->cur_row, ncap) : MemoryContextAlloc(s->cx, ncap);
-		r->cur_cap = ncap;
-	}
+	r->cur_row = row_buffer(s, r->cur_row, &r->cur_cap, len);
 	if (len > 0)
-		mrun_read_bytes(r, r->cur_row, len);
-	r->active = true;
+		mrun_read_bytes(s, r, r->cur_row, len);
 	return true;
 }
 
@@ -206,6 +211,7 @@ mrun_cmp(SiftBlockSort *s, uint32 ia, uint32 ib)
 	int			c = bsort_compare_rows(s, a->cur_row, a->cur_len_flags, a->cur_k0,
 									   b->cur_row, b->cur_len_flags, b->cur_k0);
 
+	s->stats.merge_comparisons++;
 	if (c != 0)
 		return c;
 	return ia < ib ? -1 : (ia > ib ? 1 : 0);
@@ -234,58 +240,47 @@ heap_sift_down(SiftBlockSort *s, uint32 i)
 	}
 }
 
-void
-bsort_heap_init_runs(SiftBlockSort *s, BufFile *file, const BsRun *runs, uint32 nruns)
+static void
+heap_init_runs(SiftBlockSort *s, uint32 nruns)
 {
-	uint32		rbuf_sz = (uint32) Min((uint64) BSORT_READ_BUF_MAX,
-									   Max((uint64) BSORT_READ_BUF_MIN, s->budget / Max(nruns * 2, 1)));
-	MemoryContext old = MemoryContextSwitchTo(s->cx);
+	uint32		stride = s->stats.input_buffer;
+	Size		size = nruns * (sizeof(BsMergeRun) + stride + sizeof(uint32));
+	uint8	   *buf;
 
-	s->mruns = palloc0(nruns * sizeof(BsMergeRun));
+	/* MEM[MEM-AGG-25]: one admitted merge group, including the heap and input buffers */
+	s->mruns = MemoryContextAllocZero(s->cx, size);
 	s->nmruns = nruns;
-	s->heap = palloc(nruns * sizeof(uint32));
+	s->stats.peak_headers = Max(s->stats.peak_headers, nruns + 1);
+	buf = (uint8 *) (s->mruns + nruns);
+	s->heap = (uint32 *) (buf + nruns * stride);
 	s->heap_n = 0;
 	s->heap_pop_pending = false;
 	for (uint32 i = 0; i < nruns; i++)
 	{
 		BsMergeRun *r = &s->mruns[i];
 
-		r->file = file;
-		r->start_fileno = runs[i].fileno;
-		r->start_offset = runs[i].offset;
-		r->fileno = runs[i].fileno;
-		r->pos = runs[i].offset;
-		r->rem_rows = runs[i].nrows;
-		r->rem_bytes = runs[i].bytes;
-		r->buf_cap = rbuf_sz;
-		r->buf = palloc(rbuf_sz);
+		BufFileReadExact(s->tape.headers, &r->run, sizeof(BsRun));
+		s->stats.read += sizeof(BsRun);
+		r->buf_cap = s->stats.input_buffer;
+		r->buf = buf + i * stride;
 		if (mrun_advance(s, r))
 			s->heap[s->heap_n++] = i;
 	}
 	for (uint32 i = s->heap_n / 2; i > 0; i--)
 		heap_sift_down(s, i - 1);
-	MemoryContextSwitchTo(old);
+	bsort_memory(s);
 }
 
 void
 bsort_heap_free_runs(SiftBlockSort *s)
 {
-	if (s->mruns == NULL)
-		return;
 	for (uint32 i = 0; i < s->nmruns; i++)
-	{
-		if (s->mruns[i].buf != NULL)
-			pfree(s->mruns[i].buf);
 		if (s->mruns[i].cur_row != NULL)
 			pfree(s->mruns[i].cur_row);
-	}
-	pfree(s->mruns);
-	pfree(s->heap);
+	if (s->mruns != NULL)
+		pfree(s->mruns);
 	s->mruns = NULL;
 	s->nmruns = 0;
-	s->heap = NULL;
-	s->heap_n = 0;
-	s->heap_pop_pending = false;
 }
 
 static bool
@@ -310,6 +305,7 @@ heap_next_row(SiftBlockSort *s, const uint8 **out, uint32 *out_len_flags, uint64
 	}
 	if (s->heap_n == 0)
 		return false;
+	s->stats.merge_rows++;
 	s->heap_top_run = s->heap[0];
 	s->heap_pop_pending = true;
 	*out = s->mruns[s->heap_top_run].cur_row;
@@ -318,62 +314,28 @@ heap_next_row(SiftBlockSort *s, const uint8 **out, uint32 *out_len_flags, uint64
 	return true;
 }
 
-/* Collapse runs into fewer runs when fan-in would exceed budget */
-void
-bsort_multipass_reduce_runs(SiftBlockSort *s)
+static void
+merge_group(SiftBlockSort *s, BsTape *dst, uint32 count)
 {
-	uint32		max_fan = (uint32) Max(4, Min((uint64) 256, s->budget / (BSORT_READ_BUF_MIN * 2)));
+	const uint8 *row;
+	uint32		lf;
+	uint64		k0;
 
-	while (s->nruns > max_fan)
+	start_run(s, dst);
+	heap_init_runs(s, count);
+	while ((s->bound < 0 || s->output.nrows < (uint64) s->bound) && heap_next_row(s, &row, &lf, &k0))
 	{
-		MemoryContext old = MemoryContextSwitchTo(s->cx);
-		BufFile    *dst_file = BufFileCreateTemp(false);
-		uint32		new_cap = (s->nruns + max_fan - 1) / max_fan;
-		BsRun	   *new_runs = palloc(new_cap * sizeof(BsRun));
-		uint32		new_n = 0;
-
-		for (uint32 base = 0; base < s->nruns; base += max_fan)
-		{
-			uint32		batch = Min(max_fan, s->nruns - base);
-			BsRun		out_run;
-			const uint8 *row;
-			uint32		lf;
-			uint64		k0;
-
-			wbuf_flush(s, dst_file);
-			BufFileTell(dst_file, &out_run.fileno, &out_run.offset);
-			out_run.nrows = 0;
-			out_run.bytes = 0;
-			bsort_heap_init_runs(s, s->spill_file, &s->runs[base], batch);
-			while (heap_next_row(s, &row, &lf, &k0))
-			{
-				if (s->bound > 0 && out_run.nrows >= (uint64) s->bound)
-					break;
-				CHECK_FOR_INTERRUPTS();
-				write_run_record(s, dst_file, lf, k0, row);
-				out_run.nrows++;
-				out_run.bytes += BSORT_RUN_HDR_BYTES + (lf & BSORT_LEN_MASK);
-			}
-			wbuf_flush(s, dst_file);
-			bsort_heap_free_runs(s);
-			new_runs[new_n++] = out_run;
-			s->spilled_bytes += out_run.bytes;
-		}
-		BufFileClose(s->spill_file);
-		pfree(s->runs);
-		s->spill_file = dst_file;
-		s->runs = new_runs;
-		s->nruns = new_n;
-		s->runs_cap = new_cap;
-		MemoryContextSwitchTo(old);
+		CHECK_FOR_INTERRUPTS();
+		write_run_record(dst, &s->output, lf, k0, row);
 	}
+	finish_run(s, dst);
+	bsort_heap_free_runs(s);
 }
 
 /* Materialize merged stream into a bidirectional random-access BufFile: [prev_fn][prev_off][len][data] */
-void
+static void
 bsort_materialize_random_file(SiftBlockSort *s)
 {
-	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	BufFile    *rf = BufFileCreateTemp(false);
 	int			prev_fn = 0;
 	off_t		prev_off = 0;
@@ -392,58 +354,82 @@ bsort_materialize_random_file(SiftBlockSort *s)
 		if (s->bound > 0 && count >= (uint64) s->bound)
 			break;
 		CHECK_FOR_INTERRUPTS();
-		wbuf_flush(s, rf);
 		BufFileTell(rf, &cur_fn, &cur_off);
 		hdr.prev_fileno = (int32) prev_fn;
 		hdr.len = len;
 		hdr.prev_offset = (int64) prev_off;
-		wbuf_write(s, rf, &hdr, sizeof(hdr));
+		BufFileWrite(rf, &hdr, sizeof(hdr));
 		if (len > 0)
-			wbuf_write(s, rf, row, len);
+			BufFileWrite(rf, row, len);
+		s->stats.written += sizeof(hdr) + len;
 		prev_fn = cur_fn;
 		prev_off = cur_off;
 		count++;
 	}
-	wbuf_flush(s, rf);
+	bsort_memory(s);
 	bsort_heap_free_runs(s);
-	BufFileClose(s->spill_file);
-	s->spill_file = NULL;
+	bsort_tape_close(&s->tape);
 	s->rand_file = rf;
 	s->total_rows = count;
 	s->rpos = (BsRandPos) {0};
 	s->rmark = (BsRandPos) {0};
+}
+
+void
+bsort_merge_runs(SiftBlockSort *s)
+{
+	MemoryContext old = MemoryContextSwitchTo(s->cx);
+	uint64		fixed = bsort_memory(s) + BSORT_TAPE_BYTES + SIFT_MEM_EXACT_BLOCK + 2 * (uint64) s->row_bytes;
+	uint64		room = s->budget > fixed ? s->budget - fixed : 0;
+	uint32		reader = sizeof(BsMergeRun) + sizeof(uint32) + Max(s->row_bytes, 256);
+	uint32		fan;
+
+	s->stats.input_buffer = Min(BSORT_READ_BUF, MAXALIGN_DOWN(s->budget / 64));
+	fan = Min(256, s->budget / (32 * 1024));
+	fan = Max(2, Min(fan, room / (reader + s->stats.input_buffer)));
+	s->stats.fan = fan;
+	tape_rewind(&s->tape);
+	while (s->tape.nruns > fan)
+	{
+		BsTape		dst = tape_create();
+
+		for (uint64 left = s->tape.nruns; left > 0;)
+		{
+			uint32		count = Min(left, fan);
+
+			merge_group(s, &dst, count);
+			left -= count;
+		}
+		tape_rewind(&dst);
+		bsort_tape_close(&s->tape);
+		s->tape = dst;
+	}
+	heap_init_runs(s, s->tape.nruns);
+	if (s->random_access)
+		bsort_materialize_random_file(s);
 	MemoryContextSwitchTo(old);
 }
 
 /* ---- Read, Skip, Rescan, Mark/Restore ---- */
 
-static uint8 *
-ensure_out_buf(SiftBlockSort *s, uint32 len)
+static void
+read_random_row(SiftBlockSort *s, const uint8 **out, uint32 *out_len)
 {
-	if (len > s->out_cap)
-	{
-		uint32		ncap = Max(len, 256);
+	BsRandPos  *p = &s->rpos;
+	BsRandHdr	hdr;
 
-		/* check-memory: allow single aligned output row copy buffer bounded by row length */
-		s->out_buf = s->out_buf ? repalloc(s->out_buf, ncap) : MemoryContextAlloc(s->cx, ncap);
-		s->out_cap = ncap;
-	}
-	return s->out_buf;
-}
-
-static bool
-read_rand_at(SiftBlockSort *s, int fileno, off_t offset, BsRandHdr *hdr, uint32 *out_len)
-{
-	uint8	   *buf;
-
-	if (BufFileSeek(s->rand_file, fileno, offset, SEEK_SET) != 0)
+	if (BufFileSeek(s->rand_file, p->last_fileno, p->last_offset, SEEK_SET) != 0)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek random-access block sort file")));
-	BufFileReadExact(s->rand_file, hdr, sizeof(*hdr));
-	buf = ensure_out_buf(s, hdr->len);
-	if (hdr->len > 0)
-		BufFileReadExact(s->rand_file, buf, hdr->len);
-	*out_len = hdr->len;
-	return true;
+	BufFileReadExact(s->rand_file, &hdr, sizeof(hdr));
+	p->prev_fileno = hdr.prev_fileno;
+	p->prev_offset = hdr.prev_offset;
+	s->out_buf = row_buffer(s, s->out_buf, &s->out_cap, hdr.len);
+	*out = s->out_buf;
+	*out_len = hdr.len;
+	if (hdr.len > 0)
+		BufFileReadExact(s->rand_file, s->out_buf, hdr.len);
+	s->stats.read += sizeof(hdr) + hdr.len;
+	BufFileTell(s->rand_file, &p->next_fileno, &p->next_offset);
 }
 
 static bool
@@ -454,7 +440,7 @@ next_row_dir(SiftBlockSort *s, bool forward, const uint8 **out, uint32 *out_len)
 		return false;
 
 	/* Fast path: sorted entirely in memory */
-	if (s->nruns == 0)
+	if (s->tape.nruns == 0)
 	{
 		if (forward)
 		{
@@ -488,47 +474,35 @@ next_row_dir(SiftBlockSort *s, bool forward, const uint8 **out, uint32 *out_len)
 	/* Spilled with random-access materialized file */
 	if (s->rand_file != NULL)
 	{
-		BsRandHdr	hdr;
+		BsRandPos  *p = &s->rpos;
 
 		if (forward)
 		{
-			if (s->rpos.idx >= s->total_rows)
+			if (p->idx >= s->total_rows)
 			{
-				s->rpos.eof = true;
+				p->eof = true;
 				return false;
 			}
-			s->rpos.last_fileno = s->rpos.next_fileno;
-			s->rpos.last_offset = s->rpos.next_offset;
-			read_rand_at(s, s->rpos.next_fileno, s->rpos.next_offset, &hdr, out_len);
-			BufFileTell(s->rand_file, &s->rpos.next_fileno, &s->rpos.next_offset);
-			s->rpos.idx++;
-			*out = s->out_buf;
-			return true;
+			p->last_fileno = p->next_fileno;
+			p->last_offset = p->next_offset;
+			p->idx++;
 		}
-		if (s->rpos.idx == 0)
+		else if (p->idx == 0)
 			return false;
-		if (s->rpos.eof)
+		else if (p->eof)
+			p->eof = false;
+		else if (--p->idx == 0)
 		{
-			s->rpos.eof = false;
-			read_rand_at(s, s->rpos.last_fileno, s->rpos.last_offset, &hdr, out_len);
-			BufFileTell(s->rand_file, &s->rpos.next_fileno, &s->rpos.next_offset);
-			*out = s->out_buf;
-			return true;
-		}
-		if (--s->rpos.idx == 0)
-		{
-			s->rpos.next_fileno = 0;
-			s->rpos.next_offset = 0;
+			p->next_fileno = 0;
+			p->next_offset = 0;
 			return false;
 		}
-		if (BufFileSeek(s->rand_file, s->rpos.last_fileno, s->rpos.last_offset, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek backward in block sort file")));
-		BufFileReadExact(s->rand_file, &hdr, sizeof(hdr));
-		s->rpos.last_fileno = hdr.prev_fileno;
-		s->rpos.last_offset = (off_t) hdr.prev_offset;
-		read_rand_at(s, s->rpos.last_fileno, s->rpos.last_offset, &hdr, out_len);
-		BufFileTell(s->rand_file, &s->rpos.next_fileno, &s->rpos.next_offset);
-		*out = s->out_buf;
+		else
+		{
+			p->last_fileno = p->prev_fileno;
+			p->last_offset = p->prev_offset;
+		}
+		read_random_row(s, out, out_len);
 		return true;
 	}
 
@@ -569,10 +543,9 @@ sift_bsort_get_slot(SiftBlockSort *s, bool forward, TupleTableSlot *slot)
 		return false;
 	if (row != s->out_buf)
 	{
-		uint8	   *dst = ensure_out_buf(s, len);
-
-		memcpy(dst, row, len);
-		row = dst;
+		s->out_buf = row_buffer(s, s->out_buf, &s->out_cap, len);
+		memcpy(s->out_buf, row, len);
+		row = s->out_buf;
 	}
 	ExecStoreMinimalTuple((MinimalTuple) unconstify(uint8 *, row), slot, false);
 	return true;
@@ -584,7 +557,7 @@ sift_bsort_skip(SiftBlockSort *s, int64 n)
 	if (n <= 0)
 		return true;
 	Assert(s->finished);
-	if (s->nruns == 0)
+	if (s->tape.nruns == 0)
 	{
 		if (s->rpos.idx + (uint64) n > s->nrows)
 		{
@@ -613,22 +586,23 @@ sift_bsort_rescan(SiftBlockSort *s)
 	Assert(s->finished);
 	s->emitted = 0;
 	s->rpos = (BsRandPos) {0};
-	if (s->nruns == 0 || s->rand_file != NULL)
+	if (s->tape.nruns == 0 || s->rand_file != NULL)
 		return;
 	bsort_heap_free_runs(s);
-	bsort_heap_init_runs(s, s->spill_file, s->runs, s->nruns);
+	tape_rewind(&s->tape);
+	heap_init_runs(s, s->tape.nruns);
 }
 
 void
 sift_bsort_mark(SiftBlockSort *s)
 {
-	Assert(s->finished && (s->nruns == 0 || s->rand_file != NULL));
+	Assert(s->finished && (s->tape.nruns == 0 || s->rand_file != NULL));
 	s->rmark = s->rpos;
 }
 
 void
 sift_bsort_restore(SiftBlockSort *s)
 {
-	Assert(s->finished && (s->nruns == 0 || s->rand_file != NULL));
+	Assert(s->finished && (s->tape.nruns == 0 || s->rand_file != NULL));
 	s->rpos = s->rmark;
 }

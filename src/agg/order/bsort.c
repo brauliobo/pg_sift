@@ -6,6 +6,7 @@
 
 #include "port/atomics.h"
 #include "core/par/pool.h"
+#include "core/limits.h"
 
 /* ---- Row comparison ---- */
 
@@ -65,6 +66,7 @@ compare_entries(SiftBlockSort *s, const BsEntry *a, const BsEntry *b)
 	int			c = bsort_compare_rows(s, s->arena + a->off, a->len_flags, a->k0,
 									   s->arena + b->off, b->len_flags, b->k0);
 
+	s->stats.run_comparisons++;
 	if (c != 0)
 		return c;
 	return a->off < b->off ? -1 : (a->off > b->off ? 1 : 0);
@@ -344,7 +346,7 @@ bsort_sort_in_memory(SiftBlockSort *s)
 			if ((uint64) nt > max_t)
 				nt = (int) max_t;
 		}
-		if (nt > 1 && s->nrows * sizeof(BsEntry) <= s->budget / 2)
+		if (nt > 1 && bsort_fits(s, s->nrows * sizeof(BsEntry)))
 		{
 			BsParSortJob job = {
 				.entries = s->entries,
@@ -372,9 +374,10 @@ bsort_sort_in_memory(SiftBlockSort *s)
 			PG_END_TRY();
 			for (int t = 0; t <= nt; t++)
 				bounds[t] = (s->nrows * (uint64) t) / (uint64) nt;
-			/* MEM[MEM-AGG-25]: temporary merge buffer bounded by half of block-sort budget */
+			/* MEM[MEM-AGG-25]: temporary merge buffer admitted beside the run and tape */
 			/* check-memory: allow temporary merge buffer bounded by s->budget (<= MaxAllocSize / 4) */
 			tmp = MemoryContextAlloc(s->cx, s->nrows * sizeof(BsEntry));
+			bsort_memory(s);
 			{
 				BsEntry    *src = s->entries;
 				BsEntry    *dst = tmp;
@@ -425,13 +428,14 @@ bsort_sort_in_memory(SiftBlockSort *s)
 static SiftBlockSort *
 bsort_alloc_common(MemoryContext parent, uint64 budget, int64 bound, bool random_access, bool parallel_safe)
 {
-	MemoryContext cx = sift_mem_allocset_create(parent, "sift block sort");
+	MemoryContext cx = sift_mem_allocset_exact_create(parent, "sift block sort");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftBlockSort *s = palloc0(sizeof(SiftBlockSort));
 
 	s->cx = cx;
 	s->cmp_cx = AllocSetContextCreate(cx, "sift block sort cmp", ALLOCSET_SMALL_SIZES);
 	s->budget = Min(Max(budget, BSORT_MIN_BUDGET), (uint64) MaxAllocSize / 4);
+	s->run_rows = sift_limit(bsort_run_rows, PG_UINT32_MAX);
 	s->bound = bound;
 	s->random_access = random_access;
 	s->parallel_safe = parallel_safe;
@@ -494,37 +498,79 @@ sift_bsort_set_bound(SiftBlockSort *s, int64 bound)
 	s->bound = bound;
 }
 
+static void *
+grow_run_buffer(SiftBlockSort *s, void *old, Size used, Size bytes)
+{
+	/* MEM[MEM-AGG-25]: run_room reserves the new capacity with the original buffer still live */
+	void	   *buf = MemoryContextAlloc(s->cx, bytes);
+
+	bsort_memory(s);
+	if (old != NULL)
+	{
+		memcpy(buf, old, used);
+		pfree(old);
+	}
+	return buf;
+}
+
+static void
+run_room(SiftBlockSort *s, uint64 aligned)
+{
+	uint64		entries;
+	uint64		arena;
+
+	if (s->nrows > 0 && s->nrows >= s->run_rows)
+		bsort_spill_current_run(s);
+	while (true)
+	{
+		uint64		extra = 0;
+
+		entries = s->entries_cap;
+		arena = s->arena_cap;
+		if (s->nrows == entries)
+		{
+			entries = entries ? entries * 2 : BSORT_INIT_ENTRIES;
+			extra += entries * sizeof(BsEntry);
+		}
+		if (s->arena_used + aligned > arena)
+		{
+			arena = Max(s->arena_used + aligned, s->nrows ? arena * 2 : BSORT_INIT_ARENA);
+			extra += arena;
+		}
+		if (extra == 0)
+			return;
+		if (s->nrows == 0 || bsort_fits(s, extra))
+			break;
+		if (!bsort_try_prune_bound(s))
+			bsort_spill_current_run(s);
+	}
+	if (entries != s->entries_cap)
+	{
+		s->entries = grow_run_buffer(s, s->entries, s->nrows * sizeof(BsEntry), entries * sizeof(BsEntry));
+		s->entries_cap = entries;
+	}
+	if (arena != s->arena_cap)
+	{
+		if (s->nrows == 0 && s->arena != NULL)
+		{
+			pfree(s->arena);
+			s->arena = NULL;
+		}
+		s->arena = grow_run_buffer(s, s->arena, s->arena_used, arena);
+		s->arena_cap = arena;
+	}
+}
+
 static void
 bsort_append_row(SiftBlockSort *s, uint64 k0, uint32 len_flags, const void *data)
 {
 	uint32		len = len_flags & BSORT_LEN_MASK;
 	uint64		aligned = MAXALIGN(len);
-	uint64		need_mem;
 
 	Assert(!s->finished);
 	if (s->bound == 0)
 		return;
-	need_mem = (s->nrows + 1) * sizeof(BsEntry) + s->arena_used + aligned;
-	if (s->nrows > 0 && need_mem > s->budget &&
-		(!bsort_try_prune_bound(s) || (s->nrows + 1) * sizeof(BsEntry) + s->arena_used + aligned > s->budget))
-		bsort_spill_current_run(s);
-	if (s->nrows == s->entries_cap)
-	{
-		uint64		ncap = s->entries_cap ? s->entries_cap * 2 : BSORT_INIT_ENTRIES;
-
-		/* MEM[MEM-AGG-25]: in-memory block sort index bounded by budget */
-		s->entries = s->entries ? repalloc(s->entries, ncap * sizeof(BsEntry))
-			: MemoryContextAlloc(s->cx, ncap * sizeof(BsEntry));
-		s->entries_cap = ncap;
-	}
-	if (s->arena_used + aligned > s->arena_cap)
-	{
-		const Size need = Max(s->arena_used + aligned, (Size) BSORT_INIT_ARENA);
-		const Size ncap = Min(sift_alloc_grow(s->arena_cap, need, "block sort payload"), Max(s->budget, aligned));
-
-		s->arena = s->arena ? repalloc(s->arena, ncap) : MemoryContextAlloc(s->cx, ncap);
-		s->arena_cap = ncap;
-	}
+	run_room(s, aligned);
 	if (len > 0)
 		memcpy(s->arena + s->arena_used, data, len);
 	s->entries[s->nrows++] = (BsEntry) {
@@ -533,6 +579,7 @@ bsort_append_row(SiftBlockSort *s, uint64 k0, uint32 len_flags, const void *data
 		.len_flags = len_flags
 	};
 	s->arena_used += aligned;
+	s->row_bytes = Max(s->row_bytes, aligned);
 	s->total_rows++;
 }
 
@@ -611,7 +658,7 @@ sift_bsort_finish(SiftBlockSort *s)
 		s->total_rows = 0;
 		return;
 	}
-	if (s->nruns == 0)
+	if (s->tape.nruns == 0)
 	{
 		bsort_sort_in_memory(s);
 		if (s->bound > 0 && s->nrows > (uint64) s->bound)
@@ -621,6 +668,10 @@ sift_bsort_finish(SiftBlockSort *s)
 	}
 	if (s->nrows > 0)
 		bsort_spill_current_run(s);
+	s->stats.initial_runs = s->tape.nruns;
+	s->stats.run_bytes = s->spilled_bytes;
+	s->stats.budget = s->budget;
+	bsort_memory(s);
 	/* Release in-memory sort buffers before allocating k-way merge read buffers */
 	if (s->entries != NULL)
 	{
@@ -635,10 +686,7 @@ sift_bsort_finish(SiftBlockSort *s)
 		s->arena_cap = 0;
 		s->arena_used = 0;
 	}
-	bsort_multipass_reduce_runs(s);
-	bsort_heap_init_runs(s, s->spill_file, s->runs, s->nruns);
-	if (s->random_access)
-		bsort_materialize_random_file(s);
+	bsort_merge_runs(s);
 }
 
 void
@@ -647,8 +695,8 @@ sift_bsort_end(SiftBlockSort *s)
 	if (s == NULL)
 		return;
 	bsort_heap_free_runs(s);
-	if (s->spill_file != NULL)
-		BufFileClose(s->spill_file);
+	if (s->tape.data != NULL)
+		bsort_tape_close(&s->tape);
 	if (s->rand_file != NULL)
 		BufFileClose(s->rand_file);
 	if (s->cmp_a != NULL)
@@ -660,10 +708,16 @@ sift_bsort_end(SiftBlockSort *s)
 	MemoryContextDelete(s->cx);
 }
 
+const SiftBsStats *
+sift_bsort_stats(const SiftBlockSort *s)
+{
+	return &s->stats;
+}
+
 bool
 sift_bsort_spilled(const SiftBlockSort *s)
 {
-	return s->nruns > 0;
+	return s->tape.nruns > 0;
 }
 
 uint64

@@ -17,9 +17,8 @@
 #include "core/memtrack.h"
 
 #define BSORT_MIN_BUDGET	((uint64) 64 * 1024)
-#define BSORT_WRITE_BUF		(32 * 1024)
-#define BSORT_READ_BUF_MIN	(4 * 1024)
-#define BSORT_READ_BUF_MAX	(32 * 1024)
+#define BSORT_TAPE_BYTES	(2 * (BLCKSZ + 1024))
+#define BSORT_READ_BUF		4096
 #define BSORT_INIT_ENTRIES	256
 #define BSORT_INIT_ARENA	(16 * 1024)
 #define BSORT_PAR_MIN_ROWS	8192
@@ -44,15 +43,18 @@ typedef struct BsRun
 	uint64		bytes;
 } BsRun;
 
+StaticAssertDecl(sizeof(BsRun) <= 32, "block sort run header");
+
+typedef struct BsTape
+{
+	BufFile    *data;
+	BufFile    *headers;
+	uint64		nruns;
+} BsTape;
+
 typedef struct BsMergeRun
 {
-	BufFile    *file;
-	int			start_fileno;
-	off_t		start_offset;
-	int			fileno;
-	off_t		pos;
-	uint64		rem_rows;
-	uint64		rem_bytes;
+	BsRun		run;
 	uint8	   *buf;
 	uint32		buf_cap;
 	uint32		buf_pos;
@@ -61,13 +63,14 @@ typedef struct BsMergeRun
 	uint32		cur_len_flags;
 	uint8	   *cur_row;
 	uint32		cur_cap;
-	bool		active;
 } BsMergeRun;
 
 typedef struct BsRandPos
 {
 	uint64		idx;
 	bool		eof;
+	int			prev_fileno;
+	off_t		prev_offset;
 	int			last_fileno;
 	off_t		last_offset;
 	int			next_fileno;
@@ -86,6 +89,8 @@ struct SiftBlockSort
 	MemoryContext cx;
 	MemoryContext cmp_cx;
 	uint64		budget;
+	uint32		run_rows;
+	SiftBsStats stats;
 	int64		bound;
 	bool		random_access;
 	bool		parallel_safe;
@@ -114,13 +119,9 @@ struct SiftBlockSort
 	uint64		arena_used;
 	uint64		arena_cap;
 
-	/* Single-file external run directory */
-	BufFile    *spill_file;
-	uint8	   *wbuf;
-	uint32		wbuf_used;
-	BsRun	   *runs;
-	uint32		nruns;
-	uint32		runs_cap;
+	BsTape		tape;
+	BsRun		output;
+	uint32		row_bytes;
 	uint64		spilled_bytes;
 	uint64		total_rows;
 
@@ -150,9 +151,25 @@ extern void bsort_sort_in_memory(SiftBlockSort *s);
 
 extern void bsort_spill_current_run(SiftBlockSort *s);
 extern bool bsort_try_prune_bound(SiftBlockSort *s);
-extern void bsort_multipass_reduce_runs(SiftBlockSort *s);
-extern void bsort_heap_init_runs(SiftBlockSort *s, BufFile *file, const BsRun *runs, uint32 nruns);
+extern void bsort_merge_runs(SiftBlockSort *s);
+extern void bsort_tape_close(BsTape *tape);
 extern void bsort_heap_free_runs(SiftBlockSort *s);
-extern void bsort_materialize_random_file(SiftBlockSort *s);
+
+static inline uint64
+bsort_memory(SiftBlockSort *s)
+{
+	uint64		used = MemoryContextMemAllocated(s->cx, true);
+
+	s->stats.peak_bytes = Max(s->stats.peak_bytes, used);
+	return used;
+}
+
+static inline bool
+bsort_fits(SiftBlockSort *s, uint64 extra)
+{
+	uint64		tape = s->tape.data == NULL ? BSORT_TAPE_BYTES : 0;
+
+	return bsort_memory(s) + extra + tape + SIFT_MEM_EXACT_BLOCK <= s->budget;
+}
 
 #endif							/* SIFT_AGG_ORDER_BSORT_INT_H */

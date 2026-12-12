@@ -21,6 +21,7 @@
 #include "agg/sweep.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
+#include "core/limits.h"
 
 struct SiftAggOrder
 {
@@ -77,6 +78,7 @@ sort_begin(SiftAggOrder *o, const SiftAggSpec *spec, TupleDesc desc)
 	Oid			op[SIFT_AGG_MAX_TOPK_ITEMS],
 				coll[SIFT_AGG_MAX_TOPK_ITEMS];
 	bool		nulls_first[SIFT_AGG_MAX_TOPK_ITEMS];
+	uint64		budget = Min((uint64) work_mem * 1024, (uint64) sift_limit(bsort_bytes, MaxAllocSize / 4));
 
 	for (int i = 0, extra = o->natts; i < spec->nord; i++)
 	{
@@ -85,7 +87,7 @@ sort_begin(SiftAggOrder *o, const SiftAggSpec *spec, TupleDesc desc)
 		coll[i] = spec->ord[i].collid;
 		nulls_first[i] = spec->ord[i].nulls_first;
 	}
-	o->sort = sift_bsort_begin_tuple(o->cx, desc, spec->nord, att, op, coll, nulls_first, (uint64) work_mem * 1024, -1, false);
+	o->sort = sift_bsort_begin_tuple(o->cx, desc, spec->nord, att, op, coll, nulls_first, budget, -1, false);
 }
 
 /* The node's tuple in slot, and the expressions of the keys on it, into the sort */
@@ -257,6 +259,23 @@ sift_agg_explain_groups(const SiftAggSpec *spec, const SiftAggOrder *o, uint64 s
 	spills = o->sweep != NULL ? o->spills : spills;
 	if (es->format != EXPLAIN_FORMAT_TEXT)
 	{
+		if (o->sweep == NULL && sift_bsort_spilled(o->sort))
+		{
+			const SiftBsStats *st = sift_bsort_stats(o->sort);
+
+			ExplainPropertyUInteger("Sort Initial Runs", NULL, st->initial_runs, es);
+			ExplainPropertyUInteger("Sort Peak Headers", NULL, st->peak_headers, es);
+			ExplainPropertyUInteger("Sort Fan-in", NULL, st->fan, es);
+			ExplainPropertyUInteger("Sort Budget", NULL, st->budget, es);
+			ExplainPropertyUInteger("Sort Peak Bytes", NULL, st->peak_bytes, es);
+			ExplainPropertyUInteger("Sort Input Buffer", NULL, st->input_buffer, es);
+			ExplainPropertyUInteger("Sort Run Comparisons", NULL, st->run_comparisons, es);
+			ExplainPropertyUInteger("Sort Merge Comparisons", NULL, st->merge_comparisons, es);
+			ExplainPropertyUInteger("Sort Merge Rows", NULL, st->merge_rows, es);
+			ExplainPropertyUInteger("Sort Run Bytes", NULL, st->run_bytes, es);
+			ExplainPropertyUInteger("Sort Bytes Written", NULL, st->written, es);
+			ExplainPropertyUInteger("Sort Bytes Read", NULL, st->read, es);
+		}
 		ExplainPropertyUInteger("Groups Sorted", NULL, o->groups, es);
 		ExplainPropertyInteger("Group Sort Key Count", NULL, spec->nord, es);
 		ExplainPropertyUInteger("Group Output Batches", NULL, o->batches, es);

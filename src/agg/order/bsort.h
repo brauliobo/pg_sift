@@ -5,10 +5,10 @@
  * spill, window partition spill, Top-N (K > 100K / TEXT / NUMERIC), Sift Sort (rank.c),
  * DISTINCT ON spill, and ordered-set / DISTINCT / ORDER BY aggregates.
  *
- * Rows accumulate in contiguous block buffers (16-byte entry index with cached leading key k0
+ * Rows accumulate in contiguous block buffers (24-byte entry index with cached leading key k0
  * plus packed byte arena) strictly bounded by the caller's memory budget. Pure-C native key
- * runs sort in parallel on core/par/pool compute threads; overflow runs flush to a single
- * temporary BufFile with a run offset directory and merge via a bounded-memory k-way min-heap
+ * runs sort in parallel on core/par/pool compute threads; overflow runs and their headers stream to temporary
+ * files and merge via a bounded-memory k-way min-heap
  * (with automatic multi-pass merge when fan-in would exceed budget).
  */
 #ifndef SIFT_AGG_ORDER_BSORT_H
@@ -43,7 +43,7 @@ extern void sift_bsort_put_bytes(SiftBlockSort *s, const void *data, uint32 len)
 
 /*
  * PostgreSQL TupleDesc / SortSupport block sort: stores compact MinimalTuples in the block
- * arena and caches by-value leading key k0 in the 16-byte index entry to avoid tuple deforming.
+ * arena and caches by-value leading key k0 in the 24-byte index entry to avoid tuple deforming.
  */
 extern SiftBlockSort *sift_bsort_begin_tuple(MemoryContext parent, TupleDesc desc, int nkeys,
 											 const AttrNumber *attnos, const Oid *sortops,
@@ -61,7 +61,23 @@ extern void sift_bsort_mark(SiftBlockSort *s);
 extern void sift_bsort_restore(SiftBlockSort *s);
 extern void sift_bsort_end(SiftBlockSort *s);
 
-/* Diagnostics */
+typedef struct SiftBsStats
+{
+	uint64		initial_runs;
+	uint64		peak_headers;
+	uint64		fan;
+	uint64		budget;
+	uint64		peak_bytes;
+	uint64		input_buffer;
+	uint64		run_comparisons;
+	uint64		merge_comparisons;
+	uint64		merge_rows;
+	uint64		run_bytes;
+	uint64		written;
+	uint64		read;
+} SiftBsStats;
+
+extern const SiftBsStats *sift_bsort_stats(const SiftBlockSort *s);
 extern bool sift_bsort_spilled(const SiftBlockSort *s);
 extern uint64 sift_bsort_nrows(const SiftBlockSort *s);
 extern uint64 sift_bsort_spilled_bytes(const SiftBlockSort *s);
