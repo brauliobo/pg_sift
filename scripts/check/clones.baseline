@@ -183,7 +183,7 @@ src/col/f1/wbuf/read.c	18
 src/col/f1/wbuf_test.c	9
 src/col/f1_engine/store_ops_heap.c	8
 src/col/f1_engine/store_ops_jsonb.c	8
-src/col/f1_engine/store_ops_unnest.c	64
+src/col/f1_engine/store_ops_unnest.c	8
 src/col/f1_engine/store_ops_unnest_test.c	36
 src/col/f2/agg/bridge.c	19
 src/col/f2/agg/card.c	49
@@ -216,7 +216,7 @@ src/col/f2/agg/unnest/cols.c	8
 src/col/f2/agg/unnest/emit.c	28
 src/col/f2/agg/unnest/par_gen.c	10
 src/col/f2/agg/unnest/rows.c	9
-src/col/f2/agg/unnest/run.c	64
+src/col/f2/agg/unnest/run.c	8
 src/col/f2/agg/zones.c	11
 src/col/f2/build/p1_codecs.c	8
 src/col/f2/build/p1_summary.c	8

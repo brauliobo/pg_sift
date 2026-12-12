@@ -80,7 +80,7 @@ sift_f2_unnest_scope_sink(void *arg, const SiftBatchSel *bs, SiftVec *const *key
 {
 	UnRun	   *u = arg;
 
-	sift_agg_scope_fold(u->spec->scope_weights, u->out[u->scope_col], u->pipe->group, bs, keys, args);
+	sift_agg_scope_fold(u->spec->scope_weights, u->em.out[u->scope_col], u->pipe->group, bs, keys, args);
 }
 
 /* ---- per-test dict-bitmask SIMD evaluator for element row tests ---- */

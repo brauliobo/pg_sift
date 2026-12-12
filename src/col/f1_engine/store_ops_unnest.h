@@ -43,9 +43,6 @@
 StaticAssertDecl(SIFT_F1_MAX_ELEM_COLS == SIFT_AGG_XELEM_COLS, "the element columns of a source are those of the unnest");
 StaticAssertDecl(SIFT_F1_MAX_ELEM_ARRAYS == SIFT_AGG_XSTREAMS, "the arrays of a source are the streams of the unnest");
 
-#define OUT_SLOTS	(SIFT_AGG_MAX_COLS + SIFT_AGG_XELEM_COLS + SIFT_AGG_MAX_DERIVE + 1 + SIFT_AGG_XTESTS)
-#define MONTH_BITS	12
-
 typedef struct UnCol
 {
 	int			attno;			/* of the source: the attribute of the index, or SIFT_AGG_JLEAF_VATT + the leaf of a key of a document */
@@ -82,10 +79,6 @@ typedef struct UnRun
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */
 	int			ncols;
 	UnCol		cols[SIFT_AGG_MAX_COLS];
-	SiftUnArith	arith[SIFT_AGG_MAX_DERIVE];
-	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
-	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
-	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
 	int			nel;			/* the columns of the element */
 	int			row_slot;		/* the slot of the number of the row of each pair, for an EXISTS over the elements (-1: none) */
 	bool		eused[SIFT_AGG_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */
@@ -129,29 +122,12 @@ typedef struct UnRun
 	uint64		held[SIFT_VEC_WORDS];	/* the rows of the batch the tests are decided for (those the layout holds) */
 	uint64		yes[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
 	uint64		known[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
-	SiftVec    *out[OUT_SLOTS];
-	uint64	   *out_valid[OUT_SLOTS];
-	uint64	   *out_nan[SIFT_AGG_MAX_COLS];	/* the NaN cells of the pairs of a numeric column of the table */
-	void	   *out_data[OUT_SLOTS];
-	SiftVec		outv[OUT_SLOTS];
 	SiftUnEmit	em;
 	SiftVec		fv[SIFT_AGG_MAX_COLS];	/* the columns of the rows of a batch, those that are months computed */
-	int64	   *mdata[SIFT_AGG_MAX_COLS];
-	uint64	   *mvalid[SIFT_AGG_MAX_COLS];
-	int32	   *month_key;
-	int32	   *month_val;
-	Datum		month_unit;
 	uint32	   *pidx;
 	uint32	   *eidx;
 	MemoryContext bcx;			/* the array of the row being taken apart */
 } UnRun;
-
-/* the vector of the pipe the flag of test k is: after the derivations */
-static inline int
-flag_slot(const UnRun *u, int k)
-{
-	return u->ncols + u->nel + u->spec->nderive + k;
-}
 
 /* the column of the heap row that is attribute att of the index (of a table: its own column) */
 static inline AttrNumber

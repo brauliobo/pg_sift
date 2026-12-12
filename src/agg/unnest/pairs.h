@@ -13,13 +13,14 @@
 #include "agg/pipe.h"
 #include "agg/unnest/unnest.h"
 
+#define SIFT_UN_BATCH		1024
 #define SIFT_UN_ELEMS_MAX	16
 
 typedef struct SiftUnPairs SiftUnPairs;
 
 /* Pairs for pipe, whose fact slots are the ncols columns of the row and then the nel columns of the element (their types are those of the pipe); the columns of the element in the bits of eused are the ones the pairs gather */
 extern SiftUnPairs *sift_un_pairs_new(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused);
-/* The index lists of the next pairs, SIFT_VEC_LEN of them at most: what sift_unnest_expand fills */
+/* The index lists of the next pairs, SIFT_UN_BATCH of them at most: what sift_unnest_expand fills */
 extern uint32 *sift_un_pairs_pidx(SiftUnPairs *p);
 extern uint32 *sift_un_pairs_eidx(SiftUnPairs *p);
 /* The m pairs of pidx and eidx (SIFT_GATHER_NONE: a NULL element) into the pipe: fact the columns of the rows, elems the columns of the element */
@@ -76,13 +77,14 @@ typedef struct SiftUnEmit
 	int			nel;
 	int			row_slot;
 	int			ntests;
-	const bool *eused;
-	const bool *flag_used;
+	bool	   *eused;
+	bool	   *flag_used;
 	const SiftVec *flagv;
 	bool	   *nan_refused;
-	const SiftUnArith *arith;
-	SiftAggPgExpr *const *pg;
-	const int (*pgslot)[SIFT_AGG_MAX_COLS];
+	SiftUnArith *arith;
+	SiftAggPgExpr **pg;
+	int		  **pgslot;
+	struct SiftUnMonths *months;
 	SiftVxOut  *pgout;
 	SiftVec   **out;
 	uint64	  **out_valid;
@@ -95,6 +97,26 @@ typedef struct SiftUnEmit
 	ExprContext *econtext;
 } SiftUnEmit;
 
+typedef struct SiftUnColumn
+{
+	SiftVecType type;
+	bool		month;
+	bool		nan_refused;
+} SiftUnColumn;
+
+typedef struct SiftUnLayout
+{
+	const SiftUnColumn *cols;
+	const SiftVecType *etype;
+	int			ndims;
+	int			(*index) (void *arg, const SiftAggCol *col, bool month);
+	void	   *arg;
+} SiftUnLayout;
+
+struct SiftAggStarRun;
+extern void sift_un_setup(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, const struct SiftAggStarRun *star);
+extern SiftVec sift_un_month_column(SiftUnEmit *em, int i, const SiftVec *src, int n, const uint64 *mask, MemoryContext cx);
+
 extern void sift_un_emit_arith_pairs(const SiftUnEmit *em, int k, uint32 m);
 extern void sift_un_emit_pg_pairs(const SiftUnEmit *em, int k);
 extern void sift_un_emit_row_numbers(const SiftUnEmit *em, uint32 m);
@@ -106,7 +128,7 @@ extern void sift_un_emit_cells(const SiftUnEmit *em, const SiftVec *ev, const ui
 extern void sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at);
 extern uint32 sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
 
-/* Cross-row pair accumulator up to SIFT_VEC_LEN (2048) pairs before flushing to sift_un_emit_pairs */
+/* Cross-row pair accumulator up to SIFT_UN_BATCH pairs before flushing to sift_un_emit_pairs */
 typedef struct SiftUnPairBuf
 {
 	bool		init;
@@ -120,8 +142,8 @@ typedef struct SiftUnPairBuf
 	Oid			typid[SIFT_AGG_XELEM_COLS];
 	int16		typlen[SIFT_AGG_XELEM_COLS];
 	bool		typbyval[SIFT_AGG_XELEM_COLS];
-	uint32		pidx[SIFT_VEC_LEN];
-	uint32		eidx[SIFT_VEC_LEN];
+	uint32		pidx[SIFT_UN_BATCH];
+	uint32		eidx[SIFT_UN_BATCH];
 } SiftUnPairBuf;
 
 extern void sift_un_pair_buf_free(SiftUnPairBuf *buf);

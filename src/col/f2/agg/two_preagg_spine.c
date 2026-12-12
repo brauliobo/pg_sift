@@ -150,7 +150,7 @@ two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext)
 				sift_agg_pgexpr_item(spec, &spec->derive[dk], &it);
 				for (int c = 0; c < it.nin; c++)
 					if (it.col[c].src == SAGG_SRC_ATTR && it.col[c].typid == DATEOID)
-						return u->cols[u->pgslot[dk][c]].leaf;
+						return u->cols[u->em.pgslot[dk][c]].leaf;
 			}
 		return -1;
 	}
@@ -280,7 +280,7 @@ init_one_two_jexpr(TwoPreaggCtx *ctx, const SiftTwoKeyPlan *kp)
 			return -1;
 		je->nin = it.nin;
 		for (int c = 0; c < je->nin; c++)
-			if (!bind_two_jexpr_in(ctx, je, c, &it.col[c], u->pgslot[kp->idx][c], &pin[c]))
+			if (!bind_two_jexpr_in(ctx, je, c, &it.col[c], u->em.pgslot[kp->idx][c], &pin[c]))
 				return -1;
 		je->pg = sift_agg_pgexpr_of(CurrentMemoryContext, ispec, &ispec->derive[kp->idx], &it, pin);
 		je->pg_owned = !(ispec->exec != NULL && ispec->exec->item[ispec->derive[kp->idx].aux] != NULL);

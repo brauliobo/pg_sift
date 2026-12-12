@@ -34,8 +34,9 @@ reads_batch(const SiftAggCol *c)
 
 /* the column of the batches a column of the statement is read from */
 static int
-sift_f1_unnest_col_index(UnRun *u, const SiftAggCol *col, bool month)
+sift_f1_unnest_col_index(void *arg, const SiftAggCol *col, bool month)
 {
+	UnRun	   *u = arg;
 	const SiftAggCol *c = col;
 	SiftAggCol	json;
 	SiftAggClass cls;
@@ -61,27 +62,6 @@ sift_f1_unnest_col_index(UnRun *u, const SiftAggCol *col, bool month)
 						errhint("Aggregate fewer columns of the table that is unnested.")));
 	u->cols[u->ncols] = (UnCol) {.attno = attno,.typid = c->typid,.scale = c->scale,.cls = cls,.month = month};
 	return u->ncols++;
-}
-
-/* the vector of the pipe a column of the statement is read from: a column of the table, the column of the element, or what the pairs compute from them */
-static int
-slot_of(UnRun *u, const SiftAggCol *c, bool month)
-{
-	if (sift_agg_col_is_flag(c))
-	{
-		u->flag_used[c->attno - SIFT_AGG_XFLAG_VATT] = true;
-		return flag_slot(u, c->attno - SIFT_AGG_XFLAG_VATT);
-	}
-	if (c->derive > 0)
-		return u->ncols + u->nel + c->derive - 1;
-	if (c->src == SAGG_SRC_DIM)
-		return sift_agg_pipe_dim_slot(u->pipe, c->dim, c->slot);
-	if (c->src == SAGG_SRC_ELEM)
-	{
-		u->eused[c->slot] = true;
-		return u->ncols + c->slot;
-	}
-	return sift_f1_unnest_col_index(u, c, month);
 }
 
 /* the column of the batches of c, whose NaN is refused unless this use folds it (takes_nan) */
@@ -156,127 +136,22 @@ setup_cols(UnRun *u)
 		}
 }
 
-static SiftVecType
-pg_vec_type(const SiftAggSpec *spec, const SiftAggDerive *d)
-{
-	SiftAggPgItem it;
-
-	sift_agg_pgexpr_item(spec, d, &it);
-	return sift_agg_result_vec_type(it.restype);
-}
-
-/* the evaluator of the derivation k, over the vectors of the pairs of its inputs */
-static void
-bind_pg(UnRun *u, int k)
-{
-	SiftAggPgItem it;
-	SiftAggPgIn	pin[SIFT_AGG_MAX_COLS];
-
-	sift_agg_pgexpr_item(u->spec, &u->spec->derive[k], &it);
-	for (int c = 0; c < it.nin; c++)
-	{
-		u->pgslot[k][c] = slot_of(u, &it.col[c], false);
-		pin[c] = (SiftAggPgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
-	}
-	u->pg[k] = sift_agg_pgexpr_of(CurrentMemoryContext, u->spec, &u->spec->derive[k], &it, pin);
-	sift_vx_out_init(&u->pgout[k], CurrentMemoryContext);
-}
-
 static void
 setup_pipe(UnRun *u, SiftAggGroup *g, const SiftAggStarRun *star)
 {
-	const SiftAggSpec *spec = u->spec;
-	SiftVecType type[OUT_SLOTS];
-	const int	nslots = u->ncols + u->nel + spec->nderive + u->ntests + (u->x->elem.semi ? 1 : 0);
+	SiftUnColumn *cols = palloc(u->ncols * sizeof(SiftUnColumn));
+	const SiftUnLayout layout = {.cols = cols,.etype = u->st[0].etype,
+		.ndims = u->x->ndims,.index = sift_f1_unnest_col_index,.arg = u};
 
 	for (int i = 0; i < u->ncols; i++)
-		type[i] = col_vec_type(&u->cols[i]);
-	for (int c = 0; c < u->nel; c++)
-		type[u->ncols + c] = u->st[0].etype[c];
-	for (int k = 0; k < spec->nderive; k++)
-		type[u->ncols + u->nel + k] = spec->derive[k].kind == SVD_PG_EXPR ? pg_vec_type(spec, &spec->derive[k]) : SVEC_F64;
-	for (int k = 0; k < u->ntests; k++)
-		type[flag_slot(u, k)] = SVEC_I64;
-	if (u->x->elem.semi)
-		type[u->row_slot = nslots - 1] = SVEC_I64;
-	u->pipe = sift_agg_pipe_new(CurrentMemoryContext, spec, g, NULL, nslots, type);
-	if (u->row_slot >= 0)
-		sift_agg_pipe_semi(u->pipe, u->row_slot);
-	if (star != NULL)
-		sift_agg_star_attach(star, u->pipe);
-	for (int d = 0; d < u->x->ndims; d++)
-		for (int k = 0; k < u->x->dim[d].nkeys; k++)
-			if (sift_agg_xdim_key_is_col(&u->x->dim[d], k))
-			{
-				const SiftAggCol key = sift_agg_xdim_key_col(&u->x->dim[d], k);
-
-				u->pipe->fslot[d][k] = slot_of(u, &key, false);
-			}
-	for (int i = 0; i < u->x->nrcol; i++)
-		u->pipe->rslot[i] = slot_of(u, &u->x->rcol[i], false);
-	for (int i = 0; i < spec->nkeys; i++)
-		u->pipe->key_slot[i] = slot_of(u, &spec->key[i], sift_agg_key_bin(spec, i) != NULL);
-	for (int v = 0; v < sift_agg_spec_nvec(spec); v++)
-	{
-		const SiftAggCol *c = sift_agg_vec_col(spec, v);
-
-		u->pipe->arg_slot[v] = c == NULL ? -1 : slot_of(u, c, false);
-	}
-	for (int k = 0; k < spec->nderive; k++)
-	{
-		const SiftAggDerive *d = &spec->derive[k];
-		SiftUnArith *ar = &u->arith[k];
-
-		if (d->kind == SVD_PG_EXPR)
-		{
-			bind_pg(u, k);
-			continue;
-		}
-		ar->nin = d->ncond + 1;
-		for (int c = 0; c < ar->nin; c++)
-		{
-			const SiftAggCol *col = c == 0 ? &d->src : &d->cond[c - 1];
-
-			ar->in[c] = slot_of(u, col, false);
-			ar->f64[c] = col->typid == FLOAT8OID;
-		}
-	}
-	for (int s = 0; s < nslots; s++)
-	{
-		u->out_data[s] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sift_gather_width(type[s]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-		u->out_valid[s] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-		u->out[s] = &u->outv[s];
-	}
-	for (int i = 0; i < u->ncols; i++)
-		u->out_nan[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-	u->em = (SiftUnEmit) {
-		.spec = spec,.x = u->x,.pipe = u->pipe,.obs = &u->obs,.ncols = u->ncols,.nel = u->nel,
-		.row_slot = u->row_slot,.ntests = u->ntests,.eused = u->eused,.flag_used = u->flag_used,.flagv = u->flagv,
-		.nan_refused = palloc(Max(u->ncols, 1) * sizeof(bool)),.arith = u->arith,.pg = u->pg,.pgslot = u->pgslot,
-		.pgout = u->pgout,.out = u->out,.out_valid = u->out_valid,.out_nan = u->out_nan,.out_data = u->out_data,
-		.outv = u->outv,.pidx = u->pidx,.eidx = u->eidx,.probe = u->probe,.econtext = u->econtext
-	};
-	for (int i = 0; i < u->ncols; i++)
-		u->em.nan_refused[i] = u->cols[i].nan_refused;
-}
-
-/* the month of a date the way PostgreSQL finds it: date_trunc('month', date)::date, asked in the batch context and kept in the slot of the date (a zeroed slot holds day 0, which
- * is its own month) */
-static int32
-month_of(UnRun *u, int32 day)
-{
-	const uint32 at = ((uint32) day * 2654435761u) >> (32 - MONTH_BITS);
-
-	if (u->month_key[at] != day)
-	{
-		MemoryContext old = MemoryContextSwitchTo(u->bcx);
-		const Datum ts = DirectFunctionCall1(date_timestamptz, DateADTGetDatum(day));
-
-		u->month_val[at] = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, u->month_unit, ts)));
-		u->month_key[at] = day;
-		MemoryContextSwitchTo(old);
-	}
-	return u->month_val[at];
+		cols[i] = (SiftUnColumn) {.type = col_vec_type(&u->cols[i]),
+			.month = u->cols[i].month,.nan_refused = u->cols[i].nan_refused};
+	u->em = (SiftUnEmit) {.spec = u->spec,.obs = &u->obs,.ncols = u->ncols,.eused = u->eused,.flag_used = u->flag_used,
+		.flagv = u->flagv,.pidx = u->pidx,.eidx = u->eidx,.probe = u->probe,.econtext = u->econtext};
+	sift_un_setup(&u->em, &layout, g, star);
+	u->pipe = u->em.pipe;
+	u->row_slot = u->em.row_slot;
+	pfree(cols);
 }
 
 /* the columns of the rows of the batch the statement computes from them, for the rows it keeps */
@@ -284,26 +159,7 @@ static void
 compute_columns(UnRun *u, const SiftAggBatch *b, const SiftBatchSel *bs)
 {
 	for (int i = 0; i < u->ncols; i++)
-	{
-		const SiftVec *src = &b->col[i];
-
-		u->fv[i] = *src;
-		if (!u->cols[i].month)
-			continue;
-		memset(u->mvalid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-		for (uint32 w = 0; w < (uint32) ((b->n + 63) / 64); w++)
-			for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
-			{
-				const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
-
-				if (src->all_valid || (src->valid[r >> 6] >> (r & 63)) & 1)
-				{
-					u->mdata[i][r] = month_of(u, (int32) ((const int64 *) src->data)[r]);
-					u->mvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
-				}
-			}
-		u->fv[i] = (SiftVec) {.data = u->mdata[i],.valid = u->mvalid[i],.len = b->n,.all_valid = false,.dense = true,.type = SVEC_I64};
-	}
+		u->fv[i] = u->cols[i].month ? sift_un_month_column(&u->em, i, &b->col[i], b->n, bs->mask, u->bcx) : b->col[i];
 }
 
 /* the rows of the batch the WHERE keeps; a row whose array the leaves cannot hold has no flags of the tests, and is the heap's, whose row the whole WHERE decides */
@@ -378,7 +234,7 @@ emit_elems(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *eb)
 	}
 	while (!sift_unnest_done(&in, &cur))
 	{
-		const uint32 m = sift_unnest_expand(&in, &cur, u->pidx, u->eidx, SIFT_VEC_LEN, fallback);
+		const uint32 m = sift_unnest_expand(&in, &cur, u->pidx, u->eidx, SIFT_UN_BATCH, fallback);
 
 		if (m > 0)
 			sift_f1_unnest_emit_pairs(u, u->fv, ev, m);
@@ -616,7 +472,6 @@ void
 sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, SiftAggScanStats *stats, SiftAggStarRun *star)
 {
 	*u = (UnRun) {.spec = spec,.star = star};
-	u->row_slot = -1;
 	u->x = spec->ext;
 	u->index = index;
 	u->stats = stats;
@@ -626,9 +481,6 @@ sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	u->bcx = sift_mem_allocset_create(CurrentMemoryContext, "sift f1 unnest heap rows");
 	u->pidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	u->eidx = palloc(SIFT_VEC_LEN * sizeof(uint32));
-	u->month_key = palloc0((1 << MONTH_BITS) * sizeof(int32));
-	u->month_val = palloc0((1 << MONTH_BITS) * sizeof(int32));
-	u->month_unit = CStringGetTextDatum("month");
 	sift_f1_unnest_heap_open(u, heap);
 	u->hqual = sift_f1_unnest_heap_qual(u);
 	for (int s = 0; s < u->nst; s++)
@@ -642,12 +494,6 @@ sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	setup_cols(u);
 	setup_clauses(u, spec->is_table ? heap : index);
 	setup_pipe(u, g, star);
-	for (int i = 0; i < u->ncols; i++)
-		if (u->cols[i].month)
-		{
-			u->mdata[i] = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-			u->mvalid[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-		}
 	source_input(u, heap, index);
 	u->cube = sift_f1_unnest_cube_begin(u, spec->is_table ? heap : index);
 	u->elems = elem_zone(u);

@@ -33,8 +33,8 @@ struct SiftUnPairs
 	int			nel;
 	uint32		eused;
 	SiftBatchSel bs;
-	uint32		pidx[SIFT_VEC_LEN];
-	uint32		eidx[SIFT_VEC_LEN];
+	uint32		pidx[SIFT_UN_BATCH];
+	uint32		eidx[SIFT_UN_BATCH];
 	SiftVec    *out[SIFT_UN_SLOTS];
 	SiftVec		outv[SIFT_UN_SLOTS];
 	uint64	   *out_valid[SIFT_UN_SLOTS];
@@ -53,7 +53,7 @@ sift_un_pairs_new(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint3
 	p->eused = eused;
 	for (int s = 0; s < ncols + nel; s++)
 	{
-		p->out_data[s] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sift_gather_width(pipe->type[s]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+		p->out_data[s] = MemoryContextAllocAligned(cx, SIFT_UN_BATCH * sift_gather_width(pipe->type[s]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		p->out_valid[s] = MemoryContextAllocZero(cx, SIFT_VEC_WORDS * sizeof(uint64));
 		p->out[s] = &p->outv[s];
 	}
@@ -656,7 +656,7 @@ sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev,
 		{
 			em->pidx[m] = row;
 			em->eidx[m++] = k;
-			if (m == SIFT_VEC_LEN)
+			if (m == SIFT_UN_BATCH)
 			{
 				sift_un_emit_pairs(em, fact, ev, m);
 				m = 0;
@@ -682,7 +682,7 @@ pair_buf_init(SiftUnPairBuf *buf, const SiftUnEmit *em)
 		const SiftVecType t = em->pipe->type[em->ncols + c];
 		const size_t w = sift_gather_width(t);
 
-		buf->data[c] = MemoryContextAllocAligned(buf->cx, SIFT_VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		buf->data[c] = MemoryContextAllocAligned(buf->cx, SIFT_UN_BATCH * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 		buf->valid[c] = MemoryContextAllocZero(buf->cx, SIFT_VEC_WORDS * sizeof(uint64));
 		buf->typid[c] = em->spec->ext->elem.col_type[c];
 		if (t == SVEC_DATUM)
@@ -726,7 +726,7 @@ sift_un_pair_buf_push(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *f
 
 	if (!buf->init)
 		pair_buf_init(buf, em);
-	if (buf->n == SIFT_VEC_LEN)
+	if (buf->n == SIFT_UN_BATCH)
 		sift_un_pair_buf_flush(buf, em, fact);
 	dst = buf->n++;
 	buf->pidx[dst] = row;

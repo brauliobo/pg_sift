@@ -1204,6 +1204,8 @@ src/core/shm/dsmreg.c	src/col/dsmreg.c
 src/agg/join/common.c	src/agg/star/plan.c	
 src/agg/unnest/pairs.c	src/col/f1_engine/store_ops_unnest_emit.c	
 src/agg/unnest/pairs.c	src/col/f2/agg/unnest/emit.c	
+src/agg/unnest/setup.c	src/col/f1_engine/store_ops_unnest.c	sift_un_
+src/agg/unnest/setup.c	src/col/f2/agg/unnest/run.c	sift_un_
 src/agg/cost/card.c	src/agg/cost/price.c	
 src/agg/plan/all_rewrite.c	src/agg/plan/flat_rewrite.c	
 src/agg/plan/lateral_inline.c	src/agg/plan/flat_rewrite.c	

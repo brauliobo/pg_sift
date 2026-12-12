@@ -8,6 +8,67 @@ SET sift.test_create_format1 = off;
 \endif
 \ir test/common/sql/agg/base.sql
 
+SET work_mem = '8MB';
+SET max_parallel_workers_per_gather = 0;
+SET sift.agg_force = on;
+CREATE TABLE month_facts (id int PRIMARY KEY, entity_id int NOT NULL, day date, metrics jsonb) WITH (autovacuum_enabled = false);
+CREATE FUNCTION verify_months(width int, major int) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+	q text;
+	zone text;
+	plan jsonb;
+BEGIN
+	IF (SELECT format_major FROM sift.status('month_col')) IS DISTINCT FROM major THEN
+		RAISE EXCEPTION 'expected format %', major;
+	END IF;
+	FOREACH q IN ARRAY ARRAY[
+		$q$SELECT date_trunc('month', f.day)::date AS month, kv.key, count(*) AS n, sum(f.entity_id) AS total
+			FROM month_facts f CROSS JOIN LATERAL jsonb_each_text(f.metrics) kv GROUP BY 1, 2$q$,
+		$q$SELECT date_trunc('month', f.day)::date AS month, split_part(kv.key, 'l', 1) AS key, count(*) AS n, round(sum(kv.value::float8)::numeric, 2) AS total
+			FROM month_facts f CROSS JOIN LATERAL jsonb_each_text(f.metrics) kv GROUP BY 1, 2$q$]
+	LOOP
+		FOREACH zone IN ARRAY CASE WHEN width = 4 THEN ARRAY['UTC', 'Pacific/Kiritimati'] ELSE ARRAY['UTC'] END
+		LOOP
+			PERFORM set_config('TimeZone', zone, true);
+			PERFORM set_config(s, 'on', true) FROM unnest(ARRAY['sift.enable_agg', 'sift.enable_scan', 'sift.enable_col_scan']) s;
+			EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, WAL, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE expanded AS ' || q INTO plan;
+			plan := plan->0->'Plan';
+			IF (plan->>'Custom Plan Provider' = 'Sift Aggregate' AND plan->'Expansion' ? 'Lateral jsonb_each_text'
+				AND (plan->>'Actual Loops')::int = 1 AND (plan#>>'{Sift,Granules,Scanned}')::int > 0
+				AND (plan#>>'{Sift,I/O and Memory,Peak Memory}')::bigint BETWEEN 1 AND 524288 AND (plan#>>'{Sift,I/O and Memory,Spill Count}')::int = 0
+				AND (plan->>'Temp Read Blocks')::int = 0 AND (plan->>'Temp Written Blocks')::int = 0 AND (plan->>'WAL Bytes')::int = 0) IS NOT TRUE THEN
+				RAISE EXCEPTION 'unexpected month expansion %', plan;
+			END IF;
+			PERFORM set_config(s, 'off', true) FROM unnest(ARRAY['sift.enable_agg', 'sift.enable_scan', 'sift.enable_col_scan']) s;
+			EXECUTE 'CREATE TEMP TABLE native AS ' || q;
+			IF (SELECT coalesce(sum(n), 0) FROM expanded) <> 1024 * greatest(width, 0) OR
+				EXISTS ((TABLE expanded EXCEPT ALL TABLE native) UNION ALL (TABLE native EXCEPT ALL TABLE expanded)) THEN
+				RAISE EXCEPTION 'wrong month expansion for %, %, %', width, zone, q;
+			END IF;
+			DROP TABLE expanded, native;
+		END LOOP;
+	END LOOP;
+END $$;
+\set ECHO none
+SELECT CASE WHEN :'testing'::bool THEN format('SET sift.test_create_format1 = %L', major = 1) END,
+	'TRUNCATE month_facts',
+	format($s$INSERT INTO month_facts SELECT i, i %% 6, CASE WHEN i %% 67 <> 0 THEN date '1994-12-29' + i %% 66 END,
+		CASE %1$s WHEN -1 THEN NULL WHEN 0 THEN '{}'::jsonb ELSE
+			(SELECT jsonb_object_agg('k' || lpad(k::text, 2, '0') || 'l', 10 + k + i %% 10) FROM generate_series(1, %1$s) k) END
+		FROM generate_series(1, 1024) i$s$, width),
+	'CREATE INDEX month_col ON month_facts USING sift_col (id, entity_id, day, metrics) WITH (paths = ''metrics.* float8'')',
+	'VACUUM (FREEZE, ANALYZE) month_facts',
+	format('DO $$BEGIN PERFORM verify_months(%s, %s); END $$', width, major),
+	'DROP INDEX month_col'
+FROM (VALUES (1), (2)) f(major) CROSS JOIN (VALUES (-1), (0), (1), (4), (16)) w(width)
+WHERE :'testing'::bool OR major = 2 ORDER BY major, width \gexec
+\set ECHO all
+DROP FUNCTION verify_months(int, int);
+DROP TABLE month_facts;
+RESET sift.agg_force;
+RESET max_parallel_workers_per_gather;
+RESET work_mem;
+
 CREATE TABLE facts (id int PRIMARY KEY, entity_id int NOT NULL, period_id int NOT NULL, day date NOT NULL, metrics jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO facts SELECT i, i % 6, i % 5, date '2024-01-01' + (i % 400),
 	CASE WHEN i % 17 = 0 THEN NULL WHEN i % 19 = 0 THEN '{}'::jsonb

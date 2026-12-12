@@ -35,7 +35,7 @@ sift_un_slot_pairs(SiftUnPairs *p, const SiftUnSlot *sl, bool left, const SiftPa
 
 	while (!sift_unnest_done(&in, &cur) && (halt == NULL || !sift_par_words_halted(halt)))
 	{
-		const uint32 m = sift_unnest_expand(&in, &cur, sift_un_pairs_pidx(p), sift_un_pairs_eidx(p), SIFT_VEC_LEN, none);
+		const uint32 m = sift_unnest_expand(&in, &cur, sift_un_pairs_pidx(p), sift_un_pairs_eidx(p), SIFT_UN_BATCH, none);
 
 		if (m > 0)
 			sift_un_pairs_emit(p, sl->col, sl->elem, m);

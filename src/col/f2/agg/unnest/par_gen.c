@@ -428,7 +428,7 @@ sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh,
 		return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "non-dict granule"), false;
 	while (!sift_unnest_done(&in, &cur))
 	{
-		const uint32 m = sift_unnest_expand(&in, &cur, w->pidx, w->eidx, SIFT_VEC_LEN, none);
+		const uint32 m = sift_unnest_expand(&in, &cur, w->pidx, w->eidx, SIFT_UN_BATCH, none);
 		const uint32 words = (m + 63) / 64;
 
 		if (m == 0)

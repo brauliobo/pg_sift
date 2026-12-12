@@ -284,7 +284,7 @@ init_jexpr(SiftAggMapPreagg *m)
 		if (!reads_ldim)
 		{
 			for (int c = 0; c < it.nin; c++)
-				if (sift_agg_cells_attr_input_ok(&it.col[c]) && !add_attr_slot(m, u->pgslot[k][c], it.col[c].typid))
+				if (sift_agg_cells_attr_input_ok(&it.col[c]) && !add_attr_slot(m, u->em.pgslot[k][c], it.col[c].typid))
 					return false;
 			continue;
 		}
@@ -295,7 +295,7 @@ init_jexpr(SiftAggMapPreagg *m)
 		mj->idx = k;
 		mj->nin = it.nin;
 		for (int c = 0; c < it.nin; c++)
-			if (!bind_jexpr_in(m, mj, c, &it.col[c], u->pgslot[k][c], &pin[c]))
+			if (!bind_jexpr_in(m, mj, c, &it.col[c], u->em.pgslot[k][c], &pin[c]))
 				return false;
 		mj->pg = sift_agg_pgexpr_of(CurrentMemoryContext, spec, &spec->derive[k], &it, pin);
 		mj->owned = !(spec->exec != NULL && spec->exec->item[spec->derive[k].aux] != NULL);
@@ -406,7 +406,7 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 		if (k->derive > 0 && sift_agg_month_expr_derive(spec, k->derive - 1, m->range_dim, &dc->month_unit, &date_col, &iv_pay, &const_iv))
 		{
 			const int	didx = k->derive - 1;
-			const int	dslot = u->pgslot[didx][0];
+			const int	dslot = u->em.pgslot[didx][0];
 
 			if (dslot < 0 || dslot >= u->ncols)
 				return false;

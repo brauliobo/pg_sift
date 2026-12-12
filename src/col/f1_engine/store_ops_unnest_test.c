@@ -102,7 +102,7 @@ sift_f1_unnest_emit_tested(UnRun *u, const SiftAggBatch *b)
 		{
 			u->pidx[m] = w * 64 + (uint32) __builtin_ctzll(bits);
 			u->eidx[m++] = SIFT_GATHER_NONE;
-			if (m == SIFT_VEC_LEN)
+			if (m == SIFT_UN_BATCH)
 			{
 				sift_f1_unnest_emit_pairs(u, u->fv, NULL, m);
 				m = 0;

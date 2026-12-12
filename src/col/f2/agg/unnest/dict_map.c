@@ -189,13 +189,13 @@ elem0_needed_outside_dict(const UnRun *u, const UnDictMap *dm)
 
 			sift_agg_pgexpr_item(u->spec, &u->spec->derive[k], &it);
 			for (int c = 0; c < it.nin; c++)
-				if (u->pgslot[k][c] == slot0)
+				if (u->em.pgslot[k][c] == slot0)
 					return true;
 		}
 		else if (!dm->drv[k].active)
 		{
-			for (int c = 0; c < u->arith[k].nin; c++)
-				if (u->arith[k].in[c] == slot0)
+			for (int c = 0; c < u->em.arith[k].nin; c++)
+				if (u->em.arith[k].in[c] == slot0)
 					return true;
 		}
 	if (!dm->dim_active || u->x->ndims > 1)
@@ -253,7 +253,7 @@ sift_f2_unnest_dict_open(UnRun *u)
 			dr->vtype = sift_agg_pgexpr_vec_type(u->spec, d);
 			dr->width = sift_gather_width(dr->vtype);
 			get_typlenbyval(it.restype, &dr->typlen, &dr->typbyval);
-			dr->pg = u->pg[k];
+			dr->pg = u->em.pg[k];
 			dr->slot = u->ncols + u->nel + k;
 			dm->any_drv = true;
 		}
@@ -464,7 +464,7 @@ resolve_slot_todo(UnRun *u, UnDictMap *dm, uint32 ntodo)
 	for (int k = 0; k < u->spec->nderive; k++)
 		if (dm->drv[k].active)
 			udm_eval_expr_on_todo(dm->gcx, dm->drv[k].pg, dm->drv[k].vtype, dm->drv[k].typlen, dm->drv[k].typbyval,
-								  dm->dict_sv, dm->dict->n, dm->todo, ntodo, dm->drv[k].data, dm->drv[k].valid, &u->pgout[k]);
+								  dm->dict_sv, dm->dict->n, dm->todo, ntodo, dm->drv[k].data, dm->drv[k].valid, &u->em.pgout[k]);
 	if (dm->dim_active)
 	{
 		if (dm->dim_kexpr != NULL)

@@ -43,8 +43,6 @@
 #include "agg/unnest/test.h"
 #include "core/errctx.h"
 
-#define MONTH_BITS	12
-
 StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
 
 typedef struct UnCol
@@ -123,10 +121,6 @@ typedef struct UnRun
 	int			cols_cap;
 	UnCol	   *cols;			/* dynamically sized [cols_cap] */
 	int			nmasks;			/* the columns that are key-presence masks (UnCol.mask) */
-	SiftUnArith	arith[SIFT_AGG_MAX_DERIVE];
-	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
-	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
-	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
 	int			nel;			/* the columns of the element of the pairs (stream 0) */
 	int			row_slot;		/* the slot of the number of the row of each pair, for an EXISTS over the elements (-1: none) */
 	bool		eused[SIFT_AGG_XELEM_COLS];	/* the statement reads the column; the others are read for the values their leaf cannot hold */
@@ -167,16 +161,8 @@ typedef struct UnRun
 	uint64		heap[SIFT_VEC_WORDS];	/* the rows of the batch read from the heap: those whose array the index cannot hold, and the raised */
 	uint64		yes[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
 	uint64		known[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
-	int			nslots;
-	SiftVec	  **out;			/* [nslots] */
-	uint64	  **out_valid;		/* [nslots] */
-	uint64	  **out_nan;		/* [ncols]: the NaN cells of the pairs of a numeric column */
-	void	  **out_data;		/* [nslots] */
-	SiftVec	   *outv;			/* [nslots] */
 	SiftUnEmit	em;
 	SiftVec	   *fv;				/* [ncols]: the columns of the rows of a batch, those that are months computed or keys of a document with the values of their exceptions */
-	int64	  **mdata;			/* [ncols] */
-	uint64	  **mvalid;			/* [ncols] */
 	void	  **jdata;			/* [ncols] */
 	uint64	  **jvalid;			/* [ncols] */
 	SiftF2Pull *pull;
@@ -187,15 +173,12 @@ typedef struct UnRun
 	SiftUnPairs *pairs;			/* the plain unnest the compute threads fold: the pairs of the leader's own folds (par_plain) */
 	uint32		pulled;			/* the batches of the index the pass has read */
 	uint32		seen;			/* the batches of the first pass (0 in it): those of the batches again that it read have their rows of the heap and their counts in the groups already */
-	int32	   *month_key;
-	int32	   *month_val;
-	Datum		month_unit;
 	uint32	   *pidx;
 	uint32	   *eidx;
 	MemoryContext bcx;			/* the columns of the rows of a batch */
 	SiftMemTracker rmt;			/* a row read from the heap, taken apart (agg_unnest_heap_row): its array or document and the rows of its function, reset after each row */
 	MemoryContext ccx;			/* a chunk of the elements of that row, at most SIFT_VEC_LEN, reset after each */
-	SiftUnPairBuf hb;			/* cross-row 2048-pair accumulator for heap-reread rows */
+	SiftUnPairBuf hb;			/* cross-row pair accumulator for heap-reread rows */
 	SiftKeyDict elem_kdict[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];	/* SiftKeyDict wrapper (gen = 0) per stream for SVEC_DICT32 element vectors */
 	struct UnDictMap *dict_map;	/* dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH* */
 	int			scope_col;		/* the column of the batch holding the scope member (spec->scope_weights), -1: none */
