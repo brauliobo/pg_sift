@@ -219,7 +219,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `5a88e89154701fe2310b8ab4e6e720454238d6a9a8bcc1daeba2adbff9140989`.
+Schema 1, `a4f7fbcc824923e3a332bababb01569b46ddf9182f6c252497ff3e4017ce9126`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -346,6 +346,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.publish` | `compact_batch_stage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_stage` | `col_compact/publish` |
 | `col.compact.publish` | `stage_outputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@stage_outputs` | `col_compact/publish` |
 | `col.compact.publish` | `compact_batch_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@sift_compact_batch_write` | `col_compact/publish` |
+| `scope.merge.keys` | `merge_key_range.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@sift_scope_merge_key_range` | `scope_merge/keys` |
+| `scope.merge.keys` | `sec_win_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@sec_win_read` | `scope_merge/keys` |
+| `scope.merge.keys` | `win_excl_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@win_excl_read` | `scope_merge/keys` |
+| `scope.merge.keys` | `win_l1_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@win_l1_read` | `scope_merge/keys` |
 | `col.stage.delete` | `pdel_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/del/pend.h@sift_pdel_lookup` | `col_stage/delete` |
 | `col.stage.delete` | `index_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@index_deletes` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_index_reset.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_index_reset` | `col_stage/delete` |

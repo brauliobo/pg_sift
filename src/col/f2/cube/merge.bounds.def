@@ -1,0 +1,39 @@
+{
+  "operation": "scope.merge",
+  "feature": "streamed metadata windows",
+  "variant": "keys",
+  "entry": "col/f2/cube/merge.c@sift_scope_merge_key_range",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "prepare slices keys months",
+  "phase": "keys",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/cube/merge.c@sec_win_read",
+    "col/f2/cube/merge.c@win_excl_read",
+    "col/f2/cube/merge.c@win_l1_read"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/cube/merge.c@sift_scope_merge_key_range",
+  "sites": {
+    "sec_win_read.visits": "col/f2/cube/merge.c@sec_win_read",
+    "win_excl_read.visits": "col/f2/cube/merge.c@win_excl_read",
+    "win_l1_read.visits": "col/f2/cube/merge.c@win_l1_read"
+  },
+  "resources": [
+    ["merge_key_range.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sec_win_read.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["win_excl_read.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["win_l1_read.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_merge/keys",
+  "fixture": "test/sql/col/f2/scope_merge_lz4_excl.sql",
+  "path": "streamed metadata windows",
+  "oracle": "PostgreSQL parity",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

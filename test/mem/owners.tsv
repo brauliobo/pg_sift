@@ -3841,10 +3841,12 @@ col/f2/cube/mask.c	allocate*2 loop*2	mark_months
 col/f2/cube/mask.c	allocate*3 loop*3	mark_key
 col/f2/cube/mask.c	loop	mark_keys members_hit rmask_count sift_rmask_want_span sift_scope_rmask_build
 col/f2/cube/mask.c	loop*2	mark_changed
+col/f2/cube/merge.c	allocate callback	sec_win_read
 col/f2/cube/merge.c	allocate loop	merge_entity_months
 col/f2/cube/merge.c	allocate*2	sift_scope_merge_with
 col/f2/cube/merge.c	allocate*2 loop*2	merge_with_pools
-col/f2/cube/merge.c	allocate*3 loop*6	sift_scope_merge_key_range
+col/f2/cube/merge.c	allocate*5 loop*8	sift_scope_merge_key_range
+col/f2/cube/merge.c	callback	win_excl_read win_l1_read
 col/f2/cube/merge.c	loop	find_first_root_ge merge_keys_serial
 col/f2/cube/merge.c	loop*3	merge_slices
 col/f2/cube/merge_par.c	allocate loop	stitch_shards_cb

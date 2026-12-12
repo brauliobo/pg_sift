@@ -252,6 +252,14 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_compact_publish_compact_batch_write_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_merge_keys_merge_key_range_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_merge_keys_sec_win_read_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_merge_keys_win_excl_read_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_merge_keys_win_l1_read_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_stage_delete_pdel_lookup_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_stage_delete_index_deletes_visits:

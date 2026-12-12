@@ -11,6 +11,7 @@
 #include "core/host.h"
 #include "storage/fd.h"
 
+#include "core/bounds.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
@@ -151,6 +152,7 @@ sec_win_read(void *arg, uint64 abs_off, uint64 len, void *dst)
 	MergeSecWin *w = arg;
 	uint64		new_off = abs_off;
 
+	sift_phase_visit(sift_resource_id(scope_merge_keys, sec_win_read_visits, count));
 	if (len == 0)
 		return;
 	if (abs_off < w->min_off || abs_off >= w->max_end || len > w->max_end - abs_off || len > MERGE_SEC_WIN_BYTES)
@@ -183,6 +185,7 @@ win_l1_read(void *arg, uint64 off, uint64 len, void *dst)
 {
 	MergeSrcWin *sw = arg;
 
+	sift_phase_visit(sift_resource_id(scope_merge_keys, win_l1_read_visits, count));
 	if (off < sw->nodes_abs)
 		sw->l1_nodes.orig.read(sw->l1_nodes.orig.arg, off, len, dst);
 	else if (!sw->has_l1_hi || off < sw->hi_abs)
@@ -196,6 +199,7 @@ win_excl_read(void *arg, uint64 off, uint64 len, void *dst)
 {
 	MergeSrcWin *sw = arg;
 
+	sift_phase_visit(sift_resource_id(scope_merge_keys, win_excl_read_visits, count));
 	if (!sw->has_excl_ft && off == sw->excl_ft_abs && len == sizeof(sw->excl_ft))
 	{
 		sw->excl_keys.orig.read(sw->excl_keys.orig.arg, off, len, &sw->excl_ft);
@@ -295,6 +299,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 	uint32	   *cursor = palloc0(sizeof(uint32) * job->nsrc);
 	MemoryContext key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope merge key");
 
+	sift_phase_visit(sift_resource_id(scope_merge_keys, merge_key_range_visits, count));
 
 	for (uint32 s = 0; s < job->nsrc; s++)
 	{
