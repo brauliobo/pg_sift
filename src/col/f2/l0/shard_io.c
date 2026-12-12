@@ -134,17 +134,36 @@ my_shard(void)
 	return sift_l0_shard_of(sift_shm_my_procno(), SIFT_L0_SHARD_ABS_MAX);
 }
 
-/* The entry of the partition, held, when its writers go to a directory of that kind; *other when they go to one of the other kind */
 static SiftL0ShardShm *
-hot_entry(SiftL0Table *t, Relation rel, uint64 part_id, bool href, BlockNumber *dir, bool *other)
+hot_entry(SiftL0Table *t, Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, bool href, BlockNumber *dir, uint32 *miss)
 {
 	SiftL0ShardShm *shm = find_held(t, rel, part_id);
 
 	*dir = shm != NULL ? pg_atomic_read_u32(&shm->dir_blk) : NO_BLOCK;
 	pg_read_barrier();
-	*other = *dir != NO_BLOCK && (pg_atomic_read_u32(&shm->heapref) != 0) != href;
-	if (*dir != NO_BLOCK && !*other)
-		return shm;
+	if (*dir == NO_BLOCK)
+		*miss = SIFT_L0_NOT_HOT;
+	else if ((pg_atomic_read_u32(&shm->heapref) != 0) != href)
+		*miss = SIFT_L0_OTHER_KIND;
+	else
+	{
+		SiftPartitionEntry entry;
+		bool		matches;
+
+		PG_TRY();
+		{
+			matches = sift_manifest_route_check(rel, part_id, key_lo, key_hi, &entry);
+		}
+		PG_CATCH();
+		{
+			unhold(shm);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		if (matches)
+			return shm;
+		*miss = SIFT_L0_HOT_MOVED;
+	}
 	if (shm != NULL)
 		unhold(shm);
 	return NULL;
@@ -212,12 +231,12 @@ hot_abort(SiftHrefIo *h, SiftL0ShardShm *shm, MemoryContext cx, uint32 holdoff)
 }
 
 static pg_noinline uint32
-hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
+hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
 {
 	SiftL0Table *t = table_try();
 	BlockNumber dir;
-	bool		other;
-	SiftL0ShardShm *shm = hot_entry(t, rel, part_id, true, &dir, &other);
+	uint32		miss;
+	SiftL0ShardShm *shm = hot_entry(t, rel, part_id, key_lo, key_hi, true, &dir, &miss);
 	MemoryContext cx = CurrentMemoryContext;
 	uint32		holdoff = InterruptHoldoffCount;
 	SiftL0ShardCtx c;
@@ -225,7 +244,7 @@ hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const
 
 	*applied = 0;
 	if (shm == NULL)
-		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
+		return miss;
 	sift_href_io_init(h, rel, (uint32) part_id);
 	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.leader_procno = sift_shm_my_procno(),
 		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
@@ -253,12 +272,12 @@ hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const
 }
 
 static pg_noinline uint32
-hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
+hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
 {
 	SiftL0Table *t = table_try();
 	BlockNumber dir;
-	bool		other;
-	SiftL0ShardShm *shm = hot_entry(t, rel, part_id, false, &dir, &other);
+	uint32		miss;
+	SiftL0ShardShm *shm = hot_entry(t, rel, part_id, key_lo, key_hi, false, &dir, &miss);
 	MemoryContext cx = CurrentMemoryContext;
 	uint32		holdoff = InterruptHoldoffCount;
 	SiftL0ShardCtx c;
@@ -266,7 +285,7 @@ hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, co
 
 	*applied = 0;
 	if (shm == NULL)
-		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
+		return miss;
 	sift_href_io_init(h, rel, (uint32) part_id);
 	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.committed = committed,.leader_procno = sift_shm_my_procno(),
 		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
@@ -327,19 +346,19 @@ hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, co
 }
 
 uint32
-sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
+sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
 {
 	SiftHrefIo	h;
 
-	return hot_refs(&h, rel, part_id, key_lo, refs, n, applied);
+	return hot_refs(&h, rel, part_id, key_lo, key_hi, refs, n, applied);
 }
 
 uint32
-sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
+sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
 {
 	SiftHrefIo	h;
 
-	return hot_batches(&h, rel, part_id, key_lo, recs, nrecs, applied, committed);
+	return hot_batches(&h, rel, part_id, key_lo, key_hi, recs, nrecs, applied, committed);
 }
 
 /* ---- the lock of the partition, and when it is too busy ---- */
@@ -956,7 +975,7 @@ sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href
 	SiftPartitionEntry e;
 	SiftL0Route route = SIFT_L0_COLD;
 
-	if (!sift_l0_lock_range(rel, part->part_id, part->key_lo, NULL, &e))
+	if (!sift_l0_lock_range(rel, part->part_id, part->key_lo, part->key_hi, &e))
 		return false;
 	for (int i = 0; i < SIFT_COMB_HOT_STREAK && route != SIFT_L0_HOT; i++)
 		route = sift_l0_settle(rel, e.part_id, e.key_lo, &e, href, true);

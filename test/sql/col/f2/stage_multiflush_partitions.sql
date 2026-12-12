@@ -122,4 +122,30 @@ SET enable_seqscan = off;
 SELECT array_agg(k ORDER BY k) = ARRAY[99,100]::bigint[] AS split_rows FROM routed;
 SELECT count(*) = 0 AS clean FROM sift.check('routed_idx', false, 100);
 DROP TABLE routed;
+
+CREATE PROCEDURE pg_temp.hot_split(href bool) LANGUAGE plpgsql AS $$
+BEGIN
+	CREATE TABLE routed (k bigint) WITH (autovacuum_enabled = false);
+	CREATE INDEX routed_idx ON routed USING sift_col (k) WITH (key_order = 'k');
+	COMMIT;
+	INSERT INTO routed VALUES (99), (100);
+	PERFORM sift._test_f2_split('routed_idx', 1, NULL, 100);
+	IF NOT sift._test_f2_l0_hot_promote('routed_idx', href) THEN
+		RAISE EXCEPTION 'failed to promote left partition';
+	END IF;
+	PERFORM pg_temp.routes();
+	COMMIT;
+	IF (SELECT walked_rows FROM sift._test_f2_l0_totals('routed_idx')) IS DISTINCT FROM 1
+		OR NOT EXISTS (SELECT FROM sift._test_f2_partitions('routed_idx') WHERE key_lo = 100 AND has_slab)
+		OR (SELECT moved FROM pg_temp.routes()) <> 1 THEN
+		RAISE EXCEPTION 'wrong partition after hot promotion (heap references %)', href;
+	END IF;
+	IF (SELECT array_agg(k ORDER BY k) FROM routed WHERE k >= 100) IS DISTINCT FROM ARRAY[100]::bigint[]
+		OR EXISTS (SELECT FROM sift.check('routed_idx', false, 100)) THEN
+		RAISE EXCEPTION 'wrong rows after hot promotion (heap references %)', href;
+	END IF;
+	DROP TABLE routed;
+END $$;
+CALL pg_temp.hot_split(true);
+CALL pg_temp.hot_split(false);
 DROP EXTENSION pg_sift_test, pg_sift;

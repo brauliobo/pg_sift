@@ -670,16 +670,15 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		return SIFT_L0_NO_ROOM;
 	for (;;)
 	{
+		SiftL0Append result;
 		uint32		applied,
 					hot;
 		bool		busy;
 
 		CHECK_FOR_INTERRUPTS();
-		hot = hot_ok ? sift_l0_hot_refs(rel, part_id, key_lo, refs, n, &applied) : SIFT_L0_NOT_HOT;
-		if (hot == SIFT_L0_GC_APPLIED)
-			return SIFT_L0_APPENDED;
-		if (hot == SIFT_L0_OTHER_KIND)
-			return SIFT_L0_NO_ROOM;
+		hot = hot_ok ? sift_l0_hot_refs(rel, part_id, key_lo, key_hi, refs, n, &applied) : SIFT_L0_NOT_HOT;
+		if (sift_l0_hot_result(hot, &result))
+			return result;
 		busy = sift_l0_lock_busy(rel, part_id);
 		if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
 			return SIFT_L0_MOVED;

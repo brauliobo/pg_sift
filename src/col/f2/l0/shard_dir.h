@@ -215,9 +215,28 @@ extern void sift_l0_flush_retire(SiftL0Flush *f);
 /* The most references one slot of the group commit holds: a statement with more goes to the lock of the partition (a directory is flushed to a part first) */
 #define SIFT_L0_HOT_MAX_REFS		(SIFT_L0_GC_MAX_BYTES / sizeof(SiftL0HeapRef))
 
-/* The results of a hot submit when the partition has no directory writers go to, or one of the other kind (SIFT_L0_GC_APPLIED, SIFT_L0_GC_STALE and SIFT_L0_GC_NO_PAGES are the others) */
 #define SIFT_L0_NOT_HOT				2U
 #define SIFT_L0_OTHER_KIND			3U
+#define SIFT_L0_HOT_MOVED			5U
+
+static inline bool
+sift_l0_hot_result(uint32 hot, SiftL0Append *result)
+{
+	switch (hot)
+	{
+		case SIFT_L0_GC_APPLIED:
+			*result = SIFT_L0_APPENDED;
+			return true;
+		case SIFT_L0_HOT_MOVED:
+			*result = SIFT_L0_MOVED;
+			return true;
+		case SIFT_L0_OTHER_KIND:
+			*result = SIFT_L0_NO_ROOM;
+			return true;
+		default:
+			return false;
+	}
+}
 
 /* Where a writer that holds the lock of the partition goes on: the cold chain, the directory (it leaves the lock and submits), or nowhere (the shared table is full) */
 typedef enum SiftL0Route
@@ -230,11 +249,11 @@ typedef enum SiftL0Route
 /*
  * Places the references, or the batch records, through the group commit of the partition's directory, with no lock of the partition: *applied of them are placed on return. SIFT_L0_GC_APPLIED when all
  * are (a writer whose apply found no pages fills its spare pages under no lock and submits again), SIFT_L0_GC_STALE when a flush changed the directory (the caller goes on past *applied), SIFT_L0_NOT_HOT when the partition has none, and SIFT_L0_OTHER_KIND when the directory
- * takes the other kind (references vs batch records).
+ * takes the other kind (references vs batch records). SIFT_L0_HOT_MOVED means the staged range changed before submission.
  */
 extern bool sift_l0_hot_active(Relation rel, uint64 part_id);
-extern uint32 sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied);
-extern uint32 sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed);
+extern uint32 sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, uint32 *applied);
+extern uint32 sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed);
 
 /* Whether the lock of the partition is held by another backend now (a probe that takes it and lets it go when it is free) */
 extern bool sift_l0_lock_busy(Relation rel, uint64 part_id);

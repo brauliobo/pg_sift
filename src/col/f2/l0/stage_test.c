@@ -147,13 +147,16 @@ sift_test_f2_l0_hot_holders(PG_FUNCTION_ARGS)
 	PG_RETURN_INT32((int32) n);
 }
 
-/* (relation, href): the only partition of a sift_col index or a sift_table is promoted to a directory of shards, as its contending writers would; false when it is not */
+/* (relation, href): the first partition of a sift_col index or a sift_table is promoted to a directory of shards, as its contending writers would; false when it is not */
 Datum
 sift_test_f2_l0_hot_promote(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock);
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-	bool		hot = mr.n == 1 && sift_l0_hot_test_promote(rel, &mr.entries[0], PG_GETARG_BOOL(1));
+	SiftPartitionEntry first;
+	bool		hot;
+
+	sift_manifest_find_key(rel, NULL, &first);
+	hot = sift_l0_hot_test_promote(rel, &first, PG_GETARG_BOOL(1));
 
 	relation_close(rel, RowExclusiveLock);
 	PG_RETURN_BOOL(hot);
