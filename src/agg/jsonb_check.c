@@ -670,13 +670,32 @@ cte_body_for(const RangeTblEntry *rte, const List *stk, const StripCheckedCx *cx
 	return NULL;
 }
 
+const RangeTblEntry *
+sift_agg_var_level_rte(const Var *v, List **stack)
+{
+	const Query *q;
+
+	if ((int) v->varlevelsup >= list_length(*stack))
+		return NULL;
+	q = list_nth_node(Query, *stack, v->varlevelsup);
+	if (v->varlevelsup > 0)
+	{
+		List	   *next = list_copy_tail(*stack, v->varlevelsup);
+
+		list_free(*stack);
+		*stack = next;
+	}
+	if (v->varno < 1 || v->varno > list_length(q->rtable))
+		return NULL;
+	return rt_fetch(v->varno, q->rtable);
+}
+
 static bool
-srf_arg_checked_for(const Expr *arg, const char *want_type, const Query *q, const StripCheckedCx *cx)
+srf_arg_checked_for(const Expr *arg, const char *want_type, const StripCheckedCx *cx)
 {
 	List	   *path = NIL;
 	const Var  *v;
 	List	   *stk = list_copy(cx->stack);
-	const Query *cur_q = q;
 	bool		checked = false;
 
 	if (arg == NULL || exprType((const Node *) arg) != JSONBOID)
@@ -692,19 +711,8 @@ srf_arg_checked_for(const Expr *arg, const char *want_type, const Query *q, cons
 		const TargetEntry *te;
 		List	   *subpath = NIL;
 
-		if ((int) v->varlevelsup >= list_length(stk))
+		if ((rte = sift_agg_var_level_rte(v, &stk)) == NULL)
 			break;
-		cur_q = list_nth_node(Query, stk, v->varlevelsup);
-		if (v->varlevelsup > 0)
-		{
-			List	   *next_stk = list_copy_tail(stk, v->varlevelsup);
-
-			list_free(stk);
-			stk = next_stk;
-		}
-		if (v->varno < 1 || v->varno > list_length(cur_q->rtable))
-			break;
-		rte = rt_fetch(v->varno, cur_q->rtable);
 		if (rte->rtekind == RTE_RELATION)
 		{
 			checked = v->varattno > 0 && sift_agg_jsonb_rte_path_checked(rte, v->varattno, path, want_type);
@@ -757,7 +765,7 @@ strip_checked_srfs_query(Query *q, StripCheckedCx *cx)
 				const char *want = sift_agg_jsonb_srf_want_type(fe->funcid);
 
 				if (want != NULL && list_length(fe->args) == 1 &&
-					srf_arg_checked_for(linitial(fe->args), want, q, cx))
+					srf_arg_checked_for(linitial(fe->args), want, cx))
 					rte->functions = NIL;
 			}
 		}

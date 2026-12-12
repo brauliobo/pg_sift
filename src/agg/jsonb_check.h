@@ -18,6 +18,8 @@ extern Node *sift_agg_strip_safe_json_casts(AggPlan *p, Node *node);
 
 /* Expected jsonb_typeof() result ("array" or "object") for a JSONB element SRF, or NULL for any other function. */
 extern const char *sift_agg_jsonb_srf_want_type(Oid funcid);
+/* The range table entry the Var reads, with *stack (the queries from the Var's outward) moved to its level; NULL when the stack or the range table has none */
+extern const RangeTblEntry *sift_agg_var_level_rte(const Var *v, List **stack);
 /* True when a validated, enforced, inherited-safe CHECK constraint on rel_rte proves column attno[.path...] is NULL or has jsonb_typeof() = want_type. */
 extern bool sift_agg_jsonb_rte_path_checked(const RangeTblEntry *rte, AttrNumber attno, const List *path, const char *want_type);
 /* True when a validated, enforced, inherited-safe CHECK constraint on fact guarantees expr is NULL or has jsonb_typeof() = want_type. */

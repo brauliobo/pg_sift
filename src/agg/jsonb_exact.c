@@ -172,25 +172,13 @@ sift_exact_expr_traces_to_rel(const Expr *e, const List *stack, Oid target_relid
 	*path = list_concat(head, *path);
 	for (int hop = 0; hop < 16 && v != NULL; hop++)
 	{
-		const Query *q;
 		const RangeTblEntry *rte;
 		const Query *sub = NULL;
 		const TargetEntry *te;
 		List	   *subpath = NIL;
 
-		if ((int) v->varlevelsup >= list_length(stk))
+		if ((rte = sift_agg_var_level_rte(v, &stk)) == NULL)
 			break;
-		q = list_nth_node(Query, stk, v->varlevelsup);
-		if (v->varlevelsup > 0)
-		{
-			List	   *next_stk = list_copy_tail(stk, v->varlevelsup);
-
-			list_free(stk);
-			stk = next_stk;
-		}
-		if (v->varno < 1 || v->varno > list_length(q->rtable))
-			break;
-		rte = rt_fetch(v->varno, q->rtable);
 		if (rte->rtekind == RTE_RELATION)
 		{
 			found = rte->relid == target_relid && v->varattno > 0;
