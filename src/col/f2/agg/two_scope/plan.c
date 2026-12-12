@@ -89,44 +89,6 @@ two_scope_intersect_day_spans(const DaySpan *a, int na, const DaySpan *b, int nb
 	return two_scope_merge_day_spans(out, n);
 }
 
-static bool
-list_compile_bin_mask(const SiftScopeListMeasure *lm, const SiftTwoBinPred *bp, uint8 *mask_out)
-{
-	uint8		acc = bp->is_or ? 0 : 63;
-
-	if (!lm->has_bins)
-		return false;
-	for (int k = 0; k < bp->nclauses; k++)
-	{
-		uint8		m = 0;
-
-		if (bp->op[k] == STWO_BOP_IS_NULL)
-			m = 32;
-		else if (bp->op[k] == STWO_BOP_NOT_NULL)
-			m = 31;
-		else
-		{
-			const int	ci = bp->val[k] == lm->bin_cut[0] ? 0 : bp->val[k] == lm->bin_cut[1] ? 1 : -1;
-
-			if (ci < 0)
-				return false;
-			switch (bp->op[k])
-			{
-				case STWO_BOP_LT:	m = ci == 0 ? 0x01 : 0x07; break;
-				case STWO_BOP_LE:	m = ci == 0 ? 0x03 : 0x0F; break;
-				case STWO_BOP_EQ:	m = ci == 0 ? 0x02 : 0x08; break;
-				case STWO_BOP_GE:	m = ci == 0 ? 0x1E : 0x18; break;
-				case STWO_BOP_GT:	m = ci == 0 ? 0x1C : 0x10; break;
-				case STWO_BOP_NE:	m = ci == 0 ? 0x1D : 0x17; break;
-				default:			return false;
-			}
-		}
-		acc = bp->is_or ? (acc | m) : (acc & m);
-	}
-	*mask_out = (uint8) (acc & 31);
-	return true;
-}
-
 static int
 find_scope_dim_for_leaf(const SiftF2ScopeCfg *cfg, int leaf)
 {
@@ -309,7 +271,7 @@ bind_aggs_plan(TwoScopePlan *tp)
 			case STWO_AGG_BIN_COUNT:
 				if ((oa->kind != SAGG_SUM && oa->kind != SAGG_COUNT && oa->kind != SAGG_COUNT_STAR) ||
 					am->map_only_bin || am->bin.ecol != tp->val_ecol ||
-					!list_compile_bin_mask(lm, &am->bin, &ap->bin_mask))
+					!lm->has_bins || !sift_f2_unnest_bin_mask(lm->bin_cut, &am->bin, 31, &ap->bin_mask))
 					return false;
 				ap->need_bins = true;
 				tp->need_bins = true;

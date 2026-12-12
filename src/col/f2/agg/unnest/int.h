@@ -26,6 +26,7 @@
 #include "agg/plan/rewrite.h"
 #include "agg/pipe.h"
 #include "agg/qual/bqual.h"
+#include "agg/unnest/cells.h"
 #include "agg/unnest/late.h"
 #include "agg/star/run.h"
 #include "agg/unnest/unnest.h"
@@ -266,6 +267,8 @@ extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star
 extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, SiftF2PullSpec *ps);
 /* whether q is an IS NOT NULL test of element column ecol (where.c) */
 extern bool sift_f2_unnest_nn_elem(const Node *q, int ecol);
+/* the mask of the six bins around cut that bp passes, ANDed with keep; false when a clause compares to a value off cut (where.c) */
+extern bool sift_f2_unnest_bin_mask(const double cut[2], const SiftTwoBinPred *bp, uint8 keep, uint8 *mask_out);
 
 /* the pull of the run ends, its granules read and pruned counted (run.c) */
 extern void sift_f2_unnest_pull_end(UnRun *u);

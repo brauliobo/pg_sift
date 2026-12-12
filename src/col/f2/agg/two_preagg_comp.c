@@ -667,52 +667,7 @@ two_preagg_comp_count(const TwoPartBind *pb, const TwoCompIndex *ix, const SiftP
 bool
 two_preagg_compile_bin_mask(const SiftPreaggCubeDesc *cd, const SiftTwoBinPred *bp, uint8 *mask_out)
 {
-	uint8		acc = bp->is_or ? 0 : 63;
-
-	for (int k = 0; k < bp->nclauses; k++)
-	{
-		uint8		m = 0;
-
-		if (bp->op[k] == STWO_BOP_IS_NULL)
-			m = 32;
-		else if (bp->op[k] == STWO_BOP_NOT_NULL)
-			m = 31;
-		else
-		{
-			const int	ci = bp->val[k] == cd->bin_cut[0] ? 0 : bp->val[k] == cd->bin_cut[1] ? 1 : -1;
-
-			if (ci < 0)
-				return false;
-			switch (bp->op[k])
-			{
-				case STWO_BOP_LT:
-					m = ci == 0 ? 0x01 : 0x07;
-					break;
-				case STWO_BOP_LE:
-					m = ci == 0 ? 0x03 : 0x0F;
-					break;
-				case STWO_BOP_EQ:
-					m = ci == 0 ? 0x02 : 0x08;
-					break;
-				case STWO_BOP_GE:
-					m = ci == 0 ? 0x1E : 0x18;
-					break;
-				case STWO_BOP_GT:
-					m = ci == 0 ? 0x1C : 0x10;
-					break;
-				case STWO_BOP_NE:
-					m = ci == 0 ? 0x1D : 0x17;
-					break;
-				default:
-					return false;
-			}
-		}
-		acc = bp->is_or ? (acc | m) : (acc & m);
-	}
-	if (bp->want_nonnull)
-		acc &= 31;
-	*mask_out = acc;
-	return true;
+	return sift_f2_unnest_bin_mask(cd->bin_cut, bp, bp->want_nonnull ? 31 : 63, mask_out);
 }
 
 typedef struct TwoGranKey
