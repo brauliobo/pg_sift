@@ -308,7 +308,6 @@ src/col/f2/maint.c	9
 src/col/f2/marks.c	8
 src/col/f2/meta.c	24
 src/col/f2/part/dyn_part.c	12
-src/col/f2/part/format.c	26
 src/col/f2/part/pin_scan.c	11
 src/col/f2/part/read.c	11
 src/col/f2/part/wide.c	16

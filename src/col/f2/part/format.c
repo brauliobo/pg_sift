@@ -513,32 +513,6 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	cx = CurrentMemoryContext;
 	PG_TRY();
 	{
-		if (!wide_mode)
-		{
-			sift_part_alloc(rel, in, npages, chunk, ext, &next, &taken, &pre_extended);
-			ninline = Min(ninline, (uint32) next);
-			if ((int) ninline < next)
-				extlist = sift_extlist_write(rel, in->part_gen, in->part_id, ext + ninline, next - ninline);
-			hdr_blk = sift_fsm_alloc_meta_page(rel);
-		}
-	}
-	PG_CATCH();
-	{
-		ErrorData  *e;
-
-		MemoryContextSwitchTo(cx);
-		e = CopyErrorData();
-		FlushErrorState();
-		HOLD_INTERRUPTS();
-		part_abandon_quiet(rel, in, ext != NULL ? ext + taken : NULL, next - taken, extlist, next - (int) ninline, hdr_blk);
-		if (taken > 0)
-			sift_fsm_note_orphans(&rel->rd_locator);
-		RESUME_INTERRUPTS();
-		sift_error_rethrow(e);
-	}
-	PG_END_TRY();
-	PG_TRY();
-	{
 		if (wide_mode)
 		{
 			admitted = sift_wide_write(rel, in, secs, dir, &nsec, &inline_bytes, stream_bytes, chunk,
@@ -547,8 +521,16 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 			if (admitted)
 				hdr_blk = sift_fsm_alloc_meta_page(rel);
 		}
-		else if (npages > 0)
-			write_stream(rel, in, secs, dir, nsec, stream_bytes, ext, next, pre_extended);
+		else
+		{
+			sift_part_alloc(rel, in, npages, chunk, ext, &next, &taken, &pre_extended);
+			ninline = Min(ninline, (uint32) next);
+			if ((int) ninline < next)
+				extlist = sift_extlist_write(rel, in->part_gen, in->part_id, ext + ninline, next - ninline);
+			hdr_blk = sift_fsm_alloc_meta_page(rel);
+			if (npages > 0)
+				write_stream(rel, in, secs, dir, nsec, stream_bytes, ext, next, pre_extended);
+		}
 		if (admitted)
 		{
 			SiftPartIn actual = *in;
