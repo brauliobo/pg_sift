@@ -261,30 +261,6 @@ sift_star_row_hash(const SiftStarDim *d, uint32 i)
 	return h;
 }
 
-static bool
-rows_equal(const SiftStarDim *d, uint32 a, uint32 b)
-{
-	for (int k = 0; k < d->shape.nkeys; k++)
-	{
-		const bool	na = d->null[k][a],
-					nb = d->null[k][b];
-
-		if (na || nb)
-		{
-			if (na != nb)
-				return false;
-			continue;
-		}
-		if (d->shape.kcls[k] == SSC_STR)
-		{
-			if (d->len[k][a] != d->len[k][b] || memcmp(d->arena + d->col[k][a], d->arena + d->col[k][b], d->len[k][a]) != 0)
-				return false;
-		}
-		else if (d->col[k][a] != d->col[k][b])
-			return false;
-	}
-	return true;
-}
 
 typedef struct Period
 {
@@ -373,7 +349,7 @@ keep_new_key(SiftStarDim *d, uint64 arena_used)
 
 	key_index_room(d);
 	for (slot = (uint32) sift_star_row_hash(d, i) & (d->ht_cap - 1); d->head[slot] != 0; slot = (slot + 1) & (d->ht_cap - 1))
-		if (rows_equal(d, d->head[slot] - 1, i))
+		if (sift_star_rows_equal(d, d->head[slot] - 1, i))
 		{
 			d->nrows--;
 			d->arena_used = arena_used;
@@ -437,7 +413,7 @@ sift_star_dim_finish(SiftStarDim *d)
 			continue;
 		inserted++;
 		for (slot = (uint32) sift_star_row_hash(d, i) & (d->ht_cap - 1); d->head[slot] != 0; slot = (slot + 1) & (d->ht_cap - 1))
-			if (rows_equal(d, d->head[slot] - 1, i))
+			if (sift_star_rows_equal(d, d->head[slot] - 1, i))
 				break;
 		if (d->head[slot] == 0)
 		{

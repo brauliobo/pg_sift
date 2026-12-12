@@ -273,32 +273,6 @@ sift_agg_map_ldim_distinct_ok(const SiftAggMapPreagg *m)
 	return true;
 }
 
-static bool
-kdim_rows_key_eq(const SiftStarDim *d, uint32 a, uint32 b)
-{
-	for (int k = 0; k < d->shape.nkeys; k++)
-	{
-		const bool	na = d->null[k][a],
-					nb = d->null[k][b];
-
-		if (na || nb)
-		{
-			if (na != nb)
-				return false;
-			continue;
-		}
-		if (d->shape.kcls[k] == SSC_STR)
-		{
-			if (d->len[k][a] != d->len[k][b] ||
-				memcmp(d->arena + d->col[k][a], d->arena + d->col[k][b], d->len[k][a]) != 0)
-				return false;
-		}
-		else if (d->col[k][a] != d->col[k][b])
-			return false;
-	}
-	return true;
-}
-
 bool
 sift_agg_kmap_dim_keys_unique(const SiftStarDim *dim)
 {
@@ -317,7 +291,7 @@ sift_agg_kmap_dim_keys_unique(const SiftStarDim *dim)
 			if (sift_star_row_null_key(dim, a))
 				continue;
 			for (uint32 rb = dim->next[a]; rb != 0; rb = dim->next[rb - 1])
-				if (!sift_star_row_null_key(dim, rb - 1) && kdim_rows_key_eq(dim, a, rb - 1))
+				if (!sift_star_row_null_key(dim, rb - 1) && sift_star_rows_equal(dim, a, rb - 1))
 					return false;
 		}
 	}

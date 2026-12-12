@@ -104,7 +104,7 @@ src/agg/scope/unread.c	23
 src/agg/scope/window.c	72
 src/agg/sip.c	18
 src/agg/spec_pack.c	10
-src/agg/star/exec.c	21
+src/agg/star/exec.c	8
 src/agg/star/leaves.c	16
 src/agg/star/radix.c	84
 src/agg/topn/tourn.c	9
@@ -215,7 +215,7 @@ src/col/f2/agg/datum.c	11
 src/col/f2/agg/map_preagg.c	41
 src/col/f2/agg/map_preagg_bind.c	8
 src/col/f2/agg/map_preagg_dim.c	25
-src/col/f2/agg/map_preagg_kmap.c	65
+src/col/f2/agg/map_preagg_kmap.c	51
 src/col/f2/agg/preagg.c	10
 src/col/f2/agg/preagg_dist.c	11
 src/col/f2/agg/preagg_elem.c	51

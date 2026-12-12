@@ -218,6 +218,32 @@ sift_star_row_null_key(const SiftStarDim *d, uint32 i)
 	return false;
 }
 
+/* rows a and b (0-based) of a table have the same key: NULL matches NULL here */
+static inline bool
+sift_star_rows_equal(const SiftStarDim *d, uint32 a, uint32 b)
+{
+	for (int k = 0; k < d->shape.nkeys; k++)
+	{
+		const bool	na = d->null[k][a],
+					nb = d->null[k][b];
+
+		if (na || nb)
+		{
+			if (na != nb)
+				return false;
+			continue;
+		}
+		if (d->shape.kcls[k] == SSC_STR)
+		{
+			if (d->len[k][a] != d->len[k][b] || memcmp(d->arena + d->col[k][a], d->arena + d->col[k][b], d->len[k][a]) != 0)
+				return false;
+		}
+		else if (d->col[k][a] != d->col[k][b])
+			return false;
+	}
+	return true;
+}
+
 extern void sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape);
 /* Minimum bytes a 1-row hash table of shape takes in sift_star_dim_add. */
 extern uint64 sift_star_min_hash_bytes(const SiftStarShape *sh);
