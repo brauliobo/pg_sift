@@ -28,36 +28,32 @@ RESET enable_seqscan;
 RESET sift.test_col_dict_shared;
 RESET sift.test_create_format1;
 
--- Leave ~256 KiB of the manifest pool so manifest snapshots must evict via clock/LRU.
-CREATE TEMP TABLE ev_base AS
-SELECT sift._test_shm_manifest_stat('snaps_live') AS snaps,
-       sift._test_shm_manifest_stat('snap_bytes') AS bytes,
-       sift._test_shm_manifest_stat('evictions') AS evictions,
-       sift._test_shm_pool_used(0) AS pool;
+-- A fresh database still shares the manifest pool and its eviction count with other databases.
+SELECT limit_bytes AS pool_limit FROM sift.shared_memory_pools() WHERE pool = 'manifest' \gset
+SELECT sift._test_shm_release(0, :pool_limit) WHERE sift._test_shm_reserve(0, :pool_limit) \gset
 
+-- Leave 256 KiB for snapshots.
+SELECT sift._test_shm_manifest_stat('evictions') AS evictions \gset
 SELECT pg_temp.squeeze(256 * 1024) AS squeezed \gset
 
 -- Publish 24 snapshots of 800 partitions (~32 KiB each = ~768 KiB > 256 KiB headroom).
 SELECT count(*) FILTER (WHERE sift._test_shm_manifest_publish(rel::oid, 1, 800, true)) AS published
 FROM generate_series(960000, 960023) AS rel;
 
-SELECT sift._test_shm_manifest_stat('evictions') - evictions > 0 AS evicted,
-       sift._test_shm_manifest_stat('snap_bytes') - bytes <= 256 * 1024 AS bounded_bytes,
-       sift._test_shm_manifest_stat('snaps_live') - snaps > 0 AS kept_working_set,
-       sift._test_shm_manifest_stat('snaps_live') - snaps < 24 AS evicted_cold_snaps
-FROM ev_base;
+SELECT sift._test_shm_manifest_stat('evictions') > :evictions AS evicted,
+       sift._test_shm_manifest_stat('snap_bytes') <= 256 * 1024 AS bounded_bytes,
+       sift._test_shm_manifest_stat('snaps_live') > 0 AS kept_working_set,
+       sift._test_shm_manifest_stat('snaps_live') < 24 AS evicted_cold_snaps;
 
 SELECT sift._test_shm_release(0, :squeezed);
 -- Invalidate all 24 slots and confirm zero leaked snapshot bytes.
 SELECT count(sift._test_shm_manifest_invalidate(rel::oid, false)) AS invalidated
 FROM generate_series(960000, 960023) AS rel;
 
-SELECT sift._test_shm_manifest_stat('snaps_live') - snaps AS snaps_left,
-       sift._test_shm_manifest_stat('snap_bytes') - bytes AS bytes_left,
-       sift._test_shm_pool_used(0) - pool AS pool_left
-FROM ev_base;
+SELECT sift._test_shm_manifest_stat('snaps_live') AS snaps_left,
+       sift._test_shm_manifest_stat('snap_bytes') AS bytes_left,
+       sift._test_shm_pool_used(0) AS pool_left;
 
-DROP TABLE ev_base;
 \pset format unaligned
 CREATE EXTENSION dblink;
 SET sift.test_create_format1 = off;
@@ -102,7 +98,8 @@ SELECT sift._test_shm_manifest_stat('snap_bytes') AS retry_bytes,
        sift._test_shm_manifest_stat('evictions') AS retry_evictions \gset
 SELECT pg_temp.squeeze(1024) AS squeezed \gset
 SELECT sift._test_shm_reserve(0, :retry_bytes) AS retried;
-SELECT sift._test_shm_manifest_stat('evictions') - :retry_evictions = 72 AS counted_each_snapshot;
+SELECT sift._test_shm_manifest_stat('evictions') - :retry_evictions = 72 AS counted_each_snapshot,
+       sift._test_shm_manifest_stat('snaps_live') = 0 AS evicted_all_snapshots;
 SELECT sift._test_shm_release(0, :retry_bytes);
 SELECT count(sift._test_shm_manifest_invalidate(rel::oid, false)) AS invalidated
 FROM generate_series(960100, 960171) AS rel;
