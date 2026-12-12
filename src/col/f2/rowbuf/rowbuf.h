@@ -288,6 +288,8 @@ sift_rowbuf_drops_move_last(const SiftRowBuf *rb)
 extern SiftCell sift_rowbuf_cell(const SiftRowBuf *rb, int c, int r);
 
 extern void sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec);
+/* perm (rb->n entries) the rows in the order of a part: perm[i] is the row that comes i-th */
+extern void sift_rowbuf_sort_perm(const SiftRowBuf *rb, const SiftPartSpec *spec, int *perm);
 
 /* The order of the (non-null) values of column c of rows r1 and r2: -1, 0 or 1 */
 extern int	sift_rowbuf_cmp_val(const SiftRowBuf *rb, int c, int r1, int r2);

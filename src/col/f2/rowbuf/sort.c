@@ -112,28 +112,27 @@ first_key_image(const SortCtx *ctx, int r)
 	return (ctx->flags[0] & SIFT_KEY_DESC) ? ~rb->i[c][r] : rb->i[c][r];
 }
 
-/* The rows in the order of a part as the permutation that gets them there */
-static int *
-sort_permutation(const SiftRowBuf *rb, const SortCtx *ctx)
+void
+sift_rowbuf_sort_perm(const SiftRowBuf *rb, const SiftPartSpec *spec, int *perm)
 {
-	int		   *perm = palloc(Max(rb->n, 1) * sizeof(int));
+	SortCtx		ctx = {rb, spec->sort_cols, spec->sort_flags, spec->nsort};
 
-	if (ctx->ncols > 0 && rb->kinds[ctx->cols[0]] == SIFT_CELL_INT)
+	if (ctx.ncols > 0 && rb->kinds[ctx.cols[0]] == SIFT_CELL_INT)
 	{
-		KeyedRow   *keyed = palloc(Max(rb->n, 1) * sizeof(KeyedRow));
+		/* check-memory: allow bounded by working SiftRowBuf cap */
+		KeyedRow   *keyed = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(rb->n, 1) * sizeof(KeyedRow));
 
 		for (int r = 0; r < rb->n; r++)
-			keyed[r] = (KeyedRow) {first_key_image(ctx, r), r};
-		sort_keyed(keyed, rb->n, (SortCtx *) ctx);
+			keyed[r] = (KeyedRow) {first_key_image(&ctx, r), r};
+		sort_keyed(keyed, rb->n, &ctx);
 		for (int r = 0; r < rb->n; r++)
 			perm[r] = keyed[r].row;
 		pfree(keyed);
-		return perm;
+		return;
 	}
 	for (int r = 0; r < rb->n; r++)
 		perm[r] = r;
-	qsort_arg(perm, rb->n, sizeof(int), row_cmp, (void *) ctx);
-	return perm;
+	qsort_arg(perm, rb->n, sizeof(int), row_cmp, &ctx);
 }
 
 void
@@ -144,7 +143,8 @@ sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec)
 
 	if (rows_ordered(rb, &ctx))
 		return;
-	perm = sort_permutation(rb, &ctx);
+	perm = palloc(Max(rb->n, 1) * sizeof(int));
+	sift_rowbuf_sort_perm(rb, spec, perm);
 	sift_rowbuf_permute(rb, perm);
 	pfree(perm);
 }

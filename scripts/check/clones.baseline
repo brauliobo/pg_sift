@@ -247,7 +247,7 @@ src/col/f2/build/p1_codecs.c	8
 src/col/f2/build/p1_summary.c	8
 src/col/f2/build/stage_cursor.c	76
 src/col/f2/build/stage_merge.c	18
-src/col/f2/build/stage_slice.c	50
+src/col/f2/build/stage_slice.c	32
 src/col/f2/build/stream_aux.c	34
 src/col/f2/build/stream_write.c	29
 src/col/f2/col_delta/srv.c	10
@@ -336,7 +336,6 @@ src/col/f2/prune.c	8
 src/col/f2/pull_prune.c	11
 src/col/f2/rel.c	16
 src/col/f2/rowbuf/rowbuf.h	8
-src/col/f2/rowbuf/sort.c	18
 src/col/f2/scan/scan.c	29
 src/col/f2/scan/sparse_part.c	8
 src/col/f2/scan/stride.c	8

@@ -547,7 +547,7 @@ sift_f2_stage_flush_work(SiftF2Stage *st, SiftRowBuf *rb, const SiftPendDelRec *
 		st->perm = st->perm ? repalloc_huge(st->perm, (Size) st->perm_cap * sizeof(int)) : MemoryContextAllocHuge(st->cx, (Size) st->perm_cap * sizeof(int));
 		MemoryContextSwitchTo(old_p);
 	}
-	sift_stage_sort_perm(rb, &st->f->spec, st->perm);
+	sift_rowbuf_sort_perm(rb, &st->f->spec, st->perm);
 	if (nended > 0)
 		dh = sift_stage_del_hash_build(ended, nended);
 

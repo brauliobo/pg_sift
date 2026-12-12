@@ -136,7 +136,6 @@ typedef struct StageDelHash
 } StageDelHash;
 
 extern bool *sift_stage_group_parents(MemoryContext cx, const SiftPartSpec *spec);
-extern void sift_stage_sort_perm(const SiftRowBuf *rb, const SiftPartSpec *spec, int *perm);
 extern int	sift_stage_find_split_perm(const SiftRowBuf *rb, const int *perm, int lo, int hi, const uint8 *bound);
 extern StageDelHash sift_stage_del_hash_build(const SiftPendDelRec *ended, int nended);
 extern const SiftPendDelRec *sift_stage_del_hash_find(const StageDelHash *dh, uint64 tid);

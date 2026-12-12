@@ -70,7 +70,7 @@ TESTS += col/f2/build/stage_claims
 AUTOSTUB += col/f2/build/stage_claims
 XFLAGS_col/f2/build/stage_claims = $(XFLAGS_BASE)
 LIB_col/f2/build/stage_claims = col/f2/build/stage.c col/f2/build/stage_merge.c col/f2/build/stage_slice.c col/f2/build/stage_cursor.c \
-                                col/f2/build/loser.c col/f2/rowbuf/rowbuf.c col/f2/key/enc.c col/compress.c core/range.c col/f2/batch.c col/f2/build/stream_write.c
+                                col/f2/build/loser.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/sort.c col/f2/key/enc.c col/compress.c core/range.c col/f2/batch.c col/f2/build/stream_write.c
 
 TESTS += col/f2/preagg/delta_fact
 AUTOSTUB += col/f2/preagg/delta_fact
