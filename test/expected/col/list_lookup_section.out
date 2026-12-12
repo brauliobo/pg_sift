@@ -25,7 +25,7 @@ SET sift.test_create_format1 = off;
 CREATE INDEX CONCURRENTLY t_missing ON t_facts USING sift_col (id, entity_id, event_date, doc)
   WITH (paths = :'paths', list_lookup = :'lookup');
 ERROR:  list_lookup: t_entities has no Format 2 key journal
-HINT:  Create a non-partial sift_col index with track_changes on an integer primary key.
+HINT:  Create a non-partial sift_col index on a table with an integer primary key.
 SELECT NOT indisvalid AND NOT indisready AND pg_relation_size(indexrelid) = 0 AS empty_invalid
 FROM pg_index WHERE indexrelid = 't_missing'::regclass;
 empty_invalid

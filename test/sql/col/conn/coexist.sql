@@ -15,7 +15,7 @@ CREATE INDEX parents_f2 ON parents USING sift_col (id, label) WITH (track_change
 CREATE VIEW conns AS SELECT child, ordinal, parent, declaration, automatic, stamp FROM sift.col_connections WHERE child::text LIKE 'facts\_%' ORDER BY child::text, ordinal;
 CREATE VIEW majors AS SELECT relname, (SELECT major FROM sift.index_format(oid)) FROM pg_class WHERE relam = (SELECT oid FROM pg_am WHERE amname = 'sift_col') AND (relname LIKE 'parents_f%' OR relname LIKE 'facts_%') ORDER BY relname;
 
--- a Format 2 child, by its foreign key and by name: the Format 2 parent, which gets the key from the connection
+-- a Format 2 child, by its foreign key and by name: the Format 2 parent keeps automatic tracking
 CREATE INDEX facts_auto ON facts USING sift_col (id, parent_id, v) WITH (connect = 'auto');
 CREATE INDEX facts_named ON facts USING sift_col (id, parent_id, v) WITH (connect = 'off');
 ALTER INDEX facts_named SET (connect = 'parent_id -> parents(id)');
