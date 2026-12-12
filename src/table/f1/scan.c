@@ -400,6 +400,21 @@ scan_in_range(SiftTblScan *s, ItemPointer tid)
 	return !s->range || (ItemPointerCompare(tid, &s->mintid) >= 0 && ItemPointerCompare(tid, &s->maxtid) <= 0);
 }
 
+/* The next row of the column groups in the range of the scan, in the direction of step: false once they have no more */
+static bool
+groups_step(SiftTblScan *s, SiftTblRowVer *rv, bool (*step) (SiftTblGroupScan *g, SiftTblRowVer *rv))
+{
+	ItemPointerData tid;
+
+	while (step(s->g, rv))
+	{
+		sift_key_to_tid(rv->key, &tid);
+		if (scan_in_range(s, &tid))
+			return true;
+	}
+	return false;
+}
+
 /* The next stored row version, visible or not: a write buffer record or a row of a column group (rv->xmin unset). rv->tuple is not set. */
 bool
 scan_next_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv)
@@ -410,13 +425,8 @@ scan_next_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv)
 
 		if (s->in_groups)
 		{
-			if (sift_tbl_gscan_next(s->g, rv))
-			{
-				sift_key_to_tid(rv->key, &tid);
-				if (scan_in_range(s, &tid))
-					return true;
-				continue;
-			}
+			if (groups_step(s, rv, sift_tbl_gscan_next))
+				return true;
 			s->in_groups = false;
 		}
 		else if (s->ri < s->nrows)
@@ -445,13 +455,8 @@ scan_prev_version(Relation rel, SiftTblScan *s, SiftTblRowVer *rv)
 
 		if (s->in_groups)
 		{
-			if (sift_tbl_gscan_prev(s->g, rv))
-			{
-				sift_key_to_tid(rv->key, &tid);
-				if (scan_in_range(s, &tid))
-					return true;
-				continue;
-			}
+			if (groups_step(s, rv, sift_tbl_gscan_prev))
+				return true;
 			s->in_groups = s->groups_done = false;
 			s->cur = NULL;
 			s->ri = 0;
