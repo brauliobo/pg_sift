@@ -248,14 +248,31 @@ sift_manifest_batch_begin(Relation rel, const SiftPartitionEntry *before, uint64
 	return b;
 }
 
+static BlockNumber
+batch_alloc(SiftManifestBatch *b)
+{
+	BlkVec		created = {.v = &b->pending,.max = 1};
+	BlockNumber blk = sift_mf_new_page_blk(b->rel, &created);
+
+	sift_spool_write(b->created, &blk, sizeof(blk));
+	b->pending = InvalidBlockNumber;
+	return blk;
+}
+
 static void
-batch_page(SiftManifestBatch *b, BlockNumber next)
+batch_flush(SiftManifestBatch *b, bool last)
 {
 	PGAlignedBlock img;
-	PartListArg a = {b->after.part_id, b->after.manifest_gen, b->page, b->current == b->after.manifest_blk ? &b->anchor : NULL};
+	BlockNumber next;
+	bool		first = b->current == InvalidBlockNumber;
+	PartListArg a = {b->after.part_id, b->after.manifest_gen, b->page, first ? &b->anchor : NULL};
 
+	if (first)
+		b->after.manifest_blk = b->current = batch_alloc(b);
+	next = last ? InvalidBlockNumber : batch_alloc(b);
 	partlist_fill(img.data, 0, b->n, next, &a);
 	sift_mf_write_image(b->rel, b->current, img.data);
+	b->current = next;
 	b->n = 0;
 }
 
@@ -263,21 +280,8 @@ void
 sift_manifest_batch_put(SiftManifestBatch *b, const SiftPartDesc *part)
 {
 	sift_mf_check_added(b->rel, &b->before, part);
-	if (b->current == InvalidBlockNumber || b->n == SIFT_PARTLIST_CAP)
-	{
-		BlkVec		created = {.v = &b->pending,.max = 1};
-
-		sift_mf_new_page_blk(b->rel, &created);
-		BlockNumber blk = b->pending;
-
-		sift_spool_write(b->created, &blk, sizeof(blk));
-		b->pending = InvalidBlockNumber;
-		if (b->current == InvalidBlockNumber)
-			b->after.manifest_blk = blk;
-		else
-			batch_page(b, blk);
-		b->current = blk;
-	}
+	if (b->n == SIFT_PARTLIST_CAP)
+		batch_flush(b, false);
 	SIFT_INVARIANT(b->n < lengthof(b->page), "sift: replacement list page exceeds its capacity");
 	b->page[b->n++] = *part;
 	sift_mf_fold_add(&b->after, part, 1);
@@ -415,7 +419,7 @@ sift_manifest_batch_publish(SiftManifestBatch *b, volatile bool *committed)
 
 	b->committed = committed;
 	if (b->n)
-		batch_page(b, InvalidBlockNumber);
+		batch_flush(b, true);
 	else if (b->before.flags & SIFT_PARTENTRY_HAS_COL_DELTA)
 		return false;
 	sift_mf_refresh_hot_active(&b->after);

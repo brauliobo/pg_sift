@@ -71,6 +71,7 @@ TESTING_REGRESS += table/f2/ttl_drop_acid
 TESTING_REGRESS += table/f2/ttl_drop_not_null_constraint
 TESTING_REGRESS += table/f2/unified_parity
 TESTING_REGRESS += table/f2/vacuum_full_settled
+TESTING_REGRESS += table/f2/vacuum_resident
 TESTING_REGRESS += table/f2/vacuum_settle_dv
 TESTING_REGRESS += table/f2/vblock_bounds
 TESTING_REGRESS += table/f2/vm_coldelta_gcache_scale

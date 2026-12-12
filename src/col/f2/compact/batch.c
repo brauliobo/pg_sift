@@ -14,7 +14,7 @@ sift_compact_batch_begin(SiftCompactBatch *b, uint64 version)
 	sift_host_pin_heap();
 	sift_fsm_meta_pool_drain(b->rel);
 	b->list = sift_manifest_batch_begin(b->rel, b->entry, version, sift_f2_spec_key_sig(b->spec));
-	b->outputs = sift_spool_budget(BLCKSZ / 2);
+	b->outputs = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 16);
 }
 
 static void

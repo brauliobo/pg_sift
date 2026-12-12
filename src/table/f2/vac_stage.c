@@ -51,11 +51,11 @@ stage_window(SiftCompactBatch *b, SiftSpool *group, uint64 bytes, int n, uint64 
 }
 
 static void
-stage_chunks(SiftCompactBatch *b, SiftSpool *ordered, uint64 *left)
+stage_chunks(SiftCompactBatch *b, SiftSpool *ordered, SiftSpoolPool *pool, uint64 *left)
 {
 	const uint64 budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 	const uint64 output_budget = sift_f2_vac_output_budget();
-	SiftSpool  *group = sift_spool_budget(BLCKSZ / 2);
+	SiftSpool  *group = sift_spool_pool(pool);
 	uint64		bytes = 0, mem = 0;
 	int			n = 0;
 
@@ -69,7 +69,7 @@ stage_chunks(SiftCompactBatch *b, SiftSpool *ordered, uint64 *left)
 			(bytes + item.part.nbytes > output_budget || mem + sift_vac_part_mem(&item.part) > budget))
 		{
 			stage_window(b, group, bytes, n, left);
-			group = sift_spool_budget(BLCKSZ / 2);
+			group = sift_spool_pool(pool);
 			n = 0;
 			bytes = mem = 0;
 		}
@@ -167,10 +167,11 @@ bool
 sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest,
 			   FullTransactionId raw_oldest, FullTransactionId target, uint64 *left, bool *plan, bool *deferred)
 {
-	SiftVacRuns runs = {0};
+	SiftSpoolPool pool = {.budget = Min(112 * 1024, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 8)};
+	SiftVacRuns runs = {.pool = &pool};
 	SiftPartitionEntry entry;
 	SiftCompactBatch *b;
-	SiftSpool  *keep;
+	SiftSpool  *keep, *ordered;
 	uint64		version;
 	int			dead_pct = store->opts.dead_rewrite_pct > 0 ? store->opts.dead_rewrite_pct : sift_dead_rewrite_pct;
 	uint64		remaining = *left;
@@ -180,7 +181,7 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 		return true;
 	if ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) || sift_f2s_bridge_needed(rel))
 		return false;
-	keep = sift_spool_budget(BLCKSZ / 2);
+	keep = sift_spool_pool(&pool);
 	bool		compatible = vac_classify_parts(rel, &entry, target, dead_pct, &runs, keep);
 
 	if (!compatible || !runs.runs)
@@ -191,7 +192,6 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 				sift_spool_close(runs.file[j]);
 		return compatible && !runs.maintenance;
 	}
-	SiftSpool  *ordered = sift_vac_runs_finish(&runs);
 
 	b = palloc_object(SiftCompactBatch);
 	*b = (SiftCompactBatch) {.rel = rel,.entry = &entry,.spec = &store->spec,.cut = sift_f2_store_cut(store),.horizon = oldest};
@@ -200,7 +200,8 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 	{
 		keep_parts(b, keep, raw_oldest);
 		sift_spool_close(keep);
-		stage_chunks(b, ordered, &remaining);
+		ordered = sift_vac_runs_finish(&runs);
+		stage_chunks(b, ordered, &pool, &remaining);
 		sift_spool_close(ordered);
 		elog(DEBUG1, "sift vacuum rewrites: allowance=%llu written=%llu", (unsigned long long) *left, (unsigned long long) (*left - remaining));
 		if (sift_compact_batch_publish(b))
@@ -208,8 +209,6 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 			*left = remaining;
 			*plan = b->plan_rewrites;
 		}
-		else
-			*deferred = true;
 	}
 	PG_FINALLY();
 	{
@@ -219,5 +218,12 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 		RESUME_INTERRUPTS();
 	}
 	PG_END_TRY();
+	if (!b->committed)
+	{
+		if (b->changed && sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &entry) &&
+			(entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA))
+			return false;
+		*deferred = true;
+	}
 	return true;
 }

@@ -23,6 +23,7 @@ typedef struct SiftVacKey
 
 typedef struct SiftVacRuns
 {
+	SiftSpoolPool *pool;
 	SiftSpool  *file[2];
 	SiftVacKey last;
 	uint32		runs;

@@ -58,7 +58,7 @@ vac_append(SiftVacRuns *runs, const SiftPartDesc *part, uint64 xid, uint64 gen)
 		runs->runs++;
 	i = (runs->runs - 1) % 2;
 	if (runs->file[i] == NULL)
-		runs->file[i] = sift_spool_budget(BLCKSZ / 2);
+		runs->file[i] = sift_spool_pool(runs->pool);
 	StaticAssertStmt(sizeof(SiftVacItem) == sizeof(*part) + 2 * sizeof(uint64), "vacuum record layout");
 	sift_spool_write(runs->file[i], part, sizeof(*part));
 	sift_spool_write(runs->file[i], &xid, sizeof(xid));
@@ -108,7 +108,7 @@ vac_run_next(const SiftVacRuns *runs, RunHead *h)
 static SiftVacRuns
 vac_merge_runs(SiftVacRuns *runs)
 {
-	SiftVacRuns out = {.by_key = runs->by_key};
+	SiftVacRuns out = {.pool = runs->pool,.by_key = runs->by_key};
 	RunHead		h[2] = {0};
 
 	for (int i = 0; i < 2; i++)
@@ -266,8 +266,8 @@ sift_vac_runs_finish(SiftVacRuns *runs)
 {
 	bool		mixed = runs->hosts && runs->strays;
 	SiftSpool  *ordered = vac_finish_sort(runs);
-	SiftVacRuns strays = {.by_key = true};
-	StrayTree	tree = {0};
+	SiftVacRuns strays = {.pool = runs->pool,.by_key = true};
+	StrayTree	tree = {.grouped.pool = runs->pool};
 	uint64		n;
 
 	if (!mixed)
@@ -282,7 +282,7 @@ sift_vac_runs_finish(SiftVacRuns *runs)
 	}
 	tree.parts = vac_finish_sort(&strays);
 	n = sift_spool_len(tree.parts) / sizeof(SiftVacItem);
-	if (2 * n - 1 <= BLCKSZ / sizeof(StrayRange))
+	if (2 * n - 1 <= 16 * 1024 / sizeof(StrayRange))
 		tree.nodes = palloc_array(StrayRange, (Size) 2 * n - 1);
 	else
 		tree.file = BufFileCreateTemp(false);
