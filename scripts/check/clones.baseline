@@ -249,7 +249,7 @@ src/col/f2/cube/dayblock_emit.c	46
 src/col/f2/cube/dim.c	16
 src/col/f2/cube/dirty.c	10
 src/col/f2/cube/dirty_sub.c	19
-src/col/f2/cube/emit.c	56
+src/col/f2/cube/emit.c	23
 src/col/f2/cube/emit_stream.c	47
 src/col/f2/cube/ent_month.c	10
 src/col/f2/cube/ent_month_read.c	18

@@ -433,12 +433,23 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 	}
 }
 
+static void
+emit_buf_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag, StringInfo buf)
+{
+	uint64		s = sift_emit_begin_section(out, dir, nsec, tag);
+
+	sift_scope_write(out, buf->data, buf->len);
+	sift_emit_end_section(out, dir, nsec, s);
+	resetStringInfo(buf);
+}
+
 void
 sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em,
 						SiftScopeMetaHeader *hdr, uint32 nkeys, uint32 nnodes,
 						const int64 *keydir, uint32 nkeydir)
 {
 	SiftScopeTrailer tr;
+	StringInfoData buf;
 	uint64		s;
 
 	s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_KEYDIR);
@@ -458,42 +469,25 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		sift_emit_end_section(out, dir, nsec, s);
 	}
 
+	initStringInfo(&buf);
 	if (em->map_meas != NULL && em->map_meas->n > 0)
 	{
-		StringInfoData maps;
-
 		hdr->flags |= SIFT_SMETA_MAP_MEAS;
-		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_MAP_MEAS);
-		initStringInfo(&maps);
-		sift_scope_map_meas_write(&maps, em->map_meas);
-		sift_scope_write(out, maps.data, maps.len);
-		pfree(maps.data);
-		sift_emit_end_section(out, dir, nsec, s);
+		sift_scope_map_meas_write(&buf, em->map_meas);
+		emit_buf_section(out, dir, nsec, SEC_SCOPE_MAP_MEAS, &buf);
 	}
 	if (em->base_bins != NULL && em->base_bins->bin_meas != 0)
 	{
-		StringInfoData bins;
-
-		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_BASE_BINS);
-		initStringInfo(&bins);
-		sift_scope_base_bins_write(&bins, em->base_bins);
-		sift_scope_write(out, bins.data, bins.len);
-		pfree(bins.data);
-		sift_emit_end_section(out, dir, nsec, s);
+		sift_scope_base_bins_write(&buf, em->base_bins);
+		emit_buf_section(out, dir, nsec, SEC_SCOPE_BASE_BINS, &buf);
 	}
-
 	if (em->list_meas != NULL && em->list_meas->n > 0)
 	{
-		StringInfoData lists;
-
 		hdr->flags |= SIFT_SMETA_LIST_MEAS;
-		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_LIST_MEAS);
-		initStringInfo(&lists);
-		sift_scope_list_meas_write(&lists, em->list_meas);
-		sift_scope_write(out, lists.data, lists.len);
-		pfree(lists.data);
-		sift_emit_end_section(out, dir, nsec, s);
+		sift_scope_list_meas_write(&buf, em->list_meas);
+		emit_buf_section(out, dir, nsec, SEC_SCOPE_LIST_MEAS, &buf);
 	}
+	pfree(buf.data);
 	if (em->dict_src != NULL)
 	{
 		uint64		total = 0;
