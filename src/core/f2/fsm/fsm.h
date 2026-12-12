@@ -376,6 +376,8 @@ extern uint32 sift_fsm_meta_short_below(Relation rel, BlockNumber from, bool for
 
 /* The start of the highest metadata slab if it pins the tail or can be freed with room already below it. */
 extern BlockNumber sift_fsm_slab_rehome_start(Relation rel, BlockNumber end);
+extern BlockNumber sift_fsm_rehome_cut(Relation rel, BlockNumber top, BlockNumber end);
+extern bool sift_fsm_rehome_ready(Relation rel, BlockNumber top, BlockNumber cut);
 
 /* The pages in use of the metadata slabs that start at or above from */
 extern uint32 sift_fsm_meta_used_from(Relation rel, BlockNumber from);

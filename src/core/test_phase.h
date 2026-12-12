@@ -84,6 +84,8 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_TEST_PHASE_FACET_SPILL, 93) \
 	X(SIFT_TEST_PHASE_TBL_LOAD, 68)	/* a participant of a load of Format 1 writes a group */ \
 	X(SIFT_TEST_PHASE_TBL_PUBLISH, 69)	/* the backend of a load is about to publish the segments taken */ \
+	X(SIFT_F2_GATE_REHOME_WINDOW, 108) \
+	X(SIFT_F2_GATE_REHOME_FINISH, 109) \
 	X(SIFT_TEST_PHASE_TBL_STOP, 70)	/* the backend of a load is about to publish the last segments */ \
 	X(SIFT_F2_GATE_VALIDATE_PLAN, 82) \
 	X(SIFT_F2_GATE_VALIDATE_DONE, 83) \

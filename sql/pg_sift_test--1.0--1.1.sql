@@ -73,6 +73,12 @@ CREATE FUNCTION sift._test_f2_bulk_extent(index regclass, blocks int4) RETURNS i
 CREATE FUNCTION sift._test_f2_tail_shrink(index regclass, OUT blocks_truncated int8, OUT lock_skipped bool, OUT high_water int8, OUT file_blocks int8) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_tail_shrink' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_tail_relocate(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_tail_relocate' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_tail_relocate(index regclass, single_step boolean) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_tail_relocate' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_rehome_stats(OUT requests int8, OUT windows int8, OUT holders int8, OUT peak_holders int8,
+    OUT pages int8, OUT peak_pages int8, OUT peak_bytes int8, OUT peak_writes int8, OUT changes int8, OUT advances int8,
+    OUT hw_before int8, OUT hw_after int8, OUT moved int8, OUT reason text, OUT cut int8, OUT used int8, OUT reusable int8,
+    OUT key_advances int8, OUT offset_advances int8, OUT checkpoints int8, OUT checkpoint_pages int8,
+    OUT hits int8, OUT reads int8, OUT dirtied int8, OUT written int8, OUT wal int8, OUT temp_read int8, OUT temp_written int8)
+    RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_rehome_stats' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_meta_inline(index regclass, OUT inline_off int4, OUT inline_len int4, OUT inline_parts int4, OUT flagged bool) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_meta_inline' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_fsm(index regclass) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_fsm' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_dump(index regclass, part_id int8, plo int8, gen int8, base_key int8, tid_base int8, mode int4 DEFAULT 0) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_dump' LANGUAGE C;
