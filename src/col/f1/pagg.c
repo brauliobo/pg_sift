@@ -20,6 +20,7 @@
 #include "col/f1/pagg.h"
 #include "core/cmp.h"
 #include "core/damage.h"
+#include "core/float4.h"
 #include "core/host.h"
 
 PG_FUNCTION_INFO_V1(sift_col_unit_aggs_sql);
@@ -518,7 +519,7 @@ key_text(Relation index, const SiftColDef *def, int64 key)
 			d = sift_col_key_numeric(def->scale, key);
 			break;
 		case SIFT_COLT_FLOAT4:
-			d = Float4GetDatum((float4) sift_col_f8_from_key(key));
+			d = sift_f4_datum(sift_col_f8_from_key(key));
 			break;
 		case SIFT_COLT_FLOAT8:
 			d = Float8GetDatum(sift_col_f8_from_key(key));

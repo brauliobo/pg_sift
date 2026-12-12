@@ -10,6 +10,7 @@
 
 #include "agg/win/func.h"
 #include "core/limits.h"
+#include "core/float4.h"
 
 static bool
 is_value_kind(SiftWinFuncKind k)
@@ -55,7 +56,7 @@ lag_value(const Node *n, Oid typid, SiftVecType arg_type, SiftWinFuncSpec *fs)
 	if (typid == FLOAT8OID)
 		fs->default_val.f = DatumGetFloat8(c->constvalue);
 	else if (typid == FLOAT4OID)
-		fs->default_val.f = DatumGetFloat4(c->constvalue);
+		fs->default_val.f = sift_f4_datum_wide(c->constvalue);
 	else if (typid == BOOLOID)
 		fs->default_val.i = DatumGetBool(c->constvalue) ? 1 : 0;
 	else if (arg_type == SVEC_STRVIEW || arg_type == SVEC_DATUM)

@@ -11,6 +11,7 @@
 #include "agg/distinct/pg.h"
 #include "agg/star/int.h"
 #include "agg/star/row.h"
+#include "core/float4.h"
 
 SiftStarCls
 sift_star_cls_of_type(Oid typid)
@@ -87,7 +88,7 @@ put_cell(const StarCell *c, Datum v, bool isnull, bool is_key, bool date_to_ts, 
 	}
 	else if (c->cls == SSC_F64)
 	{
-		const double f = c->typid == FLOAT4OID ? (double) DatumGetFloat4(v) : DatumGetFloat8(v);
+		const double f = c->typid == FLOAT4OID ? sift_f4_datum_wide(v) : DatumGetFloat8(v);
 
 		if (is_key)
 			*i = (int64) sift_distinct_f64_bits(f);

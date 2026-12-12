@@ -21,6 +21,7 @@
 #include "agg/argext/argext.h"
 #include "agg/argext/sql.h"
 #include "agg/distinct/distinct.h"
+#include "core/float4.h"
 
 static bool
 float_special_factor(Node *n)
@@ -32,7 +33,7 @@ float_special_factor(Node *n)
 		return !contain_var_clause(n);
 	if (c->constisnull)
 		return false;
-	x = c->consttype == FLOAT4OID ? DatumGetFloat4(c->constvalue) : DatumGetFloat8(c->constvalue);
+	x = c->consttype == FLOAT4OID ? sift_f4_datum_wide(c->constvalue) : DatumGetFloat8(c->constvalue);
 	return !isfinite(x) || x == 0;
 }
 

@@ -1328,6 +1328,7 @@ core/f2/vm_xlog.h
 core/f2/walk.c
 core/f2/walk.h
 core/filter_test.c
+core/float4.h
 core/follow.c
 core/handler.c
 core/handler_test.c

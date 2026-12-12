@@ -24,6 +24,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/vexpr/str.h"
 #include "core/compat.h"
+#include "core/float4.h"
 
 
 static Oid
@@ -148,7 +149,7 @@ put_cell(MemoryContext cx, SiftVec *v, Oid type, uint32 k, Datum d, bool isnull)
 			((double *) v->data)[k] = DatumGetFloat8(d);
 			break;
 		case FLOAT4OID:
-			((double *) v->data)[k] = DatumGetFloat4(d);
+			((double *) v->data)[k] = sift_f4_datum_wide(d);
 			break;
 		case BOOLOID:
 			((int64 *) v->data)[k] = DatumGetBool(d);

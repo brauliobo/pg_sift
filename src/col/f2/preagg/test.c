@@ -10,10 +10,9 @@
 
 #ifdef SIFT_TESTING
 
-#include <math.h>
-
 #include "col/f2/compact/adopt.h"
 #include "col/f2/test_int.h"
+#include "core/float4.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_index);
@@ -163,7 +162,7 @@ omeas_add(OMeas *a, const SiftPreaggCubeDesc *cd, int m, const OracleCols *oc, i
 		const double x = oc->fval[m][r];
 
 		if (isnan(x) || isnan(a->nanv))
-			a->nanv = a->cnt == 1 ? x : cd->meas_kind[m] == SIFT_PMEAS_F4 ? (double) DatumGetFloat4(DirectFunctionCall2(float4pl, Float4GetDatum(isnan(a->nanv) ? a->nanv : 0), Float4GetDatum(x))) : DatumGetFloat8(DirectFunctionCall2(float8pl, Float8GetDatum(isnan(a->nanv) ? a->nanv : 0), Float8GetDatum(x)));
+			a->nanv = a->cnt == 1 ? x : cd->meas_kind[m] == SIFT_PMEAS_F4 ? sift_f4_datum_wide(DirectFunctionCall2(float4pl, sift_f4_datum(isnan(a->nanv) ? a->nanv : 0), sift_f4_datum(x))) : DatumGetFloat8(DirectFunctionCall2(float8pl, Float8GetDatum(isnan(a->nanv) ? a->nanv : 0), Float8GetDatum(x)));
 		if (isnan(x))
 			return;
 		a->pinf |= isinf(x) && x > 0;

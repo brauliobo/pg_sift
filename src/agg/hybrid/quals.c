@@ -27,6 +27,7 @@
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "core/compat.h"
+#include "core/float4.h"
 #include "core/store/ops.h"
 #include "core/store/table_qual.h"
 
@@ -114,7 +115,7 @@ sift_hybrid_numeric_stored(Relation index, const SiftColDef *def)
 static bool
 float_key_value(Oid type, Datum value)
 {
-	return !isnan(type == FLOAT4OID ? (double) DatumGetFloat4(value) : DatumGetFloat8(value));
+	return !isnan(type == FLOAT4OID ? sift_f4_datum_wide(value) : DatumGetFloat8(value));
 }
 
 bool

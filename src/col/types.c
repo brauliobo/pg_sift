@@ -21,6 +21,7 @@
 
 #include "col/am.h"
 #include "core/damage.h"
+#include "core/float4.h"
 #include "core/limits.h"
 
 /* The storage class of a type the table AM holds as one leaf of a single lane (the index adds the wide types in sift_col_att_leaves) */
@@ -676,7 +677,7 @@ sift_col_datum_values_att(const SiftColDef *def, int16 attlen, bool attbyval, Da
 			sift_col_interval_lanes(DatumGetIntervalP(d), &v[0].v.i, &v[1].v.i, &v[2].v.i);
 			break;
 		case SIFT_COLT_FLOAT4:
-			v->v.f = DatumGetFloat4(d);
+			v->v.f = sift_f4_datum_wide(d);
 			break;
 		case SIFT_COLT_FLOAT8:
 			v->v.f = DatumGetFloat8(d);
@@ -763,7 +764,7 @@ sift_col_values_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typby
 			d = Int32GetDatum((int32) v->v.i);
 			break;
 		case SIFT_COLT_FLOAT4:
-			d = Float4GetDatum((float4) v->v.f);
+			d = sift_f4_datum(v->v.f);
 			break;
 		case SIFT_COLT_FLOAT8:
 			d = Float8GetDatum(v->v.f);

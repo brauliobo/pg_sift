@@ -27,6 +27,7 @@
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/part/pin_scan.h"
 #include "core/hash.h"
+#include "core/float4.h"
 
 void
 two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid)
@@ -733,7 +734,7 @@ put_slot_datum_from_vec(TupleTableSlot *slot, int attno, Oid typid, const SiftVe
 	else if (v->type == SVEC_BOOL)
 		slot->tts_values[idx] = BoolGetDatum(((const uint8 *) v->data)[pos] != 0);
 	else if (v->type == SVEC_F64)
-		slot->tts_values[idx] = typid == FLOAT4OID ? Float4GetDatum((float4) ((const double *) v->data)[pos])
+		slot->tts_values[idx] = typid == FLOAT4OID ? sift_f4_datum(((const double *) v->data)[pos])
 			: Float8GetDatum(((const double *) v->data)[pos]);
 	else if (v->type == SVEC_DATUM)
 		slot->tts_values[idx] = ((const Datum *) v->data)[pos];

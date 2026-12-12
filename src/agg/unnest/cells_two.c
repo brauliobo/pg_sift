@@ -26,6 +26,7 @@
 #include "agg/unnest/jsonb.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "core/float4.h"
 
 static bool
 two_const_double(const Node *n, double *out)
@@ -48,7 +49,7 @@ two_const_double(const Node *n, double *out)
 			if (v >= 9223372036854775808.0 || (int64) v != DatumGetInt64(c->constvalue))
 				return false;
 			break;
-		case FLOAT4OID: v = (double) DatumGetFloat4(c->constvalue); break;
+		case FLOAT4OID: v = sift_f4_datum_wide(c->constvalue); break;
 		case FLOAT8OID: v = DatumGetFloat8(c->constvalue); break;
 		case NUMERICOID:
 			v = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, c->constvalue));

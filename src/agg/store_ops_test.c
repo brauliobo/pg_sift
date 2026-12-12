@@ -33,6 +33,7 @@
 
 #include "agg/vexpr.h"
 #include "core/store/ops.h"
+#include "core/float4.h"
 
 PG_FUNCTION_INFO_V1(sift_test_store_rows);
 PG_FUNCTION_INFO_V1(sift_test_store_ops);
@@ -116,7 +117,7 @@ value_datum(const SiftStoreAtt *a, const SiftVec *v, int r)
 		case SVEC_I64:
 			return Int64GetDatum(((const int64 *) v->data)[r]);
 		case SVEC_F64:
-			return a->typid == FLOAT4OID ? Float4GetDatum((float4) ((const double *) v->data)[r]) : Float8GetDatum(((const double *) v->data)[r]);
+			return a->typid == FLOAT4OID ? sift_f4_datum(((const double *) v->data)[r]) : Float8GetDatum(((const double *) v->data)[r]);
 		case SVEC_NUM64:
 			return NumericGetDatum(int64_div_fast_to_numeric(((const int64 *) v->data)[r], v->scale));
 		case SVEC_STRVIEW:

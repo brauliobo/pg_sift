@@ -31,6 +31,7 @@
 #include "core/opclass.h"
 #include "core/compat.h"
 #include "core/errctx.h"
+#include "core/float4.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
 #include "core/tidbridge.h"
@@ -476,7 +477,7 @@ datum_of(SiftF1Src *s, int i, const SiftSrcVec *v, uint32 r)
 		case DATEOID:
 			return Int32GetDatum((int32) sift_src_int(v->data, l->vtype, r));
 		case FLOAT4OID:
-			return Float4GetDatum(s->in.is_table && v->ovf != NULL && sift_src_bit(v->ovf, r) ? get_float4_nan() : (float4) ((const double *) v->data)[r]);
+			return sift_f4_datum(s->in.is_table && v->ovf != NULL && sift_src_bit(v->ovf, r) ? get_float8_nan() : ((const double *) v->data)[r]);
 		case FLOAT8OID:
 			return Float8GetDatum(s->in.is_table && v->ovf != NULL && sift_src_bit(v->ovf, r) ? get_float8_nan() : ((const double *) v->data)[r]);
 		default:

@@ -27,6 +27,7 @@
 #include "agg/qual/step.h"
 #include "agg/sip_scan.h"
 #include "agg/vexpr.h"
+#include "core/float4.h"
 
 /* the integer a Const stands for in the order of its leaf: int2, int4, int8, date, timestamp, timestamptz; false for any other type */
 static bool
@@ -223,7 +224,7 @@ real_pred(SiftAggCardQuery *o, const char *name, int leaf, const Const *k, bool 
 			c = DatumGetFloat8(k->constvalue);
 			break;
 		case FLOAT4OID:
-			c = DatumGetFloat4(k->constvalue);
+			c = sift_f4_datum_wide(k->constvalue);
 			break;
 		case NUMERICOID:
 			c = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, k->constvalue));

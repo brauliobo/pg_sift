@@ -15,6 +15,7 @@
 #include "agg/win/carry.h"
 #include "agg/win/window.h"
 #include "agg/win/x_glue.h"
+#include "core/float4.h"
 
 void
 sift_agg_window_alloc(SiftAggWindowSpec *spec, int npart, int nord, int nfuncs)
@@ -136,7 +137,7 @@ sift_agg_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
 			if (fs->arg_type == SVEC_NUM128)
 				return sift_agg_scaled_numeric(v->w, s->arg_scale[f]);
 			if (s->arg_typid[f] == FLOAT4OID)
-				return Float4GetDatum((float4) v->f);
+				return sift_f4_datum(v->f);
 			return s->arg_typid[f] == FLOAT8OID ? Float8GetDatum(v->f) : int_datum(s->arg_typid[f], v->i);
 		default:
 			return Int64GetDatum(v->i);

@@ -28,6 +28,7 @@
 
 #include "core/catname.h"
 #include "core/compat.h"
+#include "core/float4.h"
 #include "agg/datum.h"
 #include "agg/ht/ht.h"
 #include "agg/group/nan.h"
@@ -66,7 +67,7 @@ vec_datum(const AggGenArg *a, int scale, const SiftVec *v, uint16 r, bool *isnul
 	switch (v->type)
 	{
 		case SVEC_F64:
-			return a->typid == FLOAT4OID ? Float4GetDatum((float4) ((const double *) v->data)[r]) : Float8GetDatum(((const double *) v->data)[r]);
+			return a->typid == FLOAT4OID ? sift_f4_datum(((const double *) v->data)[r]) : Float8GetDatum(((const double *) v->data)[r]);
 		case SVEC_NUM128:
 			return sift_agg_scaled_numeric(((const SiftI128 *) v->data)[r], scale);
 		case SVEC_STRVIEW:

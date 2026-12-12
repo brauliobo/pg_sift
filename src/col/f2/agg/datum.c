@@ -18,6 +18,7 @@
 #include "col/f2/store/schema.h"
 #include "col/f2/agg/scan_int.h"
 #include "table/f2/blob.h"
+#include "core/float4.h"
 
 /* the NULL of a numeric that carries a tag is a value its leaf does not hold: NaN, or the number of its payload */
 static bool
@@ -118,7 +119,7 @@ sift_f2_table_datum(const SiftColDef *def, Oid typid, int16 typlen, bool bare, c
 			*d = int_datum(def, typlen, cv->i[r], cx);
 			break;
 		case SIFT_CELL_F8:
-			*d = typid == FLOAT4OID ? Float4GetDatum((float4) cv->f[r]) : Float8GetDatum(cv->f[r]);
+			*d = typid == FLOAT4OID ? sift_f4_datum(cv->f[r]) : Float8GetDatum(cv->f[r]);
 			break;
 		default:
 			if (bare && !(cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB))

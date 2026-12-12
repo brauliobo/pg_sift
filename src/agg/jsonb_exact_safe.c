@@ -22,6 +22,7 @@
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "core/catalog.h"
+#include "core/float4.h"
 
 static bool json_expr_safe_for_jsonb(const Node *e, const List *stack, int depth);
 
@@ -105,7 +106,7 @@ is_zero_const(const Node *n)
 	if (c->consttype == INT8OID)
 		return DatumGetInt64(c->constvalue) == 0;
 	if (c->consttype == FLOAT4OID)
-		return DatumGetFloat4(c->constvalue) == 0.0f;
+		return sift_f4_datum_wide(c->constvalue) == 0.0f;
 	if (c->consttype == FLOAT8OID)
 		return DatumGetFloat8(c->constvalue) == 0.0;
 	return false;
@@ -298,7 +299,7 @@ bounded_float_op_oid(Oid fid, const List *args, const List *stack)
 						return true;
 					if (d->consttype == FLOAT8OID && DatumGetFloat8(d->constvalue) == 0.0)
 						return false;
-					if (d->consttype == FLOAT4OID && DatumGetFloat4(d->constvalue) == 0.0f)
+					if (d->consttype == FLOAT4OID && sift_f4_datum_wide(d->constvalue) == 0.0f)
 						return false;
 					return true;
 				}

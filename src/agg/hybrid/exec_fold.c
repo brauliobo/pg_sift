@@ -34,6 +34,7 @@
 #include "col/am.h"
 #include "core/memtrack.h"
 #include "core/compat.h"
+#include "core/float4.h"
 #include "core/u64set.h"
 #include "core/sift.h"
 
@@ -233,7 +234,7 @@ point_put(HybridState *h, PointCol *c, int r)
 			c->i[r] = DatumGetBool(d);
 			break;
 		case FLOAT4OID:
-			c->f[r] = DatumGetFloat4(d);
+			c->f[r] = sift_f4_datum_wide(d);
 			break;
 		case FLOAT8OID:
 			c->f[r] = DatumGetFloat8(d);

@@ -23,6 +23,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
+#include "core/float4.h"
 
 typedef struct Build
 {
@@ -252,7 +253,7 @@ set_const(Build *b, SiftPred *p, Oid coltype, int scale, const Const *c)
 	if (p->kind == SPK_INT)
 		p->i = int_of(c);
 	else if (p->kind == SPK_F64)
-		p->f = c->consttype == FLOAT4OID ? DatumGetFloat4(c->constvalue) : DatumGetFloat8(c->constvalue);
+		p->f = c->consttype == FLOAT4OID ? sift_f4_datum_wide(c->constvalue) : DatumGetFloat8(c->constvalue);
 	else
 		p->s = str_of(b, c->constvalue);
 	return true;

@@ -25,6 +25,7 @@
 #include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/store/store.h"
 #include "core/compat.h"
+#include "core/float4.h"
 
 Datum
 sift_f2_scope_cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c)
@@ -36,7 +37,7 @@ sift_f2_scope_cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *
 		case SAGG_C_I64:
 			return typid == NUMERICOID ? sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, d->scale) : Int64GetDatum(c->i);
 		case SAGG_C_F64:
-			return typid == FLOAT4OID ? Float4GetDatum((float4) c->f) : Float8GetDatum(c->f);
+			return typid == FLOAT4OID ? sift_f4_datum(c->f) : Float8GetDatum(c->f);
 		case SAGG_C_BOOL:
 			return BoolGetDatum(c->i != 0);
 		default:

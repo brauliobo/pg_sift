@@ -16,6 +16,7 @@
 #include "utils/numeric.h"
 
 #include "col/shred/pg.h"
+#include "core/float4.h"
 
 static Oid
 input_function(SiftShredType t)
@@ -142,7 +143,7 @@ convert(SiftShred *sh, SiftShredRecheck *rc, int col, char *text)
 			return true;
 		default:
 			{
-				double		f = type == SIFT_SHRED_FLOAT4 ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
+				double		f = type == SIFT_SHRED_FLOAT4 ? sift_f4_datum_wide(d) : DatumGetFloat8(d);
 
 				/* a leaf never holds -0 (the accumulators do not): it is stored as 0, equal to it, which differs only in the sign a result that is all zeros prints */
 				if (f == 0)

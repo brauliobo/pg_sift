@@ -20,6 +20,7 @@
 #include "agg/ht/ht.h"
 #include "agg/ht/rawkey.h"
 #include "core/memtrack.h"
+#include "core/float4.h"
 
 bool
 sift_agg_type_native(Oid typid)
@@ -125,7 +126,7 @@ sift_agg_native_datum(const SiftVec *v, uint16 r, Oid typid, int scale)
 		case SVEC_I64:
 			return int_datum(v, r, typid, scale);
 		case SVEC_F64:
-			return typid == FLOAT4OID ? Float4GetDatum((float4) ((const double *) v->data)[r]) : Float8GetDatum(((const double *) v->data)[r]);
+			return typid == FLOAT4OID ? sift_f4_datum(((const double *) v->data)[r]) : Float8GetDatum(((const double *) v->data)[r]);
 		case SVEC_NUM64:
 			return int_datum(&(SiftVec) {.data = v->data,.type = SVEC_I64}, r, NUMERICOID, scale);
 		case SVEC_NUM128:
@@ -238,7 +239,7 @@ sift_agg_vec_put_datum(SiftVec *v, uint32 n, Oid typid, Datum d)
 	else if (v->type == SVEC_I32)
 		((int32 *) v->data)[n] = typid == INT2OID ? (int32) DatumGetInt16(d) : DatumGetInt32(d);
 	else if (v->type == SVEC_F64)
-		((double *) v->data)[n] = typid == FLOAT4OID ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
+		((double *) v->data)[n] = typid == FLOAT4OID ? sift_f4_datum_wide(d) : DatumGetFloat8(d);
 	else if (v->type == SVEC_BOOL)
 		((uint8 *) v->data)[n] = DatumGetBool(d);
 	else if (v->type == SVEC_DATUM)
@@ -303,7 +304,7 @@ sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d)
 			((int64 *) data)[r] = DatumGetInt64(d);
 			break;
 		case FLOAT4OID:
-			((double *) data)[r] = DatumGetFloat4(d);
+			((double *) data)[r] = sift_f4_datum_wide(d);
 			break;
 		case FLOAT8OID:
 			((double *) data)[r] = DatumGetFloat8(d);

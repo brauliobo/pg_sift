@@ -25,6 +25,7 @@
 #include "core/zoneoff.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
+#include "core/float4.h"
 
 bool
 sift_agg_vec_type(Oid typid, int32 typmod, SiftAggInCol *out)
@@ -379,7 +380,7 @@ const_node(Comp *c, Oid typid, int32 typmod, Datum value, bool isnull)
 			n->i64 = DatumGetInt32(value);
 			break;
 		case FLOAT4OID:
-			n->f64 = DatumGetFloat4(value);
+			n->f64 = sift_f4_datum_wide(value);
 			break;
 		case FLOAT8OID:
 			n->f64 = DatumGetFloat8(value);

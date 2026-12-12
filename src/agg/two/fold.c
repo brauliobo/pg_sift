@@ -23,6 +23,7 @@
 #include "agg/unnest/cells_int.h"
 #include "agg/unnest/cells_two.h"
 #include "core/memtrack.h"
+#include "core/float4.h"
 
 typedef struct TwoIn
 {
@@ -115,7 +116,7 @@ put(TwoIn *in, uint16 r, Datum d)
 			((int32 *) in->data)[r] = in->typid == INT2OID ? DatumGetInt16(d) : DatumGetInt32(d);
 			break;
 		case SVEC_F64:
-			((double *) in->data)[r] = in->typid == FLOAT4OID ? DatumGetFloat4(d) : DatumGetFloat8(d);
+			((double *) in->data)[r] = in->typid == FLOAT4OID ? sift_f4_datum_wide(d) : DatumGetFloat8(d);
 			break;
 		case SVEC_BOOL:
 			((uint8 *) in->data)[r] = DatumGetBool(d);

@@ -15,6 +15,7 @@
 
 #include "bm25/eval/eval.h"
 #include "core/catname.h"
+#include "core/float4.h"
 #include "core/tidbridge.h"
 #include "core/memtrack.h"
 
@@ -90,7 +91,7 @@ sift_test_bridge_search(PG_FUNCTION_ARGS)
 	rank = sift_rank_begin(plan, k, visible, &set);
 	while ((k <= 0 || nret++ < k) && sift_rank_next(rank, &tid, &score))
 	{
-		Datum		values[2] = {ItemPointerGetDatum(&tid), Float4GetDatum(score)};
+		Datum		values[2] = {ItemPointerGetDatum(&tid), sift_f4_datum(score)};
 		bool		nulls[2] = {false, false};
 
 		MemoryContextSwitchTo(old);

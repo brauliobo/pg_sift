@@ -34,6 +34,7 @@
 #include "bm25/query/query.h"
 #include "bm25/score_fallback.h"
 #include "core/catname.h"
+#include "core/float4.h"
 #include "core/memtrack.h"
 #include "core/sift.h"
 #include "core/sql/sql.h"
@@ -374,9 +375,9 @@ stamp_scores(const FbState *fb, TupleTableSlot *slot, float4 score)
 {
 	for (int i = 0; i < fb->ss.ncols; i++)
 		if (fb->ss.col[i].kind == COL_SCORE)
-			slot->tts_values[i] = Float4GetDatum(score);
+			slot->tts_values[i] = sift_f4_datum(score);
 		else if (fb->ss.col[i].kind == COL_MAX_SCORE)
-			slot->tts_values[i] = Float4GetDatum(fb->ss.max_score);
+			slot->tts_values[i] = sift_f4_datum(fb->ss.max_score);
 }
 
 /* The kept row in the scan tuple slot, scores not yet set; false at the end */

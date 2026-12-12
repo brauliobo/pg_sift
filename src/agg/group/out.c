@@ -18,6 +18,7 @@
 #include "agg/engine.h"
 #include "agg/argext/argext.h"
 #include "agg/datum.h"
+#include "core/float4.h"
 #include "core/limits.h"
 #include "core/wide_datum.h"
 
@@ -209,7 +210,7 @@ group_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, 
 			if (acc->n == 0)
 				return (Datum) 0;
 			if (a->arg.typid == FLOAT4OID)
-				return Float4GetDatum((float4) acc_f64(acc));
+				return sift_f4_datum(acc_f64(acc));
 			if (a->arg.typid == FLOAT8OID)
 				return Float8GetDatum(acc_f64(acc));
 			if (a->arg.typid == NUMERICOID)

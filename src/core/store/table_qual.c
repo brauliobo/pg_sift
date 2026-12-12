@@ -16,6 +16,7 @@
 
 #include "col/am.h"
 #include "core/store/table_qual.h"
+#include "core/float4.h"
 
 /* The types of a constant a sift_table's store compares an integer-like column with, whatever the width of the column (the other types are compared with a column of their own type) */
 static bool
@@ -77,7 +78,7 @@ table_value_exact(Oid coltype, int scale, Oid typid, Datum value, bool eq)
 	switch (typid)
 	{
 		case FLOAT4OID:
-			return !isnan(DatumGetFloat4(value));
+			return !isnan(sift_f4_datum_wide(value));
 		case FLOAT8OID:
 			return !isnan(DatumGetFloat8(value));
 		case NUMERICOID:

@@ -28,6 +28,7 @@
 #include "agg/session.h"
 #include "col/api/rel.h"
 #include "core/compat.h"
+#include "core/float4.h"
 
 static bool
 is_int_oid(Oid t)
@@ -634,7 +635,7 @@ sift_agg_scope_const_double(const Const *c, double *out)
 			*out = DatumGetFloat8(c->constvalue);
 			return true;
 		case FLOAT4OID:
-			*out = (double) DatumGetFloat4(c->constvalue);
+			*out = sift_f4_datum_wide(c->constvalue);
 			return true;
 		case INT2OID:
 			*out = (double) DatumGetInt16(c->constvalue);

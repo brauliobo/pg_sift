@@ -21,6 +21,7 @@
 #include "core/cachebudget.h"
 #include "core/catname.h"
 #include "core/errctx.h"
+#include "core/float4.h"
 #include "core/host.h"
 
 /* The part map a slot reads the patches of its rows from, kept across the rows of a partition: given back when the slot goes or its memory does (the holder lives in the slot's own context, which is what ends on an error) */
@@ -90,7 +91,7 @@ int_datum(Form_pg_attribute att, int64 v, uint8 scale)
 static Datum
 f8_datum(Form_pg_attribute att, double v)
 {
-	return att->attlen == 4 ? Float4GetDatum((float4) v) : Float8GetDatum(v);
+	return att->attlen == 4 ? sift_f4_datum(v) : Float8GetDatum(v);
 }
 
 /* A string the table keeps as a datum image (any type but those a headerless store keeps bare) is copied: the granule may go before the row does, and the bytes may not be aligned for the type */

@@ -22,6 +22,7 @@
 #include "col/am/preds.h"
 #include "col/like/simd.h"
 #include "core/hash.h"
+#include "core/float4.h"
 
 /* The constant of a key as a predicate value of the leaf: the key's own type is an integer, date, timestamp, boolean, float, text, char(n) or uuid (numeric: numeric_preds) */
 void
@@ -46,7 +47,7 @@ key_value(Oid argtype, int32 typmod, Datum d, SiftColValue *v)
 			v->v.i = DatumGetBool(d);
 			break;
 		case FLOAT4OID:
-			v->v.f = DatumGetFloat4(d);
+			v->v.f = sift_f4_datum_wide(d);
 			break;
 		case FLOAT8OID:
 			v->v.f = DatumGetFloat8(d);

@@ -31,6 +31,7 @@
 #include "bm25/planner/planner.h"
 #include "bm25/cscan/int.h"
 #include "core/f1/store/store.h"
+#include "core/float4.h"
 #include "core/limits.h"
 #include "core/quarantine/quarantine.h"
 #include "table/dispatch.h"
@@ -84,10 +85,10 @@ fill_scan_slot(SiftScanState *ss, float4 score)
 					slot->tts_values[i] = slot_getsysattr(ss->heapslot, c->attno, &slot->tts_isnull[i]);
 				break;
 			case COL_SCORE:
-				slot->tts_values[i] = Float4GetDatum(score);
+				slot->tts_values[i] = sift_f4_datum(score);
 				break;
 			case COL_MAX_SCORE:
-				slot->tts_values[i] = Float4GetDatum(ss->max_score);
+				slot->tts_values[i] = sift_f4_datum(ss->max_score);
 				break;
 			case COL_COUNT:
 				break;

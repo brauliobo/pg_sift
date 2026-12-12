@@ -26,6 +26,7 @@
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/meta.h"
+#include "core/float4.h"
 #include "core/memtrack.h"
 
 typedef struct StoreEntry
@@ -599,7 +600,7 @@ pack_cell(const struct SiftF2Packer *k, Datum d, MemoryContext row_cx, bool spil
 				wide_cell(c, (const char *) v, VARSIZE_ANY(v));
 			return;
 		case PACK_FLOAT4:
-			c->f = DatumGetFloat4(d);
+			c->f = sift_f4_datum_wide(d);
 			return;
 		case PACK_FLOAT8:
 			c->f = DatumGetFloat8(d);

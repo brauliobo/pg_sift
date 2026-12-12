@@ -17,6 +17,7 @@
 #include "col/f2/scan/int.h"
 #include "col/f2/scan/stream.h"
 #include "core/quarantine/quarantine.h"
+#include "core/float4.h"
 
 /* The value of row r of a leaf the index returns (sift_col_amcanreturn); false when it is NULL. A numeric its leaf does not hold (NaN, or a number of its payload) is a NULL with a tag */
 bool
@@ -48,7 +49,7 @@ sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int r, Datum *value, 
 			*value = BoolGetDatum(cv->i[r] != 0);
 			break;
 		case SIFT_COLT_FLOAT4:
-			*value = Float4GetDatum((float4) cv->f[r]);
+			*value = sift_f4_datum(cv->f[r]);
 			break;
 		case SIFT_COLT_NUMERIC:
 			*value = sift_col_key_numeric(d->scale, cv->i[r]);

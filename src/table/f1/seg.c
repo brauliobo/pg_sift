@@ -47,6 +47,7 @@
 #include "table/f1/table.h"
 #include "table/f1/seg_int.h"
 #include "core/catname.h"
+#include "core/float4.h"
 
 static SiftColStore
 att_store(Form_pg_attribute att, uint8 *scale)
@@ -434,14 +435,6 @@ image_datum(Form_pg_attribute att, const char *p, uint32 len)
 }
 
 static bool
-f4_exact(float4 f)
-{
-	float4		r = (float4) sift_col_f8_from_key(sift_col_f8_key(f));
-
-	return memcmp(&f, &r, sizeof(f)) == 0;
-}
-
-static bool
 f8_exact(float8 f)
 {
 	float8		r = sift_col_f8_from_key(sift_col_f8_key(f));
@@ -482,8 +475,8 @@ value_in(const SiftColDef *def, Form_pg_attribute att, Datum d, SiftColValue *v,
 				v->v.i = int_key(att->attlen, d);
 			break;
 		case SIFT_COLS_F4:
-			v->v.f = DatumGetFloat4(d);
-			fits = f4_exact(DatumGetFloat4(d));
+			v->v.f = sift_f4_datum_wide(d);
+			fits = f8_exact(v->v.f);
 			break;
 		case SIFT_COLS_F8:
 			v->v.f = DatumGetFloat8(d);
@@ -524,7 +517,7 @@ value_out(const SiftColDef *def, Form_pg_attribute att, const SiftColVec *vec, u
 		case SIFT_COLS_INT:
 			return def->type == SIFT_COLT_NUMERIC ? sift_col_key_numeric(def->scale, vec->i[i]) : int_datum(att->attlen, vec->i[i]);
 		case SIFT_COLS_F4:
-			return Float4GetDatum((float4) vec->f[i]);
+			return sift_f4_datum(vec->f[i]);
 		case SIFT_COLS_F8:
 			return Float8GetDatum(vec->f[i]);
 		case SIFT_COLS_STR:

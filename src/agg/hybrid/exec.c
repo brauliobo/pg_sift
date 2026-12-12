@@ -28,6 +28,7 @@
 #include "agg/hybrid/state.h"
 #include "core/sift.h"
 #include "core/memtrack.h"
+#include "core/float4.h"
 
 /* The value of row r of a leaf as a datum of the column's type, in the current memory context; false for a row whose value the leaf did not keep */
 static bool
@@ -61,7 +62,7 @@ view_datum(const HybridCol *col, const ColView *cv, int r, Datum *out, bool *isn
 				break;
 			}
 		case FLOAT4OID:
-			*out = Float4GetDatum((float4) cv->f[r]);
+			*out = sift_f4_datum(cv->f[r]);
 			break;
 		case FLOAT8OID:
 			*out = Float8GetDatum(cv->f[r]);
@@ -614,7 +615,7 @@ store_row(HybridState *st, TupleTableSlot *slot, const HybridRow *row, ItemPoint
 	for (int c = 0; c < st->ncols; c++)
 	{
 		if (st->col[c].kind == HC_SCORE)
-			slot->tts_values[c] = Float4GetDatum(score);
+			slot->tts_values[c] = sift_f4_datum(score);
 		else if (st->col[c].kind == HC_CTID)
 			slot->tts_values[c] = PointerGetDatum(&st->out_tid);
 		else if (row)

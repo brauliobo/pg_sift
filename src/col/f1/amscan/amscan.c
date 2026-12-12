@@ -16,6 +16,7 @@
 #include "core/errctx.h"
 #include "core/quarantine/quarantine.h"
 #include "core/f1/tomb/tomb.h"
+#include "core/float4.h"
 
 
 IndexScanDesc
@@ -399,7 +400,7 @@ vec_datum(const SiftColDef *d, const SiftColVec *v, uint32 k)
 		case SIFT_COLT_BOOL:
 			return BoolGetDatum(v->i[k] != 0);
 		case SIFT_COLT_FLOAT4:
-			return Float4GetDatum((float4) v->f[k]);
+			return sift_f4_datum(v->f[k]);
 		case SIFT_COLT_FLOAT8:
 			return Float8GetDatum(v->f[k]);
 		case SIFT_COLT_NUMERIC:

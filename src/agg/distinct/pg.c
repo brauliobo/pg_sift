@@ -10,6 +10,7 @@
 #include "utils/pg_locale.h"
 #include "utils/uuid.h"
 #include "utils/varlena.h"
+#include "core/float4.h"
 
 bool
 sift_distinct_type_ok(Oid typid)
@@ -117,7 +118,7 @@ sift_distinct_row_key(SiftDistinctKey *k, int ncols, const Oid *typids, const Da
 				sift_dkey_i64(k, DatumGetInt64(d));
 				break;
 			case FLOAT4OID:
-				sift_dkey_f64(k, (double) DatumGetFloat4(d));
+				sift_dkey_f64(k, sift_f4_datum_wide(d));
 				break;
 			case FLOAT8OID:
 				sift_dkey_f64(k, DatumGetFloat8(d));

@@ -96,6 +96,7 @@ CHECKS+=(
 	'leak-hooks	scripts/check/leak-hooks.sh --selftest && scripts/check/leak-hooks.sh'
 	'raw-alloc	scripts/check/raw-alloc.sh'
 	'f8-pl		scripts/check/f8-pl.sh'
+	'f4-carry	scripts/check/f4-carry.sh'
 	'arg-order	python3 -I scripts/check/arg-order.py --selftest && python3 -I scripts/check/arg-order.py'
 	'upper-paths	scripts/check/upper-paths.sh --selftest && scripts/check/upper-paths.sh'
 	'selftest-tools	scripts/check/lint-cache.sh selftest-tools scripts packaging bench/steps/cases.py bench/steps/cases -- bash -c '\''scripts/check/neutral.sh --selftest && scripts/package/run.sh --selftest && scripts/build/apt-install.sh --selftest && scripts/release.sh --selftest && scripts/run/plangate.sh --selftest && python3 -I bench/steps/cases.py cpus --selftest'\'

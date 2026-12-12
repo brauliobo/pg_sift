@@ -24,6 +24,7 @@
 #include "core/tidbridge.h"
 #include "col/am.h"
 #include "core/store/ops.h"
+#include "core/float4.h"
 
 typedef enum SiftAggKind
 {
@@ -634,7 +635,7 @@ sift_agg_json_int(Oid typid, Datum value)
 static inline double
 sift_agg_json_float(Oid typid, Datum value)
 {
-	return typid == FLOAT4OID ? (double) DatumGetFloat4(value) : DatumGetFloat8(value);
+	return typid == FLOAT4OID ? sift_f4_datum_wide(value) : DatumGetFloat8(value);
 }
 
 /* The value of an exception as a column of class cls reads it (the `->>` text, its float8 or bool cast, or the cast of the jsonb to float8 or an integer), without raising: the scan raises only for the rows it keeps */

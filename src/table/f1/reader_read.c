@@ -17,6 +17,7 @@
 #include "core/limits.h"
 #include "table/f1/table.h"
 #include "table/f1/reader.h"
+#include "core/float4.h"
 
 /* The dictionary of the text default of a column that older segments lack (one entry; none when the default is NULL); its id is stable for the life of the source */
 static const SiftSrcDict *
@@ -117,7 +118,7 @@ read_absent(SiftF1Tbl *t, int leaf, size_t n, SiftSrcVec *vec)
 		else if (l->vtype == SCV_I64)
 			((int64 *) b->data)[i] = t->absent[leaf].v;
 		else if (l->typid == FLOAT4OID)
-			((double *) b->data)[i] = DatumGetFloat4(d);
+			((double *) b->data)[i] = sift_f4_datum_wide(d);
 		else if (l->typid == FLOAT8OID)
 			((double *) b->data)[i] = DatumGetFloat8(d);
 	if (l->vtype == SCV_CODE)

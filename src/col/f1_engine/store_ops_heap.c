@@ -19,6 +19,7 @@
 #include "col/f1/store_src.h"
 #include "core/compat.h"
 #include "core/filter.h"
+#include "core/float4.h"
 
 #define JT_NONE		5			/* the index of sift_f1_json_types of a path with no value */
 
@@ -269,7 +270,7 @@ put_float(SiftF1Src *s, int i, uint32 r)
 
 	SIFT_INVARIANT(found && !isnull, "row " UINT64_FORMAT " of relation %u has the NaN its leaf holds", s->tag[r], s->in.indexoid);
 	if (s->in.col[i].type == SVEC_F64)
-		((double *) s->data[i])[r] = s->col_leaf[i]->typid == FLOAT4OID ? DatumGetFloat4(d) : DatumGetFloat8(d);
+		((double *) s->data[i])[r] = s->col_leaf[i]->typid == FLOAT4OID ? sift_f4_datum_wide(d) : DatumGetFloat8(d);
 	else
 		((Datum *) s->data[i])[r] = d;
 }
