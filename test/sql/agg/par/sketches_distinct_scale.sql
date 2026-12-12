@@ -210,6 +210,7 @@ SELECT 'scale_8000_parity' AS label, * FROM cmp_exact(
 TRUNCATE facts_20;
 INSERT INTO facts_20 (entity_id, dim_id, metric_i)
 SELECT (i * 37) % 8192, i % 16, i % 97 FROM generate_series(0, 8191) i;
+REINDEX INDEX facts_20_col;
 VACUUM (FREEZE, ANALYZE) facts_20;
 SET work_mem = '4MB';
 SET sift.agg_force = on;
