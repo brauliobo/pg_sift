@@ -251,6 +251,36 @@ CREATE FUNCTION sift._test_maint_rescan() RETURNS void AS 'MODULE_PATHNAME', 'si
 CREATE FUNCTION sift._test_derived_requests(OUT request_keys int8, OUT plan_hydrations int8, OUT l1_parts_walked int8)
 	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_derived_requests' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_stage_flushes() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_stage_flushes' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_pack_drain(index regclass) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_pack_drain' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_pack_pending(index regclass, blk int8) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_pack_pending' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_pack_rehome(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_pack_rehome' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_pack_stats(
+    OUT probes int8,
+    OUT checks int8,
+    OUT reads int8,
+    OUT writes int8,
+    OUT staged int8,
+    OUT retired int8,
+    OUT conflicts int8,
+    OUT publications int8,
+    OUT list_pages int8,
+    OUT descriptors int8,
+    OUT locked_pages int8,
+    OUT spill_read int8,
+    OUT spill_written int8,
+    OUT alloc_pages int8,
+    OUT alloc_wal int8,
+    OUT queue_pages int8,
+    OUT queue_wal int8,
+    OUT node_wal int8,
+    OUT peak int8,
+    OUT hits int8,
+    OUT reads_pg int8,
+    OUT dirtied int8,
+    OUT written int8,
+    OUT wal_bytes int8,
+    OUT temp_read int8,
+    OUT temp_written int8) RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_pack_stats' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_partlist_reads() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_partlist_reads' LANGUAGE C STRICT;
 
 -- The reads of a chain of pending deletes since the backend started (src/col/f2/del/pend.c): a fetch by address asks the cached log of the partition, not the chain, so a statement reads it a few times and not once for a row.
