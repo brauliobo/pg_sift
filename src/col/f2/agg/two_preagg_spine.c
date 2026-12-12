@@ -28,27 +28,11 @@
 #include "col/f2/part/pin_scan.h"
 #include "core/hash.h"
 
-static SiftVecType
-outer_key_vec_type(Oid typid)
-{
-	typid = getBaseType(typid);
-	if (!sift_agg_type_native(typid))
-		return SVEC_DATUM;
-	switch (sift_agg_class(typid))
-	{
-		case SAGG_C_I32: return SVEC_I32;
-		case SAGG_C_F64: return SVEC_F64;
-		case SAGG_C_BOOL: return SVEC_BOOL;
-		case SAGG_C_TEXT: return SVEC_STRVIEW;
-		default: return SVEC_I64;
-	}
-}
-
 void
 two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid)
 {
 	const Oid	base = getBaseType(typid);
-	const SiftVecType vt = outer_key_vec_type(base);
+	const SiftVecType vt = sift_agg_vec_type_of(base);
 	const bool	datum = vt == SVEC_DATUM;
 	int16		typlen = 0;
 	bool		typbyval = false;
@@ -591,7 +575,7 @@ eval_two_jexpr(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGrou
 		valid[c][0] = 0;
 		buf[c][0] = buf[c][1] = 0;
 		in_v[c] = (SiftVec) {.data = buf[c],.valid = valid[c],.len = 1,.dense = true,
-			.type = outer_key_vec_type(je->in_typid[c])};
+			.type = sift_agg_vec_type_of(je->in_typid[c])};
 		if (je->in_dim[c] < 0)
 		{
 			const int	a = je->in_idx[c];
@@ -830,12 +814,12 @@ two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const 
 				two_preagg_put_month_key(ctx, grp, &tmp, 0);
 				break;
 			case STWO_KEY_ATTR:
-				tmp.type = outer_key_vec_type(typid);
+				tmp.type = sift_agg_vec_type_of(typid);
 				two_preagg_put_attr_val(o, &ctx->pb, grp, ctx->pb.spine_attr_dim[s], ctx->pb.spine_attr_zleaf[s],
 										ctx->pb.spine_attr_zones[s], &tmp, 0);
 				break;
 			case STWO_KEY_DIM:
-				tmp.type = outer_key_vec_type(typid);
+				tmp.type = sift_agg_vec_type_of(typid);
 				two_preagg_put_lookup_pay(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, &tmp, 0);
 				break;
 			case STWO_KEY_JEXPR:

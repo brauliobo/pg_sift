@@ -21,22 +21,6 @@
 #include "col/f2/agg/two_scope/int.h"
 #include "core/memtrack.h"
 
-static SiftVecType
-outer_vec_type(Oid typid)
-{
-	typid = getBaseType(typid);
-	if (!sift_agg_type_native(typid))
-		return SVEC_DATUM;
-	switch (sift_agg_class(typid))
-	{
-		case SAGG_C_I32:	return SVEC_I32;
-		case SAGG_C_F64:	return SVEC_F64;
-		case SAGG_C_BOOL:	return SVEC_BOOL;
-		case SAGG_C_TEXT:	return SVEC_STRVIEW;
-		default:			return SVEC_I64;
-	}
-}
-
 static void
 put_dim_val_to_vec(const SiftF2Scope *sc, int dim, int64 gkey, SiftVec *v, uint32 n)
 {
@@ -376,7 +360,7 @@ two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGrou
 		const Oid	typid = getBaseType(tp->outer_spec->key[i].typid);
 		SiftVecType vt = tp->ext->keys[i].kind == STWO_KEY_MONTH ? SVEC_I32 :
 			tp->ext->keys[i].kind == STWO_KEY_RDIM_PAY ?
-			sift_agg_preagg_star_vec_type(tp->rdim, tp->ext->keys[i].idx) : outer_vec_type(typid);
+			sift_agg_preagg_star_vec_type(tp->rdim, tp->ext->keys[i].idx) : sift_agg_vec_type_of(typid);
 		const bool	is_datum = vt == SVEC_DATUM;
 		int16		typlen = 0;
 		bool		typbyval = false;

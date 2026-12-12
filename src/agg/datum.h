@@ -45,6 +45,8 @@ extern void sift_agg_refuse_nan(const SiftVec *v, const SiftBatchSel *bs);
 extern void sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d);
 /* The value d of typid (a domain counts as its base type) into row n of v, a native vector of its class or a SVEC_DATUM, made valid there: a value passed by reference is copied into the current memory context */
 extern void sift_agg_vec_put_datum(SiftVec *v, uint32 n, Oid typid, Datum d);
+/* The vector the values of typid (a domain counts as its base type) are read into: a native vector of its class, else SVEC_DATUM */
+extern SiftVecType sift_agg_vec_type_of(Oid typid);
 /* The type of the native vector the results of typid are (SVEC_I64, SVEC_F64 or SVEC_STRVIEW) */
 extern SiftVecType sift_agg_result_vec_type(Oid typid);
 

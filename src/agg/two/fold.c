@@ -52,26 +52,6 @@ struct TwoFold
 	uint64		stream_parallel_batches;
 };
 
-static SiftVecType
-vec_type(Oid typid)
-{
-	if (!sift_agg_type_native(typid))
-		return SVEC_DATUM;
-	switch (sift_agg_class(typid))
-	{
-		case SAGG_C_I32:
-			return SVEC_I32;
-		case SAGG_C_F64:
-			return SVEC_F64;
-		case SAGG_C_BOOL:
-			return SVEC_BOOL;
-		case SAGG_C_TEXT:
-			return SVEC_STRVIEW;
-		default:
-			return SVEC_I64;
-	}
-}
-
 static Size
 elem_size(SiftVecType t)
 {
@@ -94,7 +74,7 @@ static void
 input_init(TwoIn *in, Expr *e, MemoryContext cx)
 {
 	in->typid = getBaseType(exprType((Node *) e));
-	in->type = vec_type(in->typid);
+	in->type = sift_agg_vec_type_of(in->typid);
 	get_typlenbyval(in->typid, &in->typlen, &in->typbyval);
 	in->expr = ExecInitExpr(e, NULL);
 	in->data = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * elem_size(in->type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);

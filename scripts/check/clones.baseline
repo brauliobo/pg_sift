@@ -109,7 +109,7 @@ src/agg/topn/tourn.c	9
 src/agg/tseries_fast.c	22
 src/agg/two/disjoint.c	9
 src/agg/two/exec.c	9
-src/agg/two/fold.c	29
+src/agg/two/fold.c	13
 src/agg/two/hash.c	22
 src/agg/unnest/cells.c	16
 src/agg/unnest/jsonb.c	10
@@ -236,9 +236,9 @@ src/col/f2/agg/two_preagg.c	99
 src/col/f2/agg/two_preagg_comp.c	75
 src/col/f2/agg/two_preagg_derived.c	8
 src/col/f2/agg/two_preagg_par.c	9
-src/col/f2/agg/two_preagg_spine.c	37
+src/col/f2/agg/two_preagg_spine.c	25
 src/col/f2/agg/two_scope/collect.c	47
-src/col/f2/agg/two_scope/emit.c	20
+src/col/f2/agg/two_scope/emit.c	8
 src/col/f2/agg/two_scope/plan.c	42
 src/col/f2/agg/unnest/cols.c	8
 src/col/f2/agg/unnest/emit.c	28

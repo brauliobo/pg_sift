@@ -249,6 +249,26 @@ sift_agg_vec_put_datum(SiftVec *v, uint32 n, Oid typid, Datum d)
 }
 
 SiftVecType
+sift_agg_vec_type_of(Oid typid)
+{
+	if (!sift_agg_type_native(typid))
+		return SVEC_DATUM;
+	switch (sift_agg_class(getBaseType(typid)))
+	{
+		case SAGG_C_I32:
+			return SVEC_I32;
+		case SAGG_C_F64:
+			return SVEC_F64;
+		case SAGG_C_BOOL:
+			return SVEC_BOOL;
+		case SAGG_C_TEXT:
+			return SVEC_STRVIEW;
+		default:
+			return SVEC_I64;
+	}
+}
+
+SiftVecType
 sift_agg_result_vec_type(Oid typid)
 {
 	switch (sift_agg_class(getBaseType(typid)))
