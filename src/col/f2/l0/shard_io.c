@@ -128,6 +128,8 @@ my_shard(void)
 #ifdef SIFT_TESTING
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_shard_0") != NULL)
 		return 0;
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_shard_1") != NULL)
+		return 1;
 #endif
 	return sift_l0_shard_of(sift_shm_my_procno(), SIFT_L0_SHARD_ABS_MAX);
 }

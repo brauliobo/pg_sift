@@ -10,6 +10,7 @@ autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
 sift.test_limits = 'f2_granule_rows=64'
+sift.agg_force = on
 sift.test_agg_par_min_rows = 0
 maintenance_work_mem = '4MB'
 max_parallel_workers = 2
@@ -32,22 +33,10 @@ hot=$(sql shards "CREATE EXTENSION pg_sift_test CASCADE" \
 	"SELECT sift._test_f2_l0_hot_promote('facts_idx', true)") || bail "setup failed"
 check "promotion places the existing L0 rows in shard zero" test "$hot" = t
 
-# Keep a writer in slot zero's stripe connected if it is offered first, then take the next slot.
-writers=()
-for writer in writer_a writer_b; do
-	sess_open shards "$writer"
-	writers+=("$writer")
-	sess_say "$writer" "\\set ON_ERROR_STOP on"
-	sess_say "$writer" "SELECT 'shard=' || (id & 7) FROM pg_stat_get_backend_idset() id WHERE pg_stat_get_backend_pid(id) = pg_backend_pid();"
-	wait_for "grep -q '^shard=' '$D/$writer.out'" 10 || bail "could not identify the writer's shard"
-	shard=$(sed -n 's/^shard=//p' "$D/$writer.out")
-	(( shard == 0 )) || break
-done
-(( shard != 0 )) || bail "the second writer needs a different shard"
-sess_say "$writer" "INSERT INTO facts SELECT i, 'second' FROM generate_series(2000, 2127) i; ANALYZE facts;"
-for writer in "${writers[@]}"; do sess_close "$writer" || bail "inserting the second shard failed"; done
-
-fixture=$(sql shards "SELECT l0_hot_dirs('facts_idx'), count(*) FILTER (WHERE what = 'col_delta') FROM sift.col_extents('facts_idx')") || bail "could not inspect the fixture"
+fixture=$(sql shards "SET sift.test_dsm_fail = 'l0_shard_1'" \
+	"INSERT INTO facts SELECT i, 'second' FROM generate_series(2000, 2127) i" \
+	"ANALYZE facts" \
+	"SELECT l0_hot_dirs('facts_idx'), count(*) FILTER (WHERE what = 'col_delta') FROM sift.col_extents('facts_idx')") || bail "second shard setup failed"
 check "one hot partition and one column-delta extent" test "$fixture" = '1|1'
 
 gate=35261
@@ -88,7 +77,6 @@ BEGIN
 	parallel_ok := jsonb_path_exists(p, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @."Parallel Aware" == true)')
 		AND jsonb_path_exists(p, '$.**."Workers Launched" ? (@ == 2)');
 	SET LOCAL max_parallel_workers_per_gather = 0;
-	SET LOCAL sift.agg_force = on;
 	EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT JSON) CREATE TEMP TABLE serial_rows AS ' || q INTO p;
 	serial_ok := jsonb_path_exists(p, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @."Parallel Aware" == false)');
 	SET LOCAL sift.agg_force = off;
