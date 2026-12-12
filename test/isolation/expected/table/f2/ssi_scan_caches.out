@@ -11,9 +11,9 @@ busy
 f   
 (1 row)
 
-parts        
--------------
-3:1000 7:1000
+parts|rows_by_gen
+-----+-----------
+    2|{1000,1000}
 (1 row)
 
 step s1warm: SELECT count(*), sum(v) FROM iso_sc WHERE id > 0;
@@ -58,9 +58,9 @@ busy
 f   
 (1 row)
 
-parts        
--------------
-3:1000 7:1000
+parts|rows_by_gen
+-----+-----------
+    2|{1000,1000}
 (1 row)
 
 step s1warm: SELECT count(*), sum(v) FROM iso_sc WHERE id > 0;

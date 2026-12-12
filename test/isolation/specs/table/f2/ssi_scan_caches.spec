@@ -35,7 +35,8 @@ setup
 {
 	DELETE FROM iso_sc WHERE id = 500;
 	UPDATE iso_sc SET v = 1 WHERE id = 501;
-	SELECT string_agg(gen || ':' || rows, ' ' ORDER BY gen) AS parts FROM sift.table_segments('iso_sc');
+	SELECT count(DISTINCT gen) AS parts, array_agg(rows ORDER BY gen) AS rows_by_gen
+	FROM sift.table_segments('iso_sc');
 }
 
 teardown
