@@ -28,9 +28,10 @@ RESET enable_seqscan;
 RESET sift.test_col_dict_shared;
 RESET sift.test_create_format1;
 
--- A fresh database still shares the manifest pool and its eviction count with other databases.
-SELECT limit_bytes AS pool_limit FROM sift.shared_memory_pools() WHERE pool = 'manifest' \gset
-SELECT sift._test_shm_release(0, :pool_limit) WHERE sift._test_shm_reserve(0, :pool_limit) \gset
+-- Evict earlier databases' blocks and snapshots. The fixed UNIQUE Bloom cache stays charged to the manifest pool.
+SELECT coalesce(sum(mapped_bytes), 0) AS bloom_bytes FROM sift.shared_memory() WHERE name = 'sift_uniq_bloom' \gset
+SELECT limit_bytes - :bloom_bytes AS room FROM sift.shared_memory_pools() WHERE pool = 'manifest' \gset
+SELECT sift._test_shm_release(0, :room) WHERE sift._test_shm_reserve(0, :room) \gset
 
 -- Leave 256 KiB for snapshots.
 SELECT sift._test_shm_manifest_stat('evictions') AS evictions \gset
@@ -52,7 +53,7 @@ FROM generate_series(960000, 960023) AS rel;
 
 SELECT sift._test_shm_manifest_stat('snaps_live') AS snaps_left,
        sift._test_shm_manifest_stat('snap_bytes') AS bytes_left,
-       sift._test_shm_pool_used(0) AS pool_left;
+       sift._test_shm_pool_used(0) - :bloom_bytes AS pool_left;
 
 \pset format unaligned
 CREATE EXTENSION dblink;
