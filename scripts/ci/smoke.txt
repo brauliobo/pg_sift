@@ -50,3 +50,4 @@ agg/par/mem_admission
 col/f2/shrink_preflight
 col/conn/coexist
 col/scope/journal_edges
+table/f2/col_delta_dir_dropsnap
