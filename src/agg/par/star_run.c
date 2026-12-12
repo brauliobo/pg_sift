@@ -32,17 +32,14 @@ static bool
 star_fill(void *arg, int worker, const SiftPinSlot *sl, SiftArena *scratch, SiftParGroupBatch *out, SiftErr *err)
 {
 	const StarRun *r = arg;
-	ColView		cv[FACT_COLS_MAX];
 	SiftParCol	col[FACT_COLS_MAX];
 	uint64	   *active;
 	uint32		nact;
 
-	if (!sift_agg_pin_slot_cols(sl, scratch, err, r->leaf, r->nfact, NULL, cv, &active, &nact))
+	if (!sift_agg_pin_slot_cols(sl, scratch, err, r->leaf, r->nfact, col, &active, &nact))
 		return false;
 	if (nact == 0)
 		return true;
-	for (int i = 0; i < r->nfact; i++)
-		col[i] = (SiftParCol) {.v = cv[i].i,.isnull = cv[i].isnull};
 	return sift_par_star_batch(r->st, worker, col, active, sift_pin_slot_nrows(sl), err, out);
 }
 

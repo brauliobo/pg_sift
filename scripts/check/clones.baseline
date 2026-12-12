@@ -57,8 +57,8 @@ src/agg/par/qual.c	11
 src/agg/par/radix.c	8
 src/agg/par/run_distinct.c	8
 src/agg/par/run_group.c	8
-src/agg/par/star_run.c	12
-src/agg/par/tseries_run.c	12
+src/agg/par/star_run.c	9
+src/agg/par/tseries_run.c	9
 src/agg/par/winpart.c	18
 src/agg/plan/ast.c	14
 src/agg/plan/cte.c	38

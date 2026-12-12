@@ -13,6 +13,7 @@
 #include "postgres.h"
 
 #include "agg/gpu/scan.h"
+#include "agg/par/cols.h"
 #include "agg/par/group.h"
 #include "agg/par/wordsink.h"
 #include "agg/engine.h"
@@ -55,7 +56,7 @@ extern void sift_agg_pinrun_end(SiftAggPinRun *r);
  * What every fill starts with (pure C): the rows of the granule that its deletion vector and predicates leave, as a bitmap of SIFT_PIN_ACTIVE_WORDS words in *active, and the leaves leaf[i] decoded for
  * them into cv[i] (the codes of a dictionary for the leaf i with codes[i]; codes NULL: none). *nact == 0: no row is left and nothing is decoded.
  */
-extern bool sift_agg_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const int *leaf, int nleaves, const bool *codes, ColView *cv, uint64 **active, uint32 *nact);
+extern bool sift_agg_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const int *leaf, int nleaves, SiftParCol *col, uint64 **active, uint32 *nact);
 
 /* The group of a run of the words of agg/par/wordsink.h, in the form the statement's groups take */
 extern void sift_agg_pin_fold_words(SiftAggGroup *g, const SiftAggSpec *spec, const SiftParWordShape *sh, const SiftParGroupRow *row);

@@ -130,17 +130,14 @@ static bool
 ts_fill(void *arg, int worker, const SiftPinSlot *sl, SiftArena *scratch, SiftParGroupBatch *out, SiftErr *err)
 {
 	const TsRun *t = arg;
-	ColView		cv[SIFT_TS_LEAVES_MAX];
 	SiftParCol	col[SIFT_TS_LEAVES_MAX];
 	uint64	   *active;
 	uint32		nact;
 
-	if (!sift_agg_pin_slot_cols(sl, scratch, err, t->leaf, t->nleaves, NULL, cv, &active, &nact))
+	if (!sift_agg_pin_slot_cols(sl, scratch, err, t->leaf, t->nleaves, col, &active, &nact))
 		return false;
 	if (nact == 0)
 		return true;
-	for (int i = 0; i < t->nleaves; i++)
-		col[i] = (SiftParCol) {.v = cv[i].i,.isnull = cv[i].isnull};
 	return sift_tseries_batch(&t->sh, col, active, nact, sift_pin_slot_nrows(sl), scratch, err, out);
 }
 

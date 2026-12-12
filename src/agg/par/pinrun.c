@@ -276,7 +276,7 @@ sift_agg_pinrun_end(SiftAggPinRun *r)
 /* ---- the statements ---- */
 
 bool
-sift_agg_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const int *leaf, int nleaves, const bool *codes, ColView *cv, uint64 **active, uint32 *nact)
+sift_agg_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const int *leaf, int nleaves, SiftParCol *col, uint64 **active, uint32 *nact)
 {
 	struct SiftStrMemo *memo = sift_pin_memo_new(a);
 	uint16	   *rows = NULL;
@@ -301,8 +301,13 @@ sift_agg_pin_slot_cols(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, const 
 				rows[i++] = w * 64 + __builtin_ctzll(bits);
 	}
 	for (int i = 0; i < nleaves; i++)
-		if (!sift_pin_slot_view_a(sl, a, err, memo, leaf[i], codes != NULL && codes[i], rows, rows != NULL ? (int) *nact : 0, &cv[i]))
+	{
+		ColView		cv;
+
+		if (!sift_pin_slot_view_a(sl, a, err, memo, leaf[i], false, rows, rows != NULL ? (int) *nact : 0, &cv))
 			return false;
+		col[i] = (SiftParCol) {.v = cv.i,.isnull = cv.isnull};
+	}
 	return true;
 }
 
