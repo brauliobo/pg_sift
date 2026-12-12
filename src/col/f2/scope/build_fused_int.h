@@ -12,6 +12,8 @@
 #include "utils/dsa.h"
 
 #include "col/f2/cube/merge_par.h"
+#include "col/f2/cube/probe.h"
+#include "col/f2/scope/probe.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/lz4file.h"
@@ -38,14 +40,8 @@ typedef struct FuseScope
 	uint32		dict_n;
 	uint16		dict_off[FUSE_DICT_CAP + 1];
 	char		dict_data[FUSE_DICT_BYTES];
-	uint32		pm_nkeys;
-	uint32		pm_nmembers;
-	uint64		pm_npairs;
-	bool		pm_from_btree;
-	Size		keys_off;
-	Size		members_off;
-	Size		offsets_off;
-	Size		ords_off;
+	SiftPairRef pairs;
+	Size		pairs_off;
 	bool		merge_active;	/* Phase 3 parallel scope merge planned and active for this scope */
 	pg_atomic_uint64 merge_peak_bytes;	/* high-water merge context bytes across Phase 3 participants */
 	SiftScopeParMergePlan merge_plan;
@@ -86,6 +82,8 @@ struct SiftF2ScopeFuse
 	Relation	heap;
 	Relation	index;
 	FuseHdr    *h;
+	SiftScopePairMap **owned;
+	int			nowned;
 	Size		size;
 	FileSet    *fs;				/* the objects of a parallel build, by name; NULL: in local[] */
 	SharedFileSet *sfs;			/* leader's SharedFileSet for Phase 3 shard handoff; NULL: serial */
@@ -123,16 +121,7 @@ sift_f2s_fuse_lens(const FuseHdr *h)
 static inline SiftScopePairMap
 sift_f2s_fuse_pm_view(FuseHdr *h, const FuseScope *s)
 {
-	return (SiftScopePairMap) {
-		.nmembers = s->pm_nmembers,
-		.npairs = s->pm_npairs,
-		.nkeys = s->pm_nkeys,
-		.member_ids = FUSE_AT(h, s->members_off),
-		.offsets = FUSE_AT(h, s->offsets_off),
-		.key_ordinals = FUSE_AT(h, s->ords_off),
-		.scope_keys = FUSE_AT(h, s->keys_off),
-		.from_btree = s->pm_from_btree
-	};
+	return sift_f2s_pair_attach(&s->pairs, FUSE_AT(h, s->pairs_off));
 }
 
 static inline void

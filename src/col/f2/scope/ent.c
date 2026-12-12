@@ -610,16 +610,13 @@ static uint32
 ent_owns_count(void *arg, int64 member, const int64 *keys, uint32 nkeys, bool semi)
 {
 	SiftScopePairMap *pm = parts_pairs(arg);
-	const uint32 *ords;
-	uint32		n,
-				owners = 0;
+	SiftScopeOwners it = sift_spm_owners(pm, member);
+	uint32		ord, owners = 0;
 
-	if (!sift_spm_slice(pm, member, &ords, &n))
-		return 0;
-	if (n <= nkeys)
-		for (uint32 j = 0; j < n && !(semi && owners > 0); j++)
+	if (it.end - it.pos <= nkeys)
+		while (!(semi && owners > 0) && sift_spm_next(&it, &ord))
 		{
-			int64		k = sift_spm_key_of(pm, ords[j]);
+			int64		k = sift_spm_key_of(pm, ord);
 
 			owners += bsearch(&k, keys, nkeys, sizeof(int64), sift_cmp_i64) != NULL;
 		}

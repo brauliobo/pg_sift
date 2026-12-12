@@ -24,6 +24,7 @@
 #include "core/catname.h"
 #include "core/cmp.h"
 #include "core/horizon.h"
+#include "core/inspect.h"
 #include "core/memtrack.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_keys);
@@ -35,6 +36,40 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh_cas);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
+
+PG_FUNCTION_INFO_V1(sift_test_scope_totals);
+
+Datum
+sift_test_scope_totals(PG_FUNCTION_ARGS)
+{
+	Relation	base = f2t_open_col_index(fcinfo, AccessShareLock);
+	Relation	summary = index_open(sift_rel_must_exist(PG_GETARG_OID(1)), AccessShareLock);
+	const SiftScopeStorage storage = {.base = base,.summaries = summary};
+	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
+	SiftScopeMeta meta;
+
+	sift_inspect_expect(RelationGetRelid(summary), "sift_scope", NULL);
+	sift_horizon_vacuum_read_begin(base);
+	if (!sift_scope_storage_open(&storage, 0, &meta, 0))
+		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("missing published scope")));
+	for (uint32 i = 0; i < meta.hdr.nkeys; i++)
+	{
+		SiftScopeL2Root buf;
+		const SiftScopeL2Root *root = sift_scope_root_at(&meta, i, &buf);
+		SiftScopeCubeAcc cube;
+
+		if (!sift_scope_key_cube(&meta, root, SIFT_SCOPE_NO_MONTH, &cube) || cube.shape.nmeas != 1 || cube.shape.float_meas)
+			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("expected a stored cube with one integer measure")));
+		f2t_srf_put(rsi, (Datum[]) {Int64GetDatum(root->scope_key), Int64GetDatum(cube.row_count),
+					 Int64GetDatum(cube.leaf[0].sum)}, (bool[3]) {false});
+		sift_scube_free(&cube);
+	}
+	sift_scope_meta_close(&meta);
+	sift_horizon_vacuum_read_end(base);
+	index_close(summary, NoLock);
+	index_close(base, NoLock);
+	return (Datum) 0;
+}
 
 PG_FUNCTION_INFO_V1(sift_test_scope_storage);
 PG_FUNCTION_INFO_V1(sift_test_scope_stale_chunk_move);

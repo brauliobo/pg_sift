@@ -989,6 +989,7 @@ col/f2/scope/pack_par.c
 col/f2/scope/pairs.c
 col/f2/scope/prebuilt.c
 col/f2/scope/probe.c
+col/f2/scope/probe.h
 col/f2/scope/probe_cache.c
 col/f2/scope/refresh.c
 col/f2/scope/refresh_policy.h

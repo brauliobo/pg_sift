@@ -7,7 +7,7 @@
  * cardinalities, key-presence flags, and variant-exception flags) and the clustering from the pairs (a scope clustered when the member leads the key order).
  * Each part gets an object of its own, its granules numbered from 0. Once the parts are in the manifest the leader verifies, scope by scope, that those decisions
  * hold on the written parts; the objects of each scope that holds are joined in the order of the manifest (sift_scope_merge) and published; any other scope (coded
- * members, probed pairs, map measures the first phase cannot infer) is built after the parts by the participants of a parallel build, alone.
+ * members, map measures the first phase cannot infer) is built after the parts by the participants of a parallel build, alone.
  */
 #include "postgres.h"
 
@@ -28,12 +28,6 @@
 #include "core/tempfile.h"
 
 #include "col/f2/scope/build_fused_int.h"
-
-static SiftScopePairMap
-pm_view(FuseHdr *h, const FuseScope *s)
-{
-	return sift_f2s_fuse_pm_view(h, s);
-}
 
 /* The leaves as the rows of the first phase have them: every leaf reads as the cubes need (an index), its NULLs as the codecs counted them, an integer rising when it leads the key order */
 typedef struct CodecShapes
@@ -66,11 +60,6 @@ prepare(Relation heap, Relation index, SiftF2Store *store, int ord, Snapshot sna
 	if (sift_f2s_mem_open(heap, index, store, cfg, true) != NULL)
 		return false;
 	*pm = sift_f2s_build_pairs(heap, index, cfg, snap, sift_f2s_key_map(heap, index, cfg->spec, true));
-	if ((*pm)->probe != NULL)
-	{
-		sift_spm_free(*pm);
-		return false;
-	}
 	sift_f2s_spec_init(index, store, cfg, snap, sift_manifest_new_gen(index, 1), spec);
 	spec->flags |= SIFT_SMETA_L2_ONLY;
 	return true;
@@ -104,10 +93,7 @@ fuse_header_size(int n, int nranges, int max_participants, SiftScopePairMap *con
 		return false;
 	for (int i = 0; i < n; i++)
 	{
-		if (!fuse_add_bytes(&size, (Size) pm[i]->nkeys, sizeof(int64)) ||
-			!fuse_add_bytes(&size, (Size) pm[i]->nmembers, sizeof(int64)) ||
-			!fuse_add_bytes(&size, (Size) pm[i]->nmembers + 1, sizeof(uint64)) ||
-			!fuse_add_bytes(&size, (Size) pm[i]->npairs, sizeof(uint32)))
+		if (!fuse_add_bytes(&size, sift_f2s_pair_bytes(pm[i]), 1))
 			return false;
 	}
 	if (!fuse_add_bytes(&size, (Size) n * (Size) max_participants, sizeof(uint64)))
@@ -157,29 +143,17 @@ fuse_begin(Relation heap, Relation index, SiftF2Store *store, int nranges, int m
 	{
 		FuseScope  *fs = &h->scope[i];
 
-		*fs = (FuseScope) {.ord = ord[i],.excl_leaf = -1,.gen = spec[i].meta_epoch,.spec = spec[i],.pm_nkeys = pm[i]->nkeys,.pm_nmembers = pm[i]->nmembers,.pm_npairs = pm[i]->npairs,
-			.pm_from_btree = pm[i]->from_btree};
+		*fs = (FuseScope) {.ord = ord[i],.excl_leaf = -1,.gen = spec[i].meta_epoch,.spec = spec[i],
+			.pairs_off = size,.pairs = sift_f2s_pair_share(pm[i], FUSE_AT(h, size))};
 		fs->spec.map_meas = NULL;
 		fs->spec.list_meas = NULL;
 		fs->spec.output = fs->spec.scratch = NULL;
-		fs->keys_off = size;
-		memcpy(FUSE_AT(h, size), pm[i]->scope_keys, sizeof(int64) * pm[i]->nkeys);
-		size += MAXALIGN(sizeof(int64) * pm[i]->nkeys);
-		fs->members_off = size;
-		memcpy(FUSE_AT(h, size), pm[i]->member_ids, sizeof(int64) * pm[i]->nmembers);
-		size += MAXALIGN(sizeof(int64) * pm[i]->nmembers);
-		fs->offsets_off = size;
-		memcpy(FUSE_AT(h, size), pm[i]->offsets, sizeof(uint64) * ((Size) pm[i]->nmembers + 1));
-		size += MAXALIGN(sizeof(uint64) * ((Size) pm[i]->nmembers + 1));
-		fs->ords_off = size;
-		memcpy(FUSE_AT(h, size), pm[i]->key_ordinals, sizeof(uint32) * pm[i]->npairs);
-		size += MAXALIGN(sizeof(uint32) * pm[i]->npairs);
-		sift_spm_free(pm[i]);
+		size += MAXALIGN(sift_f2s_pair_bytes(pm[i]));
 	}
 	h->lens_off = size;
 	size += MAXALIGN(sizeof(uint64) * n * max_p);
 	fz = palloc0(sizeof(*fz));
-	*fz = (SiftF2ScopeFuse) {.heap = heap,.index = index,.h = h,.size = size,.snap = snap,.cx = CurrentMemoryContext,.who = 0};
+	*fz = (SiftF2ScopeFuse) {.heap = heap,.index = index,.h = h,.size = size,.snap = snap,.cx = CurrentMemoryContext,.owned = pm,.nowned = n};
 	fz->local = palloc0(sizeof(BufFile *) * n * max_p);
 	return fz;
 }
@@ -274,9 +248,11 @@ fuse_clustering(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftS
 		epoch++;
 		for (uint32 i = lo; i < hi; i++)
 		{
-			if (pm->offsets[i] < pm->offsets[i + 1])
+			SiftScopeMemberSpan span = sift_spm_member_at(pm, i);
+
+			if (span.first < span.end)
 			{
-				uint32		ko = pm->key_ordinals[pm->offsets[i]];
+				uint32		ko = sift_spm_ordinal_at(pm, span.first);
 
 				if (seen[ko] != epoch)
 				{
@@ -300,7 +276,7 @@ fuse_clustering(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftS
 static bool
 decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes, const SiftBuildSharedCodecs *codecs, FuseScope *fs)
 {
-	SiftScopePairMap pm = pm_view(fz->h, fs);
+	SiftScopePairMap pm;
 	SiftF2ScopeCfg cfg;
 	SiftScopeDimPlan dim_plan = {0};
 
@@ -312,7 +288,9 @@ decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes,
 		return false;
 	fs->spec.shape.ndsets = cfg.shape.ndsets;
 	fs->spec.dset_filter_meas = (int16) cfg.dset_filter_meas;
+	pm = sift_f2s_fuse_pm_view(fz->h, fs);
 	fs->excl_leaf = sift_f2s_decide(shapes, &cfg, store, fuse_clustering(store, &cfg, &pm, codecs->total_rows), &fs->spec);
+	pm.probe->close(pm.probe->arg);
 	if (!sift_f2s_dims_from_p1(store, codecs, &cfg, fs->excl_leaf, &fs->spec, &dim_plan) || !pack_dim_plan(fs, &dim_plan))
 		return false;
 	if (sift_f2s_use_l1_meas_only(fz->index, &fs->spec.shape))
@@ -502,6 +480,7 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		spec.list_meas = &wb->lists;
 		spec.output = &wb->out;
 		spec.em_dropped = &fs->em_dropped;
+		spec.partial = true;
 		spec.mem_budget = fz->h->mem_budget;
 		spec.pool_limit = sift_scope_inline_pool_cap(Max(fz->h->mem_budget / 8, (uint64) BLCKSZ));
 		wb->b = sift_scope_build_begin(&spec, &wb->pm);
@@ -591,6 +570,7 @@ sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz)
 			wb->out = (SiftScopeWrite) {.append = sift_lz4w_write,.arg = &lz4w};
 			sift_scope_build_end(wb->b, NULL, NULL);
 			wb->b = NULL;
+			wb->pm.probe->close(wb->pm.probe->arg);
 			disk_len = sift_lz4w_finish(&lz4w);
 			MemoryContextSwitchTo(old);
 			obj_close(fz, &f, sift_buffile_close);
@@ -879,8 +859,12 @@ scopes_holding(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftManifestRead *
 		SiftF2ScopeCfg cfg;
 		SiftScopePairMap pm;
 
-		if (mr->n > 0 && holds(fz, store, s, manifest_parts(fz, store, mr, s, flags, &cfg, &pm), &pm))
-			held |= 1u << s;
+		if (mr->n > 0)
+		{
+			if (holds(fz, store, s, manifest_parts(fz, store, mr, s, flags, &cfg, &pm), &pm))
+				held |= 1u << s;
+			pm.probe->close(pm.probe->arg);
+		}
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(scx);
 		if ((held & (1u << s)) == 0)
@@ -934,6 +918,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 			if (nrefs > 0)
 				SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_NEXT);
 			refs[nrefs] = merge_scope(fz, s, p, &pm, (flags & SIFT_SCOPEREF_PREBUILT) != 0);
+			pm.probe->close(pm.probe->arg);
 			refs[nrefs++].flags = flags;
 			fused |= 1u << fz->h->scope[s].ord;
 			MemoryContextSwitchTo(prev);
@@ -960,6 +945,8 @@ fuse_close(SiftF2ScopeFuse *fz, bool unwind)
 	builders_close(fz, unwind);
 	for (int i = 0; fz->fs == NULL && i < fz->h->nscopes * fz->h->max_participants; i++)
 		(unwind ? sift_buffile_close_unwind : sift_buffile_close) (&fz->local[i]);
+	for (int i = 0; i < fz->nowned; i++)
+		sift_spm_free(fz->owned[i]);
 	UnregisterSnapshot(fz->snap);
 }
 

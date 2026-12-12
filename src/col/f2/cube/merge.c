@@ -116,14 +116,14 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 
 	if (key_lo < key_hi && key_lo > 0)
 	{
-		const int64 start_key = job->pm->scope_keys[key_lo];
+		const int64 start_key = sift_spm_key_of(job->pm, key_lo);
 
 		for (uint32 s = 0; s < job->nsrc; s++)
 			cursor[s] = find_first_root_ge(job->src[s].meta, start_key);
 	}
 	for (uint32 o = key_lo; o < key_hi; o++)
 	{
-		const int64 key = job->pm->scope_keys[o];
+		const int64 key = sift_spm_key_of(job->pm, o);
 		uint32		nhave = 0,
 					only = 0;
 
@@ -173,7 +173,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 	}
 	else if (key_lo < key_hi)
 	{
-		const int64 end_key = job->pm->scope_keys[key_hi - 1];
+		const int64 end_key = sift_spm_key_of(job->pm, key_hi - 1);
 
 		for (uint32 s = 0; s < job->nsrc; s++)
 		{

@@ -80,7 +80,7 @@ order_desc_cmp(const void *a, const void *b, void *arg)
 static uint64
 key_weight(const SiftScopeMergeJob *job, uint32 o, uint32 *cursor, SiftScopeL2Root *rbuf)
 {
-	const int64 key = job->pm->scope_keys[o];
+	const int64 key = sift_spm_key_of(job->pm, o);
 	uint64		w = 0;
 	uint32		nhave = 0;
 

@@ -13,6 +13,7 @@
 #include "core/cmp.h"
 #include "core/span.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/probe.h"
 #include "col/f2/cube/wire.h"
 
 typedef SiftRouteView RouteView;
@@ -144,17 +145,14 @@ sift_homes_fit(const SiftHomeSet *s, SiftScopePairMap *pm, uint32 ord)
 
 	for (uint32 i = 0; i < s->nruns; i++)
 	{
-		uint64		lo,
-					hi;
+		SiftScopeOwners it = sift_spm_owners(pm, s->runs[i].entity_id);
+		uint32		key;
 		bool		has = false;
 
-		if (sift_spm_find(pm, s->runs[i].entity_id, &lo, &hi))
+		while (sift_spm_next(&it, &key))
 		{
-			for (uint64 q = lo; q < hi; q++)
-			{
-				has |= pm->key_ordinals[q] == ord;
-				fit |= pm->key_ordinals[q] != ord ? SIFT_HOMES_OTHER : 0;
-			}
+			has |= key == ord;
+			fit |= key != ord ? SIFT_HOMES_OTHER : 0;
 		}
 		if (!has && ord != UINT32_MAX)
 			fit |= SIFT_HOMES_LACK;
@@ -360,29 +358,53 @@ get_u32(const SiftScopeSection *s, uint64 base, uint32 i)
 	return x;
 }
 
-/* The homes of the entity at index at: how many, and the first max of them */
-uint32
-sift_ent_route_view_homes(const SiftRouteView *v, uint32 at, int64 *homes, uint32 max)
+static SiftScopeMemberSpan
+route_member(void *arg, uint32 at)
 {
-	uint32		ref = get_u32(v->s, v->refs, at),
-				cnt = 1,
-				off = 0;
+	const RouteView *v = arg;
+	uint32		ref = get_u32(v->s, v->refs, at);
+	uint64		first = v->refs / sizeof(uint32) + at;
+	uint32		count = 1;
 
 	if (ref & SIFT_ENT_ROUTE_MULTI)
 	{
-		off = ref & ~SIFT_ENT_ROUTE_MULTI;
-		SIFT_INVARIANT(off < v->h.noverflow, "scope route: a reference outside the overflow pool");
-		cnt = get_u32(v->s, v->over, off++);
-		SIFT_INVARIANT(cnt > 1 && (uint64) off + cnt <= v->h.noverflow, "scope route: an overflow record that does not fit the pool");
-	}
-	for (uint32 i = 0; i < cnt && i < max; i++)
-	{
-		uint32		k = ref & SIFT_ENT_ROUTE_MULTI ? get_u32(v->s, v->over, off + i) : ref;
+		uint32		off = ref & ~SIFT_ENT_ROUTE_MULTI;
 
-		SIFT_INVARIANT(k < v->h.nhome_keys, "scope route: a home that is not among the keys");
-		homes[i] = get_i64(v->s, v->keys, k);
+		SIFT_INVARIANT(off < v->h.noverflow, "scope route: a reference outside the overflow pool");
+		count = get_u32(v->s, v->over, off++);
+		SIFT_INVARIANT(count > 1 && (uint64) off + count <= v->h.noverflow, "scope route: an overflow record that does not fit the pool");
+		first = v->over / sizeof(uint32) + off;
 	}
-	return cnt;
+	return (SiftScopeMemberSpan) {get_i64(v->s, v->ids, at), first, first + count};
+}
+
+static uint32
+route_ordinal(void *arg, uint64 pos)
+{
+	const RouteView *v = arg;
+	uint32		k = get_u32(v->s, pos * sizeof(uint32), 0);
+
+	SIFT_INVARIANT(k < v->h.nhome_keys, "scope route: a home that is not among the keys");
+	return k;
+}
+
+static int64
+route_key(void *arg, uint32 pos)
+{
+	const RouteView *v = arg;
+
+	return get_i64(v->s, v->keys, pos);
+}
+
+uint32
+sift_ent_route_view_homes(const SiftRouteView *v, uint32 at, int64 *homes, uint32 max)
+{
+	SiftScopeMemberSpan span = route_member((void *) v, at);
+	uint32		count = span.end - span.first;
+
+	for (uint32 i = 0; i < count && i < max; i++)
+		homes[i] = route_key((void *) v, route_ordinal((void *) v, span.first + i));
+	return count;
 }
 
 static inline uint32
@@ -447,12 +469,11 @@ sift_scope_member_keys(const SiftScopeMeta *m, int64 member, int64 *keys, uint32
 static uint32
 pair_keys(const SiftScopePairMap *pm, uint32 member)
 {
-	uint64		start = pm->offsets[member];
-	uint64		end = pm->offsets[member + 1];
+	SiftScopeMemberSpan span = sift_spm_member_at(pm, member);
 	uint32		n = 1;
 
-	for (uint64 i = start + 1; i < end; i++)
-		n += pm->key_ordinals[i] != pm->key_ordinals[i - 1];
+	for (uint64 i = span.first + 1; i < span.end; i++)
+		n += sift_spm_ordinal_at(pm, i) != sift_spm_ordinal_at(pm, i - 1);
 	return n;
 }
 
@@ -478,14 +499,23 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 						errhint("Use fewer keys per member or disable primary-key clustering.")));
 	h.noverflow = (uint32) words;
 	sift_scope_write(out, &h, sizeof(h));
-	sift_scope_write(out, pm->scope_keys, (uint64) pm->nkeys * sizeof(int64));
-	for (uint32 m = 0; m < pm->nmembers; m += SIFT_ENT_ROUTE_FENCE)
-		sift_scope_write(out, &pm->member_ids[m], sizeof(int64));
-	sift_scope_write(out, pm->member_ids, (uint64) pm->nmembers * sizeof(int64));
+	for (uint32 i = 0; i < pm->nkeys; i++)
+	{
+		const int64 key = sift_spm_key_of(pm, i);
+
+		sift_scope_write(out, &key, sizeof(key));
+	}
+	for (int pass = 0; pass < 2; pass++)
+		for (uint64 m = 0; m < pm->nmembers; m += pass == 0 ? SIFT_ENT_ROUTE_FENCE : 1)
+		{
+			const int64 id = sift_spm_member_at(pm, m).id;
+
+			sift_scope_write(out, &id, sizeof(id));
+		}
 	for (uint32 m = 0; m < pm->nmembers; m++)
 	{
 		uint32		n = pair_keys(pm, m);
-		uint32		ref = n == 1 ? pm->key_ordinals[pm->offsets[m]] : overflow | SIFT_ENT_ROUTE_MULTI;
+		uint32		ref = n == 1 ? sift_spm_ordinal_at(pm, sift_spm_member_at(pm, m).first) : overflow | SIFT_ENT_ROUTE_MULTI;
 
 		sift_scope_write(out, &ref, sizeof(ref));
 		if (n > 1)
@@ -498,12 +528,16 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 
 		if (n > 1)
 		{
-			uint64		start = pm->offsets[m];
+			SiftScopeMemberSpan span = sift_spm_member_at(pm, m);
 
 			sift_scope_write(out, &n, sizeof(n));
-			for (uint64 i = start; i < pm->offsets[m + 1]; i++)
-				if (i == start || pm->key_ordinals[i] != pm->key_ordinals[i - 1])
-					sift_scope_write(out, &pm->key_ordinals[i], sizeof(uint32));
+			for (uint64 i = span.first; i < span.end; i++)
+			{
+				uint32		ord = sift_spm_ordinal_at(pm, i);
+
+				if (i == span.first || ord != sift_spm_ordinal_at(pm, i - 1))
+					sift_scope_write(out, &ord, sizeof(ord));
+			}
 		}
 	}
 	sift_scope_write_pad(out);
@@ -575,27 +609,48 @@ view_expand(const RouteView *v, SiftEntHome **out, uint64 *n, uint64 *cap)
 		pfree(over_owned);
 }
 
+static void
+route_close(void *arg)
+{
+	pfree(arg);
+}
+
+/* Validation borrows the published section until the old summary closes. */
 SiftScopePairMap *
 sift_scope_member_pairmap(const SiftScopeMeta *m)
 {
-	SiftEntHome *all = NULL;
-	uint64		n = 0,
-				cap = 0;
 	RouteView	v;
-	SiftScopeMemberKey *pairs;
+	RouteView  *view;
 	SiftScopePairMap *pm;
+	SiftScopePairProbe *probe;
 
 	if (!view_open(&m->member_keys, &v))
 		return NULL;
-	view_expand(&v, &all, &n, &cap);
-	/* check-memory: allow the pairs of one summary, which its member keys section holds */
-	pairs = MemoryContextAllocHuge(CurrentMemoryContext, (Size) Max(n, 1) * sizeof(SiftScopeMemberKey));
-	for (uint64 i = 0; i < n; i++)
-		pairs[i] = (SiftScopeMemberKey) {all[i].entity_id, all[i].home};
-	if (all != NULL)
-		pfree(all);
-	pm = sift_spm_build(pairs, n, false);
-	pfree(pairs);
+	pm = palloc0(sizeof(*pm));
+	view = palloc(sizeof(*view) + sizeof(*probe));
+	*view = v;
+	probe = (SiftScopePairProbe *) (view + 1);
+	*probe = (SiftScopePairProbe) {.arg = view,.member_at = route_member,.ordinal_at = route_ordinal,
+		.key_at = route_key,.close = route_close,.nsingle = v.h.nentities};
+	pm->probe = probe;
+	pm->nmembers = v.h.nentities;
+	pm->nkeys = v.h.nhome_keys;
+	pm->npairs = v.h.nentities;
+	if (v.h.noverflow)
+		for (uint32 i = 0; i < pm->nmembers; i++)
+		{
+			SiftScopeMemberSpan span = route_member(view, i);
+
+			if (span.end - span.first == 1)
+				continue;
+			pm->npairs += span.end - span.first - 1;
+			probe->nsingle--;
+			if (!probe->has_multi)
+			{
+				probe->has_multi = true;
+				probe->first_multi = span.id;
+			}
+		}
 	return pm;
 }
 

@@ -26,6 +26,7 @@
 
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/cube/probe.h"
+#include "col/f2/scope/probe.h"
 #include "col/f2/derived/span.h"
 #include "col/f2/scope/scope.h"
 #include "core/errctx.h"
@@ -69,20 +70,9 @@ typedef struct ParShared
 	SiftScopeListMeasures lists;
 	SiftScopeBuildSpec spec;
 	uint32		nparts;
-	uint32		pm_nkeys;
-	uint32		pm_nmembers;
-	uint64		pm_npairs;
+	SiftPairRef pairs;
 	uint32		dict_n;
-	bool		pm_from_btree;
-	bool		pm_probed;
-	bool		pm_repeat;
-	bool		pm_has_multi;
-	uint32		pm_nsingle;
-	int64		pm_first_multi;
-	Size		keys_off;
-	Size		members_off;
-	Size		offsets_off;
-	Size		ords_off;
+	Size		pairs_off;
 	Size		dict_lens_off;
 	Size		dict_data_off;
 	Size		handoff_off;
@@ -143,14 +133,6 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 	for (int i = 0; i < p->n; i++)
 		par->parts[i] = (ParPart) {p->s[i].d, p->s[i].part_id, p->s[i].base, p->s[i].ng};
 	return par;
-}
-
-/* The pairs of the leader, read where it laid them out */
-static SiftScopePairMap
-pm_view(ParShared *sh)
-{
-	return (SiftScopePairMap) {.nmembers = sh->pm_nmembers,.npairs = sh->pm_npairs,.nkeys = sh->pm_nkeys,.member_ids = sh->pm_probed ? NULL : AT(sh, sh->members_off),
-	.offsets = sh->pm_probed ? NULL : AT(sh, sh->offsets_off),.key_ordinals = sh->pm_probed ? NULL : AT(sh, sh->ords_off),.scope_keys = AT(sh, sh->keys_off),.from_btree = sh->pm_from_btree};
 }
 
 static void
@@ -265,9 +247,13 @@ build_claimed(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker
 	spec.list_meas = &lists;
 	spec.output = &out;
 	spec.em_dropped = &sh->em_dropped;
+	spec.partial = true;
 	PG_TRY();
 	{
 		b = sift_scope_build_begin(&spec, scan->pm);
+#ifdef SIFT_TESTING
+		sift_f2s_pair_fold(scan->pm, true);
+#endif
 		sift_f2s_dims_seed(b, scan->dim_plan);
 		for (uint32 i = 0; i < sh->nparts; i++)
 			(void) sift_scope_build_add_part(b, parts[i].d.part_gen, parts[i].ng);
@@ -296,6 +282,9 @@ build_claimed(ParScan *scan, ParShared *sh, SiftHandoffWriter *w, SiftMemTracker
 			done += span.end - span.first;
 		}
 		MemoryContextReset(scan->cx);
+#ifdef SIFT_TESTING
+		sift_f2s_pair_fold(scan->pm, false);
+#endif
 		sift_scope_build_end(b, NULL, NULL);
 		(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
@@ -417,7 +406,7 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	sift_test_granule_dir_loads = 0;
 #endif
 	store = sift_f2_store_open(storage->base);
-	pm = pm_view(sh);
+	pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
 
 	sift_f2s_storage_cfg(storage, store, sh->ord, &cfg);
 	if (sh->mode == MODE_BUILD)
@@ -425,14 +414,6 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 		Relation owner = sift_scope_am_owner(storage);
 
 		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, false);
-		if (sh->pm_probed)
-		{
-			pm.probe = sift_f2s_open_pair_probe(heap, owner, &cfg, snap);
-			pm.probe->nsingle = sh->pm_nsingle;
-			pm.probe->repeat = sh->pm_repeat;
-			pm.probe->has_multi = sh->pm_has_multi;
-			pm.probe->first_multi = sh->pm_first_multi;
-		}
 		SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 		cfg.report_progress = sh->report_progress;
 		cfg.nrings = sh->nrings;
@@ -502,8 +483,7 @@ participate(const SiftScopeStorage *storage, Relation heap, Snapshot snap, ParSh
 	}
 	PG_END_TRY();
 	sift_mem_end(mem);
-	if (pm.probe != NULL)
-		pm.probe->close(pm.probe->arg);
+	pm.probe->close(pm.probe->arg);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 }
@@ -582,7 +562,7 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 {
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext mcx = sift_mem_allocset_create(old, "sift scope parallel merge worker");
-	SiftScopePairMap pm = pm_view(sh);
+	SiftScopePairMap pm;
 	ParMergeReaders mr = {0};
 	SiftScopeMergeJob job;
 
@@ -592,12 +572,14 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 	MemoryContextSwitchTo(mcx);
 	PG_TRY();
 	{
+		pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
 		open_merge_readers(sh, out_len, sh->nparticipants, &mr);
 		job = (SiftScopeMergeJob) {
 			.spec = &sh->spec,.pm = &pm,.parts = mr.parts,.nparts = sh->nparts,
 			.src = mr.src,.nsrc = (uint32) sh->nparticipants
 		};
 		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard");
+		pm.probe->close(pm.probe->arg);
 	}
 	PG_FINALLY();
 	{
@@ -673,17 +655,8 @@ layout(const SiftF2ScopePar *par, ParShared *sh)
 {
 	Size		at = add_size(MAXALIGN(sizeof(ParShared)), MAXALIGN(mul_size(sizeof(ParPart), par->nparts)));
 
-	sh->keys_off = at;
-	at = add_size(at, MAXALIGN(mul_size(sizeof(int64), par->pm->nkeys)));
-	if (par->pm->probe == NULL)
-	{
-		sh->members_off = at;
-		at = add_size(at, MAXALIGN(mul_size(sizeof(int64), par->pm->nmembers)));
-		sh->offsets_off = at;
-		at = add_size(at, MAXALIGN(mul_size(sizeof(uint64), (Size) par->pm->nmembers + 1)));
-		sh->ords_off = at;
-		at = add_size(at, MAXALIGN(mul_size(sizeof(uint32), par->pm->npairs)));
-	}
+	sh->pairs_off = at;
+	at = add_size(at, MAXALIGN(sift_f2s_pair_bytes(par->pm)));
 	sh->dict_lens_off = at;
 	at = add_size(at, MAXALIGN(sizeof(uint32) * SIFT_F2S_DIM_DICT_BUDGET));
 	sh->dict_data_off = at;
@@ -696,35 +669,15 @@ layout(const SiftF2ScopePar *par, ParShared *sh)
 static void
 fill(const SiftF2ScopePar *par, ParShared *sh, const ParShared *hdr)
 {
-	const SiftScopePairMap *pm = par->pm;
-
 	*sh = *hdr;
 	sh->nparts = par->nparts;
-	sh->pm_nkeys = pm->nkeys;
-	sh->pm_nmembers = pm->nmembers;
-	sh->pm_npairs = pm->npairs;
-	sh->pm_from_btree = pm->from_btree;
 	pg_atomic_init_u64(&sh->next, 0);
 	sh->em_dropped = 0;
 	sh->nparticipants = 0;
 	sh->merge_active = false;
 	sift_par_barrier_init(&sh->phase);
 	memcpy(PARTS_OF(sh), par->parts, sizeof(ParPart) * par->nparts);
-	memcpy(AT(sh, sh->keys_off), pm->scope_keys, sizeof(int64) * pm->nkeys);
-	sh->pm_probed = pm->probe != NULL;
-	if (sh->pm_probed)
-	{
-		sh->pm_nsingle = pm->probe->nsingle;
-		sh->pm_repeat = pm->probe->repeat;
-		sh->pm_has_multi = pm->probe->has_multi;
-		sh->pm_first_multi = pm->probe->first_multi;
-	}
-	else
-	{
-		memcpy(AT(sh, sh->members_off), pm->member_ids, sizeof(int64) * pm->nmembers);
-		memcpy(AT(sh, sh->offsets_off), pm->offsets, sizeof(uint64) * ((Size) pm->nmembers + 1));
-		memcpy(AT(sh, sh->ords_off), pm->key_ordinals, sizeof(uint32) * pm->npairs);
-	}
+	sh->pairs = sift_f2s_pair_share(par->pm, AT(sh, sh->pairs_off));
 }
 
 static void
@@ -759,6 +712,11 @@ launch(SiftF2ScopePar *par, const ParShared *hdr)
 	fill(par, sh, &header);
 	memset(ldr->parts, 0, sizeof(SiftHandoffLen) * (par->nworkers + 1));
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
+
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope pair shared: descriptor=%zu payload=%zu layout=%zu", sizeof(sh->pairs), sh->dict_lens_off - sh->pairs_off,
+		 size + sizeof(SiftHandoffLen) * (par->nworkers + 1));
+#endif
 	pool = MemoryContextAllocZero(TopTransactionContext, sizeof(ParPool));
 	pool->leader = ldr;
 	on_dsm_detach(ldr->pcxt->seg, pool_detach, PointerGetDatum(pool));

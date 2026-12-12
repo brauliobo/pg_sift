@@ -472,10 +472,9 @@ typedef struct SiftScopePairMap
 	uint64	   *offsets;
 	uint32	   *key_ordinals;
 	int64	   *scope_keys;
-	uint32		cursor;
-	SiftScopePairProbe *probe;	/* the pairs are probed: no member_ids, offsets or key_ordinals but those of the last member found */
+	SiftScopePairProbe *probe;
 	bool		from_btree;		/* a read can probe the pairs in a btree they lead: the summary does not keep them (SEC_SCOPE_MEMBER_KEYS) */
-	/* a patch (sift_spm_patched): own tables hold only the members of tomb_members, the rest is base's; keys past base_nkeys are extra_keys; read it through sift_spm_slice and sift_spm_key_of */
+	/* a patch (sift_spm_patched): own tables hold only the members of tomb_members, the rest is base's; keys past base_nkeys are extra_keys; read it through sift_spm_owners and sift_spm_key_of */
 	const struct SiftScopePairMap *base;
 	int64	   *tomb_members;
 	uint32		ntomb;
@@ -484,15 +483,22 @@ typedef struct SiftScopePairMap
 	uint32		nextra_keys;
 } SiftScopePairMap;
 
+typedef struct SiftScopeOwners
+{
+	const SiftScopePairMap *pm;
+	uint64		pos;
+	uint64		end;
+} SiftScopeOwners;
+
+extern SiftScopeOwners sift_spm_owners(const SiftScopePairMap *pm, int64 member);
+extern bool sift_spm_next(SiftScopeOwners *it, uint32 *ord);
+
 /* pairs is sorted in place; multiset keeps the repeated pairs (a member of the relation twice counts twice) */
 extern SiftScopePairMap *sift_spm_build(SiftScopeMemberKey *pairs, uint64 n, bool multiset);
 extern void sift_spm_free(SiftScopePairMap *pm);
 /* A patch of pm (borrowed, never copied) with the pairs of members (ascending, distinct) replaced by now (by member, then key), for the reads of one statement only, never for a build or refresh */
 extern SiftScopePairMap *sift_spm_patched(const SiftScopePairMap *pm, const int64 *members, uint32 nm, const SiftScopeMemberKey *now, uint32 nnow);
-/* The keys of a member: the range [*lo, *hi) of key_ordinals; the cursor advances by galloping when members arrive ascending */
 extern bool sift_spm_find(SiftScopePairMap *pm, int64 member, uint64 *lo, uint64 *hi);
-/* The same for a map that may be a patch: the key ordinals of a member (ascending by key), and the key an ordinal stands for */
-extern bool sift_spm_slice(const SiftScopePairMap *pm, int64 member, const uint32 **ords, uint32 *n);
 extern int64 sift_spm_key_of(const SiftScopePairMap *pm, uint32 ord);
 extern bool sift_spm_owns_key(const SiftScopePairMap *pm, int64 member, int64 key);
 extern bool sift_spm_range_hits(const SiftScopePairMap *pm, int64 lo, int64 hi);
@@ -627,6 +633,7 @@ typedef struct SiftScopeBuildSpec
 	const uint32 *append_dict_len;
 	uint32		append_dict_n;
 	struct SiftScopeWrite *output, *scratch;
+	bool		partial;
 	volatile uint32 *em_dropped;	/* optional shared parallel abort flag for entity_month */
 	uint64	   *end_peak_bytes;		/* optional peak bytes of build context tree during build_end */
 	int64	  **dirty_keys_out;		/* optional out: sorted keys rewritten by partial refresh (NULL on full rebuild) */

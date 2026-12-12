@@ -46,34 +46,34 @@ note_pair_changes(const SiftScopeMeta *old, const SiftScopePairMap *pm, int64 me
 {
 	int64		local[16];
 	int64	   *keys = local;
-	const uint32 *ords;
+	SiftScopeOwners it = sift_spm_owners(pm, member);
 	uint32		nold = sift_scope_member_keys(old, member, local, lengthof(local));
-	uint32		nnew = 0;
-	uint32		i = 0, j = 0;
+	uint32		ord;
+	uint32		i = 0;
+	bool		more = sift_spm_next(&it, &ord);
 
 	if (nold > lengthof(local))
 	{
 		keys = palloc(nold * sizeof(int64));
 		(void) sift_scope_member_keys(old, member, keys, nold);
 	}
-	(void) sift_spm_slice(pm, member, &ords, &nnew);
-	while (i < nold || j < nnew)
+	while (i < nold || more)
 	{
-		int64		now = j < nnew ? sift_spm_key_of(pm, ords[j]) : 0;
+		int64		now = more ? sift_spm_key_of(pm, ord) : 0;
 
-		if (i == nold || (j < nnew && now < keys[i]))
+		if (i == nold || (more && now < keys[i]))
 		{
 			note(c, now, member);
-			j++;
+			more = sift_spm_next(&it, &ord);
 		}
-		else if (j == nnew || keys[i] < now)
+		else if (!more || keys[i] < now)
 			note(c, keys[i++], member);
 		else
 		{
 			if (old->hdr.flags & SIFT_SMETA_MULTISET)
 				note(c, now, member);
 			i++;
-			j++;
+			more = sift_spm_next(&it, &ord);
 		}
 	}
 	if (keys != local)
@@ -111,12 +111,11 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 		}
 		for (uint32 i = 0; i < nm; i++)
 		{
-			const uint32 *ords;
-			uint32		n;
+			SiftScopeOwners it = sift_spm_owners(pm, sorted[i]);
+			uint32		ord;
 
-			if (sift_spm_slice(pm, sorted[i], &ords, &n))
-				for (uint32 q = 0; q < n; q++)
-					note(&c, sift_spm_key_of(pm, ords[q]), sorted[i]);
+			while (sift_spm_next(&it, &ord))
+				note(&c, sift_spm_key_of(pm, ord), sorted[i]);
 		}
 	}
 	qsort(c.v, c.n, sizeof(SiftScopeMemberKey), noted_order);

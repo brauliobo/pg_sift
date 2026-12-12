@@ -419,12 +419,11 @@ in_ranges(const Range *r, uint32 n, uint32 g)
 static void
 mark_member_keys(const SiftScopePairMap *pm, int64 member, bool *hit)
 {
-	const uint32 *ords;
-	uint32		no;
+	SiftScopeOwners it = sift_spm_owners(pm, member);
+	uint32		ord;
 
-	if (sift_spm_slice(pm, member, &ords, &no))
-		for (uint32 j = 0; j < no; j++)
-			hit[ords[j]] = true;
+	while (sift_spm_next(&it, &ord))
+		hit[ord] = true;
 }
 
 /* The keys that actually have rows in the granules [lo, hi), ascending: uses exact members (single-member zone, runs, or rows) instead of coarse zone ranges */
@@ -435,7 +434,6 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 	bool	   *hit = palloc0(sizeof(bool) * Max(pm->nkeys, 1));
 	SiftEntHome *runs = NULL;
 	MemoryContext gcx = NULL;
-	const bool	have_bounds = pm->member_ids != NULL && pm->nmembers > 0;
 
 	*n = 0;
 	if (pm->nkeys == 0 || lo >= hi)
@@ -451,8 +449,7 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 		src->head(src->arg, g, &h);
 		if (h.nrows == 0)
 			continue;
-		if (h.member.has_min_max && have_bounds &&
-			(h.member.max < pm->member_ids[0] || h.member.min > pm->member_ids[pm->nmembers - 1]))
+		if (h.member.has_min_max && !sift_spm_range_hits(pm, h.member.min, h.member.max))
 			continue;
 		if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
 		{
@@ -497,17 +494,22 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 			MemoryContextSwitchTo(prev_cx);
 			MemoryContextReset(gcx);
 		}
-		else if (!h.member.has_min_max || !have_bounds)
+		else if (!h.member.has_min_max)
 		{
 			memset(hit, true, sizeof(bool) * pm->nkeys);
 			break;
 		}
 		else
 		{
-			for (uint32 i = sift_i64_lower_bound(pm->member_ids, pm->nmembers, h.member.min);
-				 i < pm->nmembers && pm->member_ids[i] <= h.member.max; i++)
-				for (uint64 j = pm->offsets[i]; j < pm->offsets[i + 1]; j++)
-					hit[pm->key_ordinals[j]] = true;
+			for (uint32 i = sift_spm_member_lower_bound(pm, h.member.min); i < pm->nmembers; i++)
+			{
+				SiftScopeMemberSpan span = sift_spm_member_at(pm, i);
+
+				if (span.id > h.member.max)
+					break;
+				for (uint64 j = span.first; j < span.end; j++)
+					hit[sift_spm_ordinal_at(pm, j)] = true;
+			}
 		}
 	}
 	if (runs != NULL)
@@ -516,7 +518,7 @@ keys_touched(const SiftScopePairMap *pm, const SiftScopeGranSource *src, uint32 
 		MemoryContextDelete(gcx);
 	for (uint32 o = 0; o < pm->nkeys; o++)
 		if (hit[o])
-			keys[(*n)++] = pm->scope_keys[o];
+			keys[(*n)++] = sift_spm_key_of(pm, o);
 	qsort(keys, *n, sizeof(int64), sift_cmp_i64);
 	pfree(hit);
 	return keys;

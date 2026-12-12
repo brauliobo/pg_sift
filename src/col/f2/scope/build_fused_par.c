@@ -240,6 +240,7 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 		p = parts_from_ranges(fz, store, &cfg, &pm, dsa, ranges, range_out, nranges);
 		if (sift_f2s_fuse_holds(fz, store, s, p, &pm))
 			held |= 1u << s;
+		pm.probe->close(pm.probe->arg);
 		if (held != 0 && planned == NULL && p->n > 0)
 		{
 			MemoryContextSwitchTo(plcx);
@@ -295,6 +296,7 @@ par_plan_scopes(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa,
 					.nsrc = (uint32) srcs.nsrc
 				};
 				fs->merge_active = sift_scope_par_merge_plan(&job, h->nparticipants, &fs->merge_plan);
+				pm.probe->close(pm.probe->arg);
 				if (fs->merge_active)
 					ereport(DEBUG1,
 							(errmsg("sift scope fused parallel merge: scope %d, participants=%d, sources=%d, items=%u",
@@ -370,6 +372,7 @@ par_run_scopes(FuseHdr *h, SharedFileSet *sfs, dsa_area *dsa)
 			};
 			sift_f2s_fuse_shard_prefix(prefix, sizeof(prefix), fs->ord);
 			sift_scope_par_merge_worker(&job, &fs->merge_plan, sfs, prefix);
+			pm.probe->close(pm.probe->arg);
 			/* check-complexity: allow mem-alloc-hot: called once per declared scope after worker finishes all shards */
 			peak = Max(peak, (uint64) MemoryContextMemAllocated(scx, true));
 			atomic_max_u64(&fs->merge_peak_bytes, peak);

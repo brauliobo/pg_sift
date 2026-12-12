@@ -29,6 +29,7 @@
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/probe.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 
@@ -307,6 +308,9 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 	SiftScopeBuild *b = sift_scope_build_begin(spec, pm);
 	SiftScopeGranSource src = sift_f2s_source(p);
 
+#ifdef SIFT_TESTING
+	sift_f2s_pair_fold(pm, true);
+#endif
 	p->dim_plan = dim_plan;
 	sift_f2s_dims_seed(b, dim_plan);
 	for (int i = 0; i < p->n; i++)
@@ -317,6 +321,9 @@ build_serial(SiftF2ScopeParts *p, SiftScopePairMap *pm, const SiftScopeBuildSpec
 			sift_scope_build_on_granule(b, &src, p->s[i].base + g);
 			sift_f2s_granule_done(p, &p->s[i], g);
 		}
+#ifdef SIFT_TESTING
+	sift_f2s_pair_fold(pm, false);
+#endif
 	sift_scope_build_end(b, out, SIFT_SCOPE_BUILD_STATS);
 }
 
@@ -381,7 +388,7 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 	{
 		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
 		pairs = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
-		pairs->from_btree &= !(keep_pairs && pairs->probe == NULL);
+		pairs->from_btree &= !keep_pairs;
 		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
 	}
 	p = sift_f2s_parts_new(storage->base, store, heap, cfg, snap, pairs, sift_f2s_parts_in_manifest(mr));

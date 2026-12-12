@@ -860,7 +860,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.rollup_def = b->spec.shape.rollup;
 	em.nrollups_meta = b->spec.shape.nrollups;
 	em.parts = b->parts;
-	em.pairs = b->mask == NULL ? b->pm : NULL;
+	em.pairs = b->mask == NULL && !b->spec.partial ? b->pm : NULL;
 	em.dict_src = &b->dict;
 	MemoryContextSwitchTo(b->out_cx);
 	sift_emit_stream_finish(st, &em);

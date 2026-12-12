@@ -1,39 +1,48 @@
-/*
- * col/f2/scope/spool.c - the spool of spool.h.
- */
 #include "postgres.h"
 
-#include "access/tupdesc.h"
-#include "catalog/pg_operator_d.h"
-#include "catalog/pg_type_d.h"
-#include "executor/tuptable.h"
-#include "utils/tuplesort.h"
+#include "miscadmin.h"
+#include "storage/buffile.h"
 
 #include "col/f2/scope/spool.h"
-#include "core/compat.h"
 
-#define SPOOL_MIN_ROWS	1024
+#define FAN_IN 8
+
+typedef SiftScopeMemberKey Row;
+
+typedef struct Run
+{
+	uint64		at;
+	uint64		end;
+	Row		   *page;
+} Run;
 
 struct SiftScopeSpool
 {
 	SiftMemTracker *mem;
-	SiftScopeMemberKey *v;
+	SiftScopeSpool *keys;
+	BufFile    *file;
+	uint64		total;
+	uint64		at;
 	uint32		n;
-	uint32		cap;
-	uint32		at;
-	Tuplesortstate *sort;		/* once the array has left */
-	TupleDesc	desc;
-	TupleTableSlot *put;
-	TupleTableSlot *get;
-	bool		sorted;
+	uint32		page_rows;
+	Row			rows[SIFT_PAIR_RUN_ROWS];
+#ifdef SIFT_TESTING
+	uint64		comparisons;
+	uint64		reads;
+	uint64		writes;
+	uint32		passes;
+#endif
 };
 
 static int
-row_order(const void *a, const void *b)
+row_order(const void *a, const void *b, void *arg)
 {
-	const SiftScopeMemberKey *x = a,
+	const Row  *x = a,
 			   *y = b;
 
+#ifdef SIFT_TESTING
+	((SiftScopeSpool *) arg)->comparisons++;
+#endif
 	if (x->member != y->member)
 		return x->member < y->member ? -1 : 1;
 	return x->key < y->key ? -1 : x->key > y->key;
@@ -42,141 +51,199 @@ row_order(const void *a, const void *b)
 SiftScopeSpool *
 sift_scope_spool_new(SiftMemTracker *mem)
 {
-	SiftScopeSpool *s = palloc0(sizeof(SiftScopeSpool));
+	SiftScopeSpool *s = MemoryContextAllocZero(mem->root_cx, sizeof(*s));
 
 	s->mem = mem;
+	(void) sift_mem_used(mem);
 	return s;
 }
 
 bool
 sift_scope_spool_spilled(const SiftScopeSpool *s)
 {
-	return s->sort != NULL;
+	return s->file != NULL;
 }
 
 SiftScopeMemberKey *
 sift_scope_spool_rows(SiftScopeSpool *s, uint32 *n)
 {
-	Assert(s->sort == NULL);
+	Assert(s->file == NULL);
 	*n = s->n;
-	return s->v;
+	return s->rows;
+}
+
+static BufFile *
+new_file(SiftScopeSpool *s)
+{
+	MemoryContext old = MemoryContextSwitchTo(s->mem->root_cx);
+	BufFile    *f = BufFileCreateTemp(false);
+
+	MemoryContextSwitchTo(old);
+	(void) sift_mem_used(s->mem);
+	return f;
+}
+
+static void
+spill(SiftScopeSpool *s)
+{
+	qsort_arg(s->rows, s->n, sizeof(Row), row_order, s);
+	BufFileWrite(s->file, s->rows, s->n * sizeof(Row));
+#ifdef SIFT_TESTING
+	s->writes += s->n;
+#endif
+	s->n = 0;
+}
+
+void
+sift_scope_spool_index(SiftScopeSpool *s, SiftScopeSpool *keys)
+{
+	s->keys = keys;
 }
 
 static void
 sort_put(SiftScopeSpool *s, int64 a, int64 b)
 {
-	ExecClearTuple(s->put);
-	s->put->tts_values[0] = Int64GetDatum(a);
-	s->put->tts_values[1] = Int64GetDatum(b);
-	s->put->tts_isnull[0] = s->put->tts_isnull[1] = false;
-	ExecStoreVirtualTuple(s->put);
-	tuplesort_puttupleslot(s->sort, s->put);
-}
-
-/*
- * The rows of the array go to a sort in a quarter of maintenance_work_mem (the pairs, the keys and the two hops of a scope of two paths may each have one), or in the
- * least a sort takes when sift.max_server_memory_usage is full; the sort is in the tree of the tracker, which measures it and has the server admit it
- */
-static void
-spill(SiftScopeSpool *s)
-{
-	AttrNumber	cols[2] = {1, 2};
-	Oid			ops[2] = {Int8LessOperator, Int8LessOperator},
-				colls[2] = {InvalidOid, InvalidOid};
-	bool		nulls_first[2] = {false, false};
-	MemoryContext old = MemoryContextSwitchTo(s->mem->root_cx);
-
-	s->desc = CreateTemplateTupleDesc(2);
-	TupleDescInitEntry(s->desc, 1, "a", INT8OID, -1, 0);
-	TupleDescInitEntry(s->desc, 2, "b", INT8OID, -1, 0);
-	sift_tupdesc_finalize(s->desc);
-	s->sort = tuplesort_begin_heap(s->desc, 2, cols, ops, colls, nulls_first, sift_mem_sort_kb(sift_mem_maint_kb() / 4), NULL, TUPLESORT_RANDOMACCESS);
-	s->put = MakeSingleTupleTableSlot(s->desc, &TTSOpsVirtual);
-	s->get = MakeSingleTupleTableSlot(s->desc, &TTSOpsMinimalTuple);
-	MemoryContextSwitchTo(old);
-	for (uint32 i = 0; i < s->n; i++)
-		sort_put(s, s->v[i].member, s->v[i].key);
-	if (s->v != NULL)
-		pfree(s->v);
-	s->v = NULL;
-	s->n = s->cap = 0;
+	if (s->n == SIFT_PAIR_RUN_ROWS)
+	{
+		if (s->file == NULL)
+			s->file = new_file(s);
+		spill(s);
+	}
+	s->rows[s->n++] = (Row) {a, b};
+	s->total++;
 }
 
 void
 sift_scope_spool_put(SiftScopeSpool *s, int64 a, int64 b)
 {
-	if (s->sort == NULL && s->n == s->cap)
-	{
-		const uint32 ncap = Min(Max(SPOOL_MIN_ROWS, s->cap * 2), MaxAllocSize / sizeof(SiftScopeMemberKey));
+	sort_put(s, a, b);
+	if (s->keys != NULL)
+		sort_put(s->keys, b, 0);
+}
 
-		if (ncap == s->cap || sift_mem_would_exceed(s->mem, (Size) (ncap - s->cap) * sizeof(SiftScopeMemberKey)))
-			spill(s);
-		else
-		{
-			s->v = s->v ? repalloc(s->v, (Size) ncap * sizeof(SiftScopeMemberKey)) : sift_mem_alloc(s->mem, s->mem->root_cx, (Size) ncap * sizeof(SiftScopeMemberKey));
-			s->cap = ncap;
-		}
+static void
+load_page(SiftScopeSpool *s, Run *r)
+{
+	const uint32 count = Min(s->page_rows, r->end - r->at);
+
+	CHECK_FOR_INTERRUPTS();
+	if (BufFileSeek(s->file, 0, r->at * sizeof(Row), SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek to scope pair run: %m")));
+	BufFileReadExact(s->file, r->page, count * sizeof(Row));
+#ifdef SIFT_TESTING
+	s->reads += count;
+#endif
+}
+
+static void
+merge_runs(SiftScopeSpool *s, Run *run, BufFile *out, uint64 start, uint64 width)
+{
+	uint32		n = 0;
+
+	for (uint64 i = start; i < s->total && n < FAN_IN; i += width)
+	{
+		run[n].at = i;
+		run[n].end = Min(i + width, s->total);
+		load_page(s, &run[n++]);
 	}
-	if (s->sort != NULL)
-		sort_put(s, a, b);
-	else
-		s->v[s->n++] = (SiftScopeMemberKey) {a, b};
+	for (;;)
+	{
+		Row		   *best = NULL;
+		Run		   *winner = NULL;
+
+		for (uint32 i = 0; i < n; i++)
+		{
+			Run		   *r = &run[i];
+			Row		   *row = &r->page[r->at % s->page_rows];
+
+			if (r->at < r->end && (best == NULL || row_order(row, best, s) < 0))
+			{
+				best = row;
+				winner = r;
+			}
+		}
+		if (best == NULL)
+			break;
+		BufFileWrite(out, best, sizeof(*best));
+#ifdef SIFT_TESTING
+		s->writes++;
+#endif
+		if (++winner->at < winner->end && winner->at % s->page_rows == 0)
+			load_page(s, winner);
+	}
 }
 
 void
 sift_scope_spool_sort(SiftScopeSpool *s)
 {
-	if (s->sort != NULL)
-	{
-		tuplesort_performsort(s->sort);
-		(void) sift_mem_used(s->mem);
-	}
+	if (s->file == NULL)
+		qsort_arg(s->rows, s->n, sizeof(Row), row_order, s);
 	else
-		qsort(s->v, s->n, sizeof(*s->v), row_order);
-	s->sorted = true;
-	s->at = 0;
+	{
+		const Size bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
+		Row		   *pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
+		Run			run[FAN_IN];
+
+		s->page_rows = bytes / FAN_IN / sizeof(Row);
+		for (int i = 0; i < FAN_IN; i++)
+			run[i].page = pages + i * s->page_rows;
+		spill(s);
+		for (uint64 width = SIFT_PAIR_RUN_ROWS; width < s->total; width *= FAN_IN)
+		{
+			BufFile    *out = new_file(s);
+
+			for (uint64 i = 0; i < s->total; i += FAN_IN * width)
+				merge_runs(s, run, out, i, width);
+			BufFileClose(s->file);
+			s->file = out;
+#ifdef SIFT_TESTING
+			s->passes++;
+#endif
+		}
+		pfree(pages);
+	}
+	sift_scope_spool_rewind(s);
 }
 
 void
 sift_scope_spool_rewind(SiftScopeSpool *s)
 {
-	Assert(s->sorted);
-	if (s->sort != NULL)
-		tuplesort_rescan(s->sort);
+	if (s->file != NULL && BufFileSeekBlock(s->file, 0) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind scope pair run: %m")));
 	s->at = 0;
 }
 
 bool
 sift_scope_spool_next(SiftScopeSpool *s, int64 *a, int64 *b)
 {
-	bool		isnull;
+	Row			row;
 
-	if (s->sort == NULL)
-	{
-		if (s->at == s->n)
-			return false;
-		*a = s->v[s->at].member;
-		*b = s->v[s->at++].key;
-		return true;
-	}
-	if (!tuplesort_gettupleslot(s->sort, true, false, s->get, NULL))
+	if (s->at == s->total)
 		return false;
-	*a = DatumGetInt64(slot_getattr(s->get, 1, &isnull));
-	*b = DatumGetInt64(slot_getattr(s->get, 2, &isnull));
+	if (s->file == NULL)
+		row = s->rows[s->at];
+	else
+	{
+		BufFileReadExact(s->file, &row, sizeof(row));
+#ifdef SIFT_TESTING
+		s->reads++;
+#endif
+	}
+	s->at++;
+	*a = row.member;
+	*b = row.key;
 	return true;
 }
 
 void
 sift_scope_spool_free(SiftScopeSpool *s)
 {
-	if (s->sort != NULL)
-	{
-		tuplesort_end(s->sort);
-		ExecDropSingleTupleTableSlot(s->put);
-		ExecDropSingleTupleTableSlot(s->get);
-		FreeTupleDesc(s->desc);
-	}
-	else if (s->v != NULL)
-		pfree(s->v);
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope pair sort: rows=" UINT64_FORMAT " passes=%u read=" UINT64_FORMAT
+		 " written=" UINT64_FORMAT " comparisons=" UINT64_FORMAT " stream=%s",
+		 s->total, s->passes, s->reads, s->writes, s->comparisons, s->keys ? "members" : "keys");
+#endif
+	if (s->file != NULL)
+		BufFileClose(s->file);
 	pfree(s);
 }

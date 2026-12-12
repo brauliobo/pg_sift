@@ -515,9 +515,16 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 	return b->spec.slice_base + b->nslices - 1;
 }
 
-/* A granule that belongs wholly to the keys owners[0..n): its cube merges into each, no row is read */
+static bool
+first_owner(const SiftScopePairMap *pm, int64 member, SiftScopeOwners *owners, uint32 *first)
+{
+	*owners = sift_spm_owners(pm, member);
+	return sift_spm_next(owners, first);
+}
+
+/* A granule that belongs wholly to the keys of a member: its cube merges into each, no row is read */
 static void
-granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const uint32 *owners, uint32 n, bool all_excl)
+granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, SiftScopeOwners owners, uint32 ord, bool all_excl)
 {
 	SiftScopeGranCube gc;
 	SiftScopeCubeAcc remapped;
@@ -529,12 +536,12 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 	bool		single = h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max;
 
 	memset(&gc, 0, sizeof(gc));
-	for (uint32 i = 0; i < n; i++)
+	do
 	{
 		KeyAcc	   *k;
 		uint32		slice = all_excl ? SIFT_SCOPE_INLINE_SCAN : SIFT_SCOPE_PURE_GRANULE;
 
-		if (!key_takes(b, owners[i], gidx))
+		if (!key_takes(b, ord, gidx))
 			continue;
 		if (!cube_read)
 		{
@@ -558,7 +565,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 				em_fold_granule(b, src, gidx, h, &gc, all_excl ? 1 : 0);
 		}
 		sift_sbld_cut_if_full(b);
-		k = sift_sbld_key_acc(b, owners[i]);
+		k = sift_sbld_key_acc(b, ord);
 		if (sift_sbld_l1_meas_only(b))
 		{
 			if (all_excl)
@@ -637,7 +644,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 			slice = store_slice(b, gidx, stored);
 		ref_append(k, gidx, slice);
 		close_ref(b, k);
-	}
+	} while (sift_spm_next(&owners, &ord));
 	if (stored == &remapped)
 		sift_scube_free(&remapped);
 }
@@ -675,8 +682,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	uint32		ns = 0,
 				capslots = 0;
 	int64		prev = 0;
-	uint64		lo = 0,
-				hi = 0;
+	SiftScopeOwners owners = {0};
 	bool		have = false,
 				dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0,
 				want_em = em_want(b, gidx);
@@ -707,12 +713,13 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		{
 			have = true;
 			prev = m;
-			if (!sift_spm_find(b->pm, m, &lo, &hi))
-				lo = hi = 0;
+			owners = sift_spm_owners(b->pm, m);
 		}
-		for (uint64 i = lo; i < hi; i++)
+		SiftScopeOwners it = owners;
+		uint32		ord;
+
+		while (sift_spm_next(&it, &ord))
 		{
-			uint32		ord = b->pm->key_ordinals[i];
 			KeyIndexEntry *e;
 			bool		found;
 			Slot	   *s;
@@ -876,8 +883,8 @@ void
 sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx)
 {
 	SiftScopeGranHead h;
-	uint64		lo,
-				hi;
+	SiftScopeOwners owners;
+	uint32		first;
 	bool		dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0;
 	uint32		nlive;
 	IN_BUILD(b);
@@ -896,8 +903,8 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	else if (nlive == 0 && dual)
 	{
 		if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max &&
-			sift_spm_find(b->pm, h.member.min, &lo, &hi))
-			granule_whole(b, src, gidx, &h, b->pm->key_ordinals + lo, (uint32) (hi - lo), true);
+			first_owner(b->pm, h.member.min, &owners, &first))
+			granule_whole(b, src, gidx, &h, owners, first, true);
 		else
 			granule_cut(b, src, gidx, &h, UINT32_MAX);
 		b->stats.skipped++;
@@ -911,10 +918,10 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	}
 	else if (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
 	{
-		if (sift_spm_find(b->pm, h.member.min, &lo, &hi))
+		if (first_owner(b->pm, h.member.min, &owners, &first))
 		{
 			b->stats.pure++;
-			granule_whole(b, src, gidx, &h, b->pm->key_ordinals + lo, (uint32) (hi - lo), false);
+			granule_whole(b, src, gidx, &h, owners, first, false);
 		}
 		else
 		{
@@ -936,7 +943,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 		if (ord >= 0 && !(fit & SIFT_HOMES_LACK))
 		{
 			b->stats.pure++;
-			granule_whole(b, src, gidx, &h, &o, 1, false);
+			granule_whole(b, src, gidx, &h, (SiftScopeOwners) {0}, o, false);
 		}
 		if (fit != 0)
 		{

@@ -437,16 +437,16 @@ edited_two_hop(SiftF2ScopeParts *p, const SiftScopePairMap *object)
 	for (uint32 i = 0; i < p->npair_changed; i++)
 	{
 		int64		member = p->pair_changed[i];
-		uint64		lo, hi;
+		SiftScopeOwners it = sift_spm_owners(live, member);
+		uint32		ord;
 
-		if (sift_spm_find(live, member, &lo, &hi))
-			for (uint64 q = lo; q < hi; q++)
-			{
-				int64		key = live->scope_keys[live->key_ordinals[q]];
+		while (sift_spm_next(&it, &ord))
+		{
+			int64		key = sift_spm_key_of(live, ord);
 
-				if (probed || key_asked(p->fkeys, p->nfkeys, key))
-					now_add(&now, &n, &cap, member, key);
-			}
+			if (probed || key_asked(p->fkeys, p->nfkeys, key))
+				now_add(&now, &n, &cap, member, key);
+		}
 	}
 	sift_spm_free(live);
 	return patch_with(object, p->pair_changed, p->npair_changed, now == NULL ? palloc(sizeof(*now)) : now, n);

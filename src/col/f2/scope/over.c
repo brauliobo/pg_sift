@@ -402,7 +402,6 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
 	SiftScopePairMap *pm;
 	uint64	   *kr;				/* key ordinal << 32 | run */
-	uint64		lo, hi;
 	size_t		n = 0;
 
 	if (a->nruns == 0)
@@ -411,14 +410,21 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	if (pm->base != NULL)
 		pm = p->pm_object;
 	for (uint32 j = 0; j < a->nruns; j++)
-		if (sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
-			n += hi - lo;
+	{
+		SiftScopeOwners it = sift_spm_owners(pm, a->member[a->run_first[j]]);
+
+		n += it.end - it.pos;
+	}
 	kr = sift_f2s_pairs_array(n, sizeof(uint64));
 	n = 0;
 	for (uint32 j = 0; j < a->nruns; j++)
-		if (sift_spm_find(pm, a->member[a->run_first[j]], &lo, &hi))
-			for (uint64 q = lo; q < hi; q++)
-				kr[n++] = (uint64) pm->key_ordinals[q] << 32 | j;
+	{
+		SiftScopeOwners it = sift_spm_owners(pm, a->member[a->run_first[j]]);
+		uint32		ord;
+
+		while (sift_spm_next(&it, &ord))
+			kr[n++] = (uint64) ord << 32 | j;
+	}
 	qsort(kr, n, sizeof(uint64), sift_cmp_u64);
 	a->nkeys = 0;
 	for (size_t i = 0; i < n; i++)
@@ -430,7 +436,7 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 	{
 		if (i == 0 || kr[i] >> 32 != kr[i - 1] >> 32)
 		{
-			a->key_val[k] = pm->scope_keys[kr[i] >> 32];
+			a->key_val[k] = sift_spm_key_of(pm, kr[i] >> 32);
 			a->key_off[k++] = (uint32) i;
 		}
 		a->key_run[i] = (uint32) kr[i];

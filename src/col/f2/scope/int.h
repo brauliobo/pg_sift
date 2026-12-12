@@ -349,8 +349,6 @@ extern bool sift_f2s_int_type(Oid type);
 /* An array of n of width bytes that follows the scope pairs (a pair map, an index of the pairs of an overlay): huge, so it may pass 1 GiB */
 extern void *sift_f2s_pairs_array(uint64 n, Size width);
 /* km: the map of the codes of the scope key (NULL: an integer key), the statement's own for a read; intern: km is a writer's (the build, the refresh), which gives the keys the store lacks a code */
-/* The pairs for a build: the keys of the scope, a member's keys asked of the btree (f2_scope_probe.c), or the load of all the pairs where that cannot be (a scope of two paths, a text member) */
-extern SiftScopePairProbe *sift_f2s_open_pair_probe(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap);
 extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);
 extern SiftScopePairMap *sift_f2s_probe_edited(SiftF2ScopeParts *p);
 extern SiftScopePairMap *sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys);

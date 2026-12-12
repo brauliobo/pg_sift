@@ -1,8 +1,3 @@
-/*
- * col/f2/cube/pairmap.c - the pairs (member, scope key) of a scope, in memory as a compressed sparse row table: the keys of a member are a
- * slice of one array. A build whose granules arrive in ascending member order finds each member by galloping from the previous one.
- */
-/* check-memory: allow-allocs the arrays follow the pairs of the scope relation, which the build holds in memory by design (12 bytes a member, 4 a pair) */
 #include "core/host.h"
 
 #include "core/cmp.h"
@@ -67,157 +62,49 @@ sift_spm_build(SiftScopeMemberKey *pairs, uint64 n, bool multiset)
 	return pm;
 }
 
-static int32 base_ordinal(const int64 *keys, uint32 n, int64 key);
-
-typedef struct SubProbe
-{
-	SiftScopePairProbe *inner;
-	const int64 *keys;
-	uint32		nkeys;
-	int64	   *buf;
-	uint32		cap;
-} SubProbe;
-
-static uint32
-sub_probe_member_keys(void *arg, int64 member, const int64 **keys)
-{
-	SubProbe   *sp = arg;
-	const int64 *all;
-	uint32		n,
-				out = 0;
-
-	if (sp->nkeys == 0)
-	{
-		*keys = NULL;
-		return 0;
-	}
-	n = sp->inner->member_keys(sp->inner->arg, member, &all);
-	if (n == 0)
-	{
-		*keys = NULL;
-		return 0;
-	}
-	if (n > sp->cap)
-	{
-		sp->cap = Max(n, sp->cap * 2);
-		sp->buf = sp->buf == NULL ? MemoryContextAlloc(GetMemoryChunkContext(sp), sizeof(int64) * sp->cap) : repalloc(sp->buf, sizeof(int64) * sp->cap);
-	}
-	for (uint32 i = 0; i < n; i++)
-		if (base_ordinal(sp->keys, sp->nkeys, all[i]) >= 0)
-			sp->buf[out++] = all[i];
-	*keys = sp->buf;
-	return out;
-}
-
-static bool
-sub_probe_range_hits(void *arg, int64 lo, int64 hi)
-{
-	SubProbe   *sp = arg;
-
-	return sp->nkeys > 0 && sp->inner->range_hits(sp->inner->arg, lo, hi);
-}
-
-static void
-sub_probe_close(void *arg)
-{
-	SubProbe   *sp = arg;
-
-	if (sp->buf != NULL)
-		pfree(sp->buf);
-	pfree(sp);
-}
-
-SiftScopePairMap *
-sift_spm_probed(int64 *keys, uint32 nkeys, uint32 nmembers, uint64 npairs, SiftScopePairProbe *probe)
-{
-	SiftScopePairMap *pm = palloc0(sizeof(*pm));
-
-	pm->scope_keys = keys;
-	pm->nkeys = nkeys;
-	pm->nmembers = nmembers;
-	pm->npairs = npairs;
-	pm->probe = probe;
-	pm->from_btree = true;
-	return pm;
-}
-
 SiftScopePairMap *
 sift_spm_probed_subset(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys)
 {
-	int64	   *sub_keys = palloc(sizeof(int64) * Max(Min(pm->nkeys, nkeys), 1));
-	uint32		nsub = 0;
-	SubProbe   *sp;
-	SiftScopePairProbe *probe;
+	SiftScopePairMap *sub = palloc0(sizeof(*sub));
 
-	for (uint32 a = 0, b = 0; a < pm->nkeys && b < nkeys;)
-	{
-		if (pm->scope_keys[a] < keys[b])
-			a++;
-		else if (pm->scope_keys[a] > keys[b])
-			b++;
-		else
-		{
-			sub_keys[nsub++] = pm->scope_keys[a++];
-			b++;
-		}
-	}
-	sp = palloc0(sizeof(*sp));
-	sp->inner = pm->probe;
-	sp->keys = sub_keys;
-	sp->nkeys = nsub;
-	probe = palloc0(sizeof(*probe));
-	probe->arg = sp;
-	probe->member_keys = sub_probe_member_keys;
-	probe->range_hits = sub_probe_range_hits;
-	probe->close = sub_probe_close;
-	return sift_spm_probed(sub_keys, nsub, pm->nmembers, pm->npairs, probe);
+	sub->probe = pm->probe;
+	sub->from_btree = true;
+	sub->nmembers = pm->nmembers;
+	sub->npairs = pm->npairs;
+	/* check-memory: allow a subset at most as wide as the dirty-key plan already held by the refresh */
+	sub->scope_keys = palloc(sizeof(int64) * Max(Min(pm->nkeys, nkeys), 1));
+	for (uint32 i = 0; i < nkeys; i++)
+		if (sift_spm_key_ordinal(pm, keys[i]) >= 0)
+			sub->scope_keys[sub->nkeys++] = keys[i];
+	return sub;
 }
 
-/* The key ordinals of the member in the buffer of the probe, ascending: how many */
-static uint32
-probe_ords(const SiftScopePairMap *pm, int64 member)
+SiftScopeMemberSpan
+sift_spm_member_at(const SiftScopePairMap *pm, uint32 pos)
 {
-	SiftScopePairProbe *pr = pm->probe;
-	const int64 *keys;
-	uint32		n = pr->member_keys(pr->arg, member, &keys);
-
-	if (n > pr->cap_ords)
-	{
-		pr->cap_ords = Max(n, pr->cap_ords * 2);
-		pr->ords = pr->ords == NULL ? MemoryContextAlloc(GetMemoryChunkContext(pr), sizeof(uint32) * pr->cap_ords) : repalloc(pr->ords, sizeof(uint32) * pr->cap_ords);
-	}
-	for (uint32 i = 0; i < n; i++)
-	{
-		int32		ord = sift_spm_key_ordinal(pm, keys[i]);
-
-		SIFT_INVARIANT(ord >= 0, "scope pairs: key %lld of member %lld is not a key of the scope", (long long) keys[i], (long long) member);
-		pr->ords[i] = (uint32) ord;
-	}
-	return n;
+	if (pm->probe != NULL)
+		return pm->probe->member_at(pm->probe->arg, pos);
+	return (SiftScopeMemberSpan) {pm->member_ids[pos], pm->offsets[pos], pm->offsets[pos + 1]};
 }
 
-/* The first member at or after from whose id is >= member: galloping, then a binary search in the last step */
-static uint32
-member_lower_bound(const SiftScopePairMap *pm, uint32 from, int64 member)
+uint32
+sift_spm_ordinal_at(const SiftScopePairMap *pm, uint64 pos)
 {
-	uint32		step = 1,
-				lo = from,
-				hi;
+	return pm->probe ? pm->probe->ordinal_at(pm->probe->arg, pos) : pm->key_ordinals[pos];
+}
 
-	if (from >= pm->nmembers || pm->member_ids[from] >= member)
-		return from;
-	while (lo + step < pm->nmembers && pm->member_ids[lo + step] < member)
-	{
-		lo += step;
-		step *= 2;
-	}
-	hi = Min(lo + step, pm->nmembers);
-	lo++;
+uint32
+sift_spm_member_lower_bound(const SiftScopePairMap *pm, int64 member)
+{
+	uint32		lo = 0, hi = pm->nmembers;
+
+	if (pm->probe && pm->probe->lower_bound)
+		return pm->probe->lower_bound(pm->probe->arg, member);
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
 
-		if (pm->member_ids[mid] < member)
+		if (sift_spm_member_at(pm, mid).id < member)
 			lo = mid + 1;
 		else
 			hi = mid;
@@ -225,45 +112,41 @@ member_lower_bound(const SiftScopePairMap *pm, uint32 from, int64 member)
 	return lo;
 }
 
-static int32
-base_ordinal(const int64 *keys, uint32 n, int64 key)
+int64
+sift_spm_key_of(const SiftScopePairMap *pm, uint32 ord)
+{
+	if (pm->base != NULL)
+		return ord < pm->base_nkeys ? sift_spm_key_of(pm->base, ord) : pm->extra_keys[ord - pm->base_nkeys];
+	return pm->scope_keys ? pm->scope_keys[ord] : pm->probe->key_at(pm->probe->arg, ord);
+}
+
+int32
+sift_spm_key_ordinal(const SiftScopePairMap *pm, int64 key)
 {
 	uint32		lo = 0,
-				hi = n;
+				hi = pm->nkeys;
 
+	if (pm->base != NULL)
+	{
+		int32		ord = sift_spm_key_ordinal(pm->base, key);
+
+		if (ord >= 0)
+			return ord;
+		lo = pm->base_nkeys;
+	}
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
+		int64		k = sift_spm_key_of(pm, mid);
 
-		if (keys[mid] == key)
+		if (k == key)
 			return (int32) mid;
-		if (keys[mid] < key)
+		if (k < key)
 			lo = mid + 1;
 		else
 			hi = mid;
 	}
 	return -1;
-}
-
-int32
-sift_spm_key_ordinal(const SiftScopePairMap *pm, int64 scope_key)
-{
-	int32		at;
-
-	if (pm->base == NULL)
-		return base_ordinal(pm->scope_keys, pm->nkeys, scope_key);
-	if ((at = base_ordinal(pm->base->scope_keys, pm->base_nkeys, scope_key)) >= 0)
-		return at;
-	at = base_ordinal(pm->extra_keys, pm->nextra_keys, scope_key);
-	return at < 0 ? -1 : (int32) pm->base_nkeys + at;
-}
-
-int64
-sift_spm_key_of(const SiftScopePairMap *pm, uint32 ord)
-{
-	if (pm->base == NULL)
-		return pm->scope_keys[ord];
-	return ord < pm->base_nkeys ? pm->base->scope_keys[ord] : pm->extra_keys[ord - pm->base_nkeys];
 }
 
 /*
@@ -314,11 +197,10 @@ sift_spm_free(SiftScopePairMap *pm)
 {
 	if (pm->probe != NULL)
 	{
-		pm->probe->close(pm->probe->arg);
-		if (pm->probe->ords != NULL)
-			pfree(pm->probe->ords);
-		pfree(pm->probe);
-		pfree(pm->scope_keys);
+		if (pm->scope_keys == NULL)
+			pm->probe->close(pm->probe->arg);
+		else
+			pfree(pm->scope_keys);
 		pfree(pm);
 		return;
 	}
@@ -335,74 +217,77 @@ sift_spm_free(SiftScopePairMap *pm)
 	pfree(pm);
 }
 
+SiftScopeOwners
+sift_spm_owners(const SiftScopePairMap *pm, int64 member)
+{
+	uint32		at;
+	SiftScopeMemberSpan span;
+
+	if (pm->base != NULL && bsearch(&member, pm->tomb_members, pm->ntomb, sizeof(int64), sift_cmp_i64) == NULL)
+		return sift_spm_owners(pm->base, member);
+#ifdef SIFT_TESTING
+	if (pm->probe)
+		pm->probe->lookups++;
+#endif
+	at = sift_spm_member_lower_bound(pm, member);
+	if (at == pm->nmembers)
+		return (SiftScopeOwners) {0};
+	span = sift_spm_member_at(pm, at);
+	if (span.id != member)
+		return (SiftScopeOwners) {0};
+	return (SiftScopeOwners) {pm, span.first, span.end};
+}
+
+bool
+sift_spm_next(SiftScopeOwners *it, uint32 *ord)
+{
+	const SiftScopePairMap *pm = it->pm;
+
+	while (it->pos < it->end)
+	{
+		*ord = sift_spm_ordinal_at(pm, it->pos++);
+		if (pm->probe == NULL || pm->scope_keys == NULL)
+			return true;
+		int32		sub = sift_spm_key_ordinal(pm, pm->probe->key_at(pm->probe->arg, *ord));
+
+		if (sub >= 0)
+		{
+			*ord = (uint32) sub;
+			return true;
+		}
+	}
+	return false;
+}
+
 bool
 sift_spm_find(SiftScopePairMap *pm, int64 member, uint64 *lo, uint64 *hi)
 {
-	uint32		at;
+	SiftScopeOwners it = sift_spm_owners(pm, member);
 
-	if (pm->probe != NULL)
-	{
-		*lo = 0;
-		*hi = probe_ords(pm, member);
-		pm->key_ordinals = pm->probe->ords;
-		return *hi > 0;
-	}
-	if (pm->cursor >= pm->nmembers || pm->member_ids[pm->cursor] > member)
-		pm->cursor = 0;			/* members did not arrive ascending: search again from the start */
-	at = member_lower_bound(pm, pm->cursor, member);
-	pm->cursor = Min(at, pm->nmembers);
-	if (at >= pm->nmembers || pm->member_ids[at] != member)
-		return false;
-	*lo = pm->offsets[at];
-	*hi = pm->offsets[at + 1];
-	return true;
+	*lo = it.pos;
+	*hi = it.end;
+	return *lo != *hi;
 }
 
-bool
-sift_spm_slice(const SiftScopePairMap *pm, int64 member, const uint32 **ords, uint32 *n)
-{
-	uint32		at;
-
-	if (pm->probe != NULL)
-	{
-		*n = probe_ords(pm, member);
-		*ords = pm->probe->ords;
-		return *n > 0;
-	}
-	if (pm->base != NULL && bsearch(&member, pm->tomb_members, pm->ntomb, sizeof(int64), sift_cmp_i64) == NULL)
-		return sift_spm_slice(pm->base, member, ords, n);
-	at = member_lower_bound(pm, 0, member);
-	if (at >= pm->nmembers || pm->member_ids[at] != member)
-		return false;
-	*ords = pm->key_ordinals + pm->offsets[at];
-	*n = (uint32) (pm->offsets[at + 1] - pm->offsets[at]);
-	return true;
-}
-
-/* A member's keys are ascending by key (the ordinals of a plain map, the order of now of a patch): a short slice is read through, a long one is searched */
 bool
 sift_spm_owns_key(const SiftScopePairMap *pm, int64 member, int64 key)
 {
-	const uint32 *ords;
-	uint32		n,
-				lo = 0;
+	SiftScopeOwners it = sift_spm_owners(pm, member);
+	uint32		ord;
 
-	if (!sift_spm_slice(pm, member, &ords, &n))
-		return false;
-	while (n > 8 && lo < n)
+	while (it.end - it.pos > 8)
 	{
-		uint32		mid = lo + (n - lo) / 2;
-		int64		k = sift_spm_key_of(pm, ords[mid]);
+		uint64		mid = it.pos + (it.end - it.pos) / 2;
+		uint32		raw = sift_spm_ordinal_at(it.pm, mid);
+		int64		k = it.pm->probe ? it.pm->probe->key_at(it.pm->probe->arg, raw) : sift_spm_key_of(pm, raw);
 
-		if (k == key)
-			return true;
 		if (k < key)
-			lo = mid + 1;
+			it.pos = mid + 1;
 		else
-			n = mid;
+			it.end = mid + 1;
 	}
-	for (; lo < n; lo++)
-		if (sift_spm_key_of(pm, ords[lo]) == key)
+	while (sift_spm_next(&it, &ord))
+		if (sift_spm_key_of(pm, ord) == key)
 			return true;
 	return false;
 }
@@ -410,12 +295,9 @@ sift_spm_owns_key(const SiftScopePairMap *pm, int64 member, int64 key)
 bool
 sift_spm_range_hits(const SiftScopePairMap *pm, int64 lo, int64 hi)
 {
-	uint32		at;
+	uint32		at = sift_spm_member_lower_bound(pm, lo);
 
-	if (pm->probe != NULL)
-		return pm->probe->range_hits(pm->probe->arg, lo, hi);
-	at = member_lower_bound(pm, 0, lo);
-	return at < pm->nmembers && pm->member_ids[at] <= hi;
+	return at < pm->nmembers && sift_spm_member_at(pm, at).id <= hi;
 }
 
 bool
@@ -438,13 +320,13 @@ sift_spm_first_multi(const SiftScopePairMap *pm, int64 *member)
 int64
 sift_spm_primary_key(SiftScopePairMap *pm, int64 member, bool *multi)
 {
-	const uint32 *ords;
-	uint32		n;
-	bool		found = sift_spm_slice(pm, member, &ords, &n) && n > 0;
+	SiftScopeOwners it = sift_spm_owners(pm, member);
+	uint32		first, second;
+	bool		found = sift_spm_next(&it, &first);
 
 	if (multi != NULL)
-		*multi = found && n > 1;
-	return found ? sift_spm_key_of(pm, ords[0]) : SIFT_SCOPE_UNASSIGNED_KEY;
+		*multi = found && sift_spm_next(&it, &second);
+	return found ? sift_spm_key_of(pm, first) : SIFT_SCOPE_UNASSIGNED_KEY;
 }
 
 uint32
@@ -502,25 +384,24 @@ diff_add(SiftScopeMemberKey **pairs, uint32 *n, uint32 *cap, int64 member, int64
 static void
 diff_member(const SiftScopePairMap *a, uint32 ia, const SiftScopePairMap *b, int64 ib, SiftScopeMemberKey **pairs, uint32 *n, uint32 *cap)
 {
-	uint64		pa = a->offsets[ia],
-				ea = a->offsets[ia + 1],
-				pb = ib < 0 ? 0 : b->offsets[ib],
-				eb = ib < 0 ? 0 : b->offsets[ib + 1];
+	SiftScopeMemberSpan x = sift_spm_member_at(a, ia);
+	SiftScopeMemberSpan y = ib < 0 ? (SiftScopeMemberSpan) {0} : sift_spm_member_at(b, ib);
+	uint64		pa = x.first, ea = x.end, pb = y.first, eb = y.end;
 
 	while (pa < ea || pb < eb)
 	{
-		int64		ka = pa < ea ? a->scope_keys[a->key_ordinals[pa]] : 0,
-					kb = pb < eb ? b->scope_keys[b->key_ordinals[pb]] : 0,
+		int64		ka = pa < ea ? sift_spm_key_of(a, sift_spm_ordinal_at(a, pa)) : 0,
+					kb = pb < eb ? sift_spm_key_of(b, sift_spm_ordinal_at(b, pb)) : 0,
 					key = pb >= eb || (pa < ea && ka <= kb) ? ka : kb;
 		uint32		ca = 0,
 					cb = 0;
 
-		for (; pa < ea && a->scope_keys[a->key_ordinals[pa]] == key; pa++)
+		for (; pa < ea && sift_spm_key_of(a, sift_spm_ordinal_at(a, pa)) == key; pa++)
 			ca++;
-		for (; pb < eb && b->scope_keys[b->key_ordinals[pb]] == key; pb++)
+		for (; pb < eb && sift_spm_key_of(b, sift_spm_ordinal_at(b, pb)) == key; pb++)
 			cb++;
 		if (ca != cb)
-			diff_add(pairs, n, cap, a->member_ids[ia], key);
+			diff_add(pairs, n, cap, x.id, key);
 	}
 }
 
@@ -548,14 +429,13 @@ diff_pairs(const SiftScopePairMap *a, const SiftScopePairMap *b, SiftScopeMember
 	*pairs = NULL;
 	while (i < a->nmembers || j < b->nmembers)
 	{
-		if (j == b->nmembers || (i < a->nmembers && a->member_ids[i] < b->member_ids[j]))
+		if (j == b->nmembers || (i < a->nmembers && sift_spm_member_at(a, i).id < sift_spm_member_at(b, j).id))
 			diff_member(a, i++, b, -1, pairs, &n, &cap);
-		else if (i == a->nmembers || b->member_ids[j] < a->member_ids[i])
+		else if (i == a->nmembers || sift_spm_member_at(b, j).id < sift_spm_member_at(a, i).id)
 			diff_member(b, j++, a, -1, pairs, &n, &cap);
 		else
 		{
 			diff_member(a, i, b, j, pairs, &n, &cap);
-			diff_member(b, j, a, i, pairs, &n, &cap);
 			i++;
 			j++;
 		}

@@ -20,6 +20,7 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
+#include "col/f2/cube/probe.h"
 #include "col/f2/cube/wire.h"
 
 static int
@@ -280,12 +281,11 @@ em_old_keys(const SiftRefreshJob *job, int64 e, int64 **keys, uint32 *nkeys, uin
 	}
 	if (old->member_keys.len == 0 && old->ent_route.len == 0 && job->pairs != NULL && !i64_in_sorted(job->changed, job->nchanged, e))
 	{
-		const uint32 *ords;
-		uint32		no = 0;
+		SiftScopeOwners it = sift_spm_owners(job->pairs, e);
+		uint32		ord;
 
-		if (sift_spm_slice(job->pairs, e, &ords, &no))
-			for (uint32 j = 0; j < no; j++)
-				i64_push(keys, nkeys, cap, sift_spm_key_of(job->pairs, ords[j]));
+		while (sift_spm_next(&it, &ord))
+			i64_push(keys, nkeys, cap, sift_spm_key_of(job->pairs, ord));
 	}
 	return *nkeys - before;
 }
@@ -353,7 +353,7 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 			}
 			else if (nd->member_count > 0)
 			{
-				if (job->sub == NULL || job->sub->member_ids == NULL)
+				if (job->sub == NULL)
 				{
 					if (ents != NULL)
 						pfree(ents);
@@ -361,11 +361,17 @@ em_collect_affected_ents(const SiftRefreshJob *job, const SiftScopeMeta *fresh, 
 					*nout = 0;
 					return false;
 				}
-				uint32		at = sift_i64_lower_bound(job->sub->member_ids, job->sub->nmembers, nd->member_lo);
+				uint32		at = sift_spm_member_lower_bound(job->sub, nd->member_lo);
 
-				for (; at < job->sub->nmembers && job->sub->member_ids[at] <= nd->member_hi; at++)
-					if (sift_scope_node_has_member(old, nd, job->sub->member_ids[at]))
-						i64_push(&ents, &n, &cap, job->sub->member_ids[at]);
+				for (; at < job->sub->nmembers; at++)
+				{
+					int64		id = sift_spm_member_at(job->sub, at).id;
+
+					if (id > nd->member_hi)
+						break;
+					if (sift_scope_node_has_member(old, nd, id))
+						i64_push(&ents, &n, &cap, id);
+				}
 			}
 		}
 	}

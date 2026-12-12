@@ -139,7 +139,7 @@ sift_sbld_key_new(const SiftScopeBuild *b, uint32 ord)
 	for (uint32 q = 0; q < b->nrings; q++)
 		k->ring[q] = (SiftTopKHeap) {.depth = b->depth[q],.order = b->ring_order};
 	k->ord = ord;
-	k->scope_key = b->pm->scope_keys[ord];
+	k->scope_key = sift_spm_key_of(b->pm, ord);
 	k->spill.file = -1;
 	sift_scube_init_group(&k->l1_all, sift_sbld_l1_shape(b));
 	sift_scube_init_group(&k->l2_all, b->spec.shape);

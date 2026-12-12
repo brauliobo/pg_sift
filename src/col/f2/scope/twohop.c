@@ -24,7 +24,7 @@
 #include "col/ixscan.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
-#include "col/f2/scope/spool.h"
+#include "col/f2/scope/probe.h"
 #include "col/scope/scope.h"
 #include "core/cache_slot.h"
 #include "core/cmp.h"
@@ -53,11 +53,17 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 		sift_keymap_hold(ma);
 	if (mb != NULL)
 		sift_keymap_hold(mb);
+#ifdef SIFT_TESTING
+	uint64		visits = 0;
+#endif
 	sift_ixscan_init2(&s, rel, ix, snap, 0, a, b);
 	sift_ixscan_rescan(&s, NULL);
 	while (sift_ixscan_next(&s, &x, &na, &y, &nb))
 	{
 		CHECK_FOR_INTERRUPTS();
+#ifdef SIFT_TESTING
+		visits++;
+#endif
 		if (!na && !nb)
 		{
 			const int64 code_a = sift_scope_key_code(ta, ma, x),
@@ -66,6 +72,9 @@ scan_pairs(Oid btree, Relation rel, AttrNumber a, SiftKeyMap *ma, AttrNumber b, 
 			sift_scope_spool_put(out, code_a, code_b);
 		}
 	}
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope pair source: visits=" UINT64_FORMAT, visits);
+#endif
 	if (mb != NULL)
 		sift_keymap_release(mb);
 	if (ma != NULL)
@@ -248,12 +257,12 @@ check_pair_types(Relation rel, AttrNumber member, AttrNumber key, const char *wh
 }
 
 static SiftScopePairMap *
-spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
+spool_map(SiftScopeSpool *pairs, SiftScopeSpool *keys, SiftMemTracker *mem, bool multiset)
 {
 	SiftScopePairMap *pm;
 
 	if (sift_scope_spool_spilled(pairs))
-		pm = sorted_map(pairs, mem, multiset);
+		pm = keys ? sift_f2s_pair_pages(pairs, keys, multiset) : sorted_map(pairs, mem, multiset);
 	else
 	{
 		uint32		n;
@@ -261,6 +270,8 @@ spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 
 		pm = sift_spm_build(rows, n, multiset);
 	}
+	if (keys)
+		sift_scope_spool_free(keys);
 	sift_scope_spool_free(pairs);
 	sift_mem_end(mem);
 	return pm;
@@ -276,7 +287,7 @@ SiftScopePairMap *
 sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, bool intern)
 {
 	SiftMemTracker mem;
-	SiftScopeSpool *pairs;
+	SiftScopeSpool *pairs, *keys = NULL;
 	Relation	rel;
 	AttrNumber	m0,
 				k0;
@@ -285,10 +296,19 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 	uint32	   *member_codes;
 	uint32	   *key_codes;
 	const bool	multiset = sift_scope_pairs_multiset(index, sc->spec);
+	const bool	coded = intern && (mm != NULL || km != NULL);
 
 	check_pair_types(rel, m0, k0, sc->spec->key_name);
-	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+	if (intern)
+		sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_create(CurrentMemoryContext, "scope pairs"), true, 262144);
+	else
+		sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	pairs = sift_scope_spool_new(&mem);
+	if (intern && !coded)
+	{
+		keys = sift_scope_spool_new(&mem);
+		sift_scope_spool_index(pairs, keys);
+	}
 	if (intern && mm != NULL)
 		sift_keymap_collect_begin(mm);
 	if (intern && km != NULL)
@@ -299,7 +319,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 	member_codes = intern && mm != NULL ? sift_keymap_collect_end(mm, true) : NULL;
 	key_codes = intern && km != NULL ? sift_keymap_collect_end(km, true) : NULL;
 	table_close(rel, NoLock);
-	if (member_codes != NULL || key_codes != NULL)
+	if (coded)
 	{
 		if (sift_scope_spool_spilled(pairs))
 		{
@@ -307,6 +327,8 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 			int64		a,
 						b;
 
+			keys = sift_scope_spool_new(&mem);
+			sift_scope_spool_index(mapped, keys);
 			sift_scope_spool_sort(pairs);
 			while (sift_scope_spool_next(pairs, &a, &b))
 			{
@@ -333,7 +355,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 		pfree(member_codes);
 	if (key_codes != NULL)
 		pfree(key_codes);
-	return spool_map(pairs, &mem, multiset);
+	return spool_map(pairs, keys, &mem, multiset);
 }
 
 static void
@@ -733,7 +755,7 @@ probe_pairs_budgeted(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 		sift_mem_end(&mem);
 		return NULL;
 	}
-	return spool_map(pairs, &mem, sift_scope_pairs_multiset(index, sc->spec));
+	return spool_map(pairs, NULL, &mem, sift_scope_pairs_multiset(index, sc->spec));
 }
 
 SiftScopePairMap *
@@ -839,7 +861,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
 				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true, NULL);
 		sift_scope_spool_free(groups);
-		map = spool_map(pairs, &mem, false);
+		map = spool_map(pairs, NULL, &mem, false);
 	}
 	else
 	{

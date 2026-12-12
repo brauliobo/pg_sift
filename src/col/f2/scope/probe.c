@@ -1,369 +1,494 @@
-/*
- * col/f2/scope/probe.c - the pairs (member, scope key) of a scope for a build, held as the keys of the scope and not as its pairs. One pass over the btree of the pairs, which is led by the
- * member, counts the members and the pairs and meets the distinct keys; a member is then one probe of the btree for its keys (col/f2/cube/meta.h, SiftScopePairProbe), so a build holds what
- * follows the keys of the scope, whatever the number of its pairs. A scope of two paths, or one whose member is a text, varchar or uuid column (its members are codes of a map held in
- * memory), keeps its pairs in memory (sift_f2s_load_pairs).
- */
 #include "postgres.h"
 
 #include "access/genam.h"
-#include "access/relation.h"
-#include "access/skey.h"
-#include "access/stratnum.h"
 #include "access/table.h"
-#include "catalog/pg_type_d.h"
 #include "miscadmin.h"
-#include "utils/fmgroids.h"
+#include "storage/fd.h"
+#include "utils/memutils.h"
+#include "utils/wait_event.h"
 
-#include "col/f2/part/idx.h"
-#include "col/ixscan.h"
+#include "core/span.h"
+#include "core/varint.h"
+#include "col/f2/cube/probe.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
-#include "col/f2/scope/spool.h"
-#include "col/scope/scope.h"
-#include "col/f2/cube/probe.h"
-#include "core/cmp.h"
-#include "core/compat.h"
-#include "core/limits.h"
-#include "core/memtrack.h"
+#include "col/f2/scope/probe.h"
 
-typedef struct IntOps
-{
-	RegProcedure eq;
-	RegProcedure ge;
-	RegProcedure le;
-	int64		min;
-	int64		max;
-} IntOps;
-
-static IntOps
-int_ops(Oid type)
-{
-	switch (type)
-	{
-		case INT2OID:
-			return (IntOps) {F_INT2EQ, F_INT2GE, F_INT2LE, PG_INT16_MIN, PG_INT16_MAX};
-		case INT4OID:
-			return (IntOps) {F_INT4EQ, F_INT4GE, F_INT4LE, PG_INT32_MIN, PG_INT32_MAX};
-		default:
-			return (IntOps) {F_INT8EQ, F_INT8GE, F_INT8LE, PG_INT64_MIN, PG_INT64_MAX};
-	}
-}
-
-static Datum
-int_datum(Oid type, int64 v)
-{
-	return type == INT2OID ? Int16GetDatum((int16) v) : type == INT4OID ? Int32GetDatum((int32) v) : Int64GetDatum(v);
-}
-
-typedef struct PairSource
-{
-	Relation	rel;
-	Relation	ix;
-	SiftIxScan scan;			/* one key: the member */
-	SiftIxScan range;		/* two keys: the least and the greatest member */
-	AttrNumber	member;
-	AttrNumber	key;
-	Oid			mtype;
-	Oid			ktype;
-	IntOps		ops;
-	SiftKeyMap *km;
-	bool		multiset;
-	MemoryContext cx;
-	int64	   *keys;
-	uint32		capkeys;
-} PairSource;
+#ifdef SIFT_TESTING
+#include "executor/instrument.h"
 
 static void
-keys_add(PairSource *s, uint32 n, int64 key)
+pair_work(const SiftScopePairMap *pm, const BufferUsage *start, uint64 wal, double rows)
 {
-	if (n == s->capkeys)
-	{
-		const Size	bytes = sift_alloc_grow(sizeof(int64) * s->capkeys, sizeof(int64) * ((Size) n + 1), "the keys of a member of a scope");
+	BufferUsage io = {0};
 
-		s->keys = s->keys == NULL ? MemoryContextAlloc(s->cx, bytes) : repalloc(s->keys, bytes);
-		s->capkeys = bytes / sizeof(int64);
-	}
-	s->keys[n] = key;
+	BufferUsageAccumDiff(&io, &pgBufferUsage, start);
+	elog(DEBUG1, "scope pair build: pid=%d probe=%d stats=%.0f members=%u keys=%u rows=" UINT64_FORMAT
+		 " hit=" INT64_FORMAT " read=" INT64_FORMAT " dirty=" INT64_FORMAT " written=" INT64_FORMAT
+		 " temp_read=" INT64_FORMAT " temp_written=" INT64_FORMAT " wal=" UINT64_FORMAT,
+		 MyProcPid, pm->probe != NULL, rows, pm->nmembers, pm->nkeys, pm->npairs,
+		 io.shared_blks_hit, io.shared_blks_read, io.shared_blks_dirtied, io.shared_blks_written,
+		 io.temp_blks_read * BLCKSZ, io.temp_blks_written * BLCKSZ, pgWalUsage.wal_bytes - wal);
+}
+#endif
+
+#define FANOUT 128
+#define LEVELS 5
+
+StaticAssertDecl(sizeof(uint32) * 8 <= LEVELS * 7, "member directory must cover all ordinals");
+
+typedef SiftScopeMemberSpan Span;
+
+typedef union PairBlock
+{
+	Span		spans[FANOUT];
+	int64		keys[FANOUT];
+	uint32		ords[sizeof(Span) * FANOUT / sizeof(uint32)];
+} PairBlock;
+
+typedef struct Column
+{
+	File		file;
+	uint64		block;
+	PairBlock	data;
+} Column;
+
+typedef struct PairPages
+{
+	SiftScopePairProbe probe;
+	SiftPairRef ref;
+	const uint16 *packed;
+	MemoryContextCallback cleanup;
+	Column		members;
+	Column		keys;
+	Column		ordinals;
+	PairBlock	fences[LEVELS];
+	uint64		last[LEVELS];
+	uint64		base[LEVELS];
+	uint32		count[LEVELS];
+	int			top;
+#ifdef SIFT_TESTING
+	uint64		start_points;
+	uint64		start_ords;
+	uint64		start_requests;
+	uint64		start_reads;
+	uint64		ords;
+	uint64		requests;
+	uint64		reads;
+	uint64		writes;
+	uint32		max_pages;
+#endif
+} PairPages;
+
+static void
+write_block(PairPages *p, Column *c, const PairBlock *data)
+{
+	CHECK_FOR_INTERRUPTS();
+	if (FileWrite(c->file, (void *) data, sizeof(*data), c->block * sizeof(*data), WAIT_EVENT_BUFFILE_WRITE) != sizeof(*data))
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not write scope pair page: %m")));
+	c->block++;
+#ifdef SIFT_TESTING
+	p->writes++;
+#endif
 }
 
-/* The keys ascending, one for each pair of a multiset and one for each distinct key of a set: the new count */
-static uint32
-keys_settle(int64 *keys, uint32 n, bool multiset, bool *repeat)
+static void
+read_block(PairPages *p, Column *c, uint64 block, uint64 *last, PairBlock *data)
 {
-	uint32		u = 0;
+#ifdef SIFT_TESTING
+	p->requests++;
+#endif
+	if (*last == block)
+		return;
+	CHECK_FOR_INTERRUPTS();
+	if (FileRead(c->file, data, sizeof(*data), block * sizeof(*data), WAIT_EVENT_BUFFILE_READ) != sizeof(*data))
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not read scope pair page: %m")));
+	*last = block;
+#ifdef SIFT_TESTING
+	p->reads++;
+#endif
+}
 
-	qsort(keys, n, sizeof(int64), sift_cmp_i64);
-	for (uint32 i = 0; i < n; i++)
+static SiftSpan
+packed_at(const PairPages *p, uint32 pos)
+{
+	uint16		offset = p->packed[pos];
+
+	return sift_span_make((const uint8 *) p->packed + offset, p->ref.packed - offset);
+}
+
+static Span
+member_at(void *arg, uint32 pos)
+{
+	PairPages  *p = arg;
+	Column	   *c = &p->members;
+
+	if (p->packed)
 	{
-		if (i > 0 && keys[i] == keys[i - 1])
-			*repeat |= multiset;
-		if (multiset || i == 0 || keys[i] != keys[i - 1])
-			keys[u++] = keys[i];
+		SiftSpan	in = packed_at(p, p->ref.nkeys + pos);
+		Span		span;
+
+		span.id = sift_unzigzag(sift_span_read_varint(&in));
+		span.first = sift_span_read_varint32(&in);
+		span.end = sift_span_read_varint32(&in);
+		return span;
 	}
-	return u;
+	read_block(p, c, pos / FANOUT, &c->block, &c->data);
+	return c->data.spans[pos % FANOUT];
+}
+
+static int64
+key_at(void *arg, uint32 pos)
+{
+	PairPages  *p = arg;
+	Column	   *c = &p->keys;
+
+	if (p->packed)
+	{
+		SiftSpan	in = packed_at(p, pos);
+
+		return sift_unzigzag(sift_span_read_varint(&in));
+	}
+	read_block(p, c, pos / FANOUT, &c->block, &c->data);
+	return c->data.keys[pos % FANOUT];
 }
 
 static uint32
-source_member_keys(void *arg, int64 member, const int64 **keys)
+ordinal_at(void *arg, uint64 pos)
 {
-	PairSource *s = arg;
-	ScanKeyData skey;
-	uint32		n = 0;
-	bool		repeat = false;
-	MemoryContext old = MemoryContextSwitchTo(s->cx);
+	PairPages  *p = arg;
+	Column	   *c = &p->ordinals;
 
-	if (member >= s->ops.min && member <= s->ops.max)
+#ifdef SIFT_TESTING
+	p->ords++;
+#endif
+	if (p->packed)
+		return p->packed[p->ref.nkeys + p->ref.nmembers + pos];
+	read_block(p, c, pos / lengthof(c->data.ords), &c->block, &c->data);
+	return c->data.ords[pos % lengthof(c->data.ords)];
+}
+
+/* Each level holds one upper fence per child page. The leaf position is also the member ordinal. */
+static uint32
+lower_bound(void *arg, int64 member)
+{
+	PairPages  *p = arg;
+	uint32		first = 0;
+
+#ifdef SIFT_TESTING
+	const uint64 start = p->requests;
+#endif
+	for (int level = p->top; level >= 0; level--)
 	{
-		ScanKeyEntryInitialize(&skey, 0, 1, BTEqualStrategyNumber, InvalidOid, InvalidOid, s->ops.eq, int_datum(s->mtype, member));
-		Datum		m,
-					key;
-		bool		nm,
-					isnull;
+		PairBlock  *page = level ? &p->fences[level] : &p->members.data;
+		uint64	   *last = level ? &p->last[level] : &p->members.block;
+		uint32		lo = 0, hi = Min(FANOUT, p->count[level] - first);
 
-		sift_ixscan_rescan(&s->scan, &skey);
-		while (sift_ixscan_next(&s->scan, &m, &nm, &key, &isnull))
+		read_block(p, &p->members, p->base[level] + first / FANOUT, last, page);
+#ifdef SIFT_TESTING
+		p->max_pages = Max(p->max_pages, p->requests - start);
+#endif
+		while (lo < hi)
 		{
-			CHECK_FOR_INTERRUPTS();
-			if (!isnull)
-				keys_add(s, n++, sift_scope_key_code(s->ktype, s->km, key));
+			uint32		mid = (lo + hi) / 2;
+
+			if (page->spans[mid].id < member)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+		first += lo;
+		if (first == p->count[level])
+			return p->ref.nmembers;
+		if (level > 0)
+			first *= FANOUT;
+	}
+	return first;
+}
+
+static void
+index_layout(PairPages *p)
+{
+	p->count[0] = p->ref.nmembers;
+	while (p->count[p->top] > FANOUT)
+	{
+		int			l = ++p->top;
+
+		p->count[l] = (p->count[l - 1] - 1) / FANOUT + 1;
+		p->base[l] = p->base[l - 1] + p->count[l];
+		p->last[l] = UINT64_MAX;
+	}
+}
+
+static void
+finish_pages(PairPages *p)
+{
+	Column	   *m = &p->members;
+
+	if (p->ref.nmembers % FANOUT)
+		write_block(p, m, &m->data);
+	if (p->ref.npairs % lengthof(p->ordinals.data.ords))
+		write_block(p, &p->ordinals, &p->ordinals.data);
+	index_layout(p);
+	for (int level = 1; level <= p->top; level++)
+	{
+		PairBlock  *out = &p->fences[level];
+		uint64		last = UINT64_MAX;
+
+		for (uint32 i = 0; i < p->count[level]; i++)
+		{
+			uint32		n = Min(FANOUT, p->count[level - 1] - i * FANOUT);
+
+			read_block(p, m, p->base[level - 1] + i, &last, &m->data);
+			out->spans[i % FANOUT].id = m->data.spans[n - 1].id;
+			if ((i + 1) % FANOUT == 0 || i + 1 == p->count[level])
+				write_block(p, m, out);
 		}
 	}
-	MemoryContextSwitchTo(old);
-	n = keys_settle(s->keys, n, s->multiset, &repeat);
-	*keys = s->keys;
-	return n;
-}
-
-static bool
-source_range_hits(void *arg, int64 lo, int64 hi)
-{
-	PairSource *s = arg;
-	ScanKeyData skey[2];
-	MemoryContext old;
-	Datum		m,
-				k;
-	bool		nm,
-				nk,
-				hit;
-
-	if (lo > hi || hi < s->ops.min || lo > s->ops.max)
-		return false;
-	ScanKeyEntryInitialize(&skey[0], 0, 1, BTGreaterEqualStrategyNumber, InvalidOid, InvalidOid, s->ops.ge, int_datum(s->mtype, Max(lo, s->ops.min)));
-	ScanKeyEntryInitialize(&skey[1], 0, 1, BTLessEqualStrategyNumber, InvalidOid, InvalidOid, s->ops.le, int_datum(s->mtype, Min(hi, s->ops.max)));
-	old = MemoryContextSwitchTo(s->cx);
-	sift_ixscan_rescan(&s->range, skey);
-	hit = sift_ixscan_next(&s->range, &m, &nm, &k, &nk);
-	MemoryContextSwitchTo(old);
-	return hit;
+	m->block = p->ordinals.block = UINT64_MAX;
 }
 
 static void
-source_close(void *arg)
+append_member(PairPages *p, Span span)
 {
-	PairSource *s = arg;
+	Column	   *m = &p->members;
 
-	sift_ixscan_end(&s->scan);
-	sift_ixscan_end(&s->range);
-	index_close(s->ix, NoLock);
-	table_close(s->rel, NoLock);
-	if (s->keys != NULL)
-		pfree(s->keys);
-	pfree(s);
-}
-
-/* What one pass over the pairs finds: the distinct keys, the totals, the members that have one key or more, a member at a time (the btree is led by the member) */
-typedef struct Survey
-{
-	SiftU64Set	keys;
-	SiftScopeSpool *spill;		/* the keys past the budget of the set, as (key, 0) */
-	SiftMemTracker *mem;
-	uint32		check_at;
-	int64		member;
-	uint32		nrun;
-	uint32		nmembers;
-	uint64		npairs;
-	SiftScopePairProbe *probe;
-	PairSource *s;
-} Survey;
-
-/* The keys of the set go to a spool, which takes the keys that follow */
-static void
-survey_spill(Survey *sv)
-{
-	sv->spill = sift_scope_spool_new(sv->mem);
-	for (uint32 i = 0; i <= sv->keys.mask; i++)
+	if (span.end - span.first == 1)
+		p->ref.nsingle++;
+	else if (!p->ref.has_multi)
 	{
-		CHECK_FOR_INTERRUPTS();
-		if (sv->keys.keys[i] != 0)
-			sift_scope_spool_put(sv->spill, (int64) sv->keys.keys[i], 0);
+		p->ref.has_multi = true;
+		p->ref.first_multi = span.id;
 	}
-	if (sv->keys.has_zero)
-		sift_scope_spool_put(sv->spill, 0, 0);
-	sift_u64_set_free(&sv->keys);
+	m->data.spans[p->ref.nmembers % FANOUT] = span;
+	p->ref.nmembers++;
+	if (p->ref.nmembers % FANOUT == 0)
+		write_block(p, m, &m->data);
 }
 
 static void
-survey_key(Survey *sv, int64 key)
+append_ord(PairPages *p, uint32 ord)
 {
-	if (sv->spill != NULL)
-	{
-		sift_scope_spool_put(sv->spill, key, 0);
+	Column	   *c = &p->ordinals;
+
+	c->data.ords[p->ref.npairs % lengthof(c->data.ords)] = ord;
+	p->ref.npairs++;
+	if (p->ref.npairs % lengthof(c->data.ords) == 0)
+		write_block(p, c, &c->data);
+}
+
+static void
+append_key(PairPages *p, int64 key)
+{
+	p->keys.data.keys[p->ref.nkeys % FANOUT] = key;
+	p->ref.nkeys++;
+	if (p->ref.nkeys % FANOUT == 0)
+		write_block(p, &p->keys, &p->keys.data);
+}
+
+static void
+finish_keys(PairPages *p)
+{
+	if (p->ref.nkeys % FANOUT)
+		write_block(p, &p->keys, &p->keys.data);
+	p->keys.block = UINT64_MAX;
+}
+
+#ifdef SIFT_TESTING
+void
+sift_f2s_pair_fold(const SiftScopePairMap *pm, bool begin)
+{
+	if (pm->probe == NULL)
 		return;
-	}
-	sift_u64_set_add(&sv->keys, (uint64) key);
-	if (sv->keys.count >= sv->check_at)
+	PairPages  *p = pm->probe->arg;
+
+	if (begin)
 	{
-		sv->check_at *= 2;
-		if (sift_mem_would_exceed(sv->mem, (Size) sv->keys.count * 4 * sizeof(uint64)))
-			survey_spill(sv);
+		p->start_points = p->probe.lookups;
+		p->start_ords = p->ords;
+		p->start_requests = p->requests;
+		p->start_reads = p->reads;
+		p->max_pages = 0;
 	}
+	else
+		elog(DEBUG1, "scope pair fold: pid=%d lookups=" UINT64_FORMAT " ordinals=" UINT64_FORMAT
+			 " requests=" UINT64_FORMAT " reads=" UINT64_FORMAT " max_pages=%u bytes=%zu",
+			 MyProcPid, p->probe.lookups - p->start_points, p->ords - p->start_ords,
+			 p->requests - p->start_requests, p->reads - p->start_reads, p->max_pages,
+			 MemoryContextMemAllocated(GetMemoryChunkContext(p), true) + sizeof(*pm));
+}
+#endif
+
+static void
+close_pages(void *arg)
+{
+	PairPages  *p = arg;
+
+#ifdef SIFT_TESTING
+	elog(DEBUG1, "scope pair view: pid=%d lookups=" UINT64_FORMAT " ordinals=" UINT64_FORMAT
+		 " requests=" UINT64_FORMAT " reads=" UINT64_FORMAT " writes=" UINT64_FORMAT " max_pages=%u",
+		 MyProcPid, p->probe.lookups, p->ords, p->requests, p->reads, p->writes, p->max_pages);
+#endif
+	if (!p->packed)
+	{
+		FileClose(p->members.file);
+		FileClose(p->keys.file);
+		FileClose(p->ordinals.file);
+	}
+	MemoryContextDelete(GetMemoryChunkContext(p));
+}
+
+static SiftScopePairMap
+view(PairPages *p)
+{
+	SiftPairRef *r = &p->ref;
+
+	p->probe = (SiftScopePairProbe) {.arg = p,.lower_bound = p->packed ? NULL : lower_bound,.member_at = member_at,
+		.key_at = key_at,.ordinal_at = ordinal_at,.close = close_pages,.nsingle = r->nsingle,
+		.repeat = r->repeat,.has_multi = r->has_multi,.first_multi = r->first_multi};
+	return (SiftScopePairMap) {.probe = &p->probe,.nmembers = r->nmembers,.nkeys = r->nkeys,
+		.npairs = r->npairs,.from_btree = r->from_btree};
 }
 
 static void
-survey_run(Survey *sv)
+drop_files(void *arg)
 {
-	uint32		n = keys_settle(sv->s->keys, sv->nrun, sv->s->multiset, &sv->probe->repeat);
+	HOLD_INTERRUPTS();
+	FileSetDeleteAll(arg);
+	RESUME_INTERRUPTS();
+}
 
-	sv->nmembers++;
-	sv->npairs += n;
-	sv->probe->nsingle += n == 1;
-	if (n > 1 && !sv->probe->has_multi)
+static PairPages *
+new_pages(void)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "scope pair pages");
+	PairPages  *p = MemoryContextAllocZero(cx, sizeof(*p));
+
+	FileSetInit(&p->ref.files);
+	p->cleanup = (MemoryContextCallback) {.func = drop_files,.arg = &p->ref.files};
+	MemoryContextRegisterResetCallback(cx, &p->cleanup);
+	p->members.file = FileSetCreate(&p->ref.files, "members");
+	p->keys.file = FileSetCreate(&p->ref.files, "keys");
+	p->ordinals.file = FileSetCreate(&p->ref.files, "ordinals");
+	return p;
+}
+
+SiftScopePairMap
+sift_f2s_pair_attach(const SiftPairRef *ref, const void *page)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "scope pair reader");
+	PairPages  *p = MemoryContextAllocZero(cx, sizeof(*p));
+
+	p->ref = *ref;
+	if (ref->packed)
 	{
-		sv->probe->has_multi = true;
-		sv->probe->first_multi = sv->member;
+		p->packed = page;
+		return view(p);
 	}
-	for (uint32 i = 0; i < n; i++)
-		survey_key(sv, sv->s->keys[i]);
-	sv->nrun = 0;
+	p->members.file = FileSetOpen(&p->ref.files, "members", O_RDONLY);
+	p->keys.file = FileSetOpen(&p->ref.files, "keys", O_RDONLY);
+	p->ordinals.file = FileSetOpen(&p->ref.files, "ordinals", O_RDONLY);
+	if (p->members.file < 0 || p->keys.file < 0 || p->ordinals.file < 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not open scope pair pages: %m")));
+	p->members.block = p->keys.block = p->ordinals.block = UINT64_MAX;
+	index_layout(p);
+	return view(p);
 }
 
-/* The rows of the btree in its order: sv NULL, the keys are only met, so that a writer's map holds every one of them */
-static void
-survey_pass(PairSource *s, Snapshot snap, Survey *sv)
+/* An unspilled run fits a single shared page. A 16-bit directory addresses zigzag ids and spans. */
+Size
+sift_f2s_pair_bytes(const SiftScopePairMap *pm)
 {
-	SiftIxScan scan;
-	Datum		m,
-				k;
-	bool		nm,
-				nk;
+	StaticAssertDecl(30 * SIFT_PAIR_RUN_ROWS < UINT16_MAX, "packed pair offsets must fit");
+	Assert(pm->probe || pm->npairs <= SIFT_PAIR_RUN_ROWS);
+	return pm->probe ? 0 : 1 + 12 * pm->nkeys + 16 * pm->nmembers + 2 * pm->npairs;
+}
 
-	sift_ixscan_init2(&scan, s->rel, s->ix, snap, 0, s->member, s->key);
-	sift_ixscan_rescan(&scan, NULL);
-	while (sift_ixscan_next(&scan, &m, &nm, &k, &nk))
+SiftPairRef
+sift_f2s_pair_share(const SiftScopePairMap *pm, void *page)
+{
+	SiftPairRef ref;
+
+	if (pm->probe != NULL)
+		ref = ((PairPages *) pm->probe->arg)->ref;
+	else
 	{
-		int64		kcode,
-					mcode;
+		uint16	   *offset = page;
+		uint16	   *ords = offset + pm->nkeys + pm->nmembers;
+		uint8	   *out = (uint8 *) (ords + pm->npairs);
 
-		CHECK_FOR_INTERRUPTS();
-		if (nm || nk)
-			continue;
-		kcode = sift_scope_key_code(s->ktype, s->km, k);
-		if (sv == NULL)
-			continue;
-		mcode = sift_scope_key_code(s->mtype, NULL, m);
-		if (sv->nrun > 0 && mcode != sv->member)
-			survey_run(sv);
-		sv->member = mcode;
-		keys_add(s, sv->nrun++, kcode);
+		ref = (SiftPairRef) {.nkeys = pm->nkeys,.nmembers = pm->nmembers,.npairs = pm->npairs};
+		for (uint32 i = 0; i < pm->nkeys; i++)
+		{
+			offset[i] = out - (uint8 *) page;
+			out = sift_put_varint(out, sift_zigzag(sift_spm_key_of(pm, i)));
+		}
+		for (uint32 i = 0; i < pm->nmembers; i++)
+		{
+			Span		span = sift_spm_member_at(pm, i);
+
+			offset[pm->nkeys + i] = out - (uint8 *) page;
+			out = sift_put_varint(out, sift_zigzag(span.id));
+			out = sift_put_varint(out, span.first);
+			out = sift_put_varint(out, span.end);
+			ref.nsingle += span.end - span.first == 1;
+			for (uint64 j = span.first; j < span.end; j++)
+			{
+				ords[j] = sift_spm_ordinal_at(pm, j);
+				ref.repeat |= j > span.first && ords[j] == ords[j - 1];
+			}
+		}
+		ref.has_multi = sift_spm_first_multi(pm, &ref.first_multi);
+		ref.packed = Max(1, out - (uint8 *) page);
 	}
-	if (sv != NULL && sv->nrun > 0)
-		survey_run(sv);
-	sift_ixscan_end(&scan);
+	ref.from_btree = pm->from_btree;
+	return ref;
 }
 
-static PairSource *
-source_open(Relation rel, Oid btree, AttrNumber member, AttrNumber key, SiftKeyMap *km, bool multiset, Snapshot snap)
+SiftScopePairMap *
+sift_f2s_pair_pages(SiftScopeSpool *pairs, SiftScopeSpool *keys, bool multiset)
 {
-	PairSource *s = palloc0(sizeof(PairSource));
+	PairPages  *p = new_pages();
+	SiftScopePairMap *pm = palloc(sizeof(*pm));
+	int64		id, key, prev = 0;
+	Span		span = {0};
 
-	s->rel = rel;
-	s->ix = index_open(btree, AccessShareLock);
-	s->member = member;
-	s->key = key;
-	s->mtype = TupleDescAttr(rel->rd_att, member - 1)->atttypid;
-	s->ktype = TupleDescAttr(rel->rd_att, key - 1)->atttypid;
-	s->ops = int_ops(s->mtype);
-	s->km = km;
-	s->multiset = multiset;
-	s->cx = CurrentMemoryContext;
-	sift_ixscan_init2(&s->scan, rel, s->ix, snap, 1, member, key);
-	sift_ixscan_init2(&s->range, rel, s->ix, snap, 2, member, key);
-	return s;
-}
-
-static SiftScopePairProbe *
-probe_new(PairSource *source)
-{
-	SiftScopePairProbe *probe = palloc0(sizeof(*probe));
-
-	probe->arg = source;
-	probe->member_keys = source_member_keys;
-	probe->range_hits = source_range_hits;
-	probe->close = source_close;
-	return probe;
-}
-
-SiftScopePairProbe *
-sift_f2s_open_pair_probe(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap)
-{
-	Relation	rel;
-	AttrNumber	member,
-				key;
-	const Oid	btree = sift_scope_relation_index(heap, index, sc->spec, &rel, &member, &key);
-	SiftKeyMap *km = sift_keymap_open(rel, key, false);
-
-	return probe_new(source_open(rel, btree, member, key, km, sift_scope_pairs_multiset(index, sc->spec), snap));
-}
-
-/* The distinct keys of the sorted (key, 0) rows of the spool, counted by a first read so that the array is allocated once at its size */
-static int64 *
-spilled_keys(SiftScopeSpool *spill, uint32 *n)
-{
-	int64	   *keys;
-	int64		a,
-				b,
-				prev = 0;
-
-	sift_scope_spool_sort(spill);
-	for (*n = 0; sift_scope_spool_next(spill, &a, &b); prev = a)
+	sift_scope_spool_sort(keys);
+	while (sift_scope_spool_next(keys, &key, &id))
 	{
-		CHECK_FOR_INTERRUPTS();
-		*n += *n == 0 || a != prev;
+		if (!p->ref.nkeys || prev != key)
+			append_key(p, key);
+		prev = key;
 	}
-	/* check-memory: allow the distinct keys are the map a probe searches, one allocation at their size that sift_alloc_grow fails cleanly past 1 GB */
-	keys = palloc(sift_alloc_grow(0, sizeof(int64) * Max(*n, 1), "the keys of a scope"));
-	sift_scope_spool_rewind(spill);
-	for (uint32 k = 0; sift_scope_spool_next(spill, &a, &b);)
+	finish_keys(p);
+	*pm = view(p);
+	sift_scope_spool_sort(pairs);
+	while (sift_scope_spool_next(pairs, &id, &key))
 	{
-		CHECK_FOR_INTERRUPTS();
-		if (k == 0 || keys[k - 1] != a)
-			keys[k++] = a;
-	}
-	sift_scope_spool_free(spill);
-	return keys;
-}
+		if (p->ref.npairs == 0 || id != span.id)
+		{
+			if (p->ref.npairs)
+				append_member(p, span);
+			span = (Span) {.id = id,.first = p->ref.npairs};
+		}
+		else if (prev == key)
+		{
+			if (!multiset)
+				continue;
+			p->ref.repeat = true;
+		}
+		prev = key;
+		int32		ord = sift_spm_key_ordinal(pm, key);
 
-/* The distinct keys ascending, in the current context */
-static int64 *
-set_keys(Survey *sv, uint32 *n)
-{
-	int64	   *keys;
-
-	if (sv->spill != NULL)
-		return spilled_keys(sv->spill, n);
-	*n = 0;
-	keys = palloc(sizeof(int64) * Max(sv->keys.count, 1));
-	for (uint32 i = 0; i <= sv->keys.mask; i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		if (sv->keys.keys[i] != 0)
-			keys[(*n)++] = (int64) sv->keys.keys[i];
+		SIFT_INVARIANT(ord >= 0, "scope pair missing from key directory");
+		append_ord(p, ord);
+		span.end = p->ref.npairs;
 	}
-	if (sv->keys.has_zero)
-		keys[(*n)++] = 0;
-	qsort(keys, *n, sizeof(int64), sift_cmp_i64);
-	return keys;
+	if (p->ref.npairs)
+		append_member(p, span);
+	finish_pages(p);
+	*pm = view(p);
+	return pm;
 }
 
 static bool
@@ -380,56 +505,31 @@ SiftScopePairMap *
 sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km)
 {
 	Relation	rel;
-	AttrNumber	member,
-				key;
+	AttrNumber	member, key;
 	const Oid	btree = sift_scope_relation_index(heap, index, sc->spec, &rel, &member, &key);
-	PairSource *s;
-	Survey		sv = {0};
-	SiftMemTracker mem;
-	SiftScopePairProbe *probe;
+	const bool	leads = sc->spec->joined == NULL && sift_f2s_mem_map(sc->mem) == NULL &&
+		sift_f2s_int_type(TupleDescAttr(rel->rd_att, member - 1)->atttypid) && member_leads(btree, member);
 	SiftScopePairMap *pm;
-	MemoryContext old;
-	int64	   *keys;
-	uint32		nkeys;
 
-	const bool	pair_fit_csr =
-		(rel->rd_rel->reltuples > 0.0
-		 ? (uint64) rel->rd_rel->reltuples * 24ULL
-		 : (uint64) RelationGetNumberOfBlocks(rel) * 160ULL * 24ULL) <=
-		(uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1);
-	const bool	probes = sc->spec->joined == NULL && sift_f2s_mem_map(sc->mem) == NULL &&
-		sift_f2s_int_type(TupleDescAttr(rel->rd_att, member - 1)->atttypid) &&
-		sift_f2s_pair_types(TupleDescAttr(rel->rd_att, member - 1)->atttypid, TupleDescAttr(rel->rd_att, key - 1)->atttypid) &&
-		member_leads(btree, member);
+#ifdef SIFT_TESTING
+	const BufferUsage io = pgBufferUsage;
+	const uint64 wal = pgWalUsage.wal_bytes;
+	const double stats = rel->rd_rel->reltuples;
+#endif
 
-	if (!probes || pair_fit_csr)
-	{
-		table_close(rel, NoLock);
-		pm = sift_f2s_load_pairs(heap, index, sc, snap, km, true);
-		pm->from_btree = probes;
-		return pm;
-	}
-	s = source_open(rel, btree, member, key, km, sift_scope_pairs_multiset(index, sc->spec), snap);
-	if (km != NULL)
-	{
-		sift_keymap_collect_begin(km);
-		survey_pass(s, snap, NULL);
-		(void) sift_keymap_collect_end(km, false);
-	}
-	probe = probe_new(s);
-	sift_mem_init(&mem, "scope pair keys", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	old = MemoryContextSwitchTo(mem.root_cx);
-	sift_u64_set_init(&sv.keys, 16);
-	MemoryContextSwitchTo(old);
-	sv.mem = &mem;
-	sv.check_at = 1024;
-	sv.probe = probe;
-	sv.s = s;
-	old = MemoryContextSwitchTo(mem.root_cx);
-	survey_pass(s, snap, &sv);
-	MemoryContextSwitchTo(old);
-	keys = set_keys(&sv, &nkeys);
-	sift_mem_end(&mem);
-	pm = sift_spm_probed(keys, nkeys, sv.nmembers, sv.npairs, probe);
+	table_close(rel, NoLock);
+	pm = sift_f2s_load_pairs(heap, index, sc, snap, km, true);
+	pm->from_btree = leads;
+#ifdef SIFT_TESTING
+	SiftMemTracker map;
+	Size		held = pm->probe ? MemoryContextMemAllocated(GetMemoryChunkContext(pm->probe->arg), true) :
+		GetMemoryChunkSpace(pm->member_ids) + GetMemoryChunkSpace(pm->scope_keys) +
+		GetMemoryChunkSpace(pm->offsets) + GetMemoryChunkSpace(pm->key_ordinals);
+
+	sift_mem_init_sub(&map, "scope pair map", CurrentMemoryContext, false, 131072);
+	sift_memtrack_note(&map, held + GetMemoryChunkSpace(pm));
+	sift_mem_end(&map);
+	pair_work(pm, &io, wal, stats);
+#endif
 	return pm;
 }
