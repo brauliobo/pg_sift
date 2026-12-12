@@ -164,6 +164,7 @@ t
 ALTER TABLE dim ALTER COLUMN id DROP NOT NULL, ALTER COLUMN id TYPE bigint;
 DELETE FROM dim WHERE id BETWEEN 0 AND 1572861;
 INSERT INTO dim VALUES (NULL, 'aa', 1), (42, 'aa', 1), (-4294967295, 'aa', 1), (4294967298, 'aa', 1);
+VACUUM pg_catalog.pg_depend;
 VACUUM (FREEZE, ANALYZE) dim;
 SELECT check_keys(8192,8191);
 check_keys
