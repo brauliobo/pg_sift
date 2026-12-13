@@ -18,7 +18,6 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/meta.h"
-#include "col/f2/l0/slab.h"
 #include "core/crash_point.h"
 #include "core/errctx.h"
 #include "core/f2/gate.h"
@@ -93,7 +92,6 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 			sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc);
 		if (!found)
 		{
-			SIFT_INVARIANT(h.part_gen != 0, "a staged slab address must resolve after publication");
 			sift_col_delta_stage_release(cd, ord[k]);
 			continue;
 		}
@@ -506,13 +504,6 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 	int			moved = 0;
 
 	sift_phase_visit(sift_resource_id(col_stage_update, flush_part_visits, count));
-	if (rel->rd_rel->relkind == RELKIND_INDEX)
-		for (int k = lo; k < hi; k++)
-			if (rec_part_gen(cd->items[ord[k]].rec) == 0)
-			{
-				sift_l0_slab_flush(rel, part_id, key_lo, &store->spec);
-				break;
-			}
 	for (;;)
 	{
 		SiftPartitionEntry e,

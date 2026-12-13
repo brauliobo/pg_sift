@@ -29,6 +29,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/stage_int.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/scan/int.h"
@@ -784,7 +785,9 @@ locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64
 			continue;
 		appends = sift_part_appends(&current->index->rd_locator, (uint32) entry.part_id);
 		sift_part_tail_read_captured(read->rel, &entry, view->manifest_version, &tv);
-		if (current->tail != NULL && BlockNumberIsValid(tv.l0_head) &&
+		if (current->tail != NULL && !current->index->rd_index->indisunique && BlockNumberIsValid(tv.l0_head) &&
+			!sift_l0_slab_is_dir(current->index, entry.part_id, tv.l0_head) &&
+			sift_l0_slab_rows(current->index, entry.part_id, tv.l0_head) < SIFT_L0_MICRO_MIN &&
 			sift_slab_has_tid(current->index, entry.part_id, tv.l0_head, &current->store->spec, tid))
 		{
 			*current->tail = tv;
@@ -816,7 +819,12 @@ sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, 
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: only a writer locates a published row by its column delta remaps, and the append counts it keys them by are not replayed");
 
-	return sift_f2_locate_published_if(index, store, tid, true, not_moved_on, locate_remapped, &current, loc);
+	if (!sift_f2_locate_published_if(index, store, tid, true, not_moved_on, locate_remapped, &current, loc))
+		return false;
+	if (loc->gb != NULL)
+		return true;
+	sift_l0_slab_flush_at(index, loc->entry.part_id, loc->entry.key_lo, &store->spec, tail->l0_head);
+	return sift_f2_locate_published_if(index, store, tid, true, not_moved_on, locate_remapped, &current, loc) && loc->gb != NULL;
 }
 
 static void
@@ -940,14 +948,8 @@ stage_delta(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple o
 	if (!sift_cdi_locate_published(env->index, store, st, anchor_tid, &loc, &tv))
 		return false;
 	ent = cache_entry(cache_of(st), loc.entry.part_id);
-	target = (SiftColDeltaTarget) {.tid = old_tid};
-	if (loc.gb != NULL)
-	{
-		target.part_gen = loc.gb->pin->part_gen;
-		target.granule_id = loc.gb->granule_id;
-		target.row_ordinal = loc.row;
-		sift_f2_gbuf_unref(loc.gb);
-	}
+	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};
+	sift_f2_gbuf_unref(loc.gb);
 	key_absent_of(f, &res.leaves, absent);
 	len = sift_cdi_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), HeapTupleHeaderGetCmax(oldt->t_data), GetCurrentTransactionNestLevel() > 1, sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged), new_tid, f->kinds,
 						  res.leaves.leaf, res.leaves.cell, absent, res.leaves.nchanged);

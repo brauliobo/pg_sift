@@ -66,6 +66,13 @@ UPDATE facts_heap SET body = repeat(entity_id::text, 3000) WHERE entity_id BETWE
 RESET sift.test_limits;
 SELECT 'prefix', live_rows, dead_rows, dirty_rows, delta_bytes() > 0, same_rows() FROM sift.status('facts_idx');
 
+INSERT INTO facts VALUES (102, 1, '{"v":1}', 'x');
+INSERT INTO facts_heap VALUES (102, 1, '{"v":1}', 'x');
+SET sift.test_dsm_fail = 'l0_slab_flush_skip';
+UPDATE facts SET event_date = 2 WHERE entity_id = 102;
+RESET sift.test_dsm_fail;
+UPDATE facts_heap SET event_date = 2 WHERE entity_id = 102;
+SELECT 'deferred', same_rows();
 DROP INDEX facts_idx;
 ALTER TABLE facts ALTER COLUMN body SET STORAGE EXTERNAL;
 UPDATE facts SET body = repeat('a', 2500) WHERE entity_id = 1;
@@ -80,6 +87,32 @@ SELECT same_rows(), count(*) = 0 FROM sift.check('facts_idx'::regclass);
 SELECT count(*) = 5 AND bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.stage.update' AND unit = 'count' AND resource_id IN (
  'drain_updates.visits', 'flush_part.visits', 'queue_update.visits', 'take_update.visits', 'updates_end_sub.visits');
+TRUNCATE facts, facts_heap;
+ALTER TABLE facts ADD PRIMARY KEY (entity_id);
+INSERT INTO facts VALUES (1, 0);
+SET work_mem = '64kB';
+PREPARE mixed AS INSERT INTO facts SELECT i, i FROM generate_series(1, 4096) i
+ ON CONFLICT (entity_id) DO UPDATE SET event_date = excluded.event_date;
+BEGIN;
+SAVEPOINT undo;
+EXECUTE mixed;
+ROLLBACK TO undo;
+SELECT 'rollback', count(*), sum(event_date) FROM facts;
+EXECUTE mixed;
+RELEASE undo;
+COMMIT;
+DEALLOCATE mixed;
+INSERT INTO facts_heap SELECT i, i FROM generate_series(1, 4096) i;
+SELECT 'mixed', same_rows();
+REINDEX INDEX facts_idx;
+UPDATE facts SET event_date = -event_date;
+UPDATE facts_heap SET event_date = -event_date;
+RESET work_mem;
+SELECT 'spill', delta_bytes() > 0, same_rows();
+SELECT delta_bytes() AS before \gset
+UPDATE facts SET event_date = 0 WHERE entity_id % 3 = 1;
+UPDATE facts_heap SET event_date = 0 WHERE entity_id % 3 = 1;
+SELECT 'revisit', delta_bytes() > :before, same_rows();
 DROP FUNCTION delta_bytes(), same_rows();
 DROP TABLE facts, facts_heap;
 DROP EXTENSION pg_sift_test, pg_sift;

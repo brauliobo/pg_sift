@@ -140,6 +140,14 @@ sift_cache_limit_bytes(void)
 	return (Size) sift_backend_cache_kb * 1024;
 }
 
+static Size scan_budget = 32 * 1024 * 1024;
+
+Size
+sift_cache_scan_bytes(void)
+{
+	return scan_budget;
+}
+
 bool
 sift_cache_room(Size need)
 {
@@ -260,6 +268,11 @@ main(void)
 					hash_get_num_entries(fcache));
 		sift_f2_gbuf_unref(gb);
 	}
+
+	scan_budget = 32 * 1024;
+	sift_f2_gbuf_unref(sift_f2_gcache_get(&rel, &store, &pin, 1));
+	SIFT_CHECK(gcache_cached_bytes <= scan_budget);
+	scan_budget = 32 * 1024 * 1024;
 
 	/* 3. Tight byte budget evicts granules and frames cleanly */
 	sift_backend_cache_kb = 64; /* 32 KB limit per cache */

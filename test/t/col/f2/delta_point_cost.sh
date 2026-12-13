@@ -34,6 +34,12 @@ parity() {
 	[[ $expected == "$actual" && $actual == "$1|1024" ]]
 }
 check "an earlier patch matches the heap" parity 0
+if [[ -n ${SIFT_TESTING:-} ]]; then
+	sql cost "CREATE EXTENSION pg_sift_test" || bail "testing functions"
+	visits="SELECT backend_visits > 0 FROM sift._test_phases()
+		WHERE phase_id = 'table.delta.lookup' AND resource_id = 'build_run.visits' AND unit = 'count'"
+	check "the point lookup indexes the delta pages" test "$(sql cost "$force" "$point" "$visits" | tail -1)" = t
+fi
 sess_open cost old
 sess_say old "$force; BEGIN ISOLATION LEVEL REPEATABLE READ; $point;"
 wait_for "grep -qx '0|1024' $(dir cost)/old.out" 30 || bail "old snapshot"

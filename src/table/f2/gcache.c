@@ -207,7 +207,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	GEntry	   *e;
 	SiftF2GranuleBuf *gb;
 	Size		cache_limit = sift_cache_limit_bytes();
-	Size		limit = cache_limit / 2;
+	Size		limit = Min(cache_limit / 2, sift_cache_scan_bytes());
 	Size		entry_bytes;
 	uint32		relhash;
 

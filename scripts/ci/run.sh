@@ -28,7 +28,7 @@ step simd-level simd-level "$S/build/simd-level.sh" || cat "$LOG/simd-level.log"
 if (( PG_MAJOR >= 18 )); then
 	declare -A uses_sb=()
 	while IFS= read -r f; do uses_sb[$f]=1; done < <(code_files 'scaling-gate\.sh')
-	for id in "${J_ID[@]}"; do
+	for id in ${J_ID[@]+"${J_ID[@]}"}; do
 		[[ $id == tap-shell-* ]] && tap_uses "$id" uses_sb || continue
 		build_step sb-flavour "$S/run/scaling-gate.sh" build
 		break

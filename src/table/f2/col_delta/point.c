@@ -83,10 +83,17 @@ static SiftCacheLru run_lru;
 static const SiftCacheKind run_kind = SIFT_CACHE_LRU_KIND("table_delta_point_runs", &run_lru);
 static SiftCacheLru run_lru = SIFT_CACHE_LRU("sift cache col delta runs", RunKey, RunEntry, node, run_drop, &run_kind);
 
+/* One posting per page for adjacent rows in a bitmap word, or remaps to the same heap block. visit_page checks the exact address. */
+static uint32
+tid_hash(uint64 tid)
+{
+	return (uint32) sift_fmix64(tid >> 16);
+}
+
 static uint32
 row_hash(uint64 gen, uint32 granule, uint16 row)
 {
-	return (uint32) sift_fmix64(gen * SIFT_FIB64 + ((uint64) granule << 16 | row));
+	return (uint32) sift_fmix64(gen * SIFT_FIB64 + ((uint64) granule << 16 | (row / 64)));
 }
 
 static int
@@ -154,6 +161,8 @@ build_run(PointRead *r, PointCursor cur, const RunKey *key)
 		SiftColDeltaEntryHdr h;
 		const uint8 *rec;
 		uint32		start = run->n;
+		uint32		last_row = 0, last_tid = 0;
+		bool		have_tid = false;
 		PointCursor next;
 
 		CHECK_FOR_INTERRUPTS();
@@ -162,7 +171,11 @@ build_run(PointRead *r, PointCursor cur, const RunKey *key)
 		while (sift_col_delta_recs_next(&it, &rec, &h))
 		{
 			uint64		tid = remap_tid(rec, &h);
-			Size		need = offsetof(PointRun, items) + (run->n + 2) * sizeof(Posting);
+			uint32		row = row_hash(h.part_gen, h.granule_id, h.row_ordinal);
+			uint32		block = tid_hash(tid);
+			bool		add_row = run->n == start || row != last_row;
+			bool		add_tid = tid && (!have_tid || block != last_tid);
+			Size		need = offsetof(PointRun, items) + (run->n + add_row + add_tid) * sizeof(Posting);
 
 			if (need > limit)
 			{
@@ -174,9 +187,15 @@ build_run(PointRead *r, PointCursor cur, const RunKey *key)
 				bytes = Min(limit, bytes * 2);
 				run = repalloc(run, bytes);
 			}
-			run->items[run->n++] = (Posting) {row_hash(h.part_gen, h.granule_id, h.row_ordinal), cur.left, cur.prev};
-			if (tid)
-				run->items[run->n++] = (Posting) {(uint32) sift_fmix64(tid), cur.left, cur.prev};
+			if (add_row)
+				run->items[run->n++] = (Posting) {row, cur.left, cur.prev};
+			if (add_tid)
+			{
+				run->items[run->n++] = (Posting) {block, cur.left, cur.prev};
+				have_tid = true;
+				last_tid = block;
+			}
+			last_row = row;
 		}
 		run->next = cur = next;
 		while (cur.left > stop)
@@ -228,6 +247,8 @@ done:
 			e->run = copy;
 			if (!sift_cache_commit())
 				sift_cache_lru_remove(&run_lru, e);
+			while (sift_cache_cx_bytes(run_lru.cx) > sift_cache_scan_bytes() && sift_cache_lru_evict(&run_lru))
+				;
 		}
 	}
 	return run;
@@ -377,7 +398,7 @@ sift_col_delta_point(Relation rel, uint32 part_id, const SiftPartTailView *tv, u
 	bool		indexed = tv->col_delta.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
 	PointCursor cur;
 
-	q.hash = q.reverse ? (uint32) sift_fmix64(target->tid) : row_hash(target->part_gen, target->granule_id, target->row_ordinal);
+	q.hash = q.reverse ? tid_hash(target->tid) : row_hash(target->part_gen, target->granule_id, target->row_ordinal);
 	r.reader = sift_col_delta_disk_reader(&r.disk);
 	r.page = palloc(BLCKSZ);
 	cur = read_data(&r, sift_col_delta_data_head(&r.disk, tv), tv->col_delta.npages);

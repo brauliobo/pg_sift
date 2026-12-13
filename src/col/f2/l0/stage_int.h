@@ -5,8 +5,9 @@
 #define SIFT_L0_STAGE_INT_H
 
 #include "col/f2/l0/stage.h"
+#include "core/spool.h"
 
-extern void sift_stage_queue_update(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by);
+extern void sift_stage_queue_update(SiftTxnStage *st, SiftSpoolPool *pool, const uint8 *key, uint64 tid, SiftStageBy by);
 extern void sift_stage_drain_updates(Relation rel, SiftTxnStage *st);
 extern void sift_stage_updates_end_sub(SiftTxnStage *st, SubTransactionId sub, SubTransactionId parent);
 extern SiftStageRowSource sift_stage_row_source(Relation rel);

@@ -44,6 +44,7 @@ typedef struct StageSlot
 static List *stages = NIL;
 static HTAB *stage_htab = NULL;
 static uint64 stages_mem = 0;	/* the rows and the host bytes of every stage */
+static SiftSpoolPool update_pool;
 static bool callbacks_registered = false;
 static uint64 stage_epoch = 0;
 
@@ -150,6 +151,7 @@ flush_deletes_chunk(SiftTxnStage *st)
 static void
 free_stage(SiftTxnStage *st)
 {
+	sift_stage_drain_updates(NULL, st);
 	if (st->host_stage != NULL)
 		st->host_event(NULL, st, SIFT_STAGE_FREE, 0, 0);
 	host_mem_set(st, 0);
@@ -268,11 +270,12 @@ stage_xact(XactEvent event, void *arg)
 			SiftTxnStage *st = lfirst(lc);
 			Relation	rel = stage_holds(st) ? stage_rel_open(st) : NULL;
 
-			if (rel == NULL)
-				continue;
-			if (!sift_quarantine_skips(rel, SIFT_SKIP_WRITE))
+			if (rel != NULL && !sift_quarantine_skips(rel, SIFT_SKIP_WRITE))
 				flush_rows_and_deletes(rel, st, true, true);
-			relation_close(rel, NoLock);
+			else
+				sift_stage_drain_updates(NULL, st);
+			if (rel != NULL)
+				relation_close(rel, NoLock);
 		}
 		PopActiveSnapshot();
 	}
@@ -293,6 +296,7 @@ stage_xact(XactEvent event, void *arg)
 		stages = NIL;
 		stage_htab = NULL;
 		stages_mem = 0;
+		update_pool = (SiftSpoolPool) {0};
 		stage_epoch++;
 	}
 }
@@ -664,7 +668,8 @@ sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, Sif
 
 	if (by.provisional && st->row_source == SIFT_STAGE_HEAP_REFS)
 	{
-		sift_stage_queue_update(st, key, tid, by);
+		update_pool.budget = (Size) work_mem * 1024 / 4;
+		sift_stage_queue_update(st, &update_pool, key, tid, by);
 		return;
 	}
 	p = sift_stage_part_get(rel, st, key);

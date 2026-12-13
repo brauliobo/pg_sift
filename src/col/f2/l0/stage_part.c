@@ -7,7 +7,6 @@
 #include "port/pg_bitutils.h"
 #include "utils/lsyscache.h"
 #include "utils/resowner.h"
-#include "storage/buffile.h"
 
 #include "col/f2/l0/stage_int.h"
 #include "core/hash.h"
@@ -237,14 +236,14 @@ typedef struct SiftUpdateQueue
 {
 	struct SiftUpdateQueue *next;
 	SiftStageBy by;
-	BufFile    *file;
+	SiftSpool  *rows;
+	SiftUpdateRef first;
 	uint64		n;
 	uint64		pos;
-	SiftUpdateRef rows[32];
 } SiftUpdateQueue;
 
 void
-sift_stage_queue_update(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by)
+sift_stage_queue_update(SiftTxnStage *st, SiftSpoolPool *pool, const uint8 *key, uint64 tid, SiftStageBy by)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->cx);
 	SiftUpdateQueue *q = st->updates;
@@ -257,23 +256,20 @@ sift_stage_queue_update(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStag
 		q = palloc0(sizeof(*q));
 		q->next = st->updates;
 		st->updates = q;
+		q->first = ref;
 		q->by = by;
 		q->by.provisional = false;
 		st->sub_max = Max(st->sub_max, by.sub);
 	}
-	if (q->n < lengthof(q->rows))
-		q->rows[q->n] = ref;
 	else
 	{
-		if (!q->file)
-		{
-			ResourceOwner saved = CurrentResourceOwner;
+		ResourceOwner saved = CurrentResourceOwner;
 
-			CurrentResourceOwner = TopTransactionResourceOwner;
-			q->file = BufFileCreateTemp(false);
-			CurrentResourceOwner = saved;
-		}
-		BufFileWrite(q->file, &ref, sizeof(ref));
+		if (!q->rows)
+			q->rows = sift_spool_pool(pool);
+		CurrentResourceOwner = TopTransactionResourceOwner;
+		sift_spool_write(q->rows, &ref, sizeof(ref));
+		CurrentResourceOwner = saved;
 	}
 	q->n++;
 	MemoryContextSwitchTo(old);
@@ -285,8 +281,8 @@ drop_updates(SiftUpdateQueue **head)
 	SiftUpdateQueue *q = *head;
 
 	*head = q->next;
-	if (q->file)
-		BufFileClose(q->file);
+	if (q->rows)
+		sift_spool_close(q->rows);
 	pfree(q);
 }
 
@@ -298,17 +294,17 @@ take_update(SiftUpdateQueue **head, uint64 tid, SiftUpdateRef *ref, SiftStageBy 
 	sift_phase_visit(sift_resource_id(col_stage_update, take_update_visits, count));
 	if (!q)
 		return false;
-	*ref = q->rows[q->pos % lengthof(q->rows)];
+	*ref = q->first;
 	if (tid && ref->tid != tid)
 		return false;
 	*by = q->by;
 	if (++q->pos == q->n)
 		drop_updates(head);
-	else if (q->pos % lengthof(q->rows) == 0)
+	else
 	{
-		if (q->pos == lengthof(q->rows) && BufFileSeek(q->file, 0, 0, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind staged updates: %m")));
-		BufFileReadExact(q->file, q->rows, Min(q->n - q->pos, lengthof(q->rows)) * sizeof(*ref));
+		if (q->pos == 1)
+			sift_spool_rewind(q->rows);
+		sift_spool_read(q->rows, &q->first, sizeof(*ref));
 	}
 	return true;
 }
@@ -324,11 +320,15 @@ sift_stage_drain_updates(Relation rel, SiftTxnStage *st)
 {
 	SiftUpdateRef ref;
 	SiftStageBy by;
-	SiftUpdateQueue *queue = st->updates;
 
 	sift_phase_visit(sift_resource_id(col_stage_update, drain_updates_visits, count));
-	st->updates = NULL;
-	while (take_update(&queue, 0, &ref, &by))
+	if (rel == NULL)
+	{
+		while (st->updates)
+			drop_updates(&st->updates);
+		return;
+	}
+	while (take_update(&st->updates, 0, &ref, &by))
 		sift_stage_add(rel, st, ref.key, ref.tid, by, NULL, NULL);
 }
 
