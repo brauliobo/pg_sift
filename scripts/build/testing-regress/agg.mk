@@ -252,6 +252,7 @@ TESTING_REGRESS += agg/par/pruned_gates
 TESTING_REGRESS += agg/par/rows_dsm_radix_regress
 TESTING_REGRESS += agg/par/sip_sbbf_variant_exc
 TESTING_REGRESS += agg/par/sketches_distinct_scale
+TESTING_REGRESS += agg/par/table_cddir_epoch
 TESTING_REGRESS += agg/par/tseries_unnest
 TESTING_REGRESS += agg/par/twolevel_spill_budget
 TESTING_REGRESS += agg/par/universal

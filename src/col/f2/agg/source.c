@@ -28,6 +28,7 @@
 #include "col/f2/agg/scan_int.h"
 #include "core/cmp.h"
 #include "core/compat.h"
+#include "core/shm/struct_epoch.h"
 #include "core/f2/vis.h"
 #include "core/memtrack.h"
 
@@ -675,7 +676,10 @@ sift_f2_agg_source_par_plan(EState *estate, const SiftAggInput *in, SiftParPlan 
 	{
 		Relation	irel = index_open(in->indexoid, AccessShareLock);
 		Relation	heap = table_open(irel->rd_index->indrelid, AccessShareLock);
-		IndexScanDesc is = sift_index_beginscan(heap, irel, estate->es_snapshot, 0);
+		IndexScanDesc is;
+
+		(void) sift_struct_epoch_hold(irel, estate->es_query_cxt);
+		is = sift_index_beginscan(heap, irel, estate->es_snapshot, 0);
 
 		index_rescan(is, NULL, 0, NULL, 0);
 		sift_f2_par_plan_build(is, out);

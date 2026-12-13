@@ -7,6 +7,7 @@
  */
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/shm/struct_epoch.h"
 
 #include "miscadmin.h"
 #include "core/test_phase.h"
@@ -66,7 +67,10 @@ sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggSc
 		if (ops->plan_stream)
 		{
 			const Size bytes = ops->plan_window();
+			Relation	rel = sources[k].index != NULL ? sources[k].index : sources[k].heap;
 
+			if (!IsParallelWorker() && rel != NULL)
+				(void) sift_struct_epoch_hold(rel, mcx);
 			pn->plan_window = Max(pn->plan_window, bytes);
 		}
 	}
