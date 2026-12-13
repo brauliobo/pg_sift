@@ -1,0 +1,15 @@
+{
+  "operation": "agg.group.spill", "feature": "grouped aggregation", "variant": "shared spill file",
+  "entry": "agg/ht/spill.c@iter_load", "budget": "HASH", "source": "get_hash_memory_limit",
+  "lifecycle": "replay", "phase": "replay", "participants": "per backend",
+  "owners": ["agg/ht/spill.c@iter_load"],
+  "pass": "one write and one read per spilled index page", "windows": 1,
+  "inputs": {"chunks": "count"}, "measured": {},
+  "site": "agg/ht/spill.c@iter_load", "sites": {},
+  "resources": [
+    ["index_page_read.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["index_page_write.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_group_spill/replay", "fixture": "test/sql/agg/spill/chunk_order.sql",
+  "path": "Sift Aggregate", "oracle": "native numeric key representation and group counts", "axis": "chunks"
+}

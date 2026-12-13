@@ -3,10 +3,11 @@
 #define SIFT_BOUNDS_GEN_H
 
 #define SIFT_BOUNDS_VERSION 1
-#define SIFT_BOUNDS_DIGEST "4e680d974bead679218b77aa8aee6310bbf577f4ccc46549c5a7b56c23de0124"
+#define SIFT_BOUNDS_DIGEST "24b0879c42b830cff3b260c62365ceb53e9cdfeaee482a6fe834f407ae151f50"
 
 #define SIFT_OPERATIONS(X) \
 	X(agg_distinct_reduce, "agg.distinct.reduce", SIFT_BUDGET_WORK_MEM, 1, "agg.distinct", "reduce", "work_mem", "agg_distinct/reduce", "test/sql/agg/distinct/radix.sql", "agg/distinct/fused.c@sift_fused_each", "agg/distinct/fused.c@sift_fused_each", "groups", "reduce", "per backend", "reduce", "one visit per owner invocation", "agg/distinct/buckets.h@bucket_dedup,agg/distinct/buckets.h@bucket_hash,agg/distinct/buckets.h@bucket_ordered,agg/distinct/buckets.h@bucket_put,agg/distinct/buckets.h@buckets_free,agg/distinct/buckets.h@buckets_reduce,agg/distinct/buckets.h@to_buckets") \
+	X(agg_group_spill_replay, "agg.group.spill.replay", SIFT_BUDGET_HASH_MEM, 1, "agg.group.spill", "replay", "get_hash_memory_limit", "agg_group_spill/replay", "test/sql/agg/spill/chunk_order.sql", "agg/ht/spill.c@iter_load", "agg/ht/spill.c@iter_load", "chunks", "shared spill file", "per backend", "replay", "one write and one read per spilled index page", "agg/ht/spill.c@iter_load") \
 	X(agg_join_collect, "agg.join.collect", SIFT_BUDGET_WORK_MEM, 1, "agg.join", "collect", "work_mem", "agg_join/collect", "test/sql/agg/push_semi_keys.sql", "agg/join/push.c@small_side", "agg/join/push.c@small_side", "keys", "Sift Join Key Aggregate", "per backend", "collect", "one visit per owner invocation", "agg/join/push.c@small_side") \
 	X(agg_order_merge, "agg.order.merge", SIFT_BUDGET_WORK_MEM, 1, "agg.order", "merge", "work_mem", "agg_order/merge", "test/sql/agg/order/spill.sql", "agg/order/bsort.c@sift_bsort_finish", "agg/order/bsort.c@grow_run_buffer", "rows", "merge", "per backend", "merge", "one visit per owner invocation", "agg/order/bsort.c@grow_run_buffer,agg/order/bsort.c@run_room,agg/order/bsort_merge.c@bsort_materialize_random_file,agg/order/bsort_merge.c@bsort_merge_runs,agg/order/bsort_merge.c@bsort_spill_current_run,agg/order/bsort_merge.c@finish_run,agg/order/bsort_merge.c@heap_init_runs,agg/order/bsort_merge.c@merge_group,agg/order/bsort_merge.c@read_random_row,agg/order/bsort_merge.c@row_buffer,agg/order/bsort_merge.c@write_run_record") \
 	X(agg_group_hash_admit, "agg.group.hash.admit", SIFT_BUDGET_HASH_MEM, 1, "agg.group.hash", "admit", "get_hash_memory_limit", "read_agg_group_unique_int/grouped", "test/sql/agg/par/twolevel_spill_budget.sql", "agg/par/node.c@sift_agg_par_node_estimate", "agg/par/scan.c@sift_agg_par_worker_budget", "budget,shared,leader,active,consumers,participants", "parallel.grouped", "leader+workers", "admit scan merge release", "once per concurrent grant", "agg/par/scan.c@sift_agg_par_share,agg/par/group_fold.c@local_make") \
@@ -78,6 +79,8 @@
 	X(agg_distinct_reduce_buckets_reduce_visits, agg_distinct_reduce, count, observed, sum, visit, "buckets_reduce.visits", NULL, "report", "agg/distinct/buckets.h@buckets_reduce", "") \
 	X(agg_distinct_reduce_to_buckets_visits, agg_distinct_reduce, count, observed, sum, visit, "to_buckets.visits", NULL, "report", "agg/distinct/buckets.h@to_buckets", "") \
 	X(agg_distinct_reduce_fused_each_visits, agg_distinct_reduce, count, observed, sum, visit, "fused_each.visits", NULL, "report", "agg/distinct/fused.c@sift_fused_each", "") \
+	X(agg_group_spill_replay_index_page_read_visits, agg_group_spill_replay, count, observed, sum, visit, "index_page_read.visits", NULL, "report", "agg/ht/spill.c@iter_load", "") \
+	X(agg_group_spill_replay_index_page_write_visits, agg_group_spill_replay, count, observed, sum, visit, "index_page_write.visits", NULL, "report", "agg/ht/spill.c@iter_load", "") \
 	X(agg_join_collect_small_side_visits, agg_join_collect, count, observed, sum, visit, "small_side.visits", NULL, "report", "agg/join/push.c@small_side", "") \
 	X(agg_order_merge_grow_run_buffer_visits, agg_order_merge, count, observed, sum, visit, "grow_run_buffer.visits", NULL, "report", "agg/order/bsort.c@grow_run_buffer", "") \
 	X(agg_order_merge_run_room_visits, agg_order_merge, count, observed, sum, visit, "run_room.visits", NULL, "report", "agg/order/bsort.c@run_room", "") \
@@ -494,6 +497,7 @@ typedef enum SiftBoundRole
 	X(active) \
 	X(batch_grant) \
 	X(budget) \
+	X(chunks) \
 	X(claim_end) \
 	X(consumers) \
 	X(cursor) \

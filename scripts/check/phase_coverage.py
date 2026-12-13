@@ -128,10 +128,13 @@ def check(schema, outputs, sources, list_only, read_fixture):
         declared.update(paths_of(phase))
         fixture = read_fixture(phase['fixture'])
         migrated = key in fixture and 'sift.resource_usage' in fixture
+        checks_visits = (f"'{key}'" in fixture and 'sift._test_phases(' in fixture and 'backend_visits' in fixture
+                         and re.search(r"\bunit\s*=\s*'count'", fixture))
         missing = []
         for r in phase['resources']:
             owner = r['site']
             visit = r['role'] == 'visit'
+            verified = migrated or (visit and checks_visits and f"'{r['id']}'" in fixture)
             call = ('sift_phase_visit' if visit else '', key.replace('.', '_'), r['id'].replace('.', '_'), r['unit'])
             if owner not in observations[call]:
                 missing.append(r['id'])
@@ -139,7 +142,7 @@ def check(schema, outputs, sources, list_only, read_fixture):
                 debt[owner][key + '.' + r['id']] = 1
             elif observations[call] != {owner}:
                 errors.append(f'{owner}: bind {call} at its declared owner, found {sorted(observations[call])}')
-            elif migrated:
+            elif verified:
                 if r['id'] not in fixture or r['unit'] not in fixture:
                     errors.append(f'{owner}: verify {call} in {phase["fixture"]}')
                 else:

@@ -414,6 +414,7 @@ TESTING_REGRESS += agg/sota_partitions_stress
 TESTING_REGRESS += agg/sota_rollups_scope_jsonb
 TESTING_REGRESS += agg/sota_vexpr_parallel_spill
 TESTING_REGRESS += agg/sparse_text
+TESTING_REGRESS += agg/spill/chunk_order
 TESTING_REGRESS += agg/spill/combine_cache
 TESTING_REGRESS += agg/spill/contexts
 TESTING_REGRESS += agg/spill/group

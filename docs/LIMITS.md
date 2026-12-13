@@ -229,7 +229,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `4e680d974bead679218b77aa8aee6310bbf577f4ccc46549c5a7b56c23de0124`.
+Schema 1, `24b0879c42b830cff3b260c62365ceb53e9cdfeaee482a6fe834f407ae151f50`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -247,6 +247,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.distinct.reduce` | `buckets_reduce.visits` | `count` | `observed` | `—` | `report` | `agg/distinct/buckets.h@buckets_reduce` | `agg_distinct/reduce` |
 | `agg.distinct.reduce` | `to_buckets.visits` | `count` | `observed` | `—` | `report` | `agg/distinct/buckets.h@to_buckets` | `agg_distinct/reduce` |
 | `agg.distinct.reduce` | `fused_each.visits` | `count` | `observed` | `—` | `report` | `agg/distinct/fused.c@sift_fused_each` | `agg_distinct/reduce` |
+| `agg.group.spill.replay` | `index_page_read.visits` | `count` | `observed` | `—` | `report` | `agg/ht/spill.c@iter_load` | `agg_group_spill/replay` |
+| `agg.group.spill.replay` | `index_page_write.visits` | `count` | `observed` | `—` | `report` | `agg/ht/spill.c@iter_load` | `agg_group_spill/replay` |
 | `agg.join.collect` | `small_side.visits` | `count` | `observed` | `—` | `report` | `agg/join/push.c@small_side` | `agg_join/collect` |
 | `agg.order.merge` | `grow_run_buffer.visits` | `count` | `observed` | `—` | `report` | `agg/order/bsort.c@grow_run_buffer` | `agg_order/merge` |
 | `agg.order.merge` | `run_room.visits` | `count` | `observed` | `—` | `report` | `agg/order/bsort.c@run_room` | `agg_order/merge` |

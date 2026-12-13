@@ -34,6 +34,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_agg_distinct_reduce_fused_each_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_group_spill_replay_index_page_read_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_group_spill_replay_index_page_write_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_agg_join_collect_small_side_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_agg_order_merge_grow_run_buffer_visits:

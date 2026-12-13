@@ -367,7 +367,6 @@ agg/ht/spill.c	allocate write	set_put_part
 agg/ht/spill.c	allocate*2	buf_fit
 agg/ht/spill.c	loop	set_flush sift_gspill_free sort_load sort_load_distinct
 agg/ht/spill.c	loop*2	set_free sift_gspill_iter_next
-agg/ht/spill.c	loop*3 read*4	iter_load
 agg/ht/spill.c	write*2	write_chunk
 agg/ht/twolevel.c	loop	sift_tlht_bytes sift_tlht_destroy sift_tlht_flush_to_spill
 agg/ht/twolevel.c	loop*2	sift_tlht_evict_coldest sift_tlht_upsert_batch

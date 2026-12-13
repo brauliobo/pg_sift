@@ -1,4 +1,5 @@
 CREATE EXTENSION pg_sift_helpers;
+CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 1000;
@@ -18,5 +19,11 @@ SELECT sift_helpers.plan_text(sql, true) ~ 'I/O and Memory: .* ([2-9]|[1-9][0-9]
        sift_helpers.agg_check_outcome(sql) AS parity
 FROM q;
 
+SELECT count(*) = 2 AND min(backend_visits) > 0 AND min(backend_visits) = max(backend_visits) AS index_pages_replayed
+FROM sift._test_phases()
+WHERE phase_id = 'agg.group.spill.replay' AND unit = 'count'
+	AND resource_id IN ('index_page_read.visits', 'index_page_write.visits');
+
 DROP TABLE spill_order;
+DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;

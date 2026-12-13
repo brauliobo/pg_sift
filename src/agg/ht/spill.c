@@ -13,6 +13,7 @@
 #include "agg/bytes.h"
 #include "agg/ht/spill.h"
 #include "agg/order/bsort.h"
+#include "core/bounds.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 
@@ -648,6 +649,7 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 				if (index == NULL)
 					index = BufFileCreateTemp(false);
 				BufFileWrite(index, page, sizeof(page));
+				sift_phase_visit(sift_resource_id(agg_group_spill_replay, index_page_write_visits, count));
 				pages++;
 				used = 0;
 			}
@@ -684,6 +686,7 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 				BufFileSeek(index, 0, (off_t) (pages % pages_per_block) * sizeof(page), SEEK_CUR) != 0)
 				spill_seek_error();
 			BufFileReadExact(index, page, sizeof(page));
+			sift_phase_visit(sift_resource_id(agg_group_spill_replay, index_page_read_visits, count));
 			used = lengthof(page);
 		}
 		if (index != NULL)
