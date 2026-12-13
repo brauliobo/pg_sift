@@ -73,3 +73,5 @@ col/f2/build_stage_spill_files
 col/f2/derived_base_errors
 col/f2/lookup_cache_maint
 core/cache_stats
+col/f2/diag_o1_stats
+col/f2/maint_due_rank

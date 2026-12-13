@@ -43,7 +43,7 @@ session reader
 setup			{ SET sift.test_release_gate = off; }
 step rbegin		{ BEGIN; SELECT 1 AS began; }
 step ractivity	{ SELECT count(*) AS workers, bool_and(elapsed_ms >= 0) AS elapsed_ok, bool_and(coalesce(throughput_mb_s, 0) >= 0) AS rate_ok FROM sift.activity() WHERE kind = 'worker' AND relation = 'ao_events_col'::regclass; }
-step rsummary	{ SELECT count(*) AS summaries, bool_and(shm_limit_bytes = pg_size_bytes(current_setting('sift.shared_cache_kb'))) AS server_limit FROM sift.activity() WHERE kind = 'summary'; }
+step rsummary	{ SELECT count(*) AS summaries, bool_and(workers_active >= 1 AND shm_used_bytes IS NULL AND shm_limit_bytes IS NULL) AS summary_ok FROM sift.activity() WHERE kind = 'summary'; }
 step rcommit	{ COMMIT; }
 
 permutation glock rbegin wdelete gwait ractivity rsummary gunlock rcommit

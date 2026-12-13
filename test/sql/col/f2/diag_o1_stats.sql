@@ -77,28 +77,15 @@ SELECT path, kind, type,
 FROM sift.col_leaves('facts_json_idx')
 ORDER BY leaf;
 
--- 4. F2 telemetry in sift.stats(): leaf_stats_*, dict_shared_*, rows_dirty_units, maintenance_asks
+-- 4. F2 telemetry in sift.stats(): leaf_stats_*, rows_dirty_units, maintenance_asks
 SELECT sift.stats_reset();
 SET sift.agg_force = on;
 
--- First plan and execution in this session: builds leaf_stats and parses >128 KB dictionary into shared ring
+-- First plan and execution in this session: builds leaf_stats
 SELECT count(*) FROM (SELECT code, count(*) FROM facts WHERE metrics = 10 GROUP BY code) q;
 SELECT stat('leaf_stats_checked') > 0 AS leaf_checked,
        stat('leaf_stats_dir_read') > 0 AS leaf_dir_read,
-       stat('leaf_stats_built') > 0 AS leaf_built,
-       stat('dict_shared_misses') > 0 AS dict_missed;
-
--- When prior cluster traffic wrapped the shared dict ring, 2-hit ghost admission defers s1's first write;
--- run a second admission read from a fresh backend so s2 deterministically hits the shared dictionary cache.
-DO $$
-BEGIN
-	IF stat('dict_shared_held') > 0 THEN
-		PERFORM dblink_connect('s1b', format('dbname=%s user=%s', current_database(), current_user));
-		PERFORM dblink_exec('s1b', 'SET client_min_messages = warning; SET max_parallel_workers_per_gather = 0; SET sift.agg_force = on;');
-		PERFORM count(*) FROM dblink('s1b', 'SELECT count(*) FROM (SELECT code, count(*) FROM facts WHERE metrics = 10 GROUP BY code) q') AS t(c bigint);
-		PERFORM dblink_disconnect('s1b');
-	END IF;
-END $$;
+       stat('leaf_stats_built') > 0 AS leaf_built;
 
 -- Second plan in same session: leaf_stats cached, no dir_read or rebuild
 SELECT sift.stats_reset();
@@ -107,13 +94,12 @@ SELECT stat('leaf_stats_checked') > 0 AS leaf_checked_again,
        stat('leaf_stats_dir_read') = 0 AS leaf_not_reread,
        stat('leaf_stats_built') = 0 AS leaf_not_rebuilt;
 
--- Second concurrent backend session: hits shared manifest snapshot and shared dictionary cache
+-- Second concurrent backend session: checks leaf_stats across sessions
 SELECT dblink_connect('s2', format('dbname=%s user=%s', current_database(), current_user));
 SELECT dblink_exec('s2', 'SET client_min_messages = warning; SET max_parallel_workers_per_gather = 0; SET sift.agg_force = on;');
 SELECT count(*) FROM dblink('s2', 'SELECT count(*) FROM (SELECT code, count(*) FROM facts WHERE metrics = 10 GROUP BY code) q') AS t(c bigint);
 SELECT (SELECT value > 0 FROM dblink('s2', 'SELECT value FROM sift.stats(local => true) WHERE name = ''leaf_stats_checked''') AS t(value bigint)) AS s2_leaf_checked,
-       (SELECT value > 0 FROM dblink('s2', 'SELECT value FROM sift.stats(local => true) WHERE name = ''leaf_stats_shared''') AS t(value bigint)) AS s2_leaf_shared,
-       (SELECT value > 0 FROM dblink('s2', 'SELECT value FROM sift.stats(local => true) WHERE name = ''dict_shared_hits''') AS t(value bigint)) AS s2_dict_shared_hit;
+       (SELECT value > 0 FROM dblink('s2', 'SELECT value FROM sift.stats(local => true) WHERE name = ''leaf_stats_shared''') AS t(value bigint)) AS s2_leaf_shared;
 SELECT dblink_disconnect('s2');
 
 -- Dirty units & maintenance_asks (2% delete leaves deletion vectors so scans count rows_dirty_units)
