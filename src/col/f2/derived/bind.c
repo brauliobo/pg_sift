@@ -34,6 +34,8 @@
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/meta_peek.h"
+#include "core/page_io.h"
+#include "core/quarantine/quarantine.h"
 #include "core/restrict.h"
 
 SiftAmKind
@@ -92,24 +94,88 @@ sift_derived_base_of(Relation heap, Relation rel, SiftF2Store *store)
 	return base;
 }
 
-static bool
-covering(Relation heap, Relation index, SiftDerivedBase *base, List *predicate)
+typedef struct BaseReject
 {
-	SiftMetaPeek peek = sift_meta_peek_format(base->rel);
+	int			code;
+	char	   *msg;
+	char	   *detail;
+	char	   *hint;
+} BaseReject;
+
+#define REJECT_BASE(reject, c, m, d, h) do { \
+	if ((reject) != NULL) { \
+		(reject)->code = (c); \
+		(reject)->msg = (m); \
+		(reject)->detail = (d); \
+		(reject)->hint = (h); \
+	} \
+	return false; \
+} while (0)
+
+static char *required_columns(Relation heap, const Bitmapset *required, const int16 *leaf);
+
+static bool
+covering(Relation heap, Relation index, SiftDerivedBase *base, List *predicate, BaseReject *reject)
+{
+	SiftMetaPeek peek;
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 
-	if (peek.status != SIFT_FMT_KNOWN || peek.major != SIFT_FORMAT2_MAJOR || (peek.flags & SIFT_META_QUARANTINED))
+	if (base->rel != heap && (!base->rel->rd_index->indisvalid || !base->rel->rd_index->indisready))
+		REJECT_BASE(reject, ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
+					psprintf("base index \"%s\" is not valid", RelationGetRelationName(base->rel)),
+					NULL,
+					psprintf("REINDEX INDEX %s rebuilds it before binding a derived index.", sift_index_ident(base->rel)));
+	peek = sift_meta_peek_format(base->rel);
+	if ((peek.flags & SIFT_META_QUARANTINED) != 0 || (base->rel != heap && sift_index_out(base->rel, peek.flags)))
+	{
+		if (reject != NULL)
+		{
+			char	   *reason = base->rel != heap ? sift_quarantine_reason(base->rel) : NULL;
+
+			reject->code = ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
+			reject->msg = psprintf("base index \"%s\" is quarantined", RelationGetRelationName(base->rel));
+			reject->detail = reason != NULL ? psprintf("Quarantine reason: %s", reason) : NULL;
+			reject->hint = psprintf("REINDEX INDEX %s puts it back in service.", sift_index_ident(base->rel));
+		}
 		return false;
+	}
+	if (peek.status == SIFT_FMT_KNOWN && peek.major != SIFT_FORMAT2_MAJOR)
+		REJECT_BASE(reject, ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
+					psprintf("base index \"%s\" is Format %u.%u, not Format 2", RelationGetRelationName(base->rel), peek.major, peek.minor),
+					NULL,
+					psprintf("REINDEX INDEX CONCURRENTLY %s upgrades it to Format 2.", sift_index_ident(base->rel)));
+	if (peek.status != SIFT_FMT_KNOWN)
+		REJECT_BASE(reject, ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
+					psprintf("base index \"%s\" is not a readable Format 2 index", RelationGetRelationName(base->rel)),
+					NULL,
+					psprintf("REINDEX INDEX %s rebuilds it in Format 2.", sift_index_ident(base->rel)));
 	if (base->rel != heap)
 	{
 		List       *where = RelationGetIndexPredicate(base->rel);
 
-		if (!base->rel->rd_index->indisvalid || !base->rel->rd_index->indisready ||
-			(where != NIL && !predicate_implied_by(where, predicate, false)) || sift_col_rel(base->rel)->stale)
-			return false;
+		if (sift_col_rel(base->rel)->stale)
+			REJECT_BASE(reject, ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
+						psprintf("base index \"%s\" is stale", RelationGetRelationName(base->rel)),
+						NULL,
+						psprintf("REINDEX INDEX %s rebuilds it for the current table schema.", sift_index_ident(base->rel)));
+		if (where != NIL && !predicate_implied_by(where, predicate, false))
+			REJECT_BASE(reject, ERRCODE_INVALID_OBJECT_DEFINITION,
+						psprintf("base index \"%s\" does not cover the derived index predicate", RelationGetRelationName(base->rel)),
+						pstrdup("The base index predicate must imply every row that satisfies the derived index predicate."),
+						NULL);
 	}
 	base->store = sift_f2_store_open(base->rel);
-	return map_leaves(heap, base) && (ops->covers == NULL || ops->covers(index, base));
+	if (!map_leaves(heap, base))
+		REJECT_BASE(reject, ERRCODE_INVALID_OBJECT_DEFINITION,
+					psprintf("base index \"%s\" does not store column %s", RelationGetRelationName(base->rel), required_columns(heap, base->required, base->leaf)),
+					psprintf("The derived index requires %s.", required_columns(heap, base->required, NULL)),
+					NULL);
+	if (ops->covers != NULL && !ops->covers(index, base))
+		REJECT_BASE(reject, ERRCODE_INVALID_OBJECT_DEFINITION,
+					psprintf("base index \"%s\" does not cover derived index \"%s\"", RelationGetRelationName(base->rel), RelationGetRelationName(index)),
+					psprintf("The base must store %s and cover every row that satisfies the derived index predicate.", required_columns(heap, base->required, NULL)),
+					NULL);
+	return true;
 }
 
 static int
@@ -132,7 +198,7 @@ order_prefix(Relation index, const SiftDerivedBase *base)
 }
 
 static char *
-required_columns(Relation heap, const Bitmapset *required)
+required_columns(Relation heap, const Bitmapset *required, const int16 *leaf)
 {
 	StringInfoData list;
 	int         bit = -1;
@@ -142,6 +208,8 @@ required_columns(Relation heap, const Bitmapset *required)
 	{
 		int         att = bit + FirstLowInvalidHeapAttributeNumber;
 
+		if (leaf != NULL && att > 0 && leaf[att] >= 0)
+			continue;
 		appendStringInfo(&list, "%s%s", list.len == 0 ? "" : ", ",
 						 att > 0 ? quote_identifier(NameStr(TupleDescAttr(RelationGetDescr(heap), att - 1)->attname)) : "whole row or system column");
 	}
@@ -259,7 +327,7 @@ sift_derived_bound(Relation heap, Relation index, Relation rel)
 	{
 		base.required = required_attrs(index);
 		base.leaf = palloc_array(int16, RelationGetDescr(heap)->natts + 1);
-		if (!covering(heap, index, &base, RelationGetIndexPredicate(index)))
+		if (!covering(heap, index, &base, RelationGetIndexPredicate(index), NULL))
 			base.rel = NULL;
 	}
 	return base;
@@ -371,6 +439,7 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	const char *base_error = NULL;
+	BaseReject	reject = {0};
 	List       *predicate = RelationGetIndexPredicate(index);
 	const char *name = sift_derived_base_name(index);
 	List       *indexes = heap->rd_rel->relam != sift_catalog()->tbl_am ? RelationGetIndexList(heap) : NIL;
@@ -400,7 +469,7 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 	if (heap->rd_rel->relam == sift_catalog()->tbl_am)
 	{
 		candidate.rel = heap;
-		if (name == NULL && covering(heap, index, &candidate, predicate))
+		if (name == NULL && covering(heap, index, &candidate, predicate, NULL))
 		{
 			base_error = ops->base_error != NULL ? ops->base_error(heap, index, &candidate) : NULL;
 			if (base_error == NULL)
@@ -419,7 +488,7 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 			if (candidate.rel == NULL)
 				continue;
 			if ((ancestor == NULL || unattached_base(candidate.rel, ancestor, ancestor_info, map)) &&
-				covering(heap, index, &candidate, predicate))
+				covering(heap, index, &candidate, predicate, (required && name != NULL && oid == pinned) ? &reject : NULL))
 			{
 				why = ops->base_error != NULL ? ops->base_error(heap, index, &candidate) : NULL;
 				if (why != NULL)
@@ -460,11 +529,17 @@ sift_derived_choose_base(Relation heap, Relation index, List *exclude, bool requ
 					 errmsg("unsupported %s index definition", am),
 					 errdetail("%s", base_error)));
 		}
+		if (reject.msg != NULL)
+			ereport(ERROR,
+					(errcode(reject.code),
+					 errmsg("%s", reject.msg),
+					 reject.detail != NULL ? errdetail("%s", reject.detail) : 0,
+					 reject.hint != NULL ? errhint("%s", reject.hint) : 0));
 		ereport(ERROR,
 				(errcode(ERRCODE_INVALID_OBJECT_DEFINITION),
 				 errmsg("no covering Format 2 base for derived index \"%s\"", RelationGetRelationName(index)),
 				 errdetail("The base must store %s and cover every row that satisfies the derived index predicate.",
-						   required_columns(heap, best.required)),
+						   required_columns(heap, best.required, NULL)),
 				 errhint("Create a covering sift_col index or choose one with WITH (base = 'index_name').")));
 	}
 	if (building && name == NULL && matches != 0)
