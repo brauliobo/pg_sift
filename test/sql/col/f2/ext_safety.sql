@@ -126,6 +126,9 @@ CREATE INDEX sl_idx ON sl USING sift_col (id, g, v) WITH (key_order = 'id', trac
 INSERT INTO sl SELECT i, i % 10, i FROM generate_series(5001, 5020) i;
 DELETE FROM sl WHERE id IN (3, 5, 7, 5005);
 UPDATE sl SET v = v + 1 WHERE id IN (11, 5010);
+CREATE UNIQUE INDEX sl_id ON sl (id);
+INSERT INTO sl SELECT i, i % 10, i FROM generate_series(5020, 5120) i
+ON CONFLICT (id) DO UPDATE SET v = sl.v + 1;
 SELECT sift_helpers.f2_same('SELECT id, v FROM sl WHERE g < 3', true, false);
 SELECT sift._test_f2_check('sl_idx') ~ '^parts=\d+ ' AS consistent;
 SELECT bool_or(has_slab) AS has_slab, bool_or(has_pending) AS has_pending FROM sift._test_f2_partitions('sl_idx');
