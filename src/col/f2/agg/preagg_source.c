@@ -199,6 +199,7 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	MemoryContext old;
 	const SiftPart *part;
 	const SiftGranuleDesc *dir;
+	const bool	batch_dv = (record->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
 
 	if (stored->dv_part_gen == record->link.derived_gen)
 		return stored->dv;
@@ -206,7 +207,10 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	MemoryContextReset(stored->dv_cx);
 	old = MemoryContextSwitchTo(stored->dv_cx);
 	part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
-	stored->dv = sift_preagg_packed_dv(stored->index, record, part, o->part->hdr.ngranules, o->part->hdr.nrows, dir);
+	stored->dv = sift_preagg_packed_dv(stored->index, record, part,
+									   batch_dv ? record->part.ngranules : o->part->hdr.ngranules,
+									   batch_dv ? record->part.nrows : o->part->hdr.nrows,
+									   batch_dv ? dir + record->granule : dir);
 	stored->dv_part_gen = record->link.derived_gen;
 	MemoryContextSwitchTo(old);
 	return stored->dv;
@@ -216,14 +220,26 @@ static bool
 packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o,
 					   const uint64 *mask, uint32 dead)
 {
-	const SiftDerivedRecord *first;
+	const SiftDerivedRecord *dv_rec;
+	const SiftDv *dv;
 	const SiftDvGran *dg;
 	uint64 baseline[SIFT_DV_MASK_WORDS];
+	uint32 g;
 
 	if (record->link.src_ndead == 0 || (record->link.flags & SIFT_DERIVED_UNSETTLED_DV))
 		return dead == 0;
-	first = sift_derived_record(&stored->ledger, record->link.src_gen);
-	dg = sift_dv_granule(stored_dv(stored, first, o), o->g);
+	if (record->link.flags & SIFT_DERIVED_BATCH_DV)
+	{
+		dv_rec = record;
+		g = o->g - record->granule;
+	}
+	else
+	{
+		dv_rec = sift_derived_record(&stored->ledger, record->link.src_gen);
+		g = o->g;
+	}
+	dv = stored_dv(stored, dv_rec, o);
+	dg = dv != NULL ? sift_dv_granule(dv, g) : NULL;
 	if (dg == NULL || dg->ndead == 0)
 		return dead == 0;
 	return sift_dv_mask64(dg, NULL, baseline) == dead && memcmp(baseline, mask, sizeof(baseline)) == 0;

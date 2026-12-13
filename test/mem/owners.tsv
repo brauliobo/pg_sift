@@ -4031,7 +4031,7 @@ col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/explain.h	loop	sift_derived_explain
 col/f2/derived/inspect.c	allocate loop	read_base_parts
 col/f2/derived/inspect.c	loop	collect_base_parts sift_derived_inspect_parts
-col/f2/derived/inspect.c	loop*4	check_storage
+col/f2/derived/inspect.c	loop*5	check_storage
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write
 col/f2/derived/ledger.c	allocate*2	sift_derived_ledger_read
 col/f2/derived/ledger.c	allocate*2 loop*5	retire_records
@@ -4252,7 +4252,7 @@ col/f2/lookup/build.c	allocate*2	sift_derived_list_begin_on_view
 col/f2/lookup/build.c	allocate*2 loop	sift_derived_list_add
 col/f2/lookup/build.c	allocate*2 loop*7	derive
 col/f2/lookup/build.c	callback	dict_key_hash
-col/f2/lookup/build.c	loop	cell_cmp
+col/f2/lookup/build.c	loop	cell_cmp sift_derived_list_part_current
 col/f2/lookup/build.c	loop*2	sift_derived_list_finish sift_derived_list_use_cubes
 col/f2/lookup/build.c	loop*3	derive_granule_ok
 col/f2/lookup/build.c	loop*5	virtualize
@@ -4386,6 +4386,7 @@ col/f2/point_dir.c	loop	bucket_unique cheapest_key column_buckets combo_hash fir
 col/f2/point_dir.c	loop*2	key_nnz sample_distinct
 col/f2/point_dir.c	loop*3	sift_point_dir_build
 col/f2/point_dir.h	loop	sift_point_hash_bytes
+col/f2/preagg/am.c	allocate loop*2	sift_preagg_dv_slice
 col/f2/preagg/am.c	callback	preagg_reloptions preagg_reuse sift_preagg_index_source_current
 col/f2/preagg/am.c	loop	preagg_hash sift_preagg_packed_dv
 col/f2/preagg/am.c	sql	sift_preagg_handler
@@ -4395,8 +4396,8 @@ col/f2/preagg/build_index.c	allocate*2 loop	read_granule
 col/f2/preagg/build_index.c	allocate*3 loop	sift_preagg_index_dictionary
 col/f2/preagg/build_index.c	allocate*3 loop*6	build_cube
 col/f2/preagg/build_index.c	callback loop	sift_preagg_index_part
-col/f2/preagg/build_index.c	loop	encode_dictionaries packed_source same_dictionary
-col/f2/preagg/build_index.c	loop*2	image_deletes_preserved sift_preagg_write_ranges want_predicate
+col/f2/preagg/build_index.c	loop	dicts_match encode_dictionaries same_dictionary
+col/f2/preagg/build_index.c	loop*2	batch_image_deletes_preserved sift_preagg_write_ranges try_reuse_granule_batch want_predicate
 col/f2/preagg/decl.c	loop	distinct_clause find_elem_leaf find_leaf find_path_leaf listed sift_preagg_buckets_parse sift_preagg_cube_declared sift_preagg_decl_parse skip_clause skip_ws
 col/f2/preagg/decl.c	loop*2	cube_clause
 col/f2/preagg/decl.c	loop*3	rollup_clause take_name

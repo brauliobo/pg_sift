@@ -556,7 +556,7 @@ f
 (1 row)
 SELECT count(*) AS parts_after_lookup_overflow FROM sift.parts('events_items_granule');
 parts_after_lookup_overflow
-0
+16
 (1 row)
 UPDATE category_map SET category = CASE id WHEN 1 THEN 'third' ELSE 'second' END;
 SELECT sift.stats_reset() \g /dev/null
@@ -567,7 +567,7 @@ f
 SELECT value AS rows_rescanned_after_lookup_overflow
 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 rows_rescanned_after_lookup_overflow
-4096
+2048
 (1 row)
 SELECT pg_temp.derived_same(:'events_q') AND
        pg_temp.derived_plan(:'events_q')->>'Pre-Aggregated Granules' = '32' AS lookup_overflow_recovery;

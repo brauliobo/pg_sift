@@ -27,7 +27,7 @@ typedef struct SiftPreaggRangeSink
 static inline uint64
 sift_preagg_batch_target(uint64 budget)
 {
-	return Min(Max(budget / 4, UINT64_C(65536)), SIFT_PAG_EXPLICIT_SLACK / 2);
+	return Min(Max(budget / 4, UINT64_C(65536)), UINT64_C(4) << 20);
 }
 
 extern void sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *base,

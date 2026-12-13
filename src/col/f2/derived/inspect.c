@@ -319,16 +319,31 @@ check_storage(void *arg)
 			if (lookup != NULL)
 				sift_derived_list_close(lookup);
 			sift_part_dicts_verify(index, part);
-			if (check_dv && packed_dv_root(r))
+			if (check_dv && (packed_dv_root(r) || (r->link.flags & SIFT_DERIVED_BATCH_DV)))
 			{
+				const bool	batch_dv = (r->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
 				const SiftGranuleDesc *dir = NULL;
 				uint32 ngranules = part->hdr.ngranules;
 				uint64 nrows = part->hdr.nrows;
+				uint32 base_ng = ngranules;
 
-				for (int j = i + 1; j < ledger.n && ledger.records[j].link.src_gen == r->link.src_gen; j++)
+				if (!batch_dv)
 				{
-					ngranules += sift_derived_granule_span(&ledger.records[j]);
-					nrows += ledger.records[j].part.nrows;
+					for (int j = i + 1; j < ledger.n && ledger.records[j].link.src_gen == r->link.src_gen; j++)
+					{
+						ngranules += sift_derived_granule_span(&ledger.records[j]);
+						nrows += ledger.records[j].part.nrows;
+					}
+					base_ng = ngranules;
+				}
+				else if (sift_part_section(part, SEC_DELVEC) != NULL && dv_base_matches)
+				{
+					const SiftDerivedRecord *first = sift_derived_record(&ledger, r->link.src_gen);
+
+					base_ng = 0;
+					for (const SiftDerivedRecord *cur = first; cur != NULL &&
+						 cur < ledger.records + ledger.n && cur->link.src_gen == r->link.src_gen; cur++)
+						base_ng += sift_derived_granule_span(cur);
 				}
 				if (sift_part_section(part, SEC_DELVEC) != NULL)
 				{
@@ -338,7 +353,9 @@ check_storage(void *arg)
 					{
 						if (base_parts == NULL)
 							base_parts = read_base_parts(dv_base.rel, &ledger, saved);
-						dir = check_base_dir(index, dv_base.rel, &ledger, base_parts, r->link.src_gen, ngranules);
+						dir = check_base_dir(index, dv_base.rel, &ledger, base_parts, r->link.src_gen, base_ng);
+						if (batch_dv && dir != NULL)
+							dir += r->granule;
 					}
 				}
 				(void) sift_preagg_packed_dv(index, r, part, ngranules, nrows, dir);

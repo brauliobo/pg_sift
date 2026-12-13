@@ -40,6 +40,10 @@ extern SiftDerivedListBuild *sift_derived_list_begin_on_view(const SiftListLooku
 															SiftDerivedListBuildView *view, bool track_granules, uint64 cap);
 extern bool sift_derived_list_build_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src);
 extern bool sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src, uint32 g);
+extern bool sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
+										   SiftDerivedListBuildView *view, const SiftDerivedListPart *src,
+										   bool *stamps_current);
+extern uint64 sift_derived_list_used(const SiftDerivedListBuild *b);
 extern bool sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
 										   uint32 g, uint32 slot, const SiftGranuleDesc *gd);
 extern void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp);

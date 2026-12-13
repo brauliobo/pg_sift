@@ -86,7 +86,7 @@ preagg_reuse(Relation index pg_attribute_unused(), const SiftDerivedSourcePart *
 
 	if (old == NULL || source->patched != ((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0))
 		return false;
-	if (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
+	if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
 		return old->link.src_dv_gen == gen &&
 			unsettled == ((old->link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
 	/* ndead stays 0 until the vector settles, so an open snapshot does not rebuild the part. */
@@ -107,18 +107,23 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 	const uint16 allowed = SIFT_DV_FLAG_ALL_SETTLED | SIFT_DV_FLAG_HAS_XMAX |
 		SIFT_DV_FLAG_SINGLE_XMAX | SIFT_DV_FLAG_RLE_XMAX;
 
+	const bool	batch_dv = (record->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
+
 	if (record->link.flags & SIFT_DERIVED_UNSETTLED_DV)
 	{
 		if (hdr != NULL)
 			SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate stores an unsettled deletion vector.");
 		return NULL;
 	}
-	if (hdr == NULL && record->link.src_dv_gen == 0 && record->link.src_ndead == 0)
+	if (hdr == NULL && (batch_dv || (record->link.src_dv_gen == 0 && record->link.src_ndead == 0)))
 		return NULL;
 	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX ||
-		hdr->part_gen != record->link.src_gen || hdr->dv_gen == 0 || hdr->dv_gen != record->link.src_dv_gen ||
+		hdr->part_gen != record->link.src_gen || hdr->dv_gen == 0 ||
+		(batch_dv ? hdr->dv_gen > record->link.src_dv_gen : hdr->dv_gen != record->link.src_dv_gen) ||
 		hdr->ngranules != ng || hdr->ndirty_granules > hdr->ngranules ||
-		hdr->ndead_total != record->link.src_ndead || hdr->ndead_total > rows ||
+		(batch_dv ? (hdr->ndead_total == 0 || hdr->ndead_total > record->link.src_ndead) :
+		 hdr->ndead_total != record->link.src_ndead) ||
+		hdr->ndead_total > rows ||
 		!(hdr->flags & SIFT_DV_FLAG_ALL_SETTLED) || (hdr->flags & ~allowed))
 		SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate has an invalid deletion vector header.");
 	sift_dvd_horizon_open(&hz);
@@ -137,6 +142,37 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 		SIFT_SEG_CORRUPT(index, part->hdr.part_gen, "The packed pre-aggregate deletion vector has an inconsistent row count.");
 	pfree((void *) hdr);
 	return dv;
+}
+
+bool
+sift_preagg_dv_slice(const SiftDv *dv, uint32 start, uint32 ng, SiftDv *out, SiftDvGran **grans_out)
+{
+	const uint32 stop = start + ng;
+	int			ndirty = 0;
+	SiftDvGran *grans;
+
+	if (dv == NULL)
+		return false;
+	for (int i = 0; i < dv->ndirty; i++)
+		if (dv->gran[i].granule_id >= start && dv->gran[i].granule_id < stop && dv->gran[i].ndead > 0)
+			ndirty++;
+	if (ndirty == 0)
+		return false;
+	grans = palloc_array(SiftDvGran, ndirty);
+	ndirty = 0;
+	for (int i = 0; i < dv->ndirty; i++)
+		if (dv->gran[i].granule_id >= start && dv->gran[i].granule_id < stop && dv->gran[i].ndead > 0)
+		{
+			grans[ndirty] = dv->gran[i];
+			grans[ndirty].granule_id -= start;
+			ndirty++;
+		}
+	*out = *dv;
+	out->ngranules = ng;
+	out->ndirty = ndirty;
+	out->gran = grans;
+	*grans_out = grans;
+	return true;
 }
 
 bool
@@ -162,7 +198,7 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 	if (sec == NULL)
 		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
 	sift_part_read_section_prefix(index, part, sec, sizeof(lookup.hdr), &lookup.hdr);
-	if (old->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD)
+	if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
 	{
 		lookup.hdr.entity_stamp = old->lookup_stamp[0];
 		lookup.hdr.lookup_stamp = old->lookup_stamp[1];

@@ -7,6 +7,8 @@
 
 #define SIFT_DERIVED_SRC_PATCHED (UINT32_C(1) << 5)
 #define SIFT_DERIVED_UNSETTLED_DV (UINT32_C(1) << 6)
+#define SIFT_DERIVED_BATCH_DV (UINT32_C(1) << 8)
+#define SIFT_DERIVED_LOOKUP_STAMPS (UINT32_C(1) << 9)
 
 typedef struct SiftPreaggIndexOptions
 {
@@ -74,8 +76,12 @@ extern bool sift_preagg_dv_subtract_section(Relation index, Relation base_rel, c
 											SiftSecInput sec[2], int *nsections);
 extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,
 								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
+struct SiftDv;
+struct SiftDvGran;
 extern struct SiftDv *sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const SiftPart *part,
 											uint32 ng, uint64 rows, const SiftGranuleDesc *dir);
+extern bool sift_preagg_dv_slice(const struct SiftDv *dv, uint32 start, uint32 ng,
+								 struct SiftDv *out, struct SiftDvGran **grans_out);
 extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 

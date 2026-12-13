@@ -629,6 +629,55 @@ sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDeriv
 }
 
 bool
+sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
+							   SiftDerivedListBuildView *view, const SiftDerivedListPart *src,
+							   bool *stamps_current)
+{
+	SiftDerivedListCache *cache;
+
+	*stamps_current = false;
+	if (view == NULL || view->snapshot == NULL || !sift_derived_list_matches_view(src, view))
+		return false;
+	if (sift_derived_list_mvcc_ok(src, view->snapshot))
+	{
+		sift_derived_list_unlock(src);
+		*stamps_current = true;
+		return true;
+	}
+	if (view->cache_failed)
+		return false;
+	if (view->cache != NULL && view->cache->ncols == ncols)
+		cache = view->cache;
+	else
+	{
+		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext);
+		if (cache == NULL)
+		{
+			view->cache_failed = true;
+			return false;
+		}
+		if (view->cache == NULL)
+			view->cache = cache;
+	}
+	for (uint32 g = 0; g < src->preagg->hdr.ngranules; g++)
+	{
+		const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, cache);
+
+		MemoryContextReset(cache->scratch_cx);
+		if (!unchanged)
+			return false;
+	}
+	return true;
+}
+
+uint64
+sift_derived_list_used(const SiftDerivedListBuild *b)
+{
+	return b->budget.used_exempt + b->budget.used[0] + b->budget.used[1] +
+		b->dict_bytes[0] + b->dict_bytes[1] + b->refs.len;
+}
+
+bool
 sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
 							  uint32 g, uint32 slot, const SiftGranuleDesc *gd)
 {

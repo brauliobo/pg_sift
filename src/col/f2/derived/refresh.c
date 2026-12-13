@@ -421,12 +421,17 @@ move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommitte
 	part = live_tail_part(index, previous, hw);
 	if (!part)
 		return false;
-	if (space.quarantine_blocks && !sift_maint_standby_streams() && !sift_fsm_scanned_here(index) &&
-		ConditionalLockRelation(index, AccessExclusiveLock))
+	if (space.quarantine_blocks)
 	{
-		if (!sift_horizon_vacuum_reading(index) && !sift_maint_standby_streams())
-			(void) sift_fsm_reclaim_exclusive(index, true);
-		UnlockRelation(index, AccessExclusiveLock);
+		if (!sift_maint_standby_streams() && !sift_fsm_scanned_here(index) &&
+			ConditionalLockRelation(index, AccessExclusiveLock))
+		{
+			if (!sift_horizon_vacuum_reading(index) && !sift_maint_standby_streams())
+				(void) sift_fsm_reclaim_exclusive(index, true);
+			UnlockRelation(index, AccessExclusiveLock);
+		}
+		else
+			(void) sift_fsm_reclaim(index);
 		reusable = sift_fsm_reusable_blocks(index);
 	}
 	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
@@ -547,6 +552,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 
 			if (ops->kind == SIFT_AM_SCOPE && sift_maint_step_active())
 				build->publication_cost = sift_derived_ledger_write_cost(index, &previous);
+			if (previous.n > 0)
+				(void) sift_fsm_reclaim(index);
 			SiftMaintStep parts = plan != NULL && ops->build == NULL ?
 				build_parts(heap, index, base, old, plan, build, info, cap, building) : SIFT_MSTEP_DONE;
 
@@ -601,6 +608,9 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			derived_reclaim_due(index))
 		{
 			SiftTailShrinkResult shrink = sift_fsm_tail_shrink(index, false);
+
+			if (shrink.standby_skipped)
+				(void) sift_fsm_reclaim(index);
 
 			if (ops->kind == SIFT_AM_PREAGG && previous.header.derived_state == SIFT_DERIVED_READY &&
 				!shrink.lock_skipped && !shrink.standby_skipped && !sift_maint_step_spent(sift_f2_step_budget()))
@@ -955,8 +965,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 
 		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am)
 			sift_f2s_bridge_prune(base.rel);
-		if (changed && !spent)
-			(void) sift_fsm_tail_shrink(index, false);
+		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped)
+			(void) sift_fsm_reclaim(index);
 		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_due(index))
 			step = SIFT_MSTEP_MORE;
 		if (changed || (step != SIFT_MSTEP_BUSY && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))

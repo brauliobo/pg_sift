@@ -256,7 +256,7 @@ two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, 
 	dlp = sift_derived_list_open(source, part);
 	if (dlp == NULL)
 		return NULL;
-	if (record != NULL && (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+	if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)))
 	{
 		dlp->hdr.entity_stamp = record->lookup_stamp[0];
 		dlp->hdr.lookup_stamp = record->lookup_stamp[1];
