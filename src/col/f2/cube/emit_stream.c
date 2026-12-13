@@ -35,6 +35,7 @@ struct SiftEmitStream
 	uint64		l1_start;
 	uint64		desc_limit;
 	uint64		shared_room;
+	bool		sharing_room;
 
 	bool		wide;
 	uint32		nrings;
@@ -128,8 +129,7 @@ stream_grow_huge(MemoryContext mcxt, void *p, uint32 *cap, Size elem_size, uint3
 		repalloc_huge(p, (Size) *cap * elem_size);	/* check-memory: allow sparse 1/256-key directory follows keys of one summary */
 }
 
-static void
-close_pool_if(SiftScopePool *p, bool *flag)
+static void close_pool_if(SiftScopePool *p, bool *flag)
 {
 	if (*flag)
 	{
@@ -141,8 +141,7 @@ close_pool_if(SiftScopePool *p, bool *flag)
 #define STREAM_POOLS(X) X(root_pool) X(l1_desc_pool) X(l1_hi_pool) X(topk_pool) X(mm_pool) X(l2_pool) X(year_pool) X(year_desc_pool) X(day_pool) \
 	X(day_desc_pool) X(excl_pool) X(excl_key_pool) X(excl_year_pool) X(excl_month_pool) X(excl_db_pool)
 
-static void
-close_all_pools(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
+static void close_all_pools(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
 {
 #define CLOSE_POOL(p) if (st->has_##p) { st->has_##p = false; close_pool(&st->p); }
 	STREAM_POOLS(CLOSE_POOL)
@@ -159,18 +158,35 @@ sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit)
 #undef RAISE_POOL
 }
 
-static void
-stream_share_room(SiftEmitStream *st)
+uint64
+sift_emit_stream_mem_used(const SiftEmitStream *st)
 {
-	uint64		used = 0,
-				avail;
+	return (uint64) MemoryContextMemAllocated(st->mcxt, true);
+}
 
-#define ADD_POOL(p) if (st->has_##p && st->p.spill.file == NULL) used += st->p.owned_len;
-	STREAM_POOLS(ADD_POOL)
-#undef ADD_POOL
-	avail = st->shared_room > used ? st->shared_room - used : 0;
+static uint64 stream_pool_share_limit(uint64 cap, uint64 avail)
+{
+	const uint64 lim_cap = (uint64) (MaxAllocSize / 2) - 1;
+	const uint64 base = Max(cap, (uint64) 1024);
+	uint64		half_lim,
+				max_m;
+
+	if (base > lim_cap || avail >= (lim_cap + 1) + (lim_cap + 1) / 2 - Min(cap, lim_cap + 1))
+		return lim_cap;
+	half_lim = (avail + cap) / 3;
+	if (half_lim < base)
+		return base - 1;
+	max_m = UINT64CONST(2) << (63 - __builtin_clzll(half_lim));
+	return Min(max_m - 1, lim_cap);
+}
+
+static void stream_share_room(SiftEmitStream *st)
+{
+	const uint64 used = sift_emit_stream_mem_used(st);
+	const uint64 avail = st->shared_room > used ? st->shared_room - used : 0;
+
 #define SHARE_POOL(p) if (st->has_##p && st->p.spill.file == NULL) \
-	st->p.limit = Min(Max(st->p.owned_len + avail, (uint64) BLCKSZ), (uint64) (MaxAllocSize / 2) - 1);
+	st->p.limit = stream_pool_share_limit((uint64) st->p.bytes.maxlen, avail);
 	STREAM_POOLS(SHARE_POOL)
 #undef SHARE_POOL
 }
@@ -181,11 +197,11 @@ sift_emit_stream_share_room(SiftEmitStream *st, uint64 room)
 	if (temp_file_limit == 0)
 		return;
 	st->shared_room = room;
+	st->sharing_room = true;
 	stream_share_room(st);
 }
 
-static void
-free_if(void **p)
+static void free_if(void **p)
 {
 	if (*p != NULL)
 	{
@@ -194,8 +210,7 @@ free_if(void **p)
 	}
 }
 
-static void
-free_tmp_arrays(SiftEmitStream *st)
+static void free_tmp_arrays(SiftEmitStream *st)
 {
 	free_if((void **) &st->tmp_years);
 	free_if((void **) &st->tmp_days);
@@ -205,8 +220,7 @@ free_tmp_arrays(SiftEmitStream *st)
 	free_if((void **) &st->tmp_edbs);
 }
 
-static void
-free_all_arrays(SiftEmitStream *st)
+static void free_all_arrays(SiftEmitStream *st)
 {
 	free_if((void **) &st->keydir);
 	if (st->topk_blk.data != NULL)
@@ -229,8 +243,7 @@ emit_stream_reset_cb(void *arg)
 	close_all_pools(st, sift_scpool_close);
 }
 
-static void
-stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
+static void stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
 {
 	if (st == NULL || st->closed)
 		return;
@@ -240,8 +253,7 @@ stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
 	MemoryContextDelete(st->mcxt);
 }
 
-static void
-init_pool(SiftScopePool *p, SiftScopeWrite *wr, bool *flag, MemoryContext mcxt, uint64 limit)
+static void init_pool(SiftScopePool *p, SiftScopeWrite *wr, bool *flag, MemoryContext mcxt, uint64 limit)
 {
 	sift_scpool_init(p, mcxt, limit);
 	if (wr != NULL)
@@ -285,8 +297,7 @@ sift_scpool_stream_and_close(SiftScopeWrite *out, SiftScopePool *p)
 	sift_scpool_close(p);
 }
 
-static void
-stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
+static void stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag)
 {
 	if (!*flag)
 		return;
@@ -434,8 +445,7 @@ stream_pack_topk_block(StringInfo out, uint64 start, bool legacy)
 	return false;
 }
 
-static void
-stream_topk_flush_block(SiftEmitStream *st)
+static void stream_topk_flush_block(SiftEmitStream *st)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->mcxt);
 
@@ -450,8 +460,7 @@ stream_topk_flush_block(SiftEmitStream *st)
 	MemoryContextSwitchTo(old);
 }
 
-static void
-stream_topk_append_raw(SiftEmitStream *st, const SiftKeyRec *rec, uint32 bytes)
+static void stream_topk_append_raw(SiftEmitStream *st, const SiftKeyRec *rec, uint32 bytes)
 {
 	if (rec->topk_wide != st->wide)
 		stream_put_ring_as(&st->topk_blk, rec, st->wide, st->nrings);
@@ -461,8 +470,7 @@ stream_topk_append_raw(SiftEmitStream *st, const SiftKeyRec *rec, uint32 bytes)
 		appendBinaryStringInfo(&st->topk_blk, rec->topk, (int) bytes);
 }
 
-static void
-stream_topk_key(SiftEmitStream *st, const SiftKeyRec *rec, SiftScopeL2Root *out_root)
+static void stream_topk_key(SiftEmitStream *st, const SiftKeyRec *rec, SiftScopeL2Root *out_root)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->mcxt);
 
@@ -516,8 +524,7 @@ ensure_l1_hi_pool(SiftEmitStream *st, uint32 zeros_before)
 	}
 }
 
-static inline void
-stream_sample_peak(const SiftEmitStream *st)
+static inline void stream_sample_peak(const SiftEmitStream *st)
 {
 	if (st->peak_bytes != NULL && st->peak_root != NULL)
 	{
@@ -558,8 +565,7 @@ sift_emit_stream_l1_node(SiftEmitStream *st, const SiftKeyNodeRec *nr)
 		stream_sample_peak(st);
 }
 
-static void
-stream_record_root(SiftEmitStream *st, const SiftScopeL2Root *root)
+static void stream_record_root(SiftEmitStream *st, const SiftScopeL2Root *root)
 {
 	const uint32 key_ord = st->nkeys;
 
@@ -665,7 +671,7 @@ sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 
 	/* 7. Record finalized L2 root & sparse KEYDIR entry */
 	stream_record_root(st, &root);
-	if (st->shared_room > 0)
+	if (st->sharing_room)
 		stream_share_room(st);
 	if ((key_ord & 63) == 0)
 		stream_sample_peak(st);
@@ -854,8 +860,7 @@ sift_emit_stream_abort(SiftEmitStream *st)
 	stream_close(st, sift_scpool_close_unwind);
 }
 
-static void
-dump_shard_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag, uint64 *off, uint64 *len)
+static void dump_shard_pool(SiftScopeWrite *out, SiftScopePool *p, bool *flag, uint64 *off, uint64 *len)
 {
 	*off = out->len;
 	stream_and_close_pool(out, p, flag);

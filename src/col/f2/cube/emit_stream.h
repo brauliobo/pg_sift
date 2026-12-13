@@ -24,6 +24,7 @@ extern SiftEmitStream *sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *s
 extern void sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit);
 /* Share room across the unspilled section pools so a large section uses unused room without exceeding the budget */
 extern void sift_emit_stream_share_room(SiftEmitStream *st, uint64 room);
+extern uint64 sift_emit_stream_mem_used(const SiftEmitStream *st);
 
 /* Optional: track peak allocated bytes of root_cx tree during streaming L1/key emission */
 extern void sift_emit_stream_set_peak(SiftEmitStream *st, MemoryContext root_cx, uint64 *peak_bytes);

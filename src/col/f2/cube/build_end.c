@@ -545,6 +545,17 @@ sift_sbld_stream_room(SiftScopeBuild *b)
 	return Max((b->budget - Min(used, b->budget)) / SIFT_EMIT_STREAM_NPOOLS, (Size) BLCKSZ);
 }
 
+static void
+update_stream_room(SiftScopeBuild *b, SiftEmitStream *st)
+{
+	const Size	total = sift_mem_used(&b->mem);
+	const uint64 st_used = sift_emit_stream_mem_used(st);
+	const uint64 non_st = total > st_used ? (uint64) total - st_used : 0;
+	const uint64 room = b->budget > non_st ? (uint64) b->budget - non_st : 0;
+
+	sift_emit_stream_share_room(st, Min(room, (uint64) b->budget / 2));
+}
+
 /* The next key to lay out and its nodes: of the runs when raw is not NULL, else of the run in hand, whose nodes are in its order from *n */
 static KeyAcc *
 end_next_key(SiftScopeBuild *b, SiftSbldRawIter *raw, const SiftScopeSection *l1_sec, uint32 ki, uint32 *n, NodeRec **nodes, uint32 *nnodes)
@@ -671,11 +682,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	else
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
-	{
-		const Size	used = sift_mem_used(&b->mem);
-
-		sift_emit_stream_share_room(st, b->budget - Min(used, b->budget));
-	}
+	update_stream_room(b, st);
 
 	key_cx = sift_mem_allocset_create(b->run_cx, "scope build end key");
 	raw = b->nruns > 0 ? sift_sbld_raw_open(b) : NULL;
@@ -823,9 +830,9 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			if (cur_bytes > *b->spec.end_peak_bytes)
 				*b->spec.end_peak_bytes = cur_bytes;
 		}
-		sift_emit_stream_key_finish(st, &rec);
 		if ((ki & 15) == 0)
-			(void) sift_mem_used(&b->mem);
+			update_stream_room(b, st);
+		sift_emit_stream_key_finish(st, &rec);
 
 		pfree(remap);
 		pfree(l2.data);
