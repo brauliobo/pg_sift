@@ -299,7 +299,7 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 	for (int level = 0; level < shape.levels; level++)
 	{
 		BlockNumber pending[64];
-		int ordinals[64];
+		int ordinals[lengthof(pending)];
 		int nwrites = 0;
 
 		const bool streaming = level == 0 && ledger->output != NULL;
@@ -339,7 +339,8 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 				}
 			}
 			*out = pending[nwrites] = sift_uncommitted_guard_alloc_meta(guard, index);
-			ordinals[nwrites++] = at;
+			ordinals[nwrites] = at;
+			nwrites++;
 			/* The page writer fills a batch backwards. A streamed leaf consumes its input in ordinal order. */
 			if (streaming || nwrites == lengthof(pending))
 			{

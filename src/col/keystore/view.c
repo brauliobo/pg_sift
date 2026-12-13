@@ -64,7 +64,7 @@ kview_open(uint64 epoch)
 void
 kview_release(KeyStoreView *v)
 {
-	MemoryContextDelete(v->cx);
+	sift_cache_delete_context(v->cx);
 }
 
 SiftCDict *
@@ -79,7 +79,7 @@ kview_get(KeyStoreView *v, RunKey key)
 	{
 		if (v->local_gen == key.gen)
 			return v->local;
-		MemoryContextDelete(v->local->mcxt);
+		sift_cache_delete_context(v->local->mcxt);
 		v->local = NULL;
 	}
 	r = cache ? hash_search(cache, &key, HASH_FIND, NULL) : NULL;

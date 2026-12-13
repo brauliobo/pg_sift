@@ -4,6 +4,7 @@
  */
 #include "col/f2/scope/lz4file.h"
 #include "core/bounds.h"
+#include "core/damage.h"
 #include "col/f2/scope/spill_impl.h"
 
 #define SIFT_LZ4F_MAGIC UINT32_C(0x534C5A34)	/* "SLZ4" */
@@ -88,24 +89,20 @@ sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 
 	sift_scope_spill_init(r, f, CurrentMemoryContext, "scope summary");
 	if (disk_len < sizeof(ft))
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
-						errmsg("lz4file: truncated file (%llu bytes)", (unsigned long long) disk_len),
-						errhint("Retry the scope build and check temporary storage.")));
+		SIFT_DAMAGE_OTHER_DATA(errmsg("lz4file: truncated file (%llu bytes)", (unsigned long long) disk_len),
+						errhint("Retry the scope build and check temporary storage."));
 	sift_scope_spill_seek(r, disk_len - sizeof(ft));
 	BufFileReadExact(f, &ft, sizeof(ft));
 	if (ft.magic != SIFT_LZ4F_MAGIC)
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
-						errmsg("lz4file: bad footer magic"),
-						errhint("Retry the scope build and check temporary storage.")));
+		SIFT_DAMAGE_OTHER_DATA(errmsg("lz4file: bad footer magic"),
+						errhint("Retry the scope build and check temporary storage."));
 	if (ft.dir_off > disk_len - sizeof(ft) || disk_len - sizeof(ft) - ft.dir_off != lz4_dir_bytes(ft.nblks))
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
-						errmsg("lz4file: a directory of %u blocks at %llu does not end a file of %llu bytes", ft.nblks,
+		SIFT_DAMAGE_OTHER_DATA(errmsg("lz4file: a directory of %u blocks at %llu does not end a file of %llu bytes", ft.nblks,
 							   (unsigned long long) ft.dir_off, (unsigned long long) disk_len),
-						errhint("Retry the scope build and check temporary storage.")));
+						errhint("Retry the scope build and check temporary storage."));
 	if (ft.raw_len / r->blk + (ft.raw_len % r->blk != 0) != ft.nblks)
-		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
-						errmsg("lz4file: raw bytes %llu do not fill a directory of %u blocks", (unsigned long long) ft.raw_len, ft.nblks),
-						errhint("Retry the scope build and check temporary storage.")));
+		SIFT_DAMAGE_OTHER_DATA(errmsg("lz4file: raw bytes %llu do not fill a directory of %u blocks", (unsigned long long) ft.raw_len, ft.nblks),
+						errhint("Retry the scope build and check temporary storage."));
 	r->nblks = ft.nblks;
 	r->raw_len = ft.raw_len;
 	r->disk_len = ft.dir_off;

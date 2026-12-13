@@ -772,7 +772,7 @@ test_c13_delvec_multi_extent(void)
 	pgshim_reset();
 }
 
-#include "delvec_preagg_keystore/keystore.h"
+#include "delvec_preagg_keystore/runs.h"
 
 /* ---- T3-18a: O(1) lookup in row_fact_for and sub_fact_for ---- */
 

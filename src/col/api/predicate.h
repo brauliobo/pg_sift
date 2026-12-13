@@ -92,8 +92,6 @@ extern void sift_csorted_range(const SiftCSorted *s, SiftColOp op, const SiftCol
 extern const char *sift_cdict_str(const SiftCDict *d, uint32 code, uint32 *len);
 /* The same of a dictionary that stays in the stream (d->look), whose string is held until the next call for any code of it */
 extern const char *sift_cdict_get(const SiftCDict *d, uint32 code, uint32 *len);
-/* the hash of the tables of dictionaries in memory (never stored) */
-extern uint32 sift_cdict_mem_hash(const char *s, uint32 len);
 extern void sift_cdict_view(const SiftCDict *d, uint64 id, SiftColDict *view);
 
 /*

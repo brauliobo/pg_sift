@@ -192,7 +192,7 @@ def macro(name, rows):
 
 
 def render(phases, limits):
-    ops, resources, exprs, dims, used = [], [], [], {}, set()
+    ops, resources, exprs, dims, used = [], [], {}, {}, set()
     doc = dict(schema_version=VERSION, units=UNITS, kinds=KINDS, roles=ROLES, reductions=REDUCTIONS, phases=[])
     for key, p in phases.items():
         args = list(p['inputs']) + list(p['measured'])
@@ -210,7 +210,7 @@ def render(phases, limits):
             resources.append([rid, key, r['unit'], r['kind'], r['reduction'], r['role'], json.dumps(r['id']),
                               json.dumps(r['expression']) if r['expression'] else 'NULL', json.dumps(r['action']),
                               json.dumps(r['site']), json.dumps(','.join(r['limits']))])
-            exprs += ['\t\tcase SIFT_RESOURCE_' + rid + ':', '\t\t\treturn ' + r['code'] + ';']
+            exprs.setdefault(r['code'], []).append('\t\tcase SIFT_RESOURCE_' + rid + ':')
             rows.append({k: v for k, v in r.items() if k != 'code'})
         doc['phases'].append(dict(p, resources=rows, arguments=args))
     doc['limits'] = {k: [limits[k]['macro'], limits[k]['unit'], limits[k]['v']] for k in sorted(used)}
@@ -231,8 +231,9 @@ def render(phases, limits):
             '\treturn (SiftPhaseInputs) {']
     for k in sorted(used):
         body.append('\t\t.lim_%s = sift_bound_value(sift_limit(%s, %s)),' % (k, k, limits[k]['macro']))
+    cases = [line for code, labels in exprs.items() for line in [*labels, '\t\t\treturn ' + code + ';']]
     body += ['\t};', '}', '', 'SiftBoundValue', 'sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)',
-             '{', '\tswitch (id)', '\t{', *exprs, '\t\tcase SIFT_RESOURCE_COUNT:', '\t\t\tbreak;', '\t}',
+             '{', '\tswitch (id)', '\t{', *cases, '\t\tcase SIFT_RESOURCE_COUNT:', '\t\t\tbreak;', '\t}',
              '\treturn sift_bound_unknown();', '}', '']
     return doc, {'src/core/bounds_gen.h': '\n'.join(header), 'src/core/bounds_eval.h': '\n'.join(body)}
 

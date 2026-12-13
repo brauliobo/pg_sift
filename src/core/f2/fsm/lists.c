@@ -276,12 +276,13 @@ sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
 			for (int p = npages - 1; p >= 0; p--)
 			{
 				int			cnt = Min(n, SIFT_FSM_PAGE_CAP);
-				BlockNumber next = p ? taken[ntaken + p - 1] : InvalidBlockNumber;
+				const int slot = ntaken + p;
+				BlockNumber next = p ? taken[slot - 1] : InvalidBlockNumber;
 				PGAlignedBlock data;
 				Page		pg;
 
 				sift_spool_read(stream, data.data, cnt * (queue ? sizeof(SiftFsmExtent) : sizeof(BlockNumber)));
-				pg = sift_newlog_page(lists, taken[ntaken + p]);
+				pg = sift_newlog_page(lists, taken[slot]);
 				sift_fsm_init_list_page(pg, k, queue ? SIFT_FSM_PAGE_DEFERRED : 0, next);
 				if (queue)
 					memcpy(FSMP(pg)->ext, data.data, cnt * sizeof(SiftFsmExtent));

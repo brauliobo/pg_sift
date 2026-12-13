@@ -77,6 +77,7 @@ agg/gpu/slot.h
 agg/gpu/worker.c
 agg/group/
 agg/ht/
+agg/hybrid/arrays.bounds.def
 agg/hybrid/core.c
 agg/hybrid/core.h
 agg/hybrid/exec.c
@@ -303,6 +304,7 @@ bm25/semi_cache.c
 bm25/semi_cache.h
 bm25/step.c
 bm25/step_run.c
+bm25/unique.bounds.def
 bm25/unique.c
 bm25/wbuf.c
 bm25/wbuf_int.h
@@ -491,6 +493,7 @@ col/f2/agg/proj/in_seek.c
 col/f2/agg/proj/in_seek.h
 col/f2/agg/proj/key.c
 col/f2/agg/proj/key.h
+col/f2/agg/proj/merge.bounds.def
 col/f2/agg/proj/merge.c
 col/f2/agg/proj/merge.h
 col/f2/agg/proj/plan_am.c
@@ -520,10 +523,12 @@ col/f2/agg/scan_int.h
 col/f2/agg/scan_plan.c
 col/f2/agg/scan_schedule.bounds.def
 col/f2/agg/scan_table.c
+col/f2/agg/scope/buffer.bounds.def
 col/f2/agg/scope/dim_ext.c
 col/f2/agg/scope/dim_set.c
 col/f2/agg/scope/int.h
 col/f2/agg/scope/keys.c
+col/f2/agg/scope/map.bounds.def
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
 col/f2/agg/scope/run_ext.c
@@ -549,6 +554,7 @@ col/f2/agg/two_scope/collect.c
 col/f2/agg/two_scope/emit.c
 col/f2/agg/two_scope/int.h
 col/f2/agg/two_scope/plan.c
+col/f2/agg/two_scope/stage.bounds.def
 col/f2/agg/unit_zones.c
 col/f2/agg/unnest/arms.c
 col/f2/agg/unnest/cols.c
@@ -579,6 +585,7 @@ col/f2/agg/unnest/two_stream_par.h
 col/f2/agg/unnest/two_stream_plan.c
 col/f2/agg/unnest/where.c
 col/f2/agg/unnest/xtest.c
+col/f2/agg/validation.bounds.def
 col/f2/agg/zones.c
 col/f2/alloc_test.c
 col/f2/aux_budget.c
@@ -664,6 +671,7 @@ col/f2/compact/neighbours.c
 col/f2/compact/outputs.c
 col/f2/compact/par.c
 col/f2/compact/par.h
+col/f2/compact/plan.bounds.def
 col/f2/compact/plan.c
 col/f2/compact/publish.bounds.def
 col/f2/compact/ranges.c
@@ -683,6 +691,7 @@ col/f2/cube/build.c
 col/f2/cube/build_end.c
 col/f2/cube/build_int.h
 col/f2/cube/build_run.c
+col/f2/cube/build_time.c
 col/f2/cube/cube.c
 col/f2/cube/cubewire.c
 col/f2/cube/cut.bounds.def
@@ -754,6 +763,7 @@ col/f2/cube/test/world.c
 col/f2/cube/test/world.h
 col/f2/cube/topk.c
 col/f2/cube/tstride.c
+col/f2/cube/windows.bounds.def
 col/f2/cube/wire.bounds.def
 col/f2/cube/wire.h
 col/f2/decoders_test.c
@@ -920,6 +930,7 @@ col/f2/preagg/v2.c
 col/f2/preagg/v2.h
 col/f2/preagg/v2_int.h
 col/f2/preagg/v2_read.c
+col/f2/pred/membership.bounds.def
 col/f2/pred/pred.c
 col/f2/pred/pred.h
 col/f2/prefetch/pg.c
@@ -952,6 +963,7 @@ col/f2/scan/ord_cursor.c
 col/f2/scan/ord_int.h
 col/f2/scan/ord_stream.c
 col/f2/scan/ord_stream.h
+col/f2/scan/ordered.bounds.def
 col/f2/scan/par_int.h
 col/f2/scan/part_answer.c
 col/f2/scan/prepare.c
@@ -1104,6 +1116,7 @@ col/f2/tid/hash.c
 col/f2/tid/hash.h
 col/f2/tid/interval.h
 col/f2/tid/offsets_test.c
+col/f2/tier/cache.bounds.def
 col/f2/tier/cache.c
 col/f2/tier/cache_int.h
 col/f2/tier/cache_io.c
@@ -1120,9 +1133,11 @@ col/f2/tier/io.c
 col/f2/tier/maint.c
 col/f2/tier/obj.c
 col/f2/tier/policy.c
+col/f2/tier/read.bounds.def
 col/f2/tier/s3.c
 col/f2/tier/sigv4.c
 col/f2/tier/sql.c
+col/f2/tier/sweep.bounds.def
 col/f2/tier/tier.c
 col/f2/tier/tier.h
 col/f2/track.c
@@ -1135,6 +1150,7 @@ col/f2/uniq/persist.c
 col/f2/uniq/persist.h
 col/f2/uniq/shm.c
 col/f2/uniq/shm.h
+col/f2/uniq/slab.bounds.def
 col/f2/uniq/slab.c
 col/f2/uniq/slab.h
 col/f2/uniq/unique.c
@@ -1184,6 +1200,7 @@ col/granule/part/int.h
 col/granule/part/join.c
 col/granule/part/range_zone.c
 col/granule/part/range_zone.h
+col/granule/part/read.bounds.def
 col/granule/part/read.c
 col/granule/part/read_tids.c
 col/granule/part/write.c
@@ -1325,7 +1342,9 @@ core/f2/fsm/fsm.c
 core/f2/fsm/fsm.h
 core/f2/fsm/int.h
 core/f2/fsm/lists.c
+core/f2/fsm/merge.h
 core/f2/fsm/quarantine.c
+core/f2/fsm/reclaim.bounds.def
 core/f2/fsm/reclaim.c
 core/f2/fsm/rehome.c
 core/f2/fsm/release.c
@@ -1334,6 +1353,8 @@ core/f2/fsm/release_guard.h
 core/f2/fsm/retire.h
 core/f2/fsm/shrink.c
 core/f2/fsm/slab.c
+core/f2/fsm/snapshot.bounds.def
+core/f2/fsm/sort.h
 core/f2/fsm/struct_queue.c
 core/f2/fsm/struct_xlog.c
 core/f2/fsm/struct_xlog.h
