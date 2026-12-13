@@ -65,7 +65,6 @@ TESTING_REGRESS += table/f2/scope_excl_added_column
 TESTING_REGRESS += table/f2/set_am_tiered
 TESTING_REGRESS += table/f2/slot_wide_stage_safety
 TESTING_REGRESS += table/f2/staged_rowlock_bound
-TESTING_REGRESS += table/f2/temp_shm
 TESTING_REGRESS += table/f2/tid_range
 TESTING_REGRESS += table/f2/tiered_wa_and_proj_par
 TESTING_REGRESS += table/f2/ttl_drop_acid

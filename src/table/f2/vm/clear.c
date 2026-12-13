@@ -42,9 +42,7 @@ sift_vm_words_mark(uint64 *words, uint64 base, uint64 lo, uint64 hi)
 static uint64
 meta_ro_flags(Relation rel)
 {
-	SiftShmIndexMeta peek;
-
-	return sift_shm_manifest_peek(&rel->rd_locator, &peek) ? peek.ro_compat_flags : sift_col_meta_read(rel).common.ro_compat_flags;
+	return sift_col_meta_read(rel).common.ro_compat_flags;
 }
 
 static bool

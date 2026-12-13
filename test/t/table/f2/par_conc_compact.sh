@@ -16,7 +16,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 9
+plan 8
 node_init pcc 1 "shared_preload_libraries = 'pg_sift'
 sift.test_create_format1 = off
 sift.async_maintenance = off
@@ -251,11 +251,9 @@ quiesce=$(psql_sess -c "SELECT (count(*) = count(DISTINCT ctid))::text || '|' ||
 IFS='|' read -r ctid_ok check_errs rows <<<"$quiesce"
 
 psql_sess -c "DROP PROCEDURE par_reader(int); DROP TABLE _stop_par, _par_results, facts;" >/dev/null || bail "cleanup failed"
-wait_for "[[ \$(sql pcc \"SELECT sift._test_shm_manifest_stat('snaps_live')\") == 0 ]]" 15
-snaps_live=$(psql_sess -c "SELECT sift._test_shm_manifest_stat('snaps_live')")
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log pcc) || true)
 
-diag "completed in $((SECONDS - t0))s (setup=${t_setup}s writer=${t_writer}s readers=${t_readers}s): readers=$readers iters=$iters errs=$errs serial_bounces=$serial_bounces fallbacks=$fallbacks mismatches=$mismatches dup_hits=$dup_hits ctid_ok=$ctid_ok check_errs=$check_errs rows=$rows snaps_live=$snaps_live traps=$traps diag='$diag_msgs'"
+diag "completed in $((SECONDS - t0))s (setup=${t_setup}s writer=${t_writer}s readers=${t_readers}s): readers=$readers iters=$iters errs=$errs serial_bounces=$serial_bounces fallbacks=$fallbacks mismatches=$mismatches dup_hits=$dup_hits ctid_ok=$ctid_ok check_errs=$check_errs rows=$rows traps=$traps diag='$diag_msgs'"
 
 check "0 SQL/deadlock/UAF/ABA errors across writer and 3 REPEATABLE READ readers (iters=$iters)" \
 	test "$errs" -eq 0 -a "${readers:-0}" -eq 3 -a "${iters:-0}" -ge 18
@@ -269,8 +267,6 @@ check "0 duplicate ctids live and after quiesce (dup_hits=$dup_hits ctid_ok=$cti
 	test "${dup_hits:-1}" -eq 0 -a "$ctid_ok" = "true"
 check "sift.check('facts', true) = 0 after quiesce (check_errs=$check_errs)" \
 	test "${check_errs:-1}" -eq 0
-check "snaps_live = 0 after quiesce (snaps_live=$snaps_live)" \
-	test "${snaps_live:-1}" -eq 0
 check "0 TRAP/PANIC/signal crashes in server log (traps=$traps)" \
 	test "${traps:-1}" -eq 0
 check "total runtime under 12s budget (elapsed=${SECONDS}s)" \

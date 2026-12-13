@@ -6,7 +6,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 26
+plan 22
 declare -A CONF=([a]="shared_preload_libraries = 'pg_sift'" [b]="shared_preload_libraries = ''") OFFSET=([a]=91 [b]=92)
 for m in a b; do
 	node_init "q$m" "${OFFSET[$m]}" "${CONF[$m]}
@@ -24,7 +24,6 @@ heap() { sql "$1" "SET sift.enable_scan = off" "SET sift.enable_agg = off" "SET 
 uses_sift() { sql "$1" "EXPLAIN (COSTS OFF) $Q" | grep -qE 'Sift|h_idx'; }
 listed() { [[ $(sql "$1" "SELECT count(*) FROM sift.quarantine WHERE index = 'h_idx'::regclass") == 1 ]]; }
 writes() { sql "$1" "INSERT INTO h VALUES (20001, 3, 1)" "UPDATE h SET v = v + 1 WHERE id = 20001" "DELETE FROM h WHERE id = 20001" "VACUUM h" >/dev/null 2>&1; }
-served() { sql "$1" "SELECT sift._test_shm_manifest_served('h_idx')"; }
 persisted() { [[ $(sql "$1" "SELECT persisted FROM sift.quarantine WHERE index = 'h_idx'::regclass") == t ]]; }
 
 for m in a b; do
@@ -32,7 +31,6 @@ for m in a b; do
 	want=$(heap "$n")
 	check "$m: the index is planned before the damage" uses_sift "$n"
 	check "$m: the index answers as the heap does" test "$(sql "$n" "$Q" | tail -n 1)" == "$want"
-	check "$m: a reader is served the manifest of the index from the shared registry" test "$(served "$n")" == t
 	sql "$n" "SELECT sift._test_poke('h_idx', 3, 8176, 9, 2)" "CHECKPOINT" >/dev/null || bail "damage of $m failed"
 	out=$(sql "$n" "$Q" 2>&1) || true
 	check "$m: the statement that meets the damage fails once" grep -q 'XX002\|corrupted' <<<"$out"
@@ -40,7 +38,6 @@ for m in a b; do
 	check "$m: the registry of a session that never met the damage lists the index" listed "$n"
 	check "$m: writes and VACUUM go on without the index" writes "$n"
 	check "$m: the flag in the metapage is written" wait_for "persisted $n" 60
-	check "$m: once the index is out of service no reader is served its manifest from the shared registry" test "$(served "$n")" == f
 	node_stop "$n"
 	node_start "$n" || bail "restart of $m failed"
 	check "$m: after a restart the flag keeps the index out of service" persisted "$n"

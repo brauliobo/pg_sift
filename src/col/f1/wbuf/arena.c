@@ -231,8 +231,7 @@ arena_trim(Arena *a)
 		dropped++;
 	}
 	SpinLockRelease(&a->mutex);
-	for (int i = 0; i < dropped; i++)
-		sift_shm_release(SIFT_SHM_MANIFEST, (Size) ARENA_SEG_PAGES * ARENA_PAGE);
+	(void) dropped;
 	arena_unmap_surplus(a);
 }
 
@@ -261,16 +260,8 @@ arena_sync(Arena *a)
 			ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: %s", sift_dsm_why())));	/* a segment that exists is found, not made */
 	if (!grow)
 		return nmapped > mapped;
-	if (!sift_shm_reserve(SIFT_SHM_MANIFEST, (Size) ARENA_SEG_PAGES * ARENA_PAGE))		/* the shared caches hold sift.shared_cache_kb: the rows keep their values */
-	{
-		SpinLockAcquire(&a->mutex);
-		a->want_grow = false;
-		SpinLockRelease(&a->mutex);
-		return nmapped > mapped;
-	}
 	if (seg_map(n) == NULL)		/* the directory is full, or the system has no memory for the segment: the pool stays as it is */
 	{
-		sift_shm_release(SIFT_SHM_MANIFEST, (Size) ARENA_SEG_PAGES * ARENA_PAGE);
 		if (grow_refused_at == 0)
 		{
 			char		why[200];
@@ -300,11 +291,8 @@ arena_sync(Arena *a)
 	}
 	a->want_grow = false;
 	SpinLockRelease(&a->mutex);
-	if (release)		/* another backend changed the pool first: its segment, not this reservation, counts */
-	{
-		sift_shm_release(SIFT_SHM_MANIFEST, (Size) ARENA_SEG_PAGES * ARENA_PAGE);
+	if (release)
 		arena_unmap_surplus(a);
-	}
 	return true;
 }
 

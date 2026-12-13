@@ -15,7 +15,6 @@
 #include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
-#include "core/shm/budget.h"
 #include "col/f2/stats.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
@@ -672,8 +671,7 @@ card_shm_init(SIFT_DSM_INIT_ARGS)
 static CardShm *
 card_shm_get(Relation rel)
 {
-	if (RecoveryInProgress() || RelationUsesLocalBuffers(rel) ||
-		sift_shm_limit_bytes() < sizeof(CardShm))
+	if (RecoveryInProgress() || RelationUsesLocalBuffers(rel))
 		return NULL;
 	if (card_shm != NULL)
 		return card_shm;

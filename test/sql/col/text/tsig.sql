@@ -99,16 +99,12 @@ SELECT count(*) > 0 AS reset FROM sift._test_col_dict_cache(true);
 SELECT count(*) FROM tgh WHERE s LIKE '%' || substr(md5('77'), 3, 12) || '%';
 SELECT count(*) FROM tgh WHERE s LIKE '%' || substr(md5('78'), 3, 12) || '%';
 SELECT loads = 0 AS rare_stays_in_stream FROM sift._test_col_dict_cache(false);
--- Reuse the common dictionary so it can enter the shared ring even when the first write is deferred.
-SELECT sift._test_col_dict_shared_open() AS ring_open;
+-- Reuse the common dictionary in the backend-local dictionary cache.
 SELECT count(*) AS common_warm FROM tgh WHERE s LIKE '%.example/item/%' \gset
 SELECT count(*) FROM tgh WHERE s LIKE '%.example/item/%';
 SELECT count(*) FROM tgh WHERE s LIKE '%.example/item/%';
 SELECT loads > 0 AS common_parsed FROM sift._test_col_dict_cache(false);
--- and once parsed it is kept in the shared ring, where the next statement of the session reads it in place (the private cache holds nothing of it)
-SELECT value AS shared_before FROM sift.stats(local => true) WHERE name = 'dict_shared_hits' \gset
 SELECT count(*) FROM tgh WHERE s LIKE '%item/a%';
-SELECT value > :shared_before AS common_read_in_place FROM sift.stats(local => true) WHERE name = 'dict_shared_hits';
 DROP TABLE tgh;
 
 DROP FUNCTION tg_check(text);

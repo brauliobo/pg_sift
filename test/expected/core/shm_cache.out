@@ -4,13 +4,13 @@ SELECT name, boot_val, unit FROM pg_settings WHERE name IN ('sift.backend_cache_
          name          | boot_val | unit 
 -----------------------+----------+------
  sift.backend_cache_kb | 4096     | kB
- sift.shared_cache_kb  | 131072   | kB
+ sift.shared_cache_kb  | 0        | kB
 (2 rows)
 
 SHOW sift.shared_cache_kb;
  sift.shared_cache_kb 
 ----------------------
- 128MB
+ 0
 (1 row)
 
 SHOW sift.backend_cache_kb;

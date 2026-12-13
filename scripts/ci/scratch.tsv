@@ -76,7 +76,6 @@ tap-shell-compat/pg_upgrade/v33	290
 isolation-3	290
 tap-table/bulk_groups	280
 tap-shell-col/index_replica	280
-tap-shell-col/dict/shared_shm	270
 tap-shell-col/tier_apart	270
 tap-shell-compat/pg_upgrade/v32	260
 tap-shell-compat/upgrade/basic	240

@@ -10,7 +10,7 @@ WRITERS=16 INSERTS=10 ROWS=300 CLIENTS=32
 LOCK_LIMIT=$((CORES >= WRITERS ? 150 : 2 * WRITERS * INSERTS))
 # the sessions that share the cores take one turn after the other: the time of one session times the turns that the cores need for CLIENTS sessions
 TURNS=$(((CLIENTS + CORES - 1) / CORES))
-plan 7
+plan 5
 node_init ml 4 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
@@ -22,8 +22,6 @@ TESTING=$(sql ml "CREATE EXTENSION pg_sift" "SELECT count(*) FROM pg_settings WH
 sql ml "CREATE EXTENSION pg_sift_test" "CREATE EXTENSION pg_walinspect" \
 	"CREATE FUNCTION lease_x(int4) RETURNS int8 AS 'pg_sift', 'sift_test_lease_block0_x' LANGUAGE C" \
 	"CREATE FUNCTION lease_maint(oid, int8, int4) RETURNS int8 AS 'pg_sift', 'sift_test_lease_maint' LANGUAGE C" \
-	"CREATE FUNCTION lease_mix(oid, int8, int4) RETURNS int8 AS 'pg_sift', 'sift_test_lease_mix' LANGUAGE C" \
-	"CREATE FUNCTION lease_stat(text) RETURNS int8 AS 'pg_sift', 'sift_test_lease_stat' LANGUAGE C" \
 	"CREATE TABLE t (k int PRIMARY KEY, v int) USING sift_table" "SELECT sift._test_f2_split_many('t', 1, NULL, $((WRITERS - 1)), 10000)" >/dev/null || bail "setup failed"
 D=$(dir ml)
 
@@ -92,19 +90,4 @@ check "$CLIENTS sessions that ask the queue for what it holds take under 8 times
 gate_run "$CLIENTS" "SELECT lease_maint(4100000, $ITERS, 1)"
 heat=$(elapsed_max < <(for i in $(seq "$CLIENTS"); do tail -1 "$D/gate.$i.out"; done))
 diag "heat: $CLIENTS sessions $(rate "$CLIENTS" $ITERS "$heat") notes/s"
-
-MIX=400000
-sql ml "SELECT lease_mix(900001, 100, 0)" >/dev/null
-one=$(sql ml "SELECT lease_mix(900001, $MIX, 0)" | tail -1)
-gate_run "$CLIENTS" "SELECT lease_mix(900002, $MIX, 0)"
-many=$(elapsed_max < <(for i in $(seq "$CLIENTS"); do tail -1 "$D/gate.$i.out"; done))
-diag "manifests: 1 session $(rate 1 $MIX "$one") rounds/s, $CLIENTS sessions $(rate "$CLIENTS" $MIX "$many") rounds/s"
-check "$CLIENTS sessions that read and publish the manifests take under 12 times (times the $TURNS turns of the cores) what one session takes for its own" test "$((many / (one + 1)))" -lt $((12 * TURNS))
-copies0=$(sql ml "SELECT lease_stat('list_copies')")
-tap_tx_hold ml mix "SELECT lease_mix(900003, 1, 0)"
-gate_run "$CLIENTS" "SELECT lease_mix(900003, $MIX, 0)"
-tap_tx_release mix
-diag "lists copied: $(($(sql ml "SELECT lease_stat('list_copies')") - copies0))"
-check "the list of a partition is made once, by one of the readers that ask for it" test "$(($(sql ml "SELECT lease_stat('list_copies')") - copies0))" -eq 32
-sql ml "SELECT sift._test_shm_manifest_invalidate(900001, false)" "SELECT sift._test_shm_manifest_invalidate(900002, false)" "SELECT sift._test_shm_manifest_invalidate(900003, false)" >/dev/null
 finish

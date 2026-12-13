@@ -377,9 +377,8 @@ point_tail_read(SiftColDeltaScan *ds, const SiftStructRead *read, SiftPartitionE
 {
 	const RelFileLocator *loc = &ds->rel->rd_locator;
 	PointTail  *tail = &ds->point_tail;
-	SiftShmIndexMeta meta;
 	const bool	cacheable = ver != 0 && ds->vis->snap->snapshot_type == SNAPSHOT_MVCC && !ds->vis->serializable &&
-		sift_shm_manifest_peek(loc, &meta) && meta.manifest_version == ver;
+		sift_col_meta_read(ds->rel).manifest_version == ver;
 	/* Sample before reading the tail so an overlapping append invalidates the cached view. */
 	const uint64 appends = cacheable ? sift_part_appends(loc, (uint32) entry->part_id) : 0;
 

@@ -15,7 +15,6 @@
 #include "col/f2/uniq/persist.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"
-#include "core/shm/budget.h"
 
 #define UNIQ_PERSIST_SHARDS		16
 #define UNIQ_PERSIST_WAYS		2
@@ -82,9 +81,6 @@ uniq_pool_init(SIFT_DSM_INIT_ARGS)
 static UniqBloomPool *
 uniq_pool_get(void)
 {
-	/* Accounted in SIFT_SHM_MANIFEST fixed bytes: skip when shared_cache_kb is too small to hold the 4 MB segment cleanly */
-	if (sift_shm_limit_bytes() < sizeof(UniqBloomPool) * 4)
-		return NULL;
 	if (pool_ptr == NULL)
 	{
 		/* MEM[MEM-SHM-26]: DSM sharded UNIQUE Bloom cache sift_uniq_bloom_1 (4 MB fixed, accounted in SIFT_SHM_MANIFEST) */

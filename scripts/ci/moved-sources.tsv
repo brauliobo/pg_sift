@@ -468,10 +468,6 @@ src/col/codec/parse.c	src/col/codec_parse.c
 src/col/codec/policy.c	src/col/codec_policy.c	
 src/col/codec/vec.h	src/col/codec_vec.h	
 src/col/codec/write.c	src/col/codec_write.c	
-src/col/dictshm/dictshm.c	src/col/dictshm.c	
-src/col/dictshm/dictshm.h	src/col/dictshm.h	
-src/col/dictshm/int.h	src/col/dictshm_int.h	
-src/col/dictshm/test.c	src/col/dictshm_test.c	
 src/col/f2/meta.c	src/col/f2/col_meta.c	
 src/col/f2/meta.h	src/col/f2/col_meta.h	
 src/col/f2/stats.c	src/col/f2/col_stats.c	
@@ -970,11 +966,9 @@ src/core/shm/combiner.c	src/core/shm_combiner.c
 src/core/shm/combiner.h	src/core/shm_combiner.h	
 src/core/shm/manifest.c	src/core/shm_manifest.c	
 src/core/shm/manifest.h	src/core/shm_manifest.h	
-src/core/shm/manifest_test.c	src/core/shm_manifest_test.c	
 src/core/shm/port.h	src/core/shm_port.h	
 src/core/shm/budget.c	src/core/shmbudget.c	
 src/core/shm/budget.h	src/core/shmbudget.h	
-src/core/shm/budget_test.c	src/core/shmbudget_test.c	
 src/core/f1/space/space.c	src/core/space.c	
 src/core/f1/space/move.c	src/core/space_move.c	
 src/core/f1/space/say.c	src/core/space_say.c	
@@ -1228,9 +1222,6 @@ src/col/f2/tier/cache_io.c	src/col/f2/tier/cache.c
 src/col/f2/tier/cache_io.c	src/col/f2/f2_tier_cache.c	
 src/core/cachelimit.c	src/core/cachebudget.c	
 src/core/compat_plan.h	src/core/compat.h	
-src/core/shm/manifest_stats.c	src/core/shm/manifest.c	
-src/core/shm/manifest_stats.c	src/core/shm_manifest.c	
-src/core/shm/manifest_pub.c	src/core/shm/manifest.c	
 src/table/f2/lock/vacuum_mxid.c	src/table/f2/lock/lock.c	
 src/table/f2/vm/lease.c	src/table/f2/vm/vm.c	
 src/bm25/rank/rank.c	src/bm25/rank/search.c	
@@ -1261,7 +1252,6 @@ src/table/f2/col_delta/cddir_xlog.c	src/table/f2/col_delta/io.c
 src/core/maint/db.c	src/core/maint/sched.c	sift_maint_
 src/core/maint/db.c	src/core/maint/sched_pick.c	sift_maint_
 src/core/f2/fsm/lists.c	src/core/f2/fsm/fsm.c	sift_fsm_
-src/core/shm/manifest_snap.c	src/core/shm/manifest_pub.c	sift_shm_snap_build
 src/col/f2/scope/cow.c	src/col/f2/scope/build.c	
 src/col/f2/cube/dirty.c	src/col/f2/cube/refresh.c	
 src/col/f2/track_test.c	src/col/f2/alloc_test.c	sift_test_f2_track
@@ -1278,7 +1268,6 @@ src/table/f2/page.c	src/table/f2/scan.c	sift_tbl_f2_
 src/col/f2/store/scan_filter.c	src/col/f2/store/scan.c	sift_store_
 src/col/f2/scope/slot.c	src/col/f2/scope/over.c	sift_f2s_
 src/col/f2/tid/interval.h	src/col/f2/locate.c	tree_
-src/col/dictshm/ring.c	src/col/dictshm/dictshm.c	
 src/col/f2/vacuum/seal.c	src/col/f2/vacuum/run.c	
 src/col/f2/build/loser.c	src/col/f2/build/stage_merge.c	cursor_
 src/col/f2/scope/members.c	src/col/f2/scope/twohop.c	sift_f2s_

@@ -101,7 +101,7 @@ CREATE INDEX events_idx ON events USING sift_col (id, tenant_id, event_date, eve
 	      preagg = 'cube(status)',
 	      scope = 'g: tenant_id -> dim_a(tenant_id, grp_id)',
 	      track_changes = 'ctid');
-SET maintenance_work_mem = '16MB';
+SET maintenance_work_mem = '24MB';
 VACUUM (FREEZE, ANALYZE) events;
 -- Helper verifying Read Invariants I1-I8 and Q1-Q5 at a lifecycle point (tag = 'T1' or 'T2').
 CREATE FUNCTION check_lifecycle(tag text) RETURNS TABLE(check_name text, ok bool) LANGUAGE plpgsql AS $$
@@ -211,10 +211,10 @@ BEGIN
 	  AND sift_helpers.plan_heap_rereads_forced_on('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42') = 0;
 	RETURN NEXT;
 
-	-- I8: Repeated Q1 hits backend/SHM caches with strictly fewer buffers and zero new SHM pool refusals.
+	-- I8: Repeated Q1 hits backend caches with strictly fewer buffers and zero SHM cache pools.
 	q1_buf_warm := query_buffers('SELECT count(*), sum(value_num) FROM events WHERE tenant_id = 42');
 	SELECT q1_buf_warm < q1_buf
-	   AND (SELECT count(*) > 0 AND coalesce(sum(refusals), -1) = base.refusals_t0 FROM sift.shared_memory_pools())
+	   AND (SELECT count(*) = 0 FROM sift.shared_memory_pools())
 	INTO i8_ok;
 	check_name := tag || '_I8_pin_cache_and_pools'; ok := i8_ok; RETURN NEXT;
 

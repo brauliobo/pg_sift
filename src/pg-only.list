@@ -318,11 +318,6 @@ col/cluster.c
 col/cluster.h
 col/codec/gen.h
 col/dictcache.c
-col/dictshm/dictshm.c
-col/dictshm/dictshm.h
-col/dictshm/int.h
-col/dictshm/ring.c
-col/dictshm/test.c
 col/f1/acct.c
 col/f1/am.c
 col/f1/am.h
@@ -1009,7 +1004,6 @@ col/f2/scope/handoff.h
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
 col/f2/scope/hot_cache_layout.h
-col/f2/scope/hot_cache_shm.c
 col/f2/scope/int.h
 col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
@@ -1205,8 +1199,6 @@ col/ixscan.c
 col/ixscan.h
 col/jsonb.c
 col/keystore/
-col/leafshm.c
-col/leafshm.h
 col/names.c
 col/names.h
 col/names_text.c
@@ -1476,6 +1468,7 @@ core/parbuild.h
 core/parbuild_test.c
 core/part_lock.c
 core/part_lock.h
+core/part_lock_test.c
 core/phase.c
 core/phase.h
 core/phase_test.c
@@ -1503,13 +1496,8 @@ core/restrict_test.c
 core/retired.c
 core/ring_test.c
 core/scan_types.h
-core/shm/arena.c
-core/shm/arena.h
-core/shm/block_cache.c
-core/shm/block_cache.h
 core/shm/budget.c
 core/shm/budget.h
-core/shm/budget_test.c
 core/shm/combiner.c
 core/shm/combiner.h
 core/shm/dhash.c
@@ -1517,6 +1505,7 @@ core/shm/dhash.h
 core/shm/dsa_attach.h
 core/shm/dsmreg.c
 core/shm/dsmreg.h
+core/shm/dsmreg_test.c
 core/shm/epoch_hold.bounds.def
 core/shm/grant.bounds.def
 core/shm/lease.c
@@ -1528,12 +1517,6 @@ core/shm/lease_test.c
 core/shm/manifest.c
 core/shm/manifest.h
 core/shm/manifest_int.h
-core/shm/manifest_pins.c
-core/shm/manifest_pub.c
-core/shm/manifest_retire.c
-core/shm/manifest_snap.c
-core/shm/manifest_stats.c
-core/shm/manifest_test.c
 core/shm/port.h
 core/shm/struct_epoch.c
 core/shm/struct_epoch.h

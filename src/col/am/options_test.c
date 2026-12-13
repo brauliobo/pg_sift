@@ -6,7 +6,6 @@
 #ifdef SIFT_TESTING
 
 #include "col/am/int.h"
-#include "col/dictshm/dictshm.h"
 #include "core/shm/dsmreg.h"
 #include "col/f1/am.h"
 #include "col/f1/build.h"
@@ -17,7 +16,6 @@
 #include "col/f1/seg/seg.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/f2.h"
-#include "col/leafshm.h"
 #include "col/scope/scope.h"
 #include "core/f1/lane.h"
 #include "core/f2/io_stream.h"
@@ -81,7 +79,6 @@ static const SiftTestIntGuc col_int_gucs[] = {
 	{"sift.test_col_track_gate", "Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number before it asks for anything of the table (0 = no gate).", &sift_test_col_track_gate},
 	{"sift.test_col_track_decided_gate", "Testing: the install of the change-tracking triggers of a log waits for the advisory lock of this number after it decided whether the table may be asked for the stronger lock, and before it acts on that (0 = no gate).", &sift_test_col_track_decided_gate},
 	{"sift.test_col_del_fold_gate", "Testing: a locked fold of the pending deletes of a sift_col index waits for the advisory lock of this number after it located their rows, before it decides which deletes found none wait (0 = no gate).", &sift_test_col_del_fold_gate},
-	{"sift.test_col_dict_shared", "Testing: the dictionaries shared between backends (col/dictshm.c): 0 = as built, 1 = every dictionary shared, 2 = the table cannot be had.", &sift_test_col_dict_shared, 0, 0, 2},
 	{"sift.test_col_cut_record", "Testing: a segment cut by a key is written without the record of its cut (1: with the flag of the cut, as before SIFT_SEG_CUTREC; 2: without it, as 4.3 and older).", &sift_test_col_cut_record, 0, 0, 2},
 	{"sift.test_col_gorder_ends", "Testing: the entries a block of the ends only keeps at each end (0: 4096).", &sift_test_col_gorder_ends, 0, 0, SIFT_CGORD_ENDS},
 	{"sift.test_col_gorder_choice", "Testing: the global orders of the build's own choice of leaves keep the ends of the segment (1) or all of it (2), whatever the zones say (0: sift_cgord_pay decides).", &sift_test_col_gorder_choice, 0, 0, 2},

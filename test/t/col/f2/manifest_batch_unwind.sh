@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 6
+plan 5
 node_init unwind 1 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off"
@@ -17,7 +17,6 @@ SELECT sift._test_f2_split_many('events_idx', 1, NULL, 20, 1000);
 INSERT INTO events SELECT base + i, i FROM (VALUES (0), (1000)) AS bounds(base), generate_series(1, 80) AS i;
 SQL
 version=$(sql unwind "SELECT manifest_version FROM sift._test_f2_plan_snapshot('events_idx')") || bail "snapshot failed"
-check "the index has a cached snapshot to retire" test "$(sql unwind "SELECT sift._test_shm_manifest_served('events_idx')")" = t
 
 flush="SELECT sift._test_f2_slab_flush('events_idx', p.part_id, p.key_lo)
        FROM sift._test_f2_partitions('events_idx') AS p WHERE p.key_lo IS NOT DISTINCT FROM"

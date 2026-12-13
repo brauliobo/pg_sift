@@ -1,7 +1,6 @@
 #include "postgres.h"
 #include "core/bounds.h"
 
-#include "col/dictshm/dictshm.h"
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
@@ -11,7 +10,6 @@
 static void
 prepare_index_plan(SiftAggScan *s, const SiftScopeRouter *router)
 {
-	(void) sift_dictshm_prepare();
 	if (router != NULL)
 		sift_agg_vis_set_sparse(&s->vis, router->mask.kept <= 256 || router->mask.kept * 8 <= router->mask.n);
 	sift_f2_scan_set_scope_router(s->scan, router);

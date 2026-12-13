@@ -20,7 +20,6 @@
 #include "col/f2/store/jsonb_path.h"
 #include "col/f2/store/store.h"
 #include "core/ring.h"
-#include "core/shm/budget.h"
 
 #define JPATH_MASK_WORDS	8
 #define JPATH_MAX_LEAF		(JPATH_MASK_WORDS * 64)
@@ -83,8 +82,7 @@ jpath_shm_init(SIFT_DSM_INIT_ARGS)
 static JpathShm *
 jpath_shm_get(Relation rel)
 {
-	if (RecoveryInProgress() || RelationUsesLocalBuffers(rel) ||
-		sift_shm_limit_bytes() < sizeof(JpathShm))
+	if (RecoveryInProgress() || RelationUsesLocalBuffers(rel))
 		return NULL;
 	if (jpath_shm != NULL)
 		return jpath_shm;

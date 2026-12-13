@@ -156,12 +156,6 @@ sift_part_lock_mode_held(Relation rel, uint32 part_id, SiftPartLockKind kind, LO
 	return false;
 }
 
-bool
-sift_shm_manifest_peek(const RelFileLocator *locator, SiftShmIndexMeta *out)
-{
-	return false;
-}
-
 static bool recovery_in_progress;
 
 bool

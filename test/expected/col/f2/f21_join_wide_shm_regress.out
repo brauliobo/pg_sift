@@ -200,9 +200,9 @@ SELECT count(*), sum(m1::int8 + m18 + m37) FROM facts_wide WHERE entity_id BETWE
   3000 | 4699930
 (1 row)
 
-SELECT cache_hits > 0 AS shm_wide_cache_hit FROM wide_io_stats(false);
- shm_wide_cache_hit 
---------------------
+SELECT cache_hits = 0 AS shm_wide_cache_disabled FROM wide_io_stats(false);
+ shm_wide_cache_disabled 
+-------------------------
  t
 (1 row)
 

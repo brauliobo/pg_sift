@@ -22,13 +22,11 @@
 
 #include "agg/stats.h"
 #include "col/f1/am.h"
-#include "col/dictshm/dictshm.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/hash.h"
 #include "core/ring.h"
 #include "core/limits.h"
-#include "core/shm/budget.h"
 #include "col/f1/seg/int.h"
 
 #define CDICT_CACHE_BYTES		sift_cache_limit_bytes()
@@ -49,6 +47,16 @@ typedef struct RelEnts
 	dlist_head	ents;
 } RelEnts;
 
+typedef struct DictKey
+{
+	RelFileLocator rel;
+	BlockNumber header_blk;
+	uint64		gen;
+	uint64		ndocs;
+	int32		col;
+	uint32		unit;
+} DictKey;
+
 typedef struct DictEnt
 {
 	DictKey		key;			/* first: the hash key */
@@ -56,7 +64,6 @@ typedef struct DictEnt
 	void	   *obj;			/* a SiftCDict, or a SiftCLens */
 	Size		size;
 	int			pins;
-	bool		share_pending;
 	bool		stale;			/* retired while pinned: deleted when the last pin goes */
 	uint64		used;			/* sift_cache_tick() of the last pin */
 	dlist_node	node;			/* in lru: least recently used first */
@@ -728,8 +735,6 @@ sift_cseg_dict_nokeep(SiftColSegment *seg, int col)
 Size
 sift_cdict_cache_budget(void)
 {
-	if (!sift_cache_budget_explicit() && sift_backend_cache_kb > 0)
-		return Max(CDICT_CACHE_BYTES, sift_shm_pool_bytes(SIFT_SHM_COL_DICT));
 	return CDICT_CACHE_BYTES;
 }
 
@@ -753,11 +758,7 @@ dict_cached_built(SiftCDict *d, void *arg)
 {
 	DictEnt    *e = arg;
 
-	if (e->share_pending)
-	{
-		(void) sift_dictshm_write(&e->key, d);
-		e->share_pending = false;
-	}
+	(void) d;
 	if (!e->stale)
 	{
 		Size		now = MemoryContextMemAllocated(e->cx, true);
@@ -775,58 +776,25 @@ dict_cached_built(SiftCDict *d, void *arg)
 
 /* Keeps d, made in cx (a child of the scan's context), under k as the cache has room for it, and pins it for the scan */
 static SiftCDict *
-dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, SiftCDict *d, bool share_pending)
+dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, SiftCDict *d)
 {
 	Size		size = MemoryContextMemAllocated(cx, true) + (Size) d->n * CDICT_SLOT_BYTES;
 	DictEnt    *e;
 
 	if (size > CDICT_CACHE_BYTES / 2 || !sift_cache_room(size))
 	{
-		if (!share_pending)
-			ask_ent(seg, col)->nokeep = true;
+		ask_ent(seg, col)->nokeep = true;
 		return d;
 	}
 	e = dict_insert(k, cx, d, size, seg->mcxt);
 	if (e->stale)
 		return d;
-	e->share_pending = share_pending;
 	if (d->slots == NULL || d->sorted == NULL)
 	{
 		d->built_arg = e;
 		d->built = dict_cached_built;
 	}
 	return d;
-}
-
-/* The hash table or the sorted order of a dictionary read in place has just been made: the backends that read it next find them in the ring (a record that has them already is left alone) */
-static void
-dict_built(SiftCDict *d, void *arg)
-{
-	sift_dictshm_write(arg, d);
-}
-
-/* d, read in place from a record that lacks its lookup structures, shares them when it makes them */
-static SiftCDict *
-dict_hook(SiftCDict *d, const DictKey *k)
-{
-	if (d != NULL && (d->slots == NULL || d->sorted == NULL))
-	{
-		d->built_arg = MemoryContextAlloc(d->mcxt, sizeof(*k));
-		memcpy(d->built_arg, k, sizeof(*k));
-		d->built = dict_built;
-	}
-	return d;
-}
-
-static SiftCDict *
-dict_shared(SiftCDict *d, const DictKey *k)
-{
-	if (d != NULL)
-	{
-		CDICT_STAT(hits);
-		sift_stat_add(SIFT_STAT_DICT_SHARED_HITS, 1);
-	}
-	return dict_hook(d, k);
 }
 
 static MemoryContext
@@ -841,19 +809,7 @@ dict_lookup(SiftColSegment *seg, const DictKey *k)
 	DictEnt    *e = dict_find(k);
 
 	if (e == NULL)
-		return dict_shared(sift_dictshm_read(k, seg->mcxt), k);
-	if (e->share_pending && e->pins == 0)
-	{
-		SiftDictShmWrite result = sift_dictshm_write(k, e->obj);
-		SiftCDict  *shared;
-
-		if (result == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read(k, seg->mcxt)) != NULL)
-		{
-			dict_drop(e);
-			return dict_hook(shared, k);
-		}
-		e->share_pending = result != SIFT_DICTSHM_SKIPPED;
-	}
+		return NULL;
 	CDICT_STAT(hits);
 	dict_pin(e, seg->mcxt);
 	return e->obj;
@@ -873,9 +829,7 @@ sift_cseg_dict_cached(SiftColSegment *seg, int col, SiftCDictLoad load)
 {
 	DictKey		k;
 	MemoryContext cx;
-	SiftCDict  *d,
-			   *shared;
-	SiftDictShmWrite result;
+	SiftCDict  *d;
 
 	dict_key(&k, seg, col, UINT32_MAX);
 	if ((d = dict_lookup(seg, &k)) != NULL)
@@ -885,13 +839,7 @@ sift_cseg_dict_cached(SiftColSegment *seg, int col, SiftCDictLoad load)
 	cx = dict_cx(seg);
 	d = load(seg, col, cx);
 	CDICT_STAT(loads);
-	result = sift_dictshm_write(&k, d);
-	if (result == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read(&k, seg->mcxt)) != NULL)
-	{
-		MemoryContextDelete(cx);
-		return dict_hook(shared, &k);
-	}
-	return dict_keep(seg, col, &k, cx, d, result != SIFT_DICTSHM_SKIPPED);
+	return dict_keep(seg, col, &k, cx, d);
 }
 
 SiftCBisect *

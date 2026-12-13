@@ -29,7 +29,6 @@
 
 #include "col/api/journal.h"
 #include "col/codec/codec.h"
-#include "col/dictshm/dictshm.h"
 #include "col/f1/enc/enc.h"
 #include "col/f1/seg/seg.h"
 #include "col/f1/seg/int.h"
@@ -149,7 +148,6 @@ load_run(SiftKeyStore *ks, const SiftSegEntry *e, MemoryContext parent)
 	int			next = seg_extents(ks->rel, e, ext);
 	SiftStreamReader sr;
 	VRunHead	head, scratch_head;
-	DictKey		key;
 	SiftCDict  *run;
 
 	if (e->bytes < sizeof(head))
@@ -160,33 +158,18 @@ load_run(SiftKeyStore *ks, const SiftSegEntry *e, MemoryContext parent)
 	if (head.magic != VRUN_MAGIC || head.epoch != ks->view->key.epoch || head.base != e->sum_dl || head.n != e->ndocs)
 		ks_corrupt(ks->rel, "a run does not match its directory entry");
 
-	memset(&key, 0, sizeof(key));
-	key.rel = ks->rel->rd_locator;
-	key.header_blk = e->header_blk;
-	key.gen = e->gen;
-	key.ndocs = e->ndocs;
-	key.col = -1;
-	key.unit = UINT32_MAX;
-	run = sift_dictshm_read_cached(&key, parent);
-	if (run == NULL)
 	{
-		const Size bytes = e->bytes - sizeof(head);
+		const Size	bytes = e->bytes - sizeof(head);
 		char	   *scratch = MemoryContextAllocHuge(CurrentMemoryContext, Max(bytes, 1));
 		const char *data = sift_sr_get(&sr, sizeof(head), bytes, scratch);
 		MemoryContext cx = sift_cache_create_context_in(parent, "sift cache scope key store run");
 		Size		used;
-		SiftCDict  *shared;
 
 		sift_cache_room(e->bytes);
 		run = sift_cdict_parse(cx, data, bytes, &used);
 		sift_sr_release(&sr);
 		if (run == NULL || run->n != head.n || !run->stored_order)
 			ks_corrupt(ks->rel, "a run does not parse");
-		if (sift_dictshm_write(&key, run) == SIFT_DICTSHM_KEPT && (shared = sift_dictshm_read_cached(&key, parent)) != NULL)
-		{
-			sift_cache_delete_context(cx);
-			run = shared;
-		}
 		pfree(scratch);
 	}
 	pfree(ext);

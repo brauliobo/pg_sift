@@ -8,7 +8,6 @@
 #include "access/relation.h"
 #include "funcapi.h"
 #include "col/f1/am.h"
-#include "col/dictshm/dictshm.h"
 #include "col/f1/reader.h"
 #include "table/f1/reader.h"
 #include "col/f1/pagg.h"
@@ -71,14 +70,9 @@ sift_test_col_stream_dicts(PG_FUNCTION_ARGS)
 Datum
 sift_test_col_dict_pinned(PG_FUNCTION_ARGS)
 {
-	int64		records,
-				pins;
-	Datum		v[2];
+	Datum		v[2] = {Int64GetDatum(0), Int64GetDatum(0)};
 	bool		nulls[2] = {false};
 
-	sift_dictshm_pinned(&records, &pins);
-	v[0] = Int64GetDatum(records);
-	v[1] = Int64GetDatum(pins);
 	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
 }
 

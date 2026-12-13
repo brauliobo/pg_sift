@@ -149,7 +149,6 @@ extern bool sift_col_delta_disk_append_in_place(SiftColDeltaDiskChain *d, const 
 /* The directory pages on disk (generic WAL, the partition lock held) */
 
 extern BlockNumber sift_col_delta_data_head(SiftColDeltaDiskReader *disk, const SiftPartTailView *tv);
-extern void sift_col_delta_index_pages(Relation rel, uint32 part_id, BlockNumber head, int added);
 extern void sift_col_delta_point(Relation rel, uint32 part_id, const struct SiftPartTailView *tv, uint64 ver,
 								 SiftColDeltaTarget *target, const SiftColDeltaOps *ops, SiftColDeltaCollector *collector);
 

@@ -381,11 +381,8 @@ sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible
 	*allvisfrac = 0.0;
 	if (!sift_vm_rmgr_active())
 		return;
-	if (!sift_shm_manifest_peek(&rel->rd_locator, &peek))
-	{
-		meta = sift_col_meta_read(rel);
-		peek = sift_col_meta_shm(rel, &meta);
-	}
+	meta = sift_col_meta_read(rel);
+	peek = sift_col_meta_shm(rel, &meta);
 	total = (double) peek.vm_total_vblocks;
 	visible = peek.vm_all_visible_vblocks;
 	frozen = peek.vm_all_frozen_vblocks;

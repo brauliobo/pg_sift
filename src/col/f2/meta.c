@@ -680,16 +680,13 @@ sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat
 		SiftXlog	x = sift_xlog_start(rel);
 		Page		p0 = sift_xlog_register(&x, buf, 0);
 		SiftColMetaPageData *m = SIFT_COL_META(p0);
-		SiftShmIndexMeta shm_meta;
 
 		if (m->common.format_minor < target_minor)
 			m->common.format_minor = target_minor;
 		m->common.compat_flags |= add_compat_flags;
 		sift_meta_seal(p0, m->common.struct_size);
-		shm_meta = sift_col_meta_shm(rel, m);
 		sift_xlog_done(&x);
 		sift_meta_memo_inval(rel);
-		sift_shm_manifest_publish(&shm_meta, NULL);
 	}
 }
 

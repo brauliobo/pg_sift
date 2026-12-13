@@ -12,7 +12,7 @@ SET max_parallel_maintenance_workers = 0;
 SET maintenance_work_mem = '64MB';
 SELECT count(*) >= 0 AS reset FROM sift._test_mem_highwater(true);
 SET client_min_messages = warning;
-SELECT set_config('sift.max_server_memory_usage', ((sift._test_shm_total() + 1023) / 1024 + 32)::text, false) IS NOT NULL AS server_memory_full;
+SELECT set_config('sift.max_server_memory_usage', '32', false) IS NOT NULL AS server_memory_full;
 CREATE INDEX facts_idx ON facts USING sift_col (id, entity_id, event_date, val) WITH (key_order = 'id', scope = 'group_id: entity_id -> pairs(entity_id, group_id)');
 RESET sift.max_server_memory_usage;
 RESET client_min_messages;

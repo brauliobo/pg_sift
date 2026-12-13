@@ -15,7 +15,7 @@ WRITES=$(knob SIFT_MANIFEST_WRITES 40 20)
 READS=$((WRITES * 2))
 MAINTAINS=$((WRITES / 2))
 out=
-plan 9
+plan 8
 node_init ms 4 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
@@ -24,14 +24,11 @@ max_connections = 80"
 node_start ms || bail "start failed"
 sql ms "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "setup failed"
 
-served() { sql ms "SELECT sift._test_shm_manifest_served('$1'::regclass)"; }
-
 sql ms "CREATE TABLE t1 (v int)" "CREATE INDEX t1_idx ON t1 USING sift_store_test (v)" "SELECT sift._test_f2_init('t1_idx')" "SELECT sift._test_f2_add_part('t1_idx', 1, NULL, 100, 0, 1) > 0" \
 	"SELECT sift._test_f2_split_many('t1_idx', 1, NULL, 20, 1000)" >/dev/null || bail "index failed"
 tap_tx_hold ms snap "SELECT parts FROM sift._test_f2_plan_snapshot('t1_idx')"
-check "a reader is served the manifest of an index of 21 partitions, as a snapshot" test "$(served t1_idx) $(sql ms "SELECT sift._test_shm_manifest_stat('snaps_live') > 0")" == "t t"
 out=$(sql ms "SET sift.test_dsm_fail = 'manifest_drop_snap'" "SELECT sift._test_f2_add_part('t1_idx', 2, 1000, 10, 1000, 100000) > 0" 2>&1) || true
-check "a commit whose publication fails is a commit the registry does not serve" test "$(served t1_idx) $(grep -c manifest_drop_snap <<<"$out")" == "f 1"
+check "a commit whose post-WAL hook fails reports the error" test "$(grep -c manifest_drop_snap <<<"$out")" == "1"
 out=$(sql ms "SELECT (SELECT parts FROM sift._test_f2_plan_snapshot('t1_idx')) || ' ' || (SELECT sum(nparts) FROM sift._test_f2_partitions('t1_idx'))" 2>&1)
 check "and the reader that comes after it reads the parts the commit made" test "$out" == "2 2"
 tap_tx_release snap

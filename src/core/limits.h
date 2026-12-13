@@ -402,8 +402,6 @@
 	  "rows that seal a write slab", "the slab is flushed to a sorted part", "-", 1) \
 	X(tbl_wbuf_min_kb, "SIFT_TBL_WBUF_MIN_KB", "table/f1/table.h", 2048, "kB", \
 	  "smallest Format 1 table write buffer option", "a smaller option is rejected", "-", 1) \
-	X(dict_shm_cap_kb, "-", "col/dictshm/dictshm.c", 4096, "kB", \
-	  "minimum of the host-dependent dictionary ring cap", "the ring is limited to the calculated cap", "-", 1) \
 	X(max_wide_alloc_bytes, "-", "agg/ht/spill.h", MaxAllocSize, "bytes", \
 	  "single allocation for wide aggregation keys", "groups spill before exceeding the cap", "-", 1) \
 	X(lookup_dense_max, "-", "agg/star/dense.c", 524288, "slots", \

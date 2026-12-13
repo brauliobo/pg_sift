@@ -245,15 +245,9 @@ set_ttl_flag(Relation rel, bool on)
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		p0 = sift_xlog_register(&x, buf, 0);
 	SiftColMetaPageData *m = SIFT_COL_META(p0);
-	SiftColMetaPageData committed;
-	SiftShmIndexMeta shm;
-
 	m->common.ro_compat_flags = on ? (m->common.ro_compat_flags | SIFT_ROCOMPAT_TTL) : (m->common.ro_compat_flags & ~SIFT_ROCOMPAT_TTL);
 	sift_meta_seal(p0, m->common.struct_size);
-	committed = *m;
 	sift_xlog_done(&x);
-	shm = sift_col_meta_shm(rel, &committed);
-	(void) sift_shm_manifest_publish(&shm, NULL);
 }
 
 bool

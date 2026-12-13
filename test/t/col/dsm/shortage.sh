@@ -6,7 +6,7 @@
 # /dev/shm raises, so the tables are the ones of a server that never had them: a fresh cluster, the failing cases first. Format 1: the dictionary ring and the arena of the write buffers are
 # Format 1's.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 15
+plan 12
 
 node_init sh 53 "sift.test_create_format1 = on
 autovacuum = off
@@ -21,13 +21,6 @@ sql sh "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "LOAD 'pg_sift
 fails() { PGOPTIONS="-c client_min_messages=warning" sql sh "LOAD 'pg_sift'" "SET sift.test_dsm_fail = '$1'" "SELECT sift._test_dsm_caller('$2', $3)" 2>"$D/err"; }
 logged() { grep -c "$1" "$D/postgres.log" || true; }
 entries() { sql sh "SELECT count(*) FROM sift._test_dsm_entries() WHERE name LIKE '%$1%'"; }
-
-check "dictionary_worker: no table, no error" test "$(fails sift_col_dict_5 dictionary_worker true)|$(cat "$D/err")|$(entries sift_col_dict)" == "f||0"
-check "a backend that went without a table makes the tables of other names (nothing is left held)" \
-	test "$(sql sh "LOAD 'pg_sift'" "SET sift.test_dsm_fail = 'sift_col_dict_5'" "SELECT sift._test_dsm_caller('dictionary_worker', true)" "RESET sift.test_dsm_fail" "SELECT sift._test_dsm_attach('shortage_probe', 1024)" 2>&1 | paste -sd' ' -)" == "f t"
-
-# the same asks with room: the tables are made
-check "dictionary_worker with room: the table is made" test "$(fails none dictionary_worker true)|$(entries sift_col_dict)" == "t|1"
 
 # a statement that writes: the pool of the references of the write buffers has no room; the rows carry their values
 write_rows() { PGOPTIONS="-c client_min_messages=warning" sql sh "LOAD 'pg_sift'" "SET sift.test_dsm_fail = '$1'" "INSERT INTO w SELECT i, i % 7, i FROM generate_series($2, $3) i" 2>"$D/err"; }
@@ -58,6 +51,6 @@ check "a rollup refresh worker that cannot make its table says so in the log and
 wait_for '[[ $(sql sh "SELECT count(*) FROM pg_stat_activity WHERE backend_type = '"'"'sift rollup refresh'"'"'") == 0 ]]' 30
 check "... no worker is left, and none ended with an error" test "$(sql sh "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'sift rollup refresh'")|$(grep -c 'ERROR:.*rollup' "$D/postgres.log" || true)" == "0|0"
 check "no shared table is left half made: the entries are the ones of the successful asks" \
-	test "$(sql sh "SELECT string_agg(name, ' ' ORDER BY name) FROM sift._test_dsm_entries() WHERE name ~ '(arena|probe|dict_5)'")" == "shortage_probe sift_col_dict_5 sift_col_wbuf_arena_4 sift_col_wbuf_arena_4_seg0"
+	test "$(sql sh "SELECT string_agg(name, ' ' ORDER BY name) FROM sift._test_dsm_entries() WHERE name ~ '(arena|probe)'")" == "sift_col_wbuf_arena_4 sift_col_wbuf_arena_4_seg0"
 check "the server is up" test "$(sql sh "SELECT 1")" == 1
 finish

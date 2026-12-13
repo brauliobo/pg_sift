@@ -128,7 +128,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | 64-block masks of concurrent validation in one window | `1,024 words` | the leader pages the remaining masks through a temporary file | — | `col/f2/build/validate.c` `VALIDATE_WORDS` |
 | resident prefix of the slab address map in concurrent validation | `32 kB` | more addresses use one page of a temporary file | — | `col/f2/col_delta/validate.c` `VALIDATE_TID_KB` |
 | rows that seal a write slab | `4,096 rows` | the slab is flushed to a sorted part | — | `col/f2/l0/slab.h` `SIFT_L0_SLAB_FLUSH_ROWS` |
-| minimum of the host-dependent dictionary ring cap | `4,096 (4 MiB) kB` | the ring is limited to the calculated cap | — | `col/dictshm/dictshm.c` |
 | largest object sent in one PUT before multipart upload is used | `5,368,709,120 (5 GiB) bytes` | the object is uploaded in parts | — | `col/f2/tier/tier.h` `SIFT_TIER_SINGLE_PUT_MAX` |
 | smallest part of an S3 or R2 multipart upload | `16,777,216 (16 MiB) bytes` | larger parts are used when needed to stay within S3_MAX_PARTS | — | `col/f2/tier/s3.c` `S3_PART_MIN` |
 | floor of the memory budget for a scope summary build | `16,777,216 (16 MiB) bytes` | larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem | `maintenance_work_mem` | `col/f2/cube/meta.h` `SIFT_SCOPE_BUILD_MEM_MIN` |
@@ -229,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `24b0879c42b830cff3b260c62365ceb53e9cdfeaee482a6fe834f407ae151f50`.
+Schema 1, `1bc0ac0d15b4e08fa5be8a191a74e1bc87def173b790025b903f4882566902ef`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -368,9 +367,6 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.build.validate` | `visit_slab_page.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/validate.c@visit_slab_page` | `col_build/validate` |
 | `table.delta.lookup` | `point_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/srv.c@point_row` | `table_delta/lookup` |
 | `table.delta.lookup` | `cdi_point_pred.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/srv.c@sift_cdi_point_pred` | `table_delta/lookup` |
-| `table.delta.lookup` | `build_run.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@build_run` | `table_delta/lookup` |
-| `table.delta.lookup` | `matches.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@matches` | `table_delta/lookup` |
-| `table.delta.lookup` | `col_delta_index_pages.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_index_pages` | `table_delta/lookup` |
 | `table.delta.lookup` | `col_delta_point.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_point` | `table_delta/lookup` |
 | `table.delta.lookup` | `visit_page.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
 | `col.compact.publish` | `compact_batch_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_end` | `col_compact/publish` |

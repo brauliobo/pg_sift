@@ -83,17 +83,13 @@ check "$hi keys: a rebuild is serial while a participant cannot hold every key (
 	test "$narrow" = 0 -a "$wide" = 2
 
 load 512 || bail "pressure fixture failed"
-reservation=$((32 * 1024 * 1024))
-[[ $(sql kb "SELECT sift._test_shm_reserve(0, $reservation)") == t ]] || bail "shared memory reservation failed"
-for headroom in 4096 32; do
-	cap="((sift._test_shm_total() + 1023) / 1024 + $headroom)::text"
-	pressure=$(build 512 32MB "SELECT set_config('sift.max_server_memory_usage', $cap, false)") || bail "pressure build failed"
+for headroom in 4096 1024; do
+	pressure=$(build 512 32MB "SELECT set_config('sift.max_server_memory_usage', '$headroom', false)") || bail "pressure build failed"
 	read -r used limit written <<<"$pressure"
 	check "512 keys, $headroom KiB of server headroom: peak $used/$limit B, zero runs ($written)" \
 		test "$used" -gt 65536 -a "$used" -lt "$((limit / 2))" -a "$written" -eq 0
 	sql kb "DROP INDEX facts_512_idx" >/dev/null || bail "could not drop pressure index"
 done
-sql kb "SELECT sift._test_shm_release(0, $reservation)" >/dev/null || bail "shared memory release failed"
 check "the server log has no TRAP/PANIC/signal crash" test "$(node_log kb | grep -cE 'TRAP|PANIC|terminated by signal')" -eq 0
 
 finish

@@ -1879,7 +1879,7 @@ col/am/track.c	sql	sift_col_track_old_rows
 col/api/ident.c	loop*5	sift_ident_take
 col/api/leaf.h	loop	sift_col_str_prefix
 col/arr_img.c	loop	sift_arr_img_open
-col/cache_stats.c	loop	backend_rows shared_rows
+col/cache_stats.c	loop	backend_rows
 col/cache_stats.c	sql	sift_cache_stats
 col/cluster.c	allocate*5 loop*3	sift_col_leaf_clustering
 col/cluster.c	loop*4	order_correlation
@@ -1923,22 +1923,14 @@ col/codec/write.c	loop*2	emit_delta offsets_gcd rank_distinct sift_cc_encode wra
 col/codec/write.c	loop*3	distinct_sorted pack_vertical
 col/codec/write.c	loop*5	alp_build
 col/compress.c	allocate	sift_colz_zstd_create_ddict zstd_cctx_for
-col/dictcache.c	allocate	ask_ent dict_hook dict_pin sift_cseg_bisect
+col/dictcache.c	allocate	ask_ent dict_pin sift_cseg_bisect
 col/dictcache.c	allocate loop	sift_cseg_bisect_slots
 col/dictcache.c	allocate loop*2	dict_drop_gone_relations sift_cseg_lens_keep
 col/dictcache.c	allocate loop*3	gens_open
 col/dictcache.c	allocate*2	cache_init dict_insert
-col/dictcache.c	callback	dict_built dict_cached_built
+col/dictcache.c	callback	dict_cached_built
 col/dictcache.c	loop	sift_cdict_retire
 col/dictcache.c	loop*2	gens_has
-col/dictshm/dictshm.c	allocate loop	read_dict
-col/dictshm/dictshm.c	callback	layout
-col/dictshm/dictshm.c	loop	dictshm_evict dshm_hits ent_publish ent_with in_flight ring_init shard_count unpin_all
-col/dictshm/dictshm.c	loop*2	dictshm_invalidate ent_reserve
-col/dictshm/dictshm.c	loop*3	admit sift_dictshm_stat
-col/dictshm/dictshm.c	loop*4	dshm_init
-col/dictshm/ring.c	loop	ring_evict
-col/dictshm/ring.c	loop*2	ring_busy_until ring_cut ring_take
 col/f1/acct.c	allocate*2 loop*2	sections
 col/f1/acct.c	loop*4	add_segment
 col/f1/am.c	allocate*2	stmt_note
@@ -2403,12 +2395,11 @@ col/f1/reader_unit.c	loop*2	cube_need sift_f1_unit_rollup
 col/f1/rel_cache.c	allocate	sift_col_index_meta sift_col_pre_stats
 col/f1/rel_cache.c	allocate loop	index_meta_read leaf_build
 col/f1/rel_cache.c	allocate loop*2	leaf_cache_entry
-col/f1/rel_cache.c	allocate loop*4	fold
 col/f1/rel_cache.c	allocate*2 loop	zones_shrink
 col/f1/rel_cache.c	allocate*2 loop*2	sift_col_leaf_fold_check
 col/f1/rel_cache.c	allocate*4 loop	zones_new
 col/f1/rel_cache.c	loop	fold_reset sift_col_gorder_chunks zones_equal
-col/f1/rel_cache.c	loop*2	fold_pre_seg
+col/f1/rel_cache.c	loop*2	fold fold_pre_seg
 col/f1/rel_cache.c	loop*4	leaf_dir_flags
 col/f1/rel_ops.c	allocate callback	sift_f1_derived_leaves
 col/f1/rel_ops.c	allocate callback loop*14	sift_f1_init_rel
@@ -2809,9 +2800,9 @@ col/f1/verify.c	callback	sift_col_f1_check
 col/f1/verify.c	loop	duplicate_key entity_hash has_scope_segments keys_in_one_view put_batch_keys scope_leaf_of scope_partial scope_same step_part_bounds step_scope verify_immutable verify_partition verify_wbuf
 col/f1/verify.c	loop*2	collect_batch put_segment_keys row_hash
 col/f1/wbuf/arena.c	allocate loop*3	wbuf_arena_read
-col/f1/wbuf/arena.c	loop	arena_init arena_unmap_surplus drop_last_segment last_segment_idle rebuild_release sift_cwbuf_arena_asked_back sift_cwbuf_arena_forget sift_cwbuf_arena_gc slot_buffer_alive slot_enter slot_find slot_probe wbuf_arena_put wbuf_arena_rebuild_enter
+col/f1/wbuf/arena.c	loop	arena_init arena_trim arena_unmap_surplus drop_last_segment last_segment_idle rebuild_release sift_cwbuf_arena_asked_back sift_cwbuf_arena_forget sift_cwbuf_arena_gc slot_buffer_alive slot_enter slot_find slot_probe wbuf_arena_put wbuf_arena_rebuild_enter
 col/f1/wbuf/arena.c	loop sql	sift_col_arena_status
-col/f1/wbuf/arena.c	loop*2	arena_sync arena_trim slot_release
+col/f1/wbuf/arena.c	loop*2	arena_sync slot_release
 col/f1/wbuf/arena.c	loop*8	dir_grow
 col/f1/wbuf/batches.c	allocate	stamp_dead
 col/f1/wbuf/batches.c	allocate loop	set_new
@@ -3495,14 +3486,12 @@ col/f2/build/validate.c	allocate loop*3 write	plan_validation
 col/f2/build/validate.c	loop	insert_candidates scan_range sift_f2_validate_concurrent validate_parallel
 col/f2/build/validate.c	loop read	claim_word
 col/f2/build/validate.c	loop*2	collect_candidates scan_candidates
-col/f2/cache.c	allocate	build cache_init pin shm_directory_copy shm_list_install_pinned sift_plan_cache_directory
+col/f2/cache.c	allocate	build cache_init pin sift_plan_cache_directory
 col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
-col/f2/cache.c	allocate loop*7	reuse_lists
 col/f2/cache.c	allocate*7 loop*3	load
-col/f2/cache.c	callback	part_order
 col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count
-col/f2/cache.c	loop*2	part_still_at repin_shm_snapshot
-col/f2/cache.c	loop*3	keep_card_view
+col/f2/cache.c	loop*2	part_still_at
+col/f2/cache.c	loop*3	keep_card_view reuse_lists
 col/f2/cache_views.c	allocate loop	sift_plan_scope_map_put
 col/f2/cache_views.c	allocate*2	sift_plan_preagg_put
 col/f2/cache_views.c	loop	fill_scope_map sift_plan_card_put
@@ -4355,8 +4344,8 @@ col/f2/part/preferred.c	allocate	sift_part_prefer_extents
 col/f2/part/preferred.c	loop	sift_part_take_preferred
 col/f2/part/read.c	allocate	decoded_section read_stored_section sift_part_read_section sift_part_read_section_kept
 col/f2/part/read.c	allocate loop	sift_part_blocks
-col/f2/part/read.c	allocate*3 loop*9 read	sift_part_read_ranges
-col/f2/part/read.c	loop	sift_part_page_block sift_part_read_bytes sift_part_section
+col/f2/part/read.c	allocate*3 loop*5	sift_part_read_ranges
+col/f2/part/read.c	loop	sift_part_page_block sift_part_section
 col/f2/part/read.c	loop read	read_streamed
 col/f2/part/read.c	loop*2	sift_part_slice_ranges
 col/f2/part/read.c	read	read_page
@@ -4784,11 +4773,10 @@ col/f2/scope/ent_batch.c	loop*3	sift_f2s_member_mask
 col/f2/scope/ent_batch.c	loop*5	members_cubes_batch
 col/f2/scope/handoff.c	callback	sift_handoff_read
 col/f2/scope/hot_cache.c	allocate	hot_vis sift_scope_dv_delta_put sift_scope_hot_sub_put sift_scope_live_cube_put sift_scope_slab_cache_put
-col/f2/scope/hot_cache.c	loop	dv_hit dv_pick exact_find hot_victim sift_scope_live_cube_get sift_scope_slab_cache_get sub_drop sub_find
+col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube_get sift_scope_slab_cache_get sub_drop sub_find
 col/f2/scope/hot_cache.c	loop*2	hot_bytes hot_evict_all hot_invalidate sift_scope_hot_cache_forget sub_ensure_init
 col/f2/scope/hot_cache_layout.h	loop*3	sift_delta_layout
 col/f2/scope/hot_cache_layout.h	loop*5	sift_delta_payload
-col/f2/scope/hot_cache_shm.c	allocate	sift_scope_dv_shm_get sift_scope_dv_shm_put sift_scope_slab_shm_get sift_scope_slab_shm_put
 col/f2/scope/list_meas.c	allocate	read_chunk_tags
 col/f2/scope/list_meas.c	allocate loop*2	collect_enum_granules
 col/f2/scope/list_meas.c	allocate*2	init_list_slot
@@ -5395,11 +5383,6 @@ col/kll.c	loop	compress fill_caps get_le level_to_compact merge_runs param_k put
 col/kll.c	loop*2	crc_update levels_sorted_within sift_kll_quantiles sift_kll_sec_check wire_parse
 col/kll.c	loop*3	compact_level
 col/kll.c	loop*7	sift_kll_spec_parse
-col/leafshm.c	allocate	lshm_copy sift_col_leafshm_pre_write
-col/leafshm.c	allocate loop*2	sift_col_leafshm_write
-col/leafshm.c	loop	lshm_clear_older lshm_evict lshm_evict_range lshm_fly lshm_place lshm_shard_count sift_col_leafshm_invalidate_rel
-col/leafshm.c	loop*2	lshm_cut lshm_find sift_col_leafshm_invalidate_db sift_col_leafshm_read sift_col_leafshm_stat
-col/leafshm.c	loop*4	lshm_init
 col/like/neon.c	loop*2	sift_like_find_neon sift_like_fold_ascii_neon sift_like_has_high_neon
 col/like/simd.c	loop	max_suffix sift_like_find_scalar sift_like_fold_ascii sift_like_has_high sift_like_needle_borrow sift_like_verify
 col/like/simd.c	loop*4	sift_like_dict sift_like_parse
@@ -5456,9 +5439,9 @@ col/shape.c	allocate	sift_col_shape_test
 col/shape.c	allocate loop	parity_rows
 col/shape.c	allocate*2 loop	decide
 col/shape.c	loop	andnot_into net_ancestors net_prefix or_into sift_col_shape_apply sift_colw_alts
-col/shmstatus.c	loop	find_known pool_shared pools_rows sift_shm_first
+col/shmstatus.c	loop	sift_shm_first
 col/shmstatus.c	loop*3	display_name
-col/shmstatus.c	loop*4 sql	sift_shared_memory
+col/shmstatus.c	loop*3 sql	sift_shared_memory
 col/shmstatus.c	sql	sift_shared_memory_pools sift_shared_memory_pools_visible
 col/shred/avx2.c	callback loop*2	state_counts_avx2
 col/shred/avx2.c	loop*4	minmax_f64_avx2
@@ -6011,14 +5994,7 @@ core/reads.c	loop	add_pending reads_paid sift_cwbuf_decoded_note sift_reads_pend
 core/reads.c	loop*3	sift_reads_flush
 core/sbbf.c	loop	probe_groups probe_word_avx2 probe_word_avx512 probe_word_neon probe_word_scalar sift_sbbf_fpr sift_sbbf_hash_bytes sift_sbbf_insert_atomic sift_sbbf_insert_scalar sift_sbbf_probe_batch_at sift_sbbf_probe_scalar
 core/scan_types.h	loop	sift_scan_mask_empty sift_scan_mask_intersect
-core/shm/block_cache.c	allocate	bc_pin_list_add
-core/shm/block_cache.c	callback	bc_resowner_release
-core/shm/block_cache.c	loop	bc_pin_list_drain shard_find_locked sift_shm_block_cache_evict_bytes
-core/shm/block_cache.c	loop*2	ctrl_init
-core/shm/block_cache.c	loop*3	bc_account_unlink shard_ensure_buckets
-core/shm/block_cache.c	loop*4	evict_from_shard sift_shm_block_cache_stats
-core/shm/block_cache.c	loop*5	invalidate_matching
-core/shm/budget.c	loop	atomic_sub_sat evict_over_share evict_pool ledger_init ledger_take ledger_try_take note_peak return_credits sift_shm_mem_admit sift_shm_register_before_exit sift_shm_register_dsa_exit sift_shm_register_evictor take_bytes
+core/shm/budget.c	loop	atomic_sub_sat sift_shm_register_before_exit sift_shm_register_dsa_exit take_bytes
 core/shm/budget.c	loop*2	shm_before_exit_dispatch
 core/shm/combiner.c	loop	cancel_lead holds leader_parked lock_for_lead park push requeue resolve select_group sift_comb_pool_init sift_comb_submit wait_slot
 core/shm/combiner.c	loop*2	detach gather pool_claim
@@ -6027,7 +6003,7 @@ core/shm/dhash.c	loop	dhash_evict_one dhash_find_locked sift_shm_dhash_ctrl_init
 core/shm/dhash.c	loop*2	dhash_shard_ensure_buckets
 core/shm/dhash.c	loop*3	sift_shm_dhash_delete_if
 core/shm/dhash.c	loop*5	sift_shm_dhash_detach
-core/shm/dsmreg.c	loop	apply_fixed_deferred deferred_note dir_claim dir_find dir_init dir_reap dsm_dyn_lookup dsm_dyn_table dsm_try sift_dsm_find_build
+core/shm/dsmreg.c	loop	deferred_note dir_claim dir_find dir_init dir_reap dsm_dyn_lookup dsm_dyn_table sift_dsm_find_build
 core/shm/dsmreg.c	loop*2	sift_dsm_note_mapped_bytes
 core/shm/dsmreg.c	loop*4	reap_warm_build
 core/shm/lease.c	loop	chunk_take retire_pool sift_lease_invalidate_db sift_lease_page_drain sift_lease_take slot_find slot_take tid_floor_scan_slot unleased_delete_at unleased_probe
@@ -6035,20 +6011,8 @@ core/shm/lease.c	loop*2	sift_lease_page_fill sift_lease_page_take sift_shm_tid_l
 core/shm/lease.c	loop*5	table_init
 core/shm/lease_retired.c	loop	sift_retired_pool_forget sift_retired_pool_put sift_retired_pool_take
 core/shm/lease_retired.c	loop*2	sift_retired_pool_forget_db sift_retired_pool_init
-core/shm/manifest.c	allocate	ro_pin_add
-core/shm/manifest.c	callback	snap_pin_release
-core/shm/manifest.c	loop	area_leave pin_in_epoch ro_pin_del sift_shm_snap_free
-core/shm/manifest.c	loop*2	sift_shm_oldest_epoch sift_shm_slot_lookup
-core/shm/manifest.c	loop*8	table_init
-core/shm/manifest_int.h	loop	sift_shm_occupied_next
-core/shm/manifest_pins.c	loop	sift_shm_snap_pin_cache sift_shm_snap_unpin_cache
-core/shm/manifest_pins.c	loop*2	sift_shm_cache_pins_release_all
-core/shm/manifest_pub.c	loop	build_claimed drop_db_slots invalidate publish_claimed register_invalidator reuse_part_lists sift_shm_manifest_evict_bytes slot_claim slot_find slot_probe
-core/shm/manifest_pub.c	loop*2	evict_candidates sift_shm_manifest_stats
-core/shm/manifest_pub.c	loop*4	sift_shm_manifest_invalidate_db
-core/shm/manifest_retire.c	loop	reclaim_free reclaim_unlink sift_shm_reclaim_now sift_shm_reclaim_shard sift_shm_snap_retire
-core/shm/manifest_snap.c	loop	sift_shm_snap_build
-core/shm/manifest_stats.c	loop	sift_shm_manifest_pin_totals
+core/shm/manifest.c	loop	dispatch_rel register_invalidator sift_shm_manifest_invalidate_db
+core/shm/manifest.c	loop*3	table_init
 core/shm/port.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
 core/shm/struct_epoch.c	allocate	sift_struct_epoch_hold
 core/shm/struct_epoch.c	loop	init_epochs reader_index sift_struct_epoch_advance sift_struct_epoch_floor
@@ -6398,10 +6362,8 @@ table/f2/col_delta/overlay.c	callback	unref_callback
 table/f2/col_delta/overlay.c	loop	collect_batch_row collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
 table/f2/col_delta/overlay.c	loop*2	sift_col_delta_collect_page
 table/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
-table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages sift_col_delta_point
-table/f2/col_delta/point.c	allocate*3 loop*3	build_run
+table/f2/col_delta/point.c	allocate loop	sift_col_delta_point
 table/f2/col_delta/point.c	loop	visit_page
-table/f2/col_delta/point.c	loop*2	matches
 table/f2/col_delta/scan.c	allocate*2	scan_part_get sift_col_delta_scan_begin
 table/f2/col_delta/scan.c	callback	patch_decoded scan_release
 table/f2/col_delta/scan.c	loop	scan_granule sift_col_delta_scan_set_attnums

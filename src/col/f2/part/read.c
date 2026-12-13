@@ -14,39 +14,6 @@
 #include "core/f2/io_stream.h"
 #include "core/page_io.h"
 #include "core/progress.h"
-#include "core/shm/block_cache.h"
-
-#define BC_MAX_SECTION_BYTES	((uint64) 1024 * 1024)
-
-static inline void
-bc_count_data_hit(Relation rel)
-{
-	pgstat_count_buffer_read(rel);
-	pgstat_count_buffer_hit(rel);
-	pgBufferUsage.shared_blks_hit++;
-	sift_progress_cache(1);
-}
-
-static inline bool
-part_bc_eligible(Relation rel, const SiftPart *part)
-{
-	return !part->read_uncached && sift_shm_block_cache_enabled() && rel != NULL &&
-		rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP &&
-		part->header_blk != InvalidBlockNumber && part->hdr.part_gen != 0 &&
-		part->remote == NULL && (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) == 0;
-}
-
-static inline SiftShmBlockKind
-section_bc_kind(uint16 tag)
-{
-	if (tag == SEC_ZONES || tag == SEC_RANGE_ZONES || tag == SEC_LEAF_STATS)
-		return SIFT_SHM_BLK_ZONE_MAP;
-	if (tag == SEC_KEY_MARKS || tag == SEC_GRANULE_DIR)
-		return SIFT_SHM_BLK_MARKS;
-	if (tag == SEC_DICTS)
-		return SIFT_SHM_BLK_DICT;
-	return SIFT_SHM_BLK_PART_HDR;
-}
 
 const SiftSecDirEntry *
 sift_part_section(const SiftPart *part, uint16 tag)
@@ -140,41 +107,6 @@ read_in_page(Relation rel, const SiftPart *part, uint64 page, uint64 in_page, ui
 		memcpy(out, saved->data + in_page, n);
 		return;
 	}
-	if (part_bc_eligible(rel, part) && page <= PG_UINT32_MAX)
-	{
-		SiftShmBlockKey key;
-		SiftShmBlockPin pin;
-		char		page_copy[SIFT_PAGE_PAYLOAD];
-
-		/* Key by immutable logical stream page, not physical blk: sift_part_move_tail relocates extents under the same part_gen. */
-		sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, (uint32) page, part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
-		if (sift_shm_block_cache_get(&key, &pin))
-		{
-			if (pin.bytes == SIFT_PAGE_PAYLOAD)
-			{
-				memcpy(out, (const char *) pin.data + in_page, n);
-				if (saved != NULL)
-				{
-					saved->part = part;
-					saved->block = blk;
-					memcpy(saved->data, pin.data, SIFT_PAGE_PAYLOAD);
-				}
-				sift_shm_block_cache_unpin(&pin);
-				bc_count_data_hit(rel);
-				return;
-			}
-			sift_shm_block_cache_unpin(&pin);
-		}
-		data = read_page(rel, part, blk, &buf);
-		memcpy(out, data + in_page, n);
-		if (saved == NULL)
-			memcpy(page_copy, data, SIFT_PAGE_PAYLOAD);
-		if (BufferIsValid(buf))
-			UnlockReleaseBuffer(buf);
-		(void) sift_shm_block_cache_put(&key, saved != NULL ? saved->data : page_copy,
-										SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
-		return;
-	}
 	data = read_page(rel, part, blk, &buf);
 	memcpy(out, data + in_page, n);
 	if (BufferIsValid(buf))
@@ -248,22 +180,6 @@ sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off, uint64 len,
 	if (first == last)
 	{
 		read_in_page(rel, part, first, SIFT_PAYLOAD_OFF(off), len, out);
-		return;
-	}
-	if (last - first < 8 && part_bc_eligible(rel, part))
-	{
-		uint32		npages = (uint32) (last - first) + 1;
-
-		for (uint32 i = 0; i < npages; i++)
-		{
-			uint64		in_page = SIFT_PAYLOAD_OFF(off),
-						n = Min(len, SIFT_PAGE_PAYLOAD - in_page);
-
-			read_in_page(rel, part, first + i, in_page, n, out);
-			out += n;
-			off += n;
-			len -= n;
-		}
 		return;
 	}
 	read_streamed(rel, part, off, len, out);
@@ -349,88 +265,19 @@ sift_part_read_ranges(Relation rel, const SiftPart *part, const SiftByteRange *r
 	reqs = palloc(Max(cap, 1) * sizeof(SiftBlockReq));
 	slices = palloc(Max(cap, 1) * sizeof(SiftCopySlice));
 	nreqs = sift_part_slice_ranges(part, sorted, n, reqs, slices);
-	if (part_bc_eligible(rel, part) && nreqs > 0)
-	{
-		uint32		nmiss = 0;
-
-		for (uint32 r = 0; r < nreqs; r++)
-		{
-			SiftShmBlockKey key;
-			SiftShmBlockPin pin;
-
-			sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, reqs[r].logical_page,
-									part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
-			if (sift_shm_block_cache_get(&key, &pin))
-			{
-				if (pin.bytes == SIFT_PAGE_PAYLOAD)
-				{
-					uint32		end = reqs[r].slice_first + reqs[r].slice_count;
-
-					for (uint32 s = reqs[r].slice_first; s < end; s++)
-						memcpy(dst_base + slices[s].dst_off, (const char *) pin.data + slices[s].page_off, slices[s].len);
-					sift_shm_block_cache_unpin(&pin);
-					bc_count_data_hit(rel);
-					continue;
-				}
-				sift_shm_block_cache_unpin(&pin);
-			}
-			reqs[nmiss++] = reqs[r];
-		}
-		nreqs = nmiss;
-	}
 	if (nreqs == 1)
 	{
 		Buffer		buf;
 		const char *data = read_page(rel, part, reqs[0].blkno, &buf);
 		uint32		end = reqs[0].slice_first + reqs[0].slice_count;
-		bool		do_put = part_bc_eligible(rel, part) && mode != SIFT_IOS_MAINT_SEQ;
-		char		page_copy[SIFT_PAGE_PAYLOAD];
 
 		for (uint32 s = reqs[0].slice_first; s < end; s++)
 			memcpy(dst_base + slices[s].dst_off, data + slices[s].page_off, slices[s].len);
-		if (do_put && part->read_page == NULL)
-			memcpy(page_copy, data, SIFT_PAGE_PAYLOAD);
 		if (BufferIsValid(buf))
 			UnlockReleaseBuffer(buf);
-		if (do_put)
-		{
-			SiftShmBlockKey key;
-
-			sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, reqs[0].logical_page,
-									part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
-			(void) sift_shm_block_cache_put(&key, part->read_page != NULL ? part->read_page->data : page_copy,
-											SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
-		}
 	}
 	else if (nreqs > 1)
-	{
-		if (part_bc_eligible(rel, part) && mode != SIFT_IOS_MAINT_SEQ)
-		{
-			SiftExtentReadStream ios;
-			SiftIoBufMeta meta;
-			Buffer		buf;
-			char		page_copy[SIFT_PAGE_PAYLOAD];
-
-			sift_ios_begin_reqs(&ios, rel, reqs, nreqs, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, mode);
-			while (BufferIsValid(buf = sift_ios_next(&ios, &meta)))
-			{
-				const SiftBlockReq *r = &reqs[meta.req_idx];
-				const char *data = SiftPageGetData(BufferGetPage(buf));
-				SiftShmBlockKey key;
-
-				for (uint32 s = r->slice_first; s < r->slice_first + r->slice_count; s++)
-					memcpy(dst_base + slices[s].dst_off, data + slices[s].page_off, slices[s].len);
-				memcpy(page_copy, data, SIFT_PAGE_PAYLOAD);
-				UnlockReleaseBuffer(buf);
-				sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, r->logical_page,
-										part->hdr.part_id, SIFT_SHM_BLK_CHUNK, 0);
-				(void) sift_shm_block_cache_put(&key, page_copy, SIFT_PAGE_PAYLOAD, SIFT_PT_DATA, part->hdr.part_id, NULL);
-			}
-			sift_ios_end(&ios);
-		}
-		else
-			sift_ios_exec_slices(rel, reqs, nreqs, slices, dst_base, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, mode);
-	}
+		sift_ios_exec_slices(rel, reqs, nreqs, slices, dst_base, SIFT_PT_DATA, part->hdr.part_gen, part->hdr.part_id, mode);
 	pfree(sorted);
 	pfree(reqs);
 	pfree(slices);
@@ -441,37 +288,15 @@ read_stored_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *s
 {
 	const uint16 tag = s->tag;
 	char	   *out;
-	bool		use_bc;
-	SiftShmBlockKey key;
 
 	/* check-memory: allow one whole section, bounded by the part */
 	out = MemoryContextAllocHuge(CurrentMemoryContext, Max(s->len, 1));
-	use_bc = !(s->flags & SIFT_SEC_FLAG_INLINE) && s->len > 0 && s->len <= BC_MAX_SECTION_BYTES && part_bc_eligible(rel, part);
-	if (use_bc)
-	{
-		SiftShmBlockPin pin;
-
-		sift_shm_block_key_init(&key, &rel->rd_locator, part->hdr.part_gen, part->hdr.part_id,
-								(uint32) tag, section_bc_kind(tag), SIFT_SHM_BLK_F_F21);
-		if (sift_shm_block_cache_get(&key, &pin))
-		{
-			if (pin.bytes == s->len)
-			{
-				memcpy(out, pin.data, s->len);
-				sift_shm_block_cache_unpin(&pin);
-				return out;
-			}
-			sift_shm_block_cache_unpin(&pin);
-		}
-	}
 	if (s->flags & SIFT_SEC_FLAG_INLINE)
 		memcpy(out, part->inline_payload + s->off, s->len);
 	else
 		sift_part_read_bytes(rel, part, s->off, s->len, out);
 	if (!(s->flags & SIFT_SEC_FLAG_NO_CRC) && s->crc32c != sift_crc32c(out, s->len))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x of the part does not match its checksum.", tag);
-	if (use_bc)
-		(void) sift_shm_block_cache_put(&key, out, (uint32) s->len, (uint32) tag, part->hdr.part_id, NULL);
 	return out;
 }
 

@@ -36,9 +36,7 @@ sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartD
 uint64
 sift_vis_f2_manifest_now(Relation index)
 {
-	SiftShmIndexMeta peek;
-
-	return sift_shm_manifest_peek(&index->rd_locator, &peek) ? peek.manifest_version : sift_col_meta_read(index).manifest_version;
+	return sift_col_meta_read(index).manifest_version;
 }
 
 void

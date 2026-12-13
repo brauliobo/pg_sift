@@ -37,15 +37,12 @@ CREATE INDEX ev_scope ON ev USING sift_col (tenant_id, v)
 VACUUM ANALYZE ev, pairs;
 
 \c -
-SET sift.test_col_dict_shared = 1;
 SET sift.agg_force = on;
 SELECT count(*) AS rows FROM ev e JOIN pairs p ON p.member_id = e.tenant_id WHERE p.grp = 'one';
 
 \c -
 SET sift.agg_force = on;
-SELECT hits AS hits_before FROM sift.shared_memory() WHERE name = 'sift_col_dict_ring' \gset
 SELECT count(*) AS rows FROM ev e JOIN pairs p ON p.member_id = e.tenant_id WHERE p.grp = 'two';
-SELECT hits > :hits_before AS shared_run_hit FROM sift.shared_memory() WHERE name = 'sift_col_dict_ring';
 
 -- with the event triggers of the extension off, the end of the transaction looks at what the dropped index leaves unused: a prepared transaction at its prepare, as a commit
 -- does, so its scope journal goes with it

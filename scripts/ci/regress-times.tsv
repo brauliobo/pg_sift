@@ -980,8 +980,6 @@ col/dict/count	5.84
 col/dict/hash	1.76
 col/dict/lookup	6.55
 col/dict/packed	0.71
-col/dict/shared	1.95
-col/dict/shared_stale	0.24
 col/dict/stored	1.77
 col/dir_lineage	3.89
 col/dir_nested	2.02
@@ -1653,12 +1651,6 @@ core/scaling_ops_gate	2.31
 core/settings_removed	0.23
 core/shared_memory	0.20
 core/shm_cache	0.19
-core/shm_ledger	0.20
-core/shm_ledger_exit	0.40
-core/shm_manifest	0.26
-core/shm_manifest_evict	1.00
-core/shm_manifest_held	0.25
-core/shm_manifest_leak_ddl	1.00
 core/shm_vm_uniq_unique	0.36
 core/shm_vm_uniq_vm	0.20
 core/spool	0.21
@@ -1786,7 +1778,6 @@ table/f2/staged_rowlock_bound	1.00
 table/f2/store_scan_col_prune	1.00
 table/f2/sysattr_stage	0.20
 table/f2/temp	0.26
-table/f2/temp_shm	0.39
 table/f2/tid_range	0.57
 table/f2/truncate	0.28
 table/f2/truncate_savepoint_dml	0.19

@@ -12,7 +12,6 @@
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #ifndef PGSHIM_H
-#include "core/shm/block_cache.h"
 #endif
 #include "core/visibility/snapkey.h"
 
@@ -396,40 +395,12 @@ sift_scope_hot_sub_get(const ScopeHotSubKey *key, uint32 *len)
 	return sub_slots[idx].bytes;
 }
 
-#ifndef PGSHIM_H
-static inline void
-sub_bc_key(const ScopeHotSubKey *key, SiftShmBlockKey *out)
-{
-	sift_shm_block_key_init(out, &key->locator, key->chunk_gen, key->stream_id, key->sub_idx,
-							SIFT_SHM_BLK_RAW, SIFT_SHM_BLK_F_F21 | SIFT_SHM_BLK_F_DECODED);
-}
-#endif
-
 bool
 sift_scope_hot_sub_copy(const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 expect_total, char *dst)
 {
 	uint32		clen = 0;
 	const char *cached;
 
-#ifndef PGSHIM_H
-	if (sift_shm_block_cache_enabled())
-	{
-		SiftShmBlockKey bkey;
-		SiftShmBlockPin pin;
-
-		sub_bc_key(key, &bkey);
-		if (sift_shm_block_cache_get(&bkey, &pin))
-		{
-			bool		ok = (pin.bytes == expect_total && off <= pin.bytes && len <= pin.bytes - off);
-
-			if (ok && len > 0)
-				memcpy(dst, (const char *) pin.data + off, len);
-			sift_shm_block_cache_unpin(&pin);
-			if (ok)
-				return true;
-		}
-	}
-#endif
 	cached = sift_scope_hot_sub_get(key, &clen);
 	if (cached == NULL || clen != expect_total || off > clen || len > clen - off)
 		return false;
@@ -446,16 +417,6 @@ sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *by
 	int16		idx;
 	uint32		b;
 
-#ifndef PGSHIM_H
-	if (sift_shm_block_cache_enabled())
-	{
-		SiftShmBlockKey bkey;
-
-		sub_bc_key(key, &bkey);
-		if (sift_shm_block_cache_put(&bkey, bytes, len, 0, 0, NULL))
-			return true;
-	}
-#endif
 	ensure_registered();
 	sub_ensure_init();
 	idx = sub_find(key);
@@ -576,16 +537,6 @@ dv_claim(const SiftDvDeltaKey *key, HotVis mv, SiftDvDeltaEntry *val, MemoryCont
 	hot_commit(&dv_cache, &e->h, &key->locator, key->relhash, key->has_relhash);
 }
 
-#ifndef PGSHIM_H
-/* Remember a shared settled entry that can seed the next read after an append */
-static void
-dv_share(const SiftDvDeltaKey *key, FullTransactionId settled_after, uint32 nselected)
-{
-	if (nselected > 0)
-		dv_claim(key, (HotVis) {.settled = true,.settled_after = settled_after}, NULL, NULL);
-}
-#endif
-
 /* The slot with this key's deltas under the snapshot, else the settled prefix with the most pages: the next read decodes only the rest */
 static DvSlot *
 dv_pick(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin)
@@ -600,36 +551,18 @@ dv_pick(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin)
 			continue;
 		if (dv_stamp_eq(&e->key, key) && mvcc_matches(&e->mv, snap, snap_xmin))
 			return e;
-		if ((e->val == NULL || e->val->nselected > 0) && e->key.dv_pages < key->dv_pages &&
+		if (e->val->nselected > 0 && e->key.dv_pages < key->dv_pages &&
 			settled_visible(&e->mv, snap_xmin) && (prefix == NULL || prefix->key.dv_pages < e->key.dv_pages))
 			prefix = e;
 	}
 	return prefix;
 }
 
-/* A slot whose shared entry was evicted is dropped, and the next best slot serves the read */
 static const SiftDvDeltaEntry *
 dv_hit(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin, DvSlot **slot)
 {
-	DvSlot	   *e;
+	DvSlot	   *e = dv_pick(key, snap, snap_xmin);
 
-#ifndef PGSHIM_H
-	while ((e = dv_pick(key, snap, snap_xmin)) != NULL && e->val == NULL)
-	{
-		const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(&e->key, snap_xmin, pin, NULL);
-
-		if (shm != NULL)
-		{
-			e->h.slot.used = sift_cache_tick();
-			sift_cache_counted(&hot_counts, true);
-			*slot = e;
-			return shm;
-		}
-		sift_pin_cache_drop(&dv_cache, &e->h.slot);
-	}
-#else
-	e = dv_pick(key, snap, snap_xmin);
-#endif
 	*slot = e;
 	return hot_hit(&dv_cache, e != NULL ? &e->h : NULL, pin) ? e->val : NULL;
 }
@@ -640,17 +573,6 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 	DvSlot	   *e;
 	const SiftDvDeltaEntry *v;
 
-#ifndef PGSHIM_H
-	FullTransactionId settled_after;
-
-	if ((v = sift_scope_dv_shm_get(key, snap_xmin, pin, &settled_after)) != NULL)
-	{
-		SIFT_XS_CACHE(dv_delta, true);
-		*exact = true;
-		dv_share(key, settled_after, v->nselected);
-		return v;
-	}
-#endif
 	v = dv_hit(key, snap, snap_xmin, pin, &e);
 	*exact = v != NULL && dv_stamp_eq(&e->key, key);
 	SIFT_XS_CACHE(dv_delta, *exact);
@@ -668,13 +590,6 @@ sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, 
 	SiftDvDeltaEntry *v;
 	HotVis		mv;
 
-#ifndef PGSHIM_H
-	if (settled && sift_scope_dv_shm_put(key, settled_after, val, dbytes))
-	{
-		dv_share(key, settled_after, val->nselected);
-		return;
-	}
-#endif
 	if (!sift_cache_room(sz))
 		return;
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope dv delta");
@@ -706,15 +621,6 @@ slab_same(const SiftCacheSlot *s, const void *key)
 const SiftSlabCacheEntry *
 sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin)
 {
-#ifndef PGSHIM_H
-	const SiftSlabCacheEntry *shm = key->part_gen == 0 ? sift_scope_slab_shm_get(key, snap_xmin, pin) : NULL;
-
-	if (shm != NULL)
-	{
-		SIFT_XS_CACHE(slab, true);
-		return shm;
-	}
-#endif
 	SlabSlot   *hit = NULL;
 
 	for (int i = 0; hit == NULL && i < HOT_SLAB_SLOTS; i++)
@@ -740,10 +646,6 @@ sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settl
 	HotVis		mv;
 	SlabSlot   *e;
 
-#ifndef PGSHIM_H
-	if (key->part_gen == 0 && settled && sift_scope_slab_shm_put(key, settled_after, val, dbytes))
-		return;
-#endif
 	if (!sift_cache_room(sz))
 		return;
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope slab delta");
@@ -850,7 +752,4 @@ sift_scope_hot_cache_forget(const RelFileLocator *locator)
 	}
 	for (int i = 0; i < lengthof(pools); i++)
 		sift_pin_cache_drop_if(pools[i], head_of_rel, locator);
-#ifndef PGSHIM_H
-	sift_shm_block_cache_invalidate_rel(locator);
-#endif
 }

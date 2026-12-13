@@ -11,7 +11,6 @@
 
 #include "col/granule/granule.h"
 #include "core/meta_peek.h"
-#include "core/shm/block_cache.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"
 
@@ -34,12 +33,6 @@ uint16
 sift_meta_resolve_minor(Relation rel)
 {
 	return SIFT_F2_FMT_2_1;
-}
-
-bool
-sift_shm_block_cache_enabled(void)
-{
-	return false;
 }
 
 uint32

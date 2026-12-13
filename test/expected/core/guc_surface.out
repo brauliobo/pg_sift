@@ -67,7 +67,7 @@ ORDER BY name COLLATE "C";
  sift.on_corruption           | quarantine | quarantine
  sift.parallel_scan           | on         | on
  sift.rls_scores              | off        | off
- sift.shared_cache_kb         | 131072     | 131072
+ sift.shared_cache_kb         | 0          | 0
  sift.simd                    | auto       | auto
  sift.standby_conflicts       | on         | on
  sift.vacuum_rewrite_limit    | 0          | 0

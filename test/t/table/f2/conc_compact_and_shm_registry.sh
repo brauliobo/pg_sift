@@ -17,7 +17,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 12
+plan 9
 node_init ccsr 1 "shared_preload_libraries = 'pg_sift'
 sift.test_create_format1 = off
 sift.async_maintenance = off
@@ -214,11 +214,9 @@ check "part (a): sift.check('facts') = 0 after quiesce (check_errs=$a_check_errs
 psql_sess -c "DROP PROCEDURE part_a_reader(int); DROP TABLE _stop_part_a, _part_a_results, facts;" >/dev/null || bail "part (a) cleanup failed"
 
 # ============================================================================
-# Part (b): 550-table + 1,024-partition SHM manifest registry scale & DDL churn
+# Part (b): 550-table + 1,024-partition scale & DDL churn
 # ============================================================================
 t_b0=$SECONDS
-base_snaps=$(psql_sess -c "SELECT sift._test_shm_manifest_stat('snaps_live')")
-diag "part (b) baseline snaps_live=$base_snaps"
 
 # Create 550 tables (400 sift_table + 150 sift_col) + 1 range-partitioned sift_table with 1,024 partitions.
 psql_sess <<'SQL' >/dev/null || bail "part (b) setup failed"
@@ -261,8 +259,8 @@ FROM generate_series(0, 2047) g;
 SQL
 diag "part (b) 550 tables + 1024 partitions created & loaded in $((SECONDS - t_b0))s"
 
-# Warm SHM manifest registry across tables & partitions to exercise slot allocation + LRU eviction.
-warm_stats=$(psql_sess <<'SQL'
+# Warm queries across tables & partitions.
+psql_sess <<'SQL' >/dev/null || bail "part (b) warm failed"
 DO $$
 DECLARE
 	i int;
@@ -275,15 +273,7 @@ BEGIN
 		EXECUTE format('SELECT count(*) FROM reg_scale.sc_%s', i) INTO c;
 	END LOOP;
 END $$;
-SELECT sift._test_shm_manifest_stat('slots_valid') || '|' ||
-       sift._test_shm_manifest_stat('snaps_live') || '|' ||
-       sift._test_shm_manifest_stat('evictions');
 SQL
-)
-IFS='|' read -r warm_slots warm_snaps warm_evicts <<<"$warm_stats"
-diag "part (b) post-warm SHM manifest: slots_valid=$warm_slots snaps_live=$warm_snaps evictions=$warm_evicts"
-check "part (b): SHM manifest registry populated across 550+ relations and evicted under budget (slots_valid=$warm_slots evictions=$warm_evicts)" \
-	test "${warm_slots:-0}" -ge 550 -a "${warm_evicts:-0}" -gt 0
 
 # Concurrent DDL churn (DROP 50 + TRUNCATE 50 = 100 tables) while querying surviving tables
 # and running 5-partition pruned queries on the 1,024-partition parent.
@@ -447,18 +437,9 @@ SQL
 check "part (b): 5-partition query on 1,024-partition parent touches only 5 partitions (got $pruned_cnt)" \
 	test "$pruned_cnt" = "5"
 
-# Drop all Part (b) relations and verify zero leaked SHM manifest snapshots after quiesce.
+# Drop all Part (b) relations.
 psql_sess -c "DROP SCHEMA reg_scale CASCADE;" >/dev/null || bail "drop reg_scale failed"
 
-wait_for "[[ \$(sql ccsr \"SELECT sift._test_shm_manifest_stat('snaps_live')\") == 0 ]]" 15
-end_stats=$(psql_sess -c "SELECT sift._test_shm_manifest_stat('snaps_live') || '|' || sift._test_shm_manifest_stat('snap_bytes') || '|' || coalesce((SELECT used_bytes FROM sift.shared_memory_pools() WHERE pool = 'manifest'), 0)")
-IFS='|' read -r end_snaps end_snap_bytes end_pool_bytes <<<"$end_stats"
-diag "part (b) post-DROP quiesce in $((SECONDS - t_b0))s: snaps_live=$end_snaps snap_bytes=$end_snap_bytes manifest_pool_bytes=$end_pool_bytes"
-
-check "part (b): snaps_live = 0 after DROP/TRUNCATE quiesce (snaps_live=$end_snaps)" \
-	test "${end_snaps:-1}" -eq 0
-check "part (b): 0 leaked SHM manifest bytes after DROP/TRUNCATE quiesce (snap_bytes=$end_snap_bytes pool_bytes=$end_pool_bytes)" \
-	test "${end_snap_bytes:-1}" -eq 0 -a "${end_pool_bytes:-1}" -eq 0
 check "part (b): total wall clock under 10s budget (elapsed=${SECONDS}s)" \
 	test "$SECONDS" -lt 30
 

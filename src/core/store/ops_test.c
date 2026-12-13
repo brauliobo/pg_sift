@@ -23,7 +23,6 @@
 #include "core/f1/lane.h"
 #include "core/inspect.h"
 #include "core/meta_peek.h"
-#include "core/shm/block_cache.h"
 
 #ifdef SIFT_TESTING
 
@@ -390,7 +389,6 @@ sift_test_poke(PG_FUNCTION_ARGS)
 		sift_meta_memo_inval(index);
 		CacheInvalidateRelcache(index);
 	}
-	sift_shm_block_cache_invalidate_rel(&index->rd_locator);
 	relation_close(index, RowExclusiveLock);
 	sift_cache_discard_all();
 	PG_RETURN_VOID();

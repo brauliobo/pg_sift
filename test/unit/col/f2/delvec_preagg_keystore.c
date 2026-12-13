@@ -12,7 +12,6 @@
 #include "port/pg_crc32c.h"
 #include "storage/proc.h"
 
-#include "col/dictshm/dictshm.h"
 #include "col/f1/enc/enc.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
@@ -454,18 +453,6 @@ sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch)
 void
 sift_sr_release(SiftStreamReader *sr)
 {
-}
-
-SiftCDict *
-sift_dictshm_read_cached(const DictKey *key, MemoryContext parent)
-{
-	return NULL;
-}
-
-SiftDictShmWrite
-sift_dictshm_write(const DictKey *key, const SiftCDict *dict)
-{
-	return SIFT_DICTSHM_SKIPPED;
 }
 
 MemoryContext

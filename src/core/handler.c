@@ -29,8 +29,6 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
-#include "col/dictshm/dictshm.h"
-#include "col/leafshm.h"
 #include "col/f2/agg/format.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/l0/stage.h"
@@ -41,7 +39,6 @@
 #include "core/f2/vm_xlog.h"
 #include "core/memtrack.h"
 #include "core/nan_fold.h"
-#include "core/shm/block_cache.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
 #include "core/explain.h"
@@ -393,9 +390,6 @@ _PG_init(void)
 	sift_explain_init();
 	sift_agg_refuse_init();
 	sift_tbl_init();
-	sift_shm_block_cache_init();
-	sift_dictshm_init();
-	sift_col_leafshm_init();
 	sift_mf_combine_init();
 	sift_tbl_vm_recycle_init();
 	sift_vm_xlog_init();

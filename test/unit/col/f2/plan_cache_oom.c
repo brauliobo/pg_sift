@@ -52,18 +52,6 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 	return CurrentMemoryContext;
 }
 
-const SiftShmManifestSnap *
-sift_shm_snap_pin_cache(const RelFileLocator *locator, uint64 version)
-{
-	return NULL;
-}
-
-bool
-sift_shm_snap_with_epoch(const RelFileLocator *locator, uint64 version, SiftShmSnapFn fn, void *arg)
-{
-	return false;
-}
-
 void
 sift_stats_share(SiftStat s, int64 n)
 {

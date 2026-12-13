@@ -155,25 +155,12 @@ cache_init(void)
 }
 
 static void
-shm_cb_unpin(void *arg)
-{
-	SiftPlanSnapshot *s = arg;
-
-	if (s->shm_snap != NULL)
-	{
-		sift_shm_snap_unpin_cache(s->shm_snap);
-		s->shm_snap = NULL;
-	}
-}
-
-static void
 unpin(void *arg)
 {
 	SiftPlanSnapshot *s = ((Unpin *) arg)->snap;
 
 	if (--s->pins > 0)
 		return;
-	shm_cb_unpin(s);
 	if (s->retired)
 		sift_cache_delete_context(s->cx);
 	else if (s->card_old != NULL)
@@ -233,18 +220,13 @@ part_id_place(const SiftPartitionEntry *entries, const uint32 *ht, uint32 mask, 
 	return -1;
 }
 
-/*
- * Match existing partition lists in `s` against `mr` by (part_id, manifest_gen).
- * When `borrow_private` is true, non-borrowed (private heap) `parts` pointers are moved into `out` and marked reused.
- * Always marks `reused[k]` for unchanged partitions so keep_card_view() knows whether any partition changed,
- * without touching `s->partitions` (which may be unpinned when s->shm_owned_arrays is true).
- */
+/* Match existing partition lists in `s` against `mr` by (part_id, manifest_gen) and reuse unchanged lists. */
 static void
-reuse_lists(const SiftPlanSnapshot *s, const SiftManifestRead *mr, SiftPlanPartList *out, bool *reused, bool borrow_private)
+reuse_lists(const SiftPlanSnapshot *s, const SiftManifestRead *mr, SiftPlanPartList *out, bool *reused)
 {
 	if (s->npartitions == 0)
 		return;
-	if (!s->shm_owned_arrays && s->part_id_ht != NULL)
+	if (s->part_id_ht != NULL)
 	{
 		for (int i = 0; i < mr->n; i++)
 		{
@@ -253,95 +235,20 @@ reuse_lists(const SiftPlanSnapshot *s, const SiftManifestRead *mr, SiftPlanPartL
 			if (k >= 0 && s->partlists[k].manifest_gen == mr->entries[i].manifest_gen)
 			{
 				reused[k] = true;
-				if (borrow_private && !s->partlists[k].shm_borrowed)
-					out[i] = s->partlists[k];
+				out[i] = s->partlists[k];
 			}
 		}
 		return;
 	}
-	/* Linear or small hash scan using s->partlists[k].part_id directly (always in s->cx, never unpinned) */
-	if (s->npartitions <= PART_ID_HT_MIN_PARTITIONS)
-	{
-		for (int i = 0; i < mr->n; i++)
-			for (int k = 0; k < s->npartitions; k++)
-				if (s->partlists[k].part_id == mr->entries[i].part_id &&
-					s->partlists[k].manifest_gen == mr->entries[i].manifest_gen)
-				{
-					reused[k] = true;
-					if (borrow_private && !s->partlists[k].shm_borrowed)
-						out[i] = s->partlists[k];
-					break;
-				}
-		return;
-	}
-	{
-		uint32		size = pg_nextpower2_32(Max(2 * (uint32) s->npartitions, 32));
-		uint32		mask = size - 1;
-		uint32	   *ht = palloc0(size * sizeof(uint32));
-
+	for (int i = 0; i < mr->n; i++)
 		for (int k = 0; k < s->npartitions; k++)
-		{
-			uint32		h = part_id_home(s->partlists[k].part_id, mask);
-
-			while (ht[h] != 0)
-				h = (h + 1) & mask;
-			ht[h] = k + 1;
-		}
-		for (int i = 0; i < mr->n; i++)
-			for (uint32 h = part_id_home(mr->entries[i].part_id, mask); ht[h] != 0; h = (h + 1) & mask)
+			if (s->partlists[k].part_id == mr->entries[i].part_id &&
+				s->partlists[k].manifest_gen == mr->entries[i].manifest_gen)
 			{
-				int			k = (int) ht[h] - 1;
-
-				if (s->partlists[k].part_id == mr->entries[i].part_id)
-				{
-					if (s->partlists[k].manifest_gen == mr->entries[i].manifest_gen)
-					{
-						reused[k] = true;
-						if (borrow_private && !s->partlists[k].shm_borrowed)
-							out[i] = s->partlists[k];
-					}
-					break;
-				}
+				reused[k] = true;
+				out[i] = s->partlists[k];
+				break;
 			}
-		pfree(ht);
-	}
-}
-
-/* The part list of one partition in the shared snapshot: the parts first, then the generation that says they are all there */
-typedef struct ShmPartList
-{
-	uint64		manifest_gen;
-	uint32		nparts;
-	uint32		pad;
-	SiftPartDesc parts[FLEXIBLE_ARRAY_MEMBER];
-} ShmPartList;
-
-static void
-shm_directory_copy(const SiftShmManifestSnap *shm, void *arg)
-{
-	SiftManifestRead *mr = arg;
-
-	*mr = (SiftManifestRead) {.n = shm->npartitions,.version = shm->manifest_version};
-	mr->entries = palloc(Max(mr->n, 1) * sizeof(SiftPartitionEntry));
-	memcpy(mr->entries, sift_shm_snap_part_entries(shm), mr->n * sizeof(SiftPartitionEntry));
-}
-
-static int
-part_order(const void *a, const void *b)
-{
-	const SiftPartitionEntry *x = a,
-			   *y = b;
-
-	return memcmp(x->key_lo, y->key_lo, SIFT_BOUND_BYTES);
-}
-
-static bool
-same_part_list(const void *a, const void *b)
-{
-	const SiftPartitionEntry *x = a,
-			   *y = b;
-
-	return x->part_id == y->part_id && x->manifest_gen == y->manifest_gen && x->manifest_blk == y->manifest_blk;
 }
 
 static SiftManifestRead
@@ -355,24 +262,6 @@ read_disk_directory(Relation rel, SiftShmIndexMeta *meta, SiftManifestScopeRef *
 	if (mr.version != meta->manifest_version)
 		*meta = sift_col_meta_shm(rel, &page);
 	*scopes = sift_manifest_read_scope_dir(rel, meta->scope_dir_blk, meta->nscopes, meta->scope_dir_gen, nscopes);
-	if (((meta->state_flags & SIFT_SHM_SLOT_VALID) || RecoveryInProgress()) && !(meta->state_flags & SIFT_SHM_SLOT_HAS_SNAP))
-	{
-		SiftShmSnapSpec spec = {
-			.manifest_version = meta->manifest_version,
-			.scope_dir_gen = meta->scope_dir_gen,
-			.npartitions = (uint32) mr.n,
-			.nscopes = (uint32) *nscopes,
-			.part_entries = mr.entries,
-			.part_entry_size = sizeof(SiftPartitionEntry),
-			.scopes = *scopes,
-			.scope_entry_size = sizeof(SiftManifestScopeRef),
-			.part_order = part_order,
-			.same_part_list = same_part_list
-		};
-
-		if (sift_shm_manifest_try_publish(meta, &spec))
-			PLAN_STAT(shm_publishes, 1);
-	}
 	return mr;
 }
 
@@ -451,69 +340,8 @@ next_scope_maps(const SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, i
 	return next;
 }
 
-/* Install one partition list into an actively pinned SHM snapshot and return the zero-copy pointer if installed */
-static const ShmPartList *
-shm_list_install_pinned(const SiftShmManifestSnap *shm, int i, uint64 manifest_gen, const SiftPartDesc *parts, int nparts)
-{
-	Size		bytes = offsetof(ShmPartList, parts) + (Size) nparts * sizeof(SiftPartDesc);
-	ShmPartList *l = palloc0(bytes);
-
-	l->manifest_gen = manifest_gen;
-	l->nparts = (uint32) nparts;
-	if (nparts > 0)
-		memcpy(l->parts, parts, (Size) nparts * sizeof(SiftPartDesc));
-	(void) sift_shm_snap_part_list_install(shm, (uint32) i, l, bytes);
-	pfree(l);
-	return sift_shm_snap_part_list(shm, (uint32) i);
-}
-
-/* Re-bind an idle zero-copy snapshot when re-pinned on a cache hit; returns false if SHM snap was evicted or rebuilt without all lists */
-static bool
-repin_shm_snapshot(SiftPlanSnapshot *s)
-{
-	const SiftShmManifestSnap *shm;
-
-	if (!s->shm_owned_arrays || s->shm_snap != NULL)
-		return true;
-	shm = sift_shm_snap_pin_cache(&s->locator, s->manifest_version);
-	if (shm == NULL)
-		return false;
-	if (shm == s->last_shm_snap && shm->snap_uid == s->last_shm_snap_uid && s->last_shm_snap_uid != 0)
-	{
-		s->shm_snap = shm;
-		return true;
-	}
-	/* Same version was evicted and rebuilt (possibly reusing the same DSA address): verify layout & all borrowed part lists before rebinding */
-	if (shm->npartitions != (uint32) s->npartitions || shm->nscopes != (uint32) s->nscopes)
-	{
-		sift_shm_snap_unpin_cache(shm);
-		return false;
-	}
-	for (int i = 0; i < s->npartitions; i++)
-		if (s->partlists[i].shm_borrowed && s->partlists[i].nparts > 0)
-		{
-			const ShmPartList *l = sift_shm_snap_part_list(shm, (uint32) i);
-
-			if (l == NULL || l->manifest_gen != s->partlists[i].manifest_gen ||
-				l->nparts != (uint32) s->partlists[i].nparts)
-			{
-				sift_shm_snap_unpin_cache(shm);
-				return false;
-			}
-		}
-	s->partitions = (SiftPartitionEntry *) sift_shm_snap_part_entries(shm);
-	s->scopes = (SiftManifestScopeRef *) sift_shm_snap_scopes(shm);
-	for (int i = 0; i < s->npartitions; i++)
-		if (s->partlists[i].shm_borrowed && s->partlists[i].nparts > 0)
-			s->partlists[i].parts = (SiftPartDesc *) ((const ShmPartList *) sift_shm_snap_part_list(shm, (uint32) i))->parts;
-	s->shm_snap = shm;
-	s->last_shm_snap = shm;
-	s->last_shm_snap_uid = shm->snap_uid;
-	return true;
-}
-
 /*
- * Reads the directory and the part lists that moved since s was loaded, zero-copy from SiftShmManifestSnap when available and otherwise in scratch memory that an
+ * Reads the directory and the part lists that moved since s was loaded, in scratch memory that an
  * error or a cancel frees with the statement; only a read that completed is copied into s->cx, so s is left as it was when a read fails
  */
 static void
@@ -521,8 +349,6 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 {
 	SiftShmIndexMeta at = *registry;
 	const SiftShmIndexMeta *meta = &at;
-	const SiftShmManifestSnap *volatile new_shm = NULL;
-	const SiftShmManifestSnap *old_shm = s->shm_snap;
 	SiftManifestScopeRef *scopes = NULL;
 	int			nscopes = 0;
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift plan snapshot read");
@@ -531,25 +357,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 
 	PG_TRY();
 	{
-		new_shm = sift_shm_snap_pin_cache(&rel->rd_locator, at.manifest_version);
-		if (new_shm == NULL)
-		{
-			mr = read_disk_directory(rel, &at, &scopes, &nscopes);
-			new_shm = sift_shm_snap_pin_cache(&rel->rd_locator, at.manifest_version);
-		}
-		else
-		{
-			PLAN_STAT(shm_loads, 1);
-			sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
-		}
-		if (new_shm != NULL)
-		{
-			mr.entries = (SiftPartitionEntry *) sift_shm_snap_part_entries(new_shm);
-			mr.n = (int) new_shm->npartitions;
-			mr.version = new_shm->manifest_version;
-			scopes = (SiftManifestScopeRef *) sift_shm_snap_scopes(new_shm);
-			nscopes = (int) new_shm->nscopes;
-		}
+		mr = read_disk_directory(rel, &at, &scopes, &nscopes);
 
 		{
 			SiftPlanPartList *read = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
@@ -563,39 +371,24 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			uint32		part_id_mask = 0;
 			bool		keep_card;
 
-			reuse_lists(s, &mr, read, reused, new_shm == NULL);
+			reuse_lists(s, &mr, read, reused);
 			for (int i = 0; i < mr.n; i++)
 			{
-				const ShmPartList *l;
-
 				if (read[i].parts != NULL)
 					continue;
 				read[i].part_id = mr.entries[i].part_id;
 				read[i].manifest_gen = mr.entries[i].manifest_gen;
-				read[i].shm_borrowed = new_shm != NULL;
 				if (mr.entries[i].nparts == 0)
 					continue;
-				l = new_shm != NULL ? sift_shm_snap_part_list(new_shm, (uint32) i) : NULL;
-				if (l == NULL || l->manifest_gen != mr.entries[i].manifest_gen)
-				{
-					SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &read[i].nparts);
-
-					PLAN_STAT(partlists_read, 1);
-					l = new_shm != NULL && read[i].nparts > 0 ? shm_list_install_pinned(new_shm, i, read[i].manifest_gen, parts, read[i].nparts) : NULL;
-					if (l == NULL || l->manifest_gen != mr.entries[i].manifest_gen)
-					{
-						read[i].parts = read[i].nparts > 0 ? parts : NULL;
-						read[i].shm_borrowed = read[i].nparts == 0 && new_shm != NULL;
-						fresh[i] = read[i].nparts > 0;
-						continue;
-					}
-				}
-				read[i].nparts = (int) l->nparts;
-				read[i].parts = (SiftPartDesc *) l->parts;
+				read[i].parts = sift_manifest_read_parts(rel, &mr.entries[i], &read[i].nparts);
+				PLAN_STAT(partlists_read, 1);
+				if (read[i].nparts == 0)
+					read[i].parts = NULL;
+				else
+					fresh[i] = true;
 			}
 
-
-			/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (L1 handle table; partition/part arrays zero-copy in SHM when available) */
+			/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (backend-local) */
 			MemoryContextSwitchTo(s->cx);
 			scope_maps = next_scope_maps(s, scopes, nscopes);
 			lists = palloc(Max(mr.n, 1) * sizeof(SiftPlanPartList));
@@ -606,25 +399,17 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 					lists[i].parts = memcpy(palloc(read[i].nparts * sizeof(SiftPartDesc)), read[i].parts, read[i].nparts * sizeof(SiftPartDesc));
 			}
 
-			if (new_shm != NULL)
-			{
-				entries = mr.entries;
-				kept = scopes;
-			}
-			else
-			{
-				entries = palloc(Max(mr.n, 1) * sizeof(SiftPartitionEntry));
-				kept = palloc(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
-				if (mr.n > 0)
-					memcpy(entries, mr.entries, (Size) mr.n * sizeof(SiftPartitionEntry));
-				if (nscopes > 0)
-					memcpy(kept, scopes, (Size) nscopes * sizeof(SiftManifestScopeRef));
-			}
+			entries = palloc(Max(mr.n, 1) * sizeof(SiftPartitionEntry));
+			kept = palloc(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
+			if (mr.n > 0)
+				memcpy(entries, mr.entries, (Size) mr.n * sizeof(SiftPartitionEntry));
+			if (nscopes > 0)
+				memcpy(kept, scopes, (Size) nscopes * sizeof(SiftManifestScopeRef));
 			if (mr.n > PART_ID_HT_MIN_PARTITIONS)
 				part_id_ht = part_id_table(entries, mr.n, &part_id_mask);
 			keep_card = keep_card_view(s, meta, &mr, read, reused);
 			for (int k = 0; k < s->npartitions; k++)
-				if (!s->partlists[k].shm_borrowed && (!reused[k] || new_shm != NULL) && s->partlists[k].parts != NULL)
+				if (!reused[k] && s->partlists[k].parts != NULL)
 					pfree(s->partlists[k].parts);
 			if (!keep_card)
 			{
@@ -636,13 +421,10 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			}
 			if (s->partlists != NULL)
 				pfree(s->partlists);
-			if (!s->shm_owned_arrays)
-			{
-				if (s->partitions != NULL)
-					pfree(s->partitions);
-				if (s->scopes != NULL)
-					pfree(s->scopes);
-			}
+			if (s->partitions != NULL)
+				pfree(s->partitions);
+			if (s->scopes != NULL)
+				pfree(s->scopes);
 			if (s->part_id_ht != NULL)
 				pfree(s->part_id_ht);
 
@@ -666,11 +448,6 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			s->tail_stats_cached = false;
 			s->scopes = kept;
 			s->nscopes = nscopes;
-			s->shm_owned_arrays = (new_shm != NULL);
-			s->shm_snap = new_shm;
-			s->last_shm_snap = new_shm;
-			s->last_shm_snap_uid = new_shm != NULL ? new_shm->snap_uid : 0;
-			new_shm = NULL;		/* ownership transferred to s->shm_snap */
 			s->manifest_version = meta->manifest_version;
 			s->scope_dir_gen = meta->scope_dir_gen;
 			s->total_rows = meta->total_rows;
@@ -681,16 +458,12 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	}
 	PG_CATCH();
 	{
-		if (new_shm != NULL)
-			sift_shm_snap_unpin_cache(new_shm);
 		MemoryContextSwitchTo(caller);
 		MemoryContextDelete(scratch);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
 
-	if (old_shm != NULL)
-		sift_shm_snap_unpin_cache(old_shm);
 	MemoryContextDelete(scratch);
 	s->size = MemoryContextMemAllocated(s->cx, true);
 	sift_cache_resync_context(s->cx);
@@ -705,8 +478,6 @@ build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 
 	s->locator = rel->rd_locator;
 	s->cx = cx;
-	s->shm_cb = (MemoryContextCallback) {shm_cb_unpin, s, NULL};
-	MemoryContextRegisterResetCallback(s->cx, &s->shm_cb);
 	load(s, rel, meta);
 	if (s->size > sift_cache_limit_bytes() || !sift_cache_room(s->size))
 	{
@@ -731,27 +502,13 @@ build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 	return pin(s, mcxt);
 }
 
-/* The version of the manifest as the registry in shared memory has it, without a read of Block 0; from Block 0 when it does not know the index yet, which then tells it */
+/* Read Block 0 metadata directly through PostgreSQL shared_buffers. */
 SiftShmIndexMeta
 sift_f2_manifest_meta(Relation rel)
 {
-	SiftShmIndexMeta meta;
+	SiftColMetaPageData m = sift_col_meta_read(rel);
 
-	if (sift_shm_manifest_peek(&rel->rd_locator, &meta))
-		return meta;
-	{
-		SiftColMetaPageData m = sift_col_meta_read(rel);
-
-		meta = sift_col_meta_shm(rel, &m);
-	}
-	if (!RecoveryInProgress() && sift_shm_manifest_try_publish(&meta, NULL))
-	{
-		SiftShmIndexMeta peeked;
-
-		if (sift_shm_manifest_peek(&rel->rd_locator, &peeked))
-			meta = peeked;
-	}
-	return meta;
+	return sift_col_meta_shm(rel, &m);
 }
 
 SiftManifestRead
@@ -763,7 +520,7 @@ sift_plan_cache_directory(Relation rel)
 	int nscopes;
 	SiftManifestRead mr;
 
-	if (s != NULL && s->manifest_version == meta.manifest_version && (!s->shm_owned_arrays || s->shm_snap != NULL))
+	if (s != NULL && s->manifest_version == meta.manifest_version)
 	{
 		Size		bytes = (Size) s->npartitions * sizeof(SiftPartitionEntry);
 		SiftPartitionEntry *copy = palloc(Max(bytes, 1));
@@ -771,12 +528,6 @@ sift_plan_cache_directory(Relation rel)
 		if (bytes > 0)
 			memcpy(copy, s->partitions, bytes);
 		return (SiftManifestRead) {.entries = copy,.n = s->npartitions,.version = s->manifest_version};
-	}
-	if (sift_shm_snap_with_epoch(&rel->rd_locator, meta.manifest_version, shm_directory_copy, &mr))
-	{
-		PLAN_STAT(shm_loads, 1);
-		sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
-		return mr;
 	}
 	mr = read_disk_directory(rel, &meta, &scopes, &nscopes);
 	if (scopes != NULL)
@@ -797,8 +548,6 @@ sift_plan_cache_l0_count(Relation rel, uint32 *npartitions)
 		for (int i = 0; i < mr.n; i++)
 			meta.l0_count_plus_one += mr.entries[i].l0_count;
 		pfree(mr.entries);
-		if (mr.version == meta.manifest_version)
-			(void) sift_shm_manifest_try_publish(&meta, NULL);
 		meta.npartitions = mr.n;
 	}
 	*npartitions = meta.npartitions;
@@ -810,7 +559,7 @@ sift_plan_cache_open_cached(Relation rel)
 {
 	const SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
 
-	return (meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || snapshot_matches(cached(&rel->rd_locator), &meta);
+	return snapshot_matches(cached(&rel->rd_locator), &meta);
 }
 
 const SiftPlanSnapshot *
@@ -822,7 +571,7 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	if (cache == NULL)
 		cache_init();
 	s = cached(&rel->rd_locator);
-	if (sift_cache_counted(&plan_counts, snapshot_matches(s, &meta) && repin_shm_snapshot(s)))
+	if (sift_cache_counted(&plan_counts, snapshot_matches(s, &meta)))
 	{
 		PLAN_STAT(hits, 1);
 		return pin(s, mcxt);

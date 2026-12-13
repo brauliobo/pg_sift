@@ -46,7 +46,6 @@ extern void sift_progress_explain(struct ExplainState *es, SiftPhaseId phase, co
 
 extern void sift_progress_page(void);
 extern void sift_progress_requests(uint64 count);
-extern void sift_progress_cache(uint32 blocks);
 
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_progress_gate;

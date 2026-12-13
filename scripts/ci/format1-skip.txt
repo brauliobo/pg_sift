@@ -51,7 +51,7 @@ installcheck-col/conn/probe installcheck-col/conn/reads installcheck-col/conn/re
 installcheck-col/conn/relocate installcheck-col/cube_budget installcheck-col/cube_rank installcheck-col/cut_aligned
 installcheck-col/damage installcheck-col/dead_keys_budget installcheck-col/dead_rewrite installcheck-col/dict/bisect
 installcheck-col/dict/blocks_hash installcheck-col/dict/cache installcheck-col/dict/count installcheck-col/dict/hash
-installcheck-col/dict/lookup installcheck-col/dict/packed installcheck-col/dict/shared installcheck-col/dict/stored
+installcheck-col/dict/lookup installcheck-col/dict/packed installcheck-col/dict/stored
 installcheck-col/dir_lineage installcheck-col/dir_nested installcheck-col/dir_past_policy
 installcheck-col/dv/key_range installcheck-col/dv/memory installcheck-col/dv/oracle installcheck-col/dv/reads_paid
 installcheck-col/dv/switch installcheck-col/fold_due_count installcheck-col/fold_keys_mem installcheck-col/fold_marks
@@ -139,7 +139,7 @@ compat-f1-fast-gate
 difftest difftest-bm25 difftest-mutants difftest-nopos
 
 # Tests previously matched by an existing SQL name prefix.
-installcheck-agg/preagg/distinct_date installcheck-col/dict/shared_stale installcheck-col/index/relcache_options
+installcheck-agg/preagg/distinct_date installcheck-col/index/relcache_options
 installcheck-col/option_names_bytes installcheck-col/track/partitions_adversarial
 installcheck-table/rewrite_ddl_staged_rows
 
@@ -174,8 +174,8 @@ tap-shell-agg/oom_hotpath
 tap-shell-agg/par_cancel_and_manifest_err
 
 # Format 2.0 core SHM/lease tests (Batch 12A).
-installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl
-tap-shell-core/shm_multitenant_registry_f20 tap-shell-core/shm_tid_dyn_overflow tap-shell-core/shm_cache_warm
+installcheck-core/lease_retired_eviction
+tap-shell-core/shm_tid_dyn_overflow
 
 # Format 1 prices its scope arm above the single arm and the plain join: these plan-choice tests assert the Format 2 scope reads.
 installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread

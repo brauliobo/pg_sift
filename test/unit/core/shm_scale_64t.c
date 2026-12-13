@@ -92,11 +92,6 @@ static __thread int tls_procno;
 volatile uint32 InterruptHoldoffCount;
 ErrorContextCallback *error_context_stack;
 sigjmp_buf *PG_exception_stack;
-int			sift_shared_cache_kb = 65536;	/* 64 MB budget */
-
-static pg_atomic_uint64 ledger_used;
-static uint64 ledger_cap = 64ULL * 1024 * 1024;
-static pg_atomic_uint64 evict_notes;
 static pg_atomic_uint64 dsa_live_allocs;
 
 static int	fake_dsa_storage;
@@ -187,43 +182,6 @@ sift_cache_create_context(const char *name)
 	return NULL;
 }
 
-void
-sift_shm_register_evictor(SiftShmEvictFn fn)
-{
-}
-
-Size
-sift_shm_limit_bytes(void)
-{
-	return (Size) ledger_cap;
-}
-
-bool
-sift_shm_reserve_shared(SiftShmPoolId pool, Size bytes)
-{
-	uint64		cur = pg_atomic_read_u64(&ledger_used);
-
-	for (;;)
-	{
-		if (cur + bytes > ledger_cap)
-			return false;
-		if (pg_atomic_compare_exchange_u64(&ledger_used, &cur, cur + bytes))
-			return true;
-	}
-}
-
-void
-sift_shm_release_shared(SiftShmPoolId pool, Size bytes)
-{
-	pg_atomic_fetch_sub_u64(&ledger_used, bytes);
-}
-
-void
-sift_shm_note_eviction(SiftShmPoolId pool, uint64 count)
-{
-	pg_atomic_fetch_add_u64(&evict_notes, count);
-}
-
 dsa_area *
 dsa_create_ext(int tranche_id, size_t init_segment_size, size_t max_segment_size)
 {
@@ -260,7 +218,7 @@ dsa_detach(dsa_area *a)
 size_t
 dsa_get_total_size(dsa_area *a)
 {
-	return (size_t) pg_atomic_read_u64(&ledger_used);
+	return 0;
 }
 
 dsa_pointer
@@ -306,141 +264,12 @@ noop_mcxt_delete(MemoryContext cx)
 #define MemoryContextSwitchTo(cx) noop_mcxt_switch(cx)
 #define MemoryContextDelete(cx) noop_mcxt_delete(cx)
 
-static void *
-bc_standalone_alloc(Size sz)
-{
-	return malloc(sz);
-}
-
-static void
-bc_standalone_free(void *p)
-{
-	free(p);
-}
-
-#include "core/shm/block_cache.c"
 #include "core/shm/dhash.c"
 #include "core/shm/tid_dyn.c"
 
-/* ---------- 1. 64-thread unified SiftShmBlockCache stress ---------- */
-
 #define NTHREADS		64
-#define BC_RELS			128
-#define BC_BLOCKS		16
-#define BC_ITERS		400
-#define BC_PAYLOAD_SZ	256
 
-static pg_atomic_uint64 bc_ops_total;
-static pg_atomic_uint64 bc_verify_errors;
-
-static void *
-bc_worker(void *arg)
-{
-	int			tid = (int) (intptr_t) arg;
-	uint8		buf[BC_PAYLOAD_SZ];
-
-	tls_procno = tid;
-	for (int it = 0; it < BC_ITERS; it++)
-	{
-		uint32		r = (uint32) ((tid * 37 + it * 13) % BC_RELS);
-		uint32		b = (uint32) ((tid + it * 7) % BC_BLOCKS);
-		uint16		kind = (uint16) ((r + b) % SIFT_SHM_BLK_NKINDS);
-		RelFileLocator loc = {.spcOid = 1663,.dbOid = 5,.relNumber = 10000 + r};
-		SiftShmBlockKey key;
-		SiftShmBlockPin pin;
-		uint8		expected_byte = (uint8) ((r ^ b ^ kind) & 0xFF);
-
-		sift_shm_block_key_init(&key, &loc, 1, b, 0, (uint8) kind, 0);
-
-		if (sift_shm_block_cache_get(&key, &pin))
-		{
-			const uint8 *p = (const uint8 *) pin.data;
-
-			if (pin.bytes != BC_PAYLOAD_SZ || p[0] != expected_byte || p[BC_PAYLOAD_SZ - 1] != expected_byte)
-				pg_atomic_fetch_add_u64(&bc_verify_errors, 1);
-			sift_shm_block_cache_unpin(&pin);
-		}
-		else
-		{
-			memset(buf, expected_byte, sizeof(buf));
-			if (sift_shm_block_cache_put_or_get(&key, buf, sizeof(buf), kind, b, &pin))
-			{
-				const uint8 *p = (const uint8 *) pin.data;
-
-				if (pin.bytes != BC_PAYLOAD_SZ || p[0] != expected_byte || p[BC_PAYLOAD_SZ - 1] != expected_byte)
-					pg_atomic_fetch_add_u64(&bc_verify_errors, 1);
-				sift_shm_block_cache_unpin(&pin);
-			}
-		}
-		pg_atomic_fetch_add_u64(&bc_ops_total, 1);
-	}
-	return NULL;
-}
-
-static void
-test_block_cache_64t(void)
-{
-	pthread_t	th[NTHREADS];
-	SiftShmBlockCacheStats st;
-	struct timespec t0,
-				t1;
-	double		ms;
-
-	pg_atomic_init_u64(&ledger_used, 0);
-	pg_atomic_init_u64(&bc_ops_total, 0);
-	pg_atomic_init_u64(&bc_verify_errors, 0);
-	SIFT_CHECK(sift_shm_block_cache_prepare());
-
-	clock_gettime(CLOCK_MONOTONIC, &t0);
-	for (int i = 0; i < NTHREADS; i++)
-		SIFT_CHECK(pthread_create(&th[i], NULL, bc_worker, (void *) (intptr_t) i) == 0);
-	for (int i = 0; i < NTHREADS; i++)
-		SIFT_CHECK(pthread_join(th[i], NULL) == 0);
-	clock_gettime(CLOCK_MONOTONIC, &t1);
-	ms = (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
-
-	sift_shm_block_cache_stats(&st);
-	SIFT_CHECKF(pg_atomic_read_u64(&bc_verify_errors) == 0, "64-thread block_cache payload verification errors: %llu",
-				(unsigned long long) pg_atomic_read_u64(&bc_verify_errors));
-	SIFT_CHECKF(st.hits > 0 && st.live_entries > 0, "block_cache served shared hits across 64 threads (hits=%llu entries=%llu)",
-				(unsigned long long) st.hits, (unsigned long long) st.live_entries);
-
-	/* Verify fork_num uniqueness: fork 0 and fork 1 on the same rel/block never collide */
-	{
-		RelFileLocator loc = {.spcOid = 1663,.dbOid = 5,.relNumber = 99999};
-		SiftShmBlockKey k0,
-					k1;
-		SiftShmBlockPin p0,
-					p1;
-		uint8		b0[64],
-					b1[64];
-
-		memset(b0, 0xA5, sizeof(b0));
-		memset(b1, 0x5A, sizeof(b1));
-		sift_shm_block_key_init_fork(&k0, &loc, 1, 7, 0, SIFT_SHM_BLK_CHUNK, 0, 0);
-		sift_shm_block_key_init_fork(&k1, &loc, 1, 7, 0, SIFT_SHM_BLK_CHUNK, 1, 0);
-		SIFT_CHECK(sift_shm_block_cache_put_or_get(&k0, b0, sizeof(b0), 0, 0, &p0));
-		SIFT_CHECK(sift_shm_block_cache_put_or_get(&k1, b1, sizeof(b1), 0, 0, &p1));
-		SIFT_CHECK(((const uint8 *) p0.data)[0] == 0xA5);
-		SIFT_CHECK(((const uint8 *) p1.data)[0] == 0x5A);
-		sift_shm_block_cache_unpin(&p0);
-		sift_shm_block_cache_unpin(&p1);
-	}
-
-	/* Evict half and then invalidate entire DB -> must return to 0 entries and 0 bytes */
-	SIFT_CHECK(sift_shm_block_cache_evict_bytes(SIFT_SHM_NPOOL, st.live_bytes / 2) > 0);
-	sift_shm_block_cache_invalidate_db(5);
-	sift_shm_block_cache_stats(&st);
-	SIFT_CHECKF(st.live_entries == 0 && st.live_bytes == 0 && pg_atomic_read_u64(&ledger_used) == 0,
-				"block_cache zero leak after invalidate_db (entries=%llu bytes=%llu ledger=%llu)",
-				(unsigned long long) st.live_entries, (unsigned long long) st.live_bytes,
-				(unsigned long long) pg_atomic_read_u64(&ledger_used));
-	printf("block_cache 64t: %llu ops in %.1f ms (hits=%llu misses=%llu)\n",
-		   (unsigned long long) pg_atomic_read_u64(&bc_ops_total), ms,
-		   (unsigned long long) st.hits, (unsigned long long) st.misses);
-}
-
-/* ---------- 2. 64-thread dynamic SiftShmDHash (>2,048 distinct relations) ---------- */
+/* ---------- 1. 64-thread dynamic SiftShmDHash (>2,048 distinct relations) ---------- */
 
 #define DH_RELS_PER_THREAD 40
 static SiftShmDHashCtrl dh_ctrl;
@@ -830,7 +659,6 @@ test_tid_dyn_64t(void)
 int
 main(void)
 {
-	test_block_cache_64t();
 	test_dhash_64t();
 	test_dhash_concurrent_take_64t();
 	test_tid_dyn_64t();

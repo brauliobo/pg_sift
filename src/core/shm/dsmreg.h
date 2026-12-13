@@ -41,15 +41,6 @@ extern void *sift_dsm_find_build(const char *name, const char *build, Size *size
 extern bool sift_dsm_list(int i, char name[SIFT_DSM_NAME_LEN], uint64 *size);
 /* Records dynamic DSA backing bytes for a named control table so sift.shared_memory() reflects real mapped bytes without altering DirEnt layout */
 extern void sift_dsm_note_mapped_bytes(const char *name, uint64 bytes);
-/* What one table of the directory says of its use for sift.shared_memory(): the bytes in use and the reads that found and that missed; what a table does not keep is left out */
-typedef struct SiftShmStat
-{
-	bool		has_used;
-	bool		has_counts;
-	int64		used;
-	int64		hits;
-	int64		misses;
-} SiftShmStat;
 /*
  * Whether the postmaster has not been told yet why this table is not shared (or has been told another reason): the caller logs it then. The record is a table of the directory
  * (col/shmstatus.c) that sift.shared_memory() reads; where even that cannot be made, every backend says it.
@@ -58,11 +49,6 @@ extern bool sift_shm_first(const char *name, const char *reason);
 
 /* NULL (and *failed set, so that the backend does not try again) where the table could not be had; `what` names what is not shared, `guc` the setting that turns it off (NULL: none) */
 extern void *sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
-
-/* An arena (core/shm/arena.h): the pages from region on are charged as the table grows into them */
-extern void *sift_dsm_attach_arena(const char *name, Size size, Size region, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
-/* The first backend to create the table chooses the size for this library. */
-extern void *sift_dsm_attach_first(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail);
 
 #ifdef SIFT_TESTING
 /* sift.test_dsm_fail: parts of table names whose segment cannot be made, as when /dev/shm is full ("bgworker:" before a part: for background workers only) */

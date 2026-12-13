@@ -50,31 +50,6 @@ RESET sift.test_dsm_fail;
 SELECT count(*) AS problems FROM sift.check('sh_idx', true);
 SELECT count(*) AS rows FROM sh;
 
--- Failed reloads of a 202-partition plan snapshot leave its cache no larger before the next successful reload
-CREATE TABLE pc (v int);
-CREATE INDEX pc_idx ON pc USING sift_store_test (v);
-SELECT sift._test_f2_init('pc_idx');
-SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 100, 0, 1) > 0 AS added;
-SELECT sift._test_f2_split('pc_idx', 1, NULL, 1000) > 1 AS split;
-SELECT part_id AS tail_id FROM sift._test_f2_partitions('pc_idx') WHERE key_lo = 1000 \gset
-SELECT sift._test_f2_split_many('pc_idx', :tail_id, 1000, 200, 1001);
-SELECT partitions, parts FROM sift._test_f2_plan_snapshot('pc_idx');
-SELECT cache_total AS before_reloads FROM sift._test_col_dict_cache() \gset
-SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 10, 300, 7000) > 0 AS added;
-SET sift.test_dsm_fail = 'part_list_install';
-SELECT parts FROM sift._test_f2_plan_snapshot('pc_idx');
-RESET sift.test_dsm_fail;
-SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 10, 320, 7100) > 0 AS added;
-SET sift.test_dsm_fail = 'part_list_install';
-SELECT parts FROM sift._test_f2_plan_snapshot('pc_idx');
-RESET sift.test_dsm_fail;
-SELECT sift._test_f2_add_part('pc_idx', 1, NULL, 10, 340, 7200) > 0 AS added;
-SET sift.test_dsm_fail = 'part_list_install';
-SELECT parts FROM sift._test_f2_plan_snapshot('pc_idx');
-RESET sift.test_dsm_fail;
-SELECT cache_total <= :before_reloads AS nothing_left_behind FROM sift._test_col_dict_cache();
-SELECT partitions, parts FROM sift._test_f2_plan_snapshot('pc_idx');
-
 -- Index fetches from 80 partitions in one statement: the backend keeps the indexes of 64 of them
 CREATE TABLE lp (id int, v int) PARTITION BY LIST (id);
 DO $$ BEGIN FOR i IN 1..80 LOOP EXECUTE format('CREATE TABLE lp_%s PARTITION OF lp FOR VALUES IN (%s) USING sift_table', i, i); END LOOP; END $$;
@@ -214,7 +189,7 @@ SELECT has_slab AS sh_t1_has_slab_after_drain FROM sift._test_f2_partitions('sh_
 SELECT count(*) = 0 AS sh_t1_clean_after_drain FROM sift.check('sh_t1', true);
 SELECT count(*) AS sh_t1_rows, sum(v) AS sh_t1_sum FROM sh_t1;
 
-DROP TABLE st, hr, sh, pc, lp, io, cs, cy, tw, cdc, sh_p1, sh_t1;
+DROP TABLE st, hr, sh, lp, io, cs, cy, tw, cdc, sh_p1, sh_t1;
 DROP FUNCTION io_plan(text);
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

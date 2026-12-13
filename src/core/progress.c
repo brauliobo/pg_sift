@@ -346,16 +346,6 @@ sift_progress_requests(uint64 count)
 		add_usage(&active->sample->io[IO_REQUESTS], count);
 }
 
-void
-sift_progress_cache(uint32 blocks)
-{
-	if (active)
-	{
-		add_usage(&active->sample->io[IO_CACHE], 1);
-		active->buffers.shared_blks_hit += blocks;
-	}
-}
-
 static void
 remember(Frame *f)
 {

@@ -2,7 +2,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 ((PG_MAJOR >= 18)) || { echo '1..0 # SKIP EXPLAIN (SIFT) needs PostgreSQL 18'; exit 0; }
 
-plan 13
+plan 6
 
 # run_case NODE OFFSET SHARED_CACHE_KB: the reused DV prefix lives in the backend cache (0 kB) or in shared memory, where
 # another backend reads it while the first one keeps the area attached
@@ -91,49 +91,9 @@ SQL
 	check "$node: the old snapshot sees no new deletions and the fresh snapshot decodes only the new batch" \
 		test "$(awk -F'|' '$1 == "old" || $1 == "fresh" {print $1, $3}' <<<"$out")" = $'old 0\nfresh 64'
 
-	((kb > 0)) && peer=0 || peer=640
-	check "$node: another backend decodes $peer rows, then only the appended batch" \
-		test "$(awk -F'|' '$4 == "t" {print $1, $3}' <<<"$peer_out")" = "peer $peer"$'\npeer_append 64'
-	((kb > 0)) && check_evicted_prefix "$node"
-}
-
-# check_evicted_prefix NODE: a read whose best prefix lived in an evicted shared entry decodes from the next best slot in
-# the backend: the deltas of a read of the path measure too, kept local while the shared cache refused them, which the
-# narrower shared entry does not replace
-check_evicted_prefix() {
-	local node=$1 out
-	out=$(sql "$node" <<'SQL'
-LOAD 'pg_sift';
-CREATE FUNCTION evict_block_cache() RETURNS boolean LANGUAGE plpgsql AS $$
-DECLARE
-	b int8 := (SELECT setting::int8 * 1024 FROM pg_settings WHERE name = 'sift.shared_cache_kb');
-BEGIN
-	WHILE b > 0 AND (SELECT used_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache') > 0 LOOP
-		IF sift._test_shm_reserve(0, b) THEN
-			PERFORM sift._test_shm_release(0, b);
-		END IF;
-		b := b - 1024;
-	END LOOP;
-	RETURN (SELECT used_bytes FROM sift.shared_memory() WHERE name = 'sift_shm_block_cache') = 0;
-END $$;
-SET sift.enable_shared_cache = off;
-DELETE FROM facts WHERE id % 16 = 11;
-SELECT check_read('wide_local', 'sum(v), sum((attrs->>''n'')::int)');
-RESET sift.enable_shared_cache;
-DELETE FROM facts WHERE id % 16 = 12;
-SELECT check_read('shared');
-SELECT evict_block_cache() AS evicted \gset
-\if :evicted
-DELETE FROM facts WHERE id % 16 = 13;
-SELECT check_read('evicted');
-\endif
-SQL
-) || bail "eviction fixture failed"
-	diag "$out"
-	check "$node: after its shared prefix is evicted, a read decodes only the batches past the local prefix" \
-		test "$(awk -F'|' '$4 == "t" {print $1, $3}' <<<"$out")" = $'wide_local 768\nshared 64\nevicted 128'
+	check "$node: another backend decodes 640 rows, then only the appended batch" \
+		test "$(awk -F'|' '$4 == "t" {print $1, $3}' <<<"$peer_out")" = "peer 640"$'\npeer_append 64'
 }
 
 run_case dv_local 1 0
-run_case dv_shared 2 131072
 finish

@@ -143,10 +143,6 @@ lookup_current_entry(const SiftStructRead *read, const uint8 *key_lo, uint64 *ve
 static uint64
 current_manifest_ver(const SiftStructRead *read)
 {
-	SiftShmIndexMeta shm;
-
-	if (!RecoveryInProgress() && sift_shm_manifest_peek(&read->rel->rd_locator, &shm))
-		return shm.manifest_version;
 	return sift_mf_read_meta(read, NULL, NULL).manifest_version;
 }
 
@@ -476,9 +472,7 @@ sift_plan_hydrate_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryCon
 static bool
 plan_manifest_matches_shm(Relation rel, const SiftPlanSnapshot *plan)
 {
-	SiftShmIndexMeta meta;
-
-	return sift_shm_manifest_peek(&rel->rd_locator, &meta) && meta.manifest_version == plan->manifest_version;
+	return sift_col_meta_read(rel).manifest_version == plan->manifest_version;
 }
 
 /* Hash collisions only increase the sum and invalidate the estimate sooner. */
@@ -639,7 +633,7 @@ sift_part_tail_commit_heads(Relation rel, const SiftPartitionEntry *entry, const
 			if (edit->committed != NULL)
 				*edit->committed = true;
 #ifdef SIFT_TESTING
-			sift_shm_manifest_test_tail_fault(&rel->rd_locator);
+			sift_shm_manifest_test_postwal_fault();
 #endif
 			return;
 		}

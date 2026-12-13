@@ -8,7 +8,7 @@
 
 PARTS=400 WRITERS=8 ROUNDS=150
 out=
-plan 11
+plan 8
 node_init sl 2 "autovacuum = off
 shared_preload_libraries = 'pg_sift'
 sift.async_maintenance = off
@@ -61,33 +61,4 @@ wait
 out=$(cat "$D"/x[2-8].out; checks)
 check "and the other writers finish with no error" grep -qx 'parts=[0-9]* .*' <<<"$out"
 
-# a statement that fails while it reads a shared dictionary in place (the shared dictionaries are those of the segments of Format 1)
-sql sl "SET sift.test_create_format1 = on" "CREATE TABLE d AS SELECT g AS id, 'k' || md5(g::text) AS s FROM generate_series(1, 20000) g" "CREATE INDEX d_col ON d USING sift_col (id, s) WITH (rollup_columns = 'off')" \
-	"VACUUM (FREEZE, ANALYZE) d" >/dev/null || bail "dictionary setup failed"
-Q="SELECT s, count(*) FROM d WHERE s LIKE '%ab%' GROUP BY s"
-SET="SET max_parallel_workers_per_gather = 0; SET sift.agg_force = on; SET sift.test_col_dict_shared = 1"
-sql sl "$SET" "$Q" >/dev/null
-out=$(psql -X -At -q -h "$D/sock" -p "$(port sl)" -U postgres -d postgres 2>&1 <<SQL
-$SET;
-SET sift.test_dsm_fail = 'dictshm_read';
-$Q;
-SELECT 'P:' || pins FROM sift._test_col_dict_pinned();
-SQL
-)
-check "a statement fails while it reads a shared dictionary in place" grep -q dictshm_read <<<"$out"
-check "and the pin it took is given back when it fails" test "$(grep '^P:' <<<"$out")" == P:0
-
-# a statement that fails while it puts the list of a partition in the area of the snapshots
-sql sl "SELECT sift._test_shm_manifest_publish(900601, 1, 4, true)" "SELECT pg_sleep(600)" >/dev/null 2>&1 &
-holder=$!
-wait_for "[[ \$(sql sl \"SELECT sift._test_shm_manifest_peek(900601) IS NOT NULL\") == t ]]" 30 || bail "no snapshot to read"
-before=$(sql sl "SELECT sift._test_shm_pool_used(0)")
-fail=$(sql sl "SET sift.test_dsm_fail = 'part_list_install'" "SELECT sift._test_shm_manifest_read(900601, 1, 4096)" 2>&1) || true
-after=$(sql sl "SELECT sift._test_shm_pool_used(0)")
-reads=$(sql sl "SELECT sift._test_shm_manifest_read(900601, 1, 4096)" "SELECT sift._test_shm_manifest_read(900601, 1, 4096)" | cut -d' ' -f3- | paste -sd, -)
-out="$fail / used $before -> $after / $reads"
-check "a failed install of a list gives its shared memory back and the next reader makes the list" test "$(grep -c part_list_install <<<"$fail") $after $reads" == "1 $before made,not made"
-sql sl "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(600)%' AND pid <> pg_backend_pid()" >/dev/null
-wait "$holder" 2>/dev/null
-sql sl "SELECT sift._test_shm_manifest_invalidate(900601, false)" >/dev/null
 finish

@@ -17,10 +17,8 @@ SELECT bool_and(shared) AS all_shared, bool_and(mapped_bytes > 0) AS all_mapped,
        bool_and(used_bytes IS NULL OR used_bytes <= mapped_bytes) AS used_inside, bool_and((hits IS NULL) = (misses IS NULL)) AS counters_together,
        coalesce(bool_and(hits >= 0 AND misses >= 0), true) AS counters_counted
 FROM sift.shared_memory();
-SELECT name FROM sift.shared_memory() WHERE name = 'sift_col_dict';
-SELECT configured_bytes BETWEEN pg_size_bytes(current_setting('sift.shared_cache_kb')) * 16 / 100 - 1024 AND pg_size_bytes(current_setting('sift.shared_cache_kb')) * 16 / 100 AS leaf_share_of_setting
-FROM sift.shared_memory() WHERE name = 'col_leaf';
-SELECT coalesce(bool_and(mapped_bytes >= configured_bytes AND used_bytes > 0 AND hits + misses > 0), true) AS leaf_stats_ok
-FROM sift.shared_memory() WHERE name = 'sift_col_leaf_stats';
+SELECT count(*) AS shm_cache_pools FROM sift.shared_memory()
+WHERE name IN ('sift_shm_block_cache', 'sift_col_dict_ring', 'sift_col_leaf_stats', 'manifest', 'col_dict', 'col_leaf');
+SELECT count(*) AS pool_rows FROM sift.shared_memory_pools();
 
 DROP TABLE sm;

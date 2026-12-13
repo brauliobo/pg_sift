@@ -12,7 +12,6 @@
 #include "test/common/bench.h"
 
 #include "core/shm/dsmreg.c"
-#include "core/shm/arena.c"
 
 #include "test/common/check.h"
 
@@ -276,7 +275,7 @@ test_dir_entries_boundary(void)
 	sift_limit_eff[SIFT_LIM_shared_tables] = 2;
 	for (int i = 0; i < 2; i++)
 	{
-		DirEnt	   *e = dir_claim(&d, "unit", NULL);
+		DirEnt	   *e = dir_claim(&d);
 
 		SIFT_CHECKF(e != NULL, "dir_claim slot %d succeeds at_limit", i);
 		e->handle = (dsm_handle) (i + 1);
@@ -284,7 +283,7 @@ test_dir_entries_boundary(void)
 		snprintf(e->name, sizeof(e->name), "tbl%d", i);
 		strlcpy(e->build, "unit", sizeof(e->build));
 	}
-	SIFT_CHECKF(dir_claim(&d, "unit", NULL) == NULL, "dir_claim past shared_tables=2 returns NULL");
+	SIFT_CHECKF(dir_claim(&d) == NULL, "dir_claim past shared_tables=2 returns NULL");
 	d.ent[2].handle = 3;
 	strlcpy(d.ent[2].name, "tbl2", sizeof(d.ent[2].name));
 	strlcpy(d.ent[2].build, "unit", sizeof(d.ent[2].build));

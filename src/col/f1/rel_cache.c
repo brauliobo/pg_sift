@@ -11,7 +11,11 @@
 #include "utils/relcache.h"
 #include "utils/syscache.h"
 #include "agg/stats.h"
-#include "col/leafshm.h"
+typedef enum LshmKind
+{
+	LSHM_LEAF,
+	LSHM_PRE
+} LshmKind;
 #include "core/limits.h"
 #include "core/visibility/visibility.h"
 #include "col/am/int.h"
@@ -223,21 +227,6 @@ fold_reset(const Fold *f, int ncols)
 	f->zs->stride = 1;
 }
 
-static bool
-fold_read(const Fold *f, RelFileNumber rel, uint64 stamp, int ncols)
-{
-	return f->kind == LSHM_PRE ? sift_col_leafshm_pre_read(rel, f->scope, stamp, f->pre) : sift_col_leafshm_read(rel, f->scope, stamp, ncols, f->st, f->zs);
-}
-
-static void
-fold_write(const Fold *f, RelFileNumber rel, uint64 stamp, int ncols)
-{
-	if (f->kind == LSHM_PRE)
-		sift_col_leafshm_pre_write(rel, f->scope, stamp, f->pre);
-	else
-		sift_col_leafshm_write(rel, f->scope, stamp, ncols, f->st, f->zs);
-}
-
 /* what the segment adds to the pre-aggregate counts: the units counted stand for the units of the segment */
 static void
 fold_pre_seg(const SiftCPaggSpec *spec, SiftColSegment *seg, SiftColPreStats *pre)
@@ -315,50 +304,17 @@ fold(Relation index, const SiftDirSnapshot *dir, const Fold *f, bool shared, int
 	const SiftColRel *rel = sift_col_rel_private(index, cx);	/* the loops open segments, which read catalogs and reload the cached state */
 	const SiftColIndexMeta *d = &rel->meta;
 	const SiftCPaggSpec *spec = &rel->f1->pagg;
-	uint64	   *fs = palloc((dir->nsegs + 1) * sizeof(uint64));
-	int			nimm = 0,
-				k0 = 0,
-				nfold = 0;
-	uint64		prefix;
-	bool		whole;
+	int			nfold = 0;
 
-	fs[0] = (uint64) index->rd_locator.relNumber * 31 + sift_col_pagg_hash(index);	/* the sections of the units are counted against the options */
-	fs[0] = fs[0] * 31 + sift_limit(pre_census_units, PRE_CENSUS_UNITS);
-	for (int i = 0; i < dir->nsegs; i++)
-		if (dir->segs[i].kind == SIFT_SEG_IMMUTABLE)
-		{
-			fs[nimm + 1] = fs[nimm] * 31 + dir->segs[i].gen * 8 + dir->segs[i].format + 1;	/* a rewrite of a segment changes its format, and the kinds it keeps */
-			nimm++;
-		}
+	(void) shared;
 	fold_reset(f, ncols);
-	/* the statistics of the segments are folded once for the server: the first backend that plans keeps them for the others (col/leafshm.c) */
-	whole = shared && fold_read(f, index->rd_locator.relNumber, fs[nimm], ncols);
-	if (whole)
+	if (!rel->stale)			/* segments of another leaf list have no leaf of the current one to count: the index is read after its REINDEX */
 	{
-		if (f->kind == LSHM_LEAF)
-			sift_stat_add(SIFT_STAT_LEAF_SHARED, 1);
-		k0 = nimm;
-	}
-	else if (shared && sift_col_leafshm_peek(index->rd_locator.relNumber, f->scope, f->kind, &prefix))
-	{
-		int			k = nimm - 1;
-
-		while (k > 0 && fs[k] != prefix)
-			k--;
-		if (k > 0 && fold_read(f, index->rd_locator.relNumber, prefix, ncols))
-			k0 = k;
-		else
-			fold_reset(f, ncols);
-	}
-	if (!whole && !rel->stale)	/* segments of another leaf list have no leaf of the current one to count: the index is read after its REINDEX */
-	{
-		int			j = 0;
-
 		for (int i = 0; i < dir->nsegs; i++)
 		{
 			SiftColSegment *seg;
 
-			if (dir->segs[i].kind != SIFT_SEG_IMMUTABLE || j++ < k0)
+			if (dir->segs[i].kind != SIFT_SEG_IMMUTABLE)
 				continue;
 			seg = sift_cseg_open(index, &dir->segs[i], cx);
 			if (f->kind == LSHM_PRE)
@@ -374,12 +330,10 @@ fold(Relation index, const SiftDirSnapshot *dir, const Fold *f, bool shared, int
 		}
 		if (f->kind == LSHM_LEAF)
 			sift_stat_add(SIFT_STAT_LEAF_BUILT, 1);
-		if (shared)
-			fold_write(f, index->rd_locator.relNumber, fs[nimm], ncols);
 	}
 #ifdef SIFT_TESTING
 	if (f->kind == LSHM_PRE)
-		sift_col_pre_folds[whole]++;
+		sift_col_pre_folds[0]++;
 #endif
 	if (f->kind == LSHM_LEAF)
 	{

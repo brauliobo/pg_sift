@@ -107,7 +107,6 @@ static void
 vm_store(Relation rel, bool enable_vm, bool counts, BlockNumber all_visible, BlockNumber all_frozen, uint64 total, uint32 set_flags, uint32 clear_flags)
 {
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-	SiftShmIndexMeta peek;
 
 	if (counts_stored(SIFT_COL_META(BufferGetPage(buf)), enable_vm, counts, all_visible, all_frozen, total, set_flags, clear_flags))
 		UnlockReleaseBuffer(buf);
@@ -128,13 +127,6 @@ vm_store(Relation rel, bool enable_vm, bool counts, BlockNumber all_visible, Blo
 		}
 		sift_meta_seal(p0, m->common.struct_size);
 		sift_xlog_done(&x);
-	}
-	if (sift_shm_manifest_peek(&rel->rd_locator, &peek))
-	{
-		SiftColMetaPageData now = sift_col_meta_read(rel);
-		SiftShmIndexMeta shm = sift_col_meta_shm(rel, &now);
-
-		(void) sift_shm_manifest_publish(&shm, NULL);
 	}
 }
 

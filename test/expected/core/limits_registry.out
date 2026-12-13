@@ -45,7 +45,6 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  dict_bytes             | SIFT_COL_DICT_MAX_BYTES         |            67108864 | t         | t
  dict_entry             | SIFT_COL_DICT_MAX_ENTRY         |                 255 | t         | t
  dict_lookup_min        | CDICT_LOOKUP_MIN                |                1024 | t         | t
- dict_shm_cap_kb        | -                               |                4096 | t         | t
  dict_tsig_min          | CDICT_TSIG_MIN_KB               |                1024 | t         | t
  dist_bucket_bytes      | -                               |             4194304 | t         | t
  dist_final_scratch     | -                               |          4294967295 | t         | t
@@ -206,7 +205,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(203 rows)
+(202 rows)
 
 DO $$
 BEGIN
@@ -311,11 +310,10 @@ SET sift.test_limits = 'owner_run=0';
 ERROR:  limit "owner_run" must be positive
 SET sift.test_limits = 'fsm_release_batch=0';
 ERROR:  limit "fsm_release_batch" must be positive
-SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,dict_shm_cap_kb=256,max_wide_alloc_bytes=4194304,lookup_dense_max=2048';
+SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,max_wide_alloc_bytes=4194304,lookup_dense_max=2048';
 SELECT id, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;
           id          | effective 
 ----------------------+-----------
- dict_shm_cap_kb      |       256
  f2_granule_rows      |       512
  fsm_chain_slabs      |         4
  fsm_root_slabs       |         4
@@ -324,7 +322,7 @@ SELECT id, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY i
  max_wide_alloc_bytes |   4194304
  rowlock_escalate_at  |        64
  tbl_wbuf_min_kb      |        32
-(9 rows)
+(8 rows)
 
 RESET sift.test_limits;
 -- 0 is a value: a query of any length is too long
@@ -716,11 +714,8 @@ scope.spill.encode|scope_spill_window.visits|count|observed|scope_spill/encode
 scope.spill.encode|spill_read_encoded.visits|count|observed|scope_spill/encode
 scope.spill.encode|spill_write.visits|count|observed|scope_spill/encode
 scope.spill.encode|write_column.visits|count|observed|scope_spill/encode
-table.delta.lookup|build_run.visits|count|observed|table_delta/lookup
 table.delta.lookup|cdi_point_pred.visits|count|observed|table_delta/lookup
-table.delta.lookup|col_delta_index_pages.visits|count|observed|table_delta/lookup
 table.delta.lookup|col_delta_point.visits|count|observed|table_delta/lookup
-table.delta.lookup|matches.visits|count|observed|table_delta/lookup
 table.delta.lookup|point_row.visits|count|observed|table_delta/lookup
 table.delta.lookup|visit_page.visits|count|observed|table_delta/lookup
 table.sample.analyze|analyze_start.visits|count|observed|table_sample/analyze
@@ -755,7 +750,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_stage.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
-(384 rows)
+(381 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1117,11 +1112,8 @@ scope.spill.encode|scope_spill_window.visits|count|
 scope.spill.encode|spill_read_encoded.visits|count|
 scope.spill.encode|spill_write.visits|count|
 scope.spill.encode|write_column.visits|count|
-table.delta.lookup|build_run.visits|count|
 table.delta.lookup|cdi_point_pred.visits|count|
-table.delta.lookup|col_delta_index_pages.visits|count|
 table.delta.lookup|col_delta_point.visits|count|
-table.delta.lookup|matches.visits|count|
 table.delta.lookup|point_row.visits|count|
 table.delta.lookup|visit_page.visits|count|
 table.sample.analyze|analyze_start.visits|count|
@@ -1156,7 +1148,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|
 table.vacuum.rewrite|vac_stage.visits|count|
 table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
-(384 rows)
+(381 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

@@ -34,7 +34,6 @@
 #include "utils/varlena.h"
 
 #include "col/am.h"
-#include "core/shm/arena.h"
 #include "core/shm/dsmreg.h"
 #include "core/code_id.h"
 #include "core/shm/budget.h"
@@ -301,48 +300,6 @@ dir_find(Dir *d, const char *name, const char *build, Size size)
 	return NULL;
 }
 
-/* What the pool holds for a table that no backend maps: an arena says what it charged (no backend grows or cuts it, none maps it) */
-static Size
-entry_charge(const DirEnt *e)
-{
-	ResourceOwner saved = CurrentResourceOwner;
-	dsm_segment *seg;
-	Size		charged;
-
-	if (!sift_shm_fixed_arena(e->name))
-		return e->size;
-	CurrentResourceOwner = NULL;
-	seg = dsm_attach(e->handle);
-	CurrentResourceOwner = saved;
-	SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", e->name);
-	charged = pg_atomic_read_u64(&((SiftShmArena *) dsm_segment_address(seg))->charged);
-	dsm_detach(seg);
-	return charged;
-}
-
-static void
-sub_fixed_entry(const DirEnt *e, const char *build, uint64 deferred[SIFT_SHM_NPOOL])
-{
-	if (strcmp(e->build, build) == 0)
-	{
-		SiftShmPoolId pool = sift_shm_fixed_pool(e->name);
-		Size		charged = pool < SIFT_SHM_NPOOL ? entry_charge(e) : 0;
-
-		if (pool < SIFT_SHM_NPOOL && !sift_shm_release_locked(pool, charged) && deferred != NULL)
-			deferred[pool] += charged;
-	}
-}
-
-static void
-apply_fixed_deferred(const char *name, const uint64 deferred[SIFT_SHM_NPOOL])
-{
-	if (strncmp(name, "sift_shm_ledger", 15) == 0)
-		return;
-	for (int p = 0; p < SIFT_SHM_NPOOL; p++)
-		if (deferred[p] > 0)
-			sift_shm_release_shared((SiftShmPoolId) p, deferred[p]);
-}
-
 static dsa_area *
 attach_warm_area(dsm_handle handle)
 {
@@ -398,9 +355,9 @@ reap_warm_build(Dir *d, const char *build)
 	PG_END_TRY();
 }
 
-/* Gives back the tables that no backend maps and that this request makes stale: the ones of another library, and the ones of the name at another size (sift.shared_cache_kb changed) */
+/* Gives back the tables that no backend maps and that this request makes stale: the ones of another library, and the ones of the name at another size */
 static void
-dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 deferred[SIFT_SHM_NPOOL])
+dir_reap(Dir *d, const char *name, const char *build, Size size)
 {
 	for (int i = 0; i < DIR_ENTRIES; i++)
 	{
@@ -419,7 +376,6 @@ dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 deferred
 		}
 		if (!stale_build && (strcmp(e->name, name) != 0 || e->size == size))
 			continue;
-		sub_fixed_entry(e, build, deferred);
 		dsm_unpin_segment(e->handle);
 		e->handle = DSM_HANDLE_INVALID;
 	}
@@ -427,7 +383,7 @@ dir_reap(Dir *d, const char *name, const char *build, Size size, uint64 deferred
 
 /* A free entry, else an unmapped table is given back; NULL when all are mapped */
 static DirEnt *
-dir_claim(Dir *d, const char *build, uint64 deferred[SIFT_SHM_NPOOL])
+dir_claim(Dir *d)
 {
 	DirEnt	   *free = NULL;
 	DirEnt	   *idle = NULL;
@@ -444,7 +400,6 @@ dir_claim(Dir *d, const char *build, uint64 deferred[SIFT_SHM_NPOOL])
 	}
 	if (free == NULL && idle != NULL)
 	{
-		sub_fixed_entry(idle, build, deferred);
 		dsm_unpin_segment(idle->handle);
 		idle->handle = DSM_HANDLE_INVALID;
 		free = idle;
@@ -536,27 +491,19 @@ create_entry(DirEnt *e, const char *name, const char *build, Size size, SiftDsmI
 }
 
 static void *
-dsm_try_once(const char *name, Size size, Size region, SiftDsmInit init, bool first_size, uint32 retention, SiftShmPressure *pressure)
+dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size, uint32 retention)
 {
 	Dir		   *d = dir_get();
 	const char *build = sift_dsm_code_id();
-	SiftShmPoolId fixed_pool = sift_shm_fixed_pool(name);
-	Size		charge = sift_shm_arena_resident(region, size);
-	uint64		deferred[SIFT_SHM_NPOOL] = {0};
 	MemoryContext cx;
 	dsm_segment *volatile seg = NULL;
-	volatile bool charged = false;
 	DirEnt	   *e;
 	uint32		holdoff;
 	bool		exclusive;
 
-	if (pressure != NULL)
-		pressure->bytes = 0;
 	if (d == NULL)
 		return NULL;
 	SIFT_INVARIANT(strlen(name) < sizeof(e->name) && strlen(build) < sizeof(e->build), "sift: the name or the build of the shared table %s is too long", name);
-	if (fixed_pool < SIFT_SHM_NPOOL)
-		sift_shm_budget_prepare();
 	LWLockAcquire(AddinShmemInitLock, LW_SHARED);
 	e = dir_find(d, name, build, first_size ? 0 : size);
 	exclusive = e == NULL || dsm_find_mapping(e->handle) == NULL;
@@ -574,64 +521,41 @@ dsm_try_once(const char *name, Size size, Size region, SiftDsmInit init, bool fi
 		{
 			seg = map_entry(e);
 			if (exclusive)
-				dir_reap(d, name, build, e->size, deferred);
+				dir_reap(d, name, build, e->size);
 		}
 		else
 		{
-			dir_reap(d, name, build, size, deferred);
-			e = dir_claim(d, build, deferred);
+			dir_reap(d, name, build, size);
+			e = dir_claim(d);
 			if (e == NULL)
 			{
 				why = "the directory of the shared tables is full";
 				why_hint = "Every table is mapped by a backend; the tables are given back when their sessions end.";
 			}
-			else if (fixed_pool == SIFT_SHM_NPOOL || (charged = sift_shm_reserve_locked(fixed_pool, charge, pressure)))
-				seg = create_entry(e, name, build, size, init, retention);
 			else
-			{
-				why = "the shared memory pool has insufficient budget for the table";
-				why_hint = "Increase sift.shared_cache_kb to give the pool more room.";
-			}
+				seg = create_entry(e, name, build, size, init, retention);
 		}
 	}
 	PG_FINALLY();
 	{
-		if (charged && seg == NULL)
-			sift_shm_release_locked(fixed_pool, charge);
 		MemoryContextSwitchTo(cx);
 		InterruptHoldoffCount = holdoff;
 		LWLockRelease(AddinShmemInitLock);
 	}
 	PG_END_TRY();
-	apply_fixed_deferred(name, deferred);
 	return seg != NULL ? dsm_segment_address(seg) : NULL;
-}
-
-static void *
-dsm_try(const char *name, Size size, Size region, SiftDsmInit init, bool first_size, uint32 retention)
-{
-	SiftShmPressure pressure;
-
-	do
-	{
-		void	   *ptr = dsm_try_once(name, size, region, init, first_size, retention, &pressure);
-
-		if (pressure.bytes == 0)
-			return ptr;
-	} while (sift_shm_evict(pressure.pool, pressure.bytes) > 0);
-	return dsm_try_once(name, size, region, init, first_size, retention, NULL);
 }
 
 void *
 sift_dsm_try(const char *name, Size size, SiftDsmInit init)
 {
-	return dsm_try(name, size, size, init, false, 0);
+	return dsm_try(name, size, init, false, 0);
 }
 
 void *
 sift_dsm_try_warm(const char *name, Size size, SiftDsmInit init, bool area)
 {
-	return dsm_try(name, size, size, init, false, area ? DIR_WARM_DSA : DIR_WARM_LEDGER);
+	return dsm_try(name, size, init, false, area ? DIR_WARM_DSA : DIR_WARM_LEDGER);
 }
 
 void *
@@ -650,27 +574,22 @@ sift_dsm_unmap(const char *name, Size size)
 {
 	Dir		   *d = dir_get();
 	const char *build = sift_dsm_code_id();
-	uint64		deferred[SIFT_SHM_NPOOL] = {0};
 	DirEnt	   *e;
 	dsm_segment *seg;
 
 	if (d == NULL)
 		return;
-	if (sift_shm_fixed_pool(name) < SIFT_SHM_NPOOL)
-		sift_shm_budget_prepare();
 	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
 	if ((e = dir_find(d, name, build, size)) != NULL && (seg = dsm_find_mapping(e->handle)) != NULL)
 	{
 		dsm_detach(seg);
 		if (pg_atomic_read_u32(&e->users) == 0)
 		{
-			sub_fixed_entry(e, build, deferred);
 			dsm_unpin_segment(e->handle);
 			e->handle = DSM_HANDLE_INVALID;
 		}
 	}
 	LWLockRelease(AddinShmemInitLock);
-	apply_fixed_deferred(name, deferred);
 }
 
 /* A table of this library that exists, mapped in this backend and held like the ones it asks for; NULL where there is none (nothing is made) */
@@ -907,7 +826,6 @@ typedef struct DsmAttachCtx
 {
 	const char *name;
 	Size		size;
-	Size		region;
 	SiftDsmInit init;
 	const char *what;
 	bool		test_fail;
@@ -922,20 +840,20 @@ dsm_attach_cb(void *arg)
 
 	if (ctx->test_fail)
 		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: test: the table of %s fails", ctx->what)));
-	if ((ctx->s = dsm_try(ctx->name, ctx->size, ctx->region, ctx->init, ctx->first_size, 0)) == NULL)
+	if ((ctx->s = dsm_try(ctx->name, ctx->size, ctx->init, ctx->first_size, 0)) == NULL)
 		ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: %s", why), why_hint ? errhint("%s", why_hint) : 0));
 }
 
 static void *
-dsm_attach_table(const char *name, Size size, Size region, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail, bool first_size)
+dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail, bool first_size)
 {
-	DsmAttachCtx ctx = {.name = name,.size = size,.region = region,.init = init,.what = what,.test_fail = test_fail,.first_size = first_size};
+	DsmAttachCtx ctx = {.name = name,.size = size,.init = init,.what = what,.test_fail = test_fail,.first_size = first_size};
 	ErrorData  *e;
 
 	/* a subtransaction cannot start where there is no transaction or a parallel operation: sift_dsm_try catches the shortage itself, and the backend goes without the table for good, as after a failure below */
 	if (!IsTransactionState() || IsInParallelMode())
 	{
-		if ((ctx.s = dsm_try(name, size, region, init, first_size, 0)) == NULL)
+		if ((ctx.s = dsm_try(name, size, init, first_size, 0)) == NULL)
 			shortage(failed, name, what, guc, why, why_hint);
 		return ctx.s;
 	}
@@ -960,17 +878,5 @@ dsm_attach_table(const char *name, Size size, Size region, SiftDsmInit init, boo
 void *
 sift_dsm_attach(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail)
 {
-	return dsm_attach_table(name, size, size, init, failed, what, guc, test_fail, false);
-}
-
-void *
-sift_dsm_attach_arena(const char *name, Size size, Size region, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail)
-{
-	return dsm_attach_table(name, size, region, init, failed, what, guc, test_fail, false);
-}
-
-void *
-sift_dsm_attach_first(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail)
-{
-	return dsm_attach_table(name, size, size, init, failed, what, guc, test_fail, true);
+	return dsm_attach_table(name, size, init, failed, what, guc, test_fail, false);
 }

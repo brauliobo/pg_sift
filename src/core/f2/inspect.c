@@ -531,26 +531,13 @@ tally_scopes(const SiftApiRel *r, const SiftColMetaPageData *meta, F2Tally *t)
 	}
 }
 
-/* What the registry of the manifests in shared memory holds of the relation: whether it has the manifest, and the share of the pins of its snapshot that found one (NULL before the first) */
 static void
 fill_shm(StatusRow *row, Relation rel, uint64 version)
 {
-	SiftShmIndexMeta peeked;
-	bool cached = sift_shm_manifest_peek(&rel->rd_locator, &peeked);
-	const SiftShmManifestSnap *snap = cached ? sift_shm_snap_pin(&rel->rd_locator) : sift_shm_snap_pin_version(&rel->rd_locator, version);
-	uint64		hits,
-				misses;
-	int64		bytes = 0;
-
-	put_bool(row, ST_SHM_MANIFEST_CACHED, cached || snap != NULL);
-	if (snap != NULL)
-	{
-		bytes = (int64) pg_atomic_read_u64(&((SiftShmManifestSnap *) snap)->snap_bytes);
-		sift_shm_snap_unpin(snap);
-		if (sift_shm_manifest_pin_stat(&rel->rd_locator, &hits, &misses))
-			put_percent(row, ST_SHM_HIT_PCT, (int64) hits, (int64) (hits + misses));
-	}
-	put_i64(row, ST_SHM_MANIFEST_BYTES, bytes);
+	(void) rel;
+	(void) version;
+	put_bool(row, ST_SHM_MANIFEST_CACHED, false);
+	put_i64(row, ST_SHM_MANIFEST_BYTES, 0);
 }
 
 static void

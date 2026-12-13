@@ -17,7 +17,7 @@ SELECT count(*) >= 0 AS reset FROM sift._test_mem_highwater(true);
 (1 row)
 
 SET client_min_messages = warning;
-SELECT set_config('sift.max_server_memory_usage', ((sift._test_shm_total() + 1023) / 1024 + 32)::text, false) IS NOT NULL AS server_memory_full;
+SELECT set_config('sift.max_server_memory_usage', '32', false) IS NOT NULL AS server_memory_full;
  server_memory_full 
 --------------------
  t

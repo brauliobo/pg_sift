@@ -397,12 +397,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		meta->total_rows = ledger->header.total_linked_rows;
 		meta->total_bytes = ledger->header.total_derived_bytes;
 		sift_meta_seal(page, meta->common.struct_size);
-		{
-			SiftShmIndexMeta shm_meta = sift_col_meta_shm(index, meta);
-
-			sift_xlog_done(&x);
-			(void) sift_shm_manifest_publish(&shm_meta, NULL);
-		}
+		sift_xlog_done(&x);
 		sift_manifest_publish_unlock(publish);
 		publish.lock = NULL;
 		sift_uncommitted_guard_disarm(guard);

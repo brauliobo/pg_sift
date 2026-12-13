@@ -184,7 +184,6 @@ sift_tbl_f2_relation_needs_toast_table(Relation rel pg_attribute_unused())
 void
 sift_tbl_f2_relation_estimate_size(Relation rel, int32 *attr_widths, BlockNumber *pages, double *tuples, double *allvisfrac)
 {
-	SiftShmIndexMeta peek;
 	BlockNumber unused,
 				also_unused;
 	uint64		total = 0,
@@ -195,18 +194,10 @@ sift_tbl_f2_relation_estimate_size(Relation rel, int32 *attr_widths, BlockNumber
 	sift_tbl_vm_fractions(rel, 0, &unused, &also_unused, allvisfrac);
 	if (RelationGetNumberOfBlocks(rel) > 0)
 	{
-		if (sift_shm_manifest_peek(&rel->rd_locator, &peek))
-		{
-			total = peek.total_rows;
-			dead = peek.total_dead;
-		}
-		else
-		{
-			SiftColMetaPageData meta = sift_col_meta_read(rel);
+		SiftColMetaPageData meta = sift_col_meta_read(rel);
 
-			total = meta.total_rows;
-			dead = meta.total_dead;
-		}
+		total = meta.total_rows;
+		dead = meta.total_dead;
 		rows = total - dead;
 		/* a table whose parts count no row has its rows in the slabs of its partitions, which the rows ANALYZE counted stand for; one whose part rows are all dead is empty */
 		if (total == 0 && rel->rd_rel->reltuples > 0)

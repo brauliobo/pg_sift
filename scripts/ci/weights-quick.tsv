@@ -187,7 +187,6 @@ tap-table/writepath	8	8	8	8
 installcheck-bm25/facets	5	6	5	7
 installcheck-table/preagg/calendar	6	7	6	5
 regress-batch	7	7	7	7
-tap-shell-agg/leaf_stats_shared	7	7	7	7
 tap-shell-bm25/oom_interrupts	7	7	7	7
 tap-shell-bm25/vacuum/agg_stress	7	7	7	7
 tap-shell-col/build/open_standby	7	7	7	7
@@ -248,7 +247,6 @@ tap-shell-bm25/vacuum/count_snapshot	4	4	4	4
 tap-shell-bm25/write_contention	4	4	4	4
 tap-shell-col/build/concurrent	4	4	4	4
 tap-shell-col/clear_crash	4	4	4	4
-tap-shell-col/dict/shared_shm	4	4	4	4
 tap-shell-col/f2/crash_orphans	4	4	4	4
 tap-shell-col/f2/fsm_orphan_sweep	4	4	4	4
 tap-shell-col/fold_marks_standby	4	4	4	4
@@ -285,8 +283,6 @@ tap-shell-col/auto_merge/slices	3	3	3	3
 tap-shell-col/btree_build_memory	3	3	3	3
 tap-shell-col/connect_dump	3	3	3	3
 tap-shell-col/cut_skip_log	3	3	3	3
-tap-shell-col/dict/shared_pins	3	3	3	3
-tap-shell-col/dict/shared_size	3	3	3	3
 tap-shell-col/dv/standby	3	3	3	3
 tap-shell-col/f2/cic_lifecycle	3	3	3	3
 tap-shell-col/f2/standby	3	3	3	3
@@ -363,7 +359,6 @@ tap-shell-col/removed_options_upgrade	2	2	2	2
 tap-shell-col/scope/cic_gap_deletes	2	2	2	2
 tap-shell-col/scope/limit	2	2	2	2
 tap-shell-col/scope/logical	2	2	2	2
-tap-shell-col/shm_caches_stats	2	2	2	2
 tap-shell-col/standby_building_index	2	2	2	2
 tap-shell-col/track/drop_upgrade	2	2	2	2
 tap-shell-col/track/speculative_race	2	2	2	2
@@ -374,7 +369,6 @@ tap-shell-compat/31_column	2	2	2	2
 tap-shell-core/ext_lifecycle	2	2	2	2
 tap-shell-core/install_notice	2	2	2	2
 tap-shell-core/shm_vm_uniq_lease	2	2	2	2
-tap-shell-core/standby_manifest_cache	2	2	2	2
 tap-shell-core/wal_conflict_cover	2	2	2	2
 tap-shell-maint/bgw_multidb_fairness	2	2	2	2
 tap-shell-maint/drain_db_rename	2	2	2	2
@@ -474,9 +468,6 @@ tap-shell-core/privilege_escalation	1	1	1	1
 tap-shell-core/relcache_slots	1	1	1	1
 tap-shell-core/roles_cluster	1	1	1	1
 tap-shell-core/sb_mask_small	1	1	1	1
-tap-shell-core/shm_drop_database	1	1	1	1
-tap-shell-core/shm_manifest_faults	1	1	1	1
-tap-shell-core/shm_vm_uniq_manifest	1	1	1	1
 tap-shell-core/shm_vm_uniq_rowlock	1	1	1	1
 tap-shell-core/transaction_cache	1	1	1	1
 tap-shell-maint/drain_fatal_hold	1	1	1	1

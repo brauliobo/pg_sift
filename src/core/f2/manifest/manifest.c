@@ -534,10 +534,7 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	pg_atomic_uint64 **bump_ptrs = NULL;
 	SiftXlog   *x = palloc0(sizeof(SiftXlog));
 	SiftColMetaPageData committed = {0};
-	SiftShmIndexMeta shm_meta;
-	uint64		previous_l0 = 0;
-	bool volatile matched = true,
-				held = false;
+	bool volatile matched = true;
 	uint32		holdoff;
 
 	uint64		locked_start = 0;
@@ -620,12 +617,6 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	{
 		SiftColMetaPageData *m;
 
-		/* held before Block 0, whose holder takes no lock of the registry: a commit that finds the version moved lets its own hold go, never the hold of the commit that moved it */
-		if (!sift_manifest_unshared(rel))
-		{
-			sift_shm_manifest_attach();
-			held = sift_shm_manifest_hold(&rel->rd_locator, new_version, &previous_l0);
-		}
 		buf0 = sift_mf_lock_release_room(rel, release->payload.used, release->structural.used);
 		SIFT_NOTE_BLOCK0_X(SIFT_B0_PUBLISH);
 		m = SIFT_COL_META(BufferGetPage(buf0));
@@ -695,34 +686,17 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	PG_CATCH();
 	{
 		sift_xlog_catch_release(x, holdoff, buf0);
-		if (held)
-			sift_shm_manifest_unhold(&rel->rd_locator, new_version);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
 	pfree(x);
 	if (!matched)
-	{
-		if (held)
-			sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
 		return false;
-	}
 	sift_mf_commit_staged(created);
-	if (t->meta.manifest_version == 1)
-		previous_l0 = 1;
-	shm_meta = sift_col_meta_shm(rel, &committed);
-	if (previous_l0 != 0)
-		shm_meta.l0_count_plus_one = previous_l0 + ch->d_l0;
-	PG_TRY();
-	{
-		(void) sift_shm_manifest_publish(&shm_meta, NULL);
-	}
-	PG_FINALLY();
-	{
-		if (held)
-			sift_shm_manifest_hold_end(&rel->rd_locator, new_version);
-	}
-	PG_END_TRY();
+	(void) committed;
+#ifdef SIFT_TESTING
+	sift_shm_manifest_test_postwal_fault();
+#endif
 	*version = new_version;
 	return true;
 }

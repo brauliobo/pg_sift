@@ -317,24 +317,7 @@ CREATE FUNCTION sift._test_arena_gc() RETURNS void
 CREATE FUNCTION sift._test_wbuf_format(index regclass) RETURNS int4
 	AS 'MODULE_PATHNAME', 'sift_test_wbuf_format' LANGUAGE C STRICT;
 
--- the ledger of the shared memory pools (src/core/shm/budget.c): what a caller reserves and gives back, and what the ledger holds for a pool (0 to 4) or for all
-CREATE FUNCTION sift._test_shm_reserve(pool int4, bytes int8) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_shm_reserve' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_release(pool int4, bytes int8) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_shm_release' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_pool_used(pool int4) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_shm_pool_used' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_total() RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_shm_total' LANGUAGE C STRICT;
-
--- the registry of the manifests of the indexes in shared memory (src/core/shm/manifest.c) and the partition locks (src/core/part_lock.c); an index is named by its relation number
-CREATE FUNCTION sift._test_shm_manifest_publish(rel oid, version int8, nparts int4, snapshot bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_publish' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_peek(rel oid) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_peek' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_invalidate(rel oid, quarantine bool) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_invalidate' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_served(index regclass) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_served' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_read(rel oid, part int4, list_bytes int8) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_read' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_read_stale(found oid, expected oid) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_read_stale' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_announce_epoch() RETURNS void AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_announce_epoch' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_overlap(rel oid, version int8, nparts int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_overlap' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_stat(what text) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_stat' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_hammer(rel oid, iters int8, writer bool) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_hammer' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shm_manifest_churn(rel oid, iters int8, writer bool) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_shm_manifest_churn' LANGUAGE C STRICT;
+-- the partition locks (src/core/part_lock.c); an index is named by its relation number
 CREATE FUNCTION sift._test_part_lock_stripe(rel oid, part int4) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_part_lock_stripe' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_part_lock_try(rel oid, part int4, exclusive bool) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_part_lock_try' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_part_unlock(rel oid, part int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_part_unlock' LANGUAGE C STRICT;
@@ -521,9 +504,6 @@ CREATE FUNCTION sift._test_col_gorder(index regclass, leaf int4, OUT seg int8, O
 CREATE FUNCTION sift._test_relcache_burn(slots int4) RETURNS void
 	AS 'MODULE_PATHNAME', 'sift_test_relcache_burn' LANGUAGE C STRICT;
 
-CREATE FUNCTION sift._test_col_dict_shared_stale() RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_col_dict_shared_stale' LANGUAGE C;
-
 -- sift.=== is int4 = float4 (a pair the family of the default class has no operator for) with a restriction estimator that counts its calls: planning a clause
 -- on it shows how often the estimate is made
 CREATE FUNCTION sift._test_eq(int4, float4) RETURNS bool AS 'SELECT $1 = $2::int4' LANGUAGE SQL IMMUTABLE STRICT PARALLEL SAFE;
@@ -549,8 +529,6 @@ DO $$ BEGIN
 	END IF;
 END $$;
 
-CREATE FUNCTION sift._test_col_dict_shared_open() RETURNS bool
-	AS 'MODULE_PATHNAME', 'sift_test_col_dict_shared_open' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_posblk(seed int8, n int4) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_posblk' LANGUAGE C STRICT;
 
@@ -681,8 +659,6 @@ CREATE FUNCTION sift._test_dsm_layout(layout int4, name text, size int8) RETURNS
 	AS 'MODULE_PATHNAME', 'sift_test_dsm_layout' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_dsm_attach(name text, size int8) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_dsm_attach' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_dsm_caller(caller text, parallel bool) RETURNS bool
-	AS 'MODULE_PATHNAME', 'sift_test_dsm_caller' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_col_rollup_worker() RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_col_rollup_worker' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_dsm_magic(magic int8) RETURNS int8

@@ -167,7 +167,7 @@ FROM sift._test_f2_part_versions('facts_wide');
 SELECT * FROM wide_io_stats(true) \gset
 SELECT count(*), sum(m1::int8 + m18 + m37) FROM facts_wide WHERE entity_id BETWEEN 1 AND 30;
 SELECT count(*), sum(m1::int8 + m18 + m37) FROM facts_wide WHERE entity_id BETWEEN 1 AND 30;
-SELECT cache_hits > 0 AS shm_wide_cache_hit FROM wide_io_stats(false);
+SELECT cache_hits = 0 AS shm_wide_cache_disabled FROM wide_io_stats(false);
 
 SELECT * FROM assert_parity(
 	'wide_multipart_agg',

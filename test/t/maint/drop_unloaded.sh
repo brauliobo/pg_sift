@@ -4,7 +4,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 out=
-plan 4
+plan 3
 node_init du 105 "autovacuum = off
 sift.test_create_format1 = off
 sift.async_maintenance = off
@@ -23,13 +23,10 @@ setup() {
 		bail "setup of $db failed"
 }
 pending() { dbsql live "SELECT pending FROM sift._test_maint_stats()"; }
-manifest_slots() { dbsql live "SELECT sift._test_shm_manifest_stat('slots_valid')"; }
 gone_fatals() { grep -c "database $GONE does not exist" "$(dir du)/postgres.log"; }
 setup live
-base=$(manifest_slots)
 setup gone
 GONE=$(sql du "SELECT oid FROM pg_database WHERE datname = 'gone'")
-[[ $(manifest_slots) -gt $base ]] || bail "the manifest of the dropped database was not registered"
 wait_for "[[ \$(pending) == 0 ]]" 30 || bail "the maintenance of the setup did not end"
 
 sess_open du hold
@@ -48,6 +45,4 @@ out=$(dbsql live "SELECT sift._test_maint_enqueue('t'::regclass::oid, 3)")
 check "the request of the dropped database leaves the queue once a worker finds the database gone" wait_for "[[ \$(pending) == 0 ]]" 10
 out=$(gone_fatals)
 check "after one failed connection, not a connect backoff" test "$out" = 1
-out=
-check "the manifest slots of the dropped database are released" wait_for "[[ \$(manifest_slots) == $base ]]" 30
 finish
