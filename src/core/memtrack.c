@@ -256,24 +256,44 @@ sift_mem_sort_kb(int want_kb)
 void *
 sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes)
 {
-	/* The exact AllocSet uses fixed blocks up to 256 bytes per chunk. Larger
-	 * requests own a block, including its header, chunk header and alignment. */
-	const Size	growth = bytes > MaxAllocSize ? SIZE_MAX : Max(SIFT_MEM_EXACT_BLOCK, MAXALIGN(bytes) + 128);
-	const Size	held = MemoryContextMemAllocated(t->root_cx, true);
 	Size		credit = 0;
 	void	   *ptr;
 
-	Assert(cx == t->root_cx && t->owns_cx);
-	if (!sift_mem_fits(t->budget, held, growth))
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("%s cannot grow by %zu bytes with %zu of %zu bytes held", t->name, bytes, held, t->budget),
-						errhint("Raise %s.", t->cls != SIFT_BUDGET_MAINT_MEM ? "work_mem" : maint_is_autovacuum() ? "autovacuum_work_mem" : "maintenance_work_mem")));
-	if (sift_max_server_memory_usage > 0 && held + growth > t->admitted_bytes)
+	if (!t->owns_cx)
 	{
-		credit = held + growth - t->admitted_bytes;
-		if (!sift_shm_mem_admit(credit))
-			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
-							errmsg("%s exceeds sift.max_server_memory_usage (%d kB)", t->name, sift_max_server_memory_usage)));
+		if (bytes > MaxAllocSize || bytes > t->budget)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("%s needs an allocation of %zu bytes, more than its memory budget of %zu bytes", t->name, bytes, t->budget),
+							errhint("Raise %s.", t->cls != SIFT_BUDGET_MAINT_MEM ? "work_mem" : maint_is_autovacuum() ? "autovacuum_work_mem" : "maintenance_work_mem")));
+		if (sift_max_server_memory_usage > 0 && bytes >= SIFT_MEM_ADMIT_STEP)
+		{
+			if (!sift_shm_mem_admit(bytes))
+				ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+								errmsg("%s needs %zu bytes, exceeding sift.max_server_memory_usage (%d kB)",
+									   t->name, bytes, sift_max_server_memory_usage),
+								errhint("Raise sift.max_server_memory_usage or reduce concurrent query memory.")));
+			credit = bytes;
+		}
+	}
+	else
+	{
+		/* The exact AllocSet uses fixed blocks up to 256 bytes per chunk. Larger
+		 * requests own a block, including its header, chunk header and alignment. */
+		const Size	growth = bytes > MaxAllocSize ? SIZE_MAX : Max(SIFT_MEM_EXACT_BLOCK, MAXALIGN(bytes) + 128);
+		const Size	held = MemoryContextMemAllocated(t->root_cx, true);
+
+		Assert(cx == t->root_cx);
+		if (!sift_mem_fits(t->budget, held, growth))
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("%s cannot grow by %zu bytes with %zu of %zu bytes held", t->name, bytes, held, t->budget),
+							errhint("Raise %s.", t->cls != SIFT_BUDGET_MAINT_MEM ? "work_mem" : maint_is_autovacuum() ? "autovacuum_work_mem" : "maintenance_work_mem")));
+		if (sift_max_server_memory_usage > 0 && held + growth > t->admitted_bytes)
+		{
+			credit = held + growth - t->admitted_bytes;
+			if (!sift_shm_mem_admit(credit))
+				ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
+								errmsg("%s exceeds sift.max_server_memory_usage (%d kB)", t->name, sift_max_server_memory_usage)));
+		}
 	}
 	ptr = MemoryContextAllocExtended(cx, bytes, MCXT_ALLOC_NO_OOM);
 	if (ptr == NULL)
@@ -282,13 +302,15 @@ sift_mem_alloc(SiftMemTracker *t, MemoryContext cx, Size bytes)
 		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 	}
 	t->admitted_bytes += credit;
-	if (t->admitted_bytes > 0)
+	if (t->owns_cx && t->admitted_bytes > 0)
 	{
 		const Size	used = MemoryContextMemAllocated(t->root_cx, true);
 
-		Assert(used <= t->admitted_bytes);
-		sift_shm_mem_release(t->admitted_bytes - used);
-		t->admitted_bytes = used;
+		if (used <= t->admitted_bytes)
+		{
+			sift_shm_mem_release(t->admitted_bytes - used);
+			t->admitted_bytes = used;
+		}
 	}
 	return ptr;
 }
