@@ -65,3 +65,4 @@ core/sql_search_path_pg_temp
 table/f2/blob_stream_fragmented
 col/f2/cic_prebuilt_patch_reclaim
 agg/par/table_cddir_epoch
+col/f2/tail_reloc_meta_reserve
