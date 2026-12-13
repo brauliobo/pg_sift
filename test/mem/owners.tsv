@@ -4015,13 +4015,10 @@ col/f2/derived/inspect.c	loop	collect_base_parts sift_derived_inspect_parts sift
 col/f2/derived/inspect.c	loop*4	derived_dirty_summary
 col/f2/derived/inspect.c	loop*5	check_storage
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write
-col/f2/derived/ledger.c	allocate*2	sift_derived_ledger_read
 col/f2/derived/ledger.c	allocate*2 loop	sift_derived_append
-col/f2/derived/ledger.c	allocate*2 loop*5	retire_records
 col/f2/derived/ledger.c	callback loop	read_page
-col/f2/derived/ledger.c	loop	fill_page ledger_has_lookup_refs sift_derived_granule_record sift_derived_ledger_write_cost sift_derived_record
+col/f2/derived/ledger.c	loop	fill_page ledger_has_lookup_refs sift_derived_granule_record sift_derived_ledger_write_cost
 col/f2/derived/ledger.c	read	sift_derived_ledger_first
-col/f2/derived/ledger_dir.c	allocate loop*2	sift_derived_dir_write
 col/f2/derived/ledger_dir.c	allocate*2 loop	sift_derived_dir_read
 col/f2/derived/ledger_dir.c	loop	fill_node shape_of sift_derived_output_end
 col/f2/derived/ledger_dir.c	loop read	read_node
@@ -4032,11 +4029,9 @@ col/f2/derived/par.c	loop*2	sift_derived_parallel_build
 col/f2/derived/par.c	loop*2 read*3	collect_records
 col/f2/derived/par.c	write	stage_range
 col/f2/derived/refresh.c	allocate	sift_derived_request_for_base_part
-col/f2/derived/refresh.c	allocate loop*3	compressed_parts
-col/f2/derived/refresh.c	allocate loop*4	build_parts
 col/f2/derived/refresh.c	allocate*2	sift_derived_refresh
 col/f2/derived/refresh.c	allocate*2 loop	move_idle_tail
-col/f2/derived/refresh.c	loop	sift_derived_flush_requests source_current
+col/f2/derived/refresh.c	loop	sift_derived_flush_requests
 col/f2/derived/refresh.c	loop read	live_tail_part
 col/f2/derived/refresh.c	loop*2	l1_parts_current
 col/f2/derived/schedule.c	allocate	run_schedule sift_derived_schedule
@@ -4426,8 +4421,6 @@ col/f2/preagg/merge_index.c	allocate callback loop	sift_preagg_index_merge
 col/f2/preagg/merge_index.c	allocate loop*2	union_dictionary
 col/f2/preagg/merge_index.c	allocate*2 loop	merge_records
 col/f2/preagg/merge_index.c	allocate*2 loop*6	sift_preagg_dv_subtract_section
-col/f2/preagg/merge_index.c	allocate*3 callback loop*5	sift_preagg_index_finish
-col/f2/preagg/merge_index.c	allocate*4 loop*2	merge_opened_parts
 col/f2/preagg/merge_index.c	callback	remap_code
 col/f2/preagg/path.c	allocate loop*4	sift_preagg_paths_validate
 col/f2/preagg/path.c	loop	find_group find_leaf lookup_paths

@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs dictionary merge arrays are bounded by the aggregate byte cap */
 #include "postgres.h"
+#include "core/bounds.h"
 #include "miscadmin.h"
 
 #include "agg/stats.h"
@@ -63,6 +64,7 @@ static bool
 merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPart **src_parts, const uint64 *src_nrows,
 				   int n, SiftDerivedRecord *out, SiftDerivedBuild *build, SiftSpool *runs)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, merge_opened_parts_visits, count));
 	int         ncols = spec->plan.ncols;
 	PreaggMergeInput *inputs = palloc_array(PreaggMergeInput, n);
 	SiftPreaggMergePart *parts = palloc_array(SiftPreaggMergePart, n);
@@ -336,6 +338,7 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 static const SiftPart *
 read_run(Relation index, SiftSpool *runs, int ncols, uint64 *rows)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, read_run_visits, count));
 	uint64 header[3];
 	SiftSecInput sec[2] = {{.tag = SEC_PREAGG}, {.tag = SEC_DICTS}};
 	SiftPartDesc desc;
@@ -360,6 +363,7 @@ static bool
 global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build,
 			 const SiftDerivedRecord *prior, const SiftPart *adjusted, int count, uint64 largest, SiftDerivedRecord *record)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, global_merge_visits, count));
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext batch = sift_mem_allocset_create(outer, "sift global merge inputs");
 	enum { RunCapacity = 16 };
@@ -436,6 +440,7 @@ global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *
 void
 sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLedger *previous, SiftDerivedBuild *build)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, preagg_index_finish_visits, count));
 	const SiftPreaggIndexSpec *spec = opaque;
 	SiftDerivedLedger *current = &build->ledger;
 	SiftDerivedRecord record = {.link = {.src_gen = SIFT_DERIVED_GLOBAL_GEN}};

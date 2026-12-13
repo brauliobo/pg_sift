@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b4a076b6ed68e49f412a8d79c99a01d719e46e005dd116dea4001d0b094c54a5`.
+Schema 1, `a06a53c2c7790baf03b3422a65fbe7a47b6fd7285c2df9aea1e911da6be6b4fa`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -450,6 +450,21 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.schedule` | `derived_schedule.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@sift_derived_schedule` | `col_derived/schedule` |
 | `col.derived.schedule` | `preagg_span_worker.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@sift_preagg_span_worker` | `col_derived/schedule` |
 | `col.derived.schedule` | `visit_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@visit_parts` | `col_derived/schedule` |
+| `col.derived.stream` | `derived_source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_source_current` | `col_derived/stream` |
+| `col.derived.stream` | `derived_sources.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_sources` | `col_derived/stream` |
+| `col.derived.stream` | `record_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@record_at` | `col_derived/stream` |
+| `col.derived.stream` | `retire_records.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@retire_records` | `col_derived/stream` |
+| `col.derived.stream` | `retirement_diff.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@retirement_diff` | `col_derived/stream` |
+| `col.derived.stream` | `derived_lower.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_lower` | `col_derived/stream` |
+| `col.derived.stream` | `derived_same_records.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_same_records` | `col_derived/stream` |
+| `col.derived.stream` | `derived_dir_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_dir_write` | `col_derived/stream` |
+| `col.derived.stream` | `build_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@build_parts` | `col_derived/stream` |
+| `col.derived.stream` | `source_record.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@source_record` | `col_derived/stream` |
+| `col.derived.stream` | `global_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@global_merge` | `col_derived/stream` |
+| `col.derived.stream` | `merge_opened_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@merge_opened_parts` | `col_derived/stream` |
+| `col.derived.stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@read_run` | `col_derived/stream` |
+| `col.derived.stream` | `preagg_index_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_finish` | `col_derived/stream` |
+| `col.derived.stream` | `read_ledger.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@read_ledger` | `col_derived/stream` |
 | `col.journal.connect` | `needs_journal.visits` | `count` | `observed` | `—` | `report` | `col/f2/connect.c@needs_journal` | `col_journal/connect` |
 | `col.stage.flush` | `delete_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@delete_run` | `col_stage/flush` |
 | `col.stage.flush` | `drop_done_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@drop_done_deletes` | `col_stage/flush` |

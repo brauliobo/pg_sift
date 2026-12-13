@@ -89,6 +89,7 @@ sift_test_derived_requests(PG_FUNCTION_ARGS)
 static const SiftDerivedRecord *
 source_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *item)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, source_record_visits, count));
 	if (ledger == NULL)
 		return NULL;
 	while (*pos < ledger->n)
@@ -105,6 +106,7 @@ static SiftMaintStep
 build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap, bool building)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, build_parts_visits, count));
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	void       *spec = ops->prepare(heap, index, base, false);
 	SiftBlockSort *sorted;

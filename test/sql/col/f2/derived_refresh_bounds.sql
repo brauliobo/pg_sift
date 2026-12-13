@@ -59,6 +59,24 @@ SELECT 'retire', streamed >= 48, peak = 1 FROM pg_temp.bounds();
 SELECT 'refresh', pg_temp.derived_clean('summary', 'detail'),
        pg_temp.derived_same('SELECT kind, sum(amount) FROM facts GROUP BY kind'),
        pg_temp.derived_same('SELECT kind, id FROM facts WHERE kind = 2');
+SELECT 'owners', bool_and(backend_visits > 0) AND count(*) = 15
+FROM sift._test_phases()
+WHERE phase_id = 'col.derived.stream' AND unit = 'count' AND resource_id IN (
+    'build_parts.visits',
+    'derived_dir_write.visits',
+    'derived_lower.visits',
+    'derived_same_records.visits',
+    'derived_source_current.visits',
+    'derived_sources.visits',
+    'global_merge.visits',
+    'merge_opened_parts.visits',
+    'preagg_index_finish.visits',
+    'read_ledger.visits',
+    'read_run.visits',
+    'record_at.visits',
+    'retire_records.visits',
+    'retirement_diff.visits',
+    'source_record.visits');
 SET maintenance_work_mem = '64MB';
 CREATE TABLE readings (id bigint, sensor int, label text COLLATE "C", reading int);
 CREATE INDEX readings_base ON readings USING sift_col (id, sensor, label, reading)

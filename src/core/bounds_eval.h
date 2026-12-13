@@ -442,6 +442,36 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_derived_schedule_visit_parts_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_derived_source_current_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_derived_sources_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_record_at_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_retire_records_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_retirement_diff_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_derived_lower_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_derived_same_records_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_derived_dir_write_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_build_parts_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_source_record_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_global_merge_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_merge_opened_parts_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_read_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_preagg_index_finish_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_stream_read_ledger_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_journal_connect_needs_journal_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_stage_flush_delete_run_visits:

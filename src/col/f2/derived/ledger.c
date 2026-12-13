@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "agg/order/bsort.h"
@@ -159,6 +160,7 @@ sift_derived_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDer
 static void
 read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only, bool stream)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, read_ledger_visits, count));
 	uint32      n = meta->nderived_links;
 	BlockNumber blk = meta->derived_link_blk;
 	uint64      gen = meta->derived_link_gen;
@@ -226,6 +228,7 @@ sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)
 int
 sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_lower_visits, count));
 	int lo = 0;
 	int hi = ledger->n;
 	SiftDerivedRecord item;
@@ -245,6 +248,7 @@ sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)
 static const SiftDerivedRecord *
 record_at(const SiftDerivedLedger *ledger, int i, uint64 gen)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, record_at_visits, count));
 	SiftDerivedRecord item;
 
 	if (i == ledger->n || sift_derived_get(ledger, i, &item)->link.src_gen != gen)
@@ -335,6 +339,7 @@ compare_block(const void *a, const void *b)
 static SiftBlockSort *
 retirement_diff(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, retirement_diff_visits, count));
 	if (previous == NULL || !previous->n)
 		return NULL;
 	SiftBlockSort *sort = sift_bsort_begin_raw(CurrentMemoryContext,
@@ -375,6 +380,7 @@ static void
 retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *previous, FullTransactionId horizon,
 			   BlockNumber *blocks, int nblocks)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, retire_records_visits, count));
 	MemoryContext part = sift_mem_allocset_create(CurrentMemoryContext, "sift derived retirement");
 	const uint8 *data;
 	uint32 len;
@@ -569,6 +575,7 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 bool
 sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_same_records_visits, count));
 	SiftDerivedRecord x, y;
 
 	if (a->n != b->n)

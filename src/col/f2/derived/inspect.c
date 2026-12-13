@@ -630,6 +630,7 @@ bool
 sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_source_current_visits, count));
 	uint32 covered;
 
 	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, old)))
@@ -654,6 +655,7 @@ sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const Sif
 SiftBlockSort *
 sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_sources_visits, count));
 	SiftBlockSort *parts = sift_bsort_begin_raw(CurrentMemoryContext, budget / 4, -1, false, false,
 											   sift_bsort_bytes_cmp, NULL);
 	SiftTblVis vis;

@@ -281,6 +281,7 @@ BlockNumber
 sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, uint64 gen,
 					   SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks)
 {
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_dir_write_visits, count));
 	const DirShape shape = shape_of(ledger->n);
 	const DirShape old = previous != NULL && previous->directory ?
 		shape_of(previous->n) : (DirShape) {0};
