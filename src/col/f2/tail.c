@@ -689,7 +689,7 @@ rehome_window(Relation rel, Rehome *h)
 	Tail		t;
 	uint64		holders = 0;
 
-	if (sift_maint_standby_streams() || sift_horizon_vacuum_reading(rel))
+	if (sift_maint_standby_blocks_tail() || sift_horizon_vacuum_reading(rel))
 	{
 		s->reason = "reader";
 		h->deferred = h->hw != 0;
@@ -792,7 +792,7 @@ rehome_run(Relation rel)
 	BufferUsage io = pgBufferUsage;
 	uint64		wal = pgWalUsage.wal_bytes;
 
-	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
+	if (sift_maint_standby_blocks_tail() || sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 	{
 		s->reason = "reader";
 		return true;

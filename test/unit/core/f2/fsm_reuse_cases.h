@@ -449,3 +449,31 @@ test_orphan_hints_isolated(void)
 	hints_tried = false;
 	mock_orphan_hints_enabled = false;
 }
+
+static void
+test_exclusive_reclaim_honors_standby_horizon(void)
+{
+	mock_standby_streams = true;
+	sift_standby_conflicts = false;
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 190);
+	mock_standby_horizon = FullTransactionIdFromEpochAndXid(0, 150);
+
+	setup_mock_fsm(200, 8, FullTransactionIdFromEpochAndXid(0, 150));
+	SIFT_CHECK(sift_fsm_reclaim_exclusive(&mock_rel, true) == 0);
+	SIFT_CHECK(FSMM(mock_pages[SIFT_FSM_BLKNO].data)->quarantine_blocks == 8);
+
+	mock_standby_horizon = FullTransactionIdFromEpochAndXid(0, 151);
+	SIFT_CHECK(sift_fsm_reclaim_exclusive(&mock_rel, true) == 8);
+	SIFT_CHECK(FSMM(mock_pages[SIFT_FSM_BLKNO].data)->quarantine_blocks == 0);
+
+	/* Idle primary with no standby pin frees at next_xid under conflicts off */
+	mock_standby_horizon = mock_next_xid;
+	setup_mock_fsm(200, 8, mock_next_xid);
+	SIFT_CHECK(sift_fsm_reclaim_exclusive(&mock_rel, true) == 8);
+	SIFT_CHECK(FSMM(mock_pages[SIFT_FSM_BLKNO].data)->quarantine_blocks == 0);
+
+	mock_standby_streams = false;
+	mock_standby_horizon = InvalidFullTransactionId;
+	sift_standby_conflicts = true;
+}

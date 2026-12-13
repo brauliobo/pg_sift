@@ -27,6 +27,7 @@
 #include "core/restrict.h"
 #include "core/shm/lease.h"
 #include "core/f2/gate.h"
+#include "core/wal_conflict.h"
 
 void
 sift_fsm_extvec_add(ExtVec *e, BlockNumber start, uint32 nblocks, FullTransactionId safexid)
@@ -832,11 +833,16 @@ static uint64
 reclaim_rel(Relation rel, bool exclusive, bool keep_empty)
 {
 	uint32		holdoff = InterruptHoldoffCount;
-	FsmCtx		c = sift_fsm_ctx_open(rel);
+	FullTransactionId standby = exclusive && sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+	FsmCtx		c;
 	ReclaimArg	a = {0};
 
+	if (FullTransactionIdIsValid(standby) && !sift_standby_conflicts && FullTransactionIdEquals(standby, ReadNextFullTransactionId()))
+		standby = InvalidFullTransactionId;
+	c = sift_fsm_ctx_open(rel);
 	c.exclusive = exclusive;
 	c.keep_empty = keep_empty;
+	c.standby_horizon = standby;
 	sift_fsm_ctx_try(&c, sift_fsm_reclaim_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
 	return a.freed;

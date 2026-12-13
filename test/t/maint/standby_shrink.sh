@@ -27,11 +27,18 @@ size() { sql primary "SELECT relation_blocks FROM sift.space('h_col')"; }
 streams() { [[ $(sql primary "SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming'") == 1 ]]; }
 wait_for streams 30 || bail "the standby does not stream"
 
+replay_wait() {
+	local lsn
+	lsn=$(sql primary "SELECT pg_current_wal_insert_lsn()") || bail "lsn"
+	wait_for "[[ \$(sql primary \"SELECT bool_and(replay_lsn >= '$lsn') FROM pg_stat_replication\") == t ]]" 30 || bail "$1"
+}
+
 sql primary "DELETE FROM h WHERE id > $((ROWS / 10))" >/dev/null
 peak=0
 for _ in $(seq 6); do
 	sql primary "VACUUM h" >/dev/null
 	((peak = $(size) > peak ? $(size) : peak))
+	[[ $(sql primary "SELECT last_shrink IS NOT NULL FROM sift.space('h_col')") == t ]] || replay_wait "standby replay feedback"
 done
 after=$(size)
 cut=$(sql primary "SELECT last_shrink IS NOT NULL FROM sift.space('h_col')")
@@ -52,8 +59,7 @@ conflicts "VACUUM g" >/dev/null || bail "vacuum that samples the horizon"
 t1=$SECONDS
 wait_for "((SECONDS - t1 >= 62))" 75
 conflicts "VACUUM g" >/dev/null || bail "vacuum at the lagged horizon"
-compacted=$(sql primary "SELECT pg_current_wal_insert_lsn()") || bail "compaction lsn"
-wait_for "[[ \$(sql primary \"SELECT bool_and(replay_lsn >= '$compacted') FROM pg_stat_replication\") == t ]]" 30 || bail "compaction replay feedback"
+replay_wait "compaction replay feedback"
 conflicts "VACUUM g" >/dev/null || bail "vacuum that reclaims structural pages"
 check "only the transaction quarantine holds blocks before the idle VACUUMs" test "$(sql primary \
 	"SELECT pending_blocks > 0 FROM sift.space('g_col')" "SELECT struct_pending_blocks = 0 FROM sift.status('g_col')")" == $'t\nt'

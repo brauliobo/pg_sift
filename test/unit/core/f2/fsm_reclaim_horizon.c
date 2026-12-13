@@ -22,6 +22,8 @@
 static FullTransactionId mock_next_xid;
 static FullTransactionId mock_oldest_xid;
 static FullTransactionId mock_bridge_fence;
+static FullTransactionId mock_standby_horizon;
+static bool mock_standby_streams = false;
 static bool mock_other_vac_read = false;
 static bool mock_self_vac_share = false;
 static bool mock_self_vac_excl = false;
@@ -200,9 +202,10 @@ UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 }
 
 void sift_f2s_bridge_attach(void) {}
+bool		sift_standby_conflicts = true;
 bool IsInParallelMode(void) { return false; }
-bool sift_maint_standby_streams(void) { return false; }
-FullTransactionId sift_standby_safe_horizon(Relation rel pg_attribute_unused(), bool write_log pg_attribute_unused()) { return InvalidFullTransactionId; }
+bool sift_maint_standby_streams(void) { return mock_standby_streams; }
+FullTransactionId sift_standby_safe_horizon(Relation rel pg_attribute_unused(), bool write_log pg_attribute_unused()) { return mock_standby_horizon; }
 bool
 sift_f2s_bridge_fence(Relation rel pg_attribute_unused(), BlockNumber start, uint32 nblocks, FullTransactionId safexid)
 {
@@ -453,8 +456,7 @@ setup_mock_fsm(BlockNumber hw, uint64 qblocks, FullTransactionId q_xid)
 	}
 	sift_fsm_root_seal(p1);
 }
-static void
-test_vacuum_read_fence(void)
+static void test_vacuum_read_fence(void)
 {
 	FullTransactionId fence = InvalidFullTransactionId;
 	FsmCtx c = {.rel = &mock_rel};
@@ -496,8 +498,7 @@ test_vacuum_read_fence(void)
 	sift_horizon_vacuum_read_end(&mock_rel);
 	SIFT_CHECK(!sift_horizon_vacuum_reading(&mock_rel));
 }
-static void
-test_bridge_fence(void)
+static void test_bridge_fence(void)
 {
 	FsmCtx c = {.rel = &mock_rel};
 	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
@@ -518,8 +519,7 @@ test_bridge_fence(void)
 
 	mock_bridge_fence = InvalidFullTransactionId;
 }
-static void
-test_quarantine_backpressure(void)
+static void test_quarantine_backpressure(void)
 {
 	mock_other_vac_read = false;
 	mock_self_vac_share = false;
@@ -553,8 +553,7 @@ test_quarantine_backpressure(void)
 	SIFT_CHECK(FSMM(mock_pages[1].data)->quarantine_blocks == 0);
 }
 
-static void
-test_rotate_past_unmatured_head(void)
+static void test_rotate_past_unmatured_head(void)
 {
 	Page p0 = mock_pages[0].data;
 	Page p1 = mock_pages[1].data;
@@ -996,5 +995,6 @@ main(void)
 	test_struct_replay_batches();
 	test_recycle_slab_reserve();
 	test_orphan_hints_isolated();
+	test_exclusive_reclaim_honors_standby_horizon();
 	return sift_check_summary();
 }
