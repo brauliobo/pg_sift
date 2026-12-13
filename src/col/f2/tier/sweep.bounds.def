@@ -1,0 +1,34 @@
+{
+  "operation": "col.tier",
+  "feature": "tiered storage",
+  "variant": "file",
+  "entry": "col/f2/tier/maint.c@sweep_store",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "sweep",
+  "phase": "sweep",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/tier/maint.c@sweep_store",
+    "col/f2/tier/tier.c@sift_tier_mark_exists"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/tier/maint.c@sweep_store",
+  "sites": {
+    "mark_exists.visits": "col/f2/tier/tier.c@sift_tier_mark_exists"
+  },
+  "resources": [
+    ["sweep_store.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mark_exists.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_tier/sweep",
+  "fixture": "test/sql/col/f2/tier_orphans.sql",
+  "path": "tiered table",
+  "oracle": "standby grace and refusal to clear a waiting policy",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

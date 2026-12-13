@@ -1,0 +1,43 @@
+{
+  "operation": "col.tier",
+  "feature": "tiered storage",
+  "variant": "file",
+  "entry": "col/f2/tier/tier.c@sift_tier_remote_read_ranges",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "read",
+  "phase": "read",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/tier/tier.c@sift_tier_remote_read_ranges",
+    "col/f2/tier/tier.c@verify_batch",
+    "col/f2/tier/cache_io.c@sift_tier_cache_read_batch",
+    "col/f2/tier/cache_io.c@next_chunk",
+    "col/f2/tier/cache_io.c@scatter_chunk"
+  ],
+  "windows": 1,
+  "inputs": {
+    "bytes": "bytes"
+  },
+  "measured": {},
+  "site": "col/f2/tier/tier.c@sift_tier_remote_read_ranges",
+  "sites": {
+    "verify_batch.visits": "col/f2/tier/tier.c@verify_batch",
+    "cache_read_batch.visits": "col/f2/tier/cache_io.c@sift_tier_cache_read_batch",
+    "next_chunk.visits": "col/f2/tier/cache_io.c@next_chunk",
+    "scatter_chunk.visits": "col/f2/tier/cache_io.c@scatter_chunk"
+  },
+  "resources": [
+    ["remote_read_ranges.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["verify_batch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["cache_read_batch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["next_chunk.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scatter_chunk.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_tier/read",
+  "fixture": "test/sql/col/f2/tier_orphans.sql",
+  "path": "tiered table",
+  "oracle": "one chunk read for overlapping ranges",
+  "axis": "bytes",
+  "pass": "one visit per owner invocation"
+}

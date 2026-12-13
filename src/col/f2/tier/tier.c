@@ -8,6 +8,7 @@
 
 #include "miscadmin.h"
 
+#include "core/bounds.h"
 #include "col/f2/tier/int.h"
 #include "col/f2/part/format.h"
 #include "core/limits.h"
@@ -353,6 +354,7 @@ verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *req
 	SiftTierStatus st;
 	uint64		base = stream_base(r);
 
+	sift_phase_visit(sift_resource_id(col_tier_read, verify_batch_visits, count));
 	for (int i = 0; i < n; i++)
 	{
 		const SiftRemoteRange *last = &r->ranges[spans[i].last];
@@ -408,6 +410,7 @@ sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const Si
 {
 	VerifySpan	covers[64], spans[SIFT_TIER_FETCH_BATCH];
 
+	sift_phase_visit(sift_resource_id(col_tier_read, remote_read_ranges_visits, count));
 	if (nreqs == 1)
 		return sift_tier_remote_read(via, r, reqs[0].off, reqs[0].len, dst + reqs[0].dst_off, err);
 	while (nreqs > 0)
@@ -542,6 +545,7 @@ sift_tier_mark_exists(SiftTierBackend *be, uint64 scope, const char *key, SiftTi
 	int64		seconds;
 	uint64		lsn;
 
+	sift_phase_visit(sift_resource_id(col_tier_sweep, mark_exists_visits, count));
 	probe->n = 0;
 	if (!key_part(scope, key, &part))
 		return SIFT_TIER_OK;

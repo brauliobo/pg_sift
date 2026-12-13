@@ -3,7 +3,7 @@
 #define SIFT_BOUNDS_GEN_H
 
 #define SIFT_BOUNDS_VERSION 1
-#define SIFT_BOUNDS_DIGEST "9f00a5ecdede9d3c1571a6ed278d6d40c80607ca17cae95d104a16b092da9d9f"
+#define SIFT_BOUNDS_DIGEST "b4a076b6ed68e49f412a8d79c99a01d719e46e005dd116dea4001d0b094c54a5"
 
 #define SIFT_OPERATIONS(X) \
 	X(agg_distinct_reduce, "agg.distinct.reduce", SIFT_BUDGET_WORK_MEM, 1, "agg.distinct", "reduce", "work_mem", "agg_distinct/reduce", "test/sql/agg/distinct/radix.sql", "agg/distinct/fused.c@sift_fused_each", "agg/distinct/fused.c@sift_fused_each", "groups", "reduce", "per backend", "reduce", "one visit per owner invocation", "agg/distinct/buckets.h@bucket_dedup,agg/distinct/buckets.h@bucket_hash,agg/distinct/buckets.h@bucket_ordered,agg/distinct/buckets.h@bucket_put,agg/distinct/buckets.h@buckets_free,agg/distinct/buckets.h@buckets_reduce,agg/distinct/buckets.h@to_buckets") \
@@ -60,6 +60,9 @@
 	X(scope_build_project, "scope.build.project", SIFT_BUDGET_MAINT_MEM, 1, "scope.build", "project", "maintenance_work_mem", "scope_build/project", "test/t/col/f2/build_granule_spans.sh", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "col/f2/scope/slot.c@sift_f2s_slot_granule_cols", "granules", "claimed granules", "per backend", "project", "one visit per owner invocation", "col/f2/scope/build_fused.c@fuse_close,col/f2/scope/dims.c@int_dim_card,col/f2/scope/ent.c@decode_sel,col/f2/scope/slot.c@batch_alloc,col/f2/scope/slot.c@read_headers,col/f2/scope/slot.c@sift_f2s_build_view,col/f2/scope/slot.c@sift_f2s_project,col/f2/scope/slot.c@sift_f2s_slot_gdesc") \
 	X(scope_build_scan, "scope.build.scan", SIFT_BUDGET_MAINT_MEM, 1, "scope.build", "scan", "maintenance_work_mem", "scope_build/scan", "test/sql/col/f2/scope_build_windows.sql", "col/f2/scope/build_scan.c@sift_f2s_scan", "col/f2/scope/build_scan.c@sift_f2s_scan", "granules", "scan", "per backend", "scan", "one visit per owner invocation", "col/f2/scope/build.c@build_serial,col/f2/scope/build.c@infer_shapes,col/f2/scope/build.c@sift_f2s_input_buildable,col/f2/scope/build_scan.c@capture_entry,col/f2/scope/build_scan.c@input_add,col/f2/scope/build_scan.c@input_at,col/f2/scope/build_scan.c@input_cleanup,col/f2/scope/build_scan.c@sift_f2s_snapshot,col/f2/scope/build_scan.c@write_parts") \
 	X(scope_spill_encode, "scope.spill.encode", SIFT_BUDGET_MAINT_MEM, 1, "scope.spill", "encode", "maintenance_work_mem", "scope_spill/encode", "test/sql/col/f2/scope_spill_directory.sql", "col/f2/scope/spill_impl.h@sift_scope_spill_flush", "col/f2/scope/lz4file.c@sift_lz4r_open", "rows", "encode", "per backend", "encode", "one visit per owner invocation", "col/f2/scope/lz4file.c@sift_lz4r_open,col/f2/scope/lz4file.c@sift_lz4w_finish,col/f2/scope/lz4file.c@write_column,col/f2/scope/spill_impl.h@sift_scope_spill_index,col/f2/scope/spill_impl.h@sift_scope_spill_read_block,col/f2/scope/spill_impl.h@sift_scope_spill_window,col/f2/scope/spill_impl.h@spill_read_encoded,col/f2/scope/spill_impl.h@spill_write") \
+	X(col_tier_cache, "col.tier.cache", SIFT_BUDGET_WORK_MEM, 1, "col.tier", "cache", "work_mem", "col_tier/cache", "test/sql/col/f2/tier_orphans.sql", "col/f2/tier/cache.c@recover_directory", "col/f2/tier/cache.c@recover_directory", "keys", "file", "per backend", "cache", "one visit per owner invocation", "col/f2/tier/cache.c@recover_directory,col/f2/tier/cache.c@sift_tier_cache_publish") \
+	X(col_tier_read, "col.tier.read", SIFT_BUDGET_WORK_MEM, 1, "col.tier", "read", "work_mem", "col_tier/read", "test/sql/col/f2/tier_orphans.sql", "col/f2/tier/tier.c@sift_tier_remote_read_ranges", "col/f2/tier/tier.c@sift_tier_remote_read_ranges", "bytes", "file", "per backend", "read", "one visit per owner invocation", "col/f2/tier/tier.c@sift_tier_remote_read_ranges,col/f2/tier/tier.c@verify_batch,col/f2/tier/cache_io.c@sift_tier_cache_read_batch,col/f2/tier/cache_io.c@next_chunk,col/f2/tier/cache_io.c@scatter_chunk") \
+	X(col_tier_sweep, "col.tier.sweep", SIFT_BUDGET_MAINT_MEM, 1, "col.tier", "sweep", "maintenance_work_mem", "col_tier/sweep", "test/sql/col/f2/tier_orphans.sql", "col/f2/tier/maint.c@sweep_store", "col/f2/tier/maint.c@sweep_store", "keys", "file", "per backend", "sweep", "one visit per owner invocation", "col/f2/tier/maint.c@sweep_store,col/f2/tier/tier.c@sift_tier_mark_exists") \
 	X(col_unique_fold, "col.unique.fold", SIFT_BUDGET_WORK_MEM, 1, "col.unique", "fold", "work_mem", "col_unique/fold", "test/sql/col/reader_budget.sql", "col/f2/uniq/slab.c@refresh_refs", "col/f2/uniq/slab.c@refresh_refs", "keys", "fold", "per backend", "fold", "one visit per owner invocation", "col/f2/uniq/slab.c@refresh_shard") \
 	X(col_dictionary_decode, "col.dictionary.decode", SIFT_BUDGET_WORK_MEM, 1, "col.dictionary", "decode", "work_mem", "col_dictionary/decode", "test/sql/col/reader_budget.sql", "col/granule/part/read.c@read_str_dict", "col/granule/part/read.c@read_str_dict", "keys", "decode", "per backend", "decode", "one visit per owner invocation", "col/granule/part/read.c@str_chunks") \
 	X(col_index_drop_cleanup, "col.index.drop.cleanup", SIFT_BUDGET_MAINT_MEM, 1, "col.index.drop", "cleanup", "maintenance_work_mem", "drop_col_index/cleanup", "test/sql/col/keystore_prepared_drop.sql", "core/ops.c@sift_object_access", "col/keystore/rel.c@clean_heaps", "drop_count,surviving_heaps,encoded_bytes,initial_runs", "ordinary.concurrent", "leader", "classify defer? collect cleanup release", "one cleanup per surviving heap, binary merge of sorted event pages", "col/f1/track/drop.c@gone_xact,col/keystore/rel.c@sift_keystore_finish_drops") \
@@ -418,6 +421,15 @@
 	X(scope_spill_encode_scope_spill_window_visits, scope_spill_encode, count, observed, sum, visit, "scope_spill_window.visits", NULL, "report", "col/f2/scope/spill_impl.h@sift_scope_spill_window", "") \
 	X(scope_spill_encode_spill_read_encoded_visits, scope_spill_encode, count, observed, sum, visit, "spill_read_encoded.visits", NULL, "report", "col/f2/scope/spill_impl.h@spill_read_encoded", "") \
 	X(scope_spill_encode_spill_write_visits, scope_spill_encode, count, observed, sum, visit, "spill_write.visits", NULL, "report", "col/f2/scope/spill_impl.h@spill_write", "") \
+	X(col_tier_cache_recover_directory_visits, col_tier_cache, count, observed, sum, visit, "recover_directory.visits", NULL, "report", "col/f2/tier/cache.c@recover_directory", "") \
+	X(col_tier_cache_cache_publish_visits, col_tier_cache, count, observed, sum, visit, "cache_publish.visits", NULL, "report", "col/f2/tier/cache.c@sift_tier_cache_publish", "") \
+	X(col_tier_read_remote_read_ranges_visits, col_tier_read, count, observed, sum, visit, "remote_read_ranges.visits", NULL, "report", "col/f2/tier/tier.c@sift_tier_remote_read_ranges", "") \
+	X(col_tier_read_verify_batch_visits, col_tier_read, count, observed, sum, visit, "verify_batch.visits", NULL, "report", "col/f2/tier/tier.c@verify_batch", "") \
+	X(col_tier_read_cache_read_batch_visits, col_tier_read, count, observed, sum, visit, "cache_read_batch.visits", NULL, "report", "col/f2/tier/cache_io.c@sift_tier_cache_read_batch", "") \
+	X(col_tier_read_next_chunk_visits, col_tier_read, count, observed, sum, visit, "next_chunk.visits", NULL, "report", "col/f2/tier/cache_io.c@next_chunk", "") \
+	X(col_tier_read_scatter_chunk_visits, col_tier_read, count, observed, sum, visit, "scatter_chunk.visits", NULL, "report", "col/f2/tier/cache_io.c@scatter_chunk", "") \
+	X(col_tier_sweep_sweep_store_visits, col_tier_sweep, count, observed, sum, visit, "sweep_store.visits", NULL, "report", "col/f2/tier/maint.c@sweep_store", "") \
+	X(col_tier_sweep_mark_exists_visits, col_tier_sweep, count, observed, sum, visit, "mark_exists.visits", NULL, "report", "col/f2/tier/tier.c@sift_tier_mark_exists", "") \
 	X(col_unique_fold_refresh_refs_visits, col_unique_fold, count, observed, sum, visit, "refresh_refs.visits", NULL, "report", "col/f2/uniq/slab.c@refresh_refs", "") \
 	X(col_dictionary_decode_read_str_dict_visits, col_dictionary_decode, count, observed, sum, visit, "read_str_dict.visits", NULL, "report", "col/granule/part/read.c@read_str_dict", "") \
 	X(col_dictionary_decode_str_chunks_visits, col_dictionary_decode, count, observed, sum, visit, "str_chunks.visits", NULL, "report", "col/granule/part/read.c@str_chunks", "") \
@@ -592,6 +604,7 @@ typedef enum SiftBoundRole
 	X(active) \
 	X(batch_grant) \
 	X(budget) \
+	X(bytes) \
 	X(chunks) \
 	X(claim_end) \
 	X(consumers) \

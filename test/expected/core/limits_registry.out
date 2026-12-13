@@ -598,6 +598,15 @@ col.tail.rehome|tail_relist.visits|count|observed|col_tail/rehome
 col.tid.locate|tid_index_build.visits|count|observed|col_tid/locate
 col.tid.locate|tid_index_matches.visits|count|observed|col_tid/locate
 col.tid.locate|visit_candidates.visits|count|observed|col_tid/locate
+col.tier.cache|cache_publish.visits|count|observed|col_tier/cache
+col.tier.cache|recover_directory.visits|count|observed|col_tier/cache
+col.tier.read|cache_read_batch.visits|count|observed|col_tier/read
+col.tier.read|next_chunk.visits|count|observed|col_tier/read
+col.tier.read|remote_read_ranges.visits|count|observed|col_tier/read
+col.tier.read|scatter_chunk.visits|count|observed|col_tier/read
+col.tier.read|verify_batch.visits|count|observed|col_tier/read
+col.tier.sweep|mark_exists.visits|count|observed|col_tier/sweep
+col.tier.sweep|sweep_store.visits|count|observed|col_tier/sweep
 col.unique.fold|refresh_refs.visits|count|observed|col_unique/fold
 col.unnest.schedule|par_morsel_stream.visits|count|observed|col_unnest/schedule
 col.unnest.schedule|par_plan_stream.visits|count|observed|col_unnest/schedule
@@ -834,7 +843,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(465 rows)
+(474 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1080,6 +1089,15 @@ col.tail.rehome|tail_relist.visits|count|
 col.tid.locate|tid_index_build.visits|count|
 col.tid.locate|tid_index_matches.visits|count|
 col.tid.locate|visit_candidates.visits|count|
+col.tier.cache|cache_publish.visits|count|
+col.tier.cache|recover_directory.visits|count|
+col.tier.read|cache_read_batch.visits|count|
+col.tier.read|next_chunk.visits|count|
+col.tier.read|remote_read_ranges.visits|count|
+col.tier.read|scatter_chunk.visits|count|
+col.tier.read|verify_batch.visits|count|
+col.tier.sweep|mark_exists.visits|count|
+col.tier.sweep|sweep_store.visits|count|
 col.unique.fold|refresh_refs.visits|count|
 col.unnest.schedule|par_morsel_stream.visits|count|
 col.unnest.schedule|par_plan_stream.visits|count|
@@ -1316,7 +1334,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(465 rows)
+(474 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

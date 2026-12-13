@@ -1,0 +1,34 @@
+{
+  "operation": "col.tier",
+  "feature": "tiered storage",
+  "variant": "file",
+  "entry": "col/f2/tier/cache.c@recover_directory",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "cache",
+  "phase": "cache",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/tier/cache.c@recover_directory",
+    "col/f2/tier/cache.c@sift_tier_cache_publish"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/tier/cache.c@recover_directory",
+  "sites": {
+    "cache_publish.visits": "col/f2/tier/cache.c@sift_tier_cache_publish"
+  },
+  "resources": [
+    ["recover_directory.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["cache_publish.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_tier/cache",
+  "fixture": "test/sql/col/f2/tier_orphans.sql",
+  "path": "tiered table",
+  "oracle": "shared file cache hits after restart",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

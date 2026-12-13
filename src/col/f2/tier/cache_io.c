@@ -7,6 +7,7 @@
 #include "miscadmin.h"
 #include "storage/fd.h"
 
+#include "core/bounds.h"
 #include "col/f2/tier/cache_int.h"
 #include "core/hash.h"
 #ifndef SIFT_S49_STANDALONE
@@ -355,6 +356,7 @@ next_chunk(const SiftTierReadReq *reqs, int n, uint32 chunk, uint64 at)
 {
 	uint64		next = UINT64_MAX;
 
+	sift_phase_visit(sift_resource_id(col_tier_read, next_chunk_visits, count));
 	for (int i = 0; i < n; i++)
 		if (reqs[i].len && (reqs[i].off + reqs[i].len - 1) / chunk >= at)
 			next = Min(next, Max(at, reqs[i].off / chunk));
@@ -364,6 +366,7 @@ next_chunk(const SiftTierReadReq *reqs, int n, uint32 chunk, uint64 at)
 static void
 scatter_chunk(const SiftTierCache *c, const SiftTierReadReq *reqs, int n, uint32 idx, const char *piece)
 {
+	sift_phase_visit(sift_resource_id(col_tier_read, scatter_chunk_visits, count));
 	for (int i = 0; i < n; i++)
 		copy_slice(c, reqs[i].off, reqs[i].len, idx, reqs[i].dst, piece);
 }
@@ -377,6 +380,7 @@ sift_tier_cache_read_batch(SiftTierCache *c, SiftTierBackend *be, const char *ke
 	char	   *scratch = NULL, *hit = NULL;
 	SiftTierStatus st = SIFT_TIER_OK;
 
+	sift_phase_visit(sift_resource_id(col_tier_read, cache_read_batch_visits, count));
 	for (int i = 0; i < nreqs; i++)
 		if (reqs[i].len && (reqs[i].off > ref->byte_len || reqs[i].len > ref->byte_len - reqs[i].off))
 			return sift_tier_fail(err, SIFT_TIER_E_ARG, "a read is outside object %s", key);

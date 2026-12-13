@@ -22,6 +22,7 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/drop/parts.h"
 #include "col/f2/part/idx.h"
+#include "core/bounds.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/pin_scan.h"
@@ -505,6 +506,7 @@ sweep_store(const Step *s, const TierRun *t, SiftTierSweepTally *tally, SiftTier
 	char		prefix[32];
 	SiftTierStatus st;
 
+	sift_phase_visit(sift_resource_id(col_tier_sweep, sweep_store_visits, count));
 	*tally = (SiftTierSweepTally) {0};
 	snprintf(prefix, sizeof(prefix), "r%016llx/", (unsigned long long) scope);
 	do

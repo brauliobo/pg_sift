@@ -35,6 +35,14 @@ SELECT p98_try($$SELECT sift.clear_tier_policy('ev')$$) AS clear_while_objects_w
 SELECT count(*) AS policies FROM sift.tier_policies;
 SELECT (pg_stat_file(:'objpath', true)).size > 0 AS object_kept_after_refused_clear;
 
+\pset format unaligned
+SELECT phase_id, count(*) AS owners, bool_and(backend_visits > 0) AS visited
+FROM sift._test_phases()
+WHERE unit = 'count' AND phase_id IN ('col.tier.cache', 'col.tier.read', 'col.tier.sweep')
+  AND resource_id IN ('recover_directory.visits', 'cache_publish.visits', 'remote_read_ranges.visits',
+      'verify_batch.visits', 'cache_read_batch.visits', 'next_chunk.visits', 'scatter_chunk.visits',
+      'sweep_store.visits', 'mark_exists.visits')
+GROUP BY phase_id ORDER BY phase_id;
 DROP FUNCTION p98_try(text);
 DROP TABLE ev;
 \set rm 'cat >/dev/null && rm -rf ' :tierdir

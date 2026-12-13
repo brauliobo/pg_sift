@@ -12,6 +12,7 @@
 #include "port/pg_bitutils.h"
 #include "storage/fd.h"
 
+#include "core/bounds.h"
 #include "col/f2/tier/cache_int.h"
 #include "core/hash.h"
 #ifndef SIFT_S49_STANDALONE
@@ -281,6 +282,7 @@ sift_tier_cache_publish(SiftTierCache *c, const Chunk *e)
 	SiftFcEvicted victims[16];
 	int			nv = sift_fc_shm_insert(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, e->bytes, c->budget, victims, lengthof(victims));
 
+	sift_phase_visit(sift_resource_id(col_tier_cache, cache_publish_visits, count));
 	for (int v = 0; v < nv; v++)
 	{
 		Chunk	   *ve = strcmp(victims[v].dir, c->dir) == 0 ? sift_tier_cache_find(c, victims[v].hash_hi, victims[v].hash_lo, victims[v].idx) : NULL;
@@ -575,6 +577,7 @@ recover_directory(SiftTierCache *c, SiftTierErr *err)
 {
 	DIR		   *root = AllocateDir(c->dir);
 
+	sift_phase_visit(sift_resource_id(col_tier_cache, recover_directory_visits, count));
 	if (root == NULL || flock(dirfd(root), LOCK_EX) != 0)
 	{
 		sift_tier_fail(err, SIFT_TIER_E_IO, "locking the cache directory %s: %m", c->dir);

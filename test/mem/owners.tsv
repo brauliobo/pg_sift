@@ -5070,18 +5070,16 @@ col/f2/tier/cache.c	loop*2	adopt_shards
 col/f2/tier/cache_io.c	allocate loop	chunk_fd
 col/f2/tier/cache_io.c	allocate loop*3	sift_tier_cache_prime
 col/f2/tier/cache_io.c	allocate*2 loop*3	sift_tier_cache_read
-col/f2/tier/cache_io.c	allocate*4 loop*13	sift_tier_cache_read_batch
-col/f2/tier/cache_io.c	loop	sift_tier_cache_forget store_chunk
+col/f2/tier/cache_io.c	loop	sift_tier_cache_forget
 col/f2/tier/check.c	loop*2	sift_tier_check_remote
 col/f2/tier/curl.c	allocate	sift_curl_open
 col/f2/tier/curl.c	allocate*2	grow_append
 col/f2/tier/curl.c	loop	sift_curl_perform
-col/f2/tier/filecache.c	loop	fc_dir_id_find shard_dir_bytes_locked shard_find_locked sift_fc_dir_hash sift_fc_shm_register_dir
+col/f2/tier/filecache.c	loop	fc_dir_id_find shard_dir_bytes_locked shard_find_locked sift_fc_shm_register_dir
 col/f2/tier/filecache.c	loop*2	fc_shm_init sift_fc_shm_insert sift_fc_sweep_dead_tmp_files
 col/f2/tier/hash.c	loop	sift_hex sift_hmac_sha256 sift_sha256_update sift_tier_crc32c_extend
 col/f2/tier/hash.c	loop*2	sift_sha256_final
 col/f2/tier/hash.c	loop*4	block
-col/f2/tier/host.c	allocate loop	sift_tier_host_read_ranges
 col/f2/tier/host.c	loop	sift_tier_release_extents
 col/f2/tier/host.c	loop*3	sift_tier_host_prime
 col/f2/tier/int.h	loop	sift_tier_pread_all sift_tier_write_all
@@ -5107,7 +5105,7 @@ col/f2/tier/policy.c	callback	read_policy read_ttl
 col/f2/tier/policy.c	loop	close_retired policies_evict_all policies_victim revalidate sift_tier_refs_forget sift_tier_time_slot
 col/f2/tier/s3.c	allocate	query_value
 col/f2/tier/s3.c	allocate loop	put_parts
-col/f2/tier/s3.c	loop	list_page s3_list s3_request_free
+col/f2/tier/s3.c	loop	s3_list s3_request_free
 col/f2/tier/s3.c	loop*2	xml_unescape
 col/f2/tier/s3.c	loop*4	s3_get_batch
 col/f2/tier/sigv4.c	allocate loop	sorted_headers
@@ -5119,12 +5117,10 @@ col/f2/tier/sql.c	sql	sift_clear_tier_policy sift_set_tier_policy sift_set_ttl
 col/f2/tier/sql.c	write	set_ttl_flag
 col/f2/tier/tier.c	allocate	sift_tier_remote_open
 col/f2/tier/tier.c	allocate loop	digest_stored
-col/f2/tier/tier.c	allocate loop*2	ref_set_build verify_run
+col/f2/tier/tier.c	allocate loop*2	verify_run
 col/f2/tier/tier.c	allocate*2	same_bytes
-col/f2/tier/tier.c	allocate*3	keylist_add remote_load
-col/f2/tier/tier.c	allocate*6 loop*9	sift_tier_remote_read_ranges
-col/f2/tier/tier.c	loop	has_prefixed ref_set_has
-col/f2/tier/tier.c	loop*2	sift_tier_remote_read sift_tier_sweep_orphans
+col/f2/tier/tier.c	allocate*3	remote_load
+col/f2/tier/tier.c	loop*2	sift_tier_remote_read
 col/f2/track.c	allocate	ctx_copies ctx_new sift_f2_track_note_unchanged
 col/f2/track.c	allocate loop	ctx_key_columns
 col/f2/track.c	callback	sift_f2_deletes_heard sift_f2_track_reconcile sift_f2_track_trigger

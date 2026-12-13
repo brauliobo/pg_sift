@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `9f00a5ecdede9d3c1571a6ed278d6d40c80607ca17cae95d104a16b092da9d9f`.
+Schema 1, `b4a076b6ed68e49f412a8d79c99a01d719e46e005dd116dea4001d0b094c54a5`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -571,6 +571,15 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.spill.encode` | `scope_spill_window.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@sift_scope_spill_window` | `scope_spill/encode` |
 | `scope.spill.encode` | `spill_read_encoded.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@spill_read_encoded` | `scope_spill/encode` |
 | `scope.spill.encode` | `spill_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@spill_write` | `scope_spill/encode` |
+| `col.tier.cache` | `recover_directory.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache.c@recover_directory` | `col_tier/cache` |
+| `col.tier.cache` | `cache_publish.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache.c@sift_tier_cache_publish` | `col_tier/cache` |
+| `col.tier.read` | `remote_read_ranges.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/tier.c@sift_tier_remote_read_ranges` | `col_tier/read` |
+| `col.tier.read` | `verify_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/tier.c@verify_batch` | `col_tier/read` |
+| `col.tier.read` | `cache_read_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache_io.c@sift_tier_cache_read_batch` | `col_tier/read` |
+| `col.tier.read` | `next_chunk.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache_io.c@next_chunk` | `col_tier/read` |
+| `col.tier.read` | `scatter_chunk.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache_io.c@scatter_chunk` | `col_tier/read` |
+| `col.tier.sweep` | `sweep_store.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/maint.c@sweep_store` | `col_tier/sweep` |
+| `col.tier.sweep` | `mark_exists.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/tier.c@sift_tier_mark_exists` | `col_tier/sweep` |
 | `col.unique.fold` | `refresh_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/uniq/slab.c@refresh_refs` | `col_unique/fold` |
 | `col.dictionary.decode` | `read_str_dict.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/read.c@read_str_dict` | `col_dictionary/decode` |
 | `col.dictionary.decode` | `str_chunks.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/read.c@str_chunks` | `col_dictionary/decode` |

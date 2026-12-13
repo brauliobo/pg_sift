@@ -684,6 +684,24 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_spill_encode_spill_write_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_cache_recover_directory_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_cache_cache_publish_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_read_remote_read_ranges_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_read_verify_batch_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_read_cache_read_batch_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_read_next_chunk_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_read_scatter_chunk_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_sweep_sweep_store_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_tier_sweep_mark_exists_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_unique_fold_refresh_refs_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_dictionary_decode_read_str_dict_visits:
