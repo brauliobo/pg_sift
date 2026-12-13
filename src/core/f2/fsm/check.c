@@ -180,9 +180,10 @@ sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages, bool
 
 	if (exclusive)
 		return pages > s.room ? pages - s.room : 0;
-	if (s.room >= pages + sift_fsm_meta_reserve(s.nslabs))
+	/* The allocator checks the reserve before taking the last page. */
+	if (s.room >= pages - 1 + sift_fsm_meta_reserve(s.nslabs))
 		return 0;
-	return pages + sift_fsm_meta_reserve(s.nslabs + 1) - s.room;
+	return pages - 1 + sift_fsm_meta_reserve(s.nslabs + 1) - s.room;
 }
 
 SiftFsmStats
