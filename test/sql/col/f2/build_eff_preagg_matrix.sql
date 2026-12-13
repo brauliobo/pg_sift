@@ -266,4 +266,4 @@ DROP TABLE daily, native;
 
 DROP TABLE typed, events;
 DROP TABLE facts, vendors, category_map, preagg_wal_mark;
-DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;
+DROP EXTENSION pg_sift_test, pg_walinspect;

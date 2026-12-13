@@ -462,5 +462,5 @@ FROM pg_index WHERE indexrelid IN ('facts_items_async_cic'::regclass,
 DROP TABLE new_facts, empty_facts;
 DROP TABLE facts, orders, items;
 DROP TABLE preagg_wal_mark;
-DROP EXTENSION pg_sift_test, pageinspect, pg_walinspect;
+DROP EXTENSION pg_sift_test, pg_walinspect;
 DROP EXTENSION pg_sift;

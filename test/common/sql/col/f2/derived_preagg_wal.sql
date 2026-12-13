@@ -1,5 +1,4 @@
 CREATE EXTENSION pg_walinspect;
-CREATE EXTENSION pageinspect;
 CREATE TABLE preagg_wal_mark (mark bool DEFAULT true);
 
 CREATE FUNCTION pg_temp.preagg_wal_entries(idx regclass, since pg_lsn)
@@ -28,7 +27,6 @@ CREATE FUNCTION pg_temp.preagg_payload_blocks(idx regclass) RETURNS SETOF bigint
 LANGUAGE sql AS $$
 	SELECT blk
 	FROM generate_series(1, pg_relation_size(idx) / current_setting('block_size')::int - 1) blk
-	CROSS JOIN LATERAL (SELECT get_raw_page(idx::text, blk) AS raw) p
-	CROSS JOIN LATERAL page_header(raw) h
-	WHERE CASE WHEN h.special > 0 THEN get_byte(raw, h.special) + get_byte(raw, h.special + 1) IN (4, 34, 35, 43) ELSE false END
+	CROSS JOIN LATERAL sift._test_page(idx, blk) p
+	WHERE p.type IN (4, 34, 35, 43)
 $$;
