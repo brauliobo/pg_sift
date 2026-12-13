@@ -1140,6 +1140,7 @@ col/f2/scope_maps_buckets_keys	2.00
 col/f2/scope_member_anykey	1.00
 col/f2/scope_merge_scale	2.50
 col/f2/scope_minidelta_warm	1.00
+col/f2/scope_no_spill_skew	1.50
 col/f2/scope_par_fused	7.10
 col/f2/scope_prebuilt	3.96
 col/f2/scope_regress	3.55

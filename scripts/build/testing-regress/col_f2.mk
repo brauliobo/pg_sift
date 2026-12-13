@@ -168,6 +168,7 @@ TESTING_REGRESS += col/f2/scope_maps_buckets_keys
 TESTING_REGRESS += col/f2/scope_merge_lz4_excl
 TESTING_REGRESS += col/f2/scope_merge_ranges
 TESTING_REGRESS += col/f2/scope_merge_scale
+TESTING_REGRESS += col/f2/scope_no_spill_skew
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_regress
