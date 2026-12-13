@@ -12,7 +12,7 @@ RETURNS TABLE (
 	reason text, started_at timestamptz, updated_at timestamptz, update_seq bigint
 )
 AS 'MODULE_PATHNAME', 'sift_resource_usage'
-LANGUAGE C VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = pg_catalog;
+LANGUAGE C VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = pg_catalog, pg_temp;
 
 CREATE OR REPLACE FUNCTION sift.resource_bounds()
 RETURNS TABLE (
@@ -21,7 +21,7 @@ RETURNS TABLE (
 	owner_id text, test_id text, coverage text, effective_bound numeric, resource_role text, limit_defaults bigint[]
 )
 AS 'MODULE_PATHNAME', 'sift_resource_bounds'
-LANGUAGE C STABLE PARALLEL RESTRICTED SECURITY INVOKER SET search_path = pg_catalog;
+LANGUAGE C STABLE PARALLEL RESTRICTED SECURITY INVOKER SET search_path = pg_catalog, pg_temp;
 
 GRANT EXECUTE ON FUNCTION sift.resource_usage(), sift.resource_bounds() TO PUBLIC;
 COMMENT ON FUNCTION sift.resource_usage() IS 'Build-local checkpoints, the calling session''s last operation and reporting capacity. NULL means unknown.';

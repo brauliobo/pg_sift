@@ -92,6 +92,7 @@ CHECKS+=(
 	'slugs		scripts/check/slugs.sh'
 	'file-size	scripts/check/file-size.sh'
 	'sql-parts	scripts/build/sql-parts.sh check'
+	'sql-search-path	scripts/check/sql-search-path.sh --selftest && scripts/check/sql-search-path.sh'
 	'leakcheck	scripts/mem/leakcheck.sh selftest'
 	'leak-hooks	scripts/check/leak-hooks.sh --selftest && scripts/check/leak-hooks.sh'
 	'raw-alloc	scripts/check/raw-alloc.sh'
