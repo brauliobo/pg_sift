@@ -46,6 +46,7 @@ wait_for '[[ $(queue_state) == done ]]' 10 || bail "worker did not drain refresh
 out=$(sql pa "SELECT NOT busy FROM sift.maintain('summary')")
 check "refresh succeeds after unlock" test "$out" = t
 out=$(sql pa <<'SQL' 2>&1
+SET sift.async_maintenance = off;
 BEGIN;
 DO $$
 BEGIN
@@ -73,7 +74,7 @@ SELECT NOT busy FROM sift.maintain('summary');
 SQL
 )
 check "a journal reset cannot strand its dependent summary" test "$out" = t
-sql pa "UPDATE labels SET label = 'second'" >/dev/null || bail "change mapping"
+sql pa "SET sift.async_maintenance = off" "UPDATE labels SET label = 'second'" >/dev/null || bail "change mapping"
 out=$(sql pa "SELECT NOT busy FROM sift.maintain('summary')")
 check "valid journals allow refresh after reset attempt" test "$out" = t
 sql pa <<'SQL' >/dev/null || bail "map setup"
@@ -94,6 +95,7 @@ out=$(sql pa "SELECT NOT busy FROM sift.maintain('totals')" "SELECT state FROM s
 check "populate while another session owns the table DDL lock" test "$out" = $'t\nready'
 sess_close ddl
 sql pa <<'SQL' >/dev/null || bail "churn"
+SET sift.async_maintenance = off;
 \ir test/common/sql/col/f2/derived.sql
 SET sift.agg_force = on;
 SELECT $$SELECT m.key, count(*), sum(m.value::float8)
