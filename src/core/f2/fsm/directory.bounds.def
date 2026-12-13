@@ -1,0 +1,52 @@
+{
+  "operation": "core.fsm",
+  "feature": "quarantine minimum lookup",
+  "variant": "directory",
+  "entry": "core/f2/fsm/reclaim.c@sift_fsm_reclaim_batch",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "directory",
+  "phase": "directory",
+  "participants": "per backend",
+  "owners": [
+    "core/f2/fsm/reclaim.c@sift_fsm_reclaim_batch",
+    "core/f2/fsm/reclaim.c@queue_head_record",
+    "core/f2/fsm/reclaim.c@reclaim_head",
+    "core/f2/fsm/quarantine.c@read_tree",
+    "core/f2/fsm/quarantine.c@repair_path",
+    "core/f2/fsm/quarantine.c@sift_fsm_queue_load",
+    "core/f2/fsm/quarantine.c@sift_fsm_queue_select",
+    "core/f2/fsm/quarantine.c@write_tree"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "core/f2/fsm/reclaim.c@sift_fsm_reclaim_batch",
+  "sites": {
+    "queue_head_record.visits": "core/f2/fsm/reclaim.c@queue_head_record",
+    "reclaim_head.visits": "core/f2/fsm/reclaim.c@reclaim_head",
+    "read_tree.visits": "core/f2/fsm/quarantine.c@read_tree",
+    "repair_path.visits": "core/f2/fsm/quarantine.c@repair_path",
+    "fsm_queue_load.visits": "core/f2/fsm/quarantine.c@sift_fsm_queue_load",
+    "fsm_queue_select.visits": "core/f2/fsm/quarantine.c@sift_fsm_queue_select",
+    "write_tree.visits": "core/f2/fsm/quarantine.c@write_tree"
+  },
+  "resources": [
+    ["fsm_reclaim_batch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["queue_head_record.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["reclaim_head.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["read_tree.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["repair_path.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fsm_queue_load.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fsm_queue_select.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_tree.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_fsm/directory",
+  "fixture": "test/sql/col/f2/fsm_minimum.sql",
+  "path": "foreground allocation from a deferred extent",
+  "oracle": "exact block reuse and allocator consistency",
+  "axis": "queue pages",
+  "pass": "one visit per owner invocation"
+}

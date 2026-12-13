@@ -648,6 +648,14 @@ core.cache.snapshot|release_container_slot.visits|count|observed|core_cache/snap
 core.cache.snapshot|tracking_slot.visits|count|observed|core_cache/snapshot
 core.epoch.hold|reader_index.visits|count|observed|core_epoch/hold
 core.epoch.hold|struct_epoch_hold.visits|count|observed|core_epoch/hold
+core.fsm.directory|fsm_queue_load.visits|count|observed|core_fsm/directory
+core.fsm.directory|fsm_queue_select.visits|count|observed|core_fsm/directory
+core.fsm.directory|fsm_reclaim_batch.visits|count|observed|core_fsm/directory
+core.fsm.directory|queue_head_record.visits|count|observed|core_fsm/directory
+core.fsm.directory|read_tree.visits|count|observed|core_fsm/directory
+core.fsm.directory|reclaim_head.visits|count|observed|core_fsm/directory
+core.fsm.directory|repair_path.visits|count|observed|core_fsm/directory
+core.fsm.directory|write_tree.visits|count|observed|core_fsm/directory
 core.fsm.reclaim|add_orphans.visits|count|observed|core_fsm/reclaim
 core.fsm.reclaim|coalesce.visits|count|observed|core_fsm/reclaim
 core.fsm.reclaim|cut_into_classes.visits|count|observed|core_fsm/reclaim
@@ -886,7 +894,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(517 rows)
+(525 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1182,6 +1190,14 @@ core.cache.snapshot|release_container_slot.visits|count|
 core.cache.snapshot|tracking_slot.visits|count|
 core.epoch.hold|reader_index.visits|count|
 core.epoch.hold|struct_epoch_hold.visits|count|
+core.fsm.directory|fsm_queue_load.visits|count|
+core.fsm.directory|fsm_queue_select.visits|count|
+core.fsm.directory|fsm_reclaim_batch.visits|count|
+core.fsm.directory|queue_head_record.visits|count|
+core.fsm.directory|read_tree.visits|count|
+core.fsm.directory|reclaim_head.visits|count|
+core.fsm.directory|repair_path.visits|count|
+core.fsm.directory|write_tree.visits|count|
 core.fsm.reclaim|add_orphans.visits|count|
 core.fsm.reclaim|coalesce.visits|count|
 core.fsm.reclaim|cut_into_classes.visits|count|
@@ -1420,7 +1436,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(517 rows)
+(525 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

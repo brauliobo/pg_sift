@@ -5668,9 +5668,7 @@ core/f2/fsm/reclaim.c	allocate*2	slab_blocks
 core/f2/fsm/reclaim.c	loop	compact_queue list_extents pages_within
 core/f2/fsm/reclaim.c	loop write*2	reclaim_step_try
 core/f2/fsm/reclaim.c	loop*2 write	sift_fsm_release_mvcc_in
-core/f2/fsm/reclaim.c	loop*3	promote_entries sift_fsm_reclaim_batch
-core/f2/fsm/reclaim.c	write	advance_queue
-core/f2/fsm/reclaim.c	write*3	queue_tail_record
+core/f2/fsm/reclaim.c	loop*3	promote_entries
 core/f2/fsm/rehome.c	loop	sift_fsm_slab_room_below
 core/f2/fsm/rehome.c	loop*2	rehome_lists_try
 core/f2/fsm/rehome.c	write*3	rehome_page_try
