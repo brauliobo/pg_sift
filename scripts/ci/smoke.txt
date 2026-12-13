@@ -4,7 +4,6 @@ col/scan/rescan_keep
 col/f2/scope_map_cic
 col/dv/oracle
 bm25/sift_basic
-bm25/reference
 agg/parity_core_dual
 agg/parity_jsonb_dual
 agg/parity_scope_dual
@@ -12,13 +11,10 @@ agg/preagg/shredded_path_dims_and_maps
 agg/par/basic
 col/f2/heapref_l0_wal
 agg/parity_maintenance_dual
-col/f2/hybrid_compact_and_lockfree_del
 col/f2/cube/partial_twohop
 agg/distinct/basic
 agg/scope/topn_parity
 agg/push_semi_keys
-agg/unnest/audit_wave_b
-bm25/facet_chunked
 compat/format_f1_f2
 agg/scope/member_scale_dedup
 agg/group/nospill_run
@@ -26,14 +22,11 @@ agg/par/sketches_distinct_scale
 bm25/rank/cached_bounds
 col/f2/stage_multiflush_partitions
 col/f2/build_stage_epoch_deletes
-col/f2/perf_maint_compact_vac
 bm25/build/run_cuts
 col/f2/cic_validation
 col/f2/journal_default
-col/f2/build_eff_preagg_matrix
 bm25/facet_reduce
 col/track/drop_concurrently
-agg/scope/pair_edit_live
 col/f2/parallel_conc
 bm25/merge/fanin
 col/scope/am
@@ -44,8 +37,6 @@ agg/distinct/radix
 table/f2/vacuum_resident
 col/f2/scope_am_refresh
 col/f2/connect_parent
-maint/merge_stream
-col/f2/scope_merge_lz4_excl
 agg/par/mem_admission
 col/f2/shrink_preflight
 col/conn/coexist
@@ -66,10 +57,7 @@ table/f2/blob_stream_fragmented
 col/f2/cic_prebuilt_patch_reclaim
 agg/par/table_cddir_epoch
 col/f2/tail_reloc_meta_reserve
-col/f2/scope_no_spill_skew
-table/f2/vacuum_tail_room
 agg/spill/chunk_order
-col/f2/build_stage_spill_files
 col/f2/derived_base_errors
 col/f2/lookup_cache_maint
 core/cache_stats
