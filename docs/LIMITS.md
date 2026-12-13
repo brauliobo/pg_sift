@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `1029db2fa9bafb7cd7887b1c35401607feffc5defac9b9e740651dd1db08e3cf`.
+Schema 1, `232b2a0a20b87750f4a869464c436d3d524a12066f98cc30bc09fb99a3f72acd`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -466,6 +466,15 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.inspect` | `derived_dirty_summary.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@derived_dirty_summary` | `col_derived/inspect` |
 | `col.derived.inspect` | `ledger_gens.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_ledger_gens` | `col_derived/inspect` |
 | `col.derived.inspect` | `derived_status.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_status` | `col_derived/inspect` |
+| `col.derived.lineage` | `write_outputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@write_outputs` | `col_derived/lineage` |
+| `col.derived.lineage` | `write_side.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@write_side` | `col_derived/lineage` |
+| `col.derived.lineage` | `derived_queue_change.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@sift_derived_queue_change` | `col_derived/lineage` |
+| `col.derived.lineage` | `derived_list_refs_match.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@sift_derived_list_refs_match` | `col_derived/lineage` |
+| `col.derived.lineage` | `preagg_request_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_request_lookup` | `col_derived/lineage` |
+| `col.derived.lineage` | `preagg_validate_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_validate_lookup` | `col_derived/lineage` |
+| `col.derived.lineage` | `relink_granules.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@relink_granules` | `col_derived/lineage` |
+| `col.derived.lineage` | `source_granules_match.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@source_granules_match` | `col_derived/lineage` |
+| `col.derived.lineage` | `write_rows.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/write.c@write_rows` | `col_derived/lineage` |
 | `col.derived.refresh` | `live_tail_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@live_tail_part` | `col_derived/refresh` |
 | `col.derived.refresh` | `move_idle_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@move_idle_tail` | `col_derived/refresh` |
 | `col.derived.refresh` | `derived_refresh.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@sift_derived_refresh` | `col_derived/refresh` |

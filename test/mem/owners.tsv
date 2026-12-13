@@ -3545,9 +3545,7 @@ col/f2/compact/compact.c	allocate	sift_partition_compact_opts
 col/f2/compact/compact.c	allocate loop*2	add_part_rows sift_compact_batch_write
 col/f2/compact/compact.c	allocate loop*3	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
-col/f2/compact/compact.c	allocate*2 loop	write_side
 col/f2/compact/compact.c	allocate*2 loop*2	par_written read_inputs
-col/f2/compact/compact.c	allocate*5 loop*11	write_outputs
 col/f2/compact/compact.c	loop	any_packed_slot folds_any row_fits_elems sink_any_at_cap sink_take
 col/f2/compact/compact.c	loop*2	sink_flush_due
 col/f2/compact/dead.c	allocate	without_row
@@ -4015,7 +4013,6 @@ col/f2/derived/par.c	loop	build_parts build_worker_ranges collect_ranges collect
 col/f2/derived/par.c	loop*2	sift_derived_parallel_build
 col/f2/derived/par.c	loop*2 read*3	collect_records
 col/f2/derived/par.c	write	stage_range
-col/f2/derived/refresh.c	allocate	sift_derived_request_for_base_part
 col/f2/derived/refresh.c	allocate*2	sift_derived_refresh
 col/f2/derived/refresh.c	allocate*2 loop	move_idle_tail
 col/f2/derived/refresh.c	loop	sift_derived_flush_requests
@@ -4237,7 +4234,6 @@ col/f2/lookup/probe.c	loop*4	cache_key_insert
 col/f2/lookup/probe.c	loop*5	scan_lookup_cb
 col/f2/lookup/read.c	allocate*2	sift_derived_list_open
 col/f2/lookup/read.c	loop	decode_prefix dict_decode read_dependencies
-col/f2/lookup/read.c	loop*3	sift_derived_list_refs_match
 col/f2/maint.c	allocate loop*5	f2_leaves
 col/f2/maint.c	allocate*2 loop*3	sift_f2_part_chunk_refs
 col/f2/maint.c	callback	put_extent_row sift_f2_check
@@ -5252,7 +5248,6 @@ col/granule/part/read_tids.c	allocate*2 loop*4	sift_part_visit_tids
 col/granule/part/read_tids.c	allocate*3 loop*3 read*2	visit_read_ranges
 col/granule/part/write.c	allocate loop	part_dict_encs part_promos sample_f8_codecs
 col/granule/part/write.c	allocate loop*2	put_dicts sift_part_put_str_dict
-col/granule/part/write.c	allocate*7 loop*8	write_rows
 col/granule/part/write.c	loop	part_compressible_bytes sift_granule_xid_bounds sift_zone_of_values single_xact
 col/granule/part/write.c	loop*2	row_string_bytes sift_part_put_strides sift_rows_granule_len
 col/granule/part/write.c	loop*4	sift_part_encode_schema

@@ -2,6 +2,7 @@
  * col/granule/part/write.c - a part of format major 2 written from rows: the granules, their directory, the TID index, the zones, the dictionaries of the strings and the versions.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "lib/stringinfo.h"
@@ -538,10 +539,30 @@ sample_f8_codecs(const SiftRows *rows, const int *gstart, int ng, SiftCompressTi
 	return codec;
 }
 
+static bool
+source_granules_match(const SiftRows *rows, const int *start, int ng)
+{
+	sift_phase_visit(sift_resource_id(col_derived_lineage, source_granules_match_visits, count));
+	int g = 0;
+
+	if (!rows->source_order)
+		return false;
+	for (int i = 0; i < rows->nsource_gens; i++)
+	{
+		const SiftGranuleSource *source = &rows->sources[i];
+
+		for (uint32 j = 0; j < source->count; j++, g++)
+			if (g >= ng || start[g + 1] - start[g] != source->rows[j])
+				return false;
+	}
+	return g == ng;
+}
+
 /* The part of rows, written; with memory, kept in memory instead and written nowhere */
 static SiftPartDesc
 write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows, SiftPart **memory)
 {
+	sift_phase_visit(sift_resource_id(col_derived_lineage, write_rows_visits, count));
 	int			n = rows->nrows,
 				ng = 0,
 				nc = rows->ncols;
@@ -720,8 +741,15 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
 	if (rows->nsource_gens > 0)
-		sift_part_add_section(secs, &nsec, SEC_COMPACT_SOURCE_GENS, 0, rows->source_gens,
-							  (uint64) rows->nsource_gens * sizeof(uint64), false);
+	{
+		const int nsources = rows->nsource_gens;
+		uint64 *gens = palloc_array(uint64, nsources);
+		uint16 tag = source_granules_match(rows, gstart, ng) ? SEC_GRANULE_SOURCE_GENS : SEC_COMPACT_SOURCE_GENS;
+
+		for (int i = 0; i < nsources; i++)
+			gens[i] = rows->sources[i].gen;
+		sift_part_add_section(secs, &nsec, tag, 0, gens, (uint64) nsources * sizeof(*gens), false);
+	}
 	if (pa != NULL)
 	{
 		uint64		pa_len;

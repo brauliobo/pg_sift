@@ -237,6 +237,15 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_derived_inspect_derived_dirty_summary_visits:
 		case SIFT_RESOURCE_col_derived_inspect_ledger_gens_visits:
 		case SIFT_RESOURCE_col_derived_inspect_derived_status_visits:
+		case SIFT_RESOURCE_col_derived_lineage_write_outputs_visits:
+		case SIFT_RESOURCE_col_derived_lineage_write_side_visits:
+		case SIFT_RESOURCE_col_derived_lineage_derived_queue_change_visits:
+		case SIFT_RESOURCE_col_derived_lineage_derived_list_refs_match_visits:
+		case SIFT_RESOURCE_col_derived_lineage_preagg_request_lookup_visits:
+		case SIFT_RESOURCE_col_derived_lineage_preagg_validate_lookup_visits:
+		case SIFT_RESOURCE_col_derived_lineage_relink_granules_visits:
+		case SIFT_RESOURCE_col_derived_lineage_source_granules_match_visits:
+		case SIFT_RESOURCE_col_derived_lineage_write_rows_visits:
 		case SIFT_RESOURCE_col_derived_refresh_live_tail_part_visits:
 		case SIFT_RESOURCE_col_derived_refresh_move_idle_tail_visits:
 		case SIFT_RESOURCE_col_derived_refresh_derived_refresh_visits:

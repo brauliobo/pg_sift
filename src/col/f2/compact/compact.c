@@ -49,9 +49,7 @@ const SiftCompactFold *sift_compact_fold = NULL;
 
 typedef enum Inserter
 {
-	INS_KEEP,
-	INS_FREEZE,
-	INS_DROP
+	INS_KEEP, INS_FREEZE, INS_DROP
 } Inserter;
 
 static Inserter
@@ -75,8 +73,7 @@ typedef struct Sink
 {
 	Relation	rel;
 	uint32		part_id;
-	uint16		level;
-	uint16		out_level;
+	uint16		level, out_level;
 	bool		defer_preagg;
 	SiftDerivedListBuildView *derived;
 	const SiftPartSpec *spec;
@@ -96,7 +93,9 @@ typedef struct Sink
 	SiftPartDesc *out, **out_track;
 	int			nout, cap, *nout_track;
 	SiftCompactResult *res;
-	const SiftPartDesc **sources;
+	SiftGranuleSource *sources;
+	int			nsources;
+	bool		reordered;
 	uint64      source_rows;
 	SiftCompactReorder *reorder;
 	MemoryContext cx;
@@ -412,6 +411,10 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 {
 	SiftPart   *part = in->part;
 
+	if (in->g_lo == 0)
+		sink->sources[sink->nsources++] = (SiftGranuleSource) {in->d.part_gen, in->ngranules, in->grows};
+	else
+		sink->reordered = true;
 	for (uint32 g = in->g_lo; g < in->g_hi && sift_compact_merge_next(merge) == input; in->g_lo = ++g)
 	{
 		const SiftGranuleDesc *gd = &in->dir[g];
@@ -461,15 +464,15 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 static SiftPartDesc
 write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 {
+	sift_phase_visit(sift_resource_id(col_derived_lineage, write_side_visits, count));
 	SiftRowBuf *rb = slot->rb;
 	SiftColIn  *cols = palloc_array(SiftColIn, Max(s->spec->ncols, 1));
 	SiftCompressTier out_tier = s->out_level >= SIFT_MAX_PART_LEVEL ? SIFT_TIER_COLD_L2 : SIFT_TIER_WARM_L1;
 	uint64		gen = sift_manifest_new_gen(s->rel, 1);
 	SiftPartDesc d;
 	SiftRows	r;
-
-	sift_rowbuf_sort(rb, s->spec);
-	sift_rowbuf_cluster(rb, s->spec, out_tier);
+	bool		moved = sift_rowbuf_sort(rb, s->spec);
+	moved |= sift_rowbuf_cluster(rb, s->spec, out_tier);
 	r = sift_rowbuf_rows(rb, cols, s->spec);
 	sift_dict_merge_finish(s->dm, rb, cols, s->res);
 	r.part_flags = flags;
@@ -480,12 +483,9 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	r.bulk_tail = true;
 	if ((uint64) rb->n == s->source_rows)
 	{
-		uint64     *gens = palloc_array(uint64, s->res->nparts_in);
-
-		r.source_gens = gens;
-		r.nsource_gens = s->res->nparts_in;
-		for (int i = 0; i < r.nsource_gens; i++)
-			gens[i] = s->sources[i]->part_gen;
+		r.sources = s->sources;
+		r.nsource_gens = s->nsources;
+		r.source_order = !s->reordered && !moved;
 	}
 	d = sift_part_write_rows(s->rel, s->part_id, gen, s->out_level, out_tier, &r);
 	s->res->new_gen = s->res->new_gen == 0 ? gen : s->res->new_gen;
@@ -585,6 +585,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			  bool keep_dead, SiftXidHorizonCache *hc, void *fold, uint64 slack, SiftDerivedListBuildView *derived, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftMemTracker *mem, SiftPartDesc **out, int *nout,
 			  bool *did_join)
 {
+	sift_phase_visit(sift_resource_id(col_derived_lineage, write_outputs_visits, count));
 	const SiftPartDesc **at = palloc(Max(ngens, 1) * sizeof(SiftPartDesc *));
 	SiftDictMerge *dm;
 	SiftPartSpec mspec;
@@ -664,7 +665,8 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
-		.sources = at,.source_rows = !slice && !mapped && !folding ? total_rows : 0};
+		.sources = palloc_array(SiftGranuleSource, ngens),.reordered = reorder,
+		.source_rows = !slice && !mapped && !folding ? total_rows : 0};
 	sift_epoch_sink_init(&sink.es, sink.cx, slack);
 	if (!split)
 		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));

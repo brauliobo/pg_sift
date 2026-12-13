@@ -2,6 +2,13 @@
 #include "core/bounds.h"
 
 #include "fmgr.h"
+#include "access/relation.h"
+#include "catalog/dependency.h"
+#include "utils/lsyscache.h"
+#include "core/depend.h"
+#include "core/catalog.h"
+#include "core/maint/sched.h"
+#include "col/f2/lookup/build.h"
 #include "miscadmin.h"
 #include "utils/snapmgr.h"
 
@@ -234,6 +241,75 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	MemoryContextSwitchTo(saved);
 	MemoryContextDelete(cx);
 	return current;
+}
+
+bool
+sift_preagg_validate_lookup(Relation index, const SiftPreaggIndexSpec *spec,
+                            const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_derived_lineage, preagg_validate_lookup_visits, count));
+	const SiftDerivedLedger *ledger = build->previous;
+	const uint64 gen = source->part.part_gen;
+	uint32 covered = 0;
+	int pos = sift_derived_lower(ledger, gen);
+	SiftDerivedRecord record;
+
+	while (sift_derived_next_record(ledger, gen, &pos, &record))
+	{
+		bool current;
+
+		if (record.granule != covered || !preagg_reuse(index, source, &record) || !record.link.derived_gen)
+			return false;
+		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup validation");
+		MemoryContext saved = MemoryContextSwitchTo(cx);
+		SiftPart *part = sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID);
+		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
+		bool stamps_current;
+
+		if (dlp == NULL)
+			SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
+		if (record.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
+		{
+			dlp->hdr.entity_stamp = record.lookup_stamp[0];
+			dlp->hdr.lookup_stamp = record.lookup_stamp[1];
+		}
+		current = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols, build->lookup_view, dlp, &stamps_current);
+		MemoryContextSwitchTo(saved);
+		MemoryContextDelete(cx);
+		if (!current)
+			return false;
+		covered += sift_derived_granule_span(&record);
+	}
+	return covered == source->part.ngranules;
+}
+
+void
+sift_preagg_request_lookup(Relation journal)
+{
+	sift_phase_visit(sift_resource_id(col_derived_lineage, preagg_request_lookup_visits, count));
+	SiftDependScan scan;
+	SiftDependEdge edge;
+
+	sift_depend_scan_begin(&scan, RelationRelationId, RelationGetRelid(journal), true);
+	while (sift_depend_scan_next(&scan, &edge))
+	{
+		if (edge.deptype != DEPENDENCY_NORMAL || edge.subid || edge.rel_subid ||
+			sift_derived_kind(sift_relid_relam(edge.rel)) != SIFT_AM_PREAGG)
+			continue;
+		Relation index = try_relation_open(edge.rel, AccessShareLock);
+
+		if (index == NULL)
+			continue;
+		if (index->rd_index->indrelid != journal->rd_index->indrelid && index->rd_index->indisvalid &&
+			index->rd_index->indisready && sift_list_lookup_option(index) != NULL &&
+			sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
+		{
+			sift_maint_rel_obs_note_trigger(MyDatabaseId, edge.rel, SIFT_DTRIG_LOOKUP_JOURNAL);
+			sift_derived_request(index);
+		}
+		relation_close(index, AccessShareLock);
+	}
+	sift_depend_scan_end(&scan);
 }
 
 static void

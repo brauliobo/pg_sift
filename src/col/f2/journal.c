@@ -26,6 +26,7 @@
 #include "core/catmemo.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
+#include "core/derived.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
@@ -411,6 +412,7 @@ sift_f2_journal_flush(void)
 			else
 			{
 				flush_index(index, recs + i, j - i);
+				sift_derived_queue_change(index, 0, false, 0, true);
 				index_close(index, NoLock);
 			}
 		}

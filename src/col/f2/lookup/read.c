@@ -4,7 +4,7 @@
 #include "access/table.h"
 #include "storage/lmgr.h"
 #include "agg/safety.h"
-#include "col/am/conn_route.h"
+#include "col/f2/journal.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/decl.h"
@@ -243,13 +243,45 @@ sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g)
 		(dlp->dependent == NULL || ((dlp->dependent[g / 8] >> (g % 8)) & 1));
 }
 
+static bool
+entity_changes(SiftDerivedListCache *cache, const SiftDerivedListHdr *h)
+{
+	const SiftListLookupResolved *r = &cache->r;
+	AttrNumber key;
+
+	if (cache->validation || !RelFileLocatorEquals(h->entity_rel_loc, r->heap[0]->rd_locator) ||
+		!RelFileLocatorEquals(h->entity_jrnl_loc, r->journal[0]->rd_locator) ||
+		!RelFileLocatorEquals(h->lookup_rel_loc, r->heap[1]->rd_locator) ||
+		!RelFileLocatorEquals(h->lookup_jrnl_loc, r->journal[1]->rd_locator))
+		return false;
+	if (memcmp(&cache->checked_entity, &h->entity_stamp, sizeof(SiftConnStamp)) == 0 &&
+		memcmp(&cache->checked_lookup, &h->lookup_stamp, sizeof(SiftConnStamp)) == 0)
+		return cache->exact_keys;
+	cache->checked_entity = h->entity_stamp;
+	cache->checked_lookup = h->lookup_stamp;
+	sift_conn_keys_free(&cache->changed_entities);
+	MemoryContext old = MemoryContextSwitchTo(cache->cx);
+
+	cache->exact_keys = OidIsValid(sift_f2_journal_key(r->heap[0], r->journal[0], &key)) && key == r->entity_pk &&
+		sift_jrnl_unchanged(r->heap[1], r->journal[1], &h->lookup_stamp, cache->snap) &&
+		sift_jrnl_changed(r->heap[0], r->journal[0], &h->entity_stamp, cache->snap,
+						  SIFT_KJ_SLOTS * SIFT_KJ_CAP, true, &cache->changed_entities) == SIFT_CONN_OK;
+	cache->inserted_entities = cache->exact_keys &&
+		sift_jrnl_inserted_rows(r->heap[0], r->journal[0], &h->entity_stamp, cache->snap) != 0;
+	MemoryContextSwitchTo(old);
+	return cache->exact_keys;
+}
+
 bool
 sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDerivedListCache *cache)
 {
+	sift_phase_visit(sift_resource_id(col_derived_lineage, derived_list_refs_match_visits, count));
 	SiftSpan refs;
 
 	if (dlp->refs == NULL || dlp->refs[g].len == 0)
 		return false;
+	const bool keyed = entity_changes(cache, &dlp->hdr);
+
 	refs = sift_span_make(dlp->ref_data + dlp->refs[g].off, dlp->refs[g].len);
 	while (sift_span_remaining(refs) != 0)
 	{
@@ -273,6 +305,15 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 				key.p[i + 1] = (const char *) sift_span_ptr(bytes);
 				key.len[i + 1] = ref.key_len[i];
 			}
+		/* An insert can fill a missing lookup, but cannot replace an existing unique entity. */
+		if (keyed && (!cache->inserted_entities || ref.out_len[0] != PG_UINT32_MAX) &&
+			!sift_conn_has(&cache->changed_entities, ref.fk))
+		{
+			for (int i = 0; i < dlp->hdr.n_out; i++)
+				if (ref.out_len[i] != PG_UINT32_MAX && !sift_span_try_take(&refs, ref.out_len[i], &bytes))
+					goto damaged;
+			continue;
+		}
 		if (!sift_derived_cache_entity(cache, ref.fk, &attr))
 			return false;
 		if (attr)

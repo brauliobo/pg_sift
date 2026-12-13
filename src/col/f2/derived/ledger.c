@@ -245,6 +245,15 @@ sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)
 	return lo;
 }
 
+bool
+sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record)
+{
+	if (*pos >= ledger->n || sift_derived_get(ledger, *pos, record)->link.src_gen != gen)
+		return false;
+	(*pos)++;
+	return true;
+}
+
 static const SiftDerivedRecord *
 record_at(const SiftDerivedLedger *ledger, int i, uint64 gen)
 {

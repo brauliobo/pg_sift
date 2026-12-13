@@ -100,6 +100,11 @@ struct SiftDerivedListCache
 	MemoryContext scratch_cx;
 	SiftListLookupResolved r;
 	SiftDerivedListHdr h;
+	SiftConnStamp checked_entity;
+	SiftConnStamp checked_lookup;
+	SiftConnKeys changed_entities;
+	bool exact_keys;
+	bool inserted_entities;
 	int			ncols;
 	Snapshot	snap;
 	Oid			owner;

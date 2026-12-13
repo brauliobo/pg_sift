@@ -33,7 +33,7 @@
 bool
 sift_section_known(uint16 tag)
 {
-	return (tag >= SEC_SCHEMA && tag <= SEC_DICTS) || (tag >= SEC_VERS && tag <= SEC_ROW_PACK) || (tag >= SEC_GRANULE_TSTRIDE && tag <= SEC_DYN_JSONB) || (tag >= SEC_ZONES && tag <= SEC_POINT) || tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_RANGE_ZONES || tag == SEC_DERIVED_LIST || (tag >= SEC_JOIN_SOURCE_GENS && tag <= SEC_COMPACT_SOURCE_GENS) ||
+	return (tag >= SEC_SCHEMA && tag <= SEC_DICTS) || (tag >= SEC_VERS && tag <= SEC_ROW_PACK) || (tag >= SEC_GRANULE_TSTRIDE && tag <= SEC_DYN_JSONB) || (tag >= SEC_ZONES && tag <= SEC_POINT) || tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_RANGE_ZONES || tag == SEC_DERIVED_LIST || (tag >= SEC_JOIN_SOURCE_GENS && tag <= SEC_GRANULE_SOURCE_GENS) ||
 		(tag >= SEC_LEAF_STATS && tag <= SEC_SCHEMA_DEFAULTS && tag != 0x0302) || (tag >= SEC_SCOPE_HDR && tag <= SEC_SCOPE_MEMBER_KEYS) || (tag >= SEC_SCOPE_ROOT && tag <= SEC_SCOPE_COW_MM);
 }
 
@@ -445,6 +445,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	MemoryContext cx, compressed = NULL;
 	uint16		hdr_ver;
 	SiftPartDesc result;
+	bool		lineage = false;
 
 	*in = *input;
 	memcpy(secs, in->sections, nsec * sizeof(SiftSecInput));
@@ -464,6 +465,7 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		sift_part_inline_sections(secs, nsec, extent_reserve(secs, nsec));
 	for (int i = 0; i < nsec; i++)
 	{
+		lineage |= secs[i].tag == SEC_GRANULE_SOURCE_GENS;
 		secs[i].inline_in_header |= inline_stream;
 		if (i > 0 && secs[i].tag == secs[i - 1].tag)
 			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: section 0x%04x given twice", secs[i].tag)));
@@ -564,13 +566,12 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		pfree(in);
 		return (SiftPartDesc) {.header_blk = InvalidBlockNumber};
 	}
-	if (rel != NULL && hdr_ver >= SIFT_PARTHDR_VERSION_2_1 &&
-		(fmt21_flags & (SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_SEC_COMP)) != 0 &&
+	if (rel != NULL && (lineage || (fmt21_flags & (SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_SEC_COMP))) &&
 		RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel))
 	{
 		uint64		add_bits = ((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_F21_WIDE_PARTS : 0) |
 			((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_F21_DYN_JSONB : 0) |
-			((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0);
+			((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) | (lineage ? SIFT_F21_GRANULE_SOURCES : 0);
 
 		if ((sift_col_meta_read(rel).common.compat_flags & add_bits) != add_bits)
 			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add_bits);

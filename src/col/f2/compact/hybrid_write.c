@@ -329,7 +329,7 @@ sift_hybrid_granule_key_bounds(const SiftHybridCtx *hx, const SiftHybridIn *in, 
 }
 
 static void
-add_source_generations(const SiftHybridCtx *hx, uint64 nrows, SiftSecInput *secs, int *nsec)
+add_source_generations(const SiftHybridCtx *hx, uint64 nrows, bool ordered, SiftSecInput *secs, int *nsec)
 {
 	uint64      total = 0;
 	uint64     *gens;
@@ -341,7 +341,7 @@ add_source_generations(const SiftHybridCtx *hx, uint64 nrows, SiftSecInput *secs
 	gens = palloc_array(uint64, hx->ngens);
 	for (int i = 0; i < hx->ngens; i++)
 		gens[i] = hx->in[i].d.part_gen;
-	sift_part_add_section(secs, nsec, SEC_COMPACT_SOURCE_GENS, 0, gens, (uint64) hx->ngens * sizeof(*gens), false);
+	sift_part_add_section(secs, nsec, ordered ? SEC_GRANULE_SOURCE_GENS : SEC_COMPACT_SOURCE_GENS, 0, gens, (uint64) hx->ngens * sizeof(*gens), false);
 }
 
 static void
@@ -400,6 +400,8 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 				len;
 	uint32		tstride_total = 0;
 	bool		unfrozen = false;
+	int			source = 0;
+	uint32		source_g = 0;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
 	SiftSecInput secs[26];
@@ -426,6 +428,13 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		const SiftHybridOutGran *og = &grans[g];
 		SiftGranuleDesc *gd = &dir[g];
 
+		if (!og->is_pass || og->src_part != source || og->src_g != source_g)
+			source = -1;
+		else if (++source_g == hx->in[source].ngranules)
+		{
+			source++;
+			source_g = 0;
+		}
 		*gd = og->gd;
 		gd->data_off = gtotal;
 		gd->row_base = nrows;
@@ -589,7 +598,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, pointsec.data, pointsec.len, false);
 	if (hx->spec->kll != NULL)
 		add_kll_section(hx, grans, ng, gen, secs, &nsec);
-	add_source_generations(hx, nrows, secs, &nsec);
+	add_source_generations(hx, nrows, source == hx->ngens, secs, &nsec);
 	time_flags = sift_part_zones_time_bounds(zones, ng, ng, 1, hx->spec->time_cols, tmin, tmax);
 	in.part_id = (uint32) hx->part_id;
 	in.part_gen = gen;

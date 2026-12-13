@@ -535,6 +535,15 @@ col.derived.inputs|source_current.visits|count|observed|col_derived/inputs
 col.derived.inspect|derived_dirty_summary.visits|count|observed|col_derived/inspect
 col.derived.inspect|derived_status.visits|count|observed|col_derived/inspect
 col.derived.inspect|ledger_gens.visits|count|observed|col_derived/inspect
+col.derived.lineage|derived_list_refs_match.visits|count|observed|col_derived/lineage
+col.derived.lineage|derived_queue_change.visits|count|observed|col_derived/lineage
+col.derived.lineage|preagg_request_lookup.visits|count|observed|col_derived/lineage
+col.derived.lineage|preagg_validate_lookup.visits|count|observed|col_derived/lineage
+col.derived.lineage|relink_granules.visits|count|observed|col_derived/lineage
+col.derived.lineage|source_granules_match.visits|count|observed|col_derived/lineage
+col.derived.lineage|write_outputs.visits|count|observed|col_derived/lineage
+col.derived.lineage|write_rows.visits|count|observed|col_derived/lineage
+col.derived.lineage|write_side.visits|count|observed|col_derived/lineage
 col.derived.refresh|derived_refresh.visits|count|observed|col_derived/refresh
 col.derived.refresh|live_tail_part.visits|count|observed|col_derived/refresh
 col.derived.refresh|move_idle_tail.visits|count|observed|col_derived/refresh
@@ -931,7 +940,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(562 rows)
+(571 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1114,6 +1123,15 @@ col.derived.inputs|source_current.visits|count|
 col.derived.inspect|derived_dirty_summary.visits|count|
 col.derived.inspect|derived_status.visits|count|
 col.derived.inspect|ledger_gens.visits|count|
+col.derived.lineage|derived_list_refs_match.visits|count|
+col.derived.lineage|derived_queue_change.visits|count|
+col.derived.lineage|preagg_request_lookup.visits|count|
+col.derived.lineage|preagg_validate_lookup.visits|count|
+col.derived.lineage|relink_granules.visits|count|
+col.derived.lineage|source_granules_match.visits|count|
+col.derived.lineage|write_outputs.visits|count|
+col.derived.lineage|write_rows.visits|count|
+col.derived.lineage|write_side.visits|count|
 col.derived.refresh|derived_refresh.visits|count|
 col.derived.refresh|live_tail_part.visits|count|
 col.derived.refresh|move_idle_tail.visits|count|
@@ -1510,7 +1528,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(562 rows)
+(571 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

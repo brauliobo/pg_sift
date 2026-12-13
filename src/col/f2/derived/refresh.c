@@ -114,8 +114,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	SiftBlockSort *sorted;
 	SiftSpool *sources;
 	SiftDerivedSourcePart *parts = NULL;
-	int n = 0;
-	int pos = 0;
+	int n = 0, pos = 0;
 	const uint8 *data;
 	uint32 len;
 	uint64      scanned = 0;
@@ -148,8 +147,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		sift_derived_track_col_delta(index, ops, &build->ledger.header)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
 	sources = sift_spool_budget(build->budget / 8);
-	uint64      dirty_total = 0;
-	uint64      dirty_done = 0;
+	uint64      dirty_total = 0, dirty_done = 0;
 
 	while (sift_bsort_next_raw(sorted, &data, &len))
 	{
@@ -164,6 +162,9 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		(void) sift_dv_refresh_desc(base->rel, &source.part);
 		rows += source.part.nrows;
 		source.reuse = covered && previous != NULL && sift_derived_source_current(index, NULL, ops, previous, &source, old);
+		source.validated = !source.reuse && build->lookup_view && covered && old != NULL &&
+			ops->reuse_part(index, &source, old) && sift_preagg_validate_lookup(index, spec, &source, build);
+		source.reuse |= source.validated;
 		if (!source.reuse && (dirty_total++, build->trigger == SIFT_DTRIG_NONE))
 			build->trigger = old == NULL ? SIFT_DTRIG_BASE_L0 :
 				(ops->reuse_part(index, &source, old) && ops->check_source != NULL) ? SIFT_DTRIG_LOOKUP_JOURNAL : SIFT_DTRIG_BASE_DV;
@@ -218,21 +219,23 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			const SiftDerivedRecord *old = source_record(previous, s->part.part_gen, &pos, &item);
 			const bool  covered = build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
 				(old != NULL && sift_derived_granule_span(old) > 0);
-			const bool  reuse = s->reuse;
 
 			CHECK_FOR_INTERRUPTS();
 			if ((busy = sift_maint_step_lock_waiter()))
 				break;
-			if (reuse || (!s->patched && scanned >= cap && old != NULL && covered))
+			if (s->reuse || (!s->patched && scanned >= cap && old != NULL && covered))
 			{
-				more |= !reuse;
-				if (reuse)
-					build->reused_batches++;
-				do
+				more |= !s->reuse;
+				build->reused_batches += s->reuse;
+				while (sift_derived_next_record(previous, s->part.part_gen, &pos, &item))
 				{
-					sift_derived_append(build, old);
-					pos++;
-				} while ((old = source_record(previous, s->part.part_gen, &pos, &item)) != NULL);
+					if (s->validated)
+					{
+						memcpy(item.lookup_stamp, build->lookup_view->stamps.stamp, sizeof(item.lookup_stamp));
+						item.link.flags |= SIFT_DERIVED_LOOKUP_STAMPS;
+					}
+					sift_derived_append(build, &item);
+				}
 			}
 			else if (!s->patched && scanned >= cap)
 				more = true;
@@ -240,10 +243,12 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			{
 				MemoryContext cx = MemoryContextSwitchTo(part_cx);
 				uint64		before_bytes = build->ledger.header.total_derived_bytes;
+				bool merged;
 
 				if (!building)
 					sift_vacuum_delay_point();
-				if (ops->merge_part == NULL || previous == NULL || !ops->merge_part(index, base, spec, s, previous, build))
+				merged = ops->merge_part && previous && ops->merge_part(index, base, spec, s, previous, build);
+				if (!merged)
 				{
 					ops->build_part(heap, index, base, spec, s, build);
 					if (!s->patched)
@@ -251,9 +256,13 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				}
 				MemoryContextSwitchTo(cx);
 				MemoryContextReset(part_cx);
-				build->rebuilt_batches++;
-				if (build->ledger.header.total_derived_bytes > before_bytes)
+				if (merged && build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+					build->reused_batches++;
+				else
+				{
+					build->rebuilt_batches++;
 					build->written_bytes += build->ledger.header.total_derived_bytes - before_bytes;
+				}
 				if (info == NULL && dirty_total > 0)
 					sift_maint_stage(phase, ++dirty_done, dirty_total);
 				if (!building)
@@ -767,7 +776,7 @@ typedef struct DerivedRequest
 {
 	Oid			base;
 	uint64		dirty;
-	bool		compressed;
+	bool		compressed, journal, base_changed;
 } DerivedRequest;
 
 static HTAB *base_requests;
@@ -779,7 +788,7 @@ reset_base_requests(void *arg pg_attribute_unused())
 }
 
 static bool
-derived_observes_l0(Relation index)
+derived_uses_lookup(Relation index)
 {
 	SiftAmKind kind = sift_derived_kind(index->rd_rel->relam);
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
@@ -795,6 +804,8 @@ derived_auto_refresh(Relation index, bool compressed, uint64 dirty)
 	bool		guarded;
 	bool		building;
 
+	if (!compressed && derived_uses_lookup(index))
+		return 0;
 	guarded = sift_horizon_read_guard(index);
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, true);
@@ -802,8 +813,8 @@ derived_auto_refresh(Relation index, bool compressed, uint64 dirty)
 	building = ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING;
 	if (building)
 		return (sift_derived_async_build(index) ||
-				((compressed || derived_observes_l0(index)) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)) ? 2 : 0;
-	if (!(compressed || dirty > 0 || derived_observes_l0(index)) || sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
+				((compressed) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)) ? 2 : 0;
+	if (!(compressed || dirty > 0) || sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
 		return 0;
 	return 1;
 }
@@ -837,7 +848,7 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 					SiftColMetaPageData meta = sift_col_meta_read(base);
 					SiftRefreshPolicy policy = sift_derived_policy(index, meta.total_rows - meta.total_dead, dirty);
 
-					if (!compressed && !derived_observes_l0(index))
+					if (!compressed)
 						policy.trigger = DBL_MAX;
 					sift_f2_queue_refresh(index, policy);
 				}
@@ -849,8 +860,9 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 }
 
 void
-sift_derived_request_for_base_part(Relation base, uint64 part_id pg_attribute_unused(), bool compressed, uint64 dirty)
+sift_derived_queue_change(Relation base, uint64 part_id, bool compressed, uint64 dirty, bool journal)
 {
+	sift_phase_visit(sift_resource_id(col_derived_lineage, derived_queue_change_visits, count));
 	Oid key = RelationGetRelid(base);
 	DerivedRequest *req;
 	bool found;
@@ -868,9 +880,17 @@ sift_derived_request_for_base_part(Relation base, uint64 part_id pg_attribute_un
 	req = hash_search(base_requests, &key, HASH_ENTER, &found);
 	req->compressed = compressed || (found && req->compressed);
 	req->dirty = dirty + (found ? req->dirty : 0);
+	req->journal = journal || (found && req->journal);
+	req->base_changed = !journal || (found && req->base_changed);
 #ifdef SIFT_TESTING
 	request_keys += !found;
 #endif
+}
+
+void
+sift_derived_request_for_base_part(Relation base, uint64 part_id, bool compressed, uint64 dirty)
+{
+	sift_derived_queue_change(base, part_id, compressed, dirty, false);
 }
 
 void
@@ -896,7 +916,10 @@ sift_derived_flush_requests(void)
 
 		if (base == NULL)
 			continue;
-		request_for_base(base, req->compressed, req->dirty);
+		if (req->journal)
+			sift_preagg_request_lookup(base);
+		if (req->base_changed)
+			request_for_base(base, req->compressed, req->dirty);
 		relation_close(base, AccessShareLock);
 	}
 	PopActiveSnapshot();

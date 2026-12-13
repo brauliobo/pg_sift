@@ -559,6 +559,13 @@ extern void sift_granule_dict_codes(const SiftGranuleView *v, int col, const uin
 struct SiftF2KllBuild;
 struct SiftF2KllCols;
 
+typedef struct SiftGranuleSource
+{
+	uint64 gen;
+	uint32 count;
+	const uint16 *rows;
+} SiftGranuleSource;
+
 /* The rows of a part in memory, columnar and in sort order, with the key each routes by (40 bytes, the order of core/range.h) */
 typedef struct SiftRows
 {
@@ -589,7 +596,8 @@ typedef struct SiftRows
 	const uint8 *skip_decl;		/* per-column SIFT_SKIP_DECL_* bitmask declared via skip_index DDL, NULL: auto only */
 	const SiftPartColIdentity *col_ids;	/* ncol_ids == ncols of them: written in SEC_SCHEMA with SIFT_SCHEMA_EXT_ATTNUM (NULL: none) */
 	int			ncol_ids;
-	const uint64 *source_gens;
+	const SiftGranuleSource *sources;
+	bool        source_order;
 	int         nsource_gens;
 	bool		bulk_tail;		/* SiftPartIn.bulk_tail of the part written (a direct write of the cold tier) */
 	const void *defaults;		/* SEC_SCHEMA_DEFAULTS of the part, defaults_len bytes (NULL: the table has no fast default and no dropped column) */

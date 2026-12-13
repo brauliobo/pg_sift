@@ -97,6 +97,7 @@ typedef struct SiftDerivedSourcePart
 	uint32      part_id;
 	bool        patched;
 	bool        reuse;
+	bool        validated;
 } SiftDerivedSourcePart;
 
 extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
@@ -192,6 +193,7 @@ extern bool sift_derived_scope_root(Relation index, const SiftColMetaPageData *m
 extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only);
 extern uint64 sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous);
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
+extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
 extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g);
 extern SiftDerivedRecord *sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r);

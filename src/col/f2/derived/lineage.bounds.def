@@ -1,0 +1,56 @@
+{
+  "operation": "col.derived",
+  "feature": "Derived refresh",
+  "variant": "lineage",
+  "entry": "col/granule/part/write.c@write_rows",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "lineage",
+  "phase": "lineage",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/compact/compact.c@write_outputs",
+    "col/f2/compact/compact.c@write_side",
+    "col/f2/derived/refresh.c@sift_derived_queue_change",
+    "col/f2/lookup/read.c@sift_derived_list_refs_match",
+    "col/f2/preagg/am.c@sift_preagg_request_lookup",
+    "col/f2/preagg/am.c@sift_preagg_validate_lookup",
+    "col/f2/preagg/merge_index.c@relink_granules",
+    "col/granule/part/write.c@source_granules_match",
+    "col/granule/part/write.c@write_rows"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/granule/part/write.c@write_rows",
+  "sites": {
+    "write_outputs.visits": "col/f2/compact/compact.c@write_outputs",
+    "write_side.visits": "col/f2/compact/compact.c@write_side",
+    "derived_queue_change.visits": "col/f2/derived/refresh.c@sift_derived_queue_change",
+    "derived_list_refs_match.visits": "col/f2/lookup/read.c@sift_derived_list_refs_match",
+    "preagg_request_lookup.visits": "col/f2/preagg/am.c@sift_preagg_request_lookup",
+    "preagg_validate_lookup.visits": "col/f2/preagg/am.c@sift_preagg_validate_lookup",
+    "relink_granules.visits": "col/f2/preagg/merge_index.c@relink_granules",
+    "source_granules_match.visits": "col/granule/part/write.c@source_granules_match",
+    "write_rows.visits": "col/granule/part/write.c@write_rows"
+  },
+  "resources": [
+    ["write_outputs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_side.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_queue_change.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_list_refs_match.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["preagg_request_lookup.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["preagg_validate_lookup.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["relink_granules.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["source_granules_match.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_rows.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/lineage",
+  "fixture": "test/sql/col/f2/derived_preagg_lineage.sql",
+  "path": "lookup validation and granule compaction",
+  "oracle": "grouped rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

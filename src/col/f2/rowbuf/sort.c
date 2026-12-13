@@ -135,16 +135,17 @@ sift_rowbuf_sort_perm(const SiftRowBuf *rb, const SiftPartSpec *spec, int *perm)
 	qsort_arg(perm, rb->n, sizeof(int), row_cmp, &ctx);
 }
 
-void
+bool
 sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec)
 {
 	SortCtx		ctx = {rb, spec->sort_cols, spec->sort_flags, spec->nsort};
 	int		   *perm;
 
 	if (rows_ordered(rb, &ctx))
-		return;
+		return false;
 	perm = palloc(Max(rb->n, 1) * sizeof(int));
 	sift_rowbuf_sort_perm(rb, spec, perm);
 	sift_rowbuf_permute(rb, perm);
 	pfree(perm);
+	return true;
 }
