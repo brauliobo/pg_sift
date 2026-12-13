@@ -275,7 +275,7 @@ BEGIN
 		PERFORM pg_sleep(0.01);
 	END LOOP;
 END \$\$;
-VACUUM (ANALYZE) facts;
+VACUUM (FREEZE, ANALYZE) facts;
 SELECT sift.maintain('facts');
 SELECT sift.maintain('by_ent');
 SELECT sift.maintain('by_date');
