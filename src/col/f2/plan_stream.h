@@ -19,6 +19,8 @@ typedef void (*SiftPlanVisit) (void *, SiftPlanStream *, const SiftPartitionEntr
 
 extern Size sift_f2_plan_window(void);
 extern Size sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg, SiftPlanVisit visit, void *state);
+extern Size sift_f2_stream_parts_matching(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg,
+										  SiftPlanPartMatch match, SiftPlanVisit visit, void *state);
 extern void sift_f2_stream_ref(SiftPlanStream *stream, const SiftParPartRef *ref);
 extern Size sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void *arg);
 extern Size sift_f2_store_par_stream(struct SiftStoreScan *scan, Size bytes, SiftPlanEmit emit, void *arg);

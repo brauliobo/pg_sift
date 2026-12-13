@@ -508,6 +508,7 @@ walk_entries(const SiftManifestWalk *walk, SiftManifestMatch match, void *arg)
 
 typedef struct PartitionVisit
 {
+	SiftPlanPartMatch match;
 	SiftManifestPartVisit visit;
 	void	   *arg;
 	uint64		version;
@@ -520,6 +521,8 @@ visit_partition(Relation rel, const SiftPartitionEntry *entry, void *arg)
 	SiftPartTailView tail;
 
 	CHECK_FOR_INTERRUPTS();
+	if (p->match != NULL && !p->match(entry, p->arg))
+		return false;
 	sift_part_tail_read_captured(rel, entry, p->version, &tail);
 	return p->visit(rel, entry, &tail, p->version, p->arg);
 }
@@ -527,7 +530,13 @@ visit_partition(Relation rel, const SiftPartitionEntry *entry, void *arg)
 bool
 sift_manifest_walk_partitions(const SiftManifestWalk *walk, SiftManifestPartVisit visit, void *arg)
 {
-	PartitionVisit p = {.visit = visit, .arg = arg, .version = walk->version};
+	return sift_manifest_walk_matching_partitions(walk, NULL, visit, arg);
+}
+
+bool
+sift_manifest_walk_matching_partitions(const SiftManifestWalk *walk, SiftPlanPartMatch match, SiftManifestPartVisit visit, void *arg)
+{
+	PartitionVisit p = {.match = match,.visit = visit,.arg = arg,.version = walk->version};
 
 	return walk_entries(walk, visit_partition, &p);
 }

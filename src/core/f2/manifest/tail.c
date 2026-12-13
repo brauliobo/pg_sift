@@ -374,6 +374,12 @@ sift_test_f2_plan_tail_hydrations(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_INT64(plan_tail_hydrations);
 }
+
+void
+sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv)
+{
+	plan_tail_hydrations += tv->tail_backed || tv->has_col_delta;
+}
 #endif
 
 typedef enum TailLoad
