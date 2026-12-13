@@ -674,23 +674,6 @@ sift_f2_locate_ordinal(Relation rel, SiftF2Store *store, const SiftPartitionEntr
 	return loc->gb != NULL;
 }
 
-bool
-sift_f2_locate_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2PackedHit hit, void *arg)
-{
-	MemoryContext pinned;
-	const SiftPlanSnapshot *v;
-	VisitPart	vp;
-
-	if (sift_stage_holds_in(rel, tid, tid))
-		return false;
-	pinned = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	v = sift_plan_cache_get(rel, pinned);
-	vp = (VisitPart) {.rel = rel,.store = store,.view = v,.lo = tid,.hi = tid,.one_block = true,.packed = hit,.packed_arg = arg};
-	tid_index_visit(tid_index_of(rel, v, pinned), tid, tid, visit_part, &vp);
-	MemoryContextDelete(pinned);
-	return vp.packed_taken;
-}
-
 static bool
 order_part(const TidSlot *slot, void *arg)
 {
@@ -892,6 +875,15 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 		VisitPart	vp = {rel, store, v, a->tid, a->tid, true, sift_f2_gcache_get, locate_cb, a};
 		TidIndex   *ix = tid_index_of(rel, v, pins);
 
+		if (a->packed != NULL)
+		{
+			VisitPart	pvp = {.rel = rel,.store = store,.view = v,.lo = a->tid,.hi = a->tid,.one_block = true,.packed = a->packed->hit,.packed_arg = a->packed->arg};
+
+			a->packed->manifest_ver = v->manifest_version;
+			tid_index_visit(ix, a->tid, a->tid, visit_part, &pvp);
+			if (pvp.packed_taken && a->packed->found)
+				return true;
+		}
 		found = locate_candidate(&vp, ix, &read, false);
 		if (!candidate_current(&read, a, found, v->manifest_version))
 		{
@@ -972,17 +964,24 @@ sift_f2_locate_read_in(MemoryContext pins, Relation rel, SiftF2Store *store, uin
 }
 
 bool
-sift_f2_locate_checked(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, SiftF2Loc *loc, uint64 *version)
+sift_f2_locate_checked_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, SiftF2PackedTry *packed, SiftF2Loc *loc, uint64 *version)
 {
 	MemoryContext pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.check = check,.arg = arg};
+	bool		staged = sift_stage_holds_in(rel, tid, tid);
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.check = check,.arg = arg,.packed = staged ? NULL : packed};
 	bool		found;
 
-	if (sift_stage_holds_in(rel, tid, tid))
+	if (staged)
 		sift_stage_flush(rel);
 	found = locate_point(pins, store, &a, version);
 	MemoryContextDelete(pins);
 	return found;
+}
+
+bool
+sift_f2_locate_checked(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, SiftF2Loc *loc, uint64 *version)
+{
+	return sift_f2_locate_checked_packed(rel, store, tid, check, arg, NULL, loc, version);
 }
 
 #ifdef SIFT_TESTING

@@ -162,6 +162,13 @@ sift_f2_locate_checked(Relation rel, SiftF2Store *store pg_attribute_unused(), u
 }
 
 bool
+sift_f2_locate_checked_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg,
+							  struct SiftF2PackedTry *packed pg_attribute_unused(), SiftF2Loc *loc, uint64 *version)
+{
+	return sift_f2_locate_checked(rel, store, tid, check, arg, loc, version);
+}
+
+bool
 TransactionIdIsInProgress(TransactionId xid pg_attribute_unused())
 {
 	return false;
@@ -245,7 +252,7 @@ main(void)
 	use_refreshed_dv = true;
 	SIFT_CHECK(!sift_tbl_f2_vis_dirty_point(&vis, &gb, 0, &mock_loc.entry, mock_manifest_ver, &retry));
 	SIFT_CHECKF(retry && guard_depth == 0, "skew during a deletion-vector read invalidates the scan");
-	SIFT_CHECKF(!sift_tbl_f2_locate_visible(NULL, &store, mock_tid, &vis, true, &loc, &ver, &waiting),
+	SIFT_CHECKF(!sift_tbl_f2_locate_visible(NULL, &store, mock_tid, &vis, true, &loc, &ver, &waiting, NULL),
 				"row deleted in the refreshed deletion vector is invisible");
 	SIFT_CHECKF(locate_calls == 1 && hold_calls == 0 && unref_calls == 1 && loc.gb == NULL && !waiting,
 				"only a visible result transfers a granule hold");
@@ -253,7 +260,7 @@ main(void)
 	/* Staged insert waiting returns true with waiting=true */
 	reset_state(&pin, &gb);
 	mock_locate_waiting = true;
-	SIFT_CHECK(sift_tbl_f2_locate_visible(NULL, &store, mock_tid, &vis, true, &loc, &ver, &waiting));
+	SIFT_CHECK(sift_tbl_f2_locate_visible(NULL, &store, mock_tid, &vis, true, &loc, &ver, &waiting, NULL));
 	SIFT_CHECKF(waiting && loc.gb == NULL && hold_calls == 0, "waiting staged insert returns true with waiting=true");
 
 	/* row_visible path refuses SNAPSHOT_DIRTY */

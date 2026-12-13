@@ -398,7 +398,7 @@ sift_tbl_f2_vis_scan_dirty_row(SiftTblVis *v, SiftF2Store **store, SiftF2Granule
 		return true;
 	if (!retry && manifest_ver != 0)
 		return false;
-	if (sift_tbl_f2_locate_visible(v->rel, store, sift_f2_gbuf_tids(gb)[row], v, false, relocated, NULL, &waiting) && !waiting)
+	if (sift_tbl_f2_locate_visible(v->rel, store, sift_f2_gbuf_tids(gb)[row], v, false, relocated, NULL, &waiting, NULL) && !waiting)
 	{
 		*use_relocated = true;
 		return true;
@@ -628,13 +628,13 @@ check_visible(Relation rel pg_attribute_unused(), uint64 tid, const SiftF2Loc *l
 
 bool
 sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
-						   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting)
+						   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting, SiftF2PackedTry *packed)
 {
 	PointVisibility p = {.vis = vis};
 
 	*waiting = false;
 	*store = sift_f2_store_open(rel);
-	if (!sift_f2_locate_checked(rel, *store, tid, check_visible, &p, loc, manifest_ver))
+	if (!sift_f2_locate_checked_packed(rel, *store, tid, check_visible, &p, packed, loc, manifest_ver))
 	{
 		if (vis->snap->snapshot_type != SNAPSHOT_DIRTY)
 			return false;
@@ -646,6 +646,8 @@ sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTb
 		if (!sift_f2_locate_checked(rel, *store, tid, check_visible, &p, loc, manifest_ver))
 			return false;
 	}
+	if (packed != NULL && packed->found)
+		return true;
 	if (!p.visible)
 	{
 		sift_f2_gbuf_unref(loc->gb);
@@ -669,7 +671,7 @@ sift_tbl_f2_tuple_satisfies_snapshot(Relation rel, TupleTableSlot *slot, Snapsho
 	sift_stage_flush(rel);
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
 	sift_tbl_f2_vis_begin(&v, rel, snapshot);
-	ok = sift_tbl_f2_locate_visible(rel, &store, tid, &v, false, &loc, NULL, &waiting);
+	ok = sift_tbl_f2_locate_visible(rel, &store, tid, &v, false, &loc, NULL, &waiting, NULL);
 	if (ok && !waiting)
 		sift_f2_gbuf_unref(loc.gb);
 	return ok;

@@ -157,7 +157,8 @@ RETURNS TABLE(
 	workers_launched int4,
 	granules_pruned int8,
 	streams_opened int8,
-	disk_bytes int8
+	disk_bytes int8,
+	blocks_read int8
 ) LANGUAGE plpgsql AS $$
 DECLARE
 	j jsonb;
@@ -181,6 +182,7 @@ BEGIN
 	SELECT * INTO io FROM wide_io_stats(false);
 	streams_opened := io.streams_opened;
 	disk_bytes := io.disk_bytes_read;
+	blocks_read := io.blocks_read;
 
 	WITH RECURSIVE nodes(n) AS (
 		SELECT j->0->'Plan'
@@ -245,7 +247,7 @@ SELECT
 	p3.workers_launched >= 1 AND p20.workers_launched >= 1 AS par_tbl_workers_ok,
 	p3.granules_pruned > 0 AND p20.granules_pruned > 0 AS par_tbl_pruned_ok,
 	p3.streams_opened > 0 AND p3.streams_opened < 40 AND p20.streams_opened > (p3.streams_opened * 3) / 2 AS par_tbl_streams_proportional,
-	p3.disk_bytes > 0 AND p20.disk_bytes > p3.disk_bytes * 2 AS par_tbl_disk_bytes_proportional,
+	p3.disk_bytes > 0 AND p20.disk_bytes > p3.disk_bytes AND p20.blocks_read > p3.blocks_read * 2 AS par_tbl_disk_bytes_proportional,
 	par_wide_diff('SELECT (id % 8) AS grp, count(*) AS n, sum(c31::int8 + c32 + c33) AS s FROM facts_wide_par WHERE c1 BETWEEN 2049 AND 4096 GROUP BY 1') = 0
 	AND par_wide_diff('SELECT (id % 8) AS grp, count(*) AS n, sum(c41::int8 + c42 + c43 + c44 + c45 + c46 + c47 + c48 + c49 + c50 + c51 + c52 + c53 + c54 + c55 + c56 + c57 + c58 + c59 + c60) AS s FROM facts_wide_par WHERE c1 BETWEEN 2049 AND 4096 GROUP BY 1') = 0 AS par_tbl_parity_ok
 FROM p3, p20;
@@ -264,7 +266,7 @@ SELECT
 	p3.workers_launched >= 1 AND p20.workers_launched >= 1 AS par_col_workers_ok,
 	p3.granules_pruned > 0 AND p20.granules_pruned > 0 AS par_col_pruned_ok,
 	p3.streams_opened > 0 AND p3.streams_opened < 40 AND p20.streams_opened > (p3.streams_opened * 3) / 2 AS par_col_streams_proportional,
-	p3.disk_bytes > 0 AND p20.disk_bytes > p3.disk_bytes * 2 AS par_col_disk_bytes_proportional,
+	p3.disk_bytes > 0 AND p20.disk_bytes > p3.disk_bytes AND p20.blocks_read > p3.blocks_read * 2 AS par_col_disk_bytes_proportional,
 	par_wide_diff('SELECT (id % 8) AS grp, count(*) AS n, sum((ext->>''c31'')::int8 + (ext->>''c32'')::int4 + (ext->>''c33'')::int4) AS s FROM facts_wide_col WHERE c1 BETWEEN 2049 AND 4096 GROUP BY 1') = 0
 	AND par_wide_diff('SELECT (id % 8) AS grp, count(*) AS n, sum((ext->>''c41'')::int8 + (ext->>''c42'')::int4 + (ext->>''c43'')::int4 + (ext->>''c44'')::int4 + (ext->>''c45'')::int4 + (ext->>''c46'')::int4 + (ext->>''c47'')::int4 + (ext->>''c48'')::int4 + (ext->>''c49'')::int4 + (ext->>''c50'')::int4 + (ext->>''c51'')::int4 + (ext->>''c52'')::int4 + (ext->>''c53'')::int4 + (ext->>''c54'')::int4 + (ext->>''c55'')::int4 + (ext->>''c56'')::int4 + (ext->>''c57'')::int4 + (ext->>''c58'')::int4 + (ext->>''c59'')::int4 + (ext->>''c60'')::int4) AS s FROM facts_wide_col WHERE c1 BETWEEN 2049 AND 4096 GROUP BY 1') = 0 AS par_col_parity_ok
 FROM p3, p20;

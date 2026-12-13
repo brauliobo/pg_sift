@@ -214,11 +214,10 @@ row_in_granule(SiftF2GranuleBuf *gb, uint64 tid)
 
 typedef struct PackedFetch
 {
+	SiftF2PackedTry try_packed;
 	SiftTblF2Fetch *f;
 	TupleTableSlot *slot;
 	uint64		tid;
-	uint64		manifest_ver;
-	bool		found;			/* the row is in the slot */
 } PackedFetch;
 
 /* Whether the snapshot sees the insert of the rows of the granule without a version of each: a frozen granule, a part whose inserters are all settled, or the rows of one transaction */
@@ -250,19 +249,19 @@ packed_store(PackedFetch *p, SiftF2PartPin *pin, const SiftPartitionEntry *entry
 	SiftF2GranuleBuf *volatile gb = NULL;
 	const SiftColDeltaGranMap *gm = NULL;
 
-	if (!packed_visible(f, pin, entry, hit->granule_id, p->tid) || sift_vis_f2_manifest_now(rel) != p->manifest_ver)
+	if (!packed_visible(f, pin, entry, hit->granule_id, p->tid) || sift_vis_f2_manifest_now(rel) != p->try_packed.manifest_ver)
 		return;
 	PG_TRY();
 	{
 		if (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA)
 			gb = sift_f2_gcache_get(rel, f->store, pin, hit->granule_id);
-		if (gb == NULL || sift_col_delta_scan_point(f->delta, entry, gb, p->manifest_ver, &gm))
+		if (gb == NULL || sift_col_delta_scan_point(f->delta, entry, gb, p->try_packed.manifest_ver, &gm))
 		{
 			sift_f2_slot_store_packed(p->slot, rel, f->store, pin, hit->granule_id,
 									 (uint16) (hit->row_idx - pin->gdir[hit->granule_id].row_base),
 									 sift_f2_gcache_row_pack_block(rel, pin, hit->row_idx / SIFT_ROW_PACK_ROWS), hit->row_idx % SIFT_ROW_PACK_ROWS,
 									 p->tid, gb, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx);
-			p->found = true;
+			p->try_packed.found = true;
 		}
 	}
 	PG_FINALLY();
@@ -295,13 +294,11 @@ packed_hit(SiftF2PartPin *pin, const SiftPartitionEntry *entry, const SiftTidHas
 	return false;
 }
 
-static bool
-fetch_packed(SiftTblF2Fetch *f, uint64 tid, TupleTableSlot *slot)
+static inline void
+packed_try_init(SiftF2PackedTry *t, SiftF2PackedHit fn, void *arg)
 {
-	PackedFetch p = {.f = f,.slot = slot,.tid = tid,.manifest_ver = sift_vis_f2_manifest_now(f->base.rel)};
-
-	f->store = sift_f2_store_open(f->base.rel);
-	return sift_f2_locate_packed(f->base.rel, f->store, tid, packed_hit, &p) && p.found;
+	t->hit = fn;
+	t->arg = arg;
 }
 
 static void
@@ -359,8 +356,9 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	MemoryContextReset(f->rowcx);
 	for (;;)
 	{
-		row = f->gb != NULL && snapshot->snapshot_type == SNAPSHOT_MVCC && !f->vis.serializable &&
-			!sift_stage_holds_in(rel, tid, tid) && f->gb_version == sift_vis_f2_manifest_now(rel) ? row_in_granule(f->gb, tid) : -1;
+		row = f->gb != NULL && snapshot->snapshot_type == SNAPSHOT_MVCC && !f->vis.serializable ? row_in_granule(f->gb, tid) : -1;
+		if (row >= 0 && (sift_stage_holds_in(rel, tid, tid) || f->gb_version != sift_vis_f2_manifest_now(rel)))
+			row = -1;
 		if (row >= 0)
 		{
 			SIFT_POINT("sift-fetch-located");
@@ -375,14 +373,18 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 		}
 		else
 		{
+			PackedFetch packed = {.f = f,.slot = slot,.tid = tid};
 			SiftF2Loc	loc;
 			bool		waiting;
 
-			if (snapshot->snapshot_type == SNAPSHOT_MVCC && fetch_packed(f, tid, slot))
+			if (snapshot->snapshot_type == SNAPSHOT_MVCC)
+				packed_try_init(&packed.try_packed, packed_hit, &packed);
+			if (!sift_tbl_f2_locate_visible(rel, &f->store, tid, &f->vis, f->held, &loc, &f->gb_version, &waiting,
+											snapshot->snapshot_type == SNAPSHOT_MVCC ? &packed.try_packed : NULL))
+				return false;
+			if (packed.try_packed.found)
 				return true;
 			fetch_drop_granule(f);
-			if (!sift_tbl_f2_locate_visible(rel, &f->store, tid, &f->vis, f->held, &loc, &f->gb_version, &waiting))
-				return false;
 			if (waiting)
 			{
 				sift_tbl_f2_staged_stub(slot, tid);

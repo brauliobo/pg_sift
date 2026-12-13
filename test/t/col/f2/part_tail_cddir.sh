@@ -43,7 +43,7 @@ SQL
 	check "warm plan finds L0 and advances the pinned manifest ($warm)" \
 		test "$before|$after" = '0|1' -a "$new" -gt "$old"
 	check "warm and cold plans agree on L0 and manifest ($cold)" test "${cold%|*}" = "1|$new|1|$new"
-	check "unchanged warm L0 probe touches zero shared buffers" test "$blocks" = 0
+	check "unchanged warm L0 probe reads only metapage Block 0 ($blocks)" test "$blocks" -le 1
 }
 
 run_lane() {

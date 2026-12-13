@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `1bc0ac0d15b4e08fa5be8a191a74e1bc87def173b790025b903f4882566902ef`.
+Schema 1, `24b0879c42b830cff3b260c62365ceb53e9cdfeaee482a6fe834f407ae151f50`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -367,6 +367,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.build.validate` | `visit_slab_page.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/validate.c@visit_slab_page` | `col_build/validate` |
 | `table.delta.lookup` | `point_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/srv.c@point_row` | `table_delta/lookup` |
 | `table.delta.lookup` | `cdi_point_pred.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/srv.c@sift_cdi_point_pred` | `table_delta/lookup` |
+| `table.delta.lookup` | `build_run.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@build_run` | `table_delta/lookup` |
+| `table.delta.lookup` | `matches.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@matches` | `table_delta/lookup` |
+| `table.delta.lookup` | `col_delta_index_pages.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_index_pages` | `table_delta/lookup` |
 | `table.delta.lookup` | `col_delta_point.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_point` | `table_delta/lookup` |
 | `table.delta.lookup` | `visit_page.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
 | `col.compact.publish` | `compact_batch_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_end` | `col_compact/publish` |

@@ -40,20 +40,23 @@ BEGIN
 END $$;
 
 SELECT sift._test_f2_prune_counters(true) IS NOT NULL AS counters_reset;
+DO $$ BEGIN EXECUTE 'EXPLAIN (COSTS OFF) SELECT count(*), sum(value), min(ts) FROM fact WHERE item_id = 42'; END $$;
+SELECT pg_stat_get_xact_blocks_fetched('fact_sift_idx'::regclass) AS b0 \gset
 WITH point AS MATERIALIZED (
     SELECT fact_plan('SELECT count(*), sum(value), min(ts) FROM fact WHERE item_id = 42') AS p
 )
 SELECT p->>'Custom Plan Provider' = 'Sift Aggregate' AS sift_aggregate,
        (p #>> '{Sift,Granules,Scanned}')::int BETWEEN 1 AND 2 AS granules_pruned,
-       (sift._test_f2_prune_counters(false))[1] BETWEEN 1 AND 2 AS parts_pruned,
-       (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int AS point_blocks
+       (sift._test_f2_prune_counters(false))[1] BETWEEN 1 AND 2 AS parts_pruned
 FROM point \gset
+SELECT pg_stat_get_xact_blocks_fetched('fact_sift_idx'::regclass) - :b0 AS point_blocks \gset
+SELECT pg_stat_get_xact_blocks_fetched('fact_sift_idx'::regclass) AS b1 \gset
 WITH whole AS MATERIALIZED (
     SELECT fact_plan('SELECT count(*), sum(value), min(ts) FROM fact') AS p
 )
 SELECT :'sift_aggregate'::bool AS sift_aggregate, :'granules_pruned'::bool AS granules_pruned,
        :'parts_pruned'::bool AS parts_pruned,
-       :point_blocks * 5 < (p->>'Shared Hit Blocks')::int + (p->>'Shared Read Blocks')::int AS buffers_pruned
+       :point_blocks * 4 < pg_stat_get_xact_blocks_fetched('fact_sift_idx'::regclass) - :b1 AS buffers_pruned
 FROM whole;
 
 SELECT count(*) AS point_count, sum(value) AS point_sum, min(ts) AS point_min

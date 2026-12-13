@@ -11,6 +11,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/paths.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
 #include "utils/array.h"
@@ -27,7 +28,9 @@
 #include "agg/qual/step.h"
 #include "agg/sip_scan.h"
 #include "agg/vexpr.h"
+#include "core/compat.h"
 #include "core/float4.h"
+#include "core/sift.h"
 
 /* the integer a Const stands for in the order of its leaf: int2, int4, int8, date, timestamp, timestamptz; false for any other type */
 static bool
@@ -494,29 +497,36 @@ pg_counted(PlannerInfo *root, const RelOptInfo *rel, const SiftAggCardQuery *cq,
 	return counted;
 }
 
+static bool
+card_rel_apply(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const SiftAggCardQuery *cq)
+{
+	SiftCardEst est;
+	double		rest_sel = 1.0;
+
+	if (view == NULL || view->rows_from_pg)
+		return false;
+	sift_card_estimate(view, &cq->q, &est);
+	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, cq, &est))
+		return false;
+	if (cq->rest != NIL)
+		rest_sel = clauselist_selectivity(root, cq->rest, 0, JOIN_INNER, NULL);
+	rel->rows = clamp_row_est(est.est_rows * rest_sel);
+	return true;
+}
+
 bool
 sift_agg_card_rel(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view)
 {
 	SiftAggCardQuery cq;
-	SiftCardEst est;
-	double		rest_sel = 1.0;
+	bool		applied;
 
 	if (view == NULL || view->rows_from_pg || may_leak(root, rel))
 		return false;
 	sift_agg_card_query(ix != NULL && ix->indpred != NIL && ix->predOK ? ix->indrestrictinfo : rel->baserestrictinfo, rel->relid, ix, &cq);
-	sift_card_estimate(view, &cq.q, &est);
-	if (est.confidence < SIFT_AGG_CARD_TRUST || pg_counted(root, rel, &cq, &est))
-	{
-		pfree(cq.vals);
-		list_free(cq.rest);
-		return false;
-	}
-	if (cq.rest != NIL)
-		rest_sel = clauselist_selectivity(root, cq.rest, 0, JOIN_INNER, NULL);
-	rel->rows = clamp_row_est(est.est_rows * rest_sel);
+	applied = card_rel_apply(root, rel, ix, view, &cq);
 	pfree(cq.vals);
 	list_free(cq.rest);
-	return true;
+	return applied;
 }
 
 double
@@ -922,11 +932,25 @@ card_index_view(const IndexOptInfo *ix)
 static void
 sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
 {
-	if (rel->reloptkind != RELOPT_BASEREL)
+	const SiftCatalog *cat = sift_catalog();
+
+	if (rel->reloptkind != RELOPT_BASEREL || sift_rel_unique_bound(root, rel) || may_leak(root, rel))
 		return;
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if ((ix->indpred == NIL || ix->predOK) && sift_agg_card_rel(root, rel, ix, card_index_view(ix)))
+	{
+		SiftAggCardQuery cq;
+		bool		applied = false;
+
+		if (ix->relam != cat->col_am || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
+			continue;
+		sift_agg_card_query(ix->indpred != NIL ? ix->indrestrictinfo : rel->baserestrictinfo, rel->relid, ix, &cq);
+		if (cq.q.npreds > 0 || ix->indpred != NIL || rel->tuples == 0)
+			applied = card_rel_apply(root, rel, ix, card_index_view(ix), &cq);
+		pfree(cq.vals);
+		list_free(cq.rest);
+		if (applied)
 			return;
+	}
 }
 
 void

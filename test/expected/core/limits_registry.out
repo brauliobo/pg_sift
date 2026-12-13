@@ -714,8 +714,11 @@ scope.spill.encode|scope_spill_window.visits|count|observed|scope_spill/encode
 scope.spill.encode|spill_read_encoded.visits|count|observed|scope_spill/encode
 scope.spill.encode|spill_write.visits|count|observed|scope_spill/encode
 scope.spill.encode|write_column.visits|count|observed|scope_spill/encode
+table.delta.lookup|build_run.visits|count|observed|table_delta/lookup
 table.delta.lookup|cdi_point_pred.visits|count|observed|table_delta/lookup
+table.delta.lookup|col_delta_index_pages.visits|count|observed|table_delta/lookup
 table.delta.lookup|col_delta_point.visits|count|observed|table_delta/lookup
+table.delta.lookup|matches.visits|count|observed|table_delta/lookup
 table.delta.lookup|point_row.visits|count|observed|table_delta/lookup
 table.delta.lookup|visit_page.visits|count|observed|table_delta/lookup
 table.sample.analyze|analyze_start.visits|count|observed|table_sample/analyze
@@ -750,7 +753,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_stage.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
-(381 rows)
+(384 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1112,8 +1115,11 @@ scope.spill.encode|scope_spill_window.visits|count|
 scope.spill.encode|spill_read_encoded.visits|count|
 scope.spill.encode|spill_write.visits|count|
 scope.spill.encode|write_column.visits|count|
+table.delta.lookup|build_run.visits|count|
 table.delta.lookup|cdi_point_pred.visits|count|
+table.delta.lookup|col_delta_index_pages.visits|count|
 table.delta.lookup|col_delta_point.visits|count|
+table.delta.lookup|matches.visits|count|
 table.delta.lookup|point_row.visits|count|
 table.delta.lookup|visit_page.visits|count|
 table.sample.analyze|analyze_start.visits|count|
@@ -1148,7 +1154,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|
 table.vacuum.rewrite|vac_stage.visits|count|
 table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
-(381 rows)
+(384 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

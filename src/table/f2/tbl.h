@@ -261,12 +261,13 @@ extern void sift_tbl_f2_bulk_end(SiftTblF2Bulk *b);
 /* ---- granules and parts (col/f2/gbuf/gbuf.h, f2_scan.c) ---- */
 
 typedef struct SiftTblVis SiftTblVis;
+struct SiftF2PackedTry;
 
 /* A dirty snapshot learns whom to wait for when a running insert staged this address. */
 extern bool sift_tbl_f2_wait_staged(Relation rel, uint64 tid, Snapshot snapshot);
 /* Locates tid and checks visibility under vis (retrying on manifest skew for SNAPSHOT_DIRTY); returns true if visible or waiting on a staged insert (*waiting). */
 extern bool sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
-									   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting);
+									   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting, struct SiftF2PackedTry *packed);
 
 /* The slot of a row a running insert staged and has not written: every attribute null, the address set (the check of a unique index looks at whether the row is there) */
 extern void sift_tbl_f2_staged_stub(TupleTableSlot *slot, uint64 tid);

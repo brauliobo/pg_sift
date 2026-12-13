@@ -252,7 +252,9 @@ typedef struct SiftF2Loc
 } SiftF2Loc;
 
 typedef void (*SiftF2RowCheck) (Relation rel, uint64 tid, const SiftF2Loc *loc, void *arg);
+struct SiftF2PackedTry;
 extern bool sift_f2_locate_checked(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, SiftF2Loc *loc, uint64 *version);
+extern bool sift_f2_locate_checked_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2RowCheck check, void *arg, struct SiftF2PackedTry *packed, SiftF2Loc *loc, uint64 *version);
 
 /* The row as the parts the manifest lists have it, without writing the stage or the slabs: a row they hold is not found */
 extern bool sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);

@@ -276,6 +276,12 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_delta_lookup_cdi_point_pred_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_lookup_build_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_lookup_matches_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_lookup_col_delta_index_pages_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_delta_lookup_col_delta_point_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_delta_lookup_visit_page_visits:

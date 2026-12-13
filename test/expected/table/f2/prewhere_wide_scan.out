@@ -5,6 +5,10 @@ SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET jit = off;
+CREATE FUNCTION pg_temp.wide_io_stats(reset bool)
+RETURNS TABLE(blocks_read int8, disk_bytes_read int8, raw_bytes_served int8, streams_opened int8,
+              cache_hits int8, cache_misses int8)
+AS 'pg_sift', 'sift_test_wide_io_stats' LANGUAGE C STRICT;
 CREATE FUNCTION pg_temp.sift_metrics(q text, OUT blocks bigint, OUT scanned bigint, OUT pruned_zone bigint, OUT pruned_skip bigint, OUT point_rows bigint, OUT parity bool)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -13,12 +17,13 @@ DECLARE
 	a text;
 	b text;
 BEGIN
+	PERFORM pg_temp.wide_io_stats(true);
 	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO j;
 	SELECT x INTO n FROM jsonb_path_query(j, 'lax $.** ? (exists(@."Sift"))') x LIMIT 1;
 	IF n IS NULL THEN
 		RAISE EXCEPTION 'Expected Sift plan node in EXPLAIN JSON: %', j;
 	END IF;
-	blocks := coalesce((n->>'Shared Hit Blocks')::bigint, 0) + coalesce((n->>'Shared Read Blocks')::bigint, 0);
+	SELECT blocks_read INTO blocks FROM pg_temp.wide_io_stats(false);
 	scanned := coalesce((n->'Sift'->'Granules'->>'Scanned')::bigint, 0);
 	pruned_zone := coalesce((n->'Sift'->'Granules'->>'Pruned By Zone Map')::bigint, 0);
 	pruned_skip := coalesce((n->'Sift'->'Granules'->>'Pruned By Skip Index')::bigint, 0);
@@ -95,7 +100,7 @@ FROM pg_temp.sift_metrics(
 -- late materialization skips loading payload cols on non-matching granules and sparse-decodes the 1 matching row.
 SELECT
 	parity AS wide_selective_parity,
-	blocks < :wide_full_blocks AS wide_selective_fewer_blocks
+	:wide_full_blocks > 0 AND blocks > 0 AND blocks < :wide_full_blocks AS wide_selective_fewer_blocks
 FROM pg_temp.sift_metrics(
 	'SELECT count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM facts WHERE id = 12345 AND metric_a = 485');
  wide_selective_parity | wide_selective_fewer_blocks 
@@ -106,7 +111,7 @@ FROM pg_temp.sift_metrics(
 -- Selective PREWHERE matching 0 rows skips loading all 12 payload columns and their dictionaries.
 SELECT
 	parity AS wide_empty_parity,
-	blocks < :wide_full_blocks / 2 AS wide_empty_fewer_blocks
+	:wide_full_blocks > 0 AND blocks > 0 AND blocks < :wide_full_blocks / 2 AS wide_empty_fewer_blocks
 FROM pg_temp.sift_metrics(
 	'SELECT count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM facts WHERE id = 12345 AND metric_a = 999');
  wide_empty_parity | wide_empty_fewer_blocks 

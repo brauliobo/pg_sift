@@ -6361,8 +6361,10 @@ table/f2/col_delta/overlay.c	callback	unref_callback
 table/f2/col_delta/overlay.c	loop	collect_batch_row collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
 table/f2/col_delta/overlay.c	loop*2	sift_col_delta_collect_page
 table/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
-table/f2/col_delta/point.c	allocate loop	sift_col_delta_point
+table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages sift_col_delta_point
+table/f2/col_delta/point.c	allocate*4 loop*3	build_run
 table/f2/col_delta/point.c	loop	visit_page
+table/f2/col_delta/point.c	loop*2	matches
 table/f2/col_delta/scan.c	allocate*2	scan_part_get sift_col_delta_scan_begin
 table/f2/col_delta/scan.c	callback	patch_decoded scan_release
 table/f2/col_delta/scan.c	loop	scan_granule sift_col_delta_scan_set_attnums

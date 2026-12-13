@@ -10,6 +10,7 @@
 #include "storage/bufmgr.h"
 #include "storage/read_stream.h"
 
+#include "core/cache_lru.h"
 #include "core/shm/dsmreg.h"
 #include "core/compat.h"
 #include "core/maint/pace.h"
@@ -259,16 +260,109 @@ sift_ios_wide_note_disk(uint64 bytes)
 	WIDE_STAT_ADD(disk_bytes_read, bytes);
 }
 
+typedef struct WideBlkKey
+{
+	RelFileLocator locator;
+	BlockNumber header_blk;
+	uint32		part_id;
+	uint64		part_gen;
+	uint32		stream_id;
+	uint32		block_idx;
+} WideBlkKey;
+
+typedef struct WideBlkEntry
+{
+	WideBlkKey	key;
+	SiftCacheLruNode node;
+	uint32		bytes;
+	char	   *data;
+} WideBlkEntry;
+
+static void
+wide_blk_drop(void *entry)
+{
+	WideBlkEntry *e = entry;
+
+	if (e->data != NULL)
+	{
+		sift_cache_free(e->data);
+		e->data = NULL;
+	}
+}
+
+static SiftCacheLru wide_blk_lru;
+static const SiftCacheKind wide_blk_kind = SIFT_CACHE_LRU_KIND("core_f2_wide_blocks", &wide_blk_lru);
+static SiftCacheLru wide_blk_lru = SIFT_CACHE_LRU("sift cache wide blocks", WideBlkKey, WideBlkEntry, node, wide_blk_drop, &wide_blk_kind);
+
 void
 sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
 						 SiftBlockLoadFn loader, void *loader_arg)
 {
-	char	   *raw;
-	uint32		got;
+	WideBlkKey	wk;
+	char	   *volatile raw;
+	uint32		got = 0;
+	bool		use_cache = key->cacheable && sift_cache_limit_bytes() > 0;
+	bool		try_cache;
 
 	WIDE_STAT_ADD(blocks_read, 1);
 	WIDE_STAT_ADD(raw_bytes_served, slice_len);
-	raw = palloc(SIFT_WIDE_BLOCK_SIZE);
+	if (use_cache)
+	{
+		WideBlkEntry *e;
+
+		memset(&wk, 0, sizeof(wk));
+		wk.locator = key->locator;
+		wk.header_blk = key->header_blk;
+		wk.part_id = key->part_id;
+		wk.part_gen = key->part_gen;
+		wk.stream_id = key->stream_id;
+		wk.block_idx = key->block_idx;
+		e = sift_cache_lru_find(&wide_blk_lru, &wk);
+		if (e != NULL)
+		{
+			sift_cache_lru_touch(&wide_blk_lru, e);
+			WIDE_STAT_ADD(cache_hits, 1);
+			SIFT_INVARIANT(slice_off + slice_len <= e->bytes,
+						   "sift: wide stream %u block %u cached %u bytes, need [%u, +%u)",
+						   key->stream_id, key->block_idx, e->bytes, slice_off, slice_len);
+			memcpy(dst, e->data + slice_off, slice_len);
+			return;
+		}
+	}
+	try_cache = use_cache && key->cache_put && sift_cache_room(SIFT_WIDE_BLOCK_SIZE);
+	raw = MemoryContextAlloc(try_cache ? sift_cache_lru_context(&wide_blk_lru) : CurrentMemoryContext, SIFT_WIDE_BLOCK_SIZE);
+	if (try_cache)
+	{
+		WideBlkEntry *e;
+
+		PG_TRY();
+		{
+			got = loader(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE);
+			WIDE_STAT_ADD(cache_misses, 1);
+			SIFT_INVARIANT(slice_off + slice_len <= got, "sift: wide stream %u block %u returned %u bytes, need [%u, +%u)",
+						   key->stream_id, key->block_idx, got, slice_off, slice_len);
+			memcpy(dst, raw + slice_off, slice_len);
+			if (got > 0)
+			{
+				e = sift_cache_lru_enter(&wide_blk_lru, &wk);
+				e->bytes = got;
+				e->data = raw;
+				raw = NULL;
+				if (!sift_cache_commit())
+					sift_cache_lru_remove(&wide_blk_lru, e);
+			}
+		}
+		PG_CATCH();
+		{
+			if (raw != NULL)
+				sift_cache_free(raw);
+			PG_RE_THROW();
+		}
+		PG_END_TRY();
+		if (raw != NULL)
+			sift_cache_free(raw);
+		return;
+	}
 	got = loader(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE);
 	WIDE_STAT_ADD(cache_misses, 1);
 	SIFT_INVARIANT(slice_off + slice_len <= got, "sift: wide stream %u block %u returned %u bytes, need [%u, +%u)",

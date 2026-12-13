@@ -38,7 +38,13 @@ extern void sift_f2_gcache_forget(const RelFileLocator *locator);
 
 /* Offers the rows that the address hash of a part with a row pack names for the address (the hits) to hit, part by part, until it returns true; true when it did. No granule is read, no slab is flushed and the stage of the transaction is not written: an address the stage holds is not offered */
 typedef bool (*SiftF2PackedHit) (SiftF2PartPin *pin, const SiftPartitionEntry *entry, const SiftTidHashHit *hits, int nhits, void *arg);
-extern bool sift_f2_locate_packed(Relation rel, SiftF2Store *store, uint64 tid, SiftF2PackedHit hit, void *arg);
+typedef struct SiftF2PackedTry
+{
+	SiftF2PackedHit hit;
+	void	   *arg;
+	uint64		manifest_ver;
+	bool		found;
+} SiftF2PackedTry;
 
 /* The cached granule, row and partition for a TID, including rows still in a micro-slab. */
 extern bool sift_f2_locate_cached_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc);

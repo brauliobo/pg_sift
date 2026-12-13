@@ -169,6 +169,7 @@ typedef struct LocateArg
 	void	   *arg;
 	SiftF2LocateRemap remap;
 	SiftF2RowCheck check;
+	struct SiftF2PackedTry *packed;
 	bool		published;
 #ifdef SIFT_TESTING
 	int			requests;
