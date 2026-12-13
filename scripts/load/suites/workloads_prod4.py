@@ -294,7 +294,7 @@ def pool_conn_churn_shm_ledger(ctx):
     ctx.close_sessions()
     grown = {p: p1[p].used - p0[p].used for p in p0}
     held = sum(g for p, g in grown.items() if p not in SHM_RINGS)
-    over = sum(max(0, p1[p].over_share) for p in SHM_RINGS)
+    over = sum(max(0, p1[p].over_share) for p in SHM_RINGS if p in p1)
     left = int(db.val("SELECT count(*) FROM pg_class WHERE relname LIKE 'cc\\_%' AND relnamespace = 'load_case'::regnamespace"))
     return base(ctx, busy, 'w', **add(multi_kept(db, 'e', ws[:24]), {'lost_rows': left}), oracle_mismatch=oracles(db), shm_used_after=max(0, held),
                 shm_refusals=sum(p1[p].refusals - r0[p].refusals for p in p0), shm_over_share=over, cycles=sum(w.ledger for w in ws[48:]),

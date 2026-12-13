@@ -266,7 +266,7 @@ def tenant_part_cache_churn(ctx):
                 oracle_mismatch=oracle(ctx.db, 'SELECT tenant, sum(v) FROM pe GROUP BY tenant ORDER BY 1', 'sift.enable_agg'), **mem_delta(ctx, before, after))
 
 
-MANIFEST = "SELECT used_bytes, refusals FROM sift.shared_memory_pools() WHERE pool = 'manifest'"
+MANIFEST = 'SELECT coalesce(sum(used_bytes), 0), coalesce(sum(refusals), 0) FROM sift.shared_memory_pools()'
 
 
 def tenant_ddl_drop_shm_reclaim(ctx):

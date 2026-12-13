@@ -500,6 +500,9 @@ class Harness(unittest.TestCase):
         db = types.SimpleNamespace(run=lambda sql: ['col_dict|4096|1|0', 'manifest|8192|2|64'])
         self.assertEqual(w4.pools(db)['manifest'], w4.Pool(used=8192, refusals=2, over_share=64))
         self.assertEqual(w4.refused(db), 3)
+        empty = types.SimpleNamespace(run=lambda sql: [])
+        self.assertEqual(w4.pools(empty), {})
+        self.assertEqual(w4.refused(empty), 0)
 
     def test_lwlock_sampler_excludes_walwrite_only(self):
         self.assertIn("wait_event_type = 'LWLock' AND wait_event IS DISTINCT FROM 'WALWrite'", collect.WAITS)

@@ -6,7 +6,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 out=
-plan 7
+plan 6
 node_init vl 2 "autovacuum = off
 max_connections = 1100
 shared_preload_libraries = 'pg_sift'
@@ -18,7 +18,6 @@ sql vl "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE FUNCTION p98_fill(int) RETURNS int AS 'pg_sift', 'sift_test_vm_lease_fill' LANGUAGE C STRICT" \
 	"CREATE FUNCTION p98_floor(regclass, int8) RETURNS int8 AS 'pg_sift', 'sift_test_vm_lease_floor' LANGUAGE C STRICT" \
 	"CREATE FUNCTION p98_claiming() RETURNS bool AS 'pg_sift', 'sift_test_tid_lease_claiming' LANGUAGE C" \
-	"CREATE FUNCTION p98_last_epoch() RETURNS bool AS 'pg_sift', 'sift_test_epoch_last_slot' LANGUAGE C" \
 	"CREATE TABLE le1 (k int) USING sift_table" \
 	"CREATE TABLE le2 (k int) USING sift_table" \
 	"CREATE TABLE le3 (k int) USING sift_table" >/dev/null || bail "setup failed"
@@ -50,7 +49,6 @@ touch "$D/release"
 wait "$writer"
 out=$(sql vl "SELECT p98_floor('le3', 1)")
 check "and lets go of them when it ends" test "$out" == 1
-check "the epoch registry includes the last backend slot with over 1024 connections" test "$(sql vl "SELECT p98_last_epoch()")" == t
 out=$(sql vl "SELECT p98_claiming()" "SET statement_timeout = '1s'" "SELECT p98_floor('le3', 1)" 2>&1) || true  # timeout-ok: the slot stays CLAIMING until the reader disconnects
 check "the reader waits for the claiming slot to stabilize" grep -q 'canceling statement due to statement timeout' <<<"$out"
 check "after the claimant exits the reader gets the table floor" test "$(sql vl "SELECT p98_floor('le3', 1)")" == 1

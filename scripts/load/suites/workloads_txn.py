@@ -9,12 +9,11 @@ import time
 
 sys.dont_write_bytecode = True
 
-from cases import LoadCase  # noqa: E402
+from cases import MANIFEST, LoadCase  # noqa: E402
 from collect import AGG, BM, N, add, base, engines, kept, ledger_writes, nxt, oracle, p99_ratio, row3, tbl, zipf  # noqa: E402
 from suites.common import Limits, prepared_left  # noqa: E402
 
 SPACE = "SELECT coalesce(sum(pending_blocks), 0) FROM sift.space('{r}')"
-MANIFEST = "SELECT used_bytes, refusals FROM sift.shared_memory_pools() WHERE pool = 'manifest'"
 LOST = ('57P01', '08006')
 
 
