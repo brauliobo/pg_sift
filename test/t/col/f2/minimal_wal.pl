@@ -12,6 +12,7 @@ my $node = sift_node('minimal');
 $node->append_conf('postgresql.conf', "sift.test_create_format1 = off\nwal_level = minimal\nmax_wal_senders = 0\nwal_skip_threshold = 0");
 $node->start;
 install_sift_test($node, 'the index is read through sift._test_f2_check_keys');
+$node->safe_psql('postgres', 'CREATE EXTENSION pg_walinspect');
 
 my $load = qq{
 	CREATE TABLE ev (id bigint, tenant int, status text, name text, amount numeric(12, 2), score float8);
@@ -22,7 +23,16 @@ my $before = $node->safe_psql('postgres', 'SELECT pg_current_wal_insert_lsn()');
 $node->safe_psql('postgres', "BEGIN; $load $index; COMMIT;");
 my $after = $node->safe_psql('postgres', 'SELECT pg_current_wal_insert_lsn()');
 my $bytes = $node->safe_psql('postgres', "SELECT '$after'::pg_lsn - '$before'::pg_lsn");
-cmp_ok($bytes / $rows, '<=', 1.0, "the table and its index, built in one transaction under wal_level = minimal, log at most one byte a row ($bytes bytes, $rows rows)");
+my $data_wal = $node->safe_psql('postgres', qq{
+	SELECT count(*) FROM pg_get_wal_block_info('$before', '$after', false)
+	WHERE reldatabase = (SELECT oid FROM pg_database WHERE datname = current_database())
+	  AND relfilenode IN (pg_relation_filenode('ev'), pg_relation_filenode('ev_idx'))});
+is($data_wal, 0, 'the table and its index, built in one transaction under wal_level = minimal, write zero page WAL records');
+my $generic_wal = $node->safe_psql('postgres', qq{
+	SELECT coalesce(sum(record_length), 0) FROM pg_get_wal_records_info('$before', '$after')
+	WHERE resource_manager = 'Generic'});
+is($generic_wal, 0, 'the index writes zero generic WAL bytes');
+cmp_ok($bytes, '<=', 65536, "the transaction writes only catalog DDL WAL ($bytes bytes, $rows rows)");
 
 my $size = $node->safe_psql('postgres', "SELECT pg_relation_size('ev_idx')");
 cmp_ok($size / $rows, '<=', 30, 'the index takes at most 30 bytes a row');
