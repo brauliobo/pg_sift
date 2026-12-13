@@ -644,6 +644,8 @@ typedef struct SiftScopeBuildSpec
 	uint32		append_dict_n;
 	struct SiftScopeWrite *output, *scratch;
 	bool		partial;
+	uint32		key_shard_id;		/* when key_shard_n > 1: only accumulate keys with ord % key_shard_n == key_shard_id */
+	uint32		key_shard_n;		/* 0 or 1: all keys (unsharded) */
 	volatile uint32 *em_dropped;	/* optional shared parallel abort flag for entity_month */
 	uint64	   *end_peak_bytes;		/* optional peak bytes of build context tree during build_end */
 	int64	  **dirty_keys_out;		/* optional out: sorted keys rewritten by partial refresh (NULL on full rebuild) */
@@ -668,6 +670,7 @@ extern void sift_scope_build_seed_dict(SiftScopeBuild *b, const SiftScopeMeta *o
 extern void sift_scope_build_seed_strs(SiftScopeBuild *b, const char *const *strs, const uint32 *lens, uint32 n);
 /* The hook of a granule just finished (plain CREATE INDEX: the source holds hot arrays) and the pass over cold parts (CREATE INDEX CONCURRENTLY) */
 extern void sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx);
+extern bool sift_scope_build_reports_granule(const SiftScopeBuild *b, uint32 gidx);
 extern void sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src);
 
 /* The granules a key takes in a rebuild of some of its nodes: for the key of ordinal k of the pair map, gidx[off[k]..off[k + 1]) ascending */

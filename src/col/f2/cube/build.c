@@ -22,51 +22,12 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 
-#define RING_ADAPT_KEYS		16
-#define RING_BIG_KEY_ROWS	2000
-#define RING_DEPTH_EXTRA	12
 /*
  * Cap distinct members tracked per open L1 node so few-key/high-cardinality scopes
  * stay O(1) in build memory and avoid oversized L1 Bloom filters; once exceeded,
  * the node falls back to its [member_lo, member_hi] range check.
  */
 #define L1_MEMBERS_CAP		4096
-
-/* STOR[STOR-SCOPE-02]: ring depth at keys >= 16: ring 0 32 or 16, extras 12 (12 B*depth*keys) */
-uint32
-sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
-{
-	if (spec->topk != 0)
-		return spec->topk;
-	if (spec->nrows == 0 || nkeys < RING_ADAPT_KEYS)
-		return SIFT_SCOPE_TOPK_CAP;
-	if (ring > 0)
-		return RING_DEPTH_EXTRA;
-	return spec->nrows / nkeys >= RING_BIG_KEY_ROWS ? 32 : 16;
-}
-
-#define SIFT_SCOPE_POOL_INLINE_MAX	(UINT64CONST(32) << 20)
-
-uint64
-sift_scope_inline_pool_cap(uint64 maint_eighth)
-{
-	const uint64 max_cap = (uint64) (MaxAllocSize / 2) - 1;
-	const uint64 lim = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
-	const uint64 capped = temp_file_limit != 0 ? Min(maint_eighth, SIFT_SCOPE_POOL_INLINE_MAX) : maint_eighth;
-	const uint64 floor = Min((uint64) SIFT_SCOPE_POOL_INLINE, Max(maint_eighth * 4, (uint64) BLCKSZ));
-	const uint64 raw = lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(floor, capped);
-
-	return Min(raw, max_cap);
-}
-
-/* A key of one row: its accumulator, the leaves of its two cubes and, with a time leaf, a month cube and a day at each level */
-Size
-sift_scope_build_key_bytes(SiftScopeShape shape, bool timed)
-{
-	const Size	leaves = sizeof(SiftScopeLeafAgg) * shape.nmeas;
-
-	return sizeof(KeyAcc) + 2 * leaves + (timed ? 2 * (sizeof(SiftScopeMonthEntry) + leaves + sizeof(SiftScopeDayEntry)) : 0);
-}
 
 SiftScopeBuild *
 sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
@@ -181,13 +142,15 @@ sift_scope_build_set_mask(SiftScopeBuild *b, const SiftScopeGranMask *mask)
 	b->mask = mask;
 }
 
-/* The key takes the granule: always, unless a mask limits the granules of each key */
+/* The key takes the granule: always, unless sharding or a mask limits the granules of each key */
 static bool
 key_takes(const SiftScopeBuild *b, uint32 ord, uint32 gidx)
 {
 	uint32		lo,
 				hi;
 
+	if (!sift_sbld_key_in_shard(b, ord))
+		return false;
 	if (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi))
 		return true;
 	lo = b->mask->off[ord];
@@ -567,7 +530,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 					MemoryContextSwitchTo(old);
 				}
 			}
-			if (single && em_want(b, gidx))
+			if (single && em_want(b, gidx) && sift_sbld_em_in_shard(b, h->member.min))
 				em_fold_granule(b, src, gidx, h, &gc, all_excl ? 1 : 0);
 		}
 		sift_sbld_cut_if_full(b);
@@ -651,6 +614,8 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 		ref_append(k, gidx, slice);
 		close_ref(b, k);
 	} while (sift_spm_next(&owners, &ord));
+	if (single && !cube_read && em_want(b, gidx) && sift_sbld_em_in_shard(b, h->member.min))
+		em_fold_granule(b, src, gidx, h, NULL, all_excl ? 1 : 0);
 	if (stored == &remapped)
 		sift_scube_free(&remapped);
 }
@@ -687,6 +652,18 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 				want_em = em_want(b, gidx);
 
 	sift_phase_visit(sift_resource_id(scope_cube_cut, granule_cut_visits, count));
+	if (b->spec.key_shard_n > 1 && h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max &&
+		!(want_em && sift_sbld_em_in_shard(b, h->member.min)))
+	{
+		SiftScopeOwners chk = sift_spm_owners(b->pm, h->member.min);
+		uint32		o;
+		bool		need = false;
+
+		while (!need && sift_spm_next(&chk, &o))
+			need = (o != skip_ord && sift_sbld_key_in_shard(b, o));
+		if (!need)
+			return false;
+	}
 	memset(&rows, 0, sizeof(rows));
 	rows.want_filter = b->spec.row_filter || (b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
 	for (uint32 r = 1; r < b->nrings; r++)
@@ -706,7 +683,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		if (excl && !dual)
 			continue;
 		m = rows.member[r];
-		if (want_em)
+		if (want_em && sift_sbld_em_in_shard(b, m))
 			sift_em_add_row_map(b->em, m, &rows, r, map, excl ? 1 : 0);
 		if (!have || m != prev)
 		{
@@ -930,7 +907,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 		}
 		else
 		{
-			if (em_want(b, gidx))
+			if (em_want(b, gidx) && sift_sbld_em_in_shard(b, h.member.min))
 				em_fold_granule(b, src, gidx, &h, NULL, 0);
 			b->stats.skipped++;
 		}
@@ -976,9 +953,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	}
 	b->run_granules++;
 	b->in_granule = false;
-	sift_sbld_measure(b);
-	if (sift_sbld_evict_if_over(b) && sift_sbld_runs_allowed(b))
-		sift_sbld_run_cut(b);
+	sift_sbld_enforce_budget(b);
 	OUT_BUILD();
 }
 

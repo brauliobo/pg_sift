@@ -21,6 +21,7 @@
 #include "core/catname.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/progress.h"
+#include "core/progress.h"
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/sift.h"
@@ -329,7 +330,22 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_derived_depend(index, old, base.rel);
 	sift_col_meta_init(index, ops->kind, SIFT_F21_DERIVED_INDEX, 0, 0);
 	if (!sync || !info->ii_Concurrent || ops->prepare_concurrent_scan == NULL)
-		populate_index(heap, index, &base, sync, info);
+	{
+		const bool	prog = sync && !sift_progress_in_build();
+
+		if (prog)
+			sift_progress_build(index);
+		PG_TRY();
+		{
+			populate_index(heap, index, &base, sync, info);
+		}
+		PG_FINALLY();
+		{
+			if (prog)
+				sift_progress_build_end();
+		}
+		PG_END_TRY();
+	}
 	result->heap_tuples = -1;
 	if (!sync && sift_async_maintenance && sift_maint_workers_disabled())
 		ereport(WARNING,

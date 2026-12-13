@@ -93,7 +93,7 @@ SELECT sift._test_f2_scope_rebuild('events_clustered_idx') = 0 AS rebuilt_3a;
 SELECT pure > 0 AS used_pure_cubes,
        row_decodes < granules AS avoided_full_row_decode,
        l1_flushes > 0 AS had_l1_flushes,
-       (evictions > 0 OR l2_spills > 0) AS exercised_evict_or_spill,
+       (runs > 0 OR evictions > 0 OR l2_spills > 0) AS exercised_evict_or_spill,
        peak_live <= 2 * 2 * 1024 * 1024 AS bounded_peak_live,
        last_mode = 'build' AS mode_is_build
 FROM sift._test_f2_scope_build_stats(true);

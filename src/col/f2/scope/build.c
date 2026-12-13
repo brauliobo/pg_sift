@@ -29,6 +29,7 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/progress.h"
 #include "core/sift.h"
 #include "core/tempfile.h"
 #include "table/f2/tbl.h"
@@ -571,12 +572,24 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2S
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2ScopeCfg cfg = *base;
 	SiftManifestScopeRef ref;
+	const bool	prog = !sift_progress_in_build();
 #ifdef SIFT_TESTING
 	const BufferUsage start = pgBufferUsage;
 	const WalUsage wal = pgWalUsage;
 #endif
 
-	ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, 0, summary);
+	if (prog)
+		sift_progress_build(storage->summaries);
+	PG_TRY();
+	{
+		ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, 0, summary);
+	}
+	PG_FINALLY();
+	{
+		if (prog)
+			sift_progress_build_end();
+	}
+	PG_END_TRY();
 #ifdef SIFT_TESTING
 	if (cfg.report_progress)
 		elog(DEBUG1, "scope summary pid=%d hits=" INT64_FORMAT " reads=" INT64_FORMAT " dirtied=" INT64_FORMAT " written=" INT64_FORMAT

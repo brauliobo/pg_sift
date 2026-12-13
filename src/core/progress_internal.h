@@ -57,6 +57,9 @@ typedef struct ProgressSample
 	TimestampTz updated;
 	uint64		done;
 	uint64		bytes;
+	uint64		mem_bytes;
+	uint64		mem_budget;
+	uint64		spills;
 	uint64		io[IO_COUNT];
 	uint64		value[PROGRESS_CELLS];
 	uint64		peak[PROGRESS_CELLS];

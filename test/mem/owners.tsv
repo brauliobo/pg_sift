@@ -3688,7 +3688,7 @@ col/f2/cube/assemble.c	loop*2	em_collect_section_ents sift_refresh_job_changed
 col/f2/cube/assemble.c	loop*3	rebuild_affected_em
 col/f2/cube/build.c	allocate	key_ensure_l1_excl
 col/f2/cube/build.c	allocate loop	sift_scope_dict_map
-col/f2/cube/build.c	allocate loop*11	granule_cut
+col/f2/cube/build.c	allocate loop*12	granule_cut
 col/f2/cube/build.c	allocate loop*2	sift_scope_build_begin
 col/f2/cube/build.c	allocate*2	member_note node_append sift_scope_build_add_part
 col/f2/cube/build.c	loop	key_takes member_rows months_note months_note_days part_gen_of sift_scope_build_pass2 sift_scope_build_pass_list sift_scope_build_seed_dict sift_scope_build_seed_strs tail_offer
@@ -3702,7 +3702,7 @@ col/f2/cube/build_end.c	loop	coalesce_end_run decode_l1_refs emit_node_direct en
 col/f2/cube/build_run.c	allocate	sift_sbld_member_put sift_sbld_raw_open
 col/f2/cube/build_run.c	allocate loop*2	sift_sbld_member_sort
 col/f2/cube/build_run.c	allocate*2 loop	sift_sbld_key_new
-col/f2/cube/build_run.c	allocate*2 loop*3	run_write
+col/f2/cube/build_run.c	allocate*2 loop*2	run_write
 col/f2/cube/build_run.c	allocate*3	keys_grow sift_sbld_run_begin
 col/f2/cube/build_run.c	allocate*3 loop	cursors_open
 col/f2/cube/build_run.c	allocate*4 loop*2	fold_key

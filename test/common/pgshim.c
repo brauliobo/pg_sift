@@ -102,6 +102,11 @@ sift_progress_page(void)
 }
 
 __attribute__((weak)) void
+sift_progress_build_mem(uint64 mem_bytes pg_attribute_unused(), uint64 mem_budget pg_attribute_unused(), uint64 spills pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
 sift_fsm_track_alloc(Relation rel pg_attribute_unused())
 {
 }

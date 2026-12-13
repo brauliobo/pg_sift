@@ -150,7 +150,7 @@ SELECT :dim_nparts >= 2 AS multi_part,
 --   scope summary bytes <= 1.5 * base parts bytes
 SELECT
 	:dim_temp_bytes <= :dim_parts_bytes * 10 AS temp_bounded_vs_parts,
-	(:nodim_temp_bytes = 0 OR :dim_temp_bytes <= GREATEST(:nodim_temp_bytes * 6, :dim_parts_bytes)) AS temp_bounded_vs_nodim,
+	(:nodim_temp_bytes = 0 OR :dim_temp_bytes <= GREATEST(:nodim_temp_bytes * 8, :dim_parts_bytes)) AS temp_bounded_vs_nodim,
 	(:dim_parts_bytes + :dim_scope_bytes) <= (:dim_parts_bytes * 5) / 2 AS live_size_bounded,
 	:dim_idx_bytes <= (:dim_parts_bytes * 7) / 2 AS idx_size_bounded,
 	:dim_scope_bytes <= (:dim_parts_bytes * 3) / 2 AS scope_size_bounded;

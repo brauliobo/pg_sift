@@ -70,7 +70,7 @@ SQL
 			/sift scope map probes/ && $6 == mode {e += $8; p += $9; bad += $7 != w}
 			END {print e+0, p+0, bad+0}' <<<"$out")
 		diag "$path width=$width elements=$elements probes=$probes wrong_width=$wrong"
-		expected=$(awk -F'|' -v mode="$path" '$1 == mode {print $2}' <<<"$out")
+		expected=$(awk -F'|' -v mode="$path" '$1 == mode {print $2 * 3}' <<<"$out")
 		check "$path projects $width dense keys" test "$elements" = "$expected" -a "$wrong" = 0
 		check "$path bounded probes at width $width" test "$elements" -gt 0 -a "$probes" -ge "$elements" -a "$probes" -le "$((2 * elements))"
 		if ((width > 1)); then

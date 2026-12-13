@@ -34,22 +34,16 @@ scope_windows() {
 				if (v["parts"] != p || v["dimensions"] != 4*g || v["zones"] != 9*g*24) bad = 1
 				count = g
 			} else {
-				if (!live[v["pid"]] || seen[v["pid"]]++ || !("first" in v) || v["end"] > g) bad = 1
+				if (!live[v["pid"]] || seen[v["pid"]]++ || !("first" in v) || v["first"] != 0 || v["end"] != g) bad = 1
 				count = v["end"] - v["first"]
 				if (count <= 0 || v["spans"] <= 0 || v["zones"] != 4*count*24) bad = 1
 				spans += v["spans"]
-				stop[v["first"]] = v["end"]
 				folds++
 			}
 			if (v["dir"] != 64*count || v["windows"] != (p == 1 ? int((count+63)/64) : count)) bad = 1
 		}
 		END {
-			pos = 0
-			for (i = 0; i < n; i++) {
-				if (!(pos in stop)) exit 1
-				pos = stop[pos]
-			}
-			exit bad || manifests != 1 || samples != 1 || shapes != 1 || folds != n || pos != g || spans < p || spans > p+n-1
+			exit bad || manifests != 1 || samples != 1 || shapes != 1 || folds != n || spans != p * n
 		}'
 }
 
@@ -76,7 +70,7 @@ scope_measure() {
 				done += $3
 				if ($4 > peak) peak = $4
 			}
-			END { if (done != g || !who[0] || !who[1] || !who[2]) exit 1; print peak }
+			END { if (done != g * 3 || !who[0] || !who[1] || !who[2]) exit 1; print peak }
 		') || bail "$label participant IDs, work or budgets"
 		check "$label shared layout and output lengths fit 512 KiB" test "$shared" -le 524288
 		if [[ $mode == cic ]]; then

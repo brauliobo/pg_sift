@@ -38,7 +38,7 @@ BEGIN
 	PERFORM sift._test_f2_scope_build_stats(true);
 	EXECUTE format('CREATE INDEX %I ON answer_facts USING sift_col (id, member_id, at, gone, kind, iv, fv, rare, metrics) WITH (key_order = ''id'', '
 		'paths = ''metrics.* float8'', buckets = ''metrics.*: [1.0, 4.0]'', scope = ''key_id: member_id -> answer_scope(member_id, key_id)'')', name);
-	SELECT current_setting('sift.test_col_workers')::int > 0, s.evictions + s.l2_spills > 0 INTO launched, pressed
+	SELECT current_setting('sift.test_col_workers')::int > 0, s.runs + s.evictions + s.l2_spills > 0 INTO launched, pressed
 		FROM sift._test_f2_scope_build_stats(false) s;
 END $$;
 

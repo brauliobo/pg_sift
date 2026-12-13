@@ -687,7 +687,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	update_stream_room(b, st);
 
-	key_cx = sift_mem_allocset_create(b->run_cx, "scope build end key");
+	key_cx = sift_mem_allocset_exact_create(b->run_cx, "scope build end key");
 	raw = b->nruns > 0 ? sift_sbld_raw_open(b) : NULL;
 	for (uint32 ki = 0;; ki++)
 	{

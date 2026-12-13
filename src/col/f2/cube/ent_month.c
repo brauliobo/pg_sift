@@ -306,6 +306,16 @@ sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag)
 		a->abort_flag = flag;
 }
 
+void
+sift_em_set_shard(SiftEntityMonthAcc *a, uint32 shard_id, uint32 shard_n)
+{
+	if (a != NULL)
+	{
+		a->shard_id = shard_id;
+		a->shard_n = shard_n;
+	}
+}
+
 static void
 em_close_runs(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 {
@@ -651,6 +661,8 @@ sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uin
 
 	if (a == NULL || a->sparse || src->row_count == 0)
 		return;
+	if (a->shard_n > 1 && ((uint64) entity_id % a->shard_n) != a->shard_id)
+		return;
 	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && sift_em_aborted(a))
 		return;
 	if (a->n > 0 && sift_em_mem_used(a) > a->budget)
@@ -668,6 +680,8 @@ sift_em_add_row_map(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows 
 	EmKey		k = {entity_id, SIFT_SCOPE_NO_MONTH, is_excl};
 
 	if (a == NULL || a->sparse)
+		return;
+	if (a->shard_n > 1 && ((uint64) entity_id % a->shard_n) != a->shard_id)
 		return;
 	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && sift_em_aborted(a))
 		return;

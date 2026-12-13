@@ -11,6 +11,7 @@
 #include "storage/fd.h"
 
 #include "core/granule_rows.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/build_int.h"
 
@@ -245,6 +246,8 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 8, b->spec.nrows);
 		if (b->spec.em_dropped != NULL)
 			sift_em_set_abort(b->em, b->spec.em_dropped);
+		if (b->spec.key_shard_n > 1)
+			sift_em_set_shard(b->em, b->spec.key_shard_id, b->spec.key_shard_n);
 	}
 	raw_pool_init(b, &b->raw[0]);
 	b->run_cb.func = sift_scope_build_run_reset_cb;
@@ -328,11 +331,59 @@ sift_sbld_key_acc(SiftScopeBuild *b, uint32 ord)
 	return b->keys[e->idx];
 }
 
+#define RING_ADAPT_KEYS		16
+#define RING_BIG_KEY_ROWS	2000
+#define RING_DEPTH_EXTRA	12
+#define SIFT_SCOPE_POOL_INLINE_MAX	(UINT64CONST(32) << 20)
+
+/* STOR[STOR-SCOPE-02]: ring depth at keys >= 16: ring 0 32 or 16, extras 12 (12 B*depth*keys) */
+uint32
+sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
+{
+	if (spec->topk != 0)
+		return spec->topk;
+	if (spec->nrows == 0 || nkeys < RING_ADAPT_KEYS)
+		return SIFT_SCOPE_TOPK_CAP;
+	if (ring > 0)
+		return RING_DEPTH_EXTRA;
+	return spec->nrows / nkeys >= RING_BIG_KEY_ROWS ? 32 : 16;
+}
+
+uint64
+sift_scope_inline_pool_cap(uint64 maint_eighth)
+{
+	const uint64 max_cap = (uint64) (MaxAllocSize / 2) - 1;
+	const uint64 lim = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
+	const uint64 capped = temp_file_limit != 0 ? Min(maint_eighth, SIFT_SCOPE_POOL_INLINE_MAX) : maint_eighth;
+	const uint64 floor = Min((uint64) SIFT_SCOPE_POOL_INLINE, Max(maint_eighth * 4, (uint64) BLCKSZ));
+	const uint64 raw = lim != SIFT_SCOPE_POOL_INLINE ? lim : Max(floor, capped);
+
+	return Min(raw, max_cap);
+}
+
+/* A key of one row: its accumulator, the leaves of its two cubes and, with a time leaf, a month cube and a day at each level */
+Size
+sift_scope_build_key_bytes(SiftScopeShape shape, bool timed)
+{
+	const Size	leaves = sizeof(SiftScopeLeafAgg) * shape.nmeas;
+
+	return sizeof(KeyAcc) + 2 * leaves + (timed ? 2 * (sizeof(SiftScopeMonthEntry) + leaves + sizeof(SiftScopeDayEntry)) : 0);
+}
+
+bool
+sift_scope_build_reports_granule(const SiftScopeBuild *b, uint32 gidx)
+{
+	return b->spec.key_shard_n <= 1 || (gidx % b->spec.key_shard_n) == b->spec.key_shard_id;
+}
+
 void
 sift_sbld_cut_if_full(SiftScopeBuild *b)
 {
-	if (b->nactive > 0 && b->live >= b->acc_room && sift_sbld_runs_allowed(b) && sift_sbld_evict_if_over(b))
+	if (b->nactive > 0 && sift_sbld_runs_allowed(b) && sift_sbld_over_budget(b))
+	{
+		b->stats.peak_live = Max(b->stats.peak_live, b->live);
 		sift_sbld_run_cut(b);
+	}
 }
 
 bool
@@ -420,15 +471,19 @@ put_mmap(StringInfo out, const SiftMonthMapAcc *m)
 	}
 }
 
-/* The record of a key whose open node is flushed, and its nodes */
+/* The record of a key whose open node is flushed, and its nodes (plus optional final node) */
 static void
-put_key(const SiftScopeBuild *b, const KeyAcc *k, const NodeRec *nodes, uint32 nnodes, StringInfo out)
+put_key(const SiftScopeBuild *b, const KeyAcc *k, const NodeRec *nodes, uint32 nnodes, const NodeRec *extra, StringInfo out)
 {
+	const uint32 total_nodes = nnodes + (extra != NULL ? 1 : 0);
 	const RawKey rk = {.member_total = k->member_total,.spill = k->spill,.narrivals = k->narrivals,.spill_arrival = k->spill_arrival,
-		.nnodes = nnodes,.has_null_time = k->has_null_time,.l2_from_l1 = k->l2_from_l1,.has_excl = k->excl != NULL};
+		.nnodes = total_nodes,.has_null_time = k->has_null_time,.l2_from_l1 = k->l2_from_l1,.has_excl = k->excl != NULL};
 
 	appendBinaryStringInfo(out, &rk, sizeof(rk));
-	appendBinaryStringInfo(out, nodes, sizeof(NodeRec) * nnodes);
+	if (nnodes > 0)
+		appendBinaryStringInfo(out, nodes, sizeof(NodeRec) * nnodes);
+	if (extra != NULL)
+		appendBinaryStringInfo(out, extra, sizeof(NodeRec));
 	put_tables(out, &k->l2_all, &k->l2_months, &k->l2_days);
 	if (k->excl != NULL)
 		put_tables(out, &k->excl->all, &k->excl->months, &k->excl->days);
@@ -466,35 +521,40 @@ rd_blob(RawRd *r, uint32 *len)
 }
 
 static void
-fold_cube(RawRd *r, SiftScopeCubeAcc *dst)
+fold_cube(RawRd *r, SiftScopeCubeAcc *dst, MemoryContext scratch_cx)
 {
 	uint32		len;
 	const char *p = rd_blob(r, &len);
 	SiftScopeCubeAcc c;
+	MemoryContext old = MemoryContextSwitchTo(scratch_cx);
 
 	SIFT_INVARIANT(sift_scube_undump(p, len, &c), "scope build: a damaged cube in a run record");
+	MemoryContextSwitchTo(old);
 	sift_scube_merge(dst, &c, NULL);
-	sift_scube_free(&c);
+	MemoryContextReset(scratch_cx);
 }
 
 static void
-fold_tables(const SiftScopeBuild *b, RawRd *r, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
+fold_tables(const SiftScopeBuild *b, RawRd *r, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, MemoryContext scratch_cx)
 {
 	uint32		nmonths,
 				len;
 	const char *p;
 
-	fold_cube(r, all);
+	fold_cube(r, all, scratch_cx);
 	nmonths = rd_u32(r);
 	for (uint32 i = 0; i < nmonths; i++)
 	{
 		const int32 month_id = (int32) rd_u32(r);
 		SiftScopeCubeAcc c;
+		MemoryContext old;
 
 		p = rd_blob(r, &len);
+		old = MemoryContextSwitchTo(scratch_cx);
 		SIFT_INVARIANT(sift_scube_undump(p, len, &c), "scope build: a damaged month cube in a run record");
+		MemoryContextSwitchTo(old);
 		sift_smonth_merge_cube(months, b->spec.shape, month_id, &c, NULL);
-		sift_scube_free(&c);
+		MemoryContextReset(scratch_cx);
 	}
 	p = rd_blob(r, &len);
 	SIFT_INVARIANT(sift_l1_days_read(p, len, days), "scope build: damaged days in a run record");
@@ -542,7 +602,7 @@ fold_mmap(RawRd *r, KeyAcc *k, uint32 base)
  * whose arrivals then follow those of the runs before
  */
 static void
-fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes)
+fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes, MemoryContext scratch_cx)
 {
 	RawKey		rk;
 	NodeRec    *run_nodes;
@@ -551,11 +611,11 @@ fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec,
 	rd(r, &rk, sizeof(rk));
 	run_nodes = palloc(sizeof(NodeRec) * Max(rk.nnodes, 1));
 	rd(r, run_nodes, sizeof(NodeRec) * rk.nnodes);
-	fold_tables(b, r, &k->l2_all, &k->l2_months, &k->l2_days);
+	fold_tables(b, r, &k->l2_all, &k->l2_months, &k->l2_days, scratch_cx);
 	if (rk.has_excl)
 	{
 		sift_sbld_ensure_excl(b, k);
-		fold_tables(b, r, &k->excl->all, &k->excl->months, &k->excl->days);
+		fold_tables(b, r, &k->excl->all, &k->excl->months, &k->excl->days, scratch_cx);
 	}
 	fold_rings(b, r, k);
 	fold_mmap(r, k, k->narrivals);
@@ -596,43 +656,57 @@ run_start(const SiftScopeBuild *b, uint32 i)
 	return i == 0 ? 0 : b->run_end[i - 1];
 }
 
-/* Each key of the run writes its record, in the order of the ordinals, with its nodes */
+/* Each key of the run writes its record, in the order of the ordinals, with its nodes (one key at a time in flush_cx) */
 static void
 run_write(SiftScopeBuild *b)
 {
 	MemoryContext old = MemoryContextSwitchTo(b->acc_cx);
+	MemoryContext flush_cx = sift_mem_allocset_exact_create(b->acc_cx, "scope run write key");
 	SiftScopePool *pool = &b->raw[b->raw_at];
-	StringInfoData rec;
 	uint32		n = 0;
 
-	for (uint32 i = 0; i < b->nactive; i++)
-	{
-		b->evictions += b->keys[i]->nrefs > 0;
-		sift_sbld_flush_l1(b, b->keys[i], true);
-	}
 	qsort(b->keys, b->nactive, sizeof(KeyAcc *), sift_sbld_key_ord_cmp);
-	qsort(b->nodes, b->nnodes, sizeof(NodeRec), sift_sbld_node_arrival_cmp);
-	initStringInfo(&rec);
+	if (b->nnodes > 1)
+		qsort(b->nodes, b->nnodes, sizeof(NodeRec), sift_sbld_node_arrival_cmp);
 	for (uint32 i = 0; i < b->nactive; i++)
 	{
+		KeyAcc	   *k = b->keys[i];
 		const uint32 first = n;
+		NodeRec		extra;
+		bool		has_extra = false;
+		StringInfoData rec;
 		RawHead		h;
 
-		while (n < b->nnodes && b->nodes[n].pm_ord == b->keys[i]->ord)
+		while (n < b->nnodes && b->nodes[n].pm_ord == k->ord)
 			n++;
-		resetStringInfo(&rec);
-		put_key(b, b->keys[i], b->nodes + first, n - first, &rec);
-		h = (RawHead) {b->keys[i]->ord, rec.len};
+		MemoryContextSwitchTo(flush_cx);
+		if (k->nrefs > 0)
+		{
+			StringInfoData blk;
+
+			b->evictions++;
+			sift_sbld_encode_l1_node(b, k, &extra, &blk);
+			extra.block_off = b->l1pool.len;
+			sift_scpool_append(&b->l1pool, blk.data, blk.len);
+			sift_sbld_fold_l1_to_l2(b, k);
+			sift_sbld_release_open_l1(k);
+			has_extra = true;
+		}
+		initStringInfo(&rec);
+		put_key(b, k, b->nodes + first, n - first, has_extra ? &extra : NULL, &rec);
+		h = (RawHead) {k->ord, rec.len};
 		sift_scpool_append(pool, &h, sizeof(h));
 		sift_scpool_append(pool, rec.data, rec.len);
+		MemoryContextReset(flush_cx);
 	}
 	SIFT_INVARIANT(n == b->nnodes, "scope build: a run has nodes of no key");
+	MemoryContextSwitchTo(b->acc_cx);
+	MemoryContextDelete(flush_cx);
 	if (b->nruns == b->capruns)
 	{
 		b->capruns = Max(b->capruns * 2, 8);
 		b->run_end = b->run_end == NULL ? MemoryContextAlloc(b->run_cx, sizeof(uint64) * b->capruns) : repalloc(b->run_end, sizeof(uint64) * b->capruns);
 	}
-	pfree(rec.data);
 	b->run_end[b->nruns++] = pool->len;
 	b->stats.runs++;
 	MemoryContextSwitchTo(old);
@@ -646,6 +720,7 @@ sift_sbld_run_cut(SiftScopeBuild *b)
 	run_write(b);
 	MemoryContextReset(b->acc_cx);
 	sift_sbld_run_begin(b);
+	sift_sbld_measure(b);
 }
 
 static void
@@ -782,19 +857,24 @@ sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSectio
 		return NULL;
 	ord = it->c.head[i].ord;
 	k = sift_sbld_key_new(b, ord);
-	for (; i < it->c.n; i++)
-		while (it->c.head[i].ord == ord)
-		{
-			char	   *owned;
-			const uint32 len = it->c.head[i].len;
-			const char *p = cursor_take(&it->c, i, &owned);
-			RawRd		r = {p, p + len};
+	{
+		MemoryContext scratch_cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "scope raw fold scratch");
 
-			fold_key(b, k, &r, l1_sec, nodes, nnodes);
-			if (owned != NULL)
-				pfree(owned);
-			cursor_head(&it->c, i);
-		}
+		for (; i < it->c.n; i++)
+			while (it->c.head[i].ord == ord)
+			{
+				char	   *owned;
+				const uint32 len = it->c.head[i].len;
+				const char *p = cursor_take(&it->c, i, &owned);
+				RawRd		r = {p, p + len};
+
+				fold_key(b, k, &r, l1_sec, nodes, nnodes, scratch_cx);
+				if (owned != NULL)
+					pfree(owned);
+				cursor_head(&it->c, i);
+			}
+		MemoryContextDelete(scratch_cx);
+	}
 	return k;
 }
 

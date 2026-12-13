@@ -97,6 +97,8 @@ struct SiftEntityMonthAcc
 	uint32		max_entries;
 	bool		sparse;
 	volatile uint32 *abort_flag;
+	uint32		shard_id;
+	uint32		shard_n;
 	uint32		calls;
 	uint32		hll_adds;
 	uint8		hll[EM_HLL_M];

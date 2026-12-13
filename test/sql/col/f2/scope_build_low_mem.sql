@@ -41,8 +41,7 @@ FROM sift._test_build_stats();
 SELECT (regexp_match(sift._test_f2_scope_info('events_idx', 0), 'fused=([0-9]+)'))[1]::int AS fused;
 SELECT FROM sift._test_f2_scope_build_stats(true);
 SELECT sift._test_f2_scope_rebuild('events_idx') IS NOT NULL AS rebuilt;
-SELECT l2_spills > 0 AS l2_spilled,
-       l2_spill_bytes > 0 AS spill_bytes,
+SELECT (runs > 0 OR l2_spills > 0) AS spilled,
        peak_live <= 2 * 1024 * 1024 AS scope_bounded
 FROM sift._test_f2_scope_build_stats(true);
 SELECT nkeys = 101 AS has_101_keys, dirty_keys = 0 AS clean FROM sift.scope_stats('events_idx');

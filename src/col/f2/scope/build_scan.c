@@ -297,7 +297,8 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 			if (sift_maint_step_lock_waiter())
 				break;
 			sift_scope_build_on_granule(b, &src, g);
-			sift_f2s_granule_done(p, s, g - s->base);
+			if (sift_scope_build_reports_granule(b, g))
+				sift_f2s_granule_done(p, s, g - s->base);
 			(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
 			if (g == first && p->sc->report_progress)

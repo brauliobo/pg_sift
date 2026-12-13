@@ -607,6 +607,12 @@ building(void)
 	return active && active->row.job == SIFT_JOB_NONE && active->row.phase == SIFT_PHASE_COUNT;
 }
 
+bool
+sift_progress_in_build(void)
+{
+	return building();
+}
+
 static void
 build_gate(int key)
 {
@@ -642,6 +648,21 @@ sift_progress_build_rows(uint32 rows)
 }
 
 void
+sift_progress_build_mem(uint64 mem_bytes, uint64 mem_budget, uint64 spills)
+{
+	bool		bump;
+
+	if (!active)
+		return;
+	bump = spills != active->sample->spills || (active->sample->mem_budget == 0 && mem_budget > 0);
+	active->sample->mem_bytes = mem_bytes;
+	active->sample->mem_budget = mem_budget;
+	active->sample->spills = spills;
+	if (bump || ++active->pending >= PROGRESS_PAGES)
+		sift_progress_checkpoint();
+}
+
+void
 sift_progress_build_publish(void)
 {
 	Frame	   *f = active;
@@ -658,6 +679,9 @@ sift_progress_build_publish(void)
 	memset(&r->participants[1], 0, sizeof(r->participants) - sizeof(*f->sample));
 	memset(f->sample->io, 0, sizeof(f->sample->io));
 	f->sample->done = 0;
+	f->sample->mem_bytes = 0;
+	f->sample->mem_budget = 0;
+	f->sample->spills = 0;
 	f->sample->state = PROGRESS_RUNNING;
 	r->planned = r->launched = 0;
 	r->phase_seq++;
@@ -813,24 +837,51 @@ sift_progress_finish(MemoryContext cx)
 }
 
 static void
+sum_participant(const ProgressSample *p, uint64 *mem, uint64 *budget, uint64 *spills, uint64 *temp_blks)
+{
+	if (!p->pid)
+		return;
+	*mem += p->mem_bytes;
+	*budget += p->mem_budget;
+	*spills += p->spills;
+	*temp_blks += p->io[IO_temp_blks_written];
+}
+
+static void
 legacy_row(const ProgressRow *r, void *arg)
 {
 	ReturnSetInfo *rsi = arg;
 	const ProgressSample *s = &r->participants[0];
-	Datum		v[8];
-	bool		nulls[8] = {false};
+	uint64		mem_bytes = 0,
+				mem_budget = 0,
+				spills = 0,
+				temp_blks = 0;
+	Datum		v[12];
+	bool		nulls[12] = {false};
 
-	if (r->job == SIFT_JOB_NONE || !sift_may_inspect_rel(r->rel))
+	if ((r->job == SIFT_JOB_NONE && r->phase != SIFT_PHASE_COUNT) || !sift_may_inspect_rel(r->rel))
 		return;
+	StaticAssertStmt(PROGRESS_PARTICIPANTS == 5, "update participant sum");
+	sum_participant(&r->participants[0], &mem_bytes, &mem_budget, &spills, &temp_blks);
+	sum_participant(&r->participants[1], &mem_bytes, &mem_budget, &spills, &temp_blks);
+	sum_participant(&r->participants[2], &mem_bytes, &mem_budget, &spills, &temp_blks);
+	sum_participant(&r->participants[3], &mem_bytes, &mem_budget, &spills, &temp_blks);
+	sum_participant(&r->participants[4], &mem_bytes, &mem_budget, &spills, &temp_blks);
 	v[0] = Int32GetDatum(r->leader);
 	v[1] = ObjectIdGetDatum(r->rel);
-	v[2] = CStringGetTextDatum(sift_job_name(r->job));
+	v[2] = CStringGetTextDatum(r->job != SIFT_JOB_NONE ? sift_job_name(r->job) : "build");
 	nulls[3] = !r->label[0];
 	v[3] = CStringGetTextDatum(r->label);
 	v[4] = Int64GetDatum(s->done);
 	v[5] = Int64GetDatum(r->goal.value);
 	v[6] = Int64GetDatum(s->bytes);
 	v[7] = TimestampTzGetDatum(r->started);
+	nulls[8] = mem_budget == 0 && mem_bytes == 0;
+	v[8] = Int64GetDatum((int64) mem_bytes);
+	nulls[9] = mem_budget == 0;
+	v[9] = Int64GetDatum((int64) mem_budget);
+	v[10] = Int64GetDatum((int64) spills);
+	v[11] = Int64GetDatum((int64) (temp_blks * BLCKSZ));
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 }
 

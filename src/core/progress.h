@@ -23,7 +23,9 @@ extern void sift_progress_step(int64 done, uint64 bytes);
 extern void sift_progress_end(bool began);
 
 extern void sift_progress_build(Relation heap);
+extern bool sift_progress_in_build(void);
 extern void sift_progress_build_rows(uint32 rows);
+extern void sift_progress_build_mem(uint64 mem_bytes, uint64 mem_budget, uint64 spills);
 extern void sift_progress_build_publish(void);
 extern void sift_progress_build_end(void);
 extern SiftProgressHandle sift_progress_plan(int workers);

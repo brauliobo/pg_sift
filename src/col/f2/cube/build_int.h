@@ -198,6 +198,18 @@ struct SiftScopeBuild
 	} while (0)
 
 static inline bool
+sift_sbld_key_in_shard(const SiftScopeBuild *b, uint32 ord)
+{
+	return b->spec.key_shard_n <= 1 || (ord % b->spec.key_shard_n) == b->spec.key_shard_id;
+}
+
+static inline bool
+sift_sbld_em_in_shard(const SiftScopeBuild *b, int64 member)
+{
+	return b->spec.key_shard_n <= 1 || ((uint64) member % b->spec.key_shard_n) == b->spec.key_shard_id;
+}
+
+static inline bool
 sift_sbld_l1_meas_only(const SiftScopeBuild *b)
 {
 	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
@@ -244,6 +256,10 @@ extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSecti
  * in the bytes the accounting counts, scaled by what acc_cx has allocated: the room eviction works to until the next measure, at the end of a granule.
  */
 extern void sift_sbld_measure(SiftScopeBuild *b);
+/* True when actual allocated bytes in acc_cx or mcxt reach the run/build budget (used to trigger run_cut directly) */
+extern bool sift_sbld_over_budget(const SiftScopeBuild *b);
+/* End-of-granule budget enforcement: cuts a run directly on allocated bytes when runs are allowed, else micro-evicts */
+extern void sift_sbld_enforce_budget(SiftScopeBuild *b);
 /* Brings the accumulators back under acc_room: flushes open nodes, then drops month cubes; true when what the keys hold still passes it */
 extern bool sift_sbld_evict_if_over(SiftScopeBuild *b);
 /* MemoryContext reset callbacks closing the BufFiles and the entity months of a run, and the pools of the runs, on abort */

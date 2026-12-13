@@ -53,16 +53,16 @@ scope_scenario_spill(TCheck *t)
 	budget = sb.peak_live / 3;
 	spec.mem_budget = budget;
 	tw_build(&w, &spec, tw_pm(&w), false, &small, &ss);
-	TCHK(t, sb.l2_spills == 0 && sb.evictions == 0, "the default budget neither evicts nor spills");
-	TCHK(t, ss.l2_spills > 0 && ss.l2_spill_bytes > 0, "a budget of a third of the peak spills month cubes of level 2: %llu keys", (unsigned long long) ss.l2_spills);
-	TCHK(t, ss.evictions > 0, "and evicts nodes");
+	TCHK(t, sb.l2_spills == 0 && sb.evictions == 0 && sb.runs == 0, "the default budget neither evicts nor spills");
+	TCHK(t, ss.runs > 0 || (ss.l2_spills > 0 && ss.l2_spill_bytes > 0), "a budget of a third of the peak cuts runs or spills month cubes of level 2: %llu runs, %llu keys", (unsigned long long) ss.runs, (unsigned long long) ss.l2_spills);
+	TCHK(t, ss.runs > 0 || ss.evictions > 0, "and evicts or cuts runs");
 	TCHK(t, ss.peak_live <= budget, "the accumulators stay in the budget: peak %llu, budget %llu", (unsigned long long) ss.peak_live, (unsigned long long) budget);
 	TCHK(t, ss.peak_live < sb.peak_live, "the peak is lower than the one of the big budget: %llu and %llu", (unsigned long long) ss.peak_live, (unsigned long long) sb.peak_live);
 	tw_open(t, &small, &m);
 	tw_open(t, &big, &mb);
 	tw_check_meta(t, &w, &m, tpm, "spilled");
 	TCHK(t, m.hdr.nkeys == mb.hdr.nkeys, "the spilled build holds the same keys");
-	OUTL(t, "spill spilled_keys_positive=%d evictions_positive=%d peak_within_budget=%d lower_peak=%d", ss.l2_spills > 0, ss.evictions > 0, ss.peak_live <= budget,
+	OUTL(t, "spill spilled_keys_positive=%d evictions_positive=%d peak_within_budget=%d lower_peak=%d", ss.runs > 0 || ss.l2_spills > 0, ss.runs > 0 || ss.evictions > 0, ss.peak_live <= budget,
 		 ss.peak_live < sb.peak_live);
 }
 
@@ -172,7 +172,7 @@ scope_scenario_evict(TCheck *t)
 	squeeze = sb.peak_live / spec.mem_budget;
 	flush_cap = (squeeze + 1) * sb.l1_flushes;
 	probed_build(&w, &spec, pm, &small, &ss);
-	TCHK(t, ss.l2_spills > 0 && ss.evictions > 0, "a budget of a quarter of the peak evicts and spills: %llu and %llu", (unsigned long long) ss.evictions, (unsigned long long) ss.l2_spills);
+	TCHK(t, ss.runs > 0 || (ss.l2_spills > 0 && ss.evictions > 0), "a budget of a quarter of the peak cuts runs or evicts and spills: %llu runs, %llu and %llu", (unsigned long long) ss.runs, (unsigned long long) ss.evictions, (unsigned long long) ss.l2_spills);
 	TCHK(t, ss.l1_flushes <= flush_cap, "a budget %llu times smaller flushes at most %llu nodes: %llu, %llu without it", (unsigned long long) squeeze, (unsigned long long) flush_cap,
 		 (unsigned long long) ss.l1_flushes, (unsigned long long) sb.l1_flushes);
 	TCHK(t, probed_peak < big_peak, "the spilled build holds less than the one that does not spill: %zu and %zu bytes", probed_peak, big_peak);
@@ -180,7 +180,7 @@ scope_scenario_evict(TCheck *t)
 	tw_check_meta(t, &w, &m, pm, "evicted");
 	code = cancelled_build(&w, &spec, pm);
 	TCHK(t, code == ERRCODE_QUERY_CANCELED && probed_heads <= 1, "a pending cancel ends the build at its first granule: %s after %u", unpack_sql_state(code), probed_heads);
-	OUTL(t, "evict spills_and_evicts=%d flushes_bounded=%d spill_frees_memory=%d cancel=%d", ss.l2_spills > 0 && ss.evictions > 0, ss.l1_flushes <= flush_cap,
+	OUTL(t, "evict spills_and_evicts=%d flushes_bounded=%d spill_frees_memory=%d cancel=%d", ss.runs > 0 || (ss.l2_spills > 0 && ss.evictions > 0), ss.l1_flushes <= flush_cap,
 		 probed_peak < big_peak, code == ERRCODE_QUERY_CANCELED && probed_heads <= 1);
 }
 

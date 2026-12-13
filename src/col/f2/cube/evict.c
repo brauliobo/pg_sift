@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs the month cubes of the keys of a run, which the budget bounds */
 #include "core/host.h"
+#include "core/progress.h"
 
 #include "col/compress.h"
 #include "col/f2/cube/build_int.h"
@@ -403,6 +404,12 @@ fit_l2(SiftScopeBuild *b, Size room)
 	return dropped;
 }
 
+static inline Size
+acc_limit_floor(const SiftScopeBuild *b)
+{
+	return Min(b->budget / 8, (Size) (256 * 1024));
+}
+
 void
 sift_sbld_measure(SiftScopeBuild *b)
 {
@@ -410,10 +417,35 @@ sift_sbld_measure(SiftScopeBuild *b)
 	const Size	acc = MemoryContextMemAllocated(b->acc_cx, true);
 	const Size	gran = MemoryContextMemAllocated(b->gran_cx, true);
 	const Size	held = used - acc - gran + (b->gran_peak = Max(b->gran_peak, gran));
-	const Size	share = Max(b->budget > held ? b->budget - held : 0, b->budget / 2);
+	const Size	share = b->budget > held ? b->budget - held : 0;
+	const Size	eff = sift_mem_shared_pressure(&b->mem) == SIFT_MEM_OK ? share : share / 2;
 
-	b->acc_limit = sift_mem_shared_pressure(&b->mem) == SIFT_MEM_OK ? share : share / 2;
+	b->acc_limit = Max(eff, acc_limit_floor(b));
 	b->acc_room = acc > b->live ? (Size) ((double) b->acc_limit * b->live / acc) : b->acc_limit;
+	sift_progress_build_mem((uint64) used, (uint64) b->budget, b->stats.runs + b->stats.l2_spills);
+}
+
+bool
+sift_sbld_over_budget(const SiftScopeBuild *b)
+{
+	const Size	acc = MemoryContextMemAllocated(b->acc_cx, true);
+	const Size	total = MemoryContextMemAllocated(b->mcxt, true);
+
+	return acc >= b->acc_limit || (total >= b->budget && acc >= acc_limit_floor(b));
+}
+
+void
+sift_sbld_enforce_budget(SiftScopeBuild *b)
+{
+	sift_sbld_measure(b);
+	if (sift_sbld_runs_allowed(b))
+	{
+		b->stats.peak_live = Max(b->stats.peak_live, b->live);
+		if (b->nactive > 0 && sift_sbld_over_budget(b))
+			sift_sbld_run_cut(b);
+	}
+	else
+		(void) sift_sbld_evict_if_over(b);
 }
 
 /* Whether a run cut is what frees the keys: the state of the keys that stays (no open node, no month cube) holds the room of the accumulators */
