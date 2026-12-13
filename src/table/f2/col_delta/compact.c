@@ -5,12 +5,11 @@
  * dropped; every other record stays, remapped to the new part when its part is the one rewritten. A row's records are in the order of their writers' serialization, so that once one of
  * them has to stay every later one of the row stays too (a fold of a later patch under an earlier one that stays would put the earlier value over it). The chain is classified a page at
  * a time, in the order it was written, and what is held of it is a nibble for each record (its fate) and the addresses the records that move name: never the chain, and no record. The
- * records that stay are read again from the pages when they are written. The server is called for memory, for a cancel once a page, and for a chain past what one allocation holds.
+ * records that stay are read again from the pages when they are written.
  */
 #include "postgres.h"
 
 #include "miscadmin.h"
-#include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 #include "common/hashfn.h"
 
@@ -18,14 +17,7 @@
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 
-/* n entries of width bytes in one huge allocation, or the error that the chain is too long for one pass */
-static void
-chain_bound(Size n, Size width)
-{
-	if (n > MaxAllocHugeSize / width)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("a column delta chain is too long to be compacted in one pass"),
-						errdetail("It needs %zu entries of %zu bytes, more than one allocation of %zu bytes holds.", n, width, (Size) MaxAllocHugeSize)));
-}
+#include "table/f2/col_delta/fold_store.h"
 
 static bool
 in_sorted(const uint64 *v, int n, uint64 x)
@@ -57,15 +49,6 @@ class_of(bool eligible, SiftHorizonStatus st, bool rewritten)
 
 /* ---- the class of a record as the records of a chain go by ---- */
 
-/* A row some record of which stays: the open addressing of the rows, empty until the first one */
-typedef struct BlockedRow
-{
-	uint64		part_gen;
-	uint32		granule_id;
-	uint16		row_ordinal;
-	bool		used;
-} BlockedRow;
-
 struct SiftColDeltaPass
 {
 	const uint64 *gens;
@@ -74,9 +57,7 @@ struct SiftColDeltaPass
 	int			nlive;
 	const SiftColDeltaHorizon *hz;
 	uint32		fold_limit;
-	BlockedRow *slot;
-	uint32		mask;
-	uint32		nblocked;
+	FoldStore  *blocked;
 };
 
 SiftColDeltaPass *
@@ -96,73 +77,27 @@ sift_col_delta_pass_begin(const uint64 *gens, int ngens, const uint64 *live, int
 void
 sift_col_delta_pass_end(SiftColDeltaPass *p)
 {
-	if (p->slot != NULL)
-		pfree(p->slot);
+	fold_store_free(p->blocked);
 	pfree(p);
 }
 
-static uint32
-blocked_home(const SiftColDeltaPass *p, const SiftColDeltaEntryHdr *h)
-{
-	uint64		k = h->part_gen * UINT64CONST(0x9E3779B97F4A7C15) ^ (((uint64) h->granule_id << 16) | h->row_ordinal) * UINT64CONST(0xC2B2AE3D27D4EB4F);
-
-	return (uint32) (k ^ (k >> 32)) & p->mask;
-}
-
 static bool
-blocked_same(const BlockedRow *s, const SiftColDeltaEntryHdr *h)
+blocked(SiftColDeltaPass *p, const SiftColDeltaEntryHdr *h, bool add)
 {
-	return s->part_gen == h->part_gen && s->granule_id == h->granule_id && s->row_ordinal == h->row_ordinal;
-}
+	FoldKey		key = {h->part_gen, ((uint64) h->granule_id << 16) | (h->row_ordinal & ~63)};
+	uint64		bit = UINT64CONST(1) << (h->row_ordinal % 64);
+	FoldValue  *range;
 
-static bool
-blocked_has(const SiftColDeltaPass *p, const SiftColDeltaEntryHdr *h)
-{
-	if (p->nblocked == 0)
-		return false;
-	for (uint32 i = blocked_home(p, h); p->slot[i].used; i = (i + 1) & p->mask)
-		if (blocked_same(&p->slot[i], h))
-			return true;
-	return false;
-}
-
-static void
-blocked_add(SiftColDeltaPass *p, const SiftColDeltaEntryHdr *h)
-{
-	if (blocked_has(p, h))
-		return;
-	if ((uint64) (p->nblocked + 1) * 2 > (uint64) p->mask + 1)
+	if (!p->blocked)
 	{
-		BlockedRow *old = p->slot;
-		uint32		n = old == NULL ? 0 : p->mask + 1;
-		Size		next = Max((Size) n * 2, 64);
-
-		if (next > ((Size) 1 << 31))
-			chain_bound(MaxAllocHugeSize, 2);
-		chain_bound(next, sizeof(BlockedRow));
-		p->mask = (uint32) next - 1;
-		/* check-memory: allow a slot for each row that has a record that stays, twice over: what no later record of the row is folded under */
-		p->slot = MemoryContextAllocExtended(CurrentMemoryContext, next * sizeof(BlockedRow), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-		for (uint32 i = 0; i < n; i++)
-			if (old[i].used)
-			{
-				SiftColDeltaEntryHdr o = {.part_gen = old[i].part_gen,.granule_id = old[i].granule_id,.row_ordinal = old[i].row_ordinal};
-				uint32		at = blocked_home(p, &o);
-
-				while (p->slot[at].used)
-					at = (at + 1) & p->mask;
-				p->slot[at] = old[i];
-			}
-		if (old != NULL)
-			pfree(old);
+		if (!add)
+			return false;
+		p->blocked = fold_store_new();
 	}
-	for (uint32 at = blocked_home(p, h);; at = (at + 1) & p->mask)
-		if (!p->slot[at].used)
-		{
-			p->slot[at] = (BlockedRow) {h->part_gen, h->granule_id, h->row_ordinal, true};
-			p->nblocked++;
-			return;
-		}
+	range = fold_value(p->blocked, key, add);
+	if (add)
+		range->bits |= bit;
+	return range && (range->bits & bit) != 0;
 }
 
 /*
@@ -184,8 +119,8 @@ sift_col_delta_pass_class(SiftColDeltaPass *p, const uint8 *rec, uint32 seq, boo
 	*settled = st == SIFT_H_COMMITTED_OLD;
 	cls = class_of(seq < p->fold_limit, st, in_sorted(p->gens, p->ngens, h.part_gen));
 	if (cls == SIFT_CDC_CARRY_REMAP)
-		blocked_add(p, &h);
-	else if (cls == SIFT_CDC_FOLD && blocked_has(p, &h))
+		(void) blocked(p, &h, true);
+	else if (cls == SIFT_CDC_FOLD && blocked(p, &h, false))
 		cls = SIFT_CDC_CARRY_REMAP;
 	return cls;
 }
@@ -257,57 +192,36 @@ enum
 static uint8
 fate_of(const SiftColDeltaCompactPlan *plan, uint32 seq)
 {
-	return seq / 2 < plan->nfate ? (plan->fate[seq / 2] >> (seq % 2 * 4)) & 0xF : FATE_GONE;
+	FoldValue  *word = plan->fate ? fold_value(plan->fate, (FoldKey) {0, seq / 16}, false) : NULL;
+
+	return word ? (word->bits >> (seq % 16 * 4)) & 15 : FATE_GONE;
 }
 
 static void
 fate_set(SiftColDeltaCompactPlan *plan, uint32 seq, uint8 fate)
 {
-	uint32		at = seq / 2;
+	int			shift = seq % 16 * 4;
+	FoldValue  *word;
 
-	if (at >= plan->nfate)
-	{
-		Size		cap = Max(1024, (Size) plan->nfate);
-
-		while (cap <= at)
-			cap *= 2;
-		if (cap > PG_UINT32_MAX)
-			chain_bound(MaxAllocHugeSize, 2);
-		chain_bound(cap, 1);
-		/* check-memory: allow a nibble for each record of the chain, 1/80 of the bytes of its records */
-		plan->fate = plan->fate != NULL ? repalloc_huge(plan->fate, cap) : MemoryContextAllocHuge(CurrentMemoryContext, cap);
-		memset(plan->fate + plan->nfate, 0, cap - plan->nfate);
-		plan->nfate = (uint32) cap;
-	}
-	plan->fate[at] = (plan->fate[at] & ~(0xF << (seq % 2 * 4))) | (uint8) (fate << (seq % 2 * 4));
+	if (!plan->fate)
+		plan->fate = fold_store_new();
+	word = fold_value(plan->fate, (FoldKey) {0, seq / 16}, true);
+	word->bits = (word->bits & ~(UINT64CONST(15) << shift)) | ((uint64) fate << shift);
 }
 
 static void
-want_add(SiftColDeltaCompactPlan *plan, Size *cap, uint64 tid)
+want_add(SiftColDeltaCompactPlan *plan, uint64 tid)
 {
-	if ((Size) plan->nwant == *cap)
+	FoldValue  *v;
+
+	if (!plan->want)
+		plan->want = fold_store_new();
+	v = fold_value(plan->want, (FoldKey) {0, tid}, true);
+	if (!v->placed)
 	{
-		chain_bound(*cap + 1, sizeof(uint64));
-		*cap = Min(Max(64, *cap * 2), MaxAllocHugeSize / sizeof(uint64));
-		/* check-memory: allow an address for each record that moves, which a writer that has not committed before the horizon made */
-		plan->want = plan->want != NULL ? repalloc_huge(plan->want, sizeof(uint64) * *cap) : MemoryContextAllocHuge(CurrentMemoryContext, sizeof(uint64) * *cap);
+		v->placed = true;
+		plan->nwant++;
 	}
-	plan->want[plan->nwant++] = tid;
-}
-
-/* v ascending without duplicates; the count of what is left */
-static int
-sort_unique(uint64 *v, int n)
-{
-	int			k = 0;
-
-	if (n < 2)
-		return n;
-	qsort(v, n, sizeof(uint64), sift_cmp_u64);
-	for (int i = 0; i < n; i++)
-		if (k == 0 || v[k - 1] != v[i])
-			v[k++] = v[i];
-	return k;
 }
 
 /* ---- the records a later record of the row writes over ---- */
@@ -338,7 +252,6 @@ typedef struct SeenEntry
 #define SH_DECLARE
 #define SH_DEFINE
 #include "lib/simplehash.h"
-#include "core/cmp.h"
 
 typedef struct SeenPatches
 {
@@ -410,7 +323,7 @@ record_overwritten(SeenPatches *seen, const uint8 *rec, const SiftColDeltaEntryH
 }
 
 static void
-walk_record(SeenPatches *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, const uint8 *rec, uint32 seq)
+walk_record(SeenPatches *seen, SiftColDeltaCompactPlan *plan, const uint8 *rec, uint32 seq)
 {
 	uint8		fate = fate_of(plan, seq);
 	SiftColDeltaEntryHdr h;
@@ -426,7 +339,7 @@ walk_record(SeenPatches *seen, SiftColDeltaCompactPlan *plan, Size *want_cap, co
 		return;
 	}
 	if ((fate & FATE_MASK) == FATE_MOVES)
-		want_add(plan, want_cap, sift_col_delta_hdr_tid(&h));
+		want_add(plan, sift_col_delta_hdr_tid(&h));
 }
 
 /* The records of the chain from the latest page to the first, and the addresses that the ones that move name, ascending */
@@ -435,7 +348,6 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 {
 	SeenPatches *seen = palloc0(sizeof(*seen));
 	uint32		end = plan->nrecords;
-	Size		want_cap = 0;
 
 	seen->cap = seen_patch_budget_cap();
 	seen->entries = seen_patches_create(CurrentMemoryContext, Min(seen->cap, 256), NULL);
@@ -477,7 +389,7 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 		}
 		end -= n;
 		for (int k = (int) n - 1; k >= 0; k--)
-			walk_record(seen, plan, &want_cap, recs + off[k], end + k);
+			walk_record(seen, plan, recs + off[k], end + k);
 		pfree(recs);
 		pfree(off);
 	}
@@ -485,7 +397,6 @@ walk_back(const SiftColDeltaPageSource *src, SiftColDeltaCompactPlan *plan)
 	if (seen->fifo != NULL)
 		pfree(seen->fifo);
 	pfree(seen);
-	plan->nwant = sort_unique(plan->want, plan->nwant);
 }
 
 /*
@@ -537,7 +448,6 @@ stream_records(const SiftColDeltaPageSource *src, const uint64 *gens, int ngens,
 				}
 				fate_set(plan, seq, fate);
 				plan->ncarry++;
-				plan->nmoved += record_new_tid(rec, &h) != 0;
 			}
 			seq++;
 		}
@@ -586,10 +496,8 @@ sift_col_delta_compact_plan(const SiftColDeltaChain *chain, const uint64 *gens, 
 void
 sift_col_delta_compact_plan_free(SiftColDeltaCompactPlan *plan)
 {
-	if (plan->fate != NULL)
-		pfree(plan->fate);
-	if (plan->want != NULL)
-		pfree(plan->want);
+	fold_store_free(plan->fate);
+	fold_store_free(plan->want);
 	memset(plan, 0, sizeof(*plan));
 }
 
@@ -635,85 +543,17 @@ sift_col_delta_fold_apply(SiftRowBuf *rb, int leaf, const SiftColDeltaPatch *p, 
 
 /* ---- what stays ---- */
 
-/* Where the row a carried address change moved to is, for the records after it, which name the row by the address it had by then */
-typedef struct Moved
-{
-	uint64		new_tid;
-	uint64		part_gen;
-	uint32		granule_id;
-	uint16		row;
-} Moved;
-
-/* The moves by the address they moved to, the latest of an address winning: open addressing over mv, the index plus one in each slot */
-typedef struct MovedMap
-{
-	Moved	   *mv;
-	int32	   *slot;
-	uint32		mask;
-	int			nmv;
-} MovedMap;
-
-static uint32
-moved_slot(const MovedMap *m, uint64 tid)
-{
-	return (uint32) ((tid * UINT64CONST(0x9E3779B97F4A7C15)) >> 32) & m->mask;
-}
-
-static void
-moved_add(MovedMap *m, const Moved *mv)
-{
-	uint32		p = moved_slot(m, mv->new_tid);
-
-	m->mv[m->nmv] = *mv;
-	while (m->slot[p] != 0 && m->mv[m->slot[p] - 1].new_tid != mv->new_tid)
-		p = (p + 1) & m->mask;
-	m->slot[p] = ++m->nmv;
-}
-
 static bool
-moved_to(const MovedMap *m, uint64 tid, SiftColDeltaEntryHdr *h)
+moved_to(FoldStore *moves, uint64 tid, SiftColDeltaEntryHdr *h)
 {
-	for (uint32 p = moved_slot(m, tid); m->slot[p] != 0; p = (p + 1) & m->mask)
-		if (m->mv[m->slot[p] - 1].new_tid == tid)
-		{
-			const Moved *mv = &m->mv[m->slot[p] - 1];
+	FoldValue  *mv = moves ? fold_value(moves, (FoldKey) {0, tid}, false) : NULL;
 
-			h->part_gen = mv->part_gen;
-			h->granule_id = mv->granule_id;
-			h->row_ordinal = mv->row;
-			return true;
-		}
-	return false;
-}
-
-/* Room for nmoved more moves: the moves so far are laid out again over slots for all of them */
-static void
-moved_map_reserve(MovedMap *m, int nmoved)
-{
-	uint64		need = (uint64) m->nmv + (uint64) Max(nmoved, 1);
-	int			n;
-	uint32		slots;
-	Moved	   *old = m->mv;
-	int			nold = m->nmv;
-
-	if (nmoved < 0 || need > (uint64) (PG_INT32_MAX / 2))
-		chain_bound(MaxAllocHugeSize, 2);
-	n = (int) need;
-	chain_bound((Size) n, sizeof(Moved));
-	slots = Max(pg_nextpower2_32(2 * (uint32) n), 32);
-	chain_bound((Size) slots, sizeof(int32));
-	/* check-memory: allow carried address changes of one compaction */
-	m->mv = MemoryContextAllocHuge(CurrentMemoryContext, sizeof(Moved) * (Size) n);
-	if (m->slot != NULL)
-		pfree(m->slot);
-	/* check-memory: allow a slot for each carried address change of one compaction, twice over */
-	m->slot = MemoryContextAllocExtended(CurrentMemoryContext, (Size) slots * sizeof(int32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-	m->mask = slots - 1;
-	m->nmv = 0;
-	for (int i = 0; i < nold; i++)
-		moved_add(m, &old[i]);
-	if (old != NULL)
-		pfree(old);
+	if (mv == NULL)
+		return false;
+	h->part_gen = mv->gen;
+	h->granule_id = mv->granule;
+	h->row_ordinal = mv->row;
+	return true;
 }
 
 /* The records of recs (n bytes) after the ones of page, whose batch goes out when the next does not fit it */
@@ -737,7 +577,7 @@ carry_put(SiftColDeltaBatch *page, FullTransactionId next, const uint8 *recs, ui
 
 /* The record as it is carried: a record that moves goes to the row it is now (false: the row is gone) */
 static bool
-carried(const SiftColDeltaCompactPlan *plan, uint32 seq, MovedMap *mm, const SiftColDeltaRemap *remap, const uint8 *rec, uint8 *buf, SiftColDeltaEntryHdr *h)
+carried(const SiftColDeltaCompactPlan *plan, uint32 seq, FoldStore **mm, const SiftColDeltaRemap *remap, const uint8 *rec, uint8 *buf, SiftColDeltaEntryHdr *h)
 {
 	uint8		fate = fate_of(plan, seq);
 
@@ -754,8 +594,18 @@ carried(const SiftColDeltaCompactPlan *plan, uint32 seq, MovedMap *mm, const Sif
 	}
 	if ((fate & FATE_MASK) == FATE_MOVES)
 	{
-		if (!remap->locate(remap->ctx, sift_col_delta_hdr_tid(h), &h->part_gen, &h->granule_id, &h->row_ordinal) && !moved_to(mm, sift_col_delta_hdr_tid(h), h))
+		uint64		tid = sift_col_delta_hdr_tid(h);
+		uint64		new_tid = record_new_tid(buf, h);
+
+		if (!remap->locate(remap->ctx, tid, &h->part_gen, &h->granule_id, &h->row_ordinal) && !moved_to(*mm, tid, h))
 			return false;
+		if (new_tid != 0)
+		{
+			if (!*mm)
+				*mm = fold_store_new();
+			*fold_value(*mm, (FoldKey) {0, new_tid}, true) =
+				(FoldValue) {.gen = h->part_gen,.granule = h->granule_id,.row = h->row_ordinal,.placed = true};
+		}
 		memcpy(buf, h, sizeof(*h));
 	}
 	return true;
@@ -763,7 +613,7 @@ carried(const SiftColDeltaCompactPlan *plan, uint32 seq, MovedMap *mm, const Sif
 
 struct SiftColDeltaCarry
 {
-	MovedMap	mm;
+	FoldStore  *mm;
 	SiftColDeltaBatch page;
 	SiftColDeltaRun run;
 	uint8		out[SIFT_COL_DELTA_RUN_OUT_BYTES];
@@ -788,7 +638,6 @@ sift_col_delta_carry_feed(SiftColDeltaCarry *c, const SiftColDeltaCompactPlan *p
 {
 	uint32		seq = 0;
 
-	moved_map_reserve(&c->mm, plan->nmoved);
 	c->next = next;
 	for (int i = 0; i < src->npages; i++)
 	{
@@ -801,17 +650,21 @@ sift_col_delta_carry_feed(SiftColDeltaCarry *c, const SiftColDeltaCompactPlan *p
 			uint8		buf[SIFT_COL_DELTA_MAX_REC_BYTES];
 			SiftColDeltaEntryHdr h;
 			const uint8 *rec;
-			uint64		new_tid;
 
 			(void) recs_take(&r, &rec);
 			if (!carried(plan, seq++, &c->mm, remap, rec, buf, &h))
 				continue;
-			new_tid = record_new_tid(buf, &h);
-			if (new_tid != 0)
-				moved_add(&c->mm, &(Moved) {new_tid, h.part_gen, h.granule_id, h.row_ordinal});
 			carry_put(&c->page, next, c->out, sift_col_delta_run_feed(&c->run, buf, c->out), c->emit, c->emit_ctx);
 		}
 	}
+}
+
+void
+sift_col_delta_carry_free(SiftColDeltaCarry *c)
+{
+	fold_store_free(c->mm);
+	sift_col_delta_batch_free(&c->page);
+	pfree(c);
 }
 
 void
@@ -820,11 +673,7 @@ sift_col_delta_carry_end(SiftColDeltaCarry *c)
 	carry_put(&c->page, c->next, c->out, sift_col_delta_run_feed(&c->run, NULL, c->out), c->emit, c->emit_ctx);
 	if (c->page.nentries > 0)
 		c->emit(c->emit_ctx, &c->page);
-	if (c->mm.mv != NULL)
-		pfree(c->mm.mv);
-	if (c->mm.slot != NULL)
-		pfree(c->mm.slot);
-	pfree(c);
+	sift_col_delta_carry_free(c);
 }
 
 void

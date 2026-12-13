@@ -509,7 +509,11 @@ append_in_place(SiftColDeltaDiskChain *d, BlockNumber head, BlockNumber dir_head
 static bool
 disk_append_head(void *ctx, BlockNumber head, BlockNumber dir_head, SiftColDeltaBatch *b, FullTransactionId next)
 {
-	return append_in_place(ctx, head, dir_head, b, next, false);
+	SiftColDeltaDiskChain *d = ctx;
+
+	if (d->capture != NULL && d->nalloc == 0)
+		return false;
+	return append_in_place(d, head, dir_head, b, next, false);
 }
 
 static BlockNumber sift_cddir_io_newest_data(Relation rel, uint32 part_id, BlockNumber dir_head);

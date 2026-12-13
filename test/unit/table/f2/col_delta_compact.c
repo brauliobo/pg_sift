@@ -1,7 +1,7 @@
 /*
  * test/unit/table/f2/col_delta_compact.c - the plan of a garbage collection of a column delta chain (table/f2/col_delta/compact.c): a record every attribute of which a later record of the
  * row writes again is dropped when both writers committed before the horizon; one the later record does not cover, and one whose later writer is still in the horizon's reach, stays.
- * Every pass over the pages takes a cancel once a page, and a chain whose plan one allocation cannot hold fails with 54000 before it asks for the memory.
+ * Every pass over the pages takes a cancel once a page, and spilled address changes remain searchable across page splits.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -345,22 +345,25 @@ test_carry_tail(void)
 }
 
 static void
-moved_map_fn(void *arg)
-{
-	MovedMap	mm = {0};
-
-	moved_map_reserve(&mm, *(int *) arg);
-}
-
-/* More moves than one allocation holds (a chain of short batch rows has them): the error says the chain is too long, before anything is allocated */
-static void
 test_moved_map_bound(void)
 {
-	int			nmoved = (PG_INT32_MAX / 2) + 1;
+	FoldStore  *moves;
+	bool		exact = true;
 
-	SIFT_CHECKF(!pgshim_try(moved_map_fn, &nmoved), "a map of %d moves is not allocated", nmoved);
-	SIFT_CHECKF(pgshim_sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED && strstr(pgshim_errmsg, "column delta chain") != NULL, "%d: %s", pgshim_sqlstate, pgshim_errmsg);
-	pgshim_reset();
+	mock_maint_budget = 1024 * 1024;
+	moves = fold_store_new();
+	for (int i = 0; i < 70000; i++)
+		*fold_value(moves, (FoldKey) {0, (i * 7919) % 70000}, true) = (FoldValue) {.gen = i};
+	SIFT_CHECK(moves->file != NULL);
+	for (int i = 0; i < 70000; i++)
+	{
+		FoldValue  *v = fold_value(moves, (FoldKey) {0, (i * 7919) % 70000}, false);
+
+		exact &= v && v->gen == i;
+	}
+	SIFT_CHECK(exact);
+	fold_store_free(moves);
+	mock_maint_budget = 64 * 1024 * 1024;
 }
 
 int

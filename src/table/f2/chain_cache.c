@@ -16,7 +16,9 @@
 #include "utils/rel.h"
 
 #include "core/cachebudget.h"
+#include "core/bounds.h"
 #include "core/f2/gate.h"
+#include "core/f2/walk.h"
 #include "core/compat.h"
 #include "core/f2/meta.h"
 #include "core/f2/manifest/walk.h"
@@ -37,8 +39,11 @@ typedef struct RowIndex
 	int			room;			/* the records prev has room for */
 } RowIndex;
 
+typedef struct PendingProbe PendingProbe;
+
 struct SiftPendDelLog
 {
+	PendingProbe *probe;
 	int			n;
 	SiftPendDelRec *recs;
 	RowIndex	ix;
@@ -397,6 +402,8 @@ pd_key(const SiftPendDelRec *r)
 	return r->tid & SIFT_PD_TID_MASK;
 }
 
+#include "table/f2/pending_probe.h"
+
 #define PD_LOAD_TRIES	4
 
 /*
@@ -411,6 +418,11 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, BlockNumber pd_head, Slot
 	int			npages;
 	bool		stable = false;
 
+	const Size	per_record = sizeof(SiftPendDelRec) + sizeof(int32) + 4 * (sizeof(uint64) + sizeof(int32));
+	const Size	limit = sift_cache_limit_bytes() / per_record;
+
+	if (!limit || sift_pend_del_stamp(rel, entry->part_id, pd_head, SIFT_PD_CHAIN_ALL).count > limit)
+		return pd_pages(rel, entry, pd_head, s);
 	for (int tries = 1;; tries++)
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -475,9 +487,15 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 captured
 	if (pd_head == InvalidBlockNumber)
 		return NULL;
 	s = slots != NULL ? slot_find(&key) : NULL;
+	if (s == NULL && uncached_pd.cx != NULL && uncached_pd.slot.ready &&
+		uncached_pd.slot.manifest_gen == entry->manifest_gen &&
+		memcmp(&uncached_pd.slot.key, &key, sizeof(key)) == 0)
+		s = &uncached_pd.slot;
+	if (s != NULL && s->log.pd.probe != NULL)
+		s->log.pd.probe->rel = rel;
 	if (s != NULL && epoch != 0 && s->checked_epoch == epoch)
 	{
-		slot_touch(s);
+		if (s != &uncached_pd.slot) slot_touch(s);
 		return &s->log.pd;
 	}
 	if (s != NULL)
@@ -487,20 +505,22 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 captured
 		if (stamp_same(&now, &s->stamp))
 		{
 			s->checked_epoch = epoch;
-			slot_touch(s);
+			if (s != &uncached_pd.slot) slot_touch(s);
 			return &s->log.pd;
 		}
-		slot_drop(s);
+		if (s == &uncached_pd.slot) uncached_drop(&uncached_pd);
+		else slot_drop(s);
 	}
 	{
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 chain log");
 		Slot		local = {.key = key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
 
 		old = MemoryContextSwitchTo(cx);
+		local.manifest_gen = entry->manifest_gen;
 		local.ready = pd_load(rel, entry, pd_head, &local);
 		MemoryContextSwitchTo(old);
 		local.checked_epoch = epoch;
-		if (!local.ready || sift_cache_limit_bytes() == 0)
+		if (!local.ready || local.log.pd.probe != NULL)
 			return &uncached_install(&uncached_pd, &local)->log.pd;
 		s = chain_commit_or_uncached(&uncached_pd, &local);
 		return &s->log.pd;
@@ -510,25 +530,32 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 captured
 int
 sift_pend_del_log_newest(const SiftPendDelLog *l, uint64 tid)
 {
+	if (l->probe != NULL)
+	{
+		l->probe->tid = tid & SIFT_PD_TID_MASK;
+		l->probe->page = 1;
+		l->probe->at = 0;
+		return pd_next(l->probe);
+	}
 	return index_newest(&l->ix, tid & SIFT_PD_TID_MASK);
 }
 
 int
 sift_pend_del_log_prev(const SiftPendDelLog *l, int i)
 {
-	return l->ix.prev[i];
+	return l->probe ? pd_next(l->probe) : l->ix.prev[i];
 }
 
 int
 sift_pend_del_log_count(const SiftPendDelLog *l)
 {
-	return l->n;
+	return l->probe ? l->probe->nresult : l->n;
 }
 
 const SiftPendDelRec *
 sift_pend_del_log_rec(const SiftPendDelLog *l, int i)
 {
-	return &l->recs[i];
+	return l->probe ? &l->probe->pair[i] : &l->recs[i];
 }
 
 /* ---- the column delta chain ---- */

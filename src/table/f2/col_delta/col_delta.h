@@ -742,12 +742,10 @@ extern void sift_col_delta_pass_end(SiftColDeltaPass *pass);
 /* What a plan holds of the records of a chain: a nibble for each, by its place in it (whether it stays, whether its address changes, whether its writer committed before the horizon) */
 typedef struct SiftColDeltaCompactPlan
 {
-	uint8	   *fate;
-	uint32		nfate;			/* its bytes */
-	uint64	   *want;			/* the addresses the records that move name: ascending, no duplicate */
+	struct FoldStore *fate;
+	struct FoldStore *want;
 	int			nwant;
 	int			ncarry;			/* the records that stay */
-	int			nmoved;			/* of them, those that give a row a new address */
 	int			nfolded;
 	int			ndropped;
 	int			nrecords;
@@ -807,6 +805,7 @@ typedef struct SiftColDeltaCarry SiftColDeltaCarry;
 extern SiftColDeltaCarry *sift_col_delta_carry_begin(SiftColDeltaEmit emit, void *ctx);
 extern void sift_col_delta_carry_feed(SiftColDeltaCarry *c, const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next, const SiftColDeltaRemap *remap);
 extern void sift_col_delta_carry_end(SiftColDeltaCarry *c);
+extern void sift_col_delta_carry_free(SiftColDeltaCarry *c);
 
 /* ---- the server side (f2_col_delta_io.c) ---- */
 
@@ -836,16 +835,11 @@ extern void sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStage
 extern uint64 *sift_col_delta_sorted_gens(const SiftPartDesc *parts, int nparts);
 extern SiftHorizonStatus sift_col_delta_horizon_status(void *ctx, TransactionId xid, FullTransactionId *fxid);
 
-/* A fresh chain of the records the plan carries, written a page at a time; its anchor is the caller's to publish, in the manifest change of a compaction */
-extern void sift_col_delta_write_carry(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next,
-									   const SiftColDeltaRemap *remap, SiftColDeltaAnchor *anchor);
-
-/* The same in steps, a plan a feed: the new chain the records that stay make, in the order fed, until end gives its anchor (in *anchor) */
 typedef struct SiftColDeltaChainOut SiftColDeltaChainOut;
+extern void sift_col_delta_chain_out_free(SiftColDeltaChainOut *o);
 extern SiftColDeltaChainOut *sift_col_delta_chain_out_begin(Relation rel, const SiftPartitionEntry *entry, SiftColDeltaAnchor *anchor);
 extern void sift_col_delta_chain_out_feed(SiftColDeltaChainOut *o, const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next,
 										  const SiftColDeltaRemap *remap);
-extern void sift_col_delta_chain_out_end(SiftColDeltaChainOut *o);
 
 /* The entry of a partition as the manifest has it now */
 extern SiftPartitionEntry sift_col_delta_fresh_entry(Relation rel, uint64 part_id, const uint8 *key_lo);

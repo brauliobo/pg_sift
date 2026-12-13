@@ -6298,11 +6298,9 @@ table/f2/col_delta/col_delta.c	loop*2	record_check
 table/f2/col_delta/col_delta.c	loop*3	drop_sub_tail
 table/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
 table/f2/col_delta/compact.c	allocate	sift_col_delta_carry_begin sift_col_delta_fold_apply sift_col_delta_pass_begin
-table/f2/col_delta/compact.c	allocate loop*3	blocked_add
-table/f2/col_delta/compact.c	allocate*2	seen_patch want_add
-table/f2/col_delta/compact.c	allocate*2 loop	fate_set moved_map_reserve
+table/f2/col_delta/compact.c	allocate*2	seen_patch
 table/f2/col_delta/compact.c	allocate*5 loop*3	walk_back
-table/f2/col_delta/compact.c	loop	blocked_has carry_put in_sorted moved_add moved_to page_recs record_overwritten sort_unique
+table/f2/col_delta/compact.c	loop	carry_put in_sorted page_recs record_overwritten
 table/f2/col_delta/compact.c	loop*2	sift_col_delta_carry_feed stream_records
 table/f2/col_delta/dir.c	allocate	sift_cddir_chain_entries
 table/f2/col_delta/dir.c	allocate loop	disk_commit_anchor disk_release_blks_quiet read_dir_chain sift_cddir_promote_entries
