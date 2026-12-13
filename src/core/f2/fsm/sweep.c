@@ -194,15 +194,21 @@ remember_swept_clean(Relation rel)
 }
 
 /*
- * A count for each slot of a hash of the relation files that an error path left extents in (sift_fsm_note_orphans): the next VACUUM sweeps them without a restart of the server. Relations that
- * share a slot only sweep once more than they need to; a server whose registry has no room for the table waits for the sweep of its next start, as before it had one.
+ * Tagged lock-free hints for relation files that an error path left extents in (sift_fsm_note_orphans): the next VACUUM or check sweeps them without a server restart.
+ * Each 64-bit slot pairs a 48-bit RelFileLocator fingerprint tag with a 16-bit count so unrelated relations sharing a 1 kB table do not trigger spurious sweeps across concurrent backends.
  */
-#define ORPHAN_HINTS		256
+#define ORPHAN_HINTS		127
+#define ORPHAN_HINT_PROBES	16
+#define ORPHAN_TAG_MASK		(~UINT64CONST(0xFFFF))
+#define ORPHAN_CNT_MASK		UINT64CONST(0xFFFF)
 
 typedef struct OrphanHints
 {
-	pg_atomic_uint32 n[ORPHAN_HINTS];
+	pg_atomic_uint64 slot[ORPHAN_HINTS];
+	pg_atomic_uint64 overflow;
 } OrphanHints;
+
+StaticAssertDecl(sizeof(OrphanHints) == 1024, "OrphanHints must stay 1 kB");
 
 static void
 orphan_hints_init(SIFT_DSM_INIT_ARGS)
@@ -210,14 +216,15 @@ orphan_hints_init(SIFT_DSM_INIT_ARGS)
 	OrphanHints *h = ptr;
 
 	for (int i = 0; i < ORPHAN_HINTS; i++)
-		pg_atomic_init_u32(&h->n[i], 0);
+		pg_atomic_init_u64(&h->slot[i], 0);
+	pg_atomic_init_u64(&h->overflow, 0);
 }
 
 static OrphanHints *hints;
 static bool hints_tried;
 
-static pg_atomic_uint32 *
-orphan_hint(const RelFileLocator *loc)
+static OrphanHints *
+orphan_hints(void)
 {
 	/* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_1 (1 kB fixed) */
 	if (hints == NULL && !hints_tried && !sift_shm_is_exiting())
@@ -225,7 +232,19 @@ orphan_hint(const RelFileLocator *loc)
 		hints_tried = true;
 		hints = sift_dsm_try("sift_orphan_hint_1", sizeof(OrphanHints), orphan_hints_init);
 	}
-	return hints != NULL ? &hints->n[hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator)) % ORPHAN_HINTS] : NULL;
+	return hints;
+}
+
+static uint64
+orphan_tag(const RelFileLocator *loc, uint32 *start_idx)
+{
+	uint32		h1 = hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator));
+	uint32		h2 = hash_bytes((const unsigned char *) &loc->relNumber, sizeof(loc->relNumber)) ^
+					 (uint32) loc->dbOid ^ ((uint32) loc->spcOid * 0x9e3779b1U);
+	uint64		tag = ((((uint64) h1 << 32) | h2) & ORPHAN_TAG_MASK);
+
+	*start_idx = h1 % ORPHAN_HINTS;
+	return tag != 0 ? tag : UINT64CONST(0x10000);
 }
 
 typedef struct FsmAllocTouched
@@ -317,7 +336,7 @@ sift_fsm_track_alloc(Relation rel)
 	if (rel == NULL)
 		return;
 	/* Attach DSM orphan hints before FATAL exit so alloc_exit_cb never touches DSM creation during proc_exit. */
-	(void) orphan_hint(&rel->rd_locator);
+	(void) orphan_hints();
 	if (!alloc_cb_registered)
 	{
 		sift_xact_callback(alloc_xact_cb, NULL);
@@ -347,31 +366,100 @@ sift_fsm_track_alloc(Relation rel)
 	alloc_touched[nalloc_touched++] = (FsmAllocTouched) {.loc = rel->rd_locator, .subid = subid};
 }
 
-static uint32
-orphan_hint_read(Relation rel)
+static uint64
+orphan_hint_read(Relation rel, bool *overflow)
 {
-	pg_atomic_uint32 *h = orphan_hint(&rel->rd_locator);
+	OrphanHints *t = orphan_hints();
+	uint32		idx0;
+	uint64		tag,
+				ovf;
 
-	return h != NULL ? pg_atomic_read_u32(h) : 0;
+	if (overflow != NULL)
+		*overflow = false;
+	if (t == NULL)
+		return 0;
+	tag = orphan_tag(&rel->rd_locator, &idx0);
+	for (int k = 0; k < ORPHAN_HINT_PROBES; k++)
+	{
+		uint64 cur = pg_atomic_read_u64(&t->slot[(idx0 + k) % ORPHAN_HINTS]);
+
+		if ((cur & ORPHAN_TAG_MASK) == tag)
+			return cur;
+	}
+	ovf = pg_atomic_read_u64(&t->overflow);
+	if (ovf != 0 && overflow != NULL)
+		*overflow = true;
+	return ovf;
 }
 
 void
 sift_fsm_note_orphans(const RelFileLocator *loc)
 {
-	pg_atomic_uint32 *h = orphan_hint(loc);
+	OrphanHints *t = orphan_hints();
+	uint32		idx0;
+	uint64		tag;
 
-	if (h != NULL)
-		pg_atomic_fetch_add_u32(h, 1);
+	if (t == NULL)
+		return;
+	tag = orphan_tag(loc, &idx0);
+	for (int k = 0; k < ORPHAN_HINT_PROBES; k++)
+	{
+		pg_atomic_uint64 *s = &t->slot[(idx0 + k) % ORPHAN_HINTS];
+		uint64		cur = pg_atomic_read_u64(s);
+
+		while ((cur & ORPHAN_TAG_MASK) == tag)
+		{
+			uint64 next = (cur & ORPHAN_CNT_MASK) < ORPHAN_CNT_MASK ? cur + 1 : cur;
+
+			if (next == cur || pg_atomic_compare_exchange_u64(s, &cur, next))
+				return;
+		}
+	}
+	for (int k = 0; k < ORPHAN_HINT_PROBES; k++)
+	{
+		pg_atomic_uint64 *s = &t->slot[(idx0 + k) % ORPHAN_HINTS];
+		uint64		cur = pg_atomic_read_u64(s);
+
+		while (cur == 0 || (cur & ORPHAN_TAG_MASK) == tag)
+		{
+			uint64 next = cur == 0 ? (tag | 1) : ((cur & ORPHAN_CNT_MASK) < ORPHAN_CNT_MASK ? cur + 1 : cur);
+
+			if (next == cur || pg_atomic_compare_exchange_u64(s, &cur, next))
+				return;
+		}
+	}
+	pg_atomic_fetch_add_u64(&t->overflow, 1);
 }
 
 /* A complete sweep took what the error paths counted before it started */
 static void
-orphan_hint_clear(Relation rel, uint32 seen)
+orphan_hint_clear(Relation rel, uint64 seen, bool overflow)
 {
-	pg_atomic_uint32 *h = orphan_hint(&rel->rd_locator);
+	OrphanHints *t = orphan_hints();
+	uint32		idx0;
+	uint64		tag;
 
-	if (h != NULL && seen != 0)
-		(void) pg_atomic_compare_exchange_u32(h, &seen, 0);
+	if (t == NULL || seen == 0)
+		return;
+	if (overflow)
+	{
+		(void) pg_atomic_compare_exchange_u64(&t->overflow, &seen, 0);
+		return;
+	}
+	tag = orphan_tag(&rel->rd_locator, &idx0);
+	for (int k = 0; k < ORPHAN_HINT_PROBES; k++)
+	{
+		pg_atomic_uint64 *s = &t->slot[(idx0 + k) % ORPHAN_HINTS];
+		uint64		cur = pg_atomic_read_u64(s);
+
+		if ((cur & ORPHAN_TAG_MASK) == tag)
+		{
+			uint64 expect = seen;
+
+			(void) pg_atomic_compare_exchange_u64(s, &expect, 0);
+			return;
+		}
+	}
 }
 
 bool
@@ -380,7 +468,7 @@ sift_fsm_sweep_due(Relation rel)
 	Buffer		buf;
 	bool		due;
 
-	if (orphan_hint_read(rel) != 0)
+	if (orphan_hint_read(rel, NULL) != 0)
 		return true;
 	if (swept_clean_here(rel))
 		return false;
@@ -532,7 +620,8 @@ sweep_locked(Relation rel)
 	Sweep		s = {.rel = rel,.meta = sift_col_meta_read(rel),.cx = CurrentMemoryContext};
 	ExtVec		orphans = {0};
 	uint64		blocks = 0;
-	uint32		hint = orphan_hint_read(rel);
+	bool		hint_ovf = false;
+	uint64		hint = orphan_hint_read(rel, &hint_ovf);
 	bool		complete = false;
 
 	if (!collect(&s) || !orphan_runs(&s, &orphans, &blocks) || !orphans_safe(&s, blocks))
@@ -555,7 +644,7 @@ sweep_locked(Relation rel)
 		remember_swept_clean(rel);
 	else
 		mark_swept(rel);
-	orphan_hint_clear(rel, hint);
+	orphan_hint_clear(rel, hint, hint_ovf);
 	return blocks;
 }
 

@@ -67,7 +67,19 @@ SiftColDeltaPageReader sift_col_delta_disk_reader(SiftColDeltaDiskReader *disk) 
 bool CheckRelationLockedByMe(Relation rel, LOCKMODE mode, bool orstronger) { return false; }
 bool sift_cache_room(Size bytes) { return false; }
 bool sift_shm_is_exiting(void) { return false; }
-void *sift_dsm_try(const char *name, Size size, SiftDsmInit init) { return NULL; }
+static OrphanHints mock_orphan_hints;
+static bool mock_orphan_hints_enabled;
+void *
+sift_dsm_try(const char *name, Size size, SiftDsmInit init)
+{
+	if (mock_orphan_hints_enabled && strcmp(name, "sift_orphan_hint_1") == 0)
+	{
+		SIFT_CHECK(size == sizeof(mock_orphan_hints));
+		init(&mock_orphan_hints);
+		return &mock_orphan_hints;
+	}
+	return NULL;
+}
 void sift_shm_register_before_exit(pg_on_exit_callback cb, Datum arg) {}
 bool IsTransactionState(void) { return false; }
 TimestampTz GetCurrentStatementStartTimestamp(void) { return GetCurrentTimestamp(); }
@@ -400,4 +412,40 @@ test_shrink_flag_clears_after_idle_pass(void)
 	res = sift_fsm_tail_shrink(&mock_rel, false);
 	SIFT_CHECKF(!res.lock_skipped && res.blocks_truncated == 0 && SIFT_COL_META(meta)->shrink_blocked == 0,
 				"releasing the pin lets the shrink clear the blocked mark");
+}
+
+static void
+test_orphan_hints_isolated(void)
+{
+	Page		root = mock_pages[SIFT_FSM_BLKNO].data;
+	bool		ovf = false;
+	uint64		seen;
+
+	hints = NULL;
+	hints_tried = false;
+	mock_orphan_hints_enabled = true;
+	setup_mock_fsm(200, 0, InvalidFullTransactionId);
+	sift_fsm_mark_clean_init(&mock_rel);
+	SIFT_CHECKF(!sift_fsm_sweep_due(&mock_rel), "clean-initialized relation has no sweep due");
+
+	/* Note orphans across 64 unrelated relations: tagged hints must not trigger a spurious sweep on mock_rel */
+	for (Oid r = 1000; r < 1064; r++)
+	{
+		RelFileLocator other = {.spcOid = 1663,.dbOid = 5,.relNumber = r};
+
+		sweep_note_orphans(&other);
+	}
+	SIFT_CHECKF(!sift_fsm_sweep_due(&mock_rel), "unrelated orphan notes do not trigger sweep on mock_rel");
+
+	/* Note an orphan on mock_rel itself: sweep_due becomes true until cleared */
+	sweep_note_orphans(&mock_rel.rd_locator);
+	SIFT_CHECKF(sift_fsm_sweep_due(&mock_rel), "orphan note for mock_rel triggers sweep");
+	seen = orphan_hint_read(&mock_rel, &ovf);
+	SIFT_CHECK(!ovf && (seen & ORPHAN_CNT_MASK) == 1);
+	orphan_hint_clear(&mock_rel, seen, ovf);
+	SIFT_CHECKF(!sift_fsm_sweep_due(&mock_rel), "cleared orphan hint leaves sweep_due false");
+	(void) root;
+	hints = NULL;
+	hints_tried = false;
+	mock_orphan_hints_enabled = false;
 }

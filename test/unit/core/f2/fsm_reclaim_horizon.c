@@ -51,8 +51,7 @@ typedef struct MockShareLock
 } MockShareLock;
 static MockShareLock mock_share_locks[64];
 
-static void
-mock_share_locks_reset(void)
+static void mock_share_locks_reset(void)
 {
 	memset(mock_share_locks, 0, sizeof(mock_share_locks));
 	mock_self_vac_share = false;
@@ -996,5 +995,6 @@ main(void)
 	test_retired_pool_batches();
 	test_struct_replay_batches();
 	test_recycle_slab_reserve();
+	test_orphan_hints_isolated();
 	return sift_check_summary();
 }

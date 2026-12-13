@@ -32,6 +32,7 @@
 
 #include "core/catalog.h"
 #include "core/dispatch.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/shm/manifest.h"
 #include "core/compat.h"
@@ -72,6 +73,7 @@ init_pages(Relation rel)
 	sift_col_meta_init(rel, SIFT_AM_TABLE, NEW_TABLE_COMPAT(), 0, 0);
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_UNLOGGED)
 		sift_col_meta_init_fork(rel, SIFT_AM_TABLE, NEW_TABLE_COMPAT(), 0, 0);
+	sift_fsm_mark_clean_init(rel);
 }
 
 void
