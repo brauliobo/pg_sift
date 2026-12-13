@@ -478,19 +478,25 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 #endif
 	if (cfg->report_progress)
 		scan_progress(scan->input->pages, spec.nrows);
-	spec.pool_limit = Min(sift_f2s_obj_limit(), spec.mem_budget / 8);
-	sift_f2s_obj_init(&out, spec.pool_limit);
-	spec.output = &output;
-	parallel = par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL);
-	if (parallel)
-		SIFT_SCOPE_NOTE("parallel", false);
-	else
 	{
-		build_serial(scan, excl_leaf, &spec, &dim_plan);
-		SIFT_SCOPE_NOTE("build", true);
+		SiftScopePoolBudget pool_budget = {.limit = spec.mem_budget};
+
+		spec.pool_budget = &pool_budget;
+		spec.pool_limit = Min(sift_f2s_obj_limit(), temp_file_limit == 0 ? spec.mem_budget : spec.mem_budget / 8);
+		sift_f2s_obj_init(&out, spec.pool_limit);
+		sift_scpool_attach_budget(&out.pool, &pool_budget);
+		spec.output = &output;
+		parallel = par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL);
+		if (parallel)
+			SIFT_SCOPE_NOTE("parallel", false);
+		else
+		{
+			build_serial(scan, excl_leaf, &spec, &dim_plan);
+			SIFT_SCOPE_NOTE("build", true);
+		}
+		sift_f2_scope_refreshes.reread_granules += scan->input->granules;
+		ref = sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);
 	}
-	sift_f2_scope_refreshes.reread_granules += scan->input->granules;
-	ref = sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);
 	if (parallel && cfg->report_progress && !scan->heap->rd_rel->relispartition)
 		pgstat_progress_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
 	return ref;

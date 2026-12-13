@@ -39,6 +39,80 @@ sift_scpool_init_entries(SiftScopePool *p, MemoryContext parent)
 	p->bytes.data[0] = '\0';
 }
 
+static uint64
+pool_next_cap(const StringInfoData *buf, uint64 len)
+{
+	const uint64 need = (uint64) buf->len + len + 1;
+	const uint64 cap = (uint64) Max(buf->maxlen, 1024);
+	uint64		ratio;
+	int			shift;
+
+	if (need <= cap)
+		return cap;
+	if (need >= (uint64) MaxAllocSize)
+		return (uint64) MaxAllocSize;
+	ratio = (need - 1) / cap;
+	shift = 64 - __builtin_clzll(ratio);
+	if (shift >= 30 || cap > ((uint64) MaxAllocSize >> shift))
+		return (uint64) MaxAllocSize;
+	return cap << shift;
+}
+
+static uint64
+pool_budget_live(const SiftScopePoolBudget *budget)
+{
+	const uint64 live = budget->live_cx != NULL
+		? (uint64) MemoryContextMemAllocated((MemoryContext) budget->live_cx, true)
+		: 0;
+
+	return Max(budget->used, live);
+}
+
+static bool
+pool_budget_charge(SiftScopePool *p, uint64 want_cap)
+{
+	uint64		delta;
+	uint64		cur;
+
+	if (p->shared == NULL || want_cap <= p->shared_held)
+		return true;
+	delta = want_cap - p->shared_held;
+	cur = pool_budget_live(p->shared);
+	if (delta > p->shared->limit || cur > p->shared->limit - delta)
+		return false;
+	p->shared->used += delta;
+	p->shared_held += delta;
+	if (cur + delta > p->shared->peak)
+		p->shared->peak = cur + delta;
+	return true;
+}
+
+static void
+pool_budget_release(SiftScopePool *p)
+{
+	if (p->shared != NULL && p->shared_held > 0)
+	{
+		p->shared->used -= Min(p->shared->used, p->shared_held);
+		p->shared_held = 0;
+	}
+}
+
+void
+sift_scpool_attach_budget(SiftScopePool *p, SiftScopePoolBudget *budget)
+{
+	pool_budget_release(p);
+	p->shared = budget;
+	if (budget != NULL && p->bytes.data != NULL && p->bytes.maxlen > 0)
+	{
+		const uint64 init = (uint64) p->bytes.maxlen;
+
+		p->shared_held = init;
+		budget->used += init;
+		if (budget->used > budget->peak)
+			budget->peak = budget->used;
+	}
+}
+
 static void
 pool_write(SiftScopePool *p, const char *data, uint64 len)
 {
@@ -57,33 +131,66 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 {
 	if (len == 0)
 		return;
-	if (p->spill.file == NULL && (len > p->limit || p->owned_len > p->limit - len))
+	if (p->spill.file == NULL)
 	{
-		MemoryContext old = MemoryContextSwitchTo(p->mcxt);
+		const bool	over_own = (len > p->limit || p->owned_len > p->limit - len);
+		const uint64 want_cap = over_own ? 0 : pool_next_cap(&p->bytes, len);
+		const bool	over_shared = !over_own && !pool_budget_charge(p, want_cap);
 
-		p->spill.file = BufFileCreateTemp(false);
-#ifdef SIFT_TESTING
-		if (p->spill.blk == 0)
-			elog(DEBUG1, "scope directory transition pid=%d bytes=%zu", MyProcPid,
-				 sizeof(*p) + GetMemoryChunkSpace(p->bytes.data) + GetMemoryChunkSpace(p->spill.file));
-#endif
-		if (p->spill.blk != 0)
+		if (over_own || over_shared)
 		{
-			p->spill.prefix = p->bytes.data;
-			p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
-			p->spill.owns_prefix = true;
+			MemoryContext old;
+
+			if (temp_file_limit == 0)
+			{
+				const uint64 need = over_shared
+					? pool_budget_live(p->shared) + (want_cap > p->shared_held ? want_cap - p->shared_held : 0)
+					: p->owned_len + len;
+				const uint64 lim = over_shared ? p->shared->limit : p->limit;
+
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+								errmsg("scope build pool \"%s\" needs %llu bytes, more than its %llu-byte memory budget with temp_file_limit = 0",
+									   p->spill.name ? p->spill.name : "scope pool",
+									   (unsigned long long) need, (unsigned long long) lim),
+								errhint("Raise maintenance_work_mem or temp_file_limit.")));
+			}
+			old = MemoryContextSwitchTo(p->mcxt);
+			p->spill.file = BufFileCreateTemp(false);
+#ifdef SIFT_TESTING
+			if (p->spill.blk == 0)
+				elog(DEBUG1, "scope directory transition pid=%d bytes=%zu", MyProcPid,
+					 sizeof(*p) + GetMemoryChunkSpace(p->bytes.data) + GetMemoryChunkSpace(p->spill.file));
+#endif
+			if (p->spill.blk != 0)
+			{
+				p->spill.prefix = p->bytes.data;
+				p->spill.prefix_cap = Min(p->limit, (uint64) p->bytes.maxlen);
+				p->spill.owns_prefix = true;
+			}
+			if (p->bytes.len > 0)
+				pool_write(p, p->bytes.data, p->bytes.len);
+			if (p->spill.blk == 0)
+			{
+				pfree(p->bytes.data);
+				pool_budget_release(p);
+			}
+			p->bytes = (StringInfoData) {0};
+			MemoryContextSwitchTo(old);
 		}
-		if (p->bytes.len > 0)
-			pool_write(p, p->bytes.data, p->bytes.len);
-		if (p->spill.blk == 0)
-			pfree(p->bytes.data);
-		p->bytes = (StringInfoData) {0};
-		MemoryContextSwitchTo(old);
 	}
 	if (p->spill.file != NULL)
 		pool_write(p, data, len);
 	else
+	{
 		appendBinaryStringInfo(&p->bytes, data, (int) len);
+		if (p->shared != NULL && (uint64) p->bytes.maxlen < p->shared_held)
+		{
+			const uint64 refund = p->shared_held - (uint64) p->bytes.maxlen;
+
+			p->shared->used -= Min(p->shared->used, refund);
+			p->shared_held -= refund;
+		}
+	}
 	p->len += len;
 	p->owned_len += len;
 }
@@ -354,6 +461,7 @@ sift_scpool_seal(SiftScopePool *p)
 static void
 pool_free(SiftScopePool *p)
 {
+	pool_budget_release(p);
 	if (p->bytes.data != NULL)
 	{
 		pfree(p->bytes.data);

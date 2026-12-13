@@ -657,10 +657,11 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			 (unsigned long long) b->membership_spills, b->gran_peak, (unsigned long long) b->directory_hash);
 #endif
 
-	pool_limit = sift_sbld_stream_room(b);
+	pool_limit = temp_file_limit == 0 ? Max(b->budget, (uint64) BLCKSZ) : sift_sbld_stream_room(b);
 	MemoryContextSwitchTo(b->out_cx);
 	st = *stp = sift_emit_stream_begin(out, output, &em, pool_limit, b->run_cx);
 	MemoryContextSwitchTo(b->run_cx);
+	sift_emit_stream_set_budget(st, b->pool_budget);
 	if (b->spec.end_peak_bytes != NULL)
 		sift_emit_stream_set_peak(st, b->mcxt, b->spec.end_peak_bytes);
 	/* SEC_SCOPE_L0_SLICE is already written; close l0pool & slices before per-key work */
@@ -674,6 +675,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		SiftScopeWrite em_wr = {.append = sift_scpool_write_cb, .arg = em_pool};
 
 		sift_scpool_init(em_pool, b->run_cx, pool_limit);
+		sift_scpool_attach_budget(em_pool, b->pool_budget);
 		if (sift_em_finish(b->em, &em_wr))
 			em.entity_month = sift_scpool_section(em_pool);
 		else
@@ -913,6 +915,8 @@ sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *sta
 		sift_sbld_emit(b, out, b->spec.output);
 	else
 		sift_sbld_runs_end(b, out);
+	if (b->pool_budget != NULL && b->pool_budget->live_cx == b->mcxt)
+		b->pool_budget->live_cx = NULL;
 	sift_mem_end(&b->mem);
 	if (stats != NULL)
 		*stats = b->stats;
@@ -940,6 +944,8 @@ build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), v
 		return;
 	b->closed = true;
 	run_close_files(b, close_file, drop_em);
+	if (b->pool_budget != NULL && b->pool_budget->live_cx == b->mcxt)
+		b->pool_budget->live_cx = NULL;
 	sift_mem_end(&b->mem);
 }
 

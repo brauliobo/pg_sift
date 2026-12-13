@@ -215,18 +215,29 @@ merge_fan_in(const SiftScopeBuild *b)
 static void
 raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 {
-	sift_scpool_init_blk(p, b->run_cx, Max(b->budget / 8, (uint64) BLCKSZ), RUN_POOL_BLK, merge_fan_in(b));
+	const uint64 pool_limit = Max(temp_file_limit == 0 ? b->budget : b->budget / 8, (uint64) BLCKSZ);
+
+	sift_scpool_init_blk(p, b->run_cx, pool_limit, RUN_POOL_BLK, merge_fan_in(b));
+	sift_scpool_attach_budget(p, b->pool_budget);
 }
 
 /* What the build keeps across runs, in run_cx: the pools of level 0 and 1 and the slices, the homes, which take an eighth of the budget each, and the entity months, an eighth */
 void
 sift_sbld_state_begin(SiftScopeBuild *b)
 {
-	const uint64 pool_limit = Max(b->budget / 8, (uint64) BLCKSZ);
+	const uint64 pool_limit = Max(temp_file_limit == 0 ? b->budget : b->budget / 8, (uint64) BLCKSZ);
 
+	b->local_pool_budget = (SiftScopePoolBudget) {.limit = b->budget};
+	b->pool_budget = b->spec.pool_budget != NULL ? b->spec.pool_budget : &b->local_pool_budget;
+	b->pool_budget->live_cx = b->mcxt;
 	sift_scpool_init(&b->l0pool, b->run_cx, pool_limit);
 	sift_scpool_init_entries(&b->entries_pool, b->run_cx);
+	if (temp_file_limit == 0)
+		b->entries_pool.limit = Max(b->budget, b->entries_pool.limit);
 	sift_scpool_init(&b->l1pool, b->run_cx, pool_limit);
+	sift_scpool_attach_budget(&b->l0pool, b->pool_budget);
+	sift_scpool_attach_budget(&b->entries_pool, b->pool_budget);
+	sift_scpool_attach_budget(&b->l1pool, b->pool_budget);
 	if (b->spec.flags & SIFT_SMETA_CLUSTERED)
 		sift_homes_init(&b->homes, b->run_cx);
 	if (b->spec.flags & SIFT_SMETA_ENTITY_MONTH)

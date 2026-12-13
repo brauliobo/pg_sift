@@ -36,6 +36,7 @@ struct SiftEmitStream
 	uint64		desc_limit;
 	uint64		shared_room;
 	bool		sharing_room;
+	SiftScopePoolBudget *pool_budget;
 
 	bool		wide;
 	uint32		nrings;
@@ -191,11 +192,16 @@ static void stream_share_room(SiftEmitStream *st)
 #undef SHARE_POOL
 }
 
-void
-sift_emit_stream_share_room(SiftEmitStream *st, uint64 room)
+void sift_emit_stream_set_budget(SiftEmitStream *st, SiftScopePoolBudget *budget)
 {
-	if (temp_file_limit == 0)
-		return;
+	st->pool_budget = budget;
+#define ATTACH_POOL(p) if (st->has_##p) sift_scpool_attach_budget(&st->p, budget);
+	STREAM_POOLS(ATTACH_POOL)
+#undef ATTACH_POOL
+}
+
+void sift_emit_stream_share_room(SiftEmitStream *st, uint64 room)
+{
 	st->shared_room = room;
 	st->sharing_room = true;
 	stream_share_room(st);
@@ -317,17 +323,9 @@ emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, ui
 	MemoryContextSwitchTo(mcxt);
 	st = palloc0(sizeof(*st));
 	if (temp_file_limit == 0)
-	{
-		pay_limit = (uint64) (MaxAllocSize / 2) - 1;
-		desc_limit = pay_limit;
-	}
+		pay_limit = desc_limit = pool_limit > 0 ? Min(pool_limit, (uint64) (MaxAllocSize / 2) - 1) : SIFT_EMIT_STREAM_POOL_CAP;
 	else
-	{
-		uint64		sec_limit = pool_limit > 0 ? Min(pool_limit, SIFT_EMIT_STREAM_POOL_CAP) : SIFT_EMIT_STREAM_POOL_CAP;
-
-		pay_limit = sec_limit;
-		desc_limit = sec_limit;
-	}
+		pay_limit = desc_limit = pool_limit > 0 ? Min(pool_limit, SIFT_EMIT_STREAM_POOL_CAP) : SIFT_EMIT_STREAM_POOL_CAP;
 
 	st->mcxt = mcxt;
 	st->desc_limit = desc_limit;
@@ -515,6 +513,8 @@ ensure_l1_hi_pool(SiftEmitStream *st, uint32 zeros_before)
 	if (st->has_l1_hi_pool)
 		return;
 	init_pool(&st->l1_hi_pool, NULL, &st->has_l1_hi_pool, st->mcxt, st->desc_limit);
+	if (st->pool_budget != NULL)
+		sift_scpool_attach_budget(&st->l1_hi_pool, st->pool_budget);
 	while (zeros_before > 0)
 	{
 		uint32		n = Min(zeros_before, (uint32) lengthof(zbuf));

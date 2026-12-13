@@ -397,6 +397,8 @@ typedef struct SiftScopePool
 	uint64		len;
 	uint64		limit;
 	uint64		owned_len;
+	SiftScopePoolBudget *shared;
+	uint64		shared_held;
 	const void *borrow_source;
 	SiftScopePoolRef *refs;
 	uint32		nrefs;
@@ -411,6 +413,7 @@ extern void sift_scpool_init_entries(SiftScopePool *p, MemoryContext parent);
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
 /* A pool whose spill has blocks of blk bytes, nslots of them kept decompressed (sift_scope_spill_init_blk; sift_scpool_init takes the defaults) */
 extern void sift_scpool_init_blk(SiftScopePool *p, MemoryContext mcxt, uint64 limit, uint32 blk, uint32 nslots);
+extern void sift_scpool_attach_budget(SiftScopePool *p, SiftScopePoolBudget *budget);
 extern void sift_scpool_append(SiftScopePool *p, const void *data, uint64 len);
 extern bool sift_scpool_copy_blocks(SiftScopePool *p, SiftScopeSpill *src, uint64 off, uint64 len);
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);

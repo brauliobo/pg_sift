@@ -714,6 +714,85 @@ test_h7_64bit_emit_offsets(void)
 	sift_scube_free(&c1);
 }
 
+typedef struct FillPoolsArg
+{
+	SiftScopePool *pool;
+	const char *piece;
+	uint64		len;
+} FillPoolsArg;
+
+static void
+fill_pool_once(void *arg)
+{
+	FillPoolsArg *a = arg;
+
+	sift_scpool_append(a->pool, a->piece, a->len);
+}
+
+/* 10. Combined multi-pool appends under temp_file_limit=0 must stop before sift_mem_used(&b->mem) exceeds b->budget. */
+static void
+test_shared_pool_budget_under_live_mem(void)
+{
+	SiftScopeShape sh = {.nmeas = 1};
+	SiftScopeBuildSpec spec = {0};
+	SiftScopeMemberKey pairs[4] = {{1, 1}, {2, 2}, {3, 3}, {4, 4}};
+	SiftScopePairMap *pm = sift_spm_build(pairs, 4, false);
+	SiftScopeBuild *b;
+	const uint64 budget = 8U * 1024U * 1024U;
+	static const char piece[65536] = {0};
+	int			saved_tfl = temp_file_limit;
+	bool		refused = false;
+	Size		peak_used = 0;
+
+	spec.shape = sh;
+	spec.member_leaf = 0;
+	spec.time_leaf = 1;
+	spec.ntopk_rings = 1;
+	spec.null_filter_leaf = -1;
+	spec.mem_budget = budget;
+	memset(spec.extra_leaf, 0xFF, sizeof(spec.extra_leaf));
+
+	temp_file_limit = 0;
+	pgshim_buffile_reset_stats();
+	b = sift_scope_build_begin(&spec, pm);
+	/* Pre-occupy 2 MiB of non-pool memory in b->mcxt to ensure live build memory is counted alongside pools. */
+	(void) MemoryContextAllocZero(b->acc_cx, 2U * 1024U * 1024U);
+	for (unsigned i = 0; i < 60 && !refused; i++)
+	{
+		SiftScopePool *targets[3] = {&b->l0pool, &b->l1pool, i < 15 ? &b->entries_pool : NULL};
+
+		for (int t = 0; t < 3 && !refused; t++)
+		{
+			FillPoolsArg arg = {.pool = targets[t], .piece = piece, .len = sizeof(piece)};
+			Size		used;
+
+			if (targets[t] == NULL)
+				continue;
+			if (!pgshim_try(fill_pool_once, &arg))
+			{
+				SIFT_CHECKF(strstr(pgshim_errmsg, "temp_file_limit = 0") != NULL,
+							"shared pool overflow raised unexpected error: %s", pgshim_errmsg);
+				refused = true;
+			}
+			used = sift_mem_used(&b->mem);
+			if (used > peak_used)
+				peak_used = used;
+			SIFT_CHECKF(used <= budget,
+						"sift_mem_used(&b->mem) exceeded budget: used=%zu budget=%llu (iter=%u pool=%d)",
+						used, (unsigned long long) budget, i, t);
+		}
+	}
+	SIFT_CHECKF(refused, "expected PROGRAM_LIMIT_EXCEEDED before filling 3 pools past 8 MiB");
+	SIFT_CHECKF(peak_used <= budget && b->pool_budget->peak <= budget,
+				"peak memory exceeded budget: mem_peak=%zu pool_peak=%llu budget=%llu",
+				peak_used, (unsigned long long) b->pool_budget->peak, (unsigned long long) budget);
+	SIFT_CHECKF(pgshim_buffile_creates() == 0, "expected 0 temp files under temp_file_limit=0");
+	sift_scope_build_abort(b);
+	MemoryContextDelete(b->mcxt);
+	sift_spm_free(pm);
+	temp_file_limit = saved_tfl;
+}
+
 int
 main(void)
 {
@@ -728,5 +807,6 @@ main(void)
 	test_leaf_bin_u64();
 	test_t3_11_em_spill_and_kway_merge();
 	test_h7_64bit_emit_offsets();
+	test_shared_pool_budget_under_live_mem();
 	return sift_check_summary();
 }

@@ -160,12 +160,9 @@ struct SiftScopeBuild
 	const SiftScopeGranMask *mask;
 	SiftScopePool l0pool;
 	SiftScopePool entries_pool;
-#ifdef SIFT_TESTING
-	uint64		directory_hash;
-	uint64		memberships;
-	uint64		membership_spills;
-#endif
 	SiftScopePool l1pool;
+	SiftScopePoolBudget local_pool_budget;
+	SiftScopePoolBudget *pool_budget;
 	NodeRec    *nodes;
 	uint32		nnodes;
 	uint32		capnodes;
@@ -183,6 +180,11 @@ struct SiftScopeBuild
 	MemoryContextCallback reset_cb;
 	MemoryContextCallback run_cb;
 	bool		closed;
+#ifdef SIFT_TESTING
+	uint64		directory_hash;
+	uint64		memberships;
+	uint64		membership_spills;
+#endif
 };
 
 #define IN_BUILD(b)	MemoryContext old_cx_ = MemoryContextSwitchTo((b)->acc_cx); (b)->caller = old_cx_

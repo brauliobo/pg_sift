@@ -605,6 +605,14 @@ typedef struct SiftScopeBuildStats
 	uint64		split_granules;	/* of runs, those cut between two keys of one granule */
 } SiftScopeBuildStats;
 
+typedef struct SiftScopePoolBudget
+{
+	uint64		used;
+	uint64		peak;
+	uint64		limit;
+	void	   *live_cx;		/* optional build MemoryContext whose total allocated bytes share limit */
+} SiftScopePoolBudget;
+
 typedef struct SiftScopeBuildSpec
 {
 	SiftScopeShape shape;
@@ -626,6 +634,7 @@ typedef struct SiftScopeBuildSpec
 	uint64		meta_epoch;
 	uint64		mem_budget;		/* bytes of open accumulators; 0: SIFT_SCOPE_BUILD_MEM_DEF */
 	uint64		pool_limit;		/* bytes of the level-0 and level-1 pools each before they spill to a file; 0: an eighth of maintenance_work_mem */
+	SiftScopePoolBudget *pool_budget;	/* optional shared in-memory cap across all pools of one build */
 	uint64		nrows;			/* the rows of the parts, when known (the depth of the rings follows it); 0: rings of SIFT_SCOPE_TOPK_CAP rows */
 	uint32		slice_base;		/* the number of the first level-0 slice this build writes (a refresh continues those of the object it extends) */
 	SiftScopeStampImage stamps[3];
