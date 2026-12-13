@@ -171,14 +171,20 @@ sift_f2_maint_request_tier(Relation rel, SiftMaintKind kind, int tier, uint64 pa
 	return maint_request_opts(rel, kind, tier, 0, part_id, key_lo, false);
 }
 
+static uint64
+tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks)
+{
+	return sift_fsm_reusable_blocks(rel) + sift_fsm_stats_fast(rel).quarantine_blocks +
+		(nblocks > hw ? nblocks - hw : 0);
+}
+
 bool
 sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo)
 {
 	if (kind == SIFT_MK_TAIL_SHRINK && !sift_maint_standby_streams())
 	{
 		BlockNumber hw = sift_col_meta_read(rel).high_water;
-		BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
-		uint64		reclaimable = sift_fsm_reusable_blocks(rel) + (nblocks > hw ? nblocks - hw : 0);
+		uint64		reclaimable = tail_reclaimable_blocks(rel, hw, RelationGetNumberOfBlocks(rel));
 
 		if (hw > 0 && reclaimable >= SIFT_TAIL_SHRINK_MIN_BLOCKS && reclaimable * 4 >= hw)
 			return maint_request_opts(rel, kind, SIFT_TIER_P1, 5000, part_id, key_lo, true);
@@ -406,10 +412,8 @@ sift_f2_maint_tail_due(Relation rel)
 {
 	if (sift_maint_standby_blocks_tail())
 		return false;
-	BlockNumber hw = sift_col_meta_read(rel).high_water;
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
-	SiftFsmStats fs = sift_fsm_stats_fast(rel);
-	uint64		free_blocks = sift_fsm_reusable_blocks(rel) + fs.quarantine_blocks + (nblocks > hw ? nblocks - hw : 0);
+	uint64		free_blocks = tail_reclaimable_blocks(rel, sift_col_meta_read(rel).high_water, nblocks);
 
 	return free_blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS && free_blocks * 20 >= nblocks;
 }
