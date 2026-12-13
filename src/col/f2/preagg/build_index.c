@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs row buffers and decode allocations hold one base granule */
 #include "postgres.h"
+#include "col/f2/derived/ledger_dir.h"
 
 #include "access/sysattr.h"
 #include "executor/executor.h"
@@ -203,7 +204,7 @@ write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDer
 	in->part_gen = record->link.derived_gen = sift_manifest_new_gen(index, 1);
 	in->compress_sections = true;
 	record->part = sift_part_write(index, in);
-	if (build->ledger.output == NULL)
+	if (build->ledger.output == NULL || (build->ledger.output->pending == NULL && build->guard.armed))
 		sift_uncommitted_guard_track_part(&build->guard, &record->part, SIFT_DERIVED_PART_ID);
 }
 
@@ -920,19 +921,19 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		(old->link.src_dv_gen == 0 || (old->link.flags & SIFT_DERIVED_UNSETTLED_DV)) &&
 		sift_preagg_index_source_current(index, old))
 	{
-		const SiftDerivedRecord *r = old;
-
-		do
+		for (int i = sift_derived_lower(build->previous, part->part_gen); i < build->previous->n; i++)
 		{
-			record.granule = r->granule;
-			record.part = r->part;
-			record.link.derived_gen = r->link.derived_gen;
-			record.link.flags = SIFT_DERIVED_UNSETTLED_DV | (r->link.flags & ~SIFT_DERIVED_GLOBAL_MEMBER);
-			record.lookup_stamp[0] = r->lookup_stamp[0];
-			record.lookup_stamp[1] = r->lookup_stamp[1];
-			sift_derived_append(build, &record);
-			r++;
-		} while (by_granule && r < build->previous->records + build->previous->n && r->link.src_gen == part->part_gen);
+			SiftDerivedRecord kept;
+
+			if (sift_derived_get(build->previous, i, &kept)->link.src_gen != part->part_gen)
+				break;
+			kept.link.src_dv_gen = record.link.src_dv_gen;
+			kept.link.src_ndead = 0;
+			kept.link.flags = SIFT_DERIVED_UNSETTLED_DV | (kept.link.flags & ~SIFT_DERIVED_GLOBAL_MEMBER);
+			sift_derived_append(build, &kept);
+			if (!by_granule)
+				break;
+		}
 		return;
 	}
 	if (!by_granule && spec->lookup.decl == NULL &&

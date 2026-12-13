@@ -78,7 +78,7 @@ read_node(Relation index, BlockNumber blk, uint64 gen, const DirShape *shape, Si
 	sift_page_expect(index, image.data, blk, SIFT_PT_DERIVED_LINK, root ? gen : 0, 0);
 	if (!sift_page_sum_ok(image.data) || page->magic != GRANULE_DIR_MAGIC || page->level != level ||
 		page->ordinal != at || page->n != n || SiftPageGetUsed(image.data) != DIR_HEADER + bytes ||
-		(root && (page->root.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
+		(root && (page->root.link_mode < SIFT_DERIVED_PART_1TO1 || page->root.link_mode > SIFT_DERIVED_GRANULE_LINKS ||
 				  page->root.derived_state < SIFT_DERIVED_BUILDING || page->root.derived_state > SIFT_DERIVED_STALE)))
 		SIFT_CORRUPT(index, "Block %u has an invalid preaggregate granule directory page.", blk);
 	if (root)
@@ -89,7 +89,9 @@ read_node(Relation index, BlockNumber blk, uint64 gen, const DirShape *shape, Si
 		ledger->blocks[shape->offset[level] + at] = blk;
 	if (level == 0)
 	{
-		if (!header_only)
+		if (ledger->input != NULL)
+			sift_spool_write(ledger->input, page->entries, bytes);
+		else if (!header_only)
 			memcpy(ledger->records + at * LEAF_CAP, page->entries, bytes);
 		else if (n != 0)
 			memcpy(first, page->entries, sizeof(*first));
@@ -112,6 +114,15 @@ check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedR
 	const uint32 span = sift_derived_granule_span(r);
 	const bool single = (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0;
 
+	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+	{
+		if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
+			(prev != NULL && (sift_derived_record_cmp(ledger, prev, r) >= 0 ||
+			 (prev->link.src_gen == r->link.src_gen &&
+			  (!prev->link.derived_gen || ledger->header.link_mode == SIFT_DERIVED_PART_1TO1)))))
+			SIFT_CORRUPT(index, "An invalid record is in the derived directory.");
+		return;
+	}
 	if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
 		(!single && !packed) || (single && r->link.derived_gen != 0 && r->part.ngranules != 1) ||
 		span == 0 || r->granule != granule || granule + span > PG_UINT32_MAX ||
@@ -133,7 +144,9 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 	if (!header_only)
 	{
 		/* check-memory: allow the records and directory pages named by the anchor */
-		ledger->records = palloc_array(SiftDerivedRecord, Max(n, 1));
+		ledger->directory = true;
+		if (ledger->input == NULL)
+			ledger->records = palloc_array(SiftDerivedRecord, Max(n, 1));
 		ledger->blocks = palloc_array(BlockNumber, shape.npages);
 		ledger->nblocks = shape.npages;
 	}
@@ -144,9 +157,13 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 			check_record(index, ledger, first, NULL, packed);
 		return;
 	}
+	SiftDerivedRecord pair[2];
+
 	ledger->n = n;
+	if (ledger->input != NULL)
+		sift_spool_rewind(ledger->input);
 	for (uint32 i = 0; i < n; i++)
-		check_record(index, ledger, &ledger->records[i], i == 0 ? NULL : &ledger->records[i - 1], packed);
+		check_record(index, ledger, sift_derived_get(ledger, i, &pair[i % 2]), i ? &pair[1 - i % 2] : NULL, packed);
 }
 
 typedef struct PendingPart
@@ -158,6 +175,9 @@ typedef struct PendingPart
 void
 sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRecord *r)
 {
+#ifdef SIFT_TESTING
+	sift_link_streamed++;
+#endif
 	if (out->pending != NULL && r->link.derived_gen != 0)
 	{
 		const PendingPart part = {r->part.part_gen, r->part.header_blk};
@@ -177,7 +197,7 @@ sift_derived_output_end(SiftDerivedBuild *build)
 	sift_phase_visit(sift_resource_id(col_derived_schedule, derived_output_end_visits, count));
 	SiftDerivedOutput *out = build->ledger.output;
 
-	if (build->guard.armed)
+	if (out->pending != NULL && build->guard.armed)
 	{
 		MemoryContext cleanup = sift_mem_allocset_create(CurrentMemoryContext, "sift unpublished granule");
 		MemoryContext old = MemoryContextSwitchTo(cleanup);
@@ -194,7 +214,8 @@ sift_derived_output_end(SiftDerivedBuild *build)
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(cleanup);
 	}
-	sift_spool_close(out->pending);
+	if (out->pending != NULL)
+		sift_spool_close(out->pending);
 	if (out->records != NULL)
 		sift_spool_close(out->records);
 	if (out->sort != NULL)
@@ -208,6 +229,7 @@ typedef struct DirWrite
 	const BlockNumber *blocks;
 	int level;
 	const int *ordinals;
+	const void *leaf;
 	uint64 gen;
 } DirWrite;
 
@@ -236,8 +258,8 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 	page->ordinal = at;
 	if (w->level == w->shape->levels - 1)
 		page->root = w->ledger->header;
-	if (w->level == 0 && w->ledger->output != NULL && w->ledger->output->records != NULL)
-		sift_spool_read(w->ledger->output->records, page->entries, bytes);
+	if (w->leaf != NULL)
+		memcpy(page->entries, w->leaf, bytes);
 	else if (w->level == 0 && w->ledger->output != NULL)
 		for (int i = 0; i < n; i++)
 		{
@@ -260,12 +282,19 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 					   SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks)
 {
 	const DirShape shape = shape_of(ledger->n);
-	const DirShape old = previous != NULL && previous->header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
+	const DirShape old = previous != NULL && previous->directory ?
 		shape_of(previous->n) : (DirShape) {0};
 	/* check-memory: allow one block reference per directory page */
 	BlockNumber *pages = palloc_array(BlockNumber, shape.npages);
 	DirWrite w = {.ledger = ledger,.shape = &shape,.blocks = pages,.gen = gen};
 
+	SiftDerivedRecord *leaf = ledger->output != NULL && ledger->output->records != NULL ?
+		palloc_array(SiftDerivedRecord, LEAF_CAP) : NULL;
+	SiftDerivedRecord *before = previous != NULL && previous->input != NULL ?
+		palloc_array(SiftDerivedRecord, LEAF_CAP) : NULL;
+
+	if (leaf != NULL)
+		sift_spool_rewind(ledger->output->records);
 	for (int level = 0; level < shape.levels; level++)
 	{
 		BlockNumber pending[64];
@@ -274,6 +303,7 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 
 		const bool streaming = level == 0 && ledger->output != NULL;
 
+		w.leaf = level == 0 ? leaf : NULL;
 		w.level = level;
 		w.ordinals = ordinals;
 		for (int at = 0; at < shape.count[level]; at++)
@@ -282,13 +312,30 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 			const int n = entry_count(&shape, level, at);
 			const Size bytes = n * (level == 0 ? sizeof(SiftDerivedRecord) : sizeof(BlockNumber));
 
+			if (w.leaf != NULL)
+				sift_spool_read(ledger->output->records, leaf, bytes);
 			if (level + 1 < Min(shape.levels, old.levels) && at < old.count[level] &&
-				n == entry_count(&old, level, at) &&
-				memcmp(node_items(ledger, &shape, pages, level, at),
-					   node_items(previous, &old, previous->blocks, level, at), bytes) == 0)
+				n == entry_count(&old, level, at))
 			{
-				*out = previous->blocks[old.offset[level] + at];
-				continue;
+				const void *items = w.leaf != NULL ? w.leaf : node_items(ledger, &shape, pages, level, at);
+				const void *prior;
+
+				if (level == 0 && before != NULL)
+				{
+					sift_spool_seek(previous->input, at * LEAF_CAP * sizeof(*before));
+					sift_spool_read(previous->input, before, bytes);
+					prior = before;
+				}
+				else
+					prior = node_items(previous, &old, previous->blocks, level, at);
+				if (memcmp(items, prior, bytes) == 0)
+				{
+#ifdef SIFT_TESTING
+					sift_link_reused++;
+#endif
+					*out = previous->blocks[old.offset[level] + at];
+					continue;
+				}
 			}
 			*out = pending[nwrites] = sift_uncommitted_guard_alloc_meta(guard, index);
 			ordinals[nwrites++] = at;

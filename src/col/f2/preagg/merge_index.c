@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs dictionary merge arrays are bounded by the aggregate byte cap */
 #include "postgres.h"
+#include "miscadmin.h"
 
 #include "agg/stats.h"
 #include "col/f2/compact/hybrid.h"
@@ -10,6 +11,8 @@
 #include "col/granule/int.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/spool.h"
+#include "col/f2/derived/ledger_dir.h"
 
 typedef struct PreaggMergeInput
 {
@@ -58,7 +61,7 @@ union_dictionary(Relation index, int leaf, PreaggMergeInput *inputs, int n, bool
 
 static bool
 merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPart **src_parts, const uint64 *src_nrows,
-				   int n, SiftDerivedRecord *out, SiftDerivedBuild *build)
+				   int n, SiftDerivedRecord *out, SiftDerivedBuild *build, SiftSpool *runs)
 {
 	int         ncols = spec->plan.ncols;
 	PreaggMergeInput *inputs = palloc_array(PreaggMergeInput, n);
@@ -70,6 +73,10 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 	SiftPartIn  in = {.part_id = SIFT_DERIVED_PART_ID,.level = Max(out->part.level, 1),
 		.ncols = ncols,.sections = sec,.nsections = 1,.inline_extent_cap = -1};
 	SiftPartBuf dictsec;
+
+#ifdef SIFT_TESTING
+	sift_merge_width = Max(sift_merge_width, (uint64) n);
+#endif
 
 	for (int i = 0; i < n; i++)
 	{
@@ -91,6 +98,15 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 		sec[1] = (SiftSecInput) {.tag = SEC_DICTS,.data = dictsec.data,.len = dictsec.len};
 		in.nsections = lengthof(sec);
 	}
+	if (runs != NULL)
+	{
+		const uint64 header[] = {in.nrows, sec[0].len, sec[1].len};
+
+		sift_spool_write(runs, header, sizeof(header));
+		for (int i = 0; i < in.nsections; i++)
+			sift_spool_write(runs, sec[i].data, sec[i].len);
+		return true;
+	}
 	in.part_gen = out->link.derived_gen = sift_manifest_new_gen(index, 1);
 	in.compress_sections = true;
 	out->part = sift_part_write(index, &in);
@@ -110,7 +126,7 @@ merge_records(Relation index, const SiftPreaggIndexSpec *spec, const SiftDerived
 		src_parts[i] = sift_part_open_desc(index, &records[i]->part, SIFT_DERIVED_PART_ID);
 		src_nrows[i] = records[i]->part.nrows;
 	}
-	return merge_opened_parts(index, spec, src_parts, src_nrows, n, out, build);
+	return merge_opened_parts(index, spec, src_parts, src_nrows, n, out, build, NULL);
 }
 
 bool
@@ -317,6 +333,106 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 	return true;
 }
 
+static const SiftPart *
+read_run(Relation index, SiftSpool *runs, int ncols, uint64 *rows)
+{
+	uint64 header[3];
+	SiftSecInput sec[2] = {{.tag = SEC_PREAGG}, {.tag = SEC_DICTS}};
+	SiftPartDesc desc;
+	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = ncols,
+		.ngranules = 1,.sections = sec,.inline_extent_cap = -1};
+
+	sift_spool_read(runs, header, sizeof(header));
+	*rows = in.nrows = header[0];
+	in.nsections = header[2] ? 2 : 1;
+	for (int i = 0; i < in.nsections; i++)
+	{
+		void *data = palloc(header[i + 1]);
+
+		sec[i].len = header[i + 1];
+		sift_spool_read(runs, data, sec[i].len);
+		sec[i].data = data;
+	}
+	return sift_part_in_memory(index, &in, &desc);
+}
+
+static bool
+global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build,
+			 const SiftDerivedRecord *prior, const SiftPart *adjusted, int count, uint64 largest, SiftDerivedRecord *record)
+{
+	MemoryContext outer = CurrentMemoryContext;
+	MemoryContext batch = sift_mem_allocset_create(outer, "sift global merge inputs");
+	enum { RunCapacity = 16 };
+
+	SiftSpool *runs = NULL;
+	int cursor = 0;
+	bool ok = true;
+
+	for (;;)
+	{
+		const uint64 input = Max(largest, 2 * BLCKSZ);
+		const int fan = Max(2, Min(RunCapacity, build->budget / 8 / input));
+		SiftSpool *next = count > fan ? sift_spool_budget(build->budget / 16) : NULL;
+
+		largest = 0;
+		for (int start = 0; start < count; start += fan)
+		{
+			const int n = Min(fan, count - start);
+			const SiftPart *parts[RunCapacity];
+			uint64 rows[RunCapacity];
+
+			CHECK_FOR_INTERRUPTS();
+			MemoryContextSwitchTo(batch);
+			for (int i = 0; i < n; i++)
+			{
+				SiftDerivedRecord item;
+
+				if (runs != NULL)
+					parts[i] = read_run(index, runs, spec->plan.ncols, &rows[i]);
+				else if (prior != NULL && start + i == 0)
+				{
+					parts[i] = adjusted != NULL ? adjusted :
+						sift_part_open_desc(index, &prior->part, SIFT_DERIVED_PART_ID);
+					rows[i] = prior->part.nrows;
+				}
+				else
+				{
+					do
+					{
+						Assert(cursor < build->ledger.n);
+						sift_derived_get(&build->ledger, cursor++, &item);
+					} while (!mergeable(&item) || (prior != NULL && (item.link.flags & SIFT_DERIVED_GLOBAL_MEMBER)));
+					parts[i] = sift_part_open_desc(index, &item.part, SIFT_DERIVED_PART_ID);
+					rows[i] = item.part.nrows;
+				}
+			}
+			const uint64 before = next != NULL ? sift_spool_len(next) : 0;
+
+			ok = merge_opened_parts(index, spec, parts, rows, n, record, build, next);
+			if (next != NULL)
+				largest = Max(largest, sift_spool_len(next) - before);
+			MemoryContextSwitchTo(outer);
+			MemoryContextReset(batch);
+			if (!ok)
+				break;
+		}
+		if (runs != NULL)
+			sift_spool_close(runs);
+		if (next == NULL)
+			break;
+		if (!ok)
+		{
+			sift_spool_close(next);
+			break;
+		}
+		runs = next;
+		sift_spool_rewind(runs);
+		count = 1 + (count - 1) / fan;
+	}
+	MemoryContextDelete(batch);
+	return ok;
+}
+
 void
 sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLedger *previous, SiftDerivedBuild *build)
 {
@@ -324,27 +440,32 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 	SiftDerivedLedger *current = &build->ledger;
 	SiftDerivedRecord record = {.link = {.src_gen = SIFT_DERIVED_GLOBAL_GEN}};
 	const SiftDerivedRecord *prior;
-	const SiftDerivedRecord **members;
+	SiftDerivedRecord item;
 	SiftPreaggDvState *st = build->am_state;
 	int         n = 0;
 	int         old_members = 0;
 	int         retained = 0;
 	int         added = 0;
 	uint64		total_nrows = 0;
+	uint64		largest = 0;
 	bool        incremental;
 
 	if (spec->lookup.decl != NULL || spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
 		return;
 	prior = previous != NULL ? sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) : NULL;
 	for (int i = 0; previous != NULL && i < previous->n; i++)
-		old_members += (previous->records[i].link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
+	{
+		sift_derived_get(previous, i, &item);
+		old_members += (item.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
+	}
 	for (int i = 0; i < current->n; i++)
 	{
-		const SiftDerivedRecord *r = &current->records[i];
+		const SiftDerivedRecord *r = sift_derived_get(current, i, &item);
 
 		if (mergeable(r))
 		{
 			total_nrows += r->part.nrows;
+			largest = Max(largest, r->part.nbytes);
 			if (r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER)
 				retained++;
 			else
@@ -356,78 +477,63 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 		record = *prior;
 	else if (retained + added > 0)
 	{
-		bool		done = false;
+		const SiftPart *adjusted = NULL;
+		SiftPartDesc desc;
 
 		if (incremental && st != NULL && st->ndeltas > 0)
 		{
 			SiftSecInput sec[2];
-			int			nsections = 0;
+			int nsections = 0;
 
-			if (sift_preagg_dv_subtract_section(index, st->base_rel, spec, prior, st->deltas, st->ndeltas, sec, &nsections))
+			incremental = sift_preagg_dv_subtract_section(index, st->base_rel, spec, prior,
+														 st->deltas, st->ndeltas, sec, &nsections);
+			if (incremental)
 			{
+				SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = spec->plan.ncols,
+					.nrows = total_nrows,.ngranules = 1,.sections = sec,.nsections = nsections,.inline_extent_cap = -1};
+
 				if (added == 0)
 				{
-					SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = 1, .ncols = spec->plan.ncols,
-						.nrows = total_nrows, .ngranules = 1, .sections = sec, .nsections = nsections, .inline_extent_cap = -1};
-
 					in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
 					in.compress_sections = true;
 					record.part = sift_part_write(index, &in);
 					sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
-					done = true;
 				}
 				else
 				{
-					const SiftPart **parts = palloc_array(const SiftPart *, 1 + added);
-					uint64	   *nrows = palloc_array(uint64, 1 + added);
-					SiftPartDesc prior_desc;
-					SiftPartIn	prior_in = {.part_id = SIFT_DERIVED_PART_ID, .level = 1, .ncols = spec->plan.ncols,
-						.nrows = prior->part.nrows, .ngranules = 1, .sections = sec, .nsections = nsections, .inline_extent_cap = -1};
-					int			k = 0;
-
-					parts[k] = sift_part_in_memory(index, &prior_in, &prior_desc);
-					nrows[k++] = prior->part.nrows;
-					for (int i = 0; i < current->n; i++)
-					{
-						const SiftDerivedRecord *r = &current->records[i];
-
-						if (mergeable(r) && !(r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER))
-						{
-							parts[k] = sift_part_open_desc(index, &r->part, SIFT_DERIVED_PART_ID);
-							nrows[k++] = r->part.nrows;
-						}
-					}
-					if ((done = merge_opened_parts(index, spec, parts, nrows, k, &record, build)))
-						sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, k);
+					in.nrows = prior->part.nrows;
+					adjusted = sift_part_in_memory(index, &in, &desc);
 				}
 			}
 		}
-		if (!done)
-		{
-			members = palloc_array(const SiftDerivedRecord *, added + (incremental && (st == NULL || st->ndeltas == 0) ? 1 : retained));
-			if (incremental && (st == NULL || st->ndeltas == 0))
-				members[n++] = prior;
-			else
-				incremental = false;
-			for (int i = 0; i < current->n; i++)
-			{
-				const SiftDerivedRecord *r = &current->records[i];
-
-				if (mergeable(r) && (!incremental || !(r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER)))
-					members[n++] = r;
-			}
-			if (merge_records(index, spec, members, n, &record, build))
-				sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, n);
-		}
+		n = added + (incremental ? 1 : retained);
+		if (incremental)
+			largest = Max(largest, prior->part.nbytes);
+		if (!record.link.derived_gen &&
+			global_merge(index, spec, build, incremental ? prior : NULL, adjusted, n, largest, &record))
+			sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, n);
 	}
+	SiftSpool *updated = current->output != NULL ? sift_spool_budget(build->budget / 16) : NULL;
+
 	for (int i = 0; i < current->n; i++)
 	{
-		SiftDerivedRecord *r = &current->records[i];
+		SiftDerivedRecord *r = sift_derived_get(current, i, &item);
 
 		r->link.flags &= ~SIFT_DERIVED_GLOBAL_MEMBER;
 		if (record.link.derived_gen != 0 && mergeable(r))
 			r->link.flags |= SIFT_DERIVED_GLOBAL_MEMBER;
+		if (updated != NULL)
+			sift_spool_write(updated, r, sizeof(*r));
+		else
+			current->records[i] = *r;
+	}
+	if (updated != NULL)
+	{
+		sift_spool_close(current->output->records);
+		current->output->records = updated;
 	}
 	if (record.link.derived_gen != 0)
 		sift_derived_append(build, &record);
+	if (updated != NULL)
+		sift_spool_rewind(updated);
 }

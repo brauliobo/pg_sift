@@ -11,6 +11,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/refuse.h"
+#include "agg/order/bsort.h"
 #include "col/f2/cache.h"
 #include "col/f2/check_int.h"
 #include "col/f2/del/delvec_delta.h"
@@ -109,10 +110,17 @@ sift_derived_ledger_gens(const SiftDerivedLedger *ledger)
 	int			n = 0;
 
 	sift_phase_visit(sift_resource_id(col_derived_inspect, ledger_gens_visits, count));
+	uint64 prev = 0;
+
 	for (int i = 0; i < ledger->n; i++)
-		if (ledger->records[i].link.src_gen != SIFT_DERIVED_GLOBAL_GEN &&
-			(i == 0 || ledger->records[i].link.src_gen != ledger->records[i - 1].link.src_gen))
+	{
+		SiftDerivedRecord item;
+		const uint64 gen = sift_derived_get(ledger, i, &item)->link.src_gen;
+
+		if (gen != SIFT_DERIVED_GLOBAL_GEN && gen != prev)
 			n++;
+		prev = gen;
+	}
 	return n;
 }
 
@@ -616,4 +624,61 @@ sift_derived_check(SiftCheck *ck, Oid indexoid)
 		(void) sift_check_step(ck, SIFT_CHECK_WHOLE, check_blocks, index);
 	index_close(index, AccessShareLock);
 	table_close(heap, AccessShareLock);
+}
+
+bool
+sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
+			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
+{
+	uint32 covered;
+
+	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, old)))
+		return false;
+	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		return true;
+	covered = sift_derived_granule_span(old);
+	for (int i = sift_derived_lower(ledger, old->link.src_gen) + 1; i < ledger->n; i++)
+	{
+		SiftDerivedRecord item;
+		const SiftDerivedRecord *r = sift_derived_get(ledger, i, &item);
+
+		if (r->link.src_gen != old->link.src_gen)
+			break;
+		if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, r)))
+			return false;
+		covered += sift_derived_granule_span(r);
+	}
+	return covered == source->part.ngranules;
+}
+
+SiftBlockSort *
+sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget)
+{
+	SiftBlockSort *parts = sift_bsort_begin_raw(CurrentMemoryContext, budget / 4, -1, false, false,
+											   sift_bsort_bytes_cmp, NULL);
+	SiftTblVis vis;
+
+	if (att_bloom != 0)
+	{
+		Snapshot	snap = sift_vacuum_maint_snap(true);
+
+		if (snap == NULL)
+			att_bloom = 0;
+		else
+			sift_tbl_f2_vis_begin(&vis, base, snap);
+	}
+	for (int i = 0; i < plan->npartitions; i++)
+		for (int j = 0; j < plan->partlists[i].nparts; j++)
+		{
+			const SiftPartDesc *part = &plan->partlists[i].parts[j];
+
+			if (part->level > 0)
+			{
+				SiftDerivedSourcePart source = sift_derived_source_part(base, plan, i, part, att_bloom, &vis);
+
+				sift_bsort_put_raw(parts, part->part_gen, &source, sizeof(source));
+			}
+		}
+	sift_bsort_finish(parts);
+	return parts;
 }

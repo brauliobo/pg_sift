@@ -1,6 +1,8 @@
 #include "postgres.h"
 
 #include "access/transam.h"
+#include "agg/order/bsort.h"
+#include "core/spool.h"
 #include "utils/memutils.h"
 
 #include "col/f2/derived/ledger_dir.h"
@@ -105,6 +107,7 @@ typedef struct LedgerRead
 {
 	SiftDerivedLedger *ledger;
 	uint32      count;
+	SiftDerivedRecord last;
 } LedgerRead;
 
 static BlockNumber
@@ -121,8 +124,9 @@ read_page(Relation index, BlockNumber blk, Page page, void *arg)
 		SIFT_CORRUPT(index, "Block %u does not agree with the derived link ledger.", blk);
 	for (int i = 0; i < p->n; i++)
 	{
-		const SiftDerivedRecord *prev = l->n > 0 ? &l->records[l->n - 1] : NULL;
-		SiftDerivedRecord *d = &l->records[l->n];
+		const SiftDerivedRecord *prev = l->n > 0 ? &r->last : NULL;
+		SiftDerivedRecord item;
+		SiftDerivedRecord *d = &item;
 
 		decode_link_record(p, i, d);
 		if (d->link.src_gen == 0 || d->link.derived_gen != d->part.part_gen ||
@@ -130,6 +134,11 @@ read_page(Relation index, BlockNumber blk, Page page, void *arg)
 			 (prev->link.src_gen == d->link.src_gen &&
 			  (prev->link.derived_gen == 0 || l->header.link_mode == SIFT_DERIVED_PART_1TO1)))))
 			SIFT_CORRUPT(index, "Block %u holds an invalid or unordered derived link.", blk);
+		r->last = item;
+		if (l->input != NULL)
+			sift_spool_write(l->input, &item, sizeof(item));
+		else
+			l->records[l->n] = item;
 		l->n++;
 	}
 	l->blocks[l->nblocks++] = blk;
@@ -147,13 +156,13 @@ sift_derived_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDer
 	return true;
 }
 
-void
-sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only)
+static void
+read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only, bool stream)
 {
 	uint32      n = meta->nderived_links;
 	BlockNumber blk = meta->derived_link_blk;
 	uint64      gen = meta->derived_link_gen;
-	LedgerRead  read = {ledger, n};
+	LedgerRead  read = {.ledger = ledger,.count = n};
 
 	*ledger = (SiftDerivedLedger) {0};
 	if (blk == InvalidBlockNumber)
@@ -163,6 +172,8 @@ sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDe
 		sift_derived_ledger_first(index, meta, &ledger->header, NULL);
 		return;
 	}
+	if (stream)
+		ledger->input = sift_spool_begin();
 	if (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR)
 	{
 		sift_derived_dir_read(index, meta, ledger, false, NULL);
@@ -171,32 +182,85 @@ sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDe
 	if (n > MaxAllocSize / sizeof(*ledger->records))
 		SIFT_CORRUPT(index, "The derived link ledger has too many entries (%u).", n);
 	/* check-memory: allow the link ledger by the size in its on-disk anchor */
-	ledger->records = palloc_array(SiftDerivedRecord, Max(n, 1));
+	if (!stream)
+		ledger->records = palloc_array(SiftDerivedRecord, Max(n, 1));
 	ledger->blocks = palloc_array(BlockNumber, Max(1, (n + LINK_CAP - 1) / LINK_CAP));
 	sift_f2_chain_read(index, blk, &(SiftChainReadSpec) {
 		.what = "the derived link ledger",.type = SIFT_PT_DERIVED_LINK,.magic = SIFT_DERIVED_LINK_MAGIC,
 		.gen = gen,.on_page = read_page,.arg = &read
 	});
+	if (stream)
+		sift_spool_rewind(ledger->input);
 	if (ledger->n != n)
 		SIFT_CORRUPT(index, "The derived link ledger holds %d entries, the metapage says %u.", ledger->n, n);
+}
+
+void
+sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only)
+{
+	read_ledger(index, meta, ledger, header_only, false);
+}
+
+void
+sift_derived_previous(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger)
+{
+	read_ledger(index, meta, ledger, false, index->rd_rel->relam != sift_catalog()->scope_am);
+}
+
+SiftDerivedRecord *
+sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)
+{
+	SiftSpool *sp = ledger->output != NULL ? ledger->output->records : ledger->input;
+
+	Assert(i >= 0 && i < ledger->n);
+	if (sp == NULL)
+		*r = ledger->records[i];
+	else
+	{
+		sift_spool_seek(sp, (uint64) i * sizeof(*r));
+		sift_spool_read(sp, r, sizeof(*r));
+	}
+	return r;
+}
+
+int
+sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)
+{
+	int lo = 0;
+	int hi = ledger->n;
+	SiftDerivedRecord item;
+
+	while (lo < hi)
+	{
+		int mid = lo + (hi - lo) / 2;
+
+		if (sift_derived_get(ledger, mid, &item)->link.src_gen < gen)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return lo;
+}
+
+static const SiftDerivedRecord *
+record_at(const SiftDerivedLedger *ledger, int i, uint64 gen)
+{
+	SiftDerivedRecord item;
+
+	if (i == ledger->n || sift_derived_get(ledger, i, &item)->link.src_gen != gen)
+		return NULL;
+	if (ledger->input == NULL)
+		return &ledger->records[i];
+	SiftDerivedRecord *copy = palloc_object(SiftDerivedRecord);
+
+	*copy = item;
+	return copy;
 }
 
 const SiftDerivedRecord *
 sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen)
 {
-	int         lo = 0;
-	int         hi = ledger->n;
-
-	while (lo < hi)
-	{
-		int         mid = lo + (hi - lo) / 2;
-
-		if (ledger->records[mid].link.src_gen < src_gen)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo < ledger->n && ledger->records[lo].link.src_gen == src_gen ? &ledger->records[lo] : NULL;
+	return record_at(ledger, sift_derived_lower(ledger, src_gen), src_gen);
 }
 
 const SiftDerivedRecord *
@@ -210,7 +274,8 @@ sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uin
 	while (lo < hi)
 	{
 		const int mid = lo + (hi - lo) / 2;
-		const SiftDerivedRecord *r = &ledger->records[mid];
+		SiftDerivedRecord item;
+		const SiftDerivedRecord *r = sift_derived_get(ledger, mid, &item);
 
 		if (r->link.src_gen < src_gen || (r->link.src_gen == src_gen &&
 			(uint64) r->granule + sift_derived_granule_span(r) <= g))
@@ -218,7 +283,7 @@ sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uin
 		else
 			hi = mid;
 	}
-	return lo < ledger->n && ledger->records[lo].link.src_gen == src_gen ? &ledger->records[lo] : NULL;
+	return record_at(ledger, lo, src_gen);
 }
 
 typedef struct LedgerWrite
@@ -259,15 +324,6 @@ fill_page(char *img, int from, int count, BlockNumber next, void *arg)
 }
 
 static int
-compare_gen(const void *a, const void *b)
-{
-	const uint64 x = *(const uint64 *) a,
-				 y = *(const uint64 *) b;
-
-	return (x > y) - (x < y);
-}
-
-static int
 compare_block(const void *a, const void *b)
 {
 	const BlockNumber x = *(const BlockNumber *) a,
@@ -276,48 +332,90 @@ compare_block(const void *a, const void *b)
 	return (x > y) - (x < y);
 }
 
-static int
-compare_record_gen(const void *a, const void *b)
+static SiftBlockSort *
+retirement_diff(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous)
 {
-	const SiftDerivedRecord *x = *(const SiftDerivedRecord *const *) a;
-	const SiftDerivedRecord *y = *(const SiftDerivedRecord *const *) b;
+	if (previous == NULL || !previous->n)
+		return NULL;
+	SiftBlockSort *sort = sift_bsort_begin_raw(CurrentMemoryContext,
+		sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8), -1, false, false, sift_bsort_bytes_cmp, NULL);
 
-	return compare_gen(&x->link.derived_gen, &y->link.derived_gen);
+	for (int pass = 0; pass < 2; pass++)
+	{
+		const SiftDerivedLedger *l = pass == 0 ? ledger : previous;
+
+		for (int i = 0; i < l->n; i++)
+		{
+			SiftDerivedRecord item;
+			const uint64 gen = sift_derived_get(l, i, &item)->link.derived_gen;
+
+			if (gen == 0)
+				continue;
+			if (pass == 0)
+				sift_bsort_put_raw(sort, gen, &gen, sizeof(gen));
+			else
+				sift_bsort_put_raw(sort, gen, &item.part, sizeof(item.part));
+		}
+	}
+	sift_bsort_finish(sort);
+	return sort;
 }
 
+#ifdef SIFT_TESTING
 static void
-retire_records(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, FullTransactionId horizon,
+sift_test_retired_reset(void *arg)
+{
+	uint64 *live = arg;
+
+	(*live)--;
+}
+#endif
+
+static void
+retire_records(Relation index, SiftBlockSort *sort, const SiftDerivedLedger *previous, FullTransactionId horizon,
 			   BlockNumber *blocks, int nblocks)
 {
-	/* check-memory: allow one generation per live ledger record */
-	const int nlive = previous->n == 0 ? 0 : ledger->n;
-	uint64 *gens = palloc_array(uint64, Max(nlive, 1));
-	const SiftDerivedRecord **old = palloc_array(const SiftDerivedRecord *, Max(previous->n, 1));
-	int current = 0;
+	MemoryContext part = sift_mem_allocset_create(CurrentMemoryContext, "sift derived retirement");
+	const uint8 *data;
+	uint32 len;
+	uint64 seen = 0;
+#ifdef SIFT_TESTING
+	uint64 *live = palloc0_object(uint64);
+#endif
 
-	for (int i = 0; i < nlive; i++)
-		gens[i] = ledger->records[i].link.derived_gen;
-	qsort(gens, nlive, sizeof(*gens), compare_gen);
-	for (int i = 0; i < previous->n; i++)
-		old[i] = &previous->records[i];
-	qsort(old, previous->n, sizeof(*old), compare_record_gen);
-	for (int i = 0; i < previous->n; i++)
+	while (sort != NULL && sift_bsort_next_raw(sort, &data, &len))
 	{
-		const SiftDerivedRecord *d = old[i];
+		SiftPartDesc desc;
+		MemoryContext outer;
 		int n;
 		SiftExtent *ext;
 
-		while (current < ledger->n && gens[current] < d->link.derived_gen)
-			current++;
-		if (d->link.derived_gen == 0 || (i > 0 && old[i - 1]->link.derived_gen == d->link.derived_gen) ||
-			(current < ledger->n && gens[current] == d->link.derived_gen))
+		if (len == sizeof(seen))
+		{
+			memcpy(&seen, data, len);
 			continue;
-		ext = sift_part_blocks(sift_part_open_desc(index, &d->part, sift_derived_part_id(index)), &n);
+		}
+		memcpy(&desc, data, sizeof(desc));
+		if (desc.part_gen == seen)
+			continue;
+		seen = desc.part_gen;
+		outer = MemoryContextSwitchTo(part);
+#ifdef SIFT_TESTING
+		MemoryContextCallback *cb = palloc_object(MemoryContextCallback);
+
+		*cb = (MemoryContextCallback) {.func = sift_test_retired_reset,.arg = live};
+		MemoryContextRegisterResetCallback(part, cb);
+		(*live)++;
+		sift_retired_peak = Max(sift_retired_peak, *live);
+#endif
+		ext = sift_part_blocks(sift_part_open_desc(index, &desc, sift_derived_part_id(index)), &n);
 		sift_fsm_release(index, ext, n, horizon);
-		pfree(ext);
+		MemoryContextSwitchTo(outer);
+		MemoryContextReset(part);
 	}
-	pfree(gens);
-	pfree(old);
+	MemoryContextDelete(part);
+	if (sort != NULL)
+		sift_bsort_end(sort);
 	if (nblocks > 0)
 		qsort(blocks, nblocks, sizeof(*blocks), compare_block);
 	for (int i = 0; i < previous->nblocks; i++)
@@ -354,7 +452,7 @@ static bool
 ledger_has_lookup_refs(const SiftDerivedLedger *ledger)
 {
 	if (ledger->output != NULL)
-		return false;
+		return ledger->output->lookup_refs;
 	for (int i = 0; i < ledger->n; i++)
 		if (ledger->records[i].link.flags & SIFT_DERIVED_LOOKUP_REFS)
 			return true;
@@ -376,7 +474,10 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		w.gen = sift_manifest_new_gen(index, 1);
 		BlockNumber *blocks = NULL;
 		int nblocks = 0;
-		BlockNumber blk = ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
+		const bool directory = index->rd_rel->relam != sift_catalog()->scope_am;
+
+		SiftBlockSort *diff = retirement_diff(ledger, previous);
+		BlockNumber blk = directory ?
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
 		publish = sift_manifest_publish_lock(index, LW_EXCLUSIVE);
@@ -387,8 +488,10 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		SiftColMetaPageData *meta = SIFT_COL_META(page);
 
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS);
+		if (directory)
+			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;
 		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
-			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES;
+			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_RANGES;
 		if (ledger_has_lookup_refs(ledger))
 			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
 		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
@@ -405,7 +508,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		sift_uncommitted_guard_disarm(guard);
 		sift_uncommitted_guard_disarm(parts);
 		if (previous != NULL && (previous->n != 0 || previous->nblocks != 0))
-			retire_records(index, ledger, previous, horizon, blocks, nblocks);
+			retire_records(index, diff, previous, horizon, blocks, nblocks);
 	}
 	PG_CATCH();
 	{
@@ -430,7 +533,13 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many derived parts for one index"),
 				errhint("Use separate projection indexes on table partitions.")));
 	if (l->output != NULL)
+	{
+		if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS && l->output->last_gen == record->link.src_gen)
+			l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
+		l->output->last_gen = record->link.src_gen;
+		l->output->lookup_refs |= (record->link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
 		sift_derived_output_put(l->output, record);
+	}
 	else
 	{
 		if (l->n == build->capacity)
@@ -455,4 +564,19 @@ sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
 		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
 			l->header.global_derived_bytes[i] = record->part.nbytes >> (8 * i);
 	l->header.total_derived_bytes += record->part.nbytes;
+}
+
+bool
+sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b)
+{
+	SiftDerivedRecord x, y;
+
+	if (a->n != b->n)
+		return false;
+	if (a->output != NULL && a->output->records != NULL)
+		sift_spool_rewind(a->output->records);
+	for (int i = 0; i < a->n; i++)
+		if (memcmp(sift_derived_get(a, i, &x), sift_derived_get(b, i, &y), sizeof(x)) != 0)
+			return false;
+	return true;
 }

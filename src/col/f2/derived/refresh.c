@@ -18,6 +18,8 @@
 #include "utils/snapmgr.h"
 
 #include "agg/stats.h"
+#include "agg/order/bsort.h"
+#include "core/spool.h"
 #include "col/f2/cache.h"
 #include "col/f2/part/format.h"
 #include "col/f2/derived/derived.h"
@@ -53,6 +55,21 @@
 #include "core/visibility/visibility.h"
 
 #ifdef SIFT_TESTING
+uint64 sift_merge_width, sift_link_reused, sift_link_streamed, sift_retired_peak;
+
+PG_FUNCTION_INFO_V1(sift_test_refresh_bounds);
+
+Datum
+sift_test_refresh_bounds(PG_FUNCTION_ARGS)
+{
+	Datum v[] = {Int64GetDatum(sift_merge_width), Int64GetDatum(sift_link_reused),
+		Int64GetDatum(sift_link_streamed), Int64GetDatum(sift_retired_peak)};
+	bool n[lengthof(v)] = {0};
+
+	sift_merge_width = sift_link_reused = sift_link_streamed = sift_retired_peak = 0;
+	return sift_result_row(fcinfo, v, n);
+}
+
 static uint64 request_keys;
 static uint64 plan_hydrations;
 static uint64 l1_parts_walked;
@@ -69,73 +86,19 @@ sift_test_derived_requests(PG_FUNCTION_ARGS)
 }
 #endif
 
-static int
-source_cmp(const void *a, const void *b)
+static const SiftDerivedRecord *
+source_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *item)
 {
-	uint64      ga = ((const SiftDerivedSourcePart *) a)->part.part_gen;
-	uint64      gb = ((const SiftDerivedSourcePart *) b)->part.part_gen;
-
-	return (ga > gb) - (ga < gb);
-}
-
-static bool
-source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
-			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
-{
-	uint32 covered;
-
-	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, old)))
-		return false;
-	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
-		return true;
-	covered = sift_derived_granule_span(old);
-	for (const SiftDerivedRecord *r = old + 1; r < ledger->records + ledger->n && r->link.src_gen == old->link.src_gen; r++)
+	if (ledger == NULL)
+		return NULL;
+	while (*pos < ledger->n)
 	{
-		if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, r)))
-			return false;
-		covered += sift_derived_granule_span(r);
+		sift_derived_get(ledger, *pos, item);
+		if (item->link.src_gen >= gen)
+			return item->link.src_gen == gen ? item : NULL;
+		(*pos)++;
 	}
-	return covered == source->part.ngranules;
-}
-
-bool
-sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
-							const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
-{
-	return source_current(index, ops, ledger, source, old);
-}
-
-static SiftDerivedSourcePart *
-compressed_parts(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, int *n)
-{
-	int         cap = 0;
-	SiftDerivedSourcePart *parts;
-	SiftTblVis vis;
-
-	if (att_bloom != 0)
-	{
-		Snapshot	snap = sift_vacuum_maint_snap(true);
-
-		if (snap == NULL)
-			att_bloom = 0;
-		else
-			sift_tbl_f2_vis_begin(&vis, base, snap);
-	}
-	for (int i = 0; i < plan->npartitions; i++)
-		cap += plan->partlists[i].nparts;
-	/* check-memory: allow one reference per compressed base part */
-	parts = palloc_array(SiftDerivedSourcePart, Max(cap, 1));
-	*n = 0;
-	for (int i = 0; i < plan->npartitions; i++)
-		for (int j = 0; j < plan->partlists[i].nparts; j++)
-		{
-			const SiftPartDesc *part = &plan->partlists[i].parts[j];
-
-			if (part->level > 0)
-				parts[(*n)++] = sift_derived_source_part(base, plan, i, part, att_bloom, &vis);
-		}
-	qsort(parts, *n, sizeof(*parts), source_cmp);
-	return parts;
+	return NULL;
 }
 
 static SiftMaintStep
@@ -144,8 +107,13 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	void       *spec = ops->prepare(heap, index, base, false);
-	SiftDerivedSourcePart *parts;
-	int         n;
+	SiftBlockSort *sorted;
+	SiftSpool *sources;
+	SiftDerivedSourcePart *parts = NULL;
+	int n = 0;
+	int pos = 0;
+	const uint8 *data;
+	uint32 len;
 	uint64      scanned = 0;
 	uint64      rows = 0;
 	bool        more = false;
@@ -172,36 +140,48 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			build->lookup_view = view;
 		}
 	}
-	parts = compressed_parts(base->rel, plan,
+	sorted = sift_derived_sources(base->rel, plan,
 		sift_derived_track_col_delta(heap, base->rel, index, ops, &build->ledger.header)
-		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, &n);
+		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
+	sources = sift_spool_budget(build->budget / 8);
 	uint64      dirty_total = 0;
 	uint64      dirty_done = 0;
 
-	for (int i = 0; i < n; i++)
+	while (sift_bsort_next_raw(sorted, &data, &len))
 	{
-		const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, parts[i].part.part_gen) : NULL;
+		SiftDerivedSourcePart source;
+		SiftDerivedRecord item;
+
+		memcpy(&source, data, sizeof(source));
+		const SiftDerivedRecord *old = source_record(previous, source.part.part_gen, &pos, &item);
 		const bool  covered = build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
 			(old != NULL && sift_derived_granule_span(old) > 0);
 
-		(void) sift_dv_refresh_desc(base->rel, &parts[i].part);
-		rows += parts[i].part.nrows;
-		parts[i].reuse = covered && previous != NULL && source_current(index, ops, previous, &parts[i], old);
-		if (!parts[i].reuse && (dirty_total++, build->trigger == SIFT_DTRIG_NONE))
+		(void) sift_dv_refresh_desc(base->rel, &source.part);
+		rows += source.part.nrows;
+		source.reuse = covered && previous != NULL && sift_derived_source_current(index, ops, previous, &source, old);
+		if (!source.reuse && (dirty_total++, build->trigger == SIFT_DTRIG_NONE))
 			build->trigger = old == NULL ? SIFT_DTRIG_BASE_L0 :
-				(ops->reuse_part(index, &parts[i], old) && ops->check_source != NULL) ? SIFT_DTRIG_LOOKUP_JOURNAL : SIFT_DTRIG_BASE_DV;
+				(ops->reuse_part(index, &source, old) && ops->check_source != NULL) ? SIFT_DTRIG_LOOKUP_JOURNAL : SIFT_DTRIG_BASE_DV;
+		sift_spool_write(sources, &source, sizeof(source));
+		n++;
 	}
+	sift_bsort_end(sorted);
+	sift_spool_rewind(sources);
+	pos = 0;
 	if (info != NULL)
 		sift_f2_progress_parts(index, rows, n);
-	int parallel_n = n;
+	int parallel_n = 0;
 
-	if (info == NULL)
+	if ((info != NULL || (building && (previous == NULL || previous->n == 0))) &&
+		n > 0 && ops->parallel && n <= build->budget / 8 / sizeof(*parts))
 	{
-		parallel_n = 0;
-		if (building && (previous == NULL || previous->n == 0))
-			for (uint64 bytes = 0; parallel_n < n && bytes < cap; parallel_n++)
-				if (!parts[parallel_n].patched)
-					bytes += parts[parallel_n].part.nbytes;
+		parts = palloc_array(SiftDerivedSourcePart, n);
+		sift_spool_read(sources, parts, n * sizeof(*parts));
+		sift_spool_rewind(sources);
+		for (uint64 bytes = 0; parallel_n < n && (info != NULL || bytes < cap); parallel_n++)
+			if (!parts[parallel_n].patched)
+				bytes += parts[parallel_n].part.nbytes;
 	}
 	const SiftMaintPhase phase = ops->kind == SIFT_AM_PROJ ? SIFT_PHASE_PROJ_REFRESH : SIFT_PHASE_PREAGG;
 	bool		busy = sift_maint_step_lock_waiter();
@@ -221,11 +201,17 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	{
 		if (info == NULL && dirty_total > 0)
 			sift_maint_stage(phase, 0, dirty_total);
+		build->ledger.output = palloc0_object(SiftDerivedOutput);
+		build->ledger.output->records = sift_spool_budget(build->budget / 8);
 		part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived base part");
 		for (int i = 0; i < n; i++)
 		{
-			const SiftDerivedSourcePart *s = &parts[i];
-			const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, s->part.part_gen) : NULL;
+			SiftDerivedSourcePart source;
+			SiftDerivedRecord item;
+			const SiftDerivedSourcePart *s = &source;
+
+			sift_spool_read(sources, &source, sizeof(source));
+			const SiftDerivedRecord *old = source_record(previous, s->part.part_gen, &pos, &item);
 			const bool  covered = build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
 				(old != NULL && sift_derived_granule_span(old) > 0);
 			const bool  reuse = s->reuse;
@@ -239,8 +225,10 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				if (reuse)
 					build->reused_batches++;
 				do
-					sift_derived_append(build, old++);
-				while (old < previous->records + previous->n && old->link.src_gen == s->part.part_gen);
+				{
+					sift_derived_append(build, old);
+					pos++;
+				} while ((old = source_record(previous, s->part.part_gen, &pos, &item)) != NULL);
 			}
 			else if (!s->patched && scanned >= cap)
 				more = true;
@@ -274,6 +262,11 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		}
 		MemoryContextDelete(part_cx);
 	}
+	sift_spool_close(sources);
+	if (parts != NULL)
+		pfree(parts);
+	if (build->ledger.output != NULL)
+		sift_spool_rewind(build->ledger.output->records);
 	if (busy)
 	{
 		sift_derived_list_view_end(build->lookup_view);
@@ -334,7 +327,10 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 #endif
 			source = sift_derived_source_part(base->rel, plan, i, part, att_bloom, &vis);
 			(void) sift_dv_refresh_desc(base->rel, &source.part);
-			if (!source_current(index, ops, ledger, &source, sift_derived_record(ledger, part->part_gen)))
+			int pos = sift_derived_lower(ledger, part->part_gen);
+			SiftDerivedRecord item;
+
+			if (!sift_derived_source_current(index, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item)))
 				return false;
 		}
 	return n == prev_gens;
@@ -361,10 +357,12 @@ live_tail_part(Relation index, const SiftDerivedLedger *previous, BlockNumber hw
 	UnlockReleaseBuffer(buf);
 	if (gen == 0)
 		return NULL;
+	SiftDerivedRecord item;
+
 	for (int i = 0; i < previous->n; i++)
-		if (previous->records[i].link.derived_gen == gen)
+		if (sift_derived_get(previous, i, &item)->link.derived_gen == gen)
 		{
-			const SiftPart *part = sift_part_open_desc(index, &previous->records[i].part, sift_derived_part_id(index));
+			const SiftPart *part = sift_part_open_desc(index, &item.part, sift_derived_part_id(index));
 			SiftTailPart tail = {.stream = part->extents,.nstream = part->hdr.total_extents};
 
 			return !part->is_packed && !part->remote && sift_tail_stream_hi(&tail) == hw ? part : NULL;
@@ -424,9 +422,9 @@ move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommitte
 	sift_uncommitted_guard_track_extents(guard, to, nto);
 	move = sift_part_move_tail_guarded(index, part, cut, to, nto, guard);
 	next.records = palloc_array(SiftDerivedRecord, previous->n);
-	memcpy(next.records, previous->records, previous->n * sizeof(*next.records));
+	next.input = NULL;
 	for (int i = 0; i < next.n; i++)
-		if (next.records[i].link.derived_gen == part->hdr.part_gen)
+		if (sift_derived_get(previous, i, &next.records[i])->link.derived_gen == part->hdr.part_gen)
 			next.records[i].part.header_blk = move.header_blk;
 	sift_derived_ledger_write(index, &next, previous, guard);
 	sift_fsm_release(index, move.freed, move.nfreed, ReadNextFullTransactionId());
@@ -464,7 +462,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 
 	build->budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
 	*header = sift_derived_identity(base, index);
-	sift_derived_ledger_read(index, &meta, &previous, false);
+	sift_derived_previous(index, &meta, &previous);
 	same = sift_derived_same_base(header, &previous.header);
 	scope_snapshot = base->rel != NULL && populate && ops->kind == SIFT_AM_SCOPE && (!same || previous.n == 0);
 	same_mode = ((header->link_mode == SIFT_DERIVED_GRANULE_LINKS) == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS));
@@ -566,8 +564,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 						header->derived_state = SIFT_DERIVED_BUILDING;
 				}
 				records_same = same && header->derived_state == previous.header.derived_state &&
-					header->link_mode == previous.header.link_mode && build->ledger.n == previous.n &&
-					(previous.n == 0 || memcmp(build->ledger.records, previous.records, previous.n * sizeof(*previous.records)) == 0);
+					header->link_mode == previous.header.link_mode && sift_derived_same_records(&build->ledger, &previous);
 				changed = !records_same || (header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
 					(ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));
 				if (changed && build->publication_cost > 0 && !build->publication_admitted &&
@@ -642,6 +639,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			 pgBufferUsage.temp_blks_written - io.temp_blks_written);
 #endif
 	}
+	if (previous.input != NULL)
+		sift_spool_close(previous.input);
 	if (scope_snapshot)
 		sift_mem_end(build->mem);
 	sift_horizon_read_unguard(base->rel, guarded);
@@ -699,8 +698,10 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
 			guarded = sift_horizon_read_guard(index);
 			meta = sift_col_meta_read(index);
-			sift_derived_ledger_read(index, &meta, &ledger, false);
+			sift_derived_previous(index, &meta, &ledger);
 			same = l1_parts_current(heap, index, &binding, ops, &ledger, plan);
+			if (ledger.input != NULL)
+				sift_spool_close(ledger.input);
 			sift_horizon_read_unguard(index, guarded);
 			sift_horizon_read_unguard(binding.rel, base_guarded);
 			sift_derived_base_close(&binding, heap);
@@ -761,16 +762,9 @@ sift_derived_request(Relation index)
 	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
 }
 
-typedef struct DerivedRequestKey
-{
-	uint64		part_id;
-	Oid			base;
-	uint32		pad;
-} DerivedRequestKey;
-
 typedef struct DerivedRequest
 {
-	DerivedRequestKey key;
+	Oid			base;
 	bool		compressed;
 } DerivedRequest;
 
@@ -853,9 +847,9 @@ request_for_base(Relation base, bool compressed)
 }
 
 void
-sift_derived_request_for_base_part(Relation base, uint64 part_id, bool compressed)
+sift_derived_request_for_base_part(Relation base, uint64 part_id pg_attribute_unused(), bool compressed)
 {
-	DerivedRequestKey key = {.part_id = part_id,.base = RelationGetRelid(base)};
+	Oid key = RelationGetRelid(base);
 	DerivedRequest *req;
 	bool found;
 
@@ -895,7 +889,7 @@ sift_derived_flush_requests(void)
 	hash_seq_init(&scan, base_requests);
 	while ((req = hash_seq_search(&scan)) != NULL)
 	{
-		Relation base = try_relation_open(req->key.base, AccessShareLock);
+		Relation base = try_relation_open(req->base, AccessShareLock);
 
 		if (base == NULL)
 			continue;

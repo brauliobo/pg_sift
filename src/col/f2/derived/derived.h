@@ -13,6 +13,10 @@
 #include "core/derived.h"
 #include "core/maint/sched.h"
 
+#ifdef SIFT_TESTING
+extern uint64 sift_merge_width, sift_link_reused, sift_link_streamed, sift_retired_peak;
+#endif
+
 typedef enum SiftDerivedRefresh
 {
 	SIFT_DERIVED_ASYNC = 1,
@@ -56,6 +60,8 @@ typedef struct SiftDerivedLedger
 	SiftDerivedLinkHeader header;
 	SiftDerivedRecord *records;
 	struct SiftDerivedOutput *output;
+	struct SiftSpool *input;
+	bool directory;
 	BlockNumber *blocks;
 	int         n;
 	int         nblocks;
@@ -177,12 +183,16 @@ extern uint64 sift_derived_ledger_write_cost(Relation index, const SiftDerivedLe
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
 extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g);
+extern SiftDerivedRecord *sift_derived_get(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r);
+extern int sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen);
 extern int sift_derived_record_cmp(const SiftDerivedLedger *ledger, const SiftDerivedRecord *a, const SiftDerivedRecord *b);
 
 extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_has_preagg(Relation base);
 struct SiftTblVis;
+extern bool sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b);
+extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget);
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern bool sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);

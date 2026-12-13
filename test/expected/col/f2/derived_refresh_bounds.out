@@ -1,0 +1,16 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+fixture|48|48|12288
+global|t
+fan|t
+t
+base requests|1
+t
+projection|t|t
+t
+part|t|t
+t
+t
+retire|t|t
+refresh|t|t|t
+dictionary|t|t|t|1

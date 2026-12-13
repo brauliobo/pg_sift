@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/spool.h"
 
 #include "access/sysattr.h"
 #include "catalog/pg_index.h"
@@ -164,6 +165,7 @@ typedef struct ProjWriter
 	SiftRowBuf *rows;
 	const SiftPartDesc *source;
 
+	SiftSpool  *links;
 	bool        where_exc;
 	uint64      budget;
 } ProjWriter;
@@ -189,7 +191,7 @@ flush_rows(ProjWriter *w)
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(write_cx);
 	sift_uncommitted_guard_track_part(&w->build->guard, &record.part, SIFT_PROJ_PART_ID);
-	sift_derived_append(w->build, &record);
+	sift_spool_write(w->links, &record, sizeof(record));
 	sift_rowbuf_free(w->rows);
 	w->rows = sift_rowbuf_new(spec);
 	sift_mem_release_os(w->budget);
@@ -228,7 +230,7 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	SiftProjCursor *cursor;
 	const SiftRowBuf *rb;
 	int         r;
-	int         start = build->ledger.n;
+
 	SiftDerivedPredicate predicate = sift_derived_predicate_begin(heap, RelationGetIndexPredicate(index));
 	SiftCell    cells[SIFT_PROJ_LAYOUT_MAX];
 	const SiftColRemap *remap = NULL;
@@ -238,6 +240,7 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 	if (base->store->host->build_col_remap != NULL)
 		remap = base->store->host->build_col_remap(base->store, base->rel, sift_part_open_desc(base->rel, part, part_id), CurrentMemoryContext);
 	w.rows = sift_rowbuf_new(&layout->spec);
+	w.links = sift_spool_budget(BLCKSZ);
 
 	if (!(part->flags & SIFT_PART_FLAG_DV_SETTLED))
 	{
@@ -279,11 +282,21 @@ proj_write_part(Relation heap, Relation index, const SiftDerivedBase *base, cons
 		pfree(want);
 	if (w.rows->n > 0)
 		flush_rows(&w);
-	if (build->ledger.n == start)
+	if (sift_spool_len(w.links) == 0)
 		sift_derived_append(build, &(SiftDerivedRecord) {.link = {.src_gen = part->part_gen,
-			.src_dv_gen = source.dv_blk != InvalidBlockNumber ? source.dv_gen : 0,.src_ndead = source.ndead}});
-	for (int i = start; w.where_exc && i < build->ledger.n; i++)
-		build->ledger.records[i].link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
+			.src_dv_gen = source.dv_blk != InvalidBlockNumber ? source.dv_gen : 0,.src_ndead = source.ndead,
+			.flags = w.where_exc ? SIFT_DERIVED_HAS_WHERE_EXC : 0}});
+	sift_spool_rewind(w.links);
+	for (uint64 off = 0; off < sift_spool_len(w.links); off += sizeof(SiftDerivedRecord))
+	{
+		SiftDerivedRecord record;
+
+		sift_spool_read(w.links, &record, sizeof(record));
+		if (w.where_exc)
+			record.link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
+		sift_derived_append(build, &record);
+	}
+	sift_spool_close(w.links);
 	sift_rowbuf_free(w.rows);
 	sift_derived_predicate_end(&predicate);
 }

@@ -9,8 +9,11 @@ typedef struct SiftDerivedOutput
 	struct SiftBlockSort *sort;
 	struct SiftSpool *pending;
 	int			written;
+	uint64 last_gen;
+	bool lookup_refs;
 } SiftDerivedOutput;
 
+extern void sift_derived_previous(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger);
 extern void sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRecord *r);
 extern void sift_derived_output_end(SiftDerivedBuild *build);
 extern void sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only,

@@ -390,3 +390,4 @@ TESTING_REGRESS += col/f2/derived_preagg_unnest
 TESTING_REGRESS += col/f2/derived_proj_lifecycle
 TESTING_REGRESS += col/f2/derived_scale_bounds
 TESTING_REGRESS += col/f2/lookup_cache_maint
+TESTING_REGRESS += col/f2/derived_refresh_bounds
