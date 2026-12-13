@@ -142,6 +142,7 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_META_FLAG_VM_ORPHANS		(UINT32_C(1) << 4)	/* sift_table: an aborted insert or incomplete sweep may have left orphan index entries */
 #define SIFT_META_FLAG_TRACK_PROBED		(UINT32_C(1) << 5)	/* format 2: legacy validation marker, also set with DELETES_HEARD */
 #define SIFT_META_FLAG_QUARANTINE_INFO	(UINT32_C(1) << 6)	/* format 2: maint_errcode/maint_errmsg hold the persisted quarantine SQLSTATE and reason */
+#define SIFT_META_FLAG_L0_COUNT			(UINT32_C(1) << 7)	/* format 2: total_l0 holds the total L0 parts across all partitions */
 
 typedef struct SiftMetaCommon
 {

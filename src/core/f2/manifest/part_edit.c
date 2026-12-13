@@ -331,6 +331,8 @@ sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
 	m->total_rows += ch->d_rows;
 	m->total_dead += ch->d_dead;
 	m->total_bytes += ch->d_bytes;
+	if ((m->state_flags & SIFT_META_FLAG_L0_COUNT) != 0)
+		m->total_l0 += ch->d_l0;
 	if (ch->set_scopes)
 		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
 	m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) |

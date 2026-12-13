@@ -13,7 +13,7 @@
 #include "core/shm/manifest.h"
 #include "core/worker.h"
 
-#define SIFT_COL_MAINT_ERR_LEN	160
+#define SIFT_COL_MAINT_ERR_LEN	152
 
 typedef struct SiftColMetaPageData
 {
@@ -77,6 +77,7 @@ typedef struct SiftColMetaPageData
 	uint32		active_key_order_hash;	/* sift_table: the key of the last commit that added parts; 0 (and the generation 0): no commit has said, every part is in the key of the table */
 	TransactionId track_xid;			/* SIFT_META_FLAG_DELETES_HEARD: the transaction of the build; a snapshot that began after it ended sees every row the build read as the heap shows it */
 	char		maint_errmsg[SIFT_COL_MAINT_ERR_LEN];
+	uint64		total_l0;		/* SIFT_META_FLAG_L0_COUNT: sum of l0_count across all partitions */
 } SiftColMetaPageData;
 
 StaticAssertDecl(offsetof(SiftColMetaPageData, state_flags) == SIFT_F2_META_STATE_FLAGS_OFFSET, "metapage peek state_flags offset");

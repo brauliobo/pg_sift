@@ -100,7 +100,7 @@ sift_manifest_check(Relation rel)
 	SiftStructRead read;
 	SiftColMetaPageData meta;
 	SiftManifestRead all = {.entries = palloc_extended(16 * sizeof(SiftPartitionEntry), MCXT_ALLOC_HUGE)};
-	uint64		rows = 0, dead = 0, bytes = 0, nparts = 0;
+	uint64		rows = 0, dead = 0, bytes = 0, l0 = 0, nparts = 0;
 	int			nscopes;
 	int			ntier,
 				nlive_refs = 0;
@@ -208,6 +208,7 @@ sift_manifest_check(Relation rel)
 		rows += e->total_rows;
 		dead += e->total_dead;
 		bytes += e->total_bytes;
+		l0 += e->l0_count;
 		nparts += n;
 		pfree(parts);
 	}
@@ -227,6 +228,9 @@ sift_manifest_check(Relation rel)
 		SIFT_CORRUPT(rel, "The totals of the metapage (%llu rows, %llu dead, %llu bytes) are not the sums of the partitions (%llu, %llu, %llu).",
 					 (unsigned long long) meta.total_rows, (unsigned long long) meta.total_dead, (unsigned long long) meta.total_bytes,
 					 (unsigned long long) rows, (unsigned long long) dead, (unsigned long long) bytes);
+	if ((meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && l0 != meta.total_l0)
+		SIFT_CORRUPT(rel, "The L0 count of the metapage (%llu) is not the sum of the partitions (%llu).",
+					 (unsigned long long) meta.total_l0, (unsigned long long) l0);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	return nparts;

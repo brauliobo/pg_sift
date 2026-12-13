@@ -57,7 +57,8 @@ sift_col_meta_shm(const Relation rel, const SiftColMetaPageData *m)
 		.locator = rel->rd_locator, .manifest_version = m->manifest_version, .scope_dir_gen = m->scope_dir_gen, .partdir_root_blk = m->partdir_root_blk,
 		.scope_dir_blk = m->scope_dir_blk, .partdir_level = m->partdir_level, .nscopes = m->nscopes, .npartitions = m->npartitions, .total_rows = m->total_rows,
 		.total_dead = m->total_dead, .total_bytes = m->total_bytes, .oldest_active_xid = XidFromFullTransactionId(m->oldest_active_xid), .meta_flags = m->state_flags,
-		.compat_flags = m->common.compat_flags, .ro_compat_flags = m->common.ro_compat_flags, .l0_count_plus_one = m->manifest_version == 1,
+		.compat_flags = m->common.compat_flags, .ro_compat_flags = m->common.ro_compat_flags,
+		.l0_count_plus_one = (m->state_flags & SIFT_META_FLAG_L0_COUNT) ? m->total_l0 + 1 : (m->manifest_version == 1 ? 1 : 0),
 		.vm_all_visible_vblocks = m->vm_all_visible_vblocks, .vm_all_frozen_vblocks = m->vm_all_frozen_vblocks, .vm_total_vblocks = m->vm_total_vblocks,
 		.state_flags = rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? SIFT_SHM_SLOT_PRIVATE : 0
 	};
@@ -542,7 +543,7 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 		*SIFT_OWNER_ROOT(m) = (SiftOwnerRoot) {.blk = InvalidBlockNumber,.layout = SIFT_OWNER_LAYOUT,.height = SIFT_OWNER_HEIGHT};
 	}
 	m->schema_hash = schema_hash;
-	m->state_flags = state_flags;
+	m->state_flags = state_flags | SIFT_META_FLAG_L0_COUNT;
 	m->next_gen = 1;
 	m->next_part_id = 2;
 	m->manifest_version = 1;
