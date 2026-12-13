@@ -434,7 +434,9 @@ extern void sift_col_delta_part_map_free(SiftColDeltaPartMap *map);
 typedef struct SiftColDeltaCollector SiftColDeltaCollector;
 extern SiftColDeltaCollector *sift_col_delta_collector_new(void);
 extern void sift_col_delta_collector_free(SiftColDeltaCollector *c);
+typedef SiftColDeltaCollector *(*SiftColDeltaCollectorForGen) (void *ctx, uint64 part_gen, uint32 granule_id);
 extern bool sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 from_used, uint32 to_used, uint64 part_gen, uint32 ngranules, uint32 granule, const SiftColDeltaOps *ops, const char **why);
+extern void sift_col_delta_collect_page_by_gen(const char *page, uint32 from_used, uint32 to_used, const SiftColDeltaOps *ops, SiftColDeltaCollectorForGen for_gen, void *ctx);
 /* The byte of the page's data where the first record of part_gen from byte from_used on (a batch whole) starts whose writer keep refuses; the page's used bytes when keep takes them all */
 extern uint32 sift_col_delta_page_cut(const char *page, uint32 from_used, uint64 part_gen, bool (*keep) (void *ctx, TransactionId xmin), void *ctx);
 extern uint64 sift_col_delta_collected(const SiftColDeltaCollector *c);

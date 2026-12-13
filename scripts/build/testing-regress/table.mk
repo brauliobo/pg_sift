@@ -26,6 +26,7 @@ TESTING_REGRESS += table/f2/col_delta_dir_dropsnap
 TESTING_REGRESS += table/f2/col_delta_fallback_savepoint
 TESTING_REGRESS += table/f2/col_delta_hot
 TESTING_REGRESS += table/f2/col_delta_maintain_window
+TESTING_REGRESS += table/f2/col_delta_shared_parts
 TESTING_REGRESS += table/f2/col_delta_summ
 TESTING_REGRESS += table/f2/col_delta_trigger
 TESTING_REGRESS += table/f2/col_delta_vacuum

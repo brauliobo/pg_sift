@@ -6351,15 +6351,17 @@ table/f2/col_delta/io.c	loop	diff_row live_attrs time_flag_of writers_of_chain
 table/f2/col_delta/io.c	loop*2	sift_col_delta_protected_attrs
 table/f2/col_delta/io.c	loop*3	protect_declared
 table/f2/col_delta/io.c	read	read_typed
-table/f2/col_delta/mapcache.c	allocate	collect_news mapcache_init writers_add
+table/f2/col_delta/mapcache.c	allocate	collect_news mapcache_init slot_part_map_set writers_add
+table/f2/col_delta/mapcache.c	allocate*2 loop	news_for_gen
+table/f2/col_delta/mapcache.c	loop	news_free_gens slot_build writers_merge
+table/f2/col_delta/mapcache.c	loop*2	settled_xid slot_settled_for
 table/f2/col_delta/overlay.c	allocate	collected_alloc collector_keep sift_col_delta_collector_new sift_col_delta_part_map_hold_in
 table/f2/col_delta/overlay.c	allocate loop	shrink_pool
 table/f2/col_delta/overlay.c	allocate loop*2	lay_over own_strings
 table/f2/col_delta/overlay.c	allocate*2	apply_cell collect_slot
 table/f2/col_delta/overlay.c	allocate*4 loop*2	map_of
 table/f2/col_delta/overlay.c	callback	unref_callback
-table/f2/col_delta/overlay.c	loop	collect_batch_row collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
-table/f2/col_delta/overlay.c	loop*2	sift_col_delta_collect_page
+table/f2/col_delta/overlay.c	loop	collect_batch_row collect_entry collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_page sift_col_delta_collect_page_by_gen sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
 table/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
 table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages sift_col_delta_point
 table/f2/col_delta/point.c	allocate*4 loop*3	build_run
