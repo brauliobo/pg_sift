@@ -185,6 +185,12 @@ sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 	UNREACHED("sift_mem_budget_bytes");
 }
 
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
+}
+
 /* The stream a target reads: one buffer, bounds-checked as the real reader checks a segment (sift_sr_get is the only place that knows the size) */
 static const uint8 *fz_stream_buf;
 static uint64 fz_stream_len;
