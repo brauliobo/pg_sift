@@ -7,6 +7,7 @@
 
 plan 7
 node_init p0prio 13 "autovacuum = off
+sift.test_create_format1 = off
 sift.async_maintenance = on
 sift.max_maint_workers = 2
 sift.maintenance_naptime = 200"

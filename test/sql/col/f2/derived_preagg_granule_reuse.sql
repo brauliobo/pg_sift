@@ -83,6 +83,16 @@ WITH (key_order = 'entity_id, event_date',
 SELECT 'base_single_part', count(*) = 1, max(granules) >= 16
 FROM sift.parts('gr_facts_col') WHERE kind = 'immutable';
 
+ALTER TABLE gr_facts SET (parallel_workers = 2);
+SET max_parallel_maintenance_workers = 2;
+CREATE INDEX gr_range_pa ON gr_facts USING sift_preagg (entity_id) INCLUDE (id)
+WITH (granularity = 'granule', refresh = 'manual');
+SELECT 'parallel ranges', workers_launched = 2 AS parallel, parts_written = 1 AS merged,
+       pg_temp.derived_same('SELECT entity_id, count(*), sum(id) FROM gr_facts GROUP BY entity_id') AS exact
+FROM sift._test_build_stats();
+DROP INDEX gr_range_pa;
+SET max_parallel_maintenance_workers = 0;
+ALTER TABLE gr_facts RESET (parallel_workers);
 SET maintenance_work_mem = '256kB';
 
 -- 1. Plain map-measures granularity = 'granule' preagg

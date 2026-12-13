@@ -43,7 +43,7 @@ check "sift.status has every column of 6.0" test "$(q "SELECT proargnames[cardin
 check "sift.indexes is made again as a member of the extension" test "$(q "SELECT count(*) FROM pg_depend WHERE objid = 'sift.indexes'::regclass AND refclassid = 'pg_extension'::regclass AND deptype = 'e'")" == 1
 check "sift.indexes reads the new sift.status" test "$(q "SELECT kind || ':' || health FROM sift.indexes WHERE relation = 'ev_col'::regclass")" == sift_col:ok
 check "maint_queue and sift.activity have last_sqlstate" \
-	test "$(q "SELECT count(*) FROM pg_proc WHERE oid IN ('sift.activity()'::regprocedure, 'sift_internal.maint_queue()'::regprocedure) AND proargnames[cardinality(proargnames)] = 'last_sqlstate'")" == 2
+	test "$(q "SELECT count(*) FROM pg_proc WHERE oid IN ('sift.activity()'::regprocedure, 'sift_internal.maint_queue()'::regprocedure) AND 'last_sqlstate' = ANY(proargnames)")" == 2
 check "sift.index_size_breakdown has one overload, with exact" \
 	test "$(q "SELECT string_agg(oid::regprocedure::text, ',') FROM pg_proc WHERE proname = 'index_size_breakdown'" "SELECT count(*) > 0 FROM sift.index_size_breakdown('ev_col')" | tr '\n' ' ')" == "sift.index_size_breakdown(regclass,boolean) t "
 check "sift.health answers after the update" test "$(q "SELECT count(*) FROM sift.health('ev_col') WHERE severity = 'error'")" == 0

@@ -60,8 +60,10 @@ SELECT DATE '2025-01-01' + (id - 1) / 1024, id, id % 97,
 	(SELECT string_agg(md5((id * 32 + j)::text), '' ORDER BY j) FROM generate_series(1, 10) j)
 FROM generate_series(1, 16384) id;
 VACUUM (FREEZE, ANALYZE) budget_facts;
+SET max_parallel_maintenance_workers = 0;
 CREATE INDEX budget_col ON budget_facts USING sift_col (day, id, amount, body)
 WITH (key_order = 'day, id', time_slice = '1 day', preagg = 'off');
+RESET max_parallel_maintenance_workers;
 CREATE INDEX budget_pa ON budget_facts USING sift_preagg (day) INCLUDE (amount)
 WITH (populate = 'async', granularity = 'global');
 SET maintenance_work_mem = '1MB';

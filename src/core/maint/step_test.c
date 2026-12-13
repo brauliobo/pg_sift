@@ -168,6 +168,7 @@ sift_test_maint_enqueue(PG_FUNCTION_ARGS)
 
 	if (req.kind < 0 || req.kind >= SIFT_MK_N)
 		elog(ERROR, "invalid kind of maintenance");
+	req.wake_backoff = req.kind == SIFT_MK_DERIVED_REFRESH;
 	PG_RETURN_TEXT_P(cstring_to_text(sift_maint_enq_name(sift_maint_enqueue_here(&req))));
 }
 

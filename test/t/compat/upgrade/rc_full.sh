@@ -8,7 +8,7 @@
 #   preflight:      a view of a user on sift.activity() and on sift.index_size_breakdown(regclass) is a blocker of sift.upgrade_check() and of pg_sift_upgrade_check.sql, and the update
 #                   stops on it with nothing changed; with the views gone it runs;
 #   after:          the members of the extension and the overloads of sift and sift_internal are those of a fresh 6.0 install (no duplicate pg_proc), every function is called again,
-#                   the queued job is read through the 13 columns, the answers are the same; pg_dump, pg_restore into a new database, the same answers, DROP EXTENSION leaves nothing.
+#                   the queued job is read through the 18 columns, the answers are the same; pg_dump, pg_restore into a new database, the same answers, DROP EXTENSION leaves nothing.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 ((PG_MAJOR >= 18)) || { echo "1..0 # SKIP PostgreSQL $PG_MAJOR has no extension_control_path: the 6.0rc scripts cannot sit beside the install of the tree"; exit 0; }
 ROWS=$(knob SIFT_RC_ROWS 6000 2000)
@@ -213,7 +213,7 @@ wait_for no_worker 30 || bail "a maintenance worker stayed running"
 out="$(q rc "$COLS")|$(queued "SELECT count(*) FROM sift_internal.maint_queue() WHERE relation = 'ev_col'::regclass AND queued AND last_sqlstate IS NULL" \
 	"SELECT count(*) FROM sift.activity() WHERE kind = 'queued' AND relation = 'ev_col'::regclass" \
 	"SELECT count(*) FROM sift.activity(true) WHERE kind = 'queued' AND relation = 'ev_col'::regclass AND last_sqlstate IS NULL")" || bail "queued reads failed over 6.0"
-check "maint_queue has its 13 columns and reads the job queued over 6.0rc, as sift.activity does" test "$out" == "13|coalesced|1|1|1"
+check "maint_queue has its 18 columns and reads the job queued over 6.0rc, as sift.activity does" test "$out" == "18|coalesced|1|1|1"
 check "index_size_breakdown has its one overload, with exact" \
 	test "$(q rc "SELECT string_agg(oid::regprocedure::text, ',') FROM pg_proc WHERE proname = 'index_size_breakdown'")" == "sift.index_size_breakdown(regclass,boolean)"
 out=$(sweep rc)

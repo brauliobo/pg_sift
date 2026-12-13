@@ -47,6 +47,7 @@ static SiftMaintShmem *table;
 static bool table_tried;
 static SiftMaintStepFn stepper;
 static bool launcher_registered;
+static bool worker_retiring;
 static const char maint_worker_type[] = "sift maintenance";
 static const char maint_launcher_type[] = "sift maintenance launcher";
 static Oid	worker_db;
@@ -96,6 +97,8 @@ sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 void
 sift_maint_assign_async(bool newval, void *extra pg_attribute_unused())
 {
+	if (sift_worker_in_queue() && cfg.async && !newval)
+		worker_retiring = true;
 	sift_maint_configure(newval, cfg.max_workers, cfg.naptime_ms);
 }
 
@@ -180,7 +183,7 @@ static bool
 host_should_yield(SiftPacerTier tier, TimestampTz now)
 {
 	reload_config();
-	if (!cfg.async || cfg.max_workers == 0)
+	if (!sift_maint_async_enabled())
 		return true;
 	return sift_pacer_should_yield(tier, InvalidOid, now);
 }
@@ -190,7 +193,7 @@ static void
 host_pace(SiftPacerTier tier pg_attribute_unused())
 {
 	reload_config();
-	if (!cfg.async || cfg.max_workers == 0)
+	if (!sift_maint_async_enabled())
 		return;
 	sift_f2_pace_pages(SIFT_F2_PACE_UNIT_PAGES);
 	sift_f2_pace_pay();
@@ -322,7 +325,7 @@ sift_maint_workers_disabled(void)
 bool
 sift_maint_async_enabled(void)
 {
-	return cfg.async && cfg.max_workers > 0;
+	return !worker_retiring && cfg.max_workers > 0;
 }
 
 const char *
@@ -447,7 +450,7 @@ worker_exit_cb(int code, Datum arg pg_attribute_unused())
 			sift_maint_release_pid(table, &sift_maint_server_host, MyProcPid, code != 0 && !worker_terminated);
 			sift_maint_worker_exit(table, worker_ticket.worker, MyProcPid);
 			sift_maint_dispatch(table, &sift_maint_server_host, launcher_registered ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC,
-								worker_terminated ? worker_db : InvalidOid);
+								(worker_terminated || worker_retiring) ? worker_db : InvalidOid);
 		}
 	}
 	SIFT_PG_CATCH_QUIET();
@@ -901,11 +904,11 @@ sift_maint_sched_worker_main(Datum main_arg)
 
 		ResetLatch(MyLatch);
 		reload_config();
-		if (!cfg.async || cfg.max_workers == 0)
+		if (!sift_maint_async_enabled())
 			break;
 		ran = run_guarded(m, db, &yielded);
 		reload_config();
-		if (!cfg.async || cfg.max_workers == 0)
+		if (!sift_maint_async_enabled())
 			break;
 		if (ran > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db))
 			idle = 0;

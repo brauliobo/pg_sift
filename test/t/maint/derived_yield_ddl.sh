@@ -7,6 +7,7 @@
 
 plan 6
 node_init yddl 13 "autovacuum = off
+sift.test_create_format1 = off
 sift.async_maintenance = on"
 node_start yddl || bail "start failed"
 sql yddl "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"

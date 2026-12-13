@@ -988,7 +988,7 @@ sift_preagg_write_ranges(Relation index, const SiftDerivedSourcePart *source, co
 		whole.flags |= ranges[i].flags;
 		complete &= ranges[i].len != 0;
 	}
-	if (!by_granule && complete && !(whole.flags & SIFT_DERIVED_HAS_WHERE_EXC))
+	if (complete && (by_granule || !(whole.flags & SIFT_DERIVED_HAS_WHERE_EXC)))
 		data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &whole.len);
 	if (data != NULL || !by_granule)
 		write_range(index, part, spec, whole, data, build);

@@ -7,6 +7,7 @@
 
 plan 6
 node_init deb 13 "autovacuum = off
+sift.test_create_format1 = off
 sift.async_maintenance = on"
 node_start deb || bail "start failed"
 sql deb "CREATE EXTENSION pg_sift_test CASCADE" >/dev/null || bail "setup failed"
@@ -43,6 +44,7 @@ diff1=$(sql deb "SET sift.enable_agg = off;
 	) d" | tail -1)
 check "explicit sift.maintain refreshes immediately with parity" test "$diff1" == "0"
 
+before_burst=$(sql deb "SELECT last_ok FROM sift.worker_history('events_preagg')") || bail "read refresh history"
 # A large dirty burst (>= 8 manifest versions) bypasses debounce and wakes promptly.
 sql deb "DO \$\$ BEGIN
 	FOR b IN 1 .. 10 LOOP
@@ -51,8 +53,11 @@ sql deb "DO \$\$ BEGIN
 	END LOOP;
 END \$\$" >/dev/null || bail "burst insert failed"
 
-check "large dirty burst wakes derived_refresh promptly" wait_for "[[ \$(sql deb \"SELECT maint_due FROM sift.status('events_preagg')\") == '' ]]" 15
-check "maint_failures stays 0" test "$(sql deb "SELECT maint_failures FROM sift.status('events_preagg')")" == "0"
+burst_refreshed() {
+	sql deb "SELECT last_ok > '$before_burst' FROM sift.worker_history('events_preagg')"
+}
+check "large dirty burst wakes derived_refresh promptly" wait_for '[[ $(burst_refreshed) == t ]]' 15
+check "refresh has no failures" test "$(sql deb "SELECT failures_total FROM sift.worker_history('events_preagg')")" == "0"
 
 diff2=$(sql deb "SET sift.enable_agg = off;
 	CREATE TEMP TABLE exp2 AS SELECT grp, sum(val) AS s, count(*) AS c FROM events GROUP BY grp;
