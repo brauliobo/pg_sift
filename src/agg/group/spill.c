@@ -23,7 +23,6 @@
 #include "agg/group/compact.h"
 #include "agg/datum.h"
 #include "agg/gen/gen.h"
-#include "agg/group/compact.h"
 #include "agg/group/rows.h"
 
 #define OWN_REC		SIFT_REC_OWN
@@ -66,6 +65,8 @@ group_group_bytes(const SiftAggGroup *g)
 			bytes += sift_ht_bytes(ht);
 			if (ht->count + chunk > ht->grow_at)
 				bytes += 2 * (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1);
+			if (!ht->inline_ext && ht->count + chunk > ht->ext_cap)
+				bytes += 2 * (uint64) ht->ext_cap * ht->ext_stride;
 		}
 	}
 	return bytes;
