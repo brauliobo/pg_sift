@@ -213,6 +213,22 @@ sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 }
 
 bool
+sift_scope_am_delta_only(Relation base, Relation index, const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan)
+{
+	SiftScopeMeta meta;
+	SiftManifestScopeRef ref;
+	bool current;
+
+	if (ledger->n == 0 || ledger->header.derived_state != SIFT_DERIVED_READY)
+		return false;
+	ref = summary_ref(&ledger->records[0]);
+	sift_f2_scope_open_ref(index, &ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
+	current = sift_f2s_delta_only(base, index, &meta, plan);
+	sift_scope_meta_close(&meta);
+	return current;
+}
+
+bool
 sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta)
 {
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, CurrentMemoryContext);
@@ -224,7 +240,8 @@ sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta
 	sift_derived_ledger_read(summary, &cm, &ledger, true);
 	current = snap != NULL && ledger.header.derived_state == SIFT_DERIVED_READY &&
 		(base->rd_rel->relkind == RELKIND_INDEX || !sift_plan_has_l0(base, &plan, CurrentMemoryContext)) &&
-		ledger.header.synced_base_manifest_version == plan->manifest_version &&
+		(ledger.header.synced_base_manifest_version == plan->manifest_version ||
+		 sift_f2s_delta_only(base, summary, meta, plan)) &&
 		sift_f2s_pairs_unchanged(summary, 0, meta, snap);
 	if (snap != NULL)
 		UnregisterSnapshot(snap);

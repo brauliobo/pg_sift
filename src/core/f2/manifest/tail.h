@@ -94,6 +94,7 @@ typedef struct SiftPartTailView
 	bool				has_col_delta;
 	struct SiftColDeltaDirEntry *cd_entries;
 	int					ncd_entries;
+	uint32				cd_mask;
 } SiftPartTailView;
 
 extern void sift_part_tail_apply(Page page, const SiftXlPartTailSet *rec);
@@ -115,6 +116,7 @@ typedef bool (*SiftPlanPartMatch) (const struct SiftPartitionEntry *entry, void 
 extern SiftPartTailView *sift_plan_hydrate_tails_matching(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
 extern SiftPartTailView *sift_plan_hydrate_tails(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg, bool point);
+extern void sift_plan_ensure_inputs(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt, uint64 inputs);
 extern void sift_plan_ensure_hydrated(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 #ifdef SIFT_TESTING
 extern void sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv);

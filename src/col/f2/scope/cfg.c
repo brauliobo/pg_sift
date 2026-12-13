@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "ctype.h"
 
@@ -454,14 +455,22 @@ scope_index_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int 
 }
 
 Bitmapset *
-sift_f2s_index_attrs(const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
+sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
+	sift_phase_visit(sift_resource_id(col_derived_inputs, scope_attrs_visits, count));
 	Bitmapset *attrs = NULL;
 
-	pull_varattnos((Node *) cfg->predicate, 1, &attrs);
+	foreach_ptr(Var, var, pull_var_clause((Node *) cfg->predicate, 0))
+	{
+		const int leaf = sift_f2s_predicate_col(base, store, var->varattno);
+		const int lanes = sift_col_def_value_lanes(&store->schema->cols[leaf]);
+
+		for (int k = 0; k < lanes; k++)
+			attrs = bms_add_member(attrs, sift_f2_delta_attnum(store, leaf + k) - FirstLowInvalidHeapAttributeNumber);
+	}
 	for (int leaf = 0; leaf < store->ncols; leaf++)
 		if (scope_index_reads_leaf(store, cfg, leaf))
-			attrs = bms_add_member(attrs, store->leaf_attno[leaf] - FirstLowInvalidHeapAttributeNumber);
+			attrs = bms_add_member(attrs, sift_f2_delta_attnum(store, leaf) - FirstLowInvalidHeapAttributeNumber);
 	return attrs;
 }
 

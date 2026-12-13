@@ -4356,7 +4356,7 @@ col/f2/point_dir.c	loop*2	key_nnz sample_distinct
 col/f2/point_dir.c	loop*3	sift_point_dir_build
 col/f2/point_dir.h	loop	sift_point_hash_bytes
 col/f2/preagg/am.c	allocate loop*2	sift_preagg_dv_slice
-col/f2/preagg/am.c	callback	preagg_reloptions preagg_reuse sift_preagg_index_source_current
+col/f2/preagg/am.c	callback	preagg_reloptions preagg_reuse
 col/f2/preagg/am.c	loop	preagg_hash sift_preagg_packed_dv
 col/f2/preagg/am.c	sql	sift_preagg_handler
 col/f2/preagg/build_index.c	allocate loop	add_granule physical_columns selected_rows
@@ -4431,7 +4431,6 @@ col/f2/preagg/spec.c	allocate callback loop*2	sift_preagg_index_prepare
 col/f2/preagg/spec.c	callback	sift_preagg_index_base_error
 col/f2/preagg/spec.c	loop	add_declared_measures add_dim add_key_dims add_measure expression_dimension read_measure
 col/f2/preagg/spec.c	loop*2	add_distinct list_rollups
-col/f2/preagg/spec.c	loop*5	mark_inputs
 col/f2/preagg/spec.c	loop*6	preagg_spec
 col/f2/preagg/v2.c	allocate loop*2	sift_preagg_v2_grow
 col/f2/preagg/v2.c	allocate*2	row_fact_for sift_preagg_stream_begin
@@ -4649,7 +4648,7 @@ col/f2/scope/cfg.c	allocate loop	cfg_measures
 col/f2/scope/cfg.c	allocate*2	sift_f2s_predicate_init
 col/f2/scope/cfg.c	allocate*2 loop*2	filter_null sift_f2s_predicate_filter
 col/f2/scope/cfg.c	callback	predicate_free
-col/f2/scope/cfg.c	loop	find_element_measure find_leaf predicate_matches sift_f2s_fact_leaf sift_f2s_index_attrs sift_f2s_key_order_leaf sift_f2s_measure_cuts sift_f2s_predicate_want sift_scope_validate_measures
+col/f2/scope/cfg.c	loop	find_element_measure find_leaf predicate_matches sift_f2s_fact_leaf sift_f2s_key_order_leaf sift_f2s_measure_cuts sift_f2s_predicate_want sift_scope_validate_measures
 col/f2/scope/cfg.c	loop*2	measure_name scope_index_reads_leaf
 col/f2/scope/cfg.c	loop*3	cfg_auto
 col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode write_payload
@@ -5768,7 +5767,7 @@ core/f2/manifest/scopedir.c	callback	scopedir_page
 core/f2/manifest/scopedir.c	loop	sift_manifest_scopedir_from
 core/f2/manifest/split.c	allocate	merge_parts
 core/f2/manifest/split.c	loop	build_split build_split_empty
-core/f2/manifest/tail.c	allocate	sift_plan_ensure_hydrated sift_plan_hydrated_get_matching
+core/f2/manifest/tail.c	allocate	sift_plan_hydrated_get_matching
 core/f2/manifest/tail.c	allocate loop	snapshot_entries_match
 core/f2/manifest/tail.c	allocate*2	plan_tails
 core/f2/manifest/tail.c	loop	entry_has_part_gen plan_needs_hydration plan_tail_appends read_plan_tails sift_plan_tail_stats
@@ -6245,11 +6244,9 @@ table/f2/col_delta/dir.c	allocate loop	disk_commit_anchor disk_release_blks_quie
 table/f2/col_delta/dir.c	allocate loop*2	sift_cddir_chain_walk sift_col_delta_chain_extents
 table/f2/col_delta/dir.c	allocate*2	disk_track_blk grow_blks
 table/f2/col_delta/dir.c	allocate*2 loop*2	sift_cddir_read_entries
-table/f2/col_delta/dir.c	allocate*3 loop*5 write	sift_cddir_io_add
 table/f2/col_delta/dir.c	callback	disk_append_head disk_dir_data_head disk_dir_promote disk_new_page disk_reserve_gens
 table/f2/col_delta/dir.c	callback loop	disk_dir_add
 table/f2/col_delta/dir.c	loop	batches_tail_bits disk_has_alloc parts_xid_range sift_cddir_page_check
-table/f2/col_delta/dir.c	loop write	format_dir_page_gen
 table/f2/col_delta/dir.c	read	dir_buffer lock_tail_buf
 table/f2/col_delta/dir.c	read*2	append_in_place
 table/f2/col_delta/epq.c	allocate	wrap_mt

@@ -135,13 +135,51 @@ read_page(void *ctx, BlockNumber blk, char *dst)
 static const char *
 read_dir_page(void *ctx, BlockNumber blk, char *dst)
 {
-	return read_typed(ctx, SIFT_PT_COL_DELTA_DIR, blk, dst);
+	SiftColDeltaDiskReader *d = ctx;
+
+	read_typed(d, SIFT_PT_COL_DELTA_DIR, blk, dst);
+	if (d->head_mask != NULL)
+	{
+		*d->head_mask = sift_cddir_prefix(sift_cddir_page_hdr(dst));
+		d->head_mask = NULL;
+	}
+	return NULL;
 }
 
 SiftColDeltaPageReader
 sift_col_delta_disk_reader(SiftColDeltaDiskReader *d)
 {
 	return (SiftColDeltaPageReader) {.read = read_page,.read_dir = read_dir_page,.ctx = d};
+}
+
+uint32
+sift_col_delta_head_mask(SiftColDeltaDiskReader *d, const SiftPartTailView *tv)
+{
+	const SiftColDeltaAnchor *a = &tv->col_delta;
+	const bool dir = (a->flags & SIFT_CDLA_INDEXED_DIR) != 0;
+	PGAlignedBlock block;
+
+	if (tv->cd_mask != 0)
+		return tv->cd_mask;
+	if (tv->cd_entries != NULL)
+		return PG_UINT32_MAX;
+	read_typed(d, dir ? SIFT_PT_COL_DELTA_DIR : SIFT_PT_COL_DELTA, a->delta_head_blkno, block.data);
+	if (!sift_page_sum_ok(block.data))
+		return PG_UINT32_MAX;
+	if (dir)
+	{
+		const SiftColDeltaDirHdr *h = sift_cddir_page_hdr(block.data);
+
+		return SiftPageGetUsed(block.data) >= sizeof(*h) && h->magic == SIFT_CDDIR_MAGIC && h->version == SIFT_CDDIR_VER && h->total_delta_pages >= a->npages &&
+			h->flags == SIFT_CDDIR_CHAIN_MASK ? h->chain_mask : PG_UINT32_MAX;
+	}
+	else
+	{
+		const SiftColDeltaPageData *h = sift_col_delta_page_hdr(block.data);
+
+		return SiftPageGetUsed(block.data) >= sizeof(*h) && h->magic == SIFT_COL_DELTA_MAGIC && h->version == SIFT_COL_DELTA_VERSION && h->chain_pages == a->npages &&
+			(h->flags & SIFT_CDPG_CHAIN_MASK) != 0 && (h->flags & ~SIFT_CDPG_KNOWN) == 0 ? h->chain_mask : PG_UINT32_MAX;
+	}
 }
 
 bool
@@ -154,6 +192,9 @@ sift_col_delta_read_captured_chain(Relation rel, const SiftPartitionEntry *entry
 	bool		recycled;
 
 	memset(chain, 0, sizeof(*chain));
+	if (tv->has_col_delta && prune != NULL && prune->attnum_bloom != 0 &&
+		(sift_col_delta_head_mask(&d, tv) & sift_cd_chain_mask(prune->attnum_bloom)) == 0)
+		return false;
 	if (!sift_col_delta_load_chain_view(rel, entry, tv, &reader, prune, snap_manifest_ver, chain, &why, &recycled))
 		return false;
 	if (why != NULL)
@@ -260,9 +301,10 @@ sift_col_delta_load_part_map_view(Relation rel, const SiftPartitionEntry *entry,
 }
 
 uint64
-sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver)
+sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver, uint64 inputs)
 {
-	SiftColDeltaPartMap *map = sift_col_delta_load_part_map_view(rel, entry, tv, part->part_gen, part->ngranules, vis, manifest_ver);
+	SiftColDeltaPrune prune = {.part_gen = part->part_gen,.attnum_bloom = inputs};
+	SiftColDeltaPartMap *map = sift_col_delta_load_map_pruned(rel, entry, tv, &prune, part->ngranules, vis, manifest_ver, NULL);
 	uint64      bloom = map != NULL ? map->dirty_attnum_bloom : 0;
 
 	if (map != NULL)
@@ -390,7 +432,7 @@ protect_declared(Bitmapset *s, Relation rel, const SiftF2Store *store)
 				continue;
 			sift_scope_am_options(index, &options);
 			if (sift_f2s_cfg_options(rel, store, 0, &options, &cfg, true))
-				s = bms_join(s, sift_f2s_index_attrs(store, &cfg));
+				s = bms_join(s, sift_f2s_index_attrs(rel, store, &cfg));
 			index_close(index, AccessShareLock);
 		}
 	list_free(indexes);

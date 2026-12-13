@@ -82,7 +82,8 @@ extern PGDLLIMPORT bool sift_test_col_delta;
 #define SIFT_CDPG_DIRTY_TIME1			(UINT16_C(1) << 2)
 #define SIFT_CDPG_LEAVES				(UINT16_C(1) << 3)	/* some record patches a leaf, not only the address of its row */
 #define SIFT_CDPG_DIRTY_SCOPE			(UINT16_C(1) << 4)
-#define SIFT_CDPG_KNOWN					(SIFT_CDPG_SEALED | SIFT_CDPG_DIRTY_TIME0 | SIFT_CDPG_DIRTY_TIME1 | SIFT_CDPG_LEAVES | SIFT_CDPG_DIRTY_SCOPE)
+#define SIFT_CDPG_CHAIN_MASK            (UINT16_C(1) << 5)
+#define SIFT_CDPG_KNOWN					(SIFT_CDPG_SEALED | SIFT_CDPG_DIRTY_TIME0 | SIFT_CDPG_DIRTY_TIME1 | SIFT_CDPG_LEAVES | SIFT_CDPG_DIRTY_SCOPE | SIFT_CDPG_CHAIN_MASK)
 
 typedef struct SiftColDeltaPageData
 {
@@ -93,7 +94,7 @@ typedef struct SiftColDeltaPageData
 	BlockNumber prev_blk;		/* the next older page, or InvalidBlockNumber */
 	uint16		version;
 	uint16		chain_pages;	/* 1 for the oldest page of the chain, one more for each newer one */
-	uint32		pad;
+	uint32		chain_mask;
 	FullTransactionId min_xid;	/* the writers of the records of this page */
 	FullTransactionId max_xid;
 	uint64		part_gen_bloom;
@@ -109,6 +110,21 @@ StaticAssertDecl(offsetof(SiftPartListPageData, parts) + SIFT_PARTLIST_CAP * siz
 				 "SiftColDeltaAnchor must fit in the PartList page behind a full list of parts");
 
 #define SIFT_COL_DELTA_PAGE_ROOM		(SIFT_PAGE_PAYLOAD - sizeof(SiftColDeltaPageData))
+
+/* Fold the 64-bit attribute bloom into the reserved header word. Collisions only cause extra reads. */
+static inline uint32
+sift_cd_chain_mask(uint64 bloom)
+{
+	return (uint32) (bloom | (bloom >> 32));
+}
+
+static inline uint32
+sift_cd_prefix(const SiftColDeltaPageData *h)
+{
+	if ((h->flags & SIFT_CDPG_CHAIN_MASK) != 0)
+		return h->chain_mask;
+	return h->chain_pages == 1 ? sift_cd_chain_mask(h->attnum_bloom) : PG_UINT32_MAX;
+}
 
 /* The three blooms of a page: the part generations it patches, the attributes and the virtual blocks of the rows */
 static inline uint64
@@ -867,7 +883,7 @@ extern const char *sift_col_delta_safe_cddir_entries(Relation rel, uint64 part_i
 													  struct SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir);
 
 /* The overlay of one part of the entry for the snapshot of vis; NULL when the entry has no chain or the snapshot sees no patch of the part */
-extern uint64 sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver);
+extern uint64 sift_col_delta_part_att_bloom(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftPartDesc *part, SiftTblVis *vis, uint64 manifest_ver, uint64 inputs);
 extern SiftColDeltaPartMap *sift_col_delta_load_part_map(Relation rel, const SiftPartitionEntry *entry, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver);
 extern SiftColDeltaPartMap *sift_col_delta_load_part_map_view(Relation rel, const SiftPartitionEntry *entry, const struct SiftPartTailView *tv, uint64 part_gen, uint32 ngranules, SiftTblVis *vis, uint64 snap_manifest_ver);
 

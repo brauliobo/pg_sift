@@ -17,7 +17,7 @@ sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
 {
 	if (pa != NULL && OidIsValid(pa->spec->derived_preagg))
 	{
-		if (sift_preagg_stored_open(&pa->stored, heap, base, pa->spec->derived_preagg, pa->spec->fact_quals))
+		if (sift_preagg_stored_open(&pa->stored, heap, base, pa->spec->derived_preagg, pa->spec->fact_quals, -1))
 			pa->base = base;
 		else
 			sift_maint_rel_obs_note_preagg(MyDatabaseId, pa->spec->derived_preagg, 0, 0, 1);
@@ -120,7 +120,7 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 {
 	const SiftDerivedRecord *record;
 
-	if (pa->stored.index == NULL || o->pend_hit || o->patch != NULL ||
+	if (pa->stored.index == NULL ||
 		o->vis == SIFT_GVIS_PER_ROW ||
 		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->desc->dv_blk != InvalidBlockNumber &&
 		 (!(o->desc->flags & SIFT_PART_FLAG_DV_SETTLED) || o->snap == NULL ||

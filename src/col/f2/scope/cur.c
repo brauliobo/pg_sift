@@ -3,6 +3,7 @@
  * it names, the schema of the leaves, the journals of the pairs, the visibility of the rows of its parts, and for a table the column deltas of its partitions.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/relation.h"
 #include "access/sysattr.h"
@@ -114,22 +115,15 @@ parts_match(const SiftPlanSnapshot *plan, const SiftScopeMeta *m, Snapshot snap,
 	return found == named;
 }
 
-/* The attribute a column delta names a leaf by: its column in a sift_table, the leaf plus one in a sift_col index (col/f2/col_delta/idx.h) */
-static int16
-delta_attnum(const SiftF2Store *store, int leaf)
-{
-	return sift_f2s_is_table(store) ? store->leaf_attno[leaf] : (int16) (leaf + 1);
-}
-
 /* The columns the summary reads or may be asked to read, as the bloom of attributes a column delta page keeps */
 static uint64
-read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout)
+read_bloom(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout)
 {
 	uint64		bloom = 0;
 
-	if (sc->owner != NULL && sift_f2s_is_table(store))
+	if (sc->owner != NULL)
 	{
-		Bitmapset *attrs = sift_f2s_index_attrs(store, sc);
+		Bitmapset *attrs = sift_f2s_index_attrs(rel, store, sc);
 
 		for (int bit = -1; (bit = bms_next_member(attrs, bit)) >= 0;)
 			bloom |= sift_cd_att_bit(bit + FirstLowInvalidHeapAttributeNumber);
@@ -138,7 +132,7 @@ read_bloom(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2Scope
 	}
 	for (int l = 0; l < store->ncols; l++)
 		if (sift_f2s_is_table(store) ? l == sc->member_leaf || l == sc->time_leaf || sift_f2s_kept(store, sc->spec, l) || sift_f2s_map_reads(store, sc, l) || sift_f2s_list_reads(store, sc, l) : sift_f2s_reads_leaf(store, sc, layout, l))
-			bloom |= sift_cd_att_bit(delta_attnum(store, l));
+			bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, l));
 	return bloom;
 }
 
@@ -146,10 +140,11 @@ static bool
 delta_chain_overlaps(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)
 {
 	const uint64 bloom = *(const uint64 *) arg;
+	const SiftColDeltaPrune prune = {.attnum_bloom = bloom};
 	SiftColDeltaChain chain;
 	bool		overlaps = false;
 
-	if (!sift_col_delta_read_captured_chain(rel, entry, tail, version, NULL, &chain))
+	if (!sift_col_delta_read_captured_chain(rel, entry, tail, version, &prune, &chain))
 		return false;
 	for (int i = 0; i < chain.npages && !overlaps; i++)
 		overlaps = (sift_col_delta_page_hdr(sift_col_delta_chain_page(&chain, i))->attnum_bloom & bloom) != 0;
@@ -183,7 +178,7 @@ deltas_clear(Relation rel, uint64 version, uint64 bloom)
 bool
 sift_f2s_table_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg)
 {
-	return deltas_clear(rel, 0, read_bloom(store, cfg, NULL));
+	return deltas_clear(rel, 0, read_bloom(rel, store, cfg, NULL));
 }
 
 bool
@@ -202,7 +197,31 @@ bool
 sift_f2s_cfg_deltas_clear(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *cfg, const SiftF2ScopeLayout *layout, uint64 version)
 {
 	SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_DELTAS);
-	return deltas_clear(rel, version, read_bloom(store, cfg, layout));
+	return deltas_clear(rel, version, read_bloom(rel, store, cfg, layout));
+}
+
+bool
+sift_f2s_delta_only(Relation base, Relation index, const SiftScopeMeta *meta, const SiftPlanSnapshot *plan)
+{
+	sift_phase_visit(sift_resource_id(col_derived_inputs, scope_delta_only_visits, count));
+	const SiftScopeStorage storage = {.base = base,.summaries = index};
+	const SiftF2Store *store = sift_f2_store_open(base);
+	SiftF2ScopeCfg cfg;
+	bool deltas = false;
+	Snapshot snap = sift_vacuum_maint_snap(true);
+
+	sift_plan_ensure_inputs(base, &plan, CurrentMemoryContext, 0);
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		deltas |= plan->tails[i].has_col_delta;
+		for (int j = 0; j < plan->partlists[i].nparts; j++)
+			if (BlockNumberIsValid(plan->partlists[i].parts[j].dv_blk))
+				return false;
+	}
+	if (!deltas || snap == NULL || !parts_match(plan, meta, snap, true))
+		return false;
+	sift_f2s_storage_cfg(&storage, store, 0, &cfg);
+	return sift_f2s_cfg_deltas_clear(base, store, &cfg, NULL, plan->manifest_version);
 }
 
 /* The records of the journals of the pairs of scope ord are tagged by integer and string keys: for the keys of a date or a timestamp a read takes every change, and cuts them to its keys itself */

@@ -22,9 +22,10 @@
 #define SIFT_XL_CDDIR_DIRTY_SC	(UINT16_C(1) << 4)
 #define SIFT_XL_CDDIR_LEAVES	(UINT16_C(1) << 5)
 #define SIFT_XL_CDDIR_TID_ONLY	(UINT16_C(1) << 6)
+#define SIFT_XL_CDDIR_PREFIX    (UINT16_C(1) << 7)
 #define SIFT_XL_CDDIR_KNOWN \
 	(SIFT_XL_CDDIR_NEW_PAGE | SIFT_XL_CDDIR_HAS_TAIL | SIFT_XL_CDDIR_DIRTY_T0 | \
-	 SIFT_XL_CDDIR_DIRTY_T1 | SIFT_XL_CDDIR_DIRTY_SC | SIFT_XL_CDDIR_LEAVES | SIFT_XL_CDDIR_TID_ONLY)
+	 SIFT_XL_CDDIR_DIRTY_T1 | SIFT_XL_CDDIR_DIRTY_SC | SIFT_XL_CDDIR_LEAVES | SIFT_XL_CDDIR_TID_ONLY | SIFT_XL_CDDIR_PREFIX)
 
 typedef struct SiftXlCddirAppend
 {
@@ -42,9 +43,10 @@ typedef struct SiftXlCddirNewHdr
 	uint64		gen;
 	uint32		part_id;
 	BlockNumber next_dir_blk;
+	uint64		prefix;
 } SiftXlCddirNewHdr;
 
-StaticAssertDecl(sizeof(SiftXlCddirNewHdr) == 16, "SiftXlCddirNewHdr must be 16 bytes");
+StaticAssertDecl(offsetof(SiftXlCddirNewHdr, prefix) == 16, "legacy directory WAL header must be 16 bytes");
 
 static inline uint16
 sift_cddir_xlog_anchor_bits(const SiftColDeltaAnchor *a)

@@ -75,6 +75,8 @@ apply_dir_and_tail(Page dpage, BlockNumber dir_blk, Page tpage, const SiftXlCddi
 {
 	if ((rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0)
 		sift_cddir_page_init(dpage, newhdr->gen, newhdr->part_id, newhdr->next_dir_blk, rec->prev_total_delta_pages);
+	if ((rec->flags & SIFT_XL_CDDIR_PREFIX) != 0)
+		sift_cddir_set_prefix(dpage, (uint32) newhdr->prefix);
 	sift_cddir_page_append_batch(dpage, ents, rec->nentries, rec->prev_total_delta_pages, rec->min_xid, rec->max_xid);
 	if (tpage != NULL)
 		apply_tail_anchor(tpage, dir_blk, rec->prev_total_delta_pages + rec->nentries, rec);
@@ -143,7 +145,7 @@ sift_cddir_xlog_append_redo(XLogReaderState *r)
 	const SiftColDeltaDirEntry *ents;
 	const char *data;
 	uint32		len = XLogRecGetDataLen(r);
-	Size		need;
+	Size		need, hdr_size;
 	bool		is_new,
 				has_tail;
 	Buffer		dbuf = InvalidBuffer,
@@ -157,16 +159,17 @@ sift_cddir_xlog_append_redo(XLogReaderState *r)
 	rec = (const SiftXlCddirAppend *) data;
 	is_new = (rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
 	has_tail = (rec->flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
-	if ((rec->flags & ~SIFT_XL_CDDIR_KNOWN) != 0 || rec->nentries == 0 || rec->nentries > SIFT_CDDIR_MAX_ENTRIES)
+	if ((!is_new && (rec->flags & SIFT_XL_CDDIR_PREFIX) != 0) || (rec->flags & ~SIFT_XL_CDDIR_KNOWN) != 0 || rec->nentries == 0 || rec->nentries > SIFT_CDDIR_MAX_ENTRIES)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift cddir append record has invalid flags 0x%04X or entries %u", rec->flags, rec->nentries));
-	need = sizeof(SiftXlCddirAppend) + (is_new ? sizeof(SiftXlCddirNewHdr) : 0) + (Size) rec->nentries * sizeof(SiftColDeltaDirEntry);
+	hdr_size = (rec->flags & SIFT_XL_CDDIR_PREFIX) != 0 ? sizeof(SiftXlCddirNewHdr) : offsetof(SiftXlCddirNewHdr, prefix);
+	need = sizeof(SiftXlCddirAppend) + (is_new ? hdr_size : 0) + (Size) rec->nentries * sizeof(SiftColDeltaDirEntry);
 	if (len != need)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift cddir append record of %u bytes (expected %zu)", len, need));
 	data += sizeof(SiftXlCddirAppend);
 	if (is_new)
 	{
 		newhdr = (const SiftXlCddirNewHdr *) data;
-		data += sizeof(SiftXlCddirNewHdr);
+		data += hdr_size;
 	}
 	ents = (const SiftColDeltaDirEntry *) data;
 
@@ -177,9 +180,7 @@ sift_cddir_xlog_append_redo(XLogReaderState *r)
 	{
 		Page		dpage = BufferGetPage(dbuf);
 
-		if (is_new)
-			sift_cddir_page_init(dpage, newhdr->gen, newhdr->part_id, newhdr->next_dir_blk, rec->prev_total_delta_pages);
-		sift_cddir_page_append_batch(dpage, ents, rec->nentries, rec->prev_total_delta_pages, rec->min_xid, rec->max_xid);
+		apply_dir_and_tail(dpage, dblk, NULL, rec, newhdr, ents);
 		PageSetLSN(dpage, r->EndRecPtr);
 		MarkBufferDirty(dbuf);
 	}

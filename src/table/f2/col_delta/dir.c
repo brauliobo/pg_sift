@@ -2,6 +2,7 @@
  * table/f2/col_delta/dir.c - the directory of a long column delta chain: its pages, the entries that tell a reader which data pages to read, and their I/O (f2_col_delta_dir.h).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "storage/bufmgr.h"
 
@@ -16,8 +17,6 @@
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/xlog.h"
-
-/* ---- the entries ---- */
 
 bool
 sift_cddir_entry_wanted(const SiftColDeltaDirEntry *e, const SiftColDeltaPrune *prune)
@@ -59,8 +58,6 @@ entry_widen(SiftColDeltaDirEntry *e, const SiftColDeltaBatch *b)
 	e->flags = (uint16) ((e->flags | b->dir_flags) & ~((b->page_flags & SIFT_CDPG_LEAVES) != 0 ? SIFT_CDD_FLAG_TID_ONLY : 0));
 }
 
-/* ---- the pages ---- */
-
 void
 sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before)
 {
@@ -73,7 +70,7 @@ sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir
 	h->part_id = part_id;
 	h->total_delta_pages = pages_before;
 	h->next_dir_blk = next_dir_blk;
-	h->prev_dir_blk = InvalidBlockNumber;
+	h->chain_mask = InvalidBlockNumber;
 	h->min_xid = h->max_xid = InvalidFullTransactionId;
 	SiftPageSetUsed(page, sizeof(*h));
 	sift_page_seal(page);
@@ -95,6 +92,8 @@ sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n,
 	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
 	SIFT_INVARIANT(h->total_delta_pages == expect_prev_total && n > 0 && h->nentries + (uint32) n <= SIFT_CDDIR_MAX_ENTRIES,
 				   "CDDIR append batch (%d entries at %u/%u) exceeds page bounds", n, h->nentries, h->total_delta_pages);
+	sift_cddir_upgrade(page);
+	h->chain_mask = sift_cddir_widen(h->chain_mask, ents, n);
 	memcpy(SiftPageGetData(page) + sizeof(*h) + (Size) h->nentries * sizeof(*ents), ents, (Size) n * sizeof(*ents));
 	h->nentries += (uint32) n;
 	h->total_delta_pages += (uint32) n;
@@ -103,21 +102,13 @@ sift_cddir_page_append_batch(Page page, const SiftColDeltaDirEntry *ents, int n,
 	sift_page_seal(page);
 }
 
-static bool
-sift_cddir_page_add(Page page, const SiftColDeltaDirEntry *e, FullTransactionId min_xid, FullTransactionId max_xid)
-{
-	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
-	if (h->nentries >= SIFT_CDDIR_MAX_ENTRIES)
-		return false;
-	sift_cddir_page_append_batch(page, e, 1, h->total_delta_pages, min_xid, max_xid);
-	return true;
-}
-
 void
 sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b)
 {
 	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
 	SiftColDeltaDirEntry *last = (SiftColDeltaDirEntry *) (SiftPageGetData(page) + sizeof(*h)) + (h->nentries - 1);
+	sift_cddir_upgrade(page);
+	h->chain_mask |= sift_cd_chain_mask(b->attnum_bloom);
 	entry_widen(last, b);
 	if (b->nentries > 0)
 		page_widen_xids(h, b->min_xid, b->max_xid);
@@ -135,7 +126,7 @@ sift_cddir_page_check(const char *page)
 	if (SiftPageGetUsed(page) < sizeof(*h) || !sift_page_sum_ok((Page) page))
 		return "a page of the directory does not match its checksum";
 	h = sift_cddir_page_hdr(page);
-	if (h->magic != SIFT_CDDIR_MAGIC || h->version != SIFT_CDDIR_VER || h->flags != 0 || h->prev_dir_blk != InvalidBlockNumber)
+	if (h->magic != SIFT_CDDIR_MAGIC || h->version != SIFT_CDDIR_VER || (h->flags & ~SIFT_CDDIR_CHAIN_MASK) != 0 || (h->flags == 0 && h->chain_mask != InvalidBlockNumber))
 		return "a page of the directory has a header this format does not have";
 	if (h->nentries < 1 || h->nentries > SIFT_CDDIR_MAX_ENTRIES || h->nentries > h->total_delta_pages || SiftPageGetUsed(page) != sizeof(*h) + (Size) h->nentries * sizeof(SiftColDeltaDirEntry))
 		return "a page of the directory holds a count of entries it does not have room for";
@@ -144,6 +135,8 @@ sift_cddir_page_check(const char *page)
 	for (uint32 i = 0; i < h->nentries; i++)
 	{
 		const SiftColDeltaDirEntry *e = &sift_cddir_page_entries(page)[i];
+		if ((sift_cd_chain_mask(e->attnum_bloom) & ~sift_cddir_prefix(h)) != 0)
+			return "the column delta directory mask misses an entry";
 		if (e->blkno == InvalidBlockNumber || (e->flags & ~SIFT_CDD_FLAGS_KNOWN) != 0 || e->granule_lo > e->granule_hi)
 			return "an entry of the directory is not one of this format";
 	}
@@ -483,6 +476,7 @@ append_in_place(SiftColDeltaDiskChain *d, BlockNumber head, BlockNumber dir_head
 	sift_page_expect(rel, page, head, SIFT_PT_COL_DELTA, 0, part_id);
 	if (!sift_page_sum_ok(page))
 		SIFT_CORRUPT(rel, "Block %u of the column delta chain does not match its checksum.", head);
+	d->chain_mask = sift_cd_prefix(sift_col_delta_page_hdr(page));
 	room = (sift_col_delta_page_hdr(page)->flags & SIFT_CDPG_SEALED) != 0 ? 0 : SIFT_PAGE_PAYLOAD - SiftPageGetUsed(page);
 	if (!whole && b->nbytes > room)
 	{
@@ -497,6 +491,7 @@ append_in_place(SiftColDeltaDiskChain *d, BlockNumber head, BlockNumber dir_head
 	if (dir_head != InvalidBlockNumber)
 		dbuf = sift_blk_read(rel, dir_head, BUFFER_LOCK_EXCLUSIVE);
 	sift_col_delta_xlog_append(rel, buf, dbuf, batch);
+	d->chain_mask |= sift_cd_chain_mask(batch->attnum_bloom);
 	(void) pg_atomic_fetch_add_u64(counter, 1);
 	if (dbuf != InvalidBuffer)
 		UnlockReleaseBuffer(dbuf);
@@ -512,7 +507,10 @@ disk_append_head(void *ctx, BlockNumber head, BlockNumber dir_head, SiftColDelta
 	SiftColDeltaDiskChain *d = ctx;
 
 	if (d->capture != NULL && d->nalloc == 0)
+	{
+		d->chain_mask = PG_UINT32_MAX;
 		return false;
+	}
 	return append_in_place(d, head, dir_head, b, next, false);
 }
 
@@ -613,11 +611,24 @@ disk_new_page(void *ctx, const SiftColDeltaBatch *b, BlockNumber prev, uint16 de
 	bool data_page = rel->rd_rel->relkind == RELKIND_INDEX && depth > meta_limit;
 	BlockNumber blk = data_page ? sift_fsm_alloc(rel, 1).start : sift_fsm_alloc_meta_page(rel);
 	Page		page;
+	SiftColDeltaPageData *h;
 
 	disk_track_blk(&d->alloc_blks, &d->nalloc, &d->alloc_cap, blk);
 	page = sift_newlog_page(&d->new_pages, blk);
 	sift_col_delta_page_init(page, gen, part_id, prev, depth);
+	h = (SiftColDeltaPageData *) SiftPageGetData(page);
+	h->flags |= SIFT_CDPG_CHAIN_MASK;
+	h->chain_mask = depth == 1 ? 0 : d->chain_mask;
 	SIFT_INVARIANT(sift_col_delta_page_append(page, b), "a column delta batch of one page did not fit an empty page");
+	d->chain_mask = h->chain_mask;
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "legacy_delta_header") != NULL)
+	{
+		h->flags &= ~SIFT_CDPG_CHAIN_MASK;
+		h->chain_mask = 0;
+		sift_page_seal(page);
+	}
+#endif
 	return blk;
 }
 
@@ -656,35 +667,28 @@ sift_cddir_io_newest_data(Relation rel, uint32 part_id, BlockNumber dir_head)
 }
 
 static void
-format_dir_page_gen(Relation rel, BlockNumber blk, uint64 gen, uint32 part_id, BlockNumber next, uint32 pages_before, const SiftColDeltaDirEntry *first, int nfirst, FullTransactionId min_xid, FullTransactionId max_xid)
+format_dir_page_gen(Relation rel, BlockNumber blk, uint64 gen, uint32 part_id, BlockNumber next, uint32 pages_before, uint32 prefix, const SiftColDeltaDirEntry *first, int nfirst, FullTransactionId min_xid, FullTransactionId max_xid)
 {
+	sift_phase_visit(sift_resource_id(col_derived_inputs, directory_format_visits, count));
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		page = sift_xlog_register(&x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
 
 	sift_cddir_page_init(page, gen, part_id, next, pages_before);
-	for (int i = 0; i < nfirst; i++)
-		SIFT_INVARIANT(sift_cddir_page_add(page, &first[i], min_xid, max_xid), "the entries of a new directory page did not fit it");
+	sift_cddir_set_prefix(page, prefix);
+	sift_cddir_page_append_batch(page, first, nfirst, pages_before, min_xid, max_xid);
 	sift_xlog_done(&x);
 }
 
 static void
-format_dir_page(Relation rel, BlockNumber blk, uint32 part_id, BlockNumber next, uint32 pages_before, const SiftColDeltaDirEntry *first, int nfirst, FullTransactionId min_xid, FullTransactionId max_xid)
+format_dir_page(Relation rel, BlockNumber blk, uint32 part_id, BlockNumber next, uint32 pages_before, uint32 prefix, const SiftColDeltaDirEntry *first, int nfirst, FullTransactionId min_xid, FullTransactionId max_xid)
 {
-	format_dir_page_gen(rel, blk, sift_manifest_new_gen(rel, 1), part_id, next, pages_before, first, nfirst, min_xid, max_xid);
-}
-
-static BlockNumber
-new_dir_page(Relation rel, uint32 part_id, BlockNumber next, uint32 pages_before, const SiftColDeltaDirEntry *first, int nfirst, FullTransactionId min_xid, FullTransactionId max_xid)
-{
-	BlockNumber blk = sift_fsm_alloc_meta_page(rel);
-
-	format_dir_page(rel, blk, part_id, next, pages_before, first, nfirst, min_xid, max_xid);
-	return blk;
+	format_dir_page_gen(rel, blk, sift_manifest_new_gen(rel, 1), part_id, next, pages_before, prefix, first, nfirst, min_xid, max_xid);
 }
 
 static BlockNumber
 sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int npages)
 {
+	BlockNumber blk;
 	SiftColDeltaDirEntry ent[SIFT_CDDIR_FLAT_PAGES];
 	SiftColDeltaDiskReader d = {.rel = rel,.part_id = part_id};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
@@ -696,7 +700,9 @@ sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int n
 	why = sift_cddir_promote_entries(data_head, npages, &reader, ent, &lo, &hi);
 	if (why != NULL)
 		SIFT_CORRUPT(rel, "%s (partition %u).", why, part_id);
-	return new_dir_page(rel, part_id, InvalidBlockNumber, 0, ent, npages, lo, hi);
+	blk = sift_fsm_alloc_meta_page(rel);
+	format_dir_page(rel, blk, part_id, InvalidBlockNumber, 0, 0, ent, npages, lo, hi);
+	return blk;
 }
 
 /* The writers of the pages of the parts as one range */
@@ -757,6 +763,7 @@ static BlockNumber
 sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n, bool cow,
 				  BlockNumber tail_blk, BlockNumber **created_out, int *ncreated_out, bool *superseded, bool *tail_committed)
 {
+	sift_phase_visit(sift_resource_id(col_derived_inputs, directory_add_visits, count));
 	bool		inplace_tail = !cow && tail_blk != InvalidBlockNumber;
 	Buffer		buf = dir_buffer(rel, dir_head, part_id, cow ? BUFFER_LOCK_SHARE : BUFFER_LOCK_EXCLUSIVE);
 	const char *pg = (const char *) BufferGetPage(buf);
@@ -765,7 +772,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	int			fit;
 	SiftColDeltaDirEntry *cow_ents = NULL;
 	SiftColDeltaDirEntry *ents;
-	uint32		total;
+	uint32		total, prefix;
 	BlockNumber volatile head = dir_head;
 	BlockNumber * volatile created = NULL;
 	int volatile ncreated = 0;
@@ -781,6 +788,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		SIFT_CORRUPT(rel, "%s (partition %u).", why, part_id);
 	}
 	old_h = *sift_cddir_page_hdr(pg);
+	prefix = sift_cddir_prefix(&old_h);
 	fit = Min(n, SIFT_CDDIR_MAX_ENTRIES - (int) old_h.nentries);
 	ents = palloc(Max(n, 1) * sizeof(SiftColDeltaDirEntry));
 	for (int i = 0; i < n; i++)
@@ -827,9 +835,20 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	{
 		SiftXlog	x = sift_xlog_start(rel);
 		Page		page = sift_xlog_register(&x, buf, 0);
+		FullTransactionId lo, hi;
 
-		for (int i = 0; i < fit; i++)
-			SIFT_INVARIANT(sift_cddir_page_add(page, &ents[i], parts[i].min_xid, parts[i].max_xid), "an entry that fit the unpublished directory page did not");
+		parts_xid_range(parts, fit, &lo, &hi);
+		sift_cddir_page_append_batch(page, ents, fit, old_h.total_delta_pages, lo, hi);
+#ifdef SIFT_TESTING
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "legacy_delta_header") != NULL)
+		{
+			SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
+
+			h->flags = 0;
+			h->chain_mask = InvalidBlockNumber;
+			sift_page_seal(page);
+		}
+#endif
 		sift_xlog_done(&x);
 		*superseded = false;
 	}
@@ -845,6 +864,8 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		UnlockReleaseBuffer(buf);
 		*superseded = fit > 0;
 	}
+	if (!inplace_tail)
+		prefix = sift_cddir_widen(prefix, ents, fit);
 	total = old_h.total_delta_pages + (fit > 0 && !cow && !inplace_tail ? (uint32) fit : 0);
 	PG_TRY();
 	{
@@ -886,10 +907,10 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 				if (last_chunk)
 				{
 					Buffer		ovf_buf = sift_blk_new(rel, ovf_blk);
-					SiftXlCddirNewHdr nh = {.gen = gen0 + (uint64) k,.part_id = part_id,.next_dir_blk = head};
+					SiftXlCddirNewHdr nh = {.gen = gen0 + (uint64) k,.part_id = part_id,.next_dir_blk = head,.prefix = prefix};
 					SiftXlCddirAppend xl = {
 						.min_xid = lo,.max_xid = hi,.prev_total_delta_pages = total,
-						.nentries = (uint16) take,.flags = SIFT_XL_CDDIR_NEW_PAGE | SIFT_XL_CDDIR_HAS_TAIL | tbits,
+						.nentries = (uint16) take,.flags = SIFT_XL_CDDIR_NEW_PAGE | SIFT_XL_CDDIR_PREFIX | SIFT_XL_CDDIR_HAS_TAIL | tbits,
 					};
 
 					sift_cddir_xlog_append(rel, ovf_buf, tbuf, &xl, &nh, ents + at);
@@ -899,7 +920,8 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 					*tail_committed = true;
 				}
 				else
-					format_dir_page_gen(rel, ovf_blk, gen0 + (uint64) k, part_id, head, total, ents + at, take, lo, hi);
+					format_dir_page_gen(rel, ovf_blk, gen0 + (uint64) k, part_id, head, total, prefix, ents + at, take, lo, hi);
+				prefix = sift_cddir_widen(prefix, ents + at, take);
 				head = ovf_blk;
 				total += (uint32) take;
 			}
@@ -922,7 +944,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 				disk_track_blk(&c_blks, &c_n, &c_cap, cow_blk);
 				created = c_blks;
 				ncreated = c_n;
-				format_dir_page(rel, cow_blk, part_id, old_h.next_dir_blk, old_h.total_delta_pages - old_h.nentries,
+				format_dir_page(rel, cow_blk, part_id, old_h.next_dir_blk, old_h.total_delta_pages - old_h.nentries, prefix,
 								cow_ents, (int) old_h.nentries + fit, lo, hi);
 				head = cow_blk;
 				total += (uint32) fit;
@@ -939,7 +961,8 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 				disk_track_blk(&c_blks, &c_n, &c_cap, ovf_blk);
 				created = c_blks;
 				ncreated = c_n;
-				format_dir_page(rel, ovf_blk, part_id, head, total, ents + at, take, lo, hi);
+				format_dir_page(rel, ovf_blk, part_id, head, total, prefix, ents + at, take, lo, hi);
+				prefix = sift_cddir_widen(prefix, ents + at, take);
 				head = ovf_blk;
 				total += (uint32) take;
 			}

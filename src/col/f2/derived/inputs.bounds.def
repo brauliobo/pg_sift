@@ -1,0 +1,51 @@
+{
+  "operation": "col.derived",
+  "feature": "Derived input changes",
+  "variant": "inputs",
+  "entry": "core/f2/manifest/tail.c@sift_plan_ensure_inputs",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "inputs",
+  "phase": "inputs",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/preagg/am.c@sift_preagg_index_source_current",
+    "col/f2/preagg/spec.c@mark_inputs",
+    "col/f2/scope/cfg.c@sift_f2s_index_attrs",
+    "col/f2/scope/cur.c@sift_f2s_delta_only",
+    "table/f2/col_delta/dir.c@format_dir_page_gen",
+    "table/f2/col_delta/dir.c@sift_cddir_io_add",
+    "table/f2/col_delta/dir.h@sift_cddir_widen"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "core/f2/manifest/tail.c@sift_plan_ensure_inputs",
+  "sites": {
+    "directory_add.visits": "table/f2/col_delta/dir.c@sift_cddir_io_add",
+    "directory_format.visits": "table/f2/col_delta/dir.c@format_dir_page_gen",
+    "directory_widen.visits": "table/f2/col_delta/dir.h@sift_cddir_widen",
+    "mark_inputs.visits": "col/f2/preagg/spec.c@mark_inputs",
+    "scope_attrs.visits": "col/f2/scope/cfg.c@sift_f2s_index_attrs",
+    "scope_delta_only.visits": "col/f2/scope/cur.c@sift_f2s_delta_only",
+    "source_current.visits": "col/f2/preagg/am.c@sift_preagg_index_source_current"
+  },
+  "resources": [
+    ["directory_add.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["directory_format.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["directory_widen.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["ensure_inputs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mark_inputs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scope_attrs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scope_delta_only.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["source_current.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/inputs",
+  "fixture": "test/sql/col/f2/derived_delta_inputs.sql",
+  "path": "derived input changes",
+  "oracle": "stored aggregate and heap parity after updates",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

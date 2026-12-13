@@ -40,7 +40,7 @@ sift_agg_vis_open(AggVisMap *m, SiftAggVet *v, Relation index)
 	sift_agg_vis_init(m, CurrentMemoryContext);
 	if (index == NULL || v->heap == NULL)
 		return;
-	sift_agg_vis_fence(m, index, v->snap, sift_vis_f2_manifest_now(index));
+	sift_agg_vis_fence(m, index, v->snap, sift_agg_vis_ask_index_ver(v, index));
 	sift_agg_vet_fence(v, sift_agg_vis_trusted, m);
 }
 

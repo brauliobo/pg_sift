@@ -182,7 +182,6 @@ src/col/f2/agg/bridge.c	19
 src/col/f2/agg/card.c	48
 src/col/f2/agg/datum.c	11
 src/col/f2/agg/map_preagg.c	31
-src/col/f2/agg/map_preagg_bind.c	8
 src/col/f2/agg/map_preagg_kmap.c	26
 src/col/f2/agg/preagg_elem.c	8
 src/col/f2/agg/preagg_injective.c	17
@@ -199,7 +198,6 @@ src/col/f2/agg/scope/run_member.c	25
 src/col/f2/agg/scope/topn_fetch.c	10
 src/col/f2/agg/source.c	9
 src/col/f2/agg/two_preagg.c	34
-src/col/f2/agg/two_preagg_derived.c	8
 src/col/f2/agg/two_preagg_par.c	9
 src/col/f2/agg/two_preagg_spine.c	8
 src/col/f2/agg/two_scope/collect.c	22

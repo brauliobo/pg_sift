@@ -382,6 +382,7 @@ TESTING_REGRESS += col/f2/derived_preagg_core
 TESTING_REGRESS += col/f2/derived_preagg_dimensions
 TESTING_REGRESS += col/f2/derived_preagg_global_inc
 TESTING_REGRESS += col/f2/derived_preagg_granule_reuse
+TESTING_REGRESS += col/f2/derived_delta_inputs
 TESTING_REGRESS += col/f2/derived_preagg_lookup
 TESTING_REGRESS += col/f2/derived_preagg_merge
 TESTING_REGRESS += col/f2/derived_preagg_plan_memo

@@ -145,7 +145,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		}
 	}
 	sorted = sift_derived_sources(base->rel, plan,
-		sift_derived_track_col_delta(heap, base->rel, index, ops, &build->ledger.header)
+		sift_derived_track_col_delta(index, ops, &build->ledger.header)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
 	sources = sift_spool_budget(build->budget / 8);
 	uint64      dirty_total = 0;
@@ -163,7 +163,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 		(void) sift_dv_refresh_desc(base->rel, &source.part);
 		rows += source.part.nrows;
-		source.reuse = covered && previous != NULL && sift_derived_source_current(index, ops, previous, &source, old);
+		source.reuse = covered && previous != NULL && sift_derived_source_current(index, NULL, ops, previous, &source, old);
 		if (!source.reuse && (dirty_total++, build->trigger == SIFT_DTRIG_NONE))
 			build->trigger = old == NULL ? SIFT_DTRIG_BASE_L0 :
 				(ops->reuse_part(index, &source, old) && ops->check_source != NULL) ? SIFT_DTRIG_LOOKUP_JOURNAL : SIFT_DTRIG_BASE_DV;
@@ -293,7 +293,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 static bool
 l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops,
-				 const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan)
+				 const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan, bool sync_stamps)
 {
 	int         n = 0;
 	int         prev_gens = 0;
@@ -302,7 +302,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 
 	if (ledger->header.derived_state != SIFT_DERIVED_READY)
 		return false;
-	if (sift_derived_track_col_delta(heap, base->rel, index, ops, &ledger->header))
+	if (sift_derived_track_col_delta(index, ops, &ledger->header))
 	{
 		const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, base, false);
 
@@ -316,6 +316,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 		att_bloom = spec->att_bloom;
 		sift_tbl_f2_vis_begin(&vis, base->rel, snap);
 	}
+	sift_plan_ensure_inputs(base->rel, &plan, CurrentMemoryContext, att_bloom);
 	prev_gens = sift_derived_ledger_gens(ledger);
 	for (int i = 0; i < plan->npartitions; i++)
 		for (int j = 0; j < plan->partlists[i].nparts; j++)
@@ -334,7 +335,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 			int pos = sift_derived_lower(ledger, part->part_gen);
 			SiftDerivedRecord item;
 
-			if (!sift_derived_source_current(index, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item)))
+			if (!sift_derived_source_current(index, sync_stamps ? NULL : base, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item)))
 				return false;
 		}
 	return n == prev_gens;
@@ -515,11 +516,12 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		else
 			header->derived_state = SIFT_DERIVED_BUILDING;
 		if (plan != NULL && !scope_hot && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
-			l1_parts_current(heap, index, base, ops, &previous, plan))
+			l1_parts_current(heap, index, base, ops, &previous, plan, true))
 			sift_uncommitted_guard_disarm(&build->guard);
 		else if (build->ledger.output != NULL || scope_snapshot || scope_hot || !same || !same_mode || (plan != NULL && ops->build == NULL) ||
 			header->derived_state != previous.header.derived_state ||
-			header->synced_base_manifest_version != previous.header.synced_base_manifest_version ||
+			(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
+			 (plan == NULL || !sift_scope_am_delta_only(base->rel, index, &previous, plan))) ||
 			(plan != NULL && ops->refresh_needed != NULL && ops->refresh_needed(index, &previous)))
 		{
 			const SiftDerivedLedger *old = same ? &previous : NULL;
@@ -699,11 +701,10 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 #ifdef SIFT_TESTING
 			plan_hydrations += plan->tails == NULL;
 #endif
-			sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
 			guarded = sift_horizon_read_guard(index);
 			meta = sift_col_meta_read(index);
 			sift_derived_previous(index, &meta, &ledger);
-			same = l1_parts_current(heap, index, &binding, ops, &ledger, plan);
+			same = l1_parts_current(heap, index, &binding, ops, &ledger, plan, false);
 			if (ledger.input != NULL)
 				sift_spool_close(ledger.input);
 			sift_horizon_read_unguard(index, guarded);
@@ -714,24 +715,23 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			bms_free(binding.required);
 			return !same;
 		}
-		sift_derived_base_close(&binding, heap);
-		if (binding.leaf != NULL)
-			pfree(binding.leaf);
-		bms_free(binding.required);
-		if (!same)
-			return bound || ledger.header.derived_state == SIFT_DERIVED_READY;
-		if (ledger.header.derived_state == SIFT_DERIVED_READY && ops->refresh_needed != NULL)
+		if (identity_ok && ops->kind == SIFT_AM_SCOPE && ledger.header.derived_state == SIFT_DERIVED_READY)
 		{
-			bool needed;
+			const bool base_guarded = sift_horizon_read_guard(binding.rel);
 
 			guarded = sift_horizon_read_guard(index);
 			meta = sift_col_meta_read(index);
 			sift_derived_ledger_read(index, &meta, &ledger, false);
-			needed = ops->refresh_needed(index, &ledger);
+			same = (same || sift_scope_am_delta_only(binding.rel, index, &ledger, sift_plan_cache_get(binding.rel, CurrentMemoryContext))) &&
+				!ops->refresh_needed(index, &ledger);
 			sift_horizon_read_unguard(index, guarded);
-			return needed;
+			sift_horizon_read_unguard(binding.rel, base_guarded);
 		}
-		return false;
+		sift_derived_base_close(&binding, heap);
+		if (binding.leaf != NULL)
+			pfree(binding.leaf);
+		bms_free(binding.required);
+		return !same && (bound || ledger.header.derived_state == SIFT_DERIVED_READY);
 	}
 }
 

@@ -180,6 +180,7 @@ test_cddir_prefix_and_append_bounds(void)
 
 	/* Fill older page (10) to full capacity and verify append overflow/seq mismatch trip SIFT_INVARIANT */
 	sift_cddir_page_init(m.older.data, 1, 1, InvalidBlockNumber, 0);
+	ents[0].attnum_bloom = sift_cd_att_bit(65);
 	sift_cddir_page_append_batch(m.older.data, ents, SIFT_CDDIR_MAX_ENTRIES, 0, x1, x1);
 	pfree(ents);
 	SIFT_CHECK(sift_cddir_page_check(m.older.data) == NULL);
@@ -192,9 +193,15 @@ test_cddir_prefix_and_append_bounds(void)
 
 	/* Newer head page (20) starts with 1 entry (captured npages = MAX + 1), then grows in place to +2 entries */
 	sift_cddir_page_init(m.newer.data, 2, 1, 10, SIFT_CDDIR_MAX_ENTRIES);
+	sift_cddir_set_prefix(m.newer.data, sift_cddir_prefix(sift_cddir_page_hdr(m.older.data)));
+	extra[0].attnum_bloom = sift_cd_att_bit(34);
+	extra[1].attnum_bloom = sift_cd_att_bit(127);
 	sift_cddir_page_append_batch(m.newer.data, &extra[0], 1, SIFT_CDDIR_MAX_ENTRIES, x2, x2);
 	sift_cddir_page_append_batch(m.newer.data, &extra[1], 1, SIFT_CDDIR_MAX_ENTRIES + 1, x2, x2);
 	SIFT_CHECK(sift_cddir_page_check(m.newer.data) == NULL);
+	SIFT_CHECK(sift_cddir_prefix(sift_cddir_page_hdr(m.newer.data)) == (UINT32_C(1) << 31 | 6));
+	sift_cddir_page_widen_last(m.newer.data, &(SiftColDeltaBatch) {.attnum_bloom = sift_cd_att_bit(76)});
+	SIFT_CHECK(sift_cddir_prefix(sift_cddir_page_hdr(m.newer.data)) == (UINT32_C(1) << 31 | 6 | 4096));
 
 	/* Newest page allows in-place growth past captured npages, while older page and short newest page fail */
 	SIFT_CHECK(sift_cddir_page_span(m.newer.data, SIFT_CDDIR_MAX_ENTRIES + 1, true, &lo, &hi) == NULL);

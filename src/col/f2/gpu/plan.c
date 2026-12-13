@@ -634,20 +634,13 @@ plan_parts(SiftGpuPlan *p, const Admit *proto, const SiftPlanSnapshot *view, con
 	p->ndevice = pv->npart;
 }
 
-/* The attribute a column delta names a leaf by: its column in a sift_table, the leaf plus one in a sift_col index (col/f2/col_delta/idx.h) */
-static int16
-delta_attnum(const SiftF2Store *store, int leaf)
-{
-	return store->host->host_kind == SIFT_F2_HOST_TABLE ? store->leaf_attno[leaf] : (int16) (leaf + 1);
-}
-
 static uint64
 att_bloom(const SiftGpuQuery *q)
 {
 	uint64		bloom = 0;
 
 	for (int c = 0; c < q->ncols; c++)
-		bloom |= sift_cd_att_bit(delta_attnum(store_of(q), q->leaf[c]));
+		bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store_of(q), q->leaf[c]));
 	return bloom;
 }
 

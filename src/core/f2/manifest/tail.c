@@ -2,6 +2,7 @@
  * core/f2/manifest/tail.c - PartTail page I/O, paired snapshot hydration, and in-place updates.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -344,6 +345,7 @@ load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailV
 
 	if (!v->has_col_delta || (v->col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0)
 		return;
+	d.head_mask = &v->cd_mask;
 	old = MemoryContextSwitchTo(mcxt);
 	why = sift_cddir_chain_entries(&v->col_delta, &reader, &entries, &dir_blks, &ndir);
 	MemoryContextSwitchTo(old);
@@ -381,6 +383,7 @@ sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv)
 typedef enum TailLoad
 {
 	TAIL_STATS,
+	TAIL_INPUTS,
 	TAIL_DIRECTORY,
 	TAIL_DATA_HEAD
 } TailLoad;
@@ -405,6 +408,17 @@ read_plan_tails(Relation rel, const SiftPlanSnapshot *plan, MemoryContext mcxt, 
 #ifdef SIFT_TESTING
 			plan_tail_hydrations += tv->tail_backed || tv->has_col_delta;
 #endif
+			if (mode == TAIL_INPUTS && tv->has_col_delta)
+			{
+				SiftColDeltaDiskReader d = {.rel = rel,.part_id = e->part_id,.snap_manifest_ver = plan->manifest_version};
+				uint64 inputs = *(const uint64 *) arg;
+
+				if (inputs == 0)
+					continue;
+				tv->cd_mask = sift_col_delta_head_mask(&d, tv);
+				if ((tv->cd_mask & sift_cd_chain_mask(inputs)) == 0)
+					continue;
+			}
 			if (mode == TAIL_DATA_HEAD && (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR))
 			{
 				SiftColDeltaDiskReader d = {.rel = rel,.part_id = e->part_id,.snap_manifest_ver = plan->manifest_version};
@@ -569,12 +583,19 @@ sift_plan_hydrated_get(Relation rel, MemoryContext mcxt)
 void
 sift_plan_ensure_hydrated(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt)
 {
+	sift_plan_ensure_inputs(rel, plan_p, mcxt, UINT64_MAX);
+}
+
+void
+sift_plan_ensure_inputs(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, uint64 inputs)
+{
+	sift_phase_visit(sift_resource_id(col_derived_inputs, ensure_inputs_visits, count));
 	SiftPartTailView *tails;
 	SiftPlanSnapshot *copy;
 
 	if ((*plan_p)->tails != NULL)
 		return;
-	tails = sift_plan_hydrate_tails(rel, plan_p, mcxt);
+	tails = inputs == UINT64_MAX ? sift_plan_hydrate_tails(rel, plan_p, mcxt) : plan_tails(rel, plan_p, mcxt, TAIL_INPUTS, NULL, &inputs);
 	copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
 	*copy = **plan_p;
 	copy->tails = tails;

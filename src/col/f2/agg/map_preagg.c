@@ -581,13 +581,13 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
 	}
-	if (o->patch != NULL)
+	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored_granules)
+		sift_agg_map_bind_granule(m, o);
+	if (o->patch != NULL && pb->stored == NULL)
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, "col_delta_patch", false);
 		return false;
 	}
-	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored_granules)
-		sift_agg_map_bind_granule(m, o);
 	if (!pb->usable)
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, "no_matching_cube", true);

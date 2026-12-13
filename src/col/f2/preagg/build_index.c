@@ -499,14 +499,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			dicts[leaf] = sift_preagg_index_dictionary(base->rel, part, phys);
 	}
 	for (int leaf = -1; (leaf = bms_next_member(spec->input_leaves, leaf)) >= 0;)
-	{
-		const int parent = base->store->schema->cols[leaf].parent;
-
 		want[leaf] = true;
-		if (parent >= 0)
-			want[parent] = true;
-	}
-	want_predicate(&input, want);
 	phys_want = physical_columns(&input, want);
 	for (uint32 g = first; g < end;)
 	{
@@ -919,7 +912,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	if (unsettled && old != NULL && !(old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD)) &&
 		(!by_granule || old->part.ngranules > 0) &&
 		(old->link.src_dv_gen == 0 || (old->link.flags & SIFT_DERIVED_UNSETTLED_DV)) &&
-		sift_preagg_index_source_current(index, old))
+		sift_preagg_index_source_current(index, NULL, old))
 	{
 		for (int i = sift_derived_lower(build->previous, part->part_gen); i < build->previous->n; i++)
 		{

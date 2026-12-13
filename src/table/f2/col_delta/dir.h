@@ -14,8 +14,10 @@
 #define SIFT_TBL_F2_COL_DELTA_DIR_H
 
 #include "table/f2/col_delta/col_delta.h"
+#include "core/bounds.h"
 
 #define SIFT_CDDIR_MAGIC				0x43444452U		/* "CDDR" */
+#define SIFT_CDDIR_CHAIN_MASK           UINT16_C(1)
 #define SIFT_CDDIR_VER					1
 #define SIFT_CDDIR_MAX_ENTRIES			250
 #define SIFT_CDDIR_FLAT_PAGES			4		/* a chain of this many pages or fewer has no directory */
@@ -30,13 +32,13 @@ typedef struct SiftColDeltaDirHdr
 {
 	uint32		magic;
 	uint16		version;
-	uint16		flags;			/* 0 */
+	uint16		flags;			/* SIFT_CDDIR_CHAIN_MASK */
 	uint32		crc32c;			/* at SIFT_PAGE_CRC_OFF */
 	uint32		part_id;
 	uint32		nentries;		/* 1..SIFT_CDDIR_MAX_ENTRIES */
 	uint32		total_delta_pages;	/* the data pages of the chain up to and with this directory page's entries */
 	BlockNumber next_dir_blk;	/* the next older directory page, or InvalidBlockNumber */
-	BlockNumber prev_dir_blk;	/* reserved: InvalidBlockNumber (a directory page is never changed once a newer one exists) */
+	uint32		chain_mask;		/* InvalidBlockNumber in legacy headers */
 	FullTransactionId min_xid;	/* the writers of the entries' pages */
 	FullTransactionId max_xid;
 } SiftColDeltaDirHdr;
@@ -71,6 +73,40 @@ static inline const SiftColDeltaDirHdr *
 sift_cddir_page_hdr(const char *page)
 {
 	return (const SiftColDeltaDirHdr *) SiftPageGetData(page);
+}
+
+static inline uint32
+sift_cddir_prefix(const SiftColDeltaDirHdr *h)
+{
+	return (h->flags & SIFT_CDDIR_CHAIN_MASK) != 0 ? h->chain_mask : PG_UINT32_MAX;
+}
+
+static inline void
+sift_cddir_set_prefix(Page page, uint32 prefix)
+{
+	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
+
+	h->flags |= SIFT_CDDIR_CHAIN_MASK;
+	h->chain_mask = prefix;
+}
+
+static inline uint32
+sift_cddir_widen(uint32 mask, const SiftColDeltaDirEntry *entries, int n)
+{
+	sift_phase_visit(sift_resource_id(col_derived_inputs, directory_widen_visits, count));
+	for (int i = 0; i < n; i++)
+		mask |= sift_cd_chain_mask(entries[i].attnum_bloom);
+	return mask;
+}
+
+static inline void
+sift_cddir_upgrade(Page page)
+{
+	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
+
+	if ((h->flags & SIFT_CDDIR_CHAIN_MASK) == 0)
+		sift_cddir_set_prefix(page, h->next_dir_blk == InvalidBlockNumber ?
+							  sift_cddir_widen(0, sift_cddir_page_entries(page), h->nentries) : PG_UINT32_MAX);
 }
 
 extern bool sift_cddir_entry_wanted(const SiftColDeltaDirEntry *e, const SiftColDeltaPrune *prune);
@@ -113,8 +149,10 @@ typedef struct SiftColDeltaDiskReader
 	Relation	rel;
 	uint32		part_id;
 	uint64		snap_manifest_ver;
+	uint32	   *head_mask;
 } SiftColDeltaDiskReader;
 
+extern uint32 sift_col_delta_head_mask(SiftColDeltaDiskReader *d, const SiftPartTailView *tv);
 extern SiftColDeltaPageReader sift_col_delta_disk_reader(SiftColDeltaDiskReader *d);
 
 typedef struct SiftColDeltaDiskChain
@@ -124,6 +162,7 @@ typedef struct SiftColDeltaDiskChain
 	SiftColDeltaAnchor *capture;	/* the anchor is the caller's to publish */
 	BlockNumber tail_blk;		/* PartTail block if tail-backed and already initialized */
 	bool		tail_committed;	/* true when dir_add atomically updated PartTail via CDDIR_APPEND */
+	uint32		chain_mask;
 	uint64		gen_next;		/* generations reserved ahead for the pages of all the batches of a chain */
 	uint32		gen_left;
 	SiftNewPageLog new_pages;

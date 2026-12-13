@@ -123,7 +123,7 @@ typedef struct SiftDerivedOps
 	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 							  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 	bool		(*reuse_part)(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
-	bool		(*check_source)(Relation index, const SiftDerivedRecord *old);
+	bool		(*check_source)(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old);
 	bool		(*merge_part)(Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
@@ -145,6 +145,7 @@ typedef struct SiftDerivedOps
 
 extern const SiftDerivedOps sift_proj_derived_ops;
 extern const SiftDerivedOps sift_scope_derived_ops;
+extern bool sift_scope_am_delta_only(Relation base, Relation index, const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan);
 extern bool sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger);
 extern const SiftDerivedOps *sift_derived_ops(Relation index);
 extern bytea *sift_derived_parse_options(Datum opts, bool validate, relopt_kind kind, int size, const relopt_parse_elt *tab, int n);
@@ -204,11 +205,11 @@ struct SiftTblVis;
 extern bool sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b);
 extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget);
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
-extern bool sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
+extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
 extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,
 													  const SiftPartDesc *part, uint64 att_bloom, struct SiftTblVis *vis);
-extern bool sift_derived_track_col_delta(Relation heap, Relation base, Relation index, const SiftDerivedOps *ops,
+extern bool sift_derived_track_col_delta(Relation index, const SiftDerivedOps *ops,
 										 const SiftDerivedLinkHeader *header);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step);
 

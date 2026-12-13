@@ -92,15 +92,15 @@ sift_derived_source_part(Relation base, const SiftPlanSnapshot *plan, int i, con
 	const SiftPartitionEntry *entry = &plan->partitions[i];
 	const SiftPartTailView *tv = &plan->tails[i];
 	const bool  patched = att_bloom != 0 && tv->has_col_delta &&
-		(sift_col_delta_part_att_bloom(base, entry, tv, part, vis, plan->manifest_version) & att_bloom) != 0;
+		(sift_col_delta_part_att_bloom(base, entry, tv, part, vis, plan->manifest_version, att_bloom) & att_bloom) != 0;
 
 	return (SiftDerivedSourcePart) {*part, (uint32) entry->part_id, patched, false};
 }
 
 bool
-sift_derived_track_col_delta(Relation heap, Relation base, Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header)
+sift_derived_track_col_delta(Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header)
 {
-	return ops->kind == SIFT_AM_PREAGG && heap == base && header->link_mode != SIFT_DERIVED_GRANULE_LINKS &&
+	return ops->kind == SIFT_AM_PREAGG && header->link_mode != SIFT_DERIVED_GRANULE_LINKS &&
 		sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE;
 }
 
@@ -151,7 +151,12 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 		if (state != SIFT_DERIVED_READY || bver > ledger->header.synced_base_manifest_version)
 		{
 			plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
-			sift_plan_ensure_hydrated(binding->rel, &plan, CurrentMemoryContext);
+			if (state == SIFT_DERIVED_READY && sift_scope_am_delta_only(binding->rel, index, ledger, plan))
+			{
+				sift_horizon_read_unguard(binding->rel, base_guarded);
+				return dirty;
+			}
+			sift_plan_ensure_inputs(binding->rel, &plan, CurrentMemoryContext, 0);
 			for (int i = 0; i < plan->npartitions; i++)
 				for (int j = 0; j < plan->partlists[i].nparts; j++)
 				{
@@ -171,7 +176,6 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 		return dirty;
 	}
 	plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
-	sift_plan_ensure_hydrated(binding->rel, &plan, CurrentMemoryContext);
 	{
 		uint64		att_bloom = 0;
 		SiftTblVis	vis;
@@ -180,7 +184,7 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 		const bool	granule_preagg = ops->kind == SIFT_AM_PREAGG &&
 			sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
 
-		if (sift_derived_track_col_delta(heap, binding->rel, index, ops, &ledger->header))
+		if (sift_derived_track_col_delta(index, ops, &ledger->header))
 		{
 			const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, binding, false);
 			Snapshot	snap = spec != NULL ? sift_vacuum_maint_snap(true) : NULL;
@@ -191,6 +195,7 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 				sift_tbl_f2_vis_begin(&vis, binding->rel, snap);
 			}
 		}
+		sift_plan_ensure_inputs(binding->rel, &plan, CurrentMemoryContext, att_bloom);
 		prev_gens = sift_derived_ledger_gens(ledger);
 		for (int i = 0; i < plan->npartitions; i++)
 			for (int j = 0; j < plan->partlists[i].nparts; j++)
@@ -209,7 +214,7 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 				if (old != NULL)
 					matched_gens++;
 				current = state == SIFT_DERIVED_READY && old != NULL &&
-					sift_derived_source_current(index, ops, ledger, &source, old);
+					sift_derived_source_current(index, binding, ops, ledger, &source, old);
 				if (!current)
 				{
 					uint32		ng = Max(source.part.ngranules, 1);
@@ -248,7 +253,7 @@ derived_lag(Relation index, Relation heap, Relation base, const SiftDerivedLedge
 	uint64		version = sift_col_meta_read(base).manifest_version;
 	uint64		synced = ledger->header.synced_base_manifest_version;
 
-	if (version > synced && (scope || dirty->dirty_parts > 0 || sift_derived_needs_refresh(heap, index)))
+	if (version > synced && (dirty->dirty_parts > 0 || (!scope && sift_derived_needs_refresh(heap, index))))
 	{
 		if (dirty->dirty_parts > 0 || dirty->dirty_granules > 0)
 			return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base ("
@@ -627,13 +632,13 @@ sift_derived_check(SiftCheck *ck, Oid indexoid)
 }
 
 bool
-sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
+sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_source_current_visits, count));
 	uint32 covered;
 
-	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, old)))
+	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, base, old)))
 		return false;
 	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
 		return true;
@@ -645,7 +650,7 @@ sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const Sif
 
 		if (r->link.src_gen != old->link.src_gen)
 			break;
-		if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, r)))
+		if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, base, r)))
 			return false;
 		covered += sift_derived_granule_span(r);
 	}

@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "fmgr.h"
 #include "miscadmin.h"
@@ -176,8 +177,9 @@ sift_preagg_dv_slice(const SiftDv *dv, uint32 start, uint32 ng, SiftDv *out, Sif
 }
 
 bool
-sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
+sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old)
 {
+	sift_phase_visit(sift_resource_id(col_derived_inputs, source_current_visits, count));
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
 	SiftDerivedListPart lookup;
 	MemoryContext cx, saved;
@@ -215,9 +217,20 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old)
 			return false;
 		}
 		current = sift_derived_list_mvcc_ok(&lookup, snap);
+		if (current)
+			sift_derived_list_unlock(&lookup);
+		else if (base != NULL && (lookup.hdr.flags & SIFT_DERIVED_LIST_REFS))
+		{
+			SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
+
+			if (sift_derived_list_mvcc_bypass(dlp, snap))
+			{
+				current = sift_derived_list_slots_current(dlp, part->hdr.ngranules, base->rel, base->store->schema, snap);
+				sift_derived_list_unlock(dlp);
+			}
+			sift_derived_list_close(dlp);
+		}
 	}
-	if (current)
-		sift_derived_list_unlock(&lookup);
 	MemoryContextSwitchTo(saved);
 	MemoryContextDelete(cx);
 	return current;

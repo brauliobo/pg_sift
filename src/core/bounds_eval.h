@@ -222,6 +222,14 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_stage_delete_index_deletes_visits:
 		case SIFT_RESOURCE_col_stage_delete_stage_del_index_reset_visits:
 		case SIFT_RESOURCE_col_stage_delete_stage_del_stream_visits:
+		case SIFT_RESOURCE_col_derived_inputs_directory_add_visits:
+		case SIFT_RESOURCE_col_derived_inputs_directory_format_visits:
+		case SIFT_RESOURCE_col_derived_inputs_directory_widen_visits:
+		case SIFT_RESOURCE_col_derived_inputs_ensure_inputs_visits:
+		case SIFT_RESOURCE_col_derived_inputs_mark_inputs_visits:
+		case SIFT_RESOURCE_col_derived_inputs_scope_attrs_visits:
+		case SIFT_RESOURCE_col_derived_inputs_scope_delta_only_visits:
+		case SIFT_RESOURCE_col_derived_inputs_source_current_visits:
 		case SIFT_RESOURCE_col_derived_inspect_derived_dirty_summary_visits:
 		case SIFT_RESOURCE_col_derived_inspect_ledger_gens_visits:
 		case SIFT_RESOURCE_col_derived_inspect_derived_status_visits:

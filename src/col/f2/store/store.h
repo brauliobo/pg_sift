@@ -207,6 +207,12 @@ sift_f2_attr_is_virtual(Form_pg_attribute att)
 #endif
 }
 
+static inline int16
+sift_f2_delta_attnum(const SiftF2Store *store, int leaf)
+{
+	return store->host->host_kind == SIFT_F2_HOST_TABLE ? store->leaf_attno[leaf] : (int16) (leaf + 1);
+}
+
 /* The attributes of a table that have a leaf: not a dropped column, not a virtual one. att_first[a] of the others is -1 and no cell, chunk or key is made for them */
 static inline bool
 sift_f2_attr_has_leaf(Form_pg_attribute att)

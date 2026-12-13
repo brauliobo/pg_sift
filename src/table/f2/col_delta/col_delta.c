@@ -390,7 +390,8 @@ sift_col_delta_page_append(Page page, const SiftColDeltaBatch *b)
 		return false;
 	memcpy(SiftPageGetData(page) + used, b->bytes, b->nbytes);
 	h->nentries += b->nentries;
-	h->flags |= b->page_flags;
+	h->chain_mask = sift_cd_prefix(h) | sift_cd_chain_mask(b->attnum_bloom);
+	h->flags |= b->page_flags | SIFT_CDPG_CHAIN_MASK;
 	h->part_gen_bloom |= b->part_gen_bloom;
 	h->attnum_bloom |= b->attnum_bloom;
 	h->tid_bloom |= b->tid_bloom;
@@ -427,6 +428,8 @@ check_records(const char *page, const SiftColDeltaPageData *h)
 		return "the records of a page are not as many as its header says";
 	if ((seen.part_gen_bloom & ~h->part_gen_bloom) != 0 || (seen.attnum_bloom & ~h->attnum_bloom) != 0 || (seen.tid_bloom & ~h->tid_bloom) != 0)
 		return "a bloom filter of a page misses a record it holds";
+	if ((sift_cd_chain_mask(seen.attnum_bloom) & ~sift_cd_prefix(h)) != 0)
+		return "the column delta chain mask misses a record";
 	if ((seen.page_flags & ~h->flags) != 0)
 		return "a record patches a time column that its page does not say";
 	if (n > 0 && (!FullTransactionIdIsValid(h->min_xid) || !FullTransactionIdIsValid(h->max_xid) || FullTransactionIdFollows(h->min_xid, h->max_xid)))
@@ -461,7 +464,7 @@ sift_col_delta_page_check(const char *page)
 	if (SiftPageGetUsed(page) < sizeof(*h) || !sift_page_sum_ok((Page) page))
 		return "a page of the chain does not match its checksum";
 	h = sift_col_delta_page_hdr(page);
-	if (h->magic != SIFT_COL_DELTA_MAGIC || h->version != SIFT_COL_DELTA_VERSION || h->pad != 0 || (h->flags & ~SIFT_CDPG_KNOWN) != 0 || h->chain_pages < 1)
+	if (h->magic != SIFT_COL_DELTA_MAGIC || h->version != SIFT_COL_DELTA_VERSION || ((h->flags & SIFT_CDPG_CHAIN_MASK) == 0 && h->chain_mask != 0) || (h->flags & ~SIFT_CDPG_KNOWN) != 0 || h->chain_pages < 1)
 		return "a page of the chain has a header this format does not have";
 	return check_records(page, h);
 }

@@ -296,20 +296,13 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 		{
 			SiftPreaggStored *stored = palloc0(sizeof(*stored));
 
-			if (sift_preagg_stored_open(stored, heap, ctx->u->host, oid, ctx->inner_spec->fact_quals))
+			if (sift_preagg_stored_open(stored, heap, ctx->u->host, oid, ctx->inner_spec->fact_quals, ctx->u->x->elem.group_leaf))
 			{
-				const SiftDerivedBase binding = sift_derived_bound(heap, stored->index, ctx->u->host);
-				const SiftPreaggIndexSpec *spec = sift_preagg_index_prepare(heap, stored->index, &binding, false);
-
-				if (spec != NULL && spec->group_leaf == ctx->u->x->elem.group_leaf)
-				{
-					ctx->stored = lappend(ctx->stored, stored);
-					ctx->stored_granules |= stored->granularity == SIFT_PREAGG_GRANULE;
-					continue;
-				}
-				sift_preagg_stored_close(stored);
+				ctx->stored = lappend(ctx->stored, stored);
+				ctx->stored_granules |= stored->granularity == SIFT_PREAGG_GRANULE;
 			}
-			pfree(stored);
+			else
+				pfree(stored);
 		}
 }
 

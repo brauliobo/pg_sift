@@ -57,11 +57,13 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, bool h
 
 /* The attributes the column patches of a part touch that the snapshot sees; a sift_col's chain moves the heap addresses a projection holds and patches its leaves: every attribute */
 static uint64
-part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d)
+part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d, bool pending)
 {
 	if (!tv->has_col_delta || sift_f2_slab_desc(d))
 		return 0;
-	return h->heap != NULL ? UINT64_MAX : sift_col_delta_part_att_bloom(h->rel, e, tv, d, vis, snap_manifest_ver);
+	if (h->heap != NULL && (h->preagg_inputs == 0 || pending))
+		return UINT64_MAX;
+	return sift_col_delta_part_att_bloom(h->rel, e, tv, d, vis, snap_manifest_ver, h->preagg_inputs);
 }
 
 /* The addresses of the partition the snapshot sees deleted by a pending delete or by this transaction's own deletes (staged_px, built once for the scan); NULL when there are none */
@@ -99,9 +101,9 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bo
 	b.seg_start = palloc((plan->npartitions + 1) * sizeof(int));
 	b.seg_pdel = palloc(Max(plan->npartitions, 1) * sizeof(SiftPendDelIndex *));
 	sift_agg_vis_init(&vm, CurrentMemoryContext);
-	if (h->heap == NULL)
+	if (h->heap == NULL || h->preagg_inputs != 0)
 		sift_tbl_f2_vis_begin(&vis, h->rel, h->snap);
-	else
+	if (h->heap != NULL)
 		sift_agg_vis_fence(&vm, h->rel, h->snap, plan->manifest_version);
 	for (int i = 0; i < plan->npartitions; i++)
 	{
@@ -118,7 +120,7 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bo
 			b.part_id[b.n] = (uint32) e->part_id;
 			b.part_seg[b.n] = i;
 			b.vis[b.n] = part_vis(h, &b.part[b.n], sort_kind, heard, xmin, &vm);
-			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, tv, plan->manifest_version, &list->parts[k]);
+			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, tv, plan->manifest_version, &list->parts[k], b.seg_pdel[i] != NULL);
 			b.n++;
 		}
 	}

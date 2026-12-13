@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `6f8bd8f5e6ecfd8925c13c450ec5ccc2e785d5aa16f3dc8ef6db77f4068ef094`.
+Schema 1, `b338fc20ae86acb41f5bd8c43238210a223044013d50ffed3c4925499c0e150b`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -451,6 +451,14 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.stage.delete` | `index_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@index_deletes` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_index_reset.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_index_reset` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_stream` | `col_stage/delete` |
+| `col.derived.inputs` | `directory_add.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.c@sift_cddir_io_add` | `col_derived/inputs` |
+| `col.derived.inputs` | `directory_format.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.c@format_dir_page_gen` | `col_derived/inputs` |
+| `col.derived.inputs` | `directory_widen.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.h@sift_cddir_widen` | `col_derived/inputs` |
+| `col.derived.inputs` | `ensure_inputs.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/tail.c@sift_plan_ensure_inputs` | `col_derived/inputs` |
+| `col.derived.inputs` | `mark_inputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/spec.c@mark_inputs` | `col_derived/inputs` |
+| `col.derived.inputs` | `scope_attrs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/cfg.c@sift_f2s_index_attrs` | `col_derived/inputs` |
+| `col.derived.inputs` | `scope_delta_only.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/cur.c@sift_f2s_delta_only` | `col_derived/inputs` |
+| `col.derived.inputs` | `source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_index_source_current` | `col_derived/inputs` |
 | `col.derived.inspect` | `derived_dirty_summary.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@derived_dirty_summary` | `col_derived/inspect` |
 | `col.derived.inspect` | `ledger_gens.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_ledger_gens` | `col_derived/inspect` |
 | `col.derived.inspect` | `derived_status.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_status` | `col_derived/inspect` |

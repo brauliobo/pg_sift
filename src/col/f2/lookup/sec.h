@@ -91,6 +91,8 @@ struct SiftDerivedListCache;
 extern bool sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, struct SiftDerivedListCache *cache);
 extern bool sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g);
 extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap);
+struct SiftColSchema;
+extern bool sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relation base, const struct SiftColSchema *schema, Snapshot snap);
 extern bool sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap);
 extern void sift_derived_list_unlock(const SiftDerivedListPart *dlp);
 extern const SiftPartDict *sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx);

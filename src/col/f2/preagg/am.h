@@ -82,7 +82,7 @@ extern struct SiftDv *sift_preagg_packed_dv(Relation index, const SiftDerivedRec
 											uint32 ng, uint64 rows, const SiftGranuleDesc *dir);
 extern bool sift_preagg_dv_slice(const struct SiftDv *dv, uint32 start, uint32 ng,
 								 struct SiftDv *out, struct SiftDvGran **grans_out);
-extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedRecord *old);
+extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 
 #endif

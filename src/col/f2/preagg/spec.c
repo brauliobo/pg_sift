@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "table/f2/col_delta/col_delta.h"
 
@@ -16,6 +17,7 @@
 #include "agg/plan/rewrite.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/path.h"
+#include "col/f2/store/schema.h"
 #include "col/kll.h"
 
 typedef struct PreaggDeclaration
@@ -567,6 +569,7 @@ sift_preagg_index_base_error(Relation heap, Relation index, const SiftDerivedBas
 static void
 mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base)
 {
+	sift_phase_visit(sift_resource_id(col_derived_inputs, mark_inputs_visits, count));
 	const SiftPreaggCubeDesc *c = &s->plan.cube[0];
 
 	for (int i = 0; i < c->ndims; i++)
@@ -579,7 +582,19 @@ mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base)
 	for (int i = 0; i < c->nsketches; i++)
 		s->input_leaves = bms_add_member(s->input_leaves, s->plan.sketches[0][i].leaf);
 	for (int bit = -1; (bit = bms_next_member(base->required, bit)) >= 0;)
-		s->input_leaves = bms_add_member(s->input_leaves, base->leaf[bit + FirstLowInvalidHeapAttributeNumber]);
+	{
+		const int first = base->leaf[bit + FirstLowInvalidHeapAttributeNumber];
+		const int n = sift_f2_store_attr_leaves(base->store, base->store->leaf_attno[first]);
+
+		s->input_leaves = bms_add_range(s->input_leaves, first, first + n - 1);
+	}
+	for (int leaf = -1; (leaf = bms_next_member(s->input_leaves, leaf)) >= 0;)
+	{
+		const int parent = base->store->schema->cols[leaf].parent;
+
+		if (parent >= 0)
+			s->input_leaves = bms_add_member(s->input_leaves, parent);
+	}
 }
 
 void *
@@ -606,11 +621,7 @@ sift_preagg_index_prepare(Relation heap, Relation index, const SiftDerivedBase *
 	for (int k = 0; k < s->plan.ncubes; k++)
 		s->plan.cube[k].max_groups_per_gran = UINT32_MAX;
 	mark_inputs(s, base);
-	if (heap == base->rel)
-	{
-		s->att_bloom = sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP);
-		for (int leaf = -1; (leaf = bms_next_member(s->input_leaves, leaf)) >= 0;)
-			s->att_bloom |= sift_cd_att_bit(base->store->leaf_attno[leaf]);
-	}
+	for (int leaf = -1; (leaf = bms_next_member(s->input_leaves, leaf)) >= 0;)
+		s->att_bloom |= sift_cd_att_bit(sift_f2_delta_attnum(base->store, leaf));
 	return s;
 }

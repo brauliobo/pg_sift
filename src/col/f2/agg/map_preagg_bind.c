@@ -287,20 +287,13 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		if (sift_relid_relam(oid) != am)
 			continue;
 		stored = palloc0(sizeof(*stored));
-		if (sift_preagg_stored_open(stored, heap, base, oid, m->spec->fact_quals))
+		if (sift_preagg_stored_open(stored, heap, base, oid, m->spec->fact_quals, m->u->x->elem.group_leaf))
 		{
-			const SiftDerivedBase binding = sift_derived_bound(heap, stored->index, base);
-			const SiftPreaggIndexSpec *definition = sift_preagg_index_prepare(heap, stored->index, &binding, false);
-
-			if (definition != NULL && definition->group_leaf == m->u->x->elem.group_leaf)
-			{
-				m->stored = lappend(m->stored, stored);
-				m->stored_granules |= stored->granularity == SIFT_PREAGG_GRANULE;
-				continue;
-			}
-			sift_preagg_stored_close(stored);
+			m->stored = lappend(m->stored, stored);
+			m->stored_granules |= stored->granularity == SIFT_PREAGG_GRANULE;
 		}
-		pfree(stored);
+		else
+			pfree(stored);
 	}
 }
 

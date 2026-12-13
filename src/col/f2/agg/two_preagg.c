@@ -601,12 +601,14 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	TwoPreaggCtx *ctx = arg;
 	TwoPartBind *pb = &ctx->pb;
 
-	if (!sift_agg_group_takes_cells(ctx->outer_group) || !two_preagg_pair_gran_ok(ctx, o) || o->patch != NULL)
+	if (!sift_agg_group_takes_cells(ctx->outer_group) || !two_preagg_pair_gran_ok(ctx, o))
 		return false;
 	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) && sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
 		return false;
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored_granules)
 		two_preagg_bind_granule(ctx, o);
+	if (o->patch != NULL && pb->stored == NULL)
+		return false;
 	if (!ctx->derived_cubes)
 		return pb->usable && (pb->stored != NULL || (o->gd->flags & SIFT_GDESC_HAS_PREAGG)) && two_preagg_try_cube(ctx, o);
 	if (ctx->derived_cubes->derived != NULL && !two_preagg_derived_gran_ok(ctx->derived_cubes, o))

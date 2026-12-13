@@ -6,6 +6,7 @@
 #include "optimizer/optimizer.h"
 #include "utils/lsyscache.h"
 #include "core/horizon.h"
+#include "table/f2/col_delta/col_delta.h"
 #include "core/maint/sched.h"
 
 #include "col/f2/agg/preagg_source.h"
@@ -46,7 +47,7 @@ by_gen(const void *a, const void *b)
 SiftPreaggVisibleParts
 sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const SiftPlanSnapshot **plan_p, uint64 att_bloom)
 {
-	const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap};
+	const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap,.preagg_inputs = att_bloom};
 	const SiftAggBaseParts parts = sift_agg_host_base(&host, plan_p, false);
 	SiftPreaggVisibleParts result = {.nparts = parts.n,.clean = palloc_array(const SiftPartDesc *, Max(parts.n, 1))};
 
@@ -71,7 +72,7 @@ sift_preagg_stored_indexes(Relation heap, Oid preferred)
 }
 
 bool
-sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals)
+sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf)
 {
 	Relation    derived;
 	SiftDerivedBase binding;
@@ -91,14 +92,14 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 		return false;
 	}
 	binding = sift_derived_bound(heap, derived, base);
-	if (binding.rel != NULL && heap == base)
+	if (binding.rel != NULL)
 		spec = sift_preagg_index_prepare(heap, derived, &binding, false);
-	if (binding.rel == NULL || (heap == base && spec == NULL))
+	if (spec == NULL || (group_leaf >= 0 && spec->group_leaf != group_leaf))
 	{
 		index_close(derived, AccessShareLock);
 		return false;
 	}
-	stored->att_bloom = spec != NULL ? spec->att_bloom : UINT64_MAX;
+	stored->att_bloom = spec->att_bloom;
 	identity = sift_derived_identity(&binding, derived);
 	guarded = sift_horizon_read_guard(derived);
 	meta = sift_col_meta_read(derived);
@@ -252,7 +253,7 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 	uint64 mask[SIFT_DV_MASK_WORDS];
 	const uint32 dead = o->dead != NULL ? sift_dv_mask64(o->dead, o->snap, mask) : 0;
 
-	if (o->pend_hit || o->patch != NULL)
+	if (o->pend_hit || (o->patch != NULL && (o->px != NULL || (o->patch->attnum_bloom & stored->att_bloom) != 0)))
 		return NULL;
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
 		return sift_preagg_stored_part(stored, o->desc);
