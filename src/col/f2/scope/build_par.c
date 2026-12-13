@@ -115,7 +115,8 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 	const Size held = MemoryContextMemAllocated(CurrentMemoryContext, true) + manifest;
 	const Size shared_cap = budget / 12;
 	const Size fold = budget - budget / 8;
-	const Size minimum = Max((uint64) sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN),
+	const Size slice_min = sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN);
+	const Size key_min = Max((uint64) 2 * SIFT_SCOPE_SPILL_BLK,
 		(uint64) BUILDER_PART * pm->nkeys * sift_scope_build_key_bytes(cfg->shape, cfg->time_leaf >= 0));
 	SiftF2ScopePar par = {.heap = heap,.storage = *storage,.snap = snap,.pm = pm,.input = input};
 
@@ -129,15 +130,17 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 		SiftF2ScopePar *result;
 		Size		shared;
 
+		if (budget / np < slice_min)
+			continue;
 		par.nworkers = np - 1;
 		par.handoff_bytes = 0;
 		shared = layout(&par, &header) + MAXALIGN(np * sizeof(SiftHandoffLen));
-		if (shared > shared_cap || held + Max(minimum, sort_bytes) > budget / np)
+		if (shared > shared_cap || held + Max(key_min, sort_bytes) > budget / np)
 			continue;
 		par.handoff_bytes = Min(sift_f2s_obj_limit(), shared_cap - shared);
 		shared += par.handoff_bytes;
 		par.share = Min(fold / np, Min((budget - shared - held) / np, budget / np - held));
-		if (par.share < minimum)
+		if (par.share < key_min)
 			continue;
 		result = palloc_object(SiftF2ScopePar);
 		*result = par;
