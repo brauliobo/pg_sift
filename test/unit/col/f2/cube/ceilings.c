@@ -237,7 +237,7 @@ test_dict_and_route_streaming(void)
 {
 	/* Streamed 32-bit dict and 64-bit dict past UINT32_MAX. */
 	SiftScopeDict d;
-	SiftEntHome homes[4] = {{10, 1}, {10, 2}, {20, 1}, {30, 3}};
+	SiftEntRoutePartRec homes[4] = {{10, 1, 1}, {10, 2, 1}, {20, 1, 1}, {30, 3, 1}};
 	SiftKeyRec	rec = {0};
 	SiftEmit	em = {0};
 	StreamCapture cap = {0};
@@ -252,8 +252,7 @@ test_dict_and_route_streaming(void)
 	sift_sdict_intern(&d, "first", 5);
 	sift_sdict_intern(&d, "second", 6);
 	em.dict_src = &d;
-	em.route_homes = homes;
-	em.route_nhomes = 4;
+	em.route_parts = (SiftScopeSection) {.p = (const char *) homes, .len = sizeof(homes)};
 	em.hdr.nkeys = 1;
 	em.hdr.total_granules = 4;
 	em.hdr.flags = SIFT_SMETA_CLUSTERED_PP;

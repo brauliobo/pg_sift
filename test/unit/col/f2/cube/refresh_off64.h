@@ -467,13 +467,14 @@ try_route_overflow(void *arg)
 	SiftScopeWrite w = {.append = rawbuf_append, .arg = arg};
 
 	(void) out;
-	sift_ent_route_write_parts(&w, NULL, (uint64) UINT32_MAX + 1, 1);
+	sift_ent_route_write_parts(&w, &(SiftScopeSection) {.len = ((uint64) UINT32_MAX + 1) * sizeof(SiftEntRoutePartRec)}, 1);
 }
 
 static void
 test_route_dedup_and_guard(void)
 {
-	SiftHomeSet hs;
+	SiftHomeSet hs = {0};
+	SiftScopePoolBudget budget = {.limit = 1024 * 1024};
 	RawBuf		dummy = {0};
 	bool		ok;
 
@@ -484,7 +485,7 @@ test_route_dedup_and_guard(void)
 	rawbuf_free(&dummy);
 
 	/* 5b. Periodic dedup in sift_homes_keep_part + delta_merge/union roundtrip */
-	sift_homes_init(&hs, CurrentMemoryContext);
+	sift_homes_init(&hs, CurrentMemoryContext, &budget);
 	for (uint32 rep = 0; rep < 4000; rep++)
 	{
 		hs.nruns = 3;
@@ -493,11 +494,7 @@ test_route_dedup_and_guard(void)
 		hs.runs[2] = (SiftEntHome) {30, 100};
 		sift_homes_keep_part(&hs, 1 + (rep % 2));
 	}
-	/* 3 entities x 2 part_gens = 6 unique triples; periodic dedup must keep array bounded << 12000 */
-	SIFT_CHECKF(hs.npart_recs <= 4096,
-				"sift_homes_keep_part did not periodically dedup (npart_recs=%llu for 6 unique triples)",
-				(unsigned long long) hs.npart_recs);
-
+	SIFT_CHECK(hs.parts.runs == 0);
 	{
 		RawBuf		rb1 = {0},
 					rb2 = {0},
@@ -517,8 +514,11 @@ test_route_dedup_and_guard(void)
 		uint32		nh = 0;
 		uint64		retire = 1;
 
-		sift_ent_route_write_parts(&w1, hs.part_recs, hs.npart_recs, 2);
-		sift_ent_route_write_parts(&w2, extra, 2, 3);
+		SiftScopeSection parts = sift_scsort_finish(&hs.parts);
+
+		SIFT_CHECK(parts.len == 6 * sizeof(SiftEntRoutePartRec));
+		sift_ent_route_write_parts(&w1, &parts, 2);
+		sift_ent_route_write_parts(&w2, &(SiftScopeSection) {.p = (const char *) extra, .len = sizeof(extra)}, 3);
 		s1 = (SiftScopeSection) {.p = rb1.data, .len = rb1.len};
 		s2 = (SiftScopeSection) {.p = rb2.data, .len = rb2.len};
 		sift_ent_route_delta_merge(&wm, &s1, &s2, &retire, 1, 3);
@@ -543,12 +543,8 @@ test_route_dedup_and_guard(void)
 		rawbuf_free(&rbm);
 		rawbuf_free(&rbu);
 	}
-	if (hs.runs)
-		pfree(hs.runs);
-	if (hs.homes)
-		pfree(hs.homes);
-	if (hs.part_recs)
-		pfree(hs.part_recs);
+	pfree(hs.runs);
+	sift_scsort_close(&hs.parts);
 }
 
 /* ---------------------------------------------------------------------------

@@ -120,8 +120,34 @@ typedef struct NodeRec
 	uint32		first_arrival;
 } NodeRec;
 
+static inline NodeRec
+sift_sbld_node_at(const SiftScopeSection *nodes, uint32 idx)
+{
+	NodeRec		node;
+
+	sift_scope_bytes_read(nodes, (uint64) idx * sizeof(node), sizeof(node), &node);
+	return node;
+}
+
+typedef struct TimeRuns
+{
+	SiftScopeSort order;
+	SiftScopePool cubes;
+	SiftScopePool directory;
+	SiftScopePool block;
+} TimeRuns;
+
+typedef struct EndWork
+{
+	SiftScopePool nodes;
+	SiftScopeSort ordered;
+	SiftScopeSort remap;
+	TimeRuns	time;
+} EndWork;
+
 struct SiftScopeBuild
 {
+	EndWork		end_work;
 	MemoryContext mcxt;
 	MemoryContext out_cx;		/* the context the build began in, which outlasts it: where the object is written, as a writer of the caller may allocate there */
 	MemoryContext run_cx;		/* what the build keeps across its runs (sift_sbld_state_begin): the pools, the slices, the homes, the entity months */
@@ -249,8 +275,12 @@ extern void sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScope
 extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the bytes the build counts for a key and the eviction heaps up to what the key holds now */
 extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
+extern void sift_sbld_end_close(EndWork *w, SiftScopeSort *parts, void (*close_file) (BufFile *volatile *));
+struct SiftEmitStream;
+extern void sift_sbld_time_cut(SiftScopeBuild *b, KeyAcc *k, bool finish);
+extern void sift_sbld_time_emit(SiftScopeBuild *b, struct SiftEmitStream *st, KeyAcc *k, SiftKeyRec *rec);
 extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *sec,
-							  const NodeRec *nodes, const uint32 *node_at_arrival);
+							  const SiftScopeSection *nodes, uint32 nnodes);
 /*
  * Measures what the build holds: acc_limit is the budget less the rest of the build (its pools, and the largest granule so far), and acc_room is that
  * in the bytes the accounting counts, scaled by what acc_cx has allocated: the room eviction works to until the next measure, at the end of a granule.
@@ -275,7 +305,7 @@ extern KeyAcc *sift_sbld_key_acc(SiftScopeBuild *b, uint32 ord);
 extern int	sift_sbld_key_ord_cmp(const void *a, const void *b);
 extern int	sift_sbld_node_arrival_cmp(const void *a, const void *b);
 /* Folds the level-2 months and days of a key that dropped them back from its nodes */
-extern void sift_sbld_l2_from_nodes(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const NodeRec *nodes, uint32 n);
+extern void sift_sbld_l2_from_nodes(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const SiftScopeSection *nodes, uint32 n);
 /* A run may be cut: the build writes a whole object (no mask of granules, no slices of an object it extends) and may write temporary files */
 extern bool sift_sbld_runs_allowed(const SiftScopeBuild *b);
 /* Writes the record of each key of the run to the run pool and starts the next run */
@@ -287,7 +317,7 @@ extern void sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out);
 /* The keys of the runs, in the order of the ordinals, each folded from its records in CurrentMemoryContext with its nodes in *nodes */
 typedef struct SiftSbldRawIter SiftSbldRawIter;
 extern SiftSbldRawIter *sift_sbld_raw_open(const SiftScopeBuild *b);
-extern KeyAcc *sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes);
+extern KeyAcc *sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSection *l1_sec, SiftScopeSection *nodes, uint32 *nnodes);
 extern void sift_sbld_raw_close(SiftSbldRawIter *it);
 /* The object of the build, from the keys of the run in hand or those of the runs, to out, or output when it is not NULL; on an error the files of the build close */
 extern void sift_sbld_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output);

@@ -320,7 +320,13 @@ extern uint32 sift_rings_bytes(const SiftScopeL2Root *r, uint32 nrings, bool wid
 extern void sift_mmap_add(SiftMonthMapAcc *a, int32 month_id, uint32 ordinal);
 extern void sift_mmap_free(SiftMonthMapAcc *a);
 /* remap: the final ordinal of each arrival ordinal (NULL: the same) */
-extern void sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, StringInfo out);
+typedef struct SiftArrivalRange
+{
+	uint32		first;
+	uint32		final;
+} SiftArrivalRange;
+
+extern void sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const SiftScopeSection *remap, StringInfo out);
 
 /* A key stores its month map for several granules, or for one whose months its level-2 cells miss (rows an excl leaf takes out) */
 static inline bool
@@ -373,6 +379,7 @@ typedef struct SiftKeyRec
 	const char *monthmap;
 	const SiftScopeMeta *from;
 	uint32		from_ord;
+	SiftScopeSection l2section;
 	const char *l2block;		/* the level-2 cubes of the key, one run of the source pool (SIFT_L2_SINGLE_L1: none) */
 	uint32		l2block_len;
 	uint32		l2block_off;
@@ -405,6 +412,27 @@ typedef struct SiftScopePool
 	uint32		cap_refs;
 	SiftScopeSpill spill;
 } SiftScopePool;
+
+typedef struct SiftScopeSort
+{
+	SiftScopePool pool[2];
+	MemoryContext cx;
+	SiftScopePoolBudget *budget;
+	int			(*cmp) (const void *, const void *);
+	char	   *items;
+	uint32		size;
+	uint32		cap;
+	uint32		n;
+	uint32		runs;
+	uint32		active;
+	bool		unique;
+} SiftScopeSort;
+
+extern void sift_scsort_init(SiftScopeSort *s, MemoryContext cx, SiftScopePoolBudget *budget, uint32 size,
+							 int (*cmp) (const void *, const void *), bool unique);
+extern void sift_scsort_put(SiftScopeSort *s, const void *record);
+extern SiftScopeSection sift_scsort_finish(SiftScopeSort *s);
+extern void sift_scsort_close(SiftScopeSort *s);
 
 /* A pool is read at random, a record at a time: each read decompresses a block */
 #define SIFT_SCOPE_POOL_BLK	(8 * 1024)
@@ -475,10 +503,7 @@ typedef struct SiftEmit
 	const SiftScopeDict *dict_src;
 	const char *route;			/* SEC_SCOPE_ENT_ROUTE body: none when route_len is 0 */
 	uint64		route_len;
-	SiftEntHome *route_homes;
-	uint32		route_nhomes;
-	SiftEntRoutePartRec *route_parts;
-	uint32		route_nparts;
+	SiftScopeSection route_parts;
 	bool		route_merge;
 	SiftScopeSection route_a;
 	SiftScopeSection route_b;
@@ -509,18 +534,12 @@ sift_scope_merge_granules(const SiftScopeMergeJob *job)
 /* What a build of a clustered scope keeps of the entity runs: those of the granule in hand, and (clustered by primary key) the homes of every entity so far */
 typedef struct SiftHomeSet
 {
-	MemoryContext mcxt;
 	SiftEntHome *runs;
 	uint32		nruns;
-	SiftEntHome *homes;			/* repeats of the last one left out */
-	uint32		nhomes;
-	uint32		caphomes;
-	SiftEntRoutePartRec *part_recs;
-	uint32		npart_recs;
-	uint32		cap_part_recs;
+	SiftScopeSort parts;
 } SiftHomeSet;
 
-extern void sift_homes_init(SiftHomeSet *s, MemoryContext mcxt);
+extern void sift_homes_init(SiftHomeSet *s, MemoryContext mcxt, SiftScopePoolBudget *budget);
 /* Reads the runs of granule gidx (a granule of one entity and one key is its own run, read from its zones; else the source is called in the context caller) */
 extern void sift_homes_runs(SiftHomeSet *s, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, MemoryContext caller);
 /* Notes the homes of the runs in hand for the route */
@@ -821,7 +840,7 @@ extern bool sift_ent_route_view_open(const SiftScopeSection *s, SiftRouteView *v
 extern uint32 sift_ent_route_view_homes(const SiftRouteView *v, uint32 at, int64 *homes, uint32 max);
 extern int	sift_ent_route_part_rec_cmp(const void *a, const void *b);
 extern void sift_homes_keep_part(SiftHomeSet *s, uint64 part_gen);
-extern void sift_ent_route_write_parts(SiftScopeWrite *out, SiftEntRoutePartRec *recs, uint64 n, uint64 max_part_gen);
+extern void sift_ent_route_write_parts(SiftScopeWrite *out, const SiftScopeSection *parts, uint64 max_part_gen);
 /* The routes of objects of disjoint granules as one: the homes and the parts of every entity in all of them */
 extern void sift_ent_route_union(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsecs, uint64 max_part_gen);
 extern void sift_ent_route_delta_merge(SiftScopeWrite *out, const SiftScopeSection *old_sec,

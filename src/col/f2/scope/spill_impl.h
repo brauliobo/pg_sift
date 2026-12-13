@@ -225,8 +225,10 @@ spill_encoded_size(SiftScopeSpill *s, uint32 i, uint32 blk, uint32 raw)
 	const uint64 span = s->blk_off[i + 1] - s->blk_off[i];
 	const bool lz4 = s->blk_lz4[i] != 0;
 
-	SIFT_INVARIANT(lz4 ? span > 0 && span < raw : span == raw,
-				   "%s: block %u spans %llu bytes for %u", s->name, blk, (unsigned long long) span, raw);
+	if (lz4 ? span == 0 || span >= raw : span != raw)
+		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+						errmsg("%s: block %u spans %llu bytes for %u", s->name, blk, (unsigned long long) span, raw),
+						errhint("Retry the scope build and check temporary storage.")));
 	return (uint32) span;
 }
 

@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs the month cubes of the keys of a run, which the budget bounds */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "core/progress.h"
 
 #include "col/compress.h"
@@ -97,15 +98,14 @@ spill_codec(void)
 typedef struct SpillHead
 {
 	SpillAt		prev;			/* the spill of the key before this one */
-	uint32		first_arrival;
 	uint32		nmonths;
 	uint32		nexcl_months;
 	uint32		raw_bytes;
 	uint32		comp_bytes;		/* 0: cubes stored uncompressed (raw_bytes on disk) */
 } SpillHead;
 
-/* A length byte, six 32-bit fields and the file offset, all unsigned varints. File zero means no predecessor. */
-#define SPILL_HEAD_BYTES (6 * 5 + 10)
+/* A length byte, five 32-bit fields and the file offset, all unsigned varints. File zero means no predecessor. */
+#define SPILL_HEAD_BYTES (5 * 5 + 10)
 
 static Size
 spill_head_write(BufFile *f, const SpillHead *h)
@@ -115,7 +115,6 @@ spill_head_write(BufFile *f, const SpillHead *h)
 
 	p = sift_put_varint(p, (uint32) h->prev.file + 1);
 	p = sift_put_varint(p, h->prev.off);
-	p = sift_put_varint(p, h->first_arrival);
 	p = sift_put_varint(p, h->nmonths);
 	p = sift_put_varint(p, h->nexcl_months);
 	p = sift_put_varint(p, h->raw_bytes);
@@ -138,7 +137,6 @@ spill_head_read(BufFile *f, SpillHead *h)
 	wire_cur(&c, buf, len);
 	h->prev.file = (int64) wire_get_var(&c) - 1;
 	h->prev.off = wire_get_var(&c);
-	h->first_arrival = wire_get_var(&c);
 	h->nmonths = wire_get_var(&c);
 	h->nexcl_months = wire_get_var(&c);
 	h->raw_bytes = wire_get_var(&c);
@@ -146,8 +144,7 @@ spill_head_read(BufFile *f, SpillHead *h)
 	SIFT_INVARIANT(!c.bad && c.p == c.end, "scope summary: damaged spill header");
 }
 
-/* Restore one spill's full month cubes and return the start of its L1 arrival range. */
-static uint32
+static void
 unspill_months(SiftScopeBuild *b, KeyAcc *k)
 {
 	SpillHead	h;
@@ -195,7 +192,6 @@ unspill_months(SiftScopeBuild *b, KeyAcc *k)
 	k->spill = h.prev;
 	pfree(dir);
 	pfree(cubes);
-	return h.first_arrival;
 }
 
 static void
@@ -221,39 +217,26 @@ read_spill_node_days(const SiftScopeSection *sec, const NodeRec *nd, SiftScopeDa
 	}
 }
 
-/* Fold nodes in arrival order within each spill, then merge the spills newest first. */
 void
 sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *sec,
-				  const NodeRec *nodes, const uint32 *node_at_arrival)
+				  const SiftScopeSection *nodes, uint32 nnodes)
 {
-	const SiftScopeShape sh = b->spec.shape;
-	uint32		end = k->spill_arrival;
-
+	sift_phase_visit(sift_resource_id(scope_build_windows, sbld_unspill_visits, count));
 	while (k->spill.file >= 0)
 	{
-		SiftScopeDayTable days = {0},
-					excl_days = {0};
-		uint32		first;
-
 		CHECK_FOR_INTERRUPTS();
-		first = unspill_months(b, k);
-		for (uint32 arrival = first; arrival < end;)
-		{
-			const NodeRec *node = &nodes[node_at_arrival[arrival]];
+		unspill_months(b, k);
+		sift_sbld_time_cut(b, k, false);
+	}
+	for (uint32 j = 0; j < nnodes; j++)
+	{
+		NodeRec		node = sift_sbld_node_at(nodes, j);
 
-			CHECK_FOR_INTERRUPTS();
-			read_spill_node_days(sec, node, &days, &excl_days);
-			arrival += node->d.nrefs;
-		}
-		end = first;
-		sift_sday_merge(&k->l2_days, sh, &days, NULL);
-		if (excl_days.n > 0)
-		{
-			SIFT_INVARIANT(k->excl != NULL, "scope build: spilled excl days without KeyExclAcc");
-			sift_sday_merge(&k->excl->days, sh, &excl_days, NULL);
-		}
-		sift_sday_free(&days);
-		sift_sday_free(&excl_days);
+		if (node.first_arrival >= k->spill_arrival)
+			break;
+		CHECK_FOR_INTERRUPTS();
+		read_spill_node_days(sec, &node, &k->l2_days, k->excl != NULL ? &k->excl->days : NULL);
+		sift_sbld_time_cut(b, k, false);
 	}
 }
 
@@ -264,7 +247,6 @@ spill_l2_months(SiftScopeBuild *b, KeyAcc *k)
 	StringInfoData cubes;
 	SpillHead	h = {
 		.prev = k->spill,
-		.first_arrival = k->spill_arrival,
 		.nmonths = k->l2_months.n,
 		.nexcl_months = k->excl != NULL ? k->excl->months.n : 0
 	};

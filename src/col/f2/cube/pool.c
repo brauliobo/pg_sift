@@ -505,3 +505,148 @@ sift_scope_sections_equal(const SiftScopeSection *a, const SiftScopeSection *b)
 		pfree(ob);
 	return eq;
 }
+
+void
+sift_scsort_init(SiftScopeSort *s, MemoryContext cx, SiftScopePoolBudget *budget, uint32 size,
+				 int (*cmp) (const void *, const void *), bool unique)
+{
+	*s = (SiftScopeSort) {.cx = cx, .budget = budget, .size = size, .cmp = cmp, .unique = unique,
+		.cap = Max(BLCKSZ, Min(budget->limit / 16, 16 * BLCKSZ)) / size};
+}
+
+static void
+sort_pool(SiftScopeSort *s, SiftScopePool *p)
+{
+	sift_scpool_init_blk(p, s->cx, temp_file_limit == 0 ? s->budget->limit : BLCKSZ, BLCKSZ, 2);
+	sift_scpool_attach_budget(p, s->budget);
+}
+
+static void
+sort_batch(SiftScopeSort *s)
+{
+	uint32		n = 0;
+
+	sift_phase_visit(sift_resource_id(scope_build_windows, sort_batch_visits, count));
+	qsort(s->items, s->n, s->size, s->cmp);
+	if (!s->unique)
+		return;
+	for (uint32 i = 0; i < s->n; i++)
+	{
+		char	   *item = s->items + i * s->size;
+
+		if (n > 0 && s->cmp(s->items + (n - 1) * s->size, item) == 0)
+			continue;
+		if (n != i)
+			memcpy(s->items + n * s->size, item, s->size);
+		n++;
+	}
+	s->n = n;
+}
+
+static void
+sort_flush(SiftScopeSort *s)
+{
+	SiftScopePool *p = &s->pool[0];
+	uint64		len = (uint64) s->n * s->size;
+
+	if (s->runs++ == 0)
+		sort_pool(s, p);
+	sift_scpool_append(p, &len, sizeof(len));
+	sift_scpool_append(p, s->items, len);
+	s->n = 0;
+}
+
+void
+sift_scsort_put(SiftScopeSort *s, const void *record)
+{
+	sift_phase_visit(sift_resource_id(scope_build_windows, scsort_put_visits, count));
+	if (s->items == NULL)
+		s->items = MemoryContextAlloc(s->cx, (Size) s->size * s->cap);
+	if (s->n == s->cap)
+	{
+		sort_batch(s);
+		if (s->n >= s->cap / 2)
+			sort_flush(s);
+	}
+	memcpy(s->items + s->n++ * s->size, record, s->size);
+}
+
+static void
+sort_merge(SiftScopeSort *s)
+{
+	SiftScopePool *src = &s->pool[s->active];
+	SiftScopePool *dst = &s->pool[1 - s->active];
+	uint64		pos = 0;
+
+	sift_phase_visit(sift_resource_id(scope_build_windows, sort_merge_visits, count));
+	sift_scpool_seal(src);
+	sort_pool(s, dst);
+	while (pos < src->len)
+	{
+		uint64		at[2], end[2], total = 0;
+		char	   *head[2] = {s->items, s->items + s->size};
+
+		for (int i = 0; i < 2; i++)
+		{
+			uint64		len = 0;
+
+			if (pos < src->len)
+			{
+				sift_scpool_read(src, pos, sizeof(len), &len);
+				pos += sizeof(len);
+				sift_scpool_read(src, pos, s->size, head[i]);
+			}
+			at[i] = pos;
+			pos += len;
+			end[i] = pos;
+			total += len;
+		}
+		sift_scpool_append(dst, &total, sizeof(total));
+		while (at[0] < end[0] || at[1] < end[1])
+		{
+			int			i = at[0] == end[0] || (at[1] < end[1] && s->cmp(head[0], head[1]) > 0);
+
+			CHECK_FOR_INTERRUPTS();
+			sift_scpool_append(dst, head[i], s->size);
+			at[i] += s->size;
+			if (at[i] < end[i])
+				sift_scpool_read(src, at[i], s->size, head[i]);
+		}
+	}
+	sift_scpool_close(src);
+	s->active = 1 - s->active;
+	s->runs = (s->runs + 1) / 2;
+}
+
+SiftScopeSection
+sift_scsort_finish(SiftScopeSort *s)
+{
+	SiftScopePool *p;
+	SiftScopeSection sec;
+
+	sift_phase_visit(sift_resource_id(scope_build_windows, scsort_finish_visits, count));
+	if (s->n > 0)
+		sort_batch(s);
+	if (s->runs == 0)
+		return (SiftScopeSection) {.p = s->items, .len = (uint64) s->n * s->size};
+	sort_flush(s);
+	while (s->runs > 1)
+		sort_merge(s);
+	p = &s->pool[s->active];
+	sift_scpool_seal(p);
+	sec = sift_scpool_section(p);
+	if (sec.p != NULL)
+		sec.p += sizeof(uint64);
+	sec.off += sizeof(uint64);
+	sec.len -= sizeof(uint64);
+	return sec;
+}
+
+void
+sift_scsort_close(SiftScopeSort *s)
+{
+	if (s->items != NULL)
+		pfree(s->items);
+	if (s->runs > 0)
+		sift_scpool_close(&s->pool[s->active]);
+}

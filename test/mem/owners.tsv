@@ -3676,17 +3676,14 @@ col/f2/cube/build.c	loop	key_takes member_rows months_note months_note_days part
 col/f2/cube/build.c	loop*3	granule_whole
 col/f2/cube/build_end.c	allocate	emit_key_nodes_coalesced_stream sift_sbld_emit
 col/f2/cube/build_end.c	allocate loop	decode_end_block
-col/f2/cube/build_end.c	allocate loop*3	emit_key_nodes_coalesced_pool
-col/f2/cube/build_end.c	allocate loop*8	build_end_emit
 col/f2/cube/build_end.c	callback	sift_scope_build_reset_cb sift_scope_build_run_reset_cb
-col/f2/cube/build_end.c	loop	coalesce_end_run decode_l1_refs emit_node_direct end_next_key sift_sbld_l2_from_nodes
+col/f2/cube/build_end.c	loop	coalesce_end_run decode_l1_refs end_next_key sift_sbld_l2_from_nodes
 col/f2/cube/build_run.c	allocate	sift_sbld_member_put sift_sbld_raw_open
 col/f2/cube/build_run.c	allocate loop*2	sift_sbld_member_sort
 col/f2/cube/build_run.c	allocate*2 loop	sift_sbld_key_new
 col/f2/cube/build_run.c	allocate*2 loop*2	run_write
 col/f2/cube/build_run.c	allocate*3	keys_grow sift_sbld_run_begin
 col/f2/cube/build_run.c	allocate*3 loop	cursors_open
-col/f2/cube/build_run.c	allocate*4 loop*2	fold_key
 col/f2/cube/build_run.c	loop	cursors_min fold_tables put_mmap put_rings put_tables sift_sbld_runs_end
 col/f2/cube/build_run.c	loop write	member_merge member_write
 col/f2/cube/build_run.c	loop*2	fold_mmap fold_rings runs_merge_level sift_sbld_raw_next
@@ -3782,7 +3779,7 @@ col/f2/cube/evict.c	allocate	sift_sbld_ensure_excl
 col/f2/cube/evict.c	allocate*2 loop*2 write*2	spill_l2_months
 col/f2/cube/evict.c	allocate*3 loop*2 read*3	unspill_months
 col/f2/cube/evict.c	loop	fit_l2 fold_months_leaves sift_sbld_cut_excl_l1_meas
-col/f2/cube/evict.c	loop*2	ring_bytes sift_sbld_unspill
+col/f2/cube/evict.c	loop*2	ring_bytes
 col/f2/cube/evict.c	loop*3	sift_sbld_evict_if_over
 col/f2/cube/evict.c	loop*4	sift_sbld_l1_materialize
 col/f2/cube/evict.c	loop*9	sift_sbld_l1_push_rows
@@ -3887,11 +3884,10 @@ col/f2/cube/ring_io.c	callback loop	sift_scope_topk_read_blocks
 col/f2/cube/ring_io.c	loop	put_ring_as write_block
 col/f2/cube/route.c	allocate	sift_homes_init
 col/f2/cube/route.c	allocate loop*14	write_route_body
-col/f2/cube/route.c	allocate*2	home_note
-col/f2/cube/route.c	allocate*2 loop	sift_homes_keep_part sift_scope_member_pairmap
+col/f2/cube/route.c	allocate*2 loop	sift_scope_member_pairmap
 col/f2/cube/route.c	allocate*2 loop*3	view_expand
 col/f2/cube/route.c	callback	route_close route_key route_member route_ordinal route_write_flat
-col/f2/cube/route.c	loop	home_dedup pair_keys part_recs_dedup sift_ent_route_view_homes sift_homes_keep
+col/f2/cube/route.c	loop	pair_keys sift_ent_route_view_homes
 col/f2/cube/route.c	loop*2	sift_ent_route_lookup sift_homes_fit
 col/f2/cube/route.c	loop*7	sift_ent_route_write_pairs
 col/f2/cube/route_parts.c	allocate loop*2	u64set_grow_ht
@@ -3900,7 +3896,6 @@ col/f2/cube/route_parts.c	allocate*2 loop*2	route_cur_next
 col/f2/cube/route_parts.c	allocate*4 loop	route_cur_init
 col/f2/cube/route_parts.c	allocate*4 loop*5	route_merge_parts
 col/f2/cube/route_parts.c	loop	kway_next
-col/f2/cube/route_parts.c	loop*13	sift_ent_route_write_parts
 col/f2/cube/same.c	loop	group_same
 col/f2/cube/same.c	loop*4	sift_scube_same
 col/f2/cube/sdict.c	allocate loop*2	sdict_rehash

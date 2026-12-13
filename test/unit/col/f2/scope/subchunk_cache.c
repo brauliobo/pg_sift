@@ -365,7 +365,7 @@ build_large_summary(uint32 nkeys, uint32 nentities, StringInfo raw_out)
 	SiftScopeDict dict;
 	SiftEmit	em = {0};
 	SiftKeyRec *recs;
-	SiftEntHome *homes;
+	SiftEntRoutePartRec *homes;
 	SiftEntityMonthAcc *ema;
 	StringInfoData em_buf;
 	SiftScopeWrite em_wr;
@@ -518,7 +518,7 @@ build_large_summary(uint32 nkeys, uint32 nentities, StringInfo raw_out)
 	/* 5. Entity route homes */
 	homes = palloc((Size) nentities * sizeof(*homes));
 	for (uint32 e = 0; e < nentities; e++)
-		homes[n_homes++] = (SiftEntHome) {(int64) (e + 1), (int64) (1 + (e % nkeys))};
+		homes[n_homes++] = (SiftEntRoutePartRec) {(int64) (e + 1), (int64) (1 + (e % nkeys)), 1};
 
 	/* 6. Emit flat v2 object */
 	SiftScopePartMapEntry pme = {.part_gen = 1, .base_granule_idx = 0, .ngranules = nkeys * 2};
@@ -533,8 +533,7 @@ build_large_summary(uint32 nkeys, uint32 nentities, StringInfo raw_out)
 	em.parts = &pme;
 	em.dict_src = &dict;
 	em.entity_month = (SiftScopeSection) {.p = em_buf.data, .len = (uint64) em_buf.len};
-	em.route_homes = homes;
-	em.route_nhomes = n_homes;
+	em.route_parts = (SiftScopeSection) {.p = (const char *) homes, .len = (uint64) n_homes * sizeof(*homes)};
 	em.pairs = pm;
 
 	initStringInfo(raw_out);

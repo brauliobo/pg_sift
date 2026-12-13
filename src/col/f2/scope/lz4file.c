@@ -87,16 +87,25 @@ sift_lz4r_open(SiftLz4Reader *r, BufFile *f, uint64 disk_len)
 	SiftLz4Footer ft;
 
 	sift_scope_spill_init(r, f, CurrentMemoryContext, "scope summary");
-	SIFT_INVARIANT(disk_len >= sizeof(ft), "lz4file: truncated file (%llu bytes)", (unsigned long long) disk_len);
+	if (disk_len < sizeof(ft))
+		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+						errmsg("lz4file: truncated file (%llu bytes)", (unsigned long long) disk_len),
+						errhint("Retry the scope build and check temporary storage.")));
 	sift_scope_spill_seek(r, disk_len - sizeof(ft));
 	BufFileReadExact(f, &ft, sizeof(ft));
-	SIFT_INVARIANT(ft.magic == SIFT_LZ4F_MAGIC, "lz4file: bad footer magic");
-	SIFT_INVARIANT(ft.dir_off <= disk_len - sizeof(ft) && disk_len - sizeof(ft) - ft.dir_off == lz4_dir_bytes(ft.nblks),
-				   "lz4file: a directory of %u blocks at %llu does not end a file of %llu bytes", ft.nblks,
-				   (unsigned long long) ft.dir_off, (unsigned long long) disk_len);
-	SIFT_INVARIANT(ft.nblks == 0 ? ft.raw_len == 0 :
-				   ft.raw_len > (uint64) (ft.nblks - 1) * r->blk && ft.raw_len <= (uint64) ft.nblks * r->blk,
-				   "lz4file: raw bytes %llu do not fill a directory of %u blocks", (unsigned long long) ft.raw_len, ft.nblks);
+	if (ft.magic != SIFT_LZ4F_MAGIC)
+		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+						errmsg("lz4file: bad footer magic"),
+						errhint("Retry the scope build and check temporary storage.")));
+	if (ft.dir_off > disk_len - sizeof(ft) || disk_len - sizeof(ft) - ft.dir_off != lz4_dir_bytes(ft.nblks))
+		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+						errmsg("lz4file: a directory of %u blocks at %llu does not end a file of %llu bytes", ft.nblks,
+							   (unsigned long long) ft.dir_off, (unsigned long long) disk_len),
+						errhint("Retry the scope build and check temporary storage.")));
+	if (ft.raw_len / r->blk + (ft.raw_len % r->blk != 0) != ft.nblks)
+		ereport(ERROR, (errcode(ERRCODE_DATA_CORRUPTED),
+						errmsg("lz4file: raw bytes %llu do not fill a directory of %u blocks", (unsigned long long) ft.raw_len, ft.nblks),
+						errhint("Retry the scope build and check temporary storage.")));
 	r->nblks = ft.nblks;
 	r->raw_len = ft.raw_len;
 	r->disk_len = ft.dir_off;

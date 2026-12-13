@@ -129,138 +129,6 @@ check_route_limits(uint64 nent, uint32 nkeys, uint64 words, uint64 nentries)
 						errhint("Use fewer entities or keys, or disable primary-key clustering.")));
 }
 
-void
-sift_ent_route_write_parts(SiftScopeWrite *out, SiftEntRoutePartRec *recs, uint64 n, uint64 max_part_gen)
-{
-	U64Set		key_set = {0},
-				pgen_set = {0};
-	uint64		u = 0,
-				nent = 0,
-				words = 0;
-	uint32		overflow = 0,
-				e_idx = 0;
-	SiftEntRouteHeader hd = {SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_ENT_ROUTE_HAS_PARTS, 0, 0, 0, 0, max_part_gen};
-	SiftEntRoutePartsHdr ph = {.magic = SIFT_ENT_ROUTE_PARTS_MAGIC};
-	int64	   *keys;
-	uint64	   *pgens;
-
-	if (n == 0)
-	{
-		write_empty_route_parts(out, max_part_gen);
-		return;
-	}
-	if (n > UINT32_MAX)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("scope entity route entry count %llu exceeds %u limit",
-							   (unsigned long long) n, UINT32_MAX),
-						errhint("Split the scope or reduce the number of parts per summary.")));
-	qsort(recs, n, sizeof(*recs), sift_ent_route_part_rec_cmp);
-	for (uint64 i = 0; i < n; i++)
-		if (i == 0 || sift_ent_route_part_rec_cmp(&recs[i - 1], &recs[i]) != 0)
-			recs[u++] = recs[i];
-	n = u;
-
-	for (uint64 i = 0, j; i < n; i = j)
-	{
-		uint64		dhomes = 0;
-
-		for (j = i; j < n && recs[j].entity_id == recs[i].entity_id; j++)
-		{
-			if (j == i || recs[j].home != recs[j - 1].home)
-			{
-				u64set_add(&key_set, (uint64) recs[j].home);
-				dhomes++;
-			}
-			u64set_add(&pgen_set, recs[j].part_gen);
-		}
-		nent++;
-		words += dhomes > 1 ? 1 + dhomes : 0;
-	}
-	check_route_limits(nent, key_set.n, words, n);
-
-	keys = (int64 *) key_set.vals;
-	pgens = pgen_set.vals;
-	qsort(keys, key_set.n, sizeof(int64), sift_cmp_i64);
-	qsort(pgens, pgen_set.n, sizeof(uint64), sift_cmp_u64);
-
-	hd.nentities = (uint32) nent;
-	hd.noverflow = (uint32) words;
-	hd.nhome_keys = key_set.n;
-	hd.nfences = (hd.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE;
-	sift_scope_write(out, &hd, sizeof(hd));
-	sift_scope_write(out, keys, (uint64) key_set.n * sizeof(int64));
-	for (uint64 i = 0, j, e = 0; i < n; i = j, e++)
-	{
-		for (j = i + 1; j < n && recs[j].entity_id == recs[i].entity_id; j++)
-			;
-		if (e % SIFT_ENT_ROUTE_FENCE == 0)
-			sift_scope_write(out, &recs[i].entity_id, sizeof(int64));
-	}
-	for (uint64 i = 0, j; i < n; i = j)
-	{
-		for (j = i + 1; j < n && recs[j].entity_id == recs[i].entity_id; j++)
-			;
-		sift_scope_write(out, &recs[i].entity_id, sizeof(int64));
-	}
-	for (uint64 i = 0, j; i < n; i = j)
-	{
-		uint32		dhomes = 0,
-					ref;
-
-		for (j = i; j < n && recs[j].entity_id == recs[i].entity_id; j++)
-			dhomes += (j == i || recs[j].home != recs[j - 1].home);
-		if (dhomes == 1)
-			ref = i64_index(keys, key_set.n, recs[i].home);
-		else
-		{
-			ref = overflow | SIFT_ENT_ROUTE_MULTI;
-			overflow += 1 + dhomes;
-		}
-		sift_scope_write(out, &ref, sizeof(ref));
-	}
-	sift_scope_write_pad(out);
-	for (uint64 i = 0, j; i < n; i = j)
-	{
-		uint32		dhomes = 0;
-
-		for (j = i; j < n && recs[j].entity_id == recs[i].entity_id; j++)
-			dhomes += (j == i || recs[j].home != recs[j - 1].home);
-		if (dhomes > 1)
-		{
-			sift_scope_write(out, &dhomes, sizeof(dhomes));
-			for (uint64 q = i; q < j; q++)
-				if (q == i || recs[q].home != recs[q - 1].home)
-				{
-					uint32		k = i64_index(keys, key_set.n, recs[q].home);
-
-					sift_scope_write(out, &k, sizeof(k));
-				}
-		}
-	}
-	sift_scope_write_pad(out);
-
-	ph.nparts = pgen_set.n;
-	ph.nentries = (uint32) n;
-	sift_scope_write(out, &ph, sizeof(ph));
-	sift_scope_write(out, pgens, (uint64) pgen_set.n * sizeof(uint64));
-	for (uint64 i = 0; i < n; i++)
-	{
-		SiftEntRoutePartTriple tr;
-
-		if (i > 0 && recs[i].entity_id != recs[i - 1].entity_id)
-			e_idx++;
-		tr = (SiftEntRoutePartTriple) {
-			.entity_idx = e_idx,
-			.home_idx = i64_index(keys, key_set.n, recs[i].home),
-			.part_idx = u64_index(pgens, pgen_set.n, recs[i].part_gen)
-		};
-		sift_scope_write(out, &tr, sizeof(tr));
-	}
-	sift_scope_write_pad(out);
-	u64set_free(&key_set);
-	u64set_free(&pgen_set);
-}
-
 static bool
 gen_in_sorted(const uint64 *sorted, uint32 n, uint64 g)
 {
@@ -272,6 +140,8 @@ gen_in_sorted(const uint64 *sorted, uint32 n, uint64 g)
 typedef struct RoutePartCur
 {
 	SiftRouteView v;
+	const SiftScopeSection *raw;
+	uint64		raw_pos;
 	bool		open;
 	bool		valid;
 	bool		has_parts;
@@ -313,6 +183,16 @@ static void
 route_cur_next(RoutePartCur *c)
 {
 	c->valid = false;
+	if (c->raw != NULL)
+	{
+		if (c->raw_pos < c->raw->len)
+		{
+			sift_scope_bytes_read(c->raw, c->raw_pos, sizeof(c->cur), &c->cur);
+			c->raw_pos += sizeof(c->cur);
+			c->valid = true;
+		}
+		return;
+	}
 	if (!c->open)
 		return;
 	if (c->has_parts)
@@ -375,6 +255,7 @@ route_cur_next(RoutePartCur *c)
 static void
 route_cur_rewind(RoutePartCur *c)
 {
+	c->raw_pos = 0;
 	c->tr_pos = c->tr_buf_lo = c->tr_buf_n = 0;
 	c->id_buf_lo = c->id_buf_n = 0;
 	c->ent_pos = c->home_pos = c->home_cnt = 0;
@@ -466,7 +347,7 @@ kway_next(RoutePartCur *curs, uint32 *heap, uint32 *hsize, SiftEntRoutePartRec *
 }
 
 static void
-route_merge_parts(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsecs,
+route_merge_parts(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsecs, bool raw,
 				  const uint64 *retired_gens, uint32 nretired, uint64 max_part_gen)
 {
 	RoutePartCur *curs;
@@ -498,7 +379,13 @@ route_merge_parts(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsec
 	heap = palloc(nsecs * sizeof(uint32));
 	for (uint32 i = 0; i < nsecs; i++)
 	{
-		route_cur_init(&curs[i], &secs[i], i == 0 ? ret_sorted : NULL, i == 0 ? nretired : 0, max_part_gen);
+		if (raw)
+		{
+			curs[i].raw = &secs[i];
+			route_cur_rewind(&curs[i]);
+		}
+		else
+			route_cur_init(&curs[i], &secs[i], i == 0 ? ret_sorted : NULL, i == 0 ? nretired : 0, max_part_gen);
 		if (curs[i].valid)
 			rheap_push(heap, (size_t) hsize++, i, curs);
 	}
@@ -680,11 +567,22 @@ sift_ent_route_delta_merge(SiftScopeWrite *out, const SiftScopeSection *old_sec,
 		new_sec != NULL ? *new_sec : (SiftScopeSection) {0}
 	};
 
-	route_merge_parts(out, secs, 2, retired_gens, nretired, max_part_gen);
+	route_merge_parts(out, secs, 2, false, retired_gens, nretired, max_part_gen);
 }
 
 void
 sift_ent_route_union(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsecs, uint64 max_part_gen)
 {
-	route_merge_parts(out, secs, nsecs, NULL, 0, max_part_gen);
+	route_merge_parts(out, secs, nsecs, false, NULL, 0, max_part_gen);
+}
+
+
+void
+sift_ent_route_write_parts(SiftScopeWrite *out, const SiftScopeSection *parts, uint64 max_part_gen)
+{
+	if (parts->len / sizeof(SiftEntRoutePartRec) > UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("scope entity route entry count exceeds %u limit", UINT32_MAX),
+						errhint("Split the scope or reduce the number of parts per summary.")));
+	route_merge_parts(out, parts, 1, true, NULL, 0, max_part_gen);
 }

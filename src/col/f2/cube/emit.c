@@ -492,7 +492,7 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 	sift_scope_write_pad(out);
 	at = out->len - l2_start;
 	emit_aligned_block(out, rec->from == NULL ? rec->l2block : NULL,
-					rec->from != NULL ? &rec->from->l2 : NULL, src_lo, rec->l2block_len,
+					rec->from != NULL ? &rec->from->l2 : &rec->l2section, src_lo, rec->l2block_len,
 					old_base, rec->root.month_dir_off, rec->root.nmonths, cell_delta);
 	if (at + rec->l2block_len <= UINT32_MAX)
 	{
@@ -612,16 +612,10 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		sift_emit_end_section(out, dir, nsec, s);
 	}
 
-	if (em->route_parts != NULL && !em->route_merge)
+	if (em->route_parts.len > 0 && !em->route_merge)
 	{
 		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_ENT_ROUTE);
-		sift_ent_route_write_parts(out, em->route_parts, em->route_nparts, hdr->max_part_gen);
-		sift_emit_end_section(out, dir, nsec, s);
-	}
-	else if (em->route_homes != NULL && !em->route_merge)
-	{
-		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_ENT_ROUTE);
-		sift_ent_route_write_stream(out, em->route_homes, em->route_nhomes, hdr->max_part_gen);
+		sift_ent_route_write_parts(out, &em->route_parts, hdr->max_part_gen);
 		sift_emit_end_section(out, dir, nsec, s);
 	}
 	else if (em->route_nunion > 0)

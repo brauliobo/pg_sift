@@ -31,58 +31,10 @@ home_cmp(const void *a, const void *b)
 }
 
 void
-sift_homes_init(SiftHomeSet *s, MemoryContext mcxt)
+sift_homes_init(SiftHomeSet *s, MemoryContext mcxt, SiftScopePoolBudget *budget)
 {
-	memset(s, 0, sizeof(*s));
-	s->mcxt = mcxt;
 	s->runs = MemoryContextAlloc(mcxt, sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
-}
-
-static void
-home_dedup(SiftHomeSet *s)
-{
-	uint32		u = 0;
-
-	if (s->nhomes <= 1)
-		return;
-	qsort(s->homes, s->nhomes, sizeof(SiftEntHome), home_cmp);
-	for (uint32 i = 0; i < s->nhomes; i++)
-		if (u == 0 || home_cmp(&s->homes[u - 1], &s->homes[i]) != 0)
-			s->homes[u++] = s->homes[i];
-	s->nhomes = u;
-}
-
-static void
-part_recs_dedup(SiftHomeSet *s)
-{
-	uint32		u = 0;
-
-	if (s->npart_recs <= 1)
-		return;
-	qsort(s->part_recs, s->npart_recs, sizeof(SiftEntRoutePartRec), sift_ent_route_part_rec_cmp);
-	for (uint32 i = 0; i < s->npart_recs; i++)
-		if (u == 0 || sift_ent_route_part_rec_cmp(&s->part_recs[u - 1], &s->part_recs[i]) != 0)
-			s->part_recs[u++] = s->part_recs[i];
-	s->npart_recs = u;
-}
-
-static void
-home_note(SiftHomeSet *s, int64 entity, int64 home)
-{
-	if (s->nhomes > 0 && s->homes[s->nhomes - 1].entity_id == entity && s->homes[s->nhomes - 1].home == home)
-		return;
-	if (s->nhomes == s->caphomes)
-	{
-		if (s->caphomes >= 4096)
-			home_dedup(s);
-		if (s->nhomes >= (s->caphomes * 3) / 4)
-		{
-			s->caphomes = s->caphomes == 0 ? 256 : s->caphomes * 2;
-			/* check-memory: allow entity homes follow the clustered entities of a scope */
-			s->homes = s->homes == NULL ? MemoryContextAllocHuge(s->mcxt, (Size) s->caphomes * sizeof(SiftEntHome)) : repalloc_huge(s->homes, (Size) s->caphomes * sizeof(SiftEntHome));
-		}
-	}
-	s->homes[s->nhomes++] = (SiftEntHome) {entity, home};
+	sift_scsort_init(&s->parts, mcxt, budget, sizeof(SiftEntRoutePartRec), sift_ent_route_part_rec_cmp, true);
 }
 
 void
@@ -104,38 +56,15 @@ sift_homes_runs(SiftHomeSet *s, const SiftScopeGranSource *src, uint32 gidx, con
 	}
 }
 
-static void
-sift_homes_keep(SiftHomeSet *s)
-{
-	for (uint32 i = 0; i < s->nruns; i++)
-		home_note(s, s->runs[i].entity_id, s->runs[i].home);
-}
-
 void
 sift_homes_keep_part(SiftHomeSet *s, uint64 part_gen)
 {
-	sift_homes_keep(s);
+	sift_phase_visit(sift_resource_id(scope_build_windows, homes_keep_part_visits, count));
 	for (uint32 i = 0; i < s->nruns; i++)
 	{
-		if (s->npart_recs > 0)
-		{
-			const SiftEntRoutePartRec *last = &s->part_recs[s->npart_recs - 1];
+		SiftEntRoutePartRec rec = {s->runs[i].entity_id, s->runs[i].home, part_gen};
 
-			if (last->entity_id == s->runs[i].entity_id && last->home == s->runs[i].home && last->part_gen == part_gen)
-				continue;
-		}
-		if (s->npart_recs == s->cap_part_recs)
-		{
-			if (s->cap_part_recs >= 4096)
-				part_recs_dedup(s);
-			if (s->npart_recs >= (s->cap_part_recs * 3) / 4)
-			{
-				s->cap_part_recs = s->cap_part_recs == 0 ? 256 : s->cap_part_recs * 2;
-				/* check-memory: allow entity part provenance follows clustered entity homes */
-				s->part_recs = s->part_recs == NULL ? MemoryContextAllocHuge(s->mcxt, (Size) s->cap_part_recs * sizeof(SiftEntRoutePartRec)) : repalloc_huge(s->part_recs, (Size) s->cap_part_recs * sizeof(SiftEntRoutePartRec));
-			}
-		}
-		s->part_recs[s->npart_recs++] = (SiftEntRoutePartRec) {s->runs[i].entity_id, s->runs[i].home, part_gen};
+		sift_scsort_put(&s->parts, &rec);
 	}
 }
 

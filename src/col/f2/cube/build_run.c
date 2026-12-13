@@ -240,7 +240,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	sift_scpool_attach_budget(&b->entries_pool, b->pool_budget);
 	sift_scpool_attach_budget(&b->l1pool, b->pool_budget);
 	if (b->spec.flags & SIFT_SMETA_CLUSTERED)
-		sift_homes_init(&b->homes, b->run_cx);
+		sift_homes_init(&b->homes, b->run_cx, b->pool_budget);
 	if (b->spec.flags & SIFT_SMETA_ENTITY_MONTH)
 	{
 		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 8, b->spec.nrows);
@@ -599,15 +599,16 @@ fold_mmap(RawRd *r, KeyAcc *k, uint32 base)
  * whose arrivals then follow those of the runs before
  */
 static void
-fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes)
+fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec, SiftScopePool *nodes)
 {
 	RawKey		rk;
-	NodeRec    *run_nodes;
-	Size		nodes_size;
+	SiftScopeSection run_nodes;
 
+	sift_phase_visit(sift_resource_id(scope_build_windows, fold_key_visits, count));
 	rd(r, &rk, sizeof(rk));
-	run_nodes = palloc(sizeof(NodeRec) * Max(rk.nnodes, 1));
-	rd(r, run_nodes, sizeof(NodeRec) * rk.nnodes);
+	run_nodes = (SiftScopeSection) {.p = r->p, .len = (uint64) rk.nnodes * sizeof(NodeRec)};
+	SIFT_INVARIANT(run_nodes.len <= (uint64) (r->end - r->p), "scope build: damaged nodes in run");
+	r->p += run_nodes.len;
 	fold_tables(b, r, &k->l2_all, &k->l2_months, &k->l2_days);
 	if (rk.has_excl)
 	{
@@ -621,26 +622,20 @@ fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec,
 	k->has_null_time |= rk.has_null_time;
 	if (rk.spill.file >= 0)
 	{
-		uint32	   *at = palloc(sizeof(uint32) * Max(rk.narrivals, 1));
-
-		for (uint32 j = 0; j < rk.nnodes; j++)
-			at[run_nodes[j].first_arrival] = j;
 		k->spill = rk.spill;
 		k->spill_arrival = rk.spill_arrival;
-		sift_sbld_unspill(b, k, l1_sec, run_nodes, at);
-		pfree(at);
+		sift_sbld_unspill(b, k, l1_sec, &run_nodes, rk.nnodes);
 	}
 	if (rk.l2_from_l1)
-		sift_sbld_l2_from_nodes(b, k, l1_sec, run_nodes, rk.nnodes);
-	nodes_size = sizeof(NodeRec) * Max(*nnodes + rk.nnodes, 1);
-	*nodes = *nodes == NULL ? palloc(nodes_size) : repalloc(*nodes, nodes_size);
+		sift_sbld_l2_from_nodes(b, k, l1_sec, &run_nodes, rk.nnodes);
 	for (uint32 j = 0; j < rk.nnodes; j++)
 	{
-		run_nodes[j].first_arrival += k->narrivals;
-		(*nodes)[(*nnodes)++] = run_nodes[j];
+		NodeRec		node = sift_sbld_node_at(&run_nodes, j);
+
+		node.first_arrival += k->narrivals;
+		sift_scpool_append(nodes, &node, sizeof(node));
 	}
 	k->narrivals += rk.narrivals;
-	pfree(run_nodes);
 }
 
 /* ---------------------------------------------------------------------------
@@ -796,14 +791,10 @@ runs_merge_level(SiftScopeBuild *b, uint32 fan)
 		while ((i = cursors_min(&c)) != UINT32_MAX)
 		{
 			const RawHead h = c.head[i];
-			char	   *owned;
-			const char *p = cursor_take(&c, i, &owned);
 
 			CHECK_FOR_INTERRUPTS();
-			sift_scpool_append(next, &h, sizeof(h));
-			sift_scpool_append(next, p, h.len);
-			if (owned != NULL)
-				pfree(owned);
+			sift_scpool_append_section(next, &c.sec, c.off[i], sizeof(h) + h.len);
+			c.off[i] += sizeof(h) + h.len;
 			cursor_head(&c, i);
 		}
 		cursors_close(&c);
@@ -842,16 +833,20 @@ sift_sbld_raw_open(const SiftScopeBuild *b)
 }
 
 KeyAcc *
-sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes)
+sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSection *l1_sec, SiftScopeSection *nodes, uint32 *nnodes)
 {
 	uint32		i = cursors_min(&it->c);
 	uint32		ord;
 	KeyAcc	   *k;
+	SiftScopePool *pool = &b->end_work.nodes;
 
-	*nodes = NULL;
 	*nnodes = 0;
 	if (i == UINT32_MAX)
 		return NULL;
+	sift_scpool_init_entries(pool, CurrentMemoryContext);
+	if (temp_file_limit == 0)
+		pool->limit = b->budget;
+	sift_scpool_attach_budget(pool, b->pool_budget);
 	ord = it->c.head[i].ord;
 	k = sift_sbld_key_new(b, ord);
 	for (; i < it->c.n; i++)
@@ -862,11 +857,14 @@ sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSectio
 			const char *p = cursor_take(&it->c, i, &owned);
 			RawRd		r = {p, p + len};
 
-			fold_key(b, k, &r, l1_sec, nodes, nnodes);
+			fold_key(b, k, &r, l1_sec, pool);
+			sift_sbld_time_cut(b, k, false);
 			if (owned != NULL)
 				pfree(owned);
 			cursor_head(&it->c, i);
 		}
+	*nodes = sift_scpool_section(pool);
+	*nnodes = pool->len / sizeof(NodeRec);
 	return k;
 }
 

@@ -7,6 +7,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the granules of one key and the n of one query, not the rows of a table */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "core/cmp.h"
 #include "col/f2/cube/int.h"
@@ -260,8 +261,29 @@ sift_mmap_free(SiftMonthMapAcc *a)
 	memset(a, 0, sizeof(*a));
 }
 
+static uint32
+remap_arrival(const SiftScopeSection *ranges, uint32 arrival)
+{
+	uint32		lo = 0, hi = ranges->len / sizeof(SiftArrivalRange);
+	SiftArrivalRange range;
+
+	sift_phase_visit(sift_resource_id(scope_build_windows, remap_arrival_visits, count));
+	while (lo + 1 < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		sift_scope_bytes_read(ranges, (uint64) mid * sizeof(range), sizeof(range), &range);
+		if (range.first <= arrival)
+			lo = mid;
+		else
+			hi = mid;
+	}
+	sift_scope_bytes_read(ranges, (uint64) lo * sizeof(range), sizeof(range), &range);
+	return range.final + (arrival - range.first);
+}
+
 void
-sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, StringInfo out)
+sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const SiftScopeSection *remap, StringInfo out)
 {
 	SiftScopeMonthMapHeader h;
 	uint32		bitset_bytes = (ngranules + 7) / 8;
@@ -292,7 +314,7 @@ sift_mmap_write(SiftMonthMapAcc *a, uint32 ngranules, const uint32 *remap, Strin
 		if (remap != NULL)
 		{
 			for (uint32 j = 0; j < e->n; j++)
-				e->ord[j] = remap[e->ord[j]];
+				e->ord[j] = remap_arrival(remap, e->ord[j]);
 			qsort(e->ord, e->n, sizeof(uint32), sift_cmp_u32);
 		}
 		if (data > UINT32_MAX)

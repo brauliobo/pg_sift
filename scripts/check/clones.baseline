@@ -246,8 +246,7 @@ src/col/f2/cube/pairmap.c	16
 src/col/f2/cube/pool.c	10
 src/col/f2/cube/refresh.c	83
 src/col/f2/cube/ring_io.c	19
-src/col/f2/cube/route.c	50
-src/col/f2/cube/route_parts.c	30
+src/col/f2/cube/route_parts.c	16
 src/col/f2/cube/test/edit.c	9
 src/col/f2/cube/test/prod.c	8
 src/col/f2/cube/test/refresh.c	17

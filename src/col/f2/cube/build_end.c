@@ -121,17 +121,18 @@ end_node_section(const SiftScopeSection *l1_sec, const NodeRec *nd)
 	return block;
 }
 
-static inline const NodeRec *
-raw_node_at(const NodeRec *ev_nodes, uint32 ev_n, const NodeRec *final_node, uint32 idx)
+static inline NodeRec
+raw_node_at(const SiftScopeSection *ev_nodes, uint32 ev_n, const NodeRec *final_node, uint32 idx)
 {
-	return idx < ev_n ? &ev_nodes[idx] : final_node;
+	return idx == ev_n ? *final_node : sift_sbld_node_at(ev_nodes, idx);
 }
 
 static void
-load_end_node_at(EndNode *end, const SiftScopeSection *l1_sec, const NodeRec *ev_nodes, uint32 ev_n,
+load_end_node_at(EndNode *end, const SiftScopeSection *l1_sec, const SiftScopeSection *ev_nodes, uint32 ev_n,
 				 const NodeRec *final_node, const StringInfoData *final_blk, uint32 idx)
 {
-	const NodeRec *nd = raw_node_at(ev_nodes, ev_n, final_node, idx);
+	const NodeRec node = raw_node_at(ev_nodes, ev_n, final_node, idx);
+	const NodeRec *nd = &node;
 	const char *bytes;
 	char	   *owned;
 
@@ -221,25 +222,27 @@ decode_end_block(const SiftScopeBuild *b, const SiftScopeL1Node *nd, const SiftS
 }
 
 void
-sift_sbld_l2_from_nodes(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const NodeRec *nodes, uint32 n)
+sift_sbld_l2_from_nodes(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSection *l1_sec, const SiftScopeSection *nodes, uint32 n)
 {
 	for (uint32 j = 0; j < n; j++)
 	{
-		const SiftScopeSection block = end_node_section(l1_sec, &nodes[j]);
+		const NodeRec node = sift_sbld_node_at(nodes, j);
+		const SiftScopeSection block = end_node_section(l1_sec, &node);
 
 		CHECK_FOR_INTERRUPTS();
-		decode_end_block(b, &nodes[j].d, &block, NULL, &k->l2_months, &k->l2_days, &k->excl);
+		decode_end_block(b, &node.d, &block, NULL, &k->l2_months, &k->l2_days, &k->excl);
+		sift_sbld_time_cut(b, k, false);
 	}
 	k->l2_from_l1 = false;
 }
 
 static uint32
 coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
-				 const NodeRec *ev_nodes, uint32 ev_n, const NodeRec *final_node, const StringInfoData *final_blk,
+				 const SiftScopeSection *ev_nodes, uint32 ev_n, const NodeRec *final_node, const StringInfoData *final_blk,
 				 uint32 start, EndNode *cur, EndNode *next, SiftScopeL1Node *d, StringInfo blk)
 {
 	const uint32 raw_n = ev_n + (final_node != NULL ? 1 : 0);
-	const NodeRec *first_nd = raw_node_at(ev_nodes, ev_n, final_node, start);
+	const NodeRec first_nd = raw_node_at(ev_nodes, ev_n, final_node, start);
 	SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
 	uint32		nrefs = 0,
 				j = start;
@@ -261,12 +264,13 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 	sift_smonth_init(&c_months);
 	sift_sday_init(&c_days);
 	d->flags = SIFT_L1_ALL_PURE;
-	d->member_lo = first_nd->d.member_lo;
-	d->member_hi = first_nd->d.member_hi;
+	d->member_lo = first_nd.d.member_lo;
+	d->member_hi = first_nd.d.member_hi;
 
 	for (;;)
 	{
-		const SiftScopeL1Node *nd = &raw_node_at(ev_nodes, ev_n, final_node, j)->d;
+		const NodeRec node = raw_node_at(ev_nodes, ev_n, final_node, j);
+		const SiftScopeL1Node *nd = &node.d;
 		const uint32 member_end = nd->bloom_off + nd->bloom_len;
 		char	   *owned;
 		const char *members = sift_scope_bytes_view(&cur->block, 0, member_end, &owned);
@@ -292,7 +296,7 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 			j++;
 			continue;
 		}
-		if (j + 1 < raw_n && end_coalescible_meta(nrefs, raw_node_at(ev_nodes, ev_n, final_node, j + 1)->d.nrefs))
+		if (j + 1 < raw_n && end_coalescible_meta(nrefs, raw_node_at(ev_nodes, ev_n, final_node, j + 1).d.nrefs))
 		{
 			load_end_node_at(next, l1_sec, ev_nodes, ev_n, final_node, final_blk, j + 1);
 			if (refs[nrefs - 1].global_granule_idx < next->refs[0].global_granule_idx)
@@ -335,16 +339,17 @@ coalesce_end_run(const SiftScopeBuild *b, const SiftScopeSection *l1_sec,
 
 /* Streams coalesced L1 nodes for one key with O(1) L1 block RAM via the bounded pool coal_pool */
 static void
-emit_key_nodes_coalesced_pool(const SiftScopeBuild *b, SiftEmitStream *st, const SiftScopeSection *l1_sec,
-							  const NodeRec *ev_nodes, uint32 ev_n,
+emit_key_nodes_coalesced_pool(SiftScopeBuild *b, SiftEmitStream *st, const SiftScopeSection *l1_sec,
+							  const SiftScopeSection *ev_nodes, uint32 ev_n,
 							  const NodeRec *final_node, const StringInfoData *final_blk,
-							  uint64 pool_limit, uint32 *remap, SiftScopePool *coal_pool,
+							  uint64 pool_limit, SiftScopeSort *remap, SiftScopePool *coal_pool,
 							  uint32 *out_nnodes, uint32 *out_final, uint64 *out_member_total)
 {
 	const uint32 raw_n = ev_n + (final_node != NULL ? 1 : 0);
 	const uint64 coal_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
 		Min(pool_limit, (uint64) SIFT_EMIT_STREAM_POOL_CAP);
-	CoalescedRec *cn = palloc0(sizeof(CoalescedRec) * raw_n);
+	SiftScopeSort *ordered = &b->end_work.ordered;
+	SiftScopeSection sorted;
 	SiftScopeSection coal_sec = {0};
 	bool		have_coal = false;
 	uint32		nout = 0,
@@ -353,11 +358,15 @@ emit_key_nodes_coalesced_pool(const SiftScopeBuild *b, SiftEmitStream *st, const
 	EndNode		cur = {0},
 				next = {0};
 
+	sift_phase_visit(sift_resource_id(scope_build_windows, emit_key_nodes_coalesced_pool_visits, count));
+	sift_scsort_init(ordered, CurrentMemoryContext, b->pool_budget, sizeof(CoalescedRec), coalesced_cmp, false);
 	for (uint32 j = 0; j < raw_n;)
 	{
-		const NodeRec *nj = raw_node_at(ev_nodes, ev_n, final_node, j);
+		CoalescedRec item = {0};
+		CoalescedRec *dst = &item;
+		const NodeRec nj = raw_node_at(ev_nodes, ev_n, final_node, j);
 		bool		can_coal = j + 1 < raw_n && !sift_scope_independent_slices(b->spec.flags, b->spec.time_leaf) &&
-			end_coalescible_meta(nj->d.nrefs, raw_node_at(ev_nodes, ev_n, final_node, j + 1)->d.nrefs);
+			end_coalescible_meta(nj.d.nrefs, raw_node_at(ev_nodes, ev_n, final_node, j + 1).d.nrefs);
 
 		if (can_coal)
 		{
@@ -377,9 +386,8 @@ emit_key_nodes_coalesced_pool(const SiftScopeBuild *b, SiftEmitStream *st, const
 		if (can_coal)
 		{
 			StringInfoData blk;
-			CoalescedRec *dst = &cn[nout++];
 
-			dst->first_arrival = nj->first_arrival;
+			dst->first_arrival = nj.first_arrival;
 			j = coalesce_end_run(b, l1_sec, ev_nodes, ev_n, final_node, final_blk,
 								 j, &cur, &next, &dst->node, &blk);
 			if (!have_coal)
@@ -395,55 +403,56 @@ emit_key_nodes_coalesced_pool(const SiftScopeBuild *b, SiftEmitStream *st, const
 		}
 		else
 		{
-			CoalescedRec *dst = &cn[nout++];
-
-			dst->node = nj->d;
-			dst->block_off = j == ev_n ? 0 : nj->block_off;
-			dst->block_len = nj->block_len;
-			dst->first_arrival = nj->first_arrival;
+			dst->node = nj.d;
+			dst->block_off = j == ev_n ? 0 : nj.block_off;
+			dst->block_len = nj.block_len;
+			dst->first_arrival = nj.first_arrival;
 			dst->src = j == ev_n ? COAL_SRC_FINAL : COAL_SRC_L1POOL;
 			j++;
 		}
+		sift_scsort_put(ordered, dst);
+		nout++;
 	}
-	if (nout > 1)
-		qsort(cn, nout, sizeof(CoalescedRec), coalesced_cmp);
+	sorted = sift_scsort_finish(ordered);
 	if (have_coal)
 		coal_sec = sift_scpool_section(coal_pool);
 	for (uint32 j = 0; j < nout; j++)
 	{
 		SiftKeyNodeRec nr = {0};
+		CoalescedRec cn;
 
-		nr.node = cn[j].node;
-		nr.block_len = cn[j].block_len;
-		nr.block_off = cn[j].block_off;
-		if (cn[j].src == COAL_SRC_POOL)
+		sift_scope_bytes_read(&sorted, (uint64) j * sizeof(cn), sizeof(cn), &cn);
+		nr.node = cn.node;
+		nr.block_len = cn.block_len;
+		nr.block_off = cn.block_off;
+		if (cn.src == COAL_SRC_POOL)
 		{
-			nr.block = coal_sec.p != NULL ? coal_sec.p + cn[j].block_off : NULL;
+			nr.block = coal_sec.p != NULL ? coal_sec.p + cn.block_off : NULL;
 			nr.sec = coal_sec.p != NULL ? NULL : &coal_sec;
 		}
-		else if (cn[j].src == COAL_SRC_FINAL)
+		else if (cn.src == COAL_SRC_FINAL)
 			nr.block = final_blk->data;
 		else
 		{
-			nr.block = l1_sec->p != NULL ? l1_sec->p + cn[j].block_off : NULL;
+			nr.block = l1_sec->p != NULL ? l1_sec->p + cn.block_off : NULL;
 			nr.sec = l1_sec->p != NULL ? NULL : l1_sec;
 		}
 		sift_emit_stream_l1_node(st, &nr);
-		mtotal += cn[j].node.member_count;
-		for (uint32 q = 0; q < cn[j].node.nrefs; q++)
-			remap[cn[j].first_arrival + q] = final++;
+		mtotal += cn.node.member_count;
+		sift_scsort_put(remap, &(SiftArrivalRange) {cn.first_arrival, final});
+		final += cn.node.nrefs;
 	}
-	pfree(cn);
+	sift_scsort_close(ordered);
 	*out_nnodes = nout;
 	*out_final = final;
 	*out_member_total = mtotal;
 }
 
 static void
-emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, const SiftScopeSection *l1_sec,
-								const NodeRec *ev_nodes, uint32 ev_n,
+emit_key_nodes_coalesced_stream(SiftScopeBuild *b, SiftEmitStream *st, const SiftScopeSection *l1_sec,
+								const SiftScopeSection *ev_nodes, uint32 ev_n,
 								const NodeRec *final_node, const StringInfoData *final_blk,
-								uint64 pool_limit, uint32 *remap,
+								uint64 pool_limit, SiftScopeSort *remap,
 								uint32 *out_nnodes, uint32 *out_final, uint64 *out_member_total)
 {
 	MemoryContext cx = CurrentMemoryContext;
@@ -468,7 +477,7 @@ emit_key_nodes_coalesced_stream(const SiftScopeBuild *b, SiftEmitStream *st, con
 
 static void
 emit_node_direct(SiftEmitStream *st, const SiftScopeSection *l1_sec,
-				 const NodeRec *nd, const char *inline_blk, uint32 *remap, uint32 *final)
+				 const NodeRec *nd, const char *inline_blk, SiftScopeSort *remap, uint32 *final)
 {
 	SiftKeyNodeRec nr = {0};
 
@@ -483,8 +492,8 @@ emit_node_direct(SiftEmitStream *st, const SiftScopeSection *l1_sec,
 		nr.block_off = nd->block_off;
 	}
 	sift_emit_stream_l1_node(st, &nr);
-	for (uint32 q = 0; q < nd->d.nrefs; q++)
-		remap[nd->first_arrival + q] = (*final)++;
+	sift_scsort_put(remap, &(SiftArrivalRange) {nd->first_arrival, *final});
+	*final += nd->d.nrefs;
 }
 
 /* A cube and its tables ready for the object, where they are: the tables in order, an empty cube clean (the run's context goes with the object) */
@@ -558,7 +567,7 @@ update_stream_room(SiftScopeBuild *b, SiftEmitStream *st)
 
 /* The next key to lay out and its nodes: of the runs when raw is not NULL, else of the run in hand, whose nodes are in its order from *n */
 static KeyAcc *
-end_next_key(SiftScopeBuild *b, SiftSbldRawIter *raw, const SiftScopeSection *l1_sec, uint32 ki, uint32 *n, NodeRec **nodes, uint32 *nnodes)
+end_next_key(SiftScopeBuild *b, SiftSbldRawIter *raw, const SiftScopeSection *l1_sec, uint32 ki, uint32 *n, SiftScopeSection *nodes, uint32 *nnodes)
 {
 	const uint32 first = *n;
 
@@ -569,7 +578,8 @@ end_next_key(SiftScopeBuild *b, SiftSbldRawIter *raw, const SiftScopeSection *l1
 	while (*n < b->nnodes && b->nodes[*n].pm_ord == b->keys[ki]->ord)
 		(*n)++;
 	*nnodes = *n - first;
-	*nodes = *nnodes > 0 ? b->nodes + first : NULL;
+	*nodes = (SiftScopeSection) {.p = *nnodes > 0 ? (const char *) (b->nodes + first) : NULL,
+		.len = (uint64) *nnodes * sizeof(NodeRec)};
 	return b->keys[ki];
 }
 
@@ -592,6 +602,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	MemoryContext key_cx;
 	uint64		pool_limit;
 
+	sift_phase_visit(sift_resource_id(scope_build_windows, build_end_emit_visits, count));
 	sift_phase_visit(sift_resource_id(scope_build_merge, build_end_emit_visits, count));
 	sift_mheap_free(&b->open);
 	sift_mheap_free(&b->open_small);
@@ -696,13 +707,13 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		SiftScopeYearTable l2_years = {0};
 		SiftKeyExcl excl_rec = {0};
 		NodeRec		final_node = {0};
-		NodeRec	   *ev_nodes;
+		SiftScopeSection ev_nodes;
 		StringInfoData final_blk = {0};
 		bool		has_final = false;
 		uint32		ev_n,
 					raw_n,
 					final = 0;
-		uint32	   *remap;
+		SiftScopeSort *remap = &b->end_work.remap;
 		StringInfoData mm = {0},
 					l2 = {0},
 					slot = {0};
@@ -718,14 +729,10 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		}
 		settle_key(b, k);
 		if (k->l2_from_l1)
-			sift_sbld_l2_from_nodes(b, k, &l1_sec, ev_nodes, ev_n);
-		remap = palloc(sizeof(uint32) * Max(k->narrivals, 1));
+			sift_sbld_l2_from_nodes(b, k, &l1_sec, &ev_nodes, ev_n);
 		if (k->spill.file >= 0)
-		{
-			for (uint32 j = 0; j < ev_n; j++)
-				remap[ev_nodes[j].first_arrival] = j;
-			sift_sbld_unspill(b, k, &l1_sec, ev_nodes, remap);
-		}
+			sift_sbld_unspill(b, k, &l1_sec, &ev_nodes, ev_n);
+		sift_scsort_init(remap, key_cx, b->pool_budget, sizeof(SiftArrivalRange), sift_cmp_u32, false);
 		if (k->nrefs > 0)
 		{
 			has_final = true;
@@ -733,33 +740,35 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			sift_sbld_fold_l1_to_l2(b, k);
 			sift_sbld_release_open_l1(k);
 		}
+		sift_sbld_time_cut(b, k, true);
 		raw_n = ev_n + (has_final ? 1 : 0);
 		sift_emit_stream_key_begin(st);
 		if (b->evictions > 0 && raw_n > 1)
 		{
 			uint64		mtotal = 0;
 
-			emit_key_nodes_coalesced_stream(b, st, &l1_sec, ev_nodes, ev_n,
+			emit_key_nodes_coalesced_stream(b, st, &l1_sec, &ev_nodes, ev_n,
 											has_final ? &final_node : NULL, has_final ? &final_blk : NULL,
 											pool_limit, remap, &rec.nnodes, &final, &mtotal);
 			rec.root.member_count = (uint32) Min(mtotal, (uint64) UINT32_MAX);
 		}
 		else
 		{
-			uint32		ins = ev_n;
+			bool		pending = has_final;
 
-			if (has_final)
+			for (uint32 j = 0; j < ev_n; j++)
 			{
-				ins = 0;
-				while (ins < ev_n && node_cmp(&ev_nodes[ins], &final_node) < 0)
-					ins++;
+				NodeRec		node = raw_node_at(&ev_nodes, ev_n, NULL, j);
+
+				if (pending && node_cmp(&node, &final_node) >= 0)
+				{
+					emit_node_direct(st, &l1_sec, &final_node, final_blk.data, remap, &final);
+					pending = false;
+				}
+				emit_node_direct(st, &l1_sec, &node, NULL, remap, &final);
 			}
-			for (uint32 j = 0; j < ins; j++)
-				emit_node_direct(st, &l1_sec, &ev_nodes[j], NULL, remap, &final);
-			if (has_final)
+			if (pending)
 				emit_node_direct(st, &l1_sec, &final_node, final_blk.data, remap, &final);
-			for (uint32 j = ins; j < ev_n; j++)
-				emit_node_direct(st, &l1_sec, &ev_nodes[j], NULL, remap, &final);
 			rec.nnodes = raw_n;
 			rec.root.member_count = (uint32) Min(k->member_total, UINT32_MAX);
 		}
@@ -779,12 +788,13 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			rec.root.flags |= SIFT_L2_SINGLE_L1;
 		if (k->l2_months.n > 0)
 			rec.root.flags |= SIFT_L2_HAS_MONTHS;
-		initStringInfo(&l2);
-		sift_l2_block(&l2, &rec.root, &k->l2_all, &k->l2_months);
-		rec.l2block = l2.data;
-		rec.l2block_len = l2.len;
-		rec.l2block_off = 0;
-		rec.root.all_cube_off = 0;
+		if (b->end_work.time.order.n == 0)
+		{
+			initStringInfo(&l2);
+			sift_l2_block(&l2, &rec.root, &k->l2_all, &k->l2_months);
+			rec.l2block = l2.data;
+			rec.l2block_len = l2.len;
+		}
 		if (has_time)
 		{
 			if (k->l2_months.n > 1)
@@ -817,10 +827,14 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			for (uint32 q = 0; q < b->nrings; q++)
 				sift_topk_release(&k->ring[q]);
 		}
-		if (sift_mmap_stored(&k->mmap, final, k->l2_months.n))
+		if (b->end_work.time.order.n > 0)
+			sift_sbld_time_emit(b, st, k, &rec);
+		if (sift_mmap_stored(&k->mmap, final, rec.root.nmonths))
 		{
+			SiftScopeSection ranges = sift_scsort_finish(remap);
+
 			initStringInfo(&mm);
-			sift_mmap_write(&k->mmap, k->narrivals, remap, &mm);
+			sift_mmap_write(&k->mmap, k->narrivals, &ranges, &mm);
 			rec.monthmap = mm.data;
 			rec.root.monthmap_len = mm.len;
 			rec.root.flags |= SIFT_L2_HAS_MONTHMAP;
@@ -837,8 +851,16 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			update_stream_room(b, st);
 		sift_emit_stream_key_finish(st, &rec);
 
-		pfree(remap);
-		pfree(l2.data);
+		sift_scsort_close(remap);
+		if (raw != NULL)
+			sift_scpool_close(&b->end_work.nodes);
+		if (l2.data != NULL)
+			pfree(l2.data);
+		else
+		{
+			sift_scpool_close(&b->end_work.time.block);
+			b->end_work.time = (TimeRuns) {0};
+		}
 		if (has_time)
 			sift_syear_free(&l2_years);
 		if (rec.excl != NULL)
@@ -862,16 +884,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	pfree(b->keys);
 	b->keys = NULL;
-	if (b->homes.npart_recs > 0)
-	{
-		em.route_parts = b->homes.part_recs;
-		em.route_nparts = b->homes.npart_recs;
-	}
-	else if (b->homes.nhomes > 0)
-	{
-		em.route_homes = b->homes.homes;
-		em.route_nhomes = b->homes.nhomes;
-	}
+	if (b->homes.parts.n > 0)
+		em.route_parts = sift_scsort_finish(&b->homes.parts);
 	em.dim_desc = b->spec.dim_desc;
 	em.ndims_meta = b->spec.shape.ndims;
 	em.rollup_def = b->spec.shape.rollup;
@@ -880,6 +894,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.dict_src = &b->dict;
 	MemoryContextSwitchTo(b->out_cx);
 	sift_emit_stream_finish(st, &em);
+	sift_scsort_close(&b->homes.parts);
 	*stp = NULL;
 	MemoryContextSwitchTo(old);
 }
@@ -929,6 +944,7 @@ static void
 run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), void (*drop_em) (SiftEntityMonthAcc *))
 {
 	close_file(&b->spills);
+	sift_sbld_end_close(&b->end_work, &b->homes.parts, close_file);
 	close_file(&b->l0pool.spill.file);
 	close_file(&b->entries_pool.spill.file);
 	close_file(&b->l1pool.spill.file);
