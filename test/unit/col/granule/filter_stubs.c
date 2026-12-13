@@ -8,6 +8,8 @@
 
 #include "test/common/pgshim.h"
 
+int			work_mem = 4096;
+
 #define UNREACHED(name) \
 	void name(void) { pgshim_unreached(#name); }
 

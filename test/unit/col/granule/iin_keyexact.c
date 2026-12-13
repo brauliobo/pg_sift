@@ -272,14 +272,14 @@ test_key_exists_chunk_and_zone(const GranuleFixture *fx)
 					nulls = {.min = 4,.max = 7,.nnull = 1},
 					point = {.min = 9,.max = 9},
 					miss = {.min = 10,.max = 12};
-		SiftPredSet ps = {.cx = CurrentMemoryContext};
+		SiftPredSet *ps = sift_f2_pred_sets_new(CurrentMemoryContext, 1);
 
-		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, false, &ps) == Z_ALL);
-		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &gap, 100, false, &ps) == Z_MAYBE);
-		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &nulls, 100, false, &ps) == Z_MAYBE);
-		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &point, 100, false, &ps) == Z_ALL);
-		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &miss, 100, false, &ps) == Z_NONE);
-		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, true, &ps) == Z_MAYBE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, false, ps) == Z_ALL);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &gap, 100, false, ps) == Z_MAYBE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &nulls, 100, false, ps) == Z_MAYBE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &point, 100, false, ps) == Z_ALL);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &miss, 100, false, ps) == Z_NONE);
+		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, true, ps) == Z_MAYBE);
 		SIFT_CHECK(sift_f2_zone_verdict(&d, &p, &run, 100, false, NULL) == Z_MAYBE);
 	}
 }
