@@ -392,49 +392,40 @@ move_scope(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPa
 }
 
 /*
- * The pieces of the stream of a part that lie at or above the cut are copied into the free blocks below it, as they are, under the generation they have (no page is decoded or encoded, the
- * descriptor keeps its generation and takes a new header): the part is not rewritten whole, which a part larger than the free space below it, or a free space in many pieces, could not be.
- * Runs 100% online under per-partition locks without acquiring AccessExclusiveLock on the relation.
+ * Copy pieces at or above cut below it without re-encoding; runs online under per-partition locks.
+ * On error, mark orphan sweep for any blocks taken below cut.
  */
-static PiecesMove
-move_pieces_of(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
-{
-	PiecesMove	moved;
-	uint64		part_id;
-
-	if (is_scope(kind))
-		return move_scope(rel, kind, it, part, cut, whole);
-	part_id = it->entry->part_id;
-	if (!sift_part_lock_acquire(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock, true))
-		return PIECES_SKIPPED;
-	PG_TRY();
-	{
-		moved = move_pieces_locked(rel, it, cut, whole);
-	}
-	PG_FINALLY();
-	{
-		sift_part_lock_release(rel, part_id, SIFT_PART_COMPACT, ExclusiveLock);
-	}
-	PG_END_TRY();
-	return moved;
-}
-
-/* The blocks a move took below the cut are named by no manifest when it fails: the orphan sweep is told to look for them */
 static PiecesMove
 move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPart *part, BlockNumber cut, const SiftTailPick *whole)
 {
 	PiecesMove volatile moved = PIECES_SKIPPED;
+	Relation	prev = sift_fsm_meta_move_set(rel);
 
 	PG_TRY();
 	{
-		moved = move_pieces_of(rel, kind, it, part, cut, whole);
+		if (is_scope(kind))
+			moved = move_scope(rel, kind, it, part, cut, whole);
+		else if (sift_part_lock_acquire(rel, it->entry->part_id, SIFT_PART_COMPACT, ExclusiveLock, true))
+		{
+			PG_TRY();
+			{
+				moved = move_pieces_locked(rel, it, cut, whole);
+			}
+			PG_FINALLY();
+			{
+				sift_part_lock_release(rel, it->entry->part_id, SIFT_PART_COMPACT, ExclusiveLock);
+			}
+			PG_END_TRY();
+		}
 	}
 	PG_CATCH();
 	{
+		sift_fsm_meta_move_set(prev);
 		sift_fsm_note_orphans(&rel->rd_locator);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	sift_fsm_meta_move_set(prev);
 	return moved;
 }
 

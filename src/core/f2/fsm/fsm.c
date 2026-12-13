@@ -731,7 +731,8 @@ sift_fsm_alloc_meta_page(Relation rel)
 	uint32		holdoff;
 
 	sift_fsm_track_alloc(rel);
-	if (sift_lease_page_pop(&rel->rd_locator, &blk) || (meta_pool_refill(rel) && sift_lease_page_pop(&rel->rd_locator, &blk)))
+	if (!sift_fsm_meta_move_active(rel) &&
+		(sift_lease_page_pop(&rel->rd_locator, &blk) || (meta_pool_refill(rel) && sift_lease_page_pop(&rel->rd_locator, &blk))))
 		return blk;
 	holdoff = InterruptHoldoffCount;
 	c = ctx_open_shared(rel);

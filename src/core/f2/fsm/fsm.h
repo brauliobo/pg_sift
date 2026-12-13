@@ -370,7 +370,7 @@ extern bool sift_fsm_is_meta_block(Relation rel, BlockNumber blk);
  * The pages in use of the metadata slabs that start at or above from that the free pages of the slabs below it do not hold (0: all fit): a commit that rewrites a page takes the lowest free one.
  * for_move: the pages that the commits which move them write, and the reserve the slabs must keep free for the ones above to be given back, are asked of the slabs below too.
  */
-extern void sift_fsm_meta_move_set(Relation rel);
+extern Relation sift_fsm_meta_move_set(Relation rel);
 extern bool sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages);
 extern uint32 sift_fsm_meta_short_below(Relation rel, BlockNumber from, bool for_move);
 

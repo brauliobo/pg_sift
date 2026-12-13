@@ -36,10 +36,13 @@ adopt_below(Relation rel, const SiftExtent *ext, int n)
 
 static Relation moving_meta;
 
-void
+Relation
 sift_fsm_meta_move_set(Relation rel)
 {
+	Relation	prev = moving_meta;
+
 	moving_meta = rel;
+	return prev;
 }
 
 bool
@@ -51,15 +54,19 @@ sift_fsm_meta_move_active(Relation rel)
 bool
 sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages)
 {
-	const bool exclusive = sift_fsm_meta_move_active(rel);
+	const bool	exclusive = sift_fsm_meta_move_active(rel);
 	uint32		lack = sift_fsm_meta_move_short_below(rel, cut, pages, exclusive);
-	SiftExtent	ext;
+	SiftExtent	ext[16];
+	int			n;
 
 	if (lack == 0)
 		return true;
-	if (lack > SIFT_FSM_META_SLAB || sift_fsm_alloc_below(rel, pg_nextpower2_32(lack), cut, true, &ext, 1) == 0)
+	if (lack > SIFT_FSM_META_SLAB)
 		return false;
-	adopt_below(rel, &ext, 1);
+	n = sift_fsm_alloc_below(rel, lack, cut, true, ext, (int) Min(lack, (uint32) lengthof(ext)));
+	if (n == 0)
+		return false;
+	adopt_below(rel, ext, n);
 	return sift_fsm_meta_move_short_below(rel, cut, pages, exclusive) == 0;
 }
 
