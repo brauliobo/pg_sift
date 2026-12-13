@@ -84,6 +84,7 @@ sift_tbl_f2_parallelscan_reinitialize(Relation rel pg_attribute_unused(), Parall
 	SiftTblF2Parallel *par = (SiftTblF2Parallel *) pscan;
 
 	memset(&par->cursor, 0, sizeof(par->cursor));
+	par->has_image = false;
 	par->window.n = par->next = par->taken = 0;
 }
 

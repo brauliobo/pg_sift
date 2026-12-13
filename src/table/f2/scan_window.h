@@ -59,6 +59,7 @@ typedef struct SiftTblF2Parallel
 	SiftScanWork work;
 	UnitCursor	cursor;
 	PGAlignedBlock image;
+	bool		has_image;
 	ScanWindow	window;
 	int			next;
 	uint32		taken;

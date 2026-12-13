@@ -676,14 +676,16 @@ claim_span(SiftTblF2Scan *s)
 	if (par->next == w->n)
 	{
 		c->source.chain.what = "the list of a partition";
-		if (c->source.offset)
+		/* source_edit() can close c->source.image while c->source.offset > 0; only restore a saved image */
+		if (par->has_image)
 			c->source.image = memcpy(MemoryContextAlloc(s->cx, BLCKSZ), par->image.data, BLCKSZ);
 		bool more = list_units(s, c, w, 0);
 
 		c->source.chain.what = NULL;
 		c->source.chain.rel = NULL;
 
-		if (c->source.image != NULL)
+		par->has_image = c->source.image != NULL;
+		if (par->has_image)
 		{
 			memcpy(par->image.data, c->source.image, BLCKSZ);
 			pfree(c->source.image);
