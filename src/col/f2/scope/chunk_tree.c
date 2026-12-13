@@ -36,10 +36,25 @@ ctree_hot_sub_copy(const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 exp
 #endif
 }
 
+static bool
+reader_cached(ScopeChunkReader *r, const ScopeHotSubKey *key, uint32 off, uint32 len, uint32 total, char *dst, bool reused)
+{
+	const bool hit = !r->verify && ctree_hot_sub_copy(key, off, len, total, dst);
+
+#ifdef SIFT_TESTING
+	if (!r->verify && reused)
+	{
+		sift_f2_scope_chunk_stats.reused_hot_hits += hit;
+		sift_f2_scope_chunk_stats.reused_hot_misses += !hit;
+	}
+#endif
+	return hit;
+}
+
 static void
 reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 {
-	ScopeHotSubKey key = sift_scope_sub_key(r, r->hdr.hot_hdr_off, SIFT_SCOPE_STREAM_HOT_HDR, r->hdr.hot_hdr_crc);
+	ScopeHotSubKey key = sift_scope_sub_key(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, SIFT_SCOPE_STREAM_HOT_HDR, r->hdr.hot_hdr_crc);
 	char	   *raw;
 
 	if (!sift_range_within(local, len, r->hdr.hot_hdr_raw_len))
@@ -154,19 +169,10 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 		const uint64 take = Min(len, (uint64) (SIFT_SCOPE_CHUNK_BYTES - in_sub));
 		const uint32 sub_raw_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES,
 												stream_raw_len - (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES);
-		const ScopeHotSubKey key = sift_scope_sub_key(r, blob_off, stream_id, sub_idx);
-		const bool hot_hit = !r->verify && ctree_hot_sub_copy(&key, in_sub, (uint32) take, sub_raw_len, dst);
+		const ScopeHotSubKey key = sift_scope_sub_key(r, blob_off, blob_len, stream_id, sub_idx);
+		const bool reused = key.chunk_gen < r->part->hdr.part_gen;
 
-#ifdef SIFT_TESTING
-		const bool reused = (blob_off & SIFT_SCOPE_EXTENT_BIT) && key.chunk_gen < r->part->hdr.part_gen;
-
-		if (!r->verify && reused)
-		{
-			sift_f2_scope_chunk_stats.reused_hot_hits += hot_hit;
-			sift_f2_scope_chunk_stats.reused_hot_misses += !hot_hit;
-		}
-#endif
-		if (!hot_hit)
+		if (!reader_cached(r, &key, in_sub, (uint32) take, sub_raw_len, dst, reused))
 		{
 			ScopeSubLruSlot *victim = &r->lru[0];
 			ScopeSubLruSlot *hit = NULL;
@@ -278,9 +284,9 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 		const uint64 take = Min(len, (uint64) (SIFT_SCOPE_CHUNK_BYTES - in_sub));
 		const uint32 sub_raw_len = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES,
 												total_raw - (uint64) sub_idx * SIFT_SCOPE_CHUNK_BYTES);
-		const ScopeHotSubKey key = sift_scope_sub_key(r, ch->hot_off, SIFT_SCOPE_STREAM_COMPACT, sub_idx);
+		const ScopeHotSubKey key = sift_scope_sub_key(r, ch->hot_off, ch->hot_len, SIFT_SCOPE_STREAM_COMPACT, sub_idx);
 
-		if (r->verify || !ctree_hot_sub_copy(&key, in_sub, (uint32) take, sub_raw_len, dst))
+		if (!reader_cached(r, &key, in_sub, (uint32) take, sub_raw_len, dst, key.chunk_gen < r->part->hdr.part_gen))
 		{
 			ScopeSubLruSlot *hit = NULL;
 
@@ -353,7 +359,7 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 				{
 					const uint64 soff = (uint64) si * SIFT_SCOPE_CHUNK_BYTES;
 					const uint32 slen = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, total_raw - soff);
-					const ScopeHotSubKey skey = sift_scope_sub_key(r, ch->hot_off, SIFT_SCOPE_STREAM_COMPACT, si);
+					const ScopeHotSubKey skey = sift_scope_sub_key(r, ch->hot_off, ch->hot_len, SIFT_SCOPE_STREAM_COMPACT, si);
 
 					if (r->verify || r->no_put || !sift_scope_hot_sub_put(&skey, r->relhash, raw + soff, slen))
 					{

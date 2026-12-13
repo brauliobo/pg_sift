@@ -13,6 +13,7 @@ typedef struct EmPack
 	SiftScopeWrite *out;
 	uint64		em_start;
 	uint64		packed_start;
+	uint16		tag;
 	ScopeEmSpan *spans;
 	uint32		n;
 	Size		cap;
@@ -40,7 +41,7 @@ emit_span(EmPack *p, uint64 raw_off, uint32 raw_len, const SiftScopeSection *enc
 		.encoded_len = len,.entries = encoded != NULL,.cube_base = cube_base
 	};
 	sift_scope_write(p->out, packed.data, packed.len);
-	p->out->mark(p->out->arg, off, packed.len, SEC_SCOPE_COW_EM);
+	p->out->mark(p->out->arg, off, packed.len, p->tag);
 	pfree(packed.data);
 }
 
@@ -107,9 +108,9 @@ emit_entries(EmPack *p, const SiftScopeEntityMonthHeader *h)
 }
 
 uint64
-sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64 section_len, SiftScopeWrite *out)
+sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64 section_len, uint64 pair_data, SiftScopeWrite *out)
 {
-	EmPack		p = {.raw = raw,.out = out,.em_start = start,.packed_start = out->len};
+	EmPack		p = {.raw = raw,.out = out,.em_start = start,.packed_start = out->len,.tag = SEC_SCOPE_COW_EM};
 	SiftScopeEntityMonthHeader h;
 	uint64		cube_start = 0,
 				range = 0;
@@ -132,6 +133,13 @@ sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64
 	emit_raw(&p, h.fences_off, h.entries_off);
 	emit_entries(&p, &h);
 	entries_end = h.entries_off + (uint64) h.nentries * sizeof(SiftScopeEntityMonthEntry);
+	if (pair_data != 0)
+	{
+		emit_raw(&p, entries_end, section_len);
+		p.tag = SEC_SCOPE_COW_CHUNK;
+		emit_raw(&p, section_len, pair_data - start);
+		entries_end = pair_data - start;
+	}
 	emit_raw(&p, entries_end, len);
 	sift_scope_write(out, p.spans, (uint64) p.n * sizeof(*p.spans));
 	sift_scope_write(out, &p.n, sizeof(p.n));

@@ -332,11 +332,14 @@ sift_f2s_input_buildable(Relation heap, Relation rel, SiftF2Store *store, const 
 	sift_phase_visit(sift_resource_id(scope_build_scan, f2s_input_buildable_visits, count));
 	if (!sift_f2s_is_table(store))
 		return true;
-	if (input != NULL && input->has_l0)
-		return false;
-	for (int i = 0; i < mr->n; i++)
-		if (sift_part_l0_head(rel, &mr->entries[i]) != InvalidBlockNumber)
+	if (cfg->owner == NULL)
+	{
+		if (input != NULL && input->has_l0)
 			return false;
+		for (int i = 0; i < mr->n; i++)
+			if (sift_part_l0_head(rel, &mr->entries[i]) != InvalidBlockNumber)
+				return false;
+	}
 	scan.cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope build check");
 	if (input == NULL)
 		sift_f2s_capture(&scan, mr, 0);
@@ -536,7 +539,7 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 	{
 		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
 		pairs = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
-		pairs->from_btree &= !keep_pairs;
+		pairs->from_btree &= !keep_pairs && summary == NULL;
 		cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
 	}
 	scan.pm = pairs;

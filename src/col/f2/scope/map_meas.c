@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
@@ -14,6 +15,7 @@
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/map_dispatch.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/memtrack.h"
 #include "table/f2/tbl.h"
@@ -143,7 +145,7 @@ sift_f2s_maps_match(const SiftF2ScopeCfg *cfg, const List *maps)
 		if (slot < base || slot >= cfg->shape.nmeas || cfg->map_meas == NULL || slot - base >= cfg->map_meas->n)
 			return false;
 		m = &cfg->map_meas->entry[slot - base];
-		if (m->val_leaf + 1 != intVal(lsecond(bind)) || strcmp(m->key, strVal(lthird(bind))) != 0)
+		if (!m->key[0] || m->val_leaf + 1 != intVal(lsecond(bind)) || strcmp(m->key, strVal(lthird(bind))) != 0)
 			return false;
 	}
 	return true;
@@ -388,6 +390,7 @@ static void
 finish_maps_pick(MapCount *top, int n, const MapLeafState *st, int nst, bool st_ovf,
 				 const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
+	sift_phase_visit(sift_resource_id(scope_refresh_incremental, finish_maps_pick_visits, count));
 	for (int i = 0; i < n; i++)
 	{
 		uint32		picked = 0;
@@ -408,6 +411,20 @@ finish_maps_pick(MapCount *top, int n, const MapLeafState *st, int nst, bool st_
 			memcpy(top[i].m.bin_cut, cut, sizeof(top[i].m.bin_cut));
 		maps->entry[maps->n++] = top[i].m;
 	}
+	if (cfg->owner != NULL && !sift_f2s_lists_possible(store, cfg))
+		for (int i = 0; i < n && cfg->shape.nmeas + maps->n < SIFT_SCOPE_MEAS_CAP; i++)
+		{
+			SiftScopeMapMeasure spare = maps->entry[i];
+
+			for (int j = 0; j < i; j++)
+				if (maps->entry[j].val_leaf == spare.val_leaf)
+					spare.complete = false;
+			if (!spare.complete)
+				continue;
+			spare.slot = cfg->shape.nmeas + maps->n;
+			memset(spare.key, 0, sizeof(spare.key));
+			maps->entry[maps->n++] = spare;
+		}
 	bind_maps(cfg, store, maps);
 }
 
@@ -582,10 +599,25 @@ sift_f2s_granule_elems(Relation rel, SiftPart *part, uint32 g, const bool *want,
 	*n_out = n;
 	return cells;
 }
-
+static bool
+map_key(const SiftScopeMapMeasures *maps, const SiftScopeMapMeasure *rep, const char *str, uint32 len, SiftScopeMapMeasures *append)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_incremental, map_key_visits, count));
+	if (maps_have_key(maps, rep->val_leaf, str, len))
+		return true;
+	if (append == NULL || !len || len >= sizeof(rep->key) || pg_encoding_verifymbstr(PG_UTF8, str, len) != len)
+		return false;
+	for (int i = 0; i < append->n; i++)
+		if (append->entry[i].val_leaf == rep->val_leaf && !append->entry[i].key[0])
+		{
+			memcpy(append->entry[i].key, str, len);
+			return true;
+		}
+	return false;
+}
 static bool
 map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasures *maps,
-					const SiftScopeMapMeasure *rep, int parent, int key)
+					const SiftScopeMapMeasure *rep, int parent, int key, SiftScopeMapMeasures *append)
 {
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 	bool	   *want = palloc0(part->hdr.ncols);
@@ -600,7 +632,7 @@ map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapM
 		SiftStrCell *keys = sift_f2s_granule_elems(p->rel, part, g, want, parent, key, &n);
 
 		for (uint32 e = 0; e < n && ok; e++)
-			ok = !keys[e].isnull && maps_have_key(maps, rep->val_leaf, keys[e].p, keys[e].len);
+			ok = !keys[e].isnull && map_key(maps, rep, keys[e].p, keys[e].len, append);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
 	}
@@ -609,7 +641,7 @@ map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapM
 }
 
 static bool
-map_part_leaf_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasures *maps, const SiftScopeMapMeasure *rep)
+map_part_leaf_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasures *maps, const SiftScopeMapMeasure *rep, SiftScopeMapMeasures *append)
 {
 	int			parent, key, val;
 	const SiftPartDict *d;
@@ -619,9 +651,9 @@ map_part_leaf_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeM
 		return false;
 	d = sift_part_dict_load(p->rel, sift_f2s_slot_part(p, s), key, SIFT_DICT_KIND_STR);
 	if (d == NULL)
-		return map_granule_keys_in(p, s, maps, rep, parent, key);
+		return map_granule_keys_in(p, s, maps, rep, parent, key, append);
 	for (uint32 c = 0; c < d->n; c++)
-		if (!maps_have_key(maps, rep->val_leaf, d->bytes + d->off[c], d->off[c + 1] - d->off[c]))
+		if (!map_key(maps, rep, d->bytes + d->off[c], d->off[c + 1] - d->off[c], append))
 			return false;
 	return true;
 }
@@ -643,56 +675,28 @@ sift_f2s_maps_slot_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		for (int j = 0; j < i && first; j++)
 			if (((p->map_meas >> maps->entry[j].slot) & 1) && maps->entry[j].val_leaf == m->val_leaf)
 				first = false;
-		if (first && (!m->complete || !map_part_leaf_complete(p, s, maps, m)))
+		if (first && (!m->complete || !map_part_leaf_complete(p, s, maps, m, NULL)))
 			return false;
 	}
 	return true;
 }
 
 bool
-sift_f2s_maps_added_parts_ok(Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg,
-							 const SiftManifestRead *mr, const SiftF2PartDiff *diff,
-							 const SiftScopeMapMeasures *maps)
+sift_f2s_maps_append(SiftF2ScopeParts *p, SiftScopeMapMeasures *maps)
 {
-	bool		any_complete = false, ok = true;
-	MemoryContext tmp, old;
-	SiftF2ScopeParts *p;
+	sift_phase_visit(sift_resource_id(scope_refresh_incremental, f2s_maps_append_visits, count));
+	for (int s = p->n - 1; s >= 0 && p->s[s].base >= p->meta->hdr.total_granules; s--)
+		for (int i = 0; i < maps->n; i++)
+		{
+			SiftScopeMapMeasure *m = &maps->entry[i];
+			bool		first = true;
 
-	for (int i = 0; i < maps->n && !any_complete; i++)
-		any_complete |= maps->entry[i].complete != 0;
-	if (!any_complete || diff->nadded == 0)
-		return true;
-	tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift maps added parts");
-	old = MemoryContextSwitchTo(tmp);
-	p = sift_f2s_parts_new(rel, store, rel, cfg, NULL, NULL, (int) diff->nadded);
-	for (int k = 0; k < mr->n; k++)
-	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
-
-		for (int j = 0; j < np; j++)
-			for (uint32 a = 0; a < diff->nadded; a++)
-				if (parts[j].part_gen == diff->added[a].part_gen)
-				{
-					sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, 0, diff->added[a].ngranules);
-					break;
-				}
-		pfree(parts);
-	}
-	for (int s = 0; s < p->n && ok; s++)
-		for (int i = 0; i < maps->n && ok; i++)
-			if (maps->entry[i].complete)
-			{
-				bool		first = true;
-
-				for (int j = 0; j < i && first; j++)
-					first &= !(maps->entry[j].complete && maps->entry[j].val_leaf == maps->entry[i].val_leaf);
-				if (first && !map_part_leaf_complete(p, &p->s[s], maps, &maps->entry[i]))
-					ok = false;
-			}
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(tmp);
-	return ok;
+			for (int j = 0; j < i && first; j++)
+				first = maps->entry[j].val_leaf != m->val_leaf;
+			if (first && m->complete && !map_part_leaf_complete(p, &p->s[s], maps, m, maps))
+				return false;
+		}
+	return true;
 }
 
 int32
@@ -866,7 +870,7 @@ sift_f2s_maps_decode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftGranuleV
 			r->meas[m->slot] = out = palloc0(Max(r->n, 1) * sizeof(*out));
 			r->meas_null[m->slot] = nulls = palloc(Max(r->n, 1));
 			memset(nulls, 1, r->n);
-			if (!map_phys(p, s, m, &g, &k, &val))
+			if (!m->key[0] || !map_phys(p, s, m, &g, &k, &val))
 				continue;
 			if ((v->hdr->chunks[k + 1].enc & (SIFT_ENC_MASK | SIFT_ENC_PART_DICT)) == (SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT))
 			{
@@ -979,6 +983,8 @@ sift_f2s_map_slab(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int row, int 
 
 	*value = 0;
 	*isnull = true;
+	if (len == 0)
+		return;
 	for (uint32 e = eoff[row]; e < eoff[row + 1]; e++)
 		if (!rb->isnull[key][e] && rb->slen[key][e] == len && memcmp(rb->s[key][e], map->key, len) == 0)
 		{

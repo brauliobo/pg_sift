@@ -325,6 +325,14 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_build_capture_f2s_clustering_visits:
 		case SIFT_RESOURCE_scope_build_capture_f2s_capture_visits:
 		case SIFT_RESOURCE_scope_build_capture_f2s_cursor_find_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_scope_cow_read_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_span_index_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_f2s_dims_append_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_str_dim_scan_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_finish_maps_pick_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_map_key_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_f2s_maps_append_visits:
+		case SIFT_RESOURCE_scope_refresh_incremental_f2s_merge_pairs_visits:
 		case SIFT_RESOURCE_scope_members_lookup_member_pairs_visits:
 		case SIFT_RESOURCE_scope_members_lookup_f1_scope_key_members_visits:
 		case SIFT_RESOURCE_scope_members_lookup_f2s_read_members_visits:

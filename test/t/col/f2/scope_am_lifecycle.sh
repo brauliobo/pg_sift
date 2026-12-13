@@ -41,6 +41,7 @@ check "sift_table CIC serves Stored summary" test "$(scope_source "$query")" = "
 check "scope and native join agree" test "$(sql cl "SET sift.agg_force = on" "$query")" = "$(sql cl "SET sift.enable_agg = off" "$query")"
 last_maint=$(sql cl "SELECT last_maint_at FROM sift.status('telemetry_scope')")
 sql cl "UPDATE org_members SET org = 2 WHERE member = 1" \
+	"INSERT INTO org_members SELECT g, g % 3 FROM generate_series(37, 1059) g" \
 	"SET sift.agg_force = on" \
 	"SELECT p.org, count(*) FROM telemetry t JOIN org_members p USING (member) GROUP BY p.org" >/dev/null || bail "async pair edit failed"
 refreshed() { [[ $(sql cl "SELECT last_maint_at > '$last_maint' FROM sift.status('telemetry_scope')") == t ]]; }

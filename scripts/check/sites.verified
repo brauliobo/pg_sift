@@ -132,3 +132,6 @@ src/table/f2/ddl.c	hot_blocking_attrs	guarded	the index OID comes from RelationG
 src/col/am/lock.c	auto_parents	fixed	pg_constraint is a fixed system catalog; its scan reads validated foreign keys by child relation OID
 src/col/am/lock.c	named_parents	guarded	the parent lookup allows missing relations and tests OidIsValid; get_attnum returns InvalidAttrNumber for a missing column and the result is tested before making a parent key
 src/col/am/lock.c	prelock_parent	guarded	the parent is opened under AccessShareLock and the serving index OID is checked before opening the index; index_open raises for a missing index
+src/col/f1/conn/keys.c	sift_conn_pred_begin	guarded	the predicate btree comes from the locked pair relation and InvalidOid returns before index_open
+src/col/f2/scope/twohop.c	key_index	guarded	path_index resolves the recorded btree under the scope relation lock and rejects a missing dependency
+src/col/f2/scope/twohop.c	sift_f2s_changed_pairs	guarded	the caller holds the scope index open under lock, so DROP TABLE waits before removing its fact relation

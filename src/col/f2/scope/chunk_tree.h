@@ -144,7 +144,7 @@ typedef struct ScopeEmSpan
 
 typedef struct ScopeChunkReader ScopeChunkReader;
 
-extern uint64 sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64 section_len, SiftScopeWrite *out);
+extern uint64 sift_scope_em_pack(const SiftScopeSection *raw, uint64 start, uint64 len, uint64 section_len, uint64 pair_data, SiftScopeWrite *out);
 extern bool sift_scope_em_decode(const ScopeEmSpan *s, const char *encoded, SiftScopeEntityMonthEntry *entries);
 
 /* Pack flat v2 object bytes/BufFile into chunked Hot/Cold SEC_SCOPE_HDR stream */
@@ -253,6 +253,7 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 };
 
+extern void sift_scope_cow_key(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key);
 extern void sift_scope_cow_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst);
 
 static inline uint32
@@ -285,7 +286,7 @@ sift_scope_ctree_packed_read(ScopeChunkReader *r, uint64 off, uint64 len, void *
 }
 
 static inline ScopeHotSubKey
-sift_scope_sub_key(const ScopeChunkReader *r, uint64 off, uint32 stream, uint32 sub)
+sift_scope_sub_key(const ScopeChunkReader *r, uint64 off, uint64 len, uint32 stream, uint32 sub)
 {
 	ScopeHotSubKey key = {.locator = r->locator,.chunk_gen = r->part->hdr.part_gen,.stream_id = stream,.sub_idx = sub};
 
@@ -296,6 +297,8 @@ sift_scope_sub_key(const ScopeChunkReader *r, uint64 off, uint32 stream, uint32 
 		key.chunk_gen = ext->chunk_gen;
 		key.stream_id = 0;
 	}
+	else if (r->cow != NULL)
+		sift_scope_cow_key(r->cow, off, len, &key);
 	return key;
 }
 

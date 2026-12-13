@@ -93,7 +93,7 @@ cache_match(const SiftF2ScopeParts *p)
 	{
 		PairsCache *slot = &cache[i];
 
-		if (sift_cache_slot_live(&slot->slot) && slot->index == RelationGetRelid(p->sc->owner != NULL ? p->sc->owner : p->rel) && slot->relnumber == p->sc->summary.relNumber && slot->gen == p->pair_gen &&
+		if (sift_cache_slot_live(&slot->slot) && slot->index == RelationGetRelid(p->sc->owner != NULL ? p->sc->owner : p->rel) && slot->relnumber == p->sc->summary.relNumber && slot->gen == p->membership_epoch &&
 			(slot->nkeys == 0 || (slot->nkeys == p->nfkeys && memcmp(slot->keys, p->fkeys, p->nfkeys * sizeof(int64)) == 0)) &&
 			(p->nfkeys > 0 || slot->nunknown == 0))
 			return slot;
@@ -274,7 +274,7 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePai
 	}
 	sift_cache_adopt(cx);
 	sift_pin_cache_fill(&slot->slot, cx);
-	*slot = (PairsCache) {.slot = slot->slot,.index = RelationGetRelid(p->sc->owner != NULL ? p->sc->owner : p->rel),.relnumber = p->sc->summary.relNumber,.gen = p->pair_gen,
+	*slot = (PairsCache) {.slot = slot->slot,.index = RelationGetRelid(p->sc->owner != NULL ? p->sc->owner : p->rel),.relnumber = p->sc->summary.relNumber,.gen = p->membership_epoch,
 		.pm = kept,.keys = keys,.nkeys = nkeys,.unknown = kept_unknown,.nunknown = nunknown};
 	if (!sift_cache_commit())
 		sift_pin_cache_drop(&pairs_pool, &slot->slot);

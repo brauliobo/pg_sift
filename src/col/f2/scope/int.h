@@ -202,6 +202,7 @@ typedef struct SiftF2ScopeParts
 	uint32		nchanged;
 	SiftScopeDirty *key_edits;
 	uint32		nkey_edits;
+	uint64		membership_epoch;
 	uint64		pair_gen;		/* the generation of the object whose pairs are the current ones: the map is the backend's (f2_scope_pairs.c); 0: read it from the pair relation */
 	SiftScopeCubeAcc all;
 	SiftScopeMonthTable months;
@@ -355,6 +356,8 @@ extern bool sift_f2s_int_type(Oid type);
 extern void *sift_f2s_pairs_array(uint64 n, Size width);
 /* km: the map of the codes of the scope key (NULL: an integer key), the statement's own for a read; intern: km is a writer's (the build, the refresh), which gives the keys the store lacks a code */
 extern SiftScopePairMap *sift_f2s_build_pairs(Relation heap, Relation rel, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km);
+extern SiftScopePairMap *sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap, SiftConnKeys *changed);
+extern SiftScopePairMap *sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed);
 extern SiftScopePairMap *sift_f2s_probe_edited(SiftF2ScopeParts *p);
 extern SiftScopePairMap *sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys);
 /* The members are pinned to the current context until sift_pin_cache_unpin(*pin) */
@@ -447,6 +450,8 @@ extern bool sift_f2s_prebuilt(Relation rel, int ord, SiftScopeMeta *m);
 /* gm: the part generations the summary names -> their index in its part map */
 extern void sift_f2s_meta_map(const SiftScopeMeta *m, SiftGenMap *gm);
 extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
+extern bool sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
+								   SiftConnKeys *changed, SiftScopePairMap **edits);
 extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
 extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks);
 extern void sift_f2s_scope_tables_unlock(List *locks);

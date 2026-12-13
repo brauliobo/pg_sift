@@ -457,7 +457,6 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	bool        same;
 	bool        same_mode;
 	bool        scope_snapshot;
-	bool        scope_hot = false;
 	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
 	volatile bool changed = false;
 #ifdef SIFT_TESTING
@@ -508,17 +507,15 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
 			if (info != NULL && ops->build != NULL && plan->total_rows > 0)
 				sift_f2_progress_parts(index, plan->total_rows, 0);
-			scope_hot = ops->kind == SIFT_AM_SCOPE && base->rel->rd_rel->relkind != RELKIND_INDEX &&
-				sift_plan_has_l0(base->rel, &plan, CurrentMemoryContext);
 			header->synced_base_manifest_version = plan->manifest_version;
 			header->derived_state = SIFT_DERIVED_READY;
 		}
 		else
 			header->derived_state = SIFT_DERIVED_BUILDING;
-		if (plan != NULL && !scope_hot && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
+		if (plan != NULL && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
 			l1_parts_current(heap, index, base, ops, &previous, plan, true))
 			sift_uncommitted_guard_disarm(&build->guard);
-		else if (build->ledger.output != NULL || scope_snapshot || scope_hot || !same || !same_mode || (plan != NULL && ops->build == NULL) ||
+		else if (build->ledger.output != NULL || scope_snapshot || !same || !same_mode || (plan != NULL && ops->build == NULL) ||
 			header->derived_state != previous.header.derived_state ||
 			(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
 			 (plan == NULL || !sift_scope_am_delta_only(base->rel, index, &previous, plan))) ||
@@ -787,8 +784,7 @@ derived_observes_l0(Relation index)
 	SiftAmKind kind = sift_derived_kind(index->rd_rel->relam);
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
 
-	/* Scope reads hot rows. A lookup refresh also checks independent journal changes. */
-	return kind == SIFT_AM_SCOPE || (kind == SIFT_AM_PREAGG && opt != NULL && opt->list_lookup != 0);
+	return kind == SIFT_AM_PREAGG && opt != NULL && opt->list_lookup != 0;
 }
 
 static int

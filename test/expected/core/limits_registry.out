@@ -864,6 +864,14 @@ scope.pair.probe|spm_next.visits|count|observed|scope_pair/probe
 scope.pair.probe|spm_probed_subset.visits|count|observed|scope_pair/probe
 scope.pair.probe|view.visits|count|observed|scope_pair/probe
 scope.pair.probe|write_block.visits|count|observed|scope_pair/probe
+scope.refresh.incremental|f2s_dims_append.visits|count|observed|scope_refresh/incremental
+scope.refresh.incremental|f2s_maps_append.visits|count|observed|scope_refresh/incremental
+scope.refresh.incremental|f2s_merge_pairs.visits|count|observed|scope_refresh/incremental
+scope.refresh.incremental|finish_maps_pick.visits|count|observed|scope_refresh/incremental
+scope.refresh.incremental|map_key.visits|count|observed|scope_refresh/incremental
+scope.refresh.incremental|scope_cow_read.visits|count|observed|scope_refresh/incremental
+scope.refresh.incremental|span_index.visits|count|observed|scope_refresh/incremental
+scope.refresh.incremental|str_dim_scan.visits|count|observed|scope_refresh/incremental
 scope.spill.encode|lz4r_open.visits|count|observed|scope_spill/encode
 scope.spill.encode|lz4w_finish.visits|count|observed|scope_spill/encode
 scope.spill.encode|scope_spill_flush.visits|count|observed|scope_spill/encode
@@ -923,7 +931,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(554 rows)
+(562 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1435,6 +1443,14 @@ scope.pair.probe|spm_next.visits|count|
 scope.pair.probe|spm_probed_subset.visits|count|
 scope.pair.probe|view.visits|count|
 scope.pair.probe|write_block.visits|count|
+scope.refresh.incremental|f2s_dims_append.visits|count|
+scope.refresh.incremental|f2s_maps_append.visits|count|
+scope.refresh.incremental|f2s_merge_pairs.visits|count|
+scope.refresh.incremental|finish_maps_pick.visits|count|
+scope.refresh.incremental|map_key.visits|count|
+scope.refresh.incremental|scope_cow_read.visits|count|
+scope.refresh.incremental|span_index.visits|count|
+scope.refresh.incremental|str_dim_scan.visits|count|
 scope.spill.encode|lz4r_open.visits|count|
 scope.spill.encode|lz4w_finish.visits|count|
 scope.spill.encode|scope_spill_flush.visits|count|
@@ -1494,7 +1510,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(554 rows)
+(562 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

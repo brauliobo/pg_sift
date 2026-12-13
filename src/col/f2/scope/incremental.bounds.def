@@ -1,0 +1,51 @@
+{
+  "operation": "scope.refresh",
+  "feature": "scope summaries",
+  "variant": "incremental",
+  "entry": "col/f2/scope/map_meas.c@sift_f2s_maps_append",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "incremental",
+  "phase": "incremental",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/chunk_cow.c@sift_scope_cow_read",
+    "col/f2/scope/chunk_cow.c@span_index",
+    "col/f2/scope/dims.c@sift_f2s_dims_append",
+    "col/f2/scope/dims.c@str_dim_scan",
+    "col/f2/scope/map_meas.c@finish_maps_pick",
+    "col/f2/scope/map_meas.c@map_key",
+    "col/f2/scope/twohop.c@sift_f2s_merge_pairs"
+  ],
+  "windows": 1,
+  "inputs": {
+    "generations": "count"
+  },
+  "measured": {},
+  "site": "col/f2/scope/map_meas.c@sift_f2s_maps_append",
+  "sites": {
+    "scope_cow_read.visits": "col/f2/scope/chunk_cow.c@sift_scope_cow_read",
+    "span_index.visits": "col/f2/scope/chunk_cow.c@span_index",
+    "f2s_dims_append.visits": "col/f2/scope/dims.c@sift_f2s_dims_append",
+    "str_dim_scan.visits": "col/f2/scope/dims.c@str_dim_scan",
+    "finish_maps_pick.visits": "col/f2/scope/map_meas.c@finish_maps_pick",
+    "map_key.visits": "col/f2/scope/map_meas.c@map_key",
+    "f2s_merge_pairs.visits": "col/f2/scope/twohop.c@sift_f2s_merge_pairs"
+  },
+  "resources": [
+    ["scope_cow_read.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["span_index.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_dims_append.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["str_dim_scan.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["finish_maps_pick.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["map_key.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_maps_append.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_merge_pairs.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_refresh/incremental",
+  "fixture": "test/sql/col/f2/derived_scope_incremental.sql",
+  "path": "sift_scope",
+  "oracle": "PostgreSQL aggregates",
+  "axis": "added generations",
+  "pass": "one visit per invocation, one dictionary lookup per added part"
+}

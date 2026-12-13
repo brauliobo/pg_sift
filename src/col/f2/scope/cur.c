@@ -30,6 +30,7 @@
 #include "table/f2/col_delta/io.h"
 
 #include "col/f2/scope/int.h"
+#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
@@ -243,15 +244,27 @@ refresh_for_edits(Relation rel)
 		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0, NULL);
 }
 
+typedef struct ScopeWatermark
+{
+	RelFileLocator locator;
+	uint64		gen;
+	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS];
+} ScopeWatermark;
+
+static ScopeWatermark watermark;
+
 static SiftConnWhy
 pair_changes(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftConnKeys *changed)
 {
 	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
-
 	SiftConnWhy why;
+	const ScopeChunkReader *reader = m->chunk_reader;
 
-	for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
-		memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
+	if (reader != NULL && watermark.gen == reader->part->hdr.part_gen && RelFileLocatorEquals(watermark.locator, rel->rd_locator))
+		memcpy(stamp, watermark.stamp, sizeof(stamp));
+	else
+		for (int j = 0; j < sift_scope_njournals(sift_scope_specs(rel)->s[ord]); j++)
+			memcpy(&stamp[j], m->hdr.stamps[j].raw, sizeof(SiftConnStamp));
 	why = sift_scope_vouch(rel, ord, stamp, snap);
 
 	return why == SIFT_CONN_OK ? sift_scope_changed(rel, ord, stamp, snap, cap, nkeys > 0 && journal_tags_keys(rel, ord) ? keys : NULL, nkeys, km, changed) : why;
@@ -288,8 +301,12 @@ sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap
 	for (uint32 i = 0; i < changed.n; i++)
 		if (nkeys == 0 || changed.kept == NULL || !changed.kept[i])
 			changed.keys[n++] = changed.keys[i];
-	if (n >= SIFT_SCOPE_DUE_PAIR_EDITS || (n > 0 && nkeys == 0 && rel->rd_rel->relam == sift_catalog()->scope_am))
+	if (n >= SIFT_SCOPE_DUE_PAIR_EDITS)
+	{
+		if (rel->rd_rel->relam == sift_catalog()->scope_am && sift_f2s_pair_journals_current(rel, ord, m, snap))
+			return true;
 		refresh_for_edits(rel);
+	}
 	if (n > 0 && sift_scope_pairs_multiset(rel, sift_scope_specs(rel)->s[ord]))
 		return false;
 	*out = n > 0 ? changed.keys : NULL;
@@ -307,12 +324,33 @@ sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta *m, Snapshot
 }
 
 bool
+sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
+					   SiftConnKeys *changed, SiftScopePairMap **edits)
+{
+	const ScopeChunkReader *reader = m->chunk_reader;
+
+	if (pair_changes(rel, ord, m, snap, cap, NULL, 0, NULL, changed) != SIFT_CONN_OK)
+		return false;
+	*edits = rel->rd_rel->relam == sift_catalog()->scope_am ? sift_f2s_changed_pairs(rel, ord, m, snap, changed) : NULL;
+	if (*edits != NULL && changed->n == 0 && reader != NULL && !TransactionIdIsValid(GetTopTransactionIdIfAny()))
+	{
+		ScopeWatermark next = {.locator = rel->rd_locator,.gen = reader->part->hdr.part_gen};
+
+		if (sift_scope_take(rel, ord, snap, next.stamp) == SIFT_CONN_OK)
+			watermark = next;
+	}
+	return true;
+}
+
+bool
 sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
 {
 	SiftConnKeys changed = {0};
-	SiftConnWhy why = pair_changes(rel, ord, m, snap, 1, NULL, 0, NULL, &changed);
-	bool		current = why == SIFT_CONN_OK && changed.n == 0;
+	SiftScopePairMap *edits = NULL;
+	bool		current = sift_f2s_refresh_edits(rel, ord, m, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, &changed, &edits) && changed.n == 0;
 
+	if (edits != NULL)
+		sift_spm_free(edits);
 	sift_conn_keys_free(&changed);
 	return current;
 }

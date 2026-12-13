@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `4fa0633b71c72a321c116f7144f316bc531d467ba2c1bda9a032acce15c72a9d`.
+Schema 1, `1029db2fa9bafb7cd7887b1c35401607feffc5defac9b9e740651dd1db08e3cf`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -559,6 +559,14 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.cic.fold` | `batch.granules` | `granules` | `hard` | `min(L(scope_batch_granules), sub(claim_end, cursor))` | `split` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `batch.bytes` | `bytes` | `hard` | `min(L(scope_batch_bytes), batch_grant)` | `stream` | `col/f2/scope/slot.c@sift_f2s_slot_granule_cols` | `create_f2_col_cic/scope` |
 | `scope.cic.fold` | `pool.bytes` | `bytes` | `hard` | `min(L(scope_pool_inline), pool_grant)` | `spill` | `col/f2/scope/build_par.c@build_claimed` | `create_f2_col_cic/scope` |
+| `scope.refresh.incremental` | `scope_cow_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/chunk_cow.c@sift_scope_cow_read` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `span_index.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/chunk_cow.c@span_index` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `f2s_dims_append.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/dims.c@sift_f2s_dims_append` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `str_dim_scan.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/dims.c@str_dim_scan` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `finish_maps_pick.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/map_meas.c@finish_maps_pick` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `map_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/map_meas.c@map_key` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `f2s_maps_append.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/map_meas.c@sift_f2s_maps_append` | `scope_refresh/incremental` |
+| `scope.refresh.incremental` | `f2s_merge_pairs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@sift_f2s_merge_pairs` | `scope_refresh/incremental` |
 | `scope.members.lookup` | `member_pairs.visits` | `count` | `observed` | `—` | `report` | `agg/scope/scan.c@member_pairs` | `scope_members/lookup` |
 | `scope.members.lookup` | `f1_scope_key_members.visits` | `count` | `observed` | `—` | `report` | `col/f1_engine/store_ops_scope.c@scope_key_members` | `scope_members/lookup` |
 | `scope.members.lookup` | `f2s_read_members.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@sift_f2s_read_members` | `scope_members/lookup` |

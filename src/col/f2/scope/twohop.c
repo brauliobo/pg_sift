@@ -24,6 +24,7 @@
 #include "col/api/predicate.h"
 #include "col/ixscan.h"
 #include "col/f2/scope/int.h"
+#include "col/f2/cube/probe.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/members.h"
 #include "col/f2/scope/probe.h"
@@ -808,9 +809,8 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 	const SiftScopeSpec *spec = p->sc->spec;
 	Relation	owner = p->sc->owner != NULL ? p->sc->owner : p->rel;
 	Oid			b0 = sift_scope_relation_index(p->heap, owner, spec, &direct, &member, &key);
-	Oid			b1 = sift_scope_hop_index(p->heap, owner, spec, 1, &joined, &g1, &k1);
-	Oid			b2 = sift_scope_hop_index(p->heap, owner, spec, 2, &via, &g2, &m2);
-	Relation	jix = key_index(joined, b1, TupleDescAttr(joined->rd_att, g1 - 1), k1);
+	Oid			b1, b2;
+	Relation	jix;
 	SiftKeyMap *mm = sift_f2s_mem_map(p->sc->mem);
 	SiftScopePairMap *map = NULL;
 	SiftMemTracker mem;
@@ -819,8 +819,22 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 
 	sift_mem_init(&mem, "scope pair edits", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	pairs = sift_scope_spool_new(&mem, SIFT_RUN_READ);
+	bool		ok = edited_direct(p, direct, b0, member, key, mm, pairs);
+
+	table_close(direct, NoLock);
+	if (!ok)
+	{
+		sift_scope_spool_free(pairs);
+		sift_mem_end(&mem);
+		return NULL;
+	}
+	if (spec->joined == NULL)
+		return spool_map(pairs, &mem, false);
+	b1 = sift_scope_hop_index(p->heap, owner, spec, 1, &joined, &g1, &k1);
+	b2 = sift_scope_hop_index(p->heap, owner, spec, 2, &via, &g2, &m2);
+	jix = key_index(joined, b1, TupleDescAttr(joined->rd_att, g1 - 1), k1);
 	groups = sift_scope_spool_new(&mem, SIFT_RUN_READ);
-	if (jix != NULL && edited_direct(p, direct, b0, member, key, mm, pairs) && edited_groups(p, via, b2, g2, m2, mm, groups))
+	if (jix != NULL && edited_groups(p, via, b2, g2, m2, mm, groups))
 	{
 		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
 				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
@@ -837,7 +851,6 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 		index_close(jix, NoLock);
 	table_close(via, NoLock);
 	table_close(joined, NoLock);
-	table_close(direct, NoLock);
 	return map;
 }
 
@@ -877,4 +890,55 @@ sift_f2s_read_members(SiftF2MemberRead *r, Relation heap, Relation index, const 
 		(void) sift_mem_used(&r->mem);
 		sift_scope_spool_free(pairs);
 	}
+}
+
+SiftScopePairMap *
+sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapshot snap, SiftConnKeys *changed)
+{
+	const SiftScopeSpec *spec = sift_scope_specs(owner)->s[ord];
+	SiftF2ScopeCfg cfg = {.owner = owner,.spec = spec};
+	SiftF2ScopeParts p = {.sc = &cfg,.snap = snap,.pair_changed = changed->keys,.npair_changed = changed->n};
+	SiftScopePairMap *edits;
+
+	if (changed->n == 0 || old->member_keys.len == 0 || (old->hdr.flags & (SIFT_SMETA_CODED_MEM | SIFT_SMETA_MULTISET)))
+		return NULL;
+	p.heap = table_open(sift_scope_fact_oid(owner), AccessShareLock);
+	edits = sift_f2s_key_map(p.heap, owner, spec, false) == NULL ? sift_f2s_probe_edited(&p) : NULL;
+	table_close(p.heap, NoLock);
+	if (edits != NULL)
+	{
+		SiftScopeDirty *dirty;
+
+		if (sift_scope_dirty_fast(old, edits, changed->keys, changed->n, &dirty) == 0)
+			changed->n = 0;
+	}
+	return edits;
+}
+
+SiftScopePairMap *
+sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, const SiftConnKeys *changed)
+{
+	SiftMemTracker mem;
+	SiftScopeSpool *pairs;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_incremental, f2s_merge_pairs_visits, count));
+	sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_exact_create(CurrentMemoryContext, "scope pairs"), true, 262144);
+	pairs = sift_scope_spool_new(&mem, SIFT_RUN_INDEXED);
+	for (int pass = 0; pass < 2; pass++)
+	{
+		const SiftScopePairMap *pm = pass == 0 ? base : edits;
+
+		for (uint32 i = 0; i < pm->nmembers; i++)
+		{
+			SiftScopeMemberSpan span = sift_spm_member_at(pm, i);
+
+			CHECK_FOR_INTERRUPTS();
+			if (pass == 0 && sift_conn_has(changed, span.id))
+				continue;
+			for (uint64 j = span.first; j < span.end; j++)
+				sift_scope_spool_put(pairs, span.id, sift_spm_key_of(pm, sift_spm_ordinal_at(pm, j)));
+		}
+	}
+	sift_spm_free(base);
+	return spool_map(pairs, &mem, false);
 }

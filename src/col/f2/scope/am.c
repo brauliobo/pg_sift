@@ -5,7 +5,6 @@
 #include "fmgr.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
-#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
 #include "utils/varlena.h"
@@ -327,7 +326,6 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	sift_derived_append(build, &record);
 	sift_scope_cow_link(index, &record.part, build);
-	CacheInvalidateRelcache(index);
 	return false;
 }
 

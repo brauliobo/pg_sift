@@ -214,4 +214,5 @@ AUTOSTUB += col/f2/preagg/path
 LIB_col/f2/preagg/path = col/f2/preagg/path.c col/f2/preagg/decl.c
 
 TESTS += col/f2/scope/cow
+AUTOSTUB += col/f2/scope/cow
 XFLAGS_col/f2/scope/cow = $(XFLAGS_BASE)

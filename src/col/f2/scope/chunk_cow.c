@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "port/pg_crc32c.h"
@@ -138,18 +139,13 @@ span_part(ScopeChunkReader *r, const ScopeCowSpan *s)
 	return *cached;
 }
 
-void
-sift_scope_cow_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
+static uint32
+span_index(const ScopeCowDir *dir, uint64 off)
 {
-	const ScopeCowDir *dir = r->cow;
 	const ScopeCowSpan *spans = dir->spans;
-	uint32		lo = 0,
-				hi = dir->n;
-	uint64		external;
-	char	   *to = dst;
+	uint32		lo = 0, hi = dir->n;
 
-	if (!sift_range_within(off, len, dir->len))
-		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope chunk read out of range.");
+	sift_phase_visit(sift_resource_id(scope_refresh_incremental, span_index_visits, count));
 	while (lo < hi)
 	{
 		const uint32 mid = lo + (hi - lo) / 2;
@@ -159,7 +155,33 @@ sift_scope_cow_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
 		else
 			hi = mid;
 	}
-	external = lo > 0 ? r->cow_ends[lo - 1] : 0;
+	return lo;
+}
+
+void
+sift_scope_cow_key(const ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)
+{
+	const uint32 i = span_index(dir, off);
+
+	if (i < dir->n && dir->spans[i].off == off && dir->spans[i].len == len)
+	{
+		key->chunk_gen = dir->spans[i].part_gen;
+		key->stream_id = dir->spans[i].part_off;
+	}
+}
+
+void
+sift_scope_cow_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
+{
+	const ScopeCowDir *dir = r->cow;
+	const ScopeCowSpan *spans = dir->spans;
+	const uint32 lo = span_index(dir, off);
+	uint64		external = lo > 0 ? r->cow_ends[lo - 1] : 0;
+	char	   *to = dst;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_incremental, scope_cow_read_visits, count));
+	if (!sift_range_within(off, len, dir->len))
+		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope chunk read out of range.");
 	for (uint32 i = lo; len > 0 && i < dir->n; i++)
 	{
 		const ScopeCowSpan *s = &spans[i];

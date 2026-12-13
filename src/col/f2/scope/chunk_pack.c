@@ -550,6 +550,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 				em_len = 0,
 				em_meta_off = 0,
 				route_start = 0,
+				pair_data = 0,
 				tail_start;
 	bool		wide_keys;
 	bool		have_cold_end = false, have_hot_hdr = false, have_dict = false, have_em = false, have_route = false;
@@ -645,13 +646,15 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			em_sec_len = dir[i].len;
 			have_em = true;
 		}
+		if (dir[i].tag == SEC_SCOPE_MEMBER_KEYS && out->mark != NULL && have_em)
+			pair_data = dir[i].off + sizeof(SiftEntRouteHeader);
 		if ((dir[i].tag == SEC_SCOPE_ENT_ROUTE || dir[i].tag == SEC_SCOPE_MEMBER_KEYS) && !have_route)
 		{
 			route_start = dir[i].off;
 			have_route = true;
 		}
 	}
-	if (!have_route)
+	if (!have_route || pair_data != 0)
 		route_start = tail_start;
 	if (!have_em)
 		em_start = route_start;
@@ -885,7 +888,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	if (em_raw_len > 0 && out->mark != NULL)
 	{
 		em_off = out->len;
-		em_len = sift_scope_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, out);
+		em_len = sift_scope_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, pair_data, out);
 	}
 	else if (!pack_aux_subs(raw_obj, em_start, em_raw_len, out, old_ctree,
 				  old_ctree != NULL ? old_ctree->em_off : 0, old_ctree != NULL ? old_ctree->em_len : 0,

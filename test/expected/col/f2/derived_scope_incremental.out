@@ -1,0 +1,16 @@
+\set ECHO none
+hot|t|t|t
+baseline|t|t
+groups|t|t
+unchanged|t|t
+t
+small|t|t|t
+t
+indexed edits|t
+append|t|t|t|t|t
+warm|t|t
+visits|t|t
+t
+replaced|t
+recovery requested|t
+recovered|t|t

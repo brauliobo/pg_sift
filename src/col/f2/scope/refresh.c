@@ -20,6 +20,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/scope/scope.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/vacuum/run.h"
 #include "col/scope/scope.h"
 #include "core/errctx.h"
@@ -320,6 +321,8 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	sift_f2s_cfg_rings_of(&cfg, store, old);
 	sift_f2s_dims_of(&cfg, store, old);
 	sift_f2s_spec_init(owner, store, &cfg, snap, gen, &spec);
+	if (summary != NULL && changed->n == 0)
+		spec.meta_epoch = old->hdr.meta_epoch != 0 ? old->hdr.meta_epoch : summary->part_gen;
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
 									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
 									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_L2_ONLY);
@@ -327,11 +330,14 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
 	if (old->ndims_meta > 0)
 		memcpy(spec.dim_desc, old->dim_desc, (Size) Min(old->ndims_meta, SIFT_SCOPE_DIMS_CAP) * sizeof(SiftScopeDimDesc));
+	if (pm == NULL && changed->n == 0 && !(old->hdr.flags & SIFT_SMETA_MULTISET))
+		pm = sift_scope_member_pairmap(old);
 	if (pm == NULL)
 	{
 		cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, true);
 		pm = sift_f2s_build_pairs(heap, owner, &cfg, snap, sift_f2s_key_map(heap, owner, cfg.spec, true));
 	}
+	pm->from_btree &= summary == NULL;
 	cfg.mem = sift_f2s_mem_open(heap, owner, store, &cfg, false);
 	if (pairs == NULL && cfg.mem != NULL && changed->n > 0)
 	{
@@ -345,14 +351,13 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	p = refresh_parts(heap, rel, store, &cfg, snap, pm, mr, old);
 	p->meta = old;
 	spec.nrows = sift_f2s_parts_rows(p);
-	if (diff->nadded > 0 && !sift_f2s_dims_append(p, &spec, &dim_plan))
+	if (diff->nadded > 0 && (!sift_f2s_maps_append(p, &old->map_meas) || !sift_f2s_dims_append(p, &spec, &dim_plan)))
 	{
 		sift_spm_free(pm);
 		if (p->gcx != NULL)
 			MemoryContextDelete(p->gcx);
-		return SIFT_SCOPE_REFRESH_REBUILD;
+		return false;
 	}
-	spec.nrows = sift_f2s_parts_rows(p);
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		p->excl_leaf = spec.null_filter_leaf;
 	src = sift_f2s_source(p);
@@ -448,12 +453,11 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
-	SiftConnStamp stamp[SIFT_SCOPE_JOURNALS] = {0};
+	SiftScopePairMap *edits, *pairs = NULL;
 	SiftConnKeys changed = {0};
 	SiftF2PartDiff diff;
 	SiftF2ScopeCfg cfg = *base;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
-	bool		known;
 
 	if (old->hdr.schema_hash != store->schema->hash || !sift_f2s_base_bins_match(base, old) ||
 		!sift_f2s_maps_of(&cfg, store, old) ||
@@ -464,13 +468,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		sift_scope_dset_filter_meas(old) != (cfg.shape.ndsets >= 2 ? cfg.dset_filter_meas : -1))
 		return false;
 	sift_f2s_diff_parts(rel, old, mr, &diff);
-	if (old->map_meas.n > 0 && diff.nadded > 0 && !sift_f2s_maps_added_parts_ok(rel, store, &cfg, mr, &diff, &old->map_meas))
-		return false;
-	for (int j = 0; j < sift_scope_njournals(base->spec); j++)
-		memcpy(&stamp[j], old->hdr.stamps[j].raw, sizeof(SiftConnStamp));
-	known = sift_scope_vouch(owner, base->ord, stamp, snap) == SIFT_CONN_OK &&
-		sift_scope_changed(owner, base->ord, stamp, snap, member_cap, NULL, 0, NULL, &changed) == SIFT_CONN_OK;
-	if (!known)
+	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits))
 		return false;
 	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
 		return true;
@@ -480,8 +478,10 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
 		return true;
 	}
+	if (edits != NULL && changed.n > 0)
+		pairs = sift_f2s_merge_pairs(sift_scope_member_pairmap(old), edits, &changed);
 	return (summary != NULL || diff.kept_rows > 0 || diff.nadded == 0) &&
-		sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, NULL, ref, summary);
+		sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary);
 }
 
 SiftScopeRefreshResult
@@ -494,10 +494,12 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 		.header_blk = summary->header_blk,.meta_gen = summary->part_gen};
 	SiftScopeMeta old;
 	bool		patched;
+	ScopeRefreshMode mode = sift_maint_step_active() && sift_derived_refresh_mode(storage->summaries) == SIFT_DERIVED_ASYNC ?
+		SCOPE_REFRESH_DUE : SCOPE_REFRESH_FORCED;
 
 	sift_f2_scope_open_ref(storage->summaries, &ref, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT);
 	patched = !sift_maint_step_lock_waiter() &&
-		refresh_incremental(storage, heap, store, cfg, mr, snap, &old, SCOPE_REFRESH_FORCED, &ref, summary);
+		refresh_incremental(storage, heap, store, cfg, mr, snap, &old, mode, &ref, summary);
 	sift_scope_meta_close(&old);
 	MemoryContextSwitchTo(parent);
 	MemoryContextDelete(cx);

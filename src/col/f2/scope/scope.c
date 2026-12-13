@@ -18,6 +18,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/cache.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/scope/scope.h"
@@ -521,7 +522,12 @@ retry_manifest:;
 			goto retry_manifest;
 		}
 		if (missing != 0)
-			(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
+		{
+			if (owner != rel)
+				sift_derived_request(owner);
+			else
+				(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
+		}
 		return scope_abandon(sc, cx, old, rel, heap);
 	}
 	if (missing != 0)
@@ -539,6 +545,7 @@ retry_manifest:;
 	if (live && !sift_f2s_pair_edits(owner, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged))
 		return scope_abandon(sc, cx, old, rel, heap);
 	p->pair_gen = live ? ref->meta_gen : 0;
+	p->membership_epoch = owner != rel && sc->meta.hdr.meta_epoch != 0 ? sc->meta.hdr.meta_epoch : p->pair_gen;
 	p->meta = &sc->meta;
 	p->fkeys = keys;
 	p->nfkeys = nkeys;
@@ -856,6 +863,11 @@ sift_f2_scope_layout_storage(const SiftScopeStorage *storage, int ord, SiftF2Sco
 	{
 		const SiftScopeMapMeasure *m = &sc.map_meas->entry[i];
 
+		if (!m->key[0])
+		{
+			out->meas_col[m->slot] = InvalidAttrNumber;
+			continue;
+		}
 		out->meas_path[m->slot] = m->val_leaf + 1;
 		memcpy(out->meas_key[m->slot], m->key, sizeof(m->key));
 		if (m->has_bins)
