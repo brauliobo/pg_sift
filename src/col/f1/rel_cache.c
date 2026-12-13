@@ -501,6 +501,15 @@ sift_col_zones(Relation index, bool scope)
 	return leaf_cache_entry(index, NULL)->cls[scope].zones;
 }
 
+void
+sift_col_leaf_stats_zones(Relation index, bool scope, const SiftColLeafStats **ls, const SiftColZones **z)
+{
+	const LeafEntry *e = leaf_cache_entry(index, NULL);
+
+	*ls = e->cls[scope].st;
+	*z = e->cls[scope].zones;
+}
+
 static SiftColIndexMeta *
 index_meta_read(Relation index, SiftColLeafMemo *memo)
 {

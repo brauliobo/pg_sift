@@ -348,7 +348,8 @@ colb_old_open(Relation heap, Relation index, IndexInfo *info)
 		return NULL;
 	o = palloc0(sizeof(ColOld));
 	o->view = view;
-	r = sift_col_rel(index);
+	/* old_state opens segments, whose catalog reads can reload index's relcache entry and free rd_amcache */
+	r = sift_col_rel_private(index, CurrentMemoryContext);
 	if ((o->why = new_layout_refused(index, r)) == NULL)
 		o->why = sift_index_quarantined(view) ? "the index is out of service" : old_state(view, r, &o->from, &o->rows);
 	o->blocks = RelationGetNumberOfBlocks(view);

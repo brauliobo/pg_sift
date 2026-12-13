@@ -307,10 +307,17 @@ sift_col_index_stale(Oid indexoid)
 Relation
 sift_col_rel_file_view(Relation index, const RelFileLocator *loc)
 {
-	Relation	view = palloc(sizeof(RelationData));
+	Size		optsz = index->rd_options != NULL ? VARSIZE(index->rd_options) : 0;
+	Relation	view = palloc(MAXALIGN(sizeof(RelationData)) + optsz);
 
 	memcpy(view, index, sizeof(RelationData));
+	if (optsz > 0)
+	{
+		view->rd_options = (bytea *) ((char *) view + MAXALIGN(sizeof(RelationData)));
+		memcpy(view->rd_options, index->rd_options, optsz);
+	}
 	view->rd_locator = *loc;
+	view->rd_refcnt = 0;
 	view->rd_smgr = NULL;
 	view->rd_amcache = NULL;
 	view->pgstat_enabled = false;
@@ -426,7 +433,7 @@ sift_col_peer_close(Relation peer)
 void
 sift_col_test_inval(Relation index)
 {
-	if (!sift_test_col_rel_inval)
+	if (!sift_test_col_rel_inval || index->rd_refcnt == 0)
 		return;
 	/* the reload of the entry that a lock taken during the scan may cause frees the cached state and the options: first overwrite what they hold */
 	sift_col_rel_poison(sift_col_rel(index));

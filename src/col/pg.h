@@ -36,6 +36,8 @@ extern const SiftColLeafStats *sift_col_leaf_stats(Relation index, bool scope);
 extern double sift_col_gorder_chunks(Relation index, int leaf, uint32 flags, bool complete_only);
 /* The sample of the unit zones of the integer leaves (same memo and validity as sift_col_leaf_stats) */
 extern const SiftColZones *sift_col_zones(Relation index, bool scope);
+/* Both from one memo lookup so a concurrent directory bump between two calls cannot free the first pointer */
+extern void sift_col_leaf_stats_zones(Relation index, bool scope, const SiftColLeafStats **ls, const SiftColZones **z);
 
 /*
  * How many units of the immutable segments hold the sections the options ask now (same memo as the leaf statistics, which a change of the options

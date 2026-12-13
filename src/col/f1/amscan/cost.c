@@ -259,10 +259,9 @@ col_costestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost *in
 		index_close(irel, AccessShareLock);
 		return;
 	}
-	est.ls = sift_col_leaf_stats(irel, false);
-	est.z = sift_col_zones(irel, false);
 	memcpy(est.first, sift_col_rel(irel)->first, (index->nkeycolumns + 1) * sizeof(int));
 	est.nleaves = sift_col_rel(irel)->schema->ncols;
+	sift_col_leaf_stats_zones(irel, false, &est.ls, &est.z);
 	index_close(irel, AccessShareLock);
 	units = Max(1.0, ceil(index->rel->pages / 256.0));
 	pkept = point_kept(root, path, &est, units, &nprobes, &tid, &extra);
