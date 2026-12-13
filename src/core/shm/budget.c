@@ -589,31 +589,40 @@ sift_shm_mem_release(Size bytes)
 	}
 }
 
-void
+bool
 sift_shm_backend_cache_note(int64 delta)
 {
 	SiftShmLedger *l;
 
 	if (delta == 0 || sift_max_server_memory_usage == 0)
-		return;
+		return true;
 	l = ledger_get();
+	if (l == NULL)
+		return false;
 	if (delta > 0)
 	{
+		const Size	limit = sift_shm_server_memory_limit();
 		uint64		after;
 
 		ensure_exit_hooks();
-		if (l == NULL || !take_bytes(&l->committed, delta, sift_shm_server_memory_limit(), &after))
-			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
-							errmsg("backend cache exceeds sift.max_server_memory_usage (%d kB)", sift_max_server_memory_usage)));
+		if (!take_bytes(&l->committed, (Size) delta, limit, &after))
+		{
+			if ((Size) delta > limit ||
+				sift_shm_evict(SIFT_SHM_NPOOL, Max((Size) delta, (Size) 512 * 1024)) == 0 ||
+				!take_bytes(&l->committed, (Size) delta, limit, &after))
+				return false;
+		}
 		local_backend_cache += delta;
+		return true;
 	}
-	else if (l != NULL)
+	else
 	{
 		Size		sub = Min((Size) (-delta), (Size) Max(local_backend_cache, (int64) 0));
 
 		local_backend_cache -= (int64) sub;
 		if (sub > 0)
 			atomic_sub_sat(&l->committed, sub);
+		return true;
 	}
 }
 

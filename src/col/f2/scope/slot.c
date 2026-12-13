@@ -177,10 +177,14 @@ batch_alloc(SiftF2ScopeParts *p, MemoryContext cx, Size size)
 	sift_phase_visit(sift_resource_id(scope_build_project, batch_alloc_visits, count));
 	if (p->batch_mem == NULL)
 		return MemoryContextAlloc(cx, size);
-	if (sift_mem_would_exceed(p->batch_mem, size))
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("scope build needs %zu bytes for projected granule data", size),
-						errhint("Raise maintenance_work_mem.")));
+	{
+		const Size	used = sift_mem_used(p->batch_mem);
+
+		if (size > p->batch_mem->hard_limit || used > p->batch_mem->hard_limit - size)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("scope build needs %zu bytes for projected granule data", size),
+							errhint("Raise maintenance_work_mem.")));
+	}
 	return sift_mem_alloc(p->batch_mem, cx, size);
 }
 
@@ -202,7 +206,8 @@ read_headers(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint32 hdrlen)
 		const Size	held = sift_mem_used(p->batch_mem);
 		const Size	budget = p->batch_mem->hard_limit;
 
-		room = Min(room, budget - Min(held, budget));
+		room = sift_mem_shared_pressure(p->batch_mem) == SIFT_MEM_HARD ? 0 :
+			Min(room, budget - Min(held, budget));
 	}
 	Assert(g < end && end <= s->ng);
 	while (n < SLOT_BATCH_MAX_GRANS && n < end - g)

@@ -506,6 +506,32 @@ test_block_victim_probes(int occupancy, int expected)
 	SIFT_CHECK(sift_shm_total_bytes() == 0);
 }
 
+static void
+test_backend_cache_never_exceeds_cap(void)
+{
+	const int	saved_limit = sift_max_server_memory_usage;
+	const Size	cap = (sift_shm_pool_bytes(SIFT_SHM_MANIFEST) / 1024) * 1024;
+	const Size	reserved = cap - 32 * 1024;
+
+	sift_max_server_memory_usage = (int) (cap / 1024);
+	SIFT_CHECK(sift_shm_reserve_shared(SIFT_SHM_MANIFEST, reserved));
+	SIFT_CHECK(sift_shm_server_memory_used() == reserved);
+	/* 64 KiB cache report step exceeds 32 KiB headroom: must refuse without exceeding cap */
+	SIFT_CHECK(!sift_shm_backend_cache_note(64 * 1024));
+	SIFT_CHECKF(sift_shm_server_memory_used() <= sift_shm_server_memory_limit(),
+				"committed %zu exceeded cap %zu", sift_shm_server_memory_used(), sift_shm_server_memory_limit());
+	SIFT_CHECK(sift_shm_server_memory_used() == reserved);
+	/* Exact 32 KiB fits; 1 more byte must refuse without exceeding cap */
+	SIFT_CHECK(sift_shm_backend_cache_note(32 * 1024));
+	SIFT_CHECK(sift_shm_server_memory_used() == cap);
+	SIFT_CHECK(!sift_shm_backend_cache_note(1));
+	SIFT_CHECK(sift_shm_server_memory_used() == cap);
+	SIFT_CHECK(sift_shm_backend_cache_note(-(int64) (32 * 1024)));
+	sift_shm_release_shared(SIFT_SHM_MANIFEST, reserved);
+	SIFT_CHECK(sift_shm_server_memory_used() == 0);
+	sift_max_server_memory_usage = saved_limit;
+}
+
 int
 main(void)
 {
@@ -521,5 +547,6 @@ main(void)
 	test_manifest_victim_probes(48);
 	test_block_victim_probes(8, 16);
 	test_block_victim_probes(80, 64);
+	test_backend_cache_never_exceeds_cap();
 	return sift_check_summary();
 }

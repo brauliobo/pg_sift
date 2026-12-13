@@ -314,7 +314,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 
 	check_pair_types(rel, m0, k0, sc->spec->key_name);
 	if (intern)
-		sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_create(CurrentMemoryContext, "scope pairs"), true, 262144);
+		sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_exact_create(CurrentMemoryContext, "scope pairs"), true, 262144);
 	else
 		sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
 	pairs = sift_scope_spool_new(&mem, !intern ? SIFT_RUN_READ : coded ? SIFT_RUN_BUILD : SIFT_RUN_INDEXED);

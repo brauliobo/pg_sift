@@ -56,10 +56,15 @@ SiftScopeSpool *
 sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 {
 	SiftScopeSpool *s = sift_mem_alloc(mem, mem->root_cx, sizeof(*s));
-	const uint32 rows = kind == SIFT_RUN_INDEXED ? SIFT_PAIR_RUN_ROWS :
+	uint32		rows = kind == SIFT_RUN_INDEXED ? SIFT_PAIR_RUN_ROWS :
 		kind == SIFT_RUN_READ ? SIFT_PAIR_RUN_ROWS / 8 : SIFT_PAIR_RUN_ROWS / 2;
-	const Size bytes = mul_size(rows, sizeof(Row));
+	Size		bytes = mul_size(rows, sizeof(Row));
 
+	if (sift_mem_would_exceed(mem, bytes))
+	{
+		rows = Max(1U, (uint32) (SIFT_MEM_EXACT_BLOCK / sizeof(Row)));
+		bytes = mul_size(rows, sizeof(Row));
+	}
 	*s = (SiftScopeSpool) {.mem = mem,.run_rows = rows};
 	s->run_limit = kind == SIFT_RUN_READ ? Min(mem->budget / 4, MaxAllocSize) : bytes;
 	s->rows = sift_mem_alloc(mem, mem->root_cx, bytes);
@@ -205,9 +210,13 @@ static void
 merge_passes(SiftScopeSpool *s, uint32 run_rows)
 {
 	sift_phase_visit(sift_resource_id(scope_members_sort, merge_passes_visits, count));
-	const Size bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
-	Row		   *pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
+	Size		bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
+	Row		   *pages;
 	Run			run[FAN_IN];
+
+	if (sift_mem_would_exceed(s->mem, bytes))
+		bytes = (Size) FAN_IN * 32 * sizeof(Row);
+	pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
 
 	s->page_rows = bytes / FAN_IN / sizeof(Row);
 	for (int i = 0; i < FAN_IN; i++)
@@ -239,6 +248,8 @@ sift_scope_spool_sort(SiftScopeSpool *s)
 		return NULL;
 	}
 	spill(s);
+	pfree(s->rows);
+	s->rows = NULL;
 	merge_passes(s, s->run_rows);
 	if (s->keys != NULL)
 		merge_passes(s->keys, s->run_rows);

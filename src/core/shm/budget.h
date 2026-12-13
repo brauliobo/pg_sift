@@ -49,7 +49,7 @@ extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
 extern Size sift_shm_mem_admitted(void);
 #endif
-extern void sift_shm_backend_cache_note(int64 delta);
+extern bool sift_shm_backend_cache_note(int64 delta);
 
 /* the bytes a pool is sized at: its share of the limit */
 extern Size sift_shm_pool_bytes(SiftShmPoolId pool);

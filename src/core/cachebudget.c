@@ -518,15 +518,23 @@ effective_limit_bytes(int configured_kb)
 
 Size sift_cache_limit_bytes(void) { return effective_limit_bytes(sift_backend_cache_kb); }
 
-static void
+static bool
 sync_cluster_memory(Size now)
 {
 	if (sift_max_server_memory_usage == 0)
-		return;
+		return true;
 	if (now >= reported_shm_bytes + CACHE_SHM_REPORT_STEP)
-		sift_shm_backend_cache_note((int64) (now - reported_shm_bytes)), reported_shm_bytes = now;
+	{
+		if (!sift_shm_backend_cache_note((int64) (now - reported_shm_bytes)))
+			return false;
+		reported_shm_bytes = now;
+	}
 	else if (reported_shm_bytes >= now + CACHE_SHM_REPORT_STEP)
-		sift_shm_backend_cache_note(-((int64) (reported_shm_bytes - now))), reported_shm_bytes = now;
+	{
+		(void) sift_shm_backend_cache_note(-((int64) (reported_shm_bytes - now)));
+		reported_shm_bytes = now;
+	}
+	return true;
 }
 
 MemoryContext
@@ -872,9 +880,17 @@ make_room(Size need, uint64 keep_from)
 		fits = evict_to(limit - need, keep_from);
 	else if (pressure == SIFT_ADMIT_DENY && total_bytes > 0)
 		(void) evict_to(0, keep_from);
+	if (!sync_cluster_memory(fits ? total_bytes + need : total_bytes))
+	{
+		fits = false;
+		if (total_bytes > 0)
+		{
+			(void) evict_to(0, keep_from);
+			(void) sync_cluster_memory(total_bytes);
+		}
+	}
 	if (fits && need > 0)
 		unseen_room += need;
-	sync_cluster_memory(total_bytes);
 	trim_reclaimed();
 	return fits;
 }
