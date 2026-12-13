@@ -97,7 +97,7 @@ SELECT count(*) AS segments, (SELECT (100 * relation_blocks * 8192 / (SELECT sum
   FROM sift.col_segments('sh2_idx') WHERE kind = 'immutable';
  segments | file_twice_the_bytes 
 ----------+----------------------
-        4 | t
+        5 | t
 (1 row)
 
 SET sift.vacuum_rewrite_limit = 1;

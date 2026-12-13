@@ -1,6 +1,5 @@
--- The statistics a plan reads of a sift_col index (the sections of its segments, folded once for the server in a record of shared memory) are the same whichever
--- segments a backend folds: when the record covers the first segments of the directory (a promotion added one), only the others are opened, and the statistics are
--- those of folding all of them. sift._test_leaf_fold folds both ways and says how many segments each opened and whether the bytes are the same.
+-- The statistics a plan reads of a sift_col index (the sections of its segments) are identical across both fold paths in sift._test_leaf_fold
+-- (without the removed shared leaf ring, both paths fold every segment in the directory and produce the same bytes).
 CREATE EXTENSION pg_sift_test CASCADE;
 -- Format 1: the folded leaves of the segments are Format 1.
 SET sift.test_create_format1 = on;
@@ -13,9 +12,9 @@ CREATE FUNCTION lf_rows(a int, b int) RETURNS void LANGUAGE sql AS $$
   FROM generate_series(a, b) g $$;
 SELECT lf_rows(1, 6000);
 CREATE INDEX lf_idx ON lf USING sift_col (id, dim_a_id, kind, label, amount, doc) WITH (key_cut = dim_a_id, paths = 'doc.items[]{t text, v float8}');
--- one segment, nothing in the ring yet
+-- one segment
 SELECT folded_shared, folded_full, same FROM sift._test_leaf_fold('lf_idx');
--- a promotion adds a segment: the record covers the first, the second is the only one opened
+-- a promotion adds a segment
 SELECT lf_rows(6001, 7500);
 SELECT sift.col_promote('lf_idx') > 0 AS promoted;
 SELECT count(*) AS segments FROM sift._test_col_formats('lf_idx');
@@ -24,15 +23,15 @@ SELECT folded_shared, folded_full, same FROM sift._test_leaf_fold('lf_idx');
 SELECT lf_rows(7501, 8200);
 SELECT sift.col_promote('lf_idx') > 0 AS promoted;
 SELECT folded_shared, folded_full, same FROM sift._test_leaf_fold('lf_idx');
--- the same directory again: the record is the whole
+-- the same directory again
 SELECT folded_shared, folded_full, same FROM sift._test_leaf_fold('lf_idx');
--- rows in the write buffer do not move the record
+-- rows in the write buffer do not add an immutable segment
 SELECT lf_rows(8201, 8300);
 SELECT folded_shared, folded_full, same FROM sift._test_leaf_fold('lf_idx');
--- a merge replaces the segments: no prefix, every segment is folded, and the statistics are the same
+-- a merge replaces the segments: every segment is folded, and the statistics are the same
 SELECT sift.col_merge('lf_idx', true) >= 0 AS merged;
 SELECT folded_shared = folded_full AS all_folded, same FROM sift._test_leaf_fold('lf_idx');
--- a promotion after the merge goes back to adding one
+-- a promotion after the merge adds one segment
 SELECT lf_rows(8301, 9000);
 SELECT sift.col_promote('lf_idx') > 0 AS promoted;
 SELECT folded_shared, folded_full - 1 AS others, same FROM sift._test_leaf_fold('lf_idx');
