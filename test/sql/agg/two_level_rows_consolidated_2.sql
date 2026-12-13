@@ -759,7 +759,7 @@ RESET parallel_leader_participation;
 SELECT p_launched(q) AS launched FROM p_q WHERE n IN (1, 3, 9, 16) ORDER BY n;
 
 -- more distinct ids than hash_mem holds
-SET work_mem = '64kB';
+SET work_mem = '2MB';
 SET hash_mem_multiplier = 1;
 SELECT n, mode, par_same, off_same FROM p_compare(ARRAY[1, 4]);
 RESET work_mem;

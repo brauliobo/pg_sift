@@ -12,6 +12,7 @@ max_parallel_maintenance_workers = 0
 jit = off
 log_min_error_statement = panic
 log_min_messages = log
+sift.test_create_format1 = off
 sift.test_limits = 'f2_granule_rows=64'"
 node_start ma || bail "start failed"
 D=$(dir ma)

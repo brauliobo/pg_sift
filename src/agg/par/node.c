@@ -281,7 +281,9 @@ list_units(SiftAggParNode *pn)
 	uint32		nrefs = 0,
 				nstaged = 0;
 
-	const Size budget = sift_mem_raw_bytes(pn->spec->rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM);
+	const Size	raw = sift_mem_budget_bytes(pn->spec->rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM, 1, 1);
+	const Size	need = add_size(sift_agg_par_leader_bytes(pn), pn->plan_window);
+	const Size	budget = Max(raw, need);
 
 	sift_mem_commit(&pn->owner.grant, pn->mcx, budget);
 	if (pn->staged_start != NULL)
@@ -341,8 +343,10 @@ sift_agg_par_node_list_units(SiftAggParNode *pn)
 Size
 sift_agg_par_leader_bytes(SiftAggParNode *pn)
 {
-	return GetMemoryChunkSpace(pn) + GetMemoryChunkSpace(pn->sources) + GetMemoryChunkSpace(pn->plan.refs) +
-		(pn->plan.staged_dead ? GetMemoryChunkSpace(pn->plan.staged_dead) : 0) + GetMemoryChunkSpace(pn->staged_start);
+	return GetMemoryChunkSpace(pn) + GetMemoryChunkSpace(pn->sources) +
+		(pn->plan.refs ? GetMemoryChunkSpace(pn->plan.refs) : 0) +
+		(pn->plan.staged_dead ? GetMemoryChunkSpace(pn->plan.staged_dead) : 0) +
+		(pn->staged_start ? GetMemoryChunkSpace(pn->staged_start) : 0);
 }
 
 static Size
@@ -351,13 +355,19 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 	const SiftAggSpec *spec = pn->spec;
 	const Size	leader = sift_agg_par_leader_bytes(pn);
 
-	if (spec->rows)
+	if (spec->rows || pn->alone)
 	{
-		pn->shape = (SiftAggParShape) {.strategy = SAGG_P_ROWS,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
+		pn->shape = (SiftAggParShape) {.strategy = SAGG_P_ROWS,.nworkers = pn->alone ? 0 : pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
 			.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.lookup_bytes = lookup_bytes,
 			.mem_budget = sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM)};
 		pn->shape.leader_bytes = leader;
-		return sift_agg_par_admit(&pn->shape, pn->plan_window);
+		if (!pn->alone && sift_agg_par_admit_fits(&pn->shape, pn->plan_window))
+			return sift_agg_par_admit(&pn->shape, pn->plan_window);
+		pn->alone = true;
+		pn->shape.nworkers = 0;
+		pn->shape.consumers = 0;
+		pn->shape.max_chunks = 0;
+		return sift_agg_par_dsm_size(&pn->shape);
 	}
 	const SiftAggParStrategy strategy = (SiftAggParStrategy) spec->par_strategy;
 	const uint32 radix_nparts = sift_agg_par_radix_parts(strategy, pcxt->nworkers);
@@ -366,6 +376,14 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 	sift_agg_par_shape_fill(&pn->shape, spec, strategy, pcxt->nworkers, pn->plan.nrefs, pn->plan.ref_bytes,
 							pn->nsources, pn->plan.nstaged, chunk_budget(pn, npart, radix_nparts), lookup_bytes);
 	pn->shape.leader_bytes = leader;
+	if (!sift_agg_par_admit_fits(&pn->shape, pn->plan_window))
+	{
+		pn->alone = true;
+		pn->shape = (SiftAggParShape) {.strategy = SAGG_P_ROWS,.nworkers = 0,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
+			.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.lookup_bytes = lookup_bytes,
+			.leader_bytes = leader,.mem_budget = sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM)};
+		return sift_agg_par_dsm_size(&pn->shape);
+	}
 	return sift_agg_par_admit(&pn->shape, pn->plan_window);
 }
 
@@ -380,9 +398,13 @@ Size
 sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt)
 {
 	MemoryContext old = MemoryContextSwitchTo(pn->mcx);
-	const Size lookup_bytes = pn->star != NULL && !pn->force_alone ? lookup_read(pn) : 0;
+	const Size	lookup_bytes = pn->star != NULL && !pn->force_alone ? lookup_read(pn) : 0;
+	const Size	raw = sift_mem_raw_bytes(pn->spec->rows ? SIFT_BUDGET_WORK_MEM : SIFT_BUDGET_HASH_MEM);
 
-	list_units(pn);
+	if (!pn->alone && pn->plan_window && !sift_mem_fits(raw, sift_agg_par_leader_bytes(pn), pn->plan_window))
+		pn->alone = true;
+	if (!pn->alone)
+		list_units(pn);
 	MemoryContextSwitchTo(old);
 	return estimate_shape(pn, pcxt, lookup_bytes);
 }
@@ -402,6 +424,8 @@ granules_of(const SiftAggParNode *pn)
 static bool
 units_share(SiftAggParNode *pn, SiftAggParDsmHdr *h)
 {
+	if (pn->alone)
+		return true;
 	if (pn->plan.nrefs > pn->shape.n_parts || pn->plan.ref_bytes > h->part_ref_bytes || pn->plan.nstaged > pn->shape.n_staged_dead)
 		return false;
 	for (uint32 i = 0; i < pn->plan.nrefs; i++)
@@ -456,7 +480,7 @@ sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *
 	pn->total = (SiftAggParWorkerStats) {0};
 	pn->owner.launch = pcxt;
 	pn->hdr = sift_agg_par_dsm_block(chunk);
-	if (pn->force_alone)
+	if (pn->force_alone || pn->hdr->nworkers_planned == 0)
 	{
 		set_alone(pn, pcxt, pn->hdr, true);
 		return;

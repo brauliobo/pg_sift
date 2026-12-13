@@ -163,7 +163,8 @@ group_sets_settle(SiftAggGroup *g)
 	g->fold_owed = false;
 	old = MemoryContextSwitchTo(g->cx);
 	fine = &g->set[g->fold];
-	if (fine->spill != NULL || (!g->fold_off && fine->nk > 0 && fine->ht.count > 0 && sift_ht_bytes(&fine->ht) + g->tx.cap > g->budget / g->nsets))
+	if (g->dist_put == NULL &&
+		(fine->spill != NULL || (!g->fold_off && fine->nk > 0 && fine->ht.count > 0 && sift_ht_bytes(&fine->ht) + g->tx.cap > g->budget / g->nsets)))
 	{
 		fold_partitions(g, fine);
 		MemoryContextSwitchTo(old);

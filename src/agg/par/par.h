@@ -305,6 +305,7 @@ typedef struct SiftAggParShape
 extern uint32 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes);
 extern uint32 sift_agg_par_radix_parts(SiftAggParStrategy strategy, int nworkers);
 extern int	sift_agg_par_fit_workers(int workers, bool rows, bool distinct);
+extern bool sift_agg_par_admit_fits(const SiftAggParShape *sh, Size plan_window);
 extern Size sift_agg_par_admit(SiftAggParShape *sh, Size plan_window);
 extern Size sift_agg_par_dsm_size(const SiftAggParShape *sh);
 /* Lays the block out in raw (sift_agg_par_dsm_size bytes) and initializes every shared word; granules[p] is the granules of part p */

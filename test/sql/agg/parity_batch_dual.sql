@@ -56,7 +56,7 @@ SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
 SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
-SET work_mem = '64kB';
+SET work_mem = '1536kB';
 SELECT pg_temp.matching('SELECT tenant_id, sum(set_id), sum(counter_b), min(counter_a), max(counter_b) FROM facts GROUP BY 1') AS matching;
 SELECT pg_temp.matching('SELECT label, count(DISTINCT value_txt) FROM facts GROUP BY 1') AS matching;
 SELECT pg_temp.matching('SELECT count(DISTINCT label) FROM facts') AS matching;

@@ -72,6 +72,7 @@ SET parallel_setup_cost = 0;
 SET parallel_tuple_cost = 0;
 SET seq_page_cost = 100;
 SET random_page_cost = 100;
+SET work_mem = '512kB';
 
 \set keeper 'SELECT tenant_id, count(*), sum(value_num) FROM facts GROUP BY tenant_id'
 WITH plan AS MATERIALIZED (SELECT pg_temp.spill_plan(:'keeper') AS doc)

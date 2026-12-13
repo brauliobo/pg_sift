@@ -203,11 +203,15 @@ set_free(SpillSet *ss)
 	}
 }
 
+/* Each BufFile owns an 8 KiB block inside a PG AllocSet (rounded up to 16 KiB+). */
+#define SPILL_FILE_BYTES	((uint64) 3 * BLCKSZ)
+
 static uint32
 spill_partitions(uint64 budget)
 {
 	const uint64 stage_total = budget / 2;
-	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 : budget / BLCKSZ;
+	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 :
+		budget / BLCKSZ <= 8 ? budget / BLCKSZ : budget / SPILL_FILE_BYTES;
 
 	return pg_prevpower2_32((uint32) Max(1, Min((uint64) SIFT_SPILL_PARTS, choices)));
 }
@@ -222,8 +226,9 @@ uint64
 sift_gspill_buffer_bytes(uint64 budget)
 {
 	const uint32 nparts = spill_partitions(budget);
+	const uint64 per_file = nparts <= 8 ? BLCKSZ : SPILL_FILE_BYTES;
 
-	return nparts <= 32 ? (uint64) nparts * BLCKSZ : nparts * (uint64) spill_stage_cap(budget, nparts) + BLCKSZ;
+	return nparts <= 32 ? (uint64) nparts * per_file : nparts * (uint64) spill_stage_cap(budget, nparts) + SPILL_FILE_BYTES;
 }
 
 /* MEM[MEM-AGG-11]: Per-partition BufFiles for <= 32 parts (1x sequential reads); single BufFile with >=4KB chunks for 64..256 */

@@ -747,7 +747,7 @@ sources_par(const SiftAggSpec *spec)
 		streamed = par->plan_stream != NULL;
 		if (streamed)
 		{
-			const Size leader = sizeof(SiftAggParNode) + n * sizeof(SiftAggScanSrc) +
+			const Size	leader = sizeof(SiftAggParNode) + n * sizeof(SiftAggScanSrc) +
 				(n + 1) * sizeof(uint64) + sift_agg_par_stream_size();
 
 			if (!sift_mem_fits(budget, leader, par->plan_window()))

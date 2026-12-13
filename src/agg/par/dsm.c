@@ -107,21 +107,57 @@ sift_agg_par_fit_workers(int workers, bool rows, bool distinct)
 	return (int) Min((uint64) workers, slots - parallel_leader_participation);
 }
 
-Size
-sift_agg_par_admit(SiftAggParShape *sh, Size plan_window)
+static void
+admit_bounds(const SiftAggParShape *sh, Size plan_window, Size *bytes_out, Size *pool_out,
+			 Size *fixed_out, Size *min_pool_out, Size *priv_out, uint32 *consumers_out)
 {
 	const bool	rows = sh->strategy == SAGG_P_ROWS;
 	const Size	bytes = add_size(sh->prefix_bytes, sift_agg_par_dsm_size(sh));
 	const Size	pool = rows ? 0 : (Size) dsm_chunks(sh->max_chunks) * SIFT_RADIX_CHUNK_SIZE;
 	const Size	fixed = add_size(bytes - pool, add_size(sh->shared_bytes, sh->leader_bytes));
-	const Size	available = sh->mem_budget > fixed ? sh->mem_budget - fixed : 0;
-	const Size	min_pool = rows ? 0 : SIFT_RADIX_CHUNK_SIZE;
-	Size		private_bytes;
+	const uint32 consumers = sh->nworkers + parallel_leader_participation;
+	const Size	priv = Max(mul_size(consumers, window_bytes(rows, sh->n_dist != 0)), plan_window);
 
-	sh->consumers = sh->nworkers + parallel_leader_participation;
-	private_bytes = mul_size(sh->consumers, window_bytes(rows, sh->n_dist != 0));
-	/* The leader streams descriptors before the participants claim their slots, including on rescan. */
-	private_bytes = Max(private_bytes, plan_window);
+	*bytes_out = bytes;
+	*pool_out = pool;
+	*fixed_out = fixed;
+	*min_pool_out = rows ? 0 : SIFT_RADIX_CHUNK_SIZE;
+	*priv_out = priv;
+	*consumers_out = consumers;
+}
+
+bool
+sift_agg_par_admit_fits(const SiftAggParShape *sh, Size plan_window)
+{
+	Size		bytes,
+				pool,
+				fixed,
+				min_pool,
+				priv;
+	uint32		consumers;
+	Size		available;
+
+	if (sh->nworkers <= 0)
+		return false;
+	admit_bounds(sh, plan_window, &bytes, &pool, &fixed, &min_pool, &priv, &consumers);
+	available = sh->mem_budget > fixed ? sh->mem_budget - fixed : 0;
+	return available >= min_pool && available - min_pool >= priv;
+}
+
+Size
+sift_agg_par_admit(SiftAggParShape *sh, Size plan_window)
+{
+	Size		bytes,
+				pool,
+				fixed,
+				min_pool,
+				private_bytes;
+	uint32		consumers;
+	Size		available;
+
+	admit_bounds(sh, plan_window, &bytes, &pool, &fixed, &min_pool, &private_bytes, &consumers);
+	sh->consumers = consumers;
+	available = sh->mem_budget > fixed ? sh->mem_budget - fixed : 0;
 	if (available < min_pool || available - min_pool < private_bytes)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("parallel aggregate cannot fit its shared state and %u participants in %zu bytes",
@@ -203,13 +239,13 @@ sift_agg_par_dsm_init(void *raw, dsm_segment *seg, const SiftAggParShape *sh, co
 	h->ring.max_chunks = max_chunks;
 	const Size	shared = h->total_bytes + BLOCK_ALIGN + sh->prefix_bytes + sh->shared_bytes;
 	SiftParMemBudget *budget = &h->mem_budget;
-
-	const bool	initialized = sift_par_budget_init(budget, sh->mem_budget, shared + sh->leader_bytes);
+	const Size	reserved = shared + sh->leader_bytes;
+	const bool	initialized = sift_par_budget_init(budget, sh->nworkers == 0 ? Max(sh->mem_budget, reserved) : sh->mem_budget, reserved);
 
 	SIFT_INVARIANT(initialized, "the admitted aggregate layout fits its budget");
 	budget->leader_bytes = sh->leader_bytes;
-	budget->slots = sh->consumers;
-	budget->slot_bytes = sh->strategy == SAGG_P_ROWS ?
+	budget->slots = sh->nworkers == 0 ? 0 : sh->consumers;
+	budget->slot_bytes = sh->nworkers == 0 ? 0 : sh->strategy == SAGG_P_ROWS ?
 		sift_par_budget_worker_limit(budget, budget->slots, SIFT_PAR_MIN_SHARE_BYTES) : sift_agg_par_worker_budget(h);
 	init_shared_words(h);
 	sift_morsel_init(sift_agg_par_morsels(h), sh->n_parts, granules, (uint32) sh->nworkers + 1);
