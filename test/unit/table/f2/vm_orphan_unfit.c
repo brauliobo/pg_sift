@@ -16,6 +16,7 @@
 
 #include "table/f2/vm/vm.c"
 #include "table/f2/vm/orphan.c"
+#include "vm_plan_leases.h"
 
 static Size mock_maint_budget = (Size) 4ULL * 1024 * 1024 * 1024;
 
@@ -41,19 +42,6 @@ sift_col_meta_read(Relation rel)
 	return (SiftColMetaPageData) {.next_vblock = meta_reads++ == 0 ? 100 : meta_next_after};
 }
 
-uint64
-sift_shm_tid_vm_changes(const RelFileLocator *loc, uint32 stripe, bool clear)
-{
-	return 0;
-}
-
-bool
-sift_shm_tid_lease_floor(const RelFileLocator *loc, uint64 limit, uint64 *floor)
-{
-	*floor = 100;
-	return true;
-}
-
 SiftVmOrphanSeen
 sift_tbl_vm_orphan_read(Relation rel)
 {
@@ -74,6 +62,30 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 
 static SiftPartitionEntry entry = {.part_id = 1,.l0_slab_blk = InvalidBlockNumber,.pend_del_blk = InvalidBlockNumber};
 static bool no_parts;
+static bool locked;
+
+bool
+sift_part_lock_acquire(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode, bool nowait)
+{
+	SIFT_CHECK(!locked && part_id == entry.part_id && kind == SIFT_PART_CHANGE && mode == ShareLock);
+	locked = true;
+	return true;
+}
+
+void
+sift_part_lock_release(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode)
+{
+	SIFT_CHECK(locked && part_id == entry.part_id && kind == SIFT_PART_CHANGE && mode == ShareLock);
+	locked = false;
+}
+
+bool
+sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out)
+{
+	SIFT_CHECK(locked && part_id == entry.part_id);
+	*out = entry;
+	return true;
+}
 
 SiftManifestRead
 sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
@@ -86,6 +98,7 @@ sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *e, int *np)
 {
 	SiftPartDesc *d = palloc0(sizeof(SiftPartDesc));
 
+	SIFT_CHECK(locked);
 	d->tid_min = (uint64) 10 << 16;
 	d->tid_max = (uint64) 20 << 16;
 	d->dv_blk = InvalidBlockNumber;
@@ -98,6 +111,7 @@ sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *e, int *np)
 void
 sift_part_tail_read(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *out)
 {
+	SIFT_CHECK(locked);
 	memset(out, 0, sizeof(*out));
 	out->tail_blk = InvalidBlockNumber;
 	out->l0_head = entry->l0_slab_blk;
@@ -185,5 +199,6 @@ main(void)
 		sift_tbl_vm_orphan_prep_free(prep);
 	}
 	check_leased_past_limit(&rel);
+	SIFT_CHECK(!locked);
 	return sift_check_summary();
 }

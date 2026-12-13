@@ -14,6 +14,7 @@
 
 #include "table/f2/vm/vm.c"
 #include "table/f2/vm/orphan.c"
+#include "vm_plan_leases.h"
 
 static Size mock_maint_budget = (Size) 4ULL * 1024 * 1024 * 1024;
 
@@ -33,19 +34,6 @@ SiftColMetaPageData
 sift_col_meta_read(Relation rel)
 {
 	return (SiftColMetaPageData) {.next_vblock = 0};
-}
-
-uint64
-sift_shm_tid_vm_changes(const RelFileLocator *loc, uint32 stripe, bool clear)
-{
-	return 0;
-}
-
-bool
-sift_shm_tid_lease_floor(const RelFileLocator *loc, uint64 limit, uint64 *floor)
-{
-	*floor = 100;
-	return true;
 }
 
 SiftVmOrphanSeen
