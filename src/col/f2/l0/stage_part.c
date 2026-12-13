@@ -6,6 +6,7 @@
 #include "catalog/pg_am_d.h"
 #include "port/pg_bitutils.h"
 #include "utils/lsyscache.h"
+#include "utils/resowner.h"
 #include "storage/buffile.h"
 
 #include "col/f2/l0/stage_int.h"
@@ -265,7 +266,13 @@ sift_stage_queue_update(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStag
 	else
 	{
 		if (!q->file)
+		{
+			ResourceOwner saved = CurrentResourceOwner;
+
+			CurrentResourceOwner = TopTransactionResourceOwner;
 			q->file = BufFileCreateTemp(false);
+			CurrentResourceOwner = saved;
+		}
 		BufFileWrite(q->file, &ref, sizeof(ref));
 	}
 	q->n++;
