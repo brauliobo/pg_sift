@@ -32,6 +32,8 @@ INSERT INTO bsf VALUES (0, 'x');
 SELECT bsf_fragment('bsf', '{2,4,4,20,20,8,8,1,0,0,0}');
 INSERT INTO bsf SELECT 1, v FROM bsf_val;
 SELECT count(*) AS rows, bool_or(b.v = r.v) AS same FROM bsf b, bsf_val r;
+-- bsf_fragment committed 67 unowned 1-block separators to keep the free extents apart; sweep only those before checking
+SELECT sift._test_f2_sweep('bsf') AS swept_separators;
 SELECT count(*) AS findings FROM sift.check('bsf', false, 100);
 
 DROP TABLE bsf, bsf_val;

@@ -41,6 +41,13 @@ SELECT count(*) AS rows, bool_or(b.v = r.v) AS same FROM bsf b, bsf_val r;
     2 | t
 (1 row)
 
+-- bsf_fragment committed 67 unowned 1-block separators to keep the free extents apart; sweep only those before checking
+SELECT sift._test_f2_sweep('bsf') AS swept_separators;
+ swept_separators 
+------------------
+               67
+(1 row)
+
 SELECT count(*) AS findings FROM sift.check('bsf', false, 100);
  findings 
 ----------
