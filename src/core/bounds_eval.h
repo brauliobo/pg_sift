@@ -388,6 +388,30 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_merge_keys_win_l1_read_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_build_end_emit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_emit_key_nodes_coalesced_pool_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_fold_key_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_save_time_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_merge_time_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_sbld_unspill_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_sort_batch_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_sort_merge_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_scsort_finish_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_scsort_put_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_homes_keep_part_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_scope_build_windows_remap_arrival_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_cube_pack_ctree_pack_impl_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_cube_pack_get_columns_visits:

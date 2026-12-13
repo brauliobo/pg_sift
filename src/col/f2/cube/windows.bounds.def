@@ -1,0 +1,63 @@
+{
+  "operation": "scope.build",
+  "feature": "scope build spill windows",
+  "variant": "windows",
+  "entry": "col/f2/cube/build_end.c@build_end_emit",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "windows",
+  "phase": "windows",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/cube/build_end.c@emit_key_nodes_coalesced_pool",
+    "col/f2/cube/build_run.c@fold_key",
+    "col/f2/cube/build_time.c@save_time",
+    "col/f2/cube/build_time.c@merge_time",
+    "col/f2/cube/evict.c@sift_sbld_unspill",
+    "col/f2/cube/pool.c@sort_batch",
+    "col/f2/cube/pool.c@sort_merge",
+    "col/f2/cube/pool.c@sift_scsort_finish",
+    "col/f2/cube/pool.c@sift_scsort_put",
+    "col/f2/cube/route.c@sift_homes_keep_part",
+    "col/f2/cube/topk.c@remap_arrival"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/cube/build_end.c@build_end_emit",
+  "sites": {
+    "emit_key_nodes_coalesced_pool.visits": "col/f2/cube/build_end.c@emit_key_nodes_coalesced_pool",
+    "fold_key.visits": "col/f2/cube/build_run.c@fold_key",
+    "save_time.visits": "col/f2/cube/build_time.c@save_time",
+    "merge_time.visits": "col/f2/cube/build_time.c@merge_time",
+    "sbld_unspill.visits": "col/f2/cube/evict.c@sift_sbld_unspill",
+    "sort_batch.visits": "col/f2/cube/pool.c@sort_batch",
+    "sort_merge.visits": "col/f2/cube/pool.c@sort_merge",
+    "scsort_finish.visits": "col/f2/cube/pool.c@sift_scsort_finish",
+    "scsort_put.visits": "col/f2/cube/pool.c@sift_scsort_put",
+    "homes_keep_part.visits": "col/f2/cube/route.c@sift_homes_keep_part",
+    "remap_arrival.visits": "col/f2/cube/topk.c@remap_arrival"
+  },
+  "resources": [
+    ["build_end_emit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["emit_key_nodes_coalesced_pool.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_key.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["save_time.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_time.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sbld_unspill.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sort_batch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sort_merge.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scsort_finish.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["scsort_put.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["homes_keep_part.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["remap_arrival.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_build/windows",
+  "fixture": "test/sql/col/f2/scope_build_hot_route.sql",
+  "path": "clustered routing and time partitions",
+  "oracle": "heap parity and memory high-water mark",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

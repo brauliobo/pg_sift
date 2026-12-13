@@ -740,6 +740,18 @@ scope.build.scan|input_add.visits|count|observed|scope_build/scan
 scope.build.scan|input_at.visits|count|observed|scope_build/scan
 scope.build.scan|input_cleanup.visits|count|observed|scope_build/scan
 scope.build.scan|write_parts.visits|count|observed|scope_build/scan
+scope.build.windows|build_end_emit.visits|count|observed|scope_build/windows
+scope.build.windows|emit_key_nodes_coalesced_pool.visits|count|observed|scope_build/windows
+scope.build.windows|fold_key.visits|count|observed|scope_build/windows
+scope.build.windows|homes_keep_part.visits|count|observed|scope_build/windows
+scope.build.windows|merge_time.visits|count|observed|scope_build/windows
+scope.build.windows|remap_arrival.visits|count|observed|scope_build/windows
+scope.build.windows|save_time.visits|count|observed|scope_build/windows
+scope.build.windows|sbld_unspill.visits|count|observed|scope_build/windows
+scope.build.windows|scsort_finish.visits|count|observed|scope_build/windows
+scope.build.windows|scsort_put.visits|count|observed|scope_build/windows
+scope.build.windows|sort_batch.visits|count|observed|scope_build/windows
+scope.build.windows|sort_merge.visits|count|observed|scope_build/windows
 scope.cic.fold|batch.bytes|bytes|hard|create_f2_col_cic/scope
 scope.cic.fold|batch.granules|granules|hard|create_f2_col_cic/scope
 scope.cic.fold|payload.bytes|bytes|model|create_f2_col_cic/scope
@@ -858,7 +870,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(489 rows)
+(501 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1246,6 +1258,18 @@ scope.build.scan|input_add.visits|count|
 scope.build.scan|input_at.visits|count|
 scope.build.scan|input_cleanup.visits|count|
 scope.build.scan|write_parts.visits|count|
+scope.build.windows|build_end_emit.visits|count|
+scope.build.windows|emit_key_nodes_coalesced_pool.visits|count|
+scope.build.windows|fold_key.visits|count|
+scope.build.windows|homes_keep_part.visits|count|
+scope.build.windows|merge_time.visits|count|
+scope.build.windows|remap_arrival.visits|count|
+scope.build.windows|save_time.visits|count|
+scope.build.windows|sbld_unspill.visits|count|
+scope.build.windows|scsort_finish.visits|count|
+scope.build.windows|scsort_put.visits|count|
+scope.build.windows|sort_batch.visits|count|
+scope.build.windows|sort_merge.visits|count|
 scope.cic.fold|batch.bytes|bytes|131072
 scope.cic.fold|batch.granules|granules|1
 scope.cic.fold|payload.bytes|bytes|12345
@@ -1364,7 +1388,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(489 rows)
+(501 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,
