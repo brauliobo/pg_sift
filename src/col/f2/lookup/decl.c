@@ -501,7 +501,7 @@ find_journal(Relation heap, bool ddl, SiftLookupStatus *status)
 			continue;
 		if (journal_index(j, heap_oid) && !sift_index_quarantined(j))
 		{
-			if (ddl ? sift_f2_journal_ready(heap, j) : sift_jrnl_on(j))
+			if (sift_f2_journal_ready(heap, j))
 			{
 				if (ddl && !ConditionalLockRelation(j, ShareUpdateExclusiveLock))
 					ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
@@ -622,12 +622,16 @@ sift_list_lookup_resolved_close(SiftListLookupResolved *r, LOCKMODE lock)
 }
 
 static Relation
-open_heap(Oid fact, const char *schema, const char *name, bool ddl, SiftLookupStatus *status)
+open_heap(Oid fact, const char *schema, const char *name, bool ddl, bool wait_lock, SiftLookupStatus *status)
 {
 	Oid			oid;
 
-	if (ddl)
-		oid = sift_conn_relation_oid(fact, schema, name, AccessShareLock, false);
+	if (wait_lock)
+	{
+		oid = sift_conn_relation_oid(fact, schema, name, AccessShareLock, !ddl);
+		if (!OidIsValid(oid))
+			return NULL;
+	}
 	else
 	{
 		oid = sift_conn_relation_oid(fact, schema, name, NoLock, true);
@@ -641,6 +645,7 @@ open_heap(Oid fact, const char *schema, const char *name, bool ddl, SiftLookupSt
 		if (sift_conn_relation_oid(fact, schema, name, NoLock, true) != oid)
 		{
 			UnlockRelationOid(oid, AccessShareLock);
+			*status = SIFT_LOOKUP_BUSY;
 			return NULL;
 		}
 	}
@@ -675,12 +680,14 @@ sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResol
 	if (d->bypass && d->out[1] && !d->raw[1])
 		goto bad_leaf;
 
+	const bool	wait_lock = ddl || (IsParallelWorker() && journals != NULL);
+
 	for (int i = 0; i < 2; i++)
 	{
 		Oid			oid;
 		SiftLookupStatus status = SIFT_LOOKUP_BIND;
 
-		r->heap[i] = open_heap(index->rd_index->indrelid, d->schema[i], d->relation[i], ddl, &status);
+		r->heap[i] = open_heap(index->rd_index->indrelid, d->schema[i], d->relation[i], ddl, wait_lock, &status);
 		if (!r->heap[i])
 			return status;
 		oid = RelationGetRelid(r->heap[i]);
@@ -741,7 +748,7 @@ sift_list_lookup_resolve(const SiftListLookupSource *source, SiftListLookupResol
 
 		if (journals)
 		{
-			if (!sift_list_lookup_open_index(journals[i], ddl, &journal))
+			if (!sift_list_lookup_open_index(journals[i], wait_lock, &journal))
 				return SIFT_LOOKUP_BUSY;
 		}
 		else

@@ -287,18 +287,21 @@ entity_eq(Oid type)
 }
 
 static bool
-entity_btree_ok(const SiftListLookupResolved *r, Snapshot snap, Relation idx, Oid type)
+entity_btree_matches(const SiftListLookupResolved *r, Relation idx, Oid type)
 {
 	Oid			op;
 	RegProcedure eq = entity_eq(type);
 
-	if (!sift_derived_btree_usable(idx, snap) ||
-		idx->rd_index->indkey.values[0] != r->entity_pk || sift_derived_has_index_predicate(idx))
+	if (idx->rd_index->indkey.values[0] != r->entity_pk || sift_derived_has_index_predicate(idx))
 		return false;
 	op = get_opfamily_member(idx->rd_opfamily[0], type, type, BTEqualStrategyNumber);
-	if (!OidIsValid(op) || get_opcode(op) != eq)
-		return false;
-	return true;
+	return OidIsValid(op) && get_opcode(op) == eq;
+}
+
+static bool
+entity_btree_ok(const SiftListLookupResolved *r, Snapshot snap, Relation idx, Oid type)
+{
+	return sift_derived_btree_usable(idx, snap) && entity_btree_matches(r, idx, type);
 }
 
 static bool
@@ -317,7 +320,11 @@ entity_open_index(const SiftListLookupResolved *r, Snapshot snap, Relation *resu
 		return true;
 	}
 	if (idx)
+	{
+		if (sift_derived_btree_xmin_pending(idx, snap) && entity_btree_matches(r, idx, type))
+			blocked = true;
 		index_close(idx, AccessShareLock);
+	}
 	oids = RelationGetIndexList(r->heap[0]);
 	foreach_oid(oid, oids)
 	{
@@ -334,7 +341,11 @@ entity_open_index(const SiftListLookupResolved *r, Snapshot snap, Relation *resu
 			break;
 		}
 		if (idx)
+		{
+			if (sift_derived_btree_xmin_pending(idx, snap) && entity_btree_matches(r, idx, type))
+				blocked = true;
 			index_close(idx, AccessShareLock);
+		}
 	}
 	list_free(oids);
 	return *result || !blocked;
@@ -621,9 +632,17 @@ sift_derived_cache_prepare_view(const SiftListLookupResolved *r, MemoryContext c
 	if (why == SIFT_CONN_TRIMMED)
 	{
 		if (IsInParallelMode())
+		{
+			view.status = SIFT_LOOKUP_BUSY;
 			return view;
+		}
 		snap = GetLatestSnapshot();
 		why = take_stamps(r, snap, true, view.stamps.stamp);
+	}
+	if (why == SIFT_CONN_TRIMMED)
+	{
+		view.status = SIFT_LOOKUP_BUSY;
+		return view;
 	}
 	if (why == SIFT_CONN_OK)
 	{

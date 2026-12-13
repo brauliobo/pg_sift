@@ -746,6 +746,8 @@ sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryC
 			blocked = true;
 			continue;
 		}
+		if (sift_derived_btree_xmin_pending(idx, snap))
+			blocked = true;
 		if (lookup_btree_candidate(r, snap, idx, &cand) && (!best.idx || cand.score > best.score))
 		{
 			if (best.idx)

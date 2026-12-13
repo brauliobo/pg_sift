@@ -41,6 +41,13 @@ sift_derived_btree_usable(Relation idx, Snapshot snap)
 }
 
 static inline bool
+sift_derived_btree_xmin_pending(Relation idx, Snapshot snap)
+{
+	return idx && snap && idx->rd_rel->relam == BTREE_AM_OID && idx->rd_index->indisvalid &&
+		idx->rd_index->indcheckxmin && !TransactionIdPrecedes(HeapTupleHeaderGetXmin(idx->rd_indextuple->t_data), snap->xmin);
+}
+
+static inline bool
 sift_derived_has_index_predicate(Relation idx)
 {
 	return !heap_attisnull(idx->rd_indextuple, Anum_pg_index_indpred, NULL);
