@@ -311,8 +311,7 @@ move_pieces_locked(Relation rel, const TailItem *it, BlockNumber cut, const Sift
 		const uint32 pages = 3 + sift_col_meta_read(rel).partdir_level +
 			(entry.nparts + SIFT_PARTLIST_CAP - 1) / SIFT_PARTLIST_CAP + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
 
-		if (!sift_fsm_move_meta_below(rel, below, pages) &&
-			(sift_fsm_meta_used_from(rel, below) > 0 || sift_fsm_stats_fast(rel).meta_free < pages))
+		if (!sift_fsm_move_meta_below(rel, below, pages))
 		{
 			sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
 			return PIECES_NO_ROOM;
@@ -364,8 +363,7 @@ move_scope(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailPa
 		const uint32 sdir = (meta.nscopes + SIFT_SCOPEDIR_CAP - 1) / SIFT_SCOPEDIR_CAP;
 		const uint32 pages = 2 + meta.partdir_level + sdir + (extra + SIFT_EXTLIST_CAP - 1) / SIFT_EXTLIST_CAP;
 
-		if (!sift_fsm_move_meta_below(rel, below, pages) &&
-			(sift_fsm_meta_used_from(rel, below) > 0 || sift_fsm_stats_fast(rel).meta_free < pages))
+		if (!sift_fsm_move_meta_below(rel, below, pages))
 		{
 			sift_fsm_release(rel, to, n, InvalidFullTransactionId);
 			return PIECES_NO_ROOM;

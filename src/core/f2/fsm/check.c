@@ -39,6 +39,7 @@ typedef struct SlabSplit
 	uint32		used;
 	uint32		room;
 	uint32		below;
+	uint32		nslabs;
 	BlockNumber top;
 	bool		boundary;
 } SlabSplit;
@@ -53,6 +54,8 @@ split_slabs(Relation rel, BlockNumber from)
 	PG_TRY();
 	{
 		SiftFsmSlabDir d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
+
+		s.nslabs = d.n;
 
 		for (uint32 k = 0; k < d.n; k++)
 		{
@@ -177,9 +180,9 @@ sift_fsm_meta_move_short_below(Relation rel, BlockNumber cut, uint32 pages, bool
 
 	if (exclusive)
 		return pages > s.room ? pages - s.room : 0;
-	if (s.room >= pages + sift_fsm_meta_reserve(s.below))
+	if (s.room >= pages + sift_fsm_meta_reserve(s.nslabs))
 		return 0;
-	return pages + SIFT_FSM_META_RESERVE - s.room;
+	return pages + sift_fsm_meta_reserve(s.nslabs + 1) - s.room;
 }
 
 SiftFsmStats
