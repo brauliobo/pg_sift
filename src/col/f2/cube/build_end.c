@@ -874,7 +874,10 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		MemoryContextReset(key_cx);
 	}
 	if (raw != NULL)
+	{
 		sift_sbld_raw_close(raw);
+		sift_scpool_close(&b->raw[b->raw_at]);
+	}
 	MemoryContextDelete(key_cx);
 	sift_scpool_close(&b->l1pool);
 	if (b->nodes != NULL)

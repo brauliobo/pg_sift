@@ -8,8 +8,8 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 
-plan 10
-[[ -n ${SIFT_TESTING:-} ]] || { skip 10 "needs pg_sift_test"; finish; }
+plan 11
+[[ -n ${SIFT_TESTING:-} ]] || { skip 11 "needs pg_sift_test"; finish; }
 
 NROWS=${NROWS:-200000}
 LIMITS=${LIMITS:-"64kB 256kB 1MB 4MB 6MB 10MB"}
@@ -38,8 +38,8 @@ sql ftl "CREATE EXTENSION pg_sift_test CASCADE" \
 		i % 1000, md5(i::text) FROM generate_series(1, $NROWS) i" \
 	"VACUUM (FREEZE, ANALYZE) facts, links_g, links_k" >/dev/null || bail "setup failed"
 
-SPEC="USING sift_col (id, member_id, ts, metric, payload) WITH (key_order = 'member_id, id',
-	scope = 'group_id: member_id -> links_g(member_id, group_id); kind_id: member_id -> links_k(member_id, kind_id)')"
+SCOPES="scope = 'group_id: member_id -> links_g(member_id, group_id); kind_id: member_id -> links_k(member_id, kind_id)'"
+SPEC="USING sift_col (id, member_id, ts, metric, payload) WITH (key_order = 'member_id, id', $SCOPES)"
 digests() {
 	sql ftl "SELECT md5(string_agg(scope_key || ':' || rows || ':' || coalesce(time_min::text, '') || ':' || sums::text, '|' ORDER BY scope_key))
 		FROM sift._test_f2_scope_keys('$1', 0)" "SELECT md5(string_agg(scope_key || ':' || rows || ':' || coalesce(time_min::text, '') || ':' || sums::text,
@@ -103,4 +103,20 @@ check "the build run again verifies" \
 	test "$(sql ftl "SELECT sift.col_verify('facts_idx', true) IS NOT NULL" "SELECT count(*) FROM sift.check('facts_idx', true)" | tr '\n' ' ')" = "t 0 "
 check "its scope summaries are the serial build's" test "$(digests facts_idx)" = "$serial"
 
+gate=6200
+lock=$((gate + $(phase SIFT_F2_GATE_BUILD_WRITE)))
+tap_tx_hold ftl stop "SELECT pg_advisory_lock($lock)"
+sess_open ftl cancel
+sess_say cancel "\set ON_ERROR_STOP off"
+sess_say cancel "SET maintenance_work_mem = '8MB'; SET max_parallel_maintenance_workers = 4; SET sift.test_phase_gate = $gate;" \
+	"CREATE INDEX facts_c ON facts USING sift_col (id, member_id, ts, metric, payload) WITH (key_order = 'ts, id', time_slice = '1 month', $SCOPES);"
+sess_say cancel "\echo state|:SQLSTATE"
+at_gate() {
+	[[ $(sql ftl "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = $lock AND NOT granted") = 5 ]]
+}
+wait_for at_gate 30 || bail "gate: $(tail -6 "$D/cancel.out")"
+sql ftl "SELECT pg_cancel_backend(pid) FROM pg_stat_progress_create_index WHERE relid = 'facts'::regclass" >/dev/null
+sess_close cancel || bail "close canceled build"
+tap_tx_release stop
+check "cancel at part write releases temporary files" test "$(left)" = "0 0" -a "$(grep '^state|' "$D/cancel.out")" = 'state|57014'
 finish

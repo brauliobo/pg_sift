@@ -34,16 +34,20 @@ scope_windows() {
 				if (v["parts"] != p || v["dimensions"] != 4*g || v["zones"] != 9*g*24) bad = 1
 				count = g
 			} else {
-				if (!live[v["pid"]] || seen[v["pid"]]++ || !("first" in v) || v["first"] != 0 || v["end"] != g) bad = 1
+				if (!live[v["pid"]] || seen[v["pid"]]++ || !("first" in v) || v["end"] > g || v["first"] in ends) bad = 1
+				ends[v["first"]] = v["end"]
 				count = v["end"] - v["first"]
-				if (count <= 0 || v["spans"] <= 0 || v["zones"] != 4*count*24) bad = 1
-				spans += v["spans"]
+				if (count <= 0 || v["spans"] != (p == 1 ? 1 : count) || v["zones"] != 4*count*24) bad = 1
 				folds++
 			}
 			if (v["dir"] != 64*count || v["windows"] != (p == 1 ? int((count+63)/64) : count)) bad = 1
 		}
 		END {
-			exit bad || manifests != 1 || samples != 1 || shapes != 1 || folds != n || spans != p * n
+			for (i = at = 0; i < n; i++) {
+				if (!(at in ends)) exit 1
+				at = ends[at]
+			}
+			exit bad || manifests != 1 || samples != 1 || shapes != 1 || folds != n || at != g
 		}'
 }
 
@@ -66,11 +70,11 @@ scope_measure() {
 			awk -v ids="$scope_pids" -v g="$granules" '
 			BEGIN { if (split(ids, pid, ",") != 3) exit 1; for (i in pid) live[pid[i]]=1 }
 			{
-				if (!live[$2] || seen[$2]++ || who[$1]++ || $3 <= 0 || $4 <= 0 || $4 > $5 || $5 > 1835008) exit 1
+				if (!live[$2] || seen[$2]++ || who[$1]++ || $3 != int(g/3) + ($1 < g%3) || $4 <= 0 || $4 > $5 || $5 > 1835008) exit 1
 				done += $3
 				if ($4 > peak) peak = $4
 			}
-			END { if (done != g * 3 || !who[0] || !who[1] || !who[2]) exit 1; print peak }
+			END { if (done != g || !who[0] || !who[1] || !who[2]) exit 1; print peak }
 		') || bail "$label participant IDs, work or budgets"
 		check "$label shared layout and output lengths fit 512 KiB" test "$shared" -le 524288
 		if [[ $mode == cic ]]; then

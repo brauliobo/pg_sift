@@ -264,7 +264,7 @@ sift_sbld_run_begin(SiftScopeBuild *b)
 	MemoryContext old = MemoryContextSwitchTo(b->acc_cx);
 
 	b->key_index = key_index_create(b->acc_cx, KEYS_INIT, NULL);
-	b->excl_cx = SlabContextCreate(b->acc_cx, "scope summary build excluded rows", 64 * 1024, sizeof(KeyExclAcc));
+	b->excl_cx = SlabContextCreate(b->acc_cx, "scope summary build excluded rows", SIFT_MEM_EXACT_BLOCK, sizeof(KeyExclAcc));
 	b->nactive = 0;
 	b->capkeys = KEYS_INIT;
 	b->keys = palloc(sizeof(KeyAcc *) * b->capkeys);
@@ -819,9 +819,8 @@ sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out)
 	sift_scpool_seal(&b->raw[b->raw_at]);
 	while (b->nruns > fan)
 		runs_merge_level(b, fan);
+	b->raw[b->raw_at].spill.nslots = b->nruns;
 	sift_sbld_emit(b, out, b->spec.output);
-	sift_scpool_close(&b->raw[0]);
-	sift_scpool_close(&b->raw[1]);
 }
 
 SiftSbldRawIter *

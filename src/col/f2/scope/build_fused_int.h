@@ -10,6 +10,7 @@
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
+#include "utils/resowner.h"
 
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/cube/probe.h"
@@ -93,6 +94,7 @@ struct SiftF2ScopeFuse
 	MemoryContext bcx;			/* persistent per-participant SiftScopeBuild contexts until flush/end */
 	FuseBuilder *wb;			/* [nscopes]: persistent builders of this participant (NULL until first part) */
 	Snapshot	snap;
+	ResourceOwner snap_owner;
 	int			who;			/* participant index: 0 leader, 1..nworkers workers */
 	SiftParMember phase3;		/* the leader's place in FuseHdr.phase3 from the share of the header on */
 };

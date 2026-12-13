@@ -11,6 +11,7 @@
 
 #include "col/am.h"
 #include "core/errctx.h"
+#include "core/shm/budget.h"
 #include "core/shm/dsmreg.h"
 #include "col/granule/granule.h"
 #include "col/f2/build/p1_summary.h"
@@ -520,12 +521,28 @@ worker_stage_ready(F2BuildShared *sh, SiftF2Build *bs, SiftParMember *phase)
 
 PGDLLEXPORT void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc);
 
+static SiftF2Build *active_worker_build;
+
+static void
+worker_abort(int code, Datum arg)
+{
+	SiftF2Build *bs = active_worker_build;
+
+	if (bs == NULL)
+		return;
+	active_worker_build = NULL;
+
+	MemoryContextSwitchTo(bs->cx);
+	sift_f2_build_drop(bs, true);
+}
+
 /* The build of a worker ended; unwind: in a PG_CATCH after sift_error_take, its files closed quietly */
 static void
 worker_end(SiftParWorker *w, SiftParMember *phase, SiftF2Build *bs, dsa_area *dsa, Oid outer_building, Oid outer_bulk, bool unwind)
 {
 	ConditionVariableCancelSleep();
 	sift_par_barrier_leave(phase);
+	active_worker_build = NULL;
 	sift_f2_build_drop(bs, unwind);
 	if (dsa != NULL)
 		dsa_detach(dsa);
@@ -557,6 +574,8 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	sift_col_building = RelationGetRelid(w.index);
 	outer_bulk = sift_bulk_run_set_building(sh->file_private ? RelationGetRelid(w.index) : InvalidOid);
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
+	sift_shm_register_before_exit(worker_abort, 0);
+	active_worker_build = bs;
 	if (w.restored)
 	{
 		bs->derived.snapshot = w.snapshot;

@@ -73,14 +73,15 @@ worker_bytes() {
 			omitted_children = sub(/^[0-9]+ more child contexts containing /, "", $4);
 			if (omitted_children) level++;
 			if (level <= view_level) in_view = 0;
-			if ($4 == "sift cache scope key store view") {
+			if ($4 == "sift cache scope key store run") runs++
+			if ($4 == "sift cache scope key store run" || $4 == "sift key runs" || $4 == "sift key view") {
 				view_level = level;
 				in_view = 1;
 			}
 			if (in_view) bytes += (omitted_children ? $4 : $5);
 		}
 		$2 == "Grand total" { total = 1; }
-		END { if (total) print bytes + 0; }
+		END { if (total) print runs ? bytes : 0; }
 	'
 }
 budget_ok=true
@@ -88,7 +89,7 @@ for pid in $pids; do
 	sql scope "SELECT pg_log_backend_memory_contexts($pid)" >/dev/null
 	wait_for '[[ -n $(worker_bytes "$pid") ]]' 30 || bail "worker did not report memory"
 	bytes=$(worker_bytes "$pid")
-	diag "worker keystore view uses $bytes bytes"
+	diag "worker keystore uses $bytes bytes"
 	(( bytes > 0 && bytes <= 2 * 1024 * 1024 / 3 )) || budget_ok=false
 done
 check "each worker's keystore lookup fits its share of 2MB" test -n "$pids" -a "$budget_ok" = true

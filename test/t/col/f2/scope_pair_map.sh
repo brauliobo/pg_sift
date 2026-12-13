@@ -126,7 +126,7 @@ SQL
 	check "$label index, rows, members, keys and statistics" test "$(grep '^input|' <<<"$out")" = "input|$order|$unique|$rows|$n|4|$stats"
 	if ((admitted)); then
 		check "$label two workers and leader fold 128 granules" test "$(grep '^workers|' <<<"$out")" = 'workers|2|parallel|0' -a \
-			"$(sed -n 's/.*participant granules = \([0-9]*\),.*/\1/p' <<<"$out" | sort -n | xargs)" = '128 128 128'
+			"$(sed -n 's/.*participant granules = \([0-9]*\),.*/\1/p' <<<"$out" | sort -n | xargs)" = '42 43 43'
 	else
 		check "$label leader folds 128 granules" test "$(grep '^workers|' <<<"$out")" = 'workers|0|build|128' -a \
 			"$(grep -c 'participant granules' <<<"$out")" = 0
@@ -151,7 +151,7 @@ SQL
 			points += v[8]
 			ords += v[10]
 		}
-		END {exit bad || n != participants || points != 8192 * participants || ords != (8192 + links % 8192) * participants}' <<<"$out"
+		END {exit bad || n != participants || points != 8192 || ords != 8192 + links % 8192}' <<<"$out"
 	check "$label shared layout and participant grants" awk -v workers="$admitted" '
 		/participant granules/ {
 			if ($NF <= 0 || $NF > 1835008 || $(NF-3) + 0 <= 0 || $(NF-3) + 0 > $NF) bad++

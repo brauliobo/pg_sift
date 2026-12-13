@@ -16,6 +16,7 @@
 #include "storage/buffile.h"
 #include "storage/fd.h"
 #include "utils/memutils.h"
+#include "utils/resowner.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/build/p1_summary.h"
@@ -154,7 +155,8 @@ fuse_begin(Relation heap, Relation index, SiftF2Store *store, int nranges, int m
 	h->lens_off = size;
 	size += MAXALIGN(sizeof(uint64) * n * max_p);
 	fz = palloc0(sizeof(*fz));
-	*fz = (SiftF2ScopeFuse) {.heap = heap,.index = index,.h = h,.size = size,.snap = snap,.cx = CurrentMemoryContext,.owned = pm,.nowned = n};
+	*fz = (SiftF2ScopeFuse) {.heap = heap,.index = index,.h = h,.size = size,.snap = snap,.snap_owner = CurrentResourceOwner,
+		.cx = CurrentMemoryContext,.owned = pm,.nowned = n};
 	fz->local = palloc0(sizeof(BufFile *) * n * max_p);
 	return fz;
 }
@@ -395,7 +397,7 @@ sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, FileSet *fs, 
 
 	SIFT_INVARIANT(who >= 1 && who < h->nparticipants, "scope fused build: worker slot %d out of %d", who, h->nparticipants);
 	*fz = (SiftF2ScopeFuse) {.heap = heap,.index = index,.h = h,.fs = fs,.cx = CurrentMemoryContext,
-		.snap = RegisterSnapshot(GetTransactionSnapshot()),.who = who};
+		.snap = RegisterSnapshot(GetTransactionSnapshot()),.snap_owner = CurrentResourceOwner,.who = who};
 	return fz;
 }
 
@@ -949,7 +951,7 @@ fuse_close(SiftF2ScopeFuse *fz, bool unwind)
 		(unwind ? sift_buffile_close_unwind : sift_buffile_close) (&fz->local[i]);
 	for (int i = 0; i < fz->nowned; i++)
 		sift_spm_free(fz->owned[i]);
-	UnregisterSnapshot(fz->snap);
+	UnregisterSnapshotFromOwner(fz->snap, fz->snap_owner);
 }
 
 void
