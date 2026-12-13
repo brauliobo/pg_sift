@@ -1,0 +1,43 @@
+{
+  "operation": "core.cache",
+  "feature": "cold manifest reads",
+  "variant": "snapshot",
+  "entry": "col/f2/cache.c@load",
+  "budget": "WORK",
+  "source": "sift.backend_cache_kb",
+  "lifecycle": "snapshot",
+  "phase": "snapshot",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/cache.c@load",
+    "col/f2/cache.c@admit_directory",
+    "core/cachebudget.c@register_container",
+    "core/cachebudget.c@tracking_slot",
+    "core/cachebudget.c@release_container_slot"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/cache.c@load",
+  "sites": {
+    "admit_directory.visits": "col/f2/cache.c@admit_directory",
+    "register_container.visits": "core/cachebudget.c@register_container",
+    "tracking_slot.visits": "core/cachebudget.c@tracking_slot",
+    "release_container_slot.visits": "core/cachebudget.c@release_container_slot"
+  },
+  "resources": [
+    ["load.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["admit_directory.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["register_container.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tracking_slot.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["release_container_slot.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_cache/snapshot",
+  "fixture": "test/sql/col/f2/fsm_budget.sql",
+  "path": "cold manifest reads",
+  "oracle": "allocator consistency and exact row parity",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

@@ -560,8 +560,32 @@ col.tid.locate|tid_index_matches.visits|count|observed|col_tid/locate
 col.tid.locate|visit_candidates.visits|count|observed|col_tid/locate
 col.unnest.schedule|par_morsel_stream.visits|count|observed|col_unnest/schedule
 col.unnest.schedule|par_plan_stream.visits|count|observed|col_unnest/schedule
+core.cache.snapshot|admit_directory.visits|count|observed|core_cache/snapshot
+core.cache.snapshot|load.visits|count|observed|core_cache/snapshot
+core.cache.snapshot|register_container.visits|count|observed|core_cache/snapshot
+core.cache.snapshot|release_container_slot.visits|count|observed|core_cache/snapshot
+core.cache.snapshot|tracking_slot.visits|count|observed|core_cache/snapshot
 core.epoch.hold|reader_index.visits|count|observed|core_epoch/hold
 core.epoch.hold|struct_epoch_hold.visits|count|observed|core_epoch/hold
+core.fsm.reclaim|add_orphans.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|coalesce.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|cut_into_classes.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|finish_run.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|fsm_coalesce_classes.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|fsm_quarantine_refresh.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|fsm_queue_summarize.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|fsm_repack_lists_newlog_try.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|fsm_repack_write_try.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|fsm_sort_begin.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|fsm_xlog_release_own.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|merge_runs.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|note_page.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|orphan_runs.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|plan_slab_move.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|queue_summary.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|release_orphans.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|repack_lists.visits|count|observed|core_fsm/reclaim
+core.fsm.reclaim|split_runs.visits|count|observed|core_fsm/reclaim
 core.maint.inspect|maint_obs_read.visits|count|observed|core_maint/obs
 core.maint.inspect|rel_obs_find_locked.visits|count|observed|core_maint/obs
 core.maint.inspect|rel_observability.visits|count|observed|core_maint/obs
@@ -769,7 +793,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(400 rows)
+(424 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -977,8 +1001,32 @@ col.tid.locate|tid_index_matches.visits|count|
 col.tid.locate|visit_candidates.visits|count|
 col.unnest.schedule|par_morsel_stream.visits|count|
 col.unnest.schedule|par_plan_stream.visits|count|
+core.cache.snapshot|admit_directory.visits|count|
+core.cache.snapshot|load.visits|count|
+core.cache.snapshot|register_container.visits|count|
+core.cache.snapshot|release_container_slot.visits|count|
+core.cache.snapshot|tracking_slot.visits|count|
 core.epoch.hold|reader_index.visits|count|
 core.epoch.hold|struct_epoch_hold.visits|count|
+core.fsm.reclaim|add_orphans.visits|count|
+core.fsm.reclaim|coalesce.visits|count|
+core.fsm.reclaim|cut_into_classes.visits|count|
+core.fsm.reclaim|finish_run.visits|count|
+core.fsm.reclaim|fsm_coalesce_classes.visits|count|
+core.fsm.reclaim|fsm_quarantine_refresh.visits|count|
+core.fsm.reclaim|fsm_queue_summarize.visits|count|
+core.fsm.reclaim|fsm_repack_lists_newlog_try.visits|count|
+core.fsm.reclaim|fsm_repack_write_try.visits|count|
+core.fsm.reclaim|fsm_sort_begin.visits|count|
+core.fsm.reclaim|fsm_xlog_release_own.visits|count|
+core.fsm.reclaim|merge_runs.visits|count|
+core.fsm.reclaim|note_page.visits|count|
+core.fsm.reclaim|orphan_runs.visits|count|
+core.fsm.reclaim|plan_slab_move.visits|count|
+core.fsm.reclaim|queue_summary.visits|count|
+core.fsm.reclaim|release_orphans.visits|count|
+core.fsm.reclaim|repack_lists.visits|count|
+core.fsm.reclaim|split_runs.visits|count|
 core.maint.inspect|maint_obs_read.visits|count|
 core.maint.inspect|rel_obs_find_locked.visits|count|
 core.maint.inspect|rel_observability.visits|count|
@@ -1186,7 +1234,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(400 rows)
+(424 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

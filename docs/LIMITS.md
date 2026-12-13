@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b89207e0b8e0fed1e1874871baaf571dcb6311c7e92598aa6e68c51cf468897f`.
+Schema 1, `b9b657ba18701f1fdb925681847567d3d5e62841a1ae57631a5047d098fab67c`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -544,6 +544,30 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.index.drop.cleanup` | `heap.cleanups` | `count` | `model` | `surviving_heaps` | `report` | `col/keystore/rel.c@clean_heaps` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.read` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@read_page` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.written` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@write_page` | `drop_col_index/cleanup` |
+| `core.fsm.reclaim` | `repack_lists.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/reclaim.c@repack_lists` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `coalesce.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/coalesce.c@coalesce` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `cut_into_classes.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/coalesce.c@cut_into_classes` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `fsm_coalesce_classes.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/coalesce.c@sift_fsm_coalesce_classes` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `fsm_xlog_release_own.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/fsm.c@sift_fsm_xlog_release_own` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `fsm_repack_lists_newlog_try.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/lists.c@sift_fsm_repack_lists_newlog_try` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `fsm_repack_write_try.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/lists.c@sift_fsm_repack_write_try` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `finish_run.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/merge.h@finish_run` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `merge_runs.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/merge.h@merge_runs` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `split_runs.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/merge.h@split_runs` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `note_page.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/quarantine.c@note_page` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `queue_summary.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/quarantine.c@queue_summary` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `fsm_queue_summarize.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/quarantine.c@sift_fsm_queue_summarize` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `plan_slab_move.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/reclaim.c@plan_slab_move` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `fsm_sort_begin.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/sort.h@fsm_sort_begin` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `orphan_runs.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/sweep.c@orphan_runs` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `release_orphans.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/sweep.c@release_orphans` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `fsm_quarantine_refresh.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/quarantine.c@sift_fsm_quarantine_refresh` | `core_fsm/reclaim` |
+| `core.fsm.reclaim` | `add_orphans.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/sweep.c@add_orphans` | `core_fsm/reclaim` |
+| `core.cache.snapshot` | `load.visits` | `count` | `observed` | `—` | `report` | `col/f2/cache.c@load` | `core_cache/snapshot` |
+| `core.cache.snapshot` | `admit_directory.visits` | `count` | `observed` | `—` | `report` | `col/f2/cache.c@admit_directory` | `core_cache/snapshot` |
+| `core.cache.snapshot` | `register_container.visits` | `count` | `observed` | `—` | `report` | `core/cachebudget.c@register_container` | `core_cache/snapshot` |
+| `core.cache.snapshot` | `tracking_slot.visits` | `count` | `observed` | `—` | `report` | `core/cachebudget.c@tracking_slot` | `core_cache/snapshot` |
+| `core.cache.snapshot` | `release_container_slot.visits` | `count` | `observed` | `—` | `report` | `core/cachebudget.c@release_container_slot` | `core_cache/snapshot` |
 | `core.manifest.inspect` | `manifest_check.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/check.c@sift_manifest_check` | `core_manifest/inspect` |
 | `core.manifest.inspect` | `check_owner_slots.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/check.c@check_owner_slots` | `core_manifest/inspect` |
 | `core.manifest.inspect` | `mf_read_image.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/manifest.c@sift_mf_read_image` | `core_manifest/inspect` |

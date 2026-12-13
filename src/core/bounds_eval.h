@@ -630,6 +630,54 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
 		case SIFT_RESOURCE_col_index_drop_cleanup_temp_written:
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
+		case SIFT_RESOURCE_core_fsm_reclaim_repack_lists_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_coalesce_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_cut_into_classes_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_fsm_coalesce_classes_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_fsm_xlog_release_own_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_fsm_repack_lists_newlog_try_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_fsm_repack_write_try_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_finish_run_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_merge_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_split_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_note_page_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_queue_summary_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_fsm_queue_summarize_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_plan_slab_move_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_fsm_sort_begin_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_orphan_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_release_orphans_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_fsm_quarantine_refresh_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_fsm_reclaim_add_orphans_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_cache_snapshot_load_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_cache_snapshot_admit_directory_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_cache_snapshot_register_container_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_cache_snapshot_tracking_slot_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_cache_snapshot_release_container_slot_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_inspect_manifest_check_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_inspect_check_owner_slots_visits:
