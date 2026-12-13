@@ -341,14 +341,9 @@ static bool
 proj_reuse_part(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
 	const SiftPartDesc *part = &source->part;
-	SiftProjLink link;
 
-	if (old == NULL)
-		return false;
-	if (sift_proj_sort_sparse(part) || !(part->flags & SIFT_PART_FLAG_DV_SETTLED))
-		return true;
-	link = (SiftProjLink) {.src_dv_gen = old->link.src_dv_gen,.src_ndead = old->link.src_ndead};
-	return sift_proj_dv_unchanged(part, &link);
+	return old != NULL && (!(part->flags & SIFT_PART_FLAG_DV_SETTLED) ||
+						   sift_proj_sort_sparse(part, old->link.src_ndead));
 }
 
 static void

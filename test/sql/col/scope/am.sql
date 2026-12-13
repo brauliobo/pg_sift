@@ -267,6 +267,9 @@ SELECT state, dirty_keys FROM sift.status('tbl_scope'), sift.scope_stats('tbl_sc
 UPDATE tbl_events SET score = score + 1 WHERE id <= 10;
 SELECT busy FROM sift.maintain('tbl_scope');
 SELECT state FROM sift.status('tbl_scope');
+SELECT * FROM pg_temp.compare_scope(
+	'SELECT count(*), sum(e.score) FROM tbl_events e JOIN org_members p USING (member) WHERE p.org = 2',
+	'tbl_scope');
 VACUUM (FREEZE, ANALYZE) tbl_events;
 SELECT state, NOT EXISTS (SELECT FROM sift.check('tbl_scope')) AS valid FROM sift.status('tbl_scope');
 SELECT * FROM pg_temp.compare_scope(

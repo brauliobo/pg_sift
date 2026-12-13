@@ -335,7 +335,13 @@ f
 (1 row)
 SELECT state FROM sift.status('tbl_scope');
 state
-stale
+ready
+(1 row)
+SELECT * FROM pg_temp.compare_scope(
+	'SELECT count(*), sum(e.score) FROM tbl_events e JOIN org_members p USING (member) WHERE p.org = 2',
+	'tbl_scope');
+same|stored
+t|t
 (1 row)
 VACUUM (FREEZE, ANALYZE) tbl_events;
 SELECT state, NOT EXISTS (SELECT FROM sift.check('tbl_scope')) AS valid FROM sift.status('tbl_scope');

@@ -310,7 +310,7 @@ relink_granules(Relation index, const SiftPartDesc *desc, const uint64 *gens, in
 		{
 			if (r.granule != covered || !r.link.derived_gen || r.link.src_dv_gen || r.link.src_ndead ||
 				(r.link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) ||
-				(!joined && (r.link.flags & SIFT_DERIVED_BASE_DICT_REF)) || !sift_preagg_index_source_current(index, NULL, &r))
+				(!joined && (r.link.flags & SIFT_DERIVED_BASE_DICT_REF)) || !sift_preagg_index_source_current(index, NULL, &r, previous->verdict))
 				return false;
 			covered += sift_derived_granule_span(&r);
 			rows += r.part.nrows;

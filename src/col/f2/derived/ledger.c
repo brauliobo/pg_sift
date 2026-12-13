@@ -2,13 +2,17 @@
 #include "core/bounds.h"
 
 #include "access/transam.h"
+#include "access/genam.h"
 #include "agg/order/bsort.h"
 #include "core/spool.h"
 #include "utils/memutils.h"
 
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/am.h"
 #include "core/catalog.h"
+#include "core/catname.h"
+#include "core/horizon.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/maint/sched.h"
@@ -169,16 +173,18 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	*ledger = (SiftDerivedLedger) {0};
 	if (blk == InvalidBlockNumber)
 		return;
-	if (header_only)
+	if (header_only && !(meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR))
 	{
 		sift_derived_ledger_first(index, meta, &ledger->header, NULL);
 		return;
 	}
 	if (stream)
 		ledger->input = sift_spool_begin();
+	if (!header_only && index->rd_rel->relam == sift_catalog()->preagg_am)
+		ledger->verdict = sift_preagg_verdict(index);
 	if (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR)
 	{
-		sift_derived_dir_read(index, meta, ledger, false, NULL);
+		sift_derived_dir_read(index, meta, ledger, header_only, NULL);
 		return;
 	}
 	if (n > MaxAllocSize / sizeof(*ledger->records))
@@ -349,28 +355,36 @@ static SiftBlockSort *
 retirement_diff(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, retirement_diff_visits, count));
-	if (previous == NULL || !previous->n)
+	if (previous == NULL || !previous->n || (ledger->input && ledger->input == previous->input))
 		return NULL;
 	SiftBlockSort *sort = sift_bsort_begin_raw(CurrentMemoryContext,
 		sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 8), -1, false, false, sift_bsort_bytes_cmp, NULL);
 
-	for (int pass = 0; pass < 2; pass++)
+	int i = 0;
+	int j = 0;
+	SiftDerivedRecord next, old;
+
+	while (j < previous->n)
 	{
-		const SiftDerivedLedger *l = pass == 0 ? ledger : previous;
-
-		for (int i = 0; i < l->n; i++)
+		sift_derived_get(previous, j, &old);
+		while (i < ledger->n)
 		{
-			SiftDerivedRecord item;
-			const uint64 gen = sift_derived_get(l, i, &item)->link.derived_gen;
-
-			if (gen == 0)
-				continue;
-			if (pass == 0)
-				sift_bsort_put_raw(sort, gen, &gen, sizeof(gen));
-			else
-				sift_bsort_put_raw(sort, gen, &item.part, sizeof(item.part));
+			sift_derived_get(ledger, i, &next);
+			if (sift_derived_record_cmp(ledger, &next, &old) >= 0)
+				break;
+			if (next.link.derived_gen)
+				sift_bsort_put_raw(sort, next.link.derived_gen, &next.link.derived_gen, sizeof(uint64));
+			i++;
 		}
+		if (i < ledger->n && next.link.src_gen == old.link.src_gen && next.link.derived_gen == old.link.derived_gen)
+			i++;
+		else if (old.link.derived_gen)
+			sift_bsort_put_raw(sort, old.link.derived_gen, &old.part, sizeof(old.part));
+		j++;
 	}
+	for (; i < ledger->n; i++)
+		if (sift_derived_get(ledger, i, &next)->link.derived_gen)
+			sift_bsort_put_raw(sort, next.link.derived_gen, &next.link.derived_gen, sizeof(uint64));
 	sift_bsort_finish(sort);
 	return sort;
 }
@@ -489,7 +503,12 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		w.gen = sift_manifest_new_gen(index, 1);
 		BlockNumber *blocks = NULL;
 		int nblocks = 0;
-		const bool directory = index->rd_rel->relam != sift_catalog()->scope_am;
+		bool directory = index->rd_rel->relam != sift_catalog()->scope_am;
+
+#ifdef SIFT_TESTING
+		if (ledger->legacy == 20)
+			directory = false;
+#endif
 
 		SiftBlockSort *diff = retirement_diff(ledger, previous);
 		BlockNumber blk = directory ?
@@ -596,3 +615,57 @@ sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b
 			return false;
 	return true;
 }
+
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_derived_baseline);
+
+Datum
+sift_test_derived_baseline(PG_FUNCTION_ARGS)
+{
+	Relation index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	bool guarded = sift_horizon_read_guard(index);
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger ledger;
+
+	sift_derived_ledger_read(index, &meta, &ledger, false);
+	sift_horizon_read_unguard(index, guarded);
+	index_close(index, AccessShareLock);
+	if (ledger.validated.count != 1 || !ledger.n)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("expected one validated source")));
+	const SiftDerivedLinkEntry *link = &ledger.records[ledger.n - 1].link;
+	const SiftDerivedEpoch *epoch = ledger.epochs;
+
+	PG_RETURN_BOOL(link->src_gen == epoch->src_gen && link->src_ndead < epoch->ndead &&
+				   link->src_dv_gen <= epoch->dv_gen && ledger.validated.version > 0);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_derived_format);
+
+Datum
+sift_test_derived_format(PG_FUNCTION_ARGS)
+{
+	const int legacy = PG_GETARG_INT32(1);
+	Relation index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), ShareUpdateExclusiveLock);
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger ledger;
+
+	if (index->rd_rel->relam != sift_catalog()->proj_am)
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("expected a projection")));
+	sift_derived_ledger_read(index, &meta, &ledger, false);
+	if (legacy)
+	{
+		SiftDerivedLedger next = ledger;
+		SiftUncommittedGuard guard;
+
+		next.legacy = legacy;
+		next.validated = (SiftDerivedWatermark) {0};
+		sift_uncommitted_guard_init(&guard, index);
+		sift_derived_ledger_write(index, &next, &ledger, &guard);
+		meta = sift_col_meta_read(index);
+		sift_derived_ledger_read(index, &meta, &ledger, false);
+	}
+	index_close(index, ShareUpdateExclusiveLock);
+	PG_RETURN_INT32(ledger.keyed ? 60 : ledger.directory ? 21 : 20);
+}
+#endif

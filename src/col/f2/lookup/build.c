@@ -610,16 +610,6 @@ copy_key(void *arg, int leaf, int64 *key)
 }
 
 bool
-sift_derived_list_build_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src)
-{
-	const bool current = sift_derived_list_mvcc_ok(src, b->cache->snap);
-
-	if (current)
-		sift_derived_list_unlock(src);
-	return current;
-}
-
-bool
 sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src, uint32 g)
 {
 	const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, b->cache);
@@ -631,16 +621,15 @@ sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDeriv
 bool
 sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
 							   SiftDerivedListBuildView *view, const SiftDerivedListPart *src,
-							   bool *stamps_current)
+							   struct SiftJournalVerdict *verdict, bool *stamps_current)
 {
 	SiftDerivedListCache *cache;
 
 	*stamps_current = false;
 	if (view == NULL || view->snapshot == NULL || !sift_derived_list_matches_view(src, view))
 		return false;
-	if (sift_derived_list_mvcc_ok(src, view->snapshot))
+	if (sift_derived_list_stamps_current(verdict, src, view->snapshot))
 	{
-		sift_derived_list_unlock(src);
 		*stamps_current = true;
 		return true;
 	}
@@ -659,6 +648,12 @@ sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
 		if (view->cache == NULL)
 			view->cache = cache;
 	}
+	return sift_derived_list_refs_current(src, cache);
+}
+
+bool
+sift_derived_list_refs_current(const SiftDerivedListPart *src, SiftDerivedListCache *cache)
+{
 	for (uint32 g = 0; g < src->preagg->hdr.ngranules; g++)
 	{
 		const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, cache);

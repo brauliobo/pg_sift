@@ -7,6 +7,7 @@
 #include "col/f2/preagg/v2.h"
 #include "col/granule/granule.h"
 
+struct SiftJournalVerdict;
 typedef struct SiftDerivedListBuild SiftDerivedListBuild;
 typedef struct SiftDerivedListCache SiftDerivedListCache;
 typedef struct SiftDerivedLookupProbe SiftDerivedLookupProbe;
@@ -38,11 +39,11 @@ extern void sift_derived_list_view_end(SiftDerivedListBuildView *view);
 extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const struct SiftPreaggDecl *decl, SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows);
 extern SiftDerivedListBuild *sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
 															SiftDerivedListBuildView *view, bool track_granules, uint64 cap);
-extern bool sift_derived_list_build_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src);
+extern bool sift_derived_list_stamps_current(struct SiftJournalVerdict *verdict, const SiftDerivedListPart *lookup, Snapshot snap);
 extern bool sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src, uint32 g);
 extern bool sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
 										   SiftDerivedListBuildView *view, const SiftDerivedListPart *src,
-										   bool *stamps_current);
+										   struct SiftJournalVerdict *verdict, bool *stamps_current);
 extern uint64 sift_derived_list_used(const SiftDerivedListBuild *b);
 extern bool sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
 										   uint32 g, uint32 slot, const SiftGranuleDesc *gd);

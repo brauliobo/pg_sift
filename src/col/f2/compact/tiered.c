@@ -3,6 +3,7 @@
  */
 #include "core/host.h"
 #include "core/bounds.h"
+#include "core/limits.h"
 
 #include "col/f2/compact/compact.h"
 
@@ -112,4 +113,20 @@ sift_compact_pressure_target(const SiftPartitionEntry *entries, int n)
 			best = e;
 	}
 	return best ? best->part_id : 0;
+}
+
+bool
+sift_compact_l0_crowded_count(uint64 l0, uint32 n)
+{
+	return l0 >= Max((uint64) 2 * n, (uint64) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX));
+}
+
+bool
+sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n)
+{
+	uint64		l0 = 0;
+
+	for (int i = 0; i < n; i++)
+		l0 += entries[i].l0_count;
+	return sift_compact_l0_crowded_count(l0, n);
 }

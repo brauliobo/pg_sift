@@ -33,9 +33,12 @@ extern bool sift_proj_part_meets_pend(const SiftPartDesc *base, const SiftPendDe
 
 /* The dead rows of a part are few enough for an overlay to meet */
 static inline bool
-sift_proj_sort_sparse(const SiftPartDesc *b)
+sift_proj_sort_sparse(const SiftPartDesc *b, uint32 baseline)
 {
-	return b->ndead <= SIFT_PROJ_SORT_DV_OVERLAY_MAX && b->ndead * SIFT_PROJ_OVERLAY_DEAD_DENOM <= b->nrows;
+	const uint64 added = b->ndead - baseline;
+
+	return b->ndead >= baseline && added <= SIFT_PROJ_SORT_DV_OVERLAY_MAX &&
+		added * SIFT_PROJ_OVERLAY_DEAD_DENOM <= b->nrows;
 }
 
 /* SORT: the address is out of the answer (dead in the vector, or pending), tested on a hash and no page */

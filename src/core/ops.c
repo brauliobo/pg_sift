@@ -5,7 +5,6 @@
 #include "postgres.h"
 #include "core/meta_peek.h"
 #include "core/maint/maint.h"
-#include "col/f2/vacuum/run.h"
 #include "core/derived.h"
 #include "core/maint/options.h"
 #include "core/bounds.h"
@@ -453,17 +452,7 @@ alter_maintenance(Relation index, ArrayType *before, bool col)
 			sift_maint_rel_vacuum_end(oid, true, true);
 	}
 	else if (old && !old->enabled && sift_async_maintenance)
-	{
-		if (sift_am_oid_is_derived(index->rd_rel->relam))
-		{
-			if (sift_derived_wants_restart(index))
-				sift_derived_request(index);
-		}
-		else if (col && sift_meta_is_f2(index))
-			sift_f2_rescan_rel(index);
-		else
-			sift_maint_request_worker(index, col ? SIFT_WK_COL_MAINT : SIFT_WK_BM25_MAINT);
-	}
+		sift_meta_restart_maintenance(index, col);
 }
 
 /*

@@ -205,7 +205,7 @@ repair_path(Relation rel, FsmQueueTree head)
 	{
 		FsmQueueTree tree = read_tree(rel, blk);
 
-		if (!tree.dir.rank || tree.dir.rank >= 32)
+		if (!tree.dir.rank || tree.dir.rank >= 32 || n >= lengthof(parents))
 			SIFT_CORRUPT(rel, "Invalid quarantine directory path at block %u.", blk);
 		parents[n++] = tree;
 		blk = path & 1 ? tree.dir.right : tree.next;

@@ -15,6 +15,7 @@
 #include "core/maint/sched.h"
 
 #ifdef SIFT_TESTING
+extern uint64 sift_derived_request_keys;
 extern uint64 sift_merge_width, sift_link_reused, sift_link_streamed, sift_retired_peak;
 #endif
 
@@ -59,13 +60,39 @@ sift_derived_granule_span(const SiftDerivedRecord *record)
 	return record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD ? 1 : record->part.ngranules;
 }
 
+typedef struct SiftDerivedEpoch
+{
+	uint64		src_gen;
+	uint64		dv_gen;
+	uint64		ndead;
+	uint32		part_id;
+	uint32		settled;
+} SiftDerivedEpoch;
+
+typedef struct SiftDerivedWatermark
+{
+	uint64		version;
+	BlockNumber head;
+	uint32		count;
+} SiftDerivedWatermark;
+
 typedef struct SiftDerivedLedger
 {
 	SiftDerivedLinkHeader header;
 	SiftDerivedRecord *records;
 	struct SiftDerivedOutput *output;
 	struct SiftSpool *input;
+#ifdef SIFT_TESTING
+	int			legacy;
+#endif
 	bool directory;
+	bool keyed;
+	bool has_dv;
+	SiftDerivedWatermark validated;
+	SiftDerivedEpoch *epochs;
+	struct SiftJournalVerdict *verdict;
+	int			nleaves;
+	int		   *leaf_end;
 	BlockNumber *blocks;
 	int         n;
 	int         nblocks;
@@ -124,7 +151,7 @@ typedef struct SiftDerivedOps
 	void		(*build_part)(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 							  const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 	bool		(*reuse_part)(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
-	bool		(*check_source)(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old);
+	bool		(*check_source)(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, struct SiftJournalVerdict *verdict);
 	bool		(*merge_part)(Relation index, const SiftDerivedBase *base, const void *spec, const SiftDerivedSourcePart *part,
 							  const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 	void		(*finish)(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
@@ -207,6 +234,8 @@ struct SiftTblVis;
 extern bool sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b);
 extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget);
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
+extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
+extern int sift_derived_epoch_cmp(const void *a, const void *b);
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
 extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,

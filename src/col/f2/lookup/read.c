@@ -6,7 +6,7 @@
 #include "agg/safety.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/cache.h"
-#include "col/f2/journal.h"
+#include "port/pg_bitutils.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/preagg/am.h"
 #include "col/granule/part/int.h"
@@ -354,38 +354,23 @@ sift_derived_list_slots_current(SiftDerivedListPart *lookup, uint32 count, Relat
 	Relation index = lookup->source;
 	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
 	const char *list = sift_list_lookup_option(index);
-	SiftDerivedListCache *cache = NULL;
 	SiftMemTracker validation;
-	bool ok = true;
 
+	if (pg_popcount((const char *) lookup->dependent, sift_derived_list_dependency_bytes(count)) == 0)
+		return true;
+	if (!list || !lookup->refs)
+		return false;
 	sift_mem_init(&validation, "sift lookup validation", lookup->cx, true, SIFT_BUDGET_WORK_MEM, 1, 1);
-	for (uint32 slot = 0; ok && slot < count; slot++)
-	{
-		if (!sift_derived_list_granule_dependent(lookup, slot))
-			continue;
-		if (!list || !lookup->refs || !lookup->refs[slot].len)
-		{
-			ok = false;
-			break;
-		}
-		if (cache == NULL)
-		{
-			MemoryContext old = MemoryContextSwitchTo(validation.root_cx);
-			const SiftListLookupSource source = {.index = index,.base = base,.schema = schema,
-				.decl = sift_list_lookup_parse(list, GET_STRING_RELOPTION(options, unnest))};
+	MemoryContext old = MemoryContextSwitchTo(validation.root_cx);
+	const SiftListLookupSource source = {.index = index,.base = base,.schema = schema,
+		.decl = sift_list_lookup_parse(list, GET_STRING_RELOPTION(options, unnest))};
+	SiftDerivedListCache *cache = sift_derived_cache_open(&source, schema->ncols, NULL, snap, validation.root_cx, &validation);
 
-			cache = sift_derived_cache_open(&source, schema->ncols, NULL, snap, validation.root_cx, &validation);
-			MemoryContextSwitchTo(old);
-			if (!cache || !sift_derived_list_matches_view(lookup,
-				&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}))
-			{
-				ok = false;
-				break;
-			}
-		}
-		ok = sift_derived_list_refs_match(lookup, slot, cache);
-		MemoryContextReset(cache->scratch_cx);
-	}
+	MemoryContextSwitchTo(old);
+	const bool ok = cache && sift_derived_list_matches_view(lookup,
+		&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}) &&
+		sift_derived_list_refs_current(lookup, cache);
+
 	if (cache)
 		sift_derived_cache_close(cache, AccessShareLock);
 	sift_mem_end(&validation);

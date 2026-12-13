@@ -88,6 +88,7 @@ sift_derived_list_link_flags(const void *section)
 }
 
 struct SiftDerivedListCache;
+extern bool sift_derived_list_refs_current(const SiftDerivedListPart *src, struct SiftDerivedListCache *cache);
 extern bool sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, struct SiftDerivedListCache *cache);
 extern bool sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g);
 extern bool sift_derived_list_mvcc_bypass(const SiftDerivedListPart *dlp, Snapshot snap);

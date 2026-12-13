@@ -11,7 +11,7 @@
   "owners": [
     "col/f2/compact/compact.c@write_outputs",
     "col/f2/compact/compact.c@write_side",
-    "col/f2/derived/refresh.c@sift_derived_queue_change",
+    "col/f2/derived/am_base.c@sift_derived_queue_change",
     "col/f2/lookup/read.c@sift_derived_list_refs_match",
     "col/f2/preagg/am.c@sift_preagg_request_lookup",
     "col/f2/preagg/am.c@sift_preagg_validate_lookup",
@@ -28,7 +28,7 @@
   "sites": {
     "write_outputs.visits": "col/f2/compact/compact.c@write_outputs",
     "write_side.visits": "col/f2/compact/compact.c@write_side",
-    "derived_queue_change.visits": "col/f2/derived/refresh.c@sift_derived_queue_change",
+    "derived_queue_change.visits": "col/f2/derived/am_base.c@sift_derived_queue_change",
     "derived_list_refs_match.visits": "col/f2/lookup/read.c@sift_derived_list_refs_match",
     "preagg_request_lookup.visits": "col/f2/preagg/am.c@sift_preagg_request_lookup",
     "preagg_validate_lookup.visits": "col/f2/preagg/am.c@sift_preagg_validate_lookup",

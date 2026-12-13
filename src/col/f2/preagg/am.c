@@ -10,12 +10,13 @@
 #include "core/maint/sched.h"
 #include "col/f2/lookup/build.h"
 #include "miscadmin.h"
+#include "utils/hsearch.h"
 #include "utils/snapmgr.h"
 
 #include "col/f2/preagg/am.h"
 #include "col/f2/del/delvec_delta.h"
 #include "core/granule_rows.h"
-#include "col/f2/lookup/sec.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/journal.h"
 #include "core/page_io.h"
 #include "core/memtrack.h"
@@ -183,8 +184,67 @@ sift_preagg_dv_slice(const SiftDv *dv, uint32 start, uint32 ng, SiftDv *out, Sif
 	return true;
 }
 
+typedef struct JournalKey
+{
+	Snapshot snapshot;
+	uint64 completions;
+	CommandId cid;
+	char stamps[offsetof(SiftDerivedListHdr, fk_leaf)];
+} JournalKey;
+
+typedef struct JournalEntry
+{
+	JournalKey key;
+	bool current;
+} JournalEntry;
+
+typedef struct SiftJournalVerdict
+{
+	HTAB *entries;
+} SiftJournalVerdict;
+
+SiftJournalVerdict *
+sift_preagg_verdict(Relation index)
+{
+	sift_phase_visit(sift_resource_id(col_derived_stream, preagg_verdict_visits, count));
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	HASHCTL ctl = {.keysize = sizeof(JournalKey),.entrysize = sizeof(JournalEntry),.hcxt = CurrentMemoryContext};
+	SiftJournalVerdict *cache;
+
+	if (!opt || !opt->list_lookup)
+		return NULL;
+	cache = palloc_object(SiftJournalVerdict);
+	cache->entries = hash_create("sift lookup verdicts", 8, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	return cache;
+}
+
 bool
-sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old)
+sift_derived_list_stamps_current(SiftJournalVerdict *verdict, const SiftDerivedListPart *lookup, Snapshot snap)
+{
+	JournalKey key;
+	JournalEntry *entry;
+	bool found;
+
+	memset(&key, 0, sizeof(key));
+	key.snapshot = snap;
+	key.completions = snap->snapXactCompletionCount;
+	key.cid = snap->curcid;
+	memcpy(key.stamps, &lookup->hdr, sizeof(key.stamps));
+	entry = hash_search(verdict->entries, &key, HASH_ENTER, &found);
+	if (!found)
+	{
+		if (!IsParallelWorker())
+			sift_f2_journal_flush();
+		entry->current = sift_derived_list_mvcc_ok(lookup, snap);
+		if (entry->current)
+			sift_derived_list_unlock(lookup);
+	}
+	return entry->current;
+}
+
+bool
+sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, SiftJournalVerdict *verdict)
 {
 	sift_phase_visit(sift_resource_id(col_derived_inputs, source_current_visits, count));
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
@@ -196,7 +256,9 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 
 	if (opt == NULL || opt->list_lookup == 0)
 		return true;
-	if (sift_vacuum_snapshot_blocked())
+	Snapshot snap = sift_vacuum_maint_snap(false);
+
+	if (!snap)
 		return false;
 	if (old->link.derived_gen == 0)
 		return (old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0;
@@ -212,31 +274,16 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 		lookup.hdr.entity_stamp = old->lookup_stamp[0];
 		lookup.hdr.lookup_stamp = old->lookup_stamp[1];
 	}
-	if (!IsParallelWorker())
-		sift_f2_journal_flush();
+	current = sift_derived_list_stamps_current(verdict, &lookup, snap);
+	if (!current && (lookup.hdr.flags & SIFT_DERIVED_LIST_REFS) && base != NULL)
 	{
-		Snapshot	snap = sift_vacuum_maint_snap(false);
-
-		if (snap == NULL)
+		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
+		if (sift_derived_list_mvcc_bypass(dlp, snap))
 		{
-			MemoryContextSwitchTo(saved);
-			MemoryContextDelete(cx);
-			return false;
+			current = sift_derived_list_slots_current(dlp, part->hdr.ngranules, base->rel, base->store->schema, snap);
+			sift_derived_list_unlock(dlp);
 		}
-		current = sift_derived_list_mvcc_ok(&lookup, snap);
-		if (current)
-			sift_derived_list_unlock(&lookup);
-		else if (base != NULL && (lookup.hdr.flags & SIFT_DERIVED_LIST_REFS))
-		{
-			SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
-
-			if (sift_derived_list_mvcc_bypass(dlp, snap))
-			{
-				current = sift_derived_list_slots_current(dlp, part->hdr.ngranules, base->rel, base->store->schema, snap);
-				sift_derived_list_unlock(dlp);
-			}
-			sift_derived_list_close(dlp);
-		}
+		sift_derived_list_close(dlp);
 	}
 	MemoryContextSwitchTo(saved);
 	MemoryContextDelete(cx);
@@ -273,7 +320,8 @@ sift_preagg_validate_lookup(Relation index, const SiftPreaggIndexSpec *spec,
 			dlp->hdr.entity_stamp = record.lookup_stamp[0];
 			dlp->hdr.lookup_stamp = record.lookup_stamp[1];
 		}
-		current = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols, build->lookup_view, dlp, &stamps_current);
+		current = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols, build->lookup_view, dlp, ledger->verdict, &stamps_current);
+		sift_derived_list_close(dlp);
 		MemoryContextSwitchTo(saved);
 		MemoryContextDelete(cx);
 		if (!current)

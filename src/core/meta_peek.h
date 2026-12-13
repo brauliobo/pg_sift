@@ -31,6 +31,7 @@ extern void sift_meta_plan_cache_begin(void);
 extern void sift_meta_plan_cache_end(void);
 extern SiftMetaPeek sift_meta_peek_format(Relation rel);
 extern bool sift_meta_is_f2(Relation rel);
+extern void sift_meta_restart_maintenance(Relation index, bool col);
 
 /* The format major of an existing relation: that of its metapage, that of a new relation while it has none; ERROR for a newer one, damage for a bad block 0 */
 extern uint16 sift_meta_resolve_major(Relation rel);

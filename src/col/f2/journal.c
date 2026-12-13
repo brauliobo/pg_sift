@@ -391,15 +391,16 @@ void
 sift_f2_journal_flush(void)
 {
 	Held	   *recs = held.recs;
-	int			n = held.n;
 
-	if (n == 0 || held.flushing)
+	if (held.n == 0 || held.flushing)
 		return;
 	held.flushing = true;
 	held.flushed = 0;
 	PG_TRY();
 	{
-		n = held.n = resolve_changes(recs, n);
+		const int n = resolve_changes(recs, held.n);
+
+		held.n = n;
 		for (int i = 0, j; i < n; i = j)
 		{
 			Relation	index;

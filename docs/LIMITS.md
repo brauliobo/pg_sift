@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `232b2a0a20b87750f4a869464c436d3d524a12066f98cc30bc09fb99a3f72acd`.
+Schema 1, `17a40397bde948b64a47f953313b563769825d31e404efcb312f978a9699fdb5`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -468,7 +468,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.inspect` | `derived_status.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_status` | `col_derived/inspect` |
 | `col.derived.lineage` | `write_outputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@write_outputs` | `col_derived/lineage` |
 | `col.derived.lineage` | `write_side.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@write_side` | `col_derived/lineage` |
-| `col.derived.lineage` | `derived_queue_change.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@sift_derived_queue_change` | `col_derived/lineage` |
+| `col.derived.lineage` | `derived_queue_change.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/am_base.c@sift_derived_queue_change` | `col_derived/lineage` |
 | `col.derived.lineage` | `derived_list_refs_match.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@sift_derived_list_refs_match` | `col_derived/lineage` |
 | `col.derived.lineage` | `preagg_request_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_request_lookup` | `col_derived/lineage` |
 | `col.derived.lineage` | `preagg_validate_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_validate_lookup` | `col_derived/lineage` |
@@ -490,6 +490,14 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.schedule` | `derived_schedule.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@sift_derived_schedule` | `col_derived/schedule` |
 | `col.derived.schedule` | `preagg_span_worker.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@sift_preagg_span_worker` | `col_derived/schedule` |
 | `col.derived.schedule` | `visit_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@visit_parts` | `col_derived/schedule` |
+| `col.derived.stream` | `preagg_verdict.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_verdict` | `col_derived/stream` |
+| `col.derived.stream` | `capture_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@capture_epochs` | `col_derived/stream` |
+| `col.derived.stream` | `write_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@write_epochs` | `col_derived/stream` |
+| `col.derived.stream` | `read_node.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@read_node` | `col_derived/stream` |
+| `col.derived.stream` | `read_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@read_epochs` | `col_derived/stream` |
+| `col.derived.stream` | `layout.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@layout` | `col_derived/stream` |
+| `col.derived.stream` | `derived_flush_requests.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/am_base.c@sift_derived_flush_requests` | `col_derived/stream` |
+| `col.derived.stream` | `derived_request_for_base_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/am_base.c@sift_derived_request_for_base_part` | `col_derived/stream` |
 | `col.derived.stream` | `derived_source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_source_current` | `col_derived/stream` |
 | `col.derived.stream` | `derived_sources.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_sources` | `col_derived/stream` |
 | `col.derived.stream` | `record_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@record_at` | `col_derived/stream` |

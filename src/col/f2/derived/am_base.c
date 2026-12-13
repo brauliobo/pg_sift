@@ -1,6 +1,16 @@
 #include "postgres.h"
 
+#include <float.h>
+#include "core/bounds.h"
+
 #include "access/genam.h"
+#include "access/relation.h"
+#include "access/table.h"
+#include "utils/hsearch.h"
+#include "utils/snapmgr.h"
+#include "core/horizon.h"
+#include "core/maint/maint.h"
+#include "core/compat.h"
 #include "access/reloptions.h"
 #include "catalog/index.h"
 #include "commands/vacuum.h"
@@ -17,6 +27,7 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/proj/proj.h"
+#include "col/f2/vacuum/run.h"
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/f2/fsm/fsm.h"
@@ -457,4 +468,200 @@ sift_derived_routine(const SiftDerivedOps *ops)
 	am->amrescan = derived_amrescan;
 	am->amendscan = derived_amendscan;
 	return am;
+}
+
+void
+sift_derived_request(Relation index)
+{
+	(void) sift_f2_maint_wake(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
+}
+
+enum { CHANGE_L0 = 1, CHANGE_COMPRESSED = 2 };
+
+typedef struct PartChange
+{
+	uint64		part_id;
+	int			classes;
+} PartChange;
+
+typedef struct DerivedRequest
+{
+	Oid			base;
+	HTAB	   *parts;
+	uint64		dirty;
+	bool		journal;
+	int			classes;
+} DerivedRequest;
+
+static HTAB *base_requests;
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_derived_touched);
+
+Datum
+sift_test_derived_touched(PG_FUNCTION_ARGS)
+{
+	Oid key = PG_GETARG_OID(0);
+	DerivedRequest *req = base_requests ? hash_search(base_requests, &key, HASH_FIND, NULL) : NULL;
+
+	PG_RETURN_INT64(req ? hash_get_num_entries(req->parts) : 0);
+}
+#endif
+
+static void
+reset_base_requests(void *arg pg_attribute_unused())
+{
+	base_requests = NULL;
+}
+
+static bool
+derived_uses_lookup(Relation index)
+{
+	SiftAmKind kind = sift_derived_kind(index->rd_rel->relam);
+	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
+
+	return kind == SIFT_AM_PREAGG && opt != NULL && opt->list_lookup != 0;
+}
+
+static int
+derived_auto_refresh(Relation index, bool compressed, uint64 dirty)
+{
+	SiftDerivedLedger ledger;
+	SiftColMetaPageData meta;
+	bool		guarded;
+	bool		building;
+
+	if (!compressed && derived_uses_lookup(index))
+		return 0;
+	guarded = sift_horizon_read_guard(index);
+	meta = sift_col_meta_read(index);
+	sift_derived_ledger_read(index, &meta, &ledger, true);
+	sift_horizon_read_unguard(index, guarded);
+	building = ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING;
+	if (building)
+		return (sift_derived_async_build(index) ||
+				(compressed && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)) ? 2 : 0;
+	if (!(compressed || dirty > 0) || sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
+		return 0;
+	return 1;
+}
+
+static void
+request_for_base(Relation base, bool compressed, uint64 dirty)
+{
+	const bool is_index = base->rd_rel->relkind == RELKIND_INDEX;
+	const Oid baseoid = RelationGetRelid(base);
+	Relation heap;
+
+	if (is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready))
+		return;
+	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
+	foreach_oid(oid, RelationGetIndexList(heap))
+		if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
+		{
+			Relation index = try_relation_open(oid, AccessShareLock);
+
+			if (index == NULL)
+				continue;
+			if (index->rd_index->indisvalid && index->rd_index->indisready)
+			{
+				int			mode = derived_auto_refresh(index, compressed, dirty);
+
+				if (mode != 0)
+					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
+				if (mode == 2)
+					sift_derived_request(index);
+				else if (mode == 1)
+				{
+					SiftColMetaPageData meta = sift_col_meta_read(base);
+					SiftRefreshPolicy policy = sift_derived_policy(index, meta.total_rows - meta.total_dead, dirty);
+
+					if (!compressed)
+						policy.trigger = DBL_MAX;
+					sift_f2_queue_refresh(index, policy);
+				}
+			}
+			relation_close(index, AccessShareLock);
+		}
+	if (is_index)
+		table_close(heap, AccessShareLock);
+}
+
+void
+sift_derived_queue_change(Relation base, uint64 part_id, bool compressed, uint64 dirty, bool journal)
+{
+	sift_phase_visit(sift_resource_id(col_derived_lineage, derived_queue_change_visits, count));
+	Oid key = RelationGetRelid(base);
+	DerivedRequest *req;
+	bool found;
+
+	if (base->rd_rel->relpersistence == RELPERSISTENCE_TEMP || IsParallelWorker() || !sift_maint_here_available())
+		return;
+	if (base_requests == NULL)
+	{
+		static MemoryContextCallback cleanup = {.func = reset_base_requests};
+		HASHCTL ctl = {.keysize = sizeof(key),.entrysize = sizeof(DerivedRequest),.hcxt = TopTransactionContext};
+
+		base_requests = hash_create("sift derived base requests", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		MemoryContextRegisterResetCallback(TopTransactionContext, &cleanup);
+	}
+	req = hash_search(base_requests, &key, HASH_ENTER, &found);
+	req->dirty = dirty + (found ? req->dirty : 0);
+	req->journal = journal || (found && req->journal);
+	if (!found)
+	{
+		HASHCTL ctl = {.keysize = sizeof(part_id),.entrysize = sizeof(PartChange),.hcxt = TopTransactionContext};
+
+		req->classes = 0;
+		req->parts = hash_create("sift derived partition changes", 4, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+#ifdef SIFT_TESTING
+	sift_derived_request_keys += !found;
+#endif
+	if (journal)
+		return;
+	PartChange *part = hash_search(req->parts, &part_id, HASH_ENTER, &found);
+
+	part->classes = (found ? part->classes : 0) | (compressed ? CHANGE_COMPRESSED : CHANGE_L0);
+	req->classes |= part->classes;
+}
+
+void
+sift_derived_request_for_base_part(Relation base, uint64 part_id, bool compressed, uint64 dirty)
+{
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_request_for_base_part_visits, count));
+	sift_derived_queue_change(base, part_id, compressed, dirty, false);
+}
+
+void
+sift_derived_request_for_base(Relation base)
+{
+	sift_derived_request_for_base_part(base, 0, true, 0);
+}
+
+/* By pre-commit the stages have drained and the writers have released their part locks. */
+void
+sift_derived_flush_requests(void)
+{
+	sift_phase_visit(sift_resource_id(col_derived_stream, derived_flush_requests_visits, count));
+	HASH_SEQ_STATUS scan;
+	DerivedRequest *req;
+
+	if (base_requests == NULL)
+		return;
+	PushActiveSnapshot(GetTransactionSnapshot());
+	hash_seq_init(&scan, base_requests);
+	while ((req = hash_seq_search(&scan)) != NULL)
+	{
+		Relation base = try_relation_open(req->base, AccessShareLock);
+
+		if (base == NULL)
+			continue;
+		if (req->journal)
+			sift_preagg_request_lookup(base);
+		if (req->classes)
+			request_for_base(base, (req->classes & CHANGE_COMPRESSED) != 0, req->dirty);
+		relation_close(base, AccessShareLock);
+	}
+	PopActiveSnapshot();
 }

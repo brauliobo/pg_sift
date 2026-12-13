@@ -92,8 +92,10 @@ hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
 		sift_f2_journal_flush();
 	if (held.n == held.cap)
 	{
-		held.cap = held.cap == 0 ? 256 : held.cap * 2;
-		held.recs = held.recs == NULL ? MemoryContextAlloc(TopTransactionContext, held.cap * sizeof(Held)) : repalloc(held.recs, held.cap * sizeof(Held));
+		const int cap = held.cap == 0 ? 256 : Min(held.cap * 2, KJ_HOLD_MAX);
+
+		held.recs = held.recs == NULL ? MemoryContextAlloc(TopTransactionContext, cap * sizeof(Held)) : repalloc(held.recs, cap * sizeof(Held));
+		held.cap = cap;
 	}
 	held.recs[held.n++] = (Held) {.index = index,.slot = xid % SIFT_KJ_SLOTS,.xid = xid,.subid = subid,.kind = kind,.key = key,.tid = tid,.attrs = attrs};
 }

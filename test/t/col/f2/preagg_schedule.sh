@@ -110,10 +110,13 @@ CREATE INDEX daily_async ON daily USING sift_preagg (vendor_id)
 	WITH (granularity = 'granule', measures = 'count(*), sum(amount)', populate = 'async', refresh = 'manual');
 SELECT busy FROM sift.maintain('daily_async');
 SELECT 'async', count(*) = 320, NOT EXISTS (SELECT FROM sift.check('daily_async')) FROM sift.parts('daily_async');
+SELECT 'dispatch', backend_visits > 0 FROM sift._test_phases()
+WHERE phase_id = 'col.derived.schedule' AND unit = 'count' AND resource_id = 'dispatch.visits';
 DROP INDEX daily_async;
 SQL
 ) || { diag "$out"; bail "populate asynchronously"; }
 check "manual population uses the same ordered windows" grep -q 'sift preagg schedule: .*parts=320 visits=640 claims=640 reads=640 records=320' <<<"$out"
+check "manual population dispatches the scheduled parts" grep -qx 'dispatch|t' <<<"$out"
 check "manual population leaves a complete ledger" grep -qx 'async|t|t' <<<"$out"
 
 gate=$((7200 + $(phase SIFT_F2_GATE_BUILD_SCAN)))

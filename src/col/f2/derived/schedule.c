@@ -413,7 +413,10 @@ visit_parts(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailVie
 				}
 			}
 			else if (split)
+			{
+				sift_derived_epoch_add(&s->build->ledger, src.part_id, &src.part);
 				assign_split(s, &src);
+			}
 		}
 	}
 	s->reads += cursor.reads;
@@ -428,6 +431,10 @@ dispatch(Schedule *s, const SiftManifestWalk *walk)
 	const int n = s->participants;
 	SiftDerivedOutput *out = palloc0_object(SiftDerivedOutput);
 
+	SiftDerivedLedger *ledger = &s->build->ledger;
+
+	ledger->epochs = palloc_array(SiftDerivedEpoch, s->nparts);
+	ledger->validated.version = walk->version;
 	out->pending = sift_spool_budget(8192);
 	s->build->ledger.output = out;
 	s->loads = MemoryContextAllocZero(s->scratch, n * sizeof(uint64));
@@ -459,6 +466,7 @@ dispatch(Schedule *s, const SiftManifestWalk *walk)
 
 			memcpy(&src, data, sizeof(src));
 			(void) sift_dv_refresh_desc(walk->rel, &src.part);
+			sift_derived_epoch_add(ledger, src.part_id, &src.part);
 			s->loads[at] += Max(src.part.ngranules, 1);
 			assign(s, &src, at, 0, src.part.ngranules);
 		}
@@ -488,6 +496,7 @@ dispatch(Schedule *s, const SiftManifestWalk *walk)
 		sift_bsort_finish(out->sort);
 	else
 		sift_spool_rewind(out->records);
+	qsort(ledger->epochs, ledger->validated.count, sizeof(*ledger->epochs), sift_derived_epoch_cmp);
 	SIFT_INVARIANT(s->completed == s->nparts, "complete each source part once");
 	SIFT_INVARIANT(s->build->base_rows_rescanned == s->rows, "scan each preaggregate source row once");
 }

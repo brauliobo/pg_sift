@@ -281,7 +281,7 @@ dicts_match(Relation index, const SiftDerivedRecord *old, const SiftPart *part,
 
 static PackedPreaggSource
 packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggIndexSpec *spec,
-			  SiftDerivedListBuild *lookup, const SiftDictEnc *const *dicts,
+			  SiftDerivedBuild *build, const SiftDictEnc *const *dicts,
 			  const SiftGranuleDesc *dir, const SiftDv *prior_dv)
 {
 	PackedPreaggSource source = {0};
@@ -296,7 +296,7 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 	source.dv = source.batch_dv ?
 		sift_preagg_packed_dv(index, old, part, old->part.ngranules, old->part.nrows, dir + old->granule) :
 		prior_dv;
-	if (lookup != NULL)
+	if (spec->lookup.decl != NULL)
 	{
 		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
 
@@ -309,7 +309,8 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 		}
 		source.lookup = dlp;
 		source.preagg = source.lookup->preagg;
-		source.lookup_current = sift_derived_list_build_current(lookup, source.lookup);
+		source.lookup_current = sift_derived_list_stamps_current(build->previous->verdict, source.lookup,
+			build->lookup_view->snapshot);
 	}
 	else
 		source.preagg = sift_preagg_part_open(index, part);
@@ -361,14 +362,13 @@ try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const P
 			dlp->hdr.entity_stamp = reuse->lookup_stamp[0];
 			dlp->hdr.lookup_stamp = reuse->lookup_stamp[1];
 		}
-		ok = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols, build->lookup_view, dlp, &stamps_current);
+		ok = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols, build->lookup_view, dlp,
+			build->previous->verdict, &stamps_current);
 		sift_derived_list_close(dlp);
 		if (!ok)
 			return false;
 	}
 	kept = *reuse;
-	kept.link.src_dv_gen = record.link.src_dv_gen;
-	kept.link.src_ndead = record.link.src_ndead;
 	kept.link.flags = (reuse->link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 		(record.link.flags & SIFT_DERIVED_UNSETTLED_DV) | SIFT_DERIVED_BATCH_DV;
 	if (spec->lookup.decl != NULL && !stamps_current)
@@ -589,7 +589,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				{
 					MemoryContextReset(prior_cx);
 					MemoryContextSwitchTo(prior_cx);
-					prior = packed_source(index, r, spec, lookup, dicts, dir, prior_dv);
+					prior = packed_source(index, r, spec, build, dicts, dir, prior_dv);
 					prior_record = r;
 				}
 			}
@@ -912,7 +912,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	if (unsettled && old != NULL && !(old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD)) &&
 		(!by_granule || old->part.ngranules > 0) &&
 		(old->link.src_dv_gen == 0 || (old->link.flags & SIFT_DERIVED_UNSETTLED_DV)) &&
-		sift_preagg_index_source_current(index, NULL, old))
+		sift_preagg_index_source_current(index, NULL, old, build->previous->verdict))
 	{
 		for (int i = sift_derived_lower(build->previous, part->part_gen); i < build->previous->n; i++)
 		{

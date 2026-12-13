@@ -637,8 +637,19 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_source_current_visits, count));
 	uint32 covered;
+	bool validated = false;
 
-	if (!ops->reuse_part(index, source, old) || (ops->check_source != NULL && !ops->check_source(index, base, old)))
+	if (old && ledger->validated.count && ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+	{
+		const SiftDerivedEpoch key = {.src_gen = source->part.part_gen,.part_id = source->part_id};
+		const SiftDerivedEpoch *e = bsearch(&key, ledger->epochs, ledger->validated.count,
+										 sizeof(key), sift_derived_epoch_cmp);
+
+		validated = e && e->dv_gen == (BlockNumberIsValid(source->part.dv_blk) ? source->part.dv_gen : 0) &&
+			e->ndead == source->part.ndead && e->settled == ((source->part.flags & SIFT_PART_FLAG_DV_SETTLED) != 0);
+	}
+	if ((!validated && !ops->reuse_part(index, source, old)) ||
+		(ops->check_source != NULL && !ops->check_source(index, base, old, ledger->verdict)))
 		return false;
 	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
 		return true;
@@ -650,7 +661,8 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 
 		if (r->link.src_gen != old->link.src_gen)
 			break;
-		if (!ops->reuse_part(index, source, r) || (ops->check_source != NULL && !ops->check_source(index, base, r)))
+		if ((!validated && !ops->reuse_part(index, source, r)) ||
+			(ops->check_source != NULL && !ops->check_source(index, base, r, ledger->verdict)))
 			return false;
 		covered += sift_derived_granule_span(r);
 	}

@@ -75,7 +75,7 @@ payload_patched(const SiftProjServeIn *in)
 static SiftProjPartServe
 serve_sort(const SiftProjServeIn *in, bool unchanged)
 {
-	return unchanged || sift_proj_sort_sparse(in->base) ? verdict(SPS_OVERLAY, SPW_SERVED, in->link) : verdict(SPS_BASE, SPW_DV_CHANGED, in->link);
+	return unchanged || sift_proj_sort_sparse(in->base, in->link->src_ndead) ? verdict(SPS_OVERLAY, SPW_SERVED, in->link) : verdict(SPS_BASE, SPW_DV_CHANGED, in->link);
 }
 
 SiftProjPartServe

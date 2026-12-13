@@ -13,6 +13,7 @@ typedef struct SiftDerivedOutput
 	bool lookup_refs;
 } SiftDerivedOutput;
 
+extern bool sift_derived_epochs_current(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *check);
 extern void sift_derived_previous(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger);
 extern void sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRecord *r);
 extern void sift_derived_output_end(SiftDerivedBuild *build);

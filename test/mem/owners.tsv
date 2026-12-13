@@ -3633,13 +3633,14 @@ col/f2/compact/plan.c	allocate loop*3	plan_join
 col/f2/compact/plan.c	allocate*2 loop	plan_l2_tiered
 col/f2/compact/plan.c	allocate*2 loop*4	add_group_ex
 col/f2/compact/plan.c	allocate*3 loop	strays_of
-col/f2/compact/plan.c	loop	component_end fit_budget hosts overlaps_group part_is_stray plan_l2_small settled_bytes sift_compact_l0_crowded
+col/f2/compact/plan.c	loop	component_end fit_budget hosts overlaps_group part_is_stray plan_l2_small settled_bytes
 col/f2/compact/plan.c	loop*2	plan_bucket plan_strays sift_compact_group_l0
 col/f2/compact/ranges.c	allocate*2	sift_compact_ranges_begin
 col/f2/compact/reorder.c	allocate loop*3	sift_compact_reorder_next
 col/f2/compact/reorder.c	allocate*4	sift_compact_reorder_begin
 col/f2/compact/reorder.c	loop*4	sift_compact_reorder_add
 col/f2/compact/tiered.c	allocate loop*6	sift_compact_pick_tiered
+col/f2/compact/tiered.c	loop	sift_compact_l0_crowded
 col/f2/compact/wide.c	allocate loop	sift_compact_drop_cols_wide
 col/f2/connect.c	callback	sift_f2_connect_alter
 col/f2/connect.c	loop	each_parent needs_journal
@@ -4006,7 +4007,6 @@ col/f2/derived/ledger.c	loop	fill_page ledger_has_lookup_refs sift_derived_granu
 col/f2/derived/ledger.c	read	sift_derived_ledger_first
 col/f2/derived/ledger_dir.c	allocate*2 loop	sift_derived_dir_read
 col/f2/derived/ledger_dir.c	loop	fill_node shape_of sift_derived_output_end
-col/f2/derived/ledger_dir.c	loop read	read_node
 col/f2/derived/par.c	allocate read	read_range
 col/f2/derived/par.c	allocate*2 write*3	sift_derived_build_worker
 col/f2/derived/par.c	loop	build_parts build_worker_ranges collect_ranges collect_shared_records reserve_range
@@ -4015,12 +4015,10 @@ col/f2/derived/par.c	loop*2 read*3	collect_records
 col/f2/derived/par.c	write	stage_range
 col/f2/derived/refresh.c	allocate*2	sift_derived_refresh
 col/f2/derived/refresh.c	allocate*2 loop	move_idle_tail
-col/f2/derived/refresh.c	loop	sift_derived_flush_requests
 col/f2/derived/refresh.c	loop read	live_tail_part
 col/f2/derived/refresh.c	loop*2	l1_parts_current
 col/f2/derived/schedule.c	allocate	run_schedule sift_derived_schedule
 col/f2/derived/schedule.c	allocate loop	sift_preagg_span_worker
-col/f2/derived/schedule.c	allocate*4 loop*2	dispatch
 col/f2/derived/schedule.c	loop	assign_split execute_claims least_loaded
 col/f2/derived/schedule.c	loop*2	visit_parts
 col/f2/derived/schedule.c	loop*3	flush_claims
@@ -4211,7 +4209,7 @@ col/f2/lookup/build.c	allocate*2	sift_derived_list_begin_on_view
 col/f2/lookup/build.c	allocate*2 loop	sift_derived_list_add
 col/f2/lookup/build.c	allocate*2 loop*7	derive
 col/f2/lookup/build.c	callback	dict_key_hash
-col/f2/lookup/build.c	loop	cell_cmp sift_derived_list_part_current
+col/f2/lookup/build.c	loop	cell_cmp sift_derived_list_refs_current
 col/f2/lookup/build.c	loop*2	sift_derived_list_finish sift_derived_list_use_cubes
 col/f2/lookup/build.c	loop*3	derive_granule_ok
 col/f2/lookup/build.c	loop*5	virtualize

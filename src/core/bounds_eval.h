@@ -261,6 +261,14 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_derived_schedule_derived_schedule_visits:
 		case SIFT_RESOURCE_col_derived_schedule_preagg_span_worker_visits:
 		case SIFT_RESOURCE_col_derived_schedule_visit_parts_visits:
+		case SIFT_RESOURCE_col_derived_stream_preagg_verdict_visits:
+		case SIFT_RESOURCE_col_derived_stream_capture_epochs_visits:
+		case SIFT_RESOURCE_col_derived_stream_write_epochs_visits:
+		case SIFT_RESOURCE_col_derived_stream_read_node_visits:
+		case SIFT_RESOURCE_col_derived_stream_read_epochs_visits:
+		case SIFT_RESOURCE_col_derived_stream_layout_visits:
+		case SIFT_RESOURCE_col_derived_stream_derived_flush_requests_visits:
+		case SIFT_RESOURCE_col_derived_stream_derived_request_for_base_part_visits:
 		case SIFT_RESOURCE_col_derived_stream_derived_source_current_visits:
 		case SIFT_RESOURCE_col_derived_stream_derived_sources_visits:
 		case SIFT_RESOURCE_col_derived_stream_record_at_visits:

@@ -85,7 +85,8 @@ extern bool sift_preagg_dv_slice(const struct SiftDv *dv, uint32 start, uint32 n
 extern bool sift_preagg_validate_lookup(Relation index, const SiftPreaggIndexSpec *spec,
                                         const SiftDerivedSourcePart *source, SiftDerivedBuild *build);
 extern void sift_preagg_request_lookup(Relation journal);
-extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old);
+extern struct SiftJournalVerdict *sift_preagg_verdict(Relation index);
+extern bool sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedRecord *old, struct SiftJournalVerdict *verdict);
 extern void sift_preagg_index_finish(Relation index, const void *spec, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 
 #endif

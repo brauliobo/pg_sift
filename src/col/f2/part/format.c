@@ -465,6 +465,8 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 		sift_part_inline_sections(secs, nsec, extent_reserve(secs, nsec));
 	for (int i = 0; i < nsec; i++)
 	{
+		if (hdr_ver < SIFT_PARTHDR_VERSION_2_1 && secs[i].tag == SEC_GRANULE_SOURCE_GENS)
+			secs[i].tag = SEC_COMPACT_SOURCE_GENS;
 		lineage |= secs[i].tag == SEC_GRANULE_SOURCE_GENS;
 		secs[i].inline_in_header |= inline_stream;
 		if (i > 0 && secs[i].tag == secs[i - 1].tag)
