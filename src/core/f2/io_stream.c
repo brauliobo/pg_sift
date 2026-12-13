@@ -320,12 +320,15 @@ sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 
 		e = sift_cache_lru_find(&wide_blk_lru, &wk);
 		if (e != NULL)
 		{
+			uint32		hit_blks = (e->bytes + BLCKSZ - 1) / BLCKSZ;
+
 			sift_cache_lru_touch(&wide_blk_lru, e);
 			WIDE_STAT_ADD(cache_hits, 1);
 			SIFT_INVARIANT(slice_off + slice_len <= e->bytes,
 						   "sift: wide stream %u block %u cached %u bytes, need [%u, +%u)",
 						   key->stream_id, key->block_idx, e->bytes, slice_off, slice_len);
 			memcpy(dst, e->data + slice_off, slice_len);
+			pgBufferUsage.shared_blks_hit += hit_blks;
 			return;
 		}
 	}

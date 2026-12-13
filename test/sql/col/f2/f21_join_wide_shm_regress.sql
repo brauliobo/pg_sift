@@ -163,11 +163,11 @@ SELECT count(*) >= 2 AS has_multi_wide_parts,
        bool_and(hdr_version = 2 AND (fmt21_flags & 1) = 1 AND desc_f21) AS all_parts_wide_21
 FROM sift._test_f2_part_versions('facts_wide');
 
--- Repeated scans across all 3 wide parts must reuse sift_shm_block_cache with 0 granule-0 corruption
+-- Repeated scans across all 3 wide parts must reuse the backend-local wide-block cache with 0 granule-0 corruption
 SELECT * FROM wide_io_stats(true) \gset
 SELECT count(*), sum(m1::int8 + m18 + m37) FROM facts_wide WHERE entity_id BETWEEN 1 AND 30;
 SELECT count(*), sum(m1::int8 + m18 + m37) FROM facts_wide WHERE entity_id BETWEEN 1 AND 30;
-SELECT cache_hits = 0 AS shm_wide_cache_disabled FROM wide_io_stats(false);
+SELECT cache_hits > 0 AS wide_cache_hit FROM wide_io_stats(false);
 
 SELECT * FROM assert_parity(
 	'wide_multipart_agg',

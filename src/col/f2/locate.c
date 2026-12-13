@@ -875,6 +875,7 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 		VisitPart	vp = {rel, store, v, a->tid, a->tid, true, sift_f2_gcache_get, locate_cb, a};
 		TidIndex   *ix = tid_index_of(rel, v, pins);
 
+		found = false;
 		if (a->packed != NULL)
 		{
 			VisitPart	pvp = {.rel = rel,.store = store,.view = v,.lo = a->tid,.hi = a->tid,.one_block = true,.packed = a->packed->hit,.packed_arg = a->packed->arg};
@@ -882,26 +883,29 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 			a->packed->manifest_ver = v->manifest_version;
 			tid_index_visit(ix, a->tid, a->tid, visit_part, &pvp);
 			if (pvp.packed_taken && a->packed->found)
-				return true;
+				found = true;
 		}
-		found = locate_candidate(&vp, ix, &read, false);
-		if (!candidate_current(&read, a, found, v->manifest_version))
+		if (!found)
 		{
-			discard_candidate(a->loc);
-			CHECK_FOR_INTERRUPTS();
+			found = locate_candidate(&vp, ix, &read, false);
+			if (!candidate_current(&read, a, found, v->manifest_version))
+			{
+				discard_candidate(a->loc);
+				CHECK_FOR_INTERRUPTS();
 #ifdef SIFT_TESTING
-			elog(DEBUG1, "sift locate restart");
+				elog(DEBUG1, "sift locate restart");
 #endif
-			vp.view = sift_plan_cache_get(rel, pins);
-			SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
-			found = locate_candidate(&vp, ix, &read, true);
+				vp.view = sift_plan_cache_get(rel, pins);
+				SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
+				found = locate_candidate(&vp, ix, &read, true);
+			}
+			if (version != NULL)
+				*version = vp.view->manifest_version;
+#ifdef SIFT_TESTING
+			if (sift_test_phase_gate)
+				locate_report(rel, &usage, found, a->requests, a->granules);
+#endif
 		}
-		if (version != NULL)
-			*version = vp.view->manifest_version;
-#ifdef SIFT_TESTING
-		if (sift_test_phase_gate)
-			locate_report(rel, &usage, found, a->requests, a->granules);
-#endif
 	}
 	PG_FINALLY();
 	{
