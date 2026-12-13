@@ -489,7 +489,7 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 	SiftScopeMeta old;
 	bool		patched;
 
-	sift_f2_scope_open_ref(storage->summaries, &ref, &old, 0);
+	sift_f2_scope_open_ref(storage->summaries, &ref, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT);
 	patched = refresh_incremental(storage, heap, store, cfg, mr, snap, &old, SCOPE_REFRESH_FORCED, &ref, summary);
 	sift_scope_meta_close(&old);
 	MemoryContextSwitchTo(parent);
@@ -511,7 +511,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 
 	if (!sift_f2s_buildable(heap, rel, store, base, mr, snap))
 		return ref;
-	if (!sift_f2s_object(rel, base->ord, &old, 0))
+	if (!sift_f2s_object(rel, base->ord, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT))
 		return rebuild_full(heap, rel, store, base, mr, snap);
 	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, &ref, NULL);
 	if (!patched && old.hdr.schema_hash == store->schema->hash && !cfg.explicit_rings)

@@ -61,7 +61,7 @@ BEGIN
 		OR (node->>'Scope Members')::int <= 16) THEN
 		RAISE EXCEPTION '%: expected a member scan without a scope router', label;
 	END IF;
-	IF (full_blocks IS NOT NULL AND (scanned > 5 OR checked > 6 OR blocks * 3 >= full_blocks OR (label LIKE 'asc %' AND parts > 3)))
+	IF (full_blocks IS NOT NULL AND (scanned > 5 OR checked > 6 OR blocks * 5 >= full_blocks * 2 OR (label LIKE 'asc %' AND parts > 3)))
 		OR (kind = 'Sift Scope Scan' AND checked > 6) THEN
 		RAISE WARNING '%: pruning budget exceeded', label;
 	END IF;

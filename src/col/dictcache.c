@@ -732,9 +732,14 @@ sift_cseg_dict_nokeep(SiftColSegment *seg, int col)
 	return ask_ent(seg, col)->nokeep;
 }
 
+/* Format 1 segment-writer dictionary threshold when backend_cache_kb is at its default 4 MB. */
+#define CDICT_DEFAULT_BUDGET_BYTES	((Size) 32 * 1024 * 1024)
+
 Size
 sift_cdict_cache_budget(void)
 {
+	if (!sift_cache_budget_explicit() && sift_backend_cache_kb > 0)
+		return Max(CDICT_CACHE_BYTES, CDICT_DEFAULT_BUDGET_BYTES);
 	return CDICT_CACHE_BYTES;
 }
 

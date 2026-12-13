@@ -71,7 +71,7 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 	if (r->hdr.hot_hdr_crc != sift_crc32c(raw, r->hdr.hot_hdr_raw_len))
 		SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope hot header checksum mismatch.");
 	memcpy(dst, raw + local, len);
-	if (!r->verify && sift_scope_hot_sub_put(&key, r->relhash, raw, r->hdr.hot_hdr_raw_len))
+	if (!r->verify && !r->no_put && sift_scope_hot_sub_put(&key, r->relhash, raw, r->hdr.hot_hdr_raw_len))
 		pfree(raw);
 	else
 	{
@@ -239,7 +239,7 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 				if (sub.crc != sift_crc32c(raw, sub_raw_len))
 					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope sub-chunk checksum mismatch.");
 				memcpy(dst, raw + in_sub, take);
-				if (!r->verify && sift_scope_hot_sub_put(&key, r->relhash, raw, sub_raw_len))
+				if (!r->verify && !r->no_put && sift_scope_hot_sub_put(&key, r->relhash, raw, sub_raw_len))
 					pfree(raw);
 				else
 				{
@@ -355,7 +355,7 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 					const uint32 slen = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES, total_raw - soff);
 					const ScopeHotSubKey skey = sift_scope_sub_key(r, ch->hot_off, SIFT_SCOPE_STREAM_COMPACT, si);
 
-					if (r->verify || !sift_scope_hot_sub_put(&skey, r->relhash, raw + soff, slen))
+					if (r->verify || r->no_put || !sift_scope_hot_sub_put(&skey, r->relhash, raw + soff, slen))
 					{
 						ScopeSubLruSlot *victim = &r->lru[0];
 
@@ -715,6 +715,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		return false;
 	if (cow != NULL && r->em_start < r->route_start && !read_em_directory(r, packed_len))
 		return false;
+	r->no_put = (flags & SIFT_SMETA_OPEN_NO_CACHE_PUT) != 0;
 	obj = (SiftScopeSection) {.len = r->rawlen, .read = ctree_read, .arg = r};
 	if (!sift_scope_meta_open_range(m, &obj, flags))
 		return false;

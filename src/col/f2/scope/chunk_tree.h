@@ -246,6 +246,7 @@ struct ScopeChunkReader
 	/* Fallback hot_hdr copy when hot_cache declines, plus bounded per-reader 64 KiB LRU and index windows */
 	char	   *hot_hdr_raw;
 	bool		verify;			/* sift.check: every byte is read from the pages and checked, none from the cache of the server */
+	bool		no_put;			/* maintenance refresh: read from cache on hit, do not insert and evict query-warmed entries */
 	uint64		lru_clock;
 	uint64		idx_clock;
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];

@@ -735,6 +735,7 @@ typedef struct SiftScopeWrite SiftScopeWrite;
 extern bool sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32 flags);
 extern bool sift_scope_meta_open(SiftScopeMeta *m, const char *base, uint64 len);
 #define SIFT_SMETA_OPEN_LAZY_TOPK	1
+#define SIFT_SMETA_OPEN_NO_CACHE_PUT	2
 extern bool sift_scope_meta_open_ex(SiftScopeMeta *m, const char *base, uint64 len, uint32 flags);
 extern bool sift_scope_meta_ensure_topk(SiftScopeMeta *m);
 extern int sift_scope_null_filter_leaf(const SiftScopeMeta *m);

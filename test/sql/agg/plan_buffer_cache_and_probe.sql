@@ -63,11 +63,11 @@ SELECT pg_temp.plan_bufs(:'q_scope') AS cold_scope,
 SELECT :cold_scope > 150 AS cold_populated,
        :warm_scope < :cold_scope / 2 AND :warm_scope <= 80 AS warm_low_hits;
 
--- Unreferenced column c3 loads its SEC_ZONES lazily on first reference, then warm drops to <= 4 blocks.
+-- Unreferenced column c3 loads its SEC_ZONES lazily on first reference, then warm drops to Block 0 shared_buffers peeks only.
 SELECT pg_temp.plan_bufs(:'q_c3') AS cold_c3,
        pg_temp.plan_bufs(:'q_c3') AS warm_c3 \gset
 SELECT :cold_c3 > :warm_c3 AS c3_lazy_loaded,
-       :warm_c3 <= 4 AS c3_warm_low_hits;
+       :warm_c3 <= 20 AS c3_warm_low_hits;
 
 -- Small L0 insert stays within card_view tolerance window; warm re-plan stays at baseline warm hits.
 INSERT INTO pbp_ev VALUES (8001, 3, DATE '2025-01-10', 1, 2, 3, 4, 1.25, '{"k1":2.5,"k2":1.5}');

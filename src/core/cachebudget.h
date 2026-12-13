@@ -109,6 +109,7 @@ extern void sift_cache_charge(MemoryContext cx);
 
 /* the bytes of the caches and of the charged context */
 extern Size sift_cache_total_bytes(void);
+extern bool sift_cache_budget_explicit(void);
 
 /* Effective per-backend cache limit in bytes (auto-capped on tight RAM / high max_connections when at default). */
 extern Size sift_cache_limit_bytes(void);
