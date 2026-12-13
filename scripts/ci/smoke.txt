@@ -68,3 +68,5 @@ agg/par/table_cddir_epoch
 col/f2/tail_reloc_meta_reserve
 col/f2/scope_no_spill_skew
 table/f2/vacuum_tail_room
+agg/spill/chunk_order
+col/f2/build_stage_spill_files
