@@ -175,6 +175,7 @@ fetch_drop_granule(SiftTblF2Fetch *f)
 		sift_f2_gbuf_unref(f->gb);
 	}
 	f->gb = NULL;
+	f->gb_version = 0;
 }
 
 static void
@@ -237,7 +238,6 @@ packed_visible(SiftTblF2Fetch *f, SiftF2PartPin *pin, const SiftPartitionEntry *
 {
 	if (!packed_inserted(f, pin, &pin->gdir[granule_id]) || sift_f2_pin_dv_granule(f->vis.rel, pin, granule_id) != NULL)
 		return false;
-	f->entry = *entry;
 	return !sift_tbl_f2_pending_dead(&f->vis, entry, tid);
 }
 
@@ -375,11 +375,12 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 		{
 			PackedFetch packed = {.f = f,.slot = slot,.tid = tid};
 			SiftF2Loc	loc;
+			uint64		loc_version = 0;
 			bool		waiting;
 
 			if (snapshot->snapshot_type == SNAPSHOT_MVCC)
 				packed_try_init(&packed.try_packed, packed_hit, &packed);
-			if (!sift_tbl_f2_locate_visible(rel, &f->store, tid, &f->vis, f->held, &loc, &f->gb_version, &waiting,
+			if (!sift_tbl_f2_locate_visible(rel, &f->store, tid, &f->vis, f->held, &loc, &loc_version, &waiting,
 											snapshot->snapshot_type == SNAPSHOT_MVCC ? &packed.try_packed : NULL))
 				return false;
 			if (packed.try_packed.found)
@@ -397,6 +398,7 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 				f->gb_ext_held = true;
 			}
 			f->entry = loc.entry;
+			f->gb_version = loc_version;
 			row = loc.row;
 		}
 		if (sift_col_delta_scan_point(f->delta, &f->entry, f->gb, f->gb_version, &gm))

@@ -899,7 +899,7 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 				SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
 				found = locate_candidate(&vp, ix, &read, true);
 			}
-			if (version != NULL)
+			if (found && version != NULL)
 				*version = vp.view->manifest_version;
 #ifdef SIFT_TESTING
 			if (sift_test_phase_gate)
