@@ -14,6 +14,7 @@ typedef struct Run
 {
 	uint64		at;
 	uint64		end;
+	uint32		pos;
 	Row		   *page;
 } Run;
 
@@ -55,7 +56,8 @@ SiftScopeSpool *
 sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 {
 	SiftScopeSpool *s = sift_mem_alloc(mem, mem->root_cx, sizeof(*s));
-	const uint32 rows = kind == SIFT_RUN_INDEXED ? SIFT_PAIR_RUN_ROWS : SIFT_PAIR_RUN_ROWS / 2;
+	const uint32 rows = kind == SIFT_RUN_INDEXED ? SIFT_PAIR_RUN_ROWS :
+		kind == SIFT_RUN_READ ? SIFT_PAIR_RUN_ROWS / 8 : SIFT_PAIR_RUN_ROWS / 2;
 	const Size bytes = mul_size(rows, sizeof(Row));
 
 	*s = (SiftScopeSpool) {.mem = mem,.run_rows = rows};
@@ -154,6 +156,7 @@ load_page(SiftScopeSpool *s, Run *r)
 	if (BufFileSeek(s->file, 0, r->at * sizeof(Row), SEEK_SET) != 0)
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek to scope pair run: %m")));
 	BufFileReadExact(s->file, r->page, count * sizeof(Row));
+	r->pos = 0;
 #ifdef SIFT_TESTING
 	s->reads += count;
 #endif
@@ -179,7 +182,7 @@ merge_runs(SiftScopeSpool *s, Run *run, BufFile *out, uint64 start, uint64 width
 		for (uint32 i = 0; i < n; i++)
 		{
 			Run		   *r = &run[i];
-			Row		   *row = &r->page[r->at % s->page_rows];
+			Row		   *row = &r->page[r->pos];
 
 			if (r->at < r->end && (best == NULL || row_order(row, best, s) < 0))
 			{
@@ -193,7 +196,7 @@ merge_runs(SiftScopeSpool *s, Run *run, BufFile *out, uint64 start, uint64 width
 #ifdef SIFT_TESTING
 		s->writes++;
 #endif
-		if (++winner->at < winner->end && winner->at % s->page_rows == 0)
+		if (++winner->at < winner->end && ++winner->pos == s->page_rows)
 			load_page(s, winner);
 	}
 }
