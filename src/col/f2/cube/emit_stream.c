@@ -315,7 +315,7 @@ static SiftEmitStream *
 emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, uint32 nrings,
 					   bool has_time, bool has_excl, bool shard_mode, uint64 pool_limit)
 {
-	MemoryContext mcxt = sift_mem_allocset_create(parent, "scope emit stream");
+	MemoryContext mcxt = sift_mem_allocset_exact_create(parent, "scope emit stream");
 	SiftEmitStream *st;
 	uint64		pay_limit;
 	uint64		desc_limit;

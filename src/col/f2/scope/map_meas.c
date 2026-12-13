@@ -411,7 +411,7 @@ finish_maps_pick(MapCount *top, int n, const MapLeafState *st, int nst, bool st_
 			memcpy(top[i].m.bin_cut, cut, sizeof(top[i].m.bin_cut));
 		maps->entry[maps->n++] = top[i].m;
 	}
-	if (cfg->owner != NULL && !sift_f2s_lists_possible(store, cfg))
+	if (cfg->owner != NULL && cfg->spec != NULL && !sift_f2s_lists_possible(store, cfg))
 		for (int i = 0; i < n && cfg->shape.nmeas + maps->n < SIFT_SCOPE_MEAS_CAP; i++)
 		{
 			SiftScopeMapMeasure spare = maps->entry[i];
