@@ -18,10 +18,13 @@ DECLARE
 	stmt text;
 	reason text;
 	detail_txt text;
-	backend_cache_reason CONSTANT text := 'its value -1 (unlimited); 6.0 takes a cap in kB, 4096 by default';
+	backend_cache_reason text;
 BEGIN
 	-- Ensure the 6.0 library is loaded so pg_settings holds every active setting of this build (and no placeholder).
 	PERFORM sift.version();
+	backend_cache_reason := format(
+		'its value -1 (unlimited); 6.0 takes a cap in kB, %s by default',
+		coalesce((SELECT boot_val FROM pg_catalog.pg_settings WHERE name = 'sift.backend_cache_kb'), '32768'));
 
 	-- 1. Auto-reset removed sift.* settings stored in pg_db_role_setting.
 	-- PostgreSQL runs an extension script with client_min_messages raised to warning, which would hide a notice:
