@@ -63,3 +63,4 @@ col/f2/check_blockmap
 col/f2/scope_sparse_summary
 core/sql_search_path_pg_temp
 table/f2/blob_stream_fragmented
+col/f2/cic_prebuilt_patch_reclaim
