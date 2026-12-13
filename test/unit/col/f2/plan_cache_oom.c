@@ -74,6 +74,7 @@ sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page)
 	{
 		mr.entries[i].part_id = i + 1;
 		mr.entries[i].manifest_gen = dir_gen;
+		mr.entries[i].nparts = NPARTS;
 	}
 	return mr;
 }
@@ -113,6 +114,9 @@ void
 sift_cache_resync_context(MemoryContext cx)
 {
 }
+
+Size sift_cache_limit_bytes(void) { return MaxAllocSize; }
+bool sift_cache_room(Size need) { return need <= MaxAllocSize; }
 
 bool
 sift_cache_commit(void)

@@ -3488,7 +3488,6 @@ col/f2/build/validate.c	loop read	claim_word
 col/f2/build/validate.c	loop*2	collect_candidates scan_candidates
 col/f2/cache.c	allocate	build cache_init pin sift_plan_cache_directory
 col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
-col/f2/cache.c	allocate*7 loop*3	load
 col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count
 col/f2/cache.c	loop*2	part_still_at
 col/f2/cache.c	loop*3	keep_card_view reuse_lists
@@ -5538,9 +5537,7 @@ core/cache_lru.c	loop	sift_cache_lru_clear
 core/cache_slot.c	allocate	sift_pin_cache_pin
 core/cache_slot.c	callback	pin_gone
 core/cache_slot.c	loop	sift_pin_cache_bytes sift_pin_cache_claim sift_pin_cache_drop_all sift_pin_cache_drop_if sift_pin_cache_victim
-core/cachebudget.c	allocate	sift_cache_adopt_in track_entry
-core/cachebudget.c	allocate loop	register_container
-core/cachebudget.c	loop	ancestor_tracked_entry cache_sync_container cache_sync_fast evict_all_kinds evict_oldest find_any_tracked_entry find_container_raw in_budget is_direct_child is_under_deleting release_container_slot
+core/cachebudget.c	loop	ancestor_tracked_entry cache_sync_container cache_sync_fast evict_all_kinds evict_oldest find_any_tracked_entry find_container_raw in_budget is_direct_child is_under_deleting
 core/cachebudget.c	loop*2	cache_reconcile resolve_pending_resets_slow
 core/cachebudget.c	loop*3	evict_to
 core/cachebudget.h	loop	sift_cache_kind_evict_all
@@ -5705,7 +5702,7 @@ core/f2/fsm/coalesce.c	loop*2	read_window
 core/f2/fsm/coalesce.c	loop*3	plan_window write_window_lists
 core/f2/fsm/coalesce.c	loop*4 write*2	swap_window
 core/f2/fsm/fsm.c	allocate*2	sift_fsm_extvec_add
-core/f2/fsm/fsm.c	loop	alloc_stream_cb class_ceil lowest_class meta_pool_reclaim_retired release_loop reuse_class sift_fsm_build_root sift_fsm_class_floor sift_fsm_push_free_run sift_fsm_xlog_catch xlog_release_own
+core/f2/fsm/fsm.c	loop	alloc_stream_cb class_ceil lowest_class meta_pool_reclaim_retired release_loop reuse_class sift_fsm_build_root sift_fsm_class_floor sift_fsm_push_free_run sift_fsm_xlog_catch
 core/f2/fsm/fsm.c	loop*2	alloc_below_cb
 core/f2/fsm/fsm.c	loop*3	find_below
 core/f2/fsm/fsm.c	read	read_list_page read_root
@@ -5713,19 +5710,14 @@ core/f2/fsm/fsm.c	write	sift_fsm_pop_class_in sift_fsm_set_chain_flag sift_fsm_s
 core/f2/fsm/lists.c	loop write	sift_fsm_push_free_run_step
 core/f2/fsm/lists.c	loop*2	sift_fsm_walk_list
 core/f2/fsm/lists.c	loop*2 write*2	sift_fsm_push_class_in
-core/f2/fsm/lists.c	loop*4	sift_fsm_repack_lists_newlog_try
-core/f2/fsm/lists.c	loop*4 write*2	sift_fsm_repack_write_try
 core/f2/fsm/lists.c	write	sift_fsm_note_shrink_try sift_fsm_pop_class_try
-core/f2/fsm/quarantine.c	loop	sift_fsm_quarantine_refresh sift_fsm_root_v2_init
-core/f2/fsm/quarantine.c	loop*2	queue_summary
+core/f2/fsm/quarantine.c	loop	sift_fsm_root_v2_init
 core/f2/fsm/quarantine.c	write*2	upgrade_root
-core/f2/fsm/reclaim.c	allocate loop*16	repack_lists
 core/f2/fsm/reclaim.c	allocate*2	slab_blocks
-core/f2/fsm/reclaim.c	loop	compact_queue cut_into_classes list_extents pages_within same_extents sift_fsm_coalesce_classes tail_run
+core/f2/fsm/reclaim.c	loop	compact_queue list_extents pages_within
 core/f2/fsm/reclaim.c	loop write*2	reclaim_step_try
-core/f2/fsm/reclaim.c	loop*2	plan_slab_move
 core/f2/fsm/reclaim.c	loop*2 write	sift_fsm_release_mvcc_in
-core/f2/fsm/reclaim.c	loop*3	coalesce promote_entries sift_fsm_reclaim_batch
+core/f2/fsm/reclaim.c	loop*3	promote_entries sift_fsm_reclaim_batch
 core/f2/fsm/reclaim.c	write	advance_queue
 core/f2/fsm/reclaim.c	write*3	queue_tail_record
 core/f2/fsm/rehome.c	loop	sift_fsm_slab_room_below
@@ -5756,11 +5748,9 @@ core/f2/fsm/struct_queue.c	write	link_batch prepare_replay_fence reclaim_head
 core/f2/fsm/struct_xlog.c	loop	sift_fsm_struct_reuse_redo
 core/f2/fsm/struct_xlog.c	loop write	sift_fsm_struct_reuse_log
 core/f2/fsm/sweep.c	allocate	remember_swept_clean
-core/f2/fsm/sweep.c	allocate loop*2	release_orphans
 core/f2/fsm/sweep.c	allocate*2	sift_fsm_track_alloc
 core/f2/fsm/sweep.c	callback	sweep_emit
 core/f2/fsm/sweep.c	loop	alloc_has_entry alloc_subxact_cb note_all_alloc_orphans orphan_hint_clear orphan_hint_read orphan_hints_init orphans_safe say_named
-core/f2/fsm/sweep.c	loop*2	add_orphans orphan_runs
 core/f2/fsm/sweep.c	loop*4	sift_fsm_note_orphans
 core/f2/fsm/sweep.c	read	sift_fsm_sweep_due
 core/f2/fsm/sweep.c	write	mark_swept_try

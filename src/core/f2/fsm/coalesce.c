@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 
@@ -283,4 +284,55 @@ sift_fsm_coalesce_window(FsmCtx *c, int target)
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return merged;
+}
+
+/* The extents [start, start + n) cut into the largest classes that fit, each as the entry of its class */
+static void
+cut_into_classes(ExtVec *byclass, BlockNumber start, uint64 n)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, cut_into_classes_visits, count));
+	while (n > 0)
+	{
+		int			c = sift_fsm_class_floor(n);
+		sift_fsm_extvec_add(&byclass[c], start, SIFT_FSM_CLASS_BLOCKS(c), InvalidFullTransactionId);
+		start += SIFT_FSM_CLASS_BLOCKS(c);
+		n -= SIFT_FSM_CLASS_BLOCKS(c);
+	}
+}
+
+/* Sorts the extents and joins the adjacent ones; an extent that is used up is dropped */
+static void
+coalesce(Relation rel, ExtVec *v)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, coalesce_visits, count));
+	Size		n = 0;
+	for (Size i = 0; i < v->n; i++)
+		if (v->v[i].nblocks > 0)
+			v->v[n++] = v->v[i];
+	v->n = n;
+	sift_fsm_ext_sort(v);
+	n = 0;
+	for (Size i = 0; i < v->n;)
+	{
+		SiftFsmExtent run = v->v[i];
+		uint64		end = (uint64) run.start + run.nblocks;
+		for (i++; i < v->n && v->v[i].start <= end; i++)
+		{
+			if (v->v[i].start < end)
+				SIFT_CORRUPT(rel, "Free extents overlap at block %u.", v->v[i].start);
+			end += v->v[i].nblocks;
+		}
+		run.nblocks = (uint32) (end - run.start);
+		v->v[n++] = run;
+	}
+	v->n = n;
+}
+
+void
+sift_fsm_coalesce_classes(Relation rel, ExtVec *data, ExtVec *byclass)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, fsm_coalesce_classes_visits, count));
+	coalesce(rel, data);
+	for (Size i = 0; i < data->n; i++)
+		cut_into_classes(byclass, data->v[i].start, data->v[i].nblocks);
 }

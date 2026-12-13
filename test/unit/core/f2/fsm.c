@@ -1,7 +1,3 @@
-/*
- * test/unit/core/f2/fsm.c - regression tests for ExtVec 1 GiB+ huge allocations,
- * release_orphans huge allocations, and incremental contiguous run coalescing in sweep.c.
- */
 #include "postgres.h"
 
 #undef printf
@@ -12,6 +8,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "fsm_sort.h"
 #include "core/f2/fsm/fsm.c"
 #include "core/f2/fsm/shrink.c"
 
@@ -127,77 +124,48 @@ test_extvec_huge(void)
 	pfree(e.v);
 }
 
-typedef struct ReleaseOrphansArg
-{
-	Sweep	   *s;
-	ExtVec	   *orphans;
-	uint64		blocks;
-} ReleaseOrphansArg;
-
 static void
-run_release_orphans(void *arg)
+test_release_batches(void)
 {
-	ReleaseOrphansArg *a = arg;
+	Sweep		s = {.gaps = sift_spool_budget(65536)};
+	int			n = SIFT_FSM_PAGE_CAP * 2 + 1;
 
-	a->blocks = release_orphans(a->s, a->orphans);
+	for (int i = 0; i < n; i++)
+		add_orphans(&s, i * 2, i * 2 + 1);
+	release_orphans(&s);
+	SIFT_CHECK(s.blocks == n && rel_calls == 3 && rel_total == n);
+	sift_spool_close(s.gaps);
 }
 
-/* release_orphans handles > 134.2M extents (> 1 GiB SiftExtent array) via huge alloc */
-static void
-test_release_orphans_huge(void)
-{
-	Size		cnt = ((Size) 1 << 27) + 1; /* 134,217,729 * 8 B = 1.07 GiB > MaxAllocSize */
-	ExtVec		orphans = {.n = cnt, .max = cnt};
-	Sweep		s = {0};
-	ReleaseOrphansArg arg = {.s = &s, .orphans = &orphans};
-
-	orphans.v = calloc(cnt, sizeof(SiftFsmExtent));
-	SIFT_CHECK(orphans.v != NULL);
-	orphans.v[0] = (SiftFsmExtent) {.start = 10, .nblocks = 2};
-	orphans.v[cnt - 1] = (SiftFsmExtent) {.start = 50, .nblocks = 3};
-	rel_calls = 0;
-	rel_total = 0;
-	SIFT_CHECKF(pgshim_try(run_release_orphans, &arg),
-				"release_orphans must handle >1 GiB extent arrays (%s)", pgshim_errmsg);
-	SIFT_CHECK(arg.blocks == 5 && rel_calls >= 1 && rel_total == cnt);
-	free(orphans.v);
-}
-
-/* hold() in sweep.c coalesces contiguous ascending and descending runs incrementally without hiding overlaps */
 static void
 test_sweep_coalesce(void)
 {
-	Sweep		s = {.meta = {.high_water = 50000}};
-	ExtVec		orphans = {0};
-	uint64		blocks = 0;
+	Sweep		s = {.meta = {.high_water = 50000}, .held = fsm_sort_begin(false), .gaps = sift_spool_budget(4096)};
 
 	for (BlockNumber b = 100; b < 10100; b++)
 		hold(&s, SIFT_BLK_FSM_LIST, b, 1);
 	for (BlockNumber b = 30000; b > 20000; b--)
 		hold(&s, SIFT_BLK_PART, b, 1);
-	SIFT_CHECKF(s.held.n == 2, "20,000 contiguous blocks coalesced to %zu extents (expected 2)", (size_t) s.held.n);
-	SIFT_CHECK(s.held.v[0].start == 100 && s.held.v[0].nblocks == 10000);
-	SIFT_CHECK(s.held.v[1].start == 20001 && s.held.v[1].nblocks == 10000);
+	SIFT_CHECK(s.nheld == 2);
+	SIFT_CHECK(orphan_runs(&s));
+	SIFT_CHECK(sift_spool_len(s.gaps) == 3 * sizeof(SiftExtent));
+	SIFT_CHECK(s.blocks == 100 + 9901 + 19999);
+	tuplesort_end(s.held);
+	sift_spool_close(s.gaps);
 
-	/* Gap [0, 100), [10100, 20001), [30001, 50000) -> 3 orphan runs */
-	SIFT_CHECK(orphan_runs(&s, &orphans, &blocks));
-	SIFT_CHECK(orphans.n == 3);
-	SIFT_CHECK(blocks == 100 + 9901 + 19999);
-	pfree(orphans.v);
-
-	/* Overlapping hold() must NOT be coalesced and must fail orphan_runs() */
+	s = (Sweep) {.meta = {.high_water = 50000}, .held = fsm_sort_begin(false), .gaps = sift_spool_budget(4096)};
 	hold(&s, SIFT_BLK_FSM_LIST, 40000, 5);
 	hold(&s, SIFT_BLK_FSM_LIST, 40004, 2);
-	orphans = (ExtVec) {0};
-	SIFT_CHECKF(!orphan_runs(&s, &orphans, &blocks), "overlapping extents must still be detected by orphan_runs");
-	pfree(s.held.v);
+	SIFT_CHECK(!orphan_runs(&s));
+	tuplesort_end(s.held);
+	sift_spool_close(s.gaps);
 }
 
 int
 main(void)
 {
 	test_extvec_huge();
-	test_release_orphans_huge();
+	test_release_batches();
 	test_sweep_coalesce();
 	test_standby_connects_during_retry();
 	test_lock_retry_yields();

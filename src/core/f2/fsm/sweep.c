@@ -12,6 +12,7 @@
  * orphans enter the quarantine of the allocator as the extents of a compaction do, and the horizon of the standby holds them back.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -29,6 +30,8 @@
 #include "core/f2/block_walk.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
+#include "core/f2/fsm/sort.h"
+#include "core/spool.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -41,37 +44,33 @@ typedef struct Sweep
 	Relation	rel;
 	SiftColMetaPageData meta;
 	SiftF2BlockWalk walk;		/* the walker state: root and slabs live here */
-	ExtVec		held;			/* the extents something names, the free lists and the queue included */
+	Tuplesortstate *held;
+	SiftExtent	last;
+	SiftSpool  *gaps;
+	Size		nheld;
+	uint32		slab;
+	uint64		blocks;
 	uint32		named[SIFT_NBLK_KINDS];	/* how many of each kind of block the sweep named, for DEBUG1 */
 	const char *why;			/* why the sweep gave up */
-	MemoryContext cx;			/* what the sweep keeps */
 } Sweep;
 
 static void
 hold(Sweep *s, SiftF2BlockKind kind, BlockNumber start, uint32 nblocks)
 {
-	if (nblocks > 0 && s->held.n > 0)
-	{
-		SiftFsmExtent *last = &s->held.v[s->held.n - 1];
+	SiftExtent *last = &s->last;
 
-		if ((uint64) last->start + last->nblocks == start &&
-			last->nblocks <= PG_UINT32_MAX - nblocks)
-		{
-			last->nblocks += nblocks;
-			s->named[kind] += nblocks;
-			return;
-		}
-		if ((uint64) start + nblocks == last->start &&
-			last->nblocks <= PG_UINT32_MAX - nblocks)
-		{
-			last->start = start;
-			last->nblocks += nblocks;
-			s->named[kind] += nblocks;
-			return;
-		}
-	}
-	sift_fsm_extvec_add(&s->held, start, nblocks, InvalidFullTransactionId);
 	s->named[kind] += nblocks;
+	if (s->nheld && nblocks && last->nblocks && last->nblocks <= PG_UINT32_MAX - nblocks &&
+		((uint64) last->start + last->nblocks == start || (uint64) start + nblocks == last->start))
+	{
+		last->start = Min(last->start, start);
+		last->nblocks += nblocks;
+		return;
+	}
+	if (s->nheld)
+		fsm_sort_put(s->held, last->start, last->nblocks);
+	*last = (SiftExtent) {.start = start, .nblocks = nblocks};
+	s->nheld++;
 }
 
 static bool
@@ -83,51 +82,53 @@ give_up(Sweep *s, const char *why)
 
 /* Cuts [start, end) at the edges of the slabs: a metadata page goes back to its bitmap, a block of the data zone to a list, and one extent is never both */
 static void
-add_orphans(Sweep *s, ExtVec *out, uint64 start, uint64 end)
+add_orphans(Sweep *s, uint64 start, uint64 end)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, add_orphans_visits, count));
+	s->blocks += end - start;
 	while (start < end)
 	{
 		uint64		stop = end;
+		SiftExtent	gap;
 
-		for (uint32 k = 0; k < s->walk.slabs.n; k++)
+		while (s->slab < s->walk.slabs.n)
 		{
-			uint64		lo = s->walk.slabs.slab[k]->start,
-						hi = lo + s->walk.slabs.slab[k]->nblocks;
+			const SiftFsmSlab *slab = s->walk.slabs.slab[s->slab];
+			uint64		hi = (uint64) slab->start + slab->nblocks;
 
-			if (start >= lo && start < hi)
-				stop = Min(stop, hi);
-			else if (lo > start)
-				stop = Min(stop, lo);
+			if (start < hi)
+			{
+				stop = Min(end, start < slab->start ? slab->start : hi);
+				break;
+			}
+			s->slab++;
 		}
-		sift_fsm_extvec_add(out, (BlockNumber) start, (uint32) (stop - start), InvalidFullTransactionId);
+		gap = (SiftExtent) {.start = start, .nblocks = stop - start};
+		sift_spool_write(s->gaps, &gap, sizeof(gap));
 		start = stop;
 	}
 }
 
-/* The runs of blocks below the high-water mark that nothing names, in order; false when two names overlap or one lies past the mark */
 static bool
-orphan_runs(Sweep *s, ExtVec *out, uint64 *blocks)
+orphan_runs(Sweep *s)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, orphan_runs_visits, count));
 	uint64		cur = 0;
+	SiftExtent	e;
 
-	sift_fsm_ext_sort(&s->held);
-	for (Size i = 0; i < s->held.n; i++)
+	if (s->nheld)
+		fsm_sort_put(s->held, s->last.start, s->last.nblocks);
+	tuplesort_performsort(s->held);
+	while (fsm_sort_next(s->held, &e))
 	{
-		const SiftFsmExtent *e = &s->held.v[i];
-
-		if (e->nblocks == 0 || e->start < cur)
+		if (e.nblocks == 0 || e.start < cur)
 			return give_up(s, "two names, or a name and a free list, overlap");
-		if (e->start > cur)
-			add_orphans(s, out, cur, e->start);
-		cur = (uint64) e->start + e->nblocks;
+		add_orphans(s, cur, e.start);
+		cur = (uint64) e.start + e.nblocks;
 	}
 	if (cur > s->meta.high_water)
 		return give_up(s, "a name lies past the high-water mark");
-	if (cur < s->meta.high_water)
-		add_orphans(s, out, cur, s->meta.high_water);
-	*blocks = 0;
-	for (Size i = 0; i < out->n; i++)
-		*blocks += out->v[i].nblocks;
+	add_orphans(s, cur, s->meta.high_water);
 	return true;
 }
 
@@ -259,7 +260,6 @@ static FsmAllocTouched inline_touched[FSM_ALLOC_INLINE];
 static FsmAllocTouched *alloc_touched = inline_touched;
 static int	nalloc_touched;
 static int	cap_alloc_touched = FSM_ALLOC_INLINE;
-static MemoryContext alloc_touched_cx;
 static bool alloc_cb_registered;
 
 static void
@@ -279,6 +279,8 @@ alloc_xact_cb(XactEvent event, void *arg pg_attribute_unused())
 		note_all_alloc_orphans();
 	else
 		nalloc_touched = 0;
+	alloc_touched = inline_touched;
+	cap_alloc_touched = FSM_ALLOC_INLINE;
 }
 
 static bool
@@ -352,15 +354,11 @@ sift_fsm_track_alloc(Relation rel)
 	if (nalloc_touched == cap_alloc_touched)
 	{
 		int			next = cap_alloc_touched * 2;
-		MemoryContext old;
+		Size		bytes = (Size) next * sizeof(FsmAllocTouched);
 
-		if (alloc_touched_cx == NULL)
-			alloc_touched_cx = sift_cache_create_context("sift cache fsm allocs");
-		old = MemoryContextSwitchTo(alloc_touched_cx);
 		alloc_touched = alloc_touched == inline_touched
-			? memcpy(palloc((Size) next * sizeof(FsmAllocTouched)), inline_touched, (Size) nalloc_touched * sizeof(FsmAllocTouched))
-			: repalloc(alloc_touched, (Size) next * sizeof(FsmAllocTouched));
-		MemoryContextSwitchTo(old);
+			? memcpy(MemoryContextAlloc(TopTransactionContext, bytes), inline_touched, sizeof(inline_touched))
+			: repalloc(alloc_touched, bytes);
 		cap_alloc_touched = next;
 	}
 	alloc_touched[nalloc_touched++] = (FsmAllocTouched) {.loc = rel->rd_locator, .subid = subid};
@@ -576,29 +574,24 @@ orphans_safe(Sweep *s, uint64 blocks)
 	return give_up(s, "the orphans are over half of the index");
 }
 
-static uint64
-release_orphans(Sweep *s, const ExtVec *orphans)
+static void
+release_orphans(Sweep *s)
 {
-	/* check-memory: allow one huge extent array for orphan release */
-	SiftExtent *ext = palloc_extended(Max(orphans->n, (Size) 1) * sizeof(SiftExtent), MCXT_ALLOC_HUGE);
-	uint64		blocks = 0;
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, release_orphans_visits, count));
+	SiftExtent	batch[SIFT_FSM_PAGE_CAP];
+	uint64		left = sift_spool_len(s->gaps) / sizeof(SiftExtent);
 	FullTransactionId safexid = sift_maint_standby_streams() ? ReadNextFullTransactionId() : InvalidFullTransactionId;
 
-	for (Size i = 0; i < orphans->n; i++)
+	sift_spool_rewind(s->gaps);
+	while (left > 0)
 	{
-		ext[i] = (SiftExtent) {.start = orphans->v[i].start,.nblocks = orphans->v[i].nblocks};
-		blocks += ext[i].nblocks;
-	}
-	for (Size off = 0; off < orphans->n; )
-	{
-		int			chunk = (int) Min(orphans->n - off, (Size) PG_INT32_MAX);
+		int			n = Min(left, lengthof(batch));
 
-		sift_fsm_release(s->rel, ext + off, chunk, safexid);
-		off += (Size) chunk;
+		sift_spool_read(s->gaps, batch, n * sizeof(SiftExtent));
+		sift_fsm_release(s->rel, batch, n, safexid);
+		left -= n;
 	}
 	(void) sift_fsm_reclaim(s->rel);
-	pfree(ext);
-	return blocks;
 }
 
 static void
@@ -610,32 +603,36 @@ say_named(const Sweep *s, uint64 orphans)
 	for (int k = 0; k < SIFT_NBLK_KINDS; k++)
 		if (s->named[k] > 0)
 			appendStringInfo(&buf, "%s%s %u", buf.len > 0 ? ", " : "", sift_f2_block_label((SiftF2BlockKind) k), s->named[k]);
-	ereport(DEBUG1, (errmsg("sift index \"%s\": the orphan sweep named %s; free and queued extents %zu; orphans %llu", RelationGetRelationName(s->rel), buf.data, (size_t) s->held.n, (unsigned long long) orphans)));
+	ereport(DEBUG1, (errmsg("sift index \"%s\": the orphan sweep named %s; named extents %zu; orphans %llu", RelationGetRelationName(s->rel), buf.data, (size_t) s->nheld, (unsigned long long) orphans)));
 	pfree(buf.data);
 }
 
 static uint64
 sweep_locked(Relation rel)
 {
-	Sweep		s = {.rel = rel,.meta = sift_col_meta_read(rel),.cx = CurrentMemoryContext};
-	ExtVec		orphans = {0};
+	Sweep		s = {.rel = rel,.meta = sift_col_meta_read(rel)};
 	uint64		blocks = 0;
 	bool		hint_ovf = false;
 	uint64		hint = orphan_hint_read(rel, &hint_ovf);
 	bool		complete = false;
 
-	if (!collect(&s) || !orphan_runs(&s, &orphans, &blocks) || !orphans_safe(&s, blocks))
+	s.held = fsm_sort_begin(false);
+	s.gaps = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4));
+	complete = collect(&s) && orphan_runs(&s) && orphans_safe(&s, s.blocks);
+	tuplesort_end(s.held);
+	if (!complete)
 	{
 		ereport(DEBUG1, (errmsg("sift index \"%s\": the orphan sweep gave up: %s", RelationGetRelationName(rel), s.why)));
 		blocks = 0;
 	}
 	else
 	{
+		blocks = s.blocks;
 		say_named(&s, blocks);
 		if (blocks > 0)
-			blocks = release_orphans(&s, &orphans);
-		complete = true;
+			release_orphans(&s);
 	}
+	sift_spool_close(s.gaps);
 	if (blocks > 0)
 		ereport(LOG, (errmsg("sift index \"%s\": the orphan sweep freed %llu blocks", RelationGetRelationName(rel), (unsigned long long) blocks)));
 	if (!complete)

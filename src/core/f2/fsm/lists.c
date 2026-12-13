@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "utils/timestamp.h"
 
@@ -113,7 +114,7 @@ sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExtent *e, uint32
 			if (emptied != InvalidBlockNumber)
 				sift_fsm_slab_put(c->rel, x, root, emptied);
 			sift_fsm_root_seal(root);
-			sift_fsm_xlog_done(c, x);
+			sift_fsm_queue_finish(c, x, false);
 			ok = true;
 		}
 	}
@@ -181,10 +182,11 @@ sift_fsm_prepare_release_try(FsmCtx *c, uint32 holdoff)
 
 pg_noinline void
 sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExtent home,
-						  const BlockNumber *take_root, int ntake_root, const BlockNumber *put_root, int nput_root,
-						  const BlockNumber *heads, const ExtVec *byclass, const bool *keep, bool meta_only,
-						  BlockNumber qhead, BlockNumber qtail, const ExtVec *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff)
+						  const BlockNumber *take_root, int ntake_root, SiftSpool *put_root,
+						  const BlockNumber *heads, const FsmOutput *byclass, const bool *keep, bool meta_only,
+						  BlockNumber qhead, BlockNumber qtail, const FsmPending *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, fsm_repack_write_try_visits, count));
 	PG_TRY();
 	{
 		Relation	rel = c->rel;
@@ -202,8 +204,15 @@ sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExt
 		dir = sift_fsm_dir_read(rel, wroot, x);
 		for (int i = 0; i < ntake_root; i++)
 			sift_fsm_dir_claim(&dir, take_root[i]);
-		for (int i = 0; i < nput_root; i++)
-			sift_fsm_dir_put(&dir, put_root[i]);
+		sift_spool_rewind(put_root);
+		for (uint64 off = 0; off < sift_spool_len(put_root); off += sizeof(SiftExtent))
+		{
+			SiftExtent	e;
+
+			sift_spool_read(put_root, &e, sizeof(e));
+			for (uint32 b = 0; b < e.nblocks; b++)
+				sift_fsm_dir_put(&dir, e.start + b);
+		}
 		sift_fsm_dir_free(&dir);
 		m = FSMM(wroot);
 		for (int k = 0; k < SIFT_FSM_NCLASSES && !meta_only; k++)
@@ -216,17 +225,11 @@ sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExt
 		m->quarantine_head = qhead;
 		m->quarantine_tail = qtail;
 		m->quarantine_extents = (uint32) pending->n;
-		m->quarantine_blocks = 0;
+		m->quarantine_blocks = pending->blocks;
 		if (sift_fsm_root_v2(wroot))
 		{
-			FSMV2(wroot)->quarantine_min_safexid = InvalidFullTransactionId;
-			FSMV2(wroot)->quarantine_min_count = 0;
-		}
-		for (Size i = 0; i < pending->n; i++)
-		{
-			m->quarantine_blocks += pending->v[i].nblocks;
-			if (sift_fsm_root_v2(wroot))
-				sift_fsm_quarantine_note(FSMV2(wroot), pending->v[i].safexid);
+			FSMV2(wroot)->quarantine_min_safexid = pending->summary.quarantine_min_safexid;
+			FSMV2(wroot)->quarantine_min_count = pending->summary.quarantine_min_count;
 		}
 		sift_fsm_root_seal(wroot);
 		if (new_hw != NULL && cut != InvalidBlockNumber)
@@ -243,55 +246,55 @@ sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExt
 
 pg_noinline void
 sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
-								 const ExtVec *byclass, const bool *keep, bool meta_only,
-								 const ExtVec *pending, const BlockNumber *taken,
+								 const FsmOutput *byclass, const bool *keep, bool meta_only,
+								 const FsmPending *pending, const BlockNumber *taken,
 								 BlockNumber *heads, BlockNumber *qhead, BlockNumber *qtail,
 								 uint32 holdoff)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, fsm_repack_lists_newlog_try_visits, count));
 	PG_TRY();
 	{
 		int			ntaken = 0;
-		BlockNumber next = InvalidBlockNumber;
-
-		for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		*qhead = *qtail = InvalidBlockNumber;
+		for (int k = 0; k <= SIFT_FSM_CLASS_QUEUE; k++)
 		{
-			BlockNumber head = InvalidBlockNumber;
+			bool		queue = k == SIFT_FSM_CLASS_QUEUE;
+			Size		n = queue ? pending->n : byclass[k].n;
+			SiftSpool  *stream = queue ? pending->stream : byclass[k].stream;
+			int			npages = sift_fsm_pages_for(n);
 
-			if (meta_only || keep[k])
+			if (!queue && (meta_only || keep[k]))
 				continue;
-			for (int p = sift_fsm_pages_for(byclass[k].n) - 1; p >= 0; p--)
+			if (!queue)
+				heads[k] = npages ? taken[ntaken + npages - 1] : InvalidBlockNumber;
+			else if (npages)
 			{
-				Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
-				int			cnt = (int) Min(byclass[k].n - from, (Size) SIFT_FSM_PAGE_CAP);
-				BlockNumber blk = taken[ntaken++];
-				Page		pg = sift_newlog_page(lists, blk);
+				*qhead = taken[ntaken + npages - 1];
+				*qtail = taken[ntaken];
+			}
+			sift_spool_rewind(stream);
+			for (int p = npages - 1; p >= 0; p--)
+			{
+				int			cnt = Min(n, SIFT_FSM_PAGE_CAP);
+				BlockNumber next = p ? taken[ntaken + p - 1] : InvalidBlockNumber;
+				PGAlignedBlock data;
+				Page		pg;
 
-				sift_fsm_init_list_page(pg, k, 0, head);
-				for (int j = 0; j < cnt; j++)
-					FSMP(pg)->ext[j] = byclass[k].v[from + cnt - 1 - j];
+				sift_spool_read(stream, data.data, cnt * (queue ? sizeof(SiftFsmExtent) : sizeof(BlockNumber)));
+				pg = sift_newlog_page(lists, taken[ntaken + p]);
+				sift_fsm_init_list_page(pg, k, queue ? SIFT_FSM_PAGE_DEFERRED : 0, next);
+				if (queue)
+					memcpy(FSMP(pg)->ext, data.data, cnt * sizeof(SiftFsmExtent));
+				else
+					for (int j = 0; j < cnt; j++)
+						FSMP(pg)->ext[cnt - j - 1] = (SiftFsmExtent) {
+							.start = ((BlockNumber *) data.data)[j], .nblocks = SIFT_FSM_CLASS_BLOCKS(k)};
 				FSMP(pg)->nentries = cnt;
 				sift_fsm_list_seal(pg);
-				head = blk;
+				n -= cnt;
 			}
-			heads[k] = head;
+			ntaken += npages;
 		}
-		*qtail = InvalidBlockNumber;
-		for (int p = sift_fsm_pages_for(pending->n) - 1; p >= 0; p--)
-		{
-			Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
-			int			cnt = (int) Min(pending->n - from, (Size) SIFT_FSM_PAGE_CAP);
-			BlockNumber blk = taken[ntaken++];
-			Page		pg = sift_newlog_page(lists, blk);
-
-			sift_fsm_init_list_page(pg, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, next);
-			memcpy(FSMP(pg)->ext, &pending->v[from], cnt * sizeof(SiftFsmExtent));
-			FSMP(pg)->nentries = cnt;
-			sift_fsm_list_seal(pg);
-			if (*qtail == InvalidBlockNumber)
-				*qtail = blk;
-			next = blk;
-		}
-		*qhead = next;
 		sift_newlog_end(lists);
 	}
 	PG_CATCH();

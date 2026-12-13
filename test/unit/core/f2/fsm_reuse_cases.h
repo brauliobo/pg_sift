@@ -477,3 +477,46 @@ test_exclusive_reclaim_honors_standby_horizon(void)
 	mock_standby_horizon = InvalidFullTransactionId;
 	sift_standby_conflicts = true;
 }
+
+static void
+test_advancing_minimum(void)
+{
+	Page		root = mock_pages[1].data;
+	Page		head = mock_pages[2].data;
+
+	setup_mock_fsm(200, 1, FullTransactionIdFromEpochAndXid(0, 90));
+	mock_idx_rel.relpersistence = RELPERSISTENCE_PERMANENT;
+	PageSetLSN(root, 100);
+	FSMP(head)->next_blk = 3;
+	for (int k = 3; k <= 6; k++)
+	{
+		Page		page = mock_pages[k].data;
+
+		sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED,
+								k == 6 ? InvalidBlockNumber : k + 1);
+		FSMP(page)->nentries = 3;
+		for (int i = 0; i < 3; i++)
+			FSMP(page)->ext[i] = (SiftFsmExtent) {.start = 60 + 3 * k + i, .nblocks = 1,
+				.safexid = FullTransactionIdFromEpochAndXid(0, i ? 150 : 180)};
+		sift_fsm_list_seal(page);
+	}
+	mock_queue_reads = 0;
+	mock_queue_pages = 4;
+	for (int xid = 100; xid <= 160; xid += 10)
+	{
+		FSMP(head)->ext[0].safexid = FullTransactionIdFromEpochAndXid(0, xid);
+		sift_fsm_list_seal(head);
+		sift_fsm_quarantine_refresh(&mock_rel, root, FSMP(head));
+		SIFT_CHECK(XidFromFullTransactionId(FSMV2(root)->quarantine_min_safexid) == Min(xid, 150));
+		SIFT_CHECK(FSMV2(root)->quarantine_min_count == (xid < 150 ? 1 : xid == 150 ? 9 : 8));
+		SIFT_CHECK(mock_queue_reads == 4);
+	}
+	PageSetLSN(root, 101);
+	FSMP(mock_pages[4].data)->ext[0].safexid = FullTransactionIdFromEpochAndXid(0, 120);
+	sift_fsm_list_seal(mock_pages[4].data);
+	sift_fsm_quarantine_refresh(&mock_rel, root, FSMP(head));
+	SIFT_CHECK(mock_queue_reads == 8);
+	SIFT_CHECK(XidFromFullTransactionId(FSMV2(root)->quarantine_min_safexid) == 120);
+	mock_queue_pages = 0;
+	mock_idx_rel.relpersistence = 0;
+}

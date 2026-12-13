@@ -18,7 +18,6 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-/* Mock PG lock manager and proc array before including horizon.c & reclaim.c */
 static FullTransactionId mock_next_xid;
 static FullTransactionId mock_oldest_xid;
 static FullTransactionId mock_bridge_fence;
@@ -295,8 +294,10 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 
 #include "access/generic_xlog.h"
 #include "core/horizon.c"
+#include "fsm_sort.h"
 #include "core/f2/fsm/fsm.c"
 #include "core/f2/fsm/reclaim.c"
+#include "core/f2/fsm/coalesce.c"
 #include "core/f2/fsm/slab.c"
 #include "core/f2/fsm/chain.c"
 #include "core/f2/fsm/release_guard.c"
@@ -305,12 +306,7 @@ bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber 
 bool sift_struct_epoch_attach(void) { return true; }
 uint64 sift_struct_epoch_floor(Relation rel) { return mock_struct_floor; }
 void sift_fsm_struct_reuse_log(Relation rel, const SiftFsmExtent *ext, uint32 n) {}
-void sift_fsm_quarantine_note(SiftFsmRootV2 *v2 pg_attribute_unused(), FullTransactionId xid pg_attribute_unused()) {}
-void sift_fsm_quarantine_refresh(Relation rel pg_attribute_unused(), SiftFsmRootV2 *v2 pg_attribute_unused(),
-	const SiftFsmPageData *queue pg_attribute_unused(), SiftFsmQuarantineTail *tail pg_attribute_unused()) {}
-void sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary) { *FSMV2(root) = summary; FSMM(root)->version = SIFT_FSM_VERSION_V2;
-	FSMM(root)->window_first = FSMM(root)->window_target = 0;
-	for (int k = 0; k < SIFT_FSM_WINDOW_CLASSES; k++) FSMV2(root)->window_prev[k] = InvalidBlockNumber; }
+#include "core/f2/fsm/quarantine.c"
 void sift_fsm_note_orphans(const RelFileLocator *loc pg_attribute_unused()) { mock_orphan_notes++; }
 void sift_fsm_release_unpublished(Relation rel, SiftExtent *ext, int *n) { if (n != NULL && *n > 0) { sift_fsm_release(rel, ext, *n, InvalidFullTransactionId); *n = 0; } }
 void sift_fsm_release_unpublished_quiet(Relation rel, SiftExtent *ext, int *n) { if (n != NULL && *n > 0) { sift_fsm_release_quiet(rel, ext, *n, InvalidFullTransactionId); *n = 0; } }
@@ -595,6 +591,8 @@ static void test_rotate_past_unmatured_head(void)
 	m1->quarantine_tail = 3;
 	m1->quarantine_extents = 43;
 	m1->quarantine_blocks = 43;
+	note_page(FSMV2(p1), FSMP(pq2), false);
+	note_page(FSMV2(p1), FSMP(pq3), false);
 	SLABS(p1)->slab[0].free[0] &= ~((UINT64CONST(1) << 1) | (UINT64CONST(1) << 2));
 	m1->meta_free_count -= 2;
 	sift_fsm_root_seal(p1);
@@ -623,6 +621,7 @@ static void test_rotate_past_unmatured_head(void)
 		sift_fsm_slab_page_seal(pc);
 		SLABS(p1)->chain = 10;
 		FSMM(p1)->meta_free_count += 7;
+		mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 180);
 		sift_fsm_root_seal(p1);
 
 		c = sift_fsm_ctx_open(&mock_rel);
@@ -982,6 +981,7 @@ main(void)
 	test_vacuum_read_subxact_and_aborts();
 	test_quarantine_backpressure();
 	test_pinned_quarantine_reads();
+	test_advancing_minimum();
 	test_alloc_shrink_blocked();
 	test_shrink_flag_clears_after_idle_pass();
 	test_rotate_past_unmatured_head();

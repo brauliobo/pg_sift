@@ -2,6 +2,7 @@
  * col/f2/cache.c - the per-backend snapshot of the partition directory and the part lists of an index of format major 2 (f2_cache.h).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/xlog.h"
 #include "lib/ilist.h"
@@ -340,13 +341,24 @@ next_scope_maps(const SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, i
 	return next;
 }
 
-/*
- * Reads the directory and the part lists that moved since s was loaded, in scratch memory that an
- * error or a cancel frees with the statement; only a read that completed is copied into s->cx, so s is left as it was when a read fails
- */
-static void
+static bool
+admit_directory(const SiftManifestRead *mr, int nscopes)
+{
+	sift_phase_visit(sift_resource_id(core_cache_snapshot, admit_directory_visits, count));
+	uint64		bytes = sizeof(SiftPlanSnapshot) + (uint64) nscopes * sizeof(SiftManifestScopeRef) +
+		(uint64) mr->n * (sizeof(SiftPlanPartList) + sizeof(SiftPartitionEntry));
+
+	if (mr->n > PART_ID_HT_MIN_PARTITIONS)
+		bytes += pg_nextpower2_32(Max(2 * (uint32) mr->n, 32)) * sizeof(uint32);
+	for (int i = 0; i < mr->n; i++)
+		bytes += (uint64) mr->entries[i].nparts * sizeof(SiftPartDesc);
+	return bytes <= sift_cache_limit_bytes() && sift_cache_room(bytes);
+}
+
+static bool
 load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 {
+	sift_phase_visit(sift_resource_id(core_cache_snapshot, load_visits, count));
 	SiftShmIndexMeta at = *registry;
 	const SiftShmIndexMeta *meta = &at;
 	SiftManifestScopeRef *scopes = NULL;
@@ -354,15 +366,14 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift plan snapshot read");
 	MemoryContext caller = MemoryContextSwitchTo(scratch);
 	SiftManifestRead mr = {0};
+	bool		admitted;
 
 	PG_TRY();
 	{
 		mr = read_disk_directory(rel, &at, &scopes, &nscopes);
 
 		{
-			SiftPlanPartList *read = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
 			bool	   *reused = palloc0(Max(s->npartitions, 1));
-			bool	   *fresh = palloc0(Max(mr.n, 1));
 			SiftPlanPartList *lists;
 			SiftPartitionEntry *entries = NULL;
 			SiftManifestScopeRef *kept = NULL;
@@ -371,34 +382,22 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			uint32		part_id_mask = 0;
 			bool		keep_card;
 
-			reuse_lists(s, &mr, read, reused);
+			admitted = admit_directory(&mr, nscopes);
+			MemoryContextSwitchTo(s->cx);
+			lists = palloc0(Max(mr.n, 1) * sizeof(SiftPlanPartList));
+			reuse_lists(s, &mr, lists, reused);
 			for (int i = 0; i < mr.n; i++)
 			{
-				if (read[i].parts != NULL)
+				if (lists[i].parts != NULL)
 					continue;
-				read[i].part_id = mr.entries[i].part_id;
-				read[i].manifest_gen = mr.entries[i].manifest_gen;
+				lists[i].part_id = mr.entries[i].part_id;
+				lists[i].manifest_gen = mr.entries[i].manifest_gen;
 				if (mr.entries[i].nparts == 0)
 					continue;
-				read[i].parts = sift_manifest_read_parts(rel, &mr.entries[i], &read[i].nparts);
+				lists[i].parts = sift_manifest_read_parts(rel, &mr.entries[i], &lists[i].nparts);
 				PLAN_STAT(partlists_read, 1);
-				if (read[i].nparts == 0)
-					read[i].parts = NULL;
-				else
-					fresh[i] = true;
 			}
-
-			/* MEM[MEM-IDLE-07]: cachebudget plan snapshot ctx (backend-local) */
-			MemoryContextSwitchTo(s->cx);
 			scope_maps = next_scope_maps(s, scopes, nscopes);
-			lists = palloc(Max(mr.n, 1) * sizeof(SiftPlanPartList));
-			for (int i = 0; i < mr.n; i++)
-			{
-				lists[i] = read[i];
-				if (fresh[i])
-					lists[i].parts = memcpy(palloc(read[i].nparts * sizeof(SiftPartDesc)), read[i].parts, read[i].nparts * sizeof(SiftPartDesc));
-			}
-
 			entries = palloc(Max(mr.n, 1) * sizeof(SiftPartitionEntry));
 			kept = palloc(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
 			if (mr.n > 0)
@@ -407,7 +406,7 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 				memcpy(kept, scopes, (Size) nscopes * sizeof(SiftManifestScopeRef));
 			if (mr.n > PART_ID_HT_MIN_PARTITIONS)
 				part_id_ht = part_id_table(entries, mr.n, &part_id_mask);
-			keep_card = keep_card_view(s, meta, &mr, read, reused);
+			keep_card = keep_card_view(s, meta, &mr, lists, reused);
 			for (int k = 0; k < s->npartitions; k++)
 				if (!reused[k] && s->partlists[k].parts != NULL)
 					pfree(s->partlists[k].parts);
@@ -466,30 +465,43 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 
 	MemoryContextDelete(scratch);
 	s->size = MemoryContextMemAllocated(s->cx, true);
-	sift_cache_resync_context(s->cx);
+	return admitted && s->size <= sift_cache_limit_bytes();
 }
 
 static const SiftPlanSnapshot *
-build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
+build(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 {
-	MemoryContext cx = AllocSetContextCreateInternal(mcxt, "sift cache plan snapshot", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
-	SiftPlanSnapshot *s = MemoryContextAllocZero(cx, sizeof(SiftPlanSnapshot));
 	PlanEntry  *e;
+	bool		cold = s == NULL;
 
-	s->locator = rel->rd_locator;
-	s->cx = cx;
-	load(s, rel, meta);
-	if (s->size > sift_cache_limit_bytes() || !sift_cache_room(s->size))
+	if (cold)
+	{
+		MemoryContext cx = AllocSetContextCreate(mcxt, "sift cache plan snapshot", ALLOCSET_SMALL_SIZES);
+
+		s = MemoryContextAllocZero(cx, sizeof(SiftPlanSnapshot));
+		s->locator = rel->rd_locator;
+		s->cx = cx;
+	}
+	else
+	{
+		unlink_entry(s);
+		sift_cache_adopt_in(s->cx, mcxt);
+		PLAN_STAT(refreshes, 1);
+	}
+	if (!load(s, rel, meta))
 	{
 		s->retired = true;
-		PLAN_STAT(private_builds, 1);
+		if (cold)
+			PLAN_STAT(private_builds, 1);
 		return s;
 	}
 	sift_cache_adopt_in(s->cx, cache_cx);
 	e = hash_search(cache, &s->locator, HASH_ENTER, NULL);
 	e->snap = s;
+	s->retired = false;
 	dlist_push_tail(&lru, &s->node);
-	PLAN_STAT(builds, 1);
+	if (cold)
+		PLAN_STAT(builds, 1);
 	s->pins++;
 	if (!sift_cache_commit())
 	{
@@ -581,24 +593,12 @@ sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryConte
 		PLAN_STAT(hits, 1);
 		return pin(s, mcxt);
 	}
-	if (s != NULL && s->pins == 0)
+	if (s != NULL && s->pins != 0)
 	{
-		load(s, rel, meta);
-		PLAN_STAT(refreshes, 1);
-		s->pins++;
-		if (s->size > sift_cache_limit_bytes() || !sift_cache_commit())
-		{
-			s->pins--;
-			unlink_entry(s);
-			sift_cache_adopt_in(s->cx, mcxt);
-			return s;
-		}
-		s->pins--;
-		return pin(s, mcxt);
-	}
-	if (s != NULL)
 		retire(s);
-	return build(rel, meta, mcxt);
+		s = NULL;
+	}
+	return build(s, rel, meta, mcxt);
 }
 
 const SiftPlanSnapshot *

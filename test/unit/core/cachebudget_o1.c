@@ -36,7 +36,7 @@ pg_re_throw(void)
 
 static uint64 root_tree_walks;
 static uint64 total_nodes_walked;
-static MemoryContext watched_root;
+static MemoryContext watched_root, watched_tracking;
 
 static Size
 ground_truth_bytes(MemoryContext cx)
@@ -46,6 +46,8 @@ ground_truth_bytes(MemoryContext cx)
 	if (cx == NULL)
 		return 0;
 	sum = cx->mem_allocated;
+	if (cx == watched_root)
+		sum += ground_truth_bytes(watched_tracking);
 	for (MemoryContext ch = cx->firstchild; ch != NULL; ch = ch->nextchild)
 		sum += ground_truth_bytes(ch);
 	return sum;
@@ -135,25 +137,25 @@ typedef struct FakeChunk
 static FakeChunk *
 fake_chunk_alloc(MemoryContext cx, Size sz)
 {
-	FakeChunk  *ch = malloc(sizeof(FakeChunk));
+	FakeChunk  *ch = calloc(1, sizeof(FakeChunk) + sz);
 
 	SIFT_CHECK(ch != NULL);
 	ch->cx = cx;
 	ch->sz = sz;
 	cx->mem_allocated += sz;
-	return ch;
+	return ch + 1;
 }
 
 static MemoryContext
 fake_chunk_context(void *ptr)
 {
-	return ((FakeChunk *) ptr)->cx;
+	return ((FakeChunk *) ptr - 1)->cx;
 }
 
 static void
 fake_chunk_free(void *ptr)
 {
-	FakeChunk  *ch = ptr;
+	FakeChunk  *ch = (FakeChunk *) ptr - 1;
 
 	ch->cx->mem_allocated = ch->cx->mem_allocated > ch->sz ? ch->cx->mem_allocated - ch->sz : 0;
 	free(ch);
@@ -192,7 +194,7 @@ fake_mcxt_alloc_zero(MemoryContext cx, Size n)
 
 	if (fail_alloc)
 		pg_re_throw();
-	p = calloc(1, n);
+	p = fake_chunk_alloc(cx, n);
 
 	SIFT_CHECK(p != NULL);
 	return p;
@@ -201,13 +203,15 @@ fake_mcxt_alloc_zero(MemoryContext cx, Size n)
 static void
 fake_hash_destroy(HTAB *hash)
 {
-	FakeChunk  *ch = (FakeChunk *) hash;
+	FakeChunk  *ch = (FakeChunk *) hash - 1;
 	MemoryContext cx = ch->cx;
 
 	free(ch);
 	fake_delete_ctx(cx);
 }
 
+#define SlabContextCreate(parent, name, block, chunk) (watched_tracking = fake_create_ctx(parent, name, 0, block, block))
+#define MemoryContextMemConsumed(cx, stats) ((stats)->totalspace = (cx)->mem_allocated)
 #define AllocSetContextCreateInternal fake_create_ctx
 #define hash_destroy fake_hash_destroy
 #define MemoryContextSetParent fake_set_parent
@@ -374,9 +378,9 @@ test_failed_adopt_leaves_context(void)
 {
 	MemoryContext cx = fake_create_ctx(TopMemoryContext, "unadopted", 0, 4096, 65536);
 	volatile bool failed = false;
-	TrackedEntry *spare = free_entries;
+	TrackedEntry *spare = reserved_entry;
 
-	free_entries = NULL;
+	reserved_entry = NULL;
 	fail_alloc = true;
 	PG_TRY();
 	{
@@ -388,11 +392,7 @@ test_failed_adopt_leaves_context(void)
 	}
 	PG_END_TRY();
 	fail_alloc = false;
-	for (TrackedEntry *next; spare != NULL; spare = next)
-	{
-		next = spare->next_free;
-		recycle_entry(spare);
-	}
+	reserved_entry = spare;
 	SIFT_CHECKF(failed && cx->parent == TopMemoryContext, "a failed adoption moved the context into the budget");
 	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
 				"after a failed adopt_in: tracked=%zu actual=%zu", sift_cache_total_bytes(), ground_truth_bytes(watched_root));

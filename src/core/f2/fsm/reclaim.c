@@ -2,6 +2,7 @@
  * core/f2/fsm/reclaim.c - the reclaim of the allocator of format major 2 (core/f2/fsm/fsm.h): the matured extents of the quarantine join the free lists, and the lists are written anew.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 
@@ -13,6 +14,8 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/f2/fsm/int.h"
+#include "core/f2/fsm/merge.h"
+#include "core/f2/walk.h"
 #include "core/memtrack.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"
@@ -69,77 +72,6 @@ static bool matured(const FsmCtx *c, const SiftFsmExtent *q, FullTransactionId l
 											!sift_f2s_bridge_fence(c->rel, q->start, q->nblocks, q->safexid));
 }
 
-/* The extents [start, start + n) cut into the largest classes that fit, each as the entry of its class */
-static void
-cut_into_classes(ExtVec *byclass, BlockNumber start, uint64 n)
-{
-	while (n > 0)
-	{
-		int			c = sift_fsm_class_floor(n);
-		sift_fsm_extvec_add(&byclass[c], start, SIFT_FSM_CLASS_BLOCKS(c), InvalidFullTransactionId);
-		start += SIFT_FSM_CLASS_BLOCKS(c);
-		n -= SIFT_FSM_CLASS_BLOCKS(c);
-	}
-}
-
-/* Sorts the extents and joins the adjacent ones; an extent that is used up is dropped */
-static void
-coalesce(Relation rel, ExtVec *v)
-{
-	Size		n = 0;
-	for (Size i = 0; i < v->n; i++)
-		if (v->v[i].nblocks > 0)
-			v->v[n++] = v->v[i];
-	v->n = n;
-	sift_fsm_ext_sort(v);
-	n = 0;
-	for (Size i = 0; i < v->n;)
-	{
-		SiftFsmExtent run = v->v[i];
-		uint64		end = (uint64) run.start + run.nblocks;
-		for (i++; i < v->n && v->v[i].start <= end; i++)
-		{
-			if (v->v[i].start < end)
-				SIFT_CORRUPT(rel, "Free extents overlap at block %u.", v->v[i].start);
-			end += v->v[i].nblocks;
-		}
-		run.nblocks = (uint32) (end - run.start);
-		v->v[n++] = run;
-	}
-	v->n = n;
-}
-
-void
-sift_fsm_coalesce_classes(Relation rel, ExtVec *data, ExtVec *byclass)
-{
-	coalesce(rel, data);
-	for (Size i = 0; i < data->n; i++)
-		cut_into_classes(byclass, data->v[i].start, data->v[i].nblocks);
-}
-
-/* Whether the free list of a class holds what the pass would write for it: the same extents, whatever the order of its pages. Such a list keeps its pages, and the record does not name its class */
-static bool
-same_extents(ExtVec *listed, const ExtVec *written)
-{
-	if (listed->n != written->n)
-		return false;
-	sift_fsm_ext_sort(listed);
-	for (Size i = 0; i < listed->n; i++)
-		if (listed->v[i].start != written->v[i].start || listed->v[i].nblocks != written->v[i].nblocks)
-			return false;
-	return true;
-}
-
-/* The run of free blocks that ends at the high-water mark and is cut off the file, or -1 */
-static int64
-tail_run(const ExtVec *data, BlockNumber hw)
-{
-	for (Size i = 0; i < data->n; i++)
-		if (data->v[i].nblocks > 0 && (uint64) data->v[i].start + data->v[i].nblocks == hw)
-			return (int64) i;
-	return -1;
-}
-
 static uint32 blocks_below(const SiftFsmExtent *q, BlockNumber end)
 {
 	return q->start >= end ? 0 : Min(q->nblocks, end - q->start);
@@ -154,14 +86,11 @@ pages_within(const SiftFsmSlab *s, const ExtVec *pages)
 	return n;
 }
 
-/*
- * The slab that ends the file once the cut is made, when only pages of the lists are in use in it: it was claimed at the end of the file while the blocks below were in the quarantine, and with
- * the reserve the others must keep free it stays, pinning the high-water mark above the free space under it. Its place is the lowest free run below it that holds its pages in use and the reserve, taken out of data and
- * returned in home; the lists with a page in the old slab are written again, so that the next pass finds the old slab idle and cuts it off with the free run behind it.
- */
+/* A tail slab occupied only by list pages can move into the first run with room for its reserve. */
 static const SiftFsmSlab *
-plan_slab_move(Page root, BlockNumber end, ExtVec *data, const ExtVec *queue_pages, const ExtVec listed_pages[], SiftFsmExtent *home)
+plan_slab_move(Page root, BlockNumber end, const FsmMerge *merge, const ExtVec *queue_pages, const ExtVec listed_pages[], SiftFsmExtent *home)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, plan_slab_move_visits, count));
 	const SiftFsmSlabTable *t = SLABS(root);
 	const SiftFsmSlab *old = sift_fsm_slab_ending_at(t, end);
 	uint32		held, need;
@@ -173,14 +102,11 @@ plan_slab_move(Page root, BlockNumber end, ExtVec *data, const ExtVec *queue_pag
 	if (held == 0 || held != sift_fsm_slab_used(old))
 		return NULL;
 	need = Min(old->nblocks, pg_nextpower2_32(held + sift_fsm_meta_reserve(t->nslabs)));
-	for (Size i = 0; i < data->n && data->v[i].start < old->start; i++)
-		if (data->v[i].nblocks >= need)
-		{
-			*home = (SiftFsmExtent) {.start = data->v[i].start,.nblocks = need};
-			data->v[i].start += need;
-			data->v[i].nblocks -= need;
-			return old;
-		}
+	if (need <= merge->largest && merge->first[need] < old->start)
+	{
+		*home = (SiftFsmExtent) {.start = merge->first[need], .nblocks = need};
+		return old;
+	}
 	return NULL;
 }
 
@@ -214,15 +140,12 @@ typedef enum RepackMode
 	REPACK_PREVIEW
 } RepackMode;
 
-/*
- * Rebuilds the lists: the matured extents of the queue join the free ones, adjacent runs are coalesced and cut into classes again, the rest of the queue is kept. The new pages
- * come from blocks the bitmaps hold free now and are written before the one record that switches the lists over (the old pages go back to the bitmaps in it), so a crash at any
- * point leaves the old lists; the blocks of the slabs of the chain are taken in records before it and given back in records after it, which a crash between leaves to the orphan sweep. When the free metadata blocks do not hold the pages of all the lists, only the queue is rewritten first: its matured metadata pages go back to the bitmaps, which
- * gives the full pass that follows the room, and no slab is claimed for lists that the pages just given back would hold.
- */
+/* Write replacement pages before switching the root. If space is short, return
+ * matured metadata to the bitmaps first, then retry the full merge. */
 static uint64
 repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, repack_lists_visits, count));
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift fsm repack");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	Relation	rel = c->rel;
@@ -242,11 +165,13 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 					cut = InvalidBlockNumber;
 		SiftFsmExtent home = {0};
 		const SiftFsmSlab *vacated = NULL;
-		int64		tail = -1;
-		ExtVec		ready = {0}, queue = {0}, pages = {0}, data = {0}, pending = {0}, metafree = {0}, idle = {0};
-		ExtVec		byclass[SIFT_FSM_NCLASSES] = {{0}}, listed[SIFT_FSM_NCLASSES] = {{0}}, listed_pages[SIFT_FSM_NCLASSES] = {{0}};
-		BlockNumber old_head[SIFT_FSM_NCLASSES],
-				   *taken = NULL;
+		bool		preview = mode == REPACK_PREVIEW;
+		ExtVec		pages = {0}, idle = {0}, listed_pages[SIFT_FSM_NCLASSES] = {{0}};
+		FsmOutput	byclass[SIFT_FSM_NCLASSES] = {{0}};
+		FsmPending	pending = {0};
+		SiftSpoolPool pool = {.budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4)};
+		FsmMerge	merge = {0};
+		BlockNumber *taken = NULL;
 		bool		keep[SIFT_FSM_NCLASSES] = {false};
 		uint32		holdoff = InterruptHoldoffCount;
 		Buffer		rootbuf = sift_fsm_lock_root(rel);
@@ -254,7 +179,9 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 					action = 0;
 		uint64		freed = freed_before;
 		FullTransactionId max_matured = InvalidFullTransactionId;
-		SlabBlocks	take = {0}, put = {0};
+		SlabBlocks	take = {0};
+		SiftSpool  *put_root = NULL, *put_chain = NULL;
+		uint64		metafree = 0;
 
 		PG_TRY();
 		{
@@ -273,72 +200,123 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				goto unlock_root;
 			}
 			dir = sift_fsm_dir_read(rel, root, NULL);
-			sift_fsm_walk_list(rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &queue, &pages);
-			for (Size i = 0; i < queue.n; i++)
+			merge.added = fsm_sort_begin(false);
+			if (!preview)
 			{
-				const SiftFsmExtent *q = &queue.v[i];
-				bool		meta = sift_fsm_dir_find(&dir, q->start) >= 0;
-				CHECK_FOR_INTERRUPTS();
-				if (!replayed || !matured(c, q, lag) || (meta_only && !meta))
-					sift_fsm_extvec_add(&pending, q->start, q->nblocks, q->safexid);
-				else
+				pending.stream = sift_spool_pool(&pool);
+				put_root = sift_spool_pool(&pool);
+				put_chain = sift_spool_pool(&pool);
+			}
+			SiftWalk walk = SIFT_WALK_INIT(rel, "the allocator quarantine");
+			for (BlockNumber blk = m->quarantine_head; sift_walk_on(&walk, blk);)
+			{
+				Buffer		buf = sift_fsm_share_list_page(rel, blk, SIFT_FSM_CLASS_QUEUE);
+				PGAlignedBlock copy;
+				const SiftFsmPageData *page = FSMP(copy.data);
+
+				memcpy(copy.data, BufferGetPage(buf), BLCKSZ);
+				UnlockReleaseBuffer(buf);
+				sift_fsm_extvec_add(&pages, blk, 1, InvalidFullTransactionId);
+				blk = page->next_blk;
+				for (uint32 i = 0; i < page->nentries; i++)
 				{
-					if (FullTransactionIdIsValid(q->safexid) && (!FullTransactionIdIsValid(max_matured) || FullTransactionIdFollows(q->safexid, max_matured)))
+					const SiftFsmExtent *q = &page->ext[i];
+					int			slab = sift_fsm_dir_find(&dir, q->start);
+					bool		meta = slab >= 0;
+
+					if (!replayed || !matured(c, q, lag) || (meta_only && !meta))
+					{
+						if (!preview)
+						{
+							sift_spool_write(pending.stream, q, sizeof(*q));
+							pending.n++;
+							pending.blocks += q->nblocks;
+							sift_fsm_quarantine_note(&pending.summary, q->safexid);
+						}
+						continue;
+					}
+					if (FullTransactionIdFollows(q->safexid, max_matured))
 						max_matured = q->safexid;
-					if (meta)
-						sift_fsm_extvec_add(&metafree, q->start, q->nblocks, InvalidFullTransactionId);
-					else { sift_fsm_extvec_add(&data, q->start, q->nblocks, InvalidFullTransactionId); freed += blocks_below(q, file_end); }
+					if (!meta)
+					{
+						fsm_sort_put(merge.added, q->start, q->nblocks);
+						freed += blocks_below(q, file_end);
+					}
+					else if (!preview)
+					{
+						SiftSpool  *put = dir.on[slab] ? put_chain : put_root;
+
+						sift_spool_write(put, &(SiftExtent) {q->start, q->nblocks}, sizeof(SiftExtent));
+						metafree += q->nblocks;
+					}
 				}
 			}
-			if (new_hw == NULL && mode != REPACK_RELIST && (meta_only ? metafree.n == 0 : queue.n == pending.n))
+			if (new_hw == NULL && mode != REPACK_RELIST && (meta_only ? metafree == 0 : m->quarantine_extents == pending.n))
 				action = 1;
 			else
 			{
-				for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+				merge.listed = fsm_sort_begin(!preview);
+				for (int k = 0; k < SIFT_FSM_NCLASSES && !meta_only; k++)
 				{
-					CHECK_FOR_INTERRUPTS();
-					old_head[k] = m->class_head[k];
-					if (!meta_only)
-						sift_fsm_walk_list(rel, old_head[k], k, &listed[k], &listed_pages[k]);
-					for (Size i = 0; i < listed[k].n; i++)
-						sift_fsm_extvec_add(&ready, listed[k].v[i].start, listed[k].v[i].nblocks, InvalidFullTransactionId);
+					SiftWalk	list = SIFT_WALK_INIT(rel, "an allocator class");
+
+					for (BlockNumber blk = m->class_head[k]; sift_walk_on(&list, blk);)
+					{
+						Buffer		buf = sift_fsm_share_list_page(rel, blk, k);
+						PGAlignedBlock copy;
+						const SiftFsmPageData *page = FSMP(copy.data);
+
+						memcpy(copy.data, BufferGetPage(buf), BLCKSZ);
+						UnlockReleaseBuffer(buf);
+						sift_fsm_extvec_add(&listed_pages[k], blk, 1, InvalidFullTransactionId);
+						for (uint32 i = 0; i < page->nentries; i++)
+							fsm_sort_put(merge.listed, page->ext[i].start, page->ext[i].nblocks);
+						blk = page->next_blk;
+					}
 				}
-				for (Size i = 0; i < ready.n; i++)
-					sift_fsm_extvec_add(&data, ready.v[i].start, ready.v[i].nblocks, InvalidFullTransactionId);
-				coalesce(rel, &data);
 				if (new_hw != NULL && !meta_only && !claimed)
 				{
 					sift_fsm_slabs_idle(rel, SLABS(root), meta_free, hw, c->trim_inner_slabs, &idle);
 					for (Size i = 0; i < idle.n; i++)
 					{
-						sift_fsm_extvec_add(&data, idle.v[i].start, idle.v[i].nblocks, InvalidFullTransactionId);
+						fsm_sort_put(merge.added, idle.v[i].start, idle.v[i].nblocks);
 						meta_free -= idle.v[i].nblocks;
 					}
-					coalesce(rel, &data);
 				}
+				if (!preview)
+					merge.runs = sift_spool_pool(&pool);
+				merge_runs(rel, &merge);
+				merge.added = NULL;
 				if (claim_from_data && SLABS(root)->nslabs < sift_limit(fsm_root_slabs, SIFT_FSM_ROOT_SLABS))
 				{
 					uint32		need = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
-					for (Size i = 0; i < data.n; i++)
-						if (data.v[i].nblocks >= need)
-						{
-							home = (SiftFsmExtent) {.start = data.v[i].start,.nblocks = need};
-							data.v[i].start += need;
-							data.v[i].nblocks -= need;
-							break;
-						}
+
+					if (need <= merge.largest)
+						home = (SiftFsmExtent) {.start = merge.first[need], .nblocks = need};
 				}
-				tail = new_hw != NULL && !meta_only ? tail_run(&data, hw) : -1;
-				if (tail >= 0)
-					cut = data.v[tail].start;
-				if (new_hw != NULL && !meta_only && !claimed && !slab_moved && home.nblocks == 0)
-					vacated = plan_slab_move(root, tail >= 0 ? cut : hw, &data, &pages, listed_pages, &home);
-				for (Size i = 0; i < data.n; i++)
-					if ((int64) i != tail)
-						cut_into_classes(byclass, data.v[i].start, data.v[i].nblocks);
+				if (new_hw != NULL && !meta_only)
+				{
+					BlockNumber start = tail_start(&merge, hw, home);
+
+					if (start < hw)
+						cut = start;
+					if (!claimed && !slab_moved && home.nblocks == 0)
+						vacated = plan_slab_move(root, start, &merge, &pages, listed_pages, &home);
+					if (preview)
+					{
+						*new_hw = vacated ? tail_start(&merge, vacated->start, home) : start;
+						freed_before = freed;
+						action = 1;
+						goto unlock_root;
+					}
+				}
+				for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+					byclass[k].stream = sift_spool_pool(&pool);
+				split_runs(&merge, home, cut, byclass);
 				for (int k = 0; k < SIFT_FSM_NCLASSES && !meta_only; k++)
 				{
-					keep[k] = same_extents(&listed[k], &byclass[k]) && (vacated == NULL || pages_within(vacated, &listed_pages[k]) == 0);
+					keep[k] = byclass[k].matched == byclass[k].n && byclass[k].n == m->class_free_extents[k] &&
+						(vacated == NULL || pages_within(vacated, &listed_pages[k]) == 0);
 					if (!keep[k])
 					{
 						lists_changed = true;
@@ -347,19 +325,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 							sift_fsm_extvec_add(&pages, listed_pages[k].v[i].start, 1, InvalidFullTransactionId);
 					}
 				}
-				if (mode == REPACK_PREVIEW)
-				{
-					*new_hw = tail >= 0 ? cut : hw;
-					if (vacated != NULL)
-					{
-						int64		below = tail_run(&data, vacated->start);
-
-						*new_hw = below >= 0 ? data.v[below].start : vacated->start;
-					}
-					freed_before = freed;
-					action = 1;
-				}
-				else if (!lists_changed && queue.n == pending.n && idle.n == 0 && home.nblocks == 0 && tail < 0)
+				if (!lists_changed && m->quarantine_extents == pending.n && idle.n == 0 && home.nblocks == 0 && cut == InvalidBlockNumber)
 				{
 					if (new_hw != NULL)
 						*new_hw = hw;
@@ -370,7 +336,6 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 				else
 				{
 					PGAlignedBlock copy;
-					Size		nput = pages.n;
 					taken = palloc(Max(newpages, 1) * sizeof(BlockNumber));
 					(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, max_matured);
 					memcpy(copy.data, root, BLCKSZ);
@@ -379,20 +344,19 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 						sift_fsm_slab_add(copy.data, home.start, home.nblocks);
 					sift_fsm_dir_free(&dir);
 					dir = sift_fsm_dir_read(rel, copy.data, NULL);
-					for (Size i = 0; i < metafree.n; i++)
-						nput += metafree.v[i].nblocks;
 					take = slab_blocks(newpages);
-					put = slab_blocks((int) nput);
 					for (int i = 0; i < newpages; i++)
 						slab_blocks_add(&take, &dir, (taken[i] = sift_fsm_dir_take(&dir)));
 					for (Size i = 0; i < pages.n; i++)
-						slab_blocks_add(&put, &dir, pages.v[i].start);
-					for (Size i = 0; i < metafree.n; i++)
-						for (uint32 b = 0; b < metafree.v[i].nblocks; b++)
-							slab_blocks_add(&put, &dir, metafree.v[i].start + b);
+					{
+						BlockNumber blk = pages.v[i].start;
+						int			k = sift_fsm_dir_find(&dir, blk);
+						SiftSpool  *put = k >= 0 && dir.on[k] ? put_chain : put_root;
+
+						sift_spool_write(put, &(SiftExtent) {blk, 1}, sizeof(SiftExtent));
+					}
 				}
 			}
-			sift_fsm_dir_free(&dir);
 		unlock_root:
 			UnlockReleaseBuffer(rootbuf);
 		}
@@ -402,11 +366,57 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 			PG_RE_THROW();
 		}
 		PG_END_TRY();
+		if (merge.listed)
+			tuplesort_end(merge.listed);
+		if (merge.added)
+			tuplesort_end(merge.added);
+		if (merge.runs)
+			sift_spool_close(merge.runs);
+		if (action == 0)
+		{
+			SiftXlog	x = {0};
+			SiftNewPageLog lists = SIFT_NEWLOG_BEGIN(rel);
+			BlockNumber heads[SIFT_FSM_NCLASSES], batch[SIFT_FSM_PAGE_CAP];
+			int			n = 0;
+			BlockNumber qhead = InvalidBlockNumber, qtail = InvalidBlockNumber;
+
+			sift_fsm_slab_mark(rel, take.chain, take.nchain, false);
+			sift_fsm_repack_lists_newlog_try(rel, &lists, byclass, keep, meta_only, &pending, taken,
+											 heads, &qhead, &qtail, InterruptHoldoffCount);
+			sift_fsm_repack_write_try(c, &x, &idle, home, take.root, take.nroot, put_root,
+									  heads, byclass, keep, meta_only, qhead, qtail, &pending, new_hw, cut, InterruptHoldoffCount);
+			sift_spool_rewind(put_chain);
+			for (uint64 off = 0; off < sift_spool_len(put_chain); off += sizeof(SiftExtent))
+			{
+				SiftExtent	e;
+
+				sift_spool_read(put_chain, &e, sizeof(e));
+				for (uint32 b = 0; b < e.nblocks; b++)
+				{
+					batch[n++] = e.start + b;
+					if (n == lengthof(batch))
+					{
+						sift_fsm_slab_mark(rel, batch, n, true);
+						n = 0;
+					}
+				}
+			}
+			sift_fsm_slab_mark(rel, batch, n, true);
+		}
+		for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+			if (byclass[k].stream)
+				sift_spool_close(byclass[k].stream);
+		if (pending.stream)
+		{
+			sift_spool_close(pending.stream);
+			sift_spool_close(put_root);
+			sift_spool_close(put_chain);
+		}
 		if (action == 1)
 			break;
 		if (action == 2)
 		{
-			if (!meta_only && metafree.n > 0)
+			if (!meta_only && metafree > 0)
 				meta_only = true;
 			else if (!claim_from_data)
 				claim_from_data = true;
@@ -419,21 +429,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, RepackMode mode)
 			continue;
 		}
 
-		{
-			SiftXlog	x = {0};
-			/* STOR[STOR-WAL-03]: batch GenericXLog writes (up to 4 pages/record; -15% meta WAL) */
-			SiftNewPageLog lists = SIFT_NEWLOG_BEGIN(rel);
-			BlockNumber heads[SIFT_FSM_NCLASSES];
-			BlockNumber qhead = InvalidBlockNumber, qtail = InvalidBlockNumber;
-			sift_fsm_slab_mark(rel, take.chain, take.nchain, false);
-			sift_fsm_repack_lists_newlog_try(rel, &lists, byclass, keep, meta_only, &pending, taken,
-											 heads, &qhead, &qtail, InterruptHoldoffCount);
-			sift_fsm_repack_write_try(c, &x, &idle, home, take.root, take.nroot, put.root, put.nroot,
-									  heads, byclass, keep, meta_only, qhead, qtail, &pending, new_hw, cut, InterruptHoldoffCount);
-			sift_fsm_slab_mark(rel, put.chain, put.nchain, true);
-		}
-		for (Size i = 0; i < metafree.n; i++)
-			freed += metafree.v[i].nblocks;
+		freed += metafree;
 		claim_from_data = false;
 		if (vacated != NULL)
 		{
@@ -618,7 +614,7 @@ compact_queue(SiftFsmPageData *q, bool *eligible)
 
 static pg_noinline int
 reclaim_step_try(FsmCtx *c, SiftXlog *x, BlockNumber *head, BlockNumber *first_head, uint32 rotated,
-				 bool *eligible, int *promoted, FullTransactionId conflict, SiftFsmQuarantineTail *tail, bool *rotate_next, uint32 holdoff)
+				 bool *eligible, int *promoted, FullTransactionId conflict, bool *rotate_next, uint32 holdoff)
 {
 	int			res = 0;
 
@@ -652,7 +648,7 @@ reclaim_step_try(FsmCtx *c, SiftXlog *x, BlockNumber *head, BlockNumber *first_h
 					*first_head = *head;
 				sift_fsm_list_seal(page);
 				sift_fsm_root_seal(root);
-				sift_fsm_xlog_done(c, x);
+				sift_fsm_queue_finish(c, x, true);
 			}
 			else
 			{
@@ -675,11 +671,11 @@ reclaim_step_try(FsmCtx *c, SiftXlog *x, BlockNumber *head, BlockNumber *first_h
 					(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, conflict);
 				*promoted += n;
 				compact_queue(queue, eligible);
-				if (FSMV2(root)->quarantine_min_count == 0)
-					sift_fsm_quarantine_refresh(rel, FSMV2(root), queue, tail);
 				sift_fsm_list_seal(page);
+				if (FSMV2(root)->quarantine_min_count == 0)
+					sift_fsm_quarantine_refresh(rel, root, queue);
 				sift_fsm_root_seal(root);
-				sift_fsm_xlog_done(c, x);
+				sift_fsm_queue_finish(c, x, false);
 			}
 		}
 	}
@@ -743,8 +739,6 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 
 		for (uint32 rotated = 0;;)
 		{
-			SiftFsmQuarantineTail tail = {0};
-
 			CHECK_FOR_INTERRUPTS();
 			conflict = InvalidFullTransactionId;
 			buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
@@ -763,7 +757,7 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 				int			res;
 
 				CHECK_FOR_INTERRUPTS();
-				res = reclaim_step_try(c, &x, &head, &first_head, rotated, eligible, &promoted, conflict, &tail, &rotate_next, InterruptHoldoffCount);
+				res = reclaim_step_try(c, &x, &head, &first_head, rotated, eligible, &promoted, conflict, &rotate_next, InterruptHoldoffCount);
 
 				if (res == 2)
 				{

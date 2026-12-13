@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "miscadmin.h"
 
@@ -19,21 +20,86 @@ sift_fsm_root_v2_init(Page root, SiftFsmRootV2 summary)
 		FSMV2(root)->window_prev[k] = InvalidBlockNumber;
 }
 
-void
-sift_fsm_quarantine_note(SiftFsmRootV2 *v2, FullTransactionId xid)
+static void
+note_min(SiftFsmRootV2 *v2, FullTransactionId xid, uint32 count)
 {
+	if (count == 0)
+		return;
 	if (v2->quarantine_min_count == 0 || FullTransactionIdPrecedes(xid, v2->quarantine_min_safexid))
 	{
 		v2->quarantine_min_safexid = xid;
-		v2->quarantine_min_count = 1;
+		v2->quarantine_min_count = count;
 	}
 	else if (FullTransactionIdEquals(xid, v2->quarantine_min_safexid))
-		v2->quarantine_min_count++;
+		v2->quarantine_min_count += count;
+}
+
+void
+sift_fsm_quarantine_note(SiftFsmRootV2 *v2, FullTransactionId xid)
+{
+	note_min(v2, xid, 1);
+}
+
+/* The former zero padding stores the minimum's first slot and multiplicity. */
+void
+sift_fsm_queue_summarize(SiftFsmPageData *p)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, fsm_queue_summarize_visits, count));
+	uint32		slot = 0, count = 0;
+
+	for (uint32 i = 0; i < p->nentries; i++)
+	{
+		if (FullTransactionIdPrecedes(p->ext[i].safexid, p->ext[slot].safexid))
+		{
+			slot = i;
+			count = 0;
+		}
+		if (FullTransactionIdEquals(p->ext[i].safexid, p->ext[slot].safexid))
+			count++;
+	}
+	p->pad = (count << 16) | slot;
+}
+
+static void
+note_page(SiftFsmRootV2 *summary, const SiftFsmPageData *p, bool valid_only)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, note_page_visits, count));
+	uint32		slot = p->pad & 0xffff;
+	uint32		count = p->pad >> 16;
+
+	if (count && slot < p->nentries && (!valid_only || FullTransactionIdIsValid(p->ext[slot].safexid)))
+		note_min(summary, p->ext[slot].safexid, count);
+	else
+		for (uint32 i = 0; i < p->nentries; i++)
+			if (!valid_only || FullTransactionIdIsValid(p->ext[i].safexid))
+				sift_fsm_quarantine_note(summary, p->ext[i].safexid);
+}
+
+/* The pages following the head, then one aggregate for the rest. Only records
+ * that leave this suffix intact or explicitly advance it carry its LSN forward. */
+typedef struct QueueWindow
+{
+	RelFileLocator locator;
+	XLogRecPtr	lsn;
+	SiftFsmRootV2 page[64];
+	SiftFsmRootV2 rest;
+	int			first, n;
+	bool		ready;
+} QueueWindow;
+
+static QueueWindow window;
+
+static bool
+window_matches(Relation rel, Page root)
+{
+	return window.ready && RelationNeedsWAL(rel) && window.lsn == PageGetLSN(root) &&
+		RelFileLocatorEquals(window.locator, rel->rd_locator);
 }
 
 static SiftFsmRootV2
-queue_summary(Relation rel, BlockNumber head, bool valid_only)
+queue_summary(Relation rel, BlockNumber head, bool valid_only, QueueWindow *cache)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, queue_summary_visits, count));
 	SiftFsmRootV2 summary = {0};
 	SiftWalk	w = SIFT_WALK_INIT(rel, "the allocator quarantine");
 
@@ -42,9 +108,10 @@ queue_summary(Relation rel, BlockNumber head, bool valid_only)
 		Buffer		buf = sift_fsm_share_list_page(rel, blk, SIFT_FSM_CLASS_QUEUE);
 		const SiftFsmPageData *p = FSMP(BufferGetPage(buf));
 
-		for (uint32 i = 0; i < p->nentries; i++)
-			if (!valid_only || FullTransactionIdIsValid(p->ext[i].safexid))
-				sift_fsm_quarantine_note(&summary, p->ext[i].safexid);
+		if (cache)
+			note_page(cache->n < lengthof(cache->page) ? &cache->page[cache->n++] : &cache->rest, p, false);
+		else
+			note_page(&summary, p, valid_only);
 		blk = p->next_blk;
 		UnlockReleaseBuffer(buf);
 	}
@@ -52,21 +119,45 @@ queue_summary(Relation rel, BlockNumber head, bool valid_only)
 }
 
 void
-sift_fsm_quarantine_refresh(Relation rel, SiftFsmRootV2 *v2, const SiftFsmPageData *queue, SiftFsmQuarantineTail *tail)
+sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queue)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, fsm_quarantine_refresh_visits, count));
 	SiftFsmRootV2 summary;
 
-	/* A batch promotes from one head under block 0, so the remaining pages only need one pass. */
-	if (!tail->scanned)
+	if (!window_matches(rel, root))
 	{
-		tail->summary = queue_summary(rel, queue->next_blk, false);
-		tail->scanned = true;
+		window = (QueueWindow) {.locator = rel->rd_locator, .lsn = PageGetLSN(root)};
+		queue_summary(rel, queue->next_blk, false, &window);
+		window.ready = true;
 	}
-	summary = tail->summary;
-	for (uint32 i = 0; i < queue->nentries; i++)
-		sift_fsm_quarantine_note(&summary, queue->ext[i].safexid);
-	v2->quarantine_min_safexid = summary.quarantine_min_safexid;
-	v2->quarantine_min_count = summary.quarantine_min_count;
+	summary = window.rest;
+	for (int i = window.first; i < window.n; i++)
+		note_min(&summary, window.page[i].quarantine_min_safexid, window.page[i].quarantine_min_count);
+	note_page(&summary, queue, false);
+	FSMV2(root)->quarantine_min_safexid = summary.quarantine_min_safexid;
+	FSMV2(root)->quarantine_min_count = summary.quarantine_min_count;
+}
+
+void
+sift_fsm_queue_finish(FsmCtx *c, SiftXlog *x, bool advance)
+{
+	Page		root = BufferGetPage(x->buf[0]);
+	bool		carry = window_matches(c->rel, root);
+
+	Assert(BufferGetBlockNumber(x->buf[0]) == SIFT_FSM_BLKNO);
+	sift_xlog_finish(x);
+	if (carry)
+	{
+		window.lsn = PageGetLSN(root);
+		if (advance && window.first == window.n)
+			window.ready = false;
+		else if (advance)
+		{
+			window.first++;
+			note_page(&window.rest, FSMP(BufferGetPage(x->buf[1])), false);
+		}
+	}
+	sift_fsm_xlog_release_own(c, x);
 }
 
 static pg_noinline bool
@@ -91,7 +182,7 @@ upgrade_root(FsmCtx *c, SiftXlog *x, bool structural, uint32 holdoff)
 			}
 			else
 			{
-				sift_fsm_root_v2_init(root, queue_summary(c->rel, FSMM(root)->quarantine_head, false));
+				sift_fsm_root_v2_init(root, queue_summary(c->rel, FSMM(root)->quarantine_head, false, NULL));
 				SIFT_COL_META(meta)->common.ro_compat_flags |= SIFT_ROCOMPAT_FSM_ROOT_V2;
 			}
 			sift_fsm_root_seal(root);
@@ -164,7 +255,7 @@ sift_fsm_quarantine_peek(Relation rel)
 		if (sift_fsm_root_v2(root))
 			p.min_safexid = FSMV2(root)->quarantine_min_safexid;
 		if (p.blocks > 0 && !FullTransactionIdIsValid(p.min_safexid))
-			p.min_safexid = queue_summary(rel, FSMM(root)->quarantine_head, true).quarantine_min_safexid;
+			p.min_safexid = queue_summary(rel, FSMM(root)->quarantine_head, true, NULL).quarantine_min_safexid;
 	}
 	PG_CATCH();
 	{

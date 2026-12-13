@@ -13,7 +13,9 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "fsm_sort.h"
 #include "core/f2/fsm/fsm.c"
+#include "core/f2/fsm/quarantine.c"
 #include "core/f2/fsm/lists.c"
 #include "core/f2/fsm/slab.c"
 
@@ -326,10 +328,9 @@ test_sweep_collect_slabs_lifetime(void)
 	Sweep		s = {
 		.rel = &rel,
 		.meta = {.high_water = 50,.partdir_root_blk = 2,.scope_dir_blk = InvalidBlockNumber,.jrnl_blk = InvalidBlockNumber},
-		.cx = CurrentMemoryContext
+		.held = fsm_sort_begin(false), .gaps = sift_spool_budget(4096)
 	};
-	ExtVec		orphans = {0};
-	uint64		blocks = 0;
+	SiftExtent	orphans[2];
 	SiftPartDirPageData *pd;
 
 	sift_page_init_part(disk_pages[2].data, SIFT_PT_META, 0, 0);
@@ -359,11 +360,13 @@ test_sweep_collect_slabs_lifetime(void)
 	sift_page_seal(disk_pages[1].data);
 
 	SIFT_CHECKF(collect(&s), "collect failed: %s", s.why ? s.why : "unknown");
-	SIFT_CHECK(orphan_runs(&s, &orphans, &blocks));
-	SIFT_CHECKF(orphans.n == 2 && blocks == 31, "got %zu orphans, %llu blocks", (size_t) orphans.n, (unsigned long long) blocks);
-	SIFT_CHECK(orphans.v[0].start == 3 && orphans.v[0].nblocks == 7 && orphans.v[1].start == 26 && orphans.v[1].nblocks == 24);
-	pfree(orphans.v);
-	pfree(s.held.v);
+	SIFT_CHECK(orphan_runs(&s));
+	SIFT_CHECK(sift_spool_len(s.gaps) == sizeof(orphans) && s.blocks == 31);
+	sift_spool_rewind(s.gaps);
+	sift_spool_read(s.gaps, orphans, sizeof(orphans));
+	SIFT_CHECK(orphans[0].start == 3 && orphans[0].nblocks == 7 && orphans[1].start == 26 && orphans[1].nblocks == 24);
+	sift_spool_close(s.gaps);
+	tuplesort_end(s.held);
 	sift_fsm_dir_free(&s.walk.slabs);
 }
 

@@ -7,6 +7,7 @@
  * record per list: a crash between two of them leaves blocks that belong to no list and no part, which the orphan sweep of the index finds, never a block with two owners.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "common/pg_prng.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
@@ -65,7 +66,15 @@ sift_fsm_root_seal(Page page)
 }
 
 void
-sift_fsm_list_seal(Page page) { SiftPageSetUsed(page, offsetof(SiftFsmPageData, ext) + FSMP(page)->nentries * sizeof(SiftFsmExtent)); sift_page_seal(page); }
+sift_fsm_list_seal(Page page)
+{
+	SiftFsmPageData *p = FSMP(page);
+
+	if (p->size_class == SIFT_FSM_CLASS_QUEUE)
+		sift_fsm_queue_summarize(p);
+	SiftPageSetUsed(page, offsetof(SiftFsmPageData, ext) + p->nentries * sizeof(SiftFsmExtent));
+	sift_page_seal(page);
+}
 
 /* The smallest class that holds nblocks */
 static int
@@ -212,9 +221,10 @@ sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on)
 
 /* Logs the record and lets go of every page it holds but block 0, which the call keeps */
 /* The pages of x but block 0, which stays the ctx's */
-static void
-xlog_release_own(FsmCtx *c, SiftXlog *x)
+void
+sift_fsm_xlog_release_own(FsmCtx *c, SiftXlog *x)
 {
+	sift_phase_visit(sift_resource_id(core_fsm_reclaim, fsm_xlog_release_own_visits, count));
 	for (int i = 0; i < x->n; i++)
 		if (x->buf[i] != c->buf0)
 			UnlockReleaseBuffer(x->buf[i]);
@@ -222,10 +232,10 @@ xlog_release_own(FsmCtx *c, SiftXlog *x)
 }
 
 void
-sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x) { sift_xlog_finish(x); xlog_release_own(c, x); }
+sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x) { sift_xlog_finish(x); sift_fsm_xlog_release_own(c, x); }
 
 void
-sift_fsm_xlog_abort_own(FsmCtx *c, SiftXlog *x) { sift_xlog_abort(x); xlog_release_own(c, x); }
+sift_fsm_xlog_abort_own(FsmCtx *c, SiftXlog *x) { sift_xlog_abort(x); sift_fsm_xlog_release_own(c, x); }
 
 void
 sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff)
@@ -236,7 +246,7 @@ sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 		nown += x->buf[i] != c->buf0 ? sift_blk_holdoff(x->buf[i]) : 0;
 	InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + nown);
 	sift_xlog_abort(x);
-	xlog_release_own(c, x);
+	sift_fsm_xlog_release_own(c, x);
 }
 
 BlockNumber
@@ -550,6 +560,7 @@ sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk, bool one_
 	FsmCtx		c = sift_fsm_ctx_open(rel);
 	AllocBelowArg a = {.npages = npages,.max_blk = max_blk,.one_run = one_run,.out = out,.max = max};
 
+	c.keep_empty = true;
 	sift_fsm_ctx_try(&c, alloc_below_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
 	return a.n;

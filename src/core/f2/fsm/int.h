@@ -8,6 +8,7 @@
 
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
+#include "core/spool.h"
 
 #define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
 #define SLABS(page)	((SiftFsmSlabTable *) (SiftPageGetData(page) + SIFT_FSM_SLABS_OFF))
@@ -161,13 +162,28 @@ extern bool sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExten
 extern uint32 sift_fsm_push_free_run_step(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff);
 extern void sift_fsm_prepare_release_try(FsmCtx *c, uint32 holdoff);
 extern BlockNumber sift_fsm_alloc_meta_page_try(FsmCtx *c, bool *grew, uint32 holdoff);
+typedef struct FsmOutput
+{
+	SiftSpool  *stream;
+	Size		n;
+	Size		matched;
+} FsmOutput;
+
+typedef struct FsmPending
+{
+	SiftSpool  *stream;
+	Size		n;
+	uint64		blocks;
+	SiftFsmRootV2 summary;
+} FsmPending;
+
 extern void sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExtent home,
-									  const BlockNumber *take_root, int ntake_root, const BlockNumber *put_root, int nput_root,
-									  const BlockNumber *heads, const ExtVec *byclass, const bool *keep, bool meta_only,
-									  BlockNumber qhead, BlockNumber qtail, const ExtVec *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff);
+									  const BlockNumber *take_root, int ntake_root, SiftSpool *put_root,
+									  const BlockNumber *heads, const FsmOutput *byclass, const bool *keep, bool meta_only,
+									  BlockNumber qhead, BlockNumber qtail, const FsmPending *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff);
 extern void sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
-											 const ExtVec *byclass, const bool *keep, bool meta_only,
-											 const ExtVec *pending, const BlockNumber *taken,
+											 const FsmOutput *byclass, const bool *keep, bool meta_only,
+											 const FsmPending *pending, const BlockNumber *taken,
 											 BlockNumber *heads, BlockNumber *qhead, BlockNumber *qtail,
 											 uint32 holdoff);
 extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
@@ -198,13 +214,10 @@ extern uint64 sift_fsm_reclaim_struct_batch(FsmCtx *c, uint32 max_pages);
 extern uint64 sift_fsm_struct_pending(Page root);
 extern void sift_fsm_walk_struct_queue(Relation rel, Page root, ExtVec *out, ExtVec *pages);
 extern void sift_fsm_quarantine_note(SiftFsmRootV2 *v2, FullTransactionId xid);
-typedef struct SiftFsmQuarantineTail
-{
-	SiftFsmRootV2 summary;
-	bool		scanned;
-} SiftFsmQuarantineTail;
-
-extern void sift_fsm_quarantine_refresh(Relation rel, SiftFsmRootV2 *v2, const SiftFsmPageData *queue, SiftFsmQuarantineTail *tail);
+extern void sift_fsm_queue_summarize(SiftFsmPageData *page);
+extern void sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queue);
+extern void sift_fsm_xlog_release_own(FsmCtx *c, SiftXlog *x);
+extern void sift_fsm_queue_finish(FsmCtx *c, SiftXlog *x, bool advance);
 extern void sift_fsm_quarantine_upgrade(FsmCtx *c);
 extern void sift_fsm_struct_upgrade(FsmCtx *c);
 extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root, uint32 capacity);
