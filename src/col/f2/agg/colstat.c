@@ -14,6 +14,7 @@
 #include "agg/group/int.h"
 #include "col/am.h"
 #include "col/f2/agg/colstat.h"
+#include "col/f2/f2.h"
 #include "col/f2/part/vis.h"
 #include "core/cachebudget.h"
 
@@ -101,6 +102,17 @@ sift_agg_vis_ask_index(SiftAggVet *v, Relation index)
 
 	if (ops->deletes_heard != NULL && ops->deletes_heard(index, v->heap, v->snap))
 		v->heard_xmin = sift_vis_snap_xmin(v->snap);
+}
+
+uint64
+sift_agg_vis_ask_index_ver(SiftAggVet *v, Relation index)
+{
+	uint64		ver = 0;
+	bool		have_ver = false;
+
+	if (sift_f2_deletes_heard_ver(index, v->heap, v->snap, &ver, &have_ver))
+		v->heard_xmin = sift_vis_snap_xmin(v->snap);
+	return have_ver ? ver : sift_vis_f2_manifest_now(index);
 }
 
 bool

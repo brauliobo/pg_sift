@@ -80,7 +80,11 @@ sift_meta_peek_format(Relation rel)
 	SiftMetaPeek peek;
 	Buffer		buf;
 
-	if (!RELKIND_HAS_STORAGE(rel->rd_rel->relkind) || RelationGetNumberOfBlocks(rel) == 0)
+	if (!RELKIND_HAS_STORAGE(rel->rd_rel->relkind))
+		return (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
+	if (sift_col_meta_plan_cache_peek(&rel->rd_locator, &peek))
+		return peek;
+	if (RelationGetNumberOfBlocks(rel) == 0)
 		return (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
 	buf = sift_struct_read_meta(rel);
 	if (buf != InvalidBuffer)
@@ -90,6 +94,7 @@ sift_meta_peek_format(Relation rel)
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	peek = peek_page(BufferGetPage(buf));
 	UnlockReleaseBuffer(buf);
+	sift_col_meta_plan_cache_put_peek(&rel->rd_locator, peek);
 	return peek;
 }
 

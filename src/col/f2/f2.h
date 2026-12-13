@@ -99,6 +99,7 @@ extern void sift_f2_track_state(Relation index, bool *triggers, bool *heard);
 
 /* Is every delete the snapshot sees committed in the deletion vectors and pending deletes of the index (SiftColFormatOps.deletes_heard) */
 extern bool sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap);
+extern bool sift_f2_deletes_heard_ver(Relation index, Relation heap, Snapshot snap, uint64 *manifest_ver, bool *have_ver);
 
 typedef enum ZoneVerdict
 {

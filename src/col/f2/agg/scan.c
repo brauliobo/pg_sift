@@ -7,6 +7,7 @@
 #include "access/heapam.h"
 #include "access/tableam.h"
 #include "access/visibilitymap.h"
+#include "access/xlog.h"
 #include "executor/tuptable.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
@@ -39,12 +40,16 @@
 #include "agg/par/run.h"
 #include "col/am.h"
 #include "col/f2/f2.h"
+#include "col/f2/meta.h"
 #include "col/f2/pin_win.h"
 #include "col/f2/sink/sink.h"
+#include "col/f2/l0/stage.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/store/schema.h"
+#include "core/f2/manifest/tail.h"
 #include "core/memtrack.h"
+#include "core/meta_peek.h"
 #include "col/f2/agg/scan_int.h"
 
 /* The JSON type a row holds when the leaf holds its value: a boolean leaf a boolean, a text leaf a string, any other a number */
@@ -729,9 +734,10 @@ pin_begin(AggScan *s, Relation index, Snapshot snap)
 }
 
 static void
-scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip, const SiftTidBridge *bridge)
+scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip, const SiftTidBridge *bridge,
+		  const SiftPlanSnapshot *plan, IndexScanDesc preopened)
 {
-	IndexScanDesc scan = sift_index_beginscan(heap, index, snap, nkeys);
+	IndexScanDesc scan = preopened != NULL ? preopened : sift_index_beginscan(heap, index, snap, nkeys);
 	int			nzones,
 				nleaves;
 	const SiftColPrune *zones = sift_f2_agg_zone_tests(s->spec, index, s->star, &nzones, s->stats);
@@ -739,7 +745,9 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	SiftPinWin *window = s->par == NULL && s->pin == NULL && s->group != NULL && s->rows == NULL && s->pipe == NULL &&
 		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, nleaves, s->defs, par_part_ok, s) : NULL;
 	index_rescan(scan, keys, nkeys, NULL, 0);
-	if (OidIsValid(s->spec->derived_preagg) && bridge == NULL && s->star == NULL && part_whole(s))
+	if (plan != NULL)
+		sift_f2_scan_set_plan(scan, plan);
+	else if (OidIsValid(s->spec->derived_preagg) && bridge == NULL && s->star == NULL && part_whole(s))
 		sift_f2_scan_set_plan(scan, sift_agg_preagg_index_cover(s->preagg, heap, index, snap, keys, nkeys, &skip, &nskip));
 	sift_f2_scan_skip_parts(scan, skip, nskip);
 	sift_f2_scan_set_row_mask(scan, s->spec->cpu_rows);
@@ -808,11 +816,31 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	s->minmax_only = s->scope_member == NULL && s->rows == NULL && s->pipe == NULL && sift_agg_spec_minmax_only(s->spec);
 	s->shortcuts = agg_scan_shortcuts(s, nkeys, next_chunk != NULL);
 	reads = s->pipe == NULL || !sift_agg_star_joins_none(star);
+	const SiftPlanSnapshot *prefetched_plan = NULL;
+	IndexScanDesc preopened = NULL;
+
 	sift_agg_vet_begin(&s->vet, heap, snap, s->stats);
 	s->rows_rel = heap; s->rows_snap = snap;
-	sift_agg_vis_ask_index(&s->vet, index);
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
-	sift_agg_vis_fence(&s->vis, index, snap, sift_vis_f2_manifest_now(index));
+	if (reads && next_chunk == NULL && nkeys == 0 && !OidIsValid(s->spec->derived_preagg))
+	{
+		if (!RecoveryInProgress() && sift_stage_has_pending(index))
+			sift_stage_flush(index);
+		sift_meta_plan_cache_begin();
+		PG_TRY();
+		{
+			prefetched_plan = sift_plan_hydrated_get(index, CurrentMemoryContext);
+			sift_agg_vis_fence(&s->vis, index, snap, sift_agg_vis_ask_index_ver(&s->vet, index));
+			preopened = sift_index_beginscan(heap, index, snap, nkeys);
+		}
+		PG_FINALLY();
+		{
+			sift_meta_plan_cache_end();
+		}
+		PG_END_TRY();
+	}
+	else
+		sift_agg_vis_fence(&s->vis, index, snap, sift_agg_vis_ask_index_ver(&s->vet, index));
 	sift_agg_vet_fence(&s->vet, sift_agg_vis_trusted, &s->vis);
 	if (s->router != NULL)
 		sift_agg_vis_set_sparse(&s->vis, s->router->mask.kept <= 256 || s->router->mask.kept * 8 <= s->router->mask.n);
@@ -828,14 +856,16 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 		if ((s->shortcuts & SC_PIN) && s->par == NULL)
 			s->pin = pin_begin(s, index, snap);
 		if (reads)
-			scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, NULL);
+			scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, NULL, prefetched_plan, preopened);
+		else if (preopened != NULL)
+			index_endscan(preopened);
 	}
 	while (reads && next_chunk != NULL && next_chunk(chunk_arg, &bridge))
 	{
 		CHECK_FOR_INTERRUPTS();
 		s->stats->chunks++;
 		s->stats->bridge_tids += bridge->ntids;
-		scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, bridge);
+		scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, bridge, NULL, NULL);
 	}
 	if (s->pipe != NULL)
 		sift_agg_star_scan_end(star, s->pipe);
@@ -878,11 +908,10 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
 	s->leaves = sift_f2_agg_scan_leaves(s, &s->nleaves);
 	sift_agg_vet_begin(&s->vet, heap, snap, stats);
-	sift_agg_vis_ask_index(&s->vet, index);
 	s->rows_rel = heap;
 	s->rows_snap = snap;
 	sift_agg_vis_init(&s->vis, CurrentMemoryContext);
-	sift_agg_vis_fence(&s->vis, index, snap, sift_vis_f2_manifest_now(index));
+	sift_agg_vis_fence(&s->vis, index, snap, sift_agg_vis_ask_index_ver(&s->vet, index));
 	sift_agg_vet_fence(&s->vet, sift_agg_vis_trusted, &s->vis);
 	s->scan = sift_index_beginscan(heap, index, snap, nkeys);
 	index_rescan(s->scan, keys, nkeys, NULL, 0);

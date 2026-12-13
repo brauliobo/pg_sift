@@ -27,6 +27,8 @@ typedef struct SiftMetaPeek
 	uint32		used;
 } SiftMetaPeek;
 
+extern void sift_meta_plan_cache_begin(void);
+extern void sift_meta_plan_cache_end(void);
 extern SiftMetaPeek sift_meta_peek_format(Relation rel);
 extern bool sift_meta_is_f2(Relation rel);
 

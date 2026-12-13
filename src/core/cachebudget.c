@@ -29,8 +29,8 @@
 #define CACHE_UNSEEN_SYNC_COMMITS	256
 #define CACHE_SHM_REPORT_STEP		((Size) 64 * 1024)
 
-/* Shrunk to 4 MB per-backend L1 handle table; hot columnar data/dicts/manifests live in unified SHM cache. */
-int			sift_backend_cache_kb = 4 * 1024;
+/* Default 32 MB per-backend cache cap on demand (costs nothing while idle). */
+int			sift_backend_cache_kb = 32 * 1024;
 
 #ifdef SIFT_TESTING
 bool		sift_cache_stress;
@@ -983,6 +983,6 @@ sift_cache_budget_define_gucs(void)
 	DefineCustomIntVariable("sift.backend_cache_kb",
 							"Memory per backend that every cache of the extension keeps together for the next statement (0: no cache is kept).",
 							"The least recently used entry that no statement holds is dropped from whichever cache has it when another needs room; an entry that alone is larger than the total is not kept.",
-							&sift_backend_cache_kb, 4 * 1024, 0, MAX_KILOBYTES,
+							&sift_backend_cache_kb, 32 * 1024, 0, MAX_KILOBYTES,
 							PGC_SUSET, GUC_UNIT_KB, backend_cache_check, backend_cache_assign, NULL);
 }

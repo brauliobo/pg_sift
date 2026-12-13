@@ -44,7 +44,7 @@ ORDER BY name COLLATE "C";
 ------------------------------+------------+------------
  sift.agg_exact_float         | off        | off
  sift.async_maintenance       | on         | on
- sift.backend_cache_kb        | 4096       | 4096
+ sift.backend_cache_kb        | 32768      | 32768
  sift.count_refusals          | off        | off
  sift.dead_rewrite_pct        | 10         | 10
  sift.enable_agg              | on         | on

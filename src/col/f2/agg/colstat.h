@@ -54,6 +54,7 @@ extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const Sif
 extern void sift_agg_vis_free(AggVisMap *m);
 /* Asks the index whether it was told of every delete the snapshot of the vet sees (SiftColFormatOps.deletes_heard) */
 extern void sift_agg_vis_ask_index(SiftAggVet *v, Relation index);
+extern uint64 sift_agg_vis_ask_index_ver(SiftAggVet *v, Relation index);
 /* The rows of the part (NULL: a slab, which has none to say) are as the heap shows them to the snapshot, but for the deletes the index holds: its inserters ended before the snapshot and every delete was told to the index */
 extern bool sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d);
 /* Whether the row at addr of a fenced part is visible on an all-visible VM page of v->heap (cached in *vm_blk and *vm_visible) or fetched live through v->fetch */

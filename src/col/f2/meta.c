@@ -109,12 +109,134 @@ sift_col_meta_validate(Relation rel, Page page, bool for_write)
 	return m;
 }
 
+#define META_PLAN_CACHE_SLOTS 16
+
+typedef struct MetaPlanSlot
+{
+	uint64		gen;
+	RelFileLocator locator;
+	bool		has_peek;
+	SiftMetaPeek peek;
+	bool		has_meta;
+	SiftColMetaPageData meta;
+} MetaPlanSlot;
+
+static MetaPlanSlot meta_plan_slots[META_PLAN_CACHE_SLOTS];
+static int	meta_plan_depth;
+static uint64 meta_plan_gen = 1;
+
+static inline MetaPlanSlot *
+meta_plan_bucket(const RelFileLocator *locator)
+{
+	uint32		h = (uint32) locator->relNumber ^ ((uint32) locator->dbOid * 2654435761u);
+
+	return &meta_plan_slots[h & (META_PLAN_CACHE_SLOTS - 1)];
+}
+
+static inline MetaPlanSlot *
+meta_plan_find(const RelFileLocator *locator)
+{
+	MetaPlanSlot *slot = meta_plan_bucket(locator);
+
+	if (slot->gen == meta_plan_gen && RelFileLocatorEquals(slot->locator, *locator))
+		return slot;
+	return NULL;
+}
+
+static inline MetaPlanSlot *
+meta_plan_slot(const RelFileLocator *locator)
+{
+	MetaPlanSlot *slot = meta_plan_bucket(locator);
+
+	if (slot->gen != meta_plan_gen || !RelFileLocatorEquals(slot->locator, *locator))
+		*slot = (MetaPlanSlot) {.gen = meta_plan_gen,.locator = *locator};
+	return slot;
+}
+
+static void
+meta_plan_put(const RelFileLocator *locator, const SiftColMetaPageData *m)
+{
+	MetaPlanSlot *slot = meta_plan_slot(locator);
+
+	slot->has_meta = true;
+	slot->meta = *m;
+	slot->has_peek = true;
+	slot->peek = (SiftMetaPeek) {
+		.status = SIFT_FMT_KNOWN,
+		.major = m->common.format_major,
+		.minor = m->common.format_minor,
+		.flags = (m->state_flags & SIFT_F2_META_PREFIX_QUARANTINED) ? SIFT_META_QUARANTINED : 0,
+	};
+}
+
+void
+sift_meta_plan_cache_begin(void)
+{
+	meta_plan_depth++;
+}
+
+void
+sift_meta_plan_cache_end(void)
+{
+	if (--meta_plan_depth <= 0)
+	{
+		meta_plan_depth = 0;
+		meta_plan_gen++;
+	}
+}
+
+void
+sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator)
+{
+	if (meta_plan_depth <= 0)
+		return;
+	if (locator == NULL)
+	{
+		meta_plan_gen++;
+		return;
+	}
+	{
+		MetaPlanSlot *slot = meta_plan_find(locator);
+
+		if (slot != NULL)
+			slot->gen = 0;
+	}
+}
+
+bool
+sift_col_meta_plan_cache_peek(const RelFileLocator *locator, SiftMetaPeek *out)
+{
+	MetaPlanSlot *slot;
+
+	if (meta_plan_depth <= 0)
+		return false;
+	slot = meta_plan_find(locator);
+	if (slot == NULL || !slot->has_peek)
+		return false;
+	*out = slot->peek;
+	return true;
+}
+
+void
+sift_col_meta_plan_cache_put_peek(const RelFileLocator *locator, SiftMetaPeek peek)
+{
+	MetaPlanSlot *slot;
+
+	if (meta_plan_depth <= 0)
+		return;
+	slot = meta_plan_slot(locator);
+	slot->has_peek = true;
+	slot->peek = peek;
+}
+
 static inline Buffer
 lock_meta(Relation rel, int lockmode, bool recheck pg_attribute_unused())
 {
 	Buffer		buf;
 
 	Assert(!sift_extension_any_held());
+	if (lockmode == BUFFER_LOCK_EXCLUSIVE)
+		sift_col_meta_plan_cache_invalidate(&rel->rd_locator);
 	sift_standby_recycled_attach();
 	buf = sift_blk_pin(rel, SIFT_METAPAGE_BLKNO);
 #ifdef SIFT_TESTING
@@ -149,9 +271,18 @@ sift_col_meta_read(Relation rel)
 	SiftStructRead read;
 	SiftColMetaPageData copy;
 
+	if (meta_plan_depth > 0 && sift_struct_read_meta(rel) == InvalidBuffer)
+	{
+		const MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
+
+		if (slot != NULL && slot->has_meta)
+			return slot->meta;
+	}
 	sift_struct_read_lock(rel, &read);
 	copy = *SIFT_COL_META(BufferGetPage(read.meta));
 	sift_struct_read_end(&read);
+	if (meta_plan_depth > 0)
+		meta_plan_put(&rel->rd_locator, &copy);
 	return copy;
 }
 
@@ -172,6 +303,16 @@ sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 		*meta = *SIFT_COL_META(BufferGetPage(buf));
 		return true;
 	}
+	if (meta_plan_depth > 0)
+	{
+		const MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
+
+		if (slot != NULL && slot->has_meta)
+		{
+			*meta = slot->meta;
+			return true;
+		}
+	}
 	sift_standby_recycled_attach();
 	buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
 	if (!sift_blk_share_now(buf))
@@ -181,6 +322,8 @@ sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 	}
 	*meta = *sift_col_meta_validate(rel, BufferGetPage(buf), false);
 	UnlockReleaseBuffer(buf);
+	if (meta_plan_depth > 0)
+		meta_plan_put(&rel->rd_locator, meta);
 	return true;
 }
 

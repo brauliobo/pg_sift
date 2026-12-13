@@ -27,6 +27,7 @@
 #include "core/compat.h"
 #include "core/derived.h"
 #include "core/dispatch.h"
+#include "core/meta_peek.h"
 #include "core/store/ops.h"
 
 #ifdef SIFT_TESTING
@@ -269,10 +270,10 @@ entry_planner(SIFT_PLANNER_PARAMS)
 	if (!sift_db_has_extension())
 		return before.planner ? before.planner(SIFT_PLANNER_ARGS(parse)) : standard_planner(SIFT_PLANNER_ARGS(parse));
 	bypass = query_is_plain(parse);
-	if (!bypass && !plan_bypass)
-		return sift.planner(SIFT_PLANNER_ARGS(parse));
 	prev_bypass = plan_bypass;
 	plan_bypass = bypass;
+	if (!bypass)
+		sift_meta_plan_cache_begin();
 	PG_TRY();
 	{
 		if (bypass)
@@ -282,6 +283,8 @@ entry_planner(SIFT_PLANNER_PARAMS)
 	}
 	PG_FINALLY();
 	{
+		if (!bypass)
+			sift_meta_plan_cache_end();
 		plan_bypass = prev_bypass;
 	}
 	PG_END_TRY();
@@ -347,7 +350,18 @@ static void
 entry_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
 	if (!plan_bypass && sift_db_has_extension())
-		sift.rel_paths(root, rel, rti, rte);
+	{
+		sift_meta_plan_cache_begin();
+		PG_TRY();
+		{
+			sift.rel_paths(root, rel, rti, rte);
+		}
+		PG_FINALLY();
+		{
+			sift_meta_plan_cache_end();
+		}
+		PG_END_TRY();
+	}
 	else if (before.rel_paths)
 		before.rel_paths(root, rel, rti, rte);
 }
@@ -356,7 +370,18 @@ static void
 entry_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {
 	if (!plan_bypass && sift_db_has_extension())
-		sift.join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+	{
+		sift_meta_plan_cache_begin();
+		PG_TRY();
+		{
+			sift.join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
+		}
+		PG_FINALLY();
+		{
+			sift_meta_plan_cache_end();
+		}
+		PG_END_TRY();
+	}
 	else if (before.join_paths)
 		before.join_paths(root, joinrel, outerrel, innerrel, jointype, extra);
 }
@@ -365,7 +390,18 @@ static void
 entry_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input, RelOptInfo *output, void *extra)
 {
 	if (!plan_bypass && sift_db_has_extension())
-		sift.upper_paths(root, stage, input, output, extra);
+	{
+		sift_meta_plan_cache_begin();
+		PG_TRY();
+		{
+			sift.upper_paths(root, stage, input, output, extra);
+		}
+		PG_FINALLY();
+		{
+			sift_meta_plan_cache_end();
+		}
+		PG_END_TRY();
+	}
 	else if (before.upper_paths)
 		before.upper_paths(root, stage, input, output, extra);
 }

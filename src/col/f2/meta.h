@@ -10,6 +10,7 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
 #include "core/f2/meta_prefix.h"
+#include "core/meta_peek.h"
 #include "core/shm/manifest.h"
 #include "core/worker.h"
 
@@ -153,6 +154,10 @@ extern uint64 sift_col_meta_recheck_version(Relation rel);
 /* A copy of the metapage as of now, for a reader */
 extern SiftColMetaPageData sift_col_meta_read(Relation rel);
 extern bool sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta);
+/* Per-planner Block 0 cache: avoids re-reading Block 0 across hooks within one planner() call */
+extern void sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator);
+extern bool sift_col_meta_plan_cache_peek(const RelFileLocator *locator, SiftMetaPeek *out);
+extern void sift_col_meta_plan_cache_put_peek(const RelFileLocator *locator, SiftMetaPeek peek);
 
 /* The parts of the relation may count the rows at the extremes of their pre-aggregate measures (SIFT_ROCOMPAT_PREAGG_EXTREMA) */
 extern bool sift_col_meta_preagg_extrema(Relation rel);

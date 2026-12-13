@@ -428,7 +428,7 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, Ta
 	SiftStructRead read;
 	volatile SiftManifestPublish publish = {0};
 
-	if (mode != TAIL_STATS && !plan_needs_hydration(plan, match, arg))
+	if (plan != NULL && mode != TAIL_STATS && !plan_needs_hydration(plan, match, arg))
 	{
 		tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
 		read_plan_tails(rel, plan, mcxt, mode, match, arg, tails);
@@ -437,7 +437,21 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, Ta
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		if (current_manifest_ver(&read) != plan->manifest_version &&
+		if (plan == NULL)
+		{
+			SiftColMetaPageData m = sift_mf_read_meta(&read, NULL, NULL);
+			SiftShmIndexMeta meta = sift_col_meta_shm(rel, &m);
+
+			if (sift_plan_cache_matches(rel, &meta))
+				*plan_p = plan = sift_plan_cache_get_meta(rel, &meta, mcxt);
+			else
+			{
+				if (read.meta == InvalidBuffer)
+					publish = sift_manifest_publish_lock(rel, LW_SHARED);
+				*plan_p = plan = sift_plan_cache_get(rel, mcxt);
+			}
+		}
+		else if (current_manifest_ver(&read) != plan->manifest_version &&
 			(mode == TAIL_STATS || !snapshot_entries_match(&read, plan)))
 		{
 			/* A standby or a nested locked read already holds Block 0 across the refresh. */
@@ -537,7 +551,7 @@ sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mc
 const SiftPlanSnapshot *
 sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg, bool point)
 {
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, mcxt);
+	const SiftPlanSnapshot *plan = NULL;
 	SiftPartTailView *tails = plan_tails(rel, &plan, mcxt, point ? TAIL_DATA_HEAD : TAIL_DIRECTORY, match, arg);
 	SiftPlanSnapshot *copy = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
 

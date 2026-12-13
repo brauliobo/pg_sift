@@ -562,23 +562,28 @@ sift_plan_cache_open_cached(Relation rel)
 	return snapshot_matches(cached(&rel->rd_locator), &meta);
 }
 
-const SiftPlanSnapshot *
-sift_plan_cache_get(Relation rel, MemoryContext mcxt)
+bool
+sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta)
 {
-	SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
+	return snapshot_matches(cached(&rel->rd_locator), meta);
+}
+
+const SiftPlanSnapshot *
+sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
+{
 	SiftPlanSnapshot *s;
 
 	if (cache == NULL)
 		cache_init();
 	s = cached(&rel->rd_locator);
-	if (sift_cache_counted(&plan_counts, snapshot_matches(s, &meta)))
+	if (sift_cache_counted(&plan_counts, snapshot_matches(s, meta)))
 	{
 		PLAN_STAT(hits, 1);
 		return pin(s, mcxt);
 	}
 	if (s != NULL && s->pins == 0)
 	{
-		load(s, rel, &meta);
+		load(s, rel, meta);
 		PLAN_STAT(refreshes, 1);
 		s->pins++;
 		if (s->size > sift_cache_limit_bytes() || !sift_cache_commit())
@@ -593,7 +598,15 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	}
 	if (s != NULL)
 		retire(s);
-	return build(rel, &meta, mcxt);
+	return build(rel, meta, mcxt);
+}
+
+const SiftPlanSnapshot *
+sift_plan_cache_get(Relation rel, MemoryContext mcxt)
+{
+	SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
+
+	return sift_plan_cache_get_meta(rel, &meta, mcxt);
 }
 
 void

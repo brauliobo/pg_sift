@@ -823,8 +823,8 @@ track_xid_ended_before(TransactionId track_xid, Snapshot snap)
  * A read of a snapshot may leave the heap out when the index was told of every delete: the build vouched for it and ended before the snapshot, the trigger is still the one it left, no statement
  * of this transaction has ended versions of the table that the trigger has not heard (AfterTriggerPendingOnRel), and the snapshot is an MVCC one that no predicate lock follows.
  */
-SiftScopeReadiness
-sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
+static SiftScopeReadiness
+track_readiness_ver(Relation index, Relation heap, Snapshot snap, uint64 *manifest_ver, bool *have_ver)
 {
 	SiftColMetaPageData m;
 	SiftTrackWitness witness;
@@ -834,18 +834,12 @@ sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 		return SIFT_SCOPE_SERIALIZABLE;
 	if (snap == NULL || snap->snapshot_type != SNAPSHOT_MVCC)
 		return SIFT_SCOPE_SNAPSHOT;
-	if (inline_seal)
-	{
-		if (!sift_col_meta_read_now(index, &m))
-			return SIFT_SCOPE_TRACKING_UNSEALED;
-	}
-	else
-		m = sift_col_meta_read(index);
-	if (!index->rd_index->indisvalid || !trigger_state(heap, index, &witness) || witness.id != m.track_witness)
-	{
-		track_seal_ask(index, heap);
+	if (inline_seal ? !sift_col_meta_read_now(index, &m) : (m = sift_col_meta_read(index), false))
 		return SIFT_SCOPE_TRACKING_UNSEALED;
-	}
+	if (manifest_ver != NULL)
+		*manifest_ver = m.manifest_version, *have_ver = true;
+	if (!index->rd_index->indisvalid || !trigger_state(heap, index, &witness) || witness.id != m.track_witness)
+		return (track_seal_ask(index, heap), SIFT_SCOPE_TRACKING_UNSEALED);
 	if (!(m.state_flags & SIFT_META_FLAG_DELETES_HEARD))
 	{
 		if (inline_seal && (m.state_flags & SIFT_META_FLAG_TRACK_PROBED) && TransactionIdIsNormal(m.track_xid) &&
@@ -854,8 +848,7 @@ sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 			!sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags) &&
 			(witness.xmin == FrozenTransactionId || GlobalVisCheckRemovableXid(heap, witness.xmin)))
 			return sift_col_meta_try_heard(index, witness.id, m.track_xid) ? SIFT_SCOPE_READY : SIFT_SCOPE_TRACKING_UNSEALED;
-		track_seal_ask(index, heap);
-		return SIFT_SCOPE_TRACKING_UNSEALED;
+		return (track_seal_ask(index, heap), SIFT_SCOPE_TRACKING_UNSEALED);
 	}
 	if (sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags))
 		return SIFT_SCOPE_STALE;
@@ -863,6 +856,9 @@ sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 		return SIFT_SCOPE_SNAPSHOT;
 	return AfterTriggerPendingOnRel(RelationGetRelid(heap)) ? SIFT_SCOPE_STAGED : SIFT_SCOPE_READY;
 }
+
+SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap) { return track_readiness_ver(index, heap, snap, NULL, NULL); }
+bool sift_f2_deletes_heard_ver(Relation index, Relation heap, Snapshot snap, uint64 *manifest_ver, bool *have_ver) { return track_readiness_ver(index, heap, snap, manifest_ver, have_ver) == SIFT_SCOPE_READY; }
 
 bool
 sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap)
