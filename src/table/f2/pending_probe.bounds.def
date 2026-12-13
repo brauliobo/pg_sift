@@ -1,0 +1,35 @@
+{
+  "operation": "table.visibility",
+  "feature": "pending delete lookup",
+  "variant": "probe",
+  "entry": "table/f2/pending_probe.h@pd_pages",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "probe",
+  "phase": "probe",
+  "participants": "per backend",
+  "owners": [
+    "table/f2/pending_probe.h@pd_pages",
+    "table/f2/pending_probe.h@pd_next"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "table/f2/pending_probe.h@pd_pages",
+  "sites": {
+    "pd_pages.visits": "table/f2/pending_probe.h@pd_pages",
+    "pd_next.visits": "table/f2/pending_probe.h@pd_next"
+  },
+  "resources": [
+    ["pd_pages.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pd_next.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "table_visibility/probe",
+  "fixture": "test/sql/table/f2/delta_maintenance.sql",
+  "path": "pending delete lookup",
+  "oracle": "visible rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `c901483a96f3141c82c5d44d268b966d4e5eb5d3b0efd0dd219fa852de272366`.
+Schema 1, `b89207e0b8e0fed1e1874871baaf571dcb6311c7e92598aa6e68c51cf468897f`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -605,7 +605,17 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `table.segment.scan` | `scan_open_state.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@scan_open_state` | `table_segment/scan` |
 | `table.segment.scan` | `tbl_parallelscan_initialize.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@sift_tbl_parallelscan_initialize` | `table_segment/scan` |
 | `table.segment.scan` | `snapshot_segments.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@snapshot_segments` | `table_segment/scan` |
+| `table.delta.maintenance` | `carry_plan.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold.c@carry_plan` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `fold_lower.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_lower` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `fold_page.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_page` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `fold_split.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_split` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `fold_store_free.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_store_free` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `fold_store_new.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_store_new` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `fold_value.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_value` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `replace_segment.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/gc.h@replace_segment` | `table_delta/maintenance` |
 | `table.visibility.pending` | `pending_dead.visits` | `count` | `observed` | `—` | `report` | `table/f2/mvcc.c@pending_dead` | `table_visibility/pending` |
+| `table.visibility.probe` | `pd_pages.visits` | `count` | `observed` | `—` | `report` | `table/f2/pending_probe.h@pd_pages` | `table_visibility/probe` |
+| `table.visibility.probe` | `pd_next.visits` | `count` | `observed` | `—` | `report` | `table/f2/pending_probe.h@pd_next` | `table_visibility/probe` |
 | `table.scan.schedule` | `claim_span.visits` | `count` | `observed` | `—` | `report` | `table/f2/scan.c@claim_span` | `table_scan/schedule` |
 | `table.scan.schedule` | `list_units.visits` | `count` | `observed` | `—` | `report` | `table/f2/scan.c@list_units` | `table_scan/schedule` |
 | `table.scan.schedule` | `next_granule.visits` | `count` | `observed` | `—` | `report` | `table/f2/scan.c@next_granule` | `table_scan/schedule` |

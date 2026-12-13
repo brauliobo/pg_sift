@@ -752,7 +752,27 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_segment_scan_snapshot_segments_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_carry_plan_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_fold_lower_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_fold_page_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_fold_split_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_fold_store_free_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_fold_store_new_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_fold_value_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_delta_maintenance_replace_segment_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_visibility_pending_pending_dead_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_visibility_probe_pd_pages_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_table_visibility_probe_pd_next_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_scan_schedule_claim_span_visits:
 			return sift_bound_unknown();

@@ -1,0 +1,53 @@
+{
+  "operation": "table.delta",
+  "feature": "column delta maintenance",
+  "variant": "maintenance",
+  "entry": "table/f2/col_delta/fold.c@carry_plan",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "maintenance",
+  "phase": "maintenance",
+  "participants": "per backend",
+  "owners": [
+    "table/f2/col_delta/fold.c@carry_plan",
+    "table/f2/col_delta/fold_store.h@fold_lower",
+    "table/f2/col_delta/fold_store.h@fold_page",
+    "table/f2/col_delta/fold_store.h@fold_split",
+    "table/f2/col_delta/fold_store.h@fold_store_free",
+    "table/f2/col_delta/fold_store.h@fold_store_new",
+    "table/f2/col_delta/fold_store.h@fold_value",
+    "table/f2/col_delta/gc.h@replace_segment"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "table/f2/col_delta/fold.c@carry_plan",
+  "sites": {
+    "carry_plan.visits": "table/f2/col_delta/fold.c@carry_plan",
+    "fold_lower.visits": "table/f2/col_delta/fold_store.h@fold_lower",
+    "fold_page.visits": "table/f2/col_delta/fold_store.h@fold_page",
+    "fold_split.visits": "table/f2/col_delta/fold_store.h@fold_split",
+    "fold_store_free.visits": "table/f2/col_delta/fold_store.h@fold_store_free",
+    "fold_store_new.visits": "table/f2/col_delta/fold_store.h@fold_store_new",
+    "fold_value.visits": "table/f2/col_delta/fold_store.h@fold_value",
+    "replace_segment.visits": "table/f2/col_delta/gc.h@replace_segment"
+  },
+  "resources": [
+    ["carry_plan.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_lower.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_page.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_split.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_store_free.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_store_new.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_value.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["replace_segment.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "table_delta/maintenance",
+  "fixture": "test/sql/table/f2/delta_maintenance.sql",
+  "path": "column delta maintenance",
+  "oracle": "rows after vacuum",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}
