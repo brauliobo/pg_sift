@@ -228,6 +228,7 @@ TESTING_REGRESS += agg/order/flat
 TESTING_REGRESS += agg/order/set
 TESTING_REGRESS += agg/order/spill
 TESTING_REGRESS += agg/order_union_arms
+TESTING_REGRESS += agg/ordered_scope_budget
 TESTING_REGRESS += agg/pacer_foreground
 TESTING_REGRESS += agg/par/basic
 TESTING_REGRESS += agg/par/blob_chunks

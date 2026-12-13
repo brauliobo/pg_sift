@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `36fd11ca0d4346b93c1f437fb3d079614ac554fa72aef1b43fc459526c82f2f7`.
+Schema 1, `9f00a5ecdede9d3c1571a6ed278d6d40c80607ca17cae95d104a16b092da9d9f`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -340,6 +340,12 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.index.retire` | `read_page.visits` | `count` | `observed` | `—` | `report` | `col/keystore/rel.c@read_page` | `col_index/retire` |
 | `col.index.retire` | `write_page.visits` | `count` | `observed` | `—` | `report` | `col/keystore/rel.c@write_page` | `col_index/retire` |
 | `col.index.retire` | `object_access.visits` | `count` | `observed` | `—` | `report` | `core/ops.c@sift_object_access` | `col_index/retire` |
+| `agg.projection.merge` | `proj_merge_new.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_merge_new` | `agg_projection/merge` |
+| `agg.projection.merge` | `proj_merge_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_merge_add` | `agg_projection/merge` |
+| `agg.projection.merge` | `proj_topk_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_topk_add` | `agg_projection/merge` |
+| `agg.projection.merge` | `kept_copy.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@kept_copy` | `agg_projection/merge` |
+| `agg.projection.merge` | `open_streams.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/sort_exec.c@open_streams` | `agg_projection/merge` |
+| `agg.projection.merge` | `open_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/sort_exec.c@open_stream` | `agg_projection/merge` |
 | `col.scan.schedule` | `agg_scan_morsel_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/scan_plan.c@sift_agg_scan_morsel_begin` | `col_scan/schedule` |
 | `col.scan.schedule` | `agg_scan_morsel_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/scan_plan.c@sift_agg_scan_morsel_stream` | `col_scan/schedule` |
 | `col.scan.schedule` | `agg_scan_plan.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/scan_plan.c@sift_agg_scan_plan` | `col_scan/schedule` |
@@ -349,6 +355,14 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.scan.schedule` | `store_part_wanted.visits` | `count` | `observed` | `—` | `report` | `col/f2/store/scan.c@sift_store_part_wanted` | `col_scan/schedule` |
 | `col.scan.schedule` | `add_part_units.visits` | `count` | `observed` | `—` | `report` | `col/f2/store/scan_plan.c@add_part_units` | `col_scan/schedule` |
 | `col.scan.schedule` | `f2_store_par_plan.visits` | `count` | `observed` | `—` | `report` | `col/f2/store/scan_plan.c@sift_f2_store_par_plan` | `col_scan/schedule` |
+| `agg.summary.stage` | `agg_two_scope_level.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/plan.c@sift_agg_two_scope_level` | `agg_summary/stage` |
+| `agg.summary.stage` | `two_scope_collect_period.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/collect.c@two_scope_collect_period` | `agg_summary/stage` |
+| `agg.summary.stage` | `collect_span_cube.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/collect.c@collect_span_cube` | `agg_summary/stage` |
+| `agg.summary.stage` | `collect_dim_groups.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/collect.c@collect_dim_groups` | `agg_summary/stage` |
+| `agg.summary.stage` | `collect_flat_group.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/collect.c@collect_flat_group` | `agg_summary/stage` |
+| `agg.summary.stage` | `stage_members.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/collect.c@stage_members` | `agg_summary/stage` |
+| `agg.summary.stage` | `two_scope_emit_groups.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/emit.c@two_scope_emit_groups` | `agg_summary/stage` |
+| `agg.summary.stage` | `emit_one_target.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/emit.c@emit_one_target` | `agg_summary/stage` |
 | `col.unnest.schedule` | `par_morsel_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/morsel.c@par_morsel_stream` | `col_unnest/schedule` |
 | `col.unnest.schedule` | `par_plan_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/morsel.c@par_plan_stream` | `col_unnest/schedule` |
 | `col.build.stage` | `range_reserve.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@range_reserve` | `col_build/stage` |

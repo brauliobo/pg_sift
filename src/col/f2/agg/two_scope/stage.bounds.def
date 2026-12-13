@@ -1,0 +1,52 @@
+{
+  "operation": "agg.summary",
+  "feature": "two-level aggregation",
+  "variant": "serial",
+  "entry": "col/f2/agg/two_scope/plan.c@sift_agg_two_scope_level",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "stage",
+  "phase": "stage",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/two_scope/collect.c@collect_dim_groups",
+    "col/f2/agg/two_scope/collect.c@collect_flat_group",
+    "col/f2/agg/two_scope/collect.c@collect_span_cube",
+    "col/f2/agg/two_scope/collect.c@stage_members",
+    "col/f2/agg/two_scope/collect.c@two_scope_collect_period",
+    "col/f2/agg/two_scope/emit.c@emit_one_target",
+    "col/f2/agg/two_scope/emit.c@two_scope_emit_groups",
+    "col/f2/agg/two_scope/plan.c@sift_agg_two_scope_level"
+  ],
+  "windows": 1,
+  "inputs": {
+    "groups": "count"
+  },
+  "measured": {},
+  "site": "col/f2/agg/two_scope/plan.c@sift_agg_two_scope_level",
+  "sites": {
+    "two_scope_collect_period.visits": "col/f2/agg/two_scope/collect.c@two_scope_collect_period",
+    "collect_span_cube.visits": "col/f2/agg/two_scope/collect.c@collect_span_cube",
+    "collect_dim_groups.visits": "col/f2/agg/two_scope/collect.c@collect_dim_groups",
+    "collect_flat_group.visits": "col/f2/agg/two_scope/collect.c@collect_flat_group",
+    "stage_members.visits": "col/f2/agg/two_scope/collect.c@stage_members",
+    "two_scope_emit_groups.visits": "col/f2/agg/two_scope/emit.c@two_scope_emit_groups",
+    "emit_one_target.visits": "col/f2/agg/two_scope/emit.c@emit_one_target"
+  },
+  "resources": [
+    ["agg_two_scope_level.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["two_scope_collect_period.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["collect_span_cube.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["collect_dim_groups.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["collect_flat_group.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stage_members.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["two_scope_emit_groups.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["emit_one_target.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_summary/stage",
+  "fixture": "test/sql/agg/ordered_scope_budget.sql",
+  "path": "stored summary",
+  "oracle": "PostgreSQL query results",
+  "axis": "groups",
+  "pass": "one visit per owner invocation"
+}

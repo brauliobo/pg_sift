@@ -411,6 +411,20 @@ agg.parallel.stream|node_begin.visits|count|observed|agg_parallel/stream
 agg.parallel.stream|reader.visits|count|observed|agg_parallel/stream
 agg.parallel.stream|stream_units.visits|count|observed|agg_parallel/stream
 agg.parallel.stream|write_page.visits|count|observed|agg_parallel/stream
+agg.projection.merge|kept_copy.visits|count|observed|agg_projection/merge
+agg.projection.merge|open_stream.visits|count|observed|agg_projection/merge
+agg.projection.merge|open_streams.visits|count|observed|agg_projection/merge
+agg.projection.merge|proj_merge_add.visits|count|observed|agg_projection/merge
+agg.projection.merge|proj_merge_new.visits|count|observed|agg_projection/merge
+agg.projection.merge|proj_topk_add.visits|count|observed|agg_projection/merge
+agg.summary.stage|agg_two_scope_level.visits|count|observed|agg_summary/stage
+agg.summary.stage|collect_dim_groups.visits|count|observed|agg_summary/stage
+agg.summary.stage|collect_flat_group.visits|count|observed|agg_summary/stage
+agg.summary.stage|collect_span_cube.visits|count|observed|agg_summary/stage
+agg.summary.stage|emit_one_target.visits|count|observed|agg_summary/stage
+agg.summary.stage|stage_members.visits|count|observed|agg_summary/stage
+agg.summary.stage|two_scope_collect_period.visits|count|observed|agg_summary/stage
+agg.summary.stage|two_scope_emit_groups.visits|count|observed|agg_summary/stage
 agg.topn.execute|topn_run.visits|count|observed|agg_topn/execute
 agg.topn.execute|tourn_push.visits|count|observed|agg_topn/execute
 agg.topn.f2.expand|classified.granules|granules|model|read_agg_order_limit_and_full/topn
@@ -820,7 +834,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(451 rows)
+(465 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -879,6 +893,20 @@ agg.parallel.stream|node_begin.visits|count|
 agg.parallel.stream|reader.visits|count|
 agg.parallel.stream|stream_units.visits|count|
 agg.parallel.stream|write_page.visits|count|
+agg.projection.merge|kept_copy.visits|count|
+agg.projection.merge|open_stream.visits|count|
+agg.projection.merge|open_streams.visits|count|
+agg.projection.merge|proj_merge_add.visits|count|
+agg.projection.merge|proj_merge_new.visits|count|
+agg.projection.merge|proj_topk_add.visits|count|
+agg.summary.stage|agg_two_scope_level.visits|count|
+agg.summary.stage|collect_dim_groups.visits|count|
+agg.summary.stage|collect_flat_group.visits|count|
+agg.summary.stage|collect_span_cube.visits|count|
+agg.summary.stage|emit_one_target.visits|count|
+agg.summary.stage|stage_members.visits|count|
+agg.summary.stage|two_scope_collect_period.visits|count|
+agg.summary.stage|two_scope_emit_groups.visits|count|
 agg.topn.execute|topn_run.visits|count|
 agg.topn.execute|tourn_push.visits|count|
 agg.topn.f2.expand|classified.granules|granules|32
@@ -1288,7 +1316,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(451 rows)
+(465 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

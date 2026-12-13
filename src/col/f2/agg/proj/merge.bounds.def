@@ -1,0 +1,46 @@
+{
+  "operation": "agg.projection",
+  "feature": "ordered aggregation",
+  "variant": "serial",
+  "entry": "col/f2/agg/proj/sort_exec.c@open_streams",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "merge",
+  "phase": "merge",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/proj/merge.c@kept_copy",
+    "col/f2/agg/proj/merge.c@sift_proj_merge_add",
+    "col/f2/agg/proj/merge.c@sift_proj_merge_new",
+    "col/f2/agg/proj/merge.c@sift_proj_topk_add",
+    "col/f2/agg/proj/sort_exec.c@open_stream",
+    "col/f2/agg/proj/sort_exec.c@open_streams"
+  ],
+  "windows": 1,
+  "inputs": {
+    "limit_rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/agg/proj/sort_exec.c@open_streams",
+  "sites": {
+    "proj_merge_new.visits": "col/f2/agg/proj/merge.c@sift_proj_merge_new",
+    "proj_merge_add.visits": "col/f2/agg/proj/merge.c@sift_proj_merge_add",
+    "proj_topk_add.visits": "col/f2/agg/proj/merge.c@sift_proj_topk_add",
+    "kept_copy.visits": "col/f2/agg/proj/merge.c@kept_copy",
+    "open_stream.visits": "col/f2/agg/proj/sort_exec.c@open_stream"
+  },
+  "resources": [
+    ["proj_merge_new.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["proj_merge_add.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["proj_topk_add.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["kept_copy.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["open_streams.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["open_stream.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_projection/merge",
+  "fixture": "test/sql/agg/ordered_scope_budget.sql",
+  "path": "projection scan",
+  "oracle": "PostgreSQL query results",
+  "axis": "limit_rows",
+  "pass": "one visit per owner invocation"
+}

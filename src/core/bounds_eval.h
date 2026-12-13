@@ -222,6 +222,18 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_index_retire_object_access_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_projection_merge_proj_merge_new_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_projection_merge_proj_merge_add_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_projection_merge_proj_topk_add_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_projection_merge_kept_copy_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_projection_merge_open_streams_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_projection_merge_open_stream_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_scan_schedule_agg_scan_morsel_begin_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_scan_schedule_agg_scan_morsel_stream_visits:
@@ -239,6 +251,22 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_scan_schedule_add_part_units_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_scan_schedule_f2_store_par_plan_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_agg_two_scope_level_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_two_scope_collect_period_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_collect_span_cube_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_collect_dim_groups_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_collect_flat_group_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_stage_members_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_two_scope_emit_groups_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_agg_summary_stage_emit_one_target_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_unnest_schedule_par_morsel_stream_visits:
 			return sift_bound_unknown();
