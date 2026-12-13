@@ -182,7 +182,13 @@ sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *
 	st->cx = cx;
 	if (!parallel && !direct_spill)
 		st->pool_cx = sift_mem_allocset_create(cx, "sift f2 stage pool");
-	st->nbuckets = Max(1, Min((Size) Min(nparts, SIFT_STAGE_DIRECT_BUCKETS), est_stage_bytes / ((Size) 4 << 20)));
+	{
+		const Size	max_b = Min((Size) Min(nparts, SIFT_STAGE_DIRECT_BUCKETS),
+								Min((Size) Max(1, nparts / Max(nparticipants, 1)),
+									Max((Size) 1, budget / ((Size) 128 * 1024))));
+
+		st->nbuckets = (int) Max(1, Min(max_b, est_stage_bytes / ((Size) 1 << 20)));
+	}
 	st->spill_buckets = palloc0((Size) Max(st->nbuckets, 1) * sizeof(BufFile *));
 	st->caplocal = Max(32, nparts * 2);
 	st->local = palloc((Size) st->caplocal * sizeof(StageLocalSlice));
