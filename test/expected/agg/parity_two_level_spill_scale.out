@@ -21,9 +21,10 @@ INSERT INTO facts
 SELECT CASE WHEN i % 101 = 0 THEN NULL ELSE i % 12500 END, i % 50
 FROM generate_series(1, 12000) i;
 VACUUM (FREEZE, ANALYZE) facts;
-CREATE FUNCTION pg_temp.same(q text) RETURNS boolean LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.same(q text, kb int) RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE want text; got text;
 BEGIN
+	PERFORM set_config('work_mem', kb || 'kB', true);
 	SET LOCAL enable_seqscan = on;
 	SET LOCAL sift.enable_agg = off;
 	want := sift_helpers.sorted_rows(q);
@@ -32,9 +33,10 @@ BEGIN
 	got := sift_helpers.sorted_rows(q);
 	RETURN got IS NOT DISTINCT FROM want;
 END $$;
-CREATE FUNCTION pg_temp.plan_of(q text) RETURNS jsonb LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.plan_of(q text, kb int) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE doc jsonb;
 BEGIN
+	PERFORM set_config('work_mem', kb || 'kB', true);
 	EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || q INTO doc;
 	RETURN doc;
 END $$;
@@ -42,17 +44,22 @@ CREATE TEMP TABLE items (k1 text PRIMARY KEY, k2 text);
 INSERT INTO items VALUES
 	('INNER', 'SELECT sp.k2, count(*) AS n, count(m.id) AS matched, sum(m.v) AS total FROM (SELECT k1, k2 FROM facts WHERE k1 * 1 = k1) sp JOIN (SELECT id, k1, sum(v) AS v FROM events GROUP BY id, k1 UNION ALL SELECT id, k1, sum(v * 2) AS v FROM events GROUP BY id, k1) m ON m.k1 = sp.k1 GROUP BY sp.k2'),
 	('LEFT', 'SELECT sp.k2, count(*) AS n, count(m.id) AS matched, sum(m.v) AS total FROM (SELECT k1, k2 FROM facts WHERE k1 * 1 = k1) sp LEFT JOIN (SELECT id, k1, sum(v) AS v FROM events GROUP BY id, k1 UNION ALL SELECT id, k1, sum(v * 2) AS v FROM events GROUP BY id, k1) m ON m.k1 = sp.k1 GROUP BY sp.k2');
-WITH plans AS MATERIALIZED (SELECT k1, k2, pg_temp.plan_of(k2) AS doc FROM items)
-SELECT k1,
-       pg_temp.same(k2) AS matching,
+WITH plans AS MATERIALIZED (
+    SELECT kb, k1, k2, pg_temp.plan_of(k2, kb) AS doc
+    FROM items CROSS JOIN (VALUES (64), (128)) AS budgets(kb)
+)
+SELECT kb, k1,
+       pg_temp.same(k2, kb) AS matching,
        doc #>> '{0,Plan,Custom Plan Provider}' = 'Sift Two-Level Aggregate' AS pushed,
        (doc #>> '{0,Plan,Temp Read Blocks}')::int < 2000
            AND (doc #>> '{0,Plan,Temp Written Blocks}')::int BETWEEN 1 AND 1999 AS bounded
-FROM plans ORDER BY k1;
-k1|matching|pushed|bounded
-INNER|t|t|t
-LEFT|t|t|t
-(2 rows)
+FROM plans ORDER BY kb, k1;
+kb|k1|matching|pushed|bounded
+64|INNER|t|t|t
+64|LEFT|t|t|t
+128|INNER|t|t|t
+128|LEFT|t|t|t
+(4 rows)
 -- an error of an aggregate while the cells of the arms meet the spilled spine: each statement gives back its spill and slots, so the twentieth fails as the first did
 RESET statement_timeout;
 CREATE FUNCTION pg_temp.errors_of(q text) RETURNS int LANGUAGE plpgsql AS $$

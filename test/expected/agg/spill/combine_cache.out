@@ -83,26 +83,29 @@ CREATE INDEX thrash_col ON thrash USING sift_col (id, grp, v, code);
 VACUUM (FREEZE, ANALYZE) thrash;
 DO $$
 DECLARE
+	kb int;
 	j jsonb;
 	spills bigint;
 	got text;
 	want text;
 BEGIN
-	PERFORM set_config('work_mem', '256kB', true);
-	PERFORM set_config('sift.enable_agg', 'on', true);
-	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' ||
-			'SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp' INTO j;
-	spills := coalesce(jsonb_path_query_first(j, '$.**."Spill Count"')::bigint, 0);
-	-- 240,000 rows = ~118 batches of 2048; with cap <= 2048, thrashing spills ~110+ times, while combining cache spills < 25 times
-	IF spills = 0 OR spills >= 25 THEN
-		RAISE EXCEPTION 'expected bounded non-thrashing spills in (0, 25), got %', spills;
-	END IF;
-	EXECUTE 'SELECT md5(string_agg(x::text, '','' ORDER BY x::text)) FROM (SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp) x' INTO got;
-	PERFORM set_config('sift.enable_agg', 'off', true);
-	EXECUTE 'SELECT md5(string_agg(x::text, '','' ORDER BY x::text)) FROM (SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp) x' INTO want;
-	IF got IS DISTINCT FROM want THEN
-		RAISE EXCEPTION 'tight work_mem combining cache parity mismatch';
-	END IF;
+	FOREACH kb IN ARRAY ARRAY[255, 256] LOOP
+		PERFORM set_config('work_mem', kb || 'kB', true);
+		PERFORM set_config('sift.enable_agg', 'on', true);
+		EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' ||
+				'SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp' INTO j;
+		spills := coalesce(jsonb_path_query_first(j, '$.**."Spill Count"')::bigint, 0);
+		-- 240,000 rows = ~118 batches of 2048; with cap <= 2048, thrashing spills ~110+ times, while combining cache spills < 25 times
+		IF spills = 0 OR spills >= 25 THEN
+			RAISE EXCEPTION 'expected bounded non-thrashing spills in (0, 25) at %kB, got %', kb, spills;
+		END IF;
+		EXECUTE 'SELECT md5(string_agg(x::text, '','' ORDER BY x::text)) FROM (SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp) x' INTO got;
+		PERFORM set_config('sift.enable_agg', 'off', true);
+		EXECUTE 'SELECT md5(string_agg(x::text, '','' ORDER BY x::text)) FROM (SELECT grp, count(*), sum(v), min(code) FROM thrash GROUP BY grp) x' INTO want;
+		IF got IS DISTINCT FROM want THEN
+			RAISE EXCEPTION 'tight work_mem combining cache parity mismatch at %kB', kb;
+		END IF;
+	END LOOP;
 END $$;
 DROP FUNCTION spill_stats(text), rows_md5(text, bool);
 DROP TABLE facts, thrash;

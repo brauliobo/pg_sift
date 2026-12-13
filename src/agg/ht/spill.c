@@ -20,7 +20,7 @@
 #define PART_BITS	8
 StaticAssertDecl((1 << PART_BITS) == SIFT_SPILL_PARTS, "the partition bits match SIFT_SPILL_PARTS");
 
-#define SPILL_STAGE_MIN	512
+#define SPILL_STAGE_MIN	(BLCKSZ / 4)
 
 typedef struct SpillChunkHdr
 {
@@ -86,7 +86,7 @@ set_init(SpillSet *ss, uint32 depth, uint32 nparts, uint32 stage_cap)
 	memset(ss, 0, sizeof(*ss));
 	ss->depth = (uint8) depth;
 	ss->nparts = nparts;
-	ss->stage_cap = Max(stage_cap, (uint32) SPILL_STAGE_MIN);
+	ss->stage_cap = stage_cap;
 	ss->per_part = (nparts <= 32);
 	if (ss->per_part)
 		ss->files = palloc0(nparts * sizeof(BufFile *));
@@ -203,15 +203,18 @@ set_free(SpillSet *ss)
 	}
 }
 
-/* Each BufFile owns an 8 KiB block inside a PG AllocSet (rounded up to 16 KiB+). */
-#define SPILL_FILE_BYTES	((uint64) 3 * BLCKSZ)
+/* In the exact AllocSet, the BufFile buffer, header and segment pointer fit in two blocks. */
+#define SPILL_FILE_BYTES	((uint64) 2 * BLCKSZ)
 
 static uint32
 spill_partitions(uint64 budget)
 {
 	const uint64 stage_total = budget / 2;
-	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 :
-		stage_total >= 64 * SPILL_STAGE_MIN ? 64 : budget / SPILL_FILE_BYTES;
+	const uint64 staged = stage_total / SPILL_STAGE_MIN;
+	/* Sequential partitions share the allowance for staging and one BufFile. */
+	const uint64 files = 1 + stage_total / SPILL_FILE_BYTES;
+	/* A partition's chunk chain refills a whole BufFile buffer on a distant seek. */
+	const uint64 choices = staged < 64 ? files : Max(64, stage_total / Max(4096, SPILL_STAGE_MIN));
 
 	return pg_prevpower2_32((uint32) Max(1, Min((uint64) SIFT_SPILL_PARTS, choices)));
 }
@@ -219,7 +222,7 @@ spill_partitions(uint64 budget)
 static uint32
 spill_stage_cap(uint64 budget, uint32 nparts)
 {
-	return (uint32) Max((uint64) SPILL_STAGE_MIN, Min((uint64) SIFT_SPILL_STAGE_BYTES, budget / 2 / nparts));
+	return (uint32) Min((uint64) SIFT_SPILL_STAGE_BYTES, budget / 2 / nparts);
 }
 
 uint64
@@ -230,7 +233,7 @@ sift_gspill_buffer_bytes(uint64 budget)
 	return nparts <= 32 ? (uint64) nparts * SPILL_FILE_BYTES : nparts * (uint64) spill_stage_cap(budget, nparts) + SPILL_FILE_BYTES;
 }
 
-/* MEM[MEM-AGG-11]: Per-partition BufFiles for <= 32 parts (1x sequential reads); single BufFile with >=4KB chunks for 64..256 */
+/* MEM[MEM-AGG-11]: Sequential BufFiles for <= 32 parts; one staged BufFile for 64..256. */
 SiftGroupSpill *
 sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 {
@@ -375,7 +378,7 @@ split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 	SpillSet   *sub = palloc(sizeof(SpillSet));
 	PutArg		a = {sub, bytes, -1};
 
-	set_init(sub, depth + 1, 16, SPILL_STAGE_MIN);
+	set_init(sub, depth + 1, 16, 0);
 	sub->parent_records = records;
 	it->sp->open[depth + 1] = sub;
 	sift_rec_flush_ht(&it->ht, it->sp->shape, &it->rec, put_cb, &a);
