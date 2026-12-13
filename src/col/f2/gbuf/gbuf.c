@@ -505,7 +505,7 @@ gbuf_gone(void *arg)
 static SiftF2GranuleBuf *
 gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent, bool lazy, const bool *want, bool load_chunks)
 {
-	MemoryContext cx = sift_mem_allocset_create(parent, lazy ? "sift cache f2 granule" : "sift f2 granule");
+	MemoryContext cx = sift_mem_allocset_exact_create(parent, lazy ? "sift cache f2 granule" : "sift f2 granule");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2GranuleBuf *gb = palloc0(sizeof(SiftF2GranuleBuf));
 	MemoryContextCallback *gone = palloc(sizeof(MemoryContextCallback));

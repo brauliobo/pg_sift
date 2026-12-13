@@ -54,5 +54,18 @@ SELECT 'parity', NOT EXISTS (TABLE indexed EXCEPT ALL TABLE totals),
 SELECT 'integrity', NOT EXISTS (SELECT FROM sift.check('samples_col', true));
 DROP TABLE indexed;
 DROP VIEW totals;
+RESET sift.test_limits;
+CREATE TABLE changes (id int PRIMARY KEY, amount int, label text) USING sift_table;
+INSERT INTO changes SELECT id, amount, label FROM samples;
+UPDATE changes SET amount = amount + 1 WHERE id % 4 = 0;
+UPDATE changes SET amount = amount + 1 WHERE id % 4 = 1;
+DELETE FROM changes WHERE id % 5 = 0;
+SELECT 'churn', NOT busy FROM sift.maintain('changes');
+CREATE TEMP VIEW wanted AS
+    SELECT id, amount + (id % 4 IN (0, 1))::int, label FROM samples WHERE id % 5 <> 0;
+SELECT 'changes', NOT EXISTS (TABLE changes EXCEPT ALL TABLE wanted),
+       NOT EXISTS (TABLE wanted EXCEPT ALL TABLE changes);
+DROP VIEW wanted;
+DROP TABLE changes;
 DROP TABLE samples;
 DROP EXTENSION pg_sift_test, pg_sift;

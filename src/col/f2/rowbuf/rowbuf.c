@@ -59,7 +59,7 @@ sift_rowbuf_new(const SiftPartSpec *spec)
 SiftRowBuf *
 sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name)
 {
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, name);
+	MemoryContext cx = sift_mem_allocset_exact_create(CurrentMemoryContext, name);
 	SiftRowBuf *rb = MemoryContextAllocZero(cx, sizeof(SiftRowBuf));
 	int			ncols = spec->ncols;
 	rb->cx = cx;

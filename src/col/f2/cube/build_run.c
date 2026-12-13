@@ -235,7 +235,8 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	sift_scpool_init_entries(&b->entries_pool, b->run_cx);
 	if (temp_file_limit == 0)
 		b->entries_pool.limit = Max(b->budget, b->entries_pool.limit);
-	sift_scpool_init(&b->l1pool, b->run_cx, pool_limit);
+	sift_scpool_init_blk(&b->l1pool, b->run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK,
+						 SIFT_SCOPE_SPILL_SLOTS * SIFT_SCOPE_POOL_BLK / SIFT_SCOPE_SPILL_BLK);
 	sift_scpool_attach_budget(&b->l0pool, b->pool_budget);
 	sift_scpool_attach_budget(&b->entries_pool, b->pool_budget);
 	sift_scpool_attach_budget(&b->l1pool, b->pool_budget);
