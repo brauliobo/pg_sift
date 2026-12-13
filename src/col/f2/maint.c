@@ -579,7 +579,7 @@ f2_maintenance_due(FunctionCallInfo fcinfo)
 	Relation	index = open_f2(PG_GETARG_OID(0));
 	SiftF2Rel  *f = sift_f2_rel(index);
 	SiftManifestRead mr = sift_manifest_read_range(index, NULL, NULL);
-	const SiftCompactChain chain = {.l0_crowded = sift_compact_l0_crowded(mr.entries, mr.n)};
+	const SiftCompactChain chain = {.policy = sift_f2_compact_policy(index),.l0_crowded = sift_compact_l0_crowded(mr.entries, mr.n)};
 	int			groups = 0;
 
 	for (int i = 0; i < mr.n; i++)

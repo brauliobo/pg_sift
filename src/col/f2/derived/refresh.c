@@ -1,4 +1,6 @@
 #include "postgres.h"
+#include <float.h>
+#include "core/worker.h"
 #include "core/bounds.h"
 
 #include "access/genam.h"
@@ -767,6 +769,7 @@ sift_derived_request(Relation index)
 typedef struct DerivedRequest
 {
 	Oid			base;
+	uint64		dirty;
 	bool		compressed;
 } DerivedRequest;
 
@@ -789,11 +792,10 @@ derived_observes_l0(Relation index)
 }
 
 static int
-derived_auto_refresh(Relation base, Relation index, bool compressed)
+derived_auto_refresh(Relation index, bool compressed, uint64 dirty)
 {
 	SiftDerivedLedger ledger;
 	SiftColMetaPageData meta;
-	SiftColMetaPageData bmeta;
 	bool		guarded;
 	bool		building;
 
@@ -805,17 +807,12 @@ derived_auto_refresh(Relation base, Relation index, bool compressed)
 	if (building)
 		return (sift_derived_async_build(index) ||
 				((compressed || derived_observes_l0(index)) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)) ? 2 : 0;
-	if (!(compressed || derived_observes_l0(index)) || sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
+	if (!(compressed || dirty > 0 || derived_observes_l0(index)) || sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
 		return 0;
-	bmeta = sift_col_meta_read(base);
-	if (bmeta.manifest_version < ledger.header.synced_base_manifest_version ||
-		bmeta.manifest_version - ledger.header.synced_base_manifest_version >= 8)
-		return 2;
 	return 1;
 }
-
 static void
-request_for_base(Relation base, bool compressed)
+request_for_base(Relation base, bool compressed, uint64 dirty)
 {
 	const bool is_index = base->rd_rel->relkind == RELKIND_INDEX;
 	const Oid baseoid = RelationGetRelid(base);
@@ -833,14 +830,21 @@ request_for_base(Relation base, bool compressed)
 				continue;
 			if (index->rd_index->indisvalid && index->rd_index->indisready)
 			{
-				int			mode = derived_auto_refresh(base, index, compressed);
+				int			mode = derived_auto_refresh(index, compressed, dirty);
 
 				if (mode != 0)
 					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
 				if (mode == 2)
 					sift_derived_request(index);
 				else if (mode == 1)
-					(void) sift_f2_maint_request(index, SIFT_MK_DERIVED_REFRESH, 0, NULL);
+				{
+					SiftColMetaPageData meta = sift_col_meta_read(base);
+					SiftRefreshPolicy policy = sift_derived_policy(index, meta.total_rows - meta.total_dead, dirty);
+
+					if (!compressed && !derived_observes_l0(index))
+						policy.trigger = DBL_MAX;
+					sift_f2_queue_refresh(index, policy);
+				}
 			}
 			relation_close(index, AccessShareLock);
 		}
@@ -849,7 +853,7 @@ request_for_base(Relation base, bool compressed)
 }
 
 void
-sift_derived_request_for_base_part(Relation base, uint64 part_id pg_attribute_unused(), bool compressed)
+sift_derived_request_for_base_part(Relation base, uint64 part_id pg_attribute_unused(), bool compressed, uint64 dirty)
 {
 	Oid key = RelationGetRelid(base);
 	DerivedRequest *req;
@@ -867,6 +871,7 @@ sift_derived_request_for_base_part(Relation base, uint64 part_id pg_attribute_un
 	}
 	req = hash_search(base_requests, &key, HASH_ENTER, &found);
 	req->compressed = compressed || (found && req->compressed);
+	req->dirty = dirty + (found ? req->dirty : 0);
 #ifdef SIFT_TESTING
 	request_keys += !found;
 #endif
@@ -875,7 +880,7 @@ sift_derived_request_for_base_part(Relation base, uint64 part_id pg_attribute_un
 void
 sift_derived_request_for_base(Relation base)
 {
-	sift_derived_request_for_base_part(base, 0, true);
+	sift_derived_request_for_base_part(base, 0, true, 0);
 }
 
 /* By pre-commit the stages have drained and the writers have released their part locks. */
@@ -895,7 +900,7 @@ sift_derived_flush_requests(void)
 
 		if (base == NULL)
 			continue;
-		request_for_base(base, req->compressed);
+		request_for_base(base, req->compressed, req->dirty);
 		relation_close(base, AccessShareLock);
 	}
 	PopActiveSnapshot();
@@ -934,7 +939,8 @@ derived_step(Oid indexoid, MaintainResult *res)
 		return SIFT_MSTEP_BUSY;
 	}
 	index = try_index_open(indexoid, NoLock);
-	if (index == NULL || !sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid)
+	if (index == NULL || !sift_am_oid_is_derived(index->rd_rel->relam) || !index->rd_index->indisvalid ||
+		(res == NULL && sift_worker_in_queue() && !sift_maint_worker_options(index)))
 	{
 		if (index != NULL)
 			index_close(index, ShareUpdateExclusiveLock);

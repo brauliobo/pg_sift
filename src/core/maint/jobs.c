@@ -4,6 +4,7 @@
 #include "core/maint/sched.h"
 
 #include "datatype/timestamp.h"
+#include "port/pg_bitutils.h"
 
 static const struct
 {
@@ -38,18 +39,38 @@ sift_maint_kind_tier(SiftMaintKind kind)
 	return kinds[kind].tier;
 }
 
-static SiftPacerTier
-req_tier(const SiftMaintReq *r)
+SiftPacerTier
+sift_maint_request_tier(const SiftMaintReq *r)
 {
 	return r->tier == SIFT_MAINT_TIER_DEFAULT ? sift_maint_kind_tier(r->kind) : (SiftPacerTier) r->tier;
+}
+
+/* P1 scales its urgency by the heat of the relation: (urgency + 1) * (1 + fls(heat + 1)) - 1 */
+uint32
+sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier)
+{
+	uint32		urgency = r->urgency + sift_maint_kind_urgency(r->kind);
+
+	if (r->kind == SIFT_MK_DERIVED_REFRESH && r->part_key.refresh.dirty >= r->part_key.refresh.trigger)
+		urgency = 1000;
+	if (tier == SIFT_TIER_P1)
+		urgency = (urgency + 1) * (2 + pg_leftmost_one_pos32(sift_maint_heat(m, r->rel) + 1)) - 1;
+	return sift_maint_score(tier, urgency);
 }
 
 void
 sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req)
 {
 	prev->wake_backoff |= req->wake_backoff;
+	if (req->kind == SIFT_MK_DERIVED_REFRESH)
+	{
+		uint64		dirty = prev->part_key.refresh.dirty;
+
+		prev->part_key = req->part_key;
+		prev->part_key.refresh.dirty += dirty;
+	}
 	prev->urgency = Max(prev->urgency, req->urgency);
-	prev->tier = (int) Min(req_tier(prev), req_tier(req));
+	prev->tier = (int) Min(sift_maint_request_tier(prev), sift_maint_request_tier(req));
 }
 
 uint32

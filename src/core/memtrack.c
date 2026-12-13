@@ -4,6 +4,8 @@
  * The test telemetry of the trackers (high-water marks, census of the contexts) is core/memtrack_test.c.
  */
 #include "postgres.h"
+#include "core/maint/options.h"
+#include "core/worker.h"
 #include "core/bounds.h"
 
 #include "executor/nodeHash.h"
@@ -67,6 +69,8 @@ maint_is_autovacuum(void)
 int
 sift_mem_maint_kb(void)
 {
+	if (sift_maintenance_work_mem > 0 && sift_worker_paced())
+		return sift_maintenance_work_mem;
 	return maint_is_autovacuum() ? autovacuum_work_mem : maintenance_work_mem;
 }
 

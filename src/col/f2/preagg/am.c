@@ -52,7 +52,7 @@ preagg_reloptions(Datum opts, bool validate)
 		add_string_reloption(preagg_relopt_kind, "element_enum", "Text element for filtered counts", NULL, NULL, ShareUpdateExclusiveLock);
 		add_enum_reloption(preagg_relopt_kind, "granularity", "Rollup granularity", granularity, SIFT_PREAGG_PART, NULL, ShareUpdateExclusiveLock);
 	}
-	return (bytea *) build_reloptions(opts, validate, preagg_relopt_kind, sizeof(SiftPreaggIndexOptions), preagg_relopt_tab, lengthof(preagg_relopt_tab));
+	return sift_derived_parse_options(opts, validate, preagg_relopt_kind, sizeof(SiftPreaggIndexOptions), preagg_relopt_tab, lengthof(preagg_relopt_tab));
 }
 
 #ifdef SIFT_TESTING
@@ -230,8 +230,10 @@ preagg_hash(Relation index, StringInfo out)
 
 	appendStringInfo(out, " %d", sift_preagg_index_granularity(index));
 	if (opts != NULL)
-		for (int i = 3; i < lengthof(preagg_relopt_tab) - 1; i++)
+		for (int i = 0; i < lengthof(preagg_relopt_tab); i++)
 		{
+			if (preagg_relopt_tab[i].offset < sizeof(SiftDerivedOptions) || preagg_relopt_tab[i].opttype != RELOPT_TYPE_STRING)
+				continue;
 			const int off = *(const int *) ((const char *) opts + preagg_relopt_tab[i].offset);
 			const char *value = off > 0 ? (const char *) opts + off : "";
 

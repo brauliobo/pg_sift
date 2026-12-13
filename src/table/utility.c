@@ -593,7 +593,7 @@ prepare_drop_indexes(const DropStmt *stmt, DropIndexSession *session)
 }
 
 static void
-alter_derived_tree(Oid oid, AlterTableStmt *stmt, List *cmds, bool rebind)
+alter_derived_tree(Oid oid, AlterTableStmt *stmt, List *cmds, bool rebind, bool tuning)
 {
 	Oid         heapoid = IndexGetRelation(oid, false);
 	Relation    index;
@@ -616,14 +616,14 @@ alter_derived_tree(Oid oid, AlterTableStmt *stmt, List *cmds, bool rebind)
 		List       *children = find_inheritance_children(oid, NoLock);
 
 		foreach_oid(child, children)
-			alter_derived_tree(child, stmt, cmds, rebind);
+			alter_derived_tree(child, stmt, cmds, rebind, tuning);
 		list_free(children);
 	}
 	else
 	{
 		Relation    heap = table_open(sift_rel_must_exist(heapoid), NoLock);
 
-		sift_derived_alter(heap, index, rebind);
+		sift_derived_alter_options(heap, index, rebind, tuning);
 		table_close(heap, NoLock);
 	}
 	if (rebind)
@@ -638,6 +638,7 @@ alter_index_options(AlterTableStmt *stmt, bool before)
 	List       *remaining = NIL;
 	bool        rebind = false;
 	bool        scope_definition = false;
+	bool        tuning = true;
 	IndexHeapLock tracking = {0};
 	Oid         oid;
 	Oid         heapoid;
@@ -650,6 +651,9 @@ alter_index_options(AlterTableStmt *stmt, bool before)
 			{
 				bool        base = strcmp(opt->defname, "base") == 0;
 
+				if (sift_maintenance_option(opt->defname))
+					continue;
+				tuning = false;
 				if (strcmp(opt->defname, "track_changes") == 0)
 					tracking.lock = opt->arg && strcmp(defGetString(opt), "off") == 0 ? AccessExclusiveLock : ShareRowExclusiveLock;
 				rebind |= base;
@@ -683,7 +687,7 @@ alter_index_options(AlterTableStmt *stmt, bool before)
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 							errmsg("cannot change the definition of a partitioned derived index"),
 							errhint("Create a new derived index with the desired definition.")));
-		alter_derived_tree(oid, stmt, options, rebind);
+		alter_derived_tree(oid, stmt, options, rebind, tuning);
 		stmt->cmds = remaining;
 		return;
 	}
@@ -703,7 +707,7 @@ alter_index_options(AlterTableStmt *stmt, bool before)
 		Relation    heap = table_open(sift_rel_must_exist(heapoid), NoLock);
 		Relation    index = index_open(sift_rel_must_exist(oid), NoLock);
 
-		sift_derived_alter(heap, index, rebind);
+		sift_derived_alter_options(heap, index, rebind, tuning);
 		if (rebind)
 			sift_derived_localize_base(index);
 		index_close(index, NoLock);

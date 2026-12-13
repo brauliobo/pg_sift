@@ -17,11 +17,11 @@ from lib import call_end, esc, norm, read, split_args, strip_comments, testing_l
 mode = sys.argv[1]
 ROOT = os.getcwd()
 CONST = {'INT_MAX': 2147483647, 'INT_MIN': -2147483648, 'MAX_KILOBYTES': 2147483647, 'true': 1, 'false': 0}
-KIND_AM = {'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'derived_relopt_kind': ('sift_proj', 'sift_preagg', 'sift_scope'), 'proj_relopt_kind': 'sift_proj', 'preagg_relopt_kind': 'sift_preagg', 'scope_relopt_kind': 'sift_scope', 'stub_relopt_kind': None}
+KIND_AM = {'maint_relopt_kind': ('sift', 'sift_col', 'sift_proj', 'sift_preagg', 'sift_scope'), 'sift_relopt_kind': 'sift', 'col_relopt_kind': 'sift_col', 'derived_relopt_kind': ('sift_proj', 'sift_preagg', 'sift_scope'), 'proj_relopt_kind': 'sift_proj', 'preagg_relopt_kind': 'sift_preagg', 'scope_relopt_kind': 'sift_scope', 'stub_relopt_kind': None}
 APPLIES = ['all', 'BM25', 'sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope']
 DIAGNOSTIC = {'sift(build_segments)'}
 DEPRECATED_PREFIX = ('Format 1 only (deprecated', 'Deprecated')
-TBL_KINDS = {'OPT_TEXT': 'string', 'OPT_BOOL': 'bool', 'OPT_PCT': 'int', 'OPT_KB': 'int', 'OPT_MB': 'int'}
+TBL_KINDS = {'OPT_L0': 'int', 'OPT_SCALE': 'real', 'OPT_TEXT': 'string', 'OPT_BOOL': 'bool', 'OPT_PCT': 'int', 'OPT_KB': 'int', 'OPT_MB': 'int'}
 TBL_SRC = 'table/f2/options.c'
 CTX = {'PGC_USERSET': 'session', 'PGC_SUSET': 'superuser', 'PGC_SIGHUP': 'reload', 'PGC_POSTMASTER': 'restart'}
 ARGS = {'Bool': ['name', 'short', 'long', 'var', 'default', 'ctx', 'flags'],
@@ -146,6 +146,8 @@ def collect(srcs):
             kind_s = TBL_KINDS[kind]
             backing = guc_by_name.get('sift.table_' + name) or (guc_by_name.get('sift.async_maintenance') if name == 'auto_defrag' else None)
             dflt = backing['default'] if backing else ('' if kind_s == 'string' else (True if kind_s == 'bool' else 0))
+            if kind in ('OPT_L0', 'OPT_SCALE'):
+                dflt = -1
             opts.append(dict(kind='tbl', am='sift_table', key='sift_table(%s)' % name, name=name, type=kind_s, default=dflt,
                              lo=backing['lo'] if backing else None, hi=backing['hi'] if backing else None, unit=backing['unit'] if backing else '',
                              ctx='table', short=backing['short'] if backing else '', long='', members=None, testing=False, where=TBL_SRC, status=status))
@@ -159,6 +161,9 @@ def collect(srcs):
             parsed = set(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', m.group(1)))
             if 'SIFT_DERIVED_RELOPTS(' in m.group(1):
                 names = re.search(r'#define SIFT_DERIVED_RELOPTS.*?\n\n', texts['col/f2/derived/derived.h'], re.S)
+                parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', names.group(0)))
+            if 'SIFT_MAINT_RELOPTS' in m.group(1) or 'SIFT_DERIVED_RELOPTS(' in m.group(1):
+                names = re.search(r'#define SIFT_MAINT_RELOPTS.*?\n\n', texts['core/maint/options.h'], re.S)
                 parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', names.group(0)))
             for n in sorted(parsed ^ {o['name'] for o in opts if o['kind'] == 'rel' and o['am'] == am}) if am else ():
                 errors.append('src/%s: reloption %s of %s is %s' % (p, n, am, 'parsed but not registered' if n in parsed else 'registered but not parsed'))

@@ -147,9 +147,17 @@ sift_block_sb(BlockNumber blk)
 /* A relation for a message: "name", or OID n when it was dropped */
 extern const char *sift_rel_label(Oid relid);
 
-typedef struct SiftOptions
+typedef struct SiftMaintOptions
 {
 	int32		vl_len_;
+	bool		enabled;
+	int			delay;
+	int			wal_rate;
+} SiftMaintOptions;
+
+typedef struct SiftOptions
+{
+	SiftMaintOptions maintenance;
 	double		k1;
 	double		b;
 	int			stemmer;		/* text search dictionary name, "" = none */

@@ -16,6 +16,7 @@
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
 
+#include "core/maint/options.h"
 #include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "col/f2/derived/derived.h"
@@ -190,7 +191,7 @@ sift_maint_rescan_db(void)
 		{
 			if (sift_quarantine_needs_mark(rel))
 				(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_QUARANTINE_MARK,.tier = SIFT_MAINT_TIER_DEFAULT});
-			else if (!sift_index_quarantined(rel))
+			else if (sift_maint_options(rel)->enabled && !sift_index_quarantined(rel))
 			{
 				SiftMetaPeek peek = sift_meta_peek_format(rel);
 

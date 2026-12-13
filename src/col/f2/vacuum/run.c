@@ -164,7 +164,7 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 {
 	uint64	   *folds = palloc(Max(np, 1) * sizeof(uint64));
 	IndexDeltaFold fold = index_delta_fold(mode);
-	SiftCompactChain chain = {.fold_gens = folds,.l0_crowded = e->l0_count >= 2 && sift_f2_l0_crowded(rel),.keep_dead = keep_dead,
+	SiftCompactChain chain = {.policy = sift_f2_compact_policy(rel),.fold_gens = folds,.l0_crowded = e->l0_count >= 2 && sift_f2_l0_crowded(rel),.keep_dead = keep_dead,
 		.rewrite_dead = (compact & SIFT_COMPACT_REWRITE_DEAD) != 0,.mode = mode};
 	SiftCompactGroup *groups;
 
@@ -201,7 +201,7 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 static bool
 mode_runs_group(SiftCompactMode mode, const SiftPartDesc *parts, int np, const SiftCompactGroup *group)
 {
-	return mode != SIFT_COMPACT_LIGHT || sift_compact_group_l0(parts, np, group, false);
+	return mode != SIFT_COMPACT_LIGHT || sift_compact_group_l0(parts, np, group, false, 0);
 }
 
 int
@@ -396,7 +396,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	{
 		SiftCompactResult res = {0};
 		SiftCompactAction action = groups[k].join ? SIFT_COMPACT_JOIN_ONLY : rewrite;
-		if (l0_only ? !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead) : !mode_runs_group(mode, parts, np, &groups[k]))
+		if (l0_only ? !sift_compact_drains_l0(parts, np, &groups[k], e->l0_count, keep_dead, sift_f2_compact_policy(rel).dead_scale) : !mode_runs_group(mode, parts, np, &groups[k]))
 		{
 			if (l0_only && paced != NULL && r == SIFT_MSTEP_DONE)
 			{

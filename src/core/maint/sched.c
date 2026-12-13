@@ -190,23 +190,6 @@ sift_maint_requeue(SiftMaintShmem *m, SiftMaintSlot *s, TimestampTz not_before)
 	sift_maint_idx_insert(m, idx);
 }
 
-static SiftPacerTier
-request_tier(const SiftMaintReq *r)
-{
-	return r->tier == SIFT_MAINT_TIER_DEFAULT ? sift_maint_kind_tier(r->kind) : (SiftPacerTier) r->tier;
-}
-
-/* P1 scales its urgency by the heat of the relation: (urgency + 1) * (1 + fls(heat + 1)) - 1 */
-static uint32
-request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier)
-{
-	uint32		urgency = r->urgency + sift_maint_kind_urgency(r->kind);
-
-	if (tier == SIFT_TIER_P1)
-		urgency = (urgency + 1) * (2 + pg_leftmost_one_pos32(sift_maint_heat(m, r->rel) + 1)) - 1;
-	return sift_maint_score(tier, urgency);
-}
-
 /* A request the full queue refused waits in refused[] once per key; rescan_needed ensures no relation is stranded */
 static void
 refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 score, TimestampTz now, uint64 req_seq)
@@ -350,6 +333,13 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 					tier_up;
 
 		s = &m->slot[i];
+		if (eff.kind == SIFT_MK_DERIVED_REFRESH)
+		{
+			eff.part_key.refresh.dirty += m->part_key[i].refresh.dirty;
+			m->part_key[i] = eff.part_key;
+			eff.wake_backoff |= eff.part_key.refresh.dirty >= eff.part_key.refresh.trigger;
+			score = sift_maint_request_score(m, &eff, tier);
+		}
 		m->slot_seq[i] = Max(m->slot_seq[i], req_seq);
 		m->stats.coalesced++;
 		tier_up = score > s->score && tier < (SiftPacerTier) s->tier;
@@ -478,7 +468,7 @@ covered(SiftMaintShmem *m, const SiftMaintReq *r, uint32 score, TimestampTz now)
 SiftMaintEnq
 sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *req)
 {
-	SiftPacerTier tier = request_tier(req);
+	SiftPacerTier tier = sift_maint_request_tier(req);
 	TimestampTz now = host->now();
 	SiftMaintEnq res;
 	uint32		score;
@@ -486,8 +476,8 @@ sift_maint_enqueue(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaint
 	if (m == NULL)
 		return SIFT_ENQ_UNAVAILABLE;
 	sift_maint_heat_decay_due(m, now);
-	score = request_score(m, req, tier);
-	if (covered(m, req, score, now))
+	score = sift_maint_request_score(m, req, tier);
+	if (req->kind != SIFT_MK_DERIVED_REFRESH && covered(m, req, score, now))
 		return SIFT_ENQ_COALESCED;
 	sift_maint_begin(m);
 	res = enqueue_locked(m, req, tier, score, now, ++m->req_seq);
@@ -529,6 +519,8 @@ claim_next(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold
 	s->pid = host->self_pid();
 	s->gen = ++m->next_gen;
 	s->claimed_at = now;
+	if (s->kind == SIFT_MK_DERIVED_REFRESH)
+		m->part_key[i].refresh.dirty = 0;
 	s->phase = SIFT_PHASE_SCAN;
 	s->done = s->total = s->bytes_written = 0;
 	dequeue(m, s);

@@ -24,6 +24,7 @@
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
 
+#include "core/maint/options.h"
 #include "core/maint/dir_maint.h"
 #include "core/u64set.h"
 #include "core/catname.h"
@@ -665,7 +666,7 @@ sift_maint_request_worker(Relation index, SiftWorkerKind kind)
 	bool		p0 = kind == SIFT_WK_COL_READ_PROMOTE || kind == SIFT_WK_BM25_READ_PROMOTE || kind == SIFT_WK_TBL_SETTLE;
 	bool		started;
 
-	if (stays && stay_alive(RelationGetRelid(index), kind))
+	if (!sift_maint_options(index)->enabled || (stays && stay_alive(RelationGetRelid(index), kind)))
 		return false;
 	snap = sift_dir_read(index);
 	started = (stays || p0 ? !in_kind_backoff(&snap->meta, p0) : now - snap->meta.maint_requested_at >= backoff_ms(&snap->meta) * INT64CONST(1000)) &&

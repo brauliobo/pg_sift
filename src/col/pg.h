@@ -168,7 +168,9 @@ enum
 
 typedef struct SiftColOptions
 {
-	int32		vl_len_;
+	SiftMaintOptions maintenance;
+	int			compact_l0_threshold;
+	double		dead_scale_factor;
 	int			write_buffer_limit;	/* kB */
 	int			paths;			/* offset of the shredder's "paths" string, 0 = none */
 	int			compression;	/* offset of the "compression" string, 0 = auto */

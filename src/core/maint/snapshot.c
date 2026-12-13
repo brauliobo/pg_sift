@@ -22,7 +22,12 @@ sift_maint_debounce(SiftMaintShmem *m, const SiftMaintSlot *s, TimestampTz now)
 	TimestampTz until;
 
 	if (s->kind == SIFT_MK_DERIVED_REFRESH)
-		return now + INT64CONST(30) * USECS_PER_SEC;
+	{
+		const SiftRefreshPolicy *policy = &m->part_key[s - m->slot].refresh;
+
+		return policy->dirty >= policy->trigger || policy->delay_ms == 0 ? 0 :
+			now + (int64) policy->delay_ms * 1000;
+	}
 	if (s->kind != SIFT_MK_TAIL_SHRINK)
 		return 0;
 	r = sift_maint_recent(m, s->db, s->rel, s->kind);

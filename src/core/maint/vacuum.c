@@ -12,6 +12,7 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
+#include "core/maint/options.h"
 #include "core/maint/maint.h"
 #include "core/maint/dir_maint.h"
 #include "core/maint/int.h"
@@ -177,7 +178,7 @@ vacuum_merge(const SiftMaintOps *ops, Relation index, int message_level)
 static void
 request_merges(Relation index)
 {
-	if (index->rd_rel->relpersistence != RELPERSISTENCE_TEMP)
+	if (sift_maint_options(index)->enabled && index->rd_rel->relpersistence != RELPERSISTENCE_TEMP)
 		(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = RelationGetRelid(index),.kind = SIFT_MK_BM25_MERGE,.tier = SIFT_MAINT_TIER_DEFAULT});
 }
 

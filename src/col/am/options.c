@@ -11,6 +11,7 @@
 #include "utils/lsyscache.h"
 #include "utils/syscache.h"
 #include "utils/varlena.h"
+#include "core/maint/options.h"
 #include "core/shm/dsmreg.h"
 #include "col/f1/point.h"
 #include "col/hll.h"
@@ -300,6 +301,10 @@ sift_col_init(void)
 	sift_col_test_gucs();
 #endif
 	col_relopt_kind = add_reloption_kind();
+
+	sift_maint_register_options(col_relopt_kind);
+	add_int_reloption(col_relopt_kind, "compact_l0_threshold", "L0 parts before compaction", -1, -1, INT_MAX, ShareUpdateExclusiveLock);
+	add_real_reloption(col_relopt_kind, "dead_scale_factor", "Dead row fraction for rewrite", -1, -1, 1, ShareUpdateExclusiveLock);
 	add_int_reloption(col_relopt_kind, "write_buffer_limit",
 					  "Format 1 only (deprecated in 6.0; automatic in Format 2.0): Write buffer size in kB before it is sealed for promotion",
 					  SIFT_DEFAULT_WRITE_BUFFER_LIMIT, 64, 1048576, ShareUpdateExclusiveLock);
@@ -425,6 +430,9 @@ sift_col_init(void)
 }
 
 static const relopt_parse_elt col_relopt_tab[] = {
+	SIFT_MAINT_RELOPTS,
+	{"compact_l0_threshold", RELOPT_TYPE_INT, offsetof(SiftColOptions, compact_l0_threshold)},
+	{"dead_scale_factor", RELOPT_TYPE_REAL, offsetof(SiftColOptions, dead_scale_factor)},
 	{"write_buffer_limit", RELOPT_TYPE_INT, offsetof(SiftColOptions, write_buffer_limit)},
 	{"dead_rewrite_pct", RELOPT_TYPE_INT, offsetof(SiftColOptions, dead_rewrite_pct)},
 	{"vacuum_truncate", RELOPT_TYPE_BOOL, offsetof(SiftColOptions, vacuum_truncate)},
@@ -579,6 +587,10 @@ am_col_amoptions(Datum reloptions, bool validate)
 {
 	SiftColOptions *o = build_reloptions(reloptions, validate, col_relopt_kind, sizeof(SiftColOptions), col_relopt_tab, lengthof(col_relopt_tab));
 
+	if (validate && o && o->compact_l0_threshold != -1 && o->compact_l0_threshold < 2)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("compact_l0_threshold must be -1 or at least 2")));
+	if (validate && o && o->dead_scale_factor < 0 && o->dead_scale_factor != -1)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("dead_scale_factor must be -1 or between 0 and 1")));
 	SIFT_TEST_GATE(validate && sift_test_alter_gate, 14);
 	if (o)
 	{

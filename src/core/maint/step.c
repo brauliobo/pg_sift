@@ -19,6 +19,7 @@
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
 
+#include "core/maint/options.h"
 #include "core/compat.h"
 #include "core/derived.h"
 #include "core/maint/maint.h"
@@ -150,7 +151,8 @@ sift_maint_step_lock_waiter(void)
 		return true;
 	}
 	for (int i = 0; i < step_lock_nrels; i++)
-		if (rel_has_conflicting_waiter(MyDatabaseId, step_lock_rels[i]))
+		if (rel_has_conflicting_waiter(MyDatabaseId, step_lock_rels[i]) ||
+			(sift_worker_in_queue() && sift_maint_rel_held_locked(sift_maint_table(), MyDatabaseId, step_lock_rels[i])))
 		{
 			step_lock_yielded = true;
 			sift_pacer_note_lock_yield(step_lock_rels[i]);
@@ -281,7 +283,8 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 #ifdef SIFT_TESTING
 		sift_test_maint_snapshot_gate(claim->kind);
 #endif
-		step = sift_maint_relation_step(rel, claim);
+		step = claim->kind == SIFT_MK_QUARANTINE_MARK || sift_maint_worker_options(rel) ?
+			sift_maint_relation_step(rel, claim) : SIFT_MSTEP_GONE;
 		if (pushed)
 			PopActiveSnapshot();
 		relation_close(rel, NoLock);

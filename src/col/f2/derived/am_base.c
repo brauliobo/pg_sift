@@ -31,9 +31,20 @@
 static const SiftDerivedOptions *
 derived_options(Relation index)
 {
-	static const SiftDerivedOptions defaults = {.refresh = SIFT_DERIVED_ASYNC};
+	static const SiftDerivedOptions defaults = {.refresh = SIFT_DERIVED_ASYNC, .delay = -1, .threshold = -1, .scale = -1};
 
 	return index->rd_options != NULL ? (const SiftDerivedOptions *) index->rd_options : &defaults;
+}
+
+SiftRefreshPolicy
+sift_derived_policy(Relation index, uint64 live, uint64 dirty)
+{
+	const SiftDerivedOptions *o = derived_options(index);
+	int threshold = o->threshold < 0 ? sift_derived_refresh_threshold : o->threshold;
+	double scale = o->scale < 0 ? sift_derived_refresh_scale_factor : o->scale;
+
+	return (SiftRefreshPolicy) {.dirty = dirty, .trigger = threshold + scale * live,
+		.delay_ms = o->delay < 0 ? sift_derived_refresh_delay : o->delay};
 }
 
 const char *
@@ -63,6 +74,16 @@ validate_base(const char *value)
 	(void) sift_derived_base_names(value);
 }
 
+bytea *
+sift_derived_parse_options(Datum opts, bool validate, relopt_kind kind, int size, const relopt_parse_elt *tab, int n)
+{
+	SiftDerivedOptions *o = build_reloptions(opts, validate, kind, size, tab, n);
+
+	if (validate && o && o->scale < 0 && o->scale != -1)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("refresh_scale_factor must be -1 or between 0 and 1")));
+	return (bytea *) o;
+}
+
 relopt_kind
 sift_derived_register_options(void)
 {
@@ -73,6 +94,11 @@ sift_derived_register_options(void)
 		{"async", SIFT_DERIVED_ASYNC}, {"vacuum", SIFT_DERIVED_VACUUM}, {"manual", SIFT_DERIVED_MANUAL}, {NULL, 0}
 	};
 	relopt_kind derived_relopt_kind = add_reloption_kind();
+
+	sift_maint_register_options(derived_relopt_kind);
+	add_int_reloption(derived_relopt_kind, "refresh_delay", "Refresh delay in ms", -1, -1, INT_MAX, ShareUpdateExclusiveLock);
+	add_int_reloption(derived_relopt_kind, "refresh_threshold", "Minimum dirty rows", -1, -1, INT_MAX, ShareUpdateExclusiveLock);
+	add_real_reloption(derived_relopt_kind, "refresh_scale_factor", "Live row fraction", -1, -1, 1, ShareUpdateExclusiveLock);
 
 	add_string_reloption(derived_relopt_kind, "base", "Covering columnar base index", "auto", validate_base, ShareUpdateExclusiveLock);
 	add_enum_reloption(derived_relopt_kind, "populate", "Initial population policy", populate, 0, NULL, ShareUpdateExclusiveLock);
@@ -127,9 +153,19 @@ derived_validate_spec(Relation heap, Relation index, const SiftDerivedBase *base
 	return spec != NULL;
 }
 
-void
-sift_derived_alter(Relation heap, Relation index, bool rebind)
+bool
+sift_maintenance_option(const char *name)
 {
+	return strcmp(name, "maintenance_enabled") == 0 || strcmp(name, "maintenance_cost_delay") == 0 ||
+		strcmp(name, "maintenance_wal_rate") == 0 || strcmp(name, "refresh_delay") == 0 ||
+		strcmp(name, "refresh_threshold") == 0 || strcmp(name, "refresh_scale_factor") == 0;
+}
+
+void
+sift_derived_alter_options(Relation heap, Relation index, bool rebind, bool tuning)
+{
+	if (tuning)
+		return;
 	Oid         old = sift_derived_base_oid(heap, RelationGetRelid(index));
 	SiftDerivedBase base = rebind ? sift_derived_choose_base(heap, index, NIL, true, false) : sift_derived_bind(heap, index);
 

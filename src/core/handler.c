@@ -32,6 +32,7 @@
 #include "col/f2/agg/format.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/l0/stage.h"
+#include "core/maint/options.h"
 #include "core/catalog.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
@@ -127,6 +128,25 @@ bool		sift_rls_scores = false;
 bool		sift_prefetch = true;
 bool		sift_vis_page_cache = true;
 bool		sift_async_maintenance = true;
+int			sift_maintenance_work_mem = -1;
+int			sift_derived_refresh_delay = 30000;
+int			sift_derived_refresh_threshold = 1000;
+double		sift_derived_refresh_scale_factor = 0.01;
+
+void
+sift_maint_register_options(relopt_kind maint_relopt_kind)
+{
+	add_bool_reloption(maint_relopt_kind, "maintenance_enabled", "Allow background maintenance", true, ShareUpdateExclusiveLock);
+	add_int_reloption(maint_relopt_kind, "maintenance_cost_delay", "Pacing delay in ms", -1, -1, 100, ShareUpdateExclusiveLock);
+	add_int_reloption(maint_relopt_kind, "maintenance_wal_rate", "WAL ceiling in kB/s", -1, -1, 1048576, ShareUpdateExclusiveLock);
+}
+
+static bool
+check_maint_mem(int *kb, void **extra, GucSource source)
+{
+	return *kb == -1 || *kb >= 1024;
+}
+
 int			sift_maintenance_naptime = 2000;
 int			sift_maintenance_cost_delay = 0;
 int			sift_maintenance_wal_rate = 0;
@@ -209,6 +229,16 @@ define_gucs(void)
 							 "Promotes and merges segments in a dynamic background worker.",
 							 NULL, &sift_async_maintenance, true,
 							 PGC_SUSET, 0, NULL, sift_maint_assign_async, NULL);
+	DefineCustomIntVariable("sift.derived_refresh_delay", "Coalesce automatic derived refreshes for this long.",
+							NULL, &sift_derived_refresh_delay, 30000, 0, INT_MAX, PGC_SIGHUP, GUC_UNIT_MS, NULL, NULL, NULL);
+	DefineCustomIntVariable("sift.derived_refresh_threshold", "Dirty rows before early refresh, plus the scaled live rows.",
+							NULL, &sift_derived_refresh_threshold, 1000, 0, INT_MAX, PGC_SIGHUP, 0, NULL, NULL, NULL);
+	DefineCustomRealVariable("sift.derived_refresh_scale_factor", "Live row fraction added to the refresh threshold.",
+							 NULL, &sift_derived_refresh_scale_factor, 0.01, 0, 1, PGC_SIGHUP, 0, NULL, NULL, NULL);
+	DefineCustomIntVariable("sift.max_derived_workers", "Maximum simultaneous automatic derived refreshes.",
+							NULL, &sift_max_derived_workers, 1, 0, SIFT_MAINT_MAX_WORKERS, PGC_SIGHUP, 0, NULL, NULL, NULL);
+	DefineCustomIntVariable("sift.maintenance_work_mem", "Background maintenance memory in kB (-1 inherits maintenance_work_mem).",
+							NULL, &sift_maintenance_work_mem, -1, -1, MAX_KILOBYTES, PGC_SIGHUP, GUC_UNIT_KB, check_maint_mem, NULL, NULL);
 	DefineCustomIntVariable("sift.maintenance_naptime",
 							"Time between background maintenance workers of an index; a worker stays this long after it starts.",
 							NULL, &sift_maintenance_naptime, 2000, 200, 60000,
@@ -250,6 +280,8 @@ static void
 define_reloptions(void)
 {
 	sift_relopt_kind = add_reloption_kind();
+
+	sift_maint_register_options(sift_relopt_kind);
 	add_real_reloption(sift_relopt_kind, "k1", "BM25 term frequency saturation",
 					   SIFT_DEFAULT_K1, 0.0, 1000.0, AccessExclusiveLock);
 	add_real_reloption(sift_relopt_kind, "b", "BM25 document length normalization",
@@ -467,6 +499,7 @@ sift_catalog(void)
 }
 
 static const relopt_parse_elt sift_relopt_tab[] = {
+	SIFT_MAINT_RELOPTS,
 	{"k1", RELOPT_TYPE_REAL, offsetof(SiftOptions, k1)},
 	{"b", RELOPT_TYPE_REAL, offsetof(SiftOptions, b)},
 	{"stemmer", RELOPT_TYPE_STRING, offsetof(SiftOptions, stemmer)},

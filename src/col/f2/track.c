@@ -38,6 +38,7 @@
 #include "col/track_hear.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/vacuum/run.h"
+#include "core/maint/options.h"
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/catmemo.h"
@@ -796,7 +797,7 @@ track_seal_ask(Relation index, Relation heap)
 
 	if (!sift_async_maintenance || !IsUnderPostmaster || IsParallelWorker() || RecoveryInProgress() ||
 		index->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !index->rd_index->indisvalid ||
-		!sift_col_track_on(index) || !sift_maint_here_available() || sift_col_track_deaf(heap) != NULL)
+		!sift_maint_options(index)->enabled || !sift_col_track_on(index) || !sift_maint_here_available() || sift_col_track_deaf(heap) != NULL)
 		return;
 	now = GetCurrentTimestamp();
 	if (asked == RelationGetRelid(index) && now - asked_at < (int64) sift_maintenance_naptime * 1000)

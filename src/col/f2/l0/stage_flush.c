@@ -594,7 +594,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run)
 	{
 		if (store->host->reset_shred_keys != NULL)
 			store->host->reset_shred_keys(rel, store);
-		sift_derived_request_for_base_part(rel, p->part_id, compressed);
+		sift_derived_request_for_base_part(rel, p->part_id, compressed, p->rb->n);
 	}
 	return done;
 }

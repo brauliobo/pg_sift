@@ -49,7 +49,7 @@ proj_options(Datum opts, bool validate)
 		proj_relopt_kind = sift_derived_register_options();
 		add_enum_reloption(proj_relopt_kind, "include", "Columns to store besides the keys", include, 0, NULL, ShareUpdateExclusiveLock);
 	}
-	return (bytea *) build_reloptions(opts, validate, proj_relopt_kind, sizeof(SiftProjOptions), proj_relopt_tab, lengthof(proj_relopt_tab));
+	return sift_derived_parse_options(opts, validate, proj_relopt_kind, sizeof(SiftProjOptions), proj_relopt_tab, lengthof(proj_relopt_tab));
 }
 
 #ifdef SIFT_TESTING

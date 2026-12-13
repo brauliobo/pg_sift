@@ -484,7 +484,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 				nsettle = 0;
 	SiftXidHorizonCache seal_hc;
 	uint64		before_left = *rewrite_left;
-	int			dead_pct = store->opts.dead_rewrite_pct > 0 ? store->opts.dead_rewrite_pct : sift_dead_rewrite_pct;
+	double		dead_scale = sift_f2_compact_policy(rel).dead_scale;
 
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
@@ -492,7 +492,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 	sift_xid_horizon_init(&seal_hc, raw_oldest_fx);
 	for (int i = 0; i < np; i++)
 	{
-		if (sift_vac_needs_compaction(&parts[i], target_fx, dead_pct, keep_dead))
+		if (sift_vac_needs_compaction(&parts[i], target_fx, dead_scale, keep_dead))
 		{
 			gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
 			gens[ngens++] = parts[i].part_gen;

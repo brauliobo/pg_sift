@@ -3,6 +3,11 @@
  * (see core/ops.h). Nothing here runs on the query or aminsert paths.
  */
 #include "postgres.h"
+#include "core/meta_peek.h"
+#include "core/maint/maint.h"
+#include "col/f2/vacuum/run.h"
+#include "core/derived.h"
+#include "core/maint/options.h"
 #include "core/bounds.h"
 
 #include "access/genam.h"
@@ -436,6 +441,31 @@ forget_queued_maintenance(Oid relid)
 		sift_maint_rel_purge(m, MyDatabaseId, relid);
 }
 
+static void
+alter_maintenance(Relation index, ArrayType *before, bool col)
+{
+	Oid			oid = RelationGetRelid(index);
+	SiftMaintOptions *old = before ? (SiftMaintOptions *) index->rd_indam->amoptions(PointerGetDatum(before), false) : NULL;
+
+	if (!sift_maint_options(index)->enabled)
+	{
+		if (sift_maint_rel_vacuum_begin(oid, true))
+			sift_maint_rel_vacuum_end(oid, true, true);
+	}
+	else if (old && !old->enabled && sift_async_maintenance)
+	{
+		if (sift_am_oid_is_derived(index->rd_rel->relam))
+		{
+			if (sift_derived_wants_restart(index))
+				sift_derived_request(index);
+		}
+		else if (col && sift_meta_is_f2(index))
+			sift_f2_rescan_rel(index);
+		else
+			sift_maint_request_worker(index, col ? SIFT_WK_COL_MAINT : SIFT_WK_BM25_MAINT);
+	}
+}
+
 /*
  * After ALTER INDEX ... SET / RESET (options) of a sift or sift_col index: the new options must fit the index (a name that is not a leaf of it, a type the
  * option does not take), which fails the ALTER and not the queries, inserts and VACUUM that would read them next. An object access hook and not a
@@ -473,7 +503,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 	is_index = cls->relkind == RELKIND_INDEX;
 	col = is_index && cls->relam == cat->col_am;
 	preagg = is_index && cls->relam == cat->preagg_am;
-	ours = is_index && (col || cls->relam == cat->am || preagg);
+	ours = is_index && (col || cls->relam == cat->am || sift_am_oid_is_derived(cls->relam));
 	stored = ours || (table && cls->relam == cat->tbl_am);
 	if (ours && access == OAT_POST_ALTER)
 		before = index_reloptions_copy(tuple);
@@ -516,8 +546,9 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 				sift_col_alter_check(index, PointerGetDatum(before));
 			else if (preagg)
 				sift_list_lookup_reset(index, PointerGetDatum(before));
-			else
+			else if (index->rd_rel->relam == cat->am)
 				check_analyzer_options(index);
+			alter_maintenance(index, before, col);
 			relation_close(index, NoLock);
 		}
 	}

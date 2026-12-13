@@ -8,6 +8,7 @@
 #include "catalog/index.h"
 #include "port/pg_bitutils.h"
 #include "utils/snapmgr.h"
+#include "core/maint/options.h"
 #include "core/maint/dir_maint.h"
 #include "core/limits.h"
 #include "core/maint/vacuum.h"
@@ -256,7 +257,7 @@ sift_col_maint_merge_step(Relation index, bool wait)
 static bool
 col_f1_worker_ready(Relation index)
 {
-	return sift_col_is_index(index) && !sift_index_quarantined(index) && sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR;
+	return sift_col_is_index(index) && sift_maint_worker_options(index) && !sift_index_quarantined(index) && sift_meta_peek_format(index).major == SIFT_FORMAT_MAJOR;
 }
 
 /*

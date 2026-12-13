@@ -19,7 +19,7 @@
 
 ## Server Settings
 
-29 release GUCs (`sift.*`): 25 core settings and the 4 `sift.gpu*` settings of the opt-in Vulkan backend ([GPU.md](GPU.md)). Set via `SET`, `ALTER DATABASE`, `ALTER ROLE`, or `ALTER SYSTEM`. Query and maintenance memory obey PostgreSQL's `work_mem`, `hash_mem_multiplier`, and `maintenance_work_mem` directly.
+34 release GUCs (`sift.*`) include 30 core settings and the 4 `sift.gpu*` settings of the opt-in Vulkan backend ([GPU.md](GPU.md)). Set via `SET`, `ALTER DATABASE`, `ALTER ROLE`, or `ALTER SYSTEM`. Reload settings take effect after a configuration reload.
 
 <!-- sift-settings:start -->
 | Setting | Default | Range | Context | Purpose |
@@ -29,6 +29,9 @@
 | `sift.backend_cache_kb` | `32768` (32 MB) | `0..max` kB | superuser | Hard per-backend LRU cache cap (-1 unlimited removed in 6.0) ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
 | `sift.count_refusals` | `off` | `on`, `off` | superuser | Record aggregate refusal counts in sift.stats() ([ARCHITECTURE.md](ARCHITECTURE.md#refusal-slugs)) |
 | `sift.dead_rewrite_pct` | `10` | `1..100` | superuser | Default dead-row percentage triggering compaction of sift_col and sift_table (per relation: dead_rewrite_pct) ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `sift.derived_refresh_delay` | `30000 ms` | ms | reload | Coalesce derived refresh requests for this interval ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `sift.derived_refresh_scale_factor` | `0.01` | `0..1` | reload | Fraction of live rows added to the refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `sift.derived_refresh_threshold` | `1000` | rows | reload | Dirty rows required for early refresh before adding the scaled live row count ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.enable_agg` | `on` | `on`, `off` | session | Allow SiftAgg and Top-N pushdown. Standalone projection scans also require `sift.enable_scan`. ([ANALYTICS.md](ANALYTICS.md#1-designing-a-sift_col-index)) |
 | `sift.enable_col_scan` | `on` | `on`, `off` | session | Allow planner to use sift_col bitmap and index-only scans ([ANALYTICS.md](ANALYTICS.md#6-bitmap-and-index-only-scans-siftcol__ops)) |
 | `sift.enable_scan` | `on` | `on`, `off` | session | Allow planner to use sift BM25 ranked scans, count(*) index scans and standalone projection scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
@@ -43,6 +46,8 @@
 | `sift.maintenance_cost_delay` | `0` | `0..100` ms | superuser | Sleep delay per maintenance I/O batch to limit background CPU/disk impact ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.maintenance_naptime` | `2000 ms` | `200..60000` ms | reload | Base interval and backoff floor for background maintenance workers ([OPERATIONS.md](OPERATIONS.md#5-emergency-switches)) |
 | `sift.maintenance_wal_rate` | `0` | `0..1048576` kB/s | superuser | Cluster WAL limit for paced maintenance; 0 selects adaptive ceilings ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `sift.maintenance_work_mem` | `-1` | `-1` or at least 1 MB | reload | Background worker memory budget in kB. -1 inherits maintenance_work_mem ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `sift.max_derived_workers` | `1` | `0..256` | reload | Maximum simultaneous derived refresh workers across databases ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.max_expansions` | `512` | `1..1000000` | superuser | Max terms expanded by a wildcard, prefix, regex, or fuzzy BM25 leaf before merging ([SEARCH.md](SEARCH.md#2-siftql-query-syntax)) |
 | `sift.max_maint_workers` | `2` | `0..256` | reload | Cap on the dynamic pool of background maintenance workers ([OPERATIONS.md](OPERATIONS.md#5-emergency-switches)) |
 | `sift.max_server_memory_usage` | `0` | `0..max` kB | superuser | Cluster-wide memory admission ceiling across shared and backend caches (0 = unlimited) ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
@@ -57,22 +62,27 @@
 
 ## Index Reloptions
 
-Set reloptions in `CREATE INDEX ... WITH (...)` or with `ALTER INDEX ... SET (...)`.
+Set reloptions in `CREATE INDEX ... WITH (...)` or with `ALTER INDEX ... SET (...)`. Maintenance settings use ShareUpdateExclusiveLock. Use `ALTER INDEX ... RESET (...)` to restore defaults. A numeric maintenance override of -1 inherits the cluster setting.
 On Format 2, an omitted or empty `preagg` uses `basic` on both `sift_col` and `sift_table`.
 Use `CREATE INDEX ... USING sift_proj`, `USING sift_preagg`, or `USING sift_scope` to give a derived index its own storage and refresh options.
 See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg) and [scope example](SCOPES.md#standalone-scope-indexes).
 
 <!-- sift-reloptions:start -->
-### Column Index (`sift_col`) — 15 Reloptions
+### Column Index (`sift_col`) — 20 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
 | `buckets` | `''` | `'target: [c0, c1]; ...'` | Disjoint threshold bins on pre-aggregated measures for zero-scan FILTER bucket counts and distincts ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
+| `compact_l0_threshold` | `-1` | `-1` or at least 2 | Number of L0 parts that triggers compaction in Format 2 ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Compression codec override for L1/L2 parts ([ARCHITECTURE.md](ARCHITECTURE.md#2-two-tier-adaptive-compression)) |
 | `connect` | `''` | `'fk -> [schema.]parent(key)'` | Connect up to 32 parent sift_col indexes for heap-free parent joins ([ANALYTICS.md](ANALYTICS.md#5-joins-set-filters-and-connect)) |
 | `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering compaction (0 inherits sift.dead_rewrite_pct, 100 = never) ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `dead_scale_factor` | `-1` | `-1`, `0..1` | Fraction of dead rows that triggers a Format 2 rewrite ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `key_order` | `''` | `'c1 [DESC], ...'` (1..8), `auto`, `off` | Physical sort and partition key inside Format Major 2 parts ([ANALYTICS.md](ANALYTICS.md#2-physical-sort-and-partitioning-key_order)) |
 | `list_lookup` | `''` | lookup declaration | Store derived per-fact list cubes under two Format 2 key journals ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
+| `maintenance_cost_delay` | `-1` | `-1`, `0..100` ms | Override the background pacing delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_enabled` | `true` | `on`, `off` | Enable background work on this index. Manual maintenance remains available ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_wal_rate` | `-1` | `-1`, `0..1048576` kB/s | Override the WAL rate for background work ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `paths` | `''` | `auto` or path spec | JSONB shredding paths ([ANALYTICS.md](ANALYTICS.md#4-shredding-jsonb-columns-paths)) |
 | `preagg` | `''` | `basic` (default), `off`, `cube(...); rollup(...)` | Format 2 granule count summaries and declared cubes or rollups ([ANALYTICS.md](ANALYTICS.md#3-pre-aggregates-preagg)) |
 | `projection` | `''` | `'name, name'` | Recipe registry metadata written by sift.projection_index() ([REFERENCE.md](REFERENCE.md#column-index-and-scopes)) |
@@ -83,16 +93,22 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | `track_changes` | `'auto'` | `auto`, `off` | Heap-address (ctid) change tracking for COW deletion vectors; works on any table, no primary key needed ([ANALYTICS.md](ANALYTICS.md#9-change-tracking-track_changes)) |
 | `vacuum_truncate` | `true` | `true`, `false` | Truncate reclaimed trailing blocks during VACUUM ([OPERATIONS.md](OPERATIONS.md#34-space-free-extents-and-vblocks_left-siftspace)) |
 
-### Projection Index (`sift_proj`) — 4 Reloptions
+### Projection Index (`sift_proj`) — 10 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
 | `base` | `'auto'` | `auto` or a covering index name | Choose the sift_col index that supplies compressed parts for the projection ([ANALYTICS.md](ANALYTICS.md)) |
 | `include` | `auto` | `auto`, `explicit`, `all` | Auto stores keys and INCLUDE columns when given, or every supported scalar base column when INCLUDE is omitted ([ANALYTICS.md](ANALYTICS.md)) |
+| `maintenance_cost_delay` | `-1` | `-1`, `0..100` ms | Override the background pacing delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_enabled` | `true` | `on`, `off` | Enable background work on this index. Manual maintenance remains available ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_wal_rate` | `-1` | `-1`, `0..1048576` kB/s | Override the WAL rate for background work ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `populate` | `sync` | `sync`, `async` | Build projection parts during index creation or request background population ([ANALYTICS.md](ANALYTICS.md)) |
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
+| `refresh_delay` | `-1` | `-1` or ms | Override the automatic refresh delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `refresh_scale_factor` | `-1` | `-1`, `0..1` | Override the fraction of live rows added to the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `refresh_threshold` | `-1` | `-1` or rows | Override the fixed part of the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 
-### Preaggregate Index (`sift_preagg`) — 10 Reloptions
+### Preaggregate Index (`sift_preagg`) — 16 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
@@ -101,26 +117,38 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | `element_enum` | `''` | A text element leaf | Store per-fact list counts filtered by this element ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `granularity` | `part` | `part`, `granule`, `global` | Store states by part, granule, or as a cross-part rollup ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) |
 | `list_lookup` | `''` | A list lookup declaration | Store list dimensions resolved through two journaled tables ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
+| `maintenance_cost_delay` | `-1` | `-1`, `0..100` ms | Override the background pacing delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_enabled` | `true` | `on`, `off` | Enable background work on this index. Manual maintenance remains available ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_wal_rate` | `-1` | `-1`, `0..1048576` kB/s | Override the WAL rate for background work ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `measures` | `''` | Aggregate declarations | Store aggregate states such as count, sum and distinct sets ([ANALYTICS.md](ANALYTICS.md)) |
 | `populate` | `sync` | `sync`, `async` | Build from compressed parts during creation or in maintenance ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) |
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([ANALYTICS.md](ANALYTICS.md)) |
+| `refresh_delay` | `-1` | `-1` or ms | Override the automatic refresh delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `refresh_scale_factor` | `-1` | `-1`, `0..1` | Override the fraction of live rows added to the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `refresh_threshold` | `-1` | `-1` or rows | Override the fixed part of the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sketches` | `''` | Sketch declarations | Store HLL distinct or KLL percentile sketches ([ANALYTICS.md](ANALYTICS.md)) |
 | `unnest` | `''` | A shredded path | Summarize elements from the selected map or list ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 
-### Scope Index (`sift_scope`) — 8 Reloptions
+### Scope Index (`sift_scope`) — 14 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
 | `base` | `'auto'` | `auto` or a covering index name | Choose the columnar base that supplies compressed parts ([SCOPES.md](SCOPES.md)) |
 | `dims` | `'auto'` | `auto` or a column list | Select the dimensions of the summary ([SCOPES.md](SCOPES.md)) |
+| `maintenance_cost_delay` | `-1` | `-1`, `0..100` ms | Override the background pacing delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_enabled` | `true` | `on`, `off` | Enable background work on this index. Manual maintenance remains available ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_wal_rate` | `-1` | `-1`, `0..1048576` kB/s | Override the WAL rate for background work ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `measures` | `'auto'` | `auto` or a measure list | Select the measures and optional bucket boundaries of the summary ([SCOPES.md](SCOPES.md)) |
 | `pairs` | `''` | scope paths | Declare the relations and columns that pair members with scope keys ([SCOPES.md](SCOPES.md)) |
 | `populate` | `sync` | `sync`, `async` | Build the summary at creation or populate it in the background ([SCOPES.md](SCOPES.md)) |
 | `refresh` | `async` | `async`, `vacuum`, `manual` | Refresh after base maintenance, at VACUUM, or through sift.maintain() ([SCOPES.md](SCOPES.md)) |
+| `refresh_delay` | `-1` | `-1` or ms | Override the automatic refresh delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `refresh_scale_factor` | `-1` | `-1`, `0..1` | Override the fraction of live rows added to the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `refresh_threshold` | `-1` | `-1` or rows | Override the fixed part of the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `ring_cols` | `'auto'` | `auto` or a column list | Select the additional columns for ordered reads ([SCOPES.md](SCOPES.md)) |
 | `topk` | `64` | integer | Cap the number of rows stored for each key and order column ([SCOPES.md](SCOPES.md)) |
 
-### Full-Text Search Index (`sift`) — 14 Reloptions
+### Full-Text Search Index (`sift`) — 17 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
@@ -131,6 +159,9 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | `dead_rewrite_pct` | `25` | `1..100` | Dead-document percentage triggering segment rewrite during VACUUM ([SEARCH.md](SEARCH.md#5-analyzers-stemmers-and-prefixes)) |
 | `fields` | `''` | comma-separated field names | Named sections for sift.sections() and sift.field_query() ([SEARCH.md](SEARCH.md#6-weighted-fields-siftsections-and-siftfield_query)) |
 | `k1` | `1.2` | `0.0..1000.0` | Okapi BM25 term-frequency saturation factor ([SEARCH.md](SEARCH.md#5-analyzers-stemmers-and-prefixes)) |
+| `maintenance_cost_delay` | `-1` | `-1`, `0..100` ms | Override the background pacing delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_enabled` | `true` | `on`, `off` | Enable background work on this index. Manual maintenance remains available ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `maintenance_wal_rate` | `-1` | `-1`, `0..1048576` kB/s | Override the WAL rate for background work ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `merge_fanin` | `4` | `2..64` | Number of BM25 segments merged per compaction pass ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `positions` | `true` | `true`, `false` | Store word positions in postings (false shrinks index; phrases recheck heap) ([SEARCH.md](SEARCH.md#5-analyzers-stemmers-and-prefixes)) |
 | `prefix_index` | `0` | `0..15` | Pre-index token prefixes of length 1..N for fast autocomplete ([SEARCH.md](SEARCH.md#5-analyzers-stemmers-and-prefixes)) |
@@ -147,17 +178,19 @@ Set per table via `SELECT sift.table_set_option(rel, name, value);`, read with `
 <!-- sift-table-options:start -->
 | Option | Default | Values | Purpose |
 |---|---|---|---|
-| `auto_defrag` | `on` | `true`, `false` | Background compaction toggle (inherits sift.async_maintenance) ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Per-table or per-column compression codec override ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `connect` | `''` | `'fk -> [schema.]parent(key)'` | Connect up to 32 parent sift_col indexes for heap-free parent joins ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering partition compaction (0 inherits sift.dead_rewrite_pct) ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `auto_defrag` | `on` | `true`, `false` | Background compaction toggle (inherits sift.async_maintenance) ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `compact_l0_threshold` | `-1` | `-1` or at least 2 | Number of L0 parts that triggers compaction in Format 2 ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `compression` | `''` | `auto`, `lz4`, `zstd`, `none`, `col=codec` | Per-table or per-column compression codec override ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `connect` | `''` | `'fk -> [schema.]parent(key)'` | Connect up to 32 parent sift_col indexes for heap-free parent joins ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `dead_rewrite_pct` | `0` | `0..100` | Dead-row percentage triggering partition compaction (0 inherits sift.dead_rewrite_pct) ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `dead_scale_factor` | `-1` | `-1`, `0..1` | Fraction of dead rows that triggers a Format 2 rewrite ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `key_order` | `''` | `'c1 [DESC], ...'` (1..8) | Online physical sort and partition key ([TABLES.md](TABLES.md#4-online-key_order-and-partition-management)) |
-| `paths` | `''` | `auto` or path spec | JSONB shredding paths ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `preagg` | `''` | `basic` (default), `off`, `cube(...); rollup(...)` | Format 2 granule count summaries and declared cubes or rollups ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `skip_index` | `''` | `'column: bloom'`, `'column: trigram'`, comma separated | High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
-| `time_slice` | `''` | `'off'`, `'[N] day|week|month|quarter|year'` | Partition Format Major 2 parts by deterministic calendar or interval time epochs while preserving key_order ([TABLES.md](TABLES.md#3-per-table-options-11-options)) |
+| `paths` | `''` | `auto` or path spec | JSONB shredding paths ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `preagg` | `''` | `basic` (default), `off`, `cube(...); rollup(...)` | Format 2 granule count summaries and declared cubes or rollups ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `scope` | `''` | `'name: fk -> rel(member, key) [cluster] [topk(...)] [null_filter(...)]'` | Entity-Once multi-tenant/hierarchy scope declarations with automatic primary-parent clustering ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `sketches` | `''` | `'hll(col, ...); kll(col, ...)'` | Opt-in approximate sketches for sift.approx_count_distinct() and quantiles ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `skip_index` | `''` | `'column: bloom'`, `'column: trigram'`, comma separated | High-cardinality skipping index per column: Bloom for equality and IN, trigram for LIKE and ILIKE ([TABLES.md](TABLES.md#3-per-table-options)) |
+| `time_slice` | `''` | `'off'`, `'[N] day|week|month|quarter|year'` | Partition Format Major 2 parts by deterministic calendar or interval time epochs while preserving key_order ([TABLES.md](TABLES.md#3-per-table-options)) |
 <!-- sift-table-options:end -->
 
 `sift_table` tracks its own changes, and `VACUUM` truncates reclaimed tail blocks by default. 5.1 had 17 table options; the ones not listed above are automatic in 6.0 and still accepted (see [Deprecated & Format 1 Compatibility Options](#deprecated--format-1-compatibility-options)).

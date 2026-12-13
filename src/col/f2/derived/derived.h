@@ -9,6 +9,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
 #include "col/f2/store/store.h"
+#include "core/maint/options.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/derived.h"
 #include "core/maint/sched.h"
@@ -26,7 +27,10 @@ typedef enum SiftDerivedRefresh
 
 typedef struct SiftDerivedOptions
 {
-	int32       vl_len_;
+	SiftMaintOptions maintenance;
+	int         delay;
+	int         threshold;
+	double      scale;
 	int         base;
 	int         populate;
 	int         refresh;
@@ -131,6 +135,10 @@ typedef struct SiftDerivedOps
 } SiftDerivedOps;
 
 #define SIFT_DERIVED_RELOPTS(type, member) \
+	SIFT_MAINT_RELOPTS, \
+	{"refresh_delay", RELOPT_TYPE_INT, offsetof(type, member.delay)}, \
+	{"refresh_threshold", RELOPT_TYPE_INT, offsetof(type, member.threshold)}, \
+	{"refresh_scale_factor", RELOPT_TYPE_REAL, offsetof(type, member.scale)}, \
 	{"base", RELOPT_TYPE_STRING, offsetof(type, member.base)}, \
 	{"populate", RELOPT_TYPE_ENUM, offsetof(type, member.populate)}, \
 	{"refresh", RELOPT_TYPE_ENUM, offsetof(type, member.refresh)}
@@ -139,6 +147,8 @@ extern const SiftDerivedOps sift_proj_derived_ops;
 extern const SiftDerivedOps sift_scope_derived_ops;
 extern bool sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger);
 extern const SiftDerivedOps *sift_derived_ops(Relation index);
+extern bytea *sift_derived_parse_options(Datum opts, bool validate, relopt_kind kind, int size, const relopt_parse_elt *tab, int n);
+extern SiftRefreshPolicy sift_derived_policy(Relation index, uint64 live, uint64 dirty);
 extern relopt_kind sift_derived_register_options(void);
 extern uint32 sift_derived_part_id(Relation index);
 typedef struct SiftDerivedPredicate

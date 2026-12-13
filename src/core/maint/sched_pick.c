@@ -6,6 +6,8 @@
 #include "core/hash.h"
 #include "core/maint/pool.h"
 
+int			sift_max_derived_workers = 1;
+
 #define CLAIM_SLOTS (4 * SIFT_MAINT_MAX_WORKERS)
 #define DB_SLOTS (2 * SIFT_MAINT_DBSTATE)
 #define CLAIM_RELATION 0x80000000U
@@ -391,7 +393,7 @@ claim_index(const SiftMaintShmem *m, const uint32 *claims, uint32 mask, const Si
 }
 
 static uint32
-index_claims(const SiftMaintShmem *m, uint32 *claims)
+index_claims(const SiftMaintShmem *m, uint32 *claims, int *derived)
 {
 	uint32		size;
 	uint32		mask;
@@ -400,12 +402,17 @@ index_claims(const SiftMaintShmem *m, uint32 *claims)
 	size = pg_nextpower2_32(Max(1U, 4 * m->nclaimed));
 	mask = size - 1;
 
-	memset(claims, 0, size * sizeof(*claims));
+	*derived = sift_max_derived_workers;
+	if (claims)
+		memset(claims, 0, size * sizeof(*claims));
 	for (uint32 k = 0; k < m->nclaimed; k++)
 	{
 		uint16		i = m->claimed[k];
 		const SiftMaintSlot *s = &m->slot[i];
 
+		*derived -= s->kind == SIFT_MK_DERIVED_REFRESH;
+		if (!claims)
+			continue;
 		claims[claim_index(m, claims, mask, s, part_key(s), 0)] = i + 1;
 		claims[claim_index(m, claims, mask, s, 0, CLAIM_RELATION)] = (i + 1) | CLAIM_RELATION;
 		if (m->live[k].pool == SIFT_MPOOL_HEAVY)
@@ -469,6 +476,7 @@ typedef struct PickCtx
 	uint32		mask;
 	Oid			db;
 	bool		allow_cold;
+	bool		allow_derived;
 	bool		spawn;
 	PickMode	mode;
 	TimestampTz now;
@@ -481,6 +489,8 @@ pick_eligible(const PickCtx *ctx, int i)
 {
 	const SiftMaintSlot *s = &ctx->m->slot[i];
 
+	if (!ctx->allow_derived && s->kind == SIFT_MK_DERIVED_REFRESH)
+		return false;
 	if (!sift_maint_runnable(s, ctx->mode == PICK_STARVED ? InvalidOid : ctx->db, ctx->allow_cold, ctx->ready_by) ||
 		sift_maint_rel_held(ctx->m, s->db, s->rel) ||
 		stepped(ctx->m, ctx->claims, ctx->mask, s))
@@ -703,6 +713,7 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 	uint32		claims[CLAIM_SLOTS];
 	Oid			dbs[DB_SLOTS];
 	PickCtx		ctx;
+	int			derived;
 	int			best = -1,
 				aged = -1;
 	uint32		best_score = 0;
@@ -731,9 +742,10 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 	ctx.claims = claims;
 	ctx.dbs = dbs;
 	ctx.defer = defer;
-	ctx.mask = index_claims(m, claims);
+	ctx.mask = index_claims(m, claims, &derived);
 	ctx.db = db;
 	ctx.allow_cold = allow_cold;
+	ctx.allow_derived = derived > 0;
 	ctx.spawn = mode == PICK_UNSERVED || mode == PICK_STARVED;
 	ctx.mode = mode;
 	ctx.now = now;
@@ -811,17 +823,22 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 bool
 sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 {
+	int			remaining;
+	bool		derived;
+
 	if (m->nqueued == 0)
 		return false;
+	(void) index_claims(m, NULL, &remaining);
+	derived = remaining > 0;
 	if (!OidIsValid(db))
 	{
-		if (m->rel_holds_active == 0)
+		if (derived && m->rel_holds_active == 0)
 			return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
 		for (uint32 at = 0; at < m->nqueued; at++)
 		{
 			const SiftMaintSlot *s = &m->slot[m->queued[at]];
 
-			if (sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+			if ((derived || s->kind != SIFT_MK_DERIVED_REFRESH) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 				return true;
 		}
 		return false;
@@ -832,13 +849,13 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 
 		if (d < 0)
 			return false;
-		if (m->rel_holds_active == 0 && m->db_dir[d].count == m->nqueued)
+		if (derived && m->rel_holds_active == 0 && m->db_dir[d].count == m->nqueued)
 			return m->nready_max[0] + m->nready_max[1] > 0 || (m->ndelay > 0 && m->slot[m->delay_heap[0]].not_before <= horizon);
 		for (int i = m->db_dir[d].head; i >= 0; i = m->slot[i].db_next)
 		{
 			const SiftMaintSlot *s = &m->slot[i];
 
-			if (sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+			if ((derived || s->kind != SIFT_MK_DERIVED_REFRESH) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 				return true;
 		}
 		return false;
@@ -847,10 +864,20 @@ sift_maint_due_soon_idx(const SiftMaintShmem *m, Oid db, TimestampTz horizon)
 	{
 		const SiftMaintSlot *s = &m->slot[m->queued[at]];
 
-		if (sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
+		if ((derived || s->kind != SIFT_MK_DERIVED_REFRESH) && sift_maint_runnable(s, db, true, horizon) && !sift_maint_rel_held(m, s->db, s->rel))
 			return true;
 	}
 	return false;
+}
+
+static bool
+worker_candidate(const SiftMaintShmem *m, const SiftMaintSlot *s, const uint32 *claims, uint32 mask,
+				 Oid db, bool allow_cold, TimestampTz now, int *derived)
+{
+	if (!sift_maint_runnable(s, db, allow_cold, now) || sift_maint_rel_held(m, s->db, s->rel) ||
+		stepped(m, claims, mask, s))
+		return false;
+	return s->kind != SIFT_MK_DERIVED_REFRESH || (*derived)-- > 0;
 }
 
 bool
@@ -858,6 +885,7 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 {
 	uint32		claims[CLAIM_SLOTS];
 	int			runnable = 0,
+				derived,
 				workers = 0,
 				d = -1;
 	uint32		mask;
@@ -872,20 +900,16 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 	}
 	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
 		workers += m->worker[w].state != 0 && m->worker[w].db == db;
-	mask = index_claims(m, claims);
+	mask = index_claims(m, claims, &derived);
 	for (uint32 k = 0; k < m->nclaimed; k++)
 		workers -= m->slot[m->claimed[k]].db == db;
 	if (d >= 0)
 	{
 		for (int i = m->db_dir[d].head; i >= 0 && runnable <= workers; i = m->slot[i].db_next)
-			runnable += sift_maint_runnable(&m->slot[i], db, allow_cold, now) && !sift_maint_rel_held(m, m->slot[i].db, m->slot[i].rel) && !stepped(m, claims, mask, &m->slot[i]);
+			runnable += worker_candidate(m, &m->slot[i], claims, mask, db, allow_cold, now, &derived);
 		return runnable > workers;
 	}
 	for (uint32 at = 0; at < m->nqueued && runnable <= workers; at++)
-	{
-		const SiftMaintSlot *s = &m->slot[m->queued[at]];
-
-		runnable += sift_maint_runnable(s, db, allow_cold, now) && !sift_maint_rel_held(m, s->db, s->rel) && !stepped(m, claims, mask, s);
-	}
+		runnable += worker_candidate(m, &m->slot[m->queued[at]], claims, mask, db, allow_cold, now, &derived);
 	return runnable > workers;
 }

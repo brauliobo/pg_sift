@@ -63,7 +63,7 @@ scope_options(Datum opts, bool validate)
 		add_int_reloption(scope_relopt_kind, "topk", "Rows to keep in each scope ring", SIFT_SCOPE_TOPK_CAP, 1, SIFT_SCOPE_TOPK_CAP, ShareUpdateExclusiveLock);
 		add_string_reloption(scope_relopt_kind, "ring_cols", "Scope ring columns", "auto", sift_scope_validate_ring_cols, ShareUpdateExclusiveLock);
 	}
-	return (bytea *) build_reloptions(opts, validate, scope_relopt_kind, sizeof(ScopeReloptions), scope_relopt_tab, lengthof(scope_relopt_tab));
+	return sift_derived_parse_options(opts, validate, scope_relopt_kind, sizeof(ScopeReloptions), scope_relopt_tab, lengthof(scope_relopt_tab));
 }
 
 #ifdef SIFT_TESTING

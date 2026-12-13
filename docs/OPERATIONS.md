@@ -35,7 +35,23 @@ Format Major 2 uses two-tier adaptive compression: fast L0 micro-parts for OLTP 
 | Single-row OLTP `INSERT` WAL | ≤ 220 B/row | Appends to partition-local `SIFT_PT_L0_SLAB` |
 | Compaction write amplification | ≤ 2.35× steady-state | Sealed slabs flush straight to `L1`; compaction reuses untouched granules as raw bytes; a part is rewritten only past `dead_rewrite_pct` |
 
-Throttle background maintenance I/O and WAL impact with `sift.maintenance_wal_rate` (kB/s) and `sift.maintenance_cost_delay` (ms).
+### Background maintenance
+
+Use `ALTER INDEX ... SET` and `RESET` online. The maintenance options take `ShareUpdateExclusiveLock` and require no rebuild. A pause lets the active worker yield at a batch boundary. Explicit maintenance remains available.
+
+```sql
+ALTER INDEX events_rollup SET (maintenance_enabled = off);
+SELECT sift.maintain('events_rollup');
+ALTER INDEX events_rollup RESET (maintenance_enabled);
+```
+
+All Sift indexes accept `maintenance_cost_delay` (ms) and `maintenance_wal_rate` (kB/s). Numeric overrides inherit their defaults at `-1` or after `RESET`.
+
+Automatic refreshes of `sift_preagg`, `sift_proj` and `sift_scope` coalesce for `refresh_delay` milliseconds. A refresh becomes eligible early when dirty rows reach `refresh_threshold + refresh_scale_factor × live rows`. The reloadable defaults are `sift.derived_refresh_delay = '30s'`, `sift.derived_refresh_threshold = 1000` and `sift.derived_refresh_scale_factor = 0.01`.
+
+Reload `sift.max_derived_workers` to limit simultaneous automatic refreshes (default 1, zero pauses them). Set `sift.maintenance_work_mem` to budget each background worker independently of foreground builds. It defaults to `-1` to inherit PostgreSQL's `maintenance_work_mem`.
+
+Format 2 `sift_col` indexes and `sift_table` tables accept `compact_l0_threshold` (at least two parts) and `dead_scale_factor` (0 to 1). Use `sift.table_set_option` for tables. The default policy uses adaptive L0 compaction and the dead-row percentage. Storage safety limits still apply.
 
 **Derived indexes cost space and write work.** Each `sift_proj` or `sift_preagg` index keeps its own derived parts linked to the base relation: a full `sift_proj` index with all columns roughly doubles the footprint, while an `INCLUDE` list or a `sift_preagg` rollup is far smaller. Base writes, flushes, compaction, and `VACUUM` enqueue derived refreshes under `sift.maintenance_wal_rate`. Check `pg_relation_size` or `sift.indexes` against the base before adding one, and `DROP INDEX` when a query no longer needs it.
 

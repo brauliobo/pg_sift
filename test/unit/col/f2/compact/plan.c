@@ -428,8 +428,10 @@ test_single_dead_l0(void)
 
 	l0->ndead = l0->nrows / 2;
 	l2->ndead = l2->nrows / 20;
-	SIFT_CHECK(sift_compact_dead_l0(l0));
-	SIFT_CHECK(!sift_compact_dead_l0(l2));
+	SIFT_CHECK(sift_compact_dead_l0(l0, 0.1));
+	SIFT_CHECK(sift_compact_dead_due(7, 100, 0.07));
+	SIFT_CHECK(!sift_compact_dead_due(6, 100, 0.07));
+	SIFT_CHECK(!sift_compact_dead_l0(l2, 0.1));
 	for (int i = 0; i < lengthof(modes); i++)
 	{
 		SiftCompactChain chain = {.mode = modes[i]};
@@ -437,18 +439,18 @@ test_single_dead_l0(void)
 		const SiftCompactGroup *g = sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
 
 		SIFT_CHECKF(ng == 1 && g->n == 1 && g->gens[0] == l0->part_gen, "single dead L0 in mode %d", modes[i]);
-		SIFT_CHECK(ng == 1 && sift_compact_drains_l0(ps.d, ps.n, g, 1, false));
-		SIFT_CHECK(ng == 1 && !sift_compact_drains_l0(ps.d, ps.n, g, 1, true));
+		SIFT_CHECK(ng == 1 && sift_compact_drains_l0(ps.d, ps.n, g, 1, false, 0.1));
+		SIFT_CHECK(ng == 1 && !sift_compact_drains_l0(ps.d, ps.n, g, 1, true, 0.1));
 	}
 	l0->ndead = 0;
 	uint64 gen = l0->part_gen;
 	SiftCompactGroup group = {.gens = &gen,.n = 1};
 
-	SIFT_CHECK(!sift_compact_dead_l0(l0));
-	SIFT_CHECK(!sift_compact_drains_l0(ps.d, ps.n, &group, 1, false));
-	SIFT_CHECK(sift_compact_drains_l0(ps.d, ps.n, &group, SIFT_COMPACT_L0_MAX, false));
+	SIFT_CHECK(!sift_compact_dead_l0(l0, 0.1));
+	SIFT_CHECK(!sift_compact_drains_l0(ps.d, ps.n, &group, 1, false, 0.1));
+	SIFT_CHECK(sift_compact_drains_l0(ps.d, ps.n, &group, SIFT_COMPACT_L0_MAX, false, 0.1));
 	gen = l2->part_gen;
-	SIFT_CHECK(!sift_compact_drains_l0(ps.d, ps.n, &group, SIFT_COMPACT_L0_MAX, false));
+	SIFT_CHECK(!sift_compact_drains_l0(ps.d, ps.n, &group, SIFT_COMPACT_L0_MAX, false, 0.1));
 }
 
 static void

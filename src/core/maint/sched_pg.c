@@ -598,6 +598,7 @@ sift_maint_step_end(void)
 #endif
 	step_accounting = false;
 	sift_maint_step_lock_reset();
+	sift_pacer_reset_options();
 }
 
 bool

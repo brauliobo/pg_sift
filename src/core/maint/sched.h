@@ -190,8 +190,18 @@ typedef enum SiftMaintKick
 	SIFT_KICK_DEFERRED
 } SiftMaintKick;
 
-typedef struct SiftMaintPartKey
+extern int sift_max_derived_workers;
+
+typedef struct SiftRefreshPolicy
 {
+	uint64		dirty;
+	double		trigger;
+	int			delay_ms;
+} SiftRefreshPolicy;
+
+typedef union SiftMaintPartKey
+{
+	SiftRefreshPolicy refresh;
 	uint8		lo[SIFT_BOUND_BYTES];
 } SiftMaintPartKey;
 
@@ -629,6 +639,8 @@ extern const char *sift_maint_phase_name(SiftMaintPhase phase);
 extern SiftPacerTier sift_maint_kind_tier(SiftMaintKind kind);
 extern uint32 sift_maint_kind_urgency(SiftMaintKind kind);
 /* A request asked again before it is queued (the same transaction): the wake and the urgency of either, at the higher tier of the two */
+extern SiftPacerTier sift_maint_request_tier(const SiftMaintReq *r);
+extern uint32 sift_maint_request_score(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier);
 extern void sift_maint_req_merge(SiftMaintReq *prev, const SiftMaintReq *req);
 extern uint32 sift_maint_score(SiftPacerTier tier, uint32 urgency);
 extern uint32 sift_maint_aged_score(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz now);
@@ -861,6 +873,7 @@ extern void sift_maint_set_cursor(const SiftMaintClaim *claim, const SiftMaintCu
 extern SiftTailCursor sift_maint_tail_cursor(Oid rel);
 extern void sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor);
 extern void sift_maint_rescan_db(void);
+extern pg_atomic_uint64 *sift_pacer_wal_bucket(SiftMaintShmem *m);
 extern int	sift_pacer_wal_rate_kbps(void);
 extern Size sift_maint_worker_budget_bytes(int nparticipants, int noperators);
 #endif

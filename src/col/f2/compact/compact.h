@@ -172,8 +172,15 @@ extern SiftCompactRanges *sift_compact_ranges_begin(Relation rel, uint32 part_id
 extern void sift_compact_ranges_end(SiftCompactRanges *ranges);
 extern bool sift_compact_granules_overlap(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b);
 
+typedef struct SiftCompactPolicy
+{
+	int			l0_threshold;
+	double		dead_scale;
+} SiftCompactPolicy;
+
 typedef struct SiftCompactChain
 {
+	SiftCompactPolicy policy;
 	const uint64 *fold_gens;
 	int			nfold;
 	uint16		dirty_time;
@@ -189,10 +196,16 @@ typedef struct SiftCompactChain
  * for ever, a read opening each one; one to a partition leaves nothing a compaction could merge */
 extern bool sift_compact_l0_crowded_count(uint64 l0, uint32 n);
 extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
-extern bool sift_compact_dead_l0(const SiftPartDesc *part);
+static inline bool
+sift_compact_dead_due(uint64 dead, uint64 rows, double scale)
+{
+	return dead > 0 && (double) dead / rows >= scale;
+}
+
+extern bool sift_compact_dead_l0(const SiftPartDesc *part, double scale);
 /* Whether the group takes parts of level 0 only (dead_only: dead ones only) and joins none */
-extern bool sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only);
-extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead);
+extern bool sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only, double scale);
+extern bool sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead, double scale);
 extern bool sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut, bool keep_dead);
 
 extern SiftCompactGroup *sift_compact_plan_chained(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, const SiftCompactChain *chain, int *ngroups);

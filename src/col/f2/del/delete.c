@@ -480,7 +480,7 @@ typedef struct LockfreePartWork
 	SiftPartDesc out;
 	SiftDvAppend *append;
 	uint32		orig_stream_len;
-	bool		has_marks;
+	int			marks;
 } LockfreePartWork;
 
 static void
@@ -603,7 +603,7 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		{
 			LockfreePartWork *w = &work[p];
 
-			w->has_marks = true;
+			w->marks = mk.n;
 			if (dead_rows != NULL)
 				w->orig_stream_len = sift_dv_image_header(dead_rows)->stream_len;
 			if (!unaborted && sift_dvd_part_takes(d))
@@ -653,9 +653,9 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		LockfreePartWork *w = &work[p];
 		SiftPartDesc *d = &parts[p];
 
-		if (!w->has_marks)
+		if (w->marks == 0)
 			continue;
-		sift_derived_request_for_base_part(rel, part_id, d->level > 0);
+		sift_derived_request_for_base_part(rel, part_id, d->level > 0, w->marks);
 		if (w->append != NULL)
 		{
 			const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
@@ -809,7 +809,7 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 				sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 			}
 			if (mk.n > 0)
-				sift_derived_request_for_base_part(rel, part_id, d->level > 0);
+				sift_derived_request_for_base_part(rel, part_id, d->level > 0, mk.n);
 			resolved += mk.n; remaining -= mk.n;
 			MemoryContextSwitchTo(outer); (void) sift_mem_used(mem); MemoryContextReset(part_cx);
 		}

@@ -13,6 +13,7 @@
 #include "utils/timestamp.h"
 
 #include "bm25/am.h"
+#include "core/maint/options.h"
 #include "core/catname.h"
 #include "core/compat.h"
 #include "core/limits.h"
@@ -256,7 +257,7 @@ worker_step(Oid indexoid, TimestampTz start, BlockNumber lockblk, SiftJob job)
 	if (index != NULL)
 	{
 		/* the lock is busy when a VACUUM is at it, which then does the work */
-		if (is_sift(index) && ConditionalLockPage(index, lockblk, ExclusiveLock) &&
+		if (is_sift(index) && sift_maint_worker_options(index) && ConditionalLockPage(index, lockblk, ExclusiveLock) &&
 			maint_lock_mode(index, false, RowExclusiveLock))
 		{
 			uint64		busy = 0;
@@ -316,7 +317,7 @@ worker_main(Datum main_arg, bool promote)
 		if (index != NULL)
 		{
 			/* the reads that asked are in the memory of their backend: judged again is whether the buffer is still worth a segment */
-			if (is_sift(index) && open_buffer_due(index, false))
+			if (is_sift(index) && sift_maint_worker_options(index) && open_buffer_due(index, false))
 				sift_wbuf_seal(index, true);
 			index_close(index, RowExclusiveLock);
 		}

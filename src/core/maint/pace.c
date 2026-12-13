@@ -245,7 +245,7 @@ wal_pace(void)
 	if (m == NULL)
 		return;
 	INSTR_TIME_SET_CURRENT(now);
-	due = wal_reserve(&m->wal_next, INSTR_TIME_GET_MICROSEC(now), bytes, sift_pacer_wal_rate_kbps());
+	due = wal_reserve(sift_pacer_wal_bucket(m), INSTR_TIME_GET_MICROSEC(now), bytes, sift_pacer_wal_rate_kbps());
 	if ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) <= 0 || sift_maint_step_lock_waiter())
 		return;
 	sift_maint_waiting_pace(true);

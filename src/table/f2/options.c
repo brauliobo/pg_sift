@@ -28,6 +28,7 @@
 
 const char *const sift_tbl_f2_option_names[] = {
 	"compression", "key_order", "paths", "dead_rewrite_pct", "auto_defrag", "scope", "connect", "preagg", "sketches", "time_slice", "skip_index",
+	"compact_l0_threshold", "dead_scale_factor",
 };
 
 const char *const sift_tbl_f2_hidden_option_names[] = {
@@ -41,7 +42,9 @@ typedef enum OptKind
 	OPT_BOOL,
 	OPT_PCT,
 	OPT_KB,
-	OPT_MB
+	OPT_MB,
+	OPT_L0,
+	OPT_SCALE
 } OptKind;
 
 static const OptKind hidden_kinds[] = {
@@ -49,10 +52,10 @@ static const OptKind hidden_kinds[] = {
 };
 
 static const OptKind documented_kinds[] = {
-	OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_PCT, OPT_BOOL, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT,
+	OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_PCT, OPT_BOOL, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_TEXT, OPT_L0, OPT_SCALE,
 };
 
-StaticAssertDecl(lengthof(sift_tbl_f2_option_names) == SIFT_TBL_F2_OPTIONS, "eleven documented sift_table options");
+StaticAssertDecl(lengthof(sift_tbl_f2_option_names) == SIFT_TBL_F2_OPTIONS, "documented sift_table options");
 StaticAssertDecl(lengthof(sift_tbl_f2_hidden_option_names) == SIFT_TBL_F2_HIDDEN_OPTIONS, "thirteen hidden Format 1 options");
 StaticAssertDecl(lengthof(hidden_kinds) == SIFT_TBL_F2_HIDDEN_OPTIONS && lengthof(documented_kinds) == SIFT_TBL_F2_OPTIONS, "a kind for every option");
 
@@ -69,9 +72,14 @@ static bool
 value_ok(OptKind kind, const char *value)
 {
 	bool		b;
+	double		scale;
 
 	switch (kind)
 	{
+		case OPT_L0:
+			return int_in(value, 0, 2, INT_MAX) || int_in(value, 0, -1, -1);
+		case OPT_SCALE:
+			return parse_real(value, &scale, 0, NULL) && (scale == -1 || (scale >= 0 && scale <= 1));
 		case OPT_TEXT:
 			return *value != '\0';
 		case OPT_BOOL:
@@ -141,6 +149,8 @@ char *
 sift_tbl_f2_option_default(const char *name, const char **setting)
 {
 	*setting = NULL;
+	if (strcmp(name, "compact_l0_threshold") == 0 || strcmp(name, "dead_scale_factor") == 0)
+		return pstrdup("-1");
 	if (strcmp(name, "dead_rewrite_pct") == 0)
 	{
 		*setting = "sift.dead_rewrite_pct";
@@ -283,6 +293,10 @@ store_value(const char *name, const char *value, void *arg)
 		return;
 	if (i == 3)
 		(void) parse_int(value, &o->dead_rewrite_pct, 0, NULL);
+	else if (i == 11)
+		(void) parse_int(value, &o->compact_l0_threshold, 0, NULL);
+	else if (i == 12)
+		(void) parse_real(value, &o->dead_scale_factor, 0, NULL);
 	else if (i == 4)
 	{
 		if (parse_bool(value, &b))
@@ -296,6 +310,8 @@ static void
 sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 {
 	o->key_order = o->paths = o->compression = o->scope = o->connect = o->preagg = o->sketches = o->skip_index = o->time_slice = MemoryContextStrdup(cx, "");
+	o->compact_l0_threshold = -1;
+	o->dead_scale_factor = -1;
 	o->auto_maint = true;
 	o->vacuum_truncate = true;
 	o->track_changes = true;

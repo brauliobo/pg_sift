@@ -102,6 +102,8 @@ typedef struct SiftF2StoreOpts
 	char	   *sketches;
 	char	   *skip_index;
 	char	   *time_slice;
+	int			compact_l0_threshold;
+	double		dead_scale_factor;
 	int			dead_rewrite_pct;	/* 0: sift.dead_rewrite_pct */
 	bool		auto_maint;
 	bool		vacuum_truncate;

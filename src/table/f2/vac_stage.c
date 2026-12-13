@@ -14,12 +14,12 @@
 #define SIFT_VAC_EXPANSION 8
 
 bool
-sift_vac_needs_compaction(const SiftPartDesc *d, FullTransactionId target, int dead_pct, bool keep_dead)
+sift_vac_needs_compaction(const SiftPartDesc *d, FullTransactionId target, double dead_scale, bool keep_dead)
 {
 	if (d->ext_flags & SIFT_PART_EXT_REMOTE)
 		return false;
 	/* STOR[STOR-TBL-04]: dead-part compaction gate (relopt dead_rewrite_pct + 0-WAL drop when ndead==nrows) */
-	return d->level == 0 || (!keep_dead && d->nrows > 0 && d->ndead * 100 >= d->nrows * (uint64) dead_pct) ||
+	return d->level == 0 || (!keep_dead && sift_compact_dead_due(d->ndead, d->nrows, dead_scale)) ||
 		((d->flags & SIFT_PART_FLAG_UNFROZEN) != 0 && FullTransactionIdPrecedes(d->min_xid, target));
 }
 
@@ -85,7 +85,7 @@ stage_chunks(SiftCompactBatch *b, SiftSpool *ordered, SiftSpoolPool *pool, uint6
 }
 
 static bool
-vac_classify_parts(Relation rel, const SiftPartitionEntry *e, FullTransactionId target, int dead_pct, SiftVacRuns *runs, SiftSpool *keep)
+vac_classify_parts(Relation rel, const SiftPartitionEntry *e, FullTransactionId target, double dead_scale, SiftVacRuns *runs, SiftSpool *keep)
 {
 	sift_phase_visit(sift_resource_id(table_vacuum_rewrite, vac_classify_parts_visits, count));
 	SiftSourceCursor cursor;
@@ -107,7 +107,7 @@ vac_classify_parts(Relation rel, const SiftPartitionEntry *e, FullTransactionId 
 				sift_source_close(&cursor);
 				return false;
 			}
-			if (sift_vac_needs_compaction(d, target, dead_pct, false))
+			if (sift_vac_needs_compaction(d, target, dead_scale, false))
 				page.parts[n++] = *d;
 			else
 			{
@@ -179,7 +179,7 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 	SiftCompactBatch *b;
 	SiftSpool  *keep, *ordered;
 	uint64		version;
-	int			dead_pct = store->opts.dead_rewrite_pct > 0 ? store->opts.dead_rewrite_pct : sift_dead_rewrite_pct;
+	double		dead_scale = sift_f2_compact_policy(rel).dead_scale;
 	uint64		remaining = *left;
 	MemoryContext old = CurrentMemoryContext;
 
@@ -188,7 +188,7 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 	if ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) || sift_f2s_bridge_needed(rel))
 		return false;
 	keep = sift_spool_pool(&pool);
-	bool		compatible = vac_classify_parts(rel, &entry, target, dead_pct, &runs, keep);
+	bool		compatible = vac_classify_parts(rel, &entry, target, dead_scale, &runs, keep);
 
 	if (!compatible || !runs.runs)
 	{

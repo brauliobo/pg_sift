@@ -16,6 +16,9 @@
 #include "utils/memutils.h"
 #include "utils/timestamp.h"
 
+#include "core/maint/options.h"
+#include "core/derived.h"
+#include "core/test_phase.h"
 #include "core/shm/dsmreg.h"
 #include "core/maint/pacer.h"
 #include "core/maint/maint.h"
@@ -87,6 +90,7 @@ typedef struct SiftPacerRelWrite
 	Oid			db;
 	Oid			rel;
 	uint64		bytes;
+	pg_atomic_uint64 next;
 	TimestampTz window_start;
 } SiftPacerRelWrite;
 
@@ -147,6 +151,7 @@ telemetry_init(SIFT_DSM_INIT_ARGS)
 	for (int i = 0; i < WAL_REL_SLOTS; i++)
 	{
 		SpinLockInit(&t->rel_wal[i].lock);
+		pg_atomic_init_u64(&t->rel_wal[i].next, 0);
 		t->rel_wal[i].db = t->rel_wal[i].rel = InvalidOid;
 		t->rel_wal[i].bytes = 0;
 		t->rel_wal[i].window_start = 0;
@@ -489,6 +494,12 @@ sift_pacer_queue_relation(Oid rel)
 	queue_rel = rel;
 }
 
+static SiftPacerRelWrite *
+rel_write_slot(SiftPacerTelemetry *t, Oid rel)
+{
+	return &t->rel_wal[sift_fmix64(((uint64) MyDatabaseId << 32) | rel) % WAL_REL_SLOTS];
+}
+
 void
 sift_pacer_note_rel_write(Oid rel, uint64 bytes)
 {
@@ -499,7 +510,7 @@ sift_pacer_note_rel_write(Oid rel, uint64 bytes)
 	if (!OidIsValid(rel) || bytes == 0)
 		return;
 	t = telemetry();
-	rw = &t->rel_wal[sift_fmix64(((uint64) MyDatabaseId << 32) | rel) % WAL_REL_SLOTS];
+	rw = rel_write_slot(t, rel);
 	now = GetCurrentTimestamp();
 	SpinLockAcquire(&rw->lock);
 	if (rw->db != MyDatabaseId || rw->rel != rel || now - rw->window_start >= WAL_REL_WINDOW_US)
@@ -526,7 +537,7 @@ rel_wal_boost_pct(SiftPacerTelemetry *t, Oid rel)
 
 	if (!OidIsValid(rel))
 		return 100;
-	rw = &t->rel_wal[sift_fmix64(((uint64) MyDatabaseId << 32) | rel) % WAL_REL_SLOTS];
+	rw = rel_write_slot(t, rel);
 	now = GetCurrentTimestamp();
 	SpinLockAcquire(&rw->lock);
 	if (rw->db == MyDatabaseId && rw->rel == rel && now - rw->window_start < WAL_REL_WINDOW_US)
@@ -629,19 +640,56 @@ sift_pacer_defer(SiftPacerTier tier, Oid rel)
 	return sift_pacer_defer_db(MyDatabaseId, tier, rel);
 }
 
+static int worker_delay = -1;
+static int worker_rate = -1;
+static pg_atomic_uint64 *worker_bucket;
+
+pg_atomic_uint64 *
+sift_pacer_wal_bucket(SiftMaintShmem *m)
+{
+	return worker_bucket ? worker_bucket : &m->wal_next;
+}
+
+
+bool
+sift_maint_worker_options(Relation rel)
+{
+	const SiftMaintOptions *opts = sift_maint_options(rel);
+
+	worker_delay = opts->delay;
+	worker_rate = opts->wal_rate;
+	worker_bucket = worker_rate < 0 ? NULL : &rel_write_slot(telemetry(), RelationGetRelid(rel))->next;
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate && opts->enabled && sift_am_oid_is_derived(rel->rd_rel->relam))
+	{
+		elog(LOG, "sift test: derived delay=%d wal=%d memory=%d", worker_delay, sift_pacer_wal_rate_kbps(), sift_mem_maint_kb());
+		sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_WORKER);
+	}
+#endif
+	return opts->enabled;
+}
+
+void
+sift_pacer_reset_options(void)
+{
+	worker_delay = worker_rate = -1;
+	worker_bucket = NULL;
+}
+
 void
 sift_pacer_pause(SiftPacerTier tier, Oid rel)
 {
+	const int delay = worker_delay < 0 ? sift_maintenance_cost_delay : worker_delay;
 	SiftPacerTelemetry *t = telemetry();
 	SiftPaceDecision d = current_for_db(t, MyDatabaseId, false);
 	int			ms;
 
 	if (d.mode < SIFT_PACE_THROTTLED && relation_yielded(t, MyDatabaseId, OidIsValid(rel) ? rel : queue_rel, GetCurrentTimestamp()))
 		d = (SiftPaceDecision) {SIFT_PACE_THROTTLED, 0};
-	ms = sift_pacer_delay_ms(&d, tier, sift_maintenance_cost_delay);
+	ms = sift_pacer_delay_ms(&d, tier, delay);
 
 	if (ms < 0)
-		ms = sift_pacer_delay_ms(&d, SIFT_TIER_P1, sift_maintenance_cost_delay);
+		ms = sift_pacer_delay_ms(&d, SIFT_TIER_P1, delay);
 	ms = Max(ms, 2);
 #ifdef SIFT_TESTING
 	elog(LOG, "sift test: throttle nap");	/* maint_cost_delay counts the naps of the worker: they follow from the pages it wrote, not from the clock */
@@ -674,20 +722,21 @@ sift_maint_ring_open(void)
 int
 sift_pacer_wal_rate_kbps(void)
 {
+	const int rate = worker_rate < 0 ? sift_maintenance_wal_rate : worker_rate;
 	SiftPacerTelemetry *t = telemetry();
 	SiftPaceDecision d = current_for_db(t, MyDatabaseId, false);
 	const int	moderate_ceiling = 4096;
 	int			ceiling = d.mode == SIFT_PACE_FULL ? 8192 : d.mode == SIFT_PACE_MODERATE ? moderate_ceiling : 1024;
 	uint64		lag;
 
-	if (sift_maintenance_wal_rate > 0)
-		ceiling = Min(ceiling, sift_maintenance_wal_rate);
+	if (rate > 0)
+		ceiling = Min(ceiling, rate);
 	if (sift_maint_standby_lag(&lag))
 	{
 		ceiling = Max(1, ceiling / 2);
 		return lag >= SIFT_STANDBY_SLOW_LAG ? Min(ceiling, 1024) : ceiling;
 	}
-	if (sift_maintenance_wal_rate > 0 || !sift_worker_paced() || sift_worker_tier() != SIFT_TIER_P0)
+	if (rate > 0 || !sift_worker_paced() || sift_worker_tier() != SIFT_TIER_P0)
 		return ceiling;
 	if (d.mode == SIFT_PACE_MODERATE)
 		return ceiling * rel_wal_boost_pct(t, queue_rel) / 100;

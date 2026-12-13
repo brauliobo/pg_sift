@@ -145,29 +145,29 @@ plannable(const SiftPartDesc *p, int level, bool cold)
 }
 
 bool
-sift_compact_dead_l0(const SiftPartDesc *part)
+sift_compact_dead_l0(const SiftPartDesc *part, double scale)
 {
-	return plannable(part, 0, part_is_cold(part)) && part_is_dead(part);
+	return plannable(part, 0, part_is_cold(part)) && sift_compact_dead_due(part->ndead, part->nrows, scale);
 }
 
 bool
-sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only)
+sift_compact_group_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, bool dead_only, double scale)
 {
 	if (group->join)
 		return false;
 	for (int i = 0; i < group->n; i++)
 		for (int j = 0; j < nparts; j++)
-			if (parts[j].part_gen == group->gens[i] && (parts[j].level != 0 || (dead_only && !sift_compact_dead_l0(&parts[j]))))
+			if (parts[j].part_gen == group->gens[i] && (parts[j].level != 0 || (dead_only && !sift_compact_dead_l0(&parts[j], scale))))
 				return false;
 	return true;
 }
 
 bool
-sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead)
+sift_compact_drains_l0(const SiftPartDesc *parts, int nparts, const SiftCompactGroup *group, int l0_count, bool keep_dead, double scale)
 {
 	const bool	dead_only = l0_count < SIFT_COMPACT_L0_MAX;
 
-	return !(dead_only && (l0_count != 1 || keep_dead)) && sift_compact_group_l0(parts, nparts, group, dead_only);
+	return !(dead_only && (l0_count != 1 || keep_dead)) && sift_compact_group_l0(parts, nparts, group, dead_only, scale);
 }
 
 /* The bytes of the parts above level 0 of a tier: what the parts of level 0 are small beside */
@@ -183,10 +183,12 @@ settled_bytes(const SiftPartDesc *parts, int nparts, bool cold)
 }
 
 static bool
-l0_due(int count, uint64 bytes, uint64 settled, bool crowded)
+l0_due(int count, uint64 bytes, uint64 settled, bool crowded, int threshold)
 {
+	if (threshold > 0 && count >= threshold)
+		return true;
 	return count >= sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX) || bytes >= SIFT_COMPACT_L0_BYTES ||
-		(count >= sift_limit(compact_l0_fanout, SIFT_COMPACT_L0_FANOUT) && bytes * SIFT_COMPACT_L0_SHARE >= settled) ||
+		(threshold <= 0 && count >= sift_limit(compact_l0_fanout, SIFT_COMPACT_L0_FANOUT) && bytes * SIFT_COMPACT_L0_SHARE >= settled) ||
 		(crowded && count >= 2);
 }
 
@@ -200,7 +202,7 @@ sift_compact_light_maybe(const SiftPartitionEntry *e, const SiftCompactCut *cut,
 
 	if (e->l0_count == 0 && l1 == 0)
 		return false;
-	return (e->l0_count > 0 && l0_due(e->l0_count, e->total_bytes, 0, true)) ||
+	return (e->l0_count > 0 && l0_due(e->l0_count, e->total_bytes, 0, true, 0)) ||
 		l1 >= l1_threshold() || small >= SIFT_COMPACT_SMALL_MIN ||
 		(!keep_dead && e->total_dead > 0) || (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 ||
 		(cut->tier && cut->at != PG_INT64_MIN && (e->flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0) ||
@@ -651,9 +653,12 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 }
 
 static bool
-bucket_part_is_dead(const SiftPartDesc *part, SiftCompactMode mode, bool rewrite_dead)
+bucket_part_is_dead(const SiftPartDesc *part, SiftCompactMode mode, bool rewrite_dead, const SiftCompactChain *chain)
 {
-	return (rewrite_dead ? part->ndead > 0 : part_is_dead(part)) &&
+	bool due = chain == NULL || chain->policy.l0_threshold == 0 ? part_is_dead(part) :
+		sift_compact_dead_due(part->ndead, part->nrows, chain->policy.dead_scale);
+
+	return (rewrite_dead ? part->ndead > 0 : due) &&
 		(mode == SIFT_COMPACT_FOREGROUND || part->level < SIFT_MAX_PART_LEVEL || !part_is_cold(part) ||
 		part->nbytes < SIFT_COMPACT_FLOOR_BYTES || l2_dead_bytes_due(part));
 }
@@ -744,7 +749,8 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		}
 	}
 	if (!dead_only && !rewrites)
-		all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded) :
+		all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded,
+							chain != NULL ? chain->policy.l0_threshold : 0) :
 			level == 1 && (uint32) count >= l1_threshold();
 	if (dead_only || level == 0)
 		small = 0;
@@ -756,7 +762,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 
 		if (taken[i] || !plannable(part, level, cold))
 			continue;
-		needs_rewrite = (!rewrites && ((!keep_dead && bucket_part_is_dead(part, mode, rewrite_dead)) ||
+		needs_rewrite = (!rewrites && ((!keep_dead && bucket_part_is_dead(part, mode, rewrite_dead, chain)) ||
 									  (!dead_only && sift_epoch_part_aged(part, cut, bounds_hold)) ||
 									  part_has_long_delta_chain(part, chain))) ||
 			(!dead_only && ef != NULL && ef->pe[i].straddles);
