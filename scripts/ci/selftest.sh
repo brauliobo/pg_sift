@@ -175,6 +175,10 @@ if [[ $MODE == --selftest ]]; then
 	if st_on flavors; then
 		# the smoke of the release library (release_library_tests): each name is a test the release build runs, or the quick tier would silently drop it
 		plan_of quick 18
+		for mode in plain cut disjoint; do
+			grep -q "^tap-shell-col/merge/flat_memory-$mode .* SIFT_MERGE_MODE=$mode " <<<"$PLAN_OUT" ||
+				{ echo "FAIL: missing merge memory measurements for $mode"; bad=1; }
+		done
 		prod=$(grep '^release-library-regress ' <<<"$PLAN_OUT")
 		for t in $STOCK_SMOKE; do [[ " $prod " == *" $t "* ]] || { echo "FAIL: $t of STOCK_SMOKE is not in the release-library-regress jobs (no test of that name, a slow or test-only one)"; bad=1; }; done
 		n=0; for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do [[ installcheck-${f%.sql} =~ $ASSERT_SKIP ]] && n=$((n + 1)); done

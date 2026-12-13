@@ -26,6 +26,13 @@ OLDCFG=${OLDCFG:-$NEWCFG}
 OLD_MAJOR=$("$OLDCFG" --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 if ((OLD_MAJOR < $(sed -n 's/^PG_MIN_MAJOR *= *\([0-9]*\).*/\1/p' "$REPO/Makefile" | head -n 1))); then OLDCFG=$NEWCFG; OLD_MAJOR=$PG_MAJOR; fi
 
+if [[ ${1:-} == --build-old ]]; then
+	((OLD_MAJOR != PG_MAJOR)) || exit 0
+	build_old "$OLDCFG" "$2" || { tail -n 20 "$TAPDIR/old-build.log"; exit 1; }
+	rm -rf "$TAPDIR/old-src" && echo "testing pg$OLD_MAJOR" >"$2/.flavor"
+	exit $?
+fi
+
 OV=$TAPDIR/overlay
 trap 'pg_ctl -D "$(dir old)/data" -m immediate stop >/dev/null 2>&1; cleanup; ((NFAIL)) || rm -rf "$(dir old)" "$(dir new2)" "$OV" "$TAPDIR/old-src"' EXIT
 rm -rf "$OV"

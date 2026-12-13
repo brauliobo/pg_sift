@@ -72,9 +72,16 @@ isolation_slices() { local k; for (( k = 1; k <= ISOLATION_SLICES; k++ )); do jo
 declare -A POOLED_TAP=()
 while IFS= read -r f; do f=${f#"$REPO/test/t/"}; POOLED_TAP[${f%.sh}]=1; done < <(grep -rlx --include='*.sh' '# tap: pooled' "$REPO/test/t")
 tap_shell() {
-	local f
+	local f mode
 	for f in "$@"; do
-		if [[ -v POOLED_TAP[$f] ]]; then job "tap-shell-$f" tap-shell 1 env SIFT_POOLED_CLUSTER=1 "$S/pgtest.sh" tap "$f"
+		if [[ $f == col/merge/flat_memory ]]; then
+			skipped "tap-shell-$f" && continue
+			for mode in plain cut disjoint; do
+				skipped "tap-shell-$f-$mode" && continue
+				kept "tap-shell-$f" || kept "tap-shell-$f-$mode" || continue
+				queue "tap-shell-$f-$mode" tap-shell 0 env "SIFT_MERGE_MODE=$mode" "$S/pgtest.sh" tap "$f"
+			done
+		elif [[ -v POOLED_TAP[$f] ]]; then job "tap-shell-$f" tap-shell 1 env SIFT_POOLED_CLUSTER=1 "$S/pgtest.sh" tap "$f"
 		else job "tap-shell-$f" tap-shell 0 "$S/pgtest.sh" tap "$f"; fi
 	done
 }

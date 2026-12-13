@@ -146,7 +146,9 @@ tap-shell-bm25/rw_maint_conc	10	10	10	10
 tap-shell-col/dsm/directory	10	10	10	10
 tap-shell-col/f2/compact_par_shares	10	10	10	10
 tap-shell-col/f2/vacuum_parallel_xid	10	10	10	10
-tap-shell-col/merge/flat_memory	10	10	10	10
+tap-shell-col/merge/flat_memory-plain	10	10	10	10
+tap-shell-col/merge/flat_memory-cut	10	10	10	10
+tap-shell-col/merge/flat_memory-disjoint	10	10	10	10
 tap-shell-col/pg_repack	10	10	10	10
 tap-shell-col/reindex/two_indexes	10	10	10	10
 tap-shell-col/scope/kill_writes	10	10	10	10

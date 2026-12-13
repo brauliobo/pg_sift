@@ -52,7 +52,9 @@ installcheck-batch6	560
 tap-shell-col/build/standby_space	530
 tap-col/space	520
 isolation-2	510
-tap-shell-col/merge/flat_memory	510
+tap-shell-col/merge/flat_memory-plain	510
+tap-shell-col/merge/flat_memory-cut	510
+tap-shell-col/merge/flat_memory-disjoint	510
 installcheck-batch17	490
 plan-gate	460
 tap-shell-col/disk_growth	460

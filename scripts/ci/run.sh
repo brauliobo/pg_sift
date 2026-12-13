@@ -14,21 +14,34 @@ mapfile -t HARNESS < <(harness_checks)
 # the second is the node PostgreSQL::Test::Cluster makes, with the environment its test utilities set (untranslated messages)
 "$S/pgtest.sh" initdb-template "$SIFT_INITDB_TEMPLATE" || { failed=1; exit 1; }
 env -u LANGUAGE -u LC_ALL LC_MESSAGES=C initdb --no-sync -D "$INITDB_TEMPLATE" -A trust >/dev/null || { failed=1; exit 1; }
-step build build env ${PREBUILT:+SIFT_PREBUILT_ROOT="$PREBUILT"} "$S/pgtest.sh" install || { cat "$LOG/build.log"; failed=1; exit 1; }
+build_step() {
+	local name=$1
+	shift
+	step "$name" "$name" "$@" || { cat "$LOG/$name.log"; failed=1; exit 1; }
+}
+build_step build env ${PREBUILT:+SIFT_PREBUILT_ROOT="$PREBUILT"} "$S/pgtest.sh" install
 if [[ " ${J_ID[*]-} " =~ " "(installcheck-|regress-batch|release-library-regress) ]]; then
-	step smoke smoke env SIFT_FORMAT=2 "$S/pgtest.sh" smoke || { cat "$LOG/smoke.log"; failed=1; exit 1; }
+	build_step smoke env SIFT_FORMAT=2 "$S/pgtest.sh" smoke
 fi
 step simd-level simd-level "$S/build/simd-level.sh" || cat "$LOG/simd-level.log"
-# the 8-page flavour (scripts/run/scaling-gate.sh) is a second full build of the library, 1.1 trillion instructions: built once here, beside the lanes (the build stage of the workflow stages it,
-# SIFT_SB_DIR), not inside the first test that asks for it; a test that starts before it is done waits for it on the lock of scaling-gate.sh
+# Build dependencies before the pool so TAP wall budgets cover only the tests.
 if (( PG_MAJOR >= 18 )); then
-	for f in $(grep -rl --include='*.sh' 'scaling-gate\.sh' "$REPO/test/t"); do
-		f=${f#"$REPO/test/t/"}
-		[[ " ${J_ID[*]-} " == *" tap-shell-${f%.sh} "* ]] || continue
-		step sb-flavour sb-flavour "$S/run/scaling-gate.sh" build &
-		sbflavour=$!
+	declare -A uses_sb=()
+	while IFS= read -r f; do uses_sb[$f]=1; done < <(code_files 'scaling-gate\.sh')
+	for id in "${J_ID[@]}"; do
+		[[ $id == tap-shell-* ]] && tap_uses "$id" uses_sb || continue
+		build_step sb-flavour "$S/run/scaling-gate.sh" build
 		break
 	done
+	if [[ " ${J_ID[*]-} " == *" tap-shell-col/f2/pg_upgrade "* && -z ${SIFT_PREBUILT_OLD_ROOT:-} ]]; then
+		build_step upgrade-build env SIFT_REPO="$REPO" "$REPO/test/t/col/f2/pg_upgrade.sh" --build-old "$BASE/oldroot"
+		export SIFT_PREBUILT_OLD_ROOT=$BASE/oldroot
+	fi
+	if [[ " ${J_ID[*]-} " == *" release-library-regress "* && -z ${SIFT_PREBUILT_RELEASE:-} ]]; then
+		build_step release-build env -u SIFT_BUILD_DIR SIFT_TMP="$BASE/release" SIFT_STAGE=1 "$S/release/library.sh" --build
+		export SIFT_PREBUILT_RELEASE=$BASE/release/run/root
+		rm -rf "$BASE/release/src" "$BASE/release/run/build"
+	fi
 fi
 
 pool_lanes
@@ -38,7 +51,6 @@ for (( n = 1; n <= LANES; n++ )); do
 	pids+=($!)
 done
 wait ${pids[@]+"${pids[@]}"} ${lint:-} ${spantest:-}
-[[ -z ${sbflavour:-} ]] || wait "$sbflavour" || { cat "$LOG/sb-flavour.log"; failed=1; }
 # exclusive jobs run after the lane clusters have stopped
 for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done
 step leakcheck leakcheck "$S/mem/leakcheck.sh" scan "$BASE"

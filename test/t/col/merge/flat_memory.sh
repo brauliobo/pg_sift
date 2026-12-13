@@ -41,7 +41,12 @@ SLOPE_MAX=8
 ESET=1024
 LIMITS="eset_rows=$ESET"
 
-plan 20
+case ${SIFT_MERGE_MODE:-} in
+	plain|cut) modes=("$SIFT_MERGE_MODE"); plan 6 ;;
+	disjoint) modes=(disjoint); plan 8 ;;
+	"") modes=(plain cut disjoint); plan 20 ;;
+	*) bail "unknown merge mode $SIFT_MERGE_MODE" ;;
+esac
 node_init mf 90 "sift.test_create_format1 = on
 autovacuum = off
 max_parallel_workers_per_gather = 0
@@ -111,7 +116,7 @@ top() { awk -v k="$2" '$1 == "inb" && ++i <= k { s += $2 } END { print s + 0 }' 
 fit() { awk 'NF { n++; x[n] = $1; y[n] = $2; sx += $1; sy += $2 } END { mx = sx / n; my = sy / n; for (i = 1; i <= n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ^ 2 } printf "%.0f\n", sxy / sxx }' <<<"$1"; }
 
 U=$((SB_PAGES * TUPLES_PAGE))
-for mode in plain cut disjoint; do
+for mode in "${modes[@]}"; do
 	cut=off; [[ $mode == plain ]] || cut=k_mid
 	# Seven segments of 0.5 to 1.5 partitions, apart in the key, are the minimum a forced merge leaves (the merge writes nothing): the disjoint steps are all past it
 	first=${SATURATED[$mode]}
