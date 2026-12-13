@@ -3637,10 +3637,7 @@ col/f2/compact/plan.c	allocate*2 loop*4	add_group_ex
 col/f2/compact/plan.c	allocate*3 loop	strays_of
 col/f2/compact/plan.c	loop	component_end fit_budget hosts overlaps_group part_is_stray plan_l2_small settled_bytes sift_compact_l0_crowded
 col/f2/compact/plan.c	loop*2	plan_bucket plan_strays sift_compact_group_l0
-col/f2/compact/plan.c	loop*3	plan_overlap
-col/f2/compact/plan.c	loop*4	attach_l2_overlaps
 col/f2/compact/ranges.c	allocate*2	sift_compact_ranges_begin
-col/f2/compact/ranges.c	loop	sift_compact_granules_overlap
 col/f2/compact/reorder.c	allocate loop*3	sift_compact_reorder_next
 col/f2/compact/reorder.c	allocate*4	sift_compact_reorder_begin
 col/f2/compact/reorder.c	loop*4	sift_compact_reorder_add
@@ -3992,7 +3989,6 @@ col/f2/del/slab.c	allocate loop	settled_deletes
 col/f2/del/slab.c	allocate*2 loop	slab_tids
 col/f2/del/slab.c	allocate*3 loop*2	sift_del_slab_flush
 col/f2/del/slab.c	loop	sift_del_slab_hits
-col/f2/del/slab.c	read	sift_l0_href_flush_due
 col/f2/derived/am_base.c	allocate callback	ambuild amvacuumcleanup
 col/f2/derived/am_base.c	callback	ambuildempty ambulkdelete aminsert derived_ambeginscan derived_amendscan derived_amrescan derived_costestimate derived_validate
 col/f2/derived/bind.c	allocate	sift_derived_base_of sift_derived_bound sift_derived_plan_base_oid
@@ -4088,15 +4084,12 @@ col/f2/inspect.c	loop*2	census_pages_fast granule_bytes stream_bytes
 col/f2/inspect.c	loop*3	census_streams
 col/f2/inspect.c	sql	sift_shrink_detail
 col/f2/journal.c	allocate	read_slot
-col/f2/journal.c	allocate*2	collect_keys hold
+col/f2/journal.c	allocate*2	collect_keys
 col/f2/journal.c	allocate*2 callback	f2_changed
-col/f2/journal.c	allocate*2 loop	note_void
 col/f2/journal.c	callback	f2_inserted_rows f2_take f2_vouches sift_f2_journal_on sift_f2_journal_ready
 col/f2/journal.c	callback loop	f2_state
-col/f2/journal.c	loop	dropped journal_subxact journal_trim keys_unique new_lineage sift_f2_journal_check sift_f2_journal_trim slot_latest_xid
-col/f2/journal.c	loop write	drop_records
+col/f2/journal.c	loop	journal_trim keys_unique new_lineage sift_f2_journal_check sift_f2_journal_trim slot_latest_xid
 col/f2/journal.c	loop*2	flush_index sift_f2_journal_flush track_state walk
-col/f2/journal.c	loop*2 write	write_into_slot
 col/f2/journal.c	loop*3	append_run
 col/f2/journal.c	read	lock_page
 col/f2/journal.c	write	sift_f2_journal_make sift_f2_journal_raise_trim
@@ -5015,14 +5008,12 @@ col/f2/store/store.c	loop*2	store_att_sig store_invalidate
 col/f2/tail.c	allocate	move_below move_pieces_locked publish_move
 col/f2/tail.c	allocate*2	move_scope
 col/f2/tail.c	allocate*2 loop*3	move_dv
-col/f2/tail.c	loop	find_part rehome_begin rehome_headers rehome_run relocate_cycles skip_packed slab_run_start top_above
+col/f2/tail.c	loop	find_part rehome_headers relocate_cycles skip_packed top_above
 col/f2/tail.c	loop*2	relocate_pieces relocate_run
 col/f2/tail.c	read	copy_dv_page
-col/f2/tail_collect.c	allocate loop*3	sift_tail_collect
 col/f2/tail_collect.c	allocate*2 loop	add_part
 col/f2/tail_collect.c	allocate*7 loop	tail_add
-col/f2/tail_collect.c	loop	admit_list movable_part sift_tail_rehome_manifest
-col/f2/tail_collect.c	loop*2	sift_tail_relist
+col/f2/tail_collect.c	loop	movable_part
 col/f2/tail_collect.c	loop*3	add_scopes
 col/f2/tail_plan.h	allocate loop*2	sift_tail_pick
 col/f2/tail_plan.h	loop	sift_tail_blocks_from sift_tail_stream_hi
@@ -5645,7 +5636,7 @@ core/f2/fsm/chain.c	loop*2 write	sift_fsm_spill_root_slab
 core/f2/fsm/chain.c	read	read_chain_buf
 core/f2/fsm/chain.c	write	chain_page_new chain_pick slab_set
 core/f2/fsm/chain.c	write*2	recycle_empty_step
-core/f2/fsm/check.c	loop	sift_fsm_rehome_cut sift_fsm_root_reusable sift_fsm_slab_rehome_start sift_fsm_stats_fast split_slabs
+core/f2/fsm/check.c	loop	sift_fsm_root_reusable sift_fsm_slab_rehome_start sift_fsm_stats_fast split_slabs
 core/f2/fsm/check.c	loop*9	sift_fsm_check
 core/f2/fsm/coalesce.c	allocate*3 loop	sift_fsm_coalesce_window
 core/f2/fsm/coalesce.c	loop*2	read_window
@@ -6272,7 +6263,6 @@ table/f2/col_delta/fold.c	callback	fold_finish fold_folds_granule fold_folds_par
 table/f2/col_delta/fold.c	callback loop	fold_apply fold_row_tids
 table/f2/col_delta/fold.c	loop	flat_blocks gen_at note_rec_leaves part_scale place_hashed placed_twice prepared_holds trail_same_prefix trail_summarize
 table/f2/col_delta/fold.c	loop*2	survey
-table/f2/col_delta/fold.c	loop*4	sift_col_delta_fold_gens
 table/f2/col_delta/fold_idx.c	allocate loop	sift_col_delta_patch_widened
 table/f2/col_delta/fold_idx.c	allocate*2 loop	fold_bit_set sift_col_delta_fold_idx_add
 table/f2/col_delta/fold_idx.c	allocate*6 loop	sift_col_delta_fold_idx_new

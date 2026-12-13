@@ -113,7 +113,7 @@ pending_before
 t
 (1 row)
 pending_after
-recs=0 pages=0
+recs=1 pages=1
 (1 row)
 only_target_compacted
 t
@@ -140,7 +140,7 @@ pending_before
 t
 (1 row)
 pending_after
-recs=0 pages=0
+recs=1 pages=1
 (1 row)
 only_target_compacted
 t

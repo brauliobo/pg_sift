@@ -132,7 +132,7 @@ sift_tail_move_blocks(const SiftTailPart *part, BlockNumber cut)
 }
 
 static inline bool
-sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool slab_pins, uint64 free_blocks, BlockNumber min_gap, BlockNumber from, BlockNumber *cut)
+sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool require_end, uint64 free_blocks, BlockNumber min_gap, BlockNumber from, BlockNumber *cut)
 {
 	BlockNumber lo = from, hi = hw;
 	bool		holds_end = false;
@@ -143,7 +143,7 @@ sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, Bl
 			lo = Max(lo, span[i].hi);
 		holds_end |= span[i].hi == hw;
 	}
-	if (slab_pins && !holds_end)
+	if (require_end && !holds_end)
 		return false;
 	while (lo < hi)
 	{

@@ -17,7 +17,11 @@
     "col/f2/compact/plan.c@epoch_ordered",
     "col/f2/compact/plan.c@plan_groups",
     "col/f2/compact/plan.c@sift_compact_plan_all_cut",
-    "col/f2/vacuum/maint.c@compact_walk"
+    "col/f2/vacuum/maint.c@compact_walk",
+    "col/f2/compact/plan.c@attach_l2_overlaps",
+    "col/f2/compact/plan.c@plan_overlap",
+    "col/f2/compact/ranges.c@marks_overlap",
+    "col/f2/compact/tiered.c@sift_compact_pressure_target"
   ],
   "windows": 1,
   "inputs": {
@@ -33,7 +37,11 @@
     "epoch_end.visits": "col/f2/compact/plan.c@epoch_end",
     "epoch_ordered.visits": "col/f2/compact/plan.c@epoch_ordered",
     "compact_plan_all_cut.visits": "col/f2/compact/plan.c@sift_compact_plan_all_cut",
-    "compact_walk.visits": "col/f2/vacuum/maint.c@compact_walk"
+    "compact_walk.visits": "col/f2/vacuum/maint.c@compact_walk",
+    "attach_l2_overlaps.visits": "col/f2/compact/plan.c@attach_l2_overlaps",
+    "plan_overlap.visits": "col/f2/compact/plan.c@plan_overlap",
+    "marks_overlap.visits": "col/f2/compact/ranges.c@marks_overlap",
+    "compact_pressure_target.visits": "col/f2/compact/tiered.c@sift_compact_pressure_target"
   },
   "resources": [
     ["compact_write_slice.visits", "count", "observed", "sum", "visit", null, "report"],
@@ -44,7 +52,11 @@
     ["epoch_ordered.visits", "count", "observed", "sum", "visit", null, "report"],
     ["plan_groups.visits", "count", "observed", "sum", "visit", null, "report"],
     ["compact_plan_all_cut.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["compact_walk.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["compact_walk.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["attach_l2_overlaps.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["plan_overlap.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["marks_overlap.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_pressure_target.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_compact/plan",
   "fixture": "test/sql/col/f2/build_compact_windows.sql",

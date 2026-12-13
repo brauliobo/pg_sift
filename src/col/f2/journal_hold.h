@@ -1,0 +1,149 @@
+#ifndef SIFT_F2_JOURNAL_HOLD_H
+#define SIFT_F2_JOURNAL_HOLD_H
+
+typedef struct Held
+{
+	Oid			index;
+	uint32		slot, kind;
+	TransactionId xid;
+	SubTransactionId subid;
+	int64		key;
+	uint64		tid;
+	uint64		attrs;
+} Held;
+
+static struct
+{
+	Held	   *recs;
+	int			n, cap, flushed;	/* flushed: of the flush under way, the first records written */
+	bool		hooked, flushing;
+} held;
+
+static int
+held_order(const Held *x, const Held *y, bool match_tid)
+{
+	if (x->index != y->index)
+		return SIFT_CMP3(x->index, y->index);
+	if (x->xid != y->xid)
+		return SIFT_CMP3(x->xid, y->xid);
+	if (match_tid && x->tid != y->tid)
+		return SIFT_CMP3(x->tid, y->tid);
+	return x->kind != y->kind ? SIFT_CMP3(x->kind, y->kind) : SIFT_CMP3(x->key, y->key);
+}
+
+static int
+held_cmp(const void *a, const void *b)
+{
+	return held_order(a, b, false);
+}
+
+static int
+by_tid(const void *a, const void *b)
+{
+	return held_order(a, b, true);
+}
+
+static void
+journal_xact(XactEvent event, void *arg)
+{
+	if (event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE)
+		sift_f2_journal_flush();
+	else if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT)
+	{
+		held.recs = NULL;
+		held.n = held.cap = 0;
+	}
+}
+
+/* The writes of a subtransaction that rolls back are no change: they leave with it, and those of one that commits are its parent's */
+static void
+journal_subxact(SubXactEvent event, SubTransactionId mysubid, SubTransactionId parentsubid, void *arg)
+{
+	sift_phase_visit(sift_resource_id(col_journal_update, journal_subxact_visits, count));
+	int			kept = 0;
+
+	if (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB)
+		return;
+	for (int i = 0; i < held.n; i++)
+	{
+		if (held.recs[i].subid == mysubid && event == SUBXACT_EVENT_ABORT_SUB)
+			continue;
+		held.recs[kept] = held.recs[i];
+		held.recs[kept++].subid = held.recs[i].subid == mysubid ? parentsubid : held.recs[i].subid;
+	}
+	held.n = kept;
+}
+
+static void
+hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
+{
+	sift_phase_visit(sift_resource_id(col_journal_update, hold_visits, count));
+	TransactionId xid = GetCurrentTransactionId();
+	SubTransactionId subid = GetCurrentSubTransactionId();
+
+	sift_xact_touch();
+	if (!held.hooked)
+	{
+		sift_xact_callback(journal_xact, NULL);
+		sift_subxact_callback(journal_subxact, NULL);
+		held.hooked = true;
+	}
+	if (held.n == KJ_HOLD_MAX)
+		sift_f2_journal_flush();
+	if (held.n == held.cap)
+	{
+		held.cap = held.cap == 0 ? 256 : held.cap * 2;
+		held.recs = held.recs == NULL ? MemoryContextAlloc(TopTransactionContext, held.cap * sizeof(Held)) : repalloc(held.recs, held.cap * sizeof(Held));
+	}
+	held.recs[held.n++] = (Held) {.index = index,.slot = xid % SIFT_KJ_SLOTS,.xid = xid,.subid = subid,.kind = kind,.key = key,.tid = tid,.attrs = attrs};
+}
+
+static int
+resolve_changes(Held *v, int n)
+{
+	sift_phase_visit(sift_resource_id(col_journal_update, resolve_changes_visits, count));
+	int			kept = 0;
+
+	qsort(v, n, sizeof(*v), by_tid);
+	for (int i = 0; i < n; i++)
+	{
+		Held	   *prev = kept ? &v[kept - 1] : NULL;
+
+		if (prev && v[i].kind == SIFT_KJ_ADD && prev->kind == SIFT_KJ_CHG && v[i].tid &&
+			v[i].tid == prev->tid && v[i].index == prev->index && v[i].xid == prev->xid)
+			continue;
+		v[kept++] = v[i];
+	}
+	qsort(v, kept, sizeof(*v), held_cmp);
+	n = 0;
+	for (int i = 0; i < kept; i++)
+	{
+		Held	   *prev = n ? &v[n - 1] : NULL;
+
+		if (prev && v[i].index == prev->index && v[i].xid == prev->xid && v[i].kind == prev->kind &&
+			(v[i].kind == SIFT_KJ_ADD || v[i].key == prev->key))
+		{
+			prev->attrs |= v[i].attrs;
+			if (v[i].kind == SIFT_KJ_ADD)
+				prev->key += v[i].key;
+		}
+		else
+			v[n++] = v[i];
+	}
+	return n;
+}
+
+static bool
+already_changed(const SiftKeyJrnlPage *jp, int prior, const SiftKeyJrnlSummary *stats, const Held *rec)
+{
+	sift_phase_visit(sift_resource_id(col_journal_update, already_changed_visits, count));
+	if (!prior || rec->kind != SIFT_KJ_CHG || TransactionIdPrecedes(rec->xid, stats->min_xid) ||
+		TransactionIdFollows(rec->xid, stats->max_xid))
+		return false;
+	for (int i = prior - 1; i >= 0; i--)
+		if (jp->rec[i].xid == rec->xid && jp->rec[i].kind == SIFT_KJ_CHG && jp->rec[i].key == rec->key)
+			return true;
+	return false;
+}
+
+#endif

@@ -28,6 +28,7 @@ static char		mock_pages[NBLKS][BLCKSZ] __attribute__((aligned(8)));
 static char		mock_xlog_copy[MAX_GENERIC_XLOG_PAGES][BLCKSZ] __attribute__((aligned(8)));
 static Buffer	mock_xlog_bufs[MAX_GENERIC_XLOG_PAGES];
 static int		mock_xlog_n;
+static int		mock_xlog_starts;
 static bool		mock_locked[NBLKS];
 static TransactionId mock_next_xid = 1000;
 static TransactionId mock_aborted_xids[64];
@@ -125,6 +126,7 @@ UnlockReleaseBuffer(Buffer buffer)
 GenericXLogState *
 GenericXLogStart(Relation relation)
 {
+	mock_xlog_starts++;
 	mock_xlog_n = 0;
 	return (GenericXLogState *) (uintptr_t) 1;
 }
@@ -388,9 +390,79 @@ test_xid_wraparound_horizon(void)
 	}
 }
 
+static void
+test_slot_upgrade(void)
+{
+	SiftKeyJrnlHeader h;
+	Page		page;
+	SiftKeyJrnlPage *jp;
+
+	mock_reset(99);
+	page = mock_pages[1];
+	jp = JP(page);
+	jp->version = SIFT_KJ_VERSION;
+	jp->nrec = 1;
+	jp->rec[0] = (SiftKeyJrnlRec) {.key = 5,.xid = 160,.kind = SIFT_KJ_CHG};
+	SiftPageSetUsed(page, offsetof(SiftKeyJrnlPage, rec) + sizeof(SiftKeyJrnlRec));
+	sift_page_seal(page);
+	SIFT_CHECK(read_header(&mock_rel, &h));
+	SIFT_CHECK(slot_stats(page).attrs == UINT64_MAX);
+	SiftKeyJrnlPage *copy = read_slot(&mock_rel, &h, 0);
+
+	SIFT_CHECK(copy->rec[0].key == 5);
+	pfree(copy);
+	push_batch(176, 6, 1);
+	SIFT_CHECK(jp->nrec == 2 && (jp->version & SIFT_KJ_SUMMARY));
+	SIFT_CHECK(slot_stats(page).min_xid == 160 && slot_stats(page).max_xid == 176);
+	SIFT_CHECK(slot_stats(page).attrs == UINT64_MAX);
+	SIFT_CHECK(!(jp->version & SIFT_KJ_CLEAN));
+	(void) sift_f2_journal_trim(&mock_rel);
+	SIFT_CHECK(jp->version & SIFT_KJ_CLEAN);
+	mock_xlog_starts = 0;
+	SIFT_CHECK(!sift_f2_journal_trim(&mock_rel));
+	SIFT_CHECK(mock_xlog_starts == 0);
+	jp->version = SIFT_KJ_VERSION;
+	jp->nrec = SIFT_KJ_LEGACY_CAP;
+	for (int i = 0; i < jp->nrec; i++)
+		jp->rec[i] = (SiftKeyJrnlRec) {.key = i,.xid = 160,.kind = SIFT_KJ_CHG};
+	SiftPageSetUsed(page, offsetof(SiftKeyJrnlPage, rec) + jp->nrec * sizeof(SiftKeyJrnlRec));
+	sift_page_seal(page);
+	copy = read_slot(&mock_rel, &h, 0);
+	SIFT_CHECK(copy->nrec == SIFT_KJ_LEGACY_CAP && copy->rec[copy->nrec - 1].key == copy->nrec - 1);
+	pfree(copy);
+	SIFT_CHECK(!sift_f2_journal_trim(&mock_rel));
+	SIFT_CHECK(jp->version == SIFT_KJ_VERSION && jp->nrec == SIFT_KJ_LEGACY_CAP);
+	push_batch(192, 7, 1);
+	SIFT_CHECK(JP(mock_pages[2])->nrec == 1 && JP(mock_pages[2])->rec[0].key == 7);
+}
+
+static void
+test_slot_attributes(void)
+{
+	Held		changes[] = {
+		{.index = 100,.xid = 160,.kind = SIFT_KJ_ADD,.key = 1,.tid = 42,.attrs = UINT64_MAX},
+		{.index = 100,.xid = 160,.kind = SIFT_KJ_CHG,.key = 7,.tid = 42,.attrs = sift_journal_attr(2)},
+		{.index = 100,.xid = 160,.kind = SIFT_KJ_CHG,.key = 7,.tid = 43,.attrs = sift_journal_attr(3)}
+	};
+
+	mock_reset(100);
+	held.recs = changes;
+	held.n = held.cap = lengthof(changes);
+	sift_f2_journal_flush();
+	SiftKeyJrnlSummary stats = slot_stats(mock_pages[1]);
+
+	SIFT_CHECK(JP(mock_pages[1])->nrec == 1 && JP(mock_pages[1])->rec[0].key == 7);
+	SIFT_CHECK(stats.attrs == (sift_journal_attr(2) | sift_journal_attr(3)));
+	SIFT_CHECK((stats.attrs & sift_journal_attr(1)) == 0 && stats.min_xid == 160 && stats.max_xid == 160);
+	push_batch(160, 7, 1);
+	SIFT_CHECK(JP(mock_pages[1])->nrec == 1);
+}
+
 int
 main(void)
 {
+	test_slot_attributes();
+	test_slot_upgrade();
 	test_600_row_single_txn();
 	test_multi_slot_capacity_and_abort_reclaim();
 	test_true_overflow_evicts_oldest();

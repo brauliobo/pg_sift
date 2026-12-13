@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/compact/compact.h"
 #include "col/f2/key_sig.h"
@@ -72,31 +73,49 @@ part_marks(SiftCompactRanges *ranges, const SiftPartDesc *d)
 	return range->marks.has_hi && range->marks.exact ? &range->marks : NULL;
 }
 
-bool
-sift_compact_granules_overlap(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b)
+static bool
+marks_overlap(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b, bool pruning)
 {
+	sift_phase_visit(sift_resource_id(col_compact_plan, marks_overlap_visits, count));
 	const SiftKeyMarks *x, *y;
 	uint32		i = 0, j = 0;
 
 	if (ranges == NULL || !(a->ext_flags & b->ext_flags & SIFT_PART_EXT_KEY_MARKS))
-		return true;
+		return !pruning;
 	x = part_marks(ranges, a);
 	y = part_marks(ranges, b);
 	if (x == NULL || y == NULL || !x->has_hi || !y->has_hi)
-		return true;
+		return !pruning;
 	while (i < x->ngranules && j < y->ngranules)
 	{
 		const uint8 *xhi = sift_key_marks_hi(x, i);
 		const uint8 *yhi = sift_key_marks_hi(y, j);
 
 		if (xhi == NULL || yhi == NULL)
-			return true;
+			return !pruning;
 		if (memcmp(xhi, sift_key_marks_lo(y, j), x->key_bytes) < 0)
 			i++;
 		else if (memcmp(yhi, sift_key_marks_lo(x, i), x->key_bytes) < 0)
 			j++;
-		else
+		else if (!pruning || (memcmp(xhi, sift_key_marks_lo(y, j), x->key_bytes) > 0 &&
+				 memcmp(yhi, sift_key_marks_lo(x, i), x->key_bytes) > 0))
 			return true;
+		else if (memcmp(xhi, yhi, x->key_bytes) <= 0)
+			i++;
+		else
+			j++;
 	}
 	return false;
+}
+
+bool
+sift_compact_granules_overlap(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b)
+{
+	return marks_overlap(ranges, a, b, false);
+}
+
+bool
+sift_compact_pruning_gain(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b)
+{
+	return marks_overlap(ranges, a, b, true);
 }

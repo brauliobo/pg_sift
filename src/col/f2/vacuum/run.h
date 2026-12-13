@@ -12,6 +12,7 @@
 
 #include "col/f2/compact/compact.h"
 #include "core/maint/sched.h"
+#include "core/f2/col_delta_anchor.h"
 
 struct SiftManifestRead;
 struct SiftPartDesc;
@@ -30,6 +31,7 @@ extern void sift_f2_vac_settle_or_seal_parts(Relation rel, const struct SiftPart
 											 FullTransactionId dv_horizon, struct SiftXidHorizonCache *seal_hc,
 											 const SiftVacSealable *prechecked, int nprechecked);
 
+extern bool sift_f2_fold_due(Relation rel, SiftColDeltaAnchor anchor, uint64 bytes);
 extern uint64 sift_f2_vac_output_budget(void);
 
 extern bool sift_f2_vac_can_rewrite(uint64 output, int nparts);
@@ -70,11 +72,11 @@ extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id,
  * wanted (NULL: every partition) says which of the entries the caller touched
  */
 extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n);
-/* A flush added a part of level 0 to each of the partitions entries: their compaction asked for, woken past SIFT_COMPACT_L0_FANOUT, and that of every partition once the index is crowded with them */
+/* A flush added a part of level 0 to each of the partitions entries: their compaction asked for, woken past SIFT_COMPACT_L0_FANOUT, with one ranked partition selected under crowding */
 extern void sift_f2_maint_note_flushes(Relation rel, const struct SiftPartitionEntry *entries, int n);
 /* Whether the directory of rel is crowded with parts of level 0 (sift_compact_l0_crowded) */
 extern bool sift_f2_l0_crowded(Relation rel);
-extern bool sift_f2_maint_tail_due(Relation rel);
+extern bool sift_f2_request_tail_if_due(Relation rel);
 extern bool sift_f2_maint_queue_rewrites(Relation rel, const struct SiftManifestRead *mr, bool backpressure);
 extern void sift_f2_rescan_rel(Relation rel);
 

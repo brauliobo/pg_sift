@@ -118,7 +118,8 @@ sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_t
 {
 	SiftStageBy by = sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true));
 
-	sift_f2_journal_added(index);
+	if (checkUnique != UNIQUE_CHECK_EXISTING)
+		sift_f2_journal_added(index, sift_f2_tid(heap_tid));
 	if (index_columns_kept(heap, indexUnchanged))
 		sift_f2_track_note_unchanged(index, heap_tid);
 	if (checkUnique != UNIQUE_CHECK_NO)
@@ -919,12 +920,8 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 	PG_END_TRY();
 	if (scope_replaced)
 	{
-		SiftFsmStats fs;
-
 		sift_f2_tail_relocate(rel, sift_f2_store_open(rel), sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)));
-		fs = sift_fsm_stats_fast(rel);
-		if (sift_fsm_reusable_blocks(rel) >= SIFT_TAIL_SHRINK_MIN_BLOCKS || fs.quarantine_blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS)
-			(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0, NULL);
+		(void) sift_f2_request_tail_if_due(rel);
 	}
 	sift_errctx_pop(&ctx);
 	sift_f2_trace_end(&tr);

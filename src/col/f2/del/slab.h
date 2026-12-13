@@ -3,7 +3,7 @@
  * that names none of its references leaves it where it is; one that does flushes it with the deletes whose deleter is settled left out of the part, so that no heap tuple is fetched and no
  * row is written for a version that is already dead, and no deletion vector or pending delete is made for it.
  *
- * A slab younger than one flush's rows and pages whose inserters may still be seen by a snapshot also waits (sift_l0_href_flush_due): a second statement that rewrites a row seconds later
+ * A slab younger than one flush's rows and pages whose inserters may still be seen by a snapshot also waits (sift_l0_slab_due): a second statement that rewrites a row seconds later
  * lands in the same slab, and the first version is dropped by that flush.
  */
 #ifndef SIFT_COL_F2_DEL_SLAB_H
@@ -35,8 +35,8 @@ extern bool sift_slab_has_tid(Relation rel, uint64 part_id, BlockNumber head, co
  */
 extern int	sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber tail, const SiftPendDelRec *recs, int n, bool *done);
 
-/* Whether the slab at tail of a partition is to be flushed by a background pass: its head page tells the rows, the pages and the greatest inserter (an explicit call flushes whatever it holds) */
-extern bool sift_l0_href_flush_due(Relation rel, BlockNumber tail, FullTransactionId horizon);
+/* The current head if its slab or directory is due for background flushing */
+extern BlockNumber sift_l0_slab_due(Relation rel, const SiftPartitionEntry *entry, FullTransactionId horizon);
 
 #endif
 

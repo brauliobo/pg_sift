@@ -14,6 +14,7 @@
 
 #include "access/transam.h"
 #include "commands/vacuum.h"
+#include "col/f2/vacuum/run.h"
 #include "port/pg_bitutils.h"
 #include "storage/lmgr.h"
 
@@ -890,9 +891,32 @@ sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry)
 	return lo;
 }
 
+typedef struct FoldDensity
+{
+	uint64		gen;
+	uint64		bytes;
+	uint64		patches;
+	uint64		remaps;
+} FoldDensity;
+
+static int
+denser_first(const void *a, const void *b)
+{
+	const FoldDensity *x = a, *y = b;
+	double		left = (double) x->patches * y->bytes;
+	double		right = (double) y->patches * x->bytes;
+
+	if (left != right)
+		return left > right ? -1 : 1;
+	if (x->remaps != y->remaps)
+		return x->remaps > y->remaps ? -1 : 1;
+	return sift_cmp_u64(&x->gen, &y->gen);
+}
+
 int
 sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *parts, int nparts, FullTransactionId horizon, bool fold_short, uint64 *gens, int ngens)
 {
+	sift_phase_visit(sift_resource_id(table_delta_maintenance, col_delta_fold_gens_visits, count));
 	SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, entry);
 	Trail		t;
 	SiftXidHorizonCache hc;
@@ -900,24 +924,44 @@ sift_col_delta_fold_gens(Relation rel, const SiftPartitionEntry *entry, const Si
 	SiftU64Set	listed;
 
 	/* STOR[STOR-TBL-09]: routine maintenance batches small changes before rewriting a part */
-	if (!fold_short && !sift_col_delta_fold_due(anchor.npages, entry->total_bytes))
+	if (!fold_short && !sift_f2_fold_due(rel, anchor, entry->total_bytes))
 		return ngens;
 	if (!trail_open_anchor(&t, rel, entry->part_id, anchor, NULL)) return ngens;
 	uint64	   *live = sift_col_delta_sorted_gens(parts, nparts);
 	SiftColDeltaPass *pass = sift_col_delta_pass_begin(live, nparts, live, nparts, &hz, UINT32_MAX);
 	sift_xid_horizon_init(&hc, horizon);
+	FoldDensity *rank = palloc0_array(FoldDensity, nparts);
+
 	sift_u64set_init(&listed, nparts + ngens);
 	for (int k = 0; k < ngens; k++) sift_u64set_add(&listed, gens[k]);
 	for (int i = 0; i < nparts; i++)
-		if (parts[i].ext_flags & SIFT_PART_EXT_REMOTE) sift_u64set_add(&listed, parts[i].part_gen);
+	{
+		int			k = gen_at(live, nparts, parts[i].part_gen);
+
+		rank[k].gen = parts[i].part_gen;
+		rank[k].bytes = Max(parts[i].nbytes, 1);
+		if (parts[i].ext_flags & SIFT_PART_EXT_REMOTE)
+			sift_u64set_add(&listed, parts[i].part_gen);
+	}
 	for (int i = 0; i < t.npages; i++)
 	{
 		RecIter		it = trail_iter(&t, i);
 		while (rec_next(&it))
-			if (sift_col_delta_pass_class(pass, it.rec, it.seq, &(bool) {false}, &(FullTransactionId) {0}) == SIFT_CDC_FOLD &&
-				sift_u64set_add(&listed, it.h.part_gen))
-				gens[ngens++] = it.h.part_gen;
+			if (sift_col_delta_pass_class(pass, it.rec, it.seq, &(bool) {false}, &(FullTransactionId) {0}) == SIFT_CDC_FOLD)
+			{
+				FoldDensity *d = &rank[gen_at(live, nparts, it.h.part_gen)];
+
+				if ((it.h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) && it.h.ncols == 1)
+					d->remaps += it.h.rec_bytes;
+				else
+					d->patches += it.h.rec_bytes;
+			}
 	}
+	qsort(rank, nparts, sizeof(*rank), denser_first);
+	for (int i = 0; i < nparts; i++)
+		if ((rank[i].patches || rank[i].remaps) && sift_u64set_add(&listed, rank[i].gen))
+			gens[ngens++] = rank[i].gen;
+	pfree(rank);
 	sift_u64set_free(&listed); sift_col_delta_pass_end(pass); pfree(live); trail_free(&t);
 	return ngens;
 }

@@ -422,7 +422,7 @@ parity|stored
 t|t
 (1 row)
 DROP TABLE t_facts, t_entities, t_lmap, t_group_members;
-CREATE TABLE tenants (id int PRIMARY KEY, kind text NOT NULL);
+CREATE TABLE tenants (id int PRIMARY KEY, kind text NOT NULL, updated_at int);
 CREATE TABLE category_map (id int PRIMARY KEY, kind text, raw_key text, category text);
 CREATE INDEX tenants_col ON tenants USING sift_col (id, kind) WITH (track_changes = 'id');
 CREATE INDEX category_map_col ON category_map USING sift_col (id, kind) WITH (track_changes = 'id');
@@ -536,7 +536,21 @@ t
 (1 row)
 BEGIN;
 DROP INDEX category_map_key;
-UPDATE category_map SET category = category WHERE id = 1;
+UPDATE tenants SET updated_at = 1 WHERE id = 1;
+SELECT pg_stat_get_xact_numscans('category_map'::regclass) AS before_scans \gset
+SELECT pg_temp.derived_plan(:'events_q')->>'Pre-Aggregated Granules' = '32' AS validated;
+validated
+t
+(1 row)
+SELECT pg_stat_get_xact_numscans('category_map'::regclass) - :before_scans = 0 AS no_lookup_scan;
+no_lookup_scan
+t
+(1 row)
+ROLLBACK;
+BEGIN;
+DROP INDEX category_map_key;
+UPDATE category_map SET category = 'temporary' WHERE id = 1;
+UPDATE category_map SET category = 'third' WHERE id = 1;
 SELECT pg_stat_get_xact_numscans('category_map'::regclass) AS before_scans \gset
 SELECT pg_temp.derived_plan(:'events_q')->>'Pre-Aggregated Granules' = '32' AS validated;
 validated
@@ -793,6 +807,11 @@ DROP TABLE facts, orders, items;
 DROP TABLE preagg_wal_mark;
 SELECT count(*) = 1 AND bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.lookup.validation' AND unit = 'count' AND resource_id IN ('validation_cache.visits');
+visited
+t
+(1 row)
+SELECT count(*) = 2 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.journal.update' AND unit = 'count' AND resource_id IN ('mvcc_lock.visits', 'f2_journal_unaffected.visits');
 visited
 t
 (1 row)

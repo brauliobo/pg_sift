@@ -42,9 +42,10 @@
 #include "core/worker.h"
 
 /* A slab goes back to the file when no page of it is in use, so a holder with a page in the slabs that end the file holds the end of the file, whatever block of them its page is */
-static BlockNumber
-slab_run_start(Relation rel, BlockNumber high_water)
+BlockNumber
+sift_tail_slab_run_start(Relation rel, BlockNumber high_water)
 {
+	sift_phase_visit(sift_resource_id(col_tail_rehome, tail_slab_run_start_visits, count));
 	BlockNumber lo = high_water;
 
 	while (lo > 0 && sift_fsm_is_meta_block(rel, lo - 1))
@@ -518,7 +519,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	{
 		meta = sift_col_meta_read(rel);
 		MemoryContextSwitchTo(pass);
-		t = sift_tail_collect(rel, &meta, slab_run_start(rel, meta.high_water), key, NULL);
+		t = sift_tail_collect(rel, &meta, sift_tail_slab_run_start(rel, meta.high_water), key, NULL);
 		MemoryContextSwitchTo(move);
 		while (!sift_maint_standby_blocks_tail() && !sift_maint_step_spent(sift_f2_step_budget()))
 		{
@@ -611,10 +612,15 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta, BlockNumb
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	SiftFsmStats fs = sift_fsm_stats_fast(rel);
 	uint64		reusable = sift_fsm_reusable_blocks(rel),
-				reclaimable = reusable + fs.quarantine_blocks + fs.struct_pending_blocks +
-					(nblocks > meta->high_water ? nblocks - meta->high_water : 0);
+				reclaimable = sift_fsm_suffix_blocks(rel, nblocks);
 	uint32		used;
 
+	if (top != InvalidBlockNumber && reusable > 0)
+	{
+		BlockNumber cut = sift_fsm_rehome_cut(rel, top, meta->high_water);
+
+		reclaimable = Max(reclaimable, Min(reusable, meta->high_water - cut));
+	}
 	if (top != InvalidBlockNumber && meta->high_water > top && (reusable > 0 || sift_fsm_meta_short_below(rel, top, false) == 0) &&
 		meta->high_water - top > (used = sift_fsm_meta_used_from(rel, top)))
 		reclaimable += Min((uint64) (meta->high_water - top - used), fs.meta_free);

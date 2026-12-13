@@ -64,9 +64,9 @@ SELECT count(*) = 2 AND min(backend_visits) > 0 AS visited FROM sift._test_phase
 WHERE phase_id = 'table.visibility.probe' AND unit = 'count' AND resource_id IN (
     'pd_pages.visits',
     'pd_next.visits');
-SELECT count(*) = 8 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
+SELECT count(*) = 9 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'table.delta.maintenance' AND unit = 'count' AND resource_id IN (
-    'carry_plan.visits',
+    'col_delta_fold_gens.visits', 'carry_plan.visits',
     'fold_lower.visits',
     'fold_page.visits',
     'fold_split.visits',

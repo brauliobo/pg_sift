@@ -414,6 +414,7 @@ test_tail_cut(void)
 	SIFT_CHECK(!sift_tail_pick_cut(&span, &part, 1, 1000, false, 4, 4, 996, &cut));
 	SIFT_CHECK(sift_tail_pick_cut(&span, &part, 1, 1000, false, 60, 4, 940, &cut));
 	SIFT_CHECK(cut == 940 && sift_tail_blocks_from(&ext, 1, cut) == 60);
+	SIFT_CHECK(!sift_tail_pick_cut(&span, &part, 1, 1100, true, 60, 4, 1040, &cut));
 
 	const SiftExtent small_ext = {.start = 44,.nblocks = 4};
 	const SiftTailSpan small_span = {.lo = 44,.hi = 48,.blocks = 4};

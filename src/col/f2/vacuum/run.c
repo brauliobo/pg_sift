@@ -76,11 +76,11 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 	{
 		const SiftPartitionEntry *e = &mr.entries[i];
 
-		BlockNumber l0_head = sift_part_l0_head(rel, e);
+		BlockNumber l0_head = sift_l0_slab_due(rel, e, horizon);
 
 		sift_vacuum_delay_point();
-		if (l0_head != InvalidBlockNumber && sift_l0_href_flush_due(rel, l0_head, horizon))
-			(void) sift_l0_slab_flush(rel, e->part_id, e->key_lo, spec);
+		if (l0_head != InvalidBlockNumber)
+			(void) sift_l0_slab_flush_at(rel, e->part_id, e->key_lo, spec, l0_head);
 		if (!sift_maint_step_spent(budget) && sift_part_pd_head(rel, e) != InvalidBlockNumber && (!AmAutoVacuumWorkerProcess() || sift_pend_del_foldable(rel, e->part_id, e->key_lo, 0, false, NULL)))
 			(void) sift_del_bulk(rel, e->part_id, e->key_lo, NULL, 0, true, spec);
 		if (!sift_maint_step_spent(budget))
@@ -117,12 +117,16 @@ sift_f2_vac_can_rewrite(uint64 output, int nparts)
 }
 
 /* Small chains can be settled as patches. A base rewrite has the same size test as absorbing an overlapping L2 run, with a ceiling on retained patch pages. */
-static bool
-fold_index_deltas(const SiftPartitionEntry *e, uint16 npages)
+bool
+sift_f2_fold_due(Relation rel, SiftColDeltaAnchor anchor, uint64 bytes)
 {
+	uint32		npages = anchor.npages;
 	uint32		ceiling = Min(SIFT_CDDIR_SOFT_FOLD_PAGES, sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES));
 
-	return npages >= ceiling || (npages >= SIFT_COL_DELTA_FOLD_MIN_PAGES && (uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= e->total_bytes);
+	if (rel->rd_rel->relkind != RELKIND_INDEX)
+		return sift_col_delta_fold_due(npages, bytes);
+	return npages >= ceiling || (!(anchor.flags & SIFT_CDLA_TID_ONLY) && npages >= SIFT_COL_DELTA_FOLD_MIN_PAGES &&
+		(uint64) npages * BLCKSZ * SIFT_COMPACT_L2_SHARE >= bytes);
 }
 
 typedef enum IndexDeltaFold
@@ -157,14 +161,36 @@ compact_plan_budget(uint64 budget)
 	return Min(Min(mem_budget, budget), output_budget);
 }
 
+static bool
+pressure_target(Relation rel, const SiftPartitionEntry *e, bool selected)
+{
+	static RelFileLocator locator;
+	static uint64 version, target;
+
+	if (e->l0_count < 2 || !sift_f2_l0_crowded(rel))
+		return false;
+	if (selected)
+		return true;
+	if (!RelFileLocatorEquals(locator, rel->rd_locator) || version != sift_col_meta_read(rel).manifest_version)
+	{
+		SiftManifestRead mr = sift_plan_cache_directory(rel);
+
+		target = sift_compact_pressure_target(mr.entries, mr.n);
+		version = mr.version;
+		locator = rel->rd_locator;
+		pfree(mr.entries);
+	}
+	return target == e->part_id;
+}
+
 static SiftCompactGroup *
 plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
 			   FullTransactionId horizon, SiftCompactCut cut, bool keep_dead, SiftCompactMode mode,
-			   uint8 compact, uint64 budget, int *ngroups, bool *settle_deltas)
+			   uint8 compact, uint64 budget, int *ngroups, bool *settle_deltas, bool selected)
 {
 	uint64	   *folds = palloc(Max(np, 1) * sizeof(uint64));
 	IndexDeltaFold fold = index_delta_fold(mode);
-	SiftCompactChain chain = {.policy = sift_f2_compact_policy(rel),.fold_gens = folds,.l0_crowded = e->l0_count >= 2 && sift_f2_l0_crowded(rel),.keep_dead = keep_dead,
+	SiftCompactChain chain = {.policy = sift_f2_compact_policy(rel),.fold_gens = folds,.l0_crowded = pressure_target(rel, e, selected),.keep_dead = keep_dead,
 		.rewrite_dead = (compact & SIFT_COMPACT_REWRITE_DEAD) != 0,.mode = mode};
 	SiftCompactGroup *groups;
 
@@ -184,7 +210,7 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 		SiftColDeltaAnchor anchor = sift_manifest_read_col_delta(rel, e);
 
 		*settle_deltas = fold != INDEX_DELTA_FOLD_ALL && rel->rd_rel->relkind == RELKIND_INDEX &&
-			spec->preagg_decl == NULL && spec->kll == NULL && !fold_index_deltas(e, anchor.npages) &&
+			spec->preagg_decl == NULL && spec->kll == NULL && !sift_f2_fold_due(rel, anchor, e->total_bytes) &&
 			!(fold == INDEX_DELTA_FOLD_AGG && sift_derived_has_preagg(rel));
 		if (!*settle_deltas)
 			chain.nfold = sift_col_delta_fold_gens(rel, e, parts, np, horizon, fold != INDEX_DELTA_BATCH || (compact & SIFT_COMPACT_FOLD_DELTA) != 0, folds, 0);
@@ -214,7 +240,7 @@ sift_f2_vac_planned_groups(Relation rel, const SiftPartSpec *spec, const SiftPar
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 	bool		settle_deltas;
 	SiftCompactGroup *groups = plan_partition(rel, spec, e, parts, np, horizon, cut, keep_dead, mode, compact,
-											  compact_plan_budget(UINT64_MAX), &ngroups, &settle_deltas);
+											  compact_plan_budget(UINT64_MAX), &ngroups, &settle_deltas, false);
 
 	for (int k = 0; k < ngroups; k++)
 	{
@@ -382,7 +408,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 	const uint64 full_budget = compact_plan_budget(budget);
 	const uint64 plan_budget = spent > 0 ? Min(full_budget, rewrite_output_budget(spent)) : full_budget;
 	SiftCompactGroup *groups = all ? sift_compact_plan_all_cut(parts, np, sift_maint_worker_budget_bytes(4, 1), &cut, &ngroups) :
-		plan_partition(rel, spec, e, parts, np, horizon, cut, keep_dead, mode, compact, plan_budget, &ngroups, &settle_deltas);
+		plan_partition(rel, spec, e, parts, np, horizon, cut, keep_dead, mode, compact, plan_budget, &ngroups, &settle_deltas, paced && paced->part_id != 0);
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	const bool	scoped = ngroups > 0 && sift_f2s_bridge_needed(rel);
 	const SiftCompactAction rewrite = !keep_dead && (all || (compact & SIFT_COMPACT_REWRITE_DEAD) != 0)
@@ -477,8 +503,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 	PG_TRY();
 	{
 		if (cd_written != NULL && sift_manifest_find_entry(rel, initial->part_id, initial->key_lo, &e) &&
-			(e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 &&
-			sift_manifest_read_col_delta(rel, &e).npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
+			sift_f2_fold_pages(rel, &e) >= SIFT_COL_DELTA_FOLD_MAX_PAGES)
 			step = sift_f2_vac_fold_high_cd(rel, spec, &e, horizon, cut, cx, cd_written, false, &progress);
 		while (step == SIFT_MSTEP_DONE)
 		{
@@ -539,7 +564,7 @@ hand_off(Relation rel, const SiftPartSpec *spec, const SiftManifestRead *mr, Ful
 		bool		settle_deltas;
 		int			ngroups = sift_f2_vac_planned_groups(rel, spec, e, horizon, cut, false, SIFT_COMPACT_AUTOVACUUM, 0, &settle_deltas, NULL);
 
-		if (sift_part_l0_head(rel, e) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo))
+		if (sift_l0_slab_due(rel, e, horizon) != InvalidBlockNumber && !sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo))
 			return false;
 		if (sift_f2_vac_has_high_cd(rel, e) || (ngroups > 0 && e->l0_count >= SIFT_COMPACT_L0_FANOUT) ||
 			((ngroups > 0 || settle_deltas) &&

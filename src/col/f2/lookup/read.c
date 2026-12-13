@@ -1,10 +1,12 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/table.h"
 #include "storage/lmgr.h"
 #include "agg/safety.h"
 #include "col/am/conn_route.h"
 #include "col/f2/lookup/cache.h"
+#include "col/f2/journal.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/preagg/am.h"
 #include "col/granule/part/int.h"
@@ -182,7 +184,7 @@ sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx)
 }
 
 static bool
-unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator journal_loc, const SiftConnStamp *stamp, Snapshot snap)
+unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator journal_loc, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs)
 {
 	Relation	heap;
 	Relation	journal;
@@ -198,7 +200,8 @@ unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator
 	heap = try_table_open(heap_oid, NoLock);
 	journal = heap ? try_index_open(journal_oid, NoLock) : NULL;
 	ok = journal != NULL && RelFileLocatorEquals(heap_loc, heap->rd_locator) && RelFileLocatorEquals(journal_loc, journal->rd_locator) &&
-		!agg_relid_has_rls(heap_oid) && sift_list_lookup_journal(journal, heap_oid) && sift_jrnl_unchanged(heap, journal, stamp, snap);
+		!agg_relid_has_rls(heap_oid) && sift_list_lookup_journal(journal, heap_oid) &&
+		(!stamp || sift_f2_journal_unaffected(heap, journal, stamp, snap, attrs) || sift_jrnl_unchanged(heap, journal, stamp, snap));
 	if (journal)
 		index_close(journal, NoLock);
 	if (heap)
@@ -214,10 +217,19 @@ unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator
 static bool
 mvcc_lock(const SiftDerivedListHdr *h, Snapshot snap, bool dependent)
 {
+	sift_phase_visit(sift_resource_id(col_journal_update, mvcc_lock_visits, count));
+	uint64		entity = sift_journal_attr(h->entity_pk_attnum) | sift_journal_attr(h->entity_attr_attnum);
+	uint64		lookup = sift_journal_attr(h->lk_attr_attnum) | sift_journal_attr(h->lk_key_attnum[0]);
 
-	if (!unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, dependent ? &h->entity_stamp : NULL, snap))
+	if (h->lk_key_attnum[1] > 0)
+		lookup |= sift_journal_attr(h->lk_key_attnum[1]);
+	for (int i = 0; i < h->n_out; i++)
+		lookup |= sift_journal_attr(h->out_attnum[i]);
+	if (h->where_str_len)
+		lookup = UINT64_MAX;
+	if (!unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, dependent ? &h->entity_stamp : NULL, snap, entity))
 		return false;
-	if (unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, dependent ? &h->lookup_stamp : NULL, snap))
+	if (unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, dependent ? &h->lookup_stamp : NULL, snap, lookup))
 		return true;
 	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);
 	UnlockRelationOid(h->entity_relid, AccessShareLock);

@@ -170,6 +170,7 @@ typedef struct SiftCompactRanges SiftCompactRanges;
 
 extern SiftCompactRanges *sift_compact_ranges_begin(Relation rel, uint32 part_id, const SiftPartSpec *spec, const SiftPartDesc *parts, int n);
 extern void sift_compact_ranges_end(SiftCompactRanges *ranges);
+extern bool sift_compact_pruning_gain(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b);
 extern bool sift_compact_granules_overlap(SiftCompactRanges *ranges, const SiftPartDesc *a, const SiftPartDesc *b);
 
 typedef struct SiftCompactPolicy
@@ -184,7 +185,7 @@ typedef struct SiftCompactChain
 	const uint64 *fold_gens;
 	int			nfold;
 	uint16		dirty_time;
-	bool		l0_crowded;		/* the index holds SIFT_COMPACT_L0_MAX parts of level 0 across its partitions (sift_compact_l0_crowded): two of a partition are merged */
+	bool		l0_crowded;		/* this partition was selected to relieve relation-wide level-0 pressure */
 	bool		defer_l2_tiered;
 	bool		rewrite_dead;
 	bool		keep_dead;		/* keep dead/aborted rows without physical excision (bgworker on indexed sift_table) */
@@ -194,6 +195,7 @@ typedef struct SiftCompactChain
 
 /* Whether the partitions hold SIFT_COMPACT_L0_MAX parts of level 0 together and one of them two to merge: each under the count that merges its own, they would otherwise wait
  * for ever, a read opening each one; one to a partition leaves nothing a compaction could merge */
+extern uint64 sift_compact_pressure_target(const SiftPartitionEntry *entries, int n);
 extern bool sift_compact_l0_crowded_count(uint64 l0, uint32 n);
 extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);
 static inline bool

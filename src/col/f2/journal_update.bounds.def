@@ -1,0 +1,55 @@
+{
+  "operation": "col.journal",
+  "feature": "key journal changes",
+  "variant": "update",
+  "entry": "col/f2/journal.c@changed_attrs",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "update",
+  "phase": "update",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/journal.c@changed_attrs",
+    "col/f2/journal.c@sift_f2_journal_unaffected",
+    "col/f2/journal.c@trim_slot",
+    "col/f2/journal.c@write_into_slot",
+    "col/f2/journal_hold.h@already_changed",
+    "col/f2/journal_hold.h@hold",
+    "col/f2/journal_hold.h@journal_subxact",
+    "col/f2/journal_hold.h@resolve_changes",
+    "col/f2/lookup/read.c@mvcc_lock"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/journal.c@changed_attrs",
+  "sites": {
+    "f2_journal_unaffected.visits": "col/f2/journal.c@sift_f2_journal_unaffected",
+    "trim_slot.visits": "col/f2/journal.c@trim_slot",
+    "write_into_slot.visits": "col/f2/journal.c@write_into_slot",
+    "already_changed.visits": "col/f2/journal_hold.h@already_changed",
+    "hold.visits": "col/f2/journal_hold.h@hold",
+    "journal_subxact.visits": "col/f2/journal_hold.h@journal_subxact",
+    "resolve_changes.visits": "col/f2/journal_hold.h@resolve_changes",
+    "mvcc_lock.visits": "col/f2/lookup/read.c@mvcc_lock"
+  },
+  "resources": [
+    ["changed_attrs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2_journal_unaffected.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["trim_slot.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["write_into_slot.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["already_changed.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["hold.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["journal_subxact.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["resolve_changes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["mvcc_lock.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_journal/update",
+  "fixture": "test/sql/col/f2/maintenance_cost.sql",
+  "path": "transaction journal and cleanup",
+  "oracle": "changed keys and inserted row count",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

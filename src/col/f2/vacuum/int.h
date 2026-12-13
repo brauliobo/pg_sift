@@ -32,6 +32,7 @@ extern SiftTailShrinkResult sift_f2_vac_shrink_tail(Relation rel, FullTransactio
 
 /* maint.c: transaction-end request coalescing and compaction tiering */
 extern void sift_f2_vac_clear_asked_rel(Oid relid);
+extern uint32 sift_f2_fold_pages(Relation rel, const SiftPartitionEntry *e);
 extern bool sift_f2_vac_has_high_cd(Relation rel, const SiftPartitionEntry *e);
 extern bool sift_f2_vac_request_compact(Relation rel, const SiftPartitionEntry *e, bool planned);
 

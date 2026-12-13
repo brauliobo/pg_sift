@@ -15,7 +15,8 @@
     "col/f2/tail_collect.c@sift_tail_collect",
     "col/f2/tail_collect.c@sift_tail_rehome_manifest",
     "col/f2/tail_collect.c@sift_tail_relist",
-    "core/f2/fsm/check.c@sift_fsm_rehome_cut"
+    "core/f2/fsm/check.c@sift_fsm_rehome_cut",
+    "col/f2/tail.c@sift_tail_slab_run_start"
   ],
   "windows": 1,
   "inputs": {
@@ -29,7 +30,8 @@
     "tail_collect.visits": "col/f2/tail_collect.c@sift_tail_collect",
     "tail_rehome_manifest.visits": "col/f2/tail_collect.c@sift_tail_rehome_manifest",
     "tail_relist.visits": "col/f2/tail_collect.c@sift_tail_relist",
-    "fsm_rehome_cut.visits": "core/f2/fsm/check.c@sift_fsm_rehome_cut"
+    "fsm_rehome_cut.visits": "core/f2/fsm/check.c@sift_fsm_rehome_cut",
+    "tail_slab_run_start.visits": "col/f2/tail.c@sift_tail_slab_run_start"
   },
   "resources": [
     ["rehome_run.visits", "count", "observed", "sum", "visit", null, "report"],
@@ -38,7 +40,8 @@
     ["tail_collect.visits", "count", "observed", "sum", "visit", null, "report"],
     ["tail_rehome_manifest.visits", "count", "observed", "sum", "visit", null, "report"],
     ["tail_relist.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["fsm_rehome_cut.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["fsm_rehome_cut.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tail_slab_run_start.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_tail/rehome",
   "fixture": "test/sql/col/f2/tail_rehome.sql",

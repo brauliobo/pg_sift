@@ -1,0 +1,7 @@
+\set ECHO none
+cold|t
+pruning|t
+rows|t
+components|t
+local_cost|t
+rows|t

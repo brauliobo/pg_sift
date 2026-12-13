@@ -446,10 +446,10 @@ stage_for(TrackTarget *t, MemoryContext diff_cx, TriggerData *td, const ItemPoin
 }
 
 static void
-journal_ended(const TrackTarget *t, Relation heap, HeapTuple old)
+journal_ended(const TrackTarget *t, TriggerData *td)
 {
 	if (t->journal_att != InvalidAttrNumber)
-		sift_f2_journal_ended(t->index, t->journal_att, heap, old);
+		sift_f2_journal_ended(t->index, t->journal_att, td->tg_relation, td->tg_trigtuple, td->tg_newtuple);
 }
 
 static void
@@ -459,9 +459,9 @@ track_row(TrackCtx *ctx, TriggerData *td)
 	ItemPointerData tid;
 
 	if (OidIsValid(ctx->own.index))
-		journal_ended(&ctx->own, td->tg_relation, old);
+		journal_ended(&ctx->own, td);
 	for (int i = 0; i < ctx->ncopies; i++)
-		journal_ended(&ctx->copies[i], td->tg_relation, old);
+		journal_ended(&ctx->copies[i], td);
 	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data))
 		return;
 	tid = old->t_self;

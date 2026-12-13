@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `d4485d5d9dde37982b43c782b62481960f5c8c8b97fc16db18d37bdeece1e8da`.
+Schema 1, `4fa0633b71c72a321c116f7144f316bc531d467ba2c1bda9a032acce15c72a9d`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -412,6 +412,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.plan` | `plan_groups.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@plan_groups` | `col_compact/plan` |
 | `col.compact.plan` | `compact_plan_all_cut.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@sift_compact_plan_all_cut` | `col_compact/plan` |
 | `col.compact.plan` | `compact_walk.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/maint.c@compact_walk` | `col_compact/plan` |
+| `col.compact.plan` | `attach_l2_overlaps.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@attach_l2_overlaps` | `col_compact/plan` |
+| `col.compact.plan` | `plan_overlap.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@plan_overlap` | `col_compact/plan` |
+| `col.compact.plan` | `marks_overlap.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/ranges.c@marks_overlap` | `col_compact/plan` |
+| `col.compact.plan` | `compact_pressure_target.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/tiered.c@sift_compact_pressure_target` | `col_compact/plan` |
 | `col.compact.publish` | `compact_batch_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_end` | `col_compact/publish` |
 | `col.compact.publish` | `compact_batch_stage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_stage` | `col_compact/publish` |
 | `col.compact.publish` | `stage_outputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@stage_outputs` | `col_compact/publish` |
@@ -493,6 +497,15 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.stream` | `preagg_index_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_finish` | `col_derived/stream` |
 | `col.derived.stream` | `read_ledger.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@read_ledger` | `col_derived/stream` |
 | `col.journal.connect` | `needs_journal.visits` | `count` | `observed` | `—` | `report` | `col/f2/connect.c@needs_journal` | `col_journal/connect` |
+| `col.journal.update` | `changed_attrs.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@changed_attrs` | `col_journal/update` |
+| `col.journal.update` | `f2_journal_unaffected.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@sift_f2_journal_unaffected` | `col_journal/update` |
+| `col.journal.update` | `trim_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@trim_slot` | `col_journal/update` |
+| `col.journal.update` | `write_into_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@write_into_slot` | `col_journal/update` |
+| `col.journal.update` | `already_changed.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@already_changed` | `col_journal/update` |
+| `col.journal.update` | `hold.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@hold` | `col_journal/update` |
+| `col.journal.update` | `journal_subxact.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@journal_subxact` | `col_journal/update` |
+| `col.journal.update` | `resolve_changes.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal_hold.h@resolve_changes` | `col_journal/update` |
+| `col.journal.update` | `mvcc_lock.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@mvcc_lock` | `col_journal/update` |
 | `col.stage.flush` | `delete_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@delete_run` | `col_stage/flush` |
 | `col.stage.flush` | `drop_done_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@drop_done_deletes` | `col_stage/flush` |
 | `col.stage.flush` | `flush_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_flush.c@flush_parts` | `col_stage/flush` |
@@ -533,6 +546,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.tail.rehome` | `tail_rehome_manifest.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_rehome_manifest` | `col_tail/rehome` |
 | `col.tail.rehome` | `tail_relist.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_relist` | `col_tail/rehome` |
 | `col.tail.rehome` | `fsm_rehome_cut.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/check.c@sift_fsm_rehome_cut` | `col_tail/rehome` |
+| `col.tail.rehome` | `tail_slab_run_start.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail.c@sift_tail_slab_run_start` | `col_tail/rehome` |
 | `col.scan.ordered` | `order_inputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_stream.c@order_inputs` | `col_scan/ordered` |
 | `col.scan.ordered` | `sort_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@sort_row` | `col_scan/ordered` |
 | `col.scan.ordered` | `ord_cur_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@ord_cur_sort` | `col_scan/ordered` |
@@ -627,6 +641,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.spill.encode` | `scope_spill_window.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@sift_scope_spill_window` | `scope_spill/encode` |
 | `scope.spill.encode` | `spill_read_encoded.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@spill_read_encoded` | `scope_spill/encode` |
 | `scope.spill.encode` | `spill_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@spill_write` | `scope_spill/encode` |
+| `col.slab.grace` | `slab_grace.visits` | `count` | `observed` | `—` | `report` | `col/f2/del/slab.c@slab_grace` | `col_slab/grace` |
 | `col.tier.cache` | `recover_directory.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache.c@recover_directory` | `col_tier/cache` |
 | `col.tier.cache` | `cache_publish.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache.c@sift_tier_cache_publish` | `col_tier/cache` |
 | `col.tier.read` | `remote_read_ranges.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/tier.c@sift_tier_remote_read_ranges` | `col_tier/read` |
@@ -751,6 +766,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `table.delta.maintenance` | `fold_store_new.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_store_new` | `table_delta/maintenance` |
 | `table.delta.maintenance` | `fold_value.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_store.h@fold_value` | `table_delta/maintenance` |
 | `table.delta.maintenance` | `replace_segment.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/gc.h@replace_segment` | `table_delta/maintenance` |
+| `table.delta.maintenance` | `col_delta_fold_gens.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold.c@sift_col_delta_fold_gens` | `table_delta/maintenance` |
 | `table.visibility.pending` | `pending_dead.visits` | `count` | `observed` | `—` | `report` | `table/f2/mvcc.c@pending_dead` | `table_visibility/pending` |
 | `table.visibility.probe` | `pd_pages.visits` | `count` | `observed` | `—` | `report` | `table/f2/pending_probe.h@pd_pages` | `table_visibility/probe` |
 | `table.visibility.probe` | `pd_next.visits` | `count` | `observed` | `—` | `report` | `table/f2/pending_probe.h@pd_next` | `table_visibility/probe` |

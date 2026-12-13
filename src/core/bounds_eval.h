@@ -183,6 +183,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_compact_plan_plan_groups_visits:
 		case SIFT_RESOURCE_col_compact_plan_compact_plan_all_cut_visits:
 		case SIFT_RESOURCE_col_compact_plan_compact_walk_visits:
+		case SIFT_RESOURCE_col_compact_plan_attach_l2_overlaps_visits:
+		case SIFT_RESOURCE_col_compact_plan_plan_overlap_visits:
+		case SIFT_RESOURCE_col_compact_plan_marks_overlap_visits:
+		case SIFT_RESOURCE_col_compact_plan_compact_pressure_target_visits:
 		case SIFT_RESOURCE_col_compact_publish_compact_batch_end_visits:
 		case SIFT_RESOURCE_col_compact_publish_compact_batch_stage_visits:
 		case SIFT_RESOURCE_col_compact_publish_stage_outputs_visits:
@@ -264,6 +268,15 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_derived_stream_preagg_index_finish_visits:
 		case SIFT_RESOURCE_col_derived_stream_read_ledger_visits:
 		case SIFT_RESOURCE_col_journal_connect_needs_journal_visits:
+		case SIFT_RESOURCE_col_journal_update_changed_attrs_visits:
+		case SIFT_RESOURCE_col_journal_update_f2_journal_unaffected_visits:
+		case SIFT_RESOURCE_col_journal_update_trim_slot_visits:
+		case SIFT_RESOURCE_col_journal_update_write_into_slot_visits:
+		case SIFT_RESOURCE_col_journal_update_already_changed_visits:
+		case SIFT_RESOURCE_col_journal_update_hold_visits:
+		case SIFT_RESOURCE_col_journal_update_journal_subxact_visits:
+		case SIFT_RESOURCE_col_journal_update_resolve_changes_visits:
+		case SIFT_RESOURCE_col_journal_update_mvcc_lock_visits:
 		case SIFT_RESOURCE_col_stage_flush_delete_run_visits:
 		case SIFT_RESOURCE_col_stage_flush_drop_done_deletes_visits:
 		case SIFT_RESOURCE_col_stage_flush_flush_parts_visits:
@@ -304,6 +317,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_tail_rehome_tail_rehome_manifest_visits:
 		case SIFT_RESOURCE_col_tail_rehome_tail_relist_visits:
 		case SIFT_RESOURCE_col_tail_rehome_fsm_rehome_cut_visits:
+		case SIFT_RESOURCE_col_tail_rehome_tail_slab_run_start_visits:
 		case SIFT_RESOURCE_col_scan_ordered_order_inputs_visits:
 		case SIFT_RESOURCE_col_scan_ordered_sort_row_visits:
 		case SIFT_RESOURCE_col_scan_ordered_ord_cur_sort_visits:
@@ -393,6 +407,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_spill_encode_scope_spill_window_visits:
 		case SIFT_RESOURCE_scope_spill_encode_spill_read_encoded_visits:
 		case SIFT_RESOURCE_scope_spill_encode_spill_write_visits:
+		case SIFT_RESOURCE_col_slab_grace_slab_grace_visits:
 		case SIFT_RESOURCE_col_tier_cache_recover_directory_visits:
 		case SIFT_RESOURCE_col_tier_cache_cache_publish_visits:
 		case SIFT_RESOURCE_col_tier_read_remote_read_ranges_visits:
@@ -512,6 +527,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_table_delta_maintenance_fold_store_new_visits:
 		case SIFT_RESOURCE_table_delta_maintenance_fold_value_visits:
 		case SIFT_RESOURCE_table_delta_maintenance_replace_segment_visits:
+		case SIFT_RESOURCE_table_delta_maintenance_col_delta_fold_gens_visits:
 		case SIFT_RESOURCE_table_visibility_pending_pending_dead_visits:
 		case SIFT_RESOURCE_table_visibility_probe_pd_pages_visits:
 		case SIFT_RESOURCE_table_visibility_probe_pd_next_visits:

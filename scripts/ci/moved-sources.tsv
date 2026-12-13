@@ -527,6 +527,8 @@ src/col/f2/granules.c	src/col/f2/f2_granules.c
 src/col/f2/inspect.c	src/col/f2/f2_inspect.c	
 src/col/f2/journal.c	src/col/f2/f2_journal.c	
 src/col/f2/journal_create.c	src/col/f2/journal.c	sift_f2_journal_
+src/col/f2/journal_hold.h	src/col/f2/journal.c	journal_
+src/col/f2/journal_slot.h	src/col/f2/journal.c	slot_
 src/col/f2/journal.h	src/col/f2/f2_journal.h	
 src/col/f2/kll/kll.c	src/col/f2/f2_kll.c	
 src/col/f2/kll/kll.h	src/col/f2/f2_kll.h	

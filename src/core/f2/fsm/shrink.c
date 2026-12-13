@@ -192,6 +192,15 @@ tail_cut(Relation rel, bool relocated, bool exclusive, FullTransactionId standby
 	return plan;
 }
 
+uint64
+sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks)
+{
+	FullTransactionId standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
+	TailPlan	plan = tail_cut(rel, false, true, preview_horizon(standby), sift_fsm_preview_cut);
+
+	return plan.cut < nblocks ? nblocks - plan.cut : 0;
+}
+
 static SiftTailShrinkResult
 tail_shrink_pass(Relation rel, bool relocated)
 {

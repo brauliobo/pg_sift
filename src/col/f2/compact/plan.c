@@ -444,8 +444,9 @@ add_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *co
 
 static bool
 plan_overlap(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, bool cold, const SiftPartDesc **at, uint64 budget, const EpochFilter *ef,
-			 const bool *taken)
+			 const bool *taken, const SiftCompactChain *chain)
 {
+	sift_phase_visit(sift_resource_id(col_compact_plan, plan_overlap_visits, count));
 	int			n = 0;
 
 	for (int j = 0; j < (ef ? ef->count : nparts); j++)
@@ -469,7 +470,19 @@ plan_overlap(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 				continue;
 			int limit = j == i ? end : component_end(at, j, end);
 
-			add_group(out, ngroups, cap, at + j, fit_budget(at + j, limit - j, budget, 1), false, NULL);
+			int count = fit_budget(at + j, limit - j, budget, 1);
+
+			if (cold && chain && chain->mode != SIFT_COMPACT_FOREGROUND)
+			{
+				int k = 1;
+
+				while (k < count && chain->ranges && sift_compact_pruning_gain(chain->ranges, at[j + k - 1], at[j + k]))
+					k++;
+				if (!reorder_allowed(k) || !should_reorder_sorted(at + j, k))
+					continue;
+				count = k;
+			}
+			add_group(out, ngroups, cap, at + j, count, false, NULL);
 			return true;
 		}
 	}
@@ -592,6 +605,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 				   const SiftPartDesc **at, int *n, uint64 budget, const EpochFilter *ef,
 				   const SiftPartDesc *rewrite, SiftCompactMode mode, SiftCompactRanges *ranges, bool *keep_level)
 {
+	sift_phase_visit(sift_resource_id(col_compact_plan, attach_l2_overlaps_visits, count));
 	bool		keyed = true,
 				have_trange = false,
 				protected_overlap = false;
@@ -631,12 +645,30 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 		}
 	}
 
-	*keep_level = protected_overlap || (ov_bytes > 0 && (grp_bytes + ov_bytes > budget || ov_bytes > grp_bytes * share));
-	if (!*keep_level && mode != SIFT_COMPACT_LIGHT)
+	*keep_level = protected_overlap || (nov && grp_bytes + ov_bytes > budget);
+	if (nov)
 	{
-		for (int i = 0; i < nov; i++)
-			taken[at[*n + i] - parts] = true;
-		*n += nov;
+		int total = *n + nov;
+
+		qsort(at, total, sizeof(*at), by_key_lo);
+		for (int i = 0, end; i < total && !*keep_level; i = end)
+		{
+			end = component_end(at, i, total);
+			grp_bytes = ov_bytes = 0;
+			for (int k = i; k < end; k++)
+				if (at[k]->level == 1)
+					grp_bytes += at[k]->nbytes;
+				else
+					ov_bytes += at[k]->nbytes;
+			*keep_level = ov_bytes > grp_bytes * share;
+		}
+		*n = 0;
+		for (int i = 0; i < total; i++)
+			if (at[i]->level == 1 || (!*keep_level && mode != SIFT_COMPACT_LIGHT))
+			{
+				taken[at[i] - parts] = true;
+				at[(*n)++] = at[i];
+			}
 	}
 	qsort(at, *n, sizeof(*at), by_size);
 	if (nov == 0 || (!*keep_level && mode != SIFT_COMPACT_LIGHT) ||
@@ -735,7 +767,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	bool		keep_level = false;
 	const SiftPartDesc *rewrite = NULL;
 
-	if (!rewrites && !dead_only && level == SIFT_MAX_PART_LEVEL && plan_overlap(out, ngroups, cap, parts, nparts, cold, at, budget, ef, taken))
+	if (!rewrites && !dead_only && level == SIFT_MAX_PART_LEVEL && plan_overlap(out, ngroups, cap, parts, nparts, cold, at, budget, ef, taken, chain))
 		return;
 	for (int j = 0; j < (ef ? ef->count : nparts); j++)
 	{
@@ -960,7 +992,7 @@ sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, 
 		end = epoch_end(items, nparts, start);
 		EpochFilter bucket = {pe, items + start, end - start, NULL, 0};
 
-		if (pure && plan_overlap(&out, ngroups, &cap, parts, nparts, items[start].cold, at, budget, &bucket, NULL))
+		if (pure && plan_overlap(&out, ngroups, &cap, parts, nparts, items[start].cold, at, budget, &bucket, NULL, NULL))
 			continue;
 		for (int j = start; j < end; j++)
 		{

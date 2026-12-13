@@ -113,7 +113,7 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 }
 
 static uint32
-append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, uint32 *npages)
+append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, SiftColDeltaAnchor *out)
 {
 	SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, e);
 	uint32		remaining;
@@ -148,7 +148,7 @@ append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, F
 	}
 	PG_END_TRY();
 	pfree(d);
-	*npages = a.npages;
+	*out = a;
 	return remaining;
 }
 
@@ -442,10 +442,10 @@ run_stable(Relation rel, const SiftPartitionEntry *e, const SiftColDeltaStage *c
 /*
  * The run appended in place to the newest page of the chain of a stable partition, under the page lock of the partition in ShareLock: the writers of one partition take turns on the content lock
  * of that page and none queues behind another for the page lock. False, and nothing written, when the run needs more (a new page, a new chain, new flags of the anchor), which the page lock in
- * ExclusiveLock does. *npages: the pages of the chain
+ * ExclusiveLock does. *out: the resulting anchor
  */
 static bool
-append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, uint32 *npages, bool *stable_out)
+append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, SiftColDeltaAnchor *out, bool *stable_out)
 {
 	SiftPartitionEntry locked;
 	bool		done = false;
@@ -457,7 +457,7 @@ append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int h
 		SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, &locked);
 
 		done = sift_col_delta_disk_append_in_place(&(SiftColDeltaDiskChain) {.rel = rel,.entry = &locked}, &a, b, next);
-		*npages = a.npages;
+		*out = a;
 	}
 	else if (b->nentries == 0)
 		stable = true;
@@ -502,7 +502,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 	uint64		part_id = cd->items[ord[lo]].part_id;
 	const uint8 *key_lo = cd->items[ord[lo]].key_lo;
 	uint64		part_bytes = 0;
-	uint32		npages = 0;
+	SiftColDeltaAnchor anchor = {0};
 	int			moved = 0;
 
 	sift_phase_visit(sift_resource_id(col_stage_update, flush_part_visits, count));
@@ -528,7 +528,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 		b = run_batch(cd, ord, lo, hi, next);
 		SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA_RUN);
 		part_bytes = e.total_bytes;
-		if (append_shared(rel, cd, ord, lo, hi, &e, &b, next, &npages, &stable))
+		if (append_shared(rel, cd, ord, lo, hi, &e, &b, next, &anchor, &stable))
 		{
 			sift_col_delta_batch_free(&b);
 			pfree(parts);
@@ -540,7 +540,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 			stable = run_stable(rel, &e, cd, ord, lo, hi, &locked);
 			if (stable)
 			{
-				uint32		remaining = b.nentries == 0 ? 0 : append_locked(rel, &locked, &b, next, &npages);
+				uint32		remaining = b.nentries == 0 ? 0 : append_locked(rel, &locked, &b, next, &anchor);
 
 				if (remaining > 0)
 				{
@@ -575,9 +575,9 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 		sift_col_delta_reencodes++;
 #endif
 	}
-	if (sift_col_delta_fold_due(npages, part_bytes))
+	if (sift_f2_fold_due(rel, anchor, part_bytes))
 	{
-		bool		high = npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
+		bool		high = anchor.npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
 
 		(void) sift_f2_maint_request_tier(rel, high ? SIFT_MK_COMPACT_PART : SIFT_MK_COMPACT_L2,
 										 high ? SIFT_TIER_P1 : SIFT_TIER_P2, part_id, key_lo);

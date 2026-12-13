@@ -2,6 +2,7 @@
  * col/f2/del/slab.c - see f2_del_slab.h.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 #include "core/cmp.h"
 #include "core/limits.h"
 
@@ -38,6 +39,7 @@ sift_l0_grace_due(uint32 rows, uint32 pages, bool inserters_settled)
 
 #include "col/f2/f2.h"
 #include "col/f2/l0/href_fetch.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/f2/vacuum/run.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -216,16 +218,38 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	return nsettled;
 }
 
-bool
-sift_l0_href_flush_due(Relation rel, BlockNumber tail, FullTransactionId horizon)
+typedef struct SlabGrace
 {
-	Buffer		buf = sift_blk_read(rel, tail, BUFFER_LOCK_SHARE);
-	const SiftL0SlabPageData *hd = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
-	bool		due = (hd->flags & SIFT_L0_SLAB_HEAPREF) == 0 ||
-		sift_l0_grace_due(hd->chain_rows, hd->chain_pages, FullTransactionIdPrecedes(hd->max_xid, horizon));
+	Relation	rel;
+	FullTransactionId horizon;
+	uint32		rows, pages;
+	bool		settled;
+} SlabGrace;
 
+static void
+slab_grace(void *arg, BlockNumber tail)
+{
+	sift_phase_visit(sift_resource_id(col_slab_grace, slab_grace_visits, count));
+	SlabGrace  *g = arg;
+	Buffer		buf = sift_blk_read(g->rel, tail, BUFFER_LOCK_SHARE);
+	const SiftL0SlabPageData *hd = (const SiftL0SlabPageData *) SiftPageGetData(BufferGetPage(buf));
+
+	g->rows += hd->chain_rows;
+	g->pages += hd->chain_pages;
+	g->settled &= (hd->flags & SIFT_L0_SLAB_HEAPREF) == 0 || FullTransactionIdPrecedes(hd->max_xid, g->horizon);
 	UnlockReleaseBuffer(buf);
-	return due;
+}
+
+BlockNumber
+sift_l0_slab_due(Relation rel, const SiftPartitionEntry *entry, FullTransactionId horizon)
+{
+	BlockNumber head = sift_part_l0_head(rel, entry);
+	SlabGrace	g = {.rel = rel,.horizon = horizon,.settled = true};
+
+	if (head == InvalidBlockNumber)
+		return InvalidBlockNumber;
+	sift_l0_slab_units(rel, entry->part_id, head, slab_grace, &g);
+	return sift_l0_grace_due(g.rows, g.pages, g.settled) ? head : InvalidBlockNumber;
 }
 
 #endif

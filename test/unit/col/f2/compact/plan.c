@@ -698,6 +698,28 @@ test_light_excludes_tiered_l2(void)
 	SIFT_CHECK(sift_compact_light_maybe(&e, &cut, false));
 }
 
+static void
+test_background_rewrite_cost(void)
+{
+	Parts ps = {0};
+	SiftCompactChain chain = {.mode = SIFT_COMPACT_BACKGROUND,.defer_l2_tiered = true};
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
+	int ng;
+
+	for (int i = 0; i < 16; i++)
+		add_part(&ps, 2, 32 * MB, 0, 99)->flags |= SIFT_PART_FLAG_TIME_COLD;
+	(void) sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+	SIFT_CHECKF(ng == 0, "cold groups without granule evidence: %d", ng);
+	ps = (Parts) {0};
+	add_part(&ps, 2, 16 * MB, 0, 10);
+	add_part(&ps, 1, MB, 0, 10);
+	for (int i = 1; i < SIFT_COMPACT_FANOUT; i++)
+		add_part(&ps, 1, 4 * MB, 100, 120);
+	const SiftCompactGroup *g = sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+
+	SIFT_CHECKF(ng > 0 && levels_in(&ps, g, 2) == 0, "unrelated L1 bytes paid for L2");
+}
+
 int
 main(void)
 {
@@ -718,6 +740,7 @@ main(void)
 	test_chain_of_no_fold();
 	test_group_share();
 	test_gap_between_inputs();
+	test_background_rewrite_cost();
 	test_l1_overlap_singletons();
 	test_l2_overlap_components();
 	test_strays_fit_budget();

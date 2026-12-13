@@ -60,7 +60,27 @@ typedef struct SiftKeyJrnlPage
 	SiftKeyJrnlRec rec[FLEXIBLE_ARRAY_MEMBER];
 } SiftKeyJrnlPage;
 
-#define SIFT_KJ_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftKeyJrnlPage, rec)) / sizeof(SiftKeyJrnlRec))
+typedef struct SiftKeyJrnlSummary
+{
+	TransactionId min_xid;
+	TransactionId max_xid;
+	uint64		attrs;
+} SiftKeyJrnlSummary;
+
+#define SIFT_KJ_SUMMARY		0x4000
+#define SIFT_KJ_CLEAN		0x8000
+#define SIFT_KJ_LEGACY_CAP	((SIFT_PAGE_PAYLOAD - offsetof(SiftKeyJrnlPage, rec)) / sizeof(SiftKeyJrnlRec))
+#define SIFT_KJ_CAP			(SIFT_KJ_LEGACY_CAP - 1)
+
+StaticAssertDecl(sizeof(SiftKeyJrnlSummary) == sizeof(SiftKeyJrnlRec), "one journal record reserves the slot summary");
+
+static inline uint64
+sift_journal_attr(AttrNumber att)
+{
+	return att > 0 && att <= 64 ? UINT64_C(1) << (att - 1) : UINT64_MAX;
+}
+
+extern bool sift_f2_journal_unaffected(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs);
 
 StaticAssertDecl(offsetof(SiftKeyJrnlPage, crc32c) == 8, "the checksum of a page sits where sift_page_seal puts it");
 StaticAssertDecl(offsetof(SiftKeyJrnlHeader, crc32c) == 8, "the checksum of a page sits where sift_page_seal puts it");
@@ -85,8 +105,8 @@ extern void sift_f2_journal_enable(Relation heap, Relation index);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
-extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old);
-extern void sift_f2_journal_added(Relation index);
+extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement);
+extern void sift_f2_journal_added(Relation index, uint64 tid);
 /* Writes what the transaction holds (at its commit and before it reads a journal) */
 extern void sift_f2_journal_flush(void);
 extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);

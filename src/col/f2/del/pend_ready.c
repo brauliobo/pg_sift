@@ -100,18 +100,6 @@ sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int gr
 void
 sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo)
 {
-	SiftPartitionEntry e;
-	SiftPartTailView tv;
-
-	if (!sift_maint_here_available())
-		return;
-	if (rel->rd_rel->relkind == RELKIND_INDEX && !rel->rd_index->indisvalid)
-		return;
-	if (!sift_manifest_find_entry(rel, part_id, key_lo, &e))
-		return;
-	sift_part_tail_read(rel, &e, &tv);
-	if (tv.pd_head != InvalidBlockNumber &&
-		sift_pend_del_stamp(rel, part_id, tv.pd_head, SIFT_PD_CHAIN_UNSETTLED).pages < SIFT_PEND_DEL_FOLD_PAGES &&
-		chain_ready(rel, &e, 0, 0, true, NULL))
+	if (sift_maint_here_available() && sift_pend_del_foldable(rel, part_id, key_lo, 0, true, NULL))
 		(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, part_id, key_lo);
 }

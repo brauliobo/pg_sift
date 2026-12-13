@@ -44,6 +44,9 @@ SELECT 'plan', count(*) = 9, bool_and(backend_visits > 0),
 WHERE phase_id = 'col.compact.plan' AND unit = 'count' AND resource_id IN (
     'compact_write_slice.visits', 'run_share.visits', 'share_directories.visits', 'share_of.visits',
     'epoch_end.visits', 'epoch_ordered.visits', 'plan_groups.visits', 'compact_plan_all_cut.visits', 'compact_walk.visits');
+SELECT 'overlap', count(*) = 4, max(backend_visits) FILTER (WHERE resource_id = 'plan_overlap.visits') > 0
+FROM sift._test_phases() WHERE phase_id = 'col.compact.plan' AND unit = 'count' AND resource_id IN (
+    'plan_overlap.visits', 'attach_l2_overlaps.visits', 'marks_overlap.visits', 'compact_pressure_target.visits');
 SET sift.agg_force = on;
 CREATE TEMP VIEW totals AS SELECT day, count(*), sum(amount) FROM samples GROUP BY day;
 CREATE TEMP TABLE indexed AS TABLE totals;

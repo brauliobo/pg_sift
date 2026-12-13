@@ -1,0 +1,30 @@
+{
+  "operation": "col.slab",
+  "feature": "slab settlement",
+  "variant": "grace",
+  "entry": "col/f2/del/slab.c@slab_grace",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "grace",
+  "phase": "grace",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/del/slab.c@slab_grace"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/del/slab.c@slab_grace",
+  "sites": {},
+  "resources": [
+    ["slab_grace.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_slab/grace",
+  "fixture": "test/sql/col/f2/maintenance_cost.sql",
+  "path": "heap reference grace",
+  "oracle": "surviving rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

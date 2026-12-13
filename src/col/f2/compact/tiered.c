@@ -2,6 +2,7 @@
  * col/f2/compact/tiered.c - ClickHouse-style geometric size-ratio tiered compaction selector of last-level parts.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/compact/compact.h"
 
@@ -89,4 +90,26 @@ sift_compact_pick_tiered(const SiftPartDesc *const *cands, const int *cand_idx, 
 	}
 	pfree(items);
 	return best_e - best_s;
+}
+
+uint64
+sift_compact_pressure_target(const SiftPartitionEntry *entries, int n)
+{
+	sift_phase_visit(sift_resource_id(col_compact_plan, compact_pressure_target_visits, count));
+	const SiftPartitionEntry *best = NULL;
+
+	if (!sift_compact_l0_crowded(entries, n))
+		return 0;
+	for (int i = 0; i < n; i++)
+	{
+		const SiftPartitionEntry *e = &entries[i];
+
+		if (e->l0_count < 2)
+			continue;
+		if (!best || e->l0_count > best->l0_count ||
+			(e->l0_count == best->l0_count && (e->total_bytes < best->total_bytes ||
+			 (e->total_bytes == best->total_bytes && e->nparts > best->nparts))))
+			best = e;
+	}
+	return best ? best->part_id : 0;
 }
