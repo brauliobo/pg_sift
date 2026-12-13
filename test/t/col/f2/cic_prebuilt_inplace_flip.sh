@@ -201,6 +201,12 @@ wait_for "grep -qx cic3_done '$D/cic3.out'" 30 || bail "cic3 did not finish: $(t
 PREBUILT3=$(sed -n 's/^PREBUILT3://p' "$D/cic3.out" | tail -n 1)
 sess_close cic3
 
+# Background maintenance (SLAB_FLUSH -> SCOPE_REFRESH / deferred TAIL_SHRINK) can overlap or follow CIC validation.
+wait_for "[[ \$(sql cf \"SELECT (SELECT pending FROM sift._test_maint_stats()) = 0 AND NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE backend_type LIKE 'sift %')\") == t ]]" 30 \
+	|| bail "async maintenance did not settle after patched CIC"
+wait_stable cf "SELECT coalesce((SELECT bytes FROM sift.index_size_breakdown('facts_cic_patch') WHERE category = 'fsm_free'), 0)::text || '|' || coalesce((SELECT meta_gen::text FROM sift._test_f2_scope_dir('facts_cic_patch') WHERE scope_ord = 0), '0')" 30 \
+	|| bail "facts_cic_patch did not stabilize after patched CIC"
+
 IFS='|' read -r post3_sz post3_scope post3_free post3_flags post3_hblk post3_gen <<<"$(idx_metrics facts_cic_patch)"
 diag "patched post-validate: rel_size=$post3_sz scope_meta=$post3_scope fsm_free=$post3_free flags=$post3_flags header_blk=$post3_hblk meta_gen=$post3_gen prebuilt=$PREBUILT3"
 
