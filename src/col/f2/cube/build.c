@@ -496,15 +496,15 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 	StringInfoData sb;
 	SiftScopeWrite *out = b->spec.output;
 	const bool	direct = out != NULL && out->append != NULL;
+	const Size	entry_bytes = sift_scope_l0_entry_bytes(!has_time(b));
 	uint64		off = direct ? out->len : b->l0pool.len;
-	uint64		id = b->spec.slice_base + b->entries_pool.len / sizeof(SiftScopeL0SliceEntry);
-	SiftScopeL0SliceEntry e = {gidx, (uint32) cube->row_count, 0, 0, 0, 0};
+	uint64		id = b->spec.slice_base + b->entries_pool.len / entry_bytes;
+	SiftScopeL0SliceEntry e = {gidx, (uint32) cube->row_count, 0, 0,
+		cube->has_time ? cube->time_min : 0, cube->has_time ? cube->time_max : 0};
 
 	if (id >= SIFT_SCOPE_INLINE_SCAN)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many level-0 scope slices"),
 						errhint("Use fewer keys per member or cluster the scope.")));
-	e.time_min = cube->has_time ? cube->time_min : 0;
-	e.time_max = cube->has_time ? cube->time_max : 0;
 	initStringInfo(&sb);
 	sift_scube_write(&sb, cube);
 	e.cube_off = (uint32) off;
@@ -517,7 +517,7 @@ store_slice(SiftScopeBuild *b, uint32 gidx, const SiftScopeCubeAcc *cube)
 #ifdef SIFT_TESTING
 	b->directory_hash = hash_bytes_extended((const unsigned char *) &e, sizeof(e), b->directory_hash);
 #endif
-	sift_scpool_append(&b->entries_pool, &e, sizeof(e));
+	sift_scpool_append(&b->entries_pool, &e, entry_bytes);
 	return (uint32) id;
 }
 

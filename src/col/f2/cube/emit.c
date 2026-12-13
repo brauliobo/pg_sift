@@ -291,8 +291,30 @@ l0_read_batch(const SiftEmit *em, uint32 pos, SiftScopeL0SliceEntry *buf, uint32
 	if (em->l0_entries != NULL)
 		memcpy(buf, em->l0_entries + pos, (Size) take * sizeof(*buf));
 	else
-		sift_scope_bytes_read(&em->l0_entries_sec, (uint64) pos * sizeof(*buf), (uint64) take * sizeof(*buf), buf);
+	{
+		const Size entry_bytes = sift_scope_l0_entry_bytes(em->l0_entries_untimed);
+
+		/* Read into the tail so emission can expand each entry without overwriting the next. */
+		sift_scope_bytes_read(&em->l0_entries_sec, (uint64) pos * entry_bytes, (uint64) take * entry_bytes,
+							  (char *) (buf + take) - take * entry_bytes);
+	}
 	return take;
+}
+
+static const SiftScopeL0SliceEntry *
+l0_batch_entry(const SiftEmit *em, SiftScopeL0SliceEntry *batch, uint32 take, uint32 i)
+{
+	SiftScopeL0SliceEntry *entry = batch + i;
+
+	if (em->l0_entries_untimed)
+	{
+		const Size bytes = sift_scope_l0_entry_bytes(true);
+		const char *src = (char *) (batch + take) - (take - i) * bytes;
+
+		memmove(entry, src, bytes);
+		memset((char *) entry + bytes, 0, sizeof(*entry) - bytes);
+	}
+	return entry;
 }
 
 void
@@ -321,19 +343,20 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 		CHECK_FOR_INTERRUPTS();
 		for (uint32 i = 0; i < take; i++)
 		{
-			if (batch[i].cube_len > 0)
-			{
-				uint64		off = use64 ? cur + (uint32) (batch[i].cube_off - (uint32) cur) : (uint64) batch[i].cube_off;
+			const SiftScopeL0SliceEntry *entry = l0_batch_entry(em, batch, take, i);
 
-				SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, off, batch[i].cube_len),
-							   "scope object: level-0 slice outside pool");
-				cur = off + batch[i].cube_len;
+			if (entry->cube_len == 0)
+				continue;
+			uint64		off = use64 ? cur + (uint32) (entry->cube_off - (uint32) cur) : entry->cube_off;
+
+			SIFT_INVARIANT(sift_scope_bytes_fit(&em->l0, off, entry->cube_len),
+						   "scope object: level-0 slice outside pool");
+			cur = off + entry->cube_len;
 #ifdef SIFT_TESTING
-				entry_hash = hash_bytes_extended((const unsigned char *) &batch[i], sizeof(batch[i]), entry_hash);
-				memberships += batch[i].row_count;
-				visited++;
+			entry_hash = hash_bytes_extended((const unsigned char *) entry, sizeof(*entry), entry_hash);
+			memberships += entry->row_count;
+			visited++;
 #endif
-			}
 		}
 		sift_scope_write(out, (char *) batch, (uint64) take * sizeof(SiftScopeL0SliceEntry));
 		pos += take;
@@ -354,7 +377,8 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 		}
 		elog(DEBUG1, "scope directory pid=%d visited=%u memberships=%llu bytes=%zu written=%llu read=%llu spill=%d merge=%d hash=%llu",
 			 MyProcPid, visited, (unsigned long long) memberships, bytes, merged ? 0ULL : (unsigned long long) sec->len,
-			 (unsigned long long) visited * sizeof(SiftScopeL0SliceEntry), spilled, merged, (unsigned long long) entry_hash);
+			 (unsigned long long) visited * sift_scope_l0_entry_bytes(em->l0_entries_untimed),
+			 spilled, merged, (unsigned long long) entry_hash);
 	}
 #endif
 	if (use64)
@@ -369,15 +393,11 @@ sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, 
 			CHECK_FOR_INTERRUPTS();
 			for (uint32 i = 0; i < take; i++)
 			{
-				if (batch[i].cube_len > 0)
-				{
-					uint64		off = cur + (uint32) (batch[i].cube_off - (uint32) cur);
+				const SiftScopeL0SliceEntry *entry = l0_batch_entry(em, batch, take, i);
+				const uint64 off = entry->cube_len > 0 ? cur + (uint32) (entry->cube_off - (uint32) cur) : cur;
 
-					hi[i] = (uint32) (off >> 32);
-					cur = off + batch[i].cube_len;
-				}
-				else
-					hi[i] = (uint32) (cur >> 32);
+				hi[i] = (uint32) (off >> 32);
+				cur = off + entry->cube_len;
 			}
 			sift_scope_write(out, (char *) hi, (uint64) take * sizeof(uint32));
 			pos += take;

@@ -449,6 +449,12 @@ typedef struct SiftEntRoutePartRec
 	uint64		part_gen;
 } SiftEntRoutePartRec;
 
+static inline Size
+sift_scope_l0_entry_bytes(bool untimed)
+{
+	return untimed ? offsetof(SiftScopeL0SliceEntry, time_min) : sizeof(SiftScopeL0SliceEntry);
+}
+
 typedef struct SiftEmit
 {
 	SiftScopeMetaHeader hdr;
@@ -462,7 +468,8 @@ typedef struct SiftEmit
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0;		/* the level-0 blob pool and the entries, as the builder or the old object hold them */
 	const SiftScopeL0SliceEntry *l0_entries;
-	SiftScopeSection l0_entries_sec;	/* optional pooled SiftScopeL0SliceEntry stream (used when l0_entries == NULL) */
+	SiftScopeSection l0_entries_sec;
+	bool		l0_entries_untimed;
 	uint32		l0_nentries;
 	SiftScopeSection dict;
 	const SiftScopeDict *dict_src;

@@ -26,6 +26,8 @@ INSERT INTO orders SELECT i, i % 64, i % 97, 0, repeat('x', 164) FROM generate_s
 INSERT INTO events SELECT * FROM orders;
 VACUUM (FREEZE, ANALYZE) items, orders, events;
 SET sift.test_limits = 'f2_granule_rows=256';
+-- A serial base puts all eight scope keys in each granule.
+SET max_parallel_maintenance_workers = 0;
 CREATE INDEX orders_col ON orders USING sift_col (id, bucket, amount)
   WITH (key_order = 'id', track_changes = 'ctid', preagg = 'off');
 SQL

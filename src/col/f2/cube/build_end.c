@@ -648,7 +648,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 
 	em.l0 = output != NULL && output->len != 0 ? (SiftScopeSection) {.len = output->len} : sift_scpool_section(&b->l0pool);
 	em.l0_entries_sec = sift_scpool_section(&b->entries_pool);
-	em.l0_nentries = em.l0_entries_sec.len / sizeof(SiftScopeL0SliceEntry);
+	em.l0_entries_untimed = !has_time;
+	em.l0_nentries = em.l0_entries_sec.len / sift_scope_l0_entry_bytes(em.l0_entries_untimed);
 #ifdef SIFT_TESTING
 	if (em.l0_nentries)
 		elog(DEBUG1, "scope fanout pid=%d granules=%llu decodes=%llu runs=%llu slices=%u memberships=%llu spills=%llu scratch=%zu hash=%llu",
