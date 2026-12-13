@@ -58,6 +58,10 @@ SELECT sift_helpers.assert_eq('6 updates across 6 granules read >29-page chain o
  6 updates across 6 granules read >29-page chain once in chain_cache: ok
 (1 row)
 
+SELECT sum(total_bytes) < pages_of('cd_log', 42) * 8192 AS compact_writer_log
+FROM pg_backend_memory_contexts WHERE name = 'sift cache f2 chain log' \gset
+\echo :compact_writer_log
+t
 SELECT sift_helpers.assert_eq('updated rows exact', (SELECT sum(v) FROM cd_log)::int, 1206);
        assert_eq        
 ------------------------

@@ -800,12 +800,14 @@ def ddl_sweep(sess, a, stats, fails, reconnect, reset_fixture, states):
 PGTEST = os.path.join(REPO, 'scripts', 'pgtest.sh')
 
 
-def free_port(first):
-    for port in range(first, 56300):
+def free_port():
+    first = int(os.environ.get('SIFT_PORT', '56100'))
+    last = int(os.environ.get('SIFT_PORT_MAX', '56999' if 'SIFT_PORT' in os.environ else '56299'))
+    for port in range(first, last + 1):
         with socket.socket() as sk:
             if sk.connect_ex(('127.0.0.1', port)) != 0:
                 return port
-    sys.exit('no free port in 56100-56299')
+    sys.exit(f'no free port in {first}-{last}')
 
 
 def main():
@@ -815,8 +817,8 @@ def main():
     if a.use_cluster:
         return _sweep(a)
     root = os.environ.get('SIFT_ROOT') or os.path.join(shapes_matrix.TMP, 'root')
+    port = free_port()
     scratch = tempfile.mkdtemp(prefix='sift-surface-', dir=os.environ.get('TMPDIR') or '/dev/shm')
-    port = free_port(int(os.environ.get('SIFT_PORT', '56100')) + 1)
     env = dict(os.environ, SIFT_TMP=scratch, SIFT_ROOT=root, SIFT_PORT=str(port), SIFT_TESTING='' if a.format == 'release' else '1')
     started = subprocess.run([PGTEST, 'start'], env=env, capture_output=True, text=True)
     if started.returncode != 0:

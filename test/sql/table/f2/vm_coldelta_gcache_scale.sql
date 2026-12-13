@@ -53,6 +53,9 @@ UPDATE cd_log SET v = v + 1 WHERE id = 401;
 UPDATE cd_log SET v = v + 1 WHERE id = 501;
 SELECT sift_helpers.assert_eq('6 updates across 6 granules read >29-page chain once in chain_cache',
 	(sift._test_chain_cache_pages() - :p0) < 2 * pages_of('cd_log', 42), true);
+SELECT sum(total_bytes) < pages_of('cd_log', 42) * 8192 AS compact_writer_log
+FROM pg_backend_memory_contexts WHERE name = 'sift cache f2 chain log' \gset
+\echo :compact_writer_log
 SELECT sift_helpers.assert_eq('updated rows exact', (SELECT sum(v) FROM cd_log)::int, 1206);
 ROLLBACK PREPARED 'cd_log_xmin_pin';
 

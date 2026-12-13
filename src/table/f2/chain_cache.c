@@ -17,6 +17,7 @@
 
 #include "core/cachebudget.h"
 #include "core/bounds.h"
+#include "core/hash.h"
 #include "core/f2/gate.h"
 #include "core/f2/walk.h"
 #include "core/compat.h"
@@ -28,15 +29,14 @@
 #include "table/f2/chain_cache.h"
 #include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
-#include "table/f2/col_delta/io.h"
 
 typedef struct RowIndex
 {
 	uint32		mask;
-	uint64	   *key;
-	int32	   *newest;			/* of a key: the record, plus one; 0 for an empty slot */
-	int32	   *prev;			/* of a record: the one before it for the same key, -1 for none */
-	int			room;			/* the records prev has room for */
+	int32	   *newest;
+	int32	   *prev;
+	SiftPendDelRec *deletes;
+	SiftColDeltaEntryHdr *headers;
 } RowIndex;
 
 typedef struct PendingProbe PendingProbe;
@@ -45,16 +45,14 @@ struct SiftPendDelLog
 {
 	PendingProbe *probe;
 	int			n;
-	SiftPendDelRec *recs;
 	RowIndex	ix;
 };
 
 struct SiftColDeltaLog
 {
-	SiftColDeltaChain chain;
-	int			room;			/* the pages the arena and the blocks of the chain have room for */
+	SiftColDeltaWatch watch;
 	int			n;
-	SiftColDeltaEntryHdr *hdr;	/* of a record: its header, with room for ix.room */
+	int			room;
 	RowIndex	ix;
 };
 
@@ -80,17 +78,11 @@ typedef struct Slot
 	dlist_node	lru;
 	MemoryContext cx;			/* NULL: free */
 	bool		ready;			/* the log is whole: a statement that errored while it read or extended it leaves it unready, and no lookup finds it */
-	Oid			relid;
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the slot is made */
-	BlockNumber head_blk;
 	uint64		manifest_gen;
-	BlockNumber tail_blk;
 	uint64		tail_seq;
-	BlockNumber cd_head;
-	uint16		cd_npages;
 	PageStamp	stamp;
-	uint64		appends;		/* of a column delta log: the writes in place of the newest page counted before the stamp was taken or last found the page as it is */
-	bool		counted;
+	uint64		appends;
 	uint64		checked_epoch;	/* the snapshot epoch the stamp was last checked in (sift_pend_del_log) */
 	uint64		tick;
 	union
@@ -134,16 +126,6 @@ uint64		sift_chain_cache_pages = 0;
 
 /* ---- the index of a log by row ---- */
 
-static uint32
-index_slot(const RowIndex *ix, uint64 key)
-{
-	uint32		p = (uint32) ((key * UINT64CONST(0x9E3779B97F4A7C15)) >> 32) & ix->mask;
-
-	while (ix->newest[p] != 0 && ix->key[p] != key)
-		p = (p + 1) & ix->mask;
-	return p;
-}
-
 /* A log of a chain is one allocation of each of its arrays, past 1 GB for a chain of pending deletes that decodes to tens of millions of records */
 static void *
 log_resize(void *p, Size bytes)
@@ -152,57 +134,52 @@ log_resize(void *p, Size bytes)
 	return p == NULL ? MemoryContextAllocHuge(CurrentMemoryContext, bytes) : repalloc_huge(p, bytes);
 }
 
-/* Room for n records: the vector of the links grows by doubling and the table is made again, from its slots, when it would be more than half full */
-static void
-index_reserve(RowIndex *ix, int n)
+static uint64
+index_key(const RowIndex *ix, int i)
 {
-	Size		cap = pg_nextpower2_size_t(Max((Size) n * 2, 16));
+	return ix->deletes ? ix->deletes[i].tid & SIFT_PD_TID_MASK : sift_col_delta_hdr_tid(&ix->headers[i]);
+}
 
-	if (n > ix->room)
-	{
-		ix->room = (int) Max(n, Min((int64) ix->room * 2, INT_MAX));
-		ix->prev = log_resize(ix->prev, sizeof(int32) * (Size) ix->room);
-	}
-	if (ix->key == NULL || cap > (Size) ix->mask + 1)
-	{
-		uint64	   *key = ix->key;
-		int32	   *newest = ix->newest;
-		Size		old = key == NULL ? 0 : (Size) ix->mask + 1;
-
-		ix->mask = (uint32) (cap - 1);
-		ix->key = log_resize(NULL, sizeof(uint64) * cap);
-		ix->newest = log_resize(NULL, sizeof(int32) * cap);
-		memset(ix->newest, 0, sizeof(int32) * cap);
-		for (Size i = 0; i < old; i++)
-			if (newest[i] != 0)
-			{
-				uint32		p = index_slot(ix, key[i]);
-
-				ix->key[p] = key[i];
-				ix->newest[p] = newest[i];
-			}
-		if (key != NULL)
-		{
-			pfree(key);
-			pfree(newest);
-		}
-	}
+static int
+index_slot(const RowIndex *ix, int i, uint64 key)
+{
+	while (i >= 0 && index_key(ix, i) != key)
+		i = ix->prev[i];
+	return i;
 }
 
 static void
-index_add(RowIndex *ix, int rec, uint64 key)
+index_add(RowIndex *ix, int rec)
 {
-	uint32		p = index_slot(ix, key);
+	uint32		bucket = sift_fmix64(index_key(ix, rec)) & ix->mask;
 
-	ix->key[p] = key;
-	ix->prev[rec] = ix->newest[p] - 1;
-	ix->newest[p] = rec + 1;
+	ix->prev[rec] = ix->newest[bucket];
+	ix->newest[bucket] = rec;
+}
+
+static void
+index_reserve(RowIndex *ix, int n, int room)
+{
+	Size		cap = pg_nextpower2_size_t(Max((Size) room, 16));
+
+	ix->mask = (uint32) (cap - 1);
+	ix->prev = log_resize(ix->prev, sizeof(int32) * (Size) room);
+	ix->newest = log_resize(ix->newest, sizeof(int32) * cap);
+	memset(ix->newest, 0xff, sizeof(int32) * cap);
+	for (int i = 0; i < n; i++)
+		index_add(ix, i);
 }
 
 static int
 index_newest(const RowIndex *ix, uint64 key)
 {
-	return ix->newest[index_slot(ix, key)] - 1;
+	return index_slot(ix, ix->newest[sift_fmix64(key) & ix->mask], key);
+}
+
+static int
+index_prev(const RowIndex *ix, int i)
+{
+	return index_slot(ix, ix->prev[i], index_key(ix, i));
 }
 
 /* ---- the slots ---- */
@@ -426,19 +403,19 @@ pd_load(Relation rel, const SiftPartitionEntry *entry, BlockNumber pd_head, Slot
 	for (int tries = 1;; tries++)
 	{
 		CHECK_FOR_INTERRUPTS();
-		l->recs = sift_pend_del_read(rel, entry->part_id, pd_head, &l->n, &pages, &npages);
+		l->ix.deletes = sift_pend_del_read(rel, entry->part_id, pd_head, &l->n, &pages, &npages);
 		s->stamp = stamp_read(rel, pages[npages - 1]);
 		pfree(pages);
 		SIFT_POINT("sift-pend-del-loaded");
 		stable = sift_pend_del_stamp(rel, entry->part_id, pd_head, SIFT_PD_CHAIN_ALL).count == (uint32) l->n;
 		if (stable || tries == PD_LOAD_TRIES)
 			break;
-		pfree(l->recs);
+		pfree(l->ix.deletes);
 	}
-	index_reserve(&l->ix, l->n);
+	index_reserve(&l->ix, 0, l->n);
 	for (int i = 0; i < l->n; i++)
-		if ((l->recs[i].tid & SIFT_PD_TID_SUCC) == 0)
-			index_add(&l->ix, i, pd_key(&l->recs[i]));
+		if ((l->ix.deletes[i].tid & SIFT_PD_TID_SUCC) == 0)
+			index_add(&l->ix, i);
 		else
 			l->ix.prev[i] = -1;
 	return stable;
@@ -513,7 +490,7 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 captured
 	}
 	{
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 chain log");
-		Slot		local = {.key = key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
+		Slot		local = {.key = key,.cx = cx,.relhash = sift_f2_rel_hash(rel)};
 
 		old = MemoryContextSwitchTo(cx);
 		local.manifest_gen = entry->manifest_gen;
@@ -543,7 +520,7 @@ sift_pend_del_log_newest(const SiftPendDelLog *l, uint64 tid)
 int
 sift_pend_del_log_prev(const SiftPendDelLog *l, int i)
 {
-	return l->probe ? pd_next(l->probe) : l->ix.prev[i];
+	return l->probe ? pd_next(l->probe) : index_prev(&l->ix, i);
 }
 
 int
@@ -555,194 +532,54 @@ sift_pend_del_log_count(const SiftPendDelLog *l)
 const SiftPendDelRec *
 sift_pend_del_log_rec(const SiftPendDelLog *l, int i)
 {
-	return l->probe ? &l->probe->pair[i] : &l->recs[i];
+	return l->probe ? &l->probe->pair[i] : &l->ix.deletes[i];
 }
 
 /* ---- the column delta chain ---- */
 
-/* The records of a page from p (NULL: its first) */
-static int
-cd_page_records(const char *page, const uint8 *p)
+static void
+cd_add(SiftColDeltaLog *l, const SiftColDeltaEntryHdr *h)
 {
-	const uint8 *end = sift_col_delta_page_end(page);
-	SiftColDeltaEntryHdr h;
-	int			n = 0;
-
-	for (p = p == NULL ? sift_col_delta_page_first(page) : p; p < end; p += h.rec_bytes)
+	if (l->n == l->room)
 	{
-		memcpy(&h, p, sizeof(h));
-		n += (int) sift_col_delta_rec_rows(p);
+		l->room = Max(16, l->room * 2);
+		l->ix.headers = log_resize(l->ix.headers, sizeof(*l->ix.headers) * (Size) l->room);
+		index_reserve(&l->ix, l->n, l->room);
 	}
-	return n;
+	l->ix.headers[l->n] = *h;
+	index_add(&l->ix, l->n++);
 }
 
-/* Room for n records in the log, taken before the records are indexed so that nothing that can fail comes between the index and its records */
-static void
-cd_reserve(SiftColDeltaLog *l, int n)
+static bool
+cd_index_page(void *arg, BlockNumber blk pg_attribute_unused(), const char *page, uint32 from_used)
 {
-	int			room = l->ix.room;
-
-	index_reserve(&l->ix, n);
-	if (l->ix.room != room)
-		l->hdr = log_resize(l->hdr, sizeof(SiftColDeltaEntryHdr) * (Size) l->ix.room);
-}
-
-/* The records of page i of the arena from p (NULL: its first), into the log, which has room for them */
-static void
-cd_index_page(SiftColDeltaLog *l, int i, const uint8 *p)
-{
-	const char *page = sift_col_delta_chain_page(&l->chain, i);
+	SiftColDeltaLog *l = arg;
+	const uint8 *p = from_used ? (const uint8 *) SiftPageGetData(page) + from_used : sift_col_delta_page_first(page);
 	SiftColDeltaRecs recs;
+	SiftColDeltaEntryHdr h;
 	const uint8 *rec;
 
-	sift_col_delta_recs_init_hdrs(&recs, p == NULL ? sift_col_delta_page_first(page) : p, sift_col_delta_page_end(page));
-	for (; sift_col_delta_recs_next(&recs, &rec, &l->hdr[l->n]); l->n++)
-		index_add(&l->ix, l->n, sift_col_delta_hdr_tid(&l->hdr[l->n]));
-}
-
-static void
-cd_index(SiftColDeltaLog *l)
-{
-	int			nrecs = 0;
-
-	for (int i = 0; i < l->chain.npages; i++)
-		nrecs += cd_page_records(sift_col_delta_chain_page(&l->chain, i), NULL);
-	cd_reserve(l, nrecs);
-	for (int i = 0; i < l->chain.npages; i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		cd_index_page(l, i, NULL);
-	}
-}
-
-static void
-cd_room_pages(SiftColDeltaLog *l, int npages)
-{
-	if (npages <= l->room)
-		return;
-	l->room = Max(npages, l->room + l->room / 2);
-	l->chain.arena = repalloc(l->chain.arena, (Size) l->room * BLCKSZ);
-	l->chain.blks = repalloc(l->chain.blks, sizeof(BlockNumber) * l->room);
-}
-
-/* The page of the chain the log holds as its newest is still that page with records after its own: the same page (its generation, depth and link), and its records the ones it held */
-static bool
-cd_same_head(const char *held, const char *now)
-{
-	const SiftColDeltaPageData *a = sift_col_delta_page_hdr(held),
-			   *b = sift_col_delta_page_hdr(now);
-
-	return SiftPageGetOpaque((Page) held)->gen == SiftPageGetOpaque((Page) now)->gen && a->chain_pages == b->chain_pages && a->prev_blk == b->prev_blk &&
-		SiftPageGetUsed(now) >= SiftPageGetUsed(held) &&
-		memcmp(sift_col_delta_page_first(held), sift_col_delta_page_first(now), sift_col_delta_page_end(held) - sift_col_delta_page_first(held)) == 0;
-}
-
-/* The newest page of the log as the chain has it now and the pages after it, read and checked; false when the chain is not the log's with pages added */
-static bool
-cd_read_newer(SiftColDeltaLog *l, const SiftColDeltaPageReader *reader, const SiftColDeltaDirEntry *ent, int npages, char *now)
-{
-	SiftColDeltaChain *c = &l->chain;
-	int			held = c->npages;
-	bool		same = true;
-
-	for (int i = 0; i < held && same; i++)
-		same = ent[i].blkno == c->blks[i];
-	same = same && reader->read(reader->ctx, c->blks[held - 1], now) == NULL && sift_col_delta_page_check(now) == NULL &&
-		cd_same_head(sift_col_delta_chain_page(c, held - 1), now);
-	cd_room_pages(l, npages);
-	for (int i = held; i < npages && same; i++)
-	{
-		char	   *dst = c->arena + (Size) i * BLCKSZ;
-
-		same = reader->read(reader->ctx, ent[i].blkno, dst) == NULL && sift_col_delta_page_check(dst) == NULL &&
-			sift_col_delta_check_link(dst, i + 1, ent[i - 1].blkno) == NULL;
-		c->blks[i] = ent[i].blkno;
-	}
-	return same;
-}
-
-/*
- * The chain of the entry is the one the log holds with its newest page grown and pages after it: of an indexed chain the directory names the pages, the ones the log holds are the
- * first of them and the newest of those is the page it was, so the records of the log stay and only what the chain gained is read and indexed. Pages are only ever added to the
- * newest end of a chain, and a chain that was folded or rewritten is made of pages of other generations. The slot is the current memory context.
- */
-static bool cd_entries_fit(uint32 npages, const SiftColDeltaDirEntry *ent);
-
-static bool
-cd_extend(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, Slot *s)
-{
-	SiftColDeltaLog *l = &s->log.cd;
-	SiftColDeltaChain *c = &l->chain;
-	const SiftColDeltaAnchor a = tv->col_delta;
-	SiftColDeltaDiskReader d = {.rel = rel,.part_id = (uint32) entry->part_id};
-	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
-	SiftColDeltaDirEntry *ent;
-	BlockNumber *dir_blks;
-	char	   *now;
-	char	   *head;
-	int			ndir,
-				held = c->npages,
-				had = SiftPageGetUsed(sift_col_delta_chain_page(c, held - 1)),
-				nnew;
-
-	if (!sift_col_delta_anchor_sane(&a) || (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 || a.npages < held ||
-		sift_col_delta_safe_cddir_entries(rel, entry->part_id, 0, &a, &ent, &dir_blks, &ndir) != NULL)
-		return false;
-	if (!cd_entries_fit(a.npages, ent))
-	{
-		pfree(ent);
-		pfree(dir_blks);
-		return false;
-	}
-	now = palloc(BLCKSZ);
-	if (!cd_read_newer(l, &reader, ent, a.npages, now))
-		return false;
-	head = c->arena + (Size) (held - 1) * BLCKSZ;
-	nnew = cd_page_records(now, (const uint8 *) SiftPageGetData(now) + had);
-	for (int i = held; i < a.npages; i++)
-		nnew += cd_page_records(sift_col_delta_chain_page(c, i), NULL);
-	cd_reserve(l, l->n + nnew);
-	memcpy(head, now, BLCKSZ);
-	cd_index_page(l, held - 1, (const uint8 *) SiftPageGetData(head) + had);
-	for (int i = held; i < a.npages; i++)
-		cd_index_page(l, i, NULL);
-	c->npages = c->nchain = a.npages;
+	sift_col_delta_recs_init_hdrs(&recs, p, sift_col_delta_page_end(page));
+	while (sift_col_delta_recs_next(&recs, &rec, &h))
+		cd_add(l, &h);
 #ifdef SIFT_TESTING
-	sift_chain_cache_pages += a.npages - held + 1;
+	sift_chain_cache_pages++;
 #endif
-	if (c->dir_blks != NULL)
-		pfree(c->dir_blks);
-	c->dir_blks = dir_blks;
-	c->ndir = ndir;
-	s->stamp = stamp_of_page(sift_col_delta_chain_page(c, a.npages - 1), c->blks[a.npages - 1]);
-	s->head_blk = entry->manifest_blk;
-	s->manifest_gen = entry->manifest_gen;
-	s->tail_blk = tv->tail_blk;
-	s->tail_seq = tv->tail_seq;
-	s->cd_head = a.delta_head_blkno;
-	s->cd_npages = a.npages;
-	pfree(now);
-	pfree(ent);
+	CHECK_FOR_INTERRUPTS();
 	return true;
 }
 
-/* The log is the chain's as it is now: the same entry of the manifest, the same PartTail anchor (on standby / in-place), and the newest page as the stamp has it */
 static bool
-cd_hit(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, Slot *s, uint64 appends)
+cd_follow(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, Slot *s)
 {
-	PageStamp	now;
+	SiftColDeltaLog *l = &s->log.cd;
+	SiftColDeltaWatchRead r;
 
-	if (s->head_blk != entry->manifest_blk || s->manifest_gen != entry->manifest_gen ||
-		s->tail_blk != tv->tail_blk || s->tail_seq != tv->tail_seq ||
-		tv->col_delta.delta_head_blkno != s->cd_head || tv->col_delta.npages != s->cd_npages)
+	if (!sift_col_delta_watch_read(rel, entry, &tv->col_delta, tv->cd_entries, 0, &l->watch, NULL, cd_index_page, l, &r))
 		return false;
-	if (s->counted && s->appends == appends && !RecoveryInProgress())
-		return true;
-	now = stamp_read(rel, s->stamp.blk);
-	if (!stamp_same(&now, &s->stamp))
-		return false;
-	s->appends = appends;
-	s->counted = true;
+	sift_col_delta_watch_set(&l->watch, &tv->col_delta, &r);
+	sift_col_delta_watch_release(&r);
+	s->tail_seq = tv->tail_seq;
 	return true;
 }
 
@@ -835,7 +672,8 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = InvalidBlockNumber};
 
 	s = slots != NULL ? slot_find(&key) : NULL;
-	if (s != NULL && cd_hit(rel, entry, tv, s, appends))
+	if (s != NULL && s->tail_seq == tv->tail_seq && s->appends == appends && !RecoveryInProgress() &&
+		sift_col_delta_watch_matches(&s->log.cd.watch, entry, &tv->col_delta))
 	{
 		SIFT_F2_GATE(SIFT_F2_GATE_CD_LOG);
 		slot_touch(s);
@@ -846,13 +684,12 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 		s->ready = false;
 		slot_touch(s);
 		old = MemoryContextSwitchTo(s->cx);
-		extended = cd_extend(rel, entry, tv, s);
+		extended = cd_follow(rel, entry, tv, s);
 		MemoryContextSwitchTo(old);
 		if (extended)
 		{
 			s->ready = true;
 			s->appends = appends;
-			s->counted = true;
 			slot_touch(s);
 			sift_cache_resync_context(s->cx);
 			if (sift_cache_limit_bytes() > 0 && sift_cache_commit())
@@ -869,26 +706,13 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 	}
 	SIFT_F2_GATE(SIFT_F2_GATE_CD_LOG);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 chain log");
-	local = (Slot) {.key = key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
+	local = (Slot) {.key = key,.cx = cx,.relhash = sift_f2_rel_hash(rel)};
 	SIFT_POINT("sift-col-delta-log-load");
 	old = MemoryContextSwitchTo(cx);
-	(void) sift_col_delta_read_captured_chain(rel, entry, tv, 0, NULL, &local.log.cd.chain);
-	local.log.cd.room = local.log.cd.chain.npages;
-#ifdef SIFT_TESTING
-	sift_chain_cache_pages += local.log.cd.chain.npages;
-#endif
-	local.stamp = stamp_of_page(sift_col_delta_chain_page(&local.log.cd.chain, local.log.cd.chain.npages - 1),
-								local.log.cd.chain.blks[local.log.cd.chain.npages - 1]);
-	cd_index(&local.log.cd);
+	if (!cd_follow(rel, entry, tv, &local))
+		SIFT_CORRUPT(rel, "the column delta chain of partition %llu cannot be read.", (unsigned long long) entry->part_id);
 	MemoryContextSwitchTo(old);
-	local.head_blk = entry->manifest_blk;
-	local.manifest_gen = entry->manifest_gen;
-	local.tail_blk = tv->tail_blk;
-	local.tail_seq = tv->tail_seq;
-	local.cd_head = tv->col_delta.delta_head_blkno;
-	local.cd_npages = tv->col_delta.npages;
 	local.appends = appends;
-	local.counted = true;
 	local.ready = true;
 	s = chain_commit_or_uncached(&uncached_cd, &local);
 	return &s->log.cd;
@@ -897,17 +721,17 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 int
 sift_col_delta_log_newest(const SiftColDeltaLog *l, uint64 tid)
 {
-	return index_newest(&l->ix, tid);
+	return l->n == 0 ? -1 : index_newest(&l->ix, tid);
 }
 
 int
 sift_col_delta_log_prev(const SiftColDeltaLog *l, int i)
 {
-	return l->ix.prev[i];
+	return index_prev(&l->ix, i);
 }
 
 const SiftColDeltaEntryHdr *
 sift_col_delta_log_hdr(const SiftColDeltaLog *l, int i)
 {
-	return &l->hdr[i];
+	return &l->ix.headers[i];
 }

@@ -6226,10 +6226,9 @@ table/f2/blob.c	loop*2 read	read_extents
 table/f2/bulk_ins.c	allocate*5	bulk_state
 table/f2/bulk_ins.c	loop	bulk_pack row_bytes_of sift_tbl_f2_bulk_insert
 table/f2/chain_cache.c	allocate	chain_init
-table/f2/chain_cache.c	allocate loop*2	cd_extend
-table/f2/chain_cache.c	allocate*2	cd_room_pages log_resize
-table/f2/chain_cache.c	loop	cd_entries_fit cd_index_page cd_page_records chain_invalidate index_reserve index_slot sift_col_delta_log_fits
-table/f2/chain_cache.c	loop*2	cd_index cd_read_newer pd_load
+table/f2/chain_cache.c	allocate*2	log_resize
+table/f2/chain_cache.c	loop	cd_entries_fit cd_index_page chain_invalidate index_reserve index_slot sift_col_delta_log_fits
+table/f2/chain_cache.c	loop*2	pd_load
 table/f2/chain_cache.c	read	stamp_read
 table/f2/col_delta/batch_enc.c	loop	recs_open_batch recs_row row_bytes row_of run_alike run_take
 table/f2/col_delta/batch_enc.c	loop*2	run_put

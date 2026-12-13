@@ -1,5 +1,5 @@
 /* A page's generation identifies its immutable predecessors. Index the low bit of
- * their count in a backend-local LRU cache, so an append keeps the older runs and
+ * their count in a backend-local LRU cache, so an append merges older runs and
  * a probe clears one bit per run. Only page addresses are cached; visibility is
  * decided on every probe. */
 #include "postgres.h"
@@ -188,7 +188,6 @@ build_run(PointRead *r, PointCursor cur, const RunKey *key)
 
 			if (e == NULL)
 				break;
-			sift_cache_lru_touch(&run_lru, e);
 			part = e->run;
 			need = offsetof(PointRun, items) + (run->n + part->n) * sizeof(Posting);
 			if (need > limit)
@@ -201,6 +200,7 @@ build_run(PointRead *r, PointCursor cur, const RunKey *key)
 			memcpy(run->items + run->n, part->items, part->n * sizeof(Posting));
 			run->n += part->n;
 			run->next = cur = part->next;
+			sift_cache_lru_remove(&run_lru, e);
 		}
 	}
 done:
