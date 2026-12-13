@@ -49,23 +49,6 @@ typedef struct StagePartSink
 	bool		unrecorded;
 } StagePartSink;
 
-static void
-free_consumed_slice(SiftF2Stage *st, const SiftF2StageSlice *s)
-{
-	if (s->in_spill)
-		return;
-	if (st->parallel && s->dp != InvalidDsaPointer)
-	{
-		dsa_free(st->dsa, s->dp);
-		sift_stage_pool_used_add(st, -(int64) ((Size) s->comp_len + s->key_comp_len));
-	}
-	else if (!st->parallel && s->local_ptr != NULL)
-	{
-		pfree(s->local_ptr);
-		sift_stage_pool_used_add(st, -(int64) ((Size) s->comp_len + s->key_comp_len));
-	}
-}
-
 int
 sift_f2_stage_own_fds(Size budget, int k)
 {
@@ -128,7 +111,7 @@ open_batch_cursors(SiftF2Stage *st, MemoryContext batch_cx, SiftF2StageSlice *ba
 				sf = st->spill_buckets[s->bucket_id];
 		}
 		else
-			mem_base = st->parallel ? dsa_get_address(st->dsa, s->dp) : s->local_ptr;
+			mem_base = ((StageNode *) (st->parallel ? dsa_get_address(st->dsa, s->dp) : s->local_ptr))->data;
 
 		if (reduce_out != NULL && sf != NULL)
 			SIFT_INVARIANT(sf != reduce_out, "sift: staged reduce input aliases output");
@@ -282,8 +265,8 @@ stage_merge_batch(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *bat
 
 				sift_f2_stage_cursor_close(cursors[exhausted]);
 				cursors[exhausted] = NULL;
-				if (!validate)
-					free_consumed_slice(st, done_slice);
+				if (!validate && !done_slice->in_spill)
+					sift_stage_free_slice(st, done_slice);
 			}
 		}
 
@@ -490,7 +473,7 @@ read_runs(StageRunStream *stream, int level, uint64 span, int n, SiftF2StageSlic
 	}
 	while (n > 0)
 	{
-		SiftF2StageSlice inputs[STAGE_EPOCH_FANIN];
+		SiftF2StageSlice inputs[SIFT_STAGE_FANIN_CAP];
 		int			take = (int) Min((uint64) n, span);
 		int			count = read_runs(stream, level - 1, span / stream->fanin, take, inputs);
 		int			slot = (level - 1) & 1;
@@ -514,12 +497,14 @@ static int
 epoch_runs(SiftF2Stage *st, int part, MemoryContext cx, const bool *parents, StageReduce *rd, bool validate,
 		   SiftF2StageSlice *batch, uint64 *rows, uint64 *bytes)
 {
-	StageRunStream stream = {.input = sift_stage_slices(st, part),.st = st,.rd = rd,.cx = cx,.parents = parents,.validate = validate};
+	StageRunStream stream = {.input = {.part = part},.st = st,.rd = rd,.cx = cx,.parents = parents,.validate = validate};
 	StageSliceIter it = stream.input;
 	const SiftF2StageSlice *s;
 	Size		cursor = 24 * 1024;
 	Size		reserved = sift_epoch_stream_target(st->budget) + st->budget / 4;
-	int			cap = Min(STAGE_EPOCH_FANIN, sift_limit(stage_fanin_cap, SIFT_STAGE_FANIN_CAP));
+	bool		epoch = st->cut.epoch_kind != SIFT_EPOCH_NONE;
+	int			cap = sift_limit(stage_fanin_cap, SIFT_STAGE_FANIN_CAP);
+	uint64		total_cursor = 0;
 	int			n = 0;
 	int			level = 0;
 	uint64		span = 1;
@@ -534,11 +519,24 @@ epoch_runs(SiftF2Stage *st, int part, MemoryContext cx, const bool *parents, Sta
 			project_key_slices(&run, 1);
 		need = cursor_bytes(validate ? &st->key_spec : &st->f->spec, &run);
 		cursor = Max(cursor, need);
+		total_cursor += need;
 		*rows += s->nrows;
 		*bytes += s->comp_len;
 		n++;
 	}
-	stream.fanin = Max(2, Min(cap, (int) ((st->budget - reserved) / cursor)));
+	if (epoch)
+		stream.fanin = Max(2, Min(Min(cap, STAGE_EPOCH_FANIN), (int) ((st->budget - reserved) / cursor)));
+	else
+	{
+		Size		mean = Max((Size) 24 * 1024, total_cursor / Max(n, 1));
+
+		stream.fanin = Max(2, Min(cap, Max(16, (int) (st->budget / mean))));
+		if (n <= SIFT_STAGE_FANIN_CAP)
+		{
+			read_runs(&stream, 0, 1, n, batch);
+			return sift_f2_stage_reduce(st, cx, batch, n, stream.fanin, parents, rd);
+		}
+	}
 	while (span * stream.fanin < (uint64) n)
 	{
 		span *= stream.fanin;
@@ -551,7 +549,7 @@ epoch_runs(SiftF2Stage *st, int part, MemoryContext cx, const bool *parents, Sta
 static void
 merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext caller, MemoryContext merge_cx, StageReduce *rd, SiftF2UniqueOrdered *unique)
 {
-	SiftF2StageSlice batch[STAGE_EPOCH_FANIN];
+	SiftF2StageSlice batch[SIFT_STAGE_FANIN_CAP];
 	SiftF2StageSlice *slices = batch;
 	uint64		total_rows = 0;
 	uint64		est_bytes = 0;
@@ -559,19 +557,16 @@ merge_slices(SiftF2Stage *st, SiftF2Build *bs, int part_idx, MemoryContext calle
 	bool	   *is_group_parent = sift_stage_group_parents(merge_cx, validate ? &st->key_spec : &st->f->spec);
 	int			k;
 
-	if (st->cut.epoch_kind != SIFT_EPOCH_NONE && temp_file_limit != 0)
+	if (sift_stage_spilled(st, part_idx) || (st->cut.epoch_kind != SIFT_EPOCH_NONE && temp_file_limit != 0))
 		k = epoch_runs(st, part_idx, merge_cx, is_group_parent, rd, validate, slices, &total_rows, &est_bytes);
 	else
 	{
-		bool		any_spilled = false;
 		int			fanin;
 
 		k = sift_f2_stage_collect_slices(st, part_idx, &slices, &total_rows, &est_bytes);
 		if (validate)
 			project_key_slices(slices, k);
-		for (int i = 0; i < k && !any_spilled; i++)
-			any_spilled = slices[i].in_spill;
-		fanin = !any_spilled && temp_file_limit == 0 ? k : sift_f2_stage_merge_fanin(st, slices, k, any_spilled);
+		fanin = temp_file_limit == 0 ? k : sift_f2_stage_merge_fanin(st, slices, k, false);
 		if (k > fanin)
 			k = sift_f2_stage_reduce(st, merge_cx, slices, k, fanin, is_group_parent, rd);
 	}

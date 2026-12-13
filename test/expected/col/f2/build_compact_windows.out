@@ -1,0 +1,10 @@
+\set ECHO none
+merge|t|t|t|t
+t|t
+pool|t|t
+stage|t|t
+t
+maintenance|t
+plan|t|t|t
+parity|t|t|t
+integrity|t

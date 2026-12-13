@@ -351,7 +351,7 @@ sift_page_init_part(Page pg, SiftPageType page_type, uint64 part_gen, uint32 par
 	((PageHeader) pg)->pd_special = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
 }
 
-#define MOCK_DSA_SLOTS 64
+#define MOCK_DSA_SLOTS (4 * (1 + 2048 * 4))
 static void *mock_dsa_ptrs[MOCK_DSA_SLOTS];
 static int	mock_dsa_n = 0;
 
@@ -811,7 +811,6 @@ test_t3_18b_collect_part_slices_indexed(void)
 	for (int w = 0; w < nworkers; w++)
 	{
 		SiftF2Stage st = {0};
-		int			total = nparts * flushes;
 
 		st.nparts = nparts;
 		st.parallel = true;
@@ -821,52 +820,34 @@ test_t3_18b_collect_part_slices_indexed(void)
 		st.slots = slots;
 		st.nbuckets = 1;
 		st.spill_buckets = palloc0(sizeof(BufFile *));
-		st.local = palloc((Size) total * sizeof(StageLocalSlice));
-		st.caplocal = total;
-		st.part_head = palloc((Size) nparts * sizeof(int));
-		st.in_ram_bytes = palloc0((Size) nparts * sizeof(Size));
-		for (int p = 0; p < nparts; p++)
-			st.part_head[p] = -1;
+		slots[w].heads_dp = dsa_allocate(dummy_dsa, nparts * sizeof(StageHead));
+		st.heads = dsa_get_address(dummy_dsa, slots[w].heads_dp);
+		memset(st.heads, 0, nparts * sizeof(StageHead));
 
 		/* Interleaved flushes: flush 0 emits part 0..nparts-1, flush 1 emits part 0..nparts-1, ... */
 		for (int fl = 0; fl < flushes; fl++)
 		{
 			for (int p = 0; p < nparts; p++)
 			{
-				int			idx = st.nlocal++;
+				Size		bytes = offsetof(StageNode, data) + 100 + p + w;
+				dsa_pointer dp = dsa_allocate(dummy_dsa, bytes);
+				StageNode  *node = dsa_get_address(dummy_dsa, dp);
 
-				st.local[idx].s = (SiftF2StageSlice) {
-					.part_idx = (uint32) p,
-					.worker_id = (uint32) w,
-					.nrows = (uint32) (10 + fl),
-					.comp_len = (uint32) (100 + p + w)
-				};
-				st.local[idx].next_in_part = st.part_head[p];
-				st.part_head[p] = idx;
+				node->slice = (SiftF2StageSlice) {.part_idx = p,.worker_id = w,.nrows = 10 + fl,.comp_len = 100 + p + w,.dp = dp};
+				node->next = st.heads[p].ram;
+				st.heads[p].ram.shared = dp;
+				st.heads[p].resident += bytes;
 			}
 		}
 
 		sift_f2_stage_scan_done(&st);
 		pfree(st.spill_buckets);
 
-		/* Verify published DSA array is grouped monotonically by part_idx */
-		{
-			const SiftF2StageSlice *ws = dsa_get_address(dummy_dsa, slots[w].slices_dp);
-			bool		sorted = true;
-
-			for (uint32 i = 1; i < slots[w].nslices; i++)
-			{
-				if (ws[i].part_idx < ws[i - 1].part_idx)
-				{
-					sorted = false;
-					break;
-				}
-			}
-			SIFT_CHECKF(sorted, "T3-18b: worker %d slices_dp is not indexed/sorted by part_idx at scan_done", w);
-		}
+		SIFT_CHECK(st.heads == dsa_get_address(dummy_dsa, slots[w].heads_dp));
 	}
 
 	/* Verify sift_f2_stage_collect_slices returns exact slices/rows/bytes for every partition */
+	reader.worker_id = -1;
 	reader.nparts = nparts;
 	reader.parallel = true;
 	reader.nparticipants = nworkers;

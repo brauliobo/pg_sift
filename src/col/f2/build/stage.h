@@ -22,12 +22,10 @@
 #define SIFT_STAGE_FANIN_CAP			64
 #define SIFT_STAGE_DIRECT_BUCKETS		64
 
-/* Per-participant descriptor array published in DSM for Phase 2 parallel merge. */
+/* One directory head per partition, published at the scan barrier. */
 typedef struct SiftF2StageWorkerSlot
 {
-	dsa_pointer slices_dp;
-	uint32		nslices;
-	uint16		nbuckets;
+	dsa_pointer heads_dp;
 	bool		spilled;
 	dsa_pointer p1_dp;
 	Size		p1_len;

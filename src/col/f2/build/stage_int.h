@@ -170,11 +170,33 @@ typedef struct StageReduce
 	int64		end_offset[2];
 } StageReduce;
 
-typedef struct StageLocalSlice
+typedef union StageLink
 {
-	SiftF2StageSlice s;
-	int			next_in_part;
-} StageLocalSlice;
+	dsa_pointer shared;
+	void	   *local;
+} StageLink;
+
+typedef struct StageNode
+{
+	SiftF2StageSlice slice;
+	StageLink	next;
+	char		data[FLEXIBLE_ARRAY_MEMBER];
+} StageNode;
+
+typedef struct StagePosition
+{
+	int64		offset;
+	int			fileno;
+} StagePosition;
+
+typedef struct StageHead
+{
+	StageLink	ram;
+	StagePosition disk;
+	uint64		weight;
+	Size		resident;
+	uint32		spilled;
+} StageHead;
 
 struct SiftF2Stage
 {
@@ -214,12 +236,7 @@ struct SiftF2Stage
 	SiftF2StageDel *dels_tmp;
 	int			dels_cap;
 
-	StageLocalSlice *local;
-	int			nlocal;
-	int			caplocal;
-	int		   *part_head;
-	Size	   *in_ram_bytes;
-
+	StageHead  *heads;
 	StageReduce reduce;
 
 	SiftP1WorkerSummary *p1;
@@ -245,13 +262,13 @@ extern void sift_f2_stage_claim_order(const SiftF2Stage *st, uint32 *order, uint
 typedef struct StageSliceIter
 {
 	int			part;
-	int			local;
 	int			worker;
-	const SiftF2StageSlice *next;
-	uint32		left;
+	StageHead	head;
+	BufFile    *file;
+	SiftF2StageSlice slice;
 } StageSliceIter;
 
-extern StageSliceIter sift_stage_slices(const SiftF2Stage *st, int part);
+extern bool sift_stage_spilled(const SiftF2Stage *st, int part);
 extern const SiftF2StageSlice *sift_stage_next(const SiftF2Stage *st, StageSliceIter *it);
 extern int sift_f2_stage_collect_slices(const SiftF2Stage *st, int part_idx, SiftF2StageSlice **out, uint64 *total_rows_out, uint64 *est_bytes_out);
 struct SiftF2UniqueOrdered;
@@ -260,7 +277,7 @@ extern int	sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSli
 extern int	sift_f2_stage_own_fds(Size budget, int k);
 extern int	sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent,
 								 StageReduce *rd);
-extern void sift_stage_pool_used_add(SiftF2Stage *st, int64 delta);
+extern void sift_stage_free_slice(SiftF2Stage *st, const SiftF2StageSlice *slice);
 extern void sift_stage_stats_add_spill(SiftF2Stage *st, uint64 bytes, uint64 files, uint64 slices);
 
 #endif							/* SIFT_F2_BUILD_STAGE_INT_H */

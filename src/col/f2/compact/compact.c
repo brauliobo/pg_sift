@@ -396,7 +396,7 @@ typedef struct CompactIn
 	SiftPartDesc d;
 	SiftPart   *part;
 	MemoryContext cx;
-	SiftGranuleDesc *dir;
+	const SiftGranuleDesc *dir;
 	uint32		ngranules;
 	uint32		g_lo;			/* the granules [g_lo, g_hi) are the ones this compaction reads of the part: all, but for a slice of a compaction of several participants */
 	uint32		g_hi;
@@ -676,10 +676,10 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	{
 		CompactIn  *c = &in[i];
 
+		if (c->part == NULL)
+			c->part = sift_compact_open_input(rel, at[i], (uint32) part_id, &c->cx);
 		if (c->dir == NULL)
 		{
-			if (c->part == NULL)
-				c->part = sift_compact_open_input(rel, at[i], (uint32) part_id, &c->cx);
 			MemoryContext old = MemoryContextSwitchTo(c->cx);
 
 			c->dir = sift_part_granule_dir(rel, c->part);
@@ -726,30 +726,33 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 }
 
 SiftCompactParResult
-sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
+sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftCompactSlice *in, int nin, const SiftCompactCut *cut, bool bounds_hold,
 						 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftExtVec *wide, SiftPartDesc *out, int out_cap, int *nout)
 {
+	sift_phase_visit(sift_resource_id(col_compact_plan, compact_write_slice_visits, count));
 	SiftMemTracker mem;
 	MemoryContext old;
 	SiftXidHorizonCache hc;
 	SiftExtent *rel_ext;
 	SiftPartDesc *written = NULL;
-	uint64	   *gens = palloc(nin * sizeof(uint64));
 	CompactIn  *ci;
 	int			nrel = 0;
 	SiftCompactParResult result;
 
-	for (int i = 0; i < nin; i++)
-		gens[i] = in[i].part_gen;
 	sift_host_pin_heap();
 	sift_mem_init_sub(&mem, "f2_compact", sift_mem_allocset_create(CurrentMemoryContext, "f2_compact"), true, sift_maint_worker_budget_bytes(2 * nparticipants, 1));
 	old = MemoryContextSwitchTo(mem.root_cx);
 	memset(res, 0, sizeof(*res));
 	sift_xid_horizon_init(&hc, horizon);
 	rel_ext = palloc(sizeof(SiftExtent));
-	ci = read_inputs(rel, part_id, in, nin, gens, nin, &hc, NULL);
+	ci = palloc0(nin * sizeof(CompactIn));
 	for (int i = 0; i < nin; i++)
-		ci[i] = (CompactIn) {.d = ci[i].d,.part = ci[i].part,.dir = ci[i].dir,.ngranules = ci[i].ngranules,.dead = ci[i].dead,.cx = ci[i].cx,.g_lo = lo[i],.g_hi = hi[i],.share = true};
+	{
+		const SiftCompactSlice *slice = &in[i];
+
+		ci[i] = (CompactIn) {.d = *slice->part,.dir = slice->dir,.ngranules = slice->count,.g_lo = slice->lo,.g_hi = slice->hi,.share = true};
+		ci[i].dead = sift_compact_bits_of(rel, slice->part, slice->count, slice->rows, &hc);
+	}
 	result = write_outputs(rel, part_id, ci, nin, spec, cut, bounds_hold, SIFT_COMPACT_TRY_JOIN, true, false, false, &hc, NULL, SIFT_PAG_BUDGET_SLACK, NULL, res, &rel_ext, &nrel, &mem, &written, nout, NULL) ? SIFT_COMPACT_PAR_DONE : SIFT_COMPACT_PAR_UNSETTLED;
 	if (*nout > out_cap)
 	{
@@ -763,7 +766,6 @@ sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec,
 	for (int i = 0; result == SIFT_COMPACT_PAR_DONE && i < nrel; i++)
 		sift_ext_vec_add(wide, &rel_ext[i]);
 	sift_mem_end(&mem);
-	pfree(gens);
 	return result;
 }
 

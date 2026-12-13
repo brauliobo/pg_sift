@@ -2,6 +2,7 @@
  * col/f2/vacuum/maint.c - maintenance queue requests and background worker steps for a sift_col index or Format 2.0 sift_table (spec 49 7.1).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "core/derived.h"
 
@@ -458,9 +459,11 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 
 static SiftMaintStep
 compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut,
-			 MemoryContext cx, uint64 *written, bool *progress, bool backpressure, bool keep_dead, SiftPartitionEntry *target, SiftMaintCursor *cursor)
+			 MemoryContext cx, MemoryContext plan, uint64 *written, bool *progress, bool backpressure, bool keep_dead, SiftPartitionEntry *target, SiftMaintCursor *cursor)
 {
+	sift_phase_visit(sift_resource_id(col_compact_plan, compact_walk_visits, count));
 	const bool	whole = claim->part_id == 0;
+	MemoryContext caller = CurrentMemoryContext;
 
 	for (;;)
 	{
@@ -483,6 +486,7 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 			}
 			if (e->nparts == 0)
 				continue;
+			MemoryContextSwitchTo(plan);
 			sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
 			compact = cursor->compact_part == e->part_id ? cursor->compact : 0;
 			{
@@ -521,9 +525,17 @@ compact_walk(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim
 					step = sift_f2_vac_compact_partition(rel, spec, e, horizon, cut, cx, sift_f2_step_budget(),
 														 written, claim, false, backpressure, keep_dead, compact, &here);
 			}
+			MemoryContextSwitchTo(caller);
+			MemoryContextReset(plan);
 			*progress |= here;
 			if (*written > before || here)
 				*target = *e;
+			if (whole && compact != 0 && (step == SIFT_MSTEP_DEFERRED || step == SIFT_MSTEP_BUSY))
+			{
+				if (sift_f2_maint_request_tier(rel, claim->kind, claim->tier, e->part_id, e->key_lo))
+					step = SIFT_MSTEP_DONE;
+				compact = 0;
+			}
 			if (step != SIFT_MSTEP_DONE && compact != 0)
 			{
 				cursor->compact = compact;
@@ -600,6 +612,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	SiftMaintStep r;
 	SiftPartitionEntry target = {0};
 	SiftMaintCursor cursor = claim->cursor;
+	MemoryContext plan;
 
 	if (backpressure && claim->tier >= SIFT_TIER_P2 && !backpressure_fold_due(rel, claim))
 	{
@@ -613,7 +626,9 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		r = compact_walk(rel, spec, claim, horizon, cut, cx, written, progress, backpressure, keep_dead, &target, &cursor);
+		plan = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction plan");
+		r = compact_walk(rel, spec, claim, horizon, cut, cx, plan, written, progress, backpressure, keep_dead, &target, &cursor);
+		MemoryContextDelete(plan);
 		if (target.part_id != 0)
 		{
 			SiftPartitionEntry fresh;

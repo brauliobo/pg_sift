@@ -22,8 +22,17 @@ typedef enum SiftCompactParResult
 extern SiftCompactParResult sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, const uint32 *granules, int nin, const SiftCompactCut *cut, bool bounds_hold,
 												   FullTransactionId horizon, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftPartDesc **out, int *nout);
 
-/* compact.c: write the granules [lo[i], hi[i]) of in[i]; an output that exceeds out_cap is given back. When done, the extents of the wide values of the rows dropped are added to wide */
-extern SiftCompactParResult sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftPartDesc *in, int nin, const uint32 *lo, const uint32 *hi, const SiftCompactCut *cut, bool bounds_hold,
+typedef struct SiftCompactSlice
+{
+	const SiftPartDesc *part;
+	const SiftGranuleDesc *dir;
+	const uint16 *rows;
+	uint32		count;
+	uint32		lo;
+	uint32		hi;
+} SiftCompactSlice;
+
+extern SiftCompactParResult sift_compact_write_slice(Relation rel, uint64 part_id, const SiftPartSpec *spec, const SiftCompactSlice *in, int nin, const SiftCompactCut *cut, bool bounds_hold,
 									 FullTransactionId horizon, int nparticipants, SiftCompactResult *res, SiftExtVec *wide, SiftPartDesc *out, int out_cap, int *nout);
 
 #ifdef SIFT_TESTING

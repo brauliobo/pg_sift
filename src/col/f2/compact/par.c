@@ -7,6 +7,7 @@
  * leader, when every share is written, commits all the parts in the one change of the manifest of a serial compaction (compact.c), with the deletes that reached the inputs meanwhile.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "core/errctx.h"
 #include "core/worker.h"
@@ -48,6 +49,7 @@ typedef struct CompactParShared
 	bool		bounds_hold;
 	SiftCompactCut cut;
 	uint64		horizon;
+	uint64		total;
 	int			nin;
 	uint32		nparticipants;
 	uint32		nshares;
@@ -81,9 +83,9 @@ granules_of(CompactParShared *sh)
 }
 
 static Size
-shared_size(int nin)
+directory_offset(int nin)
 {
-	return add_size(sizeof(CompactParShared), mul_size(nin, sizeof(SiftPartDesc) + sizeof(uint32)));
+	return MAXALIGN(add_size(sizeof(CompactParShared), mul_size(nin, sizeof(SiftPartDesc) + sizeof(uint32))));
 }
 
 static Size
@@ -104,32 +106,56 @@ spec_of(Relation rel)
 	return &sift_f2_store_open(rel)->spec;
 }
 
-/* The run of the one list of the granules of the inputs that share s of n is: [from, to) cut to the parts it falls in; how many parts */
-static int
-share_of(const uint32 *granules, int nin, uint32 s, uint32 n, int *idx, uint32 *lo, uint32 *hi)
+static SiftGranuleDesc *
+directories(CompactParShared *sh)
 {
-	uint64		total = 0,
-				off = 0,
-				from,
-				to;
+	return (SiftGranuleDesc *) ((char *) sh + directory_offset(sh->nin));
+}
+
+static void
+share_directories(Relation rel, CompactParShared *sh)
+{
+	sift_phase_visit(sift_resource_id(col_compact_plan, share_directories_visits, count));
+	SiftGranuleDesc *dst = directories(sh);
+	uint16	   *rows = (uint16 *) (dst + sh->total);
+
+	for (int i = 0; i < sh->nin; i++)
+	{
+		MemoryContext cx;
+		SiftPart   *part = sift_compact_open_input(rel, &inputs_of(sh)[i], sh->part_id, &cx);
+		SiftGranuleDesc *dir = sift_part_granule_dir(rel, part);
+		uint32		count = granules_of(sh)[i];
+
+		SIFT_INVARIANT(count == part->hdr.ngranules, "sift: compaction input granule count changed");
+		memcpy(dst, dir, count * sizeof(*dir));
+		for (uint32 g = 0; g < count; g++)
+			*rows++ = dir[g].nrows;
+		dst += count;
+		pfree(dir);
+		MemoryContextDelete(cx);
+	}
+}
+
+static int
+share_of(CompactParShared *sh, uint32 s, SiftCompactSlice *sub)
+{
+	sift_phase_visit(sift_resource_id(col_compact_plan, share_of_visits, count));
+	const SiftGranuleDesc *dir = directories(sh);
+	const uint16 *rows = (const uint16 *) (dir + sh->total);
+	uint64		from = sh->total * s / sh->nshares;
+	uint64		to = sh->total * (s + 1) / sh->nshares;
+	uint64		off = 0;
 	int			k = 0;
 
-	for (int i = 0; i < nin; i++)
-		total += granules[i];
-	from = total * s / n;
-	to = total * (s + 1) / n;
-	for (int i = 0; i < nin; i++)
+	for (int i = 0; i < sh->nin; i++)
 	{
-		uint64		first = Max(off, from),
-					end = Min(off + granules[i], to);
+		uint32		count = granules_of(sh)[i];
+		uint64		first = Max(off, from);
+		uint64		end = Min(off + count, to);
 
 		if (first < end)
-		{
-			idx[k] = i;
-			lo[k] = (uint32) (first - off);
-			hi[k++] = (uint32) (end - off);
-		}
-		off += granules[i];
+			sub[k++] = (SiftCompactSlice) {&inputs_of(sh)[i], dir + off, rows + off, count, first - off, end - off};
+		off += count;
 	}
 	return k;
 }
@@ -171,19 +197,15 @@ read_wide(CompactParShared *sh, uint32 s, uint32 n, SiftExtent **rel_ext, int *n
 static void
 run_share(Relation rel, CompactParShared *sh, void *slots, uint32 s)
 {
+	sift_phase_visit(sift_resource_id(col_compact_plan, run_share_visits, count));
 	CompactSlot *slot = slot_at(slots, sh->slot_cap, s);
-	int		   *idx = palloc(sh->nin * sizeof(int));
-	uint32	   *lo = palloc(sh->nin * sizeof(uint32)),
-			   *hi = palloc(sh->nin * sizeof(uint32));
-	SiftPartDesc *sub = palloc(sh->nin * sizeof(SiftPartDesc));
-	int			k = share_of(granules_of(sh), sh->nin, s, sh->nshares, idx, lo, hi);
+	SiftCompactSlice *sub = palloc(sh->nin * sizeof(*sub));
+	int			k = share_of(sh, s, sub);
 	int			nout = 0;
 	SiftExtVec	wide = {0};
 	SiftCompactParResult result;
 
-	for (int j = 0; j < k; j++)
-		sub[j] = inputs_of(sh)[idx[j]];
-	result = sift_compact_write_slice(rel, sh->part_id, spec_of(rel), sub, k, lo, hi, &sh->cut, sh->bounds_hold, FullTransactionIdFromU64(sh->horizon), (int) sh->nparticipants, &slot->res, &wide, slot->out, (int) sh->slot_cap, &nout);
+	result = sift_compact_write_slice(rel, sh->part_id, spec_of(rel), sub, k, &sh->cut, sh->bounds_hold, FullTransactionIdFromU64(sh->horizon), (int) sh->nparticipants, &slot->res, &wide, slot->out, (int) sh->slot_cap, &nout);
 	if (result != SIFT_COMPACT_PAR_DONE)
 		pg_atomic_fetch_or_u32(&sh->stopped, 1U << result);
 	if (wide.n > 0)
@@ -193,9 +215,6 @@ run_share(Relation rel, CompactParShared *sh, void *slots, uint32 s)
 	}
 	slot->nwide = (uint32) wide.n;
 	slot->nout = nout;
-	pfree(idx);
-	pfree(lo);
-	pfree(hi);
 	pfree(sub);
 }
 
@@ -418,17 +437,18 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	if (cap > MaxAllocSize / sizeof(SiftPartDesc) || slot_size(cap) > MaxAllocSize / nshares)
 		return SIFT_COMPACT_PAR_OFF;
 	ldr = sift_par_enter(false);
-	if (!sift_par_setup(ldr, "sift_compact_par_worker", (int) n - 1, shared_size(nin), mul_size(slot_size(cap), nshares), NULL))
+	if (!sift_par_setup(ldr, "sift_compact_par_worker", (int) n - 1, add_size(directory_offset(nin), mul_size(total, sizeof(SiftGranuleDesc) + sizeof(uint16))), mul_size(slot_size(cap), nshares), NULL))
 		return SIFT_COMPACT_PAR_OFF;
 	sh = ldr->shared;
 	*sh = (CompactParShared) {.common = {index ? InvalidOid : RelationGetRelid(rel), index ? RelationGetRelid(rel) : InvalidOid, false},.part_id = (uint32) part_id,.bounds_hold = bounds_hold,
-		.cut = *cut,.horizon = U64FromFullTransactionId(horizon),.nin = nin,.nparticipants = n,.nshares = nshares,.slot_cap = cap};
+		.cut = *cut,.horizon = U64FromFullTransactionId(horizon),.total = total,.nin = nin,.nparticipants = n,.nshares = nshares,.slot_cap = cap};
 	pg_atomic_init_u32(&sh->next, 0);
 	pg_atomic_init_u32(&sh->stopped, 0);
 	pg_atomic_init_u32(&sh->abort, 0);
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 	memcpy(inputs_of(sh), in, nin * sizeof(SiftPartDesc));
 	memcpy(granules_of(sh), granules, nin * sizeof(uint32));
+	share_directories(rel, sh);
 	memset(ldr->parts, 0, mul_size(slot_size(cap), nshares));
 	if (sift_par_launch_workers(ldr) == 0)
 	{
