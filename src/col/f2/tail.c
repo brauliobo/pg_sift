@@ -807,15 +807,18 @@ rehome_run(Relation rel)
 		uint64		prior = s->holders;
 		uint64		owner_writes = sift_owner_stats.writes;
 		Size		bytes;
+		SiftTailShrinkResult lock;
 
 		CHECK_FOR_INTERRUPTS();
 		s->requests++;
-		if (!ConditionalLockRelation(rel, AccessExclusiveLock))
+		lock = sift_fsm_tail_lock(rel, false);
+
+		if (lock.lock_skipped || lock.standby_skipped)
 		{
-			if (sift_worker_paced())
+			if (lock.lock_skipped && sift_worker_paced())
 				sift_pacer_note_lock_yield(RelationGetRelid(rel));
 			h.deferred = h.hw != 0;
-			s->reason = "busy";
+			s->reason = lock.standby_skipped ? "reader" : "busy";
 			break;
 		}
 		MemoryContextSwitchTo(window);

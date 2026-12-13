@@ -78,7 +78,7 @@ test_standby_connects_during_retry(void)
 {
 	RelationData rel = {0};
 
-	const SiftTailShrinkResult result = try_lock_truncate(&rel, true);
+	const SiftTailShrinkResult result = sift_fsm_tail_lock(&rel, true);
 
 	SIFT_CHECK(result.standby_skipped && !result.lock_skipped);
 	SIFT_CHECK(lock_attempts == 1);
@@ -92,7 +92,7 @@ test_lock_retry_yields(void)
 	streaming = false;
 	lock_attempts = 0;
 	higher_tier_waiting = true;
-	const SiftTailShrinkResult result = try_lock_truncate(&rel, true);
+	const SiftTailShrinkResult result = sift_fsm_tail_lock(&rel, true);
 
 	SIFT_CHECK(result.lock_skipped && !result.standby_skipped);
 	SIFT_CHECK(lock_attempts == 1 && !streaming);

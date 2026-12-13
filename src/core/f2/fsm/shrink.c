@@ -46,12 +46,10 @@ note_shrink(Relation rel, bool blocked, bool cut)
 
 bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
 
-/* Try the cut lock without queuing behind readers or keeping a higher-tier job waiting. */
+/* Try the tail lock without queuing behind readers or keeping a higher-tier job waiting. */
 static SiftTailShrinkResult
-try_lock_truncate(Relation rel, bool foreground)
+try_lock_truncate(Relation rel, bool foreground, int attempts)
 {
-	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
-
 	if (sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 		return (SiftTailShrinkResult) {.lock_skipped = true};
 	for (;;)
@@ -72,6 +70,17 @@ try_lock_truncate(Relation rel, bool foreground)
 	if (skip.standby_skipped || skip.lock_skipped)
 		UnlockRelation(rel, AccessExclusiveLock);
 	return skip;
+}
+
+SiftTailShrinkResult
+sift_fsm_tail_lock(Relation rel, bool retry_worker)
+{
+	const bool	foreground = !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL;
+	int			attempts = retry_worker ? SIFT_TAIL_SHRINK_BACKGROUND_TRIES : 1;
+
+	if (foreground)
+		attempts = SIFT_TAIL_SHRINK_FOREGROUND_TRIES;
+	return try_lock_truncate(rel, foreground, attempts);
 }
 
 /*
@@ -201,7 +210,7 @@ tail_shrink_pass(Relation rel, bool relocated)
 	nblocks = RelationGetNumberOfBlocks(rel);
 	if (!worth_lock(rel, nblocks, tail_cut(rel, relocated, true, preview_horizon(standby), sift_fsm_preview_cut), relocated))
 		return res;
-	res = try_lock_truncate(rel, !AmAutoVacuumWorkerProcess() && MyBgworkerEntry == NULL);
+	res = sift_fsm_tail_lock(rel, true);
 	if (res.standby_skipped || res.lock_skipped)
 		return res;
 	sift_fsm_meta_pool_drain(rel);
