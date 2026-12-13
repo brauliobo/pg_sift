@@ -61,3 +61,4 @@ col/f2/tail_rehome
 col/f2/derived_scope_write_budget
 col/f2/check_blockmap
 col/f2/scope_sparse_summary
+core/sql_search_path_pg_temp
