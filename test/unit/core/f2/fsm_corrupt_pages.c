@@ -215,6 +215,27 @@ list_page(char *page, uint16 cls, uint32 n)
 }
 
 static void
+test_queue_trailer(void)
+{
+	PGAlignedBlock page;
+	SiftFsmPageData *p = FSMP(page.data);
+	FsmQueueForest forest = {0};
+
+	list_page(page.data, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_CAP);
+	SIFT_CHECK(sift_fsm_list_page_ok(page.data, SIFT_FSM_CLASS_QUEUE));
+	list_page(page.data, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_QUEUE_CAP);
+	sift_fsm_queue_push(&forest, 3, p);
+	sift_fsm_list_seal(page.data);
+	SIFT_CHECK(sift_fsm_list_page_ok(page.data, SIFT_FSM_CLASS_QUEUE));
+	FSMQ(p)->min_safexid = FullTransactionIdFromU64(100);
+	sift_page_seal(page.data);
+	SIFT_CHECK(!sift_fsm_list_page_ok(page.data, SIFT_FSM_CLASS_QUEUE));
+	FSMQ(p)->rank = 32;
+	sift_fsm_list_seal(page.data);
+	SIFT_CHECK(!sift_fsm_list_page_ok(page.data, SIFT_FSM_CLASS_QUEUE));
+}
+
+static void
 test_empty_class_page(void)
 {
 	PGAlignedBlock p;
@@ -374,6 +395,7 @@ int
 main(void)
 {
 	test_empty_class_page();
+	test_queue_trailer();
 	test_slab_bounds();
 	test_dir_page_bounds();
 	test_sort_empty();

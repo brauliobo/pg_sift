@@ -58,6 +58,8 @@ sift_fsm_queue_summarize(SiftFsmPageData *p)
 			count++;
 	}
 	p->pad = (count << 16) | slot;
+	if (p->flags & SIFT_FSM_PAGE_DIRECTORY)
+		FSMQ(p)->min_safexid = count ? p->ext[slot].safexid : InvalidFullTransactionId;
 }
 
 static void
@@ -75,29 +77,245 @@ note_page(SiftFsmRootV2 *summary, const SiftFsmPageData *p, bool valid_only)
 				sift_fsm_quarantine_note(summary, p->ext[i].safexid);
 }
 
-/* The pages following the head, then one aggregate for the rest. Only records
- * that leave this suffix intact or explicitly advance it carry its LSN forward. */
-typedef struct QueueWindow
+static void
+merge_min(SiftFsmRootV2 *summary, const FsmQueueTree *tree)
 {
-	RelFileLocator locator;
-	XLogRecPtr	lsn;
-	SiftFsmRootV2 page[64];
-	SiftFsmRootV2 rest;
-	int			first, n;
-	bool		ready;
-} QueueWindow;
+	note_min(summary, tree->summary.quarantine_min_safexid, tree->summary.quarantine_min_count);
+}
 
-static QueueWindow window;
+static FsmQueueTree
+queue_tree(BlockNumber blk, const SiftFsmPageData *p)
+{
+	FsmQueueTree tree = {.blk = blk, .next = p->next_blk};
+
+	if (!(p->flags & SIFT_FSM_PAGE_DIRECTORY))
+	{
+		tree.dir.rank = PG_UINT32_MAX;
+		return tree;
+	}
+	tree.dir = *FSMQ(p);
+	tree.local_count = p->pad >> 16;
+	note_min(&tree.summary, tree.dir.min_safexid, tree.local_count);
+	note_min(&tree.summary, tree.dir.children_min, tree.dir.children_count);
+	return tree;
+}
+
+static FsmQueueTree
+read_tree(Relation rel, BlockNumber blk)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_directory, read_tree_visits, count));
+	Buffer		buf = sift_fsm_share_list_page(rel, blk, SIFT_FSM_CLASS_QUEUE);
+	FsmQueueTree tree = queue_tree(blk, FSMP(BufferGetPage(buf)));
+
+	UnlockReleaseBuffer(buf);
+	return tree;
+}
+
+static void
+join_children(SiftQueueDirectory *dir, const FsmQueueTree *left, const FsmQueueTree *right)
+{
+	SiftFsmRootV2 summary = {0};
+
+	merge_min(&summary, left);
+	merge_min(&summary, right);
+	dir->children_min = summary.quarantine_min_safexid;
+	dir->children_count = summary.quarantine_min_count;
+	dir->rank = left->dir.rank + 1;
+	dir->right = right->blk;
+	dir->after = right->dir.after;
+}
+
+void
+sift_fsm_queue_push(FsmQueueForest *forest, BlockNumber blk, SiftFsmPageData *p)
+{
+	SiftQueueDirectory dir = {.after = p->next_blk, .right = InvalidBlockNumber};
+	int			n = forest->n;
+
+	Assert(p->nentries <= SIFT_FSM_QUEUE_CAP);
+	if (n >= 2 && forest->trees[n - 1].dir.rank == forest->trees[n - 2].dir.rank)
+	{
+		join_children(&dir, &forest->trees[n - 1], &forest->trees[n - 2]);
+		n -= 2;
+	}
+	SIFT_INVARIANT(n < lengthof(forest->trees), "skew binary queue fits the block address space");
+	p->flags |= SIFT_FSM_PAGE_DIRECTORY;
+	*FSMQ(p) = dir;
+	sift_fsm_queue_summarize(p);
+	forest->trees[n] = queue_tree(blk, p);
+	forest->n = n + 1;
+}
+
+/* Block 0 and the allocator root serialize directory updates. Swapping payloads
+ * leaves the root total unchanged. The same WAL record names the path whose
+ * child minima must be repaired before another tree can be linked or selected. */
+static pg_noinline void
+write_tree(Relation rel, BlockNumber blk, const SiftQueueDirectory *dir, BlockNumber target,
+		   SiftXlog *x, uint32 holdoff)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_directory, write_tree_visits, count));
+	PG_TRY();
+	{
+		Page		page;
+		SiftFsmPageData *p;
+
+		*x = sift_xlog_start(rel);
+		page = sift_xlog_register(x, sift_fsm_lock_list_page(rel, blk, SIFT_FSM_CLASS_QUEUE), 0);
+		p = FSMP(page);
+		if (BlockNumberIsValid(target))
+		{
+			Page		other = sift_xlog_register(x, sift_fsm_lock_list_page(rel, target, SIFT_FSM_CLASS_QUEUE), 0);
+			SiftFsmPageData *q = FSMP(other);
+			SiftQueueDirectory saved = *FSMQ(q);
+			uint32		n = p->nentries;
+
+			for (uint32 i = 0; i < Max(n, q->nentries); i++)
+			{
+				SiftFsmExtent e = i < n ? p->ext[i] : (SiftFsmExtent) {0};
+
+				p->ext[i] = i < q->nentries ? q->ext[i] : (SiftFsmExtent) {0};
+				q->ext[i] = e;
+			}
+			p->nentries = q->nentries;
+			q->nentries = n;
+			*FSMQ(q) = saved;
+			sift_fsm_list_seal(other);
+		}
+		*FSMQ(p) = *dir;
+		sift_fsm_list_seal(page);
+		sift_xlog_done(x);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+static void
+repair_path(Relation rel, FsmQueueTree head)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_directory, repair_path_visits, count));
+	uint32		path = head.dir.repair_path;
+	BlockNumber blk = head.dir.repair_tree;
+	FsmQueueTree parents[32];
+	int			n = 0;
+
+	while (path > 1)
+	{
+		FsmQueueTree tree = read_tree(rel, blk);
+
+		if (!tree.dir.rank || tree.dir.rank >= 32)
+			SIFT_CORRUPT(rel, "Invalid quarantine directory path at block %u.", blk);
+		parents[n++] = tree;
+		blk = path & 1 ? tree.dir.right : tree.next;
+		path >>= 1;
+	}
+	while (n)
+	{
+		FsmQueueTree tree = parents[--n];
+		FsmQueueTree left = read_tree(rel, tree.next);
+		FsmQueueTree right = read_tree(rel, tree.dir.right);
+
+		join_children(&tree.dir, &left, &right);
+		if (tree.blk != head.blk)
+			write_tree(rel, tree.blk, &tree.dir, InvalidBlockNumber, &(SiftXlog) {0}, InterruptHoldoffCount);
+		else
+			head.dir = tree.dir;
+	}
+	head.dir.repair_path = head.dir.repair_tree = 0;
+	write_tree(rel, head.blk, &head.dir, InvalidBlockNumber, &(SiftXlog) {0}, InterruptHoldoffCount);
+}
+
+void
+sift_fsm_queue_load(Relation rel, BlockNumber head, FsmQueueForest *forest)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_directory, fsm_queue_load_visits, count));
+	FsmQueueTree tree;
+
+	forest->n = 0;
+	if (!BlockNumberIsValid(head))
+		return;
+	tree = read_tree(rel, head);
+	if (tree.dir.repair_path)
+	{
+		repair_path(rel, tree);
+		tree = read_tree(rel, head);
+	}
+	for (;;)
+	{
+		if (forest->n == lengthof(forest->trees))
+			SIFT_CORRUPT(rel, "Too many quarantine directory roots.");
+		forest->trees[forest->n++] = tree;
+		if (tree.dir.rank == PG_UINT32_MAX || !BlockNumberIsValid(tree.dir.after))
+			break;
+		tree = read_tree(rel, tree.dir.after);
+	}
+	for (int i = 0; i < forest->n / 2; i++)
+	{
+		FsmQueueTree t = forest->trees[i];
+
+		forest->trees[i] = forest->trees[forest->n - 1 - i];
+		forest->trees[forest->n - 1 - i] = t;
+	}
+}
 
 static bool
-window_matches(Relation rel, Page root)
+has_minimum(const FsmQueueTree *tree, FullTransactionId minimum)
 {
-	return window.ready && RelationNeedsWAL(rel) && window.lsn == PageGetLSN(root) &&
-		RelFileLocatorEquals(window.locator, rel->rd_locator);
+	return tree->summary.quarantine_min_count && FullTransactionIdEquals(tree->summary.quarantine_min_safexid, minimum);
+}
+
+bool
+sift_fsm_queue_select(Relation rel, BlockNumber head, FullTransactionId minimum)
+{
+	sift_phase_visit(sift_resource_id(core_fsm_directory, fsm_queue_select_visits, count));
+	FsmQueueForest forest = {0};
+	FsmQueueTree first;
+
+	sift_fsm_queue_load(rel, head, &forest);
+	if (forest.trees[0].dir.rank == PG_UINT32_MAX)
+		return false;
+	first = forest.trees[forest.n - 1];
+	for (int i = forest.n - 1; i >= 0; i--)
+	{
+		FsmQueueTree tree = forest.trees[i];
+		uint32		path = 0, bit = 1;
+
+		if (!has_minimum(&tree, minimum))
+			continue;
+		first.dir.repair_tree = tree.blk;
+		while (!FullTransactionIdEquals(tree.dir.min_safexid, minimum) || !tree.local_count)
+		{
+			FsmQueueTree left;
+
+			if (!tree.dir.rank || tree.dir.rank >= 32 || bit == (UINT32_C(1) << 31))
+				SIFT_CORRUPT(rel, "Invalid quarantine minimum at block %u.", tree.blk);
+			left = read_tree(rel, tree.next);
+			if (has_minimum(&left, minimum))
+				tree = left;
+			else
+			{
+				path |= bit;
+				tree = read_tree(rel, tree.dir.right);
+			}
+			bit <<= 1;
+		}
+		if (tree.blk != head)
+		{
+			first.dir.repair_path = bit == 1 ? 0 : path | bit;
+			write_tree(rel, head, &first.dir, tree.blk, &(SiftXlog) {0}, InterruptHoldoffCount);
+			if (first.dir.repair_path)
+				repair_path(rel, first);
+		}
+		return true;
+	}
+	SIFT_CORRUPT(rel, "The quarantine directory disagrees with its root.");
+	pg_unreachable();
 }
 
 static SiftFsmRootV2
-queue_summary(Relation rel, BlockNumber head, bool valid_only, QueueWindow *cache)
+queue_summary(Relation rel, BlockNumber head, bool valid_only)
 {
 	sift_phase_visit(sift_resource_id(core_fsm_reclaim, queue_summary_visits, count));
 	SiftFsmRootV2 summary = {0};
@@ -108,11 +326,18 @@ queue_summary(Relation rel, BlockNumber head, bool valid_only, QueueWindow *cach
 		Buffer		buf = sift_fsm_share_list_page(rel, blk, SIFT_FSM_CLASS_QUEUE);
 		const SiftFsmPageData *p = FSMP(BufferGetPage(buf));
 
-		if (cache)
-			note_page(cache->n < lengthof(cache->page) ? &cache->page[cache->n++] : &cache->rest, p, false);
+		if (!valid_only && (p->flags & SIFT_FSM_PAGE_DIRECTORY))
+		{
+			FsmQueueTree tree = queue_tree(blk, p);
+
+			merge_min(&summary, &tree);
+			blk = tree.dir.after;
+		}
 		else
+		{
 			note_page(&summary, p, valid_only);
-		blk = p->next_blk;
+			blk = p->next_blk;
+		}
 		UnlockReleaseBuffer(buf);
 	}
 	return summary;
@@ -122,42 +347,13 @@ void
 sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queue)
 {
 	sift_phase_visit(sift_resource_id(core_fsm_reclaim, fsm_quarantine_refresh_visits, count));
-	SiftFsmRootV2 summary;
+	const SiftQueueDirectory *dir = FSMQ(queue);
+	SiftFsmRootV2 summary = queue_summary(rel, dir->after, false);
 
-	if (!window_matches(rel, root))
-	{
-		window = (QueueWindow) {.locator = rel->rd_locator, .lsn = PageGetLSN(root)};
-		queue_summary(rel, queue->next_blk, false, &window);
-		window.ready = true;
-	}
-	summary = window.rest;
-	for (int i = window.first; i < window.n; i++)
-		note_min(&summary, window.page[i].quarantine_min_safexid, window.page[i].quarantine_min_count);
+	note_min(&summary, dir->children_min, dir->children_count);
 	note_page(&summary, queue, false);
 	FSMV2(root)->quarantine_min_safexid = summary.quarantine_min_safexid;
 	FSMV2(root)->quarantine_min_count = summary.quarantine_min_count;
-}
-
-void
-sift_fsm_queue_finish(FsmCtx *c, SiftXlog *x, bool advance)
-{
-	Page		root = BufferGetPage(x->buf[0]);
-	bool		carry = window_matches(c->rel, root);
-
-	Assert(BufferGetBlockNumber(x->buf[0]) == SIFT_FSM_BLKNO);
-	sift_xlog_finish(x);
-	if (carry)
-	{
-		window.lsn = PageGetLSN(root);
-		if (advance && window.first == window.n)
-			window.ready = false;
-		else if (advance)
-		{
-			window.first++;
-			note_page(&window.rest, FSMP(BufferGetPage(x->buf[1])), false);
-		}
-	}
-	sift_fsm_xlog_release_own(c, x);
 }
 
 static pg_noinline bool
@@ -182,7 +378,7 @@ upgrade_root(FsmCtx *c, SiftXlog *x, bool structural, uint32 holdoff)
 			}
 			else
 			{
-				sift_fsm_root_v2_init(root, queue_summary(c->rel, FSMM(root)->quarantine_head, false, NULL));
+				sift_fsm_root_v2_init(root, queue_summary(c->rel, FSMM(root)->quarantine_head, false));
 				SIFT_COL_META(meta)->common.ro_compat_flags |= SIFT_ROCOMPAT_FSM_ROOT_V2;
 			}
 			sift_fsm_root_seal(root);
@@ -255,7 +451,7 @@ sift_fsm_quarantine_peek(Relation rel)
 		if (sift_fsm_root_v2(root))
 			p.min_safexid = FSMV2(root)->quarantine_min_safexid;
 		if (p.blocks > 0 && !FullTransactionIdIsValid(p.min_safexid))
-			p.min_safexid = queue_summary(rel, FSMM(root)->quarantine_head, true, NULL).quarantine_min_safexid;
+			p.min_safexid = queue_summary(rel, FSMM(root)->quarantine_head, true).quarantine_min_safexid;
 	}
 	PG_CATCH();
 	{

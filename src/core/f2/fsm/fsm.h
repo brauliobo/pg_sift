@@ -46,8 +46,8 @@ typedef struct SiftFsmMetaPageData
 	uint32		class_free_extents[SIFT_FSM_NCLASSES];
 	uint32		swept_start;	/* the start time of the server that swept the orphans last (core/f2/fsm/sweep.c); 0: never */
 	uint32		meta_free_count;	/* free blocks over all slabs */
-	BlockNumber quarantine_head;	/* oldest page of the queue of released extents */
-	BlockNumber quarantine_tail;	/* the page that takes the next one */
+	BlockNumber quarantine_head;	/* first queue page, accepting new releases */
+	BlockNumber quarantine_tail;	/* last page in list order */
 	uint32		quarantine_extents;
 	uint32		pool_mask;		/* a bit for each block of that window that the batch took: a page of it that nothing names belongs to a pool that a restart or a crash lost, and the orphan sweep frees it */
 	uint64		quarantine_blocks;
@@ -202,7 +202,7 @@ typedef struct SiftFsmPageData
 StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header is 24 bytes");
 
 #define SIFT_FSM_PAGE_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftFsmPageData, ext)) / sizeof(SiftFsmExtent))
-
+#define SIFT_FSM_QUEUE_CAP (SIFT_FSM_PAGE_CAP - 3)
 /* The root page (block 1) of an index being created: no free extent, nothing queued, and the first metadata slab [slab_start, slab_start + SIFT_FSM_SLAB_FIRST) free but for its first block (the root of the partition directory) */
 extern void sift_fsm_build_root(Page page, BlockNumber slab_start);
 extern void sift_fsm_ensure_root_v2(Relation rel);
@@ -249,7 +249,7 @@ extern void sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, F
 extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n);
 
 /*
- * The same inside the record of a manifest commit (P2): sift_fsm_prepare_release makes room in the tail of the queue for n <= SIFT_FSM_PAGE_CAP extents (its own record, under block 0 of its own:
+ * The same inside the record of a manifest commit (P2): sift_fsm_prepare_release makes room at the head of the queue for n <= SIFT_FSM_QUEUE_CAP extents (its own record, under block 0 of its own:
  * it may grow the metadata slabs, extend the relation and reclaim) before the commit takes block 0; under it, sift_fsm_release_room tells whether the room is still there (no other release took it
  * meanwhile) and sift_fsm_release_in adds the extents to x, where the commit registered block 0 (the root and the tail page, no other).
  */

@@ -72,7 +72,7 @@ sift_fsm_list_seal(Page page)
 
 	if (p->size_class == SIFT_FSM_CLASS_QUEUE)
 		sift_fsm_queue_summarize(p);
-	SiftPageSetUsed(page, offsetof(SiftFsmPageData, ext) + p->nentries * sizeof(SiftFsmExtent));
+	SiftPageSetUsed(page, sift_fsm_list_bytes(p));
 	sift_page_seal(page);
 }
 
@@ -779,7 +779,7 @@ sift_fsm_reserve_release(Relation rel, int n, int nstruct)
 		if (nstruct > 0)
 			sift_fsm_prepare_struct_tail(&c, nstruct);
 		if (n > 0 && !sift_fsm_release_room(rel, n))
-			sift_fsm_queue_new_tail(&c);
+			sift_fsm_queue_new_head(&c);
 	}
 	PG_CATCH();
 	{
@@ -795,10 +795,10 @@ release_loop(FsmCtx *c, SiftXlog *x, const SiftExtent *ext, int n, FullTransacti
 {
 	while (n > 0)
 	{
-		int			take = Min(n, (int) SIFT_FSM_PAGE_CAP);
+		int			take = Min(n, (int) SIFT_FSM_QUEUE_CAP);
 
 		if (!sift_fsm_release_room(c->rel, take))
-			sift_fsm_queue_new_tail(c);
+			sift_fsm_queue_new_head(c);
 		*x = sift_xlog_start(c->rel);
 		sift_fsm_release_in(c->rel, x, ext, take, safexid);
 		sift_xlog_done(x);

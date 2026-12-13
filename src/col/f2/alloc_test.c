@@ -85,7 +85,6 @@ sift_test_f2_alloc(PG_FUNCTION_ARGS)
 	return f2t_record_result(fcinfo, v, n);
 }
 
-/* (index, nblocks): the extents of a stream of exactly nblocks blocks */
 Datum
 sift_test_f2_alloc_below(PG_FUNCTION_ARGS)
 {
@@ -126,20 +125,23 @@ sift_test_f2_meta_alloc(PG_FUNCTION_ARGS)
 	PG_RETURN_INT64(blk);
 }
 
-/* safe: 'old' (reusable at once), 'now' (the xid of this transaction: reusable once it ends), 'future' (never) */
 Datum
 sift_test_f2_release(PG_FUNCTION_ARGS)
 {
 	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
-	SiftExtent	e = {PG_GETARG_INT64(1), PG_GETARG_INT32(2)};
 	char	   *safe = text_to_cstring(PG_GETARG_TEXT_PP(3));
+	bool		split = strcmp(safe, "future_blocks") == 0;
+	int			n = split ? PG_GETARG_INT32(2) : 1;
+	SiftExtent *ext = palloc_array(SiftExtent, n);
 	FullTransactionId x = InvalidFullTransactionId;
 
 	if (strcmp(safe, "now") == 0)
 		x = GetTopFullTransactionId();
-	else if (strcmp(safe, "future") == 0)
+	else if (split || strcmp(safe, "future") == 0)
 		x = FullTransactionIdFromU64(U64FromFullTransactionId(ReadNextFullTransactionId()) + 1000000);
-	sift_fsm_release(rel, &e, 1, x);
+	for (int i = 0; i < n; i++)
+		ext[i] = (SiftExtent) {PG_GETARG_INT64(1) + i, split ? 1 : PG_GETARG_INT32(2)};
+	sift_fsm_release(rel, ext, n, x);
 	index_close(rel, NoLock);
 	PG_RETURN_VOID();
 }

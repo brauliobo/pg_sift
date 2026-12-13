@@ -73,6 +73,7 @@ TESTING_REGRESS += col/f2/flush_slab_turnover
 TESTING_REGRESS += col/f2/framed_chunks
 TESTING_REGRESS += col/f2/fsm
 TESTING_REGRESS += col/f2/fsm_budget
+TESTING_REGRESS += col/f2/fsm_minimum
 TESTING_REGRESS += col/f2/fsm_coalesce
 TESTING_REGRESS += col/f2/fsm_wal
 TESTING_REGRESS += col/f2/heapref_l0_wal

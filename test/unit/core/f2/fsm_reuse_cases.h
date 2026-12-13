@@ -481,42 +481,114 @@ test_exclusive_reclaim_honors_standby_horizon(void)
 static void
 test_advancing_minimum(void)
 {
+	const int sizes[] = {15, 63, 127};
 	Page		root = mock_pages[1].data;
-	Page		head = mock_pages[2].data;
 
-	setup_mock_fsm(200, 1, FullTransactionIdFromEpochAndXid(0, 90));
-	mock_idx_rel.relpersistence = RELPERSISTENCE_PERMANENT;
-	PageSetLSN(root, 100);
-	FSMP(head)->next_blk = 3;
-	for (int k = 3; k <= 6; k++)
+	for (int i = 0; i < lengthof(sizes); i++)
+	{
+		FsmQueueForest forest = {0};
+		int			pages = sizes[i];
+		FsmCtx		c;
+
+		setup_mock_fsm(200, 0, InvalidFullTransactionId);
+		mock_next_xid = FullTransactionIdFromU64(200);
+		mock_oldest_xid = FullTransactionIdFromU64(100);
+		for (int k = pages - 1; k >= 0; k--)
+		{
+			Page		page = mock_pages[3 + k].data;
+			SiftFsmPageData *p = FSMP(page);
+
+			sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED,
+									k == pages - 1 ? InvalidBlockNumber : 4 + k);
+			p->nentries = 3;
+			for (int j = 0; j < 3; j++)
+			{
+				uint32		xid = j ? 150 : k == pages - 1 ? 90 : k == pages / 2 ? 110 : 180;
+
+				p->ext[j] = (SiftFsmExtent) {.start = 500 + k * 3 + j, .nblocks = 1,
+					.safexid = FullTransactionIdFromU64(xid)};
+				sift_fsm_quarantine_note(FSMV2(root), p->ext[j].safexid);
+			}
+			sift_fsm_queue_push(&forest, 3 + k, p);
+			sift_fsm_list_seal(page);
+		}
+		FSMM(root)->quarantine_head = 3;
+		FSMM(root)->quarantine_tail = 2 + pages;
+		FSMM(root)->quarantine_blocks = FSMM(root)->quarantine_extents = 3 * pages;
+		SLABS(root)->slab[0].free[0] = 0;
+		FSMM(root)->meta_free_count = 0;
+		sift_fsm_slab_add(root, 150, 16);
+		sift_fsm_root_seal(root);
+		mock_queue_pages = pages;
+		for (int step = 0; step < 2; step++)
+		{
+			mock_queue_reads = 0;
+			mock_oldest_xid = FullTransactionIdFromU64(100 + 20 * step);
+			c = sift_fsm_ctx_open(&mock_rel);
+			sift_fsm_reclaim_batch(&c);
+			sift_fsm_ctx_close(&c);
+			printf("%d queue pages, advance %d: %d reads\n", pages, step, mock_queue_reads);
+			SIFT_CHECK(mock_queue_reads <= 52);
+			SIFT_CHECK(FSMM(root)->quarantine_extents == 3 * pages - step - 1);
+			SIFT_CHECK(U64FromFullTransactionId(FSMV2(root)->quarantine_min_safexid) == (step ? 150 : 110));
+			SIFT_CHECK(FSMV2(root)->quarantine_min_count == (step ? 2 * pages : 1));
+		}
+		mock_queue_pages = 0;
+	}
+}
+
+static void
+test_legacy_queue_write(void)
+{
+	Page		root = mock_pages[1].data;
+	Page		page = mock_pages[2].data;
+	SiftExtent e = {.start = 70, .nblocks = 1};
+	FullTransactionId pinned = FullTransactionIdFromU64(150);
+
+	setup_mock_fsm(200, 1, pinned);
+	sift_fsm_quarantine_note(FSMV2(root), pinned);
+	sift_fsm_root_seal(root);
+	FSMP(page)->pad = 0;
+	sift_page_seal(page);
+	SIFT_CHECK(sift_fsm_list_page_ok(page, SIFT_FSM_CLASS_QUEUE));
+	SIFT_CHECK(!(FSMP(page)->flags & SIFT_FSM_PAGE_DIRECTORY));
+	sift_fsm_release(&mock_rel, &e, 1, FullTransactionIdFromU64(120));
+	SIFT_CHECK(sift_fsm_list_page_ok(page, SIFT_FSM_CLASS_QUEUE));
+	SIFT_CHECK(FSMP(page)->flags & SIFT_FSM_PAGE_DIRECTORY);
+	SIFT_CHECK(FSMP(page)->nentries == 2 && FSMP(page)->ext[0].start == 50 && FSMP(page)->ext[1].start == 70);
+	SIFT_CHECK(U64FromFullTransactionId(FSMQ(FSMP(page))->min_safexid) == 120);
+	SIFT_CHECK(U64FromFullTransactionId(FSMV2(root)->quarantine_min_safexid) == 120);
+}
+
+static void
+test_queue_repair(void)
+{
+	FsmQueueForest forest = {0};
+	SiftQueueDirectory dir;
+	Page		head = mock_pages[3].data;
+
+	setup_mock_fsm(200, 0, InvalidFullTransactionId);
+	for (int k = 9; k >= 3; k--)
 	{
 		Page		page = mock_pages[k].data;
+		SiftFsmPageData *p = FSMP(page);
 
 		sift_fsm_init_list_page(page, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED,
-								k == 6 ? InvalidBlockNumber : k + 1);
-		FSMP(page)->nentries = 3;
-		for (int i = 0; i < 3; i++)
-			FSMP(page)->ext[i] = (SiftFsmExtent) {.start = 60 + 3 * k + i, .nblocks = 1,
-				.safexid = FullTransactionIdFromEpochAndXid(0, i ? 150 : 180)};
+								k == 9 ? InvalidBlockNumber : k + 1);
+		p->nentries = 1;
+		p->ext[0] = (SiftFsmExtent) {.start = 100 + k, .nblocks = 1,
+			.safexid = FullTransactionIdFromU64(160 - k)};
+		sift_fsm_queue_push(&forest, k, p);
 		sift_fsm_list_seal(page);
 	}
-	mock_queue_reads = 0;
-	mock_queue_pages = 4;
-	for (int xid = 100; xid <= 160; xid += 10)
-	{
-		FSMP(head)->ext[0].safexid = FullTransactionIdFromEpochAndXid(0, xid);
-		sift_fsm_list_seal(head);
-		sift_fsm_quarantine_refresh(&mock_rel, root, FSMP(head));
-		SIFT_CHECK(XidFromFullTransactionId(FSMV2(root)->quarantine_min_safexid) == Min(xid, 150));
-		SIFT_CHECK(FSMV2(root)->quarantine_min_count == (xid < 150 ? 1 : xid == 150 ? 9 : 8));
-		SIFT_CHECK(mock_queue_reads == 4);
-	}
-	PageSetLSN(root, 101);
-	FSMP(mock_pages[4].data)->ext[0].safexid = FullTransactionIdFromEpochAndXid(0, 120);
-	sift_fsm_list_seal(mock_pages[4].data);
-	sift_fsm_quarantine_refresh(&mock_rel, root, FSMP(head));
-	SIFT_CHECK(mock_queue_reads == 8);
-	SIFT_CHECK(XidFromFullTransactionId(FSMV2(root)->quarantine_min_safexid) == 120);
-	mock_queue_pages = 0;
-	mock_idx_rel.relpersistence = 0;
+	dir = *FSMQ(FSMP(head));
+	dir.repair_tree = 3;
+	dir.repair_path = 7;
+	write_tree(&mock_rel, 3, &dir, 9, &(SiftXlog) {0}, InterruptHoldoffCount);
+	SIFT_CHECK(FSMQ(FSMP(head))->repair_path == 7);
+	sift_fsm_queue_load(&mock_rel, 3, &forest);
+	SIFT_CHECK(forest.n == 1 && forest.trees[0].dir.repair_path == 0);
+	SIFT_CHECK(U64FromFullTransactionId(forest.trees[0].dir.children_min) == 152);
+	SIFT_CHECK(U64FromFullTransactionId(forest.trees[0].dir.min_safexid) == 151);
+	SIFT_CHECK(FSMP(head)->ext[0].start == 109 && FSMP(mock_pages[9].data)->ext[0].start == 103);
 }

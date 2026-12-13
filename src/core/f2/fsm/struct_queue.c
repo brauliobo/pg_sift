@@ -259,7 +259,7 @@ sift_fsm_stage_batch(Relation rel, SiftReleaseBatch *b, BlockNumber blk)
 
 /* Detached batches acquire their reader fence under the same block 0 lock as the root switch. */
 static void
-fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence)
+fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence, BlockNumber *head, BlockNumber *tail)
 {
 	sift_phase_visit(sift_resource_id(core_manifest_retire, fence_batch_visits, count));
 	uint32		holdoff = InterruptHoldoffCount;
@@ -268,7 +268,10 @@ fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence)
 	PG_TRY();
 	{
 		BlockNumber blk = b->head;
+		FsmQueueForest forest;
 
+		if (b->cls == SIFT_FSM_CLASS_QUEUE)
+			sift_fsm_queue_load(rel, *head, &forest);
 		for (int left = b->count; left > 0;)
 		{
 			Page		page;
@@ -284,7 +287,19 @@ fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence)
 			left -= p->nentries;
 			if ((left == 0) != (blk == b->tail && p->next_blk == InvalidBlockNumber))
 				SIFT_CORRUPT(rel, "Invalid detached release tail at block %u.", blk);
-			blk = p->next_blk;
+			if (b->cls == SIFT_FSM_CLASS_QUEUE)
+			{
+				BlockNumber next = p->next_blk;
+
+				p->next_blk = *head;
+				sift_fsm_queue_push(&forest, blk, p);
+				if (!BlockNumberIsValid(*head))
+					*tail = blk;
+				*head = blk;
+				blk = next;
+			}
+			else
+				blk = p->next_blk;
 			sift_fsm_list_seal(page);
 			sift_xlog_done(x);
 		}
@@ -301,7 +316,9 @@ fence_batch(Relation rel, const SiftReleaseBatch *b, uint64 fence)
 static void
 link_batch(Relation rel, SiftXlog *x, BlockNumber *head, BlockNumber *tail, const SiftReleaseBatch *b, uint64 fence)
 {
-	fence_batch(rel, b, fence);
+	fence_batch(rel, b, fence, head, tail);
+	if (b->cls == SIFT_FSM_CLASS_QUEUE)
+		return;
 	if (!BlockNumberIsValid(*tail))
 		*head = b->head;
 	else

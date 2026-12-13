@@ -142,12 +142,20 @@ stage_batch(Relation rel, SiftReleaseBatch *b, BlkVec *created)
 	sift_owner_stats.staged++;
 }
 
+static int
+release_capacity(const SiftReleaseBatch *batch)
+{
+	int			cap = sift_limit(fsm_release_batch, SIFT_FSM_PAGE_CAP);
+
+	return batch->cls == SIFT_FSM_CLASS_QUEUE ? Min(cap, SIFT_FSM_QUEUE_CAP) : cap;
+}
+
 void
 sift_mf_retire(Relation rel, Change *ch, BlkVec *created, SiftExtent extent, bool structural)
 {
 	SiftReleaseBatch *b = structural && sift_struct_epoch_attach() ? &ch->retire->structural : &ch->retire->payload;
 
-	if (b->used == sift_limit(fsm_release_batch, SIFT_FSM_PAGE_CAP))
+	if (b->used == release_capacity(b))
 		stage_batch(rel, b, created);
 	b->ext[b->used++] = extent;
 	b->count++;
@@ -169,7 +177,7 @@ sift_mf_prepare_retire(Relation rel, Change *ch, BlkVec *created)
 	if (ch->batch != NULL)
 	{
 		uint64		left = sift_manifest_batch_rewind(ch->batch);
-		int			cap = sift_limit(fsm_release_batch, SIFT_FSM_PAGE_CAP);
+		int			cap = release_capacity(p);
 
 		while (left)
 		{

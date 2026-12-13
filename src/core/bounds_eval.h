@@ -398,6 +398,14 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_keystore_lookup_keystore_word_codes_visits:
 		case SIFT_RESOURCE_col_keystore_lookup_merge_runs_visits:
 		case SIFT_RESOURCE_col_keystore_lookup_merge_current_visits:
+		case SIFT_RESOURCE_core_fsm_directory_fsm_reclaim_batch_visits:
+		case SIFT_RESOURCE_core_fsm_directory_queue_head_record_visits:
+		case SIFT_RESOURCE_core_fsm_directory_reclaim_head_visits:
+		case SIFT_RESOURCE_core_fsm_directory_read_tree_visits:
+		case SIFT_RESOURCE_core_fsm_directory_repair_path_visits:
+		case SIFT_RESOURCE_core_fsm_directory_fsm_queue_load_visits:
+		case SIFT_RESOURCE_core_fsm_directory_fsm_queue_select_visits:
+		case SIFT_RESOURCE_core_fsm_directory_write_tree_visits:
 		case SIFT_RESOURCE_core_fsm_reclaim_repack_lists_visits:
 		case SIFT_RESOURCE_core_fsm_reclaim_coalesce_visits:
 		case SIFT_RESOURCE_core_fsm_reclaim_cut_into_classes_visits:

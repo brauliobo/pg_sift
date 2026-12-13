@@ -282,7 +282,7 @@ prepare_slab_split(FsmCtx *c)
 
 	UnlockReleaseBuffer(rootbuf);
 	if (split && !sift_fsm_release_room(c->rel, 1))
-		sift_fsm_queue_new_tail(c);
+		sift_fsm_queue_new_head(c);
 	return split;
 }
 

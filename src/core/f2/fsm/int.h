@@ -10,6 +10,34 @@
 #include "core/page_io.h"
 #include "core/spool.h"
 
+/* The queue is a preorder list of perfect binary trees (skew binary digits).
+ * A new head joins the first two equal ranks. The head's entries remain
+ * writable without changing any ancestor. */
+#define SIFT_FSM_PAGE_DIRECTORY (UINT16_C(1) << 2)
+
+typedef struct SiftQueueDirectory
+{
+	FullTransactionId min_safexid;
+	FullTransactionId children_min;
+	uint32		children_count;
+	uint32		rank;
+	BlockNumber right;
+	BlockNumber after;
+	BlockNumber repair_tree;
+	uint32		repair_path;
+} SiftQueueDirectory;
+
+StaticAssertDecl(sizeof(SiftQueueDirectory) <= 3 * sizeof(SiftFsmExtent), "queue directory fits its trailer");
+
+#define FSMQ(p) ((SiftQueueDirectory *) ((char *) (p) + offsetof(SiftFsmPageData, ext) + (p)->nentries * sizeof(SiftFsmExtent)))
+
+static inline Size
+sift_fsm_list_bytes(const SiftFsmPageData *p)
+{
+	return offsetof(SiftFsmPageData, ext) + p->nentries * sizeof(SiftFsmExtent) +
+		((p->flags & SIFT_FSM_PAGE_DIRECTORY) ? sizeof(SiftQueueDirectory) : 0);
+}
+
 #define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
 #define SLABS(page)	((SiftFsmSlabTable *) (SiftPageGetData(page) + SIFT_FSM_SLABS_OFF))
 #define FSMP(page)	((SiftFsmPageData *) SiftPageGetData(page))
@@ -154,7 +182,7 @@ extern Buffer sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size
 extern Buffer sift_fsm_share_list_page(Relation rel, BlockNumber blk, uint16 size_class);
 extern FsmCtx sift_fsm_ctx_open(Relation rel);
 extern void sift_fsm_ctx_horizon(FsmCtx *c);
-extern void sift_fsm_queue_new_tail(FsmCtx *c);
+extern void sift_fsm_queue_new_head(FsmCtx *c);
 extern void sift_fsm_prepare_struct_tail(FsmCtx *c, int n);
 extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff);
@@ -193,6 +221,12 @@ extern void sift_fsm_extend_high_water_try(FsmCtx *c, SiftXlog *x, BlockNumber s
 extern void sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool blocked, bool cut, uint32 holdoff);
 
 static inline int
+sift_fsm_queue_pages_for(Size n)
+{
+	return (int) ((n + SIFT_FSM_QUEUE_CAP - 1) / SIFT_FSM_QUEUE_CAP);
+}
+
+static inline int
 sift_fsm_pages_for(Size n)
 {
 	return (int) ((n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP);
@@ -215,9 +249,27 @@ extern uint64 sift_fsm_struct_pending(Page root);
 extern void sift_fsm_walk_struct_queue(Relation rel, Page root, ExtVec *out, ExtVec *pages);
 extern void sift_fsm_quarantine_note(SiftFsmRootV2 *v2, FullTransactionId xid);
 extern void sift_fsm_queue_summarize(SiftFsmPageData *page);
+typedef struct FsmQueueTree
+{
+	BlockNumber blk;
+	SiftQueueDirectory dir;
+	SiftFsmRootV2 summary;
+	BlockNumber next;
+	uint32		local_count;
+} FsmQueueTree;
+
+typedef struct FsmQueueForest
+{
+	FsmQueueTree trees[32];
+	int			n;
+} FsmQueueForest;
+
+extern void sift_fsm_queue_push(FsmQueueForest *forest, BlockNumber blk, SiftFsmPageData *p);
+extern void sift_fsm_queue_load(Relation rel, BlockNumber head, FsmQueueForest *forest);
+extern bool sift_fsm_queue_select(Relation rel, BlockNumber head, FullTransactionId minimum);
 extern void sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queue);
 extern void sift_fsm_xlog_release_own(FsmCtx *c, SiftXlog *x);
-extern void sift_fsm_queue_finish(FsmCtx *c, SiftXlog *x, bool advance);
+
 extern void sift_fsm_quarantine_upgrade(FsmCtx *c);
 extern void sift_fsm_struct_upgrade(FsmCtx *c);
 extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root, uint32 capacity);

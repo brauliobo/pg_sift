@@ -21,7 +21,11 @@ sift_fsm_list_page_ok(Page page, uint16 size_class)
 	const SiftFsmPageData *p = FSMP(page);
 
 	return p->magic == SIFT_FSM_MAGIC && p->size_class == size_class && sift_page_sum_ok(page) && p->nentries <= SIFT_FSM_PAGE_CAP &&
-		SiftPageGetUsed(page) == offsetof(SiftFsmPageData, ext) + p->nentries * sizeof(SiftFsmExtent) &&
+		SiftPageGetUsed(page) == sift_fsm_list_bytes(p) &&
+		(!(p->flags & SIFT_FSM_PAGE_DIRECTORY) ||
+		 (size_class == SIFT_FSM_CLASS_QUEUE && p->nentries <= SIFT_FSM_QUEUE_CAP && FSMQ(p)->rank < 32 &&
+		  (!p->nentries || ((p->pad & 0xffff) < p->nentries && (p->pad >> 16) > 0 &&
+		   FullTransactionIdEquals(FSMQ(p)->min_safexid, p->ext[p->pad & 0xffff].safexid))))) &&
 		(p->nentries > 0 || size_class >= SIFT_FSM_CLASS_QUEUE);
 }
 
@@ -114,7 +118,7 @@ sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExtent *e, uint32
 			if (emptied != InvalidBlockNumber)
 				sift_fsm_slab_put(c->rel, x, root, emptied);
 			sift_fsm_root_seal(root);
-			sift_fsm_queue_finish(c, x, false);
+			sift_fsm_xlog_done(c, x);
 			ok = true;
 		}
 	}
@@ -170,7 +174,7 @@ sift_fsm_prepare_release_try(FsmCtx *c, uint32 holdoff)
 {
 	PG_TRY();
 	{
-		sift_fsm_queue_new_tail(c);
+		sift_fsm_queue_new_head(c);
 	}
 	PG_CATCH();
 	{
@@ -261,7 +265,8 @@ sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
 			bool		queue = k == SIFT_FSM_CLASS_QUEUE;
 			Size		n = queue ? pending->n : byclass[k].n;
 			SiftSpool  *stream = queue ? pending->stream : byclass[k].stream;
-			int			npages = sift_fsm_pages_for(n);
+			int			npages = queue ? sift_fsm_queue_pages_for(n) : sift_fsm_pages_for(n);
+			FsmQueueForest forest = {0};
 
 			if (!queue && (meta_only || keep[k]))
 				continue;
@@ -269,13 +274,13 @@ sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
 				heads[k] = npages ? taken[ntaken + npages - 1] : InvalidBlockNumber;
 			else if (npages)
 			{
-				*qhead = taken[ntaken + npages - 1];
-				*qtail = taken[ntaken];
+				*qhead = taken[ntaken];
+				*qtail = taken[ntaken + npages - 1];
 			}
 			sift_spool_rewind(stream);
 			for (int p = npages - 1; p >= 0; p--)
 			{
-				int			cnt = Min(n, SIFT_FSM_PAGE_CAP);
+				int			cnt = Min(n, (queue ? SIFT_FSM_QUEUE_CAP : SIFT_FSM_PAGE_CAP));
 				const int slot = ntaken + p;
 				BlockNumber next = p ? taken[slot - 1] : InvalidBlockNumber;
 				PGAlignedBlock data;
@@ -283,6 +288,8 @@ sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
 
 				sift_spool_read(stream, data.data, cnt * (queue ? sizeof(SiftFsmExtent) : sizeof(BlockNumber)));
 				pg = sift_newlog_page(lists, taken[slot]);
+				if (queue)
+					next = forest.n ? forest.trees[forest.n - 1].blk : InvalidBlockNumber;
 				sift_fsm_init_list_page(pg, k, queue ? SIFT_FSM_PAGE_DEFERRED : 0, next);
 				if (queue)
 					memcpy(FSMP(pg)->ext, data.data, cnt * sizeof(SiftFsmExtent));
@@ -291,6 +298,8 @@ sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
 						FSMP(pg)->ext[cnt - j - 1] = (SiftFsmExtent) {
 							.start = ((BlockNumber *) data.data)[j], .nblocks = SIFT_FSM_CLASS_BLOCKS(k)};
 				FSMP(pg)->nentries = cnt;
+				if (queue)
+					sift_fsm_queue_push(&forest, taken[ntaken + p], FSMP(pg));
 				sift_fsm_list_seal(pg);
 				n -= cnt;
 			}

@@ -549,7 +549,7 @@ static void test_quarantine_backpressure(void)
 	SIFT_CHECK(FSMM(mock_pages[1].data)->quarantine_blocks == 0);
 }
 
-static void test_rotate_past_unmatured_head(void)
+static void test_legacy_queue_reclaim(void)
 {
 	Page p0 = mock_pages[0].data;
 	Page p1 = mock_pages[1].data;
@@ -574,7 +574,6 @@ static void test_rotate_past_unmatured_head(void)
 	sift_fsm_build_root(p1, 2);
 	m1 = FSMM(p1);
 
-	/* Head page pq2 has 10 unmatured extents (xid=160); tail page pq3 has 33 matured extents (xid=100) so fits_repack is false */
 	sift_fsm_init_list_page(pq2, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, 3);
 	for (int i = 0; i < 10; i++)
 		FSMP(pq2)->ext[i] = (SiftFsmExtent) {.start = (BlockNumber) (50 + i), .nblocks = 1, .safexid = FullTransactionIdFromEpochAndXid(0, 160)};
@@ -597,7 +596,6 @@ static void test_rotate_past_unmatured_head(void)
 	m1->meta_free_count -= 2;
 	sift_fsm_root_seal(p1);
 
-	/* Reclaim batch must rotate past unmatured page 2 and drain matured entries on page 3 */
 	{
 		FsmCtx		c = sift_fsm_ctx_open(&mock_rel);
 
@@ -682,7 +680,7 @@ test_vacuum_read_subxact_and_aborts(void)
 }
 
 static void
-test_two_page_pinned_rotation_stops_on_wraparound(void)
+test_pinned_pages_need_no_writes(void)
 {
 	Page		p0 = mock_pages[0].data;
 	Page		p1 = mock_pages[1].data;
@@ -706,7 +704,6 @@ test_two_page_pinned_rotation_stops_on_wraparound(void)
 	sift_fsm_build_root(p1, 2);
 	m1 = FSMM(p1);
 
-	/* Both pq2 and pq3 hold unmatured extents (xid=160); 2-page queue must stop at wraparound (2 rotations, not 17) */
 	sift_fsm_init_list_page(pq2, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, 3);
 	for (int i = 0; i < 20; i++)
 		FSMP(pq2)->ext[i] = (SiftFsmExtent) {.start = (BlockNumber) (50 + i), .nblocks = 1, .safexid = FullTransactionIdFromEpochAndXid(0, 160)};
@@ -723,6 +720,8 @@ test_two_page_pinned_rotation_stops_on_wraparound(void)
 	m1->quarantine_tail = 3;
 	m1->quarantine_extents = 40;
 	m1->quarantine_blocks = 40;
+	note_page(FSMV2(p1), FSMP(pq2), false);
+	note_page(FSMV2(p1), FSMP(pq3), false);
 	SLABS(p1)->slab[0].free[0] &= ~((UINT64CONST(1) << 1) | (UINT64CONST(1) << 2));
 	m1->meta_free_count -= 2;
 	sift_fsm_root_seal(p1);
@@ -734,7 +733,7 @@ test_two_page_pinned_rotation_stops_on_wraparound(void)
 		sift_fsm_reclaim_batch(&c);
 		sift_fsm_ctx_close(&c);
 	}
-	SIFT_CHECK(mock_xlog_finishes == 2);
+	SIFT_CHECK(mock_xlog_finishes == 0);
 	SIFT_CHECK(FSMM(p1)->quarantine_head == 2);
 	SIFT_CHECK(FSMM(p1)->quarantine_tail == 3);
 }
@@ -853,7 +852,6 @@ test_sift_fsm_release_quiet_corrupt_tail_no_deadlock(void)
 	mock_orphan_notes = 0;
 	InterruptHoldoffCount = 0;
 
-	/* 1. Corrupt quarantine tail throws inside sift_fsm_release_room -> queue_tail_with_room */
 	FSMM(mock_pages[1].data)->quarantine_tail = 5;
 	sift_fsm_root_seal(mock_pages[1].data);
 	memset(mock_pages[5].data, 0, BLCKSZ);
@@ -982,10 +980,12 @@ main(void)
 	test_quarantine_backpressure();
 	test_pinned_quarantine_reads();
 	test_advancing_minimum();
+	test_legacy_queue_write();
+	test_queue_repair();
 	test_alloc_shrink_blocked();
 	test_shrink_flag_clears_after_idle_pass();
-	test_rotate_past_unmatured_head();
-	test_two_page_pinned_rotation_stops_on_wraparound();
+	test_legacy_queue_reclaim();
+	test_pinned_pages_need_no_writes();
 	test_sift_fsm_release_error_unwinds_block0();
 	test_uncommitted_guard_release_and_disarm();
 	test_sift_fsm_release_quiet_corrupt_tail_no_deadlock();
