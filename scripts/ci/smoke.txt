@@ -75,8 +75,3 @@ col/f2/lookup_cache_maint
 core/cache_stats
 col/f2/diag_o1_stats
 col/f2/maint_due_rank
-col/dsm/write_caches
-table/f2/prewhere_wide_scan
-table/f2/parallel_seq_prune
-col/leaf_fold
-col/space_shift
