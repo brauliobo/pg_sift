@@ -279,7 +279,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 		merge->rows = lappend(merge->rows, row);
 		MemoryContextSwitchTo(old);
 	}
-	if (MemoryContextMemAllocated(merge->buffer, true) > merge->budget)
+	if (MemoryContextMemAllocated(merge->buffer, false) > merge->budget)
 		merge_sort_begin(merge);
 }
 

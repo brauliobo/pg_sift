@@ -313,7 +313,7 @@ candidates(Prober *p, uint64 key, SegFilter *f, MemoryContext cx)
 				continue;
 			seg = p->segs ? p->segs[i] : NULL;
 			if (seg)
-				p->held -= MemoryContextMemAllocated(seg->mcxt, true);
+				p->held -= MemoryContextMemAllocated(seg->mcxt, false);
 			else if (p->segs && p->held < budget)
 				seg = sift_seg_open(index, e, AllocSetContextCreate(segcx, "sift unique reader", ALLOCSET_SMALL_SIZES));
 			else
@@ -322,7 +322,7 @@ candidates(Prober *p, uint64 key, SegFilter *f, MemoryContext cx)
 			sift_seg_close(seg);
 			if (seg->mcxt != segcx)
 			{
-				bytes = MemoryContextMemAllocated(seg->mcxt, true);
+				bytes = MemoryContextMemAllocated(seg->mcxt, false);
 				if (p->held + bytes <= budget)
 				{
 					MemoryContextSetParent(seg->mcxt, p->segcx);

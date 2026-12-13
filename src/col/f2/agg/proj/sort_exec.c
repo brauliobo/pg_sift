@@ -112,6 +112,8 @@ struct SiftAggSortScan
 	SiftProjKey first;
 	bool		backward;
 	MemoryContext seek_cx;
+	MemoryContext last_child;
+	Size		child_bytes;
 	PartStream *streams;
 	int			nstreams;
 	SiftProjTopK *rest;
@@ -290,7 +292,10 @@ open_part_streams(SiftAggSortScan *s, int i, const SiftProjPred *const *streams,
 		for (int v = 0; v < nstreams; v++)
 		{
 			open_stream(s, read, dead, streams[v], s->src->serve[i].why == SPW_COL_DELTA);
-			if (MemoryContextMemAllocated(CurrentMemoryContext, true) > sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) / 2)
+			for (MemoryContext c = CurrentMemoryContext->firstchild; c != s->last_child; c = c->nextchild)
+				s->child_bytes += MemoryContextMemAllocated(c, false);
+			s->last_child = CurrentMemoryContext->firstchild;
+			if (s->child_bytes + MemoryContextMemAllocated(CurrentMemoryContext, false) > sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) / 2)
 				return false;
 		}
 	}
@@ -324,6 +329,8 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 	if (held >= budget)
 		return false;
 	budget -= held;
+	s->last_child = CurrentMemoryContext->firstchild;
+	s->child_bytes = held - MemoryContextMemAllocated(CurrentMemoryContext, false);
 	if (in_idx >= 0)
 	{
 		const SiftProjPred *in = &h->preds[in_idx];
@@ -392,6 +399,8 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 			if (!open_part_streams(s, i, preds, nvals))
 				return false;
 		}
+	if (MemoryContextMemAllocated(CurrentMemoryContext, true) > sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) / 2)
+		return false;
 	MemoryContextDelete(s->seek_cx);
 	s->nbase = s->ctx.base.n - nskip;
 	SIFT_F2_GATE(SIFT_F2_GATE_PROJ_SCAN_REST);
