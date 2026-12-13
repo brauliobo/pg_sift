@@ -599,13 +599,11 @@ sift_shm_backend_cache_note(int64 delta)
 	l = ledger_get();
 	if (delta > 0)
 	{
-		uint64		after;
-
+		if (l == NULL)
+			return;
 		ensure_exit_hooks();
-		if (l == NULL || !take_bytes(&l->committed, delta, sift_shm_server_memory_limit(), &after))
-			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY),
-							errmsg("backend cache exceeds sift.max_server_memory_usage (%d kB)", sift_max_server_memory_usage)));
 		local_backend_cache += delta;
+		pg_atomic_fetch_add_u64(&l->committed, (uint64) delta);
 	}
 	else if (l != NULL)
 	{
