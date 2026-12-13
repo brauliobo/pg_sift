@@ -45,6 +45,8 @@ typedef struct VmOrphanSweep
 
 extern void sift_vm_orphan_gaps(VmOrphanSweep *sw, const Spans *clean, const Spans *unfit, uint64 limit);
 extern bool sift_vm_orphan_gap(const VmOrphanSweep *sw, BlockNumber blk);
+extern int32 sift_vm_swept_find(const VmPartial *entries, uint32 n, BlockNumber blk);
+extern bool sift_vm_orphan_reaped(ItemPointer itemptr, const VmOrphanSweep *sw);
 
 static inline uint32
 sift_vm_stripe(BlockNumber vblock)

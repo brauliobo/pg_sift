@@ -63,15 +63,21 @@ typedef struct VmPlan
 } VmPlan;
 
 static bool
-vm_plan_start(Relation rel, VmPlan *plan, SiftColMetaPageData *meta)
+vm_plan_start(Relation rel, VmPlan *plan, SiftColMetaPageData *meta, bool drain_runs)
 {
 	*meta = sift_col_meta_read(rel);
 	plan->limit = Min(meta->next_vblock, InvalidBlockNumber);
 	plan->next = ReadNextFullTransactionId();
 	for (uint32 i = 0; i < SIFT_VM_LOCK_SLOTS; i++)
 		plan->changes[i] = sift_shm_tid_vm_changes(&rel->rd_locator, i, false);
-	return (meta->common.ro_compat_flags & SIFT_ROCOMPAT_TTL) == 0 &&
-		sift_shm_tid_lease_floor(&rel->rd_locator, plan->limit, &plan->floor) && plan->floor > 0;
+	if ((meta->common.ro_compat_flags & SIFT_ROCOMPAT_TTL) != 0)
+		return false;
+	if (drain_runs)
+		sift_tbl_vm_recycle_drain_runs(rel);
+	if (!sift_shm_tid_lease_floor(&rel->rd_locator, plan->limit, &plan->floor))
+		return false;
+	sift_tbl_vm_recycle_resv_floor(rel, &plan->floor);
+	return plan->floor > 0;
 }
 
 /* Every vblock an orphan may hide in was judged by the plan: none handed out past the floor of the leases since (the next_vblock of the meta bounds a file whose slot has no chunk), and
@@ -214,21 +220,33 @@ newest_xid(TransactionId a, TransactionId b)
 	return TransactionIdFollows(b, a) ? b : a;
 }
 
-static void
+static bool
 plan_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, FullTransactionId oldest, FullTransactionId freeze, VmPlan *plan, bool pre_settle, bool keep_dead)
 {
-	int			np;
-	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
+	SiftPartitionEntry cur;
+	int			np = 0;
+	SiftPartDesc *parts = NULL;
 	SiftPartTailView tv;
 	FullTransactionId newest;
-	bool		loaded = sift_vm_col_delta_newest(rel, e, &newest);
-	bool		deltas_settled;
-	TransactionId delta_xid = sift_vm_horizon_xid(newest, plan->next);
+	bool		found, loaded, deltas_settled;
+	TransactionId delta_xid;
 
-	sift_part_tail_read(rel, e, &tv);
+	/* Read PartTail and manifest parts under SIFT_PART_CHANGE ShareLock so a concurrent L0 slab flush or pending-delete fold cannot drop rows between the two. */
+	sift_part_lock_acquire(rel, e->part_id, SIFT_PART_CHANGE, ShareLock, false);
+	found = sift_manifest_find_entry(rel, e->part_id, e->key_lo, &cur);
+	if (found)
+	{
+		sift_part_tail_read(rel, &cur, &tv);
+		parts = sift_manifest_read_parts(rel, &cur, &np);
+	}
+	sift_part_lock_release(rel, e->part_id, SIFT_PART_CHANGE, ShareLock);
+	if (!found)
+		return false;
+	loaded = sift_vm_col_delta_newest(rel, &cur, &newest);
+	delta_xid = sift_vm_horizon_xid(newest, plan->next);
 	deltas_settled = loaded && (!tv.has_col_delta || (FullTransactionIdIsValid(newest) && FullTransactionIdPrecedes(newest, oldest)));
 	plan->bytes += sizeof(SiftPartDesc) * (Size) np;
-	unfit_unsettled(rel, store, e, &tv, plan);
+	unfit_unsettled(rel, store, &cur, &tv, plan);
 	for (int i = 0; i < np; i++)
 	{
 		SiftPartDesc *d = &parts[i];
@@ -245,22 +263,36 @@ plan_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, Fu
 			span_add(plan, &plan->unfit, lo, hi, InvalidTransactionId, 0, NULL);
 		else
 		{
-			span_add(plan, &plan->clean, lo, hi, newest_xid(newest_xid(xid, dv_xid), delta_xid), (uint32) e->part_id, d);
+			span_add(plan, &plan->clean, lo, hi, newest_xid(newest_xid(xid, dv_xid), delta_xid), (uint32) cur.part_id, d);
 			if (!frozen)
 				span_add(plan, &plan->unfrozen, lo, hi, InvalidTransactionId, 0, NULL);
 		}
 	}
+	return true;
 }
 
 static void
 plan_relation(Relation rel, SiftF2Store *store, FullTransactionId oldest, FullTransactionId freeze, VmPlan *plan, bool pre_settle, bool keep_dead)
 {
-	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-
-	for (int i = 0; i < mr.n && !plan->incomplete; i++)
+	for (;;)
 	{
-		sift_vacuum_delay_point();
-		plan_partition(rel, store, &mr.entries[i], oldest, freeze, plan, pre_settle, keep_dead);
+		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+		bool		split = false;
+
+		for (int i = 0; i < mr.n && !plan->incomplete; i++)
+		{
+			sift_vacuum_delay_point();
+			if (!plan_partition(rel, store, &mr.entries[i], oldest, freeze, plan, pre_settle, keep_dead))
+			{
+				split = true;
+				break;
+			}
+		}
+		if (!split || plan->incomplete)
+			return;
+		CHECK_FOR_INTERRUPTS();
+		plan->clean.n = plan->unfit.n = plan->unfrozen.n = 0;
+		plan->bytes = 0;
 	}
 }
 
@@ -512,40 +544,6 @@ partial_add(VmPartials *p, VmFlushCtx *fc, MemoryContext old, BlockNumber vblock
 	p->entries[p->n++] = (VmPartial) {.vblock = vblock,.horizon = horizon,.frozen = frozen,.publish = publish};
 }
 
-static int32
-swept_find(const VmPartial *entries, uint32 n, BlockNumber blk)
-{
-	uint32		lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (entries[mid].vblock < blk)
-			lo = mid + 1;
-		else if (entries[mid].vblock > blk)
-			hi = mid;
-		else
-			return (int32) mid;
-	}
-	return -1;
-}
-
-static bool
-vm_orphan_reaped(ItemPointer itemptr, const VmOrphanSweep *sw)
-{
-	BlockNumber blk = ItemPointerGetBlockNumber(itemptr);
-	OffsetNumber off = ItemPointerGetOffsetNumber(itemptr);
-	int32		idx = swept_find(sw->entries, sw->n, blk);
-
-	if (idx < 0)
-		return sift_vm_orphan_gap(sw, blk);
-	if (off < 1 || off > SIFT_TBL_ROWS_PER_VBLOCK)
-		return true;
-	return (sw->live[(uint64) idx * SIFT_TBL_OFFMASK_WORDS + off / 64] & (UINT64CONST(1) << (off % 64))) == 0;
-}
-
 static void
 mark_live_part(Relation rel, SiftF2Store *store, const Span *s, const VmPartial *entries, uint32 n, uint64 *live, uint64 *tids)
 {
@@ -574,7 +572,7 @@ mark_live_part(Relation rel, SiftF2Store *store, const Span *s, const VmPartial 
 
 			if (blk < lo || blk > hi || off < 1 || off > SIFT_TBL_ROWS_PER_VBLOCK)
 				continue;
-			idx = swept_find(entries, n, blk);
+			idx = sift_vm_swept_find(entries, n, blk);
 			if (idx >= 0)
 				live[(uint64) idx * SIFT_TBL_OFFMASK_WORDS + off / 64] |= UINT64CONST(1) << (off % 64);
 		}
@@ -727,7 +725,7 @@ vm_orphan_batch_reaped(ItemPointer itemptr, void *state)
 {
 	VmOrphanReap *reap = state;
 
-	return vm_orphan_reaped(itemptr, reap->sw) && sift_tbl_vacuum_orphan_batch_take(&reap->batch, itemptr);
+	return sift_vm_orphan_reaped(itemptr, reap->sw) && sift_tbl_vacuum_orphan_batch_take(&reap->batch, itemptr);
 }
 
 static bool
@@ -811,10 +809,12 @@ sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, SiftVmOrphanSeen
 	SiftVmOrphanPrep *prep;
 
 	*seen = (SiftVmOrphanSeen) {0};
-	if (!sift_tbl_vm_active(rel) || !vm_plan_start(rel, &plan, &meta))
+	if (!sift_tbl_vm_active(rel))
 		return NULL;
 	now = sift_tbl_vm_orphan_read(rel);
-	if (!sift_vm_orphans_pending(now) && (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0)
+	if (!sift_vm_orphans_pending(now) && (sift_col_meta_read(rel).state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0)
+		return NULL;
+	if (!vm_plan_start(rel, &plan, &meta, true))
 		return NULL;
 	*seen = now;
 	store = sift_f2_store_open(rel);
@@ -855,7 +855,7 @@ sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, SiftVmOrphanSeen
 bool
 sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrphanPrep *prep)
 {
-	return prep != NULL && vm_orphan_reaped(itemptr, &prep->sw);
+	return prep != NULL && sift_vm_orphan_reaped(itemptr, &prep->sw);
 }
 
 bool
@@ -895,13 +895,14 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 		(void) sift_ttl_rearm_rocompat(rel);
 	recycle_gen_start = sift_tbl_vm_recycle_gen(rel);
 	now = sift_tbl_vm_orphan_read(rel);
-	if (!vm_plan_start(rel, &plan, &meta))
+	orphan_flag = sift_vm_orphans_pending(now) || (sift_col_meta_read(rel).state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
+	if (!vm_plan_start(rel, &plan, &meta, !skip_indexes && orphan_flag && !(already_swept && now.made == seen.made && now.orphans == seen.orphans)))
 	{
 		if (now.orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
 			sift_vm_mark_orphans(rel);
 		return true;
 	}
-	orphan_flag = sift_vm_orphans_pending(now) || (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
+	orphan_flag |= (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
 	store = sift_f2_store_open(rel);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm plan");
 	old = MemoryContextSwitchTo(cx);

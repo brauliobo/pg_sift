@@ -103,6 +103,8 @@ extern void sift_tbl_vm_recycle_init(void);
 extern BlockNumber sift_tbl_vm_recycle_pop(Relation rel, uint64 want, uint64 min_want, uint64 *got, uint64 *resv_token);
 extern void sift_tbl_vm_recycle_confirm(const RelFileLocator *loc, uint64 resv_token);
 extern uint64 sift_tbl_vm_recycle_gen(Relation rel);
+extern void sift_tbl_vm_recycle_drain_runs(Relation rel);
+extern void sift_tbl_vm_recycle_resv_floor(Relation rel, uint64 *floor);
 extern void sift_tbl_vm_recycle_drop_rel(const RelFileLocator *loc);
 extern void sift_tbl_vm_recycle_drop_db(Oid db);
 extern void sift_tbl_vm_recycle_sweep(Relation rel, uint64 limit, uint64 pop_gen_start, SiftVmClearRange *occ, int nocc);

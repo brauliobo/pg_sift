@@ -318,6 +318,39 @@ sift_tbl_vm_recycle_gen(Relation rel)
 	return snap.pop_gen;
 }
 
+static void
+drain_runs_mutate_cb(void *val, bool created pg_attribute_unused(), void *arg pg_attribute_unused())
+{
+	SiftVblkRelPool *p = val;
+
+	p->nruns = 0;
+}
+
+/* Drop idle recycled runs before an orphan sweep so no concurrent inserter can pop a vblock below plan.floor during index_bulk_delete. */
+void
+sift_tbl_vm_recycle_drain_runs(Relation rel)
+{
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !recycle_attach(false))
+		return;
+	(void) sift_shm_dhash_mutate(&recycle_loc, &rel->rd_locator, recycle_hash64(&rel->rd_locator),
+								 false, drain_runs_mutate_cb, NULL, NULL);
+}
+
+/* Clamp floor below any in-flight recycle checkout whose TID lease has not yet been published. */
+void
+sift_tbl_vm_recycle_resv_floor(Relation rel, uint64 *floor)
+{
+	SiftVblkRelPool snap;
+
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || !recycle_attach(false))
+		return;
+	if (!sift_shm_dhash_lookup_copy(&recycle_loc, &rel->rd_locator, recycle_hash64(&rel->rd_locator), &snap))
+		return;
+	for (int i = 0; i < snap.nresv; i++)
+		if (snap.resv[i].count > 0 && (uint64) snap.resv[i].lo < *floor)
+			*floor = (uint64) snap.resv[i].lo;
+}
+
 void
 sift_tbl_vm_recycle_drop_rel(const RelFileLocator *loc)
 {

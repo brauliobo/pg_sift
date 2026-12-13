@@ -6529,9 +6529,10 @@ table/f2/vm/lease.c	loop	leases_prune
 table/f2/vm/meta.c	allocate loop*2	sift_vm_col_delta_newest
 table/f2/vm/meta.c	write	vm_store
 table/f2/vm/orphan.c	allocate loop	sift_vm_orphan_gaps
+table/f2/vm/orphan.c	loop	sift_vm_swept_find
 table/f2/vm/orphan_count.c	callback	sift_tbl_vm_orphan_dropping
 table/f2/vm/recycle.c	allocate loop*2	sift_tbl_vm_recycle_sweep
-table/f2/vm/recycle.c	loop	confirm_mutate_cb pool_push_excluding_resv pop_mutate_cb push_batch_mutate_cb
+table/f2/vm/recycle.c	loop	confirm_mutate_cb pool_push_excluding_resv pop_mutate_cb push_batch_mutate_cb sift_tbl_vm_recycle_resv_floor
 table/f2/vm/recycle.c	loop*2	pool_insert_run_raw
 table/f2/vm/vm.c	allocate	window_make
 table/f2/vm/vm.c	allocate loop	count_window sift_tbl_vm_orphan_prep
@@ -6540,8 +6541,8 @@ table/f2/vm/vm.c	allocate loop*3	sift_tbl_vm_vacuum_opts
 table/f2/vm/vm.c	allocate*2	partial_add span_add
 table/f2/vm/vm.c	allocate*2 loop	orphan_live
 table/f2/vm/vm.c	allocate*2 loop*3	sweep_clean
-table/f2/vm/vm.c	loop	plan_partition plan_relation spans_coalesce sweep_orphans swept_find vm_plan_start
-table/f2/vm/vm.c	loop*2	count_part mark_live_part publish_page publish_partial sweep_disjoint sweep_next_base
+table/f2/vm/vm.c	loop	plan_partition spans_coalesce sweep_orphans vm_plan_start
+table/f2/vm/vm.c	loop*2	count_part mark_live_part plan_relation publish_page publish_partial sweep_disjoint sweep_next_base
 table/f2/vm/vm.c	loop*5	set_page
 table/utility.c	allocate callback loop	read_rebuilt
 table/utility.c	callback	tbl_utility
