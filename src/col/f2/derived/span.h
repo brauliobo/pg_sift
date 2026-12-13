@@ -9,6 +9,16 @@ typedef struct SiftBuildSpan
 	uint64 end;
 } SiftBuildSpan;
 
+static inline SiftBuildSpan
+sift_build_span(uint64 total, int participant, int participants)
+{
+	const uint64 size = total / participants;
+	const uint64 extra = total % participants;
+	const uint64 first = size * participant + Min(extra, (uint64) participant);
+
+	return (SiftBuildSpan) {first, first + size + (participant < extra)};
+}
+
 static inline uint64
 sift_build_span_fill(const uint64 *loads, int participants, uint64 level)
 {

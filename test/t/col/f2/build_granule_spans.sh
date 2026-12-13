@@ -366,7 +366,7 @@ spill_directory() {
 		check "$what writes at most five times as many blocks for four times the rows" test "$total" -le "$((5 * previous))"
 	fi
 	previous=$total
-	if ((rows == 1024 * granule)); then
+	if ((rows == 1280 * granule)); then
 		check "$what crosses a 64-block directory page" test "$largest" -gt 64
 	fi
 	check "$what holds at most 64 directory entries per stream" test "$capacity" = 64
@@ -374,7 +374,7 @@ spill_directory() {
 
 previous=0
 granule=$(knob SIFT_SCOPE_SPILL_GRANULE 64 16)
-for n in 64 256 1024; do
+for n in 80 320 1280; do
 	spill_directory "$granule" "$((n * granule))" 512
 done
 spill_directory "$granule" "$((256 * granule))" 65536

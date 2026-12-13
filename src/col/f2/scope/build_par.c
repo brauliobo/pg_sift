@@ -1,7 +1,7 @@
 /*
  * col/f2/scope/build_par.c - the summary of a scope built by the participants of a parallel index build (max_parallel_maintenance_workers).
  *
- * Each participant owns a contiguous range of global granule ordinals; the leader merges their objects. Map discovery counts whole parts
+ * Participants split the granules, or the keys when a full key set exceeds a share. The leader merges their objects. Map discovery counts whole parts
  * so that part-wide dictionaries contribute once. Both phases use the same workers and split the serial build's memory: a participant's builder
  * takes its share less what the participant holds when it begins. What the participants hand over goes through the shared memory of the build,
  * the bytes the serial build keeps its object in, and only what does not fit to a temporary file (handoff.h).
@@ -107,6 +107,12 @@ struct SiftF2ScopePar
 
 static Size layout(const SiftF2ScopePar *par, ParShared *sh);
 
+static uint64
+key_budget(SiftScopeShape shape, bool timed, uint32 nkeys)
+{
+	return (uint64) BUILDER_PART * nkeys * sift_scope_build_key_bytes(shape, timed);
+}
+
 SiftF2ScopePar *
 sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, SiftScopeInput *input, Snapshot snap, Size sort_bytes)
 {
@@ -116,17 +122,16 @@ sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2S
 	const Size shared_cap = budget / 12;
 	const Size fold = budget - budget / 8;
 	const Size slice_min = sift_limit(scope_build_mem_min, SIFT_SCOPE_BUILD_MEM_MIN);
-	const Size per_key = sift_scope_build_key_bytes(cfg->shape, cfg->time_leaf >= 0);
 	SiftF2ScopePar par = {.heap = heap,.storage = *storage,.snap = snap,.pm = pm,.input = input};
 
 	sift_phase_visit(sift_resource_id(scope_build_merge, f2s_par_begin_visits, count));
-	if (input->nparts == 0 || input->granules == 0 || pm->nkeys < 2 || cfg->run == NULL || pm->base != NULL ||
+	if (input->nparts == 0 || input->granules == 0 || cfg->run == NULL || pm->base != NULL ||
 		RelationUsesLocalBuffers(storage->base) || IsInParallelMode() || temp_file_limit == 0)
 		return NULL;
-	for (int np = Min((uint32) cfg->run->workers + 1, pm->nkeys); np >= 2; np--)
+	for (int np = Min((uint32) cfg->run->workers + 1, input->granules); np >= 2; np--)
 	{
 		const uint32 shard_keys = (pm->nkeys + (uint32) np - 1) / (uint32) np;
-		const Size	key_min = Max((uint64) 2 * SIFT_SCOPE_SPILL_BLK, (uint64) BUILDER_PART * shard_keys * per_key);
+		const Size	key_min = Max((uint64) 2 * SIFT_SCOPE_SPILL_BLK, key_budget(cfg->shape, cfg->time_leaf >= 0, shard_keys));
 		ParShared header = {0};
 		SiftF2ScopePar *result;
 		Size		shared;
@@ -224,6 +229,7 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 	SiftScopeWrite out = {.append = write_object,.arg = &sink};
 	SiftScopeBuild *volatile b = NULL;
 	MemoryContext cx = CurrentMemoryContext;
+	SiftBuildSpan quota = {0, sh->input.granules};
 
 	sift_f2s_cursor_source(scan);
 	spec.source = &scan->source;
@@ -233,18 +239,20 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 	spec.output = &out;
 	spec.em_dropped = &sh->em_dropped;
 	spec.partial = true;
-	spec.key_shard_id = (uint32) who;
-	spec.key_shard_n = (uint32) sh->nparticipants;
+	if (sh->spec.key_shard_n > 1)
+		spec.key_shard_id = (uint32) who;
+	else
+		quota = sift_build_span(sh->input.granules, who, sh->nparticipants);
 	PG_TRY();
 	{
 		b = sift_scope_build_begin(&spec, scan->pm);
 		sift_f2s_dims_seed(b, dim_plan);
-		sift_f2s_scan(scan, b, sh->excl_leaf, dim_plan, 0, sh->input.granules, mem);
+		sift_f2s_scan(scan, b, sh->excl_leaf, dim_plan, quota.first, quota.end, mem);
 		sift_scope_build_end(b, NULL, NULL);
 		(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
 		elog(DEBUG1, "id=%d pid=%d sift scope build: participant granules = " UINT64_FORMAT ", directory loads = " UINT64_FORMAT ", peak bytes = %zu, budget = %zu",
-			 who, MyProcPid, (uint64) sh->input.granules, sift_test_granule_dir_loads, mem->peak_bytes, mem->budget);
+			 who, MyProcPid, quota.end - quota.first, sift_test_granule_dir_loads, mem->peak_bytes, mem->budget);
 #endif
 	}
 	PG_CATCH();
@@ -932,6 +940,8 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 		ParShared  *sh = ldr->shared;
 
 		fill_build(sh, cfg, excl_leaf, spec, dim_plan, par->share);
+		if (key_budget(spec->shape, spec->time_leaf >= 0, par->pm->nkeys) > par->share)
+			sh->spec.key_shard_n = sh->nparticipants;
 		sift_par_barrier_lead(&pool->phase, par_barrier_event());
 		participate(&par->storage, par->heap, par->snap, sh, ldr->parts, 0, NULL);
 		collect_objects(&bo, ldr, &pool->phase, sh, ldr->parts, sh->nparticipants);
