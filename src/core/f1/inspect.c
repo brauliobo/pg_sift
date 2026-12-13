@@ -347,7 +347,7 @@ progress_total(Relation index, bool promote)
 }
 
 static void
-quarantine_mark(Relation rel, bool already_flagged)
+quarantine_mark(Relation rel, bool already_flagged, int sqlerrcode pg_attribute_unused(), const char *reason pg_attribute_unused())
 {
 	if (!already_flagged)
 		sift_dir_update(rel, &(SiftDirChange) {.fn = stamp_flag, .extra = InvalidBuffer});

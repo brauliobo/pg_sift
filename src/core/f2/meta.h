@@ -141,6 +141,7 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_META_FLAG_DELETES_HEARD	(UINT32_C(1) << 3)	/* format 2: built under the lock that holds the writers out, with the track_changes trigger in place: track_witness and track_xid name it */
 #define SIFT_META_FLAG_VM_ORPHANS		(UINT32_C(1) << 4)	/* sift_table: an aborted insert or incomplete sweep may have left orphan index entries */
 #define SIFT_META_FLAG_TRACK_PROBED		(UINT32_C(1) << 5)	/* format 2: legacy validation marker, also set with DELETES_HEARD */
+#define SIFT_META_FLAG_QUARANTINE_INFO	(UINT32_C(1) << 6)	/* format 2: maint_errcode/maint_errmsg hold the persisted quarantine SQLSTATE and reason */
 
 typedef struct SiftMetaCommon
 {

@@ -165,6 +165,12 @@ sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 {
 	Buffer		buf;
 
+	buf = sift_struct_read_meta(rel);
+	if (buf != InvalidBuffer)
+	{
+		*meta = *SIFT_COL_META(BufferGetPage(buf));
+		return true;
+	}
 	sift_standby_recycled_attach();
 	buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
 	if (!sift_blk_share_now(buf))
@@ -431,6 +437,8 @@ note_failure(SiftColMetaPageData *m, const void *arg)
 	m->failures_consec = Min(m->failures_consec + 1, PG_UINT32_MAX - 1);
 	m->failures_total = Min(m->failures_total + 1, PG_UINT32_MAX - 1);
 	m->maint_failed_at = GetCurrentTimestamp();
+	if ((m->state_flags & SIFT_META_FLAG_QUARANTINE_INFO) != 0)
+		return;
 	m->maint_errcode = (uint32) err->sqlerrcode;
 	memset(m->maint_errmsg, 0, sizeof(m->maint_errmsg));
 	memcpy(m->maint_errmsg, err->message, pg_mbcliplen(err->message, strlen(err->message), sizeof(m->maint_errmsg) - 1));

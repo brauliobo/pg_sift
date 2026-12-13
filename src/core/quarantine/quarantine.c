@@ -192,11 +192,7 @@ slot_for(QuarEntry *list, int n, const QuarKey *key, bool allow_unpersisted)
 	return free ? free : oldest_persisted ? oldest_persisted : (allow_unpersisted ? oldest : NULL);
 }
 
-static QuarEntry *
-slot(QuarEntry *list, int n, const QuarKey *key)
-{
-	return slot_for(list, n, key, true);
-}
+static QuarEntry *slot(QuarEntry *list, int n, const QuarKey *key) { return slot_for(list, n, key, true); }
 
 /* Takes what src holds into the list: a first sighting, another one of the same file, or the counters of the skips since the last hand-over (src's are left zero); true if the file is in force.
  * A replay applies a record of several pages one page at a time, so damage seen during recovery is not taken for damage: only a flag the primary wrote puts an index out of service on a standby */
@@ -213,6 +209,8 @@ take(QuarEntry *e, QuarEntry *src, bool recovery, bool *changed)
 		e->detections = 0;
 		e->skipped_writes = e->skipped_vacuums = e->refused_scans = 0;
 	}
+	else if (e->sqlerrcode == 0 && e->reason[0] == '\0' && (src->sqlerrcode != 0 || src->reason[0] != '\0'))
+		e->sqlerrcode = src->sqlerrcode, strlcpy(e->reason, src->reason, sizeof(e->reason));
 	e->detections += src->detections;
 	e->skipped_writes += src->skipped_writes;
 	e->skipped_vacuums += src->skipped_vacuums;
@@ -225,11 +223,7 @@ take(QuarEntry *e, QuarEntry *src, bool recovery, bool *changed)
 	return e->confirmed;
 }
 
-static bool
-has_counts(const QuarEntry *e)
-{
-	return e->used && (e->detections > 0 || e->skipped_writes > 0 || e->skipped_vacuums > 0 || e->refused_scans > 0);
-}
+static bool has_counts(const QuarEntry *e) { return e->used && (e->detections > 0 || e->skipped_writes > 0 || e->skipped_vacuums > 0 || e->refused_scans > 0); }
 
 static QuarEntry *
 quar_slot(QuarShm *q, const QuarKey *key)
@@ -247,13 +241,7 @@ quar_slot(QuarShm *q, const QuarKey *key)
 	return e;
 }
 
-static void
-set_changed(QuarShm *q, int delta)
-{
-	pg_atomic_fetch_add_u32(&q->active_count, delta);
-	pg_write_barrier();
-	pg_atomic_fetch_add_u64(&q->gen, 1);
-}
+static void set_changed(QuarShm *q, int delta) { pg_atomic_fetch_add_u32(&q->active_count, delta); pg_write_barrier(); pg_atomic_fetch_add_u64(&q->gen, 1); }
 
 /* The n entries of gone leave the backend's own registry and the shared one (q, NULL: none), which holds the files no index has any more (a REINDEX gave the index another, a DROP took it) */
 void
@@ -448,9 +436,13 @@ mark_persisted(Relation index)
 	QuarKey		key;
 	QuarEntry  *e;
 	QuarShm    *q = sift_quar_table();
+	int			code = 0;
+	char		reason[QUAR_REASON_LEN] = "";
+	bool		has_info;
 
 	if (q == NULL)
 		return;
+	has_info = sift_quar_meta_info(index, &code, reason, sizeof(reason));
 	key_of(index, &key);
 	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
 	sift_quar_spill_del(q, &key);
@@ -463,6 +455,8 @@ mark_persisted(Relation index)
 			*e = (QuarEntry) {.used = true,.confirmed = true,.file = key,.indexoid = RelationGetRelid(index),.detected_at = GetCurrentTimestamp()};
 			set_changed(q, delta);
 		}
+		if (has_info && e->sqlerrcode == 0 && e->reason[0] == '\0')
+			e->sqlerrcode = code, strlcpy(e->reason, reason, sizeof(e->reason));
 		e->persisted = true;
 	}
 	LWLockRelease(&q->lock);
@@ -500,18 +494,28 @@ static void
 flag_index(Relation index)
 {
 	SiftMetaPeek peek = sift_meta_peek_format(index);
+	QuarShm    *q = sift_quar_table();
+	int			code = 0;
+	char		reason[QUAR_REASON_LEN] = "";
 
-	flag_ops(index, peek)->quarantine_mark(index, (peek.flags & SIFT_META_QUARANTINED) != 0);
+	if (q != NULL)
+	{
+		QuarKey		key;
+		QuarEntry  *e;
+
+		key_of(index, &key);
+		LWLockAcquire(&q->lock, LW_SHARED);
+		if ((e = quar_find(q, &key)) != NULL)
+			code = e->sqlerrcode, strlcpy(reason, e->reason, sizeof(reason));
+		LWLockRelease(&q->lock);
+	}
+	flag_ops(index, peek)->quarantine_mark(index, (peek.flags & SIFT_META_QUARANTINED) != 0, code, reason);
 	(void) GetCurrentTransactionId();
 	CacheInvalidateRelcacheByRelid(RelationGetRelid(index));
 	mark_persisted(index);
 }
 
-static bool
-damaged(const ErrorData *e)
-{
-	return damage_unseen && e->sqlerrcode == damage_code;
-}
+static bool damaged(const ErrorData *e) { return damage_unseen && e->sqlerrcode == damage_code; }
 
 /*
  * The flag of the metapage of a Format 2 index is written by the first write that skips the index, in the transaction of that write, and not by the worker the damage asked for: a crash, a restart
@@ -612,18 +616,9 @@ sift_quarantine_main(Datum main_arg)
 		CommitTransactionCommand();
 }
 
-void
-sift_damage_prepare(void)
-{
-	if (sift_on_corruption == SIFT_ON_CORRUPTION_QUARANTINE)
-		sift_quar_publish(sift_quar_table());
-}
+void sift_damage_prepare(void) { if (sift_on_corruption == SIFT_ON_CORRUPTION_QUARANTINE) sift_quar_publish(sift_quar_table()); }
 
-static void
-key_of(Relation index, QuarKey *key)
-{
-	*key = (QuarKey) {.db = index->rd_locator.dbOid,.spc = index->rd_locator.spcOid,.rel = index->rd_locator.relNumber};
-}
+static void key_of(Relation index, QuarKey *key) { *key = (QuarKey) {.db = index->rd_locator.dbOid,.spc = index->rd_locator.spcOid,.rel = index->rd_locator.relNumber}; }
 
 /* The reason a sift.quarantine row gives: what the error says is wrong, its detail where it has one. Called inside the error being raised, after its text is built */
 static void
@@ -775,11 +770,12 @@ sift_quarantine_reason(Relation index)
 		QuarEntry  *e;
 
 		LWLockAcquire(&q->lock, LW_SHARED);
-		e = quar_find(q, &key);
-		if (e != NULL)
+		if ((e = quar_find(q, &key)) != NULL)
 			strlcpy(reason, e->reason, sizeof(reason));
 		LWLockRelease(&q->lock);
 	}
+	if (reason[0] == '\0')
+		(void) sift_quar_meta_info(index, NULL, reason, sizeof(reason));
 	return reason[0] != '\0' ? pstrdup(reason) : NULL;
 }
 
@@ -838,6 +834,7 @@ sift_quarantine_skip(Relation index, SiftQuarSkip kind)
 	if (!same_file(e, &key))
 	{
 		*e = (QuarEntry) {.used = true,.confirmed = true,.file = key,.indexoid = RelationGetRelid(index),.detected_at = GetCurrentTimestamp()};
+		(void) sift_quar_meta_info(index, &e->sqlerrcode, e->reason, sizeof(e->reason));
 		if (!persisted && !shared_persisted(&key))
 			ask_persist(index);
 	}

@@ -177,7 +177,7 @@ typedef struct SiftInspectOps
 	void		(*status) (StatusRow *row, const SiftApiRel *r, const SiftApiSpace *space);
 	void		(*maintain) (const SiftApiRel *r, MaintainResult *result, bool force);
 	int64		(*progress_total) (Relation rel, bool promote);
-	void		(*quarantine_mark) (Relation rel, bool already_flagged);
+	void		(*quarantine_mark) (Relation rel, bool already_flagged, int sqlerrcode, const char *reason);
 	uint32		(*quarantine_flags) (Relation rel);
 	bool		maintain_with_promote;
 	bool		quarantine_on_write;

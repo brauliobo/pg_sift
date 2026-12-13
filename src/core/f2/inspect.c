@@ -2,6 +2,7 @@
 
 #include "access/transam.h"
 #include "commands/vacuum.h"
+#include "mb/pg_wchar.h"
 #include "storage/lmgr.h"
 #include "storage/lock.h"
 
@@ -603,9 +604,9 @@ f2_result(const F2Shape *before, const F2Shape *after, MaintainResult *res)
 	res->merged = (int32) Max(0, before->count.parts + res->promoted - after->count.parts);
 }
 
-/* A format 2 metapage keeps the flag in state_flags, under the checksum of its struct: one generic WAL record stamps it and seals the page again */
+/* A format 2 metapage keeps the flag in state_flags, under the checksum of its struct: one generic WAL record stamps it (and first-cause diagnosis) and seals the page again */
 static void
-stamp_flag(Relation index)
+stamp_flag(Relation index, int sqlerrcode, const char *reason)
 {
 	Buffer		buf = sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE);
 	SiftXlog	x = sift_xlog_start(index);
@@ -613,6 +614,14 @@ stamp_flag(Relation index)
 	SiftColMetaPageData *m = SIFT_COL_META(page);
 
 	m->state_flags |= SIFT_META_FLAG_QUARANTINED;
+	if (sqlerrcode != 0 || (reason != NULL && reason[0] != '\0'))
+	{
+		m->state_flags |= SIFT_META_FLAG_QUARANTINE_INFO;
+		m->maint_errcode = (uint32) sqlerrcode;
+		memset(m->maint_errmsg, 0, sizeof(m->maint_errmsg));
+		if (reason != NULL)
+			memcpy(m->maint_errmsg, reason, pg_mbcliplen(reason, strlen(reason), sizeof(m->maint_errmsg) - 1));
+	}
 	sift_meta_seal(page, m->common.struct_size);
 	sift_xlog_done(&x);
 }
@@ -673,11 +682,34 @@ progress_total(Relation rel, bool promote)
 	return sift_f2_inspect_partitions(rel, false, NULL, NULL).parts;
 }
 
+bool
+sift_f2_quarantine_info(Relation index, int *sqlerrcode, char *reason, Size reason_len)
+{
+	SiftColMetaPageData m;
+
+	if (!sift_col_meta_read_now(index, &m))
+		return false;
+	if ((m.state_flags & (SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_QUARANTINE_INFO)) !=
+		(SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_QUARANTINE_INFO))
+		return false;
+	if (sqlerrcode != NULL)
+		*sqlerrcode = (int) m.maint_errcode;
+	if (reason != NULL && reason_len > 0)
+	{
+		Size		n = strnlen(m.maint_errmsg, sizeof(m.maint_errmsg));
+
+		n = Min(n, reason_len - 1);
+		memcpy(reason, m.maint_errmsg, n);
+		reason[n] = '\0';
+	}
+	return true;
+}
+
 static void
-quarantine_mark(Relation rel, bool already_flagged)
+quarantine_mark(Relation rel, bool already_flagged, int sqlerrcode, const char *reason)
 {
 	if (!already_flagged)
-		stamp_flag(rel);
+		stamp_flag(rel, sqlerrcode, reason);
 	sift_shm_manifest_invalidate(&rel->rd_locator, true);
 }
 

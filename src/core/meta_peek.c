@@ -20,12 +20,14 @@
 #include "col/f2/meta.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/vacuum/run.h"
+#include "core/f2/inspect.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
 #include "core/f2/meta_prefix.h"
 #include "core/f1/page.h"
 #include "core/maint/maint.h"
 #include "core/maint/sched.h"
+#include "core/quarantine/flags.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/inspect_ops.h"
 #include "core/meta_peek.h"
@@ -222,6 +224,15 @@ sift_meta_inspect_ops(SiftMetaPeek peek, bool table)
 	if (peek.major == SIFT_FORMAT_MAJOR)
 		return table ? &sift_f1_table_inspect_ops : &sift_directory_inspect_ops;
 	return NULL;
+}
+
+bool
+sift_quar_meta_info(Relation index, int *sqlerrcode, char *reason, Size reason_len)
+{
+	SiftMetaPeek peek = sift_meta_peek_format(index);
+
+	return peek.major == SIFT_FORMAT2_MAJOR && (peek.flags & SIFT_META_QUARANTINED) != 0 &&
+		sift_f2_quarantine_info(index, sqlerrcode, reason, reason_len);
 }
 
 const SiftInspectOps *
