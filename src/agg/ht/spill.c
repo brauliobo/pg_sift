@@ -211,7 +211,7 @@ spill_partitions(uint64 budget)
 {
 	const uint64 stage_total = budget / 2;
 	const uint64 choices = stage_total >= 64 * 4096 ? stage_total / 4096 :
-		budget / BLCKSZ <= 8 ? budget / BLCKSZ : budget / SPILL_FILE_BYTES;
+		stage_total >= 64 * SPILL_STAGE_MIN ? 64 : budget / SPILL_FILE_BYTES;
 
 	return pg_prevpower2_32((uint32) Max(1, Min((uint64) SIFT_SPILL_PARTS, choices)));
 }
@@ -226,9 +226,8 @@ uint64
 sift_gspill_buffer_bytes(uint64 budget)
 {
 	const uint32 nparts = spill_partitions(budget);
-	const uint64 per_file = nparts <= 8 ? BLCKSZ : SPILL_FILE_BYTES;
 
-	return nparts <= 32 ? (uint64) nparts * per_file : nparts * (uint64) spill_stage_cap(budget, nparts) + SPILL_FILE_BYTES;
+	return nparts <= 32 ? (uint64) nparts * SPILL_FILE_BYTES : nparts * (uint64) spill_stage_cap(budget, nparts) + SPILL_FILE_BYTES;
 }
 
 /* MEM[MEM-AGG-11]: Per-partition BufFiles for <= 32 parts (1x sequential reads); single BufFile with >=4KB chunks for 64..256 */
@@ -237,7 +236,7 @@ sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 {
 	const uint32 nparts = spill_partitions(buffer_budget);
 	const uint32 stage_cap = spill_stage_cap(buffer_budget, nparts);
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "group spill");
+	MemoryContext cxt = sift_mem_allocset_exact_create(CurrentMemoryContext, "group spill");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	SiftGroupSpill *sp = palloc0(sizeof(SiftGroupSpill));
 
