@@ -174,9 +174,14 @@ host_note_starved(SiftPacerTier tier, Oid db, TimestampTz now)
 	sift_pacer_note_starved(tier, db, now);
 }
 
+static bool reload_config(void);
+
 static bool
 host_should_yield(SiftPacerTier tier, TimestampTz now)
 {
+	reload_config();
+	if (!cfg.async || cfg.max_workers == 0)
+		return true;
 	return sift_pacer_should_yield(tier, InvalidOid, now);
 }
 
@@ -184,6 +189,9 @@ host_should_yield(SiftPacerTier tier, TimestampTz now)
 static void
 host_pace(SiftPacerTier tier pg_attribute_unused())
 {
+	reload_config();
+	if (!cfg.async || cfg.max_workers == 0)
+		return;
 	sift_f2_pace_pages(SIFT_F2_PACE_UNIT_PAGES);
 	sift_f2_pace_pay();
 }
@@ -309,6 +317,12 @@ bool
 sift_maint_workers_disabled(void)
 {
 	return cfg.max_workers == 0;
+}
+
+bool
+sift_maint_async_enabled(void)
+{
+	return cfg.async && cfg.max_workers > 0;
 }
 
 const char *
@@ -564,6 +578,7 @@ sift_maint_step_begin(void)
 	step_wal_at = pgWalUsage.wal_bytes;
 	step_written = step_objects = 0;
 	step_aux_workers = 0;
+	sift_maint_step_lock_reset();
 #ifdef SIFT_TESTING
 	step_peak_aux_workers = 0;
 #endif
@@ -579,6 +594,7 @@ sift_maint_step_end(void)
 		elog(DEBUG1, "sift test: autovacuum step peak aux_workers=%d", step_peak_aux_workers);
 #endif
 	step_accounting = false;
+	sift_maint_step_lock_reset();
 }
 
 bool
@@ -598,6 +614,7 @@ bool
 sift_maint_step_spent(uint64 budget)
 {
 	return step_accounting && (step_write_deferred || sift_maint_step_bytes() >= budget ||
+							  sift_maint_step_lock_waiter() ||
 							  ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId)));
 }
 
@@ -730,7 +747,10 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	stepping = true;
 	sift_maint_stage(SIFT_PHASE_SCAN, 0, 0);
 	r = stepper(claim, arg);
-	sift_f2_pace_pay();
+	if (!sift_maint_step_lock_yielded())
+		sift_f2_pace_pay();
+	if (sift_maint_step_lock_yielded() && (r == SIFT_MSTEP_MORE || r == SIFT_MSTEP_DEFERRED))
+		r = SIFT_MSTEP_BUSY;
 	step_progress(step_phase);
 	sift_maint_step_end();
 	stepping = false;
@@ -876,7 +896,12 @@ sift_maint_sched_worker_main(Datum main_arg)
 
 		ResetLatch(MyLatch);
 		reload_config();
+		if (!cfg.async || cfg.max_workers == 0)
+			break;
 		ran = run_guarded(m, db, &yielded);
+		reload_config();
+		if (!cfg.async || cfg.max_workers == 0)
+			break;
 		if (ran > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db))
 			idle = 0;
 		else if (sift_maint_take_rescan(m, db))

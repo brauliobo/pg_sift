@@ -20,6 +20,7 @@
 #include "col/f2/preagg/index_range.h"
 #include "col/f2/proj/proj.h"
 #include "core/f2/progress.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
 
@@ -67,9 +68,15 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 	build->budget = sh->budget;
 	for (;;)
 	{
-		uint32      at = pg_atomic_fetch_add_u32(&sh->next, 1);
+		uint32      at;
 		MemoryContext old;
 
+		if (sift_maint_step_lock_waiter())
+		{
+			pg_atomic_write_u32(&sh->next, sh->n);
+			break;
+		}
+		at = pg_atomic_fetch_add_u32(&sh->next, 1);
 		if (at >= sh->n)
 			break;
 		old = MemoryContextSwitchTo(cx);

@@ -8,7 +8,13 @@
 #include "access/relation.h"
 #include "access/xact.h"
 #include "catalog/index.h"
+#include "miscadmin.h"
+#include "postmaster/interrupt.h"
 #include "storage/lmgr.h"
+#include "storage/lock.h"
+#include "storage/lwlock.h"
+#include "storage/proc.h"
+#include "utils/guc.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 #include "utils/timestamp.h"
@@ -17,13 +23,146 @@
 #include "core/derived.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
+#include "core/maint/pool.h"
 #include "core/maint/sched.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
+#include "core/worker.h"
 
 #ifdef SIFT_TESTING
 extern void sift_test_maint_snapshot_gate(SiftMaintKind kind);
 #endif
+
+static Oid	step_lock_rels[3];
+static int	step_lock_nrels;
+static bool step_lock_yielded;
+
+void
+sift_maint_step_lock_reset(void)
+{
+	step_lock_nrels = 0;
+	step_lock_yielded = false;
+}
+
+bool
+sift_maint_step_lock_yielded(void)
+{
+	return step_lock_yielded;
+}
+
+void
+sift_maint_step_watch_rel(Oid relid)
+{
+	if (!sift_maint_step_active() || !OidIsValid(relid))
+		return;
+	for (int i = 0; i < step_lock_nrels; i++)
+		if (step_lock_rels[i] == relid)
+			return;
+	if (step_lock_nrels < (int) lengthof(step_lock_rels))
+		step_lock_rels[step_lock_nrels++] = relid;
+}
+
+/*
+ * Fast-path safe check for conflicting waiters on a relation lock we hold.
+ * Any waiter for a strong lock (e.g. AccessExclusiveLock from DROP INDEX / ALTER TABLE)
+ * first transfers our fast-path lock into MyProc->myProcLocks[], so scanning our own
+ * partition list under LW_SHARED detects it without calling LockHasWaiters() on a
+ * fast-path LOCALLOCK whose proclock pointer is NULL.
+ */
+static bool
+rel_has_conflicting_waiter(Oid db, Oid relid)
+{
+	LOCKTAG		tag;
+	uint32		hashcode;
+	int			partition;
+	LWLock	   *partitionLock;
+	dlist_iter	iter;
+	bool		waiting = false;
+
+	if (!OidIsValid(relid) || MyProc == NULL)
+		return false;
+	SET_LOCKTAG_RELATION(tag, db, relid);
+	hashcode = LockTagHashCode(&tag);
+	partition = LockHashPartition(hashcode);
+	partitionLock = LockHashPartitionLock(hashcode);
+	LWLockAcquire(partitionLock, LW_SHARED);
+	dlist_foreach(iter, &MyProc->myProcLocks[partition])
+	{
+		PROCLOCK   *proclock = dlist_container(PROCLOCK, procLink, iter.cur);
+		LOCK	   *lock = proclock->tag.myLock;
+
+		if (lock->tag.locktag_type == LOCKTAG_RELATION &&
+			lock->tag.locktag_field1 == tag.locktag_field1 &&
+			lock->tag.locktag_field2 == tag.locktag_field2)
+		{
+			if (lock->waitMask != 0)
+			{
+				LockMethod	method = GetLocksMethodTable(lock);
+
+				for (LOCKMODE mode = 1; mode <= method->numLockModes; mode++)
+					if ((proclock->holdMask & LOCKBIT_ON(mode)) != 0 &&
+						(method->conflictTab[mode] & lock->waitMask) != 0)
+					{
+						waiting = true;
+						break;
+					}
+			}
+			break;
+		}
+	}
+	LWLockRelease(partitionLock);
+	return waiting;
+}
+
+static bool
+p0_starving(void)
+{
+	SiftMaintShmem *m;
+	bool		need;
+
+	if (sift_worker_tier() <= SIFT_TIER_P0)
+		return false;
+	m = sift_maint_table();
+	if (m == NULL)
+		return false;
+	sift_shm_lock(&m->lock);
+	need = m->queued_tier[SIFT_TIER_P0] > 0 &&
+		sift_maint_workers_taken(m) >= (int) pg_atomic_read_u32(&m->max_workers);
+	sift_shm_unlock(&m->lock);
+	return need;
+}
+
+bool
+sift_maint_step_lock_waiter(void)
+{
+	if (!sift_maint_step_active())
+		return false;
+	if (step_lock_yielded)
+		return true;
+	if (ConfigReloadPending && MyBackendType == B_BG_WORKER)
+	{
+		ConfigReloadPending = false;
+		ProcessConfigFile(PGC_SIGHUP);
+	}
+	if (sift_worker_in_queue() && !sift_maint_async_enabled())
+	{
+		step_lock_yielded = true;
+		return true;
+	}
+	for (int i = 0; i < step_lock_nrels; i++)
+		if (rel_has_conflicting_waiter(MyDatabaseId, step_lock_rels[i]))
+		{
+			step_lock_yielded = true;
+			sift_pacer_note_lock_yield(step_lock_rels[i]);
+			return true;
+		}
+	if (p0_starving())
+	{
+		step_lock_yielded = true;
+		return true;
+	}
+	return false;
+}
 
 static LOCKMODE
 step_lock(const SiftMaintClaim *claim)
@@ -77,7 +216,11 @@ lock_claim_relations(const SiftMaintClaim *claim)
 	if (ConditionalLockRelationOid(claim->rel, mode))
 	{
 		if (IndexGetRelation(claim->rel, true) == heapoid)
+		{
+			sift_maint_step_watch_rel(heapoid);
+			sift_maint_step_watch_rel(claim->rel);
 			return true;
+		}
 		UnlockRelationOid(claim->rel, mode);
 	}
 	if (OidIsValid(heapoid))

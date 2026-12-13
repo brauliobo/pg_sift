@@ -365,8 +365,14 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		bool	   *chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 
 		sift_f2s_obj_close(&rebuilt);
-		*ref = sift_f2s_write_object(storage, cfg.ord, &out, gen, pm->nkeys, spec.flags,
-									(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
+		if (sift_maint_step_lock_waiter())
+		{
+			sift_f2s_obj_close(&out);
+			*ref = (SiftManifestScopeRef) {0};
+		}
+		else
+			*ref = sift_f2s_write_object(storage, cfg.ord, &out, gen, pm->nkeys, spec.flags,
+										(ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
 		if (chunk_dirty != NULL)
 			pfree(chunk_dirty);
 	}
@@ -490,10 +496,13 @@ sift_scope_storage_refresh(const SiftScopeStorage *storage, Relation heap, SiftF
 	bool		patched;
 
 	sift_f2_scope_open_ref(storage->summaries, &ref, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT);
-	patched = refresh_incremental(storage, heap, store, cfg, mr, snap, &old, SCOPE_REFRESH_FORCED, &ref, summary);
+	patched = !sift_maint_step_lock_waiter() &&
+		refresh_incremental(storage, heap, store, cfg, mr, snap, &old, SCOPE_REFRESH_FORCED, &ref, summary);
 	sift_scope_meta_close(&old);
 	MemoryContextSwitchTo(parent);
 	MemoryContextDelete(cx);
+	if (sift_maint_step_lock_waiter())
+		return SIFT_SCOPE_REFRESH_DEFERRED;
 	if (!patched)
 		return SIFT_SCOPE_REFRESH_REBUILD;
 	return ref.flags & SIFT_SCOPEREF_ACTIVE ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;

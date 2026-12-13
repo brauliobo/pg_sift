@@ -9,6 +9,7 @@
 #include "col/f2/scope/probe.h"
 #include "core/f2/manifest/source.h"
 #include "core/f2/gate.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/tempfile.h"
 
@@ -292,6 +293,9 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 		p->excl_leaf = excl_leaf;
 		for (; g < limit; g++)
 		{
+			CHECK_FOR_INTERRUPTS();
+			if (sift_maint_step_lock_waiter())
+				break;
 			sift_scope_build_on_granule(b, &src, g);
 			sift_f2s_granule_done(p, s, g - s->base);
 			(void) sift_mem_used(mem);
@@ -300,6 +304,8 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 				SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_LOOKUP);
 #endif
 		}
+		if (sift_maint_step_lock_waiter())
+			break;
 	}
 #ifdef SIFT_TESTING
 	sift_f2s_pair_fold(scan->pm, false);

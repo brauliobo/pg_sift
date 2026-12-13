@@ -403,9 +403,17 @@ build_serial(SiftScopeCursor *scan, int excl_leaf, const SiftScopeBuildSpec *spe
 		b = sift_scope_build_begin(spec, scan->pm);
 		sift_f2s_dims_seed(b, dim_plan);
 		sift_f2s_scan(scan, b, excl_leaf, dim_plan, 0, scan->input->granules, mem);
-		if (scan->cfg->report_progress)
-			sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
-		sift_scope_build_end(b, NULL, SIFT_SCOPE_BUILD_STATS);
+		if (sift_maint_step_lock_waiter())
+		{
+			sift_scope_build_abort(b);
+			b = NULL;
+		}
+		else
+		{
+			if (scan->cfg->report_progress)
+				sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
+			sift_scope_build_end(b, NULL, SIFT_SCOPE_BUILD_STATS);
+		}
 	}
 	PG_CATCH();
 	{
@@ -478,6 +486,8 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 #endif
 	if (cfg->report_progress)
 		scan_progress(scan->input->pages, spec.nrows);
+	if (sift_maint_step_lock_waiter())
+		return (SiftManifestScopeRef) {0};
 	{
 		SiftScopePoolBudget pool_budget = {.limit = spec.mem_budget};
 
@@ -493,6 +503,11 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 		{
 			build_serial(scan, excl_leaf, &spec, &dim_plan);
 			SIFT_SCOPE_NOTE("build", true);
+		}
+		if (sift_maint_step_lock_waiter())
+		{
+			sift_f2s_obj_close(&out);
+			return (SiftManifestScopeRef) {0};
 		}
 		sift_f2_scope_refreshes.reread_granules += scan->input->granules;
 		ref = sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);

@@ -19,6 +19,7 @@
 #include "col/f2/preagg/index_range.h"
 #include "col/f2/store/schema.h"
 #include "col/granule/int.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 
 static bool *
@@ -459,6 +460,11 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			const uint32 slot = g - start;
 
 			CHECK_FOR_INTERRUPTS();
+			if (sift_maint_step_lock_waiter())
+			{
+				complete = false;
+				break;
+			}
 			if (batch)
 				sift_preagg_v2_grow(pa, slot + 1);
 			if (old != NULL && images == NULL)
@@ -497,6 +503,14 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			if ((!complete && stream != NULL) ||
 				(batch && budget.used_exempt + budget.used[0] + budget.used[1] >= target))
 				break;
+		}
+		if (sift_maint_step_lock_waiter())
+		{
+			if (lookup != NULL)
+				sift_derived_list_abort(lookup);
+			MemoryContextSwitchTo(outer);
+			MemoryContextReset(batch_cx);
+			break;
 		}
 		const bool images_ok = images == NULL || sift_preagg_images_finish(images, spec->image_leaves, dicts);
 		const SiftDictEnc *const *remap_images = images != NULL ? dicts : NULL;

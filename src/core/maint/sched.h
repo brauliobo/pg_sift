@@ -753,6 +753,7 @@ extern void sift_maint_rel_vacuum_end(Oid relid, bool succeeded, bool keep_hold)
 extern bool sift_maint_here_available(void);
 extern const char *sift_maint_blocker_reason(void);
 extern bool sift_maint_workers_disabled(void);
+extern bool sift_maint_async_enabled(void);
 extern void sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total);
 extern void sift_maint_written(uint64 bytes);
 extern void sift_maint_step_note_cut(void);
@@ -760,6 +761,10 @@ extern void sift_maint_objects(uint64 bytes);
 extern void sift_maint_aux_workers(int change);
 extern bool sift_maint_step_begin(void);
 extern void sift_maint_step_end(void);
+extern void sift_maint_step_watch_rel(Oid relid);
+extern bool sift_maint_step_lock_waiter(void);
+extern void sift_maint_step_lock_reset(void);
+extern bool sift_maint_step_lock_yielded(void);
 extern bool sift_maint_step_spent(uint64 budget);
 extern bool sift_maint_step_active(void);
 extern uint64 sift_maint_step_bytes(void);

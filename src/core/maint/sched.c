@@ -429,7 +429,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 	s->score = score;
 	s->part_id = eff.part_id;
 	s->enqueued_at = now;
-	sift_maint_requeue(m, s, sift_maint_debounce(m, s, now));
+	sift_maint_requeue(m, s, eff.wake_backoff ? 0 : sift_maint_debounce(m, s, now));
 	m->stats.enqueued++;
 #ifdef SIFT_TESTING
 	if (s->db == m->test_watch.db && s->rel == m->test_watch.rel)
@@ -572,7 +572,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 		case SIFT_MSTEP_DONE:
 		case SIFT_MSTEP_MORE:
 			if (result == SIFT_MSTEP_DONE &&
-				(s->kind == SIFT_MK_MERGE_PART || s->kind == SIFT_MK_SCOPE_REFRESH || s->kind == SIFT_MK_TAIL_SHRINK))
+				(s->kind == SIFT_MK_MERGE_PART || s->kind == SIFT_MK_SCOPE_REFRESH || s->kind == SIFT_MK_TAIL_SHRINK || s->kind == SIFT_MK_DERIVED_REFRESH))
 				*sift_maint_recent(m, s->db, s->rel, s->kind) = (SiftMaintRecent) {s->db, s->rel, now, s->kind, s->last_skip};
 			m->stats.completed++;
 			s->crashes = 0;

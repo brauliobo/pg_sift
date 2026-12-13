@@ -502,7 +502,7 @@ bool
 sift_worker_should_yield(Oid db)
 {
 	if (sift_worker_in_queue())
-		return sift_pacer_should_yield(queue_tier, db, GetCurrentTimestamp());
+		return !sift_maint_async_enabled() || sift_pacer_should_yield(queue_tier, db, GetCurrentTimestamp());
 	return my_kind != SIFT_WK_N && sift_pacer_should_yield(kinds[my_kind].tier, db, GetCurrentTimestamp());
 }
 

@@ -246,12 +246,17 @@ wal_pace(void)
 		return;
 	INSTR_TIME_SET_CURRENT(now);
 	due = wal_reserve(&m->wal_next, INSTR_TIME_GET_MICROSEC(now), bytes, sift_pacer_wal_rate_kbps());
-	if ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) <= 0)
+	if ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) <= 0 || sift_maint_step_lock_waiter())
 		return;
 	sift_maint_waiting_pace(true);
 	do
 	{
-		sift_wait(SIFT_WAIT_MAINT_PACE, Min((wait + 999) / 1000, 1000));
+		const int64 slice = sift_maint_step_active() ? 100 : 1000;
+
+		sift_wait(SIFT_WAIT_MAINT_PACE, Min((wait + 999) / 1000, slice));
+		reload_pending();
+		if (sift_maint_step_lock_waiter())
+			break;
 		INSTR_TIME_SET_CURRENT(now);
 	} while ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) > 0);
 	sift_maint_waiting_pace(false);
@@ -286,12 +291,25 @@ sift_f2_pace_pay(void)
 
 	if (!pace_active() || sift_part_lock_held())
 		return;
-	sift_f2_pace_begin();
 	reload_pending();
+	if (sift_maint_step_lock_waiter())
+	{
+		owed = 0;
+		return;
+	}
+	sift_f2_pace_begin();
 	wal_pace();
 	tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() : SIFT_TIER_P2;
 	for (; owed > 0; owed--)
+	{
+		reload_pending();
+		if (sift_maint_step_lock_waiter())
+		{
+			owed = 0;
+			break;
+		}
 		sift_pacer_pause(tier, InvalidOid);
+	}
 }
 
 void
