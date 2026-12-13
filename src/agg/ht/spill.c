@@ -1,9 +1,8 @@
 /*
  * agg/ht/spill.c - single-file 256-bucket partitioned group spill (agg/ht/spill.h).
  *
- * Each SpillSet writes all 256 buckets into ONE temporary BufFile using per-bucket backward
- * offset chains ([prev_fileno, len, prev_offset][records...]), matching ClickHouse's
- * TemporaryDataOnDisk layout and avoiding per-bucket file descriptor overhead.
+ * Each shared spill file appends chunks with backward links. Its reader stacks
+ * their positions to replay each bucket in append order without rewriting data.
  */
 #include "core/host.h"
 
@@ -22,12 +21,12 @@ StaticAssertDecl((1 << PART_BITS) == SIFT_SPILL_PARTS, "the partition bits match
 
 #define SPILL_STAGE_MIN	(BLCKSZ / 4)
 
-typedef struct SpillChunkHdr
+typedef struct SpillChunk
 {
-	int32		prev_fn;
+	int32		fn;
 	uint32		len;
-	int64		prev_off;
-} SpillChunkHdr;
+	int64		off;
+} SpillChunk;
 
 /* One level of partitions: per-partition BufFiles for <= 32 parts (sequential 1x reads), or one BufFile with chunk chains for > 32 */
 typedef struct SpillSet
@@ -97,7 +96,7 @@ set_init(SpillSet *ss, uint32 depth, uint32 nparts, uint32 stage_cap)
 static void
 write_chunk(SpillSet *ss, uint32 p, const uint8 *data, uint32 len, uint64 *bytes)
 {
-	SpillChunkHdr hdr;
+	const SpillChunk prev = {.fn = ss->tail_fn[p], .len = len, .off = ss->tail_off[p]};
 	int			fn;
 	off_t		off;
 
@@ -106,14 +105,11 @@ write_chunk(SpillSet *ss, uint32 p, const uint8 *data, uint32 len, uint64 *bytes
 	if (ss->file == NULL)
 		ss->file = BufFileCreateTemp(false);
 	BufFileTell(ss->file, &fn, &off);
-	hdr.prev_fn = ss->tail_fn[p];
-	hdr.len = len;
-	hdr.prev_off = (int64) ss->tail_off[p];
-	BufFileWrite(ss->file, &hdr, sizeof(hdr));
+	BufFileWrite(ss->file, &prev, sizeof(prev));
 	BufFileWrite(ss->file, data, len);
 	ss->tail_fn[p] = fn;
 	ss->tail_off[p] = off;
-	*bytes += sizeof(hdr) + len;
+	*bytes += sizeof(prev) + len;
 }
 
 static void
@@ -596,6 +592,13 @@ fold_rec(SiftGroupSpillIter *it, SiftRecMerge *m, uint32 depth, uint64 records, 
 	}
 }
 
+static void
+spill_seek_error(void)
+{
+	ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek a spill file of the groups"),
+					errhint("Check the free space of the temporary tablespace.")));
+}
+
 /* Read partition `part` (sequential per-partition BufFile or chunk chain in set->file) */
 static bool
 iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
@@ -617,8 +620,7 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 		uint32		rlen;
 
 		if (BufFileSeek(pf, 0, 0, SEEK_SET) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek a spill file of the groups"),
-							errhint("Check the free space of the temporary tablespace.")));
+			spill_seek_error();
 		while (BufFileReadMaybeEOF(pf, &rlen, sizeof(rlen), true) == sizeof(rlen))
 		{
 			buf_fit(&it->rec, rlen);
@@ -631,31 +633,61 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 	else
 	{
 		BufFile    *f = set->file;
-		int32		fn = set->tail_fn[part];
-		off_t		off = set->tail_off[part];
+		BufFile    *index = NULL;
+		SpillChunk	next = {.fn = set->tail_fn[part], .off = set->tail_off[part]};
+		SpillChunk	page[64];
+		const uint32 pages_per_block = BLCKSZ / sizeof(page);
+		int64		pages = 0;
+		uint32		used = 0;
 
-		while (fn >= 0)
+		while (next.fn >= 0)
 		{
-			SpillChunkHdr hdr;
-			uint32		pos = 0;
-
-			if (BufFileSeek(f, fn, off, SEEK_SET) != 0)
-				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek a spill file of the groups"),
-								errhint("Check the free space of the temporary tablespace.")));
-			BufFileReadExact(f, &hdr, sizeof(hdr));
-			buf_fit(&it->chunk, hdr.len);
-			BufFileReadExact(f, it->chunk.p, hdr.len);
-			fn = hdr.prev_fn;
-			off = (off_t) hdr.prev_off;
-			while (pos < hdr.len)
+			if (used == lengthof(page))
 			{
-				const uint8 *rec = it->chunk.p + pos;
-				const uint32 rlen = sift_rec_len(rec);
-
-				pos += rlen;
-				fold_rec(it, &m, depth, records, skew, &sub, &bytes, &n, &rec_bytes, rec, rlen);
+				CHECK_FOR_INTERRUPTS();
+				if (index == NULL)
+					index = BufFileCreateTemp(false);
+				BufFileWrite(index, page, sizeof(page));
+				pages++;
+				used = 0;
 			}
+			if (BufFileSeek(f, next.fn, (off_t) next.off, SEEK_SET) != 0)
+				spill_seek_error();
+			page[used] = next;
+			BufFileReadExact(f, &next, sizeof(next));
+			page[used++].len = next.len;
 		}
+		for (;;)
+		{
+			while (used > 0)
+			{
+				const SpillChunk chunk = page[--used];
+				uint32		pos = 0;
+
+				if (BufFileSeek(f, chunk.fn, (off_t) chunk.off + sizeof(chunk), SEEK_SET) != 0)
+					spill_seek_error();
+				buf_fit(&it->chunk, chunk.len);
+				BufFileReadExact(f, it->chunk.p, chunk.len);
+				while (pos < chunk.len)
+				{
+					const uint8 *rec = it->chunk.p + pos;
+					const uint32 rlen = sift_rec_len(rec);
+
+					pos += rlen;
+					fold_rec(it, &m, depth, records, skew, &sub, &bytes, &n, &rec_bytes, rec, rlen);
+				}
+			}
+			if (pages == 0)
+				break;
+			pages--;
+			if (BufFileSeekBlock(index, pages / pages_per_block) != 0 ||
+				BufFileSeek(index, 0, (off_t) (pages % pages_per_block) * sizeof(page), SEEK_CUR) != 0)
+				spill_seek_error();
+			BufFileReadExact(index, page, sizeof(page));
+			used = lengthof(page);
+		}
+		if (index != NULL)
+			BufFileClose(index);
 	}
 	if (!sub && !it->sp->run && over_budget(it, &m))
 		spill_table(it, depth, records, skew, &sub, &bytes);
