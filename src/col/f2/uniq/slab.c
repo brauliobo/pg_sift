@@ -8,6 +8,7 @@
  * check-memory: allow-allocs the tables follow the references of the slabs of the index being written, each at most SLAB_SLOTS wide and in the budget of core/cachebudget.h
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/tableam.h"
 #include "lib/ilist.h"
@@ -392,15 +393,14 @@ filter_fold(SlabFilter *f, Relation heap, const ItemPointerData *tids, uint32 fr
 static void
 refresh_refs(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNumber tail, SiftChainStamp stamp, bool reset_on_miss, SiftUniqSlabKeyFn key_fp, void *arg)
 {
-	ItemPointerData *tids = NULL;
-	uint32		n = 0,
-				cap = 0,
-				tail_rows = 0;
+	ItemPointerData tids[SIFT_L0_HEAPREF_CAP];
+	uint32		tail_rows = 0;
 	uint64		tail_gen = 0;
 	SiftL0HeapRef tail_last = {0};
 	bool		matched = false;
 	SiftWalk	w = SIFT_WALK_INIT(index, "the reference chain of an L0 slab");
 
+	sift_phase_visit(sift_resource_id(col_unique_fold, refresh_refs_visits, count));
 	for (BlockNumber blk = tail; sift_walk_on(&w, blk);)
 	{
 		Buffer		buf = sift_blk_read(index, blk, BUFFER_LOCK_SHARE);
@@ -428,34 +428,21 @@ refresh_refs(SlabFilter *f, SlabTail *s, Relation index, Relation heap, BlockNum
 			from = s->nrefs;
 			matched = true;
 		}
-		if (prows > from)
-		{
-			uint32		add = prows - from;
-
-			if (n + add > cap)
-			{
-				uint32		max_cap = (uint32) (MaxAllocSize / sizeof(ItemPointerData));
-
-				if ((uint64) n + add > max_cap)
-					SIFT_CORRUPT(index, "Block %u: the reference chain of partition %u holds more than %u references.", blk, (uint32) f->part_id, max_cap);
-				cap = Min(Max(cap ? cap * 2 : 256, n + add), max_cap);
-				tids = tids ? repalloc(tids, (Size) cap * sizeof(ItemPointerData))
-					: palloc((Size) cap * sizeof(ItemPointerData));
-			}
-			for (uint32 i = from; i < prows; i++)
-				tids[n++] = refs[i].ctid;
-		}
+		for (uint32 i = from; i < prows; i++)
+			tids[i - from] = refs[i].ctid;
 		UnlockReleaseBuffer(buf);
-		if (matched)
+		if (!f->full)
+			filter_fold(f, heap, tids, 0, prows - from, key_fp, arg);
+		if (matched || (f->full && !reset_on_miss))
 			break;
 		blk = prev;
 	}
-	if (!matched && reset_on_miss && f->stamped)
+	if (!matched && reset_on_miss && s->stamped)
+	{
 		filter_restart(f);
-	if (n > 0)
-		filter_fold(f, heap, tids, 0, n, key_fp, arg);
-	if (tids != NULL)
-		pfree(tids);
+		refresh_refs(f, s, index, heap, tail, stamp, false, key_fp, arg);
+		return;
+	}
 	s->blk = tail;
 	s->page_gen = tail_gen;
 	s->nrefs = tail_rows;

@@ -124,6 +124,7 @@ TESTING_REGRESS += col/key_cut/unrecorded
 TESTING_REGRESS += col/key_cut/workers
 TESTING_REGRESS += col/keycols_rows
 TESTING_REGRESS += col/keystore_prepared_drop
+TESTING_REGRESS += col/reader_budget
 TESTING_REGRESS += col/leaf_fold
 TESTING_REGRESS += col/leaf_names
 TESTING_REGRESS += col/leaf_stats

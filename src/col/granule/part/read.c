@@ -2,6 +2,7 @@
  * col/granule/part/read.c - the dictionaries and the granules of an opened part read back: the directory, the chunks of the columns wanted, the versions and the time strides.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "lib/stringinfo.h"
@@ -9,6 +10,7 @@
 #include "storage/read_stream.h"
 
 #include "col/compress.h"
+#include "col/f2/gbuf/int.h"
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
 #include "col/f2/preagg/delta.h"
@@ -23,79 +25,67 @@
 #include "core/span.h"
 
 /* The strings of a dictionary of the part (SIFT_DICT_KIND_STR), decoded from their lists of SIFT_DICTS_CHUNK */
-static void
-read_str_dict(Relation rel, const SiftPart *part, MemoryContext dst, const char *sec, const SiftDictsEntry *e, SiftPartDict *d)
+static Size
+str_chunks(Relation rel, const SiftPart *part, const SiftDictsEntry *e, SiftPartDict *d, Size capacity)
 {
-	SiftSpan	rest = sift_span_make(sec, e->len);
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DICTS);
+	uint64		pos = 0;
 	uint32		total = 0;
-	uint64		cap = e->len > MaxAllocSize / 4 ? MaxAllocSize : Max(e->len, 1) * 4,
-				used = 0,
-				offcap = Min(e->n, SIFT_DICTS_CHUNK) + 1;
-	/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
-	char	   *bytes = MemoryContextAllocHuge(CurrentMemoryContext, (Size) cap);
+	Size		used = 0;
 
-	if (e->n == 0)
-		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part lies outside its section.");
-	d->n = e->n;
-	/* check-memory: allow one entry per string decoded of the part dictionary, grown as its chunks decode */
-	d->off = MemoryContextAllocHuge(CurrentMemoryContext, (Size) offcap * sizeof(uint32));
-	d->off[0] = 0;
+	sift_phase_visit(sift_resource_id(col_dictionary_decode, str_chunks_visits, count));
 	for (uint32 ch = 0; ch < SIFT_DICT_ENTRY_NCHUNKS(e->nchunks); ch++)
 	{
-		uint32		blen,
-					nstr,
-				   *coff;
-		char	   *cbytes;
-		SiftSpan	blob;
+		uint32		head[2], blen, nstr;
+		uint8	   *blob;
+		Size		len;
 
-		if (!sift_span_try_read_u32le(&rest, &blen) || !sift_span_try_read_u32le(&rest, &nstr))
+		if (e->len - pos < sizeof(head))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part is cut short.");
-		if (!sift_span_try_take(&rest, MAXALIGN((uint64) blen), &blob) || nstr > e->n - total)
+		sift_part_read_section_bytes(rel, part, sec, e->off + pos, sizeof(head), head);
+		pos += sizeof(head);
+		blen = head[0];
+		nstr = head[1];
+		if (MAXALIGN((uint64) blen) > e->len - pos || nstr > Min(SIFT_DICTS_CHUNK, e->n - total))
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A chunk of a dictionary of the part does not fit it.");
-		sift_cc_decode_strs(CurrentMemoryContext, sift_span_ptr(blob), blen, nstr, nstr, 0, &coff, &cbytes);
-		if ((uint64) total + nstr + 1 > offcap)
+		blob = palloc(blen);
+		sift_part_read_section_bytes(rel, part, sec, e->off + pos, blen, blob);
+		len = sift_cc_strs_bytes(blob, blen, nstr);
+		if (len > capacity - used)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part exceeds the maximum allocation size.");
+		if (d)
 		{
-			offcap = Min((uint64) e->n + 1, Max(offcap * 2, (uint64) total + nstr + 1));
-			/* check-memory: allow one entry per string decoded of the part dictionary */
-			d->off = repalloc_huge(d->off, (Size) offcap * sizeof(uint32));
+			sift_cc_decode_strs_into(blob, blen, nstr, d->off + total, d->bytes + used, len + 1);
+			for (uint32 j = 0; j <= nstr; j++)
+				d->off[total + j] += used;
 		}
-		if (used + coff[nstr] > cap)
-		{
-			uint64 need = used + coff[nstr];
-
-			if (need > PG_UINT32_MAX)
-				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part exceeds the maximum allocation size.");
-			while (cap < need)
-				cap = cap > PG_UINT32_MAX / 2 ? PG_UINT32_MAX : cap * 2;
-			/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
-			bytes = repalloc_huge(bytes, (Size) cap);
-		}
-		memcpy(bytes + used, cbytes, coff[nstr]);
-		for (uint32 j = 1; j <= nstr; j++)
-			d->off[total + j] = used + coff[j];
-		used += coff[nstr];
 		total += nstr;
-		pfree(coff);
-		pfree(cbytes);
+		used += len;
+		pos += MAXALIGN((uint64) blen);
+		pfree(blob);
 	}
-	if (total != e->n)
+	if (!total || total != e->n)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part holds %u strings, its table says %u.", total, e->n);
-	if (dst != CurrentMemoryContext)
-	{
-		Size		off_bytes = (Size) (d->n + 1) * sizeof(uint32);
-		/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
-		char	   *buf = MemoryContextAllocHuge(dst, off_bytes + (Size) used);
+	return used;
+}
 
-		memcpy(buf, d->off, off_bytes);
-		if (used > 0)
-			memcpy(buf + off_bytes, bytes, (Size) used);
-		pfree(d->off);
-		pfree(bytes);
-		d->off = (uint32 *) buf;
-		d->bytes = buf + off_bytes;
-	}
-	else
-		d->bytes = bytes;
+static void
+read_str_dict(Relation rel, const SiftPart *part, MemoryContext dst, const SiftDictsEntry *e, SiftPartDict *d)
+{
+	Size		len = str_chunks(rel, part, e, NULL, PG_UINT32_MAX);
+	Size		offsets = ((Size) e->n + 1) * sizeof(uint32);
+	Size		bytes = offsets + len + 1;
+	char	   *buf;
+
+	sift_phase_visit(sift_resource_id(col_dictionary_decode, read_str_dict_visits, count));
+	if (part->pin && dst == part->pin->cx && !sift_cache_room(bytes))
+		sift_f2_pin_uncache(part->pin);
+	/* check-memory: allow exact offsets and decoded bytes of one admitted dictionary */
+	buf = MemoryContextAllocHuge(dst, bytes);
+	d->off = (uint32 *) buf;
+	d->bytes = buf + offsets;
+	d->n = e->n;
+	str_chunks(rel, part, e, d, len);
 }
 
 /* The table of symbols all the chunks of a column of the part are coded by (SIFT_DICT_KIND_FSST) */
@@ -216,16 +206,20 @@ sift_part_dicts_verify(Relation rel, const SiftPart *part)
 		const SiftDictsEntry *e = &ds->dir[i];
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check dictionary");
 		MemoryContext old = MemoryContextSwitchTo(cx);
-		/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
-		char	   *bytes = MemoryContextAllocHuge(cx, Max(e->len, 1));
+		char	   *bytes = NULL;
 		SiftPartDict d = {.col = e->col};
 
 		CHECK_FOR_INTERRUPTS();
-		sift_part_read_section_bytes(rel, part, sec, e->off, e->len, bytes);
+		if (ds->d[i].kind != SIFT_DICT_KIND_STR)
+		{
+			/* check-memory: allow one codec dictionary bounded by SEC_DICTS */
+			bytes = MemoryContextAllocHuge(cx, Max(e->len, 1));
+			sift_part_read_section_bytes(rel, part, sec, e->off, e->len, bytes);
+		}
 		switch (ds->d[i].kind)
 		{
 			case SIFT_DICT_KIND_STR:
-				read_str_dict(rel, part, cx, bytes, e, &d);
+				read_str_dict(rel, part, cx, e, &d);
 				str_dict_ascends(rel, part, &d);
 				break;
 			case SIFT_DICT_KIND_FSST:
@@ -260,14 +254,18 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 			return d;
 		sec = sift_part_section(part, SEC_DICTS);
 		part_cx = GetMemoryChunkContext((void *) part);
-		/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
-		bytes = MemoryContextAllocHuge(CurrentMemoryContext, Max(e->len, 1));
-		sift_part_read_section_bytes(rel, part, sec, e->off, e->len, bytes);
+		bytes = NULL;
+		if (kind != SIFT_DICT_KIND_STR)
+		{
+			/* check-memory: allow one codec dictionary bounded by SEC_DICTS */
+			bytes = MemoryContextAllocHuge(CurrentMemoryContext, Max(e->len, 1));
+			sift_part_read_section_bytes(rel, part, sec, e->off, e->len, bytes);
+		}
 		decoded = *d;
 		switch (kind)
 		{
 			case SIFT_DICT_KIND_STR:
-				read_str_dict(rel, part, part_cx, bytes, e, &decoded);
+				read_str_dict(rel, part, part_cx, e, &decoded);
 				break;
 			case SIFT_DICT_KIND_FSST:
 				read_fsst_dict(rel, part, part_cx, bytes, e, &decoded);
@@ -276,14 +274,16 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 				read_zstd_dict(rel, part, part_cx, bytes, e, &decoded);
 				break;
 		}
-		pfree(bytes);
+		if (bytes)
+			pfree(bytes);
 		d->off = decoded.off;
 		d->bytes = decoded.bytes;
 		d->fsst = decoded.fsst;
 		d->zstd_ddict = decoded.zstd_ddict;
 		d->n = decoded.n;
 		sift_cache_resync_context(part_cx);
-		sift_cache_commit();
+		if (!sift_cache_commit() && part->pin)
+			sift_f2_pin_uncache(part->pin);
 		return d;
 	}
 	return NULL;

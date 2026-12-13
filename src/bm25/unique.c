@@ -6,6 +6,7 @@
  * CREATE INDEX are told apart by a table of their keys instead, before anything is written.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/tableam.h"
@@ -20,6 +21,7 @@
 #include "port/pg_bitutils.h"
 #include "storage/lmgr.h"
 #include "utils/builtins.h"
+#include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rls.h"
@@ -49,6 +51,7 @@ struct SiftUniqueProbe
 	MemoryContext segcx;
 	MemoryContextCallback cleanup;
 	uint32		dir_version;
+	Size		held;
 	SiftSegment **segs;
 };
 
@@ -184,23 +187,17 @@ typedef struct SegFilter
 	const SiftDirSnapshot *read;	/* out: the segments the probe read */
 } SegFilter;
 
-static bool
-seen_gen(const SiftDirSnapshot *seen, uint64 gen)
+static HTAB *
+seen_generations(const SiftDirSnapshot *seen, MemoryContext cx)
 {
-	for (int i = 0; i < seen->nsegs; i++)
-		if (seen->segs[i].gen == gen)
-			return true;
-	return false;
-}
+	HASHCTL		ctl = {.keysize = sizeof(uint64), .entrysize = sizeof(uint64), .hcxt = cx};
+	HTAB	   *gens = hash_create("sift unique generations", seen->nsegs, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 
-static bool
-seg_kept(const SegFilter *f, const SiftSegEntry *e)
-{
-	if (f->all)
-		return true;
-	if (f->seen == NULL)
-		return e->kind == SIFT_SEG_IMMUTABLE;
-	return e->kind != SIFT_SEG_IMMUTABLE || !seen_gen(f->seen, e->gen);
+	sift_phase_visit(sift_resource_id(bm25_unique_probe, seen_generations_visits, count));
+	for (int i = 0; i < seen->nsegs; i++)
+		if (seen->segs[i].kind == SIFT_SEG_IMMUTABLE)
+			hash_search(gens, &seen->segs[i].gen, HASH_ENTER, NULL);
+	return gens;
 }
 
 static List *
@@ -285,7 +282,10 @@ candidates(Prober *p, uint64 key, SegFilter *f, MemoryContext cx)
 	char		term[SIFT_UNIQUE_TERM_BYTES];
 	uint32		hash;
 	List	   *found = NIL;
+	const Size	budget = (Size) work_mem * 1024;
+	HTAB	   *seen = f->seen && f->seen->version != dir->version ? seen_generations(f->seen, cx) : NULL;
 
+	sift_phase_visit(sift_resource_id(bm25_unique_probe, candidates_visits, count));
 	sift_bm25_unique_term(key, term);
 	hash = sift_term_hash(term, sizeof(term));
 	f->read = dir;
@@ -293,32 +293,50 @@ candidates(Prober *p, uint64 key, SegFilter *f, MemoryContext cx)
 		sift_lane_layout_error(index, "analyzer options");
 	if (p->segcx && (p->segs == NULL || p->dir_version != dir->version))
 	{
+		Size		bytes = Max(1, dir->nsegs) * sizeof(SiftSegment *);
+
 		MemoryContextReset(p->segcx);
-		p->segs = MemoryContextAllocZero(p->segcx, Max(1, dir->nsegs) * sizeof(SiftSegment *));
+		p->segs = bytes <= budget ? MemoryContextAllocZero(p->segcx, bytes) : NULL;
+		p->held = MemoryContextMemAllocated(p->segcx, false);
 		p->dir_version = dir->version;
 	}
 	for (int i = 0; i < dir->nsegs; i++)
 	{
 		const SiftSegEntry *e = &dir->segs[i];
 
-		if (!seg_kept(f, e))
-			continue;
 		if (e->kind == SIFT_SEG_IMMUTABLE)
 		{
 			SiftSegment *seg;
+			Size		bytes;
 
-			if (p->segs)
-			{
-				if (p->segs[i] == NULL)
-					p->segs[i] = sift_seg_open(index, e, p->segcx);
-				seg = p->segs[i];
-			}
+			if (f->seen && (!seen || hash_search(seen, &e->gen, HASH_FIND, NULL)))
+				continue;
+			seg = p->segs ? p->segs[i] : NULL;
+			if (seg)
+				p->held -= MemoryContextMemAllocated(seg->mcxt, true);
+			else if (p->segs && p->held < budget)
+				seg = sift_seg_open(index, e, AllocSetContextCreate(segcx, "sift unique reader", ALLOCSET_SMALL_SIZES));
 			else
-				seg = sift_seg_open(index, e, segcx);
+				seg = sift_seg_open_once(index, e, segcx);
 			found = segment_candidates(seg, term, found, segcx);
 			sift_seg_close(seg);
+			if (seg->mcxt != segcx)
+			{
+				bytes = MemoryContextMemAllocated(seg->mcxt, true);
+				if (p->held + bytes <= budget)
+				{
+					MemoryContextSetParent(seg->mcxt, p->segcx);
+					p->segs[i] = seg;
+					p->held += bytes;
+				}
+				else
+				{
+					p->segs[i] = NULL;
+					MemoryContextDelete(seg->mcxt);
+				}
+			}
 		}
-		else
+		else if (f->all || f->seen)
 			found = wbuf_candidates(index, e, term, hash, found, segcx);
 		MemoryContextReset(segcx);
 	}
@@ -407,6 +425,8 @@ static bool
 probe_locked(Prober *p, const Datum *values, const bool *isnull, ItemPointer tid, ItemPointer lock, uint64 key, uint32 layout)
 {
 	Relation	index = p->index;
+	MemoryContext probe = sift_mem_allocset_create(CurrentMemoryContext, "sift unique attempt");
+	MemoryContext old = MemoryContextSwitchTo(probe);
 	bool		duplicated;
 
 	for (;;)
@@ -416,6 +436,7 @@ probe_locked(Prober *p, const Datum *values, const bool *isnull, ItemPointer tid
 		uint32		token = 0;
 		SegFilter	immutable = {.layout = layout};
 
+		MemoryContextReset(probe);
 		CHECK_FOR_INTERRUPTS();
 		duplicated = find_duplicate(p, key, &immutable, values, isnull, tid, &xwait, &at, &token);
 		if (!TransactionIdIsValid(xwait))
@@ -432,6 +453,8 @@ probe_locked(Prober *p, const Datum *values, const bool *isnull, ItemPointer tid
 		else
 			XactLockTableWait(xwait, p->heap, &at, XLTW_InsertIndex);
 	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(probe);
 	return duplicated;
 }
 

@@ -9,6 +9,7 @@
  * table of many small groups is priced for it (cost.c); a table whose second order is not there, or compact, has its rows read from the units and sorted here.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 #include "access/relscan.h"
 #include "access/table.h"
 #include "access/tableam.h"
@@ -306,7 +307,7 @@ ord_sort_begin(ColOrd *o)
 	sift_tupdesc_finalize(desc);
 	o->sput = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	o->sget = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-	o->sort = tuplesort_begin_heap(desc, 3 - skip, att + skip, ops + skip, coll + skip, nulls_first + skip, work_mem, NULL, TUPLESORT_NONE);
+	o->sort = tuplesort_begin_heap(desc, 3 - skip, att + skip, ops + skip, coll + skip, nulls_first + skip, work_mem - ord_held(o) / 1024, NULL, TUPLESORT_NONE);
 	MemoryContextSwitchTo(old);
 }
 
@@ -326,10 +327,11 @@ ord_sort_put(ColOrd *o, int64 g, int64 k, bool knull, uint64 tid)
 	tuplesort_puttupleslot(o->sort, slot);
 }
 
-/* The rows held in the arrays take work_mem: they move to a tuplesort, which spills to disk, and the rows that follow go to it */
+/* The arrays leave at least the 64 kB minimum for tuplesort during the transfer */
 static void
 ord_spill(ColOrd *o)
 {
+	sift_phase_visit(sift_resource_id(col_ordered_spill, ord_spill_visits, count));
 	ord_sort_begin(o);
 	for (uint32 r = 0; r < o->npairs; r++)
 		ord_sort_put(o, 0, o->pairs[r].key, false, o->pairs[r].tid);
@@ -355,7 +357,7 @@ ord_room(ColOrd *o, void **arr, uint32 *cap, Size esize)
 {
 	uint32		ncap = Max(*cap * 2, 1024);
 
-	if (ord_held(o) + (Size) (ncap - *cap) * esize > ord_budget())
+	if (ord_held(o) + (Size) (ncap - *cap) * esize > Min(ord_budget() / 2, ord_budget() - 64 * 1024))
 	{
 		ord_spill(o);
 		return false;

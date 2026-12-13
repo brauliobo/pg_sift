@@ -261,6 +261,7 @@ typedef struct SiftPartReadPage
 typedef struct SiftPart
 {
 	SiftPartHeaderData hdr;
+	struct SiftF2PartPin *pin;
 	SiftSecDirEntry *secdir;
 	SiftExtent *extents;
 	uint64	   *pagestart;		/* the first page of the stream in each extent */

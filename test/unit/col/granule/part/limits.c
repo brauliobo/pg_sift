@@ -1,7 +1,7 @@
 /*
  * test/unit/col/granule/part/limits.c - col/granule/part/{read,write,join}.c, col/f2/part/read.c, and col/granule/put.c:
  *   - sift_lazy_granule_open_batch splits batched slab reads past 64 MiB, avoids uint32 wraparound, and uses MemoryContextAllocHuge for wide granules (> 1 GiB)
- *   - read_str_dict clamps its initial guess to MaxAllocSize and uses huge allocs past 256 MiB
+ *   - read_str_dict allocates only decoded bytes even for a large section
  *   - sift_part_read_section uses MemoryContextAllocHuge for > 1 GiB sections
  *   - sift_granule_assemble handles >= 1 GiB single-row granules without StringInfo failure
  *   - sift_part_read_nonnull_rows reads a compressed chunk shorter than its uncompressed validity list
@@ -199,6 +199,17 @@ run_batch_wide_wrap(void *arg)
 }
 
 static void
+read_inline_dict(SiftPart *p, char *bytes, SiftDictsEntry *e, SiftPartDict *d)
+{
+	SiftSecDirEntry sec = {.tag = SEC_DICTS, .flags = SIFT_SEC_FLAG_INLINE, .len = e->len};
+
+	p->inline_payload = bytes;
+	p->hdr.nsec = 1;
+	p->secdir = &sec;
+	read_str_dict(&fake_rel, p, CurrentMemoryContext, e, d);
+}
+
+static void
 run_str_dict_over_256mb(void *arg)
 {
 	(void) arg;
@@ -219,7 +230,7 @@ run_str_dict_over_256mb(void *arg)
 	hdr[1] = 1;
 	memcpy(sec, hdr, 8);
 	memcpy(sec + 8, blob.data, blob.len);
-	read_str_dict(&fake_rel, &p, CurrentMemoryContext, sec, &e, &d);
+	read_inline_dict(&p, sec, &e, &d);
 	SIFT_CHECK(d.n == 1 && d.off[1] == 5 && memcmp(d.bytes, "hello", 5) == 0);
 }
 
@@ -667,7 +678,7 @@ run_str_dict_count_wrap(void *arg)
 		appendBinaryStringInfo(&sec, blob.data, blob.len);
 	}
 	e.len = sec.len;
-	read_str_dict(&fake_rel, &p, CurrentMemoryContext, sec.data, &e, &d);
+	read_inline_dict(&p, sec.data, &e, &d);
 }
 
 /* A directory entry whose offset and length wrap 64 bits past the section of the granules */
@@ -758,7 +769,7 @@ main(void)
 	pgshim_reset();
 	SIFT_CHECKF(pgshim_try(run_elems_lengths_read, NULL), "a read of elements takes their lengths: %s", pgshim_errmsg);
 	pgshim_reset();
-	SIFT_CHECKF(!pgshim_try(run_str_dict_count_wrap, NULL) && strstr(pgshim_errloc, " read_str_dict") != NULL,
+	SIFT_CHECKF(!pgshim_try(run_str_dict_count_wrap, NULL) && strstr(pgshim_errloc, " str_chunks") != NULL,
 				"a dictionary chunk whose count wraps is refused: %s at %s", pgshim_errmsg, pgshim_errloc);
 	pgshim_reset();
 	SIFT_CHECKF(!pgshim_try(run_granule_offset_wrap, NULL) && strstr(pgshim_errloc, " sift_part_read_granule_into") != NULL,

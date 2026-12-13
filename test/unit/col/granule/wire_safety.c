@@ -283,7 +283,7 @@ str_dict(void *arg)
 	PartCase   *k = arg;
 	SiftPartDict d = {0};
 
-	read_str_dict(&fake_rel, &k->part, CurrentMemoryContext, sec_data, &k->e, &d);
+	read_str_dict(&fake_rel, &k->part, CurrentMemoryContext, &k->e, &d);
 }
 
 static void

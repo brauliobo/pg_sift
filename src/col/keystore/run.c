@@ -7,10 +7,10 @@
  * serialized form of a string dictionary. A writer asks the store for the codes of a batch of keys: those it finds are answered, the others are
  * appended as one run, under the extension lock of the store (the one heavyweight lock that the members of a parallel build do not share: core/extlock.h) that is held for the append and no longer, and published by a directory update that is logged after the pages
  * of the run, so that a segment that names the codes (published later, by the writer) is never seen without them.
- * Runs are merged by the appender (adjacent runs, the codes unchanged), so that a lookup reads few of them, under a merge lock of their own that it only tries for: no append waits for a merge
- * (the members of a parallel build merge under the extension lock too, see merge_when_idle).
+ * Runs are merged by the appender (adjacent runs, the codes unchanged), so that a lookup reads few of them, under a merge lock of their own that it only tries for: only publication competes with appends.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/htup_details.h"
 #include "access/transam.h"
@@ -20,7 +20,6 @@
 #include "lib/stringinfo.h"
 #include "storage/bufmgr.h"
 #include "storage/lmgr.h"
-#include "storage/proc.h"
 #include "utils/inval.h"
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
@@ -64,7 +63,6 @@ struct SiftKeyStore
 {
 	Relation	rel;
 	KeyStoreView *view;
-	ViewPin    *pin;
 };
 
 static void
@@ -87,14 +85,14 @@ sift_keystore_open_epoch(Oid store, LOCKMODE lock, uint64 epoch)
 	ks->rel = table_open(sift_rel_must_exist(store), lock);
 	if (!sift_keystore_is_store(store))
 		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("\"%s\" is not a scope key store", RelationGetRelationName(ks->rel))));
-	ks->view = kview_open(store, epoch, &ks->pin);
+	ks->view = kview_open(epoch);
 	return ks;
 }
 
 void
 sift_keystore_close(SiftKeyStore *ks)
 {
-	kview_release(ks->pin);
+	kview_release(ks->view);
 	table_close(ks->rel, NoLock);
 	pfree(ks);
 }
@@ -142,30 +140,43 @@ seg_extents(Relation rel, const SiftSegEntry *e, SiftExtent *ext)
 }
 
 static SiftCDict *
-load_run(SiftKeyStore *ks, const SiftSegEntry *e, MemoryContext parent)
+load_run(SiftKeyStore *ks, const SiftSegEntry *e)
 {
-	SiftExtent *ext = palloc(SIFT_MAX_EXTENTS * sizeof(SiftExtent));
-	int			next = seg_extents(ks->rel, e, ext);
+	KeyStoreView *v = ks->view;
+	RunKey		key = {v->epoch, e->gen, RelationGetRelid(ks->rel), ks->rel->rd_locator.relNumber};
+	SiftCDict  *run = kview_get(v, key);
+	bool		admitted;
+	uint32		header[4];
+	SiftExtent *ext;
+	int			next;
 	SiftStreamReader sr;
 	VRunHead	head, scratch_head;
-	SiftCDict  *run;
 
-	if (e->bytes < sizeof(head))
+	if (run)
+		return run;
+	ext = palloc(SIFT_MAX_EXTENTS * sizeof(SiftExtent));
+	next = seg_extents(ks->rel, e, ext);
+	if (e->bytes < sizeof(head) + sizeof(header))
 		ks_corrupt(ks->rel, "a run is shorter than its header");
 	sift_sr_init(&sr, ks->rel, ext, next, e->gen);
 	memcpy(&head, sift_sr_get(&sr, 0, sizeof(head), (char *) &scratch_head), sizeof(head));
+	{
+		uint32		scratch[4];
+
+		memcpy(header, sift_sr_get(&sr, sizeof(head), sizeof(header), (char *) scratch), sizeof(header));
+	}
 	sift_sr_release(&sr);
-	if (head.magic != VRUN_MAGIC || head.epoch != ks->view->key.epoch || head.base != e->sum_dl || head.n != e->ndocs)
+	if (head.magic != VRUN_MAGIC || head.epoch != ks->view->epoch || head.base != e->sum_dl || head.n != e->ndocs)
 		ks_corrupt(ks->rel, "a run does not match its directory entry");
 
+	admitted = sift_cache_room(sizeof(SiftCDict) + (2 * (Size) head.n + 1) * sizeof(uint32) + header[3]);
 	{
 		const Size	bytes = e->bytes - sizeof(head);
 		char	   *scratch = MemoryContextAllocHuge(CurrentMemoryContext, Max(bytes, 1));
 		const char *data = sift_sr_get(&sr, sizeof(head), bytes, scratch);
-		MemoryContext cx = sift_cache_create_context_in(parent, "sift cache scope key store run");
+		MemoryContext cx = sift_cache_create_context_in(v->cx, "sift cache scope key store run");
 		Size		used;
 
-		sift_cache_room(e->bytes);
 		run = sift_cdict_parse(cx, data, bytes, &used);
 		sift_sr_release(&sr);
 		if (run == NULL || run->n != head.n || !run->stored_order)
@@ -173,10 +184,9 @@ load_run(SiftKeyStore *ks, const SiftSegEntry *e, MemoryContext parent)
 		pfree(scratch);
 	}
 	pfree(ext);
+	kview_put(v, key, run, admitted);
 	return run;
 }
-
-#define KEYSTORE_PREFETCH	32	/* hashes computed, and their slots prefetched, before they are probed */
 
 /* The run that holds a code */
 static int
@@ -190,94 +200,12 @@ view_run_at(const KeyStoreView *v, uint64 code)
 	{
 		int mid = (lo + hi + 1) / 2;
 
-		if (v->runs[mid].base <= code)
+		if (v->runs[mid].sum_dl <= code)
 			lo = mid;
 		else
 			hi = mid - 1;
 	}
 	return lo;
-}
-
-static const char *
-view_string(const KeyStoreView *v, uint64 code, uint32 *len)
-{
-	const ViewRun *run = &v->runs[view_run_at(v, code)];
-
-	return sift_cdict_str(run->dict, (uint32) (code - run->base), len);
-}
-
-static void
-slot_put(uint64 *slots, uint32 nslots, uint64 slot)
-{
-	uint32		i = (uint32) (slot >> 32) & (nslots - 1);
-
-	while (slots[i])
-		i = (i + 1) & (nslots - 1);
-	slots[i] = slot;
-}
-
-/* The table of the view holds the hash of every string of the runs (a code is found by its hash, the string is compared in its run), at load 1/2 at the most */
-static void
-view_index(SiftKeyStore *ks)
-{
-	KeyStoreView *v = ks->view;
-	int pi = v->indexed < v->total ? view_run_at(v, v->indexed) : 0;
-
-	if (v->slots == NULL || v->nslots < v->total * 2)
-	{
-		uint32		nslots = pg_nextpower2_32(Max(1024, v->total * 2));
-		uint64	   *slots = MemoryContextAllocExtended(v->cx, (Size) nslots * sizeof(uint64), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-
-		for (uint32 i = 0; i < v->nslots; i++)
-			if (v->slots[i])
-				slot_put(slots, nslots, v->slots[i]);
-		if (v->slots)
-			pfree(v->slots);
-		v->slots = slots;
-		v->nslots = nslots;
-	}
-	for (uint64 c = v->indexed; c < v->total; c += KEYSTORE_PREFETCH)
-	{
-		uint32 n = Min(KEYSTORE_PREFETCH, v->total - c);
-		uint64 slot[KEYSTORE_PREFETCH];
-
-		for (uint32 j = 0; j < n; j++)
-		{
-			uint32 len;
-			const char *s;
-
-			while (pi + 1 < v->nruns && v->runs[pi + 1].base <= c + j)
-				pi++;
-			s = sift_cdict_str(v->runs[pi].dict, (uint32) (c + j - v->runs[pi].base), &len);
-
-			slot[j] = (uint64) sift_cdict_mem_hash(s, len) << 32 | (c + j + 1);
-			__builtin_prefetch(&v->slots[(uint32) (slot[j] >> 32) & (v->nslots - 1)], 1);
-		}
-		for (uint32 j = 0; j < n; j++)
-			slot_put(v->slots, v->nslots, slot[j]);
-	}
-	v->indexed = v->total;
-}
-
-/* The code of a string among those indexed, or -1 */
-static int64
-view_find(const KeyStoreView *v, const char *s, uint32 len, uint32 hash)
-{
-	for (uint32 i = hash & (v->nslots - 1);; i = (i + 1) & (v->nslots - 1))
-	{
-		uint64		u = v->slots[i];
-		uint32		l = 0;
-
-		if (u == 0)
-			return -1;
-		if ((uint32) (u >> 32) == hash)
-		{
-			const char *cand = view_string(v, (uint32) u - 1, &l);
-
-			if (l == len && memcmp(cand, s, len) == 0)
-				return (uint32) u - 1;
-		}
-	}
 }
 
 static bool
@@ -290,27 +218,16 @@ static void
 refresh_runs(SiftKeyStore *ks, const SiftDirSnapshot *snap)
 {
 	KeyStoreView *v = ks->view;
-	MemoryContext cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope key store runs");
-	SiftSegEntry *entries = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
-	int			n = dir_runs(ks->rel, snap, v->key.epoch, entries);
-	ViewRun    *runs = MemoryContextAlloc(cx, Max(n, 1) * sizeof(ViewRun));
-	int			old = 0;
+	SiftSegEntry *entries = MemoryContextAlloc(v->cx, Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
+	int			n = dir_runs(ks->rel, snap, v->epoch, entries);
 
-	for (int i = 0; i < n; i++)
-	{
-		const SiftSegEntry *e = &entries[i];
-		SiftCDict  *dict;
-
-		while (old < v->nruns && v->runs[old].base < e->sum_dl)
-			old++;
-		if (old < v->nruns && v->runs[old].gen == e->gen)
-			dict = v->runs[old++].dict;
-		else
-			dict = load_run(ks, e, cx);
-		runs[i] = (ViewRun) {e->sum_dl, e->gen, dict};
-	}
-	kview_set_runs(v, cx, runs, n, snap->version);
-	pfree(entries);
+	sift_phase_visit(sift_resource_id(col_keystore_lookup, refresh_runs_visits, count));
+	if (v->runs)
+		pfree(v->runs);
+	v->runs = entries;
+	v->nruns = n;
+	v->total = n ? entries[n - 1].sum_dl + entries[n - 1].ndocs : 0;
+	v->version = snap->version;
 }
 
 static SiftDirSnapshot *
@@ -318,7 +235,7 @@ view_refresh(SiftKeyStore *ks)
 {
 	SiftDirSnapshot *snap = uninitialized_store(ks) ? sift_dir_alloc(0) : sift_dir_read(ks->rel);
 
-	if (!ks->view->loaded || ks->view->version != snap->version)
+	if (!ks->view->runs || ks->view->version != snap->version)
 		refresh_runs(ks, snap);
 	return snap;
 }
@@ -326,11 +243,15 @@ view_refresh(SiftKeyStore *ks)
 const char *
 sift_keystore_string(SiftKeyStore *ks, uint32 code, uint32 *len)
 {
+	const SiftSegEntry *e;
+
 	if (code >= ks->view->total)
 		sift_dir_free(view_refresh(ks));
 	if (code >= ks->view->total)
 		ks_corrupt(ks->rel, "a code is past the codes of the store");
-	return view_string(ks->view, code, len);
+	e = &ks->view->runs[view_run_at(ks->view, code)];
+
+	return sift_cdict_str(load_run(ks, e), code - e->sum_dl, len);
 }
 
 typedef struct DirEdit
@@ -367,38 +288,26 @@ vrun_est_bytes(uint64 n, uint64 str_bytes)
 	return sizeof(VRunHead) + 32 + str_bytes + n * 8;
 }
 
-/* Raw string bytes covered by codes [lo, lo + n) in the loaded view */
-static uint64
-view_range_bytes(const KeyStoreView *v, uint64 lo, uint64 n)
-{
-	uint64		bytes = 0;
-	uint64		cur = lo;
-	uint64		end = lo + n;
-
-	if (n == 0 || v->nruns == 0 || lo >= v->total)
-		return 0;
-	for (int pi = view_run_at(v, lo); pi < v->nruns && cur < end; pi++)
-	{
-		const ViewRun *run = &v->runs[pi];
-		uint64		p_end = pi + 1 < v->nruns ? v->runs[pi + 1].base : v->total;
-		uint64		take_end = Min(end, p_end);
-
-		if (take_end > cur)
-		{
-			uint32		a = (uint32) (cur - run->base);
-			uint32		b = (uint32) (take_end - run->base);
-
-			bytes += (uint64) run->dict->off[b] - run->dict->off[a];
-			cur = take_end;
-		}
-	}
-	return bytes;
-}
-
 /*
  * Writes the strings [from, from + n) of src (of the view's runs by code when src is NULL) as one bounded run (< 1 GiB) that starts at code lo, and publishes it,
  * replacing the entries in old (nold may be 0)
  */
+static void lock_extend(SiftKeyStore *ks);
+
+static bool
+merge_current(Relation rel, const DirEdit *ed)
+{
+	SiftDirSnapshot *snap = sift_dir_read(rel);
+	int			found = 0;
+
+	sift_phase_visit(sift_resource_id(col_keystore_lookup, merge_current_visits, count));
+	for (int i = 0; i < snap->nsegs; i++)
+		for (int j = 0; j < ed->nold; j++)
+			found += snap->segs[i].gen == ed->old[j];
+	sift_dir_free(snap);
+	return found == ed->nold;
+}
+
 static void
 write_one_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, uint32 n, const SiftCcPolicy *pol, const SiftSegEntry *old, int nold)
 {
@@ -458,7 +367,17 @@ write_one_run(SiftKeyStore *ks, const SiftCDict *src, uint32 from, uint32 lo, ui
 	chg.arg = &ed;
 	chg.release = rel_ext;
 	chg.nrelease = nrel;
-	sift_dir_update(rel, &chg);
+	if (nold)
+	{
+		lock_extend(ks);
+		if (merge_current(rel, &ed))
+			sift_dir_update(rel, &chg);
+		else
+			sift_wt_abort(wt);
+		sift_extension_unlock(rel);
+	}
+	else
+		sift_dir_update(rel, &chg);
 	pfree(out.data);
 	MemoryContextDelete(cx);
 }
@@ -515,8 +434,9 @@ static bool
 merge_runs(SiftKeyStore *ks, const SiftCcPolicy *pol, const SiftDirSnapshot *snap)
 {
 	SiftSegEntry *runs = palloc(Max(snap->nsegs, 1) * sizeof(SiftSegEntry));
-	int			n = dir_runs(ks->rel, snap, ks->view->key.epoch, runs);
+	int			n = dir_runs(ks->rel, snap, ks->view->epoch, runs);
 
+	sift_phase_visit(sift_resource_id(col_keystore_lookup, merge_runs_visits, count));
 	for (int width = VRUN_MERGE_WIDTH; n > VRUN_MERGE_ABOVE && width >= 2; width--)
 	{
 		int			best = -1;
@@ -525,7 +445,7 @@ merge_runs(SiftKeyStore *ks, const SiftCcPolicy *pol, const SiftDirSnapshot *sna
 
 		for (int i = 0; i + width <= n; i++)
 		{
-			uint64		bytes = 0;
+			uint64		bytes = 0, raw = 0;
 			uint64		lo = runs[i].sum_dl;
 			uint64		total_n = runs[i + width - 1].sum_dl + runs[i + width - 1].ndocs - lo;
 
@@ -533,7 +453,9 @@ merge_runs(SiftKeyStore *ks, const SiftCcPolicy *pol, const SiftDirSnapshot *sna
 				bytes += runs[i + j].bytes;
 			if (bytes > VRUN_MAX_BYTES || bytes >= best_bytes)
 				continue;
-			if (vrun_est_bytes(total_n, view_range_bytes(ks->view, lo, total_n)) > VRUN_MAX_BYTES)
+			for (int j = 0; j < width; j++)
+				raw += load_run(ks, &runs[i + j])->nbytes;
+			if (vrun_est_bytes(total_n, raw) > VRUN_MAX_BYTES)
 				continue;
 			best_bytes = bytes;
 			best = i;
@@ -550,16 +472,10 @@ merge_runs(SiftKeyStore *ks, const SiftCcPolicy *pol, const SiftDirSnapshot *sna
 	return false;
 }
 
-/*
- * The merge of the runs after an append, by the one session that gets the merge lock: another that interns meanwhile appends (the append is under the extension lock, which the merge
- * does not hold) and leaves the merge to the one that holds it. The runs a skipped merge leaves are merged by the next append. The members of a lock group share the merge lock (page
- * locks do not conflict inside a group): they take the extension lock for the merge as well, one after the other as the appends of a parallel build are
- */
 static void
 merge_when_idle(SiftKeyStore *ks, const SiftCcPolicy *pol)
 {
 	SiftDirSnapshot *snap;
-	bool		in_group = MyProc->lockGroupLeader != NULL;
 
 	if (!ConditionalLockPage(ks->rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, ExclusiveLock))
 	{
@@ -567,50 +483,41 @@ merge_when_idle(SiftKeyStore *ks, const SiftCcPolicy *pol)
 		return;
 	}
 	SIFT_TEST_GATE(sift_test_intern_gate, 12);
-	if (in_group)
-		lock_extend(ks);
 	snap = view_refresh(ks);
 	if (merge_runs(ks, pol, snap))
 		sift_keystore_refresh(ks);
 	sift_dir_free(snap);
-	if (in_group)
-		sift_extension_unlock(ks->rel);
 	UnlockPage(ks->rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, ExclusiveLock);
 }
 
-/* map[i] = the code of the key i of the batch for the keys the table of the view has (the others are left as they are) */
 static uint32
 map_codes(SiftKeyStore *ks, SiftCDict *batch, uint32 *map)
 {
 	KeyStoreView *v = ks->view;
-	uint32		hash[KEYSTORE_PREFETCH];
 	uint32		missing = 0;
 
-	view_index(ks);
-	for (uint32 i = 0; i < batch->n; i += KEYSTORE_PREFETCH)
+	for (uint32 i = 0; i < batch->n; i++)
+		missing += map[i] == PG_UINT32_MAX;
+	for (int r = v->nruns - 1; r >= 0 && missing; r--)
 	{
-		uint32		n = Min(KEYSTORE_PREFETCH, batch->n - i);
+		const SiftSegEntry *e = &v->runs[r];
+		SiftCDict  *d = load_run(ks, e);
 
-		for (uint32 j = 0; j < n; j++)
-		{
-			uint32		len;
-			const char *s = sift_cdict_str(batch, i + j, &len);
-
-			hash[j] = sift_cdict_mem_hash(s, len);
-			__builtin_prefetch(&v->slots[hash[j] & (v->nslots - 1)]);
-		}
-		for (uint32 j = 0; j < n; j++)
+		for (uint32 i = 0; i < batch->n; i++)
 		{
 			uint32		len;
 			const char *s;
 			int64		code;
 
-			if (map[i + j] != PG_UINT32_MAX)
+			if (map[i] != PG_UINT32_MAX)
 				continue;
-			s = sift_cdict_str(batch, i + j, &len);
-			code = view_find(v, s, len, hash[j]);
-			map[i + j] = code < 0 ? PG_UINT32_MAX : (uint32) code;
-			missing += code < 0;
+			s = sift_cdict_str(batch, i, &len);
+			code = sift_cdict_find_ordered(d, s, len);
+			if (code >= 0)
+			{
+				map[i] = e->sum_dl + code;
+				missing--;
+			}
 		}
 	}
 	return missing;
@@ -627,135 +534,111 @@ sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len)
 {
 	KeyStoreView *v = ks->view;
 
-	if (!v->loaded)
+	if (!v->runs)
 		sift_dir_free(view_refresh(ks));
-	if (v->slots != NULL && v->indexed == v->total)
-		return view_find(v, s, len, sift_cdict_mem_hash(s, len));
 	for (int i = v->nruns - 1; i >= 0; i--)
 	{
-		const ViewRun *run = &v->runs[i];
-		SiftCDict  *d = run->dict;
-		int64		code = d->sorted != NULL ? sift_cdict_find_ordered(d, s, len) : sift_cdict_find(d, s, len);
+		const SiftSegEntry *e = &v->runs[i];
+		int64		code = sift_cdict_find_ordered(load_run(ks, e), s, len);
 
 		if (code >= 0)
-			return run->base + code;
+			return e->sum_dl + code;
 	}
 	return -1;
 }
 
-static inline uint32
-word_mix(int64 w)
+static uint64
+member_word(const SiftCDict *d, uint32 code)
 {
-	uint64		u = (uint64) w * UINT64CONST(0x9E3779B97F4A7C15);
+	uint32		len;
+	const char *s = sift_cdict_str(d, code, &len);
 
-	return (uint32) (u ^ (u >> 32));
-}
-
-static void
-word_slot_put(uint32 *slots, uint32 nslots, int64 w, uint32 code)
-{
-	uint32		i = word_mix(w) & (nslots - 1);
-
-	while (slots[i] != 0)
-		i = (i + 1) & (nslots - 1);
-	slots[i] = code + 1;
-}
-
-static void
-word_index(SiftKeyStore *ks)
-{
-	KeyStoreView *v = ks->view;
-	int			pi;
-	int			bits = 0;
-
-#ifdef SIFT_TESTING
-	bits = sift_test_member_hash_bits;
-	if (v->word_slots != NULL && v->word_bits != bits)
-	{
-		v->word_indexed = 0;
-		memset(v->word_slots, 0, (Size) v->word_nslots * sizeof(uint32));
-	}
-#endif
-	if (v->total == 0 || (v->word_slots != NULL && v->word_indexed == v->total))
-		return;
-	if (v->word_slots == NULL || v->word_nslots < v->total * 2)
-	{
-		uint32		nslots = pg_nextpower2_32(Max(1024, v->total * 2));
-		uint32		cap = nslots / 2;
-		uint32	   *slots;
-		int64	   *vals;
-
-		(void) sift_cache_room((Size) nslots * sizeof(uint32) + (Size) cap * sizeof(int64));
-		slots = MemoryContextAllocExtended(v->cx, (Size) nslots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-		vals = MemoryContextAllocExtended(v->cx, (Size) cap * sizeof(int64), MCXT_ALLOC_HUGE);
-		if (v->word_indexed > 0)
-			memcpy(vals, v->word_vals, (Size) v->word_indexed * sizeof(int64));
-		for (uint64 c = 0; c < v->word_indexed; c++)
-			word_slot_put(slots, nslots, vals[c], (uint32) c);
-		if (v->word_slots != NULL)
-			pfree(v->word_slots);
-		if (v->word_vals != NULL)
-			pfree(v->word_vals);
-		v->word_slots = slots;
-		v->word_nslots = nslots;
-		v->word_vals = vals;
-	}
-	pi = v->word_indexed < v->total ? view_run_at(v, v->word_indexed) : 0;
-	for (uint64 c = v->word_indexed; c < v->total; c++)
-	{
-		uint32		len;
-		const char *s;
-		int64		w;
-
-		while (pi + 1 < v->nruns && v->runs[pi + 1].base <= c)
-			pi++;
-		s = sift_cdict_str(v->runs[pi].dict, (uint32) (c - v->runs[pi].base), &len);
-		w = (int64) sift_member_hash_bytes(s, len);
-		v->word_vals[c] = w;
-		word_slot_put(v->word_slots, v->word_nslots, w, (uint32) c);
-	}
-	v->word_indexed = v->total;
-	v->word_bits = bits;
-	(void) sift_cache_commit();
+	return sift_member_hash_bytes(s, len);
 }
 
 bool
 sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, int64 **out, uint32 *nout, uint32 *cap, bool *all_matched, uint32 limit)
 {
 	KeyStoreView *v = ks->view;
+	bool	   *matched = palloc0(nwords * sizeof(bool));
+	uint32		hits = 0;
+	int			bits = 0;
+	bool		room = true;
 
-	*all_matched = nwords == 0;
-	if (nwords == 0)
-		return true;
-	if (!v->loaded)
-		sift_dir_free(view_refresh(ks));
-	word_index(ks);
-	if (v->word_slots == NULL)
-		return true;
-	*all_matched = true;
-	for (uint32 i = 0; i < nwords; i++)
+#ifdef SIFT_TESTING
+	bits = sift_test_member_hash_bits;
+#endif
+	sift_phase_visit(sift_resource_id(col_keystore_lookup, keystore_word_codes_visits, count));
+	if (!v->runs)
+		sift_keystore_refresh(ks);
+	for (int i = 0; room && i < v->nruns && nwords; i++)
 	{
-		const int64 w = words[i];
-		const uint32 mask = v->word_nslots - 1;
-		bool		hit = false;
+		const SiftSegEntry *e = &v->runs[i];
+		SiftCDict  *d = load_run(ks, e);
+		CachedRun  *r = v->pin;
+		uint32		mask = pg_nextpower2_32(2 * d->n) - 1;
+		Size		bytes = (Size) (mask + 1) * sizeof(uint32);
+		uint32	   *slots = r ? r->words : NULL;
 
-		for (uint32 slot = word_mix(w) & mask; v->word_slots[slot] != 0; slot = (slot + 1) & mask)
+		if (!slots || r->bits != bits)
 		{
-			const uint32 c = v->word_slots[slot] - 1;
+			bool		keep = r && (slots || sift_cache_room(bytes));
 
-			if (v->word_vals[c] == w)
+			if (slots)
+				memset(slots, 0, bytes);
+			else
+				slots = MemoryContextAllocZero(keep ? d->mcxt : CurrentMemoryContext, bytes);
+			for (uint32 c = 0; c < d->n; c++)
 			{
-				if (*nout >= limit)
-					return false;
-				if (*nout == *cap)
-					*out = repalloc(*out, (*cap *= 2) * sizeof(int64));
-				(*out)[(*nout)++] = (int64) c;
-				hit = true;
+				uint32		slot = member_word(d, c) & mask;
+
+				while (slots[slot])
+					slot = (slot + 1) & mask;
+				slots[slot] = c + 1;
+			}
+			if (keep)
+			{
+				sift_cache_resync_context(d->mcxt);
+				if (sift_cache_commit())
+				{
+					r->words = slots;
+					r->bits = bits;
+				}
+				else
+					r->words = NULL;
 			}
 		}
-		*all_matched &= hit;
+		for (uint32 j = 0; j < nwords && room; j++)
+		{
+			uint64		word = (uint64) words[j];
+
+			for (uint32 slot = word & mask; slots[slot]; slot = (slot + 1) & mask)
+			{
+				uint32		c = slots[slot] - 1;
+
+				if (member_word(d, c) != word)
+					continue;
+				if (*nout >= limit)
+				{
+					room = false;
+					break;
+				}
+				if (*nout == *cap)
+					*out = repalloc(*out, (*cap *= 2) * sizeof(int64));
+				(*out)[(*nout)++] = e->sum_dl + c;
+				if (!matched[j])
+				{
+					matched[j] = true;
+					hits++;
+				}
+			}
+		}
+		if (!r || r->words != slots)
+			pfree(slots);
 	}
-	return true;
+	pfree(matched);
+	*all_matched = hits == nwords;
+	return room;
 }
 
 /* Appends the keys of the batch that map does not code as one run, under the extension lock; returns how many */

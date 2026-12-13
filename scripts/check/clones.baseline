@@ -315,7 +315,7 @@ src/col/f2/tier/obj.c	8
 src/col/f2/tier/tier.c	19
 src/col/f2/track.c	9
 src/col/f2/uniq/parts.c	8
-src/col/f2/uniq/slab.c	24
+src/col/f2/uniq/slab.c	8
 src/col/f2/view.c	12
 src/col/f2/write.c	24
 src/col/f2/zone_test.c	8

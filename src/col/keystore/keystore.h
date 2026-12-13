@@ -17,7 +17,7 @@
 #define SIFT_KEYSTORE_AM_NAME		"sift_values"
 #define SIFT_KEYSTORE_LABEL			"sift_values"
 #define SIFT_KEYSTORE_META_FLAG		0x00040000	/* SiftMetaPageData.flags: this relation is a scope key store */
-#define SIFT_KEYSTORE_MAX_CODES		(UINT64CONST(1) << 30)	/* keys of one store: a code is 32 bits (all ones: no code) and the table of a view holds two slots for each */
+#define SIFT_KEYSTORE_MAX_CODES		(UINT64CONST(1) << 30)	/* keys of one store: a code is 32 bits (all ones: no code) */
 
 /* The store of the column of the table: found by its dependency on the table, else adopted by its name (a restored dump has no dependency), else made; the index depends on it */
 /* Adds the store of the column of the table to the needs of an index, which sift_keystore_ensure_all ensures */
@@ -73,7 +73,7 @@ extern uint32 sift_keystore_intern(SiftKeyStore *ks, const struct SiftCDict *bat
 /* The view up to the newest run (sift_keystore_find_code looks in the view as it was last refreshed: a reader refreshes once), and the code of a string in it, -1 when the store has none */
 extern void sift_keystore_refresh(SiftKeyStore *ks);
 extern int64 sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len);
-/* Resolves the journal words[0..nwords) against the indexed store view in O(nwords); false if matches pass limit */
+/* Resolves the journal words[0..nwords) against each run of the store; false if matches pass limit */
 extern bool sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, int64 **out, uint32 *nout, uint32 *cap, bool *all_matched, uint32 limit);
 
 /* The string of a code, after reading the runs again when the view has fewer codes; valid until the store is read again */
