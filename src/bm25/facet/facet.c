@@ -100,6 +100,7 @@ typedef struct Facets
 	int			sort_kb;
 	SiftFacetBuffer buffer;
 	SiftFacetReduce *reduce;
+	ReturnSetInfo *rsinfo;
 	int64		counted;
 	uint32		chunk_sbs;
 	uint32		cutoff_sb;		/* first SB left for the next chunk */
@@ -530,6 +531,13 @@ count_postings(Facets *f, FacetSeg *fs, const SiftTermInfo *info)
 }
 
 static void
+begin_reduce(Facets *f, bool partial, int source_kb)
+{
+	if (!f->reduce)
+		f->reduce = sift_facet_begin(f->mcxt, f->rsinfo, f->lim, partial, source_kb);
+}
+
+static void
 count_term(Facets *f, const char *term, int len, int64 count)
 {
 	f->counted += count;
@@ -544,7 +552,10 @@ count_key(void *arg, SiftKey key, const char *term, int len)
 	int64		i = q_lower(f, 0, sb);
 
 	if (i < f->nqsb && f->qsb[i].sb == sb && grp_has(&f->grp[i], key))
+	{
+		begin_reduce(f, true, 0);
 		count_term(f, term, len, 1);
+	}
 }
 
 /* Total dictionary terms across immutable segments, stopping once it exceeds cap. */
@@ -655,6 +666,7 @@ count_dict(Facets *f, SiftIndexState *st)
 	SIFT_FACET_ADD(dict_chunks, 1);
 	if (f->nseg < st->dir->nsegs)
 		sift_facet_buffer_count(&f->buffer, st, f->chunk_cut ? f->cutoff_sb : UINT32_MAX, f->sort_kb, count_key, f);
+	begin_reduce(f, false, 0);
 	heap = open_streams(f);
 	while (!binaryheap_empty(heap))
 	{
@@ -725,7 +737,7 @@ want_forward(const Facets *f, const SiftIndexState *fst, uint32 lo_sb)
 }
 
 static void
-facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool nulls)
+facet_results(Facets *f, const char *query, int len, bool nulls)
 {
 	sift_phase_visit(sift_resource_id(bm25_facet_reduce, facet_results_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(f->mcxt);
@@ -756,14 +768,8 @@ facet_results(ReturnSetInfo *rsinfo, Facets *f, const char *query, int len, bool
 			if (f->chunk_cut && f->nqsb > 0)
 				use_forward = want_forward(f, fst, lo_sb);
 		}
-		if (!f->reduce)
-		{
-			bool		buffered = f->nseg < fst->dir->nsegs;
-			bool		partial = use_forward || f->chunk_cut || buffered;
-			int			source_kb = f->chunk_cut && buffered ? f->sort_kb : 0;
-
-			f->reduce = sift_facet_begin(f->mcxt, rsinfo, f->lim, partial, source_kb);
-		}
+		if (use_forward || f->chunk_cut)
+			begin_reduce(f, true, f->chunk_cut && f->nseg < fst->dir->nsegs ? f->sort_kb : 0);
 		SIFT_FACET_ADD(chunks, 1);
 		SIFT_FACET_ADD(superblocks, f->nqsb);
 		grand_total += f->total;
@@ -821,6 +827,7 @@ sift_facet_counts(PG_FUNCTION_ARGS)
 	if (PG_ARGISNULL(0) || PG_ARGISNULL(1) || PG_ARGISNULL(2))
 		return (Datum) 0;
 	f.lim = PG_ARGISNULL(3) ? -1 : PG_GETARG_INT32(3);
+	f.rsinfo = rsinfo;
 	if (!PG_ARGISNULL(3) && f.lim < 0)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("the limit must not be negative")));
 	query = PG_GETARG_TEXT_PP(2);
@@ -836,7 +843,7 @@ sift_facet_counts(PG_FUNCTION_ARGS)
 	f.heap = table_open(heapoid, AccessShareLock);
 	check_indexes(&f);
 	if (f.lim != 0 && !sift_facets_try_f2(rsinfo, f.heap, f.index, f.findex, VARDATA_ANY(query), VARSIZE_ANY_EXHDR(query), f.lim, nulls, f.mcxt))
-		facet_results(rsinfo, &f, VARDATA_ANY(query), VARSIZE_ANY_EXHDR(query), nulls);
+		facet_results(&f, VARDATA_ANY(query), VARSIZE_ANY_EXHDR(query), nulls);
 	table_close(f.heap, NoLock);
 	index_close(f.findex, NoLock);
 	index_close(f.index, NoLock);

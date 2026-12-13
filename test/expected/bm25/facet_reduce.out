@@ -48,6 +48,8 @@ BEGIN
 			ELSE jsonb_build_object('f2_facets', 0, 'f2_facet_fallbacks', 1, 'facet_dict_chunks', chunks)
 			END) IS NOT TRUE
 		OR (stats->>'facet_sort_kb')::int IS DISTINCT FROM 64
+		OR (version = '2.0' AND chunks = 1 AND NOT stats @> jsonb_build_object(
+			'facet_partials', 0, 'facet_handoff_bytes', 0, 'facet_partial_disk_kb', 0))
 		OR ((stats->>'facet_partials')::int > 0 AND (stats->>'facet_handoff_bytes')::int IS DISTINCT FROM 17 * k)
 		OR (stats->>'facet_partials')::int <> (stats->>'facet_visits')::int
 		OR (stats->>'facet_comparisons')::int > (stats->>'facet_visits')::int
@@ -69,6 +71,15 @@ BEGIN
 	PERFORM facet_check(32, 4, 'common', 5, false);
 	PERFORM facet_check(32, 1, 'missing', NULL, true);
 	PERFORM facet_check(32, 1, 'missing', NULL, false);
+END $$;
+INSERT INTO facet_rows (body, v32) VALUES ('other', 'v0000');
+DO $$
+BEGIN
+	PERFORM sift.promote('facet_v32');
+	PERFORM facet_check(32, 1, 'common', NULL, true);
+	IF (SELECT value FROM sift._test_read_stats() WHERE key = 'facet_opens') IS DISTINCT FROM 1 THEN
+		RAISE EXCEPTION 'expected an empty keyword buffer';
+	END IF;
 END $$;
 SET work_mem = '64kB';
 DO $$
