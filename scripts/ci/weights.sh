@@ -15,8 +15,8 @@ while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s
 if [[ -n ${SIFT_CI_ASSERT:-} ]]; then
 	while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/ci/regress-times-cassert.tsv"
 fi
-# These tests need a fresh manifest pool for exact reservations or cumulative refusal counts.
-regress_isolated() { [[ $1 == @(col/f2/derived_scale_bounds|core/shm_manifest_evict) ]]; }
+# Fresh manifest pool: exact reservations, refusal counts, or cluster-wide snapshot counters.
+regress_isolated() { [[ $1 == @(col/f2/derived_scale_bounds|core/shm_manifest|core/shm_manifest_evict) ]]; }
 regress_solo() { [[ $1 == @(core/roles/*|core/ext_recreate) ]] || regress_isolated "$1"; }
 # regress_pack TEST...: one line "SECONDS TEST..." for each batch, the heaviest first: the tests by measured seconds, longest first, each into the lightest of the batches that
 # the total seconds need (the longest-processing-time rule), the names of a batch in alphabetical order
