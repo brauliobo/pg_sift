@@ -262,7 +262,7 @@ close_chunk(SiftTierCache *c, const Chunk *e)
 }
 
 #ifndef SIFT_S49_STANDALONE
-void
+static void
 sift_tier_cache_unlink_evicted_victim(const SiftFcEvicted *v)
 {
 	char		path[600];
@@ -273,6 +273,24 @@ sift_tier_cache_unlink_evicted_victim(const SiftFcEvicted *v)
 	snprintf(path, sizeof(path), "%s/%02x/%016llx%016llx-%08x.chk", v->dir, sh,
 			 (unsigned long long) v->hash_hi, (unsigned long long) v->hash_lo, v->idx);
 	unlink(path);
+}
+
+void
+sift_tier_cache_publish(SiftTierCache *c, const Chunk *e)
+{
+	SiftFcEvicted victims[16];
+	int			nv = sift_fc_shm_insert(c->dir_hash, e->hash_hi, e->hash_lo, e->idx, e->bytes, c->budget, victims, lengthof(victims));
+
+	for (int v = 0; v < nv; v++)
+	{
+		Chunk	   *ve = strcmp(victims[v].dir, c->dir) == 0 ? sift_tier_cache_find(c, victims[v].hash_hi, victims[v].hash_lo, victims[v].idx) : NULL;
+
+		if (ve != NULL)
+			sift_tier_cache_drop(c, ve);
+		else
+			sift_tier_cache_unlink_evicted_victim(&victims[v]);
+		c->st.evictions++;
+	}
 }
 
 void
@@ -551,6 +569,32 @@ sync_directory(SiftTierCache *c, bool initial)
 	evict_to_budget(c);
 }
 
+#ifndef SIFT_S49_STANDALONE
+static bool
+recover_directory(SiftTierCache *c, SiftTierErr *err)
+{
+	DIR		   *root = AllocateDir(c->dir);
+
+	if (root == NULL || flock(dirfd(root), LOCK_EX) != 0)
+	{
+		sift_tier_fail(err, SIFT_TIER_E_IO, "locking the cache directory %s: %m", c->dir);
+		if (root)
+			FreeDir(root);
+		return false;
+	}
+	if (!sift_fc_directory_ready(c->dir_hash, false))
+	{
+		adopt_shards(c, root, true);
+		for (Chunk *e = c->lru; e; e = e->prev)
+			sift_tier_cache_publish(c, e);
+		forget_index(c);
+		sift_fc_directory_ready(c->dir_hash, true);
+	}
+	FreeDir(root);
+	return true;
+}
+#endif
+
 void
 sift_tier_cache_fetched(SiftTierCache *c, uint64 bytes)
 {
@@ -611,14 +655,18 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 	c->cleanup->cache = c;
 	MemoryContextRegisterResetCallback(c->cx, &c->cleanup->cb);
 #ifndef SIFT_S49_STANDALONE
-	c->use_shm = sift_fc_shm_available();
-	c->dir_hash = c->use_shm ? sift_fc_shm_register_dir(dir) : sift_fc_dir_hash(dir);
+	c->use_shm = sift_fc_shm_register_dir(dir, c->dir_hash);
 #endif
 	if (!c->use_shm)
 		sync_directory(c, true);
 #ifndef SIFT_S49_STANDALONE
-	else
+	else if (sift_fc_directory_ready(c->dir_hash, false))
 		sift_fc_sweep_dead_tmp_files(c->dir);
+	else if (!recover_directory(c, err))
+	{
+		sift_tier_cache_close(c);
+		return NULL;
+	}
 #endif
 	return c;
 }

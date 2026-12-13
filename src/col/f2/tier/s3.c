@@ -588,70 +588,61 @@ s3_multipart(SiftTierBackend *be, const char *key, const SiftTierSrc *src, uint3
 	return st;
 }
 
-/* One page of a listing: the keys of it go to fn; *next is the token of the page after it, NULL after the last one */
 static SiftTierStatus
-list_page(S3Be *b, const char *query, const char *prefix, void (*fn) (void *arg, const char *key), void *arg, char **next, SiftTierErr *err)
+s3_list(SiftTierBackend *be, const char *prefix, SiftTierListing *page, SiftTierErr *err)
 {
-	char	   *body = NULL;
+	S3Be	   *b = (S3Be *) be;
+	char		full[640];
+	char	   *enc, *token, *query, *body = NULL, *key;
 	SiftCurlReq r = {.grow = &body};
-	SiftTierStatus st = s3_request(b, "GET", NULL, query, 0, 0, EMPTY_SHA256, &r, err);
+	SiftTierStatus st;
 	size_t		strip = b->prefix[0] ? strlen(b->prefix) + 1 : 0;
 	const char *at;
-	char	   *key;
 
-	*next = NULL;
+	page->n = 0;
+	snprintf(full, sizeof(full), "%s%s%s", b->prefix, b->prefix[0] ? "/" : "", prefix);
+	enc = query_value(full, err);
+	if (!enc)
+		return err->code;
+	token = page->cursor ? query_value(page->cursor, err) : NULL;
+	if (page->cursor && !token)
+	{
+		pfree(enc);
+		return err->code;
+	}
+	query = psprintf("%s%s%slist-type=2&max-keys=%d&prefix=%s", token ? "continuation-token=" : "",
+					 token ? token : "", token ? "&" : "", (int) lengthof(page->keys), enc);
+	if (token)
+		pfree(token);
+	pfree(enc);
+	sift_tier_list_close(be, page);
+	st = s3_request(b, "GET", NULL, query, 0, 0, EMPTY_SHA256, &r, err);
+	pfree(query);
 	if (st == SIFT_TIER_OK && r.status != 200)
 		st = http_fail(&r, err, "the listing", prefix);
 	at = body != NULL ? body : "";
 	if (st == SIFT_TIER_OK && strstr(at, "<IsTruncated>true</IsTruncated>") != NULL)
 	{
 		const char *from = at;
+		char	   *next = xml_next(&from, "NextContinuationToken");
 
-		*next = xml_next(&from, "NextContinuationToken");
-		if (*next == NULL || (*next)[0] == '\0')
+		page->cursor = next;
+		if (!next || !*next)
 			st = sift_tier_fail(err, SIFT_TIER_E_IO, "the listing of %s is cut short and names no continuation token", prefix);
 	}
 	while (st == SIFT_TIER_OK && (key = xml_next(&at, "Key")) != NULL)
 	{
-		if (strlen(key) > strip && sift_tier_key_ok(key + strip))
-			fn(arg, key + strip);
+		if (strlen(key) > strip && !strncmp(key + strip, prefix, strlen(prefix)) && sift_tier_key_ok(key + strip))
+		{
+			if (page->n == lengthof(page->keys))
+				st = sift_tier_fail(err, SIFT_TIER_E_IO, "the listing of %s exceeds its page size", prefix);
+			else
+				strcpy(page->keys[page->n++], key + strip);
+		}
 		pfree(key);
 	}
-	if (body != NULL)
+	if (body)
 		pfree(body);
-	return st;
-}
-
-static SiftTierStatus
-s3_list(SiftTierBackend *be, const char *prefix, void (*fn) (void *arg, const char *key), void *arg, SiftTierErr *err)
-{
-	S3Be	   *b = (S3Be *) be;
-	char		full[640];
-	char	   *enc,
-			   *token = NULL;
-	SiftTierStatus st = SIFT_TIER_OK;
-
-	snprintf(full, sizeof(full), "%s%s%s", b->prefix, b->prefix[0] ? "/" : "", prefix);
-	enc = query_value(full, err);
-	if (enc == NULL)
-		return err->code;
-	do
-	{
-		char	   *tenc = token != NULL ? query_value(token, err) : NULL;
-		char	   *query = token == NULL ? psprintf("list-type=2&prefix=%s", enc) : tenc != NULL ? psprintf("continuation-token=%s&list-type=2&prefix=%s", tenc, enc) : NULL;
-		char	   *next = NULL;
-
-		st = query == NULL ? err->code : list_page(b, query, prefix, fn, arg, &next, err);
-		if (query != NULL)
-			pfree(query);
-		if (tenc != NULL)
-			pfree(tenc);
-		if (token != NULL)
-			pfree(token);
-		token = next;
-		CHECK_FOR_INTERRUPTS();
-	} while (st == SIFT_TIER_OK && token != NULL);
-	pfree(enc);
 	return st;
 }
 

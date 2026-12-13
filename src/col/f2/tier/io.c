@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "miscadmin.h"
+#include "storage/fd.h"
 
 #include "col/f2/tier/int.h"
 
@@ -284,28 +285,48 @@ file_del(SiftTierBackend *be, const char *key, SiftTierErr *err)
 	return SIFT_TIER_OK;
 }
 
+void
+sift_tier_list_close(SiftTierBackend *be, SiftTierListing *page)
+{
+	if (page->cursor != NULL)
+	{
+		if (be->is_local)
+			FreeDir(page->cursor);
+		else
+			pfree(page->cursor);
+		page->cursor = NULL;
+	}
+}
+
 static SiftTierStatus
-file_list(SiftTierBackend *be, const char *prefix, void (*fn) (void *arg, const char *key), void *arg, SiftTierErr *err)
+file_list(SiftTierBackend *be, const char *prefix, SiftTierListing *page, SiftTierErr *err)
 {
 	const FileBe *b = (const FileBe *) be;
-	char		dir[1024],
-				key[1024];
+	char		dir[1024], key[1024];
 	const char *slash = strrchr(prefix, '/');
 	size_t		dlen = slash ? (size_t) (slash - prefix) : 0;
-	DIR		   *d;
 	struct dirent *e;
 
+	page->n = 0;
 	snprintf(dir, sizeof(dir), "%s/%.*s", b->dir, (int) dlen, prefix);
-	d = opendir(dir);
-	if (d == NULL)
+	if (!page->cursor && (page->cursor = AllocateDir(dir)) == NULL)
 		return errno == ENOENT ? SIFT_TIER_OK : sift_tier_fail(err, SIFT_TIER_E_IO, "listing %s: %m", prefix);
-	while ((e = readdir(d)) != NULL)
+	while (page->n < lengthof(page->keys))
 	{
+		CHECK_FOR_INTERRUPTS();
+		errno = 0;
+		e = readdir(page->cursor);
+		if (!e)
+		{
+			SiftTierStatus st = errno ? sift_tier_fail(err, SIFT_TIER_E_IO, "listing %s: %m", prefix) : SIFT_TIER_OK;
+
+			sift_tier_list_close(be, page);
+			return st;
+		}
 		snprintf(key, sizeof(key), "%.*s%s%s", (int) dlen, prefix, dlen ? "/" : "", e->d_name);
 		if (e->d_name[0] != '.' && strncmp(key, prefix, strlen(prefix)) == 0 && sift_tier_key_ok(key))
-			fn(arg, key);
+			strcpy(page->keys[page->n++], key);
 	}
-	closedir(d);
 	return SIFT_TIER_OK;
 }
 

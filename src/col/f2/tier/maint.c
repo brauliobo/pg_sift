@@ -499,11 +499,55 @@ sweep_gate(const Step *s)
 static SiftTierStatus
 sweep_store(const Step *s, const TierRun *t, SiftTierSweepTally *tally, SiftTierErr *err)
 {
-	int			n;
-	const SiftTierPartRef *refs = sift_tier_refs(s->rel, &n);
-	SiftTierSweepGate gate = sweep_gate(s);
+	SiftTierListing *page = palloc0(sizeof(*page));
+	SiftTierListing *probe = palloc0(sizeof(*probe));
+	uint64		scope = t->pol.scope_id;
+	char		prefix[32];
+	SiftTierStatus st;
 
-	return sift_tier_sweep_orphans(t->be, t->pol.scope_id, refs, n, &gate, tally, err);
+	*tally = (SiftTierSweepTally) {0};
+	snprintf(prefix, sizeof(prefix), "r%016llx/", (unsigned long long) scope);
+	do
+	{
+		int			n;
+		const SiftTierPartRef *refs;
+
+		CHECK_FOR_INTERRUPTS();
+		SIFT_F2_GATE(SIFT_F2_GATE_TIER);
+		st = t->be->ops->list(t->be, prefix, page, err);
+		if (st != SIFT_TIER_OK)
+			break;
+		refs = sift_tier_refs(s->rel, &n);
+		for (int i = 0; i < page->n; i++)
+		{
+			const char *key = page->keys[i];
+			SiftTierSweepGate gate;
+
+			CHECK_FOR_INTERRUPTS();
+			if (sift_tier_named(scope, key, refs, n))
+				continue;
+			st = sift_tier_mark_exists(t->be, scope, key, probe, err);
+			if (st != SIFT_TIER_OK)
+				break;
+			if (probe->n)
+				continue;
+			if (!ConditionalLockPage(s->rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock))
+			{
+				tally->busy = true;
+				break;
+			}
+			refs = sift_tier_refs(s->rel, &n);
+			gate = sweep_gate(s);
+			st = sift_tier_sweep_key(t->be, scope, key, refs, n, &gate, tally, err);
+			UnlockPage(s->rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+			if (st != SIFT_TIER_OK)
+				break;
+		}
+	} while (st == SIFT_TIER_OK && !tally->busy && page->cursor);
+	sift_tier_list_close(t->be, page);
+	pfree(probe);
+	pfree(page);
+	return st;
 }
 
 static void
@@ -538,10 +582,9 @@ sift_f2_tier_reclaim(Relation rel, const SiftTierPolicy *pol)
 	if (policy_of_other_db(pol))
 		return 0;
 	t.be = sift_tier_backend(pol);
-	if (!ConditionalLockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock))
-		return -1;
 	st = sweep_store(&s, &t, &tally, &err);
-	UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+	if (tally.busy)
+		return -1;
 	if (st != SIFT_TIER_OK)
 		sift_tier_raise(st, &err, "cannot sweep the object store");
 	return tally.marked + tally.waiting;
@@ -586,13 +629,14 @@ tier_next(void *arg, const SiftPartitionEntry *e)
 	return !p->failed && p->budget > 0;
 }
 
-static void
-tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
+static bool
+tier_step(const Step *s, TierRun *t)
 {
-	TierRun		t = {.pol = *pol,.slot = slot};
+	const SiftTierPolicy *pol = &t->pol;
+	int			slot = t->slot;
 	SiftTierErr err = {0};
 	SiftManifestRead all;
-	TierPass	pass = {s, &t};
+	TierPass	pass = {s, t};
 	SiftF2Store *store = sift_f2_store_open(s->rel);
 
 	if (policy_of_other_db(pol))
@@ -600,23 +644,22 @@ tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
 		ereport(WARNING, (errmsg("sift: \"%s\" has the tier policy of the database it was copied from: no part moves", RelationGetRelationName(s->rel)),
 						  errhint("Once no part is in object storage, sift.clear_tier_policy and set the policy again.")));
 		delete_due(s);
-		return;
+		return false;
 	}
-	t.be = sift_tier_backend_try(pol, &err);
-	if (t.be == NULL || sift_tier_cache_try(pol, &err) == NULL)
+	t->be = sift_tier_backend_try(pol, &err);
+	if (t->be == NULL || sift_tier_cache_try(pol, &err) == NULL)
 	{
 		warn_store("the object store of the tier policy cannot be opened", &err);
-		return;
+		return false;
 	}
-	t.cutoff = sift_tier_cutoff(store, slot, s->now, pol->move_after_us);
+	t->cutoff = sift_tier_cutoff(store, slot, s->now, pol->move_after_us);
 	delete_due(s);
 	all = partitions(s->rel);
-	pass.budget = sift_tier_batch_size(tier_backlog_estimate(s->rel, &all, slot, t.cutoff));
+	pass.budget = sift_tier_batch_size(tier_backlog_estimate(s->rel, &all, slot, t->cutoff));
 	(void) each_partition(&all, tier_next, &pass);
 	pfree(all.entries);
-	if (!pass.failed)
-		sweep(s, &t);
 	sift_derived_request_for_base(s->rel);
+	return !pass.failed;
 }
 
 void
@@ -637,7 +680,11 @@ sift_f2_tier_maintain(Relation rel, SiftF2Store *store, FullTransactionId horizo
 		ttl_step(&s, ttl_slot, sift_tier_cutoff(store, ttl_slot, s.now, ttl.retention_us));
 	if (has_tier && store->spec.time_cols[Max(ttl_slot, 0)] > 0 && ConditionalLockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock))
 	{
-		tier_step(&s, &tier, Max(ttl_slot, 0));
+		TierRun		t = {.pol = tier, .slot = Max(ttl_slot, 0)};
+		bool		complete = tier_step(&s, &t);
+
 		UnlockPage(rel, SIFT_F2_MAINT_LOCK_BLKNO, ExclusiveLock);
+		if (complete)
+			sweep(&s, &t);
 	}
 }

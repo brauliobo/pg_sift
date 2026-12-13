@@ -23,6 +23,7 @@
 #include "common/int.h"
 
 #include "col/f2/meta.h"
+#include "col/f2/part/format.h"
 #include "col/f2/tier/host.h"
 #include "col/pg.h"
 #include "core/catname.h"
@@ -370,3 +371,42 @@ sift_tier_status(PG_FUNCTION_ARGS)
 	}
 	return (Datum) 0;
 }
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_tier_batch);
+
+Datum
+sift_test_tier_batch(PG_FUNCTION_ARGS)
+{
+	Relation	rel = sift_open_target(PG_GETARG_OID(0), AccessShareLock, ACL_SELECT);
+	int			n;
+	const SiftTierPartRef *refs = sift_tier_refs(rel, &n);
+	SiftTierPolicy policy;
+	SiftTierVia via;
+	SiftTierErr err = {0};
+	SiftTierRemote *remote;
+	SiftByteRange reqs[3];
+	char		key[160];
+	char		bytes[3];
+	uint64		hits;
+	const SiftTierCacheStats *stats;
+
+	SIFT_INVARIANT(n == 1, "sift: expected one remote part");
+	sift_tier_policy_by_id(rel, refs->policy_id, &policy);
+	via = (SiftTierVia) {sift_tier_backend(&policy), sift_tier_cache(&policy)};
+	sift_tier_ref_key(key, sizeof(key), policy.scope_id, refs);
+	if (sift_tier_remote_open(&via, key, refs, &remote, &err) != SIFT_TIER_OK)
+		sift_tier_raise(err.code, &err, "cannot open the remote part");
+	stats = sift_tier_cache_stats(via.cache);
+	hits = stats->hits;
+	SIFT_INVARIANT(remote->hdr.nranges > 0, "sift: expected a checksum range");
+	for (int i = 0; i < lengthof(reqs); i++)
+		reqs[i] = (SiftByteRange) {remote->ranges[0].off, 1, i};
+	if (sift_tier_remote_read_ranges(&via, remote, reqs, lengthof(reqs), bytes, &err) != SIFT_TIER_OK)
+		sift_tier_raise(err.code, &err, "cannot read the remote part");
+	sift_tier_remote_close(remote);
+	relation_close(rel, AccessShareLock);
+	SIFT_INVARIANT(bytes[0] == bytes[1] && bytes[1] == bytes[2], "sift: overlapping reads disagree");
+	PG_RETURN_INT64(PG_GETARG_BOOL(1) ? stats->shared_hits : stats->hits - hits);
+}
+#endif

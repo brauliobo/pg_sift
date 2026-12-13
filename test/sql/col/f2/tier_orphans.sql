@@ -15,7 +15,13 @@ VACUUM ev;
 SELECT count(*) AS tiered FROM sift.tier_status;
 SELECT substr(location, 8) AS objpath FROM sift.tier_status \gset
 SELECT (pg_stat_file(:'objpath', true)).size > 0 AS object_there;
+\pset format unaligned
+CREATE FUNCTION batch_hits(regclass, boolean) RETURNS bigint AS 'pg_sift', 'sift_test_tier_batch' LANGUAGE C STRICT;
+SELECT batch_hits('ev', false) AS chunk_reads;
+DROP FUNCTION batch_hits(regclass, boolean);
+SELECT count(*) AS mismatches FROM ev WHERE pad <> md5(id::text) OR v <> id % 100;
 
+\pset format aligned
 TRUNCATE ev;
 VACUUM ev;
 SELECT count(*) AS tiered FROM sift.tier_status;

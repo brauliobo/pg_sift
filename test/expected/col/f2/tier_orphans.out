@@ -31,6 +31,18 @@ SELECT (pg_stat_file(:'objpath', true)).size > 0 AS object_there;
  t
 (1 row)
 
+\pset format unaligned
+CREATE FUNCTION batch_hits(regclass, boolean) RETURNS bigint AS 'pg_sift', 'sift_test_tier_batch' LANGUAGE C STRICT;
+SELECT batch_hits('ev', false) AS chunk_reads;
+chunk_reads
+1
+(1 row)
+DROP FUNCTION batch_hits(regclass, boolean);
+SELECT count(*) AS mismatches FROM ev WHERE pad <> md5(id::text) OR v <> id % 100;
+mismatches
+0
+(1 row)
+\pset format aligned
 TRUNCATE ev;
 VACUUM ev;
 SELECT count(*) AS tiered FROM sift.tier_status;

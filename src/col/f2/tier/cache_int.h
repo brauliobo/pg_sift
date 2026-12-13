@@ -71,9 +71,7 @@ extern void sift_tier_cache_chunk_path(const SiftTierCache *c, const Chunk *e, c
 extern void sift_tier_cache_close_chunk_fd(ChunkFd *slot);
 extern void sift_tier_cache_quota_add(const SiftTierCache *c, int64 delta);
 #ifndef SIFT_S49_STANDALONE
-extern void sift_tier_cache_unlink_evicted_victim(const SiftFcEvicted *v);
-#endif
-#ifndef SIFT_S49_STANDALONE
+extern void sift_tier_cache_publish(SiftTierCache *c, const Chunk *e);
 extern void sift_tier_cache_fc_shm_unpin_unlink(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx);
 #endif
 

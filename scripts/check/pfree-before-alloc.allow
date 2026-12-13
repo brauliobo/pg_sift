@@ -136,7 +136,6 @@ src/col/f2/scope/bridge.c	sift_f2s_bridge_mark_unnamed	set->unnamed_cap
 src/col/f2/scope/slot.c	granule_excl_mode	x->rows
 src/col/f2/tier/curl.c	grow_append	a->x->grow_cap
 src/col/f2/tier/sigv4.c	buf_add	b->cap
-src/col/f2/tier/tier.c	keylist_add	l->cap
 src/col/f2/uniq/parts.c	refresh	f->covered
 src/col/f2/uniq/slab.c	filter_reset	f->tab
 src/col/f2/write.c	record_dead	dead->cap

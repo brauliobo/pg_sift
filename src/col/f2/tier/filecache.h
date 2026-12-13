@@ -22,12 +22,8 @@ typedef struct SiftFcEvicted
 	uint32		bytes;
 } SiftFcEvicted;
 
-/* Returns true if DSM-backed shared FileCache index is active in this backend */
-extern bool sift_fc_shm_available(void);
-
-/* Compute stable 64-bit hash of cache root directory path and register its path in SHM */
-extern uint64 sift_fc_dir_hash(const char *dir);
-extern uint64 sift_fc_shm_register_dir(const char *dir);
+extern bool sift_fc_shm_register_dir(const char *dir, uint64 hash);
+extern bool sift_fc_directory_ready(uint64 hash, bool publish);
 
 /* Look up and pin chunk in shared index (increments atomic refcount); advances shard clock on hit */
 extern bool sift_fc_shm_pin(uint64 dir_hash, uint64 hi, uint64 lo, uint32 idx, uint32 *bytes_out);

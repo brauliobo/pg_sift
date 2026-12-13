@@ -7,11 +7,9 @@
 #include <ctype.h>
 
 #include "miscadmin.h"
-#include "port/pg_bitutils.h"
 
 #include "col/f2/tier/int.h"
 #include "col/f2/part/format.h"
-#include "core/hash.h"
 #include "core/limits.h"
 #include "core/span.h"
 
@@ -344,218 +342,127 @@ sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uin
 
 typedef struct VerifySpan
 {
-	uint32		first;
-	uint32		last;
-	uint64		off;
-	uint64		len;
-	char	   *buf;
+	uint32		first, last;
 } VerifySpan;
 
-static int
-u32_range_cmp(const void *a, const void *b)
+static SiftTierStatus
+verify_batch(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *reqs, int nreqs, char *dst,
+			 const VerifySpan *spans, int n, SiftTierErr *err)
 {
-	uint32		x = *(const uint32 *) a,
-				y = *(const uint32 *) b;
+	SiftTierReadReq reads[SIFT_TIER_FETCH_BATCH] = {0};
+	SiftTierStatus st;
+	uint64		base = stream_base(r);
+
+	for (int i = 0; i < n; i++)
+	{
+		const SiftRemoteRange *last = &r->ranges[spans[i].last];
+		uint64		off = r->ranges[spans[i].first].off;
+		uint64		len = last->off + last->len - off;
+
+		reads[i] = (SiftTierReadReq) {base + off, len, palloc(len)};
+	}
+	st = sift_tier_cache_read_batch(via->cache, via->be, r->key, &r->ref, reads, n, err);
+	for (int i = 0; i < n; i++)
+	{
+		uint64		off = reads[i].off - base;
+		char	   *buf = reads[i].dst;
+
+		for (uint32 j = spans[i].first; st == SIFT_TIER_OK && j <= spans[i].last; j++)
+		{
+			const SiftRemoteRange *g = &r->ranges[j];
+
+			if (!range_verified(r, j) && sift_tier_crc32c_extend(0, buf + (g->off - off), g->len) != g->crc32c)
+			{
+				sift_tier_cache_forget(via->cache, &r->ref, reads[i].off, reads[i].len);
+				st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", j, r->key);
+			}
+		}
+		if (st == SIFT_TIER_OK)
+		{
+			for (uint32 j = spans[i].first; j <= spans[i].last; j++)
+				r->verified[j / 8] |= 1 << (j % 8);
+			for (int j = 0; j < nreqs; j++)
+			{
+				uint64		a = Max(off, reqs[j].off);
+				uint64		z = Min(off + reads[i].len, reqs[j].off + reqs[j].len);
+
+				if (a < z)
+					memcpy(dst + reqs[j].dst_off + (a - reqs[j].off), buf + (a - off), z - a);
+			}
+		}
+		pfree(buf);
+	}
+	return st;
+}
+
+static int
+span_cmp(const void *a, const void *b)
+{
+	uint32		x = ((const VerifySpan *) a)->first, y = ((const VerifySpan *) b)->first;
 
 	return x < y ? -1 : x > y;
 }
 
 SiftTierStatus
-sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err)
+sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err)
 {
-	uint32	   *unver = NULL;
-	int			nunver = 0,
-				unver_cap = 0;
-	SiftTierReadReq *obj_reqs = NULL;
-	SiftTierStatus st = SIFT_TIER_OK;
+	VerifySpan	covers[64], spans[SIFT_TIER_FETCH_BATCH];
 
-	if (nreqs <= 0)
-		return SIFT_TIER_OK;
 	if (nreqs == 1)
-		return sift_tier_remote_read(via, r, reqs[0].off, reqs[0].len, reqs[0].dst, err);
-
-	/* 1. Validate all ranges and collect unique unverified SiftRemoteRange entries */
-	for (int i = 0; i < nreqs; i++)
+		return sift_tier_remote_read(via, r, reqs[0].off, reqs[0].len, dst + reqs[0].dst_off, err);
+	while (nreqs > 0)
 	{
-		uint32		first = 0,
-					n;
+		int			count = Min(nreqs, lengthof(covers));
+		int			n = 0, used = 0;
+		uint32		next = 0;
+		uint64		bytes = 0;
+		SiftTierStatus st;
 
-		if (reqs[i].len == 0)
-			continue;
-		if (reqs[i].off + reqs[i].len > r->hdr.stream_len || reqs[i].off + reqs[i].len < reqs[i].off)
+		for (int i = 0; i < count; i++)
 		{
-			if (unver)
-				pfree(unver);
-			return sift_tier_fail(err, SIFT_TIER_E_ARG, "the range [%llu, +%llu) is outside the stream of %llu bytes",
-								  (unsigned long long) reqs[i].off, (unsigned long long) reqs[i].len,
-								  (unsigned long long) r->hdr.stream_len);
-		}
-		n = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, reqs[i].off, reqs[i].len, &first);
-		if (n == 0)
-		{
-			if (unver)
-				pfree(unver);
-			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "bytes %llu to %llu of the stream of object %s are in no range with a checksum",
-								  (unsigned long long) reqs[i].off, (unsigned long long) (reqs[i].off + reqs[i].len), r->key);
-		}
-		for (uint32 j = first; j < first + n; j++)
-		{
-			if (range_verified(r, j))
+			uint64		off = reqs[i].off, len = reqs[i].len, end = off;
+			uint32		first, nr;
+
+			if (!len)
 				continue;
-			if (nunver == unver_cap)
-			{
-				unver_cap = unver_cap ? unver_cap * 2 : 32;
-				unver = unver ? repalloc(unver, (Size) unver_cap * sizeof(uint32)) : palloc((Size) unver_cap * sizeof(uint32));
-			}
-			unver[nunver++] = j;
+			if (!sift_range_within(off, len, r->hdr.stream_len))
+				return sift_tier_fail(err, SIFT_TIER_E_ARG, "a read is outside the stream of object %s", r->key);
+			nr = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);
+			for (uint32 j = first; j < first + nr && r->ranges[j].off <= end; j++)
+				end = r->ranges[j].off + r->ranges[j].len;
+			if (end < off + len)
+				return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "a read of object %s has bytes without a checksum", r->key);
+			covers[n++] = (VerifySpan) {first, first + nr - 1};
 		}
-	}
-
-	/* 2. Coalesce unverified ranges into runs and fetch all of them in one coalesced async batch */
-	if (nunver > 0)
-	{
-		int			uniq = 0,
-					nspans = 0;
-		VerifySpan *spans;
-		SiftTierReadReq *vreqs;
-
-		qsort(unver, nunver, sizeof(uint32), u32_range_cmp);
-		for (int i = 0; i < nunver; i++)
-			if (i == 0 || unver[i] != unver[i - 1])
-				unver[uniq++] = unver[i];
-
-		spans = palloc((Size) uniq * sizeof(VerifySpan));
-		vreqs = palloc((Size) uniq * sizeof(SiftTierReadReq));
-		for (int i = 0; i < uniq;)
-		{
-			uint32		first = unver[i],
-						last = unver[i];
-			uint64		start = r->ranges[first].off,
-						end = start + r->ranges[first].len;
-
-			i++;
-			while (i < uniq && unver[i] == last + 1 && r->ranges[unver[i]].off == end &&
-				   end + r->ranges[unver[i]].len - start <= SIFT_TIER_MAX_RUN_BYTES)
+		qsort(covers, n, sizeof(VerifySpan), span_cmp);
+		for (int i = 0; i < n; i++)
+			for (uint32 j = Max(next, covers[i].first); j <= covers[i].last; j++)
 			{
-				last = unver[i++];
-				end += r->ranges[last].len;
-			}
-			spans[nspans] = (VerifySpan) {
-				.first = first,
-				.last = last,
-				.off = start,
-				.len = end - start,
-				.buf = palloc(end - start)
-			};
-			vreqs[nspans] = (SiftTierReadReq) {
-				.off = stream_base(r) + start,
-				.len = end - start,
-				.dst = spans[nspans].buf
-			};
-			nspans++;
-		}
-		st = sift_tier_cache_read_batch(via->cache, via->be, r->key, &r->ref, vreqs, nspans, err);
-		for (int s = 0; s < nspans; s++)
-		{
-			if (st == SIFT_TIER_OK)
-			{
-				for (uint32 j = spans[s].first; j <= spans[s].last; j++)
+				const SiftRemoteRange *g = &r->ranges[j];
+				bool		join = used && next == j && r->ranges[j - 1].off + r->ranges[j - 1].len == g->off;
+
+				if (bytes + g->len > SIFT_TIER_MAX_RUN_BYTES || (!join && used == lengthof(spans)))
 				{
-					const SiftRemoteRange *g = &r->ranges[j];
-
-					if (sift_tier_crc32c_extend(0, spans[s].buf + (g->off - spans[s].off), g->len) != g->crc32c)
-					{
-						sift_tier_cache_forget(via->cache, &r->ref, stream_base(r) + spans[s].off, spans[s].len);
-						st = sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "range %u of object %s has the wrong checksum", j, r->key);
-						break;
-					}
+					st = verify_batch(via, r, reqs, count, dst, spans, used, err);
+					if (st != SIFT_TIER_OK)
+						return st;
+					used = 0;
+					bytes = 0;
+					join = false;
 				}
-				if (st == SIFT_TIER_OK)
-					for (uint32 j = spans[s].first; j <= spans[s].last; j++)
-						r->verified[j / 8] |= 1 << (j % 8);
+				if (join)
+					spans[used - 1].last = j;
+				else
+					spans[used++] = (VerifySpan) {j, j};
+				bytes += g->len;
+				next = j + 1;
 			}
-			pfree(spans[s].buf);
-		}
-		pfree(vreqs);
-		pfree(spans);
-		pfree(unver);
-		if (st != SIFT_TIER_OK)
+		if (used && (st = verify_batch(via, r, reqs, count, dst, spans, used, err)) != SIFT_TIER_OK)
 			return st;
+		reqs += count;
+		nreqs -= count;
 	}
-
-	/* 3. Now every covering range is verified: fetch/serve all caller ranges in one coalesced batch */
-	obj_reqs = palloc((Size) nreqs * sizeof(SiftTierReadReq));
-	for (int i = 0; i < nreqs; i++)
-		obj_reqs[i] = (SiftTierReadReq) {.off = stream_base(r) + reqs[i].off, .len = reqs[i].len, .dst = reqs[i].dst};
-	st = sift_tier_cache_read_batch(via->cache, via->be, r->key, &r->ref, obj_reqs, nreqs, err);
-	pfree(obj_reqs);
-	return st;
-}
-
-typedef struct KeyList
-{
-	char	  **keys;
-	int			n;
-	int			cap;
-} KeyList;
-
-static void
-keylist_add(void *arg, const char *key)
-{
-	KeyList    *l = arg;
-
-	if (l->n == l->cap)
-	{
-		l->cap = l->cap ? l->cap * 2 : 64;
-		l->keys = l->keys ? repalloc(l->keys, l->cap * sizeof(char *)) : palloc(l->cap * sizeof(char *));
-	}
-	l->keys[l->n] = palloc(strlen(key) + 1);
-	strcpy(l->keys[l->n++], key);
-}
-
-/* The parts the directory names, by (relfilenumber, partition, generation): the keys of the objects are made from the three */
-typedef struct RefSlot
-{
-	uint64		part_gen;
-	uint32		rel_number;
-	uint32		part_id;
-	bool		used;
-} RefSlot;
-
-typedef struct RefSet
-{
-	RefSlot    *slots;
-	uint32		mask;
-} RefSet;
-
-static uint32
-ref_home(const RefSet *set, uint32 rel_number, uint32 part_id, uint64 part_gen)
-{
-	return (uint32) (sift_fmix64(sift_fmix64(((uint64) rel_number << 32) | part_id) ^ part_gen) & set->mask);
-}
-
-static void
-ref_set_build(RefSet *set, const SiftTierPartRef *refs, int nrefs)
-{
-	set->mask = pg_nextpower2_32(Max(2 * (uint32) nrefs, 16)) - 1;
-	set->slots = palloc0((set->mask + 1) * sizeof(RefSlot));
-	for (int i = 0; i < nrefs; i++)
-	{
-		uint32		h = ref_home(set, refs[i].rel_number, refs[i].part_id, refs[i].part_gen);
-
-		while (set->slots[h].used)
-			h = (h + 1) & set->mask;
-		set->slots[h] = (RefSlot) {refs[i].part_gen, refs[i].rel_number, refs[i].part_id, true};
-	}
-}
-
-static bool
-ref_set_has(const RefSet *set, const SiftTierPartRef *k)
-{
-	for (uint32 h = ref_home(set, k->rel_number, k->part_id, k->part_gen); set->slots[h].used; h = (h + 1) & set->mask)
-		if (set->slots[h].rel_number == k->rel_number && set->slots[h].part_id == k->part_id && set->slots[h].part_gen == k->part_gen)
-			return true;
-	return false;
+	return SIFT_TIER_OK;
 }
 
 /* The object a key names of a scope: the key sift_tier_ref_key makes of that relfilenumber, partition and generation, and no other spelling of them (only those three fields of *k are set) */
@@ -567,9 +474,12 @@ key_part(uint64 scope_id, const char *key, SiftTierPartRef *k)
 	unsigned long long rel,
 				id,
 				gen;
-	const char *at = key + 18;	/* past "r" and the 16 hex digits of the scope and "/" */
+	const char *at;	/* past "r" and the 16 hex digits of the scope and "/" */
 
-	if (strlen(key) < 18 || at[0] != 'n' || !isdigit((unsigned char) at[1]))
+	if (strlen(key) < 18)
+		return false;
+	at = key + 18;
+	if (at[0] != 'n' || !isdigit((unsigned char) at[1]))
 		return false;
 	rel = strtoull(at + 1, &end, 10);
 	if (rel > PG_UINT32_MAX || end[0] != '-' || end[1] != 'p' || !isdigit((unsigned char) end[2]))
@@ -610,29 +520,40 @@ mark_parse(const char *key, size_t *objlen, int64 *seconds, uint64 *lsn)
 	return true;
 }
 
-static int
-key_cmp(const void *a, const void *b)
+bool
+sift_tier_named(uint64 scope, const char *key, const SiftTierPartRef *refs, int n)
 {
-	return strcmp(*(const char *const *) a, *(const char *const *) b);
+	SiftTierPartRef part;
+	const SiftTierPartRef *ref;
+
+	if (!key_part(scope, key, &part))
+		return false;
+	ref = sift_tier_refs_find(refs, n, part.part_gen);
+	return ref && ref->rel_number == part.rel_number && ref->part_id == part.part_id;
 }
 
-/* Whether a key of the sorted list starts with prefix */
-static bool
-has_prefixed(char *const *keys, int n, const char *prefix)
+SiftTierStatus
+sift_tier_mark_exists(SiftTierBackend *be, uint64 scope, const char *key, SiftTierListing *probe, SiftTierErr *err)
 {
-	int			lo = 0,
-				hi = n;
+	char		prefix[200];
+	SiftTierStatus st;
+	SiftTierPartRef part;
+	size_t		objlen;
+	int64		seconds;
+	uint64		lsn;
 
-	while (lo < hi)
+	probe->n = 0;
+	if (!key_part(scope, key, &part))
+		return SIFT_TIER_OK;
+	snprintf(prefix, sizeof(prefix), "%s" MARK_INFIX, key);
+	do
 	{
-		int			mid = lo + (hi - lo) / 2;
-
-		if (strcmp(keys[mid], prefix) < 0)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo < n && strncmp(keys[lo], prefix, strlen(prefix)) == 0;
+		st = be->ops->list(be, prefix, probe, err);
+		while (probe->n && !mark_parse(probe->keys[probe->n - 1], &objlen, &seconds, &lsn))
+			probe->n--;
+	} while (st == SIFT_TIER_OK && !probe->n && probe->cursor);
+	sift_tier_list_close(be, probe);
+	return st;
 }
 
 static bool
@@ -652,71 +573,54 @@ mark_put(SiftTierBackend *be, const char *objkey, const SiftTierSweepGate *g, Si
 	return be->ops->put(be, key, &empty, empty_sha256, &info, err);
 }
 
-/* A key of the scope that is not an object: a mark, whose object goes with it when its time has come, and anything else a store may hold of an upload that did not finish */
-static SiftTierStatus
-sweep_other(SiftTierBackend *be, uint64 scope_id, const RefSet *named, char **keys, int n, int i, const SiftTierSweepGate *g, SiftTierSweepTally *t, SiftTierErr *err)
+SiftTierStatus
+sift_tier_sweep_key(SiftTierBackend *be, uint64 scope, const char *key, const SiftTierPartRef *refs, int n,
+					const SiftTierSweepGate *gate, SiftTierSweepTally *tally, SiftTierErr *err)
 {
 	size_t		objlen;
 	int64		seconds;
 	uint64		lsn;
 	SiftTierPartRef part;
-	char		objkey[160];
-	char	  **found;
-
-	if (!mark_parse(keys[i], &objlen, &seconds, &lsn) || objlen >= sizeof(objkey))
-	{
-		SiftTierStatus st = be->ops->del(be, keys[i], err);
-
-		t->deleted += st == SIFT_TIER_OK;
-		return st;
-	}
-	snprintf(objkey, sizeof(objkey), "%.*s", (int) objlen, keys[i]);
-	found = bsearch(&(const char *) {objkey}, keys, n, sizeof(char *), key_cmp);
-	if (found == NULL || !key_part(scope_id, objkey, &part) || ref_set_has(named, &part))
-		return be->ops->del(be, keys[i], err);
-	if (!mark_due(g, seconds, lsn))
-	{
-		t->waiting++;
-		return SIFT_TIER_OK;
-	}
-	if (be->ops->del(be, objkey, err) != SIFT_TIER_OK)
-		return err->code;
-	t->deleted++;
-	return be->ops->del(be, keys[i], err);
-}
-
-SiftTierStatus
-sift_tier_sweep_orphans(SiftTierBackend *be, uint64 scope_id, const SiftTierPartRef *refs, int nrefs, const SiftTierSweepGate *gate, SiftTierSweepTally *tally, SiftTierErr *err)
-{
-	char		prefix[32];
-	KeyList		l = {0};
+	SiftTierObjInfo info;
 	SiftTierStatus st;
-	RefSet		named;
+	char		objkey[160];
 
-	*tally = (SiftTierSweepTally) {0};
-	snprintf(prefix, sizeof(prefix), "r%016llx/", (unsigned long long) scope_id);
-	ref_set_build(&named, refs, nrefs);
-	st = be->ops->list(be, prefix, keylist_add, &l, err);
-	if (l.n > 1)
-		qsort(l.keys, l.n, sizeof(char *), key_cmp);
-	for (int i = 0; i < l.n && st == SIFT_TIER_OK; i++)
+	if (key_part(scope, key, &part))
 	{
-		SiftTierPartRef part;
-		char		with_mark[200];
-
-		CHECK_FOR_INTERRUPTS();
-		if (!key_part(scope_id, l.keys[i], &part))
-			st = sweep_other(be, scope_id, &named, l.keys, l.n, i, gate, tally, err);
-		else if (!ref_set_has(&named, &part) && snprintf(with_mark, sizeof(with_mark), "%s" MARK_INFIX, l.keys[i]) > 0 && !has_prefixed(l.keys, l.n, with_mark))
+		if (sift_tier_named(scope, key, refs, n))
+			return SIFT_TIER_OK;
+		st = be->ops->head(be, key, &info, err);
+		if (st == SIFT_TIER_E_NOT_FOUND)
+			return SIFT_TIER_OK;
+		if (st == SIFT_TIER_OK)
 		{
-			st = mark_put(be, l.keys[i], gate, err);
+			st = mark_put(be, key, gate, err);
 			tally->marked += st == SIFT_TIER_OK;
 		}
+		return st;
 	}
-	pfree(named.slots);
-	for (int i = 0; i < l.n; i++)
-		pfree(l.keys[i]);
-	if (l.keys)
-		pfree(l.keys);
-	return st;
+	if (!mark_parse(key, &objlen, &seconds, &lsn) || objlen >= sizeof(objkey))
+	{
+		st = be->ops->del(be, key, err);
+		tally->deleted += st == SIFT_TIER_OK;
+		return st;
+	}
+	snprintf(objkey, sizeof(objkey), "%.*s", (int) objlen, key);
+	if (!key_part(scope, objkey, &part) || sift_tier_named(scope, objkey, refs, n))
+		return be->ops->del(be, key, err);
+	st = be->ops->head(be, objkey, &info, err);
+	if (st == SIFT_TIER_E_NOT_FOUND)
+		return be->ops->del(be, key, err);
+	if (st != SIFT_TIER_OK)
+		return st;
+	if (!mark_due(gate, seconds, lsn))
+	{
+		tally->waiting++;
+		return SIFT_TIER_OK;
+	}
+	st = be->ops->del(be, objkey, err);
+	if (st != SIFT_TIER_OK)
+		return st;
+	tally->deleted++;
+	return be->ops->del(be, key, err);
 }

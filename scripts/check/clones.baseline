@@ -310,9 +310,8 @@ src/col/f2/store/jsonb_member.c	29
 src/col/f2/store/ops_ext.c	16
 src/col/f2/store/store.c	8
 src/col/f2/tid/offsets_test.c	9
-src/col/f2/tier/cache_io.c	11
 src/col/f2/tier/obj.c	8
-src/col/f2/tier/tier.c	19
+src/col/f2/tier/tier.c	8
 src/col/f2/track.c	9
 src/col/f2/uniq/parts.c	8
 src/col/f2/uniq/slab.c	8

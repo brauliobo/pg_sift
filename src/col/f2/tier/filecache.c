@@ -32,6 +32,7 @@ typedef struct FcDirEntry
 {
 	uint64		dir_hash;
 	bool		in_use;
+	bool		ready;
 	char		path[SIFT_FC_DIR_CAP];
 } FcDirEntry;
 
@@ -104,25 +105,6 @@ fc_shm_get(void)
 	return fc_shm;
 }
 
-bool
-sift_fc_shm_available(void)
-{
-	return fc_shm_get() != NULL;
-}
-
-uint64
-sift_fc_dir_hash(const char *dir)
-{
-	uint64		h = UINT64CONST(14695981039346656037);
-
-	for (const unsigned char *p = (const unsigned char *) dir; *p; p++)
-	{
-		h ^= *p;
-		h *= UINT64CONST(1099511628211);
-	}
-	return sift_fmix64(h);
-}
-
 static uint8
 fc_dir_id_find(SiftFcShm *s, uint64 dir_hash)
 {
@@ -132,20 +114,22 @@ fc_dir_id_find(SiftFcShm *s, uint64 dir_hash)
 	return UINT8_MAX;
 }
 
-uint64
-sift_fc_shm_register_dir(const char *dir)
+bool
+sift_fc_shm_register_dir(const char *dir, uint64 dh)
 {
 	SiftFcShm  *s = fc_shm_get();
-	uint64		dh = sift_fc_dir_hash(dir);
+	uint8		id;
 
 	if (s == NULL)
-		return dh;
+		return false;
 	LWLockAcquire(&s->dir_lock, LW_EXCLUSIVE);
-	if (fc_dir_id_find(s, dh) == UINT8_MAX)
+	id = fc_dir_id_find(s, dh);
+	if (id == UINT8_MAX)
 	{
 		for (int i = 0; i < FC_DIR_COUNT; i++)
 			if (!s->dirs[i].in_use)
 			{
+				id = i;
 				s->dirs[i].dir_hash = dh;
 				s->dirs[i].in_use = true;
 				snprintf(s->dirs[i].path, sizeof(s->dirs[i].path), "%s", dir);
@@ -153,7 +137,24 @@ sift_fc_shm_register_dir(const char *dir)
 			}
 	}
 	LWLockRelease(&s->dir_lock);
-	return dh;
+	return id != UINT8_MAX;
+}
+
+bool
+sift_fc_directory_ready(uint64 hash, bool publish)
+{
+	SiftFcShm  *s = fc_shm_get();
+	uint8		id;
+	bool		ready;
+
+	LWLockAcquire(&s->dir_lock, publish ? LW_EXCLUSIVE : LW_SHARED);
+	id = fc_dir_id_find(s, hash);
+	Assert(id != UINT8_MAX);
+	if (publish)
+		s->dirs[id].ready = true;
+	ready = s->dirs[id].ready;
+	LWLockRelease(&s->dir_lock);
+	return ready;
 }
 
 static void

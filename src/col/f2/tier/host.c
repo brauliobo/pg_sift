@@ -113,22 +113,12 @@ sift_tier_host_read_ranges(Relation rel, SiftTierRemote *remote, const SiftByteR
 	SiftTierPolicy policy;
 	SiftTierVia via;
 	SiftTierErr err = {0};
-	SiftTierReadReq *reqs;
 	SiftTierStatus st;
 
 	if (n <= 0)
 		return;
-	if (n == 1)
-	{
-		sift_tier_host_read(rel, remote, ranges[0].off, ranges[0].len, dst_base + ranges[0].dst_off);
-		return;
-	}
 	via = via_of(rel, remote->ref.policy_id, &policy);
-	reqs = palloc((Size) n * sizeof(SiftTierReadReq));
-	for (int i = 0; i < n; i++)
-		reqs[i] = (SiftTierReadReq) {.off = ranges[i].off, .len = ranges[i].len, .dst = dst_base + ranges[i].dst_off};
-	st = sift_tier_remote_read_ranges(&via, remote, reqs, n, &err);
-	pfree(reqs);
+	st = sift_tier_remote_read_ranges(&via, remote, ranges, n, dst_base, &err);
 	if (st != SIFT_TIER_OK)
 		sift_tier_raise(st, &err, "cannot read ranges of a part in object storage");
 }

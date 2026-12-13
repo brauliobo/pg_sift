@@ -219,6 +219,13 @@ typedef struct SiftTierRangeGet
 	void	   *dst;
 } SiftTierRangeGet;
 
+typedef struct SiftTierListing
+{
+	void	   *cursor;
+	int			n;
+	char		keys[128][160];
+} SiftTierListing;
+
 typedef struct SiftTierBackendOps
 {
 	/* the object whole from src, atomically visible once it returns; sha256_hex is its digest, which a store may check */
@@ -228,8 +235,7 @@ typedef struct SiftTierBackendOps
 	SiftTierStatus (*get) (SiftTierBackend *be, const char *key, uint64 off, uint64 len, void *dst, SiftTierErr *err);
 	/* deleting an object that is not there succeeds */
 	SiftTierStatus (*del) (SiftTierBackend *be, const char *key, SiftTierErr *err);
-	/* every object whose key starts with prefix, once each, the key as put */
-	SiftTierStatus (*list) (SiftTierBackend *be, const char *prefix, void (*fn) (void *arg, const char *key), void *arg, SiftTierErr *err);
+	SiftTierStatus (*list) (SiftTierBackend *be, const char *prefix, SiftTierListing *page, SiftTierErr *err);
 	void		(*close) (SiftTierBackend *be);
 	SiftTierStatus (*multipart) (SiftTierBackend *be, const char *key, const SiftTierSrc *src,
 								 uint32 *crc, uint8 sha[SIFT_SHA256_LEN], SiftTierObjInfo *info, SiftTierErr *err);
@@ -346,7 +352,9 @@ extern void sift_tier_remote_close(SiftTierRemote *r);
 extern SiftTierStatus sift_tier_remote_read(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err);
 
 /* Coalesced async batch read of multiple ranges of a remote part stream (verifies unverified checksums in coalesced runs) */
-extern SiftTierStatus sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const SiftTierReadReq *reqs, int nreqs, SiftTierErr *err);
+struct SiftByteRange;
+extern SiftTierStatus sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r,
+												  const struct SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err);
 
 /* When the sweep may delete: the clock and the WAL position now, the grace of the standbys, and the oldest WAL position a replication slot still needs (0: no slot keeps any) */
 typedef struct SiftTierSweepGate
@@ -362,14 +370,14 @@ typedef struct SiftTierSweepTally
 	int			deleted;		/* objects (and the temporary files of a store that is a directory) that were deleted */
 	int			marked;			/* objects no commit names that got their mark now */
 	int			waiting;		/* objects with a mark whose grace is not over */
+	bool		busy;
 } SiftTierSweepTally;
 
-/*
- * The objects of the relation (scope_id) that the directory does not name: what an upload that crashed before its commit leaves, and what a rewrite of the relation (TRUNCATE, VACUUM FULL,
- * REINDEX) left that a standby or a recovery may still read. The first sweep that finds such an object marks it, a later one deletes it and its mark once the grace is over and every replication slot
- * is past the mark (gate); the temporary files of a store that is a directory go at once. Runs under the maintenance lock, which every upload holds too, so an object that is not named is
- * not one in flight.
- */
-extern SiftTierStatus sift_tier_sweep_orphans(SiftTierBackend *be, uint64 scope_id, const SiftTierPartRef *refs, int nrefs, const SiftTierSweepGate *gate, SiftTierSweepTally *tally, SiftTierErr *err);
+extern void sift_tier_list_close(SiftTierBackend *be, SiftTierListing *page);
+extern bool sift_tier_named(uint64 scope, const char *key, const SiftTierPartRef *refs, int n);
+extern SiftTierStatus sift_tier_sweep_key(SiftTierBackend *be, uint64 scope, const char *key,
+										  const SiftTierPartRef *refs, int n, const SiftTierSweepGate *gate,
+										  SiftTierSweepTally *tally, SiftTierErr *err);
+extern SiftTierStatus sift_tier_mark_exists(SiftTierBackend *be, uint64 scope, const char *key, SiftTierListing *probe, SiftTierErr *err);
 
-#endif							/* SIFT_F2_TIER_H */
+#endif
