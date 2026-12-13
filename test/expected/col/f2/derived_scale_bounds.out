@@ -1,7 +1,6 @@
 \set ECHO none
 facts fixture|t|t
 facts footprint|t|t
-facts manifest budget|t
 facts initial|t|t
 facts refreshed|t|t|t
 base fixture|t|t|t

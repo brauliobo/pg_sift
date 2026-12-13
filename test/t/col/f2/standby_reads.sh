@@ -78,8 +78,8 @@ for r in $(seq 0 "$ROUNDS"); do
 done
 out=$(for q in "${QS[@]}"; do sql "$s" "${SIFT[@]}" "EXPLAIN (COSTS OFF) $q" | grep -c 'Custom Scan (Sift'; done | grep -cv '^[1-9]')
 check "the standby plans a Sift node for every query" test "$out" == 0
-out=$(sql "$s" "SELECT count(*) > 0, coalesce(sum(standby_bypassed), 0) > 0 FROM sift.cache_stats()" 2>&1)
-check "sift.cache_stats() answers on the standby and counts the reads that went past a shared pool in recovery" test "$out" == "t|t"
+out=$(sql "$s" "${SIFT[@]}" "${QS[0]}" "SELECT count(*) > 0, coalesce(sum(standby_bypassed), 0) = 0 FROM sift.cache_stats()" 2>&1 | tail -n 1)
+check "sift.cache_stats() answers on the standby with no shared pool bypasses" test "$out" == "t|t"
 out=$(sql "$p" "SELECT coalesce(sum(standby_bypassed), 0) FROM sift.cache_stats()" 2>&1)
 check "the primary never bypasses a pool" test "$out" == 0
 finish

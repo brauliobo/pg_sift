@@ -53,8 +53,7 @@ SELECT count(*) FROM sift.health('rd.docs_col')
 $$);
                                                                                      stmt                                                                                      |                   result                    |             by_role             
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+---------------------------------------------+---------------------------------
- SELECT string_agg(DISTINCT scope, ',') FROM sift.cache_stats()                                                                                                                | ok: (backend)                               | rd_own, rd_rd, rd_non
- SELECT string_agg(DISTINCT scope, ',') FROM sift.cache_stats()                                                                                                                | ok: ("backend,shared")                      | rd_stats
+ SELECT string_agg(DISTINCT scope, ',') FROM sift.cache_stats()                                                                                                                | ok: (backend)                               | rd_own, rd_stats, rd_rd, rd_non
  SELECT count(*) > 0 FROM sift.cache_stats('backend')                                                                                                                          | ok: (t)                                     | rd_own, rd_stats, rd_rd, rd_non
  SELECT count(*), bool_and(bytes >= 0 AND pct_of_total BETWEEN 0 AND 100), bool_or(category LIKE 'granule%' AND bytes > 0) FROM sift.index_size_breakdown('rd.docs_col', true) | ok: (28,t,t)                                | rd_own, rd_rd
  SELECT count(*), bool_and(bytes >= 0 AND pct_of_total BETWEEN 0 AND 100), bool_or(category LIKE 'granule%' AND bytes > 0) FROM sift.index_size_breakdown('rd.docs_col', true) | ERROR: permission denied for index docs_col | rd_stats, rd_non
@@ -63,7 +62,7 @@ $$);
  SELECT kind FROM sift.activity()                                                                                                                                              | ok: (summary)                               | rd_own, rd_stats, rd_rd, rd_non
  SELECT count(*) FROM sift.health('rd.docs_col')                                                                                                                               | ok: (0)                                     | rd_own, rd_stats, rd_rd, rd_non
  SELECT * FROM sift.health()                                                                                                                                                   | ok                                          | rd_own, rd_stats, rd_rd, rd_non
-(10 rows)
+(9 rows)
 
 -- the edge inputs, as the owner: an empty index of format major 2, a partitioned index, an index of Format 1, a BM25 index, a sift_table, a heap table
 SELECT * FROM rr_matrix(ARRAY['rd_own'], $$

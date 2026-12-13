@@ -42,9 +42,9 @@ out=$(sql sm "SET sift.backend_cache_kb = 4096" "INSERT INTO u SELECT g, g FROM 
 read -r held left <<<"$out"
 check "the hashes of a small slab take little and DISCARD ALL gives them back" test "$((held > 0 && held < 65536))|$left" == "1|0"
 
-# the shared pools hold all of the setting
-out=$(sql sm "SELECT count(*) FILTER (WHERE pool LIKE 'agg%') || '|' || count(*) || '|' || (sum(limit_bytes) = 102400::int8 * 1024)::int FROM sift.shared_memory_pools()")
-check "three pools, none dead, that add up to sift.shared_cache_kb" test "$out" == "0|3|1"
+# no shared cache pools remain
+out=$(sql sm "SELECT count(*) FROM sift.shared_memory_pools()")
+check "no shared cache pools remain" test "$out" == "0"
 
 # a server without a launcher: the slots of two workers that are gone do not keep the next request from a worker
 node_init np 2 "autovacuum = off

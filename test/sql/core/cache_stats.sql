@@ -5,9 +5,8 @@ SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 
--- the three pools, in the order of the ledger, then nothing of the backend that it has not used
-SELECT scope, name, hits >= 0 AND misses >= 0 AND evictions >= 0 AND bytes_used >= 0 AND bytes_budget > 0 AND standby_bypassed = 0 AS sane
-FROM sift.cache_stats('shared');
+-- no shared cache pools remain, and backend caches are listed once used
+SELECT count(*) AS shared_pools FROM sift.cache_stats('shared');
 SELECT count(*) FILTER (WHERE scope = 'shared') AS shared, count(*) FILTER (WHERE scope = 'backend') >= 0 AS backend_any FROM sift.cache_stats();
 SELECT sift.cache_stats('pool');
 SELECT count(*) AS no_rows FROM sift.cache_stats(NULL);
@@ -18,7 +17,6 @@ CREATE INDEX cs_ix ON cs_t USING sift_col (g, v);
 VACUUM ANALYZE cs_t;
 SET enable_seqscan = off;
 CREATE FUNCTION cs_read() RETURNS bigint LANGUAGE sql AS $$ SELECT sum(v) FROM cs_t WHERE g = 7 $$;
-CREATE TEMP TABLE cs_pool AS SELECT hits + misses AS reads FROM sift.cache_stats('shared') WHERE name = 'manifest';
 
 -- a read the backend repeats finds its snapshot of the manifest in the plan cache: a miss the first time, hits afterwards
 SELECT cs_read();
@@ -26,9 +24,6 @@ SELECT cs_read();
 SELECT cs_read();
 SELECT name, hits > 0 AS hit, misses > 0 AS missed, bytes_used > 0 AS holds, bytes_budget > 0 AS budget
 FROM sift.cache_stats('backend') WHERE name = 'col_f2_part_cache';
-
--- the reads of the snapshot of the manifest in shared memory are counted in its pool
-SELECT s.hits + s.misses > p.reads AS pool_read FROM sift.cache_stats('shared') s, cs_pool p WHERE s.name = 'manifest';
 
 CREATE TEMP TABLE cs_mid AS SELECT name, hits, misses, evictions FROM sift.cache_stats('backend');
 SELECT cs_read();
@@ -64,7 +59,7 @@ DROP ROLE cs_reader;
 
 -- a search_path that hides pg_catalog changes nothing
 SET search_path = public;
-SELECT count(*) = 3 AS pools FROM sift.cache_stats('shared');
+SELECT count(*) = 0 AS no_shared_pools FROM sift.cache_stats('shared');
 RESET search_path;
 
 DROP TABLE cs_t, cs_u;

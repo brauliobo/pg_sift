@@ -16,8 +16,6 @@ $$;
 
 SET sift.test_limits = 'f2_granule_rows=256,l0_slab_flush_rows=1024';
 SET sift.agg_force = on;
-SELECT max(refusals) FILTER (WHERE pool = 'manifest') AS manifest_refusals_before
-FROM sift.shared_memory_pools() \gset
 CREATE TABLE facts (id int PRIMARY KEY, entity_id int, event_date date, deleted_at date, items jsonb, metrics jsonb)
 WITH (autovacuum_enabled = off);
 ALTER TABLE facts ALTER COLUMN items SET STORAGE EXTERNAL, ALTER COLUMN metrics SET STORAGE EXTERNAL;
@@ -46,8 +44,6 @@ FROM pg_class WHERE oid = 'facts'::regclass;
 SELECT 'facts footprint', count(*) <= :facts_parts,
 	pg_relation_size('facts_pa') * 2 < pg_relation_size('facts_col')
 FROM sift.parts('facts_pa');
-SELECT 'facts manifest budget', shared AND refusals = :manifest_refusals_before
-FROM sift.shared_memory_pools() WHERE pool = 'manifest';
 
 SELECT $$SELECT event_date, avg(score), count(DISTINCT id), count(DISTINCT entity_id),
 	count(*) FILTER (WHERE score < 6), count(*) FILTER (WHERE score >= 6 AND score < 8),
@@ -106,9 +102,16 @@ FROM sift.parts('events_col') WHERE kind = 'immutable';
 
 SELECT $$SELECT c03, count(*), sum(amount), sum(c04), sum(c05), sum(c06), sum(c07), sum(c08)
 	FROM events GROUP BY c03$$ AS rollup_q \gset
-CREATE TEMP TABLE global_plans (mode text PRIMARY KEY, plan jsonb);
+CREATE TEMP TABLE global_plans (mode text PRIMARY KEY, plan jsonb, user_blocks bigint);
+CREATE TEMP VIEW rollup_io AS
+SELECT heap_blks_read + heap_blks_hit + idx_blks_read + idx_blks_hit AS blocks
+FROM pg_statio_user_tables WHERE relid = 'events'::regclass;
 SET sift.enable_agg = on;
-INSERT INTO global_plans VALUES ('base', pg_temp.derived_plan(:'rollup_q'));
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks AS before_rollup FROM rollup_io \gset
+SELECT pg_temp.derived_plan(:'rollup_q') AS rollup_plan \gset
+SELECT pg_stat_force_next_flush() \g /dev/null
+INSERT INTO global_plans SELECT 'base', :'rollup_plan'::jsonb, blocks - :before_rollup FROM rollup_io;
 
 CREATE TEMP VIEW event_io AS
 SELECT t.seq_scan, i.heap_blks_read + i.heap_blks_hit AS heap_blks, t.n_tup_hot_upd
@@ -138,18 +141,17 @@ SELECT 'size bounds', pg_relation_size('events_part') * 100 <= pg_relation_size(
 	pg_relation_size('events_granule') * 100 <= pg_relation_size('events_col') * 25,
 	pg_relation_size('events_global') * 20 <= pg_relation_size('events_col') + 20 * 131072,
 	pg_temp.derived_clean('events_part', 'events_granule', 'events_pa_async');
-INSERT INTO global_plans VALUES ('derived', pg_temp.derived_plan(:'rollup_q'));
-WITH buffers AS (
-	SELECT mode, plan, sum(value::bigint) AS blocks
-	FROM global_plans CROSS JOIN LATERAL jsonb_each_text(plan) AS metric(key, value)
-	WHERE key IN ('Shared Hit Blocks', 'Shared Read Blocks', 'Temp Read Blocks', 'Temp Written Blocks')
-	GROUP BY mode, plan
-)
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks AS before_rollup FROM rollup_io \gset
+SELECT pg_temp.derived_plan(:'rollup_q') AS rollup_plan \gset
+SELECT pg_stat_force_next_flush() \g /dev/null
+INSERT INTO global_plans SELECT 'derived', :'rollup_plan'::jsonb, blocks - :before_rollup FROM rollup_io;
+DROP VIEW rollup_io;
 SELECT 'global rollup', pg_temp.derived_same(:'rollup_q'),
 	(derived.plan->>'Actual Rows')::numeric::int = 4,
-	(derived.plan->>'Shared Hit Blocks')::int <= 64,
-	pg_temp.derived_uses(base.plan, 'events_col'), base.blocks >= 8 * derived.blocks
-FROM buffers derived CROSS JOIN buffers base WHERE derived.mode = 'derived' AND base.mode = 'base';
+	derived.user_blocks BETWEEN 1 AND 64 AND coalesce((derived.plan->>'Temp Read Blocks')::int, 0) = 0 AND coalesce((derived.plan->>'Temp Written Blocks')::int, 0) = 0,
+	pg_temp.derived_uses(base.plan, 'events_col'), base.user_blocks >= 8 * derived.user_blocks
+FROM global_plans derived CROSS JOIN global_plans base WHERE derived.mode = 'derived' AND base.mode = 'base';
 SELECT 'global plan', pg_temp.derived_uses(plan, 'events_global'),
 	(jsonb_path_query_first(plan, '$.**."Global Rollups Used"') #>> '{}')::int = 1,
 	(jsonb_path_query_first(plan, '$.**."Unmerged Delta Parts"') #>> '{}')::int BETWEEN 0 AND 2
