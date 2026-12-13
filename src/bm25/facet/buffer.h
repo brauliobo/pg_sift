@@ -2,13 +2,17 @@
 #define SIFT_BM25_FACET_BUFFER_H
 
 #include "postgres.h"
+#include "access/tupdesc.h"
+#include "executor/tuptable.h"
 #include "utils/tuplesort.h"
 #include "bm25/eval/eval.h"
 
 typedef struct SiftFacetBuffer
 {
+	TupleDesc	desc;
 	Tuplesortstate *ordered;
-	bytea	   *next;
+	TupleTableSlot *slot;
+	bool		has_next;
 } SiftFacetBuffer;
 
 typedef void (*SiftFacetVisit) (void *arg, SiftKey key, const char *term, int len);
