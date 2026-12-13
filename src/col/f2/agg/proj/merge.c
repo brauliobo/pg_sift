@@ -7,6 +7,7 @@
 
 #include "col/f2/agg/proj/merge.h"
 #include "core/cmp.h"
+#include "core/bounds.h"
 #include "core/memtrack.h"
 
 static int
@@ -78,11 +79,13 @@ struct SiftProjMerge
 };
 
 SiftProjMerge *
-sift_proj_merge_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int64 limit)
+sift_proj_merge_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int64 limit, int capacity)
 {
 	SiftProjMerge *m = palloc0(sizeof(SiftProjMerge));
 
-	*m = (SiftProjMerge) {.spec = spec,.cols = cols,.limit = limit};
+	sift_phase_visit(sift_resource_id(agg_projection_merge, proj_merge_new_visits, count));
+	*m = (SiftProjMerge) {.spec = spec,.cols = cols,.limit = limit,
+		.head = palloc_array(Head, capacity),.cap = capacity};
 	return m;
 }
 
@@ -100,14 +103,11 @@ sift_proj_merge_add(SiftProjMerge *m, SiftProjStream s)
 	Head		h = {.src = s};
 	int			i;
 
+	sift_phase_visit(sift_resource_id(agg_projection_merge, proj_merge_add_visits, count));
 	Assert(!m->advance);
 	if (!s.next(s.arg, &h.tid, &h.row))
 		return;
-	if (m->n == m->cap)
-	{
-		m->cap = m->cap == 0 ? 8 : m->cap * 2;
-		m->head = m->head == NULL ? palloc((Size) m->cap * sizeof(Head)) : repalloc(m->head, (Size) m->cap * sizeof(Head));
-	}
+	Assert(m->n < m->cap);
 	for (i = m->n++; i > 0 && head_before(m, &h, &m->head[(i - 1) / 2]); i = (i - 1) / 2)
 		m->head[i] = m->head[(i - 1) / 2];
 	m->head[i] = h;
@@ -161,8 +161,7 @@ sift_proj_merge_source(const SiftProjMerge *m)
 void
 sift_proj_merge_free(SiftProjMerge *m)
 {
-	if (m->head != NULL)
-		pfree(m->head);
+	pfree(m->head);
 	pfree(m);
 }
 
@@ -172,8 +171,6 @@ typedef struct Kept
 {
 	uint64		tid;
 	SiftCell   *cell;
-	char	  **str;			/* the copies of the strings the cells point to */
-	int			nstr;
 } Kept;
 
 struct SiftProjTopK
@@ -197,7 +194,7 @@ sift_proj_topk_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int nc
 	SiftProjTopK *t = palloc0(sizeof(SiftProjTopK));
 
 	*t = (SiftProjTopK) {.spec = spec,.cols = cols,.ncols = ncols,.limit = limit};
-	sift_mem_init(&t->mem, "proj_sort_rest", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
+	sift_mem_init(&t->mem, "proj_sort_rest", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 2);
 	return t;
 }
 
@@ -210,40 +207,25 @@ kept_cmp(const SiftProjTopK *t, const Kept *a, const Kept *b)
 }
 
 static Kept
-kept_copy(const SiftProjTopK *t, uint64 tid, const SiftCell *row)
+kept_copy(SiftProjTopK *t, uint64 tid, const SiftCell *row, Size bytes)
 {
-	Kept		k = {.tid = tid,.cell = MemoryContextAlloc(t->mem.root_cx, Max(t->ncols, 1) * sizeof(SiftCell))};
+	Kept		k = {.tid = tid,.cell = sift_mem_alloc(&t->mem, t->mem.root_cx, bytes)};
+	char	   *next = (char *) (k.cell + t->ncols);
 
+	sift_phase_visit(sift_resource_id(agg_projection_merge, kept_copy_visits, count));
 	memcpy(k.cell, row, t->ncols * sizeof(SiftCell));
 	for (int c = 0; c < t->ncols; c++)
 	{
 		k.cell[c].xp = NULL;
 		k.cell[c].xplen = 0;
 		if (!row[c].isnull && row[c].s != NULL)
-			k.nstr++;
-	}
-	/* check-memory: allow the strings are the constants of one qual */
-	k.str = MemoryContextAlloc(t->mem.root_cx, Max(k.nstr, 1) * sizeof(char *));
-	k.nstr = 0;
-	for (int c = 0; c < t->ncols; c++)
-		if (!row[c].isnull && row[c].s != NULL)
 		{
-			char	   *p = MemoryContextAlloc(t->mem.root_cx, Max(row[c].slen, 1));
-
-			memcpy(p, row[c].s, row[c].slen);
-			k.cell[c].s = p;
-			k.str[k.nstr++] = p;
+			memcpy(next, row[c].s, row[c].slen);
+			k.cell[c].s = next;
+			next += row[c].slen;
 		}
+	}
 	return k;
-}
-
-static void
-kept_free(Kept *k)
-{
-	for (int i = 0; i < k->nstr; i++)
-		pfree(k->str[i]);
-	pfree(k->str);
-	pfree(k->cell);
 }
 
 static inline bool
@@ -254,36 +236,57 @@ kept_worse(const SiftProjTopK *t, const Kept *a, const Kept *b)
 
 SIFT_DEFINE_HEAP(kept_heap, Kept, const SiftProjTopK *, kept_worse)
 
-static void
-keep(SiftProjTopK *t, uint64 tid, const SiftCell *row)
+static Size
+allocation_growth(Size bytes)
 {
-	if (t->limit >= 0 && t->n == t->limit)
-	{
-		Kept		probe = {.tid = tid,.cell = (SiftCell *) row};
-
-		if (kept_cmp(t, &probe, &t->kept[0]) >= 0)
-			return;
-		kept_free(&t->kept[0]);
-		t->kept[0] = kept_copy(t, tid, row);
-		kept_heap_sift_down(t->kept, 0, (size_t) t->n, t);
-		return;
-	}
-	if (t->n == t->cap)
-	{
-		t->cap = t->cap == 0 ? 16 : t->cap * 2;
-		t->kept = t->kept == NULL ? MemoryContextAlloc(t->mem.root_cx, (Size) t->cap * sizeof(Kept)) : repalloc(t->kept, (Size) t->cap * sizeof(Kept));
-	}
-	kept_heap_push(t->kept, (size_t) t->n++, kept_copy(t, tid, row), t);
+	return Max(SIFT_MEM_EXACT_BLOCK, MAXALIGN(bytes) + 128);
 }
 
 bool
 sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row)
 {
+	const bool	replace = t->n == t->limit;
+	const bool	grow = !replace && t->n == t->cap;
+	const Size	cap = grow ? Max((Size) t->cap * 2, 16) : t->cap;
+	Size		bytes = t->ncols * sizeof(SiftCell);
+	Kept		probe = {.tid = tid,.cell = (SiftCell *) row};
+
+	sift_phase_visit(sift_resource_id(agg_projection_merge, proj_topk_add_visits, count));
 	Assert(!t->sorted);
 	if (t->over || t->limit == 0)
 		return !t->over;
-	keep(t, tid, row);
-	t->over = sift_mem_pressure(&t->mem, false) == SIFT_MEM_HARD;
+	if (replace && kept_cmp(t, &probe, &t->kept[0]) >= 0)
+		return true;
+	for (int c = 0; c < t->ncols; c++)
+		if (!row[c].isnull && row[c].s != NULL)
+			bytes = add_size(bytes, row[c].slen);
+	if (bytes > MaxAllocSize || cap > MaxAllocSize / sizeof(Kept) ||
+		sift_mem_would_exceed(&t->mem, allocation_growth(bytes) + (grow ? allocation_growth(cap * sizeof(Kept)) : 0)))
+	{
+		t->over = true;
+		return false;
+	}
+	if (grow)
+	{
+		Kept	   *next = sift_mem_alloc(&t->mem, t->mem.root_cx, cap * sizeof(Kept));
+
+		if (t->kept != NULL)
+		{
+			memcpy(next, t->kept, t->n * sizeof(Kept));
+			pfree(t->kept);
+		}
+		t->kept = next;
+		t->cap = cap;
+	}
+	if (replace)
+	{
+		pfree(t->kept[0].cell);
+		t->kept[0] = kept_copy(t, tid, row, bytes);
+		kept_heap_sift_down(t->kept, 0, (size_t) t->n, t);
+	}
+	else
+		kept_heap_push(t->kept, (size_t) t->n++, kept_copy(t, tid, row, bytes), t);
+	t->over = sift_mem_pressure(&t->mem, true) == SIFT_MEM_HARD;
 	return !t->over;
 }
 

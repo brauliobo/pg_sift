@@ -25,7 +25,7 @@ typedef struct SiftProjStream
 typedef struct SiftProjMerge SiftProjMerge;
 
 /* limit < 0: no limit */
-extern SiftProjMerge *sift_proj_merge_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int64 limit);
+extern SiftProjMerge *sift_proj_merge_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int64 limit, int capacity);
 extern void sift_proj_merge_add(SiftProjMerge *m, SiftProjStream s);
 extern bool sift_proj_merge_next(SiftProjMerge *m, uint64 *tid, const SiftCell **row);
 /* The arg of the source of the row the last sift_proj_merge_next gave */

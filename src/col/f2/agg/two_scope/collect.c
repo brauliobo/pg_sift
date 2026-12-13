@@ -18,6 +18,8 @@
 #include "col/f2/scope/dims_int.h"
 #include "core/cmp.h"
 #include "core/hash.h"
+#include "core/bounds.h"
+#include "core/memtrack.h"
 
 void
 two_scope_prepare_dim_filters(TwoScopePlan *tp, const SiftF2Scope *sc)
@@ -292,42 +294,23 @@ out_dim_keys_eq(const TwoScopePlan *tp, const TwoEmitGroup *cand, const int64 *k
 	return true;
 }
 
-typedef struct DistBucketAccum
-{
-	uint32	   *ids;
-	uint32		n;
-	uint32		cap;
-	int32		last_ei;
-} DistBucketAccum;
-
 static void
-dist_bucket_push(DistBucketAccum *b, int32 ei, uint32 ent_id)
+stage_members(const TwoScopePlan *tp, TwoEmitGroup *g, const uint32 *ids, uint32 n)
 {
-	if (b->last_ei == ei + 1)
-		return;
-	b->last_ei = ei + 1;
-	if (b->n == b->cap)
+	sift_phase_visit(sift_resource_id(agg_summary_stage, stage_members_visits, count));
+	while (n > 0)
 	{
-		const Size	max_cap = MaxAllocSize / sizeof(uint32);
-		uint32		next_cap;
-		Size		bytes;
-		uint32	   *next_ids;
-
-		if ((Size) b->cap >= max_cap)
-			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("distinct entity bucket exceeds MaxAllocSize")));
-		next_cap = b->cap == 0 ? 16 : (uint32) Min((Size) b->cap * 2, max_cap);
-		bytes = (Size) next_cap * sizeof(uint32);
-		next_ids = b->ids ? repalloc(b->ids, bytes) : palloc(bytes);
-		b->ids = next_ids;
-		b->cap = next_cap;
+		g->neids = Min(n, SIFT_VEC_LEN);
+		sift_spool_write(tp->stage, g, offsetof(TwoEmitGroup, cnt));
+		sift_spool_write(tp->stage, ids, g->neids * sizeof(uint32));
+		ids += g->neids;
+		n -= g->neids;
 	}
-	b->ids[b->n++] = ent_id;
 }
 
 static bool
 collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeAcc *c,
-				   const DaySpan *spans, int nspans, bool has_period, uint32 period_row,
-				   bool has_month, int32 month_bucket, TwoEmitGroup **out_io, uint32 *nout_io, uint32 *cap_io)
+				   const DaySpan *spans, int nspans, uint32 period_row, int32 month_bucket)
 {
 	const SiftScopeListMeasure *lm = tp->lm;
 	const SiftScopeDim *sd = NULL;
@@ -335,13 +318,15 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 	int			dim_slot[SIFT_SCOPE_DIMS_CAP];
 	uint32		nk = 0;
 	Size		rsz;
-	uint32		first_idx = *nout_io;
+	uint32		ngroups = 0;
 	uint32		ht_cap = 16;
 	uint32	   *ht = NULL;
 	int			used_dims[SIFT_SCOPE_DIMS_CAP];
 	int			n_used_dims = 0;
-	DistBucketAccum *dacc = NULL;
+	TwoEmitGroup *groups;
+	uint32	   *last;
 
+	sift_phase_visit(sift_resource_id(agg_summary_stage, collect_dim_groups_visits, count));
 	if (!select_dim_level(tp->dim_mask, c, &sd, &nk, rdims, dim_slot))
 		return false;
 	if (tp->need_bins && (!c->shape.dim_bins || !((c->shape.bin_meas >> lm->avg_slot) & 1) ||
@@ -350,6 +335,10 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 	for (int d = 0; d < SIFT_SCOPE_DIMS_CAP; d++)
 		if (((tp->dim_mask >> d) & 1) && n_used_dims < lengthof(used_dims))
 			used_dims[n_used_dims++] = d;
+	if (sd->ngroups > Min(MaxAllocSize, sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) / 2) /
+		(sizeof(TwoEmitGroup) + 5 * sizeof(uint32)))
+		return false;
+	groups = palloc0_array(TwoEmitGroup, sd->ngroups);
 	while (ht_cap < sd->ngroups * 2)
 		ht_cap *= 2;
 	ht = palloc0(ht_cap * sizeof(uint32));
@@ -381,7 +370,7 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 		h = hash_out_dim_keys(tp, used_dims, n_used_dims, rv.keys, dim_slot, ht_cap);
 		while (ht[h] != 0)
 		{
-			TwoEmitGroup *cand = &(*out_io)[first_idx + ht[h] - 1];
+			TwoEmitGroup *cand = &groups[ht[h] - 1];
 
 			if (out_dim_keys_eq(tp, cand, rv.keys, dim_slot))
 			{
@@ -392,23 +381,13 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 		}
 		if (g == NULL)
 		{
-			if (*nout_io == *cap_io)
-			{
-				*cap_io = *cap_io == 0 ? 16 : *cap_io * 2;
-				*out_io = *out_io ? repalloc(*out_io, *cap_io * sizeof(TwoEmitGroup)) :
-					palloc(*cap_io * sizeof(TwoEmitGroup));
-			}
-			g = &(*out_io)[(*nout_io)++];
-			memset(g, 0, sizeof(*g));
-			g->has_period = has_period;
+			g = &groups[ngroups++];
 			g->period_row = period_row;
-			g->has_month = has_month;
 			g->month_bucket = month_bucket;
-			g->has_dim_keys = true;
 			for (int d = 0; d < SIFT_SCOPE_DIMS_CAP; d++)
 				if (dim_slot[d] >= 0)
 					g->dim_keys[d] = rv.keys[dim_slot[d]];
-			ht[h] = (*nout_io) - first_idx;
+			ht[h] = ngroups;
 		}
 		g->cnt += rv.gm[lm->avg_slot].nn;
 		if (!sift_scube_f8_add(&g->avg_leaf.sum_f, rv.gm[lm->avg_slot].sum_f))
@@ -454,7 +433,8 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			}
 		}
 	}
-	if (!tp->need_dist_ent || *nout_io == first_idx)
+	sift_spool_write(tp->stage, groups, ngroups * sizeof(TwoEmitGroup));
+	if (!tp->need_dist_ent || ngroups == 0)
 		return true;
 
 	{
@@ -463,7 +443,6 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 					mo_hi = 0;
 		const uint32 *ids;
 		uint32		nent = 0;
-		const uint32 nb = *nout_io - first_idx;
 
 		if (sc->nchanged > 0 || !(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) ||
 			sc->meta.entity_month.len == 0 || p->any_dirty || p->added != NULL ||
@@ -471,7 +450,7 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			c->dset[0]->n > DIST_FALLBACK_MAX_MEMBERS ||
 			!month_bounds_for_ent_month(spans, nspans, &mo_lo, &mo_hi))
 			return false;
-		dacc = palloc0(nb * sizeof(DistBucketAccum));
+		last = palloc0_array(uint32, ngroups);
 		ids = sift_scube_dset_ids(c, 0, &nent);
 		for (uint32 ei = 0; ei < nent; ei++)
 		{
@@ -517,23 +496,20 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 				h = hash_out_dim_keys(tp, used_dims, n_used_dims, ekeys, edim_slot, ht_cap);
 				while (ht[h] != 0)
 				{
-					if (out_dim_keys_eq(tp, &(*out_io)[first_idx + ht[h] - 1], ekeys, edim_slot))
+					if (out_dim_keys_eq(tp, &groups[ht[h] - 1], ekeys, edim_slot))
 					{
 						bi = ht[h] - 1;
 						break;
 					}
 					h = (h + 1) & (ht_cap - 1);
 				}
-				if (bi != UINT32_MAX)
-					dist_bucket_push(&dacc[bi], (int32) ei, ids[ei]);
+				if (bi != UINT32_MAX && last[bi] != ei + 1)
+				{
+					last[bi] = ei + 1;
+					stage_members(tp, &groups[bi], &ids[ei], 1);
+				}
 			}
 			sift_scube_free(&ec);
-		}
-		for (uint32 bi = 0; bi < nb; bi++)
-		{
-			(*out_io)[first_idx + bi].has_eids = true;
-			(*out_io)[first_idx + bi].eids = dacc[bi].ids;
-			(*out_io)[first_idx + bi].neids = dacc[bi].n;
 		}
 	}
 	return true;
@@ -541,28 +517,18 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 
 static bool
 collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeAcc *c,
-				   const DaySpan *spans, int nspans, bool has_period, uint32 period_row,
-				   bool has_month, int32 month_bucket, TwoEmitGroup **out_io, uint32 *nout_io, uint32 *cap_io)
+				   const DaySpan *spans, int nspans, uint32 period_row, int32 month_bucket)
 {
 	const SiftScopeListMeasure *lm = tp->lm;
 	const uint64 nn = c->row_count > c->leaf[lm->avg_slot].nnull ? c->row_count - c->leaf[lm->avg_slot].nnull : 0;
-	TwoEmitGroup *g;
+	TwoEmitGroup group = {.period_row = period_row,.month_bucket = month_bucket};
+	TwoEmitGroup *g = &group;
 
+	sift_phase_visit(sift_resource_id(agg_summary_stage, collect_flat_group_visits, count));
 	if (nn == 0)
 		return true;
 	if (tp->need_bins && (!((c->shape.bin_meas >> lm->avg_slot) & 1) || !(c->leaf[lm->avg_slot].zflags & SIFT_SLA_BINS)))
 		return false;
-	if (*nout_io == *cap_io)
-	{
-		*cap_io = *cap_io == 0 ? 16 : *cap_io * 2;
-		*out_io = *out_io ? repalloc(*out_io, *cap_io * sizeof(TwoEmitGroup)) : palloc(*cap_io * sizeof(TwoEmitGroup));
-	}
-	g = &(*out_io)[(*nout_io)++];
-	memset(g, 0, sizeof(*g));
-	g->has_period = has_period;
-	g->period_row = period_row;
-	g->has_month = has_month;
-	g->month_bucket = month_bucket;
 	g->cnt = nn;
 	g->avg_leaf = c->leaf[lm->avg_slot];
 	if ((tp->list_need_mask >> lm->cnt_slot) & 1)
@@ -581,6 +547,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 		g->min_bits = g->avg_leaf.min;
 		g->max_bits = g->avg_leaf.max;
 	}
+	sift_spool_write(tp->stage, g, sizeof(*g));
 	if (tp->need_dist_ent)
 	{
 		if (c->leaf[lm->avg_slot].nnull == 0 && c->shape.ndsets >= 1 &&
@@ -589,9 +556,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			uint32		n = 0;
 			const uint32 *ids = sift_scube_dset_ids(c, 0, &n);
 
-			g->has_eids = true;
-			g->neids = n;
-			g->eids = n > 0 ? memcpy(palloc(n * sizeof(uint32)), ids, n * sizeof(uint32)) : NULL;
+			stage_members(tp, g, ids, n);
 		}
 		else if (c->shape.ndsets >= 2 && sc->dset_filter_meas == lm->avg_slot &&
 				 (c->dset[1] == NULL || !c->dset[1]->overflow))
@@ -599,9 +564,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			uint32		n = 0;
 			const uint32 *ids = sift_scube_dset_ids(c, 1, &n);
 
-			g->has_eids = true;
-			g->neids = n;
-			g->eids = n > 0 ? memcpy(palloc(n * sizeof(uint32)), ids, n * sizeof(uint32)) : NULL;
+			stage_members(tp, g, ids, n);
 		}
 		else
 		{
@@ -618,8 +581,6 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 				!month_bounds_for_ent_month(spans, nspans, &mo_lo, &mo_hi))
 				return false;
 			ids = sift_scube_dset_ids(c, 0, &n0);
-			g->has_eids = true;
-			g->eids = n0 > 0 ? palloc(n0 * sizeof(uint32)) : NULL;
 			for (uint32 ei = 0; ei < n0; ei++)
 			{
 				SiftScopeCubeAcc ec;
@@ -634,7 +595,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 					return false;
 				}
 				if (ec.row_count > ec.leaf[lm->avg_slot].nnull)
-					g->eids[g->neids++] = ids[ei];
+					stage_members(tp, g, &ids[ei], 1);
 				sift_scube_free(&ec);
 			}
 		}
@@ -642,15 +603,16 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 	return true;
 }
 
-bool
-two_scope_collect_span_cube(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
+static bool
+collect_span_cube(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 							const SiftScopeQueryNeeds *q, const DaySpan *spans, int nspans,
-							bool has_period, uint32 period_row, bool has_month, int32 month_bucket,
-							TwoEmitGroup **out_io, uint32 *nout_io, uint32 *cap_io)
+							uint32 period_row, int32 month_bucket)
 {
 	SiftScopeCubeAcc acc = {0};
 	bool		have = false;
 
+	sift_phase_visit(sift_resource_id(agg_summary_stage, collect_span_cube_visits, count));
+	MemoryContextReset(tp->scratch);
 	for (int si = 0; si < nspans; si++)
 	{
 		SiftScopeMonthWindow w = tp->cfg.time_leaf >= 0 ?
@@ -700,8 +662,8 @@ two_scope_collect_span_cube(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftS
 		return true;
 	{
 		const bool	ok = tp->dim_mask != 0
-			? collect_dim_groups(tp, sc, &acc, spans, nspans, has_period, period_row, has_month, month_bucket, out_io, nout_io, cap_io)
-			: collect_flat_group(tp, sc, &acc, spans, nspans, has_period, period_row, has_month, month_bucket, out_io, nout_io, cap_io);
+			? collect_dim_groups(tp, sc, &acc, spans, nspans, period_row, month_bucket)
+			: collect_flat_group(tp, sc, &acc, spans, nspans, period_row, month_bucket);
 
 		sift_scube_free(&acc);
 		return ok;
@@ -709,50 +671,38 @@ two_scope_collect_span_cube(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftS
 }
 
 bool
-two_scope_collect_months_for_spans(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
-								   const SiftScopeQueryNeeds *q, const DaySpan *spans, int nspans,
-								   bool has_period, uint32 period_row,
-								   TwoEmitGroup **out_io, uint32 *nout_io, uint32 *cap_io)
+two_scope_collect_period(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
+						 const SiftScopeQueryNeeds *q, const DaySpan *spans, int nspans, uint32 period_row)
 {
-	int32	   *months = NULL;
-	uint32		nm;
-	bool		inexact = false;
-	const SiftScopeMonthWindow all_w = {0};
+	uint32		i = 0;
 
-	nm = sift_f2_scope_key_months(sc, root, key, q, &all_w, &months, &inexact);
-	if (inexact)
+	sift_phase_visit(sift_resource_id(agg_summary_stage, two_scope_collect_period_visits, count));
+	if (!tp->has_month_key)
+		return collect_span_cube(tp, sc, root, key, q, spans, nspans, period_row, 0);
+	for (int si = 0; si < nspans; si++)
 	{
-		if (months != NULL)
-			pfree(months);
-		return false;
-	}
-	for (uint32 i = 0; i < nm; i++)
-	{
-		const int32 m = months[i];
-		DaySpan		ms = {(int64) sift_pag_month_first_day(m), (int64) sift_pag_month_first_day(m + 1) - 1};
-		DaySpan		isect[SIFT_PREAGG_VQUAL_MAX_SPANS];
-		int			ni;
-		bool		ok = false;
+		const SiftScopeMonthWindow w = window_from_days(&spans[si], tp->cfg.time_unit);
+		uint32		end = tp->nmonths;
 
-		if (ms.lo < SIFT_PAG_MONTH_DAY_MIN || ms.hi > SIFT_PAG_MONTH_DAY_MAX)
+		if (w.has_lo)
+			SIFT_BISECT(uint32, mid, i, end, tp->months[mid] < w.first);
+		while (i < tp->nmonths && (!w.ranged || w.hi_max || tp->months[i] <= w.last))
 		{
-			pfree(months);
-			return false;
-		}
-		(void) sift_agg_preagg_month_start_date(m, &ok);
-		if (!ok)
-		{
-			pfree(months);
-			return false;
-		}
-		ni = two_scope_intersect_day_spans(spans, nspans, &ms, 1, isect);
-		if (ni < 0 || !two_scope_collect_span_cube(tp, sc, root, key, q, isect, ni, has_period, period_row, true, m, out_io, nout_io, cap_io))
-		{
-			pfree(months);
-			return false;
+			const int32 m = tp->months[i++];
+			DaySpan		ms = {sift_pag_month_first_day(m), (int64) sift_pag_month_first_day(m + 1) - 1};
+			DaySpan		isect[SIFT_PREAGG_VQUAL_MAX_SPANS];
+			int			ni;
+			bool		ok = false;
+
+			if (ms.lo < SIFT_PAG_MONTH_DAY_MIN || ms.hi > SIFT_PAG_MONTH_DAY_MAX)
+				return false;
+			(void) sift_agg_preagg_month_start_date(m, &ok);
+			if (!ok)
+				return false;
+			ni = two_scope_intersect_day_spans(spans, nspans, &ms, 1, isect);
+			if (ni < 0 || !collect_span_cube(tp, sc, root, key, q, isect, ni, period_row, m))
+				return false;
 		}
 	}
-	if (months != NULL)
-		pfree(months);
 	return true;
 }

@@ -85,8 +85,6 @@ src/col/f1/test/scope.c	in_scope	st->keys
 src/col/f1/track/dv.c	sift_col_dead_add	d->cap
 src/col/f1/wbuf/batches.c	fresh_add	f->cap
 src/col/f1_engine/store_ops_text.c	dict_pass	t->pass
-src/col/f2/agg/proj/merge.c	keep	t->cap
-src/col/f2/agg/proj/merge.c	sift_proj_merge_add	m->cap
 src/col/f2/agg/unnest/xtest.c	xtest_prepare_dict	cj->lut_cap
 src/col/f2/agg/unnest/xtest.c	xtest_reserve	xt->cap
 src/col/f2/build/p1_codecs.c	build_str_codec	sbuf.data

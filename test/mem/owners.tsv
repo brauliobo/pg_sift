@@ -3063,11 +3063,8 @@ col/f2/agg/proj/in_seek.c	loop	sift_agg_in_seek_pred_index sift_agg_in_seek_valu
 col/f2/agg/proj/key.c	allocate	sift_agg_proj_pred_of_key
 col/f2/agg/proj/key.c	allocate loop	sift_agg_proj_preds_of_keys
 col/f2/agg/proj/key.c	loop	list_of
-col/f2/agg/proj/merge.c	allocate	sift_proj_merge_new sift_proj_topk_new
-col/f2/agg/proj/merge.c	allocate*2	keep
-col/f2/agg/proj/merge.c	allocate*2 loop	sift_proj_merge_add
-col/f2/agg/proj/merge.c	allocate*3 loop*2	kept_copy
-col/f2/agg/proj/merge.c	loop	advance_head kept_free sift_proj_order_cmp
+col/f2/agg/proj/merge.c	allocate	sift_proj_topk_new
+col/f2/agg/proj/merge.c	loop	advance_head sift_proj_order_cmp
 col/f2/agg/proj/plan_am.c	allocate loop*2	projection_bloom
 col/f2/agg/proj/plan_am.c	allocate*2 loop*2	sift_agg_proj_am_source
 col/f2/agg/proj/plan_am.c	loop	covering_projection_base sift_agg_proj_am_explain
@@ -3078,8 +3075,7 @@ col/f2/agg/proj/proj.c	loop*3	sift_agg_proj_match_sort
 col/f2/agg/proj/seek.c	allocate loop	key_vals
 col/f2/agg/proj/seek.c	allocate loop*2	sift_agg_proj_seek_plan
 col/f2/agg/proj/seek.c	loop	key_column
-col/f2/agg/proj/sort_exec.c	allocate	open_stream part_dead sift_agg_proj_sort_begin
-col/f2/agg/proj/sort_exec.c	allocate*6 loop*7	open_streams
+col/f2/agg/proj/sort_exec.c	allocate	part_dead sift_agg_proj_sort_begin
 col/f2/agg/proj/sort_exec.c	loop	sift_agg_proj_sort_end sift_agg_proj_sort_stats
 col/f2/agg/proj/sort_exec.c	loop*2	first_key_bounds open_part_streams query_with_preds rest_leaves
 col/f2/agg/proj/sort_exec.c	loop*3	part_next
@@ -3252,19 +3248,13 @@ col/f2/agg/two_preagg_spine.c	allocate*2	two_preagg_alloc_key_vec
 col/f2/agg/two_preagg_spine.c	loop	add_jexpr_attr eval_two_jexpr two_preagg_bind_jexpr_part two_preagg_const_keys two_preagg_probe_spine two_preagg_put_ext_keys two_preagg_spine_close two_preagg_verify_jexpr_gran
 col/f2/agg/two_preagg_spine.c	loop*3	init_one_two_jexpr two_preagg_find_month_leaf two_preagg_joins_ok
 col/f2/agg/two_preagg_spine.c	loop*7	two_preagg_spine_init
-col/f2/agg/two_scope/collect.c	allocate*2	dist_bucket_push
 col/f2/agg/two_scope/collect.c	allocate*2 loop*2	two_scope_prepare_dim_filters
-col/f2/agg/two_scope/collect.c	allocate*4 loop*13	collect_dim_groups
-col/f2/agg/two_scope/collect.c	allocate*5 loop*2	collect_flat_group
-col/f2/agg/two_scope/collect.c	loop	cube_slots_exact two_scope_collect_months_for_spans two_scope_collect_span_cube
+col/f2/agg/two_scope/collect.c	loop	cube_slots_exact
 col/f2/agg/two_scope/collect.c	loop*2	out_dim_keys_eq
 col/f2/agg/two_scope/collect.c	loop*3	dim_filters_match hash_out_dim_keys
 col/f2/agg/two_scope/collect.c	loop*5	select_dim_level
-col/f2/agg/two_scope/emit.c	allocate*5 loop*3	two_scope_emit_groups
 col/f2/agg/two_scope/emit.c	loop	build_probe_slot
 col/f2/agg/two_scope/emit.c	loop*2	build_group_acc replicate_key_row0
-col/f2/agg/two_scope/emit.c	loop*6	emit_one_target
-col/f2/agg/two_scope/plan.c	callback loop*3	sift_agg_two_scope_level
 col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_merge_day_spans
 col/f2/agg/two_scope/plan.c	loop*2	bind_quals_and_dims eval_route_keys two_scope_intersect_day_spans
 col/f2/agg/two_scope/plan.c	loop*4	scope_members_match

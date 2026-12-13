@@ -4,6 +4,7 @@
 /* check-memory: allow-allocs bounded to outer group key vectors for one statement */
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "utils/builtins.h"
@@ -19,6 +20,7 @@
 #include "agg/star/run.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/two_scope/int.h"
+#include "core/bounds.h"
 #include "core/memtrack.h"
 
 static void
@@ -264,7 +266,7 @@ replicate_key_row0(SiftVec *v, uint32 n)
 
 static void
 emit_one_target(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *outer_group,
-				const TwoEmitGroup *g, SiftVec *kv_buf, SiftVec **keyvec, ExprState *const *spine_expr,
+				const TwoEmitGroup *g, const uint32 *ids, SiftVec *kv_buf, SiftVec **keyvec, ExprState *const *spine_expr,
 				TupleTableSlot *sp, ExprContext *spine_cx, SiftVec *dv, SiftVec **argvec,
 				const AggAcc *acc, MemoryContext batch_cx)
 {
@@ -272,6 +274,7 @@ emit_one_target(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *out
 	MemoryContext old = MemoryContextSwitchTo(batch_cx);
 	SiftBatchSel bs = {.n_raw = 1,.n_active = 1,.all_active = true,.mask = {1}};
 
+	sift_phase_visit(sift_resource_id(agg_summary_stage, emit_one_target_visits, count));
 	for (int i = 0; i < nkeys; i++)
 	{
 		const SiftTwoKeyPlan *kp = &tp->ext->keys[i];
@@ -301,35 +304,33 @@ emit_one_target(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *out
 			put_dim_val_to_vec(sc, tp->kbind[i].dim, g->dim_keys[tp->kbind[i].dim], &kv_buf[i], 0);
 	}
 	MemoryContextSwitchTo(old);
-	sift_agg_group_update_cells(outer_group, &bs, keyvec, NULL, acc);
-	if (tp->need_dist_ent && g->neids > 0)
+	if (g->neids == 0)
+		sift_agg_group_update_cells(outer_group, &bs, keyvec, NULL, acc);
+	else
 		for (int j = 0; j < tp->outer_spec->naggs; j++)
 			if (tp->aplan[j].is_dist_ent)
 			{
 				const SiftAggClass cls = sift_agg_class(tp->outer_spec->agg[j].arg.typid);
 
+				const uint32 bn = g->neids;
+				SiftBatchSel dbs = {.n_raw = (uint16) bn,.n_active = (uint16) bn,.all_active = true};
+
 				dv->type = cls == SAGG_C_I32 ? SVEC_I32 : SVEC_I64;
 				argvec[j] = dv;
-				for (uint32 off = 0; off < g->neids; off += SIFT_VEC_LEN)
+				for (uint32 w = 0; w < (bn + 63) / 64; w++)
+					dbs.mask[w] = w + 1 < (bn + 63) / 64 || (bn & 63) == 0 ? ~UINT64CONST(0) : (UINT64CONST(1) << (bn & 63)) - 1;
+				for (int i = 0; i < nkeys; i++)
 				{
-					const uint32 bn = Min(SIFT_VEC_LEN, g->neids - off);
-					SiftBatchSel dbs = {.n_raw = (uint16) bn,.n_active = (uint16) bn,.all_active = true};
-
-					for (uint32 w = 0; w < (bn + 63) / 64; w++)
-						dbs.mask[w] = w + 1 < (bn + 63) / 64 || (bn & 63) == 0 ? ~UINT64CONST(0) : (UINT64CONST(1) << (bn & 63)) - 1;
-					for (int i = 0; i < nkeys; i++)
-					{
-						kv_buf[i].len = (uint16) bn;
-						replicate_key_row0(&kv_buf[i], bn);
-					}
-					dv->len = (uint16) bn;
-					for (uint32 r = 0; r < bn; r++)
-						if (dv->type == SVEC_I32)
-							((int32 *) dv->data)[r] = (int32) g->eids[off + r];
-						else
-							((int64 *) dv->data)[r] = (int64) g->eids[off + r];
-					sift_agg_group_update_dist_cells(outer_group, j, &dbs, keyvec, argvec, false);
+					kv_buf[i].len = (uint16) bn;
+					replicate_key_row0(&kv_buf[i], bn);
 				}
+				dv->len = (uint16) bn;
+				for (uint32 r = 0; r < bn; r++)
+					if (dv->type == SVEC_I32)
+						((int32 *) dv->data)[r] = (int32) ids[r];
+					else
+						((int64 *) dv->data)[r] = (int64) ids[r];
+				sift_agg_group_update_dist_cells(outer_group, j, &dbs, keyvec, argvec, false);
 				argvec[j] = NULL;
 			}
 	MemoryContextReset(batch_cx);
@@ -339,7 +340,7 @@ emit_one_target(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *out
 
 void
 two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *outer_group,
-					  struct TwoHash *spine_hash, TupleDesc arm_desc, const TwoEmitGroup *groups, uint32 ngroups)
+					  struct TwoHash *spine_hash, TupleDesc arm_desc)
 {
 	const int	nkeys = tp->outer_spec->nkeys;
 	SiftVec		kv_buf[SIFT_AGG_MAX_KEYS] = {0};
@@ -351,9 +352,11 @@ two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGrou
 	TupleTableSlot *probe_slot = NULL;
 	ExprContext *spine_cx = NULL;
 	MemoryContext batch_cx;
+	uint64		left = sift_spool_len(tp->stage);
+	uint32	   *ids = tp->need_dist_ent ? palloc_array(uint32, SIFT_VEC_LEN) : NULL;
 
-	if (ngroups == 0)
-		return;
+	sift_phase_visit(sift_resource_id(agg_summary_stage, two_scope_emit_groups_visits, count));
+	sift_spool_rewind(tp->stage);
 	batch_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift two scope emit");
 	for (int i = 0; i < nkeys; i++)
 	{
@@ -395,11 +398,26 @@ two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGrou
 		};
 		argvec = palloc0(Max(sift_agg_spec_nvec(tp->outer_spec), 1) * sizeof(SiftVec *));
 	}
-	for (uint32 gi = 0; gi < ngroups; gi++)
+	while (left > 0)
 	{
-		const TwoEmitGroup *g = &groups[gi];
+		TwoEmitGroup group;
+		TwoEmitGroup *g = &group;
+		const Size	keys = offsetof(TwoEmitGroup, cnt);
 
-		build_group_acc(tp, g, acc);
+		CHECK_FOR_INTERRUPTS();
+		sift_spool_read(tp->stage, g, keys);
+		left -= keys;
+		if (g->neids == 0)
+		{
+			sift_spool_read(tp->stage, (char *) g + keys, sizeof(*g) - keys);
+			left -= sizeof(*g) - keys;
+			build_group_acc(tp, g, acc);
+		}
+		else
+		{
+			sift_spool_read(tp->stage, ids, g->neids * sizeof(uint32));
+			left -= g->neids * sizeof(uint32);
+		}
 		if (spine_hash != NULL)
 		{
 			TupleTableSlot *sp;
@@ -407,10 +425,10 @@ two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGrou
 			build_probe_slot(tp, sc, g, probe_slot, batch_cx);
 			sift_two_hash_probe(spine_hash, probe_slot);
 			while ((sp = sift_two_hash_next(spine_hash)) != NULL)
-				emit_one_target(tp, sc, outer_group, g, kv_buf, keyvec, spine_expr, sp, spine_cx, &dv, argvec, acc, batch_cx);
+				emit_one_target(tp, sc, outer_group, g, ids, kv_buf, keyvec, spine_expr, sp, spine_cx, &dv, argvec, acc, batch_cx);
 		}
 		else
-			emit_one_target(tp, sc, outer_group, g, kv_buf, keyvec, spine_expr, NULL, NULL, &dv, argvec, acc, batch_cx);
+			emit_one_target(tp, sc, outer_group, g, ids, kv_buf, keyvec, spine_expr, NULL, NULL, &dv, argvec, acc, batch_cx);
 	}
 	if (probe_slot != NULL)
 		ExecDropSingleTupleTableSlot(probe_slot);

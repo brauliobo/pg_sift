@@ -27,12 +27,14 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/scope/int.h"
+#include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/agg/two_scope/int.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/cube/span.h"
 #include "col/f2/scope/dims_int.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/horizon.h"
+#include "core/bounds.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
 #include "core/zoneoff.h"
@@ -696,11 +698,10 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 	int			n_scope_keys;
 	SiftF2Scope *sc = NULL;
 	SiftScopeQueryNeeds q = {0};
-	TwoEmitGroup *emit_buf = NULL;
-	uint32		n_emit = 0,
-				cap_emit = 0;
+	SiftMemTracker directory = {0};
 	bool		ok = true;
 
+	sift_phase_visit(sift_resource_id(agg_summary_stage, agg_two_scope_level_visits, count));
 	*delta_mode_out = false;
 	if (index == NULL || ext == NULL || ext->magic != SIFT_TWO_EXT_MAGIC || ext->base.inner_elem_dims != 0 ||
 		inner_spec == NULL || inner_spec->route == NULL || inner_spec->ext == NULL || !inner_spec->ext->unnest ||
@@ -794,6 +795,21 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 	{
 		const SiftScopeL2Root *root = sift_scope_l2_find(&sc->meta, scope_key, &(SiftScopeL2Root) {0});
 
+		if (tp.has_month_key)
+		{
+			bool		inexact = false;
+
+			sift_mem_init(&directory, "two_scope_months", tcx, true, SIFT_BUDGET_WORK_MEM, 1, 4);
+			MemoryContextSwitchTo(directory.root_cx);
+			tp.nmonths = sift_f2_scope_key_months(sc, root, scope_key, &q, &(SiftScopeMonthWindow) {0},
+												  &tp.months, &inexact);
+			MemoryContextSwitchTo(tcx);
+			if (inexact || sift_mem_pressure(&directory, true) == SIFT_MEM_HARD)
+				goto refused;
+		}
+		tp.stage = sift_spool_budget(sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) / 4);
+		tp.scratch = sift_mem_allocset_create(tcx, "sift two scope period");
+		MemoryContextSwitchTo(tp.scratch);
 		if (tp.rdim != NULL)
 		{
 			for (uint32 r = 0; r < tp.rdim->nrng && ok; r++)
@@ -811,30 +827,25 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 				if (ni < 0)
 					ok = false;
 				else if (ni > 0)
-				{
-					const uint32 row_ord = tp.rdim->rng_ord[r];
-
-					ok = tp.has_month_key
-						? two_scope_collect_months_for_spans(&tp, sc, root, scope_key, &q, isect, ni, true, row_ord, &emit_buf, &n_emit, &cap_emit)
-						: two_scope_collect_span_cube(&tp, sc, root, scope_key, &q, isect, ni, true, row_ord, false, 0, &emit_buf, &n_emit, &cap_emit);
-				}
+					ok = two_scope_collect_period(&tp, sc, root, scope_key, &q, isect, ni, tp.rdim->rng_ord[r]);
 			}
 		}
 		else if (tp.n_base_spans > 0)
-		{
-			ok = tp.has_month_key
-				? two_scope_collect_months_for_spans(&tp, sc, root, scope_key, &q, tp.base_spans, tp.n_base_spans, false, 0, &emit_buf, &n_emit, &cap_emit)
-				: two_scope_collect_span_cube(&tp, sc, root, scope_key, &q, tp.base_spans, tp.n_base_spans, false, 0, false, 0, &emit_buf, &n_emit, &cap_emit);
-		}
+			ok = two_scope_collect_period(&tp, sc, root, scope_key, &q, tp.base_spans, tp.n_base_spans, 0);
+		MemoryContextSwitchTo(tcx);
+		MemoryContextDelete(tp.scratch);
 	}
 
-	if (ok && n_emit > 0)
-		two_scope_emit_groups(&tp, sc, outer_group, spine_hash, arm_desc, emit_buf, n_emit);
+	if (ok && sift_spool_len(tp.stage) > 0)
+		two_scope_emit_groups(&tp, sc, outer_group, spine_hash, arm_desc);
+	sift_spool_close(tp.stage);
 	goto done;
 
 refused:
 	ok = false;
 done:
+	if (directory.root_cx != NULL)
+		sift_mem_end(&directory);
 	if (sc != NULL)
 		sift_f2_scope_close(sc);
 	else if (summary != index)

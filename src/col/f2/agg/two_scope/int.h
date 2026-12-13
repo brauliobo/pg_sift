@@ -10,6 +10,7 @@
 #include "nodes/execnodes.h"
 #include "utils/rel.h"
 
+#include "core/spool.h"
 #include "agg/star/star.h"
 #include "agg/two/hash.h"
 #include "agg/unnest/cells_two.h"
@@ -55,11 +56,9 @@ typedef struct AggSlotPlan
 
 typedef struct TwoEmitGroup
 {
-	bool		has_period;
+	uint32		neids;
 	uint32		period_row;
-	bool		has_month;
 	int32		month_bucket;
-	bool		has_dim_keys;
 	int64		dim_keys[SIFT_SCOPE_DIMS_CAP];
 	uint64		cnt;
 	SiftScopeLeafAgg avg_leaf;
@@ -70,9 +69,6 @@ typedef struct TwoEmitGroup
 	bool		has_minmax;
 	int64		min_bits;
 	int64		max_bits;
-	bool		has_eids;
-	uint32	   *eids;
-	uint32		neids;
 } TwoEmitGroup;
 
 typedef struct TwoScopePlan
@@ -98,6 +94,10 @@ typedef struct TwoScopePlan
 	bool		need_minmax;
 	bool		need_dist_ent;
 	bool		has_month_key;
+	int32	   *months;
+	uint32		nmonths;
+	MemoryContext scratch;
+	SiftSpool  *stage;
 	int			val_ecol;
 	const SiftColPred *preds;
 	int			npred;
@@ -113,15 +113,9 @@ typedef struct TwoScopePlan
 extern int	two_scope_merge_day_spans(DaySpan *sp, int n);
 extern int	two_scope_intersect_day_spans(const DaySpan *a, int na, const DaySpan *b, int nb, DaySpan *out);
 extern void two_scope_prepare_dim_filters(TwoScopePlan *tp, const SiftF2Scope *sc);
-extern bool two_scope_collect_span_cube(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
-										const SiftScopeQueryNeeds *q, const DaySpan *spans, int nspans,
-										bool has_period, uint32 period_row, bool has_month, int32 month_bucket,
-										TwoEmitGroup **out_io, uint32 *nout_io, uint32 *cap_io);
-extern bool two_scope_collect_months_for_spans(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
-											   const SiftScopeQueryNeeds *q, const DaySpan *spans, int nspans,
-											   bool has_period, uint32 period_row,
-											   TwoEmitGroup **out_io, uint32 *nout_io, uint32 *cap_io);
+extern bool two_scope_collect_period(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
+									 const SiftScopeQueryNeeds *q, const DaySpan *spans, int nspans, uint32 period_row);
 extern void two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *outer_group,
-								  struct TwoHash *spine_hash, TupleDesc arm_desc, const TwoEmitGroup *groups, uint32 ngroups);
+								  struct TwoHash *spine_hash, TupleDesc arm_desc);
 
 #endif							/* SIFT_COL_F2_AGG_TWO_SCOPE_INT_H */

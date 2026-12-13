@@ -13,6 +13,7 @@
 #include "col/am.h"
 #include "col/f2/proj/overlay.h"
 #include "core/f2/gate.h"
+#include "core/bounds.h"
 #include "core/memtrack.h"
 #include "miscadmin.h"
 
@@ -252,6 +253,7 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftPr
 	int64		lo,
 				hi;
 
+	sift_phase_visit(sift_resource_id(agg_projection_merge, open_stream_visits, count));
 	*p = (PartStream) {.cur = sift_proj_cursor_on(read, &s->pps->spec, false),
 		.pps = s->pps,.first = &s->first,.preds = preds,.npreds = h->npreds,.ncols = h->store->ncols,.row = palloc(h->store->ncols * sizeof(SiftCell)),
 		.vet = s->vet,.vet_arg = s->vet_arg,.vet_all = s->vet_all || (stale && h->npreds > 0),.heap_vis = h->heap != NULL,.stale = stale,.dead = dead};
@@ -269,7 +271,7 @@ open_stream(SiftAggSortScan *s, SiftProjRead *read, PartDead *dead, const SiftPr
 }
 
 /* One stream of each projection part of served base part i for each value of the statement's list, or one stream per projection part when it has none */
-static void
+static bool
 open_part_streams(SiftAggSortScan *s, int i, const SiftProjPred *const *streams, int nstreams)
 {
 	const SiftProjLink *l = sift_proj_link_of(&s->src->parts, s->ctx.base.part[i].part_gen);
@@ -286,8 +288,13 @@ open_part_streams(SiftAggSortScan *s, int i, const SiftProjPred *const *streams,
 
 		s->nparts++;
 		for (int v = 0; v < nstreams; v++)
+		{
 			open_stream(s, read, dead, streams[v], s->src->serve[i].why == SPW_COL_DELTA);
+			if (MemoryContextMemAllocated(CurrentMemoryContext, true) > sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) / 2)
+				return false;
+		}
 	}
+	return true;
 }
 
 /* false: the rest of the relation could not be read as cells, or its rows would not fit in work_mem */
@@ -298,9 +305,8 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 	const SiftProjSpec *spec = &s->src->spec;
 	SiftAggSortUse use = sift_agg_sort_use(spec, q);
 	int			in_idx = sift_agg_in_seek_pred_index(spec, &use, h->preds, h->npreds);
-	/* check-memory: allow one copy of the constants from one predicate */
-	SiftProjConst *vals = in_idx >= 0 ? palloc(h->preds[in_idx].nvals * sizeof(*vals)) : NULL;
-	int			nvals = in_idx >= 0 ? sift_agg_in_seek_values(&h->preds[in_idx], vals) : 1;
+	int			nvals = 1;
+	SiftProjConst *vals = NULL;
 	const SiftProjPred **preds;
 	int			leaves[2 * SIFT_PROJ_MAX_COLS + SAGG_P_MAX];
 	int			nleaves = rest_leaves(q, spec, leaves),
@@ -308,8 +314,28 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 	uint64	   *skip = sift_agg_proj_served_gens(&s->ctx, s->src, &nskip);
 	uint64		nproj = 0;
 	uint64		slots;
-	const uint64 copies = in_idx >= 0 ? (uint64) h->npreds * nvals : 0;
+	Size		budget = sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) / 2;
+	const Size	held = MemoryContextMemAllocated(CurrentMemoryContext, true);
+	const Size	per_stream = SIFT_MEM_INIT_BLOCK + sizeof(PartStream) + h->store->ncols * sizeof(SiftCell)
+		+ sizeof(SiftProjStream) + sizeof(uint64) + sizeof(SiftCell *);
+	uint64		copies = 0;
 
+	sift_phase_visit(sift_resource_id(agg_projection_merge, open_streams_visits, count));
+	if (held >= budget)
+		return false;
+	budget -= held;
+	if (in_idx >= 0)
+	{
+		const SiftProjPred *in = &h->preds[in_idx];
+		const uint64 bytes = (uint64) in->nvals * sizeof(*vals);
+
+		if (bytes > Min(MaxAllocSize, budget))
+			return false;
+		budget -= bytes;
+		vals = palloc(bytes);
+		nvals = sift_agg_in_seek_values(in, vals);
+		copies = (uint64) h->npreds * nvals;
+	}
 	for (int i = 0; i < s->ctx.base.n; i++)
 		if (s->src->serve[i].serve != SPS_BASE)
 		{
@@ -321,7 +347,8 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 		}
 	slots = Max(nproj, 1) * nvals;
 
-	if (slots > MaxAllocSize / sizeof(PartStream) || copies > MaxAllocSize / sizeof(SiftProjPred))
+	if (slots > MaxAllocSize / sizeof(PartStream) || copies > MaxAllocSize / sizeof(SiftProjPred) ||
+		slots > budget / per_stream || copies * sizeof(SiftProjPred) > budget - slots * per_stream)
 		return false;
 	preds = palloc(Max((Size) nvals, 1) * sizeof(*preds)); /* check-memory: allow at most one pointer per stream slot */
 	if (in_idx < 0)
@@ -357,12 +384,13 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 		for (int j = 0; j < nleaves; j++)
 			s->want[i] |= s->pps->lay[i].leaf == leaves[j];
 	s->rest = sift_proj_topk_new(&s->order, &s->ctx.cols, h->store->ncols, q->limit);
-	s->merge = sift_proj_merge_new(&s->order, &s->ctx.cols, q->limit);
+	s->merge = sift_proj_merge_new(&s->order, &s->ctx.cols, q->limit, slots + 1);
 	for (int i = 0; i < s->ctx.base.n; i++)
 		if (s->src->serve[i].serve != SPS_BASE)
 		{
 			CHECK_FOR_INTERRUPTS();
-			open_part_streams(s, i, preds, nvals);
+			if (!open_part_streams(s, i, preds, nvals))
+				return false;
 		}
 	MemoryContextDelete(s->seek_cx);
 	s->nbase = s->ctx.base.n - nskip;
@@ -376,7 +404,8 @@ open_streams(SiftAggSortScan *s, const SiftAggProjQuery *q)
 SiftAggSortScan *
 sift_agg_proj_sort_begin(const SiftAggProjHost *h, const SiftAggProjQuery *rq, SiftAggSortVetFn vet, void *vet_arg, bool vet_all, MemoryContext cx)
 {
-	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext scan_cx = sift_mem_allocset_create(cx, "sift projection streams");
+	MemoryContext old = MemoryContextSwitchTo(scan_cx);
 	SiftAggSortScan *s = palloc0(sizeof(SiftAggSortScan));
 	SiftAggProjQuery q = query_with_preds(h, rq);
 	SiftAggProjChoice ch;
@@ -406,6 +435,7 @@ none_open:
 	sift_agg_proj_sort_end(s);
 none:
 	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scan_cx);
 	return NULL;
 }
 

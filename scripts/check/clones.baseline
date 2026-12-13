@@ -202,7 +202,7 @@ src/col/f2/agg/two_preagg.c	34
 src/col/f2/agg/two_preagg_derived.c	8
 src/col/f2/agg/two_preagg_par.c	9
 src/col/f2/agg/two_preagg_spine.c	8
-src/col/f2/agg/two_scope/collect.c	23
+src/col/f2/agg/two_scope/collect.c	22
 src/col/f2/agg/two_scope/emit.c	8
 src/col/f2/agg/two_scope/plan.c	8
 src/col/f2/agg/unnest/cols.c	8
