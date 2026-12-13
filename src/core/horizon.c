@@ -15,6 +15,7 @@
 #include "core/catname.h"
 #include "core/dispatch.h"
 #include "core/horizon.h"
+#include "core/maint/maint.h"
 #include "core/part_lock.h"
 
 #define MAX_VACUUM_READ_HOLDS	32
@@ -302,6 +303,10 @@ sift_standby_replay_floor(void)
 {
 	XLogRecPtr floor = PG_UINT64_MAX;
 
+#ifdef SIFT_TESTING
+	if (sift_test_cut_with_standby)
+		return PG_UINT64_MAX;
+#endif
 	for (int i = 0; i < max_wal_senders; i++)
 	{
 		WalSnd *w = &WalSndCtl->walsnds[i];
