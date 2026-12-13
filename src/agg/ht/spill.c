@@ -200,8 +200,8 @@ set_free(SpillSet *ss)
 	}
 }
 
-/* In the exact AllocSet, the BufFile buffer, header and segment pointer fit in two blocks. */
-#define SPILL_FILE_BYTES	((uint64) 2 * BLCKSZ)
+/* The exact AllocSet allocates a BufFile buffer directly, with one small block for metadata. */
+#define SPILL_FILE_BYTES	((uint64) BLCKSZ + SIFT_MEM_EXACT_BLOCK)
 
 static uint32
 spill_partitions(uint64 budget)
