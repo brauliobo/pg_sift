@@ -222,7 +222,8 @@ BEGIN
 	SET LOCAL enable_indexscan = on;
 	SET LOCAL enable_bitmapscan = on;
 	SET LOCAL enable_indexonlyscan = on;
-	SET LOCAL max_parallel_workers_per_gather = 2;
+	-- Pin 1 worker (leader off) so per-worker cold wide_blk_lru reads are 1:1 across p3 and p20; par_wide_diff tests 2 workers
+	SET LOCAL max_parallel_workers_per_gather = 1;
 	SET LOCAL parallel_leader_participation = off;
 	SET LOCAL parallel_setup_cost = 0;
 	SET LOCAL parallel_tuple_cost = 0;
