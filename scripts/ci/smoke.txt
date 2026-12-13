@@ -67,3 +67,4 @@ col/f2/cic_prebuilt_patch_reclaim
 agg/par/table_cddir_epoch
 col/f2/tail_reloc_meta_reserve
 col/f2/scope_no_spill_skew
+table/f2/vacuum_tail_room
