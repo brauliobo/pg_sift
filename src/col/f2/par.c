@@ -30,6 +30,7 @@
 typedef struct PartStream
 {
 	SiftPlanStream stream;
+	SiftPlanPartMatch match;
 	SiftPlanVisit visit;
 	void	   *state;
 	MemoryContext part_cx;
@@ -86,6 +87,14 @@ visit_part(PartStream *p, const SiftPartitionEntry *e, const SiftPartTailView *t
 }
 
 static bool
+stream_part_match(const SiftPartitionEntry *e, void *arg)
+{
+	PartStream *p = arg;
+
+	return p->match(e, p->state);
+}
+
+static bool
 stream_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 version, void *arg)
 {
 	sift_phase_visit(sift_resource_id(col_scan_schedule, stream_partition_visits, count));
@@ -93,6 +102,10 @@ stream_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailVi
 	SiftSourceCursor cursor;
 	SiftSourcePage page;
 
+#ifdef SIFT_TESTING
+	if (p->match != NULL)
+		sift_f2_note_plan_tail_hydration(tv);
+#endif
 	sift_source_begin(&cursor, e);
 	while (sift_source_next(rel, e, &cursor, &page))
 	{
@@ -106,9 +119,10 @@ stream_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailVi
 }
 
 Size
-sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg, SiftPlanVisit visit, void *state)
+sift_f2_stream_parts_matching(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg,
+							  SiftPlanPartMatch match, SiftPlanVisit visit, void *state)
 {
-	PartStream p = {.stream = {emit, arg, CurrentMemoryContext, NULL, bytes},.visit = visit,.state = state};
+	PartStream p = {.stream = {emit, arg, CurrentMemoryContext, NULL, bytes},.match = match,.visit = visit,.state = state};
 	SiftStructRead read;
 
 	if (bytes < sift_f2_plan_window())
@@ -125,7 +139,7 @@ sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit,
 	{
 		SiftManifestWalk walk = sift_manifest_walk_open(&read);
 
-		sift_manifest_walk_partitions(&walk, stream_partition, &p);
+		sift_manifest_walk_matching_partitions(&walk, match != NULL ? stream_part_match : NULL, stream_partition, &p);
 		sift_manifest_walk_close(&walk);
 	}
 	PG_FINALLY();
@@ -136,6 +150,12 @@ sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit,
 	MemoryContextSwitchTo(p.stream.caller);
 	MemoryContextDelete(p.stream.cx);
 	return p.stream.peak;
+}
+
+Size
+sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg, SiftPlanVisit visit, void *state)
+{
+	return sift_f2_stream_parts_matching(rel, snap, bytes, emit, arg, NULL, visit, state);
 }
 
 typedef struct PlanBuild
@@ -295,6 +315,15 @@ stream_unit(void *arg, SiftPlanStream *stream, const SiftPartitionEntry *e, cons
 	plan_unit(s, rel, &(F2Unit) {e, d, NULL, tv, version}, &p->build);
 }
 
+static bool
+par_stream_match(const SiftPartitionEntry *e, void *arg)
+{
+	const IndexStream *p = arg;
+	const F2Scan *s = p->scan->opaque;
+
+	return sift_f2_entry_meets_keys(e, &s->keys);
+}
+
 Size
 sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void *arg)
 {
@@ -310,7 +339,7 @@ sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void 
 		return 0;
 	if (!s->compiled)
 		compile_preds(s, sift_col_rel(rel)->schema);
-	return sift_f2_stream_parts(rel, snap, bytes, emit, arg, stream_unit, &p);
+	return sift_f2_stream_parts_matching(rel, snap, bytes, emit, arg, par_stream_match, stream_unit, &p);
 }
 
 /* What a participant keeps between the runs of granules it takes: the pending deletes of the partition and the part it has open */
