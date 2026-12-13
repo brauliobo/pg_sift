@@ -458,7 +458,6 @@ typedef struct News
 	Settled		st;
 	SiftColDeltaCollector *c;
 	SiftColDeltaCollector *tail;
-	MemoryContext c_cx;
 	SiftColDeltaOps ops;
 	SiftColDeltaOps tail_ops;
 	uint64		part_gen;
@@ -480,12 +479,8 @@ collect_news(void *arg, BlockNumber blk, const char *page, uint32 from_used)
 	if (n->cut_page == NULL)
 	{
 		uint32		cut = sift_col_delta_page_cut(page, from_used, n->part_gen, settled_keep, &n->st);
-		MemoryContext old = n->c_cx != NULL ? MemoryContextSwitchTo(n->c_cx) : NULL;
-		bool		ok = sift_col_delta_collect_page(n->c, page, from_used, cut, n->part_gen, n->ngranules, n->settled_granule, &n->ops, &why);
 
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
-		if (!ok)
+		if (!sift_col_delta_collect_page(n->c, page, from_used, cut, n->part_gen, n->ngranules, n->settled_granule, &n->ops, &why))
 			return false;
 		if (cut == used)
 			return true;
@@ -538,9 +533,8 @@ static bool
 slot_build(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngranules, uint32 granule, const SiftColDeltaAnchor *a,
 			 const SiftPartTailView *view_tail, uint64 ver, SiftTblVis *vis, SiftColDeltaPartMap **map)
 {
-	MemoryContext c_cx = s->map == NULL ? sift_col_delta_part_map_context(CurrentMemoryContext) : NULL;
 	News		n = {.st = {.vis = vis,.writers = {.settled_through = s->writers.settled_through}},
-		.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),.c_cx = c_cx,
+		.c = sift_col_delta_collector_new(),.tail = sift_col_delta_collector_new(),
 		.part_gen = s->key.part_gen,.ngranules = ngranules,.granule = granule,.settled_granule = s->key.granule};
 	SiftColDeltaPrune prune = {.part_gen = s->key.part_gen,.attnum_bloom = s->built_bloom == ALL_ATTRS ? 0 : s->built_bloom | sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP),
 		.by_granule = s->key.granule != PG_UINT32_MAX,.granule_lo = s->key.granule,.granule_hi = s->key.granule};
@@ -557,19 +551,8 @@ slot_build(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngr
 		advanced = sift_col_delta_watch_read_safe(rel, entry, a, &s->watch, &prune, collect_news, &n, &r);
 	if (advanced)
 	{
-		SiftColDeltaPartMap *base;
+		SiftColDeltaPartMap *base = map_with(s->map, s->map != NULL, n.c, s->key.part_gen, ngranules);
 
-		if (c_cx != NULL)
-		{
-			MemoryContext old = MemoryContextSwitchTo(c_cx);
-			SiftColDeltaPartMap *took = sift_col_delta_part_map_take(n.c, s->key.part_gen, ngranules);
-
-			MemoryContextSwitchTo(old);
-			base = sift_col_delta_part_map_share(c_cx, took);
-			c_cx = NULL;
-		}
-		else
-			base = map_with(s->map, true, n.c, s->key.part_gen, ngranules);
 		slot_cover(s, a, &r, base, &n);
 		sift_col_delta_collector_free(n.c);
 		n.c = NULL;
@@ -582,8 +565,6 @@ slot_build(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint32 ngr
 		pfree(n.cut_page);
 	if (n.c != NULL)
 		sift_col_delta_collector_free(n.c);
-	if (c_cx != NULL)
-		MemoryContextDelete(c_cx);
 	sift_col_delta_collector_free(n.tail);
 	return advanced;
 }

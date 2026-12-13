@@ -4316,10 +4316,9 @@ col/f2/par.c	loop	plan_unit
 col/f2/par.c	loop*2	plan_span stream_partition
 col/f2/part/dyn_part.c	allocate*7 loop*4	sift_dyn_part_build_sec
 col/f2/part/dyn_part.c	loop	find_sec
-col/f2/part/format.c	allocate	move_stream_pieces
+col/f2/part/format.c	allocate	move_stream_pieces open_at read_page_copy
 col/f2/part/format.c	allocate loop	open_packed part_abandon_quiet
 col/f2/part/format.c	allocate loop*2	sift_part_inline_sections
-col/f2/part/format.c	allocate read	read_page_copy
 col/f2/part/format.c	allocate*2 loop*5	write_stream
 col/f2/part/format.c	allocate*3 loop*2	parse_part sift_part_in_memory
 col/f2/part/format.c	allocate*3 loop*3	sift_part_move_tail_guarded
@@ -4328,7 +4327,7 @@ col/f2/part/format.c	loop	extent_reserve fits_header_page part_desc write_moved_
 col/f2/part/format.c	loop write	sift_part_write_header_page
 col/f2/part/format.c	loop*2	sift_part_alloc tid_envelope
 col/f2/part/format.c	loop*3	copy_stream_pieces
-col/f2/part/format.c	read	copy_stream_page
+col/f2/part/format.c	read	copy_stream_page read_page_into
 col/f2/part/format.h	allocate*2	sift_part_buf_reserve
 col/f2/part/idx.h	allocate	sift_u64_set_init
 col/f2/part/idx.h	allocate loop*2	sift_part_gen_idx_init
@@ -5294,14 +5293,14 @@ col/granule/part/join.c	loop*5	sift_parts_joinable
 col/granule/part/range_zone.c	allocate loop	sift_range_zone_types
 col/granule/part/range_zone.c	loop	sift_range_zone_build sift_range_zone_join
 col/granule/part/range_zone.c	loop*2	zone_of_range
-col/granule/part/read.c	allocate	lazy_granule_init part_aux read_fsst_dict sift_lazy_granule_open_desc sift_part_read_granule_cols sift_part_read_tstride
+col/granule/part/read.c	allocate	lazy_granule_init part_aux read_fsst_dict read_zstd_dict sift_lazy_granule_open_desc sift_part_read_granule_cols sift_part_read_tstride
 col/granule/part/read.c	allocate callback loop	sift_part_dict_load
 col/granule/part/read.c	allocate loop	granule_chunks_taken sift_lazy_granule_load sift_part_dict_strings sift_part_dicts_verify sift_part_read_granule_into vers_before
 col/granule/part/read.c	allocate*2 loop	sift_part_read_vers tstride_aux
 col/granule/part/read.c	allocate*2 loop*4	sift_lazy_granule_open_batch
 col/granule/part/read.c	allocate*3	sift_part_read_nonnull_rows
 col/granule/part/read.c	allocate*3 loop	sift_part_dicts
-col/granule/part/read.c	allocate*4 loop*3	read_str_dict
+col/granule/part/read.c	allocate*5 loop*3	read_str_dict
 col/granule/part/read.c	loop	read_granule_ranges sift_part_codec_dicts str_dict_ascends
 col/granule/part/read_tids.c	allocate*2	sift_part_read_tids
 col/granule/part/read_tids.c	allocate*2 loop*4	sift_part_visit_tids

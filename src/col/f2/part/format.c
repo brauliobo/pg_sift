@@ -628,14 +628,21 @@ sift_part_in_memory(Relation rel, const SiftPartIn *in, SiftPartDesc *d)
 	return parse_part(rel, image, fixed + inline_bytes, InvalidBlockNumber, in->part_gen, in->part_id, false);
 }
 
+static void
+read_page_into(Relation rel, BlockNumber blk, Page out)
+{
+	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+
+	memcpy(out, BufferGetPage(buf), BLCKSZ);
+	UnlockReleaseBuffer(buf);
+}
+
 static Page
 read_page_copy(Relation rel, BlockNumber blk)
 {
-	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 	Page		page = palloc(BLCKSZ);
 
-	memcpy(page, BufferGetPage(buf), BLCKSZ);
-	UnlockReleaseBuffer(buf);
+	read_page_into(rel, blk, page);
 	return page;
 }
 
@@ -747,8 +754,12 @@ open_packed(Relation rel, Page page, BlockNumber blk, uint64 part_gen, uint32 pa
 static SiftPart *
 open_at(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id, int slot_hint)
 {
-	Page		page = read_page_copy(rel, header_blk);
+	PGAlignedBlock img;
+	Page		page = (Page) img.data;
+	uint32		used;
+	char	   *payload;
 
+	read_page_into(rel, header_blk, page);
 	if (sift_page_layout_ok(page) && SiftPageGetOpaque(page)->type == SIFT_PT_PACKED_PART)
 		return open_packed(rel, page, header_blk, part_gen, part_id, slot_hint);
 	if (slot_hint >= 0)
@@ -756,7 +767,10 @@ open_at(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id, i
 	sift_page_expect(rel, page, header_blk, SIFT_PT_PARTHDR, part_gen, SIFT_PART_ID_ANY);
 	if (!sift_page_sum_ok(page))
 		SIFT_SEG_CORRUPT(rel, part_gen, "Block %u: the header of the part has the wrong checksum.", header_blk);
-	return parse_part(rel, SiftPageGetData(page), SiftPageGetUsed(page), header_blk, part_gen, SiftPageGetOpaque(page)->part_id, false);
+	used = SiftPageGetUsed(page);
+	payload = palloc(Max(used, 1));
+	memcpy(payload, SiftPageGetData(page), used);
+	return parse_part(rel, payload, used, header_blk, part_gen, SiftPageGetOpaque(page)->part_id, false);
 }
 
 SiftPart *

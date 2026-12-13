@@ -24,7 +24,7 @@
 
 /* The strings of a dictionary of the part (SIFT_DICT_KIND_STR), decoded from their lists of SIFT_DICTS_CHUNK */
 static void
-read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *sec, const SiftDictsEntry *e, SiftPartDict *d)
+read_str_dict(Relation rel, const SiftPart *part, MemoryContext dst, const char *sec, const SiftDictsEntry *e, SiftPartDict *d)
 {
 	SiftSpan	rest = sift_span_make(sec, e->len);
 	uint32		total = 0;
@@ -52,7 +52,7 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part is cut short.");
 		if (!sift_span_try_take(&rest, MAXALIGN((uint64) blen), &blob) || nstr > e->n - total)
 			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A chunk of a dictionary of the part does not fit it.");
-		sift_cc_decode_strs(cx, sift_span_ptr(blob), blen, nstr, nstr, 0, &coff, &cbytes);
+		sift_cc_decode_strs(CurrentMemoryContext, sift_span_ptr(blob), blen, nstr, nstr, 0, &coff, &cbytes);
 		if ((uint64) total + nstr + 1 > offcap)
 		{
 			offcap = Min((uint64) e->n + 1, Max(offcap * 2, (uint64) total + nstr + 1));
@@ -80,34 +80,59 @@ read_str_dict(Relation rel, const SiftPart *part, MemoryContext cx, const char *
 	}
 	if (total != e->n)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A dictionary of the part holds %u strings, its table says %u.", total, e->n);
-	d->bytes = bytes;
+	if (dst != CurrentMemoryContext)
+	{
+		Size		off_bytes = (Size) (d->n + 1) * sizeof(uint32);
+		/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
+		char	   *buf = MemoryContextAllocHuge(dst, off_bytes + (Size) used);
+
+		memcpy(buf, d->off, off_bytes);
+		if (used > 0)
+			memcpy(buf + off_bytes, bytes, (Size) used);
+		pfree(d->off);
+		pfree(bytes);
+		d->off = (uint32 *) buf;
+		d->bytes = buf + off_bytes;
+	}
+	else
+		d->bytes = bytes;
 }
 
 /* The table of symbols all the chunks of a column of the part are coded by (SIFT_DICT_KIND_FSST) */
 static void
-read_fsst_dict(Relation rel, const SiftPart *part, const char *sec, const SiftDictsEntry *e, SiftPartDict *d)
+read_fsst_dict(Relation rel, const SiftPart *part, MemoryContext dst, const char *sec, const SiftDictsEntry *e, SiftPartDict *d)
 {
-	d->fsst = palloc(sizeof(SiftFsst));
-	if (e->len > UINT32_MAX || sift_fsst_read_table(d->fsst, (const uint8 *) sec, (uint32) e->len) == 0)
+	SiftFsst	tmp;
+
+	if (e->len > UINT32_MAX || sift_fsst_read_table(&tmp, (const uint8 *) sec, (uint32) e->len) == 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The table of symbols of a column of the part is damaged.");
+	d->fsst = MemoryContextAlloc(dst, sizeof(SiftFsst));
+	memcpy(d->fsst, &tmp, sizeof(SiftFsst));
 	d->n = d->fsst->nsym;
 }
 
 /* The zstd dictionary the string bytes of all the chunks of a column of the part are compressed with (SIFT_DICT_KIND_ZSTD); its handle goes with the memory context of the dictionaries */
 static void
-read_zstd_dict(Relation rel, const SiftPart *part, MemoryContext cx, char *sec, const SiftDictsEntry *e, SiftPartDict *d)
+read_zstd_dict(Relation rel, const SiftPart *part, MemoryContext dst, const char *sec, const SiftDictsEntry *e, SiftPartDict *d)
 {
+	char	   *zbytes;
 
 	if (e->len != e->n || e->len < SIFT_ZSTD_DICT_MIN_BYTES || e->len > SIFT_ZSTD_DICT_MAX_BYTES)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The zstd dictionary of a column of the part has a length of %llu.", (unsigned long long) e->len);
-	d->bytes = sec;
-	d->n = e->n;
-	d->zstd_ddict = sift_colz_zstd_create_ddict(cx, d->bytes, e->len);
-	if (d->zstd_ddict == NULL && sift_colz_available(SIFT_CC_ALG_ZSTD))
-		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The zstd dictionary of a column of the part does not load.");
+	/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
+	zbytes = MemoryContextAllocHuge(dst, (Size) e->len);
+	memcpy(zbytes, sec, (Size) e->len);
+	d->zstd_ddict = sift_colz_zstd_create_ddict(dst, zbytes, e->len);
 	if (d->zstd_ddict == NULL)
+	{
+		pfree(zbytes);
+		if (sift_colz_available(SIFT_CC_ALG_ZSTD))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The zstd dictionary of a column of the part does not load.");
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift part requires zstd dictionary support"),
 						errhint("Install, on every node that reads the index, the pg_sift release that wrote it (built with zstd).")));
+	}
+	d->bytes = zbytes;
+	d->n = e->n;
 }
 
 const SiftPartDicts *
@@ -204,7 +229,7 @@ sift_part_dicts_verify(Relation rel, const SiftPart *part)
 				str_dict_ascends(rel, part, &d);
 				break;
 			case SIFT_DICT_KIND_FSST:
-				read_fsst_dict(rel, part, bytes, e, &d);
+				read_fsst_dict(rel, part, cx, bytes, e, &d);
 				break;
 			case SIFT_DICT_KIND_ZSTD:
 				read_zstd_dict(rel, part, cx, bytes, e, &d);
@@ -225,8 +250,7 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 		SiftPartDict *d = &ds->d[i];
 		const SiftDictsEntry *e = &ds->dir[i];
 		const SiftSecDirEntry *sec;
-		MemoryContext cx,
-					old;
+		MemoryContext part_cx;
 		SiftPartDict decoded;
 		char	   *bytes;
 
@@ -235,8 +259,7 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 		if (d->n != 0)
 			return d;
 		sec = sift_part_section(part, SEC_DICTS);
-		cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache f2 part dictionary");
-		old = MemoryContextSwitchTo(cx);
+		part_cx = GetMemoryChunkContext((void *) part);
 		/* check-memory: allow one part dictionary, bounded by SEC_DICTS */
 		bytes = MemoryContextAllocHuge(CurrentMemoryContext, Max(e->len, 1));
 		sift_part_read_section_bytes(rel, part, sec, e->off, e->len, bytes);
@@ -244,24 +267,22 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 		switch (kind)
 		{
 			case SIFT_DICT_KIND_STR:
-				read_str_dict(rel, part, cx, bytes, e, &decoded);
+				read_str_dict(rel, part, part_cx, bytes, e, &decoded);
 				break;
 			case SIFT_DICT_KIND_FSST:
-				read_fsst_dict(rel, part, bytes, e, &decoded);
+				read_fsst_dict(rel, part, part_cx, bytes, e, &decoded);
 				break;
 			case SIFT_DICT_KIND_ZSTD:
-				read_zstd_dict(rel, part, cx, bytes, e, &decoded);
+				read_zstd_dict(rel, part, part_cx, bytes, e, &decoded);
 				break;
 		}
-		if (kind != SIFT_DICT_KIND_ZSTD)
-			pfree(bytes);
-		MemoryContextSwitchTo(old);
-		sift_cache_adopt_in(cx, GetMemoryChunkContext((void *) part));
+		pfree(bytes);
 		d->off = decoded.off;
 		d->bytes = decoded.bytes;
 		d->fsst = decoded.fsst;
 		d->zstd_ddict = decoded.zstd_ddict;
 		d->n = decoded.n;
+		sift_cache_resync_context(part_cx);
 		sift_cache_commit();
 		return d;
 	}
