@@ -14,6 +14,7 @@ TESTING_REGRESS += col/f2/build_range_partitions
 TESTING_REGRESS += col/f2/build_regress
 TESTING_REGRESS += col/f2/build_shred_stage
 TESTING_REGRESS += col/f2/build_stage_epoch_deletes
+TESTING_REGRESS += col/f2/build_stage_spill_files
 TESTING_REGRESS += col/f2/build_stage_temp_epochs
 TESTING_REGRESS += col/f2/build_unique_stage
 TESTING_REGRESS += col/f2/bulk_extent_orphans

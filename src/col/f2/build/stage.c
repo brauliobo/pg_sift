@@ -183,11 +183,13 @@ sift_f2_stage_begin(Relation index, const SiftF2Rel *f, const SiftF2BuildRange *
 	if (!parallel && !direct_spill)
 		st->pool_cx = sift_mem_allocset_create(cx, "sift f2 stage pool");
 	{
-		const Size	max_b = Min((Size) Min(nparts, SIFT_STAGE_DIRECT_BUCKETS),
-								Min((Size) Max(1, nparts / Max(nparticipants, 1)),
-									Max((Size) 1, budget / ((Size) 128 * 1024))));
+		const Size	participants = (Size) Max(nparticipants, 1);
+		/* A reclaimable bucket can open one file per participant. */
+		const Size	bucket_bytes = Max((Size) 1 << 20, participants * (512 * 1024));
+		const Size	max_b = Min((Size) SIFT_STAGE_DIRECT_BUCKETS,
+								Min((Size) nparts / participants, budget / (128 * 1024)));
 
-		st->nbuckets = (int) Max(1, Min(max_b, est_stage_bytes / ((Size) 1 << 20)));
+		st->nbuckets = (int) Max(1, Min(max_b, est_stage_bytes / bucket_bytes));
 	}
 	st->spill_buckets = palloc0((Size) Max(st->nbuckets, 1) * sizeof(BufFile *));
 	st->caplocal = Max(32, nparts * 2);

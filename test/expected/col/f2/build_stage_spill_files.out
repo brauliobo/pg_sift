@@ -1,0 +1,4 @@
+\set ECHO none
+parallel spill|t|t|t|t
+heap parity|t|t
+integrity|t
