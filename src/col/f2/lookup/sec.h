@@ -70,8 +70,6 @@ typedef struct SiftDerivedListPart
 	const SiftDerivedListRefSpan *refs;
 	const char *ref_data;
 	bool		lookup_stale;
-	bool		checked_validation;
-	struct SiftDerivedListCache *validation;
 } SiftDerivedListPart;
 
 extern SiftDerivedListPart *sift_derived_list_open(Relation rel, const SiftPart *part);

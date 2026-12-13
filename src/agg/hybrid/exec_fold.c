@@ -565,6 +565,12 @@ par_iter_hit(void *arg, SiftKey *key, float4 *score)
 	}
 }
 
+static Size
+parallel_bridge_budget(const SiftAggSpec *spec)
+{
+	return (Size) work_mem * 1024 / 2 / (spec->par_workers + 1);
+}
+
 static void
 agg_par_fold_morsel(void *arg, SiftAggGroup *group, BlockNumber blk_lo, BlockNumber blk_hi)
 {
@@ -608,7 +614,7 @@ agg_par_fold_morsel(void *arg, SiftAggGroup *group, BlockNumber blk_lo, BlockNum
 		sift_hybrid_open_visibility(h);
 		st->recheck_all = !sift_hybrid_rows_exact(h);
 		h->store.exact_quals = h->exact_quals;
-		h->run = sift_hybrid_begin(h->cxt, SIFT_HYB_BM25_TO_COL, &h->store, (Size) work_mem * 1024 / 2, vetted_later, h);
+		h->run = sift_hybrid_begin(h->cxt, SIFT_HYB_BM25_TO_COL, &h->store, parallel_bridge_budget(st->spec), vetted_later, h);
 	}
 	else
 	{
@@ -835,6 +841,8 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (!es->analyze)
 		return;
 	sift_hybrid_agg_par_explain(st->par, es, &chunks, &bridge_tids, &grans_seen, &grans_skipped, &rows_agg, &heap_vet_rows);
+	if (st->par != NULL)
+		ExplainPropertyInteger("Bridge Budget", "bytes", parallel_bridge_budget(st->spec), es);
 	ExplainPropertyInteger("Candidate Row Batches", NULL, chunks, es);
 	ExplainPropertyInteger("Candidate Tuple IDs", NULL, bridge_tids, es);
 	ExplainPropertyInteger("Granules Skipped", NULL, grans_skipped, es);

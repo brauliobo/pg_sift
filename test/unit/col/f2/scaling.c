@@ -32,7 +32,7 @@ pred_run_kind(int nvals, int kind, bool verify)
 	SiftColValue *vals = palloc0(nvals * sizeof(SiftColValue));
 	char	  **strs = palloc0(nvals * sizeof(char *));
 	SiftColPred p = {.op = SIFT_COLOP_IN,.nvals = nvals,.vals = vals};
-	SiftPredSet *ps = sift_f2_pred_sets_new(CurrentMemoryContext, 1);
+	SiftPredSet *ps = sift_f2_pred_sets_alloc(CurrentMemoryContext, 1, 4 * 1024 * 1024);
 	double		t0;
 	uint64		hits = 0;
 

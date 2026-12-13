@@ -4,6 +4,7 @@
 #ifndef SIFT_F2_PRED_H
 #define SIFT_F2_PRED_H
 
+#include "miscadmin.h"
 #include "col/am.h"
 #include "core/scan_types.h"
 #include "col/like/simd.h"
@@ -26,6 +27,8 @@ extern int	sift_f2_str_cmp(const char *a, uint32 alen, const char *b, uint32 ble
 typedef struct SiftPredSet
 {
 	MemoryContext cx;
+	Size	   *remaining;
+	bool		sorted;
 	bool		built;
 	bool		has_nan;
 	bool		needle_built;
@@ -59,6 +62,8 @@ extern bool sift_f2_in_str(SiftPredSet *ps, const SiftColPred *p, const char *s,
 
 /* The tests take no set (NULL) where the caller keeps none: the list is walked */
 /* One set for each of the n predicates, kept in cx */
+extern SiftPredSet *sift_f2_pred_sets_alloc(MemoryContext cx, int n, Size budget);
+
 extern SiftPredSet *sift_f2_pred_sets_new(MemoryContext cx, int n);
 
 /* Whether a comparison that gave c satisfies op */

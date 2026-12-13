@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/table.h"
 #include "catalog/pg_type_d.h"
@@ -312,9 +313,18 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 		}
 }
 
+typedef struct LookupValidation
+{
+	Oid			index;
+	Snapshot	snapshot;
+	SiftDerivedListCache *cache;
+} LookupValidation;
+
 void
 two_preagg_close_stored(TwoPreaggCtx *ctx)
 {
+	foreach_ptr(LookupValidation, v, ctx->validations)
+		sift_derived_cache_close(v->cache, AccessShareLock);
 	if (ctx->derived_cubes != NULL)
 	{
 		if (ctx->derived_cubes->derived != NULL)
@@ -567,45 +577,52 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 	}
 }
 
+static SiftDerivedListCache *
+validation_cache(TwoPreaggCtx *ctx, Relation index, const SiftF2GranOffer *o)
+{
+	sift_phase_visit(sift_resource_id(col_lookup_validation, validation_cache_visits, count));
+	const Oid	oid = RelationGetRelid(index);
+	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
+	const char *list = sift_list_lookup_option(index);
+	MemoryContext cx = ctx->validation_mem.root_cx;
+	MemoryContext old;
+	LookupValidation *v;
+
+	foreach_ptr(LookupValidation, entry, ctx->validations)
+		if (entry->index == oid && entry->snapshot == o->snap)
+			return entry->cache;
+	if (!list || sift_mem_would_exceed(&ctx->validation_mem, SIFT_MEM_MAX_BLOCK))
+		return NULL;
+	old = MemoryContextSwitchTo(cx);
+	v = palloc0(sizeof(*v));
+	v->index = oid;
+	v->snapshot = o->snap;
+	ctx->validations = lappend(ctx->validations, v);
+	const SiftListLookupSource source = {.index = index,.base = o->rel,.schema = o->schema,
+		.decl = sift_list_lookup_parse(list, GET_STRING_RELOPTION(options, unnest))};
+
+	v->cache = sift_derived_cache_open(&source, o->schema->ncols, NULL, o->snap, cx, &ctx->validation_mem);
+	MemoryContextSwitchTo(old);
+	return v->cache;
+}
+
 static bool
-lookup_granule_current(SiftDerivedListPart *lookup, const SiftF2GranOffer *o, const SiftDerivedRecord *record)
+lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const SiftF2GranOffer *o, const SiftDerivedRecord *record)
 {
 	const uint32 slot = sift_preagg_stored_slot(record, o->g);
+	SiftDerivedListCache *cache;
 	bool		ok;
 
 	if (lookup == NULL || !lookup->lookup_stale || !sift_derived_list_granule_dependent(lookup, slot))
 		return true;
-	if (lookup->refs == NULL || lookup->refs[slot].len == 0)
+	if (!record || !lookup->refs || !lookup->refs[slot].len)
 		return false;
-	if (!lookup->checked_validation)
-	{
-		Relation index = lookup->source;
-		const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
-		const char *list = sift_list_lookup_option(index);
-		MemoryContext old;
-		SiftDerivedListCache *cache;
-
-		if (record == NULL || list == NULL)
-			return false;
-		old = MemoryContextSwitchTo(lookup->cx);
-		const SiftListLookupSource source = {.index = index,.base = o->rel,.schema = o->schema,
-			.decl = sift_list_lookup_parse(list, GET_STRING_RELOPTION(options, unnest))};
-
-		cache = sift_derived_cache_open(&source, o->schema->ncols, NULL, o->snap, lookup->cx);
-		if (cache != NULL && !sift_derived_list_matches_view(lookup,
-			&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}))
-		{
-			sift_derived_cache_close(cache, AccessShareLock);
-			cache = NULL;
-		}
-		lookup->validation = cache;
-		lookup->checked_validation = true;
-		MemoryContextSwitchTo(old);
-	}
-	if (lookup->validation == NULL)
+	cache = validation_cache(ctx, lookup->source, o);
+	if (!cache || !sift_derived_list_matches_view(lookup,
+		&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}))
 		return false;
-	ok = sift_derived_list_refs_match(lookup, slot, lookup->validation);
-	MemoryContextReset(lookup->validation->scratch_cx);
+	ok = sift_derived_list_refs_match(lookup, slot, cache);
+	MemoryContextReset(cache->scratch_cx);
 	return ok;
 }
 
@@ -622,7 +639,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	MemoryContext old;
 
 	if (ctx->bound && pb->record == record && pb->stored == stored)
-		return pb->usable && lookup_granule_current(pb->derived, o, record);
+		return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
 	two_preagg_batch_flush(ctx);
 	if (ctx->derived_cubes != NULL)
 	{
@@ -697,7 +714,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	pb->pp = pp;
 	pb->record = record;
 	ctx->bound = true;
-	return pb->usable && lookup_granule_current(pb->derived, o, record);
+	return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
 }
 
 static void

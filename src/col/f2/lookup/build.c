@@ -238,7 +238,7 @@ begin(const SiftListLookupSource *source, int ncols, SiftDerivedListBuildView *v
 		cache = view->cache;
 	else if (view && !view->cache)
 	{
-		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext);
+		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext, NULL);
 		if (!cache)
 		{
 			view->cache_failed = true;
@@ -250,7 +250,7 @@ begin(const SiftListLookupSource *source, int ncols, SiftDerivedListBuildView *v
 	old = MemoryContextSwitchTo(cx);
 	if (!cache)
 	{
-		cache = sift_derived_cache_open(source, ncols, view, NULL, cx);
+		cache = sift_derived_cache_open(source, ncols, view, NULL, cx, NULL);
 		if (!cache)
 		{
 			MemoryContextSwitchTo(old);
@@ -650,7 +650,7 @@ sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
 		cache = view->cache;
 	else
 	{
-		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext);
+		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext, NULL);
 		if (cache == NULL)
 		{
 			view->cache_failed = true;

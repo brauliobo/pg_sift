@@ -2,6 +2,7 @@
  * agg/hybrid/quals.c - the structured quals of Sift Hybrid Scan (agg/hybrid/quals.h).
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include <math.h>
 
@@ -504,49 +505,51 @@ eval_ne(SiftHybExt *e, Datum d, MemoryContext cx)
 }
 
 static void
-eval_array(SiftHybExt *e, Datum d, MemoryContext cx)
+eval_array(SiftHybExt *e, Datum d, MemoryContext cx, Size *remaining)
 {
+	sift_phase_visit(sift_resource_id(agg_hybrid_arrays, eval_array_visits, count));
 	ArrayType  *a = DatumGetArrayTypeP(d);
-	Datum	   *el;
-	bool	   *nulls;
-	int			n;
-	bool		contains = e->qual.kind == SHQ_ARR_CONTAINS;
-	int			elemtype = ARR_ELEMTYPE(a);
+	ArrayIterator it = array_create_iterator(a, 0, NULL);
+	const bool	contains = e->qual.kind == SHQ_ARR_CONTAINS;
 	MemoryContext old = MemoryContextSwitchTo(cx);
+	Datum		value;
+	bool		isnull;
 
-	if (e->akind == SIFT_ARR_TEXT)
-		deconstruct_array(a, elemtype, -1, false, TYPALIGN_INT, &el, &nulls, &n);
-	else
-		deconstruct_array(a, elemtype, e->akind == SIFT_ARR_INT4 ? 4 : 8, e->akind == SIFT_ARR_INT8 ? FLOAT8PASSBYVAL : true, e->akind == SIFT_ARR_INT4 ? TYPALIGN_INT : TYPALIGN_DOUBLE, &el, &nulls, &n);
-	if (e->akind == SIFT_ARR_TEXT)
+	e->aq = palloc0(sizeof(SiftArrQuery));
+	e->aq->kind = e->akind;
+	while (array_iterate(it, &value, &isnull))
 	{
-		const uint8 **p = palloc(Max(n, 1) * sizeof(uint8 *));
-		uint32	   *len = palloc(Max(n, 1) * sizeof(uint32));
+		const uint8 *p = NULL;
+		uint32		len = 0;
+		int64		v = 0;
 
-		for (int i = 0; i < n; i++)
-			if (!nulls[i])
-			{
-				text	   *t = DatumGetTextPP(el[i]);
+		if (isnull)
+		{
+			e->aq->has_null = true;
+			continue;
+		}
+		if (e->akind == SIFT_ARR_TEXT)
+		{
+			text	   *t = DatumGetTextPP(value);
 
-				p[i] = (const uint8 *) VARDATA_ANY(t);
-				len[i] = VARSIZE_ANY_EXHDR(t);
-			}
-		e->aq = sift_arr_query_text(p, len, nulls, n);
+			p = (const uint8 *) VARDATA_ANY(t);
+			len = VARSIZE_ANY_EXHDR(t);
+		}
+		else
+			v = e->akind == SIFT_ARR_INT4 ? DatumGetInt32(value) : DatumGetInt64(value);
+		if (!sift_arr_query_add(e->aq, p, len, v, remaining))
+		{
+			e->to_heap = true;
+			break;
+		}
 	}
-	else
-	{
-		int64	   *v = palloc(Max(n, 1) * sizeof(int64));
-
-		for (int i = 0; i < n; i++)
-			v[i] = nulls[i] ? 0 : e->akind == SIFT_ARR_INT4 ? DatumGetInt32(el[i]) : DatumGetInt64(el[i]);
-		e->aq = sift_arr_query_int(e->akind, v, nulls, n);
-	}
+	array_free_iterator(it);
+	e->to_heap |= contains && e->aq->has_null;
+	if (!e->to_heap && e->aq->n)
+		e->aq->seen = palloc0_array(uint32, e->aq->n);
 	MemoryContextSwitchTo(old);
-	if (contains && e->aq->has_null)
-	{
-		e->to_heap = true;
+	if (e->to_heap)
 		return;
-	}
 	if (e->aq->n == 0)
 	{
 		e->unsat = !contains;
@@ -562,7 +565,7 @@ eval_array(SiftHybExt *e, Datum d, MemoryContext cx)
 }
 
 void
-sift_hybrid_ext_eval(SiftHybExt *e, ExprContext *econtext, MemoryContext cx)
+sift_hybrid_ext_eval(SiftHybExt *e, ExprContext *econtext, MemoryContext cx, Size *remaining)
 {
 	bool		isnull;
 	Datum		d = ExecEvalExprSwitchContext(e->rhs, econtext, &isnull);
@@ -585,7 +588,7 @@ sift_hybrid_ext_eval(SiftHybExt *e, ExprContext *econtext, MemoryContext cx)
 			break;
 		case SHQ_ARR_OVERLAP:
 		case SHQ_ARR_CONTAINS:
-			eval_array(e, d, cx);
+			eval_array(e, d, cx, remaining);
 			break;
 		case SHQ_NE:
 			eval_ne(e, d, cx);

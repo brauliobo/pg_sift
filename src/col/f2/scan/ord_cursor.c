@@ -1,9 +1,10 @@
 /*
  * col/f2/scan/ord_cursor.c - the cursors of the ordered scan of an index of format major 2 (col/f2/scan/ord_int.h). A cursor reads a part a window of rows of a granule at a time through the sink of
  * f2_scan.c (predicates, zones, deletion vectors and pending deletes decide the rows as for any scan): the first window is the first ORD_WIN_FIRST rows that pass the predicates and each next one doubles up to the point directory's
- * limit, after which a window is the rest of its granule, so a scan that stops after a few rows decodes a few rows of each part instead of its first granule.
+ * limit, then takes the share of the partition budget available to the cursor.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/scan/ord_int.h"
@@ -64,13 +65,37 @@ row_accepted(const SiftOrdStream *os, const OrdRow *o)
 	return true;
 }
 
+static void
+sort_row(SiftOrdStream *os, const OrdRow *row)
+{
+	sift_phase_visit(sift_resource_id(col_scan_ordered, sort_row_visits, count));
+	F2Scan	   *s = os->s;
+	TupleTableSlot *slot = s->put;
+
+	ExecClearTuple(slot);
+	slot->tts_values[0] = Int64GetDatum((int64) (row->tid << 1 | row->maybe));
+	slot->tts_isnull[0] = false;
+	for (int j = 0; j < s->nret; j++)
+	{
+		slot->tts_isnull[j + 1] = (row->retnull >> j) & 1;
+		slot->tts_values[j + 1] = slot->tts_isnull[j + 1] ? 0 : row->ret[j];
+	}
+	for (int k = 0; k < os->nkey; k++)
+	{
+		slot->tts_isnull[s->nret + 1 + k] = (row->knull >> k) & 1;
+		slot->tts_values[s->nret + 1 + k] = Int64GetDatum(row->key[k]);
+	}
+	ExecStoreVirtualTuple(slot);
+	tuplesort_puttupleslot(s->sort, slot);
+}
+
 void
 ord_sink(void *arg, const SiftF2Batch *b)
 {
 	OrdCursor  *c = arg;
 	SiftOrdStream *os = c->os;
 	const F2Scan *s = os->s;
-	const int	nlive = sift_f2_batch_rows(b);
+	const int	nlive = s->sort ? 1 : c->nrows + sift_f2_batch_rows(b);
 	MemoryContext old;
 
 	if (nlive > c->cap)
@@ -106,6 +131,12 @@ ord_sink(void *arg, const SiftF2Batch *b)
 				if (!sift_f2_view_datum(&os->schema->cols[s->ret_leaf[j]], &b->views[s->ret_leaf[j]], r, &o->ret[j],
 									 TupleDescAttr(s->itupdesc, s->ret_att[j] - 1)))
 					o->retnull |= 1U << j;
+			if (s->sort)
+			{
+				sort_row(os, o);
+				c->nrows = 0;
+				MemoryContextReset(c->datacx);
+			}
 		}
 	MemoryContextSwitchTo(old);
 }
@@ -146,7 +177,8 @@ req_all(const OrdCursor *c, uint32 gi)
 static OrdReq
 req_keep(const OrdCursor *c, OrdReq r)
 {
-	r.keep = !c->cached && c->nwin < ORD_WIN_DOUBLED ? ORD_WIN_FIRST << c->nwin : 0;
+	if (!c->cached)
+		r.keep = c->nwin < ORD_WIN_DOUBLED ? Min(ORD_WIN_FIRST << c->nwin, c->os->window_rows) : c->os->window_rows;
 	return r;
 }
 
@@ -205,7 +237,8 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 	if (c->pin == NULL)
 	{
 		scan_slab(os->rel, s, os->f, os->schema, c->e, c->l0_head, c->px, os->snap);
-		qsort_arg(c->rows, c->nrows, os->stride, row_qcmp, os);
+		if (c->nrows > 1)
+			qsort_arg(c->rows, c->nrows, os->stride, row_qcmp, os);
 		MemoryContextSwitchTo(old);
 		return;
 	}
@@ -233,6 +266,14 @@ cur_load(SiftOrdStream *os, OrdCursor *c, OrdReq q, bool fwd)
 	s->rowwin = (SiftF2RowWin) {0};
 	s->cands = NULL;
 	MemoryContextSwitchTo(old);
+}
+
+void
+ord_cur_sort(SiftOrdStream *os, OrdCursor *c)
+{
+	sift_phase_visit(sift_resource_id(col_scan_ordered, ord_cur_sort_visits, count));
+	for (uint32 i = 0; i < c->ngran; i++)
+		cur_load(os, c, c->pin ? req_all(c, i) : (OrdReq) {0}, true);
 }
 
 void
@@ -282,7 +323,7 @@ ord_cur_unstep(SiftOrdStream *os, OrdCursor *c, bool fwd)
 {
 	while (fwd ? c->pos == 0 : c->pos == c->nrows)
 	{
-		cur_load(os, c, win_before(c, fwd), fwd);
+		cur_load(os, c, req_keep(c, win_before(c, fwd)), !fwd);
 		c->pos = fwd ? c->nrows : 0;
 	}
 	c->pos += fwd ? -1 : 1;

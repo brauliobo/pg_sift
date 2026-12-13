@@ -309,6 +309,8 @@ lookup_entry_alloc(SiftDerivedListCache *c, Size need, Size budget)
 	lookup_table_hash *lookup = c->lookup;
 	const Size charge = MAXALIGN(need) + MAXIMUM_ALIGNOF;
 
+	if (!sift_validation_room(c, sift_derived_cache_charge(need)))
+		return NULL;
 	if (c->btree)
 	{
 		while (!dlist_is_empty(&c->lookup_lru) &&
@@ -323,7 +325,8 @@ lookup_entry_alloc(SiftDerivedListCache *c, Size need, Size budget)
 	{
 		const uint64 newsize = lookup->size * 2;
 
-		if (sift_derived_cache_room(c->lookup_cx, sizeof(LookupBucket) * newsize + need, budget))
+		if (sift_derived_cache_room(c->lookup_cx, sizeof(LookupBucket) * newsize + need, budget) &&
+			sift_validation_room(c, sift_derived_cache_charge(sizeof(LookupBucket) * newsize) + sift_derived_cache_charge(need)))
 			lookup_table_grow(lookup, newsize);
 		else if (c->btree)
 			lookup_evict(c);

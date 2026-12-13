@@ -102,7 +102,7 @@ typedef struct SiftTournOps
 	void		(*scan) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 } SiftTournOps;
 
-/* queue: the parallel participants' shared bound, NULL when serial; max_bytes bounds the rows kept beyond n + m for WITH TIES */
+extern bool sift_tourn_fits(uint64 rows, uint64 budget);
 extern SiftTournament *sift_tourn_create(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes, SiftMorselQueue *queue);
 extern void sift_tourn_free(SiftTournament *t);
 extern void sift_tourn_page_frontier(SiftTournament *t, uint32 capacity);

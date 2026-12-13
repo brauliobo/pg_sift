@@ -42,7 +42,6 @@ struct SiftTournament
 	uint32		depth;
 	SiftTopNWinRow *win;
 	uint32		win_len;
-	uint32		win_cap;
 	SiftTopNWinRow *tie;
 	uint32		tie_len;
 	uint32		tie_cap;
@@ -52,6 +51,20 @@ struct SiftTournament
 
 	SiftTournStats st;
 };
+
+static uint64
+tournament_bytes(uint64 rows)
+{
+	const uint64 tokens = SIFT_TOPN_FRONTIER;
+
+	return sizeof(SiftTournament) + tokens * sizeof(SiftTopNSchedTok) + rows * sizeof(SiftTopNWinRow);
+}
+
+bool
+sift_tourn_fits(uint64 rows, uint64 budget)
+{
+	return tournament_bytes(rows) <= budget;
+}
 
 SiftTournament *
 sift_tourn_create(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes, SiftMorselQueue *queue)
@@ -68,7 +81,9 @@ sift_tourn_create(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes
 	t = MemoryContextAllocZero(cxt, sizeof(SiftTournament));
 	t->spec = *spec;
 	t->k = spec->limit == 0 ? 0 : k;
-	t->max_tie_rows = Min(max_bytes, MaxAllocSize) / sizeof(SiftTopNWinRow);
+	const uint64 reserved = tournament_bytes(t->k);
+
+	t->max_tie_rows = reserved >= max_bytes ? 0 : Min(max_bytes - reserved, MaxAllocSize) / sizeof(SiftTopNWinRow);
 	t->queue = queue;
 	t->cxt = cxt;
 	return t;
@@ -370,11 +385,9 @@ win_down(SiftTournament *t, const SiftTopNWinRow *row)
 static void
 win_add(SiftTournament *t, const SiftTopNWinRow *row)
 {
-	if (t->win_len == t->win_cap)
-	{
-		t->win_cap = Min((uint64) Max(t->win_cap * 2, 64), t->k);
-		t->win = t->win ? repalloc(t->win, (Size) t->win_cap * sizeof(*t->win)) : MemoryContextAlloc(t->cxt, (Size) t->win_cap * sizeof(*t->win));
-	}
+	sift_phase_visit(sift_resource_id(agg_topn_winners, win_add_visits, count));
+	if (!t->win)
+		t->win = MemoryContextAlloc(t->cxt, (Size) t->k * sizeof(*t->win));
 	win_up(t, t->win_len++, row);
 }
 

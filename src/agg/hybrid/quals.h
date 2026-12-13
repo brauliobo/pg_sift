@@ -77,6 +77,6 @@ typedef struct SiftHybExt
 extern SiftHybExt *sift_hybrid_ext_init(PlanState *ps, const SiftHybQual *q, Expr *clause, int leaf);
 
 /* Evaluates the right hand side and makes the predicates; the text they point to lives in cx until the next evaluation */
-extern void sift_hybrid_ext_eval(SiftHybExt *e, ExprContext *econtext, MemoryContext cx);
+extern void sift_hybrid_ext_eval(SiftHybExt *e, ExprContext *econtext, MemoryContext cx, Size *remaining);
 
 #endif							/* SIFT_HYBRID_QUALS_H */

@@ -47,7 +47,7 @@ tournament_rows(const ParamListInfo params, const SiftAggTopNSpec *spec, uint64 
 	if (limit < 0 || offset < 0 || pg_add_s64_overflow(limit, offset, &sum) || sum > SIFT_TOURN_MAX_K)
 		return false;
 	*rows = limit == 0 ? 0 : (uint64) sum;
-	return true;
+	return sift_tourn_fits(*rows, (uint64) work_mem * 1024 / 4);
 }
 
 static SiftTournament *

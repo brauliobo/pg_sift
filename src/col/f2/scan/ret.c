@@ -3,9 +3,11 @@
  * attributes of the index, and the tuple the executor reads is formed from them (a heap tuple: an index tuple cannot hold a value of more than 8 kB)
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/tupmacs.h"
 #include "utils/builtins.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/numeric.h"
 #include "utils/uuid.h"
@@ -14,7 +16,7 @@
 
 #include "col/am.h"
 #include "col/f2/view.h"
-#include "col/f2/scan/int.h"
+#include "col/f2/scan/ord_int.h"
 #include "col/f2/scan/stream.h"
 #include "core/quarantine/quarantine.h"
 #include "core/float4.h"
@@ -95,15 +97,16 @@ sift_f2_amcanreturn(Relation index, int attno)
 	return sift_col_amcanreturn(index, attno);
 }
 
-static void
-sort_begin(F2Scan *s)
+void
+sift_f2_sort_begin(F2Scan *s, const SiftOrdStream *os)
 {
+	sift_phase_visit(sift_resource_id(col_scan_ordered, sort_begin_visits, count));
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
-	TupleDesc	desc = CreateTemplateTupleDesc(s->nret + 1);
-	AttrNumber	att = 1;
-	Oid			op = Int8LessOperator,
-				coll = InvalidOid;
-	bool		nulls_first = false;
+	const int	nkey = os ? os->nkey : 0;
+	TupleDesc	desc = CreateTemplateTupleDesc(s->nret + 1 + nkey);
+	AttrNumber	att[SIFT_BOUND_COMPS + 1];
+	Oid			op[SIFT_BOUND_COMPS + 1], coll[SIFT_BOUND_COMPS + 1] = {0};
+	bool		nulls_first[SIFT_BOUND_COMPS + 1] = {0};
 
 	TupleDescInitEntry(desc, 1, "addr", INT8OID, -1, 0);
 	for (int j = 0; j < s->nret; j++)
@@ -112,11 +115,20 @@ sort_begin(F2Scan *s)
 
 		TupleDescInitEntry(desc, j + 2, "c", att->atttypid, att->atttypmod, att->attndims);
 	}
+	for (int k = 0; k < nkey; k++)
+	{
+		att[k] = s->nret + 2 + k;
+		TupleDescInitEntry(desc, att[k], "key", INT8OID, -1, 0);
+		op[k] = os->desc[k] == os->fwd ? get_commutator(Int8LessOperator) : Int8LessOperator;
+		nulls_first[k] = os->nulls_first[k] == os->fwd;
+	}
+	att[nkey] = 1;
+	op[nkey] = os && !os->fwd ? get_commutator(Int8LessOperator) : Int8LessOperator;
 	sift_tupdesc_finalize(desc);
 	s->rowcx = AllocSetContextCreate(s->cx, "sift f2 returned row", ALLOCSET_SMALL_SIZES);
 	s->put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	s->get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-	s->sort = tuplesort_begin_heap(desc, 1, &att, &op, &coll, &nulls_first, work_mem, NULL, TUPLESORT_RANDOMACCESS);
+	s->sort = tuplesort_begin_heap(desc, nkey + 1, att, op, coll, nulls_first, os ? Max(64, work_mem / 2) : work_mem, NULL, TUPLESORT_RANDOMACCESS);
 	MemoryContextSwitchTo(old);
 }
 
@@ -138,6 +150,13 @@ sort_put_key(F2Scan *s, uint64 key)
 	sort_put_slot(s, s->put);
 }
 
+static void
+sort_begin(F2Scan *s)
+{
+	sift_f2_sort_begin(s, NULL);
+	sift_f2_stream_drain(s, sort_put_key);
+}
+
 void
 sift_f2_scan_sort_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool maybe, const ColView *views, int r)
 {
@@ -148,10 +167,7 @@ sift_f2_scan_sort_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool m
 	if (s->sort == NULL && s->nret == 0 && sift_f2_stream_put(s, key))
 		return;
 	if (s->sort == NULL)
-	{
 		sort_begin(s);
-		sift_f2_stream_drain(s, sort_put_key);
-	}
 	slot = s->put;
 	old = MemoryContextSwitchTo(s->rowcx);
 	ExecClearTuple(slot);

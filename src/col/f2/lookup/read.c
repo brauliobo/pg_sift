@@ -170,7 +170,6 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 void
 sift_derived_list_close(SiftDerivedListPart *dlp)
 {
-	sift_derived_cache_close(dlp->validation, AccessShareLock);
 	MemoryContextDelete(dlp->cx);
 }
 

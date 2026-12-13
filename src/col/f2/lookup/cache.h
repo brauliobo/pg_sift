@@ -92,6 +92,7 @@ typedef struct SiftDerivedEntitySlot
 
 struct SiftDerivedListCache
 {
+	SiftMemTracker *validation;
 	MemoryContext cx;
 	MemoryContext str_cx;
 	MemoryContext lookup_cx;
@@ -143,13 +144,19 @@ struct SiftDerivedListCache
 	uint32		next_part_id;
 };
 
+static inline bool
+sift_validation_room(SiftDerivedListCache *c, Size reserve)
+{
+	return !c->validation || !sift_mem_would_exceed(c->validation, reserve);
+}
+
 extern const SiftDerivedStr *sift_derived_str_intern_datum(SiftDerivedListCache *c, Datum value, MemoryContext fallback_cx, Size budget);
 extern void sift_derived_lookup_cache_init(SiftDerivedListCache *c);
 extern SiftDerivedLookupProbe *sift_derived_lookup_plan(const SiftListLookupResolved *r, Snapshot snap, MemoryContext cx, Size *size, SiftLookupStatus *status);
 extern void sift_derived_lookup_open_probe(SiftDerivedListCache *c, const SiftDerivedLookupProbe *probe);
 extern bool sift_derived_qual_direct(List *qual);
 extern bool sift_derived_scan_lookup(SiftDerivedListCache *c);
-extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx);
+extern SiftDerivedListCache *sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation);
 extern void sift_derived_cache_end_scans(SiftDerivedListCache *c);
 extern void sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock);
 extern void sift_derived_cache_prefetch_entities(SiftDerivedListCache *c, const SiftColIn *fk, const SiftColIn *flag, int nrows, const bool *selected, MemoryContext granule_cx);

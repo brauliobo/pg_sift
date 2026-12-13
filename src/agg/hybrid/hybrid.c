@@ -35,7 +35,6 @@
 /* Bytes of the byte budget one hit of a chunk takes at the most: a page record, an ARRAY slot, its pending score, the map of the pages at its fullest */
 #define HYB_B_BYTES_PER_HIT	192
 #define HYB_B_FIRST_HITS(k)	Max((uint64) 4 * (k), 256)	/* hits of the first chunk of a ranked scan that stops after k rows */
-#define HYB_MIN_BUDGET		((Size) 64 * 1024)
 
 double
 sift_hybrid_granule_hit(double sel, double rows_per_granule)
@@ -235,7 +234,7 @@ sift_hybrid_begin(MemoryContext parent, SiftHybridDir dir, const SiftHybridStore
 	r->dir = dir;
 	r->store = store;
 	r->mcxt = cx;
-	r->budget = dir == SIFT_HYB_BM25_TO_COL ? Max(budget_bytes, HYB_MIN_BUDGET) : budget_bytes;
+	r->budget = budget_bytes;
 	r->heap_check = heap_check;
 	r->check_arg = check_arg;
 	r->stats = (SiftHybridStats) {.dir = dir,.host = store->host};
@@ -358,7 +357,7 @@ sift_hybrid_b_chunk(SiftHybridRun *r, SiftHybridHitFn next, void *arg, bool with
 	if (r->br == NULL)
 	{
 		r->scores = with_scores;
-		r->chunk_hits = r->budget / HYB_B_BYTES_PER_HIT;
+		r->chunk_hits = Max(1, r->budget / HYB_B_BYTES_PER_HIT);
 		if (r->limit > 0)
 			r->chunk_hits = Min(r->chunk_hits, HYB_B_FIRST_HITS(r->limit));
 		r->br = sift_tidbridge_create(r->mcxt, by_bytes ? SIZE_MAX : r->budget, with_scores ? SIFT_TBR_HAS_SCORES : 0);
@@ -367,9 +366,9 @@ sift_hybrid_b_chunk(SiftHybridRun *r, SiftHybridHitFn next, void *arg, bool with
 	{
 		sift_tidbridge_reset(r->br);
 		if (r->limit > 0 && r->stats.rows_emitted < (uint64) r->limit)
-			r->chunk_hits = Min(r->chunk_hits * 4, r->budget / HYB_B_BYTES_PER_HIT);
+			r->chunk_hits = Min(r->chunk_hits * 4, Max(1, r->budget / HYB_B_BYTES_PER_HIT));
 	}
-	while ((by_bytes ? (n == 0 || (n & 63) != 0 || sift_tidbridge_bytes(r->br) < r->budget) : n < r->chunk_hits) && next(arg, &key, &score))
+	while ((by_bytes ? (n == 0 || sift_tidbridge_bytes(r->br) + HYB_B_BYTES_PER_HIT <= r->budget) : n < r->chunk_hits) && next(arg, &key, &score))
 	{
 		if (r->scores)
 			sift_tidbridge_add_score(r->br, key, score);

@@ -18,6 +18,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/pred/pred.h"
+#include "core/memtrack.h"
 
 typedef struct TwoReqAttr
 {
@@ -229,6 +230,8 @@ typedef struct TwoPreaggCtx
 	MemoryContext pcx;
 	MemoryContext part_cx;
 	MemoryContext payload_cx;
+	SiftMemTracker validation_mem;
+	List	   *validations;
 	MemoryContext gcx;
 	TwoPreaggBatch *batch;
 	uint64		part_gen;

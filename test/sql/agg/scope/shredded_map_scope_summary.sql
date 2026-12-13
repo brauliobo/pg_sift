@@ -138,6 +138,10 @@ CREATE FUNCTION pg_temp.check_map_dims(coverage text) RETURNS TABLE (label text,
 $$;
 
 SELECT * FROM pg_temp.check_map_dims('current');
+SET work_mem = '64kB';
+SELECT check_scope($q$SELECT e.lang, m.k, count(*) FROM events e JOIN members g USING (entity_id)
+    CROSS JOIN LATERAL jsonb_each(e.metrics) m(k,v) WHERE g.group_id = 1 GROUP BY 1,2$q$, 'current') AS sparse_map;
+RESET work_mem;
 
 SELECT label, check_scope($q$
     SELECT count(*), count(*) FILTER (WHERE (m.v #>> '{}')::float8 >= 8.0),
@@ -235,5 +239,7 @@ SELECT * FROM pg_temp.check_map_dims('overlay');
 DROP FUNCTION pg_temp.check_map_dims(text);
 DROP FUNCTION check_scope(text, text);
 DROP TABLE events, members, sources, entities;
+SELECT count(*) = 1 AND bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
+WHERE phase_id = 'agg.scope.map' AND unit = 'count' AND resource_id IN ('scope_map_dim_emit.visits');
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

@@ -234,7 +234,11 @@ sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPre
 		q->ent[SIFT_SKIP_INT_BITSET64] = find_entry(r, p->col, SIFT_SKIP_INT_BITSET64);
 		q->ent[SIFT_SKIP_EXACT_SET] = find_entry(r, p->col, SIFT_SKIP_EXACT_SET);
 		if ((p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN) && (q->ent[SIFT_SKIP_INT_BITSET64] >= 0 || q->ent[SIFT_SKIP_EXACT_SET] >= 0))
+		{
 			q->ivals = sift_f2_pred_i64_set(ps, p, &q->nivals);
+			if (!q->ivals)
+				return NULL;
+		}
 		if (point && p->nvals <= BLOOM_MAX_PROBES)
 		{
 			q->ent[SIFT_SKIP_BLOOM_SB] = find_entry(r, p->col, SIFT_SKIP_BLOOM_SB);

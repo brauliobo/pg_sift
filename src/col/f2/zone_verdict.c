@@ -133,6 +133,8 @@ int_verdict(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, SiftPr
 				uint32		n;
 				const int64 *vals = sift_f2_pred_i64_set(ps, p, &n);
 
+				if (!vals)
+					return Z_MAYBE;
 				any = sift_set_meets_i64(vals, n, z->min, z->max);
 				in_all = every && sift_set_covers_i64(vals, n, z->min, z->max);
 			}

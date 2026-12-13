@@ -24,10 +24,14 @@ offer(SiftTournament *t, uint64 tid)
 static void
 test_ties_within_bytes(void)
 {
-	SiftTournament *t = sift_tourn_create(CurrentMemoryContext, &spec, 10 * sizeof(SiftTopNWinRow), NULL);
+	const uint64 bytes = tournament_bytes(1) + 9 * sizeof(SiftTopNWinRow);
+	SiftTournament *t = sift_tourn_create(CurrentMemoryContext, &spec, bytes, NULL);
 	SiftTopNWinRow row;
 	uint32		n = 0;
 
+	SIFT_CHECK(sift_tourn_fits(1, tournament_bytes(1)));
+	SIFT_CHECK(!sift_tourn_fits(1, tournament_bytes(1) - 1));
+	SIFT_CHECK(t->max_tie_rows == 9);
 	sift_tourn_page_frontier(t, 64);
 	SIFT_CHECK(t->st.frontier_bytes >= sizeof(*t) + 64 * sizeof(*t->sched));
 	for (uint64 tid = 1; tid <= 10; tid++)

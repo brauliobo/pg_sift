@@ -6,6 +6,7 @@
  * check-memory: allow-allocs every array here follows the elements of one array constant of the statement
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/arr_img.h"
 #include "col/f2/pred/ext.h"
@@ -321,10 +322,56 @@ query_find(const SiftArrQuery *q, const uint8 *p, uint32 len, int64 v)
 }
 
 static void
-query_add(SiftArrQuery *q, const uint8 *p, uint32 len, int64 v)
+query_insert(SiftArrQuery *q, uint32 i)
+{
+	sift_phase_visit(sift_resource_id(agg_hybrid_arrays, query_insert_visits, count));
+	uint32		s = (uint32) query_hash(q, i) & (q->nslots - 1);
+
+	while (q->slot[s] != 0)
+		s = (s + 1) & (q->nslots - 1);
+	q->slot[s] = (int32) i + 1;
+}
+
+static bool
+query_grow(SiftArrQuery *q, Size *remaining)
+{
+	sift_phase_visit(sift_resource_id(agg_hybrid_arrays, query_grow_visits, count));
+	const uint32 cap = q->n ? 2 * q->n : SIFT_ARRQ_LINEAR;
+	const uint32 slots = cap > SIFT_ARRQ_LINEAR ? 2 * cap : 0;
+	const Size	width = q->kind == SIFT_ARR_TEXT ? sizeof(uint8 *) + sizeof(uint32) : sizeof(int64);
+	const Size	need = (Size) cap * (width + sizeof(uint32)) + (Size) slots * sizeof(int32);
+
+	if (need > *remaining || need > MaxAllocSize)
+		return false;
+	*remaining -= need - ((Size) q->n * (width + sizeof(uint32)) + (Size) q->nslots * sizeof(int32));
+	if (q->kind == SIFT_ARR_TEXT)
+	{
+		q->ptr = q->ptr ? repalloc(q->ptr, cap * sizeof(*q->ptr)) : palloc(cap * sizeof(*q->ptr));
+		q->len = q->len ? repalloc(q->len, cap * sizeof(*q->len)) : palloc(cap * sizeof(*q->len));
+	}
+	else
+		q->ival = q->ival ? repalloc(q->ival, cap * sizeof(*q->ival)) : palloc(cap * sizeof(*q->ival));
+	if (slots)
+	{
+		int32	   *table = palloc0(slots * sizeof(*table));
+
+		if (q->slot)
+			pfree(q->slot);
+		q->slot = table;
+		q->nslots = slots;
+		for (uint32 i = 0; i < q->n; i++)
+			query_insert(q, i);
+	}
+	return true;
+}
+
+bool
+sift_arr_query_add(SiftArrQuery *q, const uint8 *p, uint32 len, int64 v, Size *remaining)
 {
 	if (query_find(q, p, len, v) >= 0)
-		return;
+		return true;
+	if ((q->n == 0 || q->n == Max(SIFT_ARRQ_LINEAR, q->nslots / 2)) && !query_grow(q, remaining))
+		return false;
 	if (q->kind == SIFT_ARR_TEXT)
 	{
 		q->ptr[q->n] = p;
@@ -332,65 +379,10 @@ query_add(SiftArrQuery *q, const uint8 *p, uint32 len, int64 v)
 	}
 	else
 		q->ival[q->n] = v;
+	if (q->nslots)
+		query_insert(q, q->n);
 	q->n++;
-	if (q->nslots != 0)
-	{
-		uint32		s = (uint32) query_hash(q, q->n - 1) & (q->nslots - 1);
-
-		while (q->slot[s] != 0)
-			s = (s + 1) & (q->nslots - 1);
-		q->slot[s] = (int32) q->n;
-	}
-}
-
-static SiftArrQuery *
-query_new(SiftArrKind kind, int n)
-{
-	SiftArrQuery *q = palloc0(sizeof(SiftArrQuery));
-
-	q->kind = kind;
-	if (kind == SIFT_ARR_TEXT)
-	{
-		q->ptr = palloc(Max(n, 1) * sizeof(uint8 *));
-		q->len = palloc(Max(n, 1) * sizeof(uint32));
-	}
-	else
-		q->ival = palloc(Max(n, 1) * sizeof(int64));
-	q->seen = palloc0(Max(n, 1) * sizeof(uint32));
-	if (n > SIFT_ARRQ_LINEAR)
-	{
-		q->nslots = 32;
-		while (q->nslots < 2 * (uint32) n)
-			q->nslots *= 2;
-		q->slot = palloc0(q->nslots * sizeof(int32));
-	}
-	return q;
-}
-
-SiftArrQuery *
-sift_arr_query_text(const uint8 *const *elem, const uint32 *len, const bool *isnull, int n)
-{
-	SiftArrQuery *q = query_new(SIFT_ARR_TEXT, n);
-
-	for (int i = 0; i < n; i++)
-		if (isnull != NULL && isnull[i])
-			q->has_null = true;
-		else
-			query_add(q, elem[i], len[i], 0);
-	return q;
-}
-
-SiftArrQuery *
-sift_arr_query_int(SiftArrKind kind, const int64 *val, const bool *isnull, int n)
-{
-	SiftArrQuery *q = query_new(kind, n);
-
-	for (int i = 0; i < n; i++)
-		if (isnull != NULL && isnull[i])
-			q->has_null = true;
-		else
-			query_add(q, NULL, 0, val[i]);
-	return q;
+	return true;
 }
 
 SiftLikeVerdict

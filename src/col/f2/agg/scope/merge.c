@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "catalog/pg_collation_d.h"
 #include "catalog/pg_operator_d.h"
@@ -30,7 +31,7 @@ struct SiftScopeMerge
 {
 	MemoryContext cx;
 	List	   *rows;
-	Size		bytes;
+	MemoryContext buffer;
 	Size		budget;
 	FmgrInfo   *compare;
 	Oid			key_lt;
@@ -52,6 +53,7 @@ sift_scope_merge_begin(const ScopeSpec *spec)
 	SiftScopeMerge *merge = palloc0(sizeof(*merge));
 
 	merge->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope merge");
+	merge->buffer = sift_mem_allocset_create(merge->cx, "sift scope buffered rows");
 	merge->budget = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 2);
 	merge->spec = spec;
 	merge->has_key = spec->by_key || spec->by_member;
@@ -150,6 +152,7 @@ merge_sort_put(SiftScopeMerge *merge, Datum key, int32 month, uint64 count, int6
 static void
 merge_sort_begin(SiftScopeMerge *merge)
 {
+	sift_phase_visit(sift_resource_id(agg_scope_buffer, merge_sort_begin_visits, count));
 	const bool	by_key = merge->has_key;
 	const int	ncols = by_key ? 3 : 2;
 	const int	nkeys = by_key ? 2 : 1;
@@ -177,13 +180,8 @@ merge_sort_begin(SiftScopeMerge *merge)
 	merge->put = MakeSingleTupleTableSlot(merge->desc, &TTSOpsVirtual);
 	merge->get = MakeSingleTupleTableSlot(merge->desc, &TTSOpsMinimalTuple);
 	foreach_ptr(ScopeCubeRow, row, merge->rows)
-	{
 		merge_sort_put(merge, row->key, row->month, row->count, row->nkeys, row->ndset, row->dset_overflow, row->dset_ids, row->leaf);
-		for (int d = 0; d < 2; d++)
-			if (row->dset_ids[d] != NULL)
-				pfree(row->dset_ids[d]);
-	}
-	list_free_deep(merge->rows);
+	MemoryContextReset(merge->buffer);
 	merge->rows = NIL;
 	MemoryContextSwitchTo(old);
 }
@@ -262,17 +260,10 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 		return;
 	}
 	{
-		MemoryContext old = MemoryContextSwitchTo(merge->cx);
+		MemoryContext old = MemoryContextSwitchTo(merge->buffer);
 		ScopeCubeRow *row = palloc0(offsetof(ScopeCubeRow, leaf) + bytes);
-		Size		ksize = 0;
 
-		if (merge->has_key && !merge->key_byval)
-		{
-			row->key = datumCopy(key, false, merge->key_len);
-			ksize = datumGetSize(row->key, false, merge->key_len);
-		}
-		else
-			row->key = key;
+		row->key = merge->has_key && !merge->key_byval ? datumCopy(key, false, merge->key_len) : key;
 		row->month = month;
 		row->count = cube->row_count;
 		row->nkeys = 1;
@@ -286,10 +277,9 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 		if (bytes > 0)
 			memcpy(row->leaf, leaf, bytes);
 		merge->rows = lappend(merge->rows, row);
-		merge->bytes += offsetof(ScopeCubeRow, leaf) + bytes + ((Size) ndset[0] + ndset[1]) * sizeof(uint32) + ksize + sizeof(ListCell);
 		MemoryContextSwitchTo(old);
 	}
-	if (merge->bytes > merge->budget)
+	if (MemoryContextMemAllocated(merge->buffer, true) > merge->budget)
 		merge_sort_begin(merge);
 }
 

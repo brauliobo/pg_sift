@@ -23,7 +23,7 @@ static void
 test_in_i64_hash_scale(int nvals)
 {
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "pred_in_hash", ALLOCSET_DEFAULT_SIZES);
-	SiftPredSet *ps = sift_f2_pred_sets_new(cx, 1);
+	SiftPredSet *ps = sift_f2_pred_sets_alloc(cx, 1, 4 * 1024 * 1024);
 	SiftColValue *vals = MemoryContextAllocZero(cx, (Size) nvals * sizeof(SiftColValue));
 	SiftColPred p = {0};
 	uint32		nsorted = 0;
@@ -71,6 +71,26 @@ test_in_i64_hash_scale(int nvals)
 		SIFT_CHECK(sorted[i - 1] < sorted[i]);
 
 	MemoryContextDelete(cx);
+}
+
+static void
+test_shared_predicate_bytes(void)
+{
+	SiftColValue vals[1024] = {0};
+	SiftColPred p = {.op = SIFT_COLOP_IN,.nvals = lengthof(vals),.vals = vals};
+	SiftPredSet *sets = sift_f2_pred_sets_alloc(CurrentMemoryContext, 3, 256);
+	uint32		n;
+
+	for (int i = 0; i < lengthof(vals); i++)
+		vals[i].v.i = i % 16;
+	SIFT_CHECK(sift_f2_in_i64(sets, &p, 7));
+	SIFT_CHECK(sets->mask == 31);
+	SIFT_CHECK(sift_f2_pred_i64_set(sets + 1, &p, &n) && n == 16);
+	SIFT_CHECK(sift_f2_in_i64(sets + 1, &p, 7));
+	SIFT_CHECK(!sift_f2_in_i64(sets + 1, &p, 17));
+	SIFT_CHECK(!sets[1].slots && !*sets->remaining);
+	SIFT_CHECK(sift_f2_in_i64(sets + 2, &p, 7));
+	SIFT_CHECK(!sets[2].slots);
 }
 
 static void
@@ -123,6 +143,7 @@ int
 main(void)
 {
 	pgshim_reset();
+	test_shared_predicate_bytes();
 	test_in_i64_hash_scale(17);
 	test_in_i64_hash_scale(5000);
 	test_in_i64_hash_scale(107000);

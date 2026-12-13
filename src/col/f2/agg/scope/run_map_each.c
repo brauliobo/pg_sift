@@ -5,6 +5,7 @@
  */
 /* check-memory: allow-allocs bounded to <= 32 map slots and cube rollup groups */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include <math.h>
 
@@ -837,19 +838,19 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 						   Datum key, int32 bucket, ScopeTimeGrain grain,
 						   SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
+	sift_phase_visit(sift_resource_id(agg_scope_map, scope_map_dim_emit_visits, count));
 	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
 	const SiftScopeDim *sd;
 	int			dim_slot[SIFT_SCOPE_DIMS_CAP];
 	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
 	int			grp_rep[SIFT_SCOPE_LAYOUT_MEAS];
-	int			ngroups;
-	uint32		nk,
-				ht_cap = 16,
-				nb = 0;
+	uint32		nk, ht_cap = 16, nb = 0;
 	uint32	   *ht;
 	MapDimBucket *buckets;
-	Size		rsz,
-				max_buckets;
+	Size		rsz;
+	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 2);
+	const Size	entry = sizeof(MapDimBucket) + sp->ngroup_dims * (sizeof(Datum) + sizeof(bool)) +
+		Max(sp->naggs, 1) * sizeof(MapAggAcc) + 3 * MAXIMUM_ALIGNOF;
 	bool		has_dist = false;
 	Datum	   *rvals = palloc_array(Datum, sp->ngroup_dims);
 	bool	   *rnulls = palloc_array(bool, sp->ngroup_dims);
@@ -865,13 +866,12 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		*inexact = true;
 		return;
 	}
-	ngroups = build_slot_groups(sp, slot_grp, grp_rep);
+	if (ht_cap / 2 * (entry + 2 * sizeof(uint32)) > budget)
+		return (void) (*inexact = true);
+	build_slot_groups(sp, slot_grp, grp_rep);
 	rsz = sift_rec_size(&cube->shape, nk);
-	max_buckets = (Size) Max(sd->ngroups, 1) * (Size) ngroups;
-	buckets = palloc(max_buckets * sizeof(MapDimBucket));
-	while (ht_cap < max_buckets * 2)
-		ht_cap *= 2;
-	ht = palloc0(ht_cap * sizeof(uint32));
+	buckets = palloc_array(MapDimBucket, ht_cap / 2);
+	ht = palloc0_array(uint32, ht_cap);
 	for (uint32 i = 0; i < sd->ngroups; i++)
 	{
 		const SiftScopeRecView rv = sift_rec_view(&cube->shape, sd->groups + (Size) i * rsz, nk);
@@ -896,7 +896,29 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 
 			if (rv.gm[attno].nn == 0)
 				continue;
-			b = find_map_dim_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], rvals, rnulls, true);
+			b = find_map_dim_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], rvals, rnulls, false);
+			if (!b)
+			{
+				if (nb == ht_cap / 2)
+				{
+					if ((Size) ht_cap * (entry + 2 * sizeof(uint32) + sizeof(MapDimBucket) / 2) > budget)
+						return (void) (*inexact = true);
+					pfree(ht);
+					buckets = repalloc_array(buckets, MapDimBucket, ht_cap);
+					ht_cap *= 2;
+					ht = palloc0_array(uint32, ht_cap);
+					for (uint32 k = 0; k < nb; k++)
+					{
+						const MapDimBucket *item = &buckets[k];
+						uint32		h = map_dim_bucket_hash(sp, ext, item->grp_idx, item->out_vals, item->out_nulls) & (ht_cap - 1);
+
+						while (ht[h])
+							h = (h + 1) & (ht_cap - 1);
+						ht[h] = k + 1;
+					}
+				}
+				b = find_map_dim_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], rvals, rnulls, true);
+			}
 			map_dim_accumulate(sp, sc, dx, ext, cube->shape, rv.keys, dim_slot, rv.cnt, rv.gm, rv.ge, rv.gb, attno, b, inexact);
 			if (*inexact) return;
 		}

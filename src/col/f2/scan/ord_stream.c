@@ -4,6 +4,7 @@
  * rows; a mark is those positions, and a turn takes back the last row its cursor advanced over.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/htup_details.h"
@@ -76,7 +77,7 @@ ord_release(void *arg)
 
 /* The cursors of partition idx: its L0 slab and the parts the key range and the time window leave, the granules of each that the key plan reaches */
 static void
-part_cursors(SiftOrdStream *os, int idx)
+part_cursors(SiftOrdStream *os, int idx, int first, int end)
 {
 	F2Scan	   *s = os->s;
 	const SiftPartitionEntry *e = &os->plan->partitions[idx];
@@ -97,19 +98,19 @@ part_cursors(SiftOrdStream *os, int idx)
 	cb = MemoryContextAlloc(os->pcx, sizeof(*cb));
 	*cb = (MemoryContextCallback) {ord_release, os};
 	MemoryContextRegisterResetCallback(os->pcx, cb);
-	os->cur = MemoryContextAllocZero(os->pcx, (list->nparts + 1) * sizeof(OrdCursor));
-	os->heap = MemoryContextAlloc(os->pcx, (list->nparts + 1) * sizeof(int));
+	os->cur = MemoryContextAllocZero(os->pcx, (end - first + 1) * sizeof(OrdCursor));
+	os->heap = MemoryContextAlloc(os->pcx, (end - first + 1) * sizeof(int));
 	BlockNumber l0_head = tv->l0_head;
 
 	px = sift_f2_pending_index_head(os->rel, e->part_id, tv->pd_head, os->snap, os->staged_px);
-	if (l0_head != InvalidBlockNumber)
+	if (first == 0 && l0_head != InvalidBlockNumber)
 	{
 		ord_cur_init(os, &os->cur[os->ncur], e, NULL, px);
 		os->cur[os->ncur].tv = tv;
 		os->cur[os->ncur].manifest_ver = os->plan->manifest_version;
 		os->cur[os->ncur++].l0_head = l0_head;
 	}
-	for (int p = 0; p < list->nparts; p++)
+	for (int p = first; p < end; p++)
 	{
 		const SiftPartDesc *d = &list->parts[p];
 		OrdCursor  *c = &os->cur[os->ncur];
@@ -125,7 +126,7 @@ part_cursors(SiftOrdStream *os, int idx)
 		s->part = d;
 		c->ngran = 0;
 		c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, &c->spans, os->pcx);
-		c->cached = c->nspans > 0 && os->rc != NULL && sift_rescan_part_ok(os->rel, e, tv, os->plan->manifest_version, c->pin);
+		c->cached = c->nspans > 0 && os->window_rows >= d->nrows && os->rc != NULL && sift_rescan_part_ok(os->rel, e, tv, os->plan->manifest_version, c->pin);
 		if (c->nspans > 0 && (c->cached || part_open(os->rel, s, os->schema, e, tv, os->plan->manifest_version, c->pin, os->snap, PG_UINT32_MAX, &c->pcx)))
 		{
 			c->cands = s->cands;
@@ -166,7 +167,7 @@ ord_fill(SiftOrdStream *os)
 			os->ended = true;
 			return false;
 		}
-		part_cursors(os, os->part);
+		part_cursors(os, os->part, 0, os->plan->partlists[os->part].nparts);
 		heap_prime(os);
 	}
 	return true;
@@ -242,6 +243,49 @@ ord_flip(SiftOrdStream *os, bool fwd)
 	os->last = -1;
 }
 
+static void
+order_inputs(SiftOrdStream *os)
+{
+	sift_phase_visit(sift_resource_id(col_scan_ordered, order_inputs_visits, count));
+	const Size	budget = (Size) work_mem * 1024 / 2;
+	const Size	metadata = sizeof(OrdCursor) + sizeof(int) + SIFT_MEM_INIT_BLOCK;
+	const Size	per_input = metadata + 64 * os->stride;
+	const int	fan_in = Max(1, Min(64, budget / per_input));
+	int			inputs = 1;
+	uint64		slab = 0;
+
+	for (int i = os->plo; i <= os->phi; i++)
+	{
+		const SiftPartTailView *tail = &os->plan->tails[i];
+
+		inputs = Max(inputs, os->plan->partlists[i].nparts + (tail->l0_head != InvalidBlockNumber));
+		slab = Max(slab, tail->l0_rows);
+	}
+	if (inputs <= fan_in && budget / inputs > metadata)
+	{
+		os->window_rows = Min(PG_UINT16_MAX, (budget / inputs - metadata) / os->stride);
+		if (slab <= os->window_rows && os->itup_ok)
+			return;
+	}
+	os->sort_forward = os->fwd;
+	os->window_rows = PG_UINT16_MAX;
+	sift_f2_sort_begin(os->s, os);
+	for (int i = os->plo; i <= os->phi; i++)
+	{
+		const int	n = os->plan->partlists[i].nparts;
+
+		for (int p = 0; p < Max(n, 1); p++)
+		{
+			CHECK_FOR_INTERRUPTS();
+			part_cursors(os, i, p, Min(p + 1, n));
+			for (int k = 0; k < os->ncur; k++)
+				ord_cur_sort(os, &os->cur[k]);
+		}
+	}
+	MemoryContextReset(os->pcx);
+	tuplesort_performsort(os->s->sort);
+}
+
 static SiftOrdStream *
 ord_begin(IndexScanDesc scan, bool fwd)
 {
@@ -282,7 +326,7 @@ ord_begin(IndexScanDesc scan, bool fwd)
 	}
 	os->itup_ok = true;
 	for (int j = 0; j < s->nret; j++)
-		os->itup_ok &= TupleDescAttr(s->itupdesc, s->ret_att[j] - 1)->attlen > 0;
+		os->itup_ok &= TupleDescAttr(s->itupdesc, s->ret_att[j] - 1)->attbyval;
 	scan->xs_itupdesc = s->itupdesc;
 	os->stride = offsetof(OrdRow, ret) + (Size) s->nret * sizeof(Datum);
 	s->sink = ord_sink;
@@ -306,6 +350,7 @@ ord_begin(IndexScanDesc scan, bool fwd)
 	os->plo = sift_f2_first_reaching(os->plan, s->keys.hull.has_lo ? s->keys.hull.lo : NULL);
 	os->phi = sift_f2_last_overlapping(os->plan, os->plo, s->keys.hull.has_hi ? s->keys.hull.hi : NULL);
 	os->part = fwd ? os->plo - 1 : os->phi + 1;
+	order_inputs(os);
 	MemoryContextSwitchTo(old);
 	return os;
 }
@@ -326,9 +371,26 @@ sift_f2_ord_gettuple(IndexScanDesc scan, ScanDirection dir)
 	if (s->ord == NULL)
 		s->ord = ord_begin(scan, ScanDirectionIsForward(dir));
 	os = s->ord;
-	if (ScanDirectionIsForward(dir) != os->fwd)
-		ord_flip(os, !os->fwd);
-	found = ord_next(scan, os);
+	if (s->sort)
+	{
+		found = tuplesort_gettupleslot(s->sort, ScanDirectionIsForward(dir) == os->sort_forward, false, s->get, NULL);
+		if (found)
+		{
+			slot_getallattrs(s->get);
+			const uint64 t = (uint64) DatumGetInt64(s->get->tts_values[0]);
+
+			sift_f2_tid_set(&scan->xs_heaptid, t >> 1);
+			scan->xs_recheck = (t & 1) != 0;
+			if (scan->xs_want_itup)
+				scan->xs_hitup = sift_f2_returned_tuple(scan, s);
+		}
+	}
+	else
+	{
+		if (ScanDirectionIsForward(dir) != os->fwd)
+			ord_flip(os, !os->fwd);
+		found = ord_next(scan, os);
+	}
 	sift_errctx_pop(&ctx);
 	return found;
 }
@@ -343,6 +405,8 @@ sift_f2_ord_markpos(IndexScanDesc scan)
 	if (os == NULL)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a sift_col index of format major 2 marks the position of an ordered scan only"),
 						errhint("Read the rows in the order of the index key, or through a bitmap scan.")));
+	if (os->s->sort)
+		return tuplesort_markpos(os->s->sort);
 	os->mark.pos = os->mark.pos == NULL ? MemoryContextAlloc(os->s->cx, Max(os->ncur, 1) * sizeof(OrdPos)) : repalloc(os->mark.pos, Max(os->ncur, 1) * sizeof(OrdPos));
 	os->mark = (OrdMark) {true, os->fwd, os->ended, os->part, os->last, os->ncur, os->mark.pos};
 	for (int i = 0; i < os->ncur; i++)
@@ -355,6 +419,8 @@ sift_f2_ord_restrpos(IndexScanDesc scan)
 	SiftOrdStream *os = ((F2Scan *) scan->opaque)->ord;
 	SiftErrCtx	ctx;
 
+	if (os && os->s->sort)
+		return tuplesort_restorepos(os->s->sort);
 	SIFT_INVARIANT(os != NULL && os->mark.valid, "an ordered scan restores a position it marked");
 	os->fwd = os->mark.fwd;
 	os->ended = os->mark.ended;
@@ -367,7 +433,7 @@ sift_f2_ord_restrpos(IndexScanDesc scan)
 	}
 	sift_errctx_push(&ctx, RelationGetRelid(scan->indexRelation));
 	if (os->part != os->mark.part || os->ncur == 0)
-		part_cursors(os, os->mark.part);
+		part_cursors(os, os->mark.part, 0, os->plan->partlists[os->mark.part].nparts);
 	os->part = os->mark.part;
 	SIFT_INVARIANT(os->ncur == os->mark.ncur, "the partition of a mark has the cursors it had");
 	for (int i = 0; i < os->ncur; i++)

@@ -101,7 +101,7 @@ str_intern(SiftDerivedListCache *c, const char *p, uint32 len, MemoryContext fal
 	reserve = sift_derived_cache_charge(need);
 	if (newsize)
 		reserve += sift_derived_cache_charge(newsize * sizeof(StrPoolEntry));
-	if (MemoryContextMemAllocated(c->str_cx, true) + reserve <= STR_POOL_BYTES)
+	if (MemoryContextMemAllocated(c->str_cx, true) + reserve <= STR_POOL_BYTES && sift_validation_room(c, reserve))
 	{
 		SiftDerivedStr *atom = str_make(c->str_cx, p, len, k.hash);
 		bool		found;
@@ -115,7 +115,7 @@ str_intern(SiftDerivedListCache *c, const char *p, uint32 len, MemoryContext fal
 		Assert(MemoryContextMemAllocated(c->str_cx, true) <= STR_POOL_BYTES);
 		return atom;
 	}
-	if (!fallback_cx || (budget && !sift_derived_cache_room(fallback_cx, need, budget)))
+	if (!fallback_cx || !sift_validation_room(c, sift_derived_cache_charge(need)) || (budget && !sift_derived_cache_room(fallback_cx, need, budget)))
 		return NULL;
 	return str_make(fallback_cx, p, len, k.hash);
 }
@@ -201,7 +201,11 @@ entity_cache_put(SiftDerivedListCache *c, int64 key, const SiftDerivedStr *attr)
 	uint32		base;
 
 	if (c->entity_cap == 0)
+	{
+		if (!sift_validation_room(c, sift_derived_cache_charge(ENTITY_CACHE_INIT * sizeof(*c->entity_slots))))
+			return;
 		entity_cache_grow(c);
+	}
 	for (;;)
 	{
 		SiftDerivedEntitySlot *first_empty = NULL;
@@ -227,7 +231,7 @@ entity_cache_put(SiftDerivedListCache *c, int64 key, const SiftDerivedStr *attr)
 			*first_empty = (SiftDerivedEntitySlot) {.key = key,.attr = attr};
 			return;
 		}
-		if (c->entity_cap < ENTITY_CACHE_MAX)
+		if (c->entity_cap < ENTITY_CACHE_MAX && sift_validation_room(c, sift_derived_cache_charge(2 * c->entity_cap * sizeof(*c->entity_slots))))
 		{
 			entity_cache_grow(c);
 			continue;
@@ -378,7 +382,7 @@ scan_entity_fallback(SiftDerivedListCache *c)
 
 		if (pk_null)
 			continue;
-		if (hash_get_num_entries(c->entity_full) >= ENTITY_CACHE_MAX)
+		if (hash_get_num_entries(c->entity_full) >= ENTITY_CACHE_MAX || !sift_validation_room(c, SIFT_MEM_MAX_BLOCK))
 		{
 			ok = false;
 			break;
@@ -711,7 +715,7 @@ sift_derived_cache_close(SiftDerivedListCache *c, LOCKMODE lock)
 }
 
 SiftDerivedListCache *
-sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx)
+sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const SiftDerivedListBuildView *view, Snapshot snap, MemoryContext parent_cx, SiftMemTracker *validation)
 {
 	SiftDerivedListBuildView local = {0};
 	MemoryContext cx,
@@ -727,6 +731,7 @@ sift_derived_cache_open(const SiftListLookupSource *source, int ncols, const Sif
 	old = MemoryContextSwitchTo(cx);
 	c = palloc0(sizeof(*c));
 	c->cx = cx;
+	c->validation = validation;
 	c->str_cx = sift_mem_allocset_create(cx, "sift derived list strings");
 	c->lookup_cx = sift_mem_generation_create(cx, "sift derived list lookup");
 	c->scan_cx = sift_mem_allocset_create(cx, "sift derived list scan");

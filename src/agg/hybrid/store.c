@@ -392,6 +392,7 @@ static bool
 eval_quals(HybridState *st)
 {
 	ExprContext *ec = st->rt_econtext;
+	Size		remaining = (Size) work_mem * 1024 / 2;
 	int			n = 0;
 
 	ResetExprContext(ec);
@@ -420,7 +421,7 @@ eval_quals(HybridState *st)
 	st->ext_preds = MemoryContextAlloc(st->cxt, Max(2 * list_length(st->ext), 1) * sizeof(SiftColPred));
 	foreach_ptr(SiftHybExt, e, st->ext)
 	{
-		sift_hybrid_ext_eval(e, ec, st->cxt);
+		sift_hybrid_ext_eval(e, ec, st->cxt, &remaining);
 		if (e->unsat)
 			return false;
 		st->exact_quals &= !e->to_heap;

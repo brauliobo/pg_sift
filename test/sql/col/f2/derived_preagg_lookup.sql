@@ -191,6 +191,12 @@ SELECT busy FROM sift.maintain('t_facts_list');
 INSERT INTO preagg_wal_mark DEFAULT VALUES \g /dev/null
 SELECT * FROM pg_temp.preagg_wal_stats('t_facts_list', :'refresh_lsn');
 UPDATE t_lmap SET mapped_sub = 'changed' WHERE id = 1;
+BEGIN;
+SET LOCAL work_mem = '512kB';
+SELECT parity FROM pg_temp.check_list(:'q');
+UPDATE t_lmap SET mapped_sub = 'revised' WHERE id = 2;
+SELECT parity FROM pg_temp.check_list(:'q');
+ROLLBACK;
 SELECT parity, stored FROM pg_temp.check_list(:'q');
 CREATE TEMP TABLE old_list_blocks AS SELECT * FROM pg_temp.preagg_payload_blocks('t_facts_list') AS payload(blk);
 CREATE TEMP TABLE old_list_payloads AS SELECT part_gen FROM sift.parts('t_facts_list');
@@ -334,6 +340,13 @@ FROM sift.parts('events_items_granule');
 SELECT count(*) AS problems FROM sift.check('events_items_granule');
 SELECT pg_temp.derived_same(:'events_q') AND
        pg_temp.derived_plan(:'events_q')->>'Pre-Aggregated Granules' = '32' AS reindexed_lookup_parity;
+BEGIN;
+DROP INDEX category_map_key;
+UPDATE category_map SET category = category WHERE id = 1;
+SELECT pg_stat_get_xact_numscans('category_map'::regclass) AS before_scans \gset
+SELECT pg_temp.derived_plan(:'events_q')->>'Pre-Aggregated Granules' = '32' AS validated;
+SELECT pg_stat_get_xact_numscans('category_map'::regclass) - :before_scans = 1 AS one_lookup_scan;
+ROLLBACK;
 INSERT INTO category_map VALUES (3, 'a', 'x', 'duplicate');
 SELECT busy FROM sift.maintain('events_items_granule');
 SELECT sum(preagg_bytes) AS skipped_lookup_bytes FROM sift.parts('events_items_granule') \gset
@@ -462,5 +475,7 @@ FROM pg_index WHERE indexrelid IN ('facts_items_async_cic'::regclass,
 DROP TABLE new_facts, empty_facts;
 DROP TABLE facts, orders, items;
 DROP TABLE preagg_wal_mark;
+SELECT count(*) = 1 AND bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.lookup.validation' AND unit = 'count' AND resource_id IN ('validation_cache.visits');
 DROP EXTENSION pg_sift_test, pg_walinspect;
 DROP EXTENSION pg_sift;

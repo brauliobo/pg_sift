@@ -92,6 +92,8 @@ typedef struct SiftOrdStream
 	int			leaves[SIFT_BOUND_COMPS + INDEX_MAX_KEYS];
 	int			nleaves;
 	Size		stride;
+	int			window_rows;
+	bool		sort_forward;
 	int			plo;			/* the partitions that can hold a row, in the order of the key */
 	int			phi;
 	int			part;			/* the partition the cursors read; plo - 1 before the first and phi + 1 after the last */
@@ -114,10 +116,12 @@ ord_row_at(const SiftOrdStream *os, const OrdCursor *c, int i)
 	return (OrdRow *) (c->rows + (Size) i * os->stride);
 }
 
+extern void sift_f2_sort_begin(F2Scan *s, const SiftOrdStream *os);
 extern int	ord_row_cmp(const SiftOrdStream *os, const OrdRow *a, const OrdRow *b);
 /* The sink of the scan: the rows of a batch of the window a cursor loads, kept in the order the granule has them */
 extern void ord_sink(void *arg, const SiftF2Batch *b);
 extern void ord_cur_init(SiftOrdStream *os, OrdCursor *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftPendDelIndex *px);
+extern void ord_cur_sort(SiftOrdStream *os, OrdCursor *c);
 /* The next row of the cursor in the direction (its index in rows), loading the window that has it; -1 when there is none */
 extern int	ord_cur_head(SiftOrdStream *os, OrdCursor *c, bool fwd);
 /* Takes back the row the cursor advanced over in direction fwd: its position is before it again */

@@ -691,5 +691,4 @@ typedef struct SiftArrQuery
 	uint32		gen;
 } SiftArrQuery;
 
-extern SiftArrQuery *sift_arr_query_text(const uint8 *const *elem, const uint32 *len, const bool *isnull, int n);
-extern SiftArrQuery *sift_arr_query_int(SiftArrKind kind, const int64 *val, const bool *isnull, int n);
+extern bool sift_arr_query_add(SiftArrQuery *q, const uint8 *p, uint32 len, int64 v, Size *remaining);

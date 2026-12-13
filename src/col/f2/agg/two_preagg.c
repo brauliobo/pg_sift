@@ -732,6 +732,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	ctx.payload_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg payload");
 	ctx.gcx = gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg batch");
 	u->ps.router = router;
+	sift_mem_init(&ctx.validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 	two_preagg_open_stored(&ctx);
 	two_preagg_batch_init(&ctx);
 	u->ps.gran_sink = two_preagg_try_granule;
@@ -744,6 +745,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	PG_FINALLY();
 	{
 		two_preagg_close_stored(&ctx);
+		sift_mem_end(&ctx.validation_mem);
 		MemoryContextDelete(ctx.payload_cx);
 		MemoryContextDelete(ctx.part_cx);
 		MemoryContextDelete(pcx);

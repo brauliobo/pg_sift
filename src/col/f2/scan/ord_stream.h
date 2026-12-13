@@ -1,6 +1,6 @@
 /*
  * col/f2/scan/ord_stream.h - the ordered scan of an index of format major 2 (col/f2/scan/ord_stream.c): the rows of the index in the order of its key columns, forward or backward, read one granule at a time
- * from the parts of one partition at a time and merged, with no sort and no collection of the addresses. Only an index whose key_order is the order of its key columns (sift_f2_native_order_matches)
+ * from a bounded set of cursors, using tuplesort for larger merges and by-reference rows. Only an index whose key_order is the order of its key columns (sift_f2_native_order_matches)
  * gives it: the planner is told no other index has an order (sift_f2_ord_plan_init), so a plan that needs one never asks it of an index of format major 1.
  */
 #ifndef SIFT_F2_ORD_STREAM_H
