@@ -56,6 +56,7 @@ sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages)
 {
 	const bool	exclusive = sift_fsm_meta_move_active(rel);
 	uint32		lack = sift_fsm_meta_move_short_below(rel, cut, pages, exclusive);
+	uint32		want;
 	SiftExtent	ext[16];
 	int			n;
 
@@ -63,7 +64,11 @@ sift_fsm_move_meta_below(Relation rel, BlockNumber cut, uint32 pages)
 		return true;
 	if (lack > SIFT_FSM_META_SLAB)
 		return false;
-	n = sift_fsm_alloc_below(rel, lack, cut, true, ext, (int) Min(lack, (uint32) lengthof(ext)));
+	/* Prefer a single slab of at least SIFT_FSM_SLAB_FIRST so tail repack keeps headroom without claiming a larger slab. */
+	want = Min(pg_nextpower2_32(Max(lack, SIFT_FSM_SLAB_FIRST)), SIFT_FSM_META_SLAB);
+	n = sift_fsm_alloc_below(rel, want, cut, true, ext, 1);
+	if (n == 0)
+		n = sift_fsm_alloc_below(rel, lack, cut, true, ext, (int) Min(lack, (uint32) lengthof(ext)));
 	if (n == 0)
 		return false;
 	adopt_below(rel, ext, n);
