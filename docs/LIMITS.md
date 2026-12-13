@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b9b657ba18701f1fdb925681847567d3d5e62841a1ae57631a5047d098fab67c`.
+Schema 1, `e4023de168af7b7cf2b8d477b1186cd743af4bd2208dabbaeabc658920067c08`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -359,6 +359,13 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.build.stage` | `epoch_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@epoch_runs` | `col_build/stage` |
 | `col.build.stage` | `merge_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@merge_parts` | `col_build/stage` |
 | `col.build.stage` | `read_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage_merge.c@read_runs` | `col_build/stage` |
+| `col.build.stage` | `part_weights.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@part_weights` | `col_build/stage` |
+| `col.build.stage` | `reserve_pool.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@reserve_pool` | `col_build/stage` |
+| `col.build.stage` | `f2_stage_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_begin` | `col_build/stage` |
+| `col.build.stage` | `f2_stage_scan_done.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_f2_stage_scan_done` | `col_build/stage` |
+| `col.build.stage` | `stage_spilled.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@sift_stage_spilled` | `col_build/stage` |
+| `col.build.stage` | `store_slice.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@store_slice` | `col_build/stage` |
+| `col.build.stage` | `write_to_spill.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@write_to_spill` | `col_build/stage` |
 | `col.build.validate` | `claim_word.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/validate.c@claim_word` | `col_build/validate` |
 | `col.build.validate` | `plan_validation.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/validate.c@plan_validation` | `col_build/validate` |
 | `col.build.validate` | `f2_validate_concurrent.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/validate.c@sift_f2_validate_concurrent` | `col_build/validate` |
@@ -372,6 +379,15 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `table.delta.lookup` | `col_delta_index_pages.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_index_pages` | `table_delta/lookup` |
 | `table.delta.lookup` | `col_delta_point.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_point` | `table_delta/lookup` |
 | `table.delta.lookup` | `visit_page.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
+| `col.compact.plan` | `compact_write_slice.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@sift_compact_write_slice` | `col_compact/plan` |
+| `col.compact.plan` | `run_share.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/par.c@run_share` | `col_compact/plan` |
+| `col.compact.plan` | `share_directories.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/par.c@share_directories` | `col_compact/plan` |
+| `col.compact.plan` | `share_of.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/par.c@share_of` | `col_compact/plan` |
+| `col.compact.plan` | `epoch_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@epoch_end` | `col_compact/plan` |
+| `col.compact.plan` | `epoch_ordered.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@epoch_ordered` | `col_compact/plan` |
+| `col.compact.plan` | `plan_groups.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@plan_groups` | `col_compact/plan` |
+| `col.compact.plan` | `compact_plan_all_cut.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@sift_compact_plan_all_cut` | `col_compact/plan` |
+| `col.compact.plan` | `compact_walk.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/maint.c@compact_walk` | `col_compact/plan` |
 | `col.compact.publish` | `compact_batch_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_end` | `col_compact/publish` |
 | `col.compact.publish` | `compact_batch_stage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_stage` | `col_compact/publish` |
 | `col.compact.publish` | `stage_outputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@stage_outputs` | `col_compact/publish` |

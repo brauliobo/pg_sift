@@ -1,0 +1,55 @@
+{
+  "operation": "col.compact",
+  "feature": "partition compaction",
+  "variant": "partition planning and parallel rewrite",
+  "entry": "col/f2/compact/plan.c@plan_groups",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "plan",
+  "phase": "plan",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/compact/compact.c@sift_compact_write_slice",
+    "col/f2/compact/par.c@run_share",
+    "col/f2/compact/par.c@share_directories",
+    "col/f2/compact/par.c@share_of",
+    "col/f2/compact/plan.c@epoch_end",
+    "col/f2/compact/plan.c@epoch_ordered",
+    "col/f2/compact/plan.c@plan_groups",
+    "col/f2/compact/plan.c@sift_compact_plan_all_cut",
+    "col/f2/vacuum/maint.c@compact_walk"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/compact/plan.c@plan_groups",
+  "sites": {
+    "compact_write_slice.visits": "col/f2/compact/compact.c@sift_compact_write_slice",
+    "run_share.visits": "col/f2/compact/par.c@run_share",
+    "share_directories.visits": "col/f2/compact/par.c@share_directories",
+    "share_of.visits": "col/f2/compact/par.c@share_of",
+    "epoch_end.visits": "col/f2/compact/plan.c@epoch_end",
+    "epoch_ordered.visits": "col/f2/compact/plan.c@epoch_ordered",
+    "compact_plan_all_cut.visits": "col/f2/compact/plan.c@sift_compact_plan_all_cut",
+    "compact_walk.visits": "col/f2/vacuum/maint.c@compact_walk"
+  },
+  "resources": [
+    ["compact_write_slice.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["run_share.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["share_directories.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["share_of.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["epoch_end.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["epoch_ordered.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["plan_groups.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_plan_all_cut.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_walk.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_compact/plan",
+  "fixture": "test/sql/col/f2/build_compact_windows.sql",
+  "path": "epoch planning and parallel compaction",
+  "oracle": "surviving rows",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

@@ -260,6 +260,20 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_build_stage_read_runs_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_part_weights_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_reserve_pool_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_f2_stage_begin_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_f2_stage_scan_done_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_stage_spilled_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_store_slice_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_build_stage_write_to_spill_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_build_validate_claim_word_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_build_validate_plan_validation_visits:
@@ -285,6 +299,24 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_table_delta_lookup_col_delta_point_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_table_delta_lookup_visit_page_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_compact_write_slice_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_run_share_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_share_directories_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_share_of_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_epoch_end_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_epoch_ordered_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_plan_groups_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_compact_plan_all_cut_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_compact_plan_compact_walk_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_compact_publish_compact_batch_end_visits:
 			return sift_bound_unknown();

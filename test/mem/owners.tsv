@@ -3426,14 +3426,10 @@ col/f2/build/par.c	allocate*3 loop*2	leader_publish_codecs
 col/f2/build/par.c	loop	init_ranged
 col/f2/build/stage.c	allocate loop*2	sift_f2_stage_collect_slices
 col/f2/build/stage.c	allocate*2 loop	run_deletes
-col/f2/build/stage.c	allocate*2 loop*2	sift_f2_stage_flush_work store_slice
+col/f2/build/stage.c	allocate*2 loop*2	sift_f2_stage_flush_work
 col/f2/build/stage.c	allocate*2 loop*3	sift_f2_stage_claim_order
-col/f2/build/stage.c	allocate*5 loop	sift_f2_stage_begin
-col/f2/build/stage.c	loop	append_keys epoch_window_rows init_key_spec sift_f2_stage_plan_claims sift_stage_drop_bucket sift_stage_next stats_add_pool
+col/f2/build/stage.c	loop	append_keys epoch_window_rows init_key_spec sift_f2_stage_plan_claims sift_stage_drop_bucket stats_add_pool
 col/f2/build/stage.c	loop*2	evict_largest_partition stage_close store_run
-col/f2/build/stage.c	loop*4	sift_f2_stage_scan_done
-col/f2/build/stage.c	loop*5	part_weights
-col/f2/build/stage.c	write	write_to_spill
 col/f2/build/stage_cursor.c	allocate	cursor_arena_alloc
 col/f2/build/stage_cursor.c	allocate loop	sift_stage_group_parents
 col/f2/build/stage_cursor.c	allocate*2	cursor_ensure_comp cursor_ensure_raw
@@ -3448,7 +3444,7 @@ col/f2/build/stage_cursor.c	loop*4	decode_compact_ints
 col/f2/build/stage_merge.c	allocate	merge_parts
 col/f2/build/stage_merge.c	allocate loop	sift_f2_stage_merge_serial
 col/f2/build/stage_merge.c	allocate*4 loop*4	stage_merge_batch
-col/f2/build/stage_merge.c	loop	close_reduce merge_slices project_key_slices sift_f2_stage_merge_fanin sift_f2_stage_merge_parallel
+col/f2/build/stage_merge.c	loop	close_reduce project_key_slices sift_f2_stage_merge_fanin sift_f2_stage_merge_parallel
 col/f2/build/stage_merge.c	loop*2	epoch_runs open_batch_cursors read_runs
 col/f2/build/stage_merge.c	loop*3	sift_f2_stage_reduce
 col/f2/build/stage_slice.c	allocate loop*2	sift_stage_del_hash_build
@@ -3565,7 +3561,6 @@ col/f2/compact/compact.c	allocate loop*3	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
 col/f2/compact/compact.c	allocate*2 loop	write_side
 col/f2/compact/compact.c	allocate*2 loop*2	par_written read_inputs
-col/f2/compact/compact.c	allocate*2 loop*3	sift_compact_write_slice
 col/f2/compact/compact.c	allocate*5 loop*11	write_outputs
 col/f2/compact/compact.c	loop	any_packed_slot folds_any row_fits_elems sink_any_at_cap sink_take
 col/f2/compact/compact.c	loop*2	sink_flush_due
@@ -3644,9 +3639,8 @@ col/f2/compact/outputs.c	loop*2	sift_compact_preagg_slack
 col/f2/compact/par.c	allocate loop*2	slot_outputs
 col/f2/compact/par.c	allocate read	read_wide
 col/f2/compact/par.c	allocate*2 loop*2	join_share_outputs
-col/f2/compact/par.c	allocate*4 loop	run_share
 col/f2/compact/par.c	loop	finish_workers run_shares
-col/f2/compact/par.c	loop*2	share_of sift_compact_par_write
+col/f2/compact/par.c	loop*2	sift_compact_par_write
 col/f2/compact/par.c	write	write_wide
 col/f2/compact/plan.c	allocate	sift_compact_plan_chained_cut
 col/f2/compact/plan.c	allocate loop	sift_compact_candidates sift_compact_should_reorder
@@ -3655,10 +3649,8 @@ col/f2/compact/plan.c	allocate loop*3	plan_join
 col/f2/compact/plan.c	allocate*2 loop	plan_l2_tiered
 col/f2/compact/plan.c	allocate*2 loop*4	add_group_ex
 col/f2/compact/plan.c	allocate*3 loop	strays_of
-col/f2/compact/plan.c	allocate*5 loop*5	plan_groups
-col/f2/compact/plan.c	allocate*5 loop*6	sift_compact_plan_all_cut
 col/f2/compact/plan.c	loop	component_end fit_budget hosts overlaps_group part_is_stray plan_l2_small settled_bytes sift_compact_l0_crowded
-col/f2/compact/plan.c	loop*2	collect_unique_epochs plan_bucket plan_strays sift_compact_group_l0
+col/f2/compact/plan.c	loop*2	plan_bucket plan_strays sift_compact_group_l0
 col/f2/compact/plan.c	loop*3	plan_overlap
 col/f2/compact/plan.c	loop*4	attach_l2_overlaps
 col/f2/compact/ranges.c	allocate*2	sift_compact_ranges_begin
@@ -5191,7 +5183,7 @@ col/f2/vac_sparse.c	loop*2	sift_vac_sparse_range
 col/f2/vacuum/maint.c	allocate	maint_read_claim
 col/f2/vacuum/maint.c	allocate*2	maint_request_opts
 col/f2/vacuum/maint.c	loop	backpressure_fold_due sift_f2_maint_note_flushes sift_f2_maint_note_parts sift_f2_rescan_rel sift_f2_vac_clear_asked_rel single_dead_l0
-col/f2/vacuum/maint.c	loop*2	compact_walk sift_f2_maint_step
+col/f2/vacuum/maint.c	loop*2	sift_f2_maint_step
 col/f2/vacuum/run.c	allocate	plan_partition
 col/f2/vacuum/run.c	allocate loop	sift_f2_vac_compact_partition sift_f2_vac_fold_high_cd
 col/f2/vacuum/run.c	allocate*2 loop	sift_f2_vacuum_run

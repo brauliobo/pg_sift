@@ -463,20 +463,36 @@ bm25.rank.stream|window_seek.visits|count|observed|bm25_rank/stream
 col.build.stage|epoch_runs.visits|count|observed|col_build/stage
 col.build.stage|epoch_window_rows.visits|count|observed|col_build/stage
 col.build.stage|f2_build_stage_begin.visits|count|observed|col_build/stage
+col.build.stage|f2_stage_begin.visits|count|observed|col_build/stage
 col.build.stage|f2_stage_collect_slices.visits|count|observed|col_build/stage
 col.build.stage|f2_stage_flush_work.visits|count|observed|col_build/stage
+col.build.stage|f2_stage_scan_done.visits|count|observed|col_build/stage
 col.build.stage|merge_parts.visits|count|observed|col_build/stage
+col.build.stage|part_weights.visits|count|observed|col_build/stage
 col.build.stage|range_reserve.visits|count|observed|col_build/stage
 col.build.stage|read_runs.visits|count|observed|col_build/stage
+col.build.stage|reserve_pool.visits|count|observed|col_build/stage
 col.build.stage|run_deletes.visits|count|observed|col_build/stage
 col.build.stage|stage_next.visits|count|observed|col_build/stage
+col.build.stage|stage_spilled.visits|count|observed|col_build/stage
 col.build.stage|store_run.visits|count|observed|col_build/stage
+col.build.stage|store_slice.visits|count|observed|col_build/stage
+col.build.stage|write_to_spill.visits|count|observed|col_build/stage
 col.build.validate|build_membership.visits|count|observed|col_build/validate
 col.build.validate|claim_word.visits|count|observed|col_build/validate
 col.build.validate|copy_slab_page.visits|count|observed|col_build/validate
 col.build.validate|f2_validate_concurrent.visits|count|observed|col_build/validate
 col.build.validate|plan_validation.visits|count|observed|col_build/validate
 col.build.validate|visit_slab_page.visits|count|observed|col_build/validate
+col.compact.plan|compact_plan_all_cut.visits|count|observed|col_compact/plan
+col.compact.plan|compact_walk.visits|count|observed|col_compact/plan
+col.compact.plan|compact_write_slice.visits|count|observed|col_compact/plan
+col.compact.plan|epoch_end.visits|count|observed|col_compact/plan
+col.compact.plan|epoch_ordered.visits|count|observed|col_compact/plan
+col.compact.plan|plan_groups.visits|count|observed|col_compact/plan
+col.compact.plan|run_share.visits|count|observed|col_compact/plan
+col.compact.plan|share_directories.visits|count|observed|col_compact/plan
+col.compact.plan|share_of.visits|count|observed|col_compact/plan
 col.compact.publish|compact_batch_end.visits|count|observed|col_compact/publish
 col.compact.publish|compact_batch_stage.visits|count|observed|col_compact/publish
 col.compact.publish|compact_batch_write.visits|count|observed|col_compact/publish
@@ -793,7 +809,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(424 rows)
+(440 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -904,20 +920,36 @@ bm25.rank.stream|window_seek.visits|count|
 col.build.stage|epoch_runs.visits|count|
 col.build.stage|epoch_window_rows.visits|count|
 col.build.stage|f2_build_stage_begin.visits|count|
+col.build.stage|f2_stage_begin.visits|count|
 col.build.stage|f2_stage_collect_slices.visits|count|
 col.build.stage|f2_stage_flush_work.visits|count|
+col.build.stage|f2_stage_scan_done.visits|count|
 col.build.stage|merge_parts.visits|count|
+col.build.stage|part_weights.visits|count|
 col.build.stage|range_reserve.visits|count|
 col.build.stage|read_runs.visits|count|
+col.build.stage|reserve_pool.visits|count|
 col.build.stage|run_deletes.visits|count|
 col.build.stage|stage_next.visits|count|
+col.build.stage|stage_spilled.visits|count|
 col.build.stage|store_run.visits|count|
+col.build.stage|store_slice.visits|count|
+col.build.stage|write_to_spill.visits|count|
 col.build.validate|build_membership.visits|count|
 col.build.validate|claim_word.visits|count|
 col.build.validate|copy_slab_page.visits|count|
 col.build.validate|f2_validate_concurrent.visits|count|
 col.build.validate|plan_validation.visits|count|
 col.build.validate|visit_slab_page.visits|count|
+col.compact.plan|compact_plan_all_cut.visits|count|
+col.compact.plan|compact_walk.visits|count|
+col.compact.plan|compact_write_slice.visits|count|
+col.compact.plan|epoch_end.visits|count|
+col.compact.plan|epoch_ordered.visits|count|
+col.compact.plan|plan_groups.visits|count|
+col.compact.plan|run_share.visits|count|
+col.compact.plan|share_directories.visits|count|
+col.compact.plan|share_of.visits|count|
 col.compact.publish|compact_batch_end.visits|count|
 col.compact.publish|compact_batch_stage.visits|count|
 col.compact.publish|compact_batch_write.visits|count|
@@ -1234,7 +1266,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(424 rows)
+(440 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,
