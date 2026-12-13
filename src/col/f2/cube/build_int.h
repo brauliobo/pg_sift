@@ -139,7 +139,7 @@ struct SiftScopeBuild
 	Size		open_live;		/* of live, what the open level-1 nodes hold */
 	Size		l2m_live;		/* of live, what the month cubes of level 2 hold */
 	Size		budget;
-	Size		acc_limit;		/* the bytes acc_cx may hold: what the rest of the build leaves of the budget, at least half of it; halved while the server is short of memory */
+	Size		acc_limit;		/* the bytes acc_cx may hold: the remaining budget adjusted for memory pressure */
 	Size		gran_peak;		/* the most a granule held in gran_cx */
 	Size		acc_room;		/* acc_limit in the bytes the accounting counts, scaled by what acc_cx had allocated at the last granule */
 	SiftMemTracker mem;			/* admission and peak memory of the whole build */
@@ -256,9 +256,7 @@ extern void sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k, const SiftScopeSecti
  * in the bytes the accounting counts, scaled by what acc_cx has allocated: the room eviction works to until the next measure, at the end of a granule.
  */
 extern void sift_sbld_measure(SiftScopeBuild *b);
-/* True when actual allocated bytes in acc_cx or mcxt reach the run/build budget (used to trigger run_cut directly) */
 extern bool sift_sbld_over_budget(const SiftScopeBuild *b);
-/* End-of-granule budget enforcement: cuts a run directly on allocated bytes when runs are allowed, else micro-evicts */
 extern void sift_sbld_enforce_budget(SiftScopeBuild *b);
 /* Brings the accumulators back under acc_room: flushes open nodes, then drops month cubes; true when what the keys hold still passes it */
 extern bool sift_sbld_evict_if_over(SiftScopeBuild *b);

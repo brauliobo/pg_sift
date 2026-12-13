@@ -439,11 +439,7 @@ sift_sbld_enforce_budget(SiftScopeBuild *b)
 {
 	sift_sbld_measure(b);
 	if (sift_sbld_runs_allowed(b))
-	{
-		b->stats.peak_live = Max(b->stats.peak_live, b->live);
-		if (b->nactive > 0 && sift_sbld_over_budget(b))
-			sift_sbld_run_cut(b);
-	}
+		sift_sbld_cut_if_full(b);
 	else
 		(void) sift_sbld_evict_if_over(b);
 }

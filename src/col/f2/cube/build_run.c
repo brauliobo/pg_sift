@@ -379,11 +379,13 @@ sift_scope_build_reports_granule(const SiftScopeBuild *b, uint32 gidx)
 void
 sift_sbld_cut_if_full(SiftScopeBuild *b)
 {
-	if (b->nactive > 0 && sift_sbld_runs_allowed(b) && sift_sbld_over_budget(b))
-	{
-		b->stats.peak_live = Max(b->stats.peak_live, b->live);
+	if (b->nactive == 0 || !sift_sbld_runs_allowed(b))
+		return;
+	b->stats.peak_live = Max(b->stats.peak_live, b->live);
+	if (b->live < b->acc_room && !sift_sbld_over_budget(b))
+		return;
+	if (sift_sbld_evict_if_over(b) || sift_sbld_over_budget(b))
 		sift_sbld_run_cut(b);
-	}
 }
 
 bool
@@ -521,40 +523,35 @@ rd_blob(RawRd *r, uint32 *len)
 }
 
 static void
-fold_cube(RawRd *r, SiftScopeCubeAcc *dst, MemoryContext scratch_cx)
+fold_cube(RawRd *r, SiftScopeCubeAcc *dst)
 {
 	uint32		len;
 	const char *p = rd_blob(r, &len);
 	SiftScopeCubeAcc c;
-	MemoryContext old = MemoryContextSwitchTo(scratch_cx);
 
 	SIFT_INVARIANT(sift_scube_undump(p, len, &c), "scope build: a damaged cube in a run record");
-	MemoryContextSwitchTo(old);
 	sift_scube_merge(dst, &c, NULL);
-	MemoryContextReset(scratch_cx);
+	sift_scube_free(&c);
 }
 
 static void
-fold_tables(const SiftScopeBuild *b, RawRd *r, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, MemoryContext scratch_cx)
+fold_tables(const SiftScopeBuild *b, RawRd *r, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)
 {
 	uint32		nmonths,
 				len;
 	const char *p;
 
-	fold_cube(r, all, scratch_cx);
+	fold_cube(r, all);
 	nmonths = rd_u32(r);
 	for (uint32 i = 0; i < nmonths; i++)
 	{
 		const int32 month_id = (int32) rd_u32(r);
 		SiftScopeCubeAcc c;
-		MemoryContext old;
 
 		p = rd_blob(r, &len);
-		old = MemoryContextSwitchTo(scratch_cx);
 		SIFT_INVARIANT(sift_scube_undump(p, len, &c), "scope build: a damaged month cube in a run record");
-		MemoryContextSwitchTo(old);
 		sift_smonth_merge_cube(months, b->spec.shape, month_id, &c, NULL);
-		MemoryContextReset(scratch_cx);
+		sift_scube_free(&c);
 	}
 	p = rd_blob(r, &len);
 	SIFT_INVARIANT(sift_l1_days_read(p, len, days), "scope build: damaged days in a run record");
@@ -602,7 +599,7 @@ fold_mmap(RawRd *r, KeyAcc *k, uint32 base)
  * whose arrivals then follow those of the runs before
  */
 static void
-fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes, MemoryContext scratch_cx)
+fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec, NodeRec **nodes, uint32 *nnodes)
 {
 	RawKey		rk;
 	NodeRec    *run_nodes;
@@ -611,11 +608,11 @@ fold_key(SiftScopeBuild *b, KeyAcc *k, RawRd *r, const SiftScopeSection *l1_sec,
 	rd(r, &rk, sizeof(rk));
 	run_nodes = palloc(sizeof(NodeRec) * Max(rk.nnodes, 1));
 	rd(r, run_nodes, sizeof(NodeRec) * rk.nnodes);
-	fold_tables(b, r, &k->l2_all, &k->l2_months, &k->l2_days, scratch_cx);
+	fold_tables(b, r, &k->l2_all, &k->l2_months, &k->l2_days);
 	if (rk.has_excl)
 	{
 		sift_sbld_ensure_excl(b, k);
-		fold_tables(b, r, &k->excl->all, &k->excl->months, &k->excl->days, scratch_cx);
+		fold_tables(b, r, &k->excl->all, &k->excl->months, &k->excl->days);
 	}
 	fold_rings(b, r, k);
 	fold_mmap(r, k, k->narrivals);
@@ -857,24 +854,19 @@ sift_sbld_raw_next(SiftScopeBuild *b, SiftSbldRawIter *it, const SiftScopeSectio
 		return NULL;
 	ord = it->c.head[i].ord;
 	k = sift_sbld_key_new(b, ord);
-	{
-		MemoryContext scratch_cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "scope raw fold scratch");
+	for (; i < it->c.n; i++)
+		while (it->c.head[i].ord == ord)
+		{
+			char	   *owned;
+			const uint32 len = it->c.head[i].len;
+			const char *p = cursor_take(&it->c, i, &owned);
+			RawRd		r = {p, p + len};
 
-		for (; i < it->c.n; i++)
-			while (it->c.head[i].ord == ord)
-			{
-				char	   *owned;
-				const uint32 len = it->c.head[i].len;
-				const char *p = cursor_take(&it->c, i, &owned);
-				RawRd		r = {p, p + len};
-
-				fold_key(b, k, &r, l1_sec, nodes, nnodes, scratch_cx);
-				if (owned != NULL)
-					pfree(owned);
-				cursor_head(&it->c, i);
-			}
-		MemoryContextDelete(scratch_cx);
-	}
+			fold_key(b, k, &r, l1_sec, nodes, nnodes);
+			if (owned != NULL)
+				pfree(owned);
+			cursor_head(&it->c, i);
+		}
 	return k;
 }
 
