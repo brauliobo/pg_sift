@@ -9,6 +9,7 @@
 plan 5
 node_init fl 0 "autovacuum = off
 sift.async_maintenance = off
+sift.backend_cache_kb = 4MB
 ${SIFT_TESTING:+sift.test_create_format1 = off}"
 node_start fl || bail "start failed"
 sql fl "CREATE EXTENSION pg_sift_test CASCADE" \

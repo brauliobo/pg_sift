@@ -615,16 +615,20 @@ rehome_headers(Relation rel, const Tail *t)
 #define SIFT_TAIL_RELOC_MIN_BLOCKS	((uint64) 256 * 1024 * 1024 / BLCKSZ)
 
 static bool
-reclaimable_significant(Relation rel, const SiftColMetaPageData *meta)
+reclaimable_significant(Relation rel, const SiftColMetaPageData *meta, BlockNumber top)
 {
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	SiftFsmStats fs = sift_fsm_stats_fast(rel);
-	uint64		reclaimable = sift_fsm_reusable_blocks(rel) + fs.quarantine_blocks + fs.struct_pending_blocks +
+	uint64		reusable = sift_fsm_reusable_blocks(rel),
+				reclaimable = reusable + fs.quarantine_blocks + fs.struct_pending_blocks +
 					(nblocks > meta->high_water ? nblocks - meta->high_water : 0);
+	uint32		used;
 
-	if (reclaimable == 0 || meta->high_water == 0)
-		return false;
-	return reclaimable >= SIFT_TAIL_RELOC_MIN_BLOCKS || reclaimable * 100 >= (uint64) meta->high_water * SIFT_TAIL_RELOC_MIN_PCT;
+	if (top != InvalidBlockNumber && meta->high_water > top && (reusable > 0 || sift_fsm_meta_short_below(rel, top, false) == 0) &&
+		meta->high_water - top > (used = sift_fsm_meta_used_from(rel, top)))
+		reclaimable += Min((uint64) (meta->high_water - top - used), fs.meta_free);
+	return reclaimable > 0 && meta->high_water > 0 &&
+		(reclaimable >= SIFT_TAIL_RELOC_MIN_BLOCKS || reclaimable * 100 >= (uint64) meta->high_water * SIFT_TAIL_RELOC_MIN_PCT);
 }
 
 SiftRehomeStats sift_rehome_stats;
@@ -795,7 +799,8 @@ rehome_run(Relation rel)
 		s->reason = "reader";
 		return true;
 	}
-	if (sift_fsm_slab_rehome_start(rel, meta.high_water) == InvalidBlockNumber || !reclaimable_significant(rel, &meta))
+	BlockNumber top = sift_fsm_slab_rehome_start(rel, meta.high_water);
+	if (top == InvalidBlockNumber || !reclaimable_significant(rel, &meta, top))
 		return true;
 	h.resume.budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1), (Size) 2 << 20);
 	h.resume.limit = Min(SIFT_TAIL_MOVE_HOLDERS, h.resume.budget / (64 * 1024));
