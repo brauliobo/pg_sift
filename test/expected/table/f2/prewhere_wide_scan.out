@@ -281,18 +281,17 @@ FROM pg_temp.sift_metrics(
 
 -- 5. Parallel 104-column wide-table ad-hoc OLAP without rollups (sift_table vs sift_col):
 --    asserts Gather/parallel workers launched, PREWHERE/granule pruning (Scanned < total),
---    projected prefetch (Async Read Batches > 0), selective-vs-full Shared Hit+Read Blocks < full/2,
+--    projected prefetch (Async Read Batches > 0), selective-vs-full user-relation blocks < full/2
+--    (via pg_statio_user_tables so CATCACHE_FORCE_RELEASE catalog hits on cassert builds do not obscure I/O),
 --    and exact differential parity vs PG SeqScan on BOTH wide_par_tbl and wide_par_col.
-CREATE FUNCTION pg_temp.par_wide_check(q text, total_grans bigint,
-	OUT has_gather bool, OUT parallel_sift bool, OUT pruned_grans bool, OUT prefetch_fired bool, OUT blocks bigint, OUT parity bool)
+CREATE FUNCTION pg_temp.par_wide_explain(q text, total_grans bigint,
+	OUT has_gather bool, OUT parallel_sift bool, OUT pruned_grans bool, OUT prefetch_fired bool)
 LANGUAGE plpgsql AS $$
 DECLARE
 	j jsonb;
 	n jsonb;
 	scanned bigint;
 	aio_batches bigint;
-	a text;
-	b text;
 BEGIN
 	SET LOCAL max_parallel_workers_per_gather = 2;
 	SET LOCAL parallel_leader_participation = off;
@@ -311,7 +310,19 @@ BEGIN
 	pruned_grans := scanned > 0 AND scanned < total_grans;
 	aio_batches := coalesce((n->'Sift'->'I/O and Memory'->>'Async Read Batches')::bigint, 0);
 	prefetch_fired := aio_batches > 0;
-	blocks := coalesce((j->0->'Plan'->>'Shared Hit Blocks')::bigint, 0) + coalesce((j->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
+END $$;
+CREATE FUNCTION pg_temp.par_wide_parity(q text) RETURNS bool
+LANGUAGE plpgsql AS $$
+DECLARE
+	a text;
+	b text;
+BEGIN
+	SET LOCAL max_parallel_workers_per_gather = 2;
+	SET LOCAL parallel_leader_participation = off;
+	SET LOCAL parallel_setup_cost = 0;
+	SET LOCAL parallel_tuple_cost = 0;
+	SET LOCAL min_parallel_table_scan_size = 0;
+	SET LOCAL min_parallel_index_scan_size = 0;
 	SET LOCAL sift.enable_agg = on;
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO a;
 	SET LOCAL sift.enable_agg = off;
@@ -320,7 +331,7 @@ BEGIN
 	SET LOCAL enable_bitmapscan = off;
 	SET LOCAL enable_indexonlyscan = off;
 	EXECUTE 'SELECT md5(coalesce(string_agg(r::text, ''|'' ORDER BY r::text), '''')) FROM (' || q || ') r' INTO b;
-	parity := a = b;
+	RETURN a = b;
 END $$;
 DO $$
 DECLARE
@@ -390,44 +401,88 @@ RESET work_mem;
 VACUUM (FREEZE, ANALYZE) wide_par_tbl, wide_par_col;
 SELECT sum(granules) AS tbl_total_grans FROM sift.parts('wide_par_tbl') \gset
 SELECT sum(granules) AS col_total_grans FROM sift.parts('wide_par_col_idx') \gset
+CREATE TEMP VIEW par_wide_io AS
+SELECT relid,
+       coalesce(heap_blks_read, 0) + coalesce(heap_blks_hit, 0) +
+       coalesce(idx_blks_read, 0) + coalesce(idx_blks_hit, 0) AS blocks
+FROM pg_statio_user_tables;
 -- Full-scan parallel baselines projecting all 12 payload columns across all rows.
-SELECT blocks AS tbl_par_full_blocks
-FROM pg_temp.par_wide_check(
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks AS io_before FROM par_wide_io WHERE relid = 'wide_par_tbl'::regclass \gset
+SELECT * FROM pg_temp.par_wide_explain(
 	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_tbl WHERE metric_a >= 0 GROUP BY event_date',
-	:tbl_total_grans) \gset
-SELECT blocks AS col_par_full_blocks
-FROM pg_temp.par_wide_check(
+	:tbl_total_grans) \g /dev/null
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks - :io_before AS tbl_par_full_blocks FROM par_wide_io WHERE relid = 'wide_par_tbl'::regclass \gset
+SELECT pg_temp.par_wide_parity(
+	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_tbl WHERE metric_a >= 0 GROUP BY event_date') AS tbl_full_parity;
+ tbl_full_parity 
+-----------------
+ t
+(1 row)
+
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks AS io_before FROM par_wide_io WHERE relid = 'wide_par_col'::regclass \gset
+SELECT * FROM pg_temp.par_wide_explain(
 	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_col WHERE metric_a >= 0 GROUP BY event_date',
-	:col_total_grans) \gset
+	:col_total_grans) \g /dev/null
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks - :io_before AS col_par_full_blocks FROM par_wide_io WHERE relid = 'wide_par_col'::regclass \gset
+SELECT pg_temp.par_wide_parity(
+	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_col WHERE metric_a >= 0 GROUP BY event_date') AS col_full_parity;
+ col_full_parity 
+-----------------
+ t
+(1 row)
+
 -- Selective parallel PREWHERE projecting 12 payload columns on 104-column sift_table and 104-column sift_col.
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks AS io_before FROM par_wide_io WHERE relid = 'wide_par_tbl'::regclass \gset
 SELECT has_gather AS tbl_gather,
        parallel_sift AS tbl_parallel_sift,
        pruned_grans AS tbl_pruned_grans,
-       prefetch_fired AS tbl_prefetch_fired,
-       blocks < :tbl_par_full_blocks / 2 AS tbl_blocks_under_half,
-       parity AS tbl_parity
-FROM pg_temp.par_wide_check(
+       prefetch_fired AS tbl_prefetch_fired
+FROM pg_temp.par_wide_explain(
 	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_tbl WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-01-24'' AND metric_a < 2500 GROUP BY event_date',
-	:tbl_total_grans);
+	:tbl_total_grans) \gset
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks - :io_before AS tbl_par_sel_blocks FROM par_wide_io WHERE relid = 'wide_par_tbl'::regclass \gset
+SELECT :'tbl_gather'::bool AS tbl_gather,
+       :'tbl_parallel_sift'::bool AS tbl_parallel_sift,
+       :'tbl_pruned_grans'::bool AS tbl_pruned_grans,
+       :'tbl_prefetch_fired'::bool AS tbl_prefetch_fired,
+       :tbl_par_sel_blocks > 0 AND :tbl_par_sel_blocks < :tbl_par_full_blocks / 2 AS tbl_blocks_under_half,
+       pg_temp.par_wide_parity(
+        'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_tbl WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-01-24'' AND metric_a < 2500 GROUP BY event_date') AS tbl_parity;
  tbl_gather | tbl_parallel_sift | tbl_pruned_grans | tbl_prefetch_fired | tbl_blocks_under_half | tbl_parity 
 ------------+-------------------+------------------+--------------------+-----------------------+------------
  t          | t                 | t                | t                  | t                     | t
 (1 row)
 
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks AS io_before FROM par_wide_io WHERE relid = 'wide_par_col'::regclass \gset
 SELECT has_gather AS col_gather,
        parallel_sift AS col_parallel_sift,
        pruned_grans AS col_pruned_grans,
-       prefetch_fired AS col_prefetch_fired,
-       blocks < :col_par_full_blocks / 2 AS col_blocks_under_half,
-       parity AS col_parity
-FROM pg_temp.par_wide_check(
+       prefetch_fired AS col_prefetch_fired
+FROM pg_temp.par_wide_explain(
 	'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_col WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-01-24'' AND metric_a < 2500 GROUP BY event_date',
-	:col_total_grans);
+	:col_total_grans) \gset
+SELECT pg_stat_force_next_flush() \g /dev/null
+SELECT blocks - :io_before AS col_par_sel_blocks FROM par_wide_io WHERE relid = 'wide_par_col'::regclass \gset
+SELECT :'col_gather'::bool AS col_gather,
+       :'col_parallel_sift'::bool AS col_parallel_sift,
+       :'col_pruned_grans'::bool AS col_pruned_grans,
+       :'col_prefetch_fired'::bool AS col_prefetch_fired,
+       :col_par_sel_blocks > 0 AND :col_par_sel_blocks < :col_par_full_blocks / 2 AS col_blocks_under_half,
+       pg_temp.par_wide_parity(
+        'SELECT event_date, count(*), sum(metric_a), max(m01), max(m02), max(m03), max(m04), max(m05), max(m06), max(m07), max(m08), max(m09), max(m10), max(m11), max(m12) FROM wide_par_col WHERE event_date BETWEEN DATE ''2025-01-10'' AND DATE ''2025-01-24'' AND metric_a < 2500 GROUP BY event_date') AS col_parity;
  col_gather | col_parallel_sift | col_pruned_grans | col_prefetch_fired | col_blocks_under_half | col_parity 
 ------------+-------------------+------------------+--------------------+-----------------------+------------
  t          | t                 | t                | t                  | t                     | t
 (1 row)
 
+DROP VIEW par_wide_io;
 -- Cross-storage parity: parallel sift_table result equals heap SeqScan on wide_par_col.
 BEGIN;
 SET LOCAL max_parallel_workers_per_gather = 2;
