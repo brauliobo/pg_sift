@@ -1,0 +1,37 @@
+{
+  "operation": "agg.hybrid",
+  "feature": "Array predicates",
+  "variant": "arrays",
+  "entry": "agg/hybrid/quals.c@eval_array",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "arrays",
+  "phase": "arrays",
+  "participants": "per backend",
+  "owners": [
+    "agg/hybrid/quals.c@eval_array",
+    "col/f2/pred/ext.c@query_grow",
+    "col/f2/pred/ext.c@query_insert"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "agg/hybrid/quals.c@eval_array",
+  "sites": {
+    "query_grow.visits": "col/f2/pred/ext.c@query_grow",
+    "query_insert.visits": "col/f2/pred/ext.c@query_insert"
+  },
+  "resources": [
+    ["eval_array.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["query_grow.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["query_insert.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_hybrid/arrays",
+  "fixture": "test/sql/agg/hybrid/query_budget.sql",
+  "path": "Array predicates",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

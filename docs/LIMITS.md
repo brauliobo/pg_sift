@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `f9cd2a2ddb495972bb58bdd0b25ae9522b90fa819f4956fa6d2f446786f5c759`.
+Schema 1, `58a4b676db1379742641cfa7c8f7b9efbf77bef7368d96ccd476dbbd16ee79c4`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -248,6 +248,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.distinct.reduce` | `fused_each.visits` | `count` | `observed` | `—` | `report` | `agg/distinct/fused.c@sift_fused_each` | `agg_distinct/reduce` |
 | `agg.group.spill.replay` | `index_page_read.visits` | `count` | `observed` | `—` | `report` | `agg/ht/spill.c@iter_load` | `agg_group_spill/replay` |
 | `agg.group.spill.replay` | `index_page_write.visits` | `count` | `observed` | `—` | `report` | `agg/ht/spill.c@iter_load` | `agg_group_spill/replay` |
+| `agg.hybrid.arrays` | `eval_array.visits` | `count` | `observed` | `—` | `report` | `agg/hybrid/quals.c@eval_array` | `agg_hybrid/arrays` |
+| `agg.hybrid.arrays` | `query_grow.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/ext.c@query_grow` | `agg_hybrid/arrays` |
+| `agg.hybrid.arrays` | `query_insert.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/ext.c@query_insert` | `agg_hybrid/arrays` |
 | `agg.join.collect` | `small_side.visits` | `count` | `observed` | `—` | `report` | `agg/join/push.c@small_side` | `agg_join/collect` |
 | `agg.order.merge` | `grow_run_buffer.visits` | `count` | `observed` | `—` | `report` | `agg/order/bsort.c@grow_run_buffer` | `agg_order/merge` |
 | `agg.order.merge` | `run_room.visits` | `count` | `observed` | `—` | `report` | `agg/order/bsort.c@run_room` | `agg_order/merge` |
@@ -290,6 +293,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.topn.frontier` | `expand_partition.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/topn.c@expand_partition` | `agg_topn/frontier` |
 | `agg.topn.frontier` | `part_of.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/topn.c@part_of` | `agg_topn/frontier` |
 | `agg.topn.frontier` | `f2_agg_topn_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/topn.c@sift_f2_agg_topn_open` | `agg_topn/frontier` |
+| `agg.topn.winners` | `win_add.visits` | `count` | `observed` | `—` | `report` | `agg/topn/tourn.c@win_add` | `agg_topn/winners` |
 | `bm25.build.partition` | `ranges_write.visits` | `count` | `observed` | `—` | `report` | `bm25/build/ranges.c@sift_ranges_write` | `bm25_build/partition` |
 | `bm25.build.partition` | `write_terms.visits` | `count` | `observed` | `—` | `report` | `bm25/build/ranges.c@write_terms` | `bm25_build/partition` |
 | `bm25.build.partition` | `merge_samples.visits` | `count` | `observed` | `—` | `report` | `bm25/runs/cuts.c@merge_samples` | `bm25_build/partition` |
@@ -355,6 +359,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.scan.schedule` | `store_part_wanted.visits` | `count` | `observed` | `—` | `report` | `col/f2/store/scan.c@sift_store_part_wanted` | `col_scan/schedule` |
 | `col.scan.schedule` | `add_part_units.visits` | `count` | `observed` | `—` | `report` | `col/f2/store/scan_plan.c@add_part_units` | `col_scan/schedule` |
 | `col.scan.schedule` | `f2_store_par_plan.visits` | `count` | `observed` | `—` | `report` | `col/f2/store/scan_plan.c@sift_f2_store_par_plan` | `col_scan/schedule` |
+| `agg.scope.buffer` | `merge_sort_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/scope/merge.c@merge_sort_begin` | `agg_scope/buffer` |
+| `agg.scope.map` | `scope_map_dim_emit.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/scope/run_map_each.c@sift_f2_scope_map_dim_emit` | `agg_scope/map` |
 | `agg.summary.stage` | `agg_two_scope_level.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/plan.c@sift_agg_two_scope_level` | `agg_summary/stage` |
 | `agg.summary.stage` | `two_scope_collect_period.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/collect.c@two_scope_collect_period` | `agg_summary/stage` |
 | `agg.summary.stage` | `collect_span_cube.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/collect.c@collect_span_cube` | `agg_summary/stage` |
@@ -365,6 +371,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `agg.summary.stage` | `emit_one_target.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_scope/emit.c@emit_one_target` | `agg_summary/stage` |
 | `col.unnest.schedule` | `par_morsel_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/morsel.c@par_morsel_stream` | `col_unnest/schedule` |
 | `col.unnest.schedule` | `par_plan_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/unnest/morsel.c@par_plan_stream` | `col_unnest/schedule` |
+| `col.lookup.validation` | `validation_cache.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/two_preagg_derived.c@validation_cache` | `col_lookup/validation` |
 | `col.build.stage` | `range_reserve.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@range_reserve` | `col_build/stage` |
 | `col.build.stage` | `f2_build_stage_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/commit.c@sift_f2_build_stage_begin` | `col_build/stage` |
 | `col.build.stage` | `epoch_window_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/build/stage.c@epoch_window_rows` | `col_build/stage` |
@@ -501,6 +508,11 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
 | `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |
 | `col.pack.publish` | `write_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@write_bins` | `col_pack/publish` |
+| `col.pred.membership` | `pred_hash_fill.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_hash_fill` | `col_pred/membership` |
+| `col.pred.membership` | `pred_set_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_set_build` | `col_pred/membership` |
+| `col.pred.membership` | `pred_i64_set.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_i64_set` | `col_pred/membership` |
+| `col.pred.membership` | `pred_sets_alloc.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_sets_alloc` | `col_pred/membership` |
+| `col.pred.membership` | `unique_ints.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@unique_ints` | `col_pred/membership` |
 | `col.tail.rehome` | `rehome_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail.c@rehome_run` | `col_tail/rehome` |
 | `col.tail.rehome` | `rehome_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail.c@rehome_begin` | `col_tail/rehome` |
 | `col.tail.rehome` | `admit_list.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@admit_list` | `col_tail/rehome` |
@@ -508,6 +520,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.tail.rehome` | `tail_rehome_manifest.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_rehome_manifest` | `col_tail/rehome` |
 | `col.tail.rehome` | `tail_relist.visits` | `count` | `observed` | `—` | `report` | `col/f2/tail_collect.c@sift_tail_relist` | `col_tail/rehome` |
 | `col.tail.rehome` | `fsm_rehome_cut.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/check.c@sift_fsm_rehome_cut` | `col_tail/rehome` |
+| `col.scan.ordered` | `order_inputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_stream.c@order_inputs` | `col_scan/ordered` |
+| `col.scan.ordered` | `sort_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@sort_row` | `col_scan/ordered` |
+| `col.scan.ordered` | `ord_cur_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@ord_cur_sort` | `col_scan/ordered` |
+| `col.scan.ordered` | `sort_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ret.c@sift_f2_sort_begin` | `col_scan/ordered` |
 | `scope.build.capture` | `f2s_clustering.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build.c@sift_f2s_clustering` | `scope_build/capture` |
 | `scope.build.capture` | `f2s_capture.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_scan.c@sift_f2s_capture` | `scope_build/capture` |
 | `scope.build.capture` | `f2s_cursor_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_scan.c@sift_f2s_cursor_find` | `scope_build/capture` |

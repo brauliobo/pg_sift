@@ -1,0 +1,30 @@
+{
+  "operation": "agg.topn",
+  "feature": "Top-N winners",
+  "variant": "winners",
+  "entry": "agg/topn/tourn.c@win_add",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "winners",
+  "phase": "winners",
+  "participants": "per backend",
+  "owners": [
+    "agg/topn/tourn.c@win_add"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "agg/topn/tourn.c@win_add",
+  "sites": {},
+  "resources": [
+    ["win_add.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_topn/winners",
+  "fixture": "test/sql/agg/hybrid/query_budget.sql",
+  "path": "Top-N winners",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

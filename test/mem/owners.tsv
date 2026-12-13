@@ -396,7 +396,6 @@ agg/hybrid/plan.c	loop	estimate_consts find_or_match index_holds probe_rows stor
 agg/hybrid/quals.c	allocate	eval_ne sift_hybrid_ext_init
 agg/hybrid/quals.c	allocate loop	eval_string
 agg/hybrid/quals.c	allocate*2 loop*2	eval_iin
-agg/hybrid/quals.c	allocate*3 loop*2	eval_array
 agg/hybrid/quals.c	loop	has_upper_or_high lower_ascii store_column strip
 agg/hybrid/semi_plan.c	callback	semi_planner
 agg/hybrid/semi_plan.c	loop	col_key_indexed peel
@@ -1106,7 +1105,6 @@ agg/topn/topn.c	loop	compile_outputs keyexprs pg_reads_in_order rows_total sift_
 agg/topn/tourn.c	agg.topn.f2.expand.frontier.tokens allocate*2 loop	sched_add
 agg/topn/tourn.c	agg.topn.f2.expand.winners.rows allocate	sift_tourn_create
 agg/topn/tourn.c	allocate	sift_tourn_page_frontier
-agg/topn/tourn.c	allocate*2	win_add
 agg/topn/tourn.c	allocate*2 write	tie_add
 agg/topn/tourn.c	loop	keys_cmp sched_pop sift_tourn_run sift_tourn_step win_down win_up
 agg/topn/tourn.c	loop read	tie_spilled_each
@@ -3146,7 +3144,6 @@ col/f2/agg/scope/keys.c	allocate*2 loop	named_keys
 col/f2/agg/scope/keys.c	allocate*7 loop*8	sift_f2_scope_group_kr
 col/f2/agg/scope/keys.c	allocate*9 loop*3	rel_keys
 col/f2/agg/scope/merge.c	allocate	merge_sort_put
-col/f2/agg/scope/merge.c	allocate loop	merge_sort_begin
 col/f2/agg/scope/merge.c	allocate loop*2	sift_scope_merge_begin sift_scope_merge_emit_counted
 col/f2/agg/scope/merge.c	allocate*2 loop*3	sift_scope_merge_add
 col/f2/agg/scope/merge.c	loop	decode_sort_row emit_sorted row_fill_dset
@@ -3166,7 +3163,6 @@ col/f2/agg/scope/run_map_each.c	allocate*2 loop	emit_zero_map_row
 col/f2/agg/scope/run_map_each.c	allocate*2 loop*4	count_dim_distinct
 col/f2/agg/scope/run_map_each.c	allocate*2 loop*5	sift_f2_scope_map_each_emit
 col/f2/agg/scope/run_map_each.c	allocate*3 loop*3	find_map_dim_bucket
-col/f2/agg/scope/run_map_each.c	allocate*6 loop*5	sift_f2_scope_map_dim_emit
 col/f2/agg/scope/run_map_each.c	loop	map_dim_accumulate map_dim_bucket_hash merge_slot_leaf
 col/f2/agg/scope/run_map_each.c	loop*2	build_slot_groups
 col/f2/agg/scope/run_map_each.c	loop*4	compute_map_each_dist
@@ -4458,12 +4454,9 @@ col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
 col/f2/preagg/v2_read.c	loop*4	check_cubes sift_preagg_dist_decode
 col/f2/pred/ext.c	allocate	iin_fold_match
 col/f2/pred/ext.c	allocate*4 loop*3	sift_f2_iin_set_new
-col/f2/pred/ext.c	allocate*6 loop	query_new
-col/f2/pred/ext.c	loop	elem_hash iin_has_upper iin_hash iin_set_add query_add sift_arr_query_int sift_arr_query_text sift_f2_arr_match sift_f2_iprefix_test
+col/f2/pred/ext.c	loop	elem_hash iin_has_upper iin_hash iin_set_add sift_f2_arr_match sift_f2_iprefix_test
 col/f2/pred/ext.c	loop*2	iin_set_has query_find
 col/f2/pred/ext.c	loop*4	sift_f2_iin_dict
-col/f2/pred/pred.c	allocate loop	sift_f2_pred_sets_new
-col/f2/pred/pred.c	allocate loop*2	pred_set_build sift_f2_pred_i64_set
 col/f2/pred/pred.c	loop	ext_decided sift_f2_net_lane_preds str_hash
 col/f2/pred/pred.c	loop*2	shape_row sift_f2_in_f8 sift_f2_in_i64 sift_f2_in_str sift_f2_pred_int_refuse sift_f2_pred_refuse
 col/f2/prefetch/pg.c	allocate*2 loop*8	sift_f2_prefetch_cols
@@ -4571,7 +4564,6 @@ col/f2/scan/rescan_cache.c	allocate*4	scan_state
 col/f2/scan/rescan_cache.c	allocate*6 loop*2	fill
 col/f2/scan/rescan_cache.c	loop	bound_rows first_not_before slot_for
 col/f2/scan/rescan_cache.c	loop*4	sift_rescan_begin
-col/f2/scan/ret.c	allocate loop	sort_begin
 col/f2/scan/ret.c	allocate*2	sift_f2_view_datum
 col/f2/scan/ret.c	callback	sift_f2_amcanreturn
 col/f2/scan/ret.c	loop	sift_f2_returned_tuple sift_f2_scan_sort_put

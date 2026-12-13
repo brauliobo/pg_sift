@@ -1,0 +1,43 @@
+{
+  "operation": "col.pred",
+  "feature": "Column membership predicates",
+  "variant": "membership",
+  "entry": "col/f2/pred/pred.c@pred_hash_fill",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "membership",
+  "phase": "membership",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/pred/pred.c@pred_hash_fill",
+    "col/f2/pred/pred.c@pred_set_build",
+    "col/f2/pred/pred.c@sift_f2_pred_i64_set",
+    "col/f2/pred/pred.c@sift_f2_pred_sets_alloc",
+    "col/f2/pred/pred.c@unique_ints"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/pred/pred.c@pred_hash_fill",
+  "sites": {
+    "pred_set_build.visits": "col/f2/pred/pred.c@pred_set_build",
+    "pred_i64_set.visits": "col/f2/pred/pred.c@sift_f2_pred_i64_set",
+    "pred_sets_alloc.visits": "col/f2/pred/pred.c@sift_f2_pred_sets_alloc",
+    "unique_ints.visits": "col/f2/pred/pred.c@unique_ints"
+  },
+  "resources": [
+    ["pred_hash_fill.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pred_set_build.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pred_i64_set.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pred_sets_alloc.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["unique_ints.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_pred/membership",
+  "fixture": "test/sql/col/f2/ordered_pred_budget.sql",
+  "path": "Column membership predicates",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

@@ -1,0 +1,30 @@
+{
+  "operation": "agg.scope",
+  "feature": "Scope summary merge",
+  "variant": "buffer",
+  "entry": "col/f2/agg/scope/merge.c@merge_sort_begin",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "buffer",
+  "phase": "buffer",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/scope/merge.c@merge_sort_begin"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/agg/scope/merge.c@merge_sort_begin",
+  "sites": {},
+  "resources": [
+    ["merge_sort_begin.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_scope/buffer",
+  "fixture": "test/sql/agg/scope/text_spill.sql",
+  "path": "Scope summary merge",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

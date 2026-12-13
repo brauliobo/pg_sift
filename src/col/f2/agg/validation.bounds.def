@@ -1,0 +1,30 @@
+{
+  "operation": "col.lookup",
+  "feature": "Stored lookup validation",
+  "variant": "validation",
+  "entry": "col/f2/agg/two_preagg_derived.c@validation_cache",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "validation",
+  "phase": "validation",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/two_preagg_derived.c@validation_cache"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/agg/two_preagg_derived.c@validation_cache",
+  "sites": {},
+  "resources": [
+    ["validation_cache.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_lookup/validation",
+  "fixture": "test/sql/col/f2/derived_preagg_lookup.sql",
+  "path": "Stored lookup validation",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

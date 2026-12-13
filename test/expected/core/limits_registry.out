@@ -382,6 +382,9 @@ agg.group.hash.admit|participants.admitted|count|model|read_agg_group_unique_int
 agg.group.hash.admit|temp.bytes|bytes|model|read_agg_group_unique_int/grouped
 agg.group.spill.replay|index_page_read.visits|count|observed|agg_group_spill/replay
 agg.group.spill.replay|index_page_write.visits|count|observed|agg_group_spill/replay
+agg.hybrid.arrays|eval_array.visits|count|observed|agg_hybrid/arrays
+agg.hybrid.arrays|query_grow.visits|count|observed|agg_hybrid/arrays
+agg.hybrid.arrays|query_insert.visits|count|observed|agg_hybrid/arrays
 agg.join.collect|small_side.visits|count|observed|agg_join/collect
 agg.order.merge|bsort_materialize_random_file.visits|count|observed|agg_order/merge
 agg.order.merge|bsort_merge_runs.visits|count|observed|agg_order/merge
@@ -417,6 +420,8 @@ agg.projection.merge|open_streams.visits|count|observed|agg_projection/merge
 agg.projection.merge|proj_merge_add.visits|count|observed|agg_projection/merge
 agg.projection.merge|proj_merge_new.visits|count|observed|agg_projection/merge
 agg.projection.merge|proj_topk_add.visits|count|observed|agg_projection/merge
+agg.scope.buffer|merge_sort_begin.visits|count|observed|agg_scope/buffer
+agg.scope.map|scope_map_dim_emit.visits|count|observed|agg_scope/map
 agg.summary.stage|agg_two_scope_level.visits|count|observed|agg_summary/stage
 agg.summary.stage|collect_dim_groups.visits|count|observed|agg_summary/stage
 agg.summary.stage|collect_flat_group.visits|count|observed|agg_summary/stage
@@ -435,6 +440,7 @@ agg.topn.frontier|expand_partition.visits|count|observed|agg_topn/frontier
 agg.topn.frontier|f2_agg_topn_open.visits|count|observed|agg_topn/frontier
 agg.topn.frontier|part_of.visits|count|observed|agg_topn/frontier
 agg.topn.frontier|tourn_page_frontier.visits|count|observed|agg_topn/frontier
+agg.topn.winners|win_add.visits|count|observed|agg_topn/winners
 bm25.build.partition|merge_samples.visits|count|observed|bm25_build/partition
 bm25.build.partition|next_sample.visits|count|observed|bm25_build/partition
 bm25.build.partition|open_samples.visits|count|observed|bm25_build/partition
@@ -575,11 +581,21 @@ col.lookup.alter|list_lookup_check_type.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_journal_alter.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_reset.visits|count|observed|col_lookup/alter
 col.lookup.alter|old_lookup_dependency.visits|count|observed|col_lookup/alter
+col.lookup.validation|validation_cache.visits|count|observed|col_lookup/validation
 col.ordered.spill|ord_spill.visits|count|observed|col_ordered/spill
 col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
 col.pack.publish|pack_bins.visits|count|observed|col_pack/publish
 col.pack.publish|swap_to_slots.visits|count|observed|col_pack/publish
 col.pack.publish|write_bins.visits|count|observed|col_pack/publish
+col.pred.membership|pred_hash_fill.visits|count|observed|col_pred/membership
+col.pred.membership|pred_i64_set.visits|count|observed|col_pred/membership
+col.pred.membership|pred_set_build.visits|count|observed|col_pred/membership
+col.pred.membership|pred_sets_alloc.visits|count|observed|col_pred/membership
+col.pred.membership|unique_ints.visits|count|observed|col_pred/membership
+col.scan.ordered|ord_cur_sort.visits|count|observed|col_scan/ordered
+col.scan.ordered|order_inputs.visits|count|observed|col_scan/ordered
+col.scan.ordered|sort_begin.visits|count|observed|col_scan/ordered
+col.scan.ordered|sort_row.visits|count|observed|col_scan/ordered
 col.scan.schedule|add_part_units.visits|count|observed|col_scan/schedule
 col.scan.schedule|agg_scan_morsel_begin.visits|count|observed|col_scan/schedule
 col.scan.schedule|agg_scan_morsel_stream.visits|count|observed|col_scan/schedule
@@ -870,7 +886,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(501 rows)
+(517 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -900,6 +916,9 @@ agg.group.hash.admit|participants.admitted|count|4
 agg.group.hash.admit|temp.bytes|bytes|0
 agg.group.spill.replay|index_page_read.visits|count|
 agg.group.spill.replay|index_page_write.visits|count|
+agg.hybrid.arrays|eval_array.visits|count|
+agg.hybrid.arrays|query_grow.visits|count|
+agg.hybrid.arrays|query_insert.visits|count|
 agg.join.collect|small_side.visits|count|
 agg.order.merge|bsort_materialize_random_file.visits|count|
 agg.order.merge|bsort_merge_runs.visits|count|
@@ -935,6 +954,8 @@ agg.projection.merge|open_streams.visits|count|
 agg.projection.merge|proj_merge_add.visits|count|
 agg.projection.merge|proj_merge_new.visits|count|
 agg.projection.merge|proj_topk_add.visits|count|
+agg.scope.buffer|merge_sort_begin.visits|count|
+agg.scope.map|scope_map_dim_emit.visits|count|
 agg.summary.stage|agg_two_scope_level.visits|count|
 agg.summary.stage|collect_dim_groups.visits|count|
 agg.summary.stage|collect_flat_group.visits|count|
@@ -953,6 +974,7 @@ agg.topn.frontier|expand_partition.visits|count|
 agg.topn.frontier|f2_agg_topn_open.visits|count|
 agg.topn.frontier|part_of.visits|count|
 agg.topn.frontier|tourn_page_frontier.visits|count|
+agg.topn.winners|win_add.visits|count|
 bm25.build.partition|merge_samples.visits|count|
 bm25.build.partition|next_sample.visits|count|
 bm25.build.partition|open_samples.visits|count|
@@ -1093,11 +1115,21 @@ col.lookup.alter|list_lookup_check_type.visits|count|
 col.lookup.alter|list_lookup_journal_alter.visits|count|
 col.lookup.alter|list_lookup_reset.visits|count|
 col.lookup.alter|old_lookup_dependency.visits|count|
+col.lookup.validation|validation_cache.visits|count|
 col.ordered.spill|ord_spill.visits|count|
 col.pack.publish|pack_batch.visits|count|
 col.pack.publish|pack_bins.visits|count|
 col.pack.publish|swap_to_slots.visits|count|
 col.pack.publish|write_bins.visits|count|
+col.pred.membership|pred_hash_fill.visits|count|
+col.pred.membership|pred_i64_set.visits|count|
+col.pred.membership|pred_set_build.visits|count|
+col.pred.membership|pred_sets_alloc.visits|count|
+col.pred.membership|unique_ints.visits|count|
+col.scan.ordered|ord_cur_sort.visits|count|
+col.scan.ordered|order_inputs.visits|count|
+col.scan.ordered|sort_begin.visits|count|
+col.scan.ordered|sort_row.visits|count|
 col.scan.schedule|add_part_units.visits|count|
 col.scan.schedule|agg_scan_morsel_begin.visits|count|
 col.scan.schedule|agg_scan_morsel_stream.visits|count|
@@ -1388,7 +1420,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(501 rows)
+(517 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

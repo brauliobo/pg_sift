@@ -1,0 +1,40 @@
+{
+  "operation": "col.scan",
+  "feature": "Ordered column scan",
+  "variant": "ordered",
+  "entry": "col/f2/scan/ord_stream.c@order_inputs",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "ordered",
+  "phase": "ordered",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scan/ord_stream.c@order_inputs",
+    "col/f2/scan/ord_cursor.c@sort_row",
+    "col/f2/scan/ord_cursor.c@ord_cur_sort",
+    "col/f2/scan/ret.c@sift_f2_sort_begin"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/scan/ord_stream.c@order_inputs",
+  "sites": {
+    "sort_row.visits": "col/f2/scan/ord_cursor.c@sort_row",
+    "ord_cur_sort.visits": "col/f2/scan/ord_cursor.c@ord_cur_sort",
+    "sort_begin.visits": "col/f2/scan/ret.c@sift_f2_sort_begin"
+  },
+  "resources": [
+    ["order_inputs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sort_row.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["ord_cur_sort.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sort_begin.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_scan/ordered",
+  "fixture": "test/sql/col/f2/ordered_pred_budget.sql",
+  "path": "Ordered column scan",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

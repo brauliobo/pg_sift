@@ -1,0 +1,30 @@
+{
+  "operation": "agg.scope",
+  "feature": "Scope map grouping",
+  "variant": "map",
+  "entry": "col/f2/agg/scope/run_map_each.c@sift_f2_scope_map_dim_emit",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "map",
+  "phase": "map",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/scope/run_map_each.c@sift_f2_scope_map_dim_emit"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/agg/scope/run_map_each.c@sift_f2_scope_map_dim_emit",
+  "sites": {},
+  "resources": [
+    ["scope_map_dim_emit.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "agg_scope/map",
+  "fixture": "test/sql/agg/scope/shredded_map_scope_summary.sql",
+  "path": "Scope map grouping",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}
