@@ -385,8 +385,7 @@ write_to_spill(SiftF2Stage *st, SiftF2StageSlice *s, const void *data, uint32 le
 	sift_progress_spill(false);
 	s->in_spill = true;
 	stats_add_spill(st, len, 0, 1);
-	sift_progress_build_mem((uint64) st->pool_used, (uint64) st->budget,
-							st->stats != NULL ? pg_atomic_read_u64(&st->stats->spilled_slices) : 1);
+	sift_progress_build_mem(st->pool_used, st->budget, ++st->spilled_slices);
 	SIFT_STAGE_ADD(validation_temp_bytes, s->key_comp_len);
 }
 

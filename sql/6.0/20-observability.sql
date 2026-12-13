@@ -109,7 +109,7 @@ RETURNS TABLE (relation regclass, severity text, check_name text, detail text, a
 		SELECT s.relation, 'warn', 'tail_shrink_blocked',
 			   format('%s (%s%%) free space blocked by %s', pg_size_pretty(s.free_bytes), round(100.0 * s.free_bytes / s.size_bytes, 1), coalesce(b.what, s.shrink_blocked_by)),
 			   coalesce(b.action, format('SELECT * FROM sift.maintain(%L);', s.relation::text))
-		FROM st s LEFT JOIN LATERAL sift_internal.shrink_blocker(CASE WHEN s.format_major >= 2 AND NOT s.quarantined AND s.am IN ('sift_col', 'sift_table') THEN s.relation END) b ON true
+		FROM st s LEFT JOIN LATERAL sift_internal.shrink_blocker(CASE WHEN s.format_major >= 2 AND NOT s.quarantined AND s.am IN ('sift_col', 'sift_table', 'sift_proj', 'sift_preagg', 'sift_scope') THEN s.relation END) b ON true
 		WHERE s.free_bytes >= 4194304 AND s.free_bytes * 100 >= s.size_bytes * 15 AND s.shrink_blocked_by IS NOT NULL
 		UNION ALL
 		SELECT s.relation, 'warn', 'high_dead_rows', format('%s%% dead rows (%s rows)', s.dead_pct, s.dead_rows),
@@ -224,9 +224,14 @@ DO $$ BEGIN
 		DROP FUNCTION sift.activity();
 	END IF;
 END $$;
+DO $$ BEGIN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue_progress()') AND NOT ARRAY['next_run_at'] <@ proargnames) THEN
+		DROP FUNCTION sift_internal.maint_queue_progress();
+	END IF;
+END $$;
 CREATE OR REPLACE FUNCTION sift_internal.maint_queue_progress(OUT pid int4, OUT relation oid, OUT part_id int8, OUT job text, OUT phase text, OUT priority int4,
 						 OUT done int8, OUT total int8, OUT bytes_written int8, OUT started_at timestamptz, OUT queued bool, OUT last_skip text, OUT last_sqlstate text,
-						 OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4)
+						 OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4, OUT next_run_at timestamptz)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;
 

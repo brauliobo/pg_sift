@@ -4030,10 +4030,12 @@ col/f2/derived/bind.c	loop*2	map_leaves sift_derived_spec_hash
 col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/explain.h	loop	sift_derived_explain
 col/f2/derived/inspect.c	allocate loop	read_base_parts
-col/f2/derived/inspect.c	loop	collect_base_parts sift_derived_inspect_parts
+col/f2/derived/inspect.c	loop	collect_base_parts sift_derived_inspect_parts sift_derived_ledger_gens sift_derived_status
+col/f2/derived/inspect.c	loop*4	derived_dirty_summary
 col/f2/derived/inspect.c	loop*5	check_storage
 col/f2/derived/ledger.c	allocate write	sift_derived_ledger_write
 col/f2/derived/ledger.c	allocate*2	sift_derived_ledger_read
+col/f2/derived/ledger.c	allocate*2 loop	sift_derived_append
 col/f2/derived/ledger.c	allocate*2 loop*5	retire_records
 col/f2/derived/ledger.c	callback loop	read_page
 col/f2/derived/ledger.c	loop	fill_page ledger_has_lookup_refs sift_derived_granule_record sift_derived_ledger_write_cost sift_derived_record
@@ -4052,17 +4054,17 @@ col/f2/derived/refresh.c	allocate	sift_derived_request_for_base_part
 col/f2/derived/refresh.c	allocate loop*3	compressed_parts
 col/f2/derived/refresh.c	allocate loop*4	build_parts
 col/f2/derived/refresh.c	allocate*2	sift_derived_refresh
-col/f2/derived/refresh.c	allocate*2 loop	move_idle_tail sift_derived_append
+col/f2/derived/refresh.c	allocate*2 loop	move_idle_tail
 col/f2/derived/refresh.c	loop	sift_derived_flush_requests source_current
 col/f2/derived/refresh.c	loop read	live_tail_part
-col/f2/derived/refresh.c	loop*3	l1_parts_current
+col/f2/derived/refresh.c	loop*2	l1_parts_current
 col/f2/derived/schedule.c	allocate	run_schedule sift_derived_schedule
 col/f2/derived/schedule.c	allocate loop	sift_preagg_span_worker
 col/f2/derived/schedule.c	allocate*4 loop*2	dispatch
 col/f2/derived/schedule.c	loop	assign_split execute_claims least_loaded
 col/f2/derived/schedule.c	loop*2	visit_parts
 col/f2/derived/schedule.c	loop*3	flush_claims
-col/f2/derived/span.h	loop	sift_build_span_end sift_build_span_fill
+col/f2/derived/span.h	loop	sift_build_span_fill
 col/f2/derived/span.h	loop*2	sift_build_span_level
 col/f2/drop/parts.c	allocate	release_granule_blobs
 col/f2/drop/parts.c	allocate loop	commit_partition sift_drop_clear_vm
@@ -5890,7 +5892,8 @@ core/maint/db.c	loop*2	dbs_hash_remove note_backoff sift_maint_db_rescan_next si
 core/maint/drain.c	callback	drain_utility
 core/maint/drain.c	loop	drain release_all
 core/maint/inspect.c	allocate loop sql	sift_maint_queue
-core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_worker_blocker_sql
+core/maint/inspect.c	loop	rel_obs_find_locked sift_maint_obs_read
+core/maint/inspect.c	sql	sift_maint_blocker sift_maint_pacer sift_maint_worker_blocker_sql sift_rel_observability
 core/maint/jobs.c	loop	sift_maint_kind_of_name
 core/maint/maint.c	allocate*3 loop	sift_maint_inputs
 core/maint/maint.c	callback loop*3	sift_maint_switch_segments

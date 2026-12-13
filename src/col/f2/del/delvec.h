@@ -112,6 +112,7 @@ typedef struct SiftDv
 } SiftDv;
 
 extern const SiftDvGran *sift_dv_granule(const SiftDv *dv, uint32 granule);
+extern bool sift_dv_granule_equal(const SiftDv *left, uint32 lg, const SiftDv *right, uint32 rg);
 extern uint64 sift_dv_ndead(const SiftDv *dv);
 
 /* The deleter of a dead row: its entry in the granule, or NULL when the row is not dead */

@@ -60,7 +60,9 @@ copy_slot(const SiftMaintShmem *m, int i, TimestampTz now, SiftMaintRow *rows, S
 			.tier = (SiftPacerTier) s->tier, .phase = (SiftMaintPhase) s->phase, .done = s->done, .total = s->total,
 			.bytes_written = s->bytes_written, .live = s->state == SIFT_SLOT_CLAIMED ? m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS] : (SiftMaintLive) {0}, .queued = s->state == SIFT_SLOT_QUEUED,
 			.priority = s->state == SIFT_SLOT_QUEUED ? sift_maint_aged_score(s->score, (SiftPacerTier) s->tier, s->enqueued_at, now) : s->score,
-			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at, .last_skip = (SiftMaintSkip) s->last_skip, .last_sqlstate = s->last_sqlstate};
+			.started_at = s->state == SIFT_SLOT_QUEUED ? s->enqueued_at : s->claimed_at,
+			.not_before = s->state == SIFT_SLOT_QUEUED ? s->not_before : 0,
+			.last_skip = (SiftMaintSkip) s->last_skip, .last_sqlstate = s->last_sqlstate};
 	}
 	if (s->state == SIFT_SLOT_QUEUED)
 		st->queued[s->tier]++;

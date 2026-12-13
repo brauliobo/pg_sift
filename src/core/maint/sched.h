@@ -524,6 +524,25 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintRelHold rel_holds[SIFT_MAINT_REL_HOLDS];
 	uint32		rel_holds_active;
 	uint8		rel_holds_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
+#define SIFT_MAINT_REL_OBS 512
+	struct SiftMaintRelObs
+	{
+		Oid			db;
+		Oid			rel;
+		uint64		runs;
+		uint64		total_bytes_written;
+		uint64		last_bytes_written;
+		uint64		total_ms;
+		uint64		reused_batches;
+		uint64		rebuilt_batches;
+		uint64		preagg_scans;
+		uint64		delta_rows_overlaid;
+		uint64		base_fallbacks;
+		uint8		last_trigger;
+		uint8		pad[47];
+	}			rel_obs[SIFT_MAINT_REL_OBS];
+	SiftRing	rel_obs_next;
+	uint8		rel_obs_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
 #ifdef SIFT_TESTING
 	SiftMaintTestWatch test_watch;
 #endif
@@ -544,10 +563,23 @@ typedef struct SiftMaintRow
 	uint64		bytes_written;
 	SiftMaintLive live;
 	TimestampTz started_at;
+	TimestampTz not_before;
 	bool		queued;
 	SiftMaintSkip last_skip;
 	uint32		last_sqlstate;
 } SiftMaintRow;
+
+typedef enum SiftDerivedTrigger
+{
+	SIFT_DTRIG_NONE = 0,
+	SIFT_DTRIG_BASE_DV,
+	SIFT_DTRIG_BASE_L0,
+	SIFT_DTRIG_LOOKUP_JOURNAL,
+	SIFT_DTRIG_SCOPE_PAIRS,
+	SIFT_DTRIG_MANUAL
+} SiftDerivedTrigger;
+
+typedef struct SiftMaintRelObs SiftMaintRelObs;
 
 /* What the queue holds of one relation: whether a step of it runs, the earliest retry of a request that waits, and the last reason a step of it did not end well */
 typedef struct SiftMaintRelState
@@ -723,6 +755,16 @@ extern int	sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, Sif
 /* The slots of (db, rel), read under the lock of the queue through its (db, rel) bucket */
 extern SiftMaintRelState sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel);
 extern const char *sift_maint_skip_name(SiftMaintSkip why);
+extern const char *sift_derived_trigger_name(SiftDerivedTrigger trigger);
+extern void sift_maint_obs_note_run(SiftMaintShmem *m, Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
+									uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger);
+extern void sift_maint_obs_note_trigger(SiftMaintShmem *m, Oid db, Oid rel, SiftDerivedTrigger trigger);
+extern void sift_maint_obs_note_preagg(SiftMaintShmem *m, Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
+extern bool sift_maint_obs_read(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintRelObs *out, TimestampTz *next_run_at);
+extern void sift_maint_rel_obs_note_run(Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
+										uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger);
+extern void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger trigger);
+extern void sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
 /* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
 extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
 

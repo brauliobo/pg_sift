@@ -733,6 +733,7 @@ static SiftMaintStep
 paced_step(const SiftMaintClaim *claim, void *arg)
 {
 	SiftMaintStep r;
+	TimestampTz start = GetCurrentTimestamp();
 
 	if (TransactionIdIsValid(claim->prepared_xid) && TransactionIdIsInProgress(claim->prepared_xid))
 	{
@@ -752,6 +753,10 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 	if (sift_maint_step_lock_yielded() && (r == SIFT_MSTEP_MORE || r == SIFT_MSTEP_DEFERRED))
 		r = SIFT_MSTEP_BUSY;
 	step_progress(step_phase);
+	if (claim->kind != SIFT_MK_DERIVED_REFRESH && (r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE))
+		sift_maint_rel_obs_note_run(claim->db, claim->rel, step_written,
+									(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
+									0, 0, SIFT_DTRIG_NONE);
 	sift_maint_step_end();
 	stepping = false;
 	sift_maint_note_skip(table, claim, MyProcPid, skip_of(r), 0);

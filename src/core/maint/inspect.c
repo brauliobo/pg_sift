@@ -6,8 +6,10 @@
  * The pace is what a maintenance worker last looked at (every 250 ms while one runs): FULL, 0 ms and 0 backends before the first look, and the values of the last one when no worker has run since.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "utils/builtins.h"
@@ -17,6 +19,7 @@
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
+#include "core/maint/sched_pick.h"
 #include "core/sql/sql.h"
 #include "core/sql/api.h"
 
@@ -24,6 +27,7 @@ PG_FUNCTION_INFO_V1(sift_maint_queue);
 PG_FUNCTION_INFO_V1(sift_maint_pacer);
 PG_FUNCTION_INFO_V1(sift_maint_worker_blocker_sql);
 PG_FUNCTION_INFO_V1(sift_maint_blocker);
+PG_FUNCTION_INFO_V1(sift_rel_observability);
 
 /* columns of sift_internal.maint_queue, in the order of sql/6.0/15-unified-api.sql */
 enum QueueCol
@@ -45,11 +49,12 @@ enum QueueCol
 	MQ_OBJECT_BYTES,
 	MQ_POOL,
 	MQ_AUX_WORKERS,
+	MQ_NEXT_RUN_AT,
 	MQ_NCOLS
 };
 
 static const Oid queue_types[MQ_NCOLS] = {
-	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID, TEXTOID, TEXTOID, INT8OID, INT8OID, TEXTOID, INT4OID
+	INT4OID, OIDOID, INT8OID, TEXTOID, TEXTOID, INT4OID, INT8OID, INT8OID, INT8OID, TIMESTAMPTZOID, BOOLOID, TEXTOID, TEXTOID, INT8OID, INT8OID, TEXTOID, INT4OID, TIMESTAMPTZOID
 };
 
 /* columns of sift_internal.maint_pacer, in the order of sql/6.0/15-unified-api.sql */
@@ -121,6 +126,8 @@ sift_maint_queue(PG_FUNCTION_ARGS)
 		v[MQ_OBJECT_BYTES] = Int64GetDatum((int64) q->live.object_bytes);
 		v[MQ_POOL] = CStringGetTextDatum((q->pid != 0 ? q->live.pool == 0 : q->tier == SIFT_TIER_P0) ? "fast" : "heavy");
 		v[MQ_AUX_WORKERS] = Int32GetDatum(q->live.aux_workers);
+		nulls[MQ_NEXT_RUN_AT] = q->not_before == 0;
+		v[MQ_NEXT_RUN_AT] = TimestampTzGetDatum(q->not_before);
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	}
 	return (Datum) 0;
@@ -226,4 +233,189 @@ sift_maint_collect_blockers(Relation rel, Datum *out)
 	if (reason != NULL)
 		out[n++] = CStringGetTextDatum(reason);
 	return n;
+}
+
+StaticAssertDecl(sizeof(SiftMaintRelObs) == 128, "rel_obs entry is two cache lines");
+
+const char *
+sift_derived_trigger_name(SiftDerivedTrigger trigger)
+{
+	static const char *const names[] = {
+		[SIFT_DTRIG_NONE] = NULL,
+		[SIFT_DTRIG_BASE_DV] = "base_dv",
+		[SIFT_DTRIG_BASE_L0] = "base_l0",
+		[SIFT_DTRIG_LOOKUP_JOURNAL] = "lookup_journal",
+		[SIFT_DTRIG_SCOPE_PAIRS] = "scope_pairs",
+		[SIFT_DTRIG_MANUAL] = "manual"
+	};
+
+	return (unsigned) trigger < lengthof(names) ? names[trigger] : NULL;
+}
+
+static SiftMaintRelObs *
+rel_obs_find_locked(SiftMaintShmem *m, Oid db, Oid rel, bool create)
+{
+	int			empty = -1;
+
+	sift_phase_visit(sift_resource_id(core_maint_inspect, rel_obs_find_locked_visits, count));
+	for (int i = 0; i < SIFT_MAINT_REL_OBS; i++)
+	{
+		if (m->rel_obs[i].db == db && m->rel_obs[i].rel == rel)
+			return &m->rel_obs[i];
+		if (empty < 0 && !OidIsValid(m->rel_obs[i].db))
+			empty = i;
+	}
+	if (!create)
+		return NULL;
+	if (empty < 0)
+		empty = (int) SIFT_RING_SLOT(m->rel_obs_next, SIFT_MAINT_REL_OBS);
+	memset(&m->rel_obs[empty], 0, sizeof(m->rel_obs[empty]));
+	m->rel_obs[empty].db = db;
+	m->rel_obs[empty].rel = rel;
+	return &m->rel_obs[empty];
+}
+
+void
+sift_maint_obs_note_run(SiftMaintShmem *m, Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
+						uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger)
+{
+	SiftMaintRelObs *e;
+
+	sift_shm_lock(&m->lock);
+	e = rel_obs_find_locked(m, db, rel, true);
+	e->runs++;
+	e->total_bytes_written += bytes_written;
+	e->last_bytes_written = bytes_written;
+	e->total_ms += elapsed_ms;
+	e->reused_batches += reused_batches;
+	e->rebuilt_batches += rebuilt_batches;
+	if (trigger != SIFT_DTRIG_NONE)
+		e->last_trigger = (uint8) trigger;
+	sift_shm_unlock(&m->lock);
+}
+
+void
+sift_maint_obs_note_trigger(SiftMaintShmem *m, Oid db, Oid rel, SiftDerivedTrigger trigger)
+{
+	SiftMaintRelObs *e;
+
+	if (trigger == SIFT_DTRIG_NONE)
+		return;
+	sift_shm_lock(&m->lock);
+	e = rel_obs_find_locked(m, db, rel, true);
+	e->last_trigger = (uint8) trigger;
+	sift_shm_unlock(&m->lock);
+}
+
+void
+sift_maint_obs_note_preagg(SiftMaintShmem *m, Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks)
+{
+	SiftMaintRelObs *e;
+
+	sift_shm_lock(&m->lock);
+	e = rel_obs_find_locked(m, db, rel, true);
+	e->preagg_scans += scans;
+	e->delta_rows_overlaid += delta_rows;
+	e->base_fallbacks += fallbacks;
+	sift_shm_unlock(&m->lock);
+}
+
+bool
+sift_maint_obs_read(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintRelObs *out, TimestampTz *next_run_at)
+{
+	const SiftMaintRelObs *e;
+	TimestampTz next = 0;
+
+	sift_phase_visit(sift_resource_id(core_maint_inspect, maint_obs_read_visits, count));
+	memset(out, 0, sizeof(*out));
+	sift_shm_lock(&m->lock);
+	e = rel_obs_find_locked(m, db, rel, false);
+	if (e != NULL)
+		*out = *e;
+	for (int i = m->rel_head[sift_maint_rel_bucket(db, rel)]; i >= 0; i = m->slot[i].rel_next)
+	{
+		const SiftMaintSlot *s = &m->slot[i];
+
+		if (s->db == db && s->rel == rel && s->state == SIFT_SLOT_QUEUED && s->not_before > 0 &&
+			(next == 0 || s->not_before < next))
+			next = s->not_before;
+	}
+	sift_shm_unlock(&m->lock);
+	if (next_run_at != NULL)
+		*next_run_at = next;
+	return e != NULL;
+}
+
+void
+sift_maint_rel_obs_note_run(Oid db, Oid rel, uint64 bytes_written, uint64 elapsed_ms,
+							uint64 reused_batches, uint64 rebuilt_batches, SiftDerivedTrigger trigger)
+{
+	SiftMaintShmem *m = sift_maint_table();
+
+	if (m != NULL && OidIsValid(db) && OidIsValid(rel))
+		sift_maint_obs_note_run(m, db, rel, bytes_written, elapsed_ms, reused_batches, rebuilt_batches, trigger);
+}
+
+void
+sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger trigger)
+{
+	SiftMaintShmem *m = sift_maint_table();
+
+	if (m != NULL && OidIsValid(db) && OidIsValid(rel))
+		sift_maint_obs_note_trigger(m, db, rel, trigger);
+}
+
+void
+sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks)
+{
+	SiftMaintShmem *m = sift_maint_table();
+
+	if (m != NULL && OidIsValid(db) && OidIsValid(rel))
+		sift_maint_obs_note_preagg(m, db, rel, scans, delta_rows, fallbacks);
+}
+
+static const Oid rel_obs_types[11] = {
+	INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, TEXTOID, TIMESTAMPTZOID, INT8OID, INT8OID, INT8OID
+};
+
+Datum
+sift_rel_observability(PG_FUNCTION_ARGS)
+{
+	Oid			relid = PG_GETARG_OID(0);
+	TupleDesc	desc;
+	TypeFuncClass kind = get_call_result_type(fcinfo, NULL, &desc);
+	SiftMaintShmem *m = sift_maint_table();
+	SiftMaintRelObs obs = {0};
+	TimestampTz next_run_at = 0;
+	const char *trig;
+	Datum		v[11] = {0};
+	bool		nulls[11] = {false};
+
+	sift_phase_visit(sift_resource_id(core_maint_inspect, rel_observability_visits, count));
+	SIFT_INVARIANT(kind == TYPEFUNC_COMPOSITE, "sift_internal.rel_observability must return a row");
+	sift_api_check_desc(desc, rel_obs_types, 11, 11);
+	if (!sift_may_inspect_rel(relid))
+	{
+		memset(nulls, true, sizeof(nulls));
+		return sift_result_row(fcinfo, v, nulls);
+	}
+	if (m != NULL)
+		(void) sift_maint_obs_read(m, MyDatabaseId, relid, &obs, &next_run_at);
+	trig = sift_derived_trigger_name((SiftDerivedTrigger) obs.last_trigger);
+	v[0] = Int64GetDatum((int64) obs.runs);
+	v[1] = Int64GetDatum((int64) obs.total_bytes_written);
+	v[2] = Int64GetDatum((int64) obs.last_bytes_written);
+	v[3] = Int64GetDatum((int64) obs.total_ms);
+	v[4] = Int64GetDatum((int64) obs.reused_batches);
+	v[5] = Int64GetDatum((int64) obs.rebuilt_batches);
+	nulls[6] = trig == NULL;
+	if (trig != NULL)
+		v[6] = CStringGetTextDatum(trig);
+	nulls[7] = next_run_at == 0;
+	if (next_run_at != 0)
+		v[7] = TimestampTzGetDatum(next_run_at);
+	v[8] = Int64GetDatum((int64) obs.preagg_scans);
+	v[9] = Int64GetDatum((int64) obs.delta_rows_overlaid);
+	v[10] = Int64GetDatum((int64) obs.base_fallbacks);
+	return sift_result_row(fcinfo, v, nulls);
 }

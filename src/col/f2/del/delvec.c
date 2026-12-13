@@ -157,6 +157,16 @@ sift_dv_granule(const SiftDv *dv, uint32 granule)
 	return NULL;
 }
 
+bool
+sift_dv_granule_equal(const SiftDv *left, uint32 lg, const SiftDv *right, uint32 rg)
+{
+	const SiftDvGran *a = left != NULL ? sift_dv_granule(left, lg) : NULL;
+	const SiftDvGran *b = right != NULL ? sift_dv_granule(right, rg) : NULL;
+
+	return a == b || (a != NULL && b != NULL && a->ndead == b->ndead &&
+					  memcmp(a->rows, b->rows, a->ndead * sizeof(*a->rows)) == 0);
+}
+
 uint64
 sift_dv_ndead(const SiftDv *dv)
 {

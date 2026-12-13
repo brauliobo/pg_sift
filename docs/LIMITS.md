@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `24b0879c42b830cff3b260c62365ceb53e9cdfeaee482a6fe834f407ae151f50`.
+Schema 1, `c901483a96f3141c82c5d44d268b966d4e5eb5d3b0efd0dd219fa852de272366`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -399,6 +399,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.stage.delete` | `index_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@index_deletes` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_index_reset.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_index_reset` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_stream` | `col_stage/delete` |
+| `col.derived.inspect` | `derived_dirty_summary.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@derived_dirty_summary` | `col_derived/inspect` |
+| `col.derived.inspect` | `ledger_gens.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_ledger_gens` | `col_derived/inspect` |
+| `col.derived.inspect` | `derived_status.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/inspect.c@sift_derived_status` | `col_derived/inspect` |
 | `col.derived.refresh` | `live_tail_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@live_tail_part` | `col_derived/refresh` |
 | `col.derived.refresh` | `move_idle_tail.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@move_idle_tail` | `col_derived/refresh` |
 | `col.derived.refresh` | `derived_refresh.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@sift_derived_refresh` | `col_derived/refresh` |
@@ -571,6 +574,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.manifest.stream` | `source_next.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@sift_source_next` | `core_manifest/stream` |
 | `core.manifest.stream` | `source_delta.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@source_delta` | `core_manifest/stream` |
 | `core.manifest.stream` | `source_edit.visits` | `count` | `observed` | `—` | `report` | `core/f2/manifest/log.c@source_edit` | `core_manifest/stream` |
+| `core.maint.inspect` | `rel_obs_find_locked.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@rel_obs_find_locked` | `core_maint/obs` |
+| `core.maint.inspect` | `maint_obs_read.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_maint_obs_read` | `core_maint/obs` |
+| `core.maint.inspect` | `rel_observability.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_rel_observability` | `core_maint/obs` |
 | `core.progress.publish` | `claim.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@claim` | `core_progress/publish` |
 | `core.progress.publish` | `progress_exit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@progress_exit` | `core_progress/publish` |
 | `core.progress.publish` | `progress_subxact.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@progress_subxact` | `core_progress/publish` |

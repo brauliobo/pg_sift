@@ -1417,6 +1417,7 @@ core/maint/int.h
 core/maint/jobs.c
 core/maint/maint.c
 core/maint/maint.h
+core/maint/obs.bounds.def
 core/maint/pace.c
 core/maint/pace.h
 core/maint/pacer.c

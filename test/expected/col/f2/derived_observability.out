@@ -1,0 +1,27 @@
+\set ECHO none
+clean status|sift_preagg|t|t|t|t|t
+clean status|sift_proj|t|t|t|t|t
+clean status|sift_scope|t|t|t|t|t
+clean health|t
+clean parity|t
+preagg clean counters|t|t|t
+dirty preagg status|t|t
+dirty other status|sift_proj|t|f
+dirty other status|sift_scope|t|t
+dirty health|sift_preagg|t
+dirty health|sift_scope|t
+dirty parity|t
+preagg overlay counters|t|t
+proj dirty after insert|t|t
+maintain|metrics_pa|t
+maintain|metrics_proj|t
+maintain|metrics_scope|t
+after maintain status|sift_preagg|t
+after maintain status|sift_proj|t
+after maintain status|sift_scope|t
+after maintain health|t
+worker churn|sift_preagg|t|t|t|t|t
+worker churn|sift_proj|t|t|t|t|t
+worker churn|sift_scope|t|t|t|t|t
+shrink_detail derived|t
+maint_queue next_run_at|t

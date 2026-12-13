@@ -482,6 +482,9 @@ col.compact.publish|compact_batch_stage.visits|count|observed|col_compact/publis
 col.compact.publish|compact_batch_write.visits|count|observed|col_compact/publish
 col.compact.publish|compact_online.visits|count|observed|col_compact/publish
 col.compact.publish|stage_outputs.visits|count|observed|col_compact/publish
+col.derived.inspect|derived_dirty_summary.visits|count|observed|col_derived/inspect
+col.derived.inspect|derived_status.visits|count|observed|col_derived/inspect
+col.derived.inspect|ledger_gens.visits|count|observed|col_derived/inspect
 col.derived.refresh|derived_refresh.visits|count|observed|col_derived/refresh
 col.derived.refresh|live_tail_part.visits|count|observed|col_derived/refresh
 col.derived.refresh|move_idle_tail.visits|count|observed|col_derived/refresh
@@ -559,6 +562,9 @@ col.unnest.schedule|par_morsel_stream.visits|count|observed|col_unnest/schedule
 col.unnest.schedule|par_plan_stream.visits|count|observed|col_unnest/schedule
 core.epoch.hold|reader_index.visits|count|observed|core_epoch/hold
 core.epoch.hold|struct_epoch_hold.visits|count|observed|core_epoch/hold
+core.maint.inspect|maint_obs_read.visits|count|observed|core_maint/obs
+core.maint.inspect|rel_obs_find_locked.visits|count|observed|core_maint/obs
+core.maint.inspect|rel_observability.visits|count|observed|core_maint/obs
 core.manifest.inspect|check_owner_slots.visits|count|observed|core_manifest/inspect
 core.manifest.inspect|manifest_check.visits|count|observed|core_manifest/inspect
 core.manifest.inspect|mf_read_image.visits|count|observed|core_manifest/inspect
@@ -753,7 +759,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_stage.visits|count|observed|table_vacuum/rewrite
 table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
-(384 rows)
+(390 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -883,6 +889,9 @@ col.compact.publish|compact_batch_stage.visits|count|
 col.compact.publish|compact_batch_write.visits|count|
 col.compact.publish|compact_online.visits|count|
 col.compact.publish|stage_outputs.visits|count|
+col.derived.inspect|derived_dirty_summary.visits|count|
+col.derived.inspect|derived_status.visits|count|
+col.derived.inspect|ledger_gens.visits|count|
 col.derived.refresh|derived_refresh.visits|count|
 col.derived.refresh|live_tail_part.visits|count|
 col.derived.refresh|move_idle_tail.visits|count|
@@ -960,6 +969,9 @@ col.unnest.schedule|par_morsel_stream.visits|count|
 col.unnest.schedule|par_plan_stream.visits|count|
 core.epoch.hold|reader_index.visits|count|
 core.epoch.hold|struct_epoch_hold.visits|count|
+core.maint.inspect|maint_obs_read.visits|count|
+core.maint.inspect|rel_obs_find_locked.visits|count|
+core.maint.inspect|rel_observability.visits|count|
 core.manifest.inspect|check_owner_slots.visits|count|
 core.manifest.inspect|manifest_check.visits|count|
 core.manifest.inspect|mf_read_image.visits|count|
@@ -1154,7 +1166,7 @@ table.vacuum.rewrite|vac_runs_finish.visits|count|
 table.vacuum.rewrite|vac_stage.visits|count|
 table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
-(384 rows)
+(390 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

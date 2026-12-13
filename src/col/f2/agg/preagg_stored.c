@@ -10,18 +10,35 @@
 #include "col/f2/part/vis.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/slab_view.h"
+#include "core/maint/sched.h"
 
 void
 sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
 {
-	if (pa != NULL && OidIsValid(pa->spec->derived_preagg) &&
-		sift_preagg_stored_open(&pa->stored, heap, base, pa->spec->derived_preagg, pa->spec->fact_quals))
-		pa->base = base;
+	if (pa != NULL && OidIsValid(pa->spec->derived_preagg))
+	{
+		if (sift_preagg_stored_open(&pa->stored, heap, base, pa->spec->derived_preagg, pa->spec->fact_quals))
+			pa->base = base;
+		else
+			sift_maint_rel_obs_note_preagg(MyDatabaseId, pa->spec->derived_preagg, 0, 0, 1);
+	}
 }
 
 void
 sift_agg_preagg_close_stored(SiftAggPreagg *pa)
 {
+	if (pa != NULL && pa->stored.index != NULL)
+	{
+		Oid			relid = RelationGetRelid(pa->stored.index);
+
+		if (pa->stored.scanned)
+		{
+			if (pa->stats != NULL && pa->stats->rows > 0)
+				sift_maint_rel_obs_note_preagg(MyDatabaseId, relid, 0, pa->stats->rows, 0);
+		}
+		else if (pa->stats != NULL && (pa->stats->rows > 0 || pa->stats->grans > 0))
+			sift_maint_rel_obs_note_preagg(MyDatabaseId, relid, 0, 0, 1);
+	}
 	sift_preagg_stored_close(&pa->stored);
 }
 

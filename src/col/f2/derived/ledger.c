@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "access/transam.h"
+#include "utils/memutils.h"
 
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/part/format.h"
@@ -8,6 +9,7 @@
 #include "core/f2/chain_io.h"
 #include "core/f2/fsm/release_guard.h"
 #include "core/maint/sched.h"
+#include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
 
@@ -414,4 +416,43 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	PG_END_TRY();
 	(void) sift_f2_track_metadata(old_track);
 	pfree(guard);
+}
+
+void
+sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record)
+{
+	SiftDerivedLedger *l = &build->ledger;
+	const int max_records = MaxAllocSize / sizeof(*record);
+
+	if (build->mem != NULL)
+		(void) sift_mem_used(build->mem);
+	if (l->n == max_records)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many derived parts for one index"),
+				errhint("Use separate projection indexes on table partitions.")));
+	if (l->output != NULL)
+		sift_derived_output_put(l->output, record);
+	else
+	{
+		if (l->n == build->capacity)
+		{
+			MemoryContext old = MemoryContextSwitchTo(build->guard.cx);
+
+			const int capacity = Min(Max(build->capacity * 2, 16), max_records);
+			/* check-memory: allow the records for a snapshot of the compressed base parts */
+			l->records = l->records != NULL ? repalloc_array(l->records, SiftDerivedRecord, capacity) :
+				palloc_array(SiftDerivedRecord, capacity);
+			build->capacity = capacity;
+			MemoryContextSwitchTo(old);
+		}
+		if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS && l->n > 0 && l->records[l->n - 1].link.src_gen == record->link.src_gen)
+			l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
+		l->records[l->n] = *record;
+	}
+	l->n++;
+	if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+		l->header.total_linked_rows += record->part.nrows;
+	else
+		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
+			l->header.global_derived_bytes[i] = record->part.nbytes >> (8 * i);
+	l->header.total_derived_bytes += record->part.nbytes;
 }

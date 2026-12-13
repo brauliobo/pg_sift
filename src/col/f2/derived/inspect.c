@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -10,7 +11,9 @@
 #include "utils/lsyscache.h"
 
 #include "agg/refuse.h"
+#include "col/f2/cache.h"
 #include "col/f2/check_int.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/derived/proj.h"
 #include "col/f2/f2.h"
 #include "col/f2/lookup/sec.h"
@@ -20,11 +23,16 @@
 #include "col/f2/scope/scope.h"
 #include "core/catalog.h"
 #include "core/check.h"
+#include "core/f2/inspect.h"
 #include "core/horizon.h"
 #include "core/inspect.h"
+#include "core/maint/vacuum.h"
 #include "core/memtrack.h"
+#include "core/ops.h"
 #include "core/page_io.h"
 #include "core/sql/inspect_ops.h"
+#include "core/visibility/visibility.h"
+#include "table/f2/col_delta/col_delta.h"
 
 int
 sift_derived_inspect_parts(Relation index, const SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg)
@@ -77,14 +85,169 @@ derived_state(Relation index, const SiftDerivedBase *base, const SiftDerivedLink
 	return header->derived_state;
 }
 
+SiftDerivedSourcePart
+sift_derived_source_part(Relation base, const SiftPlanSnapshot *plan, int i, const SiftPartDesc *part, uint64 att_bloom, SiftTblVis *vis)
+{
+	const SiftPartitionEntry *entry = &plan->partitions[i];
+	const SiftPartTailView *tv = &plan->tails[i];
+	const bool  patched = att_bloom != 0 && tv->has_col_delta &&
+		(sift_col_delta_part_att_bloom(base, entry, tv, part, vis, plan->manifest_version) & att_bloom) != 0;
+
+	return (SiftDerivedSourcePart) {*part, (uint32) entry->part_id, patched, false};
+}
+
+bool
+sift_derived_track_col_delta(Relation heap, Relation base, Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header)
+{
+	return ops->kind == SIFT_AM_PREAGG && heap == base && header->link_mode != SIFT_DERIVED_GRANULE_LINKS &&
+		sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE;
+}
+
+int
+sift_derived_ledger_gens(const SiftDerivedLedger *ledger)
+{
+	int			n = 0;
+
+	sift_phase_visit(sift_resource_id(col_derived_inspect, ledger_gens_visits, count));
+	for (int i = 0; i < ledger->n; i++)
+		if (ledger->records[i].link.src_gen != SIFT_DERIVED_GLOBAL_GEN &&
+			(i == 0 || ledger->records[i].link.src_gen != ledger->records[i - 1].link.src_gen))
+			n++;
+	return n;
+}
+
+typedef struct SiftDerivedDirty
+{
+	int64		dirty_parts;
+	int64		dirty_granules;
+	int64		est_rewrite_bytes;
+} SiftDerivedDirty;
+
+static SiftDerivedDirty
+derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *binding,
+					  const SiftDerivedLedger *ledger, SiftDerivedState state)
+{
+	SiftDerivedDirty dirty = {0};
+	const SiftDerivedOps *ops = sift_derived_ops(index);
+	bool		base_guarded;
+	const SiftPlanSnapshot *plan;
+
+	if (binding->rel == NULL || ops == NULL || state == SIFT_DERIVED_DETACHED)
+		return dirty;
+	sift_phase_visit(sift_resource_id(col_derived_inspect, derived_dirty_summary_visits, count));
+	base_guarded = sift_horizon_read_guard(binding->rel);
+	if (ops->build != NULL)
+	{
+		uint64		bver = sift_col_meta_read(binding->rel).manifest_version;
+
+		if (state != SIFT_DERIVED_READY || bver > ledger->header.synced_base_manifest_version)
+		{
+			plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
+			sift_plan_ensure_hydrated(binding->rel, &plan, CurrentMemoryContext);
+			for (int i = 0; i < plan->npartitions; i++)
+				for (int j = 0; j < plan->partlists[i].nparts; j++)
+				{
+					const SiftPartDesc *part = &plan->partlists[i].parts[j];
+
+					dirty.dirty_parts++;
+					dirty.dirty_granules += Max(part->ngranules, 1);
+					dirty.est_rewrite_bytes += (int64) part->nbytes;
+				}
+			if (dirty.dirty_parts == 0 && bver > ledger->header.synced_base_manifest_version)
+			{
+				dirty.dirty_parts = 1;
+				dirty.dirty_granules = 1;
+			}
+		}
+		sift_horizon_read_unguard(binding->rel, base_guarded);
+		return dirty;
+	}
+	plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
+	sift_plan_ensure_hydrated(binding->rel, &plan, CurrentMemoryContext);
+	{
+		uint64		att_bloom = 0;
+		SiftTblVis	vis;
+		int			prev_gens = 0;
+		int			matched_gens = 0;
+		const bool	granule_preagg = ops->kind == SIFT_AM_PREAGG &&
+			sift_preagg_index_granularity(index) == SIFT_PREAGG_GRANULE;
+
+		if (sift_derived_track_col_delta(heap, binding->rel, index, ops, &ledger->header))
+		{
+			const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, binding, false);
+			Snapshot	snap = spec != NULL ? sift_vacuum_maint_snap(true) : NULL;
+
+			if (snap != NULL)
+			{
+				att_bloom = spec->att_bloom;
+				sift_tbl_f2_vis_begin(&vis, binding->rel, snap);
+			}
+		}
+		prev_gens = sift_derived_ledger_gens(ledger);
+		for (int i = 0; i < plan->npartitions; i++)
+			for (int j = 0; j < plan->partlists[i].nparts; j++)
+			{
+				const SiftPartDesc *part = &plan->partlists[i].parts[j];
+				SiftDerivedSourcePart source;
+				const SiftDerivedRecord *old;
+				bool		current;
+
+				if (part->level == 0)
+					continue;
+				source = sift_derived_source_part(binding->rel, plan, i, part, att_bloom, &vis);
+				(void) sift_dv_refresh_desc(binding->rel, &source.part);
+				old = (state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ?
+					sift_derived_record(ledger, part->part_gen) : NULL;
+				if (old != NULL)
+					matched_gens++;
+				current = state == SIFT_DERIVED_READY && old != NULL &&
+					sift_derived_source_current(index, ops, ledger, &source, old);
+				if (!current)
+				{
+					uint32		ng = Max(source.part.ngranules, 1);
+
+					dirty.dirty_parts++;
+					if (old != NULL && state == SIFT_DERIVED_READY && !source.patched &&
+						source.part.dv_blk != InvalidBlockNumber && granule_preagg)
+					{
+						uint32		dv_dirty = sift_dv_dirty_granules(binding->rel, &source.part, NULL, ng, NULL);
+						uint32		dg = dv_dirty > 0 ? dv_dirty : ng;
+
+						dirty.dirty_granules += dg;
+						dirty.est_rewrite_bytes += (int64) ((source.part.nbytes * dg + ng - 1) / ng);
+					}
+					else
+					{
+						dirty.dirty_granules += ng;
+						dirty.est_rewrite_bytes += (int64) source.part.nbytes;
+					}
+				}
+			}
+		if (state == SIFT_DERIVED_READY && dirty.dirty_parts == 0 && prev_gens > matched_gens)
+		{
+			dirty.dirty_parts = prev_gens - matched_gens;
+			dirty.dirty_granules = prev_gens - matched_gens;
+		}
+	}
+	sift_horizon_read_unguard(binding->rel, base_guarded);
+	return dirty;
+}
+
 static const char *
-derived_lag(Relation index, Relation heap, Relation base, const SiftDerivedLedger *ledger, bool scope)
+derived_lag(Relation index, Relation heap, Relation base, const SiftDerivedLedger *ledger,
+			const SiftDerivedDirty *dirty, bool scope)
 {
 	uint64		version = sift_col_meta_read(base).manifest_version;
 	uint64		synced = ledger->header.synced_base_manifest_version;
 
-	if (version > synced && (scope || sift_derived_needs_refresh(heap, index)))
+	if (version > synced && (scope || dirty->dirty_parts > 0 || sift_derived_needs_refresh(heap, index)))
+	{
+		if (dirty->dirty_parts > 0 || dirty->dirty_granules > 0)
+			return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base ("
+							INT64_FORMAT " dirty part(s), " INT64_FORMAT " dirty granule(s), ~" INT64_FORMAT " bytes to rewrite)",
+							version - synced, dirty->dirty_parts, dirty->dirty_granules, dirty->est_rewrite_bytes);
 		return psprintf("Derived index is " UINT64_FORMAT " manifest version(s) behind its base", version - synced);
+	}
 	if (scope && sift_scope_am_pairs_changed_nowait(index, ledger))
 		return "Derived index is behind changes to its pairs relation";
 	return NULL;
@@ -109,19 +272,42 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 {
 	bool        guarded = sift_horizon_read_guard(index);
 	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftF2Free	st = sift_f2_inspect_free(index);
 	SiftDerivedLedger ledger;
 	SiftDerivedBase binding = sift_derived_bound(heap, index, base);
 	SiftDerivedState state;
+	SiftDerivedDirty dirty;
 	bool		scope = row->check_derived_lag && index->rd_rel->relam == sift_catalog()->scope_am;
+	int64		size = (int64) RelationGetNumberOfBlocks(index) * BLCKSZ;
+	int64		reusable_bytes = (int64) st.reusable_blocks * BLCKSZ;
+	int64		free_bytes = (int64) (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) * BLCKSZ;
+	int64		data_bytes;
+	int64		slack_bytes = 0;
+	const char *shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
 	static const char *const names[] = {
 		[SIFT_DERIVED_BUILDING] = "building", [SIFT_DERIVED_READY] = "ready",
 		[SIFT_DERIVED_DETACHED] = "detached", [SIFT_DERIVED_STALE] = "stale"
 	};
 
-	sift_derived_ledger_read(index, &meta, &ledger, !scope);
+	sift_phase_visit(sift_resource_id(col_derived_inspect, derived_status_visits, count));
+	sift_derived_ledger_read(index, &meta, &ledger, false);
 	state = derived_state(index, &binding, &ledger.header);
+	dirty = derived_dirty_summary(heap, index, &binding, &ledger, state);
 	if (row->check_derived_lag && state == SIFT_DERIVED_READY)
-		row->derived_lag = derived_lag(index, heap, base, &ledger, scope);
+		row->derived_lag = derived_lag(index, heap, base, &ledger, &dirty, scope);
+	for (int i = 0; i < ledger.n; i++)
+	{
+		const SiftDerivedRecord *r = &ledger.records[i];
+
+		if (r->link.derived_gen != 0 && r->part.nbytes > 0)
+			slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
+	}
+	data_bytes = (int64) ledger.header.total_derived_bytes;
+	if (ledger.records != NULL)
+	{
+		pfree(ledger.records);
+		pfree(ledger.blocks);
+	}
 	sift_horizon_read_unguard(index, guarded);
 	put(row, ST_FORMAT_MAJOR, Int16GetDatum(meta.common.format_major));
 	put(row, ST_FORMAT_MINOR, Int16GetDatum(meta.common.format_minor));
@@ -129,11 +315,19 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	put_text(row, ST_STATE, meta.failures_consec > 0 &&
 		(state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ? "failing" : names[state]);
 	put_i64(row, ST_LIVE_ROWS, ledger.header.total_linked_rows);
-	put_i64(row, ST_DATA_BYTES, ledger.header.total_derived_bytes);
+	put_i64(row, ST_DATA_BYTES, data_bytes);
+	put_i64(row, ST_META_BYTES, Max(0, size - data_bytes - free_bytes - slack_bytes));
+	put_i64(row, ST_FREE_BYTES, free_bytes);
+	put_i64(row, ST_REUSABLE_BYTES, reusable_bytes);
+	put_i64(row, ST_SLACK_BYTES, slack_bytes);
 	put_i64(row, ST_DIRTY_ROWS, 0);
 	put_i64(row, ST_DEAD_ROWS, 0);
+	put_i64(row, ST_DIRTY_GRANULES, dirty.dirty_granules);
 	put_i32(row, ST_MAINT_FAILURES, meta.failures_consec);
 	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
+	put_ts(row, ST_LAST_SHRINK_AT, meta.last_shrink_at);
+	if (shrink_blocked_by != NULL)
+		put_text(row, ST_SHRINK_BLOCKED_BY, shrink_blocked_by);
 }
 
 typedef struct DerivedCheckCtx

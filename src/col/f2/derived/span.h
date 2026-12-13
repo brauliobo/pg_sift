@@ -9,16 +9,6 @@ typedef struct SiftBuildSpan
 	uint64 end;
 } SiftBuildSpan;
 
-static inline SiftBuildSpan
-sift_build_span(uint64 total, int participant, int participants)
-{
-	const uint64 size = total / participants;
-	const uint64 extra = total % participants;
-	const uint64 first = size * participant + Min(extra, (uint64) participant);
-
-	return (SiftBuildSpan) {first, first + size + (participant < extra)};
-}
-
 static inline uint64
 sift_build_span_fill(const uint64 *loads, int participants, uint64 level)
 {
@@ -61,17 +51,6 @@ sift_build_span_level(uint64 total, const uint64 *loads, int who, int participan
 		span = (SiftBuildSpan) {span.end, span.end + n};
 	}
 	return span;
-}
-
-static inline uint32
-sift_build_span_end(const SiftGranuleDesc *dir, uint32 first, uint32 end, uint64 budget)
-{
-	uint64 bytes = dir[first].data_len;
-	uint32 g = first + 1;
-
-	while (g < end && bytes + dir[g].data_len <= budget)
-		bytes += dir[g++].data_len;
-	return g;
 }
 
 #endif

@@ -73,6 +73,10 @@ typedef struct SiftDerivedBuild
 	uint64      publication_cost;
 	bool        publication_admitted;
 	uint64      base_rows_rescanned;
+	uint64      reused_batches;
+	uint64      rebuilt_batches;
+	uint64      written_bytes;
+	SiftDerivedTrigger trigger;
 	uint64      granules_read;
 	SiftUncommittedGuard guard;
 } SiftDerivedBuild;
@@ -82,6 +86,7 @@ typedef struct SiftDerivedSourcePart
 	SiftPartDesc part;
 	uint32      part_id;
 	bool        patched;
+	bool        reuse;
 } SiftDerivedSourcePart;
 
 extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
@@ -177,6 +182,14 @@ extern int sift_derived_record_cmp(const SiftDerivedLedger *ledger, const SiftDe
 extern bool sift_derived_wants_restart(Relation index);
 extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_has_preagg(Relation base);
+struct SiftTblVis;
+extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
+extern bool sift_derived_source_current(Relation index, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
+										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
+extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,
+													  const SiftPartDesc *part, uint64 att_bloom, struct SiftTblVis *vis);
+extern bool sift_derived_track_col_delta(Relation heap, Relation base, Relation index, const SiftDerivedOps *ops,
+										 const SiftDerivedLinkHeader *header);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step);
 
 #endif

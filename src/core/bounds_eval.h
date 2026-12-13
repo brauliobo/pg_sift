@@ -340,6 +340,12 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_stage_delete_stage_del_stream_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_inspect_derived_dirty_summary_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_inspect_ledger_gens_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_derived_inspect_derived_status_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_derived_refresh_live_tail_part_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_derived_refresh_move_idle_tail_visits:
@@ -683,6 +689,12 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_manifest_stream_source_delta_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_manifest_stream_source_edit_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_maint_inspect_rel_obs_find_locked_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_maint_inspect_maint_obs_read_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_core_maint_inspect_rel_observability_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_progress_publish_claim_visits:
 			return sift_bound_unknown();

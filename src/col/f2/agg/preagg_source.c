@@ -6,6 +6,7 @@
 #include "optimizer/optimizer.h"
 #include "utils/lsyscache.h"
 #include "core/horizon.h"
+#include "core/maint/sched.h"
 
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/proj/host.h"
@@ -273,6 +274,7 @@ sift_preagg_stored_scan(SiftPreaggStored *stored)
 	if (!stored->scanned)
 	{
 		pgstat_count_index_scan(stored->index);
+		sift_maint_rel_obs_note_preagg(MyDatabaseId, RelationGetRelid(stored->index), 1, 0, 0);
 		stored->scanned = true;
 	}
 }

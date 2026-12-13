@@ -70,12 +70,13 @@ COMMENT ON FUNCTION sift.upgrade_table(regclass) IS 'Rewrites a Format 1 sift_ta
 -- The queue and the pace of the background maintenance, for sift.activity: the jobs that run and those that wait (the worker, the part, the phase, the priority), and what the workers are doing to the server.
 -- The release candidate of 6.0 had neither last_skip nor last_sqlstate: its function goes first (sift.activity names it in its body only)
 DO $$ BEGIN
-	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()') AND NOT ARRAY['last_skip', 'last_sqlstate'] <@ proargnames) THEN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift_internal.maint_queue()') AND NOT ARRAY['last_skip', 'last_sqlstate', 'next_run_at'] <@ proargnames) THEN
 		DROP FUNCTION sift_internal.maint_queue();
 	END IF;
 END $$;
 CREATE OR REPLACE FUNCTION sift_internal.maint_queue(OUT pid int4, OUT relation oid, OUT part_id int8, OUT job text, OUT phase text, OUT priority int4,
-										  OUT done int8, OUT total int8, OUT bytes_written int8, OUT started_at timestamptz, OUT queued bool, OUT last_skip text, OUT last_sqlstate text)
+										  OUT done int8, OUT total int8, OUT bytes_written int8, OUT started_at timestamptz, OUT queued bool, OUT last_skip text, OUT last_sqlstate text,
+										  OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4, OUT next_run_at timestamptz)
 	RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;
 CREATE OR REPLACE FUNCTION sift_internal.maint_pacer(OUT workers_active int4, OUT workers_max int4, OUT pacer_mode text, OUT pacer_delay_ms int4, OUT oltp_active_backends int4)

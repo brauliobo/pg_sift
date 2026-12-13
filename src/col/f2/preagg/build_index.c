@@ -227,16 +227,6 @@ typedef struct PackedPreaggSource
 } PackedPreaggSource;
 
 static bool
-same_granule_deletes_at(const SiftDv *left, uint32 lg, const SiftDv *right, uint32 rg)
-{
-	const SiftDvGran *a = left != NULL ? sift_dv_granule(left, lg) : NULL;
-	const SiftDvGran *b = right != NULL ? sift_dv_granule(right, rg) : NULL;
-
-	return a == b || (a != NULL && b != NULL && a->ndead == b->ndead &&
-					  memcmp(a->rows, b->rows, a->ndead * sizeof(*a->rows)) == 0);
-}
-
-static bool
 batch_image_deletes_preserved(const SiftDv *old, uint32 base_g, const SiftDv *dv, uint32 start, uint32 stop)
 {
 	for (int i = 0; old != NULL && i < old->ndirty; i++)
@@ -356,7 +346,7 @@ try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const P
 				return false;
 	}
 	for (uint32 g = start; g < stop; g++)
-		if (!same_granule_deletes_at(reuse_dv, batch_dv ? g - start : g, input->dv, g))
+		if (!sift_dv_granule_equal(reuse_dv, batch_dv ? g - start : g, input->dv, g))
 			return false;
 	if (spec->lookup.decl != NULL)
 	{
@@ -543,6 +533,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			{
 				if (try_reuse_granule_batch(index, spec, &input, dir, dicts, reuse, prior_dv, record, build))
 				{
+					build->reused_batches++;
 					g = reuse->granule + reuse->part.ngranules;
 					MemoryContextSwitchTo(outer);
 					MemoryContextReset(batch_cx);
@@ -610,7 +601,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			}
 			MemoryContextSwitchTo(gran_cx);
 			if (images == NULL && prior.preagg != NULL &&
-				same_granule_deletes_at(prior.dv, prior.batch_dv ? g - prior_record->granule : g, input.dv, g) &&
+				sift_dv_granule_equal(prior.dv, prior.batch_dv ? g - prior_record->granule : g, input.dv, g) &&
 				(prior.lookup == NULL || prior.lookup_current ||
 				 sift_derived_list_build_granule_current(lookup, prior.lookup, g - prior_record->granule)))
 			{

@@ -1,0 +1,36 @@
+{
+  "operation": "core.maint",
+  "feature": "core maint observability",
+  "variant": "obs",
+  "entry": "core/maint/inspect.c@rel_obs_find_locked",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "inspect",
+  "phase": "inspect",
+  "participants": "per backend",
+  "owners": [
+    "core/maint/inspect.c@sift_maint_obs_read",
+    "core/maint/inspect.c@sift_rel_observability"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "core/maint/inspect.c@rel_obs_find_locked",
+  "sites": {
+    "maint_obs_read.visits": "core/maint/inspect.c@sift_maint_obs_read",
+    "rel_observability.visits": "core/maint/inspect.c@sift_rel_observability"
+  },
+  "resources": [
+    ["rel_obs_find_locked.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["maint_obs_read.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["rel_observability.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_maint/obs",
+  "fixture": "test/sql/col/f2/derived_observability.sql",
+  "path": "core maint observability",
+  "oracle": "workers and maint_queue rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

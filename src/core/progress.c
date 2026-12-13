@@ -881,7 +881,7 @@ legacy_row(const ProgressRow *r, void *arg)
 	nulls[9] = mem_budget == 0;
 	v[9] = Int64GetDatum((int64) mem_budget);
 	v[10] = Int64GetDatum((int64) spills);
-	v[11] = Int64GetDatum((int64) (temp_blks * BLCKSZ));
+	v[11] = Int64GetDatum((int64) temp_blks * BLCKSZ);
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 }
 

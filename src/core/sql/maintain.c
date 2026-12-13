@@ -14,6 +14,7 @@
 #include "catalog/objectaddress.h"
 #include "catalog/pg_type_d.h"
 #include "commands/vacuum.h"
+#include "executor/instrument.h"
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "storage/bufmgr.h"
@@ -21,11 +22,13 @@
 #include "tcop/utility.h"
 #include "utils/acl.h"
 #include "utils/rel.h"
+#include "utils/timestamp.h"
 
 #include "core/derived.h"
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/inspect.h"
+#include "core/maint/sched.h"
 #include "core/meta_peek.h"
 #include "core/ops.h"
 #include "core/sql/inspect_ops.h"
@@ -103,10 +106,17 @@ sift_maintain(PG_FUNCTION_ARGS)
 	else
 	{
 		SiftApiRel r = sift_api_open(relid, AccessShareLock);
+		TimestampTz start = GetCurrentTimestamp();
+		uint64		wal_before = pgWalUsage.wal_bytes;
 
 		if (r.inspect != NULL)
 			r.inspect->maintain(&r, &res, false);
 		sift_api_close(&r, AccessShareLock);
+		if (!res.busy)
+			sift_maint_rel_obs_note_run(MyDatabaseId, relid,
+										pgWalUsage.wal_bytes >= wal_before ? pgWalUsage.wal_bytes - wal_before : 0,
+										(uint64) Max(0, (GetCurrentTimestamp() - start) / 1000),
+										0, 0, SIFT_DTRIG_NONE);
 	}
 	v[MT_BUSY] = BoolGetDatum(res.busy);
 	v[MT_DEAD_ROWS] = Int64GetDatum(res.dead_rows);

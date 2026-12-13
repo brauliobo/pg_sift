@@ -1,0 +1,36 @@
+{
+  "operation": "col.derived",
+  "feature": "col derived inspect",
+  "variant": "inspect",
+  "entry": "col/f2/derived/inspect.c@derived_dirty_summary",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "inspect",
+  "phase": "inspect",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/inspect.c@sift_derived_ledger_gens",
+    "col/f2/derived/inspect.c@sift_derived_status"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/derived/inspect.c@derived_dirty_summary",
+  "sites": {
+    "ledger_gens.visits": "col/f2/derived/inspect.c@sift_derived_ledger_gens",
+    "derived_status.visits": "col/f2/derived/inspect.c@sift_derived_status"
+  },
+  "resources": [
+    ["derived_dirty_summary.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["ledger_gens.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_status.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/inspect",
+  "fixture": "test/sql/col/f2/derived_observability.sql",
+  "path": "col derived inspect",
+  "oracle": "status and health rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

@@ -187,6 +187,7 @@ struct SiftF2Stage
 	Size		work_cap;
 	Size		pool_cap;
 	Size		pool_used;
+	uint64		spilled_slices;
 	pg_atomic_uint64 *shared_pool_used;
 	bool		parallel;
 	bool		direct_spill;
