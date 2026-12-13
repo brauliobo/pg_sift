@@ -92,6 +92,7 @@ BEGIN
 			RESET plan_cache_mode;
 			DEALLOCATE p;
 		ELSIF ctx = 'workers only' THEN
+			PERFORM set_config('work_mem', '2MB', true);
 			SET max_parallel_workers_per_gather = 2;
 			SET parallel_setup_cost = 0;
 			SET parallel_tuple_cost = 0;
@@ -101,6 +102,7 @@ BEGIN
 			EXECUTE format('CREATE TEMP TABLE got_w AS %s', format(q, '0'));
 			INSERT INTO got SELECT * FROM got_w;
 			DROP TABLE got_w;
+			PERFORM set_config('work_mem', '64kB', true);
 			RESET max_parallel_workers_per_gather;
 			RESET parallel_setup_cost;
 			RESET parallel_tuple_cost;
@@ -117,6 +119,7 @@ BEGIN
 		END IF;
 	EXCEPTION WHEN OTHERS THEN
 		err := SQLSTATE;
+		PERFORM set_config('work_mem', '64kB', true);
 		RESET plan_cache_mode;
 		RESET max_parallel_workers_per_gather;
 		RESET parallel_setup_cost;

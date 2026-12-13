@@ -107,6 +107,7 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("parallel aggregate cannot reserve %zu bytes for scan planning", pn->plan_window),
 						errhint("Increase work_mem or disable parallel aggregation.")));
+
 	FileSetInit(&u->files);
 	if (!pn->cleanup.func)
 	{

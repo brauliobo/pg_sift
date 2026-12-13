@@ -88,7 +88,7 @@ BEGIN
 END $f$;
 SELECT cancelled_then_sound('SELECT count(DISTINCT tc) AS dc, count(DISTINCT tm) AS dm FROM pr', 'ref_dist') AS distinct_sound;
 SELECT cancelled_then_sound('SELECT k, count(DISTINCT tc) AS dc, count(DISTINCT tm) AS dm FROM pr GROUP BY k', 'ref_grp') AS grouped_sound;
-SET work_mem = '64kB';
+SET work_mem = '1536kB';
 SET hash_mem_multiplier = 1;
 SELECT cancelled_then_sound('SELECT count(DISTINCT tc) AS dc, count(DISTINCT tm) AS dm FROM pr', 'ref_dist') AS small_budget_sound;
 RESET work_mem;

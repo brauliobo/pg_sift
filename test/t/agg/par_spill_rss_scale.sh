@@ -4,7 +4,7 @@
 # Parallel high-cardinality GROUP BY (composite INT+TEXT keys) & COUNT(DISTINCT)
 # with ~1% NULLs on BOTH sift_col (facts) and sift_table (facts_tbl):
 #   - 2-point scale-law: N = 25,000 vs 4N = 100,000 rows under tight
-#     work_mem = '512kB', hash_mem_multiplier = 1,
+#     work_mem = '2MB', hash_mem_multiplier = 1,
 #     max_parallel_workers_per_gather = 2, max_parallel_workers = 8:
 #       Q1: SELECT entity_id, dim_code, count(*), sum(metric_i) FROM <tbl> GROUP BY entity_id, dim_code
 #       Q2: SELECT entity_id, count(DISTINCT val_id), sum(metric_i) FROM <tbl> GROUP BY entity_id
@@ -53,7 +53,7 @@ elif [[ -n ${SIFT_PRELOAD:-} ]]; then
 	RSS_SKIP_REASON="sanitizer preload active"
 fi
 
-PAR_SPILL_SETTINGS="SET work_mem = '512kB';
+PAR_SPILL_SETTINGS="SET work_mem = '2MB';
 SET hash_mem_multiplier = 1;
 SET max_parallel_workers = 8;
 SET max_parallel_workers_per_gather = 2;

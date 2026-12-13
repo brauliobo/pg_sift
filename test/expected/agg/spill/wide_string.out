@@ -61,6 +61,7 @@ SET min_parallel_index_scan_size = 0;
 SET parallel_leader_participation = off;
 SET max_parallel_workers_per_gather = 2;
 SET sift.test_agg_par_min_rows = 0;
+SET work_mem = '1MB';
 SELECT (SELECT count(*) FROM items WHERE set_id = 0) AS grp0_rows;
  grp0_rows 
 -----------

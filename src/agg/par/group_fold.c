@@ -209,7 +209,7 @@ batch_growth(const SiftAggGroup *g, uint32 rows)
 		const SiftSaltedHT *ht = &g->set[i].ht;
 		const uint64 groups = (uint64) ht->count + rows;
 
-		if (!g->set[i].nk)
+		if (!g->set[i].nk || (g->fold >= 0 && !g->fold_off && i != g->fold))
 			continue;
 		if (groups > ht->grow_at)
 		{

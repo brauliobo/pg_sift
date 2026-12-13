@@ -55,16 +55,18 @@ set_winner(int idx, uint32 len)
 static void
 local_with_winner(uint32 len)
 {
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift agg parallel state", ALLOCSET_SMALL_SIZES);
+
 	agg[0] = (SiftAggCall) {.kind = SAGG_MIN,.arg = {.typid = TEXTOID}};
 	spec.naggs = 1;
 	spec.agg = agg;
 	env = (ParEnv) {.spec = &spec,.has_tail = true};
-	group = (SiftAggGroup) {.spec = &spec,.cx = CurrentMemoryContext,.nsets = 1,.set = &set};
+	group = (SiftAggGroup) {.spec = &spec,.cx = cx,.nsets = 1,.set = &set};
 	set = (AggSet) {.owner = &group,.plain = plain};
-	group.tx = (SiftTextArena) {.cx = CurrentMemoryContext};
+	group.tx = (SiftTextArena) {.cx = cx};
 	set_winner(0, len);
-	local = (ParLocal) {.env = &env,.g = &group,.cx = CurrentMemoryContext};
-	sift_hbytes_init(&local.tail, CurrentMemoryContext);
+	local = (ParLocal) {.env = &env,.g = &group,.cx = cx};
+	sift_hbytes_init(&local.tail, cx);
 	put_bytes = 0;
 	put_count = 0;
 }
@@ -72,18 +74,20 @@ local_with_winner(uint32 len)
 static void
 local_with_two_winners(uint32 len0, uint32 len1)
 {
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift agg parallel state", ALLOCSET_SMALL_SIZES);
+
 	agg[0] = (SiftAggCall) {.kind = SAGG_MIN,.arg = {.typid = TEXTOID}};
 	agg[1] = (SiftAggCall) {.kind = SAGG_MAX,.arg = {.typid = TEXTOID}};
 	spec.naggs = 2;
 	spec.agg = agg;
 	env = (ParEnv) {.spec = &spec,.has_tail = true};
-	group = (SiftAggGroup) {.spec = &spec,.cx = CurrentMemoryContext,.nsets = 1,.set = &set};
+	group = (SiftAggGroup) {.spec = &spec,.cx = cx,.nsets = 1,.set = &set};
 	set = (AggSet) {.owner = &group,.plain = plain};
-	group.tx = (SiftTextArena) {.cx = CurrentMemoryContext};
+	group.tx = (SiftTextArena) {.cx = cx};
 	set_winner(0, len0);
 	set_winner(1, len1);
-	local = (ParLocal) {.env = &env,.g = &group,.cx = CurrentMemoryContext};
-	sift_hbytes_init(&local.tail, CurrentMemoryContext);
+	local = (ParLocal) {.env = &env,.g = &group,.cx = cx};
+	sift_hbytes_init(&local.tail, cx);
 	put_bytes = 0;
 	put_count = 0;
 }
