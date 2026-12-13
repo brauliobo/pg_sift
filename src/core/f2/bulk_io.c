@@ -3,6 +3,8 @@
  */
 #include "core/host.h"
 
+#include "access/xloginsert.h"
+
 #include "core/f2/bulk_io.h"
 #include "core/maint/pace.h"
 #include "core/maint/sched.h"
@@ -24,16 +26,17 @@ sift_bulk_extend(Relation rel, const SiftExtent *ext, int next)
 void
 sift_bulk_begin(SiftPartBulkWriter *w, Relation rel)
 {
-	*w = (SiftPartBulkWriter) {.rel = rel};
+	/* PostgreSQL retains expanded WAL record space for the lifetime of the worker. */
+	*w = (SiftPartBulkWriter) {.rel = rel,.limit = sift_maint_step_active() ? XLR_NORMAL_MAX_BLOCK_ID + 1 : SIFT_BULK_PAGES};
 }
 
 Page
 sift_bulk_page(SiftPartBulkWriter *w, BlockNumber blk)
 {
-	if (w->n == SIFT_BULK_PAGES)
+	if (w->n == w->limit)
 		sift_bulk_end(w);
 	if (w->page == NULL)
-		w->page = palloc_aligned(sizeof(PGIOAlignedBlock) * SIFT_BULK_PAGES, PG_IO_ALIGN_SIZE, 0);
+		w->page = palloc_aligned(sizeof(PGIOAlignedBlock) * w->limit, PG_IO_ALIGN_SIZE, 0);
 	w->buf[w->n] = sift_blk_new(w->rel, blk);
 	memset(w->page[w->n].data, 0, BLCKSZ);
 	return w->page[w->n++].data;

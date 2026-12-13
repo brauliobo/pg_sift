@@ -193,11 +193,12 @@ tail_cut(Relation rel, bool relocated, bool exclusive, FullTransactionId standby
 }
 
 uint64
-sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks)
+sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured)
 {
 	FullTransactionId standby = sift_maint_standby_streams() ? sift_standby_safe_horizon(rel, false) : InvalidFullTransactionId;
 	TailPlan	plan = tail_cut(rel, false, true, preview_horizon(standby), sift_fsm_preview_cut);
 
+	*matured = plan.matured;
 	return plan.cut < nblocks ? nblocks - plan.cut : 0;
 }
 

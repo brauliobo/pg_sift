@@ -71,7 +71,7 @@ extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id,
  * A write or a read that finds a partition with SIFT_COMPACT_L0_FANOUT level-0 parts or more asks for their compaction: nothing waits for a VACUUM, which an append-only table never gets.
  * wanted (NULL: every partition) says which of the entries the caller touched
  */
-extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n);
+extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n, bool after_fold);
 /* A flush added a part of level 0 to each of the partitions entries: their compaction asked for, woken past SIFT_COMPACT_L0_FANOUT, with one ranked partition selected under crowding */
 extern void sift_f2_maint_note_flushes(Relation rel, const struct SiftPartitionEntry *entries, int n);
 /* Whether the directory of rel is crowded with parts of level 0 (sift_compact_l0_crowded) */

@@ -35,7 +35,8 @@ SQL
 			 FROM generate_series(1, 72) i WHERE i % 3 = $batch" || return
 	done
 	sql "$node" "SET sift.async_maintenance = off" \
-		"UPDATE events SET metrics = metrics + 100 WHERE entity_id IN (1, 25, 49)" \
+		"UPDATE events SET metrics = metrics + 100, event_date = event_date + 1,
+		 payload = jsonb_build_object('payload', repeat(md5((-entity_id)::text), 120)) WHERE entity_id IN (1, 25, 49)" \
 		"DELETE FROM events WHERE entity_id IN (2, 26, 50)"
 }
 
@@ -92,7 +93,7 @@ test_snapshot_horizon() {
 	wait_for '[[ $(gate_waiters "$slab_gate" "sift maintenance" "count(*)") == 1 ]]' 30 || bail "$node: flush did not reach the slab gate"
 	xmin=$(gate_waiters "$slab_gate" 'sift maintenance' 'backend_xmin') || bail "$node: maintenance xmin lookup failed"
 	xid=$(sql "$node" "SET sift.async_maintenance = off" \
-		"UPDATE orders SET payload = jsonb_build_object('payload', repeat(md5('orders'), 120)),
+		"UPDATE orders SET event_date = event_date + 1, payload = jsonb_build_object('payload', repeat(md5('orders'), 120)),
 		                    label = repeat(md5('events'), 120) WHERE entity_id = 3 RETURNING pg_current_xact_id()::xid") \
 		|| bail "$node: replacement of the toasted values failed"
 	out=$(sql "$node" "SET client_min_messages = info" "$vacuum" 2>&1) || bail "$node: TOAST vacuum during the flush failed: $out"

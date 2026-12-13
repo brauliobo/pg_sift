@@ -17,6 +17,13 @@
 
 #include "col/f2/journal.c"
 
+void
+sift_derived_queue_change(Relation base, uint64 part_id, bool compressed, uint64 dirty, bool journal)
+{
+	if (!journal || part_id || compressed || dirty)
+		abort();
+}
+
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
 char	   *BufferBlocks;

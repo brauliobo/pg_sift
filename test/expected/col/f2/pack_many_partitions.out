@@ -200,6 +200,16 @@ SELECT 'verified' AS status FROM (SELECT sift.col_verify('items_idx')) v;
  verified
 (1 row)
 
+\pset format unaligned
+SELECT sift._test_f2_add_part('items_idx', 1, NULL, 8, 500, 2000, 0, 1) IS NOT NULL AS unpacked;
+unpacked
+t
+(1 row)
+SELECT sift._test_f2_pack_drain('items_idx') AS published;
+published
+t
+(1 row)
+\pset format aligned
 DROP TABLE items;
 SET maintenance_work_mem = '8MB';
 SET work_mem = '4MB';

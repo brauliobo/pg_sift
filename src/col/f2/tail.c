@@ -612,15 +612,10 @@ reclaimable_significant(Relation rel, const SiftColMetaPageData *meta, BlockNumb
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	SiftFsmStats fs = sift_fsm_stats_fast(rel);
 	uint64		reusable = sift_fsm_reusable_blocks(rel),
-				reclaimable = sift_fsm_suffix_blocks(rel, nblocks);
+				reclaimable = reusable + fs.quarantine_blocks + fs.struct_pending_blocks +
+					(nblocks > meta->high_water ? nblocks - meta->high_water : 0);
 	uint32		used;
 
-	if (top != InvalidBlockNumber && reusable > 0)
-	{
-		BlockNumber cut = sift_fsm_rehome_cut(rel, top, meta->high_water);
-
-		reclaimable = Max(reclaimable, Min(reusable, meta->high_water - cut));
-	}
 	if (top != InvalidBlockNumber && meta->high_water > top && (reusable > 0 || sift_fsm_meta_short_below(rel, top, false) == 0) &&
 		meta->high_water - top > (used = sift_fsm_meta_used_from(rel, top)))
 		reclaimable += Min((uint64) (meta->high_water - top - used), fs.meta_free);

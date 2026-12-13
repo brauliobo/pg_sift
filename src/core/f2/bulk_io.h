@@ -18,7 +18,7 @@
 typedef struct SiftPartBulkWriter
 {
 	Relation	rel;
-	int			n;
+	int			n, limit;
 	Buffer		buf[SIFT_BULK_PAGES];
 	PGIOAlignedBlock *page;
 } SiftPartBulkWriter;
@@ -28,7 +28,7 @@ extern void sift_bulk_extend(Relation rel, const SiftExtent *ext, int next);
 
 extern void sift_bulk_begin(SiftPartBulkWriter *w, Relation rel);
 
-/* The working copy of block blk to build as a full image; the batch is logged when it holds SIFT_BULK_PAGES pages */
+/* The working copy of block blk to build as a full image; the batch is logged when it reaches the writer's page limit */
 extern Page sift_bulk_page(SiftPartBulkWriter *w, BlockNumber blk);
 
 /* Logs what the batch holds */

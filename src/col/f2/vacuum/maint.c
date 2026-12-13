@@ -354,7 +354,7 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 	const SiftCompactCut cut = sift_f2_store_cut(store);
 	const bool	keep_dead = keeps_dead(rel);
 
-	sift_f2_maint_note_parts(rel, entries, n);
+	sift_f2_maint_note_parts(rel, entries, n, false);
 	for (int i = 0; i < n; i++)
 	{
 		bool		urgent = entries[i].l0_count > l0_threshold(rel);
@@ -377,10 +377,16 @@ sift_f2_maint_note_flushes(Relation rel, const SiftPartitionEntry *entries, int 
 }
 
 void
-sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n)
+sift_f2_maint_note_parts(Relation rel, const SiftPartitionEntry *entries, int n, bool after_fold)
 {
 	for (int i = 0; i < n; i++)
-		(void) sift_f2_vac_request_compact(rel, &entries[i], false);
+	{
+		const SiftPartitionEntry *e = &entries[i];
+
+		(void) sift_f2_vac_request_compact(rel, e, false);
+		if (after_fold && sift_part_l0_head(rel, e) != InvalidBlockNumber)
+			(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo);
+	}
 }
 
 #ifdef SIFT_TESTING
@@ -438,7 +444,7 @@ sift_f2_rescan_rel(Relation rel)
 
 			if (sift_l0_slab_due(rel, e, horizon) != InvalidBlockNumber)
 				(void) sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e->part_id, e->key_lo);
-			if (sift_pend_del_chain_ready(rel, e, SIFT_PEND_DEL_FOLD_PAGES, 0, true))
+			if (sift_pend_del_worker_ready(rel, e, true))
 				(void) sift_f2_maint_request(rel, SIFT_MK_PEND_DEL_FOLD, e->part_id, e->key_lo);
 			(void) sift_f2_vac_request_compact(rel, e, false);
 		}
@@ -725,7 +731,7 @@ note_pend_del_parts(Relation rel, const SiftMaintClaim *claim)
 	{
 		SiftManifestRead mr = maint_read_claim(rel, claim);
 
-		sift_f2_maint_note_parts(rel, mr.entries, mr.n);
+		sift_f2_maint_note_parts(rel, mr.entries, mr.n, true);
 		pfree(mr.entries);
 	}
 	PG_FINALLY();
@@ -794,7 +800,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 			case SIFT_MK_PEND_DEL_FOLD:
 				mr = maint_read_claim(rel, claim);
 				for (int i = 0; i < mr.n; i++)
-					if (sift_pend_del_chain_ready(rel, &mr.entries[i], SIFT_PEND_DEL_FOLD_PAGES, 0, true))
+					if (sift_pend_del_worker_ready(rel, &mr.entries[i], claim->tier == SIFT_TIER_P0))
 					{
 						sift_maint_stage(SIFT_PHASE_SCAN, i, mr.n);
 						if (sift_maint_step_spent(budget))

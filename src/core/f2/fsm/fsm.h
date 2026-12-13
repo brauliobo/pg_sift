@@ -356,7 +356,7 @@ typedef struct SiftTailShrinkResult
 } SiftTailShrinkResult;
 
 extern SiftTailShrinkResult sift_fsm_tail_lock(Relation rel, bool retry_worker);
-extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks);
+extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured);
 extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel, bool relocated);
 /* A scan or cursor of this backend has the relation open besides its caller: the AccessExclusiveLock of an exclusive cut, which never conflicts with the backend's own locks, keeps no reader of an older manifest out then */
 extern bool sift_fsm_scanned_here(Relation rel);

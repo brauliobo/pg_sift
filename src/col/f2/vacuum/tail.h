@@ -9,9 +9,11 @@ tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks)
 
 	if (upper < SIFT_TAIL_SHRINK_MIN_BLOCKS || upper * 20 < nblocks)
 		return 0;
-	uint64		suffix = sift_fsm_suffix_blocks(rel, nblocks);
+	uint64		matured;
+	uint64		suffix = sift_fsm_suffix_blocks(rel, nblocks, &matured);
 
-	if (suffix >= SIFT_TAIL_SHRINK_MIN_BLOCKS || room < SIFT_TAIL_SHRINK_MIN_BLOCKS)
+	room += matured;
+	if ((suffix >= SIFT_TAIL_SHRINK_MIN_BLOCKS && suffix * 20 >= nblocks) || room < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 		return suffix;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift tail preview");
 	MemoryContext old = MemoryContextSwitchTo(cx);

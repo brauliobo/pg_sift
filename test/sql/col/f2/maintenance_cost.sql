@@ -86,4 +86,17 @@ FROM sift._test_phases() WHERE phase_id = 'col.journal.update' AND unit = 'count
 SELECT count(*) = 1 AND min(backend_visits) > 0 AS visited FROM sift._test_phases()
 WHERE phase_id = 'col.tail.rehome' AND unit = 'count' AND resource_id = 'tail_slab_run_start.visits';
 DROP TABLE facts, dim_entities;
+CREATE TABLE quiet (id int PRIMARY KEY);
+INSERT INTO quiet SELECT generate_series(1, 128);
+CREATE INDEX quiet_col ON quiet USING sift_col(id) WITH (track_changes = 'id');
+DELETE FROM quiet WHERE id = 1;
+BEGIN;
+SET LOCAL sift.async_maintenance = on;
+SELECT pg_temp.requests('quiet_col', 2, true) AS transactional_requests;
+ROLLBACK;
+VACUUM quiet;
+SELECT dirty_rows = 0 AS drained,
+       (SELECT array_agg(id ORDER BY id) FROM quiet WHERE id > 0) = ARRAY(SELECT generate_series(2, 128)) AS same_rows
+FROM sift.status('quiet_col');
+DROP TABLE quiet;
 DROP EXTENSION pg_sift_test, pg_sift;

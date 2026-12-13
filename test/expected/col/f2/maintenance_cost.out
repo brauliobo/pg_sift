@@ -177,4 +177,23 @@ visited
 t
 (1 row)
 DROP TABLE facts, dim_entities;
+CREATE TABLE quiet (id int PRIMARY KEY);
+INSERT INTO quiet SELECT generate_series(1, 128);
+CREATE INDEX quiet_col ON quiet USING sift_col(id) WITH (track_changes = 'id');
+DELETE FROM quiet WHERE id = 1;
+BEGIN;
+SET LOCAL sift.async_maintenance = on;
+SELECT pg_temp.requests('quiet_col', 2, true) AS transactional_requests;
+transactional_requests
+1
+(1 row)
+ROLLBACK;
+VACUUM quiet;
+SELECT dirty_rows = 0 AS drained,
+       (SELECT array_agg(id ORDER BY id) FROM quiet WHERE id > 0) = ARRAY(SELECT generate_series(2, 128)) AS same_rows
+FROM sift.status('quiet_col');
+drained|same_rows
+t|t
+(1 row)
+DROP TABLE quiet;
 DROP EXTENSION pg_sift_test, pg_sift;

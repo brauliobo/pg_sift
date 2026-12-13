@@ -40,6 +40,10 @@ FROM pg_statio_user_indexes WHERE indexrelname = 'items_idx';
 SELECT sift.col_maintain('items_idx') IS NOT NULL AS maintained;
 SELECT 'verified' AS status FROM (SELECT sift.col_verify('items_idx')) v;
 
+\pset format unaligned
+SELECT sift._test_f2_add_part('items_idx', 1, NULL, 8, 500, 2000, 0, 1) IS NOT NULL AS unpacked;
+SELECT sift._test_f2_pack_drain('items_idx') AS published;
+\pset format aligned
 DROP TABLE items;
 
 SET maintenance_work_mem = '8MB';

@@ -693,8 +693,8 @@ bool
 sift_f2_journal_unaffected(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs)
 {
 	sift_phase_visit(sift_resource_id(col_journal_update, f2_journal_unaffected_visits, count));
-	SiftKeyJrnlHeader h;
-	TransactionId from;
+	SiftKeyJrnlHeader h = {0};
+	TransactionId from = InvalidTransactionId;
 
 	if (vouch(heap, index, stamp, snap, &h, &from) != SIFT_CONN_OK)
 		return false;
@@ -797,8 +797,8 @@ collect_keys(void *arg, const SiftKeyJrnlRec *rec)
 static SiftConnWhy
 f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out)
 {
-	SiftKeyJrnlHeader h;
-	TransactionId from;
+	SiftKeyJrnlHeader h = {0};
+	TransactionId from = InvalidTransactionId;
 	SiftConnWhy why = vouch(heap, index, stamp, snap, &h, &from);
 	KeyList		l = {.limit = cap};
 
