@@ -1,0 +1,42 @@
+{
+  "operation": "col.keystore",
+  "feature": "col keystore",
+  "variant": "lookup",
+  "entry": "col/keystore/run.c@refresh_runs",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "lookup",
+  "phase": "lookup",
+  "participants": "per backend",
+  "owners": [
+    "col/keystore/view.c@kview_put",
+    "col/keystore/run.c@sift_keystore_word_codes",
+    "col/keystore/run.c@merge_runs",
+    "col/keystore/run.c@merge_current"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/keystore/run.c@refresh_runs",
+  "sites": {
+    "kview_put.visits": "col/keystore/view.c@kview_put",
+    "keystore_word_codes.visits": "col/keystore/run.c@sift_keystore_word_codes",
+    "merge_runs.visits": "col/keystore/run.c@merge_runs",
+    "merge_current.visits": "col/keystore/run.c@merge_current"
+  },
+  "resources": [
+    ["refresh_runs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["kview_put.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["keystore_word_codes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_runs.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_current.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_keystore/lookup",
+  "fixture": "test/sql/col/reader_budget.sql",
+  "path": "col keystore lookup",
+  "oracle": "unique conflicts, ordered rows and joined totals",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

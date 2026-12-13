@@ -1783,10 +1783,10 @@ bm25/tail.c	allocate*4 loop*7	wide_merge
 bm25/tail.c	loop	leaf_release leaf_ub_max sift_plan_install_top sift_plan_remember_theta stream_down stream_next tail_defer_leaf tail_widen_leaf top_consider top_free top_left_out wide_one_segment widen_seg
 bm25/tail.c	loop*2	sift_plan_tail_doomed sift_plan_tail_settled sift_plan_warm_begin sift_plan_widen tail_min_bound
 bm25/unique.c	allocate	add_candidate sift_bm25_unique_probe
-bm25/unique.c	allocate loop	candidates sift_unique_build_end
+bm25/unique.c	allocate loop	sift_unique_build_end
 bm25/unique.c	allocate*2	sift_unique_build_begin
 bm25/unique.c	callback	prober_cleanup
-bm25/unique.c	loop	key_detail probe_locked same_key seen_gen sift_bm25_unique_twins
+bm25/unique.c	loop	key_detail probe_locked same_key sift_bm25_unique_twins
 bm25/unique.c	loop*2	wbuf_candidates
 bm25/unique.c	loop*5	segment_candidates
 bm25/walk.c	allocate loop*5	verify_live2
@@ -1967,7 +1967,7 @@ col/f1/amscan/ordered.c	allocate loop	ord_sort_begin
 col/f1/amscan/ordered.c	allocate*2	ord_open ord_room ord_tuples
 col/f1/amscan/ordered.c	loop write*2	ord_remember
 col/f1/amscan/ordered.c	loop*2	ord_sort
-col/f1/amscan/ordered.c	loop*3	ord_spill sift_col_ordered_next
+col/f1/amscan/ordered.c	loop*3	sift_col_ordered_next
 col/f1/amscan/ordered.c	read	ord_kept
 col/f1/amscan/ordpath.c	loop	add_pair_paths sift_col_add_ordered_paths
 col/f1/amscan/ranges.c	allocate loop*2	zones_kept
@@ -5167,7 +5167,6 @@ col/f2/uniq/slab.c	allocate loop	tab_grow
 col/f2/uniq/slab.c	allocate loop*2	tab_to_bloom
 col/f2/uniq/slab.c	allocate loop*3 read	refresh_batches
 col/f2/uniq/slab.c	allocate*2	filter_make
-col/f2/uniq/slab.c	allocate*2 loop*2 read	refresh_refs
 col/f2/uniq/slab.c	allocate*3 loop	sift_uniq_slab_prune
 col/f2/uniq/slab.c	loop	bloom_has_fp bloom_put_fp refresh_draining sift_uniq_fold_tids tab_has tab_insert tab_put
 col/f2/uniq/slab.c	loop*2	filter_refresh
@@ -5294,7 +5293,6 @@ col/granule/part/read.c	allocate*2 loop	sift_part_read_vers tstride_aux
 col/granule/part/read.c	allocate*2 loop*4	sift_lazy_granule_open_batch
 col/granule/part/read.c	allocate*3	sift_part_read_nonnull_rows
 col/granule/part/read.c	allocate*3 loop	sift_part_dicts
-col/granule/part/read.c	allocate*5 loop*3	read_str_dict
 col/granule/part/read.c	loop	read_granule_ranges sift_part_codec_dicts str_dict_ascends
 col/granule/part/read_tids.c	allocate*2	sift_part_read_tids
 col/granule/part/read_tids.c	allocate*2 loop*4	sift_part_visit_tids
@@ -5355,19 +5353,14 @@ col/keystore/rel.c	loop	each_store index_depends_on merge_pair names_visit store
 col/keystore/rel.c	loop sql	sift_col_value_store_drop_unused
 col/keystore/rel.c	loop*2	merge_drops
 col/keystore/run.c	allocate	sift_keystore_open_epoch
-col/keystore/run.c	allocate loop*2	sift_keystore_word_codes write_one_run
-col/keystore/run.c	allocate loop*3	merge_runs
-col/keystore/run.c	allocate loop*5	view_index
+col/keystore/run.c	allocate loop*2	write_one_run
 col/keystore/run.c	allocate*2	load_run
-col/keystore/run.c	allocate*2 loop*2	refresh_runs
-col/keystore/run.c	allocate*2 loop*3	word_index
 col/keystore/run.c	callback loop*2	dir_edit
-col/keystore/run.c	loop	append_missing sift_keystore_find_code slot_put view_find view_range_bytes view_run_at word_slot_put
+col/keystore/run.c	loop	append_missing sift_keystore_find_code view_run_at
 col/keystore/run.c	loop*2	dir_runs write_run
 col/keystore/run.c	loop*3	map_codes
 col/keystore/run.c	read	seg_extents
-col/keystore/view.c	allocate	kview_open view_get
-col/keystore/view.c	loop	kview_set_runs views_drop_gone
+col/keystore/view.c	allocate	kview_open
 col/kll.c	allocate	scratch sift_kll_init_seeded
 col/kll.c	allocate loop	regrow sift_kll_merge
 col/kll.c	allocate loop*2	sift_kll_decode sift_kll_encode sift_kll_sec_build

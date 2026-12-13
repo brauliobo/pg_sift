@@ -200,6 +200,12 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_bm25_rank_stream_unit_stream_batch_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_bm25_unique_probe_candidates_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_bm25_unique_probe_seen_generations_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_ordered_spill_ord_spill_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_index_retire_col_track_dropping_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_index_retire_clean_heaps_visits:
@@ -650,6 +656,12 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_scope_spill_encode_spill_write_visits:
 			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_unique_fold_refresh_refs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_dictionary_decode_read_str_dict_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_dictionary_decode_str_chunks_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_col_index_drop_cleanup_page_events:
 			return in->lim_drop_events;
 		case SIFT_RESOURCE_col_index_drop_cleanup_owner_lookups:
@@ -662,6 +674,16 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
 		case SIFT_RESOURCE_col_index_drop_cleanup_temp_written:
 			return sift_bound_mul(sift_bound_if_positive(in->initial_runs, sift_bound_add(sift_bound_value(UINT64_C(1)), sift_bound_ceil_log(in->initial_runs, sift_bound_value(UINT64_C(2))))), in->encoded_bytes);
+		case SIFT_RESOURCE_col_keystore_lookup_refresh_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_keystore_lookup_kview_put_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_keystore_lookup_keystore_word_codes_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_keystore_lookup_merge_runs_visits:
+			return sift_bound_unknown();
+		case SIFT_RESOURCE_col_keystore_lookup_merge_current_visits:
+			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_fsm_reclaim_repack_lists_visits:
 			return sift_bound_unknown();
 		case SIFT_RESOURCE_core_fsm_reclaim_coalesce_visits:

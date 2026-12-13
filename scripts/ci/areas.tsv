@@ -85,6 +85,7 @@
 ^src/core/f2/fsm/	fast:^isolation|^installcheck-col/(scope_churn_wa|compact_wa_and_lookup_carry)$|^installcheck-col/f2/(packed_release|tail_rehome|fsm_budget)$
 ^src/core/f2/manifest/	fast:{compat}|{cheap}|^installcheck-col/f2/(pack_many_partitions|packed_release)$|^tap-shell-col/f2/build_granule_spans$
 # the fast tier: the tests of the area of a source file (the stack above it, and the other versions, run on the push to main)
+^src/bm25/unique\.	fast:^installcheck-col/reader_budget$
 ^src/bm25/	fast:{bm25}|{search}|{cheap}
 ^src/col/	fast:{col}|{agg}|{cheap}
 ^src/agg/topn/	fast:{agg}|{cheap}|^installcheck-col/f2/agg_bridge_topn_mem$|^installcheck-core/resource_usage$
@@ -97,6 +98,7 @@
 ^src/(col/f1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	fast:^installcheck|{plan_gate}
 ^src/(col/f1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	^installcheck|{plan_gate}
 # the source areas
+^src/bm25/unique\.	^installcheck-col/reader_budget$
 ^src/bm25/	{bm25}|{dec}|{any}|{search}|gh:sqlite|gh:mariadb|gh:replication
 ^src/col/	{col}|{agg}|{tbl}|{dec}|{any}|gh:sqlite|gh:mariadb|gh:replication|gh:f1
 # the column format constants (the minor a build writes): the upgrade tests state the formats they expect

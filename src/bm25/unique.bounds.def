@@ -1,0 +1,33 @@
+{
+  "operation": "bm25.unique",
+  "feature": "bm25 unique",
+  "variant": "probe",
+  "entry": "bm25/unique.c@candidates",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "probe",
+  "phase": "probe",
+  "participants": "per backend",
+  "owners": [
+    "bm25/unique.c@seen_generations"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "bm25/unique.c@candidates",
+  "sites": {
+    "seen_generations.visits": "bm25/unique.c@seen_generations"
+  },
+  "resources": [
+    ["candidates.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["seen_generations.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "bm25_unique/probe",
+  "fixture": "test/sql/col/reader_budget.sql",
+  "path": "bm25 unique probe",
+  "oracle": "unique conflicts, ordered rows and joined totals",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

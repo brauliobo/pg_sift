@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `e4023de168af7b7cf2b8d477b1186cd743af4bd2208dabbaeabc658920067c08`.
+Schema 1, `36fd11ca0d4346b93c1f437fb3d079614ac554fa72aef1b43fc459526c82f2f7`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -329,6 +329,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `bm25.rank.stream` | `window_seek.visits` | `count` | `observed` | `—` | `report` | `bm25/posting/window.h@window_seek` | `bm25_rank/stream` |
 | `bm25.rank.stream` | `rank_units_streamed.visits` | `count` | `observed` | `—` | `report` | `bm25/rank/search.c@rank_units_streamed` | `bm25_rank/stream` |
 | `bm25.rank.stream` | `unit_stream_batch.visits` | `count` | `observed` | `—` | `report` | `bm25/rank/stream.c@unit_stream_batch` | `bm25_rank/stream` |
+| `bm25.unique.probe` | `candidates.visits` | `count` | `observed` | `—` | `report` | `bm25/unique.c@candidates` | `bm25_unique/probe` |
+| `bm25.unique.probe` | `seen_generations.visits` | `count` | `observed` | `—` | `report` | `bm25/unique.c@seen_generations` | `bm25_unique/probe` |
+| `col.ordered.spill` | `ord_spill.visits` | `count` | `observed` | `—` | `report` | `col/f1/amscan/ordered.c@ord_spill` | `col_ordered/spill` |
 | `col.index.retire` | `col_track_dropping.visits` | `count` | `observed` | `—` | `report` | `col/f1/track/drop.c@sift_col_track_dropping` | `col_index/retire` |
 | `col.index.retire` | `clean_heaps.visits` | `count` | `observed` | `—` | `report` | `col/keystore/rel.c@clean_heaps` | `col_index/retire` |
 | `col.index.retire` | `merge_drops.visits` | `count` | `observed` | `—` | `report` | `col/keystore/rel.c@merge_drops` | `col_index/retire` |
@@ -554,12 +557,20 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.spill.encode` | `scope_spill_window.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@sift_scope_spill_window` | `scope_spill/encode` |
 | `scope.spill.encode` | `spill_read_encoded.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@spill_read_encoded` | `scope_spill/encode` |
 | `scope.spill.encode` | `spill_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/spill_impl.h@spill_write` | `scope_spill/encode` |
+| `col.unique.fold` | `refresh_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/uniq/slab.c@refresh_refs` | `col_unique/fold` |
+| `col.dictionary.decode` | `read_str_dict.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/read.c@read_str_dict` | `col_dictionary/decode` |
+| `col.dictionary.decode` | `str_chunks.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/read.c@str_chunks` | `col_dictionary/decode` |
 | `col.index.drop.cleanup` | `page.events` | `count` | `hard` | `L(drop_events)` | `spill` | `col/keystore/rel.c@new_drops` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `owner.lookups` | `count` | `model` | `drop_count` | `report` | `core/ops.c@sift_object_access` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `deferred.indexes` | `count` | `observed` | `—` | `report` | `col/f1/track/drop.c@sift_col_track_dropping` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `heap.cleanups` | `count` | `model` | `surviving_heaps` | `report` | `col/keystore/rel.c@clean_heaps` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.read` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@read_page` | `drop_col_index/cleanup` |
 | `col.index.drop.cleanup` | `temp.written` | `bytes` | `model` | `mul(if_positive(initial_runs, add(1, ceil_log(initial_runs, 2))), encoded_bytes)` | `report` | `col/keystore/rel.c@write_page` | `drop_col_index/cleanup` |
+| `col.keystore.lookup` | `refresh_runs.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@refresh_runs` | `col_keystore/lookup` |
+| `col.keystore.lookup` | `kview_put.visits` | `count` | `observed` | `—` | `report` | `col/keystore/view.c@kview_put` | `col_keystore/lookup` |
+| `col.keystore.lookup` | `keystore_word_codes.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@sift_keystore_word_codes` | `col_keystore/lookup` |
+| `col.keystore.lookup` | `merge_runs.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@merge_runs` | `col_keystore/lookup` |
+| `col.keystore.lookup` | `merge_current.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@merge_current` | `col_keystore/lookup` |
 | `core.fsm.reclaim` | `repack_lists.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/reclaim.c@repack_lists` | `core_fsm/reclaim` |
 | `core.fsm.reclaim` | `coalesce.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/coalesce.c@coalesce` | `core_fsm/reclaim` |
 | `core.fsm.reclaim` | `cut_into_classes.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/coalesce.c@cut_into_classes` | `core_fsm/reclaim` |

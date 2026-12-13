@@ -1,0 +1,33 @@
+{
+  "operation": "col.dictionary",
+  "feature": "col dictionary",
+  "variant": "decode",
+  "entry": "col/granule/part/read.c@read_str_dict",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "decode",
+  "phase": "decode",
+  "participants": "per backend",
+  "owners": [
+    "col/granule/part/read.c@str_chunks"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/granule/part/read.c@read_str_dict",
+  "sites": {
+    "str_chunks.visits": "col/granule/part/read.c@str_chunks"
+  },
+  "resources": [
+    ["read_str_dict.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["str_chunks.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_dictionary/decode",
+  "fixture": "test/sql/col/reader_budget.sql",
+  "path": "col dictionary decode",
+  "oracle": "unique conflicts, ordered rows and joined totals",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

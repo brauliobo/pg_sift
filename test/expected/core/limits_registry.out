@@ -460,6 +460,8 @@ bm25.rank.stream|stream_scores.visits|count|observed|bm25_rank/stream
 bm25.rank.stream|unit_stream_batch.visits|count|observed|bm25_rank/stream
 bm25.rank.stream|window_scores.visits|count|observed|bm25_rank/stream
 bm25.rank.stream|window_seek.visits|count|observed|bm25_rank/stream
+bm25.unique.probe|candidates.visits|count|observed|bm25_unique/probe
+bm25.unique.probe|seen_generations.visits|count|observed|bm25_unique/probe
 col.build.stage|epoch_runs.visits|count|observed|col_build/stage
 col.build.stage|epoch_window_rows.visits|count|observed|col_build/stage
 col.build.stage|f2_build_stage_begin.visits|count|observed|col_build/stage
@@ -516,6 +518,8 @@ col.derived.schedule|least_loaded.visits|count|observed|col_derived/schedule
 col.derived.schedule|preagg_span_worker.visits|count|observed|col_derived/schedule
 col.derived.schedule|run_schedule.visits|count|observed|col_derived/schedule
 col.derived.schedule|visit_parts.visits|count|observed|col_derived/schedule
+col.dictionary.decode|read_str_dict.visits|count|observed|col_dictionary/decode
+col.dictionary.decode|str_chunks.visits|count|observed|col_dictionary/decode
 col.index.drop.cleanup|deferred.indexes|count|observed|drop_col_index/cleanup
 col.index.drop.cleanup|heap.cleanups|count|model|drop_col_index/cleanup
 col.index.drop.cleanup|owner.lookups|count|model|drop_col_index/cleanup
@@ -531,12 +535,18 @@ col.index.retire|object_access.visits|count|observed|col_index/retire
 col.index.retire|read_page.visits|count|observed|col_index/retire
 col.index.retire|write_page.visits|count|observed|col_index/retire
 col.journal.connect|needs_journal.visits|count|observed|col_journal/connect
+col.keystore.lookup|keystore_word_codes.visits|count|observed|col_keystore/lookup
+col.keystore.lookup|kview_put.visits|count|observed|col_keystore/lookup
+col.keystore.lookup|merge_current.visits|count|observed|col_keystore/lookup
+col.keystore.lookup|merge_runs.visits|count|observed|col_keystore/lookup
+col.keystore.lookup|refresh_runs.visits|count|observed|col_keystore/lookup
 col.lookup.alter|clear_lookup_columns.visits|count|observed|col_lookup/alter
 col.lookup.alter|depend_on_lookup.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_check_type.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_journal_alter.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_reset.visits|count|observed|col_lookup/alter
 col.lookup.alter|old_lookup_dependency.visits|count|observed|col_lookup/alter
+col.ordered.spill|ord_spill.visits|count|observed|col_ordered/spill
 col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
 col.pack.publish|pack_bins.visits|count|observed|col_pack/publish
 col.pack.publish|swap_to_slots.visits|count|observed|col_pack/publish
@@ -574,6 +584,7 @@ col.tail.rehome|tail_relist.visits|count|observed|col_tail/rehome
 col.tid.locate|tid_index_build.visits|count|observed|col_tid/locate
 col.tid.locate|tid_index_matches.visits|count|observed|col_tid/locate
 col.tid.locate|visit_candidates.visits|count|observed|col_tid/locate
+col.unique.fold|refresh_refs.visits|count|observed|col_unique/fold
 col.unnest.schedule|par_morsel_stream.visits|count|observed|col_unnest/schedule
 col.unnest.schedule|par_plan_stream.visits|count|observed|col_unnest/schedule
 core.cache.snapshot|admit_directory.visits|count|observed|core_cache/snapshot
@@ -809,7 +820,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(440 rows)
+(451 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -917,6 +928,8 @@ bm25.rank.stream|stream_scores.visits|count|
 bm25.rank.stream|unit_stream_batch.visits|count|
 bm25.rank.stream|window_scores.visits|count|
 bm25.rank.stream|window_seek.visits|count|
+bm25.unique.probe|candidates.visits|count|
+bm25.unique.probe|seen_generations.visits|count|
 col.build.stage|epoch_runs.visits|count|
 col.build.stage|epoch_window_rows.visits|count|
 col.build.stage|f2_build_stage_begin.visits|count|
@@ -973,6 +986,8 @@ col.derived.schedule|least_loaded.visits|count|
 col.derived.schedule|preagg_span_worker.visits|count|
 col.derived.schedule|run_schedule.visits|count|
 col.derived.schedule|visit_parts.visits|count|
+col.dictionary.decode|read_str_dict.visits|count|
+col.dictionary.decode|str_chunks.visits|count|
 col.index.drop.cleanup|deferred.indexes|count|
 col.index.drop.cleanup|heap.cleanups|count|
 col.index.drop.cleanup|owner.lookups|count|
@@ -988,12 +1003,18 @@ col.index.retire|object_access.visits|count|
 col.index.retire|read_page.visits|count|
 col.index.retire|write_page.visits|count|
 col.journal.connect|needs_journal.visits|count|
+col.keystore.lookup|keystore_word_codes.visits|count|
+col.keystore.lookup|kview_put.visits|count|
+col.keystore.lookup|merge_current.visits|count|
+col.keystore.lookup|merge_runs.visits|count|
+col.keystore.lookup|refresh_runs.visits|count|
 col.lookup.alter|clear_lookup_columns.visits|count|
 col.lookup.alter|depend_on_lookup.visits|count|
 col.lookup.alter|list_lookup_check_type.visits|count|
 col.lookup.alter|list_lookup_journal_alter.visits|count|
 col.lookup.alter|list_lookup_reset.visits|count|
 col.lookup.alter|old_lookup_dependency.visits|count|
+col.ordered.spill|ord_spill.visits|count|
 col.pack.publish|pack_batch.visits|count|
 col.pack.publish|pack_bins.visits|count|
 col.pack.publish|swap_to_slots.visits|count|
@@ -1031,6 +1052,7 @@ col.tail.rehome|tail_relist.visits|count|
 col.tid.locate|tid_index_build.visits|count|
 col.tid.locate|tid_index_matches.visits|count|
 col.tid.locate|visit_candidates.visits|count|
+col.unique.fold|refresh_refs.visits|count|
 col.unnest.schedule|par_morsel_stream.visits|count|
 col.unnest.schedule|par_plan_stream.visits|count|
 core.cache.snapshot|admit_directory.visits|count|
@@ -1266,7 +1288,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(440 rows)
+(451 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

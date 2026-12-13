@@ -1,0 +1,30 @@
+{
+  "operation": "col.unique",
+  "feature": "col unique",
+  "variant": "fold",
+  "entry": "col/f2/uniq/slab.c@refresh_refs",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "fold",
+  "phase": "fold",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/uniq/slab.c@refresh_shard"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/uniq/slab.c@refresh_refs",
+  "sites": {},
+  "resources": [
+    ["refresh_refs.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_unique/fold",
+  "fixture": "test/sql/col/reader_budget.sql",
+  "path": "col unique fold",
+  "oracle": "unique conflicts, ordered rows and joined totals",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

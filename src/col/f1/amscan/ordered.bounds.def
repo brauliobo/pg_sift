@@ -1,0 +1,30 @@
+{
+  "operation": "col.ordered",
+  "feature": "col ordered",
+  "variant": "spill",
+  "entry": "col/f1/amscan/ordered.c@ord_spill",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "spill",
+  "phase": "spill",
+  "participants": "per backend",
+  "owners": [
+    "col/f1/amscan/ordered.c@ord_room"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f1/amscan/ordered.c@ord_spill",
+  "sites": {},
+  "resources": [
+    ["ord_spill.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_ordered/spill",
+  "fixture": "test/sql/col/reader_budget.sql",
+  "path": "col ordered spill",
+  "oracle": "unique conflicts, ordered rows and joined totals",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}
