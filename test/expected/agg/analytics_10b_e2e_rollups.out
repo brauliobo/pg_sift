@@ -565,7 +565,7 @@ SELECT * FROM pg_temp.e2e_check('DML_map_month_live_dv',
 	  GROUP BY 1, 2, 3$$, 0);
        test_name       | parity_ok | map_hit | two_hit | scope_summary 
 -----------------------+-----------+---------+---------+---------------
- DML_map_month_live_dv | t         | f       | f       | f
+ DML_map_month_live_dv | t         | t       | f       | f
 (1 row)
 
 SELECT * FROM pg_temp.e2e_check('DML_two_month_periods_live_dv',
@@ -583,7 +583,7 @@ SELECT * FROM pg_temp.e2e_check('DML_two_month_periods_live_dv',
 	  GROUP BY period, m, cat$$, 0);
            test_name           | parity_ok | map_hit | two_hit | scope_summary 
 -------------------------------+-----------+---------+---------+---------------
- DML_two_month_periods_live_dv | t         | f       | f       | f
+ DML_two_month_periods_live_dv | t         | f       | t       | f
 (1 row)
 
 SELECT count(*) = 0 AS dml_col_check_clean FROM sift.check('facts_dml_e2e_col', true);

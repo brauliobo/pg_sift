@@ -165,7 +165,7 @@ sift_preagg_span_worker(dsm_segment *seg, shm_toc *toc)
 		worker.heap = table_open(w->refresh_heap, AccessShareLock);
 	}
 	Relation rel = w->base == RelationGetRelid(worker.heap) ? worker.heap : index_open(w->base, AccessShareLock);
-	const SiftDerivedBase base = sift_derived_base_of(worker.heap, rel, sift_f2_store_open(rel));
+	const SiftDerivedBase base = sift_derived_base_of(worker.heap, worker.index, rel, sift_f2_store_open(rel));
 
 	SharedFileSetAttach(&w->files, seg);
 	*p = (Participant) {.heap = worker.heap,.index = worker.index,.base = &base,.window = w,.arena = worker.parts,

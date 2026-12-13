@@ -359,7 +359,7 @@ GROUP BY d.period
 $q$);
         test_name        | parity_ok | two_preagg 
 -------------------------+-----------+------------
- T2f_dirty_before_vacuum | t         |          0
+ T2f_dirty_before_vacuum | t         |          2
 (1 row)
 
 VACUUM facts_10c2;

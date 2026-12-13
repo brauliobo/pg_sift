@@ -113,9 +113,16 @@ SELECT same('SELECT metric, count(*), count(DISTINCT id), round(avg(val)::numeri
 
 DELETE FROM facts_l WHERE id BETWEEN 10 AND 40;
 UPDATE facts_l SET items = '[{"kind": "k0", "val": 9.0}, {"kind": "k0", "val": 7.0}]' WHERE id BETWEEN 50 AND 70;
-SELECT same('SELECT kind, count(*), count(DISTINCT id), round(avg(favg)::numeric, 6), round(avg(fsum)::numeric, 6), count(*) FILTER (WHERE favg >= 7.0), count(DISTINCT entity_id) FROM (SELECT f.id, f.entity_id, it.kind, avg(it.val) AS favg, sum(it.val) AS fsum FROM facts_l f, jsonb_to_recordset(f.items) it(kind text, val float8) GROUP BY f.id, f.entity_id, it.kind) s GROUP BY kind');
+SELECT 'SELECT kind, count(*), count(DISTINCT id), round(avg(favg)::numeric, 6), round(avg(fsum)::numeric, 6), count(*) FILTER (WHERE favg >= 7.0), count(DISTINCT entity_id) FROM (SELECT f.id, f.entity_id, it.kind, avg(it.val) AS favg, sum(it.val) AS fsum FROM facts_l f, jsonb_to_recordset(f.items) it(kind text, val float8) GROUP BY f.id, f.entity_id, it.kind) s GROUP BY kind' AS list_q \gset
+SELECT same(:'list_q') AS tracked \gset
+\echo tracked :tracked
+BEGIN;
+ALTER INDEX facts_l_col SET (track_changes = 'off');
+SELECT same(:'list_q') AS untracked \gset
+\echo untracked :untracked
+ROLLBACK;
 VACUUM facts_l;
-SELECT same('SELECT kind, count(*), count(DISTINCT id), round(avg(favg)::numeric, 6), round(avg(fsum)::numeric, 6), count(*) FILTER (WHERE favg >= 7.0), count(DISTINCT entity_id) FROM (SELECT f.id, f.entity_id, it.kind, avg(it.val) AS favg, sum(it.val) AS fsum FROM facts_l f, jsonb_to_recordset(f.items) it(kind text, val float8) GROUP BY f.id, f.entity_id, it.kind) s GROUP BY kind');
+SELECT same(:'list_q');
 
 -- T-04. Safe fallback under sift.agg_exact_float = on, plus NaN/Infinity exception granules
 SET sift.agg_exact_float = on;

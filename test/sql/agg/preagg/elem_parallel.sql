@@ -2,7 +2,7 @@
 -- over a partial Custom Scan (SiftAgg) with two workers, answer the exact units from their cubes and scan the units that are not, and give the rows of the
 -- normal plan (sift.enable_agg off) and of the scan of every unit (sift.agg_preagg off).
 -- mode: parallel (Gather over SiftAgg), serial (SiftAgg alone), none (the normal plan). pre: granules answered from the cubes (the preagg count of the Granules line).
--- The units that are not exact come from updates after the VACUUM; `dirty` is a table with no VACUUM at all: every unit is scanned. The workers a plan gets follow
+-- The units that are not exact come from updates after the VACUUM; `dirty` is an untracked table without VACUUM: every unit is scanned. The workers a plan gets follow
 -- the granules it reads (two each), so the indexes are built by one process: the rows a parallel build hands its participants make other granules and zones each run.
 SET client_min_messages = warning;
 SET max_parallel_maintenance_workers = 0;
@@ -25,7 +25,7 @@ INSERT INTO p_d SELECT * FROM p_t;
 CREATE INDEX p_col ON p_t USING sift_col (id, grp, items, tags)
 	WITH (paths = 'items[]{kind text, n int4, score float8}, tags[] text', preagg = 'rollup(items[].kind, items[].n: items[].n, items[].score; tags[])');
 CREATE INDEX p_dcol ON p_d USING sift_col (id, grp, items, tags)
-	WITH (paths = 'items[]{kind text, n int4, score float8}, tags[] text', preagg = 'rollup(items[].kind, items[].n: items[].n, items[].score; tags[])');
+	WITH (track_changes = 'off', paths = 'items[]{kind text, n int4, score float8}, tags[] text', preagg = 'rollup(items[].kind, items[].n: items[].n, items[].score; tags[])');
 VACUUM (ANALYZE, FREEZE, DISABLE_PAGE_SKIPPING) p_t;
 ANALYZE p_d;
 SELECT units >= 4 AS units, preagg_units = units AS all_with_cube FROM sift.col_index_info('p_col');

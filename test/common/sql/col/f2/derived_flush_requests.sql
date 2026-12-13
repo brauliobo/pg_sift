@@ -40,7 +40,9 @@ WHERE p.has_slab AND sift._test_f2_slab_flush('base', p.part_id, p.key_lo);
 COMMIT;
 SELECT 'L0', request_keys - :before_request_keys, plan_hydrations - :before_plan_hydrations,
        l1_parts_walked - :before_l1_parts_walked FROM sift._test_derived_requests();
-SELECT 'L0 refresh jobs', enqueued FROM sift._test_maint_rel_stats('summary');
+SELECT 'L0 refresh jobs', enqueued,
+       EXISTS (SELECT FROM sift_internal.maint_queue() WHERE relation = 'summary'::regclass AND queued AND next_run_at IS NOT NULL)
+FROM sift._test_maint_rel_stats('summary');
 
 SELECT * FROM sift._test_derived_requests() \gset before_
 BEGIN;

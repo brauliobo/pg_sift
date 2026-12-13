@@ -85,15 +85,6 @@ map_leaves(Relation heap, SiftDerivedBase *base)
 	return true;
 }
 
-SiftDerivedBase
-sift_derived_base_of(Relation heap, Relation rel, SiftF2Store *store)
-{
-	SiftDerivedBase base = {.rel = rel,.store = store,.leaf = palloc_array(int16, RelationGetDescr(heap)->natts + 1)};
-
-	(void) map_leaves(heap, &base);
-	return base;
-}
-
 typedef struct BaseReject
 {
 	int			code;
@@ -316,6 +307,16 @@ required_attrs(Relation index)
 		if (index->rd_index->indkey.values[i] != 0)
 			required = bms_add_member(required, index->rd_index->indkey.values[i] - FirstLowInvalidHeapAttributeNumber);
 	return required;
+}
+
+SiftDerivedBase
+sift_derived_base_of(Relation heap, Relation index, Relation rel, SiftF2Store *store)
+{
+	SiftDerivedBase base = {.rel = rel,.store = store,.required = required_attrs(index),
+		.leaf = palloc_array(int16, RelationGetDescr(heap)->natts + 1)};
+
+	(void) map_leaves(heap, &base);
+	return base;
 }
 
 SiftDerivedBase

@@ -126,7 +126,7 @@ sift_agg_proj_am_source(SiftAggProjCtx *ctx, SiftAggProjSource *source)
 	const SiftAggProjHost *host = ctx->h;
 	Relation    index = host->derived;
 	Relation    heap = host->heap != NULL ? host->heap : host->rel;
-	SiftDerivedBase base = sift_derived_base_of(heap, host->rel, host->store);
+	SiftDerivedBase base = sift_derived_base_of(heap, index, host->rel, host->store);
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger ledger;
 

@@ -21,7 +21,7 @@ fixture|8|8|2048
 t
 slabs flushed|2
 L0|1|0|0
-L0 refresh jobs|0
+L0 refresh jobs|1|t
 unmatched promotion|t
 unmatched WHERE|1|0|0
 unmatched refresh jobs|1
@@ -35,7 +35,7 @@ fixture|48|48|12288
 t
 slabs flushed|2
 L0|1|0|0
-L0 refresh jobs|0
+L0 refresh jobs|1|t
 unmatched promotion|t
 unmatched WHERE|1|0|0
 unmatched refresh jobs|1

@@ -201,7 +201,7 @@ extern const char *sift_derived_base_name(Relation index);
 extern bool sift_derived_async_build(Relation index);
 extern SiftDerivedRefresh sift_derived_refresh_mode(Relation index);
 
-extern SiftDerivedBase sift_derived_base_of(Relation heap, Relation rel, SiftF2Store *store);
+extern SiftDerivedBase sift_derived_base_of(Relation heap, Relation index, Relation rel, SiftF2Store *store);
 extern void sift_derived_note_unusable(Relation index, const SiftDerivedBase *base,
 									  const SiftDerivedLinkHeader *header, const char *arm);
 extern SiftDerivedBase sift_derived_bind(Relation heap, Relation index);

@@ -1,4 +1,5 @@
 \set ECHO none
+parallel predicate|t|t|t
 journal dirty|events_lookup|0
 journal dirty|events_scope|0
 t

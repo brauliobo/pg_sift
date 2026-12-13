@@ -26,6 +26,17 @@ CREATE INDEX events_title ON events (title);
 VACUUM (FREEZE, ANALYZE) events, memberships, dim_entities, labels;
 CREATE INDEX events_base ON events USING sift_col (id, entity_id, event_date, deleted_at, updated_at, metrics, doc)
 	WITH (paths = 'metrics.* float8, doc.items[]{code astext, score float8}', preagg = 'off', track_changes = 'ctid');
+ALTER TABLE events SET (parallel_workers = 2);
+SET max_parallel_maintenance_workers = 2;
+CREATE INDEX events_partial ON events USING sift_preagg (entity_id)
+	WITH (granularity = 'granule') WHERE id <= 1000;
+SELECT $$SELECT entity_id, count(*) FROM events WHERE id <= 1000 GROUP BY 1$$ AS partial_q \gset
+SELECT 'parallel predicate', workers_launched = 2, pg_temp.derived_same(:'partial_q'),
+	pg_temp.derived_uses(pg_temp.derived_plan(:'partial_q'), 'events_partial')
+FROM sift._test_build_stats();
+DROP INDEX events_partial;
+SET max_parallel_maintenance_workers = 0;
+ALTER TABLE events RESET (parallel_workers);
 CREATE INDEX events_summary ON events USING sift_preagg (entity_id, date_trunc('month', event_date::timestamp))
 	WITH (unnest = 'metrics.*', measures = 'count(value), avg(value)', granularity = 'granule')
 	WHERE deleted_at IS NULL;

@@ -218,7 +218,7 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 		w.heap = table_open(sh->refresh_heap, AccessShareLock);
 	}
 	rel = sh->base == RelationGetRelid(w.heap) ? w.heap : index_open(sh->base, AccessShareLock);
-	base = sift_derived_base_of(w.heap, rel, sift_f2_store_open(rel));
+	base = sift_derived_base_of(w.heap, w.index, rel, sift_f2_store_open(rel));
 	records = sh->record_cap > 0 ? (SiftDerivedRecord *) ((SiftDerivedSourcePart *) w.parts + sh->n) : NULL;
 	if (records == NULL)
 		SharedFileSetAttach(&sh->files, seg);
