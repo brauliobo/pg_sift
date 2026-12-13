@@ -263,6 +263,12 @@ sift_struct_read_meta(Relation rel)
 	return InvalidBuffer;
 }
 
+bool
+sift_struct_read_active(void)
+{
+	return current_read != NULL;
+}
+
 static void
 read_push(Relation rel, SiftStructRead *read, bool hold_meta)
 {

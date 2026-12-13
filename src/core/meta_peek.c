@@ -82,7 +82,7 @@ sift_meta_peek_format(Relation rel)
 
 	if (!RELKIND_HAS_STORAGE(rel->rd_rel->relkind))
 		return (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};
-	if (sift_col_meta_plan_cache_peek(&rel->rd_locator, &peek))
+	if (!sift_struct_read_active() && sift_col_meta_plan_cache_peek(&rel->rd_locator, &peek))
 		return peek;
 	if (RelationGetNumberOfBlocks(rel) == 0)
 		return (SiftMetaPeek) {.status = SIFT_FMT_EMPTY};

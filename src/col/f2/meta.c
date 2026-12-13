@@ -271,7 +271,8 @@ sift_col_meta_read(Relation rel)
 	SiftStructRead read;
 	SiftColMetaPageData copy;
 
-	if (meta_plan_depth > 0 && sift_struct_read_meta(rel) == InvalidBuffer)
+	/* Never serve pre-epoch cached metadata inside an active SiftStructRead: structural pages from an earlier manifest may already be recycled. */
+	if (meta_plan_depth > 0 && !sift_struct_read_active())
 	{
 		const MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
 
@@ -303,7 +304,7 @@ sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 		*meta = *SIFT_COL_META(BufferGetPage(buf));
 		return true;
 	}
-	if (meta_plan_depth > 0)
+	if (meta_plan_depth > 0 && !sift_struct_read_active())
 	{
 		const MetaPlanSlot *slot = meta_plan_find(&rel->rd_locator);
 
@@ -634,6 +635,8 @@ sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int
 		sift_struct_read_end(&read);
 	}
 	PG_END_TRY();
+	if (meta_plan_depth > 0)
+		meta_plan_put(&rel->rd_locator, &copy);
 	return copy;
 }
 

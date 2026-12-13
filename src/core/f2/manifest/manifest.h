@@ -464,6 +464,8 @@ extern void sift_struct_read_lock(Relation rel, SiftStructRead *read);
 extern void sift_struct_read_end(SiftStructRead *read);
 /* Block 0 of rel when a struct read of this backend holds it share-locked, else InvalidBuffer: a reader nested in that read reads the held page */
 extern Buffer sift_struct_read_meta(Relation rel);
+/* True when this backend has an open SiftStructRead (either epoch-protected or Block 0 share-locked) */
+extern bool sift_struct_read_active(void);
 
 struct SiftColMetaPageData;
 extern SiftManifestRead sift_manifest_read_directory(Relation rel, struct SiftColMetaPageData *page);
