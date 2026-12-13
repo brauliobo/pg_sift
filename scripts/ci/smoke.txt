@@ -58,3 +58,4 @@ core/limits_registry
 core/resource_usage
 col/f2/packed_release
 col/f2/tail_rehome
+col/f2/derived_scope_write_budget
