@@ -3075,8 +3075,8 @@ col/f2/agg/proj/seek.c	allocate loop*2	sift_agg_proj_seek_plan
 col/f2/agg/proj/seek.c	loop	key_column
 col/f2/agg/proj/sort_exec.c	allocate	part_dead sift_agg_proj_sort_begin
 col/f2/agg/proj/sort_exec.c	loop	sift_agg_proj_sort_end sift_agg_proj_sort_stats
-col/f2/agg/proj/sort_exec.c	loop*2	first_key_bounds open_part_streams query_with_preds rest_leaves
-col/f2/agg/proj/sort_exec.c	loop*3	part_next
+col/f2/agg/proj/sort_exec.c	loop*2	first_key_bounds query_with_preds rest_leaves
+col/f2/agg/proj/sort_exec.c	loop*3	open_part_streams part_next
 col/f2/agg/proj/sort_ios.c	loop	sift_agg_sort_ios_fill
 col/f2/agg/proj/sort_plan.c	allocate	compile_on placeholder_value sort_keys
 col/f2/agg/proj/sort_plan.c	allocate loop	sort_relation
@@ -5100,7 +5100,7 @@ col/f2/tier/tier.c	allocate loop	digest_stored
 col/f2/tier/tier.c	allocate loop*2	verify_run
 col/f2/tier/tier.c	allocate*2	same_bytes
 col/f2/tier/tier.c	allocate*3	remote_load
-col/f2/tier/tier.c	loop*2	sift_tier_remote_read
+col/f2/tier/tier.c	loop*2	ordered_covers sift_tier_remote_read
 col/f2/track.c	allocate	ctx_copies ctx_new sift_f2_track_note_unchanged
 col/f2/track.c	allocate loop	ctx_key_columns
 col/f2/track.c	callback	sift_f2_deletes_heard sift_f2_track_reconcile sift_f2_track_trigger

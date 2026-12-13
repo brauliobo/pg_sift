@@ -307,6 +307,13 @@ fit_budget(const SiftPartDesc *const *at, int n, uint64 budget, int minimum)
 	return taken;
 }
 
+static int
+fit_smallest(const SiftPartDesc **at, int n, uint64 budget, int minimum)
+{
+	qsort(at, n, sizeof(*at), by_size);
+	return fit_budget(at, n, budget, minimum);
+}
+
 bool
 sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b)
 {
@@ -765,11 +772,14 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	if (n > 0)
 	{
 		if (!rewrites && level == 1)
+		{
 			attach_l2_overlaps(parts, nparts, cold, taken, at, &n, budget, ef, rewrite, mode, chain != NULL ? chain->ranges : NULL, &keep_level);
+			n = fit_budget(at, n, budget, 1);
+		}
 		else
-			qsort(at, n, sizeof(*at), by_size);
+			n = fit_smallest(at, n, budget, 1);
 		if (n > 0)
-			add_group_ex(out, ngroups, cap, at, fit_budget(at, n, budget, 1), false, keep_level, sx);
+			add_group_ex(out, ngroups, cap, at, n, false, keep_level, sx);
 	}
 	if (!dead_only)
 	{
@@ -953,8 +963,7 @@ sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, 
 			if (!(part->ext_flags & SIFT_PART_EXT_REMOTE))
 				at[k++] = part;
 		}
-		qsort(at, k, sizeof(*at), by_size);
-		taken = fit_budget(at, k, budget, pure ? 2 : 1);
+		taken = fit_smallest(at, k, budget, pure ? 2 : 1);
 		if (taken > 1 || (taken == 1 && (!pure || at[0]->ndead > 0)))
 			add_group(&out, ngroups, &cap, at, taken, false, NULL);
 	}

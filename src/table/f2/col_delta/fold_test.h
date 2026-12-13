@@ -7,7 +7,7 @@
 PG_FUNCTION_INFO_V1(sift_test_delta_maintenance);
 
 static int64
-delta_classification_bytes(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon)
+sift_test_delta_classification_bytes(Relation rel, const SiftPartitionEntry *e, FullTransactionId horizon)
 {
 	Trail		t;
 	int			np;
@@ -65,7 +65,7 @@ sift_test_delta_maintenance(PG_FUNCTION_ARGS)
 				bytes += sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon).bytes_written;
 			else
 			{
-				int64		used = delta_classification_bytes(rel, e, horizon);
+				int64		used = sift_test_delta_classification_bytes(rel, e, horizon);
 
 				bytes = Max(bytes, used);
 			}

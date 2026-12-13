@@ -405,6 +405,32 @@ span_cmp(const void *a, const void *b)
 	return x < y ? -1 : x > y;
 }
 
+static SiftTierStatus
+ordered_covers(const SiftTierRemote *r, const SiftByteRange *reqs, int count, VerifySpan *covers, int *ncovers, SiftTierErr *err)
+{
+	int			n = 0;
+
+	for (int i = 0; i < count; i++)
+	{
+		uint64		off = reqs[i].off, len = reqs[i].len, end = off;
+		uint32		first, nr;
+
+		if (!len)
+			continue;
+		if (!sift_range_within(off, len, r->hdr.stream_len))
+			return sift_tier_fail(err, SIFT_TIER_E_ARG, "a read is outside the stream of object %s", r->key);
+		nr = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);
+		for (uint32 j = first; j < first + nr && r->ranges[j].off <= end; j++)
+			end = r->ranges[j].off + r->ranges[j].len;
+		if (end < off + len)
+			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "a read of object %s has bytes without a checksum", r->key);
+		covers[n++] = (VerifySpan) {first, first + nr - 1};
+	}
+	qsort(covers, n, sizeof(VerifySpan), span_cmp);
+	*ncovers = n;
+	return SIFT_TIER_OK;
+}
+
 SiftTierStatus
 sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err)
 {
@@ -419,25 +445,10 @@ sift_tier_remote_read_ranges(const SiftTierVia *via, SiftTierRemote *r, const Si
 		int			n = 0, used = 0;
 		uint32		next = 0;
 		uint64		bytes = 0;
-		SiftTierStatus st;
+		SiftTierStatus st = ordered_covers(r, reqs, count, covers, &n, err);
 
-		for (int i = 0; i < count; i++)
-		{
-			uint64		off = reqs[i].off, len = reqs[i].len, end = off;
-			uint32		first, nr;
-
-			if (!len)
-				continue;
-			if (!sift_range_within(off, len, r->hdr.stream_len))
-				return sift_tier_fail(err, SIFT_TIER_E_ARG, "a read is outside the stream of object %s", r->key);
-			nr = sift_tier_ranges_cover(r->ranges, r->hdr.nranges, off, len, &first);
-			for (uint32 j = first; j < first + nr && r->ranges[j].off <= end; j++)
-				end = r->ranges[j].off + r->ranges[j].len;
-			if (end < off + len)
-				return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "a read of object %s has bytes without a checksum", r->key);
-			covers[n++] = (VerifySpan) {first, first + nr - 1};
-		}
-		qsort(covers, n, sizeof(VerifySpan), span_cmp);
+		if (st != SIFT_TIER_OK)
+			return st;
 		for (int i = 0; i < n; i++)
 			for (uint32 j = Max(next, covers[i].first); j <= covers[i].last; j++)
 			{
