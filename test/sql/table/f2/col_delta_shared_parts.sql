@@ -62,6 +62,15 @@ SELECT sift.table_maintain('sp') IS NOT NULL AS maintained;
 UPDATE sp SET val = val + 100 WHERE id % 29 = 0;
 UPDATE sph SET val = val + 100 WHERE id % 29 = 0;
 SELECT sp_point_same(ARRAY[23, 29, 1508, 3016, 4524, 5974]) AS pts_post_maint, sp_same() AS full_post_maint;
+
+-- Full-table UPDATE across all parts under a tight backend cache budget exercises
+-- per-part_gen non-MVCC lookups and MVCC fallback when the chain exceeds half the budget.
+SET sift.backend_cache_kb = '64kB';
+UPDATE sp SET val = val + 1, tag = tag || '_all';
+UPDATE sph SET val = val + 1, tag = tag || '_all';
+SELECT sp_point_same(ARRAY[1, 1500, 1501, 3000, 3001, 4500, 4501, 6000]) AS pts_tight, sp_same() AS full_tight;
+RESET sift.backend_cache_kb;
+
 SELECT count(*) AS check_problems FROM sift.check('sp'::regclass, true);
 
 DROP TABLE sp, sph;

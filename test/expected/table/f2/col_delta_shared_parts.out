@@ -84,6 +84,18 @@ SELECT sp_point_same(ARRAY[23, 29, 1508, 3016, 4524, 5974]) AS pts_post_maint, s
  t              | t
 (1 row)
 
+-- Full-table UPDATE across all parts under a tight backend cache budget exercises
+-- per-part_gen non-MVCC lookups and MVCC fallback when the chain exceeds half the budget.
+SET sift.backend_cache_kb = '64kB';
+UPDATE sp SET val = val + 1, tag = tag || '_all';
+UPDATE sph SET val = val + 1, tag = tag || '_all';
+SELECT sp_point_same(ARRAY[1, 1500, 1501, 3000, 3001, 4500, 4501, 6000]) AS pts_tight, sp_same() AS full_tight;
+ pts_tight | full_tight 
+-----------+------------
+ t         | t
+(1 row)
+
+RESET sift.backend_cache_kb;
 SELECT count(*) AS check_problems FROM sift.check('sp'::regclass, true);
  check_problems 
 ----------------
