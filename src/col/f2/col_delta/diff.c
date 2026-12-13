@@ -183,13 +183,15 @@ entry_values(const SiftF2DiffEnv *env, HeapTuple t, Datum *v, bool *isnull, bool
 }
 
 static bool
-key_attribute_changed(const SiftF2DiffEnv *env, uint64 changed)
+key_attribute_changed(const SiftF2DiffEnv *env, const bool *want, const SiftCell *oc, const SiftCell *nc)
 {
-	const SiftColRel *r = sift_col_rel(env->index);	/* check-memory: allow nothing below reads the catalog */
-
 	for (int k = 0; k < env->f->nkey; k++)
-		if ((changed >> (r->schema->cols[env->f->key_cols[k]].attno - 1)) & 1)
+	{
+		int			c = env->f->key_cols[k];
+
+		if (want[c] && !sift_f2_cell_same(env->f->kinds[c], &oc[c], &nc[c]))
 			return true;
+	}
 	return false;
 }
 
@@ -276,8 +278,7 @@ diff_update(const SiftF2DiffEnv *env, HeapTuple oldt, HeapTuple newt, SiftF2Diff
 		atts[a] = (SiftF2AttDesc) {TupleDescAttr(idesc, a)->attlen, TupleDescAttr(idesc, a)->attbyval};
 	changed = sift_f2_att_diff(atts, natts, ov, on, nv, nn);
 	res->nchanged_atts = pg_popcount64(changed);
-	res->key_changed = key_attribute_changed(env, changed);
-	if (res->key_changed || changed == 0)
+	if (changed == 0)
 		return;
 	oc = MemoryContextAllocZero(rowcxt, env->f->ncols * sizeof(SiftCell));
 	nc = MemoryContextAllocZero(rowcxt, env->f->ncols * sizeof(SiftCell));
@@ -290,6 +291,7 @@ diff_update(const SiftF2DiffEnv *env, HeapTuple oldt, HeapTuple newt, SiftF2Diff
 	for (int c = 0; c < env->f->ncols; c++)
 		want[c] = (changed >> (schema->cols[c].attno - 1)) & 1;
 	sift_f2_leaf_diff(env->f->kinds, env->f->parent, want, env->f->ncols, oc, oe, nc, ne, &res->leaves);
+	res->key_changed = key_attribute_changed(env, want, oc, nc);
 	own_strings(env, &res->leaves);
 	MemoryContextReset(rowcxt);
 }

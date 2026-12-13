@@ -23,6 +23,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
+#include "col/f2/del/slab.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/meta.h"
@@ -779,12 +780,18 @@ locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64
 		uint64		appends;
 
 		CHECK_FOR_INTERRUPTS();
-		if (list->nparts == 0 || ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 &&
-								 sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber))
+		if (sift_partentry_is_tail_backed(&entry) && sift_partentry_disk_tail_blk(&entry) == InvalidBlockNumber)
 			continue;
 		appends = sift_part_appends(&current->index->rd_locator, (uint32) entry.part_id);
 		sift_part_tail_read_captured(read->rel, &entry, view->manifest_version, &tv);
-		if (!tv.has_col_delta)
+		if (current->tail != NULL && BlockNumberIsValid(tv.l0_head) &&
+			sift_slab_has_tid(current->index, entry.part_id, tv.l0_head, &current->store->spec, tid))
+		{
+			*current->tail = tv;
+			*loc = (SiftF2Loc) {.entry = entry};
+			return true;
+		}
+		if (!tv.has_col_delta || list->nparts == 0)
 			continue;
 		hit = published_remap(current->index, current->cache, &entry, &tv, view->manifest_version, appends, tid);
 		if (hit.part_gen == 0)
@@ -901,8 +908,8 @@ entry_unchanged(Relation index, bool index_unchanged)
 	return index_unchanged && IndexRelationGetNumberOfKeyAttributes(index) == IndexRelationGetNumberOfAttributes(index);
 }
 
-bool
-sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged)
+static bool
+stage_delta(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged)
 {
 	SiftF2Rel  *f = env->f;
 	SiftF2Store *store = sift_f2_store_open(env->index);
@@ -919,7 +926,7 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 	const StagedMove *move;
 	uint64		anchor_tid;
 
-	if (!new_row_staged(env->index, new_tid))
+	if (!queued && !new_row_staged(env->index, new_tid))
 		return false;
 	if (entry_unchanged(env->index, index_unchanged))
 		res = (SiftF2DiffResult) {.pred = SIFT_PRED_BOTH};
@@ -933,21 +940,38 @@ sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt
 	if (!sift_cdi_locate_published(env->index, store, st, anchor_tid, &loc, &tv))
 		return false;
 	ent = cache_entry(cache_of(st), loc.entry.part_id);
-	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};
+	target = (SiftColDeltaTarget) {.tid = old_tid};
+	if (loc.gb != NULL)
+	{
+		target.part_gen = loc.gb->pin->part_gen;
+		target.granule_id = loc.gb->granule_id;
+		target.row_ordinal = loc.row;
+		sift_f2_gbuf_unref(loc.gb);
+	}
 	key_absent_of(f, &res.leaves, absent);
 	len = sift_cdi_encode(rec, sizeof(rec), &target, GetCurrentTransactionId(), HeapTupleHeaderGetCmax(oldt->t_data), GetCurrentTransactionNestLevel() > 1, sift_cdi_time_flags(f->spec.time_cols, res.leaves.leaf, res.leaves.nchanged), new_tid, f->kinds,
 						  res.leaves.leaf, res.leaves.cell, absent, res.leaves.nchanged);
-	in = (SiftF2AdmitIn) {.tracked = true,.pred = res.pred,.nchanged_leaves = res.leaves.nchanged,.total_leaves = f->ncols,.payload_bytes = len,
+	in = (SiftF2AdmitIn) {.tracked = true,.pred = res.pred,.nchanged_leaves = res.leaves.nchanged,.total_leaves = f->ncols,.payload_bytes = len ? len - sizeof(SiftColDeltaEntryHdr) : 0,
 		.chain_pages = tv.has_col_delta ? tv.col_delta.npages : 0,.staged_pages = stage_pages(st, ent)};
-	if (len == 0 || sift_f2_col_delta_admit_index(&in) != SIFT_F2A_OK || !sift_stage_cancel_tid(st, new_tid))
-	{
-		sift_f2_gbuf_unref(loc.gb);
+	if (len == 0 || sift_f2_col_delta_admit_index(&in) != SIFT_F2A_OK || (!queued && !sift_stage_cancel_tid(st, new_tid)))
 		return false;
-	}
 	stage_record(st, ent, &loc.entry, anchor_tid, new_tid, rec);
-	sift_f2_gbuf_unref(loc.gb);
 	flush_stage_if_full(env->index, st);
 	return true;
+}
+
+bool
+sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged)
+{
+	SiftUpdateRef ref;
+	SiftStageBy by;
+	bool		queued = sift_stage_take_update(st, sift_f2_tid(&newt->t_self), &ref, &by);
+
+	if (stage_delta(queued, env, st, oldt, newt, old_tid, index_unchanged))
+		return true;
+	if (queued)
+		sift_stage_add(env->index, st, ref.key, ref.tid, by, NULL, NULL);
+	return false;
 }
 
 #ifdef SIFT_TESTING

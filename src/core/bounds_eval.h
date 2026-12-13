@@ -274,6 +274,11 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_stage_decode_l0_batch_tid_bounds_visits:
 		case SIFT_RESOURCE_col_stage_decode_l0_batch_tids_visits:
 		case SIFT_RESOURCE_col_stage_decode_skip_compact_row_visits:
+		case SIFT_RESOURCE_col_stage_update_drain_updates_visits:
+		case SIFT_RESOURCE_col_stage_update_flush_part_visits:
+		case SIFT_RESOURCE_col_stage_update_queue_update_visits:
+		case SIFT_RESOURCE_col_stage_update_take_update_visits:
+		case SIFT_RESOURCE_col_stage_update_updates_end_sub_visits:
 		case SIFT_RESOURCE_col_tid_locate_tid_index_build_visits:
 		case SIFT_RESOURCE_col_tid_locate_visit_candidates_visits:
 		case SIFT_RESOURCE_col_tid_locate_tid_index_matches_visits:

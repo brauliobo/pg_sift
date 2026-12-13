@@ -93,7 +93,7 @@ sift_col_delta_encode(uint8 *dst, uint32 cap, const SiftColDeltaTarget *t, Trans
 	};
 	uint8	   *p;
 
-	if (ncols > ((flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 ? SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR : SIFT_COL_DELTA_MAX_COLS_PER_REC) || rec_bytes > cap || rec_bytes > SIFT_COL_DELTA_MAX_REC_BYTES)
+	if (payload > SIFT_COL_DELTA_MAX_PAYLOAD || ncols > ((flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 ? SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR : SIFT_COL_DELTA_MAX_COLS_PER_REC) || rec_bytes > cap || rec_bytes > SIFT_COL_DELTA_MAX_REC_BYTES)
 		return 0;
 	memset(dst, 0, rec_bytes);
 	memcpy(dst, &h, sizeof(h));
@@ -503,8 +503,8 @@ sift_col_delta_batch_pages(const SiftColDeltaBatch *b)
  * A bound on time the chain did not patch before is published before the record that patches it is written, so that a crash in between leaves a bound that is only too wide. The records go
  * to the newest page while they fit and the rest to pages of their own; the new pages are published together with the one anchor that names the newest, and until then no reader can reach them.
  */
-void
-sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next)
+uint32
+sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next, uint32 max_pages)
 {
 	bool		fresh = !sift_col_delta_anchor_has_chain(a),
 				leaves = (b->page_flags & SIFT_CDPG_LEAVES) != 0,
@@ -514,11 +514,14 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 				bmax = b->max_xid;
 	BlockNumber data_head = fresh || !indexed ? a->delta_head_blkno : w->dir_data_head(w->ctx, a->delta_head_blkno);
 	uint32		npages;
+	uint32		remaining;
 	uint64		gen = 0;
 	BlockNumber *blks = NULL;
 	SiftColDeltaBatch *added = NULL;
 	int			nadded = 0;
 
+	if (a->npages > max_pages || (fresh && max_pages == 0))
+		return b->nentries;
 	if (fresh || leaves)
 		flags = leaves ? (uint16) (flags & ~SIFT_CDLA_TID_ONLY) : (uint16) (flags | SIFT_CDLA_TID_ONLY);
 	if (flags != a->flags)
@@ -530,7 +533,9 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 	if (!fresh && w->append_head(w->ctx, data_head, indexed ? a->delta_head_blkno : InvalidBlockNumber, b, next))
 		a->max_xid = sift_fxid_max(a->max_xid, bmax);
 	/* STOR[STOR-TBL-06]: batched col_delta page gen + single commit_anchor (1 vs N manifest/Block-0 WAL recs) */
+	remaining = b->nentries;
 	npages = sift_col_delta_batch_pages(b);
+	npages = Min(npages, max_pages - a->npages);
 	SIFT_INVARIANT((uint32) a->npages + npages <= PG_UINT16_MAX,
 				   "column delta chain page count %u + %u overflows uint16", a->npages, npages);
 	if (npages > 0)
@@ -539,11 +544,12 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 		blks = palloc(npages * sizeof(BlockNumber));
 		added = palloc(npages * sizeof(SiftColDeltaBatch));
 	}
-	for (uint32 off = 0; off < b->nbytes;)
+	for (uint32 off = 0; off < b->nbytes && a->npages < max_pages;)
 	{
 		SiftColDeltaBatch part = batch_slice(b, off, SIFT_COL_DELTA_PAGE_ROOM, next);
 
 		off += part.nbytes;
+		remaining -= part.nentries;
 		if (!indexed && a->npages >= SIFT_CDDIR_FLAT_PAGES)
 		{
 			a->delta_head_blkno = w->dir_promote(w->ctx, data_head, a->npages);
@@ -572,6 +578,7 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 		pfree(added);
 	}
 	sift_col_delta_batch_free(b);
+	return remaining;
 }
 
 /* ---- the chain ---- */

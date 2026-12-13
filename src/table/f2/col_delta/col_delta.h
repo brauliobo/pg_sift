@@ -313,7 +313,8 @@ sift_col_delta_anchor_flags_of(uint16 page_flags)
 					((page_flags & SIFT_CDPG_DIRTY_SCOPE) != 0 ? SIFT_CDLA_DIRTY_SCOPE : 0));
 }
 
-extern void sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next);
+/* Returns the number of staged rows beyond the page limit. */
+extern uint32 sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next, uint32 max_pages);
 
 /* An empty page of the chain of the partition: prev_blk and the depth of the page it follows */
 extern void sift_col_delta_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber prev_blk, uint16 chain_pages);

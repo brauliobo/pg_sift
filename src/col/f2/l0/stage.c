@@ -126,11 +126,13 @@ flush_stage_rows(Relation rel, SiftTxnStage *st, bool at_end)
 
 /* The rows first, then the deletes of what is staged: each delete keeps the xid of the (sub)transaction that made it, so that a rollback to its savepoint hides it by the status of that xid */
 static void
-flush_rows_and_deletes(Relation rel, SiftTxnStage *st, bool at_end)
+flush_rows_and_deletes(Relation rel, SiftTxnStage *st, bool at_end, bool drain)
 {
 	int			npages;
 	BlockNumber *pages = sift_stage_del_pages(st, &npages);
 
+	if (drain)
+		sift_stage_drain_updates(rel, st);
 	flush_stage_rows(rel, st, at_end);
 	sift_stage_flush_deletes(rel, st, at_end);
 	sift_stage_conflict_in(rel, pages, npages);
@@ -141,7 +143,7 @@ flush_deletes_chunk(SiftTxnStage *st)
 {
 	Relation	rel = relation_open(st->relid, RowExclusiveLock);
 
-	flush_rows_and_deletes(rel, st, false);
+	flush_rows_and_deletes(rel, st, false, false);
 	relation_close(rel, NoLock);
 }
 
@@ -250,7 +252,7 @@ stage_index(SiftTxnStage *st)
 static bool
 stage_holds(const SiftTxnStage *st)
 {
-	return st->ndels > 0 || st->host_pending > 0 || st->total_rows > 0;
+	return st->updates != NULL || st->ndels > 0 || st->host_pending > 0 || st->total_rows > 0;
 }
 
 static void
@@ -269,7 +271,7 @@ stage_xact(XactEvent event, void *arg)
 			if (rel == NULL)
 				continue;
 			if (!sift_quarantine_skips(rel, SIFT_SKIP_WRITE))
-				flush_rows_and_deletes(rel, st, true);
+				flush_rows_and_deletes(rel, st, true, true);
 			relation_close(rel, NoLock);
 		}
 		PopActiveSnapshot();
@@ -321,6 +323,7 @@ end_sub(SiftTxnStage *st, bool commit, SubTransactionId mySubid, SubTransactionI
 			sift_stage_tid_invalidate(st);
 		}
 	}
+	sift_stage_updates_end_sub(st, mySubid, parent);
 	sift_stage_del_end_sub(st, mySubid, parent);
 	st->sub_max = parentSubid;
 }
@@ -394,7 +397,7 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 	}
 	if (st != NULL)
 	{
-		flush_rows_and_deletes(rel, st, false);
+		flush_rows_and_deletes(rel, st, false, true);
 		drop_stage(st);
 	}
 	sift_xact_touch();
@@ -650,14 +653,21 @@ stage_row(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key, ui
 		sift_stage_bulk_check(rel, st, p);
 	}
 	else if (sift_stage_mem(st) >= (uint64) work_mem * 1024)
-		sift_stage_flush(rel);
+		flush_stage_rows(rel, st, false);
 	bound_stages(NULL);
 }
 
 void
 sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem)
 {
-	SiftStagePart *p = sift_stage_part_get(rel, st, key);
+	SiftStagePart *p;
+
+	if (by.provisional && st->row_source == SIFT_STAGE_HEAP_REFS)
+	{
+		sift_stage_queue_update(st, key, tid, by);
+		return;
+	}
+	p = sift_stage_part_get(rel, st, key);
 
 	stage_row(rel, st, p, key, tid, by.xid, by.cid, by.sub, cells, elem);
 }
@@ -829,6 +839,8 @@ sift_stage_holds_in(Relation rel, uint64 lo, uint64 hi)
 
 	if (st == NULL)
 		return false;
+	if (st->updates != NULL)
+		return true;
 	if (st->host_pending > 0 && (st->host_holds_in == NULL || st->host_holds_in(st->host_stage, lo, hi)))
 		return true;
 	if (st->total_rows == 0 || lo > hi || hi < st->tid_min || lo > st->tid_max)
@@ -922,7 +934,10 @@ sift_stage_flush(Relation rel)
 	SiftTxnStage *st = stage_of(rel);
 
 	if (st != NULL)
+	{
+		sift_stage_drain_updates(rel, st);
 		flush_stage_rows(rel, st, false);
+	}
 }
 
 void
@@ -931,7 +946,7 @@ sift_stage_flush_with_deletes(Relation rel)
 	SiftTxnStage *st = stage_of(rel);
 
 	if (st != NULL)
-		flush_rows_and_deletes(rel, st, false);
+		flush_rows_and_deletes(rel, st, false, true);
 }
 
 void
@@ -943,7 +958,7 @@ sift_stage_flush_all(void)
 
 		if (rel == NULL)
 			continue;
-		flush_rows_and_deletes(rel, st, false);
+		flush_rows_and_deletes(rel, st, false, true);
 		relation_close(rel, NoLock);
 	}
 }

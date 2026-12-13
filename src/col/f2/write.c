@@ -116,12 +116,15 @@ index_columns_kept(Relation heap, bool indexUnchanged)
 bool
 sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, IndexInfo *indexInfo)
 {
+	SiftStageBy by = sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true));
+
 	sift_f2_journal_added(index);
 	if (index_columns_kept(heap, indexUnchanged))
 		sift_f2_track_note_unchanged(index, heap_tid);
 	if (checkUnique != UNIQUE_CHECK_NO)
 		return sift_f2_unique_insert(index, heap, values, isnull, heap_tid, checkUnique, indexInfo);
-	sift_f2_stage_row(index, values, isnull, heap_tid, sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true)));
+	by.provisional = indexInfo->ii_CheckedUnchanged && sift_col_track_on(index);
+	sift_f2_stage_row(index, values, isnull, heap_tid, by);
 	return false;
 }
 

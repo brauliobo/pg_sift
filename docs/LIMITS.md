@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b338fc20ae86acb41f5bd8c43238210a223044013d50ffed3c4925499c0e150b`.
+Schema 1, `d4485d5d9dde37982b43c782b62481960f5c8c8b97fc16db18d37bdeece1e8da`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -503,6 +503,11 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.stage.decode` | `l0_batch_tid_bounds.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/batch_codec.c@sift_l0_batch_tid_bounds` | `col_stage/decode` |
 | `col.stage.decode` | `l0_batch_tids.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/batch_codec.c@sift_l0_batch_tids` | `col_stage/decode` |
 | `col.stage.decode` | `skip_compact_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/batch_codec.c@skip_compact_row` | `col_stage/decode` |
+| `col.stage.update` | `drain_updates.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@sift_stage_drain_updates` | `col_stage/update` |
+| `col.stage.update` | `flush_part.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/flush.c@flush_part` | `col_stage/update` |
+| `col.stage.update` | `queue_update.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@sift_stage_queue_update` | `col_stage/update` |
+| `col.stage.update` | `take_update.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@take_update` | `col_stage/update` |
+| `col.stage.update` | `updates_end_sub.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@sift_stage_updates_end_sub` | `col_stage/update` |
 | `col.tid.locate` | `tid_index_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/locate.c@tid_index_build` | `col_tid/locate` |
 | `col.tid.locate` | `visit_candidates.visits` | `count` | `observed` | `—` | `report` | `col/f2/locate.c@visit_candidates` | `col_tid/locate` |
 | `col.tid.locate` | `tid_index_matches.visits` | `count` | `observed` | `—` | `report` | `col/f2/tid/interval.h@tid_index_matches` | `col_tid/locate` |

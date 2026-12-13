@@ -24,6 +24,8 @@ extern int	sift_del_slab_hits(const uint64 *sorted_tids, uint32 nrefs, const Sif
 extern bool sift_l0_grace_due(uint32 rows, uint32 pages, bool inserters_settled);
 
 #ifndef SIFT_S49_STANDALONE
+extern bool sift_slab_has_tid(Relation rel, uint64 part_id, BlockNumber head, const SiftPartSpec *spec, uint64 tid);
+
 #define SIFT_DEL_SLAB_BUSY		(-2)	/* slab holds target rows, but could not be drained under the caller's partition lock */
 
 /*

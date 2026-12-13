@@ -6,9 +6,11 @@
 #include "catalog/pg_am_d.h"
 #include "port/pg_bitutils.h"
 #include "utils/lsyscache.h"
+#include "storage/buffile.h"
 
 #include "col/f2/l0/stage_int.h"
 #include "core/hash.h"
+#include "core/bounds.h"
 #include "core/memtrack.h"
 
 SiftStageRowSource
@@ -227,4 +229,108 @@ sift_stage_cancel_staged(SiftTxnStage *st)
 	st->ndels = kept;
 	pfree(c.dead);
 	pfree(c.hit);
+}
+
+/* AFTER ROW events consume the heap references in insertion order. A nested command has its own queue. */
+typedef struct SiftUpdateQueue
+{
+	struct SiftUpdateQueue *next;
+	SiftStageBy by;
+	BufFile    *file;
+	uint64		n;
+	uint64		pos;
+	SiftUpdateRef rows[32];
+} SiftUpdateQueue;
+
+void
+sift_stage_queue_update(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by)
+{
+	MemoryContext old = MemoryContextSwitchTo(st->cx);
+	SiftUpdateQueue *q = st->updates;
+	SiftUpdateRef ref = {.tid = tid};
+
+	sift_phase_visit(sift_resource_id(col_stage_update, queue_update_visits, count));
+	memcpy(ref.key, key, sizeof(ref.key));
+	if (!q || q->by.cid != by.cid || q->by.sub != by.sub || q->pos != 0)
+	{
+		q = palloc0(sizeof(*q));
+		q->next = st->updates;
+		st->updates = q;
+		q->by = by;
+		q->by.provisional = false;
+		st->sub_max = Max(st->sub_max, by.sub);
+	}
+	if (q->n < lengthof(q->rows))
+		q->rows[q->n] = ref;
+	else
+	{
+		if (!q->file)
+			q->file = BufFileCreateTemp(false);
+		BufFileWrite(q->file, &ref, sizeof(ref));
+	}
+	q->n++;
+	MemoryContextSwitchTo(old);
+}
+
+static void
+drop_updates(SiftUpdateQueue **head)
+{
+	SiftUpdateQueue *q = *head;
+
+	*head = q->next;
+	if (q->file)
+		BufFileClose(q->file);
+	pfree(q);
+}
+
+static bool
+take_update(SiftUpdateQueue **head, uint64 tid, SiftUpdateRef *ref, SiftStageBy *by)
+{
+	SiftUpdateQueue *q = *head;
+
+	sift_phase_visit(sift_resource_id(col_stage_update, take_update_visits, count));
+	if (!q)
+		return false;
+	*ref = q->rows[q->pos % lengthof(q->rows)];
+	if (tid && ref->tid != tid)
+		return false;
+	*by = q->by;
+	if (++q->pos == q->n)
+		drop_updates(head);
+	else if (q->pos % lengthof(q->rows) == 0)
+	{
+		if (q->pos == lengthof(q->rows) && BufFileSeek(q->file, 0, 0, SEEK_SET) != 0)
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind staged updates: %m")));
+		BufFileReadExact(q->file, q->rows, Min(q->n - q->pos, lengthof(q->rows)) * sizeof(*ref));
+	}
+	return true;
+}
+
+bool
+sift_stage_take_update(SiftTxnStage *st, uint64 tid, SiftUpdateRef *ref, SiftStageBy *by)
+{
+	return take_update(&st->updates, tid, ref, by);
+}
+
+void
+sift_stage_drain_updates(Relation rel, SiftTxnStage *st)
+{
+	SiftUpdateRef ref;
+	SiftStageBy by;
+	SiftUpdateQueue *queue = st->updates;
+
+	sift_phase_visit(sift_resource_id(col_stage_update, drain_updates_visits, count));
+	st->updates = NULL;
+	while (take_update(&queue, 0, &ref, &by))
+		sift_stage_add(rel, st, ref.key, ref.tid, by, NULL, NULL);
+}
+
+void
+sift_stage_updates_end_sub(SiftTxnStage *st, SubTransactionId sub, SubTransactionId parent)
+{
+	sift_phase_visit(sift_resource_id(col_stage_update, updates_end_sub_visits, count));
+	while (st->updates && st->updates->by.sub == sub && parent == InvalidSubTransactionId)
+		drop_updates(&st->updates);
+	for (SiftUpdateQueue *q = st->updates; q && q->by.sub == sub; q = q->next)
+		q->by.sub = parent;
 }

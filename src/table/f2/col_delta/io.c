@@ -632,7 +632,7 @@ chain_out_page(void *ctx, SiftColDeltaBatch *page)
 {
 	SiftColDeltaChainOut *o = ctx;
 
-	sift_col_delta_chain_append(&o->w, o->anchor, page, o->next);
+	sift_col_delta_chain_append(&o->w, o->anchor, page, o->next, PG_UINT32_MAX);
 	sift_col_delta_batch_free(page);
 }
 

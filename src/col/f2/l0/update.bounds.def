@@ -1,0 +1,44 @@
+{
+  "operation": "col.stage",
+  "feature": "UPDATE delta admission",
+  "variant": "heap references",
+  "entry": "col/f2/l0/stage_part.c@sift_stage_queue_update",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "update",
+  "phase": "update",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/l0/stage_part.c@sift_stage_drain_updates",
+    "table/f2/col_delta/flush.c@flush_part",
+    "col/f2/l0/stage_part.c@sift_stage_queue_update",
+    "col/f2/l0/stage_part.c@take_update",
+    "col/f2/l0/stage_part.c@sift_stage_updates_end_sub"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/l0/stage_part.c@sift_stage_queue_update",
+  "sites": {
+    "drain_updates.visits": "col/f2/l0/stage_part.c@sift_stage_drain_updates",
+    "flush_part.visits": "table/f2/col_delta/flush.c@flush_part",
+    "queue_update.visits": "col/f2/l0/stage_part.c@sift_stage_queue_update",
+    "take_update.visits": "col/f2/l0/stage_part.c@take_update",
+    "updates_end_sub.visits": "col/f2/l0/stage_part.c@sift_stage_updates_end_sub"
+  },
+  "resources": [
+    ["drain_updates.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["flush_part.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["queue_update.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["take_update.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["updates_end_sub.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_stage/update",
+  "fixture": "test/sql/col/f2/delta_admission.sql",
+  "path": "tracked UPDATE",
+  "oracle": "heap twin",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

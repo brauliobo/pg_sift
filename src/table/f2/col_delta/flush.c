@@ -18,11 +18,13 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/meta.h"
+#include "col/f2/l0/slab.h"
 #include "core/crash_point.h"
 #include "core/errctx.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
 #include "core/limits.h"
+#include "core/bounds.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "col/f2/vacuum/run.h"
@@ -91,6 +93,7 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 			sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc);
 		if (!found)
 		{
+			SIFT_INVARIANT(h.part_gen != 0, "a staged slab address must resolve after publication");
 			sift_col_delta_stage_release(cd, ord[k]);
 			continue;
 		}
@@ -109,27 +112,24 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 	return moved;
 }
 
-/* Everything of the batch into the chain of the partition, under its lock; false without writing if appending would exceed the chain page cap */
-static bool
+static uint32
 append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, uint32 *npages)
 {
 	SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, e);
-	uint32		need = sift_col_delta_batch_pages(b);
+	uint32		remaining;
 	uint32		max_pages = (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES);
 	MemoryContext old_cx = CurrentMemoryContext;
 	uint32		holdoff;
 	SiftColDeltaDiskChain *d;
 	SiftColDeltaWriter w;
 
-	if ((uint32) a.npages + need > max_pages || (uint32) a.npages + need > PG_UINT16_MAX)
-		return false;
 	holdoff = InterruptHoldoffCount;
 	d = palloc0(sizeof(*d));
 	*d = (SiftColDeltaDiskChain) {.rel = rel,.entry = e};
 	w = sift_col_delta_disk_writer(d);
 	PG_TRY();
 	{
-		sift_col_delta_chain_append(&w, &a, b, next);
+		remaining = sift_col_delta_chain_append(&w, &a, b, next, max_pages);
 	}
 	PG_CATCH();
 	{
@@ -148,10 +148,8 @@ append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, F
 	}
 	PG_END_TRY();
 	pfree(d);
-	SIFT_INVARIANT(a.npages <= max_pages && a.npages <= PG_UINT16_MAX,
-				   "column delta chain page count %u exceeded limit %u", a.npages, max_pages);
 	*npages = a.npages;
-	return true;
+	return remaining;
 }
 
 typedef struct FallbackTid
@@ -507,6 +505,14 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 	uint32		npages = 0;
 	int			moved = 0;
 
+	sift_phase_visit(sift_resource_id(col_stage_update, flush_part_visits, count));
+	if (rel->rd_rel->relkind == RELKIND_INDEX)
+		for (int k = lo; k < hi; k++)
+			if (rec_part_gen(cd->items[ord[k]].rec) == 0)
+			{
+				sift_l0_slab_flush(rel, part_id, key_lo, &store->spec);
+				break;
+			}
 	for (;;)
 	{
 		SiftPartitionEntry e,
@@ -534,10 +540,17 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 			stable = run_stable(rel, &e, cd, ord, lo, hi, &locked);
 			if (stable)
 			{
-				bool		appended = b.nentries == 0 || append_locked(rel, &locked, &b, next, &npages);
+				uint32		remaining = b.nentries == 0 ? 0 : append_locked(rel, &locked, &b, next, &npages);
 
-				if (!appended)
+				if (remaining > 0)
 				{
+					int			split = hi;
+
+					while (remaining > 0)
+						if (cd->items[ord[--split]].rec != NULL)
+							remaining--;
+					release_run(cd, ord, lo, split);
+					lo = split;
 					sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 					sift_col_delta_batch_free(&b);
 					pfree(parts);

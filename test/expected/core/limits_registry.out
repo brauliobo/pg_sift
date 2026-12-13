@@ -627,6 +627,11 @@ col.stage.flush|flush_parts.visits|count|observed|col_stage/flush
 col.stage.flush|reroute.visits|count|observed|col_stage/flush
 col.stage.flush|write_deletes.visits|count|observed|col_stage/flush
 col.stage.flush|write_stage.visits|count|observed|col_stage/flush
+col.stage.update|drain_updates.visits|count|observed|col_stage/update
+col.stage.update|flush_part.visits|count|observed|col_stage/update
+col.stage.update|queue_update.visits|count|observed|col_stage/update
+col.stage.update|take_update.visits|count|observed|col_stage/update
+col.stage.update|updates_end_sub.visits|count|observed|col_stage/update
 col.tail.rehome|admit_list.visits|count|observed|col_tail/rehome
 col.tail.rehome|fsm_rehome_cut.visits|count|observed|col_tail/rehome
 col.tail.rehome|rehome_begin.visits|count|observed|col_tail/rehome
@@ -902,7 +907,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(533 rows)
+(538 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1177,6 +1182,11 @@ col.stage.flush|flush_parts.visits|count|
 col.stage.flush|reroute.visits|count|
 col.stage.flush|write_deletes.visits|count|
 col.stage.flush|write_stage.visits|count|
+col.stage.update|drain_updates.visits|count|
+col.stage.update|flush_part.visits|count|
+col.stage.update|queue_update.visits|count|
+col.stage.update|take_update.visits|count|
+col.stage.update|updates_end_sub.visits|count|
 col.tail.rehome|admit_list.visits|count|
 col.tail.rehome|fsm_rehome_cut.visits|count|
 col.tail.rehome|rehome_begin.visits|count|
@@ -1452,7 +1462,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(533 rows)
+(538 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

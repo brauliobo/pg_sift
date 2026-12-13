@@ -45,6 +45,7 @@ TESTING_REGRESS += col/f2/ddl_catalog_sync
 TESTING_REGRESS += col/f2/decoders
 TESTING_REGRESS += col/f2/deep_compress
 TESTING_REGRESS += col/f2/default_nan_scan
+TESTING_REGRESS += col/f2/delta_admission
 TESTING_REGRESS += col/f2/delta_chain
 TESTING_REGRESS += col/f2/delta_key_presence
 TESTING_REGRESS += col/f2/delta_pred_prune

@@ -6260,7 +6260,7 @@ table/f2/col_delta/flush.c	allocate loop*2	staged_delta_pages
 table/f2/col_delta/flush.c	allocate loop*3	fallback_set_tid
 table/f2/col_delta/flush.c	allocate*2 loop*3	table_fallback
 table/f2/col_delta/flush.c	callback	sift_col_delta_stage_event
-table/f2/col_delta/flush.c	loop	fallback_cur_tid flush_part gens_of release_run relocate_stale run_still_placed
+table/f2/col_delta/flush.c	loop	fallback_cur_tid gens_of release_run relocate_stale run_still_placed
 table/f2/col_delta/flush.c	loop*2	run_batch
 table/f2/col_delta/flush.c	loop*3	flush_stage
 table/f2/col_delta/fold.c	allocate callback	fold_commit

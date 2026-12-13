@@ -108,7 +108,7 @@ do_append(void *arg)
 {
 	AppendArg  *x = arg;
 
-	sift_col_delta_chain_append(x->w, x->a, x->b, x->next);
+	sift_col_delta_chain_append(x->w, x->a, x->b, x->next, PG_UINT32_MAX);
 }
 
 typedef struct MockCddirPages

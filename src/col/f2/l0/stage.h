@@ -71,7 +71,14 @@ typedef struct SiftStageBy
 	TransactionId xid;
 	CommandId	cid;
 	SubTransactionId sub;
+	bool		provisional;
 } SiftStageBy;
+
+typedef struct SiftUpdateRef
+{
+	uint64		tid;
+	uint8		key[SIFT_BOUND_BYTES];
+} SiftUpdateRef;
 
 /* The current subtransaction stages it under xid (FrozenTransactionId: a frozen row) and the command */
 static inline SiftStageBy
@@ -99,6 +106,7 @@ typedef struct SiftTxnStage
 	RelFileLocator locator;
 	SiftPartSpec spec;
 	SiftManifestRoute routing;
+	struct SiftUpdateQueue *updates;
 	SiftStagePart *parts;
 	int			nparts;
 	int			cap_parts;
@@ -158,6 +166,7 @@ extern void sift_stage_host_staged(SiftTxnStage *st, uint64 bytes);
 extern void sift_stage_host_dropped(SiftTxnStage *st, uint64 bytes);
 
 /* Stages a row: routed to its partition by key (the 40 bytes of core/range.h); flushes the stage when it is over work_mem (a bulk stage: see above) */
+extern bool sift_stage_take_update(SiftTxnStage *st, uint64 tid, SiftUpdateRef *ref, SiftStageBy *by);
 extern void sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem);
 
 /* n rows staged as sift_stage_add does each: keys[i] and tids[i] of the row whose spec.ncols cells are the i-th group of cells (no elements) */
