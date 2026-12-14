@@ -295,7 +295,6 @@ extern bool two_preagg_shifted_month_safe(int32 d0, const Interval *iv);
 extern const Interval *two_preagg_rdim_interval_at(const SiftStarDim *rdim, int pay, uint32 row, bool *isnull);
 extern void two_preagg_put_attr_val(const SiftF2GranOffer *o, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
 									int dim, int zleaf, const SiftZone *zones, SiftVec *v, uint32 n);
-extern void two_preagg_put_lookup_pay(const SiftStarDim *dim, uint32 row1, int pay, SiftVec *v, uint32 n);
 extern void two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, SiftVec *v, uint32 n);
 extern bool two_preagg_bind_jexpr_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 									   TwoPartBind *pb, int *score_io);

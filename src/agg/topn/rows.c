@@ -2,6 +2,7 @@
  * agg/topn/rows.c - the heap of the best rows of a scan (agg/topn/rows.h).
  */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "access/tupdesc.h"
 #include "catalog/pg_type_d.h"
@@ -75,21 +76,6 @@ text_datum(const uint8 *p, uint32 len, char *sbuf)
 	SET_VARSIZE_SHORT(sbuf, len + VARHDRSZ_SHORT);
 	memcpy(sbuf + VARHDRSZ_SHORT, p, len);
 	return PointerGetDatum(sbuf);
-}
-
-static Datum
-int_key_datum(Oid typid, int64 x)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return Int16GetDatum((int16) x);
-		case INT4OID:
-		case DATEOID:
-			return Int32GetDatum((int32) x);
-		default:
-			return Int64GetDatum(x);
-	}
 }
 
 static Datum
@@ -473,7 +459,7 @@ sift_agg_rows_put_raw(SiftAggRows *r, const int64 *ival, const char *const *str,
 		else if (text_type(spec->key[i].typid))
 			r->values[i] = text_datum((const uint8 *) str[i], slen[i], r->sbuf[i]);
 		else
-			r->values[i] = int_key_datum(spec->key[i].typid, ival[i]);
+			r->values[i] = sift_int_key_datum(spec->key[i].typid, ival[i]);
 	}
 	r->values[spec->nkeys] = Int64GetDatum((int64) (tid | r->source));
 	r->isnull[spec->nkeys] = false;

@@ -72,60 +72,17 @@ sift_agg_scope_route_why(void)
 	return route_why;
 }
 
-static int64
-int_key_of(Oid typid, Datum d)
-{
-	return typid == INT2OID ? (int64) DatumGetInt16(d) : typid == INT4OID ? (int64) DatumGetInt32(d) : DatumGetInt64(d);
-}
-
-static bool
-is_int_oid(Oid typid)
-{
-	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
-}
-
-/* Constant integer key or 1-D integer array of keys, sorted and deduplicated; returns count, or -1 when not constant integer keys */
 static int
-const_int_keys(const Expr *expr, int64 *stk, int stk_cap, int64 **out)
+const_int_keys(const Expr *expr, int64 *stack, int capacity, int64 **out)
 {
 	const Const *c;
-	Oid			elem;
-	Datum	   *vals;
-	bool	   *nulls;
-	int			nvals,
-				k = 0;
-	int16		len;
-	bool		byval;
-	char		align;
-	int64	   *keys;
 
 	while (expr != NULL && IsA(expr, RelabelType))
 		expr = ((const RelabelType *) expr)->arg;
 	if (expr == NULL || !IsA(expr, Const) || ((const Const *) expr)->constisnull)
 		return -1;
 	c = (const Const *) expr;
-	elem = get_element_type(c->consttype);
-	if (!OidIsValid(elem))
-	{
-		if (!is_int_oid(c->consttype))
-			return -1;
-		stk[0] = int_key_of(c->consttype, c->constvalue);
-		*out = stk;
-		return 1;
-	}
-	if (!is_int_oid(elem))
-		return -1;
-	get_typlenbyvalalign(elem, &len, &byval, &align);
-	deconstruct_array(DatumGetArrayTypeP(c->constvalue), elem, len, byval, align, &vals, &nulls, &nvals);
-	keys = nvals <= stk_cap ? stk : palloc(Max(nvals, 1) * sizeof(int64));
-	for (int i = 0; i < nvals; i++)
-		if (!nulls[i])
-			keys[k++] = int_key_of(elem, vals[i]);
-	pfree(vals);
-	pfree(nulls);
-	qsort(keys, k, sizeof(int64), sift_cmp_i64);
-	*out = keys;
-	return (int) qunique(keys, k, sizeof(int64), sift_cmp_i64);
+	return sift_agg_route_keys(c->consttype, c->constvalue, stack, capacity, out);
 }
 
 /*

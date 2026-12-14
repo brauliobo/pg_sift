@@ -9,6 +9,7 @@
 #include "agg/settings.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "core/memtrack.h"
+#include "col/f2/agg/two_keys.h"
 #include "core/par/pool.h"
 
 static bool
@@ -161,7 +162,7 @@ project_native(const TwoPreaggCtx *ctx, const TwoFoldGran *f,
 			uint64		ok = 0;
 			SiftVec		tmp = {.data = dst,.valid = &ok,.type = v->type};
 
-			two_preagg_put_lookup_pay(ctx->u->pipe->dim[key->dim], f->lookup[c][key->dim], key->pay, &tmp, 0);
+			sift_two_put_payload(ctx->u->pipe->dim[key->dim], f->lookup[c][key->dim], key->pay, &tmp, 0);
 			valid |= (uint32) ok << i;
 			continue;
 		}

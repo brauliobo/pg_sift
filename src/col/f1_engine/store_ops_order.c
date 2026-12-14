@@ -10,6 +10,7 @@
  */
 /* check-memory: allow-allocs every array here follows the columns of one scan or the rows of one batch, not the rows of the relation */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "access/genam.h"
 #include "access/table.h"
@@ -278,18 +279,6 @@ typedef struct TopNSrc
 	TupleTableSlot *slot;
 } TopNSrc;
 
-static int64
-key_of(Oid typid, Datum d)
-{
-	return typid == INT2OID ? DatumGetInt16(d) : typid == INT4OID || typid == DATEOID ? DatumGetInt32(d) : DatumGetInt64(d);
-}
-
-static Datum
-key_datum(Oid typid, int64 key)
-{
-	return typid == INT2OID ? Int16GetDatum((int16) key) : typid == INT4OID || typid == DATEOID ? Int32GetDatum((int32) key) : Int64GetDatum(key);
-}
-
 /* the integer sort key of the heap attribute att (-1: none): its value is the winner's key, which the walk confirmed */
 static int
 sort_col(const TopNSrc *s, AttrNumber att)
@@ -322,7 +311,7 @@ topn_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 			const size_t at = (size_t) i * s->w.nkeys + j;
 
 			row.nulls |= (uint8) (s->w.nul[at] << j);
-			row.key[j] = s->w.nul[at] ? 0 : key_of(s->typid[j], s->w.val[at]);
+			row.key[j] = s->w.nul[at] ? 0 : sift_int_key(s->typid[j], s->w.val[at]);
 		}
 		sift_tourn_offer(t, &row);
 	}
@@ -347,7 +336,7 @@ topn_fetch(void *src, const SiftTopNWinRow *w, const AttrNumber *attnos, int n, 
 	for (int j; keyed < n && (j = sort_col(s, attnos[keyed])) >= 0; keyed++)
 	{
 		isnull[keyed] = (w->nulls >> j) & 1;
-		values[keyed] = isnull[keyed] ? (Datum) 0 : key_datum(s->typid[j], w->key[j]);
+		values[keyed] = isnull[keyed] ? (Datum) 0 : sift_int_key_datum(s->typid[j], w->key[j]);
 	}
 	if (keyed == n)
 		return true;

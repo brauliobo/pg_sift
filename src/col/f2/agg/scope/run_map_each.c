@@ -31,15 +31,7 @@
 
 #define SIFT_MAP_DIST_MEMBERS	DIST_FALLBACK_MAX_MEMBERS
 
-typedef struct MapAggAcc
-{
-	uint64		cnt;
-	SiftCI128	sum;
-	double		sum_f;
-	int64		min_bits;
-	int64		max_bits;
-	int32		last_eid;
-} MapAggAcc;
+#include "col/f2/agg/scope/acc.h"
 
 typedef struct MapDimBucket
 {
@@ -47,11 +39,8 @@ typedef struct MapDimBucket
 	Datum	   *out_vals;
 	bool	   *out_nulls;
 	bool		has_rows;
-	MapAggAcc  *aggs;
+	ScopeAggAcc  *aggs;
 } MapDimBucket;
-
-static inline double
-map_bits_double(int64 bits) { double d; memcpy(&d, &bits, sizeof(d)); return d; }
 
 static bool
 whole_month_win(const SiftScopeMonthWindow *w)
@@ -87,66 +76,6 @@ build_slot_groups(const ScopeSpec *sp, int *slot_grp, int *grp_rep)
 		slot_grp[i] = found;
 	}
 	return ng;
-}
-
-static inline Datum
-map_f8_datum(Oid restype, double v) { return restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v); }
-
-static Datum
-map_dim_agg_datum(const SiftAggCall *a, const MapAggAcc *acc, bool stored_float, bool *isnull)
-{
-	*isnull = false;
-	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT || a->kind == SAGG_COUNT_DISTINCT ||
-		(a->fclause >= 1 && a->fclause <= 63))
-		return Int64GetDatum((int64) acc->cnt);
-	if (acc->cnt == 0)
-		return (*isnull = true), (Datum) 0;
-	if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
-	{
-		const int64 bits = a->kind == SAGG_MIN ? acc->min_bits : acc->max_bits;
-
-		if (stored_float)
-		{
-			const double v = map_bits_double(bits);
-
-			return a->restype == NUMERICOID ? DirectFunctionCall1(float8_numeric, Float8GetDatum(v)) : map_f8_datum(a->restype, v);
-		}
-		if (sift_agg_class(a->restype) == SAGG_C_F64)
-			return map_f8_datum(a->restype, (double) bits / (a->arg.scale > 0 ? pow(10.0, a->arg.scale) : 1.0));
-		if (a->arg.typid == NUMERICOID)
-			return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) bits,.hi = bits < 0 ? -1 : 0}, a->arg.scale);
-		return a->arg.typid == INT2OID ? Int16GetDatum((int16) bits) :
-			a->arg.typid == INT4OID ? Int32GetDatum((int32) bits) : Int64GetDatum(bits);
-	}
-	if (stored_float)
-	{
-		if (a->restype == NUMERICOID)
-		{
-			Datum		sum_num = DirectFunctionCall1(float8_numeric, Float8GetDatum(acc->sum_f));
-
-			return a->kind == SAGG_SUM ? sum_num :
-				DirectFunctionCall2(numeric_div, sum_num, NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
-		}
-		return map_f8_datum(a->restype, a->kind == SAGG_AVG ? acc->sum_f / (double) acc->cnt : acc->sum_f);
-	}
-	if (sift_agg_class(a->restype) == SAGG_C_F64)
-	{
-		double		v = (double) acc->sum / (a->arg.scale > 0 ? pow(10.0, a->arg.scale) : 1.0);
-
-		return map_f8_datum(a->restype, a->kind == SAGG_AVG ? v / (double) acc->cnt : v);
-	}
-	{
-		SiftI128	v128 = {.lo = (uint64) acc->sum,.hi = (int64) (acc->sum >> 64)};
-
-		if (a->kind == SAGG_SUM)
-		{
-			if (a->restype == INT8OID && (acc->sum > PG_INT64_MAX || acc->sum < PG_INT64_MIN))
-				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-			return a->restype == INT8OID ? Int64GetDatum((int64) acc->sum) : sift_agg_scaled_numeric(v128, a->arg.scale);
-		}
-		return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(v128, a->arg.scale),
-								   NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
-	}
 }
 
 static void
@@ -187,9 +116,9 @@ merge_minmax(int64 *minp, int64 *maxp, int64 smin, int64 smax, bool flt, bool fi
 		*minp = smin, *maxp = smax;
 	else if (flt)
 	{
-		if (sift_f8_cmp(map_bits_double(smin), map_bits_double(*minp)) < 0)
+		if (sift_f8_cmp(scope_bits_double(smin), scope_bits_double(*minp)) < 0)
 			*minp = smin;
-		if (sift_f8_cmp(map_bits_double(smax), map_bits_double(*maxp)) > 0)
+		if (sift_f8_cmp(scope_bits_double(smax), scope_bits_double(*maxp)) > 0)
 			*maxp = smax;
 	}
 	else
@@ -560,7 +489,7 @@ find_map_dim_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, MapDimBucke
 		for (int i = 0; i < sp->ngroup_dims; i++)
 			b->out_vals[i] = vals[i], b->out_nulls[i] = nulls[i];
 		b->has_rows = false;
-		b->aggs = palloc0(Max(sp->naggs, 1) * sizeof(MapAggAcc));
+		b->aggs = palloc0(Max(sp->naggs, 1) * sizeof(ScopeAggAcc));
 		ht[h] = ++(*nb);
 		return b;
 	}
@@ -850,7 +779,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 	Size		rsz;
 	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 2);
 	const Size	entry = sizeof(MapDimBucket) + sp->ngroup_dims * (sizeof(Datum) + sizeof(bool)) +
-		Max(sp->naggs, 1) * sizeof(MapAggAcc) + 3 * MAXIMUM_ALIGNOF;
+		Max(sp->naggs, 1) * sizeof(ScopeAggAcc) + 3 * MAXIMUM_ALIGNOF;
 	bool		has_dist = false;
 	Datum	   *rvals = palloc_array(Datum, sp->ngroup_dims);
 	bool	   *rnulls = palloc_array(bool, sp->ngroup_dims);
@@ -963,7 +892,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 				const bool	sf = a->kind != SAGG_COUNT_STAR && a->kind != SAGG_COUNT_DISTINCT &&
 					(((cube->shape.float_meas >> use_att) & 1) != 0);
 
-				v[i] = map_dim_agg_datum(a, &b->aggs[c], sf, &n[i]);
+				v[i] = sift_scope_acc_datum(a, &b->aggs[c], sf, true, &n[i]);
 			}
 		}
 		emit(arg, v, n);

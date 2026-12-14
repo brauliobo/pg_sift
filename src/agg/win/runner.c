@@ -2,6 +2,7 @@
  * The PostgreSQL input and output of the serial Sift window engine.
  */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include <stdalign.h>
 
@@ -75,23 +76,6 @@ sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 	}
 }
 
-/* the Datum of an int2, int4, date, int8, timestamp, timestamptz or bool */
-static Datum
-int_datum(Oid typid, int64 v)
-{
-	switch (typid)
-	{
-		case BOOLOID:
-			return BoolGetDatum(v != 0);
-		case INT2OID:
-			return Int16GetDatum((int16) v);
-		case INT4OID:
-		case DATEOID:
-			return Int32GetDatum((int32) v);
-		default:
-			return Int64GetDatum(v);
-	}
-}
 
 Datum
 sift_agg_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
@@ -138,7 +122,7 @@ sift_agg_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
 				return sift_agg_scaled_numeric(v->w, s->arg_scale[f]);
 			if (s->arg_typid[f] == FLOAT4OID)
 				return sift_f4_datum(v->f);
-			return s->arg_typid[f] == FLOAT8OID ? Float8GetDatum(v->f) : int_datum(s->arg_typid[f], v->i);
+			return s->arg_typid[f] == FLOAT8OID ? Float8GetDatum(v->f) : sift_int_key_datum(s->arg_typid[f], v->i);
 		default:
 			return Int64GetDatum(v->i);
 	}

@@ -27,6 +27,7 @@
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/part/pin_scan.h"
 #include "core/hash.h"
+#include "col/f2/agg/two_keys.h"
 #include "core/float4.h"
 
 void
@@ -407,8 +408,8 @@ two_preagg_spine_close(TwoPreaggCtx *ctx)
 		MemoryContextDelete(ctx->sp.batch_cx);
 }
 
-static void
-put_i_vec(SiftVec *v, uint32 n, int64 x)
+void
+sift_two_put_int(SiftVec *v, uint32 n, int64 x)
 {
 	if (v->type == SVEC_I32)
 		((int32 *) v->data)[n] = (int32) x;
@@ -433,14 +434,14 @@ two_preagg_put_attr_val(const SiftF2GranOffer *o, const TwoPartBind *pb, const S
 			v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
 		else
-			put_i_vec(v, n, grp->keys[dim]);
+			sift_two_put_int(v, n, grp->keys[dim]);
 	}
 	else if (zleaf >= 0 && zones[o->g].nnull != o->gd->nrows)
-		put_i_vec(v, n, zones[o->g].min);
+		sift_two_put_int(v, n, zones[o->g].min);
 }
 
 void
-two_preagg_put_lookup_pay(const SiftStarDim *dim, uint32 row1, int pay, SiftVec *v, uint32 n)
+sift_two_put_payload(const SiftStarDim *dim, uint32 row1, int pay, SiftVec *v, uint32 n)
 {
 	uint64		val = 0,
 				nn[SIFT_VEC_WORDS];
@@ -476,7 +477,7 @@ two_preagg_put_lookup_pay(const SiftStarDim *dim, uint32 row1, int pay, SiftVec 
 			v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
 		else
-			put_i_vec(v, n, (int64) val);
+			sift_two_put_int(v, n, (int64) val);
 	}
 }
 
@@ -562,7 +563,7 @@ eval_two_jexpr(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGrou
 									ctx->pb.jattr_zones[a], &in_v[c], 0);
 		}
 		else
-			two_preagg_put_lookup_pay(ctx->u->pipe->dim[je->in_dim[c]], ctx->lookup_row[je->in_dim[c]], je->in_idx[c], &in_v[c], 0);
+			sift_two_put_payload(ctx->u->pipe->dim[je->in_dim[c]], ctx->lookup_row[je->in_dim[c]], je->in_idx[c], &in_v[c], 0);
 		in_p[c] = &in_v[c];
 	}
 	sift_agg_pgexpr_eval_one(je->pg, in_p, 0);
@@ -677,7 +678,7 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 										ctx->pb.attr_zones[i], v, n);
 				break;
 			case STWO_KEY_DIM:
-				two_preagg_put_lookup_pay(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, v, n);
+				sift_two_put_payload(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, v, n);
 				break;
 			case STWO_KEY_JEXPR:
 			case STWO_KEY_DERIVE:
@@ -697,7 +698,7 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 					const int	d = ctx->pb.cdim[kp->idx];
 
 					if (d >= 0 && !((grp->dim_null_mask >> d) & 1))
-						put_i_vec(v, n, grp->keys[d]);
+						sift_two_put_int(v, n, grp->keys[d]);
 				}
 				break;
 			default:
@@ -798,7 +799,7 @@ two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const 
 				break;
 			case STWO_KEY_DIM:
 				tmp.type = sift_agg_vec_type_of(typid);
-				two_preagg_put_lookup_pay(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, &tmp, 0);
+				sift_two_put_payload(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, &tmp, 0);
 				break;
 			case STWO_KEY_JEXPR:
 			case STWO_KEY_DERIVE:

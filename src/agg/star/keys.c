@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs the keys follow the keys of one dimension, at most SIFT_STAR_EXACT_MAX of them as a list */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
@@ -28,25 +29,10 @@ plain_int_type(Oid typid)
 	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
 }
 
-static Datum
-key_datum(Oid typid, int64 v)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return Int16GetDatum((int16) v);
-		case INT4OID:
-		case DATEOID:
-			return Int32GetDatum((int32) v);
-		default:
-			return Int64GetDatum(v);
-	}
-}
-
 static void
 bound_key(Relation index, AttrNumber att, Oid typid, StrategyNumber strategy, Oid opno, int64 v, ScanKey key)
 {
-	ScanKeyEntryInitialize(key, 0, att, strategy, typid, index->rd_indcollation[att - 1], get_opcode(opno), key_datum(typid, v));
+	ScanKeyEntryInitialize(key, 0, att, strategy, typid, index->rd_indcollation[att - 1], get_opcode(opno), sift_int_key_datum(typid, v));
 }
 
 /* The value i of the push of key k as a datum of its type: an integer, a string of text or the bytes of a fixed-length type the table copied */
@@ -54,7 +40,7 @@ static Datum
 push_datum(const SiftStarDim *d, int k, Oid typid, const SiftStarPush *push, uint32 i)
 {
 	if (d->shape.kcls[k] == SSC_INT)
-		return key_datum(typid, push->keys[i]);
+		return sift_int_key_datum(typid, push->keys[i]);
 	if (sift_agg_type_native(typid))
 		return PointerGetDatum(cstring_to_text_with_len(d->arena + d->col[k][push->rows[i]], (int) d->len[k][push->rows[i]]));
 	return PointerGetDatum(d->arena + d->col[k][push->rows[i]]);

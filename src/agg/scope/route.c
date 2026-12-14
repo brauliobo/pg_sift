@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs the keys of one statement */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "access/genam.h"
 #include "pgstat.h"
@@ -22,42 +23,47 @@
 #include "col/scope/scope.h"
 #include "core/store/ops.h"
 
-static int64
-key_of(Oid typid, Datum d)
-{
-	return typid == INT2OID ? (int64) DatumGetInt16(d) : typid == INT4OID ? (int64) DatumGetInt32(d) : DatumGetInt64(d);
-}
-
 /* The keys of d (one, or the elements of an array that are not NULL), ascending and distinct */
-static int64 *
-keys_of(Oid typid, Datum d, int *n)
+int
+sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out)
 {
-	const Oid	elem = get_element_type(typid);
-	int64	   *keys;
-	Datum	   *vals;
-	bool	   *nulls;
-	int			nvals,
-				k = 0;
-	int16		len;
-	bool		byval;
-	char		align;
+	Oid			elem = get_element_type(type);
+	Oid			base = OidIsValid(elem) ? elem : type;
+	int			n = 0;
+	ArrayType  *array;
+	ArrayIterator it;
+	Datum		d;
+	bool		isnull;
+	int64	   *keys = stack;
 
+	if (base != INT2OID && base != INT4OID && base != INT8OID)
+		return -1;
 	if (!OidIsValid(elem))
 	{
-		*n = 1;
-		keys = palloc(sizeof(int64));
-		keys[0] = key_of(typid, d);
-		return keys;
+		stack[0] = sift_int_key(type, value);
+		*out = stack;
+		return 1;
 	}
-	get_typlenbyvalalign(elem, &len, &byval, &align);
-	deconstruct_array(DatumGetArrayTypeP(d), elem, len, byval, align, &vals, &nulls, &nvals);
-	keys = palloc(Max(nvals, 1) * sizeof(int64));
-	for (int i = 0; i < nvals; i++)
-		if (!nulls[i])
-			keys[k++] = key_of(elem, vals[i]);
-	qsort(keys, k, sizeof(int64), sift_cmp_i64);
-	*n = (int) qunique(keys, k, sizeof(int64), sift_cmp_i64);
-	return keys;
+	array = DatumGetArrayTypeP(value);
+	it = array_create_iterator(array, 0, NULL);
+	while (array_iterate(it, &d, &isnull))
+	{
+		if (isnull)
+			continue;
+		if (n == capacity)
+		{
+			capacity = ArrayGetNItems(ARR_NDIM(array), ARR_DIMS(array));
+			keys = palloc_array(int64, capacity);
+			memcpy(keys, stack, n * sizeof(int64));
+		}
+		keys[n++] = sift_int_key(elem, d);
+	}
+	array_free_iterator(it);
+	if ((Pointer) array != DatumGetPointer(value))
+		pfree(array);
+	*out = keys;
+	qsort(keys, n, sizeof(int64), sift_cmp_i64);
+	return (int) qunique(keys, n, sizeof(int64), sift_cmp_i64);
 }
 
 const struct SiftScopeRouter *
@@ -66,11 +72,13 @@ sift_agg_scope_route_build(const SiftStoreOps *ops, Relation index, Oid summary_
 	bool		isnull;
 	const Datum d = ExecEvalExprSwitchContext(keys, econtext, &isnull);
 	int			n;
-	const int64 *k;
+	int64		stack[64], *k;
 
 	if (isnull)
 		return NULL;
-	k = keys_of(exprType((Node *) keys->expr), d, &n);
+	n = sift_agg_route_keys(exprType((Node *) keys->expr), d, stack, lengthof(stack), &k);
+	if (n < 0)
+		return NULL;
 	Relation    summary = OidIsValid(summary_oid) ? try_index_open(summary_oid, AccessShareLock) : index;
 	const struct SiftScopeRouter *router = summary != NULL ? ops->scope->build_router(index, summary, ord, snap, k, n, cx) : NULL;
 

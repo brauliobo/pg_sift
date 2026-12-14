@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs bounded to one statement's spans, predicates, and scope handle */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include <stdlib.h>
 
@@ -37,6 +38,7 @@
 #include "core/bounds.h"
 #include "core/memtrack.h"
 #include "core/store/ops.h"
+#include "col/f2/agg/two_keys.h"
 #include "core/zoneoff.h"
 
 static int
@@ -464,26 +466,17 @@ static bool
 rdim_rows_distinct_ok(const TwoScopePlan *tp)
 {
 	const SiftStarDim *dim = tp->rdim;
-	int			rpay[SIFT_AGG_MAX_KEYS];
-	int			nrpay = 0;
+	uint32		mask = 0;
 
 	if (dim == NULL || dim->nrng <= 1)
 		return true;
 	for (int i = 0; i < tp->outer_spec->nkeys; i++)
 		if (tp->ext->keys[i].kind == STWO_KEY_RDIM_PAY)
-		{
-			if (nrpay >= lengthof(rpay))
-				return false;
-			rpay[nrpay++] = tp->ext->keys[i].idx;
-		}
-	for (int s = 0; s < tp->ext->n_spine_keys; s++)
-		if (tp->ext->spine_keys[s].kind == STWO_KEY_RDIM_PAY)
-		{
-			if (nrpay >= lengthof(rpay))
-				return false;
-			rpay[nrpay++] = tp->ext->spine_keys[s].idx;
-		}
-	if (nrpay == 0)
+			mask |= 1U << tp->ext->keys[i].idx;
+	for (int i = 0; i < tp->ext->n_spine_keys; i++)
+		if (tp->ext->spine_keys[i].kind == STWO_KEY_RDIM_PAY)
+			mask |= 1U << tp->ext->spine_keys[i].idx;
+	if (mask == 0)
 		return false;
 	for (uint32 a = 0; a < dim->nrng; a++)
 	{
@@ -496,38 +489,9 @@ rdim_rows_distinct_ok(const TwoScopePlan *tp)
 		{
 			int64		lb,
 						hb;
-			const uint32 ra = dim->rng_ord[a] + 1,
-						rb = dim->rng_ord[b] + 1;
-			bool		same = true;
 
-			if (!sift_star_dim_range(dim, b, &lb, &hb) || Max(la, lb) > Min(ha, hb))
-				continue;
-			for (int k = 0; k < nrpay && same; k++)
-			{
-				const int	pay = rpay[k];
-				uint64		va = 0,
-							vb = 0,
-							nna[SIFT_VEC_WORDS],
-							nnb[SIFT_VEC_WORDS];
-
-				if (dim->shape.pcls[pay] == SSC_STR)
-				{
-					SiftStrView sa = {0},
-								sb = {0};
-
-					sift_star_gather_str(dim, pay, &ra, 1, &sa, nna);
-					sift_star_gather_str(dim, pay, &rb, 1, &sb, nnb);
-					same = (nna[0] & 1) == (nnb[0] & 1) && (!(nna[0] & 1) ||
-						   (sa.len == sb.len && memcmp(sift_vstr_bytes(&sa), sift_vstr_bytes(&sb), sa.len) == 0));
-				}
-				else
-				{
-					sift_star_gather_bits(dim, pay, &ra, 1, &va, nna);
-					sift_star_gather_bits(dim, pay, &rb, 1, &vb, nnb);
-					same = (nna[0] & 1) == (nnb[0] & 1) && (!(nna[0] & 1) || va == vb);
-				}
-			}
-			if (same)
+			if (sift_star_dim_range(dim, b, &lb, &hb) && Max(la, lb) <= Min(ha, hb) &&
+				sift_two_payload_equal(dim, dim->rng_ord[a], dim->rng_ord[b], mask))
 				return false;
 		}
 	}
@@ -611,7 +575,7 @@ eval_route_keys(const Expr *keys_expr, PlanState *ps, int64 *key_out)
 	Oid			base = OidIsValid(elem) ? elem : typid;
 	bool		isnull = false;
 	Datum		d;
-	int64		kbuf[8];
+	ArrayIterator it;
 	int			n = 0;
 
 	if (base != INT2OID && base != INT4OID && base != INT8OID)
@@ -621,43 +585,23 @@ eval_route_keys(const Expr *keys_expr, PlanState *ps, int64 *key_out)
 		return 0;
 	if (!OidIsValid(elem))
 	{
-		*key_out = typid == INT2OID ? (int64) DatumGetInt16(d) :
-			typid == INT4OID ? (int64) DatumGetInt32(d) : DatumGetInt64(d);
+		*key_out = sift_int_key(typid, d);
 		return 1;
 	}
+	it = array_create_iterator(DatumGetArrayTypeP(d), 0, NULL);
+	while (array_iterate(it, &d, &isnull))
 	{
-		Datum	   *vals;
-		bool	   *nulls;
-		int			nvals;
-		int16		len;
-		bool		byval;
-		char		align;
-
-		get_typlenbyvalalign(elem, &len, &byval, &align);
-		deconstruct_array(DatumGetArrayTypeP(d), elem, len, byval, align, &vals, &nulls, &nvals);
-		for (int i = 0; i < nvals; i++)
+		if (isnull)
+			continue;
+		if (n && *key_out != sift_int_key(elem, d))
 		{
-			const int64 v = nulls[i] ? 0 :
-				(elem == INT2OID ? (int64) DatumGetInt16(vals[i]) :
-				 elem == INT4OID ? (int64) DatumGetInt32(vals[i]) : DatumGetInt64(vals[i]));
-
-			if (!nulls[i])
-			{
-				bool		dup = false;
-
-				for (int k = 0; k < n; k++)
-					dup |= kbuf[k] == v;
-				if (!dup)
-				{
-					if (n >= lengthof(kbuf))
-						return -1;
-					kbuf[n++] = v;
-				}
-			}
+			n = 2;
+			break;
 		}
+		*key_out = sift_int_key(elem, d);
+		n = 1;
 	}
-	if (n == 1)
-		*key_out = kbuf[0];
+	array_free_iterator(it);
 	return n;
 }
 

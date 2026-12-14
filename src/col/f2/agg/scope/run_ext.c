@@ -30,14 +30,7 @@
 #include "core/cmp.h"
 #include "core/hash.h"
 
-typedef struct ExtAggAcc
-{
-	uint64		cnt;
-	SiftCI128	sum;
-	double		sum_f;
-	int64		min_bits;
-	int64		max_bits;
-} ExtAggAcc;
+#include "col/f2/agg/scope/acc.h"
 
 typedef struct ExtBucket
 {
@@ -45,57 +38,35 @@ typedef struct ExtBucket
 	Datum	   *out_vals;
 	bool	   *out_nulls;
 	bool		has_rows;
-	ExtAggAcc  *aggs;
+	ScopeAggAcc  *aggs;
 } ExtBucket;
 
-static inline double
-ext_bits_double(int64 bits)
-{
-	double		d;
+static inline Datum
+scope_f8_datum(Oid restype, double v) { return restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v); }
 
-	memcpy(&d, &bits, sizeof(d));
-	return d;
-}
-
-static Datum
-ext_agg_datum(const SiftAggCall *a, const ExtAggAcc *acc, bool stored_float, bool has_rows, bool *isnull)
+Datum
+sift_scope_acc_datum(const SiftAggCall *a, const ScopeAggAcc *acc, bool stored_float, bool has_rows, bool *isnull)
 {
 	*isnull = false;
-	if (a->fclause >= 1 && a->fclause <= 63)
-	{
-		if (a->kind == SAGG_SUM && !has_rows)
-		{
-			*isnull = true;
-			return (Datum) 0;
-		}
-		return Int64GetDatum((int64) acc->cnt);
-	}
-	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
+	if (!has_rows && a->kind == SAGG_SUM && a->fclause >= 1 && a->fclause <= 63)
+		return (*isnull = true), (Datum) 0;
+	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT || a->kind == SAGG_COUNT_DISTINCT ||
+		(a->fclause >= 1 && a->fclause <= 63))
 		return Int64GetDatum((int64) acc->cnt);
 	if (acc->cnt == 0)
-	{
-		*isnull = true;
-		return (Datum) 0;
-	}
+		return (*isnull = true), (Datum) 0;
 	if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
 	{
 		const int64 bits = a->kind == SAGG_MIN ? acc->min_bits : acc->max_bits;
 
 		if (stored_float)
 		{
-			const double v = ext_bits_double(bits);
+			const double v = scope_bits_double(bits);
 
-			if (a->restype == NUMERICOID)
-				return DirectFunctionCall1(float8_numeric, Float8GetDatum(v));
-			return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
+			return a->restype == NUMERICOID ? DirectFunctionCall1(float8_numeric, Float8GetDatum(v)) : scope_f8_datum(a->restype, v);
 		}
 		if (sift_agg_class(a->restype) == SAGG_C_F64)
-		{
-			const double div = a->arg.scale > 0 ? pow(10.0, a->arg.scale) : 1.0;
-			const double v = (double) bits / div;
-
-			return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
-		}
+			return scope_f8_datum(a->restype, (double) bits / (a->arg.scale > 0 ? pow(10.0, a->arg.scale) : 1.0));
 		if (a->arg.typid == NUMERICOID)
 			return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) bits,.hi = bits < 0 ? -1 : 0}, a->arg.scale);
 		return a->arg.typid == INT2OID ? Int16GetDatum((int16) bits) :
@@ -107,37 +78,26 @@ ext_agg_datum(const SiftAggCall *a, const ExtAggAcc *acc, bool stored_float, boo
 		{
 			Datum		sum_num = DirectFunctionCall1(float8_numeric, Float8GetDatum(acc->sum_f));
 
-			if (a->kind == SAGG_SUM)
-				return sum_num;
-			return DirectFunctionCall2(numeric_div, sum_num, NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
+			return a->kind == SAGG_SUM ? sum_num :
+				DirectFunctionCall2(numeric_div, sum_num, NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
 		}
-		{
-			const double v = a->kind == SAGG_AVG ? acc->sum_f / (double) acc->cnt : acc->sum_f;
-
-			return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
-		}
+		return scope_f8_datum(a->restype, a->kind == SAGG_AVG ? acc->sum_f / (double) acc->cnt : acc->sum_f);
 	}
 	if (sift_agg_class(a->restype) == SAGG_C_F64)
 	{
-		double		v = (double) acc->sum;
+		double		v = (double) acc->sum / (a->arg.scale > 0 ? pow(10.0, a->arg.scale) : 1.0);
 
-		if (a->arg.scale > 0)
-			v /= pow(10.0, a->arg.scale);
-		if (a->kind == SAGG_AVG)
-			v /= (double) acc->cnt;
-		return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
-	}
-	if (a->kind == SAGG_SUM)
-	{
-		SiftI128	v128 = {.lo = (uint64) acc->sum,.hi = (int64) (acc->sum >> 64)};
-
-		if (a->restype == INT8OID && (acc->sum > PG_INT64_MAX || acc->sum < PG_INT64_MIN))
-			ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-		return a->restype == INT8OID ? Int64GetDatum((int64) acc->sum) : sift_agg_scaled_numeric(v128, a->arg.scale);
+		return scope_f8_datum(a->restype, a->kind == SAGG_AVG ? v / (double) acc->cnt : v);
 	}
 	{
 		SiftI128	v128 = {.lo = (uint64) acc->sum,.hi = (int64) (acc->sum >> 64)};
 
+		if (a->kind == SAGG_SUM)
+		{
+			if (a->restype == INT8OID && (acc->sum > PG_INT64_MAX || acc->sum < PG_INT64_MIN))
+				ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
+			return a->restype == INT8OID ? Int64GetDatum((int64) acc->sum) : sift_agg_scaled_numeric(v128, a->arg.scale);
+		}
 		return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(v128, a->arg.scale),
 								   NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
 	}
@@ -301,7 +261,7 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 			const SiftAggCall *a = &sp->agg[c];
 			const bool	sf = a->kind != SAGG_COUNT_STAR && (((shape.float_meas >> a->arg.attno) & 1) != 0);
 
-			v[i] = ext_agg_datum(a, &b->aggs[c], sf, b->has_rows, &n[i]);
+			v[i] = sift_scope_acc_datum(a, &b->aggs[c], sf, b->has_rows, &n[i]);
 		}
 	}
 	emit(arg, v, n);
@@ -493,9 +453,9 @@ ext_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExe
 					}
 					else if (flt)
 					{
-						if (sift_f8_cmp(ext_bits_double(e->min), ext_bits_double(b->aggs[j].min_bits)) < 0)
+						if (sift_f8_cmp(scope_bits_double(e->min), scope_bits_double(b->aggs[j].min_bits)) < 0)
 							b->aggs[j].min_bits = e->min;
-						if (sift_f8_cmp(ext_bits_double(e->max), ext_bits_double(b->aggs[j].max_bits)) > 0)
+						if (sift_f8_cmp(scope_bits_double(e->max), scope_bits_double(b->aggs[j].max_bits)) > 0)
 							b->aggs[j].max_bits = e->max;
 					}
 					else
@@ -555,7 +515,7 @@ find_bucket_i64(ExtBucket *buckets, uint32 *nb, uint32 *ht, uint32 ht_mask, int6
 			return b;
 		h = (h + 1) & ht_mask;
 	}
-	buckets[*nb] = (ExtBucket) {.gkey = gkey,.aggs = palloc0(Max(naggs, 1) * sizeof(ExtAggAcc))};
+	buckets[*nb] = (ExtBucket) {.gkey = gkey,.aggs = palloc0(Max(naggs, 1) * sizeof(ScopeAggAcc))};
 	ht[h] = ++(*nb);
 	return &buckets[*nb - 1];
 }
@@ -608,7 +568,7 @@ ext_find_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, ExtBucket *buck
 				b->out_nulls[i] = nulls[i];
 			}
 			b->has_rows = false;
-			b->aggs = palloc0(Max(sp->naggs, 1) * sizeof(ExtAggAcc));
+			b->aggs = palloc0(Max(sp->naggs, 1) * sizeof(ScopeAggAcc));
 			ht[h] = ++(*nb);
 			return b;
 		}
@@ -640,7 +600,7 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 	{
 		if (!sp->by_key && !sp->by_month && sp->ngroup_dims == 0 && !sp->grouped_const && sp->nkey_rel_groups == 0)
 		{
-			ExtBucket	zero = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(ExtAggAcc))};
+			ExtBucket	zero = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(ScopeAggAcc))};
 
 			ext_emit_bucket(sp, sc, ext, cube->shape, key, bucket, grain, &zero, emit, arg);
 		}
@@ -730,7 +690,7 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 	rsz = sift_rec_size(&cube->shape, nk);
 	if (sp->ngroup_dims == 0)
 	{
-		ExtBucket	single = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(ExtAggAcc))};
+		ExtBucket	single = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(ScopeAggAcc))};
 
 		for (uint32 i = 0; i < sd->ngroups; i++)
 		{

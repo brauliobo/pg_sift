@@ -3,6 +3,7 @@
  * each entry confirmed by what its unit knows of the row or by the heap.
  */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "access/tableam.h"
 #include "catalog/pg_type_d.h"
@@ -40,21 +41,6 @@ struct SiftF1GOrd
 	BlockNumber nblocks;
 };
 
-static int64
-key_of(Oid typid, Datum d)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return DatumGetInt16(d);
-		case INT4OID:
-		case DATEOID:
-			return DatumGetInt32(d);
-		default:
-			return DatumGetInt64(d);
-	}
-}
-
 static bool
 fetch_row(SiftF1GOrd *g, const ItemPointerData *entry, TupleTableSlot *slot)
 {
@@ -83,7 +69,7 @@ heap_key_is(SiftF1GOrd *g, bool isnull, int64 key, bool check, const char *str, 
 
 		return VARSIZE_ANY_EXHDR(v) == slen && memcmp(VARDATA_ANY(v), str, slen) == 0;
 	}
-	return !check || key_of(g->spec.typid, d) == key;
+	return !check || sift_int_key(g->spec.typid, d) == key;
 }
 
 bool

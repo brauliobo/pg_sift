@@ -5,6 +5,7 @@
  */
 /* check-memory: allow-allocs every array here follows the tests of one statement, not the rows of the table */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
@@ -33,23 +34,6 @@ static bool
 comparable(Oid vartype, Oid consttype)
 {
 	return (int_like(vartype) && int_like(consttype)) || (vartype == consttype && (vartype == DATEOID || vartype == TIMESTAMPOID || vartype == TIMESTAMPTZOID || vartype == BOOLOID));
-}
-
-static int64
-datum_int(Oid type, Datum d)
-{
-	switch (type)
-	{
-		case INT2OID:
-			return DatumGetInt16(d);
-		case INT4OID:
-		case DATEOID:
-			return DatumGetInt32(d);
-		case BOOLOID:
-			return DatumGetBool(d);
-		default:
-			return DatumGetInt64(d);
-	}
 }
 
 static SiftF1CmpOp
@@ -115,7 +99,7 @@ set_of(const Const *k, Oid vartype, SiftF1Pred *p)
 	p->set = palloc(Max(n, 1) * sizeof(int64));
 	for (int i = 0; i < n; i++)
 		if (!nulls[i])
-			p->set[p->n++] = datum_int(elem, vals[i]);
+			p->set[p->n++] = sift_int_key(elem, vals[i]);
 	return true;
 }
 
@@ -178,7 +162,7 @@ leaf_pred_of(Relation host, const SiftSrcLayout *lay, const Node *clause, SiftF1
 		}
 		if (!comparable(var->vartype, k->consttype) || !sift_f1_leaf_int(l))
 			return false;
-		p->val = datum_int(k->consttype, k->constvalue);
+		p->val = sift_int_key(k->consttype, k->constvalue);
 		return true;
 	}
 	if (IsA(clause, ScalarArrayOpExpr))

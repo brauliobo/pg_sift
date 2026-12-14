@@ -4,6 +4,7 @@
  */
 /* check-memory: allow-allocs clause counts and one vector batch bound these arrays */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "access/genam.h"
 #include "catalog/pg_aggregate.h"
@@ -289,12 +290,6 @@ sift_agg_stream_key_datum(const SiftAggStreamSpec *s, int i, const SiftStreamGro
 }
 
 static Datum
-val_datum(Oid typid, int64 v)
-{
-	return typid == INT2OID ? Int16GetDatum((int16) v) : typid == INT4OID || typid == DATEOID ? Int32GetDatum((int32) v) : Int64GetDatum(v);
-}
-
-static Datum
 average(const SiftAggStreamVal *c, const SiftStreamVal *v)
 {
 	SiftNumAvg	avg;
@@ -350,7 +345,7 @@ sift_agg_stream_datum(const SiftAggStreamSpec *s, int j, const SiftStreamGroup *
 	else if (a->restype == NUMERICOID)
 		*out = sift_agg_numeric_from_i128(sift_i128_of_i64(a->kind == SAGG_MIN ? v->min : v->max), c->scale);
 	else
-		*out = val_datum(c->typid, a->kind == SAGG_MIN ? v->min : v->max);
+		*out = sift_int_key_datum(c->typid, a->kind == SAGG_MIN ? v->min : v->max);
 	return true;
 }
 

@@ -43,6 +43,7 @@ extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
 
 /* route.c: the router of the keys an expression of the run gives (one integer or an array of them) for scope ord of index, in cx; NULL when the summary cannot route */
+extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out);
 extern const struct SiftScopeRouter *sift_agg_scope_route_build(const struct SiftStoreOps *ops, Relation index, Oid summary_oid, int ord, ExprState *keys, ExprContext *econtext, Snapshot snap,
 															  MemoryContext cx);
 extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags);

@@ -2,6 +2,7 @@
  * agg/inset/inset.c - `column = ANY (array)` as a set of integers (agg/vexpr.h), for the arrays the machine's program cannot hold: external parameters and constants of more than a dozen values.
  */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
@@ -32,12 +33,6 @@ static bool
 column_type(Oid t)
 {
 	return int_class(t) || t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID;
-}
-
-static int64
-as_int(Oid t, Datum d)
-{
-	return t == INT2OID ? DatumGetInt16(d) : t == INT4OID || t == DATEOID ? DatumGetInt32(d) : DatumGetInt64(d);
 }
 
 /* the array a constant or this execution's parameter holds */
@@ -127,7 +122,7 @@ sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListI
 	MemoryContextSwitchTo(old);
 	for (int i = 0; i < cnt; i++)
 		if (!nulls[i])
-			v[out++] = as_int(t, el[i]);
+			v[out++] = sift_int_key(t, el[i]);
 	pfree(el);
 	pfree(nulls);
 	if ((Pointer) a != DatumGetPointer(d))

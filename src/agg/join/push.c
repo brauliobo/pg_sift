@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the statement and the values of the small side of the join, which the planner bounded */
 #include "postgres.h"
+#include "core/int_key.h"
 #include "core/bounds.h"
 
 #include "access/genam.h"
@@ -644,18 +645,6 @@ push_begin(CustomScanState *node, EState *estate, int eflags)
 		node->custom_ps = lappend(node->custom_ps, ExecInitNode(child, estate, eflags));
 }
 
-static int64
-value_of(Oid typid, Datum d)
-{
-	return typid == INT2OID ? (int64) DatumGetInt16(d) : typid == INT4OID || typid == DATEOID ? (int64) DatumGetInt32(d) : DatumGetInt64(d);
-}
-
-static Datum
-datum_of(Oid typid, int64 v)
-{
-	return typid == INT2OID ? Int16GetDatum((int16) v) : typid == INT4OID || typid == DATEOID ? Int32GetDatum((int32) v) : Int64GetDatum(v);
-}
-
 static int64 *
 small_side(PushState *st, SiftMemTracker *mt, int *n)
 {
@@ -679,7 +668,7 @@ small_side(PushState *st, SiftMemTracker *mt, int *n)
 		x = slot_getattr(slot, st->resno, &isnull);
 		if (isnull)
 			continue;
-		key = value_of(st->elemtype, x);
+		key = sift_int_key(st->elemtype, x);
 		if (*n > 0 && v[*n - 1] == key)
 			continue;
 		if (*n == cap && sorted < *n)
@@ -721,7 +710,7 @@ values_array(const PushState *st, const int64 *v, int n)
 	char		align;
 
 	for (int i = 0; i < n; i++)
-		d[i] = datum_of(st->elemtype, v[i]);
+		d[i] = sift_int_key_datum(st->elemtype, v[i]);
 	get_typlenbyvalalign(st->elemtype, &len, &byval, &align);
 	return construct_array(d, n, st->elemtype, len, byval, align);
 }

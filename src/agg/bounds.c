@@ -3,6 +3,7 @@
  * A comparison of a column with a constant or a parameter, and `= ANY (constants)`, give a lowest and a highest value; the conjuncts a column has more of are kept as they are.
  */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
@@ -94,12 +95,6 @@ bound_type(Oid t)
 }
 
 /* the integer a constant of the bound's types is, as a column of the type holds it */
-static int64
-bound_int(Oid t, Datum d)
-{
-	return t == INT2OID ? DatumGetInt16(d) : t == INT4OID || t == DATEOID ? DatumGetInt32(d) : DatumGetInt64(d);
-}
-
 /* a constant, or the value this execution gives a parameter, that is no NULL, of a type that bounds a column of vartype */
 static bool
 bound_operand(const BoundCtx *c, const Node *e, Oid vartype, int64 *v)
@@ -120,7 +115,7 @@ bound_operand(const BoundCtx *c, const Node *e, Oid vartype, int64 *v)
 		return false;
 	if (isnull || !bound_type(t) || (vartype == t ? false : !((vartype == INT2OID || vartype == INT4OID || vartype == INT8OID) && (t == INT2OID || t == INT4OID || t == INT8OID))))
 		return false;
-	*v = bound_int(t, d);
+	*v = sift_int_key(t, d);
 	return true;
 }
 

@@ -9,6 +9,7 @@
  * table of many small groups is priced for it (cost.c); a table whose second order is not there, or compact, has its rows read from the units and sorted here.
  */
 #include "postgres.h"
+#include "core/int_key.h"
 #include "core/bounds.h"
 #include "access/relscan.h"
 #include "access/table.h"
@@ -100,21 +101,6 @@ typedef struct OrdMark
 	bool		isnull;
 	ItemPointerData tid;
 } OrdMark;
-
-static int64
-key_of(Oid type, Datum d)
-{
-	switch (type)
-	{
-		case INT2OID:
-			return DatumGetInt16(d);
-		case INT4OID:
-		case DATEOID:
-			return DatumGetInt32(d);
-		default:
-			return DatumGetInt64(d);
-	}
-}
 
 static void
 key_put(Oid type, char *dst, int64 key)
@@ -268,11 +254,11 @@ ord_heap_key(IndexScanDesc scan, ColScanOpaque *so, ItemPointer tid, int64 *key,
 		bool		gnull;
 
 		v = slot_getattr(so->slot, atts[0], &gnull);
-		if (gnull || key_of(o->gtype, v) != o->gcur)
+		if (gnull || sift_int_key(o->gtype, v) != o->gcur)
 			return false;
 	}
 	v = slot_getattr(so->slot, atts[o->pair ? 1 : 0], isnull);
-	*key = *isnull ? 0 : key_of(o->type, v);
+	*key = *isnull ? 0 : sift_int_key(o->type, v);
 	return true;
 }
 
@@ -511,7 +497,7 @@ ord_pair_open(IndexScanDesc scan, ColScanOpaque *so)
 		SIFT_INVARIANT(scan->numberOfKeys == 1 && sk->sk_attno == 1 && sk->sk_strategy == BTEqualStrategyNumber && !(sk->sk_flags & ~SK_ISNULL), "an ordered pair scan with a condition that is not g = value");
 		if (!(sk->sk_flags & SK_ISNULL))
 		{
-			only = key_of(o->gtype, sk->sk_argument);
+			only = sift_int_key(o->gtype, sk->sk_argument);
 			onlyp = &only;
 		}
 	}

@@ -25,6 +25,7 @@
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/sink/ext.h"
+#include "col/f2/agg/two_keys.h"
 #include "core/hash.h"
 
 static bool
@@ -477,8 +478,8 @@ lookup_pay_hash(const SiftStarDim *dim, uint32 row, uint32 pay_mask)
 	return sift_fmix64(h);
 }
 
-static bool
-lookup_pay_eq(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)
+bool
+sift_two_payload_equal(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)
 {
 	for (uint32 m = pay_mask; m != 0; m &= m - 1)
 	{
@@ -537,7 +538,7 @@ lookup_payloads_distinct(const SiftStarDim *dim, uint32 pay_mask)
 		{
 			uint32		at = (uint32) lookup_pay_hash(dim, r - 1, pay_mask) & (size - 1);
 
-			while (rows[at] != 0 && !lookup_pay_eq(dim, rows[at] - 1, r - 1, pay_mask))
+			while (rows[at] != 0 && !sift_two_payload_equal(dim, rows[at] - 1, r - 1, pay_mask))
 				at = (at + 1) & (size - 1);
 			if (rows[at] != 0)
 			{

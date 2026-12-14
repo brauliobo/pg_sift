@@ -2,6 +2,7 @@
  * agg/star/row.c - reading dimension tuples into SiftStarRow cells with key normalization (agg/star/row.h).
  */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "catalog/pg_type_d.h"
 #include "utils/lsyscache.h"
@@ -26,23 +27,6 @@ sift_star_cls_of_type(Oid typid)
 			return SSC_STR;
 		default:
 			return SSC_INT;
-	}
-}
-
-static int64
-int_of(Oid typid, Datum v)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return DatumGetInt16(v);
-		case INT4OID:
-		case DATEOID:
-			return DatumGetInt32(v);
-		case BOOLOID:
-			return DatumGetBool(v);
-		default:
-			return DatumGetInt64(v);
 	}
 }
 
@@ -98,7 +82,7 @@ put_cell(const StarCell *c, Datum v, bool isnull, bool is_key, bool date_to_ts, 
 	else if (is_key && date_to_ts)
 		*i = sift_star_date_to_ts_key(DatumGetDateADT(v));
 	else
-		*i = int_of(c->typid, v);
+		*i = sift_int_key(c->typid, v);
 }
 
 /* the bytes a value of an SSC_INT payload column of the type takes in a dense table: those int_of reads */
@@ -176,8 +160,8 @@ take_period(const SiftAggXDim *xd, TypeCacheEntry *tc, Datum v, bool isnull, Sif
 	row->key_null[0] = isnull;
 	if (empty)
 		return;
-	row->lo = lower.infinite ? PG_INT64_MIN : int_of(xd->ftype[0], lower.val);
-	row->hi = upper.infinite ? PG_INT64_MAX : int_of(xd->ftype[0], upper.val);
+	row->lo = lower.infinite ? PG_INT64_MIN : sift_int_key(xd->ftype[0], lower.val);
+	row->hi = upper.infinite ? PG_INT64_MAX : sift_int_key(xd->ftype[0], upper.val);
 	if ((!lower.infinite && !lower.inclusive && row->lo == PG_INT64_MAX) ||
 		(!upper.infinite && !upper.inclusive && row->hi == PG_INT64_MIN))
 	{

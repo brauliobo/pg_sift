@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs bounded to outer group key vectors for one statement */
 #include "postgres.h"
+#include "core/int_key.h"
 
 #include "miscadmin.h"
 #include "catalog/pg_type_d.h"
@@ -21,6 +22,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/two_scope/int.h"
 #include "core/bounds.h"
+#include "col/f2/agg/two_keys.h"
 #include "core/memtrack.h"
 
 static void
@@ -47,44 +49,7 @@ put_dim_val_to_vec(const SiftF2Scope *sc, int dim, int64 gkey, SiftVec *v, uint3
 	}
 	if (gkey == SIFT_SCOPE_DIM_NULL)
 		return;
-	if (v->type == SVEC_I32)
-		((int32 *) v->data)[n] = (int32) gkey;
-	else if (v->type == SVEC_BOOL)
-		((uint8 *) v->data)[n] = gkey != 0;
-	else
-		((int64 *) v->data)[n] = gkey;
-	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
-}
-
-static void
-put_rdim_val_to_vec(const SiftStarDim *rdim, uint32 row, int pay, SiftVec *v, uint32 n)
-{
-	const uint32 dr = row + 1;
-	uint64		val = 0,
-				nn[SIFT_VEC_WORDS];
-
-	if (v->type == SVEC_STRVIEW)
-	{
-		SiftStrView sv = {0};
-
-		sift_star_gather_str(rdim, pay, &dr, 1, &sv, nn);
-		if (!(nn[0] & 1))
-			return;
-		((SiftStrView *) v->data)[n] = sv;
-	}
-	else
-	{
-		sift_star_gather_bits(rdim, pay, &dr, 1, &val, nn);
-		if (!(nn[0] & 1))
-			return;
-		if (v->type == SVEC_I32)
-			((int32 *) v->data)[n] = (int32) val;
-		else if (v->type == SVEC_BOOL)
-			((uint8 *) v->data)[n] = val != 0;
-		else
-			((int64 *) v->data)[n] = (int64) val;
-	}
-	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+	sift_two_put_int(v, n, gkey);
 }
 
 static void
@@ -136,10 +101,7 @@ build_probe_slot(const TwoScopePlan *tp, const SiftF2Scope *sc, const TwoEmitGro
 						if (nn[0] & 1)
 						{
 							slot->tts_isnull[att - 1] = false;
-							slot->tts_values[att - 1] = typid == INT2OID ? Int16GetDatum((int16) val) :
-								typid == INT4OID ? Int32GetDatum((int32) val) :
-								typid == DATEOID ? DateADTGetDatum((DateADT) val) :
-								typid == BOOLOID ? BoolGetDatum(val != 0) : Int64GetDatum((int64) val);
+							slot->tts_values[att - 1] = sift_int_key_datum(typid, val);
 						}
 					}
 				}
@@ -173,9 +135,7 @@ build_probe_slot(const TwoScopePlan *tp, const SiftF2Scope *sc, const TwoEmitGro
 					else if (gv != SIFT_SCOPE_DIM_NULL)
 					{
 						slot->tts_isnull[att - 1] = false;
-						slot->tts_values[att - 1] = typid == INT2OID ? Int16GetDatum((int16) gv) :
-							typid == INT4OID ? Int32GetDatum((int32) gv) :
-							typid == BOOLOID ? BoolGetDatum(gv != 0) : Int64GetDatum(gv);
+						slot->tts_values[att - 1] = sift_int_key_datum(typid, gv);
 					}
 				}
 				break;
@@ -294,7 +254,7 @@ emit_one_target(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *out
 		else if (kp->kind == STWO_KEY_CONST && !tp->ext->consts[kp->idx]->constisnull)
 			sift_agg_vec_put_datum(&kv_buf[i], 0, tp->outer_spec->key[i].typid, tp->ext->consts[kp->idx]->constvalue);
 		else if (kp->kind == STWO_KEY_RDIM_PAY)
-			put_rdim_val_to_vec(tp->rdim, g->period_row, kp->idx, &kv_buf[i], 0);
+			sift_two_put_payload(tp->rdim, g->period_row + 1, kp->idx, &kv_buf[i], 0);
 		else if (kp->kind == STWO_KEY_MONTH)
 		{
 			((int32 *) kv_buf[i].data)[0] = sift_pag_month_first_day(g->month_bucket);
