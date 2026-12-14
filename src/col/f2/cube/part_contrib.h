@@ -44,14 +44,16 @@ extern bool sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2R
 typedef struct SiftPartContribWriter
 {
 	MemoryContext cx;
+	SiftScopePoolBudget local_budget;
 	SiftScopePool blob_pool;
-	SiftScopePartContribEntry *entries;
+	SiftScopeSort entry_sort;
+	uint64		pool_inline;
 	uint32		nentries;
-	uint32		cap;
 	bool		inited;
 } SiftPartContribWriter;
 
 extern void sift_pcw_init(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline);
+extern void sift_pcw_init_budget(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline, SiftScopePoolBudget *budget);
 extern void sift_pcw_close(SiftPartContribWriter *w);
 extern void sift_pcw_add_bytes(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id,
 							   const char *bytes, uint32 len);

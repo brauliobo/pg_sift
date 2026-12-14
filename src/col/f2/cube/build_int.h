@@ -198,7 +198,9 @@ struct SiftScopeBuild
 	uint32		capnodes;
 	SiftScopePartMapEntry *parts;
 	uint64	   *part_ids;
+	uint64		first_part_id;
 	bool		has_part_ids;
+	bool		multi_part_ids;
 	uint64		cur_part_id;
 	SiftPartContribWriter pcw;
 	SiftScopeSection pcw_sec;

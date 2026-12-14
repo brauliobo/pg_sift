@@ -957,6 +957,8 @@ run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), voi
 	close_file(&b->raw[0].spill.file);
 	close_file(&b->raw[1].spill.file);
 	close_file(&b->pcw.blob_pool.spill.file);
+	close_file(&b->pcw.entry_sort.pool[0].spill.file);
+	close_file(&b->pcw.entry_sort.pool[1].spill.file);
 	drop_em(b->em);
 	b->em = NULL;
 }

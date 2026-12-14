@@ -33,6 +33,8 @@ typedef struct SiftScopeInput
 	uint64		rows;
 	uint64		pages;
 	uint64		max_gen;
+	uint64		first_part_id;
+	bool		multi_part_ids;
 } SiftScopeInput;
 
 typedef struct SiftScopeLeafStats

@@ -62,6 +62,13 @@ input_add(SiftScopeCursor *scan, const SiftPartDesc *d, uint64 part_id)
 	in->pages += SIFT_PAYLOAD_PAGES(d->nbytes);
 	in->max_gen = Max(in->max_gen, d->part_gen);
 	in->granules += part.d.ngranules;
+	if (part_id != 0)
+	{
+		if (in->first_part_id == 0)
+			in->first_part_id = part_id;
+		else if (in->first_part_id != part_id)
+			in->multi_part_ids = true;
+	}
 }
 
 static void
@@ -206,7 +213,7 @@ sift_f2s_cursor_source(SiftScopeCursor *scan)
 	const SiftScopeInput *in = scan->input;
 
 	scan->source = (SiftScopePartSource) {.nparts = in->nparts,.granules = in->granules,.max_gen = in->max_gen,
-		.arg = scan,.write_owners = write_owners,.write = write_parts};
+		.multi_part_ids = in->multi_part_ids,.arg = scan,.write_owners = write_owners,.write = write_parts};
 }
 
 static void

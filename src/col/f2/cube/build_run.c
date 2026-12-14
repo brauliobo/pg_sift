@@ -686,7 +686,7 @@ run_write(SiftScopeBuild *b)
 			sift_sbld_release_open_l1(k);
 			has_extra = true;
 		}
-		if (b->has_part_ids && sift_sbld_l1_meas_only(b) && k->open_part_id != 0)
+		if (b->has_part_ids && b->multi_part_ids && sift_sbld_l1_meas_only(b) && k->open_part_id != 0)
 			sift_sbld_pcontrib_flush_key(b, k);
 		initStringInfo(&rec);
 		put_key(b, k, b->nodes + first, n - first, has_extra ? &extra : NULL, &rec);

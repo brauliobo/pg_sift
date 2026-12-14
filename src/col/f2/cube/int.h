@@ -464,6 +464,7 @@ typedef struct SiftScopePartSource
 	uint64		max_gen;
 	uint64		active_gen;
 	uint64		active_part_id;
+	bool		multi_part_ids;
 	void	   *arg;
 	void		(*write) (void *arg, SiftScopeWrite *out);
 	void		(*write_owners) (void *arg, SiftScopeWrite *out);

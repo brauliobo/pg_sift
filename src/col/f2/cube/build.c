@@ -43,10 +43,11 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->out_cx = MemoryContextGetParent(cx);
 	b->spec = *spec;
 	SIFT_INVARIANT(spec->output == NULL || spec->output->len == 0, "scope build: the output is not empty");
+	b->multi_part_ids = spec->multi_part_ids;
 	if (spec->source != NULL)
 	{
 		b->total_granules = spec->source->granules;
-		b->has_part_ids = spec->source->write_owners != NULL;
+		b->has_part_ids = spec->source->write_owners != NULL; b->multi_part_ids |= spec->source->multi_part_ids;
 	}
 	b->pm = pm;
 	b->nrings = Max(spec->ntopk_rings, 1);
@@ -86,7 +87,10 @@ sift_scope_build_add_part_owned(SiftScopeBuild *b, uint64 part_gen, uint32 ngran
 	b->parts[b->nparts] = (SiftScopePartMapEntry) {part_gen, base, ngranules};
 	b->part_ids[b->nparts++] = part_id;
 	if (part_id != 0)
+	{
 		b->has_part_ids = true;
+		if (b->first_part_id == 0) b->first_part_id = part_id; else if (b->first_part_id != part_id) b->multi_part_ids = true;
+	}
 	b->total_granules += ngranules;
 	OUT_BUILD();
 	return base;

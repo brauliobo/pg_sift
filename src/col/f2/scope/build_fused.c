@@ -484,6 +484,7 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		spec.output = &wb->out;
 		spec.em_dropped = &fs->em_dropped;
 		spec.partial = true;
+		spec.multi_part_ids = (fz->h->nranges > 1);
 		spec.mem_budget = fz->h->mem_budget;
 		spec.pool_limit = sift_scope_inline_pool_cap(Max(fz->h->mem_budget / 8, (uint64) BLCKSZ));
 		wb->b = sift_scope_build_begin(&spec, &wb->pm);

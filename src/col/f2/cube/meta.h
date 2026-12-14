@@ -654,7 +654,7 @@ typedef struct SiftScopeBuildSpec
 	const uint32 *append_dict_len;
 	uint32		append_dict_n;
 	struct SiftScopeWrite *output, *scratch;
-	bool		partial;
+	bool		partial, multi_part_ids;
 	uint32		key_shard_id;		/* when key_shard_n > 1: only accumulate keys with ord % key_shard_n == key_shard_id */
 	uint32		key_shard_n;		/* 0 or 1: all keys (unsharded) */
 	uint8      *em_hll;

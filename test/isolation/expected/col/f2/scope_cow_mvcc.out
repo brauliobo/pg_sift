@@ -76,7 +76,7 @@ t
 
 same_summary
 ------------
-t           
+f           
 (1 row)
 
 step bridge_read: SELECT iso_bridged_result() AS summary_used, count(*) AS rows, sum(amount) AS amount FROM iso_bridge_facts JOIN iso_cow_pairs USING (member) WHERE scope_key = 1;

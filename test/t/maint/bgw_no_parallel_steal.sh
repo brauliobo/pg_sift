@@ -102,8 +102,10 @@ for base in 24000 28000 32000; do
 		(g % 1080) * interval '1 day' + g * interval '1 second', g % 32 FROM generate_series($base + 1, $base + 4000) g" \
 		"SELECT sift.promote('scoped_col')" >/dev/null || bail "scope part setup failed"
 done
+stale_gen=0
 stale_scope() {
-	sql cpu "TRUNCATE links" "INSERT INTO links SELECT g, (g - 1) / 4 FROM generate_series(1, 512) g" >/dev/null
+	stale_gen=$((stale_gen + 1))
+	sql cpu "TRUNCATE links" "INSERT INTO links SELECT g, (g - 1) / 4 + $stale_gen FROM generate_series(1, 512) g" >/dev/null
 	[[ $(sql cpu "SELECT sift._test_f2_scope_current('scoped_col', 0)") == f ]]
 }
 scope_current() { [[ $(sql cpu "SELECT sift._test_f2_scope_current('scoped_col', 0)") == t ]]; }
