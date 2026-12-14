@@ -465,6 +465,7 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 			else
 				pfree(stored);
 		}
+	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg);
 }
 
 typedef struct LookupValidation
@@ -895,12 +896,28 @@ two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen)
 		two_preagg_bind_part(ctx, o);
 	if (o->phys == NULL)
-		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+	{
+		if (ctx->bound && ctx->pb.usable && ctx->pb.stored != NULL && !ctx->pb.stored->rejected)
 		{
-			const SiftDerivedRecord *record = sift_preagg_stored_granule(stored, o);
+			const SiftDerivedRecord *record = sift_preagg_stored_granule(ctx->pb.stored, o);
 
-			if (record != NULL && bind_payload(ctx, o, stored, record))
+			if (record != NULL && bind_payload(ctx, o, ctx->pb.stored, record))
 				return;
 		}
+		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+		{
+			const SiftDerivedRecord *record;
+
+			if (stored->rejected || (ctx->bound && stored == ctx->pb.stored))
+				continue;
+			record = sift_preagg_stored_granule(stored, o);
+			if (record == NULL)
+				continue;
+			if (bind_payload(ctx, o, stored, record))
+				return;
+			if (!ctx->pb.usable)
+				stored->rejected = true;
+		}
+	}
 	bind_payload(ctx, o, NULL, NULL);
 }

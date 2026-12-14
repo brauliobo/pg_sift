@@ -295,6 +295,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		else
 			pfree(stored);
 	}
+	sift_preagg_stored_sort(m->stored, m->spec->derived_list_preagg);
 }
 
 static bool
@@ -373,13 +374,30 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	if (!m->bound || m->part_gen != o->desc->part_gen)
 		sift_agg_map_bind_part(m, o);
 	if (o->phys == NULL)
-		foreach_ptr(SiftPreaggStored, stored, m->stored)
+	{
+		if (m->bound && m->pb.usable && m->pb.stored != NULL && !m->pb.stored->rejected &&
+			(m->pb.stored->granularity == SIFT_PREAGG_GRANULE || o->part->hdr.ngranules == 1))
 		{
-			const SiftDerivedRecord *record = sift_preagg_stored_granule(stored, o);
+			const SiftDerivedRecord *record = sift_preagg_stored_granule(m->pb.stored, o);
 
-			if (record != NULL && (stored->granularity == SIFT_PREAGG_GRANULE || o->part->hdr.ngranules == 1) &&
-				bind_payload(m, o, stored, record))
+			if (record != NULL && bind_payload(m, o, m->pb.stored, record))
 				return;
 		}
+		foreach_ptr(SiftPreaggStored, stored, m->stored)
+		{
+			const SiftDerivedRecord *record;
+
+			if (stored->rejected || (m->bound && stored == m->pb.stored) ||
+				(stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
+				continue;
+			record = sift_preagg_stored_granule(stored, o);
+			if (record == NULL)
+				continue;
+			if (bind_payload(m, o, stored, record))
+				return;
+			if (!m->pb.usable)
+				stored->rejected = true;
+		}
+	}
 	bind_payload(m, o, NULL, NULL);
 }

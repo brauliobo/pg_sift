@@ -127,11 +127,49 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 		return false;
 	}
 	stored->index = derived;
+	stored->ndims = spec->plan.cube[0].ndims;
+	stored->nblocks = RelationGetNumberOfBlocks(derived);
 	stored->guarded = guarded;
 	if (stored->granularity == SIFT_PREAGG_GRANULE)
 		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
 	stored->cd_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg cd stamps");
 	return true;
+}
+
+static int
+cmp_stored_leanest(const void *a, const void *b, void *arg)
+{
+	const SiftPreaggStored *x = *(const SiftPreaggStored *const *) a;
+	const SiftPreaggStored *y = *(const SiftPreaggStored *const *) b;
+	const Oid	preferred = *(const Oid *) arg;
+	const bool	xp = OidIsValid(preferred) && RelationGetRelid(x->index) == preferred;
+	const bool	yp = OidIsValid(preferred) && RelationGetRelid(y->index) == preferred;
+
+	if (x->ndims != y->ndims)
+		return (x->ndims > y->ndims) - (x->ndims < y->ndims);
+	if (x->nblocks != y->nblocks)
+		return (x->nblocks > y->nblocks) - (x->nblocks < y->nblocks);
+	if (xp != yp)
+		return yp - xp;
+	return (RelationGetRelid(x->index) > RelationGetRelid(y->index)) -
+		(RelationGetRelid(x->index) < RelationGetRelid(y->index));
+}
+
+void
+sift_preagg_stored_sort(List *stored, Oid preferred)
+{
+	const int	n = list_length(stored);
+	SiftPreaggStored **arr;
+
+	if (n < 2)
+		return;
+	arr = palloc_array(SiftPreaggStored *, n);
+	for (int i = 0; i < n; i++)
+		arr[i] = list_nth(stored, i);
+	qsort_arg(arr, n, sizeof(*arr), cmp_stored_leanest, &preferred);
+	for (int i = 0; i < n; i++)
+		lfirst(list_nth_cell(stored, i)) = arr[i];
+	pfree(arr);
 }
 
 const SiftAggSpec *

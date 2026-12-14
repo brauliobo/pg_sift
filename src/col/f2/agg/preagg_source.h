@@ -26,8 +26,11 @@ typedef struct SiftPreaggStored
 	bool live;
 	SiftDerivedBase binding;
 	SiftPreaggGranularity granularity;
+	uint8 ndims;
+	BlockNumber nblocks;
 	bool guarded;
 	bool scanned;
+	bool rejected;
 	MemoryContext dv_cx;
 	const SiftDv *dv;
 	uint64 dv_part_gen;
@@ -63,6 +66,7 @@ extern bool sift_preagg_bind_same_layout(const SiftPreaggBindLayout *layout, con
 extern void sift_preagg_bind_save_layout(SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
 
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf);
+extern void sift_preagg_stored_sort(List *stored, Oid preferred);
 extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec);
 extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base,
 												 const SiftColSchema *schema, const SiftColPred *pred, int npred);
