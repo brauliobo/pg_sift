@@ -1277,3 +1277,4 @@ src/col/f2/build/loser.c	src/col/f2/build/stage_merge.c	cursor_
 src/col/f2/scope/members.c	src/col/f2/scope/twohop.c	sift_f2s_
 src/bm25/step_run.c	src/bm25/step.c	
 src/col/f2/derived/am_base.c	src/col/f2/derived/refresh.c	sift_derived_
+src/core/cacheindex.h	src/core/cachebudget.c	find_
