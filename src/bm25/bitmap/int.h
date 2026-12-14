@@ -44,6 +44,7 @@ static inline int64_t or_cur_gid(const sift_cur *k) { return k->state == 1 ? (in
 
 static inline bool or_before(const void *unused, sift_cur *const *a, sift_cur *const *b)
 {
+	(void) unused;
 	return or_cur_gid(*a) < or_cur_gid(*b);
 }
 

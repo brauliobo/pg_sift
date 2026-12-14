@@ -408,15 +408,15 @@ move_pieces(Relation rel, SiftTailKind kind, const TailItem *it, const SiftTailP
 			moved = move_scope(rel, kind, it, part, cut, whole);
 		else if (sift_part_lock_acquire(rel, it->entry->part_id, SIFT_PART_COMPACT, ExclusiveLock, true))
 		{
-			PG_TRY();
+			PG_TRY(part);
 			{
 				moved = move_pieces_locked(rel, it, cut, whole);
 			}
-			PG_FINALLY();
+			PG_FINALLY(part);
 			{
 				sift_part_lock_release(rel, it->entry->part_id, SIFT_PART_COMPACT, ExclusiveLock);
 			}
-			PG_END_TRY();
+			PG_END_TRY(part);
 		}
 	}
 	PG_CATCH();

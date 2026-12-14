@@ -48,7 +48,7 @@ build() { SIFT_MAKE_JOBS=${SIFT_MAKE_JOBS:-$((JOBS < 4 ? JOBS : 4))} sift_make 4
 
 canary() {
 	asan_server || { echo "SKIP: server is not the ASan flavor"; return 0; }
-	gcc -shared -fPIC -fsanitize=address -I"$(pg_config --includedir-server)" -o "$OUT/asan_canary.so" \
+	gcc -Werror -shared -fPIC -fsanitize=address -I"$(pg_config --includedir-server)" -o "$OUT/asan_canary.so" \
 		"$REPO/test/fuzz/asan_canary.c" || return 1
 	local old f moved=0
 	old=$(ls "$TMP"/sanitizer 2>/dev/null || true)

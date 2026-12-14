@@ -765,7 +765,7 @@ count_union_arms(const Query *uq, const Node *n)
 		return 0;
 	if (IsA(n, RangeTblRef))
 	{
-		const Index rti = castNode(RangeTblRef, n)->rtindex;
+		const Index rti = ((const RangeTblRef *) n)->rtindex;
 		const RangeTblEntry *rte = rti >= 1 && rti <= list_length(uq->rtable) ? rt_fetch(rti, uq->rtable) : NULL;
 		const Query *sub = rte != NULL && rte->rtekind == RTE_SUBQUERY ? rte->subquery : NULL;
 
@@ -781,7 +781,8 @@ count_union_arms(const Query *uq, const Node *n)
 			return count_union_arms(sub, sub->setOperations);
 		return 1;
 	}
-	s = castNode(SetOperationStmt, n);
+	Assert(IsA(n, SetOperationStmt));
+	s = (const SetOperationStmt *) n;
 	return count_union_arms(uq, s->larg) + count_union_arms(uq, s->rarg);
 }
 

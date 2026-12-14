@@ -188,7 +188,7 @@ case_set_str(int n)
 		SiftStrView target = make_view(sb[tid], str_len[tid]);
 
 		BUILD_REF(ref, n, ids[i] == tid);
-		PRED_CHECK("cmp_strview_eq", k->cmp_strview_eq(got, sv, n, target));
+		PRED_CHECK("cmp_strview_eq", k->cmp_strview_eq(got, sv, NULL, n, target));
 	}
 	for (int trial = 0; trial < 6; trial++)
 	{

@@ -210,8 +210,6 @@ appendStringInfo(StringInfo s, const char *fmt,...)
 
 static jmp_buf try_jmp;
 static bool armed;
-static bool invariant_try;
-static const char *invariant_substr;
 void		(*pgshim_error_hook) (void);
 int			pgshim_sqlstate;
 char		pgshim_errmsg[512];
@@ -326,26 +324,23 @@ pgshim_try(void (*fn) (void *), void *arg)
 	return true;
 }
 
+#ifdef USE_ASSERT_CHECKING
+static bool invariant_try;
+static const char *invariant_substr;
+
 bool
 pgshim_try_invariant(void (*fn) (void *), void *arg, const char *assert_substr)
 {
-	if (_setjmp(try_jmp))
-	{
-		invariant_try = false;
-		invariant_substr = NULL;
-		return false;
-	}
+	bool		ok;
+
 	invariant_substr = assert_substr;
 	invariant_try = true;
-	armed = true;
-	fn(arg);
-	armed = false;
+	ok = pgshim_try(fn, arg);
 	invariant_try = false;
 	invariant_substr = NULL;
-	return true;
+	return ok;
 }
 
-#ifdef USE_ASSERT_CHECKING
 void
 ExceptionalCondition(const char *conditionName, const char *fileName, int lineNumber)
 {
@@ -354,12 +349,16 @@ ExceptionalCondition(const char *conditionName, const char *fileName, int lineNu
 		strlcpy(pgshim_errmsg, conditionName != NULL ? conditionName : "Assert", sizeof(pgshim_errmsg));
 		snprintf(pgshim_errloc, sizeof(pgshim_errloc), "%s:%d Assert", fileName, lineNumber);
 		armed = false;
-		invariant_try = false;
-		invariant_substr = NULL;
 		_longjmp(try_jmp, 1);
 	}
 	fprintf(stderr, "TRAP: failed Assert(\"%s\"), File: \"%s\", Line: %d\n", conditionName, fileName, lineNumber);
 	abort();
+}
+#else
+bool
+pgshim_try_invariant(void (*fn) (void *), void *arg, const char *assert_substr)
+{
+	return pgshim_try(fn, arg);
 }
 #endif
 

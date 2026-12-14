@@ -153,7 +153,7 @@ bench_main(void)
 	BENCH("cmp2_f64", k->cmp2_f64(o, vf, wf, n, SCMP_LT));
 	BENCH("lut_u32", k->lut_u32(o, vu, n, 1000, 256, lut));
 	BENCH("in_set_i64 (8)", k->in_set_i64(o, v64, n, set, 8));
-	BENCH("cmp_strview_eq", k->cmp_strview_eq(o, sv, n, target));
+	BENCH("cmp_strview_eq", k->cmp_strview_eq(o, sv, NULL, n, target));
 	BENCH("stream_run_ne_i64", k->stream_run_ne_i64(o, v64, m2, n));
 	BENCH("hash_i32", k->hash_i32(h, v32, NULL, n, true));
 	BENCH("hash_i32 sel", k->hash_i32(h, v32, sel, nsel, true));

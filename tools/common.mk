@@ -4,7 +4,7 @@
 include ../../test/common/rules.mk
 KT       = ../kernels
 # Same code generation flags as the extension (Makefile PG_CFLAGS)
-CFLAGS   = -std=gnu11 -O2 -g $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Wextra \
+CFLAGS   = -std=gnu11 -O2 -g $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wextra \
            -Wno-unused-parameter -Wno-sign-compare $(SIFT_INC) -I$(PGINC) $(SIFT_PGCPP)
 LDLIBS   = -lm -lpthread
 ifdef SANITIZE

@@ -53,8 +53,8 @@ typedef struct Chunk
 	uint64		gen;
 } Chunk;
 
-static Chunk arena = {&arena, &arena, 0, 0};
-static Chunk kept = {&kept, &kept, 0, 0};	/* the chunks pgshim_keep made permanent, never freed at a reset */
+static Chunk arena = {.prev = &arena, .next = &arena};
+static Chunk kept = {.prev = &kept, .next = &kept};	/* the chunks pgshim_keep made permanent, never freed at a reset */
 static MemoryContextCallback *reset_cbs;
 static size_t live;
 static size_t peak_baseline;

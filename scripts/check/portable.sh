@@ -55,7 +55,7 @@ if command -v "${CC:-cc}" >/dev/null; then
 		load=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 		(( load <= 4 )) || load=$((load - 4))
 		LC_ALL=C nice -n 10 make -s -j"${PORTABLE_JOBS:-4}" -l "$load" -C "$ROOT/sqlite" CC="$make_cc" B="$b" OPT="-O0 -g0" \
-			EXTRA="-Wl,--no-undefined -Werror=implicit-function-declaration" all "$b/col-smoke" >"$b/make.log" 2>&1 \
+			EXTRA="-Wl,--no-undefined" all "$b/col-smoke" >"$b/make.log" 2>&1 \
 			|| { grep -E "undefined|error" "$b/make.log" | head -n 15; echo "the SQLite build does not compile or link without undefined symbols: a portable file needs a PostgreSQL-only symbol or a function the SQLite host does not have"; exit 1; }
 		built_by_make=1
 	fi
@@ -65,7 +65,7 @@ if command -v "${CC:-cc}" >/dev/null; then
 		# skip files already compiled by sqlite/Makefile above (on non-x86_64, x86 SIMD files are excluded by sqlite/Makefile and still get syntax-checked here)
 		[[ $built_by_make == 0 || ! -f $b/${f%.c}.o ]] || continue
 		(( running < slots )) || { wait -n; running=$((running - 1)); }
-		{ "${CC:-cc}" -fsyntax-only -Werror=implicit-function-declaration -Wno-unused-function -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I"$ROOT/sqlite/host" -I"$SRC" -I"$ROOT/sqlite" "$SRC/$f" >"$cc_dir/${f//\//_}.log" 2>&1 \
+		{ "${CC:-cc}" -fsyntax-only -Werror -Wno-unused-function -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I"$ROOT/sqlite/host" -I"$SRC" -I"$ROOT/sqlite" "$SRC/$f" >"$cc_dir/${f//\//_}.log" 2>&1 \
 			|| { cat "$cc_dir/${f//\//_}.log"; echo "$f: does not compile against the portable host (sqlite/host/host.h): a PostgreSQL-only symbol, or one the host must provide"; } >"$cc_dir/${f//\//_}.bad"; } &
 		running=$((running + 1))
 	done

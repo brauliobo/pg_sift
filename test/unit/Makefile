@@ -13,6 +13,7 @@
 # stubs that trap. The set-up thread allocates with pgshim and the workers (unit_run_workers of check.h) must not.
 # The tests of a subsystem come from one mk/*.mk.
 include ../common/rules.mk
+.DEFAULT_GOAL := all
 OUT     ?= /tmp/sift-unit
 MODE    ?= plain
 B        = $(OUT)/$(MODE)

@@ -3,7 +3,7 @@
 # (utils/timestamp.h: GetCurrentTimestamp in col/f1/maint/net.c was an implicit declaration, an error of the hosted PostgreSQL 19 and package jobs, 2026-11-03). The table is scripts/check/pg-includes.tsv:
 # a regular expression of the symbols, TAB, the headers that declare them (any of the list satisfies the rule), one row per family; a symbol a compile against a newer server found missing is a row.
 # A header another one pulled in can also differ by flavour (the files compiled only with SIFT_TESTING or SIFT_VULKAN are empty in the release one): where the server's headers are installed,
-# each .c file is also compiled without code generation (-fsyntax-only, 4 at a time, warnings kept out of the answer, an implicit declaration an error as in the Makefile) in the release
+# each .c file is also compiled without code generation (-fsyntax-only, 4 at a time, warnings treated as errors as in the Makefile) in the release
 # flavour and, when it names the macro or includes a file of src/ that does, with -DSIFT_TESTING and with -DSIFT_VULKAN. The Vulkan declarations are in the tree: it needs no SDK header.
 # A cached pass holds while the toolchain, the content of every file the compiler read (-MD) and which search candidates of the names they include exist are the same.
 # SIFT_LINT_NOCACHE=1 runs every compile. By default, use pg_config on PATH and one of each major built by scripts/build/pg-assert.sh
@@ -173,7 +173,7 @@ def compile_failures(root, jobs, server, cache):
         (gen / 'core').mkdir()
         for name in ('build_id', 'code_id'):
             (gen / f'core/{name}.h').write_text(f'#define SIFT_{name.upper()} "check"\n')
-        cmd = [os.environ.get('CC', 'cc'), '-fsyntax-only', '-Werror=implicit-function-declaration',
+        cmd = [os.environ.get('CC', 'cc'), '-fsyntax-only', '-Werror',
                '-D_GNU_SOURCE', '-Isrc', '-I' + temp, *flags]
         stamp, dirs = toolchain(root, cmd, gen, pg_config) if cache else (None, [])
 
@@ -264,7 +264,7 @@ if args.selftest:
             assert compile_failures(Path(d), todo, server, cache) == ([], 0), 'a pass is not remembered'
             open(os.path.join(d, 'src', 'defs.inc'), 'w').write('int h(void);\nint h2(void);\n')
             assert compile_failures(Path(d), todo, server, cache) == ([], 1), 'only the transitive includer should recompile'
-            open(os.path.join(d, 'src', 'defs.inc'), 'w').write('#error edited transitive include\n')
+            open(os.path.join(d, 'src', 'defs.inc'), 'w').write('int h(void);\n#warning edited transitive include\n')
             failed, compiled = compile_failures(Path(d), todo, server, cache)
             assert compiled == 1 and [f for f, _, _ in failed] == ['src/a.c'], 'the edited angle-bracket include must fail'
             open(os.path.join(d, 'src', 'postgres.h'), 'w').write('#error shadowed server header\n')
@@ -310,11 +310,13 @@ if args.selftest:
             probe(a, 'computed', (1, 1), 'a header that shadows a computed include')
             has_embed = subprocess.run([os.environ.get('CC', 'cc'), '-fsyntax-only', '-x', 'c', '-'], input='#ifndef __has_embed\n#error\n#endif\n',
                                        text=True, capture_output=True).returncode == 0
+            for text in ('#include \\ \nH\n', '#import H\n', '#import "h.h"\n', "int o = '/*';\n#include H\nint c = '*/';\n"):
+                assert includes(text) is None, text
             for n, (text, name) in enumerate(form for form in (
                     ('#include /* c */ H\n', 'h.h'), ('#/**/include H\n', 'h.h'), ('#include \\\nH\n', 'h.h'),
-                    ('#include \\\r\nH\r\n', 'h.h'), ('#include \\ \nH\n', 'h.h'), ('%:include H\n', 'h.h'), ('%:include "h.h"\n', 'h.h'),
-                    ('#import H\n', 'h.h'), ('#import "h.h"\n', 'h.h'), ('char *o = "/*";\n#include H\nchar *c = "*/";\n', 'h.h'),
-                    ("int o = '/*';\n#include H\nint c = '*/';\n", 'h.h'), ('#include "dir//h.h"\n', 'dir/h.h'),
+                    ('#include \\\r\nH\r\n', 'h.h'), ('%:include H\n', 'h.h'), ('%:include "h.h"\n', 'h.h'),
+                    ('char *o = "/*";\n#include H\nchar *c = "*/";\n', 'h.h'),
+                    ('#include "dir//h.h"\n', 'dir/h.h'),
                     ('#include "x/*y*/h.h"\n', 'x/*y*/h.h'), ('#if __has_include(H)\n#error found\n#endif\n', 'new.h'),
                     ('#define HAS __has_include\n#if HAS(H)\n#error found\n#endif\n', 'new.h'),
                     ('#if __has_embed(H)\n#error found\n#endif\n', 'new.h'), ('#if __has_embed("new.h")\n#error found\n#endif\n', 'new.h')) if has_embed or '__has_embed' not in form[0]):

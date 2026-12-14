@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -13,8 +14,7 @@ MemoryContext CurrentMemoryContext = (MemoryContext) 1;
 
 typedef struct Chunk
 {
-	size_t		size;
-	size_t		pad[3];
+	_Alignas(max_align_t) size_t size;
 } Chunk;
 
 static void *
@@ -36,6 +36,24 @@ void *
 palloc(Size size)
 {
 	return chunk_alloc(size, false);
+}
+
+void *
+palloc_mul(Size a, Size b)
+{
+	Size		size;
+
+	if (__builtin_mul_overflow(a, b, &size))
+		abort();
+	return palloc(size);
+}
+
+void *
+palloc_aligned(Size size, Size alignto, int flags)
+{
+	if (alignto > _Alignof(Chunk))
+		abort();
+	return chunk_alloc(size, flags & MCXT_ALLOC_ZERO);
 }
 
 void *

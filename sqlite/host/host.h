@@ -208,21 +208,13 @@ extern int errhint(const char *fmt,...) pg_attribute_printf(1, 2);
 
 #define ereport(elevel, ...) \
 	do { \
-		const int elevel_ = (elevel); \
-		if (errstart(elevel_, NULL)) \
+		if (errstart(elevel, NULL)) \
 			__VA_ARGS__, errfinish(__FILE__, __LINE__, __func__); \
-		if (elevel_ >= ERROR) \
+		if (__builtin_constant_p(elevel) && (elevel) >= ERROR) \
 			pg_unreachable(); \
 	} while (0)
 
-#define elog(elevel, ...) \
-	do { \
-		const int elevel_ = (elevel); \
-		if (errstart(elevel_, NULL)) \
-			errmsg_internal(__VA_ARGS__), errfinish(__FILE__, __LINE__, __func__); \
-		if (elevel_ >= ERROR) \
-			pg_unreachable(); \
-	} while (0)
+#define elog(elevel, ...) ereport(elevel, errmsg_internal(__VA_ARGS__))
 
 /* The last ERROR: message, and a handler stack. SQ_TRY { ... } SQ_CATCH { sq_errmsg() } SQ_END */
 typedef struct SqErrorFrame

@@ -143,7 +143,7 @@ first_union_arm(const Query *sub)
 		return sub;
 	while (IsA(n, SetOperationStmt))
 	{
-		const SetOperationStmt *s = castNode(SetOperationStmt, n);
+		const SetOperationStmt *s = (const SetOperationStmt *) n;
 
 		if (s->op != SETOP_UNION || !s->all)
 			return NULL;
@@ -152,7 +152,7 @@ first_union_arm(const Query *sub)
 	if (!IsA(n, RangeTblRef))
 		return NULL;
 	{
-		const RangeTblEntry *rte = rt_fetch(castNode(RangeTblRef, n)->rtindex, sub->rtable);
+		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) n)->rtindex, sub->rtable);
 
 		return rte->rtekind == RTE_SUBQUERY ? first_union_arm(rte->subquery) : NULL;
 	}

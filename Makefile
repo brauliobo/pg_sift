@@ -30,7 +30,6 @@ regress-results-dirs: ; @mkdir -p $(sort $(addprefix test/results/,$(dir $(REGRE
 # to fixed prefixes, so that the debug info and __FILE__ do not tell the checkouts apart or hold the path of the machine that built the library.
 SIFT_SRCDIR = $(patsubst %/,%,$(or $(srcdir),.))
 PG_CPPFLAGS = $(addprefix -I$(SIFT_SRCDIR)/,$(SIFT_INCDIRS)) $(SIFT_FMV_CPPFLAGS)
-# an implicit declaration is an error: gcc 13 only warns, and a function taken to return int cuts a pointer to 32 bits (an include dropped from a file whose code is built only with assertions did that)
 SIFT_CCACHE ?= auto
 SIFT_FAST_DEBUG ?= 1
 SIFT_USE_CCACHE := $(and $(filter-out 0,$(SIFT_CCACHE)),$(shell command -v ccache 2>/dev/null))
@@ -43,7 +42,7 @@ export CCACHE_NOHASHDIR ?= 1
 export CCACHE_SLOPPINESS ?= time_macros,include_file_mtime,file_stat_matches
 endif
 SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(SIFT_SRCDIR))=.
-PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror=implicit-function-declaration -pthread $(SIFT_BASE_ISA)
+PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror -pthread $(SIFT_BASE_ISA)
 SHLIB_LINK += -pthread
 # PGXS inherits -flto=auto from some distributions' pg_config: a link step that starts one job per core.
 # Off by default; SIFT_LTO=1 enables it with at most 4 jobs. Switching it needs `make clean`.

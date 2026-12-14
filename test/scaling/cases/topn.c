@@ -16,14 +16,18 @@ run_topn(uint32_t n)
 	SiftTournSpec spec = {.nkeys = 1, .limit = K};
 	SiftTournament *t = sift_tourn_create(CurrentMemoryContext, &spec, 0, NULL);
 	SiftTopNWinRow *rows = calloc(n, sizeof(SiftTopNWinRow));
-	uint32		got;
+	SiftTopNWinRow row;
+	uint32		got = 0;
 
 	for (uint32_t i = 0; i < n; i++)
 		rows[i] = (SiftTopNWinRow) {.key = {(int64) (n - i)}, .tid = i};
 	OP_BEGIN();
 	for (uint32_t i = 0; i < n; i++)
 		sift_tourn_offer(t, &rows[i]);
-	if (sift_tourn_result(t, &got) == NULL || got != K)
+	sift_tourn_finish(t);
+	while (sift_tourn_next(t, &row))
+		got++;
+	if (got != K)
 		abort();
 	OP_END();
 	sift_tourn_free(t);

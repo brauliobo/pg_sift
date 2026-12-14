@@ -61,14 +61,14 @@ sift_agg_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, dou
 }
 
 static bool subpath_has_gather(const Path *p);
+static bool list_has_gather(const List *paths);
 
 Path *
 sift_agg_make_parallel_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, int nworkers, List *pathkeys, List *custom_private, List *custom_paths)
 {
 	Path	   *p = sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths);
 
-	foreach_ptr(Path, child, custom_paths)
-		Assert(!subpath_has_gather(child));
+	Assert(!list_has_gather(custom_paths));
 	p->parallel_aware = true;
 	p->parallel_safe = true;
 	p->parallel_workers = nworkers;
@@ -363,8 +363,6 @@ total_cost_order(const ListCell *a, const ListCell *b)
 {
 	return compare_path_costs(lfirst(a), lfirst(b), TOTAL_COST);
 }
-
-static bool subpath_has_gather(const Path *p);
 
 static bool
 list_has_gather(const List *paths)

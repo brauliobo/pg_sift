@@ -5,6 +5,7 @@
 # is compiled against the MariaDB headers only.
 cmake_minimum_required(VERSION 3.16)
 project(sift_mariadb C)
+add_compile_options(-Werror)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS ON)

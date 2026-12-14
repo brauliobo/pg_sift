@@ -349,6 +349,6 @@ size_t sift_encode(const sift_tid *t, const uint8_t *tf, const uint8_t *ub, uint
 
 size_t sift_keylist_encode(const sift_tid *t, uint32_t n, uint8_t *out)
 {
-	static const sift_enc_opts o = { SIFT_LIST, 0, 0, 0 };
+	static const sift_enc_opts o = { .kind = SIFT_LIST };
 	return sift_encode(t, NULL, NULL, n, &o, out);
 }

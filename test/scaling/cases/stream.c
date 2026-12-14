@@ -14,7 +14,7 @@ run_stream(uint32_t nparts)
 {
 	SiftStreamExec se;
 
-	sift_stream_init(&se, 1, false, false, 0, 10, NULL, NULL, NULL);
+	sift_stream_init(&se, 1, 0, false, false, 0, 10, NULL, NULL, NULL);
 	OP_BEGIN();
 	for (uint32_t i = 0; i < nparts; i++)
 		sift_stream_add_source(&se, NULL, NULL);

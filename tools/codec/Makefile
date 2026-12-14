@@ -1,7 +1,7 @@
 # Standalone codec harness.  Build: nice make -j4; tests: make test; data: make data
 include ../../test/common/rules.mk
 CFLAGS  ?= -O2 -g
-CFLAGS  += -std=gnu11 $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Wextra -Wno-unused-function $(SIFT_INC) $(SIFT_TEST_INC) -isystem $(PGINC) $(PGCPPFLAGS)
+CFLAGS  += -std=gnu11 $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wextra -Wno-unused-function $(SIFT_INC) $(SIFT_TEST_INC) -isystem $(PGINC) $(PGCPPFLAGS)
 CFLAGS_cpushim = -DSIFT_CPUSHIM_DETECT_ONLY -DSIFT_CPUSHIM_NO_SIFT_K
 LIB      = $(SRC)/bm25/bitmap/bitmap.c $(SRC)/bm25/blob.c $(SRC)/bm25/bitmap/scalar.c $(SRC)/bm25/bitmap/avx2.c $(SRC)/bm25/bitmap/avx512.c $(SRC)/bm25/bitmap/neon.c
 HDR      = $(SRC)/bm25/bitmap/bitmap.h $(SRC)/bm25/bitmap/int.h $(SRC)/bm25/bitmap/kern.h
@@ -30,7 +30,7 @@ ROAR_CFLAGS = -DHAVE_ROARING -I$(ROARING)
 ROAR_OBJ    = $(OUT)/obj/roaring.o
 $(ROAR_OBJ): $(ROARING)/roaring.c
 	@mkdir -p $(@D)
-	$(CC) -O2 -g -c -o $@ $<
+	$(CC) -O2 -g -Werror -c -o $@ $<
 endif
 
 $(OUT)/bench: bench.c data.h baselines.h $(OBJ) $(ROAR_OBJ) $(HDR)

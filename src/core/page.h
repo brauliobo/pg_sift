@@ -69,7 +69,7 @@ typedef struct SiftPageOpaqueData
 
 typedef SiftPageOpaqueData *SiftPageOpaque;
 
-#define SiftPageGetOpaque(page) ((SiftPageOpaque) PageGetSpecialPointer(page))
+#define SiftPageGetOpaque(page) ((SiftPageOpaque) PageGetSpecialPointer((Page) (page)))
 #define SIFT_PAGE_DATA_OFFSET	MAXALIGN(SizeOfPageHeaderData)
 #define SIFT_PAGE_PAYLOAD \
 	(BLCKSZ - SIFT_PAGE_DATA_OFFSET - MAXALIGN(sizeof(SiftPageOpaqueData)))

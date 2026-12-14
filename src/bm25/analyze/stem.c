@@ -146,16 +146,21 @@ exception1(Word *w)
 static bool
 prelude(Word *w)
 {
+	const int	skip = w->w[0] == '\'';
 	bool		y_found = false;
 
-	if (w->w[0] == '\'')
-		memmove(w->w, w->w + 1, --w->len);
+	w->len -= skip;
 	for (int i = 0; i < w->len; i++)
-		if (w->w[i] == 'y' && (i == 0 || is_v(w->w[i - 1])))
+	{
+		char		c = w->w[i + skip];
+
+		if (c == 'y' && (i == 0 || is_v(w->w[i - 1])))
 		{
-			w->w[i] = 'Y';
+			c = 'Y';
 			y_found = true;
 		}
+		w->w[i] = c;
+	}
 	return y_found;
 }
 

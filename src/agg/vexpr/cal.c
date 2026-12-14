@@ -349,7 +349,7 @@ vcal_extract(void *out, const void *a, bool is_date, uint16 n, SiftVxField field
 	uint64		sp[SIFT_VEC_WORDS],
 				pos_sp[SIFT_VEC_WORDS];
 	const int64 *off = no_offset;
-	bool		any_special;
+	bool		any_special = false;
 
 	/* out may be a: the infinities and their signs are read before the first write */
 	for (int w = 0; w < (n + 63) / 64; w++)
@@ -362,10 +362,10 @@ vcal_extract(void *out, const void *a, bool is_date, uint16 n, SiftVxField field
 			sp[w] |= (uint64) (is_date ? (dt[i] == INT32_MIN || dt[i] == INT32_MAX) : is_special_ts(ts[i])) << j;
 			pos_sp[w] |= (uint64) (is_date ? dt[i] == INT32_MAX : ts[i] == INT64_MAX) << j;
 		}
+		any_special |= sp[w] != 0;
 		special[w] = is_infinity_extract(field) ? 0 : sp[w];
 	}
 	/* an infinity is computed as 2000-01-01, so that no field overflows on it, and answered at the end */
-	any_special = first_row(sp, n) >= 0;
 	if (any_special)
 	{
 		int32	   *fdt = (int32 *) finite;

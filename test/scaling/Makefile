@@ -5,7 +5,7 @@ OUT     ?= /tmp/sift-scaling-c$(if $(SAN),-san)
 SHELL    = bash
 COV      = -fsanitize-coverage=trace-pc,trace-cmp
 SANFLAGS = $(if $(SAN),$(SAN_ASAN))
-CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(SIFT_PREFIX_MAP) -Wall -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
+CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(SIFT_PREFIX_MAP) -Wall -Werror -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
 LDFLAGS  = $(SANFLAGS) -no-pie -Wl,--wrap=memcpy,--wrap=memmove -Wl,--unresolved-symbols=ignore-all
 LDLIBS   = -lm
 

@@ -37,7 +37,13 @@ static const char *rep_name[NREP] = { "auto", "list", "grouped", "bitmap", "arra
 
 static void sizes(void)
 {
-	static const sift_enc_opts eo[] = { { 0, 0, 0, 0 }, { SIFT_LIST, 0, 0, 0 }, { SIFT_GROUPED, 0, 0, 0 }, { SIFT_GROUPED, SIFT_CT_BITMAP, 0, 0 }, { SIFT_GROUPED, SIFT_CT_ARRAY, 0, 0 } };
+	static const sift_enc_opts eo[] = {
+		{ 0 },
+		{ .kind = SIFT_LIST },
+		{ .kind = SIFT_GROUPED },
+		{ .kind = SIFT_GROUPED, .ctype = SIFT_CT_BITMAP },
+		{ .kind = SIFT_GROUPED, .ctype = SIFT_CT_ARRAY }
+	};
 	double bytes[NCLASS][NREP] = { { 0 } }, grouped_terms[NCLASS] = { 0 };
 	uint64_t post[NCLASS] = { 0 }, terms[NCLASS] = { 0 }, gbitmap = 0, garray = 0, wh[65] = { 0 };
 	uint8_t *blob = malloc(sift_encode_bound((uint32_t)C.nd));
@@ -219,7 +225,12 @@ static void make_queries(void)
 		Q[Q_HR][p] = (query){ { pick(H, ~0u), pick(R, M), 0 }, 2 };
 		Q[Q_H3][p] = (query){ { pick(H, ~0u), pick(H, ~0u), pick(M, H) }, 3 };
 	}
-	static const sift_enc_opts eo[] = { { 0, 0, 0, 0 }, { SIFT_GROUPED, 0, 0, 0 }, { SIFT_GROUPED, SIFT_CT_BITMAP, 0, 0 }, { SIFT_LIST, 0, 0, 0 } };
+	static const sift_enc_opts eo[] = {
+		{ 0 },
+		{ .kind = SIFT_GROUPED },
+		{ .kind = SIFT_GROUPED, .ctype = SIFT_CT_BITMAP },
+		{ .kind = SIFT_LIST }
+	};
 	uint32_t *docs = malloc(C.nd * 4), *keys = malloc(C.nd * 4);
 	for (int q = 0; q < NQ; q++)
 		for (int p = 0; p < NPAIR; p++)

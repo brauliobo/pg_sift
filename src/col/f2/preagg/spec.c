@@ -89,7 +89,7 @@ filter_columns(Node *node, void *arg)
 static bool
 read_cut(Node *node, double *cut)
 {
-	const A_Const *literal = IsA(node, A_Const) ? (const A_Const *) node : NULL;
+	A_Const	   *literal = IsA(node, A_Const) ? (A_Const *) node : NULL;
 
 	if (literal == NULL || literal->isnull)
 		return false;

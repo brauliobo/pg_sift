@@ -116,8 +116,8 @@ sift_kll_weight(const SiftKll *s)
 {
 	uint64		w = 0;
 
-	for (unsigned h = 0; h < s->nlevels; h++)
-		w += (uint64) (s->lvl[h + 1] - s->lvl[h]) << h;
+	for (unsigned h = s->nlevels; h > 0; h--)
+		w = 2 * w + (s->lvl[h] - s->lvl[h - 1]);
 	return w;
 }
 
