@@ -11,8 +11,97 @@
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+#include "utils/hsearch.h"
 
 #include "col/scope/make.c"
+
+struct HTAB
+{
+	Size		keysize;
+	Size		entrysize;
+	long		n;
+	long		cap;
+	char	   *data;
+	bool	   *used;
+};
+
+MemoryContext
+sift_cache_root_context(void)
+{
+	return NULL;
+}
+
+void
+sift_cache_destroy_hash(HTAB *h)
+{
+	if (h == NULL)
+		return;
+	free(h->data);
+	free(h->used);
+	free(h);
+}
+
+HTAB *
+hash_create(const char *tabname, long nelem, const HASHCTL *info, int flags)
+{
+	HTAB	   *h = calloc(1, sizeof(HTAB));
+
+	(void) tabname;
+	(void) flags;
+	h->keysize = info->keysize;
+	h->entrysize = info->entrysize;
+	h->cap = Max(nelem, 16);
+	h->data = calloc((size_t) h->cap, h->entrysize);
+	h->used = calloc((size_t) h->cap, sizeof(bool));
+	return h;
+}
+
+long
+hash_get_num_entries(HTAB *hashp)
+{
+	return hashp != NULL ? hashp->n : 0;
+}
+
+void *
+hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
+{
+	long		free_slot = -1;
+
+	for (long i = 0; i < hashp->cap; i++)
+	{
+		if (hashp->used[i])
+		{
+			void	   *ent = hashp->data + (size_t) i * hashp->entrysize;
+
+			if (memcmp(ent, keyPtr, hashp->keysize) == 0)
+			{
+				if (foundPtr != NULL)
+					*foundPtr = true;
+				if (action == HASH_REMOVE)
+				{
+					hashp->used[i] = false;
+					hashp->n--;
+				}
+				return ent;
+			}
+		}
+		else if (free_slot < 0)
+			free_slot = i;
+	}
+	if (foundPtr != NULL)
+		*foundPtr = false;
+	if (action == HASH_ENTER && free_slot >= 0)
+	{
+		void	   *ent = hashp->data + (size_t) free_slot * hashp->entrysize;
+
+		memset(ent, 0, hashp->entrysize);
+		memcpy(ent, keyPtr, hashp->keysize);
+		hashp->used[free_slot] = true;
+		hashp->n++;
+		return ent;
+	}
+	return NULL;
+}
 
 static SubTransactionId cur_sub = 1;
 

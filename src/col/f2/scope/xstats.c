@@ -22,6 +22,22 @@ static void
 xs_add(SiftScopeExecStats *into, const SiftScopeExecStats *x)
 {
 	sift_delta_stats_merge(&into->delta, &x->delta);
+	into->years += x->years;
+	into->months += x->months;
+	into->dayblocks += x->dayblocks;
+	into->slice_fallbacks += x->slice_fallbacks;
+	into->slice_why = into->slice_why != NULL ? into->slice_why : x->slice_why;
+	into->l1_mask_scans += x->l1_mask_scans;
+	into->l1_mask_granules += x->l1_mask_granules;
+	into->pd_memo += x->pd_memo;
+	into->pd_hash += x->pd_hash;
+	into->pd_granule += x->pd_granule;
+	into->added_rows += x->added_rows;
+	into->added_parts += x->added_parts;
+	into->added_slabs += x->added_slabs;
+	into->gone_rows += x->gone_rows;
+	into->gone_grans += x->gone_grans;
+	into->dv_rows_decoded += x->dv_rows_decoded;
 	cache_add(&into->dv_delta, &x->dv_delta);
 	cache_add(&into->slab, &x->slab);
 	cache_add(&into->gone, &x->gone);

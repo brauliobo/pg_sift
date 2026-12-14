@@ -177,6 +177,7 @@ LIB_core/f2/fsm = core/f2/fsm/lists.c
 
 TESTS += col/scope/journal_pending
 AUTOSTUB += col/scope/journal_pending
+LIB_col/scope/journal_pending = core/cache_slot.c
 
 TESTS += col/f2/preagg/dist_values
 AUTOSTUB += col/f2/preagg/dist_values

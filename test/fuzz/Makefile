@@ -96,7 +96,7 @@ $(OUT)/shred: $(OUT)/c/shred.o $(OBJ) $(DRIVER)
 # the Format 2 decoders, which include the server's headers: the symbols of the server they do not reach link as stubs (test/common/autostub.sh: functions trap, variables are zeroed),
 # with the granule fixture and its storage stand-ins of test/unit/col/granule
 F2SRC    = col/fsst col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ)) col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_write \
-           col/f2/del/delvec_append table/f2/col_delta/col_delta table/f2/col_delta/batch_enc col/f2/cube/cubewire col/f2/cube/cube col/f2/cube/dim col/f2/cube/tstride \
+           col/f2/del/delvec_append core/f2/col_delta/col_delta core/f2/col_delta/batch_enc col/f2/cube/cubewire col/f2/cube/cube col/f2/cube/dim col/f2/cube/tstride \
            col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
            col/f2/cube/object col/f2/cube/list_meas col/f2/cube/route col/f2/cube/ring_io col/f2/cube/map_meas col/f2/cube/dayblock col/f2/cube/ent_month col/f2/cube/ent_month_part col/f2/cube/ent_month_read col/f2/cube/pool col/f2/cube/emit_stream col/f2/cube/emit \
            col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern col/granule/cfilt/simd_x86 col/granule/cfilt/simd_neon \
