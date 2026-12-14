@@ -1278,6 +1278,7 @@ col/types.c
 core/adapt_pipe.c
 core/adapt_pipe.h
 core/bounds_eval.h
+core/cache_eviction.bounds.def
 core/cache_lru.c
 core/cache_lru.h
 core/cache_slot.c
