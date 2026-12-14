@@ -3,12 +3,12 @@
 
 #include "core/host.h"
 
-#define SIFT_DELTA_UNSUBTRACTABLE_CELL "unsubtractable_cell"
-#define SIFT_DELTA_EXTREMUM_INVALIDATED "extremum_invalidated"
-#define SIFT_DELTA_UNSUPPORTED_PATCH "unsupported_patch"
-#define SIFT_DELTA_ROW_LIMIT_SLUG "delta_row_limit"
-#define SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG "overlay_memory_limit"
-#define SIFT_DELTA_SCHEMA_CONVERSION "schema_conversion"
+static const char SIFT_DELTA_UNSUBTRACTABLE_CELL[] = "unsubtractable_cell";
+static const char SIFT_DELTA_EXTREMUM_INVALIDATED[] = "extremum_invalidated";
+static const char SIFT_DELTA_UNSUPPORTED_PATCH[] = "unsupported_patch";
+static const char SIFT_DELTA_ROW_LIMIT_SLUG[] = "delta_row_limit";
+static const char SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG[] = "overlay_memory_limit";
+static const char SIFT_DELTA_SCHEMA_CONVERSION[] = "schema_conversion";
 
 typedef struct SiftDeltaFoldOps
 {
