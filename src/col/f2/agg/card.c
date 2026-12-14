@@ -7,11 +7,13 @@
 #include "access/relation.h"
 #include "access/xlog.h"
 #include "port/atomics.h"
+#include "utils/hsearch.h"
 #include "utils/memutils.h"
 
 #include "agg/stats.h"
 #include "col/am.h"
 #include "col/am/int.h"
+#include "col/api/rel.h"
 #include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
@@ -145,14 +147,48 @@ typedef struct F2CardView
 	F2CardPart	chosen[SIFT_AGG_CARD_PARTS];
 } F2CardView;
 
-static uint64
-min_granules(uint64 rows)
+typedef struct CardPartKey { RelFileLocator locator; BlockNumber blk; uint64 gen; } CardPartKey;
+typedef struct CardPartMemo { CardPartKey key; SiftPart *part; SiftPartReadPage page; } CardPartMemo;
+
+static SiftPart *
+card_open_part(Relation rel, const SiftPartDesc *d, uint32 part_id)
 {
-	return rows / SIFT_GRANULE_ROWS + (rows % SIFT_GRANULE_ROWS != 0);
+	static HTAB *parts;
+	static uint64 epoch;
+	uint64		plan;
+	MemoryContext cx = (d->ext_flags & SIFT_PART_EXT_REMOTE) == 0 ? sift_col_plan_memo(&plan) : NULL;
+	CardPartKey key = {0};
+	CardPartMemo *entry;
+	MemoryContext old;
+	SiftPart   *part;
+
+	if (cx == NULL)
+		return sift_part_open_desc(rel, d, part_id);
+	if (epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(CardPartKey),.entrysize = sizeof(CardPartMemo),.hcxt = cx};
+		parts = hash_create("sift planning card parts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	key.locator = rel->rd_locator;
+	key.blk = d->header_blk;
+	key.gen = d->part_gen;
+	if ((entry = hash_search(parts, &key, HASH_FIND, NULL)) != NULL)
+		return entry->part;
+	old = MemoryContextSwitchTo(cx);
+	part = sift_part_open_desc(rel, d, part_id);
+	MemoryContextSwitchTo(old);
+	entry = hash_search(parts, &key, HASH_ENTER, NULL);
+	entry->part = part;
+	entry->page.part = NULL;
+	part->read_page = &entry->page;
+	return part;
 }
 
+static uint64 min_granules(uint64 rows) { return rows / SIFT_GRANULE_ROWS + (rows % SIFT_GRANULE_ROWS != 0); }
+
 static int
-choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *plan, CardPart *out, uint32 total, uint64 *read_rows)
+choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *plan, CardPart *out, uint32 total, uint64 *read_rows, bool read_stats)
 {
 	const int	n = Min(total, SIFT_AGG_CARD_PARTS);
 	int			stratum = 0;
@@ -180,13 +216,13 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 	for (int k = 0; k < n; k++)
 	{
 		CardPart   *p = &out[k];
-		p->part = sift_part_open_desc(index, p->d, (uint32) p->part_id);
+		p->part = card_open_part(index, p->d, (uint32) p->part_id);
 		p->ng = p->part->hdr.ngranules;
 		p->dir = sift_part_granule_dir(index, p->part);
 		p->phys = store != NULL ? sift_f2_store_part_phys(store, store->host->build_col_map(store, index, p->part, CurrentMemoryContext), CurrentMemoryContext) : NULL;
 		*read_rows += p->d->nrows;
 	}
-	for (int k = 0; k < n; k++)
+	for (int k = 0; read_stats && k < n; k++)
 	{
 		uint64		len;
 		void	   *blob = sift_part_read_section(index, out[k].part, SEC_COL_STATS, &len);
@@ -197,14 +233,8 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 	return n;
 }
 
-/* The column of the part that holds the leaf, -1 when the part was written before the leaf was added */
-static int
-part_col(const CardPart *p, int leaf)
-{
-	return p->phys != NULL ? p->phys[leaf] : leaf;
-}
+static int part_col(const CardPart *p, int leaf) { return p->phys != NULL ? p->phys[leaf] : leaf; }
 
-/* The leaf a column of the part holds, -1: none */
 static int
 col_leaf(const CardPart *p, int ncols, int col)
 {
@@ -288,7 +318,7 @@ fold_leaf(Relation index, const F2CardPart *parts, int nparts, int leaf, uint32 
 	lf->rows = lf->null_rows = lf->key_rows = 0;
 	for (int k = 0; k < nparts; k++)
 	{
-		SiftPart   *part = sift_part_open_desc(index, &parts[k].d, (uint32) parts[k].part_id);
+		SiftPart   *part = card_open_part(index, &parts[k].d, (uint32) parts[k].part_id);
 		const SiftZone *z = part_zones(index, part, &parts[k], leaf);
 		const double weight = (double) parts[k].rows / Max(parts[k].d.nrows, 1);
 		if (z == NULL)
@@ -439,7 +469,7 @@ hydrate_chosen(Relation rel, F2CardView *fv, MemoryContext work)
 	}
 	for (int i = 0; i < plan->npartitions; i++)
 		total_parts += plan->partlists[i].nparts;
-	nchosen = choose_parts(rel, cr.store, plan, chosen, total_parts, &read_rows);
+	nchosen = choose_parts(rel, cr.store, plan, chosen, total_parts, &read_rows, false);
 	prev = MemoryContextSwitchTo(fv->cx);
 	granules = copy_chosen_parts(fv, chosen, nchosen, cr.ncols);
 	MemoryContextSwitchTo(prev);
@@ -551,7 +581,7 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, bool 
 	memset(chosen, 0, sizeof(chosen));
 	for (int i = 0; i < plan->npartitions; i++)
 		total_parts += plan->partlists[i].nparts;
-	nchosen = choose_parts(index, f->store, plan, chosen, total_parts, &read_rows);
+	nchosen = choose_parts(index, f->store, plan, chosen, total_parts, &read_rows, true);
 	*nsampled = nchosen;
 	for (int k = 0; k < nchosen; k++)
 	{
@@ -671,15 +701,12 @@ card_shm_init(SIFT_DSM_INIT_ARGS)
 static CardShm *
 card_shm_get(Relation rel)
 {
-	if (RecoveryInProgress() || RelationUsesLocalBuffers(rel))
+	if (RecoveryInProgress() || RelationUsesLocalBuffers(rel) || card_shm_failed)
 		return NULL;
-	if (card_shm != NULL)
-		return card_shm;
-	if (card_shm_failed)
-		return NULL;
-	card_shm = sift_dsm_attach("pg_sift_f2_card_2", sizeof(CardShm), card_shm_init,
-							   &card_shm_failed, "the Format 2.0 planner card summaries",
-							   "sift.shared_cache_kb", false);
+	if (card_shm == NULL)
+		card_shm = sift_dsm_attach("pg_sift_f2_card_2", sizeof(CardShm), card_shm_init,
+								   &card_shm_failed, "the Format 2.0 planner card summaries",
+								   "sift.shared_cache_kb", false);
 	return card_shm;
 }
 
@@ -719,11 +746,7 @@ card_shm_make_key(Relation rel, const CardRel *cr, bool is_table, const SiftPlan
 	return true;
 }
 
-static bool
-card_shm_key_eq(const CardShmKey *a, const CardShmKey *b)
-{
-	return memcmp(a, b, sizeof(*a)) == 0;
-}
+static bool card_shm_key_eq(const CardShmKey *a, const CardShmKey *b) { return memcmp(a, b, sizeof(*a)) == 0; }
 
 static int
 card_shm_find_slot(CardShm *shm, const CardShmKey *key, bool for_store)

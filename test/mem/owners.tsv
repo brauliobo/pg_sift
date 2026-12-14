@@ -2963,7 +2963,7 @@ col/f2/agg/bridge.c	loop*2	batch_finish batch_reset cover_zone sift_f2_agg_eval_
 col/f2/agg/bridge.c	loop*5	leaves_of
 col/f2/agg/bridge.h	loop	sift_f2_zone_shape
 col/f2/agg/bridge.h	loop*4	sift_f2_zone_hist
-col/f2/agg/card.c	allocate	part_zones
+col/f2/agg/card.c	allocate	card_open_part part_zones
 col/f2/agg/card.c	allocate*2 loop*2	copy_chosen_parts
 col/f2/agg/card.c	allocate*3 loop	card_shm_load
 col/f2/agg/card.c	allocate*3 loop*8	build_view
@@ -4595,7 +4595,7 @@ col/f2/scope/added_keys.c	allocate*2 loop	owned_members
 col/f2/scope/added_keys.c	loop	added_or_pending
 col/f2/scope/am.c	callback	hash_options scope_covers scope_options scope_prepare scope_prepare_concurrent_scan scope_refresh_needed scope_validate
 col/f2/scope/am.c	loop	append_part_blocks
-col/f2/scope/am.c	loop*2	sift_scope_am_release_superseded
+col/f2/scope/am.c	loop*2	cached_scope_root sift_scope_am_release_superseded
 col/f2/scope/am.c	sql	sift_scope_handler
 col/f2/scope/bridge.c	allocate*2 loop*2	bridge_chain_live
 col/f2/scope/bridge.c	allocate*3 loop*3	sift_f2s_bridge_deletes

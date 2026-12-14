@@ -100,6 +100,14 @@ sift_col_rel(Relation index)
 	return &mock_colrel;
 }
 
+MemoryContext
+sift_col_plan_memo(uint64 *plan)
+{
+	if (plan != NULL)
+		*plan = 0;
+	return NULL;
+}
+
 SiftPart *
 sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32 part_id)
 {

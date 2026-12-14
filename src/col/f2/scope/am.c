@@ -183,6 +183,61 @@ summary_ref(const SiftDerivedRecord *record)
 	return (SiftManifestScopeRef) {.flags = SIFT_SCOPEREF_ACTIVE,.header_blk = record->part.header_blk,.meta_gen = record->part.part_gen};
 }
 
+#define SCOPE_ROOT_CACHE_SIZE	32
+
+typedef struct ScopeRootCacheEntry
+{
+	RelFileLocator locator;
+	BlockNumber link_blk;
+	uint32		nlinks;
+	uint64		link_gen;
+	SiftDerivedLinkHeader header;
+	SiftDerivedRecord root;
+	bool		found;
+	bool		valid;
+} ScopeRootCacheEntry;
+
+static bool
+cached_scope_root(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *header, SiftDerivedRecord *root)
+{
+	static ScopeRootCacheEntry ring[SCOPE_ROOT_CACHE_SIZE];
+	static int	next_slot;
+	bool		found;
+
+	SiftDerivedRecord zero_root;
+
+	memset(&zero_root, 0, sizeof(zero_root));
+	for (int i = 0; i < SCOPE_ROOT_CACHE_SIZE; i++)
+		if (ring[i].valid && ring[i].link_blk == meta->derived_link_blk &&
+			ring[i].nlinks == meta->nderived_links && ring[i].link_gen == meta->derived_link_gen &&
+			RelFileLocatorEquals(ring[i].locator, index->rd_locator))
+		{
+			*header = ring[i].header;
+			if (ring[i].found)
+				*root = ring[i].root;
+			return ring[i].found;
+		}
+	found = sift_derived_scope_root(index, meta, header, root);
+	for (int i = 0; i < SCOPE_ROOT_CACHE_SIZE; i++)
+		if (ring[i].valid && RelFileLocatorEquals(ring[i].locator, index->rd_locator))
+		{
+			ring[i].link_blk = meta->derived_link_blk;
+			ring[i].nlinks = meta->nderived_links;
+			ring[i].link_gen = meta->derived_link_gen;
+			ring[i].header = *header;
+			ring[i].root = found ? *root : zero_root;
+			ring[i].found = found;
+			return found;
+		}
+	ring[next_slot] = (ScopeRootCacheEntry) {
+		.locator = index->rd_locator,.link_blk = meta->derived_link_blk,.nlinks = meta->nderived_links,
+		.link_gen = meta->derived_link_gen,.header = *header,.root = found ? *root : zero_root,
+		.found = found,.valid = true
+	};
+	next_slot = (next_slot + 1) % SCOPE_ROOT_CACHE_SIZE;
+	return found;
+}
+
 bool
 sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 {
@@ -197,7 +252,7 @@ sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref)
 	PG_TRY();
 	{
 		meta = sift_col_meta_read(storage->summaries);
-		if (sift_derived_scope_root(storage->summaries, &meta, &header, &root) &&
+		if (cached_scope_root(storage->summaries, &meta, &header, &root) &&
 			header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&header, &identity))
 		{
 			*ref = summary_ref(&root);
