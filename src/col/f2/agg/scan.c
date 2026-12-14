@@ -28,6 +28,7 @@
 #include "agg/ext.h"
 #include "agg/pipe.h"
 #include "agg/test_gucs.h"
+#include "agg/cube.h"
 #include "col/f2/agg/preagg.h"
 #include "agg/scope/scope.h"
 #include "agg/star/run.h"
@@ -786,10 +787,11 @@ agg_scan_shortcuts(const AggScan *s, int nkeys, bool chunked)
 	const bool	direct = s->emit == NULL && s->gate == NULL && s->scope_member == NULL;
 	const bool	solo = direct && !chunked && !s->spec->tid_range && s->spec->cpu_rows == NULL;
 	const bool	plain = s->emit == NULL && s->pipe == NULL && s->rows == NULL;
+	const bool	star_preagg = s->emit == NULL && s->rows == NULL && s->spec->ext != NULL && sift_agg_preagg_star_ok(s->spec);
 	uint32		sc = 0;
 
 	sc |= plain && nkeys == 0 && part_whole(s) ? SC_STAT : 0;
-	sc |= direct && plain && !chunked && s->group != NULL ? SC_CUBES : 0;
+	sc |= direct && (plain || star_preagg) && !chunked && s->group != NULL ? SC_CUBES : 0;
 	sc |= (sc & SC_CUBES) && !s->spec->tid_range ? SC_PREAGG : 0;
 	sc |= solo && s->pipe == NULL && (s->group != NULL) != (s->rows != NULL) ? SC_PAR : 0;
 	sc |= solo && s->rows == NULL && s->group != NULL && s->bq == NULL ? SC_PIN : 0;
@@ -849,7 +851,11 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	if (s->shortcuts & SC_STAT)
 		s->stat = sift_agg_colstat_begin(s->spec, s->group, index, sift_col_rel(index)->first, CurrentMemoryContext);
 	if (s->shortcuts & SC_PREAGG)
+	{
 		s->preagg = sift_agg_preagg_begin(s->spec, s->group, sift_col_rel(index)->first, &s->vet, &s->vis, s->stats);
+		if (s->preagg != NULL && star != NULL)
+			sift_agg_preagg_set_star(s->preagg, star);
+	}
 	sift_agg_preagg_attach(s->preagg, heap, index);
 	if (next_chunk == NULL)
 	{

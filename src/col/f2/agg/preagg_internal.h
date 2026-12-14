@@ -6,6 +6,7 @@
 
 #include "agg/cube.h"
 #include "agg/group/int.h"
+#include "agg/star/run.h"
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/delta.h"
@@ -65,6 +66,7 @@ typedef struct PartBind
 	int			cube;
 	int			key_dim[SIFT_AGG_MAX_KEYS];
 	int			key_scale[SIFT_AGG_MAX_KEYS];
+	int			star_key_dim[SIFT_STAR_MAX_KEYS];
 	AggBind    *agg;
 	int		   *pred_dim;		/* the dimension a predicate is on, -1: none, or the cube cannot test it */
 	int		   *qual_dim;		/* per qual leaf: dimension in the cube, -1: none */
@@ -112,6 +114,7 @@ typedef struct KeyBatch
 struct SiftAggPreagg
 {
 	const SiftAggSpec *spec;
+	const SiftAggStarRun *star;
 	SiftAggGroup *group;		/* the cells of a granule fold into it; NULL: a morsel with no group, whose rows all go to the emit of the scan */
 	SiftAggVet  *vet;
 	AggVisMap  *vis;

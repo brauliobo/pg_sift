@@ -212,6 +212,42 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	bound.phys = NULL;
 	if (pa->spec->derived_quals_implied)
 		bound.npreds = 0;
+	else if (bound.npreds > 0 && RelationGetIndexPredicate(pa->stored.index) != NIL)
+	{
+		Bitmapset  *implied = sift_preagg_stored_implied_preds(&pa->stored, bound.rel, bound.schema, bound.preds, bound.npreds);
+
+		if (implied != NULL)
+		{
+			SiftColPred *kept = palloc_array(SiftColPred, bound.npreds);
+			SiftPredSet *kept_psets = bound.psets != NULL ? palloc_array(SiftPredSet, bound.npreds) : NULL;
+			bool	   *kept_dec = bound.decided != NULL ? palloc_array(bool, bound.npreds) : NULL;
+			const SiftZone **kept_zones = bound.zones != NULL ? palloc_array(const SiftZone *, bound.npreds) : NULL;
+			bool	   *kept_exc = bound.exceptions != NULL ? palloc_array(bool, bound.npreds) : NULL;
+			int			nkept = 0;
+
+			for (int k = 0; k < bound.npreds; k++)
+				if (!bms_is_member(k, implied))
+				{
+					kept[nkept] = bound.preds[k];
+					if (kept_psets != NULL)
+						kept_psets[nkept] = bound.psets[k];
+					if (kept_dec != NULL)
+						kept_dec[nkept] = bound.decided[k];
+					if (kept_zones != NULL)
+						kept_zones[nkept] = bound.zones[k];
+					if (kept_exc != NULL)
+						kept_exc[nkept] = bound.exceptions[k];
+					nkept++;
+				}
+			bound.preds = kept;
+			bound.psets = kept_psets;
+			bound.decided = kept_dec;
+			bound.zones = kept_zones;
+			bound.exceptions = kept_exc;
+			bound.npreds = nkept;
+			bms_free(implied);
+		}
+	}
 	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen ||
 		 pb->part->hdr.part_gen != record->link.derived_gen) && !sift_agg_preagg_bind_part(pa, &bound, record))
 		return false;

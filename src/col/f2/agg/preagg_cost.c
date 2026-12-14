@@ -16,6 +16,7 @@
 #include "col/am/preds.h"
 #include "col/api/rel.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
@@ -52,10 +53,12 @@ sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys)
 }
 
 static bool
-bindable_quals(Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
+bindable_quals(Relation index, Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
 			   const SiftPreaggIndexSpec *definition)
 {
 	SiftStoreQuals quals = {.possible = true};
+	SiftColPred *preds = NULL;
+	int			npreds = 0;
 
 	if (!spec->derived_quals_implied && (spec->indexqual != NIL || spec->jsonqual != NIL))
 	{
@@ -73,8 +76,30 @@ bindable_quals(Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
 			quals = sift_agg_preagg_scan_preds(base, keys, nkeys);
 		}
 	}
-	return quals.possible && !quals.recheck &&
-		sift_agg_preagg_matches(spec, base, store, &definition->plan, quals.preds, quals.npreds);
+	if (!quals.possible || quals.recheck)
+		return false;
+	preds = quals.preds;
+	npreds = quals.npreds;
+	if (npreds > 0 && RelationGetIndexPredicate(index) != NIL)
+	{
+		SiftPreaggStored tmp = {.index = index};
+		Bitmapset  *implied = sift_preagg_stored_implied_preds(&tmp, base, store->schema, preds, npreds);
+
+		if (implied != NULL)
+		{
+			SiftColPred *kept = palloc_array(SiftColPred, npreds);
+			int			nkept = 0;
+
+			for (int k = 0; k < npreds; k++)
+				if (!bms_is_member(k, implied))
+					kept[nkept++] = preds[k];
+			preds = kept;
+			npreds = nkept;
+			bms_free(implied);
+		}
+	}
+	return sift_agg_preagg_matches(spec, base, store, &definition->plan, preds, npreds,
+								   definition->granularity == SIFT_PREAGG_GRANULE);
 }
 
 typedef struct PreaggCostMemo
@@ -241,7 +266,7 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 
 	if (!facts->ready)
 		return cost;
-	if (definition != NULL && bindable_quals(base, sift_f2_store_open(base), spec, definition))
+	if (definition != NULL && bindable_quals(index, base, sift_f2_store_open(base), spec, definition))
 	{
 		const double covered = Min(rows, (double) facts->linked_rows);
 		uint64      bytes = facts->bytes;

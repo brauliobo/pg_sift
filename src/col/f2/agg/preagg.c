@@ -86,9 +86,15 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	pa->agg_leaf = palloc(spec->naggs * sizeof(int));
 	for (int i = 0; i < spec->nkeys; i++)
 	{
-		pa->key_leaf[i] = spec->key[i].jleaf > 0 ? spec->key[i].jleaf - 1 : first[spec->key[i].attno];
 		const Oid type = spec->key[i].typid;
 
+		if (spec->key[i].src == SAGG_SRC_DIM)
+		{
+			pa->key_leaf[i] = -1;
+			pa->key_type[i] = sift_agg_class(type) == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+			continue;
+		}
+		pa->key_leaf[i] = spec->key[i].jleaf > 0 ? spec->key[i].jleaf - 1 : first[spec->key[i].attno];
 		pa->key_type[i] = sift_agg_class(type) == SAGG_C_TEXT ? SVEC_DICT32 :
 			type == UUIDOID ? SVEC_UUID : type == BYTEAOID ? SVEC_STRVIEW : type == NUMERICOID ? SVEC_NUM64 : SVEC_I64;
 	}
@@ -122,6 +128,12 @@ sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g)
 {
 	pa->group = g;
 	sift_agg_totals_set_group(pa->totals, g);
+}
+
+void
+sift_agg_preagg_set_star(SiftAggPreagg *pa, const SiftAggStarRun *star)
+{
+	pa->star = star;
 }
 
 void
@@ -334,11 +346,21 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	for (int i = 0; i < pa->spec->nkeys; i++)
 	{
 		const SiftAggCol *key = &pa->spec->key[i];
-		const SiftColDef *d = &schema->cols[pa->key_leaf[i]];
-		const SiftPreaggDimKind kind = sift_preagg_dimension_kind(d);
+		const SiftColDef *d;
+		SiftPreaggDimKind kind;
+		int			leaf;
+		const SiftAggBin *bin;
 
-		const int   leaf = sift_f2_offer_leaf(o, pa->key_leaf[i]);
-		const SiftAggBin *bin = sift_agg_key_bin(pa->spec, i);
+		if (key->src == SAGG_SRC_DIM)
+		{
+			pb->key_dim[i] = -2;
+			pb->key_scale[i] = 0;
+			continue;
+		}
+		d = &schema->cols[pa->key_leaf[i]];
+		kind = sift_preagg_dimension_kind(d);
+		leaf = sift_f2_offer_leaf(o, pa->key_leaf[i]);
+		bin = sift_agg_key_bin(pa->spec, i);
 
 		pb->key_dim[i] = find_dim(cd, leaf, kind);
 		if (pb->key_dim[i] < 0)
@@ -350,6 +372,22 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 			((pa->key_type[i] == SVEC_UUID || pa->key_type[i] == SVEC_STRVIEW) && kind != SIFT_PDIM_IMAGE32))
 			return -1;
 		pb->key_scale[i] = key->typid == NUMERICOID ? d->scale : 0;
+	}
+	if (pa->spec->ext != NULL)
+	{
+		const SiftAggXDim *xd = &pa->spec->ext->dim[0];
+
+		for (int k = 0; k < xd->nkeys; k++)
+		{
+			const int	fleaf = pa->first[xd->fatt[k]];
+			const SiftColDef *d = fleaf >= 0 && fleaf < schema->ncols ? &schema->cols[fleaf] : NULL;
+			const int	leaf = d != NULL ? sift_f2_offer_leaf(o, fleaf) : -1;
+			const SiftPreaggDimKind kind = d != NULL ? sift_preagg_dimension_kind(d) : 0;
+
+			if (d == NULL || !sift_agg_preagg_row_dim(d) || kind == 0 ||
+				(pb->star_key_dim[k] = find_dim(cd, leaf, kind)) < 0)
+				return -1;
+		}
 	}
 	pb->reads = (SiftPreaggReads) {0};
 	pb->has_dist = false;
@@ -381,21 +419,49 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	return preds < 0 ? -1 : cd->ndims + preds;
 }
 
+static bool
+hybrid_range_pred_ok(const SiftColSchema *schema, const SiftColPred *p)
+{
+	const SiftColDef *d;
+
+	if (p->op != SIFT_COLOP_GE && p->op != SIFT_COLOP_GT && p->op != SIFT_COLOP_LE && p->op != SIFT_COLOP_LT)
+		return false;
+	if (p->col < 0 || p->col >= schema->ncols)
+		return false;
+	d = &schema->cols[p->col];
+	return def_plain(d) && d->store == SIFT_COLS_INT &&
+		(d->type == SIFT_COLT_DATE || d->type == SIFT_COLT_TIMESTAMP || d->type == SIFT_COLT_TIMESTAMPTZ);
+}
+
 bool
 sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Store *store, const SiftPreaggPlan *plan,
-					   const SiftColPred *preds, int npreds)
+					   const SiftColPred *preds, int npreds, bool hybrid_range)
 {
 	SiftAggPreagg *pa = sift_agg_preagg_begin(spec, NULL, store->att_first, NULL, NULL, NULL);
 	SiftF2GranOffer offer = {.rel = base,.schema = store->schema,.preds = preds,.npreds = npreds};
 	PartBind    pb;
+	int			score;
 	bool        matches;
 
 	if (pa == NULL)
 		return false;
 	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs),.first = store->att_first,
-		.pred_dim = palloc_array(int, npreds),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
+		.pred_dim = palloc_array(int, Max(npreds, 1)),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
 		.quals = pa->quals,.nquals = pa->nquals,.nqual_leaves = pa->nqual_leaves,.qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
-	matches = bind_cube(pa, &offer, &plan->cube[0], plan->sketches[0], &pb) == plan->cube[0].ndims;
+	score = bind_cube(pa, &offer, &plan->cube[0], plan->sketches[0], &pb);
+	matches = score == plan->cube[0].ndims;
+	if (!matches && hybrid_range && score > plan->cube[0].ndims)
+	{
+		bool		all_hybrid = true;
+
+		for (int k = 0; k < npreds; k++)
+			if (pb.pred_dim[k] < 0 && !hybrid_range_pred_ok(store->schema, &preds[k]))
+			{
+				all_hybrid = false;
+				break;
+			}
+		matches = all_hybrid;
+	}
 	sift_agg_preagg_end(pa);
 	return matches;
 }
@@ -475,7 +541,7 @@ paths_exact(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *
 	if (pb->nexc == 0)
 		return true;
 	for (int i = 0; i < pa->spec->nkeys; i++)
-		if (!sift_agg_preagg_leaf_exact(pb, o, pa->key_leaf[i], &hdr))
+		if (pa->key_leaf[i] >= 0 && !sift_agg_preagg_leaf_exact(pb, o, pa->key_leaf[i], &hdr))
 			return false;
 	for (int j = 0; j < pa->spec->naggs; j++)
 		if (pa->agg_leaf[j] >= 0 && !sift_agg_preagg_leaf_exact(pb, o, pa->agg_leaf[j], &hdr))
@@ -557,8 +623,16 @@ patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOf
 	if (o->patch_attno == NULL)
 		return false;
 	for (int i = 0; i < pa->spec->nkeys; i++)
-		if (leaf_patched(o, pa->key_leaf[i]))
+		if (pa->key_leaf[i] >= 0 && leaf_patched(o, pa->key_leaf[i]))
 			return false;
+	if (pa->spec->ext != NULL)
+	{
+		const SiftAggXDim *xd = &pa->spec->ext->dim[0];
+
+		for (int k = 0; k < xd->nkeys; k++)
+			if (leaf_patched(o, pa->first[xd->fatt[k]]))
+				return false;
+	}
 	for (int k = 0; k < o->npreds; k++)
 		if (leaf_patched(o, o->preds[k].col))
 			return false;

@@ -180,7 +180,7 @@ kb_reset(SiftAggPreagg *pa, const PartBind *pb)
 		const int	d = pb->key_dim[i];
 
 		kb->vec[i] = (SiftVec) {.data = kb->data[i],.dense = true,.type = pa->key_type[i],
-			.scale = pb->key_scale[i],.dict = pa->key_type[i] == SVEC_DICT32 ? &pb->dict[d].d : NULL};
+			.scale = pb->key_scale[i],.dict = (d >= 0 && pa->key_type[i] == SVEC_DICT32) ? &pb->dict[d].d : NULL};
 		kb->vp[i] = &kb->vec[i];
 	}
 }
@@ -194,6 +194,9 @@ kb_put(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGroupHdr *grp)
 	for (int i = 0; i < pa->spec->nkeys; i++)
 	{
 		const int	d = pb->key_dim[i];
+
+		if (d < 0)
+			continue;
 		const bool	null = (grp->dim_null_mask >> d) & 1;
 
 		if (!null)
@@ -343,6 +346,119 @@ sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPre
 	}
 }
 
+static bool
+fold_star_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd,
+				const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc)
+{
+	const SiftAggXDim *xd = &pa->spec->ext->dim[0];
+	const SiftStarDim *dim;
+	const int	naggs = pa->spec->naggs;
+	int64		kdata[SIFT_STAR_MAX_KEYS][SIFT_VEC_LEN];
+	uint64		kvalid[SIFT_STAR_MAX_KEYS][SIFT_VEC_WORDS];
+	SiftVec		kvec[SIFT_STAR_MAX_KEYS];
+	uint64		active[SIFT_VEC_WORDS];
+	uint16		fact_idx[SIFT_VEC_LEN];
+	uint32		dim_row[SIFT_VEC_LEN];
+	AggAcc	   *out_acc;
+
+	if (pa->star == NULL || !sift_agg_star_one_pass(pa->star))
+		return false;
+	dim = sift_agg_star_dim_try(pa->star, 0);
+	if (dim == NULL)
+		return false;
+	if (ncells == 0)
+		return true;
+	out_acc = palloc(SIFT_VEC_LEN * naggs * sizeof(AggAcc));
+	for (int base = 0; base < ncells; base += SIFT_VEC_LEN)
+	{
+		const uint16 chunk = (uint16) Min(ncells - base, SIFT_VEC_LEN);
+		SiftStarProbe probe = {.n = chunk, .active = active};
+		SiftStarCursor cur;
+		uint32		nmatch;
+
+		memset(active, 0, sizeof(active));
+		for (uint16 r = 0; r < chunk; r++)
+			active[r >> 6] |= UINT64CONST(1) << (r & 63);
+		for (int k = 0; k < xd->nkeys; k++)
+		{
+			const int	d = pb->star_key_dim[k];
+			bool		any_null = false;
+
+			memset(kvalid[k], 0, sizeof(kvalid[k]));
+			if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
+			{
+				uint32	   *codes = (uint32 *) kdata[k];
+
+				for (uint16 r = 0; r < chunk; r++)
+				{
+					const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[base + r]);
+					const bool	null = (grp->dim_null_mask >> d) & 1;
+
+					if (!null)
+					{
+						codes[r] = sift_granule_dict_code(grp->keys[d], &pb->dict[d].d);
+						kvalid[k][r >> 6] |= UINT64CONST(1) << (r & 63);
+					}
+					else
+						codes[r] = pb->dict[d].d.n;
+					any_null |= null;
+				}
+				kvec[k] = (SiftVec) {.data = codes, .len = chunk, .dense = true, .type = SVEC_DICT32,
+					.dict = &pb->dict[d].d, .all_valid = !any_null, .valid = any_null ? kvalid[k] : NULL};
+			}
+			else
+			{
+				for (uint16 r = 0; r < chunk; r++)
+				{
+					const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[base + r]);
+					const bool	null = (grp->dim_null_mask >> d) & 1;
+
+					if (!null)
+					{
+						kdata[k][r] = grp->keys[d];
+						kvalid[k][r >> 6] |= UINT64CONST(1) << (r & 63);
+					}
+					any_null |= null;
+				}
+				kvec[k] = (SiftVec) {.data = kdata[k], .len = chunk, .dense = true, .type = SVEC_I64,
+					.all_valid = !any_null, .valid = any_null ? kvalid[k] : NULL};
+			}
+			probe.key[k] = &kvec[k];
+		}
+
+		sift_star_cursor_init(dim, &cur);
+		while ((nmatch = sift_star_expand(dim, &probe, NULL, &cur, fact_idx, dim_row, SIFT_VEC_LEN)) > 0)
+		{
+			KeyBatch   *kb = pa->kb;
+
+			kb_reset(pa, pb);
+			for (uint32 m = 0; m < nmatch; m++)
+			{
+				const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[base + fact_idx[m]]);
+
+				kb_put(pa, pb, grp);
+				memcpy(&out_acc[m * naggs], &acc[(base + fact_idx[m]) * naggs], naggs * sizeof(AggAcc));
+			}
+			for (int i = 0; i < pa->spec->nkeys; i++)
+			{
+				if (pb->key_dim[i] != -2)
+					continue;
+				memset(kb->valid[i], 0, sizeof(kb->valid[i]));
+				if (pa->key_type[i] == SVEC_STRVIEW)
+					sift_star_gather_str(dim, pa->spec->key[i].slot, dim_row, (uint16) nmatch,
+										 (SiftStrView *) kb->data[i], kb->valid[i]);
+				else
+					sift_star_gather_bits(dim, pa->spec->key[i].slot, dim_row, (uint16) nmatch,
+										  (uint64 *) kb->data[i], kb->valid[i]);
+				kb->any_null[i] = true;
+			}
+			cells_flush(pa, pb, out_acc);
+		}
+		sift_star_cursor_free(&cur);
+	}
+	return true;
+}
+
 /* The cells that pass the tests of the granule folded into the groups; false, with nothing folded, when a set of distinct values it needs is one the cube left out or a cell has no state of an aggregate */
 bool
 sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran)
@@ -365,6 +481,8 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 			return false;
 		cells[ncells++] = (int) c;
 	}
+	if (pa->spec->ext != NULL)
+		return fold_star_cells(pa, pb, cd, gran, cells, ncells, acc);
 	for (int j = 0; j < naggs; j++)
 		if (pb->agg[j].src == ASRC_DIST || pb->agg[j].src == ASRC_DIM_DIST)
 		{

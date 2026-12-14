@@ -46,11 +46,13 @@ extern uint64 sift_agg_dict_gen(Relation host, uint64 part_gen);
 
 /* The state for one scan of the index or table into g (first: the leaf of each attribute; vet: the heap of an index, NULL for a table); NULL when the statement is not one the cubes can answer */
 extern SiftAggPreagg *sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first, SiftAggVet *vet, AggVisMap *vis, SiftAggScanStats *stats);
+struct SiftAggStarRun;
+extern void sift_agg_preagg_set_star(SiftAggPreagg *pa, const struct SiftAggStarRun *star);
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 struct SiftF2Store;
 struct SiftPreaggCubeDesc;
 extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const struct SiftF2Store *store, const SiftPreaggPlan *plan,
-								   const SiftColPred *preds, int npreds);
+								   const SiftColPred *preds, int npreds, bool hybrid_range);
 struct SiftPlanSnapshot;
 extern SiftStoreQuals sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
