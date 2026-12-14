@@ -131,7 +131,7 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 		sh->ht = palloc0(sh->cap * sizeof(LazySharedEnt));
 		sh->arena_cap = 1024;
 		sh->arena = palloc(sh->arena_cap);
-		sh->budget = Max(budget, (uint64) 262144);
+		sh->budget = Max(budget, (uint64) 65536);
 		sh->next = reg->caches;
 		reg->caches = sh;
 		MemoryContextSwitchTo(sh_old);
@@ -183,6 +183,12 @@ memo_grow(SiftStarLazy *lz)
 	MemoryContextSwitchTo(old);
 }
 
+static inline uint64
+lazy_memo_bytes(const SiftStarLazy *lz)
+{
+	return (uint64) lz->memo_cap * sizeof(LazyMemoEntry) + lz->memo_arena_cap;
+}
+
 static void
 memo_reset(SiftStarLazy *lz, SiftStarDim *d)
 {
@@ -194,9 +200,23 @@ memo_reset(SiftStarLazy *lz, SiftStarDim *d)
 	sift_star_dim_free(d);
 	sift_star_dim_init(d, &sh);
 	d->dense = false; d->unique_keys = d->finished = true; d->lazy = lz;
-	MemoryContextSwitchTo(old);
-	memset(lz->memo, 0, lz->memo_cap * sizeof(LazyMemoEntry));
+	MemoryContextSwitchTo(lz->cx);
+	if (lz->memo_cap > LAZY_MEMO_INIT)
+	{
+		pfree(lz->memo);
+		lz->memo_cap = LAZY_MEMO_INIT;
+		lz->memo = palloc0(lz->memo_cap * sizeof(LazyMemoEntry));
+	}
+	else
+		memset(lz->memo, 0, lz->memo_cap * sizeof(LazyMemoEntry));
+	if (lz->memo_arena_cap > 1024)
+	{
+		pfree(lz->memo_arena);
+		lz->memo_arena_cap = 1024;
+		lz->memo_arena = palloc(lz->memo_arena_cap);
+	}
 	lz->memo_used = 0; lz->memo_arena_used = 0;
+	MemoryContextSwitchTo(old);
 }
 
 static bool
@@ -372,56 +392,155 @@ add_star_row(SiftStarLazy *lz, SiftStarDim *d, const SiftStarRow *row)
 	return d->nrows;
 }
 
+static void
+fill_row_keys(const SiftStarLazy *lz, const int64 *ivals, const SiftStrView *svals, SiftStarRow *row)
+{
+	for (int k = 0; k < lz->nkeys; k++)
+	{
+		row->key_null[k] = false;
+		if (lz->rd.key[k].cls == SSC_STR)
+		{
+			row->key_p[k] = sift_vstr_bytes(&svals[k]);
+			row->key_len[k] = svals[k].len;
+		}
+		else
+			row->key_i[k] = ivals[k];
+	}
+}
+
+static void
+extract_slot_keys(const SiftStarLazy *lz, const LazyMemoEntry *ent, int64 *ivals, SiftStrView *svals)
+{
+	for (int k = 0; k < lz->nkeys; k++)
+	{
+		if (lz->rd.key[k].cls == SSC_STR)
+			svals[k] = sift_vstr_make(ent->key.slen[k] > 0 ? lz->memo_arena + ent->key.soff[k] : "", ent->key.slen[k]);
+		else
+			ivals[k] = ent->key.ival[k];
+	}
+}
+
+static bool
+shared_lookup(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals, const SiftStrView *svals, uint32 *row_out)
+{
+	LazyShared *sh = lz->shared;
+	uint32		at;
+
+	if (sh == NULL)
+		return false;
+	at = (uint32) (hash & (sh->cap - 1));
+	while (sh->ht[at].used &&
+		   (sh->ht[at].hash != hash || !shared_key_eq(sh, &sh->ht[at].key, ivals, svals)))
+		at = (at + 1) & (sh->cap - 1);
+	if (!sh->ht[at].used)
+		return false;
+	if (!sh->ht[at].found)
+	{
+		*row_out = 0;
+		return true;
+	}
+	{
+		const LazySharedEnt *ent = &sh->ht[at];
+		SiftStarRow row = {0};
+
+		fill_row_keys(lz, ivals, svals, &row);
+		for (int p = 0; p < lz->npay; p++)
+		{
+			row.pay_null[p] = ent->pay_null[p];
+			if (ent->pay_null[p])
+				continue;
+			if (lz->rd.pay[p].cls == SSC_STR)
+			{
+				row.pay_p[p] = ent->pay_len[p] > 0 ? sh->arena + ent->pay_off[p] : "";
+				row.pay_len[p] = ent->pay_len[p];
+			}
+			else
+				row.pay_i[p] = ent->pay_i[p];
+		}
+		*row_out = add_star_row(lz, d, &row);
+		return true;
+	}
+}
+
+static void
+shared_store(SiftStarLazy *lz, uint64 hash, const int64 *ivals, const SiftStrView *svals,
+			 bool found, const SiftStarRow *row)
+{
+	LazyShared *sh = lz->shared;
+	uint32		at;
+
+	if (sh == NULL || sh->arena_cap + (uint64) sh->cap * sizeof(LazySharedEnt) >= sh->budget)
+		return;
+	if (sh->used * 10 >= sh->cap * 7)
+	{
+		if (sh->arena_cap + (uint64) sh->cap * 2 * sizeof(LazySharedEnt) > sh->budget)
+			return;
+		shared_grow(sh);
+	}
+	at = (uint32) (hash & (sh->cap - 1));
+	while (sh->ht[at].used)
+		at = (at + 1) & (sh->cap - 1);
+	sh->ht[at].used = true;
+	sh->ht[at].hash = hash;
+	sh->ht[at].found = found;
+	for (int k = 0; k < lz->nkeys; k++)
+	{
+		if (lz->rd.key[k].cls == SSC_STR)
+		{
+			sh->ht[at].key.soff[k] = shared_arena_put(sh, sift_vstr_bytes(&svals[k]), svals[k].len);
+			sh->ht[at].key.slen[k] = svals[k].len;
+		}
+		else
+			sh->ht[at].key.ival[k] = ivals[k];
+	}
+	if (found)
+	{
+		for (int p = 0; p < lz->npay; p++)
+		{
+			sh->ht[at].pay_null[p] = row->pay_null[p];
+			if (row->pay_null[p])
+				continue;
+			if (lz->rd.pay[p].cls == SSC_STR)
+			{
+				sh->ht[at].pay_off[p] = shared_arena_put(sh, row->pay_p[p], row->pay_len[p]);
+				sh->ht[at].pay_len[p] = row->pay_len[p];
+			}
+			else
+				sh->ht[at].pay_i[p] = row->pay_i[p];
+		}
+	}
+	sh->used++;
+}
+
+static uint32
+finish_winner(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals, const SiftStrView *svals, TupleTableSlot *winner)
+{
+	SiftStarRow row = {0};
+	uint32		row_id = 0;
+
+	if (winner != NULL)
+	{
+		fill_row_keys(lz, ivals, svals, &row);
+		for (int p = 0; p < lz->npay; p++)
+		{
+			bool		isnull;
+			Datum		v = slot_getattr(winner, lz->pay_attnum[p], &isnull);
+
+			fill_star_cell(&lz->rd.pay[p], v, isnull, &row.pay_i[p], &row.pay_p[p], &row.pay_len[p], &row.pay_null[p]);
+		}
+		row_id = add_star_row(lz, d, &row);
+	}
+	shared_store(lz, hash, ivals, svals, winner != NULL, &row);
+	return row_id;
+}
+
 static uint32
 probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ivals, const SiftStrView *svals)
 {
 	ScanKeyData skeys[SIFT_STAR_MAX_KEYS];
 	MemoryContext old;
 	TupleTableSlot *winner = NULL;
-	uint32		row_id = 0;
-	LazyShared *sh = lz->shared;
-	SiftStarRow row = {0};
-
-	for (int k = 0; k < lz->nkeys; k++)
-	{
-		row.key_null[k] = false;
-		if (lz->rd.key[k].cls == SSC_STR)
-		{
-			row.key_p[k] = sift_vstr_bytes(&svals[k]);
-			row.key_len[k] = svals[k].len;
-		}
-		else
-			row.key_i[k] = ivals[k];
-	}
-	if (sh != NULL)
-	{
-		uint32		at = (uint32) (hash & (sh->cap - 1));
-
-		while (sh->ht[at].used &&
-			   (sh->ht[at].hash != hash || !shared_key_eq(sh, &sh->ht[at].key, ivals, svals)))
-			at = (at + 1) & (sh->cap - 1);
-		if (sh->ht[at].used)
-		{
-			const LazySharedEnt *ent = &sh->ht[at];
-
-			if (!ent->found)
-				return 0;
-			for (int p = 0; p < lz->npay; p++)
-			{
-				row.pay_null[p] = ent->pay_null[p];
-				if (ent->pay_null[p])
-					continue;
-				if (lz->rd.pay[p].cls == SSC_STR)
-				{
-					row.pay_p[p] = ent->pay_len[p] > 0 ? sh->arena + ent->pay_off[p] : "";
-					row.pay_len[p] = ent->pay_len[p];
-				}
-				else
-					row.pay_i[p] = ent->pay_i[p];
-			}
-			return add_star_row(lz, d, &row);
-		}
-	}
+	uint32		row_id;
 
 	MemoryContextReset(lz->probe_cx);
 	old = MemoryContextSwitchTo(lz->probe_cx);
@@ -467,59 +586,132 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ival
 			winner = lz->best_slot;
 		}
 	}
-	if (winner != NULL)
-	{
-		for (int p = 0; p < lz->npay; p++)
-		{
-			bool		isnull;
-			Datum		v = slot_getattr(winner, lz->pay_attnum[p], &isnull);
-
-			fill_star_cell(&lz->rd.pay[p], v, isnull, &row.pay_i[p], &row.pay_p[p], &row.pay_len[p], &row.pay_null[p]);
-		}
-		row_id = add_star_row(lz, d, &row);
-	}
-	if (sh != NULL && sh->arena_used < sh->budget && (uint64) sh->cap * sizeof(LazySharedEnt) < sh->budget)
-	{
-		uint32		at;
-
-		if (sh->used * 10 >= sh->cap * 7)
-			shared_grow(sh);
-		at = (uint32) (hash & (sh->cap - 1));
-		while (sh->ht[at].used)
-			at = (at + 1) & (sh->cap - 1);
-		sh->ht[at].used = true;
-		sh->ht[at].hash = hash;
-		sh->ht[at].found = winner != NULL;
-		for (int k = 0; k < lz->nkeys; k++)
-		{
-			if (lz->rd.key[k].cls == SSC_STR)
-			{
-				sh->ht[at].key.soff[k] = shared_arena_put(sh, sift_vstr_bytes(&svals[k]), svals[k].len);
-				sh->ht[at].key.slen[k] = svals[k].len;
-			}
-			else
-				sh->ht[at].key.ival[k] = ivals[k];
-		}
-		if (winner != NULL)
-		{
-			for (int p = 0; p < lz->npay; p++)
-			{
-				sh->ht[at].pay_null[p] = row.pay_null[p];
-				if (row.pay_null[p])
-					continue;
-				if (lz->rd.pay[p].cls == SSC_STR)
-				{
-					sh->ht[at].pay_off[p] = shared_arena_put(sh, row.pay_p[p], row.pay_len[p]);
-					sh->ht[at].pay_len[p] = row.pay_len[p];
-				}
-				else
-					sh->ht[at].pay_i[p] = row.pay_i[p];
-			}
-		}
-		sh->used++;
-	}
+	row_id = finish_winner(lz, d, hash, ivals, svals, winner);
 	MemoryContextSwitchTo(old);
 	return row_id;
+}
+
+#define LAZY_RANGE_MAX_GAP 32
+#define LAZY_RANGE_MAX_SPAN 512
+
+static bool
+range_prefix_eq(const SiftStarLazy *lz, const LazyMemoKey *ka, const LazyMemoKey *kb)
+{
+	for (int c = 0; c + 1 < lz->nkeys; c++)
+	{
+		const int	k = lz->col_to_key[c];
+
+		if (lz->rd.key[k].cls == SSC_STR)
+		{
+			if (ka->slen[k] != kb->slen[k] ||
+				(ka->slen[k] > 0 && memcmp(lz->memo_arena + ka->soff[k], lz->memo_arena + kb->soff[k], ka->slen[k]) != 0))
+				return false;
+		}
+		else if (ka->ival[k] != kb->ival[k])
+			return false;
+	}
+	return true;
+}
+
+static void
+probe_btree_range(SiftStarLazy *lz, SiftStarDim *d, const uint32 *slots, uint32 count)
+{
+	ScanKeyData skeys[SIFT_STAR_MAX_KEYS + 1];
+	const int	last_col = lz->nkeys - 1;
+	const int	last_k = lz->col_to_key[last_col];
+	int64		ivals_lo[SIFT_STAR_MAX_KEYS] = {0},
+				ivals_cur[SIFT_STAR_MAX_KEYS] = {0};
+	SiftStrView svals_lo[SIFT_STAR_MAX_KEYS] = {0},
+				svals_cur[SIFT_STAR_MAX_KEYS] = {0};
+	const int64 hi_key = lz->memo[slots[count - 1]].key.ival[last_k];
+	MemoryContext old;
+	uint32		cur = 0;
+	bool		cur_has_winner = false;
+
+	MemoryContextReset(lz->probe_cx);
+	old = MemoryContextSwitchTo(lz->probe_cx);
+	extract_slot_keys(lz, &lz->memo[slots[0]], ivals_lo, svals_lo);
+	for (int c = 0; c < last_col; c++)
+	{
+		const int	k = lz->col_to_key[c];
+		Datum		val = probe_key_datum(lz->key_typid[k], ivals_lo[k], svals_lo[k]);
+
+		ScanKeyInit(&skeys[c], (AttrNumber) (c + 1), BTEqualStrategyNumber, lz->key_eq_proc[k], val);
+		skeys[c].sk_collation = lz->key_coll[k];
+	}
+	ScanKeyInit(&skeys[last_col], (AttrNumber) (last_col + 1), BTGreaterEqualStrategyNumber,
+				lz->range_ge_proc, probe_key_datum(lz->key_typid[last_k], ivals_lo[last_k], (SiftStrView) {0}));
+	ScanKeyInit(&skeys[last_col + 1], (AttrNumber) (last_col + 1), BTLessEqualStrategyNumber,
+				lz->range_le_proc, probe_key_datum(lz->key_typid[last_k], hi_key, (SiftStrView) {0}));
+	if (lz->range_iscan == NULL)
+	{
+		MemoryContext scan_old = MemoryContextSwitchTo(lz->cx);
+
+		lz->range_iscan = sift_index_beginscan(lz->heap, lz->index, lz->snapshot, lz->nkeys + 1);
+		MemoryContextSwitchTo(scan_old);
+	}
+	index_rescan(lz->range_iscan, skeys, lz->nkeys + 1, NULL, 0);
+	if (lz->iss_ps != NULL && lz->iss_ps->instrument != NULL)
+		lz->iss_ps->instrument->nloops += 1.0;
+	if (lz->limit_ps != NULL && lz->limit_ps->instrument != NULL)
+		lz->limit_ps->instrument->nloops += 1.0;
+	if (lz->best_slot != NULL)
+		ExecClearTuple(lz->best_slot);
+
+	while (cur < count && index_getnext_slot(lz->range_iscan, ForwardScanDirection, lz->slot))
+	{
+		bool		isnull;
+		Datum		kd = slot_getattr(lz->slot, lz->key_attnum[last_k], &isnull);
+		int64		kv;
+
+		if (isnull)
+			continue;
+		kv = sift_int_key(lz->key_typid[last_k], kd);
+		while (cur < count && lz->memo[slots[cur]].key.ival[last_k] < kv)
+		{
+			const LazyMemoEntry *ent = &lz->memo[slots[cur]];
+
+			extract_slot_keys(lz, ent, ivals_cur, svals_cur);
+			lz->memo[slots[cur]].row = finish_winner(lz, d, ent->hash, ivals_cur, svals_cur, cur_has_winner ? lz->best_slot : NULL);
+			cur++;
+			cur_has_winner = false;
+			if (lz->best_slot != NULL)
+				ExecClearTuple(lz->best_slot);
+		}
+		if (cur >= count)
+			break;
+		if (lz->memo[slots[cur]].key.ival[last_k] > kv)
+			continue;
+		if (lz->qual != NULL)
+		{
+			ResetExprContext(lz->econtext);
+			if (!ExecQual(lz->qual, lz->econtext))
+				continue;
+		}
+		if (lz->ntb == 0)
+		{
+			const LazyMemoEntry *ent = &lz->memo[slots[cur]];
+
+			extract_slot_keys(lz, ent, ivals_cur, svals_cur);
+			lz->memo[slots[cur]].row = finish_winner(lz, d, ent->hash, ivals_cur, svals_cur, lz->slot);
+			cur++;
+		}
+		else if (!cur_has_winner || slot_better(lz, lz->slot, lz->best_slot))
+		{
+			ExecCopySlot(lz->best_slot, lz->slot);
+			cur_has_winner = true;
+		}
+	}
+	while (cur < count)
+	{
+		const LazyMemoEntry *ent = &lz->memo[slots[cur]];
+
+		extract_slot_keys(lz, ent, ivals_cur, svals_cur);
+		lz->memo[slots[cur]].row = finish_winner(lz, d, ent->hash, ivals_cur, svals_cur, cur_has_winner ? lz->best_slot : NULL);
+		cur++;
+		cur_has_winner = false;
+	}
+	MemoryContextSwitchTo(old);
 }
 
 static inline bool
@@ -592,16 +784,24 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	uint32		pending_slot[SIFT_VEC_LEN];
 	uint32		unique_slots[SIFT_VEC_LEN];
 
-	if (d->bytes >= lz->orig_budget / 2)
+	const uint64 budget_lim = Max(lz->orig_budget / 2, (uint64) LAZY_MEMO_INIT * sizeof(LazyMemoEntry) + 4096);
+	uint32		uncached[SIFT_VEC_LEN];
+
+	if (d->bytes + lazy_memo_bytes(lz) >= budget_lim)
 		memo_reset(lz, d);
 
 	for (uint32 base = 0; base < p->n; base += SIFT_VEC_LEN)
 	{
 		const uint32 chunk = Min(p->n - base, (uint32) SIFT_VEC_LEN);
-		uint32		npending = 0, nunique = 0;
+		uint32		npending = 0, nunique = 0, nuncached = 0;
 
-		while ((uint64) (lz->memo_used + chunk) * 10 >= (uint64) lz->memo_cap * 7)
-			memo_grow(lz);
+		if ((uint64) (lz->memo_used + chunk) * 10 >= (uint64) lz->memo_cap * 7)
+		{
+			if (d->bytes + (uint64) lz->memo_cap * 2 * sizeof(LazyMemoEntry) + lz->memo_arena_cap > lz->orig_budget)
+				memo_reset(lz, d);
+			while ((uint64) (lz->memo_used + chunk) * 10 >= (uint64) lz->memo_cap * 7)
+				memo_grow(lz);
+		}
 
 		for (uint32 i = 0; i < chunk; i++)
 		{
@@ -626,8 +826,12 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 				}
 				if (lz->rd.key[k].cls == SSC_STR)
 				{
+					uint64		kh;
+
 					svals[k] = vec_str_at(v, r);
-					hash = sift_star_mix64(hash * 31 + sift_star_hash_bytes64(sift_vstr_bytes(&svals[k]), svals[k].len));
+					kh = v->type == SVEC_DICT32 ? sift_star_dict_hash(v->dict, ((const uint32 *) v->data)[r]) :
+						sift_star_hash_bytes64(sift_vstr_bytes(&svals[k]), svals[k].len);
+					hash = sift_star_mix64(hash * 31 + kh);
 				}
 				else
 				{
@@ -683,15 +887,52 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 			const LazyMemoEntry *ent = &lz->memo[slot];
 			int64		ivals[SIFT_STAR_MAX_KEYS] = {0};
 			SiftStrView svals[SIFT_STAR_MAX_KEYS] = {0};
+			uint32		row_id;
 
-			for (int k = 0; k < lz->nkeys; k++)
+			extract_slot_keys(lz, ent, ivals, svals);
+			if (shared_lookup(lz, d, ent->hash, ivals, svals, &row_id))
+				lz->memo[slot].row = row_id;
+			else
+				uncached[nuncached++] = slot;
+		}
+
+		for (uint32 u = 0; u < nuncached; u++)
+		{
+			if (lz->can_range && u + 1 < nuncached)
 			{
-				if (lz->rd.key[k].cls == SSC_STR)
-					svals[k] = sift_vstr_make(ent->key.slen[k] > 0 ? lz->memo_arena + ent->key.soff[k] : "", ent->key.slen[k]);
-				else
-					ivals[k] = ent->key.ival[k];
+				const int	last_k = lz->col_to_key[lz->nkeys - 1];
+				const LazyMemoKey *k0 = &lz->memo[uncached[u]].key;
+				int64		prev_v = k0->ival[last_k];
+				uint32		end = u;
+
+				while (end + 1 < nuncached)
+				{
+					const LazyMemoKey *kn = &lz->memo[uncached[end + 1]].key;
+					const int64 nv = kn->ival[last_k];
+
+					if (!range_prefix_eq(lz, k0, kn) || nv < prev_v ||
+						(uint64) nv - (uint64) prev_v > LAZY_RANGE_MAX_GAP ||
+						(uint64) nv - (uint64) k0->ival[last_k] > LAZY_RANGE_MAX_SPAN)
+						break;
+					prev_v = nv;
+					end++;
+				}
+				if (end > u)
+				{
+					probe_btree_range(lz, d, uncached + u, end - u + 1);
+					u = end;
+					continue;
+				}
 			}
-			lz->memo[slot].row = probe_btree_one(lz, d, ent->hash, ivals, svals);
+			{
+				const uint32 slot = uncached[u];
+				const LazyMemoEntry *ent = &lz->memo[slot];
+				int64		ivals[SIFT_STAR_MAX_KEYS] = {0};
+				SiftStrView svals[SIFT_STAR_MAX_KEYS] = {0};
+
+				extract_slot_keys(lz, ent, ivals, svals);
+				lz->memo[slot].row = probe_btree_one(lz, d, ent->hash, ivals, svals);
+			}
 		}
 
 		for (uint32 i = 0; i < npending; i++)

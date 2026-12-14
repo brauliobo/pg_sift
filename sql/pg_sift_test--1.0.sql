@@ -759,3 +759,7 @@ CREATE FUNCTION sift._test_col_arena_status(OUT slots_in_use int4, OUT slots int
 -- src/agg/distinct/u64_test.c: the external sorts of the aggregation over n pairs with mem_kb of memory
 CREATE FUNCTION sift._test_sorts(kind text, n int8, mem_kb int4) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_sorts' LANGUAGE C STRICT;
+
+-- src/agg/star/probe.c: dictionary string bytes hashed during star probes
+CREATE FUNCTION sift._test_star_dict_hash_bytes(reset bool DEFAULT false) RETURNS int8
+	AS 'MODULE_PATHNAME', 'sift_test_star_dict_hash_bytes' LANGUAGE C STRICT;

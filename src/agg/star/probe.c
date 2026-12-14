@@ -11,6 +11,91 @@
 #include "agg/star/lazy.h"
 #include "agg/vexpr/str.h"
 
+#define DICT_CACHE_MAX		8192
+#define DICT_HASH_SLOTS		2
+
+typedef struct DictHashSlot
+{
+	uint64		gen;
+	const char *bytes;
+	uint32		n;
+	uint64		done[DICT_CACHE_MAX / 64];
+	uint64		hashes[DICT_CACHE_MAX];
+} DictHashSlot;
+
+typedef struct DictRowSlot
+{
+	const SiftStarDim *dim;
+	const uint32 *head;
+	uint32		nrows;
+	uint32		ht_cap;
+	uint64		gen;
+	const char *bytes;
+	uint32		n;
+	uint32		null_row;
+	uint32		row_ids[DICT_CACHE_MAX];
+} DictRowSlot;
+
+static _Thread_local DictHashSlot dict_hash_cache[DICT_HASH_SLOTS];
+static _Thread_local uint32 dict_hash_rr;
+static _Thread_local DictRowSlot dict_row_cache;
+
+#ifdef SIFT_TESTING
+static uint64 star_dict_hash_bytes;
+
+PG_FUNCTION_INFO_V1(sift_test_star_dict_hash_bytes);
+Datum
+sift_test_star_dict_hash_bytes(PG_FUNCTION_ARGS)
+{
+	const bool	reset = PG_GETARG_BOOL(0);
+	const uint64 val = __atomic_load_n(&star_dict_hash_bytes, __ATOMIC_RELAXED);
+
+	if (reset)
+		__atomic_store_n(&star_dict_hash_bytes, 0, __ATOMIC_RELAXED);
+	PG_RETURN_INT64((int64) val);
+}
+#endif
+
+uint64
+sift_star_dict_hash(const SiftGranuleDict *gd, uint32 code)
+{
+	const uint32 off = gd->off[code];
+	const uint32 len = gd->off[code + 1] - off;
+	DictHashSlot *slot = NULL;
+
+	if (gd->gcx_gen == 0 || gd->n > DICT_CACHE_MAX)
+	{
+#ifdef SIFT_TESTING
+		__atomic_fetch_add(&star_dict_hash_bytes, len, __ATOMIC_RELAXED);
+#endif
+		return sift_star_hash_bytes64(gd->bytes + off, len);
+	}
+	for (int i = 0; i < DICT_HASH_SLOTS; i++)
+		if (sift_dict_cache_valid(gd, dict_hash_cache[i].gen) &&
+			dict_hash_cache[i].bytes == gd->bytes && dict_hash_cache[i].n == gd->n)
+		{
+			slot = &dict_hash_cache[i];
+			break;
+		}
+	if (slot == NULL)
+	{
+		slot = &dict_hash_cache[dict_hash_rr++ & (DICT_HASH_SLOTS - 1)];
+		slot->gen = gd->gcx_gen;
+		slot->bytes = gd->bytes;
+		slot->n = gd->n;
+		memset(slot->done, 0, ((gd->n + 63) / 64) * sizeof(uint64));
+	}
+	if (((slot->done[code >> 6] >> (code & 63)) & 1) == 0)
+	{
+#ifdef SIFT_TESTING
+		__atomic_fetch_add(&star_dict_hash_bytes, len, __ATOMIC_RELAXED);
+#endif
+		slot->hashes[code] = sift_star_hash_bytes64(gd->bytes + off, len);
+		slot->done[code >> 6] |= UINT64CONST(1) << (code & 63);
+	}
+	return slot->hashes[code];
+}
+
 typedef struct Cell
 {
 	int64		i;
@@ -153,8 +238,12 @@ key_slot(const SiftStarDim *d, const SiftStarProbe *p, uint32 r, Cell *k, uint32
 			}
 			kh = SIFT_STAR_NULL_KEY_HASH;
 		}
+		else if (d->shape.kcls[c] == SSC_STR)
+			kh = p->key[c]->type == SVEC_DICT32 ?
+				sift_star_dict_hash(p->key[c]->dict, ((const uint32 *) p->key[c]->data)[r]) :
+				sift_star_hash_bytes64(k[c].p, k[c].len);
 		else
-			kh = d->shape.kcls[c] == SSC_STR ? sift_star_hash_bytes64(k[c].p, k[c].len) : sift_star_mix64((uint64) k[c].i);
+			kh = sift_star_mix64((uint64) k[c].i);
 		h = sift_star_mix64(h * 31 + kh);
 	}
 	*slot = (uint32) h & (d->ht_cap - 1);
@@ -314,8 +403,12 @@ sift_star_probe_part(const SiftStarShape *sh, const SiftStarProbe *p, uint32 r, 
 				return 0;
 			kh = SIFT_STAR_NULL_KEY_HASH;
 		}
+		else if (sh->kcls[k] == SSC_STR)
+			kh = p->key[k]->type == SVEC_DICT32 ?
+				sift_star_dict_hash(p->key[k]->dict, ((const uint32 *) p->key[k]->data)[r]) :
+				sift_star_hash_bytes64(c.p, c.len);
 		else
-			kh = sh->kcls[k] == SSC_STR ? sift_star_hash_bytes64(c.p, c.len) : sift_star_mix64((uint64) c.i);
+			kh = sift_star_mix64((uint64) c.i);
 		if (c.wire != NULL)
 			pfree(c.wire);
 		h = sift_star_mix64(h * 31 + kh);
@@ -620,6 +713,72 @@ probe_memo(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	return hits;
 }
 
+static uint32
+probe_dict_single(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
+{
+	const SiftVec *v = p->key[0];
+	const SiftGranuleDict *gd = v->dict;
+	const uint32 *codes = (const uint32 *) v->data;
+	const bool	null_safe = (d->shape.null_safe & 1) != 0;
+	DictRowSlot *rc = &dict_row_cache;
+	uint32		hits = 0;
+
+	if (rc->dim != d || rc->head != d->head || rc->nrows != d->nrows || rc->ht_cap != d->ht_cap ||
+		!sift_dict_cache_valid(gd, rc->gen) || rc->bytes != gd->bytes || rc->n != gd->n)
+	{
+		rc->dim = d;
+		rc->head = d->head;
+		rc->nrows = d->nrows;
+		rc->ht_cap = d->ht_cap;
+		rc->gen = gd->gcx_gen;
+		rc->bytes = gd->bytes;
+		rc->n = gd->n;
+		rc->null_row = UINT32_MAX;
+		memset(rc->row_ids, 0xff, (Size) gd->n * sizeof(uint32));
+	}
+	for (uint32 r = 0; r < p->n; r++)
+	{
+		uint32		row = 0;
+
+		if (!sift_star_bit_at(p->active, r))
+		{
+			match[r] = 0;
+			continue;
+		}
+		if (!v->all_valid && !sift_star_bit_at(v->valid, r))
+		{
+			if (null_safe)
+			{
+				if (rc->null_row == UINT32_MAX)
+				{
+					Cell		c = {.isnull = true};
+					const uint32 sl = (uint32) sift_star_mix64(SIFT_STAR_NULL_KEY_HASH) & (d->ht_cap - 1);
+
+					rc->null_row = slot_first(d, sl, &c);
+				}
+				row = rc->null_row;
+			}
+		}
+		else
+		{
+			const uint32 code = codes[r];
+
+			if (rc->row_ids[code] == UINT32_MAX)
+			{
+				const uint32 off = gd->off[code];
+				Cell		c = {.p = gd->bytes + off, .len = gd->off[code + 1] - off};
+				const uint32 sl = (uint32) sift_star_mix64(sift_star_dict_hash(gd, code)) & (d->ht_cap - 1);
+
+				rc->row_ids[code] = slot_first(d, sl, &c);
+			}
+			row = rc->row_ids[code];
+		}
+		match[r] = row;
+		hits += row != 0;
+	}
+	return hits;
+}
+
 uint32
 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 {
@@ -630,7 +789,17 @@ sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	if (d->lazy != NULL)
 		return sift_star_lazy_probe((SiftStarDim *) d, p, match);
 	if (!sift_star_is_range(&d->shape) && !d->dense)
+	{
+		if (d->shape.nkeys == 1 && d->shape.kcls[0] == SSC_STR && p->key[0]->type == SVEC_DICT32 &&
+			p->key[0]->nan == NULL && p->key[0]->dict != NULL)
+		{
+			const SiftGranuleDict *gd = (const SiftGranuleDict *) p->key[0]->dict;
+
+			if (gd->gcx_gen != 0 && gd->n <= DICT_CACHE_MAX)
+				return probe_dict_single(d, p, match);
+		}
 		return probe_memo_eligible(d, p) ? probe_memo(d, p, match) : probe_hashed(d, p, match);
+	}
 	for (uint32 r = 0; r < p->n; r++)
 	{
 		match[r] = first_match(d, p, p->active, r, &cur);

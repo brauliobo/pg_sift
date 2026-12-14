@@ -184,7 +184,6 @@ typedef struct SiftStarDim
 	int64		hull_max;
 	uint32		ht_cap;
 	uint32	   *head;			/* the first row of each key, 1-based; 0 empty */
-	uint32	   *tail;
 	uint32	   *next;			/* the next row of the same key, 0 at the last */
 	uint32		ndistinct;
 	uint32		nnull;			/* the rows of a NULL key its read passed over, which match nothing and are not held (agg/star/run.h; all join modes) */

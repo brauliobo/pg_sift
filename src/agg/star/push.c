@@ -7,6 +7,7 @@
 
 #include "agg/scalar.h"
 #include "agg/star/dense.h"
+#include "agg/star/int.h"
 #include "agg/star/star.h"
 
 typedef struct PushKey
@@ -115,20 +116,40 @@ sift_star_keep_exact(SiftStarDim *d)
 	d->bytes += (uint64) Max(m, 1) * sizeof(int64);
 }
 
+static uint64
+col_hash(const SiftStarDim *d, int k, uint32 i)
+{
+	if (d->shape.kcls[k] == SSC_STR)
+		return sift_star_hash_bytes64(d->arena + d->col[k][i], d->len[k][i]);
+	return sift_star_mix64(d->col[k][i]);
+}
+
+static bool
+col_eq(const SiftStarDim *d, int k, uint32 a, uint32 b)
+{
+	if (d->shape.kcls[k] == SSC_STR)
+	{
+		const uint32 la = d->len[k][a];
+
+		return la == d->len[k][b] && (la == 0 || memcmp(d->arena + d->col[k][a], d->arena + d->col[k][b], la) == 0);
+	}
+	return d->col[k][a] == d->col[k][b];
+}
+
 static SiftStarPush
 push_of_column(const SiftStarDim *d, int k)
 {
 	const bool	is_int = d->shape.kcls[k] == SSC_INT;
 	const uint32 exact_max = sift_star_exact_max(d->shape.budget);
 	PushKey		key = {d, k};
-	SiftStarPush push = {.kind = d->ndistinct <= exact_max ? SSP_EXACT : is_int ? SSP_RANGE : SSP_NONE,
-						.lo = PG_INT64_MAX,.hi = PG_INT64_MIN};
-
-	if (push.kind == SSP_NONE)
-		return push;
+	SiftStarPush push = {.kind = is_int ? SSP_RANGE : SSP_NONE, .lo = PG_INT64_MAX, .hi = PG_INT64_MIN};
+	uint32		ht_cap = 256,
+				rows_cap = Min(exact_max, (uint32) 128),
+				n = 0;
 	/* check-memory: allow bounded by sift_star_exact_max(d->shape.budget) <= 65536 */
-	uint32	   *rows = push.kind == SSP_EXACT ? palloc((Size) d->ndistinct * sizeof(uint32)) : NULL;
-	uint32		n = 0;
+	uint32	   *ht = palloc0((Size) ht_cap * sizeof(uint32));
+	uint32	   *rows = palloc((Size) Max(rows_cap, 1) * sizeof(uint32));
+	bool		overflow = false;
 
 	for (uint32 slot = 0; slot < d->ht_cap; slot++)
 	{
@@ -141,17 +162,61 @@ push_of_column(const SiftStarDim *d, int k)
 			push.lo = Min(push.lo, (int64) d->col[k][i]);
 			push.hi = Max(push.hi, (int64) d->col[k][i]);
 		}
-		if (rows != NULL)
+		if (overflow)
+			continue;
+		{
+			uint32		at = (uint32) col_hash(d, k, i) & (ht_cap - 1);
+
+			while (ht[at] != 0 && !col_eq(d, k, ht[at] - 1, i))
+				at = (at + 1) & (ht_cap - 1);
+			if (ht[at] != 0)
+				continue;
+			if (n >= exact_max)
+			{
+				overflow = true;
+				if (!is_int)
+					break;
+				continue;
+			}
+			if (n * 10 >= ht_cap * 7)
+			{
+				const uint32 ncap = ht_cap * 2;
+				uint32	   *nht = palloc0((Size) ncap * sizeof(uint32));
+
+				for (uint32 j = 0; j < n; j++)
+				{
+					uint32		nat = (uint32) col_hash(d, k, rows[j]) & (ncap - 1);
+
+					while (nht[nat] != 0)
+						nat = (nat + 1) & (ncap - 1);
+					nht[nat] = rows[j] + 1;
+				}
+				pfree(ht);
+				ht = nht;
+				ht_cap = ncap;
+				at = (uint32) col_hash(d, k, i) & (ht_cap - 1);
+				while (ht[at] != 0)
+					at = (at + 1) & (ht_cap - 1);
+			}
+			ht[at] = i + 1;
+			if (n == rows_cap)
+			{
+				rows_cap = Min(exact_max, rows_cap * 2);
+				rows = repalloc(rows, (Size) rows_cap * sizeof(uint32));
+			}
 			rows[n++] = i;
+		}
 	}
-	if (rows != NULL)
+	pfree(ht);
+	if (overflow)
 	{
-		qsort_arg(rows, n, sizeof(uint32), key_cmp, &key);
-		for (uint32 i = 0; i < n; i++)
-			if (push.nkeys == 0 || key_cmp(&rows[push.nkeys - 1], &rows[i], &key) != 0)
-				rows[push.nkeys++] = rows[i];
+		pfree(rows);
+		return push;
 	}
+	qsort_arg(rows, n, sizeof(uint32), key_cmp, &key);
+	push.kind = SSP_EXACT;
 	push.rows = rows;
+	push.nkeys = n;
 	return push;
 }
 
@@ -235,7 +300,7 @@ sift_star_push(const SiftStarDim *d, int k)
 		push.kind = SSP_EXACT;
 	else if (((sh->null_safe | sh->date_to_ts_mask | sh->dim_date_to_ts_mask) >> k) & 1)
 		return push;
-	else if (k == 0 && sh->kcls[0] == SSC_INT)
+	else if (k == 0 && sh->kcls[0] == SSC_INT && (d->exact != NULL || d->dense))
 	{
 		push.kind = d->exact != NULL ? SSP_EXACT : SSP_RANGE;
 		push.keys = d->exact;

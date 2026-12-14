@@ -123,7 +123,6 @@ lookup_keys(SiftAggParNode *pn)
 static Size
 lookup_read(SiftAggParNode *pn)
 {
-	sift_agg_star_no_lazy(pn->star);
 	pn->alone = sift_agg_star_open(pn->star, 0, (uint32) pn->nsources) != SSO_SCAN || !sift_agg_star_one_pass(pn->star);
 	if (pn->alone)
 	{
@@ -155,7 +154,10 @@ lookup_share(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggParDsmHdr *h, Siz
 
 		pn->lookup_rows = sift_agg_star_flat_write(pn->star, lookup);
 		sift_agg_star_map(pn->star, lookup);
+		pn->lookup_valid = sift_agg_star_immutable(pn->star);
 	}
+	else
+		pn->lookup_valid = false;
 }
 
 void
@@ -492,21 +494,35 @@ sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *
 	}
 	pn->alone = false;
 	old = MemoryContextSwitchTo(pn->mcx);
-	lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
-	list_units(pn);
-	MemoryContextSwitchTo(old);
-	if (!units_share(pn, pn->hdr))
 	{
-		set_alone(pn, pcxt, pn->hdr, true);
-		return;
+		const bool	reuse = pn->star != NULL && pn->lookup_valid && sift_agg_star_reusable(pn->star);
+
+		if (reuse)
+		{
+			sift_agg_star_map(pn->star, (const char *) pn->hdr + pn->hdr->lookup_off);
+			lookup_keys(pn);
+			lookup_bytes = pn->hdr->lookup_bytes;
+		}
+		else
+		{
+			pn->lookup_valid = false;
+			lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
+		}
+		list_units(pn);
+		MemoryContextSwitchTo(old);
+		if (!units_share(pn, pn->hdr))
+		{
+			set_alone(pn, pcxt, pn->hdr, true);
+			return;
+		}
+		granules = granules_of(pn);
+		sift_agg_par_dsm_reinit(pn->hdr, granules);
+		pfree(granules);
+		if (pn->star != NULL && !reuse)
+			lookup_share(pn, pcxt, pn->hdr, lookup_bytes);
+		else
+			set_alone(pn, pcxt, pn->hdr, pn->alone);
 	}
-	granules = granules_of(pn);
-	sift_agg_par_dsm_reinit(pn->hdr, granules);
-	pfree(granules);
-	if (pn->star != NULL)
-		lookup_share(pn, pcxt, pn->hdr, lookup_bytes);
-	else
-		set_alone(pn, pcxt, pn->hdr, false);
 }
 
 void

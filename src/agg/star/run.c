@@ -63,7 +63,6 @@ struct SiftAggStarRun
 	uint64		budget;			/* total hash_mem/2 budget shared dynamically across dimensions */
 	uint64		bytes;
 	double		unfiltered_fact_rows;
-	bool		no_lazy;
 	MemoryContext qcx;			/* the query: the plans of the dimensions allocate their scans in it */
 	MemoryContext cx;			/* the tables */
 	MemoryContext rowcx;		/* one row of a plan */
@@ -356,7 +355,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (pass == 0 && !r->no_lazy && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 &&
+	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 &&
 		sift_star_lazy_try(r->ps[d], r->x, d, budget, r->unfiltered_fact_rows, r->cx, &r->dim[d]))
 	{
 		r->have[d] = true;
@@ -401,6 +400,8 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	sift_star_dim_init(&r->dim[d], &rd.shape);
 
 	/* Single pass over the dimension PlanState */
+	const bool	dedup_keys = sift_star_filters(rd.shape.mode) && !rd.shape.on && !sift_star_period(rd.shape.mode) && rd.shape.npay == 0;
+
 	while ((slot = next_row(r, d)) != NULL && !TupIsNull(slot))
 	{
 		MemoryContext save_cx;
@@ -434,7 +435,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 			sift_star_radix_put(r->radix[d], &rd.shape, &row, false);
 			continue;
 		}
-		if (!sift_star_dim_add(&r->dim[d], &row))
+		if (!(dedup_keys ? sift_star_dim_add_key(&r->dim[d], &row) : sift_star_dim_add(&r->dim[d], &row)))
 		{
 			uint32		nparts = 1;
 
@@ -564,10 +565,24 @@ sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoun
 		r->unfiltered_fact_rows = fact->heap->rd_rel->reltuples;
 }
 
-void
-sift_agg_star_no_lazy(SiftAggStarRun *r)
+bool
+sift_agg_star_immutable(const SiftAggStarRun *r)
 {
-	r->no_lazy = true;
+	for (int d = 0; d < r->x->ndims; d++)
+		if (sift_star_preserves_dim(r->x->dim[d].mode))
+			return false;
+	return true;
+}
+
+bool
+sift_agg_star_reusable(const SiftAggStarRun *r)
+{
+	if (!sift_agg_star_immutable(r))
+		return false;
+	for (int d = 0; d < r->x->ndims; d++)
+		if (r->ps[d] != NULL && r->ps[d]->chgParam != NULL)
+			return false;
+	return true;
 }
 
 bool
@@ -578,11 +593,7 @@ sift_agg_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *col)
 	return r->found[d] != NULL;
 }
 
-const SiftAggFoundStats *
-sift_agg_star_found_stats(const SiftAggStarRun *r)
-{
-	return &r->fstats;
-}
+const SiftAggFoundStats *sift_agg_star_found_stats(const SiftAggStarRun *r) { return &r->fstats; }
 
 static bool
 dim_skips_fact(const SiftAggStarRun *r, int d)
@@ -695,12 +706,7 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	return !preserves && sift_agg_star_joins_none(r) ? sift_agg_first_row_open(r->x, r->first) : SSO_SCAN;
 }
 
-SiftStarOpen
-sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
-{
-	r->deferred = -1;
-	return star_open(r, pass, scans);
-}
+SiftStarOpen sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans) { r->deferred = -1; return star_open(r, pass, scans); }
 
 SiftStarOpen
 sift_agg_star_open_deferred(SiftAggStarRun *r, uint32 scans, int d)
@@ -738,11 +744,7 @@ sift_agg_star_next_raw(SiftAggStarRun *r)
 	return true;
 }
 
-static void
-emit_nulls(void *ctx, int d, const SiftStarDim *batch)
-{
-	sift_agg_pipe_unmatched(ctx, d, batch);
-}
+static void emit_nulls(void *ctx, int d, const SiftStarDim *batch) { sift_agg_pipe_unmatched(ctx, d, batch); }
 
 static void
 stream_nulls(SiftAggStarRun *r, int d, SiftAggPipe *p)
@@ -788,17 +790,8 @@ sift_agg_star_attach(const SiftAggStarRun *r, SiftAggPipe *p)
 	}
 }
 
-static bool
-dim_limited(const SiftAggStarRun *r, int d)
-{
-	return r->nparts[d] > 1 || r->chunk_more[d] || r->keyed[d];
-}
-
-const SiftStarDim *
-sift_agg_star_dim_try(const SiftAggStarRun *r, int d)
-{
-	return r != NULL && r->have[d] && r->found[d] == NULL && !dim_limited(r, d) ? &r->dim[d] : NULL;
-}
+static bool dim_limited(const SiftAggStarRun *r, int d) { return r->nparts[d] > 1 || r->chunk_more[d] || r->keyed[d]; }
+const SiftStarDim *sift_agg_star_dim_try(const SiftAggStarRun *r, int d) { return r != NULL && r->have[d] && r->found[d] == NULL && !dim_limited(r, d) ? &r->dim[d] : NULL; }
 
 const SiftStarDim *
 sift_agg_star_dim(const SiftAggStarRun *r, int d)
@@ -823,7 +816,9 @@ sift_agg_star_one_pass(const SiftAggStarRun *r)
 static uint64
 dim_flat_bytes(const SiftAggStarRun *r, int d)
 {
-	return r->found[d] != NULL ? sift_agg_found_flat_bytes(r->found[d]) : sift_star_dim_flat_bytes(&r->dim[d]);
+	if (r->found[d] != NULL)
+		return sift_agg_found_flat_bytes(r->found[d]);
+	return r->dim[d].lazy != NULL ? 0 : sift_star_dim_flat_bytes(&r->dim[d]);
 }
 
 uint64
@@ -846,13 +841,20 @@ sift_agg_star_flat_write(const SiftAggStarRun *r, char *dst)
 	for (int d = 0; d < r->x->ndims; d++)
 	{
 		off[2 * d] = at;
-		off[2 * d + 1] = r->found[d] != NULL;
 		if (r->found[d] != NULL)
+		{
+			off[2 * d + 1] = 1;
 			sift_agg_found_flat_write(r->found[d], dst + at);
+		}
+		else if (r->dim[d].lazy != NULL)
+			off[2 * d + 1] = 2;
 		else
+		{
+			off[2 * d + 1] = 0;
 			sift_star_dim_flat_write(&r->dim[d], dst + at);
+			rows += r->dim[d].nrows;
+		}
 		at += dim_flat_bytes(r, d);
-		rows += r->found[d] != NULL ? 0 : r->dim[d].nrows;
 	}
 	return rows;
 }
@@ -864,11 +866,28 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 
 	for (int d = 0; d < r->x->ndims; d++)
 	{
-		free_dim(r, d);
-		r->found[d] = off[2 * d + 1] ? sift_agg_found_flat_map(src + off[2 * d], r->cx) : NULL;
-		if (r->found[d] == NULL)
-			sift_star_dim_flat_map(&r->dim[d], src + off[2 * d]);
-		r->have[d] = r->shared[d] = r->found[d] == NULL;
+		const uint64 tag = off[2 * d + 1];
+
+		if (tag == 2)
+		{
+			if (!(r->have[d] && r->dim[d].lazy != NULL))
+			{
+				free_dim(r, d);
+				if (!sift_star_lazy_try(r->ps[d], r->x, d, dim_budget(r, d), 0, r->cx, &r->dim[d]))
+					ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("parallel lazy lookup initialization failed")));
+			}
+			r->found[d] = NULL;
+			r->have[d] = true;
+			r->shared[d] = false;
+		}
+		else
+		{
+			free_dim(r, d);
+			r->found[d] = tag == 1 ? sift_agg_found_flat_map(src + off[2 * d], r->cx) : NULL;
+			if (r->found[d] == NULL)
+				sift_star_dim_flat_map(&r->dim[d], src + off[2 * d]);
+			r->have[d] = r->shared[d] = r->found[d] == NULL;
+		}
 		r->part[d] = r->chunk[d] = 0;
 		r->nparts[d] = 1;
 		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->dirty[d] = r->any_row[d] = false;
@@ -876,23 +895,9 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 	r->passes = 1;
 }
 
-uint32
-sift_agg_star_passes(const SiftAggStarRun *r)
-{
-	return r->passes;
-}
-
-uint32
-sift_agg_star_shared(const SiftAggStarRun *r)
-{
-	return r->nshared;
-}
-
-uint32
-sift_agg_star_key_filters(const SiftAggStarRun *r)
-{
-	return r->key_filters;
-}
+uint32 sift_agg_star_passes(const SiftAggStarRun *r) { return r->passes; }
+uint32 sift_agg_star_shared(const SiftAggStarRun *r) { return r->nshared; }
+uint32 sift_agg_star_key_filters(const SiftAggStarRun *r) { return r->key_filters; }
 
 uint64
 sift_agg_star_leaf_reads(const SiftAggStarRun *r)
@@ -954,29 +959,11 @@ collect_pushes(const SiftAggStarRun *r, SiftAggSrc src, bool fit, int *slot, con
 	return n;
 }
 
-int
-sift_agg_star_attr_pushes(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push)
-{
-	return collect_pushes(r, SAGG_SRC_ATTR, true, att, xdim, dim, key, push);
-}
+int sift_agg_star_attr_pushes(const SiftAggStarRun *r, int *att, const SiftAggXDim **xdim, const SiftStarDim **dim, int *key, SiftStarPush *push) { return collect_pushes(r, SAGG_SRC_ATTR, true, att, xdim, dim, key, push); }
+int sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push) { return collect_pushes(r, SAGG_SRC_ELEM, false, elem, NULL, dim, key, push); }
 
-int
-sift_agg_star_elem_pushes(const SiftAggStarRun *r, int *elem, const SiftStarDim **dim, int *key, SiftStarPush *push)
-{
-	return collect_pushes(r, SAGG_SRC_ELEM, false, elem, NULL, dim, key, push);
-}
-
-void
-sift_agg_star_add_key_filters(SiftAggStarRun *r, uint32 columns)
-{
-	r->key_filters += columns;
-}
-
-void
-sift_agg_star_set_key_filters(SiftAggStarRun *r, uint32 columns)
-{
-	r->key_filters = columns;
-}
+void sift_agg_star_add_key_filters(SiftAggStarRun *r, uint32 columns) { r->key_filters += columns; }
+void sift_agg_star_set_key_filters(SiftAggStarRun *r, uint32 columns) { r->key_filters = columns; }
 
 void
 sift_agg_star_close(SiftAggStarRun *r)

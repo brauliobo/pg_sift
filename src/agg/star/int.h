@@ -5,6 +5,7 @@
 #define SIFT_AGG_STAR_INT_H
 
 #include "core/host.h"
+#include "core/scan_types.h"
 
 #include "datatype/timestamp.h"
 #include "utils/date.h"
@@ -63,5 +64,6 @@ sift_star_is_left(const SiftStarShape *sh)
 }
 
 extern uint64 sift_star_row_hash(const SiftStarDim *d, uint32 i);
+extern uint64 sift_star_dict_hash(const SiftGranuleDict *gd, uint32 code);
 
 #endif							/* SIFT_AGG_STAR_INT_H */

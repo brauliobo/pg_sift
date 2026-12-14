@@ -9,6 +9,7 @@
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "nodes/execnodes.h"
+#include "nodes/nodeFuncs.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -331,6 +332,78 @@ sift_pipe_batch_slot_at(const SiftPipeBatch *b, uint16 row, TupleTableSlot *slot
 	for (int c = 0; c < b->ncols; c++)
 		slot->tts_values[c] = sift_agg_vec_datum(&b->col[c], row, b->typid[c], 0, &slot->tts_isnull[c]);
 	ExecStoreVirtualTuple(slot);
+}
+
+void
+sift_pipe_batch_slot_cols(const SiftPipeBatch *b, uint16 row, const Bitmapset *cols, TupleTableSlot *slot)
+{
+	int			c = -1;
+
+	ExecClearTuple(slot);
+	memset(slot->tts_isnull, true, (Size) b->ncols * sizeof(bool));
+	while ((c = bms_next_member(cols, c)) >= 0)
+		slot->tts_values[c] = sift_agg_vec_datum(&b->col[c], row, b->typid[c], 0, &slot->tts_isnull[c]);
+	ExecStoreVirtualTuple(slot);
+}
+
+static bool
+collect_outer_cols(Node *node, Bitmapset **cols)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Var))
+	{
+		const Var  *v = (const Var *) node;
+
+		if (v->varno == OUTER_VAR && v->varattno > 0)
+			*cols = bms_add_member(*cols, v->varattno - 1);
+		return false;
+	}
+	return expression_tree_walker(node, collect_outer_cols, cols);
+}
+
+Bitmapset *
+sift_batch_outer_cols(Node *expr)
+{
+	Bitmapset  *cols = NULL;
+
+	collect_outer_cols(expr, &cols);
+	return cols;
+}
+
+void
+sift_pipe_batch_eval_filters(const SiftPipeBatch *b, ExprContext *ecxt, TupleTableSlot *slot,
+							 const Bitmapset *cols, SiftBatchFilter *filters, int nfilters)
+{
+	const uint16 n = b->nrows;
+	const uint32 nwords = (n + 63) / 64;
+
+	for (int f = 0; f < nfilters; f++)
+		memset(filters[f].mask, 0, (Size) nwords * sizeof(uint64));
+	for (uint32 w = 0; w < nwords; w++)
+	{
+		uint64		bits = b->sel->all_active ? (w + 1 < nwords || (n & 63) == 0 ? ~UINT64CONST(0) : (UINT64CONST(1) << (n & 63)) - 1) : b->sel->mask[w];
+
+		for (; bits != 0; bits &= bits - 1)
+		{
+			const uint16 r = (uint16) (w * 64 + (uint32) __builtin_ctzll(bits));
+			MemoryContext old;
+
+			ResetExprContext(ecxt);
+			old = MemoryContextSwitchTo(ecxt->ecxt_per_tuple_memory);
+			sift_pipe_batch_slot_cols(b, r, cols, slot);
+			ecxt->ecxt_outertuple = slot;
+			for (int f = 0; f < nfilters; f++)
+			{
+				bool		fnull;
+				Datum		fd = ExecEvalExpr(filters[f].state, ecxt, &fnull);
+
+				if (!fnull && DatumGetBool(fd))
+					filters[f].mask[w] |= UINT64CONST(1) << (r & 63);
+			}
+			MemoryContextSwitchTo(old);
+		}
+	}
 }
 
 /* ---- SiftBatchPuller (direct producer, SiftUnion Append streamer, or SlotToBatch) ---- */

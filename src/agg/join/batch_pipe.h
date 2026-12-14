@@ -85,8 +85,19 @@ extern void sift_pipe_batch_init(SiftPipeBatch *b, MemoryContext cx, TupleDesc d
 extern void sift_pipe_batch_reset(SiftPipeBatch *b);
 extern void sift_pipe_batch_free(SiftPipeBatch *b);
 extern void sift_pipe_batch_finalize(SiftPipeBatch *b);
+typedef struct SiftBatchFilter
+{
+	Node	   *node;
+	ExprState  *state;
+	uint64		mask[SIFT_VEC_WORDS];
+} SiftBatchFilter;
+
 extern void sift_pipe_batch_append_slot(SiftPipeBatch *b, TupleTableSlot *slot);
 extern void sift_pipe_batch_slot_at(const SiftPipeBatch *b, uint16 row, TupleTableSlot *slot);
+extern void sift_pipe_batch_slot_cols(const SiftPipeBatch *b, uint16 row, const Bitmapset *cols, TupleTableSlot *slot);
+extern Bitmapset *sift_batch_outer_cols(Node *expr);
+extern void sift_pipe_batch_eval_filters(const SiftPipeBatch *b, ExprContext *ecxt, TupleTableSlot *slot,
+										 const Bitmapset *cols, SiftBatchFilter *filters, int nfilters);
 
 /* Unified puller (direct SiftBatch, SiftUnion over Append, or SlotToBatch adapter) */
 extern void sift_batch_puller_init(SiftBatchPuller *p, EState *estate, PlanState *ps, MemoryContext cx);

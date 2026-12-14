@@ -35,7 +35,6 @@ each_array(SiftStarDim *d, FlatFn fn, void *arg)
 	fn((void **) &d->rng_hi, (uint64) d->nrng * sizeof(int64), arg);
 	fn((void **) &d->rng_max, 2 * (uint64) d->rng_size * sizeof(int64), arg);
 	fn((void **) &d->head, (uint64) d->ht_cap * sizeof(uint32), arg);
-	fn((void **) &d->tail, (uint64) d->ht_cap * sizeof(uint32), arg);
 	fn((void **) &d->next, (uint64) d->nrows * sizeof(uint32), arg);
 	fn((void **) &d->matched, bitmap_bytes(d->nrows), arg);
 	fn((void **) &d->exact, (uint64) d->nexact * sizeof(int64), arg);
@@ -60,8 +59,12 @@ put_array(void **field, uint64 len, void *arg)
 {
 	FlatAt	   *f = arg;
 
-	if (*field == NULL)
+	if (*field == NULL || len == 0)
+	{
+		if (f->base != NULL)
+			*field = NULL;
 		return;
+	}
 	if (f->base != NULL)
 	{
 		memcpy(f->base + f->at, *field, len);

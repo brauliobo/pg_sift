@@ -36,7 +36,7 @@ sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape)
 	d->hull_max = PG_INT64_MIN;
 }
 
-#define INDEX_ROW_BYTES	(4 + 36)
+#define INDEX_ROW_BYTES	(4 + 20)
 #define RANGE_ROW_BYTES	(20 + 32 + 24)	/* sorted bounds and rows, tree, and scratch for sorting periods */
 
 /* what a slot of the arrays takes, held or not */
@@ -95,10 +95,9 @@ sift_star_dense_est(const SiftStarShape *sh, double nrows, double span, double s
 }
 
 static void
-grow(SiftStarDim *d)
+grow_to(SiftStarDim *d, uint32 cap)
 {
 	const SiftStarShape *sh = &d->shape;
-	const uint32 cap = d->cap == 0 ? 64 : d->cap * 2;
 
 	for (int c = 0; c < ncols_of(sh); c++)
 	{
@@ -114,6 +113,12 @@ grow(SiftStarDim *d)
 		d->period_ok = d->period_ok == NULL ? palloc(cap) : repalloc(d->period_ok, cap);
 	}
 	d->cap = cap;
+}
+
+static void
+grow(SiftStarDim *d)
+{
+	grow_to(d, d->cap == 0 ? 64 : d->cap * 2);
 }
 
 static uint64
@@ -208,9 +213,14 @@ static bool
 leave_dense(SiftStarDim *d)
 {
 	SiftStarDim h;
+	uint32		cap = 64;
 
 	sift_star_dim_init(&h, &d->shape);
 	h.dense = false;
+	while (cap < d->nrows)
+		cap *= 2;
+	if (d->nrows > 0 && table_bytes(&h.shape, cap, d->nrows, d->arena_cap, 0) <= Min(h.shape.budget, MaxAllocSize))
+		grow_to(&h, cap);
 	for (uint64 s = sift_star_dense_next(d, 0); s < d->dcap; s = sift_star_dense_next(d, s + 1))
 	{
 		SiftStarRow row;
@@ -402,9 +412,8 @@ sift_star_dim_finish(SiftStarDim *d)
 	while (d->ht_cap < 2 * d->nrows)
 		d->ht_cap *= 2;
 	d->head = palloc0(d->ht_cap * sizeof(uint32));
-	d->tail = palloc0(d->ht_cap * sizeof(uint32));
 	d->next = palloc0(Max(d->nrows, 1) * sizeof(uint32));
-	for (uint32 i = 0; i < d->nrows; i++)
+	for (uint32 i = d->nrows; i-- > 0;)
 	{
 		uint32		slot;
 
@@ -417,15 +426,9 @@ sift_star_dim_finish(SiftStarDim *d)
 			if (sift_star_rows_equal(d, d->head[slot] - 1, i))
 				break;
 		if (d->head[slot] == 0)
-		{
-			d->head[slot] = d->tail[slot] = i + 1;
 			d->ndistinct++;
-		}
-		else
-		{
-			d->next[d->tail[slot] - 1] = i + 1;
-			d->tail[slot] = i + 1;
-		}
+		d->next[i] = d->head[slot];
+		d->head[slot] = i + 1;
 	}
 	d->unique_keys = d->ndistinct == inserted;
 	sift_star_keep_exact(d);
@@ -485,8 +488,6 @@ sift_star_dim_free(SiftStarDim *d)
 	}
 	if (d->head != NULL)
 		pfree(d->head);
-	if (d->tail != NULL)
-		pfree(d->tail);
 	if (d->next != NULL)
 		pfree(d->next);
 	if (d->exact != NULL)

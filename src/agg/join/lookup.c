@@ -121,6 +121,7 @@ sift_agg_resid_new(MemoryContext cx, const SiftAggExt *x)
 		TupleDescInitEntry(desc, i + 1, NULL, r->col[i].typid, -1, 0);
 	sift_tupdesc_finalize(desc);
 	r->slot = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+	memset(r->slot->tts_isnull, true, (Size) r->ncols * sizeof(bool));
 	r->econtext->ecxt_scantuple = r->slot;
 	MemoryContextSwitchTo(old);
 	return r;
@@ -149,7 +150,6 @@ resid_filter(SiftAggResid *r, const ResidQual *q, const SiftVec *const *cols, Si
 			ResetExprContext(r->econtext);
 			old = MemoryContextSwitchTo(r->econtext->ecxt_per_tuple_memory);
 			ExecClearTuple(r->slot);
-			memset(r->slot->tts_isnull, true, r->ncols * sizeof(bool));
 			while ((i = bms_next_member(q->used, i)) >= 0)
 			{
 				r->slot->tts_values[i] = sift_agg_vec_datum(cols[i], (uint16) row, r->col[i].typid, r->col[i].scale, &r->slot->tts_isnull[i]);

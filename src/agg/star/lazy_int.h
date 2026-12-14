@@ -76,6 +76,9 @@ struct SiftStarLazy
 	Snapshot	snapshot;
 	ScanDirection dir;
 	IndexScanDesc iscan;
+	IndexScanDesc range_iscan;
+	bool		can_range;
+	RegProcedure range_ge_proc, range_le_proc;
 	TupleTableSlot *slot, *best_slot;
 	ExprContext *econtext;
 	ExprState  *qual;

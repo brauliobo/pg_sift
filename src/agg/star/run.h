@@ -31,7 +31,8 @@ typedef enum SiftStarOpen
 extern SiftAggStarRun *sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, struct SiftAggFirstRow *first, MemoryContext cx);
 /* The scan of the fact table the dimensions are joined to: the found flags of its index may answer a dimension (agg/join/found.h) from the first pass on */
 extern void sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoundFact *fact);
-extern void sift_agg_star_no_lazy(SiftAggStarRun *r);
+extern bool sift_agg_star_immutable(const SiftAggStarRun *r);
+extern bool sift_agg_star_reusable(const SiftAggStarRun *r);
 /* The column of the fact scan that holds the found flag dimension d is answered by; false when it is read from its plan */
 extern bool sift_agg_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *col);
 extern const SiftAggFoundStats *sift_agg_star_found_stats(const SiftAggStarRun *r);

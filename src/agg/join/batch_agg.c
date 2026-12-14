@@ -277,8 +277,13 @@ classify_agg(BaggPlan *bp, Aggref *a, BaggPlanItem *out)
 		return false;
 	if (a->aggfilter != NULL && !expr_resolvable(bp->in_path->pathtarget, (Node *) a->aggfilter))
 		return false;
-	if (!sift_agg_agg_kind(a, &kind))
-		return false;
+	{
+		Aggref		plain = *a;
+
+		plain.aggfilter = NULL;
+		if (!sift_agg_agg_kind(&plain, &kind))
+			return false;
+	}
 	if (kind == SAGG_COUNT_STAR)
 	{
 		if (a->aggfilter != NULL)
@@ -588,7 +593,8 @@ typedef struct BaggColEval
 	bool		typbyval;
 	SiftVecType vtype;
 	ExprState  *expr;			/* non-NULL when computed expression */
-	ExprState  *filter;			/* non-NULL when FILTER (WHERE ...) */
+	Bitmapset  *expr_cols;		/* 0-based child cols referenced by expr */
+	int			filter_idx;		/* >= 0: index into BaggState.filters; -1: unfiltered */
 	bool		is_count_filt;	/* COUNT(*) FILTER (WHERE ...) */
 	SiftVec		vec;
 	void	   *data;
@@ -609,6 +615,9 @@ typedef struct BaggState
 	SiftAggGroup *group;
 	int			nkeys;
 	int			naggs;
+	int			nfilters;
+	SiftBatchFilter filters[BAGG_MAX_AGGS];
+	Bitmapset  *filter_cols;
 	BaggColEval keys[BAGG_MAX_KEYS];
 	BaggColEval aggs[BAGG_MAX_AGGS];
 	SiftVec    *keyvec[BAGG_MAX_KEYS];
@@ -618,8 +627,24 @@ typedef struct BaggState
 	uint64		groups_out;
 } BaggState;
 
+static int
+register_filter(BaggState *st, Expr *filt, PlanState *ps)
+{
+	for (int f = 0; f < st->nfilters; f++)
+		if (equal(st->filters[f].node, filt))
+			return f;
+	{
+		const int	f = st->nfilters++;
+
+		st->filters[f].node = (Node *) filt;
+		st->filters[f].state = ExecInitExpr(filt, ps);
+		st->filter_cols = bms_add_members(st->filter_cols, sift_batch_outer_cols((Node *) filt));
+		return f;
+	}
+}
+
 static void
-init_col_eval(BaggColEval *ce, MemoryContext cx, Oid typid, int direct_resno, Expr *expr, Expr *filt,
+init_col_eval(BaggState *st, BaggColEval *ce, MemoryContext cx, Oid typid, int direct_resno, Expr *expr, Expr *filt,
 			  bool is_count_filt, bool force_datum, PlanState *ps)
 {
 	const SiftVecType vt = (force_datum || !OidIsValid(typid) || !sift_agg_type_native(typid)) ? SVEC_DATUM : sift_agg_result_vec_type(typid);
@@ -629,13 +654,17 @@ init_col_eval(BaggColEval *ce, MemoryContext cx, Oid typid, int direct_resno, Ex
 	ce->direct_resno = direct_resno;
 	ce->typid = typid;
 	ce->vtype = vt;
+	ce->filter_idx = -1;
 	ce->is_count_filt = is_count_filt;
 	if (OidIsValid(typid))
 		get_typlenbyval(typid, &ce->typlen, &ce->typbyval);
 	if (direct_resno == 0 && expr != NULL)
+	{
 		ce->expr = ExecInitExpr(expr, ps);
+		ce->expr_cols = sift_batch_outer_cols((Node *) expr);
+	}
 	if (filt != NULL)
-		ce->filter = ExecInitExpr(filt, ps);
+		ce->filter_idx = register_filter(st, filt, ps);
 	if (direct_resno == 0 || filt != NULL || force_datum || is_count_filt)
 	{
 		ce->data = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * csz + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
@@ -659,63 +688,64 @@ eval_batch_col(BaggState *st, BaggColEval *ce, const SiftPipeBatch *b)
 {
 	ExprContext *ecxt = st->css.ss.ps.ps_ExprContext;
 	const uint16 n = b->nrows;
+	const uint32 nwords = (n + 63) / 64;
+	const uint64 *active_mask = ce->filter_idx >= 0 ? st->filters[ce->filter_idx].mask : (b->sel->all_active ? NULL : b->sel->mask);
 
-	/* Fast path: direct column reference without FILTER and matching vector type */
-	if (ce->direct_resno > 0 && ce->filter == NULL && !ce->is_count_filt &&
-		b->col[ce->direct_resno - 1].type == ce->vtype)
-		return (SiftVec *) &b->col[ce->direct_resno - 1];
+	if (ce->direct_resno > 0 && !ce->is_count_filt && b->col[ce->direct_resno - 1].type == ce->vtype)
+	{
+		const SiftVec *src = &b->col[ce->direct_resno - 1];
+
+		if (ce->filter_idx < 0)
+			return (SiftVec *) src;
+		ce->vec = *src;
+		ce->vec.valid = ce->valid;
+		ce->vec.all_valid = false;
+		for (uint32 w = 0; w < nwords; w++)
+			ce->valid[w] = (src->all_valid ? ~UINT64CONST(0) : src->valid[w]) & active_mask[w];
+		return &ce->vec;
+	}
 
 	memset(ce->valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
+	ce->vec.data = ce->data;
+	ce->vec.valid = ce->valid;
 	ce->vec.len = n;
 	ce->vec.all_valid = false;
 	ce->vec.dense = true;
 	ce->vec.sel = NULL;
+	ce->vec.type = ce->vtype;
 
-	/* Direct column + FILTER or type adaptation */
-	for (uint16 r = 0; r < n; r++)
+	for (uint32 w = 0; w < nwords; w++)
 	{
-		Datum		val = (Datum) 0;
-		bool		isnull = false;
+		uint64		bits = active_mask != NULL ? active_mask[w] :
+			(w + 1 < nwords || (n & 63) == 0 ? ~UINT64CONST(0) : (UINT64CONST(1) << (n & 63)) - 1);
 
-		if (!b->sel->all_active && !((b->sel->mask[r >> 6] >> (r & 63)) & 1))
-			continue;
-		if (ce->filter != NULL || ce->expr != NULL)
+		for (; bits != 0; bits &= bits - 1)
 		{
-			MemoryContext old;
+			const uint16 r = (uint16) (w * 64 + (uint32) __builtin_ctzll(bits));
+			Datum		val = (Datum) 0;
+			bool		isnull = false;
 
-			ResetExprContext(ecxt);
-			old = MemoryContextSwitchTo(ecxt->ecxt_per_tuple_memory);
-			sift_pipe_batch_slot_at(b, r, st->in_slot);
-			ecxt->ecxt_outertuple = st->in_slot;
-			if (ce->filter != NULL)
-			{
-				bool		fnull;
-				Datum		fd = ExecEvalExpr(ce->filter, ecxt, &fnull);
-
-				if (fnull || !DatumGetBool(fd))
-				{
-					MemoryContextSwitchTo(old);
-					continue;
-				}
-			}
 			if (ce->is_count_filt)
-			{
 				val = Int64GetDatum(1);
-				isnull = false;
-			}
 			else if (ce->expr != NULL)
+			{
+				MemoryContext old;
+
+				ResetExprContext(ecxt);
+				old = MemoryContextSwitchTo(ecxt->ecxt_per_tuple_memory);
+				sift_pipe_batch_slot_cols(b, r, ce->expr_cols, st->in_slot);
+				ecxt->ecxt_outertuple = st->in_slot;
 				val = ExecEvalExpr(ce->expr, ecxt, &isnull);
+				MemoryContextSwitchTo(old);
+			}
 			else
 				val = sift_agg_vec_datum(&b->col[ce->direct_resno - 1], r, ce->typid, 0, &isnull);
-			MemoryContextSwitchTo(old);
-		}
-		else
-			val = sift_agg_vec_datum(&b->col[ce->direct_resno - 1], r, ce->typid, 0, &isnull);
 
-		if (isnull)
-			continue;
-		ce->valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-		sift_batch_put_value(ce->vtype, ce->data, r, val, ce->typid, ce->typbyval, ce->typlen, st->eval_cx);
+			if (isnull)
+				continue;
+			ce->valid[w] |= UINT64CONST(1) << (r & 63);
+			sift_batch_put_value(ce->vtype, ce->data, r, val, ce->typid, ce->typbyval, ce->typlen, st->eval_cx);
+		}
 	}
 	return &ce->vec;
 }
@@ -738,6 +768,9 @@ bagg_run(BaggState *st)
 			continue;
 		MemoryContextReset(st->eval_cx);
 		st->rows_in += st->in_batch.sel->n_active;
+		if (st->nfilters > 0)
+			sift_pipe_batch_eval_filters(&st->in_batch, st->css.ss.ps.ps_ExprContext, st->in_slot,
+										 st->filter_cols, st->filters, st->nfilters);
 		for (int k = 0; k < st->nkeys; k++)
 			st->keyvec[k] = eval_batch_col(st, &st->keys[k], &st->in_batch);
 		for (int j = 0; j < st->naggs; j++)
@@ -844,7 +877,7 @@ bagg_begin(CustomScanState *node, EState *estate, int eflags)
 		const Oid	typid = exprType((Node *) expr);
 
 		st->spec.key[k] = (SiftAggCol) {.attno = k + 1, .typid = typid, .scale = sift_agg_type_native(typid) ? 0 : SIFT_AGG_SCALE_DATUM, .collid = coll};
-		init_col_eval(&st->keys[k], estate->es_query_cxt, typid, dres, expr, NULL, false, false, &node->ss.ps);
+		init_col_eval(st, &st->keys[k], estate->es_query_cxt, typid, dres, expr, NULL, false, false, &node->ss.ps);
 		k++;
 	}
 	foreach_ptr(List, item, aggs_in)
@@ -873,7 +906,7 @@ bagg_begin(CustomScanState *node, EState *estate, int eflags)
 		if (is_gen)
 			st->spec.genref = lappend(st->spec.genref, gen_ref);
 		if (kind != SAGG_COUNT_STAR)
-			init_col_eval(&st->aggs[j], estate->es_query_cxt, arg_typid, dres, arg, filt, is_count_filt, is_gen, &node->ss.ps);
+			init_col_eval(st, &st->aggs[j], estate->es_query_cxt, arg_typid, dres, arg, filt, is_count_filt, is_gen, &node->ss.ps);
 		j++;
 	}
 
@@ -937,6 +970,8 @@ bagg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	{
 		ExplainPropertyInteger("Input Rows", NULL, (int64) st->rows_in, es);
 		ExplainPropertyInteger("Direct Batches", NULL, (int64) st->puller.batches_direct, es);
+		if (st->nfilters > 0)
+			ExplainPropertyInteger("Shared Filters", NULL, st->nfilters, es);
 	}
 }
 
