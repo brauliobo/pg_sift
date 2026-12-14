@@ -352,20 +352,25 @@ capture_epochs(Relation base, const SiftPlanSnapshot *plan, SiftDerivedLedger *l
 }
 
 static bool
-epochs_sufficient(Relation heap, Relation index, Relation base, const SiftDerivedOps *ops,
-				  const SiftDerivedLinkHeader *header)
+epochs_sufficient(Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header)
 {
 	const SiftPreaggIndexOptions *opts = (const SiftPreaggIndexOptions *) index->rd_options;
 
-	return header->derived_state == SIFT_DERIVED_READY &&
-		!(ops->kind == SIFT_AM_PREAGG && opts && opts->list_lookup) &&
-		!sift_derived_track_col_delta(index, ops, header);
+	return header->derived_state == SIFT_DERIVED_READY && !(ops->kind == SIFT_AM_PREAGG && opts && opts->list_lookup);
 }
 
 static bool
-checked_epochs(Relation index, Relation base, const SiftPlanSnapshot *plan, const SiftDerivedLedger *previous,
-			   SiftDerivedLedger *check)
+checked_epochs(Relation index, Relation base, const SiftDerivedOps *ops, const SiftPlanSnapshot *plan,
+			   const SiftDerivedLedger *previous, SiftDerivedLedger *check)
 {
+	if (sift_derived_track_col_delta(index, ops, &previous->header))
+	{
+		if (plan->tails == NULL)
+			return false;
+		for (int i = 0; i < plan->npartitions; i++)
+			if (plan->tails[i].has_col_delta)
+				return false;
+	}
 	if (!previous->has_dv && previous->validated.version && previous->validated.version == plan->manifest_version)
 		return true;
 	capture_epochs(base, plan, check);
@@ -547,12 +552,11 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	if (populate && base->rel && !ops->build && info == NULL)
 	{
 		sift_derived_ledger_read(index, &meta, &previous, true);
-		if (sift_derived_same_base(header, &previous.header) &&
-			epochs_sufficient(heap, index, base->rel, ops, &previous.header))
+		if (sift_derived_same_base(header, &previous.header) && epochs_sufficient(index, ops, &previous.header))
 		{
 			plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
 			sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
-			current = checked_epochs(index, base->rel, plan, &previous, &build->ledger);
+			current = checked_epochs(index, base->rel, ops, plan, &previous, &build->ledger);
 		}
 	}
 	if (!current || derived_reclaim_due(index))
@@ -814,7 +818,6 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 		{
 			SiftDerivedLinkHeader identity = sift_derived_identity(&binding, index);
 			const SiftColMetaPageData bmeta = sift_col_meta_read(binding.rel);
-
 			identity_ok = sift_derived_same_base(&ledger.header, &identity);
 			same = identity_ok && ledger.header.synced_base_manifest_version == bmeta.manifest_version;
 		}
@@ -830,13 +833,13 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			meta = sift_col_meta_read(index);
 			sift_derived_ledger_read(index, &meta, &ledger, true);
 			same = false;
-			if (epochs_sufficient(heap, index, binding.rel, ops, &ledger.header))
+			if (epochs_sufficient(index, ops, &ledger.header))
 			{
 				SiftDerivedLedger check = {0};
-
-				same = checked_epochs(index, binding.rel, plan, &ledger, &check);
-				if (check.epochs)
-					pfree(check.epochs);
+				if (sift_derived_track_col_delta(index, ops, &ledger.header))
+					sift_plan_ensure_hydrated(binding.rel, &plan, CurrentMemoryContext);
+				same = checked_epochs(index, binding.rel, ops, plan, &ledger, &check);
+				if (check.epochs) pfree(check.epochs);
 			}
 			if (!same)
 			{
@@ -866,8 +869,7 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 			sift_horizon_read_unguard(binding.rel, base_guarded);
 		}
 		sift_derived_base_close(&binding, heap);
-		if (binding.leaf != NULL)
-			pfree(binding.leaf);
+		if (binding.leaf != NULL) pfree(binding.leaf);
 		bms_free(binding.required);
 		return !same && (bound || ledger.header.derived_state == SIFT_DERIVED_READY);
 	}
@@ -879,14 +881,11 @@ sift_derived_wants_restart(Relation index)
 	Oid heapoid = index->rd_index->indrelid;
 	Relation heap;
 	bool needed = false;
-
-	if (!ConditionalLockRelationOid(heapoid, AccessShareLock))
-		return false;
+	if (!ConditionalLockRelationOid(heapoid, AccessShareLock)) return false;
 	heap = try_relation_open(heapoid, NoLock);
 	if (heap != NULL)
 	{
 		List *locks = NIL;
-
 		needed = sift_derived_lock_inputs(heap, index, &locks) && derived_needs_refresh(index, heap, true);
 		sift_f2s_scope_tables_unlock(locks);
 		relation_close(heap, NoLock);
@@ -896,10 +895,7 @@ sift_derived_wants_restart(Relation index)
 }
 
 bool
-sift_derived_needs_refresh(Relation heap, Relation index)
-{
-	return derived_needs_refresh(index, heap, false);
-}
+sift_derived_needs_refresh(Relation heap, Relation index) { return derived_needs_refresh(index, heap, false); }
 
 static SiftMaintStep
 derived_step(Oid indexoid, MaintainResult *res)

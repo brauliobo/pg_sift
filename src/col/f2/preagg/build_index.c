@@ -914,6 +914,12 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		.src_dv_gen = has_dv ? part->dv_gen : 0,.flags = unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0}};
 
 	build->resume_granule = 0;
+	if (source->patched && !by_granule && (base->rel == heap || spec->lookup.decl != NULL))
+	{
+		record.link.flags |= SIFT_DERIVED_SRC_PATCHED;
+		sift_derived_append(build, &record);
+		return;
+	}
 	if (!first && unsettled && !source->patched && old != NULL &&
 		!(old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_CD)) &&
 		(!by_granule || old->part.ngranules > 0) &&
@@ -923,15 +929,12 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		for (int i = sift_derived_lower(build->previous, part->part_gen); i < build->previous->n; i++)
 		{
 			SiftDerivedRecord kept;
-
-			if (sift_derived_get(build->previous, i, &kept)->link.src_gen != part->part_gen)
-				break;
+			if (sift_derived_get(build->previous, i, &kept)->link.src_gen != part->part_gen) break;
 			kept.link.src_dv_gen = record.link.src_dv_gen;
 			kept.link.src_ndead = 0;
 			kept.link.flags = SIFT_DERIVED_UNSETTLED_DV | (kept.link.flags & ~SIFT_DERIVED_GLOBAL_MEMBER);
 			sift_derived_append(build, &kept);
-			if (!by_granule)
-				break;
+			if (!by_granule) break;
 		}
 		SIFT_PREAGG_STAT_ADD(summary_granules_reused, part->ngranules);
 		return;
@@ -949,7 +952,6 @@ sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *ba
 						uint32 first, uint32 end, SiftDerivedBuild *build, const SiftPreaggRangeSink *sink)
 {
 	SiftDerivedRecord record = {.link = {.src_gen = source->part.part_gen}};
-
 	build_cube(heap, index, base, &source->part, source->part_id, spec, record, first, end, build, sink);
 }
 
@@ -991,10 +993,8 @@ sift_preagg_write_ranges(Relation index, const SiftDerivedSourcePart *source, co
 	}
 	if (complete && (by_granule || !(whole.flags & SIFT_DERIVED_HAS_WHERE_EXC)))
 		data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &whole.len);
-	if (data != NULL || !by_granule)
-		write_range(index, part, spec, whole, data, build);
+	if (data != NULL || !by_granule) write_range(index, part, spec, whole, data, build);
 	else
 		for (int i = 0; i < n; i++)
-			if (ranges[i].len != 0)
-				write_range(index, part, spec, ranges[i], read(arg, i), build);
+			if (ranges[i].len != 0) write_range(index, part, spec, ranges[i], read(arg, i), build);
 }

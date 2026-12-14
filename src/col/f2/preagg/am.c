@@ -88,7 +88,7 @@ sift_preagg_index_granularity(Relation index)
 }
 
 static bool
-preagg_reuse(Relation index pg_attribute_unused(), const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
+preagg_reuse(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
 {
 	const SiftPartDesc *part = &source->part;
 	const bool has_dv = part->dv_blk != InvalidBlockNumber;
@@ -96,8 +96,10 @@ preagg_reuse(Relation index pg_attribute_unused(), const SiftDerivedSourcePart *
 	const uint64 gen = has_dv ? part->dv_gen : 0;
 	const uint64 ndead = unsettled ? 0 : (has_dv ? part->ndead : 0);
 
-	if (old == NULL || (old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0)
+	if (old == NULL)
 		return false;
+	if ((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0)
+		return source->patched && sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE;
 	if (!source->patched && (old->link.flags & SIFT_DERIVED_BATCH_CD) != 0)
 		return false;
 	if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
