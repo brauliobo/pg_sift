@@ -12,6 +12,7 @@
 extern const SiftColKernels sift_col_kernels_scalar;
 extern const SiftColKernels sift_col_kernels_avx2;
 extern const SiftColKernels sift_col_kernels_avx512;
+extern const SiftColKernels sift_col_kernels_neon;
 
 #if defined(SIFT_HAVE_NEON)
 /* The NEON kernels (kern_neon.c); the NEON table is in kern.c, next to the scalar kernels it keeps for the other slots */
