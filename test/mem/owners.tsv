@@ -4194,7 +4194,7 @@ col/f2/locate.c	allocate*3 loop	tid_index_of
 col/f2/locate.c	allocate*3 loop*2	gran_index
 col/f2/locate.c	allocate*4 loop*4	tid_index_build
 col/f2/locate.c	loop	live_row_of point_granule
-col/f2/locate.c	loop*2	tid_index_visit visit_candidates visit_desc
+col/f2/locate.c	loop*2	visit_candidates visit_desc
 col/f2/lookup/build.c	allocate	dict_hash_create dict_intern
 col/f2/lookup/build.c	allocate loop	begin derived_row_card
 col/f2/lookup/build.c	allocate loop*2	put_dict

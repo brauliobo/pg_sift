@@ -1540,6 +1540,7 @@ core/restrict.c
 core/restrict.h
 core/restrict_test.c
 core/retired.c
+core/retry.h
 core/ring_test.c
 core/scan_types.h
 core/shm/budget.c
@@ -1580,6 +1581,7 @@ core/sql/parts.c
 core/sql/space.c
 core/sql/sql.h
 core/sql/status.c
+core/steps.h
 core/store/ops.c
 core/store/ops.h
 core/store/ops_test.c

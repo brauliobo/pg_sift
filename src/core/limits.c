@@ -12,6 +12,7 @@
 
 #include "funcapi.h"
 #include "utils/builtins.h"
+#include "core/steps.h"
 #include "core/test_guc.h"
 #include "agg/vexpr/vexpr.h"
 #include "agg/vk/vk.h"
@@ -58,6 +59,8 @@
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
 #include "table/f2/lock/esc.h"
+
+uint64_t	sift_steps[SIFT_STEP_COUNT];
 
 const int64_t sift_limit_default[SIFT_LIM_COUNT] = {
 #define X(id, macro, file, value, unit, what, behaviour, setting, hooked) [SIFT_LIM_##id] = (value),

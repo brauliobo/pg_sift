@@ -121,6 +121,16 @@ SELECT n, q, g.parity, g.by_directory FROM (VALUES
 ) v(n, q), granules('pu_i', v.q) g ORDER BY n;
 SELECT (granules('pu_i', format('SELECT id FROM pu WHERE u = %L', :'u1'))).fewer AS one_uuid_reads_fewer;
 
+CREATE TABLE addresses (id int PRIMARY KEY) USING sift_table;
+INSERT INTO addresses SELECT generate_series(1, 128);
+VACUUM addresses;
+\pset format unaligned
+SET enable_seqscan = off;
+SELECT id FROM addresses WHERE id = 64;
+RESET enable_seqscan;
+DROP TABLE addresses;
+SELECT count(*) = 2 AND bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.tid.locate' AND unit = 'count' AND resource_id IN ('locate_guarded.visits', 'tid_index_visit.visits');
 DROP TABLE pt, pu;
 DROP COLLATION ci;
 DROP FUNCTION shared_keys(regclass), point_keys(regclass), granules(regclass, text);

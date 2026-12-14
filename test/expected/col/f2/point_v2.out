@@ -221,6 +221,22 @@ SELECT (granules('pu_i', format('SELECT id FROM pu WHERE u = %L', :'u1'))).fewer
  t
 (1 row)
 
+CREATE TABLE addresses (id int PRIMARY KEY) USING sift_table;
+INSERT INTO addresses SELECT generate_series(1, 128);
+VACUUM addresses;
+\pset format unaligned
+SET enable_seqscan = off;
+SELECT id FROM addresses WHERE id = 64;
+id
+64
+(1 row)
+RESET enable_seqscan;
+DROP TABLE addresses;
+SELECT count(*) = 2 AND bool_and(backend_visits > 0) AS visited FROM sift._test_phases()
+WHERE phase_id = 'col.tid.locate' AND unit = 'count' AND resource_id IN ('locate_guarded.visits', 'tid_index_visit.visits');
+visited
+t
+(1 row)
 DROP TABLE pt, pu;
 DROP COLLATION ci;
 DROP FUNCTION shared_keys(regclass), point_keys(regclass), granules(regclass, text);

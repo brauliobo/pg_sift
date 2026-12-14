@@ -31,6 +31,8 @@
 #define SIFT_DROP_PAGE_EVENTS 1024
 
 #define SIFT_LIMITS(X) \
+	X(retry_tries, "-", "core/retry.h", 64, "attempts", "optimistic writes and reads", "serialization failure", "-", 1) \
+	X(chain_tries, "-", "core/retry.h", 1048576, "versions", "row version traversal", "serialization failure", "-", 1) \
 	X(scope_batch_granules, "SLOT_BATCH_MAX_GRANS", "col/f2/scope/int.h", SLOT_BATCH_MAX_GRANS, "granules", \
 	  "granules in a scope payload batch", "split the batch", "-", 1) \
 	X(scope_batch_bytes, "SLOT_BATCH_MAX_BYTES", "col/f2/scope/int.h", SLOT_BATCH_MAX_BYTES, "bytes", \

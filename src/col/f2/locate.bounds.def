@@ -9,6 +9,8 @@
   "phase": "locate",
   "participants": "per backend",
   "owners": [
+    "col/f2/tid/interval.h@tid_index_visit",
+    "col/f2/locate.c@locate_guarded",
     "col/f2/locate.c@tid_index_build",
     "col/f2/tid/interval.h@tid_index_matches"
   ],
@@ -19,10 +21,14 @@
   "measured": {},
   "site": "col/f2/locate.c@visit_candidates",
   "sites": {
+    "tid_index_visit.visits": "col/f2/tid/interval.h@tid_index_visit",
+    "locate_guarded.visits": "col/f2/locate.c@locate_guarded",
     "tid_index_build.visits": "col/f2/locate.c@tid_index_build",
     "tid_index_matches.visits": "col/f2/tid/interval.h@tid_index_matches"
   },
   "resources": [
+    ["tid_index_visit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["locate_guarded.visits", "count", "observed", "sum", "visit", null, "report"],
     ["tid_index_build.visits", "count", "observed", "sum", "visit", null, "report"],
     ["visit_candidates.visits", "count", "observed", "sum", "visit", null, "report"],
     ["tid_index_matches.visits", "count", "observed", "sum", "visit", null, "report"]

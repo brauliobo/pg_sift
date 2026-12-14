@@ -159,6 +159,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
+| optimistic writes and reads | `64 attempts` | serialization failure | — | `core/retry.h` |
+| row version traversal | `1,048,576 versions` | serialization failure | — | `core/retry.h` |
 | inputs to one BM25 merge | `256 segments` | select a smaller group | — | `bm25/runs.h` `MAX_MERGE_FANIN` |
 | packed slot changes per sorted run | `256 edits` | merge runs from temporary files | — | `core/f2/manifest/owners.c` `OWNER_RUN` |
 | precision of a numeric in a wide leaf | `38 digits` | ERROR 54000 at build or merge | — | `core/wide_datum.h` `SIFT_COL_MAX_WIDE_SCALE` |
@@ -563,6 +565,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.stage.update` | `queue_update.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@sift_stage_queue_update` | `col_stage/update` |
 | `col.stage.update` | `take_update.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@take_update` | `col_stage/update` |
 | `col.stage.update` | `updates_end_sub.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_part.c@sift_stage_updates_end_sub` | `col_stage/update` |
+| `col.tid.locate` | `tid_index_visit.visits` | `count` | `observed` | `—` | `report` | `col/f2/tid/interval.h@tid_index_visit` | `col_tid/locate` |
+| `col.tid.locate` | `locate_guarded.visits` | `count` | `observed` | `—` | `report` | `col/f2/locate.c@locate_guarded` | `col_tid/locate` |
 | `col.tid.locate` | `tid_index_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/locate.c@tid_index_build` | `col_tid/locate` |
 | `col.tid.locate` | `visit_candidates.visits` | `count` | `observed` | `—` | `report` | `col/f2/locate.c@visit_candidates` | `col_tid/locate` |
 | `col.tid.locate` | `tid_index_matches.visits` | `count` | `observed` | `—` | `report` | `col/f2/tid/interval.h@tid_index_matches` | `col_tid/locate` |

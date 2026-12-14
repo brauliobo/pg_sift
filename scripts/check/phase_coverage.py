@@ -13,7 +13,7 @@ CALLS = {
     'allocate': r'palloc\w*|repalloc\w*|MemoryContextAlloc\w*|malloc|calloc|realloc|hash_create|tuplesort_begin_\w+|SIFT_REGROW',
     'read': r'ReadBuffer\w*|read_stream_next_buffer|BufFileRead\w*|FileRead\w*|sift_blk_pin|sift_blk_read|sift_ios_next',
     'write': r'BufFileWrite\w*|FileWrite\w*|MarkBufferDirty\w*|sift_xlog_register|XLogInsert',
-    'loop': r'for|while|foreach|for_each_\w+',
+    'loop': r'for|while|foreach|for_each_\w+|SIFT_RETRY_LOOP|SIFT_LOCATE_ATTEMPTS',
 }
 SITES = re.compile(r'\b(?:' + '|'.join(f'(?P<{k}>{v})' for k, v in CALLS.items()) + r')\s*\(')
 CALLBACK = re.compile(r'(?:->|\.)\w+\s*=\s*&?(\w+)\s*[,;]|\b\w+_hook\s*=\s*(\w+)\s*;')
@@ -180,6 +180,9 @@ def selftest():
     sample = {'agg/path.c': 'route(void)\n{\n  while (active) palloc(32);\n}\n',
               'core/hooks.c': 'am->ambuild = route; PG_FUNCTION_INFO_V1(route);'}
     sample['agg/other.c'] = 'static void\nroute(void)\n{\n}\n'
+    for loop in ('SIFT_RETRY_LOOP(attempt, 2)', 'SIFT_LOCATE_ATTEMPTS(attempt)'):
+        sample['agg/path.c'] = 'route(void)\n{\n  ' + loop + ' palloc(32);\n}\n'
+        assert next(discover(sample))[1]['loop'] == 1
     owner, = discover(sample)
     assert owner == ('agg/path.c@route', {'loop': 1, 'allocate': 1, 'callback': 1, 'sql': 1}, [])
     moved = {'agg/moved.c': sample['agg/path.c'], 'core/hooks.c': sample['core/hooks.c']}

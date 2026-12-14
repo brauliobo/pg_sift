@@ -22,6 +22,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  bsort_bytes            | -                               |           268435455 | t         | t
  bsort_run_rows         | -                               |          4294967295 | t         | t
  calendar_groups        | SIFT_PAGG_CAL_GROUPS            |                1024 | t         | t
+ chain_tries            | -                               |             1048576 | t         | t
  check_heap_tids        | -                               |            33554432 | t         | t
  check_key_units        | SIFT_CHECK_KEY_MAX_UNITS        |               32768 | t         | t
  col_delta_fold_budget  | SIFT_COL_DELTA_HIGH_FOLD_BUDGET |            16777216 | t         | t
@@ -135,6 +136,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  rank_batch_leaves      | RANK_BATCH_MAX_LEAVES           |                   4 | t         | t
  rank_batch_units       | RANK_BATCH_MAX_UNITS            |               65536 | t         | t
  regex_bytes            | SIFT_MAX_REGEX_BYTES            |                1000 | t         | t
+ retry_tries            | -                               |                  64 | t         | t
  rollup_dims            | SIFT_PAGG_MAX_RDIMS             |                   6 | t         | t
  rollup_queue           | ROLLUP_QUEUE                    |                  64 | t         | t
  rollup_tuples          | SIFT_PAGG_ROLLUP_TUPLES         |                4096 | t         | t
@@ -205,7 +207,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(202 rows)
+(204 rows)
 
 DO $$
 BEGIN
@@ -215,13 +217,14 @@ BEGIN
 	END IF;
 END $$;
 -- a hooked limit is lowered for the session and comes back with RESET
-SET sift.test_limits = 'query_bytes=64, phrase_terms=3';
+SET sift.test_limits = 'retry_tries=1, query_bytes=64, phrase_terms=3';
 SELECT id, dflt, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;
       id      |  dflt  | effective 
 --------------+--------+-----------
  phrase_terms |   4096 |         3
  query_bytes  | 262144 |        64
-(2 rows)
+ retry_tries  |     64 |         1
+(3 rows)
 
 CREATE TABLE items (id int, body text);
 INSERT INTO items SELECT i, 'alpha beta gamma delta epsilon w' || i % 7 FROM generate_series(1, 300) i;
@@ -693,8 +696,10 @@ col.tail.rehome|tail_collect.visits|count|observed|col_tail/rehome
 col.tail.rehome|tail_rehome_manifest.visits|count|observed|col_tail/rehome
 col.tail.rehome|tail_relist.visits|count|observed|col_tail/rehome
 col.tail.rehome|tail_slab_run_start.visits|count|observed|col_tail/rehome
+col.tid.locate|locate_guarded.visits|count|observed|col_tid/locate
 col.tid.locate|tid_index_build.visits|count|observed|col_tid/locate
 col.tid.locate|tid_index_matches.visits|count|observed|col_tid/locate
+col.tid.locate|tid_index_visit.visits|count|observed|col_tid/locate
 col.tid.locate|visit_candidates.visits|count|observed|col_tid/locate
 col.tier.cache|cache_publish.visits|count|observed|col_tier/cache
 col.tier.cache|recover_directory.visits|count|observed|col_tier/cache
@@ -1360,8 +1365,10 @@ col.tail.rehome|tail_collect.visits|count|
 col.tail.rehome|tail_rehome_manifest.visits|count|
 col.tail.rehome|tail_relist.visits|count|
 col.tail.rehome|tail_slab_run_start.visits|count|
+col.tid.locate|locate_guarded.visits|count|
 col.tid.locate|tid_index_build.visits|count|
 col.tid.locate|tid_index_matches.visits|count|
+col.tid.locate|tid_index_visit.visits|count|
 col.tid.locate|visit_candidates.visits|count|
 col.tier.cache|cache_publish.visits|count|
 col.tier.cache|recover_directory.visits|count|
@@ -1738,3 +1745,23 @@ SELECT count(*) FROM sift._test_phases('{"budget":18446744073709551616}');
 ERROR:  expected an unsigned integer for budget
 \pset format aligned
 DROP EXTENSION pg_sift_test;
+SET sift.test_create_format1 = off;
+CREATE TABLE retry_rows (id int) USING sift_table;
+CREATE UNIQUE INDEX retry_key ON retry_rows USING sift_col (id) WITH (track_changes = off);
+DO $$
+BEGIN
+  SET LOCAL sift.test_limits = 'retry_tries=0, chain_tries=3';
+  INSERT INTO retry_rows VALUES (1);
+  RAISE EXCEPTION 'missing serialization failure';
+EXCEPTION WHEN serialization_failure THEN
+  NULL;
+END $$;
+INSERT INTO retry_rows VALUES (1);
+\pset format unaligned
+SELECT array_agg(id) = ARRAY[1] AS recovered FROM retry_rows;
+recovered
+t
+(1 row)
+\pset format aligned
+DROP TABLE retry_rows;
+RESET sift.test_create_format1;

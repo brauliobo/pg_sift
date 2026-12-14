@@ -12,7 +12,7 @@ BEGIN
 END $$;
 
 -- a hooked limit is lowered for the session and comes back with RESET
-SET sift.test_limits = 'query_bytes=64, phrase_terms=3';
+SET sift.test_limits = 'retry_tries=1, query_bytes=64, phrase_terms=3';
 SELECT id, dflt, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;
 
 CREATE TABLE items (id int, body text);
@@ -125,3 +125,21 @@ SELECT count(*) FROM sift._test_phases('{"budget":-1}');
 SELECT count(*) FROM sift._test_phases('{"budget":18446744073709551616}');
 \pset format aligned
 DROP EXTENSION pg_sift_test;
+
+SET sift.test_create_format1 = off;
+CREATE TABLE retry_rows (id int) USING sift_table;
+CREATE UNIQUE INDEX retry_key ON retry_rows USING sift_col (id) WITH (track_changes = off);
+DO $$
+BEGIN
+  SET LOCAL sift.test_limits = 'retry_tries=0, chain_tries=3';
+  INSERT INTO retry_rows VALUES (1);
+  RAISE EXCEPTION 'missing serialization failure';
+EXCEPTION WHEN serialization_failure THEN
+  NULL;
+END $$;
+INSERT INTO retry_rows VALUES (1);
+\pset format unaligned
+SELECT array_agg(id) = ARRAY[1] AS recovered FROM retry_rows;
+\pset format aligned
+DROP TABLE retry_rows;
+RESET sift.test_create_format1;
