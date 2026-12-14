@@ -30,6 +30,7 @@
 #include "agg/order/bsort.h"
 #include "agg/settings.h"
 #include "agg/topn/topn.h"
+#include "core/compat.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 
@@ -285,7 +286,7 @@ sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInf
 			List	   *dexprs = get_sortgrouplist_exprs(q->distinctClause, q->targetList);
 			double		groups = estimate_num_groups(root, dexprs, store->rows, NULL, NULL);
 
-			add_path(output_rel, (Path *) create_upper_unique_path(root, output_rel, store, list_length(q->distinctClause), groups));
+			add_path(output_rel, (Path *) sift_create_sorted_unique_path(root, output_rel, store, list_length(q->distinctClause), groups));
 		}
 	}
 }
