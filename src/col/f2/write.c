@@ -120,7 +120,8 @@ sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_t
 
 	if (checkUnique != UNIQUE_CHECK_EXISTING)
 		sift_f2_journal_added(index, sift_f2_tid(heap_tid));
-	if (index_columns_kept(heap, indexUnchanged))
+	by.unchanged = index_columns_kept(heap, indexUnchanged) && indexInfo->ii_Predicate == NIL;
+	if (checkUnique != UNIQUE_CHECK_NO && by.unchanged)
 		sift_f2_track_note_unchanged(index, heap_tid);
 	if (checkUnique != UNIQUE_CHECK_NO)
 		return sift_f2_unique_insert(index, heap, values, isnull, heap_tid, checkUnique, indexInfo);

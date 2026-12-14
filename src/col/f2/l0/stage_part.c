@@ -231,32 +231,34 @@ sift_stage_cancel_staged(SiftTxnStage *st)
 	pfree(c.hit);
 }
 
+#define UPDATE_UNCHANGED (SIFT_BOUND_TID_MAX + 1)
+
 /* AFTER ROW events consume the heap references in insertion order. A nested command has its own queue. */
 typedef struct SiftUpdateQueue
 {
 	struct SiftUpdateQueue *next;
 	SiftStageBy by;
 	SiftSpool  *rows;
-	SiftUpdateRef first;
+	uint64		first;
 	uint64		n;
 	uint64		pos;
 } SiftUpdateQueue;
 
 void
-sift_stage_queue_update(SiftTxnStage *st, SiftSpoolPool *pool, const uint8 *key, uint64 tid, SiftStageBy by)
+sift_stage_queue_update(SiftTxnStage *st, SiftSpoolPool *pool, uint64 tid, SiftStageBy by)
 {
 	MemoryContext old = MemoryContextSwitchTo(st->cx);
 	SiftUpdateQueue *q = st->updates;
-	SiftUpdateRef ref = {.tid = tid};
 
 	sift_phase_visit(sift_resource_id(col_stage_update, queue_update_visits, count));
-	memcpy(ref.key, key, sizeof(ref.key));
+	if (by.unchanged)
+		tid |= UPDATE_UNCHANGED;
 	if (!q || q->by.cid != by.cid || q->by.sub != by.sub || q->pos != 0)
 	{
 		q = palloc0(sizeof(*q));
 		q->next = st->updates;
 		st->updates = q;
-		q->first = ref;
+		q->first = tid;
 		q->by = by;
 		q->by.provisional = false;
 		st->sub_max = Max(st->sub_max, by.sub);
@@ -268,7 +270,7 @@ sift_stage_queue_update(SiftTxnStage *st, SiftSpoolPool *pool, const uint8 *key,
 		if (!q->rows)
 			q->rows = sift_spool_pool(pool);
 		CurrentResourceOwner = TopTransactionResourceOwner;
-		sift_spool_write(q->rows, &ref, sizeof(ref));
+		sift_spool_write(q->rows, &tid, sizeof(tid));
 		CurrentResourceOwner = saved;
 	}
 	q->n++;
@@ -287,40 +289,43 @@ drop_updates(SiftUpdateQueue **head)
 }
 
 static bool
-take_update(SiftUpdateQueue **head, uint64 tid, SiftUpdateRef *ref, SiftStageBy *by)
+take_update(SiftUpdateQueue **head, uint64 *tid, SiftStageBy *by)
 {
 	SiftUpdateQueue *q = *head;
 
 	sift_phase_visit(sift_resource_id(col_stage_update, take_update_visits, count));
-	if (!q)
+	if (!q || (*tid && *tid != (q->first & SIFT_BOUND_TID_MAX)))
 		return false;
-	*ref = q->first;
-	if (tid && ref->tid != tid)
-		return false;
+	*tid = q->first & SIFT_BOUND_TID_MAX;
 	*by = q->by;
+	by->unchanged = (q->first & UPDATE_UNCHANGED) != 0;
 	if (++q->pos == q->n)
 		drop_updates(head);
 	else
 	{
 		if (q->pos == 1)
 			sift_spool_rewind(q->rows);
-		sift_spool_read(q->rows, &q->first, sizeof(*ref));
+		sift_spool_read(q->rows, &q->first, sizeof(q->first));
 	}
 	return true;
 }
 
 bool
-sift_stage_take_update(SiftTxnStage *st, uint64 tid, SiftUpdateRef *ref, SiftStageBy *by)
+sift_stage_take_update(SiftTxnStage *st, uint64 tid, SiftStageBy *by)
 {
-	return take_update(&st->updates, tid, ref, by);
+	return take_update(&st->updates, &tid, by);
+}
+
+bool
+sift_stage_pop_update(SiftTxnStage *st, uint64 *tid, SiftStageBy *by)
+{
+	*tid = 0;
+	return take_update(&st->updates, tid, by);
 }
 
 void
 sift_stage_drain_updates(Relation rel, SiftTxnStage *st)
 {
-	SiftUpdateRef ref;
-	SiftStageBy by;
-
 	sift_phase_visit(sift_resource_id(col_stage_update, drain_updates_visits, count));
 	if (rel == NULL)
 	{
@@ -328,8 +333,8 @@ sift_stage_drain_updates(Relation rel, SiftTxnStage *st)
 			drop_updates(&st->updates);
 		return;
 	}
-	while (take_update(&st->updates, 0, &ref, &by))
-		sift_stage_add(rel, st, ref.key, ref.tid, by, NULL, NULL);
+	if (st->updates)
+		sift_cdi_restore_updates(rel, st);
 }
 
 void

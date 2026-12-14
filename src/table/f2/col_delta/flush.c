@@ -12,12 +12,12 @@
 #include "miscadmin.h"
 #include "nodes/execnodes.h"
 #include "storage/lmgr.h"
-#include "storage/predicate.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/meta.h"
+#include "col/f2/l0/stage_int.h"
 #include "core/crash_point.h"
 #include "core/errctx.h"
 #include "core/f2/gate.h"
@@ -600,7 +600,7 @@ staged_delta_pages(const SiftColDeltaStage *cd, const int *ord, int nlive, int *
 }
 
 static void
-flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
+flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd, bool pressure)
 {
 	MemoryContext scratch = sift_mem_allocset_create(TopTransactionContext, "sift column delta flush");
 	MemoryContext caller = MemoryContextSwitchTo(scratch);
@@ -611,7 +611,7 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
 		SiftF2Store *store = sift_f2_store_open(rel);
 		FullTransactionId next = ReadNextFullTransactionId();
 		int nlive, npages;
-		int *ord = sift_col_delta_stage_by_part(cd, &nlive);
+		int *ord = sift_col_delta_stage_by_part(cd, pressure, &nlive);
 		BlockNumber *pages = staged_delta_pages(cd, ord, nlive, &npages);
 		int regroups = 0;
 
@@ -627,13 +627,15 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd)
 			if (++regroups > SIFT_COL_DELTA_REGROUPS)
 				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift: the partitions of \"%s\" were merged %d times while a transaction flushed its column deltas",
 																				  RelationGetRelationName(rel), regroups)));
+			sift_stage_conflict_in(rel, pages, npages);
 			pfree(ord);
-			ord = sift_col_delta_stage_by_part(cd, &nlive);
+			ord = sift_col_delta_stage_by_part(cd, pressure, &nlive);
+			pages = staged_delta_pages(cd, ord, nlive, &npages);
 			hi = 0;
 		}
-		sift_col_delta_stage_clear(cd);
-		for (int i = 0; i < npages; i++)
-			CheckForSerializableConflictIn(rel, NULL, pages[i]);
+		SIFT_INVARIANT(pressure || cd->bytes == 0, "a full column delta flush left staged records");
+		sift_col_delta_stage_compact(cd);
+		sift_stage_conflict_in(rel, pages, npages);
 	}
 	PG_CATCH();
 	{
@@ -673,19 +675,18 @@ sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStageEvent ev, Su
 			st->host_stage = NULL;
 			break;
 		case SIFT_STAGE_FLUSH_AT_END:
-			if (cd->flushing)
-				break;
-			sift_col_delta_stage_normalize_top(cd, GetTopTransactionId());
-			(void) sift_col_delta_stage_coalesce(cd);
-			flush_stage(rel, st, cd);
-			st->host_pending = 0;
-			break;
-		/* STOR[STOR-TBL-07]: mid-txn col_delta stage coalesce (eliminates dup >=40B recs before 32-page cap) */
+		case SIFT_STAGE_PRESSURE:
 		case SIFT_STAGE_FLUSH:
 			if (cd->flushing)
 				break;
-			flush_stage(rel, st, cd);
-			st->host_pending = 0;
+			if (ev == SIFT_STAGE_FLUSH_AT_END)
+			{
+				sift_col_delta_stage_normalize_top(cd, GetTopTransactionId());
+				(void) sift_col_delta_stage_coalesce(cd);
+			}
+			flush_stage(rel, st, cd, ev == SIFT_STAGE_PRESSURE);
+			st->host_pending = cd->n;
+			sift_stage_host_dropped(st, cd->bytes);
 			break;
 	}
 }

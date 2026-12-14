@@ -58,6 +58,7 @@ typedef struct SiftStageDel
 /* What the stage tells the host of its relation: rows are written (a read of the relation, the end of the transaction), a subtransaction ends, the stage goes. rel is NULL but for the writes. */
 typedef enum SiftStageEvent
 {
+	SIFT_STAGE_PRESSURE,
 	SIFT_STAGE_FLUSH,
 	SIFT_STAGE_FLUSH_AT_END,	/* the transaction is about to commit or prepare */
 	SIFT_STAGE_SUB_ABORT,
@@ -72,13 +73,8 @@ typedef struct SiftStageBy
 	CommandId	cid;
 	SubTransactionId sub;
 	bool		provisional;
+	bool		unchanged;
 } SiftStageBy;
-
-typedef struct SiftUpdateRef
-{
-	uint64		tid;
-	uint8		key[SIFT_BOUND_BYTES];
-} SiftUpdateRef;
 
 /* The current subtransaction stages it under xid (FrozenTransactionId: a frozen row) and the command */
 static inline SiftStageBy
@@ -166,7 +162,7 @@ extern void sift_stage_host_staged(SiftTxnStage *st, uint64 bytes);
 extern void sift_stage_host_dropped(SiftTxnStage *st, uint64 bytes);
 
 /* Stages a row: routed to its partition by key (the 40 bytes of core/range.h); flushes the stage when it is over work_mem (a bulk stage: see above) */
-extern bool sift_stage_take_update(SiftTxnStage *st, uint64 tid, SiftUpdateRef *ref, SiftStageBy *by);
+extern bool sift_stage_take_update(SiftTxnStage *st, uint64 tid, SiftStageBy *by);
 extern void sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by, const SiftCell *cells, const SiftCell *const *elem);
 
 /* n rows staged as sift_stage_add does each: keys[i] and tids[i] of the row whose spec.ncols cells are the i-th group of cells (no elements) */

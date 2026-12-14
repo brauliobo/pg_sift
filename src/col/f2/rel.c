@@ -584,6 +584,11 @@ sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemP
 	uint8		key[SIFT_BOUND_BYTES];
 	SiftTxnStage *st = sift_stage_get(index, &f->spec);
 
+	if (by.provisional && st->row_source == SIFT_STAGE_HEAP_REFS)
+	{
+		sift_stage_add(index, st, NULL, sift_f2_tid(heap_tid), by, NULL, NULL);
+		return;
+	}
 	if (!stage_scratch_hooked)
 	{
 		sift_xact_callback(stage_scratch_xact, NULL);

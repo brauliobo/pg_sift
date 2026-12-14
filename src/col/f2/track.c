@@ -1,12 +1,4 @@
-/*
- * col/f2/track.c - track_changes of an index of format major 2: the one AFTER UPDATE OR DELETE row trigger of its table (sift.col_track_old_rows, made by col/track_hear.c) hands
- * each version a statement ended to sift_f2_track_trigger at the address its index entry has. The delete is staged with the rows of the transaction (col/l0_stage.h) and written for
- * its partition at the commit (col/delete.h): pending deletes below SIFT_BULK_DEL_MIN rows, deletion vectors above. A version a statement ended without ending its entry (an UPDATE a
- * HOT chain took in, a row that is not in a partial index) is not staged.
- *
- * What a command needs of the index (its lock, its stage, where its key columns are in the heap tuple) is made once for the command, not for each row; the key of a row is read from the
- * key_order columns of the old tuple alone, unless the index has a predicate or an expression for a key.
- */
+/* col/f2/track.c - track_changes classifies heap replacements and records ended versions in format 2. */
 #include "postgres.h"
 
 #include "access/heapam.h"
@@ -287,8 +279,6 @@ read_key(TrackTarget *t, Relation index, HeapTuple old, const ItemPointerData *t
 	return held;
 }
 
-/* ---- the addresses aminsert said unchanged ---- */
-
 typedef struct UnchangedKey
 {
 	RelFileLocator index;		/* the files, not the oid: TRUNCATE and REINDEX give the index new ones, and the addresses of the table start over */
@@ -303,7 +293,6 @@ typedef struct UnchangedNote
 	CommandId	cid;
 } UnchangedNote;
 
-/* The key is hashed as bytes: its padding is zero */
 static void
 unchanged_key(UnchangedKey *key, Relation index, const ItemPointerData *tid)
 {
@@ -392,7 +381,22 @@ staged_as_delta(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerDa
 {
 	SiftF2DiffEnv env = {.heap = td->tg_relation,.index = index,.f = sift_f2_rel(index),.direct = t->plain,.info = t->info,.estate = t->estate,.slot = t->slot,.pred = t->pred,
 		.cx = diff_cx};
-	bool		staged = sift_cdi_stage_update(&env, t->stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), unchanged_take(index, &td->tg_newtuple->t_self));
+	ItemPointerData *next = &td->tg_newtuple->t_self;
+	SiftStageBy by;
+	bool		queued = sift_stage_take_update(t->stage, sift_f2_tid(next), &by);
+	bool		kept = queued ? by.unchanged : unchanged_take(index, next);
+	bool		staged = sift_cdi_stage_update(queued, &env, t->stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), kept);
+
+	if (queued && !staged)
+	{
+		uint8		key[SIFT_BOUND_BYTES];
+
+		if (t->direct)
+			direct_key(t, index, td->tg_relation, td->tg_newtuple, next, key);
+		else
+			SIFT_INVARIANT(read_key(t, index, td->tg_newtuple, next, key), "a queued replacement satisfies its index predicate");
+		sift_stage_add(index, t->stage, key, sift_f2_tid(next), by, NULL, NULL);
+	}
 
 	if (t->slot != NULL)
 		ExecClearTuple(t->slot);

@@ -168,7 +168,7 @@ extern const SiftColDeltaPartMap *sift_cdi_scan_swap_map(struct F2Scan *s, const
  * are few and the chain has room: the new version's entry, which aminsert staged, is withdrawn from the stage (it is not written) and the old version's entry stays, at the new address
  * from the record's commit. False when the update takes the way of a tombstone and a new entry.
  */
-extern bool sift_cdi_stage_update(const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
+extern bool sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
 extern bool sift_cdi_locate_published(Relation index, struct SiftF2Store *store, struct SiftTxnStage *st, uint64 tid, struct SiftF2Loc *loc, SiftPartTailView *tail);
 extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
 

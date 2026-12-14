@@ -3504,7 +3504,7 @@ col/f2/col_delta/diff.c	allocate loop*2	sift_f2_leaf_diff
 col/f2/col_delta/diff.c	allocate*5 loop*2	diff_update
 col/f2/col_delta/diff.c	loop	elements_same entry_values key_attribute_changed shred_changed sift_f2_att_diff
 col/f2/col_delta/diff.c	loop*2	keep_strings
-col/f2/col_delta/fallback.c	allocate loop	sift_cdi_fallback
+col/f2/col_delta/fallback.c	allocate loop	restore_rows
 col/f2/col_delta/fallback.c	loop	record_new_tid
 col/f2/col_delta/host.c	allocate	copy_of
 col/f2/col_delta/host.c	allocate*2 loop	define_keys
@@ -6211,7 +6211,7 @@ table/f2/col_delta/col_delta.c	allocate*2	sift_col_delta_batch_add
 table/f2/col_delta/col_delta.c	allocate*2 loop	read_flat sift_col_delta_chain_append
 table/f2/col_delta/col_delta.c	allocate*3	sift_col_delta_stage_add
 table/f2/col_delta/col_delta.c	callback loop*2	sift_col_delta_stage_holds_in
-table/f2/col_delta/col_delta.c	loop	batch_slice bloom_of_record check_records part_slot sift_col_delta_batch_pages sift_col_delta_encode sift_col_delta_page_summary sift_col_delta_payload_bytes sift_col_delta_stage_clear sift_col_delta_stage_normalize_top sift_col_delta_stage_promote_sub tid_slot
+table/f2/col_delta/col_delta.c	loop	batch_slice bloom_of_record check_records part_slot sift_col_delta_batch_pages sift_col_delta_encode sift_col_delta_page_summary sift_col_delta_payload_bytes sift_col_delta_stage_compact sift_col_delta_stage_normalize_top sift_col_delta_stage_promote_sub tid_slot
 table/f2/col_delta/col_delta.c	loop*2	record_check
 table/f2/col_delta/col_delta.c	loop*3	drop_sub_tail
 table/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
@@ -6242,8 +6242,7 @@ table/f2/col_delta/flush.c	allocate loop*3	fallback_set_tid
 table/f2/col_delta/flush.c	allocate*2 loop*3	table_fallback
 table/f2/col_delta/flush.c	callback	sift_col_delta_stage_event
 table/f2/col_delta/flush.c	loop	fallback_cur_tid gens_of release_run relocate_stale run_still_placed
-table/f2/col_delta/flush.c	loop*2	run_batch
-table/f2/col_delta/flush.c	loop*3	flush_stage
+table/f2/col_delta/flush.c	loop*2	flush_stage run_batch
 table/f2/col_delta/fold.c	allocate callback	fold_commit
 table/f2/col_delta/fold.c	allocate loop	trail_extents
 table/f2/col_delta/fold.c	allocate loop*3	place_rows

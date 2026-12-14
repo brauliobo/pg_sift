@@ -581,8 +581,6 @@ sift_col_delta_chain_append(const SiftColDeltaWriter *w, SiftColDeltaAnchor *a, 
 	return remaining;
 }
 
-/* ---- the chain ---- */
-
 /* The page at blk is the one the chain's depth and link say it is */
 const char *
 sift_col_delta_check_link(const char *page, int depth, BlockNumber prev)
@@ -684,8 +682,6 @@ sift_col_delta_judge(const RelFileLocator *loc, uint64 tid, CommandId cid, const
 	}
 	return v;
 }
-
-/* ---- the stage of a transaction ---- */
 
 static uint32
 part_slot_of(uint64 part_id, uint32 mask)
@@ -933,29 +929,58 @@ by_part_cmp(const void *x, const void *y, void *arg)
 }
 
 int *
-sift_col_delta_stage_by_part(const SiftColDeltaStage *st, int *nlive)
+sift_col_delta_stage_by_part(const SiftColDeltaStage *st, bool pressure, int *nlive)
 {
 	int		   *ord = palloc(sizeof(int) * Max(st->n, 1));
+	uint64		largest = 0;
 
 	*nlive = 0;
 	for (int i = 0; i < st->n; i++)
-		if (st->items[i].rec != NULL)
+	{
+		const SiftStageColDelta *it = &st->items[i];
+		uint64		bytes = pressure ? sift_col_delta_stage_part_bytes(st, it->part_id) : 0;
+
+		if (!it->rec)
+			continue;
+		if (bytes > largest)
+		{
+			*nlive = 0;
+			largest = bytes;
+		}
+		if (bytes == largest)
 			ord[(*nlive)++] = i;
+	}
 	qsort_arg(ord, *nlive, sizeof(int), by_part_cmp, st->items);
 	return ord;
 }
 
 void
-sift_col_delta_stage_clear(SiftColDeltaStage *st)
+sift_col_delta_stage_compact(SiftColDeltaStage *st)
 {
-	for (int i = 0; i < st->n; i++)
-		SIFT_INVARIANT(st->items[i].rec == NULL, "a column delta stage was cleared with a record in it");
-	st->n = 0;
-	st->tids_n = 0;
-	if (st->tids != NULL)
+	MemoryContext records = st->records;
+	int			n = st->n;
+
+	st->n = st->sub_items = st->tids_n = st->part_bytes_n = 0;
+	if (st->tids)
 		memset(st->tids, 0, sizeof(uint64) * st->tids_cap);
-	if (st->records != NULL)
-		MemoryContextReset(st->records);
+	if (st->part_bytes_tab)
+		memset(st->part_bytes_tab, 0, sizeof(SiftCdPartBytes) * st->part_bytes_cap);
+	if (st->bytes == 0)
+	{
+		if (records)
+			MemoryContextReset(records);
+		return;
+	}
+	st->bytes = 0;
+	st->records = NULL;
+	for (int i = 0; i < n; i++)
+	{
+		SiftStageColDelta it = st->items[i];
+
+		if (it.rec)
+			sift_col_delta_stage_add(st, it.part_id, it.key_lo, it.subxid, it.rec)->anchor_tid = it.anchor_tid;
+	}
+	MemoryContextDelete(records);
 }
 
 void

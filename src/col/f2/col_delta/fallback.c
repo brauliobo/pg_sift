@@ -15,7 +15,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/col_delta/idx.h"
-#include "col/f2/l0/stage.h"
+#include "col/f2/l0/stage_int.h"
 #include "table/f2/tbl.h"
 
 /* The new heap address a record of an index carries (SIFT_CD_ATT_TID_REMAP) */
@@ -40,11 +40,10 @@ record_new_tid(Relation index, const uint8 *rec)
 	return (uint64) patch.val.i;
 }
 
-void
-sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
+static void
+restore_rows(Relation index, SiftTxnStage *st, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
 {
 	SiftF2Rel  *f = sift_f2_rel(index);
-	SiftTxnStage *st = sift_stage_get(index, &f->spec);
 	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
 	IndexInfo  *info = BuildIndexInfo(index);
 	EState	   *estate = CreateExecutorState();
@@ -53,10 +52,9 @@ sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, i
 	SiftCell   *cells = palloc(sizeof(SiftCell) * Max(f->ncols, 1));
 
 	econtext->ecxt_scantuple = slot;
-	for (int k = lo; k < hi; k++)
+	while (cd == NULL || lo < hi)
 	{
-		const uint8 *rec = cd->items[ord[k]].rec;
-		SiftColDeltaEntryHdr h;
+		uint64		new_tid, old_tid = 0;
 		SiftStageBy by;
 		ItemPointerData old_ip,
 					new_ip;
@@ -65,19 +63,35 @@ sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, i
 		uint8		old_key[SIFT_BOUND_BYTES];
 		bool		fetched;
 
-		if (rec == NULL)
-			continue;
 		CHECK_FOR_INTERRUPTS();
-		memcpy(&h, rec, sizeof(h));
-		by = (SiftStageBy) {.xid = h.xmin,.cid = h.cid,.sub = cd->items[ord[k]].subxid};
-		sift_tbl_tid_unpack(&old_ip, sift_col_delta_hdr_tid(&h));
-		sift_tbl_tid_unpack(&new_ip, record_new_tid(index, rec));
+		if (cd == NULL)
+		{
+			if (!sift_stage_pop_update(st, &new_tid, &by))
+				break;
+		}
+		else
+		{
+			const SiftStageColDelta *it = &cd->items[ord[lo++]];
+			SiftColDeltaEntryHdr h;
+
+			if (!it->rec)
+				continue;
+			memcpy(&h, it->rec, sizeof(h));
+			by = (SiftStageBy) {.xid = h.xmin,.cid = h.cid,.sub = it->subxid};
+			old_tid = sift_col_delta_hdr_tid(&h);
+			new_tid = record_new_tid(index, it->rec);
+		}
+		sift_tbl_tid_unpack(&new_ip, new_tid);
 		fetched = table_tuple_fetch_row_version(heap, &new_ip, SnapshotAny, slot);
 		SIFT_INVARIANT(fetched, "the new version of a row the transaction updated is in the heap of \"%s\"", RelationGetRelationName(index));
 		FormIndexDatum(info, slot, estate, values, isnull);
-		sift_f2_key_of(sift_col_rel(index), f, cells, &old_ip, values, isnull, old_key);
 		sift_f2_stage_row(index, values, isnull, &new_ip, by);
-		sift_stage_delete(st, old_key, sift_col_delta_hdr_tid(&h), by);
+		if (cd)
+		{
+			sift_tbl_tid_unpack(&old_ip, old_tid);
+			sift_f2_key_of(sift_col_rel(index), f, cells, &old_ip, values, isnull, old_key);
+			sift_stage_delete(st, old_key, old_tid, by);
+		}
 		ExecClearTuple(slot);
 		ResetExprContext(econtext);
 	}
@@ -85,4 +99,16 @@ sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, i
 	ExecDropSingleTupleTableSlot(slot);
 	FreeExecutorState(estate);
 	table_close(heap, AccessShareLock);
+}
+
+void
+sift_cdi_restore_updates(Relation index, SiftTxnStage *st)
+{
+	restore_rows(index, st, NULL, NULL, 0, 0);
+}
+
+void
+sift_cdi_fallback(Relation index, const SiftColDeltaStage *cd, const int *ord, int lo, int hi)
+{
+	restore_rows(index, sift_stage_get(index, &sift_f2_rel(index)->spec), cd, ord, lo, hi);
 }

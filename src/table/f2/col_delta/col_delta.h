@@ -688,10 +688,10 @@ extern void sift_col_delta_stage_book(SiftColDeltaStage *st, const SiftStageColD
 extern void sift_col_delta_stage_release(SiftColDeltaStage *st, int i);
 
 /* The positions of the records of the stage by partition, each partition's in the order staged: *nlive of them, the released ones left out */
-extern int *sift_col_delta_stage_by_part(const SiftColDeltaStage *st, int *nlive);
+extern int *sift_col_delta_stage_by_part(const SiftColDeltaStage *st, bool pressure, int *nlive);
 
-/* The stage has been written: no record is left */
-extern void sift_col_delta_stage_clear(SiftColDeltaStage *st);
+/* Pack retained runs in insertion order and rebuild their address and partition indexes. */
+extern void sift_col_delta_stage_compact(SiftColDeltaStage *st);
 extern void sift_col_delta_stage_free(SiftColDeltaStage *st);
 
 /* ---- admission ---- */

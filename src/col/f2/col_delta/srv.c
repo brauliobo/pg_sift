@@ -874,7 +874,7 @@ flush_stage_if_full(Relation index, SiftTxnStage *st)
 {
 	if (((const SiftColDeltaStage *) st->host_stage)->bytes < SIFT_COL_DELTA_STAGE_BYTES)
 		return;
-	sift_col_delta_stage_event(index, st, SIFT_STAGE_FLUSH, 0, 0);
+	sift_col_delta_stage_event(index, st, SIFT_STAGE_PRESSURE, 0, 0);
 	sift_cdi_cache_staged_changed(st);
 }
 
@@ -916,8 +916,8 @@ entry_unchanged(Relation index, bool index_unchanged)
 	return index_unchanged && IndexRelationGetNumberOfKeyAttributes(index) == IndexRelationGetNumberOfAttributes(index);
 }
 
-static bool
-stage_delta(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged)
+bool
+sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged)
 {
 	SiftF2Rel  *f = env->f;
 	SiftF2Store *store = sift_f2_store_open(env->index);
@@ -960,20 +960,6 @@ stage_delta(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple o
 	stage_record(st, ent, &loc.entry, anchor_tid, new_tid, rec);
 	flush_stage_if_full(env->index, st);
 	return true;
-}
-
-bool
-sift_cdi_stage_update(const SiftF2DiffEnv *env, SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged)
-{
-	SiftUpdateRef ref;
-	SiftStageBy by;
-	bool		queued = sift_stage_take_update(st, sift_f2_tid(&newt->t_self), &ref, &by);
-
-	if (stage_delta(queued, env, st, oldt, newt, old_tid, index_unchanged))
-		return true;
-	if (queued)
-		sift_stage_add(env->index, st, ref.key, ref.tid, by, NULL, NULL);
-	return false;
 }
 
 #ifdef SIFT_TESTING

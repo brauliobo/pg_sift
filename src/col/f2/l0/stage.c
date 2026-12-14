@@ -669,7 +669,7 @@ sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, Sif
 	if (by.provisional && st->row_source == SIFT_STAGE_HEAP_REFS)
 	{
 		update_pool.budget = (Size) work_mem * 1024 / 4;
-		sift_stage_queue_update(st, &update_pool, key, tid, by);
+		sift_stage_queue_update(st, &update_pool, tid, by);
 		return;
 	}
 	p = sift_stage_part_get(rel, st, key);
