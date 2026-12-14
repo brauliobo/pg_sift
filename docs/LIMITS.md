@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `7d178dd1ce99618a4300df8a0b8908ce6c5e186d35d3d5c6f2f3e6388a9c31f7`.
+Schema 1, `7cc270528a0da41b41533f6fd21a38fad3928730f84e40d06a9025a5a10ff105`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -547,6 +547,49 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.native.v3` | `add_v3_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@add_v3_existing_slots` | `scope_native/v3` |
 | `scope.native.v3` | `refresh_manifest_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@refresh_manifest_partition` | `scope_native/v3` |
 | `scope.native.v3` | `refresh_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@refresh_parts` | `scope_native/v3` |
+| `scope.pair.ckpt_v2` | `pair_iter_diff.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pair_iter_diff` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `encode_member_grans.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@encode_member_grans` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `find_coarse.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@find_coarse` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_build_layout.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_build_layout` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_finish` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_local_to_global.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_local_to_global` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_note_coarse.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_note_coarse` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_note_granule.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_note_granule` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_collect_pids.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.h@sift_mpost_collect_pids` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_mw_push_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.h@sift_mpost_mw_push_block` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `decode_member_grans.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@decode_member_grans` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `decode_meta_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@decode_meta_part` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `decode_part_to_acc.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@decode_part_to_acc` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_lookup_in_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@mpost_lookup_in_part` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mw_copy_part_verbatim.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@mw_copy_part_verbatim` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_check.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@sift_mpost_check` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_lookup_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@sift_mpost_lookup_parts` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_merge_sources.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@sift_mpost_merge_sources` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_refresh_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@sift_mpost_refresh_merge` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `spm_iter_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@iter_free_cb` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_fetch_block_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_fetch_block_bytes` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_find_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_find_block` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_iter_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_iter_close` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_iter_next` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_probe_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_close` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_probe_key_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_key_at` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_probe_load.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_load` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_probe_lower_bound.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_lower_bound` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_probe_member_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_member_at` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_probe_ordinal_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_ordinal_at` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `route_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@route_iter_next` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `ent_route_iter_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_ent_route_iter_open` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_check.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_check` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_iter_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_iter_open` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_lookup.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_lookup` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_pairmap.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_pairmap` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_write_iter.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_pck2_write_iter` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `spm_iter_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@sift_spm_iter_open` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `spm_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@spm_iter_next` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `stage_flush.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@stage_flush` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `granules_hit.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@granules_hit` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_hit_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@mpost_hit_cb` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `ckpt_diff_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/refresh.c@ckpt_diff_cb` | `scope_pair/ckpt_v2` |
 | `scope.refresh.part_local` | `plan_drops_part_local.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_plan_drops_part_local` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `add_part_owned.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@sift_scope_build_add_part_owned` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `fold_months_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@fold_months_blob` | `scope_refresh/part_local` |
@@ -729,6 +772,16 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
 | `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |
 | `col.pack.publish` | `write_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@write_bins` | `col_pack/publish` |
+| `col.granule.refresh` | `append_source.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@append_source_granule_states` | `col_granule/state` |
+| `col.granule.refresh` | `cd_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_read` | `col_granule/state` |
+| `col.granule.refresh` | `compact_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_granule_state_build` | `col_granule/state` |
+| `col.granule.refresh` | `compact_build_hybrid.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_granule_state_build_hybrid` | `col_granule/state` |
+| `col.granule.refresh` | `find.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/granule_state.c@sift_granule_state_find` | `col_granule/state` |
+| `col.granule.refresh` | `fold_idx_state.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_gran_state` | `col_granule/state` |
+| `col.granule.refresh` | `fold_state.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold.c@fold_granule_state` | `col_granule/state` |
+| `col.granule.refresh` | `folded_matches.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_folded_matches` | `col_granule/state` |
+| `col.granule.refresh` | `read.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/granule_state.c@sift_granule_state_read` | `col_granule/state` |
+| `col.granule.refresh` | `serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/granule_state.c@sift_granule_state_serialize` | `col_granule/state` |
 | `col.wire.build` | `exact_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/format.h@sift_part_desc_set_exact_mask` | `col_wire/contract` |
 | `col.wire.build` | `dv_set_meta.visits` | `count` | `observed` | `—` | `report` | `col/f2/del/delvec_write.c@dv_set_meta` | `col_wire/contract` |
 | `core.cache.point` | `amcostestimate.visits` | `count` | `observed` | `—` | `report` | `col/f2/cost.c@sift_f2_amcostestimate` | `core_cache/point` |
