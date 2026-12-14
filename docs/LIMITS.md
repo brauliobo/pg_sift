@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `d8ac504d3c18aa3079003a96970ae08e1216238dc7dc122efdc46419c458d9f0`.
+Schema 1, `88885288744a8937a7b5ea1215aab18c4d68fac5f1e8a24efdbae1efbaebdc45`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -783,6 +783,13 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.maint.inspect` | `rel_obs_find_locked.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@rel_obs_find_locked` | `core_maint/obs` |
 | `core.maint.inspect` | `maint_obs_read.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_maint_obs_read` | `core_maint/obs` |
 | `core.maint.inspect` | `rel_observability.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_rel_observability` | `core_maint/obs` |
+| `core.maint.partition` | `drain.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/parallel.c@drain` | `core_maint/partition` |
+| `core.maint.partition` | `index_window.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/parallel.c@sift_maint_index_window` | `core_maint/partition` |
+| `core.maint.partition` | `compact_foreground.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/run.c@sift_compact_foreground` | `core_maint/partition` |
+| `core.maint.partition` | `index_vacuum.visits` | `count` | `observed` | `—` | `report` | `col/f2/vacuum/run.c@sift_f2_vacuum_run` | `core_maint/partition` |
+| `core.maint.partition` | `settle_all.visits` | `count` | `observed` | `—` | `report` | `table/f2/vacuum.c@settle_all` | `core_maint/partition` |
+| `core.maint.partition` | `relation_vacuum.visits` | `count` | `observed` | `—` | `report` | `table/f2/vacuum.c@sift_tbl_f2_relation_vacuum` | `core_maint/partition` |
+| `core.maint.partition` | `table_vacuum.visits` | `count` | `observed` | `—` | `report` | `table/f2/vacuum.c@sift_tbl_f2_vacuum` | `core_maint/partition` |
 | `core.progress.publish` | `progress_build_unit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_build_unit` | `core_progress/publish` |
 | `core.progress.publish` | `transition.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@transition` | `core_progress/publish` |
 | `core.progress.publish` | `publish.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@publish` | `core_progress/publish` |

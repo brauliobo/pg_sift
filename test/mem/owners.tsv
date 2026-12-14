@@ -5127,8 +5127,7 @@ col/f2/vacuum/maint.c	loop	backpressure_fold_due sift_f2_maint_note_flushes sift
 col/f2/vacuum/maint.c	loop*2	sift_f2_maint_step
 col/f2/vacuum/run.c	allocate	plan_partition
 col/f2/vacuum/run.c	allocate loop	sift_f2_vac_compact_partition sift_f2_vac_fold_high_cd
-col/f2/vacuum/run.c	allocate*2 loop	sift_f2_vacuum_run
-col/f2/vacuum/run.c	loop	compact_foreground hand_off owed_lookup_compact settle_due sift_f2_vac_planned_groups
+col/f2/vacuum/run.c	loop	hand_off owed_lookup_compact settle_due sift_f2_vac_planned_groups
 col/f2/vacuum/run.c	loop*2	group_clean_l0 has_sub_l2_parts
 col/f2/vacuum/seal.c	allocate loop	has_unsealed
 col/f2/vacuum/seal.c	allocate*2 loop*2	sift_f2_vac_settle_or_seal_parts
@@ -6417,9 +6416,7 @@ table/f2/vac_runs.c	read write	vac_tree_node
 table/f2/vac_stage.c	allocate loop	sift_vac_stage
 table/f2/vac_stage.c	loop	keep_parts stage_chunks stage_window
 table/f2/vac_stage.c	loop*2	vac_classify_parts
-table/f2/vacuum.c	allocate callback loop*2	sift_tbl_f2_relation_vacuum
 table/f2/vacuum.c	allocate loop	fold_partition
-table/f2/vacuum.c	allocate loop*2	settle_all
 table/f2/vacuum.c	allocate*2	grow_tids
 table/f2/vacuum.c	allocate*2 loop	collect_part
 table/f2/vacuum.c	allocate*3 loop	settle_partition

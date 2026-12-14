@@ -7,6 +7,7 @@
  * and sift.col_maintain() do all of it here before they return, an autovacuum's within sift.vacuum_rewrite_limit.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/parallel.h"
 #include "access/relation.h"
@@ -494,6 +495,7 @@ SiftMaintStep
 sift_compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *initial, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget,
 				   uint64 *written, bool all, bool l0_only, uint64 *cd_written)
 {
+	sift_phase_visit(sift_resource_id(core_maint_partition, compact_foreground_visits, count));
 	MemoryContext plan_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction plan");
 	SiftPartitionEntry e;
 	SiftMaintStep step = SIFT_MSTEP_DONE;
@@ -640,6 +642,7 @@ owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level
 IndexBulkDeleteResult *
 sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode)
 {
+	sift_phase_visit(sift_resource_id(core_maint_partition, index_vacuum_visits, count));
 	const bool	full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
 	Relation	rel = info->index;
 	SiftF2Rel  *f = sift_f2_rel(rel);

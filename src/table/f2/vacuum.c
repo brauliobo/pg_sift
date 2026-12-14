@@ -717,6 +717,7 @@ static bool
 settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const struct VacuumCutoffs *cutoffs, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, FullTransactionId target_fx, bool aggressive, bool keep_dead,
 		   BlockNumber nblocks, int elevel, bool explicit_maintain)
 {
+	sift_phase_visit(sift_resource_id(core_maint_partition, settle_all_visits, count));
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum partition");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftVacHeld	   *order = MemoryContextAlloc(old, sizeof(SiftVacHeld) * Max(mr->n, 1));
@@ -854,12 +855,14 @@ vacuum_reclaim_exclusive(Relation rel, bool keep_empty)
 void
 sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy)
 {
+	sift_phase_visit(sift_resource_id(core_maint_partition, relation_vacuum_visits, count));
 	sift_tbl_f2_vacuum(rel, params, bstrategy, false);
 }
 
 void
 sift_tbl_f2_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bstrategy, bool explicit_maintain)
 {
+	sift_phase_visit(sift_resource_id(core_maint_partition, table_vacuum_visits, count));
 	SiftF2Store *store = sift_f2_store_open(rel);
 	struct VacuumCutoffs cutoffs;
 	bool		aggressive = vacuum_get_cutoffs(rel, params, &cutoffs);

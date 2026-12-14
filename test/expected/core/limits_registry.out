@@ -734,6 +734,13 @@ core.fsm.reclaim|split_runs.visits|count|observed|core_fsm/reclaim
 core.maint.inspect|maint_obs_read.visits|count|observed|core_maint/obs
 core.maint.inspect|rel_obs_find_locked.visits|count|observed|core_maint/obs
 core.maint.inspect|rel_observability.visits|count|observed|core_maint/obs
+core.maint.partition|compact_foreground.visits|count|observed|core_maint/partition
+core.maint.partition|drain.visits|count|observed|core_maint/partition
+core.maint.partition|index_vacuum.visits|count|observed|core_maint/partition
+core.maint.partition|index_window.visits|count|observed|core_maint/partition
+core.maint.partition|relation_vacuum.visits|count|observed|core_maint/partition
+core.maint.partition|settle_all.visits|count|observed|core_maint/partition
+core.maint.partition|table_vacuum.visits|count|observed|core_maint/partition
 core.manifest.inspect|check_owner_slots.visits|count|observed|core_manifest/inspect
 core.manifest.inspect|manifest_check.visits|count|observed|core_manifest/inspect
 core.manifest.inspect|mf_read_image.visits|count|observed|core_manifest/inspect
@@ -980,7 +987,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(611 rows)
+(618 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1362,6 +1369,13 @@ core.fsm.reclaim|split_runs.visits|count|
 core.maint.inspect|maint_obs_read.visits|count|
 core.maint.inspect|rel_obs_find_locked.visits|count|
 core.maint.inspect|rel_observability.visits|count|
+core.maint.partition|compact_foreground.visits|count|
+core.maint.partition|drain.visits|count|
+core.maint.partition|index_vacuum.visits|count|
+core.maint.partition|index_window.visits|count|
+core.maint.partition|relation_vacuum.visits|count|
+core.maint.partition|settle_all.visits|count|
+core.maint.partition|table_vacuum.visits|count|
 core.manifest.inspect|check_owner_slots.visits|count|
 core.manifest.inspect|manifest_check.visits|count|
 core.manifest.inspect|mf_read_image.visits|count|
@@ -1608,7 +1622,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(611 rows)
+(618 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

@@ -88,7 +88,7 @@ BEGIN
     IF (SELECT busy FROM dblink_get_result('m') AS r(busy bool)) THEN
         RAISE EXCEPTION 'maintenance skipped';
     END IF;
-    PERFORM dblink_disconnect('m');
+    PERFORM * FROM dblink_get_result('m') AS r(busy bool);
     IF EXISTS (SELECT FROM sift.check(target, true)) THEN
         RAISE EXCEPTION 'integrity check failed';
     END IF;
@@ -108,6 +108,20 @@ BEGIN
     IF EXISTS ((TABLE baseline EXCEPT ALL TABLE actual) UNION ALL (TABLE actual EXCEPT ALL TABLE baseline)) THEN
         RAISE EXCEPTION 'different rows';
     END IF;
+    IF as_table THEN
+        PERFORM dblink_exec('m', 'VACUUM readings');
+    END IF;
+    IF n > 1 AND NOT (SELECT covered FROM dblink('m', format($query$
+        SELECT count(*) = 4 AND bool_and(backend_visits > 0) FROM sift._test_phases()
+        WHERE phase_id = 'core.maint.partition' AND unit = 'count'
+          AND (resource_id = 'drain.visits' OR CASE WHEN %L::bool
+               THEN resource_id IN ('settle_all.visits', 'table_vacuum.visits', 'relation_vacuum.visits')
+               ELSE resource_id IN ('compact_foreground.visits', 'index_window.visits', 'index_vacuum.visits')
+          END)
+    $query$, as_table)) AS t(covered bool)) THEN
+        RAISE EXCEPTION 'missing partition maintenance visits';
+    END IF;
+    PERFORM dblink_disconnect('m');
     DROP TABLE readings;
 END $$;
 CALL pg_temp.exercise(1);

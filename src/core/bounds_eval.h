@@ -544,6 +544,13 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_maint_inspect_rel_obs_find_locked_visits:
 		case SIFT_RESOURCE_core_maint_inspect_maint_obs_read_visits:
 		case SIFT_RESOURCE_core_maint_inspect_rel_observability_visits:
+		case SIFT_RESOURCE_core_maint_partition_drain_visits:
+		case SIFT_RESOURCE_core_maint_partition_index_window_visits:
+		case SIFT_RESOURCE_core_maint_partition_compact_foreground_visits:
+		case SIFT_RESOURCE_core_maint_partition_index_vacuum_visits:
+		case SIFT_RESOURCE_core_maint_partition_settle_all_visits:
+		case SIFT_RESOURCE_core_maint_partition_relation_vacuum_visits:
+		case SIFT_RESOURCE_core_maint_partition_table_vacuum_visits:
 		case SIFT_RESOURCE_core_progress_publish_progress_build_unit_visits:
 		case SIFT_RESOURCE_core_progress_publish_transition_visits:
 		case SIFT_RESOURCE_core_progress_publish_publish_visits:

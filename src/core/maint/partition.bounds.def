@@ -1,0 +1,48 @@
+{
+  "operation": "core.maint",
+  "feature": "partition maintenance",
+  "variant": "explicit compaction",
+  "entry": "col/f2/vacuum/run.c@sift_f2_vacuum_run",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "partition",
+  "phase": "partition",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/vacuum/parallel.c@sift_maint_index_window",
+    "col/f2/vacuum/run.c@sift_compact_foreground",
+    "col/f2/vacuum/parallel.c@drain",
+    "table/f2/vacuum.c@settle_all",
+    "table/f2/vacuum.c@sift_tbl_f2_relation_vacuum",
+    "table/f2/vacuum.c@sift_tbl_f2_vacuum"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/vacuum/parallel.c@drain",
+  "sites": {
+    "index_window.visits": "col/f2/vacuum/parallel.c@sift_maint_index_window",
+    "compact_foreground.visits": "col/f2/vacuum/run.c@sift_compact_foreground",
+    "index_vacuum.visits": "col/f2/vacuum/run.c@sift_f2_vacuum_run",
+    "settle_all.visits": "table/f2/vacuum.c@settle_all",
+    "relation_vacuum.visits": "table/f2/vacuum.c@sift_tbl_f2_relation_vacuum",
+    "table_vacuum.visits": "table/f2/vacuum.c@sift_tbl_f2_vacuum"
+  },
+  "resources": [
+    ["drain.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["index_window.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_foreground.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["index_vacuum.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["settle_all.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["relation_vacuum.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["table_vacuum.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_maint/partition",
+  "fixture": "test/sql/col/f2/maint_parallel.sql",
+  "path": "parallel index and table maintenance",
+  "oracle": "heap parity and partition lock ownership",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/parallel.h"
 #include "miscadmin.h"
@@ -23,6 +24,7 @@ typedef struct MaintQueue
 static void
 drain(Relation rel, MaintQueue *queue, SiftMaintWindow *window)
 {
+	sift_phase_visit(sift_resource_id(core_maint_partition, drain_visits, count));
 	SiftF2Store *store = sift_f2_store_open(rel);
 	bool		table = rel->rd_index == NULL;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift partition compaction");
@@ -134,6 +136,7 @@ sift_maint_window(Relation rel, SiftMaintWindow *window)
 bool
 sift_maint_index_window(Relation rel, SiftMaintWindow *window, const SiftPartitionEntry *entries, int remaining)
 {
+	sift_phase_visit(sift_resource_id(core_maint_partition, index_window_visits, count));
 	int			n = 0;
 
 	/* High-delta folds spend a single allowance in manifest order. */
