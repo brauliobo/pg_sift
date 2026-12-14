@@ -351,6 +351,15 @@ sift_hybrid_rebuild_point_dir(const SiftHybridCtx *hx, const SiftHybridOutGran *
 	return false;
 }
 
+void *
+sift_compact_lineage_build_hybrid(const SiftHybridCtx *hx, const SiftHybridOutGran *grans,
+								  uint32 ng, uint64 nrows, bool concat, const SiftCompactResult *res,
+								  uint64 *len_out)
+{
+	*len_out = 0;
+	return NULL;
+}
+
 SiftPartDesc
 sift_part_write(Relation rel, const SiftPartIn *in)
 {
