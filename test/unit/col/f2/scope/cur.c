@@ -2,7 +2,7 @@
  * test/unit/col/f2/scope/cur.c - the columns a scope summary reads, as the bloom of the attributes a column delta page names (col/f2/scope/cur.c read_bloom): a sift_col index names a leaf
  * by the leaf plus one (col/f2/col_delta/idx.h), not by its attribute, so a jsonb column of several leaves before the member leaves the bloom on the leaf the delta patches (S120-18). A
  * sift_table names its columns by their attribute. A relation of a scope dropped between the read of its OID and its lock is not locked: the lock of the
- * scope's tables is not taken (lock_with_indexes_nowait), with no error.
+ * scope's tables is not taken (lock_input_table), with no error.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -69,10 +69,11 @@ int
 main(void)
 {
 	List *locks = NIL;
+	List *indexes = NIL;
 
 	SIFT_CHECK(member_bloom(SIFT_F2_HOST_INDEX) == sift_cd_att_bit(3));
 	SIFT_CHECK(member_bloom(SIFT_F2_HOST_TABLE) == sift_cd_att_bit(2));
-	SIFT_CHECK(!lock_with_indexes_nowait(42, &locks));
+	SIFT_CHECK(!lock_input_table(42, &indexes, &locks));
 	SIFT_CHECK(list_length(locks) == 1 && linitial_oid(locks) == 42);
 	puts("test_scope_cur: ok");
 	return 0;

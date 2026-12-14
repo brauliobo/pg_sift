@@ -722,6 +722,28 @@ test_l0_backoff_and_watchdog(void)
 	}
 	fresh(4);
 
+	for (int i = 0; i < 2; i++)
+	{
+		r = req(7, 2, SIFT_MK_DERIVED_REFRESH);
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, i ? SIFT_MSTEP_DEFERRED : SIFT_MSTEP_BUSY));
+		r.wake_backoff = i != 0;
+		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+		SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+		clock_now += i ? SIFT_MAINT_DEFER_US : SIFT_MAINT_BUSY_US;
+		SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+		SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	}
+
+	r = req(7, 2, SIFT_MK_DERIVED_REFRESH);
+	r.part_key.refresh = (SiftRefreshPolicy) {.trigger = 2, .dirty = 1, .delay_ms = 1000};
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(!sift_maint_claim(m, &host, 7, true, &c));
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 7, true, &c));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+
 	/* TRACK_SEAL (P0) claims ahead of COMPACT_PART (P1) */
 	SIFT_CHECK(enq(7, 4, SIFT_MK_COMPACT_PART) == SIFT_ENQ_QUEUED);
 	SIFT_CHECK(enq(7, 4, SIFT_MK_TRACK_SEAL) == SIFT_ENQ_QUEUED);

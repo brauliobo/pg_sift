@@ -1841,6 +1841,7 @@ col/am/am.c	sql	sift_col_handler
 col/am/conn_route.c	callback loop	sift_conn_fill_none
 col/am/conn_route.c	loop	any_parent tracks_key
 col/am/conn_route.c	loop sql	sift_col_connection_list
+col/am/conn_route.c	loop*2	sift_conn_parents
 col/am/conn_route.c	sql	sift_col_conn_fill sift_col_conn_state sift_col_connection_fill sift_col_connection_state
 col/am/exec_hooks.c	callback	col_executor_finish col_executor_start
 col/am/ioss.c	allocate loop	ioss_walk
@@ -3642,7 +3643,6 @@ col/f2/compact/tiered.c	loop	sift_compact_l0_crowded
 col/f2/compact/wide.c	allocate loop	sift_compact_drop_cols_wide
 col/f2/connect.c	callback	sift_f2_connect_alter
 col/f2/connect.c	loop	each_parent needs_journal
-col/f2/connect.c	loop*2	parent_refs
 col/f2/cost.c	callback	ord_pathlist
 col/f2/cost.c	callback loop	sift_f2_amcostestimate
 col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches strip_relabel time_selectivity

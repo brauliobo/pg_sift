@@ -20,6 +20,7 @@
 #include "col/am/format_ops.h"
 #include "col/scope/scope.h"
 #include "col/track_hear.h"
+#include "core/cmp.h"
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/meta_peek.h"
@@ -261,10 +262,35 @@ route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *par
 	pg_unreachable();
 }
 
-Oid
-sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent)
+static int
+ref_cmp(const void *a, const void *b)
 {
-	return route_parent(heap, index, s, parent, sift_col_format_major(index));
+	const SiftConnParent *x = a,
+			   *y = b;
+
+	return x->table != y->table ? SIFT_CMP3(x->table, y->table) : SIFT_CMP3(x->index, y->index);
+}
+
+/* The parent indexes the option names, once each, in the order of their tables and indexes: every statement that connects locks them in that order */
+int
+sift_conn_parents(Relation heap, Relation index, const SiftConnSpecs *specs, SiftConnParent *out)
+{
+	int			n = 0;
+
+	for (int c = 0; specs != NULL && c < specs->n; c++)
+	{
+		Relation	parent;
+		Oid			pidx = route_parent(heap, index, specs->c[c], &parent, sift_col_format_major(index));
+		bool		seen = false;
+
+		for (int i = 0; i < n && !seen; i++)
+			seen = out[i].index == pidx;
+		if (!seen)
+			out[n++] = (SiftConnParent) {RelationGetRelid(parent), pidx, specs->c[c]};
+		table_close(parent, NoLock);
+	}
+	qsort(out, n, sizeof(SiftConnParent), ref_cmp);
+	return n;
 }
 
 Oid

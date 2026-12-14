@@ -759,6 +759,23 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	c->in_reclaim = false;
 }
 
+static void
+maintenance_batch(FsmCtx *c, void *arg)
+{
+	sift_fsm_reclaim_struct_batch(c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES);
+	sift_fsm_reclaim_batch(c);
+}
+
+void
+sift_fsm_reclaim_maintenance(Relation rel)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+
+	sift_fsm_ctx_try(&c, maintenance_batch, NULL, holdoff);
+	sift_fsm_ctx_close(&c);
+}
+
 uint64
 sift_fsm_reclaim_locked(FsmCtx *c, BlockNumber *new_hw)
 {
@@ -954,7 +971,7 @@ sift_fsm_quarantine_backpressure(Relation rel)
 	uint64		live;
 	FullTransactionId dummy = InvalidFullTransactionId;
 
-	(void) sift_fsm_reclaim(rel);
+	sift_fsm_reclaim_maintenance(rel);
 	holdoff = InterruptHoldoffCount;
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	quarantine_backpressure_read_try(rel, buf0, &hw, &mvcc_blocks, &not_live, holdoff);

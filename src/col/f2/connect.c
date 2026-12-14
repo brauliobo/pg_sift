@@ -19,47 +19,8 @@
 #include "col/f2/journal.h"
 #include "col/track_hear.h"
 #include "core/catalog.h"
-#include "core/cmp.h"
 #include "core/depend.h"
 #include "core/meta_peek.h"
-
-typedef struct ParentRef
-{
-	Oid			table;
-	Oid			index;
-	const SiftConnSpec *spec;
-} ParentRef;
-
-static int
-ref_cmp(const void *a, const void *b)
-{
-	const ParentRef *x = a,
-			   *y = b;
-
-	return x->table != y->table ? SIFT_CMP3(x->table, y->table) : SIFT_CMP3(x->index, y->index);
-}
-
-/* The parent indexes the option names, once each, in the order of their tables and indexes: every statement that connects locks them in that order */
-static int
-parent_refs(Relation heap, Relation index, const SiftConnSpecs *specs, ParentRef *out)
-{
-	int			n = 0;
-
-	for (int c = 0; specs != NULL && c < specs->n; c++)
-	{
-		Relation	parent;
-		Oid			pidx = sift_conn_route_parent(heap, index, specs->c[c], &parent);
-		bool		seen = false;
-
-		for (int i = 0; i < n && !seen; i++)
-			seen = out[i].index == pidx;
-		if (!seen)
-			out[n++] = (ParentRef) {RelationGetRelid(parent), pidx, specs->c[c]};
-		table_close(parent, NoLock);
-	}
-	qsort(out, n, sizeof(ParentRef), ref_cmp);
-	return n;
-}
 
 static void
 journal_lock_error(Relation parent)
@@ -96,8 +57,8 @@ static void
 each_parent(Relation heap, Relation index, const ParentPass *pass)
 {
 	SiftConnSpecs *specs = sift_conn_specs(index);
-	ParentRef	refs[SIFT_CONN_MAX_CONNECTIONS];
-	int			n = parent_refs(heap, index, specs, refs);
+	SiftConnParent	refs[SIFT_CONN_MAX_CONNECTIONS];
+	int			n = sift_conn_parents(heap, index, specs, refs);
 
 	for (int i = 0; i < n; i++)
 	{

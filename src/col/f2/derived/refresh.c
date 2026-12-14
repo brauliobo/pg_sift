@@ -491,7 +491,7 @@ move_idle_tail(Relation index, const SiftDerivedLedger *previous, SiftUncommitte
 			UnlockRelation(index, AccessExclusiveLock);
 		}
 		else
-			(void) sift_fsm_reclaim(index);
+			sift_fsm_reclaim_maintenance(index);
 		reusable = sift_fsm_reusable_blocks(index);
 	}
 	if (reusable < SIFT_TAIL_SHRINK_MIN_BLOCKS || reusable * 100 < (uint64) hw * SIFT_TAIL_PIECES_PCT)
@@ -646,17 +646,17 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			if (ops->kind == SIFT_AM_SCOPE && sift_maint_step_active())
 				build->publication_cost = sift_derived_ledger_write_cost(index, &previous);
 			if (previous.n > 0)
-				(void) sift_fsm_reclaim(index);
+				sift_fsm_reclaim_maintenance(index);
 			SiftMaintStep parts = plan != NULL && ops->build == NULL ?
 				build_parts(heap, index, base, old, plan, build, info, cap, building) : SIFT_MSTEP_DONE;
-			bool		scope_deferred = false;
+			SiftMaintStep scope = SIFT_MSTEP_DONE;
 
-			if (parts != SIFT_MSTEP_BUSY && (plan != NULL || scope_snapshot) && ops->build != NULL)
+			if (parts == SIFT_MSTEP_DONE && (plan != NULL || scope_snapshot) && ops->build != NULL)
 			{
 				if (info == NULL)
 					sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 0, 1);
-				scope_deferred = ops->build(heap, index, base, old, plan, build, info, cap);
-				if (!scope_deferred)
+				scope = ops->build(heap, index, base, old, plan, build, info, cap);
+				if (scope == SIFT_MSTEP_DONE)
 				{
 					build->rebuilt_batches++;
 					build->written_bytes += build->ledger.header.total_derived_bytes;
@@ -666,10 +666,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 						sift_maint_stage(SIFT_PHASE_SCOPE_REFRESH, 1, 1);
 				}
 			}
-			if (parts == SIFT_MSTEP_BUSY || scope_deferred)
+			if (parts == SIFT_MSTEP_BUSY || scope != SIFT_MSTEP_DONE)
 			{
 				Assert(step != NULL);
-				*step = (parts == SIFT_MSTEP_BUSY || sift_maint_step_lock_waiter()) ? SIFT_MSTEP_BUSY : SIFT_MSTEP_MORE;
+				*step = parts == SIFT_MSTEP_BUSY ? parts : scope;
 				sift_uncommitted_guard_abort_quiet(&build->guard);
 			}
 			else
@@ -722,7 +722,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			SiftTailShrinkResult shrink = sift_fsm_tail_shrink(index, false);
 
 			if (shrink.standby_skipped)
-				(void) sift_fsm_reclaim(index);
+				sift_fsm_reclaim_maintenance(index);
 
 			if (ops->kind == SIFT_AM_PREAGG && previous.header.derived_state == SIFT_DERIVED_READY &&
 				!shrink.lock_skipped && !shrink.standby_skipped && !sift_maint_step_spent(sift_f2_step_budget()))
@@ -879,7 +879,10 @@ sift_derived_wants_restart(Relation index)
 	heap = try_relation_open(heapoid, NoLock);
 	if (heap != NULL)
 	{
-		needed = derived_needs_refresh(index, heap, true);
+		List *locks = NIL;
+
+		needed = sift_derived_lock_inputs(heap, index, &locks) && derived_needs_refresh(index, heap, true);
+		sift_f2s_scope_tables_unlock(locks);
 		relation_close(heap, NoLock);
 	}
 	UnlockRelationOid(heapoid, AccessShareLock);
@@ -901,6 +904,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 	SiftDerivedBase base;
 	TimestampTz start = GetCurrentTimestamp();
 	bool        changed;
+	List       *locks = NIL;
 	SiftMaintStep step = SIFT_MSTEP_DONE;
 
 	if (!OidIsValid(heapoid))
@@ -935,6 +939,13 @@ derived_step(Oid indexoid, MaintainResult *res)
 		table_close(heap, AccessShareLock);
 		return SIFT_MSTEP_GONE;
 	}
+	if (!sift_derived_lock_inputs(heap, index, &locks))
+	{
+		sift_f2s_scope_tables_unlock(locks);
+		index_close(index, ShareUpdateExclusiveLock);
+		table_close(heap, AccessShareLock);
+		return SIFT_MSTEP_BUSY;
+	}
 	if (res != NULL)
 		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(index);
 	sift_maint_step_watch_rel(heapoid);
@@ -954,7 +965,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am)
 			sift_f2s_bridge_prune(base.rel);
 		if (changed && !spent && sift_fsm_tail_shrink(index, false).standby_skipped)
-			(void) sift_fsm_reclaim(index);
+			sift_fsm_reclaim_maintenance(index);
 		if (changed && res == NULL && step == SIFT_MSTEP_DONE && derived_reclaim_due(index))
 			step = SIFT_MSTEP_MORE;
 		if (changed || (step != SIFT_MSTEP_BUSY && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
@@ -964,6 +975,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 		res->blocks_after = RelationGetNumberOfBlocks(index);
 	index_close(index, ShareUpdateExclusiveLock);
 	sift_derived_base_close(&base, heap);
+	sift_f2s_scope_tables_unlock(locks);
 	table_close(heap, AccessShareLock);
 	return step;
 }

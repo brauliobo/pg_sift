@@ -462,6 +462,7 @@ extern bool sift_f2s_pairs_unchanged(Relation rel, int ord, const SiftScopeMeta 
 extern bool sift_f2s_refresh_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap, uint32 cap,
 								   SiftConnKeys *changed, SiftScopePairMap **edits);
 extern bool sift_f2s_pair_journals_current(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap);
+extern bool sift_derived_lock_inputs(Relation heap, Relation index, List **locks);
 extern bool sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks);
 extern void sift_f2s_scope_tables_unlock(List *locks);
 /* The registered snapshot a refresh, or the check that one is due, counts the rows of the parts by: a parallel operation (the index cleanup of a parallel VACUUM) takes no new one, it shares the statement's of its leader */

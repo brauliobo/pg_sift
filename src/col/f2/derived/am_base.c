@@ -8,7 +8,6 @@
 #include "access/table.h"
 #include "utils/hsearch.h"
 #include "utils/snapmgr.h"
-#include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/compat.h"
 #include "access/reloptions.h"
@@ -512,38 +511,22 @@ derived_uses_lookup(Relation index)
 	return kind == SIFT_AM_PREAGG && opt != NULL && opt->list_lookup != 0;
 }
 
-static int
-derived_auto_refresh(Relation index, bool compressed, uint64 dirty)
-{
-	SiftDerivedLedger ledger;
-	SiftColMetaPageData meta;
-	bool		guarded;
-	bool		building;
-
-	if (!compressed && derived_uses_lookup(index))
-		return 0;
-	guarded = sift_horizon_read_guard(index);
-	meta = sift_col_meta_read(index);
-	sift_derived_ledger_read(index, &meta, &ledger, true);
-	sift_horizon_read_unguard(index, guarded);
-	building = ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING;
-	if (building)
-		return (sift_derived_async_build(index) ||
-				(compressed && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)) ? 2 : 0;
-	if (!(compressed || dirty > 0) || sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
-		return 0;
-	return 1;
-}
-
 static void
 request_for_base(Relation base, bool compressed, uint64 dirty)
 {
 	const bool is_index = base->rd_rel->relkind == RELKIND_INDEX;
 	const Oid baseoid = RelationGetRelid(base);
 	Relation heap;
+	uint64 live = 0;
 
 	if (is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready))
 		return;
+	if (compressed)
+	{
+		SiftColMetaPageData meta = sift_col_meta_read(base);
+
+		live = meta.total_rows - meta.total_dead;
+	}
 	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
 	foreach_oid(oid, RelationGetIndexList(heap))
 		if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
@@ -552,23 +535,16 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 
 			if (index == NULL)
 				continue;
-			if (index->rd_index->indisvalid && index->rd_index->indisready)
+			if (index->rd_index->indisvalid && index->rd_index->indisready &&
+				sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC &&
+				(compressed || (dirty && !derived_uses_lookup(index))))
 			{
-				int			mode = derived_auto_refresh(index, compressed, dirty);
+				SiftRefreshPolicy policy = sift_derived_policy(index, live, dirty);
 
-				if (mode != 0)
-					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
-				if (mode == 2)
-					sift_derived_request(index);
-				else if (mode == 1)
-				{
-					SiftColMetaPageData meta = sift_col_meta_read(base);
-					SiftRefreshPolicy policy = sift_derived_policy(index, meta.total_rows - meta.total_dead, dirty);
-
-					if (!compressed)
-						policy.trigger = DBL_MAX;
-					sift_f2_queue_refresh(index, policy);
-				}
+				if (!compressed)
+					policy.trigger = DBL_MAX;
+				sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
+				sift_f2_queue_refresh(index, policy);
 			}
 			relation_close(index, AccessShareLock);
 		}

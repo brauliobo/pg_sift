@@ -1,0 +1,7 @@
+\set ECHO none
+queued|t
+commit|t
+hot|1|2
+reuse|t|t
+batch|t
+pinned|t

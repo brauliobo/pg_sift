@@ -298,30 +298,28 @@ connect_each(Relation heap, Relation index, SiftConnSpecs *specs, bool start)
 	if (!sift_col_is_index(index) || heap->rd_rel->relam != HEAP_TABLE_AM_OID)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: the index must be a sift_col index on a heap table"),
 						errhint("Connect a sift_col index of a heap table to a sift_col index of another heap table.")));
-	for (int i = 0; i < specs->n; i++)
+	SiftConnParent refs[SIFT_CONN_MAX_CONNECTIONS];
+	int			n = sift_conn_parents(heap, index, specs, refs);
+
+	for (int i = 0; i < n; i++)
 	{
-		Relation	parent;
-		Oid			pidx = sift_conn_route_parent(heap, index, specs->c[i], &parent);
+		Relation	pindex = index_open(refs[i].index, start ? ShareUpdateExclusiveLock : AccessShareLock);
 
-		if (!list_member_oid(seen, pidx))
+		if (start)
 		{
-			Relation	pindex;
+			Relation	parent = table_open(refs[i].table, NoLock);
 
-			if (start)
-			{
-				pindex = index_open(pidx, ShareUpdateExclusiveLock);
-				(void) sift_conn_enable(parent, pindex, false, InvalidAttrNumber);
-			}
-			else
-			{
-				pindex = index_open(pidx, AccessShareLock);
-				sift_conn_depend(index, pindex);
-			}
-			index_close(pindex, NoLock);
-			seen = lappend_oid(seen, pidx);
+			(void) sift_conn_enable(parent, pindex, false, InvalidAttrNumber);
+			table_close(parent, NoLock);
 		}
-		table_close(parent, NoLock);
+		else
+		{
+			sift_conn_depend(index, pindex);
+			seen = lappend_oid(seen, refs[i].index);
+		}
+		index_close(pindex, NoLock);
 	}
+	sift_conn_specs_free(specs);
 	if (!start)
 		drop_stale_edges(RelationGetRelid(index), seen);
 	list_free(seen);

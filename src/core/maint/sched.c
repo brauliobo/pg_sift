@@ -362,7 +362,7 @@ enqueue_locked(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uin
 			s->part_id = 0;
 		if (s->state == SIFT_SLOT_QUEUED && s->not_before > now && s->failures == 0)
 		{
-			if (tier_up || eff.wake_backoff)
+			if ((tier_up || eff.wake_backoff) && !(s->kind == SIFT_MK_DERIVED_REFRESH && s->backed_off))
 			{
 				/* A higher-tier upgrade or non-failure wake supersedes a defer/busy timer. */
 				s->not_before = 0;
@@ -559,6 +559,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	}
 	nwake = sift_maint_rel_hold_wakes(m, s->db, s->rel, wakes);
 	sift_maint_unclaim(m, s);
+	s->backed_off = result == SIFT_MSTEP_BUSY || result == SIFT_MSTEP_DEFERRED;
 	switch (result)
 	{
 		case SIFT_MSTEP_DONE:

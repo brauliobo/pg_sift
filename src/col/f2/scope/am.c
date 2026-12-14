@@ -15,6 +15,7 @@
 #include "col/f2/scope/chunk_cow.h"
 #include "core/catalog.h"
 #include "core/horizon.h"
+#include "core/maint/sched.h"
 
 PG_FUNCTION_INFO_V1(sift_scope_handler);
 
@@ -278,7 +279,7 @@ sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledg
 	return changed;
 }
 
-static bool
+static SiftMaintStep
 scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const SiftDerivedLedger *previous,
 			const SiftPlanSnapshot *plan, SiftDerivedBuild *build, const IndexInfo *info, uint64 cap)
 {
@@ -289,17 +290,21 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	SiftF2ScopeCfg cfg;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, 1) : NULL;
 	SiftDerivedRecord record = old != NULL ? *old : (SiftDerivedRecord) {.link = {.src_gen = 1}};
-	Snapshot snap = sift_f2s_fresh_snapshot();
+	Snapshot snap;
 	SiftScopeRefreshResult result = SIFT_SCOPE_REFRESH_REBUILD;
 
+	if (info == NULL && old && base->rel == heap && previous->header.derived_state == SIFT_DERIVED_READY &&
+		sift_plan_has_l0(heap, &plan, CurrentMemoryContext))
+		return SIFT_MSTEP_DEFERRED;
+	snap = sift_f2s_fresh_snapshot();
 	if (snap == NULL)
-		return true;
+		return SIFT_MSTEP_MORE;
 	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
 	if (!sift_f2s_input_buildable(heap, base->rel, base->store, &cfg, &parts, snap, build->am_state))
 	{
 		UnregisterSnapshot(snap);
 		build->ledger.header.derived_state = SIFT_DERIVED_STALE;
-		return false;
+		return SIFT_MSTEP_DONE;
 	}
 	if (old != NULL)
 		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part);
@@ -316,7 +321,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	UnregisterSnapshot(snap);
 	if (result == SIFT_SCOPE_REFRESH_DEFERRED)
-		return true;
+		return sift_maint_step_lock_waiter() ? SIFT_MSTEP_BUSY : SIFT_MSTEP_MORE;
 	if (record.part.part_gen != record.link.derived_gen)
 	{
 		build->publication_admitted = true;
@@ -326,7 +331,7 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	sift_derived_append(build, &record);
 	sift_scope_cow_link(index, &record.part, build);
-	return false;
+	return SIFT_MSTEP_DONE;
 }
 
 const SiftDerivedOps sift_scope_derived_ops = {

@@ -296,7 +296,7 @@ typedef struct SiftMaintSlot
 	uint8		heap_flags;		/* SIFT_HEAP_* membership flags */
 	uint8		last_skip;		/* SiftMaintSkip: why the last step of the slot did not end well */
 	uint8		backoff_hits;	/* coalesced L0 drain requests while backed off */
-	uint8		pad1;
+	bool		backed_off;
 } SiftMaintSlot;
 
 /* A request coalesced into a running cycle asks for one more cycle once that one ends */

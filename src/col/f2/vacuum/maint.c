@@ -669,7 +669,6 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	/* Reclaim and the rest of the step log a page even when the rewrite does not run. */
 	if (sift_maint_step_active() && sift_maint_step_bytes() + sift_maint_page_write_cost(rel, 1) > sift_f2_step_budget())
 		return SIFT_MSTEP_DEFERRED;
-	(void) sift_fsm_reclaim(rel);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
@@ -693,7 +692,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 	PG_END_TRY();
 	if (target.part_id != 0)
 	{
-		(void) sift_fsm_reclaim(rel);
+		sift_fsm_reclaim_maintenance(rel);
 		chain_after_compaction(rel, merge_due, backpressure);
 	}
 	if (cursor.active || cursor.compact != 0 || claim->cursor.active || claim->cursor.compact != 0)
@@ -815,7 +814,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				if (sift_maint_step_spent(budget))
 					r = SIFT_MSTEP_MORE;
 				pfree(mr.entries);
-				(void) sift_fsm_reclaim(rel);
+				sift_fsm_reclaim_maintenance(rel);
 				note_pend_del_parts(rel, claim);
 				break;
 			case SIFT_MK_COMPACT_PART:

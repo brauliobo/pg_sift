@@ -40,8 +40,14 @@ extern bool sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnSta
  * auto, serves the primary key of its table): of format want_major, or with want_major 0 of format major 2 when one serves and else of any. InvalidOid when none does.
  */
 extern Oid	sift_conn_serving_index(Relation parent, AttrNumber key, uint16 want_major);
-/* The parent index that serves a connection in the format of the index, the parent table left open in *parent, locked AccessShare. ERROR with a hint for what is wrong with the connection */
-extern Oid	sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
+typedef struct SiftConnParent
+{
+	Oid			table;
+	Oid			index;
+	const SiftConnSpec *spec;
+} SiftConnParent;
+
+extern int sift_conn_parents(Relation heap, Relation index, const SiftConnSpecs *specs, SiftConnParent *out);
 /* The same, InvalidOid when no index of the parent serves it in that format now (another format's, or none): what a report of the index tells without stopping at it */
 extern Oid	sift_conn_route_serving(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
 

@@ -264,6 +264,7 @@ extern bool sift_fsm_struct_release_room(Relation rel, int n);
 extern void sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid);
 
 /* Moves the extents whose safexid has passed the horizon to the free lists, coalesced and cut into classes again; returns the blocks that became free */
+extern void sift_fsm_reclaim_maintenance(Relation rel);
 extern uint64 sift_fsm_reclaim(Relation rel);
 
 /* Under AccessExclusiveLock no reader of an older manifest remains. keep_empty retains the empty allocator slabs for the caller. */

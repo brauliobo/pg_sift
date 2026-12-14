@@ -14,6 +14,7 @@
 
 #include "col/api/journal.h"
 #include "col/f2/f2.h"
+#include "col/f2/lookup/decl.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
@@ -416,10 +417,6 @@ sift_f2_scope_current(Relation rel, int ord)
 	return ok;
 }
 
-/*
- * The relation and every index of it (the btrees and the journals a scope reads, the ones its journal is chosen among) locked AccessShare if no session holds a conflicting lock now;
- * false as well when the relation was dropped before its lock was taken
- */
 static bool
 scope_lock_nowait(Oid oid, List **locks)
 {
@@ -430,27 +427,51 @@ scope_lock_nowait(Oid oid, List **locks)
 }
 
 static bool
-lock_with_indexes_nowait(Oid oid, List **locks)
+lock_input_table(Oid oid, List **indexes, List **locks)
 {
-	Relation	r;
-	List	   *indexes;
-	bool		ok = true;
+	Relation	rel;
+	List	   *children;
 
 	if (!scope_lock_nowait(oid, locks))
 		return false;
-	r = try_relation_open(oid, NoLock);
-	if (r == NULL)
+	rel = try_relation_open(oid, NoLock);
+	if (rel == NULL)
 		return false;
-	indexes = RelationGetIndexList(r);
-	relation_close(r, NoLock);
-	foreach_oid(ix, indexes)
-		if (!(ok = scope_lock_nowait(ix, locks)))
-			break;
-	list_free(indexes);
-	return ok;
+	children = RelationGetIndexList(rel);
+	*indexes = list_concat(*indexes, children);
+	list_free(children);
+	relation_close(rel, NoLock);
+	return true;
 }
 
-/* The tables the scope reads (its table, the pairs and the relations of a second hop) and their indexes, locked AccessShare if no session holds a conflicting lock now; false when one does */
+static bool
+lock_inputs(List *tables, List *indexes, List **locks)
+{
+	bool		locked = false;
+
+	list_sort(tables, list_oid_cmp);
+	foreach_oid(oid, tables)
+		if (!lock_input_table(oid, &indexes, locks))
+			goto done;
+	list_sort(indexes, list_oid_cmp);
+	foreach_oid(oid, indexes)
+		if (!scope_lock_nowait(oid, locks))
+			goto done;
+	locked = true;
+done:
+	list_free(tables);
+	list_free(indexes);
+	return locked;
+}
+
+static List *
+input_table(List *tables, Oid fact, const char *schema, const char *name)
+{
+	Oid oid = sift_conn_relation_oid(fact, schema, name, NoLock, true);
+
+	return OidIsValid(oid) ? list_append_unique_oid(tables, oid) : tables;
+}
+
 bool
 sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks)
 {
@@ -461,17 +482,35 @@ sift_f2s_scope_tables_lock_nowait(Relation rel, int ord, List **locks)
 	const SiftScopeSpec *s = specs->s[ord];
 	const SiftScopeRel *rels[] = {&s->rel, s->joined, s->via};
 	Oid			fact = sift_scope_fact_oid(rel);
+	List	   *tables = list_make1_oid(fact);
 
-	if (!lock_with_indexes_nowait(fact, locks))
-		return false;
 	for (int i = 0; i < lengthof(rels); i++)
-	{
-		Oid			oid = rels[i] != NULL ? sift_conn_relation_oid(fact, rels[i]->schema, rels[i]->name, NoLock, true) : InvalidOid;
+		if (rels[i])
+			tables = input_table(tables, fact, rels[i]->schema, rels[i]->name);
+	return lock_inputs(tables, NIL, locks);
+}
 
-		if (OidIsValid(oid) && !lock_with_indexes_nowait(oid, locks))
-			return false;
+bool
+sift_derived_lock_inputs(Relation heap, Relation index, List **locks)
+{
+	Oid			fact = RelationGetRelid(heap);
+	List	   *tables = NIL;
+	List	   *indexes = NIL;
+	Oid			base;
+
+	if (index->rd_rel->relam == sift_catalog()->scope_am)
+		return sift_f2s_scope_tables_lock_nowait(index, 0, locks);
+	base = sift_derived_base_oid(heap, RelationGetRelid(index));
+	if (OidIsValid(base) && base != fact)
+		indexes = list_make1_oid(base);
+	if (index->rd_rel->relam == sift_catalog()->preagg_am && sift_list_lookup_option(index))
+	{
+		const SiftListLookupDecl *d = sift_list_lookup_parse(sift_list_lookup_option(index), "");
+
+		tables = input_table(tables, fact, d->schema[0], d->relation[0]);
+		tables = input_table(tables, fact, d->schema[1], d->relation[1]);
 	}
-	return true;
+	return lock_inputs(tables, indexes, locks);
 }
 
 void
