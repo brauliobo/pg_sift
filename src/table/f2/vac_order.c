@@ -11,6 +11,26 @@
 #include "core/cmp.h"
 #include "table/f2/vac_order.h"
 
+int
+sift_vac_by_age(const void *a, const void *b)
+{
+	const SiftPartDesc *x = *(const SiftPartDesc *const *) a,
+			   *y = *(const SiftPartDesc *const *) b;
+	int			c = SIFT_CMP3(U64FromFullTransactionId(x->min_xid), U64FromFullTransactionId(y->min_xid));
+
+	return c != 0 ? c : SIFT_CMP3(x->part_gen, y->part_gen);
+}
+
+int
+sift_vac_by_held(const void *a, const void *b)
+{
+	const SiftVacHeld *x = a,
+			   *y = b;
+	int			c = SIFT_CMP3(U64FromFullTransactionId(x->oldest), U64FromFullTransactionId(y->oldest));
+
+	return c != 0 ? c : SIFT_CMP3(x->part, y->part);
+}
+
 typedef struct VacPartIdx
 {
 	const SiftPartDesc *p;

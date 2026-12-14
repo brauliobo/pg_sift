@@ -27,7 +27,7 @@
 #include "core/popcount.h"
 #include "core/shm/lease.h"
 #include "core/sql/inspect_ops.h"
-#include "table/dispatch.h"
+#include "table/f2/tbl.h"
 #include "table/f2/col_delta/col_delta.h"
 
 SiftF2Free
@@ -654,7 +654,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	{
 		IndexVacuumInfo info = {.index = rel};
 
-		(void) sift_f2_vacuum_run(&info, NULL, force ? SIFT_F2_VACUUM_MERGE_ALL : SIFT_F2_VACUUM_CLEANUP);
+		(void) sift_f2_vacuum_run(&info, NULL, force ? SIFT_F2_VACUUM_MERGE_ALL : SIFT_F2_VACUUM_MAINTAIN);
 	}
 	else
 	{
@@ -669,7 +669,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 			.truncate = VACOPTVALUE_ENABLED
 		};
 
-		sift_tbl_ops(rel)->tam->relation_vacuum(rel, &params, GetAccessStrategy(BAS_VACUUM));
+		sift_tbl_f2_vacuum(rel, &params, GetAccessStrategy(BAS_VACUUM), true);
 	}
 	after = f2_shape(rel);
 	UnlockRelationOid(heapoid, ShareUpdateExclusiveLock);

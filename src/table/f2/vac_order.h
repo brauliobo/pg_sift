@@ -6,6 +6,15 @@
 
 #include "col/f2/f2.h"
 
+typedef struct SiftVacHeld
+{
+	int			part;			/* the place of the partition in the manifest read */
+	FullTransactionId oldest;	/* what it holds, before it is settled */
+} SiftVacHeld;
+
+extern int sift_vac_by_age(const void *a, const void *b);
+extern int sift_vac_by_held(const void *a, const void *b);
+
 /* Keep each small overlapping part in the same chunk as its oldest host (chosen is age-ascending). */
 extern void sift_vac_order_chunks(const SiftPartDesc **chosen, int n, bool *attached);
 

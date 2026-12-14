@@ -859,6 +859,7 @@ extern void sift_maint_assign_max_workers(int newval, void *extra);
 extern void sift_maint_assign_naptime(int newval, void *extra);
 
 /* The step of every claim the workers of the queue run (core/maint/step.c) */
+extern LOCKMODE sift_maint_step_lock(SiftMaintKind kind, uint64 part_id);
 extern SiftMaintStep sift_maint_step(const SiftMaintClaim *claim, void *arg);
 extern SiftMaintStep sift_maint_relation_step(Relation rel, const SiftMaintClaim *claim);
 extern SiftMaintStep sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim);

@@ -66,9 +66,22 @@ maint_is_autovacuum(void)
 	return AmAutoVacuumWorkerProcess() && autovacuum_work_mem != -1;
 }
 
+static int	maint_slice_kb;
+
+int
+sift_maint_set_slice_kb(int kb)
+{
+	int			previous = maint_slice_kb;
+
+	maint_slice_kb = kb;
+	return previous;
+}
+
 int
 sift_mem_maint_kb(void)
 {
+	if (maint_slice_kb > 0)
+		return maint_slice_kb;
 	if (sift_maintenance_work_mem > 0 && sift_worker_paced())
 		return sift_maintenance_work_mem;
 	return maint_is_autovacuum() ? autovacuum_work_mem : maintenance_work_mem;

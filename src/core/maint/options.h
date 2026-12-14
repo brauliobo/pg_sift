@@ -22,6 +22,7 @@ sift_maint_options(Relation rel)
 extern void sift_maint_register_options(relopt_kind kind);
 extern bool sift_maint_worker_options(Relation rel);
 extern int sift_maintenance_work_mem;
+extern int sift_maint_set_slice_kb(int kb);
 extern int sift_derived_refresh_delay;
 extern int sift_derived_refresh_threshold;
 extern double sift_derived_refresh_scale_factor;

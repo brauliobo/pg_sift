@@ -38,6 +38,8 @@ extern SiftSpool *sift_vac_runs_finish(SiftVacRuns *runs);
 
 extern bool sift_vac_needs_compaction(const SiftPartDesc *d, FullTransactionId target, double dead_scale, bool keep_dead);
 extern uint64 sift_vac_part_mem(const SiftPartDesc *d);
+extern bool sift_vac_settle(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest,
+							FullTransactionId raw, FullTransactionId target, bool aggressive, bool keep_dead, uint64 *left);
 extern bool sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest,
 						   FullTransactionId raw_oldest, FullTransactionId target, uint64 *left, bool *plan, bool *deferred);
 

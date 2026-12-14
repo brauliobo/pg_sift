@@ -50,6 +50,7 @@ extern bool sift_f2_vac_compact_group(Relation rel, const struct SiftPartSpec *s
 typedef enum SiftF2VacuumMode
 {
 	SIFT_F2_VACUUM_CLEANUP,
+	SIFT_F2_VACUUM_MAINTAIN,
 	SIFT_F2_VACUUM_FULL,
 	SIFT_F2_VACUUM_MERGE_ALL
 } SiftF2VacuumMode;

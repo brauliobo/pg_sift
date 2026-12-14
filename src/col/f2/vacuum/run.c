@@ -37,6 +37,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
 #include "col/f2/vacuum/int.h"
+#include "col/f2/vacuum/parallel.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/lookup/decl.h"
@@ -489,8 +490,8 @@ delta_work_remains(Relation rel, const SiftPartitionEntry *partition)
 		sift_manifest_read_col_delta(rel, &entry).delta_head_blkno != InvalidBlockNumber;
 }
 
-static SiftMaintStep
-compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *initial, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget,
+SiftMaintStep
+sift_compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *initial, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget,
 				   uint64 *written, bool all, bool l0_only, uint64 *cd_written)
 {
 	MemoryContext plan_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction plan");
@@ -607,7 +608,7 @@ owed_lookup_compact(Relation rel, const void *arg, int message_level pg_attribut
 
 	for (int i = 0; i < c->n && compact; i++)
 	{
-		SiftMaintStep step = compact_foreground(rel, &f->spec, &c->entries[i], horizon, cut, cx,
+		SiftMaintStep step = sift_compact_foreground(rel, &f->spec, &c->entries[i], horizon, cut, cx,
 												sift_vacuum_rewrite_budget(false), &written, false, false, &folded);
 
 		compact = step != SIFT_MSTEP_MORE;
@@ -639,7 +640,7 @@ owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level
 IndexBulkDeleteResult *
 sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode)
 {
-	const bool	full = mode != SIFT_F2_VACUUM_CLEANUP;
+	const bool	full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
 	Relation	rel = info->index;
 	SiftF2Rel  *f = sift_f2_rel(rel);
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
@@ -739,22 +740,46 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 
 				sift_f2_trace_phase(&tr, "compact");
 
-				for (int i = 0; i < mr.n; i++)
-				{
-					if (compact)
-					{
-						const SiftPartitionEntry *entry = &mr.entries[i];
-						SiftMaintStep step = compact_foreground(rel, &f->spec, entry, horizon, cut, cx, budget, &written,
-															  mode == SIFT_F2_VACUUM_MERGE_ALL, backpressure, full ? NULL : &cd_written);
+				SiftMaintWindow *window = NULL;
+				bool		parallel = false;
+				int			first = 0;
 
-						if (step == SIFT_MSTEP_DONE && !backpressure && delta_work_remains(rel, entry))
-							step = SIFT_MSTEP_DEFERRED;
-						compact = step != SIFT_MSTEP_MORE;
-						compacted &= step == SIFT_MSTEP_DONE;
-						if (vac_hold && step == SIFT_MSTEP_DONE && !backpressure)
-							(void) sift_u64set_add(&finished, entry->part_id);
-					}
+				if (mode == SIFT_F2_VACUUM_MAINTAIN && mr.n > 1)
+				{
+					window = palloc0(sizeof(*window));
+					window->horizon = horizon;
+					window->cut = cut;
+					window->backpressure = backpressure;
 				}
+				for (int i = 0; !owe_lookup && i < mr.n; i++)
+				{
+					const SiftPartitionEntry *entry = &mr.entries[i];
+					SiftMaintStep step;
+
+					if (window && i == first + window->n)
+					{
+						first = i;
+						parallel = sift_maint_index_window(rel, window, entry, mr.n - i);
+					}
+					if (parallel)
+					{
+						step = window->steps[i - first];
+						written += window->written[i - first];
+					}
+					else
+						step = sift_compact_foreground(rel, &f->spec, entry, horizon, cut, cx, budget, &written,
+													   mode == SIFT_F2_VACUUM_MERGE_ALL, backpressure, full ? NULL : &cd_written);
+					if (step == SIFT_MSTEP_DONE && !backpressure && delta_work_remains(rel, entry))
+						step = SIFT_MSTEP_DEFERRED;
+					compact &= step != SIFT_MSTEP_MORE;
+					compacted &= step == SIFT_MSTEP_DONE;
+					if (vac_hold && step == SIFT_MSTEP_DONE && !backpressure)
+						(void) sift_u64set_add(&finished, entry->part_id);
+					if (!compact && (!parallel || i + 1 == first + window->n))
+						break;
+				}
+				if (window)
+					pfree(window);
 				if (finished.n > 0)
 					sift_maint_rel_vacuum_compacted(RelationGetRelid(rel), &finished);
 				sift_u64set_free(&finished);

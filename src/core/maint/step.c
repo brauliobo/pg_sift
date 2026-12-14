@@ -166,11 +166,11 @@ sift_maint_step_lock_waiter(void)
 	return false;
 }
 
-static LOCKMODE
-step_lock(const SiftMaintClaim *claim)
+LOCKMODE
+sift_maint_step_lock(SiftMaintKind kind, uint64 part_id)
 {
-	return claim->kind == SIFT_MK_QUARANTINE_MARK || claim->kind == SIFT_MK_BM25_MERGE ||
-		sift_maint_part_parallel(claim->kind, claim->part_id) ? RowExclusiveLock : ShareUpdateExclusiveLock;
+	return kind == SIFT_MK_QUARANTINE_MARK || kind == SIFT_MK_BM25_MERGE ||
+		sift_maint_part_parallel(kind, part_id) ? RowExclusiveLock : ShareUpdateExclusiveLock;
 }
 
 /* One promotion, else one merge, of the policy of the index: more is asked for while a step did something */
@@ -209,7 +209,7 @@ static bool
 lock_claim_relations(const SiftMaintClaim *claim)
 {
 	Oid			heapoid = IndexGetRelation(claim->rel, true);
-	LOCKMODE	mode = step_lock(claim);
+	LOCKMODE	mode = sift_maint_step_lock(claim->kind, claim->part_id);
 
 	SIFT_POINT("sift-maint-f2-before-table-lock");
 	if (OidIsValid(heapoid) && !ConditionalLockRelationOid(heapoid, mode))
