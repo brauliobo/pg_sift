@@ -76,17 +76,28 @@ pin_load_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d)
 	pin->dv_gen = d->dv_gen;
 	pin->dv_blk = d->dv_blk;
 	pin->dv_len = len;
+	if (pin->dv_cov_valid &&
+		(pin->dv_cov_gen != d->dv_gen || pin->dv_cov_blk != d->dv_blk || pin->dv_cov_len != len))
+	{
+		if (pin->dv_cov_bits != NULL)
+		{
+			pfree(pin->dv_cov_bits);
+			pin->dv_cov_bits = NULL;
+		}
+		pin->dv_cov_valid = false;
+	}
 }
 
-const SiftDv *
-sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
+static const SiftDv *
+pin_dv_ensure(Relation rel, SiftF2PartPin *pin, bool have_slen, uint32 cur_slen)
 {
 	const SiftPartDesc *d = &pin->desc;
 
 	if (!pin->dv_current)
 	{
 		if (d->dv_gen != pin->dv_gen || d->dv_blk != pin->dv_blk ||
-			(sift_dvd_part_takes(d) && sift_dv_stream_len(rel, d->dv_blk) != pin->dv_len))
+			(sift_dvd_part_takes(d) &&
+			 (have_slen ? cur_slen : sift_dv_stream_len(rel, d->dv_blk)) != pin->dv_len))
 		{
 			pin_load_dv(rel, pin, d);
 			if (!pin->uncached)
@@ -101,15 +112,54 @@ sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
 	return pin->dv;
 }
 
+const SiftDv *
+sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
+{
+	return pin_dv_ensure(rel, pin, false, 0);
+}
+
 static bool
-pin_dv_cov_clean(Relation rel, SiftF2PartPin *pin, uint32 g)
+pin_dv_cov_clean(Relation rel, SiftF2PartPin *pin, uint32 g, bool *have_slen, uint32 *slen_out)
 {
 	const SiftPartDesc *d = &pin->desc;
+	bool		takes;
 
 	if (d->dv_blk == InvalidBlockNumber)
 		return true;
+	takes = sift_dvd_part_takes(d);
+	/*
+	 * When the full DV is already loaded for (dv_gen, dv_blk), probe the
+	 * delta-tail stream length at most once and reuse it for both coverage
+	 * and full-DV freshness so a warm dirty granule never reads dv_blk twice.
+	 */
+	if (pin->dv != NULL && pin->dv_gen == d->dv_gen && pin->dv_blk == d->dv_blk)
+	{
+		uint32		cur_len = pin->dv_len;
+
+		if (takes)
+		{
+			cur_len = sift_dv_stream_len(rel, d->dv_blk);
+			*have_slen = true;
+			*slen_out = cur_len;
+		}
+		if (cur_len == pin->dv_len)
+		{
+			pin->dv_current = true;
+			if (pin->dv_cov_valid && pin->dv_cov_gen == d->dv_gen && pin->dv_cov_blk == d->dv_blk &&
+				(!takes || pin->dv_cov_len == cur_len) &&
+				(g >> 6) < pin->dv_cov_nwords &&
+				((pin->dv_cov_bits[g >> 6] >> (g & 63)) & 1) == 0)
+			{
+#ifdef SIFT_TESTING
+				sift_test_dv_v2_neg_hits++;
+#endif
+				return true;
+			}
+			return false;
+		}
+	}
 	if (!pin->dv_cov_valid || pin->dv_cov_gen != d->dv_gen || pin->dv_cov_blk != d->dv_blk ||
-		(sift_dvd_part_takes(d) && sift_dv_stream_len(rel, d->dv_blk) != pin->dv_cov_len))
+		(takes && (*have_slen ? *slen_out : (*have_slen = true, *slen_out = sift_dv_stream_len(rel, d->dv_blk))) != pin->dv_cov_len))
 	{
 		MemoryContext old = MemoryContextSwitchTo(pin->cx);
 		uint64	   *bits = NULL;
@@ -129,6 +179,11 @@ pin_dv_cov_clean(Relation rel, SiftF2PartPin *pin, uint32 g)
 		pin->dv_cov_gen = d->dv_gen;
 		pin->dv_cov_blk = d->dv_blk;
 		pin->dv_cov_len = slen;
+		if (ok)
+		{
+			*have_slen = true;
+			*slen_out = slen;
+		}
 	}
 	if (!pin->dv_cov_valid)
 		return false;
@@ -146,10 +201,12 @@ const SiftDvGran *
 sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g)
 {
 	const SiftDv *dv;
+	bool		have_slen = false;
+	uint32		cur_slen = 0;
 
 	if (!pin->dv_current)
 	{
-		if (pin_dv_cov_clean(rel, pin, g))
+		if (pin_dv_cov_clean(rel, pin, g, &have_slen, &cur_slen))
 			return NULL;
 	}
 	else if (pin->dv == NULL)
@@ -162,6 +219,6 @@ sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g)
 #endif
 		return NULL;
 	}
-	dv = sift_f2_pin_dv(rel, pin);
+	dv = pin_dv_ensure(rel, pin, have_slen, cur_slen);
 	return dv != NULL ? sift_dv_granule(dv, g) : NULL;
 }

@@ -213,7 +213,8 @@ SQL
 		test "$mp_tbl_par" = "$mp_tbl_ser" -a "$mp_tbl_agg" = "$mp_tbl_ser" -a "$mp_tbl_par" = "$mp_heap" -a "$mp_bmap" = "$mp_heap" -a "$mp_chk" = 0
 
 	# Partial-room CDDIR overflow (0 < fit < n) error-unwind test:
-	# Fill dir_head to exactly 249 entries (fit = 1), force cddir_ovf_split on a multi-page UPDATE (n >= 2),
+	# Fill dir_head to fit = 1 (143 entries on CDDIR v2 with 1 cov/page, 249 on CDDIR v1),
+	# force cddir_ovf_split on a multi-page UPDATE (n >= 2),
 	# then prove subsequent UPDATEs, sift.check(), and reads remain 100% intact.
 	sql "$p" <<'SQL' >/dev/null || bail "ovf setup $lane"
 CREATE TABLE pt_ovf (id int PRIMARY KEY, v int NOT NULL, payload text NOT NULL)
@@ -222,27 +223,32 @@ INSERT INTO pt_ovf SELECT i, i % 100, repeat('a', 32) FROM generate_series(1, 10
 CREATE INDEX pt_ovf_idx ON pt_ovf USING sift_col (id, v, payload)
 WITH (key_order = 'id', track_changes = 'id');
 VACUUM (FREEZE, ANALYZE) pt_ovf;
-CREATE PROCEDURE pt_fill_249() LANGUAGE plpgsql AS $$
+CREATE PROCEDURE pt_fill_ovf() LANGUAGE plpgsql AS $$
 DECLARE
 	cur int;
+	target int := 249;
 	k int := 1;
 	step int;
 BEGIN
 	LOOP
 		SELECT coalesce(sum(nblocks), 0)::int INTO cur FROM sift.col_extents('pt_ovf_idx') WHERE what = 'col_delta';
-		EXIT WHEN cur >= 249;
-		step := CASE WHEN cur < 240 THEN 16 ELSE 1 END;
+		IF cur >= 5 AND (meta_compat('pt_ovf_idx') & (1::bigint << 26)) <> 0 THEN
+			target := 143;
+		END IF;
+		EXIT WHEN cur >= target;
+		step := CASE WHEN cur < target - 9 THEN 16 ELSE 1 END;
 		UPDATE pt_ovf SET payload = repeat(md5(id::text), 16) WHERE id BETWEEN k AND k + step - 1;
 		COMMIT;
 		k := k + step;
 		IF k > 8000 THEN
-			RAISE EXCEPTION 'pt_fill_249 ran out of ids at cur=%', cur;
+			RAISE EXCEPTION 'pt_fill_ovf ran out of ids at cur=% target=%', cur, target;
 		END IF;
 	END LOOP;
 END $$;
-CALL pt_fill_249();
+CALL pt_fill_ovf();
 SQL
-	local ovf_pages ovf_err ovf_chk_pre
+	local ovf_target ovf_pages ovf_err ovf_chk_pre
+	ovf_target=$(sql "$p" "SELECT CASE WHEN (meta_compat('pt_ovf_idx') & (1::bigint << 26)) <> 0 THEN 143 ELSE 249 END")
 	ovf_pages=$(sql "$p" "SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('pt_ovf_idx') WHERE what = 'col_delta'")
 	ovf_err=$(sql "$p" "
 		SET sift.test_dsm_fail = 'cddir_ovf_split';
@@ -257,7 +263,7 @@ SQL
 	ovf_chk=$(sql "$p" "SELECT count(*) FROM sift.check('pt_ovf_idx', true)")
 	ovf_pages_post=$(sql "$p" "SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('pt_ovf_idx') WHERE what = 'col_delta'")
 	check "lane $lane partial-room CDDIR overflow (0 < fit=1 < n) unwinds cleanly (pages=$ovf_pages->$ovf_pages_post)" \
-		test "$ovf_pages" = 249 -a "$ovf_err" != "${ovf_err#*cddir_ovf_split}" -a "$ovf_chk_pre" = 0 -a "$ovf_chk" = 0 -a "$ovf_idx_read" = "$ovf_heap_read" -a "$ovf_pages_post" -ge 252
+		test "$ovf_pages" = "$ovf_target" -a "$ovf_err" != "${ovf_err#*cddir_ovf_split}" -a "$ovf_chk_pre" = 0 -a "$ovf_chk" = 0 -a "$ovf_idx_read" = "$ovf_heap_read" -a "$ovf_pages_post" -ge "$((ovf_target + 3))"
 
 	# Post-WAL manifest_drop_snap and pre-commit manifest_held fault injection on tail-backed
 	# in-place PartTail (L0 insert / pend_del delete) and CDDIR append commits.
