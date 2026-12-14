@@ -6,6 +6,7 @@
  * check-memory: allow-allocs bounded to tracked compaction memory context
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "commands/vacuum.h"
@@ -393,7 +394,7 @@ hyb_row_drops(SiftRowBuf *one, int r, void *arg)
 }
 
 static bool
-decode_rewrites(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, SiftCompactResult *res, SiftHybEpochs *he)
+decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCompactResult *res, SiftHybEpochs *he)
 {
 	MemoryContext gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift hybrid rewrite");
 	uint64		seen = 0;
@@ -402,7 +403,7 @@ decode_rewrites(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 
 	for (uint32 i = 0; i < total; i++)
 	{
-		const SiftHybClassItem *it = &items[i];
+		SiftHybClassItem *it = &items[i];
 		const SiftHybridIn *in;
 		const SiftGranuleDesc *gd;
 		MemoryContext old;
@@ -436,6 +437,7 @@ decode_rewrites(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 			sift_compact_fold->apply(hx->fold, in->d.part_gen, it->g, 0, one, &hx->fold_release, &hx->nfold_release);
 		rf = (HybRowFilter) {.dead = in->dead.settled,.granule = it->g,.hc = hx->hc,.res = res,.rel = hx->rel,.wide = &hx->wide};
 		(void) sift_rowbuf_drop_if(one, hyb_row_drops, &rf);
+		it->live_rows = (uint32) one->n;
 		for (int r = 0; r < one->n; r++)
 		{
 			int64		ep = hx->split ? sift_epoch_of_row(hx->cut, hx->spec, one, r) : 0;
@@ -493,6 +495,7 @@ static SiftHybridOutGran *
 interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, SiftRowBuf *rb, int64 epoch_id,
 				SiftCompactResult *res, uint32 *ng_out)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, interleave_side_visits, count));
 	uint32		cap = 64,
 				ng = 0;
 	/* check-memory: allow output granule descriptors bounded by one partition's compaction */
@@ -569,6 +572,48 @@ interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 	}
 	if (cols != NULL)
 		pfree(cols);
+	if (!hx->split && res->aborted_dropped == 0)
+	{
+		uint32		nrew_in = 0,
+					nrew_out = 0;
+		bool		ok = true;
+		const uint8 *prev_hi = NULL;
+
+		for (uint32 i = 0; i < total; i++)
+			if (items[i].rewrite && items[i].epoch_id == epoch_id && items[i].live_rows > 0)
+			{
+				if (prev_hi != NULL && memcmp(prev_hi, items[i].lo, kb) >= 0)
+					ok = false;
+				prev_hi = items[i].hi;
+				nrew_in++;
+			}
+		for (uint32 g = 0; g < ng; g++)
+			nrew_out += !out[g].is_pass;
+		if (ok && nrew_in > 0 && nrew_in == nrew_out)
+		{
+			uint32		gi = 0;
+
+			for (uint32 i = 0; i < total && ok; i++)
+				if (items[i].rewrite && items[i].epoch_id == epoch_id && items[i].live_rows > 0)
+				{
+					while (gi < ng && out[gi].is_pass)
+						gi++;
+					if (gi >= ng || out[gi].gd.nrows != items[i].live_rows)
+						ok = false;
+					gi++;
+				}
+			for (uint32 i = 0, ogi = 0; ok && i < total; i++)
+				if (items[i].rewrite && items[i].epoch_id == epoch_id && items[i].live_rows > 0)
+				{
+					while (out[ogi].is_pass)
+						ogi++;
+					out[ogi].has_lineage_src = true;
+					out[ogi].src_part = items[i].p;
+					out[ogi].src_g = items[i].g;
+					ogi++;
+				}
+		}
+	}
 	*ng_out = ng;
 	return out;
 }

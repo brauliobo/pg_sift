@@ -208,6 +208,8 @@ extern SiftDerivedPredicate sift_derived_predicate_begin(Relation heap, List *qu
 extern bool sift_derived_predicate_pass(const SiftDerivedPredicate *p, const SiftDerivedBase *base, const SiftRowBuf *rows, int r, bool *unknown);
 extern void sift_derived_predicate_end(SiftDerivedPredicate *p);
 extern void sift_derived_append(SiftDerivedBuild *build, const SiftDerivedRecord *record);
+extern void sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
+										   struct SiftSpool *pending);
 extern SiftAmKind sift_derived_kind(Oid am);
 extern IndexAmRoutine *sift_derived_routine(const SiftDerivedOps *ops);
 extern List *sift_derived_base_names(const char *name);

@@ -75,6 +75,7 @@ typedef struct SiftHybridDictPlan
 typedef struct SiftHybridOutGran
 {
 	bool		is_pass;
+	bool		has_lineage_src;
 	bool		remapped;
 	bool		key_cut;
 	bool		km_broken;		/* a key row is NaN or a variant exception: the marks cannot order the granule */
@@ -140,6 +141,7 @@ typedef struct SiftHybClassItem
 	bool		rewrite;
 	bool		epoch_ok;
 	bool		small;			/* under a quarter of the granule rows of its part */
+	uint32		live_rows;		/* live rows surviving decode_rewrites (when rewrite) */
 	int64		epoch_id;
 	uint8		lo[SIFT_KEY_BYTES_MAX];
 	uint8		hi[SIFT_KEY_BYTES_MAX];
@@ -181,6 +183,8 @@ extern bool sift_hybrid_same_cubes(const SiftPreaggPart *a, const SiftPreaggPart
 extern void sift_hybrid_lookup_open(SiftHybridCtx *hx, SiftHybridIn *in);
 extern void sift_hybrid_lookup_encode(const SiftHybridCtx *hx, const SiftColIn *cols, SiftHybridOutGran *og);
 extern void *sift_hybrid_lookup_splice(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len);
+extern bool sift_derived_list_assemble(SiftDerivedListHdr hdr, const char *where, SiftDictEnc *const *derived_dicts,
+									   const void *pa, uint64 pa_len, SiftSecInput *sec_out);
 
 typedef struct SiftHybridCellSource
 {

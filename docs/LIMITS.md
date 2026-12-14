@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `3cfe4366766b408b0446b61f073d19ed5df57793de1c23271d4b92269b3d261b`.
+Schema 1, `41656c2ed7cfe2131750fb3e25fce45f35e4a43cdf182e93c59b2e84c68f2794`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -591,6 +591,21 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.pack.publish` | `write_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@write_bins` | `col_pack/publish` |
 | `core.cache.point` | `amcostestimate.visits` | `count` | `observed` | `—` | `report` | `col/f2/cost.c@sift_f2_amcostestimate` | `core_cache/point` |
 | `core.cache.point` | `granule_idle.visits` | `count` | `observed` | `—` | `report` | `table/f2/gcache.c@granule_idle` | `core_cache/point` |
+| `col.preagg.compact_merge` | `interleave_side.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid.c@interleave_side` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `serialize_dict_enc.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid_lookup.c@serialize_dict_enc` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `derived_list_assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid_lookup.c@sift_derived_list_assemble` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `assemble_lineage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@assemble_lineage` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `code_map_is_identity.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@code_map_is_identity` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `folded_bloom_and_watermark.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@folded_bloom_and_watermark` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `lineage_build_full.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_build_full` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `lineage_build_hybrid.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_build_hybrid` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `lineage_dict_map.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_dict_map` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `lineage_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_read` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `lineage_source_gens.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_source_gens` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `retain_superseded.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_retain_superseded` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `merge_lookup_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@merge_lookup_parts` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `rewrite_granule_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@rewrite_granule_run` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `preagg_index_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_merge` | `col_preagg/compact_merge` |
 | `col.pred.membership` | `pred_hash_fill.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_hash_fill` | `col_pred/membership` |
 | `col.pred.membership` | `pred_set_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_set_build` | `col_pred/membership` |
 | `col.pred.membership` | `pred_i64_set.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_i64_set` | `col_pred/membership` |

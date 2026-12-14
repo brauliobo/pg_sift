@@ -646,6 +646,21 @@ col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
 col.pack.publish|pack_bins.visits|count|observed|col_pack/publish
 col.pack.publish|swap_to_slots.visits|count|observed|col_pack/publish
 col.pack.publish|write_bins.visits|count|observed|col_pack/publish
+col.preagg.compact_merge|assemble_lineage.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|code_map_is_identity.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|derived_list_assemble.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|folded_bloom_and_watermark.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|interleave_side.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|lineage_build_full.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|lineage_build_hybrid.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|lineage_dict_map.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|lineage_read.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|lineage_source_gens.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|merge_lookup_parts.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|preagg_index_merge.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|retain_superseded.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|rewrite_granule_run.visits|count|observed|col_preagg/compact_merge
+col.preagg.compact_merge|serialize_dict_enc.visits|count|observed|col_preagg/compact_merge
 col.preagg.overlay|adjust_part.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|append_row.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|changed_rows.visits|count|observed|col_preagg/overlay
@@ -1045,7 +1060,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(673 rows)
+(688 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1336,6 +1351,21 @@ col.pack.publish|pack_batch.visits|count|
 col.pack.publish|pack_bins.visits|count|
 col.pack.publish|swap_to_slots.visits|count|
 col.pack.publish|write_bins.visits|count|
+col.preagg.compact_merge|assemble_lineage.visits|count|
+col.preagg.compact_merge|code_map_is_identity.visits|count|
+col.preagg.compact_merge|derived_list_assemble.visits|count|
+col.preagg.compact_merge|folded_bloom_and_watermark.visits|count|
+col.preagg.compact_merge|interleave_side.visits|count|
+col.preagg.compact_merge|lineage_build_full.visits|count|
+col.preagg.compact_merge|lineage_build_hybrid.visits|count|
+col.preagg.compact_merge|lineage_dict_map.visits|count|
+col.preagg.compact_merge|lineage_read.visits|count|
+col.preagg.compact_merge|lineage_source_gens.visits|count|
+col.preagg.compact_merge|merge_lookup_parts.visits|count|
+col.preagg.compact_merge|preagg_index_merge.visits|count|
+col.preagg.compact_merge|retain_superseded.visits|count|
+col.preagg.compact_merge|rewrite_granule_run.visits|count|
+col.preagg.compact_merge|serialize_dict_enc.visits|count|
 col.preagg.overlay|adjust_part.visits|count|
 col.preagg.overlay|append_row.visits|count|
 col.preagg.overlay|changed_rows.visits|count|
@@ -1735,7 +1765,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(673 rows)
+(688 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

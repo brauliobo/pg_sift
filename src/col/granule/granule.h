@@ -599,6 +599,8 @@ typedef struct SiftRows
 	const SiftGranuleSource *sources;
 	bool        source_order;
 	int         nsource_gens;
+	const void *compact_lineage;
+	uint64      compact_lineage_len;
 	bool		bulk_tail;		/* SiftPartIn.bulk_tail of the part written (a direct write of the cold tier) */
 	const void *defaults;		/* SEC_SCHEMA_DEFAULTS of the part, defaults_len bytes (NULL: the table has no fast default and no dropped column) */
 	uint64		defaults_len;

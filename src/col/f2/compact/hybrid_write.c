@@ -10,6 +10,7 @@
 
 #include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/compact/lineage.h"
 #include "col/f2/kll/kll.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
@@ -404,7 +405,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	uint32		source_g = 0;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[26];
+	SiftSecInput secs[27];
 	int			nsec = 0;
 	void	   *schema,
 			   *defaults,
@@ -599,6 +600,13 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	if (hx->spec->kll != NULL)
 		add_kll_section(hx, grans, ng, gen, secs, &nsec);
 	add_source_generations(hx, nrows, source == hx->ngens, secs, &nsec);
+	{
+		uint64		lin_len = 0;
+		void	   *lin = sift_compact_lineage_build_hybrid(hx, grans, ng, nrows, source == hx->ngens, res, &lin_len);
+
+		if (lin != NULL && lin_len > 0)
+			sift_part_add_section(secs, &nsec, SEC_COMPACT_LINEAGE, 0, lin, lin_len, false);
+	}
 	time_flags = sift_part_zones_time_bounds(zones, ng, ng, 1, hx->spec->time_cols, tmin, tmax);
 	in.part_id = (uint32) hx->part_id;
 	in.part_gen = gen;

@@ -369,6 +369,7 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 }
 
 static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->folded_leaf; }
+static uint64 fold_watermark(void *fold) { return ((Fold *) fold)->nrecords; }
 
 static bool
 fold_folds_part(void *fold, uint64 part_gen)
@@ -815,7 +816,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 }
 
 static const SiftCompactFold col_delta_fold = {
-	.open = fold_open,.folded_leaves = fold_folded_leaves,.folds_part = fold_folds_part,.folds_granule = fold_folds_granule,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.finish = fold_finish,
+	.open = fold_open,.folded_leaves = fold_folded_leaves,.folded_watermark = fold_watermark,.folds_part = fold_folds_part,.folds_granule = fold_folds_granule,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.finish = fold_finish,
 };
 
 void

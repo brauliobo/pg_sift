@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/lookup/cache.h"
@@ -219,4 +220,62 @@ done:
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	return result;
+}
+
+static bool
+serialize_dict_enc(SiftPartBuf *out, const SiftDictEnc *d)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, serialize_dict_enc_visits, count));
+	const uint32 count = d != NULL ? d->n : 0;
+	uint32		off = 0;
+
+	sift_part_buf_append(out, &count, sizeof(count));
+	sift_part_buf_append(out, &off, sizeof(off));
+	for (uint32 i = 0; i < count; i++)
+	{
+		if ((uint64) off + d->len[i] + (uint64) (count + 1) * sizeof(off) > DERIVED_DICT_BYTES)
+			return false;
+		off += d->len[i];
+		sift_part_buf_append(out, &off, sizeof(off));
+	}
+	for (uint32 i = 0; i < count; i++)
+		if (d->len[i] > 0)
+			sift_part_buf_append(out, d->p[i], d->len[i]);
+	return true;
+}
+
+bool
+sift_derived_list_assemble(SiftDerivedListHdr hdr, const char *where, SiftDictEnc *const *derived_dicts,
+						   const void *pa, uint64 pa_len, SiftSecInput *sec_out)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, derived_list_assemble_visits, count));
+	SiftPartBuf buf = {0};
+
+	hdr.where_str_off = hdr.where_str_len = 0;
+	hdr.dict_off[0] = hdr.dict_off[1] = hdr.dict_len[0] = hdr.dict_len[1] = 0;
+	sift_part_buf_append(&buf, &hdr, sizeof(hdr));
+	if (where != NULL)
+	{
+		hdr.where_str_off = (uint32) buf.len;
+		hdr.where_str_len = (uint32) strlen(where);
+		sift_part_buf_append(&buf, where, hdr.where_str_len);
+	}
+	for (int d = 0; d < hdr.n_out; d++)
+	{
+		sift_part_buf_pad8(&buf);
+		hdr.dict_off[d] = (uint32) buf.len;
+		if (!serialize_dict_enc(&buf, derived_dicts[d]))
+			return false;
+		hdr.dict_len[d] = (uint32) (buf.len - hdr.dict_off[d]);
+	}
+	if (pa_len >= PG_UINT32_MAX - buf.len - MAXIMUM_ALIGNOF)
+		return false;
+	sift_part_buf_pad8(&buf);
+	hdr.preagg_off = (uint32) buf.len;
+	hdr.preagg_len = (uint32) pa_len;
+	sift_part_buf_append(&buf, pa, pa_len);
+	memcpy(buf.data, &hdr, sizeof(hdr));
+	sec_out->data = buf.data;
+	sec_out->len = buf.len;
+	return true;
 }

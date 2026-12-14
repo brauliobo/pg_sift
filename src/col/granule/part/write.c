@@ -750,6 +750,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 			gens[i] = rows->sources[i].gen;
 		sift_part_add_section(secs, &nsec, tag, 0, gens, (uint64) nsources * sizeof(*gens), false);
 	}
+	if (rows->compact_lineage != NULL && rows->compact_lineage_len > 0)
+		sift_part_add_section(secs, &nsec, SEC_COMPACT_LINEAGE, 0, rows->compact_lineage, rows->compact_lineage_len, false);
 	if (pa != NULL)
 	{
 		uint64		pa_len;

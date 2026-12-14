@@ -5,6 +5,7 @@
 
 #include "agg/stats.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/compact/lineage.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
@@ -18,7 +19,8 @@
 typedef struct PreaggMergeInput
 {
 	const SiftPart *part;
-	uint32    **codes;
+	const uint32 **codes;
+	const uint32 *derived_codes[2];
 } PreaggMergeInput;
 
 static uint32
@@ -26,6 +28,12 @@ remap_code(const void *arg, uint16 leaf, uint32 code)
 {
 	const PreaggMergeInput *input = arg;
 
+	if (leaf >= SIFT_DERIVED_LEAF_BASE)
+	{
+		const uint16 idx = leaf - SIFT_DERIVED_LEAF_BASE;
+
+		return idx < 2 && input->derived_codes[idx] != NULL ? input->derived_codes[idx][code] : code;
+	}
 	return input->codes[leaf] != NULL ? input->codes[leaf][code] : code;
 }
 
@@ -82,7 +90,7 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 
 	for (int i = 0; i < n; i++)
 	{
-		inputs[i] = (PreaggMergeInput) {.part = src_parts[i], .codes = palloc0_array(uint32 *, ncols)};
+		inputs[i] = (PreaggMergeInput) {.part = src_parts[i], .codes = palloc0_array(const uint32 *, ncols)};
 		parts[i] = (SiftPreaggMergePart) {.rel = index,.part = sift_preagg_part_open(index, inputs[i].part),
 			.remap = remap_code,.remap_arg = &inputs[i]};
 		in.nrows += src_nrows[i];
@@ -114,21 +122,6 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 	out->part = sift_part_write(index, &in);
 	sift_uncommitted_guard_track_part(&build->guard, &out->part, SIFT_DERIVED_PART_ID);
 	return true;
-}
-
-static bool
-merge_records(Relation index, const SiftPreaggIndexSpec *spec, const SiftDerivedRecord **records, int n,
-			  SiftDerivedRecord *out, SiftDerivedBuild *build)
-{
-	const SiftPart **src_parts = palloc_array(const SiftPart *, n);
-	uint64	   *src_nrows = palloc_array(uint64, n);
-
-	for (int i = 0; i < n; i++)
-	{
-		src_parts[i] = sift_part_open_desc(index, &records[i]->part, SIFT_DERIVED_PART_ID);
-		src_nrows[i] = records[i]->part.nrows;
-	}
-	return merge_opened_parts(index, spec, src_parts, src_nrows, n, out, build, NULL);
 }
 
 bool
@@ -289,48 +282,396 @@ mergeable(const SiftDerivedRecord *r)
 {
 	return r != NULL && r->link.derived_gen != 0 &&
 		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF |
-						   SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV));
+						   SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_RETAINED));
 }
 
 static bool
-relink_granules(Relation index, const SiftPartDesc *desc, const uint64 *gens, int n,
-                 const SiftDerivedLedger *previous, SiftDerivedBuild *build, bool joined)
+record_matches_dv(const SiftDerivedRecord *r, const SiftCompactLineageSrc *s)
+{
+	return r != NULL && r->link.derived_gen != 0 &&
+		!(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) &&
+		r->link.src_dv_gen == s->dv_gen && r->link.src_ndead == s->ndead;
+}
+
+static bool
+lookup_headers_match(const SiftDerivedListPart *a, const SiftDerivedListPart *b)
+{
+	const SiftDerivedListHdr *ha = &a->hdr, *hb = &b->hdr;
+
+	if (ha->entity_relid != hb->entity_relid || ha->lookup_relid != hb->lookup_relid ||
+		ha->fk_leaf != hb->fk_leaf || ha->list_group1 != hb->list_group1 ||
+		ha->bypass_leaf != hb->bypass_leaf || ha->n_out != hb->n_out || ha->n_out > 2)
+		return false;
+	if ((a->where == NULL) != (b->where == NULL) || (a->where != NULL && strcmp(a->where, b->where) != 0))
+		return false;
+	return true;
+}
+
+static bool
+merge_lookup_parts(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+				   const SiftPartDesc *desc, const SiftPart *base_part, const SiftCompactLineageView *lin,
+				   const SiftDerivedLedger *previous, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, merge_lookup_parts_visits, count));
+	const int	n = (int) lin->hdr.nsources;
+	const int	ncols = spec->plan.ncols;
+	const SiftDerivedRecord **members = palloc_array(const SiftDerivedRecord *, n);
+	SiftPart  **src_parts = palloc_array(SiftPart *, n);
+	SiftDerivedListPart **dlps = palloc0_array(SiftDerivedListPart *, n);
+	PreaggMergeInput *inputs = palloc0_array(PreaggMergeInput, n);
+	SiftPreaggMergePart *parts = palloc0_array(SiftPreaggMergePart, n);
+	SiftDictEnc **base_dicts = palloc0_array(SiftDictEnc *, ncols);
+	SiftDictEnc *derived_dicts[2] = {NULL, NULL};
+	SiftPreaggMergeDicts dictionaries = {.base = (const SiftDictEnc *const *) base_dicts,
+		.derived = (const SiftDictEnc *const *) derived_dicts, .ncols = ncols};
+	bool		all_base_ref = true, any_base_ref = false, all_bypass = true;
+	uint64		pa_len = 0, total_rows = 0;
+	void	   *pa;
+	SiftDerivedListHdr hdr;
+	SiftSecInput sec[2] = {{.tag = SEC_DERIVED_LIST}};
+	SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = Max(desc->level, 1), .ncols = ncols,
+		.nrows = desc->nrows, .ngranules = 1, .sections = sec, .nsections = 1, .inline_extent_cap = -1};
+	SiftDerivedRecord record = {.link = {.src_gen = desc->part_gen}, .part = {.level = desc->level}};
+	bool		ok = false;
+
+	if (!(lin->hdr.flags & SIFT_CLNG_WHOLE_PARTS) || lin->hdr.out_nrows != desc->nrows)
+		return false;
+	for (int i = 0; i < n; i++)
+	{
+		const SiftCompactLineageSrc *s = &lin->sources[i];
+
+		members[i] = sift_derived_record(previous, s->src_gen);
+		if (!record_matches_dv(members[i], s) || (members[i]->link.flags & SIFT_DERIVED_HAS_WHERE_EXC) ||
+			!sift_preagg_index_source_current(index, NULL, members[i], previous->verdict))
+			goto cleanup;
+		total_rows += s->live_rows;
+		all_base_ref &= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+		any_base_ref |= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+		src_parts[i] = sift_part_open_desc(index, &members[i]->part, SIFT_DERIVED_PART_ID);
+		dlps[i] = sift_derived_list_open(index, src_parts[i]);
+		if (dlps[i] == NULL || dlps[i]->preagg == NULL || (i > 0 && !lookup_headers_match(dlps[0], dlps[i])))
+			goto cleanup;
+		all_bypass &= (dlps[i]->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
+		inputs[i] = (PreaggMergeInput) {.part = src_parts[i], .codes = palloc0_array(const uint32 *, ncols)};
+		parts[i] = (SiftPreaggMergePart) {.rel = index, .part = dlps[i]->preagg, .remap = remap_code, .remap_arg = &inputs[i]};
+	}
+	if (total_rows != desc->nrows || (any_base_ref && !all_base_ref))
+		goto cleanup;
+	dictionaries.nderived = dlps[0]->hdr.n_out;
+	for (int d = 0; d < dlps[0]->hdr.n_out; d++)
+	{
+		const SiftPartDict **vsrc = palloc_array(const SiftPartDict *, n);
+		int			at = 0;
+
+		for (int i = 0; i < n; i++)
+			vsrc[i] = &dlps[i]->dict[d];
+		if (!sift_preagg_merge_dictionary(vsrc, n, &derived_dicts[d]))
+			goto cleanup;
+		for (int i = 0; derived_dicts[d] != NULL && i < n; i++)
+		{
+			inputs[i].derived_codes[d] = derived_dicts[d]->row_codes + at;
+			at += vsrc[i]->n;
+		}
+	}
+	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+	{
+		if (all_base_ref)
+		{
+			if (bms_is_member(leaf, spec->image_leaves) ||
+				(base_dicts[leaf] = sift_preagg_index_dictionary(base->rel, base_part, leaf)) == NULL)
+				goto cleanup;
+			for (int i = 0; i < n; i++)
+			{
+				bool		unmapped = false;
+				uint32		ncodes = 0;
+
+				inputs[i].codes[leaf] = sift_compact_lineage_dict_map(lin, (uint32) i, (uint16) leaf, &unmapped, &ncodes);
+				if (unmapped)
+					goto cleanup;
+			}
+		}
+		else if (!union_dictionary(index, leaf, inputs, n, bms_is_member(leaf, spec->image_leaves), &base_dicts[leaf]))
+			goto cleanup;
+	}
+	if ((pa = sift_preagg_merge_parts(parts, n, SIFT_PREAGG_PART, &dictionaries, &pa_len)) == NULL)
+		goto cleanup;
+	hdr = dlps[0]->hdr;
+	hdr.flags = all_bypass ? SIFT_DERIVED_LIST_BYPASS_ONLY : 0;
+	if (build->lookup_view != NULL)
+	{
+		hdr.entity_stamp = build->lookup_view->stamps.stamp[0];
+		hdr.lookup_stamp = build->lookup_view->stamps.stamp[1];
+	}
+	if (!sift_derived_list_assemble(hdr, dlps[0]->where, derived_dicts, pa, pa_len, &sec[0]))
+		goto cleanup;
+	if (all_base_ref)
+		record.link.flags |= SIFT_DERIVED_BASE_DICT_REF;
+	else
+	{
+		SiftPartBuf dictsec = sift_dicts_section(dictionaries.base, ncols, 0, NULL);
+
+		if (dictsec.len > 0)
+		{
+			sec[1] = (SiftSecInput) {.tag = SEC_DICTS, .data = dictsec.data, .len = dictsec.len};
+			in.nsections = 2;
+		}
+	}
+	in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
+	in.compress_sections = true;
+	record.part = sift_part_write(index, &in);
+	sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
+	sift_derived_append(build, &record);
+	ok = true;
+cleanup:
+	for (int i = 0; i < n; i++)
+		if (dlps[i] != NULL)
+			sift_derived_list_close(dlps[i]);
+	return ok;
+}
+
+typedef struct GranRun
+{
+	SiftDerivedRecord rec;
+	uint32		src_idx;
+	uint32		out_gran;
+	uint32		span;
+	bool		needs_remap;
+	bool		needs_dv_strip;
+} GranRun;
+
+static bool
+rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+					const SiftPartDesc *desc, const SiftPart *base_part, const SiftGranuleDesc *dir,
+					const SiftCompactLineageView *lin, const GranRun *run, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, rewrite_granule_run_visits, count));
+	const int	ncols = spec->plan.ncols;
+	const bool	base_ref = (run->rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+	SiftPart   *sp = sift_part_open_desc(index, &run->rec.part, SIFT_DERIVED_PART_ID);
+	SiftDerivedListPart *dlp = spec->lookup.decl != NULL ? sift_derived_list_open(index, sp) : NULL;
+	const SiftPreaggPart *pp = dlp != NULL ? dlp->preagg : sift_preagg_part_open(index, sp);
+	SiftDictEnc **base_dicts = palloc0_array(SiftDictEnc *, ncols);
+	SiftDictEnc *derived_dicts[2] = {NULL, NULL};
+	PreaggMergeInput input = {.part = sp, .codes = palloc0_array(const uint32 *, ncols)};
+	SiftPreaggMergePart mp = {.rel = index, .part = pp, .remap = remap_code, .remap_arg = &input};
+	SiftPreaggMergeDicts dicts = {.base = (const SiftDictEnc *const *) base_dicts,
+		.derived = (const SiftDictEnc *const *) derived_dicts, .ncols = ncols};
+	SiftSecInput sec[2] = {{.tag = dlp != NULL ? SEC_DERIVED_LIST : SEC_PREAGG}};
+	SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = desc->level, .ncols = ncols,
+		.ngranules = run->span, .granule_rows = base_part->hdr.granule_rows, .sections = sec,
+		.nsections = 1, .inline_extent_cap = -1};
+	SiftDerivedRecord out = run->rec;
+	uint64		pa_len = 0, rows = 0;
+	void	   *pa;
+	bool		ok = false;
+
+	if (pp == NULL || pp->hdr.ngranules != run->span)
+		goto cleanup;
+	for (uint32 k = 0; k < run->span; k++)
+		rows += dir[run->out_gran + k].nrows;
+	in.nrows = rows;
+	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+	{
+		if (base_ref)
+		{
+			bool		unmapped = false;
+			uint32		ncodes = 0;
+
+			base_dicts[leaf] = sift_preagg_index_dictionary(base->rel, base_part, leaf);
+			if (base_dicts[leaf] == NULL)
+				goto cleanup;
+			input.codes[leaf] = sift_compact_lineage_dict_map(lin, run->src_idx, (uint16) leaf, &unmapped, &ncodes);
+			if (unmapped)
+				goto cleanup;
+		}
+		else
+		{
+			base_dicts[leaf] = sift_preagg_index_dictionary(index, sp, leaf);
+			if (base_dicts[leaf] == NULL && !bms_is_member(leaf, spec->image_leaves))
+				goto cleanup;
+		}
+	}
+	if (dlp != NULL)
+	{
+		dicts.nderived = dlp->hdr.n_out;
+		for (int d = 0; d < dlp->hdr.n_out; d++)
+		{
+			const SiftPartDict *vd = &dlp->dict[d];
+			SiftDictEnc *de = palloc0_object(SiftDictEnc);
+
+			de->n = vd->n;
+			if (vd->n > 0)
+			{
+				de->p = palloc_array(const char *, vd->n);
+				de->len = palloc_array(uint32, vd->n);
+				for (uint32 c = 0; c < vd->n; c++)
+				{
+					de->p[c] = vd->bytes + vd->off[c];
+					de->len[c] = vd->off[c + 1] - vd->off[c];
+				}
+			}
+			derived_dicts[d] = de;
+		}
+	}
+	if ((pa = sift_preagg_merge_parts(&mp, 1, SIFT_PREAGG_GRANULE, &dicts, &pa_len)) == NULL)
+		goto cleanup;
+	if (dlp != NULL)
+	{
+		SiftDerivedListHdr hdr = dlp->hdr;
+
+		hdr.flags &= ~SIFT_DERIVED_LIST_REFS;
+		if (run->rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
+		{
+			hdr.entity_stamp = run->rec.lookup_stamp[0];
+			hdr.lookup_stamp = run->rec.lookup_stamp[1];
+		}
+		if (!sift_derived_list_assemble(hdr, dlp->where, derived_dicts, pa, pa_len, &sec[0]))
+			goto cleanup;
+	}
+	else
+		sec[0] = (SiftSecInput) {.tag = SEC_PREAGG, .data = pa, .len = pa_len};
+	if (!base_ref && sift_part_section(sp, SEC_DICTS) != NULL)
+	{
+		uint64		dlen = 0;
+		void	   *ddata = sift_part_read_section(index, sp, SEC_DICTS, &dlen);
+
+		if (ddata != NULL && dlen > 0)
+		{
+			sec[1] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
+			in.nsections = 2;
+		}
+	}
+	out.link.src_gen = desc->part_gen;
+	out.link.src_dv_gen = 0;
+	out.link.src_ndead = 0;
+	out.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_LOOKUP_REFS | SIFT_DERIVED_LOOKUP_STAMPS);
+	out.link.flags |= SIFT_DERIVED_BATCH_DV;
+	out.granule = run->out_gran;
+	in.part_gen = out.link.derived_gen = sift_manifest_new_gen(index, 1);
+	in.compress_sections = true;
+	out.part = sift_part_write(index, &in);
+	sift_uncommitted_guard_track_part(&build->guard, &out.part, SIFT_DERIVED_PART_ID);
+	sift_derived_append(build, &out);
+	ok = true;
+cleanup:
+	if (dlp != NULL)
+		sift_derived_list_close(dlp);
+	return ok;
+}
+
+static bool
+relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+						 const SiftPartDesc *desc, const SiftPart *base_part, const SiftCompactLineageView *lin,
+						 const SiftDerivedLedger *previous, SiftDerivedBuild *build)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, relink_granules_visits, count));
-	uint64 rows = 0, granules = 0;
-	SiftDerivedRecord r;
+	const uint32 ng = desc->ngranules;
+	const uint32 ns = lin->hdr.nsources;
+	SiftCompactLineageGran *gmap = NULL;
+	GranRun	   *runs;
+	int			nruns = 0;
+	const SiftGranuleDesc *dir = NULL;
+	bool		any_rewrite = false;
 
-	/* Validate the entire join before appending to the forward-only ledger. */
-	for (int i = 0; i < n; i++)
-	{
-		int pos = sift_derived_lower(previous, gens[i]);
-		uint64 covered = 0;
-
-		while (sift_derived_next_record(previous, gens[i], &pos, &r))
-		{
-			if (r.granule != covered || !r.link.derived_gen || r.link.src_dv_gen || r.link.src_ndead ||
-				(r.link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) ||
-				(!joined && (r.link.flags & SIFT_DERIVED_BASE_DICT_REF)) || !sift_preagg_index_source_current(index, NULL, &r, previous->verdict))
-				return false;
-			covered += sift_derived_granule_span(&r);
-			rows += r.part.nrows;
-		}
-		if (!covered)
-			return false;
-		granules += covered;
-	}
-	if (rows != desc->nrows || granules != desc->ngranules)
+	if (ng == 0)
 		return false;
-	granules = 0;
-	for (int i = 0; i < n; i++)
+	if (lin->hdr.flags & SIFT_CLNG_GRANULE_MAP)
 	{
-		int pos = sift_derived_lower(previous, gens[i]);
+		if (lin->hdr.ngranules != ng || lin->grans == NULL)
+			return false;
+		gmap = (SiftCompactLineageGran *) lin->grans;
+		for (uint32 g = 0; g < ng; g++)
+			if (gmap[g].src_idx >= ns || !(gmap[g].flags & SIFT_CLNG_GRAN_EXACT))
+				return false;
+	}
+	else if (lin->hdr.flags & SIFT_CLNG_GRANULE_CONCAT)
+	{
+		uint32		at = 0;
 
-		while (sift_derived_next_record(previous, gens[i], &pos, &r))
+		gmap = palloc_array(SiftCompactLineageGran, ng);
+		for (uint32 i = 0; i < ns; i++)
 		{
+			uint32		sg = lin->sources[i].ngranules;
+
+			if (sg == 0)
+			{
+				int			pos = sift_derived_lower(previous, lin->sources[i].src_gen);
+				SiftDerivedRecord tmp;
+
+				while (sift_derived_next_record(previous, lin->sources[i].src_gen, &pos, &tmp))
+					sg += sift_derived_granule_span(&tmp);
+			}
+			if (sg == 0 || at + sg > ng)
+				return false;
+			for (uint32 k = 0; k < sg; k++)
+				gmap[at++] = (SiftCompactLineageGran) {.src_idx = i, .src_granule = k, .flags = SIFT_CLNG_GRAN_EXACT};
+		}
+		if (at != ng)
+			return false;
+	}
+	else
+		return false;
+
+	/* Validate every contiguous run before appending to the forward-only ledger. */
+	runs = palloc_array(GranRun, ng);
+	for (uint32 g = 0; g < ng;)
+	{
+		const uint32 si = gmap[g].src_idx;
+		const uint32 sg = gmap[g].src_granule;
+		const SiftCompactLineageSrc *src = &lin->sources[si];
+		const SiftDerivedRecord *r = sift_derived_granule_record(previous, src->src_gen, sg);
+		uint32		span;
+		bool		needs_remap = false, needs_dv_strip;
+
+		if (!record_matches_dv(r, src) || r->granule != sg ||
+			!sift_preagg_index_source_current(index, NULL, r, previous->verdict))
+			return false;
+		span = sift_derived_granule_span(r);
+		if (span == 0 || g + span > ng)
+			return false;
+		for (uint32 k = 1; k < span; k++)
+			if (gmap[g + k].src_idx != si || gmap[g + k].src_granule != sg + k)
+				return false;
+		if (r->link.flags & SIFT_DERIVED_BASE_DICT_REF)
+		{
+			for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
+			{
+				bool		unmapped = false;
+				uint32		ncodes = 0;
+				const uint32 *cm = sift_compact_lineage_dict_map(lin, si, (uint16) leaf, &unmapped, &ncodes);
+
+				if (unmapped)
+					return false;
+				if (cm != NULL)
+					needs_remap = true;
+			}
+		}
+		needs_dv_strip = r->link.src_dv_gen != 0 || r->link.src_ndead != 0;
+		if ((needs_remap || needs_dv_strip) && (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+			return false;
+		any_rewrite |= needs_remap || needs_dv_strip;
+		runs[nruns++] = (GranRun) {.rec = *r, .src_idx = si, .out_gran = g, .span = span,
+			.needs_remap = needs_remap, .needs_dv_strip = needs_dv_strip};
+		g += span;
+	}
+	if (any_rewrite)
+		dir = sift_part_granule_dir(base->rel, base_part);
+	for (int i = 0; i < nruns; i++)
+	{
+		if (runs[i].needs_remap || runs[i].needs_dv_strip)
+		{
+			if (!rewrite_granule_run(index, base, spec, desc, base_part, dir, lin, &runs[i], build))
+				return false;
+		}
+		else
+		{
+			SiftDerivedRecord r = runs[i].rec;
+
 			r.link.src_gen = desc->part_gen;
-			r.granule = granules;
-			granules += sift_derived_granule_span(&r);
+			r.link.src_dv_gen = 0;
+			r.link.src_ndead = 0;
+			r.link.flags &= ~SIFT_DERIVED_RETAINED;
+			r.granule = runs[i].out_gran;
 			sift_derived_append(build, &r);
 		}
 	}
@@ -341,44 +682,49 @@ bool
 sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *opaque,
 						const SiftDerivedSourcePart *src, const SiftDerivedLedger *previous, SiftDerivedBuild *build)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, preagg_index_merge_visits, count));
 	const SiftPreaggIndexSpec *spec = opaque;
 	const SiftPartDesc *desc = &src->part;
-	const SiftDerivedRecord **members;
-	uint64      len;
-	uint64      rows = 0;
-	const bool  by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
-	int         n;
+	const bool	by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
 	SiftPart   *part;
-	const uint64 *gens;
-	SiftDerivedRecord record = {.link = {.src_gen = desc->part_gen},.part = {.level = desc->level}};
+	SiftCompactLineageView lin;
+	const SiftDerivedRecord **members;
+	const SiftPart **src_parts;
+	uint64	   *src_nrows;
+	uint64		rows = 0;
+	int			n;
+	SiftDerivedRecord record = {.link = {.src_gen = desc->part_gen}, .part = {.level = desc->level}};
 
 	if (src->patched || desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
 		return false;
 	part = sift_part_open_desc(base->rel, desc, src->part_id);
-	gens = sift_part_read_section(base->rel, part, SEC_JOIN_SOURCE_GENS, &len);
-	const bool joined = gens != NULL;
-	if (!joined)
-		gens = sift_part_read_section(base->rel, part, SEC_GRANULE_SOURCE_GENS, &len);
-	if (gens == NULL && !by_granule)
-		gens = sift_part_read_section(base->rel, part, SEC_COMPACT_SOURCE_GENS, &len);
-	if (gens == NULL || len == 0)
+	if (!sift_compact_lineage_read(base->rel, part, &lin))
 		return false;
-	if (len % sizeof(*gens) != 0 || len / sizeof(*gens) > INT_MAX)
-		SIFT_SEG_CORRUPT(base->rel, desc->part_gen, "The joined part has an invalid source generation section.");
-	n = (int) (len / sizeof(*gens));
+	if ((lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) && (lin.hdr.folded_att_bloom & spec->att_bloom) != 0)
+		return false;
 	if (by_granule)
-		return relink_granules(index, desc, gens, n, previous, build, joined);
+		return relink_granules(index, base, spec, desc, part, &lin, previous, build);
 	if (spec->lookup.decl != NULL)
+		return merge_lookup_parts(index, base, spec, desc, part, &lin, previous, build);
+	if (!(lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) || lin.hdr.out_nrows != desc->nrows)
 		return false;
+	n = (int) lin.hdr.nsources;
 	members = palloc_array(const SiftDerivedRecord *, n);
+	src_parts = palloc_array(const SiftPart *, n);
+	src_nrows = palloc_array(uint64, n);
 	for (int i = 0; i < n; i++)
 	{
-		members[i] = sift_derived_record(previous, gens[i]);
-		if (!mergeable(members[i]) || members[i]->link.src_dv_gen != 0 || members[i]->link.src_ndead != 0)
+		const SiftCompactLineageSrc *s = &lin.sources[i];
+
+		members[i] = sift_derived_record(previous, s->src_gen);
+		if (!record_matches_dv(members[i], s) ||
+			(members[i]->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF)))
 			return false;
-		rows += members[i]->part.nrows;
+		src_parts[i] = sift_part_open_desc(index, &members[i]->part, SIFT_DERIVED_PART_ID);
+		src_nrows[i] = s->live_rows != 0 || s->ndead != 0 ? s->live_rows : members[i]->part.nrows;
+		rows += src_nrows[i];
 	}
-	if (rows != desc->nrows || !merge_records(index, opaque, members, n, &record, build))
+	if (rows != desc->nrows || !merge_opened_parts(index, spec, src_parts, src_nrows, n, &record, build, NULL))
 		return false;
 	sift_derived_append(build, &record);
 	return true;

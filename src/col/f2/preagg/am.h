@@ -9,6 +9,7 @@
 #define SIFT_DERIVED_UNSETTLED_DV (UINT32_C(1) << 6)
 #define SIFT_DERIVED_BATCH_DV (UINT32_C(1) << 8)
 #define SIFT_DERIVED_LOOKUP_STAMPS (UINT32_C(1) << 9)
+#define SIFT_DERIVED_RETAINED (UINT32_C(1) << 10)
 
 typedef struct SiftPreaggIndexOptions
 {

@@ -7,8 +7,10 @@
 #include "core/spool.h"
 #include "utils/memutils.h"
 
+#include "col/f2/compact/lineage.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/lookup/build.h"
+#include "core/cmp.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "core/catalog.h"
@@ -775,6 +777,119 @@ sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePar
 		*yielded |= !s->patched && sift_derived_budget_hit(build);
 	}
 }
+
+int
+sift_derived_epoch_cmp(const void *a, const void *b)
+{
+	const SiftDerivedEpoch *x = a, *y = b;
+	return x->part_id != y->part_id ? (x->part_id < y->part_id ? -1 : 1) : (x->src_gen > y->src_gen) - (x->src_gen < y->src_gen);
+}
+
+void
+sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part)
+{
+	ledger->has_dv |= BlockNumberIsValid(part->dv_blk);
+	ledger->epochs[ledger->validated.count++] = (SiftDerivedEpoch) {
+		.src_gen = part->part_gen,.dv_gen = BlockNumberIsValid(part->dv_blk) ? part->dv_gen : 0,
+		.ndead = part->ndead,.part_id = part_id,.settled = (part->flags & SIFT_PART_FLAG_DV_SETTLED) != 0};
+}
+
+void
+sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
+							   SiftSpool *pending)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, retain_superseded_visits, count));
+	SiftDerivedLedger *cur = &build->ledger;
+	uint64	   *retain = NULL;
+	int			nretain = 0,
+				cap = 0;
+	SiftSpool  *merged;
+	int			i = 0,
+				j = 0,
+				out_n = 0;
+	SiftDerivedRecord a,
+				b;
+	bool		have_a = false,
+				have_b = false;
+
+	sift_spool_rewind(pending);
+	for (uint64 d = 0; d < sift_spool_len(pending); d += sizeof(SiftDerivedSourcePart))
+	{
+		SiftDerivedSourcePart source;
+
+		sift_spool_read(pending, &source, sizeof(source));
+		MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift retain lineage");
+		MemoryContext old = MemoryContextSwitchTo(tmp);
+		SiftPart   *part = sift_part_open_desc(base_rel, &source.part, source.part_id);
+		uint64	   *gens = NULL;
+		int			ng = sift_compact_lineage_source_gens(base_rel, part, &gens);
+
+		MemoryContextSwitchTo(old);
+		for (int k = 0; k < ng; k++)
+		{
+			if (nretain == cap)
+			{
+				cap = Max(cap * 2, 16);
+				retain = retain != NULL ? repalloc_array(retain, uint64, cap) : palloc_array(uint64, cap);
+			}
+			retain[nretain++] = gens[k];
+		}
+		MemoryContextDelete(tmp);
+	}
+	if (nretain == 0)
+		return;
+	qsort(retain, nretain, sizeof(*retain), sift_cmp_u64);
+	{
+		int			u = 1;
+
+		for (int k = 1; k < nretain; k++)
+			if (retain[k] != retain[u - 1])
+				retain[u++] = retain[k];
+		nretain = u;
+	}
+	merged = sift_spool_budget(build->budget / 16);
+	sift_spool_rewind(cur->output->records);
+	while (i < cur->n || have_b || j < previous->n)
+	{
+		if (!have_a && i < cur->n)
+		{
+			sift_spool_read(cur->output->records, &a, sizeof(a));
+			have_a = true;
+		}
+		while (!have_b && j < previous->n)
+		{
+			sift_derived_get(previous, j++, &b);
+			if (b.link.src_gen != SIFT_DERIVED_GLOBAL_GEN &&
+				bsearch(&b.link.src_gen, retain, nretain, sizeof(*retain), sift_cmp_u64) != NULL)
+			{
+				b.link.flags |= SIFT_DERIVED_RETAINED;
+				have_b = true;
+			}
+		}
+		if (have_a && (!have_b || sift_derived_record_cmp(cur, &a, &b) <= 0))
+		{
+			if (have_b && a.link.src_gen == b.link.src_gen)
+				have_b = false;
+			sift_spool_write(merged, &a, sizeof(a));
+			have_a = false;
+			i++;
+			out_n++;
+		}
+		else if (have_b)
+		{
+			sift_spool_write(merged, &b, sizeof(b));
+			cur->header.total_derived_bytes += b.part.nbytes;
+			cur->output->lookup_refs |= (b.link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
+			have_b = false;
+			out_n++;
+		}
+	}
+	sift_spool_close(cur->output->records);
+	cur->output->records = merged;
+	cur->n = out_n;
+	pfree(retain);
+}
+
 
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_derived_baseline);

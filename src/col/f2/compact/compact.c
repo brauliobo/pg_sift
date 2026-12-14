@@ -11,6 +11,7 @@
 #include "col/f2/compact/batch.h"
 #include "col/f2/compact/dead.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/compact/lineage.h"
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"
 #include "col/f2/compact/reorder.h"
@@ -74,28 +75,23 @@ typedef struct Sink
 	Relation	rel;
 	uint32		part_id;
 	uint16		level, out_level;
-	bool		defer_preagg;
 	SiftDerivedListBuildView *derived;
 	const SiftPartSpec *spec;
 	const SiftDictMerge *dm;
 	const SiftPartDicts *adopt;
 	SiftMemTracker *mem;
-	Size		flush_bytes;
-	bool		cut_deferred;
-	Size		row_bytes;		/* the bytes a row of the inputs takes in a row buffer, as the last slice (or measure_row) measured it; 0 before the first */
-	bool		split;
+	Size		flush_bytes, row_bytes;
+	bool		defer_preagg, cut_deferred, split, bounds_hold, folding, keep_dead, reordered, mapped;
 	const SiftCompactCut *cut;
-	bool		bounds_hold;
 	FullTransactionId horizon;
-	bool		folding;		/* the compaction folds column-delta records: its outputs stay as written, joining them left the chain unfolded */
-	bool		keep_dead;
+	void	   *fold;
+	const SiftPartDesc *const *src_descs;
+	uint32	   *src_ngranules;
 	SiftEpochSink es;
 	SiftPartDesc *out, **out_track;
-	int			nout, cap, *nout_track;
+	int			nout, cap, *nout_track, nsources, src_ngens;
 	SiftCompactResult *res;
 	SiftGranuleSource *sources;
-	int			nsources;
-	bool		reordered;
 	uint64      source_rows;
 	SiftCompactReorder *reorder;
 	MemoryContext cx;
@@ -487,6 +483,8 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 		r.nsource_gens = s->nsources;
 		r.source_order = !s->reordered && !moved;
 	}
+	if (!s->split && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL)
+		r.compact_lineage = sift_compact_lineage_build_full(s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, false, (uint64) rb->n, &r.compact_lineage_len);
 	d = sift_part_write_rows(s->rel, s->part_id, gen, s->out_level, out_tier, &r);
 	s->res->new_gen = s->res->new_gen == 0 ? gen : s->res->new_gen;
 	s->res->granules_written += d.ngranules;
@@ -663,10 +661,12 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
-	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,
+	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
 		.sources = palloc_array(SiftGranuleSource, ngens),.reordered = reorder,
 		.source_rows = !slice && !mapped && !folding ? total_rows : 0};
+	for (int i = 0; i < ngens; i++)
+		sink.src_ngranules[i] = in[i].ngranules;
 	sift_epoch_sink_init(&sink.es, sink.cx, slack);
 	if (!split)
 		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));

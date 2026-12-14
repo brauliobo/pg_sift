@@ -112,7 +112,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 	void       *spec = ops->prepare(heap, index, base, false);
 	SiftBlockSort *sorted;
-	SiftSpool  *sources;
+	SiftSpool  *sources, *pending = NULL;
 	SiftDerivedSourcePart *parts = NULL;
 	int         n = 0, pos = 0;
 	const uint8 *data;
@@ -244,6 +244,12 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			{
 				more = true;
 				remaining_after |= deferred;
+				if (ops->merge_part && previous && previous->n)
+				{
+					if (!pending)
+						pending = sift_spool_budget(build->budget / 16);
+					sift_spool_write(pending, s, sizeof(*s));
+				}
 			}
 			else
 			{
@@ -283,15 +289,17 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				sift_f2_progress_part_done(index, s->part.nrows);
 		}
 		MemoryContextDelete(part_cx);
+		if (pending && !busy)
+			sift_derived_retain_superseded(base->rel, previous, build, pending);
+		if (pending)
+			sift_spool_close(pending);
 	}
 	build->ledger.resume = !more ? (SiftDerivedResumeCursor) {0} :
 		!did_work ? cursor :
 		(next_cursor.granule > 0 || remaining_after) ? next_cursor : (SiftDerivedResumeCursor) {0};
 	sift_spool_close(sources);
-	if (parts != NULL)
-		pfree(parts);
-	if (build->ledger.output != NULL)
-		sift_spool_rewind(build->ledger.output->records);
+	if (parts != NULL) pfree(parts);
+	if (build->ledger.output != NULL) sift_spool_rewind(build->ledger.output->records);
 	if (busy)
 	{
 		sift_derived_list_view_end(build->lookup_view);
@@ -299,8 +307,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		return SIFT_MSTEP_BUSY;
 	}
 	sift_progress_build_phase("summaries", 0);
-	if (info != NULL)
-		sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+	if (info != NULL) sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	if (ops->finish != NULL &&
 		(!more || !building || ops->kind != SIFT_AM_PREAGG || ((const SiftPreaggIndexSpec *) spec)->granularity != SIFT_PREAGG_GLOBAL))
 		ops->finish(index, spec, previous, build);
@@ -311,22 +318,6 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		sift_f2_build_set_derived_parts(n, build->guard.nparts);
 #endif
 	return more ? SIFT_MSTEP_MORE : SIFT_MSTEP_DONE;
-}
-
-int
-sift_derived_epoch_cmp(const void *a, const void *b)
-{
-	const SiftDerivedEpoch *x = a, *y = b;
-	return x->part_id != y->part_id ? (x->part_id < y->part_id ? -1 : 1) : (x->src_gen > y->src_gen) - (x->src_gen < y->src_gen);
-}
-
-void
-sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part)
-{
-	ledger->has_dv |= BlockNumberIsValid(part->dv_blk);
-	ledger->epochs[ledger->validated.count++] = (SiftDerivedEpoch) {
-		.src_gen = part->part_gen,.dv_gen = BlockNumberIsValid(part->dv_blk) ? part->dv_gen : 0,
-		.ndead = part->ndead,.part_id = part_id,.settled = (part->flags & SIFT_PART_FLAG_DV_SETTLED) != 0};
 }
 
 static void
