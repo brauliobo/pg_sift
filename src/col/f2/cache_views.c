@@ -1,4 +1,5 @@
 #include "core/host.h"
+#include "core/steps.h"
 #include "core/bounds.h"
 #include "core/cmp.h"
 
@@ -61,7 +62,8 @@ scope_position(const SiftPlanSnapshot *s, int ord)
 
 	if (hi == 0)
 		return ord == 0 ? 0 : -1;
-	SIFT_BISECT(int, m, lo, hi, s->scopes[m].scope_ord < ord);
+	SIFT_BISECT(int, m, lo, hi, (SIFT_STEP(SCOPE_MAP_COMPARE), s->scopes[m].scope_ord < ord));
+	SIFT_STEP(SCOPE_MAP_COMPARE);
 	return lo < s->nscopes && s->scopes[lo].scope_ord == ord ? lo : -1;
 }
 

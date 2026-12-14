@@ -6,6 +6,7 @@
  * with it, those of a committed one pass to its parent, and all that are left go when the transaction commits (its stage was flushed before), prepares or aborts, or when the backend exits.
  */
 #include "postgres.h"
+#include "core/steps.h"
 
 #include "access/transam.h"
 #include "access/xact.h"
@@ -181,6 +182,7 @@ entry_free(UniqShm *u, uint32 i)
 	uint32	   *link = &u->bucket[bucket_of(e->key_hash)];
 	Stripe	   *home = i < SIFT_UNIQ_SHM_SLOTS ? stripe_of(u, e->key_hash) : &u->spare;
 
+	SIFT_STEP(UNIQUE_BUCKET_UNLINK);
 	if (e->prev_slot)
 		link = &u->slot[e->prev_slot - 1].next_slot;
 	*link = e->next_slot;

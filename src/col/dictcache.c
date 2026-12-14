@@ -10,6 +10,7 @@
  * backend that inflates it again for every statement spends most of its time there. Like the docmap directories of bm25/docdir.c.
  */
 #include "postgres.h"
+#include "core/steps.h"
 
 #include "lib/ilist.h"
 #include "miscadmin.h"
@@ -332,6 +333,7 @@ dict_victim(void)
 #ifdef SIFT_CACHE_PROBE
 	SIFT_CACHE_PROBE(victim_probes);
 #endif
+	SIFT_STEP(DICT_VICTIM_INSPECT);
 	return sift_lru_first(&lru, DictEnt, node);
 }
 

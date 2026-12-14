@@ -3,6 +3,7 @@
 #define SIFT_CACHEINDEX_H
 
 #include "lib/ilist.h"
+#include "core/steps.h"
 #include "core/bounds.h"
 #include "utils/memutils.h"
 #include "core/hash.h"
@@ -143,6 +144,7 @@ container_remove(CacheContainer *c)
 static TrackedEntry *
 find_any_tracked_entry(MemoryContext cx)
 {
+	SIFT_STEP(TRACKED_CONTEXT_LOOKUP);
 	sift_phase_visit(sift_resource_id(core_cache_eviction, find_any_tracked_entry_visits, count));
 	if (!buckets)
 		return NULL;

@@ -714,7 +714,7 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 			if (ix != NULL && ix->slabs == NULL)
 			{
 				ix->slabs = MemoryContextAllocZero(ix->cx, Max(v->npartitions, 1) * sizeof(SlabEnv));
-				ix->bytes = MemoryContextMemAllocated(ix->cx, true);
+				ix->bytes = sift_cache_cx_bytes(ix->cx);
 				sift_cache_resync_context(ix->cx);
 				(void) sift_cache_commit();
 			}

@@ -4,6 +4,7 @@
  * check-memory: allow-allocs the granule and frame caches are bounded by sift.backend_cache_kb and core/cachebudget.h
  */
 #include "postgres.h"
+#include "core/steps.h"
 #include "fmgr.h"
 #include "core/bounds.h"
 
@@ -67,6 +68,7 @@ static Size gcache_cached_bytes = 0;
 static GEntry *
 victim(void)
 {
+	SIFT_STEP(GCACHE_VICTIM_INSPECT);
 	return sift_lru_first(&eviction, GEntry, hold.node);
 }
 

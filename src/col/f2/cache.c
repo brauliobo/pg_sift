@@ -2,6 +2,7 @@
  * col/f2/cache.c - the per-backend snapshot of the partition directory and the part lists of an index of format major 2 (f2_cache.h).
  */
 #include "postgres.h"
+#include "core/steps.h"
 #include "core/bounds.h"
 
 #include "access/xlog.h"
@@ -354,6 +355,7 @@ fingerprint(SiftPlanSnapshot *plan)
 		{
 			const SiftPartDesc *d = &l->parts[p];
 
+			SIFT_STEP(UNIQUE_WARM_FP_PART);
 			h = sift_fmix64(h ^ d->part_gen);
 			h = sift_fmix64(h ^ d->header_blk);
 			h = sift_fmix64(h ^ U64FromFullTransactionId(d->min_xid));
