@@ -338,9 +338,12 @@ jobs:
         timeout-minutes: 8
         run: |
           scripts/build/pgdg-repo.sh
-          scripts/build/apt-install.sh postgresql-server-dev-18 liblz4-dev libzstd-dev clang-tidy libicu-dev
+          scripts/build/apt-install.sh postgresql-server-dev-18 liblz4-dev libzstd-dev clang-tidy python3-clang libicu-dev
 
-      - run: scripts/check/analyze.sh --diff HEAD^1
+      - run: |
+          scripts/check/complexity.sh --ast-selftest
+          scripts/check/complexity.sh --diff HEAD^1
+          scripts/check/analyze.sh --diff HEAD^1
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
 

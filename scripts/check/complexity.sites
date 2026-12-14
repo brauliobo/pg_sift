@@ -1,0 +1,22 @@
+# rule	path	function	fingerprint	reviewed bound
+lookup-walk	src/agg/dim_cache.c	ent_find	400ba000f0761f77	One pass over resident dimensions at plan setup, outside row processing.
+lookup-walk	src/bm25/estimate.c	memo_find	d55617b9d5184aae	One pass per planner estimate over cached estimates admitted by the cache budget.
+lookup-walk	src/col/f2/scope/twohop.c	probe_via	4fb19b10d14422b4	next_group advances the sorted cursor once per distinct group.
+lookup-walk	src/core/cacheindex.h	container_lookup	9f4242978405409b	One hash bucket, resized when the number of containers reaches capacity.
+lookup-walk	src/core/cacheindex.h	find_any_tracked_entry	0a7b894591cc2273	One hash bucket, resized when the number of tracked entries reaches capacity.
+nested-rescan	src/col/f2/compact/plan.c	plan_groups	15985265a9f83367	One pass per hot or cold tier, with levels bounded by the on-disk level field.
+unclassified-walk	src/agg/dim_cache.c	dimcache_inval	43f187d383af137d	One mark per dimension entry on a catalog invalidation.
+unclassified-walk	src/agg/dim_cache.c	ent_retire	27ab69b0e0300fdc	One invalidation pass over dimension entries, retiring each matching entry.
+unclassified-walk	src/bm25/analyze/ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
+unclassified-walk	src/bm25/estimate.c	sift_estimate_drop_file	a276cfba5285a5f5	One purge per file over resident estimates.
+unclassified-walk	src/col/dictcache.c	dict_evict_all	653db8903c2db7f3	Full eviction consumes each eligible dictionary once.
+unclassified-walk	src/col/f2/tier/policy.c	opened_for	1208dc70f1e75f05	Reclaim retired locations and select a policy in one pass over open slots.
+unclassified-walk	src/col/f2/tier/policy.c	policies_evict_all	95d25b9a2a31c5e3	Closing the policy cache consumes each open slot once.
+unclassified-walk	src/col/f2/tier/policy.c	revalidate	2d387ac90f8cb4e8	One pass over open policies on a policy version change.
+unclassified-walk	src/col/scope/make.c	journal_subxact	d1f1daa296e4dfa8	One pass per subtransaction event over pending journals.
+unclassified-walk	src/col/scope/make.c	sift_scope_journals_validate	5bc0d65402af5d45	Validation releases each pending journal once.
+unclassified-walk	src/table/f2/col_delta/mapcache.c	slot_clear_maps	eee97bc818f85a29	Slot teardown detaches each map once before resetting its context.
+unclassified-walk	src/table/f2/gcache.c	bcache_invalidate	7f4cc2eecbf07c50	One pass over eligible block entries per invalidation.
+unclassified-walk	src/table/f2/gcache.c	fcache_invalidate	69e73e5707c2e772	One pass over eligible file entries per invalidation.
+unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	271b62583543b7d7	Relation teardown visits each eligible entry once in its own cache.
+unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	973854f8eb19a17f	Relation teardown visits each eligible entry once in its own cache.
