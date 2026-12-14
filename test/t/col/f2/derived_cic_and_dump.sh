@@ -63,7 +63,7 @@ covered() {
 }
 check "async maintenance covers all rows after live writes" wait_for covered 60
 
-out=$(sql derived "SELECT format_note = 'Format 2.1' FROM sift.status('events_col')" \
+out=$(sql derived "SELECT format_note = 'Format 2.3' FROM sift.status('events_col')" \
 	"SELECT format_minor >= 1 AND format_note = format('Format %s.%s', format_major, format_minor) FROM sift.status('events_pa')") ||
 	bail "read format notes"
 check "format notes report the stored minor version on base and derived indexes" test "$out" = $'t\nt'

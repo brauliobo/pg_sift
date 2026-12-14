@@ -52,19 +52,19 @@ digest_sql="SELECT
 	) sc)"
 d0=$(sql f21c "$digest_sql")
 
-# Restart under default sift.format_version = '2.1'
+# Restart under default sift.format_version = '2.3'
 sed -i.bak "/sift\.format_version/d" "$(dir f21c)/data/postgresql.conf"
 rm -f "$(dir f21c)/data/postgresql.conf.bak"
 node_stop f21c || bail "stop failed"
-node_start f21c || bail "restart under 2.1 failed"
+node_start f21c || bail "restart under 2.3 failed"
 
 plan 22
-check "server defaults to sift.format_version = 2.1" test "$(sql f21c "SHOW sift.format_version")" == "2.1"
+check "server defaults to sift.format_version = 2.3" test "$(sql f21c "SHOW sift.format_version")" == "2.3"
 check "2.0 sift_col reopens at 2.0" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('facts_col')")" == "2.0"
 check "2.0 scoped sift_col reopens at 2.0" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('scoped_facts_col')")" == "2.0"
 check "2.0 sift_table reopens at 2.0" test "$(sql f21c "SELECT major || '.' || minor FROM sift.index_format('items')")" == "2.0"
-check "2.0 BM25 stays <= 9 after restart under 2.1" test "$(sql f21c "SELECT max(format) <= 9 FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
-check "digests match after restart under 2.1" test "$(sql f21c "$digest_sql")" == "$d0"
+check "2.0 BM25 stays <= 9 after restart under 2.3" test "$(sql f21c "SELECT max(format) <= 9 FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
+check "digests match after restart under 2.3" test "$(sql f21c "$digest_sql")" == "$d0"
 
 # Upgrade in place to 2.1 (and BM25 1.9 -> 1.10) and add mixed 2.0/2.1 parts + 1.9/1.10 BM25 segments
 sql f21c \
@@ -112,7 +112,7 @@ d1=$(sql f21c "$digest_sql")
 check "facts_col holds mixed 2.0 + 2.1 parts before crash" test "$(sql f21c "SELECT (count(*) FILTER (WHERE hdr_version = 1) > 0 AND count(*) FILTER (WHERE hdr_version = 2) > 0) FROM sift._test_f2_part_versions('facts_col')")" == "t"
 check "items holds mixed 2.0 + 2.1 parts before crash" test "$(sql f21c "SELECT (count(*) FILTER (WHERE hdr_version = 1) > 0 AND count(*) FILTER (WHERE hdr_version = 2) > 0) FROM sift._test_f2_part_versions('items')")" == "t"
 check "docs_bm25 holds mixed 1.9 + 1.10 immutable segments before crash" test "$(sql f21c "SELECT (count(*) FILTER (WHERE format <= 9) > 0 AND count(*) FILTER (WHERE format = 10) > 0) FROM sift._test_segment_formats('docs_bm25') WHERE kind = 'immutable'")" == "t"
-check "facts_dyn holds Format 2.1 SEC_DYN_JSONB parts before crash" test "$(sql f21c "SELECT count(*) FILTER (WHERE hdr_version = 2 AND (fmt21_flags & 2) = 2) > 0 FROM sift._test_f2_part_versions('facts_dyn')")" == "t"
+check "facts_dyn holds Format 2.3 SEC_DYN_JSONB parts before crash" test "$(sql f21c "SELECT count(*) FILTER (WHERE hdr_version = 3 AND (fmt21_flags & 2) = 2) > 0 FROM sift._test_f2_part_versions('facts_dyn')")" == "t"
 
 # Crash immediately and verify WAL recovery preserves format 2.1 + mixed parts/segments + SEC_DYN_JSONB + L0/pend_del
 pg_ctl -D "$(dir f21c)/data" -m immediate stop >/dev/null 2>&1 || bail "immediate stop failed"
