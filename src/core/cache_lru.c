@@ -83,22 +83,33 @@ sift_cache_lru_remove(SiftCacheLru *c, void *entry)
 	}
 }
 
+static void *
+lru_victim(SiftCacheLru *c)
+{
+	void	   *entry;
+
+	if (c->htab == NULL || dlist_is_empty(&c->lru))
+		return NULL;
+	entry = entry_of(c, dlist_head_node(&c->lru));
+	return c->hold_in_xact && sift_cache_used_in_xact(node_of(c, entry)->used) ? NULL : entry;
+}
+
 uint64
 sift_cache_lru_oldest(void *ctx)
 {
-	const SiftCacheLru *c = ctx;
+	void	   *entry = lru_victim(ctx);
 
-	return c->htab == NULL || dlist_is_empty(&c->lru) ? UINT64_MAX : node_of(c, entry_of(c, dlist_head_node((dlist_head *) &c->lru)))->used;
+	return entry ? node_of(ctx, entry)->used : UINT64_MAX;
 }
 
 bool
 sift_cache_lru_evict(void *ctx)
 {
-	SiftCacheLru *c = ctx;
+	void	   *entry = lru_victim(ctx);
 
-	if (c->htab == NULL || dlist_is_empty(&c->lru))
+	if (entry == NULL)
 		return false;
-	sift_cache_lru_remove(c, entry_of(c, dlist_head_node(&c->lru)));
+	sift_cache_lru_remove(ctx, entry);
 	return true;
 }
 

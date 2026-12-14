@@ -25,7 +25,7 @@
 #include "col/f2/uniq/parts.h"
 #include "col/f2/uniq/persist.h"
 #include "col/granule/granule.h"
-#include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 
@@ -58,7 +58,6 @@ typedef struct Covered
 
 typedef struct Filter
 {
-	uint64		used;
 	MemoryContext cx;
 	MemoryContext rest_cx;
 	uint64	   *ubits;			/* the filter of the index: ublocks blocks of UNION_BLOCK_WORDS words, a power of two of them */
@@ -90,11 +89,8 @@ typedef struct FilterEntry
 {
 	FilterKey	key;
 	Filter	   *filter;
-	dlist_node node;
+	SiftCacheLruNode node;
 } FilterEntry;
-
-static HTAB *filters;
-static dlist_head filter_lru = DLIST_STATIC_INIT(filter_lru);
 
 static uint32
 tag_of(uint64 fp)
@@ -574,44 +570,24 @@ narrowed(const Filter *f, const SiftPlanSnapshot *plan, uint32 tag, MemoryContex
 /* ---- the filters of the backend ---- */
 
 static void
-filter_drop(FilterEntry *e)
+filter_drop(void *entry)
 {
-	dlist_delete(&e->node);
+	FilterEntry *e = entry;
+
 	sift_cache_delete_context(e->filter->cx);
-	(void) hash_search(filters, &e->key, HASH_REMOVE, NULL);
 }
 
-static FilterEntry *
-filter_oldest(void)
-{
-	FilterEntry *e;
-
-	if (dlist_is_empty(&filter_lru))
-		return NULL;
-	e = dlist_tail_element(FilterEntry, node, &filter_lru);
-	return sift_cache_used_in_xact(e->filter->used) ? NULL : e;
-}
-
-static uint64
-filters_oldest(void *ctx pg_attribute_unused())
-{
-	FilterEntry *e = filter_oldest();
-
-	return e != NULL ? e->filter->used : UINT64_MAX;
-}
-
-static bool
-filters_evict_one(void *ctx pg_attribute_unused())
-{
-	FilterEntry *e = filter_oldest();
-
-	if (e == NULL)
-		return false;
-	filter_drop(e);
-	return true;
-}
-
-static const SiftCacheKind filters_kind = {"col_f2_uniq_parts", filters_oldest, filters_evict_one, NULL};
+static SiftCacheLru filters;
+static const SiftCacheKind filters_kind = SIFT_CACHE_LRU_KIND("col_f2_uniq_parts", &filters);
+static SiftCacheLru filters = {
+	.name = "sift cache unique parts filters",
+	.keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator),
+	.entrysize = sizeof(FilterEntry),
+	.node_off = offsetof(FilterEntry, node),
+	.drop = filter_drop,
+	.hold_in_xact = true,
+	.kind = &filters_kind
+};
 
 static Filter *
 filter_make(void)
@@ -632,7 +608,6 @@ filter_whole(FilterEntry *e)
 	if (!torn->torn)
 		return torn;
 	e->filter = filter_make();
-	e->filter->used = torn->used;
 	sift_cache_delete_context(torn->cx);
 	return e->filter;
 }
@@ -643,27 +618,19 @@ filter_get(Relation index, uint64 partition, bool create)
 	FilterKey	key = {.partition = partition,.locator = index->rd_locator};
 	FilterEntry *e;
 
-	e = filters != NULL ? hash_search(filters, &key, HASH_FIND, NULL) : NULL;
+	e = sift_cache_lru_find(&filters, &key);
 	if (e == NULL)
 	{
+		Filter *f;
+
 		if (!create || !sift_cache_room(8192))
 			return NULL;
-		if (filters == NULL)
-		{
-			HASHCTL		ctl = {.keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator),.entrysize = sizeof(FilterEntry),.hcxt = sift_cache_root_context()};
-
-			filters = hash_create("sift unique parts filters", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			sift_cache_register(&filters_kind);
-		}
-		Filter *f = filter_make();
-
-		e = hash_search(filters, &key, HASH_ENTER, NULL);
+		f = filter_make();
+		e = sift_cache_lru_enter(&filters, &key);
 		e->filter = f;
-		dlist_push_head(&filter_lru, &e->node);
 	}
 	else
-		dlist_move_head(&filter_lru, &e->node);
-	e->filter->used = sift_cache_tick();
+		sift_cache_lru_touch(&filters, e);
 	return e;
 }
 
@@ -672,12 +639,14 @@ sift_uniq_parts_forget(const RelFileLocator *locator)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &filter_lru)
+	if (filters.htab == NULL)
+		return;
+	dlist_foreach_modify(it, &filters.lru)
 	{
-		FilterEntry *e = dlist_container(FilterEntry, node, it.cur);
+		FilterEntry *e = dlist_container(FilterEntry, node.lru, it.cur);
 
 		if (RelFileLocatorEquals(e->key.locator, *locator))
-			filter_drop(e);
+			sift_cache_lru_remove(&filters, e);
 	}
 }
 
@@ -752,13 +721,12 @@ filtered_lists(Relation index, Relation heap, const SiftPlanSnapshot *plan, cons
 			Filter	   *tomb = MemoryContextAllocZero(tomb_cx, sizeof(Filter));
 
 			tomb->cx = tomb_cx;
-			tomb->used = f->used;
 			tomb->full = true;
 			tomb->tombstone = true;
 			tomb->parts_fp_valid = true;
 			tomb->parts_fp = pfp;
 			tomb->tomb_budget_bytes = sift_cache_limit_bytes();
-			tomb->tomb_xact_used = f->used;
+			tomb->tomb_xact_used = e->node.used;
 			e->filter = tomb;
 			sift_cache_delete_context(old_cx);
 			(void) sift_cache_commit();

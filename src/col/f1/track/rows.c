@@ -3,6 +3,7 @@
  * to the tombstone log of the index it was made for. The install of the triggers and the completeness of the log are in col/f1/track/track.c.
  */
 #include "postgres.h"
+#include "col/am/track.h"
 
 #include "access/genam.h"
 #include "access/heapam.h"
@@ -68,21 +69,16 @@ static struct
 	Oid			trigger;
 	Oid			index;
 	uint32		index_hash[2];	/* RELOID, then INDEXRELID */
-	Oid			rel;
-	RelFileNumber relnumber;
-	BlockNumber blk;
-	CommandId	cid;
 	bool		live;
-	bool		roots_read;
 	bool		hooked;
-	OffsetNumber roots[MaxHeapTuplesPerPage];
+	SiftChainRoots hot;
 } rowmemo;
 
 static void
 rowmemo_reset(XactEvent event, void *arg)
 {
 	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT || event == XACT_EVENT_PREPARE)
-		rowmemo.roots_read = false;
+		rowmemo.hot.roots_read = false;
 }
 
 /* REINDEX CONCURRENTLY swaps what the trigger depends on from the old index to the new one, and invalidates both: the next row asks the catalog again */
@@ -91,30 +87,6 @@ rowmemo_inval(Datum arg, int cacheid, uint32 hashvalue)
 {
 	if (hashvalue == 0 || hashvalue == rowmemo.index_hash[cacheid == INDEXRELID])
 		rowmemo.trigger = InvalidOid;
-}
-
-static OffsetNumber
-chain_root(Relation heap, ItemPointer tid)
-{
-	BlockNumber blk = ItemPointerGetBlockNumber(tid);
-	CommandId	cid = GetCurrentCommandId(false);
-	OffsetNumber root;
-
-	if (!rowmemo.roots_read || rowmemo.rel != RelationGetRelid(heap) || rowmemo.relnumber != heap->rd_locator.relNumber || rowmemo.blk != blk || rowmemo.cid != cid)
-	{
-		Buffer		buf = ReadBuffer(heap, blk);
-
-		LockBuffer(buf, BUFFER_LOCK_SHARE);
-		heap_get_root_tuples(BufferGetPage(buf), rowmemo.roots);
-		UnlockReleaseBuffer(buf);
-		rowmemo.rel = RelationGetRelid(heap);
-		rowmemo.relnumber = heap->rd_locator.relNumber;
-		rowmemo.blk = blk;
-		rowmemo.cid = cid;
-		rowmemo.roots_read = true;
-	}
-	root = rowmemo.roots[ItemPointerGetOffsetNumber(tid) - 1];
-	return OffsetNumberIsValid(root) ? root : ItemPointerGetOffsetNumber(tid);
 }
 
 /*
@@ -166,7 +138,7 @@ track_row(TriggerData *td)
 			&& !sift_test_no_chain_root
 #endif
 			)
-			ItemPointerSetOffsetNumber(&tid, chain_root(td->tg_relation, &tid));
+			ItemPointerSetOffsetNumber(&tid, sift_chain_root(&rowmemo.hot, td->tg_relation, &tid));
 		sift_col_tomb_hold_tid(index, &tid);
 	}
 	if ((!hot || RelationGetIndexPredicate(index) == NIL) && sift_conn_journal_on(index))

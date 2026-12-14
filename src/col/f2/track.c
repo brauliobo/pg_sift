@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "col/am/track.h"
 
 #include "access/heapam.h"
 #include "access/table.h"
@@ -71,12 +72,7 @@ typedef struct TrackCtx
 	TrackTarget *copies;		/* the copies a REINDEX CONCURRENTLY builds of the index, ready and not valid yet (one left by a REINDEX that failed too): they hear every version the index hears */
 	int			ncopies;
 	MemoryContext diff_cx;		/* what the diff of one update copies of its tuples: reset after each */
-	Oid			root_rel;		/* the roots of the chains of the page of the last version ended */
-	RelFileNumber root_number;
-	BlockNumber root_blk;
-	CommandId	root_cid;
-	bool		roots_read;
-	OffsetNumber roots[MaxHeapTuplesPerPage];
+	SiftChainRoots hot;
 } TrackCtx;
 
 static void
@@ -219,30 +215,7 @@ ctx_get(SiftColTrackEntry *entry)
 	return ctx;
 }
 
-static OffsetNumber
-chain_root(TrackCtx *ctx, Relation heap, ItemPointer tid)
-{
-	BlockNumber blk = ItemPointerGetBlockNumber(tid);
-	CommandId	cid = GetCurrentCommandId(false);
-	OffsetNumber root;
-
-	if (!ctx->roots_read || ctx->root_rel != RelationGetRelid(heap) || ctx->root_number != heap->rd_locator.relNumber || ctx->root_blk != blk || ctx->root_cid != cid)
-	{
-		Buffer		buf = ReadBuffer(heap, blk);
-
-		LockBuffer(buf, BUFFER_LOCK_SHARE);
-		heap_get_root_tuples(BufferGetPage(buf), ctx->roots);
-		UnlockReleaseBuffer(buf);
-		ctx->root_rel = RelationGetRelid(heap);
-		ctx->root_number = heap->rd_locator.relNumber;
-		ctx->root_blk = blk;
-		ctx->root_cid = cid;
-		ctx->roots_read = true;
-	}
-	root = ctx->roots[ItemPointerGetOffsetNumber(tid) - 1];
-	return OffsetNumberIsValid(root) ? root : ItemPointerGetOffsetNumber(tid);
-}
-
+/* The key of the old tuple from its key_order columns alone: nothing else of it is read, a document or a text is not detoasted */
 static void
 direct_key(TrackTarget *t, Relation index, Relation heap, HeapTuple old, const ItemPointerData *tid, uint8 *key)
 {
@@ -476,7 +449,7 @@ track_row(TrackCtx *ctx, TriggerData *td)
 		&& !sift_test_no_chain_root
 #endif
 		)
-		ItemPointerSetOffsetNumber(&tid, chain_root(ctx, td->tg_relation, &tid));
+		ItemPointerSetOffsetNumber(&tid, sift_chain_root(&ctx->hot, td->tg_relation, &tid));
 	if (OidIsValid(ctx->own.index))
 		stage_for(&ctx->own, ctx->diff_cx, td, &tid);
 	for (int i = 0; i < ctx->ncopies; i++)

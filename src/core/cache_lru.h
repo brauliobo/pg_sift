@@ -91,6 +91,7 @@ typedef struct SiftCacheLru
 	Size		entrysize;
 	Size		node_off;		/* where the SiftCacheLruNode of an entry is */
 	void		(*drop) (void *entry);	/* frees what an entry owns; NULL: nothing */
+	bool		hold_in_xact;
 	const SiftCacheKind *kind;
 	MemoryContext cx;
 	HTAB	   *htab;

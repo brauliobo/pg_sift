@@ -23,7 +23,7 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/href_fetch.h"
-#include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/compat.h"
 #include "core/damage.h"
 #include "core/f2/manifest/manifest.h"
@@ -53,7 +53,6 @@ typedef struct SlabFilter
 {
 	MemoryContext cx;
 	uint64		part_id;
-	uint64		used;			/* sift_cache_tick() of its last use */
 	bool		stamped;
 	bool		is_dir;
 	uint64		dir_gen;
@@ -80,11 +79,8 @@ typedef struct FilterEntry
 {
 	FilterKey	key;
 	SlabFilter *filter;
-	dlist_node node;
+	SiftCacheLruNode node;
 } FilterEntry;
-
-static HTAB *filters;
-static dlist_head filter_lru = DLIST_STATIC_INIT(filter_lru);
 
 static void
 tab_insert(uint64 *tab, uint32 nslots, uint64 fp)
@@ -256,44 +252,24 @@ filter_restart(SlabFilter *f)
 }
 
 static void
-filter_drop(FilterEntry *e)
+filter_drop(void *entry)
 {
-	dlist_delete(&e->node);
+	FilterEntry *e = entry;
+
 	sift_cache_delete_context(e->filter->cx);
-	(void) hash_search(filters, &e->key, HASH_REMOVE, NULL);
 }
 
-static FilterEntry *
-filter_oldest(void)
-{
-	FilterEntry *e;
-
-	if (dlist_is_empty(&filter_lru))
-		return NULL;
-	e = dlist_tail_element(FilterEntry, node, &filter_lru);
-	return sift_cache_used_in_xact(e->filter->used) ? NULL : e;
-}
-
-static uint64
-filters_oldest(void *ctx pg_attribute_unused())
-{
-	FilterEntry *e = filter_oldest();
-
-	return e != NULL ? e->filter->used : UINT64_MAX;
-}
-
-static bool
-filters_evict_one(void *ctx pg_attribute_unused())
-{
-	FilterEntry *e = filter_oldest();
-
-	if (e == NULL)
-		return false;
-	filter_drop(e);
-	return true;
-}
-
-static const SiftCacheKind filters_kind = {"col_f2_uniq_slab", filters_oldest, filters_evict_one, NULL};
+static SiftCacheLru filters;
+static const SiftCacheKind filters_kind = SIFT_CACHE_LRU_KIND("col_f2_uniq_slab", &filters);
+static SiftCacheLru filters = {
+	.name = "sift cache unique slab filters",
+	.keysize = sizeof(FilterKey),
+	.entrysize = sizeof(FilterEntry),
+	.node_off = offsetof(FilterEntry, node),
+	.drop = filter_drop,
+	.hold_in_xact = true,
+	.kind = &filters_kind
+};
 
 static SlabFilter *
 filter_make(uint64 part_id)
@@ -318,27 +294,19 @@ filter_get(Relation index, uint64 part_id)
 	memset(&key, 0, sizeof(key));
 	key.part_id = part_id;
 	key.locator = index->rd_locator;
-	e = filters != NULL ? hash_search(filters, &key, HASH_FIND, NULL) : NULL;
+	e = sift_cache_lru_find(&filters, &key);
 	if (e == NULL)
 	{
+		SlabFilter *f;
+
 		if (!sift_cache_room(8192))
 			return NULL;
-		if (filters == NULL)
-		{
-			HASHCTL		ctl = {.keysize = sizeof(FilterKey),.entrysize = sizeof(FilterEntry),.hcxt = sift_cache_root_context()};
-
-			filters = hash_create("sift unique slab filters", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			sift_cache_register(&filters_kind);
-		}
-		SlabFilter *f = filter_make(part_id);
-
-		e = hash_search(filters, &key, HASH_ENTER, NULL);
+		f = filter_make(part_id);
+		e = sift_cache_lru_enter(&filters, &key);
 		e->filter = f;
-		dlist_push_head(&filter_lru, &e->node);
 	}
 	else
-		dlist_move_head(&filter_lru, &e->node);
-	e->filter->used = sift_cache_tick();
+		sift_cache_lru_touch(&filters, e);
 	return e;
 }
 
@@ -706,12 +674,14 @@ sift_uniq_slab_forget(const RelFileLocator *locator)
 {
 	dlist_mutable_iter iter;
 
-	dlist_foreach_modify(iter, &filter_lru)
+	if (filters.htab == NULL)
+		return;
+	dlist_foreach_modify(iter, &filters.lru)
 	{
-		FilterEntry *e = dlist_container(FilterEntry, node, iter.cur);
+		FilterEntry *e = dlist_container(FilterEntry, node.lru, iter.cur);
 
 		if (RelFileLocatorEquals(e->key.locator, *locator))
-			filter_drop(e);
+			sift_cache_lru_remove(&filters, e);
 	}
 }
 

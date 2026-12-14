@@ -2,8 +2,11 @@
  * col/am/track.c - sift.col_track_old_rows(), the trigger of the option track_changes, and the triggers following the option after ALTER INDEX, by the format of the index
  */
 #include "postgres.h"
+#include "col/am/track.h"
 
 #include "access/htup_details.h"
+#include "access/heapam.h"
+#include "storage/bufmgr.h"
 #include "access/xact.h"
 #include "catalog/pg_index.h"
 #include "catalog/pg_trigger.h"
@@ -165,4 +168,28 @@ sift_col_track_index_live(Oid indexoid)
 	if (HeapTupleIsValid(tup))
 		ReleaseSysCache(tup);
 	return live;
+}
+
+OffsetNumber
+sift_chain_root(SiftChainRoots *memo, Relation heap, ItemPointer tid)
+{
+	BlockNumber blk = ItemPointerGetBlockNumber(tid);
+	CommandId	cid = GetCurrentCommandId(false);
+	OffsetNumber root;
+
+	if (!memo->roots_read || memo->rel != RelationGetRelid(heap) || memo->relnumber != heap->rd_locator.relNumber || memo->blk != blk || memo->cid != cid)
+	{
+		Buffer		buf = ReadBuffer(heap, blk);
+
+		LockBuffer(buf, BUFFER_LOCK_SHARE);
+		heap_get_root_tuples(BufferGetPage(buf), memo->roots);
+		UnlockReleaseBuffer(buf);
+		memo->rel = RelationGetRelid(heap);
+		memo->relnumber = heap->rd_locator.relNumber;
+		memo->blk = blk;
+		memo->cid = cid;
+		memo->roots_read = true;
+	}
+	root = memo->roots[ItemPointerGetOffsetNumber(tid) - 1];
+	return OffsetNumberIsValid(root) ? root : ItemPointerGetOffsetNumber(tid);
 }
