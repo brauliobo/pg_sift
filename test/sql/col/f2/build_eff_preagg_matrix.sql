@@ -237,10 +237,18 @@ VACUUM (FREEZE, ANALYZE) patch_facts;
 UPDATE patch_facts SET memo = 1 WHERE id = 1;
 CREATE INDEX patch_pa ON patch_facts USING sift_preagg (kind) INCLUDE (amount) WITH (granularity = 'part');
 SELECT manifest_version AS patch_before FROM sift._test_f2_meta('patch_facts') \gset
+SELECT manifest_version AS patch_pa_before FROM sift._test_f2_meta('patch_pa') \gset
+SELECT part_gen AS patch_pa_gen_before FROM sift.parts('patch_pa') \gset
 UPDATE patch_facts SET amount = 994 WHERE id = 2;
 SELECT 'tail delta manifest unchanged', manifest_version = :patch_before FROM sift._test_f2_meta('patch_facts');
 SELECT sift.maintain('patch_pa') \g /dev/null
-SELECT 'tail delta refresh', NOT EXISTS (SELECT FROM sift.parts('patch_pa')),
+SELECT manifest_version AS patch_pa_after FROM sift._test_f2_meta('patch_pa') \gset
+SELECT sift.maintain('patch_pa') \g /dev/null
+SELECT 'tail delta refresh',
+	:patch_pa_after > :patch_pa_before
+	AND (SELECT manifest_version = :patch_pa_after FROM sift._test_f2_meta('patch_pa'))
+	AND (SELECT count(*) = 1 AND bool_and(part_gen <> :patch_pa_gen_before) FROM sift.parts('patch_pa'))
+	AND (SELECT (compat_flags & (1::bigint << 31)) <> 0 FROM sift._test_f2_meta_caps('patch_pa')),
 	pg_temp.derived_same('SELECT kind, count(*), sum(amount) FROM patch_facts GROUP BY kind');
 DROP TABLE patch_facts, dv_facts;
 RESET sift.test_limits;

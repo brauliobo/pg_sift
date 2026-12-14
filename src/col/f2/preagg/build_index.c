@@ -911,7 +911,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		.src_dv_gen = has_dv ? part->dv_gen : 0,.flags = unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0}};
 
 	build->resume_granule = 0;
-	if (source->patched && !by_granule && spec->lookup.decl != NULL)
+	if (source->patched && !by_granule && (spec->granularity == SIFT_PREAGG_GLOBAL || spec->lookup.decl != NULL))
 	{
 		record.link.flags |= SIFT_DERIVED_SRC_PATCHED;
 		sift_derived_append(build, &record);

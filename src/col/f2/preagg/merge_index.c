@@ -286,7 +286,7 @@ mergeable(const SiftDerivedRecord *r)
 {
 	return r != NULL && r->link.derived_gen != 0 &&
 		!(r->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF |
-						   SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_RETAINED));
+						   SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_RETAINED | SIFT_DERIVED_BATCH_CD));
 }
 
 static bool
