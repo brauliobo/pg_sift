@@ -99,6 +99,28 @@ sift_scope_plane_spans(const SiftScopeSection *obj, ScopePlaneSpan *spans)
 						spans[n++] = (ScopePlaneSpan) {.off = (uint32) dir[i].off, .nrec = (uint32) nrec, .width = ring};
 				}
 				break;
+			case SEC_SCOPE_ENT_ROUTE:
+			case SEC_SCOPE_MEMBER_KEYS:
+				if (dir[i].len >= sizeof(SiftEntRouteHeader) && n + 2 <= SIFT_SCOPE_SECTIONS_CAP)
+				{
+					SiftEntRouteHeader rh;
+
+					sift_scope_chunk_raw_read(obj, dir[i].off, sizeof(rh), &rh);
+					if (rh.magic == SIFT_ENT_ROUTE_MAGIC && rh.version == SIFT_ENT_ROUTE_VER && rh.nentities > 0)
+					{
+						const uint64 ids_off = dir[i].off + sizeof(rh) +
+							(uint64) 8 * rh.nhome_keys + (uint64) 8 * rh.nfences;
+						const uint64 refs_off = ids_off + (uint64) 8 * rh.nentities;
+						const uint64 refs_end = refs_off + (uint64) 4 * rh.nentities;
+
+						if (refs_end <= dir[i].off + dir[i].len && refs_end <= UINT32_MAX)
+						{
+							spans[n++] = (ScopePlaneSpan) {.off = (uint32) ids_off, .nrec = rh.nentities, .width = 8};
+							spans[n++] = (ScopePlaneSpan) {.off = (uint32) refs_off, .nrec = rh.nentities, .width = 4};
+						}
+					}
+				}
+				break;
 		}
 		if (!ok)
 			return -1;

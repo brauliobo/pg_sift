@@ -319,6 +319,15 @@ sift_f2s_lineage_prepare(Relation rel, uint64 part_id,
 		}
 	}
 
+	/* Skip persisting a lineage event that carries no handoff map or folded changes when no external consumer is pinned. */
+	if (ev.hdr.flags == 0 && !sift_f2s_lineage_has_consumers(rel))
+	{
+		if (prep.old_ext != NULL)
+			pfree(prep.old_ext);
+		sift_f2s_lineage_free(&prev);
+		return (SiftLineagePrepared) {0};
+	}
+
 	if (prev.hdr.nevents >= SIFT_LINEAGE_MAX_EVENTS)
 		keep_from = prev.hdr.nevents - (SIFT_LINEAGE_MAX_EVENTS - 1);
 	nkeep = prev.hdr.nevents - keep_from;

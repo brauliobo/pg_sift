@@ -254,6 +254,24 @@ sift_sbld_l1_meas_only(const SiftScopeBuild *b)
 	return (b->spec.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
 }
 
+static inline bool
+sift_sbld_track_pcontrib(const SiftScopeBuild *b)
+{
+	return b->multi_part_ids && sift_sbld_l1_meas_only(b) && sift_shape_needs_pcontrib(b->spec.shape);
+}
+
+static inline void
+sift_sbld_note_part_id(SiftScopeBuild *b, uint64 part_id)
+{
+	if (part_id == 0)
+		return;
+	b->has_part_ids = true;
+	if (b->first_part_id == 0)
+		b->first_part_id = part_id;
+	else if (b->first_part_id != part_id)
+		b->multi_part_ids = true;
+}
+
 static inline SiftScopeShape
 sift_sbld_l1_shape(const SiftScopeBuild *b)
 {

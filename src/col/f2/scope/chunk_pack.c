@@ -508,7 +508,8 @@ read_cold(void *arg, uint64 off, uint64 len, void *dst)
 }
 
 static bool
-pack_aux_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, SiftScopeWrite *out,
+pack_aux_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+			  const ScopePlaneSpan *spans, uint32 nspans, SiftScopeWrite *out,
 			  ScopeChunkReader *old_ctree, uint64 old_off, uint64 old_len, uint64 old_start, uint64 old_raw_len,
 			  uint64 *out_off, uint64 *out_len, ScopeSubIndexPatch *patches, uint32 *npatches)
 {
@@ -519,7 +520,8 @@ pack_aux_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, Sif
 	if (pack_stopped(out))
 		return false;
 	*out_off = out->len;
-	*out_len = sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, stream_level(raw_len), out, old_ctree,
+	*out_len = sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, spans, nspans,
+											 out->mark != NULL ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(raw_len), out, old_ctree,
 											 old_ctree != NULL ? old_off : 0, old_ctree != NULL ? old_len : 0,
 											 old_ctree != NULL ? old_start : 0, old_ctree != NULL ? old_raw_len : 0,
 											 out_off, &patch);
@@ -830,7 +832,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 
 		if (nchunks == 1 && cold_data_len > 0 && hot_data_len > 0 &&
 			cold_data_len + hot_data_len <= SIFT_SCOPE_COMPACT_BYTES &&
-			em_raw_len == 0 && route_raw_len == 0 && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES)
+			em_raw_len == 0 && route_raw_len <= SIFT_SCOPE_CHUNK_BYTES && dict_raw_len <= SIFT_SCOPE_CHUNK_BYTES)
 		{
 			StringInfoData compact;
 			uint32		whole_crc = 0;
@@ -886,7 +888,7 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 	}
 
 	/* 4. Pack independent ZSTD sub-chunked sections: route, entity_month, dictionary (reusing unchanged sub-chunks) */
-	if (!pack_aux_subs(raw_obj, route_start, route_raw_len, out, old_ctree,
+	if (!pack_aux_subs(raw_obj, route_start, route_raw_len, spans, (uint32) nspans, out, old_ctree,
 				  old_ctree != NULL ? old_ctree->hdr.reserved[0] : 0, old_ctree != NULL ? old_ctree->hdr.reserved[1] : 0,
 				  old_ctree != NULL ? old_ctree->route_start : 0, old_ctree != NULL ? (old_ctree->tail_start - old_ctree->route_start) : 0,
 				  &cth.reserved[0], &cth.reserved[1], patches, &npatches))
@@ -896,12 +898,12 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		em_off = out->len;
 		em_len = sift_scope_em_pack(raw_obj, em_start, em_raw_len, em_sec_len, pair_data, out);
 	}
-	else if (!pack_aux_subs(raw_obj, em_start, em_raw_len, out, old_ctree,
+	else if (!pack_aux_subs(raw_obj, em_start, em_raw_len, NULL, 0, out, old_ctree,
 				  old_ctree != NULL ? old_ctree->em_off : 0, old_ctree != NULL ? old_ctree->em_len : 0,
 				  old_ctree != NULL ? old_ctree->em_start : 0, old_ctree != NULL ? (old_ctree->route_start - old_ctree->em_start) : 0,
 				  &em_off, &em_len, patches, &npatches))
 		goto cleanup;
-	if (!pack_aux_subs(raw_obj, dict_start, dict_raw_len, out, old_ctree,
+	if (!pack_aux_subs(raw_obj, dict_start, dict_raw_len, NULL, 0, out, old_ctree,
 				  old_ctree != NULL ? old_ctree->dict_off : 0, old_ctree != NULL ? old_ctree->dict_len : 0,
 				  old_ctree != NULL ? old_ctree->dict_start : 0, old_ctree != NULL ? (old_ctree->em_start - old_ctree->dict_start) : 0,
 				  &dict_off, &dict_len, patches, &npatches))

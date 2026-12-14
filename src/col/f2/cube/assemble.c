@@ -836,7 +836,10 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.l0_entries_sec = (SiftScopeSection) {0};
 
 	SiftPartContribWriter pcw = {0};
-	const bool	track_pcontrib = job->part_ids != NULL && (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	const bool	track_pcontrib = job->part_ids != NULL &&
+		(old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
+		sift_shape_needs_pcontrib(job->spec.shape) &&
+		sift_part_ids_has_multi(job->part_ids, job->nparts);
 	uint32		out_ord = 0;
 
 	if (track_pcontrib)

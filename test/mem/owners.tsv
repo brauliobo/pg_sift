@@ -123,8 +123,10 @@ agg/exec/scan.c	loop*3	agg_scan_ext
 agg/exists_plan.c	allocate loop*2	keys_covers_outer_filters sift_agg_exists_split
 agg/exists_plan.c	allocate*2	extend_shape
 agg/exists_plan.c	allocate*3 loop*2	extend_test_dim
-agg/exists_plan.c	loop	sub_rels
+agg/exists_plan.c	loop	add_dims collect_rel_on_clauses sub_rels
 agg/exists_plan.c	loop*2	elem_last_in_keys_plan left_dim_referenced_by_emptying sift_agg_exists_main_unique
+agg/exists_plan.c	loop*3	quals_of
+agg/exists_rel.c	loop	build_rel_dim_query sift_agg_exists_plain_rel_dim
 agg/explain.c	loop	dimension_names explain_lookup_reads explain_topn key_computed sift_agg_explain sift_agg_explain_group_keys sift_agg_explain_grouping sift_agg_explain_lookup_joins sift_agg_explain_rows_counted
 agg/explain.c	loop*2	explain_vet sift_agg_explain_topn_groups
 agg/explain_reads.c	loop	explain_members
@@ -781,7 +783,7 @@ agg/plan/const_keys.c	loop	all_sets_have const_of same_set_presence sift_agg_con
 agg/plan/cte.c	callback	agg_planner
 agg/plan/cte.c	loop	clear_cte_memo plan_with_fences
 agg/plan/cte_hoist.c	allocate	add_uncond_reach collect_deferred_walker
-agg/plan/cte_hoist.c	loop	next_hoisted_id plain_unnullable_forwarder sift_cte_parents_top_first sift_cte_tag_deferred_fences sift_cte_wrap_deferred_fences
+agg/plan/cte_hoist.c	loop	collect_q_jsonb_srf_exprs next_hoisted_id plain_unnullable_forwarder sift_cte_parents_top_first sift_cte_tag_deferred_fences sift_cte_wrap_deferred_fences
 agg/plan/cte_hoist.c	loop*2	sift_cte_resolve_uncond_reach_ctes
 agg/plan/cte_hoist.c	loop*3	body_reads_cte_unnullable
 agg/plan/cte_join_order.c	allocate*2	inspect_tree
@@ -798,12 +800,13 @@ agg/plan/cte_read_barrier.c	loop	barrier_quals_ok mat_barrier_from_walk
 agg/plan/cte_read_barrier.c	loop*2	barrier_op_args_ok join_on_pure_equijoin
 agg/plan/cte_read_barrier.c	loop*3	barrier_post_agg_qual_ok
 agg/plan/cte_read_body.c	loop	sift_cte_reader_covers_cols
-agg/plan/cte_read_eval.c	loop	append_fence_rtis count_union_arms sift_cte_note_exact_reader sift_cte_postagg_mat_dep_ok sift_cte_quiet_own_raises_ok tlist_raising_ok
+agg/plan/cte_read_eval.c	loop	append_fence_rtis count_union_arms sift_cte_note_exact_reader sift_cte_postagg_mat_dep_ok sift_cte_quiet_own_raises_ok subq_has_lateral_jsonb_srf tlist_raising_ok
 agg/plan/cte_read_fold.c	allocate	sift_cte_folded_cache
 agg/plan/cte_read_fold.c	allocate*2 loop	sift_cte_folded_query
 agg/plan/cte_read_left.c	loop	lat_sub_left_spine_ok sift_cte_lateral_subq_after_body_ok unwrap_relabel values_multi_nonempty
 agg/plan/cte_read_left.c	loop*2	left_nonempty_walk
-agg/plan/cte_read_props.c	loop	remap_seen_lhs_mutator sift_cte_trunc_unit_year_or_finer
+agg/plan/cte_read_props.c	loop	remap_seen_lhs_mutator sift_cte_series_query_safe sift_cte_trunc_unit_year_or_finer
+agg/plan/cte_read_props.c	loop*2	sift_cte_series_nonempty_ex
 agg/plan/cte_read_props.c	loop*5	sift_cte_exists_same_srf
 agg/plan/cte_read_series.c	allocate*3 loop*4	sift_cte_series_multi_ok values_query_inspect
 agg/plan/cte_read_series.c	loop	strip_sublink_ctes_walker tz_calendar_fn
@@ -3717,10 +3720,11 @@ col/f2/cube/dim.c	allocate*2	dim_grow
 col/f2/cube/dim.c	loop	ht_find ht_put key_cmp key_hash sift_idix_find sift_idix_note sift_scube_shape_dim_note sift_sdim_search sift_sdim_sub
 col/f2/cube/dim.c	loop*2	dim_group_merge sift_scube_dim_add_row sift_scube_dim_init_arr
 col/f2/cube/dim.c	loop*4	sift_scube_dim_merge_dims
-col/f2/cube/dirty.c	allocate	note sift_scope_sub_state_ensure_excl
+col/f2/cube/dirty.c	allocate	cold_ensure_excl note sift_scope_sub_state_ensure_excl
 col/f2/cube/dirty.c	allocate loop	note_pair_changes
+col/f2/cube/dirty.c	allocate*3	cold_ensure_kept
 col/f2/cube/dirty.c	allocate*4 loop*7	sift_scope_dirty_fast
-col/f2/cube/dirty.c	loop	apply_cube_meas_repair apply_month_table_repair load_node_months sift_scope_repair_l2_from_l1
+col/f2/cube/dirty.c	loop	apply_cube_meas_repair apply_month_table_repair load_node_months sift_pcontrib_fold_cold_l1 sift_scope_repair_l2_from_l1
 col/f2/cube/dirty.c	loop*3	apply_day_table_repair
 col/f2/cube/dirty.c	loop*5	sift_scope_apply_repair sift_scope_fold_repair
 col/f2/cube/dirty_sub.c	allocate	old_member_owned
@@ -3842,6 +3846,9 @@ col/f2/cube/pairmap.c	allocate*6 loop*5	sift_spm_build
 col/f2/cube/pairmap.c	loop	sift_spm_first_multi sift_spm_key_ordinal sift_spm_member_lower_bound sift_spm_next sift_spm_single_pct
 col/f2/cube/pairmap.c	loop*2	diff_pairs pairs_repeat sift_spm_owns_key
 col/f2/cube/pairmap.c	loop*3	diff_member
+col/f2/cube/part_contrib.c	allocate	pcontrib_ensure_excl
+col/f2/cube/part_contrib.c	loop	pcw_key_span
+col/f2/cube/part_contrib.h	loop	sift_part_ids_has_multi sift_parts_allow_part_align
 col/f2/cube/pool.c	allocate	sift_scpool_init_entries
 col/f2/cube/pool.c	allocate loop	sift_scpool_copy_blocks
 col/f2/cube/pool.c	allocate*2	append_ref
@@ -4008,6 +4015,7 @@ col/f2/derived/par.c	loop*2 read*3	collect_records
 col/f2/derived/par.c	write	stage_range
 col/f2/derived/refresh.c	allocate*2	sift_derived_refresh
 col/f2/derived/refresh.c	allocate*2 loop	move_idle_tail
+col/f2/derived/refresh.c	loop	checked_epochs
 col/f2/derived/refresh.c	loop read	live_tail_part
 col/f2/derived/refresh.c	loop*2	l1_parts_current
 col/f2/derived/schedule.c	allocate	run_schedule sift_derived_schedule
@@ -4801,7 +4809,7 @@ col/f2/scope/pack.c	loop	sift_f2_scope_ref
 col/f2/scope/pack_par.c	allocate loop*4	sift_scope_pack_small_run
 col/f2/scope/pack_par.c	allocate*2 loop	sift_scope_copy_reused_chunk
 col/f2/scope/pack_par.c	allocate*5 loop*2	pack_subs_core
-col/f2/scope/pack_par.c	allocate*6 loop*3	sift_scope_pack_or_reuse_subs
+col/f2/scope/pack_par.c	allocate*7 loop*3	sift_scope_pack_or_reuse_subs
 col/f2/scope/pack_par.c	loop	find_l1_span pack_loop small_pack_loop
 col/f2/scope/pairs.c	allocate	patch_members
 col/f2/scope/pairs.c	allocate loop*2	edited_two_hop

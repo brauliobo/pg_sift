@@ -640,7 +640,8 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 
 /* Packs an independent sub-chunked section (dict / entity_month / route), reusing unchanged 64 KiB sub-chunks verbatim from old_ctree */
 uint64
-sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len, int level, SiftScopeWrite *out,
+sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+							  const ScopePlaneSpan *spans, uint32 nspans, int level, SiftScopeWrite *out,
 							  ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_off, uint64 old_raw_len,
 							  uint64 *new_blob_off, ScopeSubIndexPatch *patch)
 {
@@ -655,15 +656,18 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	int			nthreads;
 	uint32		wsubs;
 	char	   *raw,
-			   *slots;
+			   *slots,
+			   *planes = NULL;
 	PackedSub  *subs;
 
 	*patch = (ScopeSubIndexPatch) {0};
 	*new_blob_off = out->len;
 	if (raw_len == 0)
 		return 0;
-	if (old_ctree == NULL || old_blob_len < sizeof(uint32) || old_raw_len == 0)
-		return sift_scope_pack_subs_to(raw_obj, start, raw_len, NULL, 0, level, out, NULL, patch);
+	if (old_ctree == NULL || old_blob_len < sizeof(uint32) || old_raw_len == 0 ||
+		(nspans > 0 && (old_ctree->nspans != nspans || old_raw_off != start ||
+						memcmp(old_ctree->spans, spans, (Size) nspans * sizeof(*spans)) != 0)))
+		return sift_scope_pack_subs_to(raw_obj, start, raw_len, spans, nspans, level, out, NULL, patch);
 
 	if (out->reference_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) && raw_len == old_raw_len &&
 		sift_scpool_same_source(raw_obj, start, raw_len, old_ctree, old_raw_off))
@@ -674,7 +678,7 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 
 	sift_scope_ctree_packed_read(old_ctree, old_blob_off, sizeof(old_nsub), &old_nsub);
 	if (old_nsub == 0 || (uint64) sizeof(uint32) + (uint64) old_nsub * sizeof(ScopeSubChunk) > old_blob_len)
-		return sift_scope_pack_subs_to(raw_obj, start, raw_len, NULL, 0, level, out, NULL, patch);
+		return sift_scope_pack_subs_to(raw_obj, start, raw_len, spans, nspans, level, out, NULL, patch);
 
 	nsub64 = (raw_len + SIFT_SCOPE_CHUNK_BYTES - 1) / SIFT_SCOPE_CHUNK_BYTES;
 	if (nsub64 > MaxAllocSize / sizeof(ScopeSubChunk))
@@ -715,6 +719,8 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 	raw = MemoryContextAllocHuge(CurrentMemoryContext, (Size) wsubs * SIFT_SCOPE_CHUNK_BYTES);
 	/* check-memory: allow one window of sub-chunks, bounded by an eighth of the maintenance memory */
 	slots = MemoryContextAllocHuge(CurrentMemoryContext, (Size) wsubs * cap);
+	if (nspans > 0)
+		planes = palloc((Size) nthreads * SIFT_SCOPE_CHUNK_BYTES);
 	subs = palloc((Size) wsubs * sizeof(PackedSub));
 
 	base_off = out->len;
@@ -728,9 +734,10 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 		const uint32 len = (uint32) Min((uint64) wsubs * SIFT_SCOPE_CHUNK_BYTES, raw_len - off);
 		PackWindow	w = {
 			.raw = raw, .start = start + off, .len = len, .nsub = Min(wsubs, nsub - first),
+			.spans = spans, .nspans = nspans,
 			.old_idx = old_idx, .old_nsub = old_nsub, .base_sub = first,
 			.old_raw_len = old_raw_len, .old_blob_len = old_blob_len,
-			.slots = slots, .cap = cap, .level = level, .subs = subs
+			.slots = slots, .cap = cap, .planes = planes, .level = level, .subs = subs
 		};
 
 		CHECK_FOR_INTERRUPTS();
@@ -744,12 +751,13 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 			if (subs[i].reused)
 			{
 				const uint32 old_packed = subs[i].clen;
+				const uint32 old_flags = old_idx[first + i].len & SIFT_SCOPE_SUB_PLANES;
 				char	   *dst = slots + (Size) i * cap;
 
 				sift_scope_ctree_packed_read(old_ctree,
 											 old_blob_off + old_idx[first + i].off, old_packed, dst);
 				sift_scope_write(out, dst, old_packed);
-				new_idx[first + i] = (ScopeSubChunk) {.off = sub_out_off, .len = old_packed, .crc = subs[i].crc};
+				new_idx[first + i] = (ScopeSubChunk) {.off = sub_out_off, .len = old_packed | old_flags, .crc = subs[i].crc};
 			}
 			else
 			{
@@ -758,11 +766,13 @@ sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uin
 				const char *src = comp ? slots + (Size) i * cap : raw + (Size) i * SIFT_SCOPE_CHUNK_BYTES;
 
 				sift_scope_write(out, src, take);
-				new_idx[first + i] = (ScopeSubChunk) {.off = sub_out_off, .len = take, .crc = subs[i].crc};
+				new_idx[first + i] = (ScopeSubChunk) {.off = sub_out_off, .len = take | (comp && subs[i].planes ? SIFT_SCOPE_SUB_PLANES : 0), .crc = subs[i].crc};
 			}
 		}
 	}
 	pfree(subs);
+	if (planes != NULL)
+		pfree(planes);
 	pfree(slots);
 	pfree(raw);
 	pfree(old_idx);

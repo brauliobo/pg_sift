@@ -505,7 +505,7 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 		{
 			take = Min(len, r->tail_start - off);
 			reader_sub_read(r, SIFT_SCOPE_STREAM_ROUTE, r->hdr.reserved[0], r->hdr.reserved[1],
-							r->tail_start - r->route_start, 0, false, off - r->route_start, take, dst);
+							r->tail_start - r->route_start, r->route_start, true, off - r->route_start, take, dst);
 		}
 		else if (off >= r->em_start)
 		{

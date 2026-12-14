@@ -341,6 +341,7 @@ extern void sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScope
 									  const ScopePlaneSpan *spans, uint32 nspans, int level,
 									  bool is_hot, ScopeChunkReader *old_ctree, ScopeKeyRangeChunk *chunks);
 extern uint64 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+											const ScopePlaneSpan *spans, uint32 nspans,
 											int level, SiftScopeWrite *out, ScopeChunkReader *old_ctree,
 											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_off, uint64 old_raw_len,
 											uint64 *new_blob_off, ScopeSubIndexPatch *patch);

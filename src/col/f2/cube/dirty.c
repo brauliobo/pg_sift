@@ -3,6 +3,7 @@
 #include "core/cmp.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/l1_meas.h"
 
 typedef struct Noted
@@ -544,4 +545,106 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 	sift_sday_free(&r_day);
 	sift_scope_sub_state_free(&r_ex);
 	return ok;
+}
+
+static void
+cold_ensure_kept(SiftScopeShape shape, bool has_time,
+				 SiftScopeCubeAcc **all, SiftScopeMonthTable **months, SiftScopeDayTable **days)
+{
+	if (*all != NULL)
+		return;
+	*all = palloc(sizeof(SiftScopeCubeAcc));
+	sift_scube_init(*all, shape);
+	if (has_time)
+	{
+		*months = palloc(sizeof(SiftScopeMonthTable));
+		sift_smonth_init(*months);
+		*days = palloc(sizeof(SiftScopeDayTable));
+		sift_sday_init(*days);
+	}
+}
+
+static void
+cold_ensure_excl(SiftKeyExcl **ex, SiftScopeShape shape)
+{
+	if (*ex != NULL)
+		return;
+	*ex = palloc(sizeof(SiftKeyExcl));
+	sift_scube_init(&(*ex)->all, shape);
+	sift_smonth_init(&(*ex)->months);
+	sift_sday_init(&(*ex)->days);
+}
+
+/* Fold kept (cold) L1 nodes for partition-local refresh (full cubes when shape has no dims, else day cubes only). */
+bool
+sift_pcontrib_fold_cold_l1(const SiftScopeMeta *old, const SiftScopeL2Root *r,
+						   const uint64 *dirty_parts, uint32 ndirty_parts,
+						   SiftScopeShape shape, bool fold_cubes, bool fold_days, bool dual,
+						   SiftScopeCubeAcc **kept_all, SiftScopeMonthTable **kept_months,
+						   SiftScopeDayTable **kept_days, SiftKeyExcl **kept_excl)
+{
+	const bool	has_time = old->hdr.time_leaf >= 0;
+
+	for (uint32 i = 0; i < r->l1_count; i++)
+	{
+		SiftScopeL1Node nb;
+		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &nb);
+		const uint64 pid = sift_scope_node_part_id(old, nd);
+
+		if (pid == 0 || sift_u64_in_sorted(dirty_parts, ndirty_parts, pid))
+			continue;
+		cold_ensure_kept(shape, has_time, kept_all, kept_months, kept_days);
+		if (fold_cubes)
+		{
+			SiftScopeCubeAcc na;
+			SiftScopeMonthTable nm;
+			SiftScopeDayTable ndays;
+			SiftKeySubState nex = {.shape = shape};
+
+			if (!sift_scope_load_l1_node_state(old, nd, shape, dual, &na, &nm, &ndays, &nex))
+				return false;
+			sift_scube_merge(*kept_all, &na, NULL);
+			sift_scube_free(&na);
+			if (*kept_months != NULL)
+				sift_smonth_merge(*kept_months, shape, &nm, NULL);
+			sift_smonth_free(&nm);
+			if (*kept_days != NULL)
+				sift_sday_merge(*kept_days, shape, &ndays, NULL);
+			sift_sday_free(&ndays);
+			if (dual && nex.excl != NULL)
+			{
+				cold_ensure_excl(kept_excl, shape);
+				sift_scube_merge(&(*kept_excl)->all, &nex.excl->all, NULL);
+				sift_smonth_merge(&(*kept_excl)->months, shape, &nex.excl->months, NULL);
+				sift_sday_merge(&(*kept_excl)->days, shape, &nex.excl->days, NULL);
+				sift_scope_sub_state_free(&nex);
+			}
+		}
+		else if (fold_days)
+		{
+			const uint32 base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+			const uint64 blk_off = sift_scope_l1_base(old, nd);
+			char	   *owned = NULL;
+			bool		ok = true;
+
+			if (nd->day_len > 0 && *kept_days != NULL)
+			{
+				const char *bytes = sift_scope_bytes_view(&old->l1, blk_off + (nd->day_off - base), nd->day_len, &owned);
+
+				ok = sift_l1_days_read(bytes, nd->day_len, *kept_days);
+				if (owned != NULL) { pfree(owned); owned = NULL; }
+			}
+			if (ok && dual && nd->excl_len > 0 && kept_excl != NULL)
+			{
+				const char *bytes = sift_scope_bytes_view(&old->l1, blk_off + (nd->excl_off - base), nd->excl_len, &owned);
+
+				cold_ensure_excl(kept_excl, shape);
+				ok = sift_l1_excl_fold(bytes, nd->excl_len, NULL, NULL, &(*kept_excl)->days);
+				if (owned != NULL) pfree(owned);
+			}
+			if (!ok)
+				return false;
+		}
+	}
+	return true;
 }

@@ -68,6 +68,11 @@ input_add(SiftScopeCursor *scan, const SiftPartDesc *d, uint64 part_id)
 			in->first_part_id = part_id;
 		else if (in->first_part_id != part_id)
 			in->multi_part_ids = true;
+		if (part_id != in->last_part_id)
+		{
+			in->last_part_id = part_id;
+			in->ndistinct_parts++;
+		}
 	}
 }
 
@@ -211,9 +216,12 @@ void
 sift_f2s_cursor_source(SiftScopeCursor *scan)
 {
 	const SiftScopeInput *in = scan->input;
+	const bool	part_align = in->ndistinct_parts <= 1 ||
+		(uint64) in->granules >= (uint64) in->ndistinct_parts * SIFT_SCOPE_L1_MIN;
 
 	scan->source = (SiftScopePartSource) {.nparts = in->nparts,.granules = in->granules,.max_gen = in->max_gen,
-		.multi_part_ids = in->multi_part_ids,.arg = scan,.write_owners = write_owners,.write = write_parts};
+		.multi_part_ids = part_align && in->multi_part_ids,.arg = scan,
+		.write_owners = part_align ? write_owners : NULL,.write = write_parts};
 }
 
 static void

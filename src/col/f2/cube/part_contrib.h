@@ -15,6 +15,57 @@ sift_scope_is_part_aligned(const SiftScopeMeta *m)
 		m->part_owner.len == (uint64) m->hdr.nparts * sizeof(uint64);
 }
 
+/* Under L1_MEAS_ONLY, L1 nodes omit only dims/rollups/dsets; when none exist, L1 is already full-shape. */
+static inline bool
+sift_shape_needs_pcontrib(SiftScopeShape shape)
+{
+	return shape.ndims > 0 || shape.nrollups > 0 || shape.ndsets > 0;
+}
+
+static inline bool
+sift_part_ids_has_multi(const uint64 *part_ids, uint32 n)
+{
+	uint64		first = 0;
+
+	if (part_ids == NULL || n < 2)
+		return false;
+	for (uint32 i = 0; i < n; i++)
+	{
+		if (part_ids[i] == 0)
+			continue;
+		if (first == 0)
+			first = part_ids[i];
+		else if (part_ids[i] != first)
+			return true;
+	}
+	return false;
+}
+
+/*
+ * Partition-align L1 nodes when the input is single-partition (no extra splits) or each
+ * partition averages at least SIFT_SCOPE_L1_MIN granules so L1 nodes stay well-amortized.
+ */
+static inline bool
+sift_parts_allow_part_align(const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts)
+{
+	uint64		total_grans = 0;
+	uint32		ndistinct = 0;
+	uint64		prev = 0;
+
+	if (part_ids == NULL || nparts == 0)
+		return false;
+	for (uint32 i = 0; i < nparts; i++)
+	{
+		total_grans += parts[i].ngranules;
+		if (part_ids[i] != 0 && part_ids[i] != prev)
+		{
+			prev = part_ids[i];
+			ndistinct++;
+		}
+	}
+	return ndistinct <= 1 || total_grans >= (uint64) ndistinct * SIFT_SCOPE_L1_MIN;
+}
+
 extern uint64 sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i);
 extern uint64 sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, uint32 nparts, uint32 gidx);
 extern uint64 sift_scope_granule_part_id(const SiftScopeMeta *m, uint32 gidx);
@@ -35,6 +86,11 @@ extern bool sift_pcontrib_fold_blob(const char *bytes, uint32 len, SiftScopeShap
 extern bool sift_pcontrib_read_hdr(const SiftScopeSection *sec, SiftScopePartContribHdr *hdr);
 extern void sift_pcontrib_key_range(const SiftScopeSection *sec, const SiftScopePartContribHdr *hdr,
 									uint32 key_ord, uint32 *lo_out, uint32 *hi_out);
+extern bool sift_pcontrib_fold_cold_l1(const SiftScopeMeta *old, const SiftScopeL2Root *r,
+									   const uint64 *dirty_parts, uint32 ndirty_parts,
+									   SiftScopeShape shape, bool fold_cubes, bool fold_days, bool dual,
+									   SiftScopeCubeAcc **kept_all, SiftScopeMonthTable **kept_months,
+									   SiftScopeDayTable **kept_days, SiftKeyExcl **kept_excl);
 extern bool sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 old_ord,
 									const uint64 *dirty_parts, uint32 ndirty_parts,
 									SiftScopeShape shape,

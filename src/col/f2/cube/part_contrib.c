@@ -11,6 +11,17 @@
 #include "col/f2/cube/part_contrib.h"
 
 static void
+pcontrib_ensure_excl(SiftKeyExcl **ex, SiftScopeShape shape)
+{
+	if (*ex != NULL)
+		return;
+	*ex = palloc(sizeof(SiftKeyExcl));
+	sift_scube_init(&(*ex)->all, shape);
+	sift_smonth_init(&(*ex)->months);
+	sift_sday_init(&(*ex)->days);
+}
+
+static void
 pcontrib_free_excl(SiftKeyExcl **ex)
 {
 	if (*ex == NULL)
@@ -214,26 +225,26 @@ sift_pcontrib_encode(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *mon
 	}
 	if (excl_all != NULL && excl_all->row_count > 0)
 	{
+		SiftScopeDayTable empty_days = {0};
+
 		mark = out->len;
-		sift_l1_excl_write(excl_all, excl_months, excl_days, out);
+		sift_l1_excl_write(excl_all, excl_months, excl_days != NULL ? excl_days : &empty_days, out);
 		hdr.excl_len = (uint32) (out->len - mark);
 	}
 	memcpy(out->data + hdr_pos, &hdr, sizeof(hdr));
 }
 
 static void
-pcontrib_encode_state(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days,
+pcontrib_encode_state(SiftScopeCubeAcc *all, SiftScopeMonthTable *months,
 					  SiftKeyExcl **excl, StringInfo out)
 {
 	sift_smonth_sort(months);
-	sift_sday_sort(days);
-	sift_pcontrib_encode(all, months, days,
+	sift_pcontrib_encode(all, months, NULL,
 						 *excl != NULL ? &(*excl)->all : NULL,
 						 *excl != NULL ? &(*excl)->months : NULL,
-						 *excl != NULL ? &(*excl)->days : NULL, out);
+						 NULL, out);
 	sift_scube_free(all);
 	sift_smonth_free(months);
-	sift_sday_free(days);
 	pcontrib_free_excl(excl);
 }
 
@@ -242,7 +253,6 @@ sift_pcontrib_encode_l2(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32
 {
 	SiftScopeCubeAcc all;
 	SiftScopeMonthTable months;
-	SiftScopeDayTable days;
 	SiftKeyExcl *excl = NULL;
 	const bool	has_time = m->hdr.time_leaf >= 0;
 	const bool	dual = (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
@@ -251,7 +261,6 @@ sift_pcontrib_encode_l2(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32
 		return false;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcontrib_encode_l2_visits, count));
 	sift_smonth_init(&months);
-	sift_sday_init(&days);
 	if (has_time && r->nmonths > 0)
 	{
 		const uint64 dir_off = sift_scope_l2_month_dir_off(r);
@@ -266,18 +275,15 @@ sift_pcontrib_encode_l2(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32
 			{
 				sift_scube_free(&all);
 				sift_smonth_free(&months);
-				sift_sday_free(&days);
 				return false;
 			}
 			sift_smonth_merge_cube(&months, all.shape, cell.month_id, &mc, NULL);
 			sift_scube_free(&mc);
 		}
 	}
-	if (has_time && m->dayblocks.len > 0)
-		sift_scope_dayblocks_unpack_key(m, ord, &days);
 	if (dual && m->excl.len > 0)
 		sift_scope_excl_merge_key(m, ord, all.shape, &excl);
-	pcontrib_encode_state(&all, &months, &days, &excl, out);
+	pcontrib_encode_state(&all, &months, &excl, out);
 	return true;
 }
 
@@ -346,13 +352,7 @@ sift_pcontrib_fold_blob(const char *bytes, uint32 len, SiftScopeShape shape,
 	{
 		SiftScopeCubeAcc ea;
 
-		if (*excl == NULL)
-		{
-			*excl = palloc(sizeof(SiftKeyExcl));
-			sift_scube_init(&(*excl)->all, shape);
-			sift_smonth_init(&(*excl)->months);
-			sift_sday_init(&(*excl)->days);
-		}
+		pcontrib_ensure_excl(excl, shape);
 		if (!sift_l1_excl_fold(bytes + pos, hdr.excl_len, &ea, &(*excl)->months, &(*excl)->days))
 			return false;
 		sift_scube_merge(&(*excl)->all, &ea, NULL);
@@ -416,8 +416,7 @@ sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint
 	SiftScopePartContribHdr hdr;
 	const bool	has_time = old->hdr.time_leaf >= 0;
 	const bool	dual = (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-	uint32		lo = 0,
-				hi = 0;
+	uint32		lo = 0, hi = 0;
 
 	*kept_all = NULL;
 	*kept_months = NULL;
@@ -430,48 +429,76 @@ sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint
 		sift_pcontrib_key_range(&old->part_contrib, &hdr, old_ord, &lo, &hi);
 	if (lo == hi)
 	{
-		const uint64 pid = pcontrib_single_part_id(old, r);
-		StringInfoData buf;
-		bool		ok;
-
-		if (pid == 0 || sift_u64_in_sorted(dirty_parts, ndirty_parts, pid))
-			return true;
-		initStringInfo(&buf);
-		ok = sift_pcontrib_encode_l2(old, r, old_ord, &buf);
-		if (ok)
+		if (!sift_shape_needs_pcontrib(shape))
 		{
-			pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days);
-			ok = sift_pcontrib_fold_blob(buf.data, (uint32) buf.len, shape, has_time, dual,
-										 *kept_all, *kept_months, *kept_days, kept_excl);
+			if (!sift_pcontrib_fold_cold_l1(old, r, dirty_parts, ndirty_parts, shape, true, has_time, dual,
+											kept_all, kept_months, kept_days, kept_excl))
+				return false;
 		}
-		pfree(buf.data);
-		return ok;
-	}
-	for (uint32 i = lo; i < hi; i++)
-	{
-		SiftScopePartContribEntry e;
-		char	   *owned = NULL;
-		const char *bytes;
-		bool		ok;
+		else
+		{
+			const uint64 pid = pcontrib_single_part_id(old, r);
+			StringInfoData buf;
+			bool		ok;
 
-		sift_scope_bytes_read(&old->part_contrib, hdr.dir_off + (uint64) i * sizeof(e), sizeof(e), &e);
-		if (sift_u64_in_sorted(dirty_parts, ndirty_parts, e.part_id))
-			continue;
-		pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days);
-		if (!sift_scope_bytes_fit(&old->part_contrib, e.cube_off, e.cube_len))
-			return false;
-		bytes = sift_scope_bytes_view(&old->part_contrib, e.cube_off, e.cube_len, &owned);
-		ok = sift_pcontrib_fold_blob(bytes, e.cube_len, shape, has_time, dual,
-									 *kept_all, *kept_months, *kept_days, kept_excl);
-		if (owned != NULL)
-			pfree(owned);
-		if (!ok)
+			if (pid == 0 || sift_u64_in_sorted(dirty_parts, ndirty_parts, pid))
+				return true;
+			initStringInfo(&buf);
+			ok = sift_pcontrib_encode_l2(old, r, old_ord, &buf);
+			if (ok)
+			{
+				pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days);
+				ok = sift_pcontrib_fold_blob(buf.data, (uint32) buf.len, shape, has_time, dual,
+											 *kept_all, *kept_months, *kept_days, kept_excl);
+			}
+			pfree(buf.data);
+			if (ok && has_time)
+				ok = sift_pcontrib_fold_cold_l1(old, r, dirty_parts, ndirty_parts, shape, false, true, dual,
+												kept_all, kept_months, kept_days, kept_excl);
+			if (!ok)
+				return false;
+		}
+	}
+	else
+	{
+		bool		any_blob_days = false;
+
+		for (uint32 i = lo; i < hi; i++)
+		{
+			SiftScopePartContribEntry e;
+			char	   *owned = NULL;
+			const char *bytes;
+			SiftScopePartContribBlobHdr bhdr;
+			bool		ok;
+
+			sift_scope_bytes_read(&old->part_contrib, hdr.dir_off + (uint64) i * sizeof(e), sizeof(e), &e);
+			if (sift_u64_in_sorted(dirty_parts, ndirty_parts, e.part_id))
+				continue;
+			pcontrib_init_kept(shape, has_time, kept_all, kept_months, kept_days);
+			if (!sift_scope_bytes_fit(&old->part_contrib, e.cube_off, e.cube_len))
+				return false;
+			bytes = sift_scope_bytes_view(&old->part_contrib, e.cube_off, e.cube_len, &owned);
+			if (e.cube_len >= sizeof(bhdr))
+			{
+				memcpy(&bhdr, bytes, sizeof(bhdr));
+				if (bhdr.days_len > 0)
+					any_blob_days = true;
+			}
+			ok = sift_pcontrib_fold_blob(bytes, e.cube_len, shape, has_time, dual,
+										 *kept_all, *kept_months, *kept_days, kept_excl);
+			if (owned != NULL)
+				pfree(owned);
+			if (!ok)
+				return false;
+		}
+		if (has_time && !any_blob_days && *kept_all != NULL &&
+			!sift_pcontrib_fold_cold_l1(old, r, dirty_parts, ndirty_parts, shape, false, true, dual,
+										kept_all, kept_months, kept_days, kept_excl))
 			return false;
 	}
-	if (*kept_months != NULL)
-		sift_smonth_sort(*kept_months);
-	if (*kept_days != NULL)
-		sift_sday_sort(*kept_days);
+	if (*kept_months != NULL) sift_smonth_sort(*kept_months);
+	if (*kept_days != NULL) sift_sday_sort(*kept_days);
+	if (*kept_excl != NULL) { sift_smonth_sort(&(*kept_excl)->months); sift_sday_sort(&(*kept_excl)->days); }
 	return true;
 }
 
@@ -593,24 +620,39 @@ pcw_sorted_at(const SiftScopeSection *sorted, uint32 i)
 	return e;
 }
 
+static uint32
+pcw_key_span(const SiftScopeSection *sorted, uint32 n, uint32 i, bool *multi)
+{
+	const SiftScopePartContribEntry first = pcw_sorted_at(sorted, i);
+
+	*multi = false;
+	while (++i < n)
+	{
+		const SiftScopePartContribEntry e = pcw_sorted_at(sorted, i);
+
+		if (e.key_ord != first.key_ord)
+			break;
+		*multi |= e.part_id != first.part_id;
+	}
+	return i;
+}
+
 static void
-pcw_merge_group(SiftPartContribWriter *w, const SiftScopeSection *src_sec, const SiftScopeSection *sorted,
+pcw_merge_group(SiftScopePool *dst, const SiftScopeSection *src_sec, const SiftScopeSection *sorted,
 				uint32 g_lo, uint32 g_hi, SiftScopeShape shape, bool has_time, bool dual_excl,
 				MemoryContext merge_cx, SiftScopePartContribEntry *out_entry)
 {
 	MemoryContext old = MemoryContextSwitchTo(merge_cx);
 	SiftScopeCubeAcc all;
 	SiftScopeMonthTable months;
-	SiftScopeDayTable days;
 	SiftKeyExcl *excl = NULL;
 	StringInfoData buf;
 	const SiftScopePartContribEntry first = pcw_sorted_at(sorted, g_lo);
-	const uint64 off = w->blob_pool.len;
+	const uint64 off = dst->len;
 
 	sift_scube_init(&all, shape);
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcw_merge_group_visits, count));
 	sift_smonth_init(&months);
-	sift_sday_init(&days);
 	for (uint32 i = g_lo; i < g_hi; i++)
 	{
 		const SiftScopePartContribEntry e = pcw_sorted_at(sorted, i);
@@ -618,14 +660,14 @@ pcw_merge_group(SiftPartContribWriter *w, const SiftScopeSection *src_sec, const
 		const char *bytes = sift_scope_bytes_view(src_sec, e.cube_off, e.cube_len, &owned);
 
 		SIFT_INVARIANT(sift_pcontrib_fold_blob(bytes, e.cube_len, shape, has_time, dual_excl,
-											   &all, &months, &days, &excl),
+											   &all, &months, NULL, &excl),
 					   "scope part contrib: damaged contribution blob");
 		if (owned != NULL)
 			pfree(owned);
 	}
 	initStringInfo(&buf);
-	pcontrib_encode_state(&all, &months, &days, &excl, &buf);
-	sift_scpool_append(&w->blob_pool, buf.data, (uint64) buf.len);
+	pcontrib_encode_state(&all, &months, &excl, &buf);
+	sift_scpool_append(dst, buf.data, (uint64) buf.len);
 	*out_entry = (SiftScopePartContribEntry) {
 		.key_ord = first.key_ord,
 		.cube_len = (uint32) buf.len,
@@ -642,7 +684,7 @@ sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, b
 {
 	uint32		out_n = 0;
 	SiftScopeSection sorted, pool_sec, dir_sec;
-	SiftScopePool dir_pool;
+	SiftScopePool dir_pool, dst;
 	SiftScopePartContribHdr hdr;
 	MemoryContext merge_cx;
 	uint32		n;
@@ -655,56 +697,40 @@ sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, b
 	n = (uint32) (sorted.len / sizeof(SiftScopePartContribEntry));
 	pool_sec = sift_scpool_section(&w->blob_pool);
 	sift_scpool_init(&dir_pool, w->cx, w->pool_inline);
-	if (w->entry_sort.budget != NULL)
-		sift_scpool_attach_budget(&dir_pool, w->entry_sort.budget);
+	sift_scpool_attach_budget(&dir_pool, w->entry_sort.budget);
+	sift_scpool_init(&dst, w->cx, w->pool_inline);
+	sift_scpool_attach_budget(&dst, w->entry_sort.budget);
 	merge_cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "scope pcontrib merge");
 	for (uint32 i = 0; i < n;)
 	{
-		const uint32 kord = pcw_sorted_at(&sorted, i).key_ord;
-		uint32		k_end = i,
-					nparts_key = 0;
-		uint64		prev_pid = 0;
+		bool multi;
+		const uint32 end = pcw_key_span(&sorted, n, i, &multi);
 
-		while (k_end < n)
+		if (drop_single_part && !multi)
+			i = end;
+		while (i < end)
 		{
-			const SiftScopePartContribEntry e = pcw_sorted_at(&sorted, k_end);
+			SiftScopePartContribEntry e = pcw_sorted_at(&sorted, i);
+			uint32 next = i + 1;
 
-			if (e.key_ord != kord)
-				break;
-			if (nparts_key == 0 || e.part_id != prev_pid)
+			while (next < end && pcw_sorted_at(&sorted, next).part_id == e.part_id)
+				next++;
+			if (next == i + 1)
 			{
-				prev_pid = e.part_id;
-				nparts_key++;
-			}
-			k_end++;
-		}
-		if (drop_single_part && nparts_key < 2)
-		{
-			i = k_end;
-			continue;
-		}
-		for (uint32 j = i; j < k_end;)
-		{
-			const SiftScopePartContribEntry ej = pcw_sorted_at(&sorted, j);
-			uint32		g_end = j + 1;
+				const uint64 off = dst.len;
 
-			while (g_end < k_end && pcw_sorted_at(&sorted, g_end).part_id == ej.part_id)
-				g_end++;
-			if (g_end == j + 1)
-				sift_scpool_append(&dir_pool, &ej, sizeof(ej));
+				sift_scpool_append_section(&dst, &pool_sec, e.cube_off, e.cube_len);
+				e.cube_off = off;
+			}
 			else
-			{
-				SiftScopePartContribEntry merged;
-
-				pcw_merge_group(w, &pool_sec, &sorted, j, g_end, shape, has_time, dual_excl, merge_cx, &merged);
-				pool_sec = sift_scpool_section(&w->blob_pool);
-				sift_scpool_append(&dir_pool, &merged, sizeof(merged));
-			}
+				pcw_merge_group(&dst, &pool_sec, &sorted, i, next, shape, has_time, dual_excl, merge_cx, &e);
+			sift_scpool_append(&dir_pool, &e, sizeof(e));
 			out_n++;
-			j = g_end;
+			i = next;
 		}
-		i = k_end;
 	}
+	sift_scpool_close(&w->blob_pool);
+	w->blob_pool = dst;
 	MemoryContextDelete(merge_cx);
 	sift_scsort_close(&w->entry_sort);
 	memset(&w->entry_sort, 0, sizeof(w->entry_sort));
@@ -713,11 +739,7 @@ sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, b
 		sift_scpool_close(&dir_pool);
 		return;
 	}
-	hdr = (SiftScopePartContribHdr) {
-		.magic = SIFT_PART_CONTRIB_MAGIC,
-		.nentries = out_n,
-		.dir_off = w->blob_pool.len
-	};
+	hdr = (SiftScopePartContribHdr) {.magic = SIFT_PART_CONTRIB_MAGIC, .nentries = out_n, .dir_off = w->blob_pool.len};
 	dir_sec = sift_scpool_section(&dir_pool);
 	sift_scpool_append_section(&w->blob_pool, &dir_sec, 0, dir_sec.len);
 	sift_scpool_close(&dir_pool);
@@ -731,33 +753,32 @@ sift_sbld_pcontrib_flush_key(SiftScopeBuild *b, KeyAcc *k)
 	const bool	has_excl = k->excl != NULL && k->excl->all.row_count > 0;
 	StringInfoData buf;
 
-	if (!b->has_part_ids || !b->multi_part_ids || !sift_sbld_l1_meas_only(b) || k->open_part_id == 0)
+	if (!sift_sbld_track_pcontrib(b) || k->open_part_id == 0)
 		return;
 	if (k->l2_all.row_count == 0 && !has_excl)
 		return;
 	if (!b->pcw.inited)
 		sift_pcw_init_budget(&b->pcw, b->run_cx, b->l1pool.limit, b->pool_budget);
 	sift_smonth_sort(&k->l2_months);
-	sift_sday_sort(&k->l2_days);
 	if (has_excl)
-	{
 		sift_smonth_sort(&k->excl->months);
-		sift_sday_sort(&k->excl->days);
-	}
 	initStringInfo(&buf);
-	sift_pcontrib_encode(&k->l2_all, &k->l2_months, &k->l2_days,
+	/* Days stay in L1 nodes (full-shape) so omitting them avoids disk bloat and drop_l2 double-counting. */
+	sift_pcontrib_encode(&k->l2_all, &k->l2_months, NULL,
 						 has_excl ? &k->excl->all : NULL,
 						 has_excl ? &k->excl->months : NULL,
-						 has_excl ? &k->excl->days : NULL, &buf);
+						 NULL, &buf);
 	sift_pcw_add_bytes(&b->pcw, k->ord, k->open_part_id, buf.data, (uint32) buf.len);
 	pfree(buf.data);
-	sift_scube_free(&k->l2_all);
-	sift_scube_init(&k->l2_all, b->spec.shape);
-	sift_smonth_free(&k->l2_months);
-	sift_smonth_init(&k->l2_months);
-	sift_sday_free(&k->l2_days);
-	sift_sday_init(&k->l2_days);
-	sift_sbld_excl_free(&k->excl);
+	sift_scube_free(&k->l2_all); sift_scube_init(&k->l2_all, b->spec.shape);
+	sift_smonth_free(&k->l2_months); sift_smonth_init(&k->l2_months);
+	if (k->excl != NULL)
+	{
+		sift_scube_free(&k->excl->all); sift_scube_init(&k->excl->all, b->spec.shape);
+		sift_smonth_free(&k->excl->months); sift_smonth_init(&k->excl->months);
+		if (k->excl->days.n == 0 && k->spill.file < 0)
+			sift_sbld_excl_free(&k->excl);
+	}
 	k->pcontrib_flushed = true;
 }
 
@@ -814,11 +835,7 @@ sift_sbld_part_switch(SiftScopeBuild *b, KeyAcc *k)
 {
 	if (!b->has_part_ids || b->cur_part_id == 0)
 		return;
-	if (k->open_part_id == 0)
-	{
-		k->open_part_id = b->cur_part_id;
-		return;
-	}
+	if (k->open_part_id == 0) { k->open_part_id = b->cur_part_id; return; }
 	if (k->open_part_id == b->cur_part_id)
 		return;
 	b->multi_part_ids = true;
@@ -865,16 +882,19 @@ sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter 
 	const SiftScopeMeta *m0 = job->src[0].meta;
 	const bool	has_time = job->spec->time_leaf >= 0;
 	const bool	dual = (m0->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
+	const bool	has_multi = (job->part_ids != NULL && sift_part_ids_has_multi(job->part_ids, job->nparts)) ||
+		(job->spec->source != NULL && job->spec->source->multi_part_ids);
 	uint64		total_keys = 0;
 
 	*out_sec = (SiftScopeSection) {0};
-	if (job->nsrc == 0 || (m0->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) == 0)
+	if (job->nsrc == 0 || (m0->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 ||
+		!sift_shape_needs_pcontrib(job->spec->shape) || !has_multi)
 		return;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcontrib_merge_sources_visits, count));
 	for (uint32 s = 0; s < job->nsrc; s++)
 		total_keys += job->src[s].meta->hdr.nkeys;
 	pos = palloc0(sizeof(uint32) * job->nsrc);
-	sift_pcw_init(pcw, CurrentMemoryContext, pool_limit);
+	sift_pcw_init_budget(pcw, CurrentMemoryContext, pool_limit, job->spec->pool_budget);
 	for (uint64 step = 0; step < total_keys; step++)
 	{
 		bool		have = false;
@@ -883,35 +903,27 @@ sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter 
 		for (uint32 s = 0; s < job->nsrc; s++)
 		{
 			const SiftScopeMeta *m = job->src[s].meta;
+			const SiftScopeL2Root *r;
 
-			if (pos[s] < m->hdr.nkeys)
-			{
-				const SiftScopeL2Root *r = sift_scope_root_at(m, pos[s], &(SiftScopeL2Root) {0});
-
-				if (!have || r->scope_key < min_key)
-				{
-					min_key = r->scope_key;
-					have = true;
-				}
-			}
+			if (pos[s] >= m->hdr.nkeys)
+				continue;
+			r = sift_scope_root_at(m, pos[s], &(SiftScopeL2Root) {0});
+			if (!have || r->scope_key < min_key)
+				min_key = r->scope_key, have = true;
 		}
 		if (!have)
 			break;
 		for (uint32 s = 0; s < job->nsrc; s++)
 		{
 			const SiftScopeMeta *m = job->src[s].meta;
+			SiftScopeL2Root rbuf;
+			const SiftScopeL2Root *r;
 
-			if (pos[s] < m->hdr.nkeys)
-			{
-				SiftScopeL2Root rbuf;
-				const SiftScopeL2Root *r = sift_scope_root_at(m, pos[s], &rbuf);
-
-				if (r->scope_key == min_key)
-				{
-					sift_pcw_copy_key_filtered(pcw, dst_ord, m, r, pos[s], NULL, 0);
-					pos[s]++;
-				}
-			}
+			if (pos[s] >= m->hdr.nkeys)
+				continue;
+			r = sift_scope_root_at(m, pos[s], &rbuf);
+			if (r->scope_key == min_key)
+				sift_pcw_copy_key_filtered(pcw, dst_ord, m, r, pos[s]++, NULL, 0);
 		}
 		dst_ord++;
 	}
@@ -936,10 +948,8 @@ bool
 sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 						   SiftKeyPlan *p, bool force_local)
 {
-	uint64	   *node_pids,
-			   *dparts;
-	uint32		ndparts = 0,
-				ncold = 0;
+	uint64	   *node_pids, *dparts;
+	uint32		ndparts = 0, ncold = 0;
 
 	if (!sift_scope_is_part_aligned(old) || p->old == NULL || p->old->l1_count == 0)
 		return false;
@@ -952,30 +962,18 @@ sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *s
 		const uint64 pid = sift_scope_node_part_id(old, nd);
 
 		if (pid == 0)
-		{
-			pfree(node_pids);
-			pfree(dparts);
-			return false;
-		}
+			goto fail;
 		node_pids[i] = pid;
 		if (p->dirty_node[i] || (p->dirty_refs != NULL && p->dirty_refs[i] != 0))
 			dparts[ndparts++] = pid;
 	}
 	if (ndparts == 0)
-	{
-		pfree(node_pids);
-		pfree(dparts);
-		return false;
-	}
+		goto fail;
 	ndparts = sift_u64_sort_dedup(dparts, ndparts);
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 		ncold += !sift_u64_in_sorted(dparts, ndparts, node_pids[i]);
 	if (ncold == 0 && !force_local)
-	{
-		pfree(node_pids);
-		pfree(dparts);
-		return false;
-	}
+		goto fail;
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 		if (sift_u64_in_sorted(dparts, ndparts, node_pids[i]))
 		{
@@ -994,4 +992,8 @@ sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *s
 	p->rebuilt_parts = dparts;
 	p->nrebuilt_parts = ndparts;
 	return true;
+fail:
+	pfree(node_pids);
+	pfree(dparts);
+	return false;
 }
