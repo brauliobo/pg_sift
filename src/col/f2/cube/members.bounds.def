@@ -1,0 +1,50 @@
+{
+  "operation": "scope.build",
+  "feature": "scope member months",
+  "variant": "members",
+  "entry": "col/f2/cube/ent_month.c@sift_em_finish",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "members",
+  "phase": "members",
+  "participants": "leader+workers",
+  "owners": [
+    "col/f2/cube/ent_month.c@em_hll_union",
+    "col/f2/cube/ent_month.c@sift_em_finish",
+    "col/f2/cube/ent_month.c@sift_em_spill",
+    "col/f2/cube/ent_month_read.c@sift_em_split",
+    "col/f2/cube/ent_month_read.c@sift_em_stitch",
+    "col/f2/cube/merge_par.c@merge_members",
+    "col/f2/cube/merge_par.c@stitch_members"
+  ],
+  "windows": 1,
+  "inputs": {
+    "members": "count"
+  },
+  "measured": {},
+  "site": "col/f2/cube/ent_month.c@sift_em_finish",
+  "sites": {
+    "em_hll_union.visits": "col/f2/cube/ent_month.c@em_hll_union",
+    "em_finish.visits": "col/f2/cube/ent_month.c@sift_em_finish",
+    "em_spill.visits": "col/f2/cube/ent_month.c@sift_em_spill",
+    "em_split.visits": "col/f2/cube/ent_month_read.c@sift_em_split",
+    "em_stitch.visits": "col/f2/cube/ent_month_read.c@sift_em_stitch",
+    "merge_members.visits": "col/f2/cube/merge_par.c@merge_members",
+    "stitch_members.visits": "col/f2/cube/merge_par.c@stitch_members"
+  },
+  "resources": [
+    ["em_hll_union.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["em_finish.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["em_spill.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["em_split.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["em_stitch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["merge_members.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stitch_members.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_build/members",
+  "fixture": "test/sql/col/f2/scope_em_runs.sql",
+  "path": "parallel scope member months",
+  "oracle": "stored aggregates and temporary bytes",
+  "axis": "members",
+  "pass": "one visit per owner invocation"
+}

@@ -201,6 +201,13 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_cube_cut_sbld_member_put_visits:
 		case SIFT_RESOURCE_scope_cube_cut_sbld_member_sort_visits:
 		case SIFT_RESOURCE_scope_build_flat_scope_write_flat_visits:
+		case SIFT_RESOURCE_scope_build_members_em_hll_union_visits:
+		case SIFT_RESOURCE_scope_build_members_em_finish_visits:
+		case SIFT_RESOURCE_scope_build_members_em_spill_visits:
+		case SIFT_RESOURCE_scope_build_members_em_split_visits:
+		case SIFT_RESOURCE_scope_build_members_em_stitch_visits:
+		case SIFT_RESOURCE_scope_build_members_merge_members_visits:
+		case SIFT_RESOURCE_scope_build_members_stitch_members_visits:
 		case SIFT_RESOURCE_scope_merge_keys_merge_key_range_visits:
 		case SIFT_RESOURCE_scope_merge_keys_sec_win_read_visits:
 		case SIFT_RESOURCE_scope_merge_keys_win_excl_read_visits:

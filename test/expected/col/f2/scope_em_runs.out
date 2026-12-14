@@ -1,0 +1,15 @@
+\set ECHO none
+
+8
+0|f|t|t
+2|f|t|t
+t
+
+0|t|t|t
+2|t|t|t
+0|t|t|t
+t
+t
+
+0|f|t|t
+2|f|t|t
