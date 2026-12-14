@@ -3604,9 +3604,10 @@ col/f2/compact/dict.c	allocate*6 loop*4	sift_dict_merge_plan_from
 col/f2/compact/dict.c	allocate*8 loop*5	finish_column
 col/f2/compact/dict.c	allocate*9 loop*3	merge_column
 col/f2/compact/dict.c	loop	drop_candidate_col is_sort_col sift_dict_merge_finish
-col/f2/compact/epoch.c	allocate*2 loop	sift_epoch_sink_ensure sift_hyb_epochs_ensure
+col/f2/compact/epoch.c	allocate	sift_epoch_sink_preagg
+col/f2/compact/epoch.c	allocate*2	sift_epoch_sink_ensure sift_hyb_epochs_ensure
 col/f2/compact/epoch.c	allocate*2 loop*4	ht_rebuild
-col/f2/compact/epoch.c	loop	sift_epoch_sink_held sift_epoch_sink_largest word_eq
+col/f2/compact/epoch.c	loop	ht_append sift_epoch_sink_held sift_epoch_sink_largest word_eq
 col/f2/compact/epoch.c	loop*2	ht_lookup sift_epoch_split_rb
 col/f2/compact/epoch.c	loop*4	sift_epoch_parse
 col/f2/compact/hybrid.c	allocate	grow_out_grans

@@ -355,6 +355,26 @@ ht_rebuild(int **ht_p, int *ht_cap_p, const char *base, Size stride, Size key_of
 	*ht_cap_p = ncap;
 }
 
+static void
+ht_append(int **ht, int *cap, const char *base, Size stride, Size key_off, int n, MemoryContext cx)
+{
+	uint32		mask;
+	uint32		pos;
+
+	if (*ht == NULL && n <= 16)
+		return;
+	if (*ht == NULL || n * 2 >= *cap)
+	{
+		ht_rebuild(ht, cap, base, stride, key_off, n, cx);
+		return;
+	}
+	mask = (uint32) (*cap - 1);
+	pos = hash_i64(*(const int64 *) (base + (Size) (n - 1) * stride + key_off)) & mask;
+	while ((*ht)[pos] >= 0)
+		pos = (pos + 1) & mask;
+	(*ht)[pos] = n - 1;
+}
+
 static int
 ht_lookup(const int *ht, int ht_cap, const char *base, Size stride, Size key_off, int n, int64 key)
 {
@@ -417,23 +437,20 @@ sift_epoch_sink_ensure(SiftEpochSink *es, int64 epoch_id)
 	s = &es->items[idx];
 	memset(s, 0, sizeof(*s));
 	s->epoch_id = epoch_id;
-	s->preagg.budget.slack = es->slack;
-	if (es->ht != NULL || es->nbuckets > 16)
-	{
-		if (es->ht == NULL || es->nbuckets * 2 >= es->ht_cap)
-			ht_rebuild(&es->ht, &es->ht_cap, (const char *) es->items, sizeof(SiftEpochSinkSlot),
-					   offsetof(SiftEpochSinkSlot, epoch_id), es->nbuckets, es->cx);
-		else
-		{
-			uint32		mask = (uint32) (es->ht_cap - 1);
-			uint32		pos = hash_i64(epoch_id) & mask;
-
-			while (es->ht[pos] >= 0)
-				pos = (pos + 1) & mask;
-			es->ht[pos] = idx;
-		}
-	}
+	ht_append(&es->ht, &es->ht_cap, (const char *) es->items, sizeof(SiftEpochSinkSlot),
+			  offsetof(SiftEpochSinkSlot, epoch_id), es->nbuckets, es->cx);
 	return idx;
+}
+
+SiftPreaggShare *
+sift_epoch_sink_preagg(SiftEpochSink *es, SiftEpochSinkSlot *slot)
+{
+	if (slot->preagg == NULL)
+	{
+		slot->preagg = MemoryContextAllocZero(es->cx, sizeof(SiftPreaggShare));
+		slot->preagg->budget.slack = es->slack;
+	}
+	return slot->preagg;
 }
 
 Size
@@ -536,20 +553,7 @@ sift_hyb_epochs_ensure(SiftHybEpochs *he, int64 epoch_id)
 	info = &he->items[idx];
 	memset(info, 0, sizeof(*info));
 	info->epoch_id = epoch_id;
-	if (he->ht != NULL || he->nbuckets > 16)
-	{
-		if (he->ht == NULL || he->nbuckets * 2 >= he->ht_cap)
-			ht_rebuild(&he->ht, &he->ht_cap, (const char *) he->items, sizeof(SiftHybEpochInfo),
-					   offsetof(SiftHybEpochInfo, epoch_id), he->nbuckets, NULL);
-		else
-		{
-			uint32		mask = (uint32) (he->ht_cap - 1);
-			uint32		pos = hash_i64(epoch_id) & mask;
-
-			while (he->ht[pos] >= 0)
-				pos = (pos + 1) & mask;
-			he->ht[pos] = idx;
-		}
-	}
+	ht_append(&he->ht, &he->ht_cap, (const char *) he->items, sizeof(SiftHybEpochInfo),
+			  offsetof(SiftHybEpochInfo, epoch_id), he->nbuckets, NULL);
 	return idx;
 }

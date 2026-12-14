@@ -86,7 +86,7 @@ typedef struct SiftEpochSinkSlot
 {
 	int64		epoch_id;
 	SiftRowBuf *rb;
-	SiftPreaggShare preagg;
+	SiftPreaggShare *preagg;
 	int			join_slots[SIFT_EPOCH_JOIN_MAX];
 	int			join_count;
 	uint64		join_bytes;
@@ -107,6 +107,7 @@ typedef SiftRowBuf *(*SiftEpochNewRbFn)(void *ctx, const SiftPartSpec *spec);
 
 extern void sift_epoch_sink_init(SiftEpochSink *es, MemoryContext cx, uint64 slack);
 extern int	sift_epoch_sink_ensure(SiftEpochSink *es, int64 epoch_id);
+extern SiftPreaggShare *sift_epoch_sink_preagg(SiftEpochSink *es, SiftEpochSinkSlot *slot);
 extern Size sift_epoch_sink_held(const SiftEpochSink *es);
 extern int	sift_epoch_sink_largest(const SiftEpochSink *es);
 /* Splits sorted/clustered src rows by epoch into es when multiple epochs exist; returns false with *single_ep set if all rows share one epoch. */
