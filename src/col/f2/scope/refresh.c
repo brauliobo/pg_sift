@@ -14,6 +14,7 @@
 #include "access/xlog.h"
 #include "commands/vacuum.h"
 #include "miscadmin.h"
+#include "optimizer/optimizer.h"
 #include "postmaster/bgworker.h"
 #include "storage/lmgr.h"
 #include "utils/rel.h"
@@ -388,36 +389,57 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 }
 
 static bool
-rebuild_par_ok(Relation heap, Relation rel, const SiftF2Store *store)
+par_env_ok(void)
 {
-	/*
-	 * build_par.c launches PG parallel workers via sift_par_worker_begin(), which opens
-	 * heap with ShareUpdateExclusiveLock and index with RowExclusiveLock when concurrent
-	 * is true. PG group locking only lets a worker bypass a queued conflicting DDL waiter
-	 * when the leader already holds at least those lock modes on BOTH heap and index;
-	 * otherwise the worker blocks behind the DDL waiter while the leader waits on the
-	 * worker (undetectable cross-process deadlock). Skip sift_table (index_open rejects
-	 * non-indexes), single-user/recovery, subtransactions, nested parallel mode, local
-	 * buffers, leaders lacking either lock, and bgworkers without a DB connection.
-	 */
-	if (sift_worker_paced() || AmAutoVacuumWorkerProcess() || sift_f2s_is_table(store) ||
+	if (AmAutoVacuumWorkerProcess() ||
 		!IsUnderPostmaster ||
 		RecoveryInProgress() ||
 		IsInParallelMode() ||
 		IsParallelWorker() ||
 		IsSubTransaction() ||
-		RelationUsesLocalBuffers(rel) ||
 		max_parallel_workers <= 0 ||
 		max_parallel_maintenance_workers <= 0)
-		return false;
-	if (!CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true) ||
-		!CheckRelationLockedByMe(rel, RowExclusiveLock, true))
 		return false;
 	if (MyBackendType == B_BG_WORKER &&
 		(MyBgworkerEntry == NULL ||
 		 (MyBgworkerEntry->bgw_flags & BGWORKER_BACKEND_DATABASE_CONNECTION) == 0))
 		return false;
 	return true;
+}
+
+int
+sift_f2s_refresh_par_workers(Relation heap, Relation rel, Relation base)
+{
+	/*
+	 * Refresh workers open heap, rel, and base with AccessShareLock (build_par.c).
+	 * PG group locking only bypasses queued DDL waiters when the leader already holds
+	 * AccessShareLock or stronger on all three.
+	 */
+	if (!par_env_ok() ||
+		rel->rd_rel->relkind != RELKIND_INDEX ||
+		RelationUsesLocalBuffers(heap) ||
+		RelationUsesLocalBuffers(rel) ||
+		RelationUsesLocalBuffers(base) ||
+		!CheckRelationLockedByMe(heap, AccessShareLock, true) ||
+		!CheckRelationLockedByMe(rel, AccessShareLock, true) ||
+		!CheckRelationLockedByMe(base, AccessShareLock, true))
+		return 0;
+	return plan_create_index_workers(RelationGetRelid(heap), RelationGetRelid(rel));
+}
+
+static bool
+rebuild_par_ok(Relation heap, Relation rel, const SiftF2Store *store)
+{
+	/*
+	 * build_par.c opens heap with ShareUpdateExclusiveLock and index with RowExclusiveLock
+	 * when concurrent is true (non-refresh mode); require the leader to hold both so group
+	 * locking cannot deadlock behind a queued DDL waiter.
+	 */
+	return par_env_ok() &&
+		!sift_worker_paced() && !sift_f2s_is_table(store) &&
+		!RelationUsesLocalBuffers(rel) &&
+		CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true) &&
+		CheckRelationLockedByMe(rel, RowExclusiveLock, true);
 }
 
 /* The summary of a scope built again from every part */

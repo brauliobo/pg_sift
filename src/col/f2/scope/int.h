@@ -71,6 +71,7 @@ typedef struct SiftF2ScopeRun
 	int			workers;
 	bool		concurrent;
 	bool		sort_resident;
+	bool		refresh;
 } SiftF2ScopeRun;
 
 /* The shape of the cubes of a build and the cuts its rows are binned around */

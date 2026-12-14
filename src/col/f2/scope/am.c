@@ -286,7 +286,6 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	const SiftScopeStorage storage = {.base = base->rel,.summaries = index,.build = build,.publication_cost = build->publication_cost};
 	const SiftManifestRead parts = {.entries = plan != NULL ? plan->partitions : NULL,.n = plan != NULL ? plan->npartitions : 0,
 		.version = build->ledger.header.synced_base_manifest_version};
-	const SiftF2ScopeRun run = {.workers = info != NULL ? info->ii_ParallelWorkers : 0,.concurrent = info != NULL && info->ii_Concurrent};
 	SiftF2ScopeCfg cfg;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, 1) : NULL;
 	SiftDerivedRecord record = old != NULL ? *old : (SiftDerivedRecord) {.link = {.src_gen = 1}};
@@ -310,6 +309,9 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		result = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &record.part);
 	if (result == SIFT_SCOPE_REFRESH_REBUILD)
 	{
+		const SiftF2ScopeRun run = info != NULL ?
+			(SiftF2ScopeRun) {.workers = info->ii_ParallelWorkers,.concurrent = info->ii_Concurrent} :
+			(SiftF2ScopeRun) {.workers = sift_f2s_refresh_par_workers(heap, index, base->rel),.concurrent = true,.refresh = true};
 		SiftManifestScopeRef ref;
 
 		cfg.run = run.workers > 0 ? &run : NULL;

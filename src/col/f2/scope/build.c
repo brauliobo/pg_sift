@@ -505,6 +505,11 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 		sift_scpool_attach_budget(&out.pool, &pool_budget);
 		spec.output = &output;
 		parallel = par != NULL && sift_f2s_par_build(par, cfg, excl_leaf, &spec, &dim_plan, NULL);
+		if (sift_maint_step_lock_waiter())
+		{
+			sift_f2s_obj_close(&out);
+			return (SiftManifestScopeRef) {0};
+		}
 		if (parallel)
 			SIFT_SCOPE_NOTE("parallel", false);
 		else
@@ -557,6 +562,7 @@ build_storage_summary(const SiftScopeStorage *storage, Relation heap, SiftF2Stor
 	par = sift_f2s_par_begin(storage, heap, cfg, pairs, scan.input, snap,
 		sift_f2s_maps_possible(store, cfg) ? sift_f2s_build_mem(cfg) / 8 : 0);
 	ref = build_summary_parts(storage, &scan, cfg, par, keep_pairs, flags, summary);
+	sift_f2s_par_end(par);
 	if (load_pairs)
 		sift_spm_free(pairs);
 	sift_f2s_cursor_close(&scan);

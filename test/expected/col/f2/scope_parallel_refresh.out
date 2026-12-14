@@ -1,0 +1,7 @@
+\set ECHO none
+t
+parallel full refresh|t|t|t|t|t|t|t|t|t
+parallel progress|t|t|t|t
+serial fallback|t|t|t|t|t|t|t
+async initial parallel|t|t|t|t|t|t
+check|t|t

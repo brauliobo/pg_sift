@@ -56,6 +56,7 @@
 typedef struct ParShared
 {
 	SiftParCommon common;
+	Oid			refresh_heap;
 	Oid			base_oid;
 	int			mode;
 	int			ord;
@@ -589,6 +590,11 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
+	if (OidIsValid(sh->refresh_heap))
+	{
+		w.heaplock = AccessShareLock;
+		w.heap = table_open(sh->refresh_heap, AccessShareLock);
+	}
 	SharedFileSetAttach(&sh->fileset, seg);
 	if (!par_worker_exit_reg)
 	{
@@ -732,11 +738,21 @@ pool_end(SiftF2ScopePar *par)
 	par->pool = NULL;
 }
 
+void
+sift_f2s_par_end(SiftF2ScopePar *par)
+{
+	if (par != NULL && par->pool != NULL)
+		pool_end(par);
+}
+
 static ParShared
 header(const SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int mode)
 {
+	const bool	refresh = cfg->run->refresh;
+
 	return (ParShared) {
-		.common = {RelationGetRelid(par->heap), RelationGetRelid(par->storage.summaries), cfg->run->concurrent},
+		.common = {refresh ? InvalidOid : RelationGetRelid(par->heap), RelationGetRelid(par->storage.summaries), cfg->run->concurrent},
+		.refresh_heap = refresh ? RelationGetRelid(par->heap) : InvalidOid,
 		.base_oid = RelationGetRelid(par->storage.base),.mode = mode,.ord = cfg->ord,.excl_leaf = -1,.report_progress = cfg->report_progress
 	};
 }
@@ -945,6 +961,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 {
 	ParShared	hdr = header(par, cfg, MODE_BUILD);
 	BuildOut	bo = {par, spec, out};
+	volatile bool aborted = false;
 
 	if (par->nworkers == 0 || (par->pool == NULL && !launch(par, &hdr)))
 		return false;
@@ -959,14 +976,20 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 			sh->spec.key_shard_n = sh->nparticipants;
 		sift_par_barrier_lead(&pool->phase, par_barrier_event());
 		participate(&par->storage, par->heap, par->snap, sh, ldr->parts, 0, NULL);
-		collect_objects(&bo, ldr, &pool->phase, sh, ldr->parts, sh->nparticipants);
-		sift_f2_scope_refreshes.par_workers = sh->nparticipants - 1;
+		aborted = sift_maint_step_lock_waiter();
+		if (!aborted)
+		{
+			collect_objects(&bo, ldr, &pool->phase, sh, ldr->parts, sh->nparticipants);
+			sift_f2_scope_refreshes.par_workers = sh->nparticipants - 1;
+		}
 	}
 	PG_FINALLY();
 	{
 		pool_end(par);
 	}
 	PG_END_TRY();
+	if (aborted)
+		return false;
 	sift_f2_scope_refreshes.par_built++;
 	return true;
 }
