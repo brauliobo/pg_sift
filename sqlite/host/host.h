@@ -60,7 +60,32 @@ typedef struct { uint64 value; } FullTransactionId;
 #define FLEXIBLE_ARRAY_MEMBER
 #define MAXIMUM_ALIGNOF			8
 
-#define qsort_arg				qsort_r	/* the same (base, n, size, cmp(a, b, arg), arg) */
+#ifdef __APPLE__
+typedef struct SqSortContext
+{
+	int		   (*cmp)(const void *, const void *, void *);
+	void	   *arg;
+} SqSortContext;
+
+static inline int
+sq_sort_compare(void *thunk, const void *a, const void *b)
+{
+	SqSortContext *ctx = thunk;
+
+	return ctx->cmp(a, b, ctx->arg);
+}
+
+static inline void
+qsort_arg(void *base, size_t n, size_t size, int (*cmp)(const void *, const void *, void *), void *arg)
+{
+	SqSortContext ctx = {cmp, arg};
+
+	qsort_r(base, n, size, &ctx, sq_sort_compare);
+}
+#else
+#define qsort_arg				qsort_r
+#endif
+
 #define Max(x, y)				((x) > (y) ? (x) : (y))
 #define Min(x, y)				((x) < (y) ? (x) : (y))
 #define Abs(x)					((x) >= 0 ? (x) : -(x))

@@ -323,6 +323,8 @@ rank_append_ties(SiftTopK *tk)
 static void
 order_blocks(int *order, int n, const float4 *ub)
 {
+	if (SIFT_BLKS_PER_SB == 1 || n <= 1)
+		return;
 	for (int i = 1; i < n; i++)
 	{
 		int			b = order[i], j = i;
