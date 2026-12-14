@@ -4,7 +4,7 @@
 #include "postgres.h"
 
 #include "access/parallel.h"
-#include "commands/progress.h"
+#include "core/build_progress.h"
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
 #include "pgstat.h"
@@ -69,11 +69,8 @@ sift_f2_progress_phase(int phase)
 void
 sift_f2_progress_heap(Relation heap)
 {
-	if (heap->rd_rel->reltuples > 0)
-	{
+	if (sift_build_heap_total(heap))
 		sift_progress_build_phase("scan", heap->rd_rel->reltuples);
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
-	}
 }
 
 void

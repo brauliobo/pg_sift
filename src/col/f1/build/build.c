@@ -6,7 +6,7 @@
 #include "postgres.h"
 #include "access/xact.h"
 #include "datatype/timestamp.h"
-#include "commands/progress.h"
+#include "core/build_progress.h"
 #include "pgstat.h"
 #include "utils/lsyscache.h"
 #include "utils/snapmgr.h"
@@ -150,8 +150,7 @@ serial_build(Relation heap, Relation index, IndexInfo *info, const BtPlan *plan)
 	PG_TRY();
 	{
 		sift_colb_scan_watch(acc);
-		if (heap->rd_rel->reltuples > 0)
-			pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
+		sift_build_heap_total(heap);
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_SCAN);
 #ifdef SIFT_TESTING
 		sift_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_SCAN);

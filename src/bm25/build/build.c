@@ -3,6 +3,7 @@
  * The inverted buffer, the runs and their merge are shared with the other hosts (bm25/inv.c, bm25/runs/runs.c); the spill,
  * merge and segment writing of the build, and the page documents, are in build_runs.c.
  */
+#include "core/build_progress.h"
 #include "bm25/build/int.h"
 
 #include "access/detoast.h"
@@ -841,8 +842,7 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 		sift_wt_bulk_pages(bs->wt, total_budget / 16);
 		sift_store_init_meta(bs->wt, &opts, bs->analyzer_hash, bs->analyzer_config);
 	}
-	if (heap->rd_rel->reltuples > 0)
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
+	sift_build_heap_total(heap);
 	MEM_SAMPLE();
 	progress_phase(bs, PHASE_SCAN);
 	res->heap_tuples = build_scan(bs, heap, info, ldr ? sift_table_beginscan_parallel(heap, SCAN_OF(ldr->shared)) : NULL, true);

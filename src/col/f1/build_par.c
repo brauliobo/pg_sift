@@ -10,7 +10,7 @@
 
 #include "access/parallel.h"
 #include "access/tableam.h"
-#include "commands/progress.h"
+#include "core/build_progress.h"
 #include "datatype/timestamp.h"
 #include "optimizer/paths.h"
 #include "pgstat.h"
@@ -382,8 +382,7 @@ sift_colp_build(Relation heap, Relation index, IndexInfo *info)
 		return NULL;
 	sh = ldr->shared;
 	res = palloc0(sizeof(IndexBuildResult));
-	if (heap->rd_rel->reltuples > 0)
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
+	sift_build_heap_total(heap);
 	pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_TOTAL, sh->nblocks);
 	pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_SCAN);
 	participate(sh, ldr->parts, sh->nlaunched, heap, index, info, ldr->snapshot);

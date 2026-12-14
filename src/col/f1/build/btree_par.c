@@ -9,7 +9,7 @@
 #include "postgres.h"
 #include "access/parallel.h"
 #include "access/tableam.h"
-#include "commands/progress.h"
+#include "core/build_progress.h"
 #include "pgstat.h"
 #include "storage/condition_variable.h"
 #include "utils/datum.h"
@@ -192,8 +192,7 @@ colb_btree_build_par(Relation heap, Relation index, IndexInfo *info, const BtPla
 		return NULL;
 	open_gate(sh, index, ldr->pcxt->nworkers_launched);
 	res = palloc0(sizeof(IndexBuildResult));
-	if (heap->rd_rel->reltuples > 0)
-		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
+	sift_build_heap_total(heap);
 	pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, SIFT_COL_PHASE_SCAN);
 	participate(sh, ldr->parts, sh->nlaunched, heap, index, info, ldr->snapshot);
 	sift_par_wait(ldr);
