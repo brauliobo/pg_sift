@@ -194,7 +194,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			const SiftF2ExtBatch *b;
 
 			if (ctxs[0].stored != NIL)
-				lead->ps.plan = sift_preagg_cover_parts(heap, index, snap, ctxs[0].stored,
+				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, ctxs[0].stored,
 														&lead->ps.skip_gens, &lead->ps.nskip_gens,
 														shared_try_whole_part, &sh);
 			lead->ps.gran_sink = shared_try_granule;

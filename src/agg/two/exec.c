@@ -302,19 +302,20 @@ scan_keys_equal(const ScanKeyData *a, int na, const ScanKeyData *b, int nb)
 static bool
 arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
 {
-	const SiftAggScanSrc *sa = &a->sources[0], *sb = &b->sources[0];
+	const SiftAggScanSrc *sa, *sb;
 
-	return a->nsources == 1 && b->nsources == 1 && a->star == NULL && b->star == NULL &&
-		a->spec->route == NULL && b->spec->route == NULL &&
-		sa->ops->jsonb->unnest_two_level_multi != NULL && sa->router == NULL && sb->router == NULL &&
-		RelationGetRelid(sa->index) == RelationGetRelid(sb->index) &&
+	if (a->nsources != 1 || b->nsources != 1 || a->star != NULL || b->star != NULL ||
+		a->spec->route != NULL || b->spec->route != NULL)
+		return false;
+	sa = &a->sources[0];
+	sb = &b->sources[0];
+	return sa->ops != NULL && sa->ops->jsonb != NULL && sa->ops->jsonb->unnest_two_level_multi != NULL &&
+		sa->router == NULL && sb->router == NULL && sa->spec->ext != NULL && sb->spec->ext != NULL &&
+		(sa->index ? RelationGetRelid(sa->index) : InvalidOid) == (sb->index ? RelationGetRelid(sb->index) : InvalidOid) &&
 		RelationGetRelid(sa->heap) == RelationGetRelid(sb->heap) &&
-		sa->spec->ext->elem.group_leaf == sb->spec->ext->elem.group_leaf &&
-		sa->spec->ext->elem.fn == sb->spec->ext->elem.fn &&
-		equal(sa->spec->fact_quals, sb->spec->fact_quals) &&
-		equal(sa->spec->ext->where, sb->spec->ext->where) &&
-		equal(sa->spec->vqual, sb->spec->vqual) &&
-		scan_keys_equal(sa->keys, sa->nkeys, sb->keys, sb->nkeys);
+		sa->spec->ext->elem.group_leaf == sb->spec->ext->elem.group_leaf && sa->spec->ext->elem.fn == sb->spec->ext->elem.fn &&
+		equal(sa->spec->fact_quals, sb->spec->fact_quals) && equal(sa->spec->ext->where, sb->spec->ext->where) &&
+		equal(sa->spec->vqual, sb->spec->vqual) && scan_keys_equal(sa->keys, sa->nkeys, sb->keys, sb->nkeys);
 }
 
 static bool
