@@ -435,7 +435,8 @@ sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh,
 	SiftDimTry	t = {.mcx = mcx};
 	SiftDimTry *out;
 
-	if (!sift_enable_dim_cache || !plain_scan(ps, &s) || unstable(s.filters) ||
+	if (!sift_enable_dim_cache || (xd->nkeys == 0 && ps->plan->plan_rows <= 16.0) ||
+		!plain_scan(ps, &s) || unstable(s.filters) ||
 		unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||
 		!journal_try(&t, s.heap, ps->state->es_snapshot))
 		return NULL;

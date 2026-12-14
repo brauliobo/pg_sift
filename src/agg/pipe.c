@@ -789,7 +789,8 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		return;
 	if (p->gate->exists_err != NULL && d == (p->spec->ext->elem.semi ? p->spec->ext->nmain : p->spec->ext->td_after))
 		sift_error_throw(p->gate->exists_err);
-	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->nrows == 0 && p->nparts[d] == 1 &&
+	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->lazy == NULL &&
+		p->dim[d]->nrows == 0 && p->nparts[d] == 1 &&
 		!sift_agg_probe_reads_empty(p->spec->ext->probe_empty, p->dim[d]->nnull))
 	{
 		dim = p->dim[d];

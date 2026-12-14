@@ -511,11 +511,21 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 		goto done;
 	PG_TRY();
 	{
+		const int	base_idx = (int) (plan->base - plan->arm);
+
+		if (plan->base->state->star != NULL)
+		{
+			SiftAggState *bst = plan->base->state;
+
+			opened |= UINT32_C(1) << base_idx;
+			if (sift_agg_star_open(bst->star, 0, bst->nsources) != SSO_SCAN || !sift_agg_star_one_pass(bst->star))
+				plan->narms = 0;
+		}
 		for (int a = 0; a < plan->narms; a++)
 		{
 			SiftAggState *st = plan->arm[a].state;
 
-			if (st->star == NULL)
+			if (a == base_idx || st->star == NULL)
 				continue;
 			opened |= UINT32_C(1) << a;
 			if (sift_agg_star_open(st->star, 0, st->nsources) != SSO_SCAN || !sift_agg_star_one_pass(st->star))

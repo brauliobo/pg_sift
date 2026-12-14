@@ -17,6 +17,7 @@
 #include "agg/join/lookup.h"
 #include "agg/star/first_row.h"
 #include "agg/star/keys.h"
+#include "agg/star/lazy.h"
 #include "agg/star/leaves.h"
 #include "agg/star/row.h"
 #include "agg/star/radix.h"
@@ -348,6 +349,14 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		load_from_radix(r, d, budget, pass);
 		r->dim[d].nnull = r->nulls[d];
 		r->any_row[d] = true;
+		r->have[d] = true;
+		r->dirty[d] = false;
+		MemoryContextSwitchTo(old);
+		return;
+	}
+	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 &&
+		sift_star_lazy_try(r->ps[d], r->x, d, budget, r->cx, &r->dim[d]))
+	{
 		r->have[d] = true;
 		r->dirty[d] = false;
 		MemoryContextSwitchTo(old);

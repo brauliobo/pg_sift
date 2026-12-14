@@ -5,6 +5,7 @@
 
 #include <math.h>
 
+#include "access/nbtree.h"
 #include "access/stratnum.h"
 #include "access/sysattr.h"
 #include "catalog/pg_aggregate.h"
@@ -305,4 +306,89 @@ sift_agg_two_shared_savings(const List *arm_paths)
 		saved += own * 0.45;
 	}
 	return saved;
+}
+
+static const Path *
+unwrap_dim_scan(const Path *p)
+{
+	while (p != NULL)
+	{
+		if (IsA(p, SubqueryScanPath))
+			p = ((const SubqueryScanPath *) p)->subpath;
+		else if (IsA(p, ProjectionPath))
+			p = ((const ProjectionPath *) p)->subpath;
+		else if (IsA(p, UniquePath))
+			p = ((const UniquePath *) p)->subpath;
+		else if (IsA(p, SortPath))
+			p = ((const SortPath *) p)->subpath;
+		else if (IsA(p, LimitPath))
+			p = ((const LimitPath *) p)->subpath;
+		else if (IsA(p, MaterialPath))
+			p = ((const MaterialPath *) p)->subpath;
+		else
+			break;
+	}
+	return p;
+}
+
+static bool
+dim_has_lazy_btree(const RelOptInfo *rel, const SiftAggXDim *xd)
+{
+	if (rel == NULL || xd->nkeys <= 0 || xd->kvarno[0] != 0 || xd->kres[0] != 0 || xd->kcol[0] <= 0)
+		return false;
+	for (int i = 0; i < list_length(rel->indexlist); i++)
+	{
+		const IndexOptInfo *ix = (const IndexOptInfo *) list_nth(rel->indexlist, i);
+
+		if (ix->relam != BTREE_AM_OID || ix->indpred != NIL || ix->nkeycolumns < 1)
+			continue;
+		if (ix->indexkeys[0] == xd->kcol[0])
+			return true;
+	}
+	return false;
+}
+
+Cost
+sift_agg_two_dim_cost(const List *arm_paths)
+{
+	Cost		extra = 0;
+
+	for (int i = 0; i < list_length(arm_paths); i++)
+	{
+		const Path *p = (const Path *) list_nth(arm_paths, i);
+		const CustomPath *cp;
+		const SiftAggSpec *spec;
+
+		while (p != NULL && (IsA(p, SubqueryScanPath) || IsA(p, ProjectionPath)))
+			p = IsA(p, SubqueryScanPath) ? ((const SubqueryScanPath *) p)->subpath : ((const ProjectionPath *) p)->subpath;
+		if (p == NULL || !IsA(p, CustomPath))
+			continue;
+		cp = (const CustomPath *) p;
+		if (cp->methods != sift_agg_group_methods() || cp->custom_paths == NIL || cp->custom_private == NIL)
+			continue;
+		spec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
+		if (spec == NULL || spec->ext == NULL)
+			continue;
+		for (int d = 0; d < spec->ext->ndims && d < list_length(cp->custom_paths); d++)
+		{
+			const SiftAggXDim *xd = &spec->ext->dim[d];
+			const Path *child = (const Path *) list_nth(cp->custom_paths, d);
+			const Path *scan;
+			Cost		floor_cost;
+
+			if (xd->probed || xd->nkeys <= 0)
+				continue;
+			scan = unwrap_dim_scan(child);
+			if (scan == NULL || scan->parent == NULL || scan->parent->tuples <= 1000.0)
+				continue;
+			if (dim_has_lazy_btree(scan->parent, xd))
+				continue;
+			floor_cost = Max((double) scan->parent->pages, 1.0) * seq_page_cost +
+				scan->parent->tuples * (cpu_tuple_cost + cpu_operator_cost * 2.0);
+			if (floor_cost > child->total_cost)
+				extra += floor_cost - child->total_cost;
+		}
+		break;					/* shared across streamed arms: price the unindexed build once */
+	}
+	return extra;
 }

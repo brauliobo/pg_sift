@@ -31,9 +31,9 @@ agg/cost/card_est.c	loop	hist_cdf_le mcv_find mcv_sum sift_card_estimate sift_ca
 agg/cost/card_est.c	loop*10	estimate
 agg/cost/card_est.c	loop*2	sift_card_ndv_multi
 agg/cost/card_est.c	loop*3	backoff sift_card_scope_rows
-agg/cost/cost.c	loop	cheap_native_path sift_agg_aggs_row_cost
+agg/cost/cost.c	loop	cheap_native_path dim_has_lazy_btree sift_agg_aggs_row_cost unwrap_dim_scan
 agg/cost/cost.c	loop*2	sift_agg_two_shared_savings
-agg/cost/cost.c	loop*3	sift_agg_spec_ncols_read
+agg/cost/cost.c	loop*3	sift_agg_spec_ncols_read sift_agg_two_dim_cost
 agg/cost/key_share.c	loop	plain_var sift_agg_cte_root subquery_limit
 agg/cost/lookup_guess.c	loop	lookup_counted
 agg/cost/lookup_guess.c	loop*3	sift_agg_lookups_guess
@@ -1025,6 +1025,13 @@ agg/star/flat.c	loop*2	each_array
 agg/star/int.h	loop	sift_star_hash_bytes64
 agg/star/keys.c	allocate loop	in_key sift_agg_star_scan_keys
 agg/star/keys.c	allocate loop*2	fit_int_push
+agg/star/lazy.c	allocate	memo_arena_put
+agg/star/lazy.c	allocate loop*2	memo_grow
+agg/star/lazy.c	allocate*3 loop	sift_star_lazy_try
+agg/star/lazy.c	loop	memo_key_eq slot_better strip_relabel trace_var
+agg/star/lazy.c	loop*2	cols_match_keys match_index_for_keys sift_star_lazy_same
+agg/star/lazy.c	loop*4	init_unprobed_lazy probe_btree_one
+agg/star/lazy.c	loop*5	init_probed_lazy sift_star_lazy_probe
 agg/star/leaves.c	allocate	sift_agg_dim_leaves
 agg/star/leaves.c	loop	fill_row index_holds masks_supported sift_agg_dim_leaves_next table_holds
 agg/star/leaves.c	loop*2	bitmap_preds
@@ -3226,8 +3233,8 @@ col/f2/agg/two_preagg_comp.c	loop*3	match_companion_cube two_preagg_comp_count
 col/f2/agg/two_preagg_derived.c	allocate	two_preagg_open_stored
 col/f2/agg/two_preagg_derived.c	allocate loop	two_preagg_add_derived_cube
 col/f2/agg/two_preagg_derived.c	allocate loop*2	bind_cubes
-col/f2/agg/two_preagg_derived.c	loop	append_pair_matches bind_aggs bind_payload entity_key_matches keys_match output_for_col output_for_pay two_preagg_derived_gran_ok
-col/f2/agg/two_preagg_derived.c	loop*2	bind_dims outputs_match
+col/f2/agg/two_preagg_derived.c	loop	append_pair_matches bind_aggs bind_payload entity_key_matches keys_match output_for_col output_for_pay quals_have_pk_eq two_preagg_derived_gran_ok
+col/f2/agg/two_preagg_derived.c	loop*2	bind_dims const_entity_matches outputs_match
 col/f2/agg/two_preagg_par.c	allocate loop*2	two_preagg_batch_init
 col/f2/agg/two_preagg_par.c	allocate*13 loop	two_preagg_batch_add
 col/f2/agg/two_preagg_par.c	callback	two_preagg_batch_flush
@@ -3287,7 +3294,7 @@ col/f2/agg/unnest/morsel.c	callback	par_begin par_morsel_begin par_morsel_stream
 col/f2/agg/unnest/morsel.c	callback loop	par_morsel
 col/f2/agg/unnest/par.c	allocate loop	own_strings
 col/f2/agg/unnest/par.c	allocate*2	mark_folded
-col/f2/agg/unnest/par.c	allocate*2 loop*3	sift_agg_unnest_par
+col/f2/agg/unnest/par.c	allocate*2 loop*4	sift_agg_unnest_par
 col/f2/agg/unnest/par.c	allocate*3	snap_acquire
 col/f2/agg/unnest/par.c	allocate*6 loop*2	slot_new
 col/f2/agg/unnest/par.c	callback	op_fallback op_feed op_finish op_phase1 op_phase2 op_prepare op_seal un_emit un_fill

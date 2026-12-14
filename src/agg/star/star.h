@@ -199,6 +199,7 @@ typedef struct SiftStarDim
 	void	   *dpay[SIFT_STAR_MAX_PAY];	/* the values of each payload column, pwidth bytes a slot (8: the bits of an int64 or float8, the offset of a string in arena) */
 	uint64	   *dnull[SIFT_STAR_MAX_PAY];	/* bit s: the value of slot s is NULL */
 	uint32	   *dlen[SIFT_STAR_MAX_PAY];	/* the length of each string of an SSC_STR column */
+	struct SiftStarLazy *lazy;	/* on-demand B-tree point probing (agg/star/lazy.h); NULL for eager hash */
 } SiftStarDim;
 
 /* the bytes of the bitmap of the rows of a dimension a fact row matched (SiftStarDim.matched) */

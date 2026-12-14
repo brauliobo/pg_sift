@@ -629,6 +629,9 @@ sift_agg_unnest_par(const SiftAggSpec *spec, SiftAggGroup *g, Relation index, co
 
 	if (nthreads < 2 || ncols > SIFT_UN_COLS_MAX || src->nel > SIFT_UN_ELEMS_MAX)
 		return false;
+	for (int d = 0; spec->ext != NULL && d < spec->ext->ndims; d++)
+		if (src->pipe->dim[d] != NULL && src->pipe->dim[d]->lazy != NULL)
+			return false;
 	if (!sift_par_unnest_shape(spec, &r->sh))
 	{
 		if (src->run == NULL || !sift_f2_unnest_par_build_plan(src->run, &r->sh, &r->plan))

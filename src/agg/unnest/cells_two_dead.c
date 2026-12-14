@@ -229,8 +229,9 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftT
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
+		const bool const_inner = (xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI) && xd->nkeys == 0;
 		const bool lookup = xd->mode == SAGG_J_INNER_EQUI && xd->npay > 0 &&
-			(sift_agg_class(xd->ftype[0]) == SAGG_C_I32 || sift_agg_class(xd->ftype[0]) == SAGG_C_I64);
+			(const_inner || sift_agg_class(xd->ftype[0]) == SAGG_C_I32 || sift_agg_class(xd->ftype[0]) == SAGG_C_I64);
 		const bool routed = route != NULL && route->joined && route->dim == d && xd->npay == 0;
 
 		if (*dead_left_out < 0 && (d == unused_left_dim || sift_agg_two_dead_left_ok(x, d, mapped_rcol_out)))
@@ -238,7 +239,7 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftT
 			*dead_left_out = d;
 			continue;
 		}
-		if (xd->first_row || xd->probed || !sift_agg_two_fact_probe(xd, lookup || routed) || x->on[d] != NIL)
+		if (xd->first_row || xd->probed || (!const_inner && !sift_agg_two_fact_probe(xd, lookup || routed)) || x->on[d] != NIL)
 			return false;
 		if (xd->mode == SAGG_J_RANGE_SMALL)
 		{

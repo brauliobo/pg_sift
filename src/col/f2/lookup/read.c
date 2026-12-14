@@ -202,7 +202,7 @@ unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator
 	journal = heap ? try_index_open(journal_oid, NoLock) : NULL;
 	ok = journal != NULL && RelFileLocatorEquals(heap_loc, heap->rd_locator) && RelFileLocatorEquals(journal_loc, journal->rd_locator) &&
 		!agg_relid_has_rls(heap_oid) && sift_list_lookup_journal(journal, heap_oid) &&
-		(!stamp || sift_f2_journal_unaffected(heap, journal, stamp, snap, attrs) || sift_jrnl_unchanged(heap, journal, stamp, snap));
+		(!stamp || sift_f2_journal_unaffected(heap, journal, stamp, snap, attrs));
 	if (journal)
 		index_close(journal, NoLock);
 	if (heap)

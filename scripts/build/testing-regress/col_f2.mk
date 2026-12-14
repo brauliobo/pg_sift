@@ -236,6 +236,7 @@ TESTING_REGRESS += col/f2/topn_tied_first_key
 TESTING_REGRESS += col/f2/track_seal_and_dirty_granules
 TESTING_REGRESS += col/f2/track_xid_frozen
 TESTING_REGRESS += col/f2/trunc_caches
+TESTING_REGRESS += col/f2/two_level_lateral_lookup_selective
 TESTING_REGRESS += col/f2/unique_parts_cache_thrash
 TESTING_REGRESS += col/f2/unique_slab_turnover
 TESTING_REGRESS += col/f2/unique_table_concurrent

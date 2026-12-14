@@ -9,6 +9,7 @@
 
 #include "agg/distinct/pg.h"
 #include "agg/star/int.h"
+#include "agg/star/lazy.h"
 
 static inline int
 ncols_of(const SiftStarShape *sh)
@@ -453,6 +454,11 @@ sift_star_dim_view(SiftStarDim *view, const SiftStarDim *table, const SiftStarSh
 void
 sift_star_dim_free(SiftStarDim *d)
 {
+	if (d->lazy != NULL)
+	{
+		sift_star_lazy_close(d->lazy);
+		d->lazy = NULL;
+	}
 	for (int c = 0; c < ncols_of(&d->shape); c++)
 	{
 		if (d->col[c] != NULL)

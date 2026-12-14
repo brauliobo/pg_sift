@@ -586,7 +586,7 @@ static void
 gather_star_col(const SiftStarDim *dim, int slot, const uint32 *match, uint32 cnt, SiftVecType ptype, Oid typid, int16 typlen, bool typbyval, void *pdata, uint64 *pvalid, SiftVec *out)
 {
 	*out = (SiftVec) {.data = pdata,.valid = pvalid,.len = (uint16) cnt,.all_valid = false,.dense = true,.type = ptype,.typid = typid,.typlen = typlen,.typbyval = typbyval};
-	if (dim == NULL || dim->nrows == 0 || match == NULL)
+	if (dim == NULL || (dim->nrows == 0 && dim->lazy == NULL) || match == NULL)
 	{
 		memset(pvalid, 0, SIFT_VEC_WORDS * sizeof(uint64));
 		return;
@@ -612,7 +612,7 @@ probe_main_dims(SiftAggRowTests *t, DimTestRes *dr, const SiftVec *col, const ui
 		if (!((dr->need_main_dim >> md) & 1))
 			continue;
 		mdims[md] = sift_agg_star_dim(t->star, md);
-		if (mdims[md] == NULL || mdims[md]->nrows == 0)
+		if (mdims[md] == NULL || (mdims[md]->nrows == 0 && mdims[md]->lazy == NULL))
 			continue;
 		for (int mk = 0; mk < mxd->nkeys; mk++)
 		{

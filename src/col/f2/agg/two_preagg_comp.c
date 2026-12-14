@@ -155,10 +155,12 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 		const int	d = pg_rightmost_one_pos32(m);
 		TwoLookupKey *bind = &pb->lookup[d];
 
-		if (!bind_attr_key(o, cd, ctx->sp.lookup_leaf[d], INT8OID, &bind->dim, &bind->zleaf, score_io))
+		bind->dim = bind->zleaf = -1;
+		if (ctx->sp.lookup_leaf[d] >= 0 &&
+			!bind_attr_key(o, cd, ctx->sp.lookup_leaf[d], INT8OID, &bind->dim, &bind->zleaf, score_io))
 			return false;
 	}
-	if (ext->mapping_entity_dim >= 0 &&
+	if (ext->mapping_entity_dim >= 0 && ctx->sp.entity_raw_leaf >= 0 &&
 		!bind_attr_key(o, cd, ctx->sp.entity_raw_leaf, INT8OID, &pb->entity_key.dim, &pb->entity_key.zleaf, score_io))
 		return false;
 	if (ext->filter_ecol >= 0)
@@ -363,8 +365,12 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 			 !zone_key_ok(o, ctx->pcx, pb->spine_attr_zleaf[s], &pb->spine_attr_zones[s], &pb->spine_attr_zones_done[s], NULL)))
 			return false;
 	for (uint32 m = ext->lookup_dims; m != 0; m &= m - 1)
-		if (!lookup_key_gran_ok(ctx, o, &pb->lookup[pg_rightmost_one_pos32(m)], NULL))
+	{
+		const int	d = pg_rightmost_one_pos32(m);
+
+		if (ctx->sp.lookup_leaf[d] >= 0 && !lookup_key_gran_ok(ctx, o, &pb->lookup[d], NULL))
 			return false;
+	}
 	if (!lookup_key_gran_ok(ctx, o, &pb->entity_key, ctx->sp.entity_star))
 		return false;
 	if (pb->mapped_zleaf >= 0)
@@ -560,7 +566,7 @@ two_preagg_lookup_distinct_ok(const SiftAggStarRun *star, const SiftTwoExtPlan *
 	{
 		const SiftStarDim *dim = sift_agg_star_dim_try(star, ext->mapping_entity_dim);
 
-		if (dim == NULL || !sift_agg_ldim_keys_unique(dim))
+		if (dim == NULL || (dim->shape.nkeys > 0 ? !sift_agg_ldim_keys_unique(dim) : dim->nrows != 1))
 			return false;
 	}
 
@@ -569,7 +575,7 @@ two_preagg_lookup_distinct_ok(const SiftAggStarRun *star, const SiftTwoExtPlan *
 		const int	d = pg_rightmost_one_pos32(m);
 		const SiftStarDim *dim = sift_agg_star_dim_try(star, d);
 		const uint32 pay_mask = ext->base.rewrite_dist_id != 0 ? ext->lookup_common_pay[d] : ext->lookup_group_pay[d];
-		if (dim == NULL || !lookup_payloads_distinct(dim, pay_mask))
+		if (dim == NULL || (dim->shape.nkeys > 0 ? !lookup_payloads_distinct(dim, pay_mask) : dim->nrows != 1))
 			return false;
 	}
 	return true;
@@ -589,7 +595,8 @@ lookup_head(const SiftStarDim *dim, const TwoLookupKey *bind, const SiftF2GranOf
 bool
 two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
 {
-	return ctx->sp.entity_star == NULL || lookup_head(ctx->sp.entity_star, &ctx->pb.entity_key, o, grp) != 0;
+	return ctx->sp.entity_star == NULL || ctx->sp.entity_raw_leaf < 0 ||
+		lookup_head(ctx->sp.entity_star, &ctx->pb.entity_key, o, grp) != 0;
 }
 
 bool
@@ -600,7 +607,7 @@ two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const Sif
 	{
 		const int	d = pg_rightmost_one_pos32(m);
 
-		first[d] = lookup_head(ctx->u->pipe->dim[d], &pb->lookup[d], o, grp);
+		first[d] = ctx->sp.lookup_leaf[d] < 0 ? 1 : lookup_head(ctx->u->pipe->dim[d], &pb->lookup[d], o, grp);
 		if (first[d] == 0)
 			return false;
 	}

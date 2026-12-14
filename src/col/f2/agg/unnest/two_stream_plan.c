@@ -14,6 +14,7 @@
 #include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/star/dense.h"
+#include "agg/star/lazy.h"
 #include "agg/unique_key.h"
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/unnest/run.h"
@@ -598,8 +599,16 @@ bind_dim(StreamArm *arm, const StreamArm *base, const SiftStarDim *a, int d, con
 	const SiftAggSpec *spec = base->state->spec;
 	const SiftAggXDim *xd = &x->dim[d], *yd = &y->dim[j];
 
-	if (a != b && !same_dim_keys(a, b))
-		return false;
+	if (a != b)
+	{
+		if (a->lazy != NULL || b->lazy != NULL)
+		{
+			if (!sift_star_lazy_same(a->lazy, b->lazy))
+				return false;
+		}
+		else if (!same_dim_keys(a, b))
+			return false;
+	}
 	for (int k = 0; k < xd->nkeys; k++)
 	{
 		const SiftAggCol ak = sift_agg_xdim_key_col(xd, k), bk = sift_agg_xdim_key_col(yd, k);
@@ -616,7 +625,9 @@ bind_dim(StreamArm *arm, const StreamArm *base, const SiftStarDim *a, int d, con
 	{
 		int q = 0;
 
-		while (q < yd->npay && (xd->ptype[p] != yd->ptype[q] || !same_payload_column(a, p, b, q)))
+		while (q < yd->npay && (xd->ptype[p] != yd->ptype[q] ||
+								(a->lazy != NULL ? !sift_star_lazy_same_pay(a->lazy, p, b->lazy, q) :
+								 !same_payload_column(a, p, b, q))))
 			q++;
 		if (q == yd->npay)
 			return false;
@@ -731,7 +742,8 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 
 		if (a == NULL || ap.found[d] != NULL || !a->finished)
 			return false;
-		if (arm != base && x->dim[d].mode == SAGG_J_LEFT_EQUI && x->dim[d].npay == 0 && a->nrows == 0)
+		if (arm != base && x->dim[d].mode == SAGG_J_LEFT_EQUI && x->dim[d].npay == 0 &&
+			a->nrows == 0 && a->lazy == NULL)
 		{
 			empty |= UINT32_C(1) << d;
 			continue;
@@ -764,7 +776,7 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 
 		if (!((used >> j) & 1) && !optional)
 			return false;
-		if (optional && b->nrows > 0)
+		if (optional && (b->nrows > 0 || b->lazy != NULL))
 			for (int k = 0; k < yd->nkeys; k++)
 				live_lookup |= yd->fsrc[k] == SAGG_SRC_ELEM;
 	}

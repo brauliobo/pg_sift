@@ -140,6 +140,7 @@ init_dim_mapping(UnRun *u, UnDictMap *dm)
 					attr_k;
 
 		if (xd->mode != SAGG_J_LEFT_EQUI || xd->first_row || xd->probed || x->on[d] != NIL || p->found[d] != NULL || p->nparts[d] != 1 ||
+			(p->dim[d] != NULL && p->dim[d]->lazy != NULL) ||
 			!dict_dim_keys(u, d, &elem_k, &attr_k))
 			continue;
 		if (dm->dim >= 0)

@@ -8,6 +8,7 @@
 #include "agg/datum.h"
 #include "agg/distinct/pg.h"
 #include "agg/star/int.h"
+#include "agg/star/lazy.h"
 #include "agg/vexpr/str.h"
 
 typedef struct Cell
@@ -626,6 +627,8 @@ sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	uint32		first;
 	SiftStarCursor cur = {.hit_cap = 1,.hit = &first};
 
+	if (d->lazy != NULL)
+		return sift_star_lazy_probe((SiftStarDim *) d, p, match);
 	if (!sift_star_is_range(&d->shape) && !d->dense)
 		return probe_memo_eligible(d, p) ? probe_memo(d, p, match) : probe_hashed(d, p, match);
 	for (uint32 r = 0; r < p->n; r++)

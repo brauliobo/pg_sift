@@ -95,8 +95,18 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 
 		if (ext != NULL && d == ext->dead_left_dim)
 			continue;
-		if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 ||
-			dim->shape.kcls[0] != SSC_INT ||
+		if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1)
+			return false;
+		if (dim->shape.nkeys == 0)
+		{
+			if (dim->shape.mode == SAGG_J_LEFT_EQUI && !dim->shape.on && dim->nrows == 0 && u->x->dim[d].npay == 0)
+				continue;
+			if ((dim->shape.mode != SAGG_J_INNER_EQUI && dim->shape.mode != SAGG_J_SEMI_EQUI) || dim->shape.on ||
+				(dim->shape.mode == SAGG_J_INNER_EQUI ? dim->nrows != 1 : dim->nrows == 0))
+				return false;
+			continue;
+		}
+		if (dim->shape.kcls[0] != SSC_INT ||
 			slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
 			u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
 			return false;
@@ -120,7 +130,8 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 			bool		has_in = false;
 
 			for (int k = 0; k < u->ps.npred; k++)
-				if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN &&
+				if (u->ps.pred[k].col == u->cols[slot].leaf &&
+					(u->ps.pred[k].op == SIFT_COLOP_IN || u->ps.pred[k].op == SIFT_COLOP_EQ) &&
 					sift_f2_unnest_in_dim_keys(&u->ps.pred[k], dim))
 				{
 					has_in = true;
@@ -331,8 +342,9 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 	{
 		const int	d = pg_rightmost_one_pos32(m);
 
-		ctx->sp.lookup_leaf[d] = u->cols[u->pipe->fslot[d][0]].leaf;
-		if (!u->pipe->dim[d]->unique_keys)
+		ctx->sp.lookup_leaf[d] = u->pipe->dim[d]->shape.nkeys > 0
+			? u->cols[u->pipe->fslot[d][0]].leaf : -1;
+		if (u->pipe->dim[d]->shape.nkeys > 0 && !u->pipe->dim[d]->unique_keys)
 			ctx->sp.lookup_expand |= UINT32_C(1) << d;
 	}
 	if (ext->mapping_entity_dim >= 0)
@@ -340,7 +352,8 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 		const int ed = ext->mapping_entity_dim;
 
 		ctx->sp.entity_star = u->pipe->dim[ed];
-		ctx->sp.entity_raw_leaf = u->cols[u->pipe->fslot[ed][0]].leaf;
+		ctx->sp.entity_raw_leaf = u->pipe->dim[ed]->shape.nkeys > 0
+			? u->cols[u->pipe->fslot[ed][0]].leaf : -1;
 	}
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 		if (ext->keys[i].kind == STWO_KEY_ATTR)

@@ -9,6 +9,7 @@
 #include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
+#include "utils/typcache.h"
 #include "agg/datum.h"
 #include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/unnest/int.h"
@@ -19,6 +20,7 @@
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/am.h"
 #include "core/catalog.h"
+#include "core/int_key.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/part/pin_scan.h"
 
@@ -107,6 +109,151 @@ base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftD
 }
 
 static bool
+int_const_val(const Node *n, EState *estate, int64 *val)
+{
+	Oid			typid = InvalidOid;
+	Datum		d = (Datum) 0;
+
+	if (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	if (n == NULL)
+		return false;
+	if (IsA(n, Const))
+	{
+		const Const *c = (const Const *) n;
+
+		if (c->constisnull)
+			return false;
+		typid = c->consttype;
+		d = c->constvalue;
+	}
+	else if (IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXTERN && estate->es_param_list_info != NULL)
+	{
+		const Param *p = (const Param *) n;
+		ParamExternData prmdata;
+		ParamExternData *prm;
+
+		if (p->paramid <= 0 || p->paramid > estate->es_param_list_info->numParams)
+			return false;
+		prm = estate->es_param_list_info->paramFetch != NULL
+			? estate->es_param_list_info->paramFetch(estate->es_param_list_info, p->paramid, true, &prmdata)
+			: &estate->es_param_list_info->params[p->paramid - 1];
+		if (prm->isnull || !OidIsValid(prm->ptype))
+			return false;
+		typid = prm->ptype;
+		d = prm->value;
+	}
+	if (typid != INT2OID && typid != INT4OID && typid != INT8OID)
+		return false;
+	*val = sift_int_key(typid, d);
+	return true;
+}
+
+static bool
+op_matches_pk_side(const OpExpr *op, const Node *lhs, const Node *rhs, Index relid, AttrNumber pk_attnum, EState *estate, int64 *val)
+{
+	const Var *v;
+
+	if (lhs != NULL && IsA(lhs, RelabelType))
+		lhs = (const Node *) ((const RelabelType *) lhs)->arg;
+	if (lhs == NULL || !IsA(lhs, Var))
+		return false;
+	v = (const Var *) lhs;
+	return v->varlevelsup == 0 && v->varno == relid && v->varattno == pk_attnum &&
+		bms_is_empty(v->varnullingrels) &&
+		op->opno == lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr &&
+		int_const_val(rhs, estate, val);
+}
+
+static bool
+quals_have_pk_eq(List *quals, Index relid, AttrNumber pk_attnum, EState *estate, int64 *val)
+{
+	for (int i = 0; i < list_length(quals); i++)
+	{
+		const OpExpr *op = (const OpExpr *) list_nth(quals, i);
+
+		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
+			continue;
+		if (op_matches_pk_side(op, linitial(op->args), lsecond(op->args), relid, pk_attnum, estate, val) ||
+			op_matches_pk_side(op, lsecond(op->args), linitial(op->args), relid, pk_attnum, estate, val))
+			return true;
+	}
+	return false;
+}
+
+static bool
+const_entity_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDerivedListHdr *h,
+					 PlanState *ps, AttrNumber pslot)
+{
+	const Var *p = NULL;
+	const RangeTblEntry *rte;
+	int64		pk_val;
+	bool		found = false;
+
+	for (int depth = 0; depth < 16; depth++)
+	{
+		p = base_var(ps->plan->targetlist, pslot);
+		if (p == NULL)
+			return false;
+		if (IsA(ps, SubqueryScanState) && p->varno == ((SubqueryScan *) ps->plan)->scan.scanrelid)
+		{
+			ps = ((SubqueryScanState *) ps)->subplan;
+			pslot = p->varattno;
+		}
+		else if (IsA(ps, CteScanState) && p->varno == ((CteScan *) ps->plan)->scan.scanrelid)
+		{
+			ps = ((CteScanState *) ps)->cteplanstate;
+			pslot = p->varattno;
+		}
+		else if (p->varno == OUTER_VAR && outerPlanState(ps) != NULL)
+		{
+			ps = outerPlanState(ps);
+			pslot = p->varattno;
+		}
+		else if (p->varno == INNER_VAR && innerPlanState(ps) != NULL)
+		{
+			ps = innerPlanState(ps);
+			pslot = p->varattno;
+		}
+		else
+			break;
+	}
+	if (p == NULL)
+		return false;
+	if (IsA(ps, IndexOnlyScanState) && p->varno == INDEX_VAR)
+	{
+		const IndexOnlyScan *scan = (const IndexOnlyScan *) ps->plan;
+
+		p = base_var(scan->indextlist, p->varattno);
+		if (p == NULL || p->varno != scan->scan.scanrelid)
+			return false;
+	}
+	if (p->varattno != h->entity_attr_attnum || p->varno <= 0 || p->varno > list_length(ps->state->es_range_table))
+		return false;
+	rte = exec_rt_fetch(p->varno, ps->state);
+	if (rte->rtekind != RTE_RELATION || rte->relid != h->entity_relid || rte->inh)
+		return false;
+	found = quals_have_pk_eq(ps->plan->qual, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+	if (!found && IsA(ps->plan, IndexScan))
+		found = quals_have_pk_eq(((const IndexScan *) ps->plan)->indexqualorig, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+	else if (!found && IsA(ps->plan, IndexOnlyScan))
+		found = quals_have_pk_eq(((const IndexOnlyScan *) ps->plan)->recheckqual, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+	else if (!found && IsA(ps->plan, BitmapHeapScan))
+		found = quals_have_pk_eq(((const BitmapHeapScan *) ps->plan)->bitmapqualorig, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+	if (!found)
+		return false;
+	for (int k = 0; k < ctx->u->ps.npred; k++)
+	{
+		const SiftColPred *pred = &ctx->u->ps.pred[k];
+
+		if (pred->op == SIFT_COLOP_EQ && pred->nvals == 1 &&
+			sift_f2_offer_leaf(o, pred->col) == h->fk_leaf && pred->vals[0].v.i == pk_val)
+			return true;
+	}
+	return false;
+}
+
+static bool
 entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDerivedListHdr *h, const SiftAggCol *key)
 {
 	const SiftAggXDim *dim;
@@ -118,10 +265,13 @@ entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	if (key->src != SAGG_SRC_DIM || !((entity_dims >> key->dim) & 1))
 		return false;
 	dim = &ctx->u->x->dim[key->dim];
-	fk = &ctx->u->cols[ctx->u->pipe->fslot[key->dim][0]];
 	ps = list_nth(ctx->ext->dead_lookup.dim_states, key->dim);
-	if (dim->mode != SAGG_J_INNER_EQUI || dim->null_safe != 0 || fk->leaf < 0 ||
-		sift_f2_offer_leaf(o, fk->leaf) != h->fk_leaf)
+	if (dim->mode != SAGG_J_INNER_EQUI || dim->null_safe != 0)
+		return false;
+	if (dim->nkeys == 0)
+		return const_entity_matches(ctx, o, h, ps, dim->pcol[key->slot]);
+	fk = &ctx->u->cols[ctx->u->pipe->fslot[key->dim][0]];
+	if (fk->leaf < 0 || sift_f2_offer_leaf(o, fk->leaf) != h->fk_leaf)
 		return false;
 	for (int k = 0; k < dim->nkeys; k++)
 		if (dim->kres[k] == 0 && base_pair_matches(ps, dim->kcol[k], dim->pcol[key->slot], h))

@@ -897,7 +897,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
-	startup = Max(startup - sift_agg_two_shared_savings(arms), 0.0);
+	startup = Max(startup - sift_agg_two_shared_savings(arms), 0.0) + sift_agg_two_dim_cost(arms);
 	for (int d = 0; d < t->ndims; d++)
 	{
 		const int	npairs = list_length(t->dim[d].cell_keys);
