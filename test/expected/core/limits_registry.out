@@ -838,6 +838,13 @@ core.progress.read|resource_bounds.visits|count|observed|core_progress/read
 core.progress.read|resource_usage.visits|count|observed|core_progress/read
 core.progress.read|sample_rows.visits|count|observed|core_progress/read
 core.progress.read|snapshot.visits|count|observed|core_progress/read
+scope.bridge.capture|bridge_begin.visits|count|observed|scope_bridge/capture
+scope.bridge.capture|build_begin.visits|count|observed|scope_bridge/capture
+scope.bridge.capture|build_end.visits|count|observed|scope_bridge/capture
+scope.bridge.capture|build_exit_cb.visits|count|observed|scope_bridge/capture
+scope.bridge.capture|build_subxact_cb.visits|count|observed|scope_bridge/capture
+scope.bridge.capture|min_build_serial.visits|count|observed|scope_bridge/capture
+scope.bridge.capture|reap_dead_builds.visits|count|observed|scope_bridge/capture
 scope.build.capture|f2s_capture.visits|count|observed|scope_build/capture
 scope.build.capture|f2s_clustering.visits|count|observed|scope_build/capture
 scope.build.capture|f2s_cursor_find.visits|count|observed|scope_build/capture
@@ -1038,7 +1045,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(666 rows)
+(673 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1521,6 +1528,13 @@ core.progress.read|resource_bounds.visits|count|
 core.progress.read|resource_usage.visits|count|
 core.progress.read|sample_rows.visits|count|
 core.progress.read|snapshot.visits|count|
+scope.bridge.capture|bridge_begin.visits|count|
+scope.bridge.capture|build_begin.visits|count|
+scope.bridge.capture|build_end.visits|count|
+scope.bridge.capture|build_exit_cb.visits|count|
+scope.bridge.capture|build_subxact_cb.visits|count|
+scope.bridge.capture|min_build_serial.visits|count|
+scope.bridge.capture|reap_dead_builds.visits|count|
 scope.build.capture|f2s_capture.visits|count|
 scope.build.capture|f2s_clustering.visits|count|
 scope.build.capture|f2s_cursor_find.visits|count|
@@ -1721,7 +1735,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(666 rows)
+(673 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

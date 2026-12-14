@@ -1,0 +1,50 @@
+{
+  "operation": "scope.bridge",
+  "feature": "scope build bridge pinning",
+  "variant": "capture",
+  "entry": "col/f2/scope/bridge.c@sift_f2s_bridge_build_begin",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "capture",
+  "phase": "capture",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/bridge.c@bridge_reap_dead_builds",
+    "col/f2/scope/bridge.c@bridge_min_build_serial",
+    "col/f2/scope/bridge.c@sift_f2s_bridge_begin",
+    "col/f2/scope/bridge.c@bridge_build_exit_cb",
+    "col/f2/scope/bridge.c@bridge_build_subxact_cb",
+    "col/f2/scope/bridge.c@sift_f2s_bridge_build_begin",
+    "col/f2/scope/bridge.c@sift_f2s_bridge_build_end"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/scope/bridge.c@sift_f2s_bridge_build_begin",
+  "sites": {
+    "reap_dead_builds.visits": "col/f2/scope/bridge.c@bridge_reap_dead_builds",
+    "min_build_serial.visits": "col/f2/scope/bridge.c@bridge_min_build_serial",
+    "bridge_begin.visits": "col/f2/scope/bridge.c@sift_f2s_bridge_begin",
+    "build_exit_cb.visits": "col/f2/scope/bridge.c@bridge_build_exit_cb",
+    "build_subxact_cb.visits": "col/f2/scope/bridge.c@bridge_build_subxact_cb",
+    "build_begin.visits": "col/f2/scope/bridge.c@sift_f2s_bridge_build_begin",
+    "build_end.visits": "col/f2/scope/bridge.c@sift_f2s_bridge_build_end"
+  },
+  "resources": [
+    ["reap_dead_builds.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["min_build_serial.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["bridge_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["build_exit_cb.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["build_subxact_cb.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["build_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["build_end.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_bridge/capture",
+  "fixture": "test/t/col/f2/scope_cic_base_compact.sh",
+  "path": "stored summary",
+  "oracle": "native join",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

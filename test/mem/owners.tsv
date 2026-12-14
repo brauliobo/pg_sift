@@ -4582,7 +4582,6 @@ col/f2/scope/bridge.c	callback loop	skip_unlink
 col/f2/scope/bridge.c	loop	bridge_init bridge_reap_dead mark_named sift_f2s_bridge_unnamed sift_f2s_bridge_unpin skip_xact_cb
 col/f2/scope/bridge.c	loop*2	mark_summary sift_f2s_bridge_coverage sift_f2s_bridge_fence sift_f2s_bridge_is_replacement skip_subxact_cb
 col/f2/scope/bridge.c	loop*3	bridge_input_extents sift_f2s_bridge_lookup
-col/f2/scope/bridge.c	loop*5	sift_f2s_bridge_begin
 col/f2/scope/bridge.c	loop*8	sift_f2s_bridge_prune
 col/f2/scope/build.c	allocate	build_serial
 col/f2/scope/build.c	allocate loop	build_all current_refs sift_f2s_clustering

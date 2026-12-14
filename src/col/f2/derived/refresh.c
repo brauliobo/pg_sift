@@ -391,12 +391,8 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 	if (sift_derived_track_col_delta(index, ops, &ledger->header))
 	{
 		const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, base, false);
+		Snapshot	snap = spec ? sift_vacuum_maint_snap(true) : NULL;
 
-		Snapshot	snap;
-
-		if (spec == NULL)
-			return false;
-		snap = sift_vacuum_maint_snap(true);
 		if (snap == NULL)
 			return false;
 		att_bloom = spec->att_bloom;
@@ -542,6 +538,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	const SiftPlanSnapshot *plan = NULL;
 	bool        same, same_mode, scope_snapshot, current = false;
 	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
+	int         bridge_pin = base->rel != NULL && populate && ops->kind == SIFT_AM_SCOPE ? sift_f2s_bridge_build_begin(base->rel) : -1;
 	volatile bool changed = false;
 #ifdef SIFT_TESTING
 	const BufferUsage io = pgBufferUsage;
@@ -743,6 +740,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		ErrorData  *error;
 
 		sift_derived_list_view_end(build->lookup_view);
+		sift_f2s_bridge_build_end(bridge_pin, false);
 		sift_horizon_read_unguard(base->rel, guarded);
 		MemoryContextSwitchTo(build->guard.cx);
 		error = CopyErrorData();
@@ -771,6 +769,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		sift_spool_close(previous.input);
 	if (scope_snapshot)
 		sift_mem_end(build->mem);
+	sift_f2s_bridge_build_end(bridge_pin, changed && !sift_index_ready(index));
 	sift_horizon_read_unguard(base->rel, guarded);
 	if (info == NULL && step != NULL && *step != SIFT_MSTEP_BUSY)
 		sift_maint_rel_obs_note_run(MyDatabaseId, RelationGetRelid(index), build->written_bytes,

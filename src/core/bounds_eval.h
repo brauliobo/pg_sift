@@ -377,6 +377,13 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_scan_ordered_sort_row_visits:
 		case SIFT_RESOURCE_col_scan_ordered_ord_cur_sort_visits:
 		case SIFT_RESOURCE_col_scan_ordered_sort_begin_visits:
+		case SIFT_RESOURCE_scope_bridge_capture_reap_dead_builds_visits:
+		case SIFT_RESOURCE_scope_bridge_capture_min_build_serial_visits:
+		case SIFT_RESOURCE_scope_bridge_capture_bridge_begin_visits:
+		case SIFT_RESOURCE_scope_bridge_capture_build_exit_cb_visits:
+		case SIFT_RESOURCE_scope_bridge_capture_build_subxact_cb_visits:
+		case SIFT_RESOURCE_scope_bridge_capture_build_begin_visits:
+		case SIFT_RESOURCE_scope_bridge_capture_build_end_visits:
 		case SIFT_RESOURCE_scope_build_capture_f2s_clustering_visits:
 		case SIFT_RESOURCE_scope_build_capture_f2s_capture_visits:
 		case SIFT_RESOURCE_scope_build_capture_f2s_cursor_find_visits:

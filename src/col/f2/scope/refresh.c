@@ -668,9 +668,11 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 		volatile bool applied;
 		volatile bool no_snap = false;
 		MemoryContext old_cx = CurrentMemoryContext;
+		int			bridge_pin;
 
 		CHECK_FOR_INTERRUPTS();
 		(void) sift_fsm_reclaim(rel);
+		bridge_pin = sift_f2s_bridge_build_begin(rel);
 		sift_horizon_vacuum_read_begin(rel);
 		PG_TRY();
 		{
@@ -723,6 +725,7 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 			edata = CopyErrorData();
 			FlushErrorState();
 			HOLD_INTERRUPTS();
+			sift_f2s_bridge_build_end(bridge_pin, false);
 			refresh_read_end(rel, snap);
 			sift_f2s_release_made_quiet(rel, news, nbuilt);
 			RESUME_INTERRUPTS();
@@ -732,11 +735,13 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 		refresh_read_end(rel, snap);
 		if (stale == 0)
 		{
+			sift_f2s_bridge_build_end(bridge_pin, false);
 			pfree(needs_refresh);
 			break;
 		}
 		if (no_snap)
 		{
+			sift_f2s_bridge_build_end(bridge_pin, false);
 			if (mr.entries != NULL)
 				pfree(mr.entries);
 			pfree(needs_refresh);
@@ -752,6 +757,7 @@ refresh_scopes(Relation rel, ScopeBuilder build)
 		}
 #endif
 		applied = nbuilt == 0 || sift_f2s_commit_scopes_cas(rel, news, expect, nbuilt);
+		sift_f2s_bridge_build_end(bridge_pin, false);
 		if (news != NULL)
 		{
 			pfree(news);

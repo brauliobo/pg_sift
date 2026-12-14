@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `8aa30af5602ca8f77ed3144c9344da91bbb8f3aff18ce7127041ac5705e91a2a`.
+Schema 1, `3cfe4366766b408b0446b61f073d19ed5df57793de1c23271d4b92269b3d261b`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -608,6 +608,13 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.scan.ordered` | `sort_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@sort_row` | `col_scan/ordered` |
 | `col.scan.ordered` | `ord_cur_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ord_cursor.c@ord_cur_sort` | `col_scan/ordered` |
 | `col.scan.ordered` | `sort_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/scan/ret.c@sift_f2_sort_begin` | `col_scan/ordered` |
+| `scope.bridge.capture` | `reap_dead_builds.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@bridge_reap_dead_builds` | `scope_bridge/capture` |
+| `scope.bridge.capture` | `min_build_serial.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@bridge_min_build_serial` | `scope_bridge/capture` |
+| `scope.bridge.capture` | `bridge_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@sift_f2s_bridge_begin` | `scope_bridge/capture` |
+| `scope.bridge.capture` | `build_exit_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@bridge_build_exit_cb` | `scope_bridge/capture` |
+| `scope.bridge.capture` | `build_subxact_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@bridge_build_subxact_cb` | `scope_bridge/capture` |
+| `scope.bridge.capture` | `build_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@sift_f2s_bridge_build_begin` | `scope_bridge/capture` |
+| `scope.bridge.capture` | `build_end.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/bridge.c@sift_f2s_bridge_build_end` | `scope_bridge/capture` |
 | `scope.build.capture` | `f2s_clustering.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build.c@sift_f2s_clustering` | `scope_build/capture` |
 | `scope.build.capture` | `f2s_capture.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_scan.c@sift_f2s_capture` | `scope_build/capture` |
 | `scope.build.capture` | `f2s_cursor_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_scan.c@sift_f2s_cursor_find` | `scope_build/capture` |
