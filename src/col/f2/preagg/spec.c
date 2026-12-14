@@ -362,6 +362,8 @@ add_declared_measures(SiftPreaggIndexSpec *s, const SiftColSchema *schema,
 				return "Unsupported distinct measure or too many distinct measures.";
 			continue;
 		}
+		if (fn == SPM_MIN || fn == SPM_MAX)
+			s->has_non_invertible = true;
 		kind = measure_kind(&schema->cols[leaf]);
 		if (fn == SPM_COUNT && kind == 0 && add_dim(s, leaf, SIFT_PDIM_NULLFLAG))
 			continue;

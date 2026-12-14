@@ -7,6 +7,7 @@
 
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/l0/stage.h"
@@ -54,6 +55,17 @@ by_generation(const void *a, const void *b)
 	return (x > y) - (x < y);
 }
 
+static bool
+dv_gran_matches(const SiftDvGran *baseline, const SiftDvGran *dead, Snapshot snap)
+{
+	uint64		bm[SIFT_DV_MASK_WORDS];
+	uint64		dm[SIFT_DV_MASK_WORDS];
+	const uint32 bn = baseline != NULL ? sift_dv_mask64(baseline, NULL, bm) : 0;
+	const uint32 dn = dead != NULL ? sift_dv_mask64(dead, snap, dm) : 0;
+
+	return bn == dn && (bn == 0 || memcmp(bm, dm, sizeof(bm)) == 0);
+}
+
 static const char *
 adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const LivePart *p, const SiftF2GranOffer *filter,
 			SiftDeltaStats *cost)
@@ -63,11 +75,13 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 	SiftF2PartPin *pin;
 	SiftDeltaReader reader = {.snapshot = o.snap};
 	const SiftDv *prior = NULL;
+	const SiftPreaggCdSec *cd_sec = NULL;
+	const bool	has_cd = (p->record->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 	const char *reason = NULL;
 	uint64 before = cost->granules;
 
 	sift_phase_visit(sift_resource_id(col_preagg_overlay, adjust_part_visits, count));
-	if (p->tail == NULL || (!p->tail->has_col_delta && p->pending == NULL &&
+	if (p->tail == NULL || (!has_cd && !p->tail->has_col_delta && p->pending == NULL &&
 		sift_preagg_dv_current(p->record, desc)))
 		return NULL;
 	pin = sift_f2_pin_hold(sift_f2_scan_pin(o.rel, desc, p->entry->part_id));
@@ -87,6 +101,8 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 		if (prior == NULL)
 			reason = "baseline_dv_unavailable";
 	}
+	if (reason == NULL && has_cd)
+		cd_sec = sift_preagg_stored_cd(&pa->stored, p->record);
 	for (o.g = 0; reason == NULL && o.g < desc->ngranules; o.g++)
 	{
 		const SiftDvGran *baseline = prior ? sift_dv_granule(prior, o.g) : NULL;
@@ -97,6 +113,22 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 		o.patch = sift_f2_delta_ops.changes(reader.source, o.g);
 		o.pend_hit = o.px != NULL && (o.patch != NULL ||
 			sift_pdel_idx_may_hit_granule(o.px, &sift_f2_pin_tidx(o.rel, pin)[o.g]));
+		if (has_cd)
+		{
+			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(cd_sec, o.g);
+
+			if (!sift_preagg_cd_is_zero(applied))
+			{
+				const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o.patch, pa->stored.att_bloom,
+																			 pa->stored.inputs, pa->stored.binding.store);
+
+				if (!sift_preagg_cd_equal(cur, applied))
+					reason = "col_delta_mismatch";
+				else if (o.pend_hit || !dv_gran_matches(baseline, o.dead, o.snap))
+					reason = "col_delta_dv_mismatch";
+				continue;
+			}
+		}
 		if (o.patch || o.dead || baseline || o.pend_hit)
 			reason = sift_agg_preagg_live(pa, &o, baseline, gran, base_cells, cost);
 	}
@@ -122,7 +154,9 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 				(parts[i].record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER))
 				reason = adjust_part(pa, gran, base_cells, &parts[i], o, cost);
 	}
-	else if (o->gd != NULL && pa->stored.live && (o->patch || o->pend_hit || o->dead || record->link.src_ndead))
+	else if (o->gd != NULL && pa->stored.live &&
+			 (o->patch || o->pend_hit || o->dead || record->link.src_ndead ||
+			  (record->link.flags & SIFT_DERIVED_BATCH_CD)))
 	{
 		const SiftDvGran *baseline = NULL;
 
@@ -132,8 +166,29 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 				return sift_preagg_stored_granule(&pa->stored, o) != NULL;
 			baseline = sift_preagg_gran_baseline(&pa->stored, record, o);
 		}
-		reason = sift_agg_preagg_live(pa, o, baseline, gran, gran->ncells, cost);
-		cost->parts = cost->granules && pa->last_corrected_gen != o->desc->part_gen;
+		if (record->link.flags & SIFT_DERIVED_BATCH_CD)
+		{
+			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(&pa->stored, record),
+																   o->g - record->granule);
+
+			if (!sift_preagg_cd_is_zero(applied))
+			{
+				const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, pa->stored.att_bloom,
+																			 pa->stored.inputs, pa->stored.binding.store);
+
+				if (!sift_preagg_cd_equal(cur, applied))
+					reason = "col_delta_mismatch";
+				else if (o->pend_hit || !dv_gran_matches(baseline, o->dead, o->snap))
+					reason = "col_delta_dv_mismatch";
+				else
+					return true;
+			}
+		}
+		if (reason == NULL)
+		{
+			reason = sift_agg_preagg_live(pa, o, baseline, gran, gran->ncells, cost);
+			cost->parts = cost->granules && pa->last_corrected_gen != o->desc->part_gen;
+		}
 	}
 	if (reason != NULL)
 	{

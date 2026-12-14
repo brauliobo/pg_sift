@@ -27,9 +27,10 @@ check_places(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, ui
 }
 
 static void
-check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, const SiftPreaggCubeDesc *cube, uint64 len, int nvirtual)
+check_cubes(Relation rel, const SiftPart *part, uint16 tag, const SiftPreaggSecHdr *hdr, const SiftPreaggCubeDesc *cube, uint64 len, int nvirtual)
 {
-	if (hdr->magic != SIFT_PREAGG_MAGIC || (hdr->version < SIFT_PREAGG_VERSION || hdr->version > SIFT_PREAGG_PACKED_VERSION) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES || hdr->ngranules != part->hdr.ngranules)
+	if (hdr->magic != SIFT_PREAGG_MAGIC || (hdr->version < SIFT_PREAGG_VERSION || hdr->version > SIFT_PREAGG_PACKED_VERSION) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES ||
+		(tag == SEC_PREAGG_ROLLUP ? hdr->ngranules < 1 : hdr->ngranules != part->hdr.ngranules))
 		CORRUPT(rel, part, "its header");
 	for (int k = 0; k < hdr->ncubes; k++)
 	{
@@ -91,7 +92,7 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 	preagg_read(rel, pp, 0, sizeof(pp->hdr), &pp->hdr);
 	check_places(rel, part, &pp->hdr, len);
 	preagg_read(rel, pp, pp->hdr.cubes_off, pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc), pp->cube);
-	check_cubes(rel, part, &pp->hdr, pp->cube, len, nvirtual);
+	check_cubes(rel, part, tag, &pp->hdr, pp->cube, len, nvirtual);
 	for (int k = 0; k < pp->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &pp->cube[k];
@@ -507,7 +508,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 			CORRUPT(rel, src[i], "its size");
 		check_places(rel, src[i], hdr, slen);
 		cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
-		check_cubes(rel, src[i], hdr, cd, slen, 0);
+		check_cubes(rel, src[i], SEC_PREAGG, hdr, cd, slen, 0);
 		if (i == 0)
 		{
 			h0 = *hdr;

@@ -10,6 +10,8 @@
 #define SIFT_DERIVED_BATCH_DV (UINT32_C(1) << 8)
 #define SIFT_DERIVED_LOOKUP_STAMPS (UINT32_C(1) << 9)
 #define SIFT_DERIVED_RETAINED (UINT32_C(1) << 10)
+#define SIFT_DERIVED_BATCH_CD (UINT32_C(1) << 12)
+#define SIFT_DERIVED_PART_PARTIALS (UINT32_C(1) << 11)
 
 typedef struct SiftPreaggIndexOptions
 {
@@ -33,6 +35,7 @@ typedef struct SiftPreaggIndexSpec
 	Bitmapset  *input_leaves;
 	List       *predicate;
 	uint64      att_bloom;
+	bool        has_non_invertible;
 	SiftListLookupSource lookup;
 } SiftPreaggIndexSpec;
 

@@ -4339,8 +4339,8 @@ col/f2/preagg/build_index.c	allocate*2 loop	read_granule
 col/f2/preagg/build_index.c	allocate*3 loop	sift_preagg_index_dictionary
 col/f2/preagg/build_index.c	allocate*3 loop*6	build_cube
 col/f2/preagg/build_index.c	callback loop	sift_preagg_index_part
-col/f2/preagg/build_index.c	loop	dicts_match encode_dictionaries same_dictionary
-col/f2/preagg/build_index.c	loop*2	batch_image_deletes_preserved sift_preagg_write_ranges try_reuse_granule_batch want_predicate
+col/f2/preagg/build_index.c	loop	encode_dictionaries
+col/f2/preagg/build_index.c	loop*2	sift_preagg_write_ranges try_reuse_granule_batch want_predicate
 col/f2/preagg/decl.c	loop	distinct_clause find_elem_leaf find_leaf find_path_leaf listed sift_preagg_buckets_parse sift_preagg_cube_declared sift_preagg_decl_parse skip_clause skip_ws
 col/f2/preagg/decl.c	loop*2	cube_clause
 col/f2/preagg/decl.c	loop*3	rollup_clause take_name

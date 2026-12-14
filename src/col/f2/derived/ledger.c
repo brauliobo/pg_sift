@@ -754,7 +754,7 @@ sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePar
 
 	if (merged)
 		build->scanned_bytes += delta_bytes;
-	else if (!s->patched)
+	else
 		build->scanned_bytes += ops->kind != SIFT_AM_PREAGG ? s->part.nbytes :
 			(build->scanned_bytes == before_scanned && delta_bytes > 0 ? delta_bytes : 0);
 	if (merged && build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
@@ -777,7 +777,7 @@ sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePar
 	else
 	{
 		*next_cursor = (SiftDerivedResumeCursor) {.src_gen = s->part.part_gen, .granule = 0};
-		*yielded |= !s->patched && sift_derived_budget_hit(build);
+		*yielded |= sift_derived_budget_hit(build);
 	}
 }
 

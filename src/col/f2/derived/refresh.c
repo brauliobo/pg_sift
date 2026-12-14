@@ -128,6 +128,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		return SIFT_MSTEP_DONE;
 	}
 	build->previous = previous;
+	build->plan = plan;
 	if (ops->kind == SIFT_AM_PREAGG && ((const SiftPreaggIndexSpec *) spec)->lookup.decl != NULL)
 	{
 		SiftDerivedListBuildView *view = palloc_object(SiftDerivedListBuildView);
@@ -156,7 +157,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 
 		(void) sift_dv_refresh_desc(base->rel, &source.part);
 		rows += source.part.nrows;
-		source.reuse = covered && previous != NULL && sift_derived_source_current(index, NULL, ops, previous, &source, old);
+		source.reuse = covered && previous != NULL && sift_derived_source_current(index, NULL, ops, previous, &source, old, base, plan, spec);
 		source.reuse = source.reuse || (build->lookup_view && covered && old != NULL &&
 			ops->reuse_part(index, &source, old) && sift_preagg_validate_lookup(index, base, spec, &source, build));
 		if (!source.reuse)
@@ -191,8 +192,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		sift_spool_read(sources, parts, n * sizeof(*parts));
 		sift_spool_rewind(sources);
 		for (uint64 bytes = 0; parallel_n < n && (info != NULL || bytes < cap); parallel_n++)
-			if (!parts[parallel_n].patched)
-				bytes += parts[parallel_n].part.nbytes;
+			bytes += parts[parallel_n].part.nbytes;
 	}
 	const SiftMaintPhase phase = ops->kind == SIFT_AM_PROJ ? SIFT_PHASE_PROJ_REFRESH : SIFT_PHASE_PREAGG;
 	bool		busy = sift_maint_step_lock_waiter();
@@ -230,7 +230,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			if ((busy = sift_maint_step_lock_waiter()))
 				break;
 			const bool before_cursor = !s->reuse && sift_derived_cursor_before(&cursor, s->part.part_gen);
-			const bool deferred = !s->reuse && !before_cursor && !s->patched && (yielded || (did_work && sift_derived_budget_hit(build)));
+			const bool deferred = !s->reuse && !before_cursor && (yielded || (did_work && sift_derived_budget_hit(build)));
 
 			if (s->reuse || ((before_cursor || deferred) && old != NULL && covered))
 			{
@@ -376,16 +376,17 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 {
 	int         n = 0, prev_gens = 0;
 	uint64      att_bloom = 0;
+	const SiftPreaggIndexSpec *spec = NULL;
 	SiftTblVis  vis;
 
 	if (ledger->header.derived_state != SIFT_DERIVED_READY)
 		return false;
 	if (sift_derived_track_col_delta(index, ops, &ledger->header))
 	{
-		const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, base, false);
-		Snapshot	snap = spec ? sift_vacuum_maint_snap(true) : NULL;
+		Snapshot	snap;
 
-		if (snap == NULL)
+		spec = ops->prepare(heap, index, base, false);
+		if (spec == NULL || (snap = sift_vacuum_maint_snap(true)) == NULL)
 			return false;
 		att_bloom = spec->att_bloom;
 		sift_tbl_f2_vis_begin(&vis, base->rel, snap);
@@ -409,7 +410,7 @@ l1_parts_current(Relation heap, Relation index, const SiftDerivedBase *base, con
 			int pos = sift_derived_lower(ledger, part->part_gen);
 			SiftDerivedRecord item;
 
-			if (!sift_derived_source_current(index, sync_stamps ? NULL : base, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item)))
+			if (!sift_derived_source_current(index, sync_stamps ? NULL : base, ops, ledger, &source, source_record(ledger, part->part_gen, &pos, &item), base, plan, spec))
 				return false;
 		}
 	return n == prev_gens;

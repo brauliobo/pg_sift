@@ -112,6 +112,7 @@ typedef struct SiftDerivedBuild
 {
 	SiftDerivedLedger ledger;
 	const SiftDerivedLedger *previous;
+	const SiftPlanSnapshot *plan;
 	struct SiftDerivedListBuildView *lookup_view;
 	void	   *am_state;
 	int         capacity;
@@ -272,7 +273,8 @@ extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
 extern int sift_derived_epoch_cmp(const void *a, const void *b);
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
-										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
+										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
+										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);
 extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struct SiftPlanSnapshot *plan, int i,
 													  const SiftPartDesc *part, uint64 att_bloom, struct SiftTblVis *vis);
 extern bool sift_derived_track_col_delta(Relation index, const SiftDerivedOps *ops,

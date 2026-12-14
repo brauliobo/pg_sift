@@ -95,7 +95,9 @@ preagg_reuse(Relation index pg_attribute_unused(), const SiftDerivedSourcePart *
 	const uint64 gen = has_dv ? part->dv_gen : 0;
 	const uint64 ndead = unsettled ? 0 : (has_dv ? part->ndead : 0);
 
-	if (old == NULL || source->patched != ((old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0))
+	if (old == NULL || (old->link.flags & SIFT_DERIVED_SRC_PATCHED) != 0)
+		return false;
+	if (!source->patched && (old->link.flags & SIFT_DERIVED_BATCH_CD) != 0)
 		return false;
 	if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
 		return old->link.src_dv_gen == gen &&
@@ -370,7 +372,8 @@ validate_part_records(Relation index, const SiftPreaggIndexSpec *spec,
 	{
 		bool		current;
 
-		if (record.granule != covered || !preagg_reuse(index, source, &record) || !record.link.derived_gen)
+		if (record.granule != covered || source->patched || (record.link.flags & SIFT_DERIVED_BATCH_CD) ||
+			!preagg_reuse(index, source, &record) || !record.link.derived_gen)
 			return false;
 		if (base_pruned)
 		{

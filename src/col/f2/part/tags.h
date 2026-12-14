@@ -41,6 +41,7 @@ typedef enum SiftSectionTag
 	SEC_COMPACT_SOURCE_GENS = 0x0212,
 	SEC_GRANULE_SOURCE_GENS = 0x0213,
 	SEC_COMPACT_LINEAGE = 0x0214,
+	SEC_PREAGG_CD_STAMPS = 0x0215,
 
 	SEC_LEAF_STATS = 0x0300,
 	/* 0x0301, 0x0303 and 0x0304 are retired and never written */

@@ -289,7 +289,7 @@ static bool
 record_matches_dv(const SiftDerivedRecord *r, const SiftCompactLineageSrc *s)
 {
 	return r != NULL && r->link.derived_gen != 0 &&
-		!(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV)) &&
+		!(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_BATCH_CD)) &&
 		r->link.src_dv_gen == s->dv_gen && r->link.src_ndead == s->ndead;
 }
 

@@ -395,6 +395,19 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_preagg_compact_merge_merge_lookup_parts_visits:
 		case SIFT_RESOURCE_col_preagg_compact_merge_rewrite_granule_run_visits:
 		case SIFT_RESOURCE_col_preagg_compact_merge_preagg_index_merge_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_apply_rowbuf_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_begin_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_dicts_match_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_dirty_granules_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_granule_digest_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_image_deletes_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_load_part_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_part_dv_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_record_current_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_same_dictionary_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_serialize_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_slot_visits:
+		case SIFT_RESOURCE_col_preagg_refresh_source_current_visits:
 		case SIFT_RESOURCE_col_pred_membership_pred_hash_fill_visits:
 		case SIFT_RESOURCE_col_pred_membership_pred_set_build_visits:
 		case SIFT_RESOURCE_col_pred_membership_pred_i64_set_visits:

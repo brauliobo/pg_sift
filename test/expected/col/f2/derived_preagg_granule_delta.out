@@ -1,0 +1,25 @@
+\set ECHO none
+base_part|t|t
+initial|t|t|t|t
+irrelevant_status|gd_pa_global|0
+irrelevant_status|gd_pa_gran|0
+irrelevant_status|gd_pa_part|0
+irrelevant_maintain|t|t|t|t
+settled_dv_extreme_clean|t|t|t|t
+noop_after_dv_clean|t|t|t
+relevant1_status|gd_pa_global|t
+relevant1_status|gd_pa_gran|t
+relevant1_status|gd_pa_part|t
+relevant1_maintain|t|t|t|t
+noop_after_cd1|t|t|t|t
+relevant2_maintain|t|t|t|t
+noop_after_cd2|t|t|t
+settled_dv_maintain|t|t|t|t
+noop_after_dv|t|t|t|t
+mvcc_before|t
+mvcc_old_snap|t
+mvcc_new_snap|t
+tbl_irrelevant|t|t
+tbl_relevant|t|t|t
+tbl_settled_dv|t|t|t
+owners|t

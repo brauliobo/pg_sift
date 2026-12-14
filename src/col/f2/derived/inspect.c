@@ -20,6 +20,7 @@
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "core/catalog.h"
@@ -98,10 +99,10 @@ sift_derived_source_part(Relation base, const SiftPlanSnapshot *plan, int i, con
 }
 
 bool
-sift_derived_track_col_delta(Relation index, const SiftDerivedOps *ops, const SiftDerivedLinkHeader *header)
+sift_derived_track_col_delta(Relation index pg_attribute_unused(), const SiftDerivedOps *ops,
+							 const SiftDerivedLinkHeader *header pg_attribute_unused())
 {
-	return ops->kind == SIFT_AM_PREAGG && header->link_mode != SIFT_DERIVED_GRANULE_LINKS &&
-		sift_preagg_index_granularity(index) != SIFT_PREAGG_GRANULE;
+	return ops->kind == SIFT_AM_PREAGG;
 }
 
 int
@@ -178,6 +179,7 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 	plan = sift_plan_cache_get(binding->rel, CurrentMemoryContext);
 	{
 		uint64		att_bloom = 0;
+		const SiftPreaggIndexSpec *spec = NULL;
 		SiftTblVis	vis;
 		int			prev_gens = 0;
 		int			matched_gens = 0;
@@ -186,9 +188,10 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 
 		if (sift_derived_track_col_delta(index, ops, &ledger->header))
 		{
-			const SiftPreaggIndexSpec *spec = ops->prepare(heap, index, binding, false);
-			Snapshot	snap = spec != NULL ? sift_vacuum_maint_snap(true) : NULL;
+			Snapshot	snap;
 
+			spec = ops->prepare(heap, index, binding, false);
+			snap = spec != NULL ? sift_vacuum_maint_snap(true) : NULL;
 			if (snap != NULL)
 			{
 				att_bloom = spec->att_bloom;
@@ -214,18 +217,27 @@ derived_dirty_summary(Relation heap, Relation index, const SiftDerivedBase *bind
 				if (old != NULL)
 					matched_gens++;
 				current = state == SIFT_DERIVED_READY && old != NULL &&
-					sift_derived_source_current(index, binding, ops, ledger, &source, old);
+					sift_derived_source_current(index, binding, ops, ledger, &source, old, binding, plan, spec);
 				if (!current)
 				{
 					uint32		ng = Max(source.part.ngranules, 1);
 
 					dirty.dirty_parts++;
-					if (old != NULL && state == SIFT_DERIVED_READY && !source.patched &&
-						source.part.dv_blk != InvalidBlockNumber && granule_preagg)
+					if (old != NULL && state == SIFT_DERIVED_READY &&
+						(granule_preagg || (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))
 					{
-						uint32		dv_dirty = sift_dv_dirty_granules(binding->rel, &source.part, NULL, ng, NULL);
-						uint32		dg = dv_dirty > 0 ? dv_dirty : ng;
+						uint32		dg = 0;
 
+						if (source.part.dv_blk != InvalidBlockNumber)
+							dg = sift_dv_dirty_granules(binding->rel, &source.part, NULL, ng, NULL);
+						if (source.patched && spec != NULL)
+						{
+							uint32		cd_dirty = sift_preagg_cd_dirty_granules(index, binding, spec, plan, ledger, &source);
+
+							dg = Min(ng, dg + cd_dirty);
+						}
+						if (dg == 0)
+							dg = ng;
 						dirty.dirty_granules += dg;
 						dirty.est_rewrite_bytes += (int64) ((source.part.nbytes * dg + ng - 1) / ng);
 					}
@@ -635,11 +647,13 @@ sift_derived_check(SiftCheck *ck, Oid indexoid)
 
 bool
 sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
-			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old)
+			   const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
+			   const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_source_current_visits, count));
 	uint32 covered;
 	bool validated = false;
+	bool has_cd = source->patched;
 
 	if (old && ledger->validated.count && ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 	{
@@ -653,8 +667,10 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 	if ((!validated && !ops->reuse_part(index, source, old)) ||
 		(ops->check_source != NULL && !ops->check_source(index, base, old, ledger->verdict)))
 		return false;
+	has_cd |= (old->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
-		return true;
+		return !has_cd || ops->kind != SIFT_AM_PREAGG ||
+			sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
 	covered = sift_derived_granule_span(old);
 	for (int i = sift_derived_lower(ledger, old->link.src_gen) + 1; i < ledger->n; i++)
 	{
@@ -666,9 +682,13 @@ sift_derived_source_current(Relation index, const SiftDerivedBase *base, const S
 		if ((!validated && !ops->reuse_part(index, source, r)) ||
 			(ops->check_source != NULL && !ops->check_source(index, base, r, ledger->verdict)))
 			return false;
+		has_cd |= (r->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 		covered += sift_derived_granule_span(r);
 	}
-	return covered == source->part.ngranules;
+	if (covered != source->part.ngranules)
+		return false;
+	return !has_cd || ops->kind != SIFT_AM_PREAGG ||
+		sift_preagg_cd_source_current(index, cd_base, spec, plan, ledger, source);
 }
 
 SiftBlockSort *

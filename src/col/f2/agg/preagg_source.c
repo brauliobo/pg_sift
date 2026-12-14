@@ -11,6 +11,7 @@
 #include "core/maint/sched.h"
 
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/agg/proj/host.h"
 #include "core/memtrack.h"
@@ -129,6 +130,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	stored->guarded = guarded;
 	if (stored->granularity == SIFT_PREAGG_GRANULE)
 		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
+	stored->cd_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg cd stamps");
 	return true;
 }
 
@@ -196,6 +198,8 @@ sift_preagg_stored_close(SiftPreaggStored *stored)
 			pfree(stored->cursor);
 		if (stored->dv_cx != NULL)
 			MemoryContextDelete(stored->dv_cx);
+		if (stored->cd_cx != NULL)
+			MemoryContextDelete(stored->cd_cx);
 		sift_horizon_read_unguard(stored->index, stored->guarded);
 		index_close(stored->index, AccessShareLock);
 	}
@@ -214,7 +218,28 @@ sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc
 {
 	const SiftDerivedRecord *record = stored_record(stored, desc->part_gen, 0, false);
 
-	return record != NULL && record->link.derived_gen != 0 && sift_preagg_dv_current(record, desc) ? record : NULL;
+	return record != NULL && record->link.derived_gen != 0 &&
+		!(record->link.flags & SIFT_DERIVED_BATCH_CD) &&
+		sift_preagg_dv_current(record, desc) ? record : NULL;
+}
+
+const SiftPreaggCdSec *
+sift_preagg_stored_cd(SiftPreaggStored *stored, const SiftDerivedRecord *record)
+{
+	MemoryContext old;
+	const SiftPart *part;
+
+	if (record == NULL || !(record->link.flags & SIFT_DERIVED_BATCH_CD))
+		return NULL;
+	if (stored->cd_part_gen == record->link.derived_gen)
+		return stored->cd;
+	MemoryContextReset(stored->cd_cx);
+	old = MemoryContextSwitchTo(stored->cd_cx);
+	part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
+	stored->cd = sift_preagg_cd_read(stored->index, record, part);
+	stored->cd_part_gen = record->link.derived_gen;
+	MemoryContextSwitchTo(old);
+	return stored->cd;
 }
 
 static const SiftDv *
@@ -305,13 +330,26 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 	uint64 mask[SIFT_DV_MASK_WORDS];
 	const uint32 dead = o->dead != NULL ? sift_dv_mask64(o->dead, o->snap, mask) : 0;
 
-	if (o->pend_hit || (o->patch != NULL && (o->px != NULL || (o->patch->attnum_bloom & stored->att_bloom) != 0)))
+	if (o->pend_hit || (o->patch != NULL && o->px != NULL))
 		return NULL;
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
+	{
+		if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
+			return NULL;
 		return sift_preagg_stored_part(stored, o->desc);
+	}
 	record = stored_record(stored, o->desc->part_gen, o->g, false);
 	if (record == NULL || record->link.derived_gen == 0)
 		return NULL;
+	if ((record->link.flags & SIFT_DERIVED_BATCH_CD) ||
+		(o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0))
+	{
+		const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom, stored->inputs, stored->binding.store);
+		const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record), o->g - record->granule);
+
+		if (!sift_preagg_cd_equal(cur, applied))
+			return NULL;
+	}
 	if (!(record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 		return packed_granule_current(stored, record, o, mask, dead) ? record : NULL;
 	if (record->link.src_ndead != dead ||

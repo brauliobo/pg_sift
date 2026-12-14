@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `9fe83057b1b26368f763cba79a481878180f6351edf88f207cc79b98b6c66d8c`.
+Schema 1, `ff46a116f0f7140d9e126337c35eafdd64bddb5fb91f125f687c7dfef0b60888`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -626,6 +626,19 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.compact_merge` | `merge_lookup_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@merge_lookup_parts` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `rewrite_granule_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@rewrite_granule_run` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `preagg_index_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_merge` | `col_preagg/compact_merge` |
+| `col.preagg.refresh` | `apply_rowbuf.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_apply_rowbuf` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_begin` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `dicts_match.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_dicts_match` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `dirty_granules.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_dirty_granules` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `granule_digest.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_granule_digest` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `image_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_image_deletes_preserved` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `load_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_load_part` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `part_dv.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_part_dv` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `record_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_record_current` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `same_dictionary.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@same_dictionary` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_serialize` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_slot` | `col_preagg/refresh` |
+| `col.preagg.refresh` | `source_current.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_source_current` | `col_preagg/refresh` |
 | `col.pred.membership` | `pred_hash_fill.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_hash_fill` | `col_pred/membership` |
 | `col.pred.membership` | `pred_set_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_set_build` | `col_pred/membership` |
 | `col.pred.membership` | `pred_i64_set.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_i64_set` | `col_pred/membership` |
