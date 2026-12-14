@@ -1275,6 +1275,7 @@ core/cache_slot.c
 core/cache_slot.h
 core/cachebudget.c
 core/cachebudget_test.c
+core/cacheindex.h
 core/cachelimit.c
 core/calendar.h
 core/catalog.h

@@ -47,7 +47,7 @@ ground_truth_bytes(MemoryContext cx)
 		return 0;
 	sum = cx->mem_allocated;
 	if (cx == watched_root)
-		sum += ground_truth_bytes(watched_tracking);
+		sum += ground_truth_bytes(watched_tracking) + TopMemoryContext->mem_allocated;
 	for (MemoryContext ch = cx->firstchild; ch != NULL; ch = ch->nextchild)
 		sum += ground_truth_bytes(ch);
 	return sum;
@@ -220,12 +220,102 @@ fake_hash_destroy(HTAB *hash)
 #define MemoryContextMemAllocated fake_mem_allocated
 #define MemoryContextAllocZero fake_mcxt_alloc_zero
 #define GetMemoryChunkContext fake_chunk_context
+#define GetMemoryChunkSpace(ptr) (((FakeChunk *) (ptr) - 1)->sz)
 #define pfree fake_chunk_free
 #define sift_cache_delete_context unit_sift_cache_delete_context
 #define sift_cache_free unit_sift_cache_free
 
+static MemoryContext dummy_container;
+static uint64 tracking_probes, victim_probes;
+
+#define SIFT_CACHE_PROBE(counter) (++counter)
 #include "core/cachelimit.c"
 #include "core/cachebudget.c"
+
+#define DICT_TRIAL_MAX 4096
+static void *dict_slot(HTAB *table, const void *key, HASHACTION action, bool *found);
+static void *dict_alloc(Size bytes);
+
+#undef MemoryContextAllocZero
+#define MemoryContextAllocZero(cx, bytes) dict_alloc(bytes)
+#define MemoryContextAlloc(cx, bytes) dict_alloc(bytes)
+#define hash_search dict_slot
+#include "col/dictcache.c"
+#undef hash_search
+#undef MemoryContextAlloc
+
+static DictSlot slots[DICT_TRIAL_MAX];
+static RelEnts relation;
+static DictEnt entries[DICT_TRIAL_MAX];
+static Unpin pins[DICT_TRIAL_MAX];
+static int	nentries, npins;
+
+static void *
+dict_alloc(Size bytes)
+{
+	if (bytes == sizeof(Unpin))
+		return &pins[npins++];
+	SIFT_CHECK(bytes == sizeof(DictEnt));
+	return &entries[nentries++];
+}
+
+static void *
+dict_slot(HTAB *table, const void *key, HASHACTION action, bool *found)
+{
+	if (found)
+		*found = !dlist_is_empty(&relation.ents);
+	if (table == by_rel)
+		return &relation;
+	return &slots[((const DictKey *) key)->gen];
+}
+
+static void
+test_dictionary_churn(int n)
+{
+	MemoryContext scan = fake_create_ctx(TopMemoryContext, "scan", 0, 1024, 1024);
+	Size		before = sift_cache_total_bytes();
+
+	cache = (HTAB *) slots;
+	by_rel = (HTAB *) &relation;
+	cache_cx = dummy_container;
+	dlist_init(&relation.ents);
+	nentries = npins = 0;
+	tracking_probes = victim_probes = 0;
+	sift_backend_cache_kb = 8192;
+	for (int i = 0; i < n; i++)
+	{
+		DictKey		key = {.gen = i};
+		MemoryContext cx = fake_create_ctx(scan, "dictionary", 0, 1024, 1024);
+
+		entries[i] = (DictEnt) {0};
+		SIFT_CHECK(sift_cache_room(1024));
+		dict_insert(&key, cx, NULL, 1024, i < n / 2 ? scan : NULL);
+	}
+	{
+		MemoryContext second = fake_create_ctx(scan, "second scan", 0, 1024, 1024);
+		DictEnt    *e = &entries[n / 2];
+
+		SIFT_CHECK(dict_victim() == e);
+		dict_pin(e, second);
+		dict_pin(e, scan);
+		fake_delete_ctx(second);
+		SIFT_CHECK(e->pins == 1 && dict_victim() == e + 1);
+	}
+	sift_backend_cache_kb = (before + 1023) / 1024;
+	SIFT_CHECK(!sift_cache_room(1024));
+	SIFT_CHECK(cache_bytes == (n / 2 + 1) * 1024 && dict_oldest(NULL) == UINT64_MAX);
+	fake_delete_ctx(scan);
+	SIFT_CHECK(sift_cache_room(0));
+	SIFT_CHECK(cache_bytes == 0 && dlist_is_empty(&relation.ents));
+	SIFT_CHECK(sift_cache_total_bytes() == ground_truth_bytes(watched_root));
+	printf("%d entries: %llu tracking probes, %llu victim probes\n", n,
+		   (unsigned long long) tracking_probes, (unsigned long long) victim_probes);
+	SIFT_CHECKF(tracking_probes >= n && tracking_probes <= 16 * n,
+				"%d entries: %llu tracking probes", n, (unsigned long long) tracking_probes);
+	SIFT_CHECKF(victim_probes == 2 * n + 2, "%d entries: %llu victim probes", n, (unsigned long long) victim_probes);
+	cache = by_rel = NULL;
+	sift_backend_cache_kb = 4096;
+}
 
 #undef AllocSetContextCreateInternal
 #undef hash_destroy
@@ -234,6 +324,8 @@ fake_hash_destroy(HTAB *hash)
 #undef MemoryContextRegisterResetCallback
 #undef MemoryContextMemAllocated
 #undef MemoryContextAllocZero
+#undef GetMemoryChunkSpace
+#undef SIFT_CACHE_PROBE
 #undef GetMemoryChunkContext
 #undef pfree
 
@@ -264,7 +356,6 @@ typedef struct DummyEnt
 
 static DummyEnt ents[1024];
 static int	nents;
-static MemoryContext dummy_container;
 
 static uint64
 dummy_oldest(void *ctx pg_attribute_unused())
@@ -739,6 +830,9 @@ main(void)
 	test_container_overflow_past_cap();
 	test_failed_adopt_leaves_context();
 	test_auto_cap_and_explicit_override();
+	sift_cache_register(&dict_kind);
+	for (int n = 256; n <= DICT_TRIAL_MAX; n *= 4)
+		test_dictionary_churn(n);
 	test_register_many_kinds();
 	test_nested_delete_during_reset_cb();
 	test_server_cap_refusal_evicts();

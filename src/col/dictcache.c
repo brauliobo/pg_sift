@@ -65,8 +65,8 @@ typedef struct DictEnt
 	Size		size;
 	int			pins;
 	bool		stale;			/* retired while pinned: deleted when the last pin goes */
-	uint64		used;			/* sift_cache_tick() of the last pin */
-	dlist_node	node;			/* in lru: least recently used first */
+	uint64		used;			/* time it became evictable */
+	dlist_node	node;			/* unpinned entries, oldest first */
 	dlist_node	rnode;			/* in the entries of its index */
 } DictEnt;
 
@@ -117,13 +117,15 @@ dict_detach(DictEnt *e, bool delete_if_unpinned)
 		return;
 	e->stale = true;
 	cache_bytes -= Min(cache_bytes, e->size);
-	dlist_delete(&e->node);
 	dlist_delete(&e->rnode);
 	if (r != NULL && dlist_is_empty(&r->ents))
 		hash_search(by_rel, &r->rel, HASH_REMOVE, NULL);
 	hash_search(cache, &e->key, HASH_REMOVE, NULL);
 	if (e->pins == 0 && delete_if_unpinned)
+	{
+		dlist_delete(&e->node);
 		sift_cache_delete_context(e->cx);
+	}
 	else if (e->pins > 0)
 		sift_cache_retire_context(e->cx);
 }
@@ -160,8 +162,15 @@ dict_unpin(void *arg)
 {
 	DictEnt    *e = ((Unpin *) arg)->ent;
 
-	if (--e->pins == 0 && e->stale)
+	if (--e->pins != 0)
+		return;
+	if (e->stale)
 		sift_cache_delete_context(e->cx);
+	else
+	{
+		e->used = sift_cache_tick();
+		dlist_push_tail(&lru, &e->node);
+	}
 }
 
 static bool relations_changed;
@@ -314,20 +323,15 @@ sift_cdict_retire(Relation index, const SiftDirSnapshot *snap)
 	gens_close(&gens);
 }
 
-/* a pinned entry was used by the scan that holds it, so it is at the tail: the walk is as long as the entries dropped */
 static DictEnt *
 dict_victim(void)
 {
-	dlist_iter	it;
-
-	dlist_foreach(it, &lru)
-	{
-		DictEnt    *e = dlist_container(DictEnt, node, it.cur);
-
-		if (e->pins == 0)
-			return e;
-	}
-	return NULL;
+	if (dlist_is_empty(&lru))
+		return NULL;
+#ifdef SIFT_CACHE_PROBE
+	SIFT_CACHE_PROBE(victim_probes);
+#endif
+	return dlist_head_element(DictEnt, node, &lru);
 }
 
 static uint64
@@ -356,12 +360,7 @@ dict_evict_all(void *ctx pg_attribute_unused())
 	dlist_mutable_iter it;
 
 	dlist_foreach_modify(it, &lru)
-	{
-		DictEnt    *e = dlist_container(DictEnt, node, it.cur);
-
-		if (e->pins == 0)
-			dict_drop(e);
-	}
+		dict_drop(dlist_container(DictEnt, node, it.cur));
 	if (asks != NULL)
 		sift_cache_destroy_hash(asks);
 	asks = NULL;
@@ -389,11 +388,8 @@ dict_find(const DictKey *k)
 }
 
 static void
-dict_pin_with(DictEnt *e, Unpin *u, MemoryContext mcxt)
+dict_register_pin(DictEnt *e, Unpin *u, MemoryContext mcxt)
 {
-	e->pins++;
-	e->used = sift_cache_tick();
-	dlist_move_tail(&lru, &e->node);
 	u->cb = (MemoryContextCallback) {dict_unpin, u, NULL};
 	u->ent = e;
 	MemoryContextRegisterResetCallback(mcxt, &u->cb);
@@ -402,7 +398,12 @@ dict_pin_with(DictEnt *e, Unpin *u, MemoryContext mcxt)
 static void
 dict_pin(DictEnt *e, MemoryContext mcxt)
 {
-	dict_pin_with(e, MemoryContextAlloc(mcxt, sizeof(Unpin)), mcxt);
+	Unpin	   *u = MemoryContextAlloc(mcxt, sizeof(Unpin));
+
+	if (e->pins++ == 0)
+		dlist_delete(&e->node);
+	e->used = sift_cache_tick();
+	dict_register_pin(e, u, mcxt);
 }
 
 /*
@@ -429,7 +430,6 @@ dict_insert(const DictKey *k, MemoryContext cx, void *obj, Size size, MemoryCont
 	s = hash_search(cache, k, HASH_ENTER, NULL);
 	s->ent = e;
 	dlist_push_tail(&r->ents, &e->rnode);
-	dlist_push_tail(&lru, &e->node);
 	cache_bytes += size;
 	e->pins = 1;
 	sift_cache_adopt_in(cx, cache_cx);
@@ -442,9 +442,13 @@ dict_insert(const DictKey *k, MemoryContext cx, void *obj, Size size, MemoryCont
 			pfree(u);
 		return e;
 	}
-	e->pins = 0;
 	if (u != NULL)
-		dict_pin_with(e, u, mcxt);
+		dict_register_pin(e, u, mcxt);
+	else
+	{
+		e->pins = 0;
+		dlist_push_tail(&lru, &e->node);
+	}
 	return e;
 }
 
