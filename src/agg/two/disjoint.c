@@ -424,7 +424,11 @@ sift_two_arm_id_attno(const TwoPlan *t, int arm_idx)
 	const Var  *v;
 	const RelOptInfo *rel;
 
-	if (arm_idx < 0 || arm_idx >= t->narms || list_length(t->arm[arm_idx].id) != 1)
+	if (arm_idx < 0 || arm_idx >= t->narms)
+		return 0;
+	if (t->arm[arm_idx].id == NIL)
+		return -1;
+	if (list_length(t->arm[arm_idx].id) != 1)
 		return 0;
 	a = &t->arm[arm_idx];
 	id_expr = (const Node *) linitial(a->id);

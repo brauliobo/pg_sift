@@ -150,14 +150,13 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	if (rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
 		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 	q = a.sub->parse;
-	if (q->groupClause == NIL || q->groupingSets != NIL || q->distinctClause != NIL || q->sortClause != NIL || q->limitCount != NULL || q->limitOffset != NULL ||
+	if ((q->groupClause == NIL && !q->hasAggs) || q->groupingSets != NIL || q->distinctClause != NIL || q->sortClause != NIL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
 		return refused(t, psprintf("arm %d is not a plain aggregate (it has DISTINCT, ORDER BY, LIMIT, windows, grouping sets or no GROUP BY)", t->narms + 1));
 	if ((path = arm_agg_path(a.sub)) == NULL)
 		return refused(t, psprintf("arm %d is not an aggregate of the scan", t->narms + 1));
 	t->candidate = true;
-	if ((a.id = sift_two_row_id(a.sub)) == NIL)
-		return refused(t, psprintf("arm %d groups by no unique row id", t->narms + 1));
+	a.id = sift_two_row_id(a.sub);
 	if (t->narms > 0)
 	{
 		const uint8 m = (equal(arm_tables(a.sub, false), arm_tables(t->arm[0].sub, false)) ? 1 : 0) |
@@ -832,7 +831,7 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 }
 
 static Cost
-two_arm_cost(const Path *arm_path, double *fold_cells)
+two_arm_cost(const Path *arm_path, bool has_row_id, double *fold_cells)
 {
 	const Path *p = arm_path;
 	const CustomPath *cp;
@@ -849,6 +848,8 @@ two_arm_cost(const Path *arm_path, double *fold_cells)
 	cp = (const CustomPath *) p;
 	if (cp->methods != sift_agg_group_methods() || cp->custom_private == NIL)
 		return arm_path->total_cost;
+	if (!has_row_id)
+		return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
 	ispec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
 	ops = sift_store_ops_for_oid(ispec->relid, ispec->is_table);
 	if (ispec->route != NULL && OidIsValid(ispec->route->summary_oid) &&
@@ -892,7 +893,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 
 		cells += t->arm[i].path->rows;
 		pg_cells += t->arm[i].rel->rows;
-		startup += two_arm_cost(t->arm[i].path, &arm_fold);
+		startup += two_arm_cost(t->arm[i].path, t->arm[i].id != NIL, &arm_fold);
 		fold_cells += arm_fold;
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);

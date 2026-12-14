@@ -13,6 +13,7 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
@@ -196,8 +197,18 @@ static Plan *first_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *bes
 
 const CustomPathMethods sift_agg_first_path_methods = {"Sift Distinct On", first_plan_path, NULL};
 
+static int
+worker_bound(const Query *q)
+{
+	const int64 bound = sift_agg_topn_bound(q->limitCount, q->limitOffset);
+
+	return q->commandType == CMD_SELECT && q->sortClause != NIL && !q->hasTargetSRFs &&
+		q->rowMarks == NIL && q->setOperations == NULL &&
+		q->limitOption == LIMIT_OPTION_COUNT && bound > 0 && bound <= INT_MAX / 2 ? (int) bound : 0;
+}
+
 static CustomPath *
-first_path(PlannerInfo *root, RelOptInfo *rel, Path *child, int bound)
+first_path(PlannerInfo *root, RelOptInfo *rel, Path *child, int bound, bool partial)
 {
 	SiftAggFirstKeys keys = {0};
 	List	   *key_exprs = NIL;
@@ -215,7 +226,7 @@ first_path(PlannerInfo *root, RelOptInfo *rel, Path *child, int bound)
 		list_make2(keys_pack(&keys), makeInteger(bound)), list_make1(child));
 	cp->path.pathtarget = child->pathtarget;
 	cp->path.parallel_safe = child->parallel_safe;
-	cp->path.parallel_workers = bound > 0 ? child->parallel_workers : 0;
+	cp->path.parallel_workers = partial ? child->parallel_workers : 0;
 	sift_path_copy_disabled(&cp->path, child);
 	return cp;
 }
@@ -223,7 +234,7 @@ first_path(PlannerInfo *root, RelOptInfo *rel, Path *child, int bound)
 static void
 first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
 {
-	CustomPath *cp = first_path(root, output_rel, child, 0);
+	CustomPath *cp = first_path(root, output_rel, child, worker_bound(root->parse), false);
 
 	if (cp != NULL)
 	{
@@ -232,20 +243,12 @@ first_add_path(PlannerInfo *root, RelOptInfo *output_rel, Path *child)
 	}
 }
 
-static int
-worker_bound(const Query *q)
-{
-	const int64 bound = sift_agg_topn_bound(q->limitCount, q->limitOffset);
-
-	return q->sortClause != NIL && !q->hasTargetSRFs && q->limitOption == LIMIT_OPTION_COUNT && bound > 0 && bound <= INT_MAX / 2 ? (int) bound : 0;
-}
-
 /* A group in the global first K must be in the local first K of every participant that saw it. */
 static void
 first_add_parallel(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, Path *partial)
 {
 	const int	bound = worker_bound(root->parse);
-	CustomPath *local = bound > 0 ? first_path(root, input_rel, partial, bound) : NULL;
+	CustomPath *local = bound > 0 ? first_path(root, input_rel, partial, bound, true) : NULL;
 
 	if (local != NULL)
 	{
@@ -275,7 +278,16 @@ sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInf
 	}
 	store = sift_agg_rows_store_path(root, input_rel);
 	if (store != NULL)
+	{
 		first_add_path(root, output_rel, store);
+		if (store->pathkeys != NIL && pathkeys_contained_in(root->distinct_pathkeys, store->pathkeys))
+		{
+			List	   *dexprs = get_sortgrouplist_exprs(q->distinctClause, q->targetList);
+			double		groups = estimate_num_groups(root, dexprs, store->rows, NULL, NULL);
+
+			add_path(output_rel, (Path *) create_upper_unique_path(root, output_rel, store, list_length(q->distinctClause), groups));
+		}
+	}
 }
 
 static Plan *

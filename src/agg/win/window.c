@@ -12,6 +12,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/paths.h"
 #include "parser/parsetree.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
@@ -276,6 +277,8 @@ streamed_pathkeys(PlannerInfo *root, const WindowClause *wc, WinPartMode mode)
 	foreach_node(SortGroupClause, sgc, wc->partitionClause)
 		if (!sort_is(sgc, false))
 			return NIL;
+	if (list_length(root->parse->windowClause) > 1)
+		return make_pathkeys_for_sortclauses(root, list_concat_copy(wc->partitionClause, wc->orderClause), root->parse->targetList);
 	return root->window_pathkeys;
 }
 
@@ -511,9 +514,8 @@ vars_any(WinPlan *p, const List *clauses, List **vars, List **flags, bool exact_
  * neither (the rows of a partition are put together first, and the rows leave in no order: a path with no pathkeys, so that PostgreSQL sorts them when the statement wants them sorted).
  */
 static bool
-window_try(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *src, const List *wcs, WinPartMode mode)
+window_try(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const SiftAggRelSource *src, const List *wcs, const WindowClause *wc, WinPartMode mode)
 {
-	const WindowClause *wc = linitial(wcs);
 	WinPlan		p = {.root = root,.rel = input_rel,.out = output_rel,.src = src,.mode = SWIN_MODE_WINDOW,.part_mode = mode};
 
 	if ((list_length(wcs) == 1 && !sift_agg_win_frame(wc, &p.range, &p.has_frame, &p.frame)) ||
@@ -534,27 +536,17 @@ cut_asked(const RelOptInfo *output_rel)
 	return cut;
 }
 
-static bool
-windows_same_order(const List *wcs)
-{
-	const WindowClause *w0 = linitial(wcs);
-
-	foreach_node(WindowClause, wc, (List *) wcs)
-		if (!equal(wc->partitionClause, w0->partitionClause) || !equal(wc->orderClause, w0->orderClause))
-			return false;
-	return true;
-}
-
 static void
 window_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 {
 	const Query *q = root->parse;
+	const WindowClause *best_wc = NULL;
 	SiftAggRelSource *src;
 	int			nsrc;
 
 	if (!q->hasWindowFuncs || q->distinctClause != NIL || q->windowClause == NIL)
 		return;
-	if (list_length(q->windowClause) > 1 && !windows_same_order(q->windowClause))
+	if (!sift_agg_win_compatible_order(q->windowClause, output_rel->reltarget->exprs, &best_wc))
 	{
 		if (cut_asked(output_rel))
 			sift_agg_arm_refused_by("window", AGG_REFUSE_WINDOW_FIRST, "the sub-select has another window function");
@@ -566,7 +558,7 @@ window_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel)
 		if (!sift_agg_source_usable(&src[i]))
 			continue;
 		for (WinPartMode mode = WIN_EXACT; mode <= WIN_REGROUP; mode++)
-			if (window_try(root, input_rel, output_rel, &src[i], q->windowClause, mode))
+			if (window_try(root, input_rel, output_rel, &src[i], q->windowClause, best_wc, mode))
 				break;
 	}
 }

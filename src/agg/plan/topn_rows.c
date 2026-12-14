@@ -622,12 +622,48 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 	return best;
 }
 
+static void
+rebind_path_parent(Path *p, RelOptInfo *rel)
+{
+	while (p != NULL)
+	{
+		p->parent = rel;
+		if (IsA(p, SortPath) || IsA(p, IncrementalSortPath))
+			p = ((SortPath *) p)->subpath;
+		else if (IsA(p, ProjectionPath))
+			p = ((ProjectionPath *) p)->subpath;
+		else
+			break;
+	}
+}
+
 Path *
 sift_agg_rows_store_path(PlannerInfo *root, RelOptInfo *rel)
 {
 	const Query *q = root->parse;
 
-	if (rel->reloptkind != RELOPT_BASEREL || q->sortClause == NIL || q->hasTargetSRFs || q->rowMarks != NIL || !sift_agg_base_rel_ok(root, rel))
+	if (q->sortClause == NIL || q->hasTargetSRFs || q->rowMarks != NIL)
+		return NULL;
+	if (rel->reloptkind == RELOPT_JOINREL)
+	{
+		RelOptInfo	tmp = *rel;
+		const Relids cut = sift_agg_join_cut_rels(root, rel);
+		Path	   *best = NULL;
+
+		if (q->hasWindowFuncs)
+			return NULL;
+		tmp.pathlist = NIL;
+		tmp.cheapest_startup_path = tmp.cheapest_total_path = NULL;
+		sift_agg_star_rows_paths(root, rel, &tmp, SIFT_AGG_ROWS_ALL, cut);
+		sift_agg_join_rows_paths(root, rel, &tmp, SIFT_AGG_ROWS_ALL, cut);
+		foreach_ptr(Path, p, tmp.pathlist)
+			if (best == NULL || p->total_cost < best->total_cost)
+				best = p;
+		if (best != NULL)
+			rebind_path_parent(best, rel);
+		return best;
+	}
+	if (rel->reloptkind != RELOPT_BASEREL || !sift_agg_base_rel_ok(root, rel))
 		return NULL;
 	return rows_rel_path(root, rel, rel, SIFT_AGG_ROWS_ALL, true);
 }
@@ -642,7 +678,7 @@ sift_agg_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
 	RelOptInfo *rel;
 	Path	   *path;
 
-	if (q->sortClause != NIL && q->limitCount != NULL && (q->distinctClause != NIL || q->setOperations != NULL))
+	if (q->sortClause != NIL && q->limitCount != NULL && ((q->distinctClause != NIL && !q->hasDistinctOn) || q->setOperations != NULL))
 	{
 		sift_agg_arm_refused_by("topn", AGG_REFUSE_TOPN_SHAPE, "the query has DISTINCT or a set operation");
 		return;

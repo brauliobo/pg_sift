@@ -20,6 +20,7 @@ typedef struct SiftWinFrameSpec
 
 extern bool sift_agg_win_frame(const WindowClause *wc, int *range, bool *has_frame, SiftWinFrame *fr);
 extern bool sift_agg_win_rolling_frame(const WindowClause *wc, SiftWinFrameSpec *out);
+extern bool sift_agg_win_compatible_order(const List *wcs, const List *target_exprs, const WindowClause **best_out);
 
 /* The spec of function f of the window, its argument added to the input; false when the engine does not run the function */
 extern bool sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, const SiftWinFrameSpec *fr, SiftAggWindowSpec *s, int f);

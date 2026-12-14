@@ -188,6 +188,8 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 	CustomScanState *css;
 	SiftAggState *ist;
 
+	if (id_attno < 0)
+		return false;
 	if (IsA(arm, SubqueryScanState))
 	{
 		sub = (SubqueryScanState *) arm;

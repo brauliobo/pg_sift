@@ -1,7 +1,10 @@
 #include "postgres.h"
 
+#include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/parsenodes.h"
+#include "optimizer/optimizer.h"
+#include "utils/lsyscache.h"
 
 #include "agg/win/func.h"
 #include "core/limits.h"
@@ -103,5 +106,62 @@ sift_agg_win_rolling_frame(const WindowClause *wc, SiftWinFrameSpec *out)
 	out->rows_frame = true;
 	out->frame_start = signed_offset(fr.start_kind, fr.start_off);
 	out->frame_end = signed_offset(fr.end_kind, fr.end_off);
+	return true;
+}
+
+static bool
+clause_prefix_of(const List *pref, const List *full)
+{
+	if (list_length(pref) > list_length(full))
+		return false;
+	for (int i = 0; i < list_length(pref); i++)
+		if (!equal(list_nth(pref, i), list_nth(full, i)))
+			return false;
+	return true;
+}
+
+static bool
+wc_prefix_funcs_ok(const WindowClause *wc, const List *target_exprs)
+{
+	const bool	rows_frame = (wc->frameOptions & FRAMEOPTION_ROWS) != 0;
+
+	if (wc->orderClause == NIL)
+		return false;
+	foreach_ptr(Node, e, pull_var_clause((Node *) target_exprs, PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
+	{
+		const WindowFunc *wf;
+		const char *name;
+
+		if (!IsA(e, WindowFunc) || ((const WindowFunc *) e)->winref != wc->winref)
+			continue;
+		wf = (const WindowFunc *) e;
+		name = get_func_namespace(wf->winfnoid) == PG_CATALOG_NAMESPACE ? get_func_name(wf->winfnoid) : NULL;
+		if (name == NULL)
+			return false;
+		if (strcmp(name, "rank") == 0 || strcmp(name, "dense_rank") == 0 ||
+			strcmp(name, "percent_rank") == 0 || strcmp(name, "cume_dist") == 0)
+			return false;
+		if (!rows_frame && strcmp(name, "row_number") != 0 && strcmp(name, "lag") != 0 && strcmp(name, "lead") != 0)
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_agg_win_compatible_order(const List *wcs, const List *target_exprs, const WindowClause **best_out)
+{
+	const WindowClause *best = linitial(wcs);
+
+	foreach_node(WindowClause, wc, (List *) wcs)
+		if (list_length(wc->orderClause) > list_length(best->orderClause))
+			best = wc;
+	foreach_node(WindowClause, wc, (List *) wcs)
+	{
+		if (!equal(wc->partitionClause, best->partitionClause) || !clause_prefix_of(wc->orderClause, best->orderClause))
+			return false;
+		if (list_length(wc->orderClause) < list_length(best->orderClause) && !wc_prefix_funcs_ok(wc, target_exprs))
+			return false;
+	}
+	*best_out = best;
 	return true;
 }

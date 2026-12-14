@@ -224,7 +224,7 @@ want_items(OrderBuild *b, List *wants)
 	return true;
 }
 
-/* The orders the statement that groups sorts its groups by: its window, its DISTINCT, its ORDER BY, and extra */
+/* The orders the statement that groups sorts its groups by: its windows, its DISTINCT, its ORDER BY, and extra */
 static List *
 wanted_orders(PlannerInfo *root, List *extra)
 {
@@ -233,6 +233,13 @@ wanted_orders(PlannerInfo *root, List *extra)
 	foreach_ptr(List, pathkeys, list_make4(root->window_pathkeys, root->distinct_pathkeys, root->sort_pathkeys, extra))
 		if (pathkeys != NIL && !list_member(wanted, pathkeys))
 			wanted = lappend(wanted, pathkeys);
+	foreach_node(WindowClause, wc, root->parse->windowClause)
+	{
+		List	   *wpk = make_pathkeys_for_sortclauses(root, list_concat_copy(wc->partitionClause, wc->orderClause), root->parse->targetList);
+
+		if (wpk != NIL && !list_member(wanted, wpk))
+			wanted = lappend(wanted, wpk);
+	}
 	return wanted;
 }
 
@@ -394,17 +401,58 @@ window_order(PlannerInfo *subroot, const WindowClause *wc)
 	return make_pathkeys_for_sortclauses(subroot, list_concat_copy(wc->partitionClause, wc->orderClause), subroot->processed_tlist);
 }
 
+static bool
+want_matches(const Want *a, const Want *b)
+{
+	ListCell   *ea,
+			   *ta;
+
+	if (a->pk->pk_nulls_first != b->pk->pk_nulls_first ||
+		a->pk->pk_opfamily != b->pk->pk_opfamily || a->pk->pk_eclass->ec_collation != b->pk->pk_eclass->ec_collation)
+		return false;
+	forboth(ea, a->exprs, ta, a->types)
+	{
+		const Oid	op_a = sift_pathkey_sortop(a->pk, lfirst_oid(ta));
+		ListCell   *eb,
+				   *tb;
+
+		if (!OidIsValid(op_a))
+			continue;
+		forboth(eb, b->exprs, tb, b->types)
+			if (lfirst_oid(ta) == lfirst_oid(tb) && op_a == sift_pathkey_sortop(b->pk, lfirst_oid(tb)) && equal(lfirst(ea), lfirst(eb)))
+				return true;
+	}
+	return false;
+}
+
+static bool
+wants_prefix_compatible(const List *a, const List *b)
+{
+	const int	n = Min(list_length(a), list_length(b));
+
+	for (int i = 0; i < n; i++)
+		if (!want_matches(list_nth(a, i), list_nth(b, i)))
+			return false;
+	return true;
+}
+
 /*
- * The wants under the window of wp: those of its parent, which must keep each partition of the window in one run (an expression of the partition keys alone), then the order the window
- * sorts its input by (its partition keys, then its own order). in: the input of the window, under the Sort planned for it
+ * The wants under the window of wp: either prefix-compatible with the window's own order (its partition keys, then its own order), or those of its parent that keep each partition
+ * of the window in one run (expressions of the partition keys alone), followed by the window's order. in: the input of the window, under the Sort planned for it
  */
 static bool
 window_wants(PlannerInfo *subroot, const WindowAggPath *wp, List *wants, List **out, Path **in)
 {
+	List	   *win_wants = wants_of(window_order(subroot, wp->winclause));
 	List	   *part = NIL,
 			   *colls = NIL;
 
 	*in = IsA(wp->subpath, SortPath) || IsA(wp->subpath, IncrementalSortPath) ? ((SortPath *) wp->subpath)->subpath : wp->subpath;
+	if (wants_prefix_compatible(wants, win_wants))
+	{
+		*out = list_length(wants) >= list_length(win_wants) ? wants : win_wants;
+		return true;
+	}
 	foreach_node(SortGroupClause, sgc, wp->winclause->partitionClause)
 	{
 		Expr	   *key = (Expr *) get_sortgroupclause_expr(sgc, subroot->processed_tlist);
@@ -430,7 +478,7 @@ window_wants(PlannerInfo *subroot, const WindowAggPath *wp, List *wants, List **
 			return false;
 		*out = lappend(*out, pw);
 	}
-	*out = list_concat(*out, wants_of(window_order(subroot, wp->winclause)));
+	*out = list_concat(*out, win_wants);
 	return true;
 }
 

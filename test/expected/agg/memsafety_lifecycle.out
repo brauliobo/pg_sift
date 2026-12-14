@@ -32,13 +32,13 @@ END $$;
 -- EXPLAIN (SIFT) that fails on its next option, and sift.explain_refusals set in a savepoint whose statement fails while it is planned: the statements after them plan and answer
 SET client_min_messages = notice;
 SET sift.explain_refusals = on;
-SELECT count(*) FROM (SELECT k, count(*) FROM ml GROUP BY k) s;
-NOTICE:  Sift aggregate candidate declined [two_arms] — the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id (arm 1 groups by no unique row id)
+SELECT count(*) FROM (SELECT k, count(*) FROM ml GROUP BY k UNION ALL SELECT g, count(*) FROM generate_series(1, 2) g GROUP BY g) s;
+NOTICE:  Sift aggregate candidate declined [two_arms] — the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id (arm 2 is not an aggregate of the scan)
 DETAIL:  arm: two_level
 HINT:  Write the arms as UNION ALL branches of aggregates over one scan, each grouped by a unique row id.
  count 
 -------
-    13
+    15
 (1 row)
 
 EXPLAIN (SIFT, INVALID_OPT) SELECT 1;
@@ -46,13 +46,13 @@ ERROR:  unrecognized EXPLAIN option "invalid_opt"
 LINE 1: EXPLAIN (SIFT, INVALID_OPT) SELECT 1;
                        ^
 -- the refusal of the next statement is its notice, not a note of the EXPLAIN that failed
-SELECT count(*) FROM (SELECT k, count(*) FROM ml GROUP BY k) s;
-NOTICE:  Sift aggregate candidate declined [two_arms] — the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id (arm 1 groups by no unique row id)
+SELECT count(*) FROM (SELECT k, count(*) FROM ml GROUP BY k UNION ALL SELECT g, count(*) FROM generate_series(1, 2) g GROUP BY g) s;
+NOTICE:  Sift aggregate candidate declined [two_arms] — the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id (arm 2 is not an aggregate of the scan)
 DETAIL:  arm: two_level
 HINT:  Write the arms as UNION ALL branches of aggregates over one scan, each grouped by a unique row id.
  count 
 -------
-    13
+    15
 (1 row)
 
 RESET sift.explain_refusals;
