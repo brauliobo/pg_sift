@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The deterministic scaling gate: no clock is read, so it does not flake under load. The cost of a data structure is its count of operations at n and at 8n, the cost of a statement is the
+# The deterministic scaling gate: no clock is read, so it does not flake under load. The cost of a data structure is its count of operations at n and at 4n or 8n, the cost of a statement is the
 # buffers it touches at 2,000 and at 16,000 rows (Spec 66).
 #   C     test/scaling/runner.c runs the real code of src/ and sqlite/host under compiler instrumentation (op_counters.h) and fails a ratio above the ceiling of its class
 #   SQL   test/sql/core/scaling_ops_gate.sql: shared blocks, temp blocks and the nodes of the plan of eight shapes, through pg_regress
@@ -50,6 +50,7 @@ expected_has_no_failing_row() {
 
 selftest() {
 	c_build ""
+	sift_make 4 "$PWD" -s -C test/scaling OUT="$c_out" contracts
 	"$c_out/check_scaling_c" --negative-test
 	expected_has_no_failing_row
 	echo "check-scaling-ops: selftest ok"
@@ -58,7 +59,8 @@ selftest() {
 case ${1:---all} in
 --all) c_gate ""; c_gate san; sql_gate ;;
 --c-only) c_gate "${2:+san}" ;;
+--quick) c_gate ""; selftest ;;
 --sql-only) sql_gate ;;
 --selftest) selftest ;;
-*) echo "usage: scripts/check/scaling-ops.sh [--all | --c-only [--asan] | --sql-only | --selftest]" >&2; exit 2 ;;
+*) echo "usage: scripts/check/scaling-ops.sh [--all | --quick | --c-only [--asan] | --sql-only | --selftest]" >&2; exit 2 ;;
 esac

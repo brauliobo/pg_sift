@@ -27,5 +27,5 @@ run_months(uint32_t m)
 
 const ScalingCase case_months = {
 	.name = "month_table", .under_test = "col/f2/cube/cube.c month table, months x8", .n_small = 128, .factor = 8, .run = run_months,
-	GATES({OP_STEPS, 12.0, NULL}, {OP_CMPS, 12.0, NULL}, {OP_MOVE_BYTES, 9.0, NULL}, {OP_ALLOC_BYTES, 9.5, NULL}),
+	GATES({OP_STEPS, 12.0, NULL}, {OP_CMPS, 12.0, NULL}, {OP_MOVE_BYTES, 0, NULL}, {OP_ALLOC_BYTES, 9.5, NULL}),
 };

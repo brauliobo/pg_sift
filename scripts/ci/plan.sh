@@ -106,6 +106,7 @@ release_library_jobs
 tap_perl bm25/wal_consistency   # the biggest in scratch: it starts while the budget is free
 installcheck bm25/facets bm25/index/build_postings
 # SIFT_QUICK=1 (config.sh) runs a single pass of every fuzzer.
+once_on_18 && job scaling-c scaling-c 1 "$S/check/scaling-ops.sh" --quick
 once_on_18 && job fuzz fuzz 1 "$S/run/fuzz.sh" ${SIFT_FUZZ_TARGETS:-}
 once_on_18 && flavor_job hardened hardened "$S/run/hardened.sh" --quick
 once_on_18 && job difftest-nopos difftest-nopos 1 env "INDEX_OPTS=WITH (positions = off)" "$S/run/difftest.sh" --jobs "$DIFF_JOBS" \

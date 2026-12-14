@@ -45,6 +45,6 @@ const ScalingCase case_planted_stale = {
 };
 
 const ScalingCase case_planted_quadratic = {
-	.name = "planted_quadratic", .under_test = "a duplicate scan of every pair", .n_small = 512, .factor = 8, .run = run_quadratic,
-	GATES({OP_STEPS, 9.0, NULL}, {OP_CMPS, 9.0, NULL}),
+	.name = "planted_quadratic", .under_test = "a duplicate scan of every pair", .n_small = 256, .factor = 4, .run = run_quadratic,
+	GATES({OP_STEPS, 6.0, NULL}, {OP_CMPS, 6.0, NULL}),
 };

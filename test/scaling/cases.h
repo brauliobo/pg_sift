@@ -4,6 +4,10 @@
 
 #include "op_counters.h"
 
+#define FAST(name) extern const ScalingCase case_##name;
+#include "fast.def"
+#undef FAST
+
 extern const ScalingCase case_card,
 			case_cube,
 			case_inset,
@@ -19,6 +23,9 @@ extern const ScalingCase case_card,
 			case_planted_stale;
 
 static const ScalingCase *const cases[] = {
+#define FAST(name) &case_##name,
+#include "fast.def"
+#undef FAST
 	&case_card,
 	&case_cube,
 	&case_inset,

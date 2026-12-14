@@ -5,7 +5,7 @@ OUT     ?= /tmp/sift-scaling-c$(if $(SAN),-san)
 SHELL    = bash
 COV      = -fsanitize-coverage=trace-pc,trace-cmp
 SANFLAGS = $(if $(SAN),$(SAN_ASAN))
-CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(SIFT_PREFIX_MAP) -Wall -Werror -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
+CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(SIFT_PREFIX_MAP) -Wall -Werror -MMD -MP -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
 LDFLAGS  = $(SANFLAGS) -no-pie -Wl,--wrap=memcpy,--wrap=memmove -Wl,--unresolved-symbols=ignore-all
 LDLIBS   = -lm
 
@@ -52,3 +52,16 @@ clean:
 	rm -rf /tmp/sift-scaling-c /tmp/sift-scaling-c-san
 
 .PHONY: all run negative clean
+-include $(HARNESS:.o=.d) $(INSTR:.o=.d)
+
+$(OUT)/contracts $(OUT)/contracts-release: contracts.c $(SRC)/core/steps.h
+	@mkdir -p $(@D)
+	@$(CCACHE) $(CC) $(CFLAGS) $(if $(filter %/contracts,$@),-DSIFT_TESTING) -no-pie -o $@ $<
+
+contracts: $(OUT)/contracts $(OUT)/contracts-release
+	@nm $(OUT)/contracts | grep -q ' sift_steps$$'
+	@! nm $(OUT)/contracts-release | grep -q ' sift_steps$$'
+	@$(OUT)/contracts
+	@python3 -I contracts.py $(OUT)/contracts
+
+.PHONY: contracts

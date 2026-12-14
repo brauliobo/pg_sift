@@ -2,6 +2,7 @@
  * test/scaling/op_counters.c - the counters the compiler instrumentation reports (op_counters.h). Compiled without the instrumentation.
  */
 #include "op_counters.h"
+#include <math.h>
 
 OpCounts op_now;
 bool op_on;
@@ -115,6 +116,6 @@ double
 op_ratio(const OpCounts *small, const OpCounts *big, OpKind k)
 {
 	if (small->v[k] == 0)
-		return big->v[k] == 0 ? 1.0 : 1e9;
+		return INFINITY;
 	return (double) big->v[k] / (double) small->v[k];
 }

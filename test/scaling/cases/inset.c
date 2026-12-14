@@ -43,5 +43,5 @@ run_inset(uint32_t v)
 
 const ScalingCase case_inset = {
 	.name = "inset", .under_test = "agg/inset/filter.c, IN list x8, rows fixed", .n_small = 512, .factor = 8, .run = run_inset,
-	GATES({OP_STEPS, 1.5, NULL}, {OP_CMPS, 1.5, NULL}, {OP_ALLOC_BYTES, 1.25, NULL}),
+	GATES({OP_STEPS, 1.5, NULL}, {OP_CMPS, 1.5, NULL}, {OP_ALLOC_BYTES, 0, NULL}),
 };

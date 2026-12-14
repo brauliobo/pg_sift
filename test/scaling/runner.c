@@ -10,6 +10,7 @@
  *   check_scaling_c --list        the cases
  *   check_scaling_c --negative-test   a planted O(n^2) loop and a stale pending marker must fail the gate
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -24,15 +25,17 @@ judge(const ScalingCase *c, const OpCounts *small, const OpCounts *big, int *pen
 	for (int i = 0; i < c->ngates; i++)
 	{
 		const OpGate *g = &c->gates[i];
-		double		r = op_ratio(small, big, g->kind);
+		bool		zero = g->max_ratio == 0;
+		double		r = zero ? (small->v[g->kind] || big->v[g->kind] ? INFINITY : 0) : op_ratio(small, big, g->kind);
+		bool		missing = !zero && (!small->v[g->kind] || !big->v[g->kind]);
 		bool		over = r > g->max_ratio;
-		const char *verdict = g->pending ? (over ? "PENDING" : "STALE") : (over ? "FAIL" : "PASS");
+		const char *verdict = missing ? "MISSING" : g->pending ? (over ? "PENDING" : "STALE") : (over ? "FAIL" : "PASS");
 
 		printf("%-7s %-16s %-11s %12llu -> %-12llu ratio %7.2f %s %5.2f%s%s\n", verdict, c->name, op_kind_name(g->kind),
 			   (unsigned long long) small->v[g->kind], (unsigned long long) big->v[g->kind], r, over ? ">" : "<=", g->max_ratio,
 			   g->pending ? " pending " : "", g->pending ? g->pending : "");
-		*pending += g->pending && over;
-		bad += g->pending ? !over : over;
+		*pending += g->pending && over && !missing;
+		bad += missing || (g->pending ? !over : over);
 	}
 	return bad;
 }
@@ -52,6 +55,12 @@ negative_test(void)
 	const ScalingCase *planted[] = {&case_planted_quadratic, &case_planted_stale};
 	const char *what[] = {"the planted O(n^2) loop", "the stale pending marker"};
 	int			rc = 0;
+	OpCounts	missing = {0};
+	int			pending_missing = 0;
+
+	if (!isinf(op_ratio(&missing, &missing, OP_STEPS)) ||
+		!judge(&case_locate_retry, &missing, &missing, &pending_missing))
+		return 1;
 
 	for (int i = 0; i < 2; i++)
 	{
