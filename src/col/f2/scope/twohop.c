@@ -860,7 +860,7 @@ sift_f2s_changed_pairs(Relation owner, int ord, const SiftScopeMeta *old, Snapsh
 	SiftF2ScopeParts p = {.sc = &cfg,.snap = snap,.pair_changed = changed->keys,.npair_changed = changed->n};
 	SiftScopePairMap *edits;
 
-	if (changed->n == 0 || old->member_keys.len == 0 || (old->hdr.flags & (SIFT_SMETA_CODED_MEM | SIFT_SMETA_MULTISET)))
+	if (changed->n == 0 || (old->pair_ckpt_v2.len == 0 && old->member_keys.len == 0) || (old->hdr.flags & (SIFT_SMETA_CODED_MEM | SIFT_SMETA_MULTISET)))
 		return NULL;
 	p.heap = table_open(sift_scope_fact_oid(owner), AccessShareLock);
 	edits = sift_f2s_key_map(p.heap, owner, spec, false) == NULL ? sift_f2s_probe_edited(&p) : NULL;

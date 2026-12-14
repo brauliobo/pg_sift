@@ -39,6 +39,15 @@ sift_f2s_fuse_parts_gen_map(const SiftScopePartMapEntry *parts, uint32 nparts, S
 			sift_f2s_gen_map_put(gm, parts[i].part_gen, i);
 }
 
+static int
+part_gidx_map_cmp(const void *a, const void *b)
+{
+	const SiftPartGidxMap *x = a,
+			   *y = b;
+
+	return x->local_base < y->local_base ? -1 : x->local_base > y->local_base ? 1 : 0;
+}
+
 /* Maps a participant's local SEC_SCOPE_PARTMAP granule ranges to manifest global granule indices */
 void
 sift_f2s_fuse_build_part_map(const SiftScopeMeta *m, const SiftScopePartMapEntry *parts,
@@ -82,6 +91,7 @@ sift_f2s_fuse_build_part_map(const SiftScopeMeta *m, const SiftScopePartMapEntry
 	}
 	else
 	{
+		qsort(map, np, sizeof(*map), part_gidx_map_cmp);
 		out->part_gidx_map = map;
 		out->npart_gidx_map = np;
 	}

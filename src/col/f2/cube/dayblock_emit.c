@@ -51,7 +51,21 @@ copy_or_rebind_cube(SiftScopeWrite *out, const SiftScopeMeta *m, const SiftScope
 		initStringInfo(&cb);
 		sift_opt_rebind_cube(&cb, m, sec, off, len, opt);
 		out_len = (uint32) cb.len;
-		sift_scope_write(out, cb.data, (uint64) out_len);
+		if (out_len == len)
+		{
+			char	   *owned = NULL;
+			const char *prev = sift_scope_bytes_view(sec, off, len, &owned);
+			const bool	same = memcmp(prev, cb.data, len) == 0;
+
+			if (owned != NULL)
+				pfree(owned);
+			if (same)
+				sift_scope_stream_range(out, sec, off, len);
+			else
+				sift_scope_write(out, cb.data, (uint64) out_len);
+		}
+		else
+			sift_scope_write(out, cb.data, (uint64) out_len);
 		pfree(cb.data);
 		return out_len;
 	}

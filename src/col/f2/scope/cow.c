@@ -331,7 +331,7 @@ read_root(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, ScopeC
 	if (sec->len < sizeof(hdr))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Truncated scope root.");
 	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(hdr), &hdr);
-	if (hdr.magic != SIFT_SCOPE_ROOT_MAGIC || hdr.nextents < SIFT_SCOPE_EXTENT_SLOTS(1) ||
+	if (hdr.magic != SIFT_SCOPE_ROOT_MAGIC || hdr.nextents < SIFT_SCOPE_EXTENT_SLOTS_V4(1) ||
 		hdr.nextents > SIFT_SCOPE_EXTENT_SLOTS(SIFT_SCOPE_CTREE_MAX_CHUNKS) || hdr.first_gen == 0 || hdr.owner_gen == 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope root.");
 	len = hdr.nextents * sizeof(ScopeChunkExtent);

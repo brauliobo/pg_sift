@@ -499,11 +499,21 @@ opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64
 }
 
 static bool
-opt_blob_valid(const ScopePackedRange *b, uint64 raw_lim, uint64 packed_len)
+opt_blob_valid(const ScopeChunkReader *r, const ScopePackedRange *b, uint64 raw_lim, uint64 packed_len)
 {
-	return b->raw_len == 0 ||
-		(sift_range_within(b->raw_off, b->raw_len, raw_lim) &&
-		 sift_range_within(b->blob_off, b->blob_len, packed_len));
+	if (b->raw_len == 0)
+		return true;
+	if (!sift_range_within(b->raw_off, b->raw_len, raw_lim))
+		return false;
+	if (b->blob_off & SIFT_SCOPE_EXTENT_BIT)
+	{
+		const uint32 slot = sift_scope_extent_slot(b->blob_off);
+		const uint32 local = (uint32) b->blob_off;
+
+		return slot < r->nextents && r->extents[slot].len > 0 &&
+			sift_range_within(local, b->blob_len, r->extents[slot].len);
+	}
+	return sift_range_within(b->blob_off, b->blob_len, packed_len);
 }
 
 static void
@@ -534,9 +544,23 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 			const uint64 route_end = r->dset_stream.raw_len > 0 ? r->dset_stream.raw_off :
 				(r->lazy_groups.raw_len > 0 ? r->lazy_groups.raw_off : r->tail_start);
 
-			take = Min(len, route_end - off);
-			reader_sub_read(r, SIFT_SCOPE_STREAM_ROUTE, r->hdr.reserved[0], r->hdr.reserved[1],
-							route_end - r->route_start, r->route_start, true, off - r->route_start, take, dst);
+			if (off >= route_end)
+			{
+				uint64		next = r->tail_start;
+
+				if (r->dset_stream.raw_len > 0 && r->dset_stream.raw_off > off)
+					next = Min(next, r->dset_stream.raw_off);
+				if (r->lazy_groups.raw_len > 0 && r->lazy_groups.raw_off > off)
+					next = Min(next, r->lazy_groups.raw_off);
+				take = Min(len, next - off);
+				memset(dst, 0, take);
+			}
+			else
+			{
+				take = Min(len, route_end - off);
+				reader_sub_read(r, SIFT_SCOPE_STREAM_ROUTE, r->hdr.reserved[0], r->hdr.reserved[1],
+								route_end - r->route_start, r->route_start, true, off - r->route_start, take, dst);
+			}
 		}
 		else if (off >= r->em_start)
 		{
@@ -753,9 +777,9 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		(r->dict_start - r->hot_hdr_start) + (r->rawlen - r->tail_start) != hdr.hot_hdr_raw_len || !sift_scope_spans_valid(r->spans, r->nspans, r->rawlen))
 		return false;
 
-	if (!opt_blob_valid(&r->monthmap, r->cold_end, packed_len) ||
-		!opt_blob_valid(&r->dset_stream, r->tail_start, packed_len) ||
-		!opt_blob_valid(&r->lazy_groups, r->tail_start, packed_len))
+	if (!opt_blob_valid(r, &r->monthmap, r->cold_end, packed_len) ||
+		!opt_blob_valid(r, &r->dset_stream, r->tail_start, packed_len) ||
+		!opt_blob_valid(r, &r->lazy_groups, r->tail_start, packed_len))
 		return false;
 	if (cow != NULL && r->em_start < r->route_start && !read_em_directory(r, packed_len))
 		return false;

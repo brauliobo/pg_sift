@@ -534,7 +534,21 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 			pfree(cells);
 		}
 		blk_len = (uint32) blk.len;
-		sift_scope_write(out, blk.data, (uint64) blk_len);
+		if (cell_delta == 0 && blk_len == rec->l2block_len)
+		{
+			char	   *owned = NULL;
+			const char *prev = sift_scope_bytes_view(&sm->l2, src_lo, blk_len, &owned);
+			const bool	same = memcmp(prev, blk.data, blk_len) == 0;
+
+			if (owned != NULL)
+				pfree(owned);
+			if (same)
+				sift_scope_stream_range(out, &sm->l2, src_lo, blk_len);
+			else
+				sift_scope_write(out, blk.data, (uint64) blk_len);
+		}
+		else
+			sift_scope_write(out, blk.data, (uint64) blk_len);
 		pfree(blk.data);
 	}
 	else

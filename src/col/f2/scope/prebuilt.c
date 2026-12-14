@@ -249,6 +249,10 @@ hot_hdr_slot_end(const ScopeChunkReader *r)
 		end = r->em_off;
 	if (r->dict_len > 0 && r->dict_off < end)
 		end = r->dict_off;
+	if (r->dset_stream.blob_len > 0 && r->dset_stream.blob_off < end)
+		end = r->dset_stream.blob_off;
+	if (r->lazy_groups.blob_len > 0 && r->lazy_groups.blob_off < end)
+		end = r->lazy_groups.blob_off;
 	return end;
 }
 
