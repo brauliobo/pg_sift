@@ -142,7 +142,9 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 			w->hoist_reads = lappend(w->hoist_reads, read);
 		}
 	}
-	else if (sift_explain_refusals && !w->scope_only && read->scannable && !sift_cte_inlined(cte) && cte->cterefcount > 1)
+	else if (sift_explain_refusals && !w->scope_only && read->scannable && !sift_cte_inlined(cte) &&
+			 cte->cterefcount > 1 && !body->hasAggs && body->groupClause == NIL &&
+			 body->groupingSets == NIL && body->havingQual == NULL)
 		sift_agg_refuse("single", AGG_REFUSE_JOIN, "multi-referenced CTE could not be inlined safely for aggregate pushdown", 0, -1);
 	read->inlined = sift_cte_inlined(cte);
 	if (shared && read->inlined)

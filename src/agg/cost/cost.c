@@ -205,12 +205,12 @@ row_search(Node *n, void *context)
 Cost
 sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table)
 {
-	const bool	targeted = (spec->route != NULL && OidIsValid(spec->route->summary_oid)) ||
-		(spec->ext != NULL && spec->ext->unnest) || root->query_level > 1;
+	const bool	targeted_open = (spec->route != NULL && OidIsValid(spec->route->summary_oid)) ||
+		(root->query_level > 1 && spec->ext != NULL && spec->ext->unnest);
 	const bool	cached_ok = spec->nparts == 0 && spec->marker == NULL &&
 		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
 		!agg_node_has_exec_param((const Node *) spec->indexqual) && !agg_node_has_exec_param((const Node *) spec->vqual) &&
-		(targeted || (root->query_level == 1 && root->glob->boundParams == NULL &&
+		(targeted_open || (root->query_level == 1 && root->glob->boundParams == NULL &&
 		 bms_membership(root->all_baserels) == BMS_SINGLETON && !root->parse->hasSubLinks &&
 		 root->init_plans == NIL && spec->ext == NULL && !cheap_native_lookup(root, rel, is_table)));
 	const SiftStoreOps *ops = cached_ok ? sift_store_ops_for_oid(relid, is_table) : NULL;

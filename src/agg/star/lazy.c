@@ -61,35 +61,27 @@ typedef struct LazyMemoEntry
 
 struct SiftStarLazy
 {
-	MemoryContext cx;
-	MemoryContext dim_cx;
-	MemoryContext probe_cx;
-	Relation	heap;
-	Relation	index;
+	MemoryContext cx, dim_cx, probe_cx;
+	Relation	heap, index;
 	bool		close_index;
-	Oid			heap_relid;
-	Oid			index_relid;
+	Oid			heap_relid, index_relid;
+	PlanState  *limit_ps, *iss_ps;
 	Snapshot	snapshot;
 	ScanDirection dir;
 	IndexScanDesc iscan;
-	TupleTableSlot *slot;
-	TupleTableSlot *best_slot;
+	TupleTableSlot *slot, *best_slot;
 	ExprContext *econtext;
 	ExprState  *qual;
 	List	   *qual_nodes;
 	StarRead	rd;
-	int			nkeys;
-	int			npay;
-	AttrNumber	key_attnum[SIFT_STAR_MAX_KEYS];
-	AttrNumber	idx_col[SIFT_STAR_MAX_KEYS];
-	Oid			key_typid[SIFT_STAR_MAX_KEYS];
-	Oid			key_coll[SIFT_STAR_MAX_KEYS];
+	int			nkeys, npay;
+	AttrNumber	key_attnum[SIFT_STAR_MAX_KEYS], idx_col[SIFT_STAR_MAX_KEYS];
+	Oid			key_typid[SIFT_STAR_MAX_KEYS], key_coll[SIFT_STAR_MAX_KEYS];
 	RegProcedure key_eq_proc[SIFT_STAR_MAX_KEYS];
 	AttrNumber	pay_attnum[SIFT_STAR_MAX_PAY];
 	int			ntb;
 	AttrNumber	tb_attnum[SIFT_STAR_MAX_KEYS];
-	Oid			tb_op[SIFT_STAR_MAX_KEYS];
-	Oid			tb_coll[SIFT_STAR_MAX_KEYS];
+	Oid			tb_op[SIFT_STAR_MAX_KEYS], tb_coll[SIFT_STAR_MAX_KEYS];
 	bool		tb_nulls_first[SIFT_STAR_MAX_KEYS];
 	SortSupportData tb_ssup[SIFT_STAR_MAX_KEYS];
 	LazyMemoEntry *memo;
@@ -286,6 +278,7 @@ init_probed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 						cnt->consttype != INT8OID || cnt->constisnull || DatumGetInt64(cnt->constvalue) != 1)
 						return false;
 					has_limit_one = true;
+					lz->limit_ps = inner;
 					inner = single_child(inner);
 					break;
 				}
@@ -306,6 +299,7 @@ init_probed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 	if (join == NULL || !has_limit_one)
 		return false;
 	iss = (IndexScanState *) inner;
+	lz->iss_ps = inner;
 	iscan = (IndexScan *) inner->plan;
 	lz->heap = iss->ss.ss_currentRelation;
 	lz->index = iss->iss_RelationDesc;
@@ -791,6 +785,10 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, const int64 *ivals, const Sift
 		MemoryContextSwitchTo(scan_old);
 	}
 	index_rescan(lz->iscan, skeys, lz->nkeys, NULL, 0);
+	if (lz->iss_ps != NULL && lz->iss_ps->instrument != NULL)
+		lz->iss_ps->instrument->nloops += 1.0;
+	if (lz->limit_ps != NULL && lz->limit_ps->instrument != NULL)
+		lz->limit_ps->instrument->nloops += 1.0;
 	if (lz->best_slot != NULL)
 		ExecClearTuple(lz->best_slot);
 	while (index_getnext_slot(lz->iscan, lz->dir, lz->slot))
