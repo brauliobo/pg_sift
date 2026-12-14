@@ -374,14 +374,7 @@ sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const S
 		else
 			gm[m].sum += v;
 		if (ge != NULL)
-		{
-			const bool	fl = ((s->float_meas >> m) & 1) != 0;
-
-			if (first || (fl ? sift_f8_cmp(dim_bits_double(v), dim_bits_double(ge[m].min)) < 0 : v < ge[m].min))
-				ge[m].min = v;
-			if (first || (fl ? sift_f8_cmp(dim_bits_double(ge[m].max), dim_bits_double(v)) < 0 : ge[m].max < v))
-				ge[m].max = v;
-		}
+			sift_ext_add_one(s, m, first, v, &ge[m].min, &ge[m].max, &ge[m].min_cnt, &ge[m].max_cnt);
 		if (gb != NULL && ((s->bin_meas >> m) & 1))
 			gb[sift_shape_bin_ord(s, (int) m)].bin_n[sift_scube_bin_idx(s, bin_cut, m, v)]++;
 	}
@@ -452,12 +445,8 @@ dim_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 
 		const bool	fl = ((a->shape.float_meas >> m) & 1) != 0;
 
 		if (de != NULL && sm[m].nn > 0)
-		{
-			if (dm[m].nn == 0 || (fl ? sift_f8_cmp(dim_bits_double(se[m].min), dim_bits_double(de[m].min)) < 0 : se[m].min < de[m].min))
-				de[m].min = se[m].min;
-			if (dm[m].nn == 0 || (fl ? sift_f8_cmp(dim_bits_double(de[m].max), dim_bits_double(se[m].max)) < 0 : de[m].max < se[m].max))
-				de[m].max = se[m].max;
-		}
+			sift_ext_merge(&a->shape, m, dm[m].nn > 0, true, &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
+						   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt);
 		dm[m].nn += sm[m].nn;
 		if (fl)
 			dm[m].sum_f += sm[m].sum_f;

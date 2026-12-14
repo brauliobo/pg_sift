@@ -11,6 +11,7 @@
 typedef struct EmKey
 {
 	int64		entity_id;
+	uint64		part_id;
 	int32		month_id;
 	uint8		is_excl;
 } EmKey;
@@ -22,7 +23,9 @@ em_key_cmp(const EmKey *x, const EmKey *y)
 		return x->entity_id < y->entity_id ? -1 : 1;
 	if (x->month_id != y->month_id)
 		return x->month_id < y->month_id ? -1 : 1;
-	return (x->is_excl > y->is_excl) - (x->is_excl < y->is_excl);
+	if (x->is_excl != y->is_excl)
+		return (x->is_excl > y->is_excl) - (x->is_excl < y->is_excl);
+	return x->part_id < y->part_id ? -1 : (x->part_id > y->part_id);
 }
 
 #define EM_CHECK_STRIDE	256
@@ -34,13 +37,13 @@ typedef struct EmSlotHdr
 {
 	EmKey		k;
 	uint64		row_count;
-	int64		time_min;
-	int64		time_max;
+	int64		time_min, time_max;
+	uint32		time_nn, time_min_cnt, time_max_cnt;
 	uint32		skip_mask;
 	uint32		bin_mask;
 	uint32		dim_slot;
 	uint8		has_time;
-	uint8		pad[3];
+	uint8		pad[7];
 } EmSlotHdr;
 
 StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
@@ -48,8 +51,8 @@ StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
 typedef struct EmLeaf
 {
 	uint64		nnull;
-	int64		min;
-	int64		max;
+	int64		min, max;
+	uint32		min_cnt, max_cnt;
 	union
 	{
 		SiftCI128_a8 sum;
@@ -121,9 +124,10 @@ struct SiftEntityMonthAcc
 	EmPartFile *pend;			/* the partitions still to fold, the deepest last */
 	uint32		npend;
 	uint32		pend_cap;
+	uint64		cur_part_id;
 };
 
-static inline uint64 sift_em_hash64(const EmKey *k) { return sift_fmix64((uint64) k->entity_id) ^ sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl); }
+static inline uint64 sift_em_hash64(const EmKey *k) { return sift_fmix64((uint64) k->entity_id) ^ sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl) ^ sift_fmix64(k->part_id); }
 static inline Size sift_em_slot_width(const SiftEntityMonthAcc *a) { return a->slot_size + (Size) a->ndim_all * sizeof(SiftScopeDim); }
 
 static inline Size
@@ -155,6 +159,9 @@ typedef struct EmOut
 	uint32		nfences;
 	bool		pools_open;
 	StringInfoData scratch;
+	uint64	   *part_ids;
+	uint32		npart_ids;
+	uint32		cap_part_ids;
 } EmOut;
 
 extern uint32 sift_em_split(const SiftScopeMergeJob *job, int64 *cuts, uint32 np);
@@ -166,5 +173,37 @@ extern void sift_em_out_free(EmOut *eo);
 extern void sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len);
 extern void sift_em_out_emit_cube(EmOut *eo, const EmKey *k, const SiftScopeCubeAcc *cube);
 extern void sift_em_out_finish(EmOut *eo);
+
+static inline uint32 sift_em_u32_cnt(uint64 v) { return v <= UINT32_MAX ? (uint32) v : 0; }
+static inline void
+sift_em_time_add(EmSlotHdr *h, int64 lo, int64 hi, uint64 nn, uint64 lo_c, uint64 hi_c)
+{
+	bool		ht = h->has_time != 0;
+	uint64		tnn = h->time_nn, tlo = h->time_min_cnt, thi = h->time_max_cnt;
+
+	sift_time_merge(&ht, &h->time_min, &h->time_max, &tnn, &tlo, &thi, true, lo, hi, nn, lo_c, hi_c);
+	h->has_time = ht ? 1 : 0;
+	h->time_nn = sift_em_u32_cnt(tnn);
+	h->time_min_cnt = sift_em_u32_cnt(tlo);
+	h->time_max_cnt = sift_em_u32_cnt(thi);
+}
+static inline void
+sift_em_leaf_add_one(const SiftScopeShape *sh, uint32 m, bool first, int64 v, EmLeaf *el)
+{
+	uint64		mc = el->min_cnt, xc = el->max_cnt;
+
+	sift_ext_add_one(sh, m, first, v, &el->min, &el->max, &mc, &xc);
+	el->min_cnt = sift_em_u32_cnt(mc);
+	el->max_cnt = sift_em_u32_cnt(xc);
+}
+static inline void
+sift_em_leaf_merge(const SiftScopeShape *sh, uint32 m, bool dst_has, bool src_has, EmLeaf *el, const SiftScopeLeafAgg *o)
+{
+	uint64		mc = el->min_cnt, xc = el->max_cnt;
+
+	sift_ext_merge(sh, m, dst_has, src_has, &el->min, &el->max, &mc, &xc, o->min, o->max, o->min_cnt, o->max_cnt);
+	el->min_cnt = sift_em_u32_cnt(mc);
+	el->max_cnt = sift_em_u32_cnt(xc);
+}
 
 #endif							/* SIFT_COL_SCOPE_ENT_MONTH_INT_H */

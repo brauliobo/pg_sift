@@ -11,6 +11,7 @@
 
 #include "core/cmp.h"
 #include "col/f2/cube/meta.h"
+#include "col/f2/cube/extrema.h"
 #include "col/f2/cube/leaf_f8.h"
 
 extern bool sift_scube_read_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
@@ -112,6 +113,28 @@ sift_scube_leaf_at(const SiftScopeCubeAcc *a, uint32 m, SiftScopeLeafAgg *empty)
 }
 
 static inline void
+sift_scube_leaf_add_val(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, bool first, int64 v)
+{
+	if ((sh->float_meas >> m) & 1)
+	{
+		double		d;
+
+		memcpy(&d, &v, sizeof(d));
+		sift_scube_leaf_add_f(l, d);
+	}
+	else
+	{
+		SiftCI128	sq = (SiftCI128) v * v;
+
+		l->sum += v;
+		if (__builtin_add_overflow(l->sumsq, sq, &l->sumsq))
+			l->zflags |= SIFT_SLA_SUMSQ_OVF;
+	}
+	sift_ext_add_one(sh, m, first, v, &l->min, &l->max, &l->min_cnt, &l->max_cnt);
+	sift_scube_shape_bin_add(sh, bin_cut, l, m, v);
+}
+
+static inline void
 sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, uint64 dst_rows, const SiftScopeLeafAgg *o, uint64 src_rows)
 {
 	const bool	dst_has = dst_rows > l->nnull,
@@ -122,10 +145,8 @@ sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, ui
 		l->zflags |= SIFT_SLA_SKIP;
 		return;
 	}
-	if (src_has && (!dst_has || sift_scope_meas_less(s, m, o->min, l->min)))
-		l->min = o->min;
-	if (src_has && (!dst_has || sift_scope_meas_less(s, m, l->max, o->max)))
-		l->max = o->max;
+	sift_ext_merge(s, m, dst_has, src_has, &l->min, &l->max, &l->min_cnt, &l->max_cnt,
+				   o->min, o->max, o->min_cnt, o->max_cnt);
 	l->nnull += o->nnull;
 	l->sum += o->sum;
 	sift_scube_leaf_add_f(l, o->sum_f);
@@ -212,6 +233,7 @@ typedef struct SiftScopeSubLoss
 	uint32		dsets;
 	uint32		float_leaves;
 	uint32		float_groups;
+	bool		time_lost;
 } SiftScopeSubLoss;
 
 extern uint32 sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask, SiftScopeSubLoss *loss);
@@ -975,4 +997,9 @@ sift_scope_internal_rebuild(SiftScopeBuildStats *stats, const char *reason)
 #define SIFT_SCOPE_INTERNAL_REBUILD(stats, reason) ((void) (reason))
 #endif
 
+extern void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id);
+extern bool sift_em_has_parts(const SiftScopeSection *sec);
+extern void sift_em_merge_filtered_parts(const SiftScopeSection *old_sec, const int64 *drop_ents, uint32 ndrop,
+										 const uint64 *drop_parts, uint32 ndrop_parts,
+										 const SiftScopeSection *extras, uint32 nextras, SiftScopeWrite *out);
 #endif							/* SIFT_COL_SCOPE_INT_H */

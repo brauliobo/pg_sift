@@ -21,6 +21,7 @@ loss_or(SiftScopeSubLoss *dst, const SiftScopeSubLoss *src)
 	dst->dsets |= src->dsets;
 	dst->float_leaves |= src->float_leaves;
 	dst->float_groups |= src->float_groups;
+	dst->time_lost |= src->time_lost;
 }
 
 static bool
@@ -32,7 +33,6 @@ sub_float_cancelled(double gross, double net)
 static bool
 sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSubLoss *loss, bool *time_lost, bool widen_days)
 {
-	SiftScopeCubeAcc tmp = {.shape = dst->shape};
 	uint32		w = 0;
 
 	if (src == NULL || src->n == 0)
@@ -75,24 +75,19 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 			dl->sum_f -= sl->sum_f;
 			dl->sumsq -= sl->sumsq;
 			dl->zflags |= sl->zflags & SIFT_SLA_SUMSQ_OVF;
+			if (sift_ext_sub(&dst->shape, m, src_has, (de->row_count - se->row_count) - dl->nnull,
+							 &dl->min, &dl->max, &dl->min_cnt, &dl->max_cnt,
+							 sl->min, sl->max, sl->min_cnt, sl->max_cnt))
+				loss->leaves |= UINT32_C(1) << m;
 			if (de->row_count - se->row_count == dl->nnull)
-			{
 				dl->sum_f = 0.0;
-				dl->min = 0;
-				dl->max = 0;
-			}
-			else
-			{
-				if (src_has && (sift_scube_measure_cmp(&tmp, m, sl->min, dl->min) == 0 ||
-								sift_scube_measure_cmp(&tmp, m, sl->max, dl->max) == 0))
-					loss->leaves |= UINT32_C(1) << m;
-				if (src_has && fl && sub_float_cancelled(gross, dl->sum_f))
-					loss->float_leaves |= UINT32_C(1) << m;
-			}
+			else if (src_has && fl && sub_float_cancelled(gross, dl->sum_f))
+				loss->float_leaves |= UINT32_C(1) << m;
 			sift_scube_leaf_bin_sub(dl, sl);
 		}
 		de->row_count -= se->row_count;
-		if (de->row_count > 0 && se->has_time && de->has_time && (se->time_min == de->time_min || se->time_max == de->time_max))
+		if (sift_time_sub(&de->has_time, &de->time_min, &de->time_max, &de->time_nn, &de->time_min_cnt, &de->time_max_cnt,
+						  se->has_time, se->time_min, se->time_max, se->time_nn, se->time_min_cnt, se->time_max_cnt, de->row_count))
 		{
 			if (time_lost != NULL)
 				*time_lost = true;
@@ -100,6 +95,7 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 			{
 				de->time_min = sift_scope_day_start(de->day_id);
 				de->time_max = sift_scope_day_end(de->day_id) - 1;
+				de->time_min_cnt = de->time_max_cnt = 0;
 			}
 		}
 	}
@@ -141,7 +137,6 @@ sub_month_table(SiftScopeMonthTable *dst, const SiftScopeMonthTable *src, SiftSc
 		const int32 mid = src->e[i].month_id;
 		SiftScopeCubeAcc *dm = (SiftScopeCubeAcc *) sift_smonth_find(dst, mid);
 		SiftScopeSubLoss mloss = {0};
-		uint32		mres;
 
 		if (dm == NULL || dm->row_count < src->e[i].cube.row_count)
 			return false;
@@ -150,11 +145,9 @@ sub_month_table(SiftScopeMonthTable *dst, const SiftScopeMonthTable *src, SiftSc
 			dm->row_count = 0;
 			continue;
 		}
-		mres = sub_cube_proj(dm, &src->e[i].cube, &mloss, as_l1);
+		(void) sub_cube_proj(dm, &src->e[i].cube, &mloss, as_l1);
 		loss_or(loss, &mloss);
-		if (time_lost != NULL && (mres & SIFT_SUB_BOUNDS) &&
-			src->e[i].cube.has_time && dm->has_time &&
-			(src->e[i].cube.time_min == dm->time_min || src->e[i].cube.time_max == dm->time_max))
+		if (time_lost != NULL && mloss.time_lost)
 			*time_lost = true;
 	}
 	for (uint32 j = 0; j < dst->n; j++)
@@ -460,13 +453,10 @@ subtract_gran_into_l2(SiftKeySubState *l2, const SiftKeySubState *g,
 					  SiftScopeSubLoss *loss_day, bool *time_day,
 					  SiftScopeSubLoss *loss_ex, bool *time_ex)
 {
-	uint32		res;
-
 	if (l2->all.row_count < g->all.row_count)
 		return false;
-	res = sift_scube_sub_tracked(&l2->all, &g->all, UINT32_MAX, loss_all);
-	if ((res & SIFT_SUB_BOUNDS) && g->all.has_time && l2->all.has_time &&
-		(g->all.time_min == l2->all.time_min || g->all.time_max == l2->all.time_max))
+	(void) sub_cube_proj(&l2->all, &g->all, loss_all, false);
+	if (loss_all->time_lost)
 		*time_all = true;
 	if (l2->has_time)
 	{
@@ -477,13 +467,10 @@ subtract_gran_into_l2(SiftKeySubState *l2, const SiftKeySubState *g,
 	}
 	if (l2->dual_excl && g->excl != NULL && g->excl->all.row_count > 0)
 	{
-		uint32		eres;
-
 		if (l2->excl == NULL || l2->excl->all.row_count < g->excl->all.row_count)
 			return false;
-		eres = sift_scube_sub_tracked(&l2->excl->all, &g->excl->all, UINT32_MAX, loss_ex);
-		if ((eres & SIFT_SUB_BOUNDS) && g->excl->all.has_time && l2->excl->all.has_time &&
-			(g->excl->all.time_min == l2->excl->all.time_min || g->excl->all.time_max == l2->excl->all.time_max))
+		(void) sub_cube_proj(&l2->excl->all, &g->excl->all, loss_ex, false);
+		if (loss_ex->time_lost)
 			*time_ex = true;
 		if (l2->has_time)
 		{
@@ -506,12 +493,9 @@ merge_leaf_bounds(SiftScopeCubeAcc *dst, const SiftScopeLeafAgg *src, uint64 src
 			sift_scube_leaf_add_f(&dst->leaf[m], src[m].sum_f);
 		if (((loss->leaves >> m) & 1) && src_rows > src[m].nnull)
 		{
-			bool		have = (*seen >> m) & 1;
-
-			if (!have || sift_scube_measure_cmp(dst, m, src[m].min, dst->leaf[m].min) < 0)
-				dst->leaf[m].min = src[m].min;
-			if (!have || sift_scube_measure_cmp(dst, m, src[m].max, dst->leaf[m].max) > 0)
-				dst->leaf[m].max = src[m].max;
+			sift_ext_merge(&dst->shape, m, (*seen >> m) & 1, true,
+						   &dst->leaf[m].min, &dst->leaf[m].max, &dst->leaf[m].min_cnt, &dst->leaf[m].max_cnt,
+						   src[m].min, src[m].max, src[m].min_cnt, src[m].max_cnt);
 			*seen |= UINT32_C(1) << m;
 		}
 	}
@@ -520,26 +504,23 @@ merge_leaf_bounds(SiftScopeCubeAcc *dst, const SiftScopeLeafAgg *src, uint64 src
 static void
 recompute_time_bounds(SiftScopeCubeAcc *all, const SiftScopeDayTable *days, const SiftScopeMonthTable *months)
 {
-	bool		ht = false;
-	int64		tmin = 0, tmax = 0;
-
-	for (uint32 j = 0; j < days->n; j++)
-		if (days->e[j].has_time)
-		{
-			if (!ht || days->e[j].time_min < tmin) tmin = days->e[j].time_min;
-			if (!ht || days->e[j].time_max > tmax) tmax = days->e[j].time_max;
-			ht = true;
-		}
-	for (uint32 j = 0; j < months->n; j++)
-		if (months->e[j].cube.has_time)
-		{
-			if (!ht || months->e[j].cube.time_min < tmin) tmin = months->e[j].cube.time_min;
-			if (!ht || months->e[j].cube.time_max > tmax) tmax = months->e[j].cube.time_max;
-			ht = true;
-		}
-	all->has_time = ht;
-	all->time_min = tmin;
-	all->time_max = tmax;
+	all->has_time = false;
+	all->time_min = all->time_max = 0;
+	all->time_nn = all->time_min_cnt = all->time_max_cnt = 0;
+	if (days->n > 0)
+	{
+		for (uint32 j = 0; j < days->n; j++)
+			sift_time_merge(&all->has_time, &all->time_min, &all->time_max, &all->time_nn, &all->time_min_cnt, &all->time_max_cnt,
+							days->e[j].has_time, days->e[j].time_min, days->e[j].time_max,
+							days->e[j].time_nn, days->e[j].time_min_cnt, days->e[j].time_max_cnt);
+	}
+	else
+	{
+		for (uint32 j = 0; j < months->n; j++)
+			sift_time_merge(&all->has_time, &all->time_min, &all->time_max, &all->time_nn, &all->time_min_cnt, &all->time_max_cnt,
+							months->e[j].cube.has_time, months->e[j].cube.time_min, months->e[j].cube.time_max,
+							months->e[j].cube.time_nn, months->e[j].cube.time_min_cnt, months->e[j].cube.time_max_cnt);
+	}
 }
 
 static void
@@ -556,8 +537,6 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 			uint64		matched_rows = 0;
 			SiftScopeCubeAcc rep;
 			uint32		seen = 0;
-			bool		ht = false;
-			int64		tmin = 0, tmax = 0;
 
 			sift_scube_init(&rep, mc->shape);
 
@@ -570,12 +549,8 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 				matched_rows += de->row_count;
 				merge_leaf_bounds(&rep, days->meas + (Size) de->slot * days->shape.nmeas,
 								  de->row_count, loss_mo, &seen);
-				if (de->has_time)
-				{
-					if (!ht || de->time_min < tmin) tmin = de->time_min;
-					if (!ht || de->time_max > tmax) tmax = de->time_max;
-					ht = true;
-				}
+				sift_time_merge(&rep.has_time, &rep.time_min, &rep.time_max, &rep.time_nn, &rep.time_min_cnt, &rep.time_max_cnt,
+								de->has_time, de->time_min, de->time_max, de->time_nn, de->time_min_cnt, de->time_max_cnt);
 			}
 			if (matched_rows == mc->row_count)
 			{
@@ -590,11 +565,16 @@ repair_node_from_days(SiftScopeCubeAcc *all, SiftScopeMonthTable *months, const 
 					{
 						mc->leaf[m].min = rep.leaf[m].min;
 						mc->leaf[m].max = rep.leaf[m].max;
+						mc->leaf[m].min_cnt = rep.leaf[m].min_cnt;
+						mc->leaf[m].max_cnt = rep.leaf[m].max_cnt;
 					}
 				}
-				mc->has_time = ht;
-				mc->time_min = tmin;
-				mc->time_max = tmax;
+				mc->has_time = rep.has_time;
+				mc->time_min = rep.time_min;
+				mc->time_max = rep.time_max;
+				mc->time_nn = rep.time_nn;
+				mc->time_min_cnt = rep.time_min_cnt;
+				mc->time_max_cnt = rep.time_max_cnt;
 			}
 			else
 				unrepaired_mo = true;

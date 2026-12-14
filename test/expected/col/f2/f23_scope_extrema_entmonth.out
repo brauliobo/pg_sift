@@ -1,0 +1,12 @@
+\set ECHO none
+t
+init|t|t|t
+init|glob=t|dim=t|em=t|k2=t|scope=t
+tied_del_dv_rescan|t|t
+tied_del_dv|glob=t|dim=t|em=t|k2=t|scope=t
+tied_del_maintain|t|t|t|t|t
+tied_del_maintain|glob=t|dim=t|em=t|k2=t|scope=t
+last_del_dv|glob=t|dim=t|em=t|k2=t|scope=t
+last_del_maintain|t|t|t|t|t
+last_del_maintain|glob=t|dim=t|em=t|k2=t|scope=t
+final_extrema|t|t|t|t

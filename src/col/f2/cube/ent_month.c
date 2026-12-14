@@ -103,7 +103,6 @@ static inline char *em_slot_at(const SiftEntityMonthAcc *a, uint32 idx) { return
 static inline EmLeaf *em_slot_leaves(char *slot) { return (EmLeaf *) (slot + sizeof(EmSlotHdr)); }
 static inline uint64 *em_slot_bins(const SiftEntityMonthAcc *a, char *slot, int8 bslot) { return (uint64 *) (slot + sizeof(EmSlotHdr) + (Size) a->shape.nmeas * sizeof(EmLeaf)) + (Size) bslot * 5; }
 static inline double em_bits_double(int64 v) { double d; memcpy(&d, &v, sizeof(d)); return d; }
-static inline void em_time_add(EmSlotHdr *h, int64 lo, int64 hi) { h->time_min = h->has_time ? Min(h->time_min, lo) : lo; h->time_max = h->has_time ? Max(h->time_max, hi) : hi; h->has_time = 1; }
 
 static void
 em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst, SiftScopeLeafAgg *leaf)
@@ -115,6 +114,9 @@ em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst, 
 	dst->row_count = h->row_count;
 	dst->time_min = h->time_min;
 	dst->time_max = h->time_max;
+	dst->time_nn = h->time_nn;
+	dst->time_min_cnt = h->time_min_cnt;
+	dst->time_max_cnt = h->time_max_cnt;
 	dst->has_time = h->has_time != 0;
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
@@ -127,6 +129,8 @@ em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst, 
 		l->nnull = el[m].nnull;
 		l->min = el[m].min;
 		l->max = el[m].max;
+		l->min_cnt = el[m].min_cnt;
+		l->max_cnt = el[m].max_cnt;
 		if (fl)
 			l->sum_f = el[m].sum_f;
 		else
@@ -180,10 +184,7 @@ sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, 
 				h->skip_mask |= (uint32) !sift_scube_f8_add(&el[m].sum_f, em_bits_double(v)) << m;
 			else
 				el[m].sum += v;
-			if (first || sift_scope_meas_less(sh, m, v, el[m].min))
-				el[m].min = v;
-			if (first || sift_scope_meas_less(sh, m, el[m].max, v))
-				el[m].max = v;
+			sift_em_leaf_add_one(sh, m, first, v, &el[m]);
 			if (a->bin_slot[m] >= 0 && a->has_cut)
 			{
 				SiftScopeLeafAgg tmp = {0};
@@ -208,7 +209,7 @@ sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, 
 		MemoryContextSwitchTo(old);
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
-		em_time_add(h, r->time[row], r->time[row]);
+		sift_em_time_add(h, r->time[row], r->time[row], 1, 1, 1);
 	h->row_count++;
 }
 
@@ -232,10 +233,7 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 		}
 		dst_has = h->row_count > el[m].nnull;
 		src_has = src->row_count > o->nnull;
-		if (src_has && (!dst_has || sift_scope_meas_less(sh, m, o->min, el[m].min)))
-			el[m].min = o->min;
-		if (src_has && (!dst_has || sift_scope_meas_less(sh, m, el[m].max, o->max)))
-			el[m].max = o->max;
+		sift_em_leaf_merge(sh, m, dst_has, src_has, &el[m], o);
 		el[m].nnull += o->nnull;
 		if ((sh->float_meas >> m) & 1)
 			h->skip_mask |= (uint32) !sift_scube_f8_add(&el[m].sum_f, o->sum_f) << m;
@@ -263,7 +261,7 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 		MemoryContextSwitchTo(old);
 	}
 	if (src->has_time)
-		em_time_add(h, src->time_min, src->time_max);
+		sift_em_time_add(h, src->time_min, src->time_max, src->time_nn, src->time_min_cnt, src->time_max_cnt);
 	h->row_count += src->row_count;
 }
 
@@ -447,7 +445,7 @@ sift_em_frame_next(BufFile *f, EmFrameIn *in)
 
 typedef struct EmRecord
 {
-	uint64		member_delta;
+	uint64		member_delta, part_id;
 	int32		month;
 	uint32		len_excl;
 } EmRecord;
@@ -481,6 +479,7 @@ em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
 	resetStringInfo(&w->cb);
 	sift_scube_write(&w->cb, cube);
 	rec.member_delta = (uint64) k->entity_id - w->prev;
+	rec.part_id = k->part_id;
 	w->prev = (uint64) k->entity_id;
 	rec.month = k->month_id;
 	rec.len_excl = ((uint32) w->cb.len << 1) | k->is_excl;
@@ -704,17 +703,18 @@ sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uin
 		return;
 	if (a->n > 0 && sift_em_mem_used(a) > a->budget)
 		sift_em_spill(a);
-	slot = sift_em_get(a, (EmKey) {entity_id, month_id, is_excl}, false);
+	slot = sift_em_get(a, (EmKey) {entity_id, a->cur_part_id, month_id, is_excl}, false);
 	if (slot != NULL)
 		em_slot_add_cube(a, slot, src, map);
 }
 
+void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id) { if (a != NULL) a->cur_part_id = part_id; }
 void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src) { sift_em_add_cube_map(a, entity_id, month_id, is_excl, src, NULL); }
 
 void
 sift_em_add_row_map(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map, uint8 is_excl)
 {
-	EmKey		k = {entity_id, SIFT_SCOPE_NO_MONTH, is_excl};
+	EmKey		k = {entity_id, a != NULL ? a->cur_part_id : 0, SIFT_SCOPE_NO_MONTH, is_excl};
 
 	if (a == NULL || a->sparse)
 		return;
@@ -851,6 +851,7 @@ em_cursor_next(EmCursor *c)
 	memcpy(&rec, c->in.buf + c->in.pos, sizeof(rec));
 	c->in.pos += sizeof(rec);
 	c->k.entity_id = (int64) ((uint64) c->k.entity_id + rec.member_delta);
+	c->k.part_id = rec.part_id;
 	c->k.month_id = rec.month;
 	c->k.is_excl = rec.len_excl & 1;
 	clen = rec.len_excl >> 1;

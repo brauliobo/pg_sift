@@ -94,15 +94,6 @@ sift_scope_year_end(int32 year)
  * 1. Day table accumulator (compact: header + nmeas SiftScopeLeafAgg per day)
  * ------------------------------------------------------------------------- */
 
-static inline double
-day_bits_double(int64 v)
-{
-	double		d;
-
-	memcpy(&d, &v, sizeof(d));
-	return d;
-}
-
 void
 sift_sday_init(SiftScopeDayTable *t)
 {
@@ -240,36 +231,9 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 			l->nnull++;
 			continue;
 		}
-		{
-			int64		v = r->meas[m][row];
-			bool		first = de->row_count == l->nnull;
-
-			if ((t->shape.float_meas >> m) & 1)
-				sift_scube_leaf_add_f(l, day_bits_double(v));
-			else
-			{
-				SiftCI128	sq = (SiftCI128) v * v;
-
-				l->sum += v;
-				if (__builtin_add_overflow(l->sumsq, sq, &l->sumsq))
-					l->zflags |= SIFT_SLA_SUMSQ_OVF;
-			}
-			if (first || sift_scope_meas_less(&t->shape, m, v, l->min))
-				l->min = v;
-			if (first || sift_scope_meas_less(&t->shape, m, l->max, v))
-				l->max = v;
-			sift_scube_shape_bin_add(&t->shape, bin_cut, l, m, v);
-		}
+		sift_scube_leaf_add_val(&t->shape, bin_cut, l, m, de->row_count == l->nnull, r->meas[m][row]);
 	}
-	{
-		int64		ts = r->time[row];
-
-		if (!de->has_time || ts < de->time_min)
-			de->time_min = ts;
-		if (!de->has_time || ts > de->time_max)
-			de->time_max = ts;
-		de->has_time = true;
-	}
+	sift_time_add_one(&de->has_time, &de->time_min, &de->time_max, &de->time_nn, &de->time_min_cnt, &de->time_max_cnt, r->time[row]);
 	de->row_count++;
 }
 
@@ -292,13 +256,16 @@ sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRo
 }
 
 static void
-sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, bool src_has_time, int64 src_tmin, int64 src_tmax, const SiftScopeLeafAgg *src_leaf)
+sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, bool src_has_time,
+				  int64 src_tmin, int64 src_tmax, uint64 src_tnn, uint64 src_tmin_c, uint64 src_tmax_c,
+				  const SiftScopeLeafAgg *src_leaf)
 {
 	SiftScopeLeafAgg *leaf = t->shape.nmeas > 0 ? t->meas + (Size) de->slot * t->shape.nmeas : NULL;
 
 	sift_scube_leaves_merge(&t->shape, leaf, de->row_count, src_leaf, src_rows);
 	if (src_has_time)
-		sift_scube_time_widen(&de->has_time, &de->time_min, &de->time_max, src_tmin, src_tmax);
+		sift_time_merge(&de->has_time, &de->time_min, &de->time_max, &de->time_nn, &de->time_min_cnt, &de->time_max_cnt,
+						true, src_tmin, src_tmax, src_tnn, src_tmin_c, src_tmax_c);
 	de->row_count += src_rows;
 }
 
@@ -320,7 +287,8 @@ sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, c
 	SiftScopeDayEntry *de = sday_slot(t, day_id, shape);
 
 	(void) map;
-	sday_merge_leaves(t, de, src->row_count, src->has_time, src->time_min, src->time_max, src->leaf);
+	sday_merge_leaves(t, de, src->row_count, src->has_time, src->time_min, src->time_max,
+					  src->time_nn, src->time_min_cnt, src->time_max_cnt, src->leaf);
 }
 
 void
@@ -333,7 +301,8 @@ sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDay
 		SiftScopeDayEntry *de = sday_slot(dst, se->day_id, shape);
 		const SiftScopeLeafAgg *sl = src->shape.nmeas > 0 ? src->meas + (Size) se->slot * src->shape.nmeas : NULL;
 
-		sday_merge_leaves(dst, de, se->row_count, se->has_time, se->time_min, se->time_max, sl);
+		sday_merge_leaves(dst, de, se->row_count, se->has_time, se->time_min, se->time_max,
+						  se->time_nn, se->time_min_cnt, se->time_max_cnt, sl);
 	}
 }
 
@@ -359,6 +328,9 @@ sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const S
 		acc.has_time = de->has_time;
 		acc.time_min = de->time_min;
 		acc.time_max = de->time_max;
+		acc.time_nn = de->time_nn;
+		acc.time_min_cnt = de->time_min_cnt;
+		acc.time_max_cnt = de->time_max_cnt;
 		if (shape.nmeas > 0)
 			memcpy(acc.leaf, days->meas + (Size) de->slot * shape.nmeas, (Size) shape.nmeas * sizeof(SiftScopeLeafAgg));
 		sift_smonth_merge_cube(months, cshape, sift_scope_month_of(sift_scope_day_start(de->day_id)), &acc, NULL);
@@ -419,6 +391,9 @@ sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out)
 	acc.has_time = de->has_time;
 	acc.time_min = de->time_min;
 	acc.time_max = de->time_max;
+	acc.time_nn = de->time_nn;
+	acc.time_min_cnt = de->time_min_cnt;
+	acc.time_max_cnt = de->time_max_cnt;
 	if (t->shape.nmeas > 0)
 		memcpy(acc.leaf, t->meas + (Size) de->slot * t->shape.nmeas, (Size) t->shape.nmeas * sizeof(SiftScopeLeafAgg));
 	sift_scube_write(out, &acc);
@@ -871,7 +846,8 @@ sift_scube_merge_leaves(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 				   "scope cube leaf merge: measure shapes differ");
 	sift_scube_fold_leaves(dst, src);
 	if (src->has_time)
-		sift_scube_time_widen(&dst->has_time, &dst->time_min, &dst->time_max, src->time_min, src->time_max);
+		sift_time_merge(&dst->has_time, &dst->time_min, &dst->time_max, &dst->time_nn, &dst->time_min_cnt, &dst->time_max_cnt,
+						true, src->time_min, src->time_max, src->time_nn, src->time_min_cnt, src->time_max_cnt);
 	dst->row_count += src->row_count;
 }
 

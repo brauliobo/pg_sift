@@ -897,6 +897,7 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 		(b->spec.source != NULL && b->spec.source->write_owners != NULL ?
 			b->spec.source->active_part_id :
 			sift_scope_part_id_in(b->parts, b->part_ids, b->nparts, gidx)) : 0;
+	sift_em_set_part(b->em, b->cur_part_id);
 	SRC_CALL(b, src->head(src->arg, gidx, &h));
 	b->stats.granules++;
 	if (h.nrows > 0 && (b->spec.flags & SIFT_SMETA_CLUSTERED_PP))

@@ -256,7 +256,7 @@ typedef struct SiftScopeEntityMonthHeader
 	uint32		magic;
 	uint32		nentries;
 	uint32		nfences;
-	uint32		pad;
+	uint32		npart_ids;		/* 0 = legacy global entries; >0 = uint64[npart_ids] precedes header */
 	uint64		fences_off;
 	uint64		entries_off;
 	uint64		cubes_off;
@@ -269,7 +269,8 @@ typedef struct SiftScopeEntityMonthEntry
 	uint32		cube_len;
 	uint64		cube_off;
 	uint8		is_excl;
-	uint8		pad[7];
+	uint8		pad[3];
+	uint32		part_slot;		/* 0 = unpartitioned; 1..npart_ids = part_ids[part_slot - 1] */
 } SiftScopeEntityMonthEntry;
 
 #define SIFT_ENT_MONTH_MAGIC	0x454D4E32U

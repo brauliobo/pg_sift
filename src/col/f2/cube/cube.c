@@ -508,37 +508,10 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 			l->nnull++;
 			continue;
 		}
-		{
-			int64		v = r->meas[m][row];
-			bool		first = a->row_count == l->nnull;
-
-			if (is_float(a, m))
-				sift_scube_leaf_add_f(l, bits_double(v));
-			else
-			{
-				SiftCI128	sq = (SiftCI128) v * v;
-
-				l->sum += v;
-				if (__builtin_add_overflow(l->sumsq, sq, &l->sumsq))
-					l->zflags |= SIFT_SLA_SUMSQ_OVF;
-			}
-			if (first || meas_less(a, m, v, l->min))
-				l->min = v;
-			if (first || meas_less(a, m, l->max, v))
-				l->max = v;
-			sift_scube_shape_bin_add(&a->shape, bin_cut, l, m, v);
-		}
+		sift_scube_leaf_add_val(&a->shape, bin_cut, l, m, a->row_count == l->nnull, r->meas[m][row]);
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
-	{
-		int64		t = r->time[row];
-
-		if (!a->has_time || t < a->time_min)
-			a->time_min = t;
-		if (!a->has_time || t > a->time_max)
-			a->time_max = t;
-		a->has_time = true;
-	}
+		sift_time_add_one(&a->has_time, &a->time_min, &a->time_max, &a->time_nn, &a->time_min_cnt, &a->time_max_cnt, r->time[row]);
 	for (uint32 i = 0; i < ndim_all(a); i++)
 	{
 		SiftScopeDim *d = dim_at(a, i);
@@ -601,12 +574,8 @@ group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
 		if (de != NULL && sm[m].nn > 0)
-		{
-			if (dm[m].nn == 0 || meas_less(a, m, se[m].min, de[m].min))
-				de[m].min = se[m].min;
-			if (dm[m].nn == 0 || meas_less(a, m, de[m].max, se[m].max))
-				de[m].max = se[m].max;
-		}
+			sift_ext_merge(&a->shape, m, dm[m].nn > 0, true, &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
+						   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt);
 		dm[m].nn += sm[m].nn;
 		if (is_float(a, m))
 			dm[m].sum_f += sm[m].sum_f;
@@ -634,7 +603,8 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 	SIFT_INVARIANT(sift_scope_shape_equal(&s, &src->shape), "scope cube merge: shapes differ");
 	sift_scube_fold_leaves(dst, src);
 	if (src->has_time)
-		sift_scube_time_widen(&dst->has_time, &dst->time_min, &dst->time_max, src->time_min, src->time_max);
+		sift_time_merge(&dst->has_time, &dst->time_min, &dst->time_max, &dst->time_nn, &dst->time_min_cnt, &dst->time_max_cnt,
+						true, src->time_min, src->time_max, src->time_nn, src->time_min_cnt, src->time_max_cnt);
 	dst->row_count += src->row_count;
 	for (uint32 i = 0; i < ndim_all(dst); i++)
 	{
@@ -683,7 +653,7 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 {
 	SiftScopeGroupM *dm = sift_rec_m(drec, nk);
 	const SiftScopeGroupM *sm = sift_rec_m((char *) srec, nk);
-	const SiftScopeGroupExt *de = a->shape.minmax ? sift_rec_ext(&a->shape, drec, nk) : NULL;
+	SiftScopeGroupExt *de = a->shape.minmax ? sift_rec_ext(&a->shape, drec, nk) : NULL;
 	const SiftScopeGroupExt *se = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) srec, nk) : NULL;
 	SiftScopeGroupBins *db = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, drec, nk) : NULL;
 	const SiftScopeGroupBins *sb = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) srec, nk) : NULL;
@@ -692,9 +662,11 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 	*sift_rec_cnt(drec, nk) -= *sift_rec_cnt((char *) srec, nk);
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
-		if (de != NULL && sm[m].nn > 0 && (sift_scube_measure_cmp(a, m, se[m].min, de[m].min) == 0 || sift_scube_measure_cmp(a, m, se[m].max, de[m].max) == 0))
-			mask |= UINT64CONST(1) << m;
 		dm[m].nn -= sm[m].nn;
+		if (de != NULL && sift_ext_sub(&a->shape, m, sm[m].nn > 0, dm[m].nn,
+									   &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
+									   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt))
+			mask |= UINT64CONST(1) << m;
 		if (is_float(a, m))
 		{
 			double		gross = dm[m].sum_f;
@@ -749,16 +721,18 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 		}
 		has = src->row_count > o->nnull;
 
-		if (has && (sift_scube_measure_cmp(dst, m, o->min, l->min) == 0 || sift_scube_measure_cmp(dst, m, o->max, l->max) == 0))
-		{
-			loss->leaves |= UINT32_C(1) << m;
-			mask |= SIFT_SUB_BOUNDS;
-		}
 		l->nnull -= o->nnull;
 		l->sum -= o->sum;
 		l->sum_f -= o->sum_f;
 		l->sumsq -= o->sumsq;
 		l->zflags |= o->zflags & SIFT_SLA_SUMSQ_OVF;
+		if (sift_ext_sub(&s, m, has, (dst->row_count - src->row_count) - l->nnull,
+						 &l->min, &l->max, &l->min_cnt, &l->max_cnt,
+						 o->min, o->max, o->min_cnt, o->max_cnt))
+		{
+			loss->leaves |= UINT32_C(1) << m;
+			mask |= SIFT_SUB_BOUNDS;
+		}
 		if (dst->row_count - src->row_count == l->nnull)
 			l->sum_f = 0.0;
 		else if (has && is_float(dst, m) && float_cancelled(gross, l->sum_f))
@@ -768,9 +742,13 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 		}
 		sift_scube_leaf_bin_sub(l, o);
 	}
-	if (src->has_time && dst->has_time && (src->time_min == dst->time_min || src->time_max == dst->time_max))
-		mask |= SIFT_SUB_BOUNDS;
 	dst->row_count -= src->row_count;
+	if (sift_time_sub(&dst->has_time, &dst->time_min, &dst->time_max, &dst->time_nn, &dst->time_min_cnt, &dst->time_max_cnt,
+					  src->has_time, src->time_min, src->time_max, src->time_nn, src->time_min_cnt, src->time_max_cnt, dst->row_count))
+	{
+		loss->time_lost = true;
+		mask |= SIFT_SUB_BOUNDS;
+	}
 	for (uint32 i = 0; i < ndim_all(dst); i++)
 	{
 		SiftScopeDim *dd = dim_at(dst, i);

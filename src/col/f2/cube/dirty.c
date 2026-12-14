@@ -142,15 +142,6 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 	return nd;
 }
 
-static void
-merge_bounds(const SiftScopeCubeAcc *shape, uint32 m, int64 *lo, int64 *hi, int64 a, int64 b, bool have)
-{
-	if (!have || sift_scube_measure_cmp(shape, m, a, *lo) < 0)
-		*lo = a;
-	if (!have || sift_scube_measure_cmp(shape, m, b, *hi) > 0)
-		*hi = b;
-}
-
 static SiftScopeDim *
 repair_dim(SiftScopeCubeAcc *cube, uint32 d)
 {
@@ -167,7 +158,9 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 
 		if ((loss->leaves >> m & 1) && src->row_count > src->leaf[m].nnull && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
 		{
-			merge_bounds(all, m, &leaf->min, &leaf->max, src->leaf[m].min, src->leaf[m].max, *seen >> m & 1);
+			sift_ext_merge(&all->shape, m, (*seen >> m) & 1, true,
+						   &leaf->min, &leaf->max, &leaf->min_cnt, &leaf->max_cnt,
+						   src->leaf[m].min, src->leaf[m].max, src->leaf[m].min_cnt, src->leaf[m].max_cnt);
 			*seen |= UINT32_C(1) << m;
 		}
 		if ((loss->float_leaves >> m & 1) && !(src->leaf[m].zflags & SIFT_SLA_SKIP))
@@ -193,7 +186,9 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 			{
 				if ((loss->groups >> m & 1) && sm[m].nn > 0)
 				{
-					merge_bounds(all, m, &de[m].min, &de[m].max, se[m].min, se[m].max, dm[m].nn > 0);
+					sift_ext_merge(&all->shape, m, dm[m].nn > 0, true,
+								   &de[m].min, &de[m].max, &de[m].min_cnt, &de[m].max_cnt,
+								   se[m].min, se[m].max, se[m].min_cnt, se[m].max_cnt);
 					dm[m].nn = 1;
 				}
 				if (loss->float_groups >> m & 1)
@@ -228,6 +223,8 @@ sift_scope_apply_repair(SiftScopeCubeAcc *all, SiftScopeCubeAcc *repair, const S
 		{
 			all->leaf[m].min = repair->leaf[m].min;
 			all->leaf[m].max = repair->leaf[m].max;
+			all->leaf[m].min_cnt = repair->leaf[m].min_cnt;
+			all->leaf[m].max_cnt = repair->leaf[m].max_cnt;
 		}
 	}
 	for (uint32 d = 0; (loss->groups | loss->float_groups) != 0 && d < (uint32) all->shape.ndims + all->shape.nrollups; d++)
@@ -371,6 +368,8 @@ apply_cube_meas_repair(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 		{
 			dst->leaf[m].min = src->leaf[m].min;
 			dst->leaf[m].max = src->leaf[m].max;
+			dst->leaf[m].min_cnt = src->leaf[m].min_cnt;
+			dst->leaf[m].max_cnt = src->leaf[m].max_cnt;
 		}
 	}
 	if (fix_time && src->has_time)
@@ -378,6 +377,9 @@ apply_cube_meas_repair(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 		dst->has_time = true;
 		dst->time_min = src->time_min;
 		dst->time_max = src->time_max;
+		dst->time_nn = src->time_nn;
+		dst->time_min_cnt = src->time_min_cnt;
+		dst->time_max_cnt = src->time_max_cnt;
 	}
 }
 
@@ -413,6 +415,8 @@ apply_day_table_repair(SiftScopeDayTable *dst, const SiftScopeDayTable *src, Sif
 					{
 						dl[m].min = rl[m].min;
 						dl[m].max = rl[m].max;
+						dl[m].min_cnt = rl[m].min_cnt;
+						dl[m].max_cnt = rl[m].max_cnt;
 					}
 				}
 				if (fix_time && src->e[j].has_time)
@@ -420,6 +424,9 @@ apply_day_table_repair(SiftScopeDayTable *dst, const SiftScopeDayTable *src, Sif
 					dst->e[i].has_time = true;
 					dst->e[i].time_min = src->e[j].time_min;
 					dst->e[i].time_max = src->e[j].time_max;
+					dst->e[i].time_nn = src->e[j].time_nn;
+					dst->e[i].time_min_cnt = src->e[j].time_min_cnt;
+					dst->e[i].time_max_cnt = src->e[j].time_max_cnt;
 				}
 				break;
 			}
@@ -442,7 +449,6 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 	SiftScopeDayTable r_day;
 	SiftKeySubState r_ex;
 	uint32		seen_all = 0;
-	bool		seen_time_all = false;
 	bool		ok = true;
 
 	if (!need_all && !need_mo && !need_day && !need_ex)
@@ -491,14 +497,10 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 			{
 				sift_scope_fold_repair(&r_all, &n_all, &l2->all, &leaf_loss, &seen_all);
 				if (time_all && n_all.has_time)
-				{
-					if (!seen_time_all || n_all.time_min < r_all.time_min)
-						r_all.time_min = n_all.time_min;
-					if (!seen_time_all || n_all.time_max > r_all.time_max)
-						r_all.time_max = n_all.time_max;
-					r_all.has_time = true;
-					seen_time_all = true;
-				}
+					sift_time_merge(&r_all.has_time, &r_all.time_min, &r_all.time_max,
+									&r_all.time_nn, &r_all.time_min_cnt, &r_all.time_max_cnt,
+									true, n_all.time_min, n_all.time_max,
+									n_all.time_nn, n_all.time_min_cnt, n_all.time_max_cnt);
 			}
 			if (need_mo)
 				sift_smonth_merge(&r_mo, l2->l1_sh, &n_mo, NULL);
@@ -527,6 +529,9 @@ sift_scope_repair_l2_from_l1(const SiftScopeMeta *old, const SiftKeyPlan *p, con
 				l2->all.has_time = r_all.has_time;
 				l2->all.time_min = r_all.time_min;
 				l2->all.time_max = r_all.time_max;
+				l2->all.time_nn = r_all.time_nn;
+				l2->all.time_min_cnt = r_all.time_min_cnt;
+				l2->all.time_max_cnt = r_all.time_max_cnt;
 			}
 		}
 		if (need_mo)

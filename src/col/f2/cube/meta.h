@@ -108,9 +108,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCUBE_EXTERNAL_GROUPS	(1U << 10)
 #define SIFT_SCUBE_EXTREMA_COUNTS	(1U << 11)
 #define SIFT_SCUBE_FLOAT_BITS		(1U << 12)
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS | SIFT_SCUBE_FLOAT_BITS)
+#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_NULL_LEAVES | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS | SIFT_SCUBE_FLOAT_BITS | SIFT_SCUBE_EXTREMA_COUNTS)
 #define SIFT_SCUBE_LZ4_MIN			256
-
 /* what sift_scube_sub could not keep exact */
 #define SIFT_SUB_BOUNDS				1		/* a minimum, maximum or time bound may have been one of the subtracted rows' */
 #define SIFT_SUB_DSETS				2		/* a distinct set may still hold an id that only the subtracted rows had */
@@ -201,8 +200,8 @@ typedef struct SiftScopeLeafAgg
 {
 	uint16		zflags;
 	uint64		nnull;
-	int64		min;			/* the float8 bits for a float measure; meaningful when a non-NULL value was added */
-	int64		max;
+	int64		min, max;		/* float8 bits for a float measure; meaningful when non-NULL */
+	uint64		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
 	double		sum_f;
 	SiftCI128	sum;
 	SiftCI128	sumsq;
@@ -224,8 +223,8 @@ typedef struct SiftScopeGroupM
 /* Per-measure min/max stored right after SiftScopeGroupM[nmeas] when shape.minmax is true */
 typedef struct SiftScopeGroupExt
 {
-	int64		min;			/* meaningful when shape.minmax and nn > 0; the float8 bits of a float measure */
-	int64		max;
+	int64		min, max;		/* meaningful when shape.minmax and nn > 0; float8 bits for float */
+	uint64		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
 } SiftScopeGroupExt;
 
 /* Per-binned-measure histogram bin counts stored right after SiftScopeGroupExt[nmeas] (or GroupM[nmeas]) when shape.dim_bins is true */
@@ -268,8 +267,8 @@ typedef struct SiftScopeCubeAcc
 {
 	SiftScopeShape shape;
 	uint64		row_count;
-	int64		time_min;
-	int64		time_max;
+	int64		time_min, time_max;
+	uint64		time_nn, time_min_cnt, time_max_cnt;
 	bool		has_time;
 	bool		partial;		/* true if optional dsets or groups were skipped on read; must not be serialized */
 	uint32		null_leaves;	/* build groups omit these all-NULL measures from leaf, in measure order */
@@ -302,8 +301,8 @@ typedef struct SiftScopeDayEntry
 	bool		has_time;
 	uint32		slot;
 	uint64		row_count;
-	int64		time_min;
-	int64		time_max;
+	int64		time_min, time_max;
+	uint64		time_nn, time_min_cnt, time_max_cnt;
 } SiftScopeDayEntry;
 
 typedef struct SiftScopeDayTable

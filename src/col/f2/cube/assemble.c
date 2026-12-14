@@ -530,6 +530,8 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 
 			bits &= bits - 1;
 			CHECK_FOR_INTERRUPTS();
+			if (job->part_ids != NULL)
+				sift_em_set_part(acc, sift_scope_part_id_in(job->parts, job->part_ids, job->nparts, g));
 			src->head(src->arg, g, &h);
 			if (h.nrows > 0)
 			{
@@ -538,7 +540,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 				const bool	all_excl = filt && h.has_filter_zone && h.filter.nnull == 0;
 				bool		handled = false;
 
-				if (single_mem && !i64_in_sorted(affected, naffected, h.member.min))
+				if (single_mem && affected != NULL && !i64_in_sorted(affected, naffected, h.member.min))
 					handled = true;
 				else if (single_mem && !spec->row_filter && src->cube != NULL && (all_live || (dual && all_excl)))
 					handled = em_fold_whole(acc, src, g, &h, has_time, all_excl ? 1 : 0);
@@ -563,7 +565,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 							continue;
 						if (excl && !dual)
 							continue;
-						if (!i64_in_sorted(affected, naffected, rows.member[r]))
+						if (affected != NULL && !i64_in_sorted(affected, naffected, rows.member[r]))
 							continue;
 						sift_em_add_row_map(acc, rows.member[r], &rows, r, map, excl ? 1 : 0);
 					}
@@ -582,6 +584,47 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 }
 
 static bool
+refresh_part_local_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src,
+					  uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool)
+{
+	const uint64 nwords = ((uint64) job->all_lo + 63) / 64;
+	uint64	   *scan_bits = palloc0(sizeof(uint64) * Max(nwords, (uint64) 1));
+	bool		any_live_dirty = false, have_rebuilt = false;
+	SiftScopePool rebuilt_pool = {0};
+	SiftScopeSection extras[2];
+	uint32		nextras = 0;
+	SiftScopeWrite em_wr;
+
+	for (uint32 p = 0; p < job->nparts; p++)
+	{
+		const SiftScopePartMapEntry *pe = &job->parts[p];
+		const uint64 pid = job->part_ids[p];
+
+		if (pe->part_gen == 0 || pe->base_granule_idx >= job->all_lo || pid == 0 ||
+			!sift_u64_in_sorted(job->dirty_part_ids, job->ndirty_part_ids, pid))
+			continue;
+		for (uint32 g = pe->base_granule_idx; g < pe->base_granule_idx + pe->ngranules && g < job->all_lo; g++, any_live_dirty = true)
+			bit_set(scan_bits, g);
+	}
+	if (any_live_dirty)
+	{
+		have_rebuilt = rebuild_affected_em(job, src, NULL, 0, scan_bits, pool_inline, &rebuilt_pool);
+		if (!have_rebuilt) { pfree(scan_bits); return false; }
+		if (rebuilt_pool.len > 0 && nextras < 2)
+			extras[nextras++] = sift_scpool_section(&rebuilt_pool);
+	}
+	pfree(scan_bits);
+	if (added_grans > 0 && fresh->entity_month.len > 0 && nextras < 2)
+		extras[nextras++] = fresh->entity_month;
+	sift_scpool_init(out_pool, CurrentMemoryContext, pool_inline);
+	em_wr = (SiftScopeWrite) {.append = sift_scpool_write_cb, .arg = out_pool, .read = sift_scpool_read};
+	sift_em_merge_filtered_parts(&job->old->entity_month, NULL, 0, job->dirty_part_ids, job->ndirty_part_ids, extras, nextras, &em_wr);
+	if (have_rebuilt)
+		sift_scpool_close(&rebuilt_pool);
+	return true;
+}
+
+static bool
 refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftScopeGranSource *src,
 				   uint64 live_old_grans, uint64 added_grans, uint64 pool_inline, SiftScopePool *out_pool)
 {
@@ -594,6 +637,9 @@ refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const 
 	SiftScopeSection extras[2];
 	uint32		nextras = 0;
 	SiftScopeWrite em_wr;
+
+	if (job->part_ids != NULL && job->ndirty_part_ids > 0 && sift_em_has_parts(&old->entity_month))
+		return refresh_part_local_em(job, fresh, src, added_grans, pool_inline, out_pool);
 
 	if (!em_collect_affected_ents(job, fresh, added_grans, &affected, &naffected))
 		return false;

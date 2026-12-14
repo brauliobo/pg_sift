@@ -3649,6 +3649,7 @@ col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare
 col/f2/cost.c	loop*2	cost_part_count
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
 col/f2/cube/assemble.c	allocate	refresh_partial_em
+col/f2/cube/assemble.c	allocate loop*2	refresh_part_local_em
 col/f2/cube/assemble.c	allocate loop*3	em_collect_affected_ents
 col/f2/cube/assemble.c	allocate loop*7	em_mark_affected_granules
 col/f2/cube/assemble.c	allocate*2	i64_push
@@ -3761,11 +3762,13 @@ col/f2/cube/ent_month_part.c	allocate*2 loop*4	sift_em_drain_parts
 col/f2/cube/ent_month_part.c	loop	sift_em_part_open
 col/f2/cube/ent_month_part.c	loop*2	em_part_row em_replay_row
 col/f2/cube/ent_month_part.c	loop*3	sift_em_close_parts
-col/f2/cube/ent_month_read.c	allocate loop	sift_em_merge_filtered
-col/f2/cube/ent_month_read.c	allocate*2 loop*3	em_merge_sections_impl
+col/f2/cube/ent_month_read.c	allocate	em_seccur_load_parts
+col/f2/cube/ent_month_read.c	allocate loop	sift_em_merge_filtered_parts
+col/f2/cube/ent_month_read.c	allocate*2 loop	em_out_part_slot
+col/f2/cube/ent_month_read.c	allocate*2 loop*5	em_merge_sections_impl
 col/f2/cube/ent_month_read.c	loop	sift_scope_entity_month_cube sift_scope_entity_months
-col/f2/cube/ent_month_read.c	loop*2	em_find_entity em_seccur_next
-col/f2/cube/ent_month_read.c	loop*3	sift_scope_entity_month_presence
+col/f2/cube/ent_month_read.c	loop*2	em_find_entity
+col/f2/cube/ent_month_read.c	loop*3	em_seccur_next sift_scope_entity_month_presence
 col/f2/cube/evict.c	allocate	sift_sbld_ensure_excl
 col/f2/cube/evict.c	allocate*2 loop*2 write*2	spill_l2_months
 col/f2/cube/evict.c	allocate*3 loop*2 read*3	unspill_months
@@ -3776,6 +3779,11 @@ col/f2/cube/evict.c	loop*4	sift_sbld_l1_materialize
 col/f2/cube/evict.c	loop*9	sift_sbld_l1_push_rows
 col/f2/cube/evict.c	read*2	spill_head_read
 col/f2/cube/evict.c	write	spill_head_write
+col/f2/cube/extrema_wire.h	allocate loop	get_dim_ext_counts
+col/f2/cube/extrema_wire.h	allocate loop*2	put_dim_ext_counts
+col/f2/cube/extrema_wire.h	loop	dim_ext_nonconst
+col/f2/cube/extrema_wire.h	loop*3	put_leaf_ext_counts
+col/f2/cube/extrema_wire.h	loop*4	cube_has_exact_counts get_leaf_ext_counts
 col/f2/cube/heap.c	allocate*2	sift_mheap_grow sift_mheap_init
 col/f2/cube/heap.c	allocate*2 loop	sift_topk_offer_excl
 col/f2/cube/heap.c	loop	heap_sift_down order_rank sift_down sift_up

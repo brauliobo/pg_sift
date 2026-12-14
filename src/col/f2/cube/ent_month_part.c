@@ -19,7 +19,7 @@ typedef struct EmPartRow
 	uint8		is_excl;
 	uint8		has_time;
 	uint8		pad;
-	int64		values[SIFT_SCOPE_MEAS_CAP + SIFT_SCOPE_DIMS_CAP];
+	int64		values[SIFT_SCOPE_MEAS_CAP + SIFT_SCOPE_DIMS_CAP + 1];
 } EmPartRow;
 
 void
@@ -66,9 +66,14 @@ em_part_row(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *r, uint3
 	uint32		n = 0;
 	Size		len;
 
+	if (k->part_id != 0)
+	{
+		rec.has_time |= 2;
+		rec.values[n++] = (int64) k->part_id;
+	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
 	{
-		rec.has_time = 1;
+		rec.has_time |= 1;
 		rec.time = r->time[row];
 	}
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
@@ -127,12 +132,12 @@ em_replay_row(SiftEntityMonthAcc *a, EmFrameIn *in)
 	SIFT_INVARIANT(in->len - in->pos >= head, "entity_month: truncated partition header");
 	memcpy(&rec, in->buf + in->pos, head);
 	in->pos += head;
-	bytes = (sift_pc64(rec.valid) + sift_pc64(rec.dims)) * sizeof(int64);
+	bytes = ((rec.has_time & 2 ? 1 : 0) + sift_pc64(rec.valid) + sift_pc64(rec.dims)) * sizeof(int64);
 	SIFT_INVARIANT(in->len - in->pos >= bytes, "entity_month: truncated partition row");
 	memcpy(rec.values, in->buf + in->pos, bytes);
 	in->pos += bytes;
-	k = (EmKey) {rec.entity_id, rec.month_id, rec.is_excl};
-	r.time = rec.has_time ? &rec.time : NULL;
+	k = (EmKey) {rec.entity_id, (rec.has_time & 2) ? (uint64) rec.values[n++] : 0, rec.month_id, rec.is_excl};
+	r.time = (rec.has_time & 1) ? &rec.time : NULL;
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 		if (rec.valid >> m & 1)
 			r.meas[m] = &rec.values[n++];

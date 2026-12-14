@@ -11,6 +11,7 @@
 #include "core/bounds.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/ent_month_int.h"
+#include "col/f2/cube/part_contrib.h"
 
 void
 sift_em_out_init(EmOut *eo, SiftScopeWrite *out)
@@ -31,16 +32,38 @@ void
 sift_em_out_free(EmOut *eo)
 {
 	if (eo->scratch.data != NULL)
-	{
 		pfree(eo->scratch.data);
-		eo->scratch = (StringInfoData) {0};
-	}
+	if (eo->part_ids != NULL)
+		pfree(eo->part_ids);
+	eo->scratch = (StringInfoData) {0};
+	eo->part_ids = NULL;
+	eo->npart_ids = eo->cap_part_ids = 0;
 	if (eo->pools_open)
 	{
 		sift_scpool_close(&eo->entries_pool);
 		sift_scpool_close(&eo->fences_pool);
 		eo->pools_open = false;
 	}
+}
+
+static uint32
+em_out_part_slot(EmOut *eo, uint64 part_id)
+{
+	if (part_id == 0)
+		return 0;
+	if (eo->npart_ids > 0 && eo->part_ids[eo->npart_ids - 1] == part_id)
+		return eo->npart_ids;
+	for (uint32 i = 0; i < eo->npart_ids; i++)
+		if (eo->part_ids[i] == part_id)
+			return i + 1;
+	if (eo->npart_ids == eo->cap_part_ids)
+	{
+		eo->cap_part_ids = eo->cap_part_ids == 0 ? 8 : eo->cap_part_ids * 2;
+		eo->part_ids = eo->part_ids == NULL ? palloc(sizeof(uint64) * eo->cap_part_ids) :
+			repalloc(eo->part_ids, sizeof(uint64) * eo->cap_part_ids);
+	}
+	eo->part_ids[eo->npart_ids++] = part_id;
+	return eo->npart_ids;
 }
 
 void
@@ -51,7 +74,8 @@ sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len)
 		.month_id = k->month_id,
 		.cube_len = cube_len,
 		.cube_off = cube_off,
-		.is_excl = k->is_excl
+		.is_excl = k->is_excl,
+		.part_slot = em_out_part_slot(eo, k->part_id)
 	};
 
 	if ((eo->n % SIFT_ENT_MONTH_FENCE) == 0)
@@ -82,12 +106,15 @@ sift_em_out_finish(EmOut *eo)
 	sift_scope_write_pad(eo->out);
 	hdr.nentries = eo->n;
 	hdr.nfences = eo->nfences;
+	hdr.npart_ids = eo->npart_ids;
 	hdr.cubes_off = 0;
 	hdr.fences_off = eo->out->len - eo->base;
 	sift_scpool_stream_and_close(eo->out, &eo->fences_pool);
 	hdr.entries_off = eo->out->len - eo->base;
 	sift_scpool_stream_and_close(eo->out, &eo->entries_pool);
 	eo->pools_open = false;
+	if (eo->npart_ids > 0)
+		sift_scope_write(eo->out, eo->part_ids, (uint64) eo->npart_ids * sizeof(uint64));
 	sift_scope_write(eo->out, &hdr, sizeof(hdr));
 }
 
@@ -106,7 +133,17 @@ em_open_sec_hdr(const SiftScopeSection *sec, SiftScopeEntityMonthHeader *hdr)
 		hdr->fences_off <= body_end &&
 		hdr->entries_off <= body_end &&
 		(uint64) hdr->nfences * sizeof(int64) <= body_end - hdr->fences_off &&
-		(uint64) hdr->nentries * sizeof(SiftScopeEntityMonthEntry) <= body_end - hdr->entries_off;
+		(uint64) hdr->nentries * sizeof(SiftScopeEntityMonthEntry) <= body_end - hdr->entries_off &&
+		(uint64) hdr->npart_ids * sizeof(uint64) <=
+		body_end - hdr->entries_off - (uint64) hdr->nentries * sizeof(SiftScopeEntityMonthEntry);
+}
+
+bool
+sift_em_has_parts(const SiftScopeSection *sec)
+{
+	SiftScopeEntityMonthHeader hdr;
+
+	return em_open_sec_hdr(sec, &hdr) && hdr.npart_ids > 0;
 }
 
 uint32
@@ -346,10 +383,25 @@ typedef struct EmSecCur
 	const int64 *drop_ents;
 	uint32		ndrop;
 	uint32		drop_pos;
+	const uint64 *drop_parts;
+	uint32		ndrop_parts;
+	uint64	   *part_ids;
 	EmKey		k;
 	SiftScopeEntityMonthEntry cur;
 	bool		valid;
 } EmSecCur;
+
+static void
+em_seccur_load_parts(EmSecCur *c)
+{
+	if (c->hdr.npart_ids > 0)
+	{
+		const uint64 off = c->hdr.entries_off + (uint64) c->hdr.nentries * sizeof(SiftScopeEntityMonthEntry);
+
+		c->part_ids = palloc(sizeof(uint64) * c->hdr.npart_ids);
+		sift_scope_bytes_read(c->sec, off, (uint64) c->hdr.npart_ids * sizeof(uint64), c->part_ids);
+	}
+}
 
 static void
 em_seccur_next(EmSecCur *c)
@@ -357,6 +409,8 @@ em_seccur_next(EmSecCur *c)
 	c->valid = false;
 	while (c->pos < c->hdr.nentries)
 	{
+		uint64		pid;
+
 		if (c->buf_at >= c->buf_n)
 		{
 			uint32		take = Min((uint32) EM_SEC_BATCH, c->hdr.nentries - c->pos);
@@ -368,14 +422,33 @@ em_seccur_next(EmSecCur *c)
 		}
 		c->cur = c->buf[c->buf_at++];
 		c->pos++;
-		if (c->drop_ents != NULL)
+		pid = (c->cur.part_slot > 0 && c->cur.part_slot <= c->hdr.npart_ids && c->part_ids != NULL) ?
+			c->part_ids[c->cur.part_slot - 1] : 0;
+		if (c->drop_parts != NULL && c->ndrop_parts > 0)
+		{
+			const bool	part_hit = pid != 0 && sift_u64_in_sorted(c->drop_parts, c->ndrop_parts, pid);
+
+			if (c->drop_ents == NULL)
+			{
+				if (part_hit)
+					continue;
+			}
+			else
+			{
+				while (c->drop_pos < c->ndrop && c->drop_ents[c->drop_pos] < c->cur.entity_id)
+					c->drop_pos++;
+				if (part_hit && c->drop_pos < c->ndrop && c->drop_ents[c->drop_pos] == c->cur.entity_id)
+					continue;
+			}
+		}
+		else if (c->drop_ents != NULL)
 		{
 			while (c->drop_pos < c->ndrop && c->drop_ents[c->drop_pos] < c->cur.entity_id)
 				c->drop_pos++;
 			if (c->drop_pos < c->ndrop && c->drop_ents[c->drop_pos] == c->cur.entity_id)
 				continue;
 		}
-		c->k = (EmKey) {c->cur.entity_id, c->cur.month_id, c->cur.is_excl};
+		c->k = (EmKey) {c->cur.entity_id, pid, c->cur.month_id, c->cur.is_excl};
 		c->valid = true;
 		return;
 	}
@@ -437,19 +510,24 @@ sift_em_stitch(EmOut *eo, const SiftScopeSection *sec)
 
 	sift_phase_visit(sift_resource_id(scope_build_members, em_stitch_visits, count));
 	SIFT_INVARIANT(em_open_sec_hdr(sec, &c.hdr), "scope merge: invalid entity-month shard");
+	em_seccur_load_parts(&c);
 	em_seccur_next(&c);
 	while (c.valid)
 	{
 		sift_em_out_push(eo, &c.k, base + c.cur.cube_off, c.cur.cube_len);
 		em_seccur_next(&c);
 	}
+	if (c.part_ids != NULL)
+		pfree(c.part_ids);
 	sift_scope_stream_range(eo->out, sec, c.hdr.cubes_off, c.cur.cube_off + c.cur.cube_len);
 }
 
-/* Shared k-way min-heap streaming merge; when drop_ents != NULL, entries of secs[0] matching sorted drop_ents are skipped */
+/* Shared k-way min-heap streaming merge; when drop_ents/drop_parts are set, matching entries of secs[0] are skipped */
 static void
 em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
-					   const int64 *drop_ents, uint32 ndrop, const int64 *lo, const int64 *hi, SiftScopeWrite *out)
+					   const int64 *drop_ents, uint32 ndrop,
+					   const uint64 *drop_parts, uint32 ndrop_parts,
+					   const int64 *lo, const int64 *hi, SiftScopeWrite *out)
 {
 	EmSecCur   *cur;
 	uint32	   *heap;
@@ -465,6 +543,7 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 		if (secs[s].len == 0 || !em_open_sec_hdr(&secs[s], &cur[s].hdr) || cur[s].hdr.nentries == 0)
 			continue;
 		cur[s].sec = &secs[s];
+		em_seccur_load_parts(&cur[s]);
 		if (lo != NULL)
 			cur[s].pos = em_find_entity(&secs[s], &cur[s].hdr, *lo);
 		if (hi != NULL)
@@ -474,12 +553,20 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 			cur[s].drop_ents = drop_ents;
 			cur[s].ndrop = ndrop;
 		}
+		if (s == 0 && drop_parts != NULL && ndrop_parts > 0)
+		{
+			cur[s].drop_parts = drop_parts;
+			cur[s].ndrop_parts = ndrop_parts;
+		}
 		em_seccur_next(&cur[s]);
 		if (cur[s].valid)
 			em_secheap_push(heap, (size_t) hsize++, s, cur);
 	}
 	if (hsize == 0)
 	{
+		for (uint32 s = 0; s < nsecs; s++)
+			if (cur[s].part_ids != NULL)
+				pfree(cur[s].part_ids);
 		pfree(heap);
 		pfree(cur);
 		return;
@@ -555,6 +642,9 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 	}
 	sift_em_out_finish(&eo);
 	sift_em_out_free(&eo);
+	for (uint32 s = 0; s < nsecs; s++)
+		if (cur[s].part_ids != NULL)
+			pfree(cur[s].part_ids);
 	pfree(heap);
 	pfree(cur);
 }
@@ -569,19 +659,27 @@ sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrit
 void
 sift_em_merge_range(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi, SiftScopeWrite *out)
 {
-	em_merge_sections_impl(secs, nsecs, NULL, 0, lo, hi, out);
+	em_merge_sections_impl(secs, nsecs, NULL, 0, NULL, 0, lo, hi, out);
 }
 
-/* Streaming merge of old_sec (excluding sorted entity_ids in drop_ents) with extras[0..nextras) */
+/* Streaming merge of old_sec (excluding drop_ents/drop_parts) with extras[0..nextras) */
 void
-sift_em_merge_filtered(const SiftScopeSection *old_sec, const int64 *drop_ents, uint32 ndrop,
-					   const SiftScopeSection *extras, uint32 nextras, SiftScopeWrite *out)
+sift_em_merge_filtered_parts(const SiftScopeSection *old_sec, const int64 *drop_ents, uint32 ndrop,
+							 const uint64 *drop_parts, uint32 ndrop_parts,
+							 const SiftScopeSection *extras, uint32 nextras, SiftScopeWrite *out)
 {
 	SiftScopeSection *all = palloc(sizeof(SiftScopeSection) * (nextras + 1));
 
 	all[0] = old_sec != NULL ? *old_sec : (SiftScopeSection) {0};
 	for (uint32 i = 0; i < nextras; i++)
 		all[i + 1] = extras[i];
-	em_merge_sections_impl(all, nextras + 1, drop_ents, ndrop, NULL, NULL, out);
+	em_merge_sections_impl(all, nextras + 1, drop_ents, ndrop, drop_parts, ndrop_parts, NULL, NULL, out);
 	pfree(all);
+}
+
+void
+sift_em_merge_filtered(const SiftScopeSection *old_sec, const int64 *drop_ents, uint32 ndrop,
+					   const SiftScopeSection *extras, uint32 nextras, SiftScopeWrite *out)
+{
+	sift_em_merge_filtered_parts(old_sec, drop_ents, ndrop, NULL, 0, extras, nextras, out);
 }
