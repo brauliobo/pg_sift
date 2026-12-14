@@ -873,6 +873,13 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			(sift_star_filters(sh->dim[d].mode) && agg_planned_rinfos_may_raise(p->root, sh->dim[d].on));
 		for (int j = 0; !sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(p->root, &sh->dim[d], pquals) && j < sh->nd; j++)
 			raises |= j != d && sift_star_preserves_dim(sh->dim[j].mode);
+		if (sh->elem != NULL && !sh->semi && sh->nd > 1 && sift_star_preserves_dim(sh->dim[d].mode) &&
+			element_function_may_raise(p->root, sh))
+		{
+			raises |= sh->resid != NIL || sh->dim[d].on != NIL;
+			for (int j = 0; j < d && !raises; j++)
+				raises |= sh->dim[j].lateral && sift_star_emptied_by_dim(sh->dim[j].mode);
+		}
 	}
 	bms_free(param_rels);
 	return !raises || (sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples), agg_refused_at(p, AGG_REFUSE_JOIN, NULL));

@@ -680,6 +680,8 @@ meta_pool_reclaim_retired(Relation rel, BlockNumber *pages)
 
 	while ((n = sift_lease_retired_drain(&rel->rd_locator, pages)) >= 0)
 	{
+		if (n > 0)
+			sift_fsm_track_alloc(rel);
 		sift_fsm_free_meta_batch(rel, pages, n);
 		recovered = true;
 	}
@@ -736,11 +738,13 @@ void
 sift_fsm_meta_pool_drain(Relation rel)
 {
 	BlockNumber pages[SIFT_LEASE_PAGES];
-	int			n;
+	int			n = sift_lease_page_drain(&rel->rd_locator, pages);
 
-	sift_fsm_track_alloc(rel);
-	n = sift_lease_page_drain(&rel->rd_locator, pages);
-	sift_fsm_free_meta_batch(rel, pages, n);
+	if (n > 0)
+	{
+		sift_fsm_track_alloc(rel);
+		sift_fsm_free_meta_batch(rel, pages, n);
+	}
 	(void) meta_pool_reclaim_retired(rel, pages);
 }
 
