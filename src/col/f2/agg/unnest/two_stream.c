@@ -24,6 +24,16 @@ typedef struct StreamCell
 	AggAcc acc[STREAM_MAX_AGGS];
 } StreamCell;
 
+typedef struct StreamArmCells
+{
+	StreamCell *cells;
+	uint32		count;
+	uint32		cap;
+	uint32	   *ht;
+	uint32		ht_mask;
+	bool		ht_dirty;
+} StreamArmCells;
+
 typedef struct StreamFold
 {
 	const StreamPlan *plan;
@@ -38,10 +48,11 @@ typedef struct StreamFold
 	bool probed_spine;
 	SiftAggGenKeys *codes;
 	uint32 coded;
-	StreamCell *cell;
-	uint8 *counts;
+	MemoryContext cell_cx;
+	StreamArmCells *arm;
 	Datum id;
 	uint64 budget;
+	uint64 cell_bytes;
 	bool have_fact;
 	bool id_valid;
 	bool rejected;
@@ -139,11 +150,11 @@ finish_fact(void *arg)
 
 	for (int a = 0; a < p->narms; a++)
 	{
-		StreamCell *cells = f->cell + a * STREAM_MAX_CELLS;
+		StreamArmCells *ac = &f->arm[a];
 
-		for (int c = 0; c < f->counts[a]; c++)
+		for (uint32 c = 0; c < ac->count; c++)
 		{
-			const StreamCell *cell = &cells[c];
+			const StreamCell *cell = &ac->cells[c];
 			Datum agg[STREAM_MAX_AGGS];
 			uint32 valid = 0;
 
@@ -167,7 +178,12 @@ finish_fact(void *arg)
 			}
 			fold_output(f, &p->arm[a], keys, cell->valid, agg, valid);
 		}
-		f->counts[a] = 0;
+		ac->count = 0;
+		if (ac->ht_dirty)
+		{
+			memset(ac->ht, 0, (Size) (ac->ht_mask + 1) * sizeof(uint32));
+			ac->ht_dirty = false;
+		}
 	}
 	f->have_fact = false;
 }
@@ -189,39 +205,144 @@ stream_par_emit(void *arg, int a, uint16 row, SiftVec *const *keys, uint32 valid
 	fold_output(f, arm, key, valid, agg, agg_valid);
 }
 
+static inline uint64
+hash_cell_key(const Datum *key, uint32 valid, uint32 compare)
+{
+	uint64		h = sift_two_stream_mix64(valid);
+
+	for (uint32 m = compare; m != 0; m &= m - 1)
+	{
+		const int	k = __builtin_ctz(m);
+
+		h ^= sift_two_stream_mix64((uint64) key[k] + (uint64) k * UINT64CONST(0x9e3779b97f4a7c15));
+	}
+	return h;
+}
+
+static inline bool
+cell_keys_match(const StreamCell *c, const Datum *key, uint32 valid, uint32 compare)
+{
+	if (c->valid != valid)
+		return false;
+	for (uint32 m = compare; m != 0; m &= m - 1)
+	{
+		const int	k = __builtin_ctz(m);
+
+		if (c->key[k] != key[k])
+			return false;
+	}
+	return true;
+}
+
+static bool
+arm_rehash(StreamFold *f, StreamArmCells *ac, uint32 new_ht_cap, int id_slot)
+{
+	const Size	old_bytes = ac->ht != NULL ? (Size) (ac->ht_mask + 1) * sizeof(uint32) : 0;
+	const Size	new_bytes = (Size) new_ht_cap * sizeof(uint32);
+	uint32	   *ht;
+
+	if (f->cell_bytes - old_bytes + new_bytes > f->budget)
+		return false;
+	ht = MemoryContextAllocZero(f->cell_cx, new_bytes);
+	if (ac->ht != NULL)
+		pfree(ac->ht);
+	ac->ht = ht;
+	ac->ht_mask = new_ht_cap - 1;
+	ac->ht_dirty = true;
+	f->cell_bytes = f->cell_bytes - old_bytes + new_bytes;
+	for (uint32 j = 0; j < ac->count; j++)
+	{
+		const StreamCell *c = &ac->cells[j];
+		const uint32 cmp = c->valid & ~(UINT32_C(1) << id_slot);
+		uint32		s = (uint32) hash_cell_key(c->key, c->valid, cmp) & ac->ht_mask;
+
+		while (ht[s] != 0)
+			s = (s + 1) & ac->ht_mask;
+		ht[s] = j + 1;
+	}
+	return true;
+}
+
 static StreamCell *
 find_cell(StreamFold *f, int arm, const Datum *key, uint32 valid)
 {
-	StreamCell *cells = f->cell + arm * STREAM_MAX_CELLS;
-	const int n = f->counts[arm];
-	const uint32 compare = valid & ~(UINT32_C(1) << f->plan->base->id);
+	StreamArmCells *ac = &f->arm[arm];
+	const int	id_slot = f->plan->base->id;
+	const uint32 compare = valid & ~(UINT32_C(1) << id_slot);
+	uint32		slot = 0;
 
-	for (int j = 0; j < n; j++)
+	if (ac->count < STREAM_HASH_MIN && !ac->ht_dirty)
 	{
-		uint32 m = compare;
-
-		if (cells[j].valid != valid)
-			continue;
-		for (; m != 0; m &= m - 1)
-		{
-			const int k = __builtin_ctz(m);
-
-			if (cells[j].key[k] != key[k])
-				break;
-		}
-		if (m == 0)
-			return &cells[j];
+		for (uint32 j = 0; j < ac->count; j++)
+			if (cell_keys_match(&ac->cells[j], key, valid, compare))
+				return &ac->cells[j];
 	}
-	if (n == STREAM_MAX_CELLS)
-		return NULL;
-	StreamCell *cell = &cells[n];
+	else
+	{
+		if (!ac->ht_dirty)
+		{
+			if (ac->ht == NULL)
+			{
+				if (!arm_rehash(f, ac, Max(ac->cap * 2, 64), id_slot))
+					return NULL;
+			}
+			else
+			{
+				ac->ht_dirty = true;
+				for (uint32 j = 0; j < ac->count; j++)
+				{
+					const StreamCell *c = &ac->cells[j];
+					const uint32 cmp = c->valid & ~(UINT32_C(1) << id_slot);
+					uint32		s = (uint32) hash_cell_key(c->key, c->valid, cmp) & ac->ht_mask;
 
-	cell->valid = valid;
-	for (uint32 m = valid; m != 0; m &= m - 1)
-		cell->key[__builtin_ctz(m)] = key[__builtin_ctz(m)];
-	memset(cell->acc, 0, f->plan->base->state->spec->naggs * sizeof(*cell->acc));
-	f->counts[arm]++;
-	return cell;
+					while (ac->ht[s] != 0)
+						s = (s + 1) & ac->ht_mask;
+					ac->ht[s] = j + 1;
+				}
+			}
+		}
+		slot = (uint32) hash_cell_key(key, valid, compare) & ac->ht_mask;
+		while (ac->ht[slot] != 0)
+		{
+			StreamCell *c = &ac->cells[ac->ht[slot] - 1];
+
+			if (cell_keys_match(c, key, valid, compare))
+				return c;
+			slot = (slot + 1) & ac->ht_mask;
+		}
+	}
+	if (ac->count == ac->cap)
+	{
+		const uint32 new_cap = ac->cap * 2;
+		const Size	old_bytes = (Size) ac->cap * sizeof(StreamCell);
+		const Size	new_bytes = (Size) new_cap * sizeof(StreamCell);
+
+		if (f->cell_bytes - old_bytes + new_bytes > f->budget)
+			return NULL;
+		ac->cells = repalloc(ac->cells, new_bytes);
+		ac->cap = new_cap;
+		f->cell_bytes = f->cell_bytes - old_bytes + new_bytes;
+	}
+	if (ac->ht_dirty && (ac->count + 1) * 2 > ac->ht_mask + 1)
+	{
+		if (!arm_rehash(f, ac, (ac->ht_mask + 1) * 2, id_slot))
+			return NULL;
+		slot = (uint32) hash_cell_key(key, valid, compare) & ac->ht_mask;
+		while (ac->ht[slot] != 0)
+			slot = (slot + 1) & ac->ht_mask;
+	}
+	{
+		const uint32 idx = ac->count++;
+		StreamCell *cell = &ac->cells[idx];
+
+		cell->valid = valid;
+		for (uint32 m = valid; m != 0; m &= m - 1)
+			cell->key[__builtin_ctz(m)] = key[__builtin_ctz(m)];
+		memset(cell->acc, 0, f->plan->base->state->spec->naggs * sizeof(*cell->acc));
+		if (ac->ht_dirty)
+			ac->ht[slot] = idx + 1;
+		return cell;
+	}
 }
 
 static void
@@ -336,9 +457,33 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 			return;
 		}
 	}
-	if (f->par != NULL && sift_two_stream_par_batch(f->par, bs, keys, args))
-		return;
-	sift_two_stream_par_flush(f->par);
+	if (f->par != NULL)
+	{
+		if (f->have_fact)
+		{
+			SiftBatchIter it;
+			uint32		r;
+
+			sift_batch_iter_init(&it, bs);
+			if (sift_batch_iter_next(&it, &r))
+			{
+				const int	id = f->plan->base->id;
+				const Oid	typid = ((f->coded >> id) & 1) ? INT8OID : f->plan->base->state->spec->key[id].typid;
+				const bool	id_valid = sift_vec_valid_at(keys[id], r);
+				const Datum row_id = id_valid ? sift_agg_native_datum(keys[id], r, typid, 0) : (Datum) 0;
+
+				if (f->id_valid == id_valid && f->id == row_id)
+				{
+					stream_serial(f, bs, keys, args, NULL);
+					return;
+				}
+				finish_fact(f);
+			}
+		}
+		if (sift_two_stream_par_batch(f->par, bs, keys, args))
+			return;
+		sift_two_stream_par_flush(f->par, false);
+	}
 	stream_serial(f, bs, keys, args, NULL);
 }
 
@@ -390,12 +535,16 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	UnRun *u = sift_palloc0_aligned(UnRun, 1);
 	const SiftF2ExtBatch *b;
 	StreamFold f = {.plan = plan,.fold = fold,.inputs = inputs,.spine = spine,.probe = probe,.spine_keys = spine_keys,
-		.budget = budget - bytes};
+		.cell_cx = scan_cx,.budget = budget,.cell_bytes = bytes};
 	int nkeys = src->nkeys;
 	ScanKey keys = src->keys;
 
-	f.cell = palloc(bytes);
-	f.counts = palloc0(plan->narms * sizeof(*f.counts));
+	f.arm = palloc0(plan->narms * sizeof(*f.arm));
+	for (int a = 0; a < plan->narms; a++)
+	{
+		f.arm[a].cells = palloc(STREAM_MAX_CELLS * sizeof(StreamCell));
+		f.arm[a].cap = STREAM_MAX_CELLS;
+	}
 	f.codes = sift_agg_genkeys_new(scan_cx, st->spec, true);
 	for (int k = 0; f.codes != NULL && k < st->spec->nkeys; k++)
 		if (sift_agg_genkeys_is(f.codes, k))
@@ -425,7 +574,7 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 			CHECK_FOR_INTERRUPTS();
 			sift_f2_unnest_batch(u, b);
 		}
-		sift_two_stream_par_flush(f.par);
+		sift_two_stream_par_flush(f.par, true);
 		if (f.have_fact && !f.rejected)
 			finish_fact(&f);
 	}

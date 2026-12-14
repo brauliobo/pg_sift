@@ -8,6 +8,9 @@
 #include "col/f2/agg/unnest/two_stream.h"
 
 #define STREAM_MAX_CELLS 64
+#define STREAM_HASH_MIN 8
+#define STREAM_PAR_HT_CAP 256
+#define STREAM_PAR_OVERFLOW UINT16_MAX
 
 typedef struct StreamPar StreamPar;
 typedef union StreamParValue
@@ -34,8 +37,17 @@ extern StreamPar *sift_two_stream_par_new(const StreamPlan *plan, const SiftAggG
 										 const TwoDirectInput *inputs, bool disjoint);
 extern uint64 sift_two_stream_par_batches(const StreamPar *par);
 extern bool sift_two_stream_par_batch(StreamPar *par, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args);
-extern void sift_two_stream_par_flush(StreamPar *par);
+extern void sift_two_stream_par_flush(StreamPar *par, bool finish);
 extern void sift_two_stream_par_close(StreamPar *par);
+
+static inline uint64
+sift_two_stream_mix64(uint64 x)
+{
+	x += UINT64CONST(0x9e3779b97f4a7c15);
+	x = (x ^ (x >> 30)) * UINT64CONST(0xbf58476d1ce4e5b9);
+	x = (x ^ (x >> 27)) * UINT64CONST(0x94d049bb133111eb);
+	return x ^ (x >> 31);
+}
 
 static inline bool
 sift_two_stream_accumulate(AggAcc *acc, bool avg, double score, int64 max_rows)
