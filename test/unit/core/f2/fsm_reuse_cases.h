@@ -418,8 +418,8 @@ static void
 test_orphan_hints_isolated(void)
 {
 	Page		root = mock_pages[SIFT_FSM_BLKNO].data;
-	bool		ovf = false;
-	uint64		seen;
+	uint64		seen = 0,
+				ovf = 0;
 
 	hints = NULL;
 	hints_tried = false;
@@ -440,10 +440,23 @@ test_orphan_hints_isolated(void)
 	/* Note an orphan on mock_rel itself: sweep_due becomes true until cleared */
 	sweep_note_orphans(&mock_rel.rd_locator);
 	SIFT_CHECKF(sift_fsm_sweep_due(&mock_rel), "orphan note for mock_rel triggers sweep");
-	seen = orphan_hint_read(&mock_rel, &ovf);
-	SIFT_CHECK(!ovf && (seen & ORPHAN_CNT_MASK) == 1);
+	orphan_hint_read(&mock_rel, &seen, &ovf);
+	SIFT_CHECK(ovf == 0 && (seen & ORPHAN_CNT_MASK) == 1);
 	orphan_hint_clear(&mock_rel, seen, ovf);
 	SIFT_CHECKF(!sift_fsm_sweep_due(&mock_rel), "cleared orphan hint leaves sweep_due false");
+
+	/* When both a per-relation slot and table overflow are set, clearing after a complete sweep clears both */
+	sweep_note_orphans(&mock_rel.rd_locator);
+	for (Oid r = 2000; r < 2140; r++)
+	{
+		RelFileLocator other = {.spcOid = 1663,.dbOid = 5,.relNumber = r};
+
+		sweep_note_orphans(&other);
+	}
+	orphan_hint_read(&mock_rel, &seen, &ovf);
+	SIFT_CHECK((seen & ORPHAN_CNT_MASK) == 1 && ovf > 0);
+	orphan_hint_clear(&mock_rel, seen, ovf);
+	SIFT_CHECKF(!sift_fsm_sweep_due(&mock_rel), "clearing slot + overflow leaves sweep_due false");
 	(void) root;
 	hints = NULL;
 	hints_tried = false;

@@ -177,11 +177,11 @@ swept_clean_here(Relation rel)
 	return true;
 }
 
-static void
+static bool
 remember_swept_clean(Relation rel)
 {
 	if (!sift_cache_room(8192))
-		return;
+		return false;
 	if (swept_clean == NULL)
 	{
 		static bool registered_kind;
@@ -198,7 +198,11 @@ remember_swept_clean(Relation rel)
 	hash_search(swept_clean, &rel->rd_locator, HASH_ENTER, NULL);
 	swept_tick = sift_cache_tick();
 	if (!sift_cache_commit())
+	{
 		(void) swept_evict(NULL);
+		return false;
+	}
+	return true;
 }
 
 /*
@@ -371,30 +375,45 @@ sift_fsm_track_alloc(Relation rel)
 	alloc_touched[nalloc_touched++] = (FsmAllocTouched) {.loc = rel->rd_locator, .subid = subid};
 }
 
-static uint64
-orphan_hint_read(Relation rel, bool *overflow)
+static void
+orphan_hint_read(Relation rel, uint64 *slot_out, uint64 *ovf_out)
 {
 	OrphanHints *t = orphan_hints();
 	uint32		idx0;
 	uint64		tag,
-				ovf;
+				slot = 0;
 
-	if (overflow != NULL)
-		*overflow = false;
+	if (slot_out != NULL)
+		*slot_out = 0;
+	if (ovf_out != NULL)
+		*ovf_out = 0;
 	if (t == NULL)
-		return 0;
+		return;
 	tag = orphan_tag(&rel->rd_locator, &idx0);
 	for (int k = 0; k < ORPHAN_HINT_PROBES; k++)
 	{
 		uint64 cur = pg_atomic_read_u64(&t->slot[(idx0 + k) % ORPHAN_HINTS]);
 
 		if ((cur & ORPHAN_TAG_MASK) == tag)
-			return cur;
+		{
+			slot = cur;
+			break;
+		}
 	}
-	ovf = pg_atomic_read_u64(&t->overflow);
-	if (ovf != 0 && overflow != NULL)
-		*overflow = true;
-	return ovf;
+	if (slot_out != NULL)
+		*slot_out = slot;
+	if (ovf_out != NULL)
+		*ovf_out = pg_atomic_read_u64(&t->overflow);
+}
+
+static bool
+orphan_hint_pending(Relation rel)
+{
+	uint64		slot,
+				ovf;
+
+	orphan_hint_read(rel, &slot, &ovf);
+	return slot != 0 || ovf != 0;
 }
 
 void
@@ -438,31 +457,31 @@ sift_fsm_note_orphans(const RelFileLocator *loc)
 
 /* A complete sweep took what the error paths counted before it started */
 static void
-orphan_hint_clear(Relation rel, uint64 seen, bool overflow)
+orphan_hint_clear(Relation rel, uint64 slot_seen, uint64 ovf_seen)
 {
 	OrphanHints *t = orphan_hints();
-	uint32		idx0;
-	uint64		tag;
 
-	if (t == NULL || seen == 0)
+	if (t == NULL)
 		return;
-	if (overflow)
+	if (ovf_seen != 0)
+		(void) pg_atomic_compare_exchange_u64(&t->overflow, &ovf_seen, 0);
+	if (slot_seen != 0)
 	{
-		(void) pg_atomic_compare_exchange_u64(&t->overflow, &seen, 0);
-		return;
-	}
-	tag = orphan_tag(&rel->rd_locator, &idx0);
-	for (int k = 0; k < ORPHAN_HINT_PROBES; k++)
-	{
-		pg_atomic_uint64 *s = &t->slot[(idx0 + k) % ORPHAN_HINTS];
-		uint64		cur = pg_atomic_read_u64(s);
+		uint32		idx0;
+		uint64		tag = orphan_tag(&rel->rd_locator, &idx0);
 
-		if ((cur & ORPHAN_TAG_MASK) == tag)
+		for (int k = 0; k < ORPHAN_HINT_PROBES; k++)
 		{
-			uint64 expect = seen;
+			pg_atomic_uint64 *s = &t->slot[(idx0 + k) % ORPHAN_HINTS];
+			uint64		cur = pg_atomic_read_u64(s);
 
-			(void) pg_atomic_compare_exchange_u64(s, &expect, 0);
-			return;
+			if ((cur & ORPHAN_TAG_MASK) == tag)
+			{
+				uint64 expect = slot_seen;
+
+				(void) pg_atomic_compare_exchange_u64(s, &expect, 0);
+				break;
+			}
 		}
 	}
 }
@@ -473,7 +492,7 @@ sift_fsm_sweep_due(Relation rel)
 	Buffer		buf;
 	bool		due;
 
-	if (orphan_hint_read(rel, NULL) != 0)
+	if (orphan_hint_pending(rel))
 		return true;
 	if (swept_clean_here(rel))
 		return false;
@@ -619,9 +638,11 @@ sweep_locked(Relation rel)
 {
 	Sweep		s = {.rel = rel,.meta = sift_col_meta_read(rel)};
 	uint64		blocks = 0;
-	bool		hint_ovf = false;
-	uint64		hint = orphan_hint_read(rel, &hint_ovf);
+	uint64		hint_slot = 0,
+				hint_ovf = 0;
 	bool		complete = false;
+
+	orphan_hint_read(rel, &hint_slot, &hint_ovf);
 
 	s.held = fsm_sort_begin(false);
 	s.gaps = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4));
@@ -644,11 +665,9 @@ sweep_locked(Relation rel)
 		ereport(LOG, (errmsg("sift index \"%s\": the orphan sweep freed %llu blocks", RelationGetRelationName(rel), (unsigned long long) blocks)));
 	if (!complete)
 		return blocks;
-	if (blocks == 0 && FSMM(s.walk.root.data)->pool_mask == 0)
-		remember_swept_clean(rel);
-	else
+	if (blocks > 0 || FSMM(s.walk.root.data)->pool_mask != 0 || !remember_swept_clean(rel))
 		mark_swept(rel);
-	orphan_hint_clear(rel, hint, hint_ovf);
+	orphan_hint_clear(rel, hint_slot, hint_ovf);
 	return blocks;
 }
 
