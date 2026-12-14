@@ -55,6 +55,34 @@ FROM ((TABLE actual EXCEPT ALL TABLE expected) UNION ALL (TABLE expected EXCEPT 
 SELECT count(*) AS issues FROM sift.check('events_col', true);
 
 DROP TABLE events, expected;
+
+SET sift.test_limits = 'fsm_root_slabs=2,fsm_chain_slabs=2';
+SET sift.backend_cache_kb = 0;
+SET sift.enable_agg = on;
+SET sift.agg_force = on;
+CREATE TABLE churn (id int, a bigint) WITH (autovacuum_enabled = false);
+INSERT INTO churn SELECT g, g FROM generate_series(1, 1000) g;
+CREATE INDEX churn_col ON churn USING sift_col (id, a);
+VACUUM churn;
+\o /dev/null
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(sift._test_f2_release('churn_col', b, 1, 'now'))
+FROM (SELECT sift._test_f2_meta_alloc('churn_col') b FROM generate_series(1, 1300)) x;
+INSERT INTO churn SELECT g, g FROM generate_series(1001, 1100) g;
+UPDATE churn SET a = a + 1 WHERE id % 10 = 0;
+DELETE FROM churn WHERE id % 13 = 0;
+COMMIT;
+VACUUM churn;
+VACUUM churn;
+SELECT sift._test_f2_tail_relocate('churn_col');
+VACUUM churn;
+\o
+SELECT relation_blocks < 1024 AS shrunk FROM sift.space('churn_col');
+SELECT count(*), sum(a) FROM churn;
+SELECT count(*) AS issues FROM sift.check('churn_col', true);
+DROP TABLE churn;
+RESET sift.backend_cache_kb;
+RESET sift.agg_force;
 RESET enable_seqscan;
 RESET enable_indexscan;
 RESET enable_indexonlyscan;

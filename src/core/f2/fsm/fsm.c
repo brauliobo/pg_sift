@@ -484,7 +484,7 @@ sift_fsm_alloc(Relation rel, uint32 nblocks)
 	return a.out;
 }
 
-/* The largest fitting piece below max_blk. A single run can use a non-power-of-two prefix of any larger class. */
+/* The lowest address among the largest fitting pieces below max_blk. A single run can use a non-power-of-two prefix of any larger class. */
 static bool
 find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, bool last, uint32 *take, int *from)
 {
@@ -501,9 +501,10 @@ find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, bool las
 					run;
 
 		for (int j = sift_fsm_class_floor(want); j >= 0 && !found && (!last || SIFT_FSM_CLASS_BLOCKS(j) == npages); j--)
-			for (int k = j; k < SIFT_FSM_NCLASSES && !found; k++)
-				if (peek_lowest(c, m, k, &start) && (uint64) start + SIFT_FSM_CLASS_BLOCKS(j) <= max_blk)
+			for (int k = j; k < SIFT_FSM_NCLASSES; k++)
+				if (peek_lowest(c, m, k, &run) && run < start && (uint64) run + SIFT_FSM_CLASS_BLOCKS(j) <= max_blk)
 				{
+					start = run;
 					*take = SIFT_FSM_CLASS_BLOCKS(j);
 					*from = k;
 					found = true;
@@ -512,10 +513,10 @@ find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, bool las
 			for (int k = whole; k < SIFT_FSM_NCLASSES; k++)
 				if (peek_lowest(c, m, k, &run) && (uint64) run + want <= max_blk && (!found || run <= start))
 				{
+					start = run;
 					*take = want;
 					*from = k;
 					found = true;
-					break;
 				}
 	}
 	PG_CATCH();

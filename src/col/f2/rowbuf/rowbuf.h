@@ -90,6 +90,7 @@ typedef struct SiftRowBuf
 	uint32	  **estart;			/* per column of lengths: the first element of each row and, past the last row, the elements there are (so n + 1 entries) */
 	uint32	   *nelem;
 	uint32	   *ecap;
+	bool		dropped_refs;
 	uint64		mem_bytes;
 	uint32		row_slot_bytes;	/* what a slot of the row arrays holds, counted into mem_bytes when the arrays grow */
 	MemoryContext cx;

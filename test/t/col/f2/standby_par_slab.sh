@@ -5,7 +5,7 @@
 # statement sees, so the scan answers what it saw when it started: no row of the slab is lost or read twice.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
-plan 5
+plan 8
 
 p=psl_primary
 s=psl_standby
@@ -17,7 +17,7 @@ autovacuum = off
 sift.async_maintenance = off"
 node_start "$p" || bail "primary start failed"
 if [[ $(sql "$p" "LOAD 'pg_sift'" "SELECT count(*) FROM pg_settings WHERE name = 'sift.test_phase_gate'") != 1 ]]; then
-	skip 5 "the release library has no test phase gate"
+	skip 8 "the release library has no test phase gate"
 	finish
 	exit 0
 fi
@@ -67,4 +67,22 @@ out=$(cat "$D/scan.out")
 check "the parallel scan answers what its snapshot saw ($before)" test "$(cat "$D/scan.rc")|$out" == "0|$before"
 out=$(sql "$s" "${par[@]}" "$Q")
 check "a new parallel scan sees the appended rows" test "$out" == "$(sql "$p" "$Q")"
+
+sql "$s" "ALTER SYSTEM SET hot_standby_feedback = off" "ALTER SYSTEM SET max_standby_streaming_delay = 0" "SELECT pg_reload_conf()" >/dev/null
+standby_setting "$s" hot_standby_feedback off || bail "disable feedback"
+wait_for "[[ \$(sql $p 'SELECT count(*) FROM pg_stat_replication WHERE backend_xmin IS NOT NULL') == 0 ]]" 30 || bail "feedback still pins the heap"
+sql "$p" "$F2" "CREATE TABLE h (id int, v int)" "CREATE INDEX h_col ON h USING sift_col (id, v)" \
+	"INSERT INTO h VALUES (1, 10), (2, 20)" || bail "create heap references"
+catchup "$p" "$s" || bail "replay heap references"
+sess_open "$s" reader
+sess_say reader "BEGIN ISOLATION LEVEL REPEATABLE READ; SET sift.agg_force = on; SELECT sum(v) FROM h;"
+wait_for "grep -q '^30$' '$D/reader.out'" 30 || bail "read heap references"
+out=$(sql "$p" "DELETE FROM h WHERE id = 1" "SELECT sift._test_f2_slab_flush('h_col', 1, NULL)")
+check "the primary flushes the slab after the delete" test "$out" == t
+catchup "$p" "$s" || bail "replay the slab flush"
+sess_say reader "SELECT sum(v) FROM h;"
+sess_close reader
+out=$(tail -n +2 "$D/reader.out")
+check "the old snapshot keeps the deleted row or conflicts with recovery ($out)" grep -Eq '^30$|conflict with recovery' <<<"$out"
+check "a new snapshot sees only the surviving row" test "$(sql "$s" "SET sift.agg_force = on" "SELECT sum(v) FROM h")" == 20
 finish

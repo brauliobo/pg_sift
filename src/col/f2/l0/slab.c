@@ -27,6 +27,8 @@
 #include "core/f2/walk.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/release_guard.h"
+#include "core/horizon.h"
+#include "core/wal_conflict.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -923,17 +925,28 @@ sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, 
 	if (rb->n == 0)
 	{
 		d->header_blk = InvalidBlockNumber;
-		return admission == NULL || sift_part_admission_accept(rel, admission, 0);
+		if (admission != NULL && !sift_part_admission_accept(rel, admission, 0))
+			return false;
 	}
-	cols = palloc(Max(spec->ncols, 1) * sizeof(SiftColIn));
-	sift_rowbuf_sort(rb, spec);
-	sift_rowbuf_cluster(rb, spec, tier);
-	r = sift_rowbuf_rows(rb, cols, spec);
-	r.admission = admission;
-	*d = sift_part_write_rows(rel, (uint32) part_id, admission == NULL ? sift_manifest_new_gen(rel, 1) : 0, tier == SIFT_TIER_WARM_L1 ? 1 : 0, tier, &r);
-	if (!BlockNumberIsValid(d->header_blk))
-		return false;
-	SIFT_L0_NOTE_IF(tier == SIFT_TIER_WARM_L1, SIFT_L0_EV_DIRECT_L1);
+	else
+	{
+		cols = palloc(Max(spec->ncols, 1) * sizeof(SiftColIn));
+		sift_rowbuf_sort(rb, spec);
+		sift_rowbuf_cluster(rb, spec, tier);
+		r = sift_rowbuf_rows(rb, cols, spec);
+		r.admission = admission;
+		*d = sift_part_write_rows(rel, (uint32) part_id, admission == NULL ? sift_manifest_new_gen(rel, 1) : 0, tier == SIFT_TIER_WARM_L1 ? 1 : 0, tier, &r);
+		if (!BlockNumberIsValid(d->header_blk))
+			return false;
+		SIFT_L0_NOTE_IF(tier == SIFT_TIER_WARM_L1, SIFT_L0_EV_DIRECT_L1);
+	}
+	if (rb->dropped_refs)
+	{
+		FullTransactionId horizon = sift_horizon(rel);
+
+		FullTransactionIdRetreat(&horizon);
+		(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, horizon);
+	}
 	return true;
 }
 

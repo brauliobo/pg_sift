@@ -365,6 +365,8 @@ sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0
 		sift_xid_cache_init(&vc.xc, snap);
 	else
 		sift_xid_horizon_init(&vc.hc, InvalidFullTransactionId);
+	if (snap == NULL && px != NULL)
+		rb->dropped_refs = true;
 	n = sift_href_prefilter(refs, n, &vis, mvcc);
 	n = sift_href_sort_dedup(refs, n);
 	if (n == 0)
@@ -376,7 +378,8 @@ sift_href_rows(Relation index, Snapshot snap, const SiftPendDelIndex *px, SiftL0
 		PushActiveSnapshot(GetTransactionSnapshot());
 	c = cursor_open(index, snap, refs, n, rb);
 	heap = (SiftHrefHeap) {.ctx = c,.fetch = cursor_fetch,.is_current = cursor_is_current,.hit = cursor_hit};
-	(void) sift_href_resolve(refs, n, &heap);
+	if (sift_href_resolve(refs, n, &heap) < n && snap == NULL)
+		rb->dropped_refs = true;
 	cursor_close(c);
 	if (pushed)
 		PopActiveSnapshot();
