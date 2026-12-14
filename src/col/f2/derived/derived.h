@@ -76,6 +76,13 @@ typedef struct SiftDerivedWatermark
 	uint32		count;
 } SiftDerivedWatermark;
 
+typedef struct SiftDerivedResumeCursor
+{
+	uint64		src_gen;
+	uint32		granule;
+	uint32		flags;
+} SiftDerivedResumeCursor;
+
 typedef struct SiftDerivedLedger
 {
 	SiftDerivedLinkHeader header;
@@ -89,6 +96,7 @@ typedef struct SiftDerivedLedger
 	bool keyed;
 	bool has_dv;
 	SiftDerivedWatermark validated;
+	SiftDerivedResumeCursor resume;
 	SiftDerivedEpoch *epochs;
 	struct SiftJournalVerdict *verdict;
 	int			nleaves;
@@ -115,6 +123,13 @@ typedef struct SiftDerivedBuild
 	uint64      written_bytes;
 	SiftDerivedTrigger trigger;
 	uint64      granules_read;
+	uint64      scan_cap;
+	uint64      scanned_bytes;
+	uint64      progress_rows;
+	uint32      resume_granule;
+	uint32      yield_granule;
+	bool        yielded;
+	bool        report_progress;
 	SiftUncommittedGuard guard;
 } SiftDerivedBuild;
 
@@ -231,6 +246,20 @@ extern bool sift_derived_needs_refresh(Relation heap, Relation index);
 extern bool sift_derived_has_preagg(Relation base);
 struct SiftTblVis;
 extern bool sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b);
+extern uint64 sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgeted);
+extern bool sift_derived_budget_hit(const SiftDerivedBuild *build);
+extern bool sift_derived_budget_yield(SiftDerivedBuild *build, uint32 next_granule);
+extern void sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows);
+extern bool sift_derived_cursor_before(const SiftDerivedResumeCursor *cursor, uint64 src_gen);
+extern void sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
+									   int *pos, SiftDerivedBuild *build);
+extern bool sift_derived_copy_granule_prefix(Relation index, const SiftDerivedOps *ops, const SiftDerivedSourcePart *s,
+											 const SiftDerivedLedger *previous, uint32 limit, SiftDerivedBuild *build, bool *stale);
+extern void sift_derived_copy_granule_suffix(const SiftDerivedLedger *previous, uint64 src_gen, uint32 from, SiftDerivedBuild *build);
+extern void sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePart *s,
+									   const SiftDerivedLedger *previous, const SiftDerivedRecord *old,
+									   SiftDerivedBuild *build, uint64 before_bytes, uint64 before_scanned,
+									   bool merged, SiftDerivedResumeCursor *next_cursor, bool *yielded, bool *more);
 extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanSnapshot *plan, uint64 att_bloom, uint64 budget);
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);

@@ -1,0 +1,9 @@
+\set ECHO none
+fixture|4|4|1024
+t
+initial|t|t|t
+step1|t|t|t|t|t|t
+drained1|t|t|t|t
+fair_sweep|t|t|t
+converged|t|t|t
+owners|t

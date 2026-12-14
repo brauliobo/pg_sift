@@ -611,13 +611,15 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				complete &= add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, dicts, images);
 				build->granules_read++;
 				build->base_rows_rescanned += dir[g].nrows;
+				build->scanned_bytes += dir[g].data_len;
 			}
 			rows += dir[g++].nrows;
 			MemoryContextSwitchTo(batch_cx);
 			MemoryContextReset(gran_cx);
 			if ((!complete && stream != NULL) ||
-				(batch && (lookup != NULL ? sift_derived_list_used(lookup) :
-						   budget.used_exempt + budget.used[0] + budget.used[1]) >= target))
+				(batch && ((lookup != NULL ? sift_derived_list_used(lookup) :
+							budget.used_exempt + budget.used[0] + budget.used[1]) >= target ||
+						   (sink == NULL && sift_derived_budget_hit(build)))))
 				break;
 		}
 		if (sift_maint_step_lock_waiter())
@@ -652,9 +654,11 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				.first = start,.ngranules = by_granule ? g - start : 1,.granule_rows = part->hdr.granule_rows,
 				.flags = batch_record.link.flags,.rows = rows,.len = sec.len}))
 			write_cube(index, spec, &input, dicts, dir, sec, desc, batch_record, g - start, rows, build);
+		if (batch)
+			sift_derived_progress_rows(build, rows);
 		MemoryContextSwitchTo(outer);
 		MemoryContextReset(batch_cx);
-		if (!batch)
+		if (!batch || (sink == NULL && g < end && sift_derived_budget_yield(build, g)))
 			break;
 	}
 	MemoryContextDelete(batch_cx);
@@ -815,6 +819,7 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 		if (n > 0)
 			grans[ngrans++] = (SiftPreaggDvGran) {.granule = g, .nrows = n, .rows = rows};
 		build->base_rows_rescanned += dir[g].nrows;
+		build->scanned_bytes += dir[g].data_len;
 	}
 	if (prev_dv != NULL && p < prev_dv->ndirty)
 		goto cleanup;
@@ -899,9 +904,11 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 	const bool has_dv = part->dv_blk != InvalidBlockNumber;
 	const bool unsettled = has_dv && !(part->flags & SIFT_PART_FLAG_DV_SETTLED);
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
+	const uint32 first = by_granule && build->resume_granule < part->ngranules ? build->resume_granule : 0;
 	SiftDerivedRecord record = {.link = {.src_gen = part->part_gen,.src_ndead = unsettled || !has_dv ? 0 : part->ndead,
 		.src_dv_gen = has_dv ? part->dv_gen : 0,.flags = unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0}};
 
+	build->resume_granule = 0;
 	if (source->patched)
 	{
 		record.link.flags |= SIFT_DERIVED_SRC_PATCHED;
@@ -909,7 +916,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		sift_derived_append(build, &record);
 		return;
 	}
-	if (unsettled && old != NULL && !(old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD)) &&
+	if (!first && unsettled && old != NULL && !(old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD)) &&
 		(!by_granule || old->part.ngranules > 0) &&
 		(old->link.src_dv_gen == 0 || (old->link.flags & SIFT_DERIVED_UNSETTLED_DV)) &&
 		sift_preagg_index_source_current(index, NULL, old, build->previous->verdict))
@@ -929,10 +936,10 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		}
 		return;
 	}
-	if (!by_granule && spec->lookup.decl == NULL &&
+	if (!first && !by_granule && spec->lookup.decl == NULL &&
 		try_fold_dv_delta(heap, index, base, spec, part, source->part_id, build))
 		return;
-	build_cube(heap, index, base, part, source->part_id, spec, record, 0, part->ngranules, build, NULL);
+	build_cube(heap, index, base, part, source->part_id, spec, record, first, part->ngranules, build, NULL);
 }
 
 void

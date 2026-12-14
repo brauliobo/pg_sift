@@ -1,0 +1,38 @@
+{
+  "operation": "col.derived",
+  "feature": "Derived refresh",
+  "variant": "fair_cursor",
+  "entry": "col/f2/derived/ledger.c@sift_derived_carry_records",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "fair_cursor",
+  "phase": "fair_cursor",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/ledger.c@sift_derived_carry_records",
+    "col/f2/derived/ledger.c@sift_derived_copy_granule_prefix",
+    "col/f2/derived/ledger.c@sift_derived_copy_granule_suffix"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/derived/ledger.c@sift_derived_carry_records",
+  "sites": {
+    "derived_carry_records.visits": "col/f2/derived/ledger.c@sift_derived_carry_records",
+    "derived_copy_granule_prefix.visits": "col/f2/derived/ledger.c@sift_derived_copy_granule_prefix",
+    "derived_copy_granule_suffix.visits": "col/f2/derived/ledger.c@sift_derived_copy_granule_suffix"
+  },
+  "resources": [
+    ["derived_carry_records.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_copy_granule_prefix.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_copy_granule_suffix.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/fair_cursor",
+  "fixture": "test/sql/col/f2/derived_preagg_fair_cursor.sql",
+  "path": "resumable granule workset publication",
+  "oracle": "grouped rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

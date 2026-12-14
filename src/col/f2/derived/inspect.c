@@ -428,7 +428,9 @@ check_base_dir(Relation index, Relation base, const SiftDerivedLedger *ledger, H
 		return NULL;
 	}
 	bpart = sift_part_open_desc(base, &match->desc, match->part_id);
-	if (bpart->hdr.ngranules != ngranules)
+	if (bpart->hdr.ngranules != ngranules &&
+		!(!ledger->header.synced_base_manifest_version && ledger->resume.src_gen == gen &&
+		  ledger->resume.granule == ngranules && ngranules < bpart->hdr.ngranules))
 		SIFT_SEG_CORRUPT(index, gen, "The packed pre-aggregate granule count differs from its base part.");
 #ifdef SIFT_TESTING
 	sift_test_check_base_dirs++;

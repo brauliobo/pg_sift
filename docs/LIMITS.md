@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `6b3650a4d205f647c0a99a21a4d3d8a5d135424c888d43e6ca8e57cb98c0c3f4`.
+Schema 1, `8aa30af5602ca8f77ed3144c9344da91bbb8f3aff18ce7127041ac5705e91a2a`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -485,6 +485,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.stage.delete` | `index_deletes.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@index_deletes` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_index_reset.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_index_reset` | `col_stage/delete` |
 | `col.stage.delete` | `stage_del_stream.visits` | `count` | `observed` | `—` | `report` | `col/f2/l0/stage_del.c@sift_stage_del_stream` | `col_stage/delete` |
+| `col.derived.fair_cursor` | `derived_carry_records.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_carry_records` | `col_derived/fair_cursor` |
+| `col.derived.fair_cursor` | `derived_copy_granule_prefix.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_copy_granule_prefix` | `col_derived/fair_cursor` |
+| `col.derived.fair_cursor` | `derived_copy_granule_suffix.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_copy_granule_suffix` | `col_derived/fair_cursor` |
 | `col.derived.inputs` | `directory_add.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.c@sift_cddir_io_add` | `col_derived/inputs` |
 | `col.derived.inputs` | `directory_format.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.c@format_dir_page_gen` | `col_derived/inputs` |
 | `col.derived.inputs` | `directory_widen.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/dir.h@sift_cddir_widen` | `col_derived/inputs` |

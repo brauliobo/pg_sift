@@ -29,6 +29,7 @@ sift_test_ledger_work(PG_FUNCTION_ARGS)
 #define GRANULE_DIR_MAGIC UINT32_C(0x50474431)
 #define KEYED_LINK_MODE 0x80
 #define HAS_DV_LINK_MODE 0x40
+#define RESUME_LINK_MODE 0x20
 #define EPOCH_MAGIC UINT32_C(0x50474531)
 #define KEYED_DIR_MAGIC UINT32_C(0x50474432)
 #define GRANULE_DIR_LEVELS 4
@@ -53,6 +54,8 @@ StaticAssertDecl(offsetof(GranuleDirPage, crc32c) == SIFT_PAGE_CRC_OFF, "granule
 #define KEYED_BRANCH_CAP ((SIFT_PAGE_PAYLOAD - DIR_HEADER - sizeof(SiftDerivedWatermark)) / sizeof(BlockNumber))
 StaticAssertDecl(DIR_HEADER + LEAF_CAP * sizeof(SiftDerivedRecord) + sizeof(SiftDerivedWatermark) <= SIFT_PAGE_PAYLOAD,
 				 "the validation watermark fits the directory root");
+StaticAssertDecl(sizeof(SiftDerivedResumeCursor) == sizeof(SiftDerivedWatermark),
+				 "the resume cursor fits the validation watermark slot");
 
 typedef struct EpochPage
 {
@@ -337,7 +340,7 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 	if (root)
 	{
 		const int count = shape->nrecords;
-		const uint8 mode = keyed ? page->root.link_mode & ~(KEYED_LINK_MODE | HAS_DV_LINK_MODE) : page->root.link_mode;
+		const uint8 mode = keyed ? page->root.link_mode & ~(KEYED_LINK_MODE | HAS_DV_LINK_MODE | RESUME_LINK_MODE) : page->root.link_mode;
 		const uint32 leaves = keyed ? page->ordinal : Max(1, (count + LEAF_CAP - 1) / LEAF_CAP);
 
 		if (!leaves || leaves > 2 * Max(1, (count + LEAF_CAP - 1) / LEAF_CAP) || leaves * LEAF_CAP < count ||
@@ -353,10 +356,21 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		if (keyed)
 		{
 			ledger->has_dv = (page->root.link_mode & HAS_DV_LINK_MODE) != 0;
-			memcpy(&ledger->validated, page->entries, sizeof(ledger->validated));
-			if (ledger->validated.count > count ||
-				(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
-				SIFT_CORRUPT(index, "Block %u has an invalid derived validation watermark.", blk);
+			if (page->root.link_mode & RESUME_LINK_MODE)
+			{
+				memcpy(&ledger->resume, page->entries, sizeof(ledger->resume));
+				ledger->validated = (SiftDerivedWatermark) {0};
+				if (!ledger->resume.src_gen)
+					SIFT_CORRUPT(index, "Block %u has an invalid derived resume cursor.", blk);
+			}
+			else
+			{
+				ledger->resume = (SiftDerivedResumeCursor) {0};
+				memcpy(&ledger->validated, page->entries, sizeof(ledger->validated));
+				if (ledger->validated.count > count ||
+					(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
+					SIFT_CORRUPT(index, "Block %u has an invalid derived validation watermark.", blk);
+			}
 		}
 		if (!header_only)
 		{
@@ -648,7 +662,13 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 		if (extra)
 		{
 			page->root.link_mode |= KEYED_LINK_MODE | (w->ledger->has_dv ? HAS_DV_LINK_MODE : 0);
-			memcpy(page->entries, &w->validated, sizeof(w->validated));
+			if (w->ledger->resume.src_gen != 0)
+			{
+				page->root.link_mode |= RESUME_LINK_MODE;
+				memcpy(page->entries, &w->ledger->resume, sizeof(w->ledger->resume));
+			}
+			else
+				memcpy(page->entries, &w->validated, sizeof(w->validated));
 		}
 	}
 	if (w->leaf != NULL)
@@ -755,13 +775,13 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 	SiftDerivedRecord *before = previous != NULL && previous->input != NULL ?
 		palloc_array(SiftDerivedRecord, LEAF_CAP) : NULL;
 
-	w.validated = ledger->validated;
+	w.validated = ledger->resume.src_gen != 0 ? (SiftDerivedWatermark) {0} : ledger->validated;
 	const int top = shape.levels - 1;
 	const Size root_bytes = DIR_HEADER + sizeof(w.validated) + entry_count(&shape, top, 0) *
 		(top ? sizeof(BlockNumber) : sizeof(SiftDerivedRecord));
 
 	w.validated.head = InvalidBlockNumber;
-	if (top > 0 || root_bytes + inline_epochs(&w.validated) > SIFT_PAGE_PAYLOAD)
+	if (w.validated.count > 0 && (top > 0 || root_bytes + inline_epochs(&w.validated) > SIFT_PAGE_PAYLOAD))
 		w.validated.head = write_epochs(index, ledger, previous, gen, guard, pages + shape.npages);
 	if (leaf != NULL)
 		sift_spool_rewind(ledger->output->records);

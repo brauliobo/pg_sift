@@ -254,6 +254,9 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_stage_delete_index_deletes_visits:
 		case SIFT_RESOURCE_col_stage_delete_stage_del_index_reset_visits:
 		case SIFT_RESOURCE_col_stage_delete_stage_del_stream_visits:
+		case SIFT_RESOURCE_col_derived_fair_cursor_derived_carry_records_visits:
+		case SIFT_RESOURCE_col_derived_fair_cursor_derived_copy_granule_prefix_visits:
+		case SIFT_RESOURCE_col_derived_fair_cursor_derived_copy_granule_suffix_visits:
 		case SIFT_RESOURCE_col_derived_inputs_directory_add_visits:
 		case SIFT_RESOURCE_col_derived_inputs_directory_format_visits:
 		case SIFT_RESOURCE_col_derived_inputs_directory_widen_visits:

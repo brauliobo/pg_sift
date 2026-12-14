@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/derived/ledger_dir.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "core/catalog.h"
@@ -15,7 +16,10 @@
 #include "core/horizon.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/fsm/release_guard.h"
+#include "core/maint/pace.h"
 #include "core/maint/sched.h"
+#include "core/maint/vacuum.h"
+#include "core/progress.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
@@ -616,6 +620,161 @@ sift_derived_same_records(const SiftDerivedLedger *a, const SiftDerivedLedger *b
 	return true;
 }
 
+uint64
+sift_derived_step_cap(uint64 budget, bool building, bool has_build, bool budgeted)
+{
+	uint64		cap = !budgeted ? 0 :
+		building && !has_build ? budget : Min(sift_vacuum_rewrite_cap(), budget);
+
+	if (budgeted && sift_maint_step_active())
+	{
+		const uint64 step_budget = sift_f2_step_budget();
+		const uint64 spent = sift_maint_step_bytes();
+
+		cap = Min(cap, spent < step_budget ? step_budget - spent : 1);
+	}
+	return cap;
+}
+
+bool
+sift_derived_budget_hit(const SiftDerivedBuild *build)
+{
+	return (build->scan_cap > 0 && build->scan_cap < UINT64_MAX && build->scanned_bytes >= build->scan_cap) ||
+		(sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget()));
+}
+
+bool
+sift_derived_budget_yield(SiftDerivedBuild *build, uint32 next_granule)
+{
+	if (!sift_derived_budget_hit(build))
+		return false;
+	build->yielded = true;
+	build->yield_granule = next_granule;
+	return true;
+}
+
+void
+sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows)
+{
+	if (!build->report_progress || !rows)
+		return;
+	build->progress_rows += rows;
+	sift_progress_build_rows((uint32) Min(rows, PG_UINT32_MAX));
+}
+
+bool
+sift_derived_cursor_before(const SiftDerivedResumeCursor *cursor, uint64 src_gen)
+{
+	return cursor->src_gen != 0 &&
+		(src_gen < cursor->src_gen || (src_gen == cursor->src_gen && cursor->granule == 0));
+}
+
+bool
+sift_derived_copy_granule_prefix(Relation index, const SiftDerivedOps *ops, const SiftDerivedSourcePart *s,
+								 const SiftDerivedLedger *previous, uint32 limit, SiftDerivedBuild *build, bool *stale)
+{
+	sift_phase_visit(sift_resource_id(col_derived_fair_cursor, derived_copy_granule_prefix_visits, count));
+	int			pos = sift_derived_lower(previous, s->part.part_gen);
+	int			scan = pos;
+	uint32		covered = 0;
+	SiftDerivedRecord item;
+
+	*stale = false;
+	while (covered < limit && sift_derived_next_record(previous, s->part.part_gen, &scan, &item))
+	{
+		if (item.granule != covered)
+			return false;
+		covered += sift_derived_granule_span(&item);
+	}
+	if (covered != limit)
+		return false;
+	covered = 0;
+	while (covered < limit && sift_derived_next_record(previous, s->part.part_gen, &pos, &item))
+	{
+		if (!ops->reuse_part(index, s, &item) ||
+			(ops->check_source != NULL && !ops->check_source(index, NULL, &item, previous->verdict)))
+			*stale = true;
+		sift_derived_append(build, &item);
+		covered += sift_derived_granule_span(&item);
+	}
+	return true;
+}
+
+void
+sift_derived_copy_granule_suffix(const SiftDerivedLedger *previous, uint64 src_gen, uint32 from, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_derived_fair_cursor, derived_copy_granule_suffix_visits, count));
+	int			pos = sift_derived_lower(previous, src_gen);
+	uint32		next_g = from;
+	SiftDerivedRecord item;
+
+	while (sift_derived_next_record(previous, src_gen, &pos, &item))
+	{
+		if (item.granule < next_g)
+			continue;
+		if (item.granule != next_g)
+			break;
+		sift_derived_append(build, &item);
+		next_g += sift_derived_granule_span(&item);
+	}
+}
+
+void
+sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
+						   int *pos, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_derived_fair_cursor, derived_carry_records_visits, count));
+	SiftDerivedRecord item;
+
+	while (sift_derived_next_record(previous, s->part.part_gen, pos, &item))
+	{
+		if (s->validated)
+		{
+			memcpy(item.lookup_stamp, build->lookup_view->stamps.stamp, sizeof(item.lookup_stamp));
+			item.link.flags |= SIFT_DERIVED_LOOKUP_STAMPS;
+		}
+		sift_derived_append(build, &item);
+	}
+	if (s->reuse)
+		sift_derived_progress_rows(build, s->part.nrows);
+}
+
+void
+sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePart *s,
+						   const SiftDerivedLedger *previous, const SiftDerivedRecord *old,
+						   SiftDerivedBuild *build, uint64 before_bytes, uint64 before_scanned,
+						   bool merged, SiftDerivedResumeCursor *next_cursor, bool *yielded, bool *more)
+{
+	const uint64 delta_bytes = build->ledger.header.total_derived_bytes - before_bytes;
+
+	if (merged)
+		build->scanned_bytes += delta_bytes;
+	else if (!s->patched)
+		build->scanned_bytes += ops->kind != SIFT_AM_PREAGG ? s->part.nbytes :
+			(build->scanned_bytes == before_scanned && delta_bytes > 0 ? delta_bytes : 0);
+	if (merged && build->ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+		build->reused_batches++;
+	else
+	{
+		build->rebuilt_batches++;
+		build->written_bytes += delta_bytes;
+	}
+	if (build->yielded)
+	{
+		if (old != NULL)
+			sift_derived_copy_granule_suffix(previous, s->part.part_gen, build->yield_granule, build);
+		*next_cursor = (SiftDerivedResumeCursor) {.src_gen = s->part.part_gen, .granule = build->yield_granule};
+		build->yielded = false;
+		build->yield_granule = 0;
+		*yielded = true;
+		*more = true;
+	}
+	else
+	{
+		*next_cursor = (SiftDerivedResumeCursor) {.src_gen = s->part.part_gen, .granule = 0};
+		*yielded |= !s->patched && sift_derived_budget_hit(build);
+	}
+}
 
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_derived_baseline);
