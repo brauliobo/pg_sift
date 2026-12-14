@@ -319,13 +319,13 @@ SELECT pattern, wrap, sift._test_f2_enc('f8', pattern, 8192, false, false, wrap)
 FROM (VALUES ('decimal'), ('outliers'), ('noisy'), ('wideexp'), ('special'), ('random')) p(pattern), (VALUES ('none'), ('zstd')) w(wrap) ORDER BY pattern, wrap;
 SELECT sift._test_f2_enc('f8', 'special', 8192, true, true);
 
--- Parts that are tiny: each is its header page alone, and the maintenance step writes the tiny ones of level 1 and up together as slots of sealed shared pages (12 parts of 8 rows)
+-- Parts that are tiny: each is its header page alone, and the maintenance step writes the tiny ones of level 1 and up together as slots of sealed shared pages (18 parts of 8 rows)
 CREATE TABLE pk_a (v int);
 CREATE INDEX pk_a_idx ON pk_a USING sift_store_test (v);
 CREATE TABLE pk_b (v int);
 CREATE INDEX pk_b_idx ON pk_b USING sift_store_test (v);
 SELECT sift._test_f2_init('pk_a_idx'), sift._test_f2_init('pk_b_idx');
-SELECT sift._test_f2_split_many('pk_a_idx', 1, NULL, 11, 1000), sift._test_f2_split_many('pk_b_idx', 1, NULL, 11, 1000);
+SELECT sift._test_f2_split_many('pk_a_idx', 1, NULL, 17, 1000), sift._test_f2_split_many('pk_b_idx', 1, NULL, 17, 1000);
 SELECT count(sift._test_f2_add_part('pk_a_idx', part_id, key_lo, 8, COALESCE(key_lo, 0) + 10, part_id * 100, 0, 1)) AS parts_a FROM sift._test_f2_partitions('pk_a_idx');
 SELECT count(sift._test_f2_add_part('pk_b_idx', part_id, key_lo, 8, COALESCE(key_lo, 0) + 10, part_id * 100, 0, 1)) AS parts_b FROM sift._test_f2_partitions('pk_b_idx');
 CREATE FUNCTION pk_info(idx regclass) RETURNS TABLE(part_id int8, key_lo int8, part_gen int8, header_blk int8, packed bool, slot int4, inline bool) LANGUAGE sql AS $$
@@ -335,7 +335,7 @@ SELECT count(*) AS parts, count(DISTINCT header_blk) AS pages, bool_and(inline) 
 SELECT sift._test_f2_pack_tails('pk_a_idx') AS packed_parts, sift._test_f2_pack_tails('pk_b_idx') AS packed_parts_b;
 SELECT count(*) AS parts, count(DISTINCT header_blk) AS pages, bool_and(packed) AS packed, count(DISTINCT (header_blk, slot)) AS slots FROM pk_info('pk_a_idx');
 SELECT sift._test_f2_pack_tails('pk_a_idx') AS packed_again;
-SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=12 ' AS consistent;
+SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=18 ' AS consistent;
 
 -- Every row of every packed part reads back as it was written
 SELECT count(*) AS parts, count(*) FILTER (WHERE d ~ 'granules=1 rows=8 bad=0 ') AS exact
@@ -349,7 +349,7 @@ FROM (SELECT 'pk_a_idx'::regclass AS idx, * FROM pk_info('pk_a_idx') UNION ALL S
 SELECT idx, count(*) AS parts_on_the_page FROM pk_x GROUP BY idx ORDER BY idx;
 SELECT format('SELECT done FROM sift._test_f2_compact(%L, %s, %s, ARRAY[%s]::int8[])', idx, part_id, coalesce(key_lo::text, 'NULL'), part_gen)
 FROM pk_x WHERE n < total OR idx = 'pk_b_idx'::regclass ORDER BY idx, n \gexec
-SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=12 ' AS a_consistent, sift._test_f2_check('pk_b_idx') ~ '^parts=12 ' AS b_consistent;
+SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=18 ' AS a_consistent, sift._test_f2_check('pk_b_idx') ~ '^parts=18 ' AS b_consistent;
 SELECT count(*) FILTER (WHERE packed) AS still_packed FROM pk_info('pk_a_idx');
 SELECT sift._test_f2_dump('pk_a_idx', part_id, key_lo, part_gen, COALESCE(key_lo, 0) + 10, part_id * 100, 0) ~ 'granules=1 rows=8 bad=0 ' AS last_part_exact
 FROM pk_info('pk_a_idx') WHERE header_blk = :first_page;
@@ -359,7 +359,7 @@ SELECT sift._test_f2_compact('pk_a_idx', part_id, key_lo, ARRAY[part_gen]::int8[
 SELECT sift._test_f2_reclaim('pk_a_idx') >= 0 AS reclaimed_a;
 SELECT sift._test_f2_reclaim('pk_a_idx') >= 0 AS reclaimed_a;
 SELECT (regexp_match(sift._test_f2_fsm('pk_a_idx'), 'meta_free=(\d+)/'))[1]::int - (regexp_match(sift._test_f2_fsm('pk_b_idx'), 'meta_free=(\d+)/'))[1]::int AS free_blocks_apart;
-SELECT sift._test_f2_pack_tails('pk_a_idx') >= 0 AS repack_runs, sift._test_f2_check('pk_a_idx') ~ '^parts=12 ' AS consistent;
+SELECT sift._test_f2_pack_tails('pk_a_idx') >= 0 AS repack_runs, sift._test_f2_check('pk_a_idx') ~ '^parts=18 ' AS consistent;
 
 -- Strings: a table of symbols (FSST) for a whole part, not one for each granule, and for the cold level a zstd dictionary trained on the strings of the part. The answers are those of the heap.
 CREATE TABLE sc (id bigint, k text, u text);

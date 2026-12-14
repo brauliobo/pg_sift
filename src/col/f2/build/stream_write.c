@@ -175,7 +175,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		if (shared_dict_col(w, c) != NULL)
 			w->gcols[c].dcode = dict_codes(w, c, cnt);
 	}
-	if (w->agg_totals == NULL && g == 0)
+	if (w->agg_totals == NULL && g == 0 && sift_part_write_version(w->rel, 0) >= SIFT_PARTHDR_VERSION_2_3)
 		w->agg_totals = sift_part_agg_totals_begin(nc, w->gcols, 16);
 	sum.agg_totals = w->agg_totals;
 	if (w->want_preagg && w->pa == NULL && g == 0)

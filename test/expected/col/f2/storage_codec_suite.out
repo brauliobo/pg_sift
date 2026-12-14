@@ -632,7 +632,7 @@ SELECT sift._test_f2_enc('f8', 'special', 8192, true, true);
  enc=ALP_RD bytes=42576 wrapped=f legacy=ok vec=ok tags=ok
 (1 row)
 
--- Parts that are tiny: each is its header page alone, and the maintenance step writes the tiny ones of level 1 and up together as slots of sealed shared pages (12 parts of 8 rows)
+-- Parts that are tiny: each is its header page alone, and the maintenance step writes the tiny ones of level 1 and up together as slots of sealed shared pages (18 parts of 8 rows)
 CREATE TABLE pk_a (v int);
 CREATE INDEX pk_a_idx ON pk_a USING sift_store_test (v);
 CREATE TABLE pk_b (v int);
@@ -643,22 +643,22 @@ SELECT sift._test_f2_init('pk_a_idx'), sift._test_f2_init('pk_b_idx');
                | 
 (1 row)
 
-SELECT sift._test_f2_split_many('pk_a_idx', 1, NULL, 11, 1000), sift._test_f2_split_many('pk_b_idx', 1, NULL, 11, 1000);
+SELECT sift._test_f2_split_many('pk_a_idx', 1, NULL, 17, 1000), sift._test_f2_split_many('pk_b_idx', 1, NULL, 17, 1000);
  _test_f2_split_many | _test_f2_split_many 
 ---------------------+---------------------
-                  11 |                  11
+                  17 |                  17
 (1 row)
 
 SELECT count(sift._test_f2_add_part('pk_a_idx', part_id, key_lo, 8, COALESCE(key_lo, 0) + 10, part_id * 100, 0, 1)) AS parts_a FROM sift._test_f2_partitions('pk_a_idx');
  parts_a 
 ---------
-      12
+      18
 (1 row)
 
 SELECT count(sift._test_f2_add_part('pk_b_idx', part_id, key_lo, 8, COALESCE(key_lo, 0) + 10, part_id * 100, 0, 1)) AS parts_b FROM sift._test_f2_partitions('pk_b_idx');
  parts_b 
 ---------
-      12
+      18
 (1 row)
 
 CREATE FUNCTION pk_info(idx regclass) RETURNS TABLE(part_id int8, key_lo int8, part_gen int8, header_blk int8, packed bool, slot int4, inline bool) LANGUAGE sql AS $$
@@ -667,19 +667,19 @@ CREATE FUNCTION pk_info(idx regclass) RETURNS TABLE(part_id int8, key_lo int8, p
 SELECT count(*) AS parts, count(DISTINCT header_blk) AS pages, bool_and(inline) AS inline, bool_or(packed) AS packed FROM pk_info('pk_a_idx');
  parts | pages | inline | packed 
 -------+-------+--------+--------
-    12 |    12 | t      | f
+    18 |    18 | t      | f
 (1 row)
 
 SELECT sift._test_f2_pack_tails('pk_a_idx') AS packed_parts, sift._test_f2_pack_tails('pk_b_idx') AS packed_parts_b;
  packed_parts | packed_parts_b 
 --------------+----------------
-           12 |             12
+           18 |             18
 (1 row)
 
 SELECT count(*) AS parts, count(DISTINCT header_blk) AS pages, bool_and(packed) AS packed, count(DISTINCT (header_blk, slot)) AS slots FROM pk_info('pk_a_idx');
  parts | pages | packed | slots 
 -------+-------+--------+-------
-    12 |     2 | t      |    12
+    18 |     2 | t      |    18
 (1 row)
 
 SELECT sift._test_f2_pack_tails('pk_a_idx') AS packed_again;
@@ -688,7 +688,7 @@ SELECT sift._test_f2_pack_tails('pk_a_idx') AS packed_again;
             0
 (1 row)
 
-SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=12 ' AS consistent;
+SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=18 ' AS consistent;
  consistent 
 ------------
  t
@@ -699,7 +699,7 @@ SELECT count(*) AS parts, count(*) FILTER (WHERE d ~ 'granules=1 rows=8 bad=0 ')
 FROM (SELECT sift._test_f2_dump('pk_a_idx', part_id, key_lo, part_gen, COALESCE(key_lo, 0) + 10, part_id * 100, 0) AS d FROM pk_info('pk_a_idx')) q;
  parts | exact 
 -------+-------
-    12 |    12
+    18 |    18
 (1 row)
 
 -- The compaction of a part of a shared page leaves the others readable and the page where it is; the compaction of the last one of the page releases it in the same change of the manifest.
@@ -710,8 +710,8 @@ FROM (SELECT 'pk_a_idx'::regclass AS idx, * FROM pk_info('pk_a_idx') UNION ALL S
 SELECT idx, count(*) AS parts_on_the_page FROM pk_x GROUP BY idx ORDER BY idx;
    idx    | parts_on_the_page 
 ----------+-------------------
- pk_a_idx |                 4
- pk_b_idx |                 4
+ pk_a_idx |                 6
+ pk_b_idx |                 6
 (2 rows)
 
 SELECT format('SELECT done FROM sift._test_f2_compact(%L, %s, %s, ARRAY[%s]::int8[])', idx, part_id, coalesce(key_lo::text, 'NULL'), part_gen)
@@ -722,13 +722,25 @@ SELECT done FROM sift._test_f2_compact('pk_a_idx', 1, NULL, ARRAY[1]::int8[])
  t
 (1 row)
 
-SELECT done FROM sift._test_f2_compact('pk_a_idx', 2, 1000, ARRAY[3]::int8[])
+SELECT done FROM sift._test_f2_compact('pk_a_idx', 13, 12000, ARRAY[25]::int8[])
  done 
 ------
  t
 (1 row)
 
-SELECT done FROM sift._test_f2_compact('pk_a_idx', 7, 6000, ARRAY[13]::int8[])
+SELECT done FROM sift._test_f2_compact('pk_a_idx', 14, 13000, ARRAY[27]::int8[])
+ done 
+------
+ t
+(1 row)
+
+SELECT done FROM sift._test_f2_compact('pk_a_idx', 15, 14000, ARRAY[29]::int8[])
+ done 
+------
+ t
+(1 row)
+
+SELECT done FROM sift._test_f2_compact('pk_a_idx', 16, 15000, ARRAY[31]::int8[])
  done 
 ------
  t
@@ -740,25 +752,37 @@ SELECT done FROM sift._test_f2_compact('pk_b_idx', 1, NULL, ARRAY[1]::int8[])
  t
 (1 row)
 
-SELECT done FROM sift._test_f2_compact('pk_b_idx', 2, 1000, ARRAY[3]::int8[])
+SELECT done FROM sift._test_f2_compact('pk_b_idx', 13, 12000, ARRAY[25]::int8[])
  done 
 ------
  t
 (1 row)
 
-SELECT done FROM sift._test_f2_compact('pk_b_idx', 7, 6000, ARRAY[13]::int8[])
+SELECT done FROM sift._test_f2_compact('pk_b_idx', 14, 13000, ARRAY[27]::int8[])
  done 
 ------
  t
 (1 row)
 
-SELECT done FROM sift._test_f2_compact('pk_b_idx', 10, 9000, ARRAY[19]::int8[])
+SELECT done FROM sift._test_f2_compact('pk_b_idx', 15, 14000, ARRAY[29]::int8[])
  done 
 ------
  t
 (1 row)
 
-SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=12 ' AS a_consistent, sift._test_f2_check('pk_b_idx') ~ '^parts=12 ' AS b_consistent;
+SELECT done FROM sift._test_f2_compact('pk_b_idx', 16, 15000, ARRAY[31]::int8[])
+ done 
+------
+ t
+(1 row)
+
+SELECT done FROM sift._test_f2_compact('pk_b_idx', 17, 16000, ARRAY[33]::int8[])
+ done 
+------
+ t
+(1 row)
+
+SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=18 ' AS a_consistent, sift._test_f2_check('pk_b_idx') ~ '^parts=18 ' AS b_consistent;
  a_consistent | b_consistent 
 --------------+--------------
  t            | t
@@ -767,7 +791,7 @@ SELECT sift._test_f2_check('pk_a_idx') ~ '^parts=12 ' AS a_consistent, sift._tes
 SELECT count(*) FILTER (WHERE packed) AS still_packed FROM pk_info('pk_a_idx');
  still_packed 
 --------------
-            9
+           13
 (1 row)
 
 SELECT sift._test_f2_dump('pk_a_idx', part_id, key_lo, part_gen, COALESCE(key_lo, 0) + 10, part_id * 100, 0) ~ 'granules=1 rows=8 bad=0 ' AS last_part_exact
@@ -813,7 +837,7 @@ SELECT (regexp_match(sift._test_f2_fsm('pk_a_idx'), 'meta_free=(\d+)/'))[1]::int
                  0
 (1 row)
 
-SELECT sift._test_f2_pack_tails('pk_a_idx') >= 0 AS repack_runs, sift._test_f2_check('pk_a_idx') ~ '^parts=12 ' AS consistent;
+SELECT sift._test_f2_pack_tails('pk_a_idx') >= 0 AS repack_runs, sift._test_f2_check('pk_a_idx') ~ '^parts=18 ' AS consistent;
  repack_runs | consistent 
 -------------+------------
  t           | t

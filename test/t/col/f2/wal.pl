@@ -232,16 +232,16 @@ subtest 'tiny parts packed into shared pages are replayed whole and survive a cr
 		my ($what) = @_;
 		my $p = settled($state);
 		is($state->($standby), $p, "$what: the standby has the shared pages and the slots of the primary");
-		like($p, qr/^parts=12 /, "$what: the allocator, the queue and the manifest agree");
+		like($p, qr/^parts=18 /, "$what: the allocator, the queue and the manifest agree");
 	};
 	$primary->safe_psql('postgres', q{
 		CREATE TABLE pk (v int);
 		CREATE INDEX pk_idx ON pk USING sift_store_test (v);
 		SELECT sift._test_f2_init('pk_idx');
-		SELECT sift._test_f2_split_many('pk_idx', 1, NULL, 11, 1000);
+		SELECT sift._test_f2_split_many('pk_idx', 1, NULL, 17, 1000);
 		SELECT count(sift._test_f2_add_part('pk_idx', part_id, key_lo, 8, COALESCE(key_lo, 0) + 10, part_id * 100, 0, 1)) FROM sift._test_f2_partitions('pk_idx') });
-	$at->('twelve parts of a page each');
-	is($primary->safe_psql('postgres', "SELECT sift._test_f2_pack_tails('pk_idx')"), 12, 'the tiny parts are packed');
+	$at->('eighteen parts of a page each');
+	is($primary->safe_psql('postgres', "SELECT sift._test_f2_pack_tails('pk_idx')"), 18, 'the tiny parts are packed');
 	$at->('packed');
 	is($primary->safe_psql('postgres', "SELECT count(DISTINCT header_blk) FROM (SELECT i.header_blk FROM sift._test_f2_partitions('pk_idx') p, LATERAL sift._test_f2_pack_info('pk_idx', p.part_id, p.key_lo) i) q"),
 	   2, 'on two pages');

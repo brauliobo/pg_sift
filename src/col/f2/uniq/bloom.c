@@ -67,7 +67,8 @@ sift_uniq_filter_begin(Relation rel, uint64 est_rows, MemoryContext cx)
 	bool		need_scratch = false;
 
 	if (rel == NULL || rel->rd_index == NULL || !rel->rd_index->indisunique ||
-		rel->rd_rel->relkind != RELKIND_INDEX || est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS)
+		rel->rd_rel->relkind != RELKIND_INDEX || est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS ||
+		sift_part_write_version(rel, 0) < SIFT_PARTHDR_VERSION_2_3)
 		return NULL;
 
 	nkeys = IndexRelationGetNumberOfKeyAttributes(rel);
