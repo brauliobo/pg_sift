@@ -21,19 +21,20 @@ BEGIN
 	EXECUTE format('SELECT coalesce(string_agg(r::text, '','' ORDER BY r::text), '''') FROM (%s) r', ref) INTO b;
 	RETURN CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT: ' || a || ' / ' || b END;
 END $$;
--- a spec: at most 8 sort or group columns, a SORT part of at most 130 columns
+-- a spec: at most 8 sort columns, at most 16 group columns, a SORT part of at most 130 columns
 CREATE TABLE w (id int, a int, b int, c int, d int, e int, f int, g int, h int, flag bool, n numeric(10, 2), label char(4));
 CREATE INDEX w_col ON w USING sift_col (id, a, b, c, d, e, f, g, h, flag, n, label) WITH (key_order = 'id');
 CREATE INDEX nine ON w USING sift_proj (id, a, b, c, d, e, f, g, h);
 ERROR:  unsupported sift_proj index definition
-CREATE INDEX nine_g ON w USING sift_preagg (id, a, b, c, d, e, f, g, h) WITH (measures = 'count(*)', base = 'w_col');
-ERROR:  unsupported sift_preagg index definition
 CREATE INDEX eight ON w USING sift_proj (id, a, b, c, d, e, f, g);
 SELECT format('CREATE TABLE wide (%s) USING sift_table', string_agg(format('c%s int', i), ', ')) FROM generate_series(1, 140) i \gexec
 CREATE TABLE wide (c1 int, c2 int, c3 int, c4 int, c5 int, c6 int, c7 int, c8 int, c9 int, c10 int, c11 int, c12 int, c13 int, c14 int, c15 int, c16 int, c17 int, c18 int, c19 int, c20 int, c21 int, c22 int, c23 int, c24 int, c25 int, c26 int, c27 int, c28 int, c29 int, c30 int, c31 int, c32 int, c33 int, c34 int, c35 int, c36 int, c37 int, c38 int, c39 int, c40 int, c41 int, c42 int, c43 int, c44 int, c45 int, c46 int, c47 int, c48 int, c49 int, c50 int, c51 int, c52 int, c53 int, c54 int, c55 int, c56 int, c57 int, c58 int, c59 int, c60 int, c61 int, c62 int, c63 int, c64 int, c65 int, c66 int, c67 int, c68 int, c69 int, c70 int, c71 int, c72 int, c73 int, c74 int, c75 int, c76 int, c77 int, c78 int, c79 int, c80 int, c81 int, c82 int, c83 int, c84 int, c85 int, c86 int, c87 int, c88 int, c89 int, c90 int, c91 int, c92 int, c93 int, c94 int, c95 int, c96 int, c97 int, c98 int, c99 int, c100 int, c101 int, c102 int, c103 int, c104 int, c105 int, c106 int, c107 int, c108 int, c109 int, c110 int, c111 int, c112 int, c113 int, c114 int, c115 int, c116 int, c117 int, c118 int, c119 int, c120 int, c121 int, c122 int, c123 int, c124 int, c125 int, c126 int, c127 int, c128 int, c129 int, c130 int, c131 int, c132 int, c133 int, c134 int, c135 int, c136 int, c137 int, c138 int, c139 int, c140 int) USING sift_table
 CREATE INDEX wide_all ON wide USING sift_proj (c1);
 ERROR:  unsupported sift_proj index definition
 CREATE INDEX wide_some ON wide USING sift_proj (c1) INCLUDE (c2, c140);
+CREATE INDEX seventeen_g ON wide USING sift_preagg (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17) WITH (measures = 'count(*)');
+ERROR:  unsupported sift_preagg index definition
+CREATE INDEX sixteen_g ON wide USING sift_preagg (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16) WITH (measures = 'count(*)');
 DROP TABLE wide;
 -- a sort projection on a sift_col index: the rows the heap deleted or moved since it was written are not among the rows a LIMIT counts
 CREATE TABLE s (id int, k int, v int) WITH (autovacuum_enabled = false);

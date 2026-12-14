@@ -22,15 +22,16 @@ BEGIN
 	RETURN CASE WHEN a = b THEN 'same' ELSE 'DIFFERENT: ' || a || ' / ' || b END;
 END $$;
 
--- a spec: at most 8 sort or group columns, a SORT part of at most 130 columns
+-- a spec: at most 8 sort columns, at most 16 group columns, a SORT part of at most 130 columns
 CREATE TABLE w (id int, a int, b int, c int, d int, e int, f int, g int, h int, flag bool, n numeric(10, 2), label char(4));
 CREATE INDEX w_col ON w USING sift_col (id, a, b, c, d, e, f, g, h, flag, n, label) WITH (key_order = 'id');
 CREATE INDEX nine ON w USING sift_proj (id, a, b, c, d, e, f, g, h);
-CREATE INDEX nine_g ON w USING sift_preagg (id, a, b, c, d, e, f, g, h) WITH (measures = 'count(*)', base = 'w_col');
 CREATE INDEX eight ON w USING sift_proj (id, a, b, c, d, e, f, g);
 SELECT format('CREATE TABLE wide (%s) USING sift_table', string_agg(format('c%s int', i), ', ')) FROM generate_series(1, 140) i \gexec
 CREATE INDEX wide_all ON wide USING sift_proj (c1);
 CREATE INDEX wide_some ON wide USING sift_proj (c1) INCLUDE (c2, c140);
+CREATE INDEX seventeen_g ON wide USING sift_preagg (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17) WITH (measures = 'count(*)');
+CREATE INDEX sixteen_g ON wide USING sift_preagg (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16) WITH (measures = 'count(*)');
 DROP TABLE wide;
 
 -- a sort projection on a sift_col index: the rows the heap deleted or moved since it was written are not among the rows a LIMIT counts

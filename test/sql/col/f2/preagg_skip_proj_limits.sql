@@ -49,7 +49,7 @@ BEGIN
 END $$;
 
 -- 1. #25-preagg: declared/exempt preagg cubes degrade cleanly via SIFT_GDESC_PREAGG_SKIP on build and join when gran_dir_off/dist reaches cap
-SET sift.test_limits = 'f2_granule_rows=512, preagg_off_max=4096';
+SET sift.test_limits = 'f2_granule_rows=512, preagg_off_max=8192';
 CREATE TABLE events (id int, k1 int, k2 int, v int8, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO events SELECT i, i % 25, i % 30, i % 1000, repeat('x', 80) FROM generate_series(1, 4096) i;
 CREATE INDEX events_idx ON events USING sift_col (id, k1, k2, v, pad) WITH (key_order = 'id', preagg = 'cube(k1: v; k2)');
@@ -71,6 +71,7 @@ SELECT same_agg('SELECT k1, count(*), sum(v) FROM events GROUP BY k1') AS join_k
        same_agg('SELECT count(*), sum(v) FROM events') AS join_global;
 
 -- Also verify dist.len overflow marks SIFT_GDESC_PREAGG_SKIP cleanly
+SET sift.test_limits = 'f2_granule_rows=512, preagg_off_max=4096';
 CREATE TABLE events_dist (id int, g int, c text, v int8, pad text) WITH (autovacuum_enabled = false);
 INSERT INTO events_dist SELECT i, i % 4, 'c' || (i % 768), i % 100, repeat('z', 200) FROM generate_series(1, 8192) i;
 CREATE INDEX events_dist_idx ON events_dist USING sift_col (id, g, c, v, pad) WITH (key_order = 'id', preagg = 'cube(g: v; distinct(c))');

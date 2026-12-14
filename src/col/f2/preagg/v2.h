@@ -644,7 +644,7 @@ typedef struct SiftPreaggBuild SiftPreaggBuild;
 #define SIFT_PAG_BUDGET_PERCENT	4
 #define SIFT_PAG_BUDGET_SLACK	65536
 #define SIFT_PAG_EXPLICIT_PCT	50
-#define SIFT_PAG_EXPLICIT_SLACK	(UINT64_C(12) << 20)
+#define SIFT_PAG_EXPLICIT_SLACK	(UINT64_C(16) << 20)
 #define SIFT_PAG_AGG_CAP		(UINT64_C(64) << 20)
 
 typedef struct SiftPreaggBudget

@@ -215,3 +215,6 @@ installcheck-agg/two_level_optional_lateral_cte
 # Wave 8 derived sift_preagg / sift_proj and Format 2 cross-arm fusion tests.
 installcheck-agg/perf_wave8_01_hybrid_preagg installcheck-agg/perf_wave8_02_post_preagg_rollup installcheck-agg/perf_wave8_03_cross_arm_fusion installcheck-agg/perf_wave8_05_plan_cache
 installcheck-agg/perf_wave8_10_par_preagg_lookup installcheck-agg/perf_wave8_11_two_level_preagg_shared installcheck-agg/perf_wave8_12_preagg_dims_and_grains installcheck-agg/perf_wave8_13_preagg_leanest_select
+# Wave 9 Format 2 derived sift_preagg, Sift Window, streamed-arm and columnar scan-prune tests.
+installcheck-agg/w9_p0_part_preagg_and_stream3 installcheck-agg/w9_t1a_* installcheck-agg/w9_t1b_* installcheck-agg/w9_t1c_*
+installcheck-agg/w9_t2b_window_prefix_pushdown installcheck-agg/w9_t3a_* installcheck-agg/w9_t3b_* installcheck-agg/w9_t4b_*
