@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `aff0248a99fd185be8a0e72afc8a0502586986d3b4fc52004106f9c19a02ff50`.
+Schema 1, `b53021a43220677e10c3d81092f2296cae22ded2a0f0a4707ae7f7df05ec4461`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -576,6 +576,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
 | `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |
 | `col.pack.publish` | `write_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@write_bins` | `col_pack/publish` |
+| `core.cache.point` | `amcostestimate.visits` | `count` | `observed` | `—` | `report` | `col/f2/cost.c@sift_f2_amcostestimate` | `core_cache/point` |
+| `core.cache.point` | `granule_idle.visits` | `count` | `observed` | `—` | `report` | `table/f2/gcache.c@granule_idle` | `core_cache/point` |
 | `col.pred.membership` | `pred_hash_fill.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_hash_fill` | `col_pred/membership` |
 | `col.pred.membership` | `pred_set_build.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@pred_set_build` | `col_pred/membership` |
 | `col.pred.membership` | `pred_i64_set.visits` | `count` | `observed` | `—` | `report` | `col/f2/pred/pred.c@sift_f2_pred_i64_set` | `col_pred/membership` |

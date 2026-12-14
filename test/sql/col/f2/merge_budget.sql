@@ -43,4 +43,18 @@ FROM pg_temp.bounds();
 SELECT 'released', sift._test_mem_admitted() = 0;
 RESET sift.max_server_memory_usage;
 DROP TABLE readings;
+SET sift.test_limits = 'f2_granule_rows=100';
+CREATE TABLE samples (id int PRIMARY KEY, v int, pad text) USING sift_table;
+INSERT INTO samples SELECT i, i * 2, md5(i::text) FROM generate_series(1, 8000) i;
+RESET sift.test_limits;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SELECT 'samples', sum(v) FROM samples WHERE id IN (1, 1001, 2001, 4001, 6001, 7999);
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+SELECT 'visits', count(*) = 2 AND bool_and(backend_visits > 0) FROM sift._test_phases()
+WHERE phase_id = 'core.cache.point' AND unit = 'count' AND resource_id IN (
+  'amcostestimate.visits',
+  'granule_idle.visits');
+DROP TABLE samples;
 DROP EXTENSION pg_sift_test, pg_sift;

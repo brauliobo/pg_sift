@@ -14,6 +14,7 @@
 #include "utils/rel.h"
 
 #include "col/f2/gbuf/int.h"
+#include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/f2/meta.h"
 #include "core/catname.h"
@@ -189,6 +190,7 @@ granule_idle(void *entry)
 {
 	GEntry *e = entry;
 
+	sift_phase_visit(sift_resource_id(core_cache_point, granule_idle_visits, count));
 	refresh_entry_bytes(e);
 	e->tick = sift_cache_tick();
 	dlist_push_tail(&gcache_lru, &e->lru);

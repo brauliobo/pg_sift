@@ -1,0 +1,34 @@
+{
+  "operation": "core.cache",
+  "feature": "column scan costing and point reads",
+  "variant": "point",
+  "entry": "col/f2/cost.c@sift_f2_amcostestimate",
+  "budget": "WORK",
+  "source": "sift.backend_cache_kb",
+  "lifecycle": "point",
+  "phase": "point",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/cost.c@sift_f2_amcostestimate",
+    "table/f2/gcache.c@granule_idle"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/cost.c@sift_f2_amcostestimate",
+  "sites": {
+    "granule_idle.visits": "table/f2/gcache.c@granule_idle"
+  },
+  "resources": [
+    ["amcostestimate.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["granule_idle.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "core_cache/point",
+  "fixture": "test/sql/col/f2/merge_budget.sql",
+  "path": "column scan costing and point reads",
+  "oracle": "no snapshot loads and exact point lookup sum",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

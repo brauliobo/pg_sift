@@ -28,6 +28,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/cost_model.h"
+#include "core/bounds.h"
 #include "core/limits.h"
 #include "col/f2/scan/ord_stream.h"
 #include "agg/cost/card.h"
@@ -383,6 +384,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	SiftScanCost c;
 	const double nparts = cost_part_count(rel, meta.manifest_version);
 
+	sift_phase_visit(sift_resource_id(core_cache_point, amcostestimate_visits, count));
 	in.parts_surv = Max(1.0, ceil(nparts * f_time));
 	if (f->nkey > 0)
 		f_mark = scattered_in_mark(root, path, r->schema, f->key_cols[0], f_mark, in.parts_surv, in.total_granules);

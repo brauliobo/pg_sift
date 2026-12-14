@@ -169,6 +169,7 @@ SIFT_MC_SLOTS	slots of a fixed internal table or shared array: a capacity of the
 SIFT_PACKED_MAX_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_PACKED_SLOT_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_PF_MAX_GAP_PAGES	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
+SIFT_POINT_FETCH_MAX_RETRIES	optimistic point reads before taking the shared manifest publication lock (table/f2/fetch.c)
 SIFT_POINT_MAX_PCT	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_RADIX_MQ_WIDE_WORKERS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_REMOTE_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach

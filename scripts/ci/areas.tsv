@@ -89,6 +89,8 @@
 ^src/bm25/unique\.	fast:^installcheck-col/reader_budget$
 ^src/bm25/	fast:{bm25}|{search}|{cheap}
 ^src/col/	fast:{col}|{agg}|{cheap}
+^src/table/f2/gcache\.c$	^installcheck-col/f2/merge_budget$
+^src/table/f2/gcache\.c$	fast:{tbl}|{cheap}|^installcheck-col/f2/merge_budget$
 ^src/agg/topn/	fast:{agg}|{cheap}|^installcheck-col/f2/agg_bridge_topn_mem$|^installcheck-core/resource_usage$
 ^src/agg/	fast:{agg}|{cheap}
 ^src/table/f2/col_delta/dir\.[ch]$	^installcheck-col/f2/derived_delta_inputs$
