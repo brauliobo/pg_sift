@@ -516,12 +516,16 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_maint_inspect_rel_obs_find_locked_visits:
 		case SIFT_RESOURCE_core_maint_inspect_maint_obs_read_visits:
 		case SIFT_RESOURCE_core_maint_inspect_rel_observability_visits:
+		case SIFT_RESOURCE_core_progress_publish_progress_build_unit_visits:
+		case SIFT_RESOURCE_core_progress_publish_transition_visits:
+		case SIFT_RESOURCE_core_progress_publish_publish_visits:
 		case SIFT_RESOURCE_core_progress_publish_claim_visits:
 		case SIFT_RESOURCE_core_progress_publish_progress_exit_visits:
 		case SIFT_RESOURCE_core_progress_publish_progress_subxact_visits:
 		case SIFT_RESOURCE_core_progress_publish_record_value_visits:
 		case SIFT_RESOURCE_core_progress_publish_progress_enter_visits:
 		case SIFT_RESOURCE_core_progress_publish_progress_finish_visits:
+		case SIFT_RESOURCE_core_progress_read_progress_sum_visits:
 		case SIFT_RESOURCE_core_progress_read_progress_rows_visits:
 		case SIFT_RESOURCE_core_progress_read_progress_visit_visits:
 		case SIFT_RESOURCE_core_progress_read_snapshot_visits:

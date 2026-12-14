@@ -9,6 +9,9 @@
   "phase": "publish",
   "participants": "per backend",
   "owners": [
+    "core/progress.c@sift_progress_build_unit",
+    "core/progress.c@transition",
+    "core/progress.c@publish",
     "core/progress.c@claim",
     "core/progress.c@progress_exit",
     "core/progress.c@progress_subxact",
@@ -23,6 +26,9 @@
   "measured": {},
   "site": "core/progress.c@sift_progress_enter",
   "sites": {
+    "progress_build_unit.visits": "core/progress.c@sift_progress_build_unit",
+    "transition.visits": "core/progress.c@transition",
+    "publish.visits": "core/progress.c@publish",
     "claim.visits": "core/progress.c@claim",
     "progress_exit.visits": "core/progress.c@progress_exit",
     "progress_subxact.visits": "core/progress.c@progress_subxact",
@@ -30,6 +36,9 @@
     "progress_finish.visits": "core/progress.c@sift_progress_finish"
   },
   "resources": [
+    ["progress_build_unit.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["transition.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["publish.visits", "count", "observed", "sum", "visit", null, "report"],
     ["claim.visits", "count", "observed", "sum", "visit", null, "report"],
     ["progress_exit.visits", "count", "observed", "sum", "visit", null, "report"],
     ["progress_subxact.visits", "count", "observed", "sum", "visit", null, "report"],

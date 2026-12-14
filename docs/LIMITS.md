@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `17a40397bde948b64a47f953313b563769825d31e404efcb312f978a9699fdb5`.
+Schema 1, `3003c1ded313e5e01920d89d12ed0c84156cd59882c6a968a00d536ef34e919c`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -755,12 +755,16 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.maint.inspect` | `rel_obs_find_locked.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@rel_obs_find_locked` | `core_maint/obs` |
 | `core.maint.inspect` | `maint_obs_read.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_maint_obs_read` | `core_maint/obs` |
 | `core.maint.inspect` | `rel_observability.visits` | `count` | `observed` | `—` | `report` | `core/maint/inspect.c@sift_rel_observability` | `core_maint/obs` |
+| `core.progress.publish` | `progress_build_unit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_build_unit` | `core_progress/publish` |
+| `core.progress.publish` | `transition.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@transition` | `core_progress/publish` |
+| `core.progress.publish` | `publish.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@publish` | `core_progress/publish` |
 | `core.progress.publish` | `claim.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@claim` | `core_progress/publish` |
 | `core.progress.publish` | `progress_exit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@progress_exit` | `core_progress/publish` |
 | `core.progress.publish` | `progress_subxact.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@progress_subxact` | `core_progress/publish` |
 | `core.progress.publish` | `record_value.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@record_value` | `core_progress/publish` |
 | `core.progress.publish` | `progress_enter.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_enter` | `core_progress/publish` |
 | `core.progress.publish` | `progress_finish.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_finish` | `core_progress/publish` |
+| `core.progress.read` | `progress_sum.visits` | `count` | `observed` | `—` | `report` | `core/progress_sql.c@sift_progress_sum` | `core_progress/read` |
 | `core.progress.read` | `progress_rows.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_rows` | `core_progress/read` |
 | `core.progress.read` | `progress_visit.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@sift_progress_visit` | `core_progress/read` |
 | `core.progress.read` | `snapshot.visits` | `count` | `observed` | `—` | `report` | `core/progress.c@snapshot` | `core_progress/read` |
