@@ -863,7 +863,7 @@ scope_run(ScopeState *st, EState *estate)
 	if (!st->from_summary && st->fallback == NULL)
 		st->fallback = sift_scope_xs.fallback != NULL ? sift_scope_xs.fallback :
 			sift_agg_scope_repair_reason(sift_f2_scope_has_agg_kind(st->spec, true),
-										sift_f2_scope_has_agg_kind(st->spec, false), sift_scope_xs.cd_rows > 0);
+										sift_f2_scope_has_agg_kind(st->spec, false), sift_scope_xs.delta.updates > 0);
 	(void) sift_mem_used(&st->mt);
 	MemoryContextSwitchTo(old);
 	if (period_cx != st->rcx)

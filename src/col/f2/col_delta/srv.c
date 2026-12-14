@@ -365,7 +365,7 @@ part_map(SiftCdiScan *cd, SiftCdiMapSlot *slot, Relation rel, const SiftPartitio
 	slot->part_id = e->part_id;
 	slot->part_gen = part->hdr.part_gen;
 	old = MemoryContextSwitchTo(slot->cx);
-	slot->map = sift_cdi_part_map(rel, e, tv, snap_manifest_ver, part, &cd->xc, NULL);
+	slot->map = sift_cdi_snapshot_map((SiftDeltaPart) {rel, e, tv, snap_manifest_ver, part, &cd->xc, NULL});
 	slot->built = true;
 	MemoryContextSwitchTo(old);
 	return slot->map;
@@ -445,7 +445,7 @@ sift_cdi_scan_patches(const F2Scan *s, const SiftColSchema *schema, int *npatch)
 const SiftColDeltaGranMap *
 sift_cdi_scan_granule_map(const F2Scan *s, uint32 g)
 {
-	return s->cd != NULL && s->cd->map != NULL ? sift_col_delta_gran_map(s->cd->map, g) : NULL;
+	return s->cd ? sift_f2_delta_ops.changes(s->cd->map, g) : NULL;
 }
 
 
@@ -856,22 +856,12 @@ static void
 stage_record(SiftTxnStage *st, CdCacheEntry *ent, const SiftPartitionEntry *e, uint64 anchor_tid, uint64 new_tid, const uint8 *rec)
 {
 	SiftColDeltaEntryHdr h;
-	SiftStageColDelta *item;
 
-	if (st->host_stage == NULL)
-	{
-		st->host_stage = MemoryContextAllocZero(TopTransactionContext, sizeof(SiftColDeltaStage));
-		st->host_event = sift_col_delta_stage_event;
-		st->host_holds_in = sift_col_delta_stage_holds_in;
-	}
 	memcpy(&h, rec, sizeof(h));
-	item = sift_col_delta_stage_add(st->host_stage, e->part_id, e->key_lo, GetCurrentSubTransactionId(), rec);
-	item->anchor_tid = anchor_tid;
+	sift_f2_delta_ops.writer->stage(st, e->part_id, e->key_lo, rec, anchor_tid);
 	if (st->cd_cache->staged != NULL)
 		staged_move_add(st->cd_cache->staged, new_tid, anchor_tid);
 	ent->staged_bytes += h.rec_bytes;
-	st->host_pending++;
-	sift_stage_host_staged(st, ((const SiftColDeltaStage *) st->host_stage)->bytes);
 }
 
 static void

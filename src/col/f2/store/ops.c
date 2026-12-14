@@ -4,6 +4,7 @@
  * SiftF2Store, so each function is one implementation for the index and the table; a relation that has no storage of its own (a partitioned table or index) is owned by no format.
  */
 #include "postgres.h"
+#include "col/f2/col_delta/idx.h"
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -212,6 +213,7 @@ f2_cached_open(Oid relid)
 }
 
 const SiftStoreOps sift_f2_store_ops = {
+	.delta = &sift_f2_delta_ops,
 	.name = "f2",
 	.owns_rel = f2_owns_rel,
 	.schema = f2_schema,

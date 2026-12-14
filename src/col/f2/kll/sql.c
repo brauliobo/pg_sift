@@ -272,7 +272,7 @@ column_patched(Relation idx, const SiftPartitionEntry *entry, const SiftPartTail
 #else
 	const SiftColDeltaMapObserver *observer = NULL;
 #endif
-	const SiftColDeltaPartMap *map = sift_cdi_part_map(idx, entry, tail, version, part, &k->xc, observer);
+	const SiftColDeltaPartMap *map = sift_cdi_snapshot_map((SiftDeltaPart) {idx, entry, tail, version, part, &k->xc, observer});
 
 	if (map == NULL)
 		return false;

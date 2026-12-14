@@ -592,18 +592,9 @@ sift_col_delta_stage_plan(Relation rel, const SiftColDeltaPlan *plan, CommandId 
 	uint32		n = sift_col_delta_encode(rec, sizeof(rec), &plan->target, GetCurrentTransactionId(), cid, flags | (plan->nchanged == 0 ? SIFT_CDENT_FLAG_NOOP : 0), plan->cols, plan->nchanged);
 
 	SIFT_INVARIANT(n > 0, "an admitted column delta does not fit a record");
-	if (st->host_stage == NULL)
-	{
-		/* MEM[MEM-TBL-16]: TopTransactionContext staged col_deltas (items[] + rec copies) */
-		st->host_stage = MemoryContextAllocZero(TopTransactionContext, sizeof(SiftColDeltaStage));
-		st->host_event = sift_col_delta_stage_event;
-		st->host_holds_in = sift_col_delta_stage_holds_in;
-	}
-	else if (((const SiftColDeltaStage *) st->host_stage)->bytes + n >= SIFT_COL_DELTA_TBL_STAGE_BYTES)
-		sift_col_delta_stage_event(rel, st, SIFT_STAGE_FLUSH, 0, 0);
-	sift_col_delta_stage_add(st->host_stage, plan->part_id, plan->key_lo, GetCurrentSubTransactionId(), rec);
-	st->host_pending++;
-	sift_stage_host_staged(st, ((const SiftColDeltaStage *) st->host_stage)->bytes);
+	if (st->host_stage && ((const SiftColDeltaStage *) st->host_stage)->bytes + n >= SIFT_COL_DELTA_TBL_STAGE_BYTES)
+		sift_delta_writer.flush(rel, st, false, false);
+	sift_delta_writer.stage(st, plan->part_id, plan->key_lo, rec, plan->target.tid);
 }
 
 /* ---- writing the stage ---- */

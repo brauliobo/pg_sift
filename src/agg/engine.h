@@ -8,6 +8,7 @@
 #define SIFT_AGG_ENGINE_H
 
 #include "postgres.h"
+#include "core/store/delta.h"
 
 #include "catalog/pg_type_d.h"
 #include "access/skey.h"
@@ -764,12 +765,6 @@ typedef enum SiftVetWhy
 	SIFT_VET_NWHY
 } SiftVetWhy;
 
-typedef struct SiftPreaggCoverage
-{
-	uint64 direct, parts, granules, updates, ignored, deletes, inserts, peak;
-	char reason[40];
-} SiftPreaggCoverage;
-
 typedef struct SiftAggScanStats
 {
 	uint64		batches;
@@ -792,7 +787,7 @@ typedef struct SiftAggScanStats
 	uint64		dirty_rows;
 	bool		derived_preagg_used;
 	Oid			derived_preagg_oid;
-	SiftPreaggCoverage coverage;
+	SiftDeltaStats coverage;
 	uint64		global_rollups_used;
 	uint64		unmerged_delta_parts;
 	uint64		grans_preagg;	/* granules answered from their pre-aggregates (col/f2/agg/preagg.h) */

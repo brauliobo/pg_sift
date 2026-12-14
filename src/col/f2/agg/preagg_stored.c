@@ -56,12 +56,12 @@ by_generation(const void *a, const void *b)
 
 static const char *
 adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const LivePart *p, const SiftF2GranOffer *filter,
-			SiftPreaggCoverage *cost)
+			SiftDeltaStats *cost)
 {
 	const SiftPartDesc *desc = p->desc;
 	SiftF2GranOffer o = *filter;
 	SiftF2PartPin *pin;
-	SiftColDeltaPartMap *map = NULL;
+	SiftDeltaReader reader = {.snapshot = o.snap};
 	const SiftDv *prior = NULL;
 	const char *reason = NULL;
 	uint64 before = cost->granules;
@@ -79,7 +79,7 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 		SiftXidCache xc;
 
 		sift_xid_cache_init(&xc, o.snap);
-		map = sift_cdi_part_map(o.rel, p->entry, p->tail, p->version, pin->part, &xc, NULL);
+		sift_f2_delta_ops.open(&reader, &(SiftDeltaPart) {o.rel, p->entry, p->tail, p->version, pin->part, &xc, NULL});
 	}
 	if (p->record->link.src_ndead > 0)
 	{
@@ -94,14 +94,13 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 		CHECK_FOR_INTERRUPTS();
 		o.gd = &pin->gdir[o.g];
 		o.dead = sift_f2_pin_dv_granule(o.rel, pin, o.g);
-		o.patch = map ? sift_col_delta_gran_map(map, o.g) : NULL;
+		o.patch = sift_f2_delta_ops.changes(reader.source, o.g);
 		o.pend_hit = o.px != NULL && (o.patch != NULL ||
 			sift_pdel_idx_may_hit_granule(o.px, &sift_f2_pin_tidx(o.rel, pin)[o.g]));
 		if (o.patch || o.dead || baseline || o.pend_hit)
 			reason = sift_agg_preagg_live(pa, &o, baseline, gran, base_cells, cost);
 	}
-	if (map != NULL)
-		sift_col_delta_part_map_free(map);
+	sift_f2_delta_ops.close(&reader);
 	sift_f2_pin_unhold(pin);
 	cost->parts += before != cost->granules;
 	return reason;
@@ -109,7 +108,7 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 
 static bool
 prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, const SiftDerivedRecord *record,
-			 const LivePart *parts, int count, SiftPreaggCoverage *cost)
+			 const LivePart *parts, int count, SiftDeltaStats *cost)
 {
 	const char *reason = NULL;
 
@@ -153,7 +152,7 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	SiftPreaggGran gran;
 	MemoryContext old;
 	bool        done;
-	SiftPreaggCoverage cost = {0};
+	SiftDeltaStats cost = {0};
 
 	bound.phys = NULL;
 	if (pa->spec->derived_quals_implied)
@@ -171,17 +170,10 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	MemoryContextSwitchTo(old);
 	if (done)
 	{
-		SiftPreaggCoverage *c = &pa->stats->coverage;
-
-		c->direct += ng - cost.granules;
-		c->granules += cost.granules;
-		c->parts += cost.parts;
+		cost.direct = ng - cost.granules;
+		sift_delta_stats_merge(&pa->stats->coverage, &cost);
 		if (cost.parts && parts == NULL)
 			pa->last_corrected_gen = offer->desc->part_gen;
-		c->updates += cost.updates;
-		c->deletes += cost.deletes;
-		c->ignored += cost.ignored;
-		c->peak = Max(c->peak, cost.peak);
 		sift_preagg_stored_scan(&pa->stored);
 		pa->stats->derived_preagg_used = true;
 	}

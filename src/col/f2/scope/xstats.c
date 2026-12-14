@@ -21,26 +21,7 @@ cache_add(SiftXsCache *into, const SiftXsCache *c)
 static void
 xs_add(SiftScopeExecStats *into, const SiftScopeExecStats *x)
 {
-	into->cd_partitions += x->cd_partitions;
-	into->cd_pages += x->cd_pages;
-	into->cd_rows += x->cd_rows;
-	into->years += x->years;
-	into->months += x->months;
-	into->dayblocks += x->dayblocks;
-	into->slice_fallbacks += x->slice_fallbacks;
-	into->slice_why = into->slice_why != NULL ? into->slice_why : x->slice_why;
-	into->l1_mask_scans += x->l1_mask_scans;
-	into->l1_mask_granules += x->l1_mask_granules;
-	into->pd_memo += x->pd_memo;
-	into->pd_hash += x->pd_hash;
-	into->pd_granule += x->pd_granule;
-	into->added_rows += x->added_rows;
-	into->added_parts += x->added_parts;
-	into->added_slabs += x->added_slabs;
-	into->gone_rows += x->gone_rows;
-	into->gone_grans += x->gone_grans;
-	into->dv_rows_decoded += x->dv_rows_decoded;
-	into->overlay_peak = Max(into->overlay_peak, x->overlay_peak);
+	sift_delta_stats_merge(&into->delta, &x->delta);
 	cache_add(&into->dv_delta, &x->dv_delta);
 	cache_add(&into->slab, &x->slab);
 	cache_add(&into->gone, &x->gone);
@@ -121,12 +102,12 @@ sift_scope_xs_explain(const SiftScopeExecStats *x, ExplainState *es)
 
 	const bool details = sift_explain_wanted(es);
 
-	if (!details && es->format == EXPLAIN_FORMAT_TEXT && x->cd_partitions == 0)
+	if (!details && es->format == EXPLAIN_FORMAT_TEXT && x->delta.partitions == 0)
 		return;
-	ExplainPropertyUInteger("Column Delta Partitions Read", NULL, x->cd_partitions, es);
-	ExplainPropertyUInteger("Column Delta Pages Read", NULL, x->cd_pages, es);
-	ExplainPropertyUInteger("Column Delta Rows Corrected", NULL, x->cd_rows, es);
-	ExplainPropertyUInteger("Overlay Peak Bytes", NULL, x->overlay_peak, es);
+	ExplainPropertyUInteger("Column Delta Partitions Read", NULL, x->delta.partitions, es);
+	ExplainPropertyUInteger("Column Delta Pages Read", NULL, x->delta.pages, es);
+	ExplainPropertyUInteger("Column Delta Rows Corrected", NULL, x->delta.updates, es);
+	ExplainPropertyUInteger("Overlay Peak Bytes", NULL, x->delta.peak, es);
 	if (!details)
 		return;
 	if (es->format != EXPLAIN_FORMAT_TEXT)

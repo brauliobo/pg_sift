@@ -9,6 +9,7 @@
 #define SIFT_CORE_STORE_OPS_H
 
 #include "postgres.h"
+#include "core/store/delta.h"
 
 #include "access/attnum.h"
 #include "access/genam.h"
@@ -458,6 +459,7 @@ typedef struct SiftStoreOps
 	int			(*card_leaf) (Oid indexoid, int col);
 
 	/* --- 11 independent optional capability sub-vtables (NULL = unsupported) --- */
+	const SiftDeltaOps *delta;
 	const SiftOrderOps *order;
 	const SiftPreaggOps *preagg;
 	const SiftScopeOps *scope;

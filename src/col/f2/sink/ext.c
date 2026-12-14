@@ -191,7 +191,7 @@ begin_part(SiftF2Pull *p)
 	p->dir = sift_part_granule_dir(p->index, p->part);
 	p->dv = NULL;
 	p->tix = NULL;
-	p->cd = sift_cdi_part_map(p->index, p->e, p->tv, p->manifest_ver, p->part, &p->xc, NULL);
+	p->cd = sift_cdi_snapshot_map((SiftDeltaPart) {p->index, p->e, p->tv, p->manifest_ver, p->part, &p->xc, NULL});
 	if (p->pd->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *rows = palloc(Max(p->part->hdr.ngranules, 1) * sizeof(uint16));
@@ -588,7 +588,7 @@ begin_granule(SiftF2Pull *p)
 	p->off = 0;
 	tids = palloc(Max(p->n, 1) * sizeof(uint64));
 	sift_granule_tids(&p->gv, tids);
-	p->gm = p->cd != NULL ? sift_col_delta_gran_map(p->cd, p->g) : NULL;
+	p->gm = sift_f2_delta_ops.changes(p->cd, p->g);
 	if (p->gm != NULL)
 		sift_cdi_remap_tids(p->gm, tids, p->n);
 	p->tids = tids;

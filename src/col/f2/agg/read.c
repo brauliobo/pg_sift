@@ -13,6 +13,7 @@
 
 #include "agg/stats.h"
 #include "col/am.h"
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/meta.h"
@@ -128,7 +129,7 @@ f2agg_part_open(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d,
 	p->part = sift_part_open_desc(c->index, d, (uint32) e->part_id);
 	p->ngranules = p->part->hdr.ngranules;
 	p->dir = sift_part_granule_dir(c->index, p->part);
-	p->cd = sift_cdi_part_map(c->index, e, sift_col_delta_view_tail(c->plan, e), c->plan->manifest_version, p->part, &c->xc, NULL);
+	p->cd = sift_cdi_snapshot_map((SiftDeltaPart) {c->index, e, sift_col_delta_view_tail(c->plan, e), c->plan->manifest_version, p->part, &c->xc, NULL});
 	c->vm_untrusted |= sift_dvd_part_takes(d);
 	if (d->dv_blk != InvalidBlockNumber)
 	{
@@ -238,7 +239,7 @@ void
 f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *st)
 {
 	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, g) : NULL;
-	const SiftColDeltaGranMap *gm = p->cd != NULL ? sift_col_delta_gran_map(p->cd, g) : NULL;
+	const SiftColDeltaGranMap *gm = sift_f2_delta_ops.changes(p->cd, g);
 	const bool	pend_hit = p->px != NULL && (sift_cdi_gran_remaps(gm) || sift_pdel_idx_may_hit_granule(p->px, &p->tix[g]));
 	uint64		dead[SIFT_DV_MASK_WORDS];
 	bool		any_dead = false;
@@ -377,7 +378,7 @@ f2agg_zones(F2AggCtx *c, const F2AggPart *p, int leaf)
 	sift_part_read_section_bytes(c->index, p->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), z);
 	for (uint32 g = 0; p->cd != NULL && g < ng; g++)
 	{
-		const SiftColDeltaGranMap *gm = sift_col_delta_gran_map(p->cd, g);
+		const SiftColDeltaGranMap *gm = sift_f2_delta_ops.changes(p->cd, g);
 
 		if (gm != NULL && (gm->attnum_bloom & sift_cd_att_bit((int16) (leaf + 1))) != 0)
 			z[g].flags = SIFT_ZONE_NONE;

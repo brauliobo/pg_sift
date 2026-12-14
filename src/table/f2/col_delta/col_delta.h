@@ -2,6 +2,9 @@
 #define SIFT_TBL_F2_COL_DELTA_H
 
 #include "core/f2/col_delta/col_delta.h"
+#include "core/store/delta.h"
+
+extern const SiftDeltaWriterOps sift_delta_writer;
 #include "table/f2/tbl.h"
 
 /* ---- the server side (f2_col_delta_io.c) ---- */

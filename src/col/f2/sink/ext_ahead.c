@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "col/am.h"
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/marks.h"
 #include "col/f2/sink/ext_int.h"
@@ -18,7 +19,7 @@ granule_answered(const SiftF2Pull *p, uint32 g)
 
 	return p->spec.gran_sink != NULL &&
 		p->spec.gran_sink(p->spec.gran_arg, &(SiftF2GranOffer) {.rel = p->index,.part = p->part,.desc = p->pd,.schema = sift_col_rel(p->index)->schema,.g = g,.gd = &p->dir[g],.dead = dg,.snap = p->snap,
-							.patch = p->cd != NULL ? sift_col_delta_gran_map(p->cd, g) : NULL,.pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &p->tix[g]),.px = p->px,.vis = SIFT_GVIS_HEAP,.rows_pass = sift_f2_pull_prune_all(&p->prune, g)});
+							.patch = sift_f2_delta_ops.changes(p->cd, g),.pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &p->tix[g]),.px = p->px,.vis = SIFT_GVIS_HEAP,.rows_pass = sift_f2_pull_prune_all(&p->prune, g)});
 }
 
 /* the chunk of a leaf of the spec; -1 (no leaf) reads the _tid alone, which every granule reads */

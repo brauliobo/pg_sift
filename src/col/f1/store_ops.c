@@ -349,6 +349,8 @@ types_pass(SiftF1Src *s)
 	return true;
 }
 
+static const SiftStoreOps f1_store_ops;
+
 static bool
 unit_next(SiftF1Src *s)
 {
@@ -357,7 +359,7 @@ unit_next(SiftF1Src *s)
 		int			nw;
 
 		MemoryContextReset(s->unit_cx);
-		if (!s->rd->next(s->src, &s->unit))
+		if (f1_store_ops.delta->next(&s->delta) == NULL)
 			return false;
 		if (s->cube != NULL && s->cube->offer(s->cube->arg, s->rd, s->src, &s->unit))
 			continue;
@@ -369,8 +371,7 @@ unit_next(SiftF1Src *s)
 		if (!sift_f1_src_bridge_unit(s))
 			continue;
 		nw = (s->unit.nrow + 63) / 64;
-		s->bits = MemoryContextAllocZero(s->unit_cx, SIFT_COL_NWORDS(s->unit.nrow) * sizeof(uint64));
-		s->rd->live(s->src, &s->unit, s->bits);
+		s->bits = (uint64 *) f1_store_ops.delta->changes(s, s->unit.sb);
 		s->vet_unit = s->rd->vet_needed(s->src, &s->unit);
 		if (!types_pass(s) || !sift_f1_src_text_pass(s))
 			continue;
@@ -688,7 +689,7 @@ f1_close(SiftAggSource *base)
 {
 	SiftF1Src	   *s = (SiftF1Src *) base;
 
-	s->rd->close(s->src);
+	f1_store_ops.delta->close(&s->delta);
 	if (s->index_fetch != NULL)
 		table_index_fetch_end(s->index_fetch);
 	if (s->doc_estate != NULL)
@@ -895,8 +896,8 @@ bound_keys(int leaf, const void *arg, int64 *lo, int64 *hi, bool *null)
 }
 
 /* The reader of the source: an index read by the statement alone opens only the partitions of its key_cut the bounds of the quals may find rows in, a worker the directory of its leader */
-static void *
-open_reader(SiftF1Src *s, const SiftF1Range *range)
+void *
+sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range)
 {
 	SrcKeys		k = {.s = s};
 	SiftKeyRange keys;
@@ -938,7 +939,8 @@ sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in,
 	bind_elems(s, scan->elem, scan->nelem);
 	if (quals != NULL)
 		s->quals = sift_agg_vexpr_dup(cx, quals);
-	s->src = open_reader(s, range);
+	s->delta = (SiftDeltaReader) {.snapshot = snap, .source = s};
+	f1_store_ops.delta->open(&s->delta, range);
 	s->view = range ? range->view : NULL;
 	if (s->cube != NULL && s->rd->super != NULL)
 		s->rd->super(s->src, true);
@@ -968,6 +970,7 @@ f1_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool 
 }
 
 static const SiftStoreOps f1_store_ops = {
+	.delta = &sift_f1_delta_ops,
 	.name = "f1",
 	.owns_rel = f1_owns_rel,
 	.schema = f1_schema,

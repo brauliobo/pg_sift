@@ -1,5 +1,6 @@
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/store/fold.h"
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/scope/int.h"
@@ -7,6 +8,16 @@
 #include "core/f2/gate.h"
 #include "core/page_io.h"
 #include "core/memtrack.h"
+
+static void
+delta_fallback(const char *slug, const char *message)
+{
+	if (sift_scope_xs_on && sift_scope_xs.fallback == NULL)
+	{
+		sift_scope_xs.fallback = message;
+		strlcpy(sift_scope_xs.delta.reason, slug, sizeof(sift_scope_xs.delta.reason));
+	}
+}
 
 static void
 map_peak(void *arg)
@@ -101,7 +112,7 @@ replace_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftColDeltaGranMap 
 	}
 	if (!sift_f2s_rows_exact(p, rb))
 	{
-		SIFT_XS_WHY(fallback, "patched columns cannot be decoded exactly");
+		delta_fallback(SIFT_DELTA_UNSUPPORTED_PATCH, "patched columns cannot be decoded exactly");
 		return false;
 	}
 	for (uint32 i = 0; i < n; i++)
@@ -128,31 +139,34 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 	sift_phase_visit(sift_resource_id(scope_read_overlay, replace_part_visits, count));
 	const int	k = s->partition;
 	const SiftPartTailView *tail = &p->tails[k];
-	const SiftColDeltaMapObserver observer = {.before_release = map_peak, .arg = mt, .pages_read = sift_scope_xs_on ? &sift_scope_xs.cd_pages : NULL};
+	const SiftColDeltaMapObserver observer = {.before_release = map_peak, .arg = mt, .pages_read = sift_scope_xs_on ? &sift_scope_xs.delta.pages : NULL};
 	SiftPart   *part = sift_f2s_slot_part(p, s);
-	const SiftColDeltaPartMap *map = sift_cdi_part_map(p->rel, &p->mr.entries[k], tail, p->mr.version, part, &p->xc, &observer);
+	SiftDeltaReader reader = {.snapshot = p->snap};
+	const SiftColDeltaPartMap *map;
+	const SiftColDeltaGranMap *gm;
 	const SiftF2ScopeCfg *sc = p->sc;
 	MemoryContext owner = GetMemoryChunkContext(p);
 	bool	   *want;
 
+	sift_f2_delta_ops.open(&reader, &(SiftDeltaPart) {p->rel, &p->mr.entries[k], tail, p->mr.version, part, &p->xc, &observer});
+	map = reader.source;
 	if (mt->peak_bytes > mt->budget || mt->admit_denied)
-		return false;
+		goto failed;
 	if (map == NULL)
 		return true;
 	(void) sift_f2s_slot_phys(p, s, sc->member_leaf);
 	if (s->map != NULL)
 	{
-		SIFT_XS_WHY(fallback, "column delta requires schema conversion");
-		return false;
+		delta_fallback(SIFT_DELTA_SCHEMA_CONVERSION, "column delta requires schema conversion");
+		goto failed;
 	}
 	want = palloc0(part->hdr.ncols);
 	sift_f2s_project_want(p, s, sc, p->need, SIFT_F2S_NEED_ALL, UINT8_MAX, p->excl_leaf, want);
 	if (p->predicate != NULL)
 		sift_f2s_predicate_want(p, s, want);
 	s->replaced = MemoryContextAlloc(owner, Min(map->npatches, *remaining) * sizeof(uint64));
-	for (uint32 i = 0; i < map->ndirty_granules; i++)
+	while ((gm = sift_f2_delta_ops.next(&reader)) != NULL)
 	{
-		const SiftColDeltaGranMap *gm = &map->grans[i];
 		const SiftGranuleDesc *gd = sift_f2s_slot_gdesc(p, s, gm->granule_id);
 		MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 		uint16		rows[SIFT_GRANULE_ROWS];
@@ -165,8 +179,8 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 		if (n > *remaining)
 		{
 			MemoryContextSwitchTo(old);
-			SIFT_XS_WHY(fallback, "column delta row limit exceeded");
-			return false;
+			delta_fallback(SIFT_DELTA_ROW_LIMIT_SLUG, "column delta row limit exceeded");
+			goto failed;
 		}
 		if (n > 0)
 		{
@@ -174,16 +188,21 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 			if (sift_mem_would_exceed(mt, gd->data_len) || !replace_rows(p, s, gm, want, rows, n, owner))
 			{
 				MemoryContextSwitchTo(old);
-				return false;
+				goto failed;
 			}
 		}
 		MemoryContextSwitchTo(old);
 		if (sift_mem_pressure(mt, true) == SIFT_MEM_HARD)
-			return false;
+			goto failed;
 	}
+	sift_f2_delta_ops.close(&reader);
 	s->unseen |= s->nreplaced != 0;
 	p->has_replacements |= s->nreplaced != 0;
 	return true;
+
+failed:
+	sift_f2_delta_ops.close(&reader);
+	return false;
 }
 
 bool
@@ -212,7 +231,7 @@ sift_f2s_replacements(SiftF2ScopeParts *p, uint64 cap, uint64 eligible)
 			p->patched_leaves = MemoryContextAllocZero(owner, p->store->ncols);
 		if (!read[k])
 		{
-			SIFT_XS_ADD(cd_partitions, 1);
+			SIFT_XS_ADD(delta.partitions, 1);
 			read[k] = true;
 		}
 		old = MemoryContextSwitchTo(sift_f2s_cx(p, &p->cd_cx, "sift scope column delta"));
@@ -221,11 +240,11 @@ sift_f2s_replacements(SiftF2ScopeParts *p, uint64 cap, uint64 eligible)
 		MemoryContextReset(p->cd_cx);
 	}
 	if (!ok)
-		SIFT_XS_WHY(fallback, "column delta memory limit exceeded");
+		delta_fallback(SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG, "column delta memory limit exceeded");
 	else
-		SIFT_XS_ADD(cd_rows, limit - remaining);
+		SIFT_XS_ADD(delta.updates, limit - remaining);
 	if (sift_scope_xs_on)
-		sift_scope_xs.overlay_peak = Max(sift_scope_xs.overlay_peak, mt.peak_bytes);
+		sift_scope_xs.delta.peak = Max(sift_scope_xs.delta.peak, mt.peak_bytes);
 	sift_mem_end(&mt);
 	pfree(read);
 	return ok;

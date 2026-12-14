@@ -44,10 +44,10 @@ typedef struct LivePart
 } LivePart;
 
 extern const SiftDerivedRecord *sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc,
-													   uint32 granule, SiftPreaggCoverage *coverage);
+													   uint32 granule, SiftDeltaStats *coverage);
 extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
 										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
-										int *count, SiftPreaggCoverage *coverage);
+										int *count, SiftDeltaStats *coverage);
 
 extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
 typedef struct SiftPreaggBindLayout

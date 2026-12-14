@@ -655,43 +655,94 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd, bool pressure
 	sift_mem_delete_release(scratch);
 }
 
+static void
+delta_stage(void *txn, uint64 partition, const uint8 *key, const uint8 *record, uint64 anchor)
+{
+	SiftTxnStage *st = txn;
+	SiftStageColDelta *item;
+
+	if (st->host_stage == NULL)
+	{
+		st->host_stage = MemoryContextAllocZero(TopTransactionContext, sizeof(SiftColDeltaStage));
+		st->host_event = sift_col_delta_stage_event;
+		st->host_holds_in = sift_col_delta_stage_holds_in;
+	}
+	item = sift_col_delta_stage_add(st->host_stage, partition, key, GetCurrentSubTransactionId(), record);
+	item->anchor_tid = anchor;
+	st->host_pending++;
+	sift_stage_host_staged(st, ((const SiftColDeltaStage *) st->host_stage)->bytes);
+}
+
+static void
+delta_subxact(void *txn, SubTransactionId sub, SubTransactionId parent, bool commit)
+{
+	SiftTxnStage *st = txn;
+	SiftColDeltaStage *cd = st->host_stage;
+
+	if (commit)
+		sift_col_delta_stage_promote_sub(cd, sub, parent);
+	else
+	{
+		sift_col_delta_stage_drop_sub(cd, sub);
+		if (cd->bytes == 0)
+			st->host_pending = 0;
+		sift_stage_host_dropped(st, cd->bytes);
+	}
+}
+
+static void
+delta_finish(void *txn)
+{
+	SiftTxnStage *st = txn;
+
+	sift_col_delta_stage_free(st->host_stage);
+	st->host_stage = NULL;
+}
+
+static void
+delta_flush(Relation rel, void *txn, bool pressure, bool at_end)
+{
+	SiftTxnStage *st = txn;
+	SiftColDeltaStage *cd = st->host_stage;
+
+	if (cd->flushing)
+		return;
+	if (at_end)
+	{
+		sift_col_delta_stage_normalize_top(cd, GetTopTransactionId());
+		(void) sift_col_delta_stage_coalesce(cd);
+	}
+	flush_stage(rel, st, cd, pressure);
+	st->host_pending = cd->n;
+	sift_stage_host_dropped(st, cd->bytes);
+}
+
+const SiftDeltaWriterOps sift_delta_writer = {
+	.stage = delta_stage,
+	.flush = delta_flush,
+	.subxact = delta_subxact,
+	.finish = delta_finish
+};
+
 void
 sift_col_delta_stage_event(Relation rel, SiftTxnStage *st, SiftStageEvent ev, SubTransactionId sub, SubTransactionId parent)
 {
-	SiftColDeltaStage *cd = st->host_stage;
-
 	switch (ev)
 	{
 		case SIFT_STAGE_SUB_ABORT:
-			sift_col_delta_stage_drop_sub(cd, sub);
-			if (cd->bytes == 0)
-				st->host_pending = 0;
-			sift_stage_host_dropped(st, cd->bytes);
-			break;
 		case SIFT_STAGE_SUB_COMMIT:
-			sift_col_delta_stage_promote_sub(cd, sub, parent);
+			sift_delta_writer.subxact(st, sub, parent, ev == SIFT_STAGE_SUB_COMMIT);
 			break;
 		case SIFT_STAGE_FREE:
-			sift_col_delta_stage_free(cd);
-			st->host_stage = NULL;
+			sift_delta_writer.finish(st);
 			break;
 		case SIFT_STAGE_FLUSH_AT_END:
 		case SIFT_STAGE_PRESSURE:
 		case SIFT_STAGE_FLUSH:
-			if (cd->flushing)
-				break;
-			if (ev == SIFT_STAGE_FLUSH_AT_END)
-			{
-				sift_col_delta_stage_normalize_top(cd, GetTopTransactionId());
-				(void) sift_col_delta_stage_coalesce(cd);
-			}
-			flush_stage(rel, st, cd, ev == SIFT_STAGE_PRESSURE);
-			st->host_pending = cd->n;
-			sift_stage_host_dropped(st, cd->bytes);
+			sift_delta_writer.flush(rel, st, ev == SIFT_STAGE_PRESSURE, ev == SIFT_STAGE_FLUSH_AT_END);
 			break;
 	}
 }
-
 
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_delta_reencodes);

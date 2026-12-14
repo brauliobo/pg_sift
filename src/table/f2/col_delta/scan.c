@@ -9,6 +9,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/cache.h"
+#include "col/f2/col_delta/idx.h"
 #include "core/cachebudget.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
@@ -363,7 +364,7 @@ scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2
 	while ((mutable_snapshot || ds->bytes > sift_cache_scan_bytes()) && dlist_head_element(ScanPart, lru, &ds->lru) != sp)
 		scan_part_drop(ds, dlist_head_element(ScanPart, lru, &ds->lru));
 	ds->cur = sp;
-	return sp->map != NULL ? sift_col_delta_gran_map(sp->map, granule_id) : NULL;
+	return sift_f2_delta_ops.changes(sp->map, granule_id);
 }
 
 const SiftColDeltaGranMap *

@@ -57,19 +57,15 @@ patch_zones(Relation index, const SiftParPartRef *ref, const SiftF2PartPin *pin,
 	const SiftPartitionEntry e = sift_par_part_entry(ref);
 	const SiftPartTailView tv = sift_par_part_tail_view(ref);
 	SiftXidCache xc;
-	SiftColDeltaPartMap *map;
+	SiftDeltaReader reader = {.snapshot = snap};
+	const SiftColDeltaGranMap *gm;
 
 	sift_xid_cache_init(&xc, snap);
-	if ((map = sift_cdi_part_map(index, &e, &tv, ref->manifest_ver, pin->part, &xc, NULL)) == NULL)
-		return;
-	for (uint32 i = 0; i < map->ndirty_granules; i++)
-	{
-		const SiftColDeltaGranMap *gm = &map->grans[i];
-
+	sift_f2_delta_ops.open(&reader, &(SiftDeltaPart) {index, &e, &tv, ref->manifest_ver, pin->part, &xc, NULL});
+	while ((gm = sift_f2_delta_ops.next(&reader)) != NULL)
 		if (gm->granule_id >= ref->g_base && gm->granule_id < ref->g_base + ref->hdr.ngranules)
 			patch_zone(gm, leaf, &out[gm->granule_id - ref->g_base]);
-	}
-	sift_col_delta_part_map_free(map);
+	sift_f2_delta_ops.close(&reader);
 }
 
 static void

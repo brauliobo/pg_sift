@@ -14,6 +14,7 @@
  */
 /* check-memory: allow-allocs the arrays follow the granules of one key, not the rows of a table */
 #include "core/cmp.h"
+#include "core/store/fold.h"
 #include "core/host.h"
 
 #include "col/f2/cube/int.h"
@@ -121,22 +122,36 @@ granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeG
 		rows_cube(m, r, ref, q, e, ROWS_ALL, shape, out);
 }
 
-/* Branch B: the granule alone is replaced in acc, its cube taken out and its live rows put in; false when what is left cannot serve the query */
+static const char *
+scope_apply(void *work, const void *batch, int sign, void *ctx)
+{
+	if (sign < 0)
+		return sift_scope_cube_take_out(work, batch, ctx) ? NULL : SIFT_DELTA_UNSUBTRACTABLE_CELL;
+	sift_scube_merge(work, batch, NULL);
+	return NULL;
+}
+
+static void
+scope_release(void *summary)
+{
+	sift_scube_free(summary);
+}
+
 static bool
 replace_granule(SiftScopeCubeAcc *acc, const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeGranRef *ref, const SiftScopeQueryNeeds *q, const SiftScopeEntity *e, SiftScopeDeltaStats *st)
 {
-	SiftScopeCubeAcc gross,
-				live;
-	bool		ok;
+	static const SiftDeltaFoldOps ops = {sizeof(SiftScopeCubeAcc), scope_apply, scope_release};
+	SiftScopeCubeAcc work, gross, live;
+	const char *reason;
 
 	granule_gross(m, r, ref, q, e, acc->shape, &gross);
 	rows_cube(m, r, ref, q, e, ROWS_LIVE, acc->shape, &live);
-	ok = sift_scope_cube_take_out(acc, &gross, q);
-	sift_scube_merge(acc, &live, NULL);
+	sift_scube_copy(&work, acc);
+	reason = sift_delta_fold(&ops, acc, &work, &gross, &live, (void *) q);
 	sift_scube_free(&gross);
 	sift_scube_free(&live);
 	st->surgical++;
-	return ok;
+	return reason == NULL;
 }
 
 static bool

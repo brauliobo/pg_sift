@@ -16,6 +16,7 @@
 #define SIFT_COL_F2_COL_DELTA_IDX_H
 
 #include "postgres.h"
+#include "core/store/delta.h"
 
 #include "col/f2/col_delta/diff.h"
 #include "col/f2/sink/sink.h"
@@ -186,8 +187,30 @@ extern bool sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint
 extern void sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid);
 
 /* The overlay of the part of the partition for the snapshot xc stands for, in the current memory context; NULL when the partition has no chain or the snapshot sees no patch of it (f2_col_delta_srv.c) */
+typedef struct SiftDeltaPart
+{
+	Relation	rel;
+	const SiftPartitionEntry *entry;
+	const SiftPartTailView *tail;
+	uint64		version;
+	const SiftPart *part;
+	SiftXidCache *xc;
+	const SiftColDeltaMapObserver *observer;
+} SiftDeltaPart;
+
+extern const SiftDeltaOps sift_f2_delta_ops;
 extern SiftColDeltaPartMap *sift_cdi_part_map(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPart *part,
 											  SiftXidCache *xc, const SiftColDeltaMapObserver *observer);
+
+/* The part context owns the returned map until the scan advances. */
+static inline SiftColDeltaPartMap *
+sift_cdi_snapshot_map(SiftDeltaPart part)
+{
+	SiftDeltaReader reader = {.snapshot = part.xc->snap};
+
+	sift_f2_delta_ops.open(&reader, &part);
+	return reader.source;
+}
 
 /* The address changes of the committed writers and the transaction itself in the partition's chain; NULL when the partition has none (f2_col_delta_srv.c) */
 extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver);

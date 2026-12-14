@@ -723,11 +723,11 @@ sift_f2s_slot_gran_map(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 		p->cd = NULL;
 		for (int k = 0; k < p->mr.n; k++)
 			if (p->mr.entries[k].part_id == s->part_id && p->tails[k].has_col_delta)
-				p->cd = sift_cdi_part_map(p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc, NULL);
+				p->cd = sift_cdi_snapshot_map((SiftDeltaPart) {p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc, NULL});
 		p->cd_slot = s;
 		MemoryContextSwitchTo(old);
 	}
-	return p->cd != NULL ? sift_col_delta_gran_map(p->cd, g) : NULL;
+	return sift_f2_delta_ops.changes(p->cd, g);
 }
 
 const SiftDvGran *

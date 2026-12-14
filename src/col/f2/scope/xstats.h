@@ -6,6 +6,8 @@
 #ifndef SIFT_F2_SCOPE_XSTATS_H
 #define SIFT_F2_SCOPE_XSTATS_H
 
+#include "core/store/delta.h"
+
 struct ExplainState;
 
 typedef struct SiftXsCache
@@ -17,7 +19,7 @@ typedef struct SiftXsCache
 typedef struct SiftScopeExecStats
 {
 	uint64		years, months, dayblocks;
-	uint64		cd_partitions, cd_pages, cd_rows, overlay_peak;
+	SiftDeltaStats delta;
 	const char *fallback;
 	uint64		slice_fallbacks;
 	const char *slice_why;		/* the first reason a window was sliced from the rows instead of the stored cubes */

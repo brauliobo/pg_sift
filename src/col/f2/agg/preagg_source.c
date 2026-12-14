@@ -333,7 +333,7 @@ sift_preagg_stored_scan(SiftPreaggStored *stored)
 }
 
 const SiftDerivedRecord *
-sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc, uint32 granule, SiftPreaggCoverage *coverage)
+sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc, uint32 granule, SiftDeltaStats *coverage)
 {
 	const SiftDerivedRecord *r = stored->live ? stored_record(stored, desc->part_gen, granule, false) :
 		sift_preagg_stored_part(stored, desc);
@@ -348,7 +348,7 @@ sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc
 LivePart *
 sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
 					   const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
-					   int *count, SiftPreaggCoverage *coverage)
+					   int *count, SiftDeltaStats *coverage)
 {
 	Snapshot snap = filter->snap;
 	LivePart *units;

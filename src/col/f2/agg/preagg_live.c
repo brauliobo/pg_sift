@@ -1,5 +1,6 @@
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/store/fold.h"
 
 #include "access/sysattr.h"
 #include "executor/executor.h"
@@ -171,9 +172,54 @@ changed_rows(const SiftPreaggStored *stored, const SiftColDeltaGranMap *patch, u
 	}
 }
 
+typedef struct LiveFold
+{
+	const SiftF2GranOffer *offer;
+	const SiftGranuleView *view;
+	const SiftPreaggCubeDesc *cube;
+	SiftPreaggReads *reads;
+	uint32		base;
+	int			remove, insert;
+	Size		limit, masks;
+	MemoryContext cx;
+} LiveFold;
+
+static const char *
+live_apply(void *work, const void *batch, int sign, void *ctx)
+{
+	LiveFold   *f = ctx;
+	SiftPreaggGran *gran = work;
+	const uint16 *rows = batch;
+
+	if (sign < 0)
+	{
+		uint32		all = gran->ncells;
+
+		gran->ncells = f->base;
+		if (!sift_preagg_v2_subtract(f->cube, gran, f->view, rows, f->remove, f->reads))
+			return f->reads->minmax ? SIFT_DELTA_EXTREMUM_INVALIDATED : SIFT_DELTA_UNSUBTRACTABLE_CELL;
+		gran->ncells = all;
+	}
+	else
+		for (int i = 0; i < f->insert; i++)
+			if (!append_row(f->offer, f->view, f->cube, f->reads, gran, rows[i]))
+				return SIFT_DELTA_UNSUPPORTED_PATCH;
+	*f->reads->peak_bytes = Max(*f->reads->peak_bytes, MemoryContextMemAllocated(f->cx, true));
+	return f->masks + *f->reads->peak_bytes > f->limit ? SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG : NULL;
+}
+
+static void
+live_release(void *summary)
+{
+	SiftPreaggGran *gran = summary;
+
+	pfree(gran->cells);
+	sift_part_buf_free(&gran->dist);
+}
+
 const char *
 sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,
-					 SiftPreaggGran *gran, uint32 base_cells, SiftPreaggCoverage *cost)
+					 SiftPreaggGran *gran, uint32 base_cells, SiftDeltaStats *cost)
 {
 	const PartBind *pb = &pa->pb;
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
@@ -183,7 +229,9 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	uint16 n = 0, add = 0;
 	uint16 *remove = rows, *insert;
 	int nr = 0, ni = 0;
-	const uint32 original = gran->ncells;
+	static const SiftDeltaFoldOps ops = {sizeof(SiftPreaggGran), live_apply, live_release};
+	SiftPreaggGran work = *gran;
+	const char *reason;
 	const bool partial = RelationGetIndexPredicate(pa->stored.index) != NIL;
 	const Size limit = (Size) work_mem * 1024;
 	const Size masks = sizeof(prior) + sizeof(dead) + sizeof(changed) + sizeof(ignored) + 2 * sizeof(rows);
@@ -198,7 +246,7 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	if (o->dead != NULL)
 		sift_dv_mask64(o->dead, o->snap, dead);
 	if (!sift_preagg_pending_mask(o, dead))
-		return "delta_row_limit";
+		return SIFT_DELTA_ROW_LIMIT_SLUG;
 	changed_rows(&pa->stored, o->patch, changed, ignored);
 	for (int w = 0; w < (o->gd->nrows + 63) / 64; w++)
 	{
@@ -212,7 +260,7 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 			const int b = pg_rightmost_one_pos64(mask);
 
 			if (n == SIFT_PREAGG_DEAD_MAX)
-				return "delta_row_limit";
+				return SIFT_DELTA_ROW_LIMIT_SLUG;
 			rows[n++] = w * 64 + b;
 			add += !((dead[w] >> b) & 1);
 			mask &= mask - 1;
@@ -221,7 +269,7 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	if (n == 0)
 		return NULL;
 	if (!sift_preagg_delta_ok(o->gd->nrows, n) || cost->updates + cost->deletes + n > SIFT_PREAGG_DEAD_MAX)
-		return "delta_row_limit";
+		return SIFT_DELTA_ROW_LIMIT_SLUG;
 	if (!pa->stored.live || o->phys != NULL || cd->flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT) ||
 		cd->nsketches || pb->reads.float_sum)
 		return "unsupported_cube";
@@ -232,13 +280,13 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 		if (pb->agg[j].src == ASRC_DIST && sift_preagg_dict_dim(pb->agg[j].dist_kind))
 			return "unsupported_distinct";
 	bytes = (Size) (gran->ncells + add) * sift_pag_cell_size(cd);
-	reserve = masks + MemoryContextMemAllocated(pa->gcx, true) + o->gd->data_len + 2 * bytes +
+	reserve = masks + MemoryContextMemAllocated(pa->gcx, true) + o->gd->data_len + 2 * bytes + gran->dist.cap +
 		(Size) gran->ncells * (4 * sizeof(int32) + sift_pag_cell_ndist(cd) * sizeof(void *)) +
 		(Size) n * (cd->ndims + cd->nmeasures + cd->ndistinct) * (sizeof(int64) + sizeof(bool));
 	for (const SiftColDeltaGranMap *map = o->patch; map != NULL; map = map->under)
 		reserve += sizeof(*map) + (Size) map->npatches * sizeof(SiftColDeltaPatch);
 	if (reserve > limit || !AllocSizeIsValid(bytes))
-		return "overlay_memory_limit";
+		return SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG;
 	want = palloc0_array(bool, o->part->hdr.ncols);
 	sift_preagg_v2_subtract_cols(cd, &pb->reads, want);
 	if (partial)
@@ -260,21 +308,15 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 				insert[ni++] = rows[i];
 	}
 	reads.peak_bytes = &peak;
-	gran->ncells = base_cells;
-	if (nr && !sift_preagg_v2_subtract(cd, gran, &view, remove, nr, &reads))
-		return pb->reads.minmax ? "extremum_invalidated" : "unsubtractable_cell";
-	gran->ncells = original;
-	if (ni)
-	{
-		gran->cells = repalloc(gran->cells, bytes);
-		for (int i = 0; i < ni; i++)
-			if (!append_row(o, &view, cd, &pb->reads, gran, insert[i]))
-				return "unsupported_patch";
-	}
-	peak = Max(peak, MemoryContextMemAllocated(pa->gcx, true));
+	work.cells = palloc(bytes);
+	memcpy(work.cells, gran->cells, (Size) gran->ncells * sift_pag_cell_size(cd));
+	work.dist = (SiftPartBuf) {0};
+	sift_part_buf_append(&work.dist, gran->dist.data, gran->dist.len);
+	reason = sift_delta_fold(&ops, gran, &work, nr ? remove : NULL, ni ? insert : NULL,
+							 &(LiveFold) {o, &view, cd, &reads, base_cells, nr, ni, limit, masks, pa->gcx});
 	cost->peak = Max(cost->peak, masks + peak);
-	if (cost->peak > limit)
-		return "overlay_memory_limit";
+	if (reason)
+		return reason;
 	cost->updates += add;
 	cost->deletes += n - add;
 	cost->granules++;

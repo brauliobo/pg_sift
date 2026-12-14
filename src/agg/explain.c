@@ -693,7 +693,7 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 	}
 	if (st->coverage.direct || st->coverage.granules || st->coverage.reason[0] || st->coverage.inserts)
 	{
-		const SiftPreaggCoverage *c = &st->coverage;
+		const SiftDeltaStats *c = &st->coverage;
 
 		xl_begin(&l, es, "Derived Coverage");
 		xl_int(&l, "Direct Granules", "direct granules", c->direct, true);

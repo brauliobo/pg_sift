@@ -45,6 +45,7 @@ typedef struct SiftF1Src
 	MemoryContext batch_cx;		/* the bytes of the long strings and the datums of one batch, reset when the next one starts */
 	SiftF1Rel	rels;
 	Snapshot	snap;
+	SiftDeltaReader delta;
 	const SiftF1ReaderOps *rd;
 	void	   *src;
 	uint64		units_read;		/* the units whose leaves the source decoded */
@@ -121,6 +122,9 @@ typedef struct SiftF1Src
 	uint32		ords[SIFT_VEC_LEN];
 	ItemPointerData tids[SIFT_VEC_LEN];
 } SiftF1Src;
+
+extern const SiftDeltaOps sift_f1_delta_ops;
+extern void *sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range);
 
 #define SIFT_F1_JSON_VALUE	1
 #define SIFT_F1_JSON_TYPE	2
