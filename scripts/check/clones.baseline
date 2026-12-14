@@ -335,7 +335,7 @@ src/core/calendar.h	9
 src/core/f1/dirchain/memo.c	8
 src/core/f1/dirchain/test.c	16
 src/core/f1/store/test.c	8
-src/core/f2/col_delta/col_delta.c	20
+src/core/f2/col_delta/col_delta.c	11
 src/core/f2/fsm/chain.c	9
 src/core/f2/fsm/sweep.c	21
 src/core/f2/manifest/combine.c	18
@@ -359,7 +359,7 @@ src/table/f1/seg.c	11
 src/table/f1/slot.c	9
 src/table/f2/am.c	11
 src/table/f2/col_delta/compact.c	10
-src/table/f2/col_delta/dir.c	22
+src/table/f2/col_delta/dir.c	13
 src/table/f2/col_delta/fold.c	10
 src/table/f2/gcache.c	9
 src/table/f2/lock/ovf_hash.h	24

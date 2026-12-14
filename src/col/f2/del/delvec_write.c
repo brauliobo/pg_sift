@@ -6,6 +6,9 @@
 #include "core/bounds.h"
 
 #include "col/f2/del/delvec_delta.h"
+#ifndef SIFT_HREF_STANDALONE
+#include "col/f2/meta.h"
+#endif
 #include "core/f2/fsm/release_guard.h"
 #include "core/f2/meta.h"
 #include "core/hash.h"
@@ -328,25 +331,40 @@ sift_dvb_raw(SiftDvBuilder *b, const SiftDvGranuleEntry *src, const char *bytes)
 static char *
 finish(SiftDvBuilder *b, const SiftGranuleDesc *dir, uint32 *len)
 {
-	const uint64 base = sizeof(SiftDvHeaderData) + (uint64) b->nent * sizeof(SiftDvGranuleEntry),
+	const uint32 nwords = (uint32) (((uint64) b->ngranules + 63) / 64);
+	const uint64 cov_bytes = sizeof(SiftDvCoverage) + (uint64) nwords * sizeof(uint64);
+	const uint64 entries_off = sizeof(SiftDvHeaderData) + cov_bytes;
+	const uint64 base = entries_off + (uint64) b->nent * sizeof(SiftDvGranuleEntry),
 				total = base + b->pay_len - PAY_LEAD,
 				size = total + (dir != NULL ? (uint64) b->ngranules * sizeof(uint16) : 0);
 	char	   *buf;
 	SiftDvHeaderData *h;
+	SiftDvCoverage cov;
+	uint64	   *dirty;
 
 	check_stream_limit(size);
 	/* check-memory: allow the serialized deletion vector of one part, bounded by UINT32_MAX */
 	buf = MemoryContextAllocHuge(CurrentMemoryContext, (Size) size);
 	memset(buf, 0, (Size) total);
 	h = (SiftDvHeaderData *) buf;
+	dirty = (uint64 *) (buf + sizeof(SiftDvHeaderData) + sizeof(SiftDvCoverage));
 	for (uint32 i = 0; i < b->nent; i++)
 	{
+		if (b->ent[i].granule_id < b->ngranules)
+			dirty[b->ent[i].granule_id >> 6] |= UINT64CONST(1) << (b->ent[i].granule_id & 63);
 		b->ent[i].payload_off += b->ent[i].payload_off != 0 ? (uint32) (base - PAY_LEAD) : 0;
 		b->ent[i].xmax_off += b->ent[i].xmax_off != 0 ? (uint32) (base - PAY_LEAD) : 0;
 	}
+	cov = (SiftDvCoverage) {
+		.nwords = nwords,
+		.bitmap_crc = nwords > 0 ? sift_crc32c((const char *) dirty, (Size) nwords * sizeof(uint64)) : 0,
+		.entries_off = (uint32) entries_off,
+		.coverage_flags = 0,
+	};
+	memcpy(buf + sizeof(SiftDvHeaderData), &cov, sizeof(cov));
 	h->magic = SIFT_DV_MAGIC;
-	h->version = SIFT_DV_VERSION;
-	h->flags = b->flags;
+	h->version = SIFT_DV_VERSION_V2;
+	h->flags = b->flags | SIFT_DV_FLAG_HAS_COV;
 	h->ngranules = b->ngranules;
 	h->part_gen = b->part_gen;
 	h->dv_gen = b->dv_gen;
@@ -357,7 +375,7 @@ finish(SiftDvBuilder *b, const SiftGranuleDesc *dir, uint32 *len)
 	h->stream_len = (uint32) total;
 	h->nextents = 1;
 	if (b->nent > 0)
-		memcpy(buf + sizeof(*h), b->ent, (Size) b->nent * sizeof(SiftDvGranuleEntry));
+		memcpy(buf + entries_off, b->ent, (Size) b->nent * sizeof(SiftDvGranuleEntry));
 	memcpy(buf + base, b->pay + PAY_LEAD, (Size) (b->pay_len - PAY_LEAD));
 	h->crc32c = sift_crc32c(buf + 12, (Size) total - 12);
 	for (uint32 g = 0; dir != NULL && g < b->ngranules; g++)
@@ -480,6 +498,8 @@ sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *str
 	SiftDvQPage q[MAX_GENERIC_XLOG_PAGES];
 	int			nq = 0;
 
+	if (n > 0)
+		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_DV_V2);
 	for (int i = 0; i < n; i++)
 	{
 		const char *bytes = streams[i].bytes;

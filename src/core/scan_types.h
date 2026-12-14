@@ -60,6 +60,8 @@ typedef struct SiftParPartHdr
 
 StaticAssertDecl(sizeof(SiftParPartHdr) == 8, "the scheduling header is eight bytes");
 
+typedef void *(*SiftParCdViewRead) (void *arg, uint32 off, MemoryContext mcxt);
+
 typedef struct SiftParPlan
 {
 	void	   *refs;
@@ -67,6 +69,8 @@ typedef struct SiftParPlan
 	uint32		nrefs;
 	uint64	   *staged_dead;	/* provider view passed to morsel_begin, including staged deletes */
 	uint32		nstaged;
+	const void *cdview;			/* optional serialized CDDIR v2 view for streamed parallel plans */
+	uint32		cdview_bytes;
 } SiftParPlan;
 
 static inline const SiftParPartHdr *

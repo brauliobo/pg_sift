@@ -8,6 +8,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/del/delvec_v2.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/gbuf/int.h"
 #include "core/cachebudget.h"
@@ -62,6 +63,9 @@ pin_load_dv(Relation rel, SiftF2PartPin *pin, const SiftPartDesc *d)
 		for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
 			rows[g] = pin->gdir[g].nrows;
 		dv = sift_dv_read_stream(rel, d, pin->part_id, rows, &len);
+#ifdef SIFT_TESTING
+		sift_test_dv_full_loads++;
+#endif
 		pfree(rows);
 		MemoryContextSwitchTo(old);
 		sift_cache_adopt_in(cx, pin->cx);
@@ -97,10 +101,67 @@ sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
 	return pin->dv;
 }
 
+static bool
+pin_dv_cov_clean(Relation rel, SiftF2PartPin *pin, uint32 g)
+{
+	const SiftPartDesc *d = &pin->desc;
+
+	if (d->dv_blk == InvalidBlockNumber)
+		return true;
+	if (!pin->dv_cov_valid || pin->dv_cov_gen != d->dv_gen || pin->dv_cov_blk != d->dv_blk ||
+		(sift_dvd_part_takes(d) && sift_dv_stream_len(rel, d->dv_blk) != pin->dv_cov_len))
+	{
+		MemoryContext old = MemoryContextSwitchTo(pin->cx);
+		uint64	   *bits = NULL;
+		uint32		nwords = 0;
+		uint32		slen = 0;
+		bool		ok = sift_dv_read_coverage(rel, d, &bits, &nwords, &slen);
+
+		MemoryContextSwitchTo(old);
+		if (pin->dv_cov_bits != NULL)
+		{
+			pfree(pin->dv_cov_bits);
+			pin->dv_cov_bits = NULL;
+		}
+		pin->dv_cov_valid = ok;
+		pin->dv_cov_bits = bits;
+		pin->dv_cov_nwords = nwords;
+		pin->dv_cov_gen = d->dv_gen;
+		pin->dv_cov_blk = d->dv_blk;
+		pin->dv_cov_len = slen;
+	}
+	if (!pin->dv_cov_valid)
+		return false;
+	if ((g >> 6) < pin->dv_cov_nwords && ((pin->dv_cov_bits[g >> 6] >> (g & 63)) & 1) == 0)
+	{
+#ifdef SIFT_TESTING
+		sift_test_dv_v2_neg_hits++;
+#endif
+		return true;
+	}
+	return false;
+}
+
 const SiftDvGran *
 sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g)
 {
-	const SiftDv *dv = sift_f2_pin_dv(rel, pin);
+	const SiftDv *dv;
 
+	if (!pin->dv_current)
+	{
+		if (pin_dv_cov_clean(rel, pin, g))
+			return NULL;
+	}
+	else if (pin->dv == NULL)
+		return NULL;
+	else if (pin->dv_cov_valid && (g >> 6) < pin->dv_cov_nwords &&
+			 ((pin->dv_cov_bits[g >> 6] >> (g & 63)) & 1) == 0)
+	{
+#ifdef SIFT_TESTING
+		sift_test_dv_v2_neg_hits++;
+#endif
+		return NULL;
+	}
+	dv = sift_f2_pin_dv(rel, pin);
 	return dv != NULL ? sift_dv_granule(dv, g) : NULL;
 }

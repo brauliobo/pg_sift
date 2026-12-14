@@ -55,6 +55,7 @@ const SiftStoreParOps sift_f2_par_ops = {
 	.plan_window = sift_f2_plan_window,
 	.plan_stream = sift_agg_scan_plan_stream,
 	.morsel_begin_stream = sift_agg_scan_morsel_stream,
+	.morsel_set_cdview = sift_agg_scan_morsel_set_cdview,
 	.plan = sift_agg_scan_plan,
 	.morsel_begin = sift_agg_scan_morsel_begin,
 	.morsel = sift_agg_scan_morsel,

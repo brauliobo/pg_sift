@@ -12,6 +12,7 @@ typedef struct Units
 	FileSet		files;
 	SiftSpoolRef refs;
 	SiftSpoolRef dead;
+	SiftSpoolRef cdview;
 	Size		width;
 	uint64		nrefs;
 	char		arena[FLEXIBLE_ARRAY_MEMBER];
@@ -22,6 +23,7 @@ typedef struct Writer
 	Units	   *units;
 	SiftSpool  *refs;
 	SiftSpool  *dead;
+	SiftSpool  *cdview;
 	uint16		child;
 } Writer;
 
@@ -36,6 +38,7 @@ struct SiftAggParReader
 {
 	SiftSpool  *refs;
 	SiftSpool  *dead;
+	SiftSpool  *cdview;
 	SiftParPartHdr *ref;
 	uint64		start;
 };
@@ -47,6 +50,8 @@ write_page(void *arg, const SiftParPlan *page)
 	Writer	   *w = arg;
 	Units	   *u = w->units;
 
+	if (page->cdview_bytes > 0)
+		sift_spool_write(w->cdview, page->cdview, page->cdview_bytes);
 	if (page->nstaged)
 		sift_spool_write(w->dead, page->staged_dead, mul_size(page->nstaged, sizeof(uint64)));
 	for (uint32 i = 0; i < page->nrefs; i++)
@@ -117,6 +122,12 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 	sift_spool_arena_init(arena, BLCKSZ);
 	w.refs = sift_spool_shared(arena, &u->files, "refs");
 	w.dead = sift_spool_shared(arena, &u->files, "dead");
+	w.cdview = sift_spool_shared(arena, &u->files, "cdview");
+	{
+		uint64		sentinel = 0;
+
+		sift_spool_write(w.cdview, &sentinel, sizeof(sentinel));
+	}
 	for (int k = 0; k < pn->nsources; k++)
 	{
 		const SiftAggScanSrc *src = &pn->sources[k];
@@ -130,6 +141,7 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 	}
 	u->refs = sift_spool_export(w.refs);
 	u->dead = sift_spool_export(w.dead);
+	u->cdview = sift_spool_export(w.cdview);
 	return u->all.ngranules;
 }
 
@@ -146,6 +158,7 @@ sift_agg_par_reader(SiftAggParDsmHdr *h)
 	r = palloc0(sizeof(*r));
 	r->refs = sift_spool_open(arena, &u->files, "refs", u->refs);
 	r->dead = sift_spool_open(arena, &u->files, "dead", u->dead);
+	r->cdview = sift_spool_open(arena, &u->files, "cdview", u->cdview);
 	r->ref = palloc0(u->width);
 	return r;
 }
@@ -157,8 +170,31 @@ sift_agg_par_reader_close(SiftAggParReader *r)
 		return;
 	sift_spool_close(r->refs);
 	sift_spool_close(r->dead);
+	sift_spool_close(r->cdview);
 	pfree(r->ref);
 	pfree(r);
+}
+
+static void *
+read_cdview(void *arg, uint32 off, MemoryContext mcxt)
+{
+	sift_phase_visit(sift_resource_id(table_delta_coverage, par_read_cdview_visits, count));
+	SiftAggParReader *r = arg;
+	uint32		hdr[4];
+	Size		body;
+	char	   *buf;
+
+	if (r == NULL || r->cdview == NULL || off == 0)
+		return NULL;
+	sift_spool_seek(r->cdview, off);
+	sift_spool_read(r->cdview, hdr, sizeof(hdr));
+	/* SiftParCdViewHdr: magic, nentries (32B each), ncov (24B each), flags */
+	body = (Size) hdr[1] * 32 + (Size) hdr[2] * 24;
+	buf = MemoryContextAlloc(mcxt, sizeof(hdr) + body);
+	memcpy(buf, hdr, sizeof(hdr));
+	if (body > 0)
+		sift_spool_read(r->cdview, buf + sizeof(hdr), body);
+	return buf;
 }
 
 static bool
@@ -201,6 +237,8 @@ sift_agg_par_begin_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, const SiftStor
 
 	*m = (Membership) {r->dead, starts[child], starts[child + 1]};
 	ops->morsel_begin_stream(scan, m->start == m->end ? NULL : contains_dead, m);
+	if (ops->morsel_set_cdview != NULL)
+		ops->morsel_set_cdview(scan, read_cdview, r);
 }
 
 static void

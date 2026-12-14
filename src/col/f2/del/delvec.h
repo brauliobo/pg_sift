@@ -18,6 +18,7 @@
 
 #define SIFT_DV_MAGIC			0x44563230U		/* "DV20" */
 #define SIFT_DV_VERSION			1
+#define SIFT_DV_VERSION_V2		2
 #define SIFT_DV_ARRAY_MAX		512
 #define SIFT_DV_BITMAP_BYTES	(SIFT_GRANULE_ROWS / 8)
 
@@ -34,6 +35,7 @@ typedef enum SiftDvKind
 #define SIFT_DV_FLAG_SINGLE_XMAX (UINT16_C(1) << 2)	/* some granule keeps one (xmax, cmax) for all its dead rows: SIFT_DVG_SINGLE_XMAX in its entry */
 #define SIFT_DV_FLAG_DELTA_TAIL	(UINT16_C(1) << 3)	/* the vector has chunks past its base: h->pad is the length of the base (col/f2/del/delvec_delta.h) */
 #define SIFT_DV_FLAG_RLE_XMAX	(UINT16_C(1) << 4)	/* some granule keeps its deleters as a palette: SIFT_DVG_RLE_XMAX in its entry */
+#define SIFT_DV_FLAG_HAS_COV	(UINT16_C(1) << 5)	/* DV v2: SiftDvCoverage + dirty-granule bitmap follow SiftDvHeaderData */
 
 /* In SiftDvGranuleEntry.kind above the kind: every dead row of the granule has the deleter that xmax_off holds once */
 #define SIFT_DVG_SINGLE_XMAX	UINT16_C(0x100)
@@ -59,6 +61,38 @@ typedef struct SiftDvHeaderData
 } SiftDvHeaderData;
 
 StaticAssertDecl(sizeof(SiftDvHeaderData) == 72, "SiftDvHeaderData must be 72 bytes");
+
+typedef struct SiftDvCoverage
+{
+	uint32		nwords;
+	uint32		bitmap_crc;
+	uint32		entries_off;
+	uint32		coverage_flags;
+} SiftDvCoverage;
+
+StaticAssertDecl(sizeof(SiftDvCoverage) == 16, "SiftDvCoverage must be 16 bytes");
+
+static inline bool
+sift_dv_hdr_is_v2(const SiftDvHeaderData *h)
+{
+	return h->version == SIFT_DV_VERSION_V2 && (h->flags & SIFT_DV_FLAG_HAS_COV) != 0;
+}
+
+static inline bool
+sift_dv_hdr_ver_ok(const SiftDvHeaderData *h)
+{
+	return h->version == SIFT_DV_VERSION || sift_dv_hdr_is_v2(h);
+}
+
+static inline uint32
+sift_dv_entries_off(const char *bytes)
+{
+	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
+
+	if (sift_dv_hdr_is_v2(h))
+		return ((const SiftDvCoverage *) (bytes + sizeof(SiftDvHeaderData)))->entries_off;
+	return sizeof(SiftDvHeaderData);
+}
 
 typedef struct SiftDvGranuleEntry
 {

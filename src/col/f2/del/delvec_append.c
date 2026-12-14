@@ -1,17 +1,22 @@
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "lib/stringinfo.h"
 
 #include "col/f2/del/delvec_delta.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/hash.h"
 #include "core/page_io.h"
 
 struct SiftDvAppend
 {
 	SiftDvHeaderData header;
+	SiftDvCoverage cov;
 	uint32		oldlen;
-	char		tail[FLEXIBLE_ARRAY_MEMBER];
+	bool		has_cov;
+	uint32		cov_bytes;
+	char		data[FLEXIBLE_ARRAY_MEMBER];	/* cov_bytes of dirty bitmap, then tail */
 };
 
 static int
@@ -136,6 +141,13 @@ sift_dv_write_delta(Relation rel, const SiftPartDesc *d, const SiftDvAppend *app
 #endif
 	head = sift_xlog_register(&x, root, 0);
 	memcpy(SiftPageGetData(head), h, sizeof(*h));
+	if (append->has_cov)
+	{
+		memcpy(SiftPageGetData(head) + sizeof(SiftDvHeaderData), &append->cov, sizeof(SiftDvCoverage));
+		if (append->cov_bytes > 0)
+			memcpy(SiftPageGetData(head) + sizeof(SiftDvHeaderData) + sizeof(SiftDvCoverage),
+				   append->data, append->cov_bytes);
+	}
 	if (first == 0)
 		pages[0] = head;
 	for (uint32 pos = oldlen; pos < h->stream_len;)
@@ -144,7 +156,7 @@ sift_dv_write_delta(Relation rel, const SiftPartDesc *d, const SiftDvAppend *app
 		uint32		n = Min(h->stream_len - pos, SIFT_PAGE_PAYLOAD - off);
 		Page		at = pages[SIFT_PAYLOAD_PAGE(pos) - first];
 
-		memcpy(SiftPageGetData(at) + off, append->tail + pos - oldlen, n);
+		memcpy(SiftPageGetData(at) + off, append->data + append->cov_bytes + pos - oldlen, n);
 		SiftPageSetUsed(at, off + n);
 		pos += n;
 	}
@@ -158,6 +170,7 @@ SiftDvAppend *
 sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *img,
 					  const SiftDvMark *marks, int n, MemoryContext cx)
 {
+	sift_phase_visit(sift_resource_id(table_delta_coverage, dv_prepare_delta_visits, count));
 	const SiftDvHeaderData *base = sift_dv_image_header(img);
 	SiftDvHeaderData h = *base;
 	const uint32 oldlen = h.stream_len;
@@ -167,10 +180,22 @@ sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *im
 	StringInfoData tail;
 	SiftDvMark *sorted;
 	SiftDvAppend *append;
-	bool fits;
+	SiftDvCoverage cov = {0};
+	uint64	   *dirty = NULL;
+	uint32		cov_bytes = 0;
+	bool		is_v2 = sift_dv_hdr_is_v2(base);
+	bool		fits;
 
 	if (d->dv_nblocks > SIFT_FSM_MAX_EXTENT)
 		return NULL;
+	if (is_v2)
+	{
+		memcpy(&cov, (const char *) base + sizeof(SiftDvHeaderData), sizeof(cov));
+		cov_bytes = (uint32) ((uint64) cov.nwords * sizeof(uint64));
+		/* Multi-page coverage bitmap (> 64,384 granules) falls back to CoW rewrite */
+		if (sizeof(SiftDvHeaderData) + sizeof(SiftDvCoverage) + (uint64) cov_bytes > SIFT_PAGE_PAYLOAD)
+			return NULL;
+	}
 	if ((uint64) d->dv_blk + d->dv_nblocks > InvalidBlockNumber)
 		SIFT_SEG_CORRUPT(rel, d->part_gen, "The deletion vector extent at block %u is outside the relation.", d->dv_blk);
 	if ((uint64) oldlen + pad + (uint64) n * sizeof(uint16) > limit)
@@ -179,12 +204,22 @@ sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *im
 	appendBinaryStringInfo(&tail, "\0\0\0", pad);
 	sorted = memcpy(palloc(n * sizeof(*sorted)), marks, n * sizeof(*sorted));
 	fits = encode_chunks(&tail, &h, sorted, n, (uint32) (limit - oldlen));
-	pfree(sorted);
 	if (!fits)
 	{
+		pfree(sorted);
 		pfree(tail.data);
 		return NULL;
 	}
+	if (is_v2 && cov_bytes > 0)
+	{
+		dirty = palloc(cov_bytes);
+		memcpy(dirty, (const char *) base + sizeof(SiftDvHeaderData) + sizeof(SiftDvCoverage), cov_bytes);
+		for (int k = 0; k < n; k++)
+			if (sorted[k].granule < h.ngranules)
+				dirty[sorted[k].granule >> 6] |= UINT64CONST(1) << (sorted[k].granule & 63);
+		cov.bitmap_crc = sift_crc32c((const char *) dirty, cov_bytes);
+	}
+	pfree(sorted);
 	h.ndead_total += n;
 	h.stream_len += tail.len;
 	if ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0)
@@ -199,10 +234,18 @@ sift_dv_prepare_delta(Relation rel, const SiftPartDesc *d, const SiftDvImage *im
 		h.crc32c = sift_dvd_base_crc(bytes, h.pad);
 		pfree(bytes);
 	}
-	append = MemoryContextAlloc(cx, offsetof(SiftDvAppend, tail) + tail.len);
+	append = MemoryContextAlloc(cx, offsetof(SiftDvAppend, data) + cov_bytes + tail.len);
 	append->header = h;
+	append->cov = cov;
 	append->oldlen = oldlen;
-	memcpy(append->tail, tail.data, tail.len);
+	append->has_cov = is_v2;
+	append->cov_bytes = cov_bytes;
+	if (dirty != NULL)
+	{
+		memcpy(append->data, dirty, cov_bytes);
+		pfree(dirty);
+	}
+	memcpy(append->data + cov_bytes, tail.data, tail.len);
 	pfree(tail.data);
 	return append;
 }

@@ -155,6 +155,8 @@ extern void sift_f2_scan_set_pin_win(IndexScanDesc scan, struct SiftPinWin *win)
 extern void sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out);
 /* A participant: the sink and the leaves it reads, as for sift_f2_scan_sink; then the runs of granules [first, first + n) of a unit, any number of times */
 extern void sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const int *leaves, int nleaves, const struct SiftPendDelIndex *staged);
+extern void sift_f2_scan_morsel_set_view(IndexScanDesc scan, const uint64 *view);
+extern void sift_f2_scan_morsel_set_cdview(IndexScanDesc scan, SiftParCdViewRead read_fn, void *arg);
 extern void sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first, uint32 n);
 
 /* A sink of sift_f2_scan_sink_maybe with a bridge: a granule that the bridge leaves a few rows of is not decoded for the predicates the chunks did not decide: its rows go to the sink undecided */

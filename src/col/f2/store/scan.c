@@ -23,6 +23,7 @@
 #include "col/f2/plan_stream.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
+#include "table/f2/col_delta/dir_cov.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/marks.h"
 #include "col/f2/part/pin_scan.h"
@@ -817,11 +818,24 @@ typedef struct MorselPart
 {
 	SiftStorePart *part;
 	const uint64 *view;
+	SiftParCdViewRead cdview_read;
+	void	   *cdview_arg;
+	void	   *cdview_buf;
 	SiftPartitionEntry e;
 	SiftPartDesc d;
 	SiftPendDelIndex *px;
 	bool		have_px;
 } MorselPart;
+
+void
+sift_f2_store_morsel_set_cdview(SiftStoreScan *s, SiftParCdViewRead read_fn, void *arg)
+{
+	if (s->morsel != NULL)
+	{
+		s->morsel->cdview_read = read_fn;
+		s->morsel->cdview_arg = arg;
+	}
+}
 
 void
 sift_f2_store_morsel_stream(SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg)
@@ -858,8 +872,18 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 
 		if (ref->cd_view_off != 0)
 		{
-			tv.cd_entries = (SiftColDeltaDirEntry *) ((const char *) m->view + ref->cd_view_off);
-			tv.ncd_entries = tv.col_delta.npages;
+			if (m->view != NULL)
+				sift_par_cdview_attach(m->view, ref->cd_view_off, &tv);
+			else if (m->cdview_read != NULL)
+			{
+				if (m->cdview_buf != NULL)
+				{
+					pfree(m->cdview_buf);
+					m->cdview_buf = NULL;
+				}
+				m->cdview_buf = m->cdview_read(m->cdview_arg, ref->cd_view_off, s->cx);
+				sift_par_cdview_attach(m->cdview_buf, 0, &tv);
+			}
 		}
 		sift_pdel_idx_release(m->px, s->staged_px);
 		m->e = sift_par_part_entry(ref);

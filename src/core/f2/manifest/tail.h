@@ -101,6 +101,7 @@ typedef struct SiftXlPartTailSet
 StaticAssertDecl(SIFT_XL_PART_TAIL_V1_SIZE == 88, "SiftXlPartTailSet v1 prefix must be 88 bytes");
 StaticAssertDecl(sizeof(SiftXlPartTailSet) == 208, "SiftXlPartTailSet must be 208 bytes");
 
+struct SiftCdCoverage;
 struct SiftColDeltaDirEntry;
 struct SiftManifestEdit;
 struct SiftPartitionEntry;
@@ -124,6 +125,9 @@ typedef struct SiftPartTailView
 	bool				has_col_delta;
 	struct SiftColDeltaDirEntry *cd_entries;
 	int					ncd_entries;
+	struct SiftCdCoverage *cd_cov;
+	uint32				ncd_cov;
+	bool				cd_cov_complete;
 	uint32				cd_mask;
 } SiftPartTailView;
 

@@ -793,6 +793,8 @@ col/f2/del/delvec.h
 col/f2/del/delvec_append.c
 col/f2/del/delvec_delta.c
 col/f2/del/delvec_delta.h
+col/f2/del/delvec_v2.c
+col/f2/del/delvec_v2.h
 col/f2/del/delvec_write.c
 col/f2/del/pend.c
 col/f2/del/pend.h

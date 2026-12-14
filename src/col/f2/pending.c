@@ -8,6 +8,7 @@
 #include "col/f2/part/vis.h"
 #include "core/check.h"
 #include "core/xid_cache.h"
+#include "table/f2/col_delta/dir_cov.h"
 
 static int
 addr_cmp(const void *a, const void *b)
@@ -66,6 +67,11 @@ sift_f2_pending_dead(Relation rel, const SiftPartitionEntry *e, Snapshot snap, i
 SiftPendDelIndex *
 sift_f2_staged_index(const uint64 *staged, int nstaged)
 {
+	if (nstaged >= 2 && staged != NULL && staged[0] == SIFT_PAR_VIEW_MAGIC)
+	{
+		nstaged = (int) staged[1];
+		staged += 2;
+	}
 	return sift_pdel_idx_chain(staged, nstaged, NULL);
 }
 

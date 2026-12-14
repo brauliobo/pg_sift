@@ -11,6 +11,7 @@
 #include "col/f2/store/scan_int.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/dir_cov.h"
 
 typedef struct UnitList
 {
@@ -93,10 +94,7 @@ sift_f2_store_par_plan(SiftStoreScan *s, SiftParPlan *out)
 			if (sift_store_part_wanted(s, s->view->tails[i].has_col_delta, &s->view->partlists[i].parts[j], dirty))
 			{
 				if (cd_view_off == 0 && tv->ncd_entries > 0)
-				{
-					cd_view_off = shared.len;
-					appendBinaryStringInfo(&shared, (const char *) tv->cd_entries, tv->ncd_entries * sizeof(*tv->cd_entries));
-				}
+					cd_view_off = sift_par_cdview_append(&shared, tv);
 				add_part_units(s, &u, e, &s->view->partlists[i].parts[j], tv, s->view->manifest_version, cd_view_off);
 			}
 	}
@@ -124,7 +122,7 @@ store_unit(void *arg, SiftPlanStream *stream, const SiftPartitionEntry *e, const
 		d = &slab;
 	}
 	if (sift_store_part_wanted(s, tv->has_col_delta, d, dirty))
-		add_part_units(s, &u, e, d, tv, version, 0);
+		add_part_units(s, &u, e, d, tv, version, stream->cd_view_off);
 }
 
 Size

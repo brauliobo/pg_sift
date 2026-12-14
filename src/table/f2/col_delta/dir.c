@@ -16,6 +16,7 @@
 #include "core/sift.h"
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/dir_cov.h"
 #include "table/f2/col_delta/xlog.h"
 
 bool
@@ -112,13 +113,18 @@ sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b)
 	entry_widen(last, b);
 	if (b->nentries > 0)
 		page_widen_xids(h, b->min_xid, b->max_xid);
-	sift_page_seal(page);
+	if (sift_cddir_page_is_v2((const char *) page))
+		sift_cddir_cov_page_widen_last(page, b);
+	else
+		sift_page_seal(page);
 }
 
 const char *
 sift_cddir_page_check(const char *page)
 {
 	const SiftColDeltaDirHdr *h;
+	bool		v2;
+
 	if (!sift_page_layout_ok(page))
 		return "a page of the directory is not laid out as a page of the index";
 	if (SiftPageGetOpaque((Page) page)->type != SIFT_PT_COL_DELTA_DIR || SiftPageGetOpaque((Page) page)->flags != 0)
@@ -126,10 +132,21 @@ sift_cddir_page_check(const char *page)
 	if (SiftPageGetUsed(page) < sizeof(*h) || !sift_page_sum_ok((Page) page))
 		return "a page of the directory does not match its checksum";
 	h = sift_cddir_page_hdr(page);
-	if (h->magic != SIFT_CDDIR_MAGIC || h->version != SIFT_CDDIR_VER || (h->flags & ~SIFT_CDDIR_CHAIN_MASK) != 0 || (h->flags == 0 && h->chain_mask != InvalidBlockNumber))
+	v2 = (h->version == SIFT_CDDIR_VER_V2 && (h->flags & SIFT_CDDIR_HAS_COV) != 0);
+	if (h->magic != SIFT_CDDIR_MAGIC ||
+		(!v2 && (h->version != SIFT_CDDIR_VER || (h->flags & ~SIFT_CDDIR_CHAIN_MASK) != 0 || (h->flags == 0 && h->chain_mask != InvalidBlockNumber))) ||
+		(v2 && (h->flags & ~(SIFT_CDDIR_CHAIN_MASK | SIFT_CDDIR_HAS_COV)) != 0))
 		return "a page of the directory has a header this format does not have";
-	if (h->nentries < 1 || h->nentries > SIFT_CDDIR_MAX_ENTRIES || h->nentries > h->total_delta_pages || SiftPageGetUsed(page) != sizeof(*h) + (Size) h->nentries * sizeof(SiftColDeltaDirEntry))
+	if (h->nentries < 1 || h->nentries > SIFT_CDDIR_MAX_ENTRIES || h->nentries > h->total_delta_pages ||
+		(!v2 && SiftPageGetUsed(page) != sizeof(*h) + (Size) h->nentries * sizeof(SiftColDeltaDirEntry)))
 		return "a page of the directory holds a count of entries it does not have room for";
+	if (v2)
+	{
+		const char *cwhy = sift_cddir_cov_page_check(page);
+
+		if (cwhy != NULL)
+			return cwhy;
+	}
 	if ((h->total_delta_pages == h->nentries) != (h->next_dir_blk == InvalidBlockNumber))
 		return "a page of the directory is not as deep as its links say";
 	for (uint32 i = 0; i < h->nentries; i++)
@@ -144,15 +161,6 @@ sift_cddir_page_check(const char *page)
 }
 
 /* ---- reading ---- */
-
-/* A vector of blocks that holds 4 and doubles when n (a power of two from 4 on) are in it */
-static BlockNumber *
-grow_blks(BlockNumber *v, int n)
-{
-	if (v == NULL)
-		return palloc(sizeof(BlockNumber) * 4);
-	return n >= 4 && (n & (n - 1)) == 0 ? repalloc(v, sizeof(BlockNumber) * 2 * n) : v;
-}
 
 /* The pages of the chain the entries of a directory page count, [*lo, *hi): newest head may grow in place past captured npages */
 const char *
@@ -170,109 +178,24 @@ sift_cddir_page_span(const char *page, int npages, bool newest, int *lo, int *hi
 	return NULL;
 }
 
-static const char *
-read_dir_chain(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start,
-			   BlockNumber **dir_blks, int *ndir, SiftColDeltaDirEntry *entries)
+const char *
+sift_cddir_read_selected(const SiftColDeltaDirEntry *ent, int n, const uint8 *wanted, int keep,
+						 const SiftColDeltaPageReader *reader, SiftColDeltaChain *out)
 {
-	char	   *buf = palloc(BLCKSZ);
-	BlockNumber blk = anchor->delta_head_blkno;
+	sift_phase_visit(sift_resource_id(table_delta_coverage, cddir_read_selected_visits, count));
 	const char *why = NULL;
-	int			filled = anchor->npages;
 
-	*dir_blks = NULL;
-	*ndir = 0;
-	while (filled > start && why == NULL)
-	{
-		int			lo;
-		int			hi;
-		CHECK_FOR_INTERRUPTS();
-		why = blk == InvalidBlockNumber ? "the directory of a chain is shorter than its anchor says" : reader->read_dir(reader->ctx, blk, buf);
-		if (why == NULL)
-			why = sift_cddir_page_span(buf, anchor->npages, *ndir == 0, &lo, &hi);
-		if (why == NULL && hi != filled)
-			why = "a page of the directory does not hold the pages its anchor counts";
-		if (why != NULL)
-			break;
-		*dir_blks = grow_blks(*dir_blks, *ndir);
-		(*dir_blks)[(*ndir)++] = blk;
-		if (entries != NULL)
-			memcpy(entries + lo, sift_cddir_page_entries(buf), (hi - lo) * sizeof(*entries));
-		filled = lo;
-		blk = sift_cddir_page_hdr(buf)->next_dir_blk;
-	}
-	pfree(buf);
-	if (why == NULL && start == 0 && blk != InvalidBlockNumber)
-		why = "the directory of a chain is longer than its anchor says";
-	if (why != NULL && *dir_blks != NULL)
-	{
-		pfree(*dir_blks);
-		*dir_blks = NULL;
-		*ndir = 0;
-	}
-	return why;
-}
-
-const char *
-sift_cddir_chain_blocks(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, BlockNumber **dir_blks, int *ndir)
-{
-	return read_dir_chain(anchor, reader, start, dir_blks, ndir, NULL);
-}
-
-const char *
-sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, int start, const BlockNumber *dir_blks, int ndir, SiftCddirEntryVisit visit, void *arg)
-{
-	char	   *buf = palloc(BLCKSZ);
-	const char *why = NULL;
-	int			next = start;
-	for (int k = ndir - 1; k >= 0 && why == NULL; k--)
-	{
-		int			lo;
-		int			hi;
-		CHECK_FOR_INTERRUPTS();
-		why = reader->read_dir(reader->ctx, dir_blks[k], buf);
-		if (why == NULL)
-			why = sift_cddir_page_span(buf, anchor->npages, k == 0, &lo, &hi);
-		if (why == NULL && (k == ndir - 1 ? lo > start || hi <= start : lo != next))
-			why = "a page of the directory does not hold the pages its anchor counts";
-		if (why != NULL)
-			break;
-		for (int i = Max(lo, start); i < hi && why == NULL; i++)
-			why = visit(arg, i, &sift_cddir_page_entries(buf)[i - lo]);
-		next = hi;
-	}
-	pfree(buf);
-	return why;
-}
-
-const char *
-sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir)
-{
-	SiftColDeltaDirEntry *ent = palloc(sizeof(*ent) * anchor->npages);
-	const char *why = read_dir_chain(anchor, reader, 0, dir_blks, ndir, ent);
-
-	if (why != NULL)
-		pfree(ent);
-	else
-		*entries = ent;
-	return why;
-}
-
-const char *
-sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out)
-{
-	const char *why = NULL;
-	int			keep = 0;
-	for (int i = 0; i < n; i++)
-		keep += sift_cddir_entry_wanted(&ent[i], prune);
 	/* MEM[MEM-TBL-15]: caller-scoped col_delta chain arena (the pages the prune keeps * 8 KB; freed by chain_free) */
 	out->arena = palloc((Size) Max(keep, 1) * BLCKSZ);
 	out->blks = palloc(sizeof(BlockNumber) * Max(keep, 1));
 	out->nchain = n;
 	for (int i = 0; i < n && why == NULL; i++)
 	{
-		char	   *dst = out->arena + (Size) out->npages * BLCKSZ;
-		if (!sift_cddir_entry_wanted(&ent[i], prune))
+		char	   *dst;
+
+		if (!wanted[i])
 			continue;
+		dst = out->arena + (Size) out->npages * BLCKSZ;
 		CHECK_FOR_INTERRUPTS();
 		why = reader->read(reader->ctx, ent[i].blkno, dst);
 		if (why == NULL)
@@ -285,13 +208,36 @@ sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDel
 }
 
 const char *
+sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out)
+{
+	sift_phase_visit(sift_resource_id(table_delta_coverage, cddir_read_entries_visits, count));
+	uint8	   *wanted = palloc0((Size) Max(n, 1));
+	int			keep = 0;
+	const char *why;
+
+	for (int i = 0; i < n; i++)
+		keep += (wanted[i] = sift_cddir_entry_wanted(&ent[i], prune));
+	why = sift_cddir_read_selected(ent, n, wanted, keep, reader, out);
+	pfree(wanted);
+	return why;
+}
+
+const char *
 sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out)
 {
 	SiftColDeltaDirEntry *ent;
-	const char *why = sift_cddir_chain_entries(anchor, reader, &ent, &out->dir_blks, &out->ndir);
+	SiftCdCoverage *cov = NULL;
+	uint32		ncov = 0;
+	bool		cov_complete = false;
+	const char *why = sift_cddir_chain_entries_cov(anchor, reader, &ent, &cov, &ncov, &cov_complete, &out->dir_blks, &out->ndir);
+
 	if (why != NULL)
 		return why;
-	why = sift_cddir_read_entries(ent, anchor->npages, reader, prune, out);
+	why = cov_complete
+		? sift_cddir_read_entries_cov(ent, anchor->npages, cov, ncov, reader, prune, out)
+		: sift_cddir_read_entries(ent, anchor->npages, reader, prune, out);
+	if (cov != NULL)
+		pfree(cov);
 	pfree(ent);
 	return why;
 }
@@ -307,32 +253,6 @@ sift_col_delta_chain_extents(const SiftColDeltaChain *c, int *n)
 		x[c->npages + i] = (SiftExtent) {c->dir_blks[i], 1};
 	*n = c->npages + c->ndir;
 	return x;
-}
-
-static const char *
-sift_cddir_promote_entries(BlockNumber head, int n, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry *entries, FullTransactionId *min_xid, FullTransactionId *max_xid)
-{
-	char	   *buf = palloc(BLCKSZ);
-	const char *why = NULL;
-	BlockNumber blk = head;
-	for (int i = n - 1; i >= 0 && why == NULL; i--)
-	{
-		why = reader->read(reader->ctx, blk, buf);
-		if (why == NULL)
-			why = sift_col_delta_page_check(buf);
-		if (why == NULL)
-			why = sift_col_delta_check_link(buf, i + 1, i == 0 ? InvalidBlockNumber : sift_col_delta_page_hdr(buf)->prev_blk);
-		if (why == NULL)
-		{
-			entries[i] = sift_cddir_entry_of_page(blk, buf);
-			if (!FullTransactionIdIsValid(*min_xid) || FullTransactionIdPrecedes(sift_col_delta_page_hdr(buf)->min_xid, *min_xid))
-				*min_xid = sift_col_delta_page_hdr(buf)->min_xid;
-			*max_xid = sift_fxid_max(*max_xid, sift_col_delta_page_hdr(buf)->max_xid);
-		}
-		blk = sift_col_delta_page_hdr(buf)->prev_blk;
-	}
-	pfree(buf);
-	return why;
 }
 
 /* ---- the writer of a chain on disk ---- */
@@ -489,7 +409,17 @@ append_in_place(SiftColDeltaDiskChain *d, BlockNumber head, BlockNumber dir_head
 		return false;
 	}
 	if (dir_head != InvalidBlockNumber)
+	{
 		dbuf = sift_blk_read(rel, dir_head, BUFFER_LOCK_EXCLUSIVE);
+		if (!sift_cddir_cov_can_widen_last((const char *) BufferGetPage(dbuf), batch))
+		{
+			UnlockReleaseBuffer(dbuf);
+			UnlockReleaseBuffer(buf);
+			if (batch == &part)
+				sift_col_delta_batch_free(&part);
+			return false;
+		}
+	}
 	sift_col_delta_xlog_append(rel, buf, dbuf, batch);
 	d->chain_mask |= sift_cd_chain_mask(batch->attnum_bloom);
 	(void) pg_atomic_fetch_add_u64(counter, 1);
@@ -690,6 +620,8 @@ sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int n
 {
 	BlockNumber blk;
 	SiftColDeltaDirEntry ent[SIFT_CDDIR_FLAT_PAGES];
+	SiftCdCoverage *cov = NULL;
+	uint32		ncov = 0;
 	SiftColDeltaDiskReader d = {.rel = rel,.part_id = part_id};
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	const char *why;
@@ -697,11 +629,16 @@ sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int n
 				hi = InvalidFullTransactionId;
 
 	SIFT_INVARIANT(npages >= 1 && npages <= SIFT_CDDIR_FLAT_PAGES, "a chain the directory is made for is not a short flat chain");
-	why = sift_cddir_promote_entries(data_head, npages, &reader, ent, &lo, &hi);
+	why = sift_cddir_cov_promote_entries(data_head, npages, &reader, ent, &cov, &ncov, &lo, &hi);
 	if (why != NULL)
 		SIFT_CORRUPT(rel, "%s (partition %u).", why, part_id);
 	blk = sift_fsm_alloc_meta_page(rel);
-	format_dir_page(rel, blk, part_id, InvalidBlockNumber, 0, 0, ent, npages, lo, hi);
+	if (sizeof(SiftColDeltaDirHdr) + (Size) npages * sizeof(SiftColDeltaDirEntry) + sizeof(SiftCdCovHdr) + (Size) ncov * sizeof(SiftCdCoverage) <= SIFT_PAGE_PAYLOAD)
+		sift_cddir_cov_format_page_gen(rel, blk, sift_manifest_new_gen(rel, 1), part_id, InvalidBlockNumber, 0, 0, ent, npages, cov, ncov, lo, hi);
+	else
+		format_dir_page(rel, blk, part_id, InvalidBlockNumber, 0, 0, ent, npages, lo, hi);
+	if (cov != NULL)
+		pfree(cov);
 	return blk;
 }
 
@@ -769,15 +706,19 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	const char *pg = (const char *) BufferGetPage(buf);
 	const char *why = sift_cddir_page_check(pg);
 	SiftColDeltaDirHdr old_h = {0};
+	bool		old_is_v2;
 	int			fit;
 	SiftColDeltaDirEntry *cow_ents = NULL;
 	SiftColDeltaDirEntry *ents;
+	SiftCdCoverage *all_cov = NULL;
+	uint32		all_ncov = 0;
 	uint32		total, prefix;
 	BlockNumber volatile head = dir_head;
 	BlockNumber * volatile created = NULL;
 	int volatile ncreated = 0;
 	Buffer volatile tbuf = InvalidBuffer;
 	BlockNumber * volatile ovf_blks = NULL;
+	int * volatile ovf_takes = NULL;
 	uint32		holdoff = InterruptHoldoffCount;
 	MemoryContext old_cx = CurrentMemoryContext;
 
@@ -788,11 +729,18 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		SIFT_CORRUPT(rel, "%s (partition %u).", why, part_id);
 	}
 	old_h = *sift_cddir_page_hdr(pg);
+	old_is_v2 = sift_cddir_page_is_v2(pg);
 	prefix = sift_cddir_prefix(&old_h);
 	fit = Min(n, SIFT_CDDIR_MAX_ENTRIES - (int) old_h.nentries);
 	ents = palloc(Max(n, 1) * sizeof(SiftColDeltaDirEntry));
 	for (int i = 0; i < n; i++)
 		ents[i] = sift_cddir_entry_of_batch(blks[i], &parts[i]);
+	if (old_is_v2)
+	{
+		all_cov = sift_cddir_cov_batches_extract(rel, blks, parts, n, old_h.total_delta_pages, &all_ncov);
+		if (cow || !sift_cddir_cov_page_room(pg, fit, all_ncov))
+			fit = 0;
+	}
 	if (inplace_tail && fit == n)
 	{
 		uint16		tbits = batches_tail_bits(parts, n);
@@ -807,6 +755,8 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 			bool		held_fail = strstr(sift_test_dsm_fail, "manifest_held") != NULL;
 
 			UnlockReleaseBuffer(buf); pfree(ents);
+			if (all_cov != NULL)
+				pfree(all_cov);
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("%s", held_fail ? "sift test: the commit fails after its hold (manifest_held)" : "sift test: col_delta dir commit failed (col_delta_dir_commit)")));	/* check-errors: allow */
 		}
 #endif
@@ -814,13 +764,15 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		parts_xid_range(parts, n, &lo, &hi);
 		xl = (SiftXlCddirAppend) {
 			.min_xid = lo,.max_xid = hi,.prev_total_delta_pages = old_h.total_delta_pages,
-			.nentries = (uint16) n,.flags = SIFT_XL_CDDIR_HAS_TAIL | tbits,
+			.nentries = (uint16) n,.flags = SIFT_XL_CDDIR_HAS_TAIL | tbits | (old_is_v2 ? SIFT_XL_CDDIR_V2_COV : 0),
 		};
-		sift_cddir_xlog_append(rel, buf, tbuf_fit, &xl, NULL, ents);
+		sift_cddir_xlog_append(rel, buf, tbuf_fit, &xl, NULL, ents, all_cov, all_ncov);
 		UnlockReleaseBuffer(tbuf_fit);
 		UnlockReleaseBuffer(buf);
 		*tail_committed = true;
 		*superseded = false;
+		if (all_cov != NULL)
+			pfree(all_cov);
 		pfree(ents);
 		*created_out = NULL;
 		*ncreated_out = 0;
@@ -838,7 +790,10 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		FullTransactionId lo, hi;
 
 		parts_xid_range(parts, fit, &lo, &hi);
-		sift_cddir_page_append_batch(page, ents, fit, old_h.total_delta_pages, lo, hi);
+		if (old_is_v2)
+			sift_cddir_cov_page_append(page, ents, fit, all_cov, all_ncov, old_h.total_delta_pages, lo, hi);
+		else
+			sift_cddir_page_append_batch(page, ents, fit, old_h.total_delta_pages, lo, hi);
 #ifdef SIFT_TESTING
 		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "legacy_delta_header") != NULL)
 		{
@@ -864,6 +819,8 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		UnlockReleaseBuffer(buf);
 		*superseded = fit > 0;
 	}
+	if (all_cov != NULL)
+		pfree(all_cov);
 	if (!inplace_tail)
 		prefix = sift_cddir_widen(prefix, ents, fit);
 	total = old_h.total_delta_pages + (fit > 0 && !cow && !inplace_tail ? (uint32) fit : 0);
@@ -876,9 +833,29 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 
 		if (inplace_tail)
 		{
-			int			novf = (n + SIFT_CDDIR_MAX_ENTRIES - 1) / SIFT_CDDIR_MAX_ENTRIES;
+			int			novf = 0;
+			int		   *takes = palloc((Size) Max(n, 1) * sizeof(int));
 			uint64		gen0;
 
+			ovf_takes = takes;
+
+			for (int at = 0; at < n; )
+			{
+				int			tk;
+
+				if (old_is_v2)
+				{
+					SiftCdCoverage *tc = NULL;
+					uint32		tnc = 0;
+
+					tk = sift_cddir_cov_chunk_take(rel, blks + at, parts + at, n - at, total + (uint32) at, &tc, &tnc);
+					pfree(tc);
+				}
+				else
+					tk = Min(n - at, SIFT_CDDIR_MAX_ENTRIES);
+				takes[novf++] = tk;
+				at += tk;
+			}
 			ovf_blks = palloc((Size) novf * sizeof(BlockNumber));
 			for (int k = 0; k < novf; k++)
 			{
@@ -895,14 +872,18 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 			if (sift_test_dsm_fail != NULL && (strstr(sift_test_dsm_fail, "col_delta_dir_commit") != NULL || strstr(sift_test_dsm_fail, "manifest_held") != NULL))
 				ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("%s", strstr(sift_test_dsm_fail, "manifest_held") != NULL ? "sift test: the commit fails after its hold (manifest_held)" : "sift test: col_delta dir commit failed (col_delta_dir_commit)")));	/* check-errors: allow */
 #endif
-			for (int k = 0, at = 0; k < novf; k++, at += SIFT_CDDIR_MAX_ENTRIES)
+			for (int k = 0, at = 0; k < novf; at += takes[k], k++)
 			{
-				int			take = Min(n - at, SIFT_CDDIR_MAX_ENTRIES);
+				int			take = takes[k];
 				FullTransactionId lo,
 							hi;
 				bool		last_chunk = (k == novf - 1);
 				BlockNumber ovf_blk = ovf_blks[k];
+				SiftCdCoverage *ccov = NULL;
+				uint32		cncov = 0;
 
+				if (old_is_v2)
+					ccov = sift_cddir_cov_batches_extract(rel, blks + at, parts + at, take, total, &cncov);
 				parts_xid_range(parts + at, take, &lo, &hi);
 				if (last_chunk)
 				{
@@ -910,21 +891,27 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 					SiftXlCddirNewHdr nh = {.gen = gen0 + (uint64) k,.part_id = part_id,.next_dir_blk = head,.prefix = prefix};
 					SiftXlCddirAppend xl = {
 						.min_xid = lo,.max_xid = hi,.prev_total_delta_pages = total,
-						.nentries = (uint16) take,.flags = SIFT_XL_CDDIR_NEW_PAGE | SIFT_XL_CDDIR_PREFIX | SIFT_XL_CDDIR_HAS_TAIL | tbits,
+						.nentries = (uint16) take,.flags = SIFT_XL_CDDIR_NEW_PAGE | SIFT_XL_CDDIR_PREFIX | SIFT_XL_CDDIR_HAS_TAIL | tbits | (old_is_v2 ? SIFT_XL_CDDIR_V2_COV : 0),
 					};
 
-					sift_cddir_xlog_append(rel, ovf_buf, tbuf, &xl, &nh, ents + at);
+					sift_cddir_xlog_append(rel, ovf_buf, tbuf, &xl, &nh, ents + at, ccov, cncov);
 					UnlockReleaseBuffer(tbuf);
 					tbuf = InvalidBuffer;
 					UnlockReleaseBuffer(ovf_buf);
 					*tail_committed = true;
 				}
+				else if (old_is_v2)
+					sift_cddir_cov_format_page_gen(rel, ovf_blk, gen0 + (uint64) k, part_id, head, total, prefix, ents + at, take, ccov, cncov, lo, hi);
 				else
 					format_dir_page_gen(rel, ovf_blk, gen0 + (uint64) k, part_id, head, total, prefix, ents + at, take, lo, hi);
+				if (ccov != NULL)
+					pfree(ccov);
 				prefix = sift_cddir_widen(prefix, ents + at, take);
 				head = ovf_blk;
 				total += (uint32) take;
 			}
+			pfree(takes);
+			ovf_takes = NULL;
 			pfree(ovf_blks);
 			ovf_blks = NULL;
 		}
@@ -949,9 +936,11 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 				head = cow_blk;
 				total += (uint32) fit;
 			}
-			for (int at = fit; at < n; at += SIFT_CDDIR_MAX_ENTRIES)
+			for (int at = fit; at < n; )
 			{
-				int			take = Min(n - at, SIFT_CDDIR_MAX_ENTRIES);
+				SiftCdCoverage *ccov = NULL;
+				uint32		cncov = 0;
+				int			take = old_is_v2 ? sift_cddir_cov_chunk_take(rel, blks + at, parts + at, n - at, total, &ccov, &cncov) : Min(n - at, SIFT_CDDIR_MAX_ENTRIES);
 				FullTransactionId lo,
 							hi;
 				BlockNumber ovf_blk;
@@ -961,10 +950,16 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 				disk_track_blk(&c_blks, &c_n, &c_cap, ovf_blk);
 				created = c_blks;
 				ncreated = c_n;
-				format_dir_page(rel, ovf_blk, part_id, head, total, prefix, ents + at, take, lo, hi);
+				if (old_is_v2)
+					sift_cddir_cov_format_page_gen(rel, ovf_blk, sift_manifest_new_gen(rel, 1), part_id, head, total, prefix, ents + at, take, ccov, cncov, lo, hi);
+				else
+					format_dir_page(rel, ovf_blk, part_id, head, total, prefix, ents + at, take, lo, hi);
+				if (ccov != NULL)
+					pfree(ccov);
 				prefix = sift_cddir_widen(prefix, ents + at, take);
 				head = ovf_blk;
 				total += (uint32) take;
+				at += take;
 			}
 		}
 	}
@@ -977,6 +972,8 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 		MemoryContextSwitchTo(old_cx);
 		edata = CopyErrorData();
 		FlushErrorState();
+		if (ovf_takes != NULL)
+			pfree(ovf_takes);
 		if (ovf_blks != NULL)
 			pfree(ovf_blks);
 		HOLD_INTERRUPTS();

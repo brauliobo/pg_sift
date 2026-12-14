@@ -18,6 +18,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/dir_cov.h"
 
 #define PT(p)	((const SiftPartTailPageData *) SiftPageGetData(p))
 
@@ -353,6 +354,9 @@ load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailV
 	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&d);
 	BlockNumber *dir_blks = NULL;
 	SiftColDeltaDirEntry *entries = NULL;
+	SiftCdCoverage *cov = NULL;
+	uint32		ncov = 0;
+	bool		cov_complete = false;
 	int			ndir = 0;
 	const char *why;
 	MemoryContext old;
@@ -361,7 +365,7 @@ load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailV
 		return;
 	d.head_mask = &v->cd_mask;
 	old = MemoryContextSwitchTo(mcxt);
-	why = sift_cddir_chain_entries(&v->col_delta, &reader, &entries, &dir_blks, &ndir);
+	why = sift_cddir_chain_entries_cov(&v->col_delta, &reader, &entries, &cov, &ncov, &cov_complete, &dir_blks, &ndir);
 	MemoryContextSwitchTo(old);
 	if (dir_blks != NULL)
 		pfree(dir_blks);
@@ -374,6 +378,9 @@ load_cddir_for_view(Relation rel, uint32 part_id, uint64 snap_ver, SiftPartTailV
 	}
 	v->cd_entries = entries;
 	v->ncd_entries = v->col_delta.npages;
+	v->cd_cov = cov;
+	v->ncd_cov = ncov;
+	v->cd_cov_complete = cov_complete;
 }
 
 #ifdef SIFT_TESTING

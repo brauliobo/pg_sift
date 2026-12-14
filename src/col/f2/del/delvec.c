@@ -672,7 +672,7 @@ bool
 sift_dv_walk_next(SiftDvWalk *w, SiftDvGran *g)
 {
 	const SiftDvHeaderData *h = (const SiftDvHeaderData *) w->bytes;
-	const SiftDvGranuleEntry *ent = (const SiftDvGranuleEntry *) (w->bytes + sizeof(*h));
+	const SiftDvGranuleEntry *ent = (const SiftDvGranuleEntry *) (w->bytes + sift_dv_entries_off(w->bytes));
 	const SiftDv *tail = w->tail;
 	uint32		e = w->e,
 				gid;

@@ -13,6 +13,7 @@
 #include "core/page_io.h"
 #include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/dir_cov.h"
 
 typedef struct PointCursor
 {
@@ -398,6 +399,14 @@ sift_col_delta_point(Relation rel, uint32 part_id, const SiftPartTailView *tv, u
 	bool		indexed = tv->col_delta.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
 	PointCursor cur;
 
+	if (target->part_gen != 0 && tv->cd_cov_complete &&
+		!sift_cddir_cov_granule_dirty(tv->cd_cov, tv->ncd_cov, target->part_gen, target->granule_id))
+	{
+#ifdef SIFT_TESTING
+		sift_test_cddir_v2_neg_hits++;
+#endif
+		return;
+	}
 	q.hash = q.reverse ? tid_hash(target->tid) : row_hash(target->part_gen, target->granule_id, target->row_ordinal);
 	r.reader = sift_col_delta_disk_reader(&r.disk);
 	r.page = palloc(BLCKSZ);

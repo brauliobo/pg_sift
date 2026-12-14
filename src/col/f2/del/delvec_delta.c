@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/del/delvec_v2.h"
 #include "core/f2/meta.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
@@ -28,23 +29,6 @@
 #endif
 
 #define DV_HDR(pg)	((SiftDvHeaderData *) SiftPageGetData(pg))
-
-uint32
-sift_dvd_base_crc(const char *bytes, uint32 base_len)
-{
-	/* check-memory: allow the base vector copy while computing its delta-tail checksum */
-	char	   *tmp = MemoryContextAllocHuge(CurrentMemoryContext, base_len);
-	uint32		crc;
-
-	memcpy(tmp, bytes, base_len);
-	memset(tmp + offsetof(SiftDvHeaderData, xid_min), 0, 2 * sizeof(FullTransactionId));
-	memset(tmp + offsetof(SiftDvHeaderData, ndead_total), 0, sizeof(uint64));
-	memset(tmp + offsetof(SiftDvHeaderData, stream_len), 0, sizeof(uint32));
-	memset(tmp + offsetof(SiftDvHeaderData, pad), 0, sizeof(uint32));
-	crc = sift_crc32c(tmp + 12, base_len - 12);
-	pfree(tmp);
-	return crc;
-}
 
 /* ---- deserialize ---- */
 
@@ -434,35 +418,17 @@ sift_dvd_read_tail(SiftDv *dv, const char *bytes, uint32 from, uint32 len, const
 	return why;
 }
 
-const char *
-sift_dvd_check_stream(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, uint32 *base_len)
-{
-	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-	bool		tail;
-
-	if (len < sizeof(SiftDvHeaderData) || h->magic != SIFT_DV_MAGIC || h->version != SIFT_DV_VERSION || h->stream_len != len)
-		return "the deletion vector has the wrong magic or size";
-	tail = (h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0;
-	if (tail && (h->pad < sizeof(SiftDvHeaderData) || h->pad > len || (h->pad & 3) != 0))
-		return "the delta tail of the deletion vector starts outside it";
-	*base_len = tail ? h->pad : len;
-	if (h->crc32c != (tail ? sift_dvd_base_crc(bytes, *base_len) : sift_crc32c(bytes + 12, len - 12)))
-		return "the deletion vector has the wrong checksum";
-	if (h->part_gen != part_gen || h->dv_gen != dv_gen || sizeof(SiftDvHeaderData) + (uint64) h->ndirty_granules * sizeof(SiftDvGranuleEntry) > *base_len)
-		return "the deletion vector belongs to another part or generation";
-	return NULL;
-}
-
 SiftDv *
 sift_dvd_deserialize(const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, const uint16 *granule_rows, const SiftDvOps *ops, const char **why)
 {
 	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-	const SiftDvGranuleEntry *ent = (const SiftDvGranuleEntry *) (bytes + sizeof(SiftDvHeaderData));
+	const SiftDvGranuleEntry *ent;
 	SiftDv	   *dv;
 	uint32		base_len = 0;
 
 	if ((*why = sift_dvd_check_stream(bytes, len, part_gen, dv_gen, &base_len)) != NULL)
 		return NULL;
+	ent = (const SiftDvGranuleEntry *) (bytes + sift_dv_entries_off(bytes));
 	dv = palloc0(sizeof(SiftDv));
 	dv->part_gen = part_gen;
 	dv->dv_gen = dv_gen;
@@ -628,7 +594,7 @@ dv_head(Relation rel, BlockNumber blk, uint64 gen, Buffer *buf)
 	*buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
 	sift_page_expect(rel, BufferGetPage(*buf), blk, SIFT_PT_DELVEC, gen, SIFT_PART_ID_ANY);
 	h = DV_HDR(BufferGetPage(*buf));
-	if (h->magic != SIFT_DV_MAGIC || h->version != SIFT_DV_VERSION ||
+	if (h->magic != SIFT_DV_MAGIC || !sift_dv_hdr_ver_ok(h) ||
 		((h->flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 && (h->pad < sizeof(SiftDvHeaderData) || h->pad > h->stream_len || (h->pad & 3) != 0)))
 		SIFT_CORRUPT(rel, "Block %u: the deletion vector has the wrong magic or a tail outside its stream.", blk);
 	return h;
@@ -693,9 +659,12 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 	const SiftDvHeaderData *h;
 	uint64	   *bits = dirty_bits;
 	bool		own = false;
+	uint32		cov_ndirty = 0;
 
 	if (d->dv_blk == InvalidBlockNumber)
 		return 0;
+	if (sift_dv_v2_dirty_granules(rel, d, ngranules, dirty_bits, &cov_ndirty))
+		return cov_ndirty;
 	h = dv_head(rel, d->dv_blk, d->dv_gen, &buf);
 	if (dirty_bits == NULL && (h->flags & SIFT_DV_FLAG_DELTA_TAIL) == 0)
 	{

@@ -54,6 +54,12 @@ typedef struct SiftF2PartPin
 	uint64		dv_gen;
 	uint32		dv_len;			/* the bytes of the vector the pin decoded, delta tail included: a delta changes them and not dv_gen */
 	SiftDv	   *dv;
+	uint64	   *dv_cov_bits;	/* DV v2 dirty-granule bitmap cached in pin->cx (NULL if v1 or not yet read) */
+	uint32		dv_cov_nwords;
+	uint32		dv_cov_len;
+	uint64		dv_cov_gen;
+	BlockNumber dv_cov_blk;
+	bool		dv_cov_valid;
 
 	/* What a scan reads of the part before a granule (f2_part_pin_scan.c), read when first asked for */
 	SiftVariantExcSummary *exc;

@@ -35,6 +35,8 @@ index_morsels(SiftAggScan *s, const uint64 *dead, uint32 n, bool (*lookup) (void
 	const SiftPendDelIndex *px = lookup ? sift_pdel_lookup(lookup, arg) : sift_f2_staged_index(dead, n);
 
 	sift_f2_scan_morsel_begin(s->scan, sift_f2_agg_sink, s, s->leaves, s->nleaves, px);
+	if (dead != NULL)
+		sift_f2_scan_morsel_set_view(s->scan, dead);
 	MemoryContextSwitchTo(old);
 }
 
@@ -46,6 +48,16 @@ sift_agg_scan_morsel_stream(SiftAggScan *s, bool (*lookup) (void *, uint64), voi
 		index_morsels(s, NULL, 0, lookup, arg);
 	else
 		sift_f2_store_morsel_stream(s->store_scan, lookup, arg);
+}
+
+void
+sift_agg_scan_morsel_set_cdview(SiftAggScan *s, SiftParCdViewRead read_fn, void *arg)
+{
+	sift_phase_visit(sift_resource_id(table_delta_coverage, agg_morsel_set_cdview_visits, count));
+	if (s->scan != NULL)
+		sift_f2_scan_morsel_set_cdview(s->scan, read_fn, arg);
+	else
+		sift_f2_store_morsel_set_cdview(s->store_scan, read_fn, arg);
 }
 
 void

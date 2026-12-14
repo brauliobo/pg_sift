@@ -3933,12 +3933,10 @@ col/f2/del/delvec.c	allocate*3 loop*4 read*3	read_stream
 col/f2/del/delvec.c	allocate*4 loop*2	sift_dv_settle
 col/f2/del/delvec.c	loop	gran_unabort marks_run raw_dead sift_dv_conflict_out sift_dv_find sift_dv_granule sift_dv_image_dead sift_dv_image_merge sift_dv_mask64 sift_dv_ndead sift_dv_visible_rows sift_dv_walk_end xmax_bounds
 col/f2/del/delvec.h	loop	sift_dv_cursor_find
-col/f2/del/delvec_append.c	allocate*3	sift_dv_prepare_delta
 col/f2/del/delvec_append.c	loop*2	encode_chunks
 col/f2/del/delvec_append.c	loop*2 read write	sift_dv_write_delta
 col/f2/del/delvec_append.c	read	sift_dv_stream_untailed
 col/f2/del/delvec_append.c	read write	tail_page
-col/f2/del/delvec_delta.c	allocate	sift_dvd_base_crc
 col/f2/del/delvec_delta.c	allocate loop	bucket_add sift_dv_consolidate sift_dvd_deserialize_packed
 col/f2/del/delvec_delta.c	allocate loop*2	buckets_rehash fold_prepare sift_dvd_read_tail
 col/f2/del/delvec_delta.c	allocate loop*3	buckets_apply sift_dv_dirty_granules
@@ -6234,11 +6232,9 @@ table/f2/col_delta/compact.c	allocate*2	seen_patch
 table/f2/col_delta/compact.c	allocate*5 loop*3	walk_back
 table/f2/col_delta/compact.c	loop	carry_put in_sorted page_recs record_overwritten
 table/f2/col_delta/compact.c	loop*2	sift_col_delta_carry_feed stream_records
-table/f2/col_delta/dir.c	allocate	sift_cddir_chain_entries
-table/f2/col_delta/dir.c	allocate loop	disk_commit_anchor disk_release_blks_quiet read_dir_chain sift_cddir_promote_entries
-table/f2/col_delta/dir.c	allocate loop*2	sift_cddir_chain_walk sift_col_delta_chain_extents
-table/f2/col_delta/dir.c	allocate*2	disk_track_blk grow_blks
-table/f2/col_delta/dir.c	allocate*2 loop*2	sift_cddir_read_entries
+table/f2/col_delta/dir.c	allocate loop	disk_commit_anchor disk_release_blks_quiet
+table/f2/col_delta/dir.c	allocate loop*2	sift_col_delta_chain_extents
+table/f2/col_delta/dir.c	allocate*2	disk_track_blk
 table/f2/col_delta/dir.c	callback	disk_append_head disk_dir_data_head disk_dir_promote disk_new_page disk_reserve_gens
 table/f2/col_delta/dir.c	callback loop	disk_dir_add
 table/f2/col_delta/dir.c	loop	batches_tail_bits disk_has_alloc parts_xid_range sift_cddir_page_check

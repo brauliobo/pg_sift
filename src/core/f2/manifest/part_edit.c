@@ -357,10 +357,12 @@ sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
 		m->total_l0 += ch->d_l0;
 	if (ch->set_scopes)
 		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
-	m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) |
+	m->common.compat_flags |= (ch->set_cd_dir ? (SIFT_COMPAT_COL_DELTA_DIR | SIFT_F23_CDDIR_V2) : 0) |
 		(ch->set_part_tail ? SIFT_COMPAT_PART_TAIL : 0) |
 		(ch->set_ptal_v2 ? SIFT_F23_PTAL_V2 : 0) |
 		(sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
+	if (ch->set_cd_dir && m->common.format_minor < SIFT_F2_FMT_2_3)
+		m->common.format_minor = SIFT_F2_FMT_2_3;
 	if (ch->set_tier)
 		sift_mf_apply_tier(m, ch);
 	m->oldest_active_xid = sift_mf_older_active(m->oldest_active_xid, ch->new_min_xid);

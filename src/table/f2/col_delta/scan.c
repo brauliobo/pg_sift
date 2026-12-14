@@ -18,6 +18,7 @@
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/dir_cov.h"
 #include "table/f2/col_delta/io.h"
 #include "table/f2/gcache.h"
 #include "table/f2/tbl.h"
@@ -349,6 +350,15 @@ scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2
 	/* L0 micro-slabs (part == NULL or part_gen == 0) never hold column deltas. */
 	if ((tv != NULL ? !tv->has_col_delta : (entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) || pin == NULL || pin->part_gen == 0)
 	{
+		ds->cur = NULL;
+		return NULL;
+	}
+	if (tv != NULL && tv->cd_cov_complete &&
+		!sift_cddir_cov_granule_dirty(tv->cd_cov, tv->ncd_cov, pin->part_gen, granule_id))
+	{
+#ifdef SIFT_TESTING
+		sift_test_cddir_v2_neg_hits++;
+#endif
 		ds->cur = NULL;
 		return NULL;
 	}

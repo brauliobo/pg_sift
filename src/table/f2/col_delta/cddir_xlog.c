@@ -72,23 +72,36 @@ apply_tail_anchor(Page tail_page, BlockNumber dir_blk, uint32 new_total, const S
 
 static void
 apply_dir_and_tail(Page dpage, BlockNumber dir_blk, Page tpage, const SiftXlCddirAppend *rec,
-				   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents)
+				   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents,
+				   const SiftCdCoverage *cov, uint32 ncov)
 {
+	bool		v2_cov = (rec->flags & SIFT_XL_CDDIR_V2_COV) != 0;
+
 	if ((rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0)
-		sift_cddir_page_init(dpage, newhdr->gen, newhdr->part_id, newhdr->next_dir_blk, rec->prev_total_delta_pages);
+	{
+		if (v2_cov)
+			sift_cddir_cov_page_init(dpage, newhdr->gen, newhdr->part_id, newhdr->next_dir_blk, rec->prev_total_delta_pages);
+		else
+			sift_cddir_page_init(dpage, newhdr->gen, newhdr->part_id, newhdr->next_dir_blk, rec->prev_total_delta_pages);
+	}
 	if ((rec->flags & SIFT_XL_CDDIR_PREFIX) != 0)
 		sift_cddir_set_prefix(dpage, (uint32) newhdr->prefix);
-	sift_cddir_page_append_batch(dpage, ents, rec->nentries, rec->prev_total_delta_pages, rec->min_xid, rec->max_xid);
+	if (v2_cov)
+		sift_cddir_cov_page_append(dpage, ents, rec->nentries, cov, ncov, rec->prev_total_delta_pages, rec->min_xid, rec->max_xid);
+	else
+		sift_cddir_page_append_batch(dpage, ents, rec->nentries, rec->prev_total_delta_pages, rec->min_xid, rec->max_xid);
 	if (tpage != NULL)
 		apply_tail_anchor(tpage, dir_blk, rec->prev_total_delta_pages + rec->nentries, rec);
 }
 
 void
 sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddirAppend *rec,
-					   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents)
+					   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents,
+					   const SiftCdCoverage *cov, uint32 ncov)
 {
 	bool		is_new = (rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
 	bool		has_tail = (rec->flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
+	bool		v2_cov = (rec->flags & SIFT_XL_CDDIR_V2_COV) != 0;
 	BlockNumber dblk = BufferGetBlockNumber(dbuf);
 	pg_atomic_uint64 *cnt = NULL;
 
@@ -103,7 +116,7 @@ sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddir
 		Page		dpage = sift_xlog_register(&x, dbuf, is_new ? GENERIC_XLOG_FULL_IMAGE : 0);
 		Page		tpage = has_tail ? sift_xlog_register(&x, tbuf, 0) : NULL;
 
-		apply_dir_and_tail(dpage, dblk, tpage, rec, newhdr, ents);
+		apply_dir_and_tail(dpage, dblk, tpage, rec, newhdr, ents, cov, ncov);
 		sift_xlog_finish(&x);
 		if (cnt != NULL)
 			(void) pg_atomic_fetch_add_u64(cnt, 1);
@@ -111,7 +124,7 @@ sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddir
 	}
 
 	START_CRIT_SECTION();
-	apply_dir_and_tail(BufferGetPage(dbuf), dblk, has_tail ? BufferGetPage(tbuf) : NULL, rec, newhdr, ents);
+	apply_dir_and_tail(BufferGetPage(dbuf), dblk, has_tail ? BufferGetPage(tbuf) : NULL, rec, newhdr, ents, cov, ncov);
 	MarkBufferDirty(dbuf);
 	if (has_tail)
 		MarkBufferDirty(tbuf);
@@ -125,6 +138,12 @@ sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddir
 		if (is_new)
 			XLogRegisterData((char *) newhdr, sizeof(*newhdr));
 		XLogRegisterData((char *) ents, (Size) rec->nentries * sizeof(*ents));
+		if (v2_cov)
+		{
+			XLogRegisterData((char *) &ncov, sizeof(ncov));
+			if (ncov > 0)
+				XLogRegisterData((char *) cov, (Size) ncov * sizeof(*cov));
+		}
 		XLogRegisterBuffer(0, dbuf, is_new ? REGBUF_WILL_INIT : REGBUF_STANDARD);
 		if (has_tail)
 			XLogRegisterBuffer(1, tbuf, REGBUF_STANDARD);
@@ -144,11 +163,14 @@ sift_cddir_xlog_append_redo(XLogReaderState *r)
 	const SiftXlCddirAppend *rec;
 	const SiftXlCddirNewHdr *newhdr = NULL;
 	const SiftColDeltaDirEntry *ents;
+	const SiftCdCoverage *cov = NULL;
+	uint32		ncov = 0;
 	const char *data;
 	uint32		len = XLogRecGetDataLen(r);
 	Size		need, hdr_size;
 	bool		is_new,
-				has_tail;
+				has_tail,
+				v2_cov;
 	Buffer		dbuf = InvalidBuffer,
 				tbuf = InvalidBuffer;
 	XLogRedoAction act;
@@ -160,10 +182,18 @@ sift_cddir_xlog_append_redo(XLogReaderState *r)
 	rec = (const SiftXlCddirAppend *) data;
 	is_new = (rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
 	has_tail = (rec->flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;
+	v2_cov = (rec->flags & SIFT_XL_CDDIR_V2_COV) != 0;
 	if ((!is_new && (rec->flags & SIFT_XL_CDDIR_PREFIX) != 0) || (rec->flags & ~SIFT_XL_CDDIR_KNOWN) != 0 || rec->nentries == 0 || rec->nentries > SIFT_CDDIR_MAX_ENTRIES)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift cddir append record has invalid flags 0x%04X or entries %u", rec->flags, rec->nentries));
 	hdr_size = (rec->flags & SIFT_XL_CDDIR_PREFIX) != 0 ? sizeof(SiftXlCddirNewHdr) : offsetof(SiftXlCddirNewHdr, prefix);
 	need = sizeof(SiftXlCddirAppend) + (is_new ? hdr_size : 0) + (Size) rec->nentries * sizeof(SiftColDeltaDirEntry);
+	if (v2_cov)
+	{
+		if (len < need + sizeof(ncov))
+			SIFT_DAMAGE_OTHER_DATA(errmsg("sift cddir v2 append record of %u bytes (expected at least %zu)", len, need + sizeof(ncov)));
+		memcpy(&ncov, data + need, sizeof(ncov));
+		need += sizeof(ncov) + (Size) ncov * sizeof(SiftCdCoverage);
+	}
 	if (len != need)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift cddir append record of %u bytes (expected %zu)", len, need));
 	data += sizeof(SiftXlCddirAppend);
@@ -173,6 +203,8 @@ sift_cddir_xlog_append_redo(XLogReaderState *r)
 		data += hdr_size;
 	}
 	ents = (const SiftColDeltaDirEntry *) data;
+	if (v2_cov && ncov > 0)
+		cov = (const SiftCdCoverage *) (data + (Size) rec->nentries * sizeof(SiftColDeltaDirEntry) + sizeof(ncov));
 
 	act = is_new ? XLogReadBufferForRedoExtended(r, 0, RBM_ZERO_AND_LOCK, false, &dbuf)
 		: XLogReadBufferForRedo(r, 0, &dbuf);
@@ -181,7 +213,7 @@ sift_cddir_xlog_append_redo(XLogReaderState *r)
 	{
 		Page		dpage = BufferGetPage(dbuf);
 
-		apply_dir_and_tail(dpage, dblk, NULL, rec, newhdr, ents);
+		apply_dir_and_tail(dpage, dblk, NULL, rec, newhdr, ents, cov, ncov);
 		PageSetLSN(dpage, r->EndRecPtr);
 		MarkBufferDirty(dbuf);
 	}
@@ -325,7 +357,9 @@ sift_col_delta_load_chain_view(Relation rel, const SiftPartitionEntry *entry, co
 	if (!tv->has_col_delta)
 		return false;
 	if ((tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 && tv->cd_entries != NULL)
-		why = sift_cddir_read_entries(tv->cd_entries, tv->ncd_entries, reader, prune, chain);
+		why = tv->cd_cov_complete
+			? sift_cddir_read_entries_cov(tv->cd_entries, tv->ncd_entries, tv->cd_cov, tv->ncd_cov, reader, prune, chain)
+			: sift_cddir_read_entries(tv->cd_entries, tv->ncd_entries, reader, prune, chain);
 	else if ((tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 &&
 			 !sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ExclusiveLock) &&
 			 !sift_part_lock_mode_held(rel, entry->part_id, SIFT_PART_CHANGE, ShareLock))

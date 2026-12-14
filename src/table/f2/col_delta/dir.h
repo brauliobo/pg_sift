@@ -124,6 +124,8 @@ extern const char *sift_cddir_page_check(const char *page);
 extern const char *sift_cddir_page_span(const char *page, int npages, bool newest, int *lo, int *hi);
 
 /* The chain of an anchor with a directory: the pages its entries name that the prune (NULL: none) does not leave out */
+extern const char *sift_cddir_read_selected(const SiftColDeltaDirEntry *ent, int n, const uint8 *wanted, int keep,
+											const SiftColDeltaPageReader *reader, SiftColDeltaChain *out);
 extern const char *sift_cddir_read_entries(const SiftColDeltaDirEntry *ent, int n, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 extern const char *sift_cddir_chain_read(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, const SiftColDeltaPrune *prune, SiftColDeltaChain *out);
 

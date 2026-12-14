@@ -376,6 +376,7 @@ typedef struct SiftStoreParOps
 	void		(*plan_stream) (struct SiftAggScan *s, const struct SiftScopeRouter *router, Size window_bytes,
 								void (*emit) (void *arg, const SiftParPlan *page), void *arg);
 	void		(*morsel_begin_stream) (struct SiftAggScan *s, bool (*is_staged_dead) (void *arg, uint64 id), void *arg);
+	void		(*morsel_set_cdview) (struct SiftAggScan *s, SiftParCdViewRead read_fn, void *arg);
 } SiftStoreParOps;
 
 /* 10. Shredded JSONB: the leaves of the declared paths of a document (a top-level key's keeps whether it is present on a row), and the scan of the elements of an array column (UNNEST) */

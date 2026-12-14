@@ -26,6 +26,9 @@
 #include "core/f2/manifest/source.h"
 #include "core/f2/meta.h"
 #include "core/memtrack.h"
+#include "lib/stringinfo.h"
+#include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/dir_cov.h"
 
 typedef struct PartStream
 {
@@ -106,6 +109,41 @@ stream_partition(Relation rel, const SiftPartitionEntry *e, const SiftPartTailVi
 	if (p->match != NULL)
 		sift_f2_note_plan_tail_hydration(tv);
 #endif
+	p->stream.cd_view_off = 0;
+	if (tv->has_col_delta && (tv->col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0)
+	{
+		SiftColDeltaDiskReader dr = {.rel = rel,.part_id = (uint32) e->part_id,.snap_manifest_ver = version};
+		SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&dr);
+		SiftPartTailView tv_cd = *tv;
+		BlockNumber *dir_blks = NULL;
+		int			ndir = 0;
+		const char *why;
+
+		why = sift_cddir_chain_entries_cov(&tv->col_delta, &reader, &tv_cd.cd_entries,
+										   &tv_cd.cd_cov, &tv_cd.ncd_cov, &tv_cd.cd_cov_complete,
+										   &dir_blks, &ndir);
+		if (dir_blks != NULL)
+			pfree(dir_blks);
+		if (why == NULL && tv_cd.cd_entries != NULL)
+		{
+			StringInfoData cd_buf;
+
+			tv_cd.ncd_entries = tv->col_delta.npages;
+			initStringInfo(&cd_buf);
+			(void) sift_par_cdview_append(&cd_buf, &tv_cd);
+			if (cd_buf.len > 0)
+			{
+				p->stream.cd_view_off = p->stream.cdview_len;
+				p->stream.cdview_len += (uint32) cd_buf.len;
+				emit_page(&p->stream, &(SiftParPlan) {.ref_bytes = sizeof(SiftParPartRef),.cdview = cd_buf.data,.cdview_bytes = (uint32) cd_buf.len});
+			}
+			pfree(cd_buf.data);
+		}
+		if (tv_cd.cd_entries != NULL)
+			pfree(tv_cd.cd_entries);
+		if (tv_cd.cd_cov != NULL)
+			pfree(tv_cd.cd_cov);
+	}
 	sift_source_begin(&cursor, e);
 	while (sift_source_next(rel, e, &cursor, &page))
 	{
@@ -122,7 +160,7 @@ Size
 sift_f2_stream_parts_matching(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg,
 							  SiftPlanPartMatch match, SiftPlanVisit visit, void *state)
 {
-	PartStream p = {.stream = {emit, arg, CurrentMemoryContext, NULL, bytes},.match = match,.visit = visit,.state = state};
+	PartStream p = {.stream = {emit, arg, CurrentMemoryContext, NULL, bytes, 0, 0, sizeof(uint64)},.match = match,.visit = visit,.state = state};
 	SiftStructRead read;
 
 	if (bytes < sift_f2_plan_window())
@@ -166,6 +204,10 @@ typedef struct PlanBuild
 	uint32		cap;
 	FullTransactionId heard_xmin;	/* valid: the index heard every delete the snapshot sees (sift_f2_deletes_heard), and the xmin of the snapshot */
 	uint64		manifest_ver;	/* of the plan the units are read from */
+	StringInfoData shared;
+	bool		has_shared;
+	uint64		last_cd_part_id;
+	uint32		last_cd_off;
 } PlanBuild;
 
 static void
@@ -234,6 +276,17 @@ plan_unit(F2Scan *s, Relation rel, const F2Unit *u, void *arg)
 	SiftPart   *part;
 
 	sift_par_part_ref_set_entry(&ref, u->e, u->tv, b->manifest_ver);
+	if (b->stream != NULL && b->stream->cd_view_off != 0)
+		ref.cd_view_off = b->stream->cd_view_off;
+	else if (b->has_shared && u->tv != NULL && u->tv->ncd_entries > 0)
+	{
+		if (b->last_cd_off == 0 || b->last_cd_part_id != u->e->part_id)
+		{
+			b->last_cd_part_id = u->e->part_id;
+			b->last_cd_off = sift_par_cdview_append(&b->shared, u->tv);
+		}
+		ref.cd_view_off = b->last_cd_off;
+	}
 	if (u->d == NULL)
 	{
 		ref.hdr.ngranules = 1;
@@ -281,10 +334,24 @@ sift_f2_par_plan_build(IndexScanDesc scan, SiftParPlan *out)
 	if (!s->compiled)
 		compile_preds(s, sift_col_rel(rel)->schema);
 	plan = sift_f2_scan_plan_get(rel, s);
+	sift_plan_ensure_hydrated(rel, &plan, s->cx);
 	b.manifest_ver = plan->manifest_version;
+	{
+		uint64		hdr[2] = {SIFT_PAR_VIEW_MAGIC, (uint64) nstaged};
+
+		initStringInfo(&b.shared);
+		appendBinaryStringInfo(&b.shared, (const char *) hdr, sizeof(hdr));
+		if (nstaged > 0)
+			appendBinaryStringInfo(&b.shared, (const char *) staged, (Size) nstaged * sizeof(*staged));
+		b.has_shared = true;
+	}
 	walk_units(rel, s, plan, snap, staged, nstaged, false, plan_unit, &b);
-	out->staged_dead = staged;
-	out->nstaged = (uint32) nstaged;
+	if (staged != NULL)
+		pfree(staged);
+	if ((b.shared.len % sizeof(uint64)) != 0)
+		appendBinaryStringInfo(&b.shared, "\0\0\0\0\0\0\0", (int) (sizeof(uint64) - (b.shared.len % sizeof(uint64))));
+	out->staged_dead = (uint64 *) b.shared.data;
+	out->nstaged = (uint32) (b.shared.len / sizeof(uint64));
 }
 
 typedef struct IndexStream
@@ -358,6 +425,9 @@ typedef struct MorselCx
 	PartCx		cx;
 	MemoryContextCallback release;
 	SiftF2PinSlot pin_slot;
+	const uint64 *view;
+	SiftParCdViewRead cdview_read;
+	void	   *cdview_arg;
 } MorselCx;
 
 static void
@@ -415,6 +485,27 @@ sift_f2_scan_morsel_begin(IndexScanDesc scan, SiftF2Sink sink, void *arg, const 
 	MemoryContextSwitchTo(old);
 }
 
+void
+sift_f2_scan_morsel_set_view(IndexScanDesc scan, const uint64 *view)
+{
+	F2Scan	   *s = scan->opaque;
+
+	if (s->morsel != NULL)
+		s->morsel->view = view;
+}
+
+void
+sift_f2_scan_morsel_set_cdview(IndexScanDesc scan, SiftParCdViewRead read_fn, void *arg)
+{
+	F2Scan	   *s = scan->opaque;
+
+	if (s->morsel != NULL)
+	{
+		s->morsel->cdview_read = read_fn;
+		s->morsel->cdview_arg = arg;
+	}
+}
+
 static SiftPartitionEntry
 entry_of(const SiftParPartRef *ref)
 {
@@ -438,6 +529,18 @@ static void
 morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, const SiftParPartRef *ref, const SiftPartitionEntry *e, Snapshot snap)
 {
 	SiftPartTailView tv = sift_par_part_tail_view(ref);
+
+	if (ref->cd_view_off != 0)
+	{
+		if (m->view != NULL)
+			sift_par_cdview_attach(m->view, ref->cd_view_off, &tv);
+		else if (m->cdview_read != NULL)
+		{
+			void	   *cbuf = m->cdview_read(m->cdview_arg, ref->cd_view_off, m->part_cx);
+
+			sift_par_cdview_attach(cbuf, 0, &tv);
+		}
+	}
 
 	morsel_release(m);
 	MemoryContextReset(m->part_cx);

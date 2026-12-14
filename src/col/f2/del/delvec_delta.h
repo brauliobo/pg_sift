@@ -111,11 +111,12 @@ static inline bool
 sift_dvd_bare_fit(const char *bytes, uint32 len, const uint16 *grows)
 {
 	const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
+	const uint32 ent_off = sift_dv_entries_off(bytes);
 	const SiftDvGranuleEntry *ent;
 
-	if (h->ndirty_granules > h->ngranules || sizeof(*h) + (uint64) h->ndirty_granules * sizeof(*ent) > len)
+	if (h->ndirty_granules > h->ngranules || ent_off > len || (uint64) ent_off + (uint64) h->ndirty_granules * sizeof(*ent) > len)
 		return false;
-	ent = (const SiftDvGranuleEntry *) (bytes + sizeof(*h));
+	ent = (const SiftDvGranuleEntry *) (bytes + ent_off);
 	for (uint32 i = 0; i < h->ndirty_granules; i++)
 	{
 		uint32		id = ent[i].granule_id;

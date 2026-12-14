@@ -14,6 +14,7 @@
 
 #include "core/f2/col_delta_anchor.h"
 #include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/dir_cov.h"
 
 #define SIFT_XL_CDDIR_NEW_PAGE	(UINT16_C(1) << 0)	/* buf 0 is newly initialized with SiftXlCddirNewHdr */
 #define SIFT_XL_CDDIR_HAS_TAIL	(UINT16_C(1) << 1)	/* buf 1 is SIFT_PT_PART_TAIL updated atomically */
@@ -23,9 +24,10 @@
 #define SIFT_XL_CDDIR_LEAVES	(UINT16_C(1) << 5)
 #define SIFT_XL_CDDIR_TID_ONLY	(UINT16_C(1) << 6)
 #define SIFT_XL_CDDIR_PREFIX    (UINT16_C(1) << 7)
+#define SIFT_XL_CDDIR_V2_COV	(UINT16_C(1) << 8)	/* CDDIR v2 coverage records follow entries (uint32 ncov + SiftCdCoverage[ncov]) */
 #define SIFT_XL_CDDIR_KNOWN \
 	(SIFT_XL_CDDIR_NEW_PAGE | SIFT_XL_CDDIR_HAS_TAIL | SIFT_XL_CDDIR_DIRTY_T0 | \
-	 SIFT_XL_CDDIR_DIRTY_T1 | SIFT_XL_CDDIR_DIRTY_SC | SIFT_XL_CDDIR_LEAVES | SIFT_XL_CDDIR_TID_ONLY | SIFT_XL_CDDIR_PREFIX)
+	 SIFT_XL_CDDIR_DIRTY_T1 | SIFT_XL_CDDIR_DIRTY_SC | SIFT_XL_CDDIR_LEAVES | SIFT_XL_CDDIR_TID_ONLY | SIFT_XL_CDDIR_PREFIX | SIFT_XL_CDDIR_V2_COV)
 
 typedef struct SiftXlCddirAppend
 {
@@ -67,7 +69,8 @@ sift_cddir_xlog_anchor_bits(const SiftColDeltaAnchor *a)
 }
 
 extern void sift_cddir_xlog_append(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddirAppend *rec,
-								   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents);
+								   const SiftXlCddirNewHdr *newhdr, const SiftColDeltaDirEntry *ents,
+								   const SiftCdCoverage *cov, uint32 ncov);
 
 extern void sift_cddir_xlog_append_redo(XLogReaderState *r);
 extern void sift_cddir_xlog_append_desc(StringInfo buf, XLogReaderState *r);
