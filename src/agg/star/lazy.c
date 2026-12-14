@@ -418,7 +418,8 @@ init_unprobed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 				return false;
 			sort_ps = cur;
 		}
-		else if (!IsA(plan, SubqueryScan))
+		else if (!IsA(plan, SubqueryScan) &&
+				 !(IsA(plan, Result) && ((const Result *) plan)->resconstantqual == NULL))
 			return false;
 		cur = single_child(cur);
 		if (cur == NULL)

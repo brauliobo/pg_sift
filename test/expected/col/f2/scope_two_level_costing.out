@@ -115,7 +115,7 @@ DECLARE
 BEGIN
     shape := label;
     PERFORM set_config('sift.explain_refusals', 'on', true);
-    EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON, SIFT) ' || q INTO j;
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS ON, TIMING OFF, FORMAT JSON) ' || q INTO j;
     provider_ok := jsonb_path_exists(
         j,
         format('strict $.** ? (@."Custom Plan Provider" == "%s" && @."Actual Loops" > 0)', expect_provider)::jsonpath
@@ -124,14 +124,22 @@ BEGIN
         j,
         'strict $.** ? (@."Index Name" == "facts_bt_entity_date" && @."Actual Loops" > 0)'
     );
-    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF, SIFT) ' || q LOOP
-        IF line LIKE '%Sift Refusal:%[cost]%' AND expect_provider <> 'Sift Scope Summary' THEN
-            has_cost_refusal := true;
-        END IF;
-        IF line LIKE '%Sift Refusal:%scope%[cost]%' OR line LIKE '%Sift Refusal:%two_level%[cost]%' THEN
-            has_cost_refusal := true;
-        END IF;
-    END LOOP;
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        FOR line IN EXECUTE 'EXPLAIN (COSTS OFF, SIFT) ' || q LOOP
+            IF line LIKE '%Sift Refusal:%[cost]%' AND expect_provider <> 'Sift Scope Summary' THEN
+                has_cost_refusal := true;
+            END IF;
+            IF line LIKE '%Sift Refusal:%scope%[cost]%' OR line LIKE '%Sift Refusal:%two_level%[cost]%' THEN
+                has_cost_refusal := true;
+            END IF;
+        END LOOP;
+    ELSE
+        SELECT EXISTS (
+            SELECT 1 FROM sift.explain_why(q)
+            WHERE NOT used AND slug = 'cost'
+              AND (expect_provider <> 'Sift Scope Summary' OR arm IN ('scope', 'two_level'))
+        ) INTO has_cost_refusal;
+    END IF;
     no_cost_refusal := NOT has_cost_refusal;
     PERFORM set_config('sift.explain_refusals', 'off', true);
 

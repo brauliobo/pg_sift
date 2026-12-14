@@ -68,6 +68,9 @@ SELECT 10 + g, '{}'::int[], CASE WHEN g % 2 = 0 THEN 'type_a' ELSE 'type_b' END,
 FROM generate_series(1, 4000) g;
 CREATE UNIQUE INDEX sf_dm_uniq
     ON sf_dim_mappings (COALESCE(subscription_ids, '{}'::int[]), entity_kind, src_cat, src_sub);
+-- PG 17 lacks B-tree skip scan on sf_dm_uniq's leading COALESCE(subscription_ids, ...) column
+CREATE INDEX sf_dm_lookup
+    ON sf_dim_mappings (entity_kind, src_cat, src_sub);
 
 -- Small mapping table for Shape 2C (unique and non-unique lookup tests)
 CREATE TABLE sf_dim_mappings_2c (
