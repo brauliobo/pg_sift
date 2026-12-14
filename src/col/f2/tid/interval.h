@@ -3,6 +3,7 @@
 
 #include "col/f2/cache.h"
 #include "core/bounds.h"
+#include "core/steps.h"
 #include "col/f2/gbuf/int.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
@@ -194,6 +195,45 @@ typedef struct SlotWalk
 	TidSlotVisit visit;
 	void	   *arg;
 } SlotWalk;
+
+static bool
+slot_hit(int i, void *arg)
+{
+	SlotWalk   *w = arg;
+	return w->visit(&w->ix->slots[i], w->arg);
+}
+
+/* Calls visit for the parts that may hold an address of [lo, hi], the latest by tid_min first: by the envelope of each, in O(log parts + the parts that overlap), and the parts without an envelope; visit returns true to stop */
+static bool
+tid_index_visit(const TidIndex *ix, uint64 lo, uint64 hi, TidSlotVisit visit, void *arg)
+{
+	sift_phase_visit(sift_resource_id(col_tid_locate, tid_index_visit_visits, count));
+	int			first = 0,
+				last = ix->n;
+	SlotWalk	w = {ix, visit, arg};
+	SIFT_LINEAR_WALK(loose, ix->nloose);
+
+	while (first < last)
+	{
+		int			mid = first + (last - first) / 2;
+
+		if (ix->slots[mid].tid_min <= hi)
+			first = mid + 1;
+		else
+			last = mid;
+	}
+	if (tree_walk(&ix->tree, first, lo, slot_hit, &w))
+		return true;
+	for (int k = 0; k < ix->nloose; k++)
+	{
+		SIFT_WALK_STEP(loose);
+		if (visit(&ix->loose[k], arg))
+			return true;
+	}
+	return false;
+}
+
+#define SIFT_LOCATE_ATTEMPTS(attempt) SIFT_RETRY_LOOP(attempt, Min(2, SIFT_RETRY_TRIES))
 
 typedef struct LocateArg
 {

@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `2e2f392003374023f5f081b8ab4a663a0ea9f6fabc3400c662ecd97e5af8b69f`.
+Schema 1, `913c92ad27ba952a52861676a70d5ec5c4f1573f572ff7a89956a5df1d7869b5`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.

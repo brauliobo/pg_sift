@@ -7,6 +7,8 @@
  * is built anew from the new root: nothing it wrote was reachable.
  */
 #include "core/host.h"
+#include "core/retry.h"
+#include "core/steps.h"
 #include "core/bounds.h"
 
 #include "access/xact.h"
@@ -292,6 +294,7 @@ write_leaves(Relation rel, const SiftPartitionEntry *ents, int n, uint64 version
 	int			nl = leaves_for(n);
 	LeavesArg	a = {ents, n, nl > 0 ? (n + nl - 1) / nl : 0, version};
 	BlockNumber *blks = palloc(Max(nl, 1) * sizeof(BlockNumber));
+	SIFT_DISJOINT_WALK(entries, n);
 
 	for (int i = 0; i < nl; i++)
 		blks[i] = sift_mf_new_page_blk(rel, created);
@@ -305,6 +308,7 @@ write_leaves(Relation rel, const SiftPartitionEntry *ents, int n, uint64 version
 		memcpy(out[i].key_lo, ents[from].key_lo, SIFT_BOUND_BYTES);
 		for (int j = from; j < from + cnt; j++)
 		{
+			SIFT_WALK_STEP(entries);
 			key_take_entry(&out[i], &ents[j]);
 			out[i].pack_count += Min(sift_mf_entry_pack_count(&ents[j]), PG_UINT32_MAX - out[i].pack_count);
 		}
@@ -759,7 +763,9 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			locked++;
 		}
 		MemoryContextSwitchTo(scratch);
-		for (;;)
+		const int	tries = SIFT_RETRY_TRIES;
+
+		SIFT_RETRY_LOOP(attempt, tries)
 		{
 			Tree	   *t;
 			Change		ch = {0};
@@ -771,7 +777,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			if (ch.conflict)
 				break;
 			if (publish.lock == NULL && combine &&
-				sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version))
+				sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version, tries - attempt))
 			{
 				created->n = 0;
 				break;

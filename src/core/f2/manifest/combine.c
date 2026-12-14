@@ -8,6 +8,7 @@
  * that moves its bounds can come between; a change of the directory that does not go through the combiner moves the version, and the leader reads the directory again, as a commit does.
  */
 #include "core/host.h"
+#include "core/retry.h"
 
 #include "access/transam.h"
 #ifdef SIFT_TESTING
@@ -266,6 +267,7 @@ collect_release(Relation rel, const SiftManifestEntryDelta *d, Change *ch, SiftE
 
 typedef struct CombineCtx
 {
+	int			tries;
 	Relation	rel;
 	volatile bool *committed;
 	BlkVec	   *caller_created;
@@ -297,7 +299,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	PG_TRY();
 	{
 		MemoryContextSwitchTo(scratch);
-		for (;;)
+		SIFT_RETRY_LOOP(attempt, c->tries)
 		{
 			Tree	   *t;
 			Change		ch = {.committed = &batch_committed};
@@ -388,13 +390,13 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 }
 
 bool
-sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool *combined_committed, uint64 part_id, const uint8 *key_lo, uint64 *version)
+sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool *combined_committed, uint64 part_id, const uint8 *key_lo, uint64 *version, int tries)
 {
 	McTable    *t = entry_only(ch) ? mc_get() : NULL;
 	SiftManifestEntryDelta d = {.part_id = part_id,.min_xid = U64FromFullTransactionId(ch->new_min_xid),.key_sig = ch->key_sig,.key_least_gen = ch->key_lists > 0 ? ch->key_least_gen : 0};
 	volatile bool local_committed = false;
 	volatile bool *committed = combined_committed != NULL ? combined_committed : &local_committed;
-	CombineCtx	ctx = {.rel = rel,.committed = ch->committed,.caller_created = created,.combined_committed = committed};
+	CombineCtx	ctx = {.tries = tries,.rel = rel,.committed = ch->committed,.caller_created = created,.combined_committed = committed};
 	SiftUncommittedGuard *guard;
 	MemoryContext old_cx = CurrentMemoryContext;
 

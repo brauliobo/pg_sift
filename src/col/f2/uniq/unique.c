@@ -14,6 +14,7 @@
  * A build compares adjacent live keys in its staged merge order or in a sort over the unique key.
  */
 #include "postgres.h"
+#include "core/retry.h"
 
 #include "access/genam.h"
 #include "access/relscan.h"
@@ -539,7 +540,7 @@ sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull
 	hash = key_hash(k, values, isnull);
 	registry_key(k, index, hash, values, isnull, &rk);
 	lock = SIFT_UNIQUE_LOCK_BASE + hash % SIFT_UNIQUE_LOCK_SLOTS;
-	for (;;)
+	SIFT_RETRY_LOOP(attempt, SIFT_RETRY_TRIES)
 	{
 		Conflict	c;
 		bool		deferred;

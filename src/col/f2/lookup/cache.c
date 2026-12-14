@@ -1,4 +1,6 @@
 #include "postgres.h"
+#include "core/retry.h"
+#include "core/steps.h"
 
 #include "access/detoast.h"
 #include "access/nbtree.h"
@@ -206,15 +208,17 @@ entity_cache_put(SiftDerivedListCache *c, int64 key, const SiftDerivedStr *attr)
 			return;
 		entity_cache_grow(c);
 	}
-	for (;;)
+	SIFT_RETRY_LOOP(attempt, SIFT_RETRY_TRIES)
 	{
 		SiftDerivedEntitySlot *first_empty = NULL;
+		SIFT_FIXED_WALK(ways, 4);
 
 		base = ((uint32) sift_fmix64((uint64) key) & (c->entity_cap - 1)) & ~3U;
 		for (uint32 i = 0; i < 4; i++)
 		{
 			SiftDerivedEntitySlot *s = &c->entity_slots[base + i];
 
+			SIFT_WALK_STEP(ways);
 			if (s->attr == NULL)
 			{
 				if (first_empty == NULL)

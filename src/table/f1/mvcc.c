@@ -5,6 +5,7 @@
  * DELETE or UPDATE tombstone of it counts as a deletion for the snapshot. LOCK tombstones never delete.
  */
 #include "postgres.h"
+#include "core/retry.h"
 
 #include "storage/predicate.h"
 #include "utils/hsearch.h"
@@ -50,7 +51,7 @@ sift_tbl_f1_chain_end(Relation rel, uint64 tid, TransactionId *xmin, CommandId *
 	*cmax = 0;
 	sift_tbl_refresh(rel, st);
 	sift_tomb_sync(rel, &st->tomb);
-	for (;;)
+	SIFT_RETRY_LOOP(attempt, SIFT_CHAIN_TRIES)
 	{
 		ItemPointerData ip;
 		SiftTblRowVer rv;
@@ -245,8 +246,11 @@ sift_tbl_chain_skip(Relation rel, SiftTblRel *st, Snapshot snapshot, uint64 key,
 	const SiftTomb *e;
 
 	key = settled;
-	while ((e = ended_by(rel, st, snapshot, key)) != NULL && e->kind == SIFT_TOMB_UPDATE && (e->flags & SIFT_TOMB_HOT))
+	SIFT_RETRY_LOOP(attempt, SIFT_CHAIN_TRIES)
 	{
+		e = ended_by(rel, st, snapshot, key);
+		if (e == NULL || e->kind != SIFT_TOMB_UPDATE || !(e->flags & SIFT_TOMB_HOT))
+			break;
 		const bool	gone = sift_tbl_xid_removable(rel, e->xid);
 
 		if (dead)

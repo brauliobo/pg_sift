@@ -5,7 +5,9 @@
  * check-memory: allow-allocs every array follows the parts of one manifest or the granules of one part, and the cache around them is bounded by its budget
  */
 #include "postgres.h"
+#include "core/retry.h"
 #include "core/bounds.h"
+#include "core/steps.h"
 
 #include "core/damage.h"
 
@@ -362,37 +364,6 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 		return own;
 	}
 	return tid_visit(e, mcxt);
-}
-
-static bool
-slot_hit(int i, void *arg)
-{
-	SlotWalk   *w = arg;
-	return w->visit(&w->ix->slots[i], w->arg);
-}
-
-/* Calls visit for the parts that may hold an address of [lo, hi], the latest by tid_min first: by the envelope of each, in O(log parts + the parts that overlap), and the parts without an envelope; visit returns true to stop */
-static bool
-tid_index_visit(const TidIndex *ix, uint64 lo, uint64 hi, TidSlotVisit visit, void *arg)
-{
-	int			first = 0,
-				last = ix->n;
-	SlotWalk	w = {ix, visit, arg};
-	while (first < last)
-	{
-		int			mid = first + (last - first) / 2;
-
-		if (ix->slots[mid].tid_min <= hi)
-			first = mid + 1;
-		else
-			last = mid;
-	}
-	if (tree_walk(&ix->tree, first, lo, slot_hit, &w))
-		return true;
-	for (int k = 0; k < ix->nloose; k++)
-		if (visit(&ix->loose[k], arg))
-			return true;
-	return false;
 }
 
 typedef struct VisitPart
@@ -841,6 +812,7 @@ discard_candidate(SiftF2Loc *loc)
 static bool
 locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *version)
 {
+	sift_phase_visit(sift_resource_id(col_tid_locate, locate_guarded_visits, count));
 	Relation	rel = a->rel;
 	SiftStructRead read;
 	bool		found;
@@ -867,25 +839,24 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 		}
 		if (!found)
 		{
-			found = locate_candidate(&vp, ix, &read, false);
-			if (a->published)
-				SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_PUBLISHED);
-			if (!candidate_current(&read, a, found, v->manifest_version, &current_ver))
+			SIFT_LOCATE_ATTEMPTS(attempt)
 			{
+				SIFT_STEP(LOCATE_RETRY);
+				if (attempt)
+				{
+					vp.view = sift_plan_cache_get(rel, pins);
+					SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
+				}
+				found = locate_candidate(&vp, ix, &read, attempt != 0);
+				if (!attempt && a->published)
+					SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_PUBLISHED);
+				current_ver = vp.view->manifest_version;
+				if ((attempt && (!a->range || !found)) || candidate_current(&read, a, found, current_ver, &current_ver))
+					break;
 				discard_candidate(a->loc);
-				CHECK_FOR_INTERRUPTS();
 #ifdef SIFT_TESTING
 				elog(DEBUG1, "sift locate restart");
 #endif
-				vp.view = sift_plan_cache_get(rel, pins);
-				SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
-				found = locate_candidate(&vp, ix, &read, true);
-				current_ver = vp.view->manifest_version;
-				if (a->range && found && !candidate_current(&read, a, found, current_ver, &current_ver))
-				{
-					discard_candidate(a->loc);
-					found = false;
-				}
 			}
 			if (found && version != NULL)
 				*version = current_ver;

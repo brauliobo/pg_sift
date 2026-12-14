@@ -3,6 +3,7 @@
  * manifest names, then appended to the chain of the partition under its lock, and the events of the stage (a subtransaction that ends, a flush, the end of the transaction).
  */
 #include "postgres.h"
+#include "core/retry.h"
 
 #include "access/htup_details.h"
 #include "access/transam.h"
@@ -504,7 +505,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 	int			moved = 0;
 
 	sift_phase_visit(sift_resource_id(col_stage_update, flush_part_visits, count));
-	for (;;)
+	SIFT_RETRY_LOOP(attempt, SIFT_RETRY_TRIES)
 	{
 		SiftPartitionEntry e,
 					locked;

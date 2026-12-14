@@ -3,7 +3,7 @@
 #define SIFT_BOUNDS_GEN_H
 
 #define SIFT_BOUNDS_VERSION 1
-#define SIFT_BOUNDS_DIGEST "2e2f392003374023f5f081b8ab4a663a0ea9f6fabc3400c662ecd97e5af8b69f"
+#define SIFT_BOUNDS_DIGEST "913c92ad27ba952a52861676a70d5ec5c4f1573f572ff7a89956a5df1d7869b5"
 
 #define SIFT_OPERATIONS(X) \
 	X(agg_distinct_reduce, "agg.distinct.reduce", SIFT_BUDGET_WORK_MEM, 1, "agg.distinct", "reduce", "work_mem", "agg_distinct/reduce", "test/sql/agg/distinct/radix.sql", "agg/distinct/fused.c@sift_fused_each", "agg/distinct/fused.c@sift_fused_each", "groups", "reduce", "per backend", "reduce", "one visit per owner invocation", "agg/distinct/buckets.h@bucket_dedup,agg/distinct/buckets.h@bucket_hash,agg/distinct/buckets.h@bucket_ordered,agg/distinct/buckets.h@bucket_put,agg/distinct/buckets.h@buckets_free,agg/distinct/buckets.h@buckets_reduce,agg/distinct/buckets.h@to_buckets") \

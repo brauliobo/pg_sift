@@ -5,6 +5,7 @@
  * deletes not yet written, in its stage: a row the transaction deleted is known to it whether or not a lock entry survived the escalation of its locks.
  */
 #include "postgres.h"
+#include "core/retry.h"
 
 #include "access/transam.h"
 #include "access/xact.h"
@@ -238,8 +239,12 @@ sift_tbl_f2_tuple_get_latest_tid(TableScanDesc scan, ItemPointer tid)
 				succ;
 
 	sift_stage_flush(rel);
-	while (sift_row_visible_successor(rel, cur, scan->rs_snapshot, &succ) && succ != SIFT_MOVED_PARTITIONS_TID)
+	SIFT_RETRY_LOOP(attempt, SIFT_CHAIN_TRIES)
+	{
+		if (!sift_row_visible_successor(rel, cur, scan->rs_snapshot, &succ) || succ == SIFT_MOVED_PARTITIONS_TID)
+			break;
 		cur = succ;
+	}
 	sift_tbl_tid_unpack(tid, cur);
 }
 
