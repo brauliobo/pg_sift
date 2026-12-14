@@ -354,7 +354,7 @@ test_epoch_host_probes(void)
 		host->part_gen = i + 1;
 		host->level = SIFT_MAX_PART_LEVEL;
 		host->nbytes = 16 * MB;
-		host->nrows = 10000;
+		host->nrows = host->nbytes / 64;
 		host->flags = SIFT_PART_FLAG_HAS_TIME0;
 		host->time_min[0] = host->time_max[0] = i;
 		put_bound(host->key_lo, 10 * i);

@@ -50,6 +50,7 @@ memmove-in-loop	src/col/f1/wbuf/batches.c	1	a bounded array shifted in a cold pa
 memmove-in-loop	src/core/jsonbuild.c	1	a bounded array shifted in a cold path
 qsort-in-loop	src/bm25/build/runs.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/bm25/eval/eval.c	1	one sort of a fresh temporary array per outer bucket
+qsort-in-loop	src/col/f2/compact/strays.h	1	Disjoint tier and epoch ranges partition the input. Each endpoint belongs to one start-key sort per sweep, O(n log n) across all ranges.
 qsort-in-loop	src/col/f2/rowbuf/cluster.c	2	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/cube/join.c	1	one sort of a fresh temporary array per outer bucket
 qsort-in-loop	src/col/f2/cube/topk.c	1	one sort of a fresh temporary array per outer bucket

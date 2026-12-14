@@ -657,6 +657,7 @@ col/f2/compact/dead.h
 col/f2/compact/dict.c
 col/f2/compact/epoch.c
 col/f2/compact/epoch.h
+col/f2/compact/hosts.bounds.def
 col/f2/compact/hybrid.c
 col/f2/compact/hybrid.h
 col/f2/compact/hybrid_class.c
@@ -680,6 +681,7 @@ col/f2/compact/ranges.c
 col/f2/compact/reorder.c
 col/f2/compact/reorder.h
 col/f2/compact/stats_test.c
+col/f2/compact/strays.h
 col/f2/compact/tiered.c
 col/f2/compact/wide.c
 col/f2/compact/wide.h
@@ -900,6 +902,7 @@ col/f2/pending.c
 col/f2/pin_win.c
 col/f2/pin_win.h
 col/f2/plan_stream.h
+col/f2/point.bounds.def
 col/f2/point_dir.c
 col/f2/point_dir.h
 col/f2/point_dir_test.c
@@ -1025,6 +1028,7 @@ col/f2/scope/hot_cache.h
 col/f2/scope/hot_cache_layout.h
 col/f2/scope/incremental.bounds.def
 col/f2/scope/int.h
+col/f2/scope/join.bounds.def
 col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
 col/f2/scope/lz4file.c
@@ -1159,6 +1163,7 @@ col/f2/uniq/parts.c
 col/f2/uniq/parts.h
 col/f2/uniq/persist.c
 col/f2/uniq/persist.h
+col/f2/uniq/probe.bounds.def
 col/f2/uniq/shm.c
 col/f2/uniq/shm.h
 col/f2/uniq/slab.bounds.def

@@ -236,7 +236,7 @@ check_pair_types(Relation rel, AttrNumber member, AttrNumber key, const char *wh
 }
 
 static SiftScopePairMap *
-spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
+spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset, const char *scope)
 {
 	SiftScopePairMap *pm;
 
@@ -261,7 +261,7 @@ spool_map(SiftScopeSpool *pairs, SiftMemTracker *mem, bool multiset)
 		GetMemoryChunkSpace(pm->member_ids) + GetMemoryChunkSpace(pm->scope_keys) +
 		GetMemoryChunkSpace(pm->offsets) + GetMemoryChunkSpace(pm->key_ordinals);
 
-	sift_mem_init_sub(&map, "scope pair map", CurrentMemoryContext, false, 131072);
+	sift_mem_init_sub(&map, scope, CurrentMemoryContext, false, 131072);
 	sift_memtrack_note(&map, held + GetMemoryChunkSpace(pm));
 	sift_mem_end(&map);
 #endif
@@ -339,7 +339,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 		pfree(member_codes);
 	if (key_codes != NULL)
 		pfree(key_codes);
-	return spool_map(pairs, &mem, multiset);
+	return spool_map(pairs, &mem, multiset, "scope pair map");
 }
 
 static void
@@ -686,7 +686,7 @@ sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 		sift_mem_end(&mem);
 		return NULL;
 	}
-	return spool_map(pairs, &mem, sift_scope_pairs_multiset(index, sc->spec));
+	return spool_map(pairs, &mem, sift_scope_pairs_multiset(index, sc->spec), "scope pair map");
 }
 
 typedef struct JournalGroups
@@ -789,7 +789,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 		return NULL;
 	}
 	if (spec->joined == NULL)
-		return spool_map(pairs, &mem, false);
+		return spool_map(pairs, &mem, false, "scope pair edit map");
 	b1 = sift_scope_hop_index(p->heap, owner, spec, 1, &joined, &g1, &k1);
 	b2 = sift_scope_hop_index(p->heap, owner, spec, 2, &via, &g2, &m2);
 	jix = key_index(joined, b1, TupleDescAttr(joined->rd_att, g1 - 1), k1);
@@ -799,7 +799,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 		probe_via(joined, jix, TupleDescAttr(joined->rd_att, g1 - 1), TupleDescAttr(joined->rd_att, k1 - 1),
 				  p->km, p->snap, groups, pairs, p->fkeys, p->nfkeys, true);
 		sift_scope_spool_free(groups);
-		map = spool_map(pairs, &mem, false);
+		map = spool_map(pairs, &mem, false, "scope pair edit map");
 	}
 	else
 	{
@@ -900,5 +900,5 @@ sift_f2s_merge_pairs(SiftScopePairMap *base, const SiftScopePairMap *edits, cons
 		}
 	}
 	sift_spm_free(base);
-	return spool_map(pairs, &mem, false);
+	return spool_map(pairs, &mem, false, "scope pair merge map");
 }

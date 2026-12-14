@@ -80,9 +80,15 @@ typedef struct Filter
 	SiftPlanPartList *rest_partlists;
 } Filter;
 
+typedef struct FilterKey
+{
+	uint64		partition;
+	RelFileLocator locator;
+} FilterKey;
+
 typedef struct FilterEntry
 {
-	RelFileLocator key;
+	FilterKey	key;
 	Filter	   *filter;
 	dlist_node node;
 } FilterEntry;
@@ -676,26 +682,26 @@ filter_whole(FilterEntry *e)
 }
 
 static FilterEntry *
-filter_get(Relation index, bool create)
+filter_get(Relation index, const SiftPlanSnapshot *plan, bool create)
 {
-	const RelFileLocator *key = &index->rd_locator;
+	FilterKey	key = {.partition = plan->npartitions == 1 ? plan->partitions[0].part_id : 0,.locator = index->rd_locator};
 	FilterEntry *e;
 
-	e = filters != NULL ? hash_search(filters, key, HASH_FIND, NULL) : NULL;
+	e = filters != NULL ? hash_search(filters, &key, HASH_FIND, NULL) : NULL;
 	if (e == NULL)
 	{
 		if (!create || !sift_cache_room(8192))
 			return NULL;
 		if (filters == NULL)
 		{
-			HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(FilterEntry),.hcxt = sift_cache_root_context()};
+			HASHCTL		ctl = {.keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator),.entrysize = sizeof(FilterEntry),.hcxt = sift_cache_root_context()};
 
 			filters = hash_create("sift unique parts filters", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 			sift_cache_register(&filters_kind);
 		}
 		Filter *f = filter_make();
 
-		e = hash_search(filters, key, HASH_ENTER, NULL);
+		e = hash_search(filters, &key, HASH_ENTER, NULL);
 		e->filter = f;
 		dlist_push_head(&filter_lru, &e->node);
 	}
@@ -708,10 +714,15 @@ filter_get(Relation index, bool create)
 void
 sift_uniq_parts_forget(const RelFileLocator *locator)
 {
-	FilterEntry *e = filters != NULL ? hash_search(filters, locator, HASH_FIND, NULL) : NULL;
+	dlist_mutable_iter it;
 
-	if (e != NULL)
-		filter_drop(e);
+	dlist_foreach_modify(it, &filter_lru)
+	{
+		FilterEntry *e = dlist_container(FilterEntry, node, it.cur);
+
+		if (RelFileLocatorEquals(e->key.locator, *locator))
+			filter_drop(e);
+	}
 }
 
 static const SiftPlanSnapshot *
@@ -755,11 +766,12 @@ candidate_parts(const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, Memor
 const SiftPlanSnapshot *
 sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, bool allow_cover, MemoryContext cx)
 {
-	FilterEntry *e = filter_get(index, allow_cover);
+	FilterEntry *e;
 	const uint32 tag = tag_of(fp64);
 	uint64		pfp;
 
 	plan = candidate_parts(plan, range, cx);
+	e = filter_get(index, plan, allow_cover);
 	if (e == NULL)
 		return plan;
 	Filter	   *f = filter_whole(e);
