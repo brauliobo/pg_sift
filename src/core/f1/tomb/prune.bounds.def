@@ -1,0 +1,41 @@
+{
+  "operation": "col.journal",
+  "feature": "Scope journal pruning",
+  "variant": "prune",
+  "entry": "core/f1/tomb/hdr.c@journal_pages",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "prune",
+  "phase": "prune",
+  "participants": "per backend",
+  "owners": [
+    "core/f1/tomb/hdr.c@journal_pages",
+    "core/f1/tomb/hdr.c@sift_journal_begin",
+    "core/f1/tomb/hdr.c@journal_summary",
+    "core/f1/tomb/hdr.c@sift_journal_next"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "core/f1/tomb/hdr.c@journal_pages",
+  "sites": {
+    "journal_pages.visits": "core/f1/tomb/hdr.c@journal_pages",
+    "journal_begin.visits": "core/f1/tomb/hdr.c@sift_journal_begin",
+    "journal_summary.visits": "core/f1/tomb/hdr.c@journal_summary",
+    "journal_next.visits": "core/f1/tomb/hdr.c@sift_journal_next"
+  },
+  "resources": [
+    ["journal_pages.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["journal_begin.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["journal_summary.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["journal_next.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_journal/prune",
+  "fixture": "test/sql/agg/scope/pair_journal_pages.sql",
+  "path": "Scope journal pruning",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

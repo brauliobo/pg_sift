@@ -1,0 +1,38 @@
+{
+  "operation": "col.derived",
+  "feature": "Stored preaggregate lookup",
+  "variant": "seek",
+  "entry": "col/f2/derived/ledger_dir.c@sift_derived_cursor_open",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "seek",
+  "phase": "seek",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/ledger_dir.c@sift_derived_cursor_open",
+    "col/f2/derived/ledger_dir.c@probe_leaf",
+    "col/f2/derived/ledger_dir.c@sift_derived_cursor_find"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/derived/ledger_dir.c@sift_derived_cursor_open",
+  "sites": {
+    "derived_cursor_open.visits": "col/f2/derived/ledger_dir.c@sift_derived_cursor_open",
+    "probe_leaf.visits": "col/f2/derived/ledger_dir.c@probe_leaf",
+    "derived_cursor_find.visits": "col/f2/derived/ledger_dir.c@sift_derived_cursor_find"
+  },
+  "resources": [
+    ["derived_cursor_open.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["probe_leaf.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["derived_cursor_find.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/seek",
+  "fixture": "test/sql/col/f2/derived_ledger_window.sql",
+  "path": "Stored preaggregate lookup",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

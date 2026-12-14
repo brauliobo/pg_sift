@@ -279,6 +279,9 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_derived_schedule_derived_schedule_visits:
 		case SIFT_RESOURCE_col_derived_schedule_preagg_span_worker_visits:
 		case SIFT_RESOURCE_col_derived_schedule_visit_parts_visits:
+		case SIFT_RESOURCE_col_derived_seek_derived_cursor_open_visits:
+		case SIFT_RESOURCE_col_derived_seek_probe_leaf_visits:
+		case SIFT_RESOURCE_col_derived_seek_derived_cursor_find_visits:
 		case SIFT_RESOURCE_col_derived_stream_preagg_verdict_visits:
 		case SIFT_RESOURCE_col_derived_stream_capture_epochs_visits:
 		case SIFT_RESOURCE_col_derived_stream_write_epochs_visits:
@@ -479,6 +482,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_keystore_lookup_keystore_word_codes_visits:
 		case SIFT_RESOURCE_col_keystore_lookup_merge_runs_visits:
 		case SIFT_RESOURCE_col_keystore_lookup_merge_current_visits:
+		case SIFT_RESOURCE_col_journal_prune_journal_pages_visits:
+		case SIFT_RESOURCE_col_journal_prune_journal_begin_visits:
+		case SIFT_RESOURCE_col_journal_prune_journal_summary_visits:
+		case SIFT_RESOURCE_col_journal_prune_journal_next_visits:
 		case SIFT_RESOURCE_core_fsm_directory_fsm_reclaim_batch_visits:
 		case SIFT_RESOURCE_core_fsm_directory_queue_head_record_visits:
 		case SIFT_RESOURCE_core_fsm_directory_reclaim_head_visits:
