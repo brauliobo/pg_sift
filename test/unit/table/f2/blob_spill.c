@@ -41,6 +41,12 @@ alloc_in(MemoryContext cx, Size n)
 #undef palloc0
 #undef MemoryContextAllocZero
 
+bool
+sift_maint_step_active(void)
+{
+	return false;
+}
+
 uint64
 sift_manifest_new_gen(Relation rel, uint32 n)
 {

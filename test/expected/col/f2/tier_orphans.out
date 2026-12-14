@@ -11,6 +11,9 @@ COPY (SELECT 1) TO PROGRAM :'mk';
 CREATE TABLE ev (id int8, ts timestamp NOT NULL, v int, pad text) USING sift_table;
 INSERT INTO ev SELECT i, timestamp '2020-01-01' + i * interval '1 hour', i % 100, md5(i::text) FROM generate_series(1, 5000) i;
 VACUUM (FREEZE) ev;
+-- The shared cache directory is keyed by database and policy id. A previous installation in this database may have warmed policy 1.
+SELECT 'ev'::regclass::oid AS cold_policy_id \gset
+ALTER TABLE sift.tier_policies ALTER COLUMN policy_id RESTART WITH :cold_policy_id;
 SELECT sift.set_tier_policy('ev', 'file://' || :'tierdir', '30 days') AS policy;
  policy 
 --------
