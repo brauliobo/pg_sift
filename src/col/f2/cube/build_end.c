@@ -652,6 +652,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	em.l0 = output != NULL && output->len != 0 ? (SiftScopeSection) {.len = output->len} : sift_scpool_section(&b->l0pool);
 	em.l0_entries_sec = sift_scpool_section(&b->entries_pool);
 	em.l0_entries_untimed = !has_time; em.legacy_f2 = b->spec.legacy_f2; em.no_opt_streams = b->spec.no_opt_streams;
+	em.ndims_meta = b->spec.shape.ndims; em.nrollups_meta = b->spec.shape.nrollups;
 	em.l0_nentries = em.l0_entries_sec.len / sift_scope_l0_entry_bytes(em.l0_entries_untimed);
 #ifdef SIFT_TESTING
 	if (em.l0_nentries)
@@ -889,9 +890,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	if (b->homes.parts.n > 0)
 		em.route_parts = sift_scsort_finish(&b->homes.parts);
 	em.dim_desc = b->spec.dim_desc;
-	em.ndims_meta = b->spec.shape.ndims;
 	em.rollup_def = b->spec.shape.rollup;
-	em.nrollups_meta = b->spec.shape.nrollups;
 	em.pairs = b->mask == NULL && !b->spec.partial ? b->pm : NULL;
 	em.dict_src = &b->dict;
 	if (b->has_part_ids && (b->spec.source == NULL || b->spec.source->write_owners == NULL))

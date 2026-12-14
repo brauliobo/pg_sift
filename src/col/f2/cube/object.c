@@ -659,8 +659,8 @@ sift_scope_node_cube_needs(const SiftScopeMeta *m, const SiftScopeL1Node *n, int
 	SiftScopeMonthCell c;
 
 	if (month == SIFT_SCOPE_NO_MONTH)
-		return sift_scube_read_needs(&m->l1, base + n->all_cube_off, n->all_cube_len, distinct, dim_bins, out);
-	return month_cell(&m->l1, base + n->month_dir_off, n->nmonths, month, &c) && sift_scube_read_needs(&m->l1, cbase + c.cube_off, c.cube_len, distinct, dim_bins, out);
+		return sift_scube_read_ext(m, &m->l1, base + n->all_cube_off, n->all_cube_len, legacy_need(distinct, dim_bins), out);
+	return month_cell(&m->l1, base + n->month_dir_off, n->nmonths, month, &c) && sift_scube_read_ext(m, &m->l1, cbase + c.cube_off, c.cube_len, legacy_need(distinct, dim_bins), out);
 }
 
 bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out) { return sift_scope_node_cube_needs(m, n, month, true, true, out); }

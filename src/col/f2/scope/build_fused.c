@@ -506,7 +506,8 @@ fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part
 	SiftScopeGranSource src;
 	uint32		local_base;
 
-	local_base = sift_scope_build_add_part_owned(wb->b, d->part_gen, part->hdr.ngranules, part_id);
+	local_base = sift_scope_build_add_part_owned(wb->b, d->part_gen, part->hdr.ngranules,
+												 !fs->spec.legacy_f2 || part->hdr.ngranules >= SIFT_SCOPE_L1_MIN ? part_id : 0);
 	sift_topk_order_add(&wb->ring_order, fz->bcx, local_base, (uint32) range);
 	sift_f2s_parts_add(p, d, part_id, local_base, part->hdr.ngranules)->part = part;
 	p->excl_leaf = fs->excl_leaf;

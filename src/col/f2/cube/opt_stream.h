@@ -89,12 +89,12 @@ extern bool sift_scube_read_ext(const SiftScopeMeta *m, const SiftScopeSection *
 								SiftScopeNeedMask need, SiftScopeCubeAcc *a);
 extern void sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSection *sec,
 								 uint64 off, uint32 len, SiftOptWriters *dst_opt);
-extern uint32 sift_opt_rebind_months(const SiftScopeSection *sec, uint64 dir_abs, uint32 nmonths,
+extern uint32 sift_opt_rebind_months(const SiftScopeMeta *src, const SiftScopeSection *sec, uint64 dir_abs, uint32 nmonths,
 									 uint64 cbase, uint64 orig_all_abs, uint32 orig_all_len,
 									 uint32 new_all_rel, uint32 new_all_len, SiftOptWriters *opt, StringInfo blk);
-extern void sift_opt_rebind_l1_block(const SiftScopeSection *sec, uint64 l1_sec_off, uint64 local_at,
+extern void sift_opt_rebind_l1_block(const SiftScopeMeta *src, const SiftScopeSection *sec, uint64 l1_sec_off, uint64 local_at,
 									 SiftScopeL1Node *d, SiftOptWriters *opt, StringInfo blk);
-extern void sift_opt_rebind_l1_node(const SiftScopeSection *sec, uint64 l1_sec_off, SiftScopeL1Node *d,
+extern void sift_opt_rebind_l1_node(const SiftScopeMeta *src, const SiftScopeSection *sec, uint64 l1_sec_off, SiftScopeL1Node *d,
 									uint32 local_hi, SiftScopeWrite *out, uint64 l1_start, SiftOptWriters *opt,
 									uint32 *new_hi, bool *need_off64);
 

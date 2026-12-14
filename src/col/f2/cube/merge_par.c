@@ -599,7 +599,7 @@ rebind_l2_root(const SiftScopeSection *lr_sec, uint64 l2_sec_off, SiftScopeL2Roo
 		sift_opt_rebind_cube(&blk, NULL, lr_sec, orig_all_abs, orig_all_len, opt);
 	r->all_cube_len = (uint32) blk.len;
 	if (r->nmonths > 0)
-		mdir_rel = sift_opt_rebind_months(lr_sec, base + r->month_dir_off, r->nmonths, cbase,
+		mdir_rel = sift_opt_rebind_months(NULL, lr_sec, base + r->month_dir_off, r->nmonths, cbase,
 										  orig_all_abs, orig_all_len, 0, r->all_cube_len, opt, &blk);
 	sift_scope_write_pad(l2_wr);
 	new_l2 = l2_wr->len;
@@ -720,7 +720,7 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 				sift_lz4r_read(lr, ft->l1_hi_off + (uint64) ni * sizeof(lhi), sizeof(lhi), &lhi);
 			d.node_id += l1_node_base;
 			d.key_ordinal += key_ord_base;
-			sift_opt_rebind_l1_node(&lr_sec, ft->l1_off, &d, lhi, info->out, info->l1_start, opt, &nhi, &l1_off64);
+			sift_opt_rebind_l1_node(NULL, &lr_sec, ft->l1_off, &d, lhi, info->out, info->l1_start, opt, &nhi, &l1_off64);
 			sift_emit_stream_stitch_l1_desc(st, &d, nhi, l1_off64);
 		}
 		r.l1_first += l1_node_base;
