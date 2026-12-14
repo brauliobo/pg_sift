@@ -19,7 +19,10 @@
 SiftF2PartPin *
 sift_f2_scan_pin(Relation rel, const SiftPartDesc *d, uint32 part_id)
 {
-	return sift_f2_pin_open(rel, sift_f2_store_open(rel), d, part_id);
+	SiftF2PartPin *pin = sift_f2_pin_open(rel, sift_f2_store_open(rel), d, part_id);
+
+	sift_f2_pin_mark_scan(pin);
+	return pin;
 }
 
 static int

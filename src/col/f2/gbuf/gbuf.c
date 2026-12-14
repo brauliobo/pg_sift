@@ -562,19 +562,24 @@ sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g
 	return sift_f2_gbuf_load_cols(rel, store, pin, g, NULL);
 }
 
+void
+sift_f2_pin_mark_scan(SiftF2PartPin *pin)
+{
+	if (pin != NULL && !pin->uncached && pin->entry != NULL)
+		pin->entry->scan_touched = true;
+}
+
 SiftF2GranuleBuf *
 sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const bool *want)
 {
-	if (!pin->uncached)
-		pin->entry->scan_touched = true;
+	sift_f2_pin_mark_scan(pin);
 	return gbuf_make(rel, store, pin, g, TopTransactionContext, false, want, true);
 }
 
 SiftF2GranuleBuf *
 sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)
 {
-	if (!pin->uncached)
-		pin->entry->scan_touched = true;
+	sift_f2_pin_mark_scan(pin);
 	return gbuf_make(rel, store, pin, g, parent != NULL ? parent : TopTransactionContext, false, NULL, false);
 }
 
