@@ -517,18 +517,15 @@ sift_pcw_init_budget(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inl
 {
 	memset(w, 0, sizeof(*w));
 	w->cx = cx; w->pool_inline = pool_inline;
+	w->own_cx = sift_mem_allocset_exact_create(cx, "scope pcontrib");
 	if (budget == NULL) { w->local_budget = (SiftScopePoolBudget) {.limit = Max(pool_inline, (uint64) BLCKSZ)}; budget = &w->local_budget; }
-	sift_scpool_init(&w->blob_pool, cx, pool_inline);
+	sift_scpool_init(&w->blob_pool, w->own_cx, pool_inline);
 	sift_scpool_attach_budget(&w->blob_pool, budget);
-	sift_scsort_init(&w->entry_sort, cx, budget, sizeof(SiftScopePartContribEntry), pcontrib_entry_cmp, false);
+	sift_scsort_init(&w->entry_sort, w->own_cx, budget, sizeof(SiftScopePartContribEntry), pcontrib_entry_cmp, false);
 	w->inited = true;
 }
 
-void
-sift_pcw_init(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline)
-{
-	sift_pcw_init_budget(w, cx, pool_inline, NULL);
-}
+void sift_pcw_init(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline) { sift_pcw_init_budget(w, cx, pool_inline, NULL); }
 
 void
 sift_pcw_close(SiftPartContribWriter *w)
@@ -537,6 +534,7 @@ sift_pcw_close(SiftPartContribWriter *w)
 		return;
 	sift_scpool_close(&w->blob_pool);
 	sift_scsort_close(&w->entry_sort);
+	if (w->own_cx != NULL) MemoryContextDelete(w->own_cx);
 	memset(w, 0, sizeof(*w));
 }
 
@@ -686,7 +684,7 @@ sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, b
 	SiftScopeSection sorted, pool_sec, dir_sec;
 	SiftScopePool dir_pool, dst;
 	SiftScopePartContribHdr hdr;
-	MemoryContext merge_cx;
+	MemoryContext old_cx = w->own_cx, dst_cx, merge_cx;
 	uint32		n;
 
 	*out_sec = (SiftScopeSection) {0};
@@ -696,11 +694,12 @@ sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, b
 	sorted = sift_scsort_finish(&w->entry_sort);
 	n = (uint32) (sorted.len / sizeof(SiftScopePartContribEntry));
 	pool_sec = sift_scpool_section(&w->blob_pool);
-	sift_scpool_init(&dir_pool, w->cx, w->pool_inline);
+	dst_cx = sift_mem_allocset_exact_create(w->cx, "scope pcontrib");
+	sift_scpool_init(&dir_pool, old_cx, w->pool_inline);
 	sift_scpool_attach_budget(&dir_pool, w->entry_sort.budget);
-	sift_scpool_init(&dst, w->cx, w->pool_inline);
+	sift_scpool_init(&dst, dst_cx, w->pool_inline);
 	sift_scpool_attach_budget(&dst, w->entry_sort.budget);
-	merge_cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "scope pcontrib merge");
+	merge_cx = sift_mem_allocset_exact_create(old_cx, "scope pcontrib merge");
 	for (uint32 i = 0; i < n;)
 	{
 		bool multi;
@@ -730,21 +729,20 @@ sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, b
 		}
 	}
 	sift_scpool_close(&w->blob_pool);
-	w->blob_pool = dst;
-	MemoryContextDelete(merge_cx);
 	sift_scsort_close(&w->entry_sort);
 	memset(&w->entry_sort, 0, sizeof(w->entry_sort));
-	if (out_n == 0)
+	w->blob_pool = dst;
+	w->own_cx = dst_cx;
+	if (out_n > 0)
 	{
-		sift_scpool_close(&dir_pool);
-		return;
+		hdr = (SiftScopePartContribHdr) {.magic = SIFT_PART_CONTRIB_MAGIC, .nentries = out_n, .dir_off = w->blob_pool.len};
+		dir_sec = sift_scpool_section(&dir_pool);
+		sift_scpool_append_section(&w->blob_pool, &dir_sec, 0, dir_sec.len);
+		sift_scpool_append(&w->blob_pool, &hdr, sizeof(hdr));
+		*out_sec = sift_scpool_section(&w->blob_pool);
 	}
-	hdr = (SiftScopePartContribHdr) {.magic = SIFT_PART_CONTRIB_MAGIC, .nentries = out_n, .dir_off = w->blob_pool.len};
-	dir_sec = sift_scpool_section(&dir_pool);
-	sift_scpool_append_section(&w->blob_pool, &dir_sec, 0, dir_sec.len);
 	sift_scpool_close(&dir_pool);
-	sift_scpool_append(&w->blob_pool, &hdr, sizeof(hdr));
-	*out_sec = sift_scpool_section(&w->blob_pool);
+	MemoryContextDelete(old_cx);
 }
 
 void
@@ -758,7 +756,7 @@ sift_sbld_pcontrib_flush_key(SiftScopeBuild *b, KeyAcc *k)
 	if (k->l2_all.row_count == 0 && !has_excl)
 		return;
 	if (!b->pcw.inited)
-		sift_pcw_init_budget(&b->pcw, b->run_cx, b->l1pool.limit, b->pool_budget);
+		sift_pcw_init_budget(&b->pcw, b->run_cx, temp_file_limit == 0 ? b->l1pool.limit : Min(b->l1pool.limit, (uint64) SIFT_SCOPE_SPILL_BLK), b->pool_budget);
 	sift_smonth_sort(&k->l2_months);
 	if (has_excl)
 		sift_smonth_sort(&k->excl->months);
@@ -856,6 +854,8 @@ sift_sbld_pcontrib_prepare(SiftScopeBuild *b, SiftPartContribWriter *out_pcw, ui
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, sbld_pcontrib_prepare_visits, count));
 	if (b->nruns == 0)
 	{
+		MemoryContext old = MemoryContextSwitchTo(b->acc_cx);
+
 		for (uint32 i = 0; i < b->nactive; i++)
 		{
 			KeyAcc	   *k = b->keys[i];
@@ -863,14 +863,15 @@ sift_sbld_pcontrib_prepare(SiftScopeBuild *b, SiftPartContribWriter *out_pcw, ui
 			if (!k->pcontrib_flushed)
 				continue;
 			if (k->nrefs > 0)
-				sift_sbld_flush_l1(b, k, false);
+				sift_sbld_flush_l1(b, k, true);
 			sift_sbld_pcontrib_flush_key(b, k);
 		}
+		MemoryContextSwitchTo(old);
 	}
 	sift_pcw_finish(&b->pcw, b->spec.shape, has_time, dual, false, &b->pcw_sec);
 	b->pcw_ready = sift_pcontrib_read_hdr(&b->pcw_sec, &b->pcw_hdr);
 	if (b->pcw_ready)
-		sift_pcw_init_budget(out_pcw, b->run_cx, pool_limit, b->pool_budget);
+		sift_pcw_init_budget(out_pcw, b->run_cx, temp_file_limit == 0 ? pool_limit : Min(pool_limit, (uint64) SIFT_SCOPE_SPILL_BLK), b->pool_budget);
 }
 
 void
@@ -993,7 +994,5 @@ sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *s
 	p->nrebuilt_parts = ndparts;
 	return true;
 fail:
-	pfree(node_pids);
-	pfree(dparts);
-	return false;
+	pfree(node_pids); pfree(dparts); return false;
 }

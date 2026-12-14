@@ -100,6 +100,7 @@ extern bool sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2R
 typedef struct SiftPartContribWriter
 {
 	MemoryContext cx;
+	MemoryContext own_cx;
 	SiftScopePoolBudget local_budget;
 	SiftScopePool blob_pool;
 	SiftScopeSort entry_sort;

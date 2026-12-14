@@ -614,11 +614,6 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	sift_mheap_free(&b->l2m_heap);
 	if (b->open_size != NULL) { pfree(b->open_size); b->open_size = NULL; }
 	if (b->l2m_size != NULL) { pfree(b->l2m_size); b->l2m_size = NULL; }
-	sift_sbld_pcontrib_prepare(b, &out_pcw, b->l1pool.limit);
-	qsort(b->keys, b->nactive, sizeof(KeyAcc *), sift_sbld_key_ord_cmp);
-	if (b->nnodes > 1)
-		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->evictions > 0 ? sift_sbld_node_arrival_cmp : node_cmp);
-	l1_sec = sift_scpool_section(&b->l1pool);
 
 	memset(&em, 0, sizeof(em));
 	em.hdr.scope_ord = b->spec.scope_ord;
@@ -667,7 +662,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			 (unsigned long long) b->membership_spills, b->gran_peak, (unsigned long long) b->directory_hash);
 #endif
 
-	pool_limit = temp_file_limit == 0 ? Max(b->budget, (uint64) BLCKSZ) : sift_sbld_stream_room(b);
+	pool_limit = temp_file_limit == 0 ? Max(b->budget, (uint64) BLCKSZ) : (b->spec.pool_limit > 0 ? Min(sift_sbld_stream_room(b), b->spec.pool_limit) : sift_sbld_stream_room(b));
 	MemoryContextSwitchTo(b->out_cx);
 	st = *stp = sift_emit_stream_begin(out, output, &em, pool_limit, b->run_cx);
 	MemoryContextSwitchTo(b->run_cx);
@@ -694,6 +689,11 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	}
 	else
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
+	sift_sbld_pcontrib_prepare(b, &out_pcw, b->l1pool.limit);
+	qsort(b->keys, b->nactive, sizeof(KeyAcc *), sift_sbld_key_ord_cmp);
+	if (b->nnodes > 1)
+		qsort(b->nodes, b->nnodes, sizeof(NodeRec), b->evictions > 0 ? sift_sbld_node_arrival_cmp : node_cmp);
+	l1_sec = sift_scpool_section(&b->l1pool);
 	update_stream_room(b, st);
 
 	key_cx = sift_mem_allocset_exact_create(b->run_cx, "scope build end key");
