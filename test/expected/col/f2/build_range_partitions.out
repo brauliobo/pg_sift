@@ -59,7 +59,7 @@ FROM point \gset
 SELECT pg_stat_get_xact_blocks_fetched('fact_sift_idx'::regclass) - :b0 AS point_blocks \gset
 SELECT pg_stat_get_xact_blocks_fetched('fact_sift_idx'::regclass) AS b1 \gset
 WITH whole AS MATERIALIZED (
-    SELECT fact_plan('SELECT count(*), sum(value), min(ts) FROM fact') AS p
+    SELECT fact_plan('SELECT count(*), sum(value + 1), min(ts) FROM fact WHERE value >= 0') AS p
 )
 SELECT :'sift_aggregate'::bool AS sift_aggregate, :'granules_pruned'::bool AS granules_pruned,
        :'parts_pruned'::bool AS parts_pruned,

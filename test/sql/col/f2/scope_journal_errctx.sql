@@ -32,7 +32,7 @@ EXCEPTION WHEN OTHERS THEN
 	GET STACKED DIAGNOSTICS st = RETURNED_SQLSTATE, ctx = PG_EXCEPTION_CONTEXT;
 	RETURN st || ': ' || (SELECT string_agg(l, ' < ' ORDER BY n) FROM regexp_split_to_table(ctx, E'\n') WITH ORDINALITY s(l, n) WHERE l LIKE 'sift %');
 END $$;
-\set scope_query 'SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 5 GROUP BY 1'
+\set scope_query 'SELECT s.tenant_id, count(*) FROM events e JOIN tenant_scope s ON s.dim_a_id = e.dim_a_id WHERE s.tenant_id = 35 GROUP BY 1'
 CREATE TABLE answer AS :scope_query;
 
 SELECT sift._test_poke(:'journal', (SELECT min(first_block) FROM sift.col_extents(:'journal') WHERE what = 'write buffer page'), 28, 65535, 2);
