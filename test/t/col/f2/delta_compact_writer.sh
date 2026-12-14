@@ -98,12 +98,18 @@ for n in 0 1 4 16 compact; do
 		"UPDATE race_rows SET v = v + 100 WHERE id = 42 RETURNING id, v" "SELECT 'refs=' || locate_refs(), 'pins=' || locate_pins('race_idx')" >"$log" 2>&1 &
 	writer=$!
 	if [[ $n == compact ]]; then
+		wait_for 'locate_waiting race $locate_first' 30 || bail "writer missed publication gate"
+		check "replace the candidate before the first recheck" compact
 		locate_publish race race_idx 1 "$log" compact
 	else
 		locate_publish race race_idx "$n" "$log"
 	fi
 	wait "$writer" || bail "writer: $(tail -20 "$log")"
-	locate_check "$log" "writer $n"
+	if [[ $n == compact ]]; then
+		locate_check "$log" "writer $n" 0
+	else
+		locate_check "$log" "writer $n" 1 1 0
+	fi
 	check "writer $n keeps each row once" parity
 done
 

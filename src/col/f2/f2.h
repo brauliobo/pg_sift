@@ -163,6 +163,9 @@ extern bool sift_f2_tail_relocate_ex(Relation rel, const struct SiftF2Store *sto
 
 /* May a part hold a key of one of the ranges (by the exact bounds of its keys) */
 extern bool sift_f2_entry_overlaps(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
+extern bool sift_f2_row_key_range(const SiftPartSpec *spec, const SiftCell *cells, SiftF2KeyRange *range);
+extern int sift_f2_key_partitions(const SiftPartitionEntry *entries, int n, const SiftF2KeyRange *range, int *end);
+extern bool sift_f2_key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k);
 extern bool sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks);
 
 struct SiftKeyPlan;

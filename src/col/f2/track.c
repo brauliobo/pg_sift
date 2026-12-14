@@ -1,4 +1,3 @@
-/* col/f2/track.c - track_changes classifies heap replacements and records ended versions in format 2. */
 #include "postgres.h"
 
 #include "access/heapam.h"
@@ -244,7 +243,6 @@ chain_root(TrackCtx *ctx, Relation heap, ItemPointer tid)
 	return OffsetNumberIsValid(root) ? root : ItemPointerGetOffsetNumber(tid);
 }
 
-/* The key of the old tuple from its key_order columns alone: nothing else of it is read, a document or a text is not detoasted */
 static void
 direct_key(TrackTarget *t, Relation index, Relation heap, HeapTuple old, const ItemPointerData *tid, uint8 *key)
 {
@@ -257,7 +255,6 @@ direct_key(TrackTarget *t, Relation index, Relation heap, HeapTuple old, const I
 	sift_f2_key_of(sift_col_rel(index), f, t->cells, tid, values, isnull, key);
 }
 
-/* A partial index holds the rows of its predicate only, and an expression is the index's to compute: the old tuple is read as the index reads a row */
 static bool
 read_key(TrackTarget *t, Relation index, HeapTuple old, const ItemPointerData *tid, uint8 *key)
 {
@@ -375,17 +372,21 @@ unchanged_take(Relation index, const ItemPointerData *new_tid)
 	return note.cid == GetCurrentCommandId(false);
 }
 
-/* An UPDATE whose index entry stays and only changes its address and a few leaves is a record of the column delta chain (col/f2/col_delta/idx.h), not a tombstone and a new entry */
 static bool
-staged_as_delta(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerData *td, const ItemPointerData *tid)
+staged_as_delta(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerData *td, const ItemPointerData *tid, bool held)
 {
+	SiftF2KeyRange range;
 	SiftF2DiffEnv env = {.heap = td->tg_relation,.index = index,.f = sift_f2_rel(index),.direct = t->plain,.info = t->info,.estate = t->estate,.slot = t->slot,.pred = t->pred,
 		.cx = diff_cx};
 	ItemPointerData *next = &td->tg_newtuple->t_self;
 	SiftStageBy by;
 	bool		queued = sift_stage_take_update(t->stage, sift_f2_tid(next), &by);
 	bool		kept = queued ? by.unchanged : unchanged_take(index, next);
-	bool		staged = sift_cdi_stage_update(queued, &env, t->stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), kept);
+	bool		staged;
+
+	if (held && sift_f2_row_key_range(&env.f->spec, t->cells, &range))
+		env.range = &range;
+	staged = sift_cdi_stage_update(queued, &env, t->stage, td->tg_trigtuple, td->tg_newtuple, sift_f2_tid(tid), kept);
 
 	if (queued && !staged)
 	{
@@ -425,12 +426,13 @@ static void
 stage_tombstone(TrackTarget *t, MemoryContext diff_cx, Relation index, TriggerData *td, const ItemPointerData *tid)
 {
 	uint8		key[SIFT_BOUND_BYTES];
+	bool		held = true;
 
-	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && staged_as_delta(t, diff_cx, index, td, tid))
-		return;
 	if (t->direct)
 		direct_key(t, index, td->tg_relation, td->tg_trigtuple, tid, key);
-	else if (!read_key(t, index, td->tg_trigtuple, tid, key))
+	else
+		held = read_key(t, index, td->tg_trigtuple, tid, key);
+	if ((TRIGGER_FIRED_BY_UPDATE(td->tg_event) && staged_as_delta(t, diff_cx, index, td, tid, held)) || !held)
 		return;
 	sift_cdi_flush_remapped_delete(index, t->stage, sift_f2_tid(tid));
 	sift_stage_delete(t->stage, key, sift_f2_tid(tid), sift_stage_by(GetCurrentTransactionId(), HeapTupleHeaderGetCmax(td->tg_trigtuple->t_data)));
@@ -951,7 +953,6 @@ sift_test_f2_track_seal_step(PG_FUNCTION_ARGS)
 	PG_RETURN_TEXT_P(cstring_to_text(track_seal_step_name(step)));
 }
 
-/* Thin SQL wrapper for sift_f2_track_seal_step(regclass, bool, timestamptz). */
 Datum
 sift_test_f2_track_seal_step_at(PG_FUNCTION_ARGS)
 {

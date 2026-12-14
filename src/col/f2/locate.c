@@ -20,6 +20,7 @@
 
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/cache.h"
+#include "col/f2/f2.h"
 #include "col/f2/gbuf/int.h"
 #include "col/f2/slab_view.h"
 #include "col/f2/tid/dir.h"
@@ -38,15 +39,6 @@
 
 #define GRAN_INDEX_MIN_GRANULES	16
 #define GRAN_DIR_CANDIDATES		4
-
-static int
-gran_slot_cmp(const void *a, const void *b)
-{
-	const GranSlot *x = a,
-			   *y = b;
-
-	return x->tid_min != y->tid_min ? (x->tid_min > y->tid_min) - (x->tid_min < y->tid_min) : (x->gid > y->gid) - (x->gid < y->gid);
-}
 
 static SiftGranIntervalIdx *
 gran_index(SiftF2PartPin *pin)
@@ -74,23 +66,6 @@ gran_index(SiftF2PartPin *pin)
 		}
 	}
 	return pin->gidx;
-}
-
-static bool
-gran_hit(int i, void *arg)
-{
-	GranHits   *h = arg;
-	h->gids[h->n++] = h->ix->slots[i].gid;
-	return false;
-}
-
-static int
-gid_cmp(const void *a, const void *b)
-{
-	uint32		x = *(const uint32 *) a,
-				y = *(const uint32 *) b;
-
-	return (x > y) - (x < y);
 }
 
 /* The granules of the part that may hold an address of [lo, hi], ascending: *gids is a palloc'd array of them (NULL for none). The directory of the part (f2_tid_dir.h) tells those of one
@@ -791,9 +766,12 @@ static bool
 visit_candidates(VisitPart *vp)
 {
 	const SiftPlanSnapshot *view = vp->view;
+	const SiftF2KeyRange *range = ((LocateArg *) vp->arg)->range;
+	int			end;
+	int			first = sift_f2_key_partitions(view->partitions, view->npartitions, range, &end);
 
 	sift_phase_visit(sift_resource_id(col_tid_locate, visit_candidates_visits, count));
-	for (int i = 0; i < view->npartitions; i++)
+	for (int i = first; i < end; i++)
 	{
 		const SiftPlanPartList *list = &view->partlists[i];
 
@@ -803,7 +781,7 @@ visit_candidates(VisitPart *vp)
 			const SiftPartDesc *d = &list->parts[j];
 
 			if ((d->tid_max == 0 || (d->tid_min <= vp->lo && d->tid_max >= vp->lo)) &&
-				visit_desc(vp, &view->partitions[i], d, NULL))
+				(!range || sift_f2_key_range_meets(d, range)) && visit_desc(vp, &view->partitions[i], d, NULL))
 				return true;
 		}
 	}
@@ -814,7 +792,7 @@ static bool
 locate_candidate(VisitPart *vp, TidIndex *ix, const SiftStructRead *read, bool stable)
 {
 	LocateArg  *a = vp->arg;
-	bool		indexed = !stable || tid_index_matches(ix, vp->view);
+	bool		indexed = ix && (!stable || tid_index_matches(ix, vp->view));
 	bool		found = indexed ? tid_index_visit(ix, a->tid, a->tid, visit_part, vp) : visit_candidates(vp);
 
 #ifdef SIFT_TESTING
@@ -842,8 +820,13 @@ candidate_current(const SiftStructRead *read, const LocateArg *a, bool found, ui
 {
 	if (a->published)
 	{
-		SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_PUBLISHED);
-		return (found ? sift_mf_recheck_version(read) : sift_mf_read_meta(read, NULL, NULL).manifest_version) == version;
+		if ((found ? sift_mf_recheck_version(read) : sift_mf_read_meta(read, NULL, NULL).manifest_version) == version)
+			return true;
+		if (!found || !a->range || !a->loc->gb)
+			return false;
+		const SiftPartitionEntry *entry = &a->loc->entry;
+		SiftPartitionEntry now;
+		return sift_manifest_find_entry(a->rel, entry->part_id, entry->key_lo, &now) && now.manifest_gen == entry->manifest_gen;
 	}
 	if (found && a->check == NULL && a->remap == NULL)
 		return true;
@@ -873,7 +856,7 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 	{
 		const SiftPlanSnapshot *v = sift_plan_cache_get(rel, pins);
 		VisitPart	vp = {rel, store, v, a->tid, a->tid, true, sift_f2_gcache_get, locate_cb, a};
-		TidIndex   *ix = tid_index_of(rel, v, pins);
+		TidIndex   *ix = a->range ? NULL : tid_index_of(rel, v, pins);
 
 		found = false;
 		if (a->packed != NULL)
@@ -888,6 +871,8 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 		if (!found)
 		{
 			found = locate_candidate(&vp, ix, &read, false);
+			if (a->published)
+				SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_PUBLISHED);
 			if (!candidate_current(&read, a, found, v->manifest_version))
 			{
 				discard_candidate(a->loc);
@@ -898,6 +883,11 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 				vp.view = sift_plan_cache_get(rel, pins);
 				SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
 				found = locate_candidate(&vp, ix, &read, true);
+				if (a->range && found && !candidate_current(&read, a, found, vp.view->manifest_version))
+				{
+					discard_candidate(a->loc);
+					found = false;
+				}
 			}
 			if (found && version != NULL)
 				*version = vp.view->manifest_version;
@@ -942,10 +932,10 @@ locate_point(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *versi
 }
 
 bool
-sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
+sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool live_only, const struct SiftF2KeyRange *range, SiftF2RowAccept accept, SiftF2LocateRemap remap, void *arg, SiftF2Loc *loc)
 {
 	MemoryContext visit = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live_only,.accept = accept,.arg = arg,.remap = remap,.published = true};
+	LocateArg	a = {.rel = rel,.tid = tid,.loc = loc,.live_only = live_only,.accept = accept,.arg = arg,.remap = remap,.published = true,.range = range};
 	bool		found = locate_point(visit, store, &a, NULL);
 
 	MemoryContextDelete(visit);
@@ -955,7 +945,7 @@ sift_f2_locate_published_if(Relation rel, SiftF2Store *store, uint64 tid, bool l
 bool
 sift_f2_locate_published(Relation rel, SiftF2Store *store, uint64 tid, SiftF2Loc *loc)
 {
-	return sift_f2_locate_published_if(rel, store, tid, rel->rd_rel->relkind == RELKIND_INDEX, NULL, NULL, NULL, loc);
+	return sift_f2_locate_published_if(rel, store, tid, rel->rd_rel->relkind == RELKIND_INDEX, NULL, NULL, NULL, NULL, loc);
 }
 
 bool

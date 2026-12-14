@@ -417,6 +417,7 @@ add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 			hosted--;
 		}
 	g->keep_level = keep_level;
+	g->drain_l1 = false;
 	return g;
 }
 
@@ -629,7 +630,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 		}
 	}
 
-	*keep_level = protected_overlap || (nov && grp_bytes + ov_bytes > budget);
+	*keep_level = protected_overlap || (nov && (mode == SIFT_COMPACT_LIGHT || grp_bytes + ov_bytes > budget));
 	if (nov)
 	{
 		int total = *n + nov;
@@ -648,15 +649,14 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 		}
 		*n = 0;
 		for (int i = 0; i < total; i++)
-			if (at[i]->level == 1 || (!*keep_level && mode != SIFT_COMPACT_LIGHT))
+			if (at[i]->level == 1 || !*keep_level)
 			{
 				taken[at[i] - parts] = true;
 				at[(*n)++] = at[i];
 			}
 	}
 	qsort(at, *n, sizeof(*at), by_size);
-	if (nov == 0 || (!*keep_level && mode != SIFT_COMPACT_LIGHT) ||
-		(*keep_level && fit_budget(at, *n, budget, 1) >= 2))
+	if (!*keep_level || fit_budget(at, *n, budget, 1) >= 2)
 		return;
 	for (int i = 0; i < *n; i++)
 		taken[at[i] - parts] = false;
@@ -801,7 +801,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		else
 			n = fit_smallest(at, n, budget, 1);
 		if (n > 0)
-			add_group_ex(out, ngroups, cap, at, n, false, keep_level, sx);
+			add_group_ex(out, ngroups, cap, at, n, false, keep_level, sx)->drain_l1 = level == 1 && all && n >= 2;
 	}
 	if (!dead_only)
 	{
@@ -856,7 +856,7 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	*ngroups = 0;
 	for (int tier = 0; tier < 2 * (maxlevel + 1); tier++)
 	{
-		int			level = tier / 2;
+		int			level = chain && chain->mode == SIFT_COMPACT_LIGHT ? maxlevel - tier / 2 : tier / 2;
 		bool		cold = tier % 2;
 
 		if (!epoch_mode || level == 0)

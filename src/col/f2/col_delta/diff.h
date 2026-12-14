@@ -101,6 +101,7 @@ extern SiftF2Admit sift_f2_col_delta_admit_index(const SiftF2AdmitIn *in);
 /* What the tuples of an update are read with: the index, its table, and for an index that is not of plain columns the executor state its entries are formed in */
 typedef struct SiftF2DiffEnv
 {
+	const SiftF2KeyRange *range;
 	Relation	heap;
 	Relation	index;
 	SiftF2Rel  *f;

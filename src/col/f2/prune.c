@@ -8,6 +8,7 @@
 #include "utils/timestamp.h"
 
 #include "core/cmp.h"
+#include "core/f2/manifest/int.h"
 
 #include "col/f2/compact/compact.h"
 #include "col/f2/f2.h"
@@ -263,8 +264,40 @@ key_range_at(const SiftF2KeySet *ks, int i)
 	return &(ks->n > SIFT_F2_MAX_RANGES ? ks->overflow : ks->range)[i];
 }
 
-static bool
-key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k)
+/* A remapped row may have any address suffix within its original sort key. */
+bool
+sift_f2_row_key_range(const SiftPartSpec *spec, const SiftCell *cells, SiftF2KeyRange *range)
+{
+	SiftBound	prefix, next;
+
+	sift_row_key_prefix(spec, cells, range->lo);
+	if (range->lo[0] == 0)
+		return false;
+	SIFT_INVARIANT(sift_bound_unpack(range->lo, &prefix), "sift: invalid row key prefix");
+	range->has_lo = true;
+	range->has_hi = sift_bound_prefix_next(&prefix, &next);
+	if (range->has_hi)
+		sift_bound_pack(&next, range->hi);
+	return true;
+}
+
+int
+sift_f2_key_partitions(const SiftPartitionEntry *entries, int n, const SiftF2KeyRange *range, int *end)
+{
+	*end = n;
+	if (!range || n == 0)
+		return 0;
+	if (range->has_hi)
+	{
+		int last = sift_mf_leaf_search(entries, n, range->hi);
+
+		*end = last + (memcmp(entries[last].key_lo, range->hi, SIFT_BOUND_BYTES) < 0);
+	}
+	return sift_mf_leaf_search(entries, n, range->lo);
+}
+
+bool
+sift_f2_key_range_meets(const SiftPartDesc *d, const SiftF2KeyRange *k)
 {
 	return !(k->has_lo && memcmp(d->key_hi, k->lo, SIFT_BOUND_BYTES) < 0) && !(k->has_hi && memcmp(d->key_lo, k->hi, SIFT_BOUND_BYTES) >= 0);
 }
@@ -339,7 +372,7 @@ sift_f2_part_overlaps(const SiftPartDesc *d, const SiftF2KeySet *ks)
 	if (ks->n_in_vals > 0)
 		return part_meets_list(d, ks) && key_bounds_overlap(d->key_lo, d->key_hi, ks);
 	for (int i = 0; i < ks->n; i++)
-		if (key_range_meets(d, key_range_at(ks, i)))
+		if (sift_f2_key_range_meets(d, key_range_at(ks, i)))
 			return key_bounds_overlap(d->key_lo, d->key_hi, ks);
 	return false;
 }

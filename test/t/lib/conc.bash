@@ -90,10 +90,10 @@ locate_check() {
 	builds=$(grep -c 'sift locate index build' "$log")
 	check "$tag: $restarts restarts over all lookups, at most one each" locate_progress "$log" 1
 	if [[ $tag != *compact && $tag != *fold ]]; then
-		check "$tag: $builds index builds for unrelated publications" test "$builds" -eq 1
+		check "$tag: $builds index builds for unrelated publications" test "$builds" -eq "${5:-1}"
 	fi
 	check "$tag releases granules and buffer pins" grep -qx 'refs=0|pins=0' "$log"
-	check "$tag reports the requested lookup" grep -q "sift locate: found=${3:-1} tid_requests=$requests " "$log"
+	check "$tag reports the requested lookup" grep -q "sift locate: found=${3:-1} tid_requests=${4:-$requests} " "$log"
 	check "$tag reports block activity without sleeping or writing" awk '/sift locate: found=/ &&
 		!/granules=[0-9]+ blocks=[0-9]+ sleeps=0 hits=[0-9]+ reads=[0-9]+ dirtied=0 written=0 temp_read=0 temp_written=0 wal=0$/ {exit 1}' "$log"
 	awk '/sift locate: found=/ {for(i=1;i<=NF;i++) if(split($i,f,"=")==2) sums[f[1]]+=f[2]}

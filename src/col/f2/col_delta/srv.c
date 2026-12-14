@@ -747,6 +747,7 @@ typedef struct LocateCurrent
 	SiftF2Store *store;
 	struct SiftCdRemapCache *cache;
 	SiftPartTailView *tail;
+	const SiftF2KeyRange *range;
 } LocateCurrent;
 
 static bool
@@ -772,7 +773,11 @@ locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64
 #ifdef SIFT_TESTING
 	remap_misses++;
 #endif
-	for (int i = 0; i < view->npartitions; i++)
+	const SiftF2KeyRange *range = current->range;
+	int			end;
+	int			first = sift_f2_key_partitions(view->partitions, view->npartitions, range, &end);
+
+	for (int i = first; i < end; i++)
 	{
 		SiftPartitionEntry entry = view->partitions[i];
 		const SiftPlanPartList *list = &view->partlists[i];
@@ -813,18 +818,18 @@ locate_remapped(const SiftPlanSnapshot *view, const SiftStructRead *read, uint64
 }
 
 bool
-sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, uint64 tid, SiftF2Loc *loc, SiftPartTailView *tail)
+sift_cdi_locate_published(Relation index, SiftF2Store *store, SiftTxnStage *st, uint64 tid, SiftF2Loc *loc, SiftPartTailView *tail, const SiftF2KeyRange *range)
 {
-	LocateCurrent current = {index, store, cache_of(st), tail};
+	LocateCurrent current = {index, store, cache_of(st), tail, range};
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: only a writer locates a published row by its column delta remaps, and the append counts it keys them by are not replayed");
 
-	if (!sift_f2_locate_published_if(index, store, tid, true, not_moved_on, locate_remapped, &current, loc))
+	if (!sift_f2_locate_published_if(index, store, tid, true, range, not_moved_on, locate_remapped, &current, loc))
 		return false;
 	if (loc->gb != NULL)
 		return true;
 	sift_l0_slab_flush_at(index, loc->entry.part_id, loc->entry.key_lo, &store->spec, tail->l0_head);
-	return sift_f2_locate_published_if(index, store, tid, true, not_moved_on, locate_remapped, &current, loc) && loc->gb != NULL;
+	return sift_f2_locate_published_if(index, store, tid, true, range, not_moved_on, locate_remapped, &current, loc) && loc->gb != NULL;
 }
 
 static void
@@ -945,7 +950,7 @@ sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, SiftTxnStage *st, H
 		return false;
 	move = staged_move_of(st, old_tid);
 	anchor_tid = move == NULL ? old_tid : move->anchor_tid;
-	if (!sift_cdi_locate_published(env->index, store, st, anchor_tid, &loc, &tv))
+	if (!sift_cdi_locate_published(env->index, store, st, anchor_tid, &loc, &tv, env->range))
 		return false;
 	ent = cache_entry(cache_of(st), loc.entry.part_id);
 	target = (SiftColDeltaTarget) {.part_gen = loc.gb->pin->part_gen,.granule_id = loc.gb->granule_id,.row_ordinal = loc.row,.tid = old_tid};

@@ -225,11 +225,10 @@ plan_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry 
 	return groups;
 }
 
-/* A compact_l1 step (SIFT_COMPACT_LIGHT) runs the groups of level 0 only: its turn goes to the level-0 parts clients add, and compact_l2 takes the rest */
 static bool
 mode_runs_group(SiftCompactMode mode, const SiftPartDesc *parts, int np, const SiftCompactGroup *group)
 {
-	return mode != SIFT_COMPACT_LIGHT || sift_compact_group_l0(parts, np, group, false, 0);
+	return mode != SIFT_COMPACT_LIGHT || group->drain_l1 || sift_compact_group_l0(parts, np, group, false, 0);
 }
 
 int
@@ -392,9 +391,8 @@ sift_f2_vac_fold_high_cd(Relation rel, const SiftPartSpec *spec, const SiftParti
 
 /*
  * The groups of one partition, compacted in plan order while the bytes written stay under budget and, in a worker, the pacer does not ask it to yield (once it wrote: a higher tier waiting
- * for a worker would otherwise send every turn back with nothing done); a compact_l1 step leaves the groups above level 0 to compact_l2, so its turn goes to the level-0 parts clients
- * add. MORE: groups remain after progress, or the budget or pacer stopped a step that wrote. DEFERRED: earlier work exhausted the budget before compaction wrote, a group found an
- * unsettled deletion, or another compaction holds the partition (BUSY, the shorter wait, when it has SIFT_COMPACT_L0_FANOUT level-0 parts).
+ * for a worker would otherwise send every turn back with nothing done); a compact_l1 step drains full L1 buckets before promoting more L0 parts.
+ * MORE: groups remain after progress, or the budget or pacer stopped a step that wrote. DEFERRED: earlier work exhausted the budget before compaction wrote, a group found an unsettled deletion, or another compaction holds the partition (BUSY, the shorter wait, when it has SIFT_COMPACT_L0_FANOUT level-0 parts).
  */
 SiftMaintStep
 sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written,

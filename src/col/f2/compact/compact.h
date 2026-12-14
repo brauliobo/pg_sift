@@ -112,6 +112,7 @@ typedef struct SiftCompactGroup
 	uint64		output_bytes;
 	int			n;
 	bool		join;			/* the parts are joined as they are (sift_partition_join_cut_online), their rows not read */
+	bool		drain_l1;
 	bool		keep_level;		/* rewrite at the input level without promoting or pulling large L2 overlaps */
 } SiftCompactGroup;
 

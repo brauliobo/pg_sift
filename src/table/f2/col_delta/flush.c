@@ -88,7 +88,7 @@ relocate_stale(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaS
 		if (sift_u64set_has(&gens, h.part_gen))
 			continue;
 		found = rel->rd_rel->relkind == RELKIND_INDEX ?
-			sift_cdi_locate_published(rel, store, st, it->anchor_tid, &loc, NULL) :
+			sift_cdi_locate_published(rel, store, st, it->anchor_tid, &loc, NULL, NULL) :
 			sift_f2_locate_published(rel, store, sift_col_delta_hdr_tid(&h), &loc);
 		if (!found)
 		{
