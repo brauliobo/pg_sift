@@ -139,33 +139,24 @@ plan_scan_quals(const List *quals, List **bound_out, Bitmapset **param_atts_out)
 
 	foreach_ptr(Node, qual, quals)
 	{
+		const List *args;
+		const Node *rhs;
+
 		if (IsA(qual, NullTest))
 			continue;
 		if (IsA(qual, OpExpr))
-		{
-			const Node *rhs = lsecond(castNode(OpExpr, qual)->args);
-
-			if (IsA(rhs, Const))
-				continue;
-			if (IsA(strip_relabel(rhs), Param))
-			{
-				has_param = true;
-				continue;
-			}
+			args = castNode(OpExpr, qual)->args;
+		else if (IsA(qual, ScalarArrayOpExpr))
+			args = castNode(ScalarArrayOpExpr, qual)->args;
+		else
 			return false;
-		}
-		if (IsA(qual, ScalarArrayOpExpr))
+		rhs = lsecond(args);
+		if (IsA(rhs, Const))
+			continue;
+		if (IsA(strip_relabel(rhs), Param))
 		{
-			const Node *rhs = lsecond(castNode(ScalarArrayOpExpr, qual)->args);
-
-			if (IsA(rhs, Const))
-				continue;
-			if (IsA(strip_relabel(rhs), Param))
-			{
-				has_param = true;
-				continue;
-			}
-			return false;
+			has_param = true;
+			continue;
 		}
 		return false;
 	}
@@ -177,28 +168,20 @@ plan_scan_quals(const List *quals, List **bound_out, Bitmapset **param_atts_out)
 	}
 	foreach_ptr(Node, qual, quals)
 	{
-		if (IsA(qual, OpExpr) && !IsA(lsecond(castNode(OpExpr, qual)->args), Const))
+		const bool	is_saop = IsA(qual, ScalarArrayOpExpr);
+		const List *orig_args = IsA(qual, OpExpr) ? castNode(OpExpr, qual)->args :
+			is_saop ? castNode(ScalarArrayOpExpr, qual)->args : NIL;
+
+		if (orig_args != NIL && !IsA(lsecond(orig_args), Const))
 		{
-			OpExpr	   *copy = copyObject(castNode(OpExpr, qual));
-			Expr	   *dummy = dummy_param_expr(lsecond(copy->args), false);
-			const Node *lhs = strip_relabel(linitial(copy->args));
+			Node	   *copy = copyObject(qual);
+			List	   *cargs = is_saop ? castNode(ScalarArrayOpExpr, copy)->args : castNode(OpExpr, copy)->args;
+			Expr	   *dummy = dummy_param_expr(lsecond(cargs), is_saop);
+			const Node *lhs = strip_relabel(linitial(cargs));
 
 			if (dummy == NULL)
 				return false;
-			lsecond(copy->args) = dummy;
-			if (IsA(lhs, Var) && ((const Var *) lhs)->varattno > 0)
-				param_atts = bms_add_member(param_atts, ((const Var *) lhs)->varattno);
-			bound = lappend(bound, copy);
-		}
-		else if (IsA(qual, ScalarArrayOpExpr) && !IsA(lsecond(castNode(ScalarArrayOpExpr, qual)->args), Const))
-		{
-			ScalarArrayOpExpr *copy = copyObject(castNode(ScalarArrayOpExpr, qual));
-			Expr	   *dummy = dummy_param_expr(lsecond(copy->args), true);
-			const Node *lhs = strip_relabel(linitial(copy->args));
-
-			if (dummy == NULL)
-				return false;
-			lsecond(copy->args) = dummy;
+			lsecond(cargs) = dummy;
 			if (IsA(lhs, Var) && ((const Var *) lhs)->varattno > 0)
 				param_atts = bms_add_member(param_atts, ((const Var *) lhs)->varattno);
 			bound = lappend(bound, copy);

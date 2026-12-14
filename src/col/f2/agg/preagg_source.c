@@ -326,14 +326,13 @@ pred_implied_by_list(Oid indrelid, AttrNumber att, const SiftColDef *d, const Si
 	{
 		Oid			opno = p->op == SIFT_COLOP_IN ? tce->eq_opr : get_negator(tce->eq_opr);
 		Oid			arrtype = get_array_type(tce->btree_opintype);
-		Datum	   *elems;
+		Datum		elems[256];
 		ArrayType  *arr;
 		Const	   *cst;
 		ScalarArrayOpExpr *saop;
 
 		if (!OidIsValid(opno) || !OidIsValid(arrtype))
 			return false;
-		elems = palloc_array(Datum, p->nvals);
 		for (int j = 0; j < p->nvals; j++)
 			if (!pred_val_datum(d, typ, &p->vals[j], &elems[j]))
 				return false;

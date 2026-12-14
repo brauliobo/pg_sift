@@ -176,6 +176,29 @@ sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, 
 	return true;
 }
 
+static bool
+load_decode_payload(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg,
+					const SiftGranuleView *v, uint32 g, const uint64 *mask, uint32 nlive, int n,
+					uint16 *arows, ColView *views, bool payload_tids, uint64 **tids_out,
+					bool has_cdi, const SiftPendDelIndex *px, MemoryContext gcx, MemoryContext outer_cx)
+{
+	const int	nrows = sift_f2_scan_active_rows(mask, nlive, n, arows);
+	const uint16 *rows = nrows > 0 ? arows : NULL;
+	bool		hit = false;
+
+	load_payload_chunks(rel, s, lg, payload_tids);
+	sift_f2_scan_decode_payload_views(s, schema, v, n, rows, nrows, views);
+	if (payload_tids)
+	{
+		*tids_out = palloc(n * sizeof(uint64));
+		sift_granule_tids_head(v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(mask, n) : n, *tids_out);
+	}
+	if (has_cdi)
+		hit = sift_cdi_scan_patch(s, schema, g, views, payload_tids ? *tids_out : NULL, n, gcx) && px != NULL;
+	MemoryContextSwitchTo(outer_cx);
+	return hit;
+}
+
 void
 sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const PartPreds *pp, const SiftDvGran *dg,
 						  const SiftPendDelIndex *px, Snapshot snap, MemoryContext gcx, uint32 g, SiftLazyGranule *lg,
@@ -314,18 +337,8 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 		{
 			const bool	payload_tids = need_tids && tids == NULL;
 
-			load_payload_chunks(rel, s, lg, payload_tids);
-			nrows = sift_f2_scan_active_rows(active, live, n, arows);
-			rows = nrows > 0 ? arows : NULL;
-			sift_f2_scan_decode_payload_views(s, schema, &v, n, rows, nrows, views);
-			if (payload_tids)
-			{
-				tids = palloc(n * sizeof(uint64));
-				sift_granule_tids_head(&v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(active, n) : n, tids);
-			}
-			if (has_cdi)
-				pend_hit |= sift_cdi_scan_patch(s, schema, g, views, payload_tids ? tids : NULL, n, gcx) && px != NULL;
-			MemoryContextSwitchTo(outer_cx);
+			pend_hit |= load_decode_payload(rel, s, schema, lg, &v, g, active, live, n, arows,
+											views, payload_tids, &tids, has_cdi, px, gcx, outer_cx);
 			if (s->sink != NULL)
 			{
 				memcpy(sink_live, active, nwords * sizeof(uint64));
@@ -385,18 +398,8 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 				return;
 			}
 			payload_tids = (need_tids || pend_hit || has_maybe) && tids == NULL;
-			load_payload_chunks(rel, s, lg, payload_tids);
-			nrows = sift_f2_scan_active_rows(res_active, res_n, n, arows);
-			rows = nrows > 0 ? arows : NULL;
-			sift_f2_scan_decode_payload_views(s, schema, &v, n, rows, nrows, views);
-			if (payload_tids)
-			{
-				tids = palloc(n * sizeof(uint64));
-				sift_granule_tids_head(&v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(res_active, n) : n, tids);
-			}
-			if (has_cdi)
-				pend_hit |= sift_cdi_scan_patch(s, schema, g, views, payload_tids ? tids : NULL, n, gcx) && px != NULL;
-			MemoryContextSwitchTo(outer_cx);
+			pend_hit |= load_decode_payload(rel, s, schema, lg, &v, g, res_active, res_n, n, arows,
+											views, payload_tids, &tids, has_cdi, px, gcx, outer_cx);
 			if (pend_hit && !dv_done)
 				for (int w = 0; w < nwords; w++)
 					for (uint64 bits = res_active[w]; bits != 0; bits &= bits - 1)

@@ -202,6 +202,7 @@ push_of_column(const SiftStarDim *d, int k)
 			if (n == rows_cap)
 			{
 				rows_cap = Min(exact_max, rows_cap * 2);
+				/* check-memory: allow bounded by exact_max <= 65536 */
 				rows = repalloc(rows, (Size) rows_cap * sizeof(uint32));
 			}
 			rows[n++] = i;

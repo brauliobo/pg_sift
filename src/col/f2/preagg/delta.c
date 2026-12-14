@@ -57,9 +57,14 @@ sift_preagg_dead_rows(const SiftF2GranOffer *o, uint16 *dead)
 {
 	uint16		dv[SIFT_PREAGG_DEAD_MAX],
 				pend[SIFT_PREAGG_DEAD_MAX],
-				ndv = o->dead != NULL ? sift_dv_visible_rows(o->dead, o->snap, dv, SIFT_PREAGG_DEAD_MAX) : 0,
-				npend = ndv > SIFT_PREAGG_DEAD_MAX ? 0 : pending_rows(o, pend),
+				ndv,
+				npend,
 				n;
+
+	if (o->gd == NULL)
+		return 0;
+	ndv = o->dead != NULL ? sift_dv_visible_rows(o->dead, o->snap, dv, SIFT_PREAGG_DEAD_MAX) : 0;
+	npend = ndv > SIFT_PREAGG_DEAD_MAX ? 0 : pending_rows(o, pend);
 
 	if (ndv > SIFT_PREAGG_DEAD_MAX || npend > SIFT_PREAGG_DEAD_MAX)
 		return -1;

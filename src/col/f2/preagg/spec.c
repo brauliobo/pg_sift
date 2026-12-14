@@ -321,8 +321,12 @@ date_bin_dimension(const Node *expr, AttrNumber *att)
 	int64		stride,
 				origin;
 
-	if (f == NULL || list_length(f->args) != 3 || get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE ||
-		strcmp(get_func_name(f->funcid), "date_bin") != 0)
+	char	   *fname;
+
+	if (f == NULL || list_length(f->args) != 3 || get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE)
+		return 0;
+	fname = get_func_name(f->funcid);
+	if (fname == NULL || strcmp(fname, "date_bin") != 0)
 		return 0;
 	if (!IsA(linitial(f->args), Const) || !IsA(lsecond(f->args), Var) || !IsA(lthird(f->args), Const))
 		return 0;

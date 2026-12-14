@@ -107,25 +107,18 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 		sh->nkeys = lz->nkeys;
 		sh->npay = lz->npay;
 		sh->ntb = lz->ntb;
+		memcpy(sh->key_attnum, lz->key_attnum, lz->nkeys * sizeof(*sh->key_attnum));
+		memcpy(sh->key_typid, lz->key_typid, lz->nkeys * sizeof(*sh->key_typid));
+		memcpy(sh->key_coll, lz->key_coll, lz->nkeys * sizeof(*sh->key_coll));
 		for (int k = 0; k < lz->nkeys; k++)
-		{
-			sh->key_attnum[k] = lz->key_attnum[k];
-			sh->key_typid[k] = lz->key_typid[k];
-			sh->key_coll[k] = lz->key_coll[k];
 			sh->key_cls[k] = lz->rd.key[k].cls;
-		}
+		memcpy(sh->pay_attnum, lz->pay_attnum, lz->npay * sizeof(*sh->pay_attnum));
 		for (int p = 0; p < lz->npay; p++)
-		{
-			sh->pay_attnum[p] = lz->pay_attnum[p];
 			sh->pay_cls[p] = lz->rd.pay[p].cls;
-		}
-		for (int i = 0; i < lz->ntb; i++)
-		{
-			sh->tb_attnum[i] = lz->tb_attnum[i];
-			sh->tb_op[i] = lz->tb_op[i];
-			sh->tb_coll[i] = lz->tb_coll[i];
-			sh->tb_nulls_first[i] = lz->tb_nulls_first[i];
-		}
+		memcpy(sh->tb_attnum, lz->tb_attnum, lz->ntb * sizeof(*sh->tb_attnum));
+		memcpy(sh->tb_op, lz->tb_op, lz->ntb * sizeof(*sh->tb_op));
+		memcpy(sh->tb_coll, lz->tb_coll, lz->ntb * sizeof(*sh->tb_coll));
+		memcpy(sh->tb_nulls_first, lz->tb_nulls_first, lz->ntb * sizeof(*sh->tb_nulls_first));
 		sh->qual_nodes = copyObject(lz->qual_nodes);
 		sh->cap = LAZY_MEMO_INIT;
 		sh->ht = palloc0(sh->cap * sizeof(LazySharedEnt));
@@ -140,47 +133,91 @@ sift_star_lazy_shared_bind(SiftStarLazy *lz, const EState *estate, uint64 budget
 }
 
 static uint32
-memo_arena_put(SiftStarLazy *lz, const char *s, uint32 len)
+arena_put_bytes(MemoryContext cx, char **arena, uint64 *used, uint64 *cap, const char *s, uint32 len)
 {
 	uint32		off;
 
 	if (len == 0)
 		return 0;
-	if (lz->memo_arena_used + len > lz->memo_arena_cap)
+	if (*used + len > *cap)
 	{
-		MemoryContext old = MemoryContextSwitchTo(lz->cx);
-		uint64		ncap = Max(lz->memo_arena_cap * 2, lz->memo_arena_used + len);
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		uint64		ncap = Max(*cap * 2, *used + len);
 
-		lz->memo_arena = repalloc(lz->memo_arena, ncap);
-		lz->memo_arena_cap = ncap;
+		*arena = repalloc(*arena, ncap);
+		*cap = ncap;
 		MemoryContextSwitchTo(old);
 	}
-	off = (uint32) lz->memo_arena_used;
-	memcpy(lz->memo_arena + off, s, len);
-	lz->memo_arena_used += len;
+	off = (uint32) *used;
+	memcpy(*arena + off, s, len);
+	*used += len;
 	return off;
+}
+
+static void
+ht_grow_slots(MemoryContext cx, void **ht, uint32 *cap, Size elem_sz, Size used_off, Size hash_off)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	const uint32 old_cap = *cap;
+	const uint32 ncap = old_cap * 2;
+	char	   *src = (char *) *ht;
+	char	   *dst = palloc0((Size) ncap * elem_sz);
+
+	for (uint32 i = 0; i < old_cap; i++)
+	{
+		const char *e = src + (Size) i * elem_sz;
+		bool		used;
+
+		memcpy(&used, e + used_off, sizeof(used));
+		if (used)
+		{
+			uint64		h;
+			uint32		at;
+
+			memcpy(&h, e + hash_off, sizeof(h));
+			at = (uint32) (h & (ncap - 1));
+			for (uint32 probes = 0; probes < ncap; probes++)
+			{
+				bool		occ;
+
+				memcpy(&occ, dst + (Size) at * elem_sz + used_off, sizeof(occ));
+				if (!occ)
+					break;
+				at = (at + 1) & (ncap - 1);
+			}
+			memcpy(dst + (Size) at * elem_sz, e, elem_sz);
+		}
+	}
+	pfree(src);
+	*ht = dst;
+	*cap = ncap;
+	MemoryContextSwitchTo(old);
 }
 
 static void
 memo_grow(SiftStarLazy *lz)
 {
-	MemoryContext old = MemoryContextSwitchTo(lz->cx);
-	const uint32 ncap = lz->memo_cap * 2;
-	LazyMemoEntry *n = palloc0(ncap * sizeof(LazyMemoEntry));
+	void	   *ht = lz->memo;
 
-	for (uint32 i = 0; i < lz->memo_cap; i++)
-		if (lz->memo[i].used)
+	ht_grow_slots(lz->cx, &ht, &lz->memo_cap, sizeof(LazyMemoEntry),
+				  offsetof(LazyMemoEntry, used), offsetof(LazyMemoEntry, hash));
+	lz->memo = ht;
+}
+
+static void
+fill_memo_key(const SiftStarLazy *lz, MemoryContext cx, char **arena, uint64 *used, uint64 *cap,
+			  LazyMemoKey *mk, const int64 *ivals, const SiftStrView *svals)
+{
+	for (int k = 0; k < lz->nkeys; k++)
+	{
+		if (lz->rd.key[k].cls == SSC_STR)
 		{
-			uint32		at = (uint32) (lz->memo[i].hash & (ncap - 1));
-
-			while (n[at].used)
-				at = (at + 1) & (ncap - 1);
-			n[at] = lz->memo[i];
+			mk->soff[k] = arena_put_bytes(cx, arena, used, cap, sift_vstr_bytes(&svals[k]), svals[k].len);
+			mk->slen[k] = svals[k].len;
 		}
-	pfree(lz->memo);
-	lz->memo = n;
-	lz->memo_cap = ncap;
-	MemoryContextSwitchTo(old);
+		else
+			mk->ival[k] = ivals[k];
+	}
 }
 
 static inline uint64
@@ -203,17 +240,21 @@ memo_reset(SiftStarLazy *lz, SiftStarDim *d)
 	MemoryContextSwitchTo(lz->cx);
 	if (lz->memo_cap > LAZY_MEMO_INIT)
 	{
+		LazyMemoEntry *nm = palloc0(LAZY_MEMO_INIT * sizeof(LazyMemoEntry));
+
 		pfree(lz->memo);
 		lz->memo_cap = LAZY_MEMO_INIT;
-		lz->memo = palloc0(lz->memo_cap * sizeof(LazyMemoEntry));
+		lz->memo = nm;
 	}
 	else
 		memset(lz->memo, 0, lz->memo_cap * sizeof(LazyMemoEntry));
 	if (lz->memo_arena_cap > 1024)
 	{
+		char	   *na = palloc(1024);
+
 		pfree(lz->memo_arena);
 		lz->memo_arena_cap = 1024;
-		lz->memo_arena = palloc(lz->memo_arena_cap);
+		lz->memo_arena = na;
 	}
 	lz->memo_used = 0; lz->memo_arena_used = 0;
 	MemoryContextSwitchTo(old);
@@ -318,23 +359,7 @@ fill_star_cell(const StarCell *c, Datum v, bool isnull, int64 *ival, const char 
 static uint32
 shared_arena_put(LazyShared *sh, const char *s, uint32 len)
 {
-	uint32		off;
-
-	if (len == 0)
-		return 0;
-	if (sh->arena_used + len > sh->arena_cap)
-	{
-		MemoryContext old = MemoryContextSwitchTo(sh->cx);
-		uint64		ncap = Max(sh->arena_cap * 2, sh->arena_used + len);
-
-		sh->arena = repalloc(sh->arena, ncap);
-		sh->arena_cap = ncap;
-		MemoryContextSwitchTo(old);
-	}
-	off = (uint32) sh->arena_used;
-	memcpy(sh->arena + off, s, len);
-	sh->arena_used += len;
-	return off;
+	return arena_put_bytes(sh->cx, &sh->arena, &sh->arena_used, &sh->arena_cap, s, len);
 }
 
 static bool
@@ -358,23 +383,11 @@ shared_key_eq(const LazyShared *sh, const LazyMemoKey *mk,
 static void
 shared_grow(LazyShared *sh)
 {
-	MemoryContext old = MemoryContextSwitchTo(sh->cx);
-	const uint32 ncap = sh->cap * 2;
-	LazySharedEnt *n = palloc0(ncap * sizeof(LazySharedEnt));
+	void	   *ht = sh->ht;
 
-	for (uint32 i = 0; i < sh->cap; i++)
-		if (sh->ht[i].used)
-		{
-			uint32		at = (uint32) (sh->ht[i].hash & (ncap - 1));
-
-			while (n[at].used)
-				at = (at + 1) & (ncap - 1);
-			n[at] = sh->ht[i];
-		}
-	pfree(sh->ht);
-	sh->ht = n;
-	sh->cap = ncap;
-	MemoryContextSwitchTo(old);
+	ht_grow_slots(sh->cx, &ht, &sh->cap, sizeof(LazySharedEnt),
+				  offsetof(LazySharedEnt, used), offsetof(LazySharedEnt, hash));
+	sh->ht = ht;
 }
 
 static uint32
@@ -483,16 +496,7 @@ shared_store(SiftStarLazy *lz, uint64 hash, const int64 *ivals, const SiftStrVie
 	sh->ht[at].used = true;
 	sh->ht[at].hash = hash;
 	sh->ht[at].found = found;
-	for (int k = 0; k < lz->nkeys; k++)
-	{
-		if (lz->rd.key[k].cls == SSC_STR)
-		{
-			sh->ht[at].key.soff[k] = shared_arena_put(sh, sift_vstr_bytes(&svals[k]), svals[k].len);
-			sh->ht[at].key.slen[k] = svals[k].len;
-		}
-		else
-			sh->ht[at].key.ival[k] = ivals[k];
-	}
+	fill_memo_key(lz, sh->cx, &sh->arena, &sh->arena_used, &sh->arena_cap, &sh->ht[at].key, ivals, svals);
 	if (found)
 	{
 		for (int p = 0; p < lz->npay; p++)
@@ -863,16 +867,8 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 			lz->memo[at].used = true;
 			lz->memo[at].hash = hash;
 			lz->memo[at].row = UINT32_MAX;
-			for (int k = 0; k < lz->nkeys; k++)
-			{
-				if (lz->rd.key[k].cls == SSC_STR)
-				{
-					lz->memo[at].key.soff[k] = memo_arena_put(lz, sift_vstr_bytes(&svals[k]), svals[k].len);
-					lz->memo[at].key.slen[k] = svals[k].len;
-				}
-				else
-					lz->memo[at].key.ival[k] = ivals[k];
-			}
+			fill_memo_key(lz, lz->cx, &lz->memo_arena, &lz->memo_arena_used, &lz->memo_arena_cap,
+						  &lz->memo[at].key, ivals, svals);
 			lz->memo_used++;
 			Assert(nunique < SIFT_VEC_LEN && npending < SIFT_VEC_LEN);
 			unique_slots[nunique++] = at;

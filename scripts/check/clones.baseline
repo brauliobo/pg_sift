@@ -16,7 +16,6 @@ src/agg/gen/sort.c	38
 src/agg/gpu.c	9
 src/agg/gpu/slot.c	13
 src/agg/group/cells.c	52
-src/agg/group/gid_fold.c	36
 src/agg/group/rec.c	11
 src/agg/group/spill.c	11
 src/agg/ht/generic.c	8
@@ -61,7 +60,6 @@ src/agg/par/winpart.c	18
 src/agg/plan/ast.c	14
 src/agg/plan/cte.c	38
 src/agg/plan/cte_hoist.c	10
-src/agg/plan/cte_read.c	18
 src/agg/plan/cte_read_body.c	10
 src/agg/plan/cte_read_eval.c	8
 src/agg/plan/cte_read_left.c	8
@@ -129,7 +127,6 @@ src/bm25/segment/test.c	8
 src/bm25/unique.c	8
 src/bm25/wbind.c	18
 src/col/am/options.c	18
-src/col/am/rel.c	9
 src/col/codec/filter.c	24
 src/col/codec/get.c	37
 src/col/codec/kern.c	11
@@ -180,7 +177,7 @@ src/col/f1_engine/store_ops_unnest_test.c	36
 src/col/f2/agg/bridge.c	19
 src/col/f2/agg/card.c	39
 src/col/f2/agg/datum.c	11
-src/col/f2/agg/map_preagg.c	31
+src/col/f2/agg/map_preagg.c	9
 src/col/f2/agg/map_preagg_kmap.c	26
 src/col/f2/agg/preagg_elem.c	8
 src/col/f2/agg/preagg_injective.c	17
@@ -188,7 +185,6 @@ src/col/f2/agg/preagg_pred.c	36
 src/col/f2/agg/proj/key.c	8
 src/col/f2/agg/proj/proj.c	13
 src/col/f2/agg/proj/sort_plan.c	12
-src/col/f2/agg/read.c	12
 src/col/f2/agg/scan.c	18
 src/col/f2/agg/scope/dim_set.c	8
 src/col/f2/agg/scope/run_ext.c	26
@@ -196,7 +192,7 @@ src/col/f2/agg/scope/run_map_each.c	24
 src/col/f2/agg/scope/run_member.c	25
 src/col/f2/agg/scope/topn_fetch.c	10
 src/col/f2/agg/source.c	9
-src/col/f2/agg/two_preagg.c	34
+src/col/f2/agg/two_preagg.c	26
 src/col/f2/agg/two_preagg_par.c	9
 src/col/f2/agg/two_preagg_spine.c	8
 src/col/f2/agg/two_scope/collect.c	22
@@ -255,7 +251,6 @@ src/col/f2/del/delete.c	26
 src/col/f2/del/delvec.c	11
 src/col/f2/del/delvec_delta.c	10
 src/col/f2/del/pend.c	9
-src/col/f2/derived/bind.c	9
 src/col/f2/enc_test.c	9
 src/col/f2/gbuf/pin.c	16
 src/col/f2/heap_probe.c	19
@@ -304,7 +299,6 @@ src/col/f2/tid/offsets_test.c	9
 src/col/f2/tier/obj.c	8
 src/col/f2/tier/tier.c	8
 src/col/f2/track.c	9
-src/col/f2/view.c	12
 src/col/f2/write.c	24
 src/col/f2/zone_test.c	8
 src/col/granule/cfilt/simd_neon.c	19

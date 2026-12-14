@@ -24,7 +24,6 @@
 #include "core/inspect.h"
 #include "core/reads.h"
 #include "core/f1/store/store.h"
-#include "col/f2/preagg/v2.h"
 
 PG_FUNCTION_INFO_V1(sift_test_read_stats);
 PG_FUNCTION_INFO_V1(sift_test_wbuf_reads);

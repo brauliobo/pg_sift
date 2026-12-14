@@ -81,6 +81,18 @@ text_views(SiftStrView *out, const ColView *cv, int off, int n, const uint64 *ma
 				text_view_at(out, cv, off, w * 64 + __builtin_ctzll(bits), table);
 }
 
+static inline void
+vec_borrow_or_copy(SiftVec *v, void *buf, const void *src, Size bytes, bool can_borrow)
+{
+	if (can_borrow)
+		v->data = (void *) src;
+	else
+	{
+		v->data = buf;
+		memcpy(buf, src, bytes);
+	}
+}
+
 static void
 sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask, bool can_borrow)
 {
@@ -112,13 +124,7 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 	{
 		case SAGG_C_F64:
 			v->type = SVEC_F64;
-			if (can_borrow)
-				v->data = (void *) (cv->f + off);
-			else
-			{
-				v->data = c->buf;
-				memcpy(v->data, cv->f + off, n * sizeof(double));
-			}
+			vec_borrow_or_copy(v, c->buf, cv->f + off, n * sizeof(double), can_borrow);
 			break;
 		case SAGG_C_TEXT:
 			if (cv->dcode != NULL)
@@ -136,13 +142,7 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 					c->kdict = (SiftKeyDict) {.d = *cv->dict,.gen = gen};
 					v->dict = &c->kdict;
 				}
-				if (can_borrow)
-					v->data = (void *) (cv->dcode + off);
-				else
-				{
-					v->data = c->buf;
-					memcpy(v->data, cv->dcode + off, n * sizeof(uint32));
-				}
+				vec_borrow_or_copy(v, c->buf, cv->dcode + off, n * sizeof(uint32), can_borrow);
 				break;
 			}
 			v->type = SVEC_STRVIEW;
@@ -154,13 +154,7 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 			break;
 		default:
 			v->type = SVEC_I64;
-			if (can_borrow)
-				v->data = (void *) (cv->i + off);
-			else
-			{
-				v->data = c->buf;
-				memcpy(v->data, cv->i + off, n * sizeof(int64));
-			}
+			vec_borrow_or_copy(v, c->buf, cv->i + off, n * sizeof(int64), can_borrow);
 			break;
 	}
 	v->valid = nulls ? c->valid : NULL;

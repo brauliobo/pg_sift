@@ -334,111 +334,104 @@ sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *bod
 }
 
 static bool
-expr_always_evaluates_col(const Node *n, Index rti, AttrNumber col)
+eval_col_walk(const Node *n, Index rti, AttrNumber col, bool need_agg)
 {
+	const Node *child = NULL;
+
 	if (n == NULL)
 		return false;
 	check_stack_depth();
-	if (IsA(n, Var))
+	switch (nodeTag(n))
 	{
-		const Var  *v = (const Var *) n;
+		case T_Aggref:
+			{
+				const Aggref *a = (const Aggref *) n;
 
-		return v->varno == rti && v->varattno == col && v->varlevelsup == 0;
-	}
-	if (IsA(n, TargetEntry))
-		return expr_always_evaluates_col((const Node *) ((const TargetEntry *) n)->expr, rti, col);
-	if (IsA(n, List))
-	{
-		foreach_ptr(Node, item, (const List *) n)
-			if (expr_always_evaluates_col(item, rti, col))
-				return true;
-		return false;
-	}
-	if (IsA(n, Aggref))
-	{
-		const Aggref *a = (const Aggref *) n;
+				return a->agglevelsup == 0 && a->aggfilter == NULL &&
+					eval_col_walk((const Node *) a->args, rti, col, false);
+			}
+		case T_List:
+			foreach_ptr(Node, item, (const List *) n)
+				if (eval_col_walk(item, rti, col, need_agg))
+					return true;
+			return false;
+		case T_OpExpr:
+			child = (const Node *) ((const OpExpr *) n)->args;
+			break;
+		case T_FuncExpr:
+			child = (const Node *) ((const FuncExpr *) n)->args;
+			break;
+		case T_RelabelType:
+			child = (const Node *) ((const RelabelType *) n)->arg;
+			break;
+		case T_CoerceViaIO:
+			child = (const Node *) ((const CoerceViaIO *) n)->arg;
+			break;
+		case T_BoolExpr:
+			child = ((const BoolExpr *) n)->args != NIL ? (const Node *) linitial(((const BoolExpr *) n)->args) : NULL;
+			break;
+		case T_CoalesceExpr:
+			child = ((const CoalesceExpr *) n)->args != NIL ? (const Node *) linitial(((const CoalesceExpr *) n)->args) : NULL;
+			break;
+		default:
+			if (need_agg)
+				return false;
+			switch (nodeTag(n))
+			{
+				case T_Var:
+					{
+						const Var  *v = (const Var *) n;
 
-		return a->agglevelsup == 0 && a->aggfilter == NULL &&
-			expr_always_evaluates_col((const Node *) a->args, rti, col);
-	}
-	if (IsA(n, BoolExpr))
-	{
-		const BoolExpr *b = (const BoolExpr *) n;
+						return v->varno == rti && v->varattno == col && v->varlevelsup == 0;
+					}
+				case T_TargetEntry:
+					child = (const Node *) ((const TargetEntry *) n)->expr;
+					break;
+				case T_CaseExpr:
+					{
+						const CaseExpr *c = (const CaseExpr *) n;
 
-		return b->args != NIL && expr_always_evaluates_col((const Node *) linitial(b->args), rti, col);
+						child = c->arg != NULL ? (const Node *) c->arg :
+							c->args != NIL ? (const Node *) linitial_node(CaseWhen, c->args)->expr : NULL;
+						break;
+					}
+				case T_ScalarArrayOpExpr:
+					child = ((const ScalarArrayOpExpr *) n)->args != NIL ?
+						(const Node *) linitial(((const ScalarArrayOpExpr *) n)->args) : NULL;
+					break;
+				case T_ArrayCoerceExpr:
+					child = (const Node *) ((const ArrayCoerceExpr *) n)->arg;
+					break;
+				case T_NullTest:
+					child = (const Node *) ((const NullTest *) n)->arg;
+					break;
+				case T_BooleanTest:
+					child = (const Node *) ((const BooleanTest *) n)->arg;
+					break;
+				case T_FieldSelect:
+					child = (const Node *) ((const FieldSelect *) n)->arg;
+					break;
+				case T_SubscriptingRef:
+					child = (const Node *) ((const SubscriptingRef *) n)->refexpr;
+					break;
+				default:
+					return false;
+			}
+			break;
 	}
-	if (IsA(n, CoalesceExpr))
-	{
-		const CoalesceExpr *c = (const CoalesceExpr *) n;
+	return child != NULL && eval_col_walk(child, rti, col, need_agg);
+}
 
-		return c->args != NIL && expr_always_evaluates_col((const Node *) linitial(c->args), rti, col);
-	}
-	if (IsA(n, CaseExpr))
-	{
-		const CaseExpr *c = (const CaseExpr *) n;
-
-		if (c->arg != NULL)
-			return expr_always_evaluates_col((const Node *) c->arg, rti, col);
-		return c->args != NIL &&
-			expr_always_evaluates_col((const Node *) linitial_node(CaseWhen, c->args)->expr, rti, col);
-	}
-	if (IsA(n, ScalarArrayOpExpr))
-	{
-		const ScalarArrayOpExpr *s = (const ScalarArrayOpExpr *) n;
-
-		return s->args != NIL && expr_always_evaluates_col((const Node *) linitial(s->args), rti, col);
-	}
-	if (IsA(n, OpExpr))
-		return expr_always_evaluates_col((const Node *) ((const OpExpr *) n)->args, rti, col);
-	if (IsA(n, FuncExpr))
-		return expr_always_evaluates_col((const Node *) ((const FuncExpr *) n)->args, rti, col);
-	if (IsA(n, RelabelType))
-		return expr_always_evaluates_col((const Node *) ((const RelabelType *) n)->arg, rti, col);
-	if (IsA(n, CoerceViaIO))
-		return expr_always_evaluates_col((const Node *) ((const CoerceViaIO *) n)->arg, rti, col);
-	if (IsA(n, ArrayCoerceExpr))
-		return expr_always_evaluates_col((const Node *) ((const ArrayCoerceExpr *) n)->arg, rti, col);
-	if (IsA(n, NullTest))
-		return expr_always_evaluates_col((const Node *) ((const NullTest *) n)->arg, rti, col);
-	if (IsA(n, BooleanTest))
-		return expr_always_evaluates_col((const Node *) ((const BooleanTest *) n)->arg, rti, col);
-	if (IsA(n, FieldSelect))
-		return expr_always_evaluates_col((const Node *) ((const FieldSelect *) n)->arg, rti, col);
-	if (IsA(n, SubscriptingRef))
-		return expr_always_evaluates_col((const Node *) ((const SubscriptingRef *) n)->refexpr, rti, col);
-	return false;
+static bool
+expr_always_evaluates_col(const Node *n, Index rti, AttrNumber col)
+{
+	return eval_col_walk(n, rti, col, false);
 }
 
 static bool
 agg_expr_evaluates_col(const Node *n, Index rti, AttrNumber col)
 {
-	if (n == NULL)
-		return false;
-	check_stack_depth();
-	if (IsA(n, Aggref))
-		return expr_always_evaluates_col(n, rti, col);
-	if (IsA(n, List))
-	{
-		foreach_ptr(Node, item, (const List *) n)
-			if (agg_expr_evaluates_col(item, rti, col))
-				return true;
-		return false;
-	}
-	if (IsA(n, OpExpr))
-		return agg_expr_evaluates_col((const Node *) ((const OpExpr *) n)->args, rti, col);
-	if (IsA(n, FuncExpr))
-		return agg_expr_evaluates_col((const Node *) ((const FuncExpr *) n)->args, rti, col);
-	if (IsA(n, RelabelType))
-		return agg_expr_evaluates_col((const Node *) ((const RelabelType *) n)->arg, rti, col);
-	if (IsA(n, CoerceViaIO))
-		return agg_expr_evaluates_col((const Node *) ((const CoerceViaIO *) n)->arg, rti, col);
-	if (IsA(n, BoolExpr))
-		return ((const BoolExpr *) n)->args != NIL &&
-			agg_expr_evaluates_col((const Node *) linitial(((const BoolExpr *) n)->args), rti, col);
-	if (IsA(n, CoalesceExpr))
-		return ((const CoalesceExpr *) n)->args != NIL &&
-			agg_expr_evaluates_col((const Node *) linitial(((const CoalesceExpr *) n)->args), rti, col);
-	return false;
+	return eval_col_walk(n, rti, col, true);
 }
 
 static bool
@@ -784,22 +777,28 @@ sift_cte_from_covers_uncond(const Node *n, const Bitmapset *uncond_rtis)
 void
 sift_cte_setop_props(const Node *n, uint8 flags, uint8 *rt_flags, int nrtable)
 {
-	const SetOperationStmt *s = (const SetOperationStmt *) n;
-
 	if (n == NULL)
 		return;
-	if (IsA(n, RangeTblRef))
+	switch (nodeTag(n))
 	{
-		const int	rti = ((const RangeTblRef *) n)->rtindex;
+		case T_RangeTblRef:
+			{
+				const int	rti = ((const RangeTblRef *) n)->rtindex;
 
-		if (rti >= 1 && rti <= nrtable)
-			rt_flags[rti] = flags;
-	}
-	else if (IsA(n, SetOperationStmt))
-	{
-		const uint8 u = s->op == SETOP_UNION ? flags : (flags & ~(RT_UNCOND | RT_LOCAL_UNCOND_W));
+				if (rti >= 1 && rti <= nrtable)
+					rt_flags[rti] = flags;
+				break;
+			}
+		case T_SetOperationStmt:
+			{
+				const SetOperationStmt *s = (const SetOperationStmt *) n;
+				const uint8 u = s->op == SETOP_UNION ? flags : (flags & ~(RT_UNCOND | RT_LOCAL_UNCOND_W));
 
-		sift_cte_setop_props(s->larg, u, rt_flags, nrtable);
-		sift_cte_setop_props(s->rarg, u, rt_flags, nrtable);
+				sift_cte_setop_props(s->larg, u, rt_flags, nrtable);
+				sift_cte_setop_props(s->rarg, u, rt_flags, nrtable);
+				break;
+			}
+		default:
+			break;
 	}
 }

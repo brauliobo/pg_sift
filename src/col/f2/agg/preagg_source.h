@@ -84,6 +84,62 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc);
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
+
+static inline const SiftDerivedRecord *
+sift_preagg_stored_elem_record(SiftPreaggStored *stored, const SiftF2GranOffer *o)
+{
+	const bool	whole_part = o->gd == NULL;
+
+	if (stored == NULL || stored->rejected)
+		return NULL;
+	if (whole_part ? stored->granularity != SIFT_PREAGG_PART
+		: (stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
+		return NULL;
+	return whole_part ? sift_preagg_stored_part(stored, o->desc) : sift_preagg_elem_granule(stored, o);
+}
+
+static inline bool
+sift_preagg_try_stored_elem(bool bound, bool usable, SiftPreaggStored *cached_stored, List *stored_list,
+							uint64 *arm_rej_mask, const SiftF2GranOffer *o,
+							bool (*bind_fn) (void *, const SiftF2GranOffer *, SiftPreaggStored *, const SiftDerivedRecord *, bool *),
+							void *arg)
+{
+	int			idx = 0;
+
+	if (bound && usable)
+	{
+		const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(cached_stored, o);
+
+		if (rec != NULL && bind_fn(arg, o, cached_stored, rec, NULL))
+			return true;
+	}
+	foreach_ptr(SiftPreaggStored, stored, stored_list)
+	{
+		const SiftDerivedRecord *rec;
+		bool		incompat = false;
+		const bool	arm_rej = arm_rej_mask != NULL && idx < 64 && ((*arm_rej_mask >> idx) & 1);
+
+		idx++;
+		if (arm_rej || (bound && stored == cached_stored))
+			continue;
+		rec = sift_preagg_stored_elem_record(stored, o);
+		if (rec == NULL)
+			continue;
+		if (bind_fn(arg, o, stored, rec, &incompat))
+			return true;
+		if (incompat)
+		{
+			if (arm_rej_mask != NULL)
+			{
+				if (idx - 1 < 64)
+					*arm_rej_mask |= UINT64CONST(1) << (idx - 1);
+			}
+			else
+				stored->rejected = true;
+		}
+	}
+	return false;
+}
 struct SiftKeyDict;
 struct SiftPreaggReads;
 extern bool sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,

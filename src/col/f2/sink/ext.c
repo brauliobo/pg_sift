@@ -658,15 +658,19 @@ begin_slab(SiftF2Pull *p)
 static bool
 pull_gen_skipped(const uint64 *gens, int n, uint64 gen)
 {
-	int lo = 0, hi = n;
+	int			lo = 0,
+				hi = n;
+
 	while (lo < hi)
 	{
-		const int mid = lo + (hi - lo) / 2;
-		if (gens[mid] == gen) return true;
-		if (gens[mid] < gen) lo = mid + 1;
-		else hi = mid;
+		const int	mid = lo + ((hi - lo) >> 1);
+
+		if (gens[mid] < gen)
+			lo = mid + 1;
+		else
+			hi = mid;
 	}
-	return false;
+	return lo < n && gens[lo] == gen;
 }
 
 /* the next granule, slab or part; false at the end of the index */

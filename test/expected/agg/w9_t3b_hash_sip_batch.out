@@ -260,20 +260,20 @@ CREATE TEMP TABLE t_fact_batch (
     id  int4 NOT NULL,
     grp int4 NOT NULL,
     p   int4 NOT NULL,
-    v1  int4 NOT NULL,
-    v2  int4 NOT NULL,
-    v3  int4 NOT NULL,
-    v4  int4 NOT NULL,
-    v5  int4 NOT NULL,
-    v6  int4 NOT NULL,
-    v7  int4 NOT NULL,
-    v8  int4 NOT NULL
+    m1  int4 NOT NULL,
+    m2  int4 NOT NULL,
+    m3  int4 NOT NULL,
+    m4  int4 NOT NULL,
+    m5  int4 NOT NULL,
+    m6  int4 NOT NULL,
+    m7  int4 NOT NULL,
+    m8  int4 NOT NULL
 );
 INSERT INTO t_fact_batch
 SELECT g, g % 8, (g % 3) + 1,
        g % 5, g % 7, g % 9, g % 11, g % 13, g % 17, g % 19, g % 23
 FROM generate_series(1, 4096) g;
-CREATE INDEX t_fact_batch_col ON t_fact_batch USING sift_col (id, grp, p, v1, v2, v3, v4, v5, v6, v7, v8);
+CREATE INDEX t_fact_batch_col ON t_fact_batch USING sift_col (id, grp, p, m1, m2, m3, m4, m5, m6, m7, m8);
 ANALYZE t_fact_batch;
 CREATE TEMP TABLE t_dim_grp (
     grp   int4 PRIMARY KEY,
@@ -284,19 +284,19 @@ ANALYZE t_dim_grp;
 SET sift.agg_force = on;
 SELECT pg_temp.check_parity($$
     SELECT g.label,
-           sum(u.v1) FILTER (WHERE u.p = 1) AS s1,
-           sum(u.v2) FILTER (WHERE u.p = 1) AS s2,
-           sum(u.v3) FILTER (WHERE u.p = 1) AS s3,
-           sum(u.v4) FILTER (WHERE u.p = 1) AS s4,
-           sum(u.v5) FILTER (WHERE u.p = 2) AS s5,
-           sum(u.v6) FILTER (WHERE u.p = 2) AS s6,
-           sum(u.v7) FILTER (WHERE u.p = 2) AS s7,
-           sum(u.v8) FILTER (WHERE u.p = 2) AS s8
+           sum(u.m1) FILTER (WHERE u.p = 1) AS s1,
+           sum(u.m2) FILTER (WHERE u.p = 1) AS s2,
+           sum(u.m3) FILTER (WHERE u.p = 1) AS s3,
+           sum(u.m4) FILTER (WHERE u.p = 1) AS s4,
+           sum(u.m5) FILTER (WHERE u.p = 2) AS s5,
+           sum(u.m6) FILTER (WHERE u.p = 2) AS s6,
+           sum(u.m7) FILTER (WHERE u.p = 2) AS s7,
+           sum(u.m8) FILTER (WHERE u.p = 2) AS s8
     FROM t_dim_grp g
     JOIN (
         SELECT id, grp, p,
-               min(v1) AS v1, min(v2) AS v2, min(v3) AS v3, min(v4) AS v4,
-               min(v5) AS v5, min(v6) AS v6, min(v7) AS v7, min(v8) AS v8
+               min(m1) AS m1, min(m2) AS m2, min(m3) AS m3, min(m4) AS m4,
+               min(m5) AS m5, min(m6) AS m6, min(m7) AS m7, min(m8) AS m8
         FROM t_fact_batch
         GROUP BY id, grp, p
         OFFSET 0
@@ -312,19 +312,19 @@ $$) AS t3_16_shared_filter_parity;
 WITH j AS (
     SELECT pg_temp.plan_json($$
         SELECT g.label,
-               sum(u.v1) FILTER (WHERE u.p = 1) AS s1,
-               sum(u.v2) FILTER (WHERE u.p = 1) AS s2,
-               sum(u.v3) FILTER (WHERE u.p = 1) AS s3,
-               sum(u.v4) FILTER (WHERE u.p = 1) AS s4,
-               sum(u.v5) FILTER (WHERE u.p = 2) AS s5,
-               sum(u.v6) FILTER (WHERE u.p = 2) AS s6,
-               sum(u.v7) FILTER (WHERE u.p = 2) AS s7,
-               sum(u.v8) FILTER (WHERE u.p = 2) AS s8
+               sum(u.m1) FILTER (WHERE u.p = 1) AS s1,
+               sum(u.m2) FILTER (WHERE u.p = 1) AS s2,
+               sum(u.m3) FILTER (WHERE u.p = 1) AS s3,
+               sum(u.m4) FILTER (WHERE u.p = 1) AS s4,
+               sum(u.m5) FILTER (WHERE u.p = 2) AS s5,
+               sum(u.m6) FILTER (WHERE u.p = 2) AS s6,
+               sum(u.m7) FILTER (WHERE u.p = 2) AS s7,
+               sum(u.m8) FILTER (WHERE u.p = 2) AS s8
         FROM t_dim_grp g
         JOIN (
             SELECT id, grp, p,
-                   min(v1) AS v1, min(v2) AS v2, min(v3) AS v3, min(v4) AS v4,
-                   min(v5) AS v5, min(v6) AS v6, min(v7) AS v7, min(v8) AS v8
+                   min(m1) AS m1, min(m2) AS m2, min(m3) AS m3, min(m4) AS m4,
+                   min(m5) AS m5, min(m6) AS m6, min(m7) AS m7, min(m8) AS m8
             FROM t_fact_batch
             GROUP BY id, grp, p
             OFFSET 0

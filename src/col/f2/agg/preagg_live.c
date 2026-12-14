@@ -15,20 +15,32 @@
 #include "col/f2/store/schema.h"
 #include "table/f2/col_delta/col_delta.h"
 
-static bool
-live_value(const SiftF2GranOffer *o, const SiftGranuleView *v, int leaf, uint16 row, int64 *value, bool *null)
+static const SiftColDeltaPatch *
+live_patch_scalar(const SiftF2GranOffer *o, int leaf, uint16 row, SiftCellKind want, bool *null, bool *ok)
 {
 	const SiftColDeltaPatch *p = sift_col_delta_find_row(o->patch, leaf + 1, row);
 
+	*ok = true;
+	if (p == NULL)
+		return NULL;
+	*null = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
+	if (!*null && SIFT_CDCOL_KIND(p->flags) != want)
+		*ok = false;
+	return p;
+}
+
+static bool
+live_value(const SiftF2GranOffer *o, const SiftGranuleView *v, int leaf, uint16 row, int64 *value, bool *null)
+{
+	bool		ok;
+	const SiftColDeltaPatch *p = live_patch_scalar(o, leaf, row, SIFT_CELL_INT, null, &ok);
+
+	if (!ok)
+		return false;
 	if (p == NULL)
 		sift_granule_point_ints(v, leaf, &row, 1, value, null);
 	else
-	{
-		*null = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
-		if (!*null && SIFT_CDCOL_KIND(p->flags) != SIFT_CELL_INT)
-			return false;
 		*value = *null ? 0 : p->val.i;
-	}
 	return true;
 }
 
@@ -95,17 +107,15 @@ predicate_rows(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftGran
 static bool
 live_float(const SiftF2GranOffer *o, const SiftGranuleView *v, int leaf, uint16 row, double *value, bool *null)
 {
-	const SiftColDeltaPatch *p = sift_col_delta_find_row(o->patch, leaf + 1, row);
+	bool		ok;
+	const SiftColDeltaPatch *p = live_patch_scalar(o, leaf, row, SIFT_CELL_F8, null, &ok);
 
+	if (!ok)
+		return false;
 	if (p == NULL)
 		sift_granule_point_f8(v, leaf, &row, 1, value, null);
 	else
-	{
-		*null = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
-		if (!*null && SIFT_CDCOL_KIND(p->flags) != SIFT_CELL_F8)
-			return false;
 		*value = *null ? 0.0 : p->val.f;
-	}
 	return true;
 }
 

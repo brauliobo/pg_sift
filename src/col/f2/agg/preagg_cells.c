@@ -556,13 +556,15 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 	{
 		MemoryContext owner = GetMemoryChunkContext(pa);
 		const uint32 ncap = Max(need, pa->fold_cap * 2);
+		int		   *nc = MemoryContextAlloc(owner, ncap * sizeof(int));
+		AggAcc	   *na = MemoryContextAlloc(owner, (Size) ncap * Max(naggs, 1) * sizeof(AggAcc));
 
 		if (pa->fold_cells != NULL)
 			pfree(pa->fold_cells);
 		if (pa->fold_acc != NULL)
 			pfree(pa->fold_acc);
-		pa->fold_cells = MemoryContextAlloc(owner, ncap * sizeof(int));
-		pa->fold_acc = MemoryContextAlloc(owner, (Size) ncap * Max(naggs, 1) * sizeof(AggAcc));
+		pa->fold_cells = nc;
+		pa->fold_acc = na;
 		pa->fold_cap = ncap;
 		SIFT_PREAGG_RSTAT(fold_scratch_allocs);
 	}

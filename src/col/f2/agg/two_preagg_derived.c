@@ -937,6 +937,12 @@ two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	ctx->bound = false;
 }
 
+static bool
+bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
+{
+	return bind_payload((TwoPreaggCtx *) arg, o, stored, rec, incompat);
+}
+
 void
 two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 {
@@ -944,42 +950,10 @@ two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen)
 		two_preagg_bind_part(ctx, o);
-	if (o->phys == NULL)
-	{
-		if (ctx->bound && ctx->pb.usable && ctx->pb.stored != NULL && !ctx->pb.stored->rejected &&
-			(whole_part ? ctx->pb.stored->granularity == SIFT_PREAGG_PART
-			 : (ctx->pb.stored->granularity == SIFT_PREAGG_GRANULE || o->part->hdr.ngranules == 1)))
-		{
-			const SiftDerivedRecord *record = whole_part ? sift_preagg_stored_part(ctx->pb.stored, o->desc)
-				: sift_preagg_elem_granule(ctx->pb.stored, o);
-
-			if (record != NULL && bind_payload(ctx, o, ctx->pb.stored, record, NULL))
-				return;
-		}
-		{
-			int			idx = 0;
-
-			foreach_ptr(SiftPreaggStored, stored, ctx->stored)
-			{
-				const SiftDerivedRecord *record;
-				bool		schema_incompat = false;
-				const bool	arm_rej = idx < 64 && ((ctx->stored_rejected_mask >> idx) & 1);
-
-				idx++;
-				if (stored->rejected || arm_rej || (ctx->bound && stored == ctx->pb.stored) ||
-					(whole_part ? stored->granularity != SIFT_PREAGG_PART
-					 : (stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1)))
-					continue;
-				record = whole_part ? sift_preagg_stored_part(stored, o->desc) : sift_preagg_elem_granule(stored, o);
-				if (record == NULL)
-					continue;
-				if (bind_payload(ctx, o, stored, record, &schema_incompat))
-					return;
-				if (schema_incompat && idx - 1 < 64)
-					ctx->stored_rejected_mask |= UINT64CONST(1) << (idx - 1);
-			}
-		}
-	}
+	if (o->phys == NULL &&
+		sift_preagg_try_stored_elem(ctx->bound, ctx->pb.usable, ctx->pb.stored, ctx->stored,
+									&ctx->stored_rejected_mask, o, bind_payload_cb, ctx))
+		return;
 	if (whole_part)
 		return (void) (ctx->pb.usable = false);
 	{

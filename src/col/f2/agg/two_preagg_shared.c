@@ -149,7 +149,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	UnRun	   *runs;
 	TwoPreaggCtx *ctxs;
 	TwoSharedScan sh = {0};
-	int			n_init = 0;
+	volatile int n_init = 0;
 	bool		ok = true;
 	MemoryContext sh_cx;
 

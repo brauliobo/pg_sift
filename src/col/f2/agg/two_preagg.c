@@ -331,6 +331,16 @@ push_cell(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 	return n;
 }
 
+static inline const SiftPreaggGroupHdr *
+two_match_cell(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftF2GranOffer *o,
+			   const SiftPreaggCubeDesc *cd, uint32 c, const uint32 **rows, uint32 *cmatch, uint32 *first)
+{
+	const SiftPreaggGroupHdr *grp = sift_pag_group(cd, f->gran.cells, c);
+
+	*rows = NULL;
+	return cell_matches(ctx, f, o, grp, c, rows, cmatch, first) ? grp : NULL;
+}
+
 void
 two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const TwoFoldGran *f)
 {
@@ -340,12 +350,12 @@ two_preagg_fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPre
 	batch_reset(ctx);
 	for (uint32 c = 0; c < gran->ncells; c++)
 	{
-		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 		uint32		cmatch;
-		const uint32 *rows = NULL;
+		const uint32 *rows;
 		uint32		first[SIFT_STAR_MAX_DIMS];
+		const SiftPreaggGroupHdr *grp = two_match_cell(ctx, f, o, cd, c, &rows, &cmatch, first);
 
-		if (!cell_matches(ctx, f, o, grp, c, &rows, &cmatch, first))
+		if (grp == NULL)
 			continue;
 		n = push_matches(ctx, o, grp, f, c, rows, cmatch, first, push_cell, cd, n);
 	}
@@ -481,12 +491,12 @@ two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 		batch_reset(ctx);
 		for (uint32 c = 0; c < gran->ncells; c++)
 		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 			uint32		cmatch;
-			const uint32 *rows = NULL;
+			const uint32 *rows;
 			uint32		first[SIFT_STAR_MAX_DIMS];
+			const SiftPreaggGroupHdr *grp = two_match_cell(ctx, f, o, cd, c, &rows, &cmatch, first);
 
-			if (!cell_matches(ctx, f, o, grp, c, &rows, &cmatch, first))
+			if (grp == NULL)
 				continue;
 			if (mode != DIST_SRC_LIST)
 			{

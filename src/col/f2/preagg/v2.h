@@ -783,28 +783,7 @@ typedef struct SiftPreaggGran
 extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 
-#ifdef SIFT_TESTING
-typedef struct SiftPreaggReadStats
-{
-	uint64		source_traversals;
-	uint64		gran_reads;
-	uint64		payload_cache_hits;
-	uint64		cell_allocs;
-	uint64		cell_borrows;
-	uint64		fold_scratch_allocs;
-	uint64		whole_part_folds;
-	uint64		lookup_qual_parses;
-	uint64		lookup_qual_hits;
-	uint64		stored_opens;
-	uint64		stored_reuses;
-} SiftPreaggReadStats;
-
-extern SiftPreaggReadStats sift_preagg_read_stats;
-
-#define SIFT_PREAGG_RSTAT(field) (sift_preagg_read_stats.field++)
-#else
-#define SIFT_PREAGG_RSTAT(field) ((void) 0)
-#endif
+#include "core/reads.h"
 
 /* The bytes of the set of distinct values a reference names */
 extern uint8 *sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len);

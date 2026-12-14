@@ -12,6 +12,7 @@
 #include "common/hashfn.h"
 #include "utils/fmgrprotos.h"
 #include "utils/numeric.h"
+#include "core/popcount.h"
 #include "core/scan_types.h"
 #include "core/wide_datum.h"
 
@@ -343,7 +344,7 @@ sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const 
 
 					if (rows == 0)
 						continue;
-					if ((rows & (rows - 1)) != 0 && __builtin_popcountll(rows) >= 12)
+					if ((rows & (rows - 1)) != 0 && sift_pc64(rows) >= 12)
 					{
 						const uint32 base = 64 * w;
 						const uint32 lim = Min(64U, n_raw - base);

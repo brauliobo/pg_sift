@@ -379,6 +379,12 @@ sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	MemoryContextSwitchTo(old);
 }
 
+static bool
+bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
+{
+	return bind_payload((SiftAggMapPreagg *) arg, o, stored, rec, incompat);
+}
+
 void
 sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
@@ -386,36 +392,9 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 
 	if (!m->bound || m->part_gen != o->desc->part_gen)
 		sift_agg_map_bind_part(m, o);
-	if (o->phys == NULL)
-	{
-		if (m->bound && m->pb.usable && m->pb.stored != NULL && !m->pb.stored->rejected &&
-			(whole_part ? m->pb.stored->granularity == SIFT_PREAGG_PART
-			 : (m->pb.stored->granularity == SIFT_PREAGG_GRANULE || o->part->hdr.ngranules == 1)))
-		{
-			const SiftDerivedRecord *record = whole_part ? sift_preagg_stored_part(m->pb.stored, o->desc)
-				: sift_preagg_elem_granule(m->pb.stored, o);
-
-			if (record != NULL && bind_payload(m, o, m->pb.stored, record, NULL))
-				return;
-		}
-		foreach_ptr(SiftPreaggStored, stored, m->stored)
-		{
-			const SiftDerivedRecord *record;
-			bool		schema_incompat = false;
-
-			if (stored->rejected || (m->bound && stored == m->pb.stored) ||
-				(whole_part ? stored->granularity != SIFT_PREAGG_PART
-				 : (stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1)))
-				continue;
-			record = whole_part ? sift_preagg_stored_part(stored, o->desc) : sift_preagg_elem_granule(stored, o);
-			if (record == NULL)
-				continue;
-			if (bind_payload(m, o, stored, record, &schema_incompat))
-				return;
-			if (schema_incompat)
-				stored->rejected = true;
-		}
-	}
+	if (o->phys == NULL &&
+		sift_preagg_try_stored_elem(m->bound, m->pb.usable, m->pb.stored, m->stored, NULL, o, bind_payload_cb, m))
+		return;
 	if (whole_part)
 	{
 		m->pb.usable = false;

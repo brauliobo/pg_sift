@@ -873,8 +873,9 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 			if (!(r->have[d] && r->dim[d].lazy != NULL))
 			{
 				free_dim(r, d);
-				if (!sift_star_lazy_try(r->ps[d], r->x, d, dim_budget(r, d), 0, r->cx, &r->dim[d]))
-					ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("parallel lazy lookup initialization failed")));
+				const bool	ok = sift_star_lazy_try(r->ps[d], r->x, d, dim_budget(r, d), 0, r->cx, &r->dim[d]);
+
+				SIFT_INVARIANT(ok, "parallel lazy lookup initialization failed");
 			}
 			r->found[d] = NULL;
 			r->have[d] = true;

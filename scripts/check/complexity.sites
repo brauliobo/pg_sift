@@ -66,29 +66,18 @@ unclassified-walk	src/agg/plan/cte_read.c	walk_level	3dac3f1e7fc75477	One pass o
 unclassified-walk	src/agg/plan/cte_read_body.c	union_all_strip_arm_where	26845610d2f700b7	Planner inspection walks the remaining UNION arm range table once.
 unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_sub_quals_ok	2f61da0704ddf0d5	One pass over the implicit AND clauses of this subquery.
 unclassified-walk	src/agg/plan/cte_read_body.c	sift_cte_from_covers_uncond	94dac8be7470799e	Recursion visits each child of the current FROM expression once.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	a0c62549015566bf	Disjoint vectors of SIFT_VEC_LEN rows partition the input.
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	e86b3afa57bfa45d	Each growth doubles the memo capacity until this vector fits below the load limit.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	dfb450a34473618c	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	44691a1d0ec331ba	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	9e2950b0686c14b9	Linear probing stops at the first empty slot in a table grown at 70 percent occupancy.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	fadaee4fcc0c615c	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	bfd2344837a058d2	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
-lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	3eef31fe3374d109	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
 lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	b11280c9dd5056cc	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
-unclassified-walk	src/col/f2/agg/map_preagg_bind.c	sift_agg_map_bind_granule	c9b9aa7362ddccfe	Only the stored preaggregate indexes of this relation are considered after the cached binding misses.
-nested-rescan	src/col/f2/agg/preagg_cells.c	fold_star_cells	cf667719fcb41681	Each disjoint vector contains at most SIFT_VEC_LEN cells per star key.
-nested-rescan	src/col/f2/agg/preagg_cells.c	fold_star_cells	3ad416eadf944ceb	Each disjoint vector contains at most SIFT_VEC_LEN cells per star key.
-nested-rescan	src/col/f2/agg/preagg_cells.c	fold_star_cells	052e88be06d38f13	Each disjoint vector contains at most SIFT_VEC_LEN cells per star key.
-nested-rescan	src/col/f2/agg/preagg_cells.c	fold_star_cells	3c5fbdbbcd9c28e4	The star cursor emits disjoint batches of at most SIFT_VEC_LEN matches.
-bulk-copy-per-probe	src/col/f2/agg/preagg_cells.c	fold_star_cells	134c4bf4d00dfe33	One accumulator tuple of naggs entries is copied per emitted match into the current vector.
-unclassified-walk	src/col/f2/agg/two_preagg_derived.c	two_preagg_bind_granule	698002b18141e6c6	Only the stored preaggregate indexes of this relation are considered after the cached binding misses.
+lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	3788887c397ecca6	One pass over the current vector of at most SIFT_VEC_LEN rows or its distinct misses.
+lookup-walk	src/agg/star/lazy_probe.c	sift_star_lazy_probe	7029f01af2b2f35d	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
+unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	3840842e0c13e7da	One pass over the query scan quals to detect parameter references.
+unclassified-walk	src/col/f2/agg/preagg_cost.c	plan_scan_quals	ecd3746966d09d53	One pass over the query scan quals to substitute dummy parameter constants.
 nested-rescan	src/col/f2/preagg/delta.c	sift_preagg_v2_subtract	baad1ccd2dbb798e	Each row initializes exactly SIFT_PREAGG_MAX_DIMS offsets.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	108eebcf41ecb9af	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	5a1c4f48ec9b4d7b	Linear probing stops at the first empty slot in a table grown at 70 percent occupancy.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	6e17bcf78f09fb1d	At most SIFT_STAR_MAX_PAY payload columns per distinct lookup key.
 lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	397b947531fa39e2	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
 lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	b256e6da53308d9f	Only the B-tree equality range for this distinct key is scanned to select a qualifying winner.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	3faa9619f346ec43	At most SIFT_STAR_MAX_PAY payload columns per distinct lookup key.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	f1b7d5fe369775bc	Linear probing stops at the first empty slot in a table grown at 70 percent occupancy.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	2557a70365513df6	At most SIFT_STAR_MAX_KEYS columns per distinct lookup key.
-lookup-walk	src/agg/star/lazy_probe.c	probe_btree_one	a046cff17bc80000	At most SIFT_STAR_MAX_PAY payload columns per distinct lookup key.
+nested-rescan	src/agg/filter/eval.c	sift_clause_eval	cec9aef1489aa1c5	One pass over at most SIFT_VEC_LEN / 64 bitmask words per predicate in the filter clause.
+nested-rescan	src/agg/group/gid_fold.c	group_compact_gid_fold	eb5937abeda12422	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
+nested-rescan	src/agg/group/gid_fold.c	group_gid_fold_slice	4f555237d4ea4edd	One pass over at most ng <= SIFT_VEC_LEN distinct groups in the current vector.
+unclassified-walk	src/agg/plan/cte_read_body.c	eval_col_walk	27d25cfdaae45873	One recursive pass over the planner expression AST to check unconditional column evaluation.
+nested-rescan	src/agg/star/lazy_probe.c	ht_grow_slots	f810c195b322693b	Open-addressed rehash probes until the first empty slot in a doubled table below 70 percent load.

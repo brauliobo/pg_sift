@@ -548,10 +548,11 @@ two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 		if (gran->ncells > batch->pass_cap)
 		{
 			const uint32 ncap = Max(gran->ncells, batch->pass_cap * 2);
+			bool	   *nb = MemoryContextAlloc(ctx->gcx, ncap * sizeof(bool));
 
 			if (batch->pass_buf != NULL)
 				pfree(batch->pass_buf);
-			batch->pass_buf = MemoryContextAlloc(ctx->gcx, ncap * sizeof(bool));
+			batch->pass_buf = nb;
 			batch->pass_cap = ncap;
 			SIFT_PREAGG_RSTAT(fold_scratch_allocs);
 		}

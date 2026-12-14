@@ -464,11 +464,7 @@ build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 			continue;
 		if (m->use_month_cells)
 		{
-			if (((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
-				!sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
-													sift_agg_preagg_cell_month(cd, grp, m->pb.eb.range_month_dim),
-													m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
-													m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0)
+			if (!sift_agg_map_cell_month_matches(m, cd, grp, &cmatch))
 				continue;
 			if (mlen + cmatch > mcap)
 			{
@@ -483,6 +479,19 @@ build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	}
 	if (plan->moff != NULL)
 		plan->moff[plan->ncells] = mlen;
+}
+
+static inline uint32
+plan_cell_matches(SiftAggMapPreagg *m, const MapCellPlan *plan, uint32 ci)
+{
+	uint32		cmatch = 1;
+
+	if (m->use_month_cells)
+	{
+		cmatch = plan->moff[ci + 1] - plan->moff[ci];
+		memcpy(m->match_rows, plan->mrows + plan->moff[ci], cmatch * sizeof(uint32));
+	}
+	return cmatch;
 }
 
 static void
@@ -532,13 +541,8 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		for (uint32 ci = 0; ci < plan->ncells; ci++)
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
-			uint32		cmatch = 1;
+			const uint32 cmatch = plan_cell_matches(m, plan, ci);
 
-			if (m->use_month_cells)
-			{
-				cmatch = plan->moff[ci + 1] - plan->moff[ci];
-				memcpy(m->match_rows, plan->mrows + plan->moff[ci], cmatch * sizeof(uint32));
-			}
 			n = fold_dist_one(m, cd, gran, grp, ndist, mode, d, is_str, zval, nb, cap, cmatch, n);
 		}
 		if (n > 0)
@@ -582,13 +586,8 @@ fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGr
 	for (uint32 ci = 0; ci < plan->ncells; ci++)
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
-		uint32		cmatch = 1;
+		const uint32 cmatch = plan_cell_matches(m, plan, ci);
 
-		if (m->use_month_cells)
-		{
-			cmatch = plan->moff[ci + 1] - plan->moff[ci];
-			memcpy(m->match_rows, plan->mrows + plan->moff[ci], cmatch * sizeof(uint32));
-		}
 		if (m->dim_ctx.ldim >= 0)
 		{
 			for (uint32 dr = sift_agg_map_dim_ldim_first(m, grp); dr != 0; dr = sift_agg_map_dim_ldim_next(m, dr))

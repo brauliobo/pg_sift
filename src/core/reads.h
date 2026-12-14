@@ -31,6 +31,27 @@ extern void sift_reads_flush(Relation index, bool (*wbuf_met) (Relation), bool (
 extern bool sift_col_marks_take(void);
 #ifdef SIFT_TESTING
 extern void sift_uniq_persist_stats(uint64 *stores, uint64 *hits);
+
+typedef struct SiftPreaggReadStats
+{
+	uint64		source_traversals;
+	uint64		gran_reads;
+	uint64		payload_cache_hits;
+	uint64		cell_allocs;
+	uint64		cell_borrows;
+	uint64		fold_scratch_allocs;
+	uint64		whole_part_folds;
+	uint64		lookup_qual_parses;
+	uint64		lookup_qual_hits;
+	uint64		stored_opens;
+	uint64		stored_reuses;
+} SiftPreaggReadStats;
+
+extern SiftPreaggReadStats sift_preagg_read_stats;
+
+#define SIFT_PREAGG_RSTAT(field) (sift_preagg_read_stats.field++)
+#else
+#define SIFT_PREAGG_RSTAT(field) ((void) 0)
 #endif
 
 #endif							/* SIFT_READS_H */

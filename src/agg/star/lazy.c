@@ -362,29 +362,20 @@ init_probed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 		return false;
 	is_ios = IsA(inner->plan, IndexOnlyScan);
 	lz->iss_ps = inner;
+	lz->heap = ((ScanState *) inner)->ss_currentRelation;
+	scanrelid = ((Scan *) inner->plan)->scanrelid;
+	plan_qual = inner->plan->qual;
 	if (is_ios)
 	{
-		IndexOnlyScanState *ioss = (IndexOnlyScanState *) inner;
-		IndexOnlyScan *ios = (IndexOnlyScan *) inner->plan;
-
-		lz->heap = ioss->ss.ss_currentRelation;
-		lz->index = ioss->ioss_RelationDesc;
-		lz->dir = ios->indexorderdir;
-		scanrelid = ios->scan.scanrelid;
-		indexqualorig = ios->indexqual;
-		plan_qual = ios->scan.plan.qual;
+		lz->index = ((IndexOnlyScanState *) inner)->ioss_RelationDesc;
+		lz->dir = ((IndexOnlyScan *) inner->plan)->indexorderdir;
+		indexqualorig = ((IndexOnlyScan *) inner->plan)->indexqual;
 	}
 	else
 	{
-		IndexScanState *iss = (IndexScanState *) inner;
-		IndexScan  *iscan = (IndexScan *) inner->plan;
-
-		lz->heap = iss->ss.ss_currentRelation;
-		lz->index = iss->iss_RelationDesc;
-		lz->dir = iscan->indexorderdir;
-		scanrelid = iscan->scan.scanrelid;
-		indexqualorig = iscan->indexqualorig;
-		plan_qual = iscan->scan.plan.qual;
+		lz->index = ((IndexScanState *) inner)->iss_RelationDesc;
+		lz->dir = ((IndexScan *) inner->plan)->indexorderdir;
+		indexqualorig = ((IndexScan *) inner->plan)->indexqualorig;
 	}
 	lz->close_index = false;
 

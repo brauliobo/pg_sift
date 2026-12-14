@@ -210,6 +210,8 @@ extern void sift_agg_map_dim_emit_prep(SiftAggMapPreagg *m, uint32 n);
 extern void sift_agg_map_dim_eval_jexpr(SiftAggMapPreagg *m, const SiftBatchSel *bs, uint32 n);
 extern void sift_agg_map_dim_build_keys(SiftAggMapPreagg *m, uint32 n);
 extern void sift_agg_map_dim_batch_reset(SiftAggMapPreagg *m);
+extern bool sift_agg_map_cell_month_matches(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd,
+											const SiftPreaggGroupHdr *grp, uint32 *cmatch);
 
 typedef struct MapKmapOps
 {

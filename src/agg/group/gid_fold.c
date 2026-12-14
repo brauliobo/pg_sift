@@ -198,49 +198,40 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 					}
 			}
 		}
-		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && v->type == SVEC_F64)
+		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && (v->type == SVEC_F64 || v->type == SVEC_I64))
 		{
 			const bool	is_min = a->kind == SAGG_MIN;
-			const double *best;
+			const bool	is_f64 = v->type == SVEC_F64;
 
 			if (mm_vec != v)
 			{
-				gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_use, nv, ng);
+				if (is_f64)
+					gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_use, nv, ng);
+				else
+					gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_use, nv, ng);
 				mm_vec = v;
 			}
-			best = is_min ? fmn : fmx;
 			for (uint32 bg = 0; bg < ng; bg++)
 				if (cnt_use[bg] > 0)
 				{
 					uint64	   *st = (uint64 *) uniq[bg] + wo;
-					const double cand = best[bg];
-					double		cur;
 
-					memcpy(&cur, &st[1], sizeof(cur));
-					if (st[0] == 0 || sift_f8_takes(cand, cur, is_min))
-						memcpy(&st[1], &cand, sizeof(cand));
-					st[0] += (uint64) cnt_use[bg];
-				}
-		}
-		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && v->type == SVEC_I64)
-		{
-			const bool	is_min = a->kind == SAGG_MIN;
-			const int64 *best;
+					if (is_f64)
+					{
+						const double cand = (is_min ? fmn : fmx)[bg];
+						double		cur;
 
-			if (mm_vec != v)
-			{
-				gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_use, nv, ng);
-				mm_vec = v;
-			}
-			best = is_min ? imn : imx;
-			for (uint32 bg = 0; bg < ng; bg++)
-				if (cnt_use[bg] > 0)
-				{
-					uint64	   *st = (uint64 *) uniq[bg] + wo;
-					const int64 cand = best[bg];
+						memcpy(&cur, &st[1], sizeof(cur));
+						if (st[0] == 0 || sift_f8_takes(cand, cur, is_min))
+							memcpy(&st[1], &cand, sizeof(cand));
+					}
+					else
+					{
+						const int64 cand = (is_min ? imn : imx)[bg];
 
-					if (st[0] == 0 || (is_min ? cand < (int64) st[1] : cand > (int64) st[1]))
-						st[1] = (uint64) cand;
+						if (st[0] == 0 || (is_min ? cand < (int64) st[1] : cand > (int64) st[1]))
+							st[1] = (uint64) cand;
+					}
 					st[0] += (uint64) cnt_use[bg];
 				}
 		}
@@ -393,49 +384,39 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 						acc->n += cnt_use[bg];
 					}
 			}
-			else if (v->type == SVEC_F64)
-			{
-				const bool	is_min = a->kind == SAGG_MIN;
-				const double *best;
-
-				if (mm_fclause != fc || mm_vec != v)
-				{
-					gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_use, nv, ng);
-					mm_fclause = fc;
-					mm_vec = v;
-				}
-				best = is_min ? fmn : fmx;
-				for (uint32 bg = 0; bg < ng; bg++)
-					if (cnt_use[bg] > 0)
-					{
-						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
-						const double cand = best[bg];
-
-						if (acc->n == 0 || sift_f8_takes(cand, acc_f64(acc), is_min))
-							acc_set_f64(acc, cand);
-						acc->n += cnt_use[bg];
-					}
-			}
 			else
 			{
 				const bool	is_min = a->kind == SAGG_MIN;
-				const int64 *best;
+				const bool	is_f64 = v->type == SVEC_F64;
 
 				if (mm_fclause != fc || mm_vec != v)
 				{
-					gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_use, nv, ng);
+					if (is_f64)
+						gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_use, nv, ng);
+					else
+						gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_use, nv, ng);
 					mm_fclause = fc;
 					mm_vec = v;
 				}
-				best = is_min ? imn : imx;
 				for (uint32 bg = 0; bg < ng; bg++)
 					if (cnt_use[bg] > 0)
 					{
 						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
-						const int64 cand = best[bg];
 
-						if (acc->n == 0 || (is_min ? cand < (int64) acc->v0 : cand > (int64) acc->v0))
-							acc->v0 = (uint64) cand;
+						if (is_f64)
+						{
+							const double cand = (is_min ? fmn : fmx)[bg];
+
+							if (acc->n == 0 || sift_f8_takes(cand, acc_f64(acc), is_min))
+								acc_set_f64(acc, cand);
+						}
+						else
+						{
+							const int64 cand = (is_min ? imn : imx)[bg];
+
+							if (acc->n == 0 || (is_min ? cand < (int64) acc->v0 : cand > (int64) acc->v0))
+								acc->v0 = (uint64) cand;
+						}
 						acc->n += cnt_use[bg];
 					}
 			}
