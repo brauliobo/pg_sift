@@ -37,7 +37,7 @@ spill_case(uint32 nspills)
 	for (uint32 s = 0; s < nspills; s++)
 	{
 		value = s + 1;
-		sift_em_add_row(a, 0, &r, 0, 0);
+		sift_em_add_row(a, PG_INT64_MIN, &r, 0, 0);
 		if ((s & 1) == 0)
 			sift_em_add_row(a, 1, &r, 0, 1);
 		for (uint32 i = 0; i < 64; i++)
@@ -46,13 +46,13 @@ spill_case(uint32 nspills)
 		SIFT_CHECK(pgshim_buffile_live() <= (EM_FAN_IN - 1) * 4);
 	}
 	value = 7;
-	sift_em_add_row(a, 0, &r, 0, 0);
+	sift_em_add_row(a, PG_INT64_MIN, &r, 0, 0);
 	bytes = pgshim_buffile_bytes_written();
 	sift_scpool_init(&pool, cx, 64 * 1024);
 	SIFT_CHECK(sift_em_finish(a, &out));
 	m.entity_month = sift_scpool_section(&pool);
 	SIFT_CHECK(sift_em_nentries(&m.entity_month) == nspills * 64 + 2);
-	SIFT_CHECK(sift_scope_entity_month_cube(&m, 0, SIFT_SCOPE_NO_MONTH, 0, true, false, shape, &c));
+	SIFT_CHECK(sift_scope_entity_month_cube(&m, PG_INT64_MIN, SIFT_SCOPE_NO_MONTH, 0, true, false, shape, &c));
 	SIFT_CHECK(c.row_count == nspills + 1 && c.leaf[0].sum == (int64) nspills * (nspills + 1) / 2 + 7);
 	sift_scube_free(&c);
 	SIFT_CHECK(sift_scope_entity_month_cube(&m, 1, SIFT_SCOPE_NO_MONTH, 0, false, true, shape, &c));
@@ -131,7 +131,7 @@ check_parts_abort(void)
 	volatile uint32 flag = 0;
 	SiftScopeRows r = {0};
 
-	sift_em_set_abort(a, &flag);
+	sift_em_share(a, &flag, NULL);
 	for (uint32 k = 0; k < 60000; k++)
 		sift_em_add_row(a, k, &r, 0, 0);
 	SIFT_CHECK(a->parted);
@@ -156,6 +156,29 @@ check_parts_sparse(void)
 	SIFT_CHECKF(a->sparse && k < 2000 && pgshim_buffile_bytes_written() < 64 * 1024,
 				"dropped after %u keys with %llu bytes written", k, (unsigned long long) pgshim_buffile_bytes_written());
 	SIFT_CHECK(pgshim_buffile_live() == 0);
+	MemoryContextDelete(cx);
+}
+
+static void
+check_shared_cardinality(void)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "entity month union", ALLOCSET_DEFAULT_SIZES);
+	SiftEntityMonthAcc *acc[4];
+	SiftScopeRows rows = {0};
+	uint8		registers[EM_HLL_M] = {0};
+	volatile uint32 dropped = 0;
+	const int64 first[] = {0, 0, 256, 512};
+
+	for (uint32 i = 0; i < lengthof(first); i++)
+	{
+		acc[i] = sift_em_begin(cx, (SiftScopeShape) {.nmeas = 1}, NULL, 128 * 1024, 512 * SIFT_ENT_MONTH_MIN_ROWS);
+		sift_em_share(acc[i], &dropped, registers);
+		for (uint32 k = 0; k < 256; k++)
+			sift_em_add_row(acc[i], first[i] + k, &rows, 0, 0);
+		SIFT_CHECK(dropped == (i == 3));
+	}
+	for (uint32 i = 0; i < lengthof(first); i++)
+		SIFT_CHECK(sift_em_aborted(acc[i]) && acc[i]->sparse);
 	MemoryContextDelete(cx);
 }
 
@@ -217,6 +240,7 @@ main(void)
 	printf("entity-month spill writes: 35 spills=%llu bytes, 515 spills=%llu bytes\n",
 		   (unsigned long long) small, (unsigned long long) large);
 	SIFT_CHECKF(large <= 30 * small, "15x more spills must write at most 30x the bytes");
+	check_shared_cardinality();
 	check_slot_budget();
 	check_small_budget();
 	check_parts(60000, 8);

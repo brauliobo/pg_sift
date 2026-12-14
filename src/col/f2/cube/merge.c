@@ -526,7 +526,7 @@ entity_months_kept(const SiftScopeSection *sec, uint64 nrows)
 
 /* The object of the sources up to the per-key work of keys_fn: the merged slices go out (and their pools close) before it, the per-entity months after it */
 static void
-merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg, MergeL0 *l0, SiftScopePool *em_pool,
+merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, SiftScopeMergeMonthsFn months_fn, void *arg, MergeL0 *l0, SiftScopePool *em_pool,
 				 SiftEmitStream *volatile *stp)
 {
 	const SiftScopeMeta *m0 = job->src[0].meta;
@@ -594,7 +594,15 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 
 	keys_fn(job, slice_base, total > SIFT_TOPK_COMPACT_GRANS, st, root_cx, arg);
 
-	if (all_em)
+	if (all_em && months_fn != NULL)
+	{
+		SiftScopeWrite wr = {.append = sift_scpool_write_cb, .arg = em_pool};
+
+		sift_scpool_init(em_pool, CurrentMemoryContext, pool_limit);
+		months_fn(&wr, arg);
+		em.entity_month = sift_scpool_section(em_pool);
+	}
+	else if (all_em)
 		em.entity_month = merge_entity_months(job, em_pool, pool_limit);
 	if (!all_em || !entity_months_kept(&em.entity_month, job->spec->nrows))
 	{
@@ -609,7 +617,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 }
 
 void
-sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, void *arg)
+sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKeysFn keys_fn, SiftScopeMergeMonthsFn months_fn, void *arg)
 {
 	MemoryContext cx = CurrentMemoryContext;
 	MergeL0    *l0 = palloc0(sizeof(MergeL0));
@@ -618,7 +626,7 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMer
 
 	PG_TRY();
 	{
-		merge_with_pools(job, out, keys_fn, arg, l0, em_pool, &st);
+		merge_with_pools(job, out, keys_fn, months_fn, arg, l0, em_pool, &st);
 		sift_scpool_close(em_pool);
 	}
 	PG_CATCH();
@@ -637,5 +645,5 @@ sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMer
 void
 sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out)
 {
-	sift_scope_merge_with(job, out, merge_keys_serial, NULL);
+	sift_scope_merge_with(job, out, merge_keys_serial, NULL, NULL);
 }

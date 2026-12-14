@@ -1,5 +1,5 @@
 /*
- * col/f2/cube/ent_month.c - entity-month summaries with sparse-cardinality rejection and base-8 compaction of LZ4-framed spills;
+ * col/f2/cube/ent_month.c - entity-month summaries with sparse-cardinality rejection and base-16 compaction of LZ4-framed spills;
  * the rows of keys that do not fit go to hash partitions (ent_month_part.c), folded one at a time at the end.
  */
 /* check-memory: allow-allocs entity-month accumulator spills sorted LZ4 runs to BufFile past budget */
@@ -9,6 +9,7 @@
 
 #include <math.h>
 
+#include "core/bounds.h"
 #include "col/compress.h"
 #include "col/f2/cube/ent_month_int.h"
 #include "col/f2/cube/leaf_f8.h"
@@ -20,7 +21,6 @@
 #include "core/tempfile.h"
 
 #define EM_FRAME_BLK	(64 * 1024)
-#define EM_FAN_IN		8
 
 static inline void
 em_hll_add(uint8 hll[EM_HLL_M], uint64 h)
@@ -31,6 +31,23 @@ em_hll_add(uint8 hll[EM_HLL_M], uint64 h)
 
 	if (rho > hll[reg])
 		hll[reg] = rho;
+}
+
+static void
+em_hll_union(SiftEntityMonthAcc *a)
+{
+	sift_phase_visit(sift_resource_id(scope_build_members, em_hll_union_visits, count));
+	if (a->shared_hll == NULL)
+		return;
+	for (uint32 i = 0; i < EM_HLL_M; i++)
+	{
+		uint8      *reg = &a->shared_hll[i];
+		uint8		v = __atomic_load_n(reg, __ATOMIC_RELAXED);
+
+		while (v < a->hll[i] && !__atomic_compare_exchange_n(reg, &v, a->hll[i], false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+			;
+		a->hll[i] = Max(a->hll[i], v);
+	}
 }
 
 static inline double
@@ -300,10 +317,10 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 }
 
 void
-sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag)
+sift_em_share(SiftEntityMonthAcc *a, volatile uint32 *flag, uint8 *hll)
 {
-	if (a != NULL)
-		a->abort_flag = flag;
+	a->abort_flag = flag;
+	a->shared_hll = hll;
 }
 
 void
@@ -428,10 +445,18 @@ sift_em_frame_next(BufFile *f, EmFrameIn *in)
 	in->len = fh.raw_len;
 }
 
+typedef struct EmRecord
+{
+	uint64		member_delta;
+	int32		month;
+	uint32		len_excl;
+} EmRecord;
+
 /* A run being written: its records go out a frame at a time */
 typedef struct EmRunWriter
 {
 	EmSpillRun	run;
+	uint64		prev;
 	StringInfoData cb;
 	StringInfoData fbuf;
 	uint32		frame_blk;
@@ -450,18 +475,20 @@ static bool
 em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
 {
 	EmRunWriter *w = arg;
-	uint32		clen,
-				rec_len;
+	EmRecord	rec;
+	uint32		rec_len;
 
 	resetStringInfo(&w->cb);
 	sift_scube_write(&w->cb, cube);
-	clen = (uint32) w->cb.len;
-	rec_len = (uint32) sizeof(EmKey) + (uint32) sizeof(clen) + clen;
+	rec.member_delta = (uint64) k->entity_id - w->prev;
+	w->prev = (uint64) k->entity_id;
+	rec.month = k->month_id;
+	rec.len_excl = ((uint32) w->cb.len << 1) | k->is_excl;
+	rec_len = sizeof(rec) + w->cb.len;
 	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > w->frame_blk)
 		sift_em_flush_frame(w->run.f, &w->fbuf);
-	appendBinaryStringInfo(&w->fbuf, (const char *) k, sizeof(EmKey));
-	appendBinaryStringInfo(&w->fbuf, (const char *) &clen, sizeof(clen));
-	appendBinaryStringInfo(&w->fbuf, w->cb.data, clen);
+	appendBinaryStringInfo(&w->fbuf, (const char *) &rec, sizeof(rec));
+	appendBinaryStringInfo(&w->fbuf, w->cb.data, w->cb.len);
 	w->run.n++;
 	return true;
 }
@@ -537,13 +564,12 @@ em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 	}
 }
 
-static inline uint32 em_carry(uint64 s) { uint32 c = 0; for (; s % EM_FAN_IN == EM_FAN_IN - 1; s /= EM_FAN_IN) c++; return c; }
-
 void
 sift_em_spill(SiftEntityMonthAcc *a)
 {
 	MemoryContext old;
 
+	sift_phase_visit(sift_resource_id(scope_build_members, em_spill_visits, count));
 	if (a->n == 0)
 		return;
 	if (temp_file_limit == 0 || sift_em_aborted(a) || em_too_sparse(a))
@@ -552,10 +578,17 @@ sift_em_spill(SiftEntityMonthAcc *a)
 		return;
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
-	/* The runs are the digits of spills in base EM_FAN_IN, largest first. A carry merges the slots and the full levels it replaces. */
-	em_write_run(a, a->nruns - em_carry(a->spills++) * (EM_FAN_IN - 1), old);
+	/* The slots are the last input of the lowest tier. Higher tiers consume only files. */
+	uint64		count = ++a->spills;
+
+	em_write_run(a, a->nruns - (count % EM_FAN_IN == 0 ? EM_FAN_IN - 1 : 0), old);
 	em_release_dims(a, false);
 	a->n = 0;
+	while (count % (EM_FAN_IN * EM_FAN_IN) == 0)
+	{
+		em_write_run(a, a->nruns - EM_FAN_IN, old);
+		count /= EM_FAN_IN;
+	}
 	if (a->ht != NULL)
 		memset(a->ht, 0, sizeof(uint32) * a->ht_cap);
 	MemoryContextSwitchTo(old);
@@ -592,10 +625,14 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 		return NULL;
 	}
 	em_hll_add(a->hll, h64);
-	if ((++a->hll_adds & (EM_CHECK_STRIDE - 1)) == 0 && em_too_sparse(a))
+	if ((++a->hll_adds & (EM_CHECK_STRIDE - 1)) == 0)
 	{
-		sift_em_drop(a);
-		return NULL;
+		em_hll_union(a);
+		if (em_too_sparse(a))
+		{
+			sift_em_drop(a);
+			return NULL;
+		}
 	}
 	if (part_ok && a->n > 0 && sift_em_mem_used(a) + sift_em_slot_width(a) > a->budget && sift_em_part_open(a))
 		return NULL;
@@ -787,6 +824,7 @@ em_cursor_close_run(EmCursor *c)
 static void
 em_cursor_next(EmCursor *c)
 {
+	EmRecord	rec;
 	uint32		clen;
 
 	if (c->valid && c->run_f != NULL)
@@ -809,11 +847,13 @@ em_cursor_next(EmCursor *c)
 	}
 	if (c->in.pos >= c->in.len)
 		sift_em_frame_next(*c->run_f, &c->in);
-	SIFT_INVARIANT(c->in.pos + sizeof(EmKey) + sizeof(clen) <= c->in.len, "entity_month: truncated spill record");
-	memcpy(&c->k, c->in.buf + c->in.pos, sizeof(EmKey));
-	c->in.pos += sizeof(EmKey);
-	memcpy(&clen, c->in.buf + c->in.pos, sizeof(clen));
-	c->in.pos += sizeof(clen);
+	SIFT_INVARIANT(c->in.pos + sizeof(rec) <= c->in.len, "entity_month: truncated spill record");
+	memcpy(&rec, c->in.buf + c->in.pos, sizeof(rec));
+	c->in.pos += sizeof(rec);
+	c->k.entity_id = (int64) ((uint64) c->k.entity_id + rec.member_delta);
+	c->k.month_id = rec.month;
+	c->k.is_excl = rec.len_excl & 1;
+	clen = rec.len_excl >> 1;
 	SIFT_INVARIANT(c->in.pos + clen <= c->in.len, "entity_month: truncated spill cube");
 	SIFT_INVARIANT(sift_scube_read(c->in.buf + c->in.pos, clen, &c->cube), "entity_month: damaged spill cube");
 	c->in.pos += clen;
@@ -924,13 +964,28 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	EmFinish	f = {.a = a};
 	bool		ok;
 
+	sift_phase_visit(sift_resource_id(scope_build_members, em_finish_visits, count));
 	if (a->sparse || sift_em_aborted(a))
 		return false;
+	em_hll_union(a);
+	if (em_too_sparse(a))
+	{
+		sift_em_drop(a);
+		return false;
+	}
 	sift_em_drain_parts(a);
 	if (a->sparse)
 		return false;
 	if (a->n == 0 && a->nruns == 0)
 		return true;
+	while (a->nruns + (a->n != 0) > EM_FAN_IN)
+	{
+		uint32		take = 2 + (a->nruns + (a->n != 0) - 2) % (EM_FAN_IN - 1);
+
+		em_write_run(a, a->nruns - take + (a->n != 0), CurrentMemoryContext);
+		em_release_dims(a, false);
+		a->n = 0;
+	}
 	sift_em_out_init(&f.eo, out);
 	ok = em_merge(a, 0, em_out_put, &f);
 	em_release_dims(a, true);

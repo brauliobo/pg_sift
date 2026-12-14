@@ -75,6 +75,7 @@ typedef struct ParShared
 	Size		handoff_off;
 	uint64		handoff_slot;
 	pg_atomic_uint64 next_map_part;
+	uint8		em_hll[EM_HLL_M];
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	int			nparticipants;
 	bool		report_progress;
@@ -238,6 +239,7 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 	spec.list_meas = &lists;
 	spec.output = &out;
 	spec.em_dropped = &sh->em_dropped;
+	spec.em_hll = sh->em_hll;
 	spec.partial = true;
 	if (sh->spec.key_shard_n > 1)
 		spec.key_shard_id = (uint32) who;

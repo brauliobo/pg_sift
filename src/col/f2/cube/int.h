@@ -795,7 +795,7 @@ extern void sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const Sif
 typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
 /* nrows: the rows of a full build, whose summary keeps at most nrows / SIFT_ENT_MONTH_MIN_ROWS entries; 0: a delta, kept whole */
 extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows);
-extern void sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag);
+extern void sift_em_share(SiftEntityMonthAcc *a, volatile uint32 *flag, uint8 *hll);
 extern void sift_em_set_shard(SiftEntityMonthAcc *a, uint32 shard_id, uint32 shard_n);
 extern void sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl,
 								 const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);

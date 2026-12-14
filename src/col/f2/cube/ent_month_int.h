@@ -26,9 +26,8 @@ em_key_cmp(const EmKey *x, const EmKey *y)
 }
 
 #define EM_CHECK_STRIDE	256
-#define EM_MAX_RUNS		64
-#define EM_HLL_BITS		11
-#define EM_HLL_M		(1U << EM_HLL_BITS)
+#define EM_FAN_IN		16
+#define EM_MAX_RUNS		((EM_FAN_IN - 1) * 16)
 #define EM_PARTS_MAX	8
 
 typedef struct EmSlotHdr
@@ -102,6 +101,7 @@ struct SiftEntityMonthAcc
 	uint32		calls;
 	uint32		hll_adds;
 	uint8		hll[EM_HLL_M];
+	uint8      *shared_hll;
 	char	   *slots;
 	SiftScopeDim *slot_dims;
 	uint32		ndim_all;
@@ -156,6 +156,10 @@ typedef struct EmOut
 	bool		pools_open;
 	StringInfoData scratch;
 } EmOut;
+
+extern uint32 sift_em_split(const SiftScopeMergeJob *job, int64 *cuts, uint32 np);
+extern void sift_em_merge_range(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi, SiftScopeWrite *out);
+extern void sift_em_stitch(EmOut *eo, const SiftScopeSection *sec);
 
 extern void sift_em_out_init(EmOut *eo, SiftScopeWrite *out);
 extern void sift_em_out_free(EmOut *eo);

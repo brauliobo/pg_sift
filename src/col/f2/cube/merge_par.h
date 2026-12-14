@@ -38,11 +38,13 @@ typedef struct SiftScopeParMergePlan
 	SiftScopeParMergeItem items[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS];
 	uint32		order[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS];	/* descending weight */
 	pg_atomic_uint32 next_order;
-	uint64		shard_len[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS];
+	uint64		shard_len[SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC];
+	uint32		em_ranges;
+	int64		em_cuts[SIFT_SCOPE_PAR_MERGE_MAX_SRC];
 } SiftScopeParMergePlan;
 
 /* Leader: compute slice_base[] and build skew-weighted heaviest-first key-range items.
- * Returns false when serial merge is better (np < 2, nkeys < 2, nsrc == 0, total_l1 < 32). */
+ * Returns false when neither keys nor member months have parallel work. */
 extern bool sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np,
 									  SiftScopeParMergePlan *plan);
 

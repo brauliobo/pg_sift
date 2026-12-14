@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `3003c1ded313e5e01920d89d12ed0c84156cd59882c6a968a00d536ef34e919c`.
+Schema 1, `36b3c15cf93ee7ae0b8994d796c9af0c6b85e22c1c38f1966447be24533409ee`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -430,6 +430,13 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.cube.cut` | `sbld_member_put.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@sift_sbld_member_put` | `scope_cube/cut` |
 | `scope.cube.cut` | `sbld_member_sort.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@sift_sbld_member_sort` | `scope_cube/cut` |
 | `scope.build.flat` | `scope_write_flat.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/emit.c@sift_scope_write_flat` | `scope_build/flat` |
+| `scope.build.members` | `em_hll_union.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/ent_month.c@em_hll_union` | `scope_build/members` |
+| `scope.build.members` | `em_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/ent_month.c@sift_em_finish` | `scope_build/members` |
+| `scope.build.members` | `em_spill.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/ent_month.c@sift_em_spill` | `scope_build/members` |
+| `scope.build.members` | `em_split.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/ent_month_read.c@sift_em_split` | `scope_build/members` |
+| `scope.build.members` | `em_stitch.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/ent_month_read.c@sift_em_stitch` | `scope_build/members` |
+| `scope.build.members` | `merge_members.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge_par.c@merge_members` | `scope_build/members` |
+| `scope.build.members` | `stitch_members.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge_par.c@stitch_members` | `scope_build/members` |
 | `scope.merge.keys` | `merge_key_range.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@sift_scope_merge_key_range` | `scope_merge/keys` |
 | `scope.merge.keys` | `sec_win_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@sec_win_read` | `scope_merge/keys` |
 | `scope.merge.keys` | `win_excl_read.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/merge.c@win_excl_read` | `scope_merge/keys` |

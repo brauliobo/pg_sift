@@ -135,8 +135,9 @@ extern void sift_emit_stream_stitch_root(SiftEmitStream *st, SiftScopeL2Root *ro
 /* Shared merge driver & key-range stream helper (merge.c / merge_par.c) */
 typedef void (*SiftScopeMergeKeysFn) (const SiftScopeMergeJob *job, const uint32 *slice_base,
 									  bool wide, SiftEmitStream *st, MemoryContext root_cx, void *arg);
+typedef void (*SiftScopeMergeMonthsFn) (SiftScopeWrite *out, void *arg);
 extern void sift_scope_merge_with(const SiftScopeMergeJob *job, StringInfo out,
-								  SiftScopeMergeKeysFn keys_fn, void *arg);
+								  SiftScopeMergeKeysFn keys_fn, SiftScopeMergeMonthsFn months_fn, void *arg);
 extern void sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_base,
 									   const uint32 *depth, uint32 nrings, bool wide,
 									   uint32 key_lo, uint32 key_hi, SiftEmitStream *st, MemoryContext root_cx);

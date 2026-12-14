@@ -613,6 +613,9 @@ typedef struct SiftScopePoolBudget
 	void	   *live_cx;		/* optional build MemoryContext whose total allocated bytes share limit */
 } SiftScopePoolBudget;
 
+#define EM_HLL_BITS 11
+#define EM_HLL_M (1U << EM_HLL_BITS)
+
 typedef struct SiftScopeBuildSpec
 {
 	SiftScopeShape shape;
@@ -646,6 +649,7 @@ typedef struct SiftScopeBuildSpec
 	bool		partial;
 	uint32		key_shard_id;		/* when key_shard_n > 1: only accumulate keys with ord % key_shard_n == key_shard_id */
 	uint32		key_shard_n;		/* 0 or 1: all keys (unsharded) */
+	uint8      *em_hll;
 	volatile uint32 *em_dropped;	/* optional shared parallel abort flag for entity_month */
 	uint64	   *end_peak_bytes;		/* optional peak bytes of build context tree during build_end */
 	int64	  **dirty_keys_out;		/* optional out: sorted keys rewritten by partial refresh (NULL on full rebuild) */

@@ -247,7 +247,7 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	{
 		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 8, b->spec.nrows);
 		if (b->spec.em_dropped != NULL)
-			sift_em_set_abort(b->em, b->spec.em_dropped);
+			sift_em_share(b->em, b->spec.em_dropped, b->spec.em_hll);
 		if (b->spec.key_shard_n > 1)
 			sift_em_set_shard(b->em, b->spec.key_shard_id, b->spec.key_shard_n);
 	}

@@ -3,7 +3,7 @@
 #define SIFT_BOUNDS_GEN_H
 
 #define SIFT_BOUNDS_VERSION 1
-#define SIFT_BOUNDS_DIGEST "3003c1ded313e5e01920d89d12ed0c84156cd59882c6a968a00d536ef34e919c"
+#define SIFT_BOUNDS_DIGEST "36b3c15cf93ee7ae0b8994d796c9af0c6b85e22c1c38f1966447be24533409ee"
 
 #define SIFT_OPERATIONS(X) \
 	X(agg_distinct_reduce, "agg.distinct.reduce", SIFT_BUDGET_WORK_MEM, 1, "agg.distinct", "reduce", "work_mem", "agg_distinct/reduce", "test/sql/agg/distinct/radix.sql", "agg/distinct/fused.c@sift_fused_each", "agg/distinct/fused.c@sift_fused_each", "groups", "reduce", "per backend", "reduce", "one visit per owner invocation", "agg/distinct/buckets.h@bucket_dedup,agg/distinct/buckets.h@bucket_hash,agg/distinct/buckets.h@bucket_ordered,agg/distinct/buckets.h@bucket_put,agg/distinct/buckets.h@buckets_free,agg/distinct/buckets.h@buckets_reduce,agg/distinct/buckets.h@to_buckets") \
@@ -42,6 +42,7 @@
 	X(col_compact_publish, "col.compact.publish", SIFT_BUDGET_MAINT_MEM, 1, "col.compact", "publish", "maintenance_work_mem", "col_compact/publish", "test/sql/col/f2/perf_maint_compact_vac.sql", "col/f2/compact/compact.c@sift_partition_compact_opts", "col/f2/compact/batch.c@sift_compact_batch_end", "granules", "publish", "per backend", "publish", "one visit per owner invocation", "col/f2/compact/batch.c@sift_compact_batch_end,col/f2/compact/batch.c@sift_compact_batch_stage,col/f2/compact/batch.c@stage_outputs,col/f2/compact/compact.c@sift_compact_batch_write,col/f2/compact/compact.c@compact_online") \
 	X(scope_cube_cut, "scope.cube.cut", SIFT_BUDGET_MAINT_MEM, 1, "scope.cube", "cut", "maintenance_work_mem", "scope_cube/cut", "test/t/col/f2/scope_cic_fanout.sh", "col/f2/cube/build.c@granule_cut", "col/f2/cube/build.c@granule_cut", "granules", "cut", "per backend", "cut", "one visit per owner invocation", "col/f2/cube/build.c@member_rows,col/f2/cube/build_run.c@member_head,col/f2/cube/build_run.c@member_merge,col/f2/cube/build_run.c@member_write,col/f2/cube/build_run.c@sift_sbld_member_next,col/f2/cube/build_run.c@sift_sbld_member_put,col/f2/cube/build_run.c@sift_sbld_member_sort") \
 	X(scope_build_flat, "scope.build.flat", SIFT_BUDGET_MAINT_MEM, 1, "scope.build", "flat", "maintenance_work_mem", "scope_build/flat", "test/sql/col/f2/scope_par_fused.sql", "col/f2/cube/emit.c@sift_scope_write_flat", "col/f2/cube/emit.c@sift_scope_write_flat", "granules", "flat", "per backend", "flat", "one visit per owner invocation", "col/f2/cube/emit.c@sift_scope_write_flat") \
+	X(scope_build_members, "scope.build.members", SIFT_BUDGET_MAINT_MEM, 1, "scope.build", "members", "maintenance_work_mem", "scope_build/members", "test/sql/col/f2/scope_em_runs.sql", "col/f2/cube/ent_month.c@sift_em_finish", "col/f2/cube/ent_month.c@sift_em_finish", "members", "members", "leader+workers", "members", "one visit per owner invocation", "col/f2/cube/ent_month.c@em_hll_union,col/f2/cube/ent_month.c@sift_em_finish,col/f2/cube/ent_month.c@sift_em_spill,col/f2/cube/ent_month_read.c@sift_em_split,col/f2/cube/ent_month_read.c@sift_em_stitch,col/f2/cube/merge_par.c@merge_members,col/f2/cube/merge_par.c@stitch_members") \
 	X(scope_merge_keys, "scope.merge.keys", SIFT_BUDGET_MAINT_MEM, 1, "scope.merge", "keys", "maintenance_work_mem", "scope_merge/keys", "test/sql/col/f2/scope_merge_lz4_excl.sql", "col/f2/cube/merge.c@sift_scope_merge_key_range", "col/f2/cube/merge.c@sift_scope_merge_key_range", "keys", "keys", "per backend", "prepare slices keys months", "one visit per owner invocation", "col/f2/cube/merge.c@sec_win_read,col/f2/cube/merge.c@win_excl_read,col/f2/cube/merge.c@win_l1_read") \
 	X(scope_build_windows, "scope.build.windows", SIFT_BUDGET_MAINT_MEM, 1, "scope.build", "windows", "maintenance_work_mem", "scope_build/windows", "test/sql/col/f2/scope_build_hot_route.sql", "col/f2/cube/build_end.c@build_end_emit", "col/f2/cube/build_end.c@build_end_emit", "granules", "windows", "per backend", "windows", "one visit per owner invocation", "col/f2/cube/build_end.c@emit_key_nodes_coalesced_pool,col/f2/cube/build_run.c@fold_key,col/f2/cube/build_time.c@save_time,col/f2/cube/build_time.c@merge_time,col/f2/cube/evict.c@sift_sbld_unspill,col/f2/cube/pool.c@sort_batch,col/f2/cube/pool.c@sort_merge,col/f2/cube/pool.c@sift_scsort_finish,col/f2/cube/pool.c@sift_scsort_put,col/f2/cube/route.c@sift_homes_keep_part,col/f2/cube/topk.c@remap_arrival") \
 	X(scope_cube_pack, "scope.cube.pack", SIFT_BUDGET_MAINT_MEM, 1, "scope.cube", "pack", "maintenance_work_mem", "scope_cube/pack", "test/sql/col/f2/scope_sparse_summary.sql", "col/f2/scope/chunk_pack.c@ctree_pack_impl", "col/f2/scope/chunk_pack.c@ctree_pack_impl", "rows", "columns", "per backend", "pack", "one visit per owner invocation", "col/f2/cube/cubewire.c@get_columns,col/f2/cube/cubewire.c@put_dim,col/f2/cube/emit.c@sift_scope_write_months,col/f2/cube/join_coal.c@sift_l1_encode_full") \
@@ -296,6 +297,13 @@
 	X(scope_cube_cut_sbld_member_put_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_put.visits", NULL, "report", "col/f2/cube/build_run.c@sift_sbld_member_put", "") \
 	X(scope_cube_cut_sbld_member_sort_visits, scope_cube_cut, count, observed, sum, visit, "sbld_member_sort.visits", NULL, "report", "col/f2/cube/build_run.c@sift_sbld_member_sort", "") \
 	X(scope_build_flat_scope_write_flat_visits, scope_build_flat, count, observed, sum, visit, "scope_write_flat.visits", NULL, "report", "col/f2/cube/emit.c@sift_scope_write_flat", "") \
+	X(scope_build_members_em_hll_union_visits, scope_build_members, count, observed, sum, visit, "em_hll_union.visits", NULL, "report", "col/f2/cube/ent_month.c@em_hll_union", "") \
+	X(scope_build_members_em_finish_visits, scope_build_members, count, observed, sum, visit, "em_finish.visits", NULL, "report", "col/f2/cube/ent_month.c@sift_em_finish", "") \
+	X(scope_build_members_em_spill_visits, scope_build_members, count, observed, sum, visit, "em_spill.visits", NULL, "report", "col/f2/cube/ent_month.c@sift_em_spill", "") \
+	X(scope_build_members_em_split_visits, scope_build_members, count, observed, sum, visit, "em_split.visits", NULL, "report", "col/f2/cube/ent_month_read.c@sift_em_split", "") \
+	X(scope_build_members_em_stitch_visits, scope_build_members, count, observed, sum, visit, "em_stitch.visits", NULL, "report", "col/f2/cube/ent_month_read.c@sift_em_stitch", "") \
+	X(scope_build_members_merge_members_visits, scope_build_members, count, observed, sum, visit, "merge_members.visits", NULL, "report", "col/f2/cube/merge_par.c@merge_members", "") \
+	X(scope_build_members_stitch_members_visits, scope_build_members, count, observed, sum, visit, "stitch_members.visits", NULL, "report", "col/f2/cube/merge_par.c@stitch_members", "") \
 	X(scope_merge_keys_merge_key_range_visits, scope_merge_keys, count, observed, sum, visit, "merge_key_range.visits", NULL, "report", "col/f2/cube/merge.c@sift_scope_merge_key_range", "") \
 	X(scope_merge_keys_sec_win_read_visits, scope_merge_keys, count, observed, sum, visit, "sec_win_read.visits", NULL, "report", "col/f2/cube/merge.c@sec_win_read", "") \
 	X(scope_merge_keys_win_excl_read_visits, scope_merge_keys, count, observed, sum, visit, "win_excl_read.visits", NULL, "report", "col/f2/cube/merge.c@win_excl_read", "") \
@@ -745,6 +753,7 @@ typedef enum SiftBoundRole
 	X(keys) \
 	X(leader) \
 	X(limit_rows) \
+	X(members) \
 	X(offset_rows) \
 	X(participants) \
 	X(pool_grant) \

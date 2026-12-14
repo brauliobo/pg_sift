@@ -18,8 +18,9 @@
 #include "storage/sharedfileset.h"
 #include "utils/memutils.h"
 
+#include "core/bounds.h"
 #include "col/f2/cube/emit_stream.h"
-#include "col/f2/cube/int.h"
+#include "col/f2/cube/ent_month_int.h"
 #include "col/f2/cube/merge_par.h"
 #include "col/f2/scope/lz4file.h"
 #include "core/errctx.h"
@@ -120,7 +121,7 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 
 	memset(plan, 0, sizeof(*plan));
 	if (np < 2 || job == NULL || job->pm == NULL || job->spec == NULL ||
-		job->nsrc == 0 || job->nsrc > SIFT_SCOPE_PAR_MERGE_MAX_SRC || job->pm->nkeys < 2)
+		job->nsrc == 0 || job->nsrc > SIFT_SCOPE_PAR_MERGE_MAX_SRC)
 		return false;
 
 	for (uint32 s = 0; s < job->nsrc; s++)
@@ -131,7 +132,7 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 		total_l0 += m->hdr.nl0_slices;
 		total_l1 += m->hdr.nl1_nodes;
 	}
-	if (total_l1 < 64 || total_l0 >= SIFT_SCOPE_INLINE_SCAN)
+	if (total_l0 >= SIFT_SCOPE_INLINE_SCAN)
 		return false;
 
 	m0 = job->src[0].meta;
@@ -145,8 +146,10 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 
 	max_items = Min((uint32) SIFT_SCOPE_PAR_MERGE_MAX_ITEMS, job->pm->nkeys);
 	target_items = Min(max_items, (uint32) (12 * np));
-	if (target_items < 2)
-		return false;
+	pg_atomic_init_u32(&plan->next_order, 0);
+	plan->em_ranges = sift_em_split(job, plan->em_cuts, Min((uint32) np, job->nsrc));
+	if (target_items < 2 || total_l1 < 64)
+		return plan->em_ranges > 0;
 	for (uint32 o = 0; o < job->pm->nkeys; o++)
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -209,7 +212,7 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 		if (plan->items[i].weight > 0)
 			active_items++;
 	if (active_items < 2)
-		return false;
+		return plan->em_ranges > 0;
 
 	plan->nitems = nitems;
 	plan->active_items = active_items;
@@ -220,8 +223,20 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 
 		qsort_arg(plan->order, nitems, sizeof(uint32), order_desc_cmp, &sctx);
 	}
-	pg_atomic_init_u32(&plan->next_order, 0);
 	return true;
+}
+
+static void
+merge_members(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan, uint32 range, SiftScopeWrite *wr)
+{
+	SiftScopeSection secs[SIFT_SCOPE_PAR_MERGE_MAX_SRC];
+	const int64 *lo = range == 0 ? NULL : &plan->em_cuts[range];
+	const int64 *hi = range + 1 == plan->em_ranges ? NULL : &plan->em_cuts[range + 1];
+
+	sift_phase_visit(sift_resource_id(scope_build_members, merge_members_visits, count));
+	for (uint32 s = 0; s < job->nsrc; s++)
+		secs[s] = job->src[s].meta->entity_month;
+	sift_em_merge_range(secs, job->nsrc, lo, hi, wr);
 }
 
 void
@@ -248,12 +263,12 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 		SiftParShardFooter ft;
 		MemoryContext old;
 
-		if (ord >= plan->nitems)
+		if (ord >= plan->nitems + plan->em_ranges)
 			break;
 		CHECK_FOR_INTERRUPTS();
-		idx = plan->order[ord];
-		it = &plan->items[idx];
-		if (it->weight == 0)
+		idx = ord < plan->nitems ? plan->order[ord] : ord;
+		it = idx < plan->nitems ? &plan->items[idx] : NULL;
+		if (it != NULL && it->weight == 0)
 		{
 			plan->shard_len[idx] = 0;
 			continue;
@@ -268,11 +283,16 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 			f = BufFileCreateFileSet(&fs->fs, name);
 			sift_lz4w_init(&lz4w, f, wcx);
 			wr = (SiftScopeWrite) {.append = sift_lz4w_write, .arg = &lz4w, .len = 0};
-			st = sift_emit_stream_shard_begin(&wr, plan->wide, plan->nrings, has_time, has_excl, shard_lim);
-			sift_scope_merge_key_range(job, plan->slice_base, plan->depth, plan->nrings,
-									   plan->wide, it->key_lo, it->key_hi, st, wcx);
-			sift_emit_stream_shard_finish(st, &wr, &ft);
-			st = NULL;
+			if (it == NULL)
+				merge_members(job, plan, idx - plan->nitems, &wr);
+			else
+			{
+				st = sift_emit_stream_shard_begin(&wr, plan->wide, plan->nrings, has_time, has_excl, shard_lim);
+				sift_scope_merge_key_range(job, plan->slice_base, plan->depth, plan->nrings,
+										   plan->wide, it->key_lo, it->key_hi, st, wcx);
+				sift_emit_stream_shard_finish(st, &wr, &ft);
+				st = NULL;
+			}
 			plan->shard_len[idx] = sift_lz4w_finish(&lz4w);
 			sift_buffile_close(&f);
 		}
@@ -287,7 +307,7 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 		PG_END_TRY();
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(wcx);
-		if (job->range_done != NULL)
+		if (it != NULL && job->range_done != NULL)
 			job->range_done();
 	}
 	MemoryContextDelete(wcx);
@@ -555,8 +575,8 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 	char	   *topk_buf = NULL;
 	uint32		topk_cap = 0;
 
-	(void) slice_base;
-	(void) wide;
+	if (plan->nitems == 0)
+		sift_scope_merge_key_range(job, slice_base, plan->depth, plan->nrings, wide, 0, plan->nkeys, st, root_cx);
 	if (job->await_ranges != NULL)
 		job->await_ranges(job, job->range_arg);
 	sift_emit_stream_stitch_info(st, &info);
@@ -658,11 +678,52 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 	pfree(io_buf);
 }
 
+static void
+stitch_members(SiftScopeWrite *out, void *arg)
+{
+	ParStitchCtx *ctx = arg;
+	const SiftScopeParMergePlan *plan = ctx->plan;
+	EmOut		eo;
+	MemoryContext cx = CurrentMemoryContext;
+
+	sift_phase_visit(sift_resource_id(scope_build_members, stitch_members_visits, count));
+	sift_em_out_init(&eo, out);
+	for (uint32 i = 0; i < plan->em_ranges; i++)
+	{
+		uint32		idx = plan->nitems + i;
+		char		name[MAXPGPATH];
+		BufFile    *volatile f = NULL;
+
+		shard_name(name, ctx->prefix, idx);
+		PG_TRY();
+		{
+			SiftLz4Reader lr = {0};
+
+			f = BufFileOpenFileSet(&ctx->fs->fs, name, O_RDONLY, false);
+			sift_lz4r_open(&lr, f, plan->shard_len[idx]);
+			sift_em_stitch(&eo, &(SiftScopeSection) {.len = lr.raw_len, .read = sift_lz4r_read, .arg = &lr});
+			sift_lz4r_close(&lr);
+			sift_buffile_close(&f);
+			BufFileDeleteFileSet(&ctx->fs->fs, name, true);
+		}
+		PG_CATCH();
+		{
+			ErrorData  *e = sift_error_take(cx);
+
+			sift_buffile_close_unwind(&f);
+			sift_error_rethrow(e);
+		}
+		PG_END_TRY();
+	}
+	sift_em_out_finish(&eo);
+	sift_em_out_free(&eo);
+}
+
 void
 sift_scope_par_merge_finish(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan,
 							SharedFileSet *fs, const char *prefix)
 {
 	ParStitchCtx ctx = {.plan = plan, .fs = fs, .prefix = prefix};
 
-	sift_scope_merge_with(job, NULL, stitch_shards_cb, &ctx);
+	sift_scope_merge_with(job, NULL, stitch_shards_cb, plan->em_ranges > 0 ? stitch_members : NULL, &ctx);
 }

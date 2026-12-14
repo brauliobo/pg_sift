@@ -8,6 +8,7 @@
 
 #include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/bounds.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/ent_month_int.h"
 
@@ -117,7 +118,7 @@ sift_em_nentries(const SiftScopeSection *sec)
 }
 
 static uint32
-em_find_entity(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr, int64 entity_id)
+em_find_entity(const SiftScopeSection *sec, const SiftScopeEntityMonthHeader *hdr, int64 entity_id)
 {
 	uint32		lo = 0,
 				hi = hdr->nfences,
@@ -130,7 +131,7 @@ em_find_entity(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr, in
 		uint32		mid = lo + (hi - lo) / 2;
 		int64		fv;
 
-		sift_scope_bytes_read(&m->entity_month, hdr->fences_off + (uint64) mid * sizeof(fv), sizeof(fv), &fv);
+		sift_scope_bytes_read(sec, hdr->fences_off + (uint64) mid * sizeof(fv), sizeof(fv), &fv);
 		if (fv < entity_id)
 			lo = mid + 1;
 		else
@@ -144,7 +145,7 @@ em_find_entity(const SiftScopeMeta *m, const SiftScopeEntityMonthHeader *hdr, in
 		uint32		mid = lo + (hi - lo) / 2;
 		SiftScopeEntityMonthEntry e;
 
-		sift_scope_bytes_read(&m->entity_month, hdr->entries_off + (uint64) mid * sizeof(e), sizeof(e), &e);
+		sift_scope_bytes_read(sec, hdr->entries_off + (uint64) mid * sizeof(e), sizeof(e), &e);
 		if (e.entity_id < entity_id)
 			lo = mid + 1;
 		else
@@ -174,7 +175,7 @@ sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 mont
 	(void) shape;
 	if (!em_open_sec_hdr(&m->entity_month, &hdr))
 		return false;
-	at = em_find_entity(m, &hdr, entity_id);
+	at = em_find_entity(&m->entity_month, &hdr, entity_id);
 	for (; at < hdr.nentries; at++)
 	{
 		SiftScopeEntityMonthEntry e;
@@ -224,7 +225,7 @@ sift_scope_entity_month_presence(const SiftScopeMeta *m, int64 entity_id, int32 
 	*skip_mask_out = 0;
 	if (!em_open_sec_hdr(&m->entity_month, &hdr))
 		return false;
-	at = em_find_entity(m, &hdr, entity_id);
+	at = em_find_entity(&m->entity_month, &hdr, entity_id);
 	for (; at < hdr.nentries; at++)
 	{
 		SiftScopeEntityMonthEntry e;
@@ -309,7 +310,7 @@ sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_l
 
 	if (!em_open_sec_hdr(&m->entity_month, &hdr))
 		return 0;
-	at = em_find_entity(m, &hdr, entity_id);
+	at = em_find_entity(&m->entity_month, &hdr, entity_id);
 	for (; at < hdr.nentries; at++)
 	{
 		SiftScopeEntityMonthEntry e;
@@ -388,10 +389,67 @@ em_seccur_before(const EmSecCur *cur, const uint32 *a, const uint32 *b)
 
 SIFT_DEFINE_HEAP(em_secheap, uint32, const EmSecCur *, em_seccur_before)
 
+uint32
+sift_em_split(const SiftScopeMergeJob *job, int64 *cuts, uint32 np)
+{
+	const SiftScopeSection *largest = NULL;
+	SiftScopeEntityMonthHeader hdr = {0};
+	uint32		sources = 0, n = 0;
+	uint64		total = 0;
+
+	sift_phase_visit(sift_resource_id(scope_build_members, em_split_visits, count));
+	for (uint32 s = 0; s < job->nsrc; s++)
+	{
+		const SiftScopeMeta *m = job->src[s].meta;
+		SiftScopeEntityMonthHeader h;
+
+		if (!(m->hdr.flags & SIFT_SMETA_ENTITY_MONTH))
+			return 0;
+		if (!em_open_sec_hdr(&m->entity_month, &h) || h.nentries == 0)
+			continue;
+		total += h.nentries;
+		sources++;
+		if (h.nentries > hdr.nentries)
+		{
+			largest = &m->entity_month;
+			hdr = h;
+		}
+	}
+	if (sources < 2 || total < SIFT_ENT_MONTH_FENCE)
+		return 0;
+	for (uint32 i = 0; i < np; i++)
+	{
+		SiftScopeEntityMonthEntry e;
+		uint64		at = (uint64) i * hdr.nentries / np;
+
+		sift_scope_bytes_read(largest, hdr.entries_off + at * sizeof(e), sizeof(e), &e);
+		if (n == 0 || cuts[n - 1] != e.entity_id)
+			cuts[n++] = e.entity_id;
+	}
+	return n > 1 ? n : 0;
+}
+
+void
+sift_em_stitch(EmOut *eo, const SiftScopeSection *sec)
+{
+	EmSecCur	c = {.sec = sec};
+	uint64		base = eo->out->len - eo->base;
+
+	sift_phase_visit(sift_resource_id(scope_build_members, em_stitch_visits, count));
+	SIFT_INVARIANT(em_open_sec_hdr(sec, &c.hdr), "scope merge: invalid entity-month shard");
+	em_seccur_next(&c);
+	while (c.valid)
+	{
+		sift_em_out_push(eo, &c.k, base + c.cur.cube_off, c.cur.cube_len);
+		em_seccur_next(&c);
+	}
+	sift_scope_stream_range(eo->out, sec, c.hdr.cubes_off, c.cur.cube_off + c.cur.cube_len);
+}
+
 /* Shared k-way min-heap streaming merge; when drop_ents != NULL, entries of secs[0] matching sorted drop_ents are skipped */
 static void
 em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
-					   const int64 *drop_ents, uint32 ndrop, SiftScopeWrite *out)
+					   const int64 *drop_ents, uint32 ndrop, const int64 *lo, const int64 *hi, SiftScopeWrite *out)
 {
 	EmSecCur   *cur;
 	uint32	   *heap;
@@ -407,6 +465,10 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 		if (secs[s].len == 0 || !em_open_sec_hdr(&secs[s], &cur[s].hdr) || cur[s].hdr.nentries == 0)
 			continue;
 		cur[s].sec = &secs[s];
+		if (lo != NULL)
+			cur[s].pos = em_find_entity(&secs[s], &cur[s].hdr, *lo);
+		if (hi != NULL)
+			cur[s].hdr.nentries = em_find_entity(&secs[s], &cur[s].hdr, *hi);
 		if (s == 0 && drop_ents != NULL && ndrop > 0)
 		{
 			cur[s].drop_ents = drop_ents;
@@ -501,7 +563,13 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 void
 sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrite *out)
 {
-	em_merge_sections_impl(secs, nsecs, NULL, 0, out);
+	sift_em_merge_range(secs, nsecs, NULL, NULL, out);
+}
+
+void
+sift_em_merge_range(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi, SiftScopeWrite *out)
+{
+	em_merge_sections_impl(secs, nsecs, NULL, 0, lo, hi, out);
 }
 
 /* Streaming merge of old_sec (excluding sorted entity_ids in drop_ents) with extras[0..nextras) */
@@ -514,6 +582,6 @@ sift_em_merge_filtered(const SiftScopeSection *old_sec, const int64 *drop_ents, 
 	all[0] = old_sec != NULL ? *old_sec : (SiftScopeSection) {0};
 	for (uint32 i = 0; i < nextras; i++)
 		all[i + 1] = extras[i];
-	em_merge_sections_impl(all, nextras + 1, drop_ents, ndrop, out);
+	em_merge_sections_impl(all, nextras + 1, drop_ents, ndrop, NULL, NULL, out);
 	pfree(all);
 }
