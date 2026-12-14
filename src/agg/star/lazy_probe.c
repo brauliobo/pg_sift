@@ -382,6 +382,17 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ival
 	LazyShared *sh = lz->shared;
 	SiftStarRow row = {0};
 
+	for (int k = 0; k < lz->nkeys; k++)
+	{
+		row.key_null[k] = false;
+		if (lz->rd.key[k].cls == SSC_STR)
+		{
+			row.key_p[k] = sift_vstr_bytes(&svals[k]);
+			row.key_len[k] = svals[k].len;
+		}
+		else
+			row.key_i[k] = ivals[k];
+	}
 	if (sh != NULL)
 	{
 		uint32		at = (uint32) (hash & (sh->cap - 1));
@@ -395,17 +406,6 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ival
 
 			if (!ent->found)
 				return 0;
-			for (int k = 0; k < lz->nkeys; k++)
-			{
-				row.key_null[k] = false;
-				if (lz->rd.key[k].cls == SSC_STR)
-				{
-					row.key_p[k] = sift_vstr_bytes(&svals[k]);
-					row.key_len[k] = svals[k].len;
-				}
-				else
-					row.key_i[k] = ivals[k];
-			}
 			for (int p = 0; p < lz->npay; p++)
 			{
 				row.pay_null[p] = ent->pay_null[p];
@@ -469,17 +469,6 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, uint64 hash, const int64 *ival
 	}
 	if (winner != NULL)
 	{
-		for (int k = 0; k < lz->nkeys; k++)
-		{
-			row.key_null[k] = false;
-			if (lz->rd.key[k].cls == SSC_STR)
-			{
-				row.key_p[k] = sift_vstr_bytes(&svals[k]);
-				row.key_len[k] = svals[k].len;
-			}
-			else
-				row.key_i[k] = ivals[k];
-		}
 		for (int p = 0; p < lz->npay; p++)
 		{
 			bool		isnull;

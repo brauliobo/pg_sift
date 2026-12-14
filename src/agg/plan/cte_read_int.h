@@ -7,6 +7,7 @@
 #include "postgres.h"
 
 #include "nodes/parsenodes.h"
+#include "nodes/pathnodes.h"
 
 #include "core/subxact.h"
 

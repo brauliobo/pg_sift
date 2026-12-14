@@ -639,6 +639,8 @@ def ast_sites(tu, rel, source):
             digest = hashlib.sha256(re.sub(r'\s+', '', code).encode()).hexdigest()[:16]
             return (rule, rel, name, digest), node.extent.start.line, node.extent.end.line
 
+        foreach_offsets = set()
+
         def visit(node, depth=0):
             nonlocal charged
             if node.kind == K.DECL_REF_EXPR and counter and node.spelling == 'SIFT_STEP_' + counter:
@@ -649,6 +651,10 @@ def ast_sites(tu, rel, source):
             if loop:
                 visits = {walks.get(var) for var in re.findall(r'SIFT_WALK_STEP\s*\(\s*(\w+)', clean_text(code))}
                 classified = bool(visits - {None})
+                if code.startswith(('foreach_node(', 'foreach_ptr(', 'foreach_int(', 'foreach_oid(', 'foreach_xid(')):
+                    offset = node.extent.start.offset
+                    classified |= offset in foreach_offsets
+                    foreach_offsets.add(offset)
                 if node.kind == K.DO_STMT and (not code.startswith('do') or re.search(r'while\s*\(\s*(0|false)\s*\)$', code)):
                     loop = False
                 elif code.startswith(('SIFT_RETRY_LOOP', 'SIFT_LOCATE_ATTEMPTS')):
@@ -749,6 +755,12 @@ def ast_selftest():
         sites = parse_ast(index, path, code.encode(), ['-std=gnu11'])
         if rule not in {key[0] for key, _, _ in sites}:
             fail('missed ' + rule)
+    foreach = b'''
+        #define foreach_ptr(v) for(int once=1;once;once=0) for(int v=0;v<3;v++)
+        void items(void) { foreach_ptr(i) {} foreach_ptr(j) {} }
+    '''
+    if len(list(parse_ast(index, 'sample.c', foreach, []))) != 2:
+        fail('count each PostgreSQL foreach expansion once per source location')
     positive = b'''
         enum { SIFT_STEP_GCACHE_VICTIM_INSPECT };
         unsigned long sift_steps[1];
