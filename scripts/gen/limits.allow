@@ -237,6 +237,7 @@ SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (1024) per chunked scope me
 SIFT_SCOPE_CHUNK_MAX_RAW	2 GiB per-chunk raw byte cap for chunked scope streams (col/f2/scope/chunk_tree.h): keeps uint32 hot_raw_len, cold_raw_len, hot_len, and cold_len well below UINT32_MAX
 SIFT_SCOPE_PAR_MERGE_MAX_ITEMS	maximum dynamic work-stealing key-range shard items (256) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): larger key spaces partition into at most this many shards; output is byte-identical
 SIFT_SCOPE_PAR_MERGE_MAX_SRC	maximum parallel scope merge sources (64) in SiftScopeParMergePlan (col/f2/cube/merge_par.h): merges with more sources fall back to serial merge; output is byte-identical
+DOCSET_MAX_RESERVE	BM25 document cache reservation threshold (16 MiB in bm25/livestream.c). Larger caches allocate per superblock on demand within the same budget.
 INV_MAX_BUDGET	the most memory (256 MB) the bm25 build buffer takes, whatever maintenance_work_mem or the build budget say (bm25/inv.c): the buffer spills to a run at it, so that no array of it passes 1 GB; the index is the same
 ROUTE_MAX_SHARE_PCT	percent (60) of the granules of a scope summary the keys of a read may take for a router to be built (col/f2/scope/route.c): above it no router is built and the scan reads the granules; the rows are the same
 SET_INIT_SLOTS	slots (64) the group table of a grouping set of a Sift Aggregate scan starts with (agg/group/group.c): it grows with its groups

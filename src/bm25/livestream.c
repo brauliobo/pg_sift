@@ -220,15 +220,19 @@ sbdocs_dl(DocCache *dc, const SBDocs *e, SiftKey key)
 	return e->dead && (e->dead[slot / 8] >> (slot % 8) & 1) ? 0 : dl;
 }
 
+/* Cap the reserved slab below MaxAllocSize so large maintenance_work_mem neither overflows palloc nor reserves gigabytes eagerly */
+#define DOCSET_MAX_RESERVE	((Size) 16 << 20)
+
 /* A set of entries within budget bytes, its buckets included; one that reserves them holds its entries in that share from the start */
 static void
 docset_init(DocSet *set, MemoryContext mcxt, Size budget, bool reserve)
 {
 	Size		n = Min(4096, Max(1, budget / sizeof(SBDocs)));
+	bool		use_share = reserve && budget <= DOCSET_MAX_RESERVE;
 
 	*set = (DocSet) {.budget = budget,.entries = mcxt,.nbuckets = n,.used = MAXALIGN(n * sizeof(SBDocs *))};
-	set->share = reserve ? MemoryContextAlloc(mcxt, Max(budget, set->used)) : NULL;
-	set->buckets = reserve ? (SBDocs **) set->share : MemoryContextAlloc(mcxt, n * sizeof(SBDocs *));
+	set->share = use_share ? MemoryContextAlloc(mcxt, Max(budget, set->used)) : NULL;
+	set->buckets = use_share ? (SBDocs **) set->share : MemoryContextAlloc(mcxt, n * sizeof(SBDocs *));
 	memset(set->buckets, 0, n * sizeof(SBDocs *));
 }
 

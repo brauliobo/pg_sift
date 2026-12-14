@@ -26,6 +26,7 @@ TESTING_REGRESS += bm25/l2_doc_and_facets_guards
 TESTING_REGRESS += bm25/lang_chain
 TESTING_REGRESS += bm25/lang_memo
 TESTING_REGRESS += bm25/lazy_tail_maxscore
+TESTING_REGRESS += bm25/maint_large_mwm_maxalloc
 TESTING_REGRESS += bm25/many_segments_fields_lwlocks
 TESTING_REGRESS += bm25/merge/fanin
 TESTING_REGRESS += bm25/merge/hard_half
