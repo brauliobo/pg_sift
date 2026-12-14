@@ -321,7 +321,13 @@ static void
 drop_l2(SiftScopeBuild *b, KeyAcc *k)
 {
 	if (b->has_part_ids && sift_sbld_l1_meas_only(b) && k->open_part_id != 0)
+	{
+		b->stats.l2_spills++;
+		b->stats.l2_spill_bytes += k->est_l2m;
 		sift_sbld_pcontrib_flush_key(b, k);
+		sift_sbld_account(b, k);
+		return;
+	}
 	b->stats.l2_spills++;
 	b->stats.l2_spill_bytes += sift_sbld_l1_meas_only(b) ? spill_l2_months(b, k) : k->est_l2m;
 	k->l2_from_l1 = !sift_sbld_l1_meas_only(b);

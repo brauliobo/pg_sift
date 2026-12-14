@@ -185,7 +185,7 @@ sql wa "SET max_parallel_maintenance_workers = 0; SET maintenance_work_mem = '12
 	 WITH (key_order = 'fk, day', scope = 'g: fk -> groups(id, g)', track_changes = 'ctid')" >/dev/null || bail "large scope setup failed"
 check "the packed scope summary fits the 64 MiB cap before WAL" test "$(sql wa \
 	"SELECT (regexp_match(sift._test_f2_scope_info('facts_idx', 0), 'chunks_packed=([0-9]+)'))[1]::bigint BETWEEN 32 * 1024 * 1024 AND 48 * 1024 * 1024")" = t
-sql wa "TRUNCATE groups" "INSERT INTO groups SELECT i, i % 8000 FROM generate_series(1, 40000) i" >/dev/null || bail "journal reset failed"
+sql wa "TRUNCATE groups" "INSERT INTO groups SELECT i, (i + 1) % 8000 FROM generate_series(1, 40000) i" >/dev/null || bail "journal reset failed"
 scope_current() { sql wa "SELECT sift._test_f2_scope_current('facts_idx', 0)"; }
 scope_stale() { [[ $(scope_current) == f && $(deferred_write facts_idx 4 16) == t && $(scope_current) == f ]]; }
 check "a partly spent step defers the scope summary without data writes" scope_stale

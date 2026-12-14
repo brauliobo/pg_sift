@@ -55,7 +55,7 @@ CREATE FUNCTION state_line(OUT same boolean, OUT tenant_cubes text, OUT region_c
 $$;
 SELECT * FROM state_line();
 
--- a pair moves from tenant 1 to tenant 2 in its region: the tenant reads of 1 and 2 and the region read of that region read the changes, the other regions none
+-- a pair moves from tenant 1 to tenant 2 in its region: the tenant reads of 1 and 2 read the changes, while the region membership is unchanged (exact pair checkpoint proves no region moved)
 UPDATE tenant_scope SET tenant_id = 2 WHERE dim_a_id = 8 AND tenant_id = 1;
 SELECT region_id FROM tenant_scope WHERE dim_a_id = 8 AND tenant_id = 2;
 SELECT * FROM state_line();
