@@ -31,10 +31,15 @@ static SiftDvGran mock_dvg_refreshed;
 static bool use_refreshed_dv = false;
 static SiftF2Loc mock_loc;
 
-uint64
-sift_vis_f2_manifest_now(Relation index pg_attribute_unused())
+bool
+sift_manifest_entry_current(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entry pg_attribute_unused(),
+							uint64 version, uint64 *ver_out)
 {
-	return mock_manifest_ver;
+	if (version != mock_manifest_ver)
+		return false;
+	if (ver_out != NULL)
+		*ver_out = mock_manifest_ver;
+	return true;
 }
 
 bool

@@ -21,8 +21,10 @@
 #include "col/ixscan.h"
 #include "col/scope/scope.h"
 
+#include "col/f2/cube/probe.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/spool.h"
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
 #include "core/cmp.h"
@@ -184,18 +186,35 @@ object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool p
 	return out;
 }
 
-/* The pairs of the map with one of the keys */
+/* The pairs of the map with one of the keys; returns NULL when a paged map's subset exceeds one run */
 static SiftScopePairMap *
 keys_only(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys, bool multiset)
 {
-	SiftScopeMemberKey *flat = sift_f2s_pairs_array(pm->npairs, sizeof(*flat));
+	const uint64 cap = pm->probe != NULL ? SIFT_PAIR_RUN_ROWS : pm->npairs;
+	SiftScopeMemberKey *flat = sift_f2s_pairs_array(cap, sizeof(*flat));
 	SiftScopePairMap *out;
 	uint64		n = 0;
 
 	for (uint32 i = 0; i < pm->nmembers; i++)
-		for (uint64 q = pm->offsets[i]; q < pm->offsets[i + 1]; q++)
-			if (key_asked(keys, nkeys, pm->scope_keys[pm->key_ordinals[q]]))
-				flat[n++] = (SiftScopeMemberKey) {pm->member_ids[i], pm->scope_keys[pm->key_ordinals[q]]};
+	{
+		SiftScopeMemberSpan span = sift_spm_member_at(pm, i);
+
+		CHECK_FOR_INTERRUPTS();
+		for (uint64 q = span.first; q < span.end; q++)
+		{
+			const int64 key = sift_spm_key_of(pm, sift_spm_ordinal_at(pm, q));
+
+			if (key_asked(keys, nkeys, key))
+			{
+				if (pm->probe != NULL && n == cap)
+				{
+					pfree(flat);
+					return NULL;
+				}
+				flat[n++] = (SiftScopeMemberKey) {span.id, key};
+			}
+		}
+	}
 	out = sift_spm_build(flat, n, multiset);
 	pfree(flat);
 	return out;
@@ -221,9 +240,10 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePai
 	MemoryContext cx;
 	PairsCache *slot;
 
-	if (live->probe != NULL || sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
+	if ((live->probe != NULL && (probed || p->nfkeys == 0)) ||
+		sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
 		return;
-	if (!probed && sift_f2s_all_pair_edits(p, &all_changed, &nunknown))
+	if (!probed && live->probe == NULL && sift_f2s_all_pair_edits(p, &all_changed, &nunknown))
 	{
 		unknown = all_changed;
 		if (nunknown > 0)
@@ -244,6 +264,8 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePai
 		if (p->nfkeys == 0)
 			return;
 		store_pm = rebuilt = keys_only(obj, p->fkeys, p->nfkeys, sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec));
+		if (rebuilt == NULL)
+			return;
 		nkeys = p->nfkeys;
 		unknown = exact_obj ? NULL : p->changed;
 		nunknown = exact_obj ? 0 : p->nchanged;

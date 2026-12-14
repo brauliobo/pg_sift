@@ -8,6 +8,7 @@
 #include "access/table.h"
 #include "utils/hsearch.h"
 #include "utils/snapmgr.h"
+#include "core/horizon.h"
 #include "core/maint/maint.h"
 #include "core/compat.h"
 #include "access/reloptions.h"
@@ -511,6 +512,19 @@ derived_uses_lookup(Relation index)
 	return kind == SIFT_AM_PREAGG && opt != NULL && opt->list_lookup != 0;
 }
 
+static bool
+derived_building(Relation index)
+{
+	SiftDerivedLinkHeader header;
+	SiftColMetaPageData meta;
+	bool		guarded = sift_horizon_read_guard(index);
+
+	meta = sift_col_meta_read(index);
+	sift_derived_ledger_first(index, &meta, &header, NULL);
+	sift_horizon_read_unguard(index, guarded);
+	return header.derived_state == 0 || header.derived_state == SIFT_DERIVED_BUILDING;
+}
+
 static void
 request_for_base(Relation base, bool compressed, uint64 dirty)
 {
@@ -535,16 +549,24 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 
 			if (index == NULL)
 				continue;
-			if (index->rd_index->indisvalid && index->rd_index->indisready &&
-				sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC &&
-				(compressed || (dirty && !derived_uses_lookup(index))))
+			if (index->rd_index->indisvalid && index->rd_index->indisready)
 			{
-				SiftRefreshPolicy policy = sift_derived_policy(index, live, dirty);
+				if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC &&
+					(compressed || (dirty && !derived_uses_lookup(index))))
+				{
+					SiftRefreshPolicy policy = sift_derived_policy(index, live, dirty);
 
-				if (!compressed)
-					policy.trigger = DBL_MAX;
-				sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
-				sift_f2_queue_refresh(index, policy);
+					if (!compressed)
+						policy.trigger = DBL_MAX;
+					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
+					sift_f2_queue_refresh(index, policy);
+				}
+				else if (sift_derived_async_build(index) && (compressed || !derived_uses_lookup(index)) &&
+						 derived_building(index))
+				{
+					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
+					sift_derived_request(index);
+				}
 			}
 			relation_close(index, AccessShareLock);
 		}
