@@ -111,7 +111,7 @@ typedef struct Flat
 	int64	   *m1;
 	int64	   *x[3];
 	uint8	   *xnull[3];
-	uint32	   *dset0;
+	int64	   *dset0;
 	uint8	   *dset0null;
 	uint8	   *soft;
 	uint32		n;
@@ -140,7 +140,7 @@ flat_grow(Flat *f)
 		GROW(f->x[r], int64);
 		GROW(f->xnull[r], uint8);
 	}
-	GROW(f->dset0, uint32);
+	GROW(f->dset0, int64);
 	GROW(f->dset0null, uint8);
 	GROW(f->soft, uint8);
 #undef GROW
@@ -232,7 +232,7 @@ gran_fill(TWorld *w, TGran *g, const Flat *f, uint32 from, uint32 n, uint32 part
 	CP(m0, int64);
 	CP(m0null, uint8);
 	CP(m1, int64);
-	CP(dset0, uint32);
+	CP(dset0, int64);
 	CP(dset0null, uint8);
 	CP(soft, uint8);
 	for (int r = 0; r < 3; r++)
@@ -791,7 +791,7 @@ e_dead_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **m
 	ALLOC(m0, int64);
 	ALLOC(m0null, uint8);
 	ALLOC(m1, int64);
-	ALLOC(dset0, uint32);
+	ALLOC(dset0, int64);
 	ALLOC(dset0null, uint8);
 	ALLOC(soft, uint8);
 #undef ALLOC

@@ -74,12 +74,12 @@ sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ign
 		{
 			uint32		nx,
 						ny;
-			const uint32 *ix = sift_scube_dset_ids(a, d, &nx),
+			const int64 *ix = sift_scube_dset_ids(a, d, &nx),
 					   *iy = sift_scube_dset_ids(b, d, &ny);
 			bool		ox = a->dset[d] != NULL && a->dset[d]->overflow;
 			bool		oy = b->dset[d] != NULL && b->dset[d]->overflow;
 
-			if (ox != oy || (!ox && (nx != ny || (nx > 0 && memcmp(ix, iy, sizeof(uint32) * nx) != 0))))
+			if (ox != oy || (!ox && (nx != ny || (nx > 0 && memcmp(ix, iy, sizeof(int64) * nx) != 0))))
 				return false;
 		}
 	return true;

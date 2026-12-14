@@ -205,7 +205,7 @@ sift_scope_fold_repair(SiftScopeCubeAcc *repair, SiftScopeCubeAcc *src, SiftScop
 		if ((loss->dsets >> d & 1) && src->dset[d] != NULL)
 		{
 			uint32		n;
-			const uint32 *ids = sift_scube_dset_ids(src, d, &n);
+			const int64 *ids = sift_scube_dset_ids(src, d, &n);
 
 			if (src->dset[d]->overflow)
 				sift_scube_dset_append(repair, d, NULL, 1);

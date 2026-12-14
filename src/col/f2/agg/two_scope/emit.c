@@ -226,7 +226,7 @@ replicate_key_row0(SiftVec *v, uint32 n)
 
 static void
 emit_one_target(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGroup *outer_group,
-				const TwoEmitGroup *g, const uint32 *ids, SiftVec *kv_buf, SiftVec **keyvec, ExprState *const *spine_expr,
+				const TwoEmitGroup *g, const int64 *ids, SiftVec *kv_buf, SiftVec **keyvec, ExprState *const *spine_expr,
 				TupleTableSlot *sp, ExprContext *spine_cx, SiftVec *dv, SiftVec **argvec,
 				const AggAcc *acc, MemoryContext batch_cx)
 {
@@ -313,7 +313,7 @@ two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGrou
 	ExprContext *spine_cx = NULL;
 	MemoryContext batch_cx;
 	uint64		left = sift_spool_len(tp->stage);
-	uint32	   *ids = tp->need_dist_ent ? palloc_array(uint32, SIFT_VEC_LEN) : NULL;
+	int64	   *ids = tp->need_dist_ent ? palloc_array(int64, SIFT_VEC_LEN) : NULL;
 
 	sift_phase_visit(sift_resource_id(agg_summary_stage, two_scope_emit_groups_visits, count));
 	sift_spool_rewind(tp->stage);
@@ -375,8 +375,8 @@ two_scope_emit_groups(const TwoScopePlan *tp, const SiftF2Scope *sc, SiftAggGrou
 		}
 		else
 		{
-			sift_spool_read(tp->stage, ids, g->neids * sizeof(uint32));
-			left -= g->neids * sizeof(uint32);
+			sift_spool_read(tp->stage, ids, g->neids * sizeof(int64));
+			left -= g->neids * sizeof(int64);
 		}
 		if (spine_hash != NULL)
 		{

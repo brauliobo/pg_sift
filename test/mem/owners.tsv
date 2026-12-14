@@ -3149,9 +3149,10 @@ col/f2/agg/scope/keys.c	allocate*2 loop	named_keys
 col/f2/agg/scope/keys.c	allocate*7 loop*8	sift_f2_scope_group_kr
 col/f2/agg/scope/keys.c	allocate*9 loop*3	rel_keys
 col/f2/agg/scope/merge.c	allocate	merge_sort_put
+col/f2/agg/scope/merge.c	allocate loop	decode_sort_row
 col/f2/agg/scope/merge.c	allocate loop*2	sift_scope_merge_begin sift_scope_merge_emit_counted
 col/f2/agg/scope/merge.c	allocate*2 loop*3	sift_scope_merge_add
-col/f2/agg/scope/merge.c	loop	decode_sort_row emit_sorted row_fill_dset
+col/f2/agg/scope/merge.c	loop	emit_sorted row_fill_dset
 col/f2/agg/scope/run.c	allocate*2 loop	emit_row init_bound_exprs
 col/f2/agg/scope/run.c	allocate*6	add_row
 col/f2/agg/scope/run.c	callback	scope_end scope_exec scope_explain scope_rescan
@@ -3687,17 +3688,15 @@ col/f2/cube/cube.c	loop	dim_remapped row_leaves sift_scope_shape_equal sift_scub
 col/f2/cube/cube.c	loop*2	group_merge group_sub sift_scube_bytes sift_scube_fold_leaves sift_scube_free_tables
 col/f2/cube/cube.c	loop*3	sift_scube_add_row sift_scube_clear sift_scube_init_group sift_scube_sub_tracked
 col/f2/cube/cube.c	loop*4	sift_scube_merge
-col/f2/cube/cubewire.c	allocate	sift_scube_read_leaf_nn sift_scube_read_needs
-col/f2/cube/cubewire.c	allocate loop	sift_scube_write
-col/f2/cube/cubewire.c	allocate loop*2	get_dsets
-col/f2/cube/cubewire.c	allocate loop*3	get_payload
-col/f2/cube/cubewire.c	allocate*2 loop*2	sift_scube_undump
-col/f2/cube/cubewire.c	loop	get_leaf get_leaf_nn put_null_leaves
-col/f2/cube/cubewire.c	loop*2	put_dsets sift_scube_dump
+col/f2/cube/cubewire.c		put_dim
+col/f2/cube/cubewire.c	allocate	sift_scube_read_ext sift_scube_read_leaf_nn
+col/f2/cube/cubewire.c	allocate loop	sift_scube_write_opt
+col/f2/cube/cubewire.c	allocate loop*2	sift_scube_undump
+col/f2/cube/cubewire.c	allocate loop*4	get_payload
+col/f2/cube/cubewire.c	loop	get_dsets get_leaf get_leaf_nn put_dsets put_null_leaves undump_dset_aligned
+col/f2/cube/cubewire.c	loop*2	get_columns sift_scube_dump
 col/f2/cube/cubewire.c	loop*3	put_payload
-col/f2/cube/cubewire.c	loop*6	get_columns
-col/f2/cube/cubewire.c	loop*8	get_dim
-col/f2/cube/cubewire.c	loop*9	put_dim
+col/f2/cube/cubewire.c	loop*4	get_dim
 col/f2/cube/dayblock.c	allocate	day_raw lz4_wrap_read lz4_wrap_write
 col/f2/cube/dayblock.c	allocate loop	sift_dayblock_pack_month
 col/f2/cube/dayblock.c	allocate*2 loop	sift_syear_from_months
@@ -3728,23 +3727,24 @@ col/f2/cube/dirty.c	loop	apply_cube_meas_repair apply_month_table_repair load_no
 col/f2/cube/dirty.c	loop*3	apply_day_table_repair
 col/f2/cube/dirty.c	loop*5	sift_scope_apply_repair sift_scope_fold_repair
 col/f2/cube/dirty_sub.c	allocate	old_member_owned
+col/f2/cube/dirty_sub.c	allocate loop	load_l2_state
 col/f2/cube/dirty_sub.c	allocate*5 loop*7	sift_scope_subtract_key
-col/f2/cube/dirty_sub.c	loop	collect_granule_contrib i64_sorted_has in_gran_ranges load_l2_state merge_leaf_bounds
+col/f2/cube/dirty_sub.c	loop	collect_granule_contrib i64_sorted_has in_gran_ranges merge_leaf_bounds
 col/f2/cube/dirty_sub.c	loop*2	patch_partial_node recompute_time_bounds repair_l2_from_slices sub_month_table
 col/f2/cube/dirty_sub.c	loop*4	sub_day_table
 col/f2/cube/dirty_sub.c	loop*6	repair_node_from_days
 col/f2/cube/dset_filter.c	loop	sift_dset_filter_cube_row
 col/f2/cube/dset_filter.c	loop*2	sift_dset_filter_pick
 col/f2/cube/emit.c	allocate	sift_emit_block
-col/f2/cube/emit.c	allocate loop	sift_scope_stream_range sift_scope_write_months
+col/f2/cube/emit.c	allocate loop	sift_emit_l2_root sift_scope_stream_range sift_scope_write_months
 col/f2/cube/emit.c	allocate*3 loop*7	sift_emit_object
 col/f2/cube/emit.c	callback	sift_scope_write_flat
 col/f2/cube/emit.c	loop	rebase_cells sift_emit_parts sift_emit_tail_sections sift_put_refs sift_scope_months_cover
 col/f2/cube/emit.c	loop*3	sift_sdict_write sift_sdict_write_stream
 col/f2/cube/emit.c	loop*4	sift_emit_l0_section
-col/f2/cube/emit_stream.c	allocate	emit_stream_alloc_init stream_pack_topk_block
+col/f2/cube/emit_stream.c	allocate	stream_pack_topk_block
 col/f2/cube/emit_stream.c	allocate loop	finish_topk_section sift_scpool_stream_and_close
-col/f2/cube/emit_stream.c	allocate*2	stream_grow_huge
+col/f2/cube/emit_stream.c	allocate*2	emit_stream_alloc_init stream_grow_huge
 col/f2/cube/emit_stream.c	callback	emit_stream_reset_cb
 col/f2/cube/emit_stream.c	loop	ensure_l1_hi_pool sift_emit_stream_key sift_emit_stream_key_finish sift_key_rec_free stream_put_ring_as
 col/f2/cube/ent_month.c	allocate	em_write_run
@@ -3824,9 +3824,14 @@ col/f2/cube/merge_par.c	loop*4	stitch_excl
 col/f2/cube/merge_par.c	loop*6	sift_scope_par_merge_plan
 col/f2/cube/object.c	allocate	topk_unpack
 col/f2/cube/object.c	allocate loop	sift_scope_excl_months
-col/f2/cube/object.c	loop	excl_find_cell excl_find_key month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube sift_scope_meta_open_range sift_scope_node_refs sorted_list_has
+col/f2/cube/object.c	loop	excl_find_cell excl_find_key month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube_mask sift_scope_meta_open_range sift_scope_node_refs sorted_list_has
 col/f2/cube/object.c	loop*2	sift_scope_l2_find sift_scope_node_hits_any sift_scope_root_ordinal
 col/f2/cube/object.c	loop*3	dayblocks_range_read
+col/f2/cube/opt_stream.c	allocate loop	sift_opt_get_dim_sparse sift_opt_get_one_dset sift_opt_stream_read_frame
+col/f2/cube/opt_stream.c	allocate loop*10	sift_opt_put_dim_sparse
+col/f2/cube/opt_stream.c	loop	get_dim_sparse_meas read_sub_lens sift_opt_dset_present_mask sift_opt_get_dset_frame sift_opt_get_group_frame sift_opt_group_present_mask sift_opt_put_dset_frame sift_opt_put_group_frame sift_opt_put_one_dset
+col/f2/cube/opt_stream.c	loop*2	flush_sub_frames sift_opt_stream_verify
+col/f2/cube/opt_stream.c	loop*4	sift_opt_get_dim_head sift_opt_get_dim_meas_tail
 col/f2/cube/overlay.c	allocate loop	sift_scope_overlay_slice
 col/f2/cube/overlay.c	allocate loop*2	key_granules_slice
 col/f2/cube/overlay.c	allocate*2 loop*2	changed_members_slice
@@ -4673,7 +4678,7 @@ col/f2/scope/cow.c	allocate	read_root store_extent
 col/f2/scope/cow.c	allocate*2	sift_f2s_write_object
 col/f2/scope/cow.c	allocate*2 loop	packed_mark
 col/f2/scope/cow.c	allocate*2 loop*4	sift_f2_scope_move_chunk
-col/f2/scope/cow.c	allocate*2 loop*5	write_root
+col/f2/scope/cow.c	allocate*2 loop*7	write_root
 col/f2/scope/cow.c	callback	fill_root fill_slice packed_read scope_write_spent sift_f2s_obj_append
 col/f2/scope/cow.c	callback write	packed_write_at
 col/f2/scope/cow.c	callback write*2	packed_append
@@ -4842,7 +4847,7 @@ col/f2/scope/route.c	callback loop	route_scope_read
 col/f2/scope/route.c	loop	route_chunk_index route_meta_acquire route_part sift_scope_router_filter_spans sift_scope_router_sparse
 col/f2/scope/route.c	loop*2	route_time_safe sift_f2_scope_member_router sift_scope_router_part_granules
 col/f2/scope/scope.c	allocate loop*4	sift_f2s_named_parts
-col/f2/scope/scope.c	allocate*2 loop*6	scope_open
+col/f2/scope/scope.c	allocate*2 loop*8	scope_open
 col/f2/scope/scope.c	callback	sift_f2_nscopes sift_f2_scope_excl_ok sift_f2_scope_ring_eligible
 col/f2/scope/scope.c	loop	keys_unmoved layout_dim_reads_leaf sift_f2_scope_ring_of sift_f2s_base_bins_match sift_f2s_cfg_rings_of sift_f2s_stored_measures
 col/f2/scope/scope.c	loop*2	sift_f2_scope_reads_any

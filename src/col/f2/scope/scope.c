@@ -562,10 +562,24 @@ retry_manifest:;
 		p->map_meas = virt_mask & ~cfg->list_slot_mask;
 		p->list_meas = virt_mask & cfg->list_slot_mask;
 		p->need_complete_maps = complete_maps;
+		uint16		rollup_mask = 0;
+
+		if (live && dim_mask != 0)
+			for (uint8 r = 0; r < sc->meta.nrollups_meta; r++)
+			{
+				uint32		rm = 0;
+
+				for (uint8 i = 0; i < sc->meta.rollup_def[r].nd; i++)
+					rm |= UINT32_C(1) << sc->meta.rollup_def[r].dim[i];
+				if ((dim_mask & ~rm) == 0)
+					rollup_mask |= (uint16) (1U << r);
+			}
 		p->need = (SiftScopeNeedMask) {
 			.meas_mask = live ? (measures & base_mask) : UINT32_MAX,
 			.dim_mask = live ? dim_mask : UINT32_MAX,
 			.map_mask = live ? (p->map_meas | p->list_meas) : UINT32_MAX,
+			.rollup_mask = live ? rollup_mask : UINT16_MAX,
+			.dset_mask = live ? (distinct ? UINT8_MAX : 0) : UINT8_MAX,
 			.distinct = live ? distinct : true,
 			.dim_bins = live ? dim_bins : true
 		};

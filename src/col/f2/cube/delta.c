@@ -278,14 +278,15 @@ sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, con
 bool
 sift_scope_key_gross_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out)
 {
-	bool		have = sift_scope_key_cube_needs(m, r, q->month, q->distinct, q->dim_bins, out);
+	const SiftScopeNeedMask need = sift_scope_query_need_mask(q);
+	bool		have = sift_scope_key_cube_mask(m, r, q->month, need, out);
 
 	if (q->unfiltered_excl && (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) && m->excl.len > 0)
 	{
 		SiftScopeCubeAcc ex;
 		uint32		ord = sift_scope_root_ordinal(m, r);
 
-		if (ord != UINT32_MAX && sift_scope_excl_cube(m, ord, q->month, q->distinct, &ex))
+		if (ord != UINT32_MAX && sift_scope_excl_cube_mask(m, ord, q->month, need, &ex))
 		{
 			if (have)
 			{

@@ -353,10 +353,11 @@ read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *r
 			sc->meta.l2_year.len > 0 && key_ord != UINT32_MAX)
 		{
 			SiftScopeCubeAcc c;
+			const SiftScopeNeedMask need = sift_scope_query_need_mask(&q);
 
-			if (sift_scope_key_year_cube(&sc->meta, key_ord, bk, q.distinct, &c))
+			if (sift_scope_key_year_cube_mask(&sc->meta, key_ord, bk, need, &c))
 				take_cube(&acc, &have, &c, !q.distinct);
-			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube(&sc->meta, key_ord, bk, q.distinct, &c))
+			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube_mask(&sc->meta, key_ord, bk, need, &c))
 				take_cube(&acc, &have, &c, !q.distinct);
 			if (sc->entity.added_cube != NULL &&
 				sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11), &c))

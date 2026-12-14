@@ -581,8 +581,7 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 	int64		ts = 0;
 	int64		dim_v[SIFT_SCOPE_DIMS_CAP];
 	int64		meas_v[SIFT_SCOPE_MEAS_CAP];
-	uint32		dset_v[SIFT_SCOPE_DSETS_CAP];
-	int64		mem_ovf = (int64) UINT32_MAX + 1;
+	int64		dset_v[SIFT_SCOPE_DSETS_CAP];
 	int64		zero_v = 0;
 	uint8		one_null = 1;
 
@@ -631,12 +630,10 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 		for (uint32 d = 0; d < sh.ndsets; d++)
 			if (hdr_flags & (1U << (1 + d)))
 			{
-				dset_v[d] = (uint32) wire_get_var(&c);
+				dset_v[d] = wire_unzig(wire_get_var(&c));
 				sr.dset[d] = &dset_v[d];
 			}
-			else if (d == 0 && (hdr_flags & (1U << 5)))
-				sr.member = &mem_ovf;
-			else if (d > 0 && (hdr_flags & (1U << (5 + d))))
+			else if (hdr_flags & (1U << (5 + d)))
 				sr.dset_ovf_mask |= (uint8) (1U << d);
 		SIFT_INVARIANT(!c.bad, "scope build: truncated L1 row buffer");
 		sr.n = 1;
@@ -693,7 +690,7 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 		const bool	has_t = rows->time != NULL && (rows->time_null == NULL || !rows->time_null[r]);
 		uint32		valid_mask = 0;
 		uint16		dset_flags = 0;
-		uint32		dset_val[SIFT_SCOPE_DSETS_CAP];
+		int64		dset_val[SIFT_SCOPE_DSETS_CAP];
 		uint32		hdr[3];
 
 		for (uint32 m = 0; m < sh.nmeas; m++)
@@ -708,13 +705,8 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 			}
 			else if (d == 0 && rows->dset[0] == NULL && rows->member != NULL && (rows->member_null == NULL || !rows->member_null[r]))
 			{
-				if ((uint64) rows->member[r] <= UINT32_MAX)
-				{
-					dset_flags |= (uint16) (1U << 1);
-					dset_val[0] = (uint32) rows->member[r];
-				}
-				else
-					dset_flags |= (uint16) (1U << 5);
+				dset_flags |= (uint16) (1U << 1);
+				dset_val[0] = rows->member[r];
 			}
 			else if (d == 1 && rows->dset[1] == NULL && rows->dset_filter_meas_p1 > 0 &&
 					 rows->member != NULL && (rows->member_null == NULL || !rows->member_null[r]))
@@ -723,13 +715,8 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 
 				if (fm < sh.nmeas && !(skip_mask & (UINT32_C(1) << fm)) && (valid_mask & (UINT32_C(1) << fm)))
 				{
-					if ((uint64) rows->member[r] <= UINT32_MAX)
-					{
-						dset_flags |= (uint16) (1U << 2);
-						dset_val[1] = (uint32) rows->member[r];
-					}
-					else
-						dset_flags |= (uint16) (1U << 6);
+					dset_flags |= (uint16) (1U << 2);
+					dset_val[1] = rows->member[r];
 				}
 			}
 		}
@@ -763,7 +750,7 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 				appendBinaryStringInfo(&k->l1_rows, (const char *) &rows->meas[m][r], sizeof(int64));
 		for (uint32 d = 0; d < sh.ndsets; d++)
 			if (dset_flags & (1U << (1 + d)))
-				wire_put_var(&k->l1_rows, dset_val[d]);
+				wire_put_var(&k->l1_rows, wire_zig(dset_val[d]));
 	}
 	if (k->l1_rows.len >= (k->nrefs + 1 < SIFT_SCOPE_L1_MIN ? SIFT_L1_ROWBUF_FOLD_SMALL : SIFT_L1_ROWBUF_FOLD))
 		sift_sbld_l1_materialize(b, k);

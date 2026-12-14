@@ -14,6 +14,7 @@
 #include "col/compress.h"
 #include "col/f2/scope/spill_impl.h"
 #include "col/f2/cube/emit_stream.h"
+#include "col/f2/cube/opt_stream.h"
 #include "core/memtrack.h"
 
 struct SiftEmitStream
@@ -37,6 +38,7 @@ struct SiftEmitStream
 	uint64		shared_room;
 	bool		sharing_room;
 	SiftScopePoolBudget *pool_budget;
+	SiftOptWriters *opt;
 
 	bool		wide;
 	uint32		nrings;
@@ -49,17 +51,14 @@ struct SiftEmitStream
 	uint32		nkeys;
 	SiftScopePool root_pool;
 	bool		has_root_pool;
-
 	int64	   *keydir;
 	uint32		nkeydir;
 	uint32		cap_keydir;
-
 	SiftScopePool l1_desc_pool;
 	bool		has_l1_desc_pool;
 	SiftScopePool l1_hi_pool;
 	bool		has_l1_hi_pool;
 	uint32		nnodes;
-
 	SiftScopePool topk_pool;
 	bool		has_topk_pool;
 	bool		raw_topk;
@@ -82,14 +81,12 @@ struct SiftEmitStream
 	SiftScopePool year_desc_pool;
 	bool		has_year_desc_pool;
 	uint32		nyears;
-
 	SiftScopePool day_pool;
 	SiftScopeWrite day_wr;
 	bool		has_day_pool;
 	SiftScopePool day_desc_pool;
 	bool		has_day_desc_pool;
 	uint32		ndays;
-
 	SiftScopePool excl_pool;
 	SiftScopeWrite excl_wr;
 	bool		has_excl_pool;
@@ -247,14 +244,15 @@ emit_stream_reset_cb(void *arg)
 		return;
 	st->closed = true;
 	close_all_pools(st, sift_scpool_close);
+	if (st->opt != NULL) sift_opt_writers_close(st->opt, false);
 }
-
 static void stream_close(SiftEmitStream *st, void (*close_pool) (SiftScopePool *))
 {
 	if (st == NULL || st->closed)
 		return;
 	free_all_arrays(st);
 	close_all_pools(st, close_pool);
+	if (st->opt != NULL) sift_opt_writers_close(st->opt, close_pool == sift_scpool_close_unwind);
 	st->closed = true;
 	MemoryContextDelete(st->mcxt);
 }
@@ -360,8 +358,10 @@ emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, ui
 		init_pool(&st->excl_db_pool, NULL, &st->has_excl_db_pool, mcxt, desc_limit);
 	}
 	initStringInfo(&st->topk_blk);
+	if (!shard_mode) { st->opt = palloc0(sizeof(*st->opt)); sift_opt_writers_init(st->opt, mcxt, pay_limit, NULL); }
 	return st;
 }
+SiftOptWriters *sift_emit_stream_opt(SiftEmitStream *st) { return st != NULL ? st->opt : NULL; }
 
 SiftEmitStream *
 sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit, MemoryContext parent)
@@ -609,14 +609,13 @@ sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 		sift_scope_write_pad(&st->mm_wr);
 	}
 
-	sift_emit_l2_root(&st->l2_wr, 0, rec, &root, &st->off64);
-
+	sift_emit_l2_root(&st->l2_wr, 0, rec, &root, &st->off64, st->opt);
 	if (st->has_time)
 	{
 		uint32		ny = 0,
 					nd = 0;
 
-		sift_emit_years_key(key_ord, rec, &st->year_wr, 0, &st->tmp_years, &ny, &st->cap_tmp_years, st->mcxt);
+		sift_emit_years_key(key_ord, rec, &st->year_wr, 0, &st->tmp_years, &ny, &st->cap_tmp_years, st->mcxt, st->opt);
 		if (ny > 0)
 		{
 			sift_scpool_append(&st->year_desc_pool, st->tmp_years, (uint64) ny * sizeof(*st->tmp_years));
@@ -641,7 +640,7 @@ sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec)
 						   &st->tmp_ekeys, &nk, &st->cap_tmp_ekeys,
 						   &st->tmp_eyears, &ny, &st->cap_tmp_eyears,
 						   &st->tmp_emonths, &nm, &st->cap_tmp_emonths,
-						   &st->tmp_edbs, &ndb, &st->cap_tmp_edbs, st->mcxt);
+						   &st->tmp_edbs, &ndb, &st->cap_tmp_edbs, st->mcxt, st->opt);
 		if (nk > 0)
 		{
 			for (uint32 i = 0; i < nk; i++)
@@ -850,7 +849,7 @@ sift_emit_stream_finish(SiftEmitStream *st, SiftEmit *em)
 		finish_excl_section(st, out, st->dir, &st->nsec);
 
 	/* 9..16 + Trailer */
-	sift_emit_tail_sections(out, st->dir, &st->nsec, em, &hdr, st->nkeys, st->nnodes, st->keydir, st->nkeydir);
+	sift_emit_tail_sections(out, st->dir, &st->nsec, em, &hdr, st->nkeys, st->nnodes, st->keydir, st->nkeydir, st->opt);
 	stream_close(st, sift_scpool_close);
 }
 

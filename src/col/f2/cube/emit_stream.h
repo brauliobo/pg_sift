@@ -9,6 +9,8 @@
 
 #include "col/f2/cube/int.h"
 
+struct SiftOptWriters;
+
 /* Per-section inline cap before spilling to LZ4-backed BufFile (2 MiB * <=6 buffered sections <= 12 MiB inline) */
 #define SIFT_EMIT_STREAM_POOL_CAP	(2U * 1024U * 1024U)
 #define SIFT_EMIT_STREAM_NPOOLS	15
@@ -34,6 +36,7 @@ extern void sift_emit_stream_set_peak(SiftEmitStream *st, MemoryContext root_cx,
 extern void sift_emit_stream_key_begin(SiftEmitStream *st);
 extern void sift_emit_stream_l1_node(SiftEmitStream *st, const SiftKeyNodeRec *nr);
 extern void sift_emit_stream_key_finish(SiftEmitStream *st, SiftKeyRec *rec);
+extern struct SiftOptWriters *sift_emit_stream_opt(SiftEmitStream *st);
 
 /* Streams one key's L1 directly to out and TopK, MonthMap, L2, Year, DayBlock, Excl into section pools */
 extern void sift_emit_stream_key(SiftEmitStream *st, SiftKeyRec *rec);
@@ -182,21 +185,25 @@ extern void sift_emit_end_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, u
 extern void sift_emit_l0_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em, bool *off64);
 extern void sift_emit_l1_node(SiftScopeWrite *out, uint64 l1_start, uint32 node_id, uint32 key_ord,
 							  const SiftKeyNodeRec *nr, SiftScopeL1Node *out_desc, uint32 *out_hi, bool *l1_off64);
+extern void sift_l2_block_opt(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all,
+							  const SiftScopeMonthTable *months, struct SiftOptWriters *opt);
 extern void sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
-							  SiftScopeL2Root *out_root, bool *off64);
+							  SiftScopeL2Root *out_root, bool *off64, struct SiftOptWriters *opt);
 extern void sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em,
 									SiftScopeMetaHeader *hdr, uint32 nkeys, uint32 nnodes,
-									const int64 *keydir, uint32 nkeydir);
+									const int64 *keydir, uint32 nkeydir, struct SiftOptWriters *opt);
 
 /* Per-key streaming helpers exported by dayblock_emit.c */
 extern void sift_emit_years_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uint64 base,
-								SiftScopeYearCell **cells, uint32 *nc, uint32 *cap, MemoryContext dir_mcxt);
+								SiftScopeYearCell **cells, uint32 *nc, uint32 *cap, MemoryContext dir_mcxt,
+								struct SiftOptWriters *opt);
 extern void sift_emit_dayblocks_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uint64 base,
 									SiftScopeDayBlockEntry **entries, uint32 *ne, uint32 *cap, MemoryContext dir_mcxt);
 extern void sift_emit_excl_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uint64 base,
 							   SiftScopeExclKey **keys, uint32 *nk, uint32 *ck,
 							   SiftScopeYearCell **years, uint32 *ny, uint32 *cy,
 							   SiftScopeExclMonthCell **months, uint32 *nm, uint32 *cm,
-							   SiftScopeDayBlockEntry **dbs, uint32 *ndb, uint32 *cdb, MemoryContext dir_mcxt);
+							   SiftScopeDayBlockEntry **dbs, uint32 *ndb, uint32 *cdb, MemoryContext dir_mcxt,
+							   struct SiftOptWriters *opt);
 
 #endif							/* SIFT_COL_SCOPE_EMIT_STREAM_H */

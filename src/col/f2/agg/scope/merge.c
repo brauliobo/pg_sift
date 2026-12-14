@@ -23,7 +23,7 @@ typedef struct ScopeCubeRow
 	int64		nkeys;
 	uint32		ndset[2];
 	bool		dset_overflow[2];
-	uint32	   *dset_ids[2];
+	int64	   *dset_ids[2];
 	SiftScopeLeafAgg leaf[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCubeRow;
 
@@ -115,11 +115,11 @@ typedef struct ScopeCubePayHdr
 
 static void
 merge_sort_put(SiftScopeMerge *merge, Datum key, int32 month, uint64 count, int64 nkeys,
-			   const uint32 ndset[2], const bool dset_overflow[2], uint32 *const dset_ids[2], const SiftScopeLeafAgg *leaf)
+			   const uint32 ndset[2], const bool dset_overflow[2], int64 *const dset_ids[2], const SiftScopeLeafAgg *leaf)
 {
 	const Size	lbytes = merge->shape.nmeas * sizeof(SiftScopeLeafAgg);
-	const Size	d0bytes = (Size) ndset[0] * sizeof(uint32);
-	const Size	d1bytes = (Size) ndset[1] * sizeof(uint32);
+	const Size	d0bytes = (Size) ndset[0] * sizeof(int64);
+	const Size	d1bytes = (Size) ndset[1] * sizeof(int64);
 	const Size	pay_len = VARHDRSZ + sizeof(ScopeCubePayHdr) + lbytes + d0bytes + d1bytes;
 	bytea	   *pay = MemoryContextAlloc(merge->cx, pay_len);
 	ScopeCubePayHdr hdr = {.count = count,.nkeys = nkeys,.ndset = {ndset[0], ndset[1]},.dset_overflow = {dset_overflow[0], dset_overflow[1]}};
@@ -187,7 +187,7 @@ merge_sort_begin(SiftScopeMerge *merge)
 }
 
 static void
-take_dset(const SiftScopeCubeAcc *cube, uint32 src_d, uint32 *ndset, bool *ovf, uint32 **ids_out)
+take_dset(const SiftScopeCubeAcc *cube, uint32 src_d, uint32 *ndset, bool *ovf, int64 **ids_out)
 {
 	if (src_d >= cube->shape.ndsets || (cube->dset[src_d] != NULL && cube->dset[src_d]->overflow))
 		*ovf = true;
@@ -212,7 +212,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 	SiftScopeLeafAgg leaf[SIFT_SCOPE_LAYOUT_MEAS];
 	uint32		ndset[2] = {0, 0};
 	bool		dset_overflow[2] = {false, false};
-	uint32	   *dset_ids[2] = {NULL, NULL};
+	int64	   *dset_ids[2] = {NULL, NULL};
 
 	if (cube->row_count == 0)
 		return;
@@ -272,7 +272,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 			row->ndset[d] = ndset[d];
 			row->dset_overflow[d] = dset_overflow[d];
 			if (ndset[d] > 0)
-				row->dset_ids[d] = memcpy(palloc((Size) ndset[d] * sizeof(uint32)), dset_ids[d], (Size) ndset[d] * sizeof(uint32));
+				row->dset_ids[d] = memcpy(palloc((Size) ndset[d] * sizeof(int64)), dset_ids[d], (Size) ndset[d] * sizeof(int64));
 		}
 		if (bytes > 0)
 			memcpy(row->leaf, leaf, bytes);
@@ -320,8 +320,14 @@ decode_sort_row(const SiftScopeMerge *merge, Datum *key, int32 *month, uint64 *c
 		if (hdr.dset_overflow[d])
 			sift_scube_dset_append(dst, d, NULL, 1);
 		else if (hdr.ndset[d] > 0)
-			sift_scube_dset_append(dst, d, (const uint32 *) (VARDATA_ANY(pay) + doff), hdr.ndset[d]);
-		doff += (Size) hdr.ndset[d] * sizeof(uint32);
+		{
+			int64	   *tmp = palloc((Size) hdr.ndset[d] * sizeof(int64));
+
+			memcpy(tmp, VARDATA_ANY(pay) + doff, (Size) hdr.ndset[d] * sizeof(int64));
+			sift_scube_dset_append(dst, d, tmp, hdr.ndset[d]);
+			pfree(tmp);
+		}
+		doff += (Size) hdr.ndset[d] * sizeof(int64);
 	}
 }
 

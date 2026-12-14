@@ -502,7 +502,7 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	StringInfoData prefix;
 	ScopeChunkTreeHdr cth;
 	ScopeKeyRangeChunk *chunks;
-	FlipSpan	spans[2 * SIFT_SCOPE_CTREE_MAX_CHUNKS + 3];
+	FlipSpan	spans[2 * SIFT_SCOPE_CTREE_MAX_CHUNKS + 5];
 	int			nflip = 0;
 	int			nspans;
 	uint64		chunks_off,
@@ -512,10 +512,13 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 				em_len = 0,
 				dict_off = 0,
 				dict_len = 0;
+	ScopePackedRange dset_rng = r->dset_stream,
+				lazy_rng = r->lazy_groups;
 	FastFlipCtx ctx;
 	SiftSecInput sec = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
 
-	if (r == NULL || r->hdr.magic != SIFT_SCOPE_CTREE_MAGIC || r->hdr.version != SIFT_SCOPE_CTREE_VER ||
+	if (r == NULL || r->hdr.magic != SIFT_SCOPE_CTREE_MAGIC ||
+		(r->hdr.version != SIFT_SCOPE_CTREE_VER && r->hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
 		r->hdr.nchunks == 0 || r->hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS || r->hdr.hot_hdr_raw_len == 0)
 		return false;
 	head_part = r->dict_start - r->hot_hdr_start;
@@ -587,7 +590,8 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	nspans = (int) r->nspans;
 	chunks_off = sizeof(cth) + (uint64) nspans * sizeof(ScopePlaneSpan);
 	meta_end = chunks_off + (uint64) cth.nchunks * sizeof(ScopeKeyRangeChunk) +
-		4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
+		4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64) +
+		(cth.version >= SIFT_SCOPE_CTREE_VER ? 2 * sizeof(ScopePackedRange) : 0);
 	if (meta_end >= MaxAllocSize)
 	{
 		pfree(hot_hdr_lz4.data);
@@ -622,6 +626,10 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 		dict_off = place_verbatim(&pos, r->dict_off, r->dict_len, false, spans, &nflip);
 		dict_len = r->dict_len;
 	}
+	if (dset_rng.blob_len > 0)
+		dset_rng.blob_off = place_verbatim(&pos, dset_rng.blob_off, dset_rng.blob_len, false, spans, &nflip);
+	if (lazy_rng.blob_len > 0)
+		lazy_rng.blob_off = place_verbatim(&pos, lazy_rng.blob_off, lazy_rng.blob_len, false, spans, &nflip);
 
 	initStringInfo(&prefix);
 	appendBinaryStringInfo(&prefix, (const char *) &cth, (int) sizeof(cth));
@@ -639,6 +647,11 @@ fast_flip_write(Relation rel, int ord, const SiftScopeMeta *old, const SiftScope
 	appendBinaryStringInfo(&prefix, (const char *) &r->dict_start, (int) sizeof(r->dict_start));
 	appendBinaryStringInfo(&prefix, (const char *) &dict_off, (int) sizeof(dict_off));
 	appendBinaryStringInfo(&prefix, (const char *) &dict_len, (int) sizeof(dict_len));
+	if (cth.version >= SIFT_SCOPE_CTREE_VER)
+	{
+		appendBinaryStringInfo(&prefix, (const char *) &dset_rng, (int) sizeof(dset_rng));
+		appendBinaryStringInfo(&prefix, (const char *) &lazy_rng, (int) sizeof(lazy_rng));
+	}
 	SIFT_INVARIANT((uint64) prefix.len == meta_end, "scope fast_flip: prefix size mismatch");
 
 	ctx = (FastFlipCtx) {.r = r,.meta = prefix.data,.meta_len = meta_end,.hot = hot_hdr_lz4.data,.hot_len = (uint64) hot_hdr_lz4.len,.spans = spans,.nspans = nflip};

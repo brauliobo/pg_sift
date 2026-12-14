@@ -64,13 +64,15 @@ need_covers(SiftScopeNeedMask have, SiftScopeNeedMask want)
 {
 	return (have.meas_mask & want.meas_mask) == want.meas_mask &&
 		(have.dim_mask & want.dim_mask) == want.dim_mask &&
-		(have.map_mask & want.map_mask) == want.map_mask;
+		(have.map_mask & want.map_mask) == want.map_mask &&
+		(have.rollup_mask & want.rollup_mask) == want.rollup_mask;
 }
 
 static bool
 need_equal(SiftScopeNeedMask a, SiftScopeNeedMask b)
 {
-	return a.meas_mask == b.meas_mask && a.dim_mask == b.dim_mask && a.map_mask == b.map_mask;
+	return a.meas_mask == b.meas_mask && a.dim_mask == b.dim_mask && a.map_mask == b.map_mask &&
+		a.rollup_mask == b.rollup_mask;
 }
 
 static bool

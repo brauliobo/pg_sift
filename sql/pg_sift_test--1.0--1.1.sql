@@ -447,3 +447,7 @@ CREATE FUNCTION sift._test_f2_preagg_refresh_stats(reset bool DEFAULT false, OUT
 	OUT summary_granules_reused int8, OUT lookup_exact_matches int8, OUT summary_only_compaction_merges int8,
 	OUT payload_bytes_written int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_preagg_refresh_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_stream_stats(reset bool DEFAULT false, OUT dset_stream_reads int8,
+	OUT dset_stream_bytes int8, OUT lazy_group_reads int8, OUT lazy_group_bytes int8,
+	OUT dset_packed_bytes int8, OUT lazy_group_packed_bytes int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_stream_stats' LANGUAGE C STRICT;

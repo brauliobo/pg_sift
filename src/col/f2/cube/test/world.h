@@ -53,7 +53,7 @@ typedef struct TGran
 	int64	   *m1;				/* float8 bits */
 	int64	   *x[3];			/* the order leaves of rings 1..3 */
 	uint8	   *xnull[3];
-	uint32	   *dset0;			/* the id of the declared distinct set of a rich world */
+	int64	   *dset0;			/* the id of the declared distinct set of a rich world */
 	uint8	   *dset0null;
 	uint8	   *dead;
 	uint32		ndead;

@@ -10,6 +10,7 @@
 #include "utils/memutils.h"
 
 #include "col/compress.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/scope/chunk_cow.h"
 #include "col/f2/store/store.h"
 #include "core/f2/meta.h"
@@ -482,6 +483,29 @@ read_em_ranges(ScopeChunkReader *r, uint64 off, uint64 len, char *dst)
 	}
 }
 
+static bool
+opt_blob_has(const ScopePackedRange *b, uint64 off)
+{
+	return b->raw_len > 0 && off >= b->raw_off && off < b->raw_off + b->raw_len;
+}
+
+static uint64
+opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64 off, uint64 len, char *dst)
+{
+	const uint64 take = Min(len, b->raw_off + b->raw_len - off);
+
+	reader_sub_read(r, sid, b->blob_off, b->blob_len, b->raw_len, 0, false, off - b->raw_off, take, dst);
+	return take;
+}
+
+static bool
+opt_blob_valid(const ScopePackedRange *b, uint64 raw_lim, uint64 packed_len)
+{
+	return b->raw_len == 0 ||
+		(sift_range_within(b->raw_off, b->raw_len, raw_lim) &&
+		 sift_range_within(b->blob_off, b->blob_len, packed_len));
+}
+
 static void
 ctree_read(void *arg, uint64 off, uint64 len, void *out)
 {
@@ -501,11 +525,18 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 			take = Min(len, r->rawlen - off);
 			reader_hot_hdr_read(r, local, take, dst);
 		}
+		else if (opt_blob_has(&r->lazy_groups, off))
+			take = opt_blob_read(r, SIFT_SCOPE_STREAM_LAZY_GROUPS, &r->lazy_groups, off, len, dst);
+		else if (opt_blob_has(&r->dset_stream, off))
+			take = opt_blob_read(r, SIFT_SCOPE_STREAM_DSET, &r->dset_stream, off, len, dst);
 		else if (off >= r->route_start)
 		{
-			take = Min(len, r->tail_start - off);
+			const uint64 route_end = r->dset_stream.raw_len > 0 ? r->dset_stream.raw_off :
+				(r->lazy_groups.raw_len > 0 ? r->lazy_groups.raw_off : r->tail_start);
+
+			take = Min(len, route_end - off);
 			reader_sub_read(r, SIFT_SCOPE_STREAM_ROUTE, r->hdr.reserved[0], r->hdr.reserved[1],
-							r->tail_start - r->route_start, r->route_start, true, off - r->route_start, take, dst);
+							route_end - r->route_start, r->route_start, true, off - r->route_start, take, dst);
 		}
 		else if (off >= r->em_start)
 		{
@@ -527,12 +558,8 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 			take = Min(len, r->dict_start - off);
 			reader_hot_hdr_read(r, off - r->hot_hdr_start, take, dst);
 		}
-		else if (r->monthmap.raw_len > 0 && off >= r->monthmap.raw_off && off < r->monthmap.raw_off + r->monthmap.raw_len)
-		{
-			take = Min(len, r->monthmap.raw_off + r->monthmap.raw_len - off);
-			reader_sub_read(r, SIFT_SCOPE_STREAM_MONTHMAP, r->monthmap.blob_off, r->monthmap.blob_len,
-							r->monthmap.raw_len, 0, false, off - r->monthmap.raw_off, take, dst);
-		}
+		else if (opt_blob_has(&r->monthmap, off))
+			take = opt_blob_read(r, SIFT_SCOPE_STREAM_MONTHMAP, &r->monthmap, off, len, dst);
 		else if (r->hdr.nchunks == 1 && r->chunks[0].cold_raw_len > 0 && r->chunks[0].cold_len == 0 && r->chunks[0].hot_len > 0)
 		{
 			take = Min(len, r->hot_hdr_start - off);
@@ -643,7 +670,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	head_n = Min(packed_len, (uint64) sizeof(first));
 	sift_scope_ctree_packed_read(r, 0, head_n, first);
 	memcpy(&hdr, first, sizeof(hdr));
-	if (hdr.magic != SIFT_SCOPE_CTREE_MAGIC || hdr.version != SIFT_SCOPE_CTREE_VER ||
+	if (hdr.magic != SIFT_SCOPE_CTREE_MAGIC || (hdr.version != SIFT_SCOPE_CTREE_VER && hdr.version != SIFT_SCOPE_CTREE_VER_V4) ||
 		hdr.nchunks == 0 || hdr.nchunks > SIFT_SCOPE_CTREE_MAX_CHUNKS)
 		return false;
 	if (hdr.chunks_off < sizeof(hdr) || hdr.chunks_off > hdr.hot_hdr_off || (hdr.chunks_off - sizeof(hdr)) % sizeof(ScopePlaneSpan) != 0)
@@ -651,6 +678,8 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	need = hdr.chunks_off + (uint64) hdr.nchunks * sizeof(ScopeKeyRangeChunk) + 4 * sizeof(uint64) + sizeof(int) + 6 * sizeof(uint64);
 	if (cow != NULL)
 		need += sizeof(ScopePackedRange);
+	if (hdr.version >= SIFT_SCOPE_CTREE_VER)
+		need += 2 * sizeof(ScopePackedRange);
 	if (hdr.hot_hdr_off < need || hdr.hot_hdr_off > packed_len || hdr.hot_hdr_off > MaxAllocSize)
 		return false;
 	nspans_i = (uint32) ((hdr.chunks_off - sizeof(hdr)) / sizeof(ScopePlaneSpan));
@@ -665,7 +694,7 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	}
 	r->locator = rel->rd_locator;
 	r->relhash = sift_f2_rel_hash(rel);
-	if (nextents != 0 && nextents != SIFT_SCOPE_EXTENT_SLOTS(hdr.nchunks))
+	if (nextents != 0 && nextents != (hdr.version >= SIFT_SCOPE_CTREE_VER ? SIFT_SCOPE_EXTENT_SLOTS(hdr.nchunks) : SIFT_SCOPE_EXTENT_SLOTS_V4(hdr.nchunks)))
 		return false;
 	r->hdr = hdr;
 	r->rawlen = hdr.raw_total_len;
@@ -696,7 +725,16 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 	memcpy(&r->dict_len, hbuf + at, sizeof(r->dict_len));
 	at += sizeof(r->dict_len);
 	if (cow != NULL)
+	{
 		memcpy(&r->monthmap, hbuf + at, sizeof(r->monthmap));
+		at += sizeof(r->monthmap);
+	}
+	if (hdr.version >= SIFT_SCOPE_CTREE_VER)
+	{
+		memcpy(&r->dset_stream, hbuf + at, sizeof(r->dset_stream));
+		at += sizeof(r->dset_stream);
+		memcpy(&r->lazy_groups, hbuf + at, sizeof(r->lazy_groups));
+	}
 	if (halloc != NULL)
 		pfree(halloc);
 	if (r->cold_end > r->hot_hdr_start || r->hot_hdr_start > r->dict_start || r->dict_start > r->em_start ||
@@ -715,9 +753,9 @@ sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint
 		(r->dict_start - r->hot_hdr_start) + (r->rawlen - r->tail_start) != hdr.hot_hdr_raw_len || !sift_scope_spans_valid(r->spans, r->nspans, r->rawlen))
 		return false;
 
-	if (r->monthmap.raw_len > 0 &&
-		(!sift_range_within(r->monthmap.raw_off, r->monthmap.raw_len, r->cold_end) ||
-		 !sift_range_within(r->monthmap.blob_off, r->monthmap.blob_len, packed_len)))
+	if (!opt_blob_valid(&r->monthmap, r->cold_end, packed_len) ||
+		!opt_blob_valid(&r->dset_stream, r->tail_start, packed_len) ||
+		!opt_blob_valid(&r->lazy_groups, r->tail_start, packed_len))
 		return false;
 	if (cow != NULL && r->em_start < r->route_start && !read_em_directory(r, packed_len))
 		return false;
@@ -752,5 +790,8 @@ sift_scope_ctree_verify(Relation rel, const SiftPart *part)
 		ctree_read(r, off, Min((uint64) SIFT_SCOPE_CHUNK_BYTES, r->rawlen - off), buf);
 	}
 	pfree(buf);
+	if (!sift_opt_stream_verify(&m.dset_streams, SIFT_OPT_STREAM_MAGIC_DSET) ||
+		!sift_opt_stream_verify(&m.lazy_groups, SIFT_OPT_STREAM_MAGIC_GROUP))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Invalid scope optional stream directory.");
 	sift_scope_meta_close(&m);
 }

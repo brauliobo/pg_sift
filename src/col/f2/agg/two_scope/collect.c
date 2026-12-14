@@ -295,14 +295,14 @@ out_dim_keys_eq(const TwoScopePlan *tp, const TwoEmitGroup *cand, const int64 *k
 }
 
 static void
-stage_members(const TwoScopePlan *tp, TwoEmitGroup *g, const uint32 *ids, uint32 n)
+stage_members(const TwoScopePlan *tp, TwoEmitGroup *g, const int64 *ids, uint32 n)
 {
 	sift_phase_visit(sift_resource_id(agg_summary_stage, stage_members_visits, count));
 	while (n > 0)
 	{
 		g->neids = Min(n, SIFT_VEC_LEN);
 		sift_spool_write(tp->stage, g, offsetof(TwoEmitGroup, cnt));
-		sift_spool_write(tp->stage, ids, g->neids * sizeof(uint32));
+		sift_spool_write(tp->stage, ids, g->neids * sizeof(int64));
 		ids += g->neids;
 		n -= g->neids;
 	}
@@ -441,7 +441,7 @@ collect_dim_groups(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 		const SiftF2ScopeParts *p = (const SiftF2ScopeParts *) sc->entity.arg;
 		int32		mo_lo = 0,
 					mo_hi = 0;
-		const uint32 *ids;
+		const int64 *ids;
 		uint32		nent = 0;
 
 		if (sc->nchanged > 0 || !(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) ||
@@ -554,7 +554,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			(c->dset[0] == NULL || !c->dset[0]->overflow))
 		{
 			uint32		n = 0;
-			const uint32 *ids = sift_scube_dset_ids(c, 0, &n);
+			const int64 *ids = sift_scube_dset_ids(c, 0, &n);
 
 			stage_members(tp, g, ids, n);
 		}
@@ -562,7 +562,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 				 (c->dset[1] == NULL || !c->dset[1]->overflow))
 		{
 			uint32		n = 0;
-			const uint32 *ids = sift_scube_dset_ids(c, 1, &n);
+			const int64 *ids = sift_scube_dset_ids(c, 1, &n);
 
 			stage_members(tp, g, ids, n);
 		}
@@ -571,7 +571,7 @@ collect_flat_group(const TwoScopePlan *tp, SiftF2Scope *sc, const SiftScopeCubeA
 			const SiftF2ScopeParts *p = (const SiftF2ScopeParts *) sc->entity.arg;
 			int32		mo_lo = 0,
 						mo_hi = 0;
-			const uint32 *ids;
+			const int64 *ids;
 			uint32		n0 = 0;
 
 			if (sc->nchanged > 0 || !(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) ||

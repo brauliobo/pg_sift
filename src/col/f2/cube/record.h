@@ -448,6 +448,22 @@ typedef struct SiftScopeSecEntry
 	uint64		len;
 } SiftScopeSecEntry;
 
+#define SIFT_OPT_STREAM_MAGIC_DSET	0x53445331U /* "SDS1" */
+#define SIFT_OPT_STREAM_MAGIC_GROUP	0x534C4731U /* "SLG1" */
+#define SIFT_OPT_STREAM_VER			1
+#define SIFT_OPT_STREAM_RESTART		256U
+
+typedef struct SiftScopeOptStreamFooter
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint32		nframes;
+	uint32		nrestarts;
+	uint64		restarts_off;
+	uint64		lengths_off;
+} SiftScopeOptStreamFooter;
+
 typedef struct SiftScopeTrailer
 {
 	uint32		magic;
@@ -493,5 +509,6 @@ StaticAssertDecl(sizeof(ScopeGenerationRunV3) == 24, "ScopeGenerationRunV3 size"
 StaticAssertDecl(sizeof(ScopeStreamV3) == 32, "ScopeStreamV3 size");
 StaticAssertDecl(sizeof(ScopeKeyPartRouteHdr) == 32, "ScopeKeyPartRouteHdr size");
 StaticAssertDecl(sizeof(ScopeKeyPartEntry) == 24, "ScopeKeyPartEntry size");
+StaticAssertDecl(sizeof(SiftScopeOptStreamFooter) == 32, "SiftScopeOptStreamFooter size");
 
 #endif							/* SIFT_COL_CUBE_RECORD_H */

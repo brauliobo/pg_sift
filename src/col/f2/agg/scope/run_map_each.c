@@ -189,7 +189,7 @@ map_dim_dist_months(const ScopeSpec *sp, const SiftScopeMonthWindow *w, ScopeTim
 static bool
 can_ent_month_dist(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeMonthWindow *w,
 				   ScopeTimeGrain grain, int32 bucket, const SiftScopeCubeAcc *cube,
-				   int32 *mo_lo, int32 *mo_hi, const uint32 **ids_out, uint32 *nent_out)
+				   int32 *mo_lo, int32 *mo_hi, const int64 **ids_out, uint32 *nent_out)
 {
 	const SiftF2ScopeParts *p = sc != NULL ? (const SiftF2ScopeParts *) sc->entity.arg : NULL;
 
@@ -214,7 +214,7 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 	uint32		need_mask = 0;
 	int32		mo_lo = 0,
 				mo_hi = 0;
-	const uint32 *ids = NULL;
+	const int64 *ids = NULL;
 	uint32		nent = 0;
 
 	memset(grp_dist, 0, (Size) ngroups * sizeof(uint64));
@@ -586,7 +586,7 @@ count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec 
 	int32		mo_lo,
 				mo_hi;
 	uint32		nent = 0;
-	const uint32 *ids;
+	const int64 *ids;
 	SiftScopeSpan span;
 	MemoryContext scratch;
 	MemoryContext old;

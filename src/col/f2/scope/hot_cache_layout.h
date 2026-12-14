@@ -16,7 +16,9 @@ static inline bool
 sift_scope_need_covers(SiftScopeNeedMask have, SiftScopeNeedMask want)
 {
 	return sift_scope_need_columns_cover(have, want) &&
-		(!want.distinct || have.distinct) && (!want.dim_bins || have.dim_bins);
+		(have.rollup_mask & want.rollup_mask) == want.rollup_mask &&
+		(sift_need_dset_mask(have) & sift_need_dset_mask(want)) == sift_need_dset_mask(want) &&
+		(!want.dim_bins || have.dim_bins);
 }
 
 static inline bool

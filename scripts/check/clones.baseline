@@ -229,7 +229,7 @@ src/col/f2/cube/emit.c	23
 src/col/f2/cube/emit_stream.c	47
 src/col/f2/cube/ent_month.c	10
 src/col/f2/cube/ent_month_read.c	18
-src/col/f2/cube/evict.c	25
+src/col/f2/cube/evict.c	9
 src/col/f2/cube/int.h	8
 src/col/f2/cube/join.c	40
 src/col/f2/cube/join_coal.c	8

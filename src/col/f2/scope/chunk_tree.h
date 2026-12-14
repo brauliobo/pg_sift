@@ -16,7 +16,8 @@
 #include "col/f2/scope/scope.h"
 
 #define SIFT_SCOPE_CTREE_MAGIC		0x53435432U /* "SCT2" */
-#define SIFT_SCOPE_CTREE_VER		4
+#define SIFT_SCOPE_CTREE_VER_V4		4
+#define SIFT_SCOPE_CTREE_VER		5
 #define SIFT_SCOPE_CTREE_MAX_CHUNKS	1024
 #define SIFT_SCOPE_COW_TARGET_PACKED	(UINT64CONST(6) << 20)
 #define SIFT_SCOPE_COW_SAMPLE_MIN	(16 * SIFT_SCOPE_COW_TARGET_PACKED)
@@ -43,10 +44,13 @@
 #define SIFT_SCOPE_STREAM_HOT_HDR	(SIFT_SCOPE_STREAM_ROUTE + 1)
 #define SIFT_SCOPE_STREAM_COMPACT	(SIFT_SCOPE_STREAM_HOT_HDR + 1)
 #define SIFT_SCOPE_STREAM_MONTHMAP	(SIFT_SCOPE_STREAM_COMPACT + 1)
-#define SIFT_SCOPE_STREAM_EM_RANGE	(SIFT_SCOPE_STREAM_MONTHMAP + 1)
+#define SIFT_SCOPE_STREAM_DSET		(SIFT_SCOPE_STREAM_MONTHMAP + 1)
+#define SIFT_SCOPE_STREAM_LAZY_GROUPS	(SIFT_SCOPE_STREAM_DSET + 1)
+#define SIFT_SCOPE_STREAM_EM_RANGE	(SIFT_SCOPE_STREAM_LAZY_GROUPS + 1)
 
 #define SIFT_SCOPE_EXTENT_BIT		(UINT64CONST(1) << 63)
-#define SIFT_SCOPE_EXTENT_SLOTS(n)	(2 * (n) + 3)
+#define SIFT_SCOPE_EXTENT_SLOTS_V4(n)	(2 * (n) + 3)
+#define SIFT_SCOPE_EXTENT_SLOTS(n)	(2 * (n) + 5)
 
 typedef struct ScopeChunkExtent
 {
@@ -236,6 +240,8 @@ struct ScopeChunkReader
 	uint64		em_off;
 	uint64		em_len;
 	ScopePackedRange monthmap;
+	ScopePackedRange dset_stream;
+	ScopePackedRange lazy_groups;
 	ScopeEmSpan *em_spans;
 	uint32		nem_spans;
 	uint32		em_cached;

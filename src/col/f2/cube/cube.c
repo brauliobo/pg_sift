@@ -350,7 +350,7 @@ dset_fold(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 d)
 	else
 	{
 		uint32		n;
-		const uint32 *ids = sift_scube_dset_ids(src, d, &n);
+		const int64 *ids = sift_scube_dset_ids(src, d, &n);
 
 		sift_scube_dset_append(dst, d, ids, n);
 	}
@@ -401,12 +401,12 @@ sift_scube_bytes(const SiftScopeCubeAcc *a)
 		n += (Size) dim_at(a, i)->cap * sift_rec_size(&a->shape, dim_at(a, i)->nk) + (Size) dim_at(a, i)->ht_cap * sizeof(uint16);
 	for (uint32 s = 0; s < SIFT_SCOPE_DSETS_CAP; s++)
 		if (a->dset[s] != NULL)
-			n += sizeof(SiftScopeDSet) + (Size) a->dset[s]->cap * sizeof(uint32);
+			n += sizeof(SiftScopeDSet) + (Size) a->dset[s]->cap * sizeof(int64);
 	return n;
 }
 
 void
-sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 n)
+sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const int64 *ids, uint32 n)
 {
 	SiftScopeDSet *s = a->dset[d];
 
@@ -436,9 +436,9 @@ sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 
 		if (s->n + take > s->cap)
 		{
 			s->cap = Min(Max(Max(s->cap * 2, 16), s->n + take), SIFT_SCOPE_DSET_CAP);
-			s->ids = s->ids == NULL ? palloc(sizeof(uint32) * s->cap) : repalloc(s->ids, sizeof(uint32) * s->cap);
+			s->ids = s->ids == NULL ? palloc(sizeof(int64) * s->cap) : repalloc(s->ids, sizeof(int64) * s->cap);
 		}
-		memcpy(s->ids + s->n, ids, sizeof(uint32) * take);
+		memcpy(s->ids + s->n, ids, sizeof(int64) * take);
 		s->n += take;
 		ids += take;
 		n -= take;
@@ -447,7 +447,7 @@ sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 
 	}
 }
 
-const uint32 *
+const int64 *
 sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n)
 {
 	SiftScopeDSet *s = a->dset[d];
@@ -667,6 +667,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 	}
 	for (uint32 d = 0; d < s.ndsets; d++)
 		dset_fold(dst, src, d);
+	dst->partial |= src->partial;
 	if (copied)
 		sift_scube_free(&tmp);
 }

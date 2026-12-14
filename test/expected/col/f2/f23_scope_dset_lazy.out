@@ -1,0 +1,12 @@
+\set ECHO none
+packed_streams|t|t
+scalar_parity|t|t|t|t|t|t
+scalar_zero_dset_reads|t|t|t
+dset_i64_parity|t|t
+dset_reads_only|t|t
+sparse_rollup_parity|t|t
+lazy_group_reads_only|t|t
+check_initial|t
+post_refresh_scalar|t|t
+post_refresh_scalar_zero_dset|t|t
+post_refresh_dset_rollup|t|t|t

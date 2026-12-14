@@ -10,6 +10,7 @@
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/l1_meas.h"
 
 static void
@@ -424,31 +425,26 @@ load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 ord, Si
 	l2->all = all;
 	if (l2->has_time && r->nmonths > 0)
 	{
-		const uint64 dir_off = sift_scope_l2_month_dir_off(r);
 		const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
+		SiftScopeMonthCell *cells = palloc(sizeof(*cells) * r->nmonths);
+		bool		ok = true;
 
-		for (uint32 j = 0; j < r->nmonths; j++)
+		sift_scope_bytes_read(&old->l2, sift_scope_l2_month_dir_off(r), (uint64) r->nmonths * sizeof(*cells), cells);
+		for (uint32 j = 0; j < r->nmonths && ok; j++)
 		{
-			SiftScopeMonthCell cell;
-			char	   *owned = NULL;
-			const char *bytes;
 			SiftScopeCubeAcc mc;
 
-			sift_scope_bytes_read(&old->l2, dir_off + (uint64) j * sizeof(cell), sizeof(cell), &cell);
-			if (!sift_scope_bytes_fit(&old->l2, cbase + cell.cube_off, cell.cube_len))
-				return false;
-			bytes = sift_scope_bytes_view(&old->l2, cbase + cell.cube_off, cell.cube_len, &owned);
-			if (!sift_scube_read(bytes, cell.cube_len, &mc))
+			ok = sift_scope_bytes_fit(&old->l2, cbase + cells[j].cube_off, cells[j].cube_len) &&
+				sift_scube_read_ext(old, &old->l2, cbase + cells[j].cube_off, cells[j].cube_len, SIFT_SCOPE_NEED_ALL, &mc);
+			if (ok)
 			{
-				if (owned != NULL)
-					pfree(owned);
-				return false;
+				sift_smonth_merge_cube(&l2->months, l2->shape, cells[j].month_id, &mc, NULL);
+				sift_scube_free(&mc);
 			}
-			if (owned != NULL)
-				pfree(owned);
-			sift_smonth_merge_cube(&l2->months, l2->shape, cell.month_id, &mc, NULL);
-			sift_scube_free(&mc);
 		}
+		pfree(cells);
+		if (!ok)
+			return false;
 	}
 	if (l2->has_time && old->dayblocks.len > 0)
 		sift_scope_dayblocks_unpack_key(old, ord, &l2->days);

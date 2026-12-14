@@ -36,7 +36,10 @@ section_tags(TCheck *t, const StringInfoData *obj)
 		SiftScopeSecEntry e;
 
 		memcpy(&e, obj->data + tr.dir_off + (Size) i * sizeof(e), sizeof(e));
-		TCHK(t, e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_LIST_MEAS, "section tag 0x%04x is outside 0x0401..0x0412", e.tag);
+		const bool	known = (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_LIST_MEAS) ||
+			e.tag == SEC_SCOPE_DSET_STREAMS || e.tag == SEC_SCOPE_LAZY_GROUPS;
+
+		TCHK(t, known, "section tag 0x%04x is outside known scope tags", e.tag);
 		if (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_LIST_MEAS)
 		{
 			const uint32 bit = 1U << (e.tag - SEC_SCOPE_HDR);

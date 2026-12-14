@@ -9,6 +9,7 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/wire.h"
 
 static void *
@@ -21,17 +22,39 @@ dir_grow_huge(MemoryContext mcxt, void *p, uint32 *cap, Size elem_size, uint32 i
 }
 
 static uint32
-stream_cube(SiftScopeWrite *out, const SiftScopeCubeAcc *cube)
+stream_cube(SiftScopeWrite *out, const SiftScopeCubeAcc *cube, SiftOptWriters *opt)
 {
 	StringInfoData cb;
 	uint32		len;
 
 	initStringInfo(&cb);
-	sift_scube_write(&cb, cube);
+	sift_scube_write_opt(&cb, cube, opt);
 	len = (uint32) cb.len;
 	sift_scope_write(out, cb.data, (uint64) len);
 	pfree(cb.data);
 	return len;
+}
+
+static uint32
+copy_or_rebind_cube(SiftScopeWrite *out, const SiftScopeMeta *m, const SiftScopeSection *sec,
+					uint64 off, uint32 len, SiftOptWriters *opt)
+{
+	if (opt == NULL && m->dset_streams.len == 0 && m->lazy_groups.len == 0)
+	{
+		sift_scope_stream_range(out, sec, off, len);
+		return len;
+	}
+	{
+		StringInfoData cb;
+		uint32		out_len;
+
+		initStringInfo(&cb);
+		sift_opt_rebind_cube(&cb, m, sec, off, len, opt);
+		out_len = (uint32) cb.len;
+		sift_scope_write(out, cb.data, (uint64) out_len);
+		pfree(cb.data);
+		return out_len;
+	}
 }
 
 static bool
@@ -98,7 +121,7 @@ copy_dayblock_run(const SiftScopeSection *s, uint64 off, uint32 cnt, uint32 old_
 
 static void
 copy_year_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, SiftScopeWrite *out, uint64 base,
-					SiftScopeYearCell **cells, uint32 *nc, uint32 *cap, MemoryContext dir_mcxt)
+					SiftScopeYearCell **cells, uint32 *nc, uint32 *cap, MemoryContext dir_mcxt, SiftOptWriters *opt)
 {
 	uint32		cnt;
 	uint64		pool,
@@ -110,34 +133,35 @@ copy_year_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Sift
 	{
 		SiftScopeYearCell cell;
 		uint64		at;
+		uint32		clen;
 
 		sift_scope_bytes_read(&m->l2_year, off + (uint64) i * sizeof(cell), sizeof(cell), &cell);
 		if (cell.key_ord != old_ord)
 			break;
 		at = out->len - base;
-		sift_scope_stream_range(out, &m->l2_year, cell.cube_off, cell.cube_len);
+		clen = copy_or_rebind_cube(out, m, &m->l2_year, cell.cube_off, cell.cube_len, opt);
 		if (*nc == *cap)
 			*cells = dir_grow_huge(dir_mcxt, *cells, cap, sizeof(**cells), 64);
-		(*cells)[(*nc)++] = (SiftScopeYearCell) {.key_ord = new_ord, .year = cell.year, .cube_off = at, .cube_len = cell.cube_len};
+		(*cells)[(*nc)++] = (SiftScopeYearCell) {.key_ord = new_ord, .year = cell.year, .cube_off = at, .cube_len = clen};
 	}
 }
 
 void
 sift_emit_years_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uint64 base,
-					SiftScopeYearCell **cells, uint32 *nc, uint32 *cap, MemoryContext dir_mcxt)
+					SiftScopeYearCell **cells, uint32 *nc, uint32 *cap, MemoryContext dir_mcxt, SiftOptWriters *opt)
 {
 	const SiftScopeYearTable *yt = r->l2_years;
 
 	if (yt == NULL)
 	{
 		if (r->from != NULL && r->root.nmonths > 1)
-			copy_year_from_meta(r->from, r->from_ord, key_ord, out, base, cells, nc, cap, dir_mcxt);
+			copy_year_from_meta(r->from, r->from_ord, key_ord, out, base, cells, nc, cap, dir_mcxt, opt);
 		return;
 	}
 	for (uint32 j = 0; j < yt->n; j++)
 	{
 		uint64		at = out->len - base;
-		uint32		clen = stream_cube(out, &yt->e[j].cube);
+		uint32		clen = stream_cube(out, &yt->e[j].cube, opt);
 
 		if (*nc == *cap)
 			*cells = dir_grow_huge(dir_mcxt, *cells, cap, sizeof(**cells), 64);
@@ -171,7 +195,7 @@ sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 				cap = 0;
 
 	for (uint32 i = 0; i < nrecs; i++)
-		sift_emit_years_key(i, &recs[i], out, base, &cells, &nc, &cap, CurrentMemoryContext);
+		sift_emit_years_key(i, &recs[i], out, base, &cells, &nc, &cap, CurrentMemoryContext, NULL);
 	write_dir_tail(out, base, cells, nc, sizeof(*cells));
 }
 
@@ -250,7 +274,8 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Sift
 					SiftScopeExclKey **keys, uint32 *nk, uint32 *ck,
 					SiftScopeYearCell **years, uint32 *ny, uint32 *cy,
 					SiftScopeExclMonthCell **months, uint32 *nm, uint32 *cm,
-					SiftScopeDayBlockEntry **dbs, uint32 *ndb, uint32 *cdb, MemoryContext dir_mcxt)
+					SiftScopeDayBlockEntry **dbs, uint32 *ndb, uint32 *cdb, MemoryContext dir_mcxt,
+					SiftOptWriters *opt)
 {
 	SiftScopeExclFooter ft;
 	SiftScopeExclKey ek;
@@ -269,7 +294,7 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Sift
 		uint32		y_base = *ny,
 					m_base = *nm;
 
-		sift_scope_stream_range(out, &m->excl, ek.all_off, ek.all_len);
+		ek.all_len = copy_or_rebind_cube(out, m, &m->excl, ek.all_off, ek.all_len, opt);
 		ek.all_off = at;
 
 		for (uint32 j = 0; j < ek.nyears; j++)
@@ -278,7 +303,7 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Sift
 
 			sift_scope_bytes_read(&m->excl, ft.years_off + (uint64) (ek.year_dir_off + j) * sizeof(yc), sizeof(yc), &yc);
 			at = out->len - base;
-			sift_scope_stream_range(out, &m->excl, yc.cube_off, yc.cube_len);
+			yc.cube_len = copy_or_rebind_cube(out, m, &m->excl, yc.cube_off, yc.cube_len, opt);
 			yc.key_ord = new_ord;
 			yc.cube_off = at;
 			if (*ny == *cy)
@@ -293,7 +318,7 @@ copy_excl_from_meta(const SiftScopeMeta *m, uint32 old_ord, uint32 new_ord, Sift
 
 			sift_scope_bytes_read(&m->excl, ft.months_off + (uint64) (ek.month_dir_off + j) * sizeof(mc), sizeof(mc), &mc);
 			at = out->len - base;
-			sift_scope_stream_range(out, &m->excl, mc.cube_off, mc.cube_len);
+			mc.cube_len = copy_or_rebind_cube(out, m, &m->excl, mc.cube_off, mc.cube_len, opt);
 			mc.cube_off = at;
 			if (*nm == *cm)
 				*months = dir_grow_huge(dir_mcxt, *months, cm, sizeof(**months), 64);
@@ -314,14 +339,15 @@ sift_emit_excl_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uin
 				   SiftScopeExclKey **keys, uint32 *nk, uint32 *ck,
 				   SiftScopeYearCell **years, uint32 *ny, uint32 *cy,
 				   SiftScopeExclMonthCell **months, uint32 *nm, uint32 *cm,
-				   SiftScopeDayBlockEntry **dbs, uint32 *ndb, uint32 *cdb, MemoryContext dir_mcxt)
+				   SiftScopeDayBlockEntry **dbs, uint32 *ndb, uint32 *cdb, MemoryContext dir_mcxt,
+				   SiftOptWriters *opt)
 {
 	SiftScopeExclKey ek = {.key_ord = key_ord};
 
 	if (r->excl == NULL && r->from != NULL)
 	{
 		copy_excl_from_meta(r->from, r->from_ord, key_ord, out, base,
-							keys, nk, ck, years, ny, cy, months, nm, cm, dbs, ndb, cdb, dir_mcxt);
+							keys, nk, ck, years, ny, cy, months, nm, cm, dbs, ndb, cdb, dir_mcxt, opt);
 		return;
 	}
 	if (r->excl == NULL || r->excl->all.row_count == 0)
@@ -346,14 +372,14 @@ sift_emit_excl_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uin
 						errmsg("scope summary excluded months count %u exceeds %u limit", r->excl->months.n, UINT16_MAX),
 						errhint("Narrow the timestamp range of excluded rows per scope key.")));
 	ek.all_off = out->len - base;
-	ek.all_len = stream_cube(out, &r->excl->all);
+	ek.all_len = stream_cube(out, &r->excl->all, opt);
 
 	ek.year_dir_off = *ny;
 	ek.nyears = (uint16) r->excl->years.n;
 	for (uint32 j = 0; j < r->excl->years.n; j++)
 	{
 		uint64		at = out->len - base;
-		uint32		clen = stream_cube(out, &r->excl->years.e[j].cube);
+		uint32		clen = stream_cube(out, &r->excl->years.e[j].cube, opt);
 
 		if (*ny == *cy)
 			*years = dir_grow_huge(dir_mcxt, *years, cy, sizeof(**years), 32);
@@ -366,7 +392,7 @@ sift_emit_excl_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uin
 	for (uint32 j = 0; j < r->excl->months.n; j++)
 	{
 		uint64		at = out->len - base;
-		uint32		clen = stream_cube(out, &r->excl->months.e[j].cube);
+		uint32		clen = stream_cube(out, &r->excl->months.e[j].cube, opt);
 
 		if (*nm == *cm)
 			*months = dir_grow_huge(dir_mcxt, *months, cm, sizeof(**months), 64);
@@ -395,7 +421,7 @@ sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs)
 
 	for (uint32 i = 0; i < nrecs; i++)
 		sift_emit_excl_key(i, &recs[i], out, base,
-						   &keys, &nk, &ck, &years, &ny, &cy, &months, &nm, &cm, &dbs, &ndb, &cdb, CurrentMemoryContext);
+						   &keys, &nk, &ck, &years, &ny, &cy, &months, &nm, &cm, &dbs, &ndb, &cdb, CurrentMemoryContext, NULL);
 	sift_scope_write_pad(out);
 	ft.nkeys = nk;
 	ft.nyears = ny;

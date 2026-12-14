@@ -14,6 +14,7 @@
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/wire.h"
 
 static inline bool
@@ -25,90 +26,15 @@ is_float(const SiftScopeCubeAcc *a, uint32 m)
 static void
 put_dim(StringInfo out, const SiftScopeCubeAcc *a, uint32 i, uint32 wire_bin_meas)
 {
-	const SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
-	uint32		nk = d->nk;
-
 	sift_phase_visit(sift_resource_id(scope_cube_pack, put_dim_visits, count));
-	sift_sdim_sort(&a->shape, (SiftScopeDim *) d);
-	if (i >= a->shape.ndims)
-	{
-		const SiftScopeRollupDef *def = &a->shape.rollup[i - a->shape.ndims];
-
-		wire_put_u8(out, def->nd);
-		appendBinaryStringInfo(out, (char *) def->dim, def->nd);
-	}
-	wire_put_var(out, d->ngroups);
-	wire_put_u8(out, d->overflow);
-	for (uint32 g = 0; g < d->ngroups; g++)
-	{
-		const int64 *k = sift_rec_key(sift_dim_rec(&a->shape, d, g));
-		const int64 *p = g == 0 ? NULL : sift_rec_key(sift_dim_rec(&a->shape, d, g - 1));
-
-		for (uint32 j = 0; j < nk; j++)
-			wire_put_var(out, nk == 1 ? (p == NULL ? wire_zig(k[j]) : (uint64) k[j] - (uint64) p[j]) : wire_zig((int64) ((uint64) k[j] - (p == NULL ? 0 : (uint64) p[j]))));
-	}
-	for (uint32 g = 0; g < d->ngroups; g++)
-		wire_put_var(out, *sift_rec_cnt(sift_dim_rec(&a->shape, d, g), nk));
-	for (uint32 m = 0; m < a->shape.nmeas; m++)
-	{
-		for (uint32 g = 0; g < d->ngroups; g++)
-			wire_put_var(out, sift_rec_m(sift_dim_rec(&a->shape, d, g), nk)[m].nn);
-		for (uint32 g = 0; g < d->ngroups; g++)
-		{
-			const SiftScopeGroupM *gm = sift_rec_m(sift_dim_rec(&a->shape, d, g), nk) + m;
-
-			if (gm->nn == 0)
-				continue;
-			if (is_float(a, m))
-				appendBinaryStringInfo(out, (char *) &gm->sum_f, sizeof(double));
-			else
-				wire_put_var128(out, wire_zig128(gm->sum));
-		}
-		if (a->shape.minmax)
-			for (uint32 g = 0; g < d->ngroups; g++)
-			{
-				char	   *rec = sift_dim_rec(&a->shape, d, g);
-				const SiftScopeGroupExt *ext = sift_rec_ext(&a->shape, rec, nk) + m;
-
-				if (!sift_rec_m(rec, nk)[m].nn)
-					continue;
-				wire_put_var(out, wire_zig(ext->min));
-				wire_put_var(out, wire_zig(ext->max));
-			}
-		if ((wire_bin_meas >> m) & 1)
-		{
-			uint32		ord = sift_shape_bin_ord(&a->shape, m);
-
-			for (int b = 0; b < 5; b++)
-				for (uint32 g = 0; g < d->ngroups; g++)
-				{
-					char	   *rec = sift_dim_rec(&a->shape, d, g);
-
-					if (sift_rec_m(rec, nk)[m].nn)
-						wire_put_var(out, sift_rec_bins(&a->shape, rec, nk)[ord].bin_n[b]);
-				}
-		}
-	}
+	sift_opt_put_dim_sparse(out, a, i, wire_bin_meas, true);
 }
 
 static void
 put_dsets(StringInfo out, const SiftScopeCubeAcc *a)
 {
 	for (uint32 d = 0; d < a->shape.ndsets; d++)
-	{
-		uint32		n;
-		const uint32 *ids;
-
-		if (a->dset[d] != NULL && a->dset[d]->overflow)
-		{
-			wire_put_var(out, UINT64_MAX);
-			continue;
-		}
-		ids = sift_scube_dset_ids(a, d, &n);
-		wire_put_var(out, n);
-		for (uint32 i = 0; i < n; i++)
-			wire_put_var(out, i == 0 ? ids[0] : ids[i] - ids[i - 1]);
-	}
+		sift_opt_put_one_dset(out, a, d);
 }
 
 static uint32
@@ -157,7 +83,7 @@ get_null_leaves(WireCur *c, const SiftScopeCubeHeader *h, SiftScopeShape *s)
 }
 
 static void
-get_leaf(WireCur *c, SiftScopeLeafAgg *l, SiftScopeShape *s, uint32 m, uint32 nulls, uint64 rows)
+get_leaf(WireCur *c, SiftScopeLeafAgg *l, SiftScopeShape *s, uint32 m, uint32 nulls, uint64 rows, bool float_bits)
 {
 	const uint32 bit = UINT32_C(1) << m;
 
@@ -169,8 +95,7 @@ get_leaf(WireCur *c, SiftScopeLeafAgg *l, SiftScopeShape *s, uint32 m, uint32 nu
 	}
 	l->zflags = wire_get_u8(c);
 	l->nnull = wire_get_var(c);
-	l->min = wire_unzig(wire_get_var(c));
-	l->max = wire_unzig(wire_get_var(c));
+	sift_opt_get_extrema(c, &l->min, &l->max, float_bits && (l->zflags & SIFT_SLA_FLOAT) != 0);
 	l->sum = wire_unzig128(wire_get_var128(c));
 	if (l->zflags & SIFT_SLA_FLOAT)
 	{
@@ -186,7 +111,7 @@ get_leaf(WireCur *c, SiftScopeLeafAgg *l, SiftScopeShape *s, uint32 m, uint32 nu
 }
 
 static uint32
-put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas)
+put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas, bool ext_groups)
 {
 	SiftScopeShape s = a->shape;
 	int64		tb[2] = {a->time_min, a->time_max};
@@ -204,9 +129,16 @@ put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas)
 			continue;
 		wire_put_u8(out, (uint8) l->zflags);
 		wire_put_var(out, l->nnull);
-		/* STOR[STOR-SCOPE-08]: cube leaf min/max/sum zigzag varints (float 9-10 B; raw 8 B deferred) */
-		wire_put_var(out, wire_zig(l->min));
-		wire_put_var(out, wire_zig(l->max));
+		if (l->zflags & SIFT_SLA_FLOAT)
+		{
+			appendBinaryStringInfo(out, (char *) &l->min, sizeof(int64));
+			appendBinaryStringInfo(out, (char *) &l->max, sizeof(int64));
+		}
+		else
+		{
+			wire_put_var(out, wire_zig(l->min));
+			wire_put_var(out, wire_zig(l->max));
+		}
 		wire_put_var128(out, wire_zig128(l->sum));
 		if (l->zflags & SIFT_SLA_FLOAT)
 			appendBinaryStringInfo(out, (char *) &l->sum_f, sizeof(double));
@@ -214,15 +146,16 @@ put_payload(StringInfo out, const SiftScopeCubeAcc *a, uint32 wire_bin_meas)
 			for (int b = 0; b < 5; b++)
 				wire_put_var(out, l->bin_n[b]);
 	}
-	for (uint32 i = 0; i < s.ndims + s.nrollups; i++)
-		put_dim(out, a, i, wire_bin_meas);
+	if (!ext_groups)
+		for (uint32 i = 0; i < s.ndims + s.nrollups; i++)
+			put_dim(out, a, i, wire_bin_meas);
 	if (s.ndsets > 0)
 		wire_put_u8(out, s.ndsets);
 	return nulls;
 }
 
 void
-sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
+sift_scube_write_opt(StringInfo out, const SiftScopeCubeAcc *a, SiftOptWriters *opt)
 {
 	SiftScopeCubeHeader h = {0};
 	StringInfoData raw;
@@ -230,19 +163,23 @@ sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
 	char	   *packed = NULL;
 	Size		clen = 0;
 	uint32		wire_bin_meas = 0;
+	const bool	ext_dsets = opt != NULL && a->shape.ndsets > 0;
+	const bool	ext_groups = opt != NULL && (a->shape.ndims > 0 || a->shape.nrollups > 0);
 
+	SIFT_INVARIANT(!a->partial, "scope cube: refusing to serialize partially loaded cube");
 	if (a->shape.dim_bins && (a->shape.ndims > 0 || a->shape.nrollups > 0))
 		for (uint32 m = 0; m < a->shape.nmeas; m++)
 			if (((a->shape.bin_meas >> m) & 1) && (sift_scube_leaf_at(a, m, &(SiftScopeLeafAgg) {0})->zflags & SIFT_SLA_BINS))
 				wire_bin_meas |= UINT32_C(1) << m;
 
 	initStringInfo(&raw);
-	h.flags = put_payload(&raw, a, wire_bin_meas) ? SIFT_SCUBE_NULL_LEAVES : 0;
+	h.flags = SIFT_SCUBE_FLOAT_BITS | (put_payload(&raw, a, wire_bin_meas, ext_groups) ? SIFT_SCUBE_NULL_LEAVES : 0);
 	h.flags |= (a->shape.minmax ? SIFT_SCUBE_MINMAX : 0) |
-		(a->shape.ndsets > 0 ? SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_DSET_FRAME : 0) |
+		(a->shape.ndsets > 0 ? SIFT_SCUBE_HAS_DSETS | (ext_dsets ? SIFT_SCUBE_EXTERNAL_DSETS : SIFT_SCUBE_DSET_FRAME) : 0) |
 		(a->shape.nrollups > 0 ? SIFT_SCUBE_HAS_ROLLUP : 0) |
-		((a->shape.ndims > 0 || a->shape.nrollups > 0) ? SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_COLUMNS : 0) |
-		(wire_bin_meas != 0 ? SIFT_SCUBE_DIM_BINS : 0);
+		(ext_groups ? SIFT_SCUBE_EXTERNAL_GROUPS :
+		 ((a->shape.ndims > 0 || a->shape.nrollups > 0) ? SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_COLUMNS : 0)) |
+		(!ext_groups && wire_bin_meas != 0 ? SIFT_SCUBE_DIM_BINS : 0);
 	h.nleaf_aggs = a->shape.nmeas;
 	h.ndims = a->shape.ndims;
 	h.nrollups = a->shape.nrollups;
@@ -269,11 +206,43 @@ sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
 	}
 	appendBinaryStringInfo(out, (char *) &h, sizeof(h));
 	appendBinaryStringInfo(out, body, clen);
-	if (a->shape.ndsets > 0)
+	if (ext_dsets || ext_groups)
+	{
+		const uint8 dmask = ext_dsets ? sift_opt_dset_present_mask(a) : 0;
+		const uint16 gmask = ext_groups ? sift_opt_group_present_mask(a) : 0;
+
+		wire_put_u8(out, dmask);
+		appendBinaryStringInfo(out, (char *) &gmask, sizeof(gmask));
+		if (ext_dsets && dmask != 0)
+		{
+			StringInfoData f;
+
+			initStringInfo(&f);
+			sift_opt_put_dset_frame(&f, a, dmask);
+			wire_put_var(out, sift_opt_stream_append(&opt->dset, f.data, (uint32) f.len));
+			pfree(f.data);
+		}
+		if (ext_groups && gmask != 0)
+		{
+			StringInfoData f;
+
+			initStringInfo(&f);
+			sift_opt_put_group_frame(&f, a, gmask, wire_bin_meas);
+			wire_put_var(out, sift_opt_stream_append(&opt->group, f.data, (uint32) f.len));
+			pfree(f.data);
+		}
+	}
+	else if (a->shape.ndsets > 0)
 		put_dsets(out, a);
 	if (packed != NULL)
 		pfree(packed);
 	pfree(raw.data);
+}
+
+void
+sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a)
+{
+	sift_scube_write_opt(out, a, NULL);
 }
 
 static void
@@ -294,100 +263,21 @@ get_columns(WireCur *c, SiftScopeCubeAcc *a, SiftScopeDim *d, bool wire_dim_bins
 				c->bad = true;
 			sift_rec_m(rec, nk)[m].nn = nn;
 		}
-		for (uint32 g = 0; g < d->ngroups; g++)
-		{
-			SiftScopeGroupM *gm = sift_rec_m(sift_dim_rec(&a->shape, d, g), nk) + m;
-
-			if (gm->nn == 0)
-				continue;
-			if (is_float(a, m))
-				wire_get_bytes(c, &gm->sum_f, sizeof(double));
-			else
-				gm->sum = wire_unzig128(wire_get_var128(c));
-		}
-		if (a->shape.minmax)
-			for (uint32 g = 0; g < d->ngroups; g++)
-			{
-				char	   *rec = sift_dim_rec(&a->shape, d, g);
-				SiftScopeGroupExt *ext = sift_rec_ext(&a->shape, rec, nk) + m;
-
-				if (!sift_rec_m(rec, nk)[m].nn)
-					continue;
-				ext->min = wire_unzig(wire_get_var(c));
-				ext->max = wire_unzig(wire_get_var(c));
-			}
-		if (wire_dim_bins && ((a->shape.bin_meas >> m) & 1))
-		{
-			uint32		ord = sift_shape_bin_ord(&a->shape, m);
-
-			for (int b = 0; b < 5; b++)
-				for (uint32 g = 0; g < d->ngroups; g++)
-				{
-					char	   *rec = sift_dim_rec(&a->shape, d, g);
-					uint64		nn = sift_rec_m(rec, nk)[m].nn;
-					uint64		v;
-
-					if (nn == 0)
-						continue;
-					v = wire_get_var(c);
-					if (v > nn)
-						c->bad = true;
-					if (a->shape.dim_bins)
-						sift_rec_bins(&a->shape, rec, nk)[ord].bin_n[b] = v;
-				}
-		}
+		sift_opt_get_dim_meas_tail(c, a, d, m, wire_dim_bins, false);
 	}
 }
 
 static void
 get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, uint16 flags, bool wire_dim_bins)
 {
-	SiftScopeDim *d = i < a->shape.ndims ? &a->dim[i] : &a->rollup[i - a->shape.ndims];
-	uint64		ng;
-	uint32		nk;
+	SiftScopeDim *d = sift_opt_get_dim_head(c, a, i);
+	uint32		nk,
+				ng;
 
-	if (i >= a->shape.ndims)
-	{
-		SiftScopeRollupDef *def = &a->shape.rollup[i - a->shape.ndims];
-
-		def->nd = wire_get_u8(c);
-		if (def->nd < 1 || def->nd > SIFT_SCOPE_RDIMS_CAP)
-			c->bad = true;
-		if (c->bad)
-			return;
-		wire_get_bytes(c, def->dim, def->nd);
-		for (uint32 j = 0; j < def->nd; j++)
-			if (def->dim[j] >= a->shape.ndims)
-				c->bad = true;
-		d->nk = def->nd;
-	}
-	nk = d->nk;
-	ng = wire_get_var(c);
-	d->overflow = wire_get_u8(c);
-	if (c->bad || ng > sift_dim_limit(d))
-	{
-		c->bad = true;
+	if (d == NULL)
 		return;
-	}
-	if (ng > 0)
-		sift_dim_size(a, d, (uint32) ng);
-	for (uint32 g = 0; g < ng; g++)
-	{
-		int64	   *k = sift_rec_key(sift_dim_rec(&a->shape, d, g));
-		const int64 *p = g == 0 ? NULL : sift_rec_key(sift_dim_rec(&a->shape, d, g - 1));
-
-		for (uint32 j = 0; j < nk; j++)
-		{
-			uint64		v = wire_get_var(c);
-
-			if (nk == 1)
-				k[j] = p == NULL ? wire_unzig(v) : (int64) ((uint64) p[j] + v);
-			else
-				k[j] = (int64) ((p == NULL ? 0 : (uint64) p[j]) + (uint64) wire_unzig(v));
-		}
-	}
-	for (uint32 g = 0; g < ng; g++)
-		*sift_rec_cnt(sift_dim_rec(&a->shape, d, g), nk) = wire_get_var(c);
+	nk = d->nk;
+	ng = d->ngroups;
 	if (flags & SIFT_SCUBE_COLUMNS)
 	{
 		get_columns(c, a, d, wire_dim_bins);
@@ -472,51 +362,29 @@ get_dim(WireCur *c, SiftScopeCubeAcc *a, uint32 i, uint16 flags, bool wire_dim_b
 }
 
 static void
-get_dsets(WireCur *c, SiftScopeCubeAcc *a)
+get_dsets(WireCur *c, SiftScopeCubeAcc *a, bool signed64)
 {
 	for (uint32 d = 0; d < a->shape.ndsets; d++)
-	{
-		uint64		n = wire_get_var(c);
-		uint32		prev = 0;
-		uint32	   *ids;
-
-		if (!c->bad && n == UINT64_MAX)
+		if (!sift_opt_get_one_dset(c, a, d, signed64))
 		{
-			sift_scube_dset_append(a, d, NULL, 1);
-			continue;
-		}
-		if (n > SIFT_SCOPE_DSET_CAP || n > (uint64) (c->end - c->p))
 			c->bad = true;
-		if (c->bad)
 			return;
-		ids = palloc(sizeof(uint32) * Max(n, 1));
-		for (uint64 i = 0; i < n; i++)
-		{
-			uint64		v = wire_get_var(c);
-
-			if (c->bad || (i > 0 && v == 0) || (i == 0 ? v : (uint64) prev + v) > UINT32_MAX)
-			{
-				c->bad = true;
-				break;
-			}
-			ids[i] = prev = i == 0 ? (uint32) v : prev + (uint32) v;
 		}
-		if (!c->bad)
-			sift_scube_dset_append(a, d, ids, (uint32) n);
-		pfree(ids);
-		if (c->bad)
-			return;
-	}
 }
 
 static bool
-get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCubeAcc *a, bool distinct, bool want_dim_bins)
+get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCubeAcc *a,
+			const SiftScopeMeta *m, uint8 want_dsets, bool want_dim_bins)
 {
 	WireCur		c;
 	SiftScopeShape s = {0};
 	int64		tb[2];
 	uint32		nulls;
 	const bool	wire_dim_bins = (h->flags & SIFT_SCUBE_DIM_BINS) != 0;
+	const bool	float_bits = (h->flags & SIFT_SCUBE_FLOAT_BITS) != 0;
+	const bool	ext_groups = (h->flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0;
+	const bool	ext_dsets = (h->flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0;
+	const bool	inline_dsets = (h->flags & SIFT_SCUBE_HAS_DSETS) && !ext_dsets && !(h->flags & SIFT_SCUBE_DSET_FRAME);
 
 	wire_cur(&c, p, len);
 	s.nmeas = h->nleaf_aggs;
@@ -533,23 +401,40 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 	a->time_max = tb[1];
 	for (uint32 d = 0; d < s.ndims; d++)
 		a->dim[d].nk = 1;
+	if (ext_groups && m != NULL && m->nrollups_meta == s.nrollups)
+		for (uint32 r = 0; r < s.nrollups; r++)
+		{
+			a->shape.rollup[r] = m->rollup_def[r];
+			a->rollup[r].nk = m->rollup_def[r].nd;
+		}
 	nulls = get_null_leaves(&c, h, &a->shape);
-	for (uint32 m = 0; m < s.nmeas && !c.bad; m++)
-		get_leaf(&c, &a->leaf[m], &a->shape, m, nulls, h->row_count);
+	for (uint32 mi = 0; mi < s.nmeas && !c.bad; mi++)
+		get_leaf(&c, &a->leaf[mi], &a->shape, mi, nulls, h->row_count, float_bits);
 	if (wire_dim_bins && a->shape.bin_meas == 0)
 		c.bad = true;
 	a->shape.dim_bins = wire_dim_bins && want_dim_bins && a->shape.bin_meas != 0;
-	for (uint32 i = 0; i < s.ndims + s.nrollups && !c.bad; i++)
-		get_dim(&c, a, i, h->flags, wire_dim_bins);
+	if (!ext_groups)
+		for (uint32 i = 0; i < s.ndims + s.nrollups && !c.bad; i++)
+		{
+			if (float_bits && (h->flags & SIFT_SCUBE_COLUMNS))
+				sift_opt_get_dim_sparse(&c, a, i, wire_dim_bins, true);
+			else
+				get_dim(&c, a, i, h->flags, wire_dim_bins);
+		}
 	if (!c.bad && (h->flags & SIFT_SCUBE_HAS_DSETS))
 	{
 		a->shape.ndsets = wire_get_u8(&c);
 		if (a->shape.ndsets == 0 || a->shape.ndsets > SIFT_SCOPE_DSETS_CAP)
 			c.bad = true;
-		else if (distinct && !(h->flags & SIFT_SCUBE_DSET_FRAME))
-			get_dsets(&c, a);
+		else if (inline_dsets)
+		{
+			if (want_dsets != 0)
+				get_dsets(&c, a, float_bits);
+			else
+				a->partial = true;
+		}
 	}
-	if (c.bad || ((distinct || (h->flags & SIFT_SCUBE_DSET_FRAME) || !(h->flags & SIFT_SCUBE_HAS_DSETS)) && c.p != c.end))
+	if (c.bad || ((!inline_dsets || want_dsets != 0) && c.p != c.end))
 	{
 		sift_scube_free(a);
 		return false;
@@ -567,28 +452,100 @@ read_header(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeHead
 		h->ndims > SIFT_SCOPE_DIMS_CAP || h->nrollups > SIFT_SCOPE_ROLLUPS_CAP ||
 		!!(h->flags & SIFT_SCUBE_HAS_ROLLUP) != (h->nrollups > 0))
 		return false;
+	if ((h->flags & SIFT_SCUBE_DSET_FRAME) && (h->flags & SIFT_SCUBE_EXTERNAL_DSETS))
+		return false;
+	if ((h->flags & SIFT_SCUBE_EXTERNAL_DSETS) && !(h->flags & SIFT_SCUBE_HAS_DSETS))
+		return false;
+	if ((h->flags & SIFT_SCUBE_EXTERNAL_GROUPS) && (h->ndims == 0 && h->nrollups == 0))
+		return false;
 	if ((h->flags & (SIFT_SCUBE_DIM_BINS | SIFT_SCUBE_COLUMNS)) &&
 		(!(h->flags & SIFT_SCUBE_SPARSE_DIM) || (h->ndims == 0 && h->nrollups == 0)))
 		return false;
-	if (h->flags & SIFT_SCUBE_DSET_FRAME)
-		return (h->flags & SIFT_SCUBE_HAS_DSETS) && h->comp_len < len - sizeof(*h);
+	if (h->flags & (SIFT_SCUBE_DSET_FRAME | SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
+		return h->comp_len < len - sizeof(*h);
 	return h->comp_len == len - sizeof(*h);
 }
 
+static bool
+read_ext_kind(const SiftScopeSection *sec, uint32 magic, uint32 ord, bool is_dset,
+			  SiftScopeCubeAcc *a, uint16 pmask, uint16 wmask, bool dim_bins)
+{
+	if ((pmask & wmask) == 0)
+	{
+		a->partial = true;
+		return true;
+	}
+	{
+		char	   *fbuf = NULL;
+		uint32		flen = 0;
+		bool		ok;
+
+		if (sec == NULL || sec->len == 0 ||
+			!sift_opt_stream_read_frame(sec, magic, ord, is_dset, true, &fbuf, &flen))
+			return false;
+		ok = is_dset
+			? sift_opt_get_dset_frame(fbuf, flen, a, (uint8) pmask, (uint8) wmask)
+			: sift_opt_get_group_frame(fbuf, flen, a, pmask, wmask, dim_bins);
+		pfree(fbuf);
+		if (!ok)
+			return false;
+		if ((pmask & ~wmask) != 0)
+			a->partial = true;
+		return true;
+	}
+}
+
+static bool
+load_ext_streams(const SiftScopeMeta *m, const SiftScopeCubeHeader *h, const char *tail, uint32 tail_len,
+				 SiftScopeNeedMask need, SiftScopeCubeAcc *a)
+{
+	WireCur		c;
+	uint8		dmask = 0;
+	uint16		gmask = 0;
+	uint64		dord = 0,
+				gord = 0;
+	const uint8 want_d = sift_need_dset_mask(need);
+	const uint16 want_g = sift_need_group_mask(need, a->shape.ndims, a->shape.nrollups);
+
+	wire_cur(&c, tail, tail_len);
+	dmask = wire_get_u8(&c);
+	wire_get_bytes(&c, &gmask, sizeof(gmask));
+	if ((h->flags & SIFT_SCUBE_EXTERNAL_DSETS) && dmask != 0)
+		dord = wire_get_var(&c);
+	if ((h->flags & SIFT_SCUBE_EXTERNAL_GROUPS) && gmask != 0)
+		gord = wire_get_var(&c);
+	if (c.bad || c.p != c.end)
+		return false;
+	if ((h->flags & SIFT_SCUBE_EXTERNAL_DSETS) && dmask != 0 &&
+		!read_ext_kind(m != NULL ? &m->dset_streams : NULL, SIFT_OPT_STREAM_MAGIC_DSET,
+					   (uint32) dord, true, a, dmask, want_d, false))
+		return false;
+	if ((h->flags & SIFT_SCUBE_EXTERNAL_GROUPS) && gmask != 0 &&
+		!read_ext_kind(m != NULL ? &m->lazy_groups : NULL, SIFT_OPT_STREAM_MAGIC_GROUP,
+					   (uint32) gord, false, a, gmask, want_g, need.dim_bins))
+		return false;
+	return true;
+}
+
 bool
-sift_scube_read_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, bool dim_bins, SiftScopeCubeAcc *a)
+sift_scube_read_ext(const SiftScopeMeta *m, const SiftScopeSection *s, uint64 off, uint32 len,
+					SiftScopeNeedMask need, SiftScopeCubeAcc *a)
 {
 	SiftScopeCubeHeader h;
 	const char *p;
 	char	   *owned;
 	bool		ok;
+	const uint8 want_d = sift_need_dset_mask(need);
+	bool		read_tail;
 
 	if (!read_header(s, off, len, &h))
 		return false;
 	len -= sizeof(h);
-	p = sift_scope_bytes_view(s, off + sizeof(h), distinct ? len : h.comp_len, &owned);
+	read_tail = (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0 ||
+		(want_d != 0 && (h.flags & SIFT_SCUBE_DSET_FRAME) != 0);
+	p = sift_scope_bytes_view(s, off + sizeof(h), read_tail ? len : h.comp_len, &owned);
 	if (!(h.flags & SIFT_SCUBE_LZ4))
-		ok = h.comp_len == h.raw_len && get_payload(p, h.raw_len, &h, a, distinct, dim_bins);
+		ok = h.comp_len == h.raw_len && get_payload(p, h.raw_len, &h, a, m, want_d, need.dim_bins);
 	/* LZ4 cannot expand more than 255 to 1: a longer claim is a damaged header, and the buffer below is never larger than the bytes can fill */
 	else if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len || !sift_colz_available(SIFT_CC_ALG_LZ4))
 		ok = false;
@@ -596,22 +553,50 @@ sift_scube_read_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool di
 	{
 		char	   *raw = palloc(h.raw_len);
 
-		ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p, h.comp_len, raw, h.raw_len) && get_payload(raw, h.raw_len, &h, a, distinct, dim_bins);
+		ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p, h.comp_len, raw, h.raw_len) &&
+			get_payload(raw, h.raw_len, &h, a, m, want_d, need.dim_bins);
 		pfree(raw);
 	}
-	if (ok && distinct && (h.flags & SIFT_SCUBE_DSET_FRAME))
+	if (ok && (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)))
 	{
-		WireCur		c;
-
-		wire_cur(&c, p + h.comp_len, len - h.comp_len);
-		get_dsets(&c, a);
-		ok = !c.bad && c.p == c.end;
+		ok = load_ext_streams(m, &h, p + h.comp_len, len - h.comp_len, need, a);
 		if (!ok)
 			sift_scube_free(a);
+	}
+	else if (ok && (h.flags & SIFT_SCUBE_DSET_FRAME))
+	{
+		if (want_d != 0)
+		{
+			WireCur		c;
+
+			wire_cur(&c, p + h.comp_len, len - h.comp_len);
+			get_dsets(&c, a, (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0);
+			ok = !c.bad && c.p == c.end;
+			if (!ok)
+				sift_scube_free(a);
+		}
+		else
+			a->partial = true;
 	}
 	if (owned != NULL)
 		pfree(owned);
 	return ok;
+}
+
+bool
+sift_scube_read_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, bool dim_bins, SiftScopeCubeAcc *a)
+{
+	const SiftScopeNeedMask need = {
+		.meas_mask = UINT32_MAX,
+		.dim_mask = UINT32_MAX,
+		.map_mask = UINT32_MAX,
+		.rollup_mask = UINT16_MAX,
+		.dset_mask = distinct ? UINT8_MAX : 0,
+		.distinct = distinct,
+		.dim_bins = dim_bins
+	};
+
+	return sift_scube_read_ext(NULL, s, off, len, need, a);
 }
 
 bool
@@ -641,7 +626,7 @@ get_leaf_nn(const char *p, uint32 len, const SiftScopeCubeHeader *h, uint32 meas
 	{
 		SiftScopeLeafAgg l;
 
-		get_leaf(&c, &l, &shape, m, nulls, h->row_count);
+		get_leaf(&c, &l, &shape, m, nulls, h->row_count, (h->flags & SIFT_SCUBE_FLOAT_BITS) != 0);
 		zflags_out[m] = l.zflags;
 		nnull_out[m] = l.nnull;
 		if (meas_mask != 0)
@@ -686,6 +671,7 @@ sift_scube_dump(StringInfo out, const SiftScopeCubeAcc *a)
 {
 	const uint32 ndim = a->shape.ndims + a->shape.nrollups;
 
+	SIFT_INVARIANT(!a->partial, "scope cube: refusing to dump partially loaded cube");
 	sift_scube_sort(a);
 	appendBinaryStringInfo(out, &a->shape, sizeof(a->shape));
 	appendBinaryStringInfo(out, &a->row_count, sizeof(a->row_count));
@@ -707,12 +693,12 @@ sift_scube_dump(StringInfo out, const SiftScopeCubeAcc *a)
 	{
 		const bool	overflow = a->dset[s] != NULL && a->dset[s]->overflow;
 		uint32		n;
-		const uint32 *ids = overflow ? NULL : sift_scube_dset_ids(a, s, &n);
+		const int64 *ids = overflow ? NULL : sift_scube_dset_ids(a, s, &n);
 
 		n = overflow ? UINT32_MAX : ids == NULL ? 0 : n;
 		appendBinaryStringInfo(out, &n, sizeof(n));
 		if (!overflow && n > 0)
-			appendBinaryStringInfo(out, ids, sizeof(uint32) * n);
+			appendBinaryStringInfo(out, ids, sizeof(int64) * n);
 	}
 }
 
@@ -730,6 +716,22 @@ raw_take(WireCur *c, void *dst, Size n)
 }
 
 /* Reads what sift_scube_dump wrote into a, which owns its tables; false when the bytes do not hold a cube */
+static void
+undump_dset_aligned(SiftScopeCubeAcc *a, uint32 s, const char *ids, uint32 n)
+{
+	int64		buf[64];
+	uint32		off = 0;
+
+	while (off < n)
+	{
+		const uint32 take = Min(n - off, (uint32) lengthof(buf));
+
+		memcpy(buf, ids + (Size) off * sizeof(int64), (Size) take * sizeof(int64));
+		sift_scube_dset_append(a, s, buf, take);
+		off += take;
+	}
+}
+
 bool
 sift_scube_undump(const char *p, uint32 len, SiftScopeCubeAcc *a)
 {
@@ -774,13 +776,8 @@ sift_scube_undump(const char *p, uint32 len, SiftScopeCubeAcc *a)
 		ok = raw_take(&c, &n, sizeof(n));
 		if (ok && n == UINT32_MAX)
 			sift_scube_dset_append(a, s, NULL, 1);
-		else if (ok && n > 0 && (ok = (ids = raw_take(&c, NULL, sizeof(uint32) * (Size) n)) != NULL))
-		{
-			uint32	   *v = palloc(sizeof(uint32) * n);
-
-			sift_scube_dset_append(a, s, memcpy(v, ids, sizeof(uint32) * n), n);
-			pfree(v);
-		}
+		else if (ok && n > 0 && (ok = (ids = raw_take(&c, NULL, sizeof(int64) * (Size) n)) != NULL))
+			undump_dset_aligned(a, s, ids, n);
 	}
 	return ok && c.p == c.end;
 }

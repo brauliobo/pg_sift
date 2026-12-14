@@ -515,7 +515,9 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 	ScopeRootOutput root = {.hdr = {.magic = SIFT_SCOPE_ROOT_MAGIC},.packed = packed};
 	ScopeKeyRangeChunk *chunks = palloc(tree.nchunks * sizeof(*chunks));
 	const uint64 aux_at = tree.chunks_off + tree.nchunks * sizeof(*chunks) + 5 * sizeof(uint64) + sizeof(int);
+	const uint64 opt_at = aux_at + 5 * sizeof(uint64);
 	uint64		aux[2][2];
+	ScopePackedRange opt_rng[2] = {{0}, {0}};
 	SiftSecInput sec = {.tag = SEC_SCOPE_ROOT,.flags = SIFT_SEC_FLAG_REQUIRED,.fill = fill_root,.fill_arg = &root};
 
 	root.hdr.nextents = SIFT_SCOPE_EXTENT_SLOTS(tree.nchunks);
@@ -523,6 +525,8 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 	packed->read(packed->arg, tree.chunks_off, tree.nchunks * sizeof(*chunks), chunks);
 	for (int i = 0; i < lengthof(aux); i++)
 		packed->read(packed->arg, aux_at + i * 3 * sizeof(uint64), sizeof(aux[i]), aux[i]);
+	if (tree.version >= SIFT_SCOPE_CTREE_VER)
+		packed->read(packed->arg, opt_at, sizeof(opt_rng), opt_rng);
 	if (sift_maint_step_active())
 	{
 		uint64		cost = scope_part_cost(rel, sec.len, false) + new_extent_cost(rel, tree.reserved[0], tree.reserved[1]);
@@ -531,6 +535,8 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 			cost += new_extent_cost(rel, chunks[c].hot_off, chunks[c].hot_len) + new_extent_cost(rel, chunks[c].cold_off, chunks[c].cold_len);
 		for (int i = 0; i < lengthof(aux); i++)
 			cost += new_extent_cost(rel, aux[i][0], aux[i][1]);
+		for (int i = 0; i < 2; i++)
+			cost += new_extent_cost(rel, opt_rng[i].blob_off, opt_rng[i].blob_len);
 		if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
 		{
 			pfree(chunks);
@@ -559,6 +565,12 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 		packed->write_at(packed->arg, aux_at + i * 3 * sizeof(uint64), aux[i], sizeof(aux[i]));
 	}
 	store_extent(rel, ord, root.hdr.first_gen, 2 * tree.nchunks + 2, root.extents, packed, old, &tree.reserved[0], tree.reserved[1]);
+	if (tree.version >= SIFT_SCOPE_CTREE_VER)
+	{
+		for (int i = 0; i < 2; i++)
+			store_extent(rel, ord, root.hdr.first_gen, 2 * tree.nchunks + 3 + i, root.extents, packed, old, &opt_rng[i].blob_off, opt_rng[i].blob_len);
+		packed->write_at(packed->arg, opt_at, opt_rng, sizeof(opt_rng));
+	}
 	packed->write_at(packed->arg, 0, &tree, sizeof(tree));
 	root.hdr.crc = root_crc(&root.hdr, root.extents);
 	SiftManifestScopeRef ref = sift_f2s_write_summary(rel, ord, &sec, gen, nkeys, part);

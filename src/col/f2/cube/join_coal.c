@@ -11,6 +11,7 @@
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/part_contrib.h"
 
 #define L1_JOIN_MEMBERS_CAP	4096
@@ -92,7 +93,7 @@ sift_l1_encode_full(StringInfo blk, SiftScopeL1Node *d, const SiftScopeGranRef *
 	if (d->nmonths > 0)
 	{
 		d->flags |= SIFT_L1_HAS_MONTHS;
-		d->month_dir_off = sift_scope_write_months(blk, months, d->all_cube_off, d->all_cube_len);
+		d->month_dir_off = sift_scope_write_months(blk, months, d->all_cube_off, d->all_cube_len, NULL);
 	}
 	if (days != NULL && days->n > 0)
 	{
@@ -300,17 +301,9 @@ dayblocks_unpack_sec(const SiftScopeSection *sec, uint64 entries_off, uint32 cnt
 }
 
 static bool
-merge_cube_at(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeAcc *out)
+merge_cube_at(const SiftScopeMeta *m, const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeAcc *out)
 {
-	char	   *owned;
-	bool		ok;
-
-	if (!sift_scope_bytes_fit(s, off, len))
-		return false;
-	ok = sift_scube_read(sift_scope_bytes_view(s, off, len, &owned), len, out);
-	if (owned != NULL)
-		pfree(owned);
-	return ok;
+	return sift_scube_read_ext(m, s, off, len, SIFT_SCOPE_NEED_ALL, out);
 }
 
 void
@@ -380,7 +373,7 @@ sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape
 	if (!found)
 		return;
 	excl_ensure(dstp, shape);
-	SIFT_INVARIANT(merge_cube_at(&m->excl, ek.all_off, ek.all_len, &c), "scope excl merge: damaged all cube");
+	SIFT_INVARIANT(merge_cube_at(m, &m->excl, ek.all_off, ek.all_len, &c), "scope excl merge: damaged all cube");
 	sift_scube_merge(&(*dstp)->all, &c, NULL);
 	sift_scube_free(&c);
 	for (uint32 i = 0; i < ek.nmonths; i++)
@@ -388,7 +381,7 @@ sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape
 		SiftScopeExclMonthCell mc;
 
 		sift_scope_bytes_read(&m->excl, ft.months_off + (uint64) (ek.month_dir_off + i) * sizeof(mc), sizeof(mc), &mc);
-		SIFT_INVARIANT(merge_cube_at(&m->excl, mc.cube_off, mc.cube_len, &c), "scope excl merge: damaged month cube");
+		SIFT_INVARIANT(merge_cube_at(m, &m->excl, mc.cube_off, mc.cube_len, &c), "scope excl merge: damaged month cube");
 		sift_smonth_merge_cube(&(*dstp)->months, shape, mc.month_id, &c, NULL);
 		sift_scube_free(&c);
 	}
@@ -498,17 +491,12 @@ sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *sr
 			for (uint32 j = 0; j < r->nmonths; j++)
 			{
 				SiftScopeMonthCell cell;
-				char	   *owned;
-				const char *bytes;
 
 				sift_scope_bytes_read(&m->l2, dir_off + (uint64) j * sizeof(cell), sizeof(cell), &cell);
 				SIFT_INVARIANT(sift_scope_bytes_fit(&m->l2, cbase + cell.cube_off, cell.cube_len),
 							   "scope join L2 merge: L2 month cube outside section");
-				bytes = sift_scope_bytes_view(&m->l2, cbase + cell.cube_off, cell.cube_len, &owned);
-				SIFT_INVARIANT(sift_scube_read(bytes, cell.cube_len, &c),
+				SIFT_INVARIANT(sift_scube_read_ext(m, &m->l2, cbase + cell.cube_off, cell.cube_len, SIFT_SCOPE_NEED_ALL, &c),
 							   "scope join L2 merge: damaged L2 month cube");
-				if (owned != NULL)
-					pfree(owned);
 				sift_smonth_merge_cube(months, spec->shape, cell.month_id, &c, NULL);
 				sift_scube_free(&c);
 			}

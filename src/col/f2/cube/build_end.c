@@ -795,7 +795,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			if (b->end_work.time.order.n == 0)
 			{
 				initStringInfo(&l2);
-				sift_l2_block(&l2, &rec.root, &k->l2_all, &k->l2_months);
+				sift_l2_block_opt(&l2, &rec.root, &k->l2_all, &k->l2_months, sift_emit_stream_opt(st));
 				rec.l2block = l2.data; rec.l2block_len = l2.len;
 			}
 			if (has_time)

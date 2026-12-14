@@ -755,7 +755,8 @@ extern uint32 sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint3
 extern bool sift_scope_topk_open_blocks(SiftScopeMeta *m, bool wide);
 extern void sift_scope_topk_read_blocks(void *arg, uint64 off, uint64 len, void *dst);
 extern bool sift_scope_months_cover(const SiftScopeMonthTable *months, uint64 rows);
-extern uint32 sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len);
+struct SiftOptWriters;
+extern uint32 sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint32 all_off, uint32 all_len, struct SiftOptWriters *opt);
 extern void sift_l2_block(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months);
 extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
 extern void sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len);
@@ -863,7 +864,7 @@ extern void sift_ent_route_delta_merge(SiftScopeWrite *out, const SiftScopeSecti
 									   uint64 max_part_gen);
 
 static inline bool
-sift_dset_has_one(const SiftScopeDSet *s, uint32 id)
+sift_dset_has_one(const SiftScopeDSet *s, int64 id)
 {
 	uint32		lo = 0,
 				hi = s->n;
@@ -884,7 +885,7 @@ sift_dset_has_one(const SiftScopeDSet *s, uint32 id)
 
 /* True when a full SIFT_SCOPE_DSET_CAP set already holds every id in ids[0..n) */
 static inline bool
-sift_dset_full_has(const SiftScopeDSet *s, const uint32 *ids, uint32 n)
+sift_dset_full_has(const SiftScopeDSet *s, const int64 *ids, uint32 n)
 {
 	uint32		j = 0;
 
@@ -920,12 +921,12 @@ sift_dset_mark_overflow(SiftScopeDSet *s)
 static inline void
 sift_dset_norm(SiftScopeDSet *s)
 {
-	uint32	   *merged;
+	int64	   *merged;
 	uint32		i = 0, j, u = 0;
 
 	if (s->overflow || s->sorted == s->n)
 		return;
-	qsort(s->ids + s->sorted, s->n - s->sorted, sizeof(uint32), sift_cmp_u32);
+	qsort(s->ids + s->sorted, s->n - s->sorted, sizeof(int64), sift_cmp_i64);
 	if (s->sorted == 0)
 	{
 		for (uint32 k = 0; k < s->n; k++)
@@ -938,10 +939,10 @@ sift_dset_norm(SiftScopeDSet *s)
 		s->n = s->sorted = u;
 		return;
 	}
-	merged = palloc(sizeof(uint32) * Min(s->n, SIFT_SCOPE_DSET_CAP));
+	merged = palloc(sizeof(int64) * Min(s->n, SIFT_SCOPE_DSET_CAP));
 	for (j = s->sorted; i < s->sorted || j < s->n;)
 	{
-		uint32		v = (j == s->n || (i < s->sorted && s->ids[i] <= s->ids[j])) ? s->ids[i++] : s->ids[j++];
+		int64		v = (j == s->n || (i < s->sorted && s->ids[i] <= s->ids[j])) ? s->ids[i++] : s->ids[j++];
 
 		if (u == 0 || merged[u - 1] != v)
 		{
@@ -953,7 +954,7 @@ sift_dset_norm(SiftScopeDSet *s)
 			merged[u++] = v;
 		}
 	}
-	memcpy(s->ids, merged, sizeof(uint32) * u);
+	memcpy(s->ids, merged, sizeof(int64) * u);
 	pfree(merged);
 	s->n = s->sorted = u;
 }

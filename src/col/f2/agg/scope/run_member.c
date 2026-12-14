@@ -153,7 +153,7 @@ sift_f2_scope_dist_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMo
 		int32		mo_lo,
 					mo_hi;
 		uint32		n = 0;
-		const uint32 *ids;
+		const int64 *ids;
 		uint64		cnt = 0;
 
 		if (p->any_dirty || p->added != NULL)
@@ -268,7 +268,7 @@ collect_members(SiftF2Scope *sc, SiftF2ScopeParts *p, const SiftScopeL2Root *r, 
 	if (r != NULL && sift_scope_key_gross_cube(&sc->meta, r, &bq, &base_all))
 	{
 		uint32		nb = 0;
-		const uint32 *ids;
+		const int64 *ids;
 
 		if (base_all.shape.ndsets == 0 || (base_all.dset[0] != NULL && base_all.dset[0]->overflow))
 		{
