@@ -38,6 +38,15 @@ sift_preagg_delta_ok(int nrows, int ndead)
 	return sift_preagg_excl_ok(nrows, ndead, ndead, 0);
 }
 
+/* Whether a multi-granule part or global rollup may apply scattered deltas instead of a full rebuild */
+static inline bool
+sift_preagg_part_delta_ok(uint64 nrows, uint64 ndead)
+{
+	const uint64 cap = (uint64) SIFT_PREAGG_DEAD_MAX * 8;
+
+	return ndead <= Min(cap, nrows * SIFT_PREAGG_DEAD_PCT / 100);
+}
+
 
 extern bool sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead);
 
@@ -63,11 +72,12 @@ typedef struct SiftPreaggReads
 	uint32		float_sum;
 	uint32		dist;
 	bool		per_fact;
+	bool		sketches;
 	const struct SiftPartDict *const *cell_dict;	/* optional per-dim dictionary of gran->cells */
 	Size       *peak_bytes;
 } SiftPreaggReads;
 
-#define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0, false})
+#define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0, false, true})
 
 /*
  * Subtracts the rows of an ascending list (the dead/unseen rows, the rows a predicate excludes, or their union: the caller checks sift_preagg_excl_ok) from the groups of a cube of a granule; the group of a

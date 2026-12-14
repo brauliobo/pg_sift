@@ -58,7 +58,7 @@ sift_preagg_engine_group(SiftPreaggEngine *e, uint64 hash, const void *key, Sift
 }
 
 uint64
-sift_preagg_key_hash(uint8 nullmask, const int64 *key, int ndims)
+sift_preagg_key_hash(uint16 nullmask, const int64 *key, int ndims)
 {
 	uint64		h = sift_fmix64(nullmask + 1);
 

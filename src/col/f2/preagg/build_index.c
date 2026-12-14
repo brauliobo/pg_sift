@@ -712,9 +712,9 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 	if (old->link.src_dv_gen == 0 && old->link.src_ndead != 0)
 		return false;
 	if (old->link.src_dv_gen != 0 &&
-		(part->ndead < old->link.src_ndead || part->ndead - old->link.src_ndead > SIFT_PREAGG_DEAD_MAX))
+		(part->ndead < old->link.src_ndead || !sift_preagg_part_delta_ok(part->nrows, part->ndead - old->link.src_ndead)))
 		return false;
-	if (old->link.src_dv_gen == 0 && part->ndead > SIFT_PREAGG_DEAD_MAX)
+	if (old->link.src_dv_gen == 0 && !sift_preagg_part_delta_ok(part->nrows, part->ndead))
 		return false;
 	bpart = sift_part_open_desc(base->rel, part, part_id);
 	if (base->store->host->build_col_remap != NULL &&

@@ -306,9 +306,14 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 		*out = (AggBind) {ASRC_MEAS, m, leaf};
 		out->linear = sift_agg_agg_linear(pa->spec, a, &out->lin);
 	}
-	else if (a->kind == SAGG_COUNT && (m = find_dim(cd, leaf, cls == SAGG_C_TEXT ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64)) >= 0)
+	else if (a->kind == SAGG_COUNT && (m = find_dim(cd, leaf, sift_preagg_dimension_kind(d))) >= 0)
 		*out = (AggBind) {ASRC_DIM, m, leaf};
 	else if (a->kind == SAGG_COUNT && (m = find_dim(cd, leaf, SIFT_PDIM_NULLFLAG)) >= 0)
+		*out = (AggBind) {ASRC_DIM, m, leaf};
+	else if (!is_float && a->arg.derive == 0 &&
+			 (a->kind == SAGG_MIN || a->kind == SAGG_MAX || a->kind == SAGG_SUM || a->kind == SAGG_AVG) &&
+			 (!numeric || schema->cols[today].scale == a->arg.scale) &&
+			 (m = find_dim(cd, leaf, SIFT_PDIM_INT64)) >= 0)
 		*out = (AggBind) {ASRC_DIM, m, leaf};
 	else
 		return false;

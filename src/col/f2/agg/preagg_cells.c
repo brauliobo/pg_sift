@@ -115,6 +115,17 @@ cell_acc(const PartBind *pb, const SiftAggSpec *spec, const SiftPreaggCubeDesc *
 					out[j].n = nonnull ? grp->row_count : 0;
 					if (ak == SAGG_BOOL_OR || ak == SAGG_BOOL_AND)
 						out[j].v0 = (uint64) (nonnull && grp->keys[b->idx] != 0);
+					else if (nonnull && (ak == SAGG_MIN || ak == SAGG_MAX || ak == SAGG_SUM || ak == SAGG_AVG))
+					{
+						const __int128 prod = (__int128) grp->keys[b->idx] * (__int128) grp->row_count;
+						SiftPreaggMeasure pm = {.count_nonnull = grp->row_count,
+							.flags = spec->agg[j].arg.typid == NUMERICOID ? SIFT_PM_IS_NUM64 : 0,
+							.scale = (uint32) spec->agg[j].arg.scale,
+							.u.i = {.sum_lo = (int64) (uint64) prod,.sum_hi = (int64) (prod >> 64),
+								.min_i = grp->keys[b->idx],.max_i = grp->keys[b->idx]}};
+
+						sift_agg_preagg_meas_acc(&spec->agg[j], &pm, &out[j]);
+					}
 					break;
 				}
 			case ASRC_MEAS:
@@ -249,25 +260,37 @@ read_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, con
 {
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
 	const bool by_dict = sift_preagg_dict_dim(pb->agg[j].dist_kind);
+	const SiftPreaggDistRef **refs;
+	const uint8 **payloads;
 
+	if (pb->agg[j].src == ASRC_DIM_DIST)
+	{
+		for (int i = 0; i < ncells; i++)
+		{
+			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[i]);
+
+			out[i].n = (grp->dim_null_mask >> pb->agg[j].idx) & 1 ? 0 : 1;
+			out[i].v = &grp->keys[pb->agg[j].idx];
+		}
+		return true;
+	}
+	refs = palloc_array(const SiftPreaggDistRef *, Max(ncells, 1));
+	payloads = palloc_array(const uint8 *, Max(ncells, 1));
 	for (int i = 0; i < ncells; i++)
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[i]);
-		const SiftPreaggDistRef *ref;
-		uint8	   *bytes;
+		const SiftPreaggDistRef *ref = sift_pag_dist(cd, grp, pb->agg[j].idx);
+		const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
 
-		if (pb->agg[j].src == ASRC_DIM_DIST)
-		{
-			out[i].n = (grp->dim_null_mask >> pb->agg[j].idx) & 1 ? 0 : 1;
-			out[i].v = &grp->keys[pb->agg[j].idx];
-			continue;
-		}
-		ref = sift_pag_dist(cd, grp, pb->agg[j].idx);
-		if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_OVERFLOW ||
-			((ref->mode & SIFT_PDIST_MODE_MASK) != SIFT_PDIST_EMPTY && sift_pag_dist_integer(ref->mode & SIFT_PDIST_MODE_MASK) == by_dict))
+		if (mode == SIFT_PDIST_OVERFLOW ||
+			(mode != SIFT_PDIST_EMPTY && sift_pag_dist_integer(mode) == by_dict))
 			return false;
-		bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-		out[i].n = sift_preagg_dist_values(ref, bytes, pa->scratch, SIFT_PAG_DIST_BM_BITS);
+		refs[i] = ref;
+	}
+	sift_preagg_gran_dist_batch_read(gran->rel, gran, refs, ncells, payloads);
+	for (int i = 0; i < ncells; i++)
+	{
+		out[i].n = sift_preagg_dist_values(refs[i], payloads[i], pa->scratch, SIFT_PAG_DIST_BM_BITS);
 		if (out[i].n > SIFT_PAG_DIST_BM_BITS)
 			return false;
 		out[i].v = out[i].n > 0 ? memcpy(palloc(out[i].n * sizeof(int64)), pa->scratch, out[i].n * sizeof(int64)) : NULL;
@@ -544,9 +567,19 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 	for (int j = 0; j < naggs; j++)
 		if (pb->agg[j].src == ASRC_DIST || pb->agg[j].src == ASRC_DIM_DIST)
 		{
-			sets[j] = palloc(Max(ncells, 1) * sizeof(DistSet));
-			if (!read_dist(pa, pb, gran, cells, ncells, j, sets[j]))
-				return false;
+			for (int p = 0; p < j; p++)
+				if (sets[p] != NULL && pb->agg[p].src == pb->agg[j].src &&
+					pb->agg[p].idx == pb->agg[j].idx && pb->agg[p].dist_kind == pb->agg[j].dist_kind)
+				{
+					sets[j] = sets[p];
+					break;
+				}
+			if (sets[j] == NULL)
+			{
+				sets[j] = palloc(Max(ncells, 1) * sizeof(DistSet));
+				if (!read_dist(pa, pb, gran, cells, ncells, j, sets[j]))
+					return false;
+			}
 		}
 	sift_agg_preagg_merge_cells(pa, pb, gran, cells, ncells, acc);
 	for (int j = 0; j < naggs; j++)

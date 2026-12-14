@@ -151,7 +151,7 @@ extern bool sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *
 extern bool sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *bind, const SiftF2GranOffer *offer, const SiftPreaggGran *gran);
 extern bool sift_agg_preagg_granule_visible(const SiftAggPreagg *pa, const SiftF2GranOffer *offer);
 extern const char *sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,
-									 SiftPreaggGran *gran, uint32 base_cells, SiftDeltaStats *cost);
+									 SiftPreaggGran *gran, uint32 base_cells, uint32 *work_cap, SiftDeltaStats *cost);
 extern bool sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *offer);
 extern void sift_agg_preagg_close_stored(SiftAggPreagg *pa);
 

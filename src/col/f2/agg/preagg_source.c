@@ -540,6 +540,20 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 	return record;
 }
 
+const SiftDerivedRecord *
+sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
+{
+	if (stored->live && stored->granularity == SIFT_PREAGG_GRANULE &&
+		!IsolationIsSerializable() && o->snap != NULL && o->snap->snapshot_type == SNAPSHOT_MVCC &&
+		(o->patch == NULL || (o->patch->attnum_bloom & stored->att_bloom) == 0))
+	{
+		SiftDeltaStats dummy = {0};
+
+		return sift_preagg_live_record(stored, o->desc, o->g, &dummy);
+	}
+	return sift_preagg_stored_granule(stored, o);
+}
+
 void
 sift_preagg_stored_scan(SiftPreaggStored *stored)
 {
@@ -583,7 +597,8 @@ sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, S
 		const SiftPendDelIndex *px = parts.seg_pdel[seg];
 		const SiftDerivedRecord *r;
 
-		if (d->level == 0)
+		if (d->level == 0 && !(stored->live && d->nrows >= SIFT_GRANULE_ROWS &&
+							   !(d->flags & SIFT_PART_FLAG_UNFROZEN)))
 			continue;
 		if (parts.vis[i] != SPV_CLEAN && parts.vis[i] != SPV_SETTLED_DV &&
 			!(stored->live && parts.vis[i] == SPV_LIVE_DV && sift_f2_deletes_heard(base, heap, snap)))

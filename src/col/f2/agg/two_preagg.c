@@ -542,7 +542,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		return false;
 	if (!sift_agg_preagg_rows_known(&ctx->u->vet, &ctx->u->vis, o))
 		return false;
-	if ((pb->stored == NULL || pb->stored->granularity != SIFT_PREAGG_GRANULE) &&
+	if ((pb->stored == NULL || !pb->stored->live || pb->stored->granularity != SIFT_PREAGG_GRANULE) &&
 		sift_preagg_dead_rows(o, dead) != 0)
 		return false;
 	if (!sift_agg_preagg_elem_post_vis_ok(o, ctx->pcx, cd,
@@ -563,6 +563,17 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	old = MemoryContextSwitchTo(gran_cx);
 	sift_preagg_gran_read(pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
 							 sift_preagg_stored_slot(pb->record, o->g), &gran);
+	if (gran.ncells > 0 && pb->stored != NULL && pb->stored->live &&
+		pb->stored->granularity == SIFT_PREAGG_GRANULE &&
+		(o->dead != NULL || o->pend_hit || o->patch != NULL ||
+		 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD)))))
+	{
+		SiftPreaggReads reads = {.meas = ~UINT32_C(0),.minmax = ~UINT32_C(0),.float_sum = ~UINT32_C(0),
+			.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0};
+
+		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
+			gran.ncells = 0;
+	}
 	if (gran.ncells > 0)
 	{
 		const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);

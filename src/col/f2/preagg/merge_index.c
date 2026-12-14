@@ -896,39 +896,28 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 	sift_phase_visit(sift_resource_id(col_derived_stream, preagg_index_finish_visits, count));
 	const SiftPreaggIndexSpec *spec = opaque;
 	SiftDerivedLedger *current = &build->ledger;
-	SiftDerivedRecord record = {.link = {.src_gen = SIFT_DERIVED_GLOBAL_GEN}};
+	SiftDerivedRecord record = {.link = {.src_gen = SIFT_DERIVED_GLOBAL_GEN}}, item;
 	const SiftDerivedRecord *prior;
-	SiftDerivedRecord item;
 	SiftPreaggDvState *st = build->am_state;
-	int         n = 0;
-	int         old_members = 0;
-	int         retained = 0;
-	int         added = 0;
-	uint64		total_nrows = 0;
-	uint64		largest = 0;
+	int         n = 0, old_members = 0, retained = 0, added = 0;
+	uint64		total_nrows = 0, largest = 0;
 	bool        incremental;
 
 	if (spec->lookup.decl != NULL || spec->granularity != SIFT_PREAGG_GLOBAL || current->n == 0)
 		return;
 	prior = previous != NULL ? sift_derived_record(previous, SIFT_DERIVED_GLOBAL_GEN) : NULL;
 	for (int i = 0; previous != NULL && i < previous->n; i++)
-	{
-		sift_derived_get(previous, i, &item);
-		old_members += (item.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
-	}
+		old_members += (sift_derived_get(previous, i, &item)->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
 	for (int i = 0; i < current->n; i++)
 	{
 		const SiftDerivedRecord *r = sift_derived_get(current, i, &item);
 
-		if (mergeable(r))
-		{
-			total_nrows += r->part.nrows;
-			largest = Max(largest, r->part.nbytes);
-			if (r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER)
-				retained++;
-			else
-				added++;
-		}
+		if (!mergeable(r))
+			continue;
+		total_nrows += r->part.nrows;
+		largest = Max(largest, r->part.nbytes);
+		retained += (r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
+		added += (r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0;
 	}
 	incremental = prior != NULL && retained == old_members;
 	if (incremental && added == 0 && (st == NULL || st->ndeltas == 0))
@@ -936,19 +925,34 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 	else if (retained + added > 0)
 	{
 		const SiftPart *adjusted = NULL;
-		SiftPartDesc desc;
+		SiftPartDesc desc = {0};
 
-		if (incremental && st != NULL && st->ndeltas > 0)
+		if (!incremental && prior != NULL && previous != NULL && retained > old_members - retained &&
+			!spec->has_non_invertible && bms_is_empty(spec->dict_leaves) && bms_is_empty(spec->image_leaves) &&
+			(st == NULL || st->ndeltas == 0) &&
+			(adjusted = sift_preagg_global_subtract_ledger(index, previous, current, prior, old_members - retained,
+														   spec->plan.ncols, total_nrows, added == 0, &record, &desc)) != NULL)
+		{
+			incremental = true;
+			if (added == 0)
+			{
+				SIFT_PREAGG_STAT_ADD(payload_bytes_written, record.part.nbytes);
+				sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
+			}
+			else
+				largest = Max(largest, desc.nbytes);
+		}
+		else if (incremental && st != NULL && st->ndeltas > 0)
 		{
 			SiftSecInput sec[2];
 			int nsections = 0;
 
-			incremental = sift_preagg_dv_subtract_section(index, st->base_rel, spec, prior,
-														 st->deltas, st->ndeltas, sec, &nsections);
-			if (incremental)
+			if ((incremental = sift_preagg_dv_subtract_section(index, st->base_rel, spec, prior,
+															   st->deltas, st->ndeltas, sec, &nsections)))
 			{
 				SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = spec->plan.ncols,
-					.nrows = total_nrows,.ngranules = 1,.sections = sec,.nsections = nsections,.inline_extent_cap = -1};
+					.nrows = added == 0 ? total_nrows : prior->part.nrows,.ngranules = 1,
+					.sections = sec,.nsections = nsections,.inline_extent_cap = -1};
 
 				if (added == 0)
 				{
@@ -959,11 +963,7 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 					sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
 				}
 				else
-				{
-					in.nrows = prior->part.nrows;
-					adjusted = sift_part_in_memory(index, &in, &desc);
-					largest = Max(largest, desc.nbytes);
-				}
+					largest = Max(largest, (adjusted = sift_part_in_memory(index, &in, &desc), desc.nbytes));
 			}
 		}
 		n = added + (incremental ? 1 : retained);

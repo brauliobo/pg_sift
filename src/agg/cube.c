@@ -179,8 +179,8 @@ agg_cubeable(const SiftAggSpec *spec, const SiftAggCall *a, bool sketches, bool 
 		case SAGG_BOOL_AND:
 			return cls == SAGG_C_BOOL && (a->arg.jleaf == 0 ? a->arg.attno > 0 : paths);
 		case SAGG_COUNT_DISTINCT:
-			return cls == SAGG_C_I32 || (cls == SAGG_C_I64 && (paths || a->arg.typid != NUMERICOID)) || cls == SAGG_C_TEXT ||
-				(paths && (a->arg.typid == UUIDOID || a->arg.typid == BYTEAOID || (a->arg.jleaf > 0 && cls == SAGG_C_BOOL)));
+			return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT ||
+				a->arg.typid == UUIDOID || a->arg.typid == BYTEAOID || cls == SAGG_C_BOOL;
 		case SAGG_GEN_PG:
 			return sketches && sift_agg_agg_sketch(spec, a);
 		default:

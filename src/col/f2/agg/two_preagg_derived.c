@@ -578,7 +578,7 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 			if (cd->dim_kind[d] == SIFT_PDIM_NULLFLAG && nf_dim < 0)
 				nf_dim = d;
 			else if ((cd->dim_kind[d] == SIFT_PDIM_INT64 || sift_agg_preagg_month_dim(cd->dim_kind[d]) ||
-					  cd->dim_kind[d] == SIFT_PDIM_DICT32) &&
+					  sift_preagg_trunc_stride(cd->dim_kind[d]) != 0 || sift_preagg_dict_dim(cd->dim_kind[d])) &&
 					 (is_map || (cd->flags & SIFT_PCUBE_PER_FACT)) && sift_agg_preagg_row_dim_leaf(o, cd->dim_leaf[d]))
 				continue;
 			else
@@ -899,7 +899,7 @@ two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	{
 		if (ctx->bound && ctx->pb.usable && ctx->pb.stored != NULL && !ctx->pb.stored->rejected)
 		{
-			const SiftDerivedRecord *record = sift_preagg_stored_granule(ctx->pb.stored, o);
+			const SiftDerivedRecord *record = sift_preagg_elem_granule(ctx->pb.stored, o);
 
 			if (record != NULL && bind_payload(ctx, o, ctx->pb.stored, record))
 				return;
@@ -910,7 +910,7 @@ two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 
 			if (stored->rejected || (ctx->bound && stored == ctx->pb.stored))
 				continue;
-			record = sift_preagg_stored_granule(stored, o);
+			record = sift_preagg_elem_granule(stored, o);
 			if (record == NULL)
 				continue;
 			if (bind_payload(ctx, o, stored, record))

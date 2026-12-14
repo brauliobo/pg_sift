@@ -10,6 +10,7 @@
 
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/store/schema.h"
 #include "table/f2/col_delta/col_delta.h"
@@ -92,12 +93,75 @@ predicate_rows(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftGran
 }
 
 static bool
-append_row(const SiftF2GranOffer *o, const SiftGranuleView *v, const SiftPreaggCubeDesc *cd,
+live_float(const SiftF2GranOffer *o, const SiftGranuleView *v, int leaf, uint16 row, double *value, bool *null)
+{
+	const SiftColDeltaPatch *p = sift_col_delta_find_row(o->patch, leaf + 1, row);
+
+	if (p == NULL)
+		sift_granule_point_f8(v, leaf, &row, 1, value, null);
+	else
+	{
+		*null = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
+		if (!*null && SIFT_CDCOL_KIND(p->flags) != SIFT_CELL_F8)
+			return false;
+		*value = *null ? 0.0 : p->val.f;
+	}
+	return true;
+}
+
+static bool
+live_dict_code(const SiftF2GranOffer *o, const SiftGranuleView *v, int leaf, uint16 row,
+			   const SiftKeyDict *kd, int64 *code, bool *null)
+{
+	const SiftColDeltaPatch *p = sift_col_delta_find_row(o->patch, leaf + 1, row);
+	const char *bytes;
+	uint32		len;
+
+	if (kd == NULL || kd->d.off == NULL || kd->d.bytes == NULL)
+		return false;
+	if (p == NULL)
+	{
+		SiftStrCell sc;
+
+		sift_granule_point_strs(v, leaf, &row, 1, &sc);
+		*null = sc.isnull;
+		if (*null)
+			return true;
+		bytes = sc.p;
+		len = sc.len;
+	}
+	else
+	{
+		*null = (p->flags & SIFT_CDCOL_IS_NULL) != 0;
+		if (*null)
+			return true;
+		if (SIFT_CDCOL_KIND(p->flags) != SIFT_CELL_STR)
+			return false;
+		bytes = p->val.s;
+		len = p->vlen;
+	}
+	for (uint32 c = 0; c < kd->d.n; c++)
+	{
+		const uint32 off = kd->d.off[c];
+
+		if (kd->d.off[c + 1] - off == len && (len == 0 || memcmp(kd->d.bytes + off, bytes, len) == 0))
+		{
+			*code = (int64) c;
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool
+append_row(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftGranuleView *v, const SiftPreaggCubeDesc *cd,
 		   const SiftPreaggReads *reads, SiftPreaggGran *gran, uint16 row)
 {
+	const PartBind *pb = &pa->pb;
 	SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) sift_pag_group(cd, gran->cells, gran->ncells++);
 	int bin = SIFT_PAG_NBINS;
 	int64 x;
+	double f;
 	bool null;
 
 	sift_phase_visit(sift_resource_id(col_preagg_overlay, append_row_visits, count));
@@ -105,38 +169,109 @@ append_row(const SiftF2GranOffer *o, const SiftGranuleView *v, const SiftPreaggC
 	grp->row_count = 1;
 	for (int d = 0; d < cd->ndims; d++)
 	{
-		if (cd->dim_kind[d] != SIFT_PDIM_INT64 || !live_value(o, v, cd->dim_leaf[d], row, &x, &null))
+		const SiftPreaggDimKind dk = cd->dim_kind[d];
+
+		if (dk == SIFT_PDIM_DICT32)
+		{
+			if (!live_dict_code(o, v, cd->dim_leaf[d], row, &pb->dict[d], &x, &null))
+				return false;
+		}
+		else if (dk == SIFT_PDIM_INT64 || dk == SIFT_PDIM_NULLFLAG || dk == SIFT_PDIM_MONTH ||
+				 sift_preagg_trunc_stride(dk) != 0)
+		{
+			if (!live_value(o, v, cd->dim_leaf[d], row, &x, &null))
+				return false;
+			if (dk == SIFT_PDIM_NULLFLAG)
+			{
+				x = !null;
+				null = false;
+			}
+			else if (!null && dk == SIFT_PDIM_MONTH)
+			{
+				if (x < SIFT_PAG_MONTH_DAY_MIN || x > SIFT_PAG_MONTH_DAY_MAX)
+					return false;
+				x = sift_pag_date_month((int32) x);
+			}
+			else if (!null && sift_preagg_trunc_stride(dk) != 0 && !sift_preagg_trunc_value(dk, x, &x))
+				return false;
+		}
+		else
 			return false;
 		if (null)
-			grp->dim_null_mask |= 1 << d;
+			grp->dim_null_mask |= (uint16) (1U << d);
 		else
 			grp->keys[d] = x;
 	}
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
 		SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(cd, grp, m);
+		const SiftPreaggMeasKind mk = cd->meas_kind[m];
 
 		if (!((reads->meas >> m) & 1) && cd->bin_meas != m + 1)
 			continue;
-		if (cd->meas_kind[m] != SIFT_PMEAS_INT64 || !live_value(o, v, cd->meas_leaf[m], row, &x, &null))
-			return false;
-		if (null)
-			continue;
-		sift_preagg_add_i64(pm, x);
-		if (cd->bin_meas == m + 1)
+		if (mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8)
 		{
-			bin = sift_pag_bin_i64(cd->bin_cut, x);
-			((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[bin]++;
+			if (!live_float(o, v, cd->meas_leaf[m], row, &f, &null))
+				return false;
+			if (null)
+				continue;
+			sift_preagg_add_f8(pm, f, true, mk == SIFT_PMEAS_F4);
+			if (cd->bin_meas == m + 1)
+			{
+				bin = sift_pag_bin_f8(cd->bin_cut, f);
+				((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[bin]++;
+			}
 		}
+		else if (mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64)
+		{
+			if (!live_value(o, v, cd->meas_leaf[m], row, &x, &null))
+				return false;
+			if (null)
+				continue;
+			sift_preagg_add_i64(pm, x);
+			if (mk == SIFT_PMEAS_NUM64)
+			{
+				pm->flags |= SIFT_PM_IS_NUM64;
+				pm->scale = o->schema->cols[cd->meas_leaf[m]].scale;
+			}
+			if (cd->bin_meas == m + 1)
+			{
+				bin = sift_pag_bin_i64(cd->bin_cut, x);
+				((SiftPreaggBins *) sift_pag_bins(cd, grp))->n[bin]++;
+			}
+		}
+		else
+			return false;
 	}
 	for (int d = 0; d < cd->ndistinct; d++)
 	{
 		const int slot = cd->bin_meas ? d * (SIFT_PAG_NBINS + 1) + bin : d;
 		SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, slot);
 		const uint8 one = 1;
+		int			agg_j = -1;
 
 		if (!((reads->dist >> d) & 1))
 			continue;
+		for (int j = 0; j < pa->spec->naggs; j++)
+			if (pb->agg[j].src == ASRC_DIST && pb->agg[j].idx == d)
+			{
+				agg_j = j;
+				break;
+			}
+		if (agg_j >= 0 && sift_preagg_dict_dim(pb->agg[agg_j].dist_kind))
+		{
+			uint32		code32;
+
+			if (!live_dict_code(o, v, cd->dist_leaf[d], row, &pb->dist_dict[agg_j], &x, &null))
+				return false;
+			if (null)
+				continue;
+			code32 = (uint32) x;
+			*ref = (SiftPreaggDistRef) {.off = gran->dist.len,.len = sizeof(code32),
+				.mode = SIFT_PDIST_U32_LIST | SIFT_PDIST_PATCHED,.count = 1};
+			sift_part_buf_append(&gran->dist, &code32, sizeof(code32));
+			continue;
+		}
 		if (!live_value(o, v, cd->dist_leaf[d], row, &x, &null))
 			return false;
 		if (null)
@@ -174,6 +309,7 @@ changed_rows(const SiftPreaggStored *stored, const SiftColDeltaGranMap *patch, u
 
 typedef struct LiveFold
 {
+	const SiftAggPreagg *pa;
 	const SiftF2GranOffer *offer;
 	const SiftGranuleView *view;
 	const SiftPreaggCubeDesc *cube;
@@ -203,7 +339,7 @@ live_apply(void *work, const void *batch, int sign, void *ctx)
 	}
 	else
 		for (int i = 0; i < f->insert; i++)
-			if (!append_row(f->offer, f->view, f->cube, f->reads, gran, rows[i]))
+			if (!append_row(f->pa, f->offer, f->view, f->cube, f->reads, gran, rows[i]))
 				return SIFT_DELTA_UNSUPPORTED_PATCH;
 	*f->reads->peak_bytes = Max(*f->reads->peak_bytes, MemoryContextMemAllocated(f->cx, true));
 	return f->masks + *f->reads->peak_bytes > f->limit ? SIFT_DELTA_OVERLAY_MEMORY_LIMIT_SLUG : NULL;
@@ -220,7 +356,7 @@ live_release(void *summary)
 
 const char *
 sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,
-					 SiftPreaggGran *gran, uint32 base_cells, SiftDeltaStats *cost)
+					 SiftPreaggGran *gran, uint32 base_cells, uint32 *work_cap, SiftDeltaStats *cost)
 {
 	const PartBind *pb = &pa->pb;
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
@@ -236,8 +372,12 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	const bool partial = RelationGetIndexPredicate(pa->stored.index) != NIL;
 	const Size limit = (Size) work_mem * 1024;
 	const Size masks = sizeof(prior) + sizeof(dead) + sizeof(changed) + sizeof(ignored) + 2 * sizeof(rows);
+	const uint64 max_total = work_cap != NULL ? (uint64) SIFT_PREAGG_DEAD_MAX * 8 : SIFT_PREAGG_DEAD_MAX;
 	Size bytes, reserve, peak = 0;
 	SiftPreaggReads reads = pb->reads;
+	SiftPartDict cdict[SIFT_PREAGG_MAX_DIMS];
+	const SiftPartDict *cdict_ptrs[SIFT_PREAGG_MAX_DIMS] = {0};
+	bool has_cdict = false;
 	bool *want;
 	SiftGranuleView view;
 
@@ -269,19 +409,31 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	}
 	if (n == 0)
 		return NULL;
-	if (!sift_preagg_delta_ok(o->gd->nrows, n) || cost->updates + cost->deletes + n > SIFT_PREAGG_DEAD_MAX)
+	if (!sift_preagg_delta_ok(o->gd->nrows, n) || cost->updates + cost->deletes + n > max_total)
 		return SIFT_DELTA_ROW_LIMIT_SLUG;
+	for (int j = 0; j < pa->spec->naggs; j++)
+		if (pb->agg[j].src == ASRC_HLL)
+			reads.sketches = true;
 	if (!pa->stored.live || o->phys != NULL || cd->flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT) ||
-		cd->nsketches || pb->reads.float_sum)
+		(cd->nsketches && reads.sketches))
 		return "unsupported_cube";
 	for (int d = 0; d < cd->ndims; d++)
-		if (sift_preagg_dict_dim(cd->dim_kind[d]))
+	{
+		if (cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
 			return "unsupported_dimension";
-	for (int j = 0; j < pa->spec->naggs; j++)
-		if (pb->agg[j].src == ASRC_DIST && sift_preagg_dict_dim(pb->agg[j].dist_kind))
-			return "unsupported_distinct";
+		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pb->dict[d].d.off != NULL)
+		{
+			cdict[d] = (SiftPartDict) {.n = pb->dict[d].d.n,.off = (uint32 *) pb->dict[d].d.off,
+				.bytes = (char *) pb->dict[d].d.bytes};
+			cdict_ptrs[d] = &cdict[d];
+			has_cdict = true;
+		}
+	}
+	if (has_cdict)
+		reads.cell_dict = cdict_ptrs;
 	bytes = (Size) (gran->ncells + add) * sift_pag_cell_size(cd);
-	reserve = masks + MemoryContextMemAllocated(pa->gcx, true) + o->gd->data_len + 2 * bytes + gran->dist.cap +
+	reserve = masks + MemoryContextMemAllocated(pa->gcx, true) + o->gd->data_len +
+		(work_cap != NULL && *work_cap >= gran->ncells + add ? 0 : 2 * bytes) + gran->dist.cap +
 		(Size) gran->ncells * (4 * sizeof(int32) + sift_pag_cell_ndist(cd) * sizeof(void *)) +
 		(Size) n * (cd->ndims + cd->nmeasures + cd->ndistinct) * (sizeof(int64) + sizeof(bool));
 	for (const SiftColDeltaGranMap *map = o->patch; map != NULL; map = map->under)
@@ -309,12 +461,47 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 				insert[ni++] = rows[i];
 	}
 	reads.peak_bytes = &peak;
-	work.cells = palloc(bytes);
-	memcpy(work.cells, gran->cells, (Size) gran->ncells * sift_pag_cell_size(cd));
-	work.dist = (SiftPartBuf) {0};
-	sift_part_buf_append(&work.dist, gran->dist.data, gran->dist.len);
-	reason = sift_delta_fold(&ops, gran, &work, nr ? remove : NULL, ni ? insert : NULL,
-							 &(LiveFold) {o, &view, cd, &reads, base_cells, nr, ni, limit, masks, pa->gcx});
+	if (work_cap != NULL)
+	{
+		const uint32 need = gran->ncells + (uint32) ni;
+		const uint32 csize = sift_pag_cell_size(cd);
+
+		if (*work_cap == 0)
+		{
+			uint32		ncap = Max(need, gran->ncells + 64);
+			void	   *copy = palloc((Size) ncap * csize);
+			SiftPartBuf dist = {0};
+
+			memcpy(copy, gran->cells, (Size) gran->ncells * csize);
+			sift_part_buf_append(&dist, gran->dist.data, gran->dist.len);
+			gran->cells = copy;
+			gran->dist = dist;
+			*work_cap = ncap;
+		}
+		else if (need > *work_cap)
+		{
+			uint32		ncap = Max(need, *work_cap * 2);
+
+			gran->cells = repalloc(gran->cells, (Size) ncap * csize);
+			*work_cap = ncap;
+		}
+		{
+			LiveFold	lf = {pa, o, &view, cd, &reads, base_cells, nr, ni, limit, masks, pa->gcx};
+
+			reason = nr ? live_apply(gran, remove, -1, &lf) : NULL;
+			if (reason == NULL && ni)
+				reason = live_apply(gran, insert, 1, &lf);
+		}
+	}
+	else
+	{
+		work.cells = palloc(bytes);
+		memcpy(work.cells, gran->cells, (Size) gran->ncells * sift_pag_cell_size(cd));
+		work.dist = (SiftPartBuf) {0};
+		sift_part_buf_append(&work.dist, gran->dist.data, gran->dist.len);
+		reason = sift_delta_fold(&ops, gran, &work, nr ? remove : NULL, ni ? insert : NULL,
+								 &(LiveFold) {pa, o, &view, cd, &reads, base_cells, nr, ni, limit, masks, pa->gcx});
+	}
 	cost->peak = Max(cost->peak, masks + peak);
 	if (reason)
 		return reason;
@@ -322,4 +509,91 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	cost->deletes += n - add;
 	cost->granules++;
 	return NULL;
+}
+
+bool
+sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+							   const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+							   const SiftKeyDict *dicts, const SiftPreaggReads *reads_in,
+							   SiftPreaggGran *gran)
+{
+	uint64		prior[SIFT_DV_MASK_WORDS] = {0};
+	uint64		dead[SIFT_DV_MASK_WORDS] = {0};
+	uint16		rows[SIFT_PREAGG_DEAD_MAX];
+	uint16		n = 0;
+	SiftPreaggReads reads;
+	SiftPartDict cdict[SIFT_PREAGG_MAX_DIMS];
+	const SiftPartDict *cdict_ptrs[SIFT_PREAGG_MAX_DIMS] = {0};
+	bool		has_cdict = false;
+	bool	   *want;
+	SiftGranuleView view;
+
+	if (stored != NULL)
+	{
+		if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
+			return false;
+		if (record != NULL && (record->link.flags & SIFT_DERIVED_BATCH_CD))
+		{
+			const SiftPreaggCdDigest cur = sift_preagg_cd_granule_digest(o->patch, stored->att_bloom,
+																		 stored->inputs, stored->binding.store);
+			const SiftPreaggCdDigest applied = sift_preagg_cd_slot(sift_preagg_stored_cd(stored, record),
+																   o->g - record->granule);
+
+			if (!sift_preagg_cd_equal(cur, applied))
+				return false;
+		}
+		if (record != NULL && record->link.src_ndead > 0)
+		{
+			const SiftDvGran *bg;
+
+			if (stored->granularity != SIFT_PREAGG_GRANULE ||
+				(record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV)))
+				return sift_preagg_stored_granule(stored, o) != NULL;
+			bg = sift_preagg_gran_baseline(stored, record, o);
+			if (bg == NULL)
+				return false;
+			sift_dv_mask64(bg, NULL, prior);
+		}
+	}
+	if (o->dead != NULL)
+		sift_dv_mask64(o->dead, o->snap, dead);
+	if (!sift_preagg_pending_mask(o, dead))
+		return false;
+	for (int w = 0; w < (o->gd->nrows + 63) / 64; w++)
+	{
+		uint64		mask = dead[w] & ~prior[w];
+
+		if (prior[w] & ~dead[w])
+			return false;
+		while (mask)
+		{
+			const int	b = pg_rightmost_one_pos64(mask);
+
+			if (n == SIFT_PREAGG_DEAD_MAX)
+				return false;
+			rows[n++] = (uint16) (w * 64 + b);
+			mask &= mask - 1;
+		}
+	}
+	if (n == 0)
+		return true;
+	if (!sift_preagg_delta_ok(o->gd->nrows, n) || o->phys != NULL)
+		return false;
+	if (stored != NULL && (!stored->live || RelationGetIndexPredicate(stored->index) != NIL))
+		return false;
+	reads = *reads_in;
+	for (int d = 0; dicts != NULL && d < cd->ndims; d++)
+		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && dicts[d].d.off != NULL)
+		{
+			cdict[d] = (SiftPartDict) {.n = dicts[d].d.n,.off = (uint32 *) dicts[d].d.off,
+				.bytes = (char *) dicts[d].d.bytes};
+			cdict_ptrs[d] = &cdict[d];
+			has_cdict = true;
+		}
+	if (has_cdict)
+		reads.cell_dict = cdict_ptrs;
+	want = palloc0_array(bool, o->part->hdr.ncols);
+	sift_preagg_v2_subtract_cols(cd, &reads, want);
+	view = sift_agg_correction_view(o, want);
+	return sift_preagg_v2_subtract(cd, gran, &view, rows, n, &reads);
 }

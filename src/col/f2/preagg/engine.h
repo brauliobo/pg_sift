@@ -18,10 +18,10 @@ typedef void (*SiftPreaggGroupInit)(const void *key, uint64 group);
 
 extern uint64 sift_preagg_engine_group(SiftPreaggEngine *engine, uint64 hash, const void *key,
 									   SiftPreaggKeyEqual equal, SiftPreaggGroupInit init, uint64 limit);
-extern uint64 sift_preagg_key_hash(uint8 nullmask, const int64 *key, int ndims);
+extern uint64 sift_preagg_key_hash(uint16 nullmask, const int64 *key, int ndims);
 
 static inline int
-sift_preagg_key_cmp(uint8 xnull, const int64 *x, uint8 ynull, const int64 *y, int ndims)
+sift_preagg_key_cmp(uint16 xnull, const int64 *x, uint16 ynull, const int64 *y, int ndims)
 {
 	if (xnull != ynull)
 		return xnull < ynull ? -1 : 1;

@@ -331,7 +331,9 @@ capture_epochs(Relation base, const SiftPlanSnapshot *plan, SiftDerivedLedger *l
 
 	for (int i = 0; i < plan->npartitions; i++)
 		for (int j = 0; j < plan->partlists[i].nparts; j++)
-			n += plan->partlists[i].parts[j].level > 0;
+			n += plan->partlists[i].parts[j].level > 0 ||
+				(plan->partlists[i].parts[j].nrows >= SIFT_GRANULE_ROWS &&
+				 !(plan->partlists[i].parts[j].flags & SIFT_PART_FLAG_UNFROZEN));
 	ledger->validated.version = plan->manifest_version;
 	ledger->epochs = palloc_array(SiftDerivedEpoch, Max(1, n));
 	for (int i = 0; i < plan->npartitions; i++)
@@ -342,7 +344,7 @@ capture_epochs(Relation base, const SiftPlanSnapshot *plan, SiftDerivedLedger *l
 		{
 			SiftPartDesc part = list->parts[j];
 
-			if (!part.level)
+			if (!part.level && !(part.nrows >= SIFT_GRANULE_ROWS && !(part.flags & SIFT_PART_FLAG_UNFROZEN)))
 				continue;
 			sift_dv_refresh_desc(base, &part);
 			sift_derived_epoch_add(ledger, list->part_id, &part);

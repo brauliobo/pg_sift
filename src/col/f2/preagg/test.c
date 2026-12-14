@@ -51,7 +51,7 @@ typedef struct OMeas
 
 typedef struct OGrp
 {
-	uint8		mask;
+	uint16		mask;
 	int64		key[SIFT_PREAGG_MAX_DIMS];
 	uint64		rows;
 	OMeas		m[SIFT_PREAGG_MAX_MEAS];

@@ -259,7 +259,7 @@ lookup_key_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoLookupKey *ke
 }
 
 static uint64
-comp_hash(const SiftPreaggCubeDesc *cd, uint8 nullmask, const int64 *keys, int64 fval)
+comp_hash(const SiftPreaggCubeDesc *cd, uint16 nullmask, const int64 *keys, int64 fval)
 {
 	uint64		h = sift_fmix64((uint64) nullmask ^ (uint64) fval);
 

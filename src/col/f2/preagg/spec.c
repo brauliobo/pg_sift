@@ -463,25 +463,36 @@ add_sketches(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int group, con
 }
 
 static void
-list_rollups(SiftPreaggPlan *plan, int first_out)
+per_fact_rollups(SiftPreaggPlan *plan, const int *elem_dims, int nelem)
 {
 	const SiftPreaggCubeDesc *full = &plan->cube[0];
 
-	for (int k = 1; k <= 2; k++)
+	for (int k = 1; k <= nelem && plan->ncubes < SIFT_PREAGG_MAX_CUBES; k++)
 	{
-		SiftPreaggCubeDesc *c = &plan->cube[k];
+		SiftPreaggCubeDesc *c = &plan->cube[plan->ncubes];
+		const int	drop_from = nelem - k;
 
 		*c = *full;
 		c->ndims = 0;
 		for (int d = 0; d < full->ndims; d++)
-			if (full->dim_leaf[d] <= first_out - (k - 1))
+		{
+			bool		drop = false;
+
+			for (int j = drop_from; j < nelem; j++)
+				if (full->dim_leaf[d] == elem_dims[j])
+				{
+					drop = true;
+					break;
+				}
+			if (!drop)
 			{
 				c->dim_leaf[c->ndims] = full->dim_leaf[d];
 				c->dim_kind[c->ndims++] = full->dim_kind[d];
 			}
-		memcpy(plan->sketches[k], plan->sketches[0], sizeof(plan->sketches[k]));
+		}
+		memcpy(plan->sketches[plan->ncubes], plan->sketches[0], sizeof(plan->sketches[plan->ncubes]));
+		plan->ncubes++;
 	}
-	plan->ncubes = 3;
 }
 
 static const char *
@@ -591,9 +602,11 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		{
 			if (c->nmeasures == 0 || schema->cols[c->meas_leaf[0]].parent != paths.group)
 				return "Mapped per_fact rollups require an element measure.";
-			list_rollups(&s->plan, schema->ncols);
 		}
 	}
+	if ((c->flags & SIFT_PCUBE_PER_FACT) && d.paths.per_fact && d.paths.ndims >= 1 &&
+		c->nmeasures > 0 && schema->cols[c->meas_leaf[0]].parent == paths.group)
+		per_fact_rollups(&s->plan, paths.dim, d.paths.ndims);
 	return NULL;
 }
 

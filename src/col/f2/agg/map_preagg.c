@@ -651,7 +651,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		sift_preagg_note_miss(&m->misses, o->rel, "unsettled_visibility", true);
 		return false;
 	}
-	if ((pb->stored == NULL || pb->stored->granularity != SIFT_PREAGG_GRANULE) &&
+	if ((pb->stored == NULL || !pb->stored->live || pb->stored->granularity != SIFT_PREAGG_GRANULE) &&
 		sift_preagg_dead_rows(o, dead) != 0)
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, "dead_rows_in_granule", true);
@@ -681,6 +681,17 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);
 	sift_preagg_gran_read(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube, sift_preagg_stored_slot(pb->record, o->g), &gran);
+	if (gran.ncells > 0 && pb->stored != NULL && pb->stored->live &&
+		pb->stored->granularity == SIFT_PREAGG_GRANULE &&
+		(o->dead != NULL || o->pend_hit || o->patch != NULL ||
+		 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD)))))
+	{
+		SiftPreaggReads reads = {.meas = ~UINT32_C(0),.minmax = ~UINT32_C(0),.float_sum = ~UINT32_C(0),
+			.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = pb->is_per_fact};
+
+		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
+			gran.ncells = 0;
+	}
 	if (gran.ncells > 0)
 	{
 		if (pb->has_dist && !dist_gran_ok(m, o, cd, &gran))

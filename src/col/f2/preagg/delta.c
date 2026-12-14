@@ -810,7 +810,7 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 				scratch;
 	bool		ok = false;
 
-	if ((nrows != 0 && cd->nsketches != 0) || (per_fact && (cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0))
+	if ((nrows != 0 && cd->nsketches != 0 && reads->sketches) || (per_fact && (cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0))
 		return false;
 	old = CurrentMemoryContext;
 	scratch = sift_mem_allocset_create(old, "sift preagg subtract");

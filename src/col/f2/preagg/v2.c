@@ -26,7 +26,7 @@ typedef struct Grp
 {
 	uint64		rows;
 	uint64		fact_count;
-	uint8		nullmask;
+	uint16		nullmask;
 	uint8		flags;
 	int64		key[SIFT_PREAGG_MAX_DIMS];
 	SiftPreaggMeasure	   *m;
@@ -116,7 +116,7 @@ typedef struct GranuleKey
 {
 	GranCtx    *granule;
 	const int64 *key;
-	uint8		nullmask;
+	uint16		nullmask;
 } GranuleKey;
 
 static bool
@@ -155,7 +155,7 @@ granule_group_init(const void *probe, uint64 id)
 }
 
 static Grp *
-group_of(GranCtx *x, uint8 nullmask, const int64 *key)
+group_of(GranCtx *x, uint16 nullmask, const int64 *key)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
 	const uint64 hash = sift_preagg_key_hash(nullmask, key, cd->ndims);
@@ -482,7 +482,7 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows, const bool *selected)
 		for (int e = first - row_dim; e < end; e++)
 		{
 			int64		key[SIFT_PREAGG_MAX_DIMS] = {0};
-			uint8		nullmask = 0;
+			uint16		nullmask = 0;
 			Grp		   *g;
 
 			for (int d = 0; d < cd->ndims; d++)
@@ -490,7 +490,7 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows, const bool *selected)
 				const SiftColIn *c = &x->cols[cd->dim_leaf[d]];
 
 				if ((c->group1 != 0 && e < first) || !col_value(c, cd->dim_kind[d], c->group1 == 0 ? r : e, &key[d]))
-					nullmask |= (uint8) (1 << d);
+					nullmask |= (uint16) (1U << d);
 			}
 			g = group_of(x, nullmask, key);
 			if (g == NULL)

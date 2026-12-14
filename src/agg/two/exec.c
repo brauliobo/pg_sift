@@ -220,9 +220,6 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 								  sift_two_unused_left_dim(ist->spec->ext, css->custom_ps), true, true,
 								  spine_cell_keys, spine_join_keys, plan_out))
 		return false;
-	for (int j = 0; j < plan_out->base.naggs; j++)
-		if (plan_out->base.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
-			return false;
 	plan_out->dead_lookup.dim_states = css->custom_ps;
 	if (plan_out->mapped_raw_leaf >= 0)
 		sift_two_bind_dead_lookup_plan(&ist->spec->ext->dim[plan_out->dead_left_dim],

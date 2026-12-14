@@ -374,7 +374,8 @@ visit_parts(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailVie
 		for (uint32 i = 0; i < page.n; i++)
 		{
 			const SiftPartDesc *d = &page.parts[i];
-			if (d->level == 0)
+			if (d->level == 0 && !(d->nrows >= SIFT_GRANULE_ROWS &&
+								   !(d->flags & SIFT_PART_FLAG_UNFROZEN)))
 				continue;
 			if (s->consumed >= s->limit)
 			{

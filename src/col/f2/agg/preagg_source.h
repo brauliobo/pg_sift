@@ -83,6 +83,13 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 
 extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc);
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
+extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
+struct SiftKeyDict;
+struct SiftPreaggReads;
+extern bool sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+										   const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+										   const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in,
+										   SiftPreaggGran *gran);
 
 static inline const SiftDerivedRecord *
 sift_preagg_bind_record(SiftDerivedRecord *bound, const SiftDerivedRecord *record)

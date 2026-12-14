@@ -41,5 +41,15 @@ extern bool sift_preagg_merge_dictionary(const SiftPartDict *const *source, int 
 extern void *sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int nparts,
 									SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts,
 									uint64 *len);
+/* Subtract retired global member parts from an invertible global rollup section. */
+extern void *sift_preagg_global_subtract_parts(Relation rel, const SiftPreaggPart *prior,
+											   const SiftPreaggPart *const *retired, int nretired, uint64 *len);
+struct SiftDerivedLedger;
+struct SiftDerivedRecord;
+extern const SiftPart *sift_preagg_global_subtract_ledger(Relation index, const struct SiftDerivedLedger *previous,
+														  const struct SiftDerivedLedger *current,
+														  const struct SiftDerivedRecord *prior, int nret,
+														  int ncols, uint64 total_nrows, bool write_direct,
+														  struct SiftDerivedRecord *out_record, SiftPartDesc *out_desc);
 
 #endif

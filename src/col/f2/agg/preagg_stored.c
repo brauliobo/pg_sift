@@ -99,8 +99,8 @@ dv_gran_matches(const SiftDvGran *baseline, const SiftDvGran *dead, Snapshot sna
 }
 
 static const char *
-adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const LivePart *p, const SiftF2GranOffer *filter,
-			SiftDeltaStats *cost)
+adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, uint32 *work_cap, const LivePart *p,
+			const SiftF2GranOffer *filter, SiftDeltaStats *cost)
 {
 	const SiftPartDesc *desc = p->desc;
 	SiftF2GranOffer o = *filter;
@@ -161,8 +161,8 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 				continue;
 			}
 		}
-		if (o.patch || o.dead || baseline || o.pend_hit)
-			reason = sift_agg_preagg_live(pa, &o, baseline, gran, base_cells, cost);
+		if (o.patch || (o.dead != NULL && o.dead->ndead > 0) || baseline || o.pend_hit)
+			reason = sift_agg_preagg_live(pa, &o, baseline, gran, base_cells, work_cap, cost);
 	}
 	sift_f2_delta_ops.close(&reader);
 	sift_f2_pin_unhold(pin);
@@ -180,11 +180,12 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 	if (parts != NULL)
 	{
 		const uint32 base_cells = gran->ncells;
+		uint32		work_cap = 0;
 
 		for (int i = 0; i < count && reason == NULL; i++)
 			if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN ||
 				(parts[i].record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER))
-				reason = adjust_part(pa, gran, base_cells, &parts[i], o, cost);
+				reason = adjust_part(pa, gran, base_cells, &work_cap, &parts[i], o, cost);
 	}
 	else if (o->gd != NULL && pa->stored.live &&
 			 (o->patch || o->pend_hit || o->dead || record->link.src_ndead ||
@@ -218,7 +219,7 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 		}
 		if (reason == NULL)
 		{
-			reason = sift_agg_preagg_live(pa, o, baseline, gran, gran->ncells, cost);
+			reason = sift_agg_preagg_live(pa, o, baseline, gran, gran->ncells, NULL, cost);
 			cost->parts = cost->granules && pa->last_corrected_gen != o->desc->part_gen;
 		}
 	}
@@ -426,8 +427,6 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 		return NULL;
 	if (!RecoveryInProgress() && sift_stage_has_pending(base))
 		sift_stage_flush(base);
-	if (sift_stage_has_pending(base))
-		return NULL;
 	plan = sift_plan_cache_get(base, CurrentMemoryContext);
 	store = sift_f2_store_open(base);
 	if (heap == base)

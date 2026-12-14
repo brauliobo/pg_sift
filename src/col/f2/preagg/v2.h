@@ -29,9 +29,9 @@
 #define SIFT_PREAGG_SKETCH_VERSION	3
 #define SIFT_PREAGG_PACKED_VERSION	4
 #define SIFT_PREAGG_MAX_CUBES	48
-#define SIFT_PREAGG_MAX_DIMS	8
-#define SIFT_PREAGG_MAX_MEAS	8
-#define SIFT_PREAGG_MAX_DIST	4
+#define SIFT_PREAGG_MAX_DIMS	16
+#define SIFT_PREAGG_MAX_MEAS	16
+#define SIFT_PREAGG_MAX_DIST	8
 #define SIFT_PREAGG_MAX_SKETCHES SIFT_PREAGG_MAX_MEAS
 #define SIFT_PREAGG_MAX_OFF		PG_UINT32_MAX
 #define SIFT_DERIVED_LEAF_BASE 0xFF00
@@ -194,7 +194,7 @@ typedef struct SiftPreaggCubeDesc
 	double		bin_cut[2];		/* the cuts c0 < c1 of the option buckets, finite (integers for an integer measure) */
 } SiftPreaggCubeDesc;
 
-StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 96, "SiftPreaggCubeDesc must be 96 bytes");
+StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 152, "SiftPreaggCubeDesc must be 152 bytes");
 
 static inline uint64
 sift_pag_sketches_offset(const SiftPreaggCubeDesc *cd, uint32 ngranules)
@@ -270,14 +270,14 @@ StaticAssertDecl(sizeof(SiftPreaggMeasure) == 48, "SiftPreaggMeasure must be 48 
 typedef struct SiftPreaggGroupHdr
 {
 	uint64		row_count;		/* count(*) of the group, rows with a NULL measure included */
-	uint8		dim_null_mask;	/* bit d: dimension d is NULL */
+	uint16		dim_null_mask;	/* bit d: dimension d is NULL */
 	uint8		flags;			/* SIFT_PGRP_* */
-	uint16		pad;
+	uint8		pad;
 	uint32		pad2;
 	int64		keys[SIFT_PREAGG_MAX_DIMS];	/* the unused and the NULL ones 0; a string is the zero-extended code */
 } SiftPreaggGroupHdr;
 
-StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 80, "SiftPreaggGroupHdr must be 80 bytes");
+StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 144 bytes");
 
 #define SIFT_PDIST_EMPTY		0
 #define SIFT_PDIST_DICT_BM		1	/* a bitmap over the codes [0, n) of the dictionary of the part */
@@ -785,6 +785,8 @@ extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cu
 extern uint8 *sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len);
 extern uint8 *sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref);
 extern uint8 *sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref);
+extern void sift_preagg_gran_dist_batch_read(Relation rel, const SiftPreaggGran *gran,
+											 const SiftPreaggDistRef *const *refs, int n, const uint8 **out);
 
 /* The values of the set: the codes (U32_LIST, DICT_BM) or the integers (I64_LIST), ascending; at most cap of them, else cap + 1 */
 /* The same decoder on a compute thread: UINT32_MAX for a malformed list. */

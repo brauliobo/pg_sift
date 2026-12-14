@@ -4,6 +4,7 @@
 
 #include "agg/stats.h"
 
+#include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/engine.h"
@@ -595,4 +596,158 @@ sift_preagg_merge_parts(const SiftPreaggMergePart *parts, int n, SiftPreaggGranu
 			ng += src->hdr.ngranules;
 	}
 	return sift_preagg_merge_inputs(read_part, parts, n, ng, flags, granularity, dicts, len);
+}
+
+static int
+find_sorted_cell(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, const SiftPreaggGroupHdr *key)
+{
+	uint32		lo = 0,
+				hi = ncells;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+		const SiftPreaggGroupHdr *cand = sift_pag_group(cd, cells, mid);
+		const int	c = sift_preagg_key_cmp(cand->dim_null_mask, cand->keys, key->dim_null_mask, key->keys, cd->ndims);
+
+		if (c == 0)
+			return (int) mid;
+		if (c < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return -1;
+}
+
+void *
+sift_preagg_global_subtract_parts(Relation rel, const SiftPreaggPart *prior,
+								  const SiftPreaggPart *const *retired, int nretired, uint64 *len)
+{
+	SiftPreaggCubeDesc cd;
+	SiftPreaggSketchSpec sketches[1][SIFT_PREAGG_MAX_SKETCHES] = {{{0}}};
+	MemoryContext outer = CurrentMemoryContext;
+	MemoryContext cx;
+	SiftPreaggGran base = {0};
+	uint32		csize;
+	uint32		first[2] = {0, 0};
+	uint32	   *first_ptr = first;
+	SiftPartBuf cells = {0};
+	SiftPartBuf dist = {0};
+	void	   *result = NULL;
+
+	*len = 0;
+	if (prior == NULL || prior->hdr.ncubes != 1 || prior->hdr.ngranules != 1 || nretired <= 0)
+		return NULL;
+	cd = prior->cube[0];
+	if (cd.ndistinct != 0 || cd.nsketches != 0 || cd.bin_meas != 0 ||
+		(cd.flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT)) != 0)
+		return NULL;
+	for (int d = 0; d < cd.ndims; d++)
+		if (sift_preagg_dict_dim(cd.dim_kind[d]))
+			return NULL;
+	for (int m = 0; m < cd.nmeasures; m++)
+		if (cd.meas_kind[m] != SIFT_PMEAS_INT64 && cd.meas_kind[m] != SIFT_PMEAS_NUM64)
+			return NULL;
+	cx = sift_mem_allocset_create(outer, "sift preagg global subtract");
+	MemoryContextSwitchTo(cx);
+	sift_preagg_gran_read(rel, prior, 0, 0, &base);
+	csize = sift_pag_cell_size(&cd);
+	for (int r = 0; r < nretired; r++)
+	{
+		SiftPreaggGran rem = {0};
+
+		if (retired[r] == NULL || retired[r]->hdr.ncubes != 1 || retired[r]->hdr.ngranules != 1)
+			goto done;
+		sift_preagg_gran_read(rel, retired[r], 0, 0, &rem);
+		for (uint32 i = 0; i < rem.ncells; i++)
+		{
+			const SiftPreaggGroupHdr *rc = sift_pag_group(&cd, rem.cells, i);
+			const int	at = find_sorted_cell(&cd, base.cells, base.ncells, rc);
+			SiftPreaggGroupHdr *pc;
+
+			if (at < 0)
+				goto done;
+			pc = (SiftPreaggGroupHdr *) sift_pag_group(&cd, base.cells, (uint32) at);
+			if (pc->row_count < rc->row_count)
+				goto done;
+			pc->row_count -= rc->row_count;
+			for (int m = 0; m < cd.nmeasures; m++)
+			{
+				SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(&cd, pc, m);
+				const SiftPreaggMeasure *rm = sift_pag_measure(&cd, rc, m);
+				uint64		plo = (uint64) pm->u.i.sum_lo;
+				uint64		rlo = (uint64) rm->u.i.sum_lo;
+				int64		borrow = plo < rlo ? 1 : 0;
+
+				if (pm->count_nonnull < rm->count_nonnull ||
+					(pm->flags & SIFT_PM_SUM_OVERFLOW) || (rm->flags & SIFT_PM_SUM_OVERFLOW))
+					goto done;
+				pm->count_nonnull -= rm->count_nonnull;
+				pm->u.i.sum_lo = (int64) (plo - rlo);
+				pm->u.i.sum_hi = pm->u.i.sum_hi - rm->u.i.sum_hi - borrow;
+			}
+		}
+	}
+	for (uint32 i = 0; i < base.ncells; i++)
+	{
+		const SiftPreaggGroupHdr *pc = sift_pag_group(&cd, base.cells, i);
+
+		if (pc->row_count > 0)
+		{
+			sift_part_buf_append(&cells, pc, csize);
+			first[1]++;
+		}
+	}
+	cd.max_groups_per_gran = first[1];
+	MemoryContextSwitchTo(outer);
+	result = sift_preagg_v2_assemble(1, &cd, sketches, 1, prior->hdr.flags, &first_ptr, &cells, &dist, len);
+done:
+	MemoryContextSwitchTo(outer);
+	MemoryContextDelete(cx);
+	return result;
+}
+
+const SiftPart *
+sift_preagg_global_subtract_ledger(Relation index, const SiftDerivedLedger *previous,
+								   const SiftDerivedLedger *current, const SiftDerivedRecord *prior,
+								   int nret, int ncols, uint64 total_nrows, bool write_direct,
+								   SiftDerivedRecord *out_record, SiftPartDesc *out_desc)
+{
+	const SiftPreaggPart **retired = palloc_array(const SiftPreaggPart *, nret);
+	SiftDerivedRecord item;
+	int			nr = 0;
+	const SiftPart *pp = sift_part_open_desc(index, &prior->part, SIFT_DERIVED_PART_ID);
+	void	   *sub;
+	uint64		sub_len = 0;
+
+	for (int i = 0; i < previous->n && nr < nret; i++)
+	{
+		const SiftDerivedRecord *r = sift_derived_get(previous, i, &item);
+		const SiftDerivedRecord *cur = (r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) ?
+			sift_derived_record(current, r->link.src_gen) : NULL;
+
+		if ((r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) &&
+			(cur == NULL || cur->link.derived_gen != r->link.derived_gen))
+			retired[nr++] = sift_preagg_part_open(index, sift_part_open_desc(index, &r->part, SIFT_DERIVED_PART_ID));
+	}
+	if (nr != nret)
+		return NULL;
+	sub = sift_preagg_global_subtract_parts(index, sift_preagg_part_open(index, pp), retired, nr, &sub_len);
+	if (sub == NULL)
+		return NULL;
+	{
+		SiftSecInput sec = {.tag = SEC_PREAGG,.data = sub,.len = sub_len};
+		SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = ncols,
+			.nrows = total_nrows,.ngranules = 1,.sections = &sec,.nsections = 1,.inline_extent_cap = -1};
+
+		if (write_direct)
+		{
+			in.part_gen = out_record->link.derived_gen = sift_manifest_new_gen(index, 1);
+			in.compress_sections = true;
+			out_record->part = sift_part_write(index, &in);
+			return pp;
+		}
+		return sift_part_in_memory(index, &in, out_desc);
+	}
 }

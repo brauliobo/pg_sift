@@ -466,7 +466,7 @@ sift_agg_map_dim_kmap_keys_ok(const SiftAggMapPreagg *m)
 
 typedef struct KmapRowCtx
 {
-	uint8		null_mask;
+	uint16		null_mask;
 	int64		keys[SIFT_PREAGG_MAX_DIMS];
 } KmapRowCtx;
 
@@ -506,7 +506,7 @@ inj_check_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const Si
 			   int *ht, uint32 ht_cap, KmapRowCtx *row_ctxs, KmapInjCell *cells,
 			   uint64 *hashes, int64 *key_codes, uint32 *ncells)
 {
-	KmapRowCtx	cur_ctx = {.null_mask = grp->dim_null_mask & ~(UINT8_C(1) << key_dim)};
+	KmapRowCtx	cur_ctx = {.null_mask = grp->dim_null_mask & ~(UINT16_C(1) << key_dim)};
 	KmapInjCell *cur = nk > 0 ? &cells[(Size) (*ncells) * nk] : NULL;
 	uint64		h = sift_fmix64((uint64) cur_ctx.null_mask + 1);
 	uint32		at;

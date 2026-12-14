@@ -109,8 +109,8 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  point_comp             | SIFT_POINT_MAX_COMP             |                   4 | t         | t
  point_values           | SIFT_POINT_MAX_VALUES           |                4096 | t         | t
  pre_census_units       | -                               |                  16 | t         | t
- preagg_dims            | SIFT_PREAGG_MAX_DIMS            |                   8 | t         | t
- preagg_meas            | SIFT_PREAGG_MAX_MEAS            |                   8 | t         | t
+ preagg_dims            | SIFT_PREAGG_MAX_DIMS            |                  16 | t         | t
+ preagg_meas            | SIFT_PREAGG_MAX_MEAS            |                  16 | t         | t
  preagg_off_max         | SIFT_PREAGG_MAX_OFF             |          4294967295 | t         | t
  preagg_rleaves         | SIFT_PREAGG_MAX_RLEAVES         |                  16 | t         | t
  prefetch_blocks        | SIFT_PREFETCH_MAX_BLKS          |                 512 | t         | t
