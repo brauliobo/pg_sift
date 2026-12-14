@@ -27,6 +27,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/agg/totals.h"
 #include "agg/group/int.h"
 #include "col/f2/f2.h"
 #include "core/memtrack.h"
@@ -112,6 +113,7 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 		pa->ddata = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		pa->scratch = palloc(SIFT_PAG_DIST_BM_BITS * sizeof(int64));
 	}
+	pa->totals = sift_agg_totals_begin(spec, g, first, vet, vis, stats);
 	return pa;
 }
 
@@ -119,6 +121,7 @@ void
 sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g)
 {
 	pa->group = g;
+	sift_agg_totals_set_group(pa->totals, g);
 }
 
 void
@@ -164,6 +167,8 @@ sift_agg_preagg_end(SiftAggPreagg *pa)
 			sift_stats_rollup_advice(pa->misses.relid, pa->misses.at[i].slug, table, sift_agg_index_advice(base, pa->spec));
 			relation_close(base, NoLock);
 		}
+	sift_agg_totals_end(pa->totals);
+	pa->totals = NULL;
 	sift_agg_preagg_close_stored(pa);
 	MemoryContextDelete(pa->pcx);
 	MemoryContextDelete(pa->gcx);
@@ -661,7 +666,8 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	CHECK_FOR_INTERRUPTS();
 	if (pa->group == NULL || !sift_agg_group_takes_cells(pa->group))
 		return false;
-	if (sift_agg_preagg_try_stored(pa, o) || sift_agg_preagg_count(pa->spec, pa->group, o))
+	if (sift_agg_preagg_try_stored(pa, o) || sift_agg_preagg_count(pa->spec, pa->group, o) ||
+		sift_agg_totals_try_granule(pa->totals, o))
 	{
 		pa->stats->grans_preagg++;
 		return true;

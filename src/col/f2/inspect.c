@@ -138,6 +138,7 @@ section_cat(uint16 tag)
 		case SEC_ZONES:
 		case SEC_KEY_MARKS:
 		case SEC_COL_STATS:
+		case SEC_AGG_TOTALS:
 			return CAT_ZONES_TSTRIDE;
 		case SEC_GRANULE_TSTRIDE:
 			return CAT_GRANULE_TSTRIDE;

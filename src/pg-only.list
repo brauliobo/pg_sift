@@ -545,6 +545,9 @@ col/f2/agg/scope/topn_fetch.c
 col/f2/agg/scope/window.c
 col/f2/agg/source.c
 col/f2/agg/topn.c
+col/f2/agg/totals.bounds.def
+col/f2/agg/totals.c
+col/f2/agg/totals.h
 col/f2/agg/two_keys.h
 col/f2/agg/two_preagg.c
 col/f2/agg/two_preagg.h
@@ -893,6 +896,8 @@ col/f2/pack.bounds.def
 col/f2/pack.c
 col/f2/pack_test.c
 col/f2/par.c
+col/f2/part/agg_totals.c
+col/f2/part/agg_totals.h
 col/f2/part/dyn_part.c
 col/f2/part/format.c
 col/f2/part/format.h

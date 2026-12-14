@@ -149,6 +149,20 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_scan_schedule_f2_store_par_plan_visits:
 		case SIFT_RESOURCE_agg_scope_buffer_merge_sort_begin_visits:
 		case SIFT_RESOURCE_agg_scope_map_scope_map_dim_emit_visits:
+		case SIFT_RESOURCE_col_agg_totals_try_granule_visits:
+		case SIFT_RESOURCE_col_agg_totals_bind_part_visits:
+		case SIFT_RESOURCE_col_agg_totals_totals_begin_visits:
+		case SIFT_RESOURCE_col_agg_totals_spec_eligible_visits:
+		case SIFT_RESOURCE_col_agg_totals_builder_grow_visits:
+		case SIFT_RESOURCE_col_agg_totals_gran_has_exc_visits:
+		case SIFT_RESOURCE_col_agg_totals_gran_sum_i64_visits:
+		case SIFT_RESOURCE_col_agg_totals_totals_check_visits:
+		case SIFT_RESOURCE_col_agg_totals_totals_find_visits:
+		case SIFT_RESOURCE_col_agg_totals_totals_validate_visits:
+		case SIFT_RESOURCE_col_agg_totals_add_granule_visits:
+		case SIFT_RESOURCE_col_agg_totals_part_begin_visits:
+		case SIFT_RESOURCE_col_agg_totals_part_finish_visits:
+		case SIFT_RESOURCE_col_agg_totals_part_join_visits:
 		case SIFT_RESOURCE_agg_summary_stage_agg_two_scope_level_visits:
 		case SIFT_RESOURCE_agg_summary_stage_two_scope_collect_period_visits:
 		case SIFT_RESOURCE_agg_summary_stage_collect_span_cube_visits:

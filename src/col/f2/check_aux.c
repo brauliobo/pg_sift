@@ -6,6 +6,7 @@
 
 #include "col/compress.h"
 #include "col/f2/check_aux.h"
+#include "col/f2/part/agg_totals.h"
 #include "col/f2/defaults.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
@@ -515,6 +516,12 @@ sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchem
 }
 
 static const char *
+check_agg_totals(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	return sift_agg_totals_check(sec, len, p->ngranules, p->ncols);
+}
+
+static const char *
 check_schema_defaults(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 {
 	SiftSchemaDefaults *d;
@@ -546,6 +553,7 @@ static const struct
 	{SEC_KEY_MARKS, check_key_marks},
 	{SEC_COL_STATS, check_col_stats},
 	{SEC_POINT, check_point},
+	{SEC_AGG_TOTALS, check_agg_totals},
 	{SEC_SCHEMA_DEFAULTS, check_schema_defaults},
 };
 

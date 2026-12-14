@@ -116,6 +116,7 @@ struct SiftPartStreamWriter
 	SiftDerivedListBuild *derived;
 	uint32		pa_cap;
 	SiftColStatsBuilder *col_stats;
+	struct SiftAggTotalsBuilder *agg_totals;
 	SiftKeySpec km_spec;
 	bool		has_km_spec;
 	SiftKeyMarksBuilder *km_builder;

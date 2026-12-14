@@ -11,6 +11,7 @@
 #include "core/sift.h"
 #include "utils/memutils.h"
 
+#include "col/f2/part/agg_totals.h"
 #include "col/f2/build/stream_int.h"
 #include "col/granule/part/int.h"
 #include "core/f2/fsm/fsm.h"
@@ -157,7 +158,7 @@ SiftPartDesc
 sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
-	SiftSecInput secs[23];
+	SiftSecInput secs[24];
 	SiftSecDirEntry dir[lengthof(secs)] = {{0}};
 	int			nsec = 0;
 	const SiftPartSpec *spec = &w->f->spec;
@@ -168,10 +169,12 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	SiftPartBuf skipsec = {0};
 	void	   *marks = NULL,
 			   *statsec = NULL,
-			   *pa_sec = NULL;
+			   *pa_sec = NULL,
+			   *aggtot_sec = NULL;
 	uint64		marks_len = 0,
 				stats_len = 0,
 				pa_len = 0,
+				aggtot_len = 0,
 				dict_len = (w->shared != NULL && w->shared->has_dictsec) ? w->shared->dictsec.len : 0;
 	bool		stats_in;
 	SiftAuxBudget aux;
@@ -216,6 +219,13 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			sift_part_add_section(secs, &nsec, SEC_DERIVED_LIST, 0, sec, len, false);
 	}
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones_by_column(w, nc), (uint64) nc * w->ngranules * sizeof(SiftZone), false);
+	if (w->agg_totals != NULL)
+	{
+		aggtot_sec = sift_part_agg_totals_finish(w->agg_totals, w->ngranules, &aggtot_len);
+		w->agg_totals = NULL;
+		if (aggtot_sec != NULL)
+			sift_part_add_section(secs, &nsec, SEC_AGG_TOTALS, 0, aggtot_sec, aggtot_len, false);
+	}
 	if (w->range_zones.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, w->range_zones.data, w->range_zones.len, false);
 	if (spec->time_col > 0)
@@ -380,7 +390,8 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.tid_min = w->tid_min,.tid_max = w->tid_max,.min_xid = w->pmin,.max_xid = w->pmax,
 			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
 			.ngranules = w->ngranules,
-			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, 0), 0)
+			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, 0), 0) |
+				(aggtot_sec != NULL ? SIFT_PART_DESC_AGG_TOTALS : 0)
 		};
 		sift_part_desc_set_exact_mask(&d, w->excs.data, w->excs.len, w->excs.len > 0);
 	}

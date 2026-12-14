@@ -8,6 +8,7 @@
 
 #include "col/granule/part/int.h"
 #include "col/granule/part/range_zone.h"
+#include "col/f2/part/agg_totals.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/marks.h"
 #include "col/f2/tid/hash.h"
@@ -244,7 +245,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 				has_preagg = sift_part_section(src[0], SEC_PREAGG) != NULL;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[23];
+	SiftSecInput secs[24];
 	int			nsec = 0;
 	SiftPartIn in = {0};
 	SiftPartDesc d;
@@ -350,6 +351,13 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 	sift_part_add_section(secs, &nsec, SEC_TID_INDEX, 0, tix, (uint64) ng * sizeof(SiftTidIndexEntry), false);
 	sift_part_add_section(secs, &nsec, SEC_TID_OFFSETS, 0, tid_end, (uint64) ng * sizeof(uint32), false);
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
+	{
+		uint64		aggtot_len = 0;
+		void	   *aggtot = sift_part_agg_totals_join(rel, (SiftPart *const *) src, n, ng, &aggtot_len);
+
+		if (aggtot != NULL)
+			sift_part_add_section(secs, &nsec, SEC_AGG_TOTALS, 0, aggtot, aggtot_len, false);
+	}
 	if (has_preagg)
 	{
 		uint64		pa_len;

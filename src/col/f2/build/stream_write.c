@@ -11,6 +11,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/build/int.h"
+#include "col/f2/part/agg_totals.h"
 #include "col/f2/build/stream_int.h"
 #include "col/f2/compact/compact.h"
 #include "col/granule/int.h"
@@ -174,6 +175,9 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		if (shared_dict_col(w, c) != NULL)
 			w->gcols[c].dcode = dict_codes(w, c, cnt);
 	}
+	if (w->agg_totals == NULL && g == 0)
+		w->agg_totals = sift_part_agg_totals_begin(nc, w->gcols, 16);
+	sum.agg_totals = w->agg_totals;
 	if (w->want_preagg && w->pa == NULL && g == 0)
 	{
 		SiftPreaggPlan pa_plan;

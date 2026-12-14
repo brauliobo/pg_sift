@@ -136,6 +136,7 @@ struct SiftAggPreagg
 	void	   *ddata;
 	int64	   *scratch;
 	SiftPreaggMisses misses;
+	struct SiftAggTotals *totals;
 };
 
 extern bool sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *offer, const SiftDerivedRecord *record);

@@ -11,6 +11,7 @@
 #include "col/granule/part/int.h"
 #include "col/granule/int.h"
 #include "col/granule/part/range_zone.h"
+#include "col/f2/part/agg_totals.h"
 #include "col/f2/aux_budget.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/lookup/build.h"
@@ -404,6 +405,8 @@ sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const
 		if (gcols[c].kind != SIFT_CELL_STR || gcols[c].hint != SIFT_CHINT_UUID)
 			st->comp_bytes += ref->len;
 	}
+	if (st->agg_totals != NULL)
+		sift_part_agg_totals_add_granule(st->agg_totals, g, cnt, nc, gcols);
 	if (range_types != NULL)
 		sift_range_zone_build(st->range_zones, g, cnt, gcols, nc, range_types);
 	*tstride_off = (uint32) (st->tstride->len / sizeof(SiftTimeStride));
@@ -613,7 +616,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	bool		summarize;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
-	SiftSecInput secs[24];
+	SiftSecInput secs[25];
 	SiftDerivedListBuild *dl = NULL;
 	const Oid  *range_types = sift_range_zone_types(rel, rows);
 	uint32	   *tstride_off;
@@ -685,6 +688,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
 	}
 	sum.col_stats = sift_col_stats_begin((uint16) nc);
+	sum.agg_totals = sift_part_agg_totals_begin(nc, rows->cols, (uint32) ng);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift part granule encode");
 	for (int g = 0; g < ng; g++)
 	{
@@ -798,6 +802,14 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 			sift_part_add_section(secs, &nsec, SEC_DERIVED_LIST, 0, sec, len, false);
 	}
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
+	if (sum.agg_totals != NULL)
+	{
+		uint64		aggtot_len = 0;
+		void	   *aggtot = sift_part_agg_totals_finish(sum.agg_totals, (uint32) ng, &aggtot_len);
+
+		if (aggtot != NULL)
+			sift_part_add_section(secs, &nsec, SEC_AGG_TOTALS, 0, aggtot, aggtot_len, false);
+	}
 	if (range_zones.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, range_zones.data, range_zones.len, false);
 	if (rows->time_col > 0)
