@@ -481,6 +481,7 @@ col/f2/agg/preagg_injective.c
 col/f2/agg/preagg_internal.h
 col/f2/agg/preagg_live.c
 col/f2/agg/preagg_map.c
+col/f2/agg/preagg_overlay.bounds.def
 col/f2/agg/preagg_plan.c
 col/f2/agg/preagg_pred.c
 col/f2/agg/preagg_source.c
@@ -725,6 +726,7 @@ col/f2/cube/map_meas.c
 col/f2/cube/map_meas.h
 col/f2/cube/mask.c
 col/f2/cube/mask.h
+col/f2/cube/members.bounds.def
 col/f2/cube/merge.bounds.def
 col/f2/cube/merge.c
 col/f2/cube/merge.h
@@ -1045,6 +1047,7 @@ col/f2/scope/over_delta.c
 col/f2/scope/over_dv.c
 col/f2/scope/over_dv_delta.c
 col/f2/scope/over_px.c
+col/f2/scope/overlay.bounds.def
 col/f2/scope/pack.bounds.def
 col/f2/scope/pack.c
 col/f2/scope/pack_par.c
@@ -1057,6 +1060,7 @@ col/f2/scope/probe_cache.c
 col/f2/scope/project.bounds.def
 col/f2/scope/refresh.c
 col/f2/scope/refresh_policy.h
+col/f2/scope/replace.c
 col/f2/scope/route.c
 col/f2/scope/route.h
 col/f2/scope/scan.bounds.def
@@ -1331,6 +1335,7 @@ core/f1/tomb/dv.h
 core/f1/tomb/hdr.c
 core/f1/tomb/int.h
 core/f1/tomb/iter.c
+core/f1/tomb/prune.bounds.def
 core/f1/tomb/tomb.c
 core/f1/tomb/tomb.h
 core/f1/tomb/write.c
@@ -1457,6 +1462,7 @@ core/maint/pace.h
 core/maint/pacer.c
 core/maint/pacer.h
 core/maint/pacer_test.c
+core/maint/partition.bounds.def
 core/maint/pool.h
 core/maint/sched.c
 core/maint/sched.h

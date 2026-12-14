@@ -39,7 +39,10 @@ selected_rows(Relation rel, const SiftColDeltaGranMap *gm, const bool *want, Sif
 	}
 	for (uint32 i = 0; i < nrows; i++)
 		if (selected[i])
+		{
+			Assert(n <= i);
 			rows[n++] = i;
+		}
 	return n;
 }
 
@@ -106,7 +109,10 @@ replace_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftColDeltaGranMap 
 		s->replaced[s->nreplaced++] = ((uint64) g << 16) | rows[i];
 		if (!sift_f2s_has_row(dead, nd, rows[i]) &&
 			(vers == NULL || sift_vis_inserted_cached(&p->xc, vers[rows[i]].xmin, vers[rows[i]].cmin)))
+		{
+			Assert(live <= i);
 			rows[live++] = rows[i];
+		}
 	}
 	MemoryContext old = MemoryContextSwitchTo(owner);
 	if (p->added == NULL)
@@ -150,7 +156,11 @@ replace_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftMemTracker *mt, uint64
 		const SiftGranuleDesc *gd = sift_f2s_slot_gdesc(p, s, gm->granule_id);
 		MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 		uint16		rows[SIFT_GRANULE_ROWS];
-		uint32		n = selected_rows(p->rel, gm, want, p, s->px != NULL, gd->nrows, rows);
+		uint32		n;
+
+		if (gd->nrows > lengthof(rows))
+			SIFT_SEG_CORRUPT(p->rel, s->part_gen, "Granule %u has %u rows.", gm->granule_id, gd->nrows);
+		n = selected_rows(p->rel, gm, want, p, s->px != NULL, gd->nrows, rows);
 
 		if (n > *remaining)
 		{

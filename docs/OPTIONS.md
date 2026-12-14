@@ -53,6 +53,7 @@
 | `sift.max_server_memory_usage` | `0` | `0..max` kB | superuser | Cluster-wide memory admission ceiling across shared and backend caches (0 = unlimited) ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
 | `sift.on_corruption` | `quarantine` | `quarantine`, `error` | superuser | Quarantine damaged indexes and fall back to heap, or raise errors immediately ([OPERATIONS.md](OPERATIONS.md#6-quarantine-and-corruption-recovery)) |
 | `sift.parallel_scan` | `on` | `on`, `off` | session | Allow parallel scan, aggregation, build, and compaction plans (bounded by max_parallel_workers_per_gather) ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
+| `sift.progress_notices` | `on` | `on`, `off` | session | Report phase changes and completion during index builds and maintenance ([OPERATIONS.md](OPERATIONS.md#310-progress-of-builds-vacuum-and-maintenance)) |
 | `sift.rls_scores` | `off` | `on`, `off` | superuser | Permit BM25 ranked scans under row-level security ([SEARCH.md](SEARCH.md#8-row-level-security-siftrls_scores)) |
 | `sift.shared_cache_kb` | `0` | `0..max` kB | reload | Deprecated no-op (kept for configuration compatibility; pg_sift uses shared_buffers and backend-local caches) ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
 | `sift.simd` | `auto` | `auto`, `scalar`, `avx2`, `avx512`, `neon` | session | Override runtime SIMD kernel selection for testing or diagnostics ([ARCHITECTURE.md](ARCHITECTURE.md#3-2048-row-simd-vectorized-execution-sift-aggregate)) |
