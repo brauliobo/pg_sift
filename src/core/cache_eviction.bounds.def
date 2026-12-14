@@ -21,7 +21,7 @@
     "core/cacheindex.h@container_lookup",
     "core/cacheindex.h@container_reserve",
     "core/cacheindex.h@find_any_tracked_entry",
-    "table/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref",
+    "core/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref",
     "table/f2/col_delta/overlay.c@sift_col_delta_part_map_unref"
   ],
   "windows": 1,
@@ -43,7 +43,7 @@
     "container_lookup.visits": "core/cacheindex.h@container_lookup",
     "container_reserve.visits": "core/cacheindex.h@container_reserve",
     "find_any_tracked_entry.visits": "core/cacheindex.h@find_any_tracked_entry",
-    "col_delta_part_map_ref.visits": "table/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref",
+    "col_delta_part_map_ref.visits": "core/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref",
     "col_delta_part_map_unref.visits": "table/f2/col_delta/overlay.c@sift_col_delta_part_map_unref"
   },
   "resources": [

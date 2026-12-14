@@ -187,6 +187,7 @@ typedef struct LiveFold
 static const char *
 live_apply(void *work, const void *batch, int sign, void *ctx)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, live_apply_visits, count));
 	LiveFold   *f = ctx;
 	SiftPreaggGran *gran = work;
 	const uint16 *rows = batch;

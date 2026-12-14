@@ -34,6 +34,7 @@ sift_col_unit_net_dead(const SiftColUnit *unit)
 static void
 delta_open(SiftDeltaReader *r, const void *baseline)
 {
+	sift_phase_visit(sift_resource_id(col_delta_snapshot, reader_open_visits, count));
 	SiftF1Src  *s = r->source;
 
 	s->src = sift_f1_open_reader(s, baseline);
@@ -42,6 +43,7 @@ delta_open(SiftDeltaReader *r, const void *baseline)
 static const void *
 delta_next(SiftDeltaReader *r)
 {
+	sift_phase_visit(sift_resource_id(col_delta_snapshot, reader_next_visits, count));
 	SiftF1Src  *s = r->source;
 
 	return s->rd->next(s->src, &s->unit) ? &s->unit : NULL;
@@ -50,6 +52,7 @@ delta_next(SiftDeltaReader *r)
 static const void *
 delta_changes(const void *source, uint32 unit)
 {
+	sift_phase_visit(sift_resource_id(col_delta_snapshot, reader_changes_visits, count));
 	const SiftF1Src *s = source;
 	uint64	   *bits = MemoryContextAllocZero(s->unit_cx, SIFT_COL_NWORDS(s->unit.nrow) * sizeof(uint64));
 

@@ -531,6 +531,10 @@ col.compact.publish|compact_batch_stage.visits|count|observed|col_compact/publis
 col.compact.publish|compact_batch_write.visits|count|observed|col_compact/publish
 col.compact.publish|compact_online.visits|count|observed|col_compact/publish
 col.compact.publish|stage_outputs.visits|count|observed|col_compact/publish
+col.delta.snapshot|reader_changes.visits|count|observed|col_delta/snapshot
+col.delta.snapshot|reader_next.visits|count|observed|col_delta/snapshot
+col.delta.snapshot|reader_open.visits|count|observed|col_delta/snapshot
+col.delta.snapshot|subxact.visits|count|observed|col_delta/snapshot
 col.derived.inputs|directory_add.visits|count|observed|col_derived/inputs
 col.derived.inputs|directory_format.visits|count|observed|col_derived/inputs
 col.derived.inputs|directory_widen.visits|count|observed|col_derived/inputs
@@ -643,13 +647,19 @@ col.preagg.overlay|adjust_part.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|append_row.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|changed_rows.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|correction_view.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|flush.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|fold_global.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|live_apply.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|live_parts.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|part_baseline.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|patch_changes.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|patch_close.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|patch_open.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|pending_mask.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|preagg_live.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|predicate_rows.visits|count|observed|col_preagg/overlay
 col.preagg.overlay|prepare_live.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|stage.visits|count|observed|col_preagg/overlay
 col.pred.membership|pred_hash_fill.visits|count|observed|col_pred/membership
 col.pred.membership|pred_i64_set.visits|count|observed|col_pred/membership
 col.pred.membership|pred_set_build.visits|count|observed|col_pred/membership
@@ -954,6 +964,7 @@ scope.read.overlay|f2s_replacements.visits|count|observed|scope_read/overlay
 scope.read.overlay|granule_excl_mode.visits|count|observed|scope_read/overlay
 scope.read.overlay|load_partitions.visits|count|observed|scope_read/overlay
 scope.read.overlay|map_peak.visits|count|observed|scope_read/overlay
+scope.read.overlay|patch_next.visits|count|observed|scope_read/overlay
 scope.read.overlay|replace_part.visits|count|observed|scope_read/overlay
 scope.read.overlay|replace_rows.visits|count|observed|scope_read/overlay
 scope.read.overlay|selected_rows.visits|count|observed|scope_read/overlay
@@ -1024,7 +1035,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(650 rows)
+(661 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1200,6 +1211,10 @@ col.compact.publish|compact_batch_stage.visits|count|
 col.compact.publish|compact_batch_write.visits|count|
 col.compact.publish|compact_online.visits|count|
 col.compact.publish|stage_outputs.visits|count|
+col.delta.snapshot|reader_changes.visits|count|
+col.delta.snapshot|reader_next.visits|count|
+col.delta.snapshot|reader_open.visits|count|
+col.delta.snapshot|subxact.visits|count|
 col.derived.inputs|directory_add.visits|count|
 col.derived.inputs|directory_format.visits|count|
 col.derived.inputs|directory_widen.visits|count|
@@ -1312,13 +1327,19 @@ col.preagg.overlay|adjust_part.visits|count|
 col.preagg.overlay|append_row.visits|count|
 col.preagg.overlay|changed_rows.visits|count|
 col.preagg.overlay|correction_view.visits|count|
+col.preagg.overlay|flush.visits|count|
 col.preagg.overlay|fold_global.visits|count|
+col.preagg.overlay|live_apply.visits|count|
 col.preagg.overlay|live_parts.visits|count|
 col.preagg.overlay|part_baseline.visits|count|
+col.preagg.overlay|patch_changes.visits|count|
+col.preagg.overlay|patch_close.visits|count|
+col.preagg.overlay|patch_open.visits|count|
 col.preagg.overlay|pending_mask.visits|count|
 col.preagg.overlay|preagg_live.visits|count|
 col.preagg.overlay|predicate_rows.visits|count|
 col.preagg.overlay|prepare_live.visits|count|
+col.preagg.overlay|stage.visits|count|
 col.pred.membership|pred_hash_fill.visits|count|
 col.pred.membership|pred_i64_set.visits|count|
 col.pred.membership|pred_set_build.visits|count|
@@ -1623,6 +1644,7 @@ scope.read.overlay|f2s_replacements.visits|count|
 scope.read.overlay|granule_excl_mode.visits|count|
 scope.read.overlay|load_partitions.visits|count|
 scope.read.overlay|map_peak.visits|count|
+scope.read.overlay|patch_next.visits|count|
 scope.read.overlay|replace_part.visits|count|
 scope.read.overlay|replace_rows.visits|count|
 scope.read.overlay|selected_rows.visits|count|
@@ -1693,7 +1715,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(650 rows)
+(661 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

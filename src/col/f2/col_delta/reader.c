@@ -7,6 +7,7 @@
 static void
 delta_open(SiftDeltaReader *r, const void *baseline)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, patch_open_visits, count));
 	const SiftDeltaPart *p = baseline;
 
 	Assert(r->snapshot == p->xc->snap);
@@ -17,6 +18,7 @@ delta_open(SiftDeltaReader *r, const void *baseline)
 static const void *
 delta_next(SiftDeltaReader *r)
 {
+	sift_phase_visit(sift_resource_id(scope_read_overlay, patch_next_visits, count));
 	const SiftColDeltaPartMap *map = r->source;
 
 	return map && r->position < map->ndirty_granules ? &map->grans[r->position++] : NULL;
@@ -25,12 +27,14 @@ delta_next(SiftDeltaReader *r)
 static const void *
 delta_changes(const void *source, uint32 unit)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, patch_changes_visits, count));
 	return sift_col_delta_gran_map(source, unit);
 }
 
 static void
 delta_close(SiftDeltaReader *r)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, patch_close_visits, count));
 	sift_col_delta_part_map_free(r->source);
 }
 

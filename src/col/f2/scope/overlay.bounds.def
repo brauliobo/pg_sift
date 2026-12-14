@@ -17,7 +17,8 @@
     "col/f2/scope/replace.c@map_peak",
     "col/f2/scope/replace.c@selected_rows",
     "col/f2/scope/replace.c@replace_rows",
-    "col/f2/scope/replace.c@replace_part"
+    "col/f2/scope/replace.c@replace_part",
+    "col/f2/col_delta/reader.c@delta_next"
   ],
   "windows": 1,
   "inputs": {
@@ -34,7 +35,8 @@
     "map_peak.visits": "col/f2/scope/replace.c@map_peak",
     "selected_rows.visits": "col/f2/scope/replace.c@selected_rows",
     "replace_rows.visits": "col/f2/scope/replace.c@replace_rows",
-    "replace_part.visits": "col/f2/scope/replace.c@replace_part"
+    "replace_part.visits": "col/f2/scope/replace.c@replace_part",
+    "patch_next.visits": "col/f2/col_delta/reader.c@delta_next"
   },
   "resources": [
     ["decode_sel.visits", "count", "observed", "sum", "visit", null, "report"],
@@ -46,7 +48,8 @@
     ["selected_rows.visits", "count", "observed", "sum", "visit", null, "report"],
     ["replace_rows.visits", "count", "observed", "sum", "visit", null, "report"],
     ["replace_part.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["f2s_replacements.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["f2s_replacements.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["patch_next.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "scope_read/overlay",
   "fixture": "test/sql/col/f2/derived_scope_live_delta.sql",

@@ -97,8 +97,8 @@
 ^src/table/f2/col_delta/(overlay\.c|col_delta\.h)$	fast:{tbl}|{cheap}|^installcheck-core/cache_pin_reuse$
 ^src/table/f2/col_delta/dir\.[ch]$	^installcheck-col/f2/derived_delta_inputs$
 ^src/table/f2/col_delta/dir\.[ch]$	fast:{tbl}|{cheap}|^installcheck-col/f2/derived_delta_inputs$
-^src/table/f2/col_delta/flush\.c$	^installcheck-col/f2/delta_admission$
-^src/table/f2/col_delta/flush\.c$	fast:{tbl}|{cheap}|^installcheck-col/f2/delta_admission$
+^src/table/f2/col_delta/flush\.c$	^installcheck-col/(delta_parity|f2/(delta_admission|derived_preagg_live_delta))$
+^src/table/f2/col_delta/flush\.c$	fast:{tbl}|{cheap}|^installcheck-col/(delta_parity|f2/(delta_admission|derived_preagg_live_delta))$
 ^src/table/f2/col_delta/point\.c$	^tap-shell-col/f2/delta_point_cost$
 ^src/table/f2/col_delta/point\.c$	fast:{tbl}|{cheap}|^tap-shell-col/f2/delta_point_cost$
 ^src/table/	fast:{tbl}|{cheap}

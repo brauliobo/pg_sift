@@ -126,6 +126,12 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_preagg_overlay_preagg_live_visits:
 		case SIFT_RESOURCE_col_preagg_overlay_predicate_rows_visits:
 		case SIFT_RESOURCE_col_preagg_overlay_prepare_live_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_live_apply_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_patch_open_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_patch_close_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_patch_changes_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_stage_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_flush_visits:
 		case SIFT_RESOURCE_agg_projection_merge_proj_merge_new_visits:
 		case SIFT_RESOURCE_agg_projection_merge_proj_merge_add_visits:
 		case SIFT_RESOURCE_agg_projection_merge_proj_topk_add_visits:
@@ -416,6 +422,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_read_overlay_replace_rows_visits:
 		case SIFT_RESOURCE_scope_read_overlay_replace_part_visits:
 		case SIFT_RESOURCE_scope_read_overlay_f2s_replacements_visits:
+		case SIFT_RESOURCE_scope_read_overlay_patch_next_visits:
 		case SIFT_RESOURCE_scope_build_pack_scope_pack_small_run_visits:
 		case SIFT_RESOURCE_scope_pair_probe_spm_key_ordinal_visits:
 		case SIFT_RESOURCE_scope_pair_probe_spm_member_lower_bound_visits:
@@ -608,6 +615,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_epoch_hold_struct_epoch_hold_visits:
 		case SIFT_RESOURCE_core_memory_grant_release_grant_visits:
 		case SIFT_RESOURCE_core_memory_grant_take_bytes_visits:
+		case SIFT_RESOURCE_col_delta_snapshot_reader_open_visits:
+		case SIFT_RESOURCE_col_delta_snapshot_reader_next_visits:
+		case SIFT_RESOURCE_col_delta_snapshot_reader_changes_visits:
+		case SIFT_RESOURCE_col_delta_snapshot_subxact_visits:
 		case SIFT_RESOURCE_table_sample_analyze_analyze_start_visits:
 		case SIFT_RESOURCE_table_sample_analyze_tbl_scan_analyze_next_block_visits:
 		case SIFT_RESOURCE_table_segment_scan_par_image_build_visits:

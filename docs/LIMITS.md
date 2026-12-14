@@ -205,6 +205,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
 | rows in a Format 2 granule | `8,192 rows` | the writer starts another granule | — | `core/granule_rows.h` `SIFT_GRANULE_ROWS` |
 | uncompressed bytes of a compressed part section | `135,266,304 (129 MiB) bytes` | a section exceeding the bound is written plain, or rejected as corrupt on read | — | `core/limits.h` `SIFT_SEC_DECOMP_MAX` |
+| pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `core/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_MAX_PAGES` |
+| write budget for high-watermark column delta folds per maintenance pass | `16,777,216 (16 MiB) bytes` | remaining folds stay queued | — | `core/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_HIGH_FOLD_BUDGET` |
 | matching superblocks in one keyword facet pass | `4,294,967,295 superblocks` | continue in the next pass when the groups reach this limit or fill work_mem | `work_mem` | `bm25/facet/facet.c` |
 | test ceiling for each facet count sort (normally a quarter of work_mem) | `1,024 (1 MiB) kB` | larger sets spill to temporary files | `work_mem` | `bm25/facet/reduce.c` |
 | distinct analyzed terms in a single BM25 document | `1,048,576 terms` | ERROR 54000 before the bag overflows | — | `core/sift.h` `SIFT_MAX_DOC_TERMS` |
@@ -221,8 +223,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | virtual blocks of TIDs of a sift_table, never reused (sift.table_space: vblocks_left) | `4,294,967,294 blocks` | ERROR 54000, VACUUM FULL renumbers them | — | `table/f1/wbuf.c` |
 | row locks held for a partition before escalation | `32,768 rows` | the transaction can lock the partition | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_ESCALATE_AT` |
 | smallest Format 1 table write buffer option | `2,048 (2 MiB) kB` | a smaller option is rejected | — | `table/f1/table.h` `SIFT_TBL_WBUF_MIN_KB` |
-| pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `table/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_MAX_PAGES` |
-| write budget for high-watermark column delta folds per maintenance pass | `16,777,216 (16 MiB) bytes` | remaining folds stay queued | — | `table/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_HIGH_FOLD_BUDGET` |
 | columns of the key_order option of a sift_table | `8 columns` | CREATE TABLE or ALTER TABLE rejected | `key_order option` | `table/f1/table.h` `SIFT_TBL_KEY_MAX` |
 | row locks held across all partitions of a sift_table before escalation | `32,768 rows` | heaviest partition or relation lock is acquired | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_REL_ROW_CAP` |
 | partition locks held on one sift_table before escalating to a relation lock | `16 partitions` | the transaction locks the whole relation | — | `table/f2/lock/esc.h` `SIFT_ROWLOCK_PART_TO_REL_AT` |
@@ -357,6 +357,12 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.overlay` | `preagg_live.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@sift_agg_preagg_live` | `col_preagg/overlay` |
 | `col.preagg.overlay` | `predicate_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@predicate_rows` | `col_preagg/overlay` |
 | `col.preagg.overlay` | `prepare_live.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_stored.c@prepare_live` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `live_apply.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@live_apply` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `patch_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/reader.c@delta_open` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `patch_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/reader.c@delta_close` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `patch_changes.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/reader.c@delta_changes` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `stage.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/flush.c@delta_stage` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `flush.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/flush.c@delta_flush` | `col_preagg/overlay` |
 | `agg.projection.merge` | `proj_merge_new.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_merge_new` | `agg_projection/merge` |
 | `agg.projection.merge` | `proj_merge_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_merge_add` | `agg_projection/merge` |
 | `agg.projection.merge` | `proj_topk_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_topk_add` | `agg_projection/merge` |
@@ -652,6 +658,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.read.overlay` | `replace_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@replace_rows` | `scope_read/overlay` |
 | `scope.read.overlay` | `replace_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@replace_part` | `scope_read/overlay` |
 | `scope.read.overlay` | `f2s_replacements.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@sift_f2s_replacements` | `scope_read/overlay` |
+| `scope.read.overlay` | `patch_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/col_delta/reader.c@delta_next` | `scope_read/overlay` |
 | `scope.build.pack` | `scope_pack_small_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/pack_par.c@sift_scope_pack_small_run` | `scope_build/pack` |
 | `scope.pair.probe` | `spm_key_ordinal.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_key_ordinal` | `scope_pair/probe` |
 | `scope.pair.probe` | `spm_member_lower_bound.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_member_lower_bound` | `scope_pair/probe` |
@@ -849,6 +856,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.epoch.hold` | `struct_epoch_hold.visits` | `count` | `observed` | `—` | `report` | `core/shm/struct_epoch.c@sift_struct_epoch_hold` | `core_epoch/hold` |
 | `core.memory.grant` | `release_grant.visits` | `count` | `observed` | `—` | `report` | `core/memtrack.c@release_grant` | `core_memory/grant` |
 | `core.memory.grant` | `take_bytes.visits` | `count` | `observed` | `—` | `report` | `core/shm/budget.c@take_bytes` | `core_memory/grant` |
+| `col.delta.snapshot` | `reader_open.visits` | `count` | `observed` | `—` | `report` | `col/f1/delta.c@delta_open` | `col_delta/snapshot` |
+| `col.delta.snapshot` | `reader_next.visits` | `count` | `observed` | `—` | `report` | `col/f1/delta.c@delta_next` | `col_delta/snapshot` |
+| `col.delta.snapshot` | `reader_changes.visits` | `count` | `observed` | `—` | `report` | `col/f1/delta.c@delta_changes` | `col_delta/snapshot` |
+| `col.delta.snapshot` | `subxact.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/flush.c@delta_subxact` | `col_delta/snapshot` |
 | `table.sample.analyze` | `analyze_start.visits` | `count` | `observed` | `—` | `report` | `table/f1/analyze.c@analyze_start` | `table_sample/analyze` |
 | `table.sample.analyze` | `tbl_scan_analyze_next_block.visits` | `count` | `observed` | `—` | `report` | `table/f1/analyze.c@sift_tbl_scan_analyze_next_block` | `table_sample/analyze` |
 | `table.segment.scan` | `par_image_build.visits` | `count` | `observed` | `—` | `report` | `table/f1/scan.c@par_image_build` | `table_segment/scan` |

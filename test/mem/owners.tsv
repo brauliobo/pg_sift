@@ -944,10 +944,10 @@ agg/scope/plan_ext.c	loop*2	add_dim_out_walk sift_agg_scope_compile_dim_join_fil
 agg/scope/rewrite.c	allocate	sift_agg_scope_rewrite
 agg/scope/rewrite.c	loop	key_column
 agg/scope/rewrite.c	loop*2	add_scopes
-agg/scope/route.c	allocate*2 loop	keys_of
+agg/scope/route.c	allocate loop	sift_agg_route_keys
 agg/scope/route_plan.c	allocate	sift_agg_scope_route_unpack
-agg/scope/route_plan.c	allocate loop*2	const_int_keys sift_agg_scope_route_attach
-agg/scope/route_plan.c	loop	route_by
+agg/scope/route_plan.c	allocate loop*2	sift_agg_scope_route_attach
+agg/scope/route_plan.c	loop	const_int_keys route_by
 agg/scope/scan.c	allocate callback	scan_begin
 agg/scope/scan.c	allocate loop*2	run_keys
 agg/scope/scan.c	allocate loop*7	sift_agg_scope_fold
@@ -1874,6 +1874,7 @@ col/am/rel.c	loop	build_rel layout_schemas sift_col_att_expr sift_col_rekey sift
 col/am/sql_dispatch.c	sql	sift_col_refresh sift_index_choices sift_worker_history sift_worker_state
 col/am/track.c	allocate	sift_col_track_entry
 col/am/track.c	loop	served_end
+col/am/track.c	read	sift_chain_root
 col/am/track.c	sql	sift_col_track_old_rows
 col/api/ident.c	loop*5	sift_ident_take
 col/api/leaf.h	loop	sift_col_str_prefix
@@ -2105,12 +2106,7 @@ col/f1/ctest.c	allocate*2 loop*3	sparse_run
 col/f1/ctest.c	loop	bits_fill chunk_range ctest_lut_finish lut_shift sift_cstrset_has zone_inline_matches
 col/f1/ctest.c	loop*2	ctest_chain ctest_keys lowbit_table
 col/f1/ctest.c	loop*3	chunk_strs
-col/f1/delta.c	allocate	sift_col_unit_dead
-col/f1/delta.c	allocate loop*3	sift_col_unit_dead_hist
-col/f1/delta.c	allocate*3 loop*2	dead_col
-col/f1/delta.c	allocate*6 loop*3	delta_build
-col/f1/delta.c	loop	row_cmp sift_col_drop_measures sift_col_unit_dead_leaf
-col/f1/delta.c	loop*4	sift_col_unit_dead_rollup
+col/f1/delta.c	allocate	sift_col_unit_net_rows
 col/f1/dict/dict.c	allocate loop*2	cdict_ready
 col/f1/dict/dict.c	allocate*2	cdict_release sift_cdict_intern
 col/f1/dict/dict.c	allocate*3	sift_cdict_create
@@ -2320,7 +2316,7 @@ col/f1/order/streams.c	allocate loop*2	probe_tid_order
 col/f1/order/streams.c	allocate loop*3	probe_key_order
 col/f1/order/streams.c	loop	probe_cached sift_colk_recorded sift_colk_streams
 col/f1/order/units.c	loop	sift_colk_run_rows
-col/f1/pagg.c	loop	find_leaf meas_slot tuple_cmp
+col/f1/pagg.c	loop	drop_measures find_leaf meas_slot tuple_cmp
 col/f1/pagg.c	loop sql	sift_col_unit_aggs_sql
 col/f1/pagg.c	loop*2	sift_col_unit_rollup
 col/f1/pagg.c	loop*2 sql	sift_col_unit_hists_sql
@@ -2584,7 +2580,7 @@ col/f1/seg/net.c	allocate*2 loop*2	sift_cseg_net_verify
 col/f1/seg/net.c	allocate*3 loop	seg_net
 col/f1/seg/net.c	allocate*4 loop*3	sift_cseg_net_build
 col/f1/seg/net.c	allocate*4 loop*6	net_unit
-col/f1/seg/net.c	loop	net_schema_ok sift_cseg_net_finish unit_dead
+col/f1/seg/net.c	loop	net_schema_ok sift_cseg_live_dead sift_cseg_net_finish
 col/f1/seg/pagg.c	allocate	sift_cseg_agg
 col/f1/seg/pagg.c	allocate loop	seg_unit_blob_part super_sets_part
 col/f1/seg/pagg.c	allocate loop*2	sift_cseg_sb_spans sift_cseg_super_agg
@@ -2716,7 +2712,6 @@ col/f1/src_zone.c	allocate*3 loop	zone_tree
 col/f1/src_zone.c	loop	const_passes zone_preds_same
 col/f1/store_ops.c	allocate	sift_f1_source_open
 col/f1/store_ops.c	allocate callback loop	f1_schema
-col/f1/store_ops.c	allocate loop*6	unit_next
 col/f1/store_ops.c	allocate*2	code_datum
 col/f1/store_ops.c	allocate*2 loop*2	bind_columns
 col/f1/store_ops.c	allocate*3	alloc_column bind_column
@@ -2726,6 +2721,7 @@ col/f1/store_ops.c	callback loop	sift_f1_src_fetch
 col/f1/store_ops.c	loop	bind_member bound_keys datum_head next_batch read_slot sift_f1_att_leaf types_pass
 col/f1/store_ops.c	loop*2	batch_start bind_elems unit_take
 col/f1/store_ops.c	loop*5	batch_fill
+col/f1/store_ops.c	loop*6	unit_next
 col/f1/store_ops_elem.c	allocate	sift_f1_elems_unit sift_f1_strview
 col/f1/store_ops_elem.c	allocate loop	put_image sift_f1_elems_new
 col/f1/store_ops_elem.c	allocate*2 loop*2	image_rows
@@ -2771,7 +2767,6 @@ col/f1/track/dv.c	loop	find_units found_unit has_scope records_pay unique_keys
 col/f1/track/made.c	loop	sift_col_track_made_before
 col/f1/track/rows.c	callback	sift_col_f1_track_old_rows
 col/f1/track/rows.c	loop*2	update_may_move_rows
-col/f1/track/rows.c	read	chain_root
 col/f1/track/track.c	allocate*2 loop	sift_col_ric_record
 col/f1/track/track.c	callback	sift_col_f1_track_reconcile
 col/f1/track/track.c	loop	channel_read track_state
@@ -3224,7 +3219,7 @@ col/f2/agg/two_preagg_comp.c	allocate*2 callback	two_preagg_gran_set_new
 col/f2/agg/two_preagg_comp.c	allocate*2 loop*4	lookup_payloads_distinct
 col/f2/agg/two_preagg_comp.c	callback	gran_set_skip
 col/f2/agg/two_preagg_comp.c	callback loop	two_preagg_lookup_distinct_ok
-col/f2/agg/two_preagg_comp.c	loop	cell_shift_safe comp_hash find_dict_code gran_set_contains gran_set_insert lookup_pay_eq lookup_pay_hash two_preagg_lookup_next two_preagg_lookup_rows two_preagg_verify_month_unit
+col/f2/agg/two_preagg_comp.c	loop	cell_shift_safe comp_hash find_dict_code gran_set_contains gran_set_insert lookup_pay_hash sift_two_payload_equal two_preagg_lookup_next two_preagg_lookup_rows two_preagg_verify_month_unit
 col/f2/agg/two_preagg_comp.c	loop*10	two_preagg_bind_ext_part
 col/f2/agg/two_preagg_comp.c	loop*2	two_preagg_pull
 col/f2/agg/two_preagg_comp.c	loop*3	match_companion_cube two_preagg_comp_count
@@ -3250,10 +3245,9 @@ col/f2/agg/two_scope/collect.c	loop*3	dim_filters_match hash_out_dim_keys
 col/f2/agg/two_scope/collect.c	loop*5	select_dim_level
 col/f2/agg/two_scope/emit.c	loop	build_probe_slot
 col/f2/agg/two_scope/emit.c	loop*2	build_group_acc replicate_key_row0
-col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_merge_day_spans
-col/f2/agg/two_scope/plan.c	loop*2	bind_quals_and_dims eval_route_keys two_scope_intersect_day_spans
-col/f2/agg/two_scope/plan.c	loop*4	scope_members_match
-col/f2/agg/two_scope/plan.c	loop*5	rdim_rows_distinct_ok
+col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins eval_route_keys find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_merge_day_spans
+col/f2/agg/two_scope/plan.c	loop*2	bind_quals_and_dims two_scope_intersect_day_spans
+col/f2/agg/two_scope/plan.c	loop*4	rdim_rows_distinct_ok scope_members_match
 col/f2/agg/unit_zones.c	callback loop	sift_agg_scan_zones
 col/f2/agg/unit_zones.c	loop	part_zones patch_zone patch_zones
 col/f2/agg/unnest/arms.c	allocate callback loop*5	sift_agg_unnest_run_arms
@@ -3515,7 +3509,6 @@ col/f2/col_delta/idx.c	allocate*4 loop*5	remap_index
 col/f2/col_delta/idx.c	allocate*5 loop*3	sift_cd_remap_build
 col/f2/col_delta/idx.c	allocate*9	copy_view
 col/f2/col_delta/idx.c	loop	dict_code latest_by_new pruned_leaf_excs sift_cd_remap_by_new sift_cd_remap_cursor_new_tid sift_cd_remap_new_tid sift_cdi_encode sift_cdi_remap_tids sift_cdi_time_flags slot_lower summary_find summed_in_dirty
-col/f2/col_delta/srv.c	allocate	stage_record
 col/f2/col_delta/srv.c	allocate loop	cache_entry staged_move_of
 col/f2/col_delta/srv.c	allocate loop*2	cache_grow
 col/f2/col_delta/srv.c	allocate*2 loop	point_row scan_state
@@ -3706,7 +3699,7 @@ col/f2/cube/delta.c	allocate*2 loop*4	sift_scope_months_live
 col/f2/cube/delta.c	allocate*3 loop	two_lists_cubes
 col/f2/cube/delta.c	allocate*4 loop*4	sift_scope_cube_dedupe
 col/f2/cube/delta.c	allocate*5 loop*3	sift_scope_object_cube_live
-col/f2/cube/delta.c	loop	members_cubes rows_cube sift_scope_excl_union
+col/f2/cube/delta.c	loop	members_cubes rows_cube
 col/f2/cube/delta.c	loop*2	node_live sift_scope_cube_untouched
 col/f2/cube/delta.c	loop*3	sift_scope_cube_patch sum_nodes
 col/f2/cube/dim.c	allocate loop	sift_sdim_merge
@@ -4359,7 +4352,7 @@ col/f2/preagg/delta.c	allocate*2 loop*2	read_elem_strs
 col/f2/preagg/delta.c	allocate*3 loop*2	read_elem_f8 read_elem_ints
 col/f2/preagg/delta.c	allocate*4 loop*10	sift_preagg_v2_subtract
 col/f2/preagg/delta.c	allocate*8 loop*5	read_rows
-col/f2/preagg/delta.c	loop	elem_group_leaf group_hash pending_rows rows_within sift_excl_union_u16 unseen_rows
+col/f2/preagg/delta.c	loop	elem_group_leaf group_hash pending_rows rows_within unseen_rows
 col/f2/preagg/delta.c	loop*2	cell_codes_ok indexed_group_at row_hash subtract_cell_entry subtract_row_facts
 col/f2/preagg/delta.c	loop*3	flush_dist_work leaves_in_granule sift_preagg_v2_subtract_cols
 col/f2/preagg/distinct.c	allocate loop	dist_grow
@@ -5075,10 +5068,9 @@ col/f2/track.c	callback	sift_f2_deletes_heard sift_f2_track_reconcile sift_f2_tr
 col/f2/track.c	callback loop	ctx_release
 col/f2/track.c	loop	direct_key trigger_state unchanged_sub_ended
 col/f2/track.c	loop*2	track_row
-col/f2/track.c	read	chain_root
 col/f2/ttl.c	allocate*4 loop	sift_ttl_plan
 col/f2/ttl.c	loop	sift_ttl_cut_gens sift_ttl_due_deletes
-col/f2/uniq/parts.c	allocate	filter_get filter_make shallow_snapshot
+col/f2/uniq/parts.c	allocate	filter_make shallow_snapshot
 col/f2/uniq/parts.c	allocate loop	filtered_lists
 col/f2/uniq/parts.c	allocate loop*2	read_part union_reset
 col/f2/uniq/parts.c	allocate loop*3	bloom_make
@@ -5086,6 +5078,7 @@ col/f2/uniq/parts.c	allocate*2 loop	cover
 col/f2/uniq/parts.c	allocate*2 loop*2	build_rest_partlists
 col/f2/uniq/parts.c	allocate*2 loop*6	refresh
 col/f2/uniq/parts.c	allocate*4 loop*4	narrowed
+col/f2/uniq/parts.c	callback	filter_drop
 col/f2/uniq/parts.c	loop	bloom_has union_fit union_has union_put
 col/f2/uniq/parts.c	loop*2	covered_free_unless
 col/f2/uniq/persist.c	allocate loop*2	sift_uniq_persist_load
@@ -5096,12 +5089,13 @@ col/f2/uniq/shm.c	allocate*2	owned_ensure
 col/f2/uniq/shm.c	allocate*5 loop*2	sift_uniq_shm_probe
 col/f2/uniq/shm.c	loop	candidates_of free_ended owned_first_of sift_uniq_key_add uniq_init uniq_subxact
 col/f2/uniq/shm.c	loop*3	owned_release_where sweep_ended
-col/f2/uniq/slab.c	allocate	filter_get filter_reset
+col/f2/uniq/slab.c	allocate	filter_reset
 col/f2/uniq/slab.c	allocate loop	tab_grow
 col/f2/uniq/slab.c	allocate loop*2	tab_to_bloom
 col/f2/uniq/slab.c	allocate loop*3 read	refresh_batches
 col/f2/uniq/slab.c	allocate*2	filter_make
 col/f2/uniq/slab.c	allocate*3 loop	sift_uniq_slab_prune
+col/f2/uniq/slab.c	callback	filter_drop
 col/f2/uniq/slab.c	loop	bloom_has_fp bloom_put_fp refresh_draining sift_uniq_fold_tids tab_has tab_insert tab_put
 col/f2/uniq/slab.c	loop*2	filter_refresh
 col/f2/uniq/slab.c	read	chain_stamp
@@ -5598,6 +5592,31 @@ core/f2/bulk_run.c	loop	sift_bulk_run_fresh
 core/f2/chain_io.c	allocate loop	sift_f2_chain_write
 core/f2/chain_io.c	loop	pages_body
 core/f2/chain_io.c	loop read	sift_f2_chain_read
+core/f2/col_delta/batch_enc.c	loop	recs_open_batch recs_row row_bytes row_of run_alike run_take
+core/f2/col_delta/batch_enc.c	loop*2	run_put
+core/f2/col_delta/batch_enc.c	loop*4	sift_col_delta_batch_check
+core/f2/col_delta/coalesce.c	allocate	fold_into
+core/f2/col_delta/coalesce.c	allocate loop*3	sift_col_delta_stage_coalesce
+core/f2/col_delta/coalesce.c	loop	decode_columns merge_columns
+core/f2/col_delta/col_delta.c	allocate	sift_col_delta_batch_split
+core/f2/col_delta/col_delta.c	allocate loop	part_bytes_grow sift_col_delta_stage_by_part tids_add
+core/f2/col_delta/col_delta.c	allocate*2	sift_col_delta_batch_add
+core/f2/col_delta/col_delta.c	allocate*2 loop	read_flat sift_col_delta_chain_append
+core/f2/col_delta/col_delta.c	allocate*3	sift_col_delta_stage_add
+core/f2/col_delta/col_delta.c	callback loop*2	sift_col_delta_stage_holds_in
+core/f2/col_delta/col_delta.c	loop	batch_slice bloom_of_record check_records part_slot sift_col_delta_batch_pages sift_col_delta_encode sift_col_delta_page_summary sift_col_delta_payload_bytes sift_col_delta_stage_compact sift_col_delta_stage_normalize_top sift_col_delta_stage_promote_sub tid_slot
+core/f2/col_delta/col_delta.c	loop*2	record_check
+core/f2/col_delta/col_delta.c	loop*3	drop_sub_tail
+core/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
+core/f2/col_delta/ordinals.h	loop	sift_excl_union_u16
+core/f2/col_delta/overlay.c	allocate	collected_alloc collector_keep sift_col_delta_collector_new sift_col_delta_part_map_hold_in
+core/f2/col_delta/overlay.c	allocate loop	shrink_pool
+core/f2/col_delta/overlay.c	allocate loop*2	lay_over own_strings
+core/f2/col_delta/overlay.c	allocate*2	apply_cell collect_slot
+core/f2/col_delta/overlay.c	allocate*4 loop*2	map_of
+core/f2/col_delta/overlay.c	callback	unref_callback
+core/f2/col_delta/overlay.c	loop	collect_batch_row collect_entry collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_page sift_col_delta_collect_page_by_gen sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
+core/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
 core/f2/extent.c	allocate*2	sift_extlist_read
 core/f2/extent.c	callback	extlist_page
 core/f2/fsm/chain.c	allocate	memo_create read_copy
@@ -6181,26 +6200,10 @@ table/f2/chain_cache.c	allocate*2	log_resize
 table/f2/chain_cache.c	loop	cd_entries_fit cd_index_page chain_invalidate index_reserve index_slot sift_col_delta_log_fits
 table/f2/chain_cache.c	loop*2	pd_load
 table/f2/chain_cache.c	read	stamp_read
-core/f2/col_delta/batch_enc.c	loop	recs_open_batch recs_row row_bytes row_of run_alike run_take
-core/f2/col_delta/batch_enc.c	loop*2	run_put
-core/f2/col_delta/batch_enc.c	loop*4	sift_col_delta_batch_check
 table/f2/col_delta/cddir_xlog.c	allocate loop	sift_col_delta_sorted_gens
 table/f2/col_delta/cddir_xlog.c	loop	sift_col_delta_view_tail
 table/f2/col_delta/cddir_xlog.c	write*2	sift_cddir_xlog_append_redo
 table/f2/col_delta/cddir_xlog.c	write*5	sift_cddir_xlog_append
-core/f2/col_delta/coalesce.c	allocate	fold_into
-core/f2/col_delta/coalesce.c	allocate loop*3	sift_col_delta_stage_coalesce
-core/f2/col_delta/coalesce.c	loop	decode_columns merge_columns
-core/f2/col_delta/col_delta.c	allocate	sift_col_delta_batch_split
-core/f2/col_delta/col_delta.c	allocate loop	part_bytes_grow sift_col_delta_stage_by_part tids_add
-core/f2/col_delta/col_delta.c	allocate*2	sift_col_delta_batch_add
-core/f2/col_delta/col_delta.c	allocate*2 loop	read_flat sift_col_delta_chain_append
-core/f2/col_delta/col_delta.c	allocate*3	sift_col_delta_stage_add
-core/f2/col_delta/col_delta.c	callback loop*2	sift_col_delta_stage_holds_in
-core/f2/col_delta/col_delta.c	loop	batch_slice bloom_of_record check_records part_slot sift_col_delta_batch_pages sift_col_delta_encode sift_col_delta_page_summary sift_col_delta_payload_bytes sift_col_delta_stage_compact sift_col_delta_stage_normalize_top sift_col_delta_stage_promote_sub tid_slot
-core/f2/col_delta/col_delta.c	loop*2	record_check
-core/f2/col_delta/col_delta.c	loop*3	drop_sub_tail
-table/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
 table/f2/col_delta/compact.c	allocate	sift_col_delta_carry_begin sift_col_delta_fold_apply sift_col_delta_pass_begin
 table/f2/col_delta/compact.c	allocate*2	seen_patch
 table/f2/col_delta/compact.c	allocate*5 loop*3	walk_back
@@ -6248,7 +6251,7 @@ table/f2/col_delta/foreign.c	allocate loop*2	sift_col_delta_foreign_writers
 table/f2/col_delta/foreign.c	allocate*2	runs_push
 table/f2/col_delta/foreign.c	loop	log_forget_settled runs_from
 table/f2/col_delta/foreign.c	loop*2	log_visit
-table/f2/col_delta/io.c	allocate	sift_col_delta_chain_out_begin sift_col_delta_stage_plan
+table/f2/col_delta/io.c	allocate	sift_col_delta_chain_out_begin
 table/f2/col_delta/io.c	callback	op_in_progress op_is_current read_dir_page read_page
 table/f2/col_delta/io.c	loop	diff_row live_attrs time_flag_of writers_of_chain
 table/f2/col_delta/io.c	loop*2	sift_col_delta_protected_attrs
@@ -6258,14 +6261,6 @@ table/f2/col_delta/mapcache.c	allocate	collect_news mapcache_init slot_part_map_
 table/f2/col_delta/mapcache.c	allocate*2 loop	news_for_gen
 table/f2/col_delta/mapcache.c	loop	news_free_gens slot_build writers_merge
 table/f2/col_delta/mapcache.c	loop*2	settled_xid slot_settled_for
-core/f2/col_delta/overlay.c	allocate	collected_alloc collector_keep sift_col_delta_collector_new sift_col_delta_part_map_hold_in
-core/f2/col_delta/overlay.c	allocate loop	shrink_pool
-core/f2/col_delta/overlay.c	allocate loop*2	lay_over own_strings
-core/f2/col_delta/overlay.c	allocate*2	apply_cell collect_slot
-core/f2/col_delta/overlay.c	allocate*4 loop*2	map_of
-core/f2/col_delta/overlay.c	callback	unref_callback
-core/f2/col_delta/overlay.c	loop	collect_batch_row collect_entry collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_page sift_col_delta_collect_page_by_gen sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
-core/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
 table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages sift_col_delta_point
 table/f2/col_delta/point.c	loop	visit_page
 table/f2/col_delta/point.c	loop*2	matches

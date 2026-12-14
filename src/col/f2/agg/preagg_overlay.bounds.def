@@ -19,7 +19,13 @@
     "col/f2/preagg/delta.c@sift_preagg_pending_mask",
     "col/f2/agg/preagg_live.c@sift_agg_preagg_live",
     "col/f2/agg/preagg_live.c@predicate_rows",
-    "col/f2/agg/preagg_stored.c@prepare_live"
+    "col/f2/agg/preagg_stored.c@prepare_live",
+    "col/f2/agg/preagg_live.c@live_apply",
+    "col/f2/col_delta/reader.c@delta_open",
+    "col/f2/col_delta/reader.c@delta_close",
+    "col/f2/col_delta/reader.c@delta_changes",
+    "table/f2/col_delta/flush.c@delta_stage",
+    "table/f2/col_delta/flush.c@delta_flush"
   ],
   "windows": 1,
   "inputs": {
@@ -38,7 +44,13 @@
     "pending_mask.visits": "col/f2/preagg/delta.c@sift_preagg_pending_mask",
     "preagg_live.visits": "col/f2/agg/preagg_live.c@sift_agg_preagg_live",
     "predicate_rows.visits": "col/f2/agg/preagg_live.c@predicate_rows",
-    "prepare_live.visits": "col/f2/agg/preagg_stored.c@prepare_live"
+    "prepare_live.visits": "col/f2/agg/preagg_stored.c@prepare_live",
+    "live_apply.visits": "col/f2/agg/preagg_live.c@live_apply",
+    "patch_open.visits": "col/f2/col_delta/reader.c@delta_open",
+    "patch_close.visits": "col/f2/col_delta/reader.c@delta_close",
+    "patch_changes.visits": "col/f2/col_delta/reader.c@delta_changes",
+    "stage.visits": "table/f2/col_delta/flush.c@delta_stage",
+    "flush.visits": "table/f2/col_delta/flush.c@delta_flush"
   },
   "resources": [
     ["adjust_part.visits", "count", "observed", "sum", "visit", null, "report"],
@@ -51,7 +63,13 @@
     ["pending_mask.visits", "count", "observed", "sum", "visit", null, "report"],
     ["preagg_live.visits", "count", "observed", "sum", "visit", null, "report"],
     ["predicate_rows.visits", "count", "observed", "sum", "visit", null, "report"],
-    ["prepare_live.visits", "count", "observed", "sum", "visit", null, "report"]
+    ["prepare_live.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["live_apply.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["patch_open.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["patch_close.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["patch_changes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["stage.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["flush.visits", "count", "observed", "sum", "visit", null, "report"]
   ],
   "case": "col_preagg/overlay",
   "fixture": "test/sql/col/f2/derived_preagg_live_delta.sql",

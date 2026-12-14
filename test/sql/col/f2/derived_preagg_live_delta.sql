@@ -31,9 +31,10 @@ END $$;
 \ir test/common/sql/col/f2/live_delta.sql
 \set grain global
 \ir test/common/sql/col/f2/live_delta.sql
-SELECT 'owners', bool_and(backend_visits > 0) AND count(*) = 11
+SELECT 'owners', bool_and(backend_visits > 0) AND count(*) = 17
 FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.overlay' AND unit = 'count' AND resource_id IN (
+    'live_apply.visits', 'patch_open.visits', 'patch_close.visits', 'patch_changes.visits', 'stage.visits', 'flush.visits',
     'adjust_part.visits',
     'append_row.visits',
     'changed_rows.visits',

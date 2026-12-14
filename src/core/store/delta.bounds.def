@@ -1,0 +1,41 @@
+{
+  "operation": "col.delta",
+  "feature": "Snapshot changes",
+  "variant": "index and table",
+  "entry": "col/f1/delta.c@delta_open",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "snapshot",
+  "phase": "snapshot",
+  "participants": "per backend",
+  "owners": [
+    "col/f1/delta.c@delta_open",
+    "col/f1/delta.c@delta_next",
+    "col/f1/delta.c@delta_changes",
+    "table/f2/col_delta/flush.c@delta_subxact"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f1/delta.c@delta_open",
+  "sites": {
+    "reader_open.visits": "col/f1/delta.c@delta_open",
+    "reader_next.visits": "col/f1/delta.c@delta_next",
+    "reader_changes.visits": "col/f1/delta.c@delta_changes",
+    "subxact.visits": "table/f2/col_delta/flush.c@delta_subxact"
+  },
+  "resources": [
+    ["reader_open.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["reader_next.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["reader_changes.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["subxact.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_delta/snapshot",
+  "fixture": "test/sql/col/delta_parity.sql",
+  "path": "Sift Aggregate",
+  "oracle": "heap grouped rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

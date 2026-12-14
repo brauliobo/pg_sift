@@ -658,6 +658,7 @@ flush_stage(Relation rel, SiftTxnStage *st, SiftColDeltaStage *cd, bool pressure
 static void
 delta_stage(void *txn, uint64 partition, const uint8 *key, const uint8 *record, uint64 anchor)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, stage_visits, count));
 	SiftTxnStage *st = txn;
 	SiftStageColDelta *item;
 
@@ -676,6 +677,7 @@ delta_stage(void *txn, uint64 partition, const uint8 *key, const uint8 *record, 
 static void
 delta_subxact(void *txn, SubTransactionId sub, SubTransactionId parent, bool commit)
 {
+	sift_phase_visit(sift_resource_id(col_delta_snapshot, subxact_visits, count));
 	SiftTxnStage *st = txn;
 	SiftColDeltaStage *cd = st->host_stage;
 
@@ -702,6 +704,7 @@ delta_finish(void *txn)
 static void
 delta_flush(Relation rel, void *txn, bool pressure, bool at_end)
 {
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, flush_visits, count));
 	SiftTxnStage *st = txn;
 	SiftColDeltaStage *cd = st->host_stage;
 
