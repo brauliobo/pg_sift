@@ -78,6 +78,7 @@ TESTING_REGRESS += col/f2/ext_safety
 TESTING_REGRESS += col/f2/f1_reader_refusal
 TESTING_REGRESS += col/f2/format23_wire_contract
 TESTING_REGRESS += col/f2/f21_join_wide_shm_regress
+TESTING_REGRESS += col/f2/f23_ptal_v2_bounds
 TESTING_REGRESS += col/f2/f2src_vis_fence
 TESTING_REGRESS += col/f2/filtered_union_exact
 TESTING_REGRESS += col/f2/float_zones

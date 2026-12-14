@@ -18,6 +18,7 @@
 #include "col/f2/scan/par_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pin_win.h"
 #include "col/f2/point_dir.h"
@@ -748,7 +749,9 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 			continue;
 		in_window = sift_f2_entry_meets_time(e, &win);
 		sift_f2_maint_note_parts(rel, e, 1, false);
-		if (!in_window && tv->l0_head == InvalidBlockNumber)
+		const bool	slab_ok = !s->survey && sift_f2_l0_bounds_wanted(tv, &s->keys, &s->time, sift_f2_spec_key_sig(&sift_f2_rel(rel)->spec));
+
+		if (!in_window && !slab_ok)
 		{
 			F2_STAT(partitions_time_skipped);
 			F2_STAT_ADD(parts_time_skipped, list->nparts);
@@ -760,7 +763,7 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 
 			if (d == NULL)
 			{
-				if (tv->l0_head == InvalidBlockNumber || s->survey || !sift_f2_slab_wanted(rel, s, e, tv->l0_head))
+				if (!slab_ok || !sift_f2_slab_wanted(rel, s, e, tv))
 					continue;
 			}
 			else if (!sift_f2_part_wanted(s, tv, d))

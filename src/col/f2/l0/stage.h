@@ -29,6 +29,7 @@ typedef struct SiftStagePart
 	Bitmapset  *dropped;		/* the rows that went from a buffer that keeps its order (elements), still in rb until the next read of the buffer as a whole */
 	uint32		ndropped;
 	bool		sub_disordered;
+	SiftL0Bounds l0_bounds;
 } SiftStagePart;
 
 /* The address of a staged row to the buffer and the place of the row in it (open addressing; part_idx tells an empty slot and a gone one) */
@@ -74,6 +75,7 @@ typedef struct SiftStageBy
 	SubTransactionId sub;
 	bool		provisional;
 	bool		unchanged;
+	const SiftL0Bounds *row_bounds;
 } SiftStageBy;
 
 /* The current subtransaction stages it under xid (FrozenTransactionId: a frozen row) and the command */

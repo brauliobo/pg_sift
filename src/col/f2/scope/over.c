@@ -14,6 +14,7 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/hot_cache.h"
@@ -578,6 +579,28 @@ sift_pdel_idx_may_hit_part(const SiftPendDelIndex *px, const SiftPartDesc *d)
 	return px != NULL && px->n > 0 && !sift_part_tid_excludes(d, px->tid_min, px->tid_max);
 }
 
+static inline bool
+slab_time_slot_ok(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftL0Bounds *b, int i, uint32 flag)
+{
+	const int64 u = p->sc->time_unit;
+
+	if (f->spec.time_cols[i] - 1 != p->sc->time_leaf || (b->flags & flag) == 0)
+		return true;
+	return b->time_max[i] >= b->time_min[i] &&
+		sift_scope_span_meets(&p->added_span, sift_scope_scale_time(b->time_min[i], u), sift_scope_scale_time(b->time_max[i], u));
+}
+
+static bool
+slab_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartTailView *tail, const SiftF2KeySet *ks)
+{
+	if (!sift_f2_l0_bounds_wanted(tail, ks, NULL, sift_f2_spec_key_sig(&f->spec)))
+		return false;
+	if (p->added_span.all || p->sc->time_leaf < 0 || tail->l0_bounds.flags == 0)
+		return true;
+	return slab_time_slot_ok(p, f, &tail->l0_bounds, 0, SIFT_L0B_HAS_TIME0) &&
+		slab_time_slot_ok(p, f, &tail->l0_bounds, 1, SIFT_L0B_HAS_TIME1);
+}
+
 static bool
 entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartitionEntry *e, const SiftPartTailView *tail)
 {
@@ -667,7 +690,7 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		const SiftPartTailView *tail = &p->tails[k];
 		const bool	keys = !sift_scope_span_empty(p->added_span) && !ks_empty && (!use_ks || sift_f2_entry_overlaps(e, &ks));
 
-		p->read_slab[k] = keys && tail->l0_head != InvalidBlockNumber;
+		p->read_slab[k] = keys && slab_meets_span(p, &f, tail, use_ks ? &ks : NULL);
 		wanted[k] = keys && (wanted[k] || tail->has_col_delta) && entry_meets_span(p, &f, e, tail);
 		if (!wanted[k] && !p->read_slab[k])
 			continue;

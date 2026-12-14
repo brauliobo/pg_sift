@@ -291,7 +291,10 @@ top_seed(void *src, SiftTournament *t)
 	offer_device(s, t);
 	for (int i = 0; i < plan->npartitions; i++)
 	{
-		if ((plan->tails != NULL ? plan->tails[i].l0_head : sift_part_l0_head(s->c->index, &plan->partitions[i])) != InvalidBlockNumber &&
+		SiftPartTailView tv;
+		const SiftPartTailView *tvp = plan->tails != NULL ? &plan->tails[i] : (sift_part_tail_read(s->c->index, &plan->partitions[i], &tv), &tv);
+
+		if (sift_f2_agg_eval_slab_wanted(s->ev, tvp) &&
 			sift_f2_agg_eval_entry_meets_keys(s->ev, &plan->partitions[i]))
 			sift_tourn_push(t, STOK_L0_SLAB, (uint32) i, 0, 0, NULL, NULL);
 		if ((i + 1) % s->partition_page == 0)

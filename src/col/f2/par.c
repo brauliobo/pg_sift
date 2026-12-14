@@ -308,7 +308,7 @@ stream_unit(void *arg, SiftPlanStream *stream, const SiftPartitionEntry *e, cons
 		if (!sift_f2_part_wanted(s, tv, d) || !sift_f2_entry_meets_time(e, &win) || !sift_f2_part_meets_time(d, &win))
 			return;
 	}
-	else if (s->survey || !sift_f2_slab_wanted(rel, s, e, tv->l0_head))
+	else if (s->survey || !sift_f2_slab_wanted(rel, s, e, tv))
 		return;
 	p->build.stream = stream;
 	p->build.manifest_ver = version;

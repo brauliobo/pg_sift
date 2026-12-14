@@ -47,16 +47,28 @@ sift_part_tail_page_check(Relation rel, const char *page, BlockNumber blk, uint3
 							errhint("Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary.")));
 		return "a partition tail page does not match its checksum";
 	}
-	if (SiftPageGetUsed(page) != sizeof(SiftPartTailPageData))
+	uint32		used = SiftPageGetUsed(page);
+
+	if (used < SIFT_PART_TAIL_V1_SIZE)
 		return "a partition tail page has an unexpected payload length";
 	pt = PT(page);
-	if (pt->magic != SIFT_PART_TAIL_MAGIC || pt->version != SIFT_PART_TAIL_VER ||
+	if (pt->magic != SIFT_PART_TAIL_MAGIC ||
+		(pt->version != SIFT_PART_TAIL_VER && pt->version != SIFT_PART_TAIL_VER_V1) ||
 		(pt->flags & ~SIFT_PART_TAIL_FLAGS_KNOWN) != 0 || pt->reserved != 0 || pt->tail_seq == 0)
 		return "a partition tail page has a header this format does not have";
+	if (used != (pt->version >= SIFT_PART_TAIL_VER ? sizeof(SiftPartTailPageData) : SIFT_PART_TAIL_V1_SIZE))
+		return "a partition tail page has an unexpected payload length";
 	if (!sift_col_delta_anchor_sane(&pt->col_delta))
 		return "a partition tail page has an invalid column delta anchor";
 	if (pt->l0_head == InvalidBlockNumber && (pt->l0_pages != 0 || pt->l0_rows != 0))
 		return "a partition tail page counts L0 pages or rows without an L0 slab";
+	if (pt->version >= SIFT_PART_TAIL_VER)
+	{
+		if ((pt->l0_bounds.flags & ~SIFT_L0B_FLAGS_KNOWN) != 0)
+			return "a partition tail page has unknown L0 bounds flags";
+		if (pt->l0_head == InvalidBlockNumber && pt->l0_bounds.flags != 0)
+			return "a partition tail page carries L0 bounds without an L0 slab";
+	}
 	if (pt->pd_head == InvalidBlockNumber && (pt->pd_pages != 0 || pt->pd_recs != 0))
 		return "a partition tail page counts pending delete pages or records without a chain";
 	return NULL;
@@ -71,6 +83,7 @@ sift_part_tail_decode_page(const char *page, BlockNumber blk, SiftPartTailView *
 		.tail_blk = blk,
 		.tail_gen = SiftPageGetOpaque((Page) page)->gen,
 		.tail_seq = pt->tail_seq,
+		.tail_ver = pt->version,
 		.l0_head = pt->l0_head,
 		.l0_pages = pt->l0_pages,
 		.l0_rows = pt->l0_rows,
@@ -78,6 +91,7 @@ sift_part_tail_decode_page(const char *page, BlockNumber blk, SiftPartTailView *
 		.pd_pages = pt->pd_pages,
 		.pd_recs = pt->pd_recs,
 		.col_delta = pt->col_delta,
+		.l0_bounds = pt->version >= SIFT_PART_TAIL_VER ? pt->l0_bounds : (SiftL0Bounds) {{0}},
 		.tail_backed = true,
 		.has_col_delta = sift_col_delta_anchor_has_chain(&pt->col_delta),
 	};
@@ -602,17 +616,65 @@ sift_plan_ensure_inputs(Relation rel, const SiftPlanSnapshot **plan_p, MemoryCon
 	*plan_p = copy;
 }
 
+static inline void
+l0_bounds_widen_time(SiftL0Bounds *out, const SiftL0Bounds *cur, const SiftL0Bounds *add, int s, uint32 bit)
+{
+	if ((cur->flags & bit) != 0 && (add->flags & bit) != 0)
+	{
+		out->flags |= bit;
+		out->time_min[s] = Min(cur->time_min[s], add->time_min[s]);
+		out->time_max[s] = Max(cur->time_max[s], add->time_max[s]);
+	}
+}
+
+SiftL0Bounds
+sift_l0_bounds_widen(bool has_existing, const SiftL0Bounds *cur, const SiftL0Bounds *add)
+{
+	SiftL0Bounds out = {{0}};
+
+	if (!has_existing)
+		return add != NULL ? *add : out;
+	if (cur == NULL || cur->flags == 0 || add == NULL || add->flags == 0)
+		return out;
+	if ((cur->flags & SIFT_L0B_NONEMPTY) == 0)
+		return (add->flags & SIFT_L0B_NONEMPTY) != 0 ? *add : *cur;
+	if ((add->flags & SIFT_L0B_NONEMPTY) == 0)
+		return *cur;
+	out.flags = SIFT_L0B_NONEMPTY;
+	if ((cur->flags & SIFT_L0B_HAS_KEYS) != 0 && (add->flags & SIFT_L0B_HAS_KEYS) != 0 &&
+		cur->key_sig == add->key_sig)
+	{
+		out.flags |= SIFT_L0B_HAS_KEYS;
+		out.key_sig = cur->key_sig;
+		memcpy(out.key_lo, memcmp(cur->key_lo, add->key_lo, SIFT_BOUND_BYTES) <= 0 ? cur->key_lo : add->key_lo, SIFT_BOUND_BYTES);
+		memcpy(out.key_hi, memcmp(cur->key_hi, add->key_hi, SIFT_BOUND_BYTES) >= 0 ? cur->key_hi : add->key_hi, SIFT_BOUND_BYTES);
+	}
+	l0_bounds_widen_time(&out, cur, add, 0, SIFT_L0B_HAS_TIME0);
+	l0_bounds_widen_time(&out, cur, add, 1, SIFT_L0B_HAS_TIME1);
+	return out;
+}
+
+bool
+sift_l0_bounds_contains(const SiftL0Bounds *cur, const SiftL0Bounds *add)
+{
+	SiftL0Bounds next = sift_l0_bounds_widen(true, cur, add);
+
+	return memcmp(cur, &next, sizeof(next)) == 0;
+}
+
 static void
 update_in_place(Relation rel, uint64 part_id, BlockNumber tail_blk,
 				bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
 				bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs,
-				bool set_cd, const SiftColDeltaAnchor *cd)
+				bool set_cd, const SiftColDeltaAnchor *cd,
+				bool set_l0_bounds, const SiftL0Bounds *l0_bounds)
 {
 	Buffer		buf = sift_blk_read(rel, tail_blk, BUFFER_LOCK_EXCLUSIVE);
 	Page		page = BufferGetPage(buf);
 	const char *why = sift_part_tail_page_check(rel, (const char *) page, tail_blk, (uint32) part_id, 0);
 	const SiftPartTailPageData *cur;
 	SiftXlPartTailSet rec;
+	BlockNumber eff_l0;
 
 	if (why != NULL)
 	{
@@ -620,18 +682,21 @@ update_in_place(Relation rel, uint64 part_id, BlockNumber tail_blk,
 		SIFT_CORRUPT(rel, "Block %u: %s (partition %llu).", tail_blk, why, (unsigned long long) part_id);
 	}
 	cur = PT(page);
+	eff_l0 = set_l0 ? l0_head : cur->l0_head;
 	rec = (SiftXlPartTailSet) {
 		.gen = SiftPageGetOpaque(page)->gen,
 		.tail_seq = cur->tail_seq + 1,
 		.part_id = (uint32) part_id,
 		.is_new = 0,
-		.l0_head = set_l0 ? l0_head : cur->l0_head,
+		.l0_head = eff_l0,
 		.l0_pages = set_l0 ? l0_pages : cur->l0_pages,
 		.l0_rows = set_l0 ? l0_rows : cur->l0_rows,
 		.pd_head = set_pd ? pd_head : cur->pd_head,
 		.pd_pages = set_pd ? pd_pages : cur->pd_pages,
 		.pd_recs = set_pd ? pd_recs : cur->pd_recs,
 		.col_delta = set_cd ? *cd : cur->col_delta,
+		.l0_bounds = eff_l0 == InvalidBlockNumber ? (SiftL0Bounds) {{0}}
+			: (set_l0_bounds ? *l0_bounds : (cur->version >= SIFT_PART_TAIL_VER ? cur->l0_bounds : (SiftL0Bounds) {{0}})),
 	};
 #ifdef SIFT_TESTING
 	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "manifest_held") != NULL)
@@ -645,9 +710,38 @@ update_in_place(Relation rel, uint64 part_id, BlockNumber tail_blk,
 }
 
 void
+sift_part_tail_widen_l0_bounds(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *tv, const SiftL0Bounds *add)
+{
+	SiftL0Bounds next;
+
+	if (!sift_partentry_is_tail_backed(entry) || tv->l0_head == InvalidBlockNumber)
+		return;
+	next = sift_l0_bounds_widen(true, &tv->l0_bounds, add);
+	if (memcmp(&tv->l0_bounds, &next, sizeof(next)) == 0)
+		return;
+	if (tv->tail_blk != InvalidBlockNumber && tv->tail_ver >= SIFT_PART_TAIL_VER)
+	{
+		update_in_place(rel, entry->part_id, tv->tail_blk,
+						false, InvalidBlockNumber, 0, 0,
+						false, InvalidBlockNumber, 0, 0,
+						false, NULL, true, &next);
+		tv->l0_bounds = next;
+		tv->tail_seq++;
+	}
+	else
+	{
+		SiftManifestEdit edit = {.part_id = entry->part_id,.key_lo = entry->key_lo,.set_l0_bounds = true,.new_l0_bounds = next};
+
+		(void) sift_manifest_commit(rel, &edit);
+		tv->l0_bounds = next;
+	}
+}
+
+void
 sift_part_tail_commit_heads(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftManifestEdit *edit)
 {
 	if (sift_partentry_is_tail_backed(entry) && tv->tail_blk != InvalidBlockNumber &&
+		tv->tail_ver >= SIFT_PART_TAIL_VER &&
 		edit->ndrop == 0 && edit->nadd == 0 && edit->nupdate == 0 && !edit->relist &&
 		edit->nrelease == 0 && edit->nstruct_release == 0 && edit->update_scopes == NULL &&
 		!edit->relist_scopes && edit->nset_tier == 0 && edit->ndrop_tier == 0)
@@ -664,7 +758,8 @@ sift_part_tail_commit_heads(Relation rel, const SiftPartitionEntry *entry, const
 			update_in_place(rel, entry->part_id, tv->tail_blk,
 							edit->set_l0_slab, edit->new_l0_slab_blk, edit->new_l0_pages, edit->new_l0_rows,
 							edit->set_pend_del, edit->new_pend_del_blk, edit->new_pend_del_pages, edit->new_pend_del_recs,
-							edit->set_col_delta, edit->set_col_delta ? &edit->new_col_delta : NULL);
+							edit->set_col_delta, edit->set_col_delta ? &edit->new_col_delta : NULL,
+							edit->set_l0_bounds, &edit->new_l0_bounds);
 			if (edit->committed != NULL)
 				*edit->committed = true;
 #ifdef SIFT_TESTING
@@ -681,18 +776,21 @@ sift_part_tail_apply_xlog_l0_pd(Page tail_page, uint32 part_id, bool set_l0, Blo
 								bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs)
 {
 	const SiftPartTailPageData *cur = PT(tail_page);
+	BlockNumber eff_l0 = set_l0 ? l0_head : cur->l0_head;
 	SiftXlPartTailSet rec = {
 		.gen = SiftPageGetOpaque(tail_page)->gen,
 		.tail_seq = cur->tail_seq + 1,
 		.part_id = part_id,
 		.is_new = 0,
-		.l0_head = set_l0 ? l0_head : cur->l0_head,
+		.l0_head = eff_l0,
 		.l0_pages = set_l0 ? l0_pages : cur->l0_pages,
 		.l0_rows = set_l0 ? l0_rows : cur->l0_rows,
 		.pd_head = set_pd ? pd_head : cur->pd_head,
 		.pd_pages = set_pd ? pd_pages : cur->pd_pages,
 		.pd_recs = set_pd ? pd_recs : cur->pd_recs,
 		.col_delta = cur->col_delta,
+		.l0_bounds = eff_l0 == InvalidBlockNumber ? (SiftL0Bounds) {{0}}
+			: (cur->version >= SIFT_PART_TAIL_VER ? cur->l0_bounds : (SiftL0Bounds) {{0}}),
 	};
 
 	sift_part_tail_apply(tail_page, &rec);

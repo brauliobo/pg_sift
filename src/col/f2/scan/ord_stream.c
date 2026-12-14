@@ -101,9 +101,15 @@ part_cursors(SiftOrdStream *os, int idx, int first, int end)
 	os->cur = MemoryContextAllocZero(os->pcx, (end - first + 1) * sizeof(OrdCursor));
 	os->heap = MemoryContextAlloc(os->pcx, (end - first + 1) * sizeof(int));
 	BlockNumber l0_head = tv->l0_head;
+	const bool	want_slab = first == 0 && !s->survey && sift_f2_slab_wanted(os->rel, s, e, tv);
 
+	if (!in_window && !want_slab)
+	{
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	px = sift_f2_pending_index_head(os->rel, e->part_id, tv->pd_head, os->snap, os->staged_px);
-	if (first == 0 && l0_head != InvalidBlockNumber)
+	if (want_slab)
 	{
 		ord_cur_init(os, &os->cur[os->ncur], e, NULL, px);
 		os->cur[os->ncur].tv = tv;

@@ -150,6 +150,7 @@ extern bool sift_f2_time_window(const SiftF2Rel *f, const SiftColPred *preds, in
 /* May the immutable parts of a partition, or a part, hold a row inside the window (by the exact bounds of their time columns); the slab of a partition is not judged here: it is always read */
 extern bool sift_f2_entry_meets_time(const SiftPartitionEntry *e, const SiftF2TimeWin *w);
 extern bool sift_f2_part_meets_time(const SiftPartDesc *d, const SiftF2TimeWin *w);
+extern bool sift_f2_l0_bounds_wanted(const SiftPartTailView *tv, const SiftF2KeySet *keys, const SiftF2TimeWin *win, uint32 key_sig);
 
 /* The first time column's value below which rows are cold (30 days before now, from a day boundary), in the unit of that column; PG_INT64_MIN when the index has no time column */
 extern int64 sift_f2_hot_cut(const SiftF2Rel *f);

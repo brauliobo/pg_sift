@@ -223,7 +223,7 @@ extern void sift_f2_scan_sink_bitmap(F2Scan *s, const SiftColSchema *schema, con
 extern bool sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv,
 								 const SiftF2KeySet *keys, const SiftF2TimeWin *time, SiftF2TimeWin *win);
 extern bool sift_f2_entry_meets_keys(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
-extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, BlockNumber l0_head);
+extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, const SiftPartTailView *tv);
 extern void sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const PartPreds *pp, const SiftDvGran *dg,
 									 const SiftPendDelIndex *px, Snapshot snap, MemoryContext gcx, uint32 g, SiftLazyGranule *lg,
 									 bool *decided, const bool *exceptions, const uint64 *mask, int ncand, const uint16 *cand, bool pend_hit,

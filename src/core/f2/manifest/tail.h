@@ -14,13 +14,34 @@
 
 #include "core/f2/col_delta_anchor.h"
 #include "core/f2/meta.h"
+#include "core/range.h"
 #include "core/xlog.h"
 
 #define SIFT_PART_TAIL_MAGIC		0x5054414CU		/* "PTAL" */
-#define SIFT_PART_TAIL_VER			1
+#define SIFT_PART_TAIL_VER_V1		1
+#define SIFT_PART_TAIL_VER			2
 #define SIFT_PART_TAIL_FLAGS_KNOWN	0
 
 #define SIFT_PARTENTRY_TAIL_BACKED	(UINT32_C(1) << 8)
+
+/* SiftL0Bounds.flags: coverage of the partition's L0 slab chain (active + draining) */
+#define SIFT_L0B_NONEMPTY			(UINT32_C(1) << 0)	/* at least one row covered */
+#define SIFT_L0B_HAS_KEYS			(UINT32_C(1) << 1)	/* key_lo..key_hi cover every L0 row (under key_sig) */
+#define SIFT_L0B_HAS_TIME0			(UINT32_C(1) << 2)	/* time_min[0]..time_max[0] cover every L0 row (PG_INT64_MAX..PG_INT64_MIN if all-null) */
+#define SIFT_L0B_HAS_TIME1			(UINT32_C(1) << 3)	/* time_min[1]..time_max[1] cover every L0 row (PG_INT64_MAX..PG_INT64_MIN if all-null) */
+#define SIFT_L0B_FLAGS_KNOWN		(SIFT_L0B_NONEMPTY | SIFT_L0B_HAS_KEYS | SIFT_L0B_HAS_TIME0 | SIFT_L0B_HAS_TIME1)
+
+typedef struct SiftL0Bounds
+{
+	int64		time_min[2];
+	int64		time_max[2];
+	uint8		key_lo[SIFT_BOUND_BYTES];
+	uint8		key_hi[SIFT_BOUND_BYTES];
+	uint32		flags;
+	uint32		key_sig;
+} SiftL0Bounds;
+
+StaticAssertDecl(sizeof(SiftL0Bounds) == 120, "SiftL0Bounds must be 120 bytes");
 
 typedef struct SiftPartTailPageData
 {
@@ -37,9 +58,12 @@ typedef struct SiftPartTailPageData
 	uint32				pd_pages;
 	uint64				pd_recs;
 	SiftColDeltaAnchor	col_delta;
+	SiftL0Bounds		l0_bounds;
 } SiftPartTailPageData;
 
-StaticAssertDecl(sizeof(SiftPartTailPageData) == 88, "SiftPartTailPageData must be 88 bytes");
+#define SIFT_PART_TAIL_V1_SIZE		offsetof(SiftPartTailPageData, l0_bounds)
+StaticAssertDecl(SIFT_PART_TAIL_V1_SIZE == 88, "SiftPartTailPageData v1 prefix must be 88 bytes");
+StaticAssertDecl(sizeof(SiftPartTailPageData) == 208, "SiftPartTailPageData must be 208 bytes");
 StaticAssertDecl(offsetof(SiftPartTailPageData, magic) == 0, "SiftPartTailPageData.magic at 0");
 StaticAssertDecl(offsetof(SiftPartTailPageData, version) == 4, "SiftPartTailPageData.version at 4");
 StaticAssertDecl(offsetof(SiftPartTailPageData, flags) == 6, "SiftPartTailPageData.flags at 6");
@@ -53,6 +77,7 @@ StaticAssertDecl(offsetof(SiftPartTailPageData, pd_head) == 40, "SiftPartTailPag
 StaticAssertDecl(offsetof(SiftPartTailPageData, pd_pages) == 44, "SiftPartTailPageData.pd_pages at 44");
 StaticAssertDecl(offsetof(SiftPartTailPageData, pd_recs) == 48, "SiftPartTailPageData.pd_recs at 48");
 StaticAssertDecl(offsetof(SiftPartTailPageData, col_delta) == 56, "SiftPartTailPageData.col_delta at 56");
+StaticAssertDecl(offsetof(SiftPartTailPageData, l0_bounds) == 88, "SiftPartTailPageData.l0_bounds at 88");
 StaticAssertDecl(sizeof(SiftPartTailPageData) <= SIFT_PAGE_PAYLOAD, "SiftPartTailPageData must fit one page");
 
 typedef struct SiftXlPartTailSet
@@ -69,9 +94,12 @@ typedef struct SiftXlPartTailSet
 	uint32				pd_pages;
 	uint64				pd_recs;
 	SiftColDeltaAnchor	col_delta;
+	SiftL0Bounds		l0_bounds;
 } SiftXlPartTailSet;
 
-StaticAssertDecl(sizeof(SiftXlPartTailSet) == 88, "SiftXlPartTailSet must be 88 bytes");
+#define SIFT_XL_PART_TAIL_V1_SIZE	offsetof(SiftXlPartTailSet, l0_bounds)
+StaticAssertDecl(SIFT_XL_PART_TAIL_V1_SIZE == 88, "SiftXlPartTailSet v1 prefix must be 88 bytes");
+StaticAssertDecl(sizeof(SiftXlPartTailSet) == 208, "SiftXlPartTailSet must be 208 bytes");
 
 struct SiftColDeltaDirEntry;
 struct SiftManifestEdit;
@@ -83,6 +111,7 @@ typedef struct SiftPartTailView
 	BlockNumber			tail_blk;
 	uint64				tail_gen;
 	uint64				tail_seq;
+	uint16				tail_ver;
 	BlockNumber			l0_head;
 	uint32				l0_pages;
 	uint64				l0_rows;
@@ -90,6 +119,7 @@ typedef struct SiftPartTailView
 	uint32				pd_pages;
 	uint64				pd_recs;
 	SiftColDeltaAnchor	col_delta;
+	SiftL0Bounds		l0_bounds;
 	bool				tail_backed;
 	bool				has_col_delta;
 	struct SiftColDeltaDirEntry *cd_entries;
@@ -124,6 +154,9 @@ extern void sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv);
 
 /* Updates PartTail in place under the partition lock when safe (tail exists, no parts/extents change, tail stays non-empty); else calls sift_manifest_commit. */
 extern void sift_part_tail_commit_heads(Relation rel, const struct SiftPartitionEntry *entry, const SiftPartTailView *tv, const struct SiftManifestEdit *edit);
+extern SiftL0Bounds sift_l0_bounds_widen(bool has_existing, const SiftL0Bounds *cur, const SiftL0Bounds *add);
+extern bool sift_l0_bounds_contains(const SiftL0Bounds *cur, const SiftL0Bounds *add);
+extern void sift_part_tail_widen_l0_bounds(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *tv, const SiftL0Bounds *add);
 extern void sift_part_tail_apply_xlog_l0_pd(Page tail_page, uint32 part_id, bool set_l0, BlockNumber l0_head, uint32 l0_pages, uint64 l0_rows,
 											bool set_pd, BlockNumber pd_head, uint32 pd_pages, uint64 pd_recs);
 

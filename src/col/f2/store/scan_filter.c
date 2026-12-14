@@ -8,6 +8,7 @@
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
+#include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/store/scan_int.h"
@@ -33,12 +34,12 @@ sift_store_partition_dirty(const SiftPartTailView *tv, bool dirty[SIFT_MANIFEST_
 bool
 sift_store_partition_in_window(const SiftStoreScan *s, const SiftPartTailView *tv, const SiftPartitionEntry *e, const bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
-	BlockNumber l0_head = tv->l0_head;
+	const bool	slab_ok = sift_f2_l0_bounds_wanted(tv, &s->ks, &s->tw, sift_f2_spec_key_sig(&s->store->spec));
 
 	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
 	{
 		SiftStoreTimeWindow w = {.use = s->tw.use[k],.lo = s->tw.lo[k],.hi = s->tw.hi[k]};
-		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && l0_head == InvalidBlockNumber)
+		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && !slab_ok)
 			return false;
 	}
 	return sift_f2_entry_overlaps(e, &s->ks);

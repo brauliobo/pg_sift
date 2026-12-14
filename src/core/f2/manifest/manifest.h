@@ -369,6 +369,8 @@ typedef struct SiftManifestEdit
 	uint32		new_l0_pages;
 	uint64		new_l0_rows;
 	bool		set_l0_slab;
+	bool		set_l0_bounds;
+	SiftL0Bounds new_l0_bounds;
 	BlockNumber new_pend_del_blk;
 	uint32		new_pend_del_pages;
 	uint64		new_pend_del_recs;

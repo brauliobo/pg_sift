@@ -15,6 +15,7 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/l0/batch_codec.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
@@ -159,9 +160,11 @@ slab_batch_chain_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry 
 }
 
 bool
-sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, BlockNumber l0_head)
+sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, const SiftPartTailView *tv)
 {
-	if (l0_head == InvalidBlockNumber)
+	BlockNumber l0_head = tv != NULL ? tv->l0_head : InvalidBlockNumber;
+
+	if (!sift_f2_l0_bounds_wanted(tv, &s->keys, &s->time, sift_f2_spec_key_sig(&sift_f2_rel(rel)->spec)))
 		return false;
 	if ((s->tid_range || s->bridge != NULL) && !sift_l0_slab_is_dir(rel, e->part_id, l0_head) &&
 		sift_l0_slab_is_href(rel, e->part_id, l0_head))

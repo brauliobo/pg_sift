@@ -12,6 +12,7 @@ typedef struct SiftTblF2Prune SiftTblF2Prune;
 /* The scan leaves out the granules whose zones say no row passes the predicates */
 extern void sift_tbl_f2_scan_set_prune(TableScanDesc scan, const SiftTblF2Prune *prune);
 extern bool sift_tbl_f2_prune_part(const SiftTblF2Prune *p, bool has_col_delta, const SiftPartDesc *d);
+extern bool sift_tbl_f2_prune_slab(const SiftTblF2Prune *p, const SiftPartTailView *tv);
 struct SiftF2Spans;
 extern int sift_tbl_f2_prune_spans(const SiftTblF2Prune *p, Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, bool has_col_delta, const SiftPartDesc *d, struct SiftF2Spans *spans);
 /* Granule g of the part has no row that passes the predicates; gm: what the column deltas of the snapshot patch in it */

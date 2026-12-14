@@ -16,6 +16,7 @@
 #include "agg/vexpr/str.h"
 #include "col/am.h"
 #include "col/f2/f2.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/read.h"
@@ -170,6 +171,12 @@ bool
 sift_f2_agg_eval_part_meets_keys(const F2Eval *s, const SiftPartDesc *d)
 {
 	return s->possible && sift_f2_part_overlaps(d, &s->keys);
+}
+
+bool
+sift_f2_agg_eval_slab_wanted(const F2Eval *s, const SiftPartTailView *tv)
+{
+	return s->possible && sift_f2_l0_bounds_wanted(tv, &s->keys, &s->win, sift_f2_spec_key_sig(&s->c->f->spec));
 }
 
 SiftAggSkipStats *
@@ -353,12 +360,12 @@ partition_open(F2Src *s)
 		const SiftPartitionEntry *e = &plan->partitions[s->pi];
 		const SiftPlanPartList *list = &plan->partlists[s->pi];
 		const SiftPartTailView *tv = &plan->tails[s->pi];
-		BlockNumber l0_head = tv->l0_head;
+		const bool	slab_ok = sift_f2_agg_eval_slab_wanted(s, tv);
 		const SiftPendDelIndex *px;
 		MemoryContext old;
 
 		s->pi++;
-		if (!sift_f2_agg_eval_entry_meets_keys(s, e) || (l0_head == InvalidBlockNumber && !f2agg_entry_meets_time(s->c, e, &s->win)))
+		if (!sift_f2_agg_eval_entry_meets_keys(s, e) || (!slab_ok && !f2agg_entry_meets_time(s->c, e, &s->win)))
 		{
 			s->skips.partitions++;
 			continue;
@@ -374,8 +381,8 @@ partition_open(F2Src *s)
 		s->runs = palloc((list->nparts + 1) * sizeof(F2Run));
 		s->heap = palloc((list->nparts + 1) * sizeof(int));
 		px = f2agg_pending(s->c, e->part_id, tv->pd_head);
-		if (l0_head != InvalidBlockNumber)
-			s->runs[s->nruns++] = (F2Run) {.e = e,.px = px,.l0_head = l0_head};
+		if (slab_ok)
+			s->runs[s->nruns++] = (F2Run) {.e = e,.px = px,.l0_head = tv->l0_head};
 		for (int j = 0; j < list->nparts; j++)
 			if (f2agg_part_meets_time(s->c, e, &list->parts[j], &s->win) && sift_f2_agg_eval_part_meets_keys(s, &list->parts[j]))
 				s->runs[s->nruns++] = (F2Run) {.e = e,.d = &list->parts[j],.px = px};

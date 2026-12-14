@@ -3,6 +3,7 @@
 
 #include "lib/stringinfo.h"
 
+#include "col/f2/key_sig.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/plan_stream.h"
@@ -116,6 +117,8 @@ store_unit(void *arg, SiftPlanStream *stream, const SiftPartitionEntry *e, const
 		return;
 	if (d == NULL)
 	{
+		if (!sift_f2_l0_bounds_wanted(tv, &s->ks, &s->tw, sift_f2_spec_key_sig(&s->store->spec)))
+			return;
 		if (!sift_f2_slab_desc_read(s->o->rel, s->store, e, tv->l0_head, &slab, CurrentMemoryContext))
 			return;
 		d = &slab;

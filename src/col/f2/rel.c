@@ -15,6 +15,7 @@
 
 #include "col/api/ident.h"
 #include "col/f2/f2.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/preagg/v2.h"
@@ -576,6 +577,44 @@ stage_scratch_xact(XactEvent event, void *arg pg_attribute_unused())
 	}
 }
 
+static inline void
+href_row_time_slot(const SiftColRel *r, const SiftF2Rel *f, const Datum *values, const bool *isnull, SiftL0Bounds *row_b, int s, uint32 bit)
+{
+	int			c = f->spec.time_cols[s] - 1;
+
+	if (c < 0 || c >= r->schema->ncols)
+		return;
+	const SiftColDef *d = &r->schema->cols[c];
+
+	if (d->attno <= 0 || r->json[d->attno])
+		return;
+	SiftColValue v = {.isnull = isnull[d->attno - 1]};
+
+	if (!v.isnull)
+		sift_col_datum_values(d, values[d->attno - 1], r->name[d->attno], &v);
+	if (!v.overflow)
+	{
+		SiftCell	cell = sift_f2_value_cell(f->kinds[c], &v);
+
+		row_b->flags |= bit;
+		row_b->time_min[s] = cell.isnull ? PG_INT64_MAX : cell.i;
+		row_b->time_max[s] = cell.isnull ? PG_INT64_MIN : cell.i;
+	}
+}
+
+static void
+fill_href_row_bounds(const SiftColRel *r, const SiftF2Rel *f, SiftCell *cells, const ItemPointerData *heap_tid,
+					 const Datum *values, const bool *isnull, uint8 *key, SiftL0Bounds *row_b)
+{
+	*row_b = (SiftL0Bounds) {{0}};
+	sift_f2_key_of(r, f, cells, heap_tid, values, isnull, key);
+	row_b->flags = SIFT_L0B_NONEMPTY;
+	if (f->spec.nsort > 0)
+		sift_l0_bounds_set_keys(row_b, sift_f2_spec_key_sig(&f->spec), key, key);
+	href_row_time_slot(r, f, values, isnull, row_b, 0, SIFT_L0B_HAS_TIME0);
+	href_row_time_slot(r, f, values, isnull, row_b, 1, SIFT_L0B_HAS_TIME1);
+}
+
 void
 sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, SiftStageBy by)
 {
@@ -607,10 +646,12 @@ sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemP
 	}
 	if (st->row_source == SIFT_STAGE_HEAP_REFS)
 	{
+		SiftL0Bounds row_b;
 		MemoryContext old = MemoryContextSwitchTo(rowcxt);
 
-		sift_f2_key_of(sift_col_rel(index), f, stage_cells, heap_tid, values, isnull, key);
+		fill_href_row_bounds(sift_col_rel(index), f, stage_cells, heap_tid, values, isnull, key, &row_b);
 		MemoryContextSwitchTo(old);
+		by.row_bounds = &row_b;
 		sift_stage_add(index, st, key, sift_f2_tid(heap_tid), by, NULL, NULL);
 		MemoryContextReset(rowcxt);
 		return;

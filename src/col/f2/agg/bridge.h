@@ -230,6 +230,7 @@ extern bool sift_f2_agg_ruled_out(const F2Eval *e, SiftZone *const *zones, uint3
 /* What the bounds of the quals on the leading key leave of the partitions and parts: the units no row of which can pass are not opened, and counted */
 extern bool sift_f2_agg_eval_entry_meets_keys(const F2Eval *e, const SiftPartitionEntry *ent);
 extern bool sift_f2_agg_eval_part_meets_keys(const F2Eval *e, const SiftPartDesc *d);
+extern bool sift_f2_agg_eval_slab_wanted(const F2Eval *e, const SiftPartTailView *tv);
 extern SiftAggSkipStats *sift_f2_agg_eval_skips(F2Eval *e);
 extern uint32 sift_f2_agg_eval_rows(F2Eval *e, const F2AggGran *g, const uint64 *cand, uint64 *pass);
 

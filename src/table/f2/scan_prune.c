@@ -20,6 +20,7 @@
 
 #include "agg/safety.h"
 #include "col/f2/f2.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/slab_view.h"
 #include "col/f2/part/pin_scan.h"
@@ -43,6 +44,7 @@ struct SiftTblF2Prune
 	int			npreds;
 	SiftF2Rel	f;
 	SiftF2KeySet keys;
+	SiftF2TimeWin tw;
 	SiftKeyPlan plan;
 	uint64		attnum_bloom;	/* of the attributes of the quals, and of the TID remaps: a column delta with any of them leaves its granule to the rows */
 };
@@ -59,6 +61,14 @@ bool
 sift_tbl_f2_prune_part(const SiftTblF2Prune *p, bool has_col_delta, const SiftPartDesc *d)
 {
 	return key_pruning(p, has_col_delta, d) && !sift_f2_part_overlaps(d, &p->keys);
+}
+
+bool
+sift_tbl_f2_prune_slab(const SiftTblF2Prune *p, const SiftPartTailView *tv)
+{
+	const SiftF2KeySet *ks = p != NULL && (p->plan.state == SIFT_KEY_PLAN_RANGES || p->keys.n_in_vals > 0) ? &p->keys : NULL;
+
+	return p != NULL && !sift_f2_l0_bounds_wanted(tv, ks, &p->tw, sift_f2_spec_key_sig(&p->f.spec));
 }
 
 int
@@ -172,6 +182,7 @@ prune_of(Relation rel, const List *qual)
 	for (int i = 0; i < q.nkeys; i++)
 		p->attnum_bloom |= sift_cd_att_bit(q.keys[i].sk_attno);
 	plan_keys(rel, p);
+	(void) sift_f2_time_window(&p->f, p->preds, p->npreds, &p->tw);
 	return p;
 }
 

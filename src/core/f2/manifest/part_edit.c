@@ -359,6 +359,7 @@ sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
 		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
 	m->common.compat_flags |= (ch->set_cd_dir ? SIFT_COMPAT_COL_DELTA_DIR : 0) |
 		(ch->set_part_tail ? SIFT_COMPAT_PART_TAIL : 0) |
+		(ch->set_ptal_v2 ? SIFT_F23_PTAL_V2 : 0) |
 		(sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
 	if (ch->set_tier)
 		sift_mf_apply_tier(m, ch);
@@ -376,7 +377,7 @@ sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, Sift
 
 	for (int i = 0; i < e->nstruct_release; i++)
 		sift_mf_blk_add(&ch->struct_release, e->struct_release[i]);
-	if (!(e->set_l0_slab || e->set_pend_del || e->set_col_delta || (e->relist && old_tail != InvalidBlockNumber)))
+	if (!(e->set_l0_slab || e->set_l0_bounds || e->set_pend_del || e->set_col_delta || (e->relist && old_tail != InvalidBlockNumber)))
 		return;
 	sift_part_tail_read(rel, ent, &v);
 	if (e->set_l0_slab)
@@ -384,7 +385,11 @@ sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, Sift
 		v.l0_head = e->new_l0_slab_blk;
 		v.l0_pages = e->new_l0_pages;
 		v.l0_rows = e->new_l0_rows;
+		if (v.l0_head == InvalidBlockNumber)
+			memset(&v.l0_bounds, 0, sizeof(v.l0_bounds));
 	}
+	if (e->set_l0_bounds && v.l0_head != InvalidBlockNumber)
+		v.l0_bounds = e->new_l0_bounds;
 	if (e->set_pend_del)
 	{
 		v.pd_head = e->new_pend_del_blk;
@@ -430,6 +435,8 @@ sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, Sift
 		sift_mf_note_tail_bump(ch, ent->part_id);
 	if (!(t->meta.common.compat_flags & SIFT_COMPAT_PART_TAIL))
 		ch->set_part_tail = true;
+	if (need && !(t->meta.common.compat_flags & SIFT_F23_PTAL_V2))
+		ch->set_ptal_v2 = true;
 }
 
 /* The list of a partition is written for the parts the edit changes; a commit that only moves a buffer of the entry (its slab of rows, its chain of pending deletes) keeps the list, which no commit rewrites in place */

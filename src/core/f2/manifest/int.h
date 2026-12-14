@@ -78,6 +78,7 @@ typedef struct Change
 	uint64		tier_dir_gen;
 	bool		set_cd_dir;		/* a partition's column delta anchor names a SIFT_PT_COL_DELTA_DIR: the metapage says so for every reader (SIFT_COMPAT_COL_DELTA_DIR) */
 	bool		set_part_tail;	/* a partition entry uses SIFT_PT_PART_TAIL: set SIFT_COMPAT_PART_TAIL on block 0 */
+	bool		set_ptal_v2;	/* a partition tail uses PTAL v2 (SiftL0Bounds): set SIFT_F23_PTAL_V2 on block 0 */
 	uint64	   *tail_bump_parts;	/* partitions whose PartTail changed in this commit (appends counter bumped after WAL) */
 	int			ntail_bump;
 	int			tail_bump_cap;

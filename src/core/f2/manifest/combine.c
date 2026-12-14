@@ -203,7 +203,7 @@ static const SiftCombOps mc_dyn_ops = {
 static bool
 entry_only(const Change *ch)
 {
-	return ch->owners == NULL && !ch->set_scopes && !ch->set_tier && !ch->set_cd_dir && !ch->set_part_tail &&
+	return ch->owners == NULL && !ch->set_scopes && !ch->set_tier && !ch->set_cd_dir && !ch->set_part_tail && !ch->set_ptal_v2 &&
 		ch->d_partitions == 0 && ch->struct_release.n == 0;
 }
 

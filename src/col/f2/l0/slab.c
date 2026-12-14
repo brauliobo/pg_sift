@@ -430,7 +430,7 @@ recs_encode(const SiftRowBuf *rows, int *nrecs)
 }
 
 static SiftL0Append
-append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPartSpec *spec, StringInfo *recs, int nrecs, volatile bool *committed)
+append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPartSpec *spec, const SiftL0Bounds *bounds, StringInfo *recs, int nrecs, volatile bool *committed)
 {
 	bool		hot_ok,
 				first;
@@ -443,7 +443,9 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 		if (recs[i]->len > SLAB_ROOM)
 			return SIFT_L0_NO_ROOM;
 	hot_ok = nrecs == 1 && recs[0]->len <= SIFT_L0_GC_MAX_BYTES;
-	for (;;)
+	bool		ready = false;
+
+	while (!ready)
 	{
 		const SiftL0BatchHeader *rec = (const SiftL0BatchHeader *) recs[0]->data;
 		SiftL0Append result;
@@ -452,7 +454,7 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 		bool		busy;
 
 		CHECK_FOR_INTERRUPTS();
-		hot = hot_ok ? sift_l0_hot_batches(rel, part_id, key_lo, key_hi, &rec, 1, &applied, committed) : SIFT_L0_NOT_HOT;
+		hot = hot_ok ? sift_l0_hot_batches(rel, part_id, key_lo, key_hi, &rec, 1, bounds, &applied, committed) : SIFT_L0_NOT_HOT;
 		if (sift_l0_hot_result(hot, &result))
 			return result;
 		busy = sift_l0_lock_busy(rel, part_id);
@@ -489,6 +491,8 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 	}
 	first = c.tail == InvalidBlockNumber;
 	anchor = c.tail;
+	if (!first && bounds != NULL)
+		sift_part_tail_widen_l0_bounds(rel, &e, &tv, bounds);
 	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
 	SiftXlog *x = palloc0(sizeof(*x));
 	uint32		holdoff = InterruptHoldoffCount;
@@ -508,7 +512,8 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 			sift_pacer_note_rel_write(RelationGetRelid(rel), appended_bytes);
 		if (c.reverse && c.tail != anchor)
 			sift_part_tail_commit_heads(rel, &e, &tv, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,
-				.new_l0_slab_blk = c.tail,.new_l0_pages = (uint32) c.pages,.new_l0_rows = c.rows,.committed = &published});
+				.new_l0_slab_blk = c.tail,.new_l0_pages = (uint32) c.pages,.new_l0_rows = c.rows,
+				.set_l0_bounds = bounds != NULL,.new_l0_bounds = sift_l0_bounds_widen(!first, &tv.l0_bounds, bounds),.committed = &published});
 	}
 	PG_CATCH();
 	{
@@ -536,21 +541,20 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 }
 
 SiftL0Append
-sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec, volatile bool *committed)
+sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec, const SiftL0Bounds *bounds, volatile bool *committed)
 {
 	int			nrecs;
 	StringInfo *recs = recs_encode(rows, &nrecs);
 	SiftL0Append res;
-
 	if (recs == NULL)
 		return SIFT_L0_NO_ROOM;
-	res = append_recs(rel, part_id, key_lo, key_hi, spec, recs, nrecs, committed);
+	res = append_recs(rel, part_id, key_lo, key_hi, spec, bounds, recs, nrecs, committed);
 	recs_free(recs, nrecs);
 	return res;
 }
 
 static SiftL0Append
-append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, StringInfo *recs, int nrecs, const SiftPendDelRec *dels, int ndel, volatile bool *committed)
+append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0Bounds *bounds, StringInfo *recs, int nrecs, const SiftPendDelRec *dels, int ndel, volatile bool *committed)
 {
 	SiftPartitionEntry e;
 	SiftPartTailView tv;
@@ -570,6 +574,8 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
+	if (tv.l0_head != InvalidBlockNumber && bounds != NULL)
+		sift_part_tail_widen_l0_bounds(rel, &e, &tv, bounds);
 	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
 	SiftXlog *x = palloc0(sizeof(*x));
 	uint32		holdoff = InterruptHoldoffCount;
@@ -597,6 +603,9 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 			edit.new_l0_slab_blk = slab_first(x, rel, slab_page, part_id, recs[0]->data);
 			edit.new_l0_pages = 1;
 			edit.new_l0_rows = ((const SiftL0BatchHeader *) recs[0]->data)->nrows;
+			edit.set_l0_bounds = bounds != NULL;
+			if (bounds != NULL)
+				edit.new_l0_bounds = *bounds;
 			fused = true;
 		}
 		else
@@ -640,15 +649,14 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 }
 
 SiftL0Append
-sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel, volatile bool *committed)
+sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftL0Bounds *bounds, const SiftPendDelRec *dels, int ndel, volatile bool *committed)
 {
 	int			nrecs;
 	StringInfo *recs = recs_encode(rows, &nrecs);
 	SiftL0Append res;
-
 	if (recs == NULL)
 		return SIFT_L0_NO_ROOM;
-	res = append_deleting_recs(rel, part_id, key_lo, key_hi, recs, nrecs, dels, ndel, committed);
+	res = append_deleting_recs(rel, part_id, key_lo, key_hi, bounds, recs, nrecs, dels, ndel, committed);
 	recs_free(recs, nrecs);
 	return res;
 }
@@ -949,7 +957,6 @@ sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, 
 	}
 	return true;
 }
-
 bool
 sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, SiftRowBuf *rb, const BlockNumber *pages, int npages, const uint64 *started)
 {
@@ -961,25 +968,17 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	const SiftPartAdmission admission = {.started = started != NULL ? *started : 0};
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = InvalidBlockNumber,.add_parts = &d,.key_sig = sift_f2_spec_key_sig(spec),.committed = &committed};
 	MemoryContext old_cx = CurrentMemoryContext;
-
 	for (int i = 0; i < npages; i++)
 		rel_ext[i] = (SiftExtent) {pages[i], 1};
-	e.release = rel_ext;
-	e.nrelease = npages;
+	e.release = rel_ext, e.nrelease = npages;
 	PG_TRY();
 	{
 		admitted = sift_l0_slab_write_part(rel, part_id, spec, rb, &d, started != NULL ? &admission : NULL);
-		if (admitted)
-		{
-			e.nadd = written = BlockNumberIsValid(d.header_blk);
-			sift_manifest_commit(rel, &e);
-			written = 0;
-		}
+		if (admitted) { e.nadd = written = BlockNumberIsValid(d.header_blk); sift_manifest_commit(rel, &e); written = 0; }
 	}
 	PG_CATCH();
 	{
 		ErrorData  *edata;
-
 		MemoryContextSwitchTo(old_cx);
 		edata = CopyErrorData();
 		FlushErrorState();

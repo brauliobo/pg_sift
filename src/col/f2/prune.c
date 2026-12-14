@@ -575,6 +575,41 @@ sift_f2_part_meets_time(const SiftPartDesc *d, const SiftF2TimeWin *w)
 	return true;
 }
 
+static inline bool
+l0_bounds_time_ok(const SiftL0Bounds *b, const SiftF2TimeWin *win, int s, uint32 bit)
+{
+	return !win->use[s] || (b->flags & bit) == 0 ||
+		sift_time_meets(b->time_min[s], b->time_max[s], win->lo[s], win->hi[s]);
+}
+
+bool
+sift_f2_l0_bounds_wanted(const SiftPartTailView *tv, const SiftF2KeySet *keys, const SiftF2TimeWin *win, uint32 key_sig)
+{
+	const SiftL0Bounds *b;
+
+	if (tv == NULL || tv->l0_head == InvalidBlockNumber)
+		return false;
+	b = &tv->l0_bounds;
+	if (b->flags == 0)
+		return true;
+	if ((b->flags & SIFT_L0B_NONEMPTY) == 0)
+		return false;
+	if (win != NULL && (!l0_bounds_time_ok(b, win, 0, SIFT_L0B_HAS_TIME0) ||
+						!l0_bounds_time_ok(b, win, 1, SIFT_L0B_HAS_TIME1)))
+		return false;
+	if (keys != NULL && (b->flags & SIFT_L0B_HAS_KEYS) != 0 && b->key_sig == key_sig &&
+		(keys->n_in_vals > 0 || keys->n > 1 || keys->hull.has_lo || keys->hull.has_hi))
+	{
+		SiftPartDesc bd = {.part_gen = UINT64_MAX};
+
+		memcpy(bd.key_lo, b->key_lo, SIFT_BOUND_BYTES);
+		memcpy(bd.key_hi, b->key_hi, SIFT_BOUND_BYTES);
+		if (!sift_f2_part_overlaps(&bd, keys))
+			return false;
+	}
+	return true;
+}
+
 static int64
 time_hot_cut(int64 time_unit)
 {

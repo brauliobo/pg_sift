@@ -1,0 +1,31 @@
+\set ECHO none
+t
+t
+t
+1
+disjoint_2019: blks=3 heap_fetches=0 parts_read=0 parts_tskip=1 part_tskip=1
+hist_2020_parity: rows=300 diff=0
+hist_2020_ios: blks=5 heap_fetches=0 parts_read=1 parts_tskip=0 part_tskip=0
+disjoint_key: blks=3 heap_fetches=0 parts_read=0 parts_tskip=0 part_tskip=0
+overlap_2026: rows=40 diff=0
+overlap_agg: rows=1 diff=0
+overlap_agg_all: rows=1 diff=0
+t
+t
+widen_2026_07: rows=1 diff=0
+widen_null_ts: rows=1 diff=0
+widen_disjoint_2019: blks=5 heap_fetches=0 parts_read=0 parts_tskip=2 part_tskip=1
+t
+after_rollback_2026_08: rows=0 diff=0
+after_rollback_2019: blks=5 heap_fetches=0 parts_read=0 parts_tskip=2 part_tskip=1
+t
+t
+hot_disjoint_2019: blks=5 heap_fetches=0 parts_read=0 parts_tskip=2 part_tskip=1
+hot_overlap_2026_09: rows=2 diff=0
+t
+post_drain_all: rows=1 diff=0
+t
+par_disjoint_2020: rows=1 diff=0
+par_overlap_2026_10: rows=1 diff=0
+tbl_disjoint_2019_diff=0
+tbl_overlap_2026_diff=0

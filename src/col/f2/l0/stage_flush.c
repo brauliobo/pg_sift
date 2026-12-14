@@ -389,6 +389,8 @@ append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run)
 	SiftL0HeapRef *refs = palloc(n * sizeof(SiftL0HeapRef));
 	SiftL0Append done = SIFT_L0_NO_ROOM;
 
+	SiftL0Bounds bounds = p->l0_bounds;
+
 	for (uint32 r = 0; r < n; r++)
 	{
 		refs[r] = (SiftL0HeapRef) {.xmin = p->rb->xmin[r]};
@@ -399,12 +401,12 @@ append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run)
 		int			nrecs;
 		SiftPendDelRec *recs = run_recs(st->dels, run, &nrecs, true);
 
-		done = sift_l0_href_append_deleting(rel, p->part_id, p->key_lo, p->key_hi, refs, n, recs, nrecs);
+		done = sift_l0_href_append_deleting(rel, p->part_id, p->key_lo, p->key_hi, refs, n, &bounds, recs, nrecs);
 		run->done = done == SIFT_L0_APPENDED;
 		pfree(recs);
 	}
 	if (done == SIFT_L0_NO_ROOM)
-		done = sift_l0_href_append(rel, p->part_id, p->key_lo, p->key_hi, refs, n, &st->spec, st->bulk_rows == 0);
+		done = sift_l0_href_append(rel, p->part_id, p->key_lo, p->key_hi, refs, n, &st->spec, &bounds, st->bulk_rows == 0);
 	pfree(refs);
 	return done;
 }
@@ -415,17 +417,19 @@ append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, volat
 {
 	SiftL0Append done = SIFT_L0_NO_ROOM;
 
+	SiftL0Bounds bounds = p->l0_bounds;
+
 	sift_rowbuf_sort(p->rb, &st->spec);
 	if (fused_run(rel, p, run))
 	{
 		int			nrecs;
 		SiftPendDelRec *recs = run_recs(st->dels, run, &nrecs, true);
 
-		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, p->key_hi, p->rb, recs, nrecs, committed);
+		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, p->key_hi, p->rb, &bounds, recs, nrecs, committed);
 		run->done = done == SIFT_L0_APPENDED;
 		pfree(recs);
 	}
-	return done == SIFT_L0_NO_ROOM ? sift_l0_slab_append(rel, p->part_id, p->key_lo, p->key_hi, p->rb, &st->spec, committed) : done;
+	return done == SIFT_L0_NO_ROOM ? sift_l0_slab_append(rel, p->part_id, p->key_lo, p->key_hi, p->rb, &st->spec, &bounds, committed) : done;
 }
 
 /* The part goes to the manifest while the partition is still the one its rows were routed to; false, the part given back, when a split or a merge changed it */

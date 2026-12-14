@@ -4,6 +4,7 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/del/pend.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
@@ -127,4 +128,104 @@ bool
 sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec)
 {
 	return sift_l0_slab_flush_at(rel, part_id, key_lo, spec, InvalidBlockNumber);
+}
+
+void
+sift_l0_bounds_set_keys(SiftL0Bounds *b, uint32 key_sig, const uint8 *lo, const uint8 *hi)
+{
+	SiftBound	sb;
+
+	b->flags |= SIFT_L0B_HAS_KEYS;
+	b->key_sig = key_sig;
+	memcpy(b->key_lo, lo, SIFT_BOUND_BYTES);
+	memcpy(b->key_hi, hi, SIFT_BOUND_BYTES);
+	if (sift_bound_unpack(b->key_lo, &sb) && sift_bound_set_tid(&sb, 0))
+		sift_bound_pack(&sb, b->key_lo);
+	if (sift_bound_unpack(b->key_hi, &sb) && sift_bound_set_tid(&sb, SIFT_BOUND_TID_MAX))
+		sift_bound_pack(&sb, b->key_hi);
+}
+
+static inline void
+l0_bounds_set_empty_time(SiftL0Bounds *b, const SiftPartSpec *spec, int s, uint32 bit)
+{
+	if (spec->time_cols[s] > 0)
+	{
+		b->flags |= bit;
+		b->time_min[s] = PG_INT64_MAX;
+		b->time_max[s] = PG_INT64_MIN;
+	}
+}
+
+SiftL0Bounds
+sift_l0_bounds_empty_known(const SiftPartSpec *spec)
+{
+	SiftL0Bounds b = {{0}};
+
+	if (spec == NULL)
+		return b;
+	if (spec->nsort > 0)
+	{
+		b.flags |= SIFT_L0B_HAS_KEYS;
+		b.key_sig = sift_f2_spec_key_sig(spec);
+	}
+	l0_bounds_set_empty_time(&b, spec, 0, SIFT_L0B_HAS_TIME0);
+	l0_bounds_set_empty_time(&b, spec, 1, SIFT_L0B_HAS_TIME1);
+	return b;
+}
+
+static inline void
+l0_bounds_set_cell_time(SiftL0Bounds *b, const SiftPartSpec *spec, const SiftCell *cells, int s, uint32 bit)
+{
+	int			c = spec->time_cols[s] - 1;
+
+	if (c < 0 || c >= spec->ncols || spec->kinds[c] != SIFT_CELL_INT || cells[c].tag != 0)
+		return;
+	b->flags |= bit;
+	b->time_min[s] = cells[c].isnull ? PG_INT64_MAX : cells[c].i;
+	b->time_max[s] = cells[c].isnull ? PG_INT64_MIN : cells[c].i;
+}
+
+SiftL0Bounds
+sift_l0_bounds_from_cells(const SiftPartSpec *spec, const uint8 *key, const SiftCell *cells)
+{
+	SiftL0Bounds b = {{0}};
+
+	if (spec == NULL || cells == NULL)
+		return b;
+	b.flags = SIFT_L0B_NONEMPTY;
+	if (spec->nsort > 0 && key != NULL)
+		sift_l0_bounds_set_keys(&b, sift_f2_spec_key_sig(spec), key, key);
+	l0_bounds_set_cell_time(&b, spec, cells, 0, SIFT_L0B_HAS_TIME0);
+	l0_bounds_set_cell_time(&b, spec, cells, 1, SIFT_L0B_HAS_TIME1);
+	return b;
+}
+
+bool
+sift_l0_hot_widen_bounds(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, BlockNumber dir, const SiftL0Bounds *bounds)
+{
+	SiftPartitionEntry e;
+	SiftPartTailView tv = {0};
+
+	if (bounds == NULL)
+		return true;
+	if (sift_manifest_route_check(rel, part_id, key_lo, key_hi, &e))
+	{
+		sift_part_tail_read(rel, &e, &tv);
+		if (tv.l0_head == dir && sift_l0_bounds_contains(&tv.l0_bounds, bounds))
+			return true;
+	}
+	if (!sift_l0_lock_range(rel, part_id, key_lo, key_hi, &e))
+		return false;
+	PG_TRY();
+	{
+		sift_part_tail_read(rel, &e, &tv);
+		if (tv.l0_head == dir)
+			sift_part_tail_widen_l0_bounds(rel, &e, &tv, bounds);
+	}
+	PG_FINALLY();
+	{
+		sift_part_lock_release(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock);
+	}
+	PG_END_TRY();
+	return tv.l0_head == dir;
 }

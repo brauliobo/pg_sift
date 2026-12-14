@@ -628,11 +628,13 @@ first_chain(SiftHrefIo *h, const SiftL0HeapRef *refs, uint32 n)
 
 /* The refs at the end of the chain at head (InvalidBlockNumber: a new chain), committed as the anchor when the tail moves; its tail. The pages a failure took go to the orphan sweep */
 static BlockNumber
-append_chain(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const uint8 *key_lo, BlockNumber head, const SiftL0HeapRef *refs, uint32 n)
+append_chain(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *tv, const uint8 *key_lo, BlockNumber head, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds)
 {
 	SiftHrefIo	h;
 	BlockNumber tail;
 
+	if (head != InvalidBlockNumber && bounds != NULL)
+		sift_part_tail_widen_l0_bounds(rel, entry, tv, bounds);
 	sift_href_io_init(&h, rel, (uint32) entry->part_id);
 	PG_TRY();
 	{
@@ -640,10 +642,12 @@ append_chain(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailVi
 		if (tail != head)
 		{
 			SiftChainStamp st = tail != InvalidBlockNumber ? sift_l0_slab_stamp(rel, entry->part_id, tail) : (SiftChainStamp) {0};
+			SiftL0Bounds nb = sift_l0_bounds_widen(head != InvalidBlockNumber, &tv->l0_bounds, bounds);
 
 			sift_part_tail_commit_heads(rel, entry, tv, &(SiftManifestEdit) {
 				.part_id = entry->part_id,.key_lo = key_lo,.set_l0_slab = true,
-				.new_l0_slab_blk = tail,.new_l0_pages = st.pages,.new_l0_rows = st.count
+				.new_l0_slab_blk = tail,.new_l0_pages = st.pages,.new_l0_rows = st.count,
+				.set_l0_bounds = bounds != NULL,.new_l0_bounds = nb
 			});
 		}
 	}
@@ -657,7 +661,7 @@ append_chain(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailVi
 }
 
 SiftL0Append
-sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec, bool flush_cold)
+sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec, const SiftL0Bounds *bounds, bool flush_cold)
 {
 	SiftPartitionEntry e;
 	SiftPartTailView tv;
@@ -668,7 +672,9 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 
 	if (n > SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP)
 		return SIFT_L0_NO_ROOM;
-	for (;;)
+	bool		ready = false;
+
+	while (!ready)
 	{
 		SiftL0Append result;
 		uint32		applied,
@@ -676,7 +682,7 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		bool		busy;
 
 		CHECK_FOR_INTERRUPTS();
-		hot = hot_ok ? sift_l0_hot_refs(rel, part_id, key_lo, key_hi, refs, n, &applied) : SIFT_L0_NOT_HOT;
+		hot = hot_ok ? sift_l0_hot_refs(rel, part_id, key_lo, key_hi, refs, n, bounds, &applied) : SIFT_L0_NOT_HOT;
 		if (sift_l0_hot_result(hot, &result))
 			return result;
 		busy = sift_l0_lock_busy(rel, part_id);
@@ -712,7 +718,7 @@ sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 		return SIFT_L0_NO_ROOM;
 	}
 	first = head == InvalidBlockNumber;
-	tail = append_chain(rel, &e, &tv, key_lo, head, refs, n);
+	tail = append_chain(rel, &e, &tv, key_lo, head, refs, n, bounds);
 	{
 		bool		watchdog = seal_if_full(rel, part_id, tail);
 
@@ -740,7 +746,7 @@ href_place_room(Relation rel, uint64 part_id, BlockNumber tail, uint32 n)
 }
 
 SiftL0Append
-sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPendDelRec *dels, int ndel)
+sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds, const SiftPendDelRec *dels, int ndel)
 {
 	SiftPartitionEntry e;
 	SiftPartTailView tv;
@@ -759,6 +765,8 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 		return SIFT_L0_NO_ROOM;
 	}
 
+	if (tv.l0_head != InvalidBlockNumber && bounds != NULL)
+		sift_part_tail_widen_l0_bounds(rel, &e, &tv, bounds);
 	guard = palloc(sizeof(*guard));
 	x = palloc0(sizeof(*x));
 	holdoff = InterruptHoldoffCount;
@@ -798,6 +806,9 @@ sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 			edit.new_l0_slab_blk = slab_page.blk;
 			edit.new_l0_pages = 1;
 			edit.new_l0_rows = n;
+			edit.set_l0_bounds = bounds != NULL;
+			if (bounds != NULL)
+				edit.new_l0_bounds = *bounds;
 		}
 		sift_l0_href_add(pg, refs, n);
 		sift_xlog_done(x);

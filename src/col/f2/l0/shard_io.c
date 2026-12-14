@@ -231,7 +231,7 @@ hot_abort(SiftHrefIo *h, SiftL0ShardShm *shm, MemoryContext cx, uint32 holdoff)
 }
 
 static pg_noinline uint32
-hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
+hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds, uint32 *applied)
 {
 	SiftL0Table *t = table_try();
 	BlockNumber dir;
@@ -245,6 +245,8 @@ hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const
 	*applied = 0;
 	if (shm == NULL)
 		return miss;
+	if (!sift_l0_hot_widen_bounds(rel, part_id, key_lo, key_hi, dir, bounds))
+		return unhold(shm), SIFT_L0_GC_STALE;
 	sift_href_io_init(h, rel, (uint32) part_id);
 	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.leader_procno = sift_shm_my_procno(),
 		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
@@ -272,7 +274,7 @@ hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const
 }
 
 static pg_noinline uint32
-hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
+hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, const SiftL0Bounds *bounds, uint32 *applied, volatile bool *committed)
 {
 	SiftL0Table *t = table_try();
 	BlockNumber dir;
@@ -286,6 +288,8 @@ hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, co
 	*applied = 0;
 	if (shm == NULL)
 		return miss;
+	if (!sift_l0_hot_widen_bounds(rel, part_id, key_lo, key_hi, dir, bounds))
+		return unhold(shm), SIFT_L0_GC_STALE;
 	sift_href_io_init(h, rel, (uint32) part_id);
 	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.committed = committed,.leader_procno = sift_shm_my_procno(),
 		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
@@ -346,19 +350,16 @@ hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, co
 }
 
 uint32
-sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
+sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds, uint32 *applied)
 {
 	SiftHrefIo	h;
-
-	return hot_refs(&h, rel, part_id, key_lo, key_hi, refs, n, applied);
+	return hot_refs(&h, rel, part_id, key_lo, key_hi, refs, n, bounds, applied);
 }
-
 uint32
-sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
+sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0BatchHeader *const *recs, uint32 nrecs, const SiftL0Bounds *bounds, uint32 *applied, volatile bool *committed)
 {
 	SiftHrefIo	h;
-
-	return hot_batches(&h, rel, part_id, key_lo, key_hi, recs, nrecs, applied, committed);
+	return hot_batches(&h, rel, part_id, key_lo, key_hi, recs, nrecs, bounds, applied, committed);
 }
 
 /* ---- the lock of the partition, and when it is too busy ---- */
@@ -408,14 +409,17 @@ xid_floor(void)
 }
 
 static void
-commit_anchor(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const uint8 *key_lo, BlockNumber anchor, SiftL0Totals totals, volatile bool *committed)
+commit_anchor(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const uint8 *key_lo, BlockNumber anchor, SiftL0Totals totals, const SiftL0Bounds *bounds, volatile bool *committed)
 {
+	SiftManifestEdit edit = {.part_id = entry->part_id,.key_lo = key_lo,.set_l0_slab = true,
+		.new_l0_slab_blk = anchor,.new_l0_pages = totals.pages,.new_l0_rows = totals.rows,
+		.set_l0_bounds = bounds != NULL,.committed = committed};
+
 	if (committed != NULL)
 		*committed = false;
-	sift_part_tail_commit_heads(rel, entry, tv, &(SiftManifestEdit) {
-		.part_id = entry->part_id,.key_lo = key_lo,.set_l0_slab = true,
-		.new_l0_slab_blk = anchor,.new_l0_pages = totals.pages,.new_l0_rows = totals.rows,.committed = committed
-	});
+	if (bounds != NULL)
+		edit.new_l0_bounds = *bounds;
+	sift_part_tail_commit_heads(rel, entry, tv, &edit);
 }
 
 static void
@@ -498,7 +502,9 @@ promote(Relation rel, SiftL0ShardShm *shm, const SiftPartitionEntry *entry, cons
 	dir = anchor == NO_BLOCK ? sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, NO_BLOCK, 1, flags, floor) :
 		sift_l0_dir_promote(&h.io, anchor, SIFT_L0_SHARD_ABS_MAX, floor);
 	d = sift_l0_dir_read(&h.io, dir);
-	commit_anchor(rel, &cur, &cur_tv, key_lo, dir, sift_l0_dir_totals(&h.io, dir, d, false), NULL);
+	SiftL0Bounds empty_b = anchor == NO_BLOCK ? sift_l0_bounds_empty_known(&sift_f2_store_open(rel)->spec) : cur_tv.l0_bounds;
+
+	commit_anchor(rel, &cur, &cur_tv, key_lo, dir, sift_l0_dir_totals(&h.io, dir, d, false), anchor == NO_BLOCK ? &empty_b : NULL, NULL);
 	pg_atomic_write_u32(&shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	sift_l0_shm_load(&h.io, shm, dir);
 }
@@ -615,7 +621,7 @@ flush_anchor(void *ctx, BlockNumber anchor, SiftL0Totals totals)
 	if (sift_manifest_find_entry(hf->rel, hf->part_id, hf->key_lo, &cur))
 	{
 		sift_part_tail_read(hf->rel, &cur, &tv);
-		commit_anchor(hf->rel, &cur, &tv, hf->key_lo, anchor, totals, &hf->seal_committed);
+		commit_anchor(hf->rel, &cur, &tv, hf->key_lo, anchor, totals, NULL, &hf->seal_committed);
 	}
 	else
 		sift_manifest_commit(hf->rel, &(SiftManifestEdit) {.part_id = hf->part_id,.key_lo = hf->key_lo,.set_l0_slab = true,.new_l0_slab_blk = anchor,
@@ -963,18 +969,14 @@ BlockNumber
 sift_l0_hot_test_draining(Relation rel, uint64 part_id, BlockNumber anchor)
 {
 	SiftHrefIo	h;
-
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	return sift_l0_dir_read(&h.io, anchor).draining_slab_blk;
 }
-
-/* The partition is hot as though its writers fought for its lock: its micro-slab is a directory of shards (of references when href) from here on */
 bool
 sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href)
 {
 	SiftPartitionEntry e;
 	SiftL0Route route = SIFT_L0_COLD;
-
 	if (!sift_l0_lock_range(rel, part->part_id, part->key_lo, part->key_hi, &e))
 		return false;
 	for (int i = 0; i < SIFT_COMB_HOT_STREAK && route != SIFT_L0_HOT; i++)
@@ -982,15 +984,12 @@ sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href
 	sift_part_lock_release(rel, e.part_id, SIFT_PART_CHANGE, ExclusiveLock);
 	return route == SIFT_L0_HOT;
 }
-
-/* The backends that hold the entry of the partition, this one not counted; 0 when it has none */
 uint32
 sift_l0_hot_test_holders(Relation rel, uint64 part_id)
 {
 	SiftL0Table *t = table_try();
 	SiftL0ShardShm *shm = find_held(t, rel, part_id);
 	uint32		n;
-
 	if (shm == NULL)
 		return 0;
 	n = pg_atomic_read_u32(&shm->active) - 1;

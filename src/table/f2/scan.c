@@ -212,10 +212,8 @@ next_source(SiftTblF2Scan *s, UnitCursor *c, ScanPartRef *part)
 	Relation rel = s->base.rs_rd;
 	SiftScanWork *work = s->par ? &s->par->work : &s->work;
 
-	for (;;)
+	while (c->open || sift_scan_next_partition(rel, s->root, c, work))
 	{
-		if (!c->open && !sift_scan_next_partition(rel, s->root, c, work))
-			return false;
 		SiftPartitionEntry *e = &c->entries[c->next[0] - 1];
 
 		if (c->index == c->page.n)
@@ -230,7 +228,7 @@ next_source(SiftTblF2Scan *s, UnitCursor *c, ScanPartRef *part)
 			{
 				c->open = false;
 				c->page.n = 0;
-				if (c->tail.l0_head == InvalidBlockNumber)
+				if (c->tail.l0_head == InvalidBlockNumber || sift_tbl_f2_prune_slab(s->prune, &c->tail))
 					continue;
 				SiftPartDesc desc;
 
@@ -245,6 +243,7 @@ next_source(SiftTblF2Scan *s, UnitCursor *c, ScanPartRef *part)
 		*part = (ScanPartRef) {*e, c->page.parts[c->index++], c->tail, s->root.version};
 		return true;
 	}
+	return false;
 }
 
 static bool

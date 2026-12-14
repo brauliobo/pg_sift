@@ -65,6 +65,7 @@ apply_tail_anchor(Page tail_page, BlockNumber dir_blk, uint32 new_total, const S
 		.pd_pages = pt->pd_pages,
 		.pd_recs = pt->pd_recs,
 		.col_delta = a,
+		.l0_bounds = pt->version >= SIFT_PART_TAIL_VER ? pt->l0_bounds : (SiftL0Bounds) {{0}},
 	};
 	sift_part_tail_apply(tail_page, &tset);
 }

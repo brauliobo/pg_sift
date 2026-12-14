@@ -111,10 +111,10 @@ extern uint32 sift_l0_href_submit(struct SiftL0GroupCommit *gc, const struct Sif
  * entry; when flush_cold is true and n < SIFT_L0_MICRO_MIN, a full cold chain of references is flushed first. SIFT_L0_NO_ROOM, with nothing written, when the partition's slab is a
  * directory, a chain of batches, or the cold chain has no room without flushing: the caller writes a part or a batch.
  */
-extern SiftL0Append sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec, bool flush_cold);
+extern SiftL0Append sift_l0_href_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPartSpec *spec, const SiftL0Bounds *bounds, bool flush_cold);
 
 /* The references of an UPDATE that stay in a partition and the deletes of the rows they replace, in one record of the tail of the chain and the tail of the pending deletes; SIFT_L0_NO_ROOM, with nothing written, when a tail has no room */
-extern SiftL0Append sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftPendDelRec *dels,
+extern SiftL0Append sift_l0_href_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftL0HeapRef *refs, uint32 n, const SiftL0Bounds *bounds, const SiftPendDelRec *dels,
 												 int ndel);
 
 #endif							/* !SIFT_HREF_STANDALONE */

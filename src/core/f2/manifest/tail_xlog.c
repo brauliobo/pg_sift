@@ -41,7 +41,13 @@ sift_part_tail_apply(Page page, const SiftXlPartTailSet *rec)
 	pt->pd_pages = rec->pd_pages;
 	pt->pd_recs = rec->pd_recs;
 	pt->col_delta = rec->col_delta;
-	SiftPageSetUsed(page, sizeof(*pt));
+	if (pt->version >= SIFT_PART_TAIL_VER)
+	{
+		pt->l0_bounds = rec->l0_bounds;
+		SiftPageSetUsed(page, sizeof(*pt));
+	}
+	else
+		SiftPageSetUsed(page, SIFT_PART_TAIL_V1_SIZE);
 	sift_page_seal(page);
 }
 
@@ -60,6 +66,7 @@ sift_part_tail_format_image(char *img, uint64 gen, uint32 part_id, const SiftPar
 		.pd_pages = v->pd_pages,
 		.pd_recs = v->pd_recs,
 		.col_delta = v->col_delta,
+		.l0_bounds = v->l0_bounds,
 	};
 
 	sift_part_tail_apply((Page) img, &rec);
@@ -101,34 +108,37 @@ sift_part_tail_write_xlog(Relation rel, Buffer buf, const SiftXlPartTailSet *rec
 void
 sift_part_tail_xlog_redo(XLogReaderState *r)
 {
-	const SiftXlPartTailSet *rec;
+	SiftXlPartTailSet rec = {0};
 	uint32		len = XLogRecGetDataLen(r);
 	Buffer		buf;
 	XLogRedoAction act;
 
-	if (len != sizeof(SiftXlPartTailSet))
-		SIFT_DAMAGE_OTHER_DATA(errmsg("sift part tail record of %u bytes (expected %zu)", len, sizeof(SiftXlPartTailSet)));
-	rec = (const SiftXlPartTailSet *) XLogRecGetData(r);
-	if (rec->tail_seq == 0 || (rec->is_new && rec->gen == 0) || !sift_col_delta_anchor_sane(&rec->col_delta))
+	if (len != sizeof(SiftXlPartTailSet) && len != SIFT_XL_PART_TAIL_V1_SIZE)
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift part tail record of %u bytes (expected %zu or %zu)",
+									  len, sizeof(SiftXlPartTailSet), SIFT_XL_PART_TAIL_V1_SIZE));
+	memcpy(&rec, XLogRecGetData(r), len);
+	if (rec.tail_seq == 0 || (rec.is_new && rec.gen == 0) || !sift_col_delta_anchor_sane(&rec.col_delta) ||
+		(rec.l0_bounds.flags & ~SIFT_L0B_FLAGS_KNOWN) != 0)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift part tail record has invalid payload (part %u seq %llu)",
-									  rec->part_id, (unsigned long long) rec->tail_seq));
-	act = rec->is_new ? XLogReadBufferForRedoExtended(r, 0, RBM_ZERO_AND_LOCK, false, &buf)
+									  rec.part_id, (unsigned long long) rec.tail_seq));
+	act = rec.is_new ? XLogReadBufferForRedoExtended(r, 0, RBM_ZERO_AND_LOCK, false, &buf)
 		: XLogReadBufferForRedo(r, 0, &buf);
 	if (act == BLK_NEEDS_REDO)
 	{
 		Page		page = BufferGetPage(buf);
 
-		if (!rec->is_new)
+		if (!rec.is_new)
 		{
 			const SiftPartTailPageData *pt = PT(page);
 
 			if (!sift_page_layout_ok((const char *) page) ||
 				SiftPageGetOpaque(page)->type != SIFT_PT_PART_TAIL ||
-				SiftPageGetOpaque(page)->part_id != rec->part_id ||
-				pt->magic != SIFT_PART_TAIL_MAGIC || pt->version != SIFT_PART_TAIL_VER)
-				SIFT_DAMAGE_OTHER_DATA(errmsg("sift part tail redo target page is invalid (part %u)", rec->part_id));
+				SiftPageGetOpaque(page)->part_id != rec.part_id ||
+				pt->magic != SIFT_PART_TAIL_MAGIC ||
+				(pt->version != SIFT_PART_TAIL_VER && pt->version != SIFT_PART_TAIL_VER_V1))
+				SIFT_DAMAGE_OTHER_DATA(errmsg("sift part tail redo target page is invalid (part %u)", rec.part_id));
 		}
-		sift_part_tail_apply(page, rec);
+		sift_part_tail_apply(page, &rec);
 		PageSetLSN(page, r->EndRecPtr);
 		MarkBufferDirty(buf);
 	}
@@ -140,13 +150,15 @@ void
 sift_part_tail_xlog_desc(StringInfo buf, XLogReaderState *r)
 {
 	const SiftXlPartTailSet *rec = (const SiftXlPartTailSet *) XLogRecGetData(r);
+	uint32		len = XLogRecGetDataLen(r);
 
-	if (XLogRecGetDataLen(r) < sizeof(SiftXlPartTailSet))
-		appendStringInfo(buf, "short record of %u bytes", XLogRecGetDataLen(r));
+	if (len < SIFT_XL_PART_TAIL_V1_SIZE)
+		appendStringInfo(buf, "short record of %u bytes", len);
 	else
-		appendStringInfo(buf, "part %u new %u seq %llu l0 %u (%u/%llu) pd %u (%u/%llu) cd %u (%u)",
+		appendStringInfo(buf, "part %u new %u seq %llu l0 %u (%u/%llu) pd %u (%u/%llu) cd %u (%u) l0b 0x%x",
 						 rec->part_id, rec->is_new, (unsigned long long) rec->tail_seq,
 						 rec->l0_head, rec->l0_pages, (unsigned long long) rec->l0_rows,
 						 rec->pd_head, rec->pd_pages, (unsigned long long) rec->pd_recs,
-						 rec->col_delta.delta_head_blkno, rec->col_delta.npages);
+						 rec->col_delta.delta_head_blkno, rec->col_delta.npages,
+						 len >= sizeof(SiftXlPartTailSet) ? rec->l0_bounds.flags : 0U);
 }

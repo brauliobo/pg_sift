@@ -8,6 +8,7 @@
 #include "core/cmp.h"
 
 #include "col/f2/col_delta/idx.h"
+#include "col/f2/key_sig.h"
 #include "col/f2/marks.h"
 #include "col/f2/pull_prune.h"
 #include "col/f2/pred/pred.h"
@@ -55,12 +56,16 @@ sift_f2_pull_prune_entry(const SiftF2PullPrune *pr, const SiftPartitionEntry *e)
 {
 	SiftF2TimeWin win;
 
+	SiftPartTailView tv;
+
 	if (pr->npred == 0)
 		return false;
 	if (!pr->possible || !sift_f2_entry_overlaps(e, &pr->keys))
 		return true;
-	win = sift_f2_time_window_clean(pr->index, e, &pr->win);
-	return sift_part_l0_head(pr->index, e) == InvalidBlockNumber && !sift_f2_entry_meets_time(e, &win);
+	sift_part_tail_read(pr->index, e, &tv);
+	win = sift_f2_time_window_clean_flags(tv.has_col_delta ? tv.col_delta.flags : 0, &pr->win);
+	return !sift_f2_entry_meets_time(e, &win) &&
+		!sift_f2_l0_bounds_wanted(&tv, &pr->keys, &pr->win, sift_f2_spec_key_sig(&sift_f2_rel(pr->index)->spec));
 }
 
 bool

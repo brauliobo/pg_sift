@@ -642,10 +642,18 @@ bulk_when_loading(Relation rel, SiftTxnStage *st)
 }
 
 static void
-stage_row(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId sub, const SiftCell *cells, const SiftCell *const *elem)
+stage_row(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId sub, const SiftCell *cells, const SiftCell *const *elem, const SiftL0Bounds *row_bounds)
 {
 	MemoryContext old = MemoryContextSwitchTo(p->rb->cx);
 
+	if (st->row_source == SIFT_STAGE_HEAP_REFS && p->rb->ncols == 0)
+		p->l0_bounds = sift_l0_bounds_widen(p->rb->n > 0, &p->l0_bounds, row_bounds);
+	else
+	{
+		SiftL0Bounds rb = sift_l0_bounds_from_cells(&st->spec, key, cells);
+
+		p->l0_bounds = sift_l0_bounds_widen(p->rb->n > 0, &p->l0_bounds, &rb);
+	}
 	sift_rowbuf_add(p->rb, tid, xmin, cmin, sub, key, cells, elem);
 	MemoryContextSwitchTo(old);
 	st->sub_max = Max(st->sub_max, sub);
@@ -674,7 +682,7 @@ sift_stage_add(Relation rel, SiftTxnStage *st, const uint8 *key, uint64 tid, Sif
 	}
 	p = sift_stage_part_get(rel, st, key);
 
-	stage_row(rel, st, p, key, tid, by.xid, by.cid, by.sub, cells, elem);
+	stage_row(rel, st, p, key, tid, by.xid, by.cid, by.sub, cells, elem, by.row_bounds);
 }
 
 void
@@ -686,7 +694,7 @@ sift_stage_add_batch(Relation rel, SiftTxnStage *st, int n, const uint8 (*keys)[
 		SiftStagePart *p = sift_stage_part_get(rel, st, keys[i]);
 
 		stage_row(rel, st, p, keys[i], tids[i], by.xid, by.cid, by.sub, cells + (size_t) i * st->spec.ncols,
-			  elem != NULL ? elem + (size_t) i * st->spec.ncols : NULL);
+			  elem != NULL ? elem + (size_t) i * st->spec.ncols : NULL, NULL);
 	}
 }
 

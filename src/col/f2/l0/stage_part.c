@@ -147,6 +147,7 @@ sift_stage_renew_part(SiftTxnStage *st, SiftStagePart *p)
 	p->dropped = NULL;
 	p->ndropped = 0;
 	p->sub_disordered = false;
+	p->l0_bounds = (SiftL0Bounds) {{0}};
 	sift_stage_part_changed(st, p);
 	sift_stage_tid_invalidate(st);
 }
