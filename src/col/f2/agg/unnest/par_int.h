@@ -51,7 +51,8 @@ typedef struct UnParPlan
 	SiftAggJoinMode dmode[SIFT_STAR_MAX_DIMS];
 	int			dnkeys[SIFT_STAR_MAX_DIMS];
 	UnParSrc	dkey[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];
-	int			dict_dim;		/* the dimension the dictionary of the granule answers (-1: none) */
+	uint32		dict_dim_mask;	/* bit d set: dictionary of the granule answers dimension d */
+	uint32		parent_dim_mask;	/* bit d set: dimension d is keyed only by parent attributes (UPS_ATTR) */
 } UnParPlan;
 
 typedef struct UnParWorker
@@ -59,6 +60,7 @@ typedef struct UnParWorker
 	uint32		pidx[SIFT_VEC_LEN];
 	uint32		eidx[SIFT_VEC_LEN];
 	uint32		match[SIFT_STAR_MAX_DIMS][SIFT_VEC_LEN];
+	uint32		pmatch[SIFT_STAR_MAX_DIMS][SIFT_VEC_LEN];
 	uint64		active[SIFT_VEC_WORDS];
 	uint64	   *key[SIFT_PAR_GROUP_MAX_KEYS];
 	SiftStrRef *str[SIFT_PAR_GROUP_MAX_KEYS];

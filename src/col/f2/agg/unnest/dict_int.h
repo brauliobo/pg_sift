@@ -36,25 +36,9 @@ typedef struct UnDictPairSlot
 	uint8		used;
 } UnDictPairSlot;
 
-typedef struct UnDictMap
+typedef struct UnDictDim
 {
-	MemoryContext cx;
-	MemoryContext gcx;			/* what was made of the dictionary of dict_gen (sift_dict_cache_valid) */
-	uint64		dict_gen;
-	bool		batch_active;
-	const SiftGranuleDict *dict;
-	const uint32 *codes;
-	const uint64 *valid0;
-	SiftStrView *dict_sv;
-	uint8	   *seen;
-	uint32		codes_out[SIFT_VEC_LEN];
-	uint32		todo[SIFT_VEC_LEN];
-	uint32		match_buf[SIFT_VEC_LEN];
-	bool		need_elem0_sv;
-	bool		any_drv;
-	UnDictDrv	drv[SIFT_AGG_MAX_DERIVE];
-	bool		dim_active;
-	int			dim;			/* the dimension of the statement the dictionary answers */
+	bool		active;
 	bool		dim_1key;
 	int			attr_key_idx;
 	int			elem_key_idx;
@@ -71,6 +55,27 @@ typedef struct UnDictMap
 	uint8	   *dim_multi;
 	UnDictPairSlot *pair_ht;
 	uint32		pair_used;
+	uint32		match_buf[SIFT_VEC_LEN];
+} UnDictDim;
+
+typedef struct UnDictMap
+{
+	MemoryContext cx;
+	MemoryContext gcx;			/* what was made of the dictionary of dict_gen (sift_dict_cache_valid) */
+	uint64		dict_gen;
+	bool		batch_active;
+	const SiftGranuleDict *dict;
+	const uint32 *codes;
+	const uint64 *valid0;
+	SiftStrView *dict_sv;
+	uint8	   *seen;
+	uint32		codes_out[SIFT_VEC_LEN];
+	uint32		todo[SIFT_VEC_LEN];
+	bool		need_elem0_sv;
+	bool		any_drv;
+	UnDictDrv	drv[SIFT_AGG_MAX_DERIVE];
+	uint32		dim_mask;		/* bit d set: dims[d].active (dictionary answers dimension d) */
+	UnDictDim	dims[SIFT_STAR_MAX_DIMS];
 	uint64		keep_gen;
 	uint64	   *dict_keep;
 	uint64	   *batch_keep;
@@ -87,6 +92,6 @@ extern void udm_use_dict(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict);
 extern void udm_eval_expr_on_todo(MemoryContext dst_cx, SiftAggPgExpr *pg, SiftVecType vtype, int16 typlen, bool typbyval,
 								  const SiftStrView *dict_sv, uint32 dict_n, const uint32 *todo, uint32 ntodo,
 								  void *dst_data, uint64 *dst_valid, SiftVxOut *out);
-extern void udm_probe_1key_todo(UnRun *u, UnDictMap *dm, const uint32 *todo, uint32 ntodo);
+extern void udm_probe_1key_todo(UnRun *u, UnDictMap *dm, int d, const uint32 *todo, uint32 ntodo);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_DICT_INT_H */

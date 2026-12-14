@@ -121,21 +121,22 @@ dict_dim_keys(const UnRun *u, int d, int *elem_k, int *attr_k)
 	return false;
 }
 
-/* the one LEFT JOIN of the element whose rows the dictionary of the granule answers, whatever other dimensions the statement joins */
+/* every LEFT JOIN of the element whose rows the dictionary of the granule answers */
 static bool
 init_dim_mapping(UnRun *u, UnDictMap *dm)
 {
 	const SiftAggExt *x = u->x;
 	const SiftAggPipe *p = u->pipe;
-	Oid			in_typid = InvalidOid;
-	Expr	   *ke = NULL;
 
 	if (x->series.lo > 0 || x->elem.semi || p->rows != NULL)
 		return false;
-	dm->dim = -1;
+	dm->dim_mask = 0;
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
+		UnDictDim  *dd = &dm->dims[d];
+		Oid			in_typid = InvalidOid;
+		Expr	   *ke = NULL;
 		int			elem_k,
 					attr_k;
 
@@ -143,30 +144,26 @@ init_dim_mapping(UnRun *u, UnDictMap *dm)
 			(p->dim[d] != NULL && p->dim[d]->lazy != NULL) ||
 			!dict_dim_keys(u, d, &elem_k, &attr_k))
 			continue;
-		if (dm->dim >= 0)
-			return false;
-		dm->dim = d;
-		dm->dim_1key = attr_k < 0;
-		dm->elem_key_idx = elem_k;
-		dm->attr_key_idx = attr_k;
-		dm->attr_slot = attr_k < 0 ? -1 : p->fslot[d][attr_k];
-	}
-	if (dm->dim < 0)
-		return false;
-	is_elem0_join_key(x, &x->dim[dm->dim], dm->elem_key_idx, &in_typid, &ke);
-	if (ke != NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(dm->cx);
+		dd->active = true;
+		dd->dim_1key = attr_k < 0;
+		dd->elem_key_idx = elem_k;
+		dd->attr_key_idx = attr_k;
+		dd->attr_slot = attr_k < 0 ? -1 : p->fslot[d][attr_k];
+		is_elem0_join_key(x, xd, elem_k, &in_typid, &ke);
+		if (ke != NULL)
+		{
+			MemoryContext old = MemoryContextSwitchTo(dm->cx);
 
-		dm->dim_kexpr = open_elem0_kexpr(dm->cx, ke, in_typid);
-		sift_vx_out_init(&dm->dim_kout, dm->cx);
-		dm->dim_ktype = sift_agg_type_native(dm->dim_kexpr->restype) ? sift_agg_result_vec_type(dm->dim_kexpr->restype) : SVEC_DATUM;
-		dm->dim_kwidth = sift_gather_width(dm->dim_ktype);
-		get_typlenbyval(dm->dim_kexpr->restype, &dm->dim_ktyplen, &dm->dim_ktypbyval);
-		MemoryContextSwitchTo(old);
+			dd->dim_kexpr = open_elem0_kexpr(dm->cx, ke, in_typid);
+			sift_vx_out_init(&dd->dim_kout, dm->cx);
+			dd->dim_ktype = sift_agg_type_native(dd->dim_kexpr->restype) ? sift_agg_result_vec_type(dd->dim_kexpr->restype) : SVEC_DATUM;
+			dd->dim_kwidth = sift_gather_width(dd->dim_ktype);
+			get_typlenbyval(dd->dim_kexpr->restype, &dd->dim_ktyplen, &dd->dim_ktypbyval);
+			MemoryContextSwitchTo(old);
+		}
+		dm->dim_mask |= UINT32_C(1) << d;
 	}
-	dm->dim_active = true;
-	return true;
+	return dm->dim_mask != 0;
 }
 
 static bool
@@ -174,6 +171,7 @@ elem0_needed_outside_dict(const UnRun *u, const UnDictMap *dm)
 {
 	const int	slot0 = u->ncols;
 	const SiftAggPipe *p = u->pipe;
+	bool		other_kexpr = false;
 
 	if (!u->eused[0])
 		return false;
@@ -199,29 +197,26 @@ elem0_needed_outside_dict(const UnRun *u, const UnDictMap *dm)
 				if (u->em.arith[k].in[c] == slot0)
 					return true;
 		}
-	if (!dm->dim_active || u->x->ndims > 1)
+	for (int d = 0; d < u->x->ndims; d++)
 	{
-		for (int d = 0; d < u->x->ndims; d++)
+		if ((dm->dim_mask >> d) & 1)
+			continue;
+		for (int k = 0; k < u->x->dim[d].nkeys; k++)
 		{
-			for (int k = 0; k < u->x->dim[d].nkeys; k++)
-				if (p->fslot[d][k] == slot0)
-					return true;
-			if (u->x->on[d] != NIL)
-				for (int i = 0; i < u->x->nrcol; i++)
-					if (p->rslot[i] == slot0)
-						return true;
+			if (p->fslot[d][k] == slot0)
+				return true;
+			if (u->x->dim[d].kx[k] != 0)
+				other_kexpr = true;
 		}
-		if (u->x->resid != NIL || u->x->jexpr != NIL || u->x->kexpr != NIL)
+		if (u->x->on[d] != NIL)
 			for (int i = 0; i < u->x->nrcol; i++)
 				if (p->rslot[i] == slot0)
 					return true;
 	}
-	else if (u->x->resid != NIL || u->x->jexpr != NIL)
-	{
+	if (u->x->resid != NIL || u->x->jexpr != NIL || other_kexpr)
 		for (int i = 0; i < u->x->nrcol; i++)
 			if (p->rslot[i] == slot0)
 				return true;
-	}
 	return false;
 }
 
@@ -271,10 +266,15 @@ sift_f2_unnest_dict_close(UnRun *u)
 
 	if (dm == NULL)
 		return;
-	if (dm->dim_kexpr != NULL)
+	for (uint32 m = dm->dim_mask; m != 0; m &= m - 1)
 	{
-		FreeExprContext(dm->dim_kexpr->econtext, true);
-		ExecDropSingleTupleTableSlot(dm->dim_kexpr->slot);
+		UnDictDim  *dd = &dm->dims[__builtin_ctz(m)];
+
+		if (dd->dim_kexpr != NULL)
+		{
+			FreeExprContext(dd->dim_kexpr->econtext, true);
+			ExecDropSingleTupleTableSlot(dd->dim_kexpr->slot);
+		}
 	}
 	MemoryContextDelete(dm->cx);
 	u->dict_map = NULL;
@@ -301,22 +301,24 @@ udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
 			dm->drv[k].data = MemoryContextAllocAligned(dm->gcx, (Size) cap * dm->drv[k].width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 			dm->drv[k].valid = MemoryContextAllocZero(dm->gcx, words * sizeof(uint64));
 		}
-	if (dm->dim_active)
+	for (uint32 m = dm->dim_mask; m != 0; m &= m - 1)
 	{
-		if (dm->dim_kexpr != NULL)
+		UnDictDim  *dd = &dm->dims[__builtin_ctz(m)];
+
+		if (dd->dim_kexpr != NULL)
 		{
-			dm->kexpr_data = MemoryContextAllocAligned(dm->gcx, (Size) cap * dm->dim_kwidth + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-			dm->kexpr_valid = MemoryContextAllocZero(dm->gcx, words * sizeof(uint64));
+			dd->kexpr_data = MemoryContextAllocAligned(dm->gcx, (Size) cap * dd->dim_kwidth + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+			dd->kexpr_valid = MemoryContextAllocZero(dm->gcx, words * sizeof(uint64));
 		}
-		if (dm->dim_1key)
+		if (dd->dim_1key)
 		{
-			dm->dim_row = MemoryContextAllocZero(dm->gcx, cap * sizeof(uint32));
-			dm->dim_multi = MemoryContextAllocZero(dm->gcx, cap);
+			dd->dim_row = MemoryContextAllocZero(dm->gcx, cap * sizeof(uint32));
+			dd->dim_multi = MemoryContextAllocZero(dm->gcx, cap);
 		}
 		else
 		{
-			dm->pair_ht = MemoryContextAllocZero(dm->gcx, UDM_PAIR_HT_CAP * sizeof(UnDictPairSlot));
-			dm->pair_used = 0;
+			dd->pair_ht = MemoryContextAllocZero(dm->gcx, UDM_PAIR_HT_CAP * sizeof(UnDictPairSlot));
+			dd->pair_used = 0;
 		}
 	}
 	MemoryContextSwitchTo(old);
@@ -394,9 +396,10 @@ udm_eval_expr_on_todo(MemoryContext dst_cx, SiftAggPgExpr *pg, SiftVecType vtype
 }
 
 void
-udm_probe_1key_todo(UnRun *u, UnDictMap *dm, const uint32 *todo, uint32 ntodo)
+udm_probe_1key_todo(UnRun *u, UnDictMap *dm, int d, const uint32 *todo, uint32 ntodo)
 {
-	const SiftStarDim *dim = u->pipe->dim[dm->dim];
+	UnDictDim  *dd = &dm->dims[d];
+	const SiftStarDim *dim = u->pipe->dim[d];
 	SiftStrView key_sv[SIFT_VEC_LEN] pg_attribute_aligned(SIFT_VEC_ALIGN);
 	char		key_buf[SIFT_VEC_LEN * 32 + SIFT_VEC_PAD] pg_attribute_aligned(SIFT_VEC_ALIGN);
 	uint64		key_valid[SIFT_VEC_WORDS];
@@ -411,7 +414,7 @@ udm_probe_1key_todo(UnRun *u, UnDictMap *dm, const uint32 *todo, uint32 ntodo)
 
 		memset(key_valid, 0, sizeof(key_valid));
 		memset(active, 0, sizeof(active));
-		if (dm->dim_kexpr == NULL)
+		if (dd->dim_kexpr == NULL)
 		{
 			for (uint32 i = 0; i < cnt; i++)
 			{
@@ -428,33 +431,34 @@ udm_probe_1key_todo(UnRun *u, UnDictMap *dm, const uint32 *todo, uint32 ntodo)
 		}
 		else
 		{
-			const size_t w = dm->dim_kwidth;
-			void	   *dst = dm->dim_ktype == SVEC_STRVIEW ? (void *) key_sv : (void *) key_buf;
+			const size_t w = dd->dim_kwidth;
+			void	   *dst = dd->dim_ktype == SVEC_STRVIEW ? (void *) key_sv : (void *) key_buf;
 
 			for (uint32 i = 0; i < cnt; i++)
 			{
 				const uint32 code = todo[off + i];
 
 				active[i >> 6] |= UINT64CONST(1) << (i & 63);
-				if ((dm->kexpr_valid[code >> 6] >> (code & 63)) & 1)
+				if ((dd->kexpr_valid[code >> 6] >> (code & 63)) & 1)
 				{
-					memcpy((char *) dst + (size_t) i * w, (const char *) dm->kexpr_data + (size_t) code * w, w);
+					memcpy((char *) dst + (size_t) i * w, (const char *) dd->kexpr_data + (size_t) code * w, w);
 					key_valid[i >> 6] |= UINT64CONST(1) << (i & 63);
 				}
 			}
-			kvec = (SiftVec) {.type = dm->dim_ktype,.data = dst,.valid = key_valid,.len = (uint16) cnt,.all_valid = false,.dense = true,
-				.typid = dm->dim_ktype == SVEC_DATUM ? dm->dim_kexpr->restype : InvalidOid,
-				.typlen = dm->dim_ktyplen,.typbyval = dm->dim_ktypbyval};
+			kvec = (SiftVec) {.type = dd->dim_ktype,.data = dst,.valid = key_valid,.len = (uint16) cnt,.all_valid = false,.dense = true,
+				.typid = dd->dim_ktype == SVEC_DATUM ? dd->dim_kexpr->restype : InvalidOid,
+				.typlen = dd->dim_ktyplen,.typbyval = dd->dim_ktypbyval};
 		}
 		pr.key[0] = &kvec;
+		u->stats->dim_probes += cnt;
 		sift_star_probe(dim, &pr, match);
 		for (uint32 i = 0; i < cnt; i++)
 		{
 			const uint32 code = todo[off + i];
 			const uint32 row = match[i];
 
-			dm->dim_row[code] = row;
-			dm->dim_multi[code] = (!dim->unique_keys && row != 0 && dim->next[row - 1] != 0) ? 1 : 0;
+			dd->dim_row[code] = row;
+			dd->dim_multi[code] = (!dim->unique_keys && row != 0 && dim->next[row - 1] != 0) ? 1 : 0;
 		}
 	}
 }
@@ -466,13 +470,16 @@ resolve_slot_todo(UnRun *u, UnDictMap *dm, uint32 ntodo)
 		if (dm->drv[k].active)
 			udm_eval_expr_on_todo(dm->gcx, dm->drv[k].pg, dm->drv[k].vtype, dm->drv[k].typlen, dm->drv[k].typbyval,
 								  dm->dict_sv, dm->dict->n, dm->todo, ntodo, dm->drv[k].data, dm->drv[k].valid, &u->em.pgout[k]);
-	if (dm->dim_active)
+	for (uint32 m = dm->dim_mask; m != 0; m &= m - 1)
 	{
-		if (dm->dim_kexpr != NULL)
-			udm_eval_expr_on_todo(dm->gcx, dm->dim_kexpr, dm->dim_ktype, dm->dim_ktyplen, dm->dim_ktypbyval,
-								  dm->dict_sv, dm->dict->n, dm->todo, ntodo, dm->kexpr_data, dm->kexpr_valid, &dm->dim_kout);
-		if (dm->dim_1key)
-			udm_probe_1key_todo(u, dm, dm->todo, ntodo);
+		const int	d = __builtin_ctz(m);
+		UnDictDim  *dd = &dm->dims[d];
+
+		if (dd->dim_kexpr != NULL)
+			udm_eval_expr_on_todo(dm->gcx, dd->dim_kexpr, dd->dim_ktype, dd->dim_ktyplen, dd->dim_ktypbyval,
+								  dm->dict_sv, dm->dict->n, dm->todo, ntodo, dd->kexpr_data, dd->kexpr_valid, &dd->dim_kout);
+		if (dd->dim_1key)
+			udm_probe_1key_todo(u, dm, d, dm->todo, ntodo);
 	}
 }
 
@@ -503,12 +510,18 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 
 	sl->serial_only = false;
 	sl->has_dict = false;
-	sl->has_dict_dim = false;
-	sl->has_kexpr = false;
+	sl->dict_dim_mask = 0;
+	for (int d = 0; d < u->x->ndims; d++)
+		sl->kexpr[d].active = false;
 	sl->ndrv = u->spec->nderive;
 	if (dm == NULL || es == NULL || es->child_type[0] != SVEC_DICT32 || es->child_dict[0] == NULL)
 	{
-		if (u->spec->nderive > 0 || (u->x->ndims > 0 && dm != NULL && dm->dim_kexpr != NULL))
+		bool		any_kexpr = false;
+
+		if (dm != NULL)
+			for (uint32 m = dm->dim_mask; m != 0; m &= m - 1)
+				any_kexpr |= dm->dims[__builtin_ctz(m)].dim_kexpr != NULL;
+		if (u->spec->nderive > 0 || (u->x->ndims > 0 && any_kexpr))
 			sl->serial_only = true;
 		return false;
 	}
@@ -533,14 +546,23 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 		const uint32 old_nwords = (sl->dict_cap + 63) / 64 + 1;
 		MemoryContext old = MemoryContextSwitchTo(dm->cx);
 
-		sl->dim_row = sl->dim_row == NULL ? palloc0(new_cap * sizeof(uint32)) : repalloc0(sl->dim_row, sl->dict_cap * sizeof(uint32), new_cap * sizeof(uint32));
-		sl->dim_multi = sl->dim_multi == NULL ? palloc0(new_cap) : repalloc0(sl->dim_multi, sl->dict_cap, new_cap);
-		if (dm->dim_kexpr != NULL)
+		for (uint32 m = dm->dim_mask; m != 0; m &= m - 1)
 		{
-			const size_t kw = dm->dim_kwidth;
+			const int	d = __builtin_ctz(m);
+			const UnDictDim *dd = &dm->dims[d];
 
-			sl->kexpr_data = udm_alloc_vec_buf(dm->cx, sl->kexpr_data, (Size) sl->dict_cap * kw, (Size) new_cap * kw);
-			sl->kexpr_valid = sl->kexpr_valid == NULL ? palloc0(nwords * sizeof(uint64)) : repalloc0(sl->kexpr_valid, old_nwords * sizeof(uint64), nwords * sizeof(uint64));
+			if (dd->dim_1key)
+			{
+				sl->dim_row[d] = sl->dim_row[d] == NULL ? palloc0(new_cap * sizeof(uint32)) : repalloc0(sl->dim_row[d], sl->dict_cap * sizeof(uint32), new_cap * sizeof(uint32));
+				sl->dim_multi[d] = sl->dim_multi[d] == NULL ? palloc0(new_cap) : repalloc0(sl->dim_multi[d], sl->dict_cap, new_cap);
+			}
+			if (dd->dim_kexpr != NULL)
+			{
+				const size_t kw = dd->dim_kwidth;
+
+				sl->kexpr[d].data = udm_alloc_vec_buf(dm->cx, sl->kexpr[d].data, (Size) sl->dict_cap * kw, (Size) new_cap * kw);
+				sl->kexpr[d].valid = sl->kexpr[d].valid == NULL ? palloc0(nwords * sizeof(uint64)) : repalloc0(sl->kexpr[d].valid, old_nwords * sizeof(uint64), nwords * sizeof(uint64));
+			}
 		}
 		for (int k = 0; k < u->spec->nderive; k++)
 			if (dm->drv[k].active)
@@ -583,26 +605,32 @@ sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, 
 				if ((dr->valid[c >> 6] >> (c & 63)) & 1)
 					udm_copy_vec_cell(sl->base.strings, dr->vtype, dr->typlen, dr->typbyval, sl->drv_data[k], c, dr->data, c);
 		}
-	if (dm->dim_active && dm->dim_kexpr != NULL)
+	for (uint32 m = dm->dim_mask; m != 0; m &= m - 1)
 	{
-		const uint32 words = (cap + 63) / 64 + 1;
+		const int	d = __builtin_ctz(m);
+		const UnDictDim *dd = &dm->dims[d];
 
-		sl->has_kexpr = true;
-		sl->kexpr_width = dm->dim_kwidth;
-		sl->kexpr_type = dm->dim_ktype;
-		sl->kexpr_restype = dm->dim_kexpr->restype;
-		sl->kexpr_typlen = dm->dim_ktyplen;
-		sl->kexpr_typbyval = dm->dim_ktypbyval;
-		memcpy(sl->kexpr_valid, dm->kexpr_valid, words * sizeof(uint64));
-		for (uint32 c = 0; c < cap; c++)
-			if ((dm->kexpr_valid[c >> 6] >> (c & 63)) & 1)
-				udm_copy_vec_cell(sl->base.strings, dm->dim_ktype, dm->dim_ktyplen, dm->dim_ktypbyval, sl->kexpr_data, c, dm->kexpr_data, c);
-	}
-	if (dm->dim_active && dm->dim_1key)
-	{
-		sl->has_dict_dim = true;
-		memcpy(sl->dim_row, dm->dim_row, cap * sizeof(uint32));
-		memcpy(sl->dim_multi, dm->dim_multi, cap);
+		if (dd->dim_kexpr != NULL)
+		{
+			const uint32 words = (cap + 63) / 64 + 1;
+
+			sl->kexpr[d].active = true;
+			sl->kexpr[d].width = dd->dim_kwidth;
+			sl->kexpr[d].type = dd->dim_ktype;
+			sl->kexpr[d].restype = dd->dim_kexpr->restype;
+			sl->kexpr[d].typlen = dd->dim_ktyplen;
+			sl->kexpr[d].typbyval = dd->dim_ktypbyval;
+			memcpy(sl->kexpr[d].valid, dd->kexpr_valid, words * sizeof(uint64));
+			for (uint32 c = 0; c < cap; c++)
+				if ((dd->kexpr_valid[c >> 6] >> (c & 63)) & 1)
+					udm_copy_vec_cell(sl->base.strings, dd->dim_ktype, dd->dim_ktyplen, dd->dim_ktypbyval, sl->kexpr[d].data, c, dd->kexpr_data, c);
+		}
+		if (dd->dim_1key)
+		{
+			sl->dict_dim_mask |= UINT32_C(1) << d;
+			memcpy(sl->dim_row[d], dd->dim_row, cap * sizeof(uint32));
+			memcpy(sl->dim_multi[d], dd->dim_multi, cap);
+		}
 	}
 	return true;
 }
@@ -613,27 +641,21 @@ sift_f2_unnest_dict_drv_active(const UnRun *u, int k)
 	return u->dict_map != NULL && k >= 0 && k < u->spec->nderive && u->dict_map->drv[k].active;
 }
 
-int
-sift_f2_unnest_dict_dim(const UnRun *u)
+bool
+sift_f2_unnest_dict_dim_1key(const UnRun *u, int d)
 {
-	return u->dict_map != NULL && u->dict_map->dim_active ? u->dict_map->dim : -1;
+	return u->dict_map != NULL && d >= 0 && d < SIFT_STAR_MAX_DIMS && ((u->dict_map->dim_mask >> d) & 1) && u->dict_map->dims[d].dim_1key;
 }
 
 bool
-sift_f2_unnest_dict_dim_1key(const UnRun *u)
-{
-	return u->dict_map != NULL && u->dict_map->dim_active && u->dict_map->dim_1key;
-}
-
-bool
-sift_f2_unnest_dict_dim_2key(const UnRun *u, int *attr_slot, int *attr_key_idx, int *elem_key_idx)
+sift_f2_unnest_dict_dim_2key(const UnRun *u, int d, int *attr_slot, int *attr_key_idx, int *elem_key_idx)
 {
 	const UnDictMap *dm = u->dict_map;
 
-	if (dm == NULL || !dm->dim_active || dm->dim_1key)
+	if (dm == NULL || d < 0 || d >= SIFT_STAR_MAX_DIMS || !((dm->dim_mask >> d) & 1) || dm->dims[d].dim_1key)
 		return false;
-	*attr_slot = dm->attr_slot;
-	*attr_key_idx = dm->attr_key_idx;
-	*elem_key_idx = dm->elem_key_idx;
+	*attr_slot = dm->dims[d].attr_slot;
+	*attr_key_idx = dm->dims[d].attr_key_idx;
+	*elem_key_idx = dm->dims[d].elem_key_idx;
 	return true;
 }

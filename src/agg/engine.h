@@ -806,6 +806,9 @@ typedef struct SiftAggScanStats
 	bool		dist_stream_given_up;
 	uint64		run_heads;		/* units of a row Top-N whose best rows the heads of their sorted runs gave, not read (Format 1) */
 	uint64		rows_skipped;	/* the first rows of SiftAggSpec.skip_rows the store passed over unread: the rows of the Top-N follow them */
+	uint64		dict_mat_elems;	/* element dictionary entries materialized to StrView during unnest */
+	uint64		xtest_elems_tested;	/* elements evaluated by early element row tests */
+	uint64		dim_probes;		/* star dimension key probes during unnest */
 } SiftAggScanStats;
 
 /* The next chunk of the hits of the spec's text query as a finalized bridge that holds no lossy page, false at the end of the hits */

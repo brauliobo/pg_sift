@@ -521,8 +521,9 @@ extern void sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint1
 extern void sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, SiftGranVecCursor *cur);
 extern SiftMaskState sift_vec_cursor_key_present(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask);
 extern void sift_vec_cursor_close(SiftGranVecCursor *cur);
-/* v, n codes of v->dict (SVEC_DICT32), as the strings they name (SVEC_STRVIEW, in cx); any other vector is left as it is */
-extern void sift_granule_dict_materialize(SiftVec *v, uint32 n, MemoryContext cx);
+/* dictionary views for dict->n entries in cx, and slice-aware range materialization of [lo, hi) codes into out */
+extern SiftStrView *sift_granule_dict_views(const SiftGranuleDict *dict, MemoryContext cx);
+extern uint32 sift_granule_dict_materialize_range(SiftVec *v, uint32 lo, uint32 hi, uint32 n, const SiftStrView *dict_sv, SiftStrView *out);
 
 /* The lengths of an array column as the layout the array kernels read (one block of 64 parent rows after the other), an empty one when no row holds an array; false when the chunk holds no lengths */
 extern bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out);

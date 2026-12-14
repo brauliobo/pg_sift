@@ -33,4 +33,7 @@ sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 	ex->grans_preagg_net = s->grans_preagg_net;
 	ex->grans_except_read = s->grans_except_read;
 	ex->grans_reread = s->grans_reread;
+	ex->dict_mat_elems = s->dict_mat_elems;
+	ex->xtest_elems_tested = s->xtest_elems_tested;
+	ex->dim_probes = s->dim_probes;
 }

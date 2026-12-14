@@ -398,21 +398,42 @@ sift_f2_unnest_xtest_close(UnRun *u)
 }
 
 void
-sift_f2_unnest_xtest_materialize_rem(const UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem)
+sift_f2_unnest_xtest_materialize_rem(UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem)
 {
+	const uint32 pwords = (b->n + 63) / 64;
+
 	for (int s = 0; s < u->nst; s++)
 	{
+		const SiftF2ElemStream *es = &b->elem[s];
 		bool		need = false;
+		bool		found = false;
+		uint32		lo = 0,
+					hi = 0;
 
 		for (int k = 0; k < u->ntests; k++)
 			if (((rem >> k) & 1) && u->x->test[k].stream == s)
 				need = true;
-		for (int pc = 0; need && pc < u->st[s].nchild; pc++)
+		if (!need)
+			continue;
+		for (uint32 w = 0; w < pwords; w++)
+		{
+			const uint64 bits = u->held[w] & (es->doc_valid != NULL ? es->doc_valid[w] : ~UINT64CONST(0));
+
+			if (bits == 0)
+				continue;
+			if (!found)
+			{
+				lo = es->layout.offsets[w * 64 + (uint32) __builtin_ctzll(bits)];
+				found = true;
+			}
+			hi = es->layout.offsets[w * 64 + 63 - (uint32) __builtin_clzll(bits) + 1];
+		}
+		for (int pc = 0; found && lo < hi && pc < u->st[s].nchild; pc++)
 		{
 			const int	c = u->st[s].child_slot[pc];
 
 			if (ev[s][c].type == SVEC_DICT32)
-				sift_granule_dict_materialize(&ev[s][c], b->elem[s].n_elems, u->bcx);
+				sift_f2_unnest_materialize_dict(u, s, c, es, lo, hi, &ev[s][c]);
 		}
 	}
 }
@@ -542,6 +563,35 @@ prepare_part_dicts(UnXTest *xt, UnXPart *pt, const SiftAggStreamIn *st)
 }
 
 static void
+eval_part_span(UnRun *u, UnXTest *xt, const UnXPart *pt, const SiftAggStreamIn *st, uint32 base, uint32 span_lo, uint32 span_hi)
+{
+	for (uint32 at = span_lo; at < span_hi; at += SIFT_VEC_LEN)
+	{
+		const uint32 cnt = Min(SIFT_VEC_LEN, span_hi - at);
+		const uint32 nwords = (cnt + 63) / 64;
+		const uint32 abs_at = base + at;
+		uint64		acc[SIFT_VEC_WORDS];
+
+		u->stats->xtest_elems_tested += cnt;
+		eval_conj_chunk(&pt->conj[0], st, abs_at, cnt, nwords, acc);
+		for (int j = 1; j < pt->nconj; j++)
+		{
+			uint64		any = 0;
+			uint64		cbits[SIFT_VEC_WORDS];
+
+			for (uint32 w = 0; w < nwords; w++)
+				any |= acc[w];
+			if (any == 0)
+				break;
+			eval_conj_chunk(&pt->conj[j], st, abs_at, cnt, nwords, cbits);
+			for (uint32 w = 0; w < nwords; w++)
+				acc[w] &= cbits[w];
+		}
+		memcpy(xt->keep + at / 64, acc, nwords * sizeof(uint64));
+	}
+}
+
+static void
 eval_item(UnRun *u, UnXTest *xt, int k, const SiftF2ExtBatch *b, const SiftAggStreamIn *st)
 {
 	UnXTestItem *it = &xt->item[k];
@@ -551,18 +601,20 @@ eval_item(UnRun *u, UnXTest *xt, int k, const SiftF2ExtBatch *b, const SiftAggSt
 	SiftArrayLayout lay = *st->lay;
 	uint64		prior[SIFT_VEC_WORDS];
 	uint64		scratch[SIFT_VEC_WORDS];
-	uint32		lo;
 	uint32		hi;
 
 	for (uint32 p = 0; p <= lay.n_parents; p++)
 		offsets[p] = lay.offsets[p] - base;
 	lay.offsets = offsets;
-	lo = offsets[0];
 	hi = offsets[lay.n_parents];
 	xtest_reserve(xt, Max(hi, 1));
 	for (int p = 0; p < it->nparts; p++)
 	{
 		UnXPart    *pt = &it->part[p];
+		const uint64 *pmask = p == 0 ? u->held : prior;
+		uint32		cur_lo = 0,
+					cur_hi = 0;
+		bool		have_span = false;
 
 		if (!prepare_part_dicts(xt, pt, st))
 		{
@@ -572,30 +624,41 @@ eval_item(UnRun *u, UnXTest *xt, int k, const SiftF2ExtBatch *b, const SiftAggSt
 					u->known[k][w] = u->held[w] & (st->doc_valid != NULL ? st->doc_valid[w] : ~UINT64CONST(0));
 			return;
 		}
-		for (uint32 at = lo & ~(uint32) 63; at < hi; at += SIFT_VEC_LEN)
+		for (uint32 w = 0; w < pwords; w++)
 		{
-			const uint32 cnt = Min(SIFT_VEC_LEN, hi - at);
-			const uint32 nwords = (cnt + 63) / 64;
-			const uint32 abs_at = base + at;
-			uint64		acc[SIFT_VEC_WORDS];
+			uint64		bits = pmask[w] & (st->doc_valid != NULL ? st->doc_valid[w] : ~UINT64CONST(0));
 
-			eval_conj_chunk(&pt->conj[0], st, abs_at, cnt, nwords, acc);
-			for (int j = 1; j < pt->nconj; j++)
+			for (; bits != 0; bits &= bits - 1)
 			{
-				uint64		any = 0;
-				uint64		cbits[SIFT_VEC_WORDS];
+				const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
+				const uint32 rlo = offsets[r];
+				const uint32 rhi = offsets[r + 1];
+				uint32		wlo,
+							whi;
 
-				for (uint32 w = 0; w < nwords; w++)
-					any |= acc[w];
-				if (any == 0)
-					break;
-				eval_conj_chunk(&pt->conj[j], st, abs_at, cnt, nwords, cbits);
-				for (uint32 w = 0; w < nwords; w++)
-					acc[w] &= cbits[w];
+				if (rlo >= rhi)
+					continue;
+				wlo = rlo & ~(uint32) 63;
+				whi = Min(hi, (rhi + 63) & ~(uint32) 63);
+				if (!have_span)
+				{
+					cur_lo = wlo;
+					cur_hi = whi;
+					have_span = true;
+				}
+				else if (wlo <= cur_hi)
+					cur_hi = Max(cur_hi, whi);
+				else
+				{
+					eval_part_span(u, xt, pt, st, base, cur_lo, cur_hi);
+					cur_lo = wlo;
+					cur_hi = whi;
+				}
 			}
-			memcpy(xt->keep + at / 64, acc, nwords * sizeof(uint64));
 		}
-		sift_unnest_any(&lay, xt->keep, p == 0 ? u->held : prior, st->doc_valid, u->yes[k], p == 0 ? u->known[k] : scratch);
+		if (have_span)
+			eval_part_span(u, xt, pt, st, base, cur_lo, cur_hi);
+		sift_unnest_any(&lay, xt->keep, pmask, st->doc_valid, u->yes[k], p == 0 ? u->known[k] : scratch);
 		if (p + 1 < it->nparts)
 			memcpy(prior, u->yes[k], sizeof(prior));
 	}

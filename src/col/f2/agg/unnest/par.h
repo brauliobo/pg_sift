@@ -16,6 +16,18 @@
 struct UnRun;
 struct UnDictSnap;
 
+typedef struct UnParSlotKexpr
+{
+	bool		active;
+	void	   *data;
+	uint64	   *valid;
+	size_t		width;
+	SiftVecType type;
+	Oid			restype;
+	int16		typlen;
+	bool		typbyval;
+} UnParSlotKexpr;
+
 /* One batch of rows with their arrays, immutable from the leader's feed until the release of its slot */
 typedef struct UnParSlot
 {
@@ -25,23 +37,16 @@ typedef struct UnParSlot
 	bool		has_dict;
 	uint32		dict_n;
 	uint32	   *dict_codes;		/* [SIFT_UN_CHUNK_ELEMS] */
-	bool		has_dict_dim;
-	uint32	   *dim_row;		/* [dict_n + 1] */
-	uint8	   *dim_multi;		/* [dict_n + 1] */
+	uint32		dict_dim_mask;	/* bit d set: dim_row[d]/dim_multi[d] populated */
+	uint32	   *dim_row[SIFT_STAR_MAX_DIMS];	/* [dict_n + 1] */
+	uint8	   *dim_multi[SIFT_STAR_MAX_DIMS];	/* [dict_n + 1] */
 	uint32		dict_cap;
 	int			ndrv;
 	void	   *drv_data[SIFT_AGG_MAX_DERIVE];
 	uint64	   *drv_valid[SIFT_AGG_MAX_DERIVE];
 	size_t		drv_width[SIFT_AGG_MAX_DERIVE];
 	SiftVecType drv_type[SIFT_AGG_MAX_DERIVE];
-	bool		has_kexpr;
-	void	   *kexpr_data;
-	uint64	   *kexpr_valid;
-	size_t		kexpr_width;
-	SiftVecType kexpr_type;
-	Oid			kexpr_restype;
-	int16		kexpr_typlen;
-	bool		kexpr_typbyval;
+	UnParSlotKexpr kexpr[SIFT_STAR_MAX_DIMS];
 } UnParSlot;
 
 typedef struct SiftAggUnnestSrc

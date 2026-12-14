@@ -76,6 +76,7 @@ typedef struct SiftAggExplainStats
 	bool		par_ran, par_escalated;
 	const char *fallback_reason;	/* NULL, or why a faster path was not taken */
 	int64		dict_shared_hits, dict_shared_misses;	/* VERBOSE: the segment dictionaries the backend copied from shared memory, and parsed itself, while the node ran (agg/stats.h) */
+	uint64		dict_mat_elems, xtest_elems_tested, dim_probes;	/* VERBOSE: unnest work counters */
 } SiftAggExplainStats;
 
 extern const char *sift_agg_explain_parallel_strategy(int strategy);

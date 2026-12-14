@@ -911,6 +911,8 @@ fill_elems(SiftF2Pull *p, int g, uint16 off, uint16 cnt)
 
 	es->layout = (SiftArrayLayout) {.n_parents = cnt,.n_elems = gr->lay.n_elems,.block_elem_off = gr->lay.block_elem_off + off / 64,.lengths = gr->lay.lengths + off,.offsets = gr->lay.offsets + off};
 	es->n_elems = gr->n_elems;
+	es->elem_lo = gr->has_layout ? gr->lay.offsets[off] : 0;
+	es->elem_hi = gr->has_layout ? gr->lay.offsets[off + cnt] : 0;
 	es->gcx_gen = p->gcx_gen;
 	for (int c = 0; c < p->spec.group[g].nchild; c++)
 	{

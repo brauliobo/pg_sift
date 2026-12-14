@@ -201,7 +201,6 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 				p->kexpr[d][k] = sift_agg_key_expr_new(cx, NULL, x, list_nth(x->kexpr, x->dim[d].kx[k] - 1));
 	p->semi_slot = -1;
 	p->pass_dim = stop_dim;
-	p->pre_dim = -1;
 	p->gate = &no_gate;
 	p->match = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
 	p->fact_idx = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint16));
@@ -655,8 +654,8 @@ probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	const SiftStarDim *dim = p->dim[d];
 	SiftStarProbe pr = {.n = b->bs->n_raw,.active = b->bs->mask};
 
-	if (d == p->pre_dim && b == p->lvl[0])
-		return p->pre_match;
+	if (b == p->lvl[0] && ((p->pre_mask >> d) & 1))
+		return p->pre_match[d];
 	for (int k = 0; k < dim->shape.nkeys; k++)
 		pr.key[k] = p->kexpr[d][k] != NULL ? key_expr_vec(p, p->kexpr[d][k], b) : &b->vec[p->fslot[d][k]];
 	if (p->nparts[d] > 1)
@@ -675,6 +674,7 @@ probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		expand(p, d, b, &pr);
 		return NULL;
 	}
+	p->dim_probes += b->bs->n_active;
 	sift_star_probe(dim, &pr, p->match);
 	return p->match;
 }
@@ -921,12 +921,12 @@ sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, 
 }
 
 void
-sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, int d, const uint32 *match)
+sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, uint32 pre_mask, const uint32 *const *pre_match)
 {
-	p->pre_dim = d;
-	p->pre_match = match;
+	p->pre_mask = pre_mask;
+	memcpy(p->pre_match, pre_match, p->ndims * sizeof(*pre_match));
 	sift_agg_pipe_run(p, fact, bs);
-	p->pre_dim = -1;
+	p->pre_mask = 0;
 }
 
 void

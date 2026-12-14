@@ -21,15 +21,43 @@ sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b)
 	return sift_agg_vet_mask(&u->vet, b->tid, 0, sift_agg_vet_why(b->visible, b->part != NULL), b->n, &u->bs);
 }
 
+static uint32 *
+ensure_parent_match(UnRun *u, int d)
+{
+	if (u->parent_match[d] == NULL)
+	{
+		u->parent_match[d] = MemoryContextAlloc(u->bcx->parent, SIFT_VEC_LEN * sizeof(uint32));
+		u->parent_match_out[d] = MemoryContextAlloc(u->bcx->parent, SIFT_VEC_LEN * sizeof(uint32));
+	}
+	return u->parent_match[d];
+}
+
+static uint16
+count_mask_bits(const uint64 *mask, int n)
+{
+	uint16		active = 0;
+
+	for (int w = 0; w < (n + 63) / 64; w++)
+		active += sift_pc64(mask[w]);
+	return active;
+}
+
 /* the keys of dimension d as the plain columns of the batch the pipe probes it with, when the table of its pass keeps only the fact rows they match (an inner or semi join it holds in full) and no qual of the fact table may raise (SiftAggExt.quals_first) */
 static bool
-fact_keys(const UnRun *u, int d, const SiftF2ExtBatch *b, SiftStarProbe *pr)
+fact_keys(const UnRun *u, int d, const SiftF2ExtBatch *b, bool allow_left, SiftStarProbe *pr)
 {
 	const SiftAggPipe *p = u->pipe;
 	const SiftAggXDim *xd = &u->x->dim[d];
 	const SiftAggJoinMode mode = p->dim[d] != NULL ? p->dim[d]->shape.mode : 0;
 
-	if ((mode != SAGG_J_INNER_EQUI && mode != SAGG_J_SEMI_EQUI) || u->x->quals_first || p->found[d] != NULL || p->nparts[d] > 1 || xd->first_row || xd->probed || xd->nkeys == 0)
+	if (allow_left)
+	{
+		if (mode != SAGG_J_LEFT_EQUI || !p->dim[d]->unique_keys || u->x->on[d] != NIL || p->dim[d]->lazy != NULL || p->dim[d]->nrows == 0)
+			return false;
+	}
+	else if (mode != SAGG_J_INNER_EQUI && mode != SAGG_J_SEMI_EQUI)
+		return false;
+	if (u->x->quals_first || p->found[d] != NULL || p->nparts[d] > 1 || xd->first_row || xd->probed || xd->nkeys == 0)
 		return false;
 	for (int k = 0; k < xd->nkeys; k++)
 	{
@@ -49,21 +77,54 @@ sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b)
 {
 	SiftAggPipe *p = u->pipe;
 	uint64		any = 0;
-
 	const int	nd = u->x->elem.semi ? p->ndims : u->x->td_after;
 
+	u->parent_match_mask = 0;
 	for (int d = 0; d < nd; d++)
 	{
 		SiftStarProbe pr = {.n = (uint16) b->n,.active = u->bs.mask};
+		uint16		nact;
+		bool		retain;
+		uint32	   *dst;
 
-		if (!fact_keys(u, d, b, &pr))
+		if (!fact_keys(u, d, b, false, &pr))
 			continue;
-		sift_star_probe(p->dim[d], &pr, p->match);
-		sift_star_apply(p->dim[d], p->match, NULL, (uint16) b->n, u->bs.mask);
+		nact = count_mask_bits(u->bs.mask, b->n);
+		if (nact == 0)
+			return false;
+		u->stats->dim_probes += nact;
+		retain = u->x->on[d] == NIL && (p->dim[d]->unique_keys || sift_star_filters(p->dim[d]->shape.mode));
+		dst = retain ? ensure_parent_match(u, d) : p->match;
+		sift_star_probe(p->dim[d], &pr, dst);
+		sift_star_apply(p->dim[d], dst, NULL, (uint16) b->n, u->bs.mask);
+		if (retain)
+			u->parent_match_mask |= UINT32_C(1) << d;
 	}
 	for (int w = 0; w < (b->n + 63) / 64; w++)
 		any |= u->bs.mask[w];
 	return any != 0;
+}
+
+void
+sift_f2_unnest_star_parent_left(UnRun *u, const SiftF2ExtBatch *b)
+{
+	SiftAggPipe *p = u->pipe;
+	const int	nd = u->x->elem.semi ? p->ndims : u->x->td_after;
+
+	if (u->bs.n_active == 0)
+		return;
+	for (int d = 0; d < nd; d++)
+	{
+		SiftStarProbe pr = {.n = (uint16) b->n,.active = u->bs.mask};
+		uint32	   *dst;
+
+		if (((u->parent_match_mask >> d) & 1) || !fact_keys(u, d, b, true, &pr))
+			continue;
+		u->stats->dim_probes += u->bs.n_active;
+		dst = ensure_parent_match(u, d);
+		sift_star_probe(p->dim[d], &pr, dst);
+		u->parent_match_mask |= UINT32_C(1) << d;
+	}
 }
 
 static uint16

@@ -95,11 +95,12 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 		p->rows != NULL || u->ncols > SIFT_UN_COLS_MAX)
 		return false;
 	*sh = (SiftParWordShape) {.nk = sp->nkeys};
-	*plan = (UnParPlan) {.active = true,.ndims = x->ndims,.dict_dim = -1};
+	*plan = (UnParPlan) {.active = true,.ndims = x->ndims,.dict_dim_mask = 0,.parent_dim_mask = 0};
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
 		SiftAggJoinMode mode;
+		bool		all_attr = xd->nkeys > 0;
 
 		if (p->dim[d] == NULL)
 			return false;
@@ -110,9 +111,9 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 		plan->dim[d] = p->dim[d];
 		plan->dmode[d] = mode;
 		plan->dnkeys[d] = xd->nkeys;
-		if (d == sift_f2_unnest_dict_dim(u) && sift_f2_unnest_dict_dim_1key(u))
+		if (sift_f2_unnest_dict_dim_1key(u, d))
 		{
-			plan->dict_dim = d;
+			plan->dict_dim_mask |= UINT32_C(1) << d;
 			continue;
 		}
 		for (int k = 0; k < xd->nkeys; k++)
@@ -123,6 +124,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 			{
 				if (!slot_to_src(u, p->fslot[d][k], xd->ftype[k], &plan->dkey[d][k]))
 					return false;
+				all_attr &= plan->dkey[d][k].kind == UPS_ATTR;
 			}
 			else
 			{
@@ -130,11 +132,14 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 							ak,
 							ek;
 
-				if (d != sift_f2_unnest_dict_dim(u) || !sift_f2_unnest_dict_dim_2key(u, &aslot, &ak, &ek) || k != ek)
+				if (!sift_f2_unnest_dict_dim_2key(u, d, &aslot, &ak, &ek) || k != ek)
 					return false;
-				plan->dkey[d][k] = (UnParSrc) {.kind = UPS_DIM_KEXPR,.typid = xd->ftype[k]};
+				plan->dkey[d][k] = (UnParSrc) {.kind = UPS_DIM_KEXPR,.slot = d,.typid = xd->ftype[k]};
+				all_attr = false;
 			}
 		}
+		if (all_attr)
+			plan->parent_dim_mask |= UINT32_C(1) << d;
 	}
 	for (int i = 0; i < sp->nkeys; i++)
 	{
@@ -350,28 +355,29 @@ build_probe_vec(const UnParPlan *plan, UnParWorker *w, const UnParSlot *sl, int 
 	memset(valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
 	if (src->kind == UPS_DIM_KEXPR)
 	{
-		const size_t kw = sl->kexpr_width;
-		const bool	is_str = sl->kexpr_type == SVEC_STRVIEW;
+		const UnParSlotKexpr *ke = &sl->kexpr[src->slot];
+		const size_t kw = ke->width;
+		const bool	is_str = ke->type == SVEC_STRVIEW;
 
-		if (!sl->has_kexpr || (sl->kexpr_type != SVEC_STRVIEW && sl->kexpr_type != SVEC_I32 &&
-							   sl->kexpr_type != SVEC_I64 && sl->kexpr_type != SVEC_BOOL))
+		if (!ke->active || (ke->type != SVEC_STRVIEW && ke->type != SVEC_I32 &&
+							ke->type != SVEC_I64 && ke->type != SVEC_BOOL))
 			return false;
 		for (uint32 i = 0; i < m; i++)
 		{
 			const uint32 e = w->eidx[i];
 			const uint32 code = e == SIFT_UNNEST_NONE ? sl->dict_n : sl->dict_codes[e];
 
-			if ((sl->kexpr_valid[code >> 6] >> (code & 63)) & 1)
+			if ((ke->valid[code >> 6] >> (code & 63)) & 1)
 			{
 				valid[i >> 6] |= UINT64CONST(1) << (i & 63);
 				if (is_str)
-					w->dkey_s[k][i] = ((const SiftStrView *) sl->kexpr_data)[code];
-				else if (sl->kexpr_type == SVEC_I32)
-					w->dkey_i[k][i] = ((const int32 *) sl->kexpr_data)[code];
-				else if (sl->kexpr_type == SVEC_BOOL)
-					w->dkey_i[k][i] = ((const uint8 *) sl->kexpr_data)[code];
+					w->dkey_s[k][i] = ((const SiftStrView *) ke->data)[code];
+				else if (ke->type == SVEC_I32)
+					w->dkey_i[k][i] = ((const int32 *) ke->data)[code];
+				else if (ke->type == SVEC_BOOL)
+					w->dkey_i[k][i] = ((const uint8 *) ke->data)[code];
 				else
-					memcpy(&w->dkey_i[k][i], (const char *) sl->kexpr_data + (size_t) code * kw, Min(kw, sizeof(int64)));
+					memcpy(&w->dkey_i[k][i], (const char *) ke->data + (size_t) code * kw, Min(kw, sizeof(int64)));
 			}
 			else
 				all_valid = false;
@@ -418,7 +424,8 @@ sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh,
 {
 	const SiftArrayLayout lay = {.n_parents = sl->base.n,.n_elems = sl->base.nelems,
 		.block_elem_off = sl->base.block_off,.lengths = sl->base.lengths,.offsets = sl->base.offsets};
-	const SiftUnnestIn in = {.lay = &lay,.parent_mask = sl->base.mask,.elem_mask = sl->base.emask,
+	uint64		pmask[SIFT_VEC_WORDS];
+	SiftUnnestIn in = {.lay = &lay,.parent_mask = pmask,.elem_mask = sl->base.emask,
 		.doc_valid = sl->base.doc_valid,.left = left};
 	SiftUnnestCursor cur = {0};
 	uint64		none[SIFT_VEC_WORDS];
@@ -426,6 +433,27 @@ sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh,
 
 	if (sl->serial_only)
 		return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "non-dict granule"), false;
+	memcpy(pmask, sl->base.mask, sizeof(pmask));
+	for (uint32 pm = plan->parent_dim_mask; pm != 0; pm &= pm - 1)
+	{
+		const int	d = __builtin_ctz(pm);
+		const SiftStarDim *dim = plan->dim[d];
+		SiftStarProbe pr = {.n = (uint16) sl->base.n,.active = pmask};
+
+		for (int k = 0; k < plan->dnkeys[d]; k++)
+			pr.key[k] = &sl->base.col[plan->dkey[d][k].slot];
+		sift_star_probe(dim, &pr, w->pmatch[d]);
+		if (!dim->unique_keys)
+		{
+			for (uint32 r = 0; r < sl->base.n; r++)
+				if (bit_at(pmask, r) && w->pmatch[d][r] != 0 && dim->next[w->pmatch[d][r] - 1] != 0)
+					return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "multi-match dimension key"), false;
+		}
+		if (plan->dmode[d] == SAGG_J_INNER_EQUI)
+			for (uint32 r = 0; r < sl->base.n; r++)
+				if (w->pmatch[d][r] == 0)
+					pmask[r >> 6] &= ~(UINT64CONST(1) << (r & 63));
+	}
 	while (!sift_unnest_done(&in, &cur))
 	{
 		const uint32 m = sift_unnest_expand(&in, &cur, w->pidx, w->eidx, SIFT_UN_BATCH, none);
@@ -440,19 +468,26 @@ sift_f2_unnest_par_gen_fill(const SiftAggSpec *spec, const SiftParWordShape *sh,
 		{
 			const SiftStarDim *dim = plan->dim[d];
 
-			if (d == plan->dict_dim)
+			if ((plan->dict_dim_mask >> d) & 1)
 			{
-				if (!sl->has_dict_dim)
+				if (!((sl->dict_dim_mask >> d) & 1))
 					return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "missing dict dim"), false;
 				for (uint32 i = 0; i < m; i++)
 				{
 					const uint32 e = w->eidx[i];
 					const uint32 code = e == SIFT_UNNEST_NONE ? sl->dict_n : sl->dict_codes[e];
 
-					w->match[d][i] = sl->dim_row[code];
-					if (sl->dim_multi[code])
+					w->match[d][i] = sl->dim_row[d][code];
+					if (sl->dim_multi[d][code])
 						return sift_err_fill(err, SIFT_ERR_SERIAL, 0, 0, "multi-match dimension key"), false;
 				}
+			}
+			else if ((plan->parent_dim_mask >> d) & 1)
+			{
+				const uint32 *pm = w->pmatch[d];
+
+				for (uint32 i = 0; i < m; i++)
+					w->match[d][i] = pm[w->pidx[i]];
 			}
 			else
 			{

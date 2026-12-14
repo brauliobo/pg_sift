@@ -885,5 +885,13 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		xl_int(&l, "Misses", "misses", st->dict_shared_misses, true);
 		xl_end(&l);
 	}
+	if (es->verbose && (st->dict_mat_elems > 0 || st->xtest_elems_tested > 0 || st->dim_probes > 0))
+	{
+		xl_begin(&l, es, "Unnest Work");
+		xl_int(&l, "Dict Materialized Elements", "dict materialized elements", st->dict_mat_elems, false);
+		xl_int(&l, "Element Test Elements", "element test elements", st->xtest_elems_tested, false);
+		xl_int(&l, "Dimension Probes", "dimension probes", st->dim_probes, false);
+		xl_end(&l);
+	}
 	ExplainCloseGroup("Sift", "Sift", true, es);
 }

@@ -94,11 +94,12 @@ typedef struct SiftAggPipe
 	uint64	   *semi_seen;		/* the rows of the batch whose pair has gone on */
 	const SiftAggPipeGate *gate;	/* the gate of the row being run (sift_agg_pipe_gated), an empty one outside */
 	int			pass_dim;		/* the level the conditions of the join and the semi run at: the dimensions (ndims), or the RIGHT or FULL one of an EXISTS, which the row that passed probes once */
-	int			pre_dim;		/* the dimension whose rows pre_match names for the rows of the fact batch (sift_agg_pipe_run_matched; -1: every dimension is probed) */
-	const uint32 *pre_match;
+	uint32		pre_mask;		/* bit d set: pre_match[d] names the matched row of dimension d for lvl[0] (sift_agg_pipe_run_matched) */
+	const uint32 *pre_match[SIFT_STAR_MAX_DIMS];
 	SiftAggPipeBatch *lvl[SIFT_STAR_MAX_DIMS + 1];
 	MemoryContext cx;
 	uint64		rows_out;
+	uint64		dim_probes;		/* total active rows probed via sift_star_probe */
 } SiftAggPipe;
 
 /* The types of the fact slots (SVEC_I64, SVEC_F64 or SVEC_STRVIEW); the dimensions are in place with their parts chosen */
@@ -125,9 +126,8 @@ extern void sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel
 extern void sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg);
 /* sift_agg_pipe_run of one batch gated by g */
 extern void sift_agg_pipe_run_gated(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, const SiftAggPipeGate *g);
-/* As sift_agg_pipe_run, with the rows of dimension d (a key at most once, no part, no ON condition) that the caller found: match[r] for fact row r (0: none). The dimensions a batch of pairs
- * reaches d through are probed as usual */
-extern void sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, int d, const uint32 *match);
+/* As sift_agg_pipe_run, with the rows of each dimension d in pre_mask (a key at most once, no part, no ON condition) that the caller found: pre_match[d][r] for fact row r (0: none) */
+extern void sift_agg_pipe_run_matched(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs, uint32 pre_mask, const uint32 *const *pre_match);
 /*
  * The cells of a pre-aggregate bs keeps, a batch of the fact side that skips the dimensions: fact[i] is slot i, acc[c * naggs + j] the state of aggregate j of cell c (sift_agg_group_update_cells).
  * A pipe with dimensions takes them only from rows the caller proved join each dimension once, of which the statement reads nothing (agg/unnest/cells.h)

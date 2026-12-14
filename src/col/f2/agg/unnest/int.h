@@ -102,6 +102,15 @@ typedef struct UnLeaves
 	const bool *key_leaf;
 } UnLeaves;
 
+typedef struct UnElemMat
+{
+	SiftStrView *dict_sv;
+	SiftStrView *out;
+	uint32		lo;
+	uint32		hi;
+	bool		has_range;
+} UnElemMat;
+
 typedef struct UnRun
 {
 	List *path_bounds;
@@ -180,7 +189,13 @@ typedef struct UnRun
 	MemoryContext ccx;			/* a chunk of the elements of that row, at most SIFT_VEC_LEN, reset after each */
 	SiftUnPairBuf hb;			/* cross-row pair accumulator for heap-reread rows */
 	SiftKeyDict elem_kdict[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];	/* SiftKeyDict wrapper (gen = 0) per stream for SVEC_DICT32 element vectors */
+	MemoryContext mat_cx;		/* generation-scoped dict views and materialized element buffers */
+	uint64		mat_gen;
+	UnElemMat	mat[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
 	struct UnDictMap *dict_map;	/* dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH* */
+	uint32		parent_match_mask;	/* bit d set: parent_match[d][0..b->n-1] holds pre-probed dim row for parent */
+	uint32	   *parent_match[SIFT_STAR_MAX_DIMS];
+	uint32	   *parent_match_out[SIFT_STAR_MAX_DIMS];
 	int			scope_col;		/* the column of the batch holding the scope member (spec->scope_weights), -1: none */
 	struct UnXTest *xtest;		/* dict-bitmask SIMD evaluator for simple == / != element row tests */
 } UnRun;
@@ -217,6 +232,8 @@ extern bool sift_f2_unnest_nan_col(const UnCol *c);
 extern uint16 sift_f2_unnest_vet_rows(UnRun *u, const SiftF2ExtBatch *b);
 /* the rows of the batch no inner or semi join on columns of the table matches leave it, so that no heap row of theirs is read: false when none is left */
 extern bool sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b);
+/* pre-probe parent-only LEFT JOIN dimensions on surviving parents so post-expansion pipe probes are avoided */
+extern void sift_f2_unnest_star_parent_left(UnRun *u, const SiftF2ExtBatch *b);
 extern uint16 sift_f2_unnest_restrict_quals(UnRun *u, const SiftF2ExtBatch *b);
 /* the rows the tests failed (UnRun.failed) leave the batch, but those whose cast raises, which the heap decides: false when none is left */
 extern bool sift_f2_unnest_drop_failed(UnRun *u, int n);
@@ -266,9 +283,8 @@ extern const uint64 *sift_f2_unnest_dict_elem_keep(UnRun *u, const SiftF2ExtBatc
 extern bool sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
 extern bool sift_f2_unnest_dict_fill_slot(UnRun *u, const SiftF2ExtBatch *b, UnParSlot *sl, uint32 first, uint32 nelems);
 extern bool sift_f2_unnest_dict_drv_active(const UnRun *u, int k);
-extern int	sift_f2_unnest_dict_dim(const UnRun *u);
-extern bool sift_f2_unnest_dict_dim_1key(const UnRun *u);
-extern bool sift_f2_unnest_dict_dim_2key(const UnRun *u, int *attr_slot, int *attr_key_idx, int *elem_key_idx);
+extern bool sift_f2_unnest_dict_dim_1key(const UnRun *u, int d);
+extern bool sift_f2_unnest_dict_dim_2key(const UnRun *u, int d, int *attr_slot, int *attr_key_idx, int *elem_key_idx);
 
 /* par.c */
 extern bool sift_f2_unnest_par_ok(const UnRun *u);
@@ -279,6 +295,7 @@ extern void sift_f2_unnest_scope_sink(void *arg, const SiftBatchSel *bs, SiftVec
 extern void sift_f2_unnest_xtest_open(UnRun *u);
 extern void sift_f2_unnest_xtest_close(UnRun *u);
 extern uint32 sift_f2_unnest_xtest_eval(UnRun *u, const SiftF2ExtBatch *b, const SiftAggStreamIn *in);
-extern void sift_f2_unnest_xtest_materialize_rem(const UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem);
+extern void sift_f2_unnest_materialize_dict(UnRun *u, int s, int c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, SiftVec *v);
+extern void sift_f2_unnest_xtest_materialize_rem(UnRun *u, const SiftF2ExtBatch *b, SiftVec ev[][SIFT_AGG_XELEM_COLS], uint32 rem);
 
 #endif							/* SIFT_COL_F2_AGG_UNNEST_INT_H */

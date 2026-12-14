@@ -15,6 +15,25 @@ sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, u
 {
 	if (elems != NULL && elems[0].type == SVEC_DICT32 && sift_f2_unnest_dict_emit_pairs(u, fact, elems, m))
 		return;
+	if (u->parent_match_mask != 0)
+	{
+		SiftAggPipe *p = u->pipe;
+
+		p->pre_mask = u->parent_match_mask;
+		for (uint32 pm = u->parent_match_mask; pm != 0; pm &= pm - 1)
+		{
+			const int	d = __builtin_ctz(pm);
+			const uint32 *src = u->parent_match[d];
+			uint32	   *dst = u->parent_match_out[d];
+
+			for (uint32 i = 0; i < m; i++)
+				dst[i] = src[u->pidx[i]];
+			p->pre_match[d] = dst;
+		}
+		sift_un_emit_pairs(&u->em, fact, elems, m);
+		p->pre_mask = 0;
+		return;
+	}
 	sift_un_emit_pairs(&u->em, fact, elems, m);
 }
 

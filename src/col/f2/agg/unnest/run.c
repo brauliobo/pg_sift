@@ -181,6 +181,100 @@ elem_vecs(const UnRun *u, int s, const SiftF2ElemStream *es, SiftVec *ev)
 	}
 }
 
+void
+sift_f2_unnest_materialize_dict(UnRun *u, int s, int c, const SiftF2ElemStream *es, uint32 lo, uint32 hi, SiftVec *v)
+{
+	UnElemMat  *m;
+
+	if (v->type != SVEC_DICT32 || v->dict == NULL)
+		return;
+	if (hi > es->n_elems)
+		hi = es->n_elems;
+	if (lo > hi)
+		lo = hi;
+	if (u->mat_cx == NULL)
+		u->mat_cx = sift_mem_allocset_create(u->bcx->parent, "sift f2 unnest dict mat");
+	if (u->mat_gen != es->gcx_gen)
+	{
+		MemoryContextReset(u->mat_cx);
+		memset(u->mat, 0, sizeof(u->mat));
+		u->mat_gen = es->gcx_gen;
+	}
+	m = &u->mat[s][c];
+	if (m->dict_sv == NULL)
+		m->dict_sv = sift_granule_dict_views(v->dict, u->mat_cx);
+	if (m->out == NULL)
+		m->out = MemoryContextAllocAligned(u->mat_cx, Max((Size) es->n_elems * sizeof(SiftStrView), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	if (!m->has_range)
+	{
+		u->stats->dict_mat_elems += sift_granule_dict_materialize_range(v, lo, hi, es->n_elems, m->dict_sv, m->out);
+		m->lo = lo;
+		m->hi = hi;
+		m->has_range = true;
+	}
+	else if (lo >= m->lo && hi <= m->hi)
+	{
+		v->type = SVEC_STRVIEW;
+		v->data = m->out;
+		v->dict = NULL;
+	}
+	else if (lo >= m->hi)
+	{
+		u->stats->dict_mat_elems += sift_granule_dict_materialize_range(v, lo, hi, es->n_elems, m->dict_sv, m->out);
+		m->lo = lo;
+		m->hi = hi;
+	}
+	else
+	{
+		uint32		n_mat = 0;
+
+		if (lo < m->lo)
+		{
+			SiftVec		tmp = *v;
+
+			n_mat += sift_granule_dict_materialize_range(&tmp, lo, Min(hi, m->lo), es->n_elems, m->dict_sv, m->out);
+			m->lo = lo;
+		}
+		if (hi > m->hi)
+		{
+			SiftVec		tmp = *v;
+
+			n_mat += sift_granule_dict_materialize_range(&tmp, Max(lo, m->hi), hi, es->n_elems, m->dict_sv, m->out);
+			m->hi = hi;
+		}
+		u->stats->dict_mat_elems += n_mat;
+		v->type = SVEC_STRVIEW;
+		v->data = m->out;
+		v->dict = NULL;
+	}
+}
+
+static bool
+active_elem_span(const SiftArrayLayout *lay, const uint64 *mask, const uint64 *doc_valid, uint32 *lo_out, uint32 *hi_out)
+{
+	const uint32 words = (lay->n_parents + 63) / 64;
+	bool		found = false;
+	uint32		lo = 0;
+	uint32		hi = 0;
+
+	for (uint32 w = 0; w < words; w++)
+	{
+		uint64		bits = mask[w] & (doc_valid != NULL ? doc_valid[w] : ~UINT64CONST(0));
+
+		if (bits == 0)
+			continue;
+		if (!found)
+		{
+			lo = lay->offsets[w * 64 + (uint32) __builtin_ctzll(bits)];
+			found = true;
+		}
+		hi = lay->offsets[w * 64 + 63 - (uint32) __builtin_clzll(bits) + 1];
+	}
+	*lo_out = lo;
+	*hi_out = hi;
+	return found && lo < hi;
+}
+
 /*
  * the tests of the rows of the batch the layouts hold, and in UnRun.failed the rows of those that fail one the statement keeps its rows by: they leave the batch once its columns are computed (a row
  * whose cast raises is decided from the heap, as PostgreSQL tests the elements after the casts); the others are the heap's
@@ -191,19 +285,25 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 	const uint32 words = (b->n + 63) / 64;
 	SiftVec		ev[SIFT_AGG_XSTREAMS][SIFT_AGG_XELEM_COLS];
 	SiftAggStreamIn in[SIFT_AGG_XSTREAMS];
+	uint64		any_held = 0;
 	uint32		handled;
 	uint32		rem;
 
 	MemoryContextReset(u->bcx);
 	memset(u->held, 0, sizeof(u->held));
 	memset(u->failed, 0, sizeof(u->failed));
+	for (uint32 w = 0; w < words; w++)
+	{
+		u->held[w] = u->bs.mask[w] & ~b->elem->poison[w];
+		any_held |= u->held[w];
+	}
+	if (any_held == 0)
+		return;
 	for (int s = 0; s < u->nst; s++)
 	{
 		elem_vecs(u, s, &b->elem[s], ev[s]);
 		in[s] = (SiftAggStreamIn) {.lay = &b->elem[s].layout,.doc_valid = b->elem[s].doc_valid,.ev = ev[s]};
 	}
-	for (uint32 w = 0; w < words; w++)
-		u->held[w] = u->bs.mask[w] & ~b->elem->poison[w];
 	sift_f2_unnest_path_recheck(u, b);
 	handled = sift_f2_unnest_xtest_eval(u, b, in);
 	rem = ((UINT32_C(1) << u->ntests) - 1) & ~handled;
@@ -309,16 +409,26 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		bs->mask[words - 1] &= (UINT64CONST(1) << (n & 63)) - 1;
 	if ((u->scope_col >= 0 && !sift_f2_unnest_scope_filter(u, b)) || !sift_f2_unnest_star_filter(u, b))
 		return;
+	if (!u->where_flags)
+	{
+		if (u->has_where)
+			restrict_where(u, b);
+		if (sift_f2_unnest_vet_rows(u, b) == 0)
+			return;
+	}
 	if (u->ntests > 0)
 	{
 		prep_test_cols(u, b);
 		decide_tests(u, b);
 		fill_flags(u, b->n);
 	}
-	if (u->has_where)
-		restrict_where(u, b);
-	if (sift_f2_unnest_vet_rows(u, b) == 0)
-		return;
+	if (u->where_flags)
+	{
+		if (u->has_where)
+			restrict_where(u, b);
+		if (sift_f2_unnest_vet_rows(u, b) == 0)
+			return;
+	}
 	MemoryContextReset(u->bcx);
 	compute_columns(u, b, bs);
 	if (u->bq != NULL && sift_f2_unnest_restrict_quals(u, b) == 0)
@@ -326,6 +436,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 	if (u->ntests > 0 && !sift_f2_unnest_drop_failed(u, n))
 		return;
 	u->stats->rows += bs->n_active;
+	sift_f2_unnest_star_parent_left(u, b);
 	elem_vecs(u, 0, es, ev);
 	sift_f2_unnest_dict_begin_batch(u, b, ev);
 	if (u->x->row_tests)
@@ -343,12 +454,20 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 			{
 				SiftVec		ev_eval[SIFT_AGG_XELEM_COLS];
 				uint64	   *wkeep = MemoryContextAllocZero(u->bcx, ((es->n_elems + 63) / 64 + 1) * sizeof(uint64));
+				uint64		amask[SIFT_VEC_WORDS];
+				uint32		lo = 0,
+							hi = 0;
 
-				memcpy(ev_eval, ev, sizeof(ev_eval));
-				for (int c = 0; c < u->nel; c++)
-					if (ev_eval[c].type == SVEC_DICT32)
-						sift_granule_dict_materialize(&ev_eval[c], es->n_elems, u->bcx);
-				sift_agg_elem_eval(u->eev, ev_eval, 0, es->n_elems, &in, wkeep);
+				for (int w = 0; w < words; w++)
+					amask[w] = bs->mask[w] & ~u->heap[w];
+				if (active_elem_span(&es->layout, amask, es->doc_valid, &lo, &hi))
+				{
+					memcpy(ev_eval, ev, sizeof(ev_eval));
+					for (int c = 0; c < u->nel; c++)
+						if (ev_eval[c].type == SVEC_DICT32)
+							sift_f2_unnest_materialize_dict(u, 0, c, es, lo, hi, &ev_eval[c]);
+					sift_agg_elem_eval(u->eev, ev_eval, lo, hi, &in, wkeep);
+				}
 				keep = wkeep;
 			}
 			in.elem_mask = keep;
@@ -364,6 +483,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 				return;
 		}
 	}
+	u->parent_match_mask = 0;
 	for (int w = 0; w < words; w++)
 		for (uint64 bits = fallback[w] & bs->mask[w]; bits != 0; bits &= bits - 1)
 		{
@@ -508,7 +628,7 @@ par_elem_keep(void *arg, const SiftF2ExtBatch *b)
 	if (u->eev != NULL)
 		for (int c = 0; c < u->nel; c++)
 			if (ev[c].type == SVEC_DICT32)
-				sift_granule_dict_materialize(&ev[c], b->elem->n_elems, u->bcx);
+				sift_f2_unnest_materialize_dict(u, 0, c, b->elem, b->elem->elem_lo, b->elem->elem_hi, &ev[c]);
 	return batch_keep(u, b, ev);
 }
 
@@ -523,6 +643,7 @@ par_fold_slot(void *arg, const UnParSlot *sl)
 	SiftUnnestCursor cur = {0};
 	uint64		none[SIFT_VEC_WORDS];
 
+	u->parent_match_mask = 0;
 	while (!sift_unnest_done(&in, &cur))
 	{
 		const uint32 m = sift_unnest_expand(&in, &cur, u->pidx, u->eidx, SIFT_UN_BATCH, none);
@@ -540,6 +661,7 @@ par_redo(void *arg)
 
 	sift_f2_pull_end(u->pull);
 	sift_f2_unnest_dict_reset(u);
+	u->mat_gen = 0;
 	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
 	u->seen = u->pulled;
 	u->pulled = 0;
@@ -731,6 +853,8 @@ sift_f2_unnest_close(UnRun *u)
 {
 	sift_f2_unnest_xtest_close(u);
 	sift_f2_unnest_dict_close(u);
+	if (u->pipe != NULL)
+		u->stats->dim_probes += u->pipe->dim_probes;
 	if (u->star != NULL)
 		sift_agg_star_scan_end(u->star, u->pipe);
 	else
@@ -747,6 +871,8 @@ sift_f2_unnest_close(UnRun *u)
 		if (u->st[s].rec != NULL)
 			sift_agg_recfn_free(u->st[s].rec);
 	sift_un_pair_buf_free(&u->hb);
+	if (u->mat_cx != NULL)
+		MemoryContextDelete(u->mat_cx);
 	MemoryContextDelete(u->bcx);
 	sift_mem_end(&u->rmt);
 }

@@ -103,6 +103,8 @@ typedef struct SiftF2ElemStream
 {
 	SiftArrayLayout layout;
 	uint32		n_elems;
+	uint32		elem_lo;		/* absolute element range [elem_lo, elem_hi) of the rows in this slice */
+	uint32		elem_hi;
 	const void *child_data[SIFT_F2_PULL_MAX_CHILD];
 	const uint64 *child_valid[SIFT_F2_PULL_MAX_CHILD];
 	SiftVecType child_type[SIFT_F2_PULL_MAX_CHILD];

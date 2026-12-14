@@ -401,28 +401,40 @@ cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint16 nrows, SiftVec *dst
 	memset((char *) dst->data + (size_t) nrows * sift_vec_cell_size(dst->type), 0, SIFT_VEC_PAD);
 }
 
-void
-sift_granule_dict_materialize(SiftVec *v, uint32 n, MemoryContext cx)
+SiftStrView *
+sift_granule_dict_views(const SiftGranuleDict *dict, MemoryContext cx)
+{
+	SiftStrView *dict_sv = MemoryContextAllocAligned(cx, Max(dict->n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+
+	for (uint32 d = 0; d < dict->n; d++)
+		dict_sv[d] = sift_vstr_make(dict->bytes + dict->off[d], dict->off[d + 1] - dict->off[d]);
+	return dict_sv;
+}
+
+uint32
+sift_granule_dict_materialize_range(SiftVec *v, uint32 lo, uint32 hi, uint32 n, const SiftStrView *dict_sv, SiftStrView *out)
 {
 	const SiftGranuleDict *dict = v->dict;
 	const uint32 *codes = v->data;
 	const uint64 *valid = v->all_valid ? NULL : v->valid;
-	SiftStrView *dict_sv;
-	SiftStrView *out;
 
 	if (v->type != SVEC_DICT32 || dict == NULL)
-		return;
-	dict_sv = MemoryContextAllocAligned(cx, Max(dict->n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	for (uint32 d = 0; d < dict->n; d++)
-		dict_sv[d] = sift_vstr_make(dict->bytes + dict->off[d], dict->off[d + 1] - dict->off[d]);
-	out = MemoryContextAllocAligned(cx, Max((Size) n * sizeof(SiftStrView), 1) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	for (uint32 e = 0; e < n; e++)
+		return 0;
+	if (hi > n)
+		hi = n;
+	if (lo > hi)
+		lo = hi;
+	for (uint32 e = lo; e < hi; e++)
+	{
 		if (valid == NULL || ((valid[e >> 6] >> (e & 63)) & 1))
 			out[e] = dict_sv[codes[e]];
-	pfree(dict_sv);
+		else
+			out[e] = (SiftStrView) {0};
+	}
 	v->type = SVEC_STRVIEW;
 	v->data = out;
 	v->dict = NULL;
+	return hi - lo;
 }
 
 void
