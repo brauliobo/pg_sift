@@ -16,6 +16,33 @@
 #define SEC_SCOPE_BASE_BINS		0x0411
 #define SEC_SCOPE_LIST_MEAS		0x0412
 
+#define SIFT_PART_CONTRIB_MAGIC	0x53504331U
+
+typedef struct SiftScopePartContribHdr
+{
+	uint32		magic;
+	uint32		nentries;
+	uint64		dir_off;
+} SiftScopePartContribHdr;
+
+typedef struct SiftScopePartContribEntry
+{
+	uint32		key_ord;
+	uint32		cube_len;
+	uint64		part_id;
+	uint64		cube_off;
+} SiftScopePartContribEntry;
+
+typedef struct SiftScopePartContribBlobHdr
+{
+	uint32		all_len;
+	uint32		nmonths;
+	uint32		months_len;
+	uint32		days_len;
+	uint32		excl_len;
+	uint32		flags;
+} SiftScopePartContribBlobHdr;
+
 typedef struct SiftScopeBaseBinsHdr
 {
 	uint32		bin_meas;
@@ -388,5 +415,8 @@ StaticAssertDecl(sizeof(SiftScopeEntityMonthHeader) == 40, "SiftScopeEntityMonth
 StaticAssertDecl(sizeof(SiftScopeEntityMonthEntry) == 32, "SiftScopeEntityMonthEntry size");
 StaticAssertDecl(sizeof(SiftScopeDimsMetaHdr) == 8, "SiftScopeDimsMetaHdr size");
 StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
+StaticAssertDecl(sizeof(SiftScopePartContribHdr) == 16, "SiftScopePartContribHdr size");
+StaticAssertDecl(sizeof(SiftScopePartContribEntry) == 24, "SiftScopePartContribEntry size");
+StaticAssertDecl(sizeof(SiftScopePartContribBlobHdr) == 24, "SiftScopePartContribBlobHdr size");
 
 #endif							/* SIFT_COL_CUBE_RECORD_H */

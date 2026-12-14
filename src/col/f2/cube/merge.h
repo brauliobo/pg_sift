@@ -26,6 +26,7 @@ typedef struct SiftScopeMergeJob
 	const SiftScopeBuildSpec *spec;	/* the spec of every source; its output takes the object */
 	const SiftScopePairMap *pm;
 	const SiftScopePartMapEntry *parts;	/* the part map of the object */
+	const uint64 *part_ids;				/* optional base partition id per part (parallel to parts) */
 	uint32		nparts;
 	const SiftScopeMergeSrc *src;	/* of disjoint granules */
 	uint32		nsrc;

@@ -17,12 +17,13 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/wire.h"
 #include "core/errctx.h"
 #include "core/tempfile.h"
 
 /* What the writer of an object decides from its size, not from the spec */
-#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH)
+#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_PART_ALIGNED)
 
 static inline void
 merge_sample_peak(const SiftScopeMergeJob *job, MemoryContext root_cx)
@@ -537,6 +538,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	SiftScopeSection *routes = palloc(sizeof(SiftScopeSection) * job->nsrc);
 	SiftEmit	em;
 	SiftEmitStream *st;
+	SiftPartContribWriter pcw = {0};
 	uint32		nroutes = 0;
 	bool		all_em = true;
 
@@ -564,6 +566,8 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	memset(&em, 0, sizeof(em));
 	em.hdr = m0->hdr;
 	sift_emit_parts(&em, job->spec->source, job->parts, job->nparts);
+	if (job->part_ids != NULL && (job->spec->source == NULL || job->spec->source->write_owners == NULL))
+		em.part_owners = job->part_ids;
 	em.hdr.total_granules = total;
 	em.hdr.schema_hash = job->spec->schema_hash;
 	em.hdr.meta_epoch = job->spec->meta_epoch;
@@ -609,8 +613,11 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 		em.entity_month = (SiftScopeSection) {0};
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	}
+	if (em.part_owners != NULL || (job->spec->source != NULL && job->spec->source->write_owners != NULL))
+		sift_pcontrib_merge_sources(job, &pcw, pool_limit, &em.part_contrib);
 	merge_sample_peak(job, root_cx);
 	sift_emit_stream_finish(st, &em);
+	sift_pcw_close(&pcw);
 	*stp = NULL;
 	pfree(slice_base);
 	pfree(routes);

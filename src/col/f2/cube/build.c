@@ -44,7 +44,10 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 	b->spec = *spec;
 	SIFT_INVARIANT(spec->output == NULL || spec->output->len == 0, "scope build: the output is not empty");
 	if (spec->source != NULL)
+	{
 		b->total_granules = spec->source->granules;
+		b->has_part_ids = spec->source->write_owners != NULL;
+	}
 	b->pm = pm;
 	b->nrings = Max(spec->ntopk_rings, 1);
 	for (uint32 r = 0; r < b->nrings; r++)
@@ -68,20 +71,31 @@ sift_scope_build_begin(const SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 }
 
 uint32
-sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules)
+sift_scope_build_add_part_owned(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules, uint64 part_id)
 {
 	uint32		base = b->total_granules;
 	IN_BUILD(b);
 
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, add_part_owned_visits, count));
 	if (b->nparts == b->cap_parts)
 	{
 		b->cap_parts = b->cap_parts == 0 ? 16 : b->cap_parts * 2;
 		b->parts = b->parts == NULL ? MemoryContextAlloc(b->mcxt, sizeof(*b->parts) * b->cap_parts) : repalloc(b->parts, sizeof(*b->parts) * b->cap_parts);
+		b->part_ids = b->part_ids == NULL ? MemoryContextAllocZero(b->mcxt, sizeof(*b->part_ids) * b->cap_parts) : repalloc(b->part_ids, sizeof(*b->part_ids) * b->cap_parts);
 	}
-	b->parts[b->nparts++] = (SiftScopePartMapEntry) {part_gen, base, ngranules};
+	b->parts[b->nparts] = (SiftScopePartMapEntry) {part_gen, base, ngranules};
+	b->part_ids[b->nparts++] = part_id;
+	if (part_id != 0)
+		b->has_part_ids = true;
 	b->total_granules += ngranules;
 	OUT_BUILD();
 	return base;
+}
+
+uint32
+sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules)
+{
+	return sift_scope_build_add_part_owned(b, part_gen, ngranules, 0);
 }
 
 void
@@ -260,6 +274,7 @@ sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo bl
 	n->block_len = blk->len;
 	n->pm_ord = k->ord;
 	n->first_arrival = k->first_arrival;
+	n->part_id = k->open_part_id;
 	b->stats.l1_flushes++;
 	k->member_total += d->member_count;
 }
@@ -535,6 +550,7 @@ granule_whole(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, co
 		}
 		sift_sbld_cut_if_full(b);
 		k = sift_sbld_key_acc(b, ord);
+		sift_sbld_part_switch(b, k);
 		if (sift_sbld_l1_meas_only(b))
 		{
 			if (all_excl)
@@ -727,6 +743,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 
 		sift_sbld_cut_if_full(b);
 		k = sift_sbld_key_acc(b, ord);
+		sift_sbld_part_switch(b, k);
 		while (mset.head >> 31 == (uint64) ord * 2)
 		{
 			uint32		nexcl = member_rows(&mset, sel);
@@ -875,6 +892,10 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	memset(&h, 0, sizeof(h));
 	MemoryContextReset(b->gran_cx);
 	b->in_granule = true;
+	b->cur_part_id = b->has_part_ids ?
+		(b->spec.source != NULL && b->spec.source->write_owners != NULL ?
+			b->spec.source->active_part_id :
+			sift_scope_part_id_in(b->parts, b->part_ids, b->nparts, gidx)) : 0;
 	SRC_CALL(b, src->head(src->arg, gidx, &h));
 	b->stats.granules++;
 	if (h.nrows > 0 && (b->spec.flags & SIFT_SMETA_CLUSTERED_PP))

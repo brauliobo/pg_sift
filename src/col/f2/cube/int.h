@@ -463,8 +463,10 @@ typedef struct SiftScopePartSource
 	uint32		granules;
 	uint64		max_gen;
 	uint64		active_gen;
+	uint64		active_part_id;
 	void	   *arg;
 	void		(*write) (void *arg, SiftScopeWrite *out);
+	void		(*write_owners) (void *arg, SiftScopeWrite *out);
 } SiftScopePartSource;
 
 /* The two sections hold the same bytes */
@@ -516,6 +518,8 @@ typedef struct SiftEmit
 	uint32		nretired_gens;
 	const SiftScopePairMap *pairs;
 	SiftScopeSection entity_month;
+	const uint64 *part_owners;
+	SiftScopeSection part_contrib;
 	const SiftScopePartSource *source;
 } SiftEmit;
 
@@ -592,6 +596,8 @@ typedef struct SiftKeyPlan
 	SiftScopeMonthTable *kept_months;
 	SiftScopeDayTable *kept_days;
 	SiftKeyExcl *kept_excl;
+	uint64	   *rebuilt_parts;	/* sorted unique base partition ids dropped/rebuilt for this key */
+	uint32		nrebuilt_parts;
 } SiftKeyPlan;
 
 typedef struct SiftRefreshJob
@@ -603,6 +609,7 @@ typedef struct SiftRefreshJob
 	SiftKeyPlan *plans;			/* ascending by key */
 	uint32		nplans;
 	SiftScopePartMapEntry *parts;	/* the part map of the result: retired parts have part_gen 0, new parts follow */
+	uint64	   *part_ids;		/* base partition id per part when old is partition-aligned (NULL on legacy) */
 	uint32		nparts;
 	uint32		total_granules;
 	uint64		max_part_gen;
@@ -614,6 +621,8 @@ typedef struct SiftRefreshJob
 	uint32		nretired_gens;
 	int64	   *changed;		/* ascending: the members whose pairs the refresh changes */
 	uint32		nchanged;
+	uint64	   *dirty_part_ids;	/* sorted unique base partition ids being rebuilt (NULL on legacy) */
+	uint32		ndirty_part_ids;
 	uint64		sub_granules;
 } SiftRefreshJob;
 

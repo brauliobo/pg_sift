@@ -239,7 +239,7 @@ src/col/f2/cube/merge_par.c	34
 src/col/f2/cube/object.c	37
 src/col/f2/cube/pairmap.c	16
 src/col/f2/cube/pool.c	10
-src/col/f2/cube/refresh.c	83
+src/col/f2/cube/refresh.c	67
 src/col/f2/cube/ring_io.c	19
 src/col/f2/cube/route_parts.c	16
 src/col/f2/cube/test/edit.c	9

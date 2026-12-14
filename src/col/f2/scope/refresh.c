@@ -23,6 +23,7 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/vacuum/run.h"
 #include "col/scope/scope.h"
+#include "core/bounds.h"
 #include "core/errctx.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
@@ -75,6 +76,40 @@ part_shape(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *ngranule
 	MemoryContextDelete(scratch);
 }
 
+static void
+diff_partition_parts(Relation rel, const SiftScopeMeta *old, uint64 part_id, const SiftPartDesc *parts, int np,
+					 SiftGenMap *live, const SiftGenMap *named, bool *seen, uint64 *added_rows, SiftF2PartDiff *d)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, diff_partition_parts_visits, count));
+	for (int j = 0; j < np; j++)
+	{
+		uint32		ngranules,
+					at;
+		uint64		nrows;
+
+		sift_f2s_gen_map_put(live, parts[j].part_gen, 0);
+		if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
+		{
+			d->unmerged_rows += parts[j].nrows - parts[j].ndead;
+			continue;
+		}
+		part_shape(rel, &parts[j], (uint32) part_id, &ngranules, &nrows);
+		if (ngranules == 0)
+			continue;
+		if (!sift_f2s_gen_map_find(named, parts[j].part_gen, &at))
+		{
+			added_rows[d->nadded] = nrows;
+			d->added[d->nadded++] = (SiftScopeNewPart) {parts[j].part_gen, ngranules, part_id};
+			d->added_rows += nrows;
+		}
+		else
+		{
+			seen[at] = true;
+			d->kept_rows += nrows;
+		}
+	}
+}
+
 void
 sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRead *mr, SiftF2PartDiff *d)
 {
@@ -85,6 +120,7 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 	uint64		bridged_unnamed_rows = 0;
 
 	sift_f2s_meta_map(old, &named);
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, f2s_diff_parts_visits, count));
 	sift_f2s_gen_map_init(&live, nman);
 	sift_f2s_gen_map_init(&covered, nman);
 	*d = (SiftF2PartDiff) {.retired = palloc(Max(old->hdr.nparts, 1) * sizeof(uint64)),.added = palloc(Max(nman, 1) * sizeof(SiftScopeNewPart))};
@@ -93,33 +129,7 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 		int			np;
 		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
 
-		for (int j = 0; j < np; j++)
-		{
-			uint32		ngranules,
-						at;
-			uint64		nrows;
-
-			sift_f2s_gen_map_put(&live, parts[j].part_gen, 0);
-			if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
-			{
-				d->unmerged_rows += parts[j].nrows - parts[j].ndead;
-				continue;
-			}
-			part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
-			if (ngranules == 0)
-				continue;
-			if (!sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
-			{
-				added_rows[d->nadded] = nrows;
-				d->added[d->nadded++] = (SiftScopeNewPart) {parts[j].part_gen, ngranules};
-				d->added_rows += nrows;
-			}
-			else
-			{
-				seen[at] = true;
-				d->kept_rows += nrows;
-			}
-		}
+		diff_partition_parts(rel, old, mr->entries[k].part_id, parts, np, &live, &named, seen, added_rows, d);
 		pfree(parts);
 	}
 	for (uint32 e = 0; e < old->hdr.nparts; e++)
@@ -164,6 +174,7 @@ refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 		int			np;
 		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
 
+		/* check-complexity: allow nested-rescan: iterates disjoint parts of each manifest partition once */
 		for (int j = 0; j < np; j++)
 		{
 			uint64		base = next;
@@ -326,7 +337,8 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		spec.meta_epoch = old->hdr.meta_epoch != 0 ? old->hdr.meta_epoch : summary->part_gen;
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
 									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
-									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY | SIFT_SMETA_L2_ONLY);
+									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY |
+									SIFT_SMETA_L2_ONLY | SIFT_SMETA_PART_ALIGNED);
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
 	if (old->ndims_meta > 0)

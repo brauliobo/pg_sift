@@ -1,0 +1,71 @@
+/*
+ * col/f2/cube/part_contrib.h - partition ownership lookups and per-(key, partition)
+ * full-shape contribution cubes (SEC_SCOPE_PART_OWNER, SEC_SCOPE_PART_CONTRIB).
+ */
+#ifndef SIFT_COL_CUBE_PART_CONTRIB_H
+#define SIFT_COL_CUBE_PART_CONTRIB_H
+
+#include "col/f2/cube/int.h"
+
+static inline bool
+sift_scope_is_part_aligned(const SiftScopeMeta *m)
+{
+	return m != NULL &&
+		(m->hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0 &&
+		m->part_owner.len == (uint64) m->hdr.nparts * sizeof(uint64);
+}
+
+extern uint64 sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i);
+extern uint64 sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, uint32 nparts, uint32 gidx);
+extern uint64 sift_scope_granule_part_id(const SiftScopeMeta *m, uint32 gidx);
+extern uint64 sift_scope_node_part_id(const SiftScopeMeta *m, const SiftScopeL1Node *nd);
+extern bool sift_u64_in_sorted(const uint64 *v, uint32 n, uint64 x);
+extern uint32 sift_u64_sort_dedup(uint64 *v, uint32 n);
+
+extern void sift_pcontrib_encode(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months,
+								 const SiftScopeDayTable *days, const SiftScopeCubeAcc *excl_all,
+								 const SiftScopeMonthTable *excl_months, const SiftScopeDayTable *excl_days,
+								 StringInfo out);
+extern bool sift_pcontrib_encode_l2(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ord, StringInfo out);
+extern bool sift_pcontrib_fold_blob(const char *bytes, uint32 len, SiftScopeShape shape,
+									bool has_time, bool dual_excl,
+									SiftScopeCubeAcc *all, SiftScopeMonthTable *months,
+									SiftScopeDayTable *days, SiftKeyExcl **excl);
+
+extern bool sift_pcontrib_read_hdr(const SiftScopeSection *sec, SiftScopePartContribHdr *hdr);
+extern void sift_pcontrib_key_range(const SiftScopeSection *sec, const SiftScopePartContribHdr *hdr,
+									uint32 key_ord, uint32 *lo_out, uint32 *hi_out);
+extern bool sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 old_ord,
+									const uint64 *dirty_parts, uint32 ndirty_parts,
+									SiftScopeShape shape,
+									SiftScopeCubeAcc **kept_all, SiftScopeMonthTable **kept_months,
+									SiftScopeDayTable **kept_days, SiftKeyExcl **kept_excl);
+
+typedef struct SiftPartContribWriter
+{
+	MemoryContext cx;
+	SiftScopePool blob_pool;
+	SiftScopePartContribEntry *entries;
+	uint32		nentries;
+	uint32		cap;
+	bool		inited;
+} SiftPartContribWriter;
+
+extern void sift_pcw_init(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline);
+extern void sift_pcw_close(SiftPartContribWriter *w);
+extern void sift_pcw_add_bytes(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id,
+							   const char *bytes, uint32 len);
+extern void sift_pcw_copy_section(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id,
+								  const SiftScopeSection *sec, uint64 off, uint32 len);
+extern void sift_pcw_copy_key_filtered(SiftPartContribWriter *w, uint32 dst_ord,
+									   const SiftScopeMeta *src, const SiftScopeL2Root *src_root, uint32 src_ord,
+									   const uint64 *skip_parts, uint32 nskip);
+extern void sift_pcw_finish(SiftPartContribWriter *w, SiftScopeShape shape, bool has_time, bool dual_excl,
+							bool drop_single_part, SiftScopeSection *out_sec);
+extern void sift_pcontrib_merge_sources(const SiftScopeMergeJob *job, SiftPartContribWriter *pcw,
+										uint64 pool_limit, SiftScopeSection *out_sec);
+extern bool sift_refresh_all_parts_dirty(const SiftRefreshJob *job);
+extern bool sift_plan_drops_part_local(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
+									   SiftKeyPlan *p, bool force_local);
+
+#endif							/* SIFT_COL_CUBE_PART_CONTRIB_H */

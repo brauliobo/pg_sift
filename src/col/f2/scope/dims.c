@@ -160,20 +160,8 @@ str_dim_scan(SiftScopeCursor *scan, SiftF2ScopeParts *resident, int leaf, bool i
 	const uint32 nparts = scan != NULL ? scan->input->nparts : resident->n;
 	const int	parent = is_child ? store->schema->cols[leaf].parent : -1;
 	uint32		sampled_grans = 0;
-	*nitems = 0;
-	if (resident != NULL)
-		for (uint32 c = 0; c < sift_scope_dict_count(resident->meta); c++)
-		{
-			char	   *owned = NULL;
-			uint32		len;
-			const char *s = sift_scope_dict_get(resident->meta, c, &len, &owned);
-
-			if (c >= cap)
-				return false;
-			items[c] = (SiftDimStrItem) {.s = owned != NULL ? owned : pnstrdup(s, len),.len = len};
-			(void) sift_cdict_intern(seen, s, len);
-			(*nitems)++;
-		}
+	if (resident == NULL)
+		*nitems = 0;
 	for (uint32 i = 0; i < nparts; i++)
 	{
 		SiftF2ScopeParts *p = scan != NULL ? sift_f2s_cursor_part(scan, i) : resident;
@@ -482,40 +470,56 @@ sift_f2s_dims_infer(SiftScopeCursor *scan, SiftF2ScopeCfg *cfg, SiftScopeBuildSp
 		unsupported_dims();
 }
 
+static bool
+seed_old_dict(const SiftScopeMeta *old, uint32 nold, SiftDimStrItem *items, uint32 *nitems, uint32 cap, SiftCDict *seen)
+{
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, seed_old_dict_visits, count));
+	for (uint32 c = 0; c < nold; c++)
+	{
+		char	   *owned = NULL;
+		uint32		len;
+		const char *s = sift_scope_dict_get(old, c, &len, &owned);
+
+		if (c >= cap) return false;
+		items[c] = (SiftDimStrItem) {.s = owned != NULL ? owned : pnstrdup(s, len),.len = len};
+		(void) sift_cdict_intern(seen, s, len);
+		(*nitems)++;
+	}
+	return true;
+}
+
 bool
 sift_f2s_dims_append(SiftF2ScopeParts *p, SiftScopeBuildSpec *spec, SiftScopeDimPlan *plan)
 {
 	const SiftScopeMeta *old = p->meta;
 	SiftDimStrItem items[SIFT_F2S_WIDE_DIM_VALUES];
-	uint32		nitems;
+	uint32		nitems = 0;
 	const uint32 nold = sift_scope_dict_count(old);
+	MemoryContext cx = NULL;
+	SiftCDict  *seen = NULL;
+
 	sift_phase_visit(sift_resource_id(scope_refresh_incremental, f2s_dims_append_visits, count));
 	for (int d = 0; d < spec->shape.ndims; d++)
 	{
 		const SiftScopeDimDesc *desc = &spec->dim_desc[d];
 
-		if (!desc->wide_dict)
-			continue;
-		if (!str_dim_collect(NULL, p, desc->leaf, false, items, &nitems, lengthof(items)))
-			return false;
-		plan->dict_str = palloc_array(char *, nitems);
-		plan->dict_len = palloc_array(uint32, nitems);
-		for (uint32 c = 0; c < nitems; c++)
+		if (desc->kind != SIFT_SDIM_DICT) continue;
+		if (cx == NULL)
 		{
-			plan->dict_str[c] = items[c].s;
-			plan->dict_len[c] = items[c].len;
+			cx = AllocSetContextCreate(CurrentMemoryContext, "sift scope dim append", ALLOCSET_SMALL_SIZES);
+			seen = sift_cdict_create(cx);
+			if (!seed_old_dict(old, nold, items, &nitems, lengthof(items), seen)) { MemoryContextDelete(cx); return false; }
 		}
-		plan->ndict = nitems;
-		plan->append_order = true;
-		if (plan->ndict > nold)
-		{
-			spec->append_dict = (const char *const *) plan->dict_str + nold;
-			spec->append_dict_len = plan->dict_len + nold;
-			spec->append_dict_n = plan->ndict - nold;
-			p->dim_plan = plan;
-		}
-		break;
+		if (!str_dim_scan(NULL, p, desc->leaf, false, items, &nitems, lengthof(items), seen)) { MemoryContextDelete(cx); return false; }
 	}
+	if (cx == NULL) return true;
+	MemoryContextDelete(cx);
+	plan->dict_str = palloc_array(char *, nitems);
+	plan->dict_len = palloc_array(uint32, nitems);
+	for (uint32 c = 0; c < nitems; c++) { plan->dict_str[c] = items[c].s; plan->dict_len[c] = items[c].len; }
+	plan->ndict = nitems;
+	plan->append_order = true;
+	if (plan->ndict > nold) { spec->append_dict = (const char *const *) plan->dict_str + nold; spec->append_dict_len = plan->dict_len + nold; spec->append_dict_n = plan->ndict - nold; p->dim_plan = plan; }
 	return true;
 }
 

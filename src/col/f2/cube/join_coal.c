@@ -9,6 +9,7 @@
 
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/part_contrib.h"
 
 #define L1_JOIN_MEMBERS_CAP	4096
 
@@ -150,7 +151,8 @@ sift_join_key_has_coalescible(const SiftScopeMeta *m, const SiftScopeL2Root *roo
 	{
 		SiftScopeL1Node cur = *sift_scope_node_at(m, root->l1_first + i, &(SiftScopeL1Node) {0});
 
-		if (sift_join_coalescible_pair(&prev, &cur))
+		if (sift_join_coalescible_pair(&prev, &cur) &&
+			sift_scope_node_part_id(m, &prev) == sift_scope_node_part_id(m, &cur))
 			return true;
 		prev = cur;
 	}

@@ -579,8 +579,14 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		else
 			hdr->flags &= ~SIFT_SMETA_DICT64;
 	}
+	const bool	has_owners = (em->source != NULL && em->source->write_owners != NULL) || em->part_owners != NULL;
+
 	hdr->magic = SIFT_SCOPE_META_MAGIC;
 	hdr->version = SIFT_SCOPE_META_VER;
+	if (has_owners)
+		hdr->flags |= SIFT_SMETA_PART_ALIGNED;
+	else
+		hdr->flags &= ~SIFT_SMETA_PART_ALIGNED;
 	hdr->nkeys = nkeys;
 	hdr->nl1_nodes = nnodes;
 	hdr->nl0_slices = em->l0_nentries;
@@ -591,6 +597,16 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 	else
 		sift_scope_write(out, (char *) em->parts, (uint64) hdr->nparts * sizeof(SiftScopePartMapEntry));
 	sift_emit_end_section(out, dir, nsec, s);
+
+	if (has_owners)
+	{
+		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_OWNER);
+		if (em->source != NULL && em->source->write_owners != NULL)
+			em->source->write_owners(em->source->arg, out);
+		else if (hdr->nparts > 0)
+			sift_scope_write(out, (const char *) em->part_owners, (uint64) hdr->nparts * sizeof(uint64));
+		sift_emit_end_section(out, dir, nsec, s);
+	}
 
 	/* SEC_SCOPE_DICT sits after SEC_SCOPE_HDR so chunk_tree packs it in its own sub-chunked section outside hot_hdr */
 	s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_DICT);
@@ -641,6 +657,13 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 	{
 		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_MEMBER_KEYS);
 		sift_ent_route_write_pairs(out, em->pairs, hdr->max_part_gen);
+		sift_emit_end_section(out, dir, nsec, s);
+	}
+
+	if (em->part_contrib.len > 0)
+	{
+		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_CONTRIB);
+		sift_scope_stream_range(out, &em->part_contrib, 0, em->part_contrib.len);
 		sift_emit_end_section(out, dir, nsec, s);
 	}
 

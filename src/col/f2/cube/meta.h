@@ -54,6 +54,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_LIST_MEAS	(1U << 20)
 #define SIFT_SMETA_L1_MEAS_ONLY		(1U << 21)	/* Format 2.1: L1 node cubes omit dims, rollups, and dsets (measure-only) */
 #define SIFT_SMETA_L2_ONLY			(1U << 22)
+#define SIFT_SMETA_PART_ALIGNED		(1U << 23)	/* L1 nodes do not cross base partition boundaries; SEC_SCOPE_PART_OWNER present */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -672,6 +673,7 @@ extern SiftScopeBuild *sift_scope_build_begin(const SiftScopeBuildSpec *spec, Si
 extern Size sift_scope_build_key_bytes(SiftScopeShape shape, bool timed);
 /* Registers the next entity part and returns the global index of its granule 0 */
 extern uint32 sift_scope_build_add_part(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules);
+extern uint32 sift_scope_build_add_part_owned(SiftScopeBuild *b, uint64 part_gen, uint32 ngranules, uint64 part_id);
 /* The canonical codes of the n strings of a part's dictionary, in the order of its local codes (the map of SiftScopeGranCube) */
 extern const uint32 *sift_scope_dict_map(SiftScopeBuild *b, uint32 n, const char *const *strs);
 /* Continues the canonical dictionary of an object: its codes stay valid */
@@ -724,6 +726,7 @@ struct SiftScopeMeta
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0, l1, topk, monthmap, l2, keydir, dict;
 	SiftScopeSection ent_route, member_keys, dayblocks, l2_year, excl, entity_month, dims_meta;	/* len is zero when absent */
+	SiftScopeSection part_owner, part_contrib;	/* len is zero on legacy objects */
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];
 	uint16		ndims_meta;
@@ -971,6 +974,7 @@ typedef struct SiftScopeNewPart
 {
 	uint64		part_gen;
 	uint32		ngranules;
+	uint64		part_id;
 } SiftScopeNewPart;
 
 /* A compaction of entity parts: the parts that went and the parts that took their rows (src reads their granules at the indexes that follow the old ones) */

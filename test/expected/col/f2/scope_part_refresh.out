@@ -1,0 +1,8 @@
+\set ECHO none
+t
+partitions|t
+baseline|t|t|t|t|t
+compacted_p1|t
+part_local_refresh|t|t|t|t|t|t|t|t
+cow_cold_reuse|t
+part_local_visits|t|t

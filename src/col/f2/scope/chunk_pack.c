@@ -648,13 +648,19 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 		}
 		if (dir[i].tag == SEC_SCOPE_MEMBER_KEYS && out->mark != NULL && have_em)
 			pair_data = dir[i].off + sizeof(SiftEntRouteHeader);
-		if ((dir[i].tag == SEC_SCOPE_ENT_ROUTE || dir[i].tag == SEC_SCOPE_MEMBER_KEYS) && !have_route)
+		if ((dir[i].tag == SEC_SCOPE_ENT_ROUTE || dir[i].tag == SEC_SCOPE_MEMBER_KEYS ||
+			 dir[i].tag == SEC_SCOPE_PART_CONTRIB) && !have_route)
+		{
+			route_start = dir[i].off;
+			have_route = true;
+		}
+		if (dir[i].tag == SEC_SCOPE_PART_CONTRIB && pair_data != 0)
 		{
 			route_start = dir[i].off;
 			have_route = true;
 		}
 	}
-	if (!have_route || pair_data != 0)
+	if (!have_route || (pair_data != 0 && route_start < pair_data))
 		route_start = tail_start;
 	if (!have_em)
 		em_start = route_start;

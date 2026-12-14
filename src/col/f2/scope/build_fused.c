@@ -503,7 +503,7 @@ fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part
 	SiftScopeGranSource src;
 	uint32		local_base;
 
-	local_base = sift_scope_build_add_part(wb->b, d->part_gen, part->hdr.ngranules);
+	local_base = sift_scope_build_add_part_owned(wb->b, d->part_gen, part->hdr.ngranules, part_id);
 	sift_topk_order_add(&wb->ring_order, fz->bcx, local_base, (uint32) range);
 	sift_f2s_parts_add(p, d, part_id, local_base, part->hdr.ngranules)->part = part;
 	p->excl_leaf = fs->excl_leaf;
@@ -763,14 +763,14 @@ objs_drop(SiftF2ScopeFuse *fz, int s)
 
 /* The objects of scope s joined into spec->output: stitched from the Phase 3 shards when they cover these parts, else merged serially in manifest order */
 static void
-merge_objects(SiftF2ScopeFuse *fz, int s, const SiftScopePartMapEntry *parts, uint32 nparts, SiftScopePairMap *pm, const FuseParSrcs *srcs,
+merge_objects(SiftF2ScopeFuse *fz, int s, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, SiftScopePairMap *pm, const FuseParSrcs *srcs,
 			  SiftScopeBuildSpec *spec)
 {
 	FuseScope  *fs = &fz->h->scope[s];
 	MemoryContext mcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope fused merge");
 	MemoryContext old = MemoryContextSwitchTo(mcx);
 	uint64		peak = 0;
-	SiftScopeMergeJob job = {.spec = spec,.pm = pm,.parts = parts,.nparts = nparts,.src = srcs->src,.nsrc = (uint32) srcs->nsrc,.peak_bytes = &peak};
+	SiftScopeMergeJob job = {.spec = spec,.pm = pm,.parts = parts,.part_ids = part_ids,.nparts = nparts,.src = srcs->src,.nsrc = (uint32) srcs->nsrc,.peak_bytes = &peak};
 
 	if (fz->sfs != NULL && fz->dsa != NULL && fz->h->phase3_ready && fs->merge_active && fz->h->merge_parts_dp != InvalidDsaPointer &&
 		fz->h->merge_nparts == nparts && (uint32) srcs->nsrc == fs->merge_plan.nsrc &&
@@ -797,6 +797,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 {
 	FuseScope  *fs = &fz->h->scope[s];
 	SiftScopePartMapEntry *parts = palloc(sizeof(SiftScopePartMapEntry) * p->n);
+	uint64	   *part_ids = palloc(sizeof(uint64) * p->n);
 	SiftGenMap	gm;
 	FuseParSrcs srcs = {0};
 	ScopeObjectOutput out = {0};
@@ -807,8 +808,12 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	SiftManifestScopeRef ref;
 	MemoryContext cx = CurrentMemoryContext;
 
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, merge_scope_visits, count));
 	for (int i = 0; i < p->n; i++)
+	{
 		parts[i] = (SiftScopePartMapEntry) {p->s[i].part_gen, p->s[i].base, p->s[i].ng};
+		part_ids[i] = p->s[i].part_id;
+	}
 	sift_f2s_fuse_parts_gen_map(parts, (uint32) p->n, &gm);
 	spec.map_meas = &maps;
 	spec.list_meas = &lists;
@@ -818,7 +823,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		sift_f2s_fuse_srcs_open(fz->h, s, fz->fs, fz->local, parts, (uint32) p->n, &gm, &srcs);
 		SIFT_INVARIANT(srcs.nsrc > 0, "scope fused build: no participant produced a summary for scope %d", fs->ord);
 		sift_f2s_obj_init(&out, sift_f2s_obj_limit());
-		merge_objects(fz, s, parts, (uint32) p->n, pm, &srcs, &spec);
+		merge_objects(fz, s, parts, part_ids, (uint32) p->n, pm, &srcs, &spec);
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
 		objs_drop(fz, s);
 		ref = sift_f2s_write_object(&(SiftScopeStorage) {fz->index, fz->index}, fs->ord, &out, fs->gen, pm->nkeys, fs->spec.flags, NULL, NULL, prebuilt, NULL, sift_maint_step_bytes());

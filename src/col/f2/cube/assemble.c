@@ -20,6 +20,7 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/emit_stream.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/cube/wire.h"
 
@@ -52,16 +53,22 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 			if (!p->dirty_node[i] && p->dirty_refs != NULL && p->dirty_refs[i] != 0)
 				any_partial = true;
 		}
-		if ((ndirty_nodes > 0 || any_partial) && ndirty_nodes < p->old->l1_count &&
-			!sift_scope_subtract_key(old, spec, pm, dirty, src, retired, nretired, p, sub_granules))
+		if ((ndirty_nodes > 0 || any_partial) && ndirty_nodes < p->old->l1_count)
 		{
-			for (uint32 i = 0; i < p->old->l1_count; i++)
+			if (!sift_plan_drops_part_local(old, spec, p, nretired > 0) &&
+				!sift_scope_subtract_key(old, spec, pm, dirty, src, retired, nretired, p, sub_granules) &&
+				!sift_plan_drops_part_local(old, spec, p, true))
 			{
-				p->dirty_node[i] = true;
-				if (p->dirty_refs != NULL)
-					p->dirty_refs[i] = 0;
+				for (uint32 i = 0; i < p->old->l1_count; i++)
+				{
+					p->dirty_node[i] = true;
+					if (p->dirty_refs != NULL)
+						p->dirty_refs[i] = 0;
+				}
 			}
 		}
+		else if (ndirty_nodes == p->old->l1_count && ndirty_nodes > 0)
+			(void) sift_plan_drops_part_local(old, spec, p, true);
 	}
 	for (uint32 i = 0; i < p->old->l1_count; i++)
 	{
@@ -429,7 +436,21 @@ em_mark_affected_granules(const SiftRefreshJob *job, const SiftScopeGranSource *
 				uint32		g = refs[q].global_granule_idx;
 
 				if (g < job->all_lo && bit_test(live_bits, g))
+				{
+					if (job->part_ids != NULL && job->ndirty_part_ids > 0)
+					{
+						uint64		pid = sift_scope_part_id_in(job->parts, job->part_ids, job->nparts, g);
+
+						if (pid != 0 && !sift_u64_in_sorted(job->dirty_part_ids, job->ndirty_part_ids, pid))
+						{
+							if (keys != NULL) pfree(keys);
+							if (unmapped != NULL) pfree(unmapped);
+							pfree(live_bits);
+							return false;
+						}
+					}
 					bit_set(scan_bits, g);
+				}
 			}
 		}
 	}
@@ -726,7 +747,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	b = sift_scope_build_begin(&bs, job->sub);
 	sift_scope_build_seed_dict(b, old);
 	for (uint32 i = 0; i < job->nparts; i++)
-		sift_scope_build_add_part(b, job->parts[i].part_gen, job->parts[i].ngranules);
+		sift_scope_build_add_part_owned(b, job->parts[i].part_gen, job->parts[i].ngranules,
+										job->part_ids != NULL ? job->part_ids[i] : 0);
 	sift_scope_build_set_mask(b, &mask);
 	sift_scope_build_pass_list(b, src, job->pass, job->npass);
 	sift_scope_build_end(b, NULL, stats);
@@ -785,6 +807,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.hdr.max_part_gen = job->max_part_gen;
 	memcpy(em.hdr.stamps, job->spec.stamps, sizeof(em.hdr.stamps));
 	em.parts = job->parts;
+	em.part_owners = job->part_ids;
 	em.l0 = sift_scpool_section(&pool);
 	em.l0_entries = NULL;
 	em.l0_entries_sec = sift_scpool_section(&entries_pool);
@@ -812,6 +835,12 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.l0_entries = NULL;
 	em.l0_entries_sec = (SiftScopeSection) {0};
 
+	SiftPartContribWriter pcw = {0};
+	const bool	track_pcontrib = job->part_ids != NULL && (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	uint32		out_ord = 0;
+
+	if (track_pcontrib)
+		sift_pcw_init(&pcw, CurrentMemoryContext, pool_inline);
 	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope refresh key");
 	while (ik < old->hdr.nkeys || ip < job->nplans)
 	{
@@ -825,6 +854,9 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		if (pl == NULL || (o != NULL && o->scope_key < pl->key))
 		{
 			sift_join_rec_copy_stream(st, old, ik, o, ref_fn, &sr);
+			if (track_pcontrib)
+				sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, ik, NULL, 0);
+			out_ord++;
 			ik++;
 		}
 		else
@@ -837,13 +869,29 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				ik++;
 			ip++;
 			if (same && f == NULL && pl->ndrop == 0)
+			{
 				sift_join_rec_copy_stream(st, old, o_ord, o, ref_fn, &sr);
-			else
-				(void) join_key_stream(st, job, &fresh, pl, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr);
+				if (track_pcontrib)
+					sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, NULL, 0);
+				out_ord++;
+			}
+			else if (join_key_stream(st, job, &fresh, pl, same ? o_ord : UINT32_MAX, f, wide, ref_fn, &sr))
+			{
+				if (track_pcontrib)
+				{
+					if (same)
+						sift_pcw_copy_key_filtered(&pcw, out_ord, old, o, o_ord, pl->rebuilt_parts, pl->nrebuilt_parts);
+					if (f != NULL)
+						sift_pcw_copy_key_filtered(&pcw, out_ord, &fresh, f, sift_scope_root_ordinal(&fresh, f), NULL, 0);
+				}
+				out_ord++;
+			}
 		}
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
 	}
+	if (track_pcontrib)
+		sift_pcw_finish(&pcw, job->spec.shape, job->spec.time_leaf >= 0, (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, true, &em.part_contrib);
 	MemoryContextDelete(key_cx);
 	if (rank != NULL)
 		pfree(rank);
@@ -891,6 +939,8 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 		}
 		sift_emit_stream_finish(st, &em);
+		if (track_pcontrib)
+			sift_pcw_close(&pcw);
 		if (have_em_pool)
 			sift_scpool_close(&em_pool);
 	}

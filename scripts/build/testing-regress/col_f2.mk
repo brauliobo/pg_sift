@@ -195,6 +195,7 @@ TESTING_REGRESS += col/f2/scope_named_part_span_prune
 TESTING_REGRESS += col/f2/scope_no_spill_skew
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_parallel_refresh
+TESTING_REGRESS += col/f2/scope_part_refresh
 TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_regress
 TESTING_REGRESS += col/f2/scope_sparse_summary

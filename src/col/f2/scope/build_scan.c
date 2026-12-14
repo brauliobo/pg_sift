@@ -185,13 +185,28 @@ write_parts(void *arg, SiftScopeWrite *out)
 	sift_buffile_close(&scan->file);
 }
 
+static void
+write_owners(void *arg, SiftScopeWrite *out)
+{
+	SiftScopeCursor *scan = arg;
+
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, write_owners_visits, count));
+	for (uint32 i = 0; i < scan->input->nparts; i++)
+	{
+		const uint64 pid = input_at(scan, i).part_id;
+
+		sift_scope_write(out, &pid, sizeof(pid));
+	}
+	sift_buffile_close(&scan->file);
+}
+
 void
 sift_f2s_cursor_source(SiftScopeCursor *scan)
 {
 	const SiftScopeInput *in = scan->input;
 
 	scan->source = (SiftScopePartSource) {.nparts = in->nparts,.granules = in->granules,.max_gen = in->max_gen,
-		.arg = scan,.write = write_parts};
+		.arg = scan,.write_owners = write_owners,.write = write_parts};
 }
 
 static void
@@ -232,6 +247,7 @@ sift_f2s_cursor_part(SiftScopeCursor *scan, uint32 i)
 	s->scan = scan;
 	s->end = s->ng;
 	scan->source.active_gen = s->part_gen;
+	scan->source.active_part_id = s->part_id;
 	scan->opened++;
 	s->window = sift_mem_allocset_exact_create(scan->cx, "sift scope metadata window");
 	MemoryContextSwitchTo(old);

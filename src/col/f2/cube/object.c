@@ -311,6 +311,10 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L2_YEAR, &m->l2_year);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_EXCL, &m->excl);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ENTITY_MONTH, &m->entity_month);
+	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_OWNER, &m->part_owner) &&
+		m->part_owner.len != (uint64) m->hdr.nparts * sizeof(uint64))
+		return false;
+	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_CONTRIB, &m->part_contrib);
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DIMS_META, &m->dims_meta))
 	{
 		SiftScopeDimsMetaHdr dmh = {0};

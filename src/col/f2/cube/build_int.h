@@ -13,6 +13,7 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/l1_meas.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/wire.h"
 #include "core/memtrack.h"
 
@@ -109,6 +110,8 @@ typedef struct KeyAcc
 	SpillAt		spill;
 	bool		l2_from_l1;		/* rebuild evicted months and days from full-shape L1 nodes */
 	uint32		spill_arrival;	/* end of the most recent spill's L1 arrival range */
+	uint64		open_part_id;	/* owning base partition id of open L1 / current partition acc */
+	bool		pcontrib_flushed;	/* at least one partition contribution flushed to b->pcw */
 } KeyAcc;
 
 typedef struct NodeRec
@@ -118,6 +121,7 @@ typedef struct NodeRec
 	uint32		block_len;
 	uint64		block_off;
 	uint32		first_arrival;
+	uint64		part_id;
 } NodeRec;
 
 static inline NodeRec
@@ -193,6 +197,13 @@ struct SiftScopeBuild
 	uint32		nnodes;
 	uint32		capnodes;
 	SiftScopePartMapEntry *parts;
+	uint64	   *part_ids;
+	bool		has_part_ids;
+	uint64		cur_part_id;
+	SiftPartContribWriter pcw;
+	SiftScopeSection pcw_sec;
+	SiftScopePartContribHdr pcw_hdr;
+	bool		pcw_ready;
 	uint32		nparts;
 	uint32		cap_parts;
 	uint32		total_granules;
@@ -267,6 +278,10 @@ extern void sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, S
 extern void sift_sbld_fold_l1_to_l2(SiftScopeBuild *b, KeyAcc *k);
 /* Writes the open node of a key to the level-1 pool and folds its cubes into the level-2 ones; release: the arrays of the node go back to the allocator */
 extern void sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release);
+extern void sift_sbld_pcontrib_flush_key(SiftScopeBuild *b, KeyAcc *k);
+extern void sift_sbld_part_switch(SiftScopeBuild *b, KeyAcc *k);
+extern void sift_sbld_pcontrib_prepare(SiftScopeBuild *b, SiftPartContribWriter *out_pcw, uint64 pool_limit);
+extern void sift_sbld_pcontrib_fold_key(SiftScopeBuild *b, KeyAcc *k, SiftPartContribWriter *out_pcw, uint32 key_ord);
 extern void sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_fold_gran_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
 extern void sift_sbld_cut_excl_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);

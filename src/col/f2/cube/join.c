@@ -13,6 +13,7 @@
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/l1_meas.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/wire.h"
 
 #define NO_ORD	UINT32_MAX
@@ -193,6 +194,7 @@ typedef struct NodeSrc
 	SiftScopeL1Node nd;
 	uint32		origin;			/* the source of the node */
 	uint32		idx;			/* the node's place among those of its key in its own object */
+	uint64		part_id;		/* owning base partition id (0 on legacy) */
 } NodeSrc;
 
 typedef struct NodeLoaded
@@ -626,7 +628,7 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 	d->member_lo = ns[start].nd.member_lo;
 	d->member_hi = ns[start].nd.member_hi;
 
-	for (;;)
+	while (k < n)
 	{
 		const SiftScopeL1Node *nd = &ns[k].nd;
 
@@ -654,6 +656,7 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 			continue;
 		}
 		if (k + 1 < n &&
+			ns[k].part_id == ns[k + 1].part_id &&
 			sift_join_coalescible_state(mode, nrefs, cbloom_len,
 										mode == SIFT_COAL_MEM_EXACT ? (uint64) ncmembers : cbloom_members,
 										&ns[k + 1].nd))
@@ -727,7 +730,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 					? src[s].patched_nodes[i].node
 					: *sift_scope_node_at(src[s].meta, src[s].root->l1_first + i, &(SiftScopeL1Node) {0});
 
-				ns[n++] = (NodeSrc) {src[s].meta, nd, s, i};
+				ns[n++] = (NodeSrc) {src[s].meta, nd, s, i, sift_scope_node_part_id(src[s].meta, &nd)};
 			}
 	if (n == 0)
 	{
@@ -772,7 +775,8 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 			load_node(&cur, &ns[i], s, false, ref_fn, ref_arg);
 
 		can_coal = coalesce_nodes && !sift_scope_independent_slices(spec->flags, spec->time_leaf) &&
-			i + 1 < n && sift_join_coalescible_pair(&ns[i].nd, &ns[i + 1].nd);
+			i + 1 < n && ns[i].part_id == ns[i + 1].part_id &&
+			sift_join_coalescible_pair(&ns[i].nd, &ns[i + 1].nd);
 		if (can_coal)
 		{
 			ensure_refs(&cur, &ns[i], s, ref_fn, ref_arg);

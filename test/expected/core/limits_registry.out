@@ -1034,6 +1034,34 @@ scope.refresh.incremental|map_key.visits|count|observed|scope_refresh/incrementa
 scope.refresh.incremental|scope_cow_read.visits|count|observed|scope_refresh/incremental
 scope.refresh.incremental|span_index.visits|count|observed|scope_refresh/incremental
 scope.refresh.incremental|str_dim_scan.visits|count|observed|scope_refresh/incremental
+scope.refresh.part_local|add_part_owned.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|diff_partition_parts.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|f2s_diff_parts.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|fold_months_blob.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|granule_part_id.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|merge_scope.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|part_id_in.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcontrib_encode.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcontrib_encode_l2.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcontrib_fold_blob.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcontrib_init_kept.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcontrib_key_range.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcontrib_load_cold.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcontrib_merge_sources.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcw_copy_key_filtered.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcw_finish.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcw_merge_group.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|pcw_push_entry.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|plan_drops_part_local.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|prepare_part_swap.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|refresh_all_parts_dirty.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|refresh_dirty.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|sbld_pcontrib_fold_key.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|sbld_pcontrib_prepare.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|seed_old_dict.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|u64_in_sorted.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|u64_sort_dedup.visits|count|observed|scope_refresh/part_local
+scope.refresh.part_local|write_owners.visits|count|observed|scope_refresh/part_local
 scope.spill.encode|lz4r_open.visits|count|observed|scope_spill/encode
 scope.spill.encode|lz4w_finish.visits|count|observed|scope_spill/encode
 scope.spill.encode|scope_spill_flush.visits|count|observed|scope_spill/encode
@@ -1093,7 +1121,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(721 rows)
+(749 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1772,6 +1800,34 @@ scope.refresh.incremental|map_key.visits|count|
 scope.refresh.incremental|scope_cow_read.visits|count|
 scope.refresh.incremental|span_index.visits|count|
 scope.refresh.incremental|str_dim_scan.visits|count|
+scope.refresh.part_local|add_part_owned.visits|count|
+scope.refresh.part_local|diff_partition_parts.visits|count|
+scope.refresh.part_local|f2s_diff_parts.visits|count|
+scope.refresh.part_local|fold_months_blob.visits|count|
+scope.refresh.part_local|granule_part_id.visits|count|
+scope.refresh.part_local|merge_scope.visits|count|
+scope.refresh.part_local|part_id_in.visits|count|
+scope.refresh.part_local|pcontrib_encode.visits|count|
+scope.refresh.part_local|pcontrib_encode_l2.visits|count|
+scope.refresh.part_local|pcontrib_fold_blob.visits|count|
+scope.refresh.part_local|pcontrib_init_kept.visits|count|
+scope.refresh.part_local|pcontrib_key_range.visits|count|
+scope.refresh.part_local|pcontrib_load_cold.visits|count|
+scope.refresh.part_local|pcontrib_merge_sources.visits|count|
+scope.refresh.part_local|pcw_copy_key_filtered.visits|count|
+scope.refresh.part_local|pcw_finish.visits|count|
+scope.refresh.part_local|pcw_merge_group.visits|count|
+scope.refresh.part_local|pcw_push_entry.visits|count|
+scope.refresh.part_local|plan_drops_part_local.visits|count|
+scope.refresh.part_local|prepare_part_swap.visits|count|
+scope.refresh.part_local|refresh_all_parts_dirty.visits|count|
+scope.refresh.part_local|refresh_dirty.visits|count|
+scope.refresh.part_local|sbld_pcontrib_fold_key.visits|count|
+scope.refresh.part_local|sbld_pcontrib_prepare.visits|count|
+scope.refresh.part_local|seed_old_dict.visits|count|
+scope.refresh.part_local|u64_in_sorted.visits|count|
+scope.refresh.part_local|u64_sort_dedup.visits|count|
+scope.refresh.part_local|write_owners.visits|count|
 scope.spill.encode|lz4r_open.visits|count|
 scope.spill.encode|lz4w_finish.visits|count|
 scope.spill.encode|scope_spill_flush.visits|count|
@@ -1831,7 +1887,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(721 rows)
+(749 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

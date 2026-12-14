@@ -10,10 +10,12 @@
 /* check-memory: allow-allocs the arrays follow the keys, level-1 nodes and granules of one summary, which the refresh holds by design */
 #include "core/host.h"
 
+#include "core/bounds.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/popcount.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/probe.h"
 
 static int
@@ -312,28 +314,10 @@ free_plans(SiftKeyPlan *plans, uint32 nplans)
 {
 	for (uint32 i = 0; plans != NULL && i < nplans; i++)
 	{
-		if (plans[i].kept_cube != NULL)
-		{
-			sift_scube_free(plans[i].kept_cube);
-			pfree(plans[i].kept_cube);
-		}
-		if (plans[i].kept_months != NULL)
-		{
-			sift_smonth_free(plans[i].kept_months);
-			pfree(plans[i].kept_months);
-		}
-		if (plans[i].kept_days != NULL)
-		{
-			sift_sday_free(plans[i].kept_days);
-			pfree(plans[i].kept_days);
-		}
-		if (plans[i].kept_excl != NULL)
-		{
-			sift_scube_free(&plans[i].kept_excl->all);
-			sift_smonth_free(&plans[i].kept_excl->months);
-			sift_sday_free(&plans[i].kept_excl->days);
-			pfree(plans[i].kept_excl);
-		}
+		if (plans[i].kept_cube != NULL) { sift_scube_free(plans[i].kept_cube); pfree(plans[i].kept_cube); }
+		if (plans[i].kept_months != NULL) { sift_smonth_free(plans[i].kept_months); pfree(plans[i].kept_months); }
+		if (plans[i].kept_days != NULL) { sift_sday_free(plans[i].kept_days); pfree(plans[i].kept_days); }
+		if (plans[i].kept_excl != NULL) { sift_scube_free(&plans[i].kept_excl->all); sift_smonth_free(&plans[i].kept_excl->months); sift_sday_free(&plans[i].kept_excl->days); pfree(plans[i].kept_excl); }
 		if (plans[i].patched_nodes != NULL)
 		{
 			for (uint32 j = 0; plans[i].old != NULL && j < plans[i].old->l1_count; j++)
@@ -346,6 +330,7 @@ free_plans(SiftKeyPlan *plans, uint32 nplans)
 		if (plans[i].drop != NULL) pfree(plans[i].drop);
 		if (plans[i].dead_slices != NULL) pfree(plans[i].dead_slices);
 		if (plans[i].mask != NULL) pfree(plans[i].mask);
+		if (plans[i].rebuilt_parts != NULL) pfree(plans[i].rebuilt_parts);
 	}
 	if (plans != NULL) pfree(plans);
 }
@@ -367,8 +352,14 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	uint32	   *pass;
 
 	memset(&job, 0, sizeof(job));
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, refresh_dirty_visits, count));
 	job.parts = palloc(sizeof(*job.parts) * Max(old->hdr.nparts, 1));
 	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job.parts) * old->hdr.nparts, job.parts);
+	if (sift_scope_is_part_aligned(old))
+	{
+		job.part_ids = palloc0(sizeof(uint64) * Max(old->hdr.nparts, 1));
+		sift_scope_bytes_read(&old->part_owner, 0, sizeof(uint64) * old->hdr.nparts, job.part_ids);
+	}
 	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(ndirty, 1));
 	for (uint32 k = 0; k < ndirty; k++)
@@ -393,6 +384,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	pfree(pass);
 	free_plans(job.plans, job.nplans);
 	pfree(job.parts);
+	if (job.part_ids != NULL) pfree(job.part_ids);
 }
 
 
@@ -612,9 +604,14 @@ needs_part_compaction(const SiftScopePartMapEntry *parts, uint32 nparts, uint64 
 
 static void
 compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm,
-					 const SiftScopePartMapEntry *parts, uint32 nparts,
+					 const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts,
 					 const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
+	if (spec->defer_rebuild != NULL)
+	{
+		*spec->defer_rebuild = true;
+		return;
+	}
 	SiftScopeBuildSpec bs = *spec;
 	SiftScopeBuild *b;
 	RemapRun   *runs = palloc(sizeof(*runs) * Max(nparts, 1));
@@ -637,7 +634,7 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 		if (parts[i].part_gen == 0)
 			continue;
 		runs[rs.nruns++] = (RemapRun) {cur, parts[i].base_granule_idx, parts[i].ngranules};
-		sift_scope_build_add_part(b, parts[i].part_gen, parts[i].ngranules);
+		sift_scope_build_add_part_owned(b, parts[i].part_gen, parts[i].ngranules, part_ids != NULL ? part_ids[i] : 0);
 		cur += parts[i].ngranules;
 	}
 	sift_scope_build_pass2(b, &rsrc);
@@ -656,27 +653,45 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 	uint64		total64 = old->hdr.total_granules;
 
 	memset(job, 0, sizeof(*job));
+	sift_phase_visit(sift_resource_id(scope_refresh_part_local, prepare_part_swap_visits, count));
 	job->parts = palloc(sizeof(*job->parts) * (old->hdr.nparts + swap->nadded + 1));
 	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job->parts) * old->hdr.nparts, job->parts);
+	if (sift_scope_is_part_aligned(old))
+	{
+		job->part_ids = palloc0(sizeof(uint64) * (old->hdr.nparts + swap->nadded + 1));
+		sift_scope_bytes_read(&old->part_owner, 0, sizeof(uint64) * old->hdr.nparts, job->part_ids);
+		job->dirty_part_ids = palloc(sizeof(uint64) * Max(swap->nold + swap->nadded, 1));
+	}
 	retire_parts(old, swap, job->parts);
 	for (uint32 p = 0; p < old->hdr.nparts; p++)
 		if (job->parts[p].part_gen == 0 && sift_scope_part_at(old, p, &(SiftScopePartMapEntry) {0})->part_gen != 0)
+		{
 			retired[nretired++] = (Range) {job->parts[p].base_granule_idx, job->parts[p].base_granule_idx + job->parts[p].ngranules};
+			if (job->part_ids != NULL && job->part_ids[p] != 0)
+				job->dirty_part_ids[job->ndirty_part_ids++] = job->part_ids[p];
+		}
 	job->nparts = old->hdr.nparts;
 	job->max_part_gen = old->hdr.max_part_gen;
 	for (uint32 i = 0; i < swap->nadded; i++)
 	{
+		if (job->part_ids != NULL)
+		{
+			job->part_ids[job->nparts] = swap->added[i].part_id;
+			if (swap->added[i].part_id != 0)
+				job->dirty_part_ids[job->ndirty_part_ids++] = swap->added[i].part_id;
+		}
 		job->parts[job->nparts++] = (SiftScopePartMapEntry) {swap->added[i].part_gen, (uint32) total64, swap->added[i].ngranules};
 		total64 += swap->added[i].ngranules;
 		job->max_part_gen = Max(job->max_part_gen, swap->added[i].part_gen);
 	}
+	if (job->dirty_part_ids != NULL)
+		job->ndirty_part_ids = sift_u64_sort_dedup(job->dirty_part_ids, job->ndirty_part_ids);
 	if (needs_part_compaction(job->parts, job->nparts, total64))
 	{
-		if (spec->defer_rebuild != NULL)
-			*spec->defer_rebuild = true;
-		else
-			compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
+		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->nparts, src, out, stats);
 		pfree(job->parts);
+		if (job->part_ids != NULL) pfree(job->part_ids);
+		if (job->dirty_part_ids != NULL) pfree(job->dirty_part_ids);
 		pfree(retired);
 		return false;
 	}
@@ -714,20 +729,18 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	for (uint32 i = 0; i < job->nparts; i++)
 		if (job->parts[i].part_gen != 0)
 			live += job->parts[i].ngranules;
-	rebuild = spec->rebuild_cost != NULL && spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, npass, live);
+	rebuild = sift_refresh_all_parts_dirty(job) && spec->rebuild_cost != NULL &&
+		spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, npass, live);
 	if (rebuild)
-	{
-		if (spec->defer_rebuild != NULL)
-			*spec->defer_rebuild = true;
-		else
-			compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
-	}
+		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->nparts, src, out, stats);
 	else
 		sift_refresh_run(job, src, out, stats);
 	sift_spm_free(job->sub);
 	pfree(pass);
 	free_plans(job->plans, job->nplans);
 	pfree(job->parts);
+	if (job->part_ids != NULL) pfree(job->part_ids);
+	if (job->dirty_part_ids != NULL) pfree(job->dirty_part_ids);
 	if (job->changed != NULL)
 		pfree(job->changed);
 	if (!rebuild && spec->dirty_keys_out != NULL)

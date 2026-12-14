@@ -3649,7 +3649,7 @@ col/f2/cube/build.c	allocate	key_ensure_l1_excl
 col/f2/cube/build.c	allocate loop	sift_scope_dict_map
 col/f2/cube/build.c	allocate loop*12	granule_cut
 col/f2/cube/build.c	allocate loop*2	sift_scope_build_begin
-col/f2/cube/build.c	allocate*2	member_note node_append sift_scope_build_add_part
+col/f2/cube/build.c	allocate*2	member_note node_append
 col/f2/cube/build.c	loop	key_takes member_rows months_note months_note_days part_gen_of sift_scope_build_pass2 sift_scope_build_pass_list sift_scope_build_seed_dict sift_scope_build_seed_strs tail_offer
 col/f2/cube/build.c	loop*3	granule_whole
 col/f2/cube/build_end.c	allocate	emit_key_nodes_coalesced_stream sift_sbld_emit
@@ -3845,12 +3845,10 @@ col/f2/cube/refresh.c	allocate loop	compact_full_rebuild
 col/f2/cube/refresh.c	allocate loop*2	finish_part_swap_job retire_parts
 col/f2/cube/refresh.c	allocate*2	hits_add
 col/f2/cube/refresh.c	allocate*2 loop	sift_scope_refresh_parts
-col/f2/cube/refresh.c	allocate*2 loop*2	prepare_part_swap
 col/f2/cube/refresh.c	allocate*2 loop*5	key_pairs pass_list
 col/f2/cube/refresh.c	allocate*3 loop	sift_scope_refresh_combined
 col/f2/cube/refresh.c	allocate*3 loop*3	plan_dirty_key plan_key
 col/f2/cube/refresh.c	allocate*3 loop*6	keys_touched
-col/f2/cube/refresh.c	allocate*4 loop	sift_scope_refresh_dirty
 col/f2/cube/refresh.c	allocate*4 loop*3	plan_combined_key
 col/f2/cube/refresh.c	allocate*5 loop*9	granules_hit
 col/f2/cube/refresh.c	loop	free_hits in_ranges mark_member_keys member_key_lower needs_part_compaction remap_gidx union_sorted
@@ -4593,7 +4591,7 @@ col/f2/scope/build.c	callback	copy_summary
 col/f2/scope/build.c	loop	detect_dual_excl_leaf is_key_order_leaf sift_f2_scope_pending sift_f2s_parts_rows
 col/f2/scope/build.c	loop*2	build_stamps sift_f2s_input_buildable sift_f2s_spec_init
 col/f2/scope/build_fused.c	allocate	sift_f2_scope_fuse_attach
-col/f2/scope/build_fused.c	allocate loop	merge_scope sift_f2_scope_fuse_finish worker_builders_init
+col/f2/scope/build_fused.c	allocate loop	sift_f2_scope_fuse_finish worker_builders_init
 col/f2/scope/build_fused.c	allocate loop*2	fuse_clustering parts_covered
 col/f2/scope/build_fused.c	allocate*6 loop*3	fuse_begin
 col/f2/scope/build_fused.c	loop	builders_close fuse_feed fuse_header_size objs_drop pack_dim_plan scopes_holding sift_f2_scope_fuse_decide sift_f2_scope_fuse_flush sift_f2_scope_fuse_part sift_f2_scope_fuse_share sift_f2s_fuse_cfg unpack_dim_plan
@@ -4824,7 +4822,6 @@ col/f2/scope/probe_cache.c	allocate	probe_cache_init sift_f2s_probe_cache_put
 col/f2/scope/probe_cache.c	loop	probe_cache_inval
 col/f2/scope/refresh.c	allocate*2 loop	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
-col/f2/scope/refresh.c	allocate*4 loop*4	sift_f2s_diff_parts
 col/f2/scope/refresh.c	callback loop	rebuild_smaller
 col/f2/scope/refresh.c	loop	chunk_has_dirty_key pair_edits sift_f2_scope_request_refresh sorted_members
 col/f2/scope/refresh.c	loop*2	refresh_parts
