@@ -46,7 +46,7 @@ sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftCo
 	for (int k = 0; k < s->npreds; k++)
 	{
 		offer_zones[k] = zones[k] != NULL ? &zones[k][g - g0] : NULL;
-		offer_exc[k] = sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
+		offer_exc[k] = nexc > 0 && sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
 	}
 	old = s->caller_cx != NULL ? MemoryContextSwitchTo(s->caller_cx) : CurrentMemoryContext;
 	ok = s->gran_sink(s->gran_arg, &(SiftF2GranOffer) {.rel = rel,.part = pin->part,.desc = s->part,.schema = schema,.g = g,.gd = &pin->gdir[g],.dead = dg,.snap = snap,
@@ -58,8 +58,8 @@ sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftCo
 }
 
 /* Collect the column leaves the scan reads (predicates, returned columns, sink leaves, and parent group leaves). */
-static int
-collect_used_cols(const F2Scan *s, const SiftColSchema *schema, bool *used, bool *all_used)
+int
+sift_f2_scan_used_cols(const F2Scan *s, const SiftColSchema *schema, bool *used, bool *all_used)
 {
 	int			n = 0;
 
@@ -79,6 +79,43 @@ collect_used_cols(const F2Scan *s, const SiftColSchema *schema, bool *used, bool
 		}
 	*all_used = n == schema->ncols;
 	return n;
+}
+
+/* When selective predicates remain undecided in the window, prefetch predicate leaves only and defer payload leaves. */
+static int
+collect_prefetch_cols(const F2Scan *s, const SiftColSchema *schema, const GranuleWindow *w, bool *used, bool *all_used, bool *want_tids)
+{
+	bool		defer_payload = false;
+
+	if (s->npreds > 0 && !sift_afilt_dense(&s->lf.af))
+	{
+		const uint32 wn = w->end - w->base;
+		const size_t np = Max(s->npreds, 1);
+
+		for (uint32 i = 0; i < wn && !defer_payload; i++)
+			if (!w->skipped[i])
+				for (int k = 0; k < s->npreds; k++)
+					if (!w->decided[i * np + k])
+					{
+						defer_payload = true;
+						break;
+					}
+	}
+	if (!defer_payload)
+	{
+		*want_tids = !s->tids_unneeded;
+		return sift_f2_scan_used_cols(s, schema, used, all_used);
+	}
+	*want_tids = false;
+	{
+		int			n = 0;
+
+		for (int k = 0; k < s->npreds; k++)
+			for (int c = s->preds[k].col; c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
+				n += !used[c] && (used[c] = true);
+		*all_used = n == schema->ncols;
+		return n;
+	}
 }
 
 /* Offer surviving granules of the window to gran_sink (SEC_PREAGG) before prefetching SEC_GRANULES for the ones left */
@@ -128,12 +165,13 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 	if (ns > 0)
 	{
 		bool	   *used = palloc0(Max(schema->ncols, 1));
-		bool		all_used = false;
-		int			nused = collect_used_cols(s, schema, used, &all_used);
+		bool		all_used = false,
+					want_tids = false;
+		int			nused = collect_prefetch_cols(s, schema, w, used, &all_used, &want_tids);
 
-		if (nused > 0 || !s->tids_unneeded)
+		if (nused > 0 || want_tids)
 		{
-			const uint64 pf = sift_f2_prefetch_cols(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns, all_used ? NULL : used, !s->tids_unneeded);
+			const uint64 pf = sift_f2_prefetch_cols(rel, pin->part, dir, (const uint32 (*)[2]) spans, ns, all_used ? NULL : used, want_tids);
 
 			if (pf > 0)
 			{

@@ -51,6 +51,7 @@ typedef struct AggCol
 	SiftAggClass cls;
 	bool		nan_ok;			/* a numeric whose every use is the argument of an aggregate that folds a NaN (sift_agg_agg_takes_nan) */
 	SiftVec		vec;
+	void	   *buf;			/* owned SIFT_VEC_ALIGN buffer (vec.data borrows ColView when zero-copy) */
 	uint64		valid[SIFT_VEC_WORDS];
 	uint64		nan[SIFT_VEC_WORDS];
 	bool		key_only;		/* a key and no argument: a text of it can stay the codes of its dictionary */

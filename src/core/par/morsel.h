@@ -57,6 +57,8 @@ typedef struct SiftMorselQueue
 	uint32		n_parts;
 	uint32		n_participants;
 	uint32		n_lanes;
+	pg_atomic_uint32 active_mask;	/* bit l set = lane l may still have granules */
+	pg_atomic_uint32 steal_hint;	/* lane index hint for O(1) work stealing */
 	SiftMorselLane lanes[SIFT_MORSEL_LANES] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	SiftAtomicBound topn_theta pg_attribute_aligned(2 * PG_CACHE_LINE_SIZE);
 	uint32		part_start[FLEXIBLE_ARRAY_MEMBER];	/* n_parts + 1: the flat index of the first granule of each part, then the total */

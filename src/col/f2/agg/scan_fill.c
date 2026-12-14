@@ -82,7 +82,7 @@ text_views(SiftStrView *out, const ColView *cv, int off, int n, const uint64 *ma
 }
 
 static void
-sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask)
+sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask, bool can_borrow)
 {
 	SiftVec    *v = &c->vec;
 	const bool	nulls = any_null(cv->isnull + off, n);
@@ -112,26 +112,41 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 	{
 		case SAGG_C_F64:
 			v->type = SVEC_F64;
-			memcpy(v->data, cv->f + off, n * sizeof(double));
+			if (can_borrow)
+				v->data = (void *) (cv->f + off);
+			else
+			{
+				v->data = c->buf;
+				memcpy(v->data, cv->f + off, n * sizeof(double));
+			}
 			break;
 		case SAGG_C_TEXT:
-			if (cv->dcode != NULL && c->by_code)
-			{
-				v->type = SVEC_DICT32;
-				c->dict = (SiftDictSrc) {.gen = cv->dict->part ? part_gen : 0,.n = cv->dict->n,.off = cv->dict->off,.bytes = cv->dict->bytes};
-				v->dict = &c->dict;
-				memcpy(v->data, cv->dcode + off, n * sizeof(uint32));
-				break;
-			}
 			if (cv->dcode != NULL)
 			{
+				const uint64 gen = cv->dict->part ? part_gen : 0;
+
 				v->type = SVEC_DICT32;
-				c->kdict = (SiftKeyDict) {.d = *cv->dict,.gen = cv->dict->part ? part_gen : 0};
-				v->dict = &c->kdict;
-				memcpy(v->data, cv->dcode + off, n * sizeof(uint32));
+				if (c->by_code)
+				{
+					c->dict = (SiftDictSrc) {.gen = gen,.n = cv->dict->n,.off = cv->dict->off,.bytes = cv->dict->bytes};
+					v->dict = &c->dict;
+				}
+				else
+				{
+					c->kdict = (SiftKeyDict) {.d = *cv->dict,.gen = gen};
+					v->dict = &c->kdict;
+				}
+				if (can_borrow)
+					v->data = (void *) (cv->dcode + off);
+				else
+				{
+					v->data = c->buf;
+					memcpy(v->data, cv->dcode + off, n * sizeof(uint32));
+				}
 				break;
 			}
 			v->type = SVEC_STRVIEW;
+			v->data = c->buf;
 			if (cv->kind == SIFT_CELL_INT)
 				bool_texts(v->data, cv, off, n);
 			else
@@ -139,7 +154,13 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 			break;
 		default:
 			v->type = SVEC_I64;
-			memcpy(v->data, cv->i + off, n * sizeof(int64));
+			if (can_borrow)
+				v->data = (void *) (cv->i + off);
+			else
+			{
+				v->data = c->buf;
+				memcpy(v->data, cv->i + off, n * sizeof(int64));
+			}
 			break;
 	}
 	v->valid = nulls ? c->valid : NULL;
@@ -682,7 +703,7 @@ sift_f2_agg_fill_score(AggCol *c, const float4 *score, int off, int n)
 static uint64 *
 fill_value(AggScan *s, AggCol *c, const ColView *cv, uint64 part_gen, int off, int n)
 {
-	sift_f2_agg_fill_col(c, cv, off, n, sift_agg_dict_gen(s->host, part_gen), s->bs.n_active * 2 < n ? s->bs.mask : NULL);
+	sift_f2_agg_fill_col(c, cv, off, n, sift_agg_dict_gen(s->host, part_gen), s->bs.n_active * 2 < n ? s->bs.mask : NULL, part_gen != 0 && cv->xpay == NULL);
 	return c->json ? sift_f2_agg_fill_exceptions(s, c, cv, off, n) : NULL;
 }
 
@@ -703,6 +724,7 @@ sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const
 
 		if (c->lane)
 			continue;
+		c->vec.data = c->buf;
 		if (c->attno == SIFT_AGG_SCORE_ATTNO)
 			sift_f2_agg_fill_score(c, score, off, n);
 		else if (c->jtype)

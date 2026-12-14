@@ -474,6 +474,8 @@ sift_cdi_remap_tids(const SiftColDeltaGranMap *gm, uint64 *tids, int n)
 {
 	SiftColDeltaPatchIter it;
 
+	if (tids == NULL)
+		return;
 	sift_col_delta_patches_of(&it, gm, SIFT_CD_ATT_TID_REMAP);
 	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
 	{

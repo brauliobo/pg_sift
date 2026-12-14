@@ -38,10 +38,21 @@ sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uin
 	q->n_participants = n_participants;
 	q->n_lanes = Min(n_participants, SIFT_MORSEL_LANES);
 	sift_bound_init(&q->topn_theta, 0);
-	for (uint32 l = 0; l < q->n_lanes; l++)
 	{
-		pg_atomic_init_u32(&q->lanes[l].cursor, (uint32) (total * l / q->n_lanes));
-		q->lanes[l].end = (uint32) (total * (l + 1) / q->n_lanes);
+		uint32		mask = 0;
+
+		for (uint32 l = 0; l < q->n_lanes; l++)
+		{
+			const uint32 lo = (uint32) (total * l / q->n_lanes);
+			const uint32 hi = (uint32) (total * (l + 1) / q->n_lanes);
+
+			pg_atomic_init_u32(&q->lanes[l].cursor, lo);
+			q->lanes[l].end = hi;
+			if (lo < hi)
+				mask |= UINT32_C(1) << l;
+		}
+		pg_atomic_init_u32(&q->active_mask, mask);
+		pg_atomic_init_u32(&q->steal_hint, 0);
 	}
 }
 
@@ -92,41 +103,50 @@ lane_claim(SiftMorselQueue *q, SiftMorselLane *lane, uint32 sharers, SiftMorsel 
 	return false;
 }
 
-/* The lane with the most granules left, NULL when every lane is consumed */
-static SiftMorselLane *
-fullest_lane(SiftMorselQueue *q)
+static inline void
+lane_mark_empty(SiftMorselQueue *q, uint32 l)
 {
-	SiftMorselLane *best = NULL;
-	uint32		best_left = 0;
+	const uint32 bit = UINT32_C(1) << l;
 
-	for (uint32 l = 0; l < q->n_lanes; l++)
-	{
-		const uint32 cur = pg_atomic_read_u32(&q->lanes[l].cursor);
-		const uint32 left = cur < q->lanes[l].end ? q->lanes[l].end - cur : 0;
-
-		if (left > best_left)
-		{
-			best = &q->lanes[l];
-			best_left = left;
-		}
-	}
-	return best;
+	if ((pg_atomic_read_u32(&q->active_mask) & bit) != 0)
+		pg_atomic_fetch_and_u32(&q->active_mask, ~bit);
 }
 
 bool
 sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m)
 {
-	SiftMorselLane *lane = &q->lanes[participant % q->n_lanes];
-	uint32		sharers = Max(1U, (q->n_participants + q->n_lanes - 1) / q->n_lanes);
+	const uint32 own = participant % q->n_lanes;
+	const uint32 sharers = Max(1U, (q->n_participants + q->n_lanes - 1) / q->n_lanes);
 
-	while (lane)
+	if ((pg_atomic_read_u32(&q->active_mask) & (UINT32_C(1) << own)) != 0)
 	{
-		if (lane_claim(q, lane, sharers, m))
+		if (lane_claim(q, &q->lanes[own], sharers, m))
 			return true;
-		lane = fullest_lane(q);
-		sharers = q->n_participants;
+		lane_mark_empty(q, own);
 	}
-	return false;
+	for (;;)
+	{
+		const uint32 mask = pg_atomic_read_u32(&q->active_mask);
+		uint32		hint,
+					target;
+
+		if (mask == 0)
+			return false;
+		hint = pg_atomic_read_u32(&q->steal_hint) % q->n_lanes;
+		if ((mask & (UINT32_C(1) << hint)) != 0)
+			target = hint;
+		else
+		{
+			const uint32 hi = mask & (~UINT32_C(0) << hint);
+
+			target = (uint32) pg_rightmost_one_pos32(hi != 0 ? hi : mask);
+			pg_atomic_write_u32(&q->steal_hint, target);
+		}
+		if (lane_claim(q, &q->lanes[target], q->n_participants, m))
+			return true;
+		lane_mark_empty(q, target);
+		pg_atomic_write_u32(&q->steal_hint, (target + 1) % q->n_lanes);
+	}
 }
 
 uint64

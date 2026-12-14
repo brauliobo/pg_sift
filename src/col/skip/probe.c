@@ -76,8 +76,13 @@ sift_skip_open(Relation rel, const SiftPart *part)
 	if (r->h.magic != SIFT_SKIP_MAGIC || r->h.version != SIFT_SKIP_VERSION || r->h.ngranules != ng ||
 		sec->len < sizeof(r->h) + (uint64) r->h.nentries * sizeof(SiftSkipColDesc))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The skipping indexes of the part do not describe its granules.");
-	r->desc = palloc(Max(r->h.nentries, 1) * sizeof(SiftSkipColDesc));
-	r->meta = palloc0(Max(r->h.nentries, 1) * sizeof(EntryMeta));
+	if (r->h.nentries == 0)
+	{
+		pfree(r);
+		return NULL;
+	}
+	r->desc = palloc(r->h.nentries * sizeof(SiftSkipColDesc));
+	r->meta = palloc0(r->h.nentries * sizeof(EntryMeta));
 	sift_part_read_section_bytes(rel, part, sec, sizeof(r->h), (uint64) r->h.nentries * sizeof(SiftSkipColDesc), r->desc);
 	for (uint32 i = 0; i < r->h.nentries; i++)
 	{

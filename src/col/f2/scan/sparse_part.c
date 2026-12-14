@@ -242,58 +242,193 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 	}
 	else
 		sift_f2_scan_stride_mask(rel, part, pp, g, n, active);
-	live = sift_f2_scan_bridge_probe(rel, s, g, lg, &v, dg, px, pend_hit, snap, active) == 0 ? 0 : sift_f2_filter_chunks(rel, s, g, lg, &v, pp, exceptions, decided, active);
-	if (live == 0)
 	{
-		F2_STAT(late_skipped);
-		return;
-	}
-	if (s->rowwin.hi != 0 && sift_f2_scan_window(s, active, n) == 0)
-		return;
-	few = s->heap_decide && s->bridge != NULL && sift_f2_scan_few_rows(active, n);
-	if (sift_f2_scan_bitmap_answers(s, decided, pend_hit, few))
-	{
-		sift_f2_scan_sink_bitmap(s, schema, dg, snap, active, n);
-		return;
-	}
-	if (!few)
-		load_rest(rel, s, schema, lg, decided, !s->tids_unneeded || pend_hit);
-	nrows = sift_f2_scan_active_rows(active, live, n, arows);
-	rows = nrows > 0 ? arows : NULL;
-	views = sift_f2_scan_decode_views(s, schema, &v, decided, few, n, rows, nrows);
-	for (int k = 0; k < s->npreds && !few; k++)
-		if (!decided[k] && s->preds[k].op == SIFT_COLOP_KEY_EXISTS && views[s->preds[k].col].keyp == NULL)
-			views[s->preds[k].col].keyp = sift_f2_decode_keyp(&v, s->preds[k].col, n);
-	tids = s->tids_unneeded && !pend_hit ? NULL : palloc(n * sizeof(uint64));
-	if (tids != NULL)
-		sift_granule_tids_head(&v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(active, n) : n, tids);
-	pend_hit |= sift_cdi_scan_patch(s, schema, g, views, tids, n, gcx) && px != NULL;
-	if (dg != NULL)
-		any_dead = sift_dv_mask64(dg, snap, dead) > 0;
-	if (any_dead)
-		f2_note_dirty_granule(s, (uint32) n);
-	MemoryContextSwitchTo(outer_cx);
-	if (s->sink != NULL && s->npreds == 0 && !any_dead && !pend_hit && !few)
-		memcpy(sink_live, active, (n + 63) / 64 * sizeof(uint64));
-	else
-		for (int w = 0; w < (n + 63) / 64; w++)
-			for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
-			{
-				int			r = w * 64 + pg_rightmost_one_pos64(bits);
-				Verdict		verdict;
+		bool		dv_done = false;
+		const int	nwords = (n + 63) / 64;
+		bool		all_decided = true;
+		const bool	need_tids = !(s->tids_unneeded && !pend_hit);
+		const bool	has_cdi = sift_cdi_scan_granule_map(s, g) != NULL;
 
-				if (any_dead && ((dead[r >> 6] >> (r & 63)) & 1))
-					continue;
-				if (pend_hit && sift_pdel_idx_has(px, tids[r]))
-					continue;
-				verdict = few ? sift_f2_heap_verdict(s, decided) : sift_f2_row_verdict(schema, s, views, decided, r);
-				if (s->sink != NULL)
-					sift_f2_sink_verdict(s, verdict, sink_live, sink_maybe, r);
-				else if (verdict != V_NO)
-					sift_f2_scan_emit(s, schema, tids[r], verdict, views, r);
+		tids = NULL;
+		live = sift_f2_scan_bridge_probe(rel, s, g, lg, &v, dg, px, pend_hit, snap, active, &tids, dead, &any_dead, &dv_done) == 0
+			? 0 : sift_f2_filter_chunks(rel, s, g, lg, &v, pp, exceptions, decided, active);
+		if (live == 0)
+		{
+			F2_STAT(late_skipped);
+			return;
+		}
+		if (s->rowwin.hi != 0 && (live = sift_f2_scan_window(s, active, n)) == 0)
+			return;
+		few = s->heap_decide && s->bridge != NULL && sift_f2_scan_few_rows(active, n);
+		if (sift_f2_scan_bitmap_answers(s, decided, pend_hit, few))
+		{
+			sift_f2_scan_sink_bitmap(s, schema, dg, snap, active, n);
+			return;
+		}
+		for (int k = 0; k < s->npreds; k++)
+			if (!decided[k])
+			{
+				all_decided = false;
+				break;
 			}
-	if (s->sink != NULL)
-		sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
+		if (!dv_done && dg != NULL)
+			any_dead = sift_dv_mask64(dg, snap, dead) > 0;
+		if (any_dead)
+			f2_note_dirty_granule(s, (uint32) n);
+		if (any_dead && !dv_done)
+		{
+			uint32		alive = 0;
+
+			for (int w = 0; w < nwords; w++)
+			{
+				active[w] &= ~dead[w];
+				alive += sift_pc64(active[w]);
+			}
+			live = alive;
+			if (live == 0)
+			{
+				F2_STAT(late_skipped);
+				return;
+			}
+		}
+		views = palloc0(schema->ncols * sizeof(ColView));
+		if (few)
+		{
+			const Verdict hv = sift_f2_heap_verdict(s, decided);
+
+			MemoryContextSwitchTo(outer_cx);
+			if (s->sink != NULL)
+			{
+				if (hv == V_MAYBE && !s->sink_maybe)
+					sift_f2_sink_verdict(s, V_MAYBE, sink_live, sink_maybe, 0);
+				memcpy(hv == V_YES ? sink_live : sink_maybe, active, nwords * sizeof(uint64));
+				sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
+			}
+			else if (hv != V_NO)
+				for (int w = 0; w < nwords; w++)
+					for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
+						sift_f2_scan_emit(s, schema, tids[w * 64 + pg_rightmost_one_pos64(bits)], hv, views, w * 64 + pg_rightmost_one_pos64(bits));
+			return;
+		}
+		if (all_decided)
+		{
+			const bool	payload_tids = need_tids && tids == NULL;
+
+			load_payload_chunks(rel, s, lg, payload_tids);
+			nrows = sift_f2_scan_active_rows(active, live, n, arows);
+			rows = nrows > 0 ? arows : NULL;
+			sift_f2_scan_decode_payload_views(s, schema, &v, n, rows, nrows, views);
+			if (payload_tids)
+			{
+				tids = palloc(n * sizeof(uint64));
+				sift_granule_tids_head(&v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(active, n) : n, tids);
+			}
+			if (has_cdi)
+				pend_hit |= sift_cdi_scan_patch(s, schema, g, views, payload_tids ? tids : NULL, n, gcx) && px != NULL;
+			MemoryContextSwitchTo(outer_cx);
+			if (s->sink != NULL)
+			{
+				memcpy(sink_live, active, nwords * sizeof(uint64));
+				if (pend_hit && !dv_done)
+					for (int w = 0; w < nwords; w++)
+						for (uint64 bits = sink_live[w]; bits != 0; bits &= bits - 1)
+						{
+							int			r = w * 64 + pg_rightmost_one_pos64(bits);
+
+							if (sift_pdel_idx_has(px, tids[r]))
+								sink_live[w] &= ~(UINT64CONST(1) << (r & 63));
+						}
+				sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
+			}
+			else
+				for (int w = 0; w < nwords; w++)
+					for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
+					{
+						int			r = w * 64 + pg_rightmost_one_pos64(bits);
+
+						if (pend_hit && !dv_done && sift_pdel_idx_has(px, tids[r]))
+							continue;
+						sift_f2_scan_emit(s, schema, tids[r], V_YES, views, r);
+					}
+			return;
+		}
+		/* Two-stage late materialization: evaluate residual predicates before loading or decoding payload columns */
+		load_pred_chunks(rel, s, schema, lg, decided);
+		nrows = sift_f2_scan_active_rows(active, live, n, arows);
+		rows = nrows > 0 ? arows : NULL;
+		sift_f2_scan_decode_pred_views(s, schema, &v, decided, n, rows, nrows, views);
+		if (has_cdi)
+			pend_hit |= sift_cdi_scan_patch(s, schema, g, views, NULL, n, gcx) && px != NULL;
+		{
+			uint64		res_active[SIFT_CFILT_WORDS + 2] = {0};
+			uint32		res_n = 0;
+			bool		has_maybe = false,
+						payload_tids;
+
+			for (int w = 0; w < nwords; w++)
+				for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
+				{
+					int			r = w * 64 + pg_rightmost_one_pos64(bits);
+					Verdict		verdict = sift_f2_row_verdict(schema, s, views, decided, r);
+
+					if (verdict == V_NO)
+						continue;
+					sink_live[w] |= (uint64) (verdict == V_YES) << (r & 63);
+					sink_maybe[w] |= (uint64) (verdict == V_MAYBE) << (r & 63);
+					has_maybe |= verdict == V_MAYBE;
+					res_active[w] |= UINT64CONST(1) << (r & 63);
+					res_n++;
+				}
+			if (res_n == 0)
+			{
+				F2_STAT(late_skipped);
+				return;
+			}
+			payload_tids = (need_tids || pend_hit || has_maybe) && tids == NULL;
+			load_payload_chunks(rel, s, lg, payload_tids);
+			nrows = sift_f2_scan_active_rows(res_active, res_n, n, arows);
+			rows = nrows > 0 ? arows : NULL;
+			sift_f2_scan_decode_payload_views(s, schema, &v, n, rows, nrows, views);
+			if (payload_tids)
+			{
+				tids = palloc(n * sizeof(uint64));
+				sift_granule_tids_head(&v, s->rowwin.fwd && s->cd == NULL ? sift_f2_scan_rows_to(res_active, n) : n, tids);
+			}
+			if (has_cdi)
+				pend_hit |= sift_cdi_scan_patch(s, schema, g, views, payload_tids ? tids : NULL, n, gcx) && px != NULL;
+			MemoryContextSwitchTo(outer_cx);
+			if (pend_hit && !dv_done)
+				for (int w = 0; w < nwords; w++)
+					for (uint64 bits = res_active[w]; bits != 0; bits &= bits - 1)
+					{
+						int			r = w * 64 + pg_rightmost_one_pos64(bits);
+
+						if (sift_pdel_idx_has(px, tids[r]))
+						{
+							sink_live[w] &= ~(UINT64CONST(1) << (r & 63));
+							sink_maybe[w] &= ~(UINT64CONST(1) << (r & 63));
+							res_active[w] &= ~(UINT64CONST(1) << (r & 63));
+						}
+					}
+			if (s->sink != NULL)
+			{
+				if (!s->sink_maybe)
+					for (int w = 0; w < nwords; w++)
+						if (sink_maybe[w] != 0)
+							sift_f2_sink_verdict(s, V_MAYBE, sink_live, sink_maybe, w * 64 + pg_rightmost_one_pos64(sink_maybe[w]));
+				sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = tids,.live = sink_live,.maybe = sink_maybe,.scores = s->bscores,.part = s->part,.n = n});
+			}
+			else
+				for (int w = 0; w < nwords; w++)
+					for (uint64 bits = res_active[w]; bits != 0; bits &= bits - 1)
+					{
+						int			r = w * 64 + pg_rightmost_one_pos64(bits);
+						Verdict		vr = ((sink_live[w] >> (r & 63)) & 1) ? V_YES : V_MAYBE;
+
+						sift_f2_scan_emit(s, schema, tids[r], vr, views, r);
+					}
+		}
+	}
 }
 
 static bool
@@ -539,7 +674,8 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 		if (!exc_loaded)
 			ensure_exc(rel, s, schema, e, tv, snap_manifest_ver, part, snap, &exc_loaded, &exc, &nexc);
-		for (int j = 0; j < nsurv; j++)
+		if (nexc > 0)
+			for (int j = 0; j < nsurv; j++)
 		{
 			const int	i = surv[j];
 			const uint32 g = gids[i];

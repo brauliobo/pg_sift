@@ -115,6 +115,33 @@ get_cell(const char **p, const char *end, SiftCellKind kind, int state, SiftCell
 }
 
 static void
+skip_cell(const char **p, const char *end, SiftCellKind kind, int state)
+{
+	uint64		len;
+
+	if (state > CELL_VALUE_TAGGED)
+		SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch holds a cell of state %d", state));
+	if (state == CELL_TAGGED || state == CELL_VALUE_TAGGED)
+	{
+		(void) take(p, end, 1);
+		len = get_varint(p, end);
+		if (len > 0)
+			(void) take(p, end, len - 1);
+	}
+	if (state == CELL_NULL || state == CELL_TAGGED)
+		return;
+	if (kind == SIFT_CELL_INT)
+		(void) get_varint(p, end);
+	else if (kind == SIFT_CELL_F8)
+		(void) take(p, end, sizeof(double));
+	else
+	{
+		len = get_varint(p, end);
+		(void) take(p, end, len);
+	}
+}
+
+static void
 put_row_compact(StringInfo s, const SiftRowBuf *rb, int r)
 {
 	int			ntop = 0;
@@ -230,12 +257,12 @@ compact_tid(const char *p, const char *end, uint64 *tid, bool first)
 }
 
 static const char *
-get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 *tid, bool first, uint64 want)
+get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 *tid, bool first, uint64 want, const bool *want_cols)
 {
 	SiftCell   *cells = palloc0(Max(rb->ncols, 1) * sizeof(SiftCell));
 	SiftCell  **elem = palloc0(Max(rb->ncols, 1) * sizeof(SiftCell *));
 	const uint8 *mask;
-	uint8		key[SIFT_BOUND_BYTES];
+	uint8		key[SIFT_BOUND_BYTES] = {0};
 	int			ntop = 0;
 
 	p = compact_tid(p, end, tid, first);
@@ -248,12 +275,23 @@ get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSp
 	for (int c = 0, k = 0; c < rb->ncols; c++)
 		if (!sift_rowbuf_is_child(rb, c))
 		{
-			get_cell(&p, end, rb->kinds[c], (mask[(2 * k) / 8] >> ((2 * k) % 8)) & 3, &cells[c]);
+			const int	st = (mask[(2 * k) / 8] >> ((2 * k) % 8)) & 3;
+			const bool	need = want_cols == NULL || want_cols[c] || (rb->ngroups > 0 && rb->estart[c] != NULL);
+
+			if (need)
+				get_cell(&p, end, rb->kinds[c], st, &cells[c]);
+			else
+			{
+				skip_cell(&p, end, rb->kinds[c], st);
+				cells[c].isnull = true;
+			}
 			k++;
 		}
 	for (int gi = 0; gi < rb->ngroups; gi++)
 	{
-		uint32		cnt = cells[rb->groups[gi]].isnull ? 0 : (uint32) cells[rb->groups[gi]].i;
+		const int	g = rb->groups[gi];
+		const bool	need_grp = want_cols == NULL || want_cols[g];
+		uint32		cnt = cells[g].isnull ? 0 : (uint32) cells[g].i;
 
 		for (int k = rb->child_off[gi]; k < rb->child_off[gi + 1]; k++)
 		{
@@ -261,6 +299,16 @@ get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSp
 
 			if (cnt > (uint64) (end - p))
 				SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch holds %u elements in %ld bytes", cnt, (long) (end - p)));
+			if (!need_grp)
+			{
+				for (uint32 j = 0; j < cnt; j++)
+				{
+					int			state = (uint8) *take(&p, end, 1);
+
+					skip_cell(&p, end, rb->kinds[c], state);
+				}
+				continue;
+			}
 			elem[c] = palloc(Max(cnt, 1) * sizeof(SiftCell));
 			for (uint32 j = 0; j < cnt; j++)
 			{
@@ -269,10 +317,13 @@ get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSp
 				get_cell(&p, end, rb->kinds[c], state, &elem[c][j]);
 			}
 		}
+		if (!need_grp)
+			cells[g] = (SiftCell) {.isnull = true};
 	}
 	if (want == 0 || *tid == want)
 	{
-		sift_row_key(spec, cells, *tid, key);
+		if (want_cols == NULL)
+			sift_row_key(spec, cells, *tid, key);
 		sift_rowbuf_add(rb, *tid, b->xmin, b->cmin, 0, key, cells, (const SiftCell *const *) elem);
 	}
 	for (int c = 0; c < rb->ncols; c++)
@@ -284,7 +335,7 @@ get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSp
 }
 
 static void
-read_compact(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 want)
+read_compact(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 want, const bool *want_cols)
 {
 	const char *p = (const char *) b + SIFT_L0_COMPACT_HDR,
 			   *end = (const char *) b + b->bytes;
@@ -298,7 +349,7 @@ read_compact(SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *
 	}
 	for (int r = 0; r < b->nrows; r++)
 	{
-		p = get_row_compact(p, end, rb, spec, b, &tid, r == 0, want);
+		p = get_row_compact(p, end, rb, spec, b, &tid, r == 0, want, want_cols);
 		if (want != 0 && tid == want)
 			break;
 	}
@@ -395,14 +446,14 @@ batch_granule(Relation rel, const SiftL0BatchHeader *b)
 }
 
 void
-sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 tid)
+sift_l0_decode_batch_cols(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 tid, const bool *want_cols)
 {
 	SiftGranuleView v;
 	SiftRowVer *vers;
 
 	if (batch_compact(rel, b))
 	{
-		read_compact(rb, spec, b, tid);
+		read_compact(rb, spec, b, tid, want_cols);
 		return;
 	}
 	v = batch_granule(rel, b);
@@ -422,11 +473,22 @@ sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, con
 		pfree(vers);
 		return;
 	}
+	if (want_cols != NULL)
+	{
+		sift_rowbuf_add_granule_rows(rb, &v, spec, 0, v.hdr->nrows, want_cols);
+		return;
+	}
 	/* check-memory: allow the rows of one granule, at most SIFT_GRANULE_ROWS */
 	vers = palloc(b->nrows * sizeof(SiftRowVer));
 	for (int r = 0; r < b->nrows; r++)
 		vers[r] = (SiftRowVer) {b->xmin, b->cmin};
 	sift_rowbuf_add_granule(rb, &v, vers, spec, NULL);
+}
+
+void
+sift_l0_decode_batch(Relation rel, SiftRowBuf *rb, const SiftPartSpec *spec, const SiftL0BatchHeader *b, uint64 tid)
+{
+	sift_l0_decode_batch_cols(rel, rb, spec, b, tid, NULL);
 }
 
 /* Each child of a nonempty array takes at least one state byte. Keep only those children, in the order put_row_compact wrote them. */

@@ -73,7 +73,7 @@ col_init(AggScan *s, int leaf, const SiftAggCol *c, bool key, bool takes_nan)
 		.typid = c->typid,.cls = sift_agg_col_class(c),.nan_ok = takes_nan,.key_only = key,.is_table = s->is_table && c->jleaf == 0};
 	n->bare = n->is_table && sift_f2_store_open(s->host)->headerless && sift_f2_type_bare_bytes(c->typid);
 	/* MEM[MEM-AGG-05]: SiftAggScan batch column buffer (SIFT_VEC_LEN * elem + SIFT_VEC_PAD: 8B an element, 16KB a column; 16B, 32KB, only for a text or JSON column; was 32KB for every column) */
-	n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || n->cls == SAGG_C_DATUM || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	n->buf = n->vec.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * (n->cls == SAGG_C_TEXT || n->cls == SAGG_C_DATUM || c->jleaf > 0 ? sizeof(SiftStrView) : sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	s->ncols++;
 }
 
@@ -550,6 +550,7 @@ zone_offer(void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone)
 	{
 		SiftVec    *v = &s->cols[i].vec;
 
+		v->data = s->cols[i].buf;
 		((int64 *) v->data)[0] = zone[i].min;
 		((int64 *) v->data)[1] = zone[i].max;
 		v->type = SVEC_I64;

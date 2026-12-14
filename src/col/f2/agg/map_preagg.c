@@ -436,12 +436,63 @@ dist_vec_type(const SiftAggCall *a, bool is_str)
 	return is_str ? SVEC_STRVIEW : (sift_agg_class(a->arg.typid) == SAGG_C_I32 ? SVEC_I32 : SVEC_I64);
 }
 
+typedef struct MapCellPlan
+{
+	uint32	   *cells;
+	uint32		ncells;
+	uint32	   *moff;
+	uint32	   *mrows;
+} MapCellPlan;
+
+/* Filter granule cells and resolve month-range matches once, shared across value and distinct consumers. */
 static void
-fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
+build_cell_plan(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, MapCellPlan *plan)
+{
+	uint32		mcap = 0,
+				mlen = 0;
+
+	plan->cells = palloc(Max(gran->ncells, 1) * sizeof(uint32));
+	plan->ncells = 0;
+	plan->moff = m->use_month_cells ? palloc((gran->ncells + 1) * sizeof(uint32)) : NULL;
+	plan->mrows = NULL;
+	for (uint32 c = 0; c < gran->ncells; c++)
+	{
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		uint32		cmatch = 1;
+
+		if (grp->row_count == 0 || !cell_passes(m, o, cd, grp))
+			continue;
+		if (m->use_month_cells)
+		{
+			if (((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
+				!sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
+													sift_agg_preagg_cell_month(cd, grp, m->pb.eb.range_month_dim),
+													m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
+													m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0)
+				continue;
+			if (mlen + cmatch > mcap)
+			{
+				mcap = Max(Max(mcap * 2, mlen + cmatch), 64);
+				plan->mrows = plan->mrows != NULL ? repalloc(plan->mrows, mcap * sizeof(uint32)) : palloc(mcap * sizeof(uint32));
+			}
+			plan->moff[plan->ncells] = mlen;
+			memcpy(plan->mrows + mlen, m->match_rows, cmatch * sizeof(uint32));
+			mlen += cmatch;
+		}
+		plan->cells[plan->ncells++] = c;
+	}
+	if (plan->moff != NULL)
+		plan->moff[plan->ncells] = mlen;
+}
+
+static void
+fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const MapCellPlan *plan)
 {
 	const MapBind *pb = &m->pb;
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
 
+	if (plan->ncells == 0)
+		return;
 	memset(m->dist_seen, 0, m->spec->naggs * sizeof(bool));
 	for (int j = 0; j < m->spec->naggs; j++)
 	{
@@ -478,20 +529,16 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 			sift_agg_preagg_dist_dvals_grow(GetMemoryChunkContext(m), &m->dvals, &m->dvals_cap, cap);
 		}
 		batch_reset(m);
-		for (uint32 c = 0; c < gran->ncells; c++)
+		for (uint32 ci = 0; ci < plan->ncells; ci++)
 		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
 			uint32		cmatch = 1;
 
-			if (grp->row_count == 0 || !cell_passes(m, o, cd, grp))
-				continue;
-			if (m->use_month_cells &&
-				(((grp->dim_null_mask >> pb->eb.range_month_dim) & 1) ||
-				 !sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
-													 sift_agg_preagg_cell_month(cd, grp, pb->eb.range_month_dim),
-													 m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
-													 m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0))
-				continue;
+			if (m->use_month_cells)
+			{
+				cmatch = plan->moff[ci + 1] - plan->moff[ci];
+				memcpy(m->match_rows, plan->mrows + plan->moff[ci], cmatch * sizeof(uint32));
+			}
 			n = fold_dist_one(m, cd, gran, grp, ndist, mode, d, is_str, zval, nb, cap, cmatch, n);
 		}
 		if (n > 0)
@@ -525,25 +572,23 @@ fold_cell_one(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 
 /* The cells of the granule that hold elements, a batch at a time */
 static void
-fold_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
+fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const MapCellPlan *plan)
 {
 	uint32		n = 0;
 
+	if (plan->ncells == 0)
+		return;
 	batch_reset(m);
-	for (uint32 c = 0; c < gran->ncells; c++)
+	for (uint32 ci = 0; ci < plan->ncells; ci++)
 	{
-		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
 		uint32		cmatch = 1;
 
-		if (grp->row_count == 0 || !cell_passes(m, o, cd, grp))
-			continue;
-		if (m->use_month_cells &&
-			(((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
-			 !sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
-												 sift_agg_preagg_cell_month(cd, grp, m->pb.eb.range_month_dim),
-												 m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
-												 m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0))
-			continue;
+		if (m->use_month_cells)
+		{
+			cmatch = plan->moff[ci + 1] - plan->moff[ci];
+			memcpy(m->match_rows, plan->mrows + plan->moff[ci], cmatch * sizeof(uint32));
+		}
 		if (m->dim_ctx.ldim >= 0)
 		{
 			for (uint32 dr = sift_agg_map_dim_ldim_first(m, grp); dr != 0; dr = sift_agg_map_dim_ldim_next(m, dr))
@@ -651,21 +696,24 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 			sift_preagg_note_miss(&m->misses, o->rel, "kmap_collision", false);
 		else
 		{
+			MapCellPlan plan;
+
 			m->has_period_row = false;
+			build_cell_plan(m, o, cd, &gran, &plan);
 			if (m->range_dim < 0 || m->use_month_cells)
 			{
-				fold_cells(m, o, cd, &gran);
+				fold_cells(m, cd, &gran, &plan);
 				if (pb->has_dist)
-					fold_dist_cells(m, o, cd, &gran);
+					fold_dist_cells(m, o, cd, &gran, &plan);
 			}
 			else
 				for (uint32 p = 0; p < nmatch; p++)
 				{
 					m->period_row = m->match_rows[p];
 					sift_agg_preagg_range_set_period(m->u->pipe->dim[m->range_dim], m->match_rows[p], m->rpay, m->spec->nkeys, m->rvec, m->rvalid);
-					fold_cells(m, o, cd, &gran);
+					fold_cells(m, cd, &gran, &plan);
 					if (pb->has_dist)
-						fold_dist_cells(m, o, cd, &gran);
+						fold_dist_cells(m, o, cd, &gran, &plan);
 				}
 			done = true;
 		}

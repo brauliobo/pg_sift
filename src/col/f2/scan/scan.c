@@ -159,11 +159,17 @@ bool
 sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *schema, const SiftVariantExcSummary *exc, int nexc, const SiftColPred *preds, int npreds, const bool *cf_ok,
 				   SiftCfiltPred *cf)
 {
-	bool	   *col_has_exc = palloc0(schema->ncols);
+	bool	   *col_has_exc = NULL;
 	bool		meets = true;
 
-	for (int i = 0; i < nexc; i++)
-		col_has_exc[exc[i].col] = true;
+	if (npreds == 0)
+		return true;
+	if (nexc > 0)
+	{
+		col_has_exc = palloc0(schema->ncols);
+		for (int i = 0; i < nexc; i++)
+			col_has_exc[exc[i].col] = true;
+	}
 	for (int k = 0; k < npreds; k++)
 	{
 		const SiftColPred *p = &preds[k];
@@ -173,9 +179,14 @@ sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *sche
 		if (dict != NULL)
 		{
 			SiftDictPredCache *dc = sift_dict_pred_prepare(p, dict->n, dict->off, dict->bytes);
+
 			cf[k].part = dc;
-			meets &= dc->n_matches + dc->n_maybe > 0 ||
-				(col_has_exc[p->col] && sift_f2_exc_blocks_part_pred(rel, part, &schema->cols[p->col], p, exc, nexc, p->col));
+			if (dc->n_matches + dc->n_maybe == 0 &&
+				!(col_has_exc != NULL && col_has_exc[p->col] && sift_f2_exc_blocks_part_pred(rel, part, &schema->cols[p->col], p, exc, nexc, p->col)))
+			{
+				meets = false;
+				break;
+			}
 		}
 		else if (cf_ok[k] && cf[k].str && (p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_PREFIX))
 		{
@@ -185,7 +196,8 @@ sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *sche
 				cf[k].fsst_part = sift_fsst_pred_prepare(fd->fsst, p);
 		}
 	}
-	pfree(col_has_exc);
+	if (col_has_exc != NULL)
+		pfree(col_has_exc);
 	return meets;
 }
 
@@ -193,15 +205,20 @@ sift_f2_part_cfilt(Relation rel, const SiftPart *part, const SiftColSchema *sche
 bool
 sift_f2_scan_part_preds(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftVariantExcSummary *exc, int nexc, PartPreds *pp)
 {
-	pp->skip = sift_skip_open(rel, part);
-	pp->sq = palloc0(Max(s->npreds, 1) * sizeof(SiftSkipQuery *));
-	pp->cf = palloc(Max(s->npreds, 1) * sizeof(SiftCfiltPred));
-	if (s->npreds > 0)
-		memcpy(pp->cf, s->cf, s->npreds * sizeof(SiftCfiltPred));
+	pp->skip = NULL;
+	pp->sq = NULL;
+	pp->cf = NULL;
+	if (s->npreds == 0)
+		return true;
+	pp->sq = palloc0(s->npreds * sizeof(SiftSkipQuery *));
+	pp->cf = palloc(s->npreds * sizeof(SiftCfiltPred));
+	memcpy(pp->cf, s->cf, s->npreds * sizeof(SiftCfiltPred));
 	if (!sift_f2_part_cfilt(rel, part, schema, exc, nexc, s->preds, s->npreds, s->cf_ok, pp->cf))
 		return false;
-	for (int k = 0; k < s->npreds; k++)
-		pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], pp->cf[k].part, &s->psets[k]);
+	pp->skip = sift_skip_open(rel, part);
+	if (pp->skip != NULL)
+		for (int k = 0; k < s->npreds; k++)
+			pp->sq[k] = sift_skip_query(pp->skip, &schema->cols[s->preds[k].col], &s->preds[k], pp->cf[k].part, &s->psets[k]);
 	return true;
 }
 
@@ -230,38 +247,67 @@ probe_skips(Relation rel, const F2Scan *s, const SiftPart *part, const PartPreds
 }
 
 void
-load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids)
+load_pred_chunks(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided)
 {
-	int		   *chunks = palloc((s->npreds * SIFT_COL_MAX_LANES + s->nret + s->nsink_leaves + 1) * sizeof(int));
+	int		   *chunks = palloc(Max(s->npreds * SIFT_COL_MAX_LANES, 1) * sizeof(int));
 	int			nc = 0;
 
-	if (need_tids)
-		chunks[nc++] = SIFT_COL_TID_IDX;
 	for (int k = 0; k < s->npreds; k++)
 		for (int c = s->preds[k].col; !decided[k] && c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
-			chunks[nc++] = c + 1;
+			if (!lg->loaded[c + 1])
+				chunks[nc++] = c + 1;
+	if (nc > 0)
+		sift_lazy_granule_load(rel, lg, chunks, nc);
+	pfree(chunks);
+}
+
+void
+load_payload_chunks(Relation rel, const F2Scan *s, SiftLazyGranule *lg, bool need_tids)
+{
+	int		   *chunks = palloc((s->nret + s->nsink_leaves + 1) * sizeof(int));
+	int			nc = 0;
+
+	if (need_tids && !lg->loaded[SIFT_COL_TID_IDX])
+		chunks[nc++] = SIFT_COL_TID_IDX;
 	for (int j = 0; j < s->nret; j++)
-		chunks[nc++] = s->ret_leaf[j] + 1;
+		if (!lg->loaded[s->ret_leaf[j] + 1])
+			chunks[nc++] = s->ret_leaf[j] + 1;
 	for (int j = 0; j < s->nsink_leaves; j++)
-		chunks[nc++] = s->sink_leaves[j] + 1;
-	sift_lazy_granule_load(rel, lg, chunks, nc);
+		if (!lg->loaded[s->sink_leaves[j] + 1])
+			chunks[nc++] = s->sink_leaves[j] + 1;
+	if (nc > 0)
+		sift_lazy_granule_load(rel, lg, chunks, nc);
+	pfree(chunks);
+}
+
+void
+load_rest(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftLazyGranule *lg, const bool *decided, bool need_tids)
+{
+	load_pred_chunks(rel, s, schema, lg, decided);
+	load_payload_chunks(rel, s, lg, need_tids);
 }
 
 /* Whether granule g is ruled out before it is read: by the tid bridge, by the scope router, by the zones of the predicates or by the skipping indexes; decided says which predicates they found true of every row of it */
 static bool
 granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, const SiftGranuleDesc *dir, const SiftZone *const *zones, uint32 g0, uint32 g,
-				  const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, bool *decided)
+				  const SiftVariantExcSummary *exc, int nexc, const SiftTidIndexEntry *tix, bool *decided, bool *exceptions)
 {
 	const SiftPart *part = pin->part;
 	const bool	bridge_miss = sift_f2_scan_bridge_granule_miss(s, g, tix);
 	const bool	ruled = bridge_miss || (s->router != NULL && !sift_scope_router_wants(s->router, part->hdr.part_gen, g));
 	bool		skip = ruled;
-	bool	   *exceptions = palloc0(Max(s->npreds, 1));
 
-	for (int k = 0; k < s->npreds; k++)
-		exceptions[k] = sift_f2_exc_has(pp->patch, pp->npatch, g, s->preds[k].col) ||
-			(s->preds[k].op != SIFT_COLOP_KEY_EXISTS &&
-			 sift_f2_exc_blocks_pred(rel, pin, part, &schema->cols[s->preds[k].col], &s->preds[k], pp->exc, pp->nexc, g, s->preds[k].col));
+	if (ruled)
+	{
+		if (s->bridge_seen)
+			(*s->bridge_seen)++;
+		return true;
+	}
+	if (pp->npatch > 0 || pp->nexc > 0)
+		for (int k = 0; k < s->npreds; k++)
+			exceptions[k] = (pp->npatch > 0 && sift_f2_exc_has(pp->patch, pp->npatch, g, s->preds[k].col)) ||
+				(pp->nexc > 0 && s->preds[k].op != SIFT_COLOP_KEY_EXISTS &&
+				 sift_f2_exc_blocks_pred(rel, pin, part, &schema->cols[s->preds[k].col], &s->preds[k], pp->exc, pp->nexc, g, s->preds[k].col));
 	for (int k = 0; k < s->npreds && !skip; k++)
 	{
 		ZoneVerdict zv;
@@ -276,14 +322,13 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 	if (s->bridge_seen)
 		(*s->bridge_seen)++;
 	skip = skip || sift_f2_scan_tid_granule_miss(s, g, tix);
-	if (skip && !ruled)
+	if (skip)
 	{
 		F2_STAT(zone_skipped);
 		F2_GRANS(s, pruned_zone);
 	}
-	else if (!ruled && !probe_skips(rel, s, part, pp, zones, g0, g, exceptions, decided))
+	else if (!probe_skips(rel, s, part, pp, zones, g0, g, exceptions, decided))
 		skip = true;
-	pfree(exceptions);
 	return skip;
 }
 
@@ -297,8 +342,9 @@ prune_window(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin
 	w->base = wb;
 	w->end = wb + wn;
 	memset(w->decided, 0, SIFT_PF_WINDOW_GRANULES * np);
+	memset(w->exceptions, 0, SIFT_PF_WINDOW_GRANULES * np);
 	for (uint32 i = 0; i < wn; i++)
-		w->skipped[i] = granule_ruled_out(rel, s, schema, pin, pp, dir, zones, g0, wb + i, exc, nexc, tix, w->decided + i * np);
+		w->skipped[i] = granule_ruled_out(rel, s, schema, pin, pp, dir, zones, g0, wb + i, exc, nexc, tix, w->decided + i * np, w->exceptions + i * np);
 }
 
 int
@@ -361,7 +407,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 	const SiftZone *bound_zones = s->bound != NULL ? sift_f2_pin_zones(rel, pin, s->sink_leaves[s->bound_sink_leaf]) : NULL;
 	MemoryContext gcx = sift_mem_allocset_create(s->cx, "sift f2 granule");
 	size_t		np = Max(s->npreds, 1);
-	GranuleWindow win = {.base = g0,.end = g0,.decided = palloc0((Size) SIFT_PF_WINDOW_GRANULES * np)};
+	GranuleWindow win = {.base = g0,.end = g0,.decided = palloc0((Size) SIFT_PF_WINDOW_GRANULES * np),.exceptions = palloc0((Size) SIFT_PF_WINDOW_GRANULES * np)};
 	uint16		cand[SIFT_GRANULE_ROWS / SIFT_NULL_SPARSE_MAX_DIV + 1];
 	const SiftZone **offer_zones = palloc0(np * sizeof(SiftZone *));
 	bool	   *offer_exc = palloc0(np);
@@ -407,11 +453,17 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		old = MemoryContextSwitchTo(gcx);
 		sift_cfstr_memo_open(gcx);
 		decided = memcpy(palloc((Size) np), s->preloaded != NULL && s->preloaded->decided != NULL ? s->preloaded->decided : win.decided + (Size) wi * np, np);
-		exceptions = palloc0(np);
-		for (int k = 0; k < s->npreds; k++)
-			exceptions[k] = sift_f2_exc_has(pp->patch, pp->npatch, g, s->preds[k].col) ||
-				(s->preds[k].op != SIFT_COLOP_KEY_EXISTS &&
-				 sift_f2_exc_blocks_pred(rel, pin, part, &schema->cols[s->preds[k].col], &s->preds[k], pp->exc, pp->nexc, g, s->preds[k].col));
+		if (s->preloaded == NULL)
+			exceptions = win.exceptions + (Size) wi * np;
+		else
+		{
+			exceptions = palloc0(np);
+			if (pp->npatch > 0 || pp->nexc > 0)
+				for (int k = 0; k < s->npreds; k++)
+					exceptions[k] = (pp->npatch > 0 && sift_f2_exc_has(pp->patch, pp->npatch, g, s->preds[k].col)) ||
+						(pp->nexc > 0 && s->preds[k].op != SIFT_COLOP_KEY_EXISTS &&
+						 sift_f2_exc_blocks_pred(rel, pin, part, &schema->cols[s->preds[k].col], &s->preds[k], pp->exc, pp->nexc, g, s->preds[k].col));
+		}
 		F2_STAT(read);
 		ncand = s->preloaded != NULL ? -1 : s->cands != NULL ? sift_point_cands_rows(s->cands, g, cand, lengthof(cand)) : sift_f2_scan_sparse_rows(rel, s, schema, part, dir != NULL ? &dir[g] : NULL, exceptions, decided, cand);
 		if (ncand >= 0)
@@ -427,6 +479,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 	MemoryContextDelete(gcx);
 	pfree(zones);
 	pfree(win.decided);
+	pfree(win.exceptions);
 	pfree(offer_zones);
 	pfree(offer_exc);
 }
@@ -627,12 +680,19 @@ scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 			   *maybe,
 			   *bmask;
 
-	if (l0_head == InvalidBlockNumber)
-		l0_head = sift_part_l0_head(rel, e);
-	sift_l0_slab_read(rel, e->part_id, l0_head, rb, &f->spec, snap, &pages, &npages);
-	MemoryContextSwitchTo(old);
-	for (int c = 0; c < f->ncols; c++)
-		views[c] = sift_f2_rowbuf_view(rb, c);
+	{
+		bool	   *used = MemoryContextAllocZero(slab_cx, Max(schema->ncols, 1));
+		bool		all_used = false;
+
+		sift_f2_scan_used_cols(s, schema, used, &all_used);
+		if (l0_head == InvalidBlockNumber)
+			l0_head = sift_part_l0_head(rel, e);
+		sift_l0_slab_read_cols(rel, e->part_id, l0_head, rb, &f->spec, snap, all_used ? NULL : used, &pages, &npages);
+		MemoryContextSwitchTo(old);
+		for (int c = 0; c < f->ncols; c++)
+			if (all_used || used[c])
+				views[c] = sift_f2_rowbuf_view(rb, c);
+	}
 	for (int k = 0; k < s->npreds; k++)
 		if (s->preds[k].op == SIFT_COLOP_KEY_EXISTS && views[s->preds[k].col].keyp == NULL)
 		{

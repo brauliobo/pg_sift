@@ -122,28 +122,40 @@ gf_chunk_len(void *ctx, uint32 g, int col)
 
 const SiftLfOps sift_f2_granule_filter_ops = {gf_load_cols, gf_load_whole, gf_eval, gf_now_ns, gf_chunk_len, gf_runnable};
 
-ColView *
-sift_f2_scan_decode_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, bool few, int n, const uint16 *rows, int nrows)
+void
+sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, int n, const uint16 *rows, int nrows, ColView *views)
 {
-	ColView    *views = palloc0(schema->ncols * sizeof(ColView));
-
-	for (int k = 0; k < s->npreds && !few; k++)
+	for (int k = 0; k < s->npreds; k++)
+	{
+		if (decided[k])
+			continue;
+		if (s->preds[k].op == SIFT_COLOP_KEY_EXISTS)
+		{
+			if (views[s->preds[k].col].keyp == NULL)
+				views[s->preds[k].col].keyp = sift_f2_decode_keyp(v, s->preds[k].col, n);
+			continue;
+		}
 		for (int c = s->preds[k].col; c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
-			if (!decided[k] && s->preds[k].op != SIFT_COLOP_KEY_EXISTS && views[c].isnull == NULL)
+			if (views[c].isnull == NULL)
 				views[c] = sift_f2_decode_view(&schema->cols[c], v, c, n, false, rows, nrows);
-	for (int j = 0; j < s->nret && !few; j++)
+	}
+}
+
+void
+sift_f2_scan_decode_payload_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, int n, const uint16 *rows, int nrows, ColView *views)
+{
+	for (int j = 0; j < s->nret; j++)
 		if (views[s->ret_leaf[j]].isnull == NULL)
 			views[s->ret_leaf[j]] = sift_f2_decode_view(&schema->cols[s->ret_leaf[j]], v, s->ret_leaf[j], n, false, rows, nrows);
-	for (int j = 0; j < s->nsink_leaves && !few; j++)
+	for (int j = 0; j < s->nsink_leaves; j++)
 	{
 		const int	leaf = s->sink_leaves[j];
 
 		if (views[leaf].isnull == NULL)
 			views[leaf] = sift_f2_decode_view(&schema->cols[leaf], v, leaf, n, s->sink_dict != NULL && s->sink_dict[j], rows, nrows);
-		if (schema->cols[leaf].path[0] != '\0')
+		if (schema->cols[leaf].path[0] != '\0' && views[leaf].xpay == NULL)
 			sift_f2_decode_payloads(v, leaf, &views[leaf]);
 	}
-	return views;
 }
 
 /* The rows of the granule that pass every predicate the chunks could tell, and the predicates they decided */

@@ -120,6 +120,12 @@ sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 							  const SiftPreaggPredBind *pbind,
 							  const SiftZone **dist_zones, bool *dist_zones_done)
 {
+	int		   *ld = NULL;
+	bool	   *ls = NULL;
+	uint8	   *lb = NULL;
+	int			nl = 0;
+	bool		ok = true;
+
 	for (int j = 0; j < naggs; j++)
 	{
 		if (dist_mode[j] == DIST_SRC_NONE || dist_mode[j] == DIST_SRC_DIM)
@@ -134,15 +140,43 @@ sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 				dist_zones_done[j] = true;
 			}
 			if (dist_zones[j] == NULL || sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, dist[j]))
-				return false;
+			{
+				ok = false;
+				break;
+			}
 			z = &dist_zones[j][o->g];
 			if (z->nnull != o->gd->nrows && (z->nnull != 0 || !sift_zone_has_int_range(z) || z->min != z->max))
-				return false;
+			{
+				ok = false;
+				break;
+			}
 		}
-		else if (!sift_agg_preagg_dist_gran_ok(cd, gran, 1, &dist[j], &dist_str[j], bin_mask != NULL ? &bin_mask[j] : NULL))
-			return false;
+		else
+		{
+			if (ld == NULL)
+			{
+				ld = palloc(Max(naggs, 1) * sizeof(int));
+				ls = palloc(Max(naggs, 1) * sizeof(bool));
+				if (bin_mask != NULL)
+					lb = palloc(Max(naggs, 1));
+			}
+			ld[nl] = dist[j];
+			ls[nl] = dist_str[j];
+			if (lb != NULL)
+				lb[nl] = bin_mask[j];
+			nl++;
+		}
 	}
-	return true;
+	if (ok && nl > 0)
+		ok = sift_agg_preagg_dist_gran_ok(cd, gran, nl, ld, ls, lb);
+	if (ld != NULL)
+	{
+		pfree(ld);
+		pfree(ls);
+		if (lb != NULL)
+			pfree(lb);
+	}
+	return ok;
 }
 
 bool

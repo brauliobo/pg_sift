@@ -156,30 +156,61 @@ bool
 sift_agg_preagg_dist_gran_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask)
 {
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
+	int		   *ud = palloc(Max(naggs, 1) * sizeof(int));
+	bool	   *us = palloc(Max(naggs, 1) * sizeof(bool));
+	uint8	   *ub = bin_mask != NULL && cd->bin_meas != 0 ? palloc(Max(naggs, 1)) : NULL;
+	int			nu = 0;
+	bool		ok = true;
 
 	for (int j = 0; j < naggs; j++)
 	{
 		const int	d = dist[j];
 		const bool	is_str = dist_str[j];
+		const uint8 bm = ub != NULL ? bin_mask[j] : 0;
+		bool		dup = false;
 
 		if (d < 0)
 			continue;
-		for (uint32 c = 0; c < gran->ncells; c++)
-		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
-
-			if (grp->row_count == 0)
-				continue;
-			for (int b = 0; b < nb; b++)
+		for (int k = 0; k < nu; k++)
+			if (ud[k] == d && us[k] == is_str)
 			{
-				if (bin_mask != NULL && cd->bin_meas != 0 && !((bin_mask[j] >> b) & 1))
-					continue;
-				if (!sift_agg_preagg_dist_ref_ok(cd, grp, d, b, is_str))
-					return false;
+				if (ub != NULL)
+					ub[k] |= bm;
+				dup = true;
+				break;
 			}
+		if (!dup)
+		{
+			ud[nu] = d;
+			us[nu] = is_str;
+			if (ub != NULL)
+				ub[nu] = bm;
+			nu++;
 		}
 	}
-	return true;
+	for (uint32 c = 0; c < gran->ncells && nu > 0 && ok; c++)
+	{
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+
+		if (grp->row_count == 0)
+			continue;
+		for (int j = 0; j < nu && ok; j++)
+			for (int b = 0; b < nb; b++)
+			{
+				if (ub != NULL && !((ub[j] >> b) & 1))
+					continue;
+				if (!sift_agg_preagg_dist_ref_ok(cd, grp, ud[j], b, us[j]))
+				{
+					ok = false;
+					break;
+				}
+			}
+	}
+	pfree(ud);
+	pfree(us);
+	if (ub != NULL)
+		pfree(ub);
+	return ok;
 }
 
 static bool

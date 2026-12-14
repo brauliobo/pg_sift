@@ -52,15 +52,23 @@ sift_f2_scan_tid_granule_miss(const F2Scan *s, uint32 g, const SiftTidIndexEntry
 }
 
 int
-sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const SiftDvGran *dg, const SiftPendDelIndex *px, bool pend_hit, Snapshot snap, uint64 *active)
+sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg, const SiftGranuleView *v, const SiftDvGran *dg, const SiftPendDelIndex *px, bool pend_hit, Snapshot snap,
+						  uint64 *active, uint64 **tids_out, uint64 *dead_out, bool *any_dead_out, bool *dv_done_out)
 {
 	int			n = lg->gd.nrows,
 				kept;
-	uint64		dead[SIFT_DV_MASK_WORDS];
+	uint64		dead_local[SIFT_DV_MASK_WORDS];
+	uint64	   *dead = dead_out != NULL ? dead_out : dead_local;
 	uint64	   *tids;
 	bool		any_dead = false;
 	int			chunk = SIFT_COL_TID_IDX;
 
+	if (tids_out != NULL)
+		*tids_out = NULL;
+	if (any_dead_out != NULL)
+		*any_dead_out = false;
+	if (dv_done_out != NULL)
+		*dv_done_out = false;
 	if (s->bridge == NULL)
 	{
 		F2_GRANS(s, scanned);
@@ -72,6 +80,10 @@ sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg
 	sift_cdi_scan_remap_tids(s, g, tids, n);
 	if (dg != NULL)
 		any_dead = sift_dv_mask64(dg, snap, dead) > 0;
+	if (any_dead_out != NULL)
+		*any_dead_out = any_dead;
+	if (dv_done_out != NULL)
+		*dv_done_out = true;
 	s->bscores = palloc(Max(n, 1) * sizeof(float4));
 	kept = sift_f2_bridge_probe_rows(s->bridge, tids, n, any_dead ? dead : NULL, pend_hit ? pend_dead : NULL, (void *) px, active, s->bscores);
 	if (s->grans != NULL)
@@ -82,7 +94,10 @@ sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg
 		F2_GRANS(s, pruned_search);
 	if (kept == 0 && s->bridge_skipped)
 		(*s->bridge_skipped)++;
-	pfree(tids);
+	if (kept > 0 && tids_out != NULL)
+		*tids_out = tids;
+	else
+		pfree(tids);
 	return kept;
 }
 

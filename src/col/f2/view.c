@@ -40,7 +40,8 @@ strs_view(const SiftStrMemo *memo, const SiftGranuleView *v, int c, int n, bool 
 
 	if (codes)
 	{
-		uint32	   *dc = sift_alloc(n * sizeof(uint32));
+		uint32	   *dc = sift_alloc(n * sizeof(uint32) + SIFT_VEC_PAD);
+		memset(dc + n, 0, SIFT_VEC_PAD);
 		SiftGranuleDict *d = sift_alloc(sizeof(SiftGranuleDict));
 
 		if (sift_granule_str_codes(v, c, dc, nl, d))
@@ -68,7 +69,7 @@ static bool
 sparse_codes(const SiftGranuleView *v, int c, int n, const uint16 *rows, int nrows, bool *sn, ColView *cv)
 {
 	uint32	   *sc = sift_alloc(nrows * sizeof(uint32)),
-			   *dc = sift_alloc0(n * sizeof(uint32));
+			   *dc = sift_alloc0(n * sizeof(uint32) + SIFT_VEC_PAD);
 	SiftGranuleDict *d = sift_alloc(sizeof(SiftGranuleDict));
 
 	if (!sift_granule_point_str_codes(v, c, rows, nrows, sc, sn, d))
@@ -89,7 +90,7 @@ sparse_view(const SiftStrMemo *memo, const SiftGranuleView *v, int c, int n, boo
 	if (cv->kind == SIFT_CELL_INT)
 	{
 		int64	   *sv = sift_alloc(nrows * sizeof(int64)),
-				   *iv = sift_alloc0(n * sizeof(int64));
+				   *iv = sift_alloc0(n * sizeof(int64) + SIFT_VEC_PAD);
 
 		sift_granule_point_ints(v, c, rows, nrows, sv, sn);
 		for (int j = 0; j < nrows; j++)
@@ -99,7 +100,7 @@ sparse_view(const SiftStrMemo *memo, const SiftGranuleView *v, int c, int n, boo
 	else if (cv->kind == SIFT_CELL_F8)
 	{
 		double	   *sv = sift_alloc(nrows * sizeof(double)),
-				   *fv = sift_alloc0(n * sizeof(double));
+				   *fv = sift_alloc0(n * sizeof(double) + SIFT_VEC_PAD);
 
 		sift_granule_point_f8(v, c, rows, nrows, sv, sn);
 		for (int j = 0; j < nrows; j++)
@@ -146,14 +147,16 @@ decode_view(const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView 
 		sparse_view(memo, v, c, n, codes, rows, nrows, nl, &cv);
 	else if (cv.kind == SIFT_CELL_INT)
 	{
-		int64	   *iv = sift_alloc(n * sizeof(int64));
+		int64	   *iv = sift_alloc(n * sizeof(int64) + SIFT_VEC_PAD);
+		memset(iv + n, 0, SIFT_VEC_PAD);
 
 		sift_granule_ints(v, c, iv, nl);
 		cv.i = iv;
 	}
 	else if (cv.kind == SIFT_CELL_F8)
 	{
-		double	   *fv = sift_alloc(n * sizeof(double));
+		double	   *fv = sift_alloc(n * sizeof(double) + SIFT_VEC_PAD);
+		memset(fv + n, 0, SIFT_VEC_PAD);
 
 		sift_granule_f8(v, c, fv, nl);
 		cv.f = fv;
