@@ -24,7 +24,7 @@ unclassified-walk	src/agg/exists_plan.c	quals_of	b870e3d355a64f92	Planner-time p
 unclassified-walk	src/agg/exists_plan.c	quals_of	e01fbb1fe2a9f0b1	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
 unclassified-walk	src/agg/plan/cte_hoist.c	collect_deferred_walker	46dd62bb28f0d0f1	Planner-time pass over query rtable entries collecting deferred fence RTEs.
 unclassified-walk	src/agg/plan/cte_hoist.c	collect_q_jsonb_srf_exprs	90342c023054a6e8	Planner-time pass over query rtable entries collecting JSONB SRF expressions.
-unclassified-walk	src/agg/plan/cte_read_eval.c	sift_cte_quiet_own_raises_ok	68bc975429109048	Planner-time pass over query rtable entries checking raise safety.
+unclassified-walk	src/agg/plan/cte_read_eval.c	sift_cte_quiet_own_raises_ok	3f984e790948af99	Planner-time pass over query rtable entries checking raise safety.
 unclassified-walk	src/agg/plan/cte_read_eval.c	subq_has_lateral_jsonb_srf	ca37b504ba637874	Planner-time pass over subquery rtable entries detecting lateral JSONB SRFs.
 unclassified-walk	src/agg/plan/cte_read_eval.c	tlist_raising_ok	38c478f0fff41a7b	Planner-time pass over query targetList entries checking raising expressions.
 unclassified-walk	src/agg/plan/cte_read_props.c	sift_cte_series_query_safe	87cfff638a993e23	Planner-time pass over generate_series CTE targetList entries.
@@ -45,3 +45,4 @@ unclassified-walk	src/table/f2/gcache.c	sift_f2_gcache_forget	973854f8eb19a17f	R
 lookup-walk	src/agg/unnest/test.c	probe_main_dims	df793d57da174235	bounded by SIFT_STAR_MAX_DIMS
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_distinct_ok	6baa61ab56dc42b2	bounded by SIFT_STAR_MAX_DIMS
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_rows	270bd25b2462a74e	bounded by SIFT_STAR_MAX_DIMS
+lookup-walk	src/agg/star/lazy.c	sift_star_lazy_probe	c333edbbf6c17923	Open-addressing hash table lookup with load factor capped at 0.7.

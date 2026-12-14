@@ -330,14 +330,20 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	if (parts && nd > 0)
 	{
 		sift_scope_refresh_combined(old, spec, pm, &swap, dirty, nd, src, out, SIFT_SCOPE_BUILD_STATS);
-		sift_f2_scope_refreshes.combined++;
-		SIFT_SCOPE_NOTE("combined", true);
+		if (spec->defer_rebuild == NULL || !*spec->defer_rebuild)
+		{
+			sift_f2_scope_refreshes.combined++;
+			SIFT_SCOPE_NOTE("combined", true);
+		}
 	}
 	else if (parts)
 	{
 		sift_scope_refresh_parts(old, spec, pm, &swap, src, out, SIFT_SCOPE_BUILD_STATS);
-		sift_f2_scope_refreshes.parts++;
-		SIFT_SCOPE_NOTE("parts", true);
+		if (spec->defer_rebuild == NULL || !*spec->defer_rebuild)
+		{
+			sift_f2_scope_refreshes.parts++;
+			SIFT_SCOPE_NOTE("parts", true);
+		}
 	}
 	else
 	{
@@ -436,7 +442,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		bool		defer_rebuild = false;
 		bool	   *chunk_dirty;
 
-		if (sift_f2s_par_maint_ok(storage, heap))
+		if (sift_f2s_par_maint_ok(storage, heap) && old->map_meas.n == 0)
 			spec.defer_rebuild = &defer_rebuild;
 		chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 		sift_f2s_obj_close(&rebuilt);

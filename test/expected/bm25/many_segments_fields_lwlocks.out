@@ -1,0 +1,178 @@
+-- BM25 search with fields across >= 220 immutable segments (> MAX_SIMUL_LWLOCKS = 200):
+-- segment metadata/totals loops must release seg->sr per segment rather than accumulating
+-- BUFFER_LOCK_SHARE LWLocks across segments.
+CREATE EXTENSION pg_sift_test;
+SET sift.async_maintenance = off;
+CREATE FUNCTION docs_text(title text, city text) RETURNS text LANGUAGE sql IMMUTABLE AS
+	$$ SELECT coalesce(title, '') || chr(29) || coalesce(city, '') $$;
+CREATE TABLE docs (id int PRIMARY KEY, title text, city text);
+CREATE INDEX docs_idx ON docs USING sift (docs_text(title, city)) WITH (fields = 'title,city');
+DO $$
+DECLARE
+	titles text[] := ARRAY['harbor', 'harborline', 'harborview', 'harborport', 'beacon', 'canyon', 'meadow', 'summit'];
+	cities text[] := ARRAY['north', 'south', 'east', 'west'];
+BEGIN
+	FOR i IN 1..225 LOOP
+		INSERT INTO docs VALUES (
+			i,
+			titles[1 + (i % 8)] || CASE WHEN i % 15 = 0 THEN ' harbor' ELSE '' END,
+			cities[1 + (i % 4)] || CASE WHEN i % 12 = 0 THEN ' north' ELSE '' END
+		);
+		PERFORM sift.promote('docs_idx');
+	END LOOP;
+END $$;
+SELECT count(*) >= 220 AS has_many_segments
+FROM sift._test_segment_formats('docs_idx')
+WHERE kind = 'immutable';
+ has_many_segments 
+-------------------
+ t
+(1 row)
+
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SET enable_indexscan = off;
+-- Field-scored single-term top-K
+SELECT id, title, city, round(sift.score(ctid)::numeric, 4) AS score
+FROM docs
+WHERE docs_text(title, city) @@> 'title:harbor'
+ORDER BY sift.score(ctid) DESC, id
+LIMIT 10;
+ id  |     title     |    city     | score  
+-----+---------------+-------------+--------
+ 120 | harbor harbor | north north | 1.8439
+   8 | harbor        | north       | 1.7149
+  16 | harbor        | north       | 1.7149
+  24 | harbor        | north north | 1.7149
+  32 | harbor        | north       | 1.7149
+  40 | harbor        | north       | 1.7149
+  48 | harbor        | north north | 1.7149
+  56 | harbor        | north       | 1.7149
+  64 | harbor        | north       | 1.7149
+  72 | harbor        | north north | 1.7149
+(10 rows)
+
+-- Field-scored multi-term top-K (OR and AND)
+SELECT id, title, city, round(sift.score(ctid)::numeric, 4) AS score
+FROM docs
+WHERE docs_text(title, city) @@> 'title:harbor OR city:north'
+ORDER BY sift.score(ctid) DESC, id
+LIMIT 10;
+ id  |     title     |    city     | score  
+-----+---------------+-------------+--------
+ 120 | harbor harbor | north north | 3.3816
+  24 | harbor        | north north | 3.2526
+  48 | harbor        | north north | 3.2526
+  72 | harbor        | north north | 3.2526
+  96 | harbor        | north north | 3.2526
+ 144 | harbor        | north north | 3.2526
+ 168 | harbor        | north north | 3.2526
+ 192 | harbor        | north north | 3.2526
+ 216 | harbor        | north north | 3.2526
+   8 | harbor        | north       | 3.1445
+(10 rows)
+
+SELECT id, title, city, round(sift.score(ctid)::numeric, 4) AS score
+FROM docs
+WHERE docs_text(title, city) @@> 'title:harbor AND city:north'
+ORDER BY sift.score(ctid) DESC, id
+LIMIT 10;
+ id  |     title     |    city     | score  
+-----+---------------+-------------+--------
+ 120 | harbor harbor | north north | 3.3816
+  24 | harbor        | north north | 3.2526
+  48 | harbor        | north north | 3.2526
+  72 | harbor        | north north | 3.2526
+  96 | harbor        | north north | 3.2526
+ 144 | harbor        | north north | 3.2526
+ 168 | harbor        | north north | 3.2526
+ 192 | harbor        | north north | 3.2526
+ 216 | harbor        | north north | 3.2526
+   8 | harbor        | north       | 3.1445
+(10 rows)
+
+-- Field-scored prefix top-K
+SELECT id, title, city, round(sift.score(ctid)::numeric, 4) AS score
+FROM docs
+WHERE docs_text(title, city) @@> 'title:harb*'
+ORDER BY sift.score(ctid) DESC, id
+LIMIT 10;
+ id  |     title     |    city     | score  
+-----+---------------+-------------+--------
+ 120 | harbor harbor | north north | 0.8640
+   1 | harborline    | south       | 0.8035
+   2 | harborview    | east        | 0.8035
+   3 | harborport    | west        | 0.8035
+   8 | harbor        | north       | 0.8035
+   9 | harborline    | south       | 0.8035
+  10 | harborview    | east        | 0.8035
+  11 | harborport    | west        | 0.8035
+  16 | harbor        | north       | 0.8035
+  17 | harborline    | south       | 0.8035
+(10 rows)
+
+-- Wide prefix (deferred tail / wmemo / prefix union across >= 220 segments)
+BEGIN;
+SET LOCAL sift.max_expansions = 2;
+SELECT id, title, city, round(sift.score(ctid)::numeric, 4) AS score
+FROM docs
+WHERE docs_text(title, city) @@> 'title:harb*'
+ORDER BY sift.score(ctid) DESC, id
+LIMIT 10;
+ id  |     title     |    city     | score  
+-----+---------------+-------------+--------
+ 120 | harbor harbor | north north | 0.8640
+   1 | harborline    | south       | 0.8035
+   2 | harborview    | east        | 0.8035
+   3 | harborport    | west        | 0.8035
+   8 | harbor        | north       | 0.8035
+   9 | harborline    | south       | 0.8035
+  10 | harborview    | east        | 0.8035
+  11 | harborport    | west        | 0.8035
+  16 | harbor        | north       | 0.8035
+  17 | harborline    | south       | 0.8035
+(10 rows)
+
+COMMIT;
+-- Exact count agreement with sequential scan
+WITH idx_counts AS (
+	SELECT q,
+	       (SELECT count(*) FROM docs WHERE docs_text(title, city) @@> q) AS n_idx
+	FROM unnest(ARRAY['title:harbor', 'title:harbor OR city:north', 'title:harbor AND city:north', 'title:harb*']) AS q
+)
+SELECT q, n_idx FROM idx_counts ORDER BY q;
+              q              | n_idx 
+-----------------------------+-------
+ title:harb*                 |   121
+ title:harbor                |    42
+ title:harbor AND city:north |    30
+ title:harbor OR city:north  |    68
+(4 rows)
+
+RESET enable_seqscan;
+RESET enable_bitmapscan;
+RESET enable_indexscan;
+SET sift.enable_scan = off;
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+WITH seq_counts AS (
+	SELECT q,
+	       (SELECT count(*) FROM docs WHERE docs_text(title, city) @@> q) AS n_seq
+	FROM unnest(ARRAY['title:harbor', 'title:harbor OR city:north', 'title:harbor AND city:north', 'title:harb*']) AS q
+)
+SELECT q, n_seq FROM seq_counts ORDER BY q;
+              q              | n_seq 
+-----------------------------+-------
+ title:harb*                 |   121
+ title:harbor                |    42
+ title:harbor AND city:north |    30
+ title:harbor OR city:north  |    68
+(4 rows)
+
+RESET sift.enable_scan;
+RESET enable_indexscan;
+RESET enable_bitmapscan;
+RESET sift.async_maintenance;
+DROP TABLE docs;
+DROP FUNCTION docs_text(text, text);
+DROP EXTENSION pg_sift_test;

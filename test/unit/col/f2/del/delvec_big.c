@@ -17,6 +17,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/maint/sched.h"
+#include "core/meta_peek.h"
 #include "core/xlog.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -58,9 +59,17 @@ sift_crc32c(const void *data, Size len)
 	return crc;
 }
 
+uint16
+sift_meta_resolve_minor(Relation rel)
+{
+	return SIFT_F2_FMT_2_3;
+}
+
 void
 sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags)
 {
+	SIFT_CHECK(target_minor == SIFT_F2_FMT_2_3);
+	SIFT_CHECK(add_compat_flags == SIFT_F23_DV_V2);
 }
 
 void
@@ -400,7 +409,7 @@ run_delta_gran65536(void *arg)
 		const char *v2bytes = (const char *) v2h;
 		const uint32 v2_ent_off = sift_dv_entries_off(v2bytes);
 		const uint32 drop = v2_ent_off - (uint32) sizeof(SiftDvHeaderData);
-		const uint32 v1_len = v2h->stream_len - drop;
+		const uint32 base_stream_len = v2h->stream_len - drop;
 		Page		p0 = buf_storage + (Size) (desc.dv_blk - STREAM_BASE_BLK) * BLCKSZ;
 		char	   *dst = SiftPageGetData(p0);
 		SiftDvHeaderData *v1h = (SiftDvHeaderData *) dst;
@@ -409,8 +418,8 @@ run_delta_gran65536(void *arg)
 		*v1h = *v2h;
 		v1h->version = SIFT_DV_VERSION;
 		v1h->flags &= ~SIFT_DV_FLAG_HAS_COV;
-		v1h->stream_len = v1_len;
-		memcpy(dst + sizeof(SiftDvHeaderData), v2bytes + v2_ent_off, v1_len - sizeof(SiftDvHeaderData));
+		v1h->stream_len = base_stream_len;
+		memcpy(dst + sizeof(SiftDvHeaderData), v2bytes + v2_ent_off, base_stream_len - sizeof(SiftDvHeaderData));
 		for (uint32 i = 0; i < v1h->ndirty_granules; i++)
 		{
 			if (ent[i].payload_off != 0)
@@ -418,8 +427,8 @@ run_delta_gran65536(void *arg)
 			if (ent[i].xmax_off != 0)
 				ent[i].xmax_off -= drop;
 		}
-		v1h->crc32c = sift_crc32c(dst + 12, v1_len - 12);
-		SiftPageSetUsed(p0, v1_len);
+		v1h->crc32c = sift_crc32c(dst + 12, base_stream_len - 12);
+		SiftPageSetUsed(p0, base_stream_len);
 		img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
 	}
 	nregistered = 0;

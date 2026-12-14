@@ -327,11 +327,26 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 
 static void bind_params(SiftAggState *st);
 
+/* Payload column count for star-open ordering so superset arms publish shared dims before subset arms. */
+static int
+star_open_rank(const SiftAggState *owner)
+{
+	const SiftAggExt *x = owner->spec->ext;
+	int			npay = 0;
+
+	if (owner->star == NULL || x == NULL)
+		return -1;
+	for (int d = 0; d < x->ndims; d++)
+		npay += x->dim[d].npay;
+	return npay;
+}
+
 /* One pass for the arms of the cohort that this node leads: the groups of each are done when its node is asked */
 static void
 agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 {
 	SiftAggState **alone = palloc_array(SiftAggState *, c->narms);
+	int		   *order = palloc_array(int, c->narms);
 	SiftAggScanArm *arms;
 	int			nkeys,
 				nalone = 0;
@@ -340,15 +355,33 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 
 	for (int i = 0; i < c->narms; i++)
 	{
+		const int	rank = star_open_rank(c->arms[i]->owner);
+		int			j = i;
+
+		while (j > 0 && star_open_rank(c->arms[order[j - 1]]->owner) < rank)
+		{
+			order[j] = order[j - 1];
+			j--;
+		}
+		order[j] = i;
+	}
+	for (int k = 0; k < c->narms; k++)
+	{
+		const int	i = order[k];
 		SiftAggState *owner = c->arms[i]->owner;
 
-		if (!star_fits_pass(owner) || !sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources))
-			alone[nalone++] = owner;
-		else
+		if (star_fits_pass(owner) && sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources))
 			keep = bms_add_member(keep, i);
 	}
-	if (c->narms - nalone == 1)
-		alone[nalone++] = c->arms[bms_singleton_member(keep)]->owner;
+	pfree(order);
+	if (bms_membership(keep) != BMS_MULTIPLE)
+	{
+		bms_free(keep);
+		keep = NULL;
+	}
+	for (int i = 0; i < c->narms; i++)
+		if (!bms_is_member(i, keep))
+			alone[nalone++] = c->arms[i]->owner;
 	fused = sift_agg_fuse_keep(c, keep);
 	bms_free(keep);
 	for (int i = 0; i < nalone; i++)

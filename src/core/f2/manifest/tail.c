@@ -483,16 +483,23 @@ plan_tails(Relation rel, const SiftPlanSnapshot **plan_p, MemoryContext mcxt, Ta
 			{
 				if (read.meta == InvalidBuffer)
 					publish = sift_manifest_publish_lock(rel, LW_SHARED);
-				*plan_p = plan = sift_plan_cache_get(rel, mcxt);
+				m = sift_mf_read_meta(&read, NULL, NULL);
+				meta = sift_col_meta_shm(rel, &m);
+				*plan_p = plan = sift_plan_cache_get_meta(rel, &meta, mcxt);
 			}
 		}
 		else if (current_manifest_ver(&read) != plan->manifest_version &&
 			(mode == TAIL_STATS || !snapshot_entries_match(&read, plan)))
 		{
+			SiftColMetaPageData m;
+			SiftShmIndexMeta meta;
+
 			/* A standby or a nested locked read already holds Block 0 across the refresh. */
 			if (read.meta == InvalidBuffer)
 				publish = sift_manifest_publish_lock(rel, LW_SHARED);
-			*plan_p = plan = sift_plan_cache_get(rel, mcxt);
+			m = sift_mf_read_meta(&read, NULL, NULL);
+			meta = sift_col_meta_shm(rel, &m);
+			*plan_p = plan = sift_plan_cache_get_meta(rel, &meta, mcxt);
 		}
 		tails = MemoryContextAllocZero(mcxt, Max(plan->npartitions, 1) * sizeof(*tails));
 		read_plan_tails(rel, plan, mcxt, mode, match, arg, tails);

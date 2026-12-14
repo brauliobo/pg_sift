@@ -367,6 +367,7 @@
 	X(scope_refresh_part_local_pcontrib_merge_sources_visits, scope_refresh_part_local, count, observed, sum, visit, "pcontrib_merge_sources.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_pcontrib_merge_sources", "") \
 	X(scope_refresh_part_local_pcw_copy_key_filtered_visits, scope_refresh_part_local, count, observed, sum, visit, "pcw_copy_key_filtered.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_pcw_copy_key_filtered", "") \
 	X(scope_refresh_part_local_pcw_finish_visits, scope_refresh_part_local, count, observed, sum, visit, "pcw_finish.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_pcw_finish", "") \
+	X(scope_refresh_part_local_pcw_init_budget_visits, scope_refresh_part_local, count, observed, sum, visit, "pcw_init_budget.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_pcw_init_budget", "") \
 	X(scope_refresh_part_local_refresh_all_parts_dirty_visits, scope_refresh_part_local, count, observed, sum, visit, "refresh_all_parts_dirty.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_refresh_all_parts_dirty", "") \
 	X(scope_refresh_part_local_sbld_pcontrib_fold_key_visits, scope_refresh_part_local, count, observed, sum, visit, "sbld_pcontrib_fold_key.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_sbld_pcontrib_fold_key", "") \
 	X(scope_refresh_part_local_sbld_pcontrib_prepare_visits, scope_refresh_part_local, count, observed, sum, visit, "sbld_pcontrib_prepare.visits", NULL, "report", "col/f2/cube/part_contrib.c@sift_sbld_pcontrib_prepare", "") \
@@ -386,6 +387,7 @@
 	X(scope_build_windows_fold_key_visits, scope_build_windows, count, observed, sum, visit, "fold_key.visits", NULL, "report", "col/f2/cube/build_run.c@fold_key", "") \
 	X(scope_build_windows_save_time_visits, scope_build_windows, count, observed, sum, visit, "save_time.visits", NULL, "report", "col/f2/cube/build_time.c@save_time", "") \
 	X(scope_build_windows_merge_time_visits, scope_build_windows, count, observed, sum, visit, "merge_time.visits", NULL, "report", "col/f2/cube/build_time.c@merge_time", "") \
+	X(scope_build_windows_sbld_key_reset_cb_visits, scope_build_windows, count, observed, sum, visit, "sbld_key_reset_cb.visits", NULL, "report", "col/f2/cube/build_time.c@sift_sbld_key_reset_cb", "") \
 	X(scope_build_windows_sbld_unspill_visits, scope_build_windows, count, observed, sum, visit, "sbld_unspill.visits", NULL, "report", "col/f2/cube/evict.c@sift_sbld_unspill", "") \
 	X(scope_build_windows_sort_batch_visits, scope_build_windows, count, observed, sum, visit, "sort_batch.visits", NULL, "report", "col/f2/cube/pool.c@sort_batch", "") \
 	X(scope_build_windows_sort_merge_visits, scope_build_windows, count, observed, sum, visit, "sort_merge.visits", NULL, "report", "col/f2/cube/pool.c@sort_merge", "") \

@@ -214,10 +214,20 @@ merge_fan_in(const SiftScopeBuild *b)
 	return (uint32) Max(2, Min(SIFT_SCOPE_SPILL_SLOTS, b->budget / (4 * (Size) RUN_POOL_BLK)));
 }
 
+static uint64
+sbld_pool_limit(const SiftScopeBuild *b)
+{
+	const uint64 def = Max(temp_file_limit == 0 ? b->budget : b->budget / 8, (uint64) BLCKSZ);
+
+	if (temp_file_limit != 0 && b->spec.pool_limit > 0)
+		return Max(Min(b->spec.pool_limit, def), (uint64) BLCKSZ);
+	return def;
+}
+
 static void
 raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 {
-	const uint64 pool_limit = Max(temp_file_limit == 0 ? b->budget : b->budget / 8, (uint64) BLCKSZ);
+	const uint64 pool_limit = sbld_pool_limit(b);
 
 	sift_scpool_init_blk(p, b->run_cx, pool_limit, RUN_POOL_BLK, merge_fan_in(b));
 	sift_scpool_attach_budget(p, b->pool_budget);
@@ -227,7 +237,7 @@ raw_pool_init(SiftScopeBuild *b, SiftScopePool *p)
 void
 sift_sbld_state_begin(SiftScopeBuild *b)
 {
-	const uint64 pool_limit = Max(temp_file_limit == 0 ? b->budget : b->budget / 8, (uint64) BLCKSZ);
+	const uint64 pool_limit = sbld_pool_limit(b);
 
 	b->local_pool_budget = (SiftScopePoolBudget) {.limit = b->budget};
 	b->pool_budget = b->spec.pool_budget != NULL ? b->spec.pool_budget : &b->local_pool_budget;

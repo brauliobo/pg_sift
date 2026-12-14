@@ -270,7 +270,9 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		const bool	any_row = !non_empty && !outer && outer_first && o->param_info == NULL &&
 			sift_agg_dim_provably_non_empty(root, o_rels, true);
 
-		if (preserved_merge && bms_membership(o_rels) == BMS_SINGLETON)
+		if (preserved_merge && bms_membership(o_rels) == BMS_SINGLETON &&
+			!(any_row && ((const MergePath *) jp)->innersortkeys != NIL &&
+			  join_outer_keys_non_null(root, ((const MergePath *) jp)->path_mergeclauses, o_rels)))
 		{
 			const List *clauses = ((const MergePath *) jp)->path_mergeclauses;
 

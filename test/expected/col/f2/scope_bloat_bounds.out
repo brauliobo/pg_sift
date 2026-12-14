@@ -299,6 +299,12 @@ SELECT pg_temp.sb_cycle(8) IS NOT NULL AS c8;
 (1 row)
 
 VACUUM sb_facts;
+SELECT txid_current() > 0 AS drained_xid;
+ drained_xid 
+-------------
+ t
+(1 row)
+
 SELECT sift._test_f2_reclaim('sb_facts_idx') >= 0 AS drained_after_cycles;
  drained_after_cycles 
 ----------------------

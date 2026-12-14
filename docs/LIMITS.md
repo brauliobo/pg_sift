@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `ae321a2fcc43ccb47f2e078c237adc833ce5f3a88b4cdd0141cb8543259fb88d`.
+Schema 1, `08145a297c5058ed6f04e8bfc72b8564f838a32fe4a3a7b09320bd5cbf754127`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -604,6 +604,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.refresh.part_local` | `pcontrib_merge_sources.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcontrib_merge_sources` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcw_copy_key_filtered.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcw_copy_key_filtered` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `pcw_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcw_finish` | `scope_refresh/part_local` |
+| `scope.refresh.part_local` | `pcw_init_budget.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_pcw_init_budget` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `refresh_all_parts_dirty.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_refresh_all_parts_dirty` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `sbld_pcontrib_fold_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_sbld_pcontrib_fold_key` | `scope_refresh/part_local` |
 | `scope.refresh.part_local` | `sbld_pcontrib_prepare.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/part_contrib.c@sift_sbld_pcontrib_prepare` | `scope_refresh/part_local` |
@@ -623,6 +624,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.build.windows` | `fold_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@fold_key` | `scope_build/windows` |
 | `scope.build.windows` | `save_time.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_time.c@save_time` | `scope_build/windows` |
 | `scope.build.windows` | `merge_time.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_time.c@merge_time` | `scope_build/windows` |
+| `scope.build.windows` | `sbld_key_reset_cb.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_time.c@sift_sbld_key_reset_cb` | `scope_build/windows` |
 | `scope.build.windows` | `sbld_unspill.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/evict.c@sift_sbld_unspill` | `scope_build/windows` |
 | `scope.build.windows` | `sort_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pool.c@sort_batch` | `scope_build/windows` |
 | `scope.build.windows` | `sort_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pool.c@sort_merge` | `scope_build/windows` |

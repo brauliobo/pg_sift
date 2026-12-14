@@ -78,6 +78,8 @@ int
 sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month)
 {
 	const int	leaf = leaf_of(r, c);
+	const bool	jtype = c->jtype || sift_agg_vatt_is_type(c->attno);
+	const bool	jint = c->jint || sift_agg_vatt_is_int_cast(c->attno);
 	const char *key;
 	int			keylen;
 
@@ -93,16 +95,16 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool 
 		return presence_col(u, r, leaf);
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].leaf == leaf && !u->cols[i].member && u->cols[i].mask == 0 && u->cols[i].month == month &&
-			u->cols[i].jint == c->jint && u->cols[i].jtype == c->jtype)
+			u->cols[i].jint == jint && u->cols[i].jtype == jtype)
 			return i;
 	sift_f2_unnest_grow_cols(u);
-	if (c->jtype)
+	if (jtype)
 	{
 		u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = SAGG_C_TEXT,.jtype = true,.jbase = jbase_of(&r->schema->cols[leaf]),.typid = TEXTOID,.read = true};
 		return u->ncols++;
 	}
 	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_unnest_class(c->typid),.month = month,.json = (c->jleaf > 0 || sift_agg_vatt_is_json(c->attno)) && !sift_col_def_arrlen_lane(&r->schema->cols[leaf]),.typid = c->typid,
-		.jint = c->jint || sift_agg_vatt_is_int_cast(c->attno),.read = true};
+		.jint = jint,.read = true};
 	if (r->key_leaf[leaf] && sift_f2_def_top_key(&r->schema->cols[leaf], &key, &keylen))
 	{
 		u->cols[u->ncols].json = true;

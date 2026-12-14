@@ -96,12 +96,20 @@ extern bool sift_pcontrib_load_cold(const SiftScopeMeta *old, const SiftScopeL2R
 									SiftScopeCubeAcc **kept_all, SiftScopeMonthTable **kept_months,
 									SiftScopeDayTable **kept_days, SiftKeyExcl **kept_excl);
 
+typedef struct SiftPcwPools
+{
+	MemoryContextCallback reset_cb;
+	SiftScopePool blob_pool;
+	SiftScopePool dir_pool;
+	SiftScopeSort entry_sort;
+} SiftPcwPools;
+
 typedef struct SiftPartContribWriter
 {
 	MemoryContext cx;
+	MemoryContext own_cx;
 	SiftScopePoolBudget local_budget;
-	SiftScopePool blob_pool;
-	SiftScopeSort entry_sort;
+	SiftPcwPools *p;
 	uint64		pool_inline;
 	uint32		nentries;
 	bool		inited;
@@ -110,6 +118,7 @@ typedef struct SiftPartContribWriter
 extern void sift_pcw_init(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline);
 extern void sift_pcw_init_budget(SiftPartContribWriter *w, MemoryContext cx, uint64 pool_inline, SiftScopePoolBudget *budget);
 extern void sift_pcw_close(SiftPartContribWriter *w);
+extern void sift_pcw_abort(SiftPartContribWriter *w);
 extern void sift_pcw_add_bytes(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id,
 							   const char *bytes, uint32 len);
 extern void sift_pcw_copy_section(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id,

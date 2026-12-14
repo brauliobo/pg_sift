@@ -133,6 +133,7 @@ memo_name(const SiftPlan *p, const EvalLeaf *l, uint32 *len)
 		uint64		sum_dl;
 
 		sift_seg_live_totals(p->seg[s], &mp.live_ndocs, &sum_dl);
+		sift_sr_release(&p->seg[s]->sr);
 		memcpy(w, &mp, sizeof(mp));
 		w += sizeof(mp);
 	}

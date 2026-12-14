@@ -25,6 +25,7 @@
 #include "core/f2/meta.h"
 #include "core/limits.h"
 #include "core/maint/sched.h"
+#include "core/meta_peek.h"
 #include "core/xlog.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -55,9 +56,10 @@ sift_crc32c(const void *data, Size len)
 	return crc;
 }
 
-void
-sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags)
+uint16
+sift_meta_resolve_minor(Relation rel)
 {
+	return SIFT_F2_FMT_2_1;
 }
 
 MemoryContext

@@ -1,5 +1,5 @@
--- VACUUM refreshes retired granules, new parts and changed members in one pass, even for a bulk synchronisation of thousands of members. A forced merge that replaces every covered part rebuilds
--- the summary. A summary opened while a compaction commits is read again, and when its parts are gone the read is the join's. Every key's rows are those of the join.
+-- VACUUM refreshes retired granules, new parts and changed members; a bulk synchronisation touching every panel and granule defers to a full rebuild without double-counting combined. A forced merge
+-- that replaces every covered part rebuilds the summary. A summary opened while a compaction commits is read again, and when its parts are gone the read is the join's. Every key's rows are those of the join.
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -32,8 +32,7 @@ UPDATE members SET panel = panel % 20 + 1 WHERE member BETWEEN 2000 AND 2400;
 SELECT sift._test_f2_scope_current('facts_s', 0) AS current_before_vacuum;
 VACUUM facts;
 SELECT sift._test_f2_scope_current('facts_s', 0) AS current_after_vacuum, key_diff('facts_s') AS key_differences;
-SELECT (regexp_match(counters('facts_s'), 'refreshes=(\d+)/(\d+)/(\d+) combined=(\d+)'))[1]::int AS full_rebuilds_after_build_is_zero_or_one,
-       (regexp_match(counters('facts_s'), 'combined=(\d+)'))[1]::int >= 1 AS combined_refresh_taken;
+SELECT counters('facts_s') AS refreshes_after_bulk_sync;
 -- the answers of the node after the refresh
 CREATE FUNCTION answer(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE a text; b text; plan text := ''; l text;

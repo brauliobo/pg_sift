@@ -95,6 +95,7 @@ union_seg(SiftPlan *p, EvalLeaf *l, int s, int min_bound, uint8 *left_out)
 	t->len = l->widelen;
 	l->nterms[s] = t->info.df > 0;
 	l->terms[s] = t;
+	sift_sr_release(&p->seg[s]->sr);
 }
 
 void

@@ -220,6 +220,7 @@ struct SiftScopeBuild
 	SiftEntityMonthAcc *em;		/* shared per-entity monthly summary accumulator */
 	MemoryContextCallback reset_cb;
 	MemoryContextCallback run_cb;
+	MemoryContextCallback key_cb;
 	bool		closed;
 #ifdef SIFT_TESTING
 	uint64		directory_hash;
@@ -313,6 +314,7 @@ extern void sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k);
 /* Brings the bytes the build counts for a key and the eviction heaps up to what the key holds now */
 extern void sift_sbld_account(SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_end_close(EndWork *w, SiftScopeSort *parts, void (*close_file) (BufFile *volatile *));
+extern void sift_sbld_key_reset_cb(void *arg);
 struct SiftEmitStream;
 extern void sift_sbld_time_cut(SiftScopeBuild *b, KeyAcc *k, bool finish);
 extern void sift_sbld_time_emit(SiftScopeBuild *b, struct SiftEmitStream *st, KeyAcc *k, SiftKeyRec *rec);

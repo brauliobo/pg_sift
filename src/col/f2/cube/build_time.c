@@ -3,6 +3,7 @@
 #include "core/cmp.h"
 #include "storage/fd.h"
 #include "col/f2/cube/build_int.h"
+#include "core/tempfile.h"
 #include "col/f2/cube/emit_stream.h"
 
 typedef struct TimeCell
@@ -310,5 +311,13 @@ sift_sbld_end_close(EndWork *w, SiftScopeSort *parts, void (*close_file) (BufFil
 	close_sort(&w->ordered, close_file);
 	close_sort(&w->time.order, close_file);
 	close_sort(&w->remap, close_file);
-	close_sort(parts, close_file);
+	if (parts != NULL)
+		close_sort(parts, close_file);
+}
+
+void
+sift_sbld_key_reset_cb(void *arg)
+{
+	sift_phase_visit(sift_resource_id(scope_build_windows, sbld_key_reset_cb_visits, count));
+	sift_sbld_end_close(&((SiftScopeBuild *) arg)->end_work, NULL, sift_buffile_close);
 }

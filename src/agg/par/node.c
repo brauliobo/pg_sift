@@ -123,6 +123,7 @@ lookup_keys(SiftAggParNode *pn)
 static Size
 lookup_read(SiftAggParNode *pn)
 {
+	sift_agg_star_no_lazy(pn->star);
 	pn->alone = sift_agg_star_open(pn->star, 0, (uint32) pn->nsources) != SSO_SCAN || !sift_agg_star_one_pass(pn->star);
 	if (pn->alone)
 	{

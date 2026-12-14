@@ -257,13 +257,45 @@ values_src_of(PlannerInfo *root, Relids rels, bool need_any_row, ValuesSrc *src)
 	return false;
 }
 
+static bool
+series_out_non_null(const Node *n)
+{
+	n = strip_relabel(n);
+	if (n != NULL && (IsA(n, Var) || const_non_null(unconstify(Node *, n))))
+		return true;
+	if (n != NULL && IsA(n, FuncExpr) && list_length(((const FuncExpr *) n)->args) == 1)
+	{
+		const Oid	fid = ((const FuncExpr *) n)->funcid;
+
+		if (fid == F_TIMESTAMPTZ_DATE || fid == F_TIMESTAMP_DATE ||
+			fid == F_DATE_TIMESTAMPTZ || fid == F_DATE_TIMESTAMP)
+		{
+			const Node *a = strip_relabel(linitial(((const FuncExpr *) n)->args));
+
+			return a != NULL && (IsA(a, Var) || const_non_null(unconstify(Node *, a)));
+		}
+	}
+	return 0;
+}
+
 /* True if rels is an unfiltered VALUES list (or CTE/subquery over one) or non-empty generate_series guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
 bool
 sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_row)
 {
-	ValuesSrc	src;
+	ValuesSrc	src = {0};
 	bool		ok = values_src_of(root, rels, need_any_row, &src);
 
+	if (!ok && !need_any_row && src.nqueries == 0)
+		values_src_of(root, rels, true, &src);
+	if (!ok && src.nqueries > 0)
+	{
+		const Query *q = src.queries[src.nqueries - 1];
+
+		ok = sift_cte_series_nonempty(q, NIL) &&
+			(need_any_row || (list_length(q->targetList) == 1 &&
+							  !linitial_node(TargetEntry, q->targetList)->resjunk &&
+							  series_out_non_null((const Node *) linitial_node(TargetEntry, q->targetList)->expr)));
+	}
 	if (!ok && bms_membership(rels) == BMS_SINGLETON)
 	{
 		const Index rti = bms_singleton_member(rels);
@@ -299,6 +331,10 @@ sift_agg_dim_expr_non_null(PlannerInfo *root, const Node *expr, Relids dim_rels)
 	{
 		const FuncExpr *f = (const FuncExpr *) s;
 
+		if ((f->funcid == F_TIMESTAMPTZ_DATE || f->funcid == F_TIMESTAMP_DATE ||
+			 f->funcid == F_DATE_TIMESTAMPTZ || f->funcid == F_DATE_TIMESTAMP) &&
+			list_length(f->args) == 1)
+			return sift_agg_dim_expr_non_null(root, linitial(f->args), dim_rels);
 		return !f->funcvariadic &&
 			(f->funcid == F_JSONB_BUILD_ARRAY_ANY || f->funcid == F_JSON_BUILD_ARRAY_ANY ||
 			 f->funcid == F_JSONB_BUILD_OBJECT_ANY || f->funcid == F_JSON_BUILD_OBJECT_ANY ||
@@ -618,7 +654,7 @@ nest_dim_provably_non_empty(PlannerInfo *root, const NestPath *np, const ValuesS
 bool
 sift_agg_join_dim_provably_non_empty(PlannerInfo *root, const JoinPath *jp, Relids o_rels)
 {
-	ValuesSrc	src;
+	ValuesSrc	src = {0};
 
 	if (!values_src_of(root, o_rels, false, &src))
 		return false;
@@ -643,7 +679,7 @@ sift_agg_join_dim_provably_non_empty(PlannerInfo *root, const JoinPath *jp, Reli
 bool
 sift_agg_shape_dim_provably_non_empty(PlannerInfo *root, const SiftAggJoinDim *jd)
 {
-	ValuesSrc	src;
+	ValuesSrc	src = {0};
 
 	if (!values_src_of(root, jd->rels, false, &src))
 		return false;

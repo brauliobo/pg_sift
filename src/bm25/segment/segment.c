@@ -56,6 +56,7 @@ seg_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, bool onc
 	seg->dict = sift_dict_open_fmt(&seg->sr, h, seg->fmt >= SIFT_SEGFMT_F21, mcxt);
 	if (seg->fmt >= SIFT_SEGFMT_LIVEROWS && (entry->flags & SIFT_SEG_DIRTY))
 		sift_dict_track_slots(seg->dict);
+	sift_sr_release(&seg->sr);
 	MemoryContextSwitchTo(old);
 	return seg;
 }
@@ -291,6 +292,7 @@ docmap(SiftSegment *seg)
 		docmap_read(seg, dm, handle);
 	dm->cur = -1;
 	seg->docmap = dm;
+	sift_sr_release(&seg->sr);
 	return dm;
 }
 

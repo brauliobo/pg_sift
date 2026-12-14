@@ -634,6 +634,7 @@ bind_segment_totals(SiftPlan *p, const void *shared)
 			sift_seg_live_totals(p->seg[s], &n, &sum);
 			p->seg_ndocs += n;
 			p->seg_sum_dl += sum;
+			sift_sr_release(&p->seg[s]->sr);
 		}
 	p->stats.ndocs = p->seg_ndocs;
 	p->stats.avgdl = p->seg_sum_dl;

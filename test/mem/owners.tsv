@@ -110,10 +110,10 @@ agg/exec.c	allocate callback loop*3	agg_begin
 agg/exec.c	allocate loop	begin_star
 agg/exec.c	allocate*2	agg_totals
 agg/exec.c	allocate*2 loop*2	run_fused_unnest
-agg/exec.c	allocate*2 loop*5	agg_run_fused
+agg/exec.c	allocate*3 loop*8	agg_run_fused
 agg/exec.c	callback	agg_exec agg_par_estimate agg_par_initialize agg_par_reinitialize agg_par_worker agg_rescan agg_shutdown
 agg/exec.c	callback loop	agg_end
-agg/exec.c	loop	agg_batch_next agg_fetch_end agg_fusable agg_group_next agg_run_rows agg_scan_rows bind_params finish_arms require_formats
+agg/exec.c	loop	agg_batch_next agg_fetch_end agg_fusable agg_group_next agg_run_rows agg_scan_rows bind_params finish_arms require_formats star_open_rank
 agg/exec/explain.c	callback	exec_agg_explain
 agg/exec/scan.c	allocate	agg_scan_source
 agg/exec/scan.c	allocate*2 loop	rewrite_count_rows_spec
@@ -3473,7 +3473,7 @@ col/f2/build/validate.c	allocate loop*3 write	plan_validation
 col/f2/build/validate.c	loop	insert_candidates scan_range sift_f2_validate_concurrent validate_parallel
 col/f2/build/validate.c	loop read	claim_word
 col/f2/build/validate.c	loop*2	collect_candidates scan_candidates
-col/f2/cache.c	allocate	build cache_init pin sift_f2_manifest_meta sift_plan_cache_directory
+col/f2/cache.c	allocate	build cache_init pin plan_meta_table sift_plan_cache_directory
 col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
 col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count sift_plan_cache_nparts
 col/f2/cache.c	loop*2	part_still_at

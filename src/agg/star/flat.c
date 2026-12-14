@@ -93,7 +93,9 @@ sift_star_dim_flat_write(const SiftStarDim *d, char *dst)
 	SiftStarDim *head = (SiftStarDim *) dst;
 	FlatAt		f = {dst, MAXALIGN(sizeof(SiftStarDim))};
 
+	Assert(d->lazy == NULL);
 	*head = *d;
+	head->lazy = NULL;
 	each_array(head, put_array, &f);
 }
 
@@ -101,6 +103,7 @@ void
 sift_star_dim_flat_map(SiftStarDim *d, const char *src)
 {
 	*d = *(const SiftStarDim *) src;
+	d->lazy = NULL;
 	each_array(d, map_array, (void *) src);
 	d->shared_matches = d->matched != NULL;
 }

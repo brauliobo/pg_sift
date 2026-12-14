@@ -8,7 +8,7 @@
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-tmp=$(mktemp -d "${SIFT_TMP:-${TMPDIR:-/tmp}}/pgtest-bisect.XXXXXX")
+tmp=$(mktemp -d "${SIFT_TMP:-${TMPDIR:-/tmp}}/pgtest-bisect.XXXXXX") || exit 1
 bin=$tmp/bin calls=$tmp/calls out=$tmp/out
 export SIFT_TMP=$tmp/cluster SIFT_PORT=${SIFT_PORT:-56100} STUB_CALLS=$calls STUB_LOG=$tmp/cluster/postgres.log PATH=$bin:$PATH
 fail=0 pm=

@@ -204,6 +204,7 @@ SELECT pg_temp.sb_cycle(7) IS NOT NULL AS c7;
 VACUUM sb_facts;
 SELECT pg_temp.sb_cycle(8) IS NOT NULL AS c8;
 VACUUM sb_facts;
+SELECT txid_current() > 0 AS drained_xid;
 SELECT sift._test_f2_reclaim('sb_facts_idx') >= 0 AS drained_after_cycles;
 
 SELECT max(rel_bytes::numeric / greatest(live_bytes, 1)) <= 2.2 AS peak_bloat_bounded,
