@@ -23,6 +23,7 @@
 #include "agg/stats.h"
 #include "col/f1/am.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/dispatch.h"
 #include "core/hash.h"
 #include "core/ring.h"
@@ -87,7 +88,7 @@ static HTAB *by_rel;
 static HTAB *asks;
 static MemoryContext cache_cx;
 static Size cache_bytes;
-static dlist_head lru = DLIST_STATIC_INIT(lru);
+static SiftPinLru lru;
 
 #ifdef SIFT_TESTING
 SiftStreamDictStats sift_stream_dict_stats;
@@ -169,7 +170,7 @@ dict_unpin(void *arg)
 	else
 	{
 		e->used = sift_cache_tick();
-		dlist_push_tail(&lru, &e->node);
+		sift_lru_add(&lru, &e->node, false);
 	}
 }
 
@@ -326,12 +327,12 @@ sift_cdict_retire(Relation index, const SiftDirSnapshot *snap)
 static DictEnt *
 dict_victim(void)
 {
-	if (dlist_is_empty(&lru))
+	if (dlist_is_empty(&lru.eligible))
 		return NULL;
 #ifdef SIFT_CACHE_PROBE
 	SIFT_CACHE_PROBE(victim_probes);
 #endif
-	return dlist_head_element(DictEnt, node, &lru);
+	return sift_lru_first(&lru, DictEnt, node);
 }
 
 static uint64
@@ -359,7 +360,7 @@ dict_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &lru)
+	dlist_foreach_modify(it, &lru.eligible)
 		dict_drop(dlist_container(DictEnt, node, it.cur));
 	if (asks != NULL)
 		sift_cache_destroy_hash(asks);
@@ -447,7 +448,7 @@ dict_insert(const DictKey *k, MemoryContext cx, void *obj, Size size, MemoryCont
 	else
 	{
 		e->pins = 0;
-		dlist_push_tail(&lru, &e->node);
+		sift_lru_add(&lru, &e->node, false);
 	}
 	return e;
 }

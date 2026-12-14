@@ -18,6 +18,8 @@
 #define SIFT_TBL_F2_COL_DELTA_H
 
 #include "postgres.h"
+#include "core/bounds.h"
+#include "core/cache_lru.h"
 
 #include "access/tableam.h"
 #include "access/transam.h"
@@ -430,6 +432,7 @@ typedef struct SiftColDeltaPartMap
 	uint64		npatches;		/* of patch_pool */
 	char	   *strpool;		/* the bytes of the strings of the patches */
 	MemoryContext cx;			/* of a shared map: the context that holds all of it, under the cache of core/cachebudget.h; NULL for a map one owner frees */
+	SiftLruHold *owners[2];		/* the two snapshot kinds can share a map */
 	uint32		refcnt;			/* of a shared map: its holders */
 	struct SiftColDeltaPartMap *under;	/* the shared map this one lies over and holds, its granules the under of grans; NULL: the map holds every patch itself */
 	int			nlayers;		/* 1 + those of under */
@@ -475,10 +478,14 @@ extern void sift_col_delta_collect_record(SiftColDeltaCollector *c, const uint8 
 static inline SiftColDeltaPartMap *
 sift_col_delta_part_map_ref(SiftColDeltaPartMap *map)
 {
+	sift_phase_visit(sift_resource_id(core_cache_eviction, col_delta_part_map_ref_visits, count));
 	if (map != NULL)
 	{
 		Assert(map->refcnt > 0);
-		map->refcnt++;
+		if (map->refcnt++ == 1)
+			for (int i = 0; i < 2; i++)
+				if (map->owners[i])
+					sift_lru_hold(map->owners[i]);
 	}
 	return map;
 }

@@ -189,6 +189,8 @@ sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uin
 SiftF2GranuleBuf *
 sift_f2_gbuf_ref(SiftF2GranuleBuf *gb)
 {
+	if (gb->cache_hold && gb->refcnt == 1)
+		sift_lru_hold(gb->cache_hold);
 	gb->refcnt++;
 	return gb;
 }
@@ -256,7 +258,7 @@ main(void)
 
 	for (uint32 g = 0; g < 128; g++)
 		held[g] = sift_f2_gcache_get(&rel, &store, &pin, g);
-	SIFT_CHECK(dlist_is_empty(&gcache_lru));
+	SIFT_CHECK(!gcache_evict_one(NULL));
 	sift_f2_gbuf_unref(sift_f2_gcache_get(&rel, &store, &pin, 1));
 	SIFT_CHECK(victim() == NULL);
 	sift_f2_gbuf_unref(held[1]);
@@ -264,6 +266,21 @@ main(void)
 	SIFT_CHECK(victim()->key.granule_id == 1);
 	for (uint32 g = 2; g < 128; g++)
 		sift_f2_gbuf_unref(held[g]);
+	{
+		SiftF2GranuleBuf *held[128];
+
+		for (uint32 g = 0; g < lengthof(held); g++)
+			held[g] = sift_f2_gcache_get(&rel, &store, &pin, g);
+		SIFT_CHECK(!gcache_evict_one(NULL));
+		sift_f2_gbuf_ref(held[42]);
+		sift_f2_gbuf_unref(held[42]);
+		SIFT_CHECK(victim() == NULL);
+		sift_f2_gbuf_unref(held[42]);
+		SIFT_CHECK(victim()->gb == held[42]);
+		for (uint32 g = 0; g < lengthof(held); g++)
+			if (g != 42)
+				sift_f2_gbuf_unref(held[g]);
+	}
 
 	/* 2. > 512 frames fit under 32 MB budget */
 	{

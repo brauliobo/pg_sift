@@ -59,8 +59,7 @@ test_a_failed_recheck_is_made_again(void)
 {
 	Opened		slot = {.policy_id = 1,.loaded = true};
 
-	opened = &slot;
-	nopened = capopened = 1;
+	sift_lru_add(&opened, &slot.node, false);
 	policies_changes = 1;
 	policies_checked = 0;
 	catalog_fails = true;
@@ -70,8 +69,7 @@ test_a_failed_recheck_is_made_again(void)
 	catalog_reads = 0;
 	SIFT_CHECK(pgshim_try(run_revalidate, NULL));
 	SIFT_CHECKF(catalog_reads == 1 && slot.retired && policies_checked == policies_changes, "the next ask reads the catalog and retires the id that names no policy now");
-	opened = NULL;
-	nopened = capopened = 0;
+	dlist_delete(&slot.node);
 }
 
 /* The cutoff of a span reaching past the earliest time a timestamp holds is that earliest time, not a wrap to the latest */

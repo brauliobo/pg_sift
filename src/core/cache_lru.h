@@ -12,6 +12,71 @@
 
 #include "core/cachebudget.h"
 
+typedef struct SiftPinLru
+{
+	dlist_head	eligible;
+	dlist_head	held;
+} SiftPinLru;
+
+static inline void
+sift_lru_add(SiftPinLru *q, dlist_node *node, bool held)
+{
+	dlist_push_tail(held ? &q->held : &q->eligible, node);
+}
+
+static inline void
+sift_lru_move(SiftPinLru *q, dlist_node *node, bool held)
+{
+	dlist_delete(node);
+	sift_lru_add(q, node, held);
+}
+
+#define sift_lru_first(q, type, member) \
+	(dlist_is_empty(&(q)->eligible) ? NULL : dlist_head_element(type, member, &(q)->eligible))
+
+static inline void
+sift_lru_release_all(SiftPinLru *q)
+{
+	dlist_node *src = &q->held.head;
+	dlist_node *dst = &q->eligible.head;
+
+	if (dlist_is_empty(&q->held))
+		return;
+	if (dlist_is_empty(&q->eligible))
+		dlist_init(&q->eligible);
+	dst->prev->next = src->next;
+	src->next->prev = dst->prev;
+	dst->prev = src->prev;
+	dst->prev->next = dst;
+	dlist_init(&q->held);
+}
+
+typedef struct SiftLruHold
+{
+	SiftPinLru *queue;
+	dlist_node	node;
+	uint64		tick;
+	uint32		refs;
+} SiftLruHold;
+
+static inline void
+sift_lru_hold(SiftLruHold *h)
+{
+	if (h->refs++ == 0)
+		sift_lru_move(h->queue, &h->node, true);
+}
+
+static inline void
+sift_lru_release(SiftLruHold *h)
+{
+	Assert(h->refs > 0);
+	if (--h->refs == 0)
+	{
+		h->tick = sift_cache_tick();
+		sift_lru_move(h->queue, &h->node, false);
+	}
+}
+
 typedef struct SiftCacheLruNode
 {
 	dlist_node	lru;

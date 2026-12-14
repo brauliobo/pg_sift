@@ -6,26 +6,28 @@
 #include "utils/memutils.h"
 
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "col/f1/seg/int.h"
 #include "col/keystore/int.h"
 
 static HTAB *cache;
-static dlist_head idle = DLIST_STATIC_INIT(idle);
+static SiftPinLru idle;
 
 static uint64
 oldest(void *ctx pg_attribute_unused())
 {
-	return dlist_is_empty(&idle) ? UINT64_MAX : dlist_head_element(CachedRun, node, &idle)->used;
+	CachedRun  *r = sift_lru_first(&idle, CachedRun, node);
+
+	return r ? r->used : UINT64_MAX;
 }
 
 static bool
 evict(void *ctx pg_attribute_unused())
 {
-	CachedRun  *r;
+	CachedRun  *r = sift_lru_first(&idle, CachedRun, node);
 
-	if (dlist_is_empty(&idle))
+	if (!r)
 		return false;
-	r = dlist_head_element(CachedRun, node, &idle);
 	dlist_delete(&r->node);
 	sift_cache_delete_context(r->dict->mcxt);
 	hash_search(cache, &r->key, HASH_REMOVE, NULL);
@@ -43,7 +45,7 @@ unpin(void *arg)
 	if (r && --r->pins == 0)
 	{
 		r->used = sift_cache_tick();
-		dlist_push_tail(&idle, &r->node);
+		sift_lru_add(&idle, &r->node, false);
 	}
 	v->pin = NULL;
 }

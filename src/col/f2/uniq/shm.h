@@ -37,7 +37,7 @@ typedef struct SiftShmUniqEntry
 	uint32		key_hash;		/* 4 B: the hash of the key by the hash functions of its types (numeric 1.0 and 1.00 hash alike) */
 	uint64		key_fp64;		/* 8 B: another 64-bit hash of the same key */
 	TransactionId xid;			/* 4 B: the (sub)transaction that staged the row */
-	uint32		pad;			/* 4 B */
+	uint32		prev_slot;			/* 4 B */
 	uint64		heap_tid;		/* 8 B: the heap tuple of the row, packed (block << 16 | offset) */
 	uint8		inline_key[SIFT_UNIQ_INLINE_MAX];	/* 16 B: the canonical bytes of the key when inline_len says so */
 	uint16		inline_len;		/* 2 B: the length of inline_key, or SIFT_UNIQ_LEN_EXTERNAL */

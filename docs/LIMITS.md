@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b53021a43220677e10c3d81092f2296cae22ded2a0f0a4707ae7f7df05ec4461`.
+Schema 1, `2e2f392003374023f5f081b8ab4a663a0ea9f6fabc3400c662ecd97e5af8b69f`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -732,6 +732,20 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.keystore.lookup` | `keystore_word_codes.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@sift_keystore_word_codes` | `col_keystore/lookup` |
 | `col.keystore.lookup` | `merge_runs.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@merge_runs` | `col_keystore/lookup` |
 | `col.keystore.lookup` | `merge_current.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@merge_current` | `col_keystore/lookup` |
+| `core.cache.eviction` | `leaf_evict_all.visits` | `count` | `observed` | `—` | `report` | `col/f1/rel_cache.c@leaf_evict_all` | `core_cache/eviction` |
+| `core.cache.eviction` | `plan_scope_map_get.visits` | `count` | `observed` | `—` | `report` | `col/f2/cache_views.c@sift_plan_scope_map_get` | `core_cache/eviction` |
+| `core.cache.eviction` | `plan_scope_map_put.visits` | `count` | `observed` | `—` | `report` | `col/f2/cache_views.c@sift_plan_scope_map_put` | `core_cache/eviction` |
+| `core.cache.eviction` | `keep_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/slab_view.c@keep_rows` | `core_cache/eviction` |
+| `core.cache.eviction` | `opened_for.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/policy.c@opened_for` | `core_cache/eviction` |
+| `core.cache.eviction` | `fingerprint.visits` | `count` | `observed` | `—` | `report` | `col/f2/cache.c@fingerprint` | `core_cache/eviction` |
+| `core.cache.eviction` | `registry_add.visits` | `count` | `observed` | `—` | `report` | `core/cache_slot.c@sift_registry_add` | `core_cache/eviction` |
+| `core.cache.eviction` | `mark_children.visits` | `count` | `observed` | `—` | `report` | `core/cachebudget.c@mark_children` | `core_cache/eviction` |
+| `core.cache.eviction` | `resolve_pending_resets_slow.visits` | `count` | `observed` | `—` | `report` | `core/cachebudget.c@resolve_pending_resets_slow` | `core_cache/eviction` |
+| `core.cache.eviction` | `container_lookup.visits` | `count` | `observed` | `—` | `report` | `core/cacheindex.h@container_lookup` | `core_cache/eviction` |
+| `core.cache.eviction` | `container_reserve.visits` | `count` | `observed` | `—` | `report` | `core/cacheindex.h@container_reserve` | `core_cache/eviction` |
+| `core.cache.eviction` | `find_any_tracked_entry.visits` | `count` | `observed` | `—` | `report` | `core/cacheindex.h@find_any_tracked_entry` | `core_cache/eviction` |
+| `core.cache.eviction` | `col_delta_part_map_ref.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref` | `core_cache/eviction` |
+| `core.cache.eviction` | `col_delta_part_map_unref.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/overlay.c@sift_col_delta_part_map_unref` | `core_cache/eviction` |
 | `col.journal.prune` | `journal_pages.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_pages` | `col_journal/prune` |
 | `col.journal.prune` | `journal_begin.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@sift_journal_begin` | `col_journal/prune` |
 | `col.journal.prune` | `journal_summary.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_summary` | `col_journal/prune` |

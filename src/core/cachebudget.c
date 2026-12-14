@@ -43,7 +43,6 @@ static MemoryContext cache_root,
 			deleting_cx,
 			charged;
 static CacheContainer containers[CACHE_MAX_CONTAINERS];
-static CacheContainer *all_containers;
 static dlist_head active_entries = DLIST_STATIC_INIT(active_entries);
 static TrackedEntry *pending_entry_resets;
 static bool has_pending_resets,
@@ -72,7 +71,7 @@ static bool in_budget(MemoryContext cx);
 static Size
 extra_bytes(void)
 {
-	return index_bytes + (charged ? MemoryContextMemAllocated(charged, true) : 0) +
+	return container_bytes + index_bytes + (charged ? MemoryContextMemAllocated(charged, true) : 0) +
 		(track_cx ? track_header + MemoryContextMemAllocated(track_cx, false) : 0);
 }
 
@@ -124,15 +123,6 @@ is_under_deleting(MemoryContext cx)
 	return false;
 }
 
-static bool
-is_direct_child(MemoryContext parent, MemoryContext target)
-{
-	for (MemoryContext ch = (parent != NULL && target != NULL) ? parent->firstchild : NULL; ch != NULL; ch = ch->nextchild)
-		if (ch == target)
-			return true;
-	return false;
-}
-
 static void
 apply_delta(Size before, Size after)
 {
@@ -151,60 +141,11 @@ static void
 release_container_slot(CacheContainer *c)
 {
 	sift_phase_visit(sift_resource_id(core_cache_snapshot, release_container_slot_visits, count));
-	for (CacheContainer **pp = &all_containers; *pp != NULL; pp = &(*pp)->next)
-		if (*pp == c)
-		{
-			*pp = c->next;
-			break;
-		}
+	container_remove(c);
 	if (c->cx)
-		for (MemoryContextCallback **cb = &c->cx->reset_cbs; *cb; cb = &(*cb)->next)
-			if (*cb == &c->cb)
-			{
-				*cb = c->cb.next;
-				break;
-			}
-	for (TrackedEntry *te = pending_entry_resets; te; te = te->next_pending)
-		if (te->owner == c)
-			te->owner = NULL;
-	c->cx = c->reset_cx = c->parent_cx = c->last_head = NULL;
-	c->last_self = 0;
-	c->pending_reset = false;
-	if (c->is_overflow)
-		pfree(c);
-}
-
-static CacheContainer *
-find_container_raw(MemoryContext cx)
-{
-	for (CacheContainer *c = all_containers; c != NULL; c = c->next)
-		if (c->cx == cx)
-			return c;
-	return NULL;
-}
-
-static TrackedEntry *
-find_any_tracked_entry(MemoryContext cx)
-{
-	if (!buckets)
-		return NULL;
-	for (TrackedEntry *te = buckets[entry_bucket(cx, nbuckets)]; te; te = te->next_hash)
-	{
-#ifdef SIFT_CACHE_PROBE
-		SIFT_CACHE_PROBE(tracking_probes);
-#endif
-		if (te->cx == cx)
-			return te;
-	}
-	return NULL;
-}
-
-static inline TrackedEntry *
-find_tracked_entry(MemoryContext cx)
-{
-	TrackedEntry *te = find_any_tracked_entry(cx);
-
-	return (te != NULL && !te->detached) ? te : NULL;
+		c->detached = true;
+	else
+		free_container(c);
 }
 
 static Size
@@ -253,6 +194,8 @@ entry_reset_cb(void *arg)
 		release_tracking_entry(te);
 	else
 	{
+		te->reset_parent = te->owner->cx;
+		te->owner = NULL;
 		te->next_pending = pending_entry_resets;
 		pending_entry_resets = te;
 		has_pending_resets = true;
@@ -265,8 +208,11 @@ container_reset_cb(void *arg)
 	CacheContainer *c = arg;
 	MemoryContext cx = c->cx;
 
-	if (cx == NULL)
+	if (c->detached)
+	{
+		free_container(c);
 		return;
+	}
 	tracked_bytes = tracked_bytes > c->last_self ? tracked_bytes - c->last_self : 0;
 	total_bytes = tracked_bytes + extra_bytes();
 	if (cx != cache_root && containers[0].cx != NULL && containers[0].last_head == cx)
@@ -275,6 +221,7 @@ container_reset_cb(void *arg)
 	{
 		if (cx == cache_root)
 			cache_root = NULL;
+		c->cx = NULL;
 		release_container_slot(c);
 		return;
 	}
@@ -286,41 +233,79 @@ container_reset_cb(void *arg)
 }
 
 static void
+mark_children(MemoryContext parent)
+{
+	sift_phase_visit(sift_resource_id(core_cache_eviction, mark_children_visits, count));
+	for (MemoryContext ch = parent->firstchild; ch; ch = ch->nextchild)
+	{
+		CacheContainer *c = container_lookup(ch);
+		TrackedEntry *te = find_any_tracked_entry(ch);
+
+#ifdef SIFT_CACHE_PROBE
+		SIFT_CACHE_PROBE(reset_probes);
+#endif
+		if (c && c->parent_cx == parent)
+			c->present = true;
+		if (te && te->reset_parent == parent)
+			te->present = true;
+	}
+}
+
+static void
 resolve_container_reset(CacheContainer *c)
 {
-	MemoryContext rcx = c->reset_cx,
-				pcx = c->parent_cx;
-	bool		parent_live = (pcx == TopMemoryContext) || (pcx != NULL && find_container_raw(pcx) != NULL);
+	CacheContainer *parent = container_lookup(c->parent_cx);
 
-	c->pending_reset = false;
-	if (parent_live && is_direct_child(pcx, rcx))
+	if (parent && parent->pending_reset)
+		resolve_container_reset(parent);
+	if (parent && parent->cx && !parent->scan_children)
 	{
-		c->cx = rcx;
-		c->reset_cx = c->parent_cx = c->last_head = NULL;
-		c->last_self = MemoryContextMemAllocated(rcx, false);
-		c->cb = (MemoryContextCallback) {container_reset_cb, c, NULL};
-		MemoryContextRegisterResetCallback(rcx, &c->cb);
-		tracked_bytes += c->last_self;
-		return;
+		mark_children(parent->cx);
+		parent->scan_children = true;
 	}
-	if (rcx == cache_root)
-		cache_root = NULL;
-	release_container_slot(c);
+	c->pending_reset = false;
+	if (!c->present)
+		return;
+	c->present = false;
+	c->cx = c->reset_cx;
+	c->reset_cx = c->parent_cx = NULL;
+	c->last_self = MemoryContextMemAllocated(c->cx, false);
+	MemoryContextRegisterResetCallback(c->cx, &c->cb);
+	tracked_bytes += c->last_self;
 }
 
 static void
 resolve_pending_resets_slow(void)
 {
+	sift_phase_visit(sift_resource_id(core_cache_eviction, resolve_pending_resets_slow_visits, count));
 	TrackedEntry *list;
 
 	has_pending_resets = false;
 	if (containers[0].pending_reset)
-		resolve_container_reset(&containers[0]);
-	for (CacheContainer *c = all_containers, *next; c != NULL; c = next)
-	{
-		next = c->next;
+		mark_children(TopMemoryContext);
+	for (CacheContainer *c = all_containers; c; c = c->next)
 		if (c->pending_reset)
 			resolve_container_reset(c);
+	for (TrackedEntry *te = pending_entry_resets; te; te = te->next_pending)
+	{
+		CacheContainer *c = find_container_raw(te->reset_parent);
+
+		if (c && !c->scan_children)
+		{
+			mark_children(c->cx);
+			c->scan_children = true;
+		}
+	}
+	for (CacheContainer *c = all_containers, *next; c; c = next)
+	{
+		next = c->next;
+		c->scan_children = false;
+		if (!c->cx)
+		{
+			if (c->reset_cx == cache_root)
+				cache_root = NULL;
+			release_container_slot(c);
+		}
 	}
 	for (list = pending_entry_resets, pending_entry_resets = NULL; list != NULL;)
 	{
@@ -328,8 +313,11 @@ resolve_pending_resets_slow(void)
 
 		list = te->next_pending;
 		te->next_pending = NULL;
-		if (te->owner != NULL && te->owner->cx != NULL && is_direct_child(te->owner->cx, te->cx))
+		if (te->present)
 		{
+			te->present = false;
+			te->owner = find_container_raw(te->reset_parent);
+			te->reset_parent = NULL;
 			te->cb = (MemoryContextCallback) {entry_reset_cb, te, NULL};
 			te->accounted = MemoryContextMemAllocated(te->cx, true);
 			MemoryContextRegisterResetCallback(te->cx, &te->cb);
@@ -352,6 +340,7 @@ register_container(MemoryContext cx)
 	RESOLVE_RESETS();
 	if ((slot = find_container_raw(cx)) != NULL)
 		return slot;
+	container_reserve(TopMemoryContext);
 	self = MemoryContextMemAllocated(cx, false);
 	for (int i = 0; i < CACHE_MAX_CONTAINERS && slot == NULL; i++)
 		if (containers[i].cx == NULL && !containers[i].pending_reset)
@@ -365,6 +354,11 @@ register_container(MemoryContext cx)
 	slot->last_self = self;
 	slot->last_head = cx->firstchild;
 	slot->cb = (MemoryContextCallback) {container_reset_cb, slot, NULL};
+	container_link(slot);
+	container_count++;
+	slot->prev = &all_containers;
+	if (all_containers)
+		all_containers->prev = &slot->next;
 	slot->next = all_containers;
 	all_containers = slot;
 	MemoryContextRegisterResetCallback(cx, &slot->cb);

@@ -26,6 +26,7 @@
 #include "lib/ilist.h"
 #include "utils/hsearch.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/dispatch.h"
 #include "core/f2/vm_xlog.h"
 #include "core/shm/budget.h"
@@ -56,6 +57,7 @@ typedef struct VmLease
 	bool		counted;		/* the registry counts this run of vblocks as one with no slot */
 	bool		stale;			/* in `stale`: its relation changed since, its file may be gone */
 	uint64		lo;
+	dlist_node	queue;
 	dlist_node	lru;			/* in `lru`, the least recently used first */
 	dlist_node	active;			/* in `active` while it is not idle */
 	dlist_node	stale_node;
@@ -63,6 +65,7 @@ typedef struct VmLease
 
 static MemoryContext leases_cx;
 static HTAB *leases;
+static SiftPinLru eviction;
 static dlist_head lru = DLIST_STATIC_INIT(lru);
 static dlist_head active = DLIST_STATIC_INIT(active);
 static dlist_head stale = DLIST_STATIC_INIT(stale);
@@ -98,6 +101,7 @@ lease_set_idle(VmLease *l, bool idle)
 	if (l->idle == idle)
 		return;
 	l->idle = idle;
+	sift_lru_move(&eviction, &l->queue, !idle);
 	sift_tbl_vm_idle_leases += idle ? 1 : -1;
 	if (idle)
 		dlist_delete(&l->active);
@@ -118,6 +122,7 @@ lease_drop(VmLease *l)
 		dlist_delete(&l->active);
 	if (l->stale)
 		dlist_delete(&l->stale_node);
+	dlist_delete(&l->queue);
 	dlist_delete(&l->lru);
 	(void) hash_search(leases, &l->locator, HASH_REMOVE, NULL);
 }
@@ -252,19 +257,12 @@ leases_prune(void)
 static bool
 lease_evict_idle(void)
 {
-	dlist_iter	it;
+	VmLease    *l = sift_lru_first(&eviction, VmLease, queue);
 
-	dlist_foreach(it, &lru)
-	{
-		VmLease    *l = dlist_container(VmLease, lru, it.cur);
-
-		if (l->idle)
-		{
-			lease_drop_run(l);
-			return true;
-		}
-	}
-	return false;
+	if (l == NULL)
+		return false;
+	lease_drop_run(l);
+	return true;
 }
 
 /* The leases no transaction uses are given back, and with none left so is their memory */
@@ -331,6 +329,7 @@ lease_add(Relation rel)
 	l = hash_search(leases, &rel->rd_locator, HASH_ENTER, NULL);
 	*l = (VmLease) {.locator = rel->rd_locator,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel),.slot = -1,.lo = UINT64_MAX};
 	dlist_push_tail(&active, &l->active);
+	sift_lru_add(&eviction, &l->queue, true);
 	dlist_push_tail(&lru, &l->lru);
 	return l;
 }

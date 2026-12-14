@@ -16,6 +16,7 @@
 #include "utils/rel.h"
 
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/bounds.h"
 #include "core/hash.h"
 #include "core/f2/gate.h"
@@ -75,6 +76,7 @@ typedef struct ChainKey
 typedef struct Slot
 {
 	ChainKey	key;
+	dlist_node	queue;
 	dlist_node	lru;
 	MemoryContext cx;			/* NULL: free */
 	bool		ready;			/* the log is whole: a statement that errored while it read or extended it leaves it unready, and no lookup finds it */
@@ -94,6 +96,7 @@ typedef struct Slot
 
 static MemoryContext chain_cx = NULL;
 static HTAB *slots;
+static SiftPinLru eviction;
 static dlist_head chain_lru = DLIST_STATIC_INIT(chain_lru);
 
 typedef struct PdHeadMemo
@@ -188,23 +191,23 @@ static void
 slot_drop(Slot *s)
 {
 	sift_cache_delete_context(s->cx);
+	dlist_delete(&s->queue);
 	dlist_delete(&s->lru);
 	hash_search(slots, &s->key, HASH_REMOVE, NULL);
+}
+
+static void
+chain_release_finished(void)
+{
+	if (!dlist_is_empty(&eviction.held) && !sift_cache_used_in_xact(dlist_head_element(Slot, queue, &eviction.held)->tick))
+		sift_lru_release_all(&eviction);
 }
 
 static Slot *
 chain_first_evictable(void)
 {
-	dlist_iter	it;
-
-	dlist_foreach(it, &chain_lru)
-	{
-		Slot	   *s = dlist_container(Slot, lru, it.cur);
-
-		if (s->ready || !sift_cache_used_in_xact(s->tick))
-			return s;
-	}
-	return NULL;
+	chain_release_finished();
+	return sift_lru_first(&eviction, Slot, queue);
 }
 
 static uint64
@@ -273,7 +276,9 @@ slot_find(const ChainKey *key)
 static void
 slot_touch(Slot *s)
 {
+	chain_release_finished();
 	s->tick = sift_cache_tick();
+	sift_lru_move(&eviction, &s->queue, !s->ready);
 	dlist_move_tail(&chain_lru, &s->lru);
 }
 
@@ -283,6 +288,8 @@ slot_take(const Slot *entry)
 	Slot	   *s = hash_search(slots, &entry->key, HASH_ENTER, NULL);
 
 	*s = *entry;
+	chain_release_finished();
+	sift_lru_add(&eviction, &s->queue, !s->ready);
 	dlist_push_tail(&chain_lru, &s->lru);
 	s->tick = sift_cache_tick();
 	return s;
@@ -340,6 +347,7 @@ chain_commit_or_uncached(UncachedSlot *u, const Slot *entry)
 		{
 			Slot		tmp = *s;
 
+			dlist_delete(&s->queue);
 			dlist_delete(&s->lru);
 			hash_search(slots, &tmp.key, HASH_REMOVE, NULL);
 			return uncached_install(u, &tmp);
@@ -697,6 +705,7 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry, const SiftPart
 			{
 				Slot		tmp = *s;
 
+				dlist_delete(&s->queue);
 				dlist_delete(&s->lru);
 				hash_search(slots, &tmp.key, HASH_REMOVE, NULL);
 				return &uncached_install(&uncached_cd, &tmp)->log.cd;

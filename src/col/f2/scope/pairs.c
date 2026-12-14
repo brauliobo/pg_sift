@@ -273,7 +273,7 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePai
 		return;
 	}
 	sift_cache_adopt(cx);
-	sift_pin_cache_fill(&slot->slot, cx);
+	sift_pin_cache_fill(&pairs_pool, &slot->slot, cx);
 	*slot = (PairsCache) {.slot = slot->slot,.index = RelationGetRelid(p->sc->owner != NULL ? p->sc->owner : p->rel),.relnumber = p->sc->summary.relNumber,.gen = p->membership_epoch,
 		.pm = kept,.keys = keys,.nkeys = nkeys,.unknown = kept_unknown,.nunknown = nunknown};
 	if (!sift_cache_commit())

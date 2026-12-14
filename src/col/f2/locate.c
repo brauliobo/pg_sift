@@ -28,6 +28,7 @@
 #include "col/f2/tid/interval.h"
 #include "col/f2/l0/stage.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/walk.h"
@@ -110,20 +111,13 @@ static struct
 	dlist_head	lru;
 } tids;
 
-static int
-slot_cmp(const void *a, const void *b)
-{
-	const TidSlot *x = a,
-			   *y = b;
+static SiftPinLru eviction;
 
-	return x->tid_min != y->tid_min ? (x->tid_min > y->tid_min) - (x->tid_min < y->tid_min) : (x->tid_max > y->tid_max) - (x->tid_max < y->tid_max);
-}
-
-/* The index goes: it is on no list of a walk that is under way */
 static void
 tid_index_free(TidIndex *ix)
 {
 	RelFileLocator locator = ix->locator;
+	dlist_delete(&ix->queue);
 	dlist_delete(&ix->lru_node);
 	sift_cache_delete_context(ix->cx);
 	hash_search(tids.by_locator, &locator, HASH_REMOVE, NULL);
@@ -139,25 +133,17 @@ tid_index_drop(TidIndex *ix)
 static TidIndex *
 tid_index_victim(bool force)
 {
-	dlist_iter	it;
-	if (tids.by_locator == NULL)
-		return NULL;
-	dlist_foreach(it, &tids.lru)
-	{
-		TidIndex   *ix = dlist_container(TidIndex, lru_node, it.cur);
-		if (ix->visits > 0)
-			continue;
-		if (!force
+	TidIndex *ix = sift_lru_first(&eviction, TidIndex, queue);
+
+	if (ix && !force
 #ifdef SIFT_TESTING
-			&& !sift_cache_stress
+		&& !sift_cache_stress
 #endif
-			&& !dlist_has_next(&tids.lru, &ix->lru_node) &&
-			sift_cache_used_in_xact(ix->tick) &&
-			MemoryContextMemAllocated(ix->cx, true) <= sift_cache_limit_bytes() / 4)
-			return NULL;
-		return ix;
-	}
-	return NULL;
+		&& !dlist_has_next(&tids.lru, &ix->lru_node) &&
+		sift_cache_used_in_xact(ix->tick) &&
+		ix->bytes <= sift_cache_limit_bytes() / 4)
+		return NULL;
+	return ix;
 }
 
 static uint64
@@ -276,7 +262,13 @@ tid_index_build(const SiftPlanSnapshot *v, MemoryContext parent)
 static void
 tid_visit_done(void *arg)
 {
-	((TidIndex *) arg)->visits--;
+	TidIndex   *ix = arg;
+
+	if (--ix->visits == 0)
+	{
+		ix->tick = sift_cache_tick();
+		sift_lru_move(&eviction, &ix->queue, false);
+	}
 }
 
 /* The index read by a lookup until the context of its visit goes */
@@ -287,7 +279,8 @@ tid_visit(TidIndex *ix, MemoryContext visit)
 
 	*done = (MemoryContextCallback) {tid_visit_done, ix, NULL};
 	MemoryContextRegisterResetCallback(visit, done);
-	ix->visits++;
+	if (ix->visits++ == 0)
+		sift_lru_move(&eviction, &ix->queue, true);
 	return ix;
 }
 
@@ -336,7 +329,8 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 	if (e != NULL)
 		tid_index_drop(e);
 	built = tid_index_build(v, CurrentMemoryContext);
-	if (MemoryContextMemAllocated(built.cx, true) > sift_cache_limit_bytes() || !sift_cache_room(MemoryContextMemAllocated(built.cx, true)))
+	built.bytes = MemoryContextMemAllocated(built.cx, true);
+	if (built.bytes > sift_cache_limit_bytes() || !sift_cache_room(built.bytes))
 	{
 		TidIndex   *own = MemoryContextAlloc(mcxt, sizeof(TidIndex));
 		sift_cache_adopt_in(built.cx, mcxt);
@@ -351,6 +345,7 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 		;
 	e = hash_search(tids.by_locator, &v->locator, HASH_ENTER, NULL);
 	*e = built;
+	sift_lru_add(&eviction, &e->queue, true);
 	dlist_push_tail(&tids.lru, &e->lru_node);
 	rel_list_link(tids.by_rel, e->relid, e->relhash, &e->rel_node);
 	if (!sift_cache_commit())
@@ -359,6 +354,7 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 
 		*own = *e;
 		own->cx = e->cx;
+		dlist_delete(&e->queue);
 		dlist_delete(&e->lru_node);
 		rel_list_unlink(tids.by_rel, e->relid, &e->rel_node);
 		hash_search(tids.by_locator, &v->locator, HASH_REMOVE, NULL);
@@ -747,6 +743,7 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 			if (ix != NULL && ix->slabs == NULL)
 			{
 				ix->slabs = MemoryContextAllocZero(ix->cx, Max(v->npartitions, 1) * sizeof(SlabEnv));
+				ix->bytes = MemoryContextMemAllocated(ix->cx, true);
 				sift_cache_resync_context(ix->cx);
 				(void) sift_cache_commit();
 			}

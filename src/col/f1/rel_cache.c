@@ -4,6 +4,7 @@
  * built on demand and dropped with the relation
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "lib/ilist.h"
 #include "access/table.h"
@@ -21,6 +22,7 @@ typedef enum LshmKind
 #include "col/am/int.h"
 #include "col/f1/am.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/dispatch.h"
 
 /*
@@ -61,10 +63,24 @@ typedef struct LeafEntry
 	ClassStats	cls[2];			/* [true]: st is NULL when the index has no scope segment */
 	MemoryContext cx;			/* everything the classes hold */
 	uint64 tick;            /* sift_cache_tick() of the last read */
+	dlist_node	queue;
 	dlist_node lru;         /* leaf_lru: the entries in the order of their ticks, the oldest first */
 }           LeafEntry;
 
 static HTAB *leaf_cache;
+static SiftPinLru eviction;
+static uint64 held_plan;
+
+static void
+leaf_sync(void)
+{
+	if (held_plan != am_leaf_plan)
+	{
+		sift_lru_release_all(&eviction);
+		held_plan = am_leaf_plan;
+	}
+}
+
 static dlist_head leaf_lru = DLIST_STATIC_INIT(leaf_lru);
 static bool leaf_relations_changed;
 
@@ -74,6 +90,7 @@ leaf_entry_free(LeafEntry *e)
 	Oid			key = e->index;
 
 	sift_cache_delete_context(e->cx);
+	dlist_delete(&e->queue);
 	dlist_delete(&e->lru);
 	hash_search(leaf_cache, &key, HASH_REMOVE, NULL);
 }
@@ -111,6 +128,8 @@ leaf_reap(Oid current)
 static void
 leaf_touch(LeafEntry *e)
 {
+	leaf_sync();
+	sift_lru_move(&eviction, &e->queue, am_leaf_plan != 0);
 	e->tick = sift_cache_tick();
 	dlist_move_tail(&leaf_lru, &e->lru);
 }
@@ -119,16 +138,8 @@ leaf_touch(LeafEntry *e)
 static LeafEntry *
 leaf_victim(void)
 {
-	dlist_iter it;
-
-	dlist_foreach(it, &leaf_lru)
-	{
-		LeafEntry *e = dlist_container(LeafEntry, lru, it.cur);
-
-		if (am_leaf_plan == 0 || e->checked != am_leaf_plan)
-			return e;
-	}
-	return NULL;
+	leaf_sync();
+	return sift_lru_first(&eviction, LeafEntry, queue);
 }
 static uint64
 leaf_oldest(void *ctx pg_attribute_unused())
@@ -152,16 +163,9 @@ leaf_evict_one(void *ctx pg_attribute_unused())
 static void
 leaf_evict_all(void *ctx pg_attribute_unused())
 {
-	dlist_mutable_iter it;
-
-	dlist_foreach_modify(it, &leaf_lru)
-	{
-		LeafEntry *e = dlist_container(LeafEntry, lru, it.cur);
-
-		if (am_leaf_plan != 0 && e->checked == am_leaf_plan)
-			continue;
-		leaf_entry_free(e);
-	}
+	sift_phase_visit(sift_resource_id(core_cache_eviction, leaf_evict_all_visits, count));
+	while (leaf_evict_one(NULL))
+		;
 }
 
 static const SiftCacheKind leaf_kind = {"col_leaf_cache", leaf_oldest, leaf_evict_one, leaf_evict_all};
@@ -444,6 +448,7 @@ leaf_cache_entry(Relation index, const SiftDirSnapshot *snap)
 	sift_cache_adopt(fresh.cx);
 	e = hash_search(leaf_cache, &key, HASH_ENTER, NULL);
 	*e = fresh;
+	sift_lru_add(&eviction, &e->queue, false);
 	dlist_push_tail(&leaf_lru, &e->lru);
 	leaf_touch(e);
 	return e;

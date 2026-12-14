@@ -177,7 +177,7 @@ memo_put(const RelFileLocator *locator, uint64 part_gen, const MemoSlot *had, co
 		return;
 	}
 	sift_cache_adopt(cx);
-	sift_pin_cache_fill(&e->slot, cx);
+	sift_pin_cache_fill(&memo_cache, &e->slot, cx);
 	e->locator = *locator;
 	e->part_gen = part_gen;
 	e->n = (uint32) n;

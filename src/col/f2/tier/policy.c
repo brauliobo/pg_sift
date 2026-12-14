@@ -6,6 +6,7 @@
  * backend a session opened for an id is therefore right for as long as there is a ref that names the id.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include <sys/stat.h>
 
@@ -27,6 +28,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/dispatch.h"
 #include "core/owner_sql.h"
 #include "core/page_io.h"
@@ -157,11 +159,10 @@ typedef struct Opened
 	SiftTierCache *cache;
 	MemoryContext cx;			/* the policy strings, the backend and the cache: dropping the policy gives them back */
 	uint64		used;			/* sift_cache_tick() of the last ask */
+	dlist_node	node;
 } Opened;
 
-static Opened *opened;
-static int	nopened,
-			capopened;
+static SiftPinLru opened;
 static MemoryContext policy_cx;
 static uint64 policies_changes;	/* the invalidations of sift.tier_policies seen; the opened ids were checked against the catalog as of policies_checked of them */
 static uint64 policies_checked;
@@ -209,12 +210,9 @@ opened_close(Opened *o)
 static Opened *
 policies_victim(void)
 {
-	Opened	   *lru = NULL;
+	Opened	   *o = sift_lru_first(&opened, Opened, node);
 
-	for (int i = 0; i < nopened; i++)
-		if (!sift_cache_used_in_xact(opened[i].used) && (lru == NULL || opened[i].used < lru->used))
-			lru = &opened[i];
-	return lru;
+	return o && !sift_cache_used_in_xact(o->used) ? o : NULL;
 }
 
 static uint64
@@ -233,17 +231,23 @@ policies_evict_one(void *ctx pg_attribute_unused())
 	if (victim == NULL)
 		return false;
 	opened_close(victim);
-	*victim = opened[--nopened];
+	dlist_delete(&victim->node);
+	pfree(victim);
 	return true;
 }
 
 static void
 policies_evict_all(void *ctx pg_attribute_unused())
 {
-	for (int i = 0; i < nopened; i++)
-		opened_close(&opened[i]);
-	opened = NULL;
-	nopened = capopened = 0;
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &opened.eligible)
+	{
+		Opened	   *o = dlist_container(Opened, node, it.cur);
+
+		opened_close(o);
+		dlist_delete(&o->node);
+	}
 	memset(cached, 0, sizeof(cached));
 	if (policy_cx != NULL)
 		MemoryContextReset(policy_cx);
@@ -291,18 +295,21 @@ revalidate(void)
 {
 	const uint64 seen = policies_changes;
 
-	for (int i = 0; i < nopened; i++)
+	dlist_iter it;
+
+	dlist_foreach(it, &opened.eligible)
 	{
+		Opened	   *o = dlist_container(Opened, node, it.cur);
 		SiftTierPolicy now;
 
-		if (!opened[i].loaded)
+		if (!o->loaded)
 			continue;
-		if (!policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) opened[i].policy_id), &now))
+		if (!policy_row("policy_id = $1", INT4OID, Int32GetDatum((int32) o->policy_id), &now))
 		{
-			opened[i].retired = true;
+			o->retired = true;
 			continue;
 		}
-		opened[i].retired |= !same_policy(&now, &opened[i].policy);
+		o->retired |= !same_policy(&now, &o->policy);
 		pfree(now.uri);
 		if (now.endpoint != NULL)
 			pfree(now.endpoint);
@@ -311,38 +318,36 @@ revalidate(void)
 }
 
 /* The slots of ids that name another location, closed when the transaction no longer reads through them */
-static void
-close_retired(void)
-{
-	for (int i = nopened - 1; i >= 0; i--)
-		if (opened[i].retired && !sift_cache_used_in_xact(opened[i].used))
-		{
-			opened_close(&opened[i]);
-			opened[i] = opened[--nopened];
-		}
-}
-
 static Opened *
 opened_for(uint32 policy_id)
 {
+	sift_phase_visit(sift_resource_id(core_cache_eviction, opened_for_visits, count));
+	dlist_mutable_iter it;
 	Opened	   *o = NULL;
 
 	if (policies_checked != policies_changes)
 		revalidate();
-	close_retired();
-	for (int i = 0; i < nopened && o == NULL; i++)
-		if (opened[i].policy_id == policy_id && !opened[i].retired)
-			o = &opened[i];
+	dlist_foreach_modify(it, &opened.eligible)
+	{
+		Opened	   *entry = dlist_container(Opened, node, it.cur);
+
+		if (entry->retired && !sift_cache_used_in_xact(entry->used))
+		{
+			opened_close(entry);
+			dlist_delete(&entry->node);
+			pfree(entry);
+		}
+		else if (entry->policy_id == policy_id && !entry->retired)
+			o = entry;
+	}
 	if (o == NULL)
 	{
-		if (nopened == capopened)
-		{
-			capopened = Max(8, capopened * 2);
-			opened = opened == NULL ? MemoryContextAlloc(policy_context(), capopened * sizeof(Opened)) : repalloc(opened, capopened * sizeof(Opened));
-		}
-		o = &opened[nopened++];
+		o = MemoryContextAlloc(policy_context(), sizeof(*o));
 		*o = (Opened) {.policy_id = policy_id,.cx = sift_cache_create_context_in(policy_context(), "sift cache tier policy")};
+		sift_lru_add(&opened, &o->node, false);
 	}
+	else
+		sift_lru_move(&opened, &o->node, false);
 	o->used = sift_cache_tick();
 	return o;
 }

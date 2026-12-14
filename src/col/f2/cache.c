@@ -20,6 +20,7 @@
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/shm/manifest.h"
 
 #define SIFT_CARD_VERSION_TOL	16
@@ -47,6 +48,8 @@ typedef struct PlanEntry
 
 static HTAB *cache;
 static MemoryContext cache_cx;
+static SiftPinLru eviction;
+
 static dlist_head lru = DLIST_STATIC_INIT(lru);
 
 /* The snapshot is no more found: it goes now, or with the last pin of a statement that still reads it */
@@ -55,6 +58,7 @@ unlink_entry(SiftPlanSnapshot *s)
 {
 	if (s->retired)
 		return;
+	dlist_delete(&s->queue);
 	dlist_delete(&s->node);
 	hash_search(cache, &s->locator, HASH_REMOVE, NULL);
 	s->retired = true;
@@ -87,26 +91,16 @@ snapshot_matches(const SiftPlanSnapshot *s, const SiftShmIndexMeta *meta)
 static SiftPlanSnapshot *
 victim(bool force)
 {
-	Size		keep_cap = sift_cache_limit_bytes() / 4;
-	dlist_iter	it;
+	SiftPlanSnapshot *s = sift_lru_first(&eviction, SiftPlanSnapshot, queue);
 
-	dlist_foreach(it, &lru)
-	{
-		SiftPlanSnapshot *s = dlist_container(SiftPlanSnapshot, node, it.cur);
-
-		if (s->pins != 0)
-			continue;
-		/* Keep the single hot snapshot of the active xact so over-budget pinned granules/maps do not thrash manifest loads per row */
-		if (!force
+	if (s && !force
 #ifdef SIFT_TESTING
-			&& !sift_cache_stress
+		&& !sift_cache_stress
 #endif
-			&& !dlist_has_next(&lru, &s->node) &&
-			sift_cache_used_in_xact(s->used) && s->size <= keep_cap)
-			continue;
-		return s;
-	}
-	return NULL;
+		&& !dlist_has_next(&lru, &s->node) &&
+		sift_cache_used_in_xact(s->used) && s->size <= sift_cache_limit_bytes() / 4)
+		return NULL;
+	return s;
 }
 
 static uint64
@@ -164,8 +158,12 @@ unpin(void *arg)
 		return;
 	if (s->retired)
 		sift_cache_delete_context(s->cx);
-	else if (s->card_old != NULL)
+	else
 	{
+		s->used = sift_cache_tick();
+		sift_lru_move(&eviction, &s->queue, false);
+		if (s->card_old == NULL)
+			return;
 		sift_cache_delete_context(s->card_old);
 		s->card_old = NULL;
 	}
@@ -178,6 +176,7 @@ pin(SiftPlanSnapshot *s, MemoryContext mcxt)
 
 	s->pins++;
 	s->used = sift_cache_tick();
+	sift_lru_move(&eviction, &s->queue, true);
 	dlist_move_tail(&lru, &s->node);
 	u->cb = (MemoryContextCallback) {unpin, u, NULL};
 	u->snap = s;
@@ -328,15 +327,44 @@ next_scope_maps(const SiftPlanSnapshot *s, const SiftManifestScopeRef *scopes, i
 	if (s->scope_maps == NULL || nscopes <= 0)
 		return NULL;
 	next = palloc0(nscopes * sizeof(SiftPlanScopeMap));
-	for (int i = 0; i < nscopes; i++)
-		for (int k = 0; k < s->nscope_maps; k++)
-			if (s->scope_maps[k].loaded && s->scope_maps[k].scope_ord == scopes[i].scope_ord &&
-				s->scope_maps[k].meta_gen == scopes[i].meta_gen)
-			{
-				next[i] = s->scope_maps[k];
-				break;
-			}
+	for (int i = 0, k = 0; i < nscopes && k < s->nscope_maps; i++)
+	{
+		while (k < s->nscope_maps && (!s->scope_maps[k].loaded || s->scope_maps[k].scope_ord < scopes[i].scope_ord))
+			k++;
+		if (k < s->nscope_maps && s->scope_maps[k].scope_ord == scopes[i].scope_ord && s->scope_maps[k].meta_gen == scopes[i].meta_gen)
+			next[i] = s->scope_maps[k++];
+	}
 	return next;
+}
+
+static void
+fingerprint(SiftPlanSnapshot *plan)
+{
+	sift_phase_visit(sift_resource_id(core_cache_eviction, fingerprint_visits, count));
+	uint64		v = 0;
+	uint64		h = sift_fmix64((uint64) plan->npartitions);
+
+	for (int i = 0; i < plan->npartitions; i++)
+	{
+		const SiftPlanPartList *l = &plan->partlists[i];
+
+		h = sift_fmix64(h ^ plan->partitions[i].part_id);
+		h = sift_fmix64(h ^ (uint64) l->nparts);
+		for (int p = 0; p < l->nparts; p++)
+		{
+			const SiftPartDesc *d = &l->parts[p];
+
+			h = sift_fmix64(h ^ d->part_gen);
+			h = sift_fmix64(h ^ d->header_blk);
+			h = sift_fmix64(h ^ U64FromFullTransactionId(d->min_xid));
+			v = sift_fmix64(v ^ d->dv_blk);
+			v = sift_fmix64(v ^ d->dv_gen);
+			v = sift_fmix64(v ^ (((uint64) d->flags << 8) | d->ext_flags));
+		}
+	}
+	plan->parts_fp = h;
+	plan->visibility_fp = v;
+	plan->fingerprinted = true;
 }
 
 static bool
@@ -446,7 +474,10 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			s->part_id_mask = part_id_mask;
 			s->partitions = entries;
 			s->partlists = lists;
+			s->fingerprinted = false;
 			s->npartitions = mr.n;
+			if (rel->rd_index && rel->rd_index->indisunique)
+				fingerprint(s);
 			s->tails = NULL;
 			s->tail_stats_cached = false;
 			s->scopes = kept;
@@ -502,6 +533,7 @@ build(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *meta, MemoryCon
 	e = hash_search(cache, &s->locator, HASH_ENTER, NULL);
 	e->snap = s;
 	s->retired = false;
+	sift_lru_add(&eviction, &s->queue, true);
 	dlist_push_tail(&lru, &s->node);
 	if (cold)
 		PLAN_STAT(builds, 1);

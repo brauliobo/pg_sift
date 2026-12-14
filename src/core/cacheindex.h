@@ -3,6 +3,7 @@
 #define SIFT_CACHEINDEX_H
 
 #include "lib/ilist.h"
+#include "core/bounds.h"
 #include "utils/memutils.h"
 #include "core/hash.h"
 
@@ -16,7 +17,8 @@ typedef struct CacheContainer
 	MemoryContextCallback cb;
 	bool		pending_reset,
 				is_overflow;
-	struct CacheContainer *next;
+	bool		detached, scan_children, present;
+	struct CacheContainer *next, **prev, *next_hash, **prev_hash;
 } CacheContainer;
 
 typedef struct TrackedEntry
@@ -25,7 +27,8 @@ typedef struct TrackedEntry
 	MemoryContext cx;
 	CacheContainer *owner;
 	Size		accounted;
-	bool		detached;
+	bool		detached, present;
+	MemoryContext reset_parent;
 	dlist_node	active_node;
 	struct TrackedEntry *next_pending, *next_hash, **prev_hash;
 } TrackedEntry;
@@ -64,6 +67,111 @@ release_tracking_entry(TrackedEntry *te)
 		buckets = NULL;
 		nbuckets = index_bytes = 0;
 	}
+}
+
+static CacheContainer *all_containers, **container_buckets;
+static Size container_count, container_capacity, container_bytes;
+
+static CacheContainer *
+container_lookup(MemoryContext cx)
+{
+	sift_phase_visit(sift_resource_id(core_cache_eviction, container_lookup_visits, count));
+	if (!container_buckets || !cx)
+		return NULL;
+	for (CacheContainer *c = container_buckets[entry_bucket(cx, container_capacity)]; c; c = c->next_hash)
+		if (c->cx == cx || c->reset_cx == cx)
+			return c;
+	return NULL;
+}
+
+static inline CacheContainer *
+find_container_raw(MemoryContext cx)
+{
+	CacheContainer *c = container_lookup(cx);
+
+	return c && c->cx ? c : NULL;
+}
+
+static void
+container_link(CacheContainer *c)
+{
+	CacheContainer **head = &container_buckets[entry_bucket(c->cx, container_capacity)];
+
+	c->prev_hash = head;
+	c->next_hash = *head;
+	if (*head)
+		(*head)->prev_hash = &c->next_hash;
+	*head = c;
+}
+
+static void
+container_reserve(MemoryContext parent)
+{
+	sift_phase_visit(sift_resource_id(core_cache_eviction, container_reserve_visits, count));
+	if (container_count == container_capacity)
+	{
+		Size		n = Max(64, container_capacity * 2);
+		CacheContainer **table = MemoryContextAllocZero(parent, n * sizeof(*table));
+
+		if (container_buckets)
+			pfree(container_buckets);
+		container_buckets = table;
+		container_capacity = n;
+		container_bytes = GetMemoryChunkSpace(table);
+		for (CacheContainer *c = all_containers; c; c = c->next)
+			container_link(c);
+	}
+}
+
+static void
+container_remove(CacheContainer *c)
+{
+	*c->prev = c->next;
+	if (c->next)
+		c->next->prev = c->prev;
+	*c->prev_hash = c->next_hash;
+	if (c->next_hash)
+		c->next_hash->prev_hash = c->prev_hash;
+	if (--container_count == 0)
+	{
+		pfree(container_buckets);
+		container_buckets = NULL;
+		container_capacity = container_bytes = 0;
+	}
+}
+
+static TrackedEntry *
+find_any_tracked_entry(MemoryContext cx)
+{
+	sift_phase_visit(sift_resource_id(core_cache_eviction, find_any_tracked_entry_visits, count));
+	if (!buckets)
+		return NULL;
+	for (TrackedEntry *te = buckets[entry_bucket(cx, nbuckets)]; te; te = te->next_hash)
+	{
+#ifdef SIFT_CACHE_PROBE
+		SIFT_CACHE_PROBE(tracking_probes);
+#endif
+		if (te->cx == cx)
+			return te;
+	}
+	return NULL;
+}
+
+static inline TrackedEntry *
+find_tracked_entry(MemoryContext cx)
+{
+	TrackedEntry *te = find_any_tracked_entry(cx);
+
+	return (te != NULL && !te->detached) ? te : NULL;
+}
+
+static void
+free_container(CacheContainer *c)
+{
+	if (c->is_overflow)
+		pfree(c);
+	else
+		*c = (CacheContainer) {0};
 }
 
 #endif

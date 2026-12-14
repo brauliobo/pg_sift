@@ -22,6 +22,7 @@
 #include "core/f1/tomb/tomb.h"
 #include "core/f1/tomb/dv.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/dispatch.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
@@ -31,6 +32,7 @@ typedef struct LogEnt
 	Oid			relid;			/* hash key */
 	uint32		hash;			/* of its pg_class row in the RELOID syscache, which a callback names it by */
 	bool		stale;			/* an invalidation of the index's pg_class row: has it been dropped? (reap_stale); the entry is then on log_stale */
+	dlist_node	queue;
 	dlist_node	lru;			/* log_lru: the entries in the order of their last read, the oldest first */
 	dlist_node	stale_node;		/* log_stale */
 	RelFileNumber relnumber;
@@ -50,6 +52,7 @@ typedef struct LogPin
 } LogPin;
 
 static HTAB *log_tab;
+static SiftPinLru eviction;
 static dlist_head log_lru = DLIST_STATIC_INIT(log_lru);
 static dlist_head log_stale = DLIST_STATIC_INIT(log_stale);
 static bool log_inval_all;		/* every entry is stale: reap_stale marks them, so that the callback that says it does no work */
@@ -77,6 +80,7 @@ log_drop(LogEnt *e)
 	Oid			relid = e->relid;
 
 	log_unmark(e);
+	dlist_delete(&e->queue);
 	dlist_delete(&e->lru);
 	sift_tomb_forget(&e->log);
 	sift_cache_delete_context(e->cxt);
@@ -87,16 +91,7 @@ log_drop(LogEnt *e)
 static LogEnt *
 log_victim(void)
 {
-	dlist_iter	it;
-
-	dlist_foreach(it, &log_lru)
-	{
-		LogEnt	   *e = dlist_container(LogEnt, lru, it.cur);
-
-		if (e->pins == 0)
-			return e;
-	}
-	return NULL;
+	return sift_lru_first(&eviction, LogEnt, queue);
 }
 
 static uint64
@@ -159,7 +154,11 @@ log_unpin(void *arg)
 
 	if (e != NULL)
 	{
-		e->pins--;
+		if (--e->pins == 0)
+		{
+			e->tick = sift_cache_tick();
+			sift_lru_move(&eviction, &e->queue, false);
+		}
 		e->pin_cx = NULL;
 	}
 }
@@ -176,7 +175,8 @@ log_pin(LogEnt *e)
 	p->cb = (MemoryContextCallback) {log_unpin, p, NULL};
 	p->relid = e->relid;
 	MemoryContextRegisterResetCallback(CurrentMemoryContext, &p->cb);
-	e->pins++;
+	if (e->pins++ == 0)
+		sift_lru_move(&eviction, &e->queue, true);
 	e->pin_cx = CurrentMemoryContext;
 }
 
@@ -266,6 +266,7 @@ log_ent(Relation index)
 		sift_tomb_forget(&e->log);
 		MemoryContextDelete(e->cxt);
 		log_unmark(e);
+		dlist_delete(&e->queue);
 		dlist_delete(&e->lru);
 		found = false;
 	}
@@ -275,6 +276,7 @@ log_ent(Relation index)
 		e->hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(relid));
 		e->stale = false;
 		e->tick = sift_cache_tick();
+		sift_lru_add(&eviction, &e->queue, false);
 		dlist_push_tail(&log_lru, &e->lru);
 		e->has_seg = false;
 		e->cxt = sift_cache_create_context("sift cache tombstone log");

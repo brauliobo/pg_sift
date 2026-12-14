@@ -133,7 +133,7 @@ gone_cache_new(const SiftF2ScopeParts *p)
 		return NULL;
 	}
 	sift_cache_adopt(cx);
-	sift_pin_cache_fill(&c->slot, cx);
+	sift_pin_cache_fill(&gone_pool, &c->slot, cx);
 	c->locator = p->rel->rd_locator;
 	c->summary = p->sc->summary;
 	c->version = p->mr.version;
@@ -183,7 +183,7 @@ sift_f2s_gone_cache_put(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 	e->cube = copy;
 	if (cx != NULL)
 		sift_cache_adopt_in(cx, c->slot.cx);
-	c->slot.used = sift_cache_tick();
+	sift_pin_cache_touch(&gone_pool, &c->slot);
 	if (!sift_cache_commit())
 		sift_pin_cache_drop(&gone_pool, &c->slot);
 }
@@ -197,7 +197,7 @@ sift_f2s_gone_cache_has(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 
 	if (c == NULL)
 		return false;
-	c->slot.used = sift_cache_tick();
+	sift_pin_cache_touch(&gone_pool, &c->slot);
 	return true;
 }
 
@@ -211,7 +211,7 @@ sift_f2s_gone_cache_get(const SiftF2ScopeParts *p, int64 key, SiftScopeSpan span
 	SIFT_XS_CACHE(gone, c != NULL);
 	if (c == NULL)
 		return false;
-	c->slot.used = sift_cache_tick();
+	sift_pin_cache_touch(&gone_pool, &c->slot);
 	*result = e->cube != NULL ? SIFT_GONE_ROWS : SIFT_GONE_NONE;
 	if (e->cube != NULL)
 		sift_scube_copy(out, e->cube);

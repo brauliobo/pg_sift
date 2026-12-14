@@ -74,7 +74,7 @@ typedef struct Filter
 	Covered    *covered;		/* ascending by generation */
 	int			ncovered;
 	uint64		parts_fp;
-	uint64		uncov_fp;
+	uint64		visibility_fp;
 	uint64		tomb_xact_used;
 	Size		tomb_budget_bytes;
 	SiftPlanPartList *rest_partlists;
@@ -388,60 +388,11 @@ union_reset(Filter *f, uint32 blocks, const Covered *keep, int nkeep)
 	return k;
 }
 
-static uint64
-plan_parts_fp(const SiftPlanSnapshot *plan)
-{
-	uint64		h = sift_fmix64((uint64) plan->npartitions);
-
-	for (int i = 0; i < plan->npartitions; i++)
-	{
-		const SiftPlanPartList *l = &plan->partlists[i];
-
-		h = sift_fmix64(h ^ plan->partitions[i].part_id);
-		h = sift_fmix64(h ^ (uint64) l->nparts);
-		for (int p = 0; p < l->nparts; p++)
-		{
-			const SiftPartDesc *d = &l->parts[p];
-
-			h = sift_fmix64(h ^ d->part_gen);
-			h = sift_fmix64(h ^ d->header_blk);
-			h = sift_fmix64(h ^ U64FromFullTransactionId(d->min_xid));
-		}
-	}
-	return h;
-}
-
-static uint64
-uncov_parts_fp(const SiftPlanSnapshot *plan, const Filter *f)
-{
-	uint64		h = 0;
-
-	for (int i = 0; i < plan->npartitions; i++)
-	{
-		const SiftPlanPartList *l = &plan->partlists[i];
-
-		for (int p = 0; p < l->nparts; p++)
-		{
-			const SiftPartDesc *d = &l->parts[p];
-			PartId		id = part_id(d);
-
-			if (covered_find(f, &id) == NULL)
-			{
-				h = sift_fmix64(h ^ d->dv_blk);
-				h = sift_fmix64(h ^ d->dv_gen);
-				h = sift_fmix64(h ^ (((uint64) d->flags << 8) | d->ext_flags));
-			}
-		}
-	}
-	return h;
-}
-
 /* Rebuilds f->rest_partlists in f->rest_cx containing only uncovered parts of plan */
 static void
 build_rest_partlists(Filter *f, const SiftPlanSnapshot *plan)
 {
 	bool		all = true;
-	uint64		uh = 0;
 
 	if (f->rest_cx == NULL)
 		f->rest_cx = sift_cache_create_context_in(f->cx, "sift cache unique part keys rest");
@@ -466,15 +417,12 @@ build_rest_partlists(Filter *f, const SiftPlanSnapshot *plan)
 				if (to->parts == NULL)
 					to->parts = MemoryContextAlloc(f->rest_cx, from->nparts * sizeof(SiftPartDesc));
 				to->parts[to->nparts++] = *d;
-				uh = sift_fmix64(uh ^ d->dv_blk);
-				uh = sift_fmix64(uh ^ d->dv_gen);
-				uh = sift_fmix64(uh ^ (((uint64) d->flags << 8) | d->ext_flags));
 				all = false;
 			}
 		}
 	}
 	f->all_covered = all;
-	f->uncov_fp = uh;
+	f->visibility_fp = plan->visibility_fp;
 }
 
 /* The filter of the index is made again when it holds twice the keys of the parts it may take (a compaction replaced the others), or is too small for them: its blocks are 32 bits for each of their rows, at most UNION_BLOCKS_MAX; returns how many leading parts of keep stay covered */
@@ -562,6 +510,7 @@ shallow_snapshot(const SiftPlanSnapshot *plan, SiftPlanPartList *partlists, Memo
 
 	*out = *plan;
 	out->partlists = partlists;
+	out->fingerprinted = false;
 	out->part_id_ht = NULL;
 	out->part_id_mask = 0;
 	out->nscopes = 0;
@@ -776,7 +725,8 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 		return plan;
 	Filter	   *f = filter_whole(e);
 
-	pfp = plan_parts_fp(plan);
+	Assert(plan->fingerprinted);
+	pfp = plan->parts_fp;
 	if (f->tombstone)
 	{
 		if (f->tomb_budget_bytes == sift_cache_limit_bytes() &&
@@ -809,7 +759,7 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 			return plan;
 		}
 	}
-	else if (!f->all_covered && uncov_parts_fp(plan, f) != f->uncov_fp)
+	else if (!f->all_covered && plan->visibility_fp != f->visibility_fp)
 		build_rest_partlists(f, plan);
 	if (f->full && f->ncovered == 0)
 		return plan;

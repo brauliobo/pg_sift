@@ -76,29 +76,15 @@ probe_release(SiftCacheSlot *s)
 	probe_ent_drop((ProbeEnt *) ((char *) s - offsetof(ProbeEnt, slot)));
 }
 
-static const SiftPinCache probe_pins = {.release = probe_release};
+static SiftPinCache probe_pins = {.release = probe_release};
 
 /* The entry to evict first, nobody pinning it: a stale one, else the least recently used */
 static ProbeEnt *
 probe_oldest_slot(void)
 {
-	ProbeEnt   *oldest = NULL;
-	dlist_iter	it;
+	SiftCacheSlot *s = sift_pin_cache_victim(&probe_pins);
 
-	if (probe_tab == NULL)
-		return NULL;
-	dlist_foreach(it, &probe_lru)
-	{
-		ProbeEnt   *e = dlist_container(ProbeEnt, lru_node, it.cur);
-
-		if (e->slot.pins > 0)
-			continue;
-		if (e->slot.stale)
-			return e;
-		if (oldest == NULL)
-			oldest = e;
-	}
-	return oldest;
+	return s ? (ProbeEnt *) ((char *) s - offsetof(ProbeEnt, slot)) : NULL;
 }
 
 static uint64
@@ -116,7 +102,7 @@ probe_cache_evict_one(void *ctx pg_attribute_unused())
 
 	if (e == NULL)
 		return false;
-	probe_ent_drop(e);
+	sift_pin_cache_drop(&probe_pins, &e->slot);
 	return true;
 }
 
@@ -253,12 +239,14 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 		return;
 	if (found)
 	{
+		dlist_delete(&e->slot.node);
 		dlist_delete(&e->lru_node);
 		probe_ent_free_arrays(e);
 	}
 	*e = (ProbeEnt) {.slot = {.in_use = true,.stale = true}};
 	memcpy(&e->k, &pk, sizeof(pk));
 	dlist_push_tail(&probe_lru, &e->lru_node);
+	dlist_push_head(&probe_pins.lru.eligible, &e->slot.node);
 	/* check-memory: allow bounded by sift_backend_cache_kb / 8 above; the entry is stale until its one block is filled */
 	block = MemoryContextAlloc(probe_cx, membytes + xidbytes);
 	probe_copy(block, vals, (Size) n * sizeof(int64));
@@ -274,8 +262,8 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	e->sub_xid = GetCurrentSubTransactionId();
 	e->top_xid = GetTopTransactionIdIfAny();
 	e->nmembers = n;
-	e->slot.used = sift_cache_tick();
+	sift_pin_cache_touch(&probe_pins, &e->slot);
 	e->slot.stale = false;
 	if (!sift_cache_commit())
-		probe_ent_drop(e);
+		sift_pin_cache_drop(&probe_pins, &e->slot);
 }

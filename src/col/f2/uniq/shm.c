@@ -181,9 +181,11 @@ entry_free(UniqShm *u, uint32 i)
 	uint32	   *link = &u->bucket[bucket_of(e->key_hash)];
 	Stripe	   *home = i < SIFT_UNIQ_SHM_SLOTS ? stripe_of(u, e->key_hash) : &u->spare;
 
-	while (*link != i + 1)
-		link = &u->slot[*link - 1].next_slot;
+	if (e->prev_slot)
+		link = &u->slot[e->prev_slot - 1].next_slot;
 	*link = e->next_slot;
+	if (e->next_slot)
+		u->slot[e->next_slot - 1].prev_slot = e->prev_slot;
 	e->state = SIFT_UNIQ_FREE;
 	if (home == &u->spare)
 		LWLockAcquire(&home->lock, LW_EXCLUSIVE);
@@ -586,6 +588,8 @@ sift_uniq_shm_reserve(const SiftUniqKey *k, TransactionId xid, ItemPointer tid)
 	u->slot[i] = (SiftShmUniqEntry) {.locator = k->locator,.key_hash = k->hash,.key_fp64 = k->fp64,.xid = xid,.heap_tid = pack_tid(tid),
 		.inline_len = k->len,.state = SIFT_UNIQ_ACTIVE,.next_slot = *head};
 	memcpy(u->slot[i].inline_key, k->bytes, sizeof(k->bytes));
+	if (*head)
+		u->slot[*head - 1].prev_slot = i + 1;
 	*head = i + 1;
 	owned_add(k, i, xid);
 	LWLockRelease(&s->lock);

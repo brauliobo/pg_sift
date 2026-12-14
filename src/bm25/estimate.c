@@ -13,6 +13,7 @@
 #include "utils/rel.h"
 
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/errctx.h"
 #include "core/f1/store/store.h"
 #include "core/sift.h"
@@ -38,13 +39,13 @@ typedef struct EstimateMemo
 	uint64		tick;
 } EstimateMemo;
 
-static dlist_head estimate_memo = DLIST_STATIC_INIT(estimate_memo);
+static SiftPinLru estimate_memo;
 static MemoryContext estimate_cx;
 
 static EstimateMemo *
 memo_victim(void)
 {
-	return dlist_is_empty(&estimate_memo) ? NULL : dlist_tail_element(EstimateMemo, lru, &estimate_memo);
+	return sift_lru_first(&estimate_memo, EstimateMemo, lru);
 }
 
 static uint64
@@ -119,14 +120,14 @@ memo_find(const char *key, Size len, SiftEstimate *est)
 {
 	dlist_iter	it;
 
-	dlist_foreach(it, &estimate_memo)
+	dlist_foreach(it, &estimate_memo.eligible)
 	{
 		EstimateMemo *m = dlist_container(EstimateMemo, lru, it.cur);
 
 		if (m->len == len && memcmp(m->key, key, len) == 0)
 		{
 			m->tick = sift_cache_tick();
-			dlist_move_head(&estimate_memo, &m->lru);
+			sift_lru_move(&estimate_memo, &m->lru, false);
 			*est = m->est;
 			return true;
 		}
@@ -155,7 +156,7 @@ memo_store(const char *key, Size len, const SiftEstimate *est)
 	m = MemoryContextAlloc(cx, sizeof(*m));
 	MemoryContextSetParent(cx, estimate_cx);
 	*m = (EstimateMemo) {.key = kept,.len = len,.est = *est,.cx = cx,.tick = sift_cache_tick()};
-	dlist_push_head(&estimate_memo, &m->lru);
+	sift_lru_add(&estimate_memo, &m->lru, false);
 	if (!sift_cache_commit())
 	{
 		dlist_delete(&m->lru);
@@ -199,7 +200,7 @@ sift_estimate_drop_file(const RelFileLocator *loc)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &estimate_memo)
+	dlist_foreach_modify(it, &estimate_memo.eligible)
 	{
 		EstimateMemo *m = dlist_container(EstimateMemo, lru, it.cur);
 

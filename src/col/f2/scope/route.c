@@ -329,7 +329,7 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 	if (sift_cache_limit_bytes() == 0 || !sift_cache_room(MemoryContextMemAllocated(cx, true)) || (slot = (RouteMetaSlot *) sift_pin_cache_claim(&route_pool)) == NULL)
 		return local;
 	sift_cache_adopt(cx);
-	sift_pin_cache_fill(&slot->slot, cx);
+	sift_pin_cache_fill(&route_pool, &slot->slot, cx);
 	*slot = (RouteMetaSlot) {.slot = slot->slot,.locator = rel->rd_locator,.relhash = sift_f2_rel_hash(rel),.scope_ord = ref->scope_ord,
 		.meta_gen = ref->meta_gen,.header_blk = ref->header_blk,.meta = meta,.reader = reader};
 	route_bind(slot, NULL);

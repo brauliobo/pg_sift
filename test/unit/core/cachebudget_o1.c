@@ -226,7 +226,7 @@ fake_hash_destroy(HTAB *hash)
 #define sift_cache_free unit_sift_cache_free
 
 static MemoryContext dummy_container;
-static uint64 tracking_probes, victim_probes;
+static uint64 tracking_probes, victim_probes, reset_probes;
 
 #define SIFT_CACHE_PROBE(counter) (++counter)
 #include "core/cachelimit.c"
@@ -545,6 +545,56 @@ test_auto_cap_and_explicit_override(void)
 }
 
 static void
+test_queue(void)
+{
+	SiftPinLru q = {0};
+	SiftLruHold slots[256] = {0};
+
+	for (int i = 0; i < lengthof(slots); i++)
+	{
+		slots[i].queue = &q;
+		sift_lru_add(&q, &slots[i].node, false);
+		sift_lru_hold(&slots[i]);
+		sift_lru_hold(&slots[i]);
+	}
+	SIFT_CHECK(sift_lru_first(&q, SiftLruHold, node) == NULL);
+	for (int i = 0; i < lengthof(slots); i++)
+		sift_lru_release(&slots[i]);
+	SIFT_CHECK(sift_lru_first(&q, SiftLruHold, node) == NULL);
+	for (int i = 1; i < lengthof(slots); i += 2)
+		sift_lru_release(&slots[i]);
+	sift_lru_release_all(&q);
+	SIFT_CHECK(dlist_is_empty(&q.held));
+	for (int i = 0; i < lengthof(slots); i++)
+	{
+		SiftLruHold *h = sift_lru_first(&q, SiftLruHold, node);
+
+		SIFT_CHECK(h == &slots[(2 * i + 1) % lengthof(slots) - (i >= lengthof(slots) / 2)]);
+		dlist_delete(&h->node);
+	}
+	SIFT_CHECK(dlist_is_empty(&q.eligible));
+}
+
+static void
+test_reset_batch(void)
+{
+	MemoryContext owner = sift_cache_create_context("batch");
+	MemoryContext children[256];
+
+	for (int i = 0; i < lengthof(children); i++)
+	{
+		children[i] = fake_create_ctx(TopMemoryContext, "child", 0, 4096, 65536);
+		sift_cache_adopt_in(children[i], owner);
+	}
+	reset_probes = 0;
+	for (int i = 0; i < lengthof(children); i++)
+		fake_reset_ctx(children[i]);
+	SIFT_CHECK(sift_cache_total_bytes() == ground_truth_bytes(watched_root));
+	SIFT_CHECK(reset_probes == lengthof(children));
+	sift_cache_delete_context(owner);
+}
+
+static void
 test_reset_and_post_track_pfree_drift(void)
 {
 	MemoryContext cont = sift_cache_create_context("reset_container");
@@ -826,6 +876,8 @@ main(void)
 	test_o1_churn_and_zero_drift();
 	test_adopt_in_and_resync();
 	test_destroy_hash_resyncs_survivor();
+	test_queue();
+	test_reset_batch();
 	test_reset_and_post_track_pfree_drift();
 	test_reparenting_accounting();
 	test_container_overflow_past_cap();

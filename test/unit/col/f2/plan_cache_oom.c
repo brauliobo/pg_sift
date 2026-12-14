@@ -27,6 +27,14 @@
 #define sift_cache_delete_context(cx)		test_delete(cx)
 #define sift_cache_adopt_in(cx, parent)	test_adopt(cx, parent)
 
+uint64
+sift_cache_tick(void)
+{
+	static uint64 tick;
+
+	return ++tick;
+}
+
 static void test_delete(MemoryContext cx);
 static void test_adopt(MemoryContext cx, MemoryContext parent);
 
@@ -190,7 +198,8 @@ test_delete(MemoryContext cx)
 }
 
 static SiftShmIndexMeta meta = {.manifest_version = 1,.nscopes = 2,.total_rows = 1000};
-static RelationData relation;
+static FormData_pg_index unique_index = {.indisunique = true};
+static RelationData relation = {.rd_index = &unique_index};
 static SiftPlanSnapshot snap;
 
 static void
@@ -225,6 +234,7 @@ test_reload_oom(void)
 	npartitions = PART_ID_HT_MIN_PARTITIONS + 4;
 	dir_gen = 1;
 	SIFT_CHECK(pgshim_try(reload, NULL));
+	SIFT_CHECK(snap.fingerprinted);
 	snap.scope_maps = palloc0(2 * sizeof(SiftPlanScopeMap));
 	snap.nscope_maps = 2;
 	snap.scope_maps[0] = (SiftPlanScopeMap) {.scope_ord = 0,.loaded = true,.meta_gen = 7};
@@ -265,6 +275,7 @@ test_card_put_pinned(void)
 {
 	memset(card_deleted, 0, sizeof(card_deleted));
 	snap.card_cx = NULL;
+	sift_lru_add(&eviction, &snap.queue, true);
 	snap.pins = 1;
 	sift_plan_card_put(&snap, NULL, card(1), 1, NULL, 0);
 	sift_plan_card_put(&snap, NULL, card(2), 1, NULL, 0);
@@ -282,11 +293,30 @@ test_card_put_pinned(void)
 	SIFT_CHECKF(snap.card_old == NULL && card_deleted[2] && card_deleted[3] && !card_deleted[4], "the last unpin frees every replaced view and keeps the current one");
 }
 
+static void
+test_scope_merge(void)
+{
+	SiftPlanScopeMap *maps = palloc0(4 * sizeof(*maps));
+	SiftManifestScopeRef refs[] = {{.scope_ord = 2,.meta_gen = 9}, {.scope_ord = 4,.meta_gen = 3}, {.scope_ord = 8,.meta_gen = 7}};
+	SiftPlanSnapshot plan = {.scope_maps = maps,.nscope_maps = 4,.scopes = refs,.nscopes = lengthof(refs)};
+	SiftPlanScopeMap *next;
+
+	maps[0] = (SiftPlanScopeMap) {.loaded = true,.scope_ord = 1,.meta_gen = 9};
+	maps[2] = (SiftPlanScopeMap) {.loaded = true,.scope_ord = 4,.meta_gen = 2};
+	maps[3] = (SiftPlanScopeMap) {.loaded = true,.scope_ord = 8,.meta_gen = 7,.schema_hash = 123};
+	next = next_scope_maps(&plan, refs, lengthof(refs));
+	SIFT_CHECK(!next[0].loaded && !next[1].loaded);
+	SIFT_CHECK(next[2].loaded && next[2].schema_hash == 123);
+	SIFT_CHECK(scope_position(&plan, 2) == 0 && scope_position(&plan, 8) == 2);
+	SIFT_CHECK(scope_position(&plan, 3) == -1 && scope_position(&plan, 9) == -1);
+}
+
 int
 main(void)
 {
 	test_reload_oom();
 	test_card_put_pinned();
+	test_scope_merge();
 	pgshim_reset();
 	return sift_check_summary();
 }

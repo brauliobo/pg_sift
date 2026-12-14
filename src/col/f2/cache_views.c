@@ -1,4 +1,6 @@
 #include "core/host.h"
+#include "core/bounds.h"
+#include "core/cmp.h"
 
 #include "col/f2/cache_int.h"
 #include "core/cachebudget.h"
@@ -52,12 +54,25 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 	sift_plan_snapshot_account(s);
 }
 
+static int
+scope_position(const SiftPlanSnapshot *s, int ord)
+{
+	int			lo = 0, hi = s->nscopes;
+
+	if (hi == 0)
+		return ord == 0 ? 0 : -1;
+	SIFT_BISECT(int, m, lo, hi, s->scopes[m].scope_ord < ord);
+	return lo < s->nscopes && s->scopes[lo].scope_ord == ord ? lo : -1;
+}
+
 bool
 sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out, SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, SiftScopeBaseBins *base_bins_out)
 {
+	sift_phase_visit(sift_resource_id(core_cache_eviction, plan_scope_map_get_visits, count));
 	if (snap->scope_maps == NULL)
 		return false;
-	for (int i = 0; i < snap->nscope_maps; i++)
+	int i = scope_position(snap, ord);
+	if (i >= 0)
 	{
 		const SiftPlanScopeMap *m = &snap->scope_maps[i];
 
@@ -108,6 +123,7 @@ fill_scope_map(SiftPlanScopeMap *dst, int ord, uint64 meta_gen, uint32 schema_ha
 void
 sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps, const SiftF2ScopeLayout *dims, bool has_base_bins, const SiftScopeBaseBins *base_bins)
 {
+	sift_phase_visit(sift_resource_id(core_cache_eviction, plan_scope_map_put_visits, count));
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 	const int	n = s->nscopes > 0 ? s->nscopes : (ord == 0 ? 1 : 0);
 
@@ -119,17 +135,10 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 		s->nscope_maps = n;
 		sift_plan_snapshot_account(s);
 	}
-	if (s->nscopes == 0)
-	{
-		fill_scope_map(&s->scope_maps[0], ord, meta_gen, schema_hash, maps, dims, has_base_bins, base_bins);
-		return;
-	}
-	for (int i = 0; i < s->nscopes && i < s->nscope_maps; i++)
-		if (s->scopes[i].scope_ord == ord)
-		{
-			fill_scope_map(&s->scope_maps[i], ord, meta_gen, schema_hash, maps, dims, has_base_bins, base_bins);
-			return;
-		}
+	int i = scope_position(s, ord);
+
+	if (i >= 0)
+		fill_scope_map(&s->scope_maps[i], ord, meta_gen, schema_hash, maps, dims, has_base_bins, base_bins);
 }
 
 bool

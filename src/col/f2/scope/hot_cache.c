@@ -52,7 +52,7 @@ typedef struct SubChunkSlot
 	uint64		used;
 	MemoryContext cx;
 	char	   *bytes;
-	int16		hash_next;
+	int16		hash_next, hash_prev;
 	int16		lru_prev;
 	int16		lru_next;
 } SubChunkSlot;
@@ -166,23 +166,16 @@ static void
 sub_drop(int16 idx)
 {
 	SubChunkSlot *s = &sub_slots[idx];
-	uint32		b;
-	int16	   *pp;
 	MemoryContext cx;
 
 	if (!s->in_use)
 		return;
-	b = sub_hash(&s->key);
-	pp = &sub_buckets[b];
-	while (*pp != HOT_SUB_NONE)
-	{
-		if (*pp == idx)
-		{
-			*pp = s->hash_next;
-			break;
-		}
-		pp = &sub_slots[*pp].hash_next;
-	}
+	if (s->hash_prev == HOT_SUB_NONE)
+		sub_buckets[sub_hash(&s->key)] = s->hash_next;
+	else
+		sub_slots[s->hash_prev].hash_next = s->hash_next;
+	if (s->hash_next != HOT_SUB_NONE)
+		sub_slots[s->hash_next].hash_prev = s->hash_prev;
 	sub_lru_unlink(idx);
 	cx = s->cx;
 	memset(s, 0, sizeof(*s));
@@ -213,7 +206,7 @@ sub_find(const ScopeHotSubKey *key)
 
 /* The oldest entry nobody pins in the pools and the sub-chunks: its pool (NULL for the sub-chunk tail) */
 static SiftCacheSlot *
-hot_victim(const SiftPinCache **pool, uint64 *oldest)
+hot_victim(SiftPinCache **pool, uint64 *oldest)
 {
 	SiftCacheSlot *best = NULL;
 
@@ -236,7 +229,7 @@ hot_victim(const SiftPinCache **pool, uint64 *oldest)
 static uint64
 hot_oldest(void *ctx pg_attribute_unused())
 {
-	const SiftPinCache *pool;
+	SiftPinCache *pool;
 	uint64		oldest;
 
 	(void) hot_victim(&pool, &oldest);
@@ -246,7 +239,7 @@ hot_oldest(void *ctx pg_attribute_unused())
 static bool
 hot_evict_one(void *ctx pg_attribute_unused())
 {
-	const SiftPinCache *pool;
+	SiftPinCache *pool;
 	uint64		oldest;
 	SiftCacheSlot *s = hot_victim(&pool, &oldest);
 
@@ -316,7 +309,7 @@ ensure_registered(void)
 
 /* A slot of pool for an entry built in cx, after the entries of the same key went (stale while pinned); NULL, cx gone, when every slot is pinned */
 static HotHead *
-hot_claim(const SiftPinCache *pool, bool (*same) (const SiftCacheSlot *s, const void *key), const void *key, MemoryContext cx)
+hot_claim(SiftPinCache *pool, bool (*same) (const SiftCacheSlot *s, const void *key), const void *key, MemoryContext cx)
 {
 	SiftCacheSlot *s;
 
@@ -329,12 +322,12 @@ hot_claim(const SiftPinCache *pool, bool (*same) (const SiftCacheSlot *s, const 
 	}
 	if (cx != NULL)
 		sift_cache_adopt(cx);
-	sift_pin_cache_fill(s, cx);
+	sift_pin_cache_fill(pool, s, cx);
 	return (HotHead *) s;
 }
 
 static void
-hot_commit(const SiftPinCache *pool, HotHead *h, const RelFileLocator *locator, uint32 relhash, bool has_relhash)
+hot_commit(SiftPinCache *pool, HotHead *h, const RelFileLocator *locator, uint32 relhash, bool has_relhash)
 {
 	h->locator = *locator;
 	h->relhash = relhash;
@@ -353,7 +346,7 @@ hot_vis(MemoryContext cx, Snapshot snap, bool settled, FullTransactionId settled
 
 /* A hit of a lookup: counted, its entry pinned to the reader when pin is asked */
 static bool
-hot_hit(const SiftPinCache *pool, HotHead *h, SiftCachePin **pin)
+hot_hit(SiftPinCache *pool, HotHead *h, SiftCachePin **pin)
 {
 	sift_cache_counted(&hot_counts, h != NULL);
 	if (h == NULL)
@@ -361,7 +354,7 @@ hot_hit(const SiftPinCache *pool, HotHead *h, SiftCachePin **pin)
 	if (pin != NULL)
 		*pin = sift_pin_cache_pin(pool, &h->slot, CurrentMemoryContext);
 	else
-		h->slot.used = sift_cache_tick();
+		sift_pin_cache_touch(pool, &h->slot);
 	return true;
 }
 
@@ -455,9 +448,12 @@ sift_scope_hot_sub_put(const ScopeHotSubKey *key, uint32 relhash, const char *by
 		.cx = cx,
 		.bytes = copy,
 		.hash_next = sub_buckets[b],
+		.hash_prev = HOT_SUB_NONE,
 		.lru_prev = HOT_SUB_NONE,
 		.lru_next = HOT_SUB_NONE
 	};
+	if (sub_buckets[b] != HOT_SUB_NONE)
+		sub_slots[sub_buckets[b]].hash_prev = idx;
 	sub_buckets[b] = idx;
 	sub_lru_push_head(idx);
 	if (!sift_cache_commit())

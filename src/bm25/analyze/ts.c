@@ -18,6 +18,7 @@
 #include "utils/syscache.h"
 
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/dispatch.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/analyze/memo.h"
@@ -43,7 +44,7 @@ struct SiftTsStem
 	uint64		epoch;
 };
 
-static dlist_head memo_slots = DLIST_STATIC_INIT(memo_slots);
+static SiftPinLru memo_slots;
 static MemoryContext memo_cx;
 static uint64 memo_gen = 1;
 static uint64 memo_epoch = 1;
@@ -51,7 +52,7 @@ static uint64 memo_epoch = 1;
 static MemoSlot *
 slot_victim(void)
 {
-	return dlist_is_empty(&memo_slots) ? NULL : dlist_tail_element(MemoSlot, lru, &memo_slots);
+	return sift_lru_first(&memo_slots, MemoSlot, lru);
 }
 
 static uint64
@@ -105,7 +106,7 @@ slot_memo(Oid cfg)
 	dlist_iter	it;
 
 	memo_init();
-	dlist_foreach(it, &memo_slots)
+	dlist_foreach(it, &memo_slots.eligible)
 	{
 		MemoSlot   *m = dlist_container(MemoSlot, lru, it.cur);
 
@@ -125,14 +126,14 @@ slot_memo(Oid cfg)
 		s = MemoryContextAllocZero(cx, sizeof(*s));
 		s->cfg = cfg;
 		s->memo.mcxt = AllocSetContextCreate(cx, "sift cached stems", ALLOCSET_SMALL_SIZES);
-		dlist_push_head(&memo_slots, &s->lru);
+		sift_lru_add(&memo_slots, &s->lru, false);
 	}
 	if (s->gen != memo_gen)
 	{
 		memo_clear(&s->memo);
 		s->gen = memo_gen;
 	}
-	dlist_move_head(&memo_slots, &s->lru);
+	sift_lru_move(&memo_slots, &s->lru, false);
 	s->tick = sift_cache_tick();
 	return s;
 }

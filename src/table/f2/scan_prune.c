@@ -8,6 +8,7 @@
  * executor takes the scan it finds. A parallel scan and the scan of an EvalPlanQual recheck read every granule.
  */
 #include "postgres.h"
+#include "core/cache_slot.h"
 
 #include "executor/executor.h"
 #include "lib/ilist.h"
@@ -176,7 +177,7 @@ prune_of(Relation rel, const List *qual)
 
 typedef struct ParPruneHook
 {
-	dlist_node	node;
+	SiftRegistryLink link;
 	PlanState  *ps;
 	const SiftTblF2Prune *prune;
 	ExecProcNodeMtd orig;
@@ -185,7 +186,7 @@ typedef struct ParPruneHook
 	MemoryContextCallback cb;
 } ParPruneHook;
 
-static dlist_head par_seqscans = DLIST_STATIC_INIT(par_seqscans);
+static SiftRegistry par_seqscans;
 
 static void
 par_hook_gone(void *arg)
@@ -194,17 +195,18 @@ par_hook_gone(void *arg)
 
 	if (h->linked)
 	{
-		dlist_delete(&h->node);
+		sift_registry_remove(&par_seqscans, &h->ps, &h->link);
 		h->linked = false;
 	}
 }
 
 static void
-wrap_exec_node(dlist_head *head, PlanState *ps, const SiftTblF2Prune *prune, ExecProcNodeMtd shim)
+wrap_exec_node(PlanState *ps, const SiftTblF2Prune *prune, ExecProcNodeMtd shim)
 {
 	ParPruneHook *h = palloc(sizeof(*h));
 
 	h->ps = ps;
+	sift_registry_add(&par_seqscans, &ps, sizeof(ps), &h->link, h);
 	h->prune = prune;
 	h->linked = true;
 	if (ps->ExecProcNodeReal != NULL)
@@ -219,37 +221,17 @@ wrap_exec_node(dlist_head *head, PlanState *ps, const SiftTblF2Prune *prune, Exe
 		h->orig = ps->ExecProcNode;
 		ps->ExecProcNode = shim;
 	}
-	dlist_push_tail(head, &h->node);
 	h->cb = (MemoryContextCallback) {.func = par_hook_gone,.arg = h};
 	MemoryContextRegisterResetCallback(CurrentMemoryContext, &h->cb);
 }
 
 static ParPruneHook *
-find_hook(dlist_head *head, const PlanState *ps)
+take_hook(PlanState *ps, ExecProcNodeMtd shim)
 {
-	dlist_iter	it;
-
-	dlist_foreach(it, head)
-	{
-		ParPruneHook *h = dlist_container(ParPruneHook, node, it.cur);
-
-		if (h->ps == ps)
-			return h;
-	}
-	return NULL;
-}
-
-static ParPruneHook *
-take_hook(dlist_head *head, PlanState *ps, ExecProcNodeMtd shim)
-{
-	ParPruneHook *h = find_hook(head, ps);
+	ParPruneHook *h = sift_registry_find(&par_seqscans, &ps);
 
 	Assert(h != NULL);
-	if (h->linked)
-	{
-		dlist_delete(&h->node);
-		h->linked = false;
-	}
+	par_hook_gone(h);
 	if (h->is_real)
 	{
 		if (ps->ExecProcNodeReal == shim)
@@ -266,7 +248,7 @@ static TupleTableSlot *
 par_seqscan_first(PlanState *ps)
 {
 	SeqScanState *node = (SeqScanState *) ps;
-	ParPruneHook *h = take_hook(&par_seqscans, ps, par_seqscan_first);
+	ParPruneHook *h = take_hook(ps, par_seqscan_first);
 
 	if (node->ss.ss_currentScanDesc == NULL)
 		node->ss.ss_currentScanDesc = sift_table_beginscan(node->ss.ss_currentRelation, ps->state->es_snapshot, 0, NULL);
@@ -285,7 +267,7 @@ begin_pruned(SeqScanState *node, EState *estate)
 		return;
 	if (node->ss.ps.plan->parallel_aware)
 	{
-		wrap_exec_node(&par_seqscans, &node->ss.ps, p, par_seqscan_first);
+		wrap_exec_node(&node->ss.ps, p, par_seqscan_first);
 		return;
 	}
 	node->ss.ss_currentScanDesc = sift_table_beginscan(rel, estate->es_snapshot, 0, NULL);

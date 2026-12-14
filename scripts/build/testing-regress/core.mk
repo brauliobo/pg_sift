@@ -7,6 +7,7 @@ TESTING_REGRESS += compat/hybrid_20_21_par
 TESTING_REGRESS += core/cache_budget
 TESTING_REGRESS += core/cache_discard_all
 TESTING_REGRESS += core/cache_eviction_safety
+TESTING_REGRESS += core/cache_pin_reuse
 TESTING_REGRESS += core/cache_stats
 TESTING_REGRESS += core/errors_hints
 TESTING_REGRESS += core/ext_recreate

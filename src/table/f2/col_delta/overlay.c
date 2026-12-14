@@ -5,6 +5,7 @@
  * deletes do, and a reader that does not see the row never asks for its patches. No server call: the snapshot is SiftColDeltaOps.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "utils/memutils.h"
 
@@ -658,10 +659,17 @@ sift_col_delta_part_map_share(MemoryContext map_cx, SiftColDeltaPartMap *map)
 void
 sift_col_delta_part_map_unref(SiftColDeltaPartMap *map)
 {
+	sift_phase_visit(sift_resource_id(core_cache_eviction, col_delta_part_map_unref_visits, count));
 	if (map == NULL)
 		return;
 	SIFT_INVARIANT(map->cx != NULL && map->refcnt > 0, "a column delta part map was given back more often than it was held");
-	if (--map->refcnt == 0)
+	if (--map->refcnt == 1)
+	{
+		for (int i = 0; i < 2; i++)
+			if (map->owners[i])
+				sift_lru_release(map->owners[i]);
+	}
+	else if (map->refcnt == 0)
 	{
 		SiftColDeltaPartMap *under = map->under;
 		Size		freed = map->bytes - (under != NULL ? under->bytes : 0);

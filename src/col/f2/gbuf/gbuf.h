@@ -108,6 +108,7 @@ sift_f2_pin_slot_detach(SiftF2PinSlot *s)
 
 typedef struct SiftF2GranuleBuf
 {
+	struct SiftLruHold *cache_hold;
 	uint32		refcnt;
 	MemoryContext cx;
 	const SiftF2Store *store;

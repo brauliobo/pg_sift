@@ -91,10 +91,11 @@ typedef struct MapSlot
 	bool		counted;
 	bool		building;		/* the rebuild is using the slot: a nested reservation must not evict it, and its map stays the sole reference so its own layers can merge */
 	bool		doomed;			/* an invalidation or an abort asked to drop the slot during that rebuild */
-	uint64		tick;
+	SiftLruHold hold;
 } MapSlot;
 
 static HTAB *slots;
+static SiftPinLru eviction;
 static dlist_head slot_lru = DLIST_STATIC_INIT(slot_lru);
 static dlist_head own_slots = DLIST_STATIC_INIT(own_slots);
 
@@ -358,6 +359,27 @@ slot_part_map_get(const MapSlot *s, uint64 part_gen)
 }
 
 static void
+slot_detach(MapSlot *s, SiftColDeltaPartMap *map)
+{
+	if (map == NULL)
+		return;
+	map->owners[s->key.mvcc] = NULL;
+	if (map->refcnt > 1)
+		sift_lru_release(&s->hold);
+	sift_col_delta_part_map_unref(map);
+}
+
+static void
+slot_attach(MapSlot *s, SiftColDeltaPartMap *map)
+{
+	if (map == NULL)
+		return;
+	map->owners[s->key.mvcc] = &s->hold;
+	if (map->refcnt > 1)
+		sift_lru_hold(&s->hold);
+}
+
+static void
 slot_part_map_set(MapSlot *s, uint64 part_gen, SiftColDeltaPartMap *map)
 {
 	PartMapEntry *e;
@@ -365,7 +387,8 @@ slot_part_map_set(MapSlot *s, uint64 part_gen, SiftColDeltaPartMap *map)
 
 	if (s->key.part_gen != 0)
 	{
-		sift_col_delta_part_map_unref(s->map);
+		slot_detach(s, s->map);
+		slot_attach(s, map);
 		s->map = map;
 		return;
 	}
@@ -386,8 +409,9 @@ slot_part_map_set(MapSlot *s, uint64 part_gen, SiftColDeltaPartMap *map)
 	if (e->map != NULL)
 	{
 		s->part_maps_bytes -= e->map->bytes;
-		sift_col_delta_part_map_unref(e->map);
+		slot_detach(s, e->map);
 	}
+	slot_attach(s, map);
 	e->map = map;
 	if (map != NULL)
 		s->part_maps_bytes += map->bytes;
@@ -396,14 +420,14 @@ slot_part_map_set(MapSlot *s, uint64 part_gen, SiftColDeltaPartMap *map)
 static void
 slot_clear_maps(MapSlot *s)
 {
-	sift_col_delta_part_map_unref(s->map);
+	slot_detach(s, s->map);
 	s->map = NULL;
 	if (s->part_maps != NULL)
 	{
 		slist_iter	it;
 
 		slist_foreach(it, &s->part_maps_list)
-			sift_col_delta_part_map_unref(slist_container(PartMapEntry, node, it.cur)->map);
+			slot_detach(s, slist_container(PartMapEntry, node, it.cur)->map);
 		sift_cache_delete_context(s->pm_cx);
 		s->part_maps = NULL, s->pm_cx = NULL, s->part_maps_list.head.next = NULL, s->part_maps_bytes = 0;
 	}
@@ -420,25 +444,9 @@ slot_drop(MapSlot *s)
 	slot_clear_maps(s);
 	writers_clear(&s->writers);
 	slot_own(s, false);
+	dlist_delete(&s->hold.node);
 	dlist_delete(&s->lru);
 	hash_search(slots, &key, HASH_REMOVE, NULL);
-}
-
-static bool
-slot_evictable(const MapSlot *s)
-{
-	slist_head	list;
-	slist_iter	it;
-
-	if (s->building)
-		return false;
-	if (s->key.part_gen != 0)
-		return s->map == NULL || s->map->refcnt == 1;
-	list = s->part_maps_list;
-	slist_foreach(it, &list)
-		if (slist_container(PartMapEntry, node, it.cur)->map != NULL && slist_container(PartMapEntry, node, it.cur)->map->refcnt != 1)
-			return false;
-	return true;
 }
 
 /* The slot is dropped, or marked when the rebuild still uses it */
@@ -447,19 +455,10 @@ static void slot_retire(MapSlot *s) { if (s->building) s->doomed = true; else sl
 static MapSlot *
 oldest_evictable(void)
 {
-	dlist_iter	it;
-
-	dlist_foreach(it, &slot_lru)
-	{
-		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
-
-		if (slot_evictable(s))
-			return s;
-	}
-	return NULL;
+	return sift_lru_first(&eviction, MapSlot, hold.node);
 }
 
-static uint64 mapcache_oldest(void *ctx pg_attribute_unused()) { const MapSlot *s = oldest_evictable(); return s == NULL ? UINT64_MAX : s->tick; }
+static uint64 mapcache_oldest(void *ctx pg_attribute_unused()) { const MapSlot *s = oldest_evictable(); return s == NULL ? UINT64_MAX : s->hold.tick; }
 
 static void
 slot_cap_evict(const MapSlot *keep, bool point_only, Size cap)
@@ -480,7 +479,7 @@ slot_cap_evict(const MapSlot *keep, bool point_only, Size cap)
 
 		if (total <= cap)
 			break;
-		if (s == keep || !slot_evictable(s) || (point_only && !slot_is_point(s)))
+		if (s == keep || s->hold.refs != 0 || (point_only && !slot_is_point(s)))
 			continue;
 		total -= slot_map_bytes(s);
 		slot_drop(s);
@@ -567,6 +566,8 @@ slot_open(Relation rel, const MapKey *key, uint64 want)
 	MapSlot    *s = hash_search(slots, key, HASH_ENTER, NULL);
 
 	*s = (MapSlot) {.key = *key,.relhash = sift_f2_rel_hash(rel),.built_bloom = want};
+	s->hold.queue = &eviction;
+	sift_lru_add(&eviction, &s->hold.node, false);
 	dlist_push_tail(&slot_lru, &s->lru);
 	return s;
 }
@@ -597,7 +598,7 @@ slot_catch_up(MapSlot *s, const MapSlot *from, const SiftTblVis *vis, const Sift
 		return;
 	slot_clear_maps(s);
 	if (s->key.part_gen != 0)
-		s->map = sift_col_delta_part_map_ref(from->map);
+		slot_part_map_set(s, s->key.part_gen, sift_col_delta_part_map_ref(from->map));
 	else
 	{
 		slist_head	list = from->part_maps_list;
@@ -849,6 +850,7 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint64 r
 {
 	bool volatile advanced = false;
 
+	sift_lru_hold(&s->hold);
 	s->building = true;
 	PG_TRY();
 	{
@@ -864,6 +866,7 @@ slot_advance(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint64 r
 	PG_FINALLY();
 	{
 		s->building = false;
+		sift_lru_release(&s->hold);
 	}
 	PG_END_TRY();
 	return advanced;
@@ -884,7 +887,8 @@ slot_hit(const MapSlot *s, const SiftPartitionEntry *entry, const SiftPartTailVi
 static void
 slot_touch(MapSlot *s)
 {
-	s->tick = sift_cache_tick();
+	s->hold.tick = sift_cache_tick();
+	sift_lru_move(&eviction, &s->hold.node, s->hold.refs != 0);
 	dlist_move_tail(&slot_lru, &s->lru);
 }
 

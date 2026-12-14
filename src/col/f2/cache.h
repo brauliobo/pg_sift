@@ -82,7 +82,9 @@ typedef struct SiftPlanSnapshot
 	int			pins;
 	bool		retired;			/* no more in the cache: its cx goes with the last pin */
 	uint64		used;
-	dlist_node	node;
+	dlist_node	node, queue;
+	bool		fingerprinted;
+	uint64		parts_fp, visibility_fp;
 } SiftPlanSnapshot;
 
 /*

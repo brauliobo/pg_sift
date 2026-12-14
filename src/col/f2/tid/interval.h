@@ -123,6 +123,15 @@ typedef struct TidSlot
 	int32		part;
 } TidSlot;
 
+static int
+slot_cmp(const void *a, const void *b)
+{
+	const TidSlot *x = a,
+			   *y = b;
+
+	return x->tid_min != y->tid_min ? (x->tid_min > y->tid_min) - (x->tid_min < y->tid_min) : (x->tid_max > y->tid_max) - (x->tid_max < y->tid_max);
+}
+
 typedef struct SlabEnv
 {
 	BlockNumber head;
@@ -149,6 +158,7 @@ typedef struct TidIndex
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the index is made */
 	uint64		manifest_version;
 	uint64		tick;			/* sift_cache_tick() of its last use */
+	Size		bytes;
 	int			visits;			/* the lookups that walk it now: it is neither evicted nor rebuilt under them */
 	MemoryContext cx;			/* what the index holds */
 	int			n;
@@ -159,6 +169,7 @@ typedef struct TidIndex
 	int			npartitions;
 	TidPartition *partitions;
 	SlabEnv    *slabs;			/* [v->npartitions] cached TID envelopes of un-flushed slabs, lazily filled */
+	dlist_node	queue;
 	dlist_node	lru_node;		/* in tid_lru, the one used longest ago first */
 	dlist_node	rel_node;		/* in the list of its relation */
 } TidIndex;

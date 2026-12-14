@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 #include "fmgr.h"
+#include "core/bounds.h"
 
 #include "access/table.h"
 
@@ -14,8 +15,8 @@
 #include "utils/rel.h"
 
 #include "col/f2/gbuf/int.h"
-#include "core/bounds.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/f2/meta.h"
 #include "core/catname.h"
 #include "table/dispatch.h"
@@ -38,9 +39,8 @@ typedef struct GEntry
 	uint32		relhash;		/* sift_f2_rel_hash of the relation, taken when the granule is cached */
 	SiftF2GranuleBuf *gb;
 	Size		bytes;
-	uint64		tick;
-	dlist_node	all;
-	dlist_node	lru;
+	SiftLruHold hold;
+	dlist_node	lru;			/* the least recently used first: the order of the ticks */
 } GEntry;
 
 static void invalidate_all(uint32 hashvalue);
@@ -59,7 +59,7 @@ register_invalidator(void)
 
 static HTAB *gcache = NULL;
 static MemoryContext gcache_cx = NULL;
-static dlist_head gcache_all = DLIST_STATIC_INIT(gcache_all);
+static SiftPinLru eviction;
 static dlist_head gcache_lru = DLIST_STATIC_INIT(gcache_lru);
 static Size gcache_cached_bytes = 0;
 
@@ -67,7 +67,7 @@ static Size gcache_cached_bytes = 0;
 static GEntry *
 victim(void)
 {
-	return dlist_is_empty(&gcache_lru) ? NULL : dlist_head_element(GEntry, lru, &gcache_lru);
+	return sift_lru_first(&eviction, GEntry, hold.node);
 }
 
 static void
@@ -76,11 +76,12 @@ drop_entry(GEntry *e)
 	GKey		key = e->key;
 
 	gcache_cached_bytes -= Min(gcache_cached_bytes, e->bytes);
-	dlist_delete(&e->all);
-	if (e->gb->refcnt == 1)
-		dlist_delete(&e->lru);
+	dlist_delete(&e->lru);
+	dlist_delete(&e->hold.node);
+	e->gb->cache_hold = NULL;
 	e->gb->on_idle = NULL;
 	e->gb->cache_entry = NULL;
+	e->gb->cached = false;
 	sift_f2_gbuf_unref(e->gb);
 	hash_search(gcache, &key, HASH_REMOVE, NULL);
 }
@@ -90,7 +91,7 @@ gcache_oldest(void *ctx pg_attribute_unused())
 {
 	GEntry	   *e = victim();
 
-	return e != NULL ? e->tick : UINT64_MAX;
+	return e != NULL ? e->hold.tick : UINT64_MAX;
 }
 
 static bool
@@ -109,9 +110,9 @@ gcache_invalidate(uint32 hashvalue)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &gcache_all)
+	dlist_foreach_modify(it, &gcache_lru)
 	{
-		GEntry	   *e = dlist_container(GEntry, all, it.cur);
+		GEntry	   *e = dlist_container(GEntry, lru, it.cur);
 
 		if (sift_f2_inval_hits(e->relhash, hashvalue))
 			drop_entry(e);
@@ -186,17 +187,6 @@ refresh_entry_bytes(GEntry *e)
 }
 
 static void
-granule_idle(void *entry)
-{
-	GEntry *e = entry;
-
-	sift_phase_visit(sift_resource_id(core_cache_point, granule_idle_visits, count));
-	refresh_entry_bytes(e);
-	e->tick = sift_cache_tick();
-	dlist_push_tail(&gcache_lru, &e->lru);
-}
-
-static void
 gcache_evict_to(Size limit, Size extra)
 {
 	while (sift_cache_limit_bytes() != 0 && gcache_cached_bytes + extra > limit)
@@ -207,6 +197,16 @@ gcache_evict_to(Size limit, Size extra)
 			break;
 		drop_entry(v);
 	}
+}
+
+static void
+granule_idle(void *entry)
+{
+	GEntry *e = entry;
+
+	sift_phase_visit(sift_resource_id(core_cache_point, granule_idle_visits, count));
+	refresh_entry_bytes(e);
+	sift_lru_release(&e->hold);
 }
 
 SiftF2GranuleBuf *
@@ -226,8 +226,6 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	e = pin->uncached ? NULL : hash_search(gcache, &key, HASH_FIND, NULL);
 	if (e != NULL && e->gb->pin == pin)
 	{
-		if (e->gb->refcnt == 1)
-			dlist_delete(&e->lru);
 		gb = sift_f2_gbuf_ref(e->gb);
 		gcache_evict_to(limit, 0);
 		return gb;
@@ -261,8 +259,11 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	e->gb = sift_f2_gbuf_ref(gb);
 	e->bytes = entry_bytes;
 	e->relhash = relhash;
+	e->hold = (SiftLruHold) {.queue = &eviction,.refs = 1};
+	gb->cache_hold = &e->hold;
+	sift_lru_add(&eviction, &e->hold.node, true);
 	gcache_cached_bytes += entry_bytes;
-	dlist_push_tail(&gcache_all, &e->all);
+	dlist_push_tail(&gcache_lru, &e->lru);
 	if (sift_cache_commit())
 	{
 		gb->cache_entry = e;
@@ -271,7 +272,6 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	else
 	{
 		drop_entry(e);
-		gb->cached = false;
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);
 		sift_f2_gbuf_track_xact(gb);
 	}
@@ -314,7 +314,7 @@ struct SiftF2Frame
 
 static HTAB *fcache = NULL;
 static MemoryContext fcache_cx = NULL;
-static dlist_head fcache_lru = DLIST_STATIC_INIT(fcache_lru);
+static SiftPinLru fcache_lru;
 static Size fcache_cached_bytes = 0;
 static FEntry funkept = {0};
 static MemoryContext funkept_cx = NULL;
@@ -372,7 +372,7 @@ fdrop_entry(FEntry *e)
 static FEntry *
 fvictim(void)
 {
-	return dlist_is_empty(&fcache_lru) ? NULL : dlist_container(FEntry, lru, dlist_head_node(&fcache_lru));
+	return sift_lru_first(&fcache_lru, FEntry, lru);
 }
 
 static uint64
@@ -407,7 +407,7 @@ fcache_invalidate(uint32 hashvalue)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &fcache_lru)
+	dlist_foreach_modify(it, &fcache_lru.eligible)
 	{
 		FEntry	   *e = dlist_container(FEntry, lru, it.cur);
 
@@ -464,7 +464,7 @@ frame_get(Relation rel, const SiftF2GranuleBuf *gb, SiftCellKind kind, const FKe
 	if (e != NULL)
 	{
 		e->tick = sift_cache_tick();
-		dlist_move_tail(&fcache_lru, &e->lru);
+		sift_lru_move(&fcache_lru, &e->lru, false);
 		return e;
 	}
 	old = MemoryContextSwitchTo(fcache_cx);
@@ -486,7 +486,7 @@ frame_get(Relation rel, const SiftF2GranuleBuf *gb, SiftCellKind kind, const FKe
 	made.tick = sift_cache_tick();
 	*e = made;
 	fcache_cached_bytes += e->bytes;
-	dlist_push_tail(&fcache_lru, &e->lru);
+	sift_lru_add(&fcache_lru, &e->lru, false);
 	if (!sift_cache_commit())
 	{
 		drop_funkept();
@@ -650,7 +650,7 @@ static MemoryContext bcache_cx = NULL;
 static SiftRowPackBlk *bunkept = NULL;
 static MemoryContext bunkept_cx = NULL;
 static MemoryContextCallback bunkept_cb;
-static dlist_head bcache_lru = DLIST_STATIC_INIT(bcache_lru);
+static SiftPinLru bcache_lru;
 
 static void
 bdrop_entry(BEntry *e)
@@ -665,7 +665,7 @@ bdrop_entry(BEntry *e)
 static BEntry *
 bvictim(void)
 {
-	return dlist_is_empty(&bcache_lru) ? NULL : dlist_container(BEntry, lru, dlist_head_node(&bcache_lru));
+	return sift_lru_first(&bcache_lru, BEntry, lru);
 }
 
 static uint64
@@ -724,7 +724,7 @@ bcache_invalidate(uint32 hashvalue)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &bcache_lru)
+	dlist_foreach_modify(it, &bcache_lru.eligible)
 	{
 		BEntry	   *e = dlist_container(BEntry, lru, it.cur);
 
@@ -797,7 +797,7 @@ sift_f2_gcache_row_pack_block(Relation rel, SiftF2PartPin *pin, uint32 blk)
 	if (e != NULL)
 	{
 		e->tick = sift_cache_tick();
-		dlist_move_tail(&bcache_lru, &e->lru);
+		sift_lru_move(&bcache_lru, &e->lru, false);
 		return e->block;
 	}
 	b = read_block_in(bcache_cx, rel, pin, blk);
@@ -805,7 +805,7 @@ sift_f2_gcache_row_pack_block(Relation rel, SiftF2PartPin *pin, uint32 blk)
 	e->block = b;
 	e->relhash = sift_f2_rel_hash(rel);
 	e->tick = sift_cache_tick();
-	dlist_push_tail(&bcache_lru, &e->lru);
+	sift_lru_add(&bcache_lru, &e->lru, false);
 	if (!sift_cache_commit())
 	{
 		bdrop_entry(e);
@@ -819,21 +819,21 @@ sift_f2_gcache_forget(const RelFileLocator *locator)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &gcache_all)
+	dlist_foreach_modify(it, &gcache_lru)
 	{
-		GEntry	   *e = dlist_container(GEntry, all, it.cur);
+		GEntry	   *e = dlist_container(GEntry, lru, it.cur);
 
 		if (RelFileLocatorEquals(e->key.locator, *locator))
 			drop_entry(e);
 	}
-	dlist_foreach_modify(it, &fcache_lru)
+	dlist_foreach_modify(it, &fcache_lru.eligible)
 	{
 		FEntry	   *e = dlist_container(FEntry, lru, it.cur);
 
 		if (RelFileLocatorEquals(e->key.granule.locator, *locator))
 			fdrop_entry(e);
 	}
-	dlist_foreach_modify(it, &bcache_lru)
+	dlist_foreach_modify(it, &bcache_lru.eligible)
 	{
 		BEntry	   *e = dlist_container(BEntry, lru, it.cur);
 
@@ -889,8 +889,8 @@ sift_test_f2_gcache_refs(PG_FUNCTION_ARGS)
 	dlist_iter	it;
 	int64		refs = 0;
 
-	dlist_foreach(it, &gcache_all)
-		refs += dlist_container(GEntry, all, it.cur)->gb->refcnt - 1;
+	dlist_foreach(it, &gcache_lru)
+		refs += dlist_container(GEntry, lru, it.cur)->gb->refcnt - 1;
 	PG_RETURN_INT64(refs);
 }
 #endif

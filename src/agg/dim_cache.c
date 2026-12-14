@@ -31,6 +31,7 @@
 #include "col/am.h"
 #include "col/am/conn_route.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
 
@@ -59,6 +60,7 @@ typedef struct DimEnt
 	uint64		type_epoch;
 	MemoryContext cx;			/* the table: the arrays of dim, this entry */
 	uint64		used;
+	dlist_node	queue, all;
 	int			pins;
 	bool		dead;			/* its table or index changed under a statement that holds it: no statement finds it, the last to let go drops it */
 	bool		stale;			/* the pg_class row of its table or index changed (a VACUUM's statistics too): found only while both keep their storage and the table its columns */
@@ -86,14 +88,16 @@ typedef struct DimPin
 } DimPin;
 
 static MemoryContext cache_cx;
-static List *entries;
+static SiftPinLru eviction;
+static dlist_head entries = DLIST_STATIC_INIT(entries);
 static uint64 keyed_expr_epoch;
 static uint64 dim_type_epoch;
 
 static void
 ent_drop(DimEnt *e)
 {
-	entries = list_delete_ptr(entries, e);
+	dlist_delete(&e->queue);
+	dlist_delete(&e->all);
 	sift_cache_delete_context(e->cx);
 }
 
@@ -103,21 +107,17 @@ typedef bool (*EntMatch) (const DimEnt *e, const void *arg);
 static void
 ent_retire(EntMatch match, const void *arg)
 {
-	for (bool again = true; again;)
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &entries)
 	{
-		again = false;
-		foreach_ptr(DimEnt, e, entries)
-		{
-			if (e->dead || !match(e, arg))
-				continue;
-			e->dead = true;
-			if (e->pins == 0)
-			{
-				ent_drop(e);
-				again = true;
-				break;
-			}
-		}
+		DimEnt	   *e = dlist_container(DimEnt, all, it.cur);
+
+		if (e->dead || !match(e, arg))
+			continue;
+		e->dead = true;
+		if (e->pins == 0)
+			ent_drop(e);
 	}
 }
 
@@ -131,8 +131,14 @@ match_key(const DimEnt *e, const void *arg)
 static void
 dimcache_inval(Datum arg, int cacheid, uint32 hash)
 {
-	foreach_ptr(DimEnt, e, entries)
+	dlist_iter it;
+
+	dlist_foreach(it, &entries)
+	{
+		DimEnt	   *e = dlist_container(DimEnt, all, it.cur);
+
 		e->stale |= hash == 0 || e->rel_hash == hash || e->index_hash == hash;
+	}
 }
 
 static void
@@ -165,12 +171,7 @@ same_storage(const DimEnt *e, const SiftDimTry *t)
 static DimEnt *
 ent_unpinned_oldest(void)
 {
-	DimEnt	   *lru = NULL;
-
-	foreach_ptr(DimEnt, e, entries)
-		if (e->pins == 0 && (lru == NULL || e->used < lru->used))
-			lru = e;
-	return lru;
+	return sift_lru_first(&eviction, DimEnt, queue);
 }
 
 static uint64
@@ -201,8 +202,16 @@ pin_release(void *arg)
 
 	if (p->ent == NULL)
 		return;
-	if (--p->ent->pins == 0 && p->ent->dead)
-		ent_drop(p->ent);
+	if (--p->ent->pins == 0)
+	{
+		if (p->ent->dead)
+			ent_drop(p->ent);
+		else
+		{
+			p->ent->used = sift_cache_tick();
+			sift_lru_move(&eviction, &p->ent->queue, false);
+		}
+	}
 	p->ent = NULL;
 }
 
@@ -211,7 +220,8 @@ ent_pin(DimEnt *e, MemoryContext mcx)
 {
 	DimPin	   *p = MemoryContextAlloc(mcx, sizeof(DimPin));
 
-	e->pins++;
+	if (e->pins++ == 0)
+		sift_lru_move(&eviction, &e->queue, true);
 	e->used = sift_cache_tick();
 	p->cb = (MemoryContextCallback) {pin_release, p, NULL};
 	p->ent = e;
@@ -438,9 +448,15 @@ sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh,
 static DimEnt *
 ent_find(const SiftDimTry *t)
 {
-	foreach_ptr(DimEnt, e, entries)
+	dlist_iter it;
+
+	dlist_foreach(it, &entries)
+	{
+		DimEnt	   *e = dlist_container(DimEnt, all, it.cur);
+
 		if (!e->dead && match_key(e, t->key))
 			return e;
+	}
 	return NULL;
 }
 
@@ -496,31 +512,18 @@ ent_new(const SiftDimTry *t)
 static bool
 ent_publish(SiftDimTry *t, DimEnt *e)
 {
-	MemoryContext old;
-
 	if (expr_changed(e, t) || !sift_cache_room(MemoryContextMemAllocated(e->cx, true)))
 		return false;
 	ent_retire(match_key, t->key);
 	e->used = sift_cache_tick();
-	old = MemoryContextSwitchTo(cache_cx);
-	entries = lappend(entries, e);
-	MemoryContextSwitchTo(old);
-	PG_TRY();
-	{
-		sift_cache_adopt_in(e->cx, cache_cx);
-	}
-	PG_CATCH();
-	{
-		entries = list_delete_ptr(entries, e);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
+	sift_cache_adopt_in(e->cx, cache_cx);
 	if (!sift_cache_commit())
 	{
-		entries = list_delete_ptr(entries, e);
 		sift_cache_adopt_in(e->cx, t->mcx);
 		return false;
 	}
+	dlist_push_tail(&entries, &e->all);
+	sift_lru_add(&eviction, &e->queue, false);
 	return true;
 }
 

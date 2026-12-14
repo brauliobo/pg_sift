@@ -67,7 +67,7 @@ agg/dim_cache.c	allocate	ent_new ent_pin keyed_open sift_dimcache_find sift_dimc
 agg/dim_cache.c	allocate loop	flat_tuple
 agg/dim_cache.c	allocate*2	keep_probe
 agg/dim_cache.c	callback	probe_hash
-agg/dim_cache.c	loop	ent_retire keyed_next keyed_outer keyed_shape
+agg/dim_cache.c	loop	keyed_next keyed_outer keyed_shape
 agg/dim_cache.c	loop*2	identity
 agg/dim_keys.c	loop	keys_shape keys_source sift_agg_dim_keys_join sift_agg_dim_path
 agg/dim_keys.c	loop*2	sample_entries
@@ -3472,10 +3472,8 @@ col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
 col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count
 col/f2/cache.c	loop*2	part_still_at
 col/f2/cache.c	loop*3	keep_card_view reuse_lists
-col/f2/cache_views.c	allocate loop	sift_plan_scope_map_put
 col/f2/cache_views.c	allocate*2	sift_plan_preagg_put
 col/f2/cache_views.c	loop	fill_scope_map sift_plan_card_put
-col/f2/cache_views.c	loop*2	sift_plan_scope_map_get
 col/f2/check.c	allocate loop*3	sift_f2_check_keys
 col/f2/check.c	allocate*2	sift_f2_check_heap
 col/f2/check.c	allocate*2 loop	own_columns
@@ -4028,7 +4026,8 @@ col/f2/drop/plan.c	loop	sift_drop_plan
 col/f2/dv_join.c	allocate*2 loop*3	sift_dv_concat_shifted
 col/f2/dv_join.c	loop	shifted sift_dv_join_keeps_sketch sift_dv_join_sparse
 col/f2/gbuf/dv.c	allocate loop	pin_load_dv
-col/f2/gbuf/gbuf.c	allocate loop	pin_build pin_cache_init sift_f2_gbuf_tids
+col/f2/gbuf/gbuf.c	allocate	pin_cache_init
+col/f2/gbuf/gbuf.c	allocate loop	pin_build sift_f2_gbuf_tids
 col/f2/gbuf/gbuf.c	allocate loop*2	tid_table_build
 col/f2/gbuf/gbuf.c	allocate*17 loop*2	sift_f2_gbuf_single_row
 col/f2/gbuf/gbuf.c	allocate*5 loop	decode_column
@@ -4714,7 +4713,7 @@ col/f2/scope/ent_batch.c	loop*3	sift_f2s_member_mask
 col/f2/scope/ent_batch.c	loop*5	members_cubes_batch
 col/f2/scope/handoff.c	callback	sift_handoff_read
 col/f2/scope/hot_cache.c	allocate	hot_vis sift_scope_dv_delta_put sift_scope_hot_sub_put sift_scope_live_cube_put sift_scope_slab_cache_put
-col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube_get sift_scope_slab_cache_get sub_drop sub_find
+col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube_get sift_scope_slab_cache_get sub_find
 col/f2/scope/hot_cache.c	loop*2	hot_bytes hot_evict_all hot_invalidate sift_scope_hot_cache_forget sub_ensure_init
 col/f2/scope/hot_cache_layout.h	loop*3	sift_delta_layout
 col/f2/scope/hot_cache_layout.h	loop*5	sift_delta_payload
@@ -4913,7 +4912,6 @@ col/f2/sink/ext_table.c	loop	add_leaf fill_col sift_f2_pull_fill_jtype
 col/f2/sink/ext_table.c	loop*2	poison_key_rows
 col/f2/sink/ext_table.c	loop*3	spec_leaves
 col/f2/slab_view.c	allocate	rows_part
-col/f2/slab_view.c	allocate*2	keep_rows
 col/f2/slab_view.c	allocate*3 loop*2	sift_f2_slab_view
 col/f2/slab_view.c	loop	copy_rows sift_f2_parallel_view sift_f2_slab_locate_tid
 col/f2/stats.c	allocate loop*3	sift_col_stats_finish sift_col_stats_merge
@@ -5051,9 +5049,8 @@ col/f2/tier/obj.c	loop	check_part
 col/f2/tier/obj.c	loop*2	sift_tier_ranges_cover
 col/f2/tier/policy.c	allocate callback loop	read_all
 col/f2/tier/policy.c	allocate loop	sift_tier_refs
-col/f2/tier/policy.c	allocate*2 loop	opened_for
 col/f2/tier/policy.c	callback	read_policy read_ttl
-col/f2/tier/policy.c	loop	close_retired policies_evict_all policies_victim revalidate sift_tier_refs_forget sift_tier_time_slot
+col/f2/tier/policy.c	loop	sift_tier_refs_forget sift_tier_time_slot
 col/f2/tier/s3.c	allocate	query_value
 col/f2/tier/s3.c	allocate loop	put_parts
 col/f2/tier/s3.c	loop	s3_list s3_request_free
@@ -5090,14 +5087,14 @@ col/f2/uniq/parts.c	allocate*2 loop*2	build_rest_partlists
 col/f2/uniq/parts.c	allocate*2 loop*6	refresh
 col/f2/uniq/parts.c	allocate*4 loop*4	narrowed
 col/f2/uniq/parts.c	loop	bloom_has union_fit union_has union_put
-col/f2/uniq/parts.c	loop*2	covered_free_unless plan_parts_fp uncov_parts_fp
+col/f2/uniq/parts.c	loop*2	covered_free_unless
 col/f2/uniq/persist.c	allocate loop*2	sift_uniq_persist_load
 col/f2/uniq/persist.c	loop	sift_uniq_persist_store
 col/f2/uniq/persist.c	loop*2	uniq_pool_init
 col/f2/uniq/shm.c	allocate loop*3	stripe_xids
 col/f2/uniq/shm.c	allocate*2	owned_ensure
 col/f2/uniq/shm.c	allocate*5 loop*2	sift_uniq_shm_probe
-col/f2/uniq/shm.c	loop	candidates_of entry_free free_ended owned_first_of sift_uniq_key_add uniq_init uniq_subxact
+col/f2/uniq/shm.c	loop	candidates_of free_ended owned_first_of sift_uniq_key_add uniq_init uniq_subxact
 col/f2/uniq/shm.c	loop*3	owned_release_where sweep_ended
 col/f2/uniq/slab.c	allocate	filter_get filter_reset
 col/f2/uniq/slab.c	allocate loop	tab_grow
@@ -5456,9 +5453,9 @@ core/cache_lru.c	allocate	sift_cache_lru_enter
 core/cache_lru.c	loop	sift_cache_lru_clear
 core/cache_slot.c	allocate	sift_pin_cache_pin
 core/cache_slot.c	callback	pin_gone
-core/cache_slot.c	loop	sift_pin_cache_bytes sift_pin_cache_claim sift_pin_cache_drop_all sift_pin_cache_drop_if sift_pin_cache_victim
-core/cachebudget.c	loop	ancestor_tracked_entry cache_sync_container cache_sync_fast evict_all_kinds evict_oldest find_any_tracked_entry find_container_raw in_budget is_direct_child is_under_deleting
-core/cachebudget.c	loop*2	cache_reconcile resolve_pending_resets_slow
+core/cache_slot.c	loop	sift_pin_cache_bytes sift_pin_cache_claim sift_pin_cache_drop_all sift_pin_cache_drop_if
+core/cachebudget.c	loop	ancestor_tracked_entry cache_sync_container cache_sync_fast evict_all_kinds evict_oldest in_budget is_under_deleting
+core/cachebudget.c	loop*2	cache_reconcile
 core/cachebudget.c	loop*3	evict_to
 core/cachebudget.h	loop	sift_cache_kind_evict_all
 core/check.c	allocate	sift_check_begin
@@ -6220,10 +6217,10 @@ table/f2/col_delta/dir.c	loop	batches_tail_bits disk_has_alloc parts_xid_range s
 table/f2/col_delta/dir.c	read	dir_buffer lock_tail_buf
 table/f2/col_delta/dir.c	read*2	append_in_place
 table/f2/col_delta/epq.c	allocate	wrap_mt
-table/f2/col_delta/epq.c	allocate*2	scope_track_key sift_epq_ack_record
+table/f2/col_delta/epq.c	allocate*2	sift_epq_ack_record
 table/f2/col_delta/epq.c	callback	scope_gone
 table/f2/col_delta/epq.c	callback loop	epq_executor_start
-table/f2/col_delta/epq.c	loop	epq_scope_clear mt_targets_sift sift_epq_ack_drop
+table/f2/col_delta/epq.c	loop	epq_scope_clear mt_targets_sift
 table/f2/col_delta/flush.c	allocate	append_locked
 table/f2/col_delta/flush.c	allocate loop	fallback_key
 table/f2/col_delta/flush.c	allocate loop*2	staged_delta_pages

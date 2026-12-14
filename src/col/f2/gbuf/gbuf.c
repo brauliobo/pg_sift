@@ -17,6 +17,7 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/slab_view.h"
 #include "core/cachebudget.h"
+#include "core/cache_lru.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/hash.h"
@@ -33,7 +34,7 @@ typedef struct PinKey
 
 typedef struct PinLru
 {
-	dlist_head	head;
+	SiftPinLru	queue;
 	Size		bytes;
 } PinLru;
 
@@ -68,7 +69,7 @@ static struct
 static PinEntry *
 pin_lru_head(PinLru *idle)
 {
-	return dlist_is_empty(&idle->head) ? NULL : dlist_head_element(PinEntry, lru_node, &idle->head);
+	return sift_lru_first(&idle->queue, PinEntry, lru_node);
 }
 
 static PinEntry *
@@ -278,8 +279,6 @@ pin_cache_init(void)
 	/* MEM[MEM-IDLE-10]: cachebudget f2 part pins HTAB (32 init entries; grows under the backend cache budget) */
 	pins.by_key = hash_create("sift cache f2 table part pins", PIN_CACHE_INIT, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	pins.by_rel = rel_lists_create("sift cache f2 table part pins by relation", pins.cx);
-	for (int i = 0; i < PIN_LRU_COUNT; i++)
-		dlist_init(&pins.lru[i].head);
 	sift_cache_register(&pin_kind);
 	f2_gbuf_register_invalidation();
 }
@@ -479,7 +478,7 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 		sift_cache_resync_context(pin->cx);
 		pin->lru_tick = sift_cache_tick();
 		e->idle = pin_idle_bucket(e, bytes);
-		dlist_push_tail(&e->idle->head, &e->lru_node);
+		sift_lru_add(&e->idle->queue, &e->lru_node, false);
 		e->idle_bytes = bytes;
 		e->idle->bytes += bytes;
 		pin_trim();
@@ -734,6 +733,8 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, BlockNumber l
 SiftF2GranuleBuf *
 sift_f2_gbuf_ref(SiftF2GranuleBuf *gb)
 {
+	if (gb->cache_hold && gb->refcnt == 1)
+		sift_lru_hold(gb->cache_hold);
 	gb->refcnt++;
 	return gb;
 }

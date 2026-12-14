@@ -4,6 +4,8 @@
  * check-memory: allow-allocs the rows of one slab (at most SIFT_L0_SLAB_FLUSH_ROWS) and the partitions of one manifest
  */
 #include "postgres.h"
+#include "core/bounds.h"
+#include "core/cache_slot.h"
 
 #include "access/xlog.h"
 #include "lib/ilist.h"
@@ -25,49 +27,48 @@
  * again, which its writers append to meanwhile (a directory of hot shards is read shard by shard and newest page first): a primary lists a slab for a parallel scan only when its flush
  * does not land, and a standby always does; on a standby both reads keep the rows the snapshot of the statement sees, the same rows (seen_rows)
  */
+typedef struct SlabKey
+{
+	RelFileLocator locator;
+	BlockNumber head;
+	uint64		part_id, nrows;
+} SlabKey;
+
 typedef struct SlabRows
 {
-	dlist_node	node;
-	RelFileLocator locator;
-	uint64		part_id;
-	BlockNumber head;
-	SiftRowBuf *rb;
+	SlabKey		key;
+	SiftRegistryLink link;
+	MemoryContextCallback cb;
 } SlabRows;
 
-static dlist_head views_rows = DLIST_STATIC_INIT(views_rows);
+static SiftRegistry views_rows;
 
 static void
 forget_rows(void *arg)
 {
-	dlist_delete(&((SlabRows *) arg)->node);
+	SlabRows   *k = arg;
+
+	sift_registry_remove(&views_rows, &k->key, &k->link);
 }
 
 static void
 keep_rows(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, MemoryContext mcxt)
 {
+	sift_phase_visit(sift_resource_id(core_cache_eviction, keep_rows_visits, count));
 	SlabRows   *k = MemoryContextAlloc(mcxt, sizeof(SlabRows));
-	MemoryContextCallback *cb = MemoryContextAlloc(mcxt, sizeof(MemoryContextCallback));
 
-	*k = (SlabRows) {.locator = rel->rd_locator,.part_id = part_id,.head = head,.rb = rb};
-	*cb = (MemoryContextCallback) {forget_rows, k, NULL};
-	MemoryContextRegisterResetCallback(mcxt, cb);
-	dlist_push_head(&views_rows, &k->node);
+	k->key = (SlabKey) {rel->rd_locator, head, part_id, rb->n};
+	sift_registry_add(&views_rows, &k->key, sizeof(k->key), &k->link, rb);
+	k->cb = (MemoryContextCallback) {forget_rows, k, NULL};
+	MemoryContextRegisterResetCallback(mcxt, &k->cb);
 }
 
-/* The rows a view of this backend kept of the slab of the descriptor: the newest view first */
 static const SiftRowBuf *
 kept_rows(Relation rel, const SiftPartDesc *d, uint64 part_id)
 {
-	dlist_iter	it;
+	SlabKey		key = {rel->rd_locator, d->header_blk, part_id, d->nrows};
 
-	dlist_foreach(it, &views_rows)
-	{
-		SlabRows   *k = dlist_container(SlabRows, node, it.cur);
-
-		if (RelFileLocatorEquals(k->locator, rel->rd_locator) && k->part_id == part_id && k->head == d->header_blk && (uint64) k->rb->n == d->nrows)
-			return k->rb;
-	}
-	return NULL;
+	return sift_registry_find(&views_rows, &key);
 }
 
 static Snapshot
@@ -237,6 +238,7 @@ sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap
 		{
 			view = MemoryContextAlloc(mcxt, sizeof(SiftPlanSnapshot));
 			*view = *snap;
+			view->fingerprinted = false;
 			view->partlists = MemoryContextAlloc(mcxt, Max(snap->npartitions, 1) * sizeof(SiftPlanPartList));
 			memcpy(view->partlists, snap->partlists, snap->npartitions * sizeof(SiftPlanPartList));
 			view->slabs_in_memory = true;

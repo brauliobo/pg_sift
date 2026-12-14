@@ -6,6 +6,7 @@
  * scope's own and goes with the last scope index that depends on it (sift_scope_journal_drop_unused); a journal made by hand, or one whose comment was changed, is the user's and stays.
  */
 #include "postgres.h"
+#include "core/cache_slot.h"
 
 #include "access/genam.h"
 #include "access/htup_details.h"
@@ -65,22 +66,17 @@ typedef struct PendingJournal
 	SubTransactionId sub;
 	MemoryContextCallback gone; /* on the context of the command */
 	dlist_node	node;
+	SiftRegistryLink link;
 } PendingJournal;
 
+static SiftRegistry pending_by_index;
 static dlist_head pending = DLIST_STATIC_INIT(pending);
 static bool pending_hooked = false;
 
 bool
 sift_scope_journal_pending(Oid index)
 {
-	dlist_iter	it;
-
-	if (!OidIsValid(index))
-		return false;
-	dlist_foreach(it, &pending)
-		if (dlist_container(PendingJournal, node, it.cur)->index == index)
-			return true;
-	return false;
+	return OidIsValid(index) && sift_registry_find(&pending_by_index, &index) != NULL;
 }
 
 #define MANAGED_MEMO_N 8
@@ -129,8 +125,19 @@ sift_scope_journal_managed(Oid index)
 }
 
 static void
+journal_forget(PendingJournal *p)
+{
+	if (OidIsValid(p->index))
+	{
+		sift_registry_remove(&pending_by_index, &p->index, &p->link);
+		p->index = InvalidOid;
+	}
+}
+
+static void
 journal_gone(void *arg)
 {
+	journal_forget(arg);
 	dlist_delete(&((PendingJournal *) arg)->node);
 }
 
@@ -142,6 +149,7 @@ journal_pending_add(Oid index)
 	PendingJournal *p = MemoryContextAlloc(cx, sizeof(PendingJournal));
 
 	*p = (PendingJournal) {index, GetCurrentSubTransactionId(), {journal_gone, p, NULL}};
+	sift_registry_add(&pending_by_index, &index, sizeof(index), &p->link, p);
 	dlist_push_tail(&pending, &p->node);
 	MemoryContextRegisterResetCallback(cx, &p->gone);
 }
@@ -157,7 +165,7 @@ journal_subxact(SubXactEvent event, SubTransactionId sub, SubTransactionId paren
 		PendingJournal *p = dlist_container(PendingJournal, node, it.cur);
 
 		if (p->sub == sub && event == SUBXACT_EVENT_ABORT_SUB)
-			p->index = InvalidOid;
+			journal_forget(p);
 		else if (p->sub == sub && event == SUBXACT_EVENT_COMMIT_SUB)
 			p->sub = parent;
 	}
@@ -438,5 +446,5 @@ sift_scope_journals_validate(void)
 	}
 	list_free(journals);
 	dlist_foreach(it, &pending)
-		dlist_container(PendingJournal, node, it.cur)->index = InvalidOid;
+		journal_forget(dlist_container(PendingJournal, node, it.cur));
 }
