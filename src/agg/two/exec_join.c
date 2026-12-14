@@ -1,9 +1,13 @@
 #include "postgres.h"
 
+#include "commands/explain.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
 
+#include "agg/exec/int.h"
+#include "agg/explain.h"
 #include "agg/two/exec_int.h"
+#include "core/cpu.h"
 
 /* a pair of a cell and a spine row (NULL: no spine) the WHERE above the join holds for, into the groups */
 void
@@ -202,4 +206,43 @@ sift_two_fold_arms(TwoState *st, TwoFold *fold)
 				sift_two_hash_close(hashes[d]);
 	}
 	PG_END_TRY();
+}
+
+void
+sift_two_explain_arms(const TwoState *st, ExplainState *es)
+{
+	SiftAggExplainStats ex = {0};
+
+	if (es->format == EXPLAIN_FORMAT_TEXT)
+		return;
+	foreach_ptr(PlanState, arm, st->arms)
+	{
+		PlanState  *p = IsA(arm, SubqueryScanState) ? ((SubqueryScanState *) arm)->subplan : arm;
+		CustomScanState *css;
+		SiftAggState *ist;
+
+		if (p == NULL || !IsA(p, CustomScanState))
+			continue;
+		css = (CustomScanState *) p;
+		if (css->methods == NULL || css->methods->CustomName == NULL ||
+			strcmp(css->methods->CustomName, "Sift Aggregate") != 0)
+			continue;
+		ist = (SiftAggState *) css;
+		ex.grans_scanned += ist->stats.grans;
+		ex.grans_threaded += ist->stats.grans_threaded;
+		ex.grans_replayed += ist->stats.grans_replayed;
+		ex.grans_pruned_zone += ist->stats.grans_pruned_zone;
+		ex.grans_pruned_skip += ist->stats.grans_pruned_skip;
+		ex.grans_pruned_dict += ist->stats.grans_pruned_dict;
+		ex.grans_pruned_search += ist->stats.grans_pruned_search;
+		ex.grans_preagg += ist->stats.grans_preagg;
+		ex.grans_preagg_delta += ist->stats.grans_preagg_delta;
+		ex.grans_preagg_super += ist->stats.grans_preagg_super;
+		ex.grans_preagg_net += ist->stats.grans_preagg_net;
+		ex.grans_except_read += ist->stats.grans_except_read;
+		ex.grans_reread += ist->stats.grans_reread;
+	}
+	if (ex.grans_scanned + ex.grans_pruned_zone + ex.grans_pruned_skip + ex.grans_pruned_search +
+		ex.grans_pruned_dict + ex.grans_preagg > 0)
+		sift_agg_explain(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
 }

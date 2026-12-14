@@ -981,6 +981,7 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 			ExplainPropertyUInteger("Pre-Aggregated Granules", NULL, st->preagg_grans, es);
 		if (st->stored_preagg_arms > 0)
 			ExplainPropertyInteger("Stored Preaggregate Arms", NULL, st->stored_preagg_arms, es);
+		sift_two_explain_arms(st, es);
 	}
 }
 

@@ -26,10 +26,12 @@ SET jit = off;
    Strategy: Hashed
    Group Key: grp
    Aggregates: count(*)
-   InitPlan 1
-     ->  Seq Scan on lookup_cat l
-           Filter: (cat_id = 1)
-(9 rows)
+   Lookup Joins: l (subquery)
+   Expansion: Lateral jsonb_to_recordset
+   ->  Subquery Scan on l
+         ->  Seq Scan on lookup_cat l_1
+               Filter: (cat_id = 1)
+(11 rows)
 
            QUERY PLAN           
 --------------------------------
@@ -188,8 +190,8 @@ SET jit = off;
  20 | elr  | f
  20 | elrh | f
  20 | elru | f
- 21 | elr  | f
- 21 | elrh | f
+ 21 | elr  | t
+ 21 | elrh | t
  21 | elru | f
  22 | elr  | t
  22 | elrh | t

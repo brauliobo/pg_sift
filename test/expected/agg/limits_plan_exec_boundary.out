@@ -396,19 +396,18 @@ CREATE TABLE agg_dim (k1 int, k2 int, k3 int, v int);
 INSERT INTO agg_dim VALUES (0, 0, 0, 10), (1, 1, 1, 20), (2, 2, 2, 30);
 VACUUM ANALYZE agg_dim;
 EXPLAIN (COSTS OFF) SELECT DISTINCT ON (b.k1) b.k1, b.k2, d.v FROM agg_b b JOIN agg_dim d ON d.k1 = b.k1 ORDER BY b.k1, b.k2;
-               QUERY PLAN                
------------------------------------------
+              QUERY PLAN               
+---------------------------------------
  Custom Scan (Sift Distinct On)
    Distinct On Key Count: 1
    Order Key Count: 1
-   ->  Hash Join
-         Hash Cond: (b.k1 = d.k1)
-         ->  Seq Scan on agg_b b
+   ->  Custom Scan (Sift Ordered Scan)
+         Index: agg_b_col
+         Sort Key: k1, k2
+         Lookup Joins: d
+         ->  Seq Scan on agg_dim d
                Disabled: true
-         ->  Hash
-               ->  Seq Scan on agg_dim d
-                     Disabled: true
-(10 rows)
+(9 rows)
 
 EXPLAIN (COSTS OFF) SELECT DISTINCT ON (b.k1) b.k1, b.k2, d.v FROM agg_b b JOIN agg_dim d ON d.k1 = b.k1 ORDER BY b.k1, b.k2, b.k3;
                   QUERY PLAN                   

@@ -14,7 +14,7 @@ LANGUAGE plpgsql SET sift.enable_agg = on AS $$
 DECLARE line text; plans int := 0;
 BEGIN
   FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-    IF line ~ 'Custom Scan \(Sift (Streaming )?Aggregate\)' THEN
+    IF line ~ 'Custom Scan \(Sift (Streaming |Two-Level )?Aggregate\)' THEN
       plans := plans + 1;
     END IF;
   END LOOP;

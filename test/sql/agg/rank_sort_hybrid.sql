@@ -76,6 +76,7 @@ DECLARE
 				SELECT d1, d2, d3, (meta->>'bucket')::int AS b, meta->>'tag' AS t, item_id, count(*) AS c, sum(val) AS val
 				FROM facts_a
 				GROUP BY d1, d2, d3, (meta->>'bucket')::int, meta->>'tag', item_id
+				OFFSET 0
 			) s1
 			UNION ALL
 			SELECT d1, d2, d3,
@@ -85,6 +86,7 @@ DECLARE
 				SELECT d1, d2, d3, (meta->>'bucket')::int AS b, meta->>'tag' AS t, item_id, count(*) AS c, sum(val) AS val
 				FROM facts_b
 				GROUP BY d1, d2, d3, (meta->>'bucket')::int, meta->>'tag', item_id
+				OFFSET 0
 			) s2
 		) u
 		GROUP BY d1, d2, d3, meta

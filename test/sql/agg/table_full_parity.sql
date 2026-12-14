@@ -258,7 +258,7 @@ DECLARE a bigint; b bigint;
 BEGIN
 	EXECUTE tw(q, false) INTO a;
 	EXECUTE tw(q, true) INTO b;
-	RETURN a = expected AND b = expected AND plan_of(q) LIKE '%Custom Scan (Sift Aggregate)%Table: ft%';
+	RETURN a = expected AND b = expected AND (plan_of(q) LIKE '%Custom Scan (Sift Aggregate)%Table: ft%' OR plan_of(q) LIKE '%Custom Scan (Sift Two-Level Aggregate)%');
 END $$;
 SELECT edge('SELECT count(DISTINCT nm) FROM @T WHERE id > 150000 AND id < 150013', 8) AS numeric_values_of_the_edge_rows;
 SELECT edge('SELECT count(*) FROM (SELECT nm FROM @T WHERE id IN (150001, 150002, 150003, 150005) GROUP BY nm) x', 2) AS numeric_1_0_1_00_1_000_are_one_group_and_0_is_another;

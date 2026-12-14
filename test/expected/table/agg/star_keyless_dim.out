@@ -42,7 +42,7 @@ FROM unnest(ARRAY['skd_events', 'skd_heap']) events, skd_plan(events);
    events   |    fact     | passes | same 
 ------------+-------------+--------+------
  skd_events | skd_events  |      1 | t
- skd_heap   | skd_buckets |      2 | t
+ skd_heap   | skd_buckets |      1 | t
 (2 rows)
 
 DROP FUNCTION skd_plan(text), skd_rows(text, bool);

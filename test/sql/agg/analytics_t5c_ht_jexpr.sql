@@ -85,7 +85,7 @@ DECLARE
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		used_sift := used_sift OR l ~ 'Custom Scan \(Sift Aggregate\)';
+		used_sift := used_sift OR l ~ 'Custom Scan \(Sift (Two-Level )?Aggregate\)';
 	END LOOP;
 	DROP TABLE IF EXISTS _t5c_pg;
 	DROP TABLE IF EXISTS _t5c_sift;
@@ -112,7 +112,7 @@ DECLARE
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-		used_sift := used_sift OR l ~ 'Custom Scan \(Sift Aggregate\)';
+		used_sift := used_sift OR l ~ 'Custom Scan \(Sift (Two-Level )?Aggregate\)';
 	END LOOP;
 	BEGIN
 		EXECUTE q;

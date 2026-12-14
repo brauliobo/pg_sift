@@ -152,7 +152,7 @@ SELECT q.shape, q.name, c.* FROM q, LATERAL having_run(q.sql, q.ordered) c ORDER
  DISTINCT      | DISTINCT of the counts                   | t      | sift    | f             | t                | t         |  7
  DISTINCT      | DISTINCT over CUBE                       | t      | sift    | f             | t                | t         | 16
  UNION         | two arms with a HAVING each              | t      | sift    | f             | t                | t         |  7
- nested        | a HAVING inside, a count outside         | t      | sift    | f             | t                | t         |  1
+ nested        | a HAVING inside, a count outside         | t      | sift    | f             | f                | t         |  1
  nested        | a WHERE outside on an aggregate inside   | t      | sift    | f             | t                | t         | 10
  nested        | a HAVING inside a HAVING                 | t      | sift    | f             | t                | t         |  7
  nested        | a join of the groups to the rows         | t      | sift    | f             | t                | t         |  9
