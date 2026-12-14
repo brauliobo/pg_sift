@@ -2,6 +2,7 @@
  * col/f2/marks.c - the key marks, the column statistics and the seeding of the filter of format major 2 (col/f2/marks.h).
  */
 #include "postgres.h"
+#include "col/f2/pred/prior.h"
 
 #include "utils/memutils.h"
 
@@ -483,33 +484,6 @@ cost_class(uint16 enc)
 	}
 }
 
-static SiftPredShape
-pred_shape(SiftColOp op)
-{
-	switch (op)
-	{
-		case SIFT_COLOP_EQ:
-		case SIFT_COLOP_IN:
-			return SIFT_PS_EQ;
-		case SIFT_COLOP_LT:
-		case SIFT_COLOP_LE:
-		case SIFT_COLOP_GT:
-		case SIFT_COLOP_GE:
-		case SIFT_COLOP_PREFIX:
-			return SIFT_PS_RANGE;
-		case SIFT_COLOP_ISNULL:
-			return SIFT_PS_ISNULL;
-		case SIFT_COLOP_NOTNULL:
-			return SIFT_PS_NOTNULL;
-		case SIFT_COLOP_CONTAINS:
-		case SIFT_COLOP_ICONTAINS:
-		case SIFT_COLOP_SUFFIX:
-			return SIFT_PS_SUBSTRING;
-		default:
-			return SIFT_PS_OTHER;
-	}
-}
-
 void
 sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftColPred *preds, int npreds, SiftAdaptiveFilter *af)
 {
@@ -527,7 +501,7 @@ sift_f2_seed_filter(Relation rel, const SiftPart *part, const SiftPartDesc *d, c
 		uint64		nulls = sift_col_stats_nulls(&cs, preds[k].col);
 
 		init[k] = (SiftConjunctInit) {.col = preds[k].col,.barrier_group = af->st[k].barrier_group,
-			.pass_prior = sift_col_stats_pass_prior(&st, part->hdr.nrows, nulls, pred_shape(preds[k].op), preds[k].nvals),
+			.pass_prior = sift_col_stats_pass_prior(&st, part->hdr.nrows, nulls, sift_pred_prior(preds[k].op).shape, preds[k].nvals),
 			.cpu_ns_row = Max(af->st[k].cpu, sift_cost_class_ns(cost_class(st.dominant_enc))),.io_bytes_row = sift_col_stats_bytes_per_row(&st, part->hdr.nrows)};
 	}
 	sift_afilt_reset(af, init, af->io_cold);

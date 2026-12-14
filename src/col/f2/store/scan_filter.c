@@ -2,6 +2,7 @@
  * col/f2/store/scan_filter.c - Stage 1 (zones, SEC_SKIP_INDEX, SEC_POINT) and Stage 2 (SiftLazyFilter / compressed-chunk PREWHERE) for sift_table scans (col/f2/store/scan_int.h).
  */
 #include "postgres.h"
+#include "col/f2/pred/prior.h"
 
 #include "portability/instr_time.h"
 #include "port/pg_bitutils.h"

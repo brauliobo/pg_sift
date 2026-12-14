@@ -1,5 +1,6 @@
 /* Scan an index using its predicate, key and zone filters. The heap checks visibility and rechecks undecidable matches. */
 #include "postgres.h"
+#include "col/f2/pred/prior.h"
 #include "access/relscan.h"
 #include "access/transam.h"
 #include "catalog/pg_operator_d.h"
