@@ -723,6 +723,45 @@ update_in_place(Relation rel, uint64 part_id, BlockNumber tail_blk,
 	sift_part_tail_write_xlog(rel, buf, &rec);
 }
 
+/*
+ * Widen a time bound with 4x geometric headroom on whichever side grew, so
+ * monotonic OLTP 1-row appends amortize PTAL v2 WAL to O(log N) updates while
+ * keeping the untouched side tight for historical/future partition pruning.
+ */
+static inline void
+l0_bounds_pad_time(SiftL0Bounds *next, const SiftL0Bounds *cur, int s, uint32 bit)
+{
+	int64		cur_lo,
+				cur_hi,
+				new_lo,
+				new_hi;
+	uint64		span,
+				pad;
+
+	if ((cur->flags & bit) == 0 || (next->flags & bit) == 0)
+		return;
+	cur_lo = cur->time_min[s];
+	cur_hi = cur->time_max[s];
+	new_lo = next->time_min[s];
+	new_hi = next->time_max[s];
+	if (cur_lo > cur_hi || new_lo > new_hi)
+		return;
+	span = (uint64) new_hi - (uint64) new_lo;
+	pad = span <= UINT64_MAX / 3 ? span * 3 : UINT64_MAX;
+	if (new_hi > cur_hi)
+	{
+		uint64		room = (uint64) PG_INT64_MAX - (uint64) new_hi;
+
+		next->time_max[s] = pad >= room ? PG_INT64_MAX : (int64) ((uint64) new_hi + pad);
+	}
+	if (new_lo < cur_lo)
+	{
+		uint64		room = (uint64) new_lo - (uint64) PG_INT64_MIN;
+
+		next->time_min[s] = pad >= room ? PG_INT64_MIN : (int64) ((uint64) new_lo - pad);
+	}
+}
+
 void
 sift_part_tail_widen_l0_bounds(Relation rel, const SiftPartitionEntry *entry, SiftPartTailView *tv, const SiftL0Bounds *add)
 {
@@ -733,6 +772,8 @@ sift_part_tail_widen_l0_bounds(Relation rel, const SiftPartitionEntry *entry, Si
 	next = sift_l0_bounds_widen(true, &tv->l0_bounds, add);
 	if (memcmp(&tv->l0_bounds, &next, sizeof(next)) == 0)
 		return;
+	l0_bounds_pad_time(&next, &tv->l0_bounds, 0, SIFT_L0B_HAS_TIME0);
+	l0_bounds_pad_time(&next, &tv->l0_bounds, 1, SIFT_L0B_HAS_TIME1);
 	if (tv->tail_blk != InvalidBlockNumber && tv->tail_ver >= SIFT_PART_TAIL_VER)
 	{
 		update_in_place(rel, entry->part_id, tv->tail_blk,

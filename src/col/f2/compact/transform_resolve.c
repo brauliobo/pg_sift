@@ -499,10 +499,21 @@ sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 	uint32		dst_idx = 0;
 	int			dir_idx;
 
-	if (!sift_transform_read_root(base_rel, &rv))
-		return false;
-	dir_idx = sift_transform_find_output(&rv, part->hdr.part_gen, &dst_idx);
-	if (dir_idx < 0 || !sift_transform_read_event(base_rel, &rv.dir[dir_idx], false, &ev))
+	bool		has_root = sift_transform_read_root(base_rel, &rv);
+	bool		have_ev = false;
+
+	if (has_root)
+	{
+		dir_idx = sift_transform_find_output(&rv, part->hdr.part_gen, &dst_idx);
+		if (dir_idx >= 0)
+			have_ev = sift_transform_read_event(base_rel, &rv.dir[dir_idx], false, &ev);
+	}
+	if (!have_ev)
+	{
+		dst_idx = 0;
+		have_ev = sift_transform_read_part_event(base_rel, part, &ev);
+	}
+	if (!have_ev)
 	{
 		sift_transform_root_free(&rv);
 		return false;
@@ -517,7 +528,7 @@ sift_transform_resolve_preagg(Relation base_rel, const SiftPart *part,
 	sift_transform_event_free(&ev);
 
 	/* Multi-hop expansion back to ancestors present in previous ledger */
-	if (previous != NULL)
+	if (previous != NULL && has_root)
 	{
 		for (uint32 hops = 0; hops < rv.dir_hdr.ndir; hops++)
 		{
@@ -566,12 +577,28 @@ sift_transform_source_gens(Relation base_rel, const SiftPart *part, SiftU64Set *
 	SiftU64Set	visited;
 
 	if (!sift_transform_read_root(base_rel, &rv))
-		return false;
+	{
+		SiftTransformEventView ev = {0};
+
+		if (!sift_transform_read_part_event(base_rel, part, &ev))
+			return false;
+		for (uint32 i = 0; i < ev.hdr.nsrc; i++)
+			(void) sift_u64set_add(gens, ev.srcs[i].gen);
+		sift_transform_event_free(&ev);
+		return true;
+	}
 	dir_idx = sift_transform_find_output(&rv, part->hdr.part_gen, &dst_idx);
 	if (dir_idx < 0)
 	{
+		SiftTransformEventView ev = {0};
+
 		sift_transform_root_free(&rv);
-		return false;
+		if (!sift_transform_read_part_event(base_rel, part, &ev))
+			return false;
+		for (uint32 i = 0; i < ev.hdr.nsrc; i++)
+			(void) sift_u64set_add(gens, ev.srcs[i].gen);
+		sift_transform_event_free(&ev);
+		return true;
 	}
 	sift_u64set_init(&visited, 16);
 	queue = palloc_array(uint64, qcap);

@@ -241,6 +241,8 @@ typedef struct SiftTransformRootView
 typedef struct SiftTransformDraft
 {
 	bool		populated;
+	bool		inline_ok;
+	bool		embedded;
 	uint64		part_id;
 	uint16		flags;
 	uint32		nsrc;
@@ -284,6 +286,11 @@ struct SiftU64Set;
 
 extern bool sift_transform_needed(Relation rel);
 extern bool sift_transform_has_preagg(Relation rel);
+extern void sift_transform_preagg_caps(Relation rel, bool *need_str_dicts, bool *granule_only);
+extern bool sift_transform_inline_ok(Relation rel, bool need_bridge, const char *inputs, Size stride, int nold);
+extern void *sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *len_out);
+extern bool sift_transform_read_part_event(Relation rel, const SiftPart *part, SiftTransformEventView *out);
+extern int	sift_transform_collect_inline_inputs(Relation rel, const char *inputs, Size stride, int nold, SiftTransformDraft **out_drafts);
 struct SiftColMetaPageData;
 extern bool sift_transform_find_lineage_ref(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out);
 extern uint64 sift_transform_folded_bloom_cut(Relation rel, void *fold, uint64 *delta_cut);
@@ -295,6 +302,11 @@ extern void sift_transform_draft_capture_full(SiftTransformDraft *d, Relation re
 											  const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
 											  const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
 											  const SiftPartDesc *out_desc, uint64 out_nrows);
+extern void *sift_transform_capture_inline_full(SiftTransformDraft *d, MemoryContext cx, Relation rel,
+												const SiftPartSpec *spec, const SiftPartDesc *const *at,
+												const uint32 *src_ngranules, int ngens, const SiftDictMerge *dm,
+												void *fold, bool whole_parts, bool concat, uint64 part_gen,
+												uint64 out_nrows, uint64 *len_out);
 extern void sift_transform_draft_capture_generic(SiftTransformDraft *d, Relation rel, uint64 part_id,
 												 const char *inputs, Size stride, int nold,
 												 const SiftPartDesc *outputs, int nnew,

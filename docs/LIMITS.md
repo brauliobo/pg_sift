@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `08145a297c5058ed6f04e8bfc72b8564f838a32fe4a3a7b09320bd5cbf754127`.
+Schema 1, `8407d7599cfc266d2c8fd8b7fc80cf11b710c86d15c70b47ad52094c4a95dafe`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -458,6 +458,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.publish` | `stage_outputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@stage_outputs` | `col_compact/publish` |
 | `col.compact.publish` | `compact_batch_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@sift_compact_batch_write` | `col_compact/publish` |
 | `col.compact.publish` | `compact_online.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@compact_online` | `col_compact/publish` |
+| `col.compact.transform_log` | `batch_push_xform.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@batch_push_xform` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `batch_record_xform.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/batch.c@sift_compact_batch_record_xform` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `legacy_assemble_lineage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@assemble_lineage` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `legacy_code_map_is_identity.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@code_map_is_identity` | `col_compact/transform_log` |
@@ -466,11 +467,15 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.transform_log` | `coalesce_granule_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@coalesce_granule_runs` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `finalize_draft_concat_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@finalize_draft_concat_runs` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `finalize_draft_fold_state.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@finalize_draft_fold_state` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `preagg_index_needs_str_dicts.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@preagg_index_needs_str_dicts` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `collect_inline_inputs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_collect_inline_inputs` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `draft_add_folds.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_draft_add_folds` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `draft_capture_generic.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_draft_capture_generic` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `draft_clone.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_draft_clone` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `inline_ok.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_inline_ok` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `copy_legacy_part_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@copy_legacy_part_refs` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `draft_from_legacy_event.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@draft_from_legacy_event` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `encode_event_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@encode_event_bytes` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `parse_corr_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@parse_corr_bytes` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `parse_event_bytes.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@parse_event_bytes` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `find_output.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@sift_transform_find_output` | `col_compact/transform_log` |
@@ -492,6 +497,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.transform_log` | `source_gens.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_resolve.c@sift_transform_source_gens` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `to_scope_log.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_resolve.c@sift_transform_to_scope_log` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `attach_prepared.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage.c@attach_prepared` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `lineage_attach_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage.c@sift_f2s_lineage_attach_run` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `plan_handoff_map.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@sift_f2s_lineage_try_handoff` | `col_compact/transform_log` |
 | `scope.cube.cut` | `granule_cut.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@granule_cut` | `scope_cube/cut` |
 | `scope.cube.cut` | `member_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@member_rows` | `scope_cube/cut` |

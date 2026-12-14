@@ -207,12 +207,14 @@ SELECT 'folded_table_updates',
 	(SELECT count(*) = 0 FROM sift.check('tbl_scope'));
 
 SELECT 'transform_log_owners',
-	count(*) = 35,
+	count(*) = 41,
 	bool_and(CASE WHEN resource_id IN (
+		'batch_push_xform.visits',
 		'batch_record_xform.visits',
 		'draft_add_folds.visits',
 		'draft_capture_generic.visits',
 		'draft_clone.visits',
+		'encode_event_bytes.visits',
 		'parse_event_bytes.visits',
 		'find_output.visits',
 		'part_blocks.visits',
@@ -231,6 +233,7 @@ SELECT 'transform_log_owners',
 	THEN backend_visits > 0 ELSE true END)
 FROM sift._test_phases()
 WHERE phase_id = 'col.compact.transform_log' AND unit = 'count' AND resource_id IN (
+	'batch_push_xform.visits',
 	'batch_record_xform.visits',
 	'legacy_assemble_lineage.visits',
 	'legacy_code_map_is_identity.visits',
@@ -239,11 +242,15 @@ WHERE phase_id = 'col.compact.transform_log' AND unit = 'count' AND resource_id 
 	'coalesce_granule_runs.visits',
 	'finalize_draft_concat_runs.visits',
 	'finalize_draft_fold_state.visits',
+	'preagg_index_needs_str_dicts.visits',
+	'collect_inline_inputs.visits',
 	'draft_add_folds.visits',
 	'draft_capture_generic.visits',
 	'draft_clone.visits',
+	'inline_ok.visits',
 	'copy_legacy_part_refs.visits',
 	'draft_from_legacy_event.visits',
+	'encode_event_bytes.visits',
 	'parse_corr_bytes.visits',
 	'parse_event_bytes.visits',
 	'find_output.visits',
@@ -265,6 +272,7 @@ WHERE phase_id = 'col.compact.transform_log' AND unit = 'count' AND resource_id 
 	'source_gens.visits',
 	'to_scope_log.visits',
 	'attach_prepared.visits',
+	'lineage_attach_run.visits',
 	'plan_handoff_map.visits');
 
 DROP TABLE tbl_facts, facts, dim_pairs;

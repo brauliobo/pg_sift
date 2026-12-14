@@ -601,6 +601,19 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	if (hx->spec->kll != NULL)
 		add_kll_section(hx, grans, ng, gen, secs, &nsec);
 	add_source_generations(hx, nrows, source == hx->ngens, secs, &nsec);
+	if (hx->draft != NULL && hx->draft->inline_ok && hx->single_out && !hx->draft->populated)
+	{
+		SiftPartDesc tmp_d = {.part_gen = gen, .ngranules = ng};
+		uint64		ev_len = 0;
+		void	   *ev;
+		MemoryContext prev = MemoryContextSwitchTo(hx->out_cx);
+
+		sift_transform_draft_capture_hybrid(hx->draft, hx, grans, ng, nrows, source == hx->ngens, res, &tmp_d);
+		MemoryContextSwitchTo(prev);
+		ev = sift_transform_encode_inline(hx->draft, ng, &ev_len);
+		if (ev != NULL && ev_len > 0)
+			sift_part_add_section(secs, &nsec, SEC_TRANSFORM_EVENT, 0, ev, ev_len, false);
+	}
 	if (hx->draft == NULL || hx->fold != NULL)
 	{
 		uint64		lin_len = 0, gs_len = 0;
@@ -633,7 +646,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	memcpy(d.time_min, tmin, sizeof(tmin));
 	memcpy(d.time_max, tmax, sizeof(tmax));
 	part_key_bounds(hx, grans, ng, d.key_lo, d.key_hi);
-	if (hx->draft != NULL && !hx->split && !hx->draft->populated)
+	if (hx->draft != NULL && hx->single_out && !hx->draft->populated)
 	{
 		MemoryContext prev = MemoryContextSwitchTo(hx->out_cx);
 

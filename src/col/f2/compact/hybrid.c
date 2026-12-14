@@ -692,6 +692,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		return false;
 	}
 	hx.out_cx = old;
+	hx.single_out = (he.nbuckets == 1);
 	hx.out_cap = Max(he.nbuckets, 1) * 4;
 	made->parts = MemoryContextAlloc(old, (Size) hx.out_cap * sizeof(SiftPartDesc));
 	PG_TRY();

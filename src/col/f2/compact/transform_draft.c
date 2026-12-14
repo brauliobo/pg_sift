@@ -4,10 +4,17 @@
  */
 #include "core/host.h"
 #include "core/bounds.h"
+#include "core/catalog.h"
+#include "core/catname.h"
 #include "core/f2/col_delta/col_delta.h"
+#include "core/steps.h"
 
+#include "access/table.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/transform_log.h"
+#include "col/f2/derived/derived.h"
+#include "col/f2/meta.h"
+#include "col/f2/preagg/am.h"
 #include "col/f2/scope/lineage.h"
 #include "col/f2/store/store.h"
 
@@ -164,6 +171,11 @@ finalize_draft_concat_runs(SiftTransformDraft *d, uint32 n)
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, finalize_draft_concat_runs_visits, count));
 	uint32		out_g = 0;
 
+	for (uint32 i = 0; i < n; i++)
+		out_g += d->srcs[i].ngranules;
+	if (d->nout != 1 || out_g != d->outs[0].ngranules)
+		return;
+	out_g = 0;
 	d->runs = palloc0_array(SiftTransformRun, n);
 	d->nruns = n;
 	for (uint32 i = 0; i < n; i++)
@@ -193,6 +205,10 @@ sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const SiftHybridCtx *
 				any_fold = false,
 				all_grans_mapped = ng > 0;
 
+	bool		want_dicts = false;
+
+	sift_transform_preagg_caps(hx->rel, &want_dicts, NULL);
+
 	sift_transform_draft_free(d);
 	if (n <= 0 || out_desc == NULL)
 		return;
@@ -208,20 +224,27 @@ sift_transform_draft_capture_hybrid(SiftTransformDraft *d, const SiftHybridCtx *
 	};
 	for (int i = 0; i < n; i++)
 	{
-		bool		src_dict_id = true;
+		bool		src_dict_id = want_dicts;
 
 		init_draft_src(&d->srcs[i], &hx->in[i].d, hx->in[i].ngranules, hx->fold,
 					   &expected_live, &all_settled_ok, &any_dv, &any_fold);
-		for (int c = 0; c < nc; c++)
-			if (hx->spec->kinds[c] == SIFT_CELL_STR)
+		if (want_dicts)
+		{
+			SIFT_FIXED_WALK(cwalk, nc);
+			for (int c = 0; c < nc; c++)
 			{
-				bool		id = hx->dp.map_identity[i * nc + c];
+				SIFT_WALK_STEP(cwalk);
+				if (hx->spec->kinds[c] == SIFT_CELL_STR)
+				{
+					bool		id = hx->dp.map_identity[i * nc + c];
 
-				if (!id)
-					src_dict_id = false;
-				append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c,
-								  hx->dp.code_map[i * nc + c], hx->dp.map_n[i * nc + c], id);
+					if (!id)
+						src_dict_id = false;
+					append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c,
+									  hx->dp.code_map[i * nc + c], hx->dp.map_n[i * nc + c], id);
+				}
 			}
+		}
 		if (src_dict_id)
 			d->srcs[i].flags |= SIFT_XFORM_PART_DICT_IDENTITY;
 	}
@@ -274,6 +297,10 @@ sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const Sif
 	bool		any_dv = false,
 				any_fold = false;
 
+	bool		want_dicts = false;
+
+	sift_transform_preagg_caps(rel, &want_dicts, NULL);
+
 	sift_transform_draft_free(d);
 	if (ngens <= 0 || out_desc == NULL)
 		return;
@@ -288,25 +315,30 @@ sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const Sif
 	};
 	for (int i = 0; i < ngens; i++)
 	{
-		bool		src_dict_id = true;
+		bool		src_dict_id = want_dicts;
 
 		init_draft_src(&d->srcs[i], at[i], src_ngranules[i], fold,
 					   &expected_live, &all_settled_ok, &any_dv, &any_fold);
-		for (int c = 0; c < nc; c++)
+		if (want_dicts)
 		{
-			if (dm != NULL && dm->dict[c].n > 0)
+			SIFT_FIXED_WALK(cwalk, nc);
+			for (int c = 0; c < nc; c++)
 			{
-				const SiftCodeMap *cm = &dm->map[i * dm->ncols + c];
-				bool		id = code_map_identity(cm->to, cm->n);
+				SIFT_WALK_STEP(cwalk);
+				if (dm != NULL && dm->dict[c].n > 0)
+				{
+					const SiftCodeMap *cm = &dm->map[i * dm->ncols + c];
+					bool		id = code_map_identity(cm->to, cm->n);
 
-				if (!id)
+					if (!id)
+						src_dict_id = false;
+					append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c, cm->to, cm->n, id);
+				}
+				else if (spec->kinds[c] == SIFT_CELL_STR)
+				{
 					src_dict_id = false;
-				append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c, cm->to, cm->n, id);
-			}
-			else if (spec->kinds[c] == SIFT_CELL_STR)
-			{
-				src_dict_id = false;
-				append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c, NULL, 0, false);
+					append_draft_dict(&dict_buf, &code_buf, (uint32) i, (uint16) c, NULL, 0, false);
+				}
 			}
 		}
 		if (src_dict_id)
@@ -319,6 +351,30 @@ sift_transform_draft_capture_full(SiftTransformDraft *d, Relation rel, const Sif
 	finalize_draft_fold_state(d, rel, fold, &dict_buf, &code_buf, any_fold);
 	if (concat && (d->flags & SIFT_XFORM_F_WHOLE_UNION))
 		finalize_draft_concat_runs(d, (uint32) ngens);
+}
+
+void *
+sift_transform_capture_inline_full(SiftTransformDraft *d, MemoryContext cx, Relation rel,
+								   const SiftPartSpec *spec, const SiftPartDesc *const *at,
+								   const uint32 *src_ngranules, int ngens, const SiftDictMerge *dm,
+								   void *fold, bool whole_parts, bool concat, uint64 part_gen,
+								   uint64 out_nrows, uint64 *len_out)
+{
+	uint32		ng = out_nrows > 0 ? (uint32) ((out_nrows + sift_f2_granule_rows() - 1) / sift_f2_granule_rows()) : 0;
+	SiftPartDesc tmp = {.part_gen = part_gen, .ngranules = ng};
+	MemoryContext prev = MemoryContextSwitchTo(cx);
+	bool		granule_only = false;
+
+	sift_transform_draft_capture_full(d, rel, spec, at, src_ngranules, ngens, dm, fold, whole_parts, concat, &tmp, out_nrows);
+	MemoryContextSwitchTo(prev);
+	sift_transform_preagg_caps(rel, NULL, &granule_only);
+	if (granule_only && !(d->flags & SIFT_XFORM_F_EXACT_RUNS))
+	{
+		d->embedded = true;
+		*len_out = 0;
+		return NULL;
+	}
+	return sift_transform_encode_inline(d, ng, len_out);
 }
 
 static int
@@ -489,4 +545,142 @@ sift_transform_draft_free(SiftTransformDraft *d)
 	if (d->corr_payload != NULL)
 		pfree(d->corr_payload);
 	memset(d, 0, sizeof(*d));
+}
+
+static bool
+preagg_index_needs_str_dicts(Relation idx)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, preagg_index_needs_str_dicts_visits, count));
+	if (idx->rd_options != NULL)
+	{
+		const SiftPreaggIndexOptions *o = (const SiftPreaggIndexOptions *) idx->rd_options;
+
+		if (o->measures != 0 || o->sketches != 0 || o->unnest != 0 ||
+			o->dims != 0 || o->list_lookup != 0 || o->element_enum != 0)
+			return true;
+	}
+	for (int a = 0; a < idx->rd_att->natts; a++)
+		if (!TupleDescAttr(idx->rd_att, a)->attbyval || idx->rd_index->indkey.values[a] <= 0)
+			return true;
+	return false;
+}
+
+void
+sift_transform_preagg_caps(Relation rel, bool *need_str_dicts, bool *granule_only)
+{
+	const Oid	am = sift_catalog()->preagg_am;
+	const Oid	baseoid = RelationGetRelid(rel);
+	Relation	heap = rel->rd_index != NULL ?
+		table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock) : rel;
+	List	   *indexes = RelationGetIndexList(heap);
+	bool		needs = false,
+				gonly = true,
+				found = false;
+
+	SIFT_LINEAR_WALK(walk, list_length(indexes));
+	foreach_oid(oid, indexes)
+	{
+		Relation	idx;
+
+		SIFT_WALK_STEP(walk);
+		if (sift_relid_relam(oid) != am)
+			continue;
+		if (rel->rd_index != NULL && sift_derived_base_oid(heap, oid) != baseoid)
+			continue;
+		idx = try_index_open(oid, AccessShareLock);
+		if (idx == NULL)
+			continue;
+		found = true;
+		if (sift_preagg_index_granularity(idx) != SIFT_PREAGG_GRANULE)
+			gonly = false;
+		if (!needs && preagg_index_needs_str_dicts(idx))
+			needs = true;
+		index_close(idx, AccessShareLock);
+	}
+	list_free(indexes);
+	if (rel->rd_index != NULL)
+		table_close(heap, AccessShareLock);
+	if (need_str_dicts != NULL)
+		*need_str_dicts = needs;
+	if (granule_only != NULL)
+		*granule_only = found && gonly;
+}
+
+bool
+sift_transform_inline_ok(Relation rel, bool need_bridge, const char *inputs, Size stride, int nold)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, inline_ok_visits, count));
+	SiftColMetaPageData meta;
+	SiftManifestScopeRef ref;
+
+	if (need_bridge || !sift_transform_has_preagg(rel))
+		return false;
+	meta = sift_col_meta_read(rel);
+	if (sift_transform_find_lineage_ref(rel, &meta, &ref))
+		return false;
+	for (int i = 0; i < nold; i++)
+	{
+		const SiftPartDesc *d = (const SiftPartDesc *) (inputs + i * stride);
+
+		if (BlockNumberIsValid(d->header_blk))
+		{
+			SiftPart   *p = sift_part_open(rel, d->header_blk, d->part_gen, 0);
+
+			if (sift_part_section(p, SEC_TRANSFORM_EVENT) != NULL)
+				return false;
+		}
+	}
+	return true;
+}
+
+int
+sift_transform_collect_inline_inputs(Relation rel, const char *inputs, Size stride, int nold,
+									 SiftTransformDraft **out_drafts)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, collect_inline_inputs_visits, count));
+	SiftTransformRootView rv = {0};
+	bool		has_root = sift_transform_read_root(rel, &rv);
+	SiftTransformDraft *list = NULL;
+	int			n = 0;
+
+	*out_drafts = NULL;
+	for (int i = 0; i < nold; i++)
+	{
+		const SiftPartDesc *d = (const SiftPartDesc *) (inputs + i * stride);
+		SiftPart   *p;
+		SiftTransformEventView ev;
+		SiftTransformDraft tmp;
+
+		if (!BlockNumberIsValid(d->header_blk))
+			continue;
+		if (has_root && sift_transform_find_output(&rv, d->part_gen, NULL) >= 0)
+			continue;
+		p = sift_part_open(rel, d->header_blk, d->part_gen, 0);
+		if (!sift_transform_read_part_event(rel, p, &ev))
+			continue;
+		tmp = (SiftTransformDraft) {
+			.populated = true,
+			.part_id = ev.hdr.part_id,
+			.flags = ev.hdr.flags,
+			.nsrc = ev.hdr.nsrc,
+			.nout = ev.hdr.nout,
+			.nruns = ev.hdr.nruns,
+			.nstates = ev.hdr.nstates,
+			.ndicts = ev.hdr.ndicts,
+			.ncodes = ev.hdr.ncodes,
+			.srcs = (SiftTransformPart *) unconstify(SiftTransformPart *, ev.srcs),
+			.outs = (SiftTransformPart *) unconstify(SiftTransformPart *, ev.outs),
+			.runs = (SiftTransformRun *) unconstify(SiftTransformRun *, ev.runs),
+			.states = (SiftTransformState *) unconstify(SiftTransformState *, ev.states),
+			.dicts = (SiftTransformDict *) unconstify(SiftTransformDict *, ev.dicts),
+			.codes = (uint32 *) unconstify(uint32 *, ev.codes),
+		};
+		if (list == NULL)
+			list = palloc0_array(SiftTransformDraft, nold);
+		list[n++] = sift_transform_draft_clone(&tmp);
+		sift_transform_event_free(&ev);
+	}
+	sift_transform_root_free(&rv);
+	*out_drafts = list;
+	return n;
 }

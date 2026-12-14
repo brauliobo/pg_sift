@@ -17,6 +17,7 @@
 #include "col/f2/compact/transform_log.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/meta.h"
+#include "col/f2/preagg/am.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/lineage.h"
@@ -227,6 +228,22 @@ sift_transform_read_event(Relation rel, const SiftTransformDirEntry *e, bool loa
 	return true;
 }
 
+bool
+sift_transform_read_part_event(Relation rel, const SiftPart *part, SiftTransformEventView *out)
+{
+	uint64		len = 0;
+	void	   *raw;
+
+	memset(out, 0, sizeof(*out));
+	if (part == NULL || sift_part_section(part, SEC_TRANSFORM_EVENT) == NULL)
+		return false;
+	raw = sift_part_read_section(rel, part, SEC_TRANSFORM_EVENT, &len);
+	if (raw == NULL)
+		return false;
+	parse_event_bytes(rel, part->hdr.part_gen, raw, len, out);
+	return true;
+}
+
 void
 sift_transform_event_free(SiftTransformEventView *v)
 {
@@ -277,11 +294,11 @@ out_entry_cmp(const void *a, const void *b)
 	return 0;
 }
 
-static SiftManifestScopeRef
-write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
-				 uint64 manifest_before, uint64 manifest_after)
+static void *
+encode_event_bytes(const SiftTransformDraft *d, uint64 seq, uint64 manifest_before,
+				   uint64 manifest_after, uint64 *len_out)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, assemble_lineage_visits, count));
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, encode_event_bytes_visits, count));
 	SiftTransformEvent hdr = {
 		.magic = SIFT_TRANSFORM_EVENT_MAGIC,
 		.version = SIFT_TRANSFORM_VERSION,
@@ -299,38 +316,56 @@ write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
 		.ncorrections = d->ncorrections
 	};
 	SiftPartBuf ev_buf = {0};
+	const struct { const void *p; uint64 sz; } chunks[] = {
+		{&hdr, sizeof(hdr)},
+		{d->srcs, (uint64) d->nsrc * sizeof(*d->srcs)},
+		{d->outs, (uint64) d->nout * sizeof(*d->outs)},
+		{d->runs, (uint64) d->nruns * sizeof(*d->runs)},
+		{d->states, (uint64) d->nstates * sizeof(*d->states)},
+		{d->dicts, (uint64) d->ndicts * sizeof(*d->dicts)},
+		{d->codes, (uint64) d->ncodes * sizeof(*d->codes)}
+	};
+
+	for (int i = 0; i < (int) lengthof(chunks); i++)
+		if (chunks[i].sz > 0)
+			sift_part_buf_append(&ev_buf, chunks[i].p, chunks[i].sz);
+	hdr.bytes = (uint32) ev_buf.len;
+	hdr.crc32c = sift_crc32c(ev_buf.data + offsetof(SiftTransformEvent, seq),
+							 ev_buf.len - offsetof(SiftTransformEvent, seq));
+	memcpy(ev_buf.data, &hdr, sizeof(hdr));
+	*len_out = ev_buf.len;
+	return ev_buf.data;
+}
+
+void *
+sift_transform_encode_inline(SiftTransformDraft *d, uint32 ngranules, uint64 *len_out)
+{
+	*len_out = 0;
+	if (d == NULL || !d->populated || d->nout != 1 || d->outs == NULL)
+		return NULL;
+	d->outs[0].ngranules = ngranules;
+	d->embedded = true;
+	return encode_event_bytes(d, 0, 0, 0, len_out);
+}
+
+static SiftManifestScopeRef
+write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
+				 uint64 manifest_before, uint64 manifest_after)
+{
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, assemble_lineage_visits, count));
+	uint64		ev_len = 0;
+	void	   *ev_data = encode_event_bytes(d, seq, manifest_before, manifest_after, &ev_len);
 	SiftPartBuf corr_buf = {0};
 	SiftSecInput secs[2];
 	int			nsec = 1;
 	uint64		gen = sift_manifest_new_gen(rel, 1);
 	SiftManifestScopeRef ref;
 
-	{
-		const struct { const void *p; uint64 sz; } chunks[] = {
-			{&hdr, sizeof(hdr)},
-			{d->srcs, (uint64) d->nsrc * sizeof(*d->srcs)},
-			{d->outs, (uint64) d->nout * sizeof(*d->outs)},
-			{d->runs, (uint64) d->nruns * sizeof(*d->runs)},
-			{d->states, (uint64) d->nstates * sizeof(*d->states)},
-			{d->dicts, (uint64) d->ndicts * sizeof(*d->dicts)},
-			{d->codes, (uint64) d->ncodes * sizeof(*d->codes)}
-		};
-
-		for (int i = 0; i < (int) lengthof(chunks); i++)
-			if (chunks[i].sz > 0)
-				sift_part_buf_append(&ev_buf, chunks[i].p, chunks[i].sz);
-	}
-
-	hdr.bytes = (uint32) ev_buf.len;
-	hdr.crc32c = sift_crc32c(ev_buf.data + offsetof(SiftTransformEvent, seq),
-							 ev_buf.len - offsetof(SiftTransformEvent, seq));
-	memcpy(ev_buf.data, &hdr, sizeof(hdr));
-
 	secs[0] = (SiftSecInput) {
 		.tag = SEC_TRANSFORM_EVENT,
 		.flags = SIFT_SEC_FLAG_REQUIRED,
-		.data = ev_buf.data,
-		.len = ev_buf.len
+		.data = ev_data,
+		.len = ev_len
 	};
 	if (d->ncorrections > 0)
 	{
@@ -356,8 +391,8 @@ write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
 	}
 	ref = sift_f2s_write_sections(rel, SIFT_SCOPE_LINEAGE_ORD, secs, nsec, gen, d->nout, NULL);
 	ref.flags = SIFT_SCOPEREF_LINEAGE;
-	if (ev_buf.data != NULL)
-		pfree(ev_buf.data);
+	if (ev_data != NULL)
+		pfree(ev_data);
 	if (corr_buf.data != NULL)
 		pfree(corr_buf.data);
 	return ref;

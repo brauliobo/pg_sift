@@ -24,6 +24,21 @@ sift_compact_batch_begin(SiftCompactBatch *b, uint64 version)
 	b->xform_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact xform");
 }
 
+static void
+batch_push_xform(SiftCompactBatch *b, SiftTransformDraft dr)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, batch_push_xform_visits, count));
+	if (b->nxforms == b->xforms_cap)
+	{
+		b->xforms_cap = Max(b->xforms_cap * 2, 8);
+		/* check-memory: allow bounded by compaction chunks in one vacuum batch */
+		b->xforms = b->xforms == NULL ?
+			palloc0_array(SiftTransformDraft, b->xforms_cap) :
+			repalloc(b->xforms, b->xforms_cap * sizeof(*b->xforms));
+	}
+	b->xforms[b->nxforms++] = dr;
+}
+
 void
 sift_compact_batch_record_xform(SiftCompactBatch *b, SiftTransformDraft *draft,
 								const char *inputs, Size stride, int nold,
@@ -55,15 +70,16 @@ sift_compact_batch_record_xform(SiftCompactBatch *b, SiftTransformDraft *draft,
 	if (!draft->populated)
 		return;
 	old = MemoryContextSwitchTo(b->xform_cx);
-	if (b->nxforms == b->xforms_cap)
 	{
-		b->xforms_cap = Max(b->xforms_cap * 2, 8);
-		/* check-memory: allow bounded by compaction chunks in one vacuum batch */
-		b->xforms = b->xforms == NULL ?
-			palloc0_array(SiftTransformDraft, b->xforms_cap) :
-			repalloc(b->xforms, b->xforms_cap * sizeof(*b->xforms));
+		SiftTransformDraft *promoted = NULL;
+		int			nprom = sift_transform_collect_inline_inputs(b->rel, inputs, stride, nold, &promoted);
+
+		for (int i = 0; i < nprom; i++)
+			batch_push_xform(b, promoted[i]);
+		if (promoted != NULL)
+			pfree(promoted);
 	}
-	b->xforms[b->nxforms++] = sift_transform_draft_clone(draft);
+	batch_push_xform(b, sift_transform_draft_clone(draft));
 	MemoryContextSwitchTo(old);
 	sift_transform_draft_free(draft);
 }

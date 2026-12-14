@@ -110,6 +110,7 @@ typedef struct SiftHybridCtx
 	const SiftPartSpec *spec;
 	const SiftCompactCut *cut;
 	bool		split;
+	bool		single_out;
 	bool		bounds_hold;
 	SiftXidHorizonCache *hc;
 	SiftMemTracker *mem;

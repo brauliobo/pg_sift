@@ -601,6 +601,8 @@ typedef struct SiftRows
 	int         nsource_gens;
 	const void *compact_lineage;
 	uint64      compact_lineage_len;
+	const void *transform_event;
+	uint64      transform_event_len;
 	const void *granule_state;
 	uint64      granule_state_len;
 	bool		bulk_tail;		/* SiftPartIn.bulk_tail of the part written (a direct write of the cold tier) */

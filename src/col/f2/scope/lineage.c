@@ -242,12 +242,30 @@ sift_f2s_lineage_attach_run(Relation rel, uint64 part_id, SiftTransformDraft *dr
 							const SiftLineageFoldBuf *fold_buf, SiftLineagePrepared *prep,
 							SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel)
 {
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, lineage_attach_run_visits, count));
 	if (draft != NULL && draft->populated)
 	{
+		SiftTransformDraft *promoted = NULL;
+		int			nprom;
+
 		memset(prep, 0, sizeof(*prep));
 		draft->part_id = part_id;
 		sift_transform_draft_add_folds(draft, fold_buf);
-		prep->xform = sift_transform_prepare_batch(rel, draft, 1);
+		nprom = sift_transform_collect_inline_inputs(rel, inputs, stride, nold, &promoted);
+		if (nprom > 0)
+		{
+			SiftTransformDraft *batch = palloc0_array(SiftTransformDraft, nprom + 1);
+
+			memcpy(batch, promoted, (Size) nprom * sizeof(*batch));
+			batch[nprom] = *draft;
+			prep->xform = sift_transform_prepare_batch(rel, batch, nprom + 1);
+			for (int i = 0; i < nprom; i++)
+				sift_transform_draft_free(&promoted[i]);
+			pfree(promoted);
+			pfree(batch);
+		}
+		else
+			prep->xform = sift_transform_prepare_batch(rel, draft, 1);
 		prep->active = prep->xform.active;
 		attach_prepared(prep, edit, rel_ext, nrel);
 		return;

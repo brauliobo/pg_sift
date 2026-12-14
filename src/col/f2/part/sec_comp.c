@@ -30,7 +30,9 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec)
 		Size		bound, len;
 		char	   *data;
 
-		if ((sec->tag != SEC_PREAGG && sec->tag != SEC_DERIVED_LIST) || sec->fill != NULL ||
+		if ((sec->tag != SEC_PREAGG && sec->tag != SEC_DERIVED_LIST &&
+			 sec->tag != SEC_TRANSFORM_EVENT && sec->tag != SEC_TRANSFORM_CORRECTIONS) ||
+			sec->fill != NULL ||
 			(sec->flags & SIFT_SEC_FLAG_COMPRESSED) || sec->len <= sizeof(SiftSecCompression) ||
 			!AllocSizeIsValid(sec->len) || sec->len > SIFT_SEC_DECOMP_MAX)
 			continue;

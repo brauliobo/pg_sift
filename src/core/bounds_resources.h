@@ -221,6 +221,7 @@
 	X(col_compact_publish_stage_outputs_visits, col_compact_publish, count, observed, sum, visit, "stage_outputs.visits", NULL, "report", "col/f2/compact/batch.c@stage_outputs", "") \
 	X(col_compact_publish_compact_batch_write_visits, col_compact_publish, count, observed, sum, visit, "compact_batch_write.visits", NULL, "report", "col/f2/compact/compact.c@sift_compact_batch_write", "") \
 	X(col_compact_publish_compact_online_visits, col_compact_publish, count, observed, sum, visit, "compact_online.visits", NULL, "report", "col/f2/compact/compact.c@compact_online", "") \
+	X(col_compact_transform_log_batch_push_xform_visits, col_compact_transform_log, count, observed, sum, visit, "batch_push_xform.visits", NULL, "report", "col/f2/compact/batch.c@batch_push_xform", "") \
 	X(col_compact_transform_log_batch_record_xform_visits, col_compact_transform_log, count, observed, sum, visit, "batch_record_xform.visits", NULL, "report", "col/f2/compact/batch.c@sift_compact_batch_record_xform", "") \
 	X(col_compact_transform_log_legacy_assemble_lineage_visits, col_compact_transform_log, count, observed, sum, visit, "legacy_assemble_lineage.visits", NULL, "report", "col/f2/compact/lineage.c@assemble_lineage", "") \
 	X(col_compact_transform_log_legacy_code_map_is_identity_visits, col_compact_transform_log, count, observed, sum, visit, "legacy_code_map_is_identity.visits", NULL, "report", "col/f2/compact/lineage.c@code_map_is_identity", "") \
@@ -229,11 +230,15 @@
 	X(col_compact_transform_log_coalesce_granule_runs_visits, col_compact_transform_log, count, observed, sum, visit, "coalesce_granule_runs.visits", NULL, "report", "col/f2/compact/transform_draft.c@coalesce_granule_runs", "") \
 	X(col_compact_transform_log_finalize_draft_concat_runs_visits, col_compact_transform_log, count, observed, sum, visit, "finalize_draft_concat_runs.visits", NULL, "report", "col/f2/compact/transform_draft.c@finalize_draft_concat_runs", "") \
 	X(col_compact_transform_log_finalize_draft_fold_state_visits, col_compact_transform_log, count, observed, sum, visit, "finalize_draft_fold_state.visits", NULL, "report", "col/f2/compact/transform_draft.c@finalize_draft_fold_state", "") \
+	X(col_compact_transform_log_preagg_index_needs_str_dicts_visits, col_compact_transform_log, count, observed, sum, visit, "preagg_index_needs_str_dicts.visits", NULL, "report", "col/f2/compact/transform_draft.c@preagg_index_needs_str_dicts", "") \
+	X(col_compact_transform_log_collect_inline_inputs_visits, col_compact_transform_log, count, observed, sum, visit, "collect_inline_inputs.visits", NULL, "report", "col/f2/compact/transform_draft.c@sift_transform_collect_inline_inputs", "") \
 	X(col_compact_transform_log_draft_add_folds_visits, col_compact_transform_log, count, observed, sum, visit, "draft_add_folds.visits", NULL, "report", "col/f2/compact/transform_draft.c@sift_transform_draft_add_folds", "") \
 	X(col_compact_transform_log_draft_capture_generic_visits, col_compact_transform_log, count, observed, sum, visit, "draft_capture_generic.visits", NULL, "report", "col/f2/compact/transform_draft.c@sift_transform_draft_capture_generic", "") \
 	X(col_compact_transform_log_draft_clone_visits, col_compact_transform_log, count, observed, sum, visit, "draft_clone.visits", NULL, "report", "col/f2/compact/transform_draft.c@sift_transform_draft_clone", "") \
+	X(col_compact_transform_log_inline_ok_visits, col_compact_transform_log, count, observed, sum, visit, "inline_ok.visits", NULL, "report", "col/f2/compact/transform_draft.c@sift_transform_inline_ok", "") \
 	X(col_compact_transform_log_copy_legacy_part_refs_visits, col_compact_transform_log, count, observed, sum, visit, "copy_legacy_part_refs.visits", NULL, "report", "col/f2/compact/transform_log.c@copy_legacy_part_refs", "") \
 	X(col_compact_transform_log_draft_from_legacy_event_visits, col_compact_transform_log, count, observed, sum, visit, "draft_from_legacy_event.visits", NULL, "report", "col/f2/compact/transform_log.c@draft_from_legacy_event", "") \
+	X(col_compact_transform_log_encode_event_bytes_visits, col_compact_transform_log, count, observed, sum, visit, "encode_event_bytes.visits", NULL, "report", "col/f2/compact/transform_log.c@encode_event_bytes", "") \
 	X(col_compact_transform_log_parse_corr_bytes_visits, col_compact_transform_log, count, observed, sum, visit, "parse_corr_bytes.visits", NULL, "report", "col/f2/compact/transform_log.c@parse_corr_bytes", "") \
 	X(col_compact_transform_log_parse_event_bytes_visits, col_compact_transform_log, count, observed, sum, visit, "parse_event_bytes.visits", NULL, "report", "col/f2/compact/transform_log.c@parse_event_bytes", "") \
 	X(col_compact_transform_log_find_output_visits, col_compact_transform_log, count, observed, sum, visit, "find_output.visits", NULL, "report", "col/f2/compact/transform_log.c@sift_transform_find_output", "") \
@@ -255,6 +260,7 @@
 	X(col_compact_transform_log_source_gens_visits, col_compact_transform_log, count, observed, sum, visit, "source_gens.visits", NULL, "report", "col/f2/compact/transform_resolve.c@sift_transform_source_gens", "") \
 	X(col_compact_transform_log_to_scope_log_visits, col_compact_transform_log, count, observed, sum, visit, "to_scope_log.visits", NULL, "report", "col/f2/compact/transform_resolve.c@sift_transform_to_scope_log", "") \
 	X(col_compact_transform_log_attach_prepared_visits, col_compact_transform_log, count, observed, sum, visit, "attach_prepared.visits", NULL, "report", "col/f2/scope/lineage.c@attach_prepared", "") \
+	X(col_compact_transform_log_lineage_attach_run_visits, col_compact_transform_log, count, observed, sum, visit, "lineage_attach_run.visits", NULL, "report", "col/f2/scope/lineage.c@sift_f2s_lineage_attach_run", "") \
 	X(col_compact_transform_log_plan_handoff_map_visits, col_compact_transform_log, count, observed, sum, visit, "plan_handoff_map.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@sift_f2s_lineage_try_handoff", "") \
 	X(scope_cube_cut_granule_cut_visits, scope_cube_cut, count, observed, sum, visit, "granule_cut.visits", NULL, "report", "col/f2/cube/build.c@granule_cut", "") \
 	X(scope_cube_cut_member_rows_visits, scope_cube_cut, count, observed, sum, visit, "member_rows.visits", NULL, "report", "col/f2/cube/build.c@member_rows", "") \
