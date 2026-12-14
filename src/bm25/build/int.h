@@ -113,6 +113,7 @@ typedef struct BuildState
 	double		reported;
 	bool		scanned;
 	uint64		written;
+	Size		scan_bytes;
 	uint64		spills;
 } BuildState;
 
@@ -273,7 +274,7 @@ extern void sift_build_text_write(BuildText *out, const void *src, int len);
 extern Size sift_build_key_space(Relation index);
 extern void sift_build_key_text(BuildState *bs, BuildText *out, const Datum *values, const bool *isnull);
 extern Size sift_build_document_space(void);
-extern Size build_scan_left(const BuildState *bs);
+extern Size build_scan_left(BuildState *bs);
 extern bool build_key_room(BuildState *bs, Size needed);
 extern void build_add_run(BuildState *bs, SiftRun *run);
 extern void build_analyzer_reset(BuildState *bs);

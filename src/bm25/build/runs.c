@@ -123,11 +123,10 @@ merge_block(BuildState *bs, int m, int fanin, const SegLimits *lim, Size budget)
 }
 
 Size
-build_scan_left(const BuildState *bs)
+build_scan_left(BuildState *bs)
 {
-	Size live = MemoryContextMemAllocated(bs->cxt, true);
-
-	return bs->scan_budget - Min(live, bs->scan_budget);
+	bs->scan_bytes = MemoryContextMemAllocated(bs->cxt, true);
+	return bs->scan_budget - Min(bs->scan_bytes, bs->scan_budget);
 }
 
 /* Compaction can use the participant's inverted buffer space after the run closes. */
@@ -148,7 +147,7 @@ build_add_run(BuildState *bs, SiftRun *run)
 	}
 	if (run->storage.mem < run->storage.len)
 		bs->spills++;
-	sift_progress_build_mem(MemoryContextMemAllocated(bs->cxt, true), bs->budget, bs->spills);
+	sift_progress_build_mem(bs->scan_bytes, bs->budget, bs->spills);
 	bs->runs[bs->nruns++] = run;
 	if (bs->home.resident_budget)
 		bs->home.resident_used += sift_spool_resident(run->storage);

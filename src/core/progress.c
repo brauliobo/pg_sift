@@ -239,6 +239,7 @@ publish(Frame *f, ProgressPublication mode)
 	sift_phase_visit(sift_resource_id(core_progress_publish, publish_visits, count));
 	ProgressSlot *s = f->slot;
 	ProgressRow *r;
+	uint64		phase_io[IO_COUNT];
 
 	f->sample->updated = GetCurrentTimestamp();
 	f->sample->seq++;
@@ -248,6 +249,9 @@ publish(Frame *f, ProgressPublication mode)
 		f->row.seq++;
 		return;
 	}
+	if (f->ordinal)
+		for (int i = 0; i < IO_COUNT; i++)
+			phase_io[i] = f->sample->io[i] - f->published.io[i];
 	r = &s->data.row;
 	SpinLockAcquire(&s->data.lock);
 	if (f->ordinal && r->phase_seq != f->row.phase_seq && same_operation(r, f->row.handle))
@@ -256,8 +260,7 @@ publish(Frame *f, ProgressPublication mode)
 		memcpy(f->row.label, r->label, sizeof(r->label));
 		f->sample->done -= f->published.done;
 		f->sample->bytes -= f->published.bytes;
-		for (int i = 0; i < IO_COUNT; i++)
-			f->sample->io[i] -= f->published.io[i];
+		memcpy(f->sample->io, phase_io, sizeof(phase_io));
 		f->sample->spills = 0;
 	}
 	if (same_operation(r, f->row.handle) &&
