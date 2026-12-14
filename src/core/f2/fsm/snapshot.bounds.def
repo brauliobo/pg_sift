@@ -5,7 +5,7 @@
   "entry": "col/f2/cache.c@load",
   "budget": "WORK",
   "source": "sift.backend_cache_kb",
-  "lifecycle": "snapshot",
+  "lifecycle": "snapshot eviction",
   "phase": "snapshot",
   "participants": "per backend",
   "owners": [
