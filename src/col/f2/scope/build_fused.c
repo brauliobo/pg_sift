@@ -505,7 +505,7 @@ fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part
 	SiftF2ScopeParts *p = sift_f2s_parts_new(fz->index, store, fz->heap, &wb->cfg, fz->snap, &wb->pm, 1);
 	SiftScopeGranSource src;
 	uint32		local_base;
-	const bool	part_align = part->hdr.ngranules >= SIFT_SCOPE_L1_MIN ||
+	const bool	part_align = part->hdr.ngranules >= SIFT_SCOPE_PART_ALIGN_GRANS ||
 		(!fs->spec.legacy_f2 && fz->h->nranges <= 8);
 
 	local_base = sift_scope_build_add_part_owned(wb->b, d->part_gen, part->hdr.ngranules,

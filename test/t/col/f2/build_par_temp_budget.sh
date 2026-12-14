@@ -81,7 +81,7 @@ flags=$(sed -n 's/.* flags=\([0-9a-f]*\).*/\1/p' <<<"$info")
 diag "Format $FORMAT parallel build: workers=$(parse_val WORKERS "$par") index=${size}B peak_temp=${peak}B temp_bytes_per_row=$(awk -v p="$peak" -v n="$NROWS" 'BEGIN { printf "%.2f", p / n }') $info"
 
 check "Format $FORMAT uses the expected L1 shape" \
-	test -n "$flags" -a "$(( (16#${flags:-0} >> 21) & 1 ))" -eq "${FORMAT#2.}"
+	test -n "$flags" -a "$(( (16#${flags:-0} >> 21) & 1 ))" -eq "$(( ${FORMAT#2.} >= 1 ))"
 check "the build ran parallel workers and summarized the scopes with its parts" \
 	test "$(parse_val WORKERS "$par")" -ge 1 -a -n "$(grep -o 'fused=[1-9]' <<<"$(parse_val INFO "$par")")"
 check "the peak of the temporary files stays within $MAX_TEMP_BYTES_PER_ROW bytes per row ($peak bytes for $NROWS rows)" \

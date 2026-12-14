@@ -63,6 +63,14 @@ sift_part_ids_has_multi(const uint64 *part_ids, uint32 n)
 	return false;
 }
 
+#define SIFT_SCOPE_PART_ALIGN_GRANS	6
+
+static inline bool
+sift_part_counts_allow_part_align(uint32 ndistinct, uint64 total_grans)
+{
+	return ndistinct <= 8 || total_grans >= (uint64) ndistinct * SIFT_SCOPE_PART_ALIGN_GRANS;
+}
+
 static inline bool
 sift_parts_allow_part_align(const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts)
 {
@@ -81,7 +89,7 @@ sift_parts_allow_part_align(const SiftScopePartMapEntry *parts, const uint64 *pa
 			ndistinct++;
 		}
 	}
-	return ndistinct <= 8 || total_grans >= (uint64) ndistinct * SIFT_SCOPE_L1_MIN;
+	return sift_part_counts_allow_part_align(ndistinct, total_grans);
 }
 
 extern uint64 sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i);
