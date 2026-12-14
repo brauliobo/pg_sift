@@ -246,7 +246,7 @@ SET sift.test_limits = 'f2_granule_rows=256';
 CREATE TABLE skew_orgs (member int NOT NULL, org int NOT NULL, PRIMARY KEY (member, org));
 INSERT INTO skew_orgs SELECT g, CASE WHEN g <= 2 THEN 1 ELSE 2 END FROM generate_series(1, 300) g;
 CREATE TABLE route_events (id int PRIMARY KEY, member int NOT NULL, at date NOT NULL, kind int NOT NULL, score int NOT NULL);
-INSERT INTO route_events SELECT n, 1 + ((n - 1) % 300), date '2025-01-01' + ((n - 1) / 300) % 20, n % 5, n FROM generate_series(1, 24000) n;
+INSERT INTO route_events SELECT n, 1 + ((n - 1) % 300), date '2025-01-01' + ((n - 1) / 300) % 20, n % 5, n % 101 FROM generate_series(1, 24000) n;
 CREATE INDEX route_events_base ON route_events USING sift_col (id, member, at, kind, score)
 	WITH (key_order = 'at, member', track_changes = 'ctid', preagg = 'off');
 CREATE INDEX route_events_scope ON route_events USING sift_scope (member, at)
@@ -254,7 +254,7 @@ CREATE INDEX route_events_scope ON route_events USING sift_scope (member, at)
 VACUUM (FREEZE, ANALYZE) route_events;
 DO $$
 DECLARE
-	q text := 'SELECT count(DISTINCT e.kind), sum(e.score) FROM route_events e JOIN skew_orgs p USING (member) WHERE p.org = 1';
+	q text := 'SELECT count(DISTINCT e.score), sum(e.score) FROM route_events e JOIN skew_orgs p USING (member) WHERE p.org = 1';
 	p jsonb;
 	n jsonb;
 	a jsonb;
@@ -278,7 +278,7 @@ BEGIN
 END $$;
 SET plan_cache_mode = force_generic_plan;
 PREPARE route_q AS
-	SELECT count(DISTINCT e.kind), sum(e.score) FROM route_events e JOIN skew_orgs p USING (member) WHERE p.org = 1;
+	SELECT count(DISTINCT e.score), sum(e.score) FROM route_events e JOIN skew_orgs p USING (member) WHERE p.org = 1;
 DO $$
 DECLARE p jsonb;
 BEGIN
