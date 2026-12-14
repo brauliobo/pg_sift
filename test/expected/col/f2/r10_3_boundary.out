@@ -125,9 +125,9 @@ SELECT 'preagg fresh' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), ma
 CALL apply('p', 'UPDATE @T SET v = v - 3000000000000 WHERE id % 499 = 1');
 CALL apply('p', 'DELETE FROM @T WHERE id % 307 = 2');
 SELECT 'preagg churned' AS churn, chk('p', 'SELECT g, count(*), sum(v), min(v), max(v) FROM @T GROUP BY g') AS result;
-     churn      |  result   
-----------------+-----------
- preagg churned | same scan
+     churn      |   result    
+----------------+-------------
+ preagg churned | same preagg
 (1 row)
 
 VACUUM p, ph;

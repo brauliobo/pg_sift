@@ -517,6 +517,19 @@ sift_compact_rehome_packed(Relation rel, BlockNumber from, const Tail *t)
 			MemoryContextSwitchTo(caller);
 			MemoryContextReset(scratch);
 		}
+		/* The last swap can leave its directory path above the cut until the old pages retire. */
+		if (nbins && t->resume->directory_done && sift_fsm_meta_used_from(rel, from))
+		{
+			const SiftPartitionEntry *e = &t->lists[t->nlists - 1].entry;
+			SiftManifestRead leaf = sift_manifest_read_leaf_from(rel, e->key_lo);
+
+			if (leaf.path_hi >= from)
+			{
+				(void) sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e->part_id,.key_lo = e->key_lo});
+				(void) sift_fsm_reclaim_exclusive(rel, true);
+			}
+			pfree(leaf.entries);
+		}
 	}
 	PG_FINALLY();
 	{

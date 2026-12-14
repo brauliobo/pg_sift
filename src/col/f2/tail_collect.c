@@ -416,6 +416,8 @@ bool
 sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t)
 {
 	sift_phase_visit(sift_resource_id(col_tail_rehome, tail_rehome_manifest_visits, count));
+	bool		relist_reserved = false;
+
 	for (int i = 0; i < t->nlists; i++)
 	{
 		const TailList *list = &t->lists[i];
@@ -430,6 +432,13 @@ sift_tail_rehome_manifest(Relation rel, BlockNumber lo, const Tail *t)
 		{
 			if (relist && !move_tail)
 			{
+				if (!relist_reserved)
+				{
+					uint32		pages = sift_fsm_meta_used_from(rel, lo) + SIFT_FSM_REHOME_SLACK;
+
+					(void) sift_fsm_move_meta_below(rel, lo, pages);
+					relist_reserved = true;
+				}
 				if (!sift_tail_relist(rel, e, sift_col_meta_read(rel).manifest_version))
 					return false;
 			}

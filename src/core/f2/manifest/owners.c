@@ -6,6 +6,7 @@
 #include "executor/instrument.h"
 #include "storage/buffile.h"
 
+#include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/retire.h"
 #include "core/f2/manifest/int.h"
 #include "core/f2/manifest/batch.h"
@@ -566,7 +567,13 @@ sift_manifest_rehome_owners(Relation rel, BlockNumber cut, uint64 *cursor, int *
 	if (found)
 	{
 		if (walk.moved)
+		{
+			/* The path nodes already below the cut need new homes before the old copies retire. */
+			uint32		pages = SIFT_OWNER_HEIGHT + 1 - walk.moved;
+
+			(void) sift_fsm_move_meta_below(rel, cut, pages);
 			sift_mf_run_change(rel, NULL, 0, build_rehome, &walk.leaf, sift_mf_zero_bound, false);
+		}
 		*cursor = (uint64) walk.leaf + OWNER_LEAVES;
 	}
 	return !found;

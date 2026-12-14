@@ -17,7 +17,7 @@ INSERT INTO tc SELECT i, i % 13, 'g' || i % 7, 'p' || i FROM generate_series(1, 
 CREATE TABLE tch (LIKE tc INCLUDING INDEXES);
 INSERT INTO tch SELECT * FROM tc;
 CREATE INDEX tc_tag ON tc (tag);
-CREATE INDEX tc_c ON tc USING sift_col (id, v) WITH (key_order = 'id', track_changes = 'id');
+CREATE UNIQUE INDEX tc_c ON tc USING sift_col (id, v) WITH (key_order = 'id', track_changes = 'id');
 VACUUM (FREEZE, ANALYZE) tc, tch;
 BEGIN;
 SET LOCAL work_mem = '64kB';
