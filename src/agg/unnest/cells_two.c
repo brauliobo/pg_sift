@@ -800,6 +800,11 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 	if (allow_ext && ext != NULL && !has_bin && ik->derive == 0 && ik->src == SAGG_SRC_DIM &&
 		ik->dim == SIFT_AGG_JOINED_DIM && bms_is_member(ik->slot, ext->jexpr_keys))
 	{
+		int			dim,
+					pay;
+
+		if (sift_two_jexpr_injective_dim_pay(inner->ext, ik->slot, ext->lookup_dims, &dim, &pay))
+			cov->lookup[dim] |= UINT32_C(1) << pay;
 		*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_JEXPR,.idx = ik->slot,.attno = (AttrNumber) sub_attno};
 		*key_ecol_out = -1;
 		return true;
@@ -887,6 +892,15 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 				 ((ext_out->lookup_dims >> inner->key[i].dim) & 1) &&
 				 inner->key[i].slot >= 0 && inner->key[i].slot < SIFT_STAR_MAX_PAY)
 			ext_out->lookup_group_pay[inner->key[i].dim] |= UINT32_C(1) << inner->key[i].slot;
+		else if (ext_out != NULL && inner->key[i].derive == 0 && inner->key[i].src == SAGG_SRC_DIM &&
+				 inner->key[i].dim == SIFT_AGG_JOINED_DIM && bms_is_member(inner->key[i].slot, ext_out->jexpr_keys))
+		{
+			int			dim,
+						pay;
+
+			if (sift_two_jexpr_injective_dim_pay(inner->ext, inner->key[i].slot, ext_out->lookup_dims, &dim, &pay))
+				ext_out->lookup_group_pay[dim] |= UINT32_C(1) << pay;
+		}
 		else if (allow_month && (sift_agg_cells_month_key_ok(inner, i) ||
 								 (allow_ext && ext_out != NULL && ext_out->has_month && ext_out->month_shifted &&
 								  ((inner->key[i].derive > 0 && ((ext_out->derive_mask >> (inner->key[i].derive - 1)) & 1) == 0) ||

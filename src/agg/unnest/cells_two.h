@@ -128,6 +128,8 @@ extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_lef
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
 extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact,
 										  SiftTwoDeadLookup *lookup, MemoryContext cx);
+extern bool sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_dims,
+											 int *dim_out, int *pay_out);
 
 struct TwoIdMap;
 extern struct TwoIdMap *sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec,

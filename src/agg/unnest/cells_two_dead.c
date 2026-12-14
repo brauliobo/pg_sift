@@ -470,6 +470,14 @@ lookup_var(PlanState *ps, const PlanState *target, AttrNumber slot)
 			return NULL;
 		ps = lookup_child(ps);
 	}
+	if (ps == target && v != NULL && IsA(target->plan, IndexOnlyScan) && v->varno == INDEX_VAR)
+	{
+		const IndexOnlyScan *ios = (const IndexOnlyScan *) target->plan;
+		const TargetEntry *te = get_tle_by_resno(ios->indextlist, v->varattno);
+		const Node *expr = te != NULL ? sift_agg_cells_strip_relabel((const Node *) te->expr) : NULL;
+
+		v = expr != NULL && IsA(expr, Var) ? (const Var *) expr : NULL;
+	}
 	return v;
 }
 
@@ -551,7 +559,13 @@ collect_key_qual(SiftTwoDeadLookupPlan *out, PlanState *root, PlanState *join, c
 }
 
 static bool
-inspect_dead_lookup_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookupPlan *out)
+is_dead_lookup_scan(const Plan *p)
+{
+	return IsA(p, IndexScan) || IsA(p, IndexOnlyScan) || IsA(p, BitmapHeapScan) || IsA(p, SeqScan);
+}
+
+static bool
+inspect_dead_dim_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, SiftTwoDeadLookupPlan *out)
 {
 	PlanState *join = NULL;
 	PlanState *unique_ps = NULL;
@@ -562,7 +576,7 @@ inspect_dead_lookup_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, S
 	int npay = 0;
 
 	*out = (SiftTwoDeadLookupPlan) {0};
-	while (!IsA(inner->plan, IndexScan) && !IsA(inner->plan, SeqScan))
+	while (!is_dead_lookup_scan(inner->plan))
 	{
 		const Plan *plan = inner->plan;
 
@@ -613,6 +627,20 @@ inspect_dead_lookup_plan(PlanState *dim_ps, const struct SiftAggScanSrc *fact, S
 	{
 		index_quals = ((IndexScan *) inner->plan)->indexqualorig;
 		index_pred = RelationGetIndexPredicate(((IndexScanState *) inner)->iss_RelationDesc);
+	}
+	else if (IsA(inner->plan, IndexOnlyScan))
+	{
+		index_quals = ((IndexOnlyScan *) inner->plan)->recheckqual;
+		index_pred = RelationGetIndexPredicate(((IndexOnlyScanState *) inner)->ioss_RelationDesc);
+	}
+	else if (IsA(inner->plan, BitmapHeapScan))
+	{
+		PlanState *outer = outerPlanState(inner);
+
+		if (outer == NULL || !IsA(outer, BitmapIndexScanState))
+			return false;
+		index_quals = ((BitmapHeapScan *) inner->plan)->bitmapqualorig;
+		index_pred = RelationGetIndexPredicate(((BitmapIndexScanState *) outer)->biss_RelationDesc);
 	}
 	else if (!IsA(inner->plan, SeqScan))
 		return false;
@@ -683,7 +711,7 @@ sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const stru
 	if (lookup->key_mask != (UINT32_C(1) << dim->nkeys) - 1)
 		return;
 	old = MemoryContextSwitchTo(cx);
-	ok = inspect_dead_lookup_plan(ps, fact, &scan);
+	ok = inspect_dead_dim_plan(ps, fact, &scan);
 	MemoryContextSwitchTo(old);
 	if (!ok || scan.parameterized != dim->probed || (scan.parameterized && !scan.has_limit_one))
 		return;
@@ -709,4 +737,114 @@ sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const stru
 	bound.has_limit_one = scan.has_limit_one;
 	bound.parameterized = scan.parameterized;
 	lookup->plan = bound;
+}
+
+static int
+jexpr_build_obj_rcol(const SiftAggExt *x, const Node *n)
+{
+	const FuncExpr *f;
+	const Node *k, *v;
+	const Var *var;
+
+	n = sift_agg_cells_strip_relabel(n);
+	if (n == NULL || !IsA(n, FuncExpr))
+		return -1;
+	f = (const FuncExpr *) n;
+	if (f->funcid != F_JSONB_BUILD_OBJECT_ANY || f->funcvariadic || list_length(f->args) != 2)
+		return -1;
+	k = sift_agg_cells_strip_relabel((const Node *) linitial(f->args));
+	if (k == NULL || !IsA(k, Const) || ((const Const *) k)->constisnull)
+		return -1;
+	v = sift_agg_cells_strip_relabel((const Node *) lsecond(f->args));
+	if (v == NULL || !IsA(v, Var))
+		return -1;
+	var = (const Var *) v;
+	if (var->varlevelsup != 0 || var->varattno < 1 || var->varattno > x->nrcol)
+		return -1;
+	return var->varattno - 1;
+}
+
+static bool
+is_null_const(const Node *n)
+{
+	n = sift_agg_cells_strip_relabel(n);
+	return n != NULL && IsA(n, Const) && ((const Const *) n)->constisnull;
+}
+
+bool
+sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_dims, int *dim_out, int *pay_out)
+{
+	const Node *expr;
+	const SiftAggCol *rc;
+	int			rcol = -1;
+
+	if (x == NULL || jslot < 0 || jslot >= list_length(x->jexpr))
+		return false;
+	expr = sift_agg_cells_strip_relabel((const Node *) list_nth(x->jexpr, jslot));
+	if (expr == NULL)
+		return false;
+	if (IsA(expr, CaseExpr))
+	{
+		const CaseExpr *c = (const CaseExpr *) expr;
+		const CaseWhen *w;
+		const Node *cond, *arg;
+		const NullTest *nt;
+		const Var *var;
+		int			cond_rcol;
+
+		if (c->arg != NULL || list_length(c->args) != 1)
+			return false;
+		w = linitial_node(CaseWhen, c->args);
+		cond = sift_agg_cells_strip_relabel((const Node *) w->expr);
+		if (cond == NULL || !IsA(cond, NullTest) || ((const NullTest *) cond)->argisrow)
+			return false;
+		nt = (const NullTest *) cond;
+		arg = sift_agg_cells_strip_relabel((const Node *) nt->arg);
+		if (arg == NULL || !IsA(arg, Var))
+			return false;
+		var = (const Var *) arg;
+		if (var->varlevelsup != 0 || var->varattno < 1 || var->varattno > x->nrcol)
+			return false;
+		cond_rcol = var->varattno - 1;
+		if (nt->nulltesttype == IS_NULL)
+		{
+			if (!is_null_const((const Node *) w->result) ||
+				jexpr_build_obj_rcol(x, (const Node *) c->defresult) != cond_rcol)
+				return false;
+		}
+		else if (nt->nulltesttype == IS_NOT_NULL)
+		{
+			if ((c->defresult != NULL && !is_null_const((const Node *) c->defresult)) ||
+				jexpr_build_obj_rcol(x, (const Node *) w->result) != cond_rcol)
+				return false;
+		}
+		else
+			return false;
+		rcol = cond_rcol;
+	}
+	else
+		rcol = jexpr_build_obj_rcol(x, expr);
+	if (rcol < 0 || rcol >= x->nrcol)
+		return false;
+	rc = &x->rcol[rcol];
+	if (rc->derive != 0 || rc->src != SAGG_SRC_DIM || !((lookup_dims >> rc->dim) & 1) ||
+		rc->slot < 0 || rc->slot >= SIFT_STAR_MAX_PAY)
+		return false;
+	switch (rc->typid)
+	{
+		case TEXTOID:
+		case VARCHAROID:
+		case BPCHAROID:
+		case INT2OID:
+		case INT4OID:
+		case INT8OID:
+		case BOOLOID:
+		case DATEOID:
+		case UUIDOID:
+			*dim_out = rc->dim;
+			*pay_out = rc->slot;
+			return true;
+		default:
+			return false;
+	}
 }

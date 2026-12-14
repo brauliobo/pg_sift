@@ -335,15 +335,34 @@ unwrap_dim_scan(const Path *p)
 static bool
 dim_has_lazy_btree(const RelOptInfo *rel, const SiftAggXDim *xd)
 {
-	if (rel == NULL || xd->nkeys <= 0 || xd->kvarno[0] != 0 || xd->kres[0] != 0 || xd->kcol[0] <= 0)
+	if (rel == NULL || xd->nkeys <= 0)
 		return false;
+	for (int k = 0; k < xd->nkeys; k++)
+		if (xd->kvarno[k] != 0 || xd->kres[k] != 0 || xd->kcol[k] <= 0)
+			return false;
 	for (int i = 0; i < list_length(rel->indexlist); i++)
 	{
 		const IndexOptInfo *ix = (const IndexOptInfo *) list_nth(rel->indexlist, i);
+		uint32		used = 0;
+		bool		matched = true;
 
-		if (ix->relam != BTREE_AM_OID || ix->indpred != NIL || ix->nkeycolumns < 1)
+		if (ix->relam != BTREE_AM_OID || (ix->indpred != NIL && !ix->predOK) || ix->nkeycolumns < xd->nkeys)
 			continue;
-		if (ix->indexkeys[0] == xd->kcol[0])
+		for (int k = 0; k < xd->nkeys && matched; k++)
+		{
+			bool		found = false;
+
+			for (int c = 0; c < xd->nkeys; c++)
+				if (!(used & (UINT32_C(1) << c)) && ix->indexkeys[c] == xd->kcol[k])
+				{
+					used |= UINT32_C(1) << c;
+					found = true;
+					break;
+				}
+			if (!found)
+				matched = false;
+		}
+		if (matched)
 			return true;
 	}
 	return false;
@@ -368,7 +387,7 @@ sift_agg_two_dim_cost(const List *arm_paths)
 		if (cp->methods != sift_agg_group_methods() || cp->custom_paths == NIL || cp->custom_private == NIL)
 			continue;
 		spec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
-		if (spec == NULL || spec->ext == NULL)
+		if (spec == NULL || spec->ext == NULL || OidIsValid(spec->derived_list_preagg))
 			continue;
 		for (int d = 0; d < spec->ext->ndims && d < list_length(cp->custom_paths); d++)
 		{
