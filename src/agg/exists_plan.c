@@ -27,6 +27,7 @@
 #include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
+#include "agg/unnest/exists_lookup.h"
 #include "agg/unnest/jsonb.h"
 
 typedef struct Exists
@@ -295,11 +296,12 @@ quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *el
 }
 
 static bool
-collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, List **out)
+collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, List **out, List **base_out)
 {
 	ListCell   *lc;
 
 	*out = NIL;
+	*base_out = NIL;
 	foreach(lc, rel->joininfo)
 	{
 		const RestrictInfo *ri = lfirst_node(RestrictInfo, lc);
@@ -310,6 +312,20 @@ collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, List **out)
 		if ((c = in_root(x, ri)) == NULL)
 			return false;
 		*out = lappend(*out, c);
+	}
+	foreach(lc, rel->baserestrictinfo)
+	{
+		RestrictInfo *ri = lfirst_node(RestrictInfo, lc);
+		RestrictInfo *c;
+
+		if (sift_agg_exists_has_subplan_param((const Node *) ri->clause, x->sp))
+		{
+			if ((c = in_root(x, ri)) == NULL)
+				return false;
+			*out = lappend(*out, c);
+		}
+		else
+			*base_out = lappend(*base_out, ri);
 	}
 	return true;
 }
@@ -330,10 +346,10 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int o
 			return false;
 		if (rel->rtekind == RTE_RELATION)
 		{
-			List	   *on_clauses = NIL;
+			List	   *on_clauses = NIL, *base_clauses = NIL;
 
-			if (!collect_rel_on_clauses(x, rel, &on_clauses) ||
-				!sift_agg_exists_plain_rel_dim(x->root, x->sub, rel, relid, on_clauses, sh, sh->nd - 1, left[rel->relid], ndims))
+			if (!collect_rel_on_clauses(x, rel, &on_clauses, &base_clauses) ||
+				!sift_agg_exists_plain_rel_dim(x->root, x->sub, rel, relid, on_clauses, base_clauses, sh, sh->nd - 1, left[rel->relid], ndims))
 				return false;
 			continue;
 		}

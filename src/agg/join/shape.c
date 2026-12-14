@@ -397,6 +397,33 @@ sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	}
 	for (int i = 0; i < sh->nd; i++)
 		rest = bms_del_members(rest, sh->dim[i].rels);
+	if (filters != NIL)
+	{
+		List	   *rem = NIL;
+		Relids		rem_f = NULL;
+
+		for (int fi = 0; fi < list_length(filters); fi++)
+		{
+			SpecialJoinInfo *sj = list_nth_node(SpecialJoinInfo, filters, fi);
+			bool		attached = false;
+
+			for (int i = 0; i < sh->nd && !attached; i++)
+				if (sift_star_preserves_dim(sh->dim[i].mode) && bms_is_subset(sj->min_lefthand, sh->dim[i].rels) &&
+					bms_is_subset(sj->min_righthand, rest) && !bms_overlap(sj->min_lefthand, filtering))
+				{
+					sh->dim[i].rels = bms_union(sh->dim[i].rels, sj->min_righthand);
+					rest = bms_del_members(rest, sj->min_righthand);
+					attached = true;
+				}
+			if (!attached)
+			{
+				rem = lappend(rem, sj);
+				rem_f = bms_add_members(rem_f, sj->min_righthand);
+			}
+		}
+		filters = rem;
+		filtering = rem_f;
+	}
 	if (!filters_ok(filters, filtering, rest))
 		return false;
 	rest = bms_del_members(rest, filtering);

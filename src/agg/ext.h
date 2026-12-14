@@ -111,6 +111,7 @@ typedef enum SiftAggValueRead
 	SAGG_V_RAW,
 	SAGG_V_CAST,
 	SAGG_V_NUMBER,
+	SAGG_V_NUMERIC,
 	SAGG_V_INT2,
 	SAGG_V_INT4,
 	SAGG_V_INT8

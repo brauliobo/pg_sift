@@ -199,13 +199,15 @@ raising_unordered(AggPlan *p, const SiftAggJoinShape *sh, Relids cut, Relids par
 }
 
 /* a key or an ON clause of the dimension may raise */
+static Node *fact_probe_quals(const PlannerInfo *root, const SiftAggJoinShape *sh);
+
 static bool
-dim_raises(PlannerInfo *root, const SiftAggJoinDim *d)
+dim_raises(PlannerInfo *root, const SiftAggJoinDim *d, Node *pquals)
 {
 	bool		raises = agg_planned_rinfos_may_raise(root, d->on);
 
 	for (int k = 0; k < d->nkeys; k++)
-		raises |= agg_planned_expr_may_raise(root, unconstify(Node *, d->probe[k]));
+		raises |= agg_planned_expr_may_raise_after(root, unconstify(Node *, d->probe[k]), pquals);
 	return raises;
 }
 
@@ -256,7 +258,7 @@ post_lateral_rels(PlannerInfo *root, const SiftAggJoinShape *sh)
 }
 
 static bool
-lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh)
+lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh, Node *pquals)
 {
 	Relids		after;
 	bool		raises = false;
@@ -272,7 +274,7 @@ lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh)
 			foreach_node(RestrictInfo, ri, sh->dim[d].on)
 				raises |= !bms_overlap(ri->clause_relids, after) && agg_planned_qual_may_raise(root, (Node *) ri->clause);
 			for (int k = 0; k < sh->dim[d].nkeys && !raises; k++)
-				if (agg_planned_expr_may_raise(root, unconstify(Node *, sh->dim[d].probe[k])))
+				if (agg_planned_expr_may_raise_after(root, unconstify(Node *, sh->dim[d].probe[k]), pquals))
 				{
 					Relids rels = pull_varnos(root, unconstify(Node *, sh->dim[d].probe[k]));
 					raises |= !bms_overlap(rels, after), bms_free(rels);
@@ -288,13 +290,14 @@ lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh)
 static bool
 raising_reordered(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
-	bool		raises = lateral_drops_raising(root, sh);
+	Node	   *pquals = fact_probe_quals(root, sh);
+	bool		raises = lateral_drops_raising(root, sh, pquals);
 	int			raising = 0;
 
 	foreach_node(RestrictInfo, ri, sh->resid)
 		raises |= agg_planned_qual_may_raise(root, (Node *) ri->clause) && drops_beside(sh, ri->clause_relids);
 	for (int d = 0; d < sh->nd; d++)
-		if (dim_raises(root, &sh->dim[d]))
+		if (dim_raises(root, &sh->dim[d], pquals))
 			raises |= ++raising > 1 || drops_beside(sh, sh->dim[d].rels);
 	return raises;
 }
@@ -626,7 +629,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 		return sift_agg_preserved_exists_reads(p, sh, nontest || tests);
 	if (!nontest && !tests && !(sh->elem != NULL && d >= 0 && sift_star_preserves_only_dim(sh->dim[d].mode) &&
 		(agg_planned_rinfos_may_raise(root, sh->elem->baserestrictinfo) ||
-		 element_function_may_raise(root, sh))))
+		 (d == 0 && element_function_may_raise(root, sh)))))
 	{
 		x->quals_first = false, x->empty_reads = SAGG_EMPTY_NONE;
 		return false;
@@ -811,10 +814,10 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 				return true;
 			for (int j = d + 1; j < sh->nd; j++)
 			{
-				if (dim_raises(p->root, &sh->dim[j]) || (x->on[j] != NIL && virtual_expr_may_raise(p->root, (const Node *) x->on[j])))
+				if (dim_raises(p->root, &sh->dim[j], fact_probe_quals(p->root, sh)) || (x->on[j] != NIL && virtual_expr_may_raise(p->root, (const Node *) x->on[j])))
 					return true;
-				for (int k = 0; k < x->dim[j].nkeys; k++)
-					if (x->dim[j].kx[k] > 0 && virtual_expr_may_raise(p->root, (const Node *) list_nth(x->kexpr, x->dim[j].kx[k] - 1)))
+				for (int k = 0; k < sh->dim[j].nkeys; k++)
+					if (x->dim[j].kx[k] > 0 && agg_planned_expr_may_raise_after(p->root, unconstify(Node *, sh->dim[j].probe[k]), fact_probe_quals(p->root, sh)))
 						return true;
 			}
 		}
@@ -862,11 +865,13 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 		raising_unordered(p, sh, cut, param_rels, -1, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
 		sift_agg_join_test_dims_reordered(p, sh) || probe_raises_unsafe(p, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
+	Node	   *pquals = fact_probe_quals(p->root, sh);
+
 	for (int d = 0; d < sh->nd; d++)
 	{
 		raises |= raising_unordered(p, sh, cut, param_rels, d, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && dim_quals_raise_unsafe(p, sh, d)) ||
 			(sift_star_filters(sh->dim[d].mode) && agg_planned_rinfos_may_raise(p->root, sh->dim[d].on));
-		for (int j = 0; !sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(p->root, &sh->dim[d]) && j < sh->nd; j++)
+		for (int j = 0; !sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(p->root, &sh->dim[d], pquals) && j < sh->nd; j++)
 			raises |= j != d && sift_star_preserves_dim(sh->dim[j].mode);
 	}
 	bms_free(param_rels);
@@ -875,9 +880,10 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 bool
 sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh)
 {
+	Node	   *pquals = fact_probe_quals(p->root, sh);
 	bool		raises = agg_planned_rinfos_may_raise(p->root, sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
-		raises |= dim_raises(p->root, &sh->dim[d]);
+		raises |= dim_raises(p->root, &sh->dim[d], pquals);
 	return !raises || agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
 }

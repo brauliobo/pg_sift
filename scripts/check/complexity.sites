@@ -17,7 +17,8 @@ nested-rescan	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	c18312badf41b81
 nested-rescan	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	5c9532cf33e53f5a	Scans a single hash bucket of O(1) expected load per candidate.
 unclassified-walk	src/agg/dim_cache.c	dimcache_inval	43f187d383af137d	One mark per dimension entry on a catalog invalidation.
 unclassified-walk	src/agg/dim_cache.c	ent_retire	27ab69b0e0300fdc	One invalidation pass over dimension entries, retiring each matching entry.
-unclassified-walk	src/agg/exists_plan.c	add_dims	78b22da95d62cbf4	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
+unclassified-walk	src/agg/exists_plan.c	add_dims	f66b3a7b9bdcdb7e	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
+unclassified-walk	src/agg/exists_plan.c	collect_rel_on_clauses	b558285b0cd5abfc	Planner-time pass over one relation's baserestrictinfo clauses in an EXISTS subplan.
 unclassified-walk	src/agg/exists_plan.c	collect_rel_on_clauses	d663e999f01afead	Planner-time pass over one relation's joininfo clauses in an EXISTS subplan.
 unclassified-walk	src/agg/exists_plan.c	quals_of	46fd39b63ffca1ab	Planner-time pass over joininfo clauses of EXISTS subplan relations.
 unclassified-walk	src/agg/exists_plan.c	quals_of	b870e3d355a64f92	Planner-time pass over at most SIFT_STAR_MAX_DIMS + 1 EXISTS subplan relations.

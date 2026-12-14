@@ -25,6 +25,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/late.h"
 #include "agg/unnest/path.h"
+#include "col/api/rel.h"
 
 static bool
 col_late(const AggPlan *p, int slot)
@@ -108,6 +109,60 @@ each_jnull_qual(const AggPlan *p, const OpExpr *op)
 	return sift_agg_unnest_cmp_pred(k, INT8OID, fn == F_JSONB_EQ ? SCMP_EQ : SCMP_NE, Int64GetDatum(SIFT_ELEM_KIND_JNULL));
 }
 
+static bool
+numeric_cmp_op(Oid fid, bool flip, SiftCmpOp *op)
+{
+	switch (fid)
+	{
+		case F_NUMERIC_EQ: *op = SCMP_EQ; return true;
+		case F_NUMERIC_NE: *op = SCMP_NE; return true;
+		case F_NUMERIC_LT: *op = flip ? SCMP_GT : SCMP_LT; return true;
+		case F_NUMERIC_LE: *op = flip ? SCMP_GE : SCMP_LE; return true;
+		case F_NUMERIC_GT: *op = flip ? SCMP_LT : SCMP_GT; return true;
+		case F_NUMERIC_GE: *op = flip ? SCMP_LE : SCMP_GE; return true;
+		default: return false;
+	}
+}
+
+/* (kv.v)::numeric <cmp> <int_const> on a float8-shredded jsonb_each map: exact via shredder integer invariant + SAGG_V_NUMERIC heap decode */
+static Expr *
+each_numeric_qual(const AggPlan *p, const OpExpr *op)
+{
+	SiftAggXElem *el = p->xseed != NULL ? unconstify(SiftAggXElem *, sift_agg_ext_stream(p->xseed, p->elem_stream)) : NULL;
+	const Node *l, *r, *lhs;
+	const Const *c;
+	const FuncExpr *fe;
+	const Var  *v;
+	bool		flip;
+	SiftCmpOp	cmp;
+	int64		ival;
+
+	if (p->is_table || el == NULL || el->fn != SAGG_E_EACH || el->col_type[1] != FLOAT8OID ||
+		(el->vread != SAGG_V_NONE && el->vread != SAGG_V_NUMERIC) || list_length(op->args) != 2)
+		return NULL;
+	l = linitial(op->args);
+	r = lsecond(op->args);
+	flip = IsA(l, Const) && !IsA(r, Const);
+	lhs = flip ? r : l;
+	c = (const Const *) (flip ? l : r);
+	if (!IsA(c, Const) || c->constisnull || c->consttype != NUMERICOID ||
+		!numeric_cmp_op(get_opcode(op->opno), flip, &cmp))
+		return NULL;
+	if (!IsA(lhs, FuncExpr))
+		return NULL;
+	fe = (const FuncExpr *) lhs;
+	if (fe->funcid != F_NUMERIC_JSONB || list_length(fe->args) != 1 || !IsA(linitial(fe->args), Var))
+		return NULL;
+	v = (const Var *) linitial(fe->args);
+	if (v->varno != p->elem_rel->relid || v->varlevelsup != 0 || v->varattno != 2 || v->vartype != JSONBOID)
+		return NULL;
+	if (!sift_col_numeric_key_exact(0, c->constvalue, &ival) ||
+		ival <= -(INT64CONST(1) << 52) || ival >= (INT64CONST(1) << 52))
+		return NULL;
+	el->vread = SAGG_V_NUMERIC;
+	return sift_agg_unnest_cmp_pred(1, FLOAT8OID, cmp, Float8GetDatum((double) ival));
+}
+
 /*
  * a comparison of a column of the element with a constant, an IN list of constants, a null test or IS DISTINCT FROM a constant, over the virtual attribute of the column; the tests of the value of
  * jsonb_each for a JSON null; or an AND, OR or NOT of such tests
@@ -116,6 +171,9 @@ static Expr *
 elem_qual(const AggPlan *p, Node *clause, bool allow_param)
 {
 	Expr	   *tests = IsA(clause, OpExpr) ? each_jnull_qual(p, (const OpExpr *) clause) : NULL;
+
+	if (tests == NULL && IsA(clause, OpExpr))
+		tests = each_numeric_qual(p, (const OpExpr *) clause);
 
 	if (tests != NULL)
 		return tests;

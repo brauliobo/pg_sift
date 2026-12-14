@@ -367,11 +367,12 @@ sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorDa
 bool
 sift_un_fn_late(const SiftAggExt *x)
 {
-	bool		late = x->elem.semi || x->ndims > 0;
-
+	if (x->elem.semi)
+		return true;
 	for (int d = 0; d < x->ndims; d++)
-		late &= x->elem.semi || !sift_star_preserves_dim(x->dim[d].mode);
-	return late;
+		if (!sift_star_preserves_dim(x->dim[d].mode))
+			return true;
+	return false;
 }
 
 static inline double

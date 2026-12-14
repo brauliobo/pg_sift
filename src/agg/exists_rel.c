@@ -95,7 +95,7 @@ add_rel_equi_keys(PlannerInfo *root, SiftAggJoinShape *sh, int at, Index relid, 
 }
 
 static Query *
-build_rel_dim_query(const PlannerInfo *sub_home, const RelOptInfo *rel, const RangeTblEntry *rte)
+build_rel_dim_query(const PlannerInfo *sub_home, const RelOptInfo *rel, const RangeTblEntry *rte, List *base_clauses)
 {
 	RangeTblEntry *qrte;
 	Relation	tbl;
@@ -103,8 +103,9 @@ build_rel_dim_query(const PlannerInfo *sub_home, const RelOptInfo *rel, const Ra
 	List	   *tlist = NIL, *qlist = NIL, *perms = NIL;
 	Node	   *quals = NULL;
 
-	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+	for (int ci = 0; ci < list_length(base_clauses); ci++)
 	{
+		RestrictInfo *ri = list_nth_node(RestrictInfo, base_clauses, ci);
 		RemapSingleCx cx = {.from = rel->relid, .ok = true};
 		Node	   *q = remap_single_var_mutator((Node *) ri->clause, &cx);
 
@@ -135,7 +136,7 @@ build_rel_dim_query(const PlannerInfo *sub_home, const RelOptInfo *rel, const Ra
 
 bool
 sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptInfo *rel, Index relid,
-							  List *on_clauses, SiftAggJoinShape *sh, int at, bool is_left, int ndims)
+							  List *on_clauses, List *base_clauses, SiftAggJoinShape *sh, int at, bool is_left, int ndims)
 {
 	SiftAggJoinDim *jd = &sh->dim[at];
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, sub_home);
@@ -148,10 +149,10 @@ sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptIn
 	SubqueryScanPath *sp;
 
 	if (!is_left || rte->rtekind != RTE_RELATION || rte->inh || rte->securityQuals != NIL ||
-		rte->tablesample != NULL || contain_volatile_functions((Node *) rel->baserestrictinfo) ||
+		rte->tablesample != NULL || contain_volatile_functions((Node *) base_clauses) ||
 		!add_rel_equi_keys(root, sh, at, relid, on_clauses))
 		return false;
-	if ((dq = build_rel_dim_query(sub_home, rel, rte)) == NULL)
+	if ((dq = build_rel_dim_query(sub_home, rel, rte, base_clauses)) == NULL)
 		return false;
 	sub = sift_subquery_planner(root->glob, dq, root, rte->eref->aliasname);
 	if (sub == NULL || agg_planned_query_may_raise(sub))

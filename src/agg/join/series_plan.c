@@ -14,6 +14,7 @@
 #include "agg/ext.h"
 #include "agg/join/pairs.h"
 #include "agg/join/series_plan.h"
+#include "agg/safety.h"
 
 /* a bound of the series: an expression of the columns of the fact table (or of none) that PostgreSQL's evaluator computes for each row */
 static bool
@@ -71,6 +72,7 @@ bound_expr(AggPlan *p, const Node *bound)
 		if (sift_agg_class(p->xseed->rcol[v->varattno - 1].typid) == SAGG_C_NONE)
 			return 0;
 	p->xseed->kexpr = lappend(p->xseed->kexpr, e);
+	p->kexpr_raises |= p->root != NULL ? agg_planned_expr_may_raise(p->root, unconstify(Node *, bound)) : agg_node_may_raise((Node *) e);
 	return list_length(p->xseed->kexpr);
 }
 

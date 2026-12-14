@@ -541,7 +541,8 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 		if (!sift_agg_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_agg_unnest_array_ok(p->root, p->rel, one.array))
 			return false;
 	}
-	fn = one.fn == SAGG_E_MEMBERS || one.fn == SAGG_E_ELEMS_TEXT || one.fn == SAGG_E_OBJECT_KEYS ? one.fn : SAGG_E_RECORDSET;
+	fn = one.fn == SAGG_E_MEMBERS || one.fn == SAGG_E_ELEMS_TEXT || one.fn == SAGG_E_OBJECT_KEYS ||
+		one.fn == SAGG_E_EACH || one.fn == SAGG_E_EACH_TEXT ? one.fn : SAGG_E_RECORDSET;
 	if ((rte = stream_of(p, st, one.array, fn, &b->test.stream)) == NULL)
 		return false;
 	if (fn != SAGG_E_RECORDSET && rte->array == NULL)

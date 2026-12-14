@@ -11,18 +11,21 @@
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "nodes/miscnodes.h"
+#include <math.h>
 #include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/jsonb.h"
 #include "utils/lsyscache.h"
+#include "utils/numeric.h"
 #include "utils/tuplestore.h"
 
 #include "agg/engine.h"
 #include "agg/gather.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/vexpr/str.h"
+#include "col/api/rel.h"
 #include "core/compat.h"
 #include "core/float4.h"
 
@@ -37,7 +40,7 @@ jsonb_cast_fn(Oid type)
 static Oid
 value_cast_fn(SiftAggValueRead read, Oid type)
 {
-	return read == SAGG_V_INT2 ? F_INT2_JSONB : read == SAGG_V_INT4 ? F_INT4_JSONB : read == SAGG_V_INT8 ? F_INT8_JSONB : jsonb_cast_fn(type);
+	return read == SAGG_V_NUMERIC ? F_NUMERIC_JSONB : read == SAGG_V_INT2 ? F_INT2_JSONB : read == SAGG_V_INT4 ? F_INT4_JSONB : read == SAGG_V_INT8 ? F_INT8_JSONB : jsonb_cast_fn(type);
 }
 
 /* the columns of the members of jsonb_each and jsonb_each_text: the key and the value, as the function gives them */
@@ -541,6 +544,36 @@ each_value(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev, ErrorData *
 		return;
 	if (f->vread == SAGG_V_RAW)
 		put_cell(cx, &ev[1], f->type[1], k, d, false);
+	else if (f->vread == SAGG_V_NUMERIC)
+	{
+		Jsonb	   *doc = DatumGetJsonbP(d);
+		JsonbValue	jv;
+
+		if (!JsonbExtractScalar(&doc->root, &jv) || (jv.type != jbvNumeric && jv.type != jbvNull))
+			*error = json_cast_error(f, d, cx);
+		else if (jv.type == jbvNull)
+		{
+			if (SIFT_JSON_NULL_CAST_RAISES)
+				*error = json_cast_error(f, d, cx);
+		}
+		else
+		{
+			Datum		num = NumericGetDatum(jv.val.numeric);
+			double		fv = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, num));
+			int64		iv;
+
+			/* Preserve exact ordering against any integer constant |k| < 2^52. */
+			if (isfinite(fv) && fabs(fv) < (double) (INT64CONST(1) << 52) && floor(fv) == fv &&
+				!sift_col_numeric_key_exact(0, num, &iv))
+			{
+				Datum		in = DirectFunctionCall1(int8_numeric, Int64GetDatum((int64) fv));
+				int32		cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, num, in));
+
+				fv = cmp > 0 ? nextafter(fv, INFINITY) : nextafter(fv, -INFINITY);
+			}
+			put_cell(cx, &ev[1], f->type[1], k, Float8GetDatum(fv), false);
+		}
+	}
 	else if (f->vread >= SAGG_V_CAST)
 	{
 		Jsonb	   *doc = DatumGetJsonbP(d);

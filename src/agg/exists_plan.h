@@ -71,6 +71,6 @@ extern bool sift_agg_keyed_dim_may_raise(PlannerInfo *root, SiftAggJoinShape *sh
 										 PlannerInfo *kld_subroot, const SubPlan *this_sp, int outer_resid_len);
 
 extern bool sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptInfo *rel, Index relid,
-										  List *on_clauses, SiftAggJoinShape *sh, int at, bool is_left, int ndims);
+										  List *on_clauses, List *base_clauses, SiftAggJoinShape *sh, int at, bool is_left, int ndims);
 
 #endif							/* SIFT_AGG_EXISTS_PLAN_H */

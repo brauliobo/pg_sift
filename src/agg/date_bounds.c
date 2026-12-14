@@ -2,7 +2,6 @@
  * agg/date_bounds.c - date, timestamp, and interval bounds under row conditions (agg/int_bounds.h)
  */
 #include "postgres.h"
-
 #include "access/nbtree.h"
 #include "access/transam.h"
 #include "access/xact.h"
@@ -44,16 +43,22 @@ agg_append_and_quals(List *q, Node *n)
 }
 
 static bool
+same_date_var(const Node *n, const Var *v)
+{
+	const Var  *a = (const Var *) n;
+	return IsA(n, Var) && a->varno == v->varno && a->varattno == v->varattno &&
+		a->varlevelsup == v->varlevelsup && a->vartype == v->vartype && bms_is_subset(a->varnullingrels, v->varnullingrels);
+}
+static bool
 cmp_bound_other(const Node *c, const Var *v, Oid typid, int *strategy, const Node **other_out)
 {
 	const OpExpr *o = (const OpExpr *) c;
 	bool		right;
 	Oid			opf;
-
 	if (!IsA(c, OpExpr) || list_length(o->args) != 2 || o->opno >= FirstNormalObjectId)
 		return false;
-	right = equal(lsecond(o->args), v);
-	if (!right && !equal(linitial(o->args), v))
+	right = same_date_var(lsecond(o->args), v);
+	if (!right && !same_date_var(linitial(o->args), v))
 		return false;
 	*other_out = right ? linitial(o->args) : lsecond(o->args);
 	opf = lookup_type_cache(typid, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
@@ -62,19 +67,15 @@ cmp_bound_other(const Node *c, const Var *v, Oid typid, int *strategy, const Nod
 		*strategy = BTCommuteStrategyNumber(*strategy);
 	return *strategy >= BTLessStrategyNumber && *strategy <= BTGreaterStrategyNumber;
 }
-
 static bool
 time_cmp_bound(const Node *c, const Var *v, Oid typid, int *strategy, Const **k)
 {
 	const Node *other;
-
-	if (!cmp_bound_other(c, v, typid, strategy, &other) ||
-		!IsA(other, Const) || ((const Const *) other)->constisnull || ((const Const *) other)->consttype != typid)
+	if (!cmp_bound_other(c, v, typid, strategy, &other) || !IsA(other, Const) || ((const Const *) other)->constisnull || ((const Const *) other)->consttype != typid)
 		return false;
 	*k = (Const *) other;
 	return true;
 }
-
 static bool
 date_operand_bounds(const Node *other, List *rtable, int32 *lo_out, int32 *hi_out, bool *has_nobegin, bool *has_noend)
 {
@@ -83,7 +84,6 @@ date_operand_bounds(const Node *other, List *rtable, int32 *lo_out, int32 *hi_ou
 	{
 		const Const *c = (const Const *) other;
 		DateADT		d;
-
 		if (c->constisnull || c->consttype != DATEOID)
 			return false;
 		d = DatumGetDateADT(c->constvalue);
@@ -743,15 +743,15 @@ date_arg_bounds(const Node *e, Node *quals, List *rtable, List *queries, int32 *
 		return false;
 	v = (const Var *) e;
 	qlist = agg_append_and_quals(NIL, quals);
-	foreach_ptr(Node, c, qlist)
+	for (int qi = 0; qi < list_length(qlist); qi++)
 	{
+		Node *c = (Node *) list_nth(qlist, qi);
 		if (IsA(c, OpExpr) && list_length(((const OpExpr *) c)->args) == 2 &&
 			get_opcode(((const OpExpr *) c)->opno) == F_ELEM_CONTAINED_BY_RANGE &&
-			equal(linitial(((const OpExpr *) c)->args), v))
+			same_date_var(linitial(((const OpExpr *) c)->args), v))
 		{
 			const Node *r = lsecond(((const OpExpr *) c)->args);
-			int32		rlo,
-						rhi;
+			int32		rlo, rhi;
 			bool		rhas_hi = false;
 
 			if ((range_date_bounds(r, &rlo, &rhi, &rhas_hi) && rhas_hi) ||
@@ -832,17 +832,17 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 	if (v->varlevelsup != 0)
 		return false;
 	qlist = agg_append_and_quals(NIL, quals);
-	foreach_ptr(Node, c, qlist)
+	for (int qi = 0; qi < list_length(qlist); qi++)
 	{
+		Node *c = (Node *) list_nth(qlist, qi);
 		int			strat;
 		bool		has_nb, has_ne;
 		int32		dlo, dhi;
 		Const	   *k;
 		Datum		lo, hi;
-
 		if (IsA(c, OpExpr) && list_length(((const OpExpr *) c)->args) == 2 &&
 			get_opcode(((const OpExpr *) c)->opno) == F_ELEM_CONTAINED_BY_RANGE &&
-			equal(linitial(((const OpExpr *) c)->args), v))
+			same_date_var(linitial(((const OpExpr *) c)->args), v))
 		{
 			const Node *r = lsecond(((const OpExpr *) c)->args);
 			int			att = 0;

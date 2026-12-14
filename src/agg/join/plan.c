@@ -693,7 +693,7 @@ preserved_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode))
-			return (sh->nd == 1 || ((sh->elem == NULL || sh->semi) && sh->dim[i].closing && last_preserved(sh, i))) &&
+			return (sh->nd == 1 || (sh->dim[i].closing && last_preserved(sh, i))) &&
 				!(sh->semi && (sh->sub_qual == NULL || resid_reads(root, sh, &sh->dim[i])));
 	return true;
 }
@@ -866,7 +866,8 @@ key_prune(AggPlan *p, const SiftAggJoinShape *sh)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
 
-		if (jd->lateral || (jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_SEMI_EQUI))
+		if (jd->lateral || (jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_SEMI_EQUI &&
+			!(jd->mode == SAGG_J_RIGHT_EQUI && sh->elem == NULL && jd->on == NIL)))
 			continue;
 		for (int k = 0; k < jd->nkeys; k++)
 		{

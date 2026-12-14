@@ -49,8 +49,8 @@ agg/cost/range_join.c	loop*3	prune_ranges_share
 agg/cost/read.c	loop	under_wrappers
 agg/cost/spill.c	loop	spill_groups_bound
 agg/cube.c	loop	int_op sift_agg_has_numeric_paths sift_agg_numeric_paths sift_agg_spec_cubeable sift_agg_spec_path_avgs spec_cube_aggs
-agg/date_bounds.c	loop	agg_interval_day_bounds agg_time_in_range agg_ts_arg_safe_in_quals cte_values_rte date_arg_bounds trunc_unit_back_days
-agg/date_bounds.c	loop*2	agg_extract_date_range date_in_range_depth
+agg/date_bounds.c	loop	agg_interval_day_bounds agg_time_in_range cte_values_rte trunc_unit_back_days
+agg/date_bounds.c	loop*2	agg_extract_date_range agg_ts_arg_safe_in_quals date_arg_bounds date_in_range_depth
 agg/datum.c	allocate	interval_of text_of uuid_of
 agg/datum.c	allocate*2	key_dict_room
 agg/datum.c	allocate*3 loop	sift_agg_genkeys_new
@@ -123,10 +123,11 @@ agg/exec/scan.c	loop*3	agg_scan_ext
 agg/exists_plan.c	allocate loop*2	keys_covers_outer_filters sift_agg_exists_split
 agg/exists_plan.c	allocate*2	extend_shape
 agg/exists_plan.c	allocate*3 loop*2	extend_test_dim
-agg/exists_plan.c	loop	add_dims collect_rel_on_clauses sub_rels
-agg/exists_plan.c	loop*2	elem_last_in_keys_plan left_dim_referenced_by_emptying sift_agg_exists_main_unique
+agg/exists_plan.c	loop	add_dims sub_rels
+agg/exists_plan.c	loop*2	collect_rel_on_clauses elem_last_in_keys_plan left_dim_referenced_by_emptying sift_agg_exists_main_unique
 agg/exists_plan.c	loop*3	quals_of
-agg/exists_rel.c	loop	build_rel_dim_query sift_agg_exists_plain_rel_dim
+agg/exists_rel.c	loop	sift_agg_exists_plain_rel_dim
+agg/exists_rel.c	loop*2	build_rel_dim_query
 agg/explain.c	loop	dimension_names explain_lookup_reads explain_topn key_computed sift_agg_explain sift_agg_explain_group_keys sift_agg_explain_grouping sift_agg_explain_lookup_joins sift_agg_explain_rows_counted
 agg/explain.c	loop*2	explain_vet sift_agg_explain_topn_groups
 agg/explain_reads.c	loop	explain_members
@@ -488,7 +489,7 @@ agg/join/series.c	loop	sift_series_expand
 agg/join/shape.c	loop	chainable_dim fact_probe_att joined_to lateral_within move_closing_last reached_through sift_agg_join_add_dim sift_agg_join_guessed_keys sift_agg_join_key_pairs sift_agg_join_lookup_cost sift_agg_join_skew_keys
 agg/join/shape.c	loop*2	chain_one fold_dim_functions keys_within order_by_reach sift_agg_join_demotes_lateral_fact sift_agg_join_elem_nest_ok
 agg/join/shape.c	loop*3	sift_agg_join_chain_dims sift_agg_join_elem_keys_late
-agg/join/shape.c	loop*4	sift_agg_join_make_dims
+agg/join/shape.c	loop*6	sift_agg_join_make_dims
 agg/join/shared_dim.c	allocate loop	sift_agg_shared_dim_open
 agg/join/shared_dim.c	callback loop	shared_dim_forget
 agg/join/shared_dim.c	loop	canon_agg keys_equal resolve_subquery_expr target_exprs_of unwrap_subquery

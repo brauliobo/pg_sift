@@ -89,6 +89,7 @@ typedef struct AggPlan
 	bool		heap_rows;		/* the unnest of a sift_table reads every row again by its address: a qual or a test of the statement only the row itself decides (sift_agg_unnest_ready) */
 	bool		unmatched_null;	/* the key being compiled reads a placeholder the outer join of a preserved dimension nulls (sift_agg_placeholder_key): a derivation, NULL in its unmatched rows */
 	bool		derive_raises;	/* a pre-join derivation compiled so far may raise */
+	bool		kexpr_raises;	/* a probe key or series bound expression in xseed->kexpr may raise */
 	int			jexpr_order;	/* current evaluation position in (targetList, having) while compiling keys/aggs; 0 when unknown */
 	int			jexpr_last_order;	/* jexpr_order of the last raising jexpr added */
 	bool		jexpr_unordered;	/* a raising jexpr was added out of PostgreSQL's (targetList, having) order */

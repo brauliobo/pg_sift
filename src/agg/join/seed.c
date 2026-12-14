@@ -10,6 +10,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
+#include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "catalog/pg_collation_d.h"
 #include "catalog/pg_operator_d.h"
@@ -115,6 +116,18 @@ seed_key_expr(AggPlan *p, const SiftAggJoinShape *sh, int dim, const Node *probe
 			return false;
 	}
 	p->xseed->kexpr = lappend(p->xseed->kexpr, e);
+	if (p->root != NULL)
+	{
+		List	   *q = p->root->parse->jointree != NULL && p->root->parse->jointree->quals != NULL
+			? list_copy(make_ands_implicit((Expr *) p->root->parse->jointree->quals)) : NIL;
+
+		if (sh->fact->baserestrictinfo != NIL)
+			q = list_concat(q, extract_actual_clauses(sh->fact->baserestrictinfo, false));
+		p->kexpr_raises |= agg_planned_expr_may_raise_after(p->root, unconstify(Node *, probe),
+															q != NIL ? (Node *) make_ands_explicit(q) : NULL);
+	}
+	else
+		p->kexpr_raises |= agg_node_may_raise((Node *) e);
 	xd->kx[k] = list_length(p->xseed->kexpr);
 	xd->ftype[k] = exprType(probe);
 	return true;
@@ -222,8 +235,7 @@ rcol_in_kexpr_walker(Node *n, void *attno)
 static bool
 ext_key_probes_raise(const AggPlan *p, PlannerInfo *root, const SiftAggExt *x)
 {
-	bool		raises = x->kexpr != NIL &&
-		(root != NULL ? agg_planned_virtual_expr_may_raise(root, (Node *) x->kexpr) : agg_node_may_raise((Node *) x->kexpr));
+	bool		raises = p->kexpr_raises;
 
 	const bool	skip_td_late = p->test_dims != NIL && sift_agg_test_dim_keys_exact_safe(p);
 

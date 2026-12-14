@@ -3,9 +3,7 @@
  */
 /* check-memory: allow-allocs every array here follows the slots of one statement, not the rows of the table */
 #include "postgres.h"
-
 #include <stdalign.h>
-
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
@@ -787,6 +785,9 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	}
 	if ((p->gate->raise != NULL || keys_computed(p, d)) && !pairs_reach(p, d, b))
 		return;
+	if (p->gate->late_row != NULL && d == stop_dim - 1 && sift_star_preserves_dim(p->spec->ext->dim[d].mode) &&
+		(p->dim[d] == NULL || p->dim[d]->nrows > 0 || p->dim[d]->nnull > 0 || p->nparts[d] > 1))
+		sift_error_throw(p->gate->late_row);
 	if (p->gate->exists_err != NULL && d == (p->spec->ext->elem.semi ? p->spec->ext->nmain : p->spec->ext->td_after))
 		sift_error_throw(p->gate->exists_err);
 	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->lazy == NULL &&

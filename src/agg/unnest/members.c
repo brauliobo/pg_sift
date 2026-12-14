@@ -193,7 +193,7 @@ sift_agg_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void
 bool
 sift_agg_elem_null_cast_raises(const SiftAggXElem *e, int c)
 {
-	return SIFT_JSON_NULL_CAST_RAISES && e->fn == SAGG_E_EACH && c == 1 && (e->vread == SAGG_V_CAST || e->vread >= SAGG_V_INT2);
+	return SIFT_JSON_NULL_CAST_RAISES && e->fn == SAGG_E_EACH && c == 1 && (e->vread == SAGG_V_CAST || e->vread >= SAGG_V_NUMERIC);
 }
 
 bool
