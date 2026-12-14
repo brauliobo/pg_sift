@@ -8,11 +8,11 @@
  */
 #include "postgres.h"
 #include "core/bounds.h"
-
 #include "core/derived.h"
 
 #include "access/genam.h"
 #include "access/htup_details.h"
+#include "access/parallel.h"
 #include "access/tidstore.h"
 #include "access/transam.h"
 #include "access/xact.h"
@@ -511,7 +511,7 @@ bool
 sift_vac_settle(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest,
 				FullTransactionId raw, FullTransactionId target, bool aggressive, bool keep_dead, uint64 *left)
 {
-	bool		plan = false, deferred = false, held = IsInParallelMode();
+	bool		plan = false, deferred = false, held = IsInParallelMode() || IsParallelWorker();
 
 	sift_vacuum_delay_point();
 	if (held || !(*left && !keep_dead && sift_vac_stage(rel, store, cand, oldest, raw, target, left, &plan, &deferred)) || plan)
