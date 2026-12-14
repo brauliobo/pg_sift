@@ -299,7 +299,7 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 		lookup.hdr.lookup_stamp = old->lookup_stamp[1];
 	}
 	current = sift_derived_list_stamps_current(verdict, &lookup, snap);
-	if (!current && (lookup.hdr.flags & SIFT_DERIVED_LIST_REFS) && base != NULL)
+	if (!current && ((lookup.hdr.flags & SIFT_DERIVED_LIST_REFS) || sift_part_section(part, SEC_LOOKUP_DEPS) != NULL) && base != NULL)
 	{
 		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
 		if (sift_derived_list_mvcc_bypass(dlp, snap))

@@ -6,6 +6,54 @@
 #include "col/api/journal.h"
 #include "col/f2/lookup/sec.h"
 
+#define SIFT_LOOKUP_DEPS_MAGIC		UINT32_C(0x5045444C)	/* "LDEP" */
+#define SIFT_LOOKUP_DEPS_VERSION	1
+
+#define SIFT_LDEP_HDR_BYPASS_ONLY	UINT16_C(1)
+#define SIFT_LDEP_HDR_HAS_REFS		UINT16_C(2)
+
+#define SIFT_LDEP_CODEC_NONE		UINT16_C(0)
+#define SIFT_LDEP_CODEC_FIXED64		UINT16_C(1)
+#define SIFT_LDEP_CODEC_DELTA_VARINT UINT16_C(2)
+#define SIFT_LDEP_CODEC_BLOOM_ONLY	UINT16_C(3)
+
+#define SIFT_LDEP_SLOT_BYPASS		UINT32_C(1)
+#define SIFT_LDEP_SLOT_FK_COMPLETE	UINT32_C(2)
+#define SIFT_LDEP_SLOT_MAP_COMPLETE	UINT32_C(4)
+#define SIFT_LDEP_SLOT_HAS_REFS		UINT32_C(8)
+#define SIFT_LDEP_SLOT_CANDIDATE_ONLY UINT32_C(16)
+
+typedef struct SiftLookupDepsHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint32		ngranules;
+	uint32		directory_off;
+	uint64		spec;
+	uint64		data_bytes;
+} SiftLookupDepsHdr;
+
+typedef struct SiftLookupDepsSlot
+{
+	int64		fk_min;
+	int64		fk_max;
+	uint64		fk_bloom;
+	uint64		map_bloom;
+	uint32		nfks;
+	uint32		nmaps;
+	uint32		fk_off;
+	uint32		map_off;
+	uint32		refs_off;
+	uint32		refs_len;
+	uint16		fk_codec;
+	uint16		map_codec;
+	uint32		flags;
+} SiftLookupDepsSlot;
+
+StaticAssertDecl(sizeof(SiftLookupDepsHdr) == 32, "SiftLookupDepsHdr must be 32 bytes");
+StaticAssertDecl(sizeof(SiftLookupDepsSlot) == 64, "SiftLookupDepsSlot must be 64 bytes");
+
 /*
  * Compact per-granule dependency header stored at the front of each granule's
  * ref span when SIFT_DERIVED_LIST_DEPS is set in SiftDerivedListHdr.flags.
@@ -94,5 +142,18 @@ extern bool sift_deps_base_part_pruned(Relation base_rel, const struct SiftPart 
 struct SiftDerivedListCache;
 extern const SiftLookupDirtyView *sift_derived_list_dirty_view(struct SiftDerivedListCache *cache,
 															   const SiftDerivedListHdr *h);
+
+/* SEC_LOOKUP_DEPS (0x021B) validation, serialization, lookup and route-safe slot copy. */
+extern const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules);
+extern void *sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *dependent,
+									 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
+									 uint32 ng, uint64 *len_out, bool *has_refs_out);
+extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_hash);
+extern bool sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
+								struct SiftDerivedListCache *cache, uint32 spec_sig,
+								SiftPartBuf *dst_refs, uint64 ref_cap,
+								SiftDerivedListRefSpan *slot_span);
+extern bool sift_lookup_deps_has_slot_refs(const SiftDerivedListPart *dlp, uint32 g);
+extern void sift_lookup_deps_note_written(Relation index);
 
 #endif

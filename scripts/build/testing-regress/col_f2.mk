@@ -84,6 +84,7 @@ TESTING_REGRESS += col/f2/f23_cddir_dv_v2
 TESTING_REGRESS += col/f2/f23_unique_filter
 TESTING_REGRESS += col/f2/f23_transform_log
 TESTING_REGRESS += col/f2/f23_granule_state
+TESTING_REGRESS += col/f2/f23_lookup_deps_v2
 TESTING_REGRESS += col/f2/f2src_vis_fence
 TESTING_REGRESS += col/f2/filtered_union_exact
 TESTING_REGRESS += col/f2/float_zones

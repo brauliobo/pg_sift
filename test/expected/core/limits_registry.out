@@ -719,6 +719,10 @@ col.lookup.deps|range_overlaps_sorted.visits|count|observed|col_lookup/deps
 col.lookup.deps|sort_unique_i64.visits|count|observed|col_lookup/deps
 col.lookup.deps|tuple_map_hash.visits|count|observed|col_lookup/deps
 col.lookup.deps|validate_part_records.visits|count|observed|col_lookup/deps
+col.lookup.deps_v2|deps_copy_slot.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|deps_sec_serialize.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|deps_sec_validate.visits|count|observed|col_lookup/deps_v2
+col.lookup.deps_v2|sorted_i64_contains.visits|count|observed|col_lookup/deps_v2
 col.lookup.validation|validation_cache.visits|count|observed|col_lookup/validation
 col.ordered.spill|ord_spill.visits|count|observed|col_ordered/spill
 col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
@@ -1576,6 +1580,10 @@ col.lookup.deps|range_overlaps_sorted.visits|count|
 col.lookup.deps|sort_unique_i64.visits|count|
 col.lookup.deps|tuple_map_hash.visits|count|
 col.lookup.deps|validate_part_records.visits|count|
+col.lookup.deps_v2|deps_copy_slot.visits|count|
+col.lookup.deps_v2|deps_sec_serialize.visits|count|
+col.lookup.deps_v2|deps_sec_validate.visits|count|
+col.lookup.deps_v2|sorted_i64_contains.visits|count|
 col.lookup.validation|validation_cache.visits|count|
 col.ordered.spill|ord_spill.visits|count|
 col.pack.publish|pack_batch.visits|count|

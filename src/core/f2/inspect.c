@@ -178,6 +178,7 @@ preagg_bytes(const SiftPart *part)
 		switch (part->secdir[i].tag)
 		{
 			case SEC_DERIVED_LIST:
+			case SEC_LOOKUP_DEPS:
 			case SEC_PREAGG:
 			case SEC_PREAGG_SUPER:
 			case SEC_PREAGG_ROLLUP:

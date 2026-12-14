@@ -21,9 +21,36 @@
 #include "core/page.h"
 
 #define SIFT_KJ_MAGIC		0x4B4A524EU		/* "KJRN" */
-#define SIFT_KJ_VERSION		1
+#define SIFT_KJ_VERSION_V1	1
+#define SIFT_KJ_VERSION_V2	2
+#define SIFT_KJ_VERSION		SIFT_KJ_VERSION_V1
+#define SIFT_KJ_VER_MASK	0x3FFFU
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
+
+#define SIFT_KJ_OP_INSERT			1
+#define SIFT_KJ_OP_UPDATE			2
+#define SIFT_KJ_OP_DELETE			3
+
+#define SIFT_KJ_DOM_ENTITY			1
+#define SIFT_KJ_DOM_MAPPING			2
+#define SIFT_KJ_DOM_UNKEYED			3
+
+#define SIFT_KJ_FL_BEFORE			UINT16_C(1)
+#define SIFT_KJ_FL_AFTER			UINT16_C(2)
+#define SIFT_KJ_FL_COMPLETE			UINT16_C(4)
+#define SIFT_KJ_FL_PREDICATE_CHANGED UINT16_C(8)
+
+#define SIFT_KJ_SPEC_ENC_V1			UINT64CONST(1)
+
+static inline uint64
+sift_kj_make_spec(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
+{
+	return (SIFT_KJ_SPEC_ENC_V1 << 48) |
+		((uint64) (uint16) lk_attr << 32) |
+		((uint64) (uint16) key0 << 16) |
+		(uint64) (uint16) key1;
+}
 
 #define SIFT_KJ_KIND_MASK	0xFFU
 #define SIFT_KJ_SPEC_SHIFT	8
@@ -60,6 +87,7 @@ typedef struct SiftJournalMapSpec
 	AttrNumber	lk_attr;
 	AttrNumber	key[2];
 	uint32		sig;
+	uint64		spec64;
 } SiftJournalMapSpec;
 
 typedef struct SiftJournalDirty
@@ -93,6 +121,17 @@ typedef struct SiftKeyJrnlRec
 	uint32		kind;
 } SiftKeyJrnlRec;
 
+typedef struct SiftKeyJrnlEdit
+{
+	TransactionId xid;
+	uint16		flags;
+	uint8		operation;
+	uint8		domain;
+	uint64		spec;
+	int64		before_key;
+	int64		after_key;
+} SiftKeyJrnlEdit;
+
 typedef struct SiftKeyJrnlPage
 {
 	uint32		magic;
@@ -115,8 +154,10 @@ typedef struct SiftKeyJrnlSummary
 #define SIFT_KJ_CLEAN		0x8000
 #define SIFT_KJ_LEGACY_CAP	((SIFT_PAGE_PAYLOAD - offsetof(SiftKeyJrnlPage, rec)) / sizeof(SiftKeyJrnlRec))
 #define SIFT_KJ_CAP			(SIFT_KJ_LEGACY_CAP - 1)
+#define SIFT_KJ_V2_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftKeyJrnlPage, rec) - sizeof(SiftKeyJrnlSummary)) / sizeof(SiftKeyJrnlEdit))
 
 StaticAssertDecl(sizeof(SiftKeyJrnlSummary) == sizeof(SiftKeyJrnlRec), "one journal record reserves the slot summary");
+StaticAssertDecl(sizeof(SiftKeyJrnlEdit) == 32, "a KJRN v2 LookupEdit record is 32 bytes");
 
 static inline uint64
 sift_journal_attr(AttrNumber att)
@@ -150,15 +191,20 @@ extern void sift_f2_journal_enable(Relation heap, Relation index);
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
 extern void sift_f2_journal_hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs);
+extern void sift_f2_journal_hold_edit(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
+									  uint64 spec, int64 before_key, int64 after_key, uint64 tid, uint64 attrs);
 extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement);
 extern void sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer heap_tid);
 /* Writes what the transaction holds (at its commit and before it reads a journal) */
 extern void sift_f2_journal_flush(void);
 extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);
-extern uint32 sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs);
-typedef void (*SiftJrnlRecFn) (void *arg, const SiftKeyJrnlRec *rec);
-extern SiftConnWhy sift_f2_journal_walk(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftJrnlRecFn fn, void *arg);
-extern SiftConnWhy sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs, uint32 spec_sig, SiftJournalDirty *out);
+extern uint32 sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs,
+										   uint64 *spec64_out, bool *complete_out);
+extern uint64 sift_f2_journal_changed_attrs(TupleDesc desc, HeapTuple old, HeapTuple replacement);
+typedef void (*SiftJrnlEditFn) (void *arg, const SiftKeyJrnlEdit *edit);
+extern SiftConnWhy sift_f2_journal_walk_edits(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftJrnlEditFn fn, void *arg);
+extern SiftConnWhy sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs,
+										 uint32 spec_sig, uint64 spec64, SiftJournalDirty *out);
 
 /* VACUUM and maintenance: drops the records of aborted transactions and those older than SIFT_KJ_AGE_MAX, raising the trim first */
 extern bool sift_f2_journal_trim(Relation index);

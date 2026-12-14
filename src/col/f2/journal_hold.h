@@ -8,6 +8,11 @@ typedef struct Held
 	TransactionId xid;
 	SubTransactionId subid;
 	int64		key;
+	int64		after_key;
+	uint64		spec;
+	uint16		edit_flags;
+	uint8		operation;
+	uint8		domain;
 	uint64		tid;
 	uint64		attrs;
 } Held;
@@ -28,7 +33,19 @@ held_order(const Held *x, const Held *y, bool match_tid)
 		return SIFT_CMP3(x->xid, y->xid);
 	if (match_tid && x->tid != y->tid)
 		return SIFT_CMP3(x->tid, y->tid);
-	return x->kind != y->kind ? SIFT_CMP3(x->kind, y->kind) : SIFT_CMP3(x->key, y->key);
+	if (x->domain != y->domain)
+		return SIFT_CMP3(x->domain, y->domain);
+	if (x->operation != y->operation)
+		return SIFT_CMP3(x->operation, y->operation);
+	if (x->spec != y->spec)
+		return SIFT_CMP3(x->spec, y->spec);
+	if (x->kind != y->kind)
+		return SIFT_CMP3(x->kind, y->kind);
+	if (x->key != y->key)
+		return SIFT_CMP3(x->key, y->key);
+	if (x->after_key != y->after_key)
+		return SIFT_CMP3(x->after_key, y->after_key);
+	return SIFT_CMP3(x->edit_flags, y->edit_flags);
 }
 
 static int
@@ -75,7 +92,8 @@ journal_subxact(SubXactEvent event, SubTransactionId mysubid, SubTransactionId p
 }
 
 static void
-hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
+hold(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
+	 uint64 spec, int64 before_key, int64 after_key, uint64 tid, uint64 attrs)
 {
 	sift_phase_visit(sift_resource_id(col_journal_update, hold_visits, count));
 	TransactionId xid = GetCurrentTransactionId();
@@ -97,7 +115,21 @@ hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
 		held.recs = held.recs == NULL ? MemoryContextAlloc(TopTransactionContext, cap * sizeof(Held)) : repalloc(held.recs, cap * sizeof(Held));
 		held.cap = cap;
 	}
-	held.recs[held.n++] = (Held) {.index = index,.slot = xid % SIFT_KJ_SLOTS,.xid = xid,.subid = subid,.kind = kind,.key = key,.tid = tid,.attrs = attrs};
+	held.recs[held.n++] = (Held) {
+		.index = index, .slot = xid % SIFT_KJ_SLOTS, .kind = kind,
+		.xid = xid, .subid = subid, .key = before_key, .after_key = after_key,
+		.spec = spec, .edit_flags = edit_flags, .operation = op, .domain = domain,
+		.tid = tid, .attrs = attrs
+	};
+}
+
+static void
+hold_v1(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
+{
+	SiftKeyJrnlEdit e;
+
+	kj_v1_decode_fields(kind, key, InvalidTransactionId, &e);
+	hold(index, kind, e.operation, e.domain, e.flags, e.spec, e.before_key, e.after_key, tid, attrs);
 }
 
 static int
@@ -110,7 +142,6 @@ resolve_changes(Held *v, int n)
 	for (int i = 0; i < n; i++)
 	{
 		Held	   *prev = kept ? &v[kept - 1] : NULL;
-
 		const uint32 vk = sift_kj_base_kind(v[i].kind);
 		const uint32 pk = prev ? sift_kj_base_kind(prev->kind) : 0;
 
@@ -126,11 +157,16 @@ resolve_changes(Held *v, int n)
 		Held	   *prev = n ? &v[n - 1] : NULL;
 
 		if (prev && v[i].index == prev->index && v[i].xid == prev->xid && v[i].kind == prev->kind &&
-			(sift_kj_base_kind(v[i].kind) == SIFT_KJ_ADD || v[i].key == prev->key))
+			v[i].domain == prev->domain && v[i].operation == prev->operation && v[i].spec == prev->spec &&
+			v[i].edit_flags == prev->edit_flags &&
+			(v[i].domain == SIFT_KJ_DOM_UNKEYED || (v[i].key == prev->key && v[i].after_key == prev->after_key)))
 		{
 			prev->attrs |= v[i].attrs;
-			if (sift_kj_base_kind(v[i].kind) == SIFT_KJ_ADD)
+			if (v[i].domain == SIFT_KJ_DOM_UNKEYED)
+			{
 				prev->key += v[i].key;
+				prev->after_key += v[i].after_key;
+			}
 		}
 		else
 			v[n++] = v[i];
@@ -142,9 +178,20 @@ static bool
 already_changed(const SiftKeyJrnlPage *jp, int prior, const SiftKeyJrnlSummary *stats, const Held *rec)
 {
 	sift_phase_visit(sift_resource_id(col_journal_update, already_changed_visits, count));
-	if (!prior || sift_kj_base_kind(rec->kind) == SIFT_KJ_ADD || TransactionIdPrecedes(rec->xid, stats->min_xid) ||
+	if (!prior || rec->domain == SIFT_KJ_DOM_UNKEYED || TransactionIdPrecedes(rec->xid, stats->min_xid) ||
 		TransactionIdFollows(rec->xid, stats->max_xid))
 		return false;
+	if (slot_is_v2(jp))
+	{
+		const SiftKeyJrnlEdit *e = slot_edits_const(jp);
+
+		for (int i = prior - 1; i >= 0; i--)
+			if (e[i].xid == rec->xid && e[i].flags == rec->edit_flags && e[i].operation == rec->operation &&
+				e[i].domain == rec->domain && e[i].spec == rec->spec &&
+				e[i].before_key == rec->key && e[i].after_key == rec->after_key)
+				return true;
+		return false;
+	}
 	for (int i = prior - 1; i >= 0; i--)
 		if (jp->rec[i].xid == rec->xid && jp->rec[i].kind == rec->kind && jp->rec[i].key == rec->key)
 			return true;

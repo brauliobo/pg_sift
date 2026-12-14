@@ -24,6 +24,7 @@
 #include "core/catalog.h"
 #include "core/int_key.h"
 #include "col/f2/lookup/cache.h"
+#include "col/f2/lookup/deps.h"
 #include "col/f2/part/pin_scan.h"
 
 static const Var *
@@ -768,13 +769,13 @@ lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const Sif
 
 	if (lookup == NULL || !lookup->lookup_stale || !sift_derived_list_granule_dependent(lookup, slot))
 		return true;
-	if (!record || !lookup->refs || !lookup->refs[slot].len)
+	if (!record || !sift_lookup_deps_has_slot_refs(lookup, slot))
 		return false;
 	cache = validation_cache(ctx, lookup->source, o);
 	if (!cache || !sift_derived_list_matches_view(lookup,
 		&(SiftDerivedListBuildView) {.snapshot = cache->snap,.header = cache->h,.where = (char *) cache->r.where}))
 		return false;
-	ok = sift_derived_list_refs_match(lookup, slot, cache);
+	ok = sift_derived_list_refs_match(lookup, slot, cache, NULL);
 	MemoryContextReset(cache->scratch_cx);
 	return ok;
 }

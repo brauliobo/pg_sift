@@ -56,6 +56,8 @@ struct SiftDerivedListBuild
 	SiftPartBuf refs;
 	uint64		ref_cap;
 	uint32		spec_sig;
+	SiftSecInput *deps_sec_out;
+	bool	   *deps_has_refs_out;
 };
 
 static uint32
@@ -156,22 +158,14 @@ lookup_stage(SiftLookupStatus status)
 {
 	switch (status)
 	{
-		case SIFT_LOOKUP_BUSY:
-			return "lock acquisition";
-		case SIFT_LOOKUP_BIND:
-			return "relation and column resolution";
-		case SIFT_LOOKUP_PREDICATE:
-			return "predicate preparation";
-		case SIFT_LOOKUP_JOURNAL:
-			return "journal validation";
-		case SIFT_LOOKUP_SNAPSHOT:
-			return "snapshot acquisition";
-		case SIFT_LOOKUP_PROBE:
-			return "probe planning";
-		case SIFT_LOOKUP_CACHE:
-			return "cache initialization";
-		case SIFT_LOOKUP_OK:
-			pg_unreachable();
+		case SIFT_LOOKUP_BUSY:		return "lock acquisition";
+		case SIFT_LOOKUP_BIND:		return "relation and column resolution";
+		case SIFT_LOOKUP_PREDICATE: return "predicate preparation";
+		case SIFT_LOOKUP_JOURNAL:	return "journal validation";
+		case SIFT_LOOKUP_SNAPSHOT:	return "snapshot acquisition";
+		case SIFT_LOOKUP_PROBE:		return "probe planning";
+		case SIFT_LOOKUP_CACHE:		return "cache initialization";
+		case SIFT_LOOKUP_OK:		pg_unreachable();
 	}
 	pg_unreachable();
 }
@@ -619,7 +613,7 @@ copy_key(void *arg, int leaf, int64 *key)
 bool
 sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src, uint32 g)
 {
-	const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, b->cache);
+	const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, b->cache, NULL);
 
 	if (unchanged)
 		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
@@ -657,20 +651,22 @@ sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
 		if (view->cache == NULL)
 			view->cache = cache;
 	}
-	return sift_derived_list_refs_current(src, cache);
+	return sift_derived_list_refs_current(src, cache, true);
 }
 
 bool
-sift_derived_list_refs_current(const SiftDerivedListPart *src, SiftDerivedListCache *cache)
+sift_derived_list_refs_current(const SiftDerivedListPart *src, SiftDerivedListCache *cache, bool require_same_route)
 {
 	for (uint32 g = 0; g < src->preagg->hdr.ngranules; g++)
 	{
-		const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, cache);
+		bool		route_changed = false;
+		const bool unchanged = !sift_derived_list_granule_dependent(src, g) ||
+			sift_derived_list_refs_match(src, g, cache, require_same_route ? &route_changed : NULL);
 
-		if (unchanged)
+		if (unchanged && !route_changed)
 			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
 		MemoryContextReset(cache->scratch_cx);
-		if (!unchanged)
+		if (!unchanged || (require_same_route && route_changed))
 			return false;
 	}
 	return true;
@@ -691,15 +687,13 @@ sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPar
 
 	if (sift_derived_list_granule_dependent(src, g))
 		mark_dependent(b, slot);
-	if (src->refs != NULL && (src->hdr.flags & SIFT_DERIVED_LIST_DEPS) &&
-		src->refs[g].len != 0 && b->refs.len + src->refs[g].len <= b->ref_cap)
+	if (b->ref_spans != NULL)
 	{
-		const SiftDerivedListRefSpan ref = src->refs[g];
 		MemoryContext old = MemoryContextSwitchTo(b->cx);
 
-		b->ref_spans[slot] = (SiftDerivedListRefSpan) {b->refs.len, ref.len};
-		sift_part_buf_append(&b->refs, src->ref_data + ref.off, ref.len);
+		sift_deps_copy_slot(src, g, b->cache, b->spec_sig, &b->refs, b->ref_cap, &b->ref_spans[slot]);
 		MemoryContextSwitchTo(old);
+		MemoryContextReset(b->cache->scratch_cx);
 	}
 	return !b->skip && sift_preagg_v2_copy_granule(b->pa, src->source, src->preagg, section, g, slot, gd, copy_key, &copy);
 }
@@ -922,13 +916,22 @@ sift_derived_list_abort(SiftDerivedListBuild *b)
 	close_build(b, AccessShareLock);
 }
 
+void
+sift_derived_list_set_deps_out(SiftDerivedListBuild *b, SiftSecInput *deps_sec, bool *deps_has_refs)
+{
+	if (b != NULL) { b->deps_sec_out = deps_sec; b->deps_has_refs_out = deps_has_refs; }
+}
+
 void *
 sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len)
 {
 	SiftPartBuf out = {0};
+	SiftSecInput *deps_sec = b ? b->deps_sec_out : NULL;
+	bool	   *deps_has_refs = b ? b->deps_has_refs_out : NULL;
 
-	if (!b)
-		return NULL;
+	if (deps_sec != NULL) *deps_sec = (SiftSecInput) {0};
+	if (deps_has_refs != NULL) *deps_has_refs = false;
+	if (!b) return NULL;
 	if (!b->skip && b->pa && ng > 0 && (images == NULL || sift_preagg_v2_remap_images(b->pa, ng, images)))
 	{
 		SiftDerivedListHdr *h = &b->h;
@@ -938,6 +941,8 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 
 		if (pa)
 		{
+			const bool	emit_deps_v2 = deps_sec != NULL && (b->refs.len != 0 || b->dependent != NULL);
+
 			sift_part_buf_append(&out, h, sizeof(*h));
 			if (b->cache->r.where)
 			{
@@ -954,12 +959,20 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 			}
 			virtualize(b, pa, pa_len, rank);
 			sift_part_buf_pad8(&out);
-			if (b->refs.len != 0 || (b->ndependent > 0 && b->ndependent < ng))
+			if (emit_deps_v2)
+			{
+				uint64		dlen = 0;
+				void	   *ddata = sift_deps_sec_serialize(h, b->dependent, b->ref_spans, b->refs.data, ng, &dlen, deps_has_refs);
+
+				if (ddata != NULL)
+					*deps_sec = (SiftSecInput) {.tag = SEC_LOOKUP_DEPS, .data = ddata, .len = dlen};
+			}
+			if (b->dependent != NULL && ((!emit_deps_v2 && b->refs.len != 0) || (b->ndependent > 0 && b->ndependent < ng)))
 			{
 				sift_part_buf_append(&out, b->dependent, sift_derived_list_dependency_bytes(ng));
 				sift_part_buf_pad8(&out);
 			}
-			if (b->refs.len != 0)
+			if (!emit_deps_v2 && b->refs.len != 0)
 			{
 				h->flags |= SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS;
 				sift_part_buf_append(&out, b->ref_spans, (uint64) ng * sizeof(*b->ref_spans));

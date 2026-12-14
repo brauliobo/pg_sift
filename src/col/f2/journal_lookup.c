@@ -63,7 +63,8 @@ add_spec(MapSpecMemo *m, AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
 	m->specs[m->n++] = (SiftJournalMapSpec) {
 		.lk_attr = lk_attr,
 		.key = {key0, key1},
-		.sig = sig
+		.sig = sig,
+		.spec64 = sift_kj_make_spec(lk_attr, key0, key1)
 	};
 }
 
@@ -198,15 +199,26 @@ tuple_map_hash(TupleDesc desc, HeapTuple tup, const SiftJournalMapSpec *spec, in
 }
 
 uint32
-sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs)
+sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs,
+							 uint64 *spec64_out, bool *complete_out)
 {
 	sift_phase_visit(sift_resource_id(col_lookup_deps, journal_capture_maps_visits, count));
 	SiftJournalMapSpec specs[SIFT_KJ_MAP_SPECS_MAX];
 	bool		overflow = false;
 	int			nspecs = map_specs(heap, index, specs, &overflow);
 	TupleDesc	desc;
+	const uint8 op = replacement != NULL ? SIFT_KJ_OP_UPDATE : SIFT_KJ_OP_DELETE;
 
-	if (overflow || nspecs == 0)
+	if (spec64_out != NULL)
+		*spec64_out = 0;
+	if (complete_out != NULL)
+		*complete_out = false;
+	if (overflow)
+	{
+		sift_f2_journal_hold_edit(index, 0, op, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, attrs);
+		return 0;
+	}
+	if (nspecs == 0)
 		return 0;
 	desc = RelationGetDescr(heap);
 	for (int i = 0; i < nspecs; i++)
@@ -214,15 +226,65 @@ sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple 
 		int64		h_old = 0;
 		int64		h_new = 0;
 		bool		has_old = old != NULL && tuple_map_hash(desc, old, &specs[i], &h_old);
+		bool		has_new = replacement != NULL && tuple_map_hash(desc, replacement, &specs[i], &h_new);
+		uint64		key_mask = sift_journal_attr(specs[i].lk_attr) | sift_journal_attr(specs[i].key[0]) |
+			(specs[i].key[1] > 0 ? sift_journal_attr(specs[i].key[1]) : 0);
+		uint16		eflags = SIFT_KJ_FL_COMPLETE |
+			(has_old ? SIFT_KJ_FL_BEFORE : 0) |
+			(has_new ? SIFT_KJ_FL_AFTER : 0) |
+			((replacement != NULL && (attrs & ~key_mask) != 0) ? SIFT_KJ_FL_PREDICATE_CHANGED : 0);
+		uint32		kind = (!has_old && !has_new) ?
+			sift_kj_make_kind(SIFT_KJ_MAP_COV, specs[i].sig) :
+			sift_kj_make_kind(SIFT_KJ_MAP, specs[i].sig);
 
-		if (nspecs > 1)
-			sift_f2_journal_hold(index, sift_kj_make_kind(SIFT_KJ_MAP_COV, specs[i].sig), 0, 0, attrs);
-		if (has_old)
-			sift_f2_journal_hold(index, sift_kj_make_kind(SIFT_KJ_MAP, specs[i].sig), h_old, 0, attrs);
-		if (replacement != NULL && tuple_map_hash(desc, replacement, &specs[i], &h_new) && (!has_old || h_new != h_old))
-			sift_f2_journal_hold(index, sift_kj_make_kind(SIFT_KJ_MAP, specs[i].sig), h_new, 0, attrs);
+		sift_f2_journal_hold_edit(index, kind, op, SIFT_KJ_DOM_MAPPING, eflags,
+								  specs[i].spec64, has_old ? h_old : 0, has_new ? h_new : 0, 0, attrs);
 	}
+	if (spec64_out != NULL)
+		*spec64_out = nspecs == 1 ? specs[0].spec64 : 0;
+	if (complete_out != NULL)
+		*complete_out = true;
 	return nspecs == 1 ? specs[0].sig : SIFT_KJ_MULTI_SPEC;
+}
+
+void
+sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement)
+{
+	TupleDesc	desc = RelationGetDescr(heap);
+	bool		isnull;
+	Datum		key = heap_getattr(old, att, desc, &isnull);
+	int64		k = 1;
+	uint64		attrs = sift_f2_journal_changed_attrs(desc, old, replacement);
+	uint64		tid = replacement ? sift_f2_tid(&replacement->t_self) : 0;
+	uint64		spec64 = 0;
+	bool		map_complete = false;
+	uint32		tag = sift_f2_journal_capture_maps(heap, index, old, replacement, attrs, &spec64, &map_complete);
+	const uint8 op = replacement != NULL ? SIFT_KJ_OP_UPDATE : SIFT_KJ_OP_DELETE;
+	const uint16 complete_fl = map_complete ? SIFT_KJ_FL_COMPLETE : 0;
+
+	if (isnull)
+		sift_f2_journal_hold_edit(index, SIFT_KJ_ADD, op, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_BEFORE, 0, 1, 0, tid, attrs);
+	else if (sift_col_int_datum(TupleDescAttr(desc, att - 1)->atttypid, key, &k))
+	{
+		int64		after = k;
+		uint16		eflags = SIFT_KJ_FL_BEFORE | complete_fl;
+
+		if (replacement != NULL)
+		{
+			if (attrs & sift_journal_attr(att))
+			{
+				key = heap_getattr(replacement, att, desc, &isnull);
+				if (!isnull && sift_col_int_datum(TupleDescAttr(desc, att - 1)->atttypid, key, &after))
+					eflags |= SIFT_KJ_FL_AFTER;
+				else if (isnull)
+					sift_f2_journal_hold_edit(index, SIFT_KJ_ADD, op, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER, 0, 0, 1, 0, attrs);
+			}
+			else
+				eflags |= SIFT_KJ_FL_AFTER;
+		}
+		sift_f2_journal_hold_edit(index, sift_kj_make_kind(SIFT_KJ_CHG, tag), op, SIFT_KJ_DOM_ENTITY, eflags,
+								  spec64, k, (eflags & SIFT_KJ_FL_AFTER) ? after : 0, tid, attrs);
+	}
 }
 
 void
@@ -235,6 +297,8 @@ sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const 
 	int64		k = 0;
 	bool		has_key = false;
 	uint32		tag = 0;
+	uint64		spec64 = 0;
+	bool		map_complete = false;
 	SiftJournalMapSpec specs[SIFT_KJ_MAP_SPECS_MAX];
 	bool		overflow = false;
 	int			nspecs;
@@ -255,7 +319,9 @@ sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const 
 		}
 	}
 	nspecs = map_specs(heap, index_oid, specs, &overflow);
-	if (!overflow && nspecs > 0)
+	if (overflow)
+		sift_f2_journal_hold_edit(index_oid, 0, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, UINT64_MAX);
+	else if (nspecs > 0)
 	{
 		HeapTupleData tup;
 		Buffer		buf = InvalidBuffer;
@@ -268,20 +334,30 @@ sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const 
 			for (int i = 0; i < nspecs; i++)
 			{
 				int64		h = 0;
+				bool		has_map = tuple_map_hash(desc, &tup, &specs[i], &h);
+				uint16		eflags = SIFT_KJ_FL_COMPLETE | (has_map ? SIFT_KJ_FL_AFTER : 0);
+				uint32		kind = has_map ?
+					sift_kj_make_kind(SIFT_KJ_MAP, specs[i].sig) :
+					sift_kj_make_kind(SIFT_KJ_MAP_COV, specs[i].sig);
 
-				if (nspecs > 1)
-					sift_f2_journal_hold(index_oid, sift_kj_make_kind(SIFT_KJ_MAP_COV, specs[i].sig), 0, 0, UINT64_MAX);
-				if (tuple_map_hash(desc, &tup, &specs[i], &h))
-					sift_f2_journal_hold(index_oid, sift_kj_make_kind(SIFT_KJ_MAP, specs[i].sig), h, 0, UINT64_MAX);
+				sift_f2_journal_hold_edit(index_oid, kind, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, eflags,
+										  specs[i].spec64, 0, has_map ? h : 0, 0, UINT64_MAX);
 			}
 			ReleaseBuffer(buf);
 			tag = nspecs == 1 ? specs[0].sig : SIFT_KJ_MULTI_SPEC;
+			spec64 = nspecs == 1 ? specs[0].spec64 : 0;
+			map_complete = true;
 		}
+		else
+			sift_f2_journal_hold_edit(index_oid, 0, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, UINT64_MAX);
 	}
 	if (has_key)
-		sift_f2_journal_hold(index_oid, sift_kj_make_kind(SIFT_KJ_INS, tag), k, tid, UINT64_MAX);
+		sift_f2_journal_hold_edit(index_oid, sift_kj_make_kind(SIFT_KJ_INS, tag), SIFT_KJ_OP_INSERT,
+								  SIFT_KJ_DOM_ENTITY, SIFT_KJ_FL_AFTER | (map_complete ? SIFT_KJ_FL_COMPLETE : 0),
+								  spec64, 0, k, tid, UINT64_MAX);
 	else
-		sift_f2_journal_hold(index_oid, SIFT_KJ_ADD, 1, tid, UINT64_MAX);
+		sift_f2_journal_hold_edit(index_oid, SIFT_KJ_ADD, SIFT_KJ_OP_INSERT, SIFT_KJ_DOM_UNKEYED,
+								  SIFT_KJ_FL_AFTER, 0, 0, 1, tid, UINT64_MAX);
 }
 
 typedef struct I64Vec
@@ -323,6 +399,7 @@ i64_vec_unique(I64Vec *vec)
 typedef struct DirtyCollect
 {
 	uint32		spec_sig;
+	uint64		spec64;
 	bool		has_unkeyed_add;
 	bool		map_exact;
 	I64Vec		keys;
@@ -332,34 +409,54 @@ typedef struct DirtyCollect
 } DirtyCollect;
 
 static void
-dirty_collect(void *arg, const SiftKeyJrnlRec *rec)
+dirty_collect(void *arg, const SiftKeyJrnlEdit *edit)
 {
 	DirtyCollect *c = arg;
-	uint32		base = sift_kj_base_kind(rec->kind);
-	uint32		sig = sift_kj_spec_sig(rec->kind);
+	const bool	v2_spec = (edit->spec >> 48) == SIFT_KJ_SPEC_ENC_V1;
 
-	if (base == SIFT_KJ_ADD)
+	if (edit->domain == SIFT_KJ_DOM_UNKEYED)
 	{
 		c->has_unkeyed_add = true;
 		c->map_exact = false;
 	}
-	else if (base == SIFT_KJ_CHG || base == SIFT_KJ_INS)
+	else if (edit->domain == SIFT_KJ_DOM_ENTITY)
 	{
-		i64_vec_push(&c->keys, rec->key);
-		if (c->spec_sig != 0)
+		if (edit->flags & SIFT_KJ_FL_BEFORE)
+			i64_vec_push(&c->keys, edit->before_key);
+		if ((edit->flags & SIFT_KJ_FL_AFTER) && (!(edit->flags & SIFT_KJ_FL_BEFORE) || edit->after_key != edit->before_key))
+			i64_vec_push(&c->keys, edit->after_key);
+		if (c->spec64 != 0 || c->spec_sig != 0)
 		{
-			if (sig == c->spec_sig)
-				;
-			else if (sig == SIFT_KJ_MULTI_SPEC)
-				i64_vec_push(&c->multi_xids, (int64) rec->xid);
-			else
+			if (!(edit->flags & SIFT_KJ_FL_COMPLETE))
+				c->map_exact = false;
+			else if (v2_spec)
+			{
+				if (edit->spec != c->spec64)
+					c->map_exact = false;
+			}
+			else if (edit->spec == 0 || edit->spec == SIFT_KJ_MULTI_SPEC)
+				i64_vec_push(&c->multi_xids, (int64) edit->xid);
+			else if (edit->spec != c->spec_sig)
 				c->map_exact = false;
 		}
 	}
-	else if (base == SIFT_KJ_MAP && c->spec_sig != 0 && sig == c->spec_sig)
-		i64_vec_push(&c->maps, rec->key);
-	else if (base == SIFT_KJ_MAP_COV && c->spec_sig != 0 && sig == c->spec_sig)
-		i64_vec_push(&c->cov_xids, (int64) rec->xid);
+	else if (edit->domain == SIFT_KJ_DOM_MAPPING)
+	{
+		if (!(edit->flags & SIFT_KJ_FL_COMPLETE))
+		{
+			if (edit->spec == 0 || edit->spec == c->spec64)
+				c->map_exact = false;
+		}
+		else if ((c->spec64 != 0 && edit->spec == c->spec64) ||
+				 (c->spec_sig != 0 && !v2_spec && edit->spec == c->spec_sig))
+		{
+			i64_vec_push(&c->cov_xids, (int64) edit->xid);
+			if (edit->flags & SIFT_KJ_FL_BEFORE)
+				i64_vec_push(&c->maps, edit->before_key);
+			if ((edit->flags & SIFT_KJ_FL_AFTER) && (!(edit->flags & SIFT_KJ_FL_BEFORE) || edit->after_key != edit->before_key))
+				i64_vec_push(&c->maps, edit->after_key);
+		}
+	}
 }
 
 static bool
@@ -380,9 +477,9 @@ all_xids_covered(const I64Vec *need, const I64Vec *have)
 
 SiftConnWhy
 sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp,
-					  Snapshot snap, uint64 attrs, uint32 spec_sig, SiftJournalDirty *out)
+					  Snapshot snap, uint64 attrs, uint32 spec_sig, uint64 spec64, SiftJournalDirty *out)
 {
-	DirtyCollect c = {.spec_sig = spec_sig,.map_exact = spec_sig != 0};
+	DirtyCollect c = {.spec_sig = spec_sig, .spec64 = spec64, .map_exact = spec_sig != 0 || spec64 != 0};
 	SiftConnWhy why;
 
 	*out = (SiftJournalDirty) {0};
@@ -393,7 +490,7 @@ sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp,
 		out->map_exact = true;
 		return SIFT_CONN_OK;
 	}
-	why = sift_f2_journal_walk(heap, index, stamp, snap, dirty_collect, &c);
+	why = sift_f2_journal_walk_edits(heap, index, stamp, snap, dirty_collect, &c);
 	if (why != SIFT_CONN_OK)
 	{
 		if (c.keys.v)

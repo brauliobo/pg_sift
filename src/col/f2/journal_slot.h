@@ -1,10 +1,119 @@
 #ifndef SIFT_F2_JOURNAL_SLOT_H
 #define SIFT_F2_JOURNAL_SLOT_H
 
+static inline uint16
+slot_ver(const SiftKeyJrnlPage *jp)
+{
+	return jp->version & SIFT_KJ_VER_MASK;
+}
+
+static inline bool
+slot_is_v2(const SiftKeyJrnlPage *jp)
+{
+	return slot_ver(jp) == SIFT_KJ_VERSION_V2;
+}
+
+static inline size_t
+slot_rec_size(const SiftKeyJrnlPage *jp)
+{
+	return slot_is_v2(jp) ? sizeof(SiftKeyJrnlEdit) : sizeof(SiftKeyJrnlRec);
+}
+
+static inline uint16
+slot_cap(const SiftKeyJrnlPage *jp)
+{
+	return slot_is_v2(jp) ? (uint16) SIFT_KJ_V2_CAP : (uint16) SIFT_KJ_CAP;
+}
+
+static inline uint16
+slot_max_nrec(const SiftKeyJrnlPage *jp)
+{
+	return slot_is_v2(jp) ? (uint16) SIFT_KJ_V2_CAP : (uint16) SIFT_KJ_LEGACY_CAP;
+}
+
+static inline SiftKeyJrnlEdit *
+slot_edits(SiftKeyJrnlPage *jp)
+{
+	return (SiftKeyJrnlEdit *) (void *) jp->rec;
+}
+
+static inline const SiftKeyJrnlEdit *
+slot_edits_const(const SiftKeyJrnlPage *jp)
+{
+	return (const SiftKeyJrnlEdit *) (const void *) jp->rec;
+}
+
+static inline TransactionId
+slot_xid_at(const SiftKeyJrnlPage *jp, int i)
+{
+	return slot_is_v2(jp) ? slot_edits_const(jp)[i].xid : jp->rec[i].xid;
+}
+
+static inline void
+slot_copy_at(SiftKeyJrnlPage *jp, int dst, int src)
+{
+	if (slot_is_v2(jp))
+		slot_edits(jp)[dst] = slot_edits(jp)[src];
+	else
+		jp->rec[dst] = jp->rec[src];
+}
+
+static inline void
+kj_v1_decode_fields(uint32 kind, int64 key, TransactionId xid, SiftKeyJrnlEdit *out)
+{
+	const uint32 base = sift_kj_base_kind(kind);
+	const uint32 sig = sift_kj_spec_sig(kind);
+
+	*out = (SiftKeyJrnlEdit) {.xid = xid, .spec = sig};
+	switch (base)
+	{
+		case SIFT_KJ_ADD:
+			out->operation = SIFT_KJ_OP_INSERT;
+			out->domain = SIFT_KJ_DOM_UNKEYED;
+			out->flags = SIFT_KJ_FL_AFTER;
+			out->after_key = key;
+			break;
+		case SIFT_KJ_INS:
+			out->operation = SIFT_KJ_OP_INSERT;
+			out->domain = SIFT_KJ_DOM_ENTITY;
+			out->flags = SIFT_KJ_FL_AFTER | (sig != 0 ? SIFT_KJ_FL_COMPLETE : 0);
+			out->after_key = key;
+			break;
+		case SIFT_KJ_MAP:
+			out->operation = SIFT_KJ_OP_UPDATE;
+			out->domain = SIFT_KJ_DOM_MAPPING;
+			out->flags = SIFT_KJ_FL_BEFORE | SIFT_KJ_FL_COMPLETE;
+			out->before_key = key;
+			break;
+		case SIFT_KJ_MAP_COV:
+			out->operation = SIFT_KJ_OP_UPDATE;
+			out->domain = SIFT_KJ_DOM_MAPPING;
+			out->flags = SIFT_KJ_FL_COMPLETE;
+			break;
+		default:
+			out->operation = SIFT_KJ_OP_UPDATE;
+			out->domain = SIFT_KJ_DOM_ENTITY;
+			out->flags = SIFT_KJ_FL_BEFORE | (sig != 0 ? SIFT_KJ_FL_COMPLETE : 0);
+			out->before_key = key;
+			break;
+	}
+}
+
+static inline void
+slot_decode_edit(const SiftKeyJrnlPage *jp, int i, SiftKeyJrnlEdit *out)
+{
+	if (slot_is_v2(jp))
+		*out = slot_edits_const(jp)[i];
+	else
+		kj_v1_decode_fields(jp->rec[i].kind, jp->rec[i].key, jp->rec[i].xid, out);
+}
+
 static SiftKeyJrnlSummary *
 slot_summary(Page page)
 {
-	return (SiftKeyJrnlSummary *) &JP(page)->rec[JP(page)->nrec];
+	SiftKeyJrnlPage *jp = JP(page);
+
+	return (SiftKeyJrnlSummary *) ((char *) jp->rec + (size_t) jp->nrec * slot_rec_size(jp));
 }
 
 static SiftKeyJrnlSummary
@@ -19,10 +128,12 @@ static void
 slot_finish(Page page, SiftKeyJrnlSummary summary, bool clean)
 {
 	SiftKeyJrnlPage *jp = JP(page);
+	const uint16 ver = slot_ver(jp);
 
-	JP(page)->version = SIFT_KJ_VERSION | SIFT_KJ_SUMMARY | (clean ? SIFT_KJ_CLEAN : 0);
+	jp->version = ver | SIFT_KJ_SUMMARY | (clean ? SIFT_KJ_CLEAN : 0);
 	*slot_summary(page) = summary;
-	SiftPageSetUsed(page, offsetof(SiftKeyJrnlPage, rec) + (jp->nrec + 1) * sizeof(SiftKeyJrnlRec));
+	SiftPageSetUsed(page, offsetof(SiftKeyJrnlPage, rec) +
+					(uint32) ((size_t) jp->nrec * slot_rec_size(jp) + sizeof(SiftKeyJrnlSummary)));
 	sift_page_seal(page);
 }
 
@@ -35,10 +146,16 @@ slot_seal(Page page)
 static bool
 slot_valid(Page page)
 {
-	bool		has = (JP(page)->version & SIFT_KJ_SUMMARY) != 0;
-	uint32		end = offsetof(SiftKeyJrnlPage, rec) + (JP(page)->nrec + has) * sizeof(SiftKeyJrnlRec);
+	const SiftKeyJrnlPage *jp = JP(page);
+	const uint16 ver = slot_ver(jp);
+	const bool	has = (jp->version & SIFT_KJ_SUMMARY) != 0;
+	const size_t rsz = ver == SIFT_KJ_VERSION_V2 ? sizeof(SiftKeyJrnlEdit) : sizeof(SiftKeyJrnlRec);
+	const size_t end = offsetof(SiftKeyJrnlPage, rec) + (size_t) jp->nrec * rsz +
+		(has ? sizeof(SiftKeyJrnlSummary) : 0);
 
-	return end <= SIFT_PAGE_PAYLOAD && end == SiftPageGetUsed(page) && (has || !(JP(page)->version & SIFT_KJ_CLEAN));
+	return (ver == SIFT_KJ_VERSION_V1 || ver == SIFT_KJ_VERSION_V2) &&
+		end <= SIFT_PAGE_PAYLOAD && end == SiftPageGetUsed(page) &&
+		(has || !(jp->version & SIFT_KJ_CLEAN));
 }
 
 #endif

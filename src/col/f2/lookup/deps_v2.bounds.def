@@ -1,0 +1,41 @@
+{
+  "operation": "col.lookup",
+  "feature": "Lookup dependencies v2 section and route-safe recertification",
+  "variant": "deps_v2",
+  "entry": "col/f2/lookup/deps.c@sift_deps_sec_serialize",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "deps_v2",
+  "phase": "deps_v2",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/lookup/deps.c@sift_deps_copy_slot",
+    "col/f2/lookup/deps.c@sift_deps_sec_serialize",
+    "col/f2/lookup/deps.c@sift_deps_sec_validate",
+    "col/f2/lookup/deps.c@sorted_i64_contains"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/lookup/deps.c@sift_deps_sec_serialize",
+  "sites": {
+    "deps_copy_slot.visits": "col/f2/lookup/deps.c@sift_deps_copy_slot",
+    "deps_sec_serialize.visits": "col/f2/lookup/deps.c@sift_deps_sec_serialize",
+    "deps_sec_validate.visits": "col/f2/lookup/deps.c@sift_deps_sec_validate",
+    "sorted_i64_contains.visits": "col/f2/lookup/deps.c@sorted_i64_contains"
+  },
+  "resources": [
+    ["deps_copy_slot.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["deps_sec_serialize.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["deps_sec_validate.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["sorted_i64_contains.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_lookup/deps_v2",
+  "fixture": "test/sql/col/f2/f23_lookup_deps_v2.sql",
+  "path": "SEC_LOOKUP_DEPS serialization, validation and route-safe recertification",
+  "oracle": "exact EXCEPT ALL parity",
+  "axis": "keys",
+  "pass": "one visit per owner invocation"
+}

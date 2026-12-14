@@ -535,7 +535,7 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 	{
 		SiftDerivedListHdr hdr = dlp->hdr;
 
-		hdr.flags &= ~SIFT_DERIVED_LIST_REFS;
+		hdr.flags &= ~(SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS);
 		if (run->rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
 		{
 			hdr.entity_stamp = run->rec.lookup_stamp[0];

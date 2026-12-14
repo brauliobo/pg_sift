@@ -31,6 +31,7 @@
 #include "core/f2/meta.h"
 #include "core/page_io.h"
 #include "core/quarantine/quarantine.h"
+#include "core/steps.h"
 
 #define KJ_GEN			1
 #define KJ_HOLD_MAX		65536
@@ -47,11 +48,11 @@ header_seal(Page page)
 #include "col/f2/journal_slot.h"
 
 static void
-page_init(Page page, uint64 lineage)
+page_init(Page page, uint16 version, uint64 lineage)
 {
 	sift_page_init_part(page, SIFT_PT_KEYJRNL, KJ_GEN, 0);
 	JP(page)->magic = SIFT_KJ_MAGIC;
-	JP(page)->version = SIFT_KJ_VERSION;
+	JP(page)->version = version;
 	JP(page)->lineage = lineage;
 }
 
@@ -61,9 +62,10 @@ lock_page(Relation index, BlockNumber blk, int lockmode)
 {
 	Buffer		buf = sift_blk_read(index, blk, lockmode);
 	Page		page = BufferGetPage(buf);
+	uint16		ver = JH(page)->version & SIFT_KJ_VER_MASK;
 
 	sift_page_expect(index, page, blk, SIFT_PT_KEYJRNL, KJ_GEN, 0);
-	if (JH(page)->magic != SIFT_KJ_MAGIC || (JH(page)->version & ~(SIFT_KJ_SUMMARY | SIFT_KJ_CLEAN)) != SIFT_KJ_VERSION || !sift_page_sum_ok(page))
+	if (JH(page)->magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_V1 && ver != SIFT_KJ_VERSION_V2) || !sift_page_sum_ok(page))
 		SIFT_CORRUPT(index, "Block %u: the key journal page is damaged.", blk);
 	if (!(JH(page)->nslots == SIFT_KJ_SLOTS && SiftPageGetUsed(page) == sizeof(SiftKeyJrnlHeader)) && !slot_valid(page))
 		SIFT_CORRUPT(index, "Block %u: invalid key journal slot length.", blk);
@@ -98,10 +100,11 @@ read_slot(Relation index, const SiftKeyJrnlHeader *h, int slot)
 {
 	Buffer		buf = lock_page(index, h->slot_blk[slot], BUFFER_LOCK_SHARE);
 	const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
-	Size		len = offsetof(SiftKeyJrnlPage, rec) + Min(jp->nrec, SIFT_KJ_LEGACY_CAP) * sizeof(SiftKeyJrnlRec);
+	const uint16 max_nrec = slot_max_nrec(jp);
+	Size		len = offsetof(SiftKeyJrnlPage, rec) + Min(jp->nrec, max_nrec) * slot_rec_size(jp);
 	SiftKeyJrnlPage *copy = NULL;
 
-	if (jp->nrec > SIFT_KJ_LEGACY_CAP)
+	if (jp->nrec > max_nrec)
 		SIFT_CORRUPT(index, "Block %u: the key journal page holds %u records.", h->slot_blk[slot], jp->nrec);
 	if (jp->lineage == h->lineage)
 		copy = memcpy(palloc(len), jp, len);
@@ -239,7 +242,7 @@ slot_latest_xid(const SiftKeyJrnlPage *jp)
 	TransactionId last = InvalidTransactionId;
 
 	for (int i = 0; i < jp->nrec; i++)
-		last = later(last, jp->rec[i].xid);
+		last = later(last, slot_xid_at(jp, i));
 	return last;
 }
 
@@ -264,27 +267,33 @@ write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const He
 
 	if (jp->lineage != h->lineage)
 	{
+		jp->version = h->version;
 		jp->nrec = 0;
 		jp->trim = InvalidTransactionId;
 		jp->lineage = h->lineage;
 	}
-	if (jp->nrec >= SIFT_KJ_CAP && compact)
+	const uint16 cap = slot_cap(jp);
+	const bool	v2 = slot_is_v2(jp);
+
+	if (jp->nrec >= cap && compact)
 	{
 		int			kept = 0;
 		bool		has_aged = false;
 
 		for (int i = 0; i < jp->nrec; i++)
 		{
-			if (TransactionIdPrecedes(jp->rec[i].xid, horizon))
+			TransactionId xid = slot_xid_at(jp, i);
+
+			if (TransactionIdPrecedes(xid, horizon))
 				has_aged = true;
-			else if (!xid_aborted(memo, jp->rec[i].xid))
-				jp->rec[kept++] = jp->rec[i];
+			else if (!xid_aborted(memo, xid))
+				slot_copy_at(jp, kept++, i);
 		}
 		if (has_aged)
 			jp->trim = later(jp->trim, horizon);
 		jp->nrec = kept;
 	}
-	if (jp->nrec >= SIFT_KJ_CAP)
+	if (jp->nrec >= cap)
 	{
 		if (!evict)
 		{
@@ -304,16 +313,32 @@ write_into_slot(Relation index, Buffer buf, const SiftKeyJrnlHeader *h, const He
 	{
 		stats.min_xid = stats.max_xid = InvalidTransactionId;
 		for (int i = 0; i < jp->nrec; i++)
-			summary_add(&stats, jp->rec[i].xid, 0);
+			summary_add(&stats, slot_xid_at(jp, i), 0);
 	}
-	take = Min(n, (int) SIFT_KJ_CAP - jp->nrec);
+	take = Min(n, (int) cap - jp->nrec);
 	int			prior = jp->nrec;
 	const SiftKeyJrnlSummary before = stats;
 
 	for (int i = 0; i < take; i++)
 	{
 		if (!already_changed(jp, prior, &before, &run[i]))
-			jp->rec[jp->nrec++] = (SiftKeyJrnlRec) {.key = run[i].key,.xid = run[i].xid,.kind = run[i].kind};
+		{
+			if (v2)
+				slot_edits(jp)[jp->nrec++] = (SiftKeyJrnlEdit) {
+					.xid = run[i].xid, .flags = run[i].edit_flags,
+					.operation = run[i].operation, .domain = run[i].domain,
+					.spec = run[i].spec, .before_key = run[i].key, .after_key = run[i].after_key
+				};
+			else
+			{
+				const int64 k1 = (run[i].edit_flags & SIFT_KJ_FL_BEFORE) ? run[i].key : run[i].after_key;
+
+				jp->rec[jp->nrec++] = (SiftKeyJrnlRec) {.key = k1, .xid = run[i].xid, .kind = run[i].kind};
+				if ((run[i].edit_flags & SIFT_KJ_FL_BEFORE) && (run[i].edit_flags & SIFT_KJ_FL_AFTER) &&
+					run[i].key != run[i].after_key && jp->nrec < cap)
+					jp->rec[jp->nrec++] = (SiftKeyJrnlRec) {.key = run[i].after_key, .xid = run[i].xid, .kind = run[i].kind};
+			}
+		}
 		summary_add(&stats, run[i].xid, run[i].attrs);
 	}
 	slot_finish(pg, stats, false);
@@ -331,13 +356,15 @@ append_run(Relation index, const SiftKeyJrnlHeader *h, uint32 start_slot, const 
 					take = 0;
 		TransactionId victim_last = InvalidTransactionId;
 
+		SIFT_FIXED_WALK(probes, SIFT_KJ_SLOTS);
 		for (int probe = 0; probe < SIFT_KJ_SLOTS; probe++)
 		{
+			SIFT_WALK_STEP(probes);
 			uint32		s = (start_slot + (uint32) probe) % SIFT_KJ_SLOTS;
 			Buffer		buf = lock_page(index, h->slot_blk[s], BUFFER_LOCK_EXCLUSIVE);
 			const SiftKeyJrnlPage *jp = JP(BufferGetPage(buf));
 
-			if (jp->lineage != h->lineage || jp->nrec < SIFT_KJ_CAP)
+			if (jp->lineage != h->lineage || jp->nrec < slot_cap(jp))
 			{
 				take = write_into_slot(index, buf, h, run + done, n - done, false, InvalidTransactionId, NULL, false);
 				if (take > 0)
@@ -482,33 +509,23 @@ changed_attrs(TupleDesc desc, HeapTuple old, HeapTuple replacement)
 	return attrs;
 }
 
-void
-sift_f2_journal_hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
+uint64
+sift_f2_journal_changed_attrs(TupleDesc desc, HeapTuple old, HeapTuple replacement)
 {
-	hold(index, kind, key, tid, attrs);
+	return changed_attrs(desc, old, replacement);
 }
 
 void
-sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement)
+sift_f2_journal_hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
 {
-	TupleDesc	desc = RelationGetDescr(heap);
-	bool		isnull;
-	Datum		key = heap_getattr(old, att, desc, &isnull);
-	int64		k = 1;
-	uint64		attrs = changed_attrs(desc, old, replacement);
-	uint64		tid = replacement ? sift_f2_tid(&replacement->t_self) : 0;
-	uint32		tag = sift_f2_journal_capture_maps(heap, index, old, replacement, attrs);
+	hold_v1(index, kind, key, tid, attrs);
+}
 
-	if (isnull || sift_col_int_datum(TupleDescAttr(desc, att - 1)->atttypid, key, &k))
-		hold(index, isnull ? SIFT_KJ_ADD : sift_kj_make_kind(SIFT_KJ_CHG, tag), k, tid, attrs);
-	if (replacement && (attrs & sift_journal_attr(att)))
-	{
-		int64		next;
-
-		key = heap_getattr(replacement, att, desc, &isnull);
-		if (!isnull && sift_col_int_datum(TupleDescAttr(desc, att - 1)->atttypid, key, &next) && next != k)
-			hold(index, sift_kj_make_kind(SIFT_KJ_CHG, tag), next, 0, attrs);
-	}
+void
+sift_f2_journal_hold_edit(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
+						  uint64 spec, int64 before_key, int64 after_key, uint64 tid, uint64 attrs)
+{
+	hold(index, kind, op, domain, edit_flags, spec, before_key, after_key, tid, attrs);
 }
 
 /* ---- making the journal ---- */
@@ -529,7 +546,7 @@ check_key(Relation heap, Relation index)
 void
 sift_f2_journal_init_page(Page page, const SiftKeyJrnlHeader *h, bool header)
 {
-	page_init(page, h->lineage);
+	page_init(page, h->version, h->lineage);
 	if (header)
 	{
 		*JH(page) = *h;
@@ -559,7 +576,7 @@ fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h, bool drained)
 	bool		ok[2];
 
 	h->magic = SIFT_KJ_MAGIC;
-	h->version = SIFT_KJ_VERSION;
+	h->version = sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_1 ? SIFT_KJ_VERSION_V2 : SIFT_KJ_VERSION_V1;
 	h->nslots = SIFT_KJ_SLOTS;
 	h->lineage = new_lineage();
 	h->baseline_xid = drained ? GetTopTransactionId() : InvalidTransactionId;
@@ -585,6 +602,8 @@ sift_f2_journal_make(Relation heap, Relation index, bool drained)
 		*JH(pg) = h;
 		header_seal(pg);
 		sift_xlog_done(&x);
+		if (h.version == SIFT_KJ_VERSION_V2)
+			sift_col_meta_upgrade_minor(index, SIFT_F2_FMT_2_3, SIFT_F23_LOOKUP_JOURNAL_V2);
 	}
 	else
 		sift_f2_journal_create(index, &h);
@@ -723,11 +742,9 @@ f2_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 	return vouch(heap, index, stamp, snap, &h, &from);
 }
 
-/* Calls fn(record) for each record of the pages of the journal of a transaction that is not before xmin (and, for a reader, did not abort) */
-typedef void (*RecFn) (void *arg, const SiftKeyJrnlRec *rec);
-
+/* Calls fn(edit) for each record of the pages of the journal of a transaction that is not before xmin (and, for a reader, did not abort) */
 static bool
-walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counted, RecFn fn, void *arg)
+walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counted, SiftJrnlEditFn fn, void *arg)
 {
 	XidMemo		memo = {{0}};
 
@@ -743,8 +760,13 @@ walk(Relation index, const SiftKeyJrnlHeader *h, TransactionId xmin, bool counte
 			return false;
 		}
 		for (int i = 0; i < jp->nrec; i++)
-			if (!TransactionIdPrecedes(jp->rec[i].xid, xmin) && !(counted && xid_aborted(&memo, jp->rec[i].xid)))
-				fn(arg, &jp->rec[i]);
+		{
+			SiftKeyJrnlEdit edit;
+
+			slot_decode_edit(jp, i, &edit);
+			if (!TransactionIdPrecedes(edit.xid, xmin) && !(counted && xid_aborted(&memo, edit.xid)))
+				fn(arg, &edit);
+		}
 		pfree(jp);
 	}
 	return true;
@@ -756,7 +778,6 @@ typedef struct KeyList
 	uint32		n, cap, limit;
 } KeyList;
 
-/* The distinct keys of the list, ascending */
 static void
 keys_unique(KeyList *l)
 {
@@ -770,7 +791,7 @@ keys_unique(KeyList *l)
 }
 
 SiftConnWhy
-sift_f2_journal_walk(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftJrnlRecFn fn, void *arg)
+sift_f2_journal_walk_edits(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftJrnlEditFn fn, void *arg)
 {
 	SiftKeyJrnlHeader h = {0};
 	TransactionId from = InvalidTransactionId;
@@ -782,29 +803,33 @@ sift_f2_journal_walk(Relation heap, Relation index, const SiftConnStamp *stamp, 
 }
 
 static void
-collect_keys(void *arg, const SiftKeyJrnlRec *rec)
+collect_keys(void *arg, const SiftKeyJrnlEdit *edit)
 {
 	KeyList    *l = arg;
-	uint32		base = sift_kj_base_kind(rec->kind);
+	const bool	has_before = (edit->flags & SIFT_KJ_FL_BEFORE) != 0;
+	const bool	has_after = (edit->flags & SIFT_KJ_FL_AFTER) != 0 && (!has_before || edit->after_key != edit->before_key);
 
-	if (base != SIFT_KJ_CHG && base != SIFT_KJ_INS)
+	if (edit->domain != SIFT_KJ_DOM_ENTITY || (!has_before && !has_after))
 		return;
 	if (l->limit == 0)
 	{
 		l->n = 1;
 		return;
 	}
-	if (l->n == l->cap)
+	if (l->n + (has_before ? 1 : 0) + (has_after ? 1 : 0) > l->cap)
 	{
 		if (l->n >= 4096 && l->n > 2 * l->limit)
 			keys_unique(l);
-		if (l->n == l->cap)
+		if (l->n + 2 > l->cap)
 		{
 			l->cap = l->cap == 0 ? 64 : l->cap * 2;
 			l->keys = l->keys == NULL ? palloc(l->cap * sizeof(int64)) : repalloc(l->keys, l->cap * sizeof(int64));
 		}
 	}
-	l->keys[l->n++] = rec->key;
+	if (has_before)
+		l->keys[l->n++] = edit->before_key;
+	if (has_after)
+		l->keys[l->n++] = edit->after_key;
 }
 
 static SiftConnWhy
@@ -820,30 +845,26 @@ f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 		return why;
 	if (!walk(index, &h, from, true, collect_keys, &l))
 	{
-		if (l.keys != NULL)
-			pfree(l.keys);
+		if (l.keys != NULL) pfree(l.keys);
 		return SIFT_CONN_TRIMMED;
 	}
-	if (l.n > 1)
-		keys_unique(&l);
+	if (l.n > 1) keys_unique(&l);
 	if (l.n > cap)
 	{
-		if (l.keys != NULL)
-			pfree(l.keys);
+		if (l.keys != NULL) pfree(l.keys);
 		return SIFT_CONN_OVERFLOW;
 	}
-	*out = (SiftConnKeys) {.keys = l.keys,.kept = l.n > 0 ? palloc0(l.n * sizeof(bool)) : NULL,.added = l.n > 0 ? palloc0(l.n * sizeof(bool)) : NULL,.n = l.n,.cap = l.n};
+	*out = (SiftConnKeys) {.keys = l.keys, .kept = l.n > 0 ? palloc0(l.n * sizeof(bool)) : NULL,
+		.added = l.n > 0 ? palloc0(l.n * sizeof(bool)) : NULL, .n = l.n, .cap = l.n};
 	return SIFT_CONN_OK;
 }
 
 static void
-count_rows(void *arg, const SiftKeyJrnlRec *rec)
+count_rows(void *arg, const SiftKeyJrnlEdit *edit)
 {
-	uint32		base = sift_kj_base_kind(rec->kind);
-
-	if (base == SIFT_KJ_ADD)
-		*(uint64 *) arg += rec->key;
-	else if (base == SIFT_KJ_INS)
+	if (edit->domain == SIFT_KJ_DOM_UNKEYED && edit->operation == SIFT_KJ_OP_INSERT)
+		*(uint64 *) arg += (uint64) edit->after_key;
+	else if (edit->domain == SIFT_KJ_DOM_ENTITY && edit->operation == SIFT_KJ_OP_INSERT)
 		*(uint64 *) arg += 1;
 }
 
@@ -872,27 +893,15 @@ f2_state(Relation index, uint64 *lineage, uint64 *records)
 	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 	{
 		SiftKeyJrnlPage *jp = read_slot(index, &h, s);
-
-		if (jp != NULL)
-		{
-			*records += jp->nrec;
-			pfree(jp);
-		}
+		if (jp != NULL) { *records += jp->nrec; pfree(jp); }
 	}
 	return true;
 }
 
 const SiftColJournalOps sift_f2_journal_ops = {
-	.accepts_auto_key = true,
-	.ready = sift_f2_journal_ready,
-	.on = sift_f2_journal_on,
-	.take = f2_take,
-	.vouches = f2_vouches,
-	.inserted_rows = f2_inserted_rows,
-	.changed = f2_changed,
-	.state = f2_state,
-	.alter = sift_f2_connect_alter,
-	.fill = sift_conn_fill_none,
+	.accepts_auto_key = true, .ready = sift_f2_journal_ready, .on = sift_f2_journal_on,
+	.take = f2_take, .vouches = f2_vouches, .inserted_rows = f2_inserted_rows,
+	.changed = f2_changed, .state = f2_state, .alter = sift_f2_connect_alter, .fill = sift_conn_fill_none,
 };
 
 /* ---- vacuum, maintenance and check ---- */
@@ -922,7 +931,7 @@ trim_slot(Relation index, const SiftKeyJrnlHeader *h, int slot, TransactionId ho
 	jp = JP(pg);
 	for (int i = 0; i < jp->nrec; i++)
 	{
-		TransactionId xid = jp->rec[i].xid;
+		TransactionId xid = slot_xid_at(jp, i);
 
 		if (TransactionIdPrecedes(xid, horizon))
 			aged = true;
@@ -930,10 +939,10 @@ trim_slot(Relation index, const SiftKeyJrnlHeader *h, int slot, TransactionId ho
 		{
 			clean &= TransactionIdDidCommit(xid);
 			summary_add(&kept, xid, stats.attrs);
-			jp->rec[n++] = jp->rec[i];
+			slot_copy_at(jp, n++, i);
 		}
 	}
-	if (n > SIFT_KJ_CAP || (n == jp->nrec && !clean && TransactionIdIsValid(stats.min_xid)))
+	if (n > slot_cap(jp) || (n == jp->nrec && !clean && TransactionIdIsValid(stats.min_xid)))
 	{
 		sift_xlog_abort(&x);
 		UnlockReleaseBuffer(buf);
@@ -984,8 +993,6 @@ sift_f2_journal_check(Relation index)
 	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 	{
 		SiftKeyJrnlPage *jp = read_slot(index, &h, s);
-
-		if (jp != NULL)
-			pfree(jp);
+		if (jp != NULL) pfree(jp);
 	}
 }

@@ -682,6 +682,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.lookup.deps` | `lookup_attrs_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@lookup_attrs_mask` | `col_lookup/deps` |
 | `col.lookup.deps` | `dirty_view.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@sift_derived_list_dirty_view` | `col_lookup/deps` |
 | `col.lookup.deps` | `validate_part_records.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@validate_part_records` | `col_lookup/deps` |
+| `col.lookup.deps_v2` | `deps_copy_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_copy_slot` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_sec_serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_sec_serialize` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_sec_validate.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_sec_validate` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `sorted_i64_contains.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sorted_i64_contains` | `col_lookup/deps_v2` |
 | `col.pack.publish` | `pack_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_batch` | `col_pack/publish` |
 | `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
 | `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |

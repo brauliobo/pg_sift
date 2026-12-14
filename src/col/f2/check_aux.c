@@ -8,6 +8,7 @@
 #include "col/f2/check_aux.h"
 #include "col/f2/part/agg_totals.h"
 #include "col/f2/defaults.h"
+#include "col/f2/lookup/deps.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/point_dir.h"
@@ -466,6 +467,12 @@ check_derived_list(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	return check_preagg(&pag, sec + h.preagg_off, h.preagg_len);
 }
 
+static const char *
+check_lookup_deps(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	return sift_deps_sec_validate(sec, len, p->ngranules);
+}
+
 static uint64
 align8(uint64 n)
 {
@@ -547,6 +554,7 @@ static const struct
 	{SEC_ZONES, check_zones},
 	{SEC_PREAGG, check_preagg},
 	{SEC_DERIVED_LIST, check_derived_list},
+	{SEC_LOOKUP_DEPS, check_lookup_deps},
 	{SEC_GRANULE_TSTRIDE, check_tstride},
 	{SEC_RANGE_ZONES, check_range_zones},
 	{SEC_VARIANT_EXC, check_variant_exc},
