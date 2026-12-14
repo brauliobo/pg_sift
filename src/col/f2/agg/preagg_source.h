@@ -27,6 +27,8 @@ typedef struct SiftPreaggStored
 	SiftDerivedBase binding;
 	SiftPreaggGranularity granularity;
 	uint8 ndims;
+	uint32 cell_size;
+	uint64 derived_bytes;
 	BlockNumber nblocks;
 	bool guarded;
 	bool scanned;

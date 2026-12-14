@@ -5,8 +5,10 @@
 
 #include "access/sysattr.h"
 #include "access/xact.h"
+#include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc_d.h"
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
 #include "parser/parser.h"
 #include "utils/builtins.h"
@@ -309,6 +311,41 @@ add_distinct(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int leaf)
 }
 
 static SiftPreaggDimKind
+date_bin_dimension(const Node *expr, AttrNumber *att)
+{
+	const FuncExpr *f = IsA(expr, FuncExpr) ? (const FuncExpr *) expr : NULL;
+	const Const *stride_c,
+			   *origin_c;
+	const Var  *var;
+	const Interval *iv;
+	int64		stride,
+				origin;
+
+	if (f == NULL || list_length(f->args) != 3 || get_func_namespace(f->funcid) != PG_CATALOG_NAMESPACE ||
+		strcmp(get_func_name(f->funcid), "date_bin") != 0)
+		return 0;
+	if (!IsA(linitial(f->args), Const) || !IsA(lsecond(f->args), Var) || !IsA(lthird(f->args), Const))
+		return 0;
+	stride_c = (const Const *) linitial(f->args);
+	var = (const Var *) lsecond(f->args);
+	origin_c = (const Const *) lthird(f->args);
+	if (stride_c->constisnull || origin_c->constisnull || var->varattno <= 0)
+		return 0;
+	iv = DatumGetIntervalP(stride_c->constvalue);
+	if (iv->month != 0)
+		return 0;
+	stride = iv->time + (int64) iv->day * SIFT_DATEBIN_DAY;
+	origin = DatumGetInt64(origin_c->constvalue);
+	if (stride <= 0 || origin % stride != 0)
+		return 0;
+	*att = var->varattno;
+	for (int kind = SIFT_PDIM_TS_DAY; kind <= SIFT_PDIM_TS_YEAR; kind++)
+		if (sift_preagg_trunc_stride(kind) == stride)
+			return kind + (var->vartype == DATEOID ? SIFT_PDIM_DATE_DAY - SIFT_PDIM_TS_DAY : 0);
+	return 0;
+}
+
+static SiftPreaggDimKind
 expression_dimension(const Node *expr, AttrNumber *att)
 {
 	int64 stride;
@@ -316,7 +353,7 @@ expression_dimension(const Node *expr, AttrNumber *att)
 	const Var *var = source != NULL && IsA(source, Var) ? (const Var *) source : NULL;
 
 	if (var == NULL || var->varattno <= 0)
-		return 0;
+		return date_bin_dimension(expr, att);
 	*att = var->varattno;
 	for (int kind = SIFT_PDIM_TS_DAY; kind <= SIFT_PDIM_TS_YEAR; kind++)
 		if (sift_preagg_trunc_stride(kind) == stride)

@@ -66,7 +66,7 @@ typedef struct PartBind
 	int			cube;
 	int			key_dim[SIFT_AGG_MAX_KEYS];
 	int			key_scale[SIFT_AGG_MAX_KEYS];
-	int			star_key_dim[SIFT_STAR_MAX_KEYS];
+	int			star_key_dim[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];
 	AggBind    *agg;
 	int		   *pred_dim;		/* the dimension a predicate is on, -1: none, or the cube cannot test it */
 	int		   *qual_dim;		/* per qual leaf: dimension in the cube, -1: none */
@@ -124,6 +124,11 @@ struct SiftAggPreagg
 	SiftPreaggQual *quals;
 	int			nquals;
 	int			nqual_leaves;
+	bool		quals_unusable;
+	SiftPreaggQual *stored_quals;
+	int			stored_nquals;
+	int			stored_nqual_leaves;
+	bool		stored_quals_unusable;
 	SiftPreaggFcols *fc;		/* the columns of the FILTER clauses, NULL for none */
 	const int  *first;
 	int64	   *bin_out[SIFT_AGG_MAX_KEYS];	/* of a binned key, its bins */
@@ -158,6 +163,9 @@ extern bool sift_agg_preagg_fcols_bind(const SiftAggSpec *spec, const int *first
 extern void sift_agg_preagg_fcols_reset(SiftPreaggFcols *f, const PartBind *pb);
 /* The keys of the cell grp as row r of the vectors */
 extern void sift_agg_preagg_fcols_put(SiftPreaggFcols *f, const PartBind *pb, const SiftPreaggGroupHdr *grp, int r);
+extern void sift_agg_preagg_fcols_gather_star(SiftPreaggFcols *f, const PartBind *pb,
+											  const SiftStarDim *const *dims,
+											  const uint32 (*dim_rows)[SIFT_VEC_LEN], uint16 n);
 /* n cells into the groups of g, whose FILTER clauses take the cells their columns pass */
 extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, SiftVec *const *keys, const AggAcc *acc, uint16 n);
 /* n distinct values of aggregate agg, each of the cell of its row, into the groups of g */

@@ -216,25 +216,22 @@ sift_agg_preagg_bind_nullflag_preds(const SiftF2GranOffer *o, const SiftPreaggCu
 }
 
 static bool
-boundary_aligned(SiftColOp op, int64 b, int64 unit_scale, bool monthly)
+trunc_boundary_aligned(SiftPreaggDimKind kind, SiftColOp op, int64 b)
 {
-	int64		day;
+	const bool	is_date = kind == SIFT_PDIM_MONTH || sift_preagg_trunc_is_date(kind);
+	const SiftPreaggDimKind tk = kind == SIFT_PDIM_MONTH ? SIFT_PDIM_DATE_MONTH : kind;
 
-	if (b == PG_INT64_MIN || b == PG_INT64_MAX)
+	if (is_date ? (b == PG_INT32_MIN || b == PG_INT32_MAX) : (b == PG_INT64_MIN || b == PG_INT64_MAX))
 		return false;
 	if (op == SIFT_COLOP_LE || op == SIFT_COLOP_GT)
 	{
-		if (b == PG_INT64_MAX - 1)
+		if (is_date ? (b == PG_INT32_MAX - 1) : (b == PG_INT64_MAX - 1))
 			return false;
 		b++;
 	}
 	else if (op != SIFT_COLOP_LT && op != SIFT_COLOP_GE)
 		return false;
-	day = sift_pag_floor_div(b, unit_scale);
-	if (unit_scale > 1 && day * unit_scale != b)
-		return false;
-	return !monthly || (day >= SIFT_PAG_MONTH_DAY_MIN && day <= SIFT_PAG_MONTH_DAY_MAX &&
-					   (int64) sift_pag_month_first_day(sift_pag_date_month((int32) day)) == day);
+	return sift_preagg_trunc_aligned(tk, b);
 }
 
 bool
@@ -250,19 +247,18 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 		return false;
 	if (kind == SIFT_PDIM_NULLFLAG)
 		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
-	if (kind == SIFT_PDIM_TS_DAY || kind == SIFT_PDIM_TS_MONTH || sift_agg_preagg_month_dim(kind))
+	if (kind == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(kind) != 0)
 	{
-		const SiftColType want_type = sift_agg_preagg_month_dim(kind) ? SIFT_COLT_DATE : SIFT_COLT_TIMESTAMP;
+		const bool	is_date = kind == SIFT_PDIM_MONTH || sift_preagg_trunc_is_date(kind);
 
-		if (d->type != want_type || sift_col_def_has_kinds(d))
+		if (sift_col_def_has_kinds(d) ||
+			(is_date ? d->type != SIFT_COLT_DATE : (d->type != SIFT_COLT_TIMESTAMP && d->type != SIFT_COLT_TIMESTAMPTZ)))
 			return false;
 		if (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL)
 			return true;
 		return p->nvals == 1 && !p->vals[0].isnull && !p->vals[0].overflow &&
-			boundary_aligned(p->op, p->vals[0].v.i, sift_agg_preagg_month_dim(kind) ? 1 : SIFT_PAG_DAY_US, kind != SIFT_PDIM_TS_DAY);
+			trunc_boundary_aligned(kind, p->op, p->vals[0].v.i);
 	}
-	if (sift_preagg_trunc_stride(kind) != 0)
-		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
 	if (p->op == SIFT_COLOP_NOTIN && p->nvals == 0)
 		return false;
 	for (int j = 0; j < p->nvals; j++)
@@ -328,16 +324,19 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 		return false;
 	if (null)
 		return p->op == SIFT_COLOP_NOTIN && p->nvals == 0;
-	if (cd->dim_kind[d] == SIFT_PDIM_INT64 || cd->dim_kind[d] == SIFT_PDIM_TS_DAY || cd->dim_kind[d] == SIFT_PDIM_TS_MONTH)
+	if (cd->dim_kind[d] == SIFT_PDIM_INT64 ||
+		(sift_preagg_trunc_stride(cd->dim_kind[d]) != 0 && !sift_preagg_trunc_is_date(cd->dim_kind[d])))
 		return int_dim_pred(ps, p, grp->keys[d]);
-	if (sift_agg_preagg_month_dim(cd->dim_kind[d]))
+	if (sift_preagg_trunc_is_date(cd->dim_kind[d]))
 	{
 		const int64 key = grp->keys[d];
+		const int64 day = !sift_ts_finite(key) ? (key < 0 ? PG_INT32_MIN : PG_INT32_MAX) :
+			sift_pag_floor_div(key, SIFT_DATEBIN_DAY);
 
-		if (cd->dim_kind[d] == SIFT_PDIM_DATE_MONTH && !sift_ts_finite(key))
-			return int_dim_pred(ps, p, key < 0 ? PG_INT32_MIN : PG_INT32_MAX);
-		return sift_agg_preagg_month_pred_verdict(p, sift_agg_preagg_cell_month(cd, grp, d)) == Z_ALL;
+		return int_dim_pred(ps, p, day);
 	}
+	if (cd->dim_kind[d] == SIFT_PDIM_MONTH)
+		return sift_agg_preagg_month_pred_verdict(p, sift_agg_preagg_cell_month(cd, grp, d)) == Z_ALL;
 	if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
 	{
 		const SiftGranuleDict *dict = &dicts[d].d;
@@ -589,9 +588,9 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 
 			if (!sift_star_dim_range(dim, r, &lo, &hi) || max_day < lo || min_day > hi)
 				continue;
-			if (lo > min_day && !boundary_aligned(SIFT_COLOP_GE, lo, 1, true))
+			if (lo > min_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_GE, lo))
 				return false;
-			if (hi < max_day && !boundary_aligned(SIFT_COLOP_LE, hi, 1, true))
+			if (hi < max_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_LE, hi))
 				return false;
 		}
 		if (distinct_pay)

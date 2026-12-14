@@ -346,115 +346,173 @@ sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPre
 	}
 }
 
+typedef struct StarFoldStage
+{
+	int64		kdata[SIFT_STAR_MAX_KEYS][SIFT_VEC_LEN];
+	uint64		kvalid[SIFT_STAR_MAX_KEYS][SIFT_VEC_WORDS];
+	uint64		active[SIFT_VEC_WORDS];
+	uint16		fact_idx[SIFT_VEC_LEN];
+	uint32		match_row[SIFT_VEC_LEN];
+	int			next_cell[SIFT_VEC_LEN];
+	uint32		next_rows[SIFT_STAR_MAX_DIMS][SIFT_VEC_LEN];
+} StarFoldStage;
+
+typedef struct StarFoldCtx
+{
+	SiftAggPreagg *pa;
+	const PartBind *pb;
+	const SiftPreaggCubeDesc *cd;
+	const SiftPreaggGran *gran;
+	const int  *cells;
+	const AggAcc *acc;
+	const SiftStarDim *dims[SIFT_STAR_MAX_DIMS];
+	int			ndims;
+	int			naggs;
+	AggAcc	   *out_acc;
+	StarFoldStage *stage;
+} StarFoldCtx;
+
+static void
+fold_star_stage(StarFoldCtx *ctx, int dim_idx, uint16 n, const int *cell_idx,
+				const uint32 (*dim_rows)[SIFT_VEC_LEN])
+{
+	if (dim_idx == ctx->ndims)
+	{
+		SiftAggPreagg *pa = ctx->pa;
+		const PartBind *pb = ctx->pb;
+		KeyBatch   *kb = pa->kb;
+
+		kb_reset(pa, pb);
+		for (uint16 m = 0; m < n; m++)
+		{
+			const SiftPreaggGroupHdr *grp = sift_pag_group(ctx->cd, ctx->gran->cells, ctx->cells[cell_idx[m]]);
+
+			kb_put(pa, pb, grp);
+			memcpy(&ctx->out_acc[m * ctx->naggs], &ctx->acc[cell_idx[m] * ctx->naggs],
+				   ctx->naggs * sizeof(AggAcc));
+		}
+		for (int i = 0; i < pa->spec->nkeys; i++)
+		{
+			const SiftAggCol *key = &pa->spec->key[i];
+
+			if (pb->key_dim[i] != -2)
+				continue;
+			memset(kb->valid[i], 0, sizeof(kb->valid[i]));
+			if (pa->key_type[i] == SVEC_STRVIEW)
+				sift_star_gather_str(ctx->dims[key->dim], key->slot, dim_rows[key->dim], n,
+									 (SiftStrView *) kb->data[i], kb->valid[i]);
+			else
+				sift_star_gather_bits(ctx->dims[key->dim], key->slot, dim_rows[key->dim], n,
+									  (uint64 *) kb->data[i], kb->valid[i]);
+			kb->any_null[i] = true;
+		}
+		sift_agg_preagg_fcols_gather_star(pa->fc, pb, ctx->dims, dim_rows, n);
+		cells_flush(pa, pb, ctx->out_acc);
+		return;
+	}
+	{
+		const SiftAggXDim *xd = &ctx->pa->spec->ext->dim[dim_idx];
+		StarFoldStage *st = &ctx->stage[dim_idx];
+		SiftVec		kvec[SIFT_STAR_MAX_KEYS];
+		SiftStarProbe probe = {.n = n, .active = st->active};
+		SiftStarCursor cur;
+		uint32		nmatch;
+
+		memset(st->active, 0, sizeof(st->active));
+		for (uint16 r = 0; r < n; r++)
+			st->active[r >> 6] |= UINT64CONST(1) << (r & 63);
+		for (int k = 0; k < xd->nkeys; k++)
+		{
+			const int	d = ctx->pb->star_key_dim[dim_idx][k];
+			bool		any_null = false;
+
+			memset(st->kvalid[k], 0, sizeof(st->kvalid[k]));
+			if (ctx->cd->dim_kind[d] == SIFT_PDIM_DICT32)
+			{
+				uint32	   *codes = (uint32 *) st->kdata[k];
+
+				for (uint16 r = 0; r < n; r++)
+				{
+					const SiftPreaggGroupHdr *grp = sift_pag_group(ctx->cd, ctx->gran->cells, ctx->cells[cell_idx[r]]);
+					const bool	null = (grp->dim_null_mask >> d) & 1;
+
+					if (!null)
+					{
+						codes[r] = sift_granule_dict_code(grp->keys[d], &ctx->pb->dict[d].d);
+						st->kvalid[k][r >> 6] |= UINT64CONST(1) << (r & 63);
+					}
+					else
+						codes[r] = ctx->pb->dict[d].d.n;
+					any_null |= null;
+				}
+				kvec[k] = (SiftVec) {.data = codes, .len = n, .dense = true, .type = SVEC_DICT32,
+					.dict = &ctx->pb->dict[d].d, .all_valid = !any_null, .valid = any_null ? st->kvalid[k] : NULL};
+			}
+			else
+			{
+				for (uint16 r = 0; r < n; r++)
+				{
+					const SiftPreaggGroupHdr *grp = sift_pag_group(ctx->cd, ctx->gran->cells, ctx->cells[cell_idx[r]]);
+					const bool	null = (grp->dim_null_mask >> d) & 1;
+
+					if (!null)
+					{
+						st->kdata[k][r] = grp->keys[d];
+						st->kvalid[k][r >> 6] |= UINT64CONST(1) << (r & 63);
+					}
+					any_null |= null;
+				}
+				kvec[k] = (SiftVec) {.data = st->kdata[k], .len = n, .dense = true, .type = SVEC_I64,
+					.all_valid = !any_null, .valid = any_null ? st->kvalid[k] : NULL};
+			}
+			probe.key[k] = &kvec[k];
+		}
+		sift_star_cursor_init(ctx->dims[dim_idx], &cur);
+		while ((nmatch = sift_star_expand(ctx->dims[dim_idx], &probe, NULL, &cur,
+										  st->fact_idx, st->match_row, SIFT_VEC_LEN)) > 0)
+		{
+			for (uint32 m = 0; m < nmatch; m++)
+			{
+				st->next_cell[m] = cell_idx[st->fact_idx[m]];
+				for (int p = 0; p < dim_idx; p++)
+					st->next_rows[p][m] = dim_rows[p][st->fact_idx[m]];
+				st->next_rows[dim_idx][m] = st->match_row[m];
+			}
+			fold_star_stage(ctx, dim_idx + 1, (uint16) nmatch, st->next_cell, st->next_rows);
+		}
+		sift_star_cursor_free(&cur);
+	}
+}
+
 static bool
 fold_star_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd,
 				const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc)
 {
-	const SiftAggXDim *xd = &pa->spec->ext->dim[0];
-	const SiftStarDim *dim;
-	const int	naggs = pa->spec->naggs;
-	int64		kdata[SIFT_STAR_MAX_KEYS][SIFT_VEC_LEN];
-	uint64		kvalid[SIFT_STAR_MAX_KEYS][SIFT_VEC_WORDS];
-	SiftVec		kvec[SIFT_STAR_MAX_KEYS];
-	uint64		active[SIFT_VEC_WORDS];
-	uint16		fact_idx[SIFT_VEC_LEN];
-	uint32		dim_row[SIFT_VEC_LEN];
-	AggAcc	   *out_acc;
+	StarFoldCtx ctx = {
+		.pa = pa, .pb = pb, .cd = cd, .gran = gran, .cells = cells, .acc = acc,
+		.ndims = pa->spec->ext->ndims, .naggs = pa->spec->naggs
+	};
+	int			init_cell[SIFT_VEC_LEN];
 
 	if (pa->star == NULL || !sift_agg_star_one_pass(pa->star))
 		return false;
-	dim = sift_agg_star_dim_try(pa->star, 0);
-	if (dim == NULL)
-		return false;
+	for (int d = 0; d < ctx.ndims; d++)
+	{
+		ctx.dims[d] = sift_agg_star_dim_try(pa->star, d);
+		if (ctx.dims[d] == NULL)
+			return false;
+	}
 	if (ncells == 0)
 		return true;
-	out_acc = palloc(SIFT_VEC_LEN * naggs * sizeof(AggAcc));
+	ctx.out_acc = palloc(SIFT_VEC_LEN * ctx.naggs * sizeof(AggAcc));
+	ctx.stage = palloc(ctx.ndims * sizeof(StarFoldStage));
 	for (int base = 0; base < ncells; base += SIFT_VEC_LEN)
 	{
 		const uint16 chunk = (uint16) Min(ncells - base, SIFT_VEC_LEN);
-		SiftStarProbe probe = {.n = chunk, .active = active};
-		SiftStarCursor cur;
-		uint32		nmatch;
 
-		memset(active, 0, sizeof(active));
 		for (uint16 r = 0; r < chunk; r++)
-			active[r >> 6] |= UINT64CONST(1) << (r & 63);
-		for (int k = 0; k < xd->nkeys; k++)
-		{
-			const int	d = pb->star_key_dim[k];
-			bool		any_null = false;
-
-			memset(kvalid[k], 0, sizeof(kvalid[k]));
-			if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
-			{
-				uint32	   *codes = (uint32 *) kdata[k];
-
-				for (uint16 r = 0; r < chunk; r++)
-				{
-					const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[base + r]);
-					const bool	null = (grp->dim_null_mask >> d) & 1;
-
-					if (!null)
-					{
-						codes[r] = sift_granule_dict_code(grp->keys[d], &pb->dict[d].d);
-						kvalid[k][r >> 6] |= UINT64CONST(1) << (r & 63);
-					}
-					else
-						codes[r] = pb->dict[d].d.n;
-					any_null |= null;
-				}
-				kvec[k] = (SiftVec) {.data = codes, .len = chunk, .dense = true, .type = SVEC_DICT32,
-					.dict = &pb->dict[d].d, .all_valid = !any_null, .valid = any_null ? kvalid[k] : NULL};
-			}
-			else
-			{
-				for (uint16 r = 0; r < chunk; r++)
-				{
-					const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[base + r]);
-					const bool	null = (grp->dim_null_mask >> d) & 1;
-
-					if (!null)
-					{
-						kdata[k][r] = grp->keys[d];
-						kvalid[k][r >> 6] |= UINT64CONST(1) << (r & 63);
-					}
-					any_null |= null;
-				}
-				kvec[k] = (SiftVec) {.data = kdata[k], .len = chunk, .dense = true, .type = SVEC_I64,
-					.all_valid = !any_null, .valid = any_null ? kvalid[k] : NULL};
-			}
-			probe.key[k] = &kvec[k];
-		}
-
-		sift_star_cursor_init(dim, &cur);
-		while ((nmatch = sift_star_expand(dim, &probe, NULL, &cur, fact_idx, dim_row, SIFT_VEC_LEN)) > 0)
-		{
-			KeyBatch   *kb = pa->kb;
-
-			kb_reset(pa, pb);
-			for (uint32 m = 0; m < nmatch; m++)
-			{
-				const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, cells[base + fact_idx[m]]);
-
-				kb_put(pa, pb, grp);
-				memcpy(&out_acc[m * naggs], &acc[(base + fact_idx[m]) * naggs], naggs * sizeof(AggAcc));
-			}
-			for (int i = 0; i < pa->spec->nkeys; i++)
-			{
-				if (pb->key_dim[i] != -2)
-					continue;
-				memset(kb->valid[i], 0, sizeof(kb->valid[i]));
-				if (pa->key_type[i] == SVEC_STRVIEW)
-					sift_star_gather_str(dim, pa->spec->key[i].slot, dim_row, (uint16) nmatch,
-										 (SiftStrView *) kb->data[i], kb->valid[i]);
-				else
-					sift_star_gather_bits(dim, pa->spec->key[i].slot, dim_row, (uint16) nmatch,
-										  (uint64 *) kb->data[i], kb->valid[i]);
-				kb->any_null[i] = true;
-			}
-			cells_flush(pa, pb, out_acc);
-		}
-		sift_star_cursor_free(&cur);
+			init_cell[r] = base + r;
+		fold_star_stage(&ctx, 0, chunk, init_cell, NULL);
 	}
 	return true;
 }

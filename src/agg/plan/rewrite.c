@@ -422,7 +422,7 @@ sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *sr
 	if (arg == NULL || !rs->column(rs->ctx, arg, false, src))
 		return false;
 	*date_source = src->typid == DATEOID;
-	src->typid = TIMESTAMPOID;
+	src->typid = exprType((const Node *) e);
 	return true;
 }
 

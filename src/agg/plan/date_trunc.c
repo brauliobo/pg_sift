@@ -32,9 +32,15 @@ sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us)
 	const FuncExpr *f = IsA(expr, FuncExpr) ? (const FuncExpr *) expr : NULL;
 	const Expr *src;
 
-	if (f == NULL || f->funcid != F_DATE_TRUNC_TEXT_TIMESTAMP || list_length(f->args) != 2)
+	if (f == NULL)
 		return NULL;
-	src = lsecond(f->args);
+	if (f->funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT && list_length(f->args) == 3 &&
+		text_is(lthird(f->args), "Etc/UTC"))
+		src = lsecond(f->args);
+	else if (f->funcid == F_DATE_TRUNC_TEXT_TIMESTAMP && list_length(f->args) == 2)
+		src = lsecond(f->args);
+	else
+		return NULL;
 	if (IsA(src, FuncExpr))
 	{
 		const FuncExpr *cast = (const FuncExpr *) src;

@@ -22,7 +22,39 @@ sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
 	if (pa != NULL && OidIsValid(pa->spec->derived_preagg))
 	{
 		if (sift_preagg_stored_open(&pa->stored, heap, base, pa->spec->derived_preagg, pa->spec->fact_quals, -1))
+		{
 			pa->base = base;
+			if (!pa->spec->derived_quals_implied && pa->spec->vqual != NIL)
+			{
+				const SiftAggSpec *res = sift_preagg_stored_residual(&pa->stored, pa->spec);
+				const int	nq = list_length(res->vqual);
+
+				pa->stored_quals = NULL;
+				pa->stored_nquals = 0;
+				pa->stored_nqual_leaves = 0;
+				pa->stored_quals_unusable = false;
+				if (nq > 0)
+				{
+					int			nleaves = 0;
+					SiftPreaggQual *sq = palloc0(nq * sizeof(*sq));
+
+					foreach_ptr(Node, qual, res->vqual)
+						if (!sift_agg_preagg_compile_qual(qual, &sq[foreach_current_index(qual)], &nleaves))
+						{
+							pfree(sq);
+							sq = NULL;
+							pa->stored_quals_unusable = true;
+							break;
+						}
+					if (sq != NULL)
+					{
+						pa->stored_quals = sq;
+						pa->stored_nquals = nq;
+						pa->stored_nqual_leaves = nleaves;
+					}
+				}
+			}
+		}
 		else
 			sift_maint_rel_obs_note_preagg(MyDatabaseId, pa->spec->derived_preagg, 0, 0, 1);
 	}
@@ -311,7 +343,8 @@ fold_part(SiftAggPreagg *pa, const SiftPartDesc *part, bool visible, const SiftF
 bool
 sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const SiftColSchema *schema, bool visible)
 {
-	return pa != NULL && pa->nquals == 0 && fold_part(pa, part, visible, &(SiftF2GranOffer) {.rel = pa->base,.schema = schema});
+	return pa != NULL && pa->stored_nquals == 0 && !pa->stored_quals_unusable &&
+		fold_part(pa, part, visible, &(SiftF2GranOffer) {.rel = pa->base,.schema = schema});
 }
 
 bool

@@ -59,6 +59,7 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 	bool		dist = false;
 
 	int			nqual_leaves = 0;
+	bool		quals_unusable = false;
 
 	if (!sift_agg_spec_cubeable(spec, OidIsValid(spec->derived_preagg), true, true) || !sift_agg_preagg_fcols_cubeable(spec))
 		return NULL;
@@ -69,13 +70,22 @@ sift_agg_preagg_begin(const SiftAggSpec *spec, SiftAggGroup *g, const int *first
 			if (!sift_agg_preagg_compile_qual(qual, &quals[foreach_current_index(qual)], &nqual_leaves))
 			{
 				pfree(quals);
-				return NULL;
+				quals = NULL;
+				if (!OidIsValid(spec->derived_preagg))
+					return NULL;
+				quals_unusable = true;
+				break;
 			}
 	}
 	pa = palloc0(sizeof(SiftAggPreagg));
 	pa->quals = quals;
-	pa->nquals = nquals;
-	pa->nqual_leaves = nqual_leaves;
+	pa->nquals = quals != NULL ? nquals : 0;
+	pa->nqual_leaves = quals != NULL ? nqual_leaves : 0;
+	pa->quals_unusable = quals_unusable;
+	pa->stored_quals = pa->quals;
+	pa->stored_nquals = pa->nquals;
+	pa->stored_nqual_leaves = pa->nqual_leaves;
+	pa->stored_quals_unusable = pa->quals_unusable;
 	pa->fc = sift_agg_preagg_fcols_begin(spec);
 	pa->first = first;
 	pa->spec = spec;
@@ -321,14 +331,15 @@ trunc_refines(int64 source, int64 target)
 static int
 find_bin_dim(const SiftPreaggCubeDesc *cd, int leaf, const SiftAggBin *bin)
 {
-	if (bin != NULL && bin->origin == 0 && bin->status == SDB_OK)
+	if (bin != NULL && bin->status == SDB_OK)
 		for (int d = 0; d < cd->ndims; d++)
 		{
 			const SiftPreaggDimKind kind = cd->dim_kind[d];
 			const int64 stride = sift_preagg_trunc_stride(kind);
 
 			if (cd->dim_leaf[d] == leaf && stride != 0 && (kind >= SIFT_PDIM_DATE_DAY) == bin->date_source &&
-				trunc_refines(stride, bin->stride_us))
+				trunc_refines(stride, bin->stride_us) &&
+				(bin->origin == 0 || (stride > 0 && bin->stride_us > 0 && bin->origin % stride == 0)))
 				return d;
 		}
 	return -1;
@@ -375,18 +386,21 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 	}
 	if (pa->spec->ext != NULL)
 	{
-		const SiftAggXDim *xd = &pa->spec->ext->dim[0];
-
-		for (int k = 0; k < xd->nkeys; k++)
+		for (int dim = 0; dim < pa->spec->ext->ndims; dim++)
 		{
-			const int	fleaf = pa->first[xd->fatt[k]];
-			const SiftColDef *d = fleaf >= 0 && fleaf < schema->ncols ? &schema->cols[fleaf] : NULL;
-			const int	leaf = d != NULL ? sift_f2_offer_leaf(o, fleaf) : -1;
-			const SiftPreaggDimKind kind = d != NULL ? sift_preagg_dimension_kind(d) : 0;
+			const SiftAggXDim *xd = &pa->spec->ext->dim[dim];
 
-			if (d == NULL || !sift_agg_preagg_row_dim(d) || kind == 0 ||
-				(pb->star_key_dim[k] = find_dim(cd, leaf, kind)) < 0)
-				return -1;
+			for (int k = 0; k < xd->nkeys; k++)
+			{
+				const int	fleaf = pa->first[xd->fatt[k]];
+				const SiftColDef *d = fleaf >= 0 && fleaf < schema->ncols ? &schema->cols[fleaf] : NULL;
+				const int	leaf = d != NULL ? sift_f2_offer_leaf(o, fleaf) : -1;
+				const SiftPreaggDimKind kind = d != NULL ? sift_preagg_dimension_kind(d) : 0;
+
+				if (d == NULL || !sift_agg_preagg_row_dim(d) || kind == 0 ||
+					(pb->star_key_dim[dim][k] = find_dim(cd, leaf, kind)) < 0)
+					return -1;
+			}
 		}
 	}
 	pb->reads = (SiftPreaggReads) {0};
@@ -426,16 +440,19 @@ hybrid_range_pred_ok(const SiftColSchema *schema, const SiftColPred *p)
 
 	if (p->op != SIFT_COLOP_GE && p->op != SIFT_COLOP_GT && p->op != SIFT_COLOP_LE && p->op != SIFT_COLOP_LT)
 		return false;
-	if (p->col < 0 || p->col >= schema->ncols)
+	if (p->col < 0 || p->col >= schema->ncols || p->nvals != 1 || p->vals[0].isnull || p->vals[0].overflow)
 		return false;
 	d = &schema->cols[p->col];
-	return def_plain(d) && d->store == SIFT_COLS_INT &&
-		(d->type == SIFT_COLT_DATE || d->type == SIFT_COLT_TIMESTAMP || d->type == SIFT_COLT_TIMESTAMPTZ);
+	if (!def_plain(d) || sift_col_def_has_kinds(d))
+		return false;
+	if (d->store == SIFT_COLS_INT)
+		return true;
+	return (d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8) && !isnan(p->vals[0].v.f);
 }
 
 bool
 sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Store *store, const SiftPreaggPlan *plan,
-					   const SiftColPred *preds, int npreds, bool hybrid_range)
+					   const SiftColPred *preds, int npreds, bool hybrid_range, bool *hybrid_used)
 {
 	SiftAggPreagg *pa = sift_agg_preagg_begin(spec, NULL, store->att_first, NULL, NULL, NULL);
 	SiftF2GranOffer offer = {.rel = base,.schema = store->schema,.preds = preds,.npreds = npreds};
@@ -443,8 +460,14 @@ sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Stor
 	int			score;
 	bool        matches;
 
-	if (pa == NULL)
+	if (hybrid_used != NULL)
+		*hybrid_used = false;
+	if (pa == NULL || pa->quals_unusable)
+	{
+		if (pa != NULL)
+			sift_agg_preagg_end(pa);
 		return false;
+	}
 	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs),.first = store->att_first,
 		.pred_dim = palloc_array(int, Max(npreds, 1)),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
 		.quals = pa->quals,.nquals = pa->nquals,.nqual_leaves = pa->nqual_leaves,.qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
@@ -461,6 +484,8 @@ sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Stor
 				break;
 			}
 		matches = all_hybrid;
+		if (matches && hybrid_used != NULL)
+			*hybrid_used = true;
 	}
 	sift_agg_preagg_end(pa);
 	return matches;
@@ -481,17 +506,19 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 	int			best = -1,
 				best_score = INT_MAX;
 
+	if (record != NULL ? pa->stored_quals_unusable : pa->quals_unusable)
+		return false;
 	MemoryContextReset(pa->pcx);
 	old = MemoryContextSwitchTo(pa->pcx);
 	*pb = (PartBind) {.gen = o->desc->part_gen,.bound = true,.derived = record != NULL};
 	pb->agg = palloc(pa->spec->naggs * sizeof(AggBind));
 	pb->dist_dict = palloc0(pa->spec->naggs * sizeof(SiftKeyDict));
 	pb->pred_dim = palloc(Max(o->npreds, 1) * sizeof(int));
-	pb->quals = pa->quals;
-	pb->nquals = pa->nquals;
-	pb->nqual_leaves = pa->nqual_leaves;
+	pb->quals = record != NULL ? pa->stored_quals : pa->quals;
+	pb->nquals = record != NULL ? pa->stored_nquals : pa->nquals;
+	pb->nqual_leaves = record != NULL ? pa->stored_nqual_leaves : pa->nqual_leaves;
 	pb->first = pa->first;
-	pb->qual_dim = pa->nqual_leaves > 0 ? palloc(pa->nqual_leaves * sizeof(int)) : NULL;
+	pb->qual_dim = pb->nqual_leaves > 0 ? palloc(pb->nqual_leaves * sizeof(int)) : NULL;
 	pb->fcol_dim = palloc(Max(pa->spec->nfcols, 1) * sizeof(int));
 	pb->rel = record != NULL ? pa->stored.index : o->rel;
 	pb->part = record != NULL ? sift_part_open_desc(pa->stored.index, &record->part, sift_derived_part_id(pa->stored.index)) : o->part;
@@ -627,11 +654,14 @@ patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOf
 			return false;
 	if (pa->spec->ext != NULL)
 	{
-		const SiftAggXDim *xd = &pa->spec->ext->dim[0];
+		for (int dim = 0; dim < pa->spec->ext->ndims; dim++)
+		{
+			const SiftAggXDim *xd = &pa->spec->ext->dim[dim];
 
-		for (int k = 0; k < xd->nkeys; k++)
-			if (leaf_patched(o, pa->first[xd->fatt[k]]))
-				return false;
+			for (int k = 0; k < xd->nkeys; k++)
+				if (leaf_patched(o, pa->first[xd->fatt[k]]))
+					return false;
+		}
 	}
 	for (int k = 0; k < o->npreds; k++)
 		if (leaf_patched(o, o->preds[k].col))
@@ -642,8 +672,14 @@ patch_answerable(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOf
 		if (leaf_patched(o, pa->agg_leaf[j]) && (pa->spec->agg[j].arg.jleaf > 0 || !repatchable(pb, j)))
 			return false;
 	for (int c = 0; c < pa->spec->nfcols; c++)
-		if (pb->fcol_dim[c] >= 0 && leaf_patched(o, pa->first[pa->spec->fcol[c].attno]))
-			return false;
+		if (pb->fcol_dim[c] >= 0)
+		{
+			const SiftAggCol *fc = &pa->spec->fcol[c];
+			const int	fleaf = fc->jleaf > 0 ? fc->jleaf - 1 : pa->first[fc->attno];
+
+			if (leaf_patched(o, fleaf))
+				return false;
+		}
 	return true;
 }
 
@@ -746,7 +782,7 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		pa->stats->grans_preagg++;
 		return true;
 	}
-	if ((pa->spec->derived_quals_implied && pa->spec->vqual != NIL) ||
+	if (pa->quals_unusable || (pa->spec->derived_quals_implied && pa->spec->vqual != NIL) ||
 		(OidIsValid(pa->spec->derived_preagg) && pa->spec->genref != NIL))
 		return false;
 	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG))

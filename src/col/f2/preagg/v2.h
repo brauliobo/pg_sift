@@ -86,6 +86,12 @@ sift_preagg_dict_dim(SiftPreaggDimKind kind)
 
 #define SIFT_PAG_DAY_US SIFT_DATEBIN_DAY
 
+static inline bool
+sift_preagg_trunc_is_date(SiftPreaggDimKind kind)
+{
+	return kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR;
+}
+
 static inline int64
 sift_preagg_trunc_stride(SiftPreaggDimKind kind)
 {
@@ -101,6 +107,20 @@ sift_preagg_trunc_value(SiftPreaggDimKind kind, int64 raw, int64 *out)
 {
 	return (kind < SIFT_PDIM_DATE_DAY || sift_calendar_date_timestamp(raw, &raw)) &&
 		sift_calendar_trunc(raw, sift_preagg_trunc_stride(kind), out);
+}
+
+static inline bool
+sift_preagg_trunc_aligned(SiftPreaggDimKind kind, int64 raw)
+{
+	int64		ts = raw,
+				trunc;
+
+	if (sift_preagg_trunc_is_date(kind))
+	{
+		if (!sift_calendar_date_timestamp(raw, &ts))
+			return false;
+	}
+	return sift_ts_finite(ts) && sift_calendar_trunc(ts, sift_preagg_trunc_stride(kind), &trunc) && trunc == ts;
 }
 
 #define SIFT_PAG_MONTH_DAY_MIN	(-2451000)

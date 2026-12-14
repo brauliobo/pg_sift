@@ -164,7 +164,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		probe.derived_preagg = ix->indexoid;
 		probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, RelationGetIndexPredicate(index), false);
 		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
-		if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank))
+		if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank ||
+								 (cost.rank == best.rank && cost.rows < best.rows)))
 		{
 			best = cost;
 			spec->derived_preagg = ix->indexoid;

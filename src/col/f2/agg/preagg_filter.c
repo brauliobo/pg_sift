@@ -6,6 +6,8 @@
 /* check-memory: allow-allocs the vectors of one batch of cells for the columns of the clauses of one statement */
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
+
 #include "agg/vexpr/str.h"
 #include "agg/win/datebin_pg.h"
 #include "col/f2/agg/preagg_internal.h"
@@ -27,20 +29,30 @@ all_rows(SiftBatchSel *bs, uint16 n)
 		bs->mask[r >> 6] |= UINT64CONST(1) << (r & 63);
 }
 
-/* A column a clause reads that a cube may hold as a dimension: a plain column of an integer, boolean or text class */
+/* A column a clause reads that a cube or covered star dimension may hold */
 static bool
-fcol_dim(const SiftAggCol *c)
+fcol_dim(const SiftAggSpec *spec, const SiftAggCol *c)
 {
 	const SiftAggClass cls = sift_agg_class(c->typid);
+	const bool	scalar_ok = (cls == SAGG_C_I32 || (cls == SAGG_C_I64 && c->typid != NUMERICOID) ||
+							 cls == SAGG_C_BOOL || cls == SAGG_C_TEXT);
 
-	return c->src == SAGG_SRC_ATTR && c->attno > 0 && c->jleaf == 0 && c->derive == 0 && (cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT);
+	if (c->derive != 0)
+		return false;
+	if (c->src == SAGG_SRC_DIM)
+		return sift_agg_preagg_star_ok(spec) && c->dim >= 0 && c->dim < spec->ext->ndims && scalar_ok;
+	if (c->src != SAGG_SRC_ATTR)
+		return false;
+	if (c->jleaf > 0)
+		return c->jmember == 0 && !c->jtype && (scalar_ok || c->typid == UUIDOID || c->typid == BYTEAOID);
+	return c->attno > 0 && (scalar_ok || c->typid == UUIDOID || c->typid == BYTEAOID);
 }
 
 bool
 sift_agg_preagg_fcols_cubeable(const SiftAggSpec *spec)
 {
 	for (int c = 0; c < spec->nfcols; c++)
-		if (!fcol_dim(&spec->fcol[c]))
+		if (!fcol_dim(spec, &spec->fcol[c]))
 			return false;
 	return true;
 }
@@ -70,15 +82,30 @@ sift_agg_preagg_fcols_bind(const SiftAggSpec *spec, const int *first, const Sift
 {
 	for (int c = 0; c < spec->nfcols; c++)
 	{
-		const bool	text = sift_agg_class(spec->fcol[c].typid) == SAGG_C_TEXT;
-		const SiftColDef *d = &o->schema->cols[first[spec->fcol[c].attno]];
-		const SiftPreaggDimKind kind = text ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
+		const SiftAggCol *fc = &spec->fcol[c];
+		int			fleaf,
+					leaf;
+		const SiftColDef *d;
+		SiftPreaggDimKind kind;
 
 		fcol_dim_of[c] = -1;
-		if ((cd->flags & SIFT_PCUBE_ELEMENTS) || !sift_agg_preagg_row_dim(d) || sift_preagg_filter_kind(d) != kind)
+		if (fc->src == SAGG_SRC_DIM)
+		{
+			fcol_dim_of[c] = -2;
+			continue;
+		}
+		fleaf = fc->jleaf > 0 ? fc->jleaf - 1 : first[fc->attno];
+		if (fleaf < 0 || fleaf >= o->schema->ncols)
 			return false;
+		d = &o->schema->cols[fleaf];
+		kind = sift_preagg_dimension_kind(d);
+		if ((cd->flags & SIFT_PCUBE_ELEMENTS) || !sift_agg_preagg_row_dim(d) || kind == 0 ||
+			(kind == SIFT_PDIM_INT64 && d->type == SIFT_COLT_NUMERIC))
+			return false;
+		leaf = sift_f2_offer_leaf(o, fleaf);
 		for (int k = 0; k < cd->ndims && fcol_dim_of[c] < 0; k++)
-			if (cd->dim_leaf[k] == sift_f2_offer_leaf(o, first[spec->fcol[c].attno]) && cd->dim_kind[k] == kind)
+			if (cd->dim_leaf[k] == leaf &&
+				(cd->dim_kind[k] == kind || (d->type == SIFT_COLT_DATE && cd->dim_kind[k] == SIFT_PDIM_DATE_DAY)))
 				fcol_dim_of[c] = k;
 		if (fcol_dim_of[c] < 0)
 			return false;
@@ -93,21 +120,74 @@ sift_agg_preagg_fcols_reset(SiftPreaggFcols *f, const PartBind *pb)
 
 	memset(f->valid, 0, f->spec->nfcols * SIFT_VEC_WORDS * sizeof(uint64));
 	for (int c = 0; c < f->spec->nfcols; c++)
-		f->vec[c] = (SiftVec) {.data = f->vec[c].data,.dense = true,.type = cd->dim_kind[pb->fcol_dim[c]] == SIFT_PDIM_DICT32 ? SVEC_STRVIEW : SVEC_I64,
+	{
+		const int	d = pb->fcol_dim[c];
+		const Oid	typid = f->spec->fcol[c].typid;
+		SiftVecType vtype;
+
+		if (d == -2)
+			vtype = sift_agg_class(typid) == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+		else if (cd->dim_kind[d] == SIFT_PDIM_DICT32)
+			vtype = SVEC_STRVIEW;
+		else if (cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
+			vtype = typid == UUIDOID ? SVEC_UUID : SVEC_STRVIEW;
+		else
+			vtype = SVEC_I64;
+		f->vec[c] = (SiftVec) {.data = f->vec[c].data,.dense = true,.type = vtype,
 			.valid = &f->valid[c * SIFT_VEC_WORDS]};
+	}
 }
 
 void
 sift_agg_preagg_fcols_put(SiftPreaggFcols *f, const PartBind *pb, const SiftPreaggGroupHdr *grp, int r)
 {
+	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
+
 	for (int c = 0; c < f->spec->nfcols; c++)
 	{
 		const int	d = pb->fcol_dim[c];
 
-		if ((grp->dim_null_mask >> d) & 1)
+		if (d < 0 || ((grp->dim_null_mask >> d) & 1))
 			continue;
 		f->vec[c].valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-		sift_agg_preagg_dict_str_vec(&f->vec[c], &pb->dict[d], grp->keys[d], (uint32) r);
+		if (f->vec[c].type == SVEC_UUID)
+		{
+			const SiftGranuleDict *dict = &pb->dict[d].d;
+			const uint32 code = sift_granule_dict_code(grp->keys[d], dict);
+
+			memcpy(&((sift_w128 *) f->vec[c].data)[r], dict->bytes + dict->off[code], sizeof(sift_w128));
+		}
+		else if (cd->dim_kind[d] == SIFT_PDIM_DATE_DAY)
+		{
+			const int64 key = grp->keys[d];
+
+			((int64 *) f->vec[c].data)[r] = !sift_ts_finite(key) ? (key < 0 ? PG_INT32_MIN : PG_INT32_MAX) :
+				sift_pag_floor_div(key, SIFT_DATEBIN_DAY);
+		}
+		else
+			sift_agg_preagg_dict_str_vec(&f->vec[c], &pb->dict[d], grp->keys[d], (uint32) r);
+	}
+}
+
+void
+sift_agg_preagg_fcols_gather_star(SiftPreaggFcols *f, const PartBind *pb, const SiftStarDim *const *dims,
+								  const uint32 (*dim_rows)[SIFT_VEC_LEN], uint16 n)
+{
+	if (f == NULL)
+		return;
+	for (int c = 0; c < f->spec->nfcols; c++)
+	{
+		const SiftAggCol *fc = &f->spec->fcol[c];
+
+		if (pb->fcol_dim[c] != -2)
+			continue;
+		memset(f->vec[c].valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
+		if (f->vec[c].type == SVEC_STRVIEW)
+			sift_star_gather_str(dims[fc->dim], fc->slot, dim_rows[fc->dim], n,
+								 (SiftStrView *) f->vec[c].data, f->vec[c].valid);
+		else
+			sift_star_gather_bits(dims[fc->dim], fc->slot, dim_rows[fc->dim], n,
+								  (uint64 *) f->vec[c].data, f->vec[c].valid);
 	}
 }
 

@@ -192,23 +192,28 @@ bool
 sift_agg_preagg_star_ok(const SiftAggSpec *spec)
 {
 	const SiftAggExt *ext = spec->ext;
-	const SiftAggXDim *xd;
 
 	if (ext == NULL)
 		return false;
-	if (ext->unnest || ext->ntests != 0 || ext->ndims != 1 || ext->resid != NIL || ext->on[0] != NIL ||
-		ext->series.lo != 0 || ext->kexpr != NIL || ext->jexpr != NIL)
+	if (ext->unnest || ext->ntests != 0 || ext->ndims < 1 || ext->ndims > SIFT_STAR_MAX_DIMS ||
+		ext->resid != NIL || ext->series.lo != 0 || ext->kexpr != NIL || ext->jexpr != NIL)
 		return false;
 	if (sift_agg_spec_distinct(spec))
 		return false;
-	xd = &ext->dim[0];
-	if (xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_LEFT_EQUI && xd->mode != SAGG_J_SEMI_EQUI)
-		return false;
-	if (xd->null_safe != 0 || xd->guard_dims != 0 || xd->nkeys < 1 || xd->nkeys > SIFT_STAR_MAX_KEYS)
-		return false;
-	for (int k = 0; k < xd->nkeys; k++)
-		if (xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 || xd->fatt[k] <= 0)
+	for (int d = 0; d < ext->ndims; d++)
+	{
+		const SiftAggXDim *xd = &ext->dim[d];
+
+		if (ext->on[d] != NIL)
 			return false;
+		if (xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_LEFT_EQUI && xd->mode != SAGG_J_SEMI_EQUI)
+			return false;
+		if (xd->null_safe != 0 || xd->guard_dims != 0 || xd->nkeys < 1 || xd->nkeys > SIFT_STAR_MAX_KEYS)
+			return false;
+		for (int k = 0; k < xd->nkeys; k++)
+			if (xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 || xd->fatt[k] <= 0)
+				return false;
+	}
 	return true;
 }
 
@@ -221,7 +226,7 @@ key_cubeable(const SiftAggSpec *spec, int i, bool paths, bool sets)
 	if (!sets && sift_agg_key_bin(spec, i) != NULL)
 		return false;
 	if (k->src == SAGG_SRC_DIM)
-		return sets && sift_agg_preagg_star_ok(spec) && k->dim == 0 && k->derive == 0 &&
+		return sets && sift_agg_preagg_star_ok(spec) && k->dim >= 0 && k->dim < spec->ext->ndims && k->derive == 0 &&
 			(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT) &&
 			!sift_agg_key_generic(spec, k);
 	return k->src == SAGG_SRC_ATTR && (k->jleaf == 0 || (paths && k->jmember == 0 && !k->jtype)) && k->derive == 0 && ((paths && (k->typid == NUMERICOID || k->typid == UUIDOID || k->typid == BYTEAOID)) ||

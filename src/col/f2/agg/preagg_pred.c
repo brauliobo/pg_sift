@@ -345,16 +345,45 @@ sift_agg_preagg_bind_preds(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *c
 
 /* ---- the tests of a granule ---- */
 
-/* Whether the zone of an integer column says that every row of the granule passes the test (its least and greatest, no NULL, no value the column could not hold) */
+/* Whether the zone of a numeric/integer/float column says that every row of the granule passes the test */
 static bool
 zone_all(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, bool exceptions)
 {
-	if (z == NULL || exceptions || !sift_agg_preagg_row_dim(d) || sift_col_def_has_kinds(d) || d->store != SIFT_COLS_INT || z->nnull != 0 ||
-		(z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN)) != 0)
+	if (z == NULL || exceptions || !sift_agg_preagg_row_dim(d) || sift_col_def_has_kinds(d) || z->nnull != 0)
 		return false;
 	for (int j = 0; j < p->nvals; j++)
-		if (p->vals[j].isnull)
+		if (p->vals[j].isnull || p->vals[j].overflow)
 			return false;
+	if (d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8)
+	{
+		double		c;
+
+		if (!(z->flags & SIFT_ZONE_FLOAT) ||
+			(z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_HAS_NAN)) != 0 ||
+			p->nvals != 1 || isnan(p->vals[0].v.f))
+			return false;
+		c = p->vals[0].v.f;
+		switch (p->op)
+		{
+			case SIFT_COLOP_EQ:
+				return z->fmin == z->fmax && z->fmin == c;
+			case SIFT_COLOP_NE:
+				return c < z->fmin || c > z->fmax;
+			case SIFT_COLOP_LT:
+				return z->fmax < c;
+			case SIFT_COLOP_LE:
+				return z->fmax <= c;
+			case SIFT_COLOP_GT:
+				return z->fmin > c;
+			case SIFT_COLOP_GE:
+				return z->fmin >= c;
+			default:
+				return false;
+		}
+	}
+	if (d->store != SIFT_COLS_INT ||
+		(z->flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN)) != 0)
+		return false;
 	switch (p->op)
 	{
 		case SIFT_COLOP_EQ:
@@ -374,6 +403,11 @@ zone_all(const SiftColDef *d, const SiftColPred *p, const SiftZone *z, bool exce
 				if (p->vals[j].v.i == z->min)
 					return true;
 			return false;
+		case SIFT_COLOP_NOTIN:
+			for (int j = 0; j < p->nvals; j++)
+				if (p->vals[j].v.i >= z->min && p->vals[j].v.i <= z->max)
+					return false;
+			return p->nvals > 0;
 		default:
 			return false;
 	}
