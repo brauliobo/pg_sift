@@ -391,6 +391,16 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_build_merge_range_done_visits:
 		case SIFT_RESOURCE_scope_build_merge_f2s_par_begin_visits:
 		case SIFT_RESOURCE_scope_build_merge_write_object_visits:
+		case SIFT_RESOURCE_scope_read_overlay_decode_sel_visits:
+		case SIFT_RESOURCE_scope_read_overlay_f2s_project_want_visits:
+		case SIFT_RESOURCE_scope_read_overlay_load_partitions_visits:
+		case SIFT_RESOURCE_scope_read_overlay_f2s_added_rows_visits:
+		case SIFT_RESOURCE_scope_read_overlay_granule_excl_mode_visits:
+		case SIFT_RESOURCE_scope_read_overlay_map_peak_visits:
+		case SIFT_RESOURCE_scope_read_overlay_selected_rows_visits:
+		case SIFT_RESOURCE_scope_read_overlay_replace_rows_visits:
+		case SIFT_RESOURCE_scope_read_overlay_replace_part_visits:
+		case SIFT_RESOURCE_scope_read_overlay_f2s_replacements_visits:
 		case SIFT_RESOURCE_scope_build_pack_scope_pack_small_run_visits:
 		case SIFT_RESOURCE_scope_pair_probe_spm_key_ordinal_visits:
 		case SIFT_RESOURCE_scope_pair_probe_spm_member_lower_bound_visits:

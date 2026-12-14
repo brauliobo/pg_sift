@@ -4705,7 +4705,6 @@ col/f2/scope/ent.c	allocate loop*3	sift_f2_scope_cells src_tail_ring
 col/f2/scope/ent.c	allocate*2	col_f8 col_ints
 col/f2/scope/ent.c	allocate*2 loop	sift_f2s_parts_new
 col/f2/scope/ent.c	allocate*2 loop*4	dead_rows_of
-col/f2/scope/ent.c	allocate*7 loop*6	decode_sel
 col/f2/scope/ent.c	loop	ent_granule_cube ent_scan_ring ent_scan_stride oldest_down scaled_ints sift_f2s_leaf_direct sift_f2s_parts_in_manifest src_head
 col/f2/scope/ent.c	loop*2	ent_owns_count sift_f2s_leaf_shape sift_f2s_parts_exact sift_f2s_parts_of_manifest
 col/f2/scope/ent.c	loop*3	phys_cfg
@@ -4753,7 +4752,6 @@ col/f2/scope/mem.c	loop	sort_unique_i64
 col/f2/scope/members.c	allocate*2 loop*2	member_finish
 col/f2/scope/over.c	allocate	add_unnamed_slot sift_f2s_rowset_new
 col/f2/scope/over.c	allocate loop*3	sift_f2s_added_months sift_f2s_key_runs
-col/f2/scope/over.c	allocate loop*5	load_partitions
 col/f2/scope/over.c	allocate*2 loop	sift_f2s_unseen_rows
 col/f2/scope/over.c	allocate*2 loop*3	added_part_granule sift_f2s_rowset_room
 col/f2/scope/over.c	allocate*2 loop*4	columns_permute
@@ -4762,7 +4760,6 @@ col/f2/scope/over.c	allocate*3 loop*8	sift_f2s_rowset_finish
 col/f2/scope/over.c	loop	added_open entry_meets_span part_paths_exact run_of sift_f2s_overlay_cap sift_f2s_prime_slots sift_f2s_slot_px
 col/f2/scope/over.c	loop*2	added_parts_rows slot_paths_exact unsettled_part_rows
 col/f2/scope/over.c	loop*3	add_unnamed_parts rowset_put
-col/f2/scope/over.c	loop*4	sift_f2s_added_slab_rows
 col/f2/scope/over_cache.c	allocate	sift_f2s_gone_cache_put
 col/f2/scope/over_cache.c	allocate*2	gone_cache_new
 col/f2/scope/over_cache.c	loop	gone_cache_find_entry gone_cache_find_put
@@ -4848,7 +4845,7 @@ col/f2/scope/slot.c	allocate	batch_alloc sift_f2s_slot_gdesc
 col/f2/scope/slot.c	allocate loop	sift_f2s_slot_dv
 col/f2/scope/slot.c	allocate loop*2	sift_f2s_slot_excl
 col/f2/scope/slot.c	allocate scope.cic.fold.batch.bytes scope.cic.fold.batch.granules scope.cic.fold.payload.bytes scope.cic.fold.payload.loads	sift_f2s_slot_granule_cols
-col/f2/scope/slot.c	allocate*2	granule_excl_mode sift_f2s_parts_visibility_begin slot_col_zones
+col/f2/scope/slot.c	allocate*2	sift_f2s_parts_visibility_begin slot_col_zones
 col/f2/scope/slot.c	allocate*2 loop	sift_f2s_gen_map_init
 col/f2/scope/slot.c	allocate*2 loop*3	sift_f2s_project
 col/f2/scope/slot.c	loop	nonnull_rows sift_f2s_build_view sift_f2s_gen_map_find sift_f2s_gen_map_put sift_f2s_slot_gran_map sift_f2s_slot_of sift_f2s_slot_of_gen

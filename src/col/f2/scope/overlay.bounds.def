@@ -1,0 +1,57 @@
+{
+  "operation": "scope.read",
+  "feature": "scope column updates",
+  "variant": "overlay",
+  "entry": "col/f2/scope/replace.c@sift_f2s_replacements",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "overlay",
+  "phase": "overlay",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/ent.c@decode_sel",
+    "col/f2/scope/ent.c@sift_f2s_project_want",
+    "col/f2/scope/over.c@load_partitions",
+    "col/f2/scope/over.c@sift_f2s_added_rows",
+    "col/f2/scope/slot.c@granule_excl_mode",
+    "col/f2/scope/replace.c@map_peak",
+    "col/f2/scope/replace.c@selected_rows",
+    "col/f2/scope/replace.c@replace_rows",
+    "col/f2/scope/replace.c@replace_part"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/scope/replace.c@sift_f2s_replacements",
+  "sites": {
+    "decode_sel.visits": "col/f2/scope/ent.c@decode_sel",
+    "f2s_project_want.visits": "col/f2/scope/ent.c@sift_f2s_project_want",
+    "load_partitions.visits": "col/f2/scope/over.c@load_partitions",
+    "f2s_added_rows.visits": "col/f2/scope/over.c@sift_f2s_added_rows",
+    "granule_excl_mode.visits": "col/f2/scope/slot.c@granule_excl_mode",
+    "map_peak.visits": "col/f2/scope/replace.c@map_peak",
+    "selected_rows.visits": "col/f2/scope/replace.c@selected_rows",
+    "replace_rows.visits": "col/f2/scope/replace.c@replace_rows",
+    "replace_part.visits": "col/f2/scope/replace.c@replace_part"
+  },
+  "resources": [
+    ["decode_sel.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_project_want.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["load_partitions.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_added_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["granule_excl_mode.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["map_peak.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["selected_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["replace_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["replace_part.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["f2s_replacements.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_read/overlay",
+  "fixture": "test/sql/col/f2/derived_scope_live_delta.sql",
+  "path": "stored summary",
+  "oracle": "native join",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}
