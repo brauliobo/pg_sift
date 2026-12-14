@@ -383,7 +383,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	List	   *lists = NIL;
 	const Selectivity sel = sift_col_handed_sel(root, path, true);
 	Relation	rel = index_open(index->indexoid, AccessShareLock);
-	const SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
+	const SiftShmIndexMeta meta = sift_f2_manifest_meta_plan(rel);
 	const SiftColRel *r = sift_col_plan_rel(rel);
 	const SiftF2Rel *f = sift_f2_rel(rel);
 	double		rows = Max((double) meta.total_rows - (double) meta.total_dead, 1.0);

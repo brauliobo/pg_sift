@@ -3472,7 +3472,7 @@ col/f2/build/validate.c	allocate loop*3 write	plan_validation
 col/f2/build/validate.c	loop	insert_candidates scan_range sift_f2_validate_concurrent validate_parallel
 col/f2/build/validate.c	loop read	claim_word
 col/f2/build/validate.c	loop*2	collect_candidates scan_candidates
-col/f2/cache.c	allocate	build cache_init pin sift_f2_manifest_meta sift_plan_cache_directory
+col/f2/cache.c	allocate	build cache_init pin plan_meta_table sift_plan_cache_directory
 col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
 col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count sift_plan_cache_nparts
 col/f2/cache.c	loop*2	part_still_at

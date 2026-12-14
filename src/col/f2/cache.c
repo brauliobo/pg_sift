@@ -556,50 +556,65 @@ build(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *meta, MemoryCon
 
 typedef struct PlanMetaMemo
 {
-	Oid			relid;
+	RelFileLocator locator;
 	uint64		inval;
 	CommandId	cid;
 	SiftShmIndexMeta meta;
 } PlanMetaMemo;
 
-/* Read Block 0 metadata directly through PostgreSQL shared_buffers (memoized per relation within one plan). */
+/* Read Block 0 metadata directly through PostgreSQL shared_buffers. */
 SiftShmIndexMeta
 sift_f2_manifest_meta(Relation rel)
 {
+	SiftColMetaPageData m = sift_col_meta_read(rel);
+
+	return sift_col_meta_shm(rel, &m);
+}
+
+static HTAB *
+plan_meta_table(MemoryContext cx, uint64 plan)
+{
 	static HTAB *metas;
 	static uint64 epoch;
+
+	if (epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(RelFileLocator),.entrysize = sizeof(PlanMetaMemo),.hcxt = cx};
+
+		metas = hash_create("sift planning manifest meta", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	return metas;
+}
+
+/*
+ * Planning-only memoized Block 0 metadata for costing checks that never dereference
+ * block pointers from the manifest.  Concurrent manifest publications do not send
+ * sinval messages, so snapshot/structural readers must use sift_f2_manifest_meta().
+ */
+SiftShmIndexMeta
+sift_f2_manifest_meta_plan(Relation rel)
+{
 	uint64		plan;
 	MemoryContext cx = sift_col_plan_memo(&plan);
-	SiftColMetaPageData m;
+	HTAB	   *metas;
+	PlanMetaMemo *entry;
+	uint64		inval;
+	CommandId	cid;
 	SiftShmIndexMeta shm;
 
-	if (cx != NULL)
-	{
-		const Oid	oid = RelationGetRelid(rel);
-		const uint64 inval = SharedInvalidMessageCounter;
-		const CommandId cid = GetCurrentCommandId(false);
-		bool		found;
-		PlanMetaMemo *entry;
-
-		if (epoch != plan)
-		{
-			HASHCTL		ctl = {.keysize = sizeof(Oid),.entrysize = sizeof(PlanMetaMemo),.hcxt = cx};
-
-			metas = hash_create("sift planning manifest meta", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-			epoch = plan;
-		}
-		entry = hash_search(metas, &oid, HASH_ENTER, &found);
-		if (found && entry->inval == inval && entry->cid == cid)
-			return entry->meta;
-		m = sift_col_meta_read(rel);
-		shm = sift_col_meta_shm(rel, &m);
-		entry->inval = inval;
-		entry->cid = cid;
-		entry->meta = shm;
-		return shm;
-	}
-	m = sift_col_meta_read(rel);
-	return sift_col_meta_shm(rel, &m);
+	if (cx == NULL)
+		return sift_f2_manifest_meta(rel);
+	metas = plan_meta_table(cx, plan);
+	inval = SharedInvalidMessageCounter;
+	cid = GetCurrentCommandId(false);
+	entry = hash_search(metas, &rel->rd_locator, HASH_FIND, NULL);
+	if (entry != NULL && entry->inval == inval && entry->cid == cid)
+		return entry->meta;
+	shm = sift_f2_manifest_meta(rel);
+	entry = hash_search(metas, &rel->rd_locator, HASH_ENTER, NULL);
+	*entry = (PlanMetaMemo) {.locator = rel->rd_locator,.inval = inval,.cid = cid,.meta = shm};
+	return shm;
 }
 
 SiftManifestRead
@@ -642,7 +657,7 @@ sift_plan_cache_l0_count(Relation rel, uint32 *npartitions)
 bool
 sift_plan_cache_open_cached(Relation rel)
 {
-	const SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
+	const SiftShmIndexMeta meta = sift_f2_manifest_meta_plan(rel);
 
 	return snapshot_matches(cached(&rel->rd_locator), &meta);
 }
