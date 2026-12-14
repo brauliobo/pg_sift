@@ -225,6 +225,22 @@ typedef struct ScopeExtentReader
 	uint32		slot;
 } ScopeExtentReader;
 
+#define SIFT_SCOPE_OPT_INLINE_ENTS 128
+
+typedef struct ScopeOptCache
+{
+	bool		checked;
+	bool		is_var;
+	bool		has_entries;
+	uint32		cnt;
+	uint64		idx_off;
+	ScopeOptSubEntry entries[SIFT_SCOPE_OPT_INLINE_ENTS];
+	uint32		sub_idx;
+	uint32		sub_len;
+	uint32		sub_cap;
+	char	   *sub_bytes;
+} ScopeOptCache;
+
 struct ScopeChunkReader
 {
 	Relation	rel;
@@ -272,6 +288,7 @@ struct ScopeChunkReader
 	uint64		idx_clock;
 	ScopeSubLruSlot lru[SIFT_SCOPE_SUB_LRU_SLOTS];
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
+	ScopeOptCache opt_cache[3];
 };
 
 extern void sift_scope_cow_key(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key);

@@ -97,6 +97,8 @@ sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 			return false;
 		fclause = SCOPE_FCLAUSE_DIST_DIM;
 	}
+	else if (!p->layout.has_dsets)
+		return false;
 	else if (a->aggfilter != NULL)
 	{
 		const Node *flt = sift_agg_strip_relabel((Node *) a->aggfilter);

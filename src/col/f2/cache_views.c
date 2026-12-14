@@ -67,6 +67,18 @@ scope_position(const SiftPlanSnapshot *s, int ord)
 	return lo < s->nscopes && s->scopes[lo].scope_ord == ord ? lo : -1;
 }
 
+static void
+copy_scope_dims(bool *dst_em, bool *dst_dsets, int *dst_ndims, SiftScopeLayoutDim *dst_dims, int *dst_nrollups, SiftScopeLayoutRollup *dst_rollups,
+				bool src_em, bool src_dsets, int src_ndims, const SiftScopeLayoutDim *src_dims, int src_nrollups, const SiftScopeLayoutRollup *src_rollups)
+{
+	*dst_em = src_em;
+	*dst_dsets = src_dsets;
+	*dst_ndims = src_ndims;
+	memcpy(dst_dims, src_dims, sizeof(SiftScopeLayoutDim) * SIFT_SCOPE_LAYOUT_DIMS);
+	*dst_nrollups = src_nrollups;
+	memcpy(dst_rollups, src_rollups, sizeof(SiftScopeLayoutRollup) * SIFT_SCOPE_LAYOUT_ROLLUPS);
+}
+
 bool
 sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out, SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, SiftScopeBaseBins *base_bins_out)
 {
@@ -84,11 +96,8 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 			*out = m->maps;
 			if (dims_out != NULL)
 			{
-				dims_out->has_entity_month = m->has_entity_month;
-				dims_out->ndims = m->ndims;
-				memcpy(dims_out->dims, m->dims, sizeof(m->dims));
-				dims_out->nrollups = m->nrollups;
-				memcpy(dims_out->rollups, m->rollups, sizeof(m->rollups));
+				copy_scope_dims(&dims_out->has_entity_month, &dims_out->has_dsets, &dims_out->ndims, dims_out->dims, &dims_out->nrollups, dims_out->rollups,
+								m->has_entity_month, m->has_dsets, m->ndims, m->dims, m->nrollups, m->rollups);
 				dims_out->ring_cols = NULL;
 				for (int q = 0; q < m->nrings; q++)
 					dims_out->ring_cols = bms_add_member(dims_out->ring_cols, m->ring_cols[q]);
@@ -112,11 +121,8 @@ fill_scope_map(SiftPlanScopeMap *dst, int ord, uint64 meta_gen, uint32 schema_ha
 		dst->base_bins = *base_bins;
 	if (dims != NULL)
 	{
-		dst->has_entity_month = dims->has_entity_month;
-		dst->ndims = dims->ndims;
-		memcpy(dst->dims, dims->dims, sizeof(dims->dims));
-		dst->nrollups = dims->nrollups;
-		memcpy(dst->rollups, dims->rollups, sizeof(dims->rollups));
+		copy_scope_dims(&dst->has_entity_month, &dst->has_dsets, &dst->ndims, dst->dims, &dst->nrollups, dst->rollups,
+						dims->has_entity_month, dims->has_dsets, dims->ndims, dims->dims, dims->nrollups, dims->rollups);
 		for (int c = -1; (c = bms_next_member(dims->ring_cols, c)) >= 0 && dst->nrings < SIFT_SCOPE_TOPK_RINGS_CAP;)
 			dst->ring_cols[dst->nrings++] = c;
 	}

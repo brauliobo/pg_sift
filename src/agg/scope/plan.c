@@ -447,7 +447,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  compile_exprs(p, (Node *) out->reltarget->exprs) && (extra->havingQual == NULL || compile_exprs(p, extra->havingQual)) &&
 		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) &&
 		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) &&
-		  (!p->spec.by_member || (p->layout.has_entity_month && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
+		  (!p->spec.by_member || (p->layout.has_entity_month && p->layout.has_dsets && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
 		  sift_agg_scope_key_count_ok(p, 1) && grain_distinct_ok(p)))
 		return false;
 	order_like_target(p, out->reltarget);

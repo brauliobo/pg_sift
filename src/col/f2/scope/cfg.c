@@ -133,6 +133,10 @@ sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf)
 	return false;
 }
 
+#ifdef SIFT_TESTING
+bool		sift_test_scope_no_dsets = false;
+#endif
+
 static void
 cfg_init(Relation rel, const SiftF2Store *store, int ord, const SiftScopeSpec *sp, int member_leaf, int time_leaf, SiftF2ScopeCfg *sc)
 {
@@ -146,7 +150,11 @@ cfg_init(Relation rel, const SiftF2Store *store, int ord, const SiftScopeSpec *s
 	if (sc->time_leaf >= 0 && store->schema->cols[sc->time_leaf].type == SIFT_COLT_DATE)
 		sc->time_unit = USECS_PER_DAY;
 	sc->shape.minmax = true;
+#ifdef SIFT_TESTING
+	sc->shape.ndsets = sift_test_scope_no_dsets ? 0 : 1;
+#else
 	sc->shape.ndsets = 1;
+#endif
 }
 
 static void

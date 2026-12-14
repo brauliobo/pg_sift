@@ -923,7 +923,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		if (need_bridge)
 			run->bridge_slot = sift_f2s_bridge_begin(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, out, nout);
 	}
-	sift_manifest_commit(rel, &e);
+	sift_manifest_commit(rel, &e); sift_transform_commit(rel, &run->lineage.xform);
 	SIFT_CRASH_POINT_IF(fold != NULL, f2_col_delta_fold_post_p2);
 	return true;
 

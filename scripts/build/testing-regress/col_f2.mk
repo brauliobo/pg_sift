@@ -86,6 +86,7 @@ TESTING_REGRESS += col/f2/f23_pair_journal_dir
 TESTING_REGRESS += col/f2/f23_ptal_v2_bounds
 TESTING_REGRESS += col/f2/f23_release_gates
 TESTING_REGRESS += col/f2/f23_scope_dset_lazy
+TESTING_REGRESS += col/f2/f23_scope_dsets_plan_guard
 TESTING_REGRESS += col/f2/f23_scope_extrema_entmonth
 TESTING_REGRESS += col/f2/f23_scope_native_v3
 TESTING_REGRESS += col/f2/f23_scope_pair_ckpt_v2

@@ -69,6 +69,7 @@ extern bool sift_f2_scope_validate(Relation heap, Relation rel);
 extern bool sift_f2_scope_request_refresh(Relation rel);
 #ifdef SIFT_TESTING
 extern int sift_test_f2_scope_cas_misses;
+extern bool sift_test_scope_no_dsets;
 #endif
 /* True when any active scope summary on rel names a part generation no longer present in the manifest */
 
@@ -285,6 +286,7 @@ typedef struct SiftF2ScopeLayout
 	int			member_col;
 	int			time_col;
 	bool		has_entity_month;
+	bool		has_dsets;
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_MEAS_CAP];
 	int			meas_path[SIFT_SCOPE_MEAS_CAP];

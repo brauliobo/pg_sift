@@ -197,13 +197,7 @@ sift_compact_batch_end(SiftCompactBatch *b)
 		MemoryContextDelete(cx);
 	}
 	else
-	{
-		if (b->xform_prep.new_events != NULL)
-			pfree(b->xform_prep.new_events);
-		if (b->xform_prep.old_ext != NULL)
-			pfree(b->xform_prep.old_ext);
-		memset(&b->xform_prep, 0, sizeof(b->xform_prep));
-	}
+		sift_transform_commit(b->rel, &b->xform_prep);
 	if (b->xform_cx != NULL)
 		MemoryContextDelete(b->xform_cx);
 	b->xform_cx = NULL;

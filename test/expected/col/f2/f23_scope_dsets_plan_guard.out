@@ -1,0 +1,8 @@
+\set ECHO none
+create_persists_dsets|true
+with_dsets_distinct|ok
+reindex_persists_dsets|true
+reindex_with_dsets_distinct|ok
+nodsets_packed_zero|true
+without_dsets_distinct_uses_agg|ok
+without_dsets_plain_uses_scope|ok

@@ -464,6 +464,21 @@ min_preagg_synced_version(Relation rel)
 }
 
 void
+sift_f2s_commit_lineage_cas(Relation rel, SiftManifestScopeRef *new_ref, const SiftManifestScopeRef *old_ref, SiftExtent *rel_ext, int nrel)
+{
+	bool		applied = false;
+
+	(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {
+		.update_scopes = new_ref, .nupdate_scopes = 1,
+		.expect_scopes = old_ref, .scope_applied = &applied,
+		.release = rel_ext, .nrelease = nrel
+	});
+	if (!applied && (new_ref->flags & SIFT_SCOPEREF_LINEAGE))
+		sift_f2s_release_made_quiet(rel, new_ref, 1);
+	sift_f2s_unnamed_named(rel);
+}
+
+void
 sift_f2s_lineage_prune(Relation rel)
 {
 	SiftColMetaPageData meta;
@@ -539,7 +554,6 @@ sift_f2s_lineage_prune(Relation rel)
 				int			nrel = 0;
 				SiftExtent *rel_ext = sift_part_blocks(old_part, &nrel);
 				SiftManifestScopeRef new_ref = {.scope_ord = SIFT_SCOPE_LINEAGE_ORD, .header_blk = InvalidBlockNumber};
-				volatile bool applied = false;
 
 				if (nkeep > 0)
 				{
@@ -553,13 +567,7 @@ sift_f2s_lineage_prune(Relation rel)
 					hdr.nevents = (uint16) nkeep;
 					new_ref = write_lineage_log(rel, &hdr, kept, nkeep);
 				}
-				(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {
-					.update_scopes = &new_ref, .nupdate_scopes = 1,
-					.expect_scopes = &old_ref, .scope_applied = &applied,
-					.release = rel_ext, .nrelease = nrel
-				});
-				if (!applied && (new_ref.flags & SIFT_SCOPEREF_LINEAGE))
-					sift_f2s_release_made_quiet(rel, &new_ref, 1);
+				sift_f2s_commit_lineage_cas(rel, &new_ref, &old_ref, rel_ext, nrel);
 			}
 			sift_u64set_free(&named);
 		}

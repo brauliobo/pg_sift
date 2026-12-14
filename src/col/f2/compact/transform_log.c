@@ -618,6 +618,20 @@ sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int
 }
 
 void
+sift_transform_commit(Relation rel, SiftTransformPrepared *prep)
+{
+	if (prep == NULL)
+		return;
+	if (prep->active)
+		sift_f2s_unnamed_named(rel);
+	if (prep->new_events != NULL)
+		pfree(prep->new_events);
+	if (prep->old_ext != NULL)
+		pfree(prep->old_ext);
+	memset(prep, 0, sizeof(*prep));
+}
+
+void
 sift_transform_abort(Relation rel, SiftTransformPrepared *prep)
 {
 	if (prep == NULL)
@@ -629,6 +643,7 @@ sift_transform_abort(Relation rel, SiftTransformPrepared *prep)
 		sift_f2s_release_made_quiet(rel, &ref, 1);
 		if (prep->nnew_events > 0 && prep->new_events != NULL)
 			sift_f2s_release_made_quiet(rel, prep->new_events, prep->nnew_events);
+		sift_f2s_unnamed_named(rel);
 		prep->active = false;
 	}
 	if (prep->new_events != NULL)
@@ -755,7 +770,6 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version)
 	SiftManifestScopeRef new_ref = {.scope_ord = SIFT_SCOPE_LINEAGE_ORD, .header_blk = InvalidBlockNumber};
 	SiftExtent *rel_ext = NULL;
 	int			nrel = 0;
-	volatile bool applied = false;
 	uint64		retired_seq;
 
 	if (!sift_transform_find_lineage_ref(rel, &meta, &old_ref) || !sift_transform_read_root(rel, &rv) || rv.dir_hdr.ndir == 0)
@@ -822,13 +836,7 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version)
 			pfree(kout);
 		}
 		(void) sift_transform_part_blocks(rel, old_part, new_part, &rel_ext, &nrel);
-		(void) sift_manifest_commit_directory(rel, &(SiftManifestEdit) {
-			.update_scopes = &new_ref, .nupdate_scopes = 1,
-			.expect_scopes = &old_ref, .scope_applied = &applied,
-			.release = rel_ext, .nrelease = nrel
-		});
-		if (!applied && (new_ref.flags & SIFT_SCOPEREF_LINEAGE))
-			sift_f2s_release_made_quiet(rel, &new_ref, 1);
+		sift_f2s_commit_lineage_cas(rel, &new_ref, &old_ref, rel_ext, nrel);
 		if (rel_ext != NULL)
 			pfree(rel_ext);
 	}

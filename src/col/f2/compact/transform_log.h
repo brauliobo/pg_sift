@@ -306,6 +306,7 @@ extern SiftTransformDraft sift_transform_draft_clone(const SiftTransformDraft *s
 extern void sift_transform_draft_free(SiftTransformDraft *d);
 
 extern SiftTransformPrepared sift_transform_prepare_batch(Relation rel, const SiftTransformDraft *drafts, int ndrafts);
+extern void sift_transform_commit(Relation rel, SiftTransformPrepared *prep);
 extern void sift_transform_abort(Relation rel, SiftTransformPrepared *prep);
 
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
