@@ -279,14 +279,17 @@ UPDATE t_facts SET doc = (
 ) WHERE id = 1;
 SELECT * FROM two_stream_check(two_stream_query('month', 'f.dim'), 3);
 
--- An unusually wide fact switches to the ordinary two-level executor.
+-- A wide fact (>64 groups) grows dynamically and stays streamed, unless the memory budget is exhausted.
 INSERT INTO t_lmap
 SELECT 'a', 'wide' || g, 'a', 'm' || g, NULL FROM generate_series(1, 70) g;
 UPDATE t_facts SET doc = (
   SELECT jsonb_build_object('items', jsonb_agg(jsonb_build_object('cat', 'wide' || g, 'sub', 'a', 'pol', 'pos', 'score', 8)))
   FROM generate_series(1, 70) g
 ) WHERE id = 1;
+SELECT * FROM two_stream_check(two_stream_query('month', 'f.dim'), 3);
+SET work_mem = '64kB';
 SELECT * FROM two_stream_check(two_stream_query('month', 'f.dim'), 0);
+RESET work_mem;
 
 CREATE FUNCTION two_stream_error(q text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
