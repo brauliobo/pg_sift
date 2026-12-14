@@ -7,7 +7,9 @@
 #include "common/int.h"
 #include "miscadmin.h"
 
+#include "core/bounds.h"
 #include "core/f1/lane.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/f1/store/store.h"
 #include "core/f1/store/int.h"
 #include "core/visibility/visibility.h"
@@ -189,6 +191,19 @@ relocation_page_type(const SiftSegEntry *entry, BlockNumber blk, bool data)
 
 /* Give a copied page its new generation and point the block numbers it holds at the fresh runs. */
 static void
+relocate_pjdir_page(Page page, const SiftRelocMap *map)
+{
+	PairJournalPageSummaryV1 *ents = SIFT_PJDIR_ENTS(page);
+
+	sift_phase_visit(sift_resource_id(col_journal_dir, relocate_pjdir_page_visits, count));
+	for (uint16 k = 0; k < SiftLaneHead(page)->nrecs; k++)
+	{
+		ents[k].block = sift_store_relocated_block(ents[k].block, map);
+		ents[k].next = sift_store_relocated_block(ents[k].next, map);
+	}
+}
+
+static void
 relocation_remap(Page page, SiftPageType type, uint64 gen, const RelocPlan *plan)
 {
 	SiftPageGetOpaque(page)->gen = gen;
@@ -215,7 +230,11 @@ relocation_remap(Page page, SiftPageType type, uint64 gen, const RelocPlan *plan
 		}
 	}
 	else if (type == SIFT_PT_WBUFDATA)
+	{
 		SiftLaneHead(page)->next = sift_store_relocated_block(SiftLaneHead(page)->next, &plan->map);
+		if ((SiftLaneHead(page)->flags & SIFT_WBUFPAGE_PJDIR) != 0)
+			relocate_pjdir_page(page, &plan->map);
+	}
 }
 
 /*

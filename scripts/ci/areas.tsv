@@ -82,7 +82,7 @@
 ^(test/fuzz/(shapes_matrix|surface_sweep)|scripts/run/surface\.allow)	^shapes-(matrix|surface)$|{ci}
 ^test/isolation/	^isolation|{ci}
 ^src/(col/f2/(cube|scope)/|core/f2/fsm/reclaim\.c$)	^isolation|^installcheck-col/scope_churn_wa$
-^src/core/f1/tomb/	fast:{compat}|{cheap}|^installcheck-agg/scope/pair_journal_pages$
+^src/core/f1/(tomb/|relocate\.c$)	fast:{compat}|{cheap}|^installcheck-(agg/scope/pair_journal_pages|col/f2/f23_pair_journal_dir)$
 ^src/core/f2/fsm/	fast:^isolation|^installcheck-col/(scope_churn_wa|compact_wa_and_lookup_carry)$|^installcheck-col/f2/(packed_release|tail_rehome|fsm_budget|fsm_minimum)$|{lifecycle}
 ^src/core/f2/manifest/	fast:{compat}|{cheap}|^installcheck-col/f2/(derived_delta_inputs|pack_many_partitions|packed_release)$|^tap-shell-col/f2/build_granule_spans$|{lifecycle}
 # the fast tier: the tests of the area of a source file (the stack above it, and the other versions, run on the push to main)

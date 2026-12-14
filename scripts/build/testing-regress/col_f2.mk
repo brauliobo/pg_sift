@@ -89,6 +89,7 @@ TESTING_REGRESS += col/f2/f23_derived_dir_v3
 TESTING_REGRESS += col/f2/f23_scope_dset_lazy
 TESTING_REGRESS += col/f2/f23_scope_pair_ckpt_v2
 TESTING_REGRESS += col/f2/f23_scope_extrema_entmonth
+TESTING_REGRESS += col/f2/f23_pair_journal_dir
 TESTING_REGRESS += col/f2/f2src_vis_fence
 TESTING_REGRESS += col/f2/filtered_union_exact
 TESTING_REGRESS += col/f2/float_zones

@@ -80,6 +80,7 @@ tomb_unread(SiftTombLog *t, uint64 gen, BlockNumber hdr)
 {
 	t->gen = gen;
 	t->hdr = hdr;
+	t->dir_head = t->dir_tail = InvalidBlockNumber;
 	t->synced = 0;
 	t->last = InvalidBlockNumber;
 	t->lastcnt = 0;
@@ -119,6 +120,7 @@ tomb_follow(SiftTombLog *t, const SiftSegEntry *e)
 	t->seqbase += t->synced;
 	t->gen = e->gen;
 	t->hdr = e->header_blk;
+	t->dir_head = t->dir_tail = InvalidBlockNumber;
 	t->synced = 0;
 	t->last = InvalidBlockNumber;
 	t->lastcnt = 0;
@@ -407,6 +409,8 @@ tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint6
 	*n = SIFT_TOMB_HDR(BufferGetPage(buf))->nentries;
 	t->published = *n;
 	t->head = SiftLaneHdr(BufferGetPage(buf))->lanes[0].head;
+	t->dir_head = SiftLaneHdr(BufferGetPage(buf))->lanes[SIFT_TOMB_DIR_LANE].head;
+	t->dir_tail = SiftLaneHdr(BufferGetPage(buf))->lanes[SIFT_TOMB_DIR_LANE].tail;
 	/* a header written before the completeness record has fewer used bytes, and the bytes past them are whatever the page held: it says nothing. Likewise for the key journal record */
 	if (SiftPageGetUsed(BufferGetPage(buf)) >= MAXALIGN(sizeof(SiftWbufHeaderData)) + SIFT_TOMB_HDR_NOKEYS)
 		t->chan = SIFT_TOMB_HDR(BufferGetPage(buf))->chan;

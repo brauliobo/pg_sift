@@ -10,6 +10,7 @@
 #include "portability/instr_time.h"
 #include "utils/rel.h"
 
+#include "core/bounds.h"
 #include "core/cmp.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/f1/tomb/dv.h"
@@ -62,11 +63,22 @@ tomb_prepare(Relation rel, SiftTombLog *log, const SiftSegEntry *e, BlockNumber 
 	append.count = fit_whole(ents, n, SIFT_TOMB_CAP - used);
 	if (append.count == 0)
 	{
-		BlockNumber *next = log && SIFT_TOMB_IS_JOURNAL(ents->kind) ? tomb_journal_seal(log, e->gen, append.tail) : NULL;
+		PairJournalPageSummaryV1 sum;
+		bool		seal_dir = log == NULL || log->keys.lineage != 0 || SIFT_TOMB_IS_JOURNAL(ents->kind);
 
+		if (seal_dir)
+		{
+			Page		curp = BufferGetPage(append.tail);
+
+			sum = tomb_journal_make_summary(BufferGetBlockNumber(append.tail), InvalidBlockNumber,
+											SIFT_TOMB_ENTS(curp), SIFT_TOMB_PAGE(curp)->nent);
+		}
 		append.tail = sift_lane_grow(rel, e->gen, e->header_blk, lane, append.tail, SIFT_TOMB_PAGE_INIT, PG_UINT32_MAX, NULL, NULL, &crossed);
-		if (next)
-			*next = BufferGetBlockNumber(append.tail);
+		if (seal_dir)
+		{
+			sum.next = BufferGetBlockNumber(append.tail);
+			tomb_journal_dir_append(rel, log, e->gen, e->header_blk, &sum);
+		}
 		append.count = fit_whole(ents, n, SIFT_TOMB_CAP);
 	}
 	append.head = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_EXCLUSIVE);
@@ -185,6 +197,42 @@ swap_tomb(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
 			dir->segs[i] = a->fresh;
 }
 
+static void
+tomb_collect_dir_extents(Relation rel, const SiftSegEntry *e, SiftExtent **ext, int *next)
+{
+	SiftWbufHeaderData hdr;
+	BlockNumber blk,
+				visited = 0;
+	int			cap;
+
+	sift_phase_visit(sift_resource_id(col_journal_dir, tomb_collect_dir_extents_visits, count));
+	sift_lane_read_header(rel, e, &hdr);
+	blk = hdr.lanes[SIFT_TOMB_DIR_LANE].head;
+	if (!BlockNumberIsValid(blk))
+		return;
+	cap = *next + (int) hdr.lanes[SIFT_TOMB_DIR_LANE].npages;
+	*ext = repalloc(*ext, Max(cap, 64) * sizeof(SiftExtent));
+	while (BlockNumberIsValid(blk))
+	{
+		Buffer		buf = sift_lane_read_locked(rel, blk, BUFFER_LOCK_SHARE);
+
+		sift_store_check_page(rel, buf, SIFT_PT_WBUFDATA, e->gen);
+		if (++visited > 4096 && visited > RelationGetNumberOfBlocks(rel))
+		{
+			UnlockReleaseBuffer(buf);
+			corrupt(rel, "The pair journal directory pages form a loop.");
+		}
+		if (*next >= cap)
+		{
+			UnlockReleaseBuffer(buf);
+			corrupt(rel, "Pair journal directory page count exceeds its header.");
+		}
+		(*ext)[(*next)++] = (SiftExtent) {blk, 1};
+		blk = SiftLaneHead(BufferGetPage(buf))->next;
+		UnlockReleaseBuffer(buf);
+	}
+}
+
 /*
  * The entries appended to the segment e since the log was read to its end, in the order of the log, appended to the segment fresh a page at a time: n of them, and the extents
  * of the pages they were on. A page of entries is all that is held, however long the tail the appenders left.
@@ -236,6 +284,7 @@ tomb_move_tail(Relation rel, const SiftSegEntry *e, const SiftTombLog *t, const 
 		*n += m;
 		from = 0;
 	}
+	tomb_collect_dir_extents(rel, e, ext, next);
 }
 
 /* The extents of the pages of the segment e up to the page last that the cache of the log read to (the header page included): what the swap releases of the old log, found with the appenders at work */
@@ -268,6 +317,46 @@ sift_tomb_rewrite(Relation rel, SiftTombLog *t, SiftTombKeep keep, void *arg)
 	return sift_tomb_rewrite_dv(rel, t, keep, NULL, arg);
 }
 
+static void
+rewrite_dir_push(Relation rel, uint64 gen, const PairJournalPageSummaryV1 *sum,
+				 Buffer *dir_buf, BlockNumber *dir_head, BlockNumber *dir_tail, uint32 *dir_npages)
+{
+	sift_phase_visit(sift_resource_id(col_journal_dir, rewrite_dir_push_visits, count));
+	if (BufferIsValid(*dir_buf) && SiftLaneHead(BufferGetPage(*dir_buf))->nrecs < SIFT_PJDIR_CAP)
+	{
+		SiftXlog	state = sift_xlog_start(rel);
+		Page		dp = sift_xlog_register(&state, *dir_buf, 0);
+		uint16		n = SiftLaneHead(dp)->nrecs;
+
+		SIFT_PJDIR_ENTS(dp)[n] = *sum;
+		SiftLaneHead(dp)->nrecs = n + 1;
+		SiftPageSetUsed(dp, SIFT_PJDIR_INIT + (n + 1) * sizeof(PairJournalPageSummaryV1));
+		sift_xlog_finish(&state);
+		return;
+	}
+	{
+		Buffer		ndb = sift_alloc_page(rel, SIFT_PT_WBUFDATA, gen);
+		SiftXlog	state = sift_xlog_start(rel);
+		Page		np = sift_xlog_register(&state, ndb, 0);
+		Page		op = BufferIsValid(*dir_buf) ? sift_xlog_register(&state, *dir_buf, 0) : NULL;
+
+		tomb_journal_dir_init_page(np);
+		SIFT_PJDIR_ENTS(np)[0] = *sum;
+		SiftLaneHead(np)->nrecs = 1;
+		SiftPageSetUsed(np, SIFT_PJDIR_INIT + sizeof(PairJournalPageSummaryV1));
+		if (op != NULL)
+			SiftLaneHead(op)->next = BufferGetBlockNumber(ndb);
+		sift_xlog_finish(&state);
+		if (BufferIsValid(*dir_buf))
+			UnlockReleaseBuffer(*dir_buf);
+		else
+			*dir_head = BufferGetBlockNumber(ndb);
+		*dir_tail = BufferGetBlockNumber(ndb);
+		(*dir_npages)++;
+		*dir_buf = ndb;
+	}
+}
+
 /* One build of the new segment; *replaced is set, and nothing switched in, when another rewrite replaced the segment while this one was built */
 static uint64
 rewrite_once(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv keep_dv, void *arg, bool *replaced)
@@ -277,10 +366,14 @@ rewrite_once(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv kee
 	uint64		gen,
 				kept = 0;
 	Buffer		hbuf,
-				prev = InvalidBuffer;
+				prev = InvalidBuffer,
+				dir_buf = InvalidBuffer;
 	BlockNumber head = InvalidBlockNumber,
-				last;
+				last,
+				dir_head = InvalidBlockNumber,
+				dir_tail = InvalidBlockNumber;
 	uint32		npages = 0,
+				dir_npages = 0,
 				ntail;
 	SiftExtent *rel_ext;
 	int			nrel,
@@ -349,7 +442,17 @@ rewrite_once(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv kee
 			SIFT_TOMB_PAGE(pp)->next = BufferGetBlockNumber(nb);
 		sift_xlog_finish(&state);
 		if (BufferIsValid(prev))
+		{
+			if (t->keys.lineage != 0)
+			{
+				Page		prevp = BufferGetPage(prev);
+				PairJournalPageSummaryV1 sum = tomb_journal_make_summary(BufferGetBlockNumber(prev), BufferGetBlockNumber(nb),
+																		 SIFT_TOMB_ENTS(prevp), SIFT_TOMB_PAGE(prevp)->nent);
+
+				rewrite_dir_push(rel, gen, &sum, &dir_buf, &dir_head, &dir_tail, &dir_npages);
+			}
 			UnlockReleaseBuffer(prev);
+		}
 		else
 			head = BufferGetBlockNumber(nb);
 		prev = nb;
@@ -371,6 +474,8 @@ rewrite_once(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv kee
 	}
 	last = BufferGetBlockNumber(prev);
 	UnlockReleaseBuffer(prev);
+	if (BufferIsValid(dir_buf))
+		UnlockReleaseBuffer(dir_buf);
 	{
 		SiftXlog state = sift_xlog_start(rel);
 		Page		hp = sift_xlog_register(&state, hbuf, 0);
@@ -378,6 +483,7 @@ rewrite_once(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv kee
 		sift_lane_init_header(hp, gen, head, 1);
 		SiftLaneHdr(hp)->lanes[0].tail = last;
 		SiftLaneHdr(hp)->lanes[0].npages = npages;
+		SiftLaneHdr(hp)->lanes[SIFT_TOMB_DIR_LANE] = (SiftLaneData) {dir_head, dir_tail, dir_npages};
 		SIFT_TOMB_HDR(hp)->magic = SIFT_TOMB_MAGIC;
 		SIFT_TOMB_HDR(hp)->nentries = kept;
 		SIFT_TOMB_HDR(hp)->chan = t->chan;

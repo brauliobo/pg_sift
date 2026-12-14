@@ -608,7 +608,7 @@ sift_conn_tags_add(SiftConnTags *t, const int64 *keys, uint32 nkeys)
 		uint16 tag = sift_conn_key_tag(keys[i]);
 
 		t->map[tag / 8] |= 1 << (tag % 8);
-		t->page_tags |= sift_journal_bit(tag);
+		sift_journal_tag_set(t->page_tags, tag);
 	}
 }
 
@@ -730,11 +730,11 @@ journal_keys(Relation index, SiftTombLog *log, const SiftConnStamp *stamp, uint3
 	SiftMemTracker mt_col_conn_changed;
 
 	sift_mem_init_sub(&mt_col_conn_changed, "col_conn_changed", walkcx, false, 32 * 1024);
-	if (tags != NULL)
+	if (tags != NULL || adds)
 	{
-		const bool filter = !tags->fill && !tags->all && tags->att == SIFT_TOMB_KEYS_TAGATT(log->keys.flags);
+		const bool filter = tags != NULL && !tags->fill && !tags->all && tags->att == SIFT_TOMB_KEYS_TAGATT(log->keys.flags);
 
-		pages = sift_journal_begin(index, log, stamp->xmin, filter ? tags->page_tags : PG_UINT64_MAX, walkcx);
+		pages = sift_journal_begin(index, log, stamp->xmin, filter ? tags->page_tags : NULL, walkcx);
 	}
 	else
 		sift_tomb_key_begin(&walk, sift_col_log(index), SIFT_TOMB_KEYS_KEY, walkcx);

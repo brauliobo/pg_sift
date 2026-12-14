@@ -152,6 +152,8 @@ typedef struct SiftTombLog
 	uint64		gen;
 	BlockNumber hdr;
 	BlockNumber head;
+	BlockNumber dir_head;
+	BlockNumber dir_tail;
 	uint64		published;
 	struct SiftJournalPages *journal_pages;
 	uint64		synced;
@@ -185,15 +187,58 @@ typedef struct SiftTombLog
 	MemoryContextCallback cleanup;	/* closes the temp files of the runs when the context of the log is deleted */
 } SiftTombLog;
 
+#define SIFT_TOMB_DIR_LANE		1
+#define SIFT_PJDIR_MAGIC		0x504A4431U	/* "PJD1" */
+#define SIFT_PJDIR_VERSION		1
+#define SIFT_PJ_TAG_WORDS		4
+#define SIFT_PJ_SUM_UNTAGGED	0x0001U
+#define SIFT_PJ_SUM_WIDE_XID	0x0002U
+
+typedef struct PairJournalPageSummaryV1
+{
+	BlockNumber block;
+	BlockNumber next;
+	TransactionId min_xid;
+	TransactionId max_xid;
+	uint16		nent;
+	uint16		jcount;
+	uint32		flags;
+	uint64		tag_bits[SIFT_PJ_TAG_WORDS];
+} PairJournalPageSummaryV1;
+
+typedef struct SiftPairJrnlDirPage
+{
+	SiftLanePageHead head;
+	uint32		magic;
+	uint16		version;
+	uint16		reserved;
+} SiftPairJrnlDirPage;
+
+#define SIFT_PJDIR_INIT			MAXALIGN(sizeof(SiftPairJrnlDirPage))
+#define SIFT_PJDIR_PAGE(page)	((SiftPairJrnlDirPage *) SiftPageGetData(page))
+#define SIFT_PJDIR_ENTS(page)	((PairJournalPageSummaryV1 *) (SiftPageGetData(page) + SIFT_PJDIR_INIT))
+#define SIFT_PJDIR_CAP			((SIFT_PAGE_PAYLOAD - SIFT_PJDIR_INIT) / sizeof(PairJournalPageSummaryV1))
+
+StaticAssertDecl(sizeof(PairJournalPageSummaryV1) == 56, "PairJournalPageSummaryV1 is 56 bytes");
+StaticAssertDecl(sizeof(SiftPairJrnlDirPage) == 16, "SiftPairJrnlDirPage is 16 bytes");
+
 typedef struct SiftJournalWalk SiftJournalWalk;
 
-extern SiftJournalWalk *sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, uint64 tags, MemoryContext cx);
+extern SiftJournalWalk *sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, const uint64 *tag_bits, MemoryContext cx);
 extern const SiftTomb *sift_journal_next(SiftJournalWalk *walk);
 
-static inline uint64
-sift_journal_bit(uint16 tag)
+static inline void
+sift_journal_tag_set(uint64 bits[SIFT_PJ_TAG_WORDS], uint16 tag)
 {
-	return UINT64CONST(1) << (tag % 64);
+	uint32		b = tag & 255U;
+
+	bits[b >> 6] |= UINT64CONST(1) << (b & 63U);
+}
+
+static inline bool
+sift_journal_tag_overlaps(const uint64 a[SIFT_PJ_TAG_WORDS], const uint64 b[SIFT_PJ_TAG_WORDS])
+{
+	return ((a[0] & b[0]) | (a[1] & b[1]) | (a[2] & b[2]) | (a[3] & b[3])) != 0;
 }
 
 /* The log of a relation that has none yet: cxt holds what it caches, dir is the owner's directory copy */

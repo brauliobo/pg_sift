@@ -89,33 +89,35 @@ sift_test_journal_work(PG_FUNCTION_ARGS)
 }
 #endif
 
-typedef struct JournalPage
+typedef struct JournalPageSlot
 {
-	uint64 gen;
-	BlockNumber block;
-	BlockNumber next;
-	uint32 count;
-	TransactionId low;
-	TransactionId high;
-	uint64 tags;
-} JournalPage;
+	uint64		gen;
+	PairJournalPageSummaryV1 sum;
+} JournalPageSlot;
 
 typedef struct SiftJournalPages
 {
-	JournalPage page[512];
+	uint64		gen;
+	uint64		synced_published;
+	BlockNumber dir_blk;
+	uint16		dir_pos;
+	JournalPageSlot page[512];
 } SiftJournalPages;
 
 struct SiftJournalWalk
 {
-	Relation rel;
+	Relation	rel;
 	SiftJournalPages *pages;
-	uint64 gen;
-	uint64 remaining;
-	uint64 tags;
+	uint64		gen;
+	uint64		remaining;
+	uint64		tag_bits[SIFT_PJ_TAG_WORDS];
+	bool		has_tags;
 	TransactionId xmin;
 	BlockNumber block;
-	uint32 ordinal;
-	uint32 pos;
+	BlockNumber dir_blk;
+	uint16		dir_pos;
+	uint32		ordinal;
+	uint32		pos;
 	SiftTombPageRead read;
 };
 
@@ -124,65 +126,317 @@ journal_pages(SiftTombLog *log)
 {
 	sift_phase_visit(sift_resource_id(col_journal_prune, journal_pages_visits, count));
 	if (!log->journal_pages)
+	{
 		log->journal_pages = MemoryContextAllocZero(log->cxt, sizeof(SiftJournalPages));
+		log->journal_pages->dir_blk = InvalidBlockNumber;
+	}
 	return log->journal_pages;
 }
 
+static void
+journal_dir_validate(Relation rel, Buffer buf, uint64 gen, BlockNumber blk)
+{
+	Page		p = BufferGetPage(buf);
+	const SiftPairJrnlDirPage *dp = SIFT_PJDIR_PAGE(p);
+
+	sift_store_check_page(rel, buf, SIFT_PT_WBUFDATA, gen);
+	if (SiftPageGetUsed(p) < SIFT_PJDIR_INIT || !(dp->head.flags & SIFT_WBUFPAGE_PJDIR) ||
+		dp->magic != SIFT_PJDIR_MAGIC || dp->version != SIFT_PJDIR_VERSION ||
+		dp->head.nrecs > SIFT_PJDIR_CAP ||
+		SiftPageGetUsed(p) < SIFT_PJDIR_INIT + dp->head.nrecs * sizeof(PairJournalPageSummaryV1))
+		corrupt(rel, "Pair journal directory page %u is damaged.", blk);
+}
+
+static void
+journal_pages_store(SiftJournalPages *pages, uint64 gen, const PairJournalPageSummaryV1 *sum)
+{
+	JournalPageSlot *slot = &pages->page[sum->block % lengthof(pages->page)];
+
+	slot->gen = gen;
+	slot->sum = *sum;
+}
+
+static void
+journal_dir_sync(Relation rel, const SiftTombLog *log, SiftJournalPages *pages)
+{
+	BlockNumber blk;
+	uint32		visited = 0;
+
+	sift_phase_visit(sift_resource_id(col_journal_dir, journal_dir_sync_visits, count));
+
+	if (pages->gen != log->gen)
+	{
+		pages->gen = log->gen;
+		pages->dir_blk = log->dir_head;
+		pages->dir_pos = 0;
+		pages->synced_published = 0;
+	}
+	else if (!BlockNumberIsValid(pages->dir_blk) && BlockNumberIsValid(log->dir_head))
+	{
+		pages->dir_blk = log->dir_head;
+		pages->dir_pos = 0;
+	}
+	if (!BlockNumberIsValid(pages->dir_blk) ||
+		(pages->dir_blk == log->dir_tail && pages->synced_published == log->published))
+		return;
+	blk = pages->dir_blk;
+	while (BlockNumberIsValid(blk))
+	{
+		Buffer		buf = sift_lane_read_locked(rel, blk, BUFFER_LOCK_SHARE);
+		const SiftPairJrnlDirPage *dp;
+		const PairJournalPageSummaryV1 *ents;
+		uint16		nrecs;
+		BlockNumber next;
+
+		CHECK_FOR_INTERRUPTS();
+		if (++visited > 4096 && visited > RelationGetNumberOfBlocks(rel))
+		{
+			UnlockReleaseBuffer(buf);
+			corrupt(rel, "The pair journal directory chain forms a loop.");
+		}
+		journal_dir_validate(rel, buf, log->gen, blk);
+		dp = SIFT_PJDIR_PAGE(BufferGetPage(buf));
+		ents = SIFT_PJDIR_ENTS(BufferGetPage(buf));
+		nrecs = dp->head.nrecs;
+		next = dp->head.next;
+		for (uint16 i = pages->dir_pos; i < nrecs; i++)
+			journal_pages_store(pages, log->gen, &ents[i]);
+		UnlockReleaseBuffer(buf);
+		if (BlockNumberIsValid(next))
+		{
+			blk = next;
+			pages->dir_blk = next;
+			pages->dir_pos = 0;
+		}
+		else
+		{
+			pages->dir_blk = blk;
+			pages->dir_pos = nrecs;
+			break;
+		}
+	}
+	pages->synced_published = log->published;
+}
+
 SiftJournalWalk *
-sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, uint64 tags, MemoryContext cx)
+sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, const uint64 *tag_bits, MemoryContext cx)
 {
 	sift_phase_visit(sift_resource_id(col_journal_prune, journal_begin_visits, count));
 	SiftJournalWalk *w = MemoryContextAllocZero(cx, sizeof(*w));
 
 	w->pages = journal_pages(log);
+	journal_dir_sync(rel, log, w->pages);
 	w->gen = log->gen;
 	w->rel = rel;
 	w->remaining = log->published;
 	w->block = log->head;
+	w->dir_blk = log->dir_head;
 	w->xmin = xmin;
-	w->tags = tags;
+	if (tag_bits != NULL)
+	{
+		w->has_tags = true;
+		memcpy(w->tag_bits, tag_bits, sizeof(w->tag_bits));
+	}
 	return w;
 }
 
-static JournalPage
-journal_summary(uint64 gen, BlockNumber block, BlockNumber next, const SiftTomb *entries, uint32 n)
+static PairJournalPageSummaryV1
+journal_summary(BlockNumber block, BlockNumber next, const SiftTomb *entries, uint32 n)
 {
 	sift_phase_visit(sift_resource_id(col_journal_prune, journal_summary_visits, count));
-	JournalPage page = {.gen = gen,.block = block,.next = next,.count = n,.low = PG_UINT32_MAX};
+	PairJournalPageSummaryV1 s = {.block = block,.next = next,.nent = (uint16) n};
 
 	for (uint32 i = 0; i < n; i++)
 	{
 		const SiftTomb *entry = &entries[i];
-		uint16 tag = SIFT_TOMB_TAG(entry->flags);
+		uint16		tag = SIFT_TOMB_TAG(entry->flags);
 
 		if (!SIFT_TOMB_IS_JOURNAL(entry->kind))
 			continue;
-		page.low = Min(page.low, entry->xid);
-		page.high = Max(page.high, entry->xid);
-		page.tags |= tag ? sift_journal_bit(tag) : PG_UINT64_MAX;
+		s.jcount++;
+		if (TransactionIdIsNormal(entry->xid))
+		{
+			if (!TransactionIdIsNormal(s.min_xid))
+				s.min_xid = s.max_xid = entry->xid;
+			else
+			{
+				if (TransactionIdPrecedes(entry->xid, s.min_xid))
+					s.min_xid = entry->xid;
+				if (TransactionIdFollows(entry->xid, s.max_xid))
+					s.max_xid = entry->xid;
+				if ((uint32) (s.max_xid - s.min_xid) >= (1U << 30))
+					s.flags |= SIFT_PJ_SUM_WIDE_XID;
+			}
+		}
+		else
+			s.flags |= SIFT_PJ_SUM_WIDE_XID;
+		if (tag == 0)
+		{
+			s.flags |= SIFT_PJ_SUM_UNTAGGED;
+			s.tag_bits[0] = s.tag_bits[1] = s.tag_bits[2] = s.tag_bits[3] = PG_UINT64_MAX;
+		}
+		else if (!(s.flags & SIFT_PJ_SUM_UNTAGGED))
+			sift_journal_tag_set(s.tag_bits, tag);
 	}
-	return page;
+	return s;
 }
 
-BlockNumber *
-tomb_journal_seal(SiftTombLog *log, uint64 gen, Buffer tail)
+PairJournalPageSummaryV1
+tomb_journal_make_summary(BlockNumber block, BlockNumber next, const SiftTomb *entries, uint32 n)
 {
-	SiftJournalPages *pages = journal_pages(log);
-	BlockNumber block = BufferGetBlockNumber(tail);
-	Page data = BufferGetPage(tail);
-	JournalPage *page = &pages->page[block % lengthof(pages->page)];
+	return journal_summary(block, next, entries, n);
+}
 
-	*page = journal_summary(gen, block, InvalidBlockNumber, SIFT_TOMB_ENTS(data), SIFT_TOMB_PAGE(data)->nent);
-	return &page->next;
+void
+tomb_journal_dir_init_page(Page page)
+{
+	SiftPairJrnlDirPage *dp;
+
+	sift_lane_init_page(page, SIFT_PJDIR_INIT);
+	dp = SIFT_PJDIR_PAGE(page);
+	dp->head.flags = SIFT_WBUFPAGE_PJDIR;
+	dp->magic = SIFT_PJDIR_MAGIC;
+	dp->version = SIFT_PJDIR_VERSION;
+	dp->reserved = 0;
+}
+
+void
+tomb_journal_dir_append(Relation rel, SiftTombLog *log, uint64 gen, BlockNumber header_blk, const PairJournalPageSummaryV1 *sum)
+{
+	Buffer		hb;
+	Page		hp;
+	BlockNumber dir_tail;
+
+	sift_phase_visit(sift_resource_id(col_journal_dir, tomb_journal_dir_append_visits, count));
+	hb = sift_lane_read_locked(rel, header_blk, BUFFER_LOCK_EXCLUSIVE);
+	hp = BufferGetPage(hb);
+
+	sift_store_check_page(rel, hb, SIFT_PT_WBUFHEADER, gen);
+	if (SiftPageGetUsed(hp) < MAXALIGN(sizeof(SiftWbufHeaderData)) + sizeof(SiftTombHdr) ||
+		SIFT_TOMB_HDR(hp)->keys.lineage == 0)
+	{
+		UnlockReleaseBuffer(hb);
+		return;
+	}
+	dir_tail = SiftLaneHdr(hp)->lanes[SIFT_TOMB_DIR_LANE].tail;
+	if (BlockNumberIsValid(dir_tail))
+	{
+		Buffer		dbuf = sift_lane_read_locked(rel, dir_tail, BUFFER_LOCK_EXCLUSIVE);
+
+		journal_dir_validate(rel, dbuf, gen, dir_tail);
+		if (SiftLaneHead(BufferGetPage(dbuf))->nrecs < SIFT_PJDIR_CAP)
+		{
+			SiftXlog	state;
+			Page		dp;
+			uint16		n;
+
+			UnlockReleaseBuffer(hb);
+			state = sift_xlog_start(rel);
+			dp = sift_xlog_register(&state, dbuf, 0);
+			n = SiftLaneHead(dp)->nrecs;
+			SIFT_PJDIR_ENTS(dp)[n] = *sum;
+			SiftLaneHead(dp)->nrecs = n + 1;
+			SiftPageSetUsed(dp, SIFT_PJDIR_INIT + (n + 1) * sizeof(PairJournalPageSummaryV1));
+			sift_xlog_finish(&state);
+			UnlockReleaseBuffer(dbuf);
+			if (log != NULL)
+				journal_pages_store(journal_pages(log), gen, sum);
+			return;
+		}
+		UnlockReleaseBuffer(dbuf);
+	}
+	UnlockReleaseBuffer(hb);
+	{
+		Buffer		ndb = sift_alloc_page(rel, SIFT_PT_WBUFDATA, gen);
+		Buffer		obuf = InvalidBuffer;
+		SiftXlog	state;
+		Page		np,
+					op = NULL;
+		SiftWbufHeaderData *hd;
+
+		hb = sift_lane_read_locked(rel, header_blk, BUFFER_LOCK_EXCLUSIVE);
+		sift_store_check_page(rel, hb, SIFT_PT_WBUFHEADER, gen);
+		dir_tail = SiftLaneHdr(BufferGetPage(hb))->lanes[SIFT_TOMB_DIR_LANE].tail;
+		if (BlockNumberIsValid(dir_tail))
+		{
+			obuf = sift_lane_read_locked(rel, dir_tail, BUFFER_LOCK_EXCLUSIVE);
+			journal_dir_validate(rel, obuf, gen, dir_tail);
+		}
+		state = sift_xlog_start(rel);
+		np = sift_xlog_register(&state, ndb, 0);
+		hp = sift_xlog_register(&state, hb, 0);
+		if (BufferIsValid(obuf))
+			op = sift_xlog_register(&state, obuf, 0);
+		tomb_journal_dir_init_page(np);
+		SIFT_PJDIR_ENTS(np)[0] = *sum;
+		SiftLaneHead(np)->nrecs = 1;
+		SiftPageSetUsed(np, SIFT_PJDIR_INIT + sizeof(PairJournalPageSummaryV1));
+		if (op != NULL)
+			SiftLaneHead(op)->next = BufferGetBlockNumber(ndb);
+		hd = SiftLaneHdr(hp);
+		if (!BlockNumberIsValid(hd->lanes[SIFT_TOMB_DIR_LANE].head))
+			hd->lanes[SIFT_TOMB_DIR_LANE].head = BufferGetBlockNumber(ndb);
+		hd->lanes[SIFT_TOMB_DIR_LANE].tail = BufferGetBlockNumber(ndb);
+		hd->lanes[SIFT_TOMB_DIR_LANE].npages++;
+		sift_xlog_finish(&state);
+		if (BufferIsValid(obuf))
+			UnlockReleaseBuffer(obuf);
+		UnlockReleaseBuffer(hb);
+		UnlockReleaseBuffer(ndb);
+		if (log != NULL)
+			journal_pages_store(journal_pages(log), gen, sum);
+	}
 }
 
 static bool
-journal_skip(const SiftJournalWalk *w, const JournalPage *page)
+journal_dir_step(SiftJournalWalk *w, PairJournalPageSummaryV1 *out)
 {
-	/* Both endpoints must lie in the same preceding half of the XID ring. */
-	return (w->tags && !(w->tags & page->tags)) ||
-		(TransactionIdIsNormal(page->low) && page->high - page->low < (1U << 31) &&
-		 TransactionIdPrecedes(page->low, w->xmin) && TransactionIdPrecedes(page->high, w->xmin));
+	Buffer		buf;
+	const SiftPairJrnlDirPage *dp;
+	const PairJournalPageSummaryV1 *ents;
+	uint16		nrecs;
+	BlockNumber next;
+
+	if (!BlockNumberIsValid(w->dir_blk))
+		return false;
+	buf = sift_lane_read_locked(w->rel, w->dir_blk, BUFFER_LOCK_SHARE);
+	journal_dir_validate(w->rel, buf, w->gen, w->dir_blk);
+	dp = SIFT_PJDIR_PAGE(BufferGetPage(buf));
+	ents = SIFT_PJDIR_ENTS(BufferGetPage(buf));
+	nrecs = dp->head.nrecs;
+	next = dp->head.next;
+	if (w->dir_pos >= nrecs)
+	{
+		UnlockReleaseBuffer(buf);
+		w->dir_blk = next;
+		w->dir_pos = 0;
+		return false;
+	}
+	*out = ents[w->dir_pos++];
+	journal_pages_store(w->pages, w->gen, out);
+	if (w->dir_pos >= nrecs)
+	{
+		w->dir_blk = next;
+		w->dir_pos = 0;
+	}
+	UnlockReleaseBuffer(buf);
+	return out->block == w->block;
+}
+
+static bool
+journal_skip(const SiftJournalWalk *w, const PairJournalPageSummaryV1 *s)
+{
+	if (s->jcount == 0)
+		return true;
+	if (w->has_tags && !(s->flags & SIFT_PJ_SUM_UNTAGGED) &&
+		!sift_journal_tag_overlaps(w->tag_bits, s->tag_bits))
+		return true;
+	/* Both endpoints must lie in the same preceding arc of the XID ring. */
+	return !(s->flags & SIFT_PJ_SUM_WIDE_XID) &&
+		TransactionIdIsNormal(w->xmin) &&
+		TransactionIdIsNormal(s->min_xid) && TransactionIdIsNormal(s->max_xid) &&
+		(uint32) (s->max_xid - s->min_xid) < (1U << 30) &&
+		TransactionIdPrecedes(s->min_xid, w->xmin) && TransactionIdPrecedes(s->max_xid, w->xmin);
 }
 
 const SiftTomb *
@@ -191,26 +445,35 @@ sift_journal_next(SiftJournalWalk *w)
 	sift_phase_visit(sift_resource_id(col_journal_prune, journal_next_visits, count));
 	while (w->pos == w->read.nent)
 	{
+		JournalPageSlot *slot;
+		PairJournalPageSummaryV1 sum;
+		bool		have_sum;
+
 		if (!w->remaining)
 			return NULL;
-		JournalPage *page = &w->pages->page[w->block % lengthof(w->pages->page)];
-
 		CHECK_FOR_INTERRUPTS();
 		if (!BlockNumberIsValid(w->block) || (++w->ordinal > 4096 && w->ordinal > RelationGetNumberOfBlocks(w->rel)))
 			corrupt(w->rel, "The journal chain does not match its header.");
+		slot = &w->pages->page[w->block % lengthof(w->pages->page)];
+		have_sum = slot->gen == w->gen && slot->sum.block == w->block;
+		if (have_sum)
+			sum = slot->sum;
+		else if (BlockNumberIsValid(w->dir_blk))
+			have_sum = journal_dir_step(w, &sum);
 		/* A successor seals the page. A tail can still grow under the same generation. */
-		if (page->gen == w->gen && page->count && page->block == w->block && BlockNumberIsValid(page->next) &&
-			page->count <= w->remaining && journal_skip(w, page))
+		if (have_sum && sum.nent > 0 && BlockNumberIsValid(sum.next) &&
+			sum.nent <= w->remaining && journal_skip(w, &sum))
 		{
-			w->remaining -= page->count;
-			w->block = page->next;
+			w->remaining -= sum.nent;
+			w->block = sum.next;
 #ifdef SIFT_TESTING
 			pages_skipped++;
 #endif
 			continue;
 		}
 		tomb_read_page(w->rel, w->gen, w->block, 0, false, w->remaining, &w->read);
-		*page = journal_summary(w->gen, w->block, w->read.next, w->read.entries, w->read.nent);
+		sum = journal_summary(w->block, w->read.next, w->read.entries, w->read.nent);
+		journal_pages_store(w->pages, w->gen, &sum);
 		w->read.nent = Min(w->remaining, w->read.nent);
 		w->remaining -= w->read.nent;
 		w->block = w->read.next;

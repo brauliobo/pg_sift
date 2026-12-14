@@ -680,6 +680,11 @@ col.index.retire|object_access.visits|count|observed|col_index/retire
 col.index.retire|read_page.visits|count|observed|col_index/retire
 col.index.retire|write_page.visits|count|observed|col_index/retire
 col.journal.connect|needs_journal.visits|count|observed|col_journal/connect
+col.journal.dir|journal_dir_sync.visits|count|observed|col_journal/dir
+col.journal.dir|relocate_pjdir_page.visits|count|observed|col_journal/dir
+col.journal.dir|rewrite_dir_push.visits|count|observed|col_journal/dir
+col.journal.dir|tomb_collect_dir_extents.visits|count|observed|col_journal/dir
+col.journal.dir|tomb_journal_dir_append.visits|count|observed|col_journal/dir
 col.journal.prune|journal_begin.visits|count|observed|col_journal/prune
 col.journal.prune|journal_next.visits|count|observed|col_journal/prune
 col.journal.prune|journal_pages.visits|count|observed|col_journal/prune
@@ -1623,6 +1628,11 @@ col.index.retire|object_access.visits|count|
 col.index.retire|read_page.visits|count|
 col.index.retire|write_page.visits|count|
 col.journal.connect|needs_journal.visits|count|
+col.journal.dir|journal_dir_sync.visits|count|
+col.journal.dir|relocate_pjdir_page.visits|count|
+col.journal.dir|rewrite_dir_push.visits|count|
+col.journal.dir|tomb_collect_dir_extents.visits|count|
+col.journal.dir|tomb_journal_dir_append.visits|count|
 col.journal.prune|journal_begin.visits|count|
 col.journal.prune|journal_next.visits|count|
 col.journal.prune|journal_pages.visits|count|

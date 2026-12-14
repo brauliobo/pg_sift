@@ -1,0 +1,44 @@
+{
+  "operation": "col.journal",
+  "feature": "Durable sealed-page directory for scope pair journals",
+  "variant": "dir",
+  "entry": "core/f1/tomb/hdr.c@journal_dir_sync",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "dir",
+  "phase": "dir",
+  "participants": "per backend",
+  "owners": [
+    "core/f1/tomb/hdr.c@journal_dir_sync",
+    "core/f1/tomb/hdr.c@tomb_journal_dir_append",
+    "core/f1/tomb/write.c@tomb_collect_dir_extents",
+    "core/f1/tomb/write.c@rewrite_dir_push",
+    "core/f1/relocate.c@relocate_pjdir_page"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "core/f1/tomb/hdr.c@journal_dir_sync",
+  "sites": {
+    "journal_dir_sync.visits": "core/f1/tomb/hdr.c@journal_dir_sync",
+    "tomb_journal_dir_append.visits": "core/f1/tomb/hdr.c@tomb_journal_dir_append",
+    "tomb_collect_dir_extents.visits": "core/f1/tomb/write.c@tomb_collect_dir_extents",
+    "rewrite_dir_push.visits": "core/f1/tomb/write.c@rewrite_dir_push",
+    "relocate_pjdir_page.visits": "core/f1/relocate.c@relocate_pjdir_page"
+  },
+  "resources": [
+    ["journal_dir_sync.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tomb_journal_dir_append.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["tomb_collect_dir_extents.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["rewrite_dir_push.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["relocate_pjdir_page.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_journal/dir",
+  "fixture": "test/sql/col/f2/f23_pair_journal_dir.sql",
+  "path": "Durable sealed-page directory for scope pair journals",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

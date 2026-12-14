@@ -697,6 +697,11 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_core_cache_eviction_find_any_tracked_entry_visits:
 		case SIFT_RESOURCE_core_cache_eviction_col_delta_part_map_ref_visits:
 		case SIFT_RESOURCE_core_cache_eviction_col_delta_part_map_unref_visits:
+		case SIFT_RESOURCE_col_journal_dir_journal_dir_sync_visits:
+		case SIFT_RESOURCE_col_journal_dir_tomb_journal_dir_append_visits:
+		case SIFT_RESOURCE_col_journal_dir_tomb_collect_dir_extents_visits:
+		case SIFT_RESOURCE_col_journal_dir_rewrite_dir_push_visits:
+		case SIFT_RESOURCE_col_journal_dir_relocate_pjdir_page_visits:
 		case SIFT_RESOURCE_col_journal_prune_journal_pages_visits:
 		case SIFT_RESOURCE_col_journal_prune_journal_begin_visits:
 		case SIFT_RESOURCE_col_journal_prune_journal_summary_visits:

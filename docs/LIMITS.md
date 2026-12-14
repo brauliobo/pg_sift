@@ -938,6 +938,11 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.cache.eviction` | `find_any_tracked_entry.visits` | `count` | `observed` | `—` | `report` | `core/cacheindex.h@find_any_tracked_entry` | `core_cache/eviction` |
 | `core.cache.eviction` | `col_delta_part_map_ref.visits` | `count` | `observed` | `—` | `report` | `core/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref` | `core_cache/eviction` |
 | `core.cache.eviction` | `col_delta_part_map_unref.visits` | `count` | `observed` | `—` | `report` | `core/f2/col_delta/overlay.c@sift_col_delta_part_map_unref` | `core_cache/eviction` |
+| `col.journal.dir` | `journal_dir_sync.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_dir_sync` | `col_journal/dir` |
+| `col.journal.dir` | `tomb_journal_dir_append.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@tomb_journal_dir_append` | `col_journal/dir` |
+| `col.journal.dir` | `tomb_collect_dir_extents.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/write.c@tomb_collect_dir_extents` | `col_journal/dir` |
+| `col.journal.dir` | `rewrite_dir_push.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/write.c@rewrite_dir_push` | `col_journal/dir` |
+| `col.journal.dir` | `relocate_pjdir_page.visits` | `count` | `observed` | `—` | `report` | `core/f1/relocate.c@relocate_pjdir_page` | `col_journal/dir` |
 | `col.journal.prune` | `journal_pages.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_pages` | `col_journal/prune` |
 | `col.journal.prune` | `journal_begin.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@sift_journal_begin` | `col_journal/prune` |
 | `col.journal.prune` | `journal_summary.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_summary` | `col_journal/prune` |

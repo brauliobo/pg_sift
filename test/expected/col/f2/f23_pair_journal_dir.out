@@ -1,0 +1,33 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+t
+OK
+SET
+t
+t
+OK
+OK
+BEGIN
+INSERT 0 1
+t
+COMMIT
+OK
+t
+t
+t
+t
+t
+t
+OK
+SET
+t
+t
+OK
+OK
+SET
+t
+t
+OK
+t
+t
+t

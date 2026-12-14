@@ -161,14 +161,22 @@ scope_part_cost(Relation rel, uint64 len, bool inline_section)
 static void
 enable_measure_only(Relation rel, uint32 smeta_flags)
 {
+	uint64		add = (smeta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 ? SIFT_F21_L1_MEAS_ONLY : 0;
+	uint16		minor;
+
 	if (RelationGetNumberOfBlocks(rel) == 0 || !sift_meta_is_f2(rel))
 		return;
-	if ((smeta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 &&
-		(sift_col_meta_read(rel).common.compat_flags & SIFT_F21_L1_MEAS_ONLY) == 0)
-		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, SIFT_F21_L1_MEAS_ONLY);
-	if ((smeta_flags & SIFT_SMETA_NATIVE_V3) != 0 &&
-		(sift_col_meta_read(rel).common.compat_flags & SIFT_F23_SCOPE_NATIVE) == 0)
-		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_SCOPE_NATIVE);
+	minor = sift_meta_resolve_minor(rel);
+	if (smeta_flags & SIFT_SMETA_NATIVE_V3)
+		add |= SIFT_F23_SCOPE_NATIVE;
+	if (minor >= SIFT_F2_FMT_2_1 || (add & SIFT_F23_SCOPE_NATIVE))
+	{
+		add |= SIFT_F23_PAIR_JOURNAL;
+		if (minor < SIFT_F2_FMT_2_3 || (sift_col_meta_read(rel).common.compat_flags & add) != add)
+			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, add);
+	}
+	else if (add != 0 && (sift_col_meta_read(rel).common.compat_flags & add) != add)
+		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add);
 }
 
 static SiftManifestScopeRef write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old, uint64 gen,
@@ -202,12 +210,11 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	cost += sift_part_write_cost(rel, pages, ninline) + storage->publication_cost;
 	if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
 		return (SiftManifestScopeRef) {0};
-	const uint64 compat = SIFT_F21_SCOPE_COW_V2 |
+	const uint64 compat = SIFT_F21_SCOPE_COW_V2 | SIFT_F23_PAIR_JOURNAL |
 		((flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 ? SIFT_F21_L1_MEAS_ONLY : 0) |
 		((flags & SIFT_SMETA_NATIVE_V3) != 0 ? SIFT_F23_SCOPE_NATIVE : 0);
-	const uint16 target_minor = (flags & SIFT_SMETA_NATIVE_V3) != 0 ? SIFT_F2_FMT_2_3 : SIFT_F2_FMT_2_1;
 
-	sift_col_meta_upgrade_minor(rel, target_minor, compat);
+	sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, compat);
 	if (gen == 0)
 		gen = sift_manifest_new_gen(rel, 1);
 	sift_scope_cow_write(rel, storage->build, packed, dir);
@@ -549,8 +556,9 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 	root.hdr.owner_gen = gen;
 	root.hdr.first_gen = sift_manifest_new_gen(rel, root.hdr.nextents);
 	root.extents = palloc0(root.hdr.nextents * sizeof(*root.extents));
-	if (sift_meta_resolve_minor(rel) < SIFT_F2_FMT_2_2)
-		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_2, 0);
+	if (sift_meta_resolve_minor(rel) < SIFT_F2_FMT_2_3 ||
+		(sift_col_meta_read(rel).common.compat_flags & SIFT_F23_PAIR_JOURNAL) == 0)
+		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_PAIR_JOURNAL);
 	for (uint32 c = 0; c < tree.nchunks; c++)
 	{
 		ScopeKeyRangeChunk *ch = &chunks[c];
