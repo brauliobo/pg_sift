@@ -191,9 +191,11 @@ read_range(const SiftStructRead *read, const uint8 *lo, const uint8 *hi, bool pa
 
 
 static SiftManifestRead
-read_range_guarded(Relation rel, const uint8 *lo, const uint8 *hi, bool pack, SiftColMetaPageData *page)
+read_range_guarded(Relation rel, const uint8 *lo, const uint8 *hi, bool pack, SiftColMetaPageData *page,
+				   SiftManifestScopeRef **scopes, int *nscopes)
 {
 	SiftStructRead read;
+	SiftColMetaPageData meta;
 	SiftManifestRead out;
 
 #ifdef SIFT_TESTING
@@ -203,7 +205,11 @@ read_range_guarded(Relation rel, const uint8 *lo, const uint8 *hi, bool pack, Si
 	sift_struct_read_begin(rel, &read);
 	PG_TRY();
 	{
-		out = read_range(&read, lo, hi, pack, page);
+		out = read_range(&read, lo, hi, pack, &meta);
+		if (page != NULL)
+			*page = meta;
+		if (scopes != NULL)
+			*scopes = sift_manifest_read_scopes(rel, &meta, nscopes);
 	}
 	PG_FINALLY();
 	{
@@ -218,21 +224,21 @@ uint64 sift_test_manifest_full_reads;
 #endif
 
 SiftManifestRead
-sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page)
+sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page, SiftManifestScopeRef **scopes, int *nscopes)
 {
-	return read_range_guarded(rel, NULL, NULL, false, page);
+	return read_range_guarded(rel, NULL, NULL, false, page, scopes, nscopes);
 }
 
 SiftManifestRead
 sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
 {
-	return read_range_guarded(rel, lo, hi, false, NULL);
+	return read_range_guarded(rel, lo, hi, false, NULL, NULL, NULL);
 }
 
 SiftManifestRead
 sift_manifest_read_packable(Relation rel)
 {
-	return read_range_guarded(rel, NULL, NULL, true, NULL);
+	return read_range_guarded(rel, NULL, NULL, true, NULL, NULL, NULL);
 }
 
 static void

@@ -468,7 +468,7 @@ extern Buffer sift_struct_read_meta(Relation rel);
 extern bool sift_struct_read_active(void);
 
 struct SiftColMetaPageData;
-extern SiftManifestRead sift_manifest_read_directory(Relation rel, struct SiftColMetaPageData *page);
+extern SiftManifestRead sift_manifest_read_directory(Relation rel, struct SiftColMetaPageData *page, SiftManifestScopeRef **scopes, int *nscopes);
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
 extern SiftManifestRead sift_manifest_read_packable(Relation rel);
 extern bool sift_manifest_pack_due(Relation rel);
@@ -492,6 +492,20 @@ extern uint64 sift_manifest_find_key_ver(Relation rel, const uint8 *key, SiftPar
 extern bool sift_manifest_find_entry(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out);
 extern bool sift_manifest_find_entry_ver(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, uint64 *ver_out);
 
+static inline bool
+sift_manifest_entry_unchanged(const SiftPartitionEntry *a, const SiftPartitionEntry *b)
+{
+	return a->part_id == b->part_id &&
+		a->manifest_gen == b->manifest_gen &&
+		a->manifest_blk == b->manifest_blk &&
+		a->l0_slab_blk == b->l0_slab_blk &&
+		a->pend_del_blk == b->pend_del_blk &&
+		a->flags == b->flags;
+}
+
+/* True while the targeted partition entry is still live and structurally unchanged; advances *ver_out on unrelated publications. */
+extern bool sift_manifest_entry_current(Relation rel, const SiftPartitionEntry *entry, uint64 version, uint64 *ver_out);
+
 /* The parts of a partition, in the order of their list */
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);
 /* Returns NULL if the complete list does not fit in the remaining page budget. */
@@ -504,7 +518,6 @@ extern void sift_manifest_anchor_forget(void);
 
 /* The scope refs the metapage's directory chain holds, ascending by scope_ord; NULL and *nscopes = 0 without reading a page when the index has no scope */
 extern SiftManifestScopeRef *sift_manifest_read_scopes(Relation rel, const struct SiftColMetaPageData *meta, int *nscopes);
-extern SiftManifestScopeRef *sift_manifest_read_scope_dir(Relation rel, BlockNumber scope_dir_blk, uint32 nscopes, uint64 scope_dir_gen, int *nread);
 
 /* The refs of the tier directory the metapage names, ascending by part_gen; NULL and *ntier = 0 without reading a page when no part is in object storage */
 extern BlockNumber *sift_manifest_tier_blocks(Relation rel, const struct SiftColMetaPageData *meta, int *nblocks);

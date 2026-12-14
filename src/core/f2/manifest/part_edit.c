@@ -117,6 +117,28 @@ sift_manifest_find_entry_ver(Relation rel, uint64 part_id, const uint8 *key_lo, 
 	return out->part_id == part_id;
 }
 
+bool
+sift_manifest_entry_current(Relation rel, const SiftPartitionEntry *entry, uint64 version, uint64 *ver_out)
+{
+	SiftPartitionEntry now;
+	uint64		cur;
+
+	if (version != 0 && sift_col_meta_read(rel).manifest_version == version)
+	{
+		if (ver_out != NULL)
+			*ver_out = version;
+		return true;
+	}
+	if (entry == NULL)
+		return false;
+	if (!sift_manifest_find_entry_ver(rel, entry->part_id, entry->key_lo, &now, &cur) ||
+		!sift_manifest_entry_unchanged(entry, &now))
+		return false;
+	if (ver_out != NULL)
+		*ver_out = cur;
+	return true;
+}
+
 void
 sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry)
 {

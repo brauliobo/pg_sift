@@ -63,12 +63,37 @@ RecoveryInProgress(void)
 	return false;
 }
 
+void
+sift_struct_read_begin(Relation rel, SiftStructRead *read)
+{
+	(void) rel;
+	memset(read, 0, sizeof(*read));
+}
+
+void
+sift_struct_read_end(SiftStructRead *read)
+{
+	(void) read;
+}
+
+SiftShmIndexMeta
+sift_col_meta_shm(const Relation rel, const SiftColMetaPageData *m)
+{
+	(void) rel;
+	return (SiftShmIndexMeta) {
+		.manifest_version = m->manifest_version,
+		.nscopes = m->nscopes,
+		.total_rows = m->total_rows,
+	};
+}
+
 SiftManifestRead
-sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page)
+sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page, SiftManifestScopeRef **scopes, int *nscopes)
 {
 	SiftManifestRead mr = {.n = npartitions,.version = 1};
 
-	*page = (SiftColMetaPageData) {.manifest_version = mr.version};
+	(void) rel;
+	*page = (SiftColMetaPageData) {.manifest_version = mr.version,.nscopes = 2,.total_rows = 1000};
 	mr.entries = palloc0(npartitions * sizeof(SiftPartitionEntry));
 	for (int i = 0; i < npartitions; i++)
 	{
@@ -76,21 +101,19 @@ sift_manifest_read_directory(Relation rel, SiftColMetaPageData *page)
 		mr.entries[i].manifest_gen = dir_gen;
 		mr.entries[i].nparts = NPARTS;
 	}
-	return mr;
-}
-
-SiftManifestScopeRef *
-sift_manifest_read_scope_dir(Relation rel, BlockNumber scope_dir_blk, uint32 nscopes, uint64 scope_dir_gen, int *nread)
-{
-	SiftManifestScopeRef *refs = palloc0(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
-
-	for (uint32 i = 0; i < nscopes; i++)
+	if (scopes != NULL)
 	{
-		refs[i].scope_ord = i;
-		refs[i].meta_gen = 7;
+		SiftManifestScopeRef *refs = palloc0(2 * sizeof(SiftManifestScopeRef));
+
+		for (uint32 i = 0; i < 2; i++)
+		{
+			refs[i].scope_ord = i;
+			refs[i].meta_gen = 7;
+		}
+		*scopes = refs;
+		*nscopes = 2;
 	}
-	*nread = nscopes;
-	return refs;
+	return mr;
 }
 
 SiftPartDesc *

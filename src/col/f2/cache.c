@@ -259,10 +259,8 @@ read_disk_directory(Relation rel, SiftShmIndexMeta *meta, SiftManifestScopeRef *
 	SiftManifestRead mr;
 
 	sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
-	mr = sift_manifest_read_directory(rel, &page);
-	if (mr.version != meta->manifest_version)
-		*meta = sift_col_meta_shm(rel, &page);
-	*scopes = sift_manifest_read_scope_dir(rel, meta->scope_dir_blk, meta->nscopes, meta->scope_dir_gen, nscopes);
+	mr = sift_manifest_read_directory(rel, &page, scopes, nscopes);
+	*meta = sift_col_meta_shm(rel, &page);
 	return mr;
 }
 
@@ -365,11 +363,15 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 	int			nscopes = 0;
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift plan snapshot read");
 	MemoryContext caller = MemoryContextSwitchTo(scratch);
+	SiftStructRead struct_read;
+	bool volatile struct_active = false;
 	SiftManifestRead mr = {0};
 	bool		admitted;
 
 	PG_TRY();
 	{
+		sift_struct_read_begin(rel, &struct_read);
+		struct_active = true;
 		mr = read_disk_directory(rel, &at, &scopes, &nscopes);
 
 		{
@@ -397,6 +399,8 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 				lists[i].parts = sift_manifest_read_parts(rel, &mr.entries[i], &lists[i].nparts);
 				PLAN_STAT(partlists_read, 1);
 			}
+			sift_struct_read_end(&struct_read);
+			struct_active = false;
 			scope_maps = next_scope_maps(s, scopes, nscopes);
 			entries = palloc(Max(mr.n, 1) * sizeof(SiftPartitionEntry));
 			kept = palloc(Max(nscopes, 1) * sizeof(SiftManifestScopeRef));
@@ -452,18 +456,17 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 			s->total_rows = meta->total_rows;
 			s->total_dead = meta->total_dead;
 			s->total_bytes = meta->total_bytes;
-			MemoryContextSwitchTo(caller);
 		}
 	}
-	PG_CATCH();
+	PG_FINALLY();
 	{
+		if (struct_active)
+			sift_struct_read_end(&struct_read);
 		MemoryContextSwitchTo(caller);
 		MemoryContextDelete(scratch);
-		PG_RE_THROW();
 	}
 	PG_END_TRY();
 
-	MemoryContextDelete(scratch);
 	s->size = MemoryContextMemAllocated(s->cx, true);
 	return admitted && s->size <= sift_cache_limit_bytes();
 }
@@ -528,9 +531,6 @@ sift_plan_cache_directory(Relation rel)
 {
 	SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
 	const SiftPlanSnapshot *s = cached(&rel->rd_locator);
-	SiftManifestScopeRef *scopes;
-	int nscopes;
-	SiftManifestRead mr;
 
 	if (s != NULL && s->manifest_version == meta.manifest_version)
 	{
@@ -541,10 +541,7 @@ sift_plan_cache_directory(Relation rel)
 			memcpy(copy, s->partitions, bytes);
 		return (SiftManifestRead) {.entries = copy,.n = s->npartitions,.version = s->manifest_version};
 	}
-	mr = read_disk_directory(rel, &meta, &scopes, &nscopes);
-	if (scopes != NULL)
-		pfree(scopes);
-	return mr;
+	return read_disk_directory(rel, &meta, NULL, NULL);
 }
 
 uint64

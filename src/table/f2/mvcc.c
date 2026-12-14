@@ -220,7 +220,7 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 	*retry = false;
 	if (!dirty_inserted(v, gb, row, entry, tid))
 		return false;
-	if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
+	if (!sift_manifest_entry_current(v->rel, entry, manifest_ver, &manifest_ver))
 	{
 		*retry = true;
 		return false;
@@ -229,7 +229,7 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 	{
 		PG_TRY();
 		{
-			if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
+			if (!sift_manifest_entry_current(v->rel, entry, manifest_ver, &manifest_ver))
 				*retry = true;
 			else
 				dead = dirty_dead(v, gb, row, entry, 0, tid);
@@ -246,7 +246,7 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 		dead = dirty_dead(v, gb, row, entry, 0, tid);
 	if (dead)
 		return false;
-	if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
+	if (!sift_manifest_entry_current(v->rel, entry, manifest_ver, &manifest_ver))
 	{
 		*retry = true;
 		return false;

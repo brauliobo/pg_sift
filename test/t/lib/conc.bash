@@ -84,7 +84,7 @@ locate_publish() {
 }
 
 locate_check() {
-	local log=$1 tag=$2 restarts builds requests=2
+	local log=$1 tag=$2 restarts builds requests=${4:-2}
 	[[ $tag != *" 0" ]] || requests=1
 	restarts=$(grep -c 'sift locate restart' "$log")
 	builds=$(grep -c 'sift locate index build' "$log")

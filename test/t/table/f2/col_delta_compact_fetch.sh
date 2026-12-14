@@ -134,7 +134,7 @@ for n in 0 1 4 16; do
 		reader=$!
 		locate_publish race race_rows "$n" "$reader_log"
 		wait "$reader" || bail "fetch: $(tail -20 "$reader_log")"
-		locate_check "$reader_log" "$gate_name $n"
+		locate_check "$reader_log" "$gate_name $n" 1 1
 		check "$gate_name $n returns the row once" test "$(grep -E '^[0-9]+[|]' "$reader_log")" = '42|42'
 	done
 done

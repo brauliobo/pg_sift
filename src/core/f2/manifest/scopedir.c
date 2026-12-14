@@ -5,6 +5,7 @@
 
 #include "col/f2/meta.h"
 #include "core/f2/chain_io.h"
+#include "core/f2/gate.h"
 #include "core/f2/manifest/int.h"
 #include "core/page_io.h"
 
@@ -47,6 +48,10 @@ read_scope_chain(Relation rel, const SiftColMetaPageData *meta, int *nscopes, Bl
 	}
 	if (meta->nscopes == 0 || meta->nscopes > (uint32) SIFT_SCOPE_ORD_MAX + 1)
 		SIFT_CORRUPT(rel, "The metapage counts %u scopes.", meta->nscopes);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(DEBUG1, "sift scope directory: guarded=%d", sift_struct_read_active());
+#endif
 	a.out = palloc(meta->nscopes * sizeof(SiftManifestScopeRef));
 	sift_f2_chain_read(rel, meta->scope_dir_blk, &(SiftChainReadSpec) {
 		.what = "the scope directory of the manifest",.type = SIFT_PT_SCOPEDIR,.magic = SIFT_SCOPEDIR_MAGIC,
@@ -65,14 +70,6 @@ SiftManifestScopeRef *
 sift_manifest_read_scopes(Relation rel, const SiftColMetaPageData *meta, int *nscopes)
 {
 	return read_scope_chain(rel, meta, nscopes, NULL, NULL);
-}
-
-SiftManifestScopeRef *
-sift_manifest_read_scope_dir(Relation rel, BlockNumber scope_dir_blk, uint32 nscopes, uint64 scope_dir_gen, int *nread)
-{
-	SiftColMetaPageData dir = {.scope_dir_blk = scope_dir_blk,.nscopes = nscopes,.scope_dir_gen = scope_dir_gen};
-
-	return read_scope_chain(rel, &dir, nread, NULL, NULL);
 }
 
 bool
