@@ -20,6 +20,7 @@ typedef struct SiftPreaggStored
 {
 	Relation index;
 	SiftDerivedLedger ledger;
+	struct SiftDerivedCursor *cursor;
 	uint64 att_bloom;
 	const Bitmapset *inputs;
 	bool live;
@@ -42,6 +43,8 @@ typedef struct LivePart
 	uint64 version;
 } LivePart;
 
+extern const SiftDerivedRecord *sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc,
+													   uint32 granule, SiftPreaggCoverage *coverage);
 extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
 										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
 										int *count, SiftPreaggCoverage *coverage);
@@ -71,6 +74,15 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 
 extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc);
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
+
+static inline const SiftDerivedRecord *
+sift_preagg_bind_record(SiftDerivedRecord *bound, const SiftDerivedRecord *record)
+{
+	if (record == NULL)
+		return NULL;
+	*bound = *record;
+	return bound;
+}
 
 static inline uint32
 sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)

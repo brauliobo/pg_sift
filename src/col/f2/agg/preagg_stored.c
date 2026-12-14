@@ -248,11 +248,7 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		return false;
 	if (pa->stored.live && pa->stored.granularity == SIFT_PREAGG_GRANULE &&
 		!IsolationIsSerializable() && o->snap->snapshot_type == SNAPSHOT_MVCC)
-	{
-		record = sift_derived_granule_record(&pa->stored.ledger, o->desc->part_gen, o->g);
-		if ((record == NULL || record->link.derived_gen == 0) && o->desc->level > 0)
-			strlcpy(pa->stats->coverage.reason, "missing_generation", sizeof(pa->stats->coverage.reason));
-	}
+		record = sift_preagg_live_record(&pa->stored, o->desc, o->g, &pa->stats->coverage);
 	else
 		record = sift_preagg_stored_granule(&pa->stored, o);
 	return record != NULL && record->link.derived_gen != 0 &&
@@ -330,8 +326,15 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 		*nskip = 0;
 		for (int i = 0; i < n; i++)
 		{
-			const LivePart *p = &units[i];
+			LivePart unit = units[i];
+			const LivePart *p = &unit;
 
+			if (pa->stored.cursor)
+			{
+				unit.record = sift_preagg_live_record(&pa->stored, unit.desc, 0, &pa->stats->coverage);
+				if (unit.record == NULL)
+					continue;
+			}
 			filter.desc = p->desc;
 			if (fold_derived(pa, p->record, &filter, 0, p, 1, p->desc->ngranules))
 			{

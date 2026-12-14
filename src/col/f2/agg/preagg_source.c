@@ -11,6 +11,7 @@
 #include "core/maint/sched.h"
 
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/derived/ledger_dir.h"
 #include "col/f2/agg/proj/host.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -110,15 +111,21 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	identity = sift_derived_identity(&binding, derived);
 	guarded = sift_horizon_read_guard(derived);
 	meta = sift_col_meta_read(derived);
-	sift_derived_ledger_read(derived, &meta, &stored->ledger, false);
+	stored->granularity = sift_preagg_index_granularity(derived);
+	if (stored->granularity != SIFT_PREAGG_GLOBAL && (meta.common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR))
+		stored->cursor = sift_derived_cursor_open(derived, &meta, &stored->ledger);
+	else
+		sift_derived_ledger_read(derived, &meta, &stored->ledger, false);
 	if (stored->ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&identity, &stored->ledger.header))
 	{
+		if (stored->cursor)
+			pfree(stored->cursor);
+		stored->cursor = NULL;
 		sift_horizon_read_unguard(derived, guarded);
 		index_close(derived, AccessShareLock);
 		return false;
 	}
 	stored->index = derived;
-	stored->granularity = sift_preagg_index_granularity(derived);
 	stored->guarded = guarded;
 	if (stored->granularity == SIFT_PREAGG_GRANULE)
 		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
@@ -185,6 +192,8 @@ sift_preagg_stored_close(SiftPreaggStored *stored)
 {
 	if (stored->index != NULL)
 	{
+		if (stored->cursor)
+			pfree(stored->cursor);
 		if (stored->dv_cx != NULL)
 			MemoryContextDelete(stored->dv_cx);
 		sift_horizon_read_unguard(stored->index, stored->guarded);
@@ -192,10 +201,18 @@ sift_preagg_stored_close(SiftPreaggStored *stored)
 	}
 }
 
+static const SiftDerivedRecord *
+stored_record(const SiftPreaggStored *stored, uint64 gen, uint32 granule, bool baseline)
+{
+	if (stored->cursor != NULL)
+		return sift_derived_cursor_find(stored->cursor, &stored->ledger, gen, granule, baseline);
+	return sift_derived_granule_record(&stored->ledger, gen, granule);
+}
+
 const SiftDerivedRecord *
 sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc)
 {
-	const SiftDerivedRecord *record = sift_derived_record(&stored->ledger, desc->part_gen);
+	const SiftDerivedRecord *record = stored_record(stored, desc->part_gen, 0, false);
 
 	return record != NULL && record->link.derived_gen != 0 && sift_preagg_dv_current(record, desc) ? record : NULL;
 }
@@ -260,7 +277,7 @@ sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *rec
 	}
 	else
 	{
-		dv_rec = sift_derived_record(&stored->ledger, record->link.src_gen);
+		dv_rec = stored_record(stored, record->link.src_gen, 0, true);
 		g = o->g;
 	}
 	dv = stored_dv(stored, dv_rec, o);
@@ -292,7 +309,7 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 		return NULL;
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
 		return sift_preagg_stored_part(stored, o->desc);
-	record = sift_derived_granule_record(&stored->ledger, o->desc->part_gen, o->g);
+	record = stored_record(stored, o->desc->part_gen, o->g, false);
 	if (record == NULL || record->link.derived_gen == 0)
 		return NULL;
 	if (!(record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
@@ -313,6 +330,19 @@ sift_preagg_stored_scan(SiftPreaggStored *stored)
 		sift_maint_rel_obs_note_preagg(MyDatabaseId, RelationGetRelid(stored->index), 1, 0, 0);
 		stored->scanned = true;
 	}
+}
+
+const SiftDerivedRecord *
+sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc, uint32 granule, SiftPreaggCoverage *coverage)
+{
+	const SiftDerivedRecord *r = stored->live ? stored_record(stored, desc->part_gen, granule, false) :
+		sift_preagg_stored_part(stored, desc);
+
+	if (r != NULL && r->link.derived_gen != 0)
+		return r;
+	if (desc->level > 0)
+		strlcpy(coverage->reason, "missing_generation", sizeof(coverage->reason));
+	return NULL;
 }
 
 LivePart *
@@ -342,12 +372,9 @@ sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, S
 		if (!stored->live && ((parts.cd_bloom[i] & stored->att_bloom) || sift_proj_part_meets_pend(d, px) ||
 			(heap != base && px != NULL && (*plan)->tails[seg].has_col_delta)))
 			continue;
-		r = stored->live ? sift_derived_record(&stored->ledger, d->part_gen) : sift_preagg_stored_part(stored, d);
-		if (r == NULL || r->link.derived_gen == 0)
-		{
-			strlcpy(coverage->reason, "missing_generation", sizeof(coverage->reason));
+		r = stored->cursor ? NULL : sift_preagg_live_record(stored, d, 0, coverage);
+		if (!stored->cursor && !r)
 			continue;
-		}
 		units[n++] = (LivePart) {d, r, &(*plan)->partitions[seg], stored->live ? &(*plan)->tails[seg] : NULL,
 			px, (*plan)->manifest_version};
 	}

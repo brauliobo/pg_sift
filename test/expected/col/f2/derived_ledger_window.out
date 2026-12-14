@@ -1,0 +1,18 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+fixture|8|2048
+t
+t|t
+t
+t
+fixture|32|8192
+t
+t|t
+t
+t
+fixture|128|32768
+t
+t|t
+t
+t
+t

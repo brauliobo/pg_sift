@@ -238,7 +238,8 @@ typedef struct TwoPreaggCtx
 	bool		bound;
 	const SiftVariantExcSummary *exceptions;
 	int			nexceptions;
-	const struct SiftDerivedRecord *dict_record;
+	uint64 dict_gen;
+	SiftDerivedRecord bound_record;
 	SiftPreaggBindLayout layout;
 	bool		layout_mapped;
 	AttrNumber	layout_outputs[2];

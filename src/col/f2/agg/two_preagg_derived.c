@@ -622,7 +622,8 @@ lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const Sif
 static bool
 bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
-	const SiftDerivedRecord *dict_record = record != NULL && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? record : NULL;
+	const uint64 gen = record ? record->link.derived_gen : 0;
+	const uint64 dict_gen = record && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? gen : 0;
 	TwoPartBind *pb = &ctx->pb;
 	SiftF2GranOffer dict = *o;
 	Relation rel = stored != NULL ? stored->index : o->rel;
@@ -631,7 +632,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	const SiftPreaggPart *pp = NULL;
 	MemoryContext old;
 
-	if (ctx->bound && pb->record == record && pb->stored == stored)
+	if (ctx->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
 		return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
 	two_preagg_batch_flush(ctx);
 	if (ctx->derived_cubes != NULL)
@@ -641,6 +642,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	}
 	MemoryContextReset(ctx->payload_cx);
 	old = MemoryContextSwitchTo(ctx->payload_cx);
+	record = sift_preagg_bind_record(&ctx->bound_record, record);
 	part = record != NULL ? sift_part_open_desc(rel, &record->part, SIFT_DERIVED_PART_ID) : o->part;
 	derived = two_preagg_derived_bind_part(ctx, o, rel, part, record);
 	if (derived != NULL)
@@ -649,13 +651,13 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 			 (stored != NULL && stored->granularity == SIFT_PREAGG_GRANULE))
 		pp = sift_preagg_part_open(rel, part);
 	MemoryContextSwitchTo(old);
-	if (dict_record != NULL)
+	if (dict_gen != 0)
 	{
 		dict.rel = rel;
 		dict.part = part;
 		dict.desc = &record->part;
 	}
-	if (ctx->bound && pb->stored == stored && ctx->dict_record == dict_record &&
+	if (ctx->bound && pb->stored == stored && ctx->dict_gen == dict_gen &&
 		ctx->layout_mapped == (derived != NULL) &&
 		(derived == NULL || memcmp(ctx->layout_outputs, derived->hdr.out_attnum, sizeof(ctx->layout_outputs)) == 0) &&
 		sift_preagg_bind_same_layout(&ctx->layout, pp))
@@ -690,7 +692,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 			bind_cubes(ctx, o, &dict, pp, NULL, NULL, NULL);
 		}
 		sift_preagg_bind_save_layout(&ctx->layout, pp);
-		ctx->dict_record = dict_record;
+		ctx->dict_gen = dict_gen;
 		ctx->layout_mapped = derived != NULL;
 		if (derived != NULL)
 			memcpy(ctx->layout_outputs, derived->hdr.out_attnum, sizeof(ctx->layout_outputs));

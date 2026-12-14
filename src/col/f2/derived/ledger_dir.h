@@ -13,6 +13,12 @@ typedef struct SiftDerivedOutput
 	bool lookup_refs;
 } SiftDerivedOutput;
 
+typedef struct SiftDerivedCursor SiftDerivedCursor;
+
+extern SiftDerivedCursor *sift_derived_cursor_open(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger);
+extern const SiftDerivedRecord *sift_derived_cursor_find(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger,
+														uint64 gen, uint32 granule, bool baseline);
+
 extern bool sift_derived_epochs_current(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *check);
 extern void sift_derived_previous(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger);
 extern void sift_derived_output_put(SiftDerivedOutput *out, const SiftDerivedRecord *r);

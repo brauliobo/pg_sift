@@ -8,6 +8,24 @@
 #include "core/page_io.h"
 #include "core/spool.h"
 
+#ifdef SIFT_TESTING
+#include "core/sql/sql.h"
+
+static uint64 pages_read;
+static uint64 records_read;
+
+PG_FUNCTION_INFO_V1(sift_test_ledger_work);
+Datum
+sift_test_ledger_work(PG_FUNCTION_ARGS)
+{
+	Datum values[] = {Int64GetDatum(pages_read), Int64GetDatum(records_read)};
+	bool nulls[lengthof(values)] = {0};
+
+	pages_read = records_read = 0;
+	return sift_result_row(fcinfo, values, nulls);
+}
+#endif
+
 #define GRANULE_DIR_MAGIC UINT32_C(0x50474431)
 #define KEYED_LINK_MODE 0x80
 #define HAS_DV_LINK_MODE 0x40
@@ -207,13 +225,104 @@ entry_count(const DirShape *shape, int level, int at)
 		Min(shape->fan, shape->count[level - 1] - at * shape->fan);
 }
 
+typedef struct LeafFence
+{
+	int ordinal;
+	uint64 first;
+	uint32 start;
+	uint64 gen;
+	uint64 end;
+} LeafFence;
+
+struct SiftDerivedCursor
+{
+	Relation index;
+	uint64 generation;
+	DirShape shape;
+	bool packed;
+	int ordinal[GRANULE_DIR_LEVELS];
+	BlockNumber branch[GRANULE_DIR_LEVELS - 1][BRANCH_CAP];
+	LeafFence fence[64];
+	uint64 wanted;
+	uint32 granule;
+	SiftDerivedRecord leaf[LEAF_CAP];
+	int count;
+	SiftDerivedRecord result[2];
+};
+
+static void
+check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedRecord *r, const SiftDerivedRecord *prev, bool packed, bool continuation)
+{
+	const uint64 granule = prev != NULL && r->link.src_gen == prev->link.src_gen ?
+		(uint64) prev->granule + sift_derived_granule_span(prev) : 0;
+	const uint32 span = sift_derived_granule_span(r);
+	const bool single = (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0;
+
+	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+	{
+		if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
+			(prev != NULL && (sift_derived_record_cmp(ledger, prev, r) >= 0 ||
+			 (prev->link.src_gen == r->link.src_gen &&
+			  (!prev->link.derived_gen || ledger->header.link_mode == SIFT_DERIVED_PART_1TO1)))))
+			SIFT_CORRUPT(index, "An invalid record is in the derived directory.");
+		return;
+	}
+	if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
+		(!single && !packed) || (single && r->link.derived_gen != 0 && r->part.ngranules != 1) ||
+		span == 0 || (!continuation && r->granule != granule) || (uint64) r->granule + span > PG_UINT32_MAX ||
+		(prev != NULL && sift_derived_record_cmp(ledger, prev, r) >= 0))
+		SIFT_CORRUPT(index, "An invalid record is in the preaggregate granule directory.");
+}
+
+static uint64
+record_end(const SiftDerivedLedger *ledger, const SiftDerivedRecord *r)
+{
+	return ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
+		(uint64) r->granule + sift_derived_granule_span(r) : 1;
+}
+
+static int
+fence_compare(const LeafFence *f, uint64 gen, uint32 granule)
+{
+	if (gen < f->first || (gen == f->first && granule < f->start))
+		return -1;
+	if (gen > f->gen || (gen == f->gen && granule >= f->end))
+		return 1;
+	return 0;
+}
+
+static void
+probe_leaf(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger, int at, const SiftDerivedRecord *records, int n)
+{
+	sift_phase_visit(sift_resource_id(col_derived_seek, probe_leaf_visits, count));
+	if (!n)
+		return;
+	LeafFence *f = &cursor->fence[at % lengthof(cursor->fence)];
+	const SiftDerivedRecord *last = &records[n - 1];
+
+	for (int i = 0; i < n; i++)
+		check_record(cursor->index, ledger, records + i, i ? records + i - 1 : NULL, cursor->packed, !i && at > 0);
+	*f = (LeafFence) {at + 1, records->link.src_gen, records->granule, last->link.src_gen, record_end(ledger, last)};
+	if (cursor->shape.levels > 1 && fence_compare(f, cursor->wanted, cursor->granule))
+		return;
+	cursor->ordinal[0] = at;
+	cursor->count = n;
+	memcpy(cursor->leaf, records, n * sizeof(*records));
+#ifdef SIFT_TESTING
+	records_read += n;
+#endif
+}
+
 static void
 read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDerivedLedger *ledger,
-		  int level, int at, bool header_only, SiftDerivedRecord *first)
+		  int level, int at, bool header_only, SiftDerivedRecord *first, SiftDerivedCursor *cursor)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, read_node_visits, count));
 	PGAlignedBlock image;
 	const bool root = level < 0;
+#ifdef SIFT_TESTING
+	pages_read++;
+#endif
 	Buffer buf = sift_blk_read(index, blk, BUFFER_LOCK_SHARE);
 	const GranuleDirPage *page = (const GranuleDirPage *) SiftPageGetData(image.data);
 
@@ -269,6 +378,19 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		(level == 0 ? (n > LEAF_CAP || (!n && shape->nrecords) || n > shape->nrecords - ledger->n) :
 		 n != entry_count(shape, level, at)))
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory page.", blk);
+	if (level == 0 && keyed && !root && page->ordinal != (uint32) ((const SiftDerivedRecord *) entries)->link.src_gen)
+		SIFT_CORRUPT(index, "Block %u has an invalid derived directory generation.", blk);
+	if (cursor != NULL)
+	{
+		if (level > 0)
+		{
+			cursor->ordinal[level] = at;
+			memcpy(cursor->branch[level - 1], entries, bytes);
+		}
+		else
+			probe_leaf(cursor, ledger, at, (const SiftDerivedRecord *) entries, n);
+		return;
+	}
 	if (stamps)
 	{
 		ledger->epochs = palloc(stamps);
@@ -280,8 +402,6 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		ledger->blocks[shape->offset[level] + at] = blk;
 	if (level == 0)
 	{
-		if (keyed && !root && page->ordinal != (uint32) ((const SiftDerivedRecord *) entries)->link.src_gen)
-			SIFT_CORRUPT(index, "Block %u has an invalid derived directory generation.", blk);
 		if (ledger->input != NULL)
 			sift_spool_write(ledger->input, entries, bytes);
 		else if (!header_only)
@@ -290,6 +410,9 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 			memcpy(first, entries, sizeof(*first));
 		if (!header_only)
 		{
+#ifdef SIFT_TESTING
+			records_read += n;
+#endif
 			ledger->n += n;
 			ledger->leaf_end[at] = ledger->n;
 		}
@@ -300,32 +423,89 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 			BlockNumber child;
 
 			memcpy(&child, entries + i * sizeof(child), sizeof(child));
-			read_node(index, child, gen, shape, ledger, level - 1, at * shape->fan + i, header_only, first);
+			read_node(index, child, gen, shape, ledger, level - 1, at * shape->fan + i, header_only, first, NULL);
 		}
 }
 
-static void
-check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedRecord *r, const SiftDerivedRecord *prev, bool packed)
+SiftDerivedCursor *
+sift_derived_cursor_open(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger)
 {
-	const uint64 granule = prev != NULL && r->link.src_gen == prev->link.src_gen ?
-		(uint64) prev->granule + sift_derived_granule_span(prev) : 0;
-	const uint32 span = sift_derived_granule_span(r);
-	const bool single = (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0;
+	sift_phase_visit(sift_resource_id(col_derived_seek, derived_cursor_open_visits, count));
+	SiftDerivedCursor *cursor = palloc0_object(SiftDerivedCursor);
 
-	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
-	{
-		if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
-			(prev != NULL && (sift_derived_record_cmp(ledger, prev, r) >= 0 ||
-			 (prev->link.src_gen == r->link.src_gen &&
-			  (!prev->link.derived_gen || ledger->header.link_mode == SIFT_DERIVED_PART_1TO1)))))
-			SIFT_CORRUPT(index, "An invalid record is in the derived directory.");
+	*ledger = (SiftDerivedLedger) {0};
+	cursor->index = index;
+	cursor->generation = meta->derived_link_gen;
+	cursor->packed = (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_RANGES) != 0;
+	if (meta->nderived_links > MaxAllocSize / sizeof(SiftDerivedRecord))
+		SIFT_CORRUPT(index, "The preaggregate granule directory has too many records.");
+	cursor->shape.nrecords = meta->nderived_links;
+	memset(cursor->ordinal, -1, sizeof(cursor->ordinal));
+	read_node(index, meta->derived_link_blk, cursor->generation, &cursor->shape, ledger, -1, 0, true, NULL, cursor);
+	return cursor;
+}
+
+static void
+seek_node(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger, int level, int at)
+{
+	DirShape *shape = &cursor->shape;
+	SiftDerivedLedger page = {.header = ledger->header};
+
+	if (cursor->ordinal[level] == at && (level || cursor->fence[at % lengthof(cursor->fence)].ordinal == at + 1))
 		return;
+	seek_node(cursor, ledger, level + 1, at / shape->fan);
+	read_node(cursor->index, cursor->branch[level][at % shape->fan], cursor->generation,
+			  shape, &page, level, at, true, NULL, cursor);
+}
+
+const SiftDerivedRecord *
+sift_derived_cursor_find(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger, uint64 gen, uint32 granule, bool baseline)
+{
+	sift_phase_visit(sift_resource_id(col_derived_seek, derived_cursor_find_visits, count));
+	int lo = 0;
+	int hi = cursor->shape.count[0];
+	SiftDerivedRecord *result = &cursor->result[baseline];
+
+	if (!cursor->shape.nrecords)
+		return NULL;
+	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+		granule = 0;
+	if (result->link.src_gen == gen && result->granule <= granule && record_end(ledger, result) > granule)
+		return result;
+	cursor->wanted = gen;
+	cursor->granule = granule;
+	while (lo < hi)
+	{
+		int at = lo + (hi - lo) / 2;
+		LeafFence *f = &cursor->fence[at % lengthof(cursor->fence)];
+
+		if (f->ordinal != at + 1)
+			seek_node(cursor, ledger, 0, at);
+		int cmp = fence_compare(f, gen, granule);
+
+		if (!cmp)
+		{
+			seek_node(cursor, ledger, 0, at);
+			break;
+		}
+		if (cmp > 0)
+			lo = at + 1;
+		else
+			hi = at;
 	}
-	if (r->link.src_gen == 0 || r->link.derived_gen != r->part.part_gen ||
-		(!single && !packed) || (single && r->link.derived_gen != 0 && r->part.ngranules != 1) ||
-		span == 0 || r->granule != granule || granule + span > PG_UINT32_MAX ||
-		(prev != NULL && sift_derived_record_cmp(ledger, prev, r) >= 0))
-		SIFT_CORRUPT(index, "An invalid record is in the preaggregate granule directory.");
+	if (lo == hi)
+		return NULL;
+	for (int i = 0; i < cursor->count; i++)
+	{
+		const SiftDerivedRecord *r = &cursor->leaf[i];
+
+		if (r->link.src_gen == gen && r->granule <= granule && record_end(ledger, r) > granule)
+		{
+			*result = *r;
+			return result;
+		}
+	}
+	return NULL;
 }
 
 void
@@ -346,11 +526,11 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 		if (ledger->input == NULL)
 			ledger->records = palloc_array(SiftDerivedRecord, Max(n, 1));
 	}
-	read_node(index, meta->derived_link_blk, meta->derived_link_gen, &shape, ledger, -1, 0, header_only, first);
+	read_node(index, meta->derived_link_blk, meta->derived_link_gen, &shape, ledger, -1, 0, header_only, first, NULL);
 	if (header_only)
 	{
 		if (first != NULL && n > 0)
-			check_record(index, ledger, first, NULL, packed);
+			check_record(index, ledger, first, NULL, packed, false);
 		return;
 	}
 	if (ledger->validated.count && !ledger->epochs)
@@ -365,7 +545,7 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 	if (ledger->input != NULL)
 		sift_spool_rewind(ledger->input);
 	for (uint32 i = 0; i < n; i++)
-		check_record(index, ledger, sift_derived_get(ledger, i, &pair[i % 2]), i ? &pair[1 - i % 2] : NULL, packed);
+		check_record(index, ledger, sift_derived_get(ledger, i, &pair[i % 2]), i ? &pair[1 - i % 2] : NULL, packed, false);
 }
 
 typedef struct PendingPart

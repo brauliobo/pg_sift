@@ -300,7 +300,8 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 static bool
 bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
-	const SiftDerivedRecord *dict_record = record != NULL && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? record : NULL;
+	const uint64 gen = record ? record->link.derived_gen : 0;
+	const uint64 dict_gen = record && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? gen : 0;
 	MapBind *pb = &m->pb;
 	SiftF2GranOffer dict = *o;
 	Relation rel = stored != NULL ? stored->index : o->rel;
@@ -308,20 +309,21 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 	const SiftPreaggPart *pp;
 	MemoryContext old;
 
-	if (m->bound && pb->record == record && pb->stored == stored)
+	if (m->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
 		return pb->usable;
 	MemoryContextReset(m->payload_cx);
 	old = MemoryContextSwitchTo(m->payload_cx);
+	record = sift_preagg_bind_record(&m->bound_record, record);
 	part = record != NULL ? sift_part_open_desc(rel, &record->part, sift_derived_part_id(rel)) : o->part;
 	pp = sift_preagg_part_open(rel, part);
-	if (dict_record != NULL)
+	if (dict_gen != 0)
 	{
 		dict.rel = rel;
 		dict.part = part;
 		dict.desc = &record->part;
 	}
 	MemoryContextSwitchTo(old);
-	if (!m->bound || pb->stored != stored || m->dict_record != dict_record ||
+	if (!m->bound || pb->stored != stored || m->dict_gen != dict_gen ||
 		!sift_preagg_bind_same_layout(&m->layout, pp))
 	{
 		int n_nf_preds = 0;
@@ -340,7 +342,7 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 				n_nf_preds++;
 		bind_cubes(m, o, pp, stored, &dict, n_nf_preds);
 		sift_preagg_bind_save_layout(&m->layout, pp);
-		m->dict_record = dict_record;
+		m->dict_gen = dict_gen;
 		MemoryContextSwitchTo(old);
 	}
 	pb->pp = pp;

@@ -176,7 +176,8 @@ struct SiftAggMapPreagg
 	MemoryContext gcx;			/* what a granule reads */
 	uint64		part_gen;
 	bool		bound;
-	const SiftDerivedRecord *dict_record;
+	uint64 dict_gen;
+	SiftDerivedRecord bound_record;
 	SiftPreaggBindLayout layout;
 	SiftPreaggPredBind part_preds;
 	MapBind		pb;
