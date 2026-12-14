@@ -826,8 +826,8 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 			two_preagg_batch_flush(ctx);
 			if (!*used_fallback)
 			{
-				if (ctx->ext != NULL && ctx->ext->bail_no_cube && ctx->permanent_no_cube &&
-					u->stats->grans_preagg == grans0)
+				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0 &&
+					(ctx->permanent_no_cube || (ctx->ext->pair_ok_grans != NULL && !two_preagg_has_viable_stored(ctx))))
 				{
 					sift_f2_unnest_pull_end(u);
 					return false;
