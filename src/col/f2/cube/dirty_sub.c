@@ -9,6 +9,7 @@
 
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/l1_meas.h"
 
 static void
@@ -382,6 +383,40 @@ load_l2_state(const SiftScopeMeta *old, const SiftScopeL2Root *r, uint32 ord, Si
 
 	if (!sift_scope_key_cube(old, r, SIFT_SCOPE_NO_MONTH, &all))
 		return false;
+	if ((r->flags & SIFT_L2_PART_LOCAL) != 0)
+	{
+		SiftScopeCubeAcc *ka = NULL;
+		SiftScopeMonthTable *km = NULL;
+		SiftScopeDayTable *kd = NULL;
+		SiftKeyExcl *ke = NULL;
+
+		if (!sift_v3_load_cold(old, r, ord, NULL, 0, all.shape, &ka, &km, &kd, &ke) || ka == NULL)
+		{
+			sift_scube_free(&all);
+			return false;
+		}
+		sift_scope_sub_state_init(l2, all.shape, old->hdr.time_leaf >= 0,
+								  (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+								  (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0);
+		sift_scube_free(&all);
+		sift_scube_merge(&l2->all, ka, NULL);
+		sift_scube_free(ka);
+		pfree(ka);
+		if (km != NULL)
+		{
+			sift_smonth_merge(&l2->months, l2->shape, km, NULL);
+			sift_smonth_free(km);
+			pfree(km);
+		}
+		if (kd != NULL)
+		{
+			sift_sday_merge(&l2->days, l2->shape, kd, NULL);
+			sift_sday_free(kd);
+			pfree(kd);
+		}
+		l2->excl = ke;
+		return true;
+	}
 	sift_scope_sub_state_init(l2, all.shape, old->hdr.time_leaf >= 0,
 							  (old->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
 							  (old->hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0);

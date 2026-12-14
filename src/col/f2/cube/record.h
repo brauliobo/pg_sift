@@ -17,6 +17,74 @@
 #define SEC_SCOPE_LIST_MEAS		0x0412
 
 #define SIFT_PART_CONTRIB_MAGIC	0x53504331U
+#define SIFT_SCOPE_ROOT_V3_MAGIC	0x53525633U		/* "SRV3" */
+#define SIFT_SCOPE_ROOT_V3_VER		3
+#define SIFT_SCOPE_KEY_ROUTE_MAGIC	0x534B5233U		/* "SKR3" */
+#define SIFT_SRV3_NO_GLOBAL_L2		(UINT16_C(1) << 0)
+#define SIFT_SSTREAM_PART_CUBES		1
+#define SIFT_SSTREAM_KEY_ROUTE		2
+
+typedef struct ScopeRootV3
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint64		owner_gen;
+	uint64		epoch;
+	uint64		live_granules;
+	uint64		directory_off;
+	uint64		npartitions;
+	uint64		nstreams;
+	uint32		crc32c;
+	uint32		reserved;
+} ScopeRootV3;
+
+typedef struct ScopePartitionV3
+{
+	uint64		partition_id;
+	uint64		generation_runs_off;
+	uint64		generation_runs_count;
+	uint64		key_directory_off;
+	uint64		key_count;
+} ScopePartitionV3;
+
+typedef struct ScopeGenerationRunV3
+{
+	uint64		local_base;
+	uint64		part_gen;
+	uint32		physical_first;
+	uint32		granule_count;
+} ScopeGenerationRunV3;
+
+typedef struct ScopeStreamV3
+{
+	uint64		logical_off;
+	uint64		stored_off;
+	uint32		raw_len;
+	uint32		stored_len;
+	uint32		crc32c;
+	uint16		kind;
+	uint16		flags;
+} ScopeStreamV3;
+
+typedef struct ScopeKeyPartRouteHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint32		nentries;
+	uint32		nkeys_routed;
+	uint64		entries_off;
+	uint64		payload_bytes;
+} ScopeKeyPartRouteHdr;
+
+typedef struct ScopeKeyPartEntry
+{
+	uint32		key_ord;
+	uint32		cube_len;
+	uint64		partition_id;
+	uint64		cube_off;
+} ScopeKeyPartEntry;
 
 typedef struct SiftScopePartContribHdr
 {
@@ -57,6 +125,7 @@ typedef struct SiftScopeBaseBinsHdr
 #define SIFT_L1_CELL_REL		(UINT32_C(1) << 6)	/* L1 SiftScopeMonthCell.cube_off is block-relative (0-based) */
 #define SIFT_L2_REL_OFF			(UINT32_C(1) << 8)	/* L2 offsets relative to ((reserved1[1] >> 32) << 32) | all_cube_off */
 #define SIFT_L2_CELL_REL		(UINT32_C(1) << 9)	/* L2 SiftScopeMonthCell.cube_off is block-relative (0-based) */
+#define SIFT_L2_PART_LOCAL		(UINT32_C(1) << 10)	/* Format 2.3: key cubes live once in SEC_SCOPE_PART_CUBES via SEC_SCOPE_KEY_PART_ROUTE */
 
 typedef struct SiftScopeDayBlockEntry
 {
@@ -418,5 +487,11 @@ StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
 StaticAssertDecl(sizeof(SiftScopePartContribHdr) == 16, "SiftScopePartContribHdr size");
 StaticAssertDecl(sizeof(SiftScopePartContribEntry) == 24, "SiftScopePartContribEntry size");
 StaticAssertDecl(sizeof(SiftScopePartContribBlobHdr) == 24, "SiftScopePartContribBlobHdr size");
+StaticAssertDecl(sizeof(ScopeRootV3) == 64, "ScopeRootV3 size");
+StaticAssertDecl(sizeof(ScopePartitionV3) == 40, "ScopePartitionV3 size");
+StaticAssertDecl(sizeof(ScopeGenerationRunV3) == 24, "ScopeGenerationRunV3 size");
+StaticAssertDecl(sizeof(ScopeStreamV3) == 32, "ScopeStreamV3 size");
+StaticAssertDecl(sizeof(ScopeKeyPartRouteHdr) == 32, "ScopeKeyPartRouteHdr size");
+StaticAssertDecl(sizeof(ScopeKeyPartEntry) == 24, "ScopeKeyPartEntry size");
 
 #endif							/* SIFT_COL_CUBE_RECORD_H */

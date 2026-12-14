@@ -296,6 +296,15 @@ named_part_skippable(const SiftF2ScopeParts *p, const SiftScopeMeta *m, const Si
 	return *can_prune && !sift_rmask_want_span(mask, e->base_granule_idx, e->ngranules);
 }
 
+static int
+scope_slot_by_base(const void *a, const void *b)
+{
+	const SiftF2ScopeSlot *x = a,
+			   *y = b;
+
+	return x->base < y->base ? -1 : x->base > y->base;
+}
+
 uint64
 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
@@ -366,13 +375,19 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 				missing = e->part_gen;
 				break;
 			}
-			sift_f2s_parts_add(p, &desc, part_id, e->base_granule_idx, e->ngranules)->bridge_dead = dead;
+			SiftF2ScopeSlot *sl = sift_f2s_parts_add(p, &desc, part_id, e->base_granule_idx, e->ngranules);
+
+			sl->bridge_dead = dead;
+			sl->phys_first = sift_v3_part_phys_first_at(m, i);
 			continue;
 		}
 		k = (int) plan_where[2 * at];
 		j = (int) plan_where[2 * at + 1];
-		(void) sift_f2s_parts_add(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id, e->base_granule_idx, e->ngranules);
+		sift_f2s_parts_add(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id,
+						   e->base_granule_idx, e->ngranules)->phys_first = sift_v3_part_phys_first_at(m, i);
 	}
+	if (p->n > 1)
+		qsort(p->s, p->n, sizeof(SiftF2ScopeSlot), scope_slot_by_base);
 	if (span_mask.want != NULL)
 		pfree(span_mask.want);
 	if (missing != 0 && bridge_pinned)

@@ -15,6 +15,7 @@
 #include "core/memtrack.h"
 #include "core/popcount.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/probe.h"
 
@@ -34,9 +35,7 @@ in_sorted(const uint32 *v, uint32 n, uint32 x)
 static uint32
 union_sorted(const uint32 *a, uint32 na, const uint32 *b, uint32 nb, uint32 *out)
 {
-	uint32		i = 0,
-				j = 0,
-				n = 0;
+	uint32		i = 0, j = 0, n = 0;
 
 	while (i < na || j < nb)
 	{
@@ -56,8 +55,7 @@ key_pairs(const SiftScopePairMap *pm, const int64 *keys, uint32 nkeys, bool mult
 		return sift_spm_probed_subset(pm, keys, nkeys);
 	SiftScopeMemberKey *pairs;
 	bool	   *asked = palloc0(Max(pm->nkeys, 1));
-	uint64		n = 0,
-				k = 0;
+	uint64		n = 0, k = 0;
 	SiftScopePairMap *sub;
 
 	for (uint32 a = 0, b = 0; a < pm->nkeys && b < nkeys;)
@@ -354,12 +352,12 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	memset(&job, 0, sizeof(job));
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, refresh_dirty_visits, count));
 	job.parts = palloc(sizeof(*job.parts) * Max(old->hdr.nparts, 1));
-	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job.parts) * old->hdr.nparts, job.parts);
 	if (sift_scope_is_part_aligned(old))
 	{
 		job.part_ids = palloc0(sizeof(uint64) * Max(old->hdr.nparts, 1));
-		sift_scope_bytes_read(&old->part_owner, 0, sizeof(uint64) * old->hdr.nparts, job.part_ids);
+		job.part_phys_first = palloc0(sizeof(uint32) * Max(old->hdr.nparts, 1));
 	}
+	sift_v3_copy_parts(old, job.parts, job.part_ids, job.part_phys_first);
 	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(ndirty, 1));
 	for (uint32 k = 0; k < ndirty; k++)
@@ -385,16 +383,24 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	free_plans(job.plans, job.nplans);
 	pfree(job.parts);
 	if (job.part_ids != NULL) pfree(job.part_ids);
+	if (job.part_phys_first != NULL) pfree(job.part_phys_first);
 }
 
 
 typedef SiftScopeGranRange Range;
 
+static int
+gran_range_cmp(const void *a, const void *b)
+{
+	const Range *x = a, *y = b;
+
+	return x->lo < y->lo ? -1 : x->lo > y->lo;
+}
+
 static bool
 in_ranges(const Range *r, uint32 n, uint32 g)
 {
-	uint32		lo = 0,
-				hi = n;
+	uint32		lo = 0, hi = n;
 
 	while (lo < hi)
 	{
@@ -643,26 +649,35 @@ compact_full_rebuild(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, S
 	pfree(runs);
 }
 
+static void
+free_part_swap_arrays(SiftRefreshJob *job)
+{
+	pfree(job->parts);
+	if (job->part_ids != NULL) pfree(job->part_ids);
+	if (job->part_phys_first != NULL) pfree(job->part_phys_first);
+	if (job->dirty_part_ids != NULL) pfree(job->dirty_part_ids);
+}
+
 /* Prepare the new part map, compacting ordinal space when the additions would exhaust it. */
 static bool
 prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm,
 				  const SiftScopePartSwap *swap, const SiftScopeGranSource *src, StringInfo out,
 				  SiftScopeBuildStats *stats, SiftRefreshJob *job, Range **retired_out, uint32 *nretired_out)
 {
-	Range	   *retired = palloc(sizeof(*retired) * Max(swap->nold, 1));
+	Range	   *retired = palloc(sizeof(*retired) * Max(old->hdr.nparts, 1));
 	uint32		nretired = 0;
 	uint64		total64 = old->hdr.total_granules;
 
 	memset(job, 0, sizeof(*job));
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, prepare_part_swap_visits, count));
 	job->parts = palloc(sizeof(*job->parts) * (old->hdr.nparts + swap->nadded + 1));
-	sift_scope_bytes_read(&old->partmap, 0, sizeof(*job->parts) * old->hdr.nparts, job->parts);
 	if (sift_scope_is_part_aligned(old))
 	{
 		job->part_ids = palloc0(sizeof(uint64) * (old->hdr.nparts + swap->nadded + 1));
-		sift_scope_bytes_read(&old->part_owner, 0, sizeof(uint64) * old->hdr.nparts, job->part_ids);
-		job->dirty_part_ids = palloc(sizeof(uint64) * Max(swap->nold + swap->nadded, 1));
+		job->part_phys_first = palloc0(sizeof(uint32) * (old->hdr.nparts + swap->nadded + 1));
+		job->dirty_part_ids = palloc(sizeof(uint64) * Max(old->hdr.nparts + swap->nadded, 1));
 	}
+	sift_v3_copy_parts(old, job->parts, job->part_ids, job->part_phys_first);
 	retire_parts(old, swap, job->parts);
 	for (uint32 p = 0; p < old->hdr.nparts; p++)
 		if (job->parts[p].part_gen == 0 && sift_scope_part_at(old, p, &(SiftScopePartMapEntry) {0})->part_gen != 0)
@@ -671,6 +686,8 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 			if (job->part_ids != NULL && job->part_ids[p] != 0)
 				job->dirty_part_ids[job->ndirty_part_ids++] = job->part_ids[p];
 		}
+	if (nretired > 1)
+		qsort(retired, nretired, sizeof(*retired), gran_range_cmp);
 	job->nparts = old->hdr.nparts;
 	job->max_part_gen = old->hdr.max_part_gen;
 	for (uint32 i = 0; i < swap->nadded; i++)
@@ -690,9 +707,7 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 	if (needs_part_compaction(job->parts, job->nparts, total64))
 	{
 		compact_full_rebuild(old, spec, pm, job->parts, job->part_ids, job->nparts, src, out, stats, "part_compaction");
-		pfree(job->parts);
-		if (job->part_ids != NULL) pfree(job->part_ids);
-		if (job->dirty_part_ids != NULL) pfree(job->dirty_part_ids);
+		free_part_swap_arrays(job);
 		pfree(retired);
 		return false;
 	}
@@ -709,8 +724,7 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 					 SiftScopePairMap *pm, const SiftScopePartSwap *swap, int64 *keys, uint32 nkeys,
 					 const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
-	uint32	   *pass;
-	uint32		npass;
+	uint32	   *pass, npass;
 	uint64		live = 0;
 	bool		rebuild;
 
@@ -739,11 +753,8 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	sift_spm_free(job->sub);
 	pfree(pass);
 	free_plans(job->plans, job->nplans);
-	pfree(job->parts);
-	if (job->part_ids != NULL) pfree(job->part_ids);
-	if (job->dirty_part_ids != NULL) pfree(job->dirty_part_ids);
-	if (job->changed != NULL)
-		pfree(job->changed);
+	free_part_swap_arrays(job);
+	if (job->changed != NULL) pfree(job->changed);
 	if (!rebuild && spec->dirty_keys_out != NULL)
 		*spec->dirty_keys_out = keys, *spec->ndirty_keys_out = nkeys;
 	else
@@ -766,8 +777,7 @@ plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftSco
 	p->old = r != NULL ? &p->old_root : NULL;
 	p->old_ord = r != NULL ? r_ord : UINT32_MAX;
 	p->dirty_node = palloc0(sizeof(bool) * Max(r == NULL ? 0 : r->l1_count, 1));
-	if (meas_only && r != NULL)
-		p->dirty_refs = palloc0(sizeof(uint64) * Max(r->l1_count, 1));
+	if (meas_only && r != NULL) p->dirty_refs = palloc0(sizeof(uint64) * Max(r->l1_count, 1));
 	for (uint32 i = 0; r != NULL && nretired > 0 && i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
@@ -789,15 +799,13 @@ plan_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, const SiftSco
 			if (!meas_only || nt == nd->nrefs)
 			{
 				p->dirty_node[i] = true;
-				if (p->dirty_refs != NULL)
-					p->dirty_refs[i] = 0;
+				if (p->dirty_refs != NULL) p->dirty_refs[i] = 0;
 			}
 		}
 	}
 	if (!any && !takes_new)
 	{
-		if (p->dirty_refs != NULL)
-			pfree(p->dirty_refs);
+		if (p->dirty_refs != NULL) pfree(p->dirty_refs);
 		pfree(p->dirty_node);
 		return false;
 	}
@@ -818,8 +826,7 @@ typedef struct GenAt
 static int
 gen_cmp(const void *a, const void *b)
 {
-	const GenAt *x = a,
-			   *y = b;
+	const GenAt *x = a, *y = b;
 
 	return x->gen < y->gen ? -1 : x->gen > y->gen;
 }
@@ -830,16 +837,20 @@ retire_parts(const SiftScopeMeta *old, const SiftScopePartSwap *swap, SiftScopeP
 {
 	GenAt	   *ix = palloc(sizeof(*ix) * Max(old->hdr.nparts, 1));
 
+	sift_phase_visit(sift_resource_id(scope_native_v3, retire_parts_visits, count));
+
 	for (uint32 p = 0; p < old->hdr.nparts; p++)
 		ix[p] = (GenAt) {parts[p].part_gen, p};
 	qsort(ix, old->hdr.nparts, sizeof(*ix), gen_cmp);
 	for (uint32 i = 0; i < swap->nold; i++)
 	{
-		GenAt		key = {swap->old_gens[i], 0},
-				   *at = bsearch(&key, ix, old->hdr.nparts, sizeof(*ix), gen_cmp);
+		GenAt		key = {swap->old_gens[i], 0}, *at = bsearch(&key, ix, old->hdr.nparts, sizeof(*ix), gen_cmp);
 
 		SIFT_INVARIANT(at != NULL, "scope refresh: part %llu is not in the summary", (unsigned long long) swap->old_gens[i]);
-		parts[at->at].part_gen = 0;
+		for (GenAt *q = at; q >= ix && q->gen == swap->old_gens[i]; q--)
+			parts[q->at].part_gen = 0;
+		for (GenAt *q = at + 1; q < ix + old->hdr.nparts && q->gen == swap->old_gens[i]; q++)
+			parts[q->at].part_gen = 0;
 	}
 	pfree(ix);
 }
@@ -849,11 +860,8 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 {
 	SiftRefreshJob job;
 	Range	   *retired;
-	uint32		nretired,
-				nkeys = 0,
-				ntouched;
-	int64	   *keys,
-			   *touched;
+	uint32		nretired, nkeys = 0, ntouched;
+	int64	   *keys, *touched;
 
 	if (!prepare_part_swap(old, spec, pm, swap, src, out, stats, &job, &retired, &nretired))
 		return;
@@ -888,8 +896,7 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 {
 	const bool	meas_only = (old->hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
 	bool		any = false;
-	uint32	   *kept;
-	uint32		nkept = 0;
+	uint32	   *kept, nkept = 0;
 
 	p->key = key;
 	if (r != NULL)
@@ -897,8 +904,7 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 	p->old = r != NULL ? &p->old_root : NULL;
 	p->old_ord = r != NULL ? r_ord : UINT32_MAX;
 	p->dirty_node = palloc0(sizeof(bool) * Max(r == NULL ? 0 : r->l1_count, 1));
-	if (meas_only && r != NULL)
-		p->dirty_refs = palloc0(sizeof(uint64) * Max(r->l1_count, 1));
+	if (meas_only && r != NULL) p->dirty_refs = palloc0(sizeof(uint64) * Max(r->l1_count, 1));
 	for (uint32 i = 0; r != NULL && (nretired > 0 || d != NULL) && i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(old, r->l1_first + i, &(SiftScopeL1Node) {0});
@@ -925,15 +931,13 @@ plan_combined_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, cons
 			if (!meas_only || nt == nd->nrefs)
 			{
 				p->dirty_node[i] = true;
-				if (p->dirty_refs != NULL)
-					p->dirty_refs[i] = 0;
+				if (p->dirty_refs != NULL) p->dirty_refs[i] = 0;
 			}
 		}
 	}
 	if (!any && !takes_new && d == NULL)
 	{
-		if (p->dirty_refs != NULL)
-			pfree(p->dirty_refs);
+		if (p->dirty_refs != NULL) pfree(p->dirty_refs);
 		pfree(p->dirty_node);
 		return false;
 	}
@@ -954,11 +958,8 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	SiftRefreshJob job;
 	Range	   *retired;
 	Hits	   *hits;
-	uint32		nretired,
-				nkeys = 0,
-				ntouched;
-	int64	   *keys,
-			   *touched;
+	uint32		nretired, nkeys = 0, ntouched;
+	int64	   *keys, *touched;
 
 	if (!prepare_part_swap(old, spec, pm, swap, src, out, stats, &job, &retired, &nretired))
 		return;
@@ -969,9 +970,7 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	keys = palloc(sizeof(int64) * Max(old->hdr.nkeys + ntouched + ndirty, 1));
 	for (uint32 ik = 0, it = 0, id = 0; ik < old->hdr.nkeys || it < ntouched || id < ndirty;)
 	{
-		const bool	has_old = ik < old->hdr.nkeys,
-					has_new = it < ntouched,
-					has_dirty = id < ndirty;
+		const bool	has_old = ik < old->hdr.nkeys, has_new = it < ntouched, has_dirty = id < ndirty;
 		const SiftScopeL2Root *peek = has_old ? sift_scope_root_at(old, ik, &(SiftScopeL2Root) {0}) : NULL;
 		int64		key = has_old ? peek->scope_key : has_new ? touched[it] : dirty[id].key;
 		const SiftScopeL2Root *r;

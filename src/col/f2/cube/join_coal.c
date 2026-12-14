@@ -7,8 +7,10 @@
 #include "core/host.h"
 #include "core/bounds.h"
 
+#include "core/bounds.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/part_contrib.h"
 
 #define L1_JOIN_MEMBERS_CAP	4096
@@ -330,6 +332,19 @@ sift_scope_dayblocks_unpack_key(const SiftScopeMeta *m, uint32 key_ord, SiftScop
 	dayblocks_unpack_sec(&m->dayblocks, off, f[0], key_ord, dst);
 }
 
+static void
+excl_ensure(SiftKeyExcl **dstp, SiftScopeShape shape)
+{
+	if (*dstp == NULL)
+	{
+		sift_phase_visit(sift_resource_id(scope_native_v3, excl_ensure_visits, count));
+		*dstp = palloc0(sizeof(SiftKeyExcl));
+		sift_scube_init(&(*dstp)->all, shape);
+		sift_smonth_init(&(*dstp)->months);
+		sift_sday_init(&(*dstp)->days);
+	}
+}
+
 void
 sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape shape, SiftKeyExcl **dstp)
 {
@@ -342,6 +357,7 @@ sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape
 
 	if (m->excl.len < sizeof(ft))
 		return;
+	sift_phase_visit(sift_resource_id(scope_native_v3, excl_merge_key_visits, count));
 	sift_scope_bytes_read(&m->excl, m->excl.len - sizeof(ft), sizeof(ft), &ft);
 	if (ft.nkeys == 0 || ft.keys_off > m->excl.len || ft.months_off > m->excl.len || ft.dayblocks_off > m->excl.len)
 		return;
@@ -363,13 +379,7 @@ sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape
 	}
 	if (!found)
 		return;
-	if (*dstp == NULL)
-	{
-		*dstp = palloc0(sizeof(SiftKeyExcl));
-		sift_scube_init(&(*dstp)->all, shape);
-		sift_smonth_init(&(*dstp)->months);
-		sift_sday_init(&(*dstp)->days);
-	}
+	excl_ensure(dstp, shape);
 	SIFT_INVARIANT(merge_cube_at(&m->excl, ek.all_off, ek.all_len, &c), "scope excl merge: damaged all cube");
 	sift_scube_merge(&(*dstp)->all, &c, NULL);
 	sift_scube_free(&c);
@@ -386,11 +396,21 @@ sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape
 		dayblocks_unpack_sec(&m->excl, ft.dayblocks_off, ft.ndayblocks, key_ord, &(*dstp)->days);
 }
 
+static void
+merge_excl_into(SiftKeyExcl **dst, const SiftKeyExcl *src, SiftScopeShape shape)
+{
+	excl_ensure(dst, shape);
+	sift_scube_merge(&(*dst)->all, &src->all, NULL);
+	sift_smonth_merge(&(*dst)->months, shape, &src->months, NULL);
+	sift_sday_merge(&(*dst)->days, shape, &src->days, NULL);
+}
+
 void
 sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *src, uint32 nsrc,
 						   SiftScopeCubeAcc *all, SiftScopeMonthTable *months,
 						   SiftScopeDayTable *days, SiftKeyExcl **excl)
 {
+	sift_phase_visit(sift_resource_id(scope_native_v3, join_merge_l2_visits, count));
 	for (uint32 s = 0; s < nsrc; s++)
 	{
 		const SiftScopeMeta *m = src[s].meta;
@@ -408,18 +428,7 @@ sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *sr
 			if (days != NULL && src[s].kept_days != NULL)
 				sift_sday_merge(days, spec->shape, src[s].kept_days, NULL);
 			if (excl != NULL && src[s].kept_excl != NULL)
-			{
-				if (*excl == NULL)
-				{
-					*excl = palloc0(sizeof(SiftKeyExcl));
-					sift_scube_init(&(*excl)->all, spec->shape);
-					sift_smonth_init(&(*excl)->months);
-					sift_sday_init(&(*excl)->days);
-				}
-				sift_scube_merge(&(*excl)->all, &src[s].kept_excl->all, NULL);
-				sift_smonth_merge(&(*excl)->months, spec->shape, &src[s].kept_excl->months, NULL);
-				sift_sday_merge(&(*excl)->days, spec->shape, &src[s].kept_excl->days, NULL);
-			}
+				merge_excl_into(excl, src[s].kept_excl, spec->shape);
 			continue;
 		}
 		if (src[s].dirty_node != NULL)
@@ -435,6 +444,47 @@ sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *sr
 							   ndirty, r->l1_count);
 				continue;
 			}
+		}
+		if ((r->flags & SIFT_L2_PART_LOCAL) != 0)
+		{
+			SiftScopeCubeAcc *ka = NULL;
+			SiftScopeMonthTable *km = NULL;
+			SiftScopeDayTable *kd = NULL;
+			SiftKeyExcl *ke = NULL;
+
+			ord = src[s].root_ord != UINT32_MAX ? src[s].root_ord : sift_scope_root_ordinal(m, r);
+			SIFT_INVARIANT(ord != UINT32_MAX &&
+						   sift_v3_load_cold(m, r, ord, NULL, 0, spec->shape, &ka, &km, &kd, &ke),
+						   "scope join L2 merge: damaged native v3 partition cubes");
+			if (ka != NULL)
+			{
+				sift_scube_merge(all, ka, NULL);
+				sift_scube_free(ka);
+				pfree(ka);
+			}
+			if (km != NULL)
+			{
+				sift_smonth_merge(months, spec->shape, km, NULL);
+				sift_smonth_free(km);
+				pfree(km);
+			}
+			if (kd != NULL)
+			{
+				if (days != NULL)
+					sift_sday_merge(days, spec->shape, kd, NULL);
+				sift_sday_free(kd);
+				pfree(kd);
+			}
+			if (ke != NULL)
+			{
+				if ((spec->flags & SIFT_SMETA_DUAL_EXCL) != 0 && excl != NULL)
+					merge_excl_into(excl, ke, spec->shape);
+				sift_scube_free(&ke->all);
+				sift_smonth_free(&ke->months);
+				sift_sday_free(&ke->days);
+				pfree(ke);
+			}
+			continue;
 		}
 		SIFT_INVARIANT(sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &c),
 					   "scope join L2 merge: damaged L2 all cube");

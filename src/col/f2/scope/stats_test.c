@@ -16,7 +16,11 @@
 #include "utils/jsonb.h"
 
 #include "col/f2/compact/compact.h"
+#include "access/table.h"
+#include "col/f2/cube/native_v3.h"
+#include "col/f2/derived/derived.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/int.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/test_int.h"
 #include "core/catname.h"
@@ -353,6 +357,91 @@ sift_test_f2_scope_compact_bridged(PG_FUNCTION_ARGS)
 	pfree(gens);
 	relation_close(rel, ShareUpdateExclusiveLock);
 	PG_RETURN_BOOL(done);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_v3_info);
+
+/* (index, scope_ord): inspect Format 2.3 native ScopeRootV3 sections, unreachable bytes, and compat bit */
+Datum
+sift_test_f2_scope_v3_info(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	SiftScopeMeta meta = {0};
+	TupleDesc	td;
+	Datum		v[12];
+	bool		nulls[12] = {0};
+	uint64		part_local = 0;
+	bool		compat_v3 = false;
+	HeapTuple	tup;
+
+	bool		opened = false;
+
+	if (rel->rd_rel->relam == sift_catalog()->scope_am)
+	{
+		Relation	heap = table_open(rel->rd_index->indrelid, AccessShareLock);
+		Oid			base_oid = sift_derived_base_oid(heap, RelationGetRelid(rel));
+		Relation	base = OidIsValid(base_oid) ? relation_open(base_oid, AccessShareLock) : NULL;
+
+		if (base != NULL)
+		{
+			const SiftScopeStorage storage = {.base = base, .summaries = rel};
+
+			opened = sift_scope_storage_open(&storage, PG_GETARG_INT32(1), &meta, 0);
+			relation_close(base, AccessShareLock);
+		}
+		table_close(heap, AccessShareLock);
+	}
+	else
+		opened = sift_f2s_object(rel, PG_GETARG_INT32(1), &meta, 0);
+	if (!opened)
+	{
+		relation_close(rel, AccessShareLock);
+		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND),
+						errmsg("index \"%s\" has no summary for scope %d",
+							   RelationGetRelationName(rel), PG_GETARG_INT32(1))));
+	}
+	if (RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel))
+		compat_v3 = (sift_col_meta_read(rel).common.compat_flags & SIFT_F23_SCOPE_NATIVE) != 0;
+	if (sift_scope_is_native_v3(&meta) && meta.hdr.nparts > 0)
+	{
+		SiftScopePartMapEntry pe;
+		uint64		pgen = 0;
+		uint32		pgran = 0;
+
+		sift_v3_part_at(&meta, 0, &pe);
+		(void) sift_v3_resolve_local(&meta, sift_v3_part_owner_at(&meta, 0),
+									 (uint64) pe.base_granule_idx, &pgen, &pgran);
+	}
+	for (uint32 k = 0; k < meta.hdr.nkeys; k++)
+	{
+		const SiftScopeL2Root *r = sift_scope_root_at(&meta, k, &(SiftScopeL2Root) {0});
+
+		if ((r->flags & SIFT_L2_PART_LOCAL) != 0)
+			part_local++;
+	}
+	if (get_call_result_type(fcinfo, NULL, &td) != TYPEFUNC_COMPOSITE)
+	{
+		sift_scope_meta_close(&meta);
+		relation_close(rel, AccessShareLock);
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("return type must be a row type")));
+	}
+	v[0] = Int32GetDatum((int32) meta.hdr.version);
+	v[1] = BoolGetDatum(sift_scope_is_native_v3(&meta));
+	v[2] = Int64GetDatum((int64) meta.root_v3.npartitions);
+	v[3] = Int64GetDatum((int64) meta.root_v3.live_granules);
+	v[4] = Int64GetDatum((int64) meta.part_dir.len);
+	v[5] = Int64GetDatum((int64) meta.part_cubes.len);
+	v[6] = Int64GetDatum((int64) meta.key_part_route.len);
+	v[7] = Int64GetDatum((int64) meta.l2.len);
+	v[8] = Int64GetDatum((int64) sift_v3_unreachable_bytes(&meta));
+	v[9] = Int64GetDatum((int64) part_local);
+	v[10] = Int64GetDatum((int64) meta.len);
+	v[11] = BoolGetDatum(compat_v3);
+	tup = heap_form_tuple(td, v, nulls);
+	sift_scope_meta_close(&meta);
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_DATUM(HeapTupleGetDatum(tup));
 }
 
 #endif							/* SIFT_TESTING */

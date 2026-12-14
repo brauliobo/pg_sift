@@ -18,6 +18,7 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/part_contrib.h"
 #include "core/memtrack.h"
 #include "storage/fd.h"
@@ -318,7 +319,15 @@ test_part_aligned_and_local_refresh(void)
 	}
 	SIFT_CHECK(sift_scope_meta_open(&m0, obj0.data, (uint64) obj0.len));
 	check_l1_partition_aligned(&m0);
-	SIFT_CHECK(m0.part_contrib.len > 0);
+	if (sift_scope_is_native_v3(&m0))
+	{
+		SIFT_CHECK(m0.part_dir.len > 0);
+		SIFT_CHECK(m0.part_cubes.len > 0);
+		SIFT_CHECK(m0.key_part_route.len > 0);
+		SIFT_CHECK(sift_v3_unreachable_bytes(&m0) == 0);
+	}
+	else
+		SIFT_CHECK(m0.part_contrib.len > 0);
 
 	/* Churn partition 1 completely (retire gen 10, add gen 20 with new values + excl) */
 	for (uint32 j = 0; j < 8; j++)

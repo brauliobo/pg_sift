@@ -326,6 +326,17 @@ sift_emit_excl_key(uint32 key_ord, const SiftKeyRec *r, SiftScopeWrite *out, uin
 	}
 	if (r->excl == NULL || r->excl->all.row_count == 0)
 		return;
+	if ((r->root.flags & SIFT_L2_PART_LOCAL) != 0)
+	{
+		if ((r->excl->ring_excl_mask[0] | r->excl->ring_excl_mask[1] |
+			 r->excl->ring_excl_mask[2] | r->excl->ring_excl_mask[3]) == 0)
+			return;
+		memcpy(ek.ring_excl_mask, r->excl->ring_excl_mask, sizeof(ek.ring_excl_mask));
+		if (*nk == *ck)
+			*keys = dir_grow_huge(dir_mcxt, *keys, ck, sizeof(**keys), 32);
+		(*keys)[(*nk)++] = ek;
+		return;
+	}
 	if (r->excl->years.n > UINT16_MAX)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("scope summary excluded years count %u exceeds %u limit", r->excl->years.n, UINT16_MAX),

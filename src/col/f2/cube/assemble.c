@@ -808,6 +808,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	memcpy(em.hdr.stamps, job->spec.stamps, sizeof(em.hdr.stamps));
 	em.parts = job->parts;
 	em.part_owners = job->part_ids;
+	em.part_phys_first = job->part_phys_first;
 	em.l0 = sift_scpool_section(&pool);
 	em.l0_entries = NULL;
 	em.l0_entries_sec = sift_scpool_section(&entries_pool);

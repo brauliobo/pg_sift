@@ -207,6 +207,7 @@ TESTING_REGRESS += col/f2/scope_no_spill_skew
 TESTING_REGRESS += col/f2/scope_pair_ckpt_par
 TESTING_REGRESS += col/f2/scope_par_fused
 TESTING_REGRESS += col/f2/scope_parallel_refresh
+TESTING_REGRESS += col/f2/f23_scope_native_v3
 TESTING_REGRESS += col/f2/scope_part_refresh
 TESTING_REGRESS += col/f2/scope_prebuilt
 TESTING_REGRESS += col/f2/scope_regress

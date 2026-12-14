@@ -35,7 +35,7 @@ sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g)
 		else
 			hi = mid - 1;
 	}
-	*g = gidx - p->s[lo].base;
+	*g = p->s[lo].phys_first + (gidx - p->s[lo].base);
 	return &p->s[lo];
 }
 
@@ -551,8 +551,10 @@ sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	{
 		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
 
-		s->count = s->ng;
-		s->gdir = sift_part_granule_dir(p->rel, sift_f2s_slot_part(p, s));
+		SiftPart   *part = sift_f2s_slot_part(p, s);
+
+		s->count = part->hdr.ngranules;
+		s->gdir = sift_part_granule_dir(p->rel, part);
 		MemoryContextSwitchTo(old);
 	}
 	return s->gdir;
@@ -569,7 +571,8 @@ sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 		SiftPart   *part = sift_f2s_slot_part(p, s);
 		const SiftSecDirEntry *sec = sift_part_section(part, SEC_GRANULE_DIR);
 
-		if (sec == NULL || part->hdr.ngranules != s->ng || sec->len != (uint64) s->ng * sizeof(*s->gdir) || g >= s->end)
+		if (sec == NULL || part->hdr.ngranules < s->phys_first + s->ng ||
+			sec->len != (uint64) part->hdr.ngranules * sizeof(*s->gdir) || g >= s->end)
 			SIFT_SEG_CORRUPT(p->rel, s->part_gen, "The granule directory does not hold granule %u.", g);
 #ifdef SIFT_TESTING
 		if (s->count != 0)
@@ -614,14 +617,15 @@ slot_col_zones(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys)
 	SiftPart   *part = sift_f2s_slot_part(p, s);
 
 	MemoryContext cx = s->window != NULL ? s->window : GetMemoryChunkContext(p);
-	const Size	len = (Size) (s->window != NULL ? s->count : s->ng) * sizeof(SiftZone);
+	const uint32 part_ng = part->hdr.ngranules;
+	const Size	len = (Size) (s->window != NULL ? s->count : part_ng) * sizeof(SiftZone);
 
 	if (s->zones == NULL)
 		s->zones = MemoryContextAllocZero(cx, part->hdr.ncols * sizeof(*s->zones));
 	if (s->zones[phys] == NULL)
 	{
 		const SiftSecDirEntry *sec = sift_part_section(part, SEC_ZONES);
-		const Size	bytes = (Size) s->ng * sizeof(SiftZone);
+		const Size	bytes = (Size) part_ng * sizeof(SiftZone);
 
 		if (sec == NULL || sec->len != (uint64) part->hdr.ncols * bytes)
 			SIFT_CORRUPT(p->rel, "The zones of part %llu are not those of its granules.", (unsigned long long) s->part_gen);
@@ -662,6 +666,7 @@ sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		return false;
 	if (s->excl_zones == NULL)
 	{
+		const uint32 part_ng = sift_f2s_slot_part(p, s)->hdr.ngranules;
 		const int	phys = sift_f2s_slot_phys(p, s, p->excl_leaf);
 		uint64		nnull = 0;
 
@@ -669,11 +674,11 @@ sift_f2s_slot_excl(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 			s->excl_zones = slot_col_zones(p, s, phys);
 		else
 		{
-			s->excl_zones = MemoryContextAlloc(GetMemoryChunkContext(p), Max(s->ng, 1) * sizeof(SiftZone));
-			for (uint32 g = 0; g < s->ng; g++)
+			s->excl_zones = MemoryContextAlloc(GetMemoryChunkContext(p), Max(part_ng, 1) * sizeof(SiftZone));
+			for (uint32 g = 0; g < part_ng; g++)
 				s->excl_zones[g] = missing_zone(p, s, p->excl_leaf, g);
 		}
-		for (uint32 g = 0; g < s->ng; g++)
+		for (uint32 g = 0; g < part_ng; g++)
 			nnull += s->excl_zones[g].nnull;
 		s->excl_all_null = nnull == s->d.nrows;
 	}
@@ -738,10 +743,11 @@ sift_f2s_slot_dv(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 	if (!s->dv_read)
 	{
 		const SiftGranuleDesc *dir = sift_f2s_slot_gdir(p, s);
-		uint16	   *rows = palloc(Max(s->ng, 1) * sizeof(uint16));
+		const uint32 part_ng = sift_f2s_slot_part(p, s)->hdr.ngranules;
+		uint16	   *rows = palloc(Max(part_ng, 1) * sizeof(uint16));
 		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
 
-		for (uint32 i = 0; i < s->ng; i++)
+		for (uint32 i = 0; i < part_ng; i++)
 			rows[i] = dir[i].nrows;
 		s->dv = sift_dv_read_stream(p->rel, &s->d, (uint32) s->part_id, rows, &s->dv_stream_len);
 		s->dv_read = true;

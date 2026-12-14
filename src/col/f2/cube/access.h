@@ -201,10 +201,18 @@ sift_scope_index_check(uint32 i, uint32 count)
 		SIFT_DAMAGE_INDEX(NULL, errmsg("corrupt scope object: entry %u of a table of %u", i, count));
 }
 
+extern void sift_v3_part_at(const SiftScopeMeta *m, uint32 i, SiftScopePartMapEntry *out);
+extern uint32 sift_v3_part_phys_first_at(const SiftScopeMeta *m, uint32 i);
+
 static inline const SiftScopePartMapEntry *
 sift_scope_part_at(const SiftScopeMeta *m, uint32 i, SiftScopePartMapEntry *out)
 {
 	sift_scope_index_check(i, m->hdr.nparts);
+	if (m->hdr.version == SIFT_SCOPE_META_VER_V3)
+	{
+		sift_v3_part_at(m, i, out);
+		return out;
+	}
 	if (m->parts != NULL)
 		return &m->parts[i];
 	sift_scope_bytes_read(&m->partmap, (uint64) i * sizeof(*out), sizeof(*out), out);

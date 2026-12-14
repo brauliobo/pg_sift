@@ -3790,13 +3790,10 @@ col/f2/cube/join.c	allocate loop	sift_join_node_refs
 col/f2/cube/join.c	allocate*2 loop	load_node
 col/f2/cube/join.c	allocate*2 loop*2	map_months
 col/f2/cube/join.c	allocate*2 loop*3	join_ring
-col/f2/cube/join.c	allocate*3 loop*4	sift_join_key_stream
 col/f2/cube/join.c	allocate*5 loop*7	join_monthmap
 col/f2/cube/join.c	loop	coalesce_run decode_node_block decode_refs_buf ensure_refs finish_node_refs sift_join_rec_copy_stream
 col/f2/cube/join.c	loop*2	join_rings
 col/f2/cube/join_coal.c	allocate loop	sift_l1_encode_full
-col/f2/cube/join_coal.c	allocate loop*2	sift_scope_excl_merge_key
-col/f2/cube/join_coal.c	allocate loop*3	sift_join_merge_l2_sources
 col/f2/cube/join_coal.c	allocate*4 loop*4	sift_join_coal_fold_members
 col/f2/cube/join_coal.c	loop	sift_join_key_has_coalescible
 col/f2/cube/join_coal.c	loop*2	dayblocks_unpack_sec
@@ -3858,7 +3855,7 @@ col/f2/cube/pool.c	loop	next_pool_ref sift_scpool_append_section
 col/f2/cube/pool.c	read	pool_read_owned
 col/f2/cube/pool.c	write	pool_write
 col/f2/cube/refresh.c	allocate loop	compact_full_rebuild
-col/f2/cube/refresh.c	allocate loop*2	finish_part_swap_job retire_parts
+col/f2/cube/refresh.c	allocate loop*2	finish_part_swap_job
 col/f2/cube/refresh.c	allocate*2	hits_add
 col/f2/cube/refresh.c	allocate*2 loop	sift_scope_refresh_parts
 col/f2/cube/refresh.c	allocate*2 loop*5	key_pairs pass_list
@@ -4836,7 +4833,6 @@ col/f2/scope/refresh.c	allocate*2 loop	refresh_object
 col/f2/scope/refresh.c	allocate*3 loop*3	refresh_scopes
 col/f2/scope/refresh.c	callback loop	rebuild_smaller
 col/f2/scope/refresh.c	loop	chunk_has_dirty_key pair_edits sift_f2_scope_request_refresh sorted_members
-col/f2/scope/refresh.c	loop*2	refresh_parts
 col/f2/scope/route.c	allocate	build_router route_open_chunked
 col/f2/scope/route.c	allocate loop	member_list_router
 col/f2/scope/route.c	allocate*2 loop	route_chunk_get

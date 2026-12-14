@@ -19,6 +19,9 @@
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
 
+#include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/part_contrib.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/vacuum/run.h"
@@ -135,10 +138,12 @@ sift_f2s_diff_parts(Relation rel, const SiftScopeMeta *old, const SiftManifestRe
 	for (uint32 e = 0; e < old->hdr.nparts; e++)
 	{
 		uint64		gen = sift_scope_part_at(old, e, &(SiftScopePartMapEntry) {0})->part_gen;
+		uint32		at;
 
-		if (gen != 0 && !seen[e])
+		if (gen != 0 && !seen[e] && !sift_f2s_gen_map_find(&live, gen, &at))
 			d->retired[d->nretired++] = gen;
 	}
+	d->nretired = sift_u64_sort_dedup(d->retired, d->nretired);
 	if (d->nretired > 0 && sift_f2s_bridge_coverage(rel, d->retired, d->nretired, &live, &named, &covered, &bridged_unnamed_rows))
 	{
 		d->nbridged = d->nretired;
@@ -160,47 +165,87 @@ slot_by_base(const void *a, const void *b)
 	return x->base < y->base ? -1 : x->base > y->base;
 }
 
+static void
+add_v3_existing_slots(SiftF2ScopeParts *p, const SiftScopeMeta *old, const SiftPartDesc *pd, uint64 part_id)
+{
+	ScopePartitionV3 pdir;
+	const uint64 runs_off0 = sizeof(ScopeRootV3) + old->root_v3.npartitions * sizeof(ScopePartitionV3);
+
+	if (!sift_v3_part_dir_find(old, part_id, &pdir))
+		return;
+	sift_phase_visit(sift_resource_id(scope_native_v3, add_v3_slots_visits, count));
+	const uint32 r0 = (uint32) ((pdir.generation_runs_off - runs_off0) / sizeof(ScopeGenerationRunV3));
+
+	for (uint32 r = 0; r < (uint32) pdir.generation_runs_count; r++)
+	{
+		SiftScopePartMapEntry pe;
+
+		sift_v3_part_at(old, r0 + r, &pe);
+		if (pe.part_gen == pd->part_gen)
+		{
+			SiftF2ScopeSlot *sl = sift_f2s_parts_add(p, pd, part_id, pe.base_granule_idx, pe.ngranules);
+
+			sl->phys_first = sift_v3_part_phys_first_at(old, r0 + r);
+		}
+	}
+}
+
+static void
+refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMeta *old,
+						   const SiftManifestRead *mr, int k, const SiftGenMap *named, uint64 *next)
+{
+	int			np;
+	SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
+
+	sift_phase_visit(sift_resource_id(scope_native_v3, refresh_manifest_part_visits, count));
+
+	for (int j = 0; j < np; j++)
+	{
+		uint64		base = *next;
+		uint32		ngranules,
+					at;
+		uint64		nrows;
+
+		if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
+			continue;
+		part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
+		if (ngranules == 0)
+			continue;
+		if (sift_f2s_gen_map_find(named, parts[j].part_gen, &at))
+		{
+			if (sift_scope_is_native_v3(old))
+			{
+				add_v3_existing_slots(p, old, &parts[j], mr->entries[k].part_id);
+				continue;
+			}
+			base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
+		}
+		else
+		{
+			if (*next > (uint64) UINT32_MAX - ngranules)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+								errmsg("scope summary granule index exceeds %u limit", UINT32_MAX),
+								errhint("Rebuild the scope summary to compact granule indices.")));
+			*next += ngranules;
+		}
+		(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, (uint32) base, ngranules);
+	}
+	pfree(parts);
+}
+
 /* The parts of the manifest where the summary numbers their granules: the ones it names at their bases, the new ones after its last */
 static SiftF2ScopeParts *
 refresh_parts(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg, Snapshot snap, SiftScopePairMap *pm, const SiftManifestRead *mr, const SiftScopeMeta *old)
 {
-	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm, sift_f2s_parts_in_manifest(mr));
+	SiftF2ScopeParts *p = sift_f2s_parts_new(rel, store, heap, cfg, snap, pm,
+											 sift_f2s_parts_in_manifest(mr) + (int) old->hdr.nparts);
 	uint64		next = old->hdr.total_granules;
 	SiftGenMap	named;
 
 	sift_f2s_meta_map(old, &named);
+	sift_phase_visit(sift_resource_id(scope_native_v3, refresh_parts_visits, count));
 	for (int k = 0; k < mr->n; k++)
-	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
-
-		/* check-complexity: allow nested-rescan: iterates disjoint parts of each manifest partition once */
-		for (int j = 0; j < np; j++)
-		{
-			uint64		base = next;
-			uint32		ngranules,
-						at;
-			uint64		nrows;
-
-			if (!sift_f2s_part_at_watermark(&parts[j], old->hdr.flags))
-				continue;
-			part_shape(rel, &parts[j], (uint32) mr->entries[k].part_id, &ngranules, &nrows);
-			if (ngranules == 0)
-				continue;
-			if (sift_f2s_gen_map_find(&named, parts[j].part_gen, &at))
-				base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
-			else
-			{
-				if (next > (uint64) UINT32_MAX - ngranules)
-					ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-									errmsg("scope summary granule index exceeds %u limit", UINT32_MAX),
-									errhint("Rebuild the scope summary to compact granule indices.")));
-				next += ngranules;
-			}
-			(void) sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, (uint32) base, ngranules);
-		}
-		pfree(parts);
-	}
+		refresh_manifest_partition(rel, p, old, mr, k, &named, &next);
 	qsort(p->s, p->n, sizeof(SiftF2ScopeSlot), slot_by_base);
 	return p;
 }
@@ -343,7 +388,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	spec.flags |= old->hdr.flags & (SIFT_SMETA_CLUSTERED | SIFT_SMETA_CODED_MEM |
 									SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL |
 									SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_L1_MEAS_ONLY |
-									SIFT_SMETA_L2_ONLY | SIFT_SMETA_PART_ALIGNED);
+									SIFT_SMETA_L2_ONLY | SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3);
 	if (spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
 	if (old->ndims_meta > 0)

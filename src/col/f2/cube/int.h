@@ -520,6 +520,7 @@ typedef struct SiftEmit
 	const SiftScopePairMap *pairs;
 	SiftScopeSection entity_month;
 	const uint64 *part_owners;
+	const uint32 *part_phys_first;
 	SiftScopeSection part_contrib;
 	const SiftScopePartSource *source;
 } SiftEmit;
@@ -611,6 +612,7 @@ typedef struct SiftRefreshJob
 	uint32		nplans;
 	SiftScopePartMapEntry *parts;	/* the part map of the result: retired parts have part_gen 0, new parts follow */
 	uint64	   *part_ids;		/* base partition id per part when old is partition-aligned (NULL on legacy) */
+	uint32	   *part_phys_first;	/* physical_first per part when old is v3 (NULL when all 0) */
 	uint32		nparts;
 	uint32		total_granules;
 	uint64		max_part_gen;

@@ -30,6 +30,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 
 #define SIFT_SCOPE_META_MAGIC		0x53434D36U
 #define SIFT_SCOPE_META_VER			2
+#define SIFT_SCOPE_META_VER_V3		3
 
 /* bit 0 is retired and never written */
 #define SIFT_SMETA_CODED_MEM		(1U << 1)
@@ -55,6 +56,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_L1_MEAS_ONLY		(1U << 21)	/* Format 2.1: L1 node cubes omit dims, rollups, and dsets (measure-only) */
 #define SIFT_SMETA_L2_ONLY			(1U << 22)
 #define SIFT_SMETA_PART_ALIGNED		(1U << 23)	/* L1 nodes do not cross base partition boundaries; SEC_SCOPE_PART_OWNER present */
+#define SIFT_SMETA_NATIVE_V3		(1U << 24)	/* Format 2.3 native partition-local ScopeRootV3 (0x041C/0x041D/0x0422) */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -729,6 +731,8 @@ struct SiftScopeMeta
 	SiftScopeSection l0, l1, topk, monthmap, l2, keydir, dict;
 	SiftScopeSection ent_route, member_keys, dayblocks, l2_year, excl, entity_month, dims_meta;	/* len is zero when absent */
 	SiftScopeSection part_owner, part_contrib;	/* len is zero on legacy objects */
+	SiftScopeSection part_dir, part_cubes, key_part_route;	/* Format 2.3 native sections */
+	ScopeRootV3 root_v3;
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];
 	uint16		ndims_meta;
@@ -972,21 +976,10 @@ extern SiftScopePatch sift_scope_cube_dedupe(SiftScopeCubeAcc *acc, const SiftSc
 /* The refresh of the keys whose pairs changed (dirty, ascending; pm is the new pair map): a key with no changed member is copied in bytes; of a dirty key only the level-1 nodes holding changed members are built again; unused level-0 slices are dropped or renumbered */
 extern void sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
-typedef struct SiftScopeNewPart
-{
-	uint64		part_gen;
-	uint32		ngranules;
-	uint64		part_id;
-} SiftScopeNewPart;
+typedef struct SiftScopeNewPart { uint64 part_gen; uint32 ngranules; uint64 part_id; } SiftScopeNewPart;
 
-/* A compaction of entity parts: the parts that went and the parts that took their rows (src reads their granules at the indexes that follow the old ones) */
-typedef struct SiftScopePartSwap
-{
-	const uint64 *old_gens;
-	uint32		nold;
-	const SiftScopeNewPart *added;
-	uint32		nadded;
-} SiftScopePartSwap;
+/* A compaction of entity parts: the parts that went and the parts that took their rows */
+typedef struct SiftScopePartSwap { const uint64 *old_gens; uint32 nold; const SiftScopeNewPart *added; uint32 nadded; } SiftScopePartSwap;
 
 /* The refresh after a compaction: each ref to a retired part becomes a ref to the granules of the new parts; only nodes with a retired ref are built again, every other node is copied */
 extern void sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopePartSwap *swap, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);

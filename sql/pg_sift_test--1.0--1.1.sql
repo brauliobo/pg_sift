@@ -363,6 +363,12 @@ CREATE FUNCTION sift._test_f2_scope_drop_lineage(rel regclass, part_id int8) RET
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_drop_lineage' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_compact_bridged(rel regclass, part_id int8, key_lo int8, gens int8[]) RETURNS bool
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_compact_bridged' LANGUAGE C;
+CREATE FUNCTION sift._test_f2_scope_v3_info(index regclass, scope_ord int4, OUT version int4, OUT native_v3 bool,
+											OUT npartitions int8, OUT live_granules int8, OUT part_dir_bytes int8,
+											OUT part_cubes_bytes int8, OUT key_route_bytes int8, OUT l2_bytes int8,
+											OUT unreachable_bytes int8, OUT part_local_keys int8, OUT total_bytes int8,
+											OUT compat_native_v3 bool) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_v3_info' LANGUAGE C STRICT;
 -- src/col/f2/compact/stats_test.c: the compactions this backend committed through VACUUM, sift.maintain() and sift.merge() since the last reset (deferred: given up), and the tiny parts
 -- sift_compact_pack_tails moved with the pages that gave back
 CREATE FUNCTION sift._test_f2_compact_stats(reset bool DEFAULT false, OUT calls int8, OUT join_calls int8, OUT rewrite_calls int8, OUT deferred int8, OUT granules_copied int8,

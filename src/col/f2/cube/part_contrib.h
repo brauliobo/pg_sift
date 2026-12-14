@@ -8,8 +8,19 @@
 #include "col/f2/cube/int.h"
 
 static inline bool
+sift_scope_is_native_v3(const SiftScopeMeta *m)
+{
+	return m != NULL &&
+		m->hdr.version == SIFT_SCOPE_META_VER_V3 &&
+		(m->hdr.flags & SIFT_SMETA_NATIVE_V3) != 0 &&
+		m->part_dir.len >= sizeof(ScopeRootV3);
+}
+
+static inline bool
 sift_scope_is_part_aligned(const SiftScopeMeta *m)
 {
+	if (sift_scope_is_native_v3(m))
+		return true;
 	return m != NULL &&
 		(m->hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0 &&
 		m->part_owner.len == (uint64) m->hdr.nparts * sizeof(uint64);
@@ -84,6 +95,7 @@ extern bool sift_pcontrib_fold_blob(const char *bytes, uint32 len, SiftScopeShap
 									SiftScopeDayTable *days, SiftKeyExcl **excl);
 
 extern bool sift_pcontrib_read_hdr(const SiftScopeSection *sec, SiftScopePartContribHdr *hdr);
+extern uint64 sift_pcontrib_unreachable_bytes(const SiftScopeSection *sec);
 extern void sift_pcontrib_key_range(const SiftScopeSection *sec, const SiftScopePartContribHdr *hdr,
 									uint32 key_ord, uint32 *lo_out, uint32 *hi_out);
 extern bool sift_pcontrib_fold_cold_l1(const SiftScopeMeta *old, const SiftScopeL2Root *r,

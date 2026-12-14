@@ -10,6 +10,7 @@
 #include "core/host.h"
 
 #include "core/cmp.h"
+#include "core/bounds.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/l1_meas.h"
@@ -722,6 +723,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 	for (uint32 s = 0; s < nsrc; s++)
 		cap += src[s].root == NULL ? 0 : src[s].root->l1_count;
 	ns = palloc(sizeof(*ns) * cap);
+	sift_phase_visit(sift_resource_id(scope_native_v3, join_key_stream_visits, count));
 	for (uint32 s = 0; s < nsrc; s++)
 		for (uint32 i = 0; src[s].root != NULL && i < src[s].root->l1_count; i++)
 			if (src[s].dirty_node == NULL || !src[s].dirty_node[i])
@@ -828,19 +830,55 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		rec.root.flags |= SIFT_L2_NULL_TIME_KNOWN | (sift_scope_months_cover(&months, all.row_count) ? 0 : SIFT_L2_HAS_NULL_TIME);
 	if (out_nnodes == 1)
 		rec.root.flags |= SIFT_L2_SINGLE_L1;
-	initStringInfo(&l2);
-	sift_l2_block(&l2, &rec.root, &all, &months);
-	rec.l2block = l2.data;
-	rec.l2block_len = l2.len;
-	rec.root.all_cube_off = 0;
-	if (months.n > 0)
-		rec.root.flags |= SIFT_L2_HAS_MONTHS;
-	join_rings(src, nsrc, nrings, depth, wide, &rec);
-	join_monthmap(src, nsrc, ns, n, months.n, &rec);
-	if (months.n > 1)
 	{
-		rec.l2_years = palloc(sizeof(SiftScopeYearTable));
-		sift_syear_from_months(rec.l2_years, spec->shape, &months);
+		bool		part_local = false;
+
+		if (l1_meas && n > 1 && src[0].meta != NULL && sift_scope_is_part_aligned(src[0].meta))
+		{
+			uint64		first_pid = 0;
+
+			for (uint32 i = 0; i < n; i++)
+			{
+				const uint64 pid = sift_scope_node_part_id(ns[i].meta, &ns[i].nd);
+
+				if (pid == 0)
+					continue;
+				if (first_pid == 0)
+					first_pid = pid;
+				else if (pid != first_pid)
+				{
+					part_local = true;
+					break;
+				}
+			}
+		}
+		if (part_local)
+		{
+			rec.root.flags |= SIFT_L2_PART_LOCAL;
+			if (rec.l2_days != NULL)
+			{
+				sift_sday_free(rec.l2_days);
+				pfree(rec.l2_days);
+				rec.l2_days = NULL;
+			}
+		}
+		else
+		{
+			initStringInfo(&l2);
+			sift_l2_block(&l2, &rec.root, &all, &months);
+			rec.l2block = l2.data;
+			rec.l2block_len = l2.len;
+			rec.root.all_cube_off = 0;
+			if (months.n > 0)
+				rec.root.flags |= SIFT_L2_HAS_MONTHS;
+		}
+		join_rings(src, nsrc, nrings, depth, wide, &rec);
+		join_monthmap(src, nsrc, ns, n, months.n, &rec);
+		if (!part_local && months.n > 1)
+		{
+			rec.l2_years = palloc(sizeof(SiftScopeYearTable));
+			sift_syear_from_months(rec.l2_years, spec->shape, &months);
+		}
 	}
 	sift_emit_stream_key_finish(st, &rec);
 	sift_key_rec_free(&rec, false);

@@ -301,7 +301,7 @@ extern void sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release);
 extern void sift_sbld_pcontrib_flush_key(SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_part_switch(SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_pcontrib_prepare(SiftScopeBuild *b, SiftPartContribWriter *out_pcw, uint64 pool_limit);
-extern void sift_sbld_pcontrib_fold_key(SiftScopeBuild *b, KeyAcc *k, SiftPartContribWriter *out_pcw, uint32 key_ord);
+extern bool sift_sbld_pcontrib_fold_key(SiftScopeBuild *b, KeyAcc *k, SiftPartContribWriter *out_pcw, uint32 key_ord);
 extern void sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k);
 extern void sift_sbld_fold_gran_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl);
 extern void sift_sbld_cut_excl_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map);

@@ -23,7 +23,7 @@
 #include "core/tempfile.h"
 
 /* What the writer of an object decides from its size, not from the spec */
-#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_PART_ALIGNED)
+#define LAYOUT_FLAGS	(SIFT_SMETA_TOPK_WIDE | SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_DICT64 | SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_PART_ALIGNED | SIFT_SMETA_NATIVE_V3)
 
 static inline void
 merge_sample_peak(const SiftScopeMergeJob *job, MemoryContext root_cx)

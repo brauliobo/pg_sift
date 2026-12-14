@@ -1,0 +1,10 @@
+\set ECHO none
+p1_init|t|t|t|t|t|t|t
+p4_init|t|t|t|t|t|t|t|t|t|t|t|t|t|t
+p4_compact_bridged|t
+p4_handoff_v3|t|t|t|t|t|t|t
+p4_compact_churn|t
+p4_churn_refresh|t|t|t|t|t|t|t|t|t|t|t
+p16_compact_p1|t
+p16_churn_refresh|t|t|t|t|t|t|t|t|t|t
+native_v3_visits|t|t

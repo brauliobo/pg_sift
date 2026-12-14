@@ -100,6 +100,7 @@ typedef struct SiftF2ScopeSlot
 	SiftPartDesc d;
 	uint32		base;
 	uint32		ng;
+	uint32		phys_first;
 	SiftPart   *part;
 	struct SiftF2ColMap *map;	/* a sift_table: the chunks of the part as the leaves of the store have them, NULL when the part has the schema of the store */
 	bool		map_read;

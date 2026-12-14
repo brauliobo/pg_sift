@@ -740,7 +740,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			sift_sbld_fold_l1_to_l2(b, k);
 			sift_sbld_release_open_l1(k);
 		}
-		sift_sbld_pcontrib_fold_key(b, k, &out_pcw, ki);
+		const bool	part_local = sift_sbld_pcontrib_fold_key(b, k, &out_pcw, ki) && !b->spec.partial && b->end_work.time.order.n == 0;
 		sift_sbld_time_cut(b, k, true);
 		raw_n = ev_n + (has_final ? 1 : 0);
 		sift_emit_stream_key_begin(st);
@@ -787,21 +787,22 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		rec.root.time_max = k->l2_all.has_time ? k->l2_all.time_max : 0;
 		if (rec.nnodes == 1)
 			rec.root.flags |= SIFT_L2_SINGLE_L1;
-		if (k->l2_months.n > 0)
-			rec.root.flags |= SIFT_L2_HAS_MONTHS;
-		if (b->end_work.time.order.n == 0)
+		if (part_local)
+			rec.root.flags |= SIFT_L2_PART_LOCAL;
+		else
 		{
-			initStringInfo(&l2);
-			sift_l2_block(&l2, &rec.root, &k->l2_all, &k->l2_months);
-			rec.l2block = l2.data;
-			rec.l2block_len = l2.len;
-		}
-		if (has_time)
-		{
-			if (k->l2_months.n > 1)
-				sift_syear_from_months(&l2_years, b->spec.shape, &k->l2_months);
-			rec.l2_years = &l2_years;
-			rec.l2_days = &k->l2_days;
+			if (k->l2_months.n > 0) rec.root.flags |= SIFT_L2_HAS_MONTHS;
+			if (b->end_work.time.order.n == 0)
+			{
+				initStringInfo(&l2);
+				sift_l2_block(&l2, &rec.root, &k->l2_all, &k->l2_months);
+				rec.l2block = l2.data; rec.l2block_len = l2.len;
+			}
+			if (has_time)
+			{
+				if (k->l2_months.n > 1) sift_syear_from_months(&l2_years, b->spec.shape, &k->l2_months);
+				rec.l2_years = &l2_years; rec.l2_days = &k->l2_days;
+			}
 		}
 		if (k->excl != NULL && k->excl->all.row_count > 0)
 		{

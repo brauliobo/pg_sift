@@ -94,8 +94,8 @@ parts_match(const SiftPlanSnapshot *plan, const SiftScopeMeta *m, Snapshot snap,
 	SiftGenMap	gm;
 
 	sift_f2s_meta_map(m, &gm);
-	for (uint32 e = 0; e < m->hdr.nparts; e++)
-		named += sift_scope_part_at(m, e, &(SiftScopePartMapEntry) {0})->part_gen != 0;
+	for (uint32 i = 0; i <= gm.mask; i++)
+		named += gm.gen[i] != 0;
 	for (int k = 0; k < plan->npartitions; k++)
 	{
 		const int	np = plan->partlists[k].nparts;

@@ -13,6 +13,7 @@
 #include "col/compress.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/wire.h"
 
 /* ---------------------------------------------------------------------------
@@ -270,8 +271,10 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	if (!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_HDR, &hdr) || hdr.len < sizeof(m->hdr))
 		return false;
 	sift_scope_bytes_read(&hdr, 0, sizeof(m->hdr), &m->hdr);
-	if (m->hdr.magic != SIFT_SCOPE_META_MAGIC || m->hdr.version != SIFT_SCOPE_META_VER ||
-		hdr.len != sizeof(m->hdr) + (uint64) m->hdr.nparts * sizeof(SiftScopePartMapEntry) ||
+	const bool	is_v3 = m->hdr.version == SIFT_SCOPE_META_VER_V3 && (m->hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
+
+	if (m->hdr.magic != SIFT_SCOPE_META_MAGIC || (!is_v3 && m->hdr.version != SIFT_SCOPE_META_VER) ||
+		hdr.len != sizeof(m->hdr) + (is_v3 ? 0 : (uint64) m->hdr.nparts * sizeof(SiftScopePartMapEntry)) ||
 		((m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0) != (m->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS) || (m->hdr.flags & (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA)) != (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA))
 		return false;
 	if (!rings_valid(&m->hdr, &m->ntopk_rings) || !filter_valid(&m->hdr) || m->hdr.topk > SIFT_SCOPE_TOPK_CAP || m->hdr.reserved_tail != 0)
@@ -311,10 +314,15 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L2_YEAR, &m->l2_year);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_EXCL, &m->excl);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_ENTITY_MONTH, &m->entity_month);
-	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_OWNER, &m->part_owner) &&
-		m->part_owner.len != (uint64) m->hdr.nparts * sizeof(uint64))
+	if (is_v3)
+	{
+		(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_CUBES, &m->part_cubes);
+		(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_KEY_PART_ROUTE, &m->key_part_route);
+		if (!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_DIR, &m->part_dir) || !sift_v3_meta_open(m, lazy)) return false;
+	}
+	else if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_OWNER, &m->part_owner) && m->part_owner.len != (uint64) m->hdr.nparts * sizeof(uint64))
 		return false;
-	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_CONTRIB, &m->part_contrib);
+	else (void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PART_CONTRIB, &m->part_contrib);
 	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DIMS_META, &m->dims_meta))
 	{
 		SiftScopeDimsMetaHdr dmh = {0};
@@ -430,6 +438,7 @@ sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint
 	const SiftScopePartMapEntry *part;
 	SiftScopePartMapEntry entry;
 
+	if (sift_scope_is_native_v3(m)) return sift_v3_gidx_part(m, (uint64) gidx, part_gen, granule_id);
 	while (lo < hi)
 	{
 		uint32		mid = lo + (hi - lo) / 2;
@@ -635,6 +644,7 @@ sift_scope_key_cube_needs(const SiftScopeMeta *m, const SiftScopeL2Root *r, int3
 	const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
 	SiftScopeMonthCell c;
 
+	if ((r->flags & SIFT_L2_PART_LOCAL) != 0) return sift_v3_key_cube_needs(m, sift_scope_root_ordinal(m, r), month, distinct, dim_bins, out);
 	if (month == SIFT_SCOPE_NO_MONTH)
 		return sift_scube_read_needs(s, (r->flags & SIFT_L2_REL_OFF) != 0 ? base : (uint64) r->all_cube_off, r->all_cube_len, distinct, dim_bins, out);
 	return month_cell(s, base + r->month_dir_off, r->nmonths, month, &c) && sift_scube_read_needs(s, cbase + c.cube_off, c.cube_len, distinct, dim_bins, out);
@@ -717,15 +727,14 @@ sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, boo
 				hi;
 	uint64		pool,
 				off;
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_key_year_cube(m, key_ord, year, distinct, out);
 	if (m->l2.len > 0)
 	{
 		SiftScopeL2Root scratch;
 		const SiftScopeL2Root *r = sift_scope_root_at(m, key_ord, &scratch);
-
 		if (r->nmonths == 1)
 		{
 			SiftScopeMonthCell cell;
-
 			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r), sizeof(cell), &cell);
 			return sift_scope_year_of(cell.month_id) == year && sift_scope_key_cube_needs(m, r, cell.month_id, distinct, true, out);
 		}
@@ -812,6 +821,7 @@ sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_da
 				off;
 	bool		any = false;
 
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_key_dayrange_cube(m, key_ord, lo_day, hi_day, out);
 	if (lo_day > hi_day || m->dayblocks.len == 0 ||
 		!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off, NULL) || cnt == 0)
 		return false;
@@ -825,6 +835,7 @@ sift_scope_key_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, 
 	uint64		pool,
 				off;
 
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_key_days_cubes(m, key_ord, lo_day, hi_day, day, has);
 	if (lo_day > hi_day || m->dayblocks.len == 0)
 		return true;
 	if (!footer_read(&m->dayblocks, &cnt, &pool, sizeof(SiftScopeDayBlockEntry), &off, NULL))
@@ -890,6 +901,7 @@ sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, bool d
 	SiftScopeExclKey ek;
 	SiftScopeExclMonthCell mc;
 
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_cube(m, key_ord, month, distinct, out);
 	if (!excl_find_key(m, key_ord, &ft, &ek))
 		return false;
 	if (month == SIFT_SCOPE_NO_MONTH)
@@ -906,6 +918,7 @@ sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, bo
 	SiftScopeExclKey ek;
 	SiftScopeYearCell yc;
 
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_year_cube(m, key_ord, year, distinct, out);
 	return excl_find_key(m, key_ord, &ft, &ek) &&
 		excl_find_cell(m, ft.years_off + (uint64) ek.year_dir_off * sizeof(yc), ek.nyears, sizeof(yc),
 					   offsetof(SiftScopeYearCell, year), year, &yc) &&
@@ -917,12 +930,10 @@ sift_scope_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_d
 {
 	SiftScopeExclFooter ft;
 	bool		any = false;
-
-	if (lo_day > hi_day || m->excl.len < sizeof(ft))
-		return false;
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_dayrange_cube(m, key_ord, lo_day, hi_day, out);
+	if (lo_day > hi_day || m->excl.len < sizeof(ft)) return false;
 	sift_scope_bytes_read(&m->excl, m->excl.len - sizeof(ft), sizeof(ft), &ft);
-	if (ft.ndayblocks == 0 || !sift_scope_bytes_fit(&m->excl, ft.dayblocks_off, (uint64) ft.ndayblocks * sizeof(SiftScopeDayBlockEntry)))
-		return false;
+	if (ft.ndayblocks == 0 || !sift_scope_bytes_fit(&m->excl, ft.dayblocks_off, (uint64) ft.ndayblocks * sizeof(SiftScopeDayBlockEntry))) return false;
 	return dayblocks_range_read(&m->excl, ft.dayblocks_off, ft.ndayblocks, key_ord, lo_day, hi_day, out, &any, false) && any;
 }
 
@@ -931,6 +942,7 @@ sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day,
 {
 	SiftScopeExclFooter ft;
 
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_days_cubes(m, key_ord, lo_day, hi_day, day, has);
 	if (lo_day > hi_day || m->excl.len == 0)
 		return true;
 	if (m->excl.len < sizeof(ft))
@@ -950,6 +962,7 @@ sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months)
 	int32	   *out;
 
 	*months = NULL;
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_months(m, key_ord, months);
 	if (!excl_find_key(m, key_ord, &ft, &ek) || ek.nmonths == 0)
 		return 0;
 	out = palloc(ek.nmonths * sizeof(int32));

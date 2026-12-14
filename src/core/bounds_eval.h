@@ -282,6 +282,40 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_merge_keys_sec_win_read_visits:
 		case SIFT_RESOURCE_scope_merge_keys_win_excl_read_visits:
 		case SIFT_RESOURCE_scope_merge_keys_win_l1_read_visits:
+		case SIFT_RESOURCE_scope_native_v3_join_key_stream_visits:
+		case SIFT_RESOURCE_scope_native_v3_excl_ensure_visits:
+		case SIFT_RESOURCE_scope_native_v3_join_merge_l2_visits:
+		case SIFT_RESOURCE_scope_native_v3_excl_merge_key_visits:
+		case SIFT_RESOURCE_scope_native_v3_build_part_dir_visits:
+		case SIFT_RESOURCE_scope_native_v3_copy_parts_visits:
+		case SIFT_RESOURCE_scope_native_v3_emit_part_cubes_visits:
+		case SIFT_RESOURCE_scope_native_v3_emit_part_dir_visits:
+		case SIFT_RESOURCE_scope_native_v3_gidx_part_visits:
+		case SIFT_RESOURCE_scope_native_v3_granule_part_id_visits:
+		case SIFT_RESOURCE_scope_native_v3_meta_open_visits:
+		case SIFT_RESOURCE_scope_native_v3_part_dir_find_visits:
+		case SIFT_RESOURCE_scope_native_v3_part_owner_at_visits:
+		case SIFT_RESOURCE_scope_native_v3_resolve_local_visits:
+		case SIFT_RESOURCE_scope_native_v3_route_key_range_visits:
+		case SIFT_RESOURCE_scope_native_v3_unreachable_bytes_visits:
+		case SIFT_RESOURCE_scope_native_v3_collect_append_visits:
+		case SIFT_RESOURCE_scope_native_v3_crc32c_update_visits:
+		case SIFT_RESOURCE_scope_native_v3_find_run_in_part_visits:
+		case SIFT_RESOURCE_scope_native_v3_excl_cube_visits:
+		case SIFT_RESOURCE_scope_native_v3_excl_months_visits:
+		case SIFT_RESOURCE_scope_native_v3_excl_year_cube_visits:
+		case SIFT_RESOURCE_scope_native_v3_key_cube_merge_visits:
+		case SIFT_RESOURCE_scope_native_v3_blob_month_cube_visits:
+		case SIFT_RESOURCE_scope_native_v3_days_scan_visits:
+		case SIFT_RESOURCE_scope_native_v3_foreach_key_blob_visits:
+		case SIFT_RESOURCE_scope_native_v3_retire_parts_visits:
+		case SIFT_RESOURCE_scope_native_v3_handoff_produced_visits:
+		case SIFT_RESOURCE_scope_native_v3_plan_handoff_map_visits:
+		case SIFT_RESOURCE_scope_native_v3_plan_handoff_v3_visits:
+		case SIFT_RESOURCE_scope_native_v3_coalesce_runs_visits:
+		case SIFT_RESOURCE_scope_native_v3_add_v3_slots_visits:
+		case SIFT_RESOURCE_scope_native_v3_refresh_manifest_part_visits:
+		case SIFT_RESOURCE_scope_native_v3_refresh_parts_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_plan_drops_part_local_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_add_part_owned_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_fold_months_blob_visits:

@@ -90,7 +90,8 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 			{
 				const uint32 g = dv->gran[d].granule_id;
 
-				if (!sift_rmask_want(mask, s->base + g))
+				if (g < s->phys_first || g >= s->phys_first + s->ng ||
+					!sift_rmask_want(mask, s->base + (g - s->phys_first)))
 					continue;
 				ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
 			}
@@ -105,11 +106,12 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 
 			(void) sift_f2s_slot_dv(p, s, 0);
 			dv = s->dv;
-			for (uint32 g = 0; ok && g < s->ng; g++)
+			for (uint32 off = 0; ok && off < s->ng; off++)
 			{
+				const uint32 g = s->phys_first + off;
 				bool		has_dv;
 
-				if (!sift_rmask_want(mask, s->base + g))
+				if (!sift_rmask_want(mask, s->base + off))
 					continue;
 				while (dv != NULL && d < dv->ndirty && dv->gran[d].granule_id < g)
 					d++;
@@ -120,11 +122,11 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 			}
 			continue;
 		}
-		for (uint32 g = 0; ok && g < s->ng; g++)
+		for (uint32 off = 0; ok && off < s->ng; off++)
 		{
-			if (!sift_rmask_want(mask, s->base + g))
+			if (!sift_rmask_want(mask, s->base + off))
 				continue;
-			ok = collect_granule(p, s, g, &gran, ngran, &cap, max, total);
+			ok = collect_granule(p, s, s->phys_first + off, &gran, ngran, &cap, max, total);
 		}
 	}
 	*out = gran;
