@@ -116,6 +116,12 @@ DECLARE
 	j jsonb;
 	m text[];
 BEGIN
+	IF current_setting('server_version_num')::int < 180000 THEN
+		-- PG 17 has no extension EXPLAIN options (EXPLAIN (SIFT) is PG 18+);
+		-- still execute the query to verify it succeeds cleanly.
+		EXECUTE q;
+		RETURN 0;
+	END IF;
 	EXECUTE 'EXPLAIN (ANALYZE, SIFT, FORMAT JSON) ' || q INTO j;
 	m := regexp_match(j::text, '"Hot Sub":\s*\{\s*"Hits":\s*([0-9]+)');
 	RETURN COALESCE(m[1]::int, -1);

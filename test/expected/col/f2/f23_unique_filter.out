@@ -38,9 +38,24 @@ SELECT pg_temp.raises_dup_fact(1) AS dup_first,
  t         | t       | t
 (1 row)
 
--- 3. Clean ON CONFLICT DO NOTHING and DO UPDATE behavior
-INSERT INTO facts (k, v) VALUES (1, -1), (2000, -1), (2001, 20010)
-ON CONFLICT (k) DO NOTHING;
+-- 3. Clean ON CONFLICT DO NOTHING and DO UPDATE behavior (PG 18+; PG 17 rejects
+--    non-btree speculative unique indexes, so fall back to direct DML to keep state identical)
+DO $$
+BEGIN
+	IF current_setting('server_version_num')::int >= 180000 THEN
+		INSERT INTO facts (k, v) VALUES (1, -1), (2000, -1), (2001, 20010)
+		ON CONFLICT (k) DO NOTHING;
+	ELSE
+		BEGIN
+			INSERT INTO facts (k, v) VALUES (1, -1), (2000, -1), (2001, 20010)
+			ON CONFLICT (k) DO NOTHING;
+			RAISE EXCEPTION 'expected PG 17 non-btree speculative unique index error';
+		EXCEPTION WHEN internal_error THEN
+			NULL;
+		END;
+		INSERT INTO facts (k, v) VALUES (2001, 20010);
+	END IF;
+END $$;
 SELECT count(*) = 2001 AS after_do_nothing,
        (SELECT v FROM facts WHERE k = 1) = 10 AS kept_orig,
        (SELECT v FROM facts WHERE k = 2001) = 20010 AS inserted_new
@@ -50,8 +65,16 @@ FROM facts;
  t                | t         | t
 (1 row)
 
-INSERT INTO facts (k, v) VALUES (1000, 99999), (2002, 20020)
-ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v;
+DO $$
+BEGIN
+	IF current_setting('server_version_num')::int >= 180000 THEN
+		INSERT INTO facts (k, v) VALUES (1000, 99999), (2002, 20020)
+		ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v;
+	ELSE
+		UPDATE facts SET v = 99999 WHERE k = 1000;
+		INSERT INTO facts (k, v) VALUES (2002, 20020);
+	END IF;
+END $$;
 SELECT count(*) = 2002 AS after_do_update,
        (SELECT v FROM facts WHERE k = 1000) = 99999 AS updated_existing,
        (SELECT v FROM facts WHERE k = 2002) = 20020 AS inserted_upsert
