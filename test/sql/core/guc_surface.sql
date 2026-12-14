@@ -1,7 +1,7 @@
 -- The public setting surface of the 6.0 release (specs/19 section 2.2 and the four sift.gpu* settings of the Vulkan backend, which stays; TC-02):
--- 34 sift.* settings, written as the server reports them, sift.parallel_scan on by default, no setting of the 90 that 5.1 had and 6.0 removed, and none of the testing settings.
+-- 35 sift.* settings, written as the server reports them, sift.parallel_scan on by default, no setting of the 90 that 5.1 had and 6.0 removed, and none of the testing settings.
 -- The testing library has more settings (the sift.test_* ones and the switches the release turns into constants): there the check of the
--- count and of the testing settings is skipped, and the 34 below are the same.
+-- count and of the testing settings is skipped, and the 35 below are the same.
 
 SET client_min_messages = warning;
 SET jit = off;
@@ -38,6 +38,7 @@ INSERT INTO release_gucs VALUES
 	('sift.max_server_memory_usage'),
 	('sift.on_corruption'),
 	('sift.parallel_scan'),
+	('sift.progress_notices'),
 	('sift.rls_scores'),
 	('sift.shared_cache_kb'),
 	('sift.simd'),
@@ -46,8 +47,8 @@ INSERT INTO release_gucs VALUES
 SELECT name, boot_val AS setting, boot_val FROM pg_settings
 WHERE name LIKE 'sift.%' AND (NOT :'testing_build'::bool OR name IN (SELECT name FROM release_gucs))
 ORDER BY name COLLATE "C";
-SELECT count(*) = 34 AS the_34_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
-SELECT :'testing_build'::bool OR (SELECT count(*) = 34 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_34;
+SELECT count(*) = 35 AS the_35_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
+SELECT :'testing_build'::bool OR (SELECT count(*) = 35 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_35;
 SELECT setting = 'on' AND boot_val = 'on' AS parallel_scan_is_on_by_default FROM pg_settings WHERE name = 'sift.parallel_scan';
 SELECT NOT EXISTS (SELECT 1 FROM pg_settings WHERE name LIKE 'sift.test\_%' AND NOT :'testing_build'::bool) AS no_testing_setting_in_the_release;
 CREATE TEMP TABLE removed_gucs (name text PRIMARY KEY);

@@ -73,19 +73,18 @@ sql primary "DROP INDEX ev_idx" >/dev/null
 
 # a cancelled and a terminated build leave no temporary file and no index
 tmpfiles() { sql primary "SELECT count(*) FROM pg_ls_tmpdir()" | tail -n 1; }
-bg_build() { PGOPTIONS="-c maintenance_work_mem=64MB -c sift.test_col_segment_kb=4000 -c sift.test_col_unit_rows=500 -c temp_file_limit=64kB" psql -X -q -h "$d/sock" -p "$(port primary)" -U postgres -d postgres \
+bg_build() { PGOPTIONS="-c maintenance_work_mem=64MB -c max_parallel_maintenance_workers=0 -c sift.test_col_segment_kb=4000 -c sift.test_col_unit_rows=500 -c temp_file_limit=64kB" psql -X -q -h "$d/sock" -p "$(port primary)" -U postgres -d postgres \
 	-c "CREATE INDEX ev_idx ON ev USING sift_col (id, k, g, note, pad) WITH (key_cut = 'k', point_tid_columns = 'off', order_array_columns = 'off')" >/dev/null 2>&1 & }
-backend() { sql primary "SELECT pid FROM pg_stat_activity WHERE query LIKE 'CREATE INDEX ev_idx%' AND pid <> pg_backend_pid()" | tail -n 1; }
-building() { [[ -n $(backend) ]]; }
+backend() { sql primary "SELECT pid FROM pg_stat_activity WHERE query LIKE 'CREATE INDEX ev_idx%' AND backend_type = 'client backend' AND pid <> pg_backend_pid()" | tail -n 1; }
+cancel_build() { [[ $(sql primary "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'CREATE INDEX ev_idx%' AND backend_type = 'client backend' AND state = 'active' AND pid <> pg_backend_pid() AND pg_cancel_backend(pid)") -gt 0 ]]; }
+terminate_build() { [[ $(sql primary "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'CREATE INDEX ev_idx%' AND backend_type = 'client backend' AND state = 'active' AND pid <> pg_backend_pid() AND pg_terminate_backend(pid)") -gt 0 ]]; }
 settled() { [[ -z $(backend) ]]; }
 bg_build
-wait_for building 60 || bail "the build never ran"
-sql primary "SELECT pg_cancel_backend($(backend))" >/dev/null
+wait_for cancel_build 60 || bail "the build never ran"
 wait_for settled 120
 check "a cancelled build leaves no temporary file and no index" test "$(tmpfiles)" = 0 -a "$(sql primary "SELECT count(*) FROM pg_class WHERE relname = 'ev_idx'")" = 0
 bg_build
-wait_for building 60 || bail "the build never ran"
-sql primary "SELECT pg_terminate_backend($(backend))" >/dev/null
+wait_for terminate_build 60 || bail "the build never ran"
 wait_for settled 120
 check "a terminated build leaves no temporary file and no index" test "$(tmpfiles)" = 0 -a "$(sql primary "SELECT count(*) FROM pg_class WHERE relname = 'ev_idx'")" = 0
 

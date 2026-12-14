@@ -4,6 +4,7 @@
 \pset tuples_only on
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.test_create_format1 = off;
 \ir test/common/sql/col/f2/derived.sql
 SET sift.agg_force = on;
 SET sift.backend_cache_kb = 0;

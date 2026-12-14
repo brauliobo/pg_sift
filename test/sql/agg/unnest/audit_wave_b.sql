@@ -58,6 +58,7 @@ SELECT CASE WHEN :'testing'::bool THEN format('SET sift.test_create_format1 = %L
 		FROM generate_series(1, 1024) i$s$, width),
 	'CREATE INDEX month_col ON month_facts USING sift_col (id, entity_id, day, metrics) WITH (paths = ''metrics.* float8'')',
 	'VACUUM (FREEZE, ANALYZE) month_facts',
+	'VACUUM pg_catalog.pg_depend, pg_catalog.pg_trigger',
 	format('DO $$BEGIN PERFORM verify_months(%s, %s); END $$', width, major),
 	'DROP INDEX month_col'
 FROM (VALUES (1), (2)) f(major) CROSS JOIN (VALUES (-1), (0), (1), (4), (16)) w(width)
