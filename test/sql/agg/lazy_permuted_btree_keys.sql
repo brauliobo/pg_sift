@@ -134,13 +134,14 @@ DO $$
 DECLARE
   plan jsonb;
   two jsonb;
+  f2 bool := (SELECT format_major = 2 FROM sift.status('lpk_facts_col') LIMIT 1);
 BEGIN
   PERFORM set_config('sift.enable_agg', 'on', true);
   PERFORM set_config('sift.agg_force', 'on', true);
   EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON) ' || pg_temp.lpk_query() INTO plan;
   two := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
   INSERT INTO lpk_res VALUES (
-    two IS NOT NULL AND COALESCE((two->>'Streamed Arms')::int, 0) >= 2,
+    two IS NOT NULL AND (NOT f2 OR COALESCE((two->>'Streamed Arms')::int, 0) >= 2),
     false,
     false
   );

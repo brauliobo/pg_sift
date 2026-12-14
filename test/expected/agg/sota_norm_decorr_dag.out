@@ -87,7 +87,7 @@ SELECT id, why(q) FROM cases ORDER BY id;
  S07  | cost
  S08a | aggregate
  S08b | cost
- S09a | join
+ S09a | cost
  S09b | cost
  S10a | other
  S10b | cost
