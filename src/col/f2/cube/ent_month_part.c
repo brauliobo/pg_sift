@@ -127,7 +127,11 @@ sift_em_add_row_key(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *
 	if (slot != NULL)
 		sift_em_slot_add_row(a, slot, r, row, map);
 	else if (a->parted)
+	{
+		if (a->drop_part_id)
+			key.part_id = 0;
 		em_part_row(a, &key, r, row, map);
+	}
 }
 
 static int

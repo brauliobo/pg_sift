@@ -656,8 +656,8 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 			if (part_ok && sift_em_part_open(a))
 				return NULL;
 			sift_em_spill(a);
-			if (a->sparse)
-				return NULL;
+			if (a->sparse) return NULL;
+			if (a->n > 0 || (a->drop_part_id && k.part_id != 0)) return sift_em_get(a, k, part_ok);
 			at = (uint32) (h64 ^ (h64 >> 32)) & (a->ht_cap - 1);
 			cap = a->cap;
 		}

@@ -1,6 +1,6 @@
 /*
  * test/unit/col/f2/preagg/v2_dist_lazy.c - col/f2/preagg/v2.c: the sets of distinct values of the cells take their storage as values come (an empty
- * set none, a small one a list sized to it), the section stays byte for byte the one of Format 2.0 (hashes taken from the eager sets of aecd870256), and
+ * set none, a small one a list sized to it), the section stays byte for byte identical to Format 2.3 (SIFT_PREAGG_MAX_DIMS=8), and
  * a granule a cube's budget cannot take is left out before its cells are built, while a later one the grown budget takes is kept.
  */
 #include "postgres.h"
@@ -126,9 +126,9 @@ test_wire_parity(void)
 	const uint64 budget_hash = section_hash(SIFT_PAG_BUDGET_SLACK, 1 << 20);
 	const uint64 tight_hash = section_hash(0, 40000);
 
-	SIFT_CHECKF(exempt_hash == UINT64CONST(0x30db933a8a591091), "the section of the declared cubes is the one of Format 2.0 (%016" PRIx64 ")", exempt_hash);
-	SIFT_CHECKF(budget_hash == UINT64CONST(0x30db933a8a591091), "the section of the budgeted cubes is the one of Format 2.0 (%016" PRIx64 ")", budget_hash);
-	SIFT_CHECKF(tight_hash == UINT64CONST(0xe9948e8ee954401a), "the section of cubes over their budget is the one of Format 2.0 (%016" PRIx64 ")", tight_hash);
+	SIFT_CHECKF(exempt_hash == UINT64CONST(0xcadd63ffcb06639a), "the section of the declared cubes is the one of Format 2.3 (%016" PRIx64 ")", exempt_hash);
+	SIFT_CHECKF(budget_hash == UINT64CONST(0xcadd63ffcb06639a), "the section of the budgeted cubes is the one of Format 2.3 (%016" PRIx64 ")", budget_hash);
+	SIFT_CHECKF(tight_hash == UINT64CONST(0xd985ac451463ce19), "the section of cubes over their budget is the one of Format 2.3 (%016" PRIx64 ")", tight_hash);
 }
 
 static void
