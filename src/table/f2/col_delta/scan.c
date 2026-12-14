@@ -360,7 +360,7 @@ scan_granule(SiftColDeltaScan *ds, const SiftPartitionEntry *entry, const SiftF2
 		ds->bytes = ds->bytes - had + scan_part_bytes(sp);
 	}
 	dlist_move_tail(&ds->lru, &sp->lru);
-	while (ds->bytes > sift_cache_scan_bytes() && dlist_head_element(ScanPart, lru, &ds->lru) != sp)
+	while ((mutable_snapshot || ds->bytes > sift_cache_scan_bytes()) && dlist_head_element(ScanPart, lru, &ds->lru) != sp)
 		scan_part_drop(ds, dlist_head_element(ScanPart, lru, &ds->lru));
 	ds->cur = sp;
 	return sp->map != NULL ? sift_col_delta_gran_map(sp->map, granule_id) : NULL;

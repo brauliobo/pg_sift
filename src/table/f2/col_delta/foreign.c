@@ -171,7 +171,7 @@ log_open(Relation rel, uint64 part_id, const SiftColDeltaTarget *t)
 		dlist_push_tail(&foreign_lru, &flog->lru);
 	}
 	if (flog->cx == NULL)
-		flog->cx = sift_mem_allocset_create(foreign_cx, "sift cache f2 column delta foreign log entry");
+		flog->cx = sift_cache_create_context_in(foreign_cx, "sift cache f2 column delta foreign log entry");
 	dlist_move_tail(&foreign_lru, &flog->lru);
 }
 

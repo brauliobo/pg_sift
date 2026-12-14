@@ -136,12 +136,7 @@ writers_clear_recent(MapWriters *w)
 	w->min_recent = w->max_recent = InvalidTransactionId;
 }
 
-static void
-writers_clear(MapWriters *w)
-{
-	writers_clear_recent(w);
-	w->settled_through = InvalidTransactionId;
-}
+static void writers_clear(MapWriters *w) { writers_clear_recent(w); w->settled_through = InvalidTransactionId; }
 
 static void
 writers_add(MapWriters *w, TransactionId xid, bool adopt)
@@ -414,11 +409,8 @@ slot_clear_maps(MapSlot *s)
 	}
 }
 
-static Size
-slot_map_bytes(const MapSlot *s)
-{
-	return s->key.part_gen == 0 ? s->part_maps_bytes : (s->map != NULL ? s->map->bytes : 0);
-}
+static Size slot_map_bytes(const MapSlot *s) { return s->key.part_gen == 0 ? s->part_maps_bytes : (s->map != NULL ? s->map->bytes : 0); }
+static bool slot_is_point(const MapSlot *s) { return !s->key.mvcc && s->key.granule != PG_UINT32_MAX; }
 
 static void
 slot_drop(MapSlot *s)
@@ -450,14 +442,7 @@ slot_evictable(const MapSlot *s)
 }
 
 /* The slot is dropped, or marked when the rebuild still uses it */
-static void
-slot_retire(MapSlot *s)
-{
-	if (s->building)
-		s->doomed = true;
-	else
-		slot_drop(s);
-}
+static void slot_retire(MapSlot *s) { if (s->building) s->doomed = true; else slot_drop(s); }
 
 static MapSlot *
 oldest_evictable(void)
@@ -474,12 +459,32 @@ oldest_evictable(void)
 	return NULL;
 }
 
-static uint64
-mapcache_oldest(void *ctx pg_attribute_unused())
-{
-	const MapSlot *s = oldest_evictable();
+static uint64 mapcache_oldest(void *ctx pg_attribute_unused()) { const MapSlot *s = oldest_evictable(); return s == NULL ? UINT64_MAX : s->tick; }
 
-	return s == NULL ? UINT64_MAX : s->tick;
+static void
+slot_cap_evict(const MapSlot *keep, bool point_only, Size cap)
+{
+	Size		total = 0;
+	dlist_mutable_iter it;
+
+	dlist_foreach_modify(it, &slot_lru)
+	{
+		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
+
+		if (!point_only || slot_is_point(s))
+			total += slot_map_bytes(s);
+	}
+	dlist_foreach_modify(it, &slot_lru)
+	{
+		MapSlot    *s = dlist_container(MapSlot, lru, it.cur);
+
+		if (total <= cap)
+			break;
+		if (s == keep || !slot_evictable(s) || (point_only && !slot_is_point(s)))
+			continue;
+		total -= slot_map_bytes(s);
+		slot_drop(s);
+	}
 }
 
 static bool
@@ -493,14 +498,7 @@ mapcache_evict_one(void *ctx pg_attribute_unused())
 	return true;
 }
 
-static void
-mapcache_evict_all(void *ctx pg_attribute_unused())
-{
-	dlist_mutable_iter it;
-
-	dlist_foreach_modify(it, &slot_lru)
-		slot_retire(dlist_container(MapSlot, lru, it.cur));
-}
+static void mapcache_evict_all(void *ctx pg_attribute_unused()) { dlist_mutable_iter it; dlist_foreach_modify(it, &slot_lru) slot_retire(dlist_container(MapSlot, lru, it.cur)); }
 
 static const SiftCacheKind mapcache_kind = {"table_f2_col_delta_map_cache", mapcache_oldest, mapcache_evict_one, mapcache_evict_all};
 
@@ -561,11 +559,7 @@ mapcache_init(void)
 	sift_subxact_callback(mapcache_subxact_end, NULL);
 }
 
-static MapSlot *
-slot_find(const MapKey *key)
-{
-	return hash_search(slots, key, HASH_FIND, NULL);
-}
+static MapSlot *slot_find(const MapKey *key) { return hash_search(slots, key, HASH_FIND, NULL); }
 
 static MapSlot *
 slot_open(Relation rel, const MapKey *key, uint64 want)
@@ -722,7 +716,8 @@ static void
 news_free_gens(News *n)
 {
 	for (int i = 0; i < n->ngens; i++)
-		sift_col_delta_collector_free(n->gens[i].c);
+		if (n->gens[i].c != NULL)
+			sift_col_delta_collector_free(n->gens[i].c);
 	if (n->gens != NULL && n->gens != n->gens_inline)
 		pfree(n->gens);
 	n->gens = NULL, n->ngens = 0;
@@ -820,7 +815,11 @@ slot_build(Relation rel, const SiftPartitionEntry *entry, MapSlot *s, uint64 req
 			slot_part_map_set(s, s->key.part_gen, map_with(s->map, s->map != NULL, n.c, s->key.part_gen, ngranules));
 		else
 			for (int i = 0; i < n.ngens; i++)
+			{
 				slot_merge_gen(s, &n.gens[i]);
+				sift_col_delta_collector_free(n.gens[i].c);
+				n.gens[i].c = NULL;
+			}
 		slot_cover(s, a, &r, &n);
 		news_free_gens(&n);
 		base = slot_part_map_get(s, req_part_gen);
@@ -955,6 +954,8 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const
 		slot_widen(s, want);
 	if (s == NULL)
 	{
+		if (!key.mvcc && key.granule != PG_UINT32_MAX)
+			slot_cap_evict(NULL, true, shared_cap / 16);
 		(void) sift_cache_room(512 * 1024);
 		s = slot_open(rel, &key, want);
 	}
@@ -987,6 +988,9 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, const
 		s->appends = appends, s->tail_blk = tv.tail_blk, s->tail_seq = tv.tail_seq, s->counted = true;
 	slot_touch(s);
 	*settled = !s->cut;
+	if (slot_is_point(s))
+		slot_cap_evict(s, true, shared_cap / 16);
+	slot_cap_evict(s, false, shared_cap);
 	if (slot_map_bytes(s) > shared_cap || !sift_cache_commit())
 		slot_drop(s);
 	return true;
