@@ -511,16 +511,16 @@ bool
 sift_vac_settle(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest,
 				FullTransactionId raw, FullTransactionId target, bool aggressive, bool keep_dead, uint64 *left)
 {
-	bool		plan = false, deferred = false, staged;
+	bool		plan = false, deferred = false, held = IsInParallelMode();
 
 	sift_vacuum_delay_point();
-	sift_part_lock_acquire(rel, cand->part_id, SIFT_PART_COMPACT, ExclusiveLock, false);
-	staged = *left && !keep_dead && sift_vac_stage(rel, store, cand, oldest, raw, target, left, &plan, &deferred);
-	if (!staged)
-		settle_partition(rel, store, cand, oldest, raw, target, aggressive, keep_dead, left);
-	else if (plan)
-		compact_planned(rel, store, cand, NULL, 0, false, oldest, left);
-	sift_part_lock_release(rel, cand->part_id, SIFT_PART_COMPACT, ExclusiveLock);
+	if (held || !(*left && !keep_dead && sift_vac_stage(rel, store, cand, oldest, raw, target, left, &plan, &deferred)) || plan)
+	{
+		sift_part_lock_acquire(rel, cand->part_id, SIFT_PART_COMPACT, ExclusiveLock, false);
+		if (!held || !(*left && !keep_dead && sift_vac_stage(rel, store, cand, oldest, raw, target, left, &plan, &deferred)) || plan)
+			plan ? compact_planned(rel, store, cand, NULL, 0, false, oldest, left) : settle_partition(rel, store, cand, oldest, raw, target, aggressive, keep_dead, left);
+		sift_part_lock_release(rel, cand->part_id, SIFT_PART_COMPACT, ExclusiveLock);
+	}
 	sift_f2_pace_pay();
 	return deferred;
 }

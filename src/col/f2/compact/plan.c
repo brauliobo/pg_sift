@@ -823,8 +823,7 @@ static SiftCompactGroup *
 plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, const SiftPartGenIndex *before, int *ngroups)
 {
 	sift_phase_visit(sift_resource_id(col_compact_plan, plan_groups_visits, count));
-	int			maxlevel = 0,
-				cap;
+	int			maxlevel = 0, cap, l1_end = 0;
 	SiftCompactGroup *out;
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
 	bool	   *taken = palloc(Max(nparts, 1) * sizeof(bool));
@@ -835,7 +834,6 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	EpochItem  *items;
 	Strays		strays = rewrites ? strays_of(parts, nparts, before, pe, epoch_mode, budget) : (Strays) {0};
 	Strays	   *sx = rewrites ? &strays : NULL;
-
 
 	for (int i = 0; i < nparts; i++)
 	{
@@ -885,7 +883,12 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 
 				plan_bucket(&out, ngroups, &cap, parts, nparts, budget, cut, chain, sx, at, taken, level, cold, &bucket);
 			}
+		if (level == 1)
+			l1_end = *ngroups;
 	}
+	if (chain && chain->mode == SIFT_COMPACT_LIGHT && *ngroups == l1_end)
+		for (int i = 0; i < l1_end; i++)
+			out[i].drain_l1 = false;
 	if (sx != NULL)
 	{
 		plan_strays(&out, ngroups, &cap, sx, budget);
