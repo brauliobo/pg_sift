@@ -726,7 +726,13 @@ sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const Sif
 			return ref;
 		}
 	}
-	(void) sift_f2s_refresh_write(&(SiftScopeStorage) {rel, rel}, heap, store, &cfg, mr, snap, &old, &diff, &changed, pm, &ref, NULL);
+	if (!sift_f2s_refresh_write(&(SiftScopeStorage) {rel, rel}, heap, store, &cfg, mr, snap, &old, &diff, &changed, pm, &ref, NULL))
+	{
+		sift_spm_free(then);
+		sift_scope_meta_close(&old);
+		sift_f2_scope_refreshes.prebuilt_rebuilt++;
+		return sift_f2s_build_one(heap, rel, store, base, mr, snap);
+	}
 	if (changed.n == 0 && diff.nadded == 0 && diff.nretired == 0)
 		sift_f2_scope_refreshes.prebuilt_flipped++;
 	else

@@ -229,7 +229,7 @@ sift_ent_route_view_open(const SiftScopeSection *s, SiftRouteView *v)
 		return false;
 	sift_scope_bytes_read(s, 0, sizeof(v->h), &v->h);
 	if (v->h.magic != SIFT_ENT_ROUTE_MAGIC || v->h.version != SIFT_ENT_ROUTE_VER ||
-		(v->h.flags & ~SIFT_ENT_ROUTE_HAS_PARTS) != 0 ||
+		(v->h.flags & ~(SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT)) != 0 ||
 		v->h.nfences != ((uint64) v->h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE)
 		return false;
 	len = sift_ent_route_base_len(&v->h);
@@ -399,34 +399,52 @@ sift_scope_member_keys(const SiftScopeMeta *m, int64 member, int64 *keys, uint32
 	return sift_ent_route_lookup(&m->member_keys, member, keys, max);
 }
 
+bool
+sift_scope_member_keys_exact(const SiftScopeMeta *m)
+{
+	RouteView	v;
+
+	if (!view_open(&m->member_keys, &v))
+		return false;
+	return (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || !(m->hdr.flags & SIFT_SMETA_MULTISET);
+}
+
 static uint32
-pair_keys(const SiftScopePairMap *pm, uint32 member)
+pair_keys(const SiftScopePairMap *pm, uint32 member, bool *has_repeat)
 {
 	SiftScopeMemberSpan span = sift_spm_member_at(pm, member);
-	uint32		n = 1;
 
-	for (uint64 i = span.first + 1; i < span.end; i++)
-		n += sift_spm_ordinal_at(pm, i) != sift_spm_ordinal_at(pm, i - 1);
-	return n;
+	if (has_repeat != NULL && !*has_repeat)
+		for (uint64 i = span.first + 1; i < span.end; i++)
+			if (sift_spm_ordinal_at(pm, i) == sift_spm_ordinal_at(pm, i - 1))
+			{
+				*has_repeat = true;
+				break;
+			}
+	return (uint32) (span.end - span.first);
 }
 
 void
 sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint64 gen)
 {
-	SiftEntRouteHeader h = {.magic = SIFT_ENT_ROUTE_MAGIC, .version = SIFT_ENT_ROUTE_VER, .nentities = pm->nmembers,
+	SiftEntRouteHeader h = {.magic = SIFT_ENT_ROUTE_MAGIC, .version = SIFT_ENT_ROUTE_VER,
+		.flags = SIFT_ENT_ROUTE_EXACT, .nentities = pm->nmembers,
 		.nhome_keys = pm->nkeys, .max_part_gen = gen};
 	uint64		words = 0;
 	uint32		overflow = 0;
+	bool		has_mult = false;
 
 	h.nfences = (h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE;
 	sift_phase_visit(sift_resource_id(scope_pair_probe, ent_route_write_pairs_visits, count));
 	for (uint32 m = 0; m < pm->nmembers; m++)
 	{
-		uint32		n = pair_keys(pm, m);
+		uint32		n = pair_keys(pm, m, &has_mult);
 
 		if (n > 1)
 			words += (uint64) n + 1;
 	}
+	if (has_mult)
+		h.flags |= SIFT_ENT_ROUTE_MULT;
 	if (h.nhome_keys >= SIFT_ENT_ROUTE_MULTI || words >= SIFT_ENT_ROUTE_MULTI)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("scope entity route exceeds reference limit (%u keys, %llu overflow words)", h.nhome_keys, (unsigned long long) words),
@@ -448,7 +466,7 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 		}
 	for (uint32 m = 0; m < pm->nmembers; m++)
 	{
-		uint32		n = pair_keys(pm, m);
+		uint32		n = pair_keys(pm, m, NULL);
 		uint32		ref = n == 1 ? sift_spm_ordinal_at(pm, sift_spm_member_at(pm, m).first) : overflow | SIFT_ENT_ROUTE_MULTI;
 
 		sift_scope_write(out, &ref, sizeof(ref));
@@ -458,7 +476,7 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 	sift_scope_write_pad(out);
 	for (uint32 m = 0; m < pm->nmembers; m++)
 	{
-		uint32		n = pair_keys(pm, m);
+		uint32		n = pair_keys(pm, m, NULL);
 
 		if (n > 1)
 		{
@@ -469,8 +487,7 @@ sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairMap *pm, uint
 			{
 				uint32		ord = sift_spm_ordinal_at(pm, i);
 
-				if (i == span.first || ord != sift_spm_ordinal_at(pm, i - 1))
-					sift_scope_write(out, &ord, sizeof(ord));
+				sift_scope_write(out, &ord, sizeof(ord));
 			}
 		}
 	}
@@ -567,7 +584,7 @@ sift_scope_member_pairmap(const SiftScopeMeta *m)
 	*view = v;
 	probe = (SiftScopePairProbe *) (view + 1);
 	*probe = (SiftScopePairProbe) {.arg = view,.member_at = route_member,.ordinal_at = route_ordinal,
-		.key_at = route_key,.close = route_close,.nsingle = v.h.nentities};
+		.key_at = route_key,.close = route_close,.nsingle = v.h.nentities,.repeat = (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0};
 	pm->probe = probe;
 	pm->nmembers = v.h.nentities;
 	pm->nkeys = v.h.nhome_keys;

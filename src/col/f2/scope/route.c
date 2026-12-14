@@ -630,7 +630,7 @@ members_keys(const SiftScopeMeta *m, const MemberAsk *a, int64 **keys, uint32 *n
 	base_len = sizeof(h) + (uint64) 8 * h.nhome_keys + (uint64) 8 * h.nfences + (uint64) 8 * h.nentities +
 		mroute_pad8((uint64) 4 * h.nentities) + mroute_pad8((uint64) 4 * h.noverflow);
 	if (h.magic != SIFT_ENT_ROUTE_MAGIC || h.version != SIFT_ENT_ROUTE_VER ||
-		(h.flags & ~SIFT_ENT_ROUTE_HAS_PARTS) != 0 || h.nentities == 0 ||
+		(h.flags & ~(SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT)) != 0 || h.nentities == 0 ||
 		h.nfences != ((uint64) h.nentities + SIFT_ENT_ROUTE_FENCE - 1) / SIFT_ENT_ROUTE_FENCE ||
 		((h.flags & SIFT_ENT_ROUTE_HAS_PARTS) ? base_len + sizeof(SiftEntRoutePartsHdr) > s->len : base_len != s->len))
 		goto all_keyless;

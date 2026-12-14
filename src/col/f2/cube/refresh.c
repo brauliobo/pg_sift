@@ -672,7 +672,10 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 	}
 	if (needs_part_compaction(job->parts, job->nparts, total64))
 	{
-		compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
+		if (spec->defer_rebuild != NULL)
+			*spec->defer_rebuild = true;
+		else
+			compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
 		pfree(job->parts);
 		pfree(retired);
 		return false;
@@ -713,7 +716,12 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 			live += job->parts[i].ngranules;
 	rebuild = spec->rebuild_cost != NULL && spec->rebuild_cost(spec->rebuild_arg, keys, nkeys, npass, live);
 	if (rebuild)
-		compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
+	{
+		if (spec->defer_rebuild != NULL)
+			*spec->defer_rebuild = true;
+		else
+			compact_full_rebuild(old, spec, pm, job->parts, job->nparts, src, out, stats);
+	}
 	else
 		sift_refresh_run(job, src, out, stats);
 	sift_spm_free(job->sub);

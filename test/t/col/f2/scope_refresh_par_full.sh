@@ -191,7 +191,7 @@ insert_batch 20000 3000
 insert_batch 30000 3000
 reset_pairs() {
 	sql srp "CREATE TEMP TABLE saved_pairs AS TABLE entity_groups; TRUNCATE entity_groups;
-		INSERT INTO entity_groups SELECT * FROM saved_pairs" >/dev/null
+		INSERT INTO entity_groups SELECT entity_id, 1 + group_id % 64 FROM saved_pairs" >/dev/null
 }
 reset_pairs || bail "part 1a pair journal reset failed"
 
@@ -322,54 +322,33 @@ SQL
 			-a "$(tail -n 1 "$D/race_${tag}_ddl.out")" = "ddl_ok"
 }
 
-force_full_refresh_stale() {
-	# TRUNCATE + re-seed entity_groups invalidates the scope journal stamp so
-	# refresh_one() sees !known and takes rebuild_full() across all existing parts
-	# without growing facts exponentially.
-	psql_fresh <<'SQL' >/dev/null || bail "force_full_refresh_stale failed"
-TRUNCATE entity_groups;
-INSERT INTO entity_groups
-SELECT e, 1 + ((e - 1) * 64) / 256 FROM generate_series(1, 256) e;
-SQL
-}
-
-# Race 1: sift.maintain('facts_idx') (holds AccessShareLock on index -> must fall back
-# to serial rather than launching workers that request RowExclusiveLock on index) vs
-# concurrent ALTER INDEX SET (...) and AccessExclusiveLock round-trip RENAME on index.
 # Loop until scope is current so a transient busy=true yield never skips rebuild_full().
-force_full_refresh_stale
+reset_pairs || bail "replace pair memberships"
 run_ddl_race "maintain_alter_idx" \
 	"DO \$\$ BEGIN WHILE NOT sift._test_f2_scope_current('facts_idx', 0) LOOP PERFORM sift.maintain('facts_idx'); COMMIT; END LOOP; END \$\$;" \
 	"ALTER INDEX facts_idx SET (vacuum_truncate = true)"
 
-force_full_refresh_stale
+reset_pairs || bail "replace pair memberships"
 run_ddl_race "maintain_aex_idx" \
 	"DO \$\$ BEGIN WHILE NOT sift._test_f2_scope_current('facts_idx', 0) LOOP PERFORM sift.maintain('facts_idx'); COMMIT; END LOOP; END \$\$;" \
 	"ALTER INDEX facts_idx RENAME TO facts_idx_ren; ALTER INDEX facts_idx_ren RENAME TO facts_idx"
 
-# Race 2: VACUUM facts (holds ShareUpdateExclusiveLock on heap + RowExclusiveLock on index
-# -> runs parallel rebuild_full()) vs concurrent ALTER TABLE (ShareUpdateExclusiveLock on heap).
-force_full_refresh_stale
+reset_pairs || bail "replace pair memberships"
 run_ddl_race "vacuum_alter_tbl" \
 	"VACUUM facts;" \
 	"ALTER TABLE facts SET (fillfactor = 95)"
 
-# Race 3: sift._test_f2_scope_refresh('facts_idx') (now acquires ShareUpdateExclusiveLock on
-# heap BEFORE RowExclusiveLock on index -> runs parallel rebuild_full()) vs concurrent
-# ALTER TABLE and AccessExclusiveLock waiter on heap.
-force_full_refresh_stale
+reset_pairs || bail "replace pair memberships"
 run_ddl_race "test_refresh_alter_tbl" \
 	"SELECT sift._test_f2_scope_refresh('facts_idx');" \
 	"ALTER TABLE facts SET (fillfactor = 96)"
 
-force_full_refresh_stale
+reset_pairs || bail "replace pair memberships"
 run_ddl_race "test_refresh_aex_tbl" \
 	"SELECT sift._test_f2_scope_refresh('facts_idx');" \
 	"LOCK TABLE facts IN ACCESS EXCLUSIVE MODE"
 
-# Race 4: sift.merge('facts_idx', true) (holds AccessShareLock on index -> must fall back
-# to serial) vs concurrent ALTER INDEX.
-force_full_refresh_stale
+reset_pairs || bail "replace pair memberships"
 run_ddl_race "merge_alter_idx" \
 	"DO \$\$ BEGIN WHILE NOT sift._test_f2_scope_current('facts_idx', 0) LOOP PERFORM sift.merge('facts_idx', true); COMMIT; END LOOP; END \$\$;" \
 	"ALTER INDEX facts_idx SET (dead_rewrite_pct = 50)"
@@ -399,7 +378,7 @@ SELECT
 	(((100000 + i) % 32) + 1) * 0.5
 FROM generate_series(1, 3000) i;
 SQL
-force_full_refresh_stale
+reset_pairs || bail "replace pair memberships"
 
 full_builds() { grep -c 'sift test: rebuilt scope 0 in index "facts_idx"' "$D/postgres.log" || true; }
 full_before=$(full_builds)

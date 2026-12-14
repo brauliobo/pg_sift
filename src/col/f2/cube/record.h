@@ -131,6 +131,8 @@ typedef struct SiftScopeDimDesc
 } SiftScopeDimDesc;
 
 #define SIFT_ENT_ROUTE_HAS_PARTS (UINT16_C(1) << 0)
+#define SIFT_ENT_ROUTE_MULT      (UINT16_C(1) << 1)
+#define SIFT_ENT_ROUTE_EXACT     (UINT16_C(1) << 2)
 #define SIFT_ENT_ROUTE_PARTS_MAGIC 0x45525032U
 
 typedef struct SiftEntRoutePartsHdr

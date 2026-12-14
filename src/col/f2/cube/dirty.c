@@ -42,7 +42,7 @@ noted_order(const void *a, const void *b)
 }
 
 static void
-note_pair_changes(const SiftScopeMeta *old, const SiftScopePairMap *pm, int64 member, Noted *c)
+note_pair_changes(const SiftScopeMeta *old, const SiftScopePairMap *pm, int64 member, bool exact_mult, Noted *c)
 {
 	int64		local[16];
 	int64	   *keys = local;
@@ -70,7 +70,7 @@ note_pair_changes(const SiftScopeMeta *old, const SiftScopePairMap *pm, int64 me
 			note(c, keys[i++], member);
 		else
 		{
-			if (old->hdr.flags & SIFT_SMETA_MULTISET)
+			if (!exact_mult && (old->hdr.flags & SIFT_SMETA_MULTISET))
 				note(c, now, member);
 			i++;
 			more = sift_spm_next(&it, &ord);
@@ -92,8 +92,12 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 	memcpy(sorted, members, sizeof(int64) * nm);
 	qsort(sorted, nm, sizeof(int64), sift_cmp_i64);
 	if (old->member_keys.len > 0)
+	{
+		const bool	exact_mult = sift_scope_member_keys_exact(old);
+
 		for (uint32 i = 0; i < nm; i++)
-			note_pair_changes(old, pm, sorted[i], &c);
+			note_pair_changes(old, pm, sorted[i], exact_mult, &c);
+	}
 	else
 	{
 		for (uint32 k = 0; k < old->hdr.nkeys; k++)

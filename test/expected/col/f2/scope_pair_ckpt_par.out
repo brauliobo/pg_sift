@@ -1,0 +1,6 @@
+\set ECHO none
+scope overflow incremental|dirty|t|t|t|t|t|t
+col overflow incremental|t|dirty|t|t|t|t
+multiset overflow incremental|dirty|t|t|t|t
+par standalone rebuild|parallel|t|t|t|t
+par maint rebuild + queued ddl|t|t|t|t|t

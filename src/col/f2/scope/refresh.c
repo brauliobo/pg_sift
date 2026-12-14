@@ -14,7 +14,6 @@
 #include "access/xlog.h"
 #include "commands/vacuum.h"
 #include "miscadmin.h"
-#include "optimizer/optimizer.h"
 #include "postmaster/bgworker.h"
 #include "storage/lmgr.h"
 #include "utils/rel.h"
@@ -331,7 +330,7 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 		spec.null_filter_leaf = sift_scope_null_filter_leaf(old);
 	if (old->ndims_meta > 0)
 		memcpy(spec.dim_desc, old->dim_desc, (Size) Min(old->ndims_meta, SIFT_SCOPE_DIMS_CAP) * sizeof(SiftScopeDimDesc));
-	if (pm == NULL && changed->n == 0 && !(old->hdr.flags & SIFT_SMETA_MULTISET))
+	if (pm == NULL && changed->n == 0 && sift_scope_member_keys_exact(old))
 		pm = sift_scope_member_pairmap(old);
 	if (pm == NULL)
 	{
@@ -368,9 +367,23 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	spec.output = &output;
 	spec.scratch = &scratch;
 	{
-		bool	   *chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
+		bool		defer_rebuild = false;
+		bool	   *chunk_dirty;
 
+		if (sift_f2s_par_maint_ok(storage, heap))
+			spec.defer_rebuild = &defer_rebuild;
+		chunk_dirty = refresh_object(old, &spec, pm, diff, changed, &src, NULL);
 		sift_f2s_obj_close(&rebuilt);
+		if (defer_rebuild)
+		{
+			sift_f2s_obj_close(&out);
+			if (chunk_dirty != NULL)
+				pfree(chunk_dirty);
+			sift_spm_free(pm);
+			if (p->gcx != NULL)
+				MemoryContextDelete(p->gcx);
+			return false;
+		}
 		if (sift_maint_step_lock_waiter())
 		{
 			sift_f2s_obj_close(&out);
@@ -388,17 +401,30 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 	return true;
 }
 
-static bool
-par_env_ok(void)
+bool
+sift_f2s_par_maint_ok(const SiftScopeStorage *storage, Relation heap)
 {
-	if (AmAutoVacuumWorkerProcess() ||
+	/*
+	 * Parallel maintenance builds open heap, base and summaries in workers under
+	 * AccessShareLock (core/parbuild.c). Because the leader already holds at least
+	 * AccessShareLock on each of them, PostgreSQL group locking grants the worker's
+	 * AccessShareLock without blocking behind a queued conflicting DDL waiter.
+	 */
+	if (sift_worker_paced() || AmAutoVacuumWorkerProcess() ||
 		!IsUnderPostmaster ||
 		RecoveryInProgress() ||
 		IsInParallelMode() ||
 		IsParallelWorker() ||
 		IsSubTransaction() ||
+		RelationUsesLocalBuffers(heap) ||
+		RelationUsesLocalBuffers(storage->base) ||
+		RelationUsesLocalBuffers(storage->summaries) ||
 		max_parallel_workers <= 0 ||
 		max_parallel_maintenance_workers <= 0)
+		return false;
+	if (!CheckRelationLockedByMe(heap, AccessShareLock, true) ||
+		!CheckRelationLockedByMe(storage->base, AccessShareLock, true) ||
+		!CheckRelationLockedByMe(storage->summaries, AccessShareLock, true))
 		return false;
 	if (MyBackendType == B_BG_WORKER &&
 		(MyBgworkerEntry == NULL ||
@@ -407,50 +433,16 @@ par_env_ok(void)
 	return true;
 }
 
-int
-sift_f2s_refresh_par_workers(Relation heap, Relation rel, Relation base)
-{
-	/*
-	 * Refresh workers open heap, rel, and base with AccessShareLock (build_par.c).
-	 * PG group locking only bypasses queued DDL waiters when the leader already holds
-	 * AccessShareLock or stronger on all three.
-	 */
-	if (!par_env_ok() ||
-		rel->rd_rel->relkind != RELKIND_INDEX ||
-		RelationUsesLocalBuffers(heap) ||
-		RelationUsesLocalBuffers(rel) ||
-		RelationUsesLocalBuffers(base) ||
-		!CheckRelationLockedByMe(heap, AccessShareLock, true) ||
-		!CheckRelationLockedByMe(rel, AccessShareLock, true) ||
-		!CheckRelationLockedByMe(base, AccessShareLock, true))
-		return 0;
-	return plan_create_index_workers(RelationGetRelid(heap), RelationGetRelid(rel));
-}
-
-static bool
-rebuild_par_ok(Relation heap, Relation rel, const SiftF2Store *store)
-{
-	/*
-	 * build_par.c opens heap with ShareUpdateExclusiveLock and index with RowExclusiveLock
-	 * when concurrent is true (non-refresh mode); require the leader to hold both so group
-	 * locking cannot deadlock behind a queued DDL waiter.
-	 */
-	return par_env_ok() &&
-		!sift_worker_paced() && !sift_f2s_is_table(store) &&
-		!RelationUsesLocalBuffers(rel) &&
-		CheckRelationLockedByMe(heap, ShareUpdateExclusiveLock, true) &&
-		CheckRelationLockedByMe(rel, RowExclusiveLock, true);
-}
-
 /* The summary of a scope built again from every part */
 static SiftManifestScopeRef
 rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap)
 {
-	const SiftF2ScopeRun par_run = {.workers = max_parallel_maintenance_workers,.concurrent = true};
+	const SiftScopeStorage storage = {rel, rel};
+	const SiftF2ScopeRun par_run = {.workers = max_parallel_maintenance_workers,.concurrent = true,.maintenance = true};
 	SiftF2ScopeCfg cfg = *base;
 	SiftManifestScopeRef ref;
 
-	if (cfg.run == NULL && rebuild_par_ok(heap, rel, store))
+	if (cfg.run == NULL && sift_f2s_par_maint_ok(&storage, heap))
 		cfg.run = &par_run;
 	ref = sift_f2s_build_one(heap, rel, store, &cfg, mr, snap);
 	sift_f2_scope_refreshes.full++;
@@ -460,6 +452,46 @@ rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeC
 		elog(DEBUG1, "sift test: rebuilt scope %d in index \"%s\"", base->ord, RelationGetRelationName(rel));
 #endif
 	return ref;
+}
+
+/* Merge-diff persisted pair checkpoint against the live pair relation when the journal overflowed or trimmed. */
+static bool
+checkpoint_diff_pairs(const SiftScopeStorage *storage, Relation heap, SiftF2Store *store, SiftF2ScopeCfg *cfg,
+					  Snapshot snap, const SiftScopeMeta *old, SiftConnKeys *changed, SiftScopePairMap **pairs_out)
+{
+	Relation	owner = sift_scope_am_owner(storage);
+	SiftScopePairMap *old_pm;
+	SiftScopePairMap *now_pm;
+	SiftScopeDirty *dirty = NULL;
+	uint32		nd;
+	uint64		pair_count;
+
+	if (!sift_scope_member_keys_exact(old))
+		return false;
+	old_pm = sift_scope_member_pairmap(old);
+	if (old_pm == NULL)
+		return false;
+	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, true);
+	now_pm = sift_f2s_build_pairs(heap, owner, cfg, snap, sift_f2s_key_map(heap, owner, cfg->spec, true));
+	pair_count = old_pm->npairs + now_pm->npairs;
+	nd = sift_spm_diff(old_pm, now_pm, &dirty);
+	sift_spm_free(old_pm);
+	if (nd > 0)
+	{
+		const uint32 nmem = (uint32) ((dirty[nd - 1].members + dirty[nd - 1].nmembers) - dirty[0].members);
+
+		if (nmem == pair_count)
+		{
+			sift_spm_free(now_pm);
+			return false;
+		}
+		changed->keys = (int64 *) dirty[0].members;
+		changed->n = sorted_members(changed->keys, nmem);
+	}
+	if (dirty != NULL)
+		pfree(dirty);
+	*pairs_out = now_pm;
+	return true;
 }
 
 typedef enum ScopeRefreshMode
@@ -475,11 +507,13 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 {
 	Relation	rel = storage->base;
 	Relation	owner = sift_scope_am_owner(storage);
-	SiftScopePairMap *edits, *pairs = NULL;
+	SiftScopePairMap *edits = NULL,
+			   *pairs = NULL;
 	SiftConnKeys changed = {0};
 	SiftF2PartDiff diff;
 	SiftF2ScopeCfg cfg = *base;
 	uint32		member_cap = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 64), MaxAllocSize / 64);
+	bool		from_ckpt = false;
 
 	if (old->hdr.schema_hash != store->schema->hash || !sift_f2s_base_bins_match(base, old) ||
 		!sift_f2s_maps_of(&cfg, store, old) ||
@@ -491,19 +525,28 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		return false;
 	sift_f2s_diff_parts(rel, old, mr, &diff);
 	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits))
-		return false;
-	if (summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
+	{
+		if (!checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &changed, &pairs))
+			return false;
+		from_ckpt = true;
+	}
+	if (!from_ckpt && summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
 		return true;
-	if (mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
+	if (!from_ckpt && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
 		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
 		return true;
 	}
-	if (edits != NULL && changed.n > 0)
+	if (pairs == NULL && edits != NULL && changed.n > 0)
 		pairs = sift_f2s_merge_pairs(sift_scope_member_pairmap(old), edits, &changed);
-	return (summary != NULL || diff.kept_rows > 0 || diff.nadded == 0) &&
-		sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary);
+	if (!(summary != NULL || diff.kept_rows > 0 || diff.nadded == 0))
+	{
+		if (pairs != NULL)
+			sift_spm_free(pairs);
+		return false;
+	}
+	return sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary);
 }
 
 SiftScopeRefreshResult

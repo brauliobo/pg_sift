@@ -56,7 +56,6 @@
 typedef struct ParShared
 {
 	SiftParCommon common;
-	Oid			refresh_heap;
 	Oid			base_oid;
 	int			mode;
 	int			ord;
@@ -590,11 +589,6 @@ sift_f2_scope_par_worker(dsm_segment *seg, shm_toc *toc)
 
 	sift_par_worker_begin(&w, toc);
 	sh = w.shared;
-	if (OidIsValid(sh->refresh_heap))
-	{
-		w.heaplock = AccessShareLock;
-		w.heap = table_open(sh->refresh_heap, AccessShareLock);
-	}
 	SharedFileSetAttach(&sh->fileset, seg);
 	if (!par_worker_exit_reg)
 	{
@@ -748,11 +742,16 @@ sift_f2s_par_end(SiftF2ScopePar *par)
 static ParShared
 header(const SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int mode)
 {
-	const bool	refresh = cfg->run->refresh;
+	const LOCKMODE maint_lock = cfg->run->maintenance ? AccessShareLock : NoLock;
 
 	return (ParShared) {
-		.common = {refresh ? InvalidOid : RelationGetRelid(par->heap), RelationGetRelid(par->storage.summaries), cfg->run->concurrent},
-		.refresh_heap = refresh ? RelationGetRelid(par->heap) : InvalidOid,
+		.common = {
+			.heaprelid = RelationGetRelid(par->heap),
+			.indexrelid = RelationGetRelid(par->storage.summaries),
+			.isconcurrent = cfg->run->concurrent,
+			.heaplock = maint_lock,
+			.indexlock = maint_lock
+		},
 		.base_oid = RelationGetRelid(par->storage.base),.mode = mode,.ord = cfg->ord,.excl_leaf = -1,.report_progress = cfg->report_progress
 	};
 }

@@ -181,11 +181,11 @@ extern uint64 sift_f2s_build_mem(const SiftF2ScopeCfg *cfg);
 /* build_par.c: the build by the participants of a parallel index build; NULL from begin, or false from a step, when the leader builds alone */
 typedef struct SiftF2ScopePar SiftF2ScopePar;
 struct SiftScopeDimPlan;
+extern bool sift_f2s_par_maint_ok(const SiftScopeStorage *storage, Relation heap);
 extern SiftF2ScopePar *sift_f2s_par_begin(const SiftScopeStorage *storage, Relation heap, const SiftF2ScopeCfg *cfg, const SiftScopePairMap *pm, SiftScopeInput *input, Snapshot snap, Size sort_bytes);
 extern bool sift_f2s_par_maps(SiftF2ScopePar *par, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps);
 extern bool sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftScopeBuildSpec *spec, const struct SiftScopeDimPlan *dim_plan, StringInfo out);
 extern void sift_f2s_par_end(SiftF2ScopePar *par);
-extern int sift_f2s_refresh_par_workers(Relation heap, Relation rel, Relation base);
 
 /* The summary of a concurrent build, validated: the prebuilt one patched with what changed since the first pass, or built again */
 extern SiftManifestScopeRef sift_f2s_validate_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftManifestRead *mr, Snapshot snap);

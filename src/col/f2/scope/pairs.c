@@ -137,6 +137,8 @@ object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool p
 	uint64		total = 0;
 	SiftScopePairMap *out;
 
+	const bool	multiset = sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec);
+
 	*exact = false;
 	if (nchanged == 0)
 	{
@@ -144,7 +146,7 @@ object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool p
 		return (SiftScopePairMap *) live;
 	}
 	if (live == NULL || live->base != NULL || live->probe != NULL ||
-		p->meta == NULL || p->meta->member_keys.len == 0 || sift_scope_pairs_multiset(p->sc->owner != NULL ? p->sc->owner : p->rel, p->sc->spec))
+		p->meta == NULL || p->meta->member_keys.len == 0 || (multiset && !sift_scope_member_keys_exact(p->meta)))
 		return (SiftScopePairMap *) live;
 	for (uint32 i = 0; i < nchanged; i++)
 	{
@@ -180,7 +182,7 @@ object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool p
 		flat[total++] = old_pairs[i];
 	if (old_pairs != NULL)
 		pfree(old_pairs);
-	out = sift_spm_build(flat, total, false);
+	out = sift_spm_build(flat, total, multiset);
 	pfree(flat);
 	*exact = true;
 	return out;

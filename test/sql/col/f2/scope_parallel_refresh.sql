@@ -38,9 +38,9 @@ CREATE INDEX events_scope ON events USING sift_scope (member, day)
 	WHERE active;
 
 -- 1. Full refresh via sift.maintain() with max_parallel_maintenance_workers = 2.
--- Truncating the pair table invalidates the journal, forcing a full rebuild.
+-- Move every member to a different group so the checkpoint diff touches all groups.
 TRUNCATE members;
-INSERT INTO members SELECT i, (i - 1) / 4 + 1 FROM generate_series(1, 400) i;
+INSERT INTO members SELECT i, ((i - 1) / 4 + 1) % 100 + 1 FROM generate_series(1, 400) i;
 VACUUM (FREEZE, ANALYZE) members;
 SET max_parallel_maintenance_workers = 2;
 SET sift.test_par_workers = 0;

@@ -161,6 +161,7 @@ TESTING_REGRESS += col/f2/reloptions_deprecated
 TESTING_REGRESS += col/f2/rowbuf_flush_cap
 TESTING_REGRESS += col/f2/scan_pin_budget
 TESTING_REGRESS += col/f2/scope_am_refresh
+TESTING_REGRESS += col/f2/scope_pair_ckpt_par
 TESTING_REGRESS += col/f2/scope_assemble_stream
 TESTING_REGRESS += col/f2/scope_bloat_bounds
 TESTING_REGRESS += col/f2/scope_buckets_live
