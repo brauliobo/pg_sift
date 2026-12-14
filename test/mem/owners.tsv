@@ -3768,11 +3768,12 @@ col/f2/cube/ent_month.c	allocate*2 loop*2	em_rehash
 col/f2/cube/ent_month.c	allocate*2 loop*4	em_merge
 col/f2/cube/ent_month.c	allocate*3 read*3	sift_em_frame_next
 col/f2/cube/ent_month.c	allocate*4 loop	sift_em_get
-col/f2/cube/ent_month.c	loop	em_close_runs em_fill_slots em_hll_estimate em_part_local_sparse em_release_dims fold_rows sift_em_fold_granule sift_em_fold_rows
+col/f2/cube/ent_month.c	loop	em_close_runs em_fill_slots em_release_dims fold_rows sift_em_fold_granule sift_em_fold_rows sift_em_merge_slot
 col/f2/cube/ent_month.c	loop*2	em_slot_add_cube sift_em_slot_add_row
 col/f2/cube/ent_month.c	loop*4	em_slot_to_cube
+col/f2/cube/ent_month_part.c	allocate loop*6	sift_em_collapse_parts
 col/f2/cube/ent_month_part.c	allocate*2 loop*4	sift_em_drain_parts
-col/f2/cube/ent_month_part.c	loop	sift_em_part_open
+col/f2/cube/ent_month_part.c	loop	sift_em_hll_estimate sift_em_part_local_sparse sift_em_part_open
 col/f2/cube/ent_month_part.c	loop*2	em_part_row em_replay_row
 col/f2/cube/ent_month_part.c	loop*3	sift_em_close_parts
 col/f2/cube/ent_month_read.c	allocate	em_seccur_load_parts
@@ -3874,7 +3875,7 @@ col/f2/cube/pairmap.c	loop*2	diff_pairs pairs_repeat sift_spm_owns_key
 col/f2/cube/pairmap.c	loop*3	diff_member
 col/f2/cube/part_contrib.c	allocate	pcontrib_ensure_excl
 col/f2/cube/part_contrib.c	loop	pcw_key_span
-col/f2/cube/part_contrib.h	loop	sift_part_ids_has_multi
+col/f2/cube/part_contrib.h	loop	sift_part_ids_has_multi sift_parts_allow_part_align
 col/f2/cube/pool.c	allocate	sift_scpool_append sift_scpool_init_entries
 col/f2/cube/pool.c	allocate loop	sift_scpool_copy_blocks
 col/f2/cube/pool.c	allocate*2	append_ref

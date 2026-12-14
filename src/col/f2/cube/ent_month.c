@@ -50,22 +50,6 @@ em_hll_union(SiftEntityMonthAcc *a)
 	}
 }
 
-static inline double
-em_hll_estimate(const uint8 hll[EM_HLL_M])
-{
-	const double alpha = 0.7213 / (1.0 + 1.079 / (double) EM_HLL_M);
-	double		inv = 0.0, est;
-	uint32		zeros = 0;
-
-	for (uint32 i = 0; i < EM_HLL_M; i++)
-	{
-		inv += ldexp(1.0, -(int) hll[i]);
-		zeros += (hll[i] == 0);
-	}
-	est = alpha * (double) EM_HLL_M * (double) EM_HLL_M / inv;
-	return est <= 2.5 * (double) EM_HLL_M && zeros > 0 ? (double) EM_HLL_M * log((double) EM_HLL_M / (double) zeros) : est;
-}
-
 typedef struct EmFrameHdr
 {
 	uint32		raw_len;
@@ -97,7 +81,7 @@ em_release_dims(SiftEntityMonthAcc *a, bool free_arr)
 }
 
 static inline uint32 em_hash(const EmKey *k) { uint64 h = sift_em_hash64(k); return (uint32) (h ^ (h >> 32)); }
-static inline bool em_too_sparse(const SiftEntityMonthAcc *a) { return a->max_entries != UINT32_MAX && em_hll_estimate(a->hll) > (double) a->max_entries + (double) (a->max_entries / 4); }
+static inline bool em_too_sparse(const SiftEntityMonthAcc *a) { return a->max_entries != UINT32_MAX && sift_em_hll_estimate(a->hll) > (double) a->max_entries + (double) (a->max_entries / 4); }
 static int em_slot_cmp(const void *a, const void *b) { return em_key_cmp(&((const EmSlotHdr *) a)->k, &((const EmSlotHdr *) b)->k); }
 static inline char *em_slot_at(const SiftEntityMonthAcc *a, uint32 idx) { return a->slots + (Size) idx * a->slot_size; }
 static inline EmLeaf *em_slot_leaves(char *slot) { return (EmLeaf *) (slot + sizeof(EmSlotHdr)); }
@@ -265,8 +249,24 @@ em_slot_add_cube(SiftEntityMonthAcc *a, char *slot, const SiftScopeCubeAcc *src,
 	h->row_count += src->row_count;
 }
 
-static void
-em_rehash(SiftEntityMonthAcc *a, uint32 cap)
+void
+sift_em_merge_slot(SiftEntityMonthAcc *a, char *dst_slot, char *src_slot)
+{
+	SiftScopeCubeAcc cube;
+	SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
+
+	em_slot_to_cube(a, src_slot, &cube, leaf);
+	em_slot_add_cube(a, dst_slot, &cube, NULL);
+	if (a->slot_dims != NULL)
+	{
+		SiftScopeDim *ds = em_slot_dims(a, ((EmSlotHdr *) src_slot)->dim_slot);
+
+		for (uint32 i = 0; i < a->ndim_all; i++)
+			sift_sdim_release(&ds[i]);
+	}
+}
+
+static void em_rehash(SiftEntityMonthAcc *a, uint32 cap)
 {
 	Size		sz = sizeof(uint32) * (Size) cap;
 
@@ -287,6 +287,8 @@ em_rehash(SiftEntityMonthAcc *a, uint32 cap)
 		a->ht[at] = i + 1;
 	}
 }
+
+void sift_em_rehash(SiftEntityMonthAcc *a, uint32 cap) { em_rehash(a, cap); }
 
 SiftEntityMonthAcc *
 sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows)
@@ -551,21 +553,6 @@ em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 	}
 }
 
-static bool
-em_part_local_sparse(const SiftEntityMonthAcc *a)
-{
-	uint64		rows = 0, ents = 0;
-
-	if (a->max_entries == UINT32_MAX || a->nparts_seen < 2 || a->cur_part_id == 0)
-		return false;
-	for (uint32 i = 0; i < a->n; i++)
-	{
-		const EmSlotHdr *h = (const EmSlotHdr *) em_slot_at(a, i);
-		if (h->k.part_id != a->cur_part_id) { rows += h->row_count; ents++; }
-	}
-	return ents >= 16 && rows < ents * (SIFT_ENT_MONTH_MIN_ROWS / 2);
-}
-
 void
 sift_em_spill(SiftEntityMonthAcc *a)
 {
@@ -575,10 +562,18 @@ sift_em_spill(SiftEntityMonthAcc *a)
 	if (a->n == 0)
 		return;
 	em_hll_union(a);
-	if (temp_file_limit == 0 || sift_em_aborted(a) || em_too_sparse(a) || em_part_local_sparse(a))
+	if (temp_file_limit == 0 || sift_em_aborted(a) || em_too_sparse(a) || sift_em_part_local_sparse(a))
 	{
-		sift_em_drop(a);
-		return;
+		if (temp_file_limit != 0 && !sift_em_aborted(a) && sift_em_collapse_parts(a))
+		{
+			if (sift_em_mem_used(a) <= a->budget)
+				return;
+		}
+		else
+		{
+			sift_em_drop(a);
+			return;
+		}
 	}
 	old = MemoryContextSwitchTo(a->mcxt);
 	/* The slots are the last input of the lowest tier. Higher tiers consume only files. */
@@ -609,6 +604,8 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 
 	if (a->sparse)
 		return NULL;
+	if (a->drop_part_id)
+		k.part_id = 0;
 	if (a->ht_cap == 0)
 		em_rehash(a, 256);
 	h64 = sift_em_hash64(&k);
@@ -624,15 +621,19 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 	}
 	if (a->n == a->max_entries)
 	{
+		if (sift_em_collapse_parts(a)) return sift_em_get(a, (EmKey) {entity_id, 0, month_id, is_excl}, part_ok);
 		sift_em_drop(a);
 		return NULL;
 	}
 	em_hll_add(a->hll, h64);
+	if (!a->drop_part_id)
+		em_hll_add(a->global_hll, sift_em_hash64(&(EmKey) {entity_id, 0, month_id, is_excl}));
 	if ((++a->hll_adds & (EM_CHECK_STRIDE - 1)) == 0)
 	{
 		em_hll_union(a);
 		if (em_too_sparse(a))
 		{
+			if (sift_em_collapse_parts(a)) return sift_em_get(a, (EmKey) {entity_id, 0, month_id, is_excl}, part_ok);
 			sift_em_drop(a);
 			return NULL;
 		}
@@ -689,7 +690,7 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 	}
 	a->n++;
 	if ((uint64) a->n * 2 > a->ht_cap)
-		em_rehash(a, a->ht_cap * 2);
+		sift_em_rehash(a, a->ht_cap * 2);
 	else
 		a->ht[at] = a->n;
 	return slot;
@@ -713,7 +714,7 @@ sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uin
 		em_slot_add_cube(a, slot, src, map);
 }
 
-void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id) { if (a != NULL && a->cur_part_id != part_id) { a->cur_part_id = part_id; if (part_id != 0) a->nparts_seen++; } }
+void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id) { if (a != NULL && !a->drop_part_id && a->cur_part_id != part_id) { a->cur_part_id = part_id; if (part_id != 0) a->nparts_seen++; } }
 void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src) { sift_em_add_cube_map(a, entity_id, month_id, is_excl, src, NULL); }
 
 void
@@ -852,6 +853,8 @@ em_cursor_next(EmCursor *c)
 	if (c->in.pos >= c->in.len)
 		sift_em_frame_next(*c->run_f, &c->in);
 	clen = sift_em_rec_get(&c->in, &c->k);
+	if (c->acc != NULL && c->acc->drop_part_id)
+		c->k.part_id = 0;
 	SIFT_INVARIANT(c->in.pos + clen <= c->in.len, "entity_month: truncated spill cube");
 	SIFT_INVARIANT(sift_scube_read(c->in.buf + c->in.pos, clen, &c->cube), "entity_month: damaged spill cube");
 	c->in.pos += clen;
@@ -887,6 +890,7 @@ em_merge(SiftEntityMonthAcc *a, uint32 first, EmEmitFn emit, void *arg)
 		EmSpillRun *run = &a->runs[first + r];
 
 		SIFT_INVARIANT(BufFileSeek(run->f, 0, 0, SEEK_SET) == 0, "entity_month: rewind failed");
+		cur[r].acc = a;
 		cur[r].run_f = &run->f;
 		cur[r].rem = run->n;
 		em_cursor_next(&cur[r]);
@@ -966,7 +970,7 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	if (a->sparse || sift_em_aborted(a))
 		return false;
 	em_hll_union(a);
-	if (em_too_sparse(a))
+	if (em_too_sparse(a) && !sift_em_collapse_parts(a))
 	{
 		sift_em_drop(a);
 		return false;

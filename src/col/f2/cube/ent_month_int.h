@@ -104,6 +104,7 @@ struct SiftEntityMonthAcc
 	uint32		calls;
 	uint32		hll_adds;
 	uint8		hll[EM_HLL_M];
+	uint8		global_hll[EM_HLL_M];
 	uint8      *shared_hll;
 	char	   *slots;
 	SiftScopeDim *slot_dims;
@@ -126,6 +127,7 @@ struct SiftEntityMonthAcc
 	uint32		pend_cap;
 	uint64		cur_part_id;
 	uint32		nparts_seen;
+	bool		drop_part_id;
 };
 
 static inline uint64 sift_em_hash64(const EmKey *k) { return sift_fmix64((uint64) k->entity_id) ^ sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl) ^ sift_fmix64(k->part_id); }
@@ -139,6 +141,11 @@ sift_em_mem_used(const SiftEntityMonthAcc *a)
 }
 
 extern char *sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok);
+extern void sift_em_rehash(SiftEntityMonthAcc *a, uint32 cap);
+extern void sift_em_merge_slot(SiftEntityMonthAcc *a, char *dst_slot, char *src_slot);
+extern double sift_em_hll_estimate(const uint8 hll[EM_HLL_M]);
+extern bool sift_em_part_local_sparse(const SiftEntityMonthAcc *a);
+extern bool sift_em_collapse_parts(SiftEntityMonthAcc *a);
 extern void sift_em_add_row_key(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map);
 extern void sift_em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map);
 extern void sift_em_spill(SiftEntityMonthAcc *a);

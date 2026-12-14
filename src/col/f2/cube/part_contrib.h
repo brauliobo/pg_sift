@@ -63,6 +63,27 @@ sift_part_ids_has_multi(const uint64 *part_ids, uint32 n)
 	return false;
 }
 
+static inline bool
+sift_parts_allow_part_align(const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts)
+{
+	uint64		total_grans = 0;
+	uint32		ndistinct = 0;
+	uint64		prev = 0;
+
+	if (part_ids == NULL || nparts == 0)
+		return false;
+	for (uint32 i = 0; i < nparts; i++)
+	{
+		total_grans += parts[i].ngranules;
+		if (part_ids[i] != 0 && part_ids[i] != prev)
+		{
+			prev = part_ids[i];
+			ndistinct++;
+		}
+	}
+	return ndistinct <= 8 || total_grans >= (uint64) ndistinct * SIFT_SCOPE_L1_MIN;
+}
+
 extern uint64 sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i);
 extern uint64 sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, uint32 nparts, uint32 gidx);
 extern uint64 sift_scope_granule_part_id(const SiftScopeMeta *m, uint32 gidx);

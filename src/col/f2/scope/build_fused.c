@@ -505,9 +505,11 @@ fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part
 	SiftF2ScopeParts *p = sift_f2s_parts_new(fz->index, store, fz->heap, &wb->cfg, fz->snap, &wb->pm, 1);
 	SiftScopeGranSource src;
 	uint32		local_base;
+	const bool	part_align = part->hdr.ngranules >= SIFT_SCOPE_L1_MIN ||
+		(!fs->spec.legacy_f2 && fz->h->nranges <= 8);
 
 	local_base = sift_scope_build_add_part_owned(wb->b, d->part_gen, part->hdr.ngranules,
-												 !fs->spec.legacy_f2 || part->hdr.ngranules >= SIFT_SCOPE_L1_MIN ? part_id : 0);
+												 part_align ? part_id : 0);
 	sift_topk_order_add(&wb->ring_order, fz->bcx, local_base, (uint32) range);
 	sift_f2s_parts_add(p, d, part_id, local_base, part->hdr.ngranules)->part = part;
 	p->excl_leaf = fs->excl_leaf;
@@ -827,7 +829,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		sift_f2s_fuse_srcs_open(fz->h, s, fz->fs, fz->local, parts, (uint32) p->n, &gm, &srcs);
 		SIFT_INVARIANT(srcs.nsrc > 0, "scope fused build: no participant produced a summary for scope %d", fs->ord);
 		sift_f2s_obj_init(&out, sift_f2s_obj_limit());
-		merge_objects(fz, s, parts, part_ids,
+		merge_objects(fz, s, parts, sift_parts_allow_part_align(parts, part_ids, (uint32) p->n) ? part_ids : NULL,
 					  (uint32) p->n, pm, &srcs, &spec);
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
 		objs_drop(fz, s);

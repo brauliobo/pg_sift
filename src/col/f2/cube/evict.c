@@ -657,7 +657,7 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 			sift_sday_add_rows(&k->l1_days, l1_sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
 		}
 	}
-	if (k->l1_rows.maxlen > SIFT_L1_ROWBUF_KEEP)
+	if ((Size) k->l1_rows.maxlen > (b->budget < 2 * SIFT_L1_ROWBUF_FOLD_SMALL ? Max((Size) BLCKSZ, b->budget / 16) : (Size) SIFT_L1_ROWBUF_KEEP))
 	{
 		pfree(k->l1_rows.data);
 		memset(&k->l1_rows, 0, sizeof(k->l1_rows));
@@ -760,6 +760,13 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 			if (dset_flags & (1U << (1 + d)))
 				wire_put_var(&k->l1_rows, wire_zig(dset_val[d]));
 	}
-	if (k->l1_rows.len >= (k->nrefs + 1 < SIFT_SCOPE_L1_MIN ? SIFT_L1_ROWBUF_FOLD_SMALL : SIFT_L1_ROWBUF_FOLD))
-		sift_sbld_l1_materialize(b, k);
+	{
+		const Size	def_fold = k->nrefs + 1 < SIFT_SCOPE_L1_MIN ? SIFT_L1_ROWBUF_FOLD_SMALL : SIFT_L1_ROWBUF_FOLD;
+		const Size	fold_at = b->budget < 2 * SIFT_L1_ROWBUF_FOLD_SMALL
+			? Min(def_fold, Max((Size) BLCKSZ, b->budget / (8 * (Size) Max(b->nactive, 1U))))
+			: def_fold;
+
+		if ((Size) k->l1_rows.len >= fold_at)
+			sift_sbld_l1_materialize(b, k);
+	}
 }

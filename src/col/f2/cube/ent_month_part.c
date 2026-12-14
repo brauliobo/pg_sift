@@ -2,6 +2,8 @@
  * col/f2/cube/ent_month_part.c - the rows of an entity-month accumulator: into the slot of their key, or, when the slots are full, into hash
  * partitions that the end folds a level down, a partition at a time, as PostgreSQL's hash aggregation does.
  */
+#include <math.h>
+
 #include "core/host.h"
 #include "storage/buffile.h"
 
@@ -112,15 +114,105 @@ void
 sift_em_add_row_key(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map)
 {
 	const Size	used = sift_em_mem_used(a);
+	EmKey		key = *k;
 	char	   *slot;
 
+	if (a->drop_part_id)
+		key.part_id = 0;
 	if (a->n > 0 && used > a->budget && (used > a->budget + a->budget / 4 || !sift_em_part_open(a)))
 		sift_em_spill(a);
-	slot = sift_em_get(a, *k, true);
+	if (a->drop_part_id)
+		key.part_id = 0;
+	slot = sift_em_get(a, key, true);
 	if (slot != NULL)
 		sift_em_slot_add_row(a, slot, r, row, map);
 	else if (a->parted)
-		em_part_row(a, k, r, row, map);
+		em_part_row(a, &key, r, row, map);
+}
+
+static int
+em_collapse_cmp(const void *a, const void *b)
+{
+	return em_key_cmp(&((const EmSlotHdr *) a)->k, &((const EmSlotHdr *) b)->k);
+}
+
+bool
+sift_em_collapse_parts(SiftEntityMonthAcc *a)
+{
+	uint32		out = 0;
+
+	if (a->drop_part_id || a->nparts_seen < 2 || a->max_entries == UINT32_MAX)
+		return false;
+	if (sift_em_hll_estimate(a->global_hll) > (double) a->max_entries + (double) (a->max_entries / 4))
+		return false;
+	a->drop_part_id = true;
+	a->cur_part_id = 0;
+	memcpy(a->hll, a->global_hll, sizeof(a->hll));
+	if (a->n > 0)
+	{
+		for (uint32 i = 0; i < a->n; i++)
+			((EmSlotHdr *) (a->slots + (Size) i * a->slot_size))->k.part_id = 0;
+		qsort(a->slots, a->n, a->slot_size, em_collapse_cmp);
+		for (uint32 i = 0; i < a->n; i++)
+		{
+			char	   *cur = a->slots + (Size) i * a->slot_size;
+
+			if (out > 0 && em_key_cmp(&((EmSlotHdr *) (a->slots + (Size) (out - 1) * a->slot_size))->k,
+									  &((EmSlotHdr *) cur)->k) == 0)
+				sift_em_merge_slot(a, a->slots + (Size) (out - 1) * a->slot_size, cur);
+			else
+			{
+				if (out != i)
+					memcpy(a->slots + (Size) out * a->slot_size, cur, a->slot_size);
+				out++;
+			}
+		}
+		if (a->slot_dims != NULL)
+		{
+			uint32	   *owner = palloc0(sizeof(uint32) * (Size) a->cap);
+
+			for (uint32 j = 0; j < out; j++)
+				owner[((EmSlotHdr *) (a->slots + (Size) j * a->slot_size))->dim_slot] = j + 1;
+			for (uint32 j = 0; j < out; j++)
+			{
+				EmSlotHdr  *hj = (EmSlotHdr *) (a->slots + (Size) j * a->slot_size);
+				uint32		src = hj->dim_slot;
+
+				if (src == j)
+					continue;
+				if (owner[j] != 0)
+				{
+					uint32		k = owner[j] - 1;
+					EmSlotHdr  *hk = (EmSlotHdr *) (a->slots + (Size) k * a->slot_size);
+
+					for (uint32 d = 0; d < a->ndim_all; d++)
+					{
+						SiftScopeDim tmp = a->slot_dims[(Size) j * a->ndim_all + d];
+
+						a->slot_dims[(Size) j * a->ndim_all + d] = a->slot_dims[(Size) src * a->ndim_all + d];
+						a->slot_dims[(Size) src * a->ndim_all + d] = tmp;
+					}
+					hk->dim_slot = src;
+					owner[src] = k + 1;
+				}
+				else
+				{
+					for (uint32 d = 0; d < a->ndim_all; d++)
+					{
+						a->slot_dims[(Size) j * a->ndim_all + d] = a->slot_dims[(Size) src * a->ndim_all + d];
+						a->slot_dims[(Size) src * a->ndim_all + d] = (SiftScopeDim) {0};
+					}
+					owner[src] = 0;
+				}
+				hj->dim_slot = j;
+				owner[j] = j + 1;
+			}
+			pfree(owner);
+		}
+		a->n = out;
+		sift_em_rehash(a, a->ht_cap);
+	}
+	return true;
 }
 
 static void
@@ -227,4 +319,35 @@ sift_em_drain_parts(SiftEntityMonthAcc *a)
 	}
 	if (in.buf != NULL)
 		pfree(in.buf);
+}
+
+double
+sift_em_hll_estimate(const uint8 hll[EM_HLL_M])
+{
+	const double alpha = 0.7213 / (1.0 + 1.079 / (double) EM_HLL_M);
+	double		inv = 0.0, est;
+	uint32		zeros = 0;
+
+	for (uint32 i = 0; i < EM_HLL_M; i++)
+	{
+		inv += ldexp(1.0, -(int) hll[i]);
+		zeros += (hll[i] == 0);
+	}
+	est = alpha * (double) EM_HLL_M * (double) EM_HLL_M / inv;
+	return est <= 2.5 * (double) EM_HLL_M && zeros > 0 ? (double) EM_HLL_M * log((double) EM_HLL_M / (double) zeros) : est;
+}
+
+bool
+sift_em_part_local_sparse(const SiftEntityMonthAcc *a)
+{
+	uint64		rows = 0, ents = 0;
+
+	if (a->max_entries == UINT32_MAX || a->nparts_seen < 2 || a->cur_part_id == 0)
+		return false;
+	for (uint32 i = 0; i < a->n; i++)
+	{
+		const EmSlotHdr *h = (const EmSlotHdr *) (a->slots + (Size) i * a->slot_size);
+		if (h->k.part_id != a->cur_part_id) { rows += h->row_count; ents++; }
+	}
+	return ents >= 16 && rows < ents * (SIFT_ENT_MONTH_MIN_ROWS / 2);
 }

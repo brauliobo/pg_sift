@@ -317,9 +317,13 @@ collect_granule_contrib(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 	if (ref.slice_id == SIFT_SCOPE_PURE_GRANULE && !out->dual_excl && !out->null_filt &&
 		(!out->has_time || src->rows == NULL) && src->cube != NULL)
 	{
+		MemoryContext caller_cx = CurrentMemoryContext;
+		MemoryContext gran_cx = sift_mem_allocset_exact_create(caller_cx, "scope subtract granule");
 		SiftScopeGranCube gc = {0};
 
+		MemoryContextSwitchTo(gran_cx);
 		src->cube(src->arg, ref.global_granule_idx, &gc);
+		MemoryContextSwitchTo(caller_cx);
 		if (sub_granules != NULL)
 			(*sub_granules)++;
 		if (gc.all != NULL)
@@ -330,17 +334,23 @@ collect_granule_contrib(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 			sift_smonth_merge(&out->months, out->shape, gc.months, gc.map);
 		else if (out->has_time && gc.days != NULL)
 			sift_smonth_from_days(&out->months, out->shape, gc.days);
+		MemoryContextDelete(gran_cx);
 		return true;
 	}
 	if (src->rows == NULL)
 		return false;
 	{
+		MemoryContext caller_cx = CurrentMemoryContext;
+		MemoryContext gran_cx = sift_mem_allocset_exact_create(caller_cx, "scope subtract granule");
 		SiftScopeRows rows = {.want_filter = out->dual_excl || out->null_filt};
 		const SiftScopeDictMap *map = NULL;
 		const double (*bin_cut)[2] = spec != NULL ? spec->bin_cut : NULL;
 		bool		pure = ref.slice_id == SIFT_SCOPE_PURE_GRANULE;
+		bool		ok = true;
 
+		MemoryContextSwitchTo(gran_cx);
 		src->rows(src->arg, ref.global_granule_idx, &rows, &map);
+		MemoryContextSwitchTo(caller_cx);
 		if (sub_granules != NULL)
 			(*sub_granules)++;
 		for (uint32 r = 0; r < rows.n; r++)
@@ -356,7 +366,10 @@ collect_granule_contrib(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 				if (!old_member_owned(old, nd, d, pm, key, rows.member[r], &certain))
 				{
 					if (!certain)
-						return false;
+					{
+						ok = false;
+						break;
+					}
 					continue;
 				}
 			}
@@ -374,8 +387,9 @@ collect_granule_contrib(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 				sift_sday_add_rows(&out->days, out->l1_sh, &rows, &r, 1, map, bin_cut);
 			}
 		}
+		MemoryContextDelete(gran_cx);
+		return ok;
 	}
-	return true;
 }
 
 static bool
@@ -871,6 +885,8 @@ sift_scope_subtract_key(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec
 			if (patch_partial_node(old, node, mask, grans, ng, l2.l1_sh, l2.has_time, l2.dual_excl,
 								   &patched[i], &widened[i]))
 				any_patched = true;
+			else if (p->old->l1_count == 1)
+				exact = false;
 			else
 			{
 				for (uint32 q = 0; q < node->nrefs && exact; q++)
