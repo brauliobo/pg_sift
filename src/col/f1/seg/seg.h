@@ -525,6 +525,7 @@ extern bool sift_cseg_dirty_any(SiftColSegment *seg, uint32 first, uint32 n);	/*
  * are then those of its live rows), sift_cseg_net_stale that the unit has more dead rows than the sidecar knows. sift_cseg_net_due says a new sidecar is worth writing, sift_cseg_net_build is the sidecar of the segment as it is
  * now (NULL when no unit has net pre-aggregates: nothing to write), sift_cseg_net_finish ends it for the stream, whose pages start at at; sift_cseg_net_pages is how many the segment's own sidecar takes and where it starts.
  */
+extern uint32 sift_cseg_live_dead(SiftColSegment *seg, uint32 u, uint64 *live);
 extern bool sift_cseg_net_has(SiftColSegment *seg, uint32 u, uint32 ndead);
 extern bool sift_cseg_net_due(SiftColSegment *seg);
 extern uint32 sift_cseg_net_uncovered(SiftColSegment *seg);

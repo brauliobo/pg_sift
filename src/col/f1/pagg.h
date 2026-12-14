@@ -24,25 +24,8 @@ extern bool sift_col_unit_keeps_except(const SiftColUnit *unit, int leaf);
 /* A group of units (sift_col_super): its segment and the index of its group there; false for any other unit */
 extern bool sift_col_unit_super(const SiftColUnit *unit, SiftColSegment **seg, uint32 *k);
 
-/*
- * A dirty unit net of its dead rows (col/f1/delta.c, docs/COL-PREAGG.md 12): when every page the unit has rows on is all-visible and no more than max_pct percent of its rows are dead, the
- * unit answers from its pre-aggregates minus the dead rows' for counts and sums, until it is given back with a negative max_pct. Returns the number of its dead rows, or -1 when
- * it cannot (and nothing changes). While on, sift_col_unit_preagg_ok holds, sift_col_unit_agg gives the live counts and sums with min and max that only bound (SIFT_CAGG_LOOSE),
- * sift_col_unit_hist and sift_col_unit_rollup the groups and tuples of the live rows without min and max, and sift_col_unit_presence, _hll and _except refuse the unit.
- * With bounds, only the cheap tests are made (no liveness read): sift_col_unit_agg then gives the unit's zone with its dead rows (min, max, has_minmax: bounds of the live ones) and
- * counts and sums that are not net; a call without bounds builds the rest.
- */
-extern int	sift_col_unit_dead(SiftColUnit *unit, int max_pct, bool bounds);
-extern bool sift_col_unit_dead_on(const SiftColUnit *unit);
-extern bool sift_col_unit_net(const SiftColUnit *unit);
+extern int	sift_col_unit_net_rows(const SiftColUnit *unit);
 extern uint32 sift_col_unit_net_dead(const SiftColUnit *unit);
-extern bool sift_col_unit_dead_bounds(const SiftColUnit *unit);
-/* ... and the histogram and rollup of the unit minus its dead rows, row by row: false when a leaf cannot be read at them */
-extern bool sift_col_unit_dead_hist(const SiftColUnit *unit, SiftCHistDim *h);
-extern bool sift_col_unit_dead_rollup(const SiftColUnit *unit, SiftCRollup *r);
-/* The measures bad does not mark, without minima and maxima, which a subtraction of rows cannot take rows out of */
-extern void sift_col_drop_measures(int *nmeas, int16 *meas, const bool *bad, uint32 **nn, SiftCI128 **sum, double **sumf, int64 **min, int64 **max, double **minf, double **maxf);
-extern bool sift_col_unit_dead_leaf(const SiftColUnit *unit, int col, uint32 *ndead, uint32 *nnull, SiftCLeafAgg *la);
 
 /* count(*) of a test of a string leaf over the stored segment of the unit, from the row counts of its dictionary, when every unit of the segment is exact (col/f1/scan/unit.c) */
 extern bool sift_col_unit_seg_count(const SiftColUnit *unit, int col, SiftColOp op, const SiftColValue *c, uint64 *rows);

@@ -174,9 +174,7 @@ typedef struct ColUnit
 	bool		roots;			/* a batch of memory: ColMem.roots (a stored unit says it with its segment, sift_col_unit_roots) */
 	bool		clean;			/* no dead row: valid once clean_ready (unit_clean) */
 	bool		clean_ready;
-	struct ColDelta *delta;		/* a dirty unit net of its dead rows (col/f1/delta.c): NULL until asked; delta_on while a consumer reads the unit that way */
-	bool		delta_on;
-	bool		delta_bounds;	/* delta_on, but only the unit's zone may be read */
+	uint32		net_dead;
 	uint64	   *live;			/* the liveness bits of the unit, when col/f1/delta.c has read them (SIFT_COL_NWORDS(nrows) words): the selection of its rows copies them */
 	SiftKey    *keys;
 	uint8		sparse;			/* 0 not looked at, 1 no page has a sparse offset bitmap, 2 some has */

@@ -213,8 +213,8 @@ net_schema_ok(const SiftColSchema *sc)
 }
 
 /* The dead rows of unit u now, and its liveness bits (nw words) */
-static uint32
-unit_dead(SiftColSegment *seg, uint32 u, uint64 *live)
+uint32
+sift_cseg_live_dead(SiftColSegment *seg, uint32 u, uint64 *live)
 {
 	uint32		n = seg->sbdir[u].nrows,
 				alive = 0;
@@ -351,7 +351,7 @@ sift_cseg_net_uncovered(SiftColSegment *seg)
 
 	for (uint32 u = 0; u < seg->nsb; u++)
 	{
-		uint32		ndead = unit_dead(seg, u, live);
+		uint32		ndead = sift_cseg_live_dead(seg, u, live);
 
 		d += ndead > 0 && !sift_cseg_net_has(seg, u, ndead);
 	}
@@ -370,7 +370,7 @@ sift_cseg_net_due(SiftColSegment *seg)
 		return false;
 	live = palloc(SIFT_COL_NWORDS(SIFT_COL_UNIT_MAX_ROWS) * sizeof(uint64));
 	for (uint32 u = 0; u < seg->nsb && !due; u++)
-		due = sift_cseg_net_stale(seg, u, unit_dead(seg, u, live));
+		due = sift_cseg_net_stale(seg, u, sift_cseg_live_dead(seg, u, live));
 	pfree(live);
 	return due;
 }
@@ -401,7 +401,7 @@ sift_cseg_net_build(SiftColSegment *seg)
 	initStringInfo(&ecube);
 	for (uint32 u = 0; u < nsb; u++)
 	{
-		uint32		ndead = unit_dead(seg, u, live);
+		uint32		ndead = sift_cseg_live_dead(seg, u, live);
 		MemoryContext old;
 		bool		ok;
 
@@ -495,7 +495,7 @@ sift_cseg_net_verify(SiftColSegment *seg)
 	initStringInfo(&ecube);
 	for (uint32 u = 0; u < seg->nsb; u++)
 	{
-		uint32		ndead = unit_dead(seg, u, live),
+		uint32		ndead = sift_cseg_live_dead(seg, u, live),
 					len;
 		const uint8 *b;
 

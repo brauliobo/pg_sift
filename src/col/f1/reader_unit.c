@@ -21,10 +21,7 @@ sift_f1_unit_rows(SiftColUnit *unit)
 		return -1;
 	if (sift_col_unit_exact(unit))
 		return (int) unit->nrows;
-	if (sift_col_unit_dead(unit, 0, false) >= 0 && sift_col_unit_net(unit))
-		return (int) (unit->nrows - sift_col_unit_net_dead(unit));
-	sift_col_unit_dead(unit, -1, false);
-	return -1;
+	return sift_col_unit_net_rows(unit);
 }
 
 bool

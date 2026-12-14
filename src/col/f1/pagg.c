@@ -32,30 +32,27 @@ sift_col_unit_preagg_ok(const SiftColUnit *unit)
 	SiftColSegment *seg;
 	uint32		u;
 
-	return sift_col_unit_stored(unit, &seg, &u) && (sift_col_unit_exact(unit) || sift_col_unit_dead_on(unit));
+	return sift_col_unit_stored(unit, &seg, &u) && (sift_col_unit_exact(unit) || sift_col_unit_net_dead(unit));
 }
 
-/* the leaf's counts and sums net of the dead rows; min and max only bound what is left */
-static bool
-agg_dead(const SiftColUnit *unit, int col, SiftCAgg *a)
+static void
+drop_measures(int *nmeas, int16 *meas, const bool *bad, uint32 **nn, SiftCI128 **sum, double **sumf, int64 **min, int64 **max, double **minf, double **maxf)
 {
-	SiftCLeafAgg la;
-	uint32		ndead,
-				nnull;
+	int			to = 0;
 
-	if (sift_col_unit_dead_bounds(unit))
-		return true;
-	if (!sift_col_unit_dead_leaf(unit, col, &ndead, &nnull, &la) || ndead > a->nvals || nnull > a->nnull)
-		return false;
-	a->nvals -= ndead;
-	a->nnull -= nnull;
-	a->sum -= la.sum;
-	if (la.flags & SIFT_CAGG_SUMSQ_OVF)
-		a->flags |= SIFT_CAGG_SUMSQ_OVF;
-	else
-		a->sumsq -= la.sumsq;
-	a->flags |= SIFT_CAGG_LOOSE;
-	return true;
+	for (int m = 0; m < *nmeas; m++)
+		if (!bad[m])
+		{
+			meas[to] = meas[m];
+			nn[to] = nn[m];
+			sum[to] = sum[m];
+			sumf[to] = sumf[m];
+			min[to] = max[to] = NULL;
+			if (minf)
+				minf[to] = maxf[to] = NULL;
+			to++;
+		}
+	*nmeas = to;
 }
 
 bool
@@ -69,12 +66,10 @@ sift_col_unit_agg(const SiftColUnit *unit, int col, SiftCAgg *a)
 	if (unit->except >= 0 || !sift_col_unit_preagg_ok(unit))
 		return false;
 	sift_col_unit_stored(unit, &seg, &u);
-	if (sift_col_unit_net(unit))
+	if (sift_col_unit_net_dead(unit))
 		return sift_cseg_net_agg(seg, col, u, a);
 	sift_cseg_agg(seg, col, u, a);
-	if (a->zflags & SIFT_COLZ_OVERFLOW)
-		return false;
-	return !sift_col_unit_dead_on(unit) || agg_dead(unit, col, a);
+	return !(a->zflags & SIFT_COLZ_OVERFLOW);
 }
 
 bool
@@ -84,7 +79,7 @@ sift_col_unit_presence(const SiftColUnit *unit, int col, SiftCPresence *p)
 	uint32		u;
 	SiftCAgg	a;
 
-	if (sift_col_unit_super(unit, &seg, &u) || unit->except >= 0 || sift_col_unit_dead_on(unit) || !sift_col_unit_agg(unit, col, &a) || !sift_col_unit_stored(unit, &seg, &u))
+	if (sift_col_unit_super(unit, &seg, &u) || unit->except >= 0 || sift_col_unit_net_dead(unit) || !sift_col_unit_agg(unit, col, &a) || !sift_col_unit_stored(unit, &seg, &u))
 		return false;
 	return sift_cseg_presence(seg, col, u, p);
 }
@@ -96,7 +91,7 @@ sift_col_unit_hll(const SiftColUnit *unit, int col, const uint8 **blob)
 	uint32		u,
 				len;
 
-	if (sift_col_unit_dead_on(unit) || sift_col_unit_super(unit, &seg, &u) || !sift_col_unit_preagg_ok(unit))
+	if (sift_col_unit_net_dead(unit) || sift_col_unit_super(unit, &seg, &u) || !sift_col_unit_preagg_ok(unit))
 		return false;
 	sift_col_unit_stored(unit, &seg, &u);
 	return (*blob = sift_cseg_hll(seg, col, u, &len)) != NULL;
@@ -239,7 +234,7 @@ hist_subtract(SiftCHistDim *h, const SiftCHistDim *x)
 		}
 	}
 	h->minmax = false;
-	sift_col_drop_measures(&h->nmeas, h->meas, bad, h->nn, h->sum, h->sumf, h->min, h->max, NULL, NULL);
+	drop_measures(&h->nmeas, h->meas, bad, h->nn, h->sum, h->sumf, h->min, h->max, NULL, NULL);
 	return true;
 }
 
@@ -331,7 +326,7 @@ rollup_subtract(SiftCRollup *r, const SiftCRollup *x)
 				bad[m] = true;
 		}
 	}
-	sift_col_drop_measures(&r->nmeas, r->meas, bad, r->nn, r->sum, r->sumf, r->min, r->max, r->minf, r->maxf);
+	drop_measures(&r->nmeas, r->meas, bad, r->nn, r->sum, r->sumf, r->min, r->max, r->minf, r->maxf);
 	return true;
 }
 
@@ -418,8 +413,7 @@ unit_hist(const SiftColUnit *unit, int dim, MemoryContext mcxt, const SiftCRollu
 	if (!sift_col_unit_preagg_ok(unit))
 		return false;
 	sift_col_unit_stored(unit, seg, &u);
-	return seg_hist(*seg, u, sift_col_unit_net(unit), dim, mcxt, need, out) && (unit->except < 0 || hist_except(*seg, u, dim, mcxt, need, out)) &&
-		(!sift_col_unit_dead_on(unit) || sift_col_unit_dead_hist(unit, out));
+	return seg_hist(*seg, u, sift_col_unit_net_dead(unit), dim, mcxt, need, out) && (unit->except < 0 || hist_except(*seg, u, dim, mcxt, need, out));
 }
 
 bool
@@ -447,17 +441,15 @@ sift_col_unit_rollup(const SiftColUnit *unit, int list, MemoryContext mcxt, cons
 	if (sift_col_unit_super(unit, &seg, &u) || !sift_col_unit_preagg_ok(unit))
 		return false;
 	sift_col_unit_stored(unit, &seg, &u);
-	if ((blob = sift_col_unit_net(unit) ? sift_cseg_net_rollup(seg, u, list, &len) : sift_cseg_rollup(seg, u, list, &len)) == NULL)
+	if ((blob = sift_col_unit_net_dead(unit) ? sift_cseg_net_rollup(seg, u, list, &len) : sift_cseg_rollup(seg, u, list, &len)) == NULL)
 		return false;
-	if (!sift_cpagg_rollup_decode_need(seg->schema, blob, len, mcxt, sift_col_unit_dead_on(unit) || unit->except >= 0 ? NULL : need, r) || r->list != list)
+	if (!sift_cpagg_rollup_decode_need(seg->schema, blob, len, mcxt, unit->except >= 0 ? NULL : need, r) || r->list != list)
 		corrupt_cube(seg, u);
 	for (uint32 t = 0; t < r->ntuples; t++)
 		rows += r->count[t];
 	if (list < 0 && rows != unit->nrows - sift_col_unit_net_dead(unit))
 		corrupt_cube(seg, u);
 	if (unit->except >= 0 && !(x_rollup(seg, u, list, mcxt, &x) && rollup_subtract(r, &x)))
-		return false;
-	if (sift_col_unit_dead_on(unit) && !sift_col_unit_dead_rollup(unit, r))
 		return false;
 	for (int j = 0; j < r->ndims; j++)
 		if (seg->schema->cols[r->dim[j]].store == SIFT_COLS_STR)
