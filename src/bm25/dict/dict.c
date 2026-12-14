@@ -467,6 +467,7 @@ sift_dict_iter(SiftDict *d, const char *lo, int lolen, MemoryContext mcxt)
 	{
 		SiftDictIdx64 e = read_idx(d, lo ? Max(find_block(d, lo, lolen), 0) : 0);
 
+		sift_sr_unlock(d->sr);
 		SIFT_INVARIANT(lolen >= 0 && lolen <= (int) sizeof(it->lo),
 					   "sift: dictionary iterator lower bound %d exceeds %d bytes", lolen, (int) sizeof(it->lo));
 		if (lo)

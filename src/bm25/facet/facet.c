@@ -315,9 +315,15 @@ live_group(Facets *f, SiftSegment *seg, int64 i, Size *need_out)
 	if (need_out)
 		*need_out = 0;
 	if (!sift_seg_docs(seg, q->sb, &dc))
+	{
+		sift_sr_release(&seg->sr);
 		return NULL;
+	}
 	if (!dc.dirty)
+	{
+		sift_sr_release(&seg->sr);
 		return &f->grp[i];
+	}
 	for (int wd = 0; wd < SIFT_PAGEMASK_WORDS; wd++)
 		for (uint64 m = q->pages[wd]; m; m &= m - 1, idx++)
 		{

@@ -27,12 +27,16 @@ bind_field_totals(SiftPlan *p, const void *shared)
 					sum_dl;
 
 		if (sift_seg_nfields(p->seg[s]) == 0)
+		{
+			sift_sr_release(&p->seg[s]->sr);
 			continue;
+		}
 		sift_seg_live_field_sums(p->seg[s], sums);
 		sift_seg_live_totals(p->seg[s], &n, &sum_dl);
 		p->seg_fdocs += n;
 		for (int f = 0; f < sift_seg_nfields(p->seg[s]); f++)
 			p->seg_fsum[f] += sums[f];
+		sift_sr_release(&p->seg[s]->sr);
 	}
 }
 
