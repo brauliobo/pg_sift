@@ -43,6 +43,7 @@ static SiftShmAdmitLedger *ledger;
 static bool ledger_tried;
 static int64 local_admitted;
 static Size local_backend_cache;
+static void (*cache_reclaim)(void);
 static bool exit_registered;
 
 #define SHM_BEFORE_EXIT_CBS_MAX	128
@@ -295,7 +296,7 @@ sift_shm_mem_pressure(Size extra)
 }
 
 static bool
-reserve_bytes(Size bytes, Size limit)
+reserve_bytes(Size bytes, Size limit, bool count_denial)
 {
 	SiftShmAdmitLedger *l;
 	uint64		after;
@@ -306,12 +307,19 @@ reserve_bytes(Size bytes, Size limit)
 	ensure_exit_hooks();
 	if (!take_bytes(&l->committed, bytes, limit, &after))
 	{
-		pg_atomic_fetch_add_u64(&l->admit_denials, 1);
+		if (count_denial)
+			pg_atomic_fetch_add_u64(&l->admit_denials, 1);
 		return false;
 	}
 	if (after >= (limit / 100) * ADMIT_SOFT_PCT)
 		pg_atomic_fetch_add_u64(&l->admit_spills, 1);
 	return true;
+}
+
+void
+sift_shm_register_cache_reclaim(void (*fn)(void))
+{
+	cache_reclaim = fn;
 }
 
 bool
@@ -321,7 +329,16 @@ sift_shm_mem_admit(Size bytes)
 
 	if (limit == 0 || bytes == 0)
 		return true;
-	if (!reserve_bytes(bytes, limit))
+	if (cache_reclaim != NULL && local_backend_cache > 0)
+	{
+		if (!reserve_bytes(bytes, limit, false))
+		{
+			cache_reclaim();
+			if (!reserve_bytes(bytes, limit, true))
+				return false;
+		}
+	}
+	else if (!reserve_bytes(bytes, limit, true))
 		return false;
 	local_admitted += (int64) bytes;
 	return true;
@@ -360,7 +377,7 @@ sift_shm_backend_cache_reserve(Size bytes)
 
 	if (limit == 0)
 		bytes = 0;
-	if (bytes > local_backend_cache && !reserve_bytes(bytes - local_backend_cache, limit))
+	if (bytes > local_backend_cache && !reserve_bytes(bytes - local_backend_cache, limit, true))
 		return false;
 	if (bytes < local_backend_cache)
 		atomic_sub_sat(&ledger->committed, local_backend_cache - bytes);

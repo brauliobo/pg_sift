@@ -11,6 +11,7 @@ typedef struct SiftScopeSpool SiftScopeSpool;
 typedef enum SiftScopeRun
 {
 	SIFT_RUN_READ,
+	SIFT_RUN_READ_INDEXED,
 	SIFT_RUN_BUILD,
 	SIFT_RUN_INDEXED
 } SiftScopeRun;

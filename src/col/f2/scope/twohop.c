@@ -294,7 +294,7 @@ sift_f2s_load_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sna
 		sift_mem_init_sub(&mem, "scope pairs", sift_mem_allocset_exact_create(CurrentMemoryContext, "scope pairs"), true, 262144);
 	else
 		sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	pairs = sift_scope_spool_new(&mem, coded ? SIFT_RUN_BUILD : SIFT_RUN_INDEXED);
+	pairs = sift_scope_spool_new(&mem, !intern ? SIFT_RUN_READ_INDEXED : coded ? SIFT_RUN_BUILD : SIFT_RUN_INDEXED);
 	if (intern && mm != NULL)
 		sift_keymap_collect_begin(mm);
 	if (intern && km != NULL)
@@ -675,7 +675,7 @@ sift_f2s_probe_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 		return NULL;
 	}
 	sift_mem_init(&mem, "scope pairs", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	pairs = sift_scope_spool_new(&mem, SIFT_RUN_INDEXED);
+	pairs = sift_scope_spool_new(&mem, SIFT_RUN_READ_INDEXED);
 	probe_keys(rel, ix, TupleDescAttr(rel->rd_att, member - 1), TupleDescAttr(rel->rd_att, key - 1), mm, km, snap, keys, nkeys, pairs, NULL, 0, false, &mem);
 	index_close(ix, NoLock);
 	table_close(rel, NoLock);
@@ -778,7 +778,7 @@ sift_f2s_probe_edited(SiftF2ScopeParts *p)
 			   *groups;
 
 	sift_mem_init(&mem, "scope pair edits", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
-	pairs = sift_scope_spool_new(&mem, SIFT_RUN_INDEXED);
+	pairs = sift_scope_spool_new(&mem, SIFT_RUN_READ_INDEXED);
 	bool		ok = edited_direct(p, direct, b0, member, key, mm, pairs);
 
 	table_close(direct, NoLock);

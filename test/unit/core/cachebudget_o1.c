@@ -341,6 +341,7 @@ Size sift_mem_budget_bytes(SiftBudgetClass cls, int np, int no) { return 4 * 102
 int sift_max_server_memory_usage = 0;
 static Size server_room = SIZE_MAX;
 bool sift_shm_backend_cache_reserve(Size bytes) { return bytes <= server_room; }
+void sift_shm_register_cache_reclaim(void (*fn)(void)) { (void) fn; }
 SiftMemAdmitState sift_shm_mem_pressure(Size extra) { (void) extra; return SIFT_ADMIT_OK; }
 void DefineCustomIntVariable(const char *name, const char *short_desc, const char *long_desc,
 							 int *valueAddr, int bootValue, int minValue, int maxValue,

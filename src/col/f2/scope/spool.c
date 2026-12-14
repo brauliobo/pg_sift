@@ -56,8 +56,10 @@ SiftScopeSpool *
 sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 {
 	SiftScopeSpool *s = sift_mem_alloc(mem, mem->root_cx, sizeof(*s));
+	const bool	read = kind == SIFT_RUN_READ || kind == SIFT_RUN_READ_INDEXED;
+	const bool	indexed = kind == SIFT_RUN_INDEXED || kind == SIFT_RUN_READ_INDEXED;
 	uint32		rows = kind == SIFT_RUN_INDEXED ? SIFT_PAIR_RUN_ROWS :
-		kind == SIFT_RUN_READ ? SIFT_PAIR_RUN_ROWS / 8 : SIFT_PAIR_RUN_ROWS / 2;
+		read ? SIFT_PAIR_RUN_ROWS / 8 : SIFT_PAIR_RUN_ROWS / 2;
 	Size		bytes = mul_size(rows, sizeof(Row));
 
 	if (sift_mem_would_exceed(mem, bytes))
@@ -66,9 +68,9 @@ sift_scope_spool_new(SiftMemTracker *mem, SiftScopeRun kind)
 		bytes = mul_size(rows, sizeof(Row));
 	}
 	*s = (SiftScopeSpool) {.mem = mem,.run_rows = rows};
-	s->run_limit = kind == SIFT_RUN_READ ? Min(mem->budget / 4, MaxAllocSize) : bytes;
+	s->run_limit = read ? Min(mem->budget / 4, MaxAllocSize) : bytes;
 	s->rows = sift_mem_alloc(mem, mem->root_cx, bytes);
-	if (kind == SIFT_RUN_INDEXED)
+	if (indexed)
 	{
 		s->keys = sift_mem_alloc(mem, mem->root_cx, sizeof(*s));
 		*s->keys = (SiftScopeSpool) {.mem = mem};
@@ -207,18 +209,24 @@ merge_runs(SiftScopeSpool *s, Run *run, BufFile *out, uint64 start, uint64 width
 }
 
 static void
-merge_passes(SiftScopeSpool *s, uint32 run_rows)
+merge_passes(SiftScopeSpool *s, uint32 run_rows, Row *reuse, uint32 reuse_rows)
 {
 	sift_phase_visit(sift_resource_id(scope_members_sort, merge_passes_visits, count));
-	Size		bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
-	Row		   *pages;
+	Row		   *pages = reuse;
 	Run			run[FAN_IN];
 
-	if (sift_mem_would_exceed(s->mem, bytes))
-		bytes = (Size) FAN_IN * 32 * sizeof(Row);
-	pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
+	if (pages == NULL)
+	{
+		Size		bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
 
-	s->page_rows = bytes / FAN_IN / sizeof(Row);
+		if (sift_mem_would_exceed(s->mem, bytes))
+			bytes = (Size) FAN_IN * 32 * sizeof(Row);
+		pages = sift_mem_alloc(s->mem, s->mem->root_cx, bytes);
+		s->page_rows = bytes / FAN_IN / sizeof(Row);
+	}
+	else
+		s->page_rows = reuse_rows / FAN_IN;
+
 	for (int i = 0; i < FAN_IN; i++)
 		run[i].page = pages + i * s->page_rows;
 	for (uint64 width = run_rows; width < s->total; width *= FAN_IN)
@@ -233,13 +241,18 @@ merge_passes(SiftScopeSpool *s, uint32 run_rows)
 		s->passes++;
 #endif
 	}
-	pfree(pages);
+	if (reuse == NULL)
+		pfree(pages);
 	sift_scope_spool_seek(s, 0);
 }
 
 SiftScopeSpool *
 sift_scope_spool_sort(SiftScopeSpool *s)
 {
+	Size		merge_bytes;
+	Row		   *reuse = NULL;
+	uint32		reuse_rows = 0;
+
 	sift_phase_visit(sift_resource_id(scope_pair_probe, scope_spool_sort_visits, count));
 	if (s->file == NULL)
 	{
@@ -248,11 +261,25 @@ sift_scope_spool_sort(SiftScopeSpool *s)
 		return NULL;
 	}
 	spill(s);
-	pfree(s->rows);
-	s->rows = NULL;
-	merge_passes(s, s->run_rows);
+	merge_bytes = (Size) sift_mem_sort_kb(128) * 1024 / 2;
+	if (sift_mem_would_exceed(s->mem, merge_bytes) && s->run_rows >= FAN_IN)
+	{
+		reuse = s->rows;
+		reuse_rows = s->run_rows;
+	}
+	else
+	{
+		pfree(s->rows);
+		s->rows = NULL;
+	}
+	merge_passes(s, s->run_rows, reuse, reuse_rows);
 	if (s->keys != NULL)
-		merge_passes(s->keys, s->run_rows);
+		merge_passes(s->keys, s->run_rows, reuse, reuse_rows);
+	if (s->rows != NULL)
+	{
+		pfree(s->rows);
+		s->rows = NULL;
+	}
 	return s->keys;
 }
 

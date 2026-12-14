@@ -922,6 +922,29 @@ evict_all_kinds(void)
 	note_reclaimed(before, sift_cache_total_bytes());
 }
 
+static void
+cache_reclaim_for_admit(void)
+{
+	const Size	keep = unseen_room;
+
+	if (cache_root == NULL || evicting)
+		return;
+	evicting = true;
+	PG_TRY();
+	{
+		evict_all_kinds();
+		cache_reconcile();
+		unseen_room = keep;
+	}
+	PG_FINALLY();
+	{
+		evicting = false;
+	}
+	PG_END_TRY();
+	(void) sift_shm_backend_cache_reserve(total_bytes + unseen_room);
+	trim_reclaimed();
+}
+
 void
 sift_cache_discard_all(void)
 {
@@ -965,6 +988,7 @@ void
 sift_cache_budget_define_gucs(void)
 {
 	sift_xact_callback(cache_xact_event, NULL);
+	sift_shm_register_cache_reclaim(cache_reclaim_for_admit);
 	DefineCustomIntVariable("sift.backend_cache_kb",
 							"Memory per backend that every cache of the extension keeps together for the next statement (0: no cache is kept).",
 							"The least recently used entry that no statement holds is dropped from whichever cache has it when another needs room; an entry that alone is larger than the total is not kept.",

@@ -30,6 +30,7 @@ extern void sift_shm_mem_release(Size bytes);
 extern Size sift_shm_mem_admitted(void);
 #endif
 extern bool sift_shm_backend_cache_reserve(Size bytes);
+extern void sift_shm_register_cache_reclaim(void (*fn)(void));
 
 /*
  * Multiplexed SHM exit registration for all Sift subsystems.
