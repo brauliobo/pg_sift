@@ -33,6 +33,8 @@ held_order(const Held *x, const Held *y, bool match_tid)
 		return SIFT_CMP3(x->xid, y->xid);
 	if (match_tid && x->tid != y->tid)
 		return SIFT_CMP3(x->tid, y->tid);
+	if (match_tid && sift_kj_base_kind(x->kind) != sift_kj_base_kind(y->kind))
+		return SIFT_CMP3(sift_kj_base_kind(x->kind), sift_kj_base_kind(y->kind));
 	if (x->domain != y->domain)
 		return SIFT_CMP3(x->domain, y->domain);
 	if (x->operation != y->operation)
