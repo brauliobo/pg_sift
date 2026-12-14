@@ -119,6 +119,8 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	Cost		part_cost = ix == NULL ? 0 : sift_agg_parts_open_cost(0, rel, ix, opened) / opened + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
 	const Cost join = sift_agg_scope_join_cost(input_rel->cheapest_total_path, p->fact->relid) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
+	const bool	cached = ix != NULL && p->ops != NULL && p->ops->cached_open != NULL && p->ops->cached_open(ix->indexoid);
+
 	if (ix != NULL)
 		sift_agg_scan_price(p->root, rel, ix, 0, p->scan_spec.vqual, &open, &scan);
 	else
@@ -127,7 +129,8 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 		open = SIFT_OPEN_OPS * cpu_operator_cost;
 	}
 	scan += cpu_operator_cost * rel->rows - open;
-	open = p->leaf != NULL ? part_cpu : ix == NULL ? open : (SIFT_OPEN_OPS - SIFT_OPEN_PART_OPS) * cpu_operator_cost;
+	open = p->leaf != NULL ? part_cpu : ix == NULL ? open :
+		cached ? SIFT_CACHED_OPEN_OPS * cpu_operator_cost : (SIFT_OPEN_OPS - SIFT_OPEN_PART_OPS) * cpu_operator_cost;
 	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	const Cost	out = first ? cpu_tuple_cost * groups + fold_cost(p, input_rel->rows, groups) : 0,
@@ -140,7 +143,10 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	{
 		const double kmult = Max((double) sift_agg_const_array_len((const Node *) p->key_expr), 1.0);
 
-		open *= kmult;
+		if (cached)
+			open += (kmult - 1.0) * SIFT_OPEN_F2_PART_OPS * cpu_operator_cost;
+		else
+			open *= kmult;
 		part_cost *= kmult;
 	}
 	path->startup_cost = open + opened * part_cost;
@@ -323,8 +329,9 @@ sift_agg_scope_exprs(const ScopePlan *p)
 void
 sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 {
-	const double cold = sift_agg_cold_share(p->index != NULL ? p->index->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
-	const double parts = p->spec.excl_col != 0 && !p->spec.topk && p->index != NULL ? sift_agg_index_parts(p->index) : 0;
+	const IndexOptInfo *src = p->summary_index != NULL ? p->summary_index : p->index;
+	const double cold = sift_agg_cold_share(src != NULL ? src->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
+	const double parts = p->spec.excl_col != 0 && !p->spec.topk && src != NULL ? sift_agg_index_parts(src) : 0;
 	const Cost	page = random_page_cost * cold + SIFT_SCOPE_PAGE_OPS * cpu_operator_cost * (1.0 - cold);
 
 	path->startup_cost = parts * (cpu_tuple_cost + page);

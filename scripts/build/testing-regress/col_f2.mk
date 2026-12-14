@@ -203,6 +203,7 @@ TESTING_REGRESS += col/f2/scope_regress
 TESTING_REGRESS += col/f2/scope_sparse_summary
 TESTING_REGRESS += col/f2/scope_spill_directory
 TESTING_REGRESS += col/f2/scope_subchunk_cache
+TESTING_REGRESS += col/f2/scope_two_level_costing
 TESTING_REGRESS += col/f2/shrink_preflight
 TESTING_REGRESS += col/f2/size
 TESTING_REGRESS += col/f2/sparse_part_col_delta

@@ -34,7 +34,9 @@
 #include "agg/plan_id.h"
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
+#include "agg/cost/model.h"
 #include "agg/datum.h"
+#include "agg/ext.h"
 #include "agg/gen/gen.h"
 #include "agg/ht/generic.h"
 #include "agg/ht/ht.h"
@@ -42,12 +44,14 @@
 #include "agg/plan/int.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
+#include "agg/scope/route.h"
 #include "agg/settings.h"
 #include "agg/two/int.h"
 #include "agg/two/plan_int.h"
 #include "agg/two/two.h"
 #include "agg/vexpr.h"
 #include "core/compat.h"
+#include "core/store/ops.h"
 
 #define TWO_ARM		"two_level"
 
@@ -827,11 +831,49 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 	return bytes <= avail;
 }
 
+static Cost
+two_arm_cost(const Path *arm_path, double *fold_cells)
+{
+	const Path *p = arm_path;
+	const CustomPath *cp;
+	const SiftAggSpec *ispec;
+	const SiftStoreOps *ops;
+
+	*fold_cells = arm_path->rows;
+	if (p != NULL && IsA(p, SubqueryScanPath))
+		p = ((const SubqueryScanPath *) p)->subpath;
+	if (p != NULL && IsA(p, ProjectionPath))
+		p = ((const ProjectionPath *) p)->subpath;
+	if (p == NULL || !IsA(p, CustomPath))
+		return arm_path->total_cost;
+	cp = (const CustomPath *) p;
+	if (cp->methods != sift_agg_group_methods() || cp->custom_private == NIL)
+		return arm_path->total_cost;
+	ispec = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
+	ops = sift_store_ops_for_oid(ispec->relid, ispec->is_table);
+	if (ispec->route != NULL && OidIsValid(ispec->route->summary_oid) &&
+		ispec->ext != NULL && ispec->ext->unnest &&
+		ops != NULL && ops->jsonb != NULL && ops->jsonb->two_scope_level != NULL)
+	{
+		*fold_cells = 1.0;
+		return (SIFT_OPEN_F2_PART_OPS + 2.0 * SIFT_SCOPE_PAGE_OPS) * cpu_operator_cost;
+	}
+	if (OidIsValid(ispec->derived_list_preagg) || OidIsValid(ispec->derived_preagg) ||
+		(ispec->ext != NULL && ispec->ext->unnest && ops != NULL && ops->preagg != NULL &&
+		 ops->preagg->keeps_cubes != NULL && ops->preagg->keeps_cubes(ispec->relid, ispec->is_table)))
+	{
+		*fold_cells = Max(arm_path->rows / sift_f2_granule_rows(), 1.0);
+		return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost, 0.0);
+	}
+	return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
+}
+
 static bool
 add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
 	CustomPath *cp;
 	double		cells = 0,
+				fold_cells = 0,
 				pg_cells = 0,
 				groups = 1,
 				startup = 0,
@@ -846,9 +888,12 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 
 	for (int i = 0; i < t->narms; i++)
 	{
+		double		arm_fold;
+
 		cells += t->arm[i].path->rows;
 		pg_cells += t->arm[i].rel->rows;
-		startup += t->arm[i].path->total_cost;
+		startup += two_arm_cost(t->arm[i].path, &arm_fold);
+		fold_cells += arm_fold;
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
@@ -857,15 +902,18 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	{
 		const int	npairs = list_length(t->dim[d].cell_keys);
 
-		startup += t->dim[d].path->total_cost + (t->dim[d].path->rows + cells) * cpu_operator_cost * npairs;
+		startup += t->dim[d].path->total_cost + (t->dim[d].path->rows + fold_cells) * cpu_operator_cost * npairs;
 		parallel_safe &= t->dim[d].path->parallel_safe;
 		arms = lappend(arms, t->dim[d].path);
 	}
 	if (t->ndims > 0)
+	{
 		cells = t->input->rows * cells / Max(pg_cells, 1.0);
+		fold_cells = t->input->rows * fold_cells / Max(pg_cells, 1.0);
+	}
 	if (sift_agg_spec_has_gen(t->spec) && !two_gen_can_spill(t->spec) && !two_gen_fits(t, cells, groups))
 		return refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
-	startup += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, cells, groups);
+	startup += fold_cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, fold_cells, groups);
 	if (sorted && groups > 1)
 		startup += 2.0 * cpu_operator_cost * groups * log2(groups);
 	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
