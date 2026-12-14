@@ -122,7 +122,7 @@ cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictI
 	c->td = where != NULL ? sift_agg_exists_test_dim_of(test_dims, where) : NULL;
 	if (c->td != NULL)
 	{
-		if (!c->td->ri->is_pushed_down || c->td->ri->is_clone || !bms_is_empty(c->td->ri->outer_relids) ||
+		if (!c->td->ri->is_pushed_down || c->td->ri->is_clone ||
 			c->node == NULL || !IsA(c->node, SubPlan) || c->negated)
 			return NULL;
 		c->sp = c->td->sp;
@@ -533,6 +533,7 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 			return false;
 		b->elem_rel = c->td->elem_rel;
 		b->test.dim = c->td->dim;
+		b->test.ndims = c->td->ndims;
 		one = c->td->rte;
 	}
 	else
@@ -682,7 +683,7 @@ sift_agg_unnest_test_info(const AggPlan *p, int at, bool by_dim, RelOptInfo **el
 
 	foreach_ptr(TestBuilt, b, p->tests)
 	{
-		if (by_dim ? b->test.dim == at : k == at)
+		if (by_dim ? (b->test.dim >= 0 && at >= b->test.dim && at < b->test.dim + Max(b->test.ndims, 1)) : k == at)
 		{
 			if (elem_rel != NULL)
 				*elem_rel = b->elem_rel;

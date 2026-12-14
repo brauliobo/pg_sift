@@ -68,7 +68,7 @@ static bool
 d_is_test_elem(const AggPlan *p, const Var *v, int dim, SiftAggCol *out)
 {
 	foreach_ptr(SiftAggExistsTestDim, td, p->test_dims)
-		if (td->dim == dim && td->elem_rel != NULL && v->varno == td->elem_rel->relid)
+		if (dim >= td->dim && dim < td->dim + td->ndims && td->elem_rel != NULL && v->varno == td->elem_rel->relid)
 			return sift_agg_unnest_test_elem_col(p, dim, v, out);
 	return false;
 }

@@ -34,7 +34,9 @@ typedef struct SiftAggExistsTestDim
 	const PlannerInfo *sub;
 	RelOptInfo *elem_rel;
 	SiftAggElemRte rte;
-	int			dim;			/* index of the lookup dimension in sh->dim[] (>= sh->nmain) */
+	int			dim;			/* first lookup dimension index in sh->dim[] (>= sh->nmain) */
+	int			ndims;			/* number of lookup dimensions for this test_dim (>= 1) */
+	bool		outer_covered;	/* keyed_dim SRF for this test_dim relied on keys_covers_outer_filters() */
 	List	   *elem_quals;		/* clauses over elem_rel alone */
 	List	   *resid;			/* clauses referencing the lookup dim (e.g. COALESCE(lm.col, e.col) = 'x') */
 } SiftAggExistsTestDim;
@@ -71,6 +73,6 @@ extern bool sift_agg_keyed_dim_may_raise(PlannerInfo *root, SiftAggJoinShape *sh
 										 PlannerInfo *kld_subroot, const SubPlan *this_sp, int outer_resid_len);
 
 extern bool sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptInfo *rel, Index relid,
-										  List *on_clauses, List *base_clauses, SiftAggJoinShape *sh, int at, bool is_left, int ndims);
+										  List *on_clauses, List *base_clauses, List **resid_out, SiftAggJoinShape *sh, int at, bool is_left, int ndims);
 
 #endif							/* SIFT_AGG_EXISTS_PLAN_H */

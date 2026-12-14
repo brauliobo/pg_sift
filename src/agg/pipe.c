@@ -347,17 +347,15 @@ update_groups(SiftAggPipe *p, SiftAggPipeBatch *b, SiftBatchSel *bs)
 void
 sift_agg_pipe_semi(SiftAggPipe *p, int slot)
 {
+	const int	nmain = p->spec->ext != NULL ? p->spec->ext->nmain : p->ndims;
+
 	p->semi_slot = slot;
 	p->semi_seen = MemoryContextAllocZero(p->cx, SIFT_VEC_WORDS * sizeof(uint64));
-	if (p->ndims > 0 && sift_star_preserves_dim(p->spec->ext->dim[p->ndims - 1].mode))
-		p->pass_dim = p->ndims - 1;
+	if (nmain > 0 && sift_star_preserves_dim(p->spec->ext->dim[nmain - 1].mode))
+		p->pass_dim = nmain - 1;
 }
 
-void
-sift_agg_pipe_semi_reset(SiftAggPipe *p)
-{
-	memset(p->semi_seen, 0, SIFT_VEC_WORDS * sizeof(uint64));
-}
+void sift_agg_pipe_semi_reset(SiftAggPipe *p) { memset(p->semi_seen, 0, SIFT_VEC_WORDS * sizeof(uint64)); }
 
 /* of the pairs of a fact row, only the first that went through everything goes on: the row counts once */
 static void

@@ -36,6 +36,8 @@ typedef struct TestResCtx
 	bool		ok;
 } TestResCtx;
 
+static bool test_dim_outer_ok(AggPlan *p, int md);
+
 static int
 res_col(TestResCtx *c, Node *n)
 {
@@ -67,7 +69,9 @@ res_col(TestResCtx *c, Node *n)
 			return -1;
 	}
 	else if (!sift_agg_star_column(c->p, (const Expr *) v, &col) ||
-			 (col.src == SAGG_SRC_DIM && col.dim != c->td->dim) ||
+			 (col.src == SAGG_SRC_DIM &&
+			  !(col.dim >= c->td->dim && col.dim < c->td->dim + c->td->ndims) &&
+			  !(col.dim < c->p->xseed->nmain && test_dim_outer_ok(c->p, col.dim))) ||
 			 (col.src != SAGG_SRC_ATTR && col.src != SAGG_SRC_DIM) ||
 			 col.derive != 0 || col.jleaf > 0 || col.jmember > 0 || col.jtype)
 		return -1;
@@ -269,41 +273,48 @@ static bool
 test_dim_keys_ok(AggPlan *p, const SiftAggExistsTestDim *td)
 {
 	const SiftAggExt *x = p->xseed;
-	const SiftAggXDim *xd = &x->dim[td->dim];
 
-	for (int c = 0; c < xd->nkeys; c++)
+	for (int d = td->dim; d < td->dim + td->ndims; d++)
 	{
-		if (xd->kx[c] == 0)
-		{
-			const bool	attr_ok = xd->fsrc[c] == SAGG_SRC_ATTR && xd->fatt[c] > 0 &&
-				!sift_agg_vatt_is_json(xd->fatt[c]) && xd->ftype[c] != JSONBOID;
+		const SiftAggXDim *xd = &x->dim[d];
 
-			if (xd->fsrc[c] != SAGG_SRC_ELEM && !attr_ok &&
-				!(xd->fsrc[c] == SAGG_SRC_DIM && test_dim_outer_ok(p, xd->fdim[c])))
-				return false;
-			continue;
-		}
+		for (int c = 0; c < xd->nkeys; c++)
 		{
-			List	   *vars = NIL;
-
-			if (xd->kx[c] > list_length(x->kexpr) ||
-				!sift_agg_pgexpr_vars(list_nth(x->kexpr, xd->kx[c] - 1), 1, 0, &vars))
-				return false;
-			foreach_node(Var, v, vars)
+			if (xd->kx[c] == 0)
 			{
-				const SiftAggCol *rc;
-				bool		attr_ok;
+				const bool	attr_ok = xd->fsrc[c] == SAGG_SRC_ATTR && xd->fatt[c] > 0 &&
+					!sift_agg_vatt_is_json(xd->fatt[c]) && xd->ftype[c] != JSONBOID;
 
-				if (v->varattno < 1 || v->varattno > x->nrcol)
+				if (xd->fsrc[c] != SAGG_SRC_ELEM && !attr_ok &&
+					!(xd->fsrc[c] == SAGG_SRC_DIM &&
+					  ((xd->fdim[c] >= td->dim && xd->fdim[c] < d) || test_dim_outer_ok(p, xd->fdim[c]))))
 					return false;
-				rc = &x->rcol[v->varattno - 1];
-				attr_ok = rc->src == SAGG_SRC_ATTR && rc->jmember == 0 && !rc->jint &&
-					((rc->jleaf == 0 && !rc->jtype && !sift_agg_vatt_is_json(rc->attno)) ||
-					 (rc->jtype && rc->typid == BOOLOID) ||
-					 (rc->jleaf > 0 && !rc->jtype && rc->typid == INT8OID));
-				if (rc->derive != 0 || sift_agg_col_is_flag(rc) ||
-					!(attr_ok || rc->src == SAGG_SRC_ELEM || (rc->src == SAGG_SRC_DIM && test_dim_outer_ok(p, rc->dim))))
+				continue;
+			}
+			{
+				List	   *vars = NIL;
+
+				if (xd->kx[c] > list_length(x->kexpr) ||
+					!sift_agg_pgexpr_vars(list_nth(x->kexpr, xd->kx[c] - 1), 1, 0, &vars))
 					return false;
+				foreach_node(Var, v, vars)
+				{
+					const SiftAggCol *rc;
+					bool		attr_ok;
+
+					if (v->varattno < 1 || v->varattno > x->nrcol)
+						return false;
+					rc = &x->rcol[v->varattno - 1];
+					attr_ok = rc->src == SAGG_SRC_ATTR && rc->jmember == 0 && !rc->jint &&
+						((rc->jleaf == 0 && !rc->jtype && !sift_agg_vatt_is_json(rc->attno)) ||
+						 (rc->jtype && rc->typid == BOOLOID) ||
+						 (rc->jleaf > 0 && !rc->jtype && rc->typid == INT8OID));
+					if (rc->derive != 0 || sift_agg_col_is_flag(rc) ||
+						!(attr_ok || rc->src == SAGG_SRC_ELEM ||
+						  (rc->src == SAGG_SRC_DIM &&
+						   ((rc->dim >= td->dim && rc->dim < d) || test_dim_outer_ok(p, rc->dim)))))
+						return false;
+				}
 			}
 		}
 	}
@@ -349,8 +360,8 @@ sift_agg_unnest_seed_test_dims(AggPlan *p)
 				break;
 			clauses = lappend(clauses, e);
 		}
-		expr = clauses != NIL ? make_ands_explicit(clauses) : NULL;
-		ok = ctx.ok && expr != NULL && sift_agg_pgexpr_plan_ok(p->root, expr);
+		expr = clauses != NIL ? make_ands_explicit(clauses) : (Expr *) makeBoolConst(true, false);
+		ok = ctx.ok && sift_agg_pgexpr_plan_ok(p->root, expr);
 		if (!ok)
 			break;
 		bytes = palloc(VARHDRSZ + (Size) ctx.ncols * sizeof(SiftAggCol));

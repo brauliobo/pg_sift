@@ -366,6 +366,7 @@ typedef struct VarsCtx
 	SiftAggMemberVatt member;
 	void	   *arg;
 	bool		presence;		/* only the presence of keys and the members of maps: the scan of an unnest reads no other virtual column of a document */
+	bool		guarded;		/* inside a conditional CASE/COALESCE branch: keep raising casts in the expression rather than eagerly shredding them */
 } VarsCtx;
 
 /* the column of whether the document doc has the key (SIFT_AGG_JPRES_VATT + its leaf), of a format that reads it; InvalidAttrNumber: none */
@@ -788,8 +789,10 @@ vars_mutator(Node *n, VarsCtx *ctx)
 
 	if (n == NULL)
 		return NULL;
-	if ((!ctx->presence && (vatt = read_vatt(ctx->rel, n, ctx->values, &typid)) != InvalidAttrNumber) ||
-		(ctx->values && ctx->member != NULL && (vatt = ctx->member(ctx->arg, (const Expr *) n, &typid)) != InvalidAttrNumber))
+	if ((!ctx->presence && (vatt = read_vatt(ctx->rel, n, ctx->values, &typid)) != InvalidAttrNumber &&
+		 (!ctx->guarded || !sift_agg_vatt_raises(vatt))) ||
+		(ctx->values && ctx->member != NULL && (vatt = ctx->member(ctx->arg, (const Expr *) n, &typid)) != InvalidAttrNumber &&
+		 (!ctx->guarded || typid == TEXTOID || typid == JSONBOID)))
 		return (Node *) makeVar(ctx->rel->relid, vatt, typid, -1, exprCollation(n), 0);
 	if (unhandled_map_cast(ctx->rel, n))
 		return copyObject(n);
@@ -809,17 +812,43 @@ vars_mutator(Node *n, VarsCtx *ctx)
 		if ((out = map_contains(ctx, (const Expr *) n)) != NULL)
 			return out;
 	}
-	if (IsA(n, CaseWhen))
+	if (IsA(n, CaseExpr))
 	{
-		CaseWhen   *w = palloc(sizeof(CaseWhen));
+		CaseExpr   *c = copyObject((CaseExpr *) n);
+		const bool	was_guarded = ctx->guarded;
+		List	   *args = NIL;
 
-		*w = *(const CaseWhen *) n;
-		ctx->truth = true;
-		w->expr = (Expr *) vars_mutator((Node *) w->expr, ctx);
 		ctx->truth = false;
-		w->result = (Expr *) vars_mutator((Node *) w->result, ctx);
-		ctx->truth = truth;
-		return (Node *) w;
+		if (c->arg != NULL) c->arg = (Expr *) vars_mutator((Node *) c->arg, ctx);
+		foreach_node(CaseWhen, w, c->args)
+		{
+			CaseWhen   *nw = palloc(sizeof(CaseWhen));
+
+			*nw = *w;
+			ctx->guarded = was_guarded || c->arg != NULL || foreach_current_index(w) > 0;
+			ctx->truth = c->arg == NULL;
+			nw->expr = (Expr *) vars_mutator((Node *) w->expr, ctx);
+			ctx->guarded = true; ctx->truth = false;
+			nw->result = (Expr *) vars_mutator((Node *) w->result, ctx);
+			args = lappend(args, nw);
+		}
+		c->args = args;
+		ctx->guarded = true; ctx->truth = false;
+		c->defresult = (Expr *) vars_mutator((Node *) c->defresult, ctx);
+		ctx->guarded = was_guarded; ctx->truth = truth;
+		return (Node *) c;
+	}
+	if (IsA(n, CoalesceExpr))
+	{
+		CoalesceExpr *c = copyObject((CoalesceExpr *) n);
+		const bool	was_guarded = ctx->guarded;
+		List	   *args = NIL;
+
+		ctx->truth = false;
+		foreach_ptr(Node, arg, c->args)
+		{ ctx->guarded = was_guarded || foreach_current_index(arg) > 0; args = lappend(args, vars_mutator(arg, ctx)); }
+		c->args = args; ctx->guarded = was_guarded; ctx->truth = truth;
+		return (Node *) c;
 	}
 	ctx->truth = (truth && (IsA(n, List) || is_andclause(n) || is_orclause(n))) ||
 		(IsA(n, BooleanTest) && (((const BooleanTest *) n)->booltesttype == IS_TRUE || ((const BooleanTest *) n)->booltesttype == IS_NOT_TRUE));

@@ -359,6 +359,9 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	return true;
 }
 
+static int dim_of_rels(const SiftAggJoinShape *sh, Relids rels);
+static int on_dim(const SiftAggJoinShape *sh, const RestrictInfo *ri);
+
 /* the equality of a column of a dimension (other) and a column or an expression of the relations before it (arg), as a key of the dimension */
 static bool
 place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid opno, Oid inputcollid, bool null_safe)
@@ -371,6 +374,10 @@ place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, 
 	const int	d = dim_key_of(sh, sift_agg_placeholder_strip(other), &key, &kexpr);
 
 	if (d < 0 || sift_star_period(sh->dim[d].mode) || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
+		return false;
+	if (!ri->is_pushed_down && on_dim(sh, ri) != d)
+		return false;
+	if (ri->is_pushed_down && sh->dim[d].mode == SAGG_J_SEMI_EQUI && dim_of_rels(sh, ri->required_relids) != d)
 		return false;
 	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && sift_agg_join_clause_level_ok(ri, sh->dim[d].mode) &&
 		sift_agg_join_add_key_expr_mode(&sh->dim[d], probe, key, kexpr, opno, inputcollid, null_safe);
@@ -464,6 +471,7 @@ on_dim(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 	if (last < 0 || (req >= 0 && sift_star_preserves_dim(sh->dim[req].mode) && bms_overlap(sh->dim[req].rels, ri->outer_relids)))
 		last = req;
 	if (last < 0 || last < dim_of_rels(sh, ri->clause_relids) ||
+		(!sift_star_preserves_dim(sh->dim[last].mode) && bms_overlap(sh->dim[last].rels, ri->outer_relids)) ||
 		(!sift_star_keeps_fact(sh->dim[last].mode) && !sift_star_preserves_dim(sh->dim[last].mode) &&
 		 !sift_star_filters(sh->dim[last].mode)))
 		return -1;
@@ -492,7 +500,9 @@ preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode) && !bms_is_empty(ri->clause_relids) &&
-			bms_is_subset(ri->clause_relids, sh->dim[i].under) && !bms_is_member(sh->dim[i].ojrelid, ri->clause_relids))
+			bms_is_subset(ri->clause_relids, sh->dim[i].under) &&
+			!bms_is_member(sh->dim[i].ojrelid, ri->clause_relids) &&
+			!bms_is_member(sh->dim[i].ojrelid, ri->required_relids))
 			return need > i ? -2 : i;
 	return -1;
 }
@@ -641,14 +651,15 @@ needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 	return false;
 }
 
-/* the preserved dimension i is the last, and no other is preserved: the rows of it that nothing matched come out with a NULL side for the relations before it, and no later join may drop them */
+/* the preserved dimension i is the last main dim, and no other is preserved: the rows of it that nothing matched come out with a NULL side for the relations before it, and no later main join may drop them */
 static bool
 last_preserved(const SiftAggJoinShape *sh, int i)
 {
-	for (int j = 0; j < sh->nd; j++)
-		if (j != i && sift_star_preserves_dim(sh->dim[j].mode))
-			return false;
-	return i == sh->nd - 1;
+	const int	nmain = sift_agg_join_nmain(sh);
+
+	for (int j = 0; j < nmain; j++)
+		if (j != i && sift_star_preserves_dim(sh->dim[j].mode)) return false;
+	return i == nmain - 1;
 }
 
 /* a condition on the pairs reads the dimension: of an EXISTS, the pairs run it before they probe a RIGHT or FULL dimension (agg/pipe.h) */
@@ -691,9 +702,11 @@ semi_resid_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 static bool
 preserved_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
+	const int	nmain = sift_agg_join_nmain(sh);
+
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode))
-			return (sh->nd == 1 || (sh->dim[i].closing && last_preserved(sh, i))) &&
+			return i < nmain && (nmain == 1 || (sh->dim[i].closing && last_preserved(sh, i))) &&
 				!(sh->semi && (sh->sub_qual == NULL || resid_reads(root, sh, &sh->dim[i])));
 	return true;
 }
@@ -707,9 +720,7 @@ pairs_ok(const SiftAggJoinShape *sh)
 		const SiftAggJoinDim *d = &sh->dim[i];
 
 		Assert(!sift_star_period(d->mode) || d->nkeys == 1);
-		if ((d->nkeys == 0 && (sift_star_filters(d->mode) || sift_star_period(d->mode))) ||
-			(d->on != NIL && sift_star_period(d->mode)))
-			return false;
+		if ((d->nkeys == 0 && (sift_star_filters(d->mode) || sift_star_period(d->mode))) || (d->on != NIL && sift_star_period(d->mode))) return false;
 	}
 	return true;
 }
@@ -748,6 +759,15 @@ rows_shape_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 }
 
 static bool
+outer_covered_ok(const SiftAggJoinShape *sh)
+{
+	if (sh->outer_covered && (sh->splits != NIL || sh->test_dims != NIL)) return false;
+	foreach_ptr(SiftAggExistsTestDim, td, sh->test_dims)
+		if (td->outer_covered && sh->splits != NIL) return false;
+	return true;
+}
+
+static bool
 shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 {
 	if (!dim_rels_ok(root, sh) || !equivalence_keys(root, base, sh) || (sh->series != NULL && !sift_agg_series_quals(sh)))
@@ -757,8 +777,7 @@ shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 		return false;
 	sift_agg_join_elem_keys_late(root, sh);
 	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || ((sh->nmain == 1 || sh->sub_qual != NULL) && semi_resid_ok(root, sh))) && sift_agg_join_elem_nest_ok(sh) &&
-		(sh->splits == NIL || sh->resid == NIL) &&
-		(!sh->outer_covered || (sh->splits == NIL && list_length(sh->test_dims) <= (sh->semi ? 0 : 1)));
+		(sh->splits == NIL || sh->resid == NIL) && outer_covered_ok(sh);
 }
 
 /* the dimension of each relation, else the join of the others as one (sift_agg_join_one_dim) */
@@ -834,11 +853,9 @@ typedef struct JoinStmt
 static bool
 has_join_conds(const SiftAggExt *x)
 {
-	if (x->resid != NIL)
-		return true;
+	if (x->resid != NIL || x->jexpr != NIL || x->kexpr != NIL) return true;
 	for (int d = 0; d < x->ndims; d++)
-		if (x->on[d] != NIL)
-			return true;
+		if (x->on[d] != NIL) return true;
 	return false;
 }
 
@@ -932,8 +949,7 @@ static bool
 has_exists_clause(const RelOptInfo *rel)
 {
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
-		if (sift_agg_exists_subplan(ri->clause) != NULL)
-			return true;
+		if (sift_agg_exists_subplan(ri->clause) != NULL) return true;
 	return false;
 }
 
@@ -944,20 +960,16 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 	const int	nrels = bms_num_members(base);
 	int			f = -1;
 
-	if (nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || sift_agg_join_placeholder_in_quals(root, base))
-		return;
+	if (nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || sift_agg_join_placeholder_in_quals(root, base)) return;
 	while ((f = bms_next_member(base, f)) >= 0)
 	{
 		RelOptInfo *fact = root->simple_rel_array[f];
 		int			e = -1;
 
-		if (fact == NULL || (nrels == 1 && (js->topk > 0 || !has_exists_clause(fact))) ||
-			sift_agg_join_demotes_lateral_fact(root, base, fact))
-			continue;
+		if (fact == NULL || (nrels == 1 && (js->topk > 0 || !has_exists_clause(fact))) || sift_agg_join_demotes_lateral_fact(root, base, fact)) continue;
 		try_fact(root, output_rel, fact, NULL, js);
 		while (js->topk == 0 && root->hasLateralRTEs && (e = bms_next_member(base, e)) >= 0)
-			if (e != f && root->simple_rel_array[e] != NULL)
-				try_fact(root, output_rel, fact, root->simple_rel_array[e], js);
+			if (e != f && root->simple_rel_array[e] != NULL) try_fact(root, output_rel, fact, root->simple_rel_array[e], js);
 	}
 }
 
@@ -968,11 +980,8 @@ sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *
 		try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut});
 }
 
-void
-sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut)
-{
-	try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.topk = k,.cut = cut});
-}
+void sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut)
+{ try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.topk = k,.cut = cut}); }
 
 void
 sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
@@ -980,14 +989,11 @@ sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *outp
 	double	   *charge;
 	Relids		cut;
 
-	if (input_rel->reloptkind != RELOPT_JOINREL && !has_exists_clause(input_rel))
-		return;
+	if (input_rel->reloptkind != RELOPT_JOINREL && !has_exists_clause(input_rel)) return;
 	charge = palloc(root->simple_rel_array_size * sizeof(double));
 	cut = sift_agg_join_cut_rels(root, output_rel);
-	for (int r = 0; r < root->simple_rel_array_size; r++)
-		charge[r] = 1.0;
-	if (input_rel->reloptkind == RELOPT_JOINREL)
-		sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
+	for (int r = 0; r < root->simple_rel_array_size; r++) charge[r] = 1.0;
+	if (input_rel->reloptkind == RELOPT_JOINREL) sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
 	sift_agg_join_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
 	pfree(charge);
 }

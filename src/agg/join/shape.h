@@ -67,6 +67,23 @@ typedef struct SiftAggJoinShape
 	List	   *test_dims;		/* EXISTS with lookup dims beside an outer unnest (SiftAggExistsTestDim, agg/exists_plan.h) */
 } SiftAggJoinShape;
 
+static inline int
+sift_agg_join_nmain(const SiftAggJoinShape *sh)
+{
+	return (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
+}
+
+static inline int
+sift_agg_join_closing_dim(const SiftAggJoinShape *sh)
+{
+	const int	nmain = sift_agg_join_nmain(sh);
+
+	for (int i = nmain - 1; i >= 0; i--)
+		if (sh->dim[i].closing && sift_star_preserves_dim(sh->dim[i].mode))
+			return i;
+	return -1;
+}
+
 static inline bool
 sift_agg_join_preserved_exists(const SiftAggJoinShape *sh)
 {

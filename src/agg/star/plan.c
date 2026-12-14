@@ -160,7 +160,9 @@ clause_key(RestrictInfo *ri, void *arg)
 		b = t;
 	}
 	d = a->varno == ctx->fact ? dim_of(ctx->dims, ctx->nd, b->varno) : -1;
-	return d >= 0 && ri->is_pushed_down != ctx->dims[d].left && add_key(&ctx->dims[d], a, b, op->inputcollid);
+	return d >= 0 && ri->is_pushed_down != ctx->dims[d].left &&
+		(!ctx->dims[d].left || !bms_is_member(b->varno, ri->outer_relids)) &&
+		add_key(&ctx->dims[d], a, b, op->inputcollid);
 }
 
 static bool

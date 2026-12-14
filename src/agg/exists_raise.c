@@ -95,6 +95,15 @@ left_dim_referenced_by_emptying(PlannerInfo *root, const SiftAggJoinShape *sh, R
 }
 
 static bool
+is_test_dim_elem(const List *test_dims, const RelOptInfo *rel)
+{
+	foreach_ptr(SiftAggExistsTestDim, td, test_dims)
+		if (td->elem_rel == rel)
+			return true;
+	return false;
+}
+
+static bool
 keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const List *rels,
 						  PlannerInfo *keys_root, Index fn_rti, const SubPlan *this_sp, int outer_resid_len)
 {
@@ -116,7 +125,7 @@ keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 	if (frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) ||
 		agg_rte_has_rls(root, frte) || frte->securityQuals != NIL || frte->tablesample != NULL)
 		return false;
-	if (sh->splits != NIL || list_length(sh->test_dims) > (sh->semi ? 0 : 1))
+	if (sh->splits != NIL || (sh->semi && sh->test_dims != NIL))
 		return false;
 	if (outer_resid_len > 0)
 	{
@@ -197,7 +206,7 @@ keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 		if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
 			continue;
 		if (!bms_is_member(rel->relid, included) && !bms_is_member(rel->relid, ub_rels) &&
-			rel != sh->elem && (td == NULL || rel != td->elem_rel))
+			rel != sh->elem && !is_test_dim_elem(sh->test_dims, rel))
 		{
 			foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 				if (ri->is_pushed_down && (this_sp == NULL || (ri->clause != (Expr *) this_sp && sift_agg_guarded_qual(root, sh->fact, ri) != (Expr *) this_sp)))
@@ -331,7 +340,10 @@ sift_agg_keyed_dim_may_raise(PlannerInfo *root, SiftAggJoinShape *sh, int at, co
 		return false;
 	if (keys_covers_outer_filters(root, sh, at, rels, keys_root, fn_rti, this_sp, outer_resid_len))
 	{
-		sh->outer_covered = true;
+		if (!sh->semi && sh->test_dims != NIL)
+			((SiftAggExistsTestDim *) llast(sh->test_dims))->outer_covered = true;
+		else
+			sh->outer_covered = true;
 		return false;
 	}
 	return true;

@@ -333,6 +333,128 @@ sift_cte_groups_quiet_after_input(const Query *q, List *groups, const Query *bod
 	return true;
 }
 
+static bool
+expr_always_evaluates_col(const Node *n, Index rti, AttrNumber col)
+{
+	if (n == NULL)
+		return false;
+	check_stack_depth();
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		return v->varno == rti && v->varattno == col && v->varlevelsup == 0;
+	}
+	if (IsA(n, TargetEntry))
+		return expr_always_evaluates_col((const Node *) ((const TargetEntry *) n)->expr, rti, col);
+	if (IsA(n, List))
+	{
+		foreach_ptr(Node, item, (const List *) n)
+			if (expr_always_evaluates_col(item, rti, col))
+				return true;
+		return false;
+	}
+	if (IsA(n, Aggref))
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		return a->agglevelsup == 0 && a->aggfilter == NULL &&
+			expr_always_evaluates_col((const Node *) a->args, rti, col);
+	}
+	if (IsA(n, BoolExpr))
+	{
+		const BoolExpr *b = (const BoolExpr *) n;
+
+		return b->args != NIL && expr_always_evaluates_col((const Node *) linitial(b->args), rti, col);
+	}
+	if (IsA(n, CoalesceExpr))
+	{
+		const CoalesceExpr *c = (const CoalesceExpr *) n;
+
+		return c->args != NIL && expr_always_evaluates_col((const Node *) linitial(c->args), rti, col);
+	}
+	if (IsA(n, CaseExpr))
+	{
+		const CaseExpr *c = (const CaseExpr *) n;
+
+		if (c->arg != NULL)
+			return expr_always_evaluates_col((const Node *) c->arg, rti, col);
+		return c->args != NIL &&
+			expr_always_evaluates_col((const Node *) linitial_node(CaseWhen, c->args)->expr, rti, col);
+	}
+	if (IsA(n, ScalarArrayOpExpr))
+	{
+		const ScalarArrayOpExpr *s = (const ScalarArrayOpExpr *) n;
+
+		return s->args != NIL && expr_always_evaluates_col((const Node *) linitial(s->args), rti, col);
+	}
+	if (IsA(n, OpExpr))
+		return expr_always_evaluates_col((const Node *) ((const OpExpr *) n)->args, rti, col);
+	if (IsA(n, FuncExpr))
+		return expr_always_evaluates_col((const Node *) ((const FuncExpr *) n)->args, rti, col);
+	if (IsA(n, RelabelType))
+		return expr_always_evaluates_col((const Node *) ((const RelabelType *) n)->arg, rti, col);
+	if (IsA(n, CoerceViaIO))
+		return expr_always_evaluates_col((const Node *) ((const CoerceViaIO *) n)->arg, rti, col);
+	if (IsA(n, ArrayCoerceExpr))
+		return expr_always_evaluates_col((const Node *) ((const ArrayCoerceExpr *) n)->arg, rti, col);
+	if (IsA(n, NullTest))
+		return expr_always_evaluates_col((const Node *) ((const NullTest *) n)->arg, rti, col);
+	if (IsA(n, BooleanTest))
+		return expr_always_evaluates_col((const Node *) ((const BooleanTest *) n)->arg, rti, col);
+	if (IsA(n, FieldSelect))
+		return expr_always_evaluates_col((const Node *) ((const FieldSelect *) n)->arg, rti, col);
+	if (IsA(n, SubscriptingRef))
+		return expr_always_evaluates_col((const Node *) ((const SubscriptingRef *) n)->refexpr, rti, col);
+	return false;
+}
+
+static bool
+agg_expr_evaluates_col(const Node *n, Index rti, AttrNumber col)
+{
+	if (n == NULL)
+		return false;
+	check_stack_depth();
+	if (IsA(n, Aggref))
+		return expr_always_evaluates_col(n, rti, col);
+	if (IsA(n, List))
+	{
+		foreach_ptr(Node, item, (const List *) n)
+			if (agg_expr_evaluates_col(item, rti, col))
+				return true;
+		return false;
+	}
+	if (IsA(n, OpExpr))
+		return agg_expr_evaluates_col((const Node *) ((const OpExpr *) n)->args, rti, col);
+	if (IsA(n, FuncExpr))
+		return agg_expr_evaluates_col((const Node *) ((const FuncExpr *) n)->args, rti, col);
+	if (IsA(n, RelabelType))
+		return agg_expr_evaluates_col((const Node *) ((const RelabelType *) n)->arg, rti, col);
+	if (IsA(n, CoerceViaIO))
+		return agg_expr_evaluates_col((const Node *) ((const CoerceViaIO *) n)->arg, rti, col);
+	if (IsA(n, BoolExpr))
+		return ((const BoolExpr *) n)->args != NIL &&
+			agg_expr_evaluates_col((const Node *) linitial(((const BoolExpr *) n)->args), rti, col);
+	if (IsA(n, CoalesceExpr))
+		return ((const CoalesceExpr *) n)->args != NIL &&
+			agg_expr_evaluates_col((const Node *) linitial(((const CoalesceExpr *) n)->args), rti, col);
+	return false;
+}
+
+static bool
+reader_col_always_evaluated(const Query *q, Index rti, AttrNumber col, bool all, const Bitmapset *used)
+{
+	if (sift_cte_col_evaluated(q, rti, col, all, used))
+		return true;
+	foreach_node(SortGroupClause, sgc, q->groupClause)
+		if (expr_always_evaluates_col((const Node *) get_sortgroupclause_expr(sgc, q->targetList), rti, col))
+			return true;
+	foreach_node(TargetEntry, te, q->targetList)
+		if (sift_cte_kept(te, all, used) && agg_expr_evaluates_col((const Node *) te->expr, rti, col))
+			return true;
+	return agg_expr_evaluates_col(q->havingQual, rti, col);
+}
+
 Bitmapset *
 sift_cte_reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset *used,
 							bool whole, const Bitmapset *raising, const Bitmapset *folded)
@@ -353,7 +475,7 @@ sift_cte_reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset
 		(conds != NIL && (q->groupingSets != NIL || !(bms_is_subset(raising, folded) && sift_cte_conds_on_folded(conds, rti, folded)))))
 		return NULL;
 	while ((col = bms_next_member(raising, col)) >= 0)
-		if (conds != NIL ? sall || bms_is_member(col, read) : sift_cte_col_evaluated(q, rti, col, all, used))
+		if (conds != NIL ? sall || bms_is_member(col, read) : reader_col_always_evaluated(q, rti, col, all, used))
 			cols = bms_add_member(cols, col);
 	return cols;
 }
@@ -362,21 +484,29 @@ Bitmapset *
 sift_cte_reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, const Bitmapset *raising)
 {
 	Bitmapset  *cols = NULL;
-	Bitmapset  *res;
+	int			col = -1;
 
-	foreach_node(TargetEntry, te, q->targetList)
+	while ((col = bms_next_member(raising, col)) >= 0)
 	{
-		const Aggref *a = IsA(te->expr, Aggref) ? (const Aggref *) te->expr : NULL;
-		List	   *args = a != NULL && a->aggfilter == NULL && a->agglevelsup == 0 ? a->args : list_make1(te);
+		bool		taken = false;
 
-		if (sift_cte_kept(te, all, used))
-			foreach_node(TargetEntry, arg, args)
-				if (IsA(arg->expr, Var) && ((Var *) arg->expr)->varno == (int) rti && ((Var *) arg->expr)->varlevelsup == 0)
-					cols = bms_add_member(cols, ((Var *) arg->expr)->varattno);
+		foreach_node(SortGroupClause, sgc, q->groupClause)
+			if (expr_always_evaluates_col((const Node *) get_sortgroupclause_expr(sgc, q->targetList), rti, col))
+			{
+				taken = true;
+				break;
+			}
+		foreach_node(TargetEntry, te, q->targetList)
+		{
+			if (taken)
+				break;
+			if (sift_cte_kept(te, all, used) && expr_always_evaluates_col((const Node *) te->expr, rti, col))
+				taken = true;
+		}
+		if (taken)
+			cols = bms_add_member(cols, col);
 	}
-	res = bms_intersect(cols, raising);
-	bms_free(cols);
-	return res;
+	return cols;
 }
 
 typedef struct StripAggCx { Query *q; bool rest_only; bool float_fold; bool raises; } StripAggCx;

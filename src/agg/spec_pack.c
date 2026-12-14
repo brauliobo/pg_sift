@@ -331,7 +331,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 	{
 		const SiftAggXTest *xt = &x->test[t];
 
-		ints = lappend_int(lappend_int(list_concat(ints, list_make5_int(xt->need, xt->nullable, xt->stream, xt->doc_leaf, xt->ncmps)), xt->joined), xt->dim);
+		ints = lappend_int(lappend_int(lappend_int(list_concat(ints, list_make5_int(xt->need, xt->nullable, xt->stream, xt->doc_leaf, xt->ncmps)), xt->joined), xt->dim), xt->ndims);
 		for (int c = 0; c < xt->ncmps; c++)
 			ints = list_concat(ints, list_make5_int(xt->cmp[c].op, xt->cmp[c].elem, xt->cmp[c].outer, (int) xt->cmp[c].outer_type, xt->cmp[c].group));
 	}
@@ -549,8 +549,8 @@ sift_agg_ext_unpack(const List *l)
 		SiftAggXTest *xt = &x->test[t];
 
 		*xt = (SiftAggXTest) {.need = list_nth_int(ints, at),.nullable = list_nth_int(ints, at + 1) != 0,.stream = list_nth_int(ints, at + 2),.doc_leaf = list_nth_int(ints, at + 3),
-		.ncmps = list_nth_int(ints, at + 4),.joined = list_nth_int(ints, at + 5) != 0,.dim = list_nth_int(ints, at + 6)};
-		at += 7;
+		.ncmps = list_nth_int(ints, at + 4),.joined = list_nth_int(ints, at + 5) != 0,.dim = list_nth_int(ints, at + 6),.ndims = list_nth_int(ints, at + 7)};
+		at += 8;
 		for (int c = 0; c < xt->ncmps; c++, at += 5)
 			xt->cmp[c] = (SiftAggXCmp) {.op = list_nth_int(ints, at),.elem = list_nth_int(ints, at + 1),.outer = list_nth_int(ints, at + 2),.outer_type = (Oid) list_nth_int(ints, at + 3),
 			.group = list_nth_int(ints, at + 4)};

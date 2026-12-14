@@ -182,7 +182,8 @@ typedef struct SiftAggXTest
 	bool		joined;
 	int			stream;			/* the array whose elements the test reads (sift_agg_ext_stream) */
 	int			doc_leaf;
-	int			dim;			/* >= nmain: lookup dimension probed per element of stream; -1: none */
+	int			dim;			/* >= nmain: first lookup dimension probed per element of stream; -1: none */
+	int			ndims;			/* number of lookup dimensions for this test (>= 1 when dim >= 0) */
 	int			ncmps;
 	SiftAggXCmp	cmp[SIFT_AGG_XCMPS];
 } SiftAggXTest;

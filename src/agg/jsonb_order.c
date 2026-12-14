@@ -235,11 +235,27 @@ always_conjuncts(List *quals, Reads *r)
  * the reads that raise that PostgreSQL evaluates on every row an expression meets: the first operand of an AND (and the second's under a test of its key), OR or NOT, the first condition of a
  * CASE (and its result's under a test of its key), nothing else under an expression that may skip its operands
  */
+static int
+neg_presence_leaf(const Reads *r, Node *n)
+{
+	if (is_notclause(n))
+		return presence_leaf(r, (Node *) get_notclausearg((Expr *) n));
+	return -1;
+}
+
 static bool
 always_reads(Node *n, Reads *r)
 {
-	if (n == NULL || IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
+	if (n == NULL || IsA(n, MinMaxExpr))
 		return false;
+	if (IsA(n, CoalesceExpr))
+	{
+		const CoalesceExpr *c = (const CoalesceExpr *) n;
+
+		if (c->args != NIL)
+			(void) always_reads((Node *) linitial(c->args), r);
+		return false;
+	}
 	if (IsA(n, RowCompareExpr))
 	{
 		const RowCompareExpr *rc = (const RowCompareExpr *) n;
@@ -257,12 +273,18 @@ always_reads(Node *n, Reads *r)
 	}
 	if (IsA(n, CaseExpr))
 	{
-		const CaseWhen *w = ((const CaseExpr *) n)->arg == NULL ? linitial(((const CaseExpr *) n)->args) : NULL;
+		const CaseExpr *c = (const CaseExpr *) n;
 
-		if (w != NULL)
+		if (c->arg != NULL)
+			(void) always_reads((Node *) c->arg, r);
+		else if (c->args != NIL)
 		{
+			const CaseWhen *w = linitial(c->args);
+
 			(void) always_reads((Node *) w->expr, r);
 			guarded_reads((Node *) w->result, r, presence_leaf(r, (Node *) w->expr));
+			if (list_length(c->args) == 1 && c->defresult != NULL)
+				guarded_reads((Node *) c->defresult, r, neg_presence_leaf(r, (Node *) w->expr));
 		}
 		return false;
 	}

@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "catalog/pg_class_d.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_operator_d.h"
@@ -12,6 +13,7 @@
 #include "optimizer/prep.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
@@ -28,11 +30,25 @@
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 
+typedef struct ArmBranch
+{
+	bool		is_range_val;
+	Expr	   *range_expr;
+	bool		is_eq;
+	Expr	   *eq_expr;
+	bool		has_lo, lo_inc;
+	Expr	   *lo_expr;
+	bool		has_hi, hi_inc;
+	Expr	   *hi_expr;
+	bool		has_param;
+} ArmBranch;
+
 typedef struct UnionArm
 {
 	Query	   *query;
 	List	   *quals;
 	List	   *values;
+	ArmBranch	branch;
 } UnionArm;
 
 typedef struct UnionCollapse
@@ -41,7 +57,16 @@ typedef struct UnionCollapse
 	Expr	  **exprs;
 	Expr	  **column;
 	int			narms;
-	Var		   *date;
+	Var		   *key;
+	Oid			key_type;
+	Oid			key_coll;
+	Oid			btree_opf;
+	Oid			eq_op;
+	Oid			lt_op;
+	Oid			le_op;
+	Oid			gt_op;
+	Oid			ge_op;
+	Oid			range_type;
 	Var		   *branch;
 	Index		values_rti;
 	RangeTblEntry *values;
@@ -129,88 +154,193 @@ common_quals(UnionCollapse *u)
 	return common;
 }
 
+static Oid
+range_type_for_type(Oid typid)
+{
+	switch (typid)
+	{
+		case DATEOID: return DATERANGEOID;
+		case INT4OID: return INT4RANGEOID;
+		case INT8OID: return INT8RANGEOID;
+		case TIMESTAMPOID: return TSRANGEOID;
+		case TIMESTAMPTZOID: return TSTZRANGEOID;
+		default: return InvalidOid;
+	}
+}
+
 static bool
-date_operand(UnionCollapse *u, const Query *q, Node *n)
+key_operand(UnionCollapse *u, const Query *q, Node *n)
 {
 	Var		   *v;
 	const RangeTblEntry *rte;
+	TypeCacheEntry *tc;
 
 	if (!IsA(n, Var))
 		return false;
 	v = castNode(Var, n);
-	if (v->vartype != DATEOID || v->varlevelsup != 0 || v->varattno <= 0)
+	if (v->varlevelsup != 0 || v->varattno <= 0)
 		return false;
-	if (u->date != NULL)
-		return equal(u->date, v);
+	if (u->key != NULL)
+		return equal(u->key, v);
 	rte = rt_fetch(v->varno, q->rtable);
-	if (rte->rtekind != RTE_RELATION || !sift_agg_rel_scannable(rte->relid))
+	if (rte->rtekind != RTE_RELATION || !sift_agg_rel_scannable(rte->relid) || !agg_coll_det(v->varcollid))
 		return false;
-	u->date = v;
+	tc = lookup_type_cache(v->vartype, TYPECACHE_BTREE_OPFAMILY | TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_GT_OPR);
+	if (!OidIsValid(tc->eq_opr))
+		return false;
+	u->key = v; u->key_type = v->vartype; u->key_coll = v->varcollid;
+	u->btree_opf = tc->btree_opf; u->eq_op = tc->eq_opr; u->lt_op = tc->lt_opr; u->gt_op = tc->gt_opr;
+	u->le_op = OidIsValid(tc->btree_opf) ? get_opfamily_member(tc->btree_opf, v->vartype, v->vartype, BTLessEqualStrategyNumber) : InvalidOid;
+	u->ge_op = OidIsValid(tc->btree_opf) ? get_opfamily_member(tc->btree_opf, v->vartype, v->vartype, BTGreaterEqualStrategyNumber) : InvalidOid;
+	u->range_type = range_type_for_type(v->vartype);
 	return true;
 }
 
-static Const *
-arm_range(UnionCollapse *u, const UnionArm *arm, TypeCacheEntry *tc)
+static bool
+is_branch_rhs(const Node *n, Oid want_type)
 {
-	RangeBound	lower = {.infinite = true, .lower = true};
-	RangeBound	upper = {.infinite = true};
-	bool		empty;
-	RangeType  *range;
+	if (IsA(n, Const))
+		return !((const Const *) n)->constisnull && ((const Const *) n)->consttype == want_type;
+	if (IsA(n, Param))
+		return ((const Param *) n)->paramkind == PARAM_EXTERN && ((const Param *) n)->paramtype == want_type;
+	return false;
+}
 
+static bool
+parse_arm_branch(UnionCollapse *u, UnionArm *arm)
+{
+	ArmBranch  *b = &arm->branch;
+
+	*b = (ArmBranch) {0};
 	if (arm->quals == NIL || list_length(arm->quals) > 2)
-		return NULL;
+		return false;
 	foreach_ptr(Node, n, arm->quals)
 	{
 		OpExpr	   *op;
-		Const	   *c;
 		Node	   *left, *right;
-		Oid			fn;
+		Oid			opno;
+		int			strat;
 
 		if (!IsA(n, OpExpr))
-			return NULL;
+			return false;
 		op = castNode(OpExpr, n);
-		if (list_length(op->args) != 2)
-			return NULL;
+		if (list_length(op->args) != 2 || !agg_coll_det(op->inputcollid))
+			return false;
 		left = linitial(op->args);
 		right = lsecond(op->args);
-		fn = get_opcode(IsA(left, Const) ? get_commutator(op->opno) : op->opno);
-		if (IsA(left, Const))
+		opno = op->opno;
+		if (IsA(left, Const) || IsA(left, Param))
 		{
 			Node	   *swap = left;
 
 			left = right;
 			right = swap;
+			opno = get_commutator(opno);
+			if (!OidIsValid(opno))
+				return false;
 		}
-		if (!IsA(right, Const) || !date_operand(u, arm->query, left))
-			return NULL;
-		c = castNode(Const, right);
-		if (c->constisnull)
-			return NULL;
-		if (fn == F_ELEM_CONTAINED_BY_RANGE && c->consttype == DATERANGEOID && list_length(arm->quals) == 1)
-			return c;
-		if (c->consttype != DATEOID)
-			return NULL;
-		if (fn == F_DATE_GE || fn == F_DATE_GT || fn == F_DATE_EQ)
+		if (!key_operand(u, arm->query, left))
+			return false;
+		if (get_opcode(opno) == F_ELEM_CONTAINED_BY_RANGE)
 		{
-			if (!lower.infinite)
-				return NULL;
-			lower = (RangeBound) {.val = c->constvalue, .inclusive = fn != F_DATE_GT, .lower = true};
+			if (!OidIsValid(u->range_type) || list_length(arm->quals) != 1 || !is_branch_rhs(right, u->range_type))
+				return false;
+			b->is_range_val = true;
+			b->range_expr = (Expr *) right;
+			b->has_param = IsA(right, Param);
+			return true;
 		}
-		if (fn == F_DATE_LE || fn == F_DATE_LT || fn == F_DATE_EQ)
+		if (!is_branch_rhs(right, u->key_type))
+			return false;
+		b->has_param |= IsA(right, Param);
+		strat = OidIsValid(u->btree_opf) ? get_op_opfamily_strategy(opno, u->btree_opf) : 0;
+		if (strat == BTEqualStrategyNumber || opno == u->eq_op)
 		{
-			if (!upper.infinite)
-				return NULL;
-			upper = (RangeBound) {.val = c->constvalue, .inclusive = fn != F_DATE_LT};
+			if (list_length(arm->quals) != 1 || b->has_lo || b->has_hi)
+				return false;
+			b->is_eq = true;
+			b->eq_expr = (Expr *) right;
+			b->has_lo = b->lo_inc = true;
+			b->lo_expr = (Expr *) right;
+			b->has_hi = b->hi_inc = true;
+			b->hi_expr = (Expr *) right;
+			return true;
 		}
-		if (fn != F_DATE_GE && fn != F_DATE_GT && fn != F_DATE_LE && fn != F_DATE_LT && fn != F_DATE_EQ)
-			return NULL;
+		if (strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
+		{
+			if (b->has_lo)
+				return false;
+			b->has_lo = true;
+			b->lo_inc = (strat == BTGreaterEqualStrategyNumber);
+			b->lo_expr = (Expr *) right;
+		}
+		else if (strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
+		{
+			if (b->has_hi)
+				return false;
+			b->has_hi = true;
+			b->hi_inc = (strat == BTLessEqualStrategyNumber);
+			b->hi_expr = (Expr *) right;
+		}
+		else
+			return false;
 	}
+	return b->has_lo || b->has_hi;
+}
 
-	/* Skip canonicalization so advancing an inclusive bound cannot overflow the last finite date. */
-	empty = !lower.infinite && !upper.infinite &&
-		(int64) DatumGetDateADT(lower.val) + !lower.inclusive > (int64) DatumGetDateADT(upper.val) - !upper.inclusive;
-	range = range_serialize(tc, &lower, &upper, empty, NULL);
-	return makeConst(DATERANGEOID, -1, InvalidOid, -1, RangeTypePGetDatum(range), false, false);
+static Const *
+empty_range_const(Oid range_type, TypeCacheEntry *rtc)
+{
+	RangeBound	lo = {.infinite = true, .lower = true};
+	RangeBound	hi = {.infinite = true};
+	RangeType  *r = range_serialize(rtc, &lo, &hi, true, NULL);
+
+	return makeConst(range_type, -1, InvalidOid, -1, RangeTypePGetDatum(r), false, false);
+}
+
+static Const *
+build_const_range(const UnionCollapse *u, const ArmBranch *b, TypeCacheEntry *rtc)
+{
+	RangeBound	lower = {.infinite = true, .lower = true};
+	RangeBound	upper = {.infinite = true};
+	bool		empty = false;
+	RangeType  *range;
+
+	if (b->is_range_val)
+		return castNode(Const, b->range_expr);
+	if (b->has_lo)
+		lower = (RangeBound) {.val = castNode(Const, b->lo_expr)->constvalue, .inclusive = b->lo_inc, .lower = true};
+	if (b->has_hi)
+		upper = (RangeBound) {.val = castNode(Const, b->hi_expr)->constvalue, .inclusive = b->hi_inc};
+	if (!lower.infinite && !upper.infinite)
+	{
+		if (u->key_type == DATEOID)
+			empty = (int64) DatumGetDateADT(lower.val) + !lower.inclusive > (int64) DatumGetDateADT(upper.val) - !upper.inclusive;
+		else if (u->key_type == INT4OID)
+			empty = (int64) DatumGetInt32(lower.val) + !lower.inclusive > (int64) DatumGetInt32(upper.val) - !upper.inclusive;
+		else if (u->key_type == INT8OID)
+			empty = (__int128) DatumGetInt64(lower.val) + !lower.inclusive > (__int128) DatumGetInt64(upper.val) - !upper.inclusive;
+		else
+		{
+			int32		cmp = DatumGetInt32(FunctionCall2Coll(&rtc->rng_cmp_proc_finfo, rtc->rng_collation, lower.val, upper.val));
+
+			empty = cmp > 0 || (cmp == 0 && !(lower.inclusive && upper.inclusive));
+		}
+	}
+	range = range_serialize(rtc, &lower, &upper, empty, NULL);
+	return makeConst(u->range_type, -1, InvalidOid, -1, RangeTypePGetDatum(range), false, false);
+}
+
+static Expr *
+coalesce_empty_range(Oid range_type, Expr *range_expr, TypeCacheEntry *rtc)
+{
+	CoalesceExpr *ce = makeNode(CoalesceExpr);
+
+	ce->coalescetype = range_type;
+	ce->coalescecollid = InvalidOid;
+	ce->args = list_make2(copyObject(range_expr), empty_range_const(range_type, rtc));
+	ce->location = -1;
+	return (Expr *) ce;
 }
 
 static Var *
@@ -505,6 +635,7 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel, UnionWalk *w)
 	Query	   *first, *body;
 	FromExpr   *common;
 	bool		has_sublinks = false;
+	bool		all_eq = true, any_param = false, uniform_bounds = true, all_range_val = true;
 	bool		has_rows = false,
 				need_exact = false,
 				exact_safe = false;
@@ -523,34 +654,88 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel, UnionWalk *w)
 	set = castNode(SetOperationStmt, q->setOperations);
 	ncols = list_length(set->colTypes);
 	quals = common_quals(&u);
-	tc = lookup_type_cache(DATERANGEOID, TYPECACHE_RANGE_INFO);
 	u.exprs = palloc_array(Expr *, u.narms);
 	u.column = palloc_array(Expr *, u.narms);
 	for (int i = 0; i < u.narms; i++)
 	{
 		UnionArm   *arm = &u.arms[i];
-		Const	   *range = arm_range(&u, arm, tc);
 
-		if (range == NULL || list_length(arm->query->targetList) != ncols)
+		if (!parse_arm_branch(&u, arm) || list_length(arm->query->targetList) != ncols)
 			return NULL;
-		has_rows |= !RangeIsEmpty(DatumGetRangeTypeP(range->constvalue));
-		u.column[i] = (Expr *) range;
+		all_eq &= arm->branch.is_eq;
+		any_param |= arm->branch.has_param;
+		all_range_val &= arm->branch.is_range_val;
+		uniform_bounds &= !arm->branch.is_range_val && arm->branch.has_lo && arm->branch.has_hi &&
+			arm->branch.lo_inc == u.arms[0].branch.lo_inc && arm->branch.hi_inc == u.arms[0].branch.hi_inc;
 		bounds = lappend(bounds, make_ands_explicit(arm->quals));
 		has_sublinks |= arm->query->hasSubLinks;
 	}
-	if (!has_rows)
-		return NULL;
 	first = u.arms[0].query;
 	u.values = makeNode(RangeTblEntry);
 	u.values->rtekind = RTE_VALUES;
 	u.values->eref = makeAlias("_sift_ub", NIL);
 	u.values->inFromCl = true;
 	u.values_rti = list_length(first->rtable) + 1;
-	range_col = values_column(&u, "_rng", u.column);
-	contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
-							 (Expr *) copyObject(u.date), (Expr *) range_col, InvalidOid, InvalidOid);
+	if (all_eq)
+	{
+		for (int i = 0; i < u.narms; i++)
+			u.column[i] = copyObject(u.arms[i].branch.eq_expr);
+		has_rows = true;
+		range_col = values_column(&u, "_key", u.column);
+		contains = make_opclause(u.eq_op, BOOLOID, false,
+								 (Expr *) copyObject(u.key), (Expr *) range_col, InvalidOid, u.key_coll);
+	}
+	else if (any_param && uniform_bounds)
+	{
+		Oid			lo_op = u.arms[0].branch.lo_inc ? u.ge_op : u.gt_op;
+		Oid			hi_op = u.arms[0].branch.hi_inc ? u.le_op : u.lt_op;
+		Var		   *lo_col, *hi_col;
+
+		if (!OidIsValid(lo_op) || !OidIsValid(hi_op))
+			return NULL;
+		for (int i = 0; i < u.narms; i++)
+			u.column[i] = copyObject(u.arms[i].branch.lo_expr);
+		lo_col = values_column(&u, "_lo", u.column);
+		for (int i = 0; i < u.narms; i++)
+			u.column[i] = copyObject(u.arms[i].branch.hi_expr);
+		hi_col = values_column(&u, "_hi", u.column);
+		has_rows = true;
+		contains = make_andclause(list_make2(
+			make_opclause(lo_op, BOOLOID, false, (Expr *) copyObject(u.key), (Expr *) lo_col, InvalidOid, u.key_coll),
+			make_opclause(hi_op, BOOLOID, false, (Expr *) copyObject(u.key), (Expr *) hi_col, InvalidOid, u.key_coll)));
+	}
+	else
+	{
+		if (!OidIsValid(u.range_type) || (any_param && !all_range_val))
+			return NULL;
+		tc = lookup_type_cache(u.range_type, TYPECACHE_RANGE_INFO);
+		for (int i = 0; i < u.narms; i++)
+		{
+			const ArmBranch *b = &u.arms[i].branch;
+
+			if (!b->has_param)
+			{
+				Const	   *range = build_const_range(&u, b, tc);
+
+				has_rows |= !RangeIsEmpty(DatumGetRangeTypeP(range->constvalue));
+				u.column[i] = (Expr *) range;
+			}
+			else
+			{
+				has_rows = true;
+				u.column[i] = coalesce_empty_range(u.range_type, b->range_expr, tc);
+			}
+		}
+		if (!has_rows)
+			return NULL;
+		range_col = values_column(&u, "_rng", u.column);
+		contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
+								 (Expr *) copyObject(u.key), (Expr *) range_col, InvalidOid, InvalidOid);
+	}
+	if (!has_rows)
+		return NULL;
 	range_qual = (Node *) make_orclause(bounds);
-	if (!guarded_quals(stack, first, &quals, range_qual, u.date->varno, raising_rel, &need_exact))
+	if (!guarded_quals(stack, first, &quals, range_qual, u.key->varno, raising_rel, &need_exact))
 		return NULL;
 	if (OidIsValid(*raising_rel) && !raising_filter_safe(w, *raising_rel, &u, need_exact, &exact_safe))
 		return NULL;
@@ -648,8 +833,8 @@ raising_filter_safe(UnionWalk *w, Oid raising_rel, const UnionCollapse *u, bool 
 	}
 	if (!w->aggs_raise && !need_exact)
 		return true;
-	if (u != NULL && u->narms > 0 && u->date != NULL &&
-		sift_agg_rel_exact_bounded(raising_rel, u->date->varno, u->arms[0].query,
+	if (u != NULL && u->narms > 0 && u->key != NULL &&
+		sift_agg_rel_exact_bounded(raising_rel, u->key->varno, u->arms[0].query,
 								   u->arms[0].query->jointree != NULL ? u->arms[0].query->jointree->quals : NULL,
 								   top))
 		return (*exact_safe = true), true;

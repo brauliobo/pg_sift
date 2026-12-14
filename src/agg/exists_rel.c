@@ -13,6 +13,7 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
+#include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
@@ -51,7 +52,8 @@ remap_single_var_mutator(Node *n, RemapSingleCx *cx)
 }
 
 static bool
-add_rel_equi_keys(PlannerInfo *root, SiftAggJoinShape *sh, int at, Index relid, List *on_clauses)
+add_rel_equi_keys(PlannerInfo *root, SiftAggJoinShape *sh, int at, Index relid, Index sub_relid,
+				  List *on_clauses, List **base_clauses, List **resid_out, bool is_left)
 {
 	SiftAggJoinDim *jd = &sh->dim[at];
 
@@ -62,13 +64,42 @@ add_rel_equi_keys(PlannerInfo *root, SiftAggJoinShape *sh, int at, Index relid, 
 		Var		   *kvar;
 		Oid			opno;
 		int			role;
+		Relids		c_rels = pull_varnos(root, (Node *) c->clause);
 
+		if (bms_membership(c_rels) == BMS_SINGLETON && bms_singleton_member(c_rels) == relid &&
+			!agg_node_may_raise((Node *) c->clause) && !contain_volatile_functions((Node *) c->clause))
+		{
+			/* Single-rel ON filter on the lookup table can be pushed into the lookup subquery. */
+			Expr	   *remapped = copyObject(c->clause);
+			List	   *vars = pull_var_clause((Node *) remapped, PVC_RECURSE_PLACEHOLDERS);
+
+			foreach_node(Var, v, vars)
+				v->varno = v->varnosyn = sub_relid;
+			*base_clauses = lappend(*base_clauses, make_simple_restrictinfo(root, remapped));
+			bms_free(c_rels);
+			continue;
+		}
+		bms_free(c_rels);
 		if (!IsA(c->clause, OpExpr))
+		{
+			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
+			{
+				*resid_out = lappend(*resid_out, c);
+				continue;
+			}
 			return false;
+		}
 		op = (const OpExpr *) c->clause;
 		if (list_length(op->args) != 2 || op->opno >= FirstNormalObjectId || op->opretset ||
 			!agg_coll_det(op->inputcollid) || !op_hashjoinable(op->opno, exprType(linitial(op->args))))
+		{
+			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
+			{
+				*resid_out = lappend(*resid_out, c);
+				continue;
+			}
 			return false;
+		}
 		a = linitial(op->args);
 		b = lsecond(op->args);
 		if (IsA(a, Var) && ((const Var *) a)->varno == relid && ((const Var *) a)->varlevelsup == 0 && ((const Var *) a)->varattno > 0)
@@ -84,12 +115,26 @@ add_rel_equi_keys(PlannerInfo *root, SiftAggJoinShape *sh, int at, Index relid, 
 			opno = get_commutator(op->opno);
 		}
 		else
+		{
+			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
+			{
+				*resid_out = lappend(*resid_out, c);
+				continue;
+			}
 			return false;
+		}
 		role = sift_agg_join_expr_role(sh, probe);
 		if (!OidIsValid(opno) || role == ROLE_NONE || role >= at ||
 			(!IsA(probe, Var) && !sift_agg_pgexpr_plan_ok(root, (const Expr *) probe)) ||
 			!sift_agg_join_add_key_expr_mode(jd, probe, kvar, NULL, opno, op->inputcollid, false))
+		{
+			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
+			{
+				*resid_out = lappend(*resid_out, c);
+				continue;
+			}
 			return false;
+		}
 	}
 	return jd->nkeys > 0;
 }
@@ -136,7 +181,7 @@ build_rel_dim_query(const PlannerInfo *sub_home, const RelOptInfo *rel, const Ra
 
 bool
 sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptInfo *rel, Index relid,
-							  List *on_clauses, List *base_clauses, SiftAggJoinShape *sh, int at, bool is_left, int ndims)
+							  List *on_clauses, List *base_clauses, List **resid_out, SiftAggJoinShape *sh, int at, bool is_left, int ndims)
 {
 	SiftAggJoinDim *jd = &sh->dim[at];
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, sub_home);
@@ -148,9 +193,9 @@ sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptIn
 	Path	   *subpath;
 	SubqueryScanPath *sp;
 
-	if (!is_left || rte->rtekind != RTE_RELATION || rte->inh || rte->securityQuals != NIL ||
+	if (rte->rtekind != RTE_RELATION || rte->inh || rte->securityQuals != NIL ||
 		rte->tablesample != NULL || contain_volatile_functions((Node *) base_clauses) ||
-		!add_rel_equi_keys(root, sh, at, relid, on_clauses))
+		!add_rel_equi_keys(root, sh, at, relid, rel->relid, on_clauses, &base_clauses, resid_out, is_left))
 		return false;
 	if ((dq = build_rel_dim_query(sub_home, rel, rte, base_clauses)) == NULL)
 		return false;

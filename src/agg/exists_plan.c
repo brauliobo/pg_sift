@@ -53,11 +53,9 @@ sift_agg_exists_subplan(const Expr *clause)
 static const SiftAggJoinDim *
 closing_right_dim(const SiftAggJoinShape *sh)
 {
-	if (sh->nd < 1)
-		return NULL;
-	const SiftAggJoinDim *d = &sh->dim[sh->nd - 1];
+	const int	ci = sift_agg_join_closing_dim(sh);
 
-	return d->closing && d->mode == SAGG_J_RIGHT_EQUI ? d : NULL;
+	return ci >= 0 && sh->dim[ci].mode == SAGG_J_RIGHT_EQUI ? &sh->dim[ci] : NULL;
 }
 
 bool
@@ -81,8 +79,24 @@ plain_sub(const PlannerInfo *sub)
 		q->limitOffset != NULL || q->setOperations != NULL || q->cteList != NIL || q->rowMarks != NIL || q->distinctClause != NIL || sub->placeholder_list != NIL)
 		return false;
 	foreach_node(EquivalenceClass, ec, sub->eq_classes)
-		if (!ec->ec_has_const && list_length(ec->ec_members) > 1)
+	{
+		if (ec->ec_has_const || list_length(ec->ec_members) <= 1)
+			continue;
+		if (ec->ec_sources == NIL)
 			return false;
+		foreach_node(RestrictInfo, ri, ec->ec_sources)
+		{
+			bool		has_plain = false;
+			int			r = -1;
+
+			while ((r = bms_next_member(ri->clause_relids, r)) >= 0)
+				if (r < sub->simple_rel_array_size && sub->simple_rel_array[r] != NULL &&
+					sub->simple_rel_array[r]->rtekind == RTE_RELATION)
+					has_plain = true;
+			if (!has_plain)
+				return false;
+		}
+	}
 	return !contain_volatile_functions((Node *) q);
 }
 
@@ -266,7 +280,7 @@ quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *el
 	{
 		const RelOptInfo *rel = lfirst(lc);
 
-		if (rel->rtekind == RTE_RELATION && left[rel->relid])
+		if (rel->rtekind == RTE_RELATION)
 			plain_relids = bms_add_member(plain_relids, rel->relid);
 	}
 	foreach_node(RestrictInfo, ri, elem->baserestrictinfo)
@@ -309,9 +323,10 @@ quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *el
 }
 
 static bool
-collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, List **out, List **base_out)
+collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, bool is_left, List **out, List **base_out)
 {
 	ListCell   *lc;
+	List	   *seen = NIL;
 
 	*out = NIL;
 	*base_out = NIL;
@@ -320,12 +335,29 @@ collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, List **out, List **base
 		const RestrictInfo *ri = lfirst_node(RestrictInfo, lc);
 		RestrictInfo *c;
 
-		if (ri->is_pushed_down)
+		if (is_left && ri->is_pushed_down)
 			continue;
+		if (list_member_ptr(seen, ri))
+			continue;
+		seen = lappend(seen, unconstify(RestrictInfo *, ri));
 		if ((c = in_root(x, ri)) == NULL)
 			return false;
 		*out = lappend(*out, c);
 	}
+	if (!is_left)
+		foreach_node(EquivalenceClass, ec, x->sub->eq_classes)
+			if (!ec->ec_has_const && list_length(ec->ec_members) > 1)
+				foreach_node(RestrictInfo, ri, ec->ec_sources)
+				{
+					RestrictInfo *c;
+
+					if (!bms_is_member(rel->relid, ri->clause_relids) || list_member_ptr(seen, ri))
+						continue;
+					seen = lappend(seen, ri);
+					if ((c = in_root(x, ri)) == NULL)
+						return false;
+					*out = lappend(*out, c);
+				}
 	foreach(lc, rel->baserestrictinfo)
 	{
 		RestrictInfo *ri = lfirst_node(RestrictInfo, lc);
@@ -340,11 +372,12 @@ collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, List **out, List **base
 		else
 			*base_out = lappend(*base_out, ri);
 	}
+	list_free(seen);
 	return true;
 }
 
 static bool
-add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int outer_resid_len)
+add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int outer_resid_len, List **resid_out)
 {
 	const int	ndims = sh->nd + list_length(lateral);
 	ListCell   *lc;
@@ -361,8 +394,8 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int o
 		{
 			List	   *on_clauses = NIL, *base_clauses = NIL;
 
-			if (!collect_rel_on_clauses(x, rel, &on_clauses, &base_clauses) ||
-				!sift_agg_exists_plain_rel_dim(x->root, x->sub, rel, relid, on_clauses, base_clauses, sh, sh->nd - 1, left[rel->relid], ndims))
+			if (!collect_rel_on_clauses(x, rel, left[rel->relid], &on_clauses, &base_clauses) ||
+				!sift_agg_exists_plain_rel_dim(x->root, x->sub, rel, relid, on_clauses, base_clauses, resid_out, sh, sh->nd - 1, left[rel->relid], ndims))
 				return false;
 			continue;
 		}
@@ -399,7 +432,7 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	sh->semi = true;
 	sh->nmain = sh->nd;
 	outer_resid_len = list_length(sh->resid);
-	if (quals_of(&x, sh->elem, &sh->resid, elem, lateral, left) && add_dims(&x, sh, lateral, left, outer_resid_len))
+	if (quals_of(&x, sh->elem, &sh->resid, elem, lateral, left) && add_dims(&x, sh, lateral, left, outer_resid_len, &sh->resid))
 		return true;
 	if (sift_explain_refusals)
 		sift_agg_refuse("single", AGG_REFUSE_WHERE, "EXISTS subquery over JSONB expansion could not be pushed into the aggregate scan", 0, -1);
@@ -435,19 +468,22 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	SiftAggExistsTestDim *td;
 
 	const SiftAggJoinDim *cdim = closing_right_dim(sh);
+	const int	nmain = sift_agg_join_nmain(sh);
+	int			nl;
+	bool		has_inner = false;
 
 	if (sp == NULL || !ri->is_pushed_down || ri->is_clone ||
 		(!bms_is_empty(ri->outer_relids) &&
 		 !(cdim != NULL && bms_equal(ri->outer_relids, cdim->rels) && bms_is_subset(ri->required_relids, cdim->under))) ||
 		sh->elem == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
-	for (int d = 0; d < sh->nd; d++)
+	for (int d = 0; d < nmain; d++)
 		if (sift_star_preserves_dim(sh->dim[d].mode) && &sh->dim[d] != cdim)
 			return false;
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
 	left = palloc0(x.sub->simple_rel_array_size * sizeof(bool));
 	x.map = palloc0(x.sub->simple_rel_array_size * sizeof(Index));
-	if (!plain_sub(x.sub) || !sub_rels(x.sub, &elem, &lateral) || list_length(lateral) != 1 || sh->nd + 1 > SIFT_STAR_MAX_DIMS || !left_joins(x.sub, left) || left[elem->relid])
+	if (!plain_sub(x.sub) || !sub_rels(x.sub, &elem, &lateral) || (nl = list_length(lateral)) < 1 || sh->nd + nl > SIFT_STAR_MAX_DIMS || !left_joins(x.sub, left) || left[elem->relid])
 		return false;
 	td = palloc0(sizeof(*td));
 	if (!elem_function(&x, elem, sh->fact, &td->rte))
@@ -456,50 +492,59 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	td->sp = sp;
 	td->sub = x.sub;
 	td->dim = sh->nd;
+	td->ndims = nl;
 	x.map[elem->relid] = (td->elem_rel = element_rel(&x, planner_rt_fetch(elem->relid, x.sub), elem))->relid;
 	foreach_ptr(RelOptInfo, rel, lateral)
 		x.map[rel->relid] = add_rte(root, dimension_rte(planner_rt_fetch(rel->relid, x.sub)));
 	if (sh->test_dims == NIL)
 		sh->nmain = sh->nd;
 	sh->test_dims = lappend(list_copy(sh->test_dims), td);
-	if (!quals_of(&x, td->elem_rel, &td->resid, elem, lateral, left) || td->resid == NIL || !add_dims(&x, sh, lateral, left, list_length(sh->resid)) ||
-		sh->dim[td->dim].on != NIL || sh->dim[td->dim].ranked)
+	if (!quals_of(&x, td->elem_rel, &td->resid, elem, lateral, left) ||
+		!add_dims(&x, sh, lateral, left, list_length(sh->resid), &td->resid))
 		return false;
-	for (int k = 0; k < sh->dim[td->dim].nkeys; k++)
+	for (int d = td->dim; d < td->dim + td->ndims; d++)
 	{
-		const Node *probe = sh->dim[td->dim].probe[k];
-
-		if (sh->dim[td->dim].kexpr[k] != NULL || probe == NULL)
+		if (sh->dim[d].on != NIL || sh->dim[d].ranked)
 			return false;
-		if (IsA(probe, Var))
+		has_inner |= sh->dim[d].mode == SAGG_J_INNER_EQUI;
+		for (int k = 0; k < sh->dim[d].nkeys; k++)
 		{
-			const Var  *v = (const Var *) probe;
-			const int	role = sift_agg_join_role(sh, v);
+			const Node *probe = sh->dim[d].probe[k];
 
-			if (v->varlevelsup != 0 || v->varattno <= 0 ||
-				(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid && !(role >= 0 && role < sh->nmain)))
+			if (sh->dim[d].kexpr[k] != NULL || probe == NULL)
 				return false;
-		}
-		else
-		{
-			List	   *vars;
-
-			if (contain_agg_clause(unconstify(Node *, probe)) ||
-				contain_window_function(unconstify(Node *, probe)) ||
-				!sift_agg_pgexpr_plan_ok(root, (const Expr *) probe))
-				return false;
-			vars = pull_var_clause(unconstify(Node *, probe), PVC_RECURSE_PLACEHOLDERS);
-			foreach_node(Var, v, vars)
+			if (IsA(probe, Var))
 			{
+				const Var  *v = (const Var *) probe;
 				const int	role = sift_agg_join_role(sh, v);
 
 				if (v->varlevelsup != 0 || v->varattno <= 0 ||
-					(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid && !(role >= 0 && role < sh->nmain)))
+					(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid &&
+					 !(role >= 0 && role < sh->nmain) && !(role >= td->dim && role < d)))
 					return false;
+			}
+			else
+			{
+				List	   *vars;
+
+				if (contain_agg_clause(unconstify(Node *, probe)) ||
+					contain_window_function(unconstify(Node *, probe)) ||
+					!sift_agg_pgexpr_plan_ok(root, (const Expr *) probe))
+					return false;
+				vars = pull_var_clause(unconstify(Node *, probe), PVC_RECURSE_PLACEHOLDERS);
+				foreach_node(Var, v, vars)
+				{
+					const int	role = sift_agg_join_role(sh, v);
+
+					if (v->varlevelsup != 0 || v->varattno <= 0 ||
+						(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid &&
+						 !(role >= 0 && role < sh->nmain) && !(role >= td->dim && role < d)))
+						return false;
+				}
 			}
 		}
 	}
-	return true;
+	return td->resid != NIL || has_inner;
 }
 
 bool
@@ -568,7 +613,7 @@ sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 		SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
 		const RangeTblEntry *rte;
 
-		if (jd->lateral || sift_star_filters(jd->mode) || sift_star_preserves_dim(jd->mode))
+		if ((jd->lateral && !jd->ranked) || sift_star_filters(jd->mode) || sift_star_preserves_dim(jd->mode))
 			continue;
 		if (jd->mode == SAGG_J_RANGE_SMALL && bms_membership(jd->rels) == BMS_SINGLETON && jd->nkeys == 1)
 		{
@@ -576,7 +621,11 @@ sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 			if (disjoint_values_ranges(rte, jd->key[0]))
 				continue;
 		}
-		if ((jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_LEFT_EQUI) || bms_membership(jd->rels) != BMS_SINGLETON)
+		if (jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_LEFT_EQUI)
+			return false;
+		if (jd->key_relid != 0 && sift_agg_join_unique_on_keys(root, jd))
+			continue;
+		if (bms_membership(jd->rels) != BMS_SINGLETON)
 			return false;
 		rte = planner_rt_fetch(bms_singleton_member(jd->rels), root);
 		for (int k = 0; k < jd->nkeys; k++)
@@ -701,7 +750,7 @@ raises_beside_exists(Node *n, void *cx)
 static bool
 case_subplans(Node *n, void *cx)
 {
-	return n != NULL && (IsA(n, CaseExpr) ? contain_subplans(n) : expression_tree_walker(n, case_subplans, cx));
+	return n != NULL && ((IsA(n, CaseExpr) || IsA(n, CoalesceExpr)) ? contain_subplans(n) : expression_tree_walker(n, case_subplans, cx));
 }
 
 /* the CASE holds a sub-plan out of the condition of its first WHEN */
@@ -715,7 +764,18 @@ case_arms_late(const CaseExpr *c)
 	return late;
 }
 
-/* an argument of an aggregate that is a CASE holds a sub-plan out of its first WHEN, or one that is not holds a CASE with one; any sub-plan of the arguments of an aggregate with a FILTER,
+/* the COALESCE holds a sub-plan in a fallback argument after the first */
+static bool
+coalesce_arms_late(const CoalesceExpr *c)
+{
+	bool		late = false;
+
+	foreach_ptr(Node, arg, c->args)
+		late |= foreach_current_index(arg) > 0 && contain_subplans(arg);
+	return late;
+}
+
+/* an argument of an aggregate that is a CASE/COALESCE holds a sub-plan out of its first arm, or one that is not holds a CASE/COALESCE with one; any sub-plan of the arguments of an aggregate with a FILTER,
  * which PostgreSQL tests before it computes them */
 static bool
 case_late(Node *n, void *cx)
@@ -727,7 +787,9 @@ case_late(Node *n, void *cx)
 	if (((Aggref *) n)->aggfilter != NULL)
 		return contain_subplans((Node *) ((Aggref *) n)->args);
 	foreach_node(TargetEntry, te, ((Aggref *) n)->args)
-		late |= IsA(te->expr, CaseExpr) ? case_arms_late((const CaseExpr *) te->expr) : case_subplans((Node *) te->expr, NULL);
+		late |= IsA(te->expr, CaseExpr) ? case_arms_late((const CaseExpr *) te->expr) :
+			IsA(te->expr, CoalesceExpr) ? coalesce_arms_late((const CoalesceExpr *) te->expr) :
+			case_subplans((Node *) te->expr, NULL);
 	return late;
 }
 
