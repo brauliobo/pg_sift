@@ -823,7 +823,7 @@ subq_has_lateral_jsonb_srf(const Query *subq)
 {
 	ListCell   *lc;
 
-	if (subq == NULL)
+	if (subq == NULL || subq->hasAggs || subq->groupClause != NIL)
 		return false;
 	foreach(lc, subq->rtable)
 	{
@@ -922,7 +922,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 			if (subq_has_lateral_jsonb_srf(rt_fetch(rti, q->rtable)->subquery))
 				jsonb_rtis = bms_add_member(jsonb_rtis, rti);
 		}
-		else if (rte->rtekind == RTE_JOIN)
+		else if (rte->rtekind == RTE_JOIN && (rte->jointype == JOIN_LEFT || rte->jointype == JOIN_INNER))
 		{
 			if (jsonb_rtis != NULL)
 				jsonb_rtis = bms_add_member(jsonb_rtis, foreach_current_index(lc) + 1);

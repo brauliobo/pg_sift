@@ -667,7 +667,7 @@ SELECT checks.* FROM (VALUES ('superset first'), ('subset first'), ('predicate')
 CROSS JOIN LATERAL pg_temp.verify(variant, pg_temp.query_of(variant)) checks;
 test|arms|searches|parity
 superset first|3|3|t
-subset first|3|6|t
+subset first|3|3|t
 predicate|3|6|t
 lookup filter|3|6|t
 limit||6|t

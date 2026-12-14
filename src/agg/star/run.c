@@ -62,6 +62,8 @@ struct SiftAggStarRun
 	uint32		scans_left;		/* the scans of the fact table the pass still has to read */
 	uint64		budget;			/* total hash_mem/2 budget shared dynamically across dimensions */
 	uint64		bytes;
+	double		unfiltered_fact_rows;
+	bool		no_lazy;
 	MemoryContext qcx;			/* the query: the plans of the dimensions allocate their scans in it */
 	MemoryContext cx;			/* the tables */
 	MemoryContext rowcx;		/* one row of a plan */
@@ -354,8 +356,8 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (pass == 0 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 &&
-		sift_star_lazy_try(r->ps[d], r->x, d, budget, r->cx, &r->dim[d]))
+	if (pass == 0 && !r->no_lazy && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 &&
+		sift_star_lazy_try(r->ps[d], r->x, d, budget, r->unfiltered_fact_rows, r->cx, &r->dim[d]))
 	{
 		r->have[d] = true;
 		r->dirty[d] = false;
@@ -556,6 +558,16 @@ sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoun
 {
 	if (sift_agg_found_serves(spec, fact))
 		r->fact = *fact;
+	if (fact->heap != NULL && spec->ext != NULL && spec->ext->ndims == 1 &&
+		spec->ext->dim[0].mode == SAGG_J_LEFT_EQUI && spec->indexqual == NIL &&
+		spec->vqual == NIL && spec->jsonqual == NIL && spec->route == NULL && !OidIsValid(spec->text_indexoid))
+		r->unfiltered_fact_rows = fact->heap->rd_rel->reltuples;
+}
+
+void
+sift_agg_star_no_lazy(SiftAggStarRun *r)
+{
+	r->no_lazy = true;
 }
 
 bool

@@ -16,7 +16,7 @@ struct SiftStarProbe;
 typedef struct SiftStarLazy SiftStarLazy;
 
 extern bool sift_star_lazy_try(struct PlanState *ps, const SiftAggExt *x, int d,
-							   uint64 budget, MemoryContext cx, struct SiftStarDim *dim);
+							   uint64 budget, double unfiltered_fact_rows, MemoryContext cx, struct SiftStarDim *dim);
 extern uint32 sift_star_lazy_probe(struct SiftStarDim *d, const struct SiftStarProbe *p, uint32 *match);
 extern void sift_star_lazy_close(SiftStarLazy *lz);
 extern bool sift_star_lazy_same(const SiftStarLazy *a, const SiftStarLazy *b);

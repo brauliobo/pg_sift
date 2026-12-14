@@ -354,9 +354,10 @@ DO $$
 DECLARE plan jsonb;
 BEGIN
   EXECUTE 'EXPLAIN (FORMAT JSON) ' || pg_temp.full_rollup(false, true, true) INTO plan;
-  IF NOT jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "base_facts")') OR
-     NOT jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "mapped_items")') THEN
-    RAISE EXCEPTION 'the flipped FULL JOIN must keep both fact CTEs materialized';
+  IF NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")') AND
+     (NOT jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "base_facts")') OR
+      NOT jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "mapped_items")')) THEN
+    RAISE EXCEPTION 'the flipped FULL JOIN must either accelerate safely or keep both fact CTEs materialized';
   END IF;
 END $$;
 
@@ -529,7 +530,7 @@ SELECT pg_temp.check_rollup('Format 1 three branches', pg_temp.full_join_branche
 SET enable_mergejoin = off;
 SELECT pg_temp.check_rollup('Format 1 bushy full join', pg_temp.full_join_branches('bushy', true, true), NULL, want_metrics => true);
 DO $$ BEGIN
-  PERFORM pg_temp.check_full_join_errors('bushy', true, 4);
+  PERFORM pg_temp.check_full_join_errors('bushy', true, 7);
   PERFORM pg_temp.check_full_join_errors('left', true);
 END $$;
 RESET enable_mergejoin;

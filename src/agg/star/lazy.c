@@ -88,8 +88,7 @@ struct SiftStarLazy
 	uint32		memo_cap;
 	uint32		memo_used;
 	char	   *memo_arena;
-	uint64		memo_arena_used;
-	uint64		memo_arena_cap;
+	uint64		memo_arena_used, memo_arena_cap, orig_budget;
 };
 
 static const Node *
@@ -424,7 +423,7 @@ init_unprobed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 		if (cur == NULL)
 			return false;
 	}
-	if (uniq_ps == NULL && !xd->at_most_one)
+	if (uniq_ps == NULL && !xd->first_row)
 		return false;
 	scan = (const Scan *) cur->plan;
 	heap = ((ScanState *) cur)->ss_currentRelation;
@@ -537,7 +536,7 @@ init_unprobed_lazy(SiftStarLazy *lz, PlanState *ps, const SiftAggXDim *xd)
 
 bool
 sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
-				   uint64 budget, MemoryContext cx, SiftStarDim *dim)
+				   uint64 budget, double unfiltered_fact_rows, MemoryContext cx, SiftStarDim *dim)
 {
 	const SiftAggXDim *xd = &x->dim[d];
 	MemoryContext lzcx, old;
@@ -546,8 +545,7 @@ sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
 	bool		ok;
 
 	if (ps == NULL || xd->mode != SAGG_J_LEFT_EQUI || xd->null_safe != 0 ||
-		xd->nkeys < 1 || xd->nkeys > SIFT_STAR_MAX_KEYS || x->on[d] != NIL ||
-		xd->guard_dims != 0)
+		xd->nkeys < 1 || xd->nkeys > SIFT_STAR_MAX_KEYS || x->on[d] != NIL || xd->guard_dims != 0)
 		return false;
 	sift_star_read_of(x, d, budget, &rd);
 	if (rd.shape.date_to_ts_mask != 0 || rd.shape.dim_date_to_ts_mask != 0)
@@ -560,14 +558,12 @@ sift_star_lazy_try(PlanState *ps, const SiftAggExt *x, int d,
 	lzcx = sift_mem_allocset_create(cx, "sift star lazy lookup");
 	old = MemoryContextSwitchTo(lzcx);
 	lz = palloc0(sizeof(*lz));
-	lz->cx = lzcx;
-	lz->dim_cx = cx;
-	lz->probe_cx = sift_mem_allocset_create(lzcx, "sift star lazy probe");
-	lz->snapshot = ps->state->es_snapshot;
-	lz->rd = rd;
-	lz->nkeys = xd->nkeys;
-	lz->npay = xd->npay;
+	lz->cx = lzcx; lz->dim_cx = cx; lz->probe_cx = sift_mem_allocset_create(lzcx, "sift star lazy probe");
+	lz->snapshot = ps->state->es_snapshot; lz->rd = rd;
+	lz->nkeys = xd->nkeys; lz->npay = xd->npay; lz->orig_budget = budget;
 	ok = xd->probed ? init_probed_lazy(lz, ps, xd) : init_unprobed_lazy(lz, ps, xd);
+	if (ok && unfiltered_fact_rows > 0 && unfiltered_fact_rows * 4.0 >= lz->heap->rd_rel->reltuples)
+		ok = false;
 	if (!ok)
 	{
 		if (lz->close_index && lz->index != NULL)
@@ -651,17 +647,14 @@ memo_reset(SiftStarLazy *lz, SiftStarDim *d)
 	MemoryContext old = MemoryContextSwitchTo(lz->dim_cx);
 	SiftStarShape sh = d->shape;
 
+	sh.budget = lz->orig_budget;
 	d->lazy = NULL;
 	sift_star_dim_free(d);
 	sift_star_dim_init(d, &sh);
-	d->dense = false;
-	d->unique_keys = true;
-	d->finished = true;
-	d->lazy = lz;
+	d->dense = false; d->unique_keys = d->finished = true; d->lazy = lz;
 	MemoryContextSwitchTo(old);
 	memset(lz->memo, 0, lz->memo_cap * sizeof(LazyMemoEntry));
-	lz->memo_used = 0;
-	lz->memo_arena_used = 0;
+	lz->memo_used = 0; lz->memo_arena_used = 0;
 }
 
 static bool
@@ -833,8 +826,13 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, const int64 *ivals, const Sift
 			fill_star_cell(&lz->rd.pay[p], v, isnull, &row.pay_i[p], &row.pay_p[p], &row.pay_len[p], &row.pay_null[p]);
 		}
 		MemoryContextSwitchTo(lz->dim_cx);
-		if (sift_star_dim_add(d, &row))
-			row_id = d->nrows;
+		if (!sift_star_dim_add(d, &row))
+		{
+			d->shape.budget = Max(d->shape.budget * 2, d->bytes + 65536);
+			if (!sift_star_dim_add(d, &row))
+				ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("sift lazy lookup row exceeds memory limit")));
+		}
+		row_id = d->nrows;
 	}
 	MemoryContextSwitchTo(old);
 	return row_id;
@@ -879,7 +877,7 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	SiftStarLazy *lz = d->lazy;
 	uint32		hits = 0;
 
-	if (d->bytes >= d->shape.budget * 3 / 4)
+	if (d->bytes >= lz->orig_budget / 2)
 		memo_reset(lz, d);
 	for (uint32 r = 0; r < p->n; r++)
 	{
@@ -887,8 +885,7 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 		SiftStrView svals[SIFT_STAR_MAX_KEYS] = {0};
 		uint64		hash = 0;
 		bool		any_null = false;
-		uint32		at;
-		uint32		row_id;
+		uint32		at, row_id;
 
 		match[r] = 0;
 		if (!sift_star_bit_at(p->active, r))
