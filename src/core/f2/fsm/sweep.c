@@ -161,6 +161,13 @@ swept_evict(void *ctx pg_attribute_unused())
 
 static const SiftCacheKind swept_kind = {"clean_orphan_sweeps", swept_oldest, swept_evict, NULL};
 
+void
+sift_fsm_swept_clean_forget(const RelFileLocator *loc)
+{
+	if (swept_clean != NULL)
+		(void) hash_search(swept_clean, loc, HASH_REMOVE, NULL);
+}
+
 static bool
 swept_clean_here(Relation rel)
 {

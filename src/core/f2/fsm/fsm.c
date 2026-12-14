@@ -662,6 +662,16 @@ meta_pool_entry(Relation rel)
 	return entry;
 }
 
+void
+sift_fsm_meta_pool_forget(const RelFileLocator *loc)
+{
+	uint32		slot = hash_bytes((const unsigned char *) loc, sizeof(RelFileLocator)) % META_DRY_SIZE;
+	MetaPoolMisses *entry = &dry_pools[slot];
+
+	if (RelFileLocatorEquals(entry->locator, *loc))
+		memset(entry, 0, sizeof(*entry));
+}
+
 static bool
 meta_pool_reclaim_retired(Relation rel, BlockNumber *pages)
 {

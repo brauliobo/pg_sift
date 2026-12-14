@@ -295,11 +295,15 @@ sift_lease_invalidate(const RelFileLocator *loc)
 	claim_lock = &t->claim[lease_claim_shard(loc)].lock;
 	LWLockAcquire(claim_lock, LW_EXCLUSIVE);
 	s = slot_find(t, loc, &seq);
-	sift_retired_pool_forget(&t->retired, loc);
 	LWLockRelease(claim_lock);
 	/* not under the claim lock: a writer may hold the lock of the slot across Block 0 and its WAL (chunk_grow) */
 	if (s != NULL)
 		slot_forget(s, seq);
+	/*
+	 * Forget any retired pool after slot_forget() returns: if another backend evicted s via slot_take() between releasing claim_lock and acquiring s->lock, retire_pool() already published loc's old
+	 * pages into t->retired under s->lock before releasing it.
+	 */
+	sift_retired_pool_forget(&t->retired, loc);
 }
 
 void

@@ -346,4 +346,9 @@ extern void sift_fsm_slabs_drop(Page root, const ExtVec *idle);
 /* fsm/release_guard.c: a release that names a block twice, or one that is no data or metadata block, is an error at the caller that made it */
 extern void sift_fsm_release_guard(Relation rel, Page root, const SiftExtent *ext, int n);
 
+/* Backend per-file FSM caches dropped by sift_fsm_cache_discard_rel() when a file is truncated/rebuilt in place */
+extern void sift_fsm_chain_memo_forget(const RelFileLocator *loc);
+extern void sift_fsm_swept_clean_forget(const RelFileLocator *loc);
+extern void sift_fsm_meta_pool_forget(const RelFileLocator *loc);
+
 #endif

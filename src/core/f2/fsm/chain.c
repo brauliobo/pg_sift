@@ -504,6 +504,14 @@ memo_evict(void *ctx pg_attribute_unused())
 
 static const SiftCacheKind memo_kind = {"metadata_slab_bounds", memo_oldest, memo_evict, NULL};
 
+void
+sift_fsm_chain_memo_forget(const RelFileLocator *loc)
+{
+	SlabMemo   *memo = chain_memos != NULL ? hash_search(chain_memos, loc, HASH_REMOVE, NULL) : NULL;
+	if (memo != NULL && memo->at != NULL)
+		pfree(memo->at);
+}
+
 static void
 memo_create(void)
 {
