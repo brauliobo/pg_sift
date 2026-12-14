@@ -470,24 +470,14 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		if (rte->rtekind == RTE_CTE && strcmp(rte->ctename, rw->name) == 0 && rte->ctelevelsup < (Index) list_length(rw->stack) &&
 			list_nth(rw->stack, rte->ctelevelsup) == rw->owner)
 		{
-			Bitmapset  *cols = sift_cte_reader_takes_cols(f, rti, guaranteed.all, guaranteed.cols, rw->raising);
+			Bitmapset  *cols = rw->evaluate_all ? sift_cte_reader_covers_cols(f, rti, guaranteed.all, guaranteed.cols, whole, rw->raising, rw->folded)
+												: sift_cte_reader_takes_cols(f, rti, guaranteed.all, guaranteed.cols, rw->raising);
 			const bool	u = (rt_flags[rti] & RT_UNCOND) != 0;
 			const bool	w = (rt_flags[rti] & RT_WHOLE) != 0;
 			const List *from = f->jointree != NULL ? f->jointree->fromlist : NIL;
 			const bool	whole_reader = w && f->jointree != NULL && rconds == NIL &&
 				q->limitCount == NULL && q->limitOffset == NULL &&
 				list_length(from) == 1 && IsA(linitial(from), RangeTblRef) && linitial_node(RangeTblRef, from)->rtindex == (int) rti;
-
-			if (rw->evaluate_all)
-			{
-				Bitmapset  *ecols = sift_cte_reader_covers_cols(f, rti, guaranteed.all, guaranteed.cols, whole, rw->raising, rw->folded);
-
-				if (ecols != NULL)
-				{
-					cols = bms_add_members(cols, ecols);
-					bms_free(ecols);
-				}
-			}
 
 			direct = rti;
 			reads = rtable_reads = true;

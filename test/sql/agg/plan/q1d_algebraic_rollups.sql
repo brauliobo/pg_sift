@@ -35,7 +35,7 @@ CREATE FUNCTION q1_pushed(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; pushed bool := false;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP pushed := pushed OR l ~ 'Custom Scan \(Sift Aggregate\)'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Two-Level Aggregate)\)'; END LOOP;
 	RETURN pushed;
 END $$;
 

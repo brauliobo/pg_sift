@@ -13,7 +13,6 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
-#include "optimizer/paths.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
@@ -30,7 +29,6 @@
 #include "agg/order/bsort.h"
 #include "agg/settings.h"
 #include "agg/topn/topn.h"
-#include "core/compat.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 
@@ -279,16 +277,7 @@ sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInf
 	}
 	store = sift_agg_rows_store_path(root, input_rel);
 	if (store != NULL)
-	{
 		first_add_path(root, output_rel, store);
-		if (store->pathkeys != NIL && pathkeys_contained_in(root->distinct_pathkeys, store->pathkeys))
-		{
-			List	   *dexprs = get_sortgrouplist_exprs(q->distinctClause, q->targetList);
-			double		groups = estimate_num_groups(root, dexprs, store->rows, NULL, NULL);
-
-			add_path(output_rel, (Path *) sift_create_sorted_unique_path(root, output_rel, store, list_length(q->distinctClause), groups));
-		}
-	}
 }
 
 static Plan *

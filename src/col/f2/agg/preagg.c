@@ -416,7 +416,7 @@ bind_cube(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCub
 
 		if (!bind_agg(pa, o, cd, sketches, j, &pb->agg[j]))
 			return -1;
-		pb->has_dist |= pb->agg[j].src == ASRC_DIST;
+		pb->has_dist |= pb->agg[j].src == ASRC_DIST || pb->agg[j].src == ASRC_DIM_DIST;
 		if (pb->agg[j].src == ASRC_DIST)
 			pb->reads.dist |= UINT32_C(1) << pb->agg[j].idx;
 		if (pb->agg[j].src == ASRC_MEAS)

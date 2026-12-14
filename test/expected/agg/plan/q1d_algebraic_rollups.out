@@ -32,7 +32,7 @@ CREATE FUNCTION q1_pushed(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text; pushed bool := false;
 BEGIN
 	PERFORM set_config('sift.enable_agg', 'on', true);
-	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP pushed := pushed OR l ~ 'Custom Scan \(Sift Aggregate\)'; END LOOP;
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP pushed := pushed OR l ~ 'Custom Scan \(Sift (Aggregate|Two-Level Aggregate)\)'; END LOOP;
 	RETURN pushed;
 END $$;
 CREATE TABLE q1_cases (n int, q text);
@@ -118,24 +118,13 @@ FROM q1_union, LATERAL (SELECT q1_rows(q, true) AS scan, q1_rows(q, false) AS no
 -- the arms of an average compute its sum and its count
 SET sift.enable_agg = on;
 EXPLAIN (COSTS OFF) SELECT region, avg(price) FROM (SELECT region, price FROM q1 WHERE tier = 0 UNION ALL SELECT region, price FROM q1 WHERE tier = 2) u GROUP BY 1;
-                     QUERY PLAN                     
-----------------------------------------------------
- Custom Scan (Sift Batch Aggregate)
-   Batch Input: SiftUnion
-   ->  Append
-         ->  Custom Scan (Sift Aggregate)
-               Index: q1_col
-               Pushed Filter: (tier = 0)
-               Strategy: Hashed
-               Group Key: region
-               Aggregates: sum(price), count(price)
-         ->  Custom Scan (Sift Aggregate)
-               Index: q1_col
-               Pushed Filter: (tier = 2)
-               Strategy: Hashed
-               Group Key: region
-               Aggregates: sum(price), count(price)
-(15 rows)
+                QUERY PLAN                 
+-------------------------------------------
+ Custom Scan (Sift Two-Level Aggregate)
+   Input Aggregate Count: 2
+   Group Key: region
+   Aggregates: sum(inner), sum(inner int8)
+(4 rows)
 
 RESET sift.enable_agg;
 RESET sift.agg_force;
