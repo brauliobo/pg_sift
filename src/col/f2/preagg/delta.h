@@ -9,6 +9,7 @@
 #define SIFT_PREAGG_DELTA_H
 
 #include "core/host.h"
+#include "core/f2/col_delta/ordinals.h"
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/sink/sink.h"
@@ -37,11 +38,6 @@ sift_preagg_delta_ok(int nrows, int ndead)
 	return sift_preagg_excl_ok(nrows, ndead, ndead, 0);
 }
 
-/*
- * The union of two ascending lists of row ordinals without a row twice (a row that is dead and also not null for a WHERE col IS NULL predicate is taken out of the cube once): its length
- * when it is at most cap, else cap + 1 (out is not complete then).
- */
-extern uint16 sift_excl_union_u16(const uint16 *a, uint16 na, const uint16 *b, uint16 nb, uint16 *out, uint16 cap);
 
 extern bool sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead);
 

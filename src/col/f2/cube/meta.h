@@ -14,6 +14,7 @@
 #define SIFT_COL_SCOPE_META_H
 
 #include "core/host.h"
+#include "core/f2/col_delta/ordinals.h"
 #include "core/popcount.h"
 
 #include "col/f2/part/tags.h"
@@ -934,8 +935,6 @@ typedef struct SiftScopeDeltaStats
 	bool		aborted;
 	bool		clean;			/* no part has a deletion vector: the cube of the key was returned as it is */
 } SiftScopeDeltaStats;
-/* The union of two ascending row lists (a deletion vector and the rows a sparse IS NULL predicate excludes) without a row twice; its length, or cap + 1 when longer than cap */
-extern uint32 sift_scope_excl_union(const uint16 *a, uint32 na, const uint16 *b, uint32 nb, uint16 *out, uint32 cap);
 
 /* The cube of a key with the dead rows of the entity parts taken out, valid for the query's needs; false when the key has no live row in the month */
 extern bool sift_scope_key_gross_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out);

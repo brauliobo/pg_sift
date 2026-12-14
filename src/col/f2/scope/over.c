@@ -96,13 +96,8 @@ sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *
 	if (s->px != NULL)
 	{
 		const SiftColDeltaGranMap *gm = sift_f2s_slot_gran_map(p, s, g);
-		const bool	moved = sift_cdi_gran_remaps(gm);
-		if (moved || sift_f2s_px_may_hit(p, s, g, &slot_tix(p, s)[g]))
-		{
-			tids = sift_part_read_tids(p->rel, part, dir, g);
-			if (moved)
-				sift_cdi_remap_tids(gm, tids, dir[g].nrows);
-		}
+		if (sift_cdi_gran_remaps(gm) || sift_f2s_px_may_hit(p, s, g, &slot_tix(p, s)[g]))
+			tids = sift_cdi_read_tids(p->rel, part, dir, g, gm);
 	}
 	if (!sift_vis_granule_inserts_settled(&s->d, &dir[g], xmin))
 		vers = sift_part_read_vers(p->rel, part, dir, g);
@@ -113,7 +108,7 @@ sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *
 		if ((tids != NULL && sift_pdel_idx_has(s->px, tids[r])) || (vers != NULL && !sift_vis_inserted_cached(&p->xc, vers[r].xmin, vers[r].cmin)))
 			own[nown++] = (uint16) r;
 	merged = palloc(SIFT_GRANULE_ROWS * sizeof(uint16));
-	n = sift_scope_excl_union(rows, n, own, nown, merged, SIFT_GRANULE_ROWS);
+	n = sift_excl_union_u16(rows, n, own, nown, merged, SIFT_GRANULE_ROWS);
 	memcpy(rows, merged, n * sizeof(uint16));
 	pfree(own);
 	pfree(merged);

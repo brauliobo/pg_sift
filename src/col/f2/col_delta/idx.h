@@ -202,6 +202,7 @@ extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntr
 extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, ColView *views, uint64 *tids, int n, MemoryContext cx);
 
 /* Only the addresses: tids[row] is the address the chain gave the row (what a TID bridge and a pending delete name it by) */
+extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
 extern void sift_cdi_remap_tids(const SiftColDeltaGranMap *gm, uint64 *tids, int n);
 
 /* Whether the chain gave an address to a row of the granule (NULL: no patch of it): the addresses the part holds are not those a pending delete names its rows by */

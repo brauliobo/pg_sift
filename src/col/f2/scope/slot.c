@@ -377,7 +377,7 @@ granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint1
 		nd = sift_dv_visible_rows(dg, p->snap, dead, SIFT_GRANULE_ROWS);
 	if (p->excl_leaf >= 0 && (!for_summary || slot >= p->n || p->need_summary_excl))
 		nn = nonnull_rows(p, s, g, gone);
-	x->n = sift_scope_excl_union(dead, nd, gone, nn, gone + SIFT_GRANULE_ROWS, SIFT_GRANULE_ROWS);
+	x->n = sift_excl_union_u16(dead, nd, gone, nn, gone + SIFT_GRANULE_ROWS, SIFT_GRANULE_ROWS);
 	SIFT_INVARIANT(x->n <= SIFT_GRANULE_ROWS, "scope entity: %u rows leave a granule of at most %u", x->n, (uint32) SIFT_GRANULE_ROWS);
 	x->n = sift_f2s_unseen_rows(p, s, g, gone + SIFT_GRANULE_ROWS, x->n);
 	if (s->nreplaced > 0)
@@ -395,7 +395,7 @@ granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint1
 		}
 		while (lo < s->nreplaced && s->replaced[lo] >> 16 == g)
 			dead[n++] = (uint16) s->replaced[lo++];
-		x->n = sift_scope_excl_union(gone + SIFT_GRANULE_ROWS, x->n, dead, n, gone, SIFT_GRANULE_ROWS);
+		x->n = sift_excl_union_u16(gone + SIFT_GRANULE_ROWS, x->n, dead, n, gone, SIFT_GRANULE_ROWS);
 		memcpy(gone + SIFT_GRANULE_ROWS, gone, x->n * sizeof(uint16));
 	}
 	if (x->rows != NULL)

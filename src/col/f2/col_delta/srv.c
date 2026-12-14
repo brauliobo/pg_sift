@@ -980,3 +980,13 @@ sift_test_col_delta_remap_builds(PG_FUNCTION_ARGS)
 	PG_RETURN_ARRAYTYPE_P(construct_array_builtin(d, 2, INT8OID));
 }
 #endif
+
+uint64 *
+sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm)
+{
+	uint64	   *tids = sift_part_read_tids(rel, part, dir, g);
+
+	if (sift_cdi_gran_remaps(gm))
+		sift_cdi_remap_tids(gm, tids, dir[g].nrows);
+	return tids;
+}

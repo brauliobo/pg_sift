@@ -672,23 +672,3 @@ sift_scope_cube_untouched(const SiftScopeMeta *m, const SiftScopeL2Root *r, int3
 		}
 	}
 }
-
-uint32
-sift_scope_excl_union(const uint16 *a, uint32 na, const uint16 *b, uint32 nb, uint16 *out, uint32 cap)
-{
-	uint32		i = 0,
-				j = 0,
-				n = 0;
-
-	while (i < na || j < nb)
-	{
-		uint16		v = j == nb || (i < na && a[i] <= b[j]) ? a[i] : b[j];
-
-		if (n == cap)
-			return cap + 1;
-		out[n++] = v;
-		i += i < na && a[i] == v;
-		j += j < nb && b[j] == v;
-	}
-	return n;
-}

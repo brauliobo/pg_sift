@@ -74,8 +74,7 @@ extern void f2agg_end(F2AggCtx *c);
 /* The pending deletes of the partition the snapshot sees (and the staged rows' deletes) as a set; NULL: none */
 extern const SiftPendDelIndex *f2agg_pending(F2AggCtx *c, uint64 part_id, BlockNumber pd_head);
 
-/* Whether the column deltas of the partition patched its time columns: the bounds of the partition and its parts do not hold for them */
-extern bool f2agg_time_dirty(F2AggCtx *c, const SiftPartitionEntry *e);
+extern SiftF2TimeWin f2agg_time_window(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w);
 extern bool f2agg_entry_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w);
 extern bool f2agg_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftF2TimeWin *w);
 

@@ -68,6 +68,15 @@ zone_bound(const SiftZone *z, uint32 nrows)
 	return sift_f2_range_bound(z->min, z->max, z->nnull > 0, z->nnull >= nrows);
 }
 
+static uint32
+time_flags(TopSrc *s, const SiftPartitionEntry *e)
+{
+	const SiftF2TimeWin both = {.use = {true, true}};
+	SiftF2TimeWin clean = f2agg_time_window(s->c, e, &both);
+
+	return (clean.use[0] ? SIFT_PART_FLAG_HAS_TIME0 : 0) | (clean.use[1] ? SIFT_PART_FLAG_HAS_TIME1 : 0);
+}
+
 static SiftTournBound
 time_bound(const TopSrc *s, int key, uint32 flags, const int64 *tmin, const int64 *tmax)
 {
@@ -293,7 +302,7 @@ top_seed(void *src, SiftTournament *t)
 	{
 		const SiftPartitionEntry *e = &plan->partitions[i];
 		const SiftPlanPartList *list = &plan->partlists[i];
-		uint32		flags = UINT32_MAX;
+		uint32		flags = time_flags(s, e);
 		SiftTournBound k0, k1;
 
 		if (i > 0 && i % s->partition_page == 0)
@@ -303,7 +312,7 @@ top_seed(void *src, SiftTournament *t)
 			skips->partitions++;
 			continue;
 		}
-		if (list->nparts == 0 || f2agg_time_dirty(s->c, e))
+		if (list->nparts == 0)
 			flags = 0;
 		else if (s->time_slot[0] >= 0 || (s->spec.nkeys > 1 && s->time_slot[1] >= 0))
 			for (int j = 0; j < list->nparts; j++)
@@ -323,7 +332,7 @@ expand_partition(TopSrc *s, SiftTournament *t, uint32 pi)
 	const SiftPlanSnapshot *plan = s->c->plan;
 	const SiftPlanPartList *list = &plan->partlists[pi];
 	const SiftPartitionEntry *e = &plan->partitions[pi];
-	const bool	dirty = f2agg_time_dirty(s->c, e);
+	const uint32 clean = time_flags(s, e);
 	const bool	has_patches = patched(s, pi);
 	MemoryContext old = MemoryContextSwitchTo(s->pcx);
 
@@ -336,7 +345,7 @@ expand_partition(TopSrc *s, SiftTournament *t, uint32 pi)
 		for (; j < end; j++)
 		{
 			const SiftPartDesc *d = &list->parts[j];
-			const uint32 flags = dirty ? 0 : d->flags;
+			const uint32 flags = clean & d->flags;
 			SiftTournBound k0 = has_patches ? unknown_bound : lead_bound(s, 0, d->key_lo, d->key_hi),
 						k1 = s->spec.nkeys > 1 ? time_bound(s, 1, flags, d->time_min, d->time_max) : unknown_bound;
 

@@ -657,7 +657,7 @@ union_unit(TCheck *t, int64 *overlaps, int64 *overflows)
 			bits[b[i]] |= 2;
 		for (uint32 i = 0; i < n; i++)
 			nu += bits[i] != 0;
-		got = sift_scope_excl_union(a, na, b, nb, out, n);
+		got = sift_excl_union_u16(a, na, b, nb, out, n);
 		TCHK(t, got == nu, "union of %u and %u rows has %u rows, got %u", na, nb, nu, got);
 		for (uint32 i = 0, q = 0; i < n && got == nu; i++)
 			if (bits[i])
@@ -665,8 +665,8 @@ union_unit(TCheck *t, int64 *overlaps, int64 *overflows)
 		*overlaps += nu < na + nb;
 		if (nu > 0)
 		{
-			TCHK(t, sift_scope_excl_union(a, na, b, nb, out, nu) == nu, "a cap of the exact length is enough");
-			TCHK(t, sift_scope_excl_union(a, na, b, nb, out, nu - 1) == nu, "a cap one short answers cap + 1");
+			TCHK(t, sift_excl_union_u16(a, na, b, nb, out, nu) == nu, "a cap of the exact length is enough");
+			TCHK(t, sift_excl_union_u16(a, na, b, nb, out, nu - 1) == nu, "a cap one short answers cap + 1");
 			*overflows += 1;
 		}
 		pfree(a);
@@ -748,7 +748,7 @@ union_round(TCheck *t, int64 *double_counted, int64 *granules_union)
 	union_live(t, &w, &m, tpm, "union-dv-only");
 	for (uint32 gi = 0; gi < w.ngran; gi++)
 	{
-		uint32		nu = sift_scope_excl_union(dv[gi], ndv[gi], soft[gi], nsoft[gi], uni, w.g[gi].n);
+		uint32		nu = sift_excl_union_u16(dv[gi], ndv[gi], soft[gi], nsoft[gi], uni, w.g[gi].n);
 
 		TCHK(t, nu <= w.g[gi].n, "the union of a granule is at most its rows");
 		set_dead(&w.g[gi], soft[gi], nsoft[gi]);

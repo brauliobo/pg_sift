@@ -15,33 +15,6 @@
 #include "core/int128.h"
 #include "core/memtrack.h"
 
-uint16
-sift_excl_union_u16(const uint16 *a, uint16 na, const uint16 *b, uint16 nb, uint16 *out, uint16 cap)
-{
-	uint32		i = 0,
-				j = 0,
-				n = 0;
-
-	while (i < na || j < nb)
-	{
-		uint16		next;
-
-		if (j == nb || (i < na && a[i] < b[j]))
-			next = a[i++];
-		else if (i == na || b[j] < a[i])
-			next = b[j++];
-		else
-		{
-			next = a[i++];
-			j++;
-		}
-		if (n == cap)
-			return cap + 1;
-		out[n++] = next;
-	}
-	return n;
-}
-
 /* The rows of the granule a pending delete names: their number, or SIFT_PREAGG_DEAD_MAX + 1 when they are more */
 static uint16
 pending_rows(const SiftF2GranOffer *o, uint16 *rows)
@@ -49,11 +22,11 @@ pending_rows(const SiftF2GranOffer *o, uint16 *rows)
 	uint64	   *tids;
 	uint16		n = 0;
 
-	if (o->px == NULL || (!o->pend_hit && !(o->vis == SIFT_GVIS_HEAP && o->patch != NULL)))
+	const SiftColDeltaGranMap *gm = o->vis == SIFT_GVIS_HEAP ? o->patch : NULL;
+
+	if (o->px == NULL || (!o->pend_hit && !sift_cdi_gran_remaps(gm)))
 		return 0;
-	tids = sift_part_read_tids(o->rel, o->part, o->gd - o->g, o->g);
-	if (o->patch != NULL && o->vis == SIFT_GVIS_HEAP)
-		sift_cdi_remap_tids(o->patch, tids, o->gd->nrows);
+	tids = sift_cdi_read_tids(o->rel, o->part, o->gd - o->g, o->g, gm);
 	for (uint16 r = 0; r < o->gd->nrows && n <= SIFT_PREAGG_DEAD_MAX; r++)
 		if (sift_pdel_idx_has(o->px, tids[r]))
 		{

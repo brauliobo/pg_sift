@@ -16,7 +16,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/meta.h"
-#include "core/f2/col_delta_anchor.h"
+#include "col/f2/pull_prune.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/read.h"
@@ -87,26 +87,30 @@ f2agg_pending(F2AggCtx *c, uint64 part_id, BlockNumber pd_head)
 	return sift_f2_pending_index_head(c->index, part_id, pd_head, c->snap, c->staged_px);
 }
 
-bool
-f2agg_time_dirty(F2AggCtx *c, const SiftPartitionEntry *e)
+SiftF2TimeWin
+f2agg_time_window(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w)
 {
 	const SiftPartTailView *tv = sift_col_delta_view_tail(c->plan, e);
 
-	if (tv != NULL)
-		return tv->has_col_delta && (tv->col_delta.flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0;
-	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && (sift_manifest_read_col_delta(c->index, e).flags & (SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1)) != 0;
+	if (tv == NULL)
+		return sift_f2_time_window_clean(c->index, e, w);
+	return sift_f2_time_window_clean_flags(tv->has_col_delta ? tv->col_delta.flags : 0, w);
 }
 
 bool
 f2agg_entry_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftF2TimeWin *w)
 {
-	return sift_f2_entry_meets_time(e, w) || f2agg_time_dirty(c, e);
+	SiftF2TimeWin clean = f2agg_time_window(c, e, w);
+
+	return sift_f2_entry_meets_time(e, &clean);
 }
 
 bool
 f2agg_part_meets_time(F2AggCtx *c, const SiftPartitionEntry *e, const SiftPartDesc *d, const SiftF2TimeWin *w)
 {
-	return sift_f2_part_meets_time(d, w) || f2agg_time_dirty(c, e);
+	SiftF2TimeWin clean = f2agg_time_window(c, e, w);
+
+	return sift_f2_part_meets_time(d, &clean);
 }
 
 F2AggPart *

@@ -172,7 +172,7 @@ check_excl_union(TCheck *t, const TWorld *w, int64 *granules)
 				soft[nsoft++] = i;
 			want += g->dead[i] || g->soft[i];
 		}
-		TCHK(t, sift_scope_excl_union(dv, ndv, soft, nsoft, uni, g->n) == want, "granule %u: the rows a deletion vector or a soft delete takes out, counted once", gi);
+		TCHK(t, sift_excl_union_u16(dv, ndv, soft, nsoft, uni, g->n) == want, "granule %u: the rows a deletion vector or a soft delete takes out, counted once", gi);
 		*granules += want > 0;
 		pfree(dv);
 		pfree(soft);
