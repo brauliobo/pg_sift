@@ -195,7 +195,7 @@ struct SiftAggGroup
 	SiftClause *clause;
 	SiftFilterMasks *fmasks;	/* their bitmaps for the batch */
 	const SiftBatchSel *filtered_batch;
-	const uint64 *frows;		/* bit f of frows[r]: row r passes clause f (a set of keys only) */
+	bool		filters_active;	/* true when g->fmasks holds active clause bitmaps for the batch */
 	uint64		dclause[SIFT_AGG_MAX_DERIVE];	/* the clauses whose rows the derived column is computed for; 0: every active row (group_derive.c) */
 	uint16		sel[SIFT_VEC_LEN + SIFT_SEL_SLACK];
 	uint64		hash[SIFT_VEC_LEN];
@@ -468,11 +468,12 @@ extern void group_filter_eval(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *
 extern const uint64 *group_filter_take(const SiftAggGroup *g, const SiftAggCall *a, const SiftBatchSel *bs, uint16 *n);
 extern void group_filter_free(SiftAggGroup *g);
 
-/* does row r of a batch of a set of keys take part in aggregate a */
+/* does row r of a batch of a set of keys take part in aggregate a (native clause bitmap) */
 static inline bool
 group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r)
 {
-	return a->fclause == 0 || g->frows == NULL || ((g->frows[r] >> (a->fclause - 1)) & 1);
+	return a->fclause == 0 || !g->filters_active ||
+		((sift_fmasks_bits(g->fmasks, a->fclause - 1)[r >> 6] >> (r & 63)) & 1) != 0;
 }
 
 /* The hash a group of a set of keys has in the table of the set (the one its records are partitioned by) */
@@ -485,11 +486,11 @@ group_dist_valued(const SiftAggGroup *g, uint32 slot)
 	return (slot >> 6) < g->dvalued_words && ((g->dvalued[slot >> 6] >> (slot & 63)) & 1) != 0;
 }
 
-/* Rows may go to the tiered and fused stores only while the scan owns the counts: a participant hands its values over (dist_put), and groups that hold counts (dist_done) take their values as pairs */
+/* Rows may go to the tiered and fused stores while the scan or parallel participant owns local distinct reduction (groups that already hold final counts take values as pairs) */
 static inline bool
 group_dist_tiers(const SiftAggGroup *g)
 {
-	return g->dist_put == NULL && !g->dist_done && g->dist_count_pieces == 0;
+	return !g->dist_done && g->dist_count_pieces == 0;
 }
 
 /* the distinct path of a set of keys folds the NaN rows of the aggregate itself (agg/group/dist_tiered.c: a tiered state keeps them in its tag, a fused one in aux), so no other fold may */

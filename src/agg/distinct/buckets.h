@@ -61,6 +61,19 @@ bucket_admit(const DuSet *d, uint64 bytes)
 	return true;
 }
 
+static inline uint32
+du_pack_h32(uint64 h)
+{
+	return (uint32) ((h >> (64 - DU64G_BUCKET_BITS)) << (32 - DU64G_BUCKET_BITS)) |
+		((uint32) h & ((UINT32_C(1) << (32 - DU64G_BUCKET_BITS)) - 1));
+}
+
+static inline DuBucket *
+bucket_of_h32(const DuSet *d, uint32 h32)
+{
+	return &d->bk[h32 >> (32 - DU64G_BUCKET_BITS)];
+}
+
 static inline DuBucket *
 bucket_of(const DuSet *d, uint64 h)
 {
@@ -244,7 +257,7 @@ bucket_put(DuSet *d, DuPair e, uint64 h)
 		return false;
 	d->max_gid = Max(d->max_gid, e.gid1 - 1);
 #endif
-	e.h32 = (uint32) h;
+	e.h32 = du_pack_h32(h);
 	b->p[b->n++] = e;
 	d->fresh++;
 	return true;
@@ -266,7 +279,7 @@ to_buckets(DuSet *d)
 		const DuPair *e = &d->tab[i];
 
 		if (e->gid1 != 0)
-			bucket_of(d, sift_du64_pair_hash(e->val, e->gid1 - 1))->cap++;
+			bucket_of_h32(d, e->h32)->cap++;
 	}
 	for (int i = 0; i < DU64G_BUCKETS; i++)
 	{
@@ -290,15 +303,12 @@ to_buckets(DuSet *d)
 			d->bk[i].p = MemoryContextAllocExtended(d->cx, (Size) d->bk[i].cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
 	for (uint64 i = 0; i < d->cap; i++)
 	{
-		DuPair		e = d->tab[i];
-		uint64		h;
+		const DuPair e = d->tab[i];
 		DuBucket   *b;
 
 		if (e.gid1 == 0)
 			continue;
-		h = sift_du64_pair_hash(e.val, e.gid1 - 1);
-		e.h32 = (uint32) h;
-		b = bucket_of(d, h);
+		b = bucket_of_h32(d, e.h32);
 		b->p[b->n++] = e;
 #ifndef DU_MASKED
 		d->max_gid = Max(d->max_gid, e.gid1 - 1);

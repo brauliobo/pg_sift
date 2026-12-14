@@ -457,10 +457,11 @@ dist_evict(SiftDistinct *d)
 	dist_note_peak(d);
 }
 
-/* Makes room for one more key of len bytes; false: the row went to a partition file instead of the table */
+/* Makes room for one more key of len bytes; false: the row went to a partition file instead of the table. Sets *rebuilt if d->tab was resized or evicted. */
 static bool
-dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 len)
+dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 len, bool *rebuilt)
 {
+	*rebuilt = false;
 	for (;;)
 	{
 		bool		grow = d->cap == 0 || (d->nent + 1) * 10 > (uint64) d->cap * 7;
@@ -474,6 +475,7 @@ dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 
 		{
 			uint32		part;
 
+			*rebuilt = true;
 			dist_evict(d);
 			part = dist_part(d, hash, key);
 			if (part != d->resident)
@@ -484,7 +486,10 @@ dist_reserve(SiftDistinct *d, uint64 hash, uint32 slot, const void *key, uint32 
 			continue;
 		}
 		if (grow)
+		{
+			*rebuilt = true;
 			dist_tab_resize(d, Max(d->cap * 2, DIST_MIN_CAP));
+		}
 		if (chunk)
 			dist_chunk_new(d, len);
 		dist_note_peak(d);
@@ -502,7 +507,9 @@ same_key(const SiftDistinct *d, const DistEntry *e, const void *key, uint32 len)
 static void
 dist_add_with(SiftDistinct *d, uint64 h, uint32 slot, const void *key, uint32 len)
 {
-	Size			i;
+	Size			i = 0;
+	const Size		old_cap = d->cap;
+	bool			rebuilt = false;
 	DistEntry	e;
 
 	SIFT_INVARIANT(!d->finished, "count distinct: row added after the set was finished");
@@ -517,19 +524,22 @@ dist_add_with(SiftDistinct *d, uint64 h, uint32 slot, const void *key, uint32 le
 			return;
 		}
 	}
-	if (d->cap > 0)
+	if (old_cap > 0)
 	{
-		for (i = h & (d->cap - 1); d->tab[i].key != NULL; i = (i + 1) & (d->cap - 1))
+		for (i = h & (old_cap - 1); d->tab[i].key != NULL; i = (i + 1) & (old_cap - 1))
 			if (d->tab[i].hash == h && d->tab[i].slot == slot && same_key(d, &d->tab[i], key, len))
 				return;
 	}
-	if (!dist_reserve(d, h, slot, key, len))
+	if (!dist_reserve(d, h, slot, key, len, &rebuilt))
 		return;
 	e.hash = h;
 	e.key = dist_arena_copy(d, key, len);
 	e.len = len;
 	e.slot = slot;
-	dist_tab_insert_raw(d->tab, d->cap, &e);
+	if (old_cap > 0 && !rebuilt)
+		d->tab[i] = e;
+	else
+		dist_tab_insert_raw(d->tab, d->cap, &e);
 	d->nent++;
 	if (d->emit != NULL)
 		return;

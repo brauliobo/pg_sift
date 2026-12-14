@@ -176,9 +176,14 @@ extern void sift_radix_local_abort(SiftRadixLocal *l);
 
 /* Phase 2: claims the next partition, false when none is left */
 extern bool sift_par_next_part(SiftParCoord *c, uint32 *part);
+typedef struct SiftRadixSpillReader SiftRadixSpillReader;
+
+extern SiftRadixSpillReader *sift_radix_spill_reader_new(void);
+extern void sift_radix_spill_reader_free(SiftRadixSpillReader *sr);
 /* Calls fn for each block of whole records of the partition (the chunks, then the files of the participants, each deleted once read unless keep, for a partition scanned more than once): the records of a
  * block are at its offsets of their lengths */
 typedef void (*SiftRadixBlockFn) (void *arg, const uint8 *block, uint32 len);
+extern void sift_radix_scan_part_with(SiftParCoord *c, SiftRadixSpillReader *sr, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg);
 extern void sift_radix_scan_part(SiftParCoord *c, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg);
 
 /* The output of a participant: a record at a time, to the consumer (the leader) or to its queue (a worker) */

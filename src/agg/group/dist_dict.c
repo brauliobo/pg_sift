@@ -10,7 +10,7 @@
 #include "agg/dictseen.h"
 #include "agg/group/int.h"
 
-#define DICT_PAIRS_CAP		(2 * SIFT_VEC_LEN)
+#define DICT_PAIRS_CAP		(4 * SIFT_VEC_LEN)
 #define DICT_PAIRS_PROBE	8
 
 typedef struct AggDictPairs

@@ -387,6 +387,7 @@ typedef struct SiftAggParRun
 	void	   *plocal;				/* the state of the partitions: holds the one being emitted while emitting, else it is empty */
 	bool		emitting;
 	SiftRadixLocal *rl;
+	SiftRadixSpillReader *spill_reader;
 	uint32		parts_seen;
 	SiftAggParWorkerStats stats;
 	uint64		ring_recs;

@@ -263,8 +263,9 @@ promote_slab_to_bitset(SiftTieredSet *ts, AggAcc *acc, uint32 h_slab, uint64 *bl
 	const uint64 nan_bit = (uint64) acc->n & SIFT_TIER_NAN_BIT;
 	const uint64 span = (uint64) mx - (uint64) mn + 1;
 	const uint32 bcls = bitset_class_for(span);
+	const uint64 nbits = UINT64CONST(512) << bcls;
 	const uint32 bh = pool_alloc(ts, bcls, true);
-	const uint64 base = (uint64) mn;
+	const uint64 base = (int64) val < (int64) blk[0] ? (uint64) mx + 1 - nbits : (uint64) mn;
 	uint64	   *bits;
 
 	if (bh == TIER_NO_HANDLE)
@@ -275,7 +276,7 @@ promote_slab_to_bitset(SiftTieredSet *ts, AggAcc *acc, uint32 h_slab, uint64 *bl
 	bitset_set(bits, val - base);
 	pool_free(ts, 2, h_slab);
 	acc->v0 = base;
-	acc->v1 = (int64) (UINT64CONST(512) << bcls);
+	acc->v1 = (int64) nbits;
 	acc->aux = 33;
 	acc->n = (int64) (SIFT_TIER_BITSET | nan_bit | ((uint64) bcls << SIFT_TIER_CNT_SHIFT) | ((uint64) bh << SIFT_TIER_HANDLE_SHIFT));
 	return true;
@@ -356,40 +357,70 @@ add_slab(MemoryContext cx, uint64 budget, SiftTieredSet *ts, SiftDu64G **gflat_p
 	return promote_slab_to_gflat(cx, budget, ts, gflat_ptr, acc, gid, h, blk, val);
 }
 
-static bool
-grow_bitset(SiftTieredSet *ts, AggAcc *acc, uint32 bcls, uint32 h, uint64 *old_bits,
-			uint64 old_base, uint64 old_nbits, uint64 new_base, uint64 need_bits, uint64 val)
+static uint64
+bitset_hi(const uint64 *bits, uint64 nbits)
 {
-	const uint64 nan_bit = (uint64) acc->n & SIFT_TIER_NAN_BIT;
-	const uint32 nbcls = bitset_class_for(need_bits);
-	const uint32 nh = pool_alloc(ts, nbcls, true);
-	const uint64 shift = old_base - new_base;
-	uint64	   *nbits_ptr;
+	const uint32 nwords = (uint32) (nbits >> 6);
 
-	if (nh == TIER_NO_HANDLE)
-		return false;
-	nbits_ptr = pool_ptr(ts, nbcls, nh);
+	for (uint32 w = nwords; w > 0; w--)
+		if (bits[w - 1] != 0)
+			return ((uint64) (w - 1) << 6) + (uint64) (63 - __builtin_clzll(bits[w - 1]));
+	return 0;
+}
+
+static void
+bitset_copy_shifted(uint64 *dst, const uint64 *src, uint64 old_nbits, uint64 shift)
+{
+	const uint32 nwords = (uint32) (old_nbits >> 6);
+
 	if (shift == 0)
-		memcpy(nbits_ptr, old_bits, (old_nbits >> 6) * sizeof(uint64));
-	else
 	{
-		const uint32 nwords = (uint32) (old_nbits >> 6);
+		memcpy(dst, src, nwords * sizeof(uint64));
+		return;
+	}
+	for (uint32 w = 0; w < nwords; w++)
+	{
+		uint64		m = src[w];
 
-		for (uint32 w = 0; w < nwords; w++)
+		while (m != 0)
 		{
-			uint64		m = old_bits[w];
+			const uint64 bit = (uint64) (w << 6) + (uint64) __builtin_ctzll(m);
 
-			while (m != 0)
-			{
-				const uint64 bit = (uint64) (w << 6) + (uint64) __builtin_ctzll(m);
-
-				bitset_set(nbits_ptr, bit + shift);
-				m &= m - 1;
-			}
+			bitset_set(dst, bit + shift);
+			m &= m - 1;
 		}
 	}
-	bitset_set(nbits_ptr, val - new_base);
-	pool_free(ts, bcls, h);
+}
+
+static bool
+grow_bitset(SiftTieredSet *ts, AggAcc *acc, uint32 bcls, uint32 h, uint64 *old_bits,
+			uint64 old_base, uint64 old_nbits, uint64 new_base, uint32 nbcls, uint64 val)
+{
+	const uint64 nan_bit = (uint64) acc->n & SIFT_TIER_NAN_BIT;
+	const uint64 shift = old_base - new_base;
+	uint64	   *nbits_ptr;
+	uint32		nh = h;
+
+	if (nbcls == bcls)
+	{
+		uint64		tmp[SIFT_TIER2_MAX_BITS / 64];
+		const uint32 nwords = (uint32) (old_nbits >> 6);
+
+		memset(tmp, 0, nwords * sizeof(uint64));
+		bitset_copy_shifted(tmp, old_bits, old_nbits, shift);
+		bitset_set(tmp, val - new_base);
+		memcpy(old_bits, tmp, nwords * sizeof(uint64));
+	}
+	else
+	{
+		nh = pool_alloc(ts, nbcls, true);
+		if (nh == TIER_NO_HANDLE)
+			return false;
+		nbits_ptr = pool_ptr(ts, nbcls, nh);
+		bitset_copy_shifted(nbits_ptr, old_bits, old_nbits, shift);
+		bitset_set(nbits_ptr, val - new_base);
+		pool_free(ts, bcls, h);
+	}
 	acc->v0 = new_base;
 	acc->v1 = (int64) (UINT64CONST(512) << nbcls);
 	acc->aux++;
@@ -450,11 +481,25 @@ add_bitset(MemoryContext cx, uint64 budget, SiftTieredSet *ts, SiftDu64G **gflat
 	}
 	{
 		const uint64 back = base - val;
-		const uint64 new_base = back < SIFT_TIER2_MAX_BITS ? val : base;
-		const uint64 need_bits = back < SIFT_TIER2_MAX_BITS ? nbits + back : off + 1;
 
-		if (need_bits <= SIFT_TIER2_MAX_BITS && (uint64) (acc->aux + 1) * 32 >= need_bits)
-			return grow_bitset(ts, acc, bcls, h, bits, base, nbits, new_base, need_bits, val);
+		if (back < SIFT_TIER2_MAX_BITS)
+		{
+			const uint64 need_span = bitset_hi(bits, nbits) + 1 + back;
+
+			if (need_span <= SIFT_TIER2_MAX_BITS && (uint64) (acc->aux + 1) * 32 >= need_span)
+			{
+				const uint64 target = need_span > nbits - (nbits >> 2) && nbits < SIFT_TIER2_MAX_BITS ?
+					Min((uint64) SIFT_TIER2_MAX_BITS, Max(need_span, nbits + 1)) : Max(need_span, nbits);
+				const uint32 nbcls = bitset_class_for(target);
+				const uint64 new_nbits = UINT64CONST(512) << nbcls;
+				const uint64 slack = new_nbits - need_span;
+				const uint64 shift = back + slack - (slack >> 2);
+
+				return grow_bitset(ts, acc, bcls, h, bits, base, nbits, base - shift, nbcls, val);
+			}
+		}
+		else if (off + 1 <= SIFT_TIER2_MAX_BITS && (uint64) (acc->aux + 1) * 32 >= off + 1)
+			return grow_bitset(ts, acc, bcls, h, bits, base, nbits, base, bitset_class_for(off + 1), val);
 	}
 	return promote_bitset_to_gflat(cx, budget, ts, gflat_ptr, acc, gid, bcls, h, bits, base, nbits, val);
 }

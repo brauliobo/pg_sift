@@ -445,6 +445,8 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 	{
 		if (g->wb.buf == NULL)
 			sift_wide_batch_init(&g->wb, g->cx, Max(n, (uint16) 64));
+		if (sift_wide_dict_upsert(&g->wb, g->cx, &set->ht, set->kidx, set->nk, keyvec, g->sel, n, g->hash, g->slots))
+			return g->hash;
 		sift_wide_batch_build(&g->wb, set->kidx, set->nk, keyvec, g->sel, n);
 		sift_wide_batch_upsert(&set->ht, &g->wb, n, g->slots);
 		return g->wb.hash;
@@ -503,7 +505,7 @@ grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *con
 
 	if (group_compact_batch(g, set, bs, keyvec, argvec) || (n = batch_rows(g, set, bs, keyvec)) == 0)
 		return;
-	g->frows = g->nfilters > 0 ? sift_fmasks_rows(g->fmasks) : NULL;
+	g->filters_active = g->nfilters > 0;
 	if ((set->wide || g->own_recs) && n > 1)
 	{
 		const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;

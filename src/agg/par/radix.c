@@ -628,55 +628,147 @@ sift_radix_local_abort(SiftRadixLocal *l)
 
 /* ---- Phase 2: the merge of a partition ---- */
 
-static void
-scan_spill(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
+struct SiftRadixSpillReader
 {
-	uint32		cap = SIFT_RADIX_PAYLOAD;
-	uint8	   *buf = palloc(cap);
+	MemoryContext cx;
+	uint32		rescan_gen;
+	uint32		n_parts;
+	BufFile    *files[SIFT_RADIX_MAX_WORKERS];
+	SiftRadixSpillDir *dirs[SIFT_RADIX_MAX_WORKERS];
+	bool		tried[SIFT_RADIX_MAX_WORKERS];
+	uint8	   *buf;
+	uint32		cap;
+};
 
+static void
+spill_reader_reset(SiftRadixSpillReader *sr)
+{
+	for (uint32 w = 0; w < SIFT_RADIX_MAX_WORKERS; w++)
+	{
+		if (sr->files[w] != NULL)
+		{
+			BufFileClose(sr->files[w]);
+			sr->files[w] = NULL;
+		}
+		if (sr->dirs[w] != NULL)
+		{
+			pfree(sr->dirs[w]);
+			sr->dirs[w] = NULL;
+		}
+		sr->tried[w] = false;
+	}
+}
+
+SiftRadixSpillReader *
+sift_radix_spill_reader_new(void)
+{
+	SiftRadixSpillReader *sr = palloc0(sizeof(SiftRadixSpillReader));
+
+	sr->cx = CurrentMemoryContext;
+	return sr;
+}
+
+void
+sift_radix_spill_reader_free(SiftRadixSpillReader *sr)
+{
+	if (sr == NULL)
+		return;
+	spill_reader_reset(sr);
+	if (sr->buf != NULL)
+		pfree(sr->buf);
+	pfree(sr);
+}
+
+static void
+scan_spill_blocks(BufFile *f, SiftRadixSpillDir head, uint8 **bufp, uint32 *capp, MemoryContext cx, SiftRadixBlockFn fn, void *arg)
+{
+	while (head.fn >= 0)
+	{
+		RadixSpillHdr hdr;
+
+		CHECK_FOR_INTERRUPTS();
+		if (BufFileSeek(f, head.fn, (off_t) head.off, SEEK_SET) != 0)
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek parallel spill block")));
+		BufFileReadExact(f, &hdr, sizeof(hdr));
+		if (hdr.len > *capp)
+		{
+			MemoryContext old = MemoryContextSwitchTo(cx);
+
+			*capp = hdr.len;
+			/* check-memory: allow single spill block read buffer bounded by uint32 block length */
+			*bufp = *bufp != NULL ? repalloc_huge(*bufp, *capp) : MemoryContextAllocHuge(cx, *capp);
+			MemoryContextSwitchTo(old);
+		}
+		BufFileReadExact(f, *bufp, hdr.len);
+		fn(arg, *bufp, hdr.len);
+		head.fn = hdr.prev_fn;
+		head.off = hdr.prev_off;
+	}
+}
+
+static void
+scan_spill(SiftParCoord *c, SiftRadixSpillReader *sr, uint32 part, SiftRadixBlockFn fn, void *arg)
+{
+	SiftRadixSpillReader local = {0};
+	const bool	pooled = sr != NULL;
+
+	if (!pooled)
+	{
+		local.cx = CurrentMemoryContext;
+		sr = &local;
+	}
+	else if (sr->rescan_gen != c->rescan_gen || sr->n_parts != c->n_parts)
+	{
+		spill_reader_reset(sr);
+		sr->rescan_gen = c->rescan_gen;
+		sr->n_parts = c->n_parts;
+	}
+	if (sr->buf == NULL)
+	{
+		sr->cap = SIFT_RADIX_PAYLOAD;
+		sr->buf = MemoryContextAlloc(sr->cx, sr->cap);
+	}
 	pg_read_barrier();
 	for (uint32 w = 0; w < c->n_participants && w < SIFT_RADIX_MAX_WORKERS; w++)
 	{
-		char		name[48];
-		BufFile    *f;
 		SiftRadixSpillDir head;
 
 		if (c->spill_dir[w].fn < 0)
 			continue;
-		spill_name(name, sizeof(name), c, w);
-		f = BufFileOpenFileSet(&c->spill_files.fs, name, O_RDONLY, true);
-		if (f == NULL)
-			continue;
-		if (BufFileSeek(f, c->spill_dir[w].fn, (off_t) c->spill_dir[w].off, SEEK_SET) != 0 ||
-			BufFileSeek(f, 0, (off_t) ((size_t) part * sizeof(SiftRadixSpillDir)), SEEK_CUR) != 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek parallel spill directory")));
-		BufFileReadExact(f, &head, sizeof(head));
-		while (head.fn >= 0)
+		if (!sr->tried[w])
 		{
-			RadixSpillHdr hdr;
+			char		name[48];
+			MemoryContext old = MemoryContextSwitchTo(sr->cx);
+			BufFile    *f;
 
-			CHECK_FOR_INTERRUPTS();
-			if (BufFileSeek(f, head.fn, (off_t) head.off, SEEK_SET) != 0)
-				ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek parallel spill block")));
-			BufFileReadExact(f, &hdr, sizeof(hdr));
-			if (hdr.len > cap)
+			sr->tried[w] = true;
+			spill_name(name, sizeof(name), c, w);
+			f = BufFileOpenFileSet(&c->spill_files.fs, name, O_RDONLY, true);
+			if (f != NULL)
 			{
-				cap = hdr.len;
-				/* check-memory: allow single spill block read buffer bounded by uint32 block length */
-				buf = repalloc_huge(buf, cap);
+				if (BufFileSeek(f, c->spill_dir[w].fn, (off_t) c->spill_dir[w].off, SEEK_SET) != 0)
+					ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek parallel spill directory")));
+				/* check-memory: allow spill directory bounded by n_parts * 16 bytes per worker */
+				sr->dirs[w] = MemoryContextAlloc(sr->cx, (Size) c->n_parts * sizeof(SiftRadixSpillDir));
+				BufFileReadExact(f, sr->dirs[w], (Size) c->n_parts * sizeof(SiftRadixSpillDir));
+				sr->files[w] = f;
 			}
-			BufFileReadExact(f, buf, hdr.len);
-			fn(arg, buf, hdr.len);
-			head.fn = hdr.prev_fn;
-			head.off = hdr.prev_off;
+			MemoryContextSwitchTo(old);
 		}
-		BufFileClose(f);
+		if (sr->files[w] == NULL)
+			continue;
+		head = sr->dirs[w][part];
+		scan_spill_blocks(sr->files[w], head, &sr->buf, &sr->cap, sr->cx, fn, arg);
 	}
-	pfree(buf);
+	if (!pooled)
+	{
+		spill_reader_reset(sr);
+		pfree(sr->buf);
+	}
 }
 
 void
-sift_radix_scan_part(SiftParCoord *c, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg)
+sift_radix_scan_part_with(SiftParCoord *c, SiftRadixSpillReader *sr, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg)
 {
 	SiftRadixPart *pt = &c->parts[part];
 	uint32		first = HEAD_CHUNK(pg_atomic_read_u64(&pt->head));
@@ -690,7 +782,13 @@ sift_radix_scan_part(SiftParCoord *c, uint32 part, bool keep, SiftRadixBlockFn f
 		i = ch->next_chunk;
 	}
 	if (pg_atomic_read_u32(&pt->spilled) != 0)
-		scan_spill(c, part, fn, arg);
+		scan_spill(c, sr, part, fn, arg);
+}
+
+void
+sift_radix_scan_part(SiftParCoord *c, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg)
+{
+	sift_radix_scan_part_with(c, NULL, part, keep, fn, arg);
 }
 
 /* ---- the output of a participant ---- */

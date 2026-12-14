@@ -109,6 +109,8 @@ sift_wide_batch_free(SiftWideBatch *wb)
 	pfree(wb->len);
 	pfree(wb->nulls);
 	pfree(wb->hash);
+	if (wb->dcache != NULL)
+		pfree(wb->dcache);
 }
 
 static inline void
@@ -199,6 +201,189 @@ sift_wide_batch_upsert(SiftSaltedHT *ht, const SiftWideBatch *wb, uint16 n, Sift
 			sift_ht_prefetch_key(ht, wb->hash[k + SIFT_HT_PREFETCH_KEY]);
 		slots[k] = sift_ht_upsert_wide_lazy(ht, wb->hash[k], wb->buf + wb->off[k], wb->len[k], wb->nulls[k], &found);
 	}
+}
+
+#define WIDE_DICT_KEYS		4
+#define WIDE_DICT_CAP		1024
+#define WIDE_DICT_PROBE		4
+
+typedef struct WideDictEnt
+{
+	uint64		k[WIDE_DICT_KEYS];
+	uint64		nulls;
+	uint64		hash;
+	SiftAggSlot64 *slot;
+	uint32		epoch;
+} WideDictEnt;
+
+struct SiftWideDictCache
+{
+	WideDictEnt ent[WIDE_DICT_CAP];
+	uint32		epoch;
+	const SiftSaltedHT *ht;
+	uint32		ht_gen;
+	uint64		ht_cap;
+	uint64		ht_lock_at;
+	int			nk;
+	uint64		dgen[WIDE_DICT_KEYS];
+	uint32		dn[WIDE_DICT_KEYS];
+	uint32		dbytes[WIDE_DICT_KEYS];
+};
+
+bool
+sift_wide_dict_upsert(SiftWideBatch *wb, MemoryContext cx, SiftSaltedHT *ht, const int *kidx, int nk,
+					  SiftVec *const *keyvec, const uint16 *sel, uint16 n, uint64 *hash, SiftAggSlot64 **slots)
+{
+	bool		has_dict = false;
+	SiftWideDictCache *dc;
+	bool		reset = false;
+
+	if (nk < 2 || nk > WIDE_DICT_KEYS)
+		return false;
+	for (int i = 0; i < nk; i++)
+	{
+		const SiftVecType t = keyvec[kidx[i]]->type;
+
+		if (t == SVEC_DICT32)
+			has_dict = true;
+		else if (t == SVEC_STRVIEW)
+			return false;
+	}
+	if (!has_dict)
+		return false;
+	sift_ht_reserve_batch(ht, n);
+	if (wb->dcache == NULL)
+		wb->dcache = MemoryContextAllocZero(cx, sizeof(SiftWideDictCache));
+	dc = wb->dcache;
+	if (dc->epoch == 0 || dc->ht != ht || dc->ht_gen != ht->gen || dc->ht_cap != ht->capacity || dc->ht_lock_at != ht->lock_at || dc->nk != nk)
+		reset = true;
+	for (int i = 0; i < nk; i++)
+	{
+		const SiftVec *kv = keyvec[kidx[i]];
+
+		if (kv->type == SVEC_DICT32)
+		{
+			const SiftKeyDict *kd = kv->dict;
+
+			if (kd->gen == 0 || dc->dgen[i] != kd->gen || dc->dn[i] != kd->d.n || dc->dbytes[i] != kd->d.off[kd->d.n])
+				reset = true;
+		}
+	}
+	if (reset)
+	{
+		if (++dc->epoch == 0)
+		{
+			for (uint32 i = 0; i < WIDE_DICT_CAP; i++)
+				dc->ent[i].epoch = 0;
+			dc->epoch = 1;
+		}
+		dc->ht = ht;
+		dc->ht_gen = ht->gen;
+		dc->ht_cap = ht->capacity;
+		dc->ht_lock_at = ht->lock_at;
+		dc->nk = nk;
+		for (int i = 0; i < nk; i++)
+		{
+			const SiftVec *kv = keyvec[kidx[i]];
+
+			if (kv->type == SVEC_DICT32)
+			{
+				const SiftKeyDict *kd = kv->dict;
+
+				dc->dgen[i] = kd->gen;
+				dc->dn[i] = kd->d.n;
+				dc->dbytes[i] = kd->d.off[kd->d.n];
+			}
+			else
+				dc->dgen[i] = 0;
+		}
+	}
+	for (uint16 k = 0; k < n; k++)
+	{
+		const uint16 r = sel[k];
+		uint64		vals[WIDE_DICT_KEYS] = {0};
+		uint64		nulls = 0;
+		uint64		ch;
+		uint32		home;
+		WideDictEnt *hit = NULL;
+
+		for (int i = 0; i < nk; i++)
+		{
+			const SiftVec *kv = keyvec[kidx[i]];
+
+			if (!(kv->all_valid || ((kv->valid[r >> 6] >> (r & 63)) & 1)))
+				nulls |= UINT64CONST(1) << i;
+			else if (kv->type == SVEC_DICT32)
+				vals[i] = ((const uint32 *) kv->data)[r];
+			else
+				vals[i] = (uint64) sift_vec_int(kv, r);
+		}
+		ch = sift_aggk_hash1(vals[0] ^ sift_aggk_hash1(vals[1] ^ sift_aggk_hash1(vals[2] ^ vals[3] ^ nulls)));
+		home = (uint32) ch & (WIDE_DICT_CAP - 1);
+		for (uint32 p = 0; p < WIDE_DICT_PROBE; p++)
+		{
+			WideDictEnt *e = &dc->ent[(home + p) & (WIDE_DICT_CAP - 1)];
+
+			if (e->epoch != dc->epoch)
+			{
+				hit = e;
+				break;
+			}
+			if (e->nulls == nulls && e->k[0] == vals[0] && e->k[1] == vals[1] && e->k[2] == vals[2] && e->k[3] == vals[3])
+			{
+				slots[k] = e->slot;
+				hash[k] = e->hash;
+				hit = NULL;
+				goto cached;
+			}
+		}
+		{
+			size_t		at = 0;
+			uint64		gh;
+			bool		found;
+			SiftAggSlot64 *slot;
+
+			for (int i = 0; i < nk; i++)
+			{
+				const SiftVec *kv = keyvec[kidx[i]];
+
+				if ((nulls >> i) & 1)
+					continue;
+				if (kv->type == SVEC_DICT32)
+				{
+					const SiftGranuleDict *d = kv->dict;
+					const uint32 c = (uint32) vals[i];
+					const uint32 len = d->off[c + 1] - d->off[c];
+
+					batch_room(wb, at + sizeof(uint32) + len);
+					memcpy(wb->buf + at, &len, sizeof(uint32));
+					memcpy(wb->buf + at + sizeof(uint32), d->bytes + d->off[c], len);
+					at += sizeof(uint32) + len;
+				}
+				else
+				{
+					const int64 x = (int64) vals[i];
+
+					batch_room(wb, at + sizeof(int64));
+					memcpy(wb->buf + at, &x, sizeof(x));
+					at += sizeof(x);
+				}
+			}
+			gh = sift_aggk_hash1(sift_aggk_hash_bytes(wb->buf, (uint32) at) ^ nulls);
+			slot = sift_ht_upsert_wide_lazy(ht, gh, wb->buf, (uint32) at, nulls, &found);
+			if (hit == NULL)
+				hit = &dc->ent[home];
+			hit->epoch = dc->epoch;
+			hit->nulls = nulls;
+			memcpy(hit->k, vals, sizeof(vals));
+			hit->hash = gh;
+			hit->slot = slot;
+			slots[k] = slot;
+			hash[k] = gh;
+		}
+cached:;
+	}
+	return true;
 }
 
 /* The group of the null key: what sift_wide_batch_build makes of a NULL (no bytes, the null flag) */

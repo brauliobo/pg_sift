@@ -266,6 +266,36 @@ sift_clause_reads(const SiftClause *c, int vec)
 	return reads;
 }
 
+static inline uint64
+eval_int_cmp_word(SiftPredOp op, const SiftVec *v, uint32 base, uint32 lim, int64 target)
+{
+	uint64		m = 0;
+
+	if (v->type == SVEC_I64 || v->type == SVEC_NUM64)
+	{
+		const int64 *d = (const int64 *) v->data + base;
+
+		for (uint32 b = 0; b < lim; b++)
+			m |= (uint64) op_holds(op, sift_i64_cmp(d[b], target)) << b;
+		return m;
+	}
+	if (v->type == SVEC_I32)
+	{
+		const int32 *d = (const int32 *) v->data + base;
+
+		for (uint32 b = 0; b < lim; b++)
+			m |= (uint64) op_holds(op, sift_i64_cmp((int64) d[b], target)) << b;
+		return m;
+	}
+	{
+		const uint8 *d = (const uint8 *) v->data + base;
+
+		for (uint32 b = 0; b < lim; b++)
+			m |= (uint64) op_holds(op, sift_i64_cmp((int64) d[b], target)) << b;
+		return m;
+	}
+}
+
 void
 sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out)
 {
@@ -279,12 +309,59 @@ sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const 
 	{
 		const int	group = c->pred[i].group;
 		uint64		any[SIFT_VEC_WORDS] = {0};
+		uint64		live = 0;
 
 		do
 		{
 			const SiftPred *p = &c->pred[i++];
 			const SiftVec *v = vecs[p->vec];
 
+			if (p->op == SPO_IS_NULL || p->op == SPO_NOT_NULL)
+			{
+				const bool	want_nn = p->op == SPO_NOT_NULL;
+
+				for (uint32 w = 0; w < words; w++)
+				{
+					const uint64 rows = out[w] & ~any[w];
+
+					if (rows == 0)
+						continue;
+					{
+						const uint64 vm = (v->all_valid ? ~UINT64_C(0) : v->valid[w]) | (v->nan != NULL ? v->nan[w] : 0);
+
+						any[w] |= rows & (want_nn ? vm : ~vm);
+					}
+				}
+				continue;
+			}
+			if (p->kind == SPK_INT && p->op >= SPO_EQ && p->op <= SPO_GE && v->nan == NULL &&
+				(v->type == SVEC_I64 || v->type == SVEC_NUM64 || v->type == SVEC_I32 || v->type == SVEC_BOOL))
+			{
+				for (uint32 w = 0; w < words; w++)
+				{
+					const uint64 rows = (out[w] & ~any[w]) & (v->all_valid ? ~UINT64_C(0) : v->valid[w]);
+
+					if (rows == 0)
+						continue;
+					if ((rows & (rows - 1)) != 0 && __builtin_popcountll(rows) >= 12)
+					{
+						const uint32 base = 64 * w;
+						const uint32 lim = Min(64U, n_raw - base);
+
+						any[w] |= rows & eval_int_cmp_word(p->op, v, base, lim, p->i);
+					}
+					else
+					{
+						for (uint64 m = rows; m != 0; m &= m - 1)
+						{
+							const uint32 bit = pg_rightmost_one_pos64(m);
+
+							any[w] |= (uint64) op_holds(p->op, sift_i64_cmp(sift_vec_int(v, 64 * w + bit), p->i)) << bit;
+						}
+					}
+				}
+				continue;
+			}
 			for (uint32 w = 0; w < words; w++)
 				for (uint64 rows = out[w] & ~any[w]; rows != 0; rows &= rows - 1)
 				{
@@ -294,6 +371,11 @@ sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const 
 				}
 		} while (group != 0 && i < c->npred && c->pred[i].group == group);
 		for (uint32 w = 0; w < words; w++)
+		{
 			out[w] &= any[w];
+			live |= out[w];
+		}
+		if (live == 0)
+			break;
 	}
 }

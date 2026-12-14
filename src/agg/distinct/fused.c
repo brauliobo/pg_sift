@@ -123,7 +123,7 @@ table_put(SiftFusedDistinct *f, uint32 gid, uint64 val, uint64 mask, uint64 h)
 			return false;
 		i = empty_slot(f, h);
 	}
-	f->tab[i] = (SiftFusedEntry) {.val = val, .mask = mask, .gid1 = gid + 1};
+	f->tab[i] = (SiftFusedEntry) {.val = val, .mask = mask, .gid1 = gid + 1, .h32 = du_pack_h32(h)};
 	f->count++;
 	return true;
 }

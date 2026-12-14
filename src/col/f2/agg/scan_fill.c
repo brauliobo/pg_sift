@@ -115,18 +115,12 @@ sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_g
 			memcpy(v->data, cv->f + off, n * sizeof(double));
 			break;
 		case SAGG_C_TEXT:
-			if (cv->dcode != NULL && c->by_code && cv->dict->part)
-			{
-				v->type = SVEC_DICT32;
-				c->dict = (SiftDictSrc) {.gen = part_gen,.n = cv->dict->n,.off = cv->dict->off,.bytes = cv->dict->bytes};
-				v->dict = &c->dict;
-				memcpy(v->data, cv->dcode + off, n * sizeof(uint32));
-				break;
-			}
 			if (cv->dcode != NULL && c->by_code)
 			{
-				v->type = SVEC_STRVIEW;
-				text_views(v->data, cv, off, n, mask, c->is_table);
+				v->type = SVEC_DICT32;
+				c->dict = (SiftDictSrc) {.gen = cv->dict->part ? part_gen : 0,.n = cv->dict->n,.off = cv->dict->off,.bytes = cv->dict->bytes};
+				v->dict = &c->dict;
+				memcpy(v->data, cv->dcode + off, n * sizeof(uint32));
 				break;
 			}
 			if (cv->dcode != NULL)

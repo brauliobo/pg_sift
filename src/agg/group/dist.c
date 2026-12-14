@@ -604,7 +604,10 @@ group_dist_add_pair(SiftAggGroup *g, AggSet *set, uint32 slot, SiftDistinctKey *
 {
 	put_slot_prefix(g, set, k, s);
 	sift_dkey_i64(k, value);
-	sift_distinct_add_dkey(dist_of(g, set), slot, k);
+	if (g->dist_put != NULL)
+		g->dist_put(g->dist_arg, (uint32) (set - g->set), slot, k->buf, k->len);
+	else
+		sift_distinct_add_dkey(dist_of(g, set), slot, k);
 }
 
 #define add_pair(g, set, slot, k, s, value) group_dist_add_pair((g), (set), (slot), (k), (s), (value))
@@ -689,7 +692,7 @@ void
 group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argvec, uint16 n)
 {
 	const SiftAggCall *a = &g->spec->agg[j];
-	const bool	flat = g->dist_put == NULL && !dist_by_row(a);
+	const bool	flat = !dist_by_row(a);
 	SiftDu64G  *d;
 	AggDistBatch *b = g->dbatch;
 	uint32		m = 0,
@@ -710,7 +713,7 @@ group_dist_group_rows(SiftAggGroup *g, AggSet *set, int j, SiftVec *const *argve
 			group_dist_tiered_rows(g, set, j, argvec, n);
 		return;
 	}
-	d = flat ? gflat_of(g, set, (uint32) g->dslot[j]) : NULL;
+	d = (g->dist_put == NULL && flat) ? gflat_of(g, set, (uint32) g->dslot[j]) : NULL;
 	if (b == NULL)
 		b = g->dbatch = MemoryContextAllocZero(g->cx, sizeof(AggDistBatch));
 	for (uint16 k = 0; k < n; k++)

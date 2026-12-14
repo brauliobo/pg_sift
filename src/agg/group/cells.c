@@ -236,12 +236,8 @@ sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, co
 		return;
 	old = MemoryContextSwitchTo(g->cx);
 	if (filters)
-	{
 		group_filter_use(g, bs, argvec);
-		g->frows = g->nfilters > 0 ? sift_fmasks_rows(g->fmasks) : NULL;
-	}
-	else
-		g->frows = NULL;
+	g->filters_active = filters && g->nfilters > 0;
 	if (g->spec->nkeys > 0)
 		keyvec = cell_keys(g, keyvec, bs);
 	g->codes_in_flight = g->gkeys != NULL;
@@ -267,7 +263,8 @@ sift_agg_group_update_dist_batch(SiftAggGroup *g, const int *aggs, int naggs, co
 					const uint64 arms = dist_cell_arms(g, f, aggs, naggs, i);
 
 					if (arms != 0)
-						group_dist_fused_plain_arms(g, set, f, argvec[agg], arms, bs, g->frows);
+						group_dist_fused_plain_arms(g, set, f, argvec[agg], arms, bs,
+													(g->filters_active && g->fused_plan[f].fclause_mask != 0) ? sift_fmasks_rows(g->fmasks) : NULL);
 				}
 				else if (taken != 0)
 					group_dist_plain(g, set, agg, bs->n_raw, take, argvec);

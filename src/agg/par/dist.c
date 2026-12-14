@@ -163,6 +163,13 @@ plain_sink(void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len
 	uint64		value;
 
 	memcpy(&value, (const uint8 *) bytes + len - sizeof(value), sizeof(value));
+	if (o->g->dfused != NULL && o->g->dfused[slot] >= 0)
+	{
+		PlainSink	sink = {o->put, o->put_arg, slot};
+
+		put_plain(&sink, value);
+		return;
+	}
 	if (!o->flat[slot])
 		o->flat[slot] = sift_du64_create(o->g->cx, o->flush_bytes / o->g->ndist);
 	if (!sift_du64_add(o->flat[slot], &value, 1))
@@ -192,7 +199,6 @@ sift_agg_par_dist_out_new(SiftAggGroup *g, uint64 share, SiftAggRecPut put, void
 	}
 	else
 	{
-		group_dist_unfuse(g);
 		o->flat = MemoryContextAllocZero(g->cx, sizeof(*o->flat) * g->ndist);
 		sift_agg_group_scan_sink(g, plain_sink, o);
 	}
@@ -244,6 +250,7 @@ sift_agg_par_dist_new(SiftAggGroup *g)
 {
 	SiftAggParDist *d = MemoryContextAllocZero(g->cx, sizeof(SiftAggParDist));
 
+	group_dist_unfuse(g);
 	d->g = g;
 	d->in = MemoryContextAllocZero(g->cx, Max(g->ndist, 1) * sizeof(DistIn));
 	for (int k = 0; k < g->ndist; k++)

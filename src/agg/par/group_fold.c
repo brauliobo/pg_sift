@@ -307,8 +307,12 @@ local_make(ParEnv *e, const SiftAggSpec *spec, bool whole, bool scan)
 	sift_hbytes_init(&l->tail, l->cx);
 	MemoryContextSwitchTo(old);
 	if (!whole)
+	{
+		if (!scan)
+			group_dist_unfuse(l->g);
 		for (int s = 0; s < l->g->nsets; s++)
 			l->g->set[s].plain_row = false;
+	}
 #ifdef SIFT_TESTING
 	if (sift_test_phase_gate)
 		elog(LOG, "ADMIT %d %d make seg=%u owner=%s parent=%s request=" UINT64_FORMAT " grant=%zu class=%d live=%zu direct=%zu",
@@ -461,7 +465,8 @@ par_local_load(const void *local)
 		bytes += sift_agg_genkeys_bytes(g->gkeys);
 
 	if (l->scanning && g->ndist > 0)
-		bytes += l->env->lean ? sift_agg_par_dist_load(l->dist_out) : SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES;
+		bytes += group_dist_live_bytes(g) +
+			(l->env->lean ? sift_agg_par_dist_load(l->dist_out) : SIFT_DIST_CACHE_SLOTS * sizeof(*l->seen) + group_dist_dict_load(g) * SEEN_ENTRY_BYTES);
 	for (int s = 0; s < g->nsets; s++)
 		bytes += g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) + group_compact_bytes(&g->set[s]) : 0;
 	return Max(bytes, MemoryContextMemAllocated(l->cx, true)) + l->growth;
@@ -635,6 +640,18 @@ par_local_export(void *local, const SiftAggRecSink *sink)
 {
 	ParLocal   *l = local;
 
+	if (l->scanning && l->g->ndist > 0)
+	{
+		SiftAggRecPut saved_put = l->env->dist_put;
+		void	   *saved_arg = l->env->relief_arg;
+
+		l->env->dist_put = sink->put;
+		l->env->relief_arg = sink->arg;
+		for (int s = 0; s < l->g->nsets; s++)
+			group_dist_flush_set(l->g, &l->g->set[s]);
+		l->env->dist_put = saved_put;
+		l->env->relief_arg = saved_arg;
+	}
 	group_sets_settle(l->g);
 	if (sift_agg_group_may_overflow(l->g))
 		pg_atomic_write_u32(&l->env->hdr->overflow_risk, 1);

@@ -248,7 +248,7 @@ sift_dictseen_batch(SiftDictSeen *d, const SiftDictSrc *src, const uint32 *code,
 {
 	if (src->n > SIFT_DICTSEEN_MAX_CODES || src->off[src->n] > SIFT_DICTSEEN_MAX_BYTES)
 		return false;
-	if (!d->have || d->gen != src->gen)
+	if (!d->have || src->gen == 0 || d->gen != src->gen)
 	{
 		fold_part(d, emit, arg);
 		part_start(d, src);

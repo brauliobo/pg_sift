@@ -339,7 +339,14 @@ sift_agg_par_merge_part_keep(SiftAggParRun *r, void *into, uint32 part, bool kee
 {
 	MergeArg	m = {r->eng, into};
 
-	sift_radix_scan_part(r->coord, part, keep, merge_block, &m);
+	if (r->spill_reader == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(r));
+
+		r->spill_reader = sift_radix_spill_reader_new();
+		MemoryContextSwitchTo(old);
+	}
+	sift_radix_scan_part_with(r->coord, r->spill_reader, part, keep, merge_block, &m);
 #ifdef SIFT_TESTING
 	if (sift_test_phase_gate)
 		elog(LOG, "ADMIT %d %d merge part=%u keep=%d", sift_test_phase_gate, MyProcPid, part, keep);
@@ -396,6 +403,11 @@ sift_agg_par_run_publish(const SiftAggParRun *r)
 void
 sift_agg_par_run_end(SiftAggParRun *r)
 {
+	if (r->spill_reader != NULL)
+	{
+		sift_radix_spill_reader_free(r->spill_reader);
+		r->spill_reader = NULL;
+	}
 	if (r->attached)
 		pg_atomic_write_u32(&r->hdr->aborted, 1);
 	sift_agg_par_leave(r);

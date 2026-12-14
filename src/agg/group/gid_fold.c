@@ -15,9 +15,9 @@
 #include "agg/kern/int.h"
 #include "agg/kern/kern.h"
 
-/* Map touched slots[0..n-1] to dense batch group IDs 0..ng-1 and populate gid_by_row[sel[k]] = bgid; the table is twice n, so only that much of it is cleared */
+/* Map touched slots[0..n-1] to dense batch group IDs 0..ng-1, populate gid_by_row[sel[k]] = bgid, and accumulate per-group row counts in all_cnt */
 static uint32
-gid_map_ptrs(void *const *ptrs, const uint16 *sel, uint16 n, uint32 *gid_by_row, void **uniq)
+gid_map_ptrs(void *const *ptrs, const uint16 *sel, uint16 n, uint32 *gid_by_row, void **uniq, int64 *all_cnt)
 {
 	void	   *ht_ptr[2 * SIFT_VEC_LEN];
 	uint16		ht_id[2 * SIFT_VEC_LEN];
@@ -37,9 +37,15 @@ gid_map_ptrs(void *const *ptrs, const uint16 *sel, uint16 n, uint32 *gid_by_row,
 		{
 			ht_ptr[h] = p;
 			ht_id[h] = (uint16) ng;
+			all_cnt[ng] = 0;
 			uniq[ng++] = p;
 		}
-		gid_by_row[sel[k]] = ht_id[h];
+		{
+			const uint32 bg = ht_id[h];
+
+			gid_by_row[sel[k]] = bg;
+			all_cnt[bg]++;
+		}
 	}
 	return ng;
 }
@@ -93,16 +99,26 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 {
 	uint32		gid_by_row[SIFT_VEC_LEN];
 	void	   *uniq[SIFT_VEC_LEN];
+	int64		all_cnt[SIFT_VEC_LEN];
 	int64		cnt[SIFT_VEC_LEN];
 	uint16		sel_v[SIFT_VEC_LEN];
-	const uint32 ng = gid_map_ptrs((void *const *) cslots, g->sel, n, gid_by_row, uniq);
+	const uint64 *cached_valid = NULL;
+	uint16		cached_nv = 0;
+	const SiftVec *mm_vec = NULL;
+	double		fmn[SIFT_VEC_LEN],
+				fmx[SIFT_VEC_LEN];
+	int64		imn[SIFT_VEC_LEN],
+				imx[SIFT_VEC_LEN];
+	const uint32 ng = gid_map_ptrs((void *const *) cslots, g->sel, n, gid_by_row, uniq, all_cnt);
 
 	for (int j = 0; j < g->spec->naggs; j++)
 	{
 		const SiftAggCall *a = &g->spec->agg[j];
 		const SiftVec *v = argvec[j];
 		const int	wo = c->word[j];
-		uint16		nv = 0;
+		const uint16 *sel_use;
+		const int64 *cnt_use;
+		uint16		nv;
 
 		if (wo < 0)
 			continue;
@@ -114,23 +130,35 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 		}
 		if (v->all_valid)
 		{
-			memcpy(sel_v, g->sel, n * sizeof(uint16));
+			sel_use = g->sel;
+			cnt_use = all_cnt;
 			nv = n;
 		}
 		else
 		{
-			for (uint16 k = 0; k < n; k++)
-				if (is_valid(v, g->sel[k]))
-					sel_v[nv++] = g->sel[k];
+			if (v->valid != cached_valid)
+			{
+				cached_nv = 0;
+				for (uint16 k = 0; k < n; k++)
+					if (is_valid(v, g->sel[k]))
+						sel_v[cached_nv++] = g->sel[k];
+				if (cached_nv > 0)
+				{
+					memset(cnt, 0, ng * sizeof(int64));
+					sift_aggk->count_gid(cnt, gid_by_row, sel_v, cached_nv);
+				}
+				cached_valid = v->valid;
+			}
+			sel_use = sel_v;
+			cnt_use = cnt;
+			nv = cached_nv;
 		}
 		if (nv == 0)
 			continue;
-		memset(cnt, 0, ng * sizeof(int64));
-		sift_aggk->count_gid(cnt, gid_by_row, sel_v, nv);
 		if (a->kind == SAGG_COUNT)
 		{
 			for (uint32 bg = 0; bg < ng; bg++)
-				((uint64 *) uniq[bg])[wo] += (uint64) cnt[bg];
+				((uint64 *) uniq[bg])[wo] += (uint64) cnt_use[bg];
 		}
 		else if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 		{
@@ -138,15 +166,15 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 			{
 				SiftI128	sum128[SIFT_VEC_LEN];
 
-				gid_sum_i128(sum128, v, gid_by_row, sel_v, nv, ng);
+				gid_sum_i128(sum128, v, gid_by_row, sel_use, nv, ng);
 				for (uint32 bg = 0; bg < ng; bg++)
-					if (cnt[bg] > 0)
+					if (cnt_use[bg] > 0)
 					{
 						uint64	   *st = (uint64 *) uniq[bg] + wo;
 						SiftI128	acc = {st[1], (int64) st[2]};
 
 						sift_i128_add(&acc, sum128[bg]);
-						st[0] += (uint64) cnt[bg];
+						st[0] += (uint64) cnt_use[bg];
 						st[1] = acc.lo;
 						st[2] = (uint64) acc.hi;
 					}
@@ -157,15 +185,15 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 
 				memset(sum64, 0, ng * sizeof(int64));
 				if (v->type == SVEC_I32)
-					sift_aggk->sum_gid_i32(sum64, gid_by_row, v->data, sel_v, nv);
+					sift_aggk->sum_gid_i32(sum64, gid_by_row, v->data, sel_use, nv);
 				else
-					sift_aggk->sum_gid_i64(sum64, gid_by_row, v->data, sel_v, nv);
+					sift_aggk->sum_gid_i64(sum64, gid_by_row, v->data, sel_use, nv);
 				for (uint32 bg = 0; bg < ng; bg++)
-					if (cnt[bg] > 0)
+					if (cnt_use[bg] > 0)
 					{
 						uint64	   *st = (uint64 *) uniq[bg] + wo;
 
-						st[0] += (uint64) cnt[bg];
+						st[0] += (uint64) cnt_use[bg];
 						st[1] += (uint64) sum64[bg];
 					}
 			}
@@ -173,12 +201,16 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && v->type == SVEC_F64)
 		{
 			const bool	is_min = a->kind == SAGG_MIN;
-			double		fmn[SIFT_VEC_LEN],
-						fmx[SIFT_VEC_LEN];
-			const double *best = gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_v, nv, ng);
+			const double *best;
 
+			if (mm_vec != v)
+			{
+				gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_use, nv, ng);
+				mm_vec = v;
+			}
+			best = is_min ? fmn : fmx;
 			for (uint32 bg = 0; bg < ng; bg++)
-				if (cnt[bg] > 0)
+				if (cnt_use[bg] > 0)
 				{
 					uint64	   *st = (uint64 *) uniq[bg] + wo;
 					const double cand = best[bg];
@@ -187,32 +219,36 @@ group_compact_gid_fold(SiftCompact *c, SiftAggGroup *g, uint64 *const *cslots, u
 					memcpy(&cur, &st[1], sizeof(cur));
 					if (st[0] == 0 || sift_f8_takes(cand, cur, is_min))
 						memcpy(&st[1], &cand, sizeof(cand));
-					st[0] += (uint64) cnt[bg];
+					st[0] += (uint64) cnt_use[bg];
 				}
 		}
 		else if ((a->kind == SAGG_MIN || a->kind == SAGG_MAX) && v->type == SVEC_I64)
 		{
 			const bool	is_min = a->kind == SAGG_MIN;
-			int64		imn[SIFT_VEC_LEN],
-						imx[SIFT_VEC_LEN];
-			const int64 *best = gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_v, nv, ng);
+			const int64 *best;
 
+			if (mm_vec != v)
+			{
+				gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_use, nv, ng);
+				mm_vec = v;
+			}
+			best = is_min ? imn : imx;
 			for (uint32 bg = 0; bg < ng; bg++)
-				if (cnt[bg] > 0)
+				if (cnt_use[bg] > 0)
 				{
 					uint64	   *st = (uint64 *) uniq[bg] + wo;
 					const int64 cand = best[bg];
 
 					if (st[0] == 0 || (is_min ? cand < (int64) st[1] : cand > (int64) st[1]))
 						st[1] = (uint64) cand;
-					st[0] += (uint64) cnt[bg];
+					st[0] += (uint64) cnt_use[bg];
 				}
 		}
 		else
 		{
 			for (uint16 k = 0; k < nv; k++)
 			{
-				const uint16 r = sel_v[k];
+				const uint16 r = sel_use[k];
 				uint64	   *st = (uint64 *) uniq[gid_by_row[r]] + wo;
 				AggAcc		acc = {.n = (int64) st[0], .v0 = st[1]};
 
@@ -229,8 +265,19 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 {
 	uint32		gid_by_row[SIFT_VEC_LEN];
 	void	   *uniq[SIFT_VEC_LEN];
+	int64		all_cnt[SIFT_VEC_LEN];
 	int64		cnt[SIFT_VEC_LEN];
 	uint16		sel_v[SIFT_VEC_LEN];
+	int			cached_fclause = -1;
+	const uint64 *cached_valid = NULL;
+	uint16		cached_nv = 0;
+	bool		cached_cnt_ok = false;
+	int			mm_fclause = -1;
+	const SiftVec *mm_vec = NULL;
+	double		fmn[SIFT_VEC_LEN],
+				fmx[SIFT_VEC_LEN];
+	int64		imn[SIFT_VEC_LEN],
+				imx[SIFT_VEC_LEN];
 	uint32		ng = 0;
 	bool		mapped = false;
 	const bool	high_card = set->last_n >= 16 && (uint32) set->last_ng * 2 > (uint32) set->last_n;
@@ -260,89 +307,136 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			continue;
 		if (use_gid && !mapped)
 		{
-			ng = gid_map_ptrs((void *const *) g->slots, g->sel, n, gid_by_row, uniq);
+			ng = gid_map_ptrs((void *const *) g->slots, g->sel, n, gid_by_row, uniq, all_cnt);
 			set->last_ng = (uint16) ng;
 			set->last_n = n;
 			mapped = true;
 		}
 		if (use_gid && (ng * 2 <= n || (v != NULL && v->type == SVEC_F64)))
 		{
-			uint16		nv = 0;
+			const int	fc = g->filters_active ? a->fclause : 0;
+			const uint64 *vbits = (a->kind == SAGG_COUNT_STAR || v->all_valid) ? NULL : v->valid;
+			const uint16 *sel_use;
+			const int64 *cnt_use;
+			uint16		nv;
 
-			if (a->kind == SAGG_COUNT_STAR && a->fclause == 0)
+			if (fc == 0 && vbits == NULL)
 			{
-				memset(cnt, 0, ng * sizeof(int64));
-				sift_aggk->count_gid(cnt, gid_by_row, g->sel, n);
-				for (uint32 bg = 0; bg < ng; bg++)
-					((AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off))->n += cnt[bg];
-				continue;
+				sel_use = g->sel;
+				cnt_use = all_cnt;
+				nv = n;
 			}
-			for (uint16 k = 0; k < n; k++)
+			else
 			{
-				const uint16 r = g->sel[k];
+				if (fc != cached_fclause || vbits != cached_valid)
+				{
+					const uint64 *fbits = fc > 0 ? sift_fmasks_bits(g->fmasks, fc - 1) : NULL;
 
-				if (group_row_takes(g, a, r) && (a->kind == SAGG_COUNT_STAR || is_valid(v, r)))
-					sel_v[nv++] = r;
+					cached_nv = 0;
+					for (uint16 k = 0; k < n; k++)
+					{
+						const uint16 r = g->sel[k];
+
+						if ((fbits == NULL || ((fbits[r >> 6] >> (r & 63)) & 1)) &&
+							(vbits == NULL || ((vbits[r >> 6] >> (r & 63)) & 1)))
+							sel_v[cached_nv++] = r;
+					}
+					cached_fclause = fc;
+					cached_valid = vbits;
+					cached_cnt_ok = false;
+				}
+				nv = cached_nv;
+				if (nv == 0)
+					continue;
+				/* Sparse filter/null subset: direct O(nv) accumulation avoids O(ng) scratch clear */
+				if (nv < 8)
+				{
+					for (uint16 k = 0; k < nv; k++)
+					{
+						const uint16 r = sel_v[k];
+						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[gid_by_row[r]]) + off);
+
+						if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
+							acc->n++;
+						else
+							fold_row(g, a, acc, v, NULL, r);
+					}
+					continue;
+				}
+				if (!cached_cnt_ok)
+				{
+					memset(cnt, 0, ng * sizeof(int64));
+					sift_aggk->count_gid(cnt, gid_by_row, sel_v, nv);
+					cached_cnt_ok = true;
+				}
+				sel_use = sel_v;
+				cnt_use = cnt;
 			}
-			if (nv == 0)
-				continue;
-			memset(cnt, 0, ng * sizeof(int64));
-			sift_aggk->count_gid(cnt, gid_by_row, sel_v, nv);
 			if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 			{
 				for (uint32 bg = 0; bg < ng; bg++)
-					((AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off))->n += cnt[bg];
+					((AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off))->n += cnt_use[bg];
 			}
 			else if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 			{
 				SiftI128	sum128[SIFT_VEC_LEN];
 
-				gid_sum_i128(sum128, v, gid_by_row, sel_v, nv, ng);
+				gid_sum_i128(sum128, v, gid_by_row, sel_use, nv, ng);
 				for (uint32 bg = 0; bg < ng; bg++)
-					if (cnt[bg] > 0)
+					if (cnt_use[bg] > 0)
 					{
 						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 						SiftI128	s = acc_i128(acc);
 
 						sift_i128_add(&s, sum128[bg]);
 						acc_set_i128(acc, s);
-						acc->n += cnt[bg];
+						acc->n += cnt_use[bg];
 					}
 			}
 			else if (v->type == SVEC_F64)
 			{
 				const bool	is_min = a->kind == SAGG_MIN;
-				double		fmn[SIFT_VEC_LEN],
-							fmx[SIFT_VEC_LEN];
-				const double *best = gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_v, nv, ng);
+				const double *best;
 
+				if (mm_fclause != fc || mm_vec != v)
+				{
+					gid_best_f64(fmn, fmx, is_min, v, gid_by_row, sel_use, nv, ng);
+					mm_fclause = fc;
+					mm_vec = v;
+				}
+				best = is_min ? fmn : fmx;
 				for (uint32 bg = 0; bg < ng; bg++)
-					if (cnt[bg] > 0)
+					if (cnt_use[bg] > 0)
 					{
 						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 						const double cand = best[bg];
 
 						if (acc->n == 0 || sift_f8_takes(cand, acc_f64(acc), is_min))
 							acc_set_f64(acc, cand);
-						acc->n += cnt[bg];
+						acc->n += cnt_use[bg];
 					}
 			}
 			else
 			{
 				const bool	is_min = a->kind == SAGG_MIN;
-				int64		imn[SIFT_VEC_LEN],
-							imx[SIFT_VEC_LEN];
-				const int64 *best = gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_v, nv, ng);
+				const int64 *best;
 
+				if (mm_fclause != fc || mm_vec != v)
+				{
+					gid_best_i64(imn, imx, is_min, v, gid_by_row, sel_use, nv, ng);
+					mm_fclause = fc;
+					mm_vec = v;
+				}
+				best = is_min ? imn : imx;
 				for (uint32 bg = 0; bg < ng; bg++)
-					if (cnt[bg] > 0)
+					if (cnt_use[bg] > 0)
 					{
 						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 						const int64 cand = best[bg];
 
 						if (acc->n == 0 || (is_min ? cand < (int64) acc->v0 : cand > (int64) acc->v0))
 							acc->v0 = (uint64) cand;
-						acc->n += cnt[bg];
+						acc->n += cnt_use[bg];
 					}
 			}
 			continue;

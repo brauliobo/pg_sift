@@ -7,6 +7,7 @@ struct SiftFilterMasks
 {
 	MemoryContext cx;
 	int			nfilters;
+	uint16		n_raw;
 	bool		rows_valid;
 	uint64		active[SIFT_VEC_WORDS];
 	uint64	   *bits;			/* nfilters x SIFT_VEC_WORDS */
@@ -29,13 +30,17 @@ sift_fmasks_create(MemoryContext cx, int nfilters)
 void
 sift_fmasks_eval(SiftFilterMasks *m, const SiftBatchSel *bs, SiftPivotEval eval, void *ctx)
 {
-	SiftBatchIter it;
-	uint32		r;
+	const uint32 words = (bs->n_raw + 63) / 64;
 
-	memset(m->active, 0, sizeof(m->active));
-	sift_batch_iter_init(&it, bs);
-	while (sift_batch_iter_next(&it, &r))
-		m->active[r >> 6] |= UINT64_C(1) << (r & 63);
+	m->n_raw = bs->n_raw;
+	if (words > 0)
+	{
+		memcpy(m->active, bs->mask, sizeof(uint64) * words);
+		if ((bs->n_raw & 63) != 0)
+			m->active[words - 1] &= (UINT64_C(1) << (bs->n_raw & 63)) - 1;
+	}
+	if (words < SIFT_VEC_WORDS)
+		memset(m->active + words, 0, sizeof(uint64) * (SIFT_VEC_WORDS - words));
 	for (int f = 0; f < m->nfilters; f++)
 	{
 		uint64	   *b = m->bits + (size_t) f * SIFT_VEC_WORDS;
@@ -58,7 +63,9 @@ sift_fmasks_rows(SiftFilterMasks *m)
 {
 	if (!m->rows_valid)
 	{
-		for (uint32 w = 0; w < SIFT_VEC_WORDS; w++)
+		const uint32 words = (m->n_raw + 63) / 64;
+
+		for (uint32 w = 0; w < words; w++)
 		{
 			uint64		blk[64];
 

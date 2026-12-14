@@ -376,7 +376,7 @@ pair_put(SiftDu64G *d, uint32 gid, uint64 value, uint64 h)
 			return false;
 		i = empty_slot(d, h);
 	}
-	d->tab[i] = (DuPair) {.val = value,.gid1 = gid + 1};
+	d->tab[i] = (DuPair) {.val = value, .gid1 = gid + 1, .h32 = du_pack_h32(h)};
 	d->count++;
 	d->gcount[gid]++;
 	return true;
