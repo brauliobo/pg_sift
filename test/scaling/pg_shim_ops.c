@@ -147,7 +147,8 @@ errmsg(const char *fmt,...)
 int
 errmsg_internal(const char *fmt,...)
 {
-	return errmsg(fmt);
+	fprintf(stderr, "scaling harness: unexpected ereport: %s\n", fmt);
+	return 0;
 }
 
 int
