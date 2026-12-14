@@ -768,9 +768,11 @@ probe_btree_one(SiftStarLazy *lz, SiftStarDim *d, const int64 *ivals, const Sift
 	for (int k = 0; k < lz->nkeys; k++)
 	{
 		Datum		val = probe_key_datum(lz->key_typid[k], ivals[k], svals[k]);
+		int			pos = lz->idx_col[k] - 1;
 
-		ScanKeyInit(&skeys[k], lz->idx_col[k], BTEqualStrategyNumber, lz->key_eq_proc[k], val);
-		skeys[k].sk_collation = lz->key_coll[k];
+		Assert(pos >= 0 && pos < lz->nkeys);
+		ScanKeyInit(&skeys[pos], lz->idx_col[k], BTEqualStrategyNumber, lz->key_eq_proc[k], val);
+		skeys[pos].sk_collation = lz->key_coll[k];
 	}
 	if (lz->iscan == NULL)
 	{

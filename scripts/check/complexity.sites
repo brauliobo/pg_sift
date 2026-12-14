@@ -46,3 +46,4 @@ lookup-walk	src/agg/unnest/test.c	probe_main_dims	df793d57da174235	bounded by SI
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_distinct_ok	6baa61ab56dc42b2	bounded by SIFT_STAR_MAX_DIMS
 lookup-walk	src/col/f2/agg/two_preagg_comp.c	two_preagg_lookup_rows	270bd25b2462a74e	bounded by SIFT_STAR_MAX_DIMS
 lookup-walk	src/agg/star/lazy.c	sift_star_lazy_probe	c333edbbf6c17923	Open-addressing hash table lookup with load factor capped at 0.7.
+lookup-walk	src/agg/star/lazy.c	probe_btree_one	e70c6ba001d5b198	Builds at most SIFT_STAR_MAX_KEYS ScanKeys per B-tree point probe.
