@@ -374,6 +374,12 @@ evict_room(const SiftScopeBuild *b)
 	return Min((acc * 3) / 4, Max(acc > base ? acc - base : 0, acc / 4));
 }
 
+static inline bool
+l2_can_drop(const SiftScopeBuild *b)
+{
+	return !(temp_file_limit == 0 && sift_sbld_l1_meas_only(b));
+}
+
 /* The level-2 month/day tables keep what the open nodes leave of the room, down to 3/4 of it when they outgrow it; true when it dropped any */
 static bool
 fit_l2(SiftScopeBuild *b, Size room)
@@ -381,7 +387,7 @@ fit_l2(SiftScopeBuild *b, Size room)
 	const Size	left = room > b->open_live ? room - b->open_live : 0;
 	bool		dropped = false;
 
-	if (b->l2m_live <= left)
+	if (!l2_can_drop(b) || b->l2m_live <= left)
 		return false;
 	while (b->l2m_live > (left * 3) / 4 && drop_largest_l2(b))
 		dropped = true;
@@ -447,12 +453,14 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 #ifdef SIFT_TESTING
 	b->stats.before_evict = Max(b->stats.before_evict, b->live);
 #endif
-	for (;;)
+	const bool	can_drop_l2 = l2_can_drop(b);
+
+	for (uint32 iter = 0; iter < b->nactive * 2 + 1; iter++)
 	{
 		Size		room = evict_room(b);
 		bool		evicted = false;
 
-		while (b->open_live > room && flush_largest_open(b))
+		while ((b->open_live > room || (!can_drop_l2 && b->open_live + b->l2m_live > room)) && flush_largest_open(b))
 		{
 			evicted = true;
 			room = evict_room(b);
@@ -461,7 +469,7 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 			break;
 	}
 	if (b->live > b->acc_room && !cut_frees(b))
-		while (b->live > (b->acc_room * 3) / 4 && (flush_largest_open(b) || drop_largest_l2(b)))
+		while (b->live > (b->acc_room * 3) / 4 && (flush_largest_open(b) || (can_drop_l2 && drop_largest_l2(b))))
 			;
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
 	return b->live > b->acc_room;

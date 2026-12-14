@@ -25,6 +25,7 @@ typedef struct Writer
 	SiftSpool  *dead;
 	SiftSpool  *cdview;
 	uint16		child;
+	bool		cdview_started;
 } Writer;
 
 typedef struct Membership
@@ -51,7 +52,16 @@ write_page(void *arg, const SiftParPlan *page)
 	Units	   *u = w->units;
 
 	if (page->cdview_bytes > 0)
+	{
+		if (!w->cdview_started)
+		{
+			uint64		sentinel = 0;
+
+			sift_spool_write(w->cdview, &sentinel, sizeof(sentinel));
+			w->cdview_started = true;
+		}
 		sift_spool_write(w->cdview, page->cdview, page->cdview_bytes);
+	}
 	if (page->nstaged)
 		sift_spool_write(w->dead, page->staged_dead, mul_size(page->nstaged, sizeof(uint64)));
 	for (uint32 i = 0; i < page->nrefs; i++)
@@ -123,11 +133,6 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 	w.refs = sift_spool_shared(arena, &u->files, "refs");
 	w.dead = sift_spool_shared(arena, &u->files, "dead");
 	w.cdview = sift_spool_shared(arena, &u->files, "cdview");
-	{
-		uint64		sentinel = 0;
-
-		sift_spool_write(w.cdview, &sentinel, sizeof(sentinel));
-	}
 	for (int k = 0; k < pn->nsources; k++)
 	{
 		const SiftAggScanSrc *src = &pn->sources[k];

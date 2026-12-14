@@ -126,6 +126,7 @@ struct SiftEntityMonthAcc
 	uint32		npend;
 	uint32		pend_cap;
 	uint64		cur_part_id;
+	uint32		nparts_seen;
 };
 
 static inline uint64 sift_em_hash64(const EmKey *k) { return sift_fmix64((uint64) k->entity_id) ^ sift_fmix64(((uint64) (uint32) k->month_id << 1) | k->is_excl) ^ sift_fmix64(k->part_id); }

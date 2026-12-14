@@ -280,18 +280,6 @@ sift_sbld_encode_l1_node(SiftScopeBuild *b, KeyAcc *k, NodeRec *n, StringInfo bl
 	k->member_total += d->member_count;
 }
 
-static void write_l1_node(SiftScopeBuild *b, KeyAcc *k)
-{
-	NodeRec		n;
-	StringInfoData blk;
-
-	sift_sbld_encode_l1_node(b, k, &n, &blk);
-	n.block_off = b->l1pool.len;
-	sift_scpool_append(&b->l1pool, blk.data, blk.len);
-	pfree(blk.data);
-	node_append(b, &n);
-}
-
 static void
 open_node_reset(SiftScopeBuild *b, KeyAcc *k, bool release)
 {
@@ -370,11 +358,18 @@ sift_sbld_fold_l1_to_l2(SiftScopeBuild *b, KeyAcc *k)
 void
 sift_sbld_flush_l1(SiftScopeBuild *b, KeyAcc *k, bool release)
 {
+	NodeRec		n;
+	StringInfoData blk;
+
 	if (k->nrefs == 0)
 		return;
-	write_l1_node(b, k);
+	sift_sbld_encode_l1_node(b, k, &n, &blk);
 	sift_sbld_fold_l1_to_l2(b, k);
-	open_node_reset(b, k, release);
+	open_node_reset(b, k, release || (Size) MemoryContextMemAllocated(b->acc_cx, true) > b->acc_limit / 2);
+	n.block_off = b->l1pool.len;
+	sift_scpool_append(&b->l1pool, blk.data, blk.len);
+	pfree(blk.data);
+	node_append(b, &n);
 }
 
 /* ---------------------------------------------------------------------------

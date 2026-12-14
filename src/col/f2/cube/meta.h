@@ -196,19 +196,19 @@ typedef struct SiftScopeNeedMask
 
 #define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = UINT32_MAX,.dim_mask = UINT32_MAX,.map_mask = UINT32_MAX,.rollup_mask = UINT16_MAX,.dset_mask = UINT8_MAX,.distinct = true,.dim_bins = true})
 
+typedef __int128 SiftCI128_a8 __attribute__((aligned(8)));
+
 typedef struct SiftScopeLeafAgg
 {
-	uint16		zflags;
+	SiftCI128_a8 sum;
+	SiftCI128_a8 sumsq;
 	uint64		nnull;
 	int64		min, max;		/* float8 bits for a float measure; meaningful when non-NULL */
 	uint64		min_cnt, max_cnt;	/* exact multiplicities; 0 = unknown */
 	double		sum_f;
-	SiftCI128	sum;
-	SiftCI128	sumsq;
 	uint64		bin_n[5];
+	uint16		zflags;
 } SiftScopeLeafAgg;
-
-typedef __int128 SiftCI128_a8 __attribute__((aligned(8)));
 
 typedef struct SiftScopeGroupM
 {
@@ -298,11 +298,11 @@ typedef enum SiftScopeDimKind
 typedef struct SiftScopeDayEntry
 {
 	int32		day_id;
-	bool		has_time;
 	uint32		slot;
 	uint64		row_count;
 	int64		time_min, time_max;
-	uint64		time_nn, time_min_cnt, time_max_cnt;
+	uint32		time_nn, time_min_cnt, time_max_cnt;
+	bool		has_time;
 } SiftScopeDayEntry;
 
 typedef struct SiftScopeDayTable

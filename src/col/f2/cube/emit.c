@@ -169,6 +169,25 @@ sift_scope_write_months(StringInfo blk, const SiftScopeMonthTable *months, uint3
 	return dir;
 }
 
+static bool
+same_cube_inline(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b)
+{
+	StringInfoData sa,
+				sb;
+	bool		eq;
+
+	if (a->row_count != b->row_count || a->has_time != b->has_time)
+		return false;
+	initStringInfo(&sa);
+	initStringInfo(&sb);
+	sift_scube_write(&sa, a);
+	sift_scube_write(&sb, b);
+	eq = sa.len == sb.len && memcmp(sa.data, sb.data, sa.len) == 0;
+	pfree(sa.data);
+	pfree(sb.data);
+	return eq;
+}
+
 /* The level-2 block of a key: its all-time cube, the cubes of its months, their directory */
 void
 sift_l2_block_opt(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc *all,
@@ -184,7 +203,17 @@ sift_l2_block_opt(StringInfo blk, SiftScopeL2Root *root, const SiftScopeCubeAcc 
 						errhint("Narrow the timestamp range per scope key.")));
 	root->nmonths = (uint16) months->n;
 	if (months->n > 0)
-		root->month_dir_off = sift_scope_write_months(blk, months, root->all_cube_off, root->all_cube_len, opt);
+	{
+		if (opt != NULL && months->n == 1 && same_cube_inline(all, &months->e[0].cube))
+		{
+			SiftScopeMonthCell cell = {months->e[0].month_id, root->all_cube_off, root->all_cube_len};
+
+			root->month_dir_off = blk->len;
+			appendBinaryStringInfo(blk, (char *) &cell, sizeof(cell));
+		}
+		else
+			root->month_dir_off = sift_scope_write_months(blk, months, root->all_cube_off, root->all_cube_len, opt);
+	}
 }
 
 void
@@ -510,11 +539,11 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 		const uint64 cbase = src_cell_rel ? src_lo : 0;
 		StringInfoData blk;
 
+		const uint64 all_abs = (rec->root.flags & SIFT_L2_REL_OFF) != 0 ? src_lo : (uint64) rec->root.all_cube_off;
+
 		initStringInfo(&blk);
 		if (rec->root.all_cube_len > 0)
-			sift_opt_rebind_cube(&blk, sm, &sm->l2,
-								 (rec->root.flags & SIFT_L2_REL_OFF) != 0 ? src_lo : (uint64) rec->root.all_cube_off,
-								 rec->root.all_cube_len, opt);
+			sift_opt_rebind_cube(&blk, sm, &sm->l2, all_abs, rec->root.all_cube_len, opt);
 		out_root->all_cube_len = (uint32) blk.len;
 		if (rec->root.nmonths > 0)
 		{
@@ -524,12 +553,20 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 								  (uint64) rec->root.nmonths * sizeof(*cells), cells);
 			for (uint32 i = 0; i < rec->root.nmonths; i++)
 			{
-				const uint32 cat = (uint32) blk.len;
+				if (cells[i].cube_len == rec->root.all_cube_len && cbase + cells[i].cube_off == all_abs)
+				{
+					cells[i].cube_off = 0;
+					cells[i].cube_len = out_root->all_cube_len;
+				}
+				else
+				{
+					const uint32 cat = (uint32) blk.len;
 
-				if (cells[i].cube_len > 0)
-					sift_opt_rebind_cube(&blk, sm, &sm->l2, cbase + cells[i].cube_off, cells[i].cube_len, opt);
-				cells[i].cube_off = cat;
-				cells[i].cube_len = (uint32) blk.len - cat;
+					if (cells[i].cube_len > 0)
+						sift_opt_rebind_cube(&blk, sm, &sm->l2, cbase + cells[i].cube_off, cells[i].cube_len, opt);
+					cells[i].cube_off = cat;
+					cells[i].cube_len = (uint32) blk.len - cat;
+				}
 			}
 			mdir_rel = (uint32) blk.len;
 			appendBinaryStringInfo(&blk, (char *) cells, (int) (rec->root.nmonths * sizeof(*cells)));

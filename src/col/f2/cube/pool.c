@@ -134,8 +134,34 @@ sift_scpool_append(SiftScopePool *p, const void *data, uint64 len)
 	if (p->spill.file == NULL)
 	{
 		const bool	over_own = (len > p->limit || p->owned_len > p->limit - len);
-		const uint64 want_cap = over_own ? 0 : pool_next_cap(&p->bytes, len);
-		const bool	over_shared = !over_own && !pool_budget_charge(p, want_cap);
+		uint64		want_cap = over_own ? 0 : pool_next_cap(&p->bytes, len);
+		bool		over_shared = !over_own && !pool_budget_charge(p, want_cap);
+
+		if (over_shared && temp_file_limit == 0 && p->shared != NULL)
+		{
+			const uint64 need = (uint64) p->bytes.len + len + 1;
+			const uint64 cur = pool_budget_live(p->shared);
+			const uint64 max_cap = cur < p->shared->limit
+				? Min((uint64) MaxAllocSize, p->shared_held + (p->shared->limit - cur))
+				: p->shared_held;
+
+			if (need <= max_cap)
+			{
+				const uint64 step = (uint64) Max(p->bytes.maxlen, BLCKSZ) / 4;
+				const uint64 grow = Max(need, (uint64) p->bytes.maxlen + Max(step, (uint64) BLCKSZ));
+
+				want_cap = Min(max_cap, grow);
+				if (pool_budget_charge(p, want_cap))
+				{
+					MemoryContext old = MemoryContextSwitchTo(p->mcxt);
+
+					p->bytes.data = (char *) repalloc(p->bytes.data, (Size) want_cap);
+					p->bytes.maxlen = (int) want_cap;
+					MemoryContextSwitchTo(old);
+					over_shared = false;
+				}
+			}
+		}
 
 		if (over_own || over_shared)
 		{
@@ -517,7 +543,7 @@ sift_scsort_init(SiftScopeSort *s, MemoryContext cx, SiftScopePoolBudget *budget
 static void
 sort_pool(SiftScopeSort *s, SiftScopePool *p)
 {
-	sift_scpool_init_blk(p, s->cx, temp_file_limit == 0 ? s->budget->limit : BLCKSZ, BLCKSZ, 2);
+	sift_scpool_init_blk(p, s->cx, s->budget->limit, BLCKSZ, 2);
 	sift_scpool_attach_budget(p, s->budget);
 }
 

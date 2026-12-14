@@ -345,7 +345,7 @@ sift_mpost_merge_sources(const SiftScopeMergeJob *job, SiftScopePool *out_pool, 
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_merge_sources_visits, count));
 	SiftMpostAcc acc;
-	SiftScopePoolBudget budget = {SIFT_SCOPE_POOL_INLINE, 0};
+	SiftScopePoolBudget budget = {.limit = SIFT_SCOPE_POOL_INLINE};
 	bool		any = false;
 
 	*out_sec = (SiftScopeSection) {0};
@@ -464,7 +464,7 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 		else if (in_old || in_fresh)
 		{
 			SiftMpostAcc acc;
-			SiftScopePoolBudget budget = {SIFT_SCOPE_POOL_INLINE, 0};
+			SiftScopePoolBudget budget = {.limit = SIFT_SCOPE_POOL_INLINE};
 			SiftScopePool tmp_pool;
 			SiftScopeSection tmp_sec = {0};
 

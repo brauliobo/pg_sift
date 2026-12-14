@@ -551,6 +551,21 @@ em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
 	}
 }
 
+static bool
+em_part_local_sparse(const SiftEntityMonthAcc *a)
+{
+	uint64		rows = 0, ents = 0;
+
+	if (a->max_entries == UINT32_MAX || a->nparts_seen < 2 || a->cur_part_id == 0)
+		return false;
+	for (uint32 i = 0; i < a->n; i++)
+	{
+		const EmSlotHdr *h = (const EmSlotHdr *) em_slot_at(a, i);
+		if (h->k.part_id != a->cur_part_id) { rows += h->row_count; ents++; }
+	}
+	return ents >= 16 && rows < ents * (SIFT_ENT_MONTH_MIN_ROWS / 2);
+}
+
 void
 sift_em_spill(SiftEntityMonthAcc *a)
 {
@@ -559,7 +574,8 @@ sift_em_spill(SiftEntityMonthAcc *a)
 	sift_phase_visit(sift_resource_id(scope_build_members, em_spill_visits, count));
 	if (a->n == 0)
 		return;
-	if (temp_file_limit == 0 || sift_em_aborted(a) || em_too_sparse(a))
+	em_hll_union(a);
+	if (temp_file_limit == 0 || sift_em_aborted(a) || em_too_sparse(a) || em_part_local_sparse(a))
 	{
 		sift_em_drop(a);
 		return;
@@ -602,7 +618,7 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 		uint32		idx = a->ht[at] - 1;
 		EmSlotHdr  *h = (EmSlotHdr *) em_slot_at(a, idx);
 
-		if (h->k.entity_id == entity_id && h->k.month_id == month_id && h->k.is_excl == is_excl)
+		if (h->k.entity_id == entity_id && h->k.month_id == month_id && h->k.is_excl == is_excl && h->k.part_id == k.part_id)
 			return (char *) h;
 		at = (at + 1) & (a->ht_cap - 1);
 	}
@@ -630,7 +646,7 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 		const Size overhead = (Size) next_ht * sizeof(uint32) + a->dim_bytes + (Size) a->nparts * EM_PART_MEM;
 
 		if (a->n == a->cap)
-			cap = Min(a->cap == 0 ? 128U : (uint64) a->cap * 2, a->max_entries);
+			cap = Min(a->cap == 0 ? 64U : (uint64) a->cap * 2, a->max_entries);
 		/* The slots, the table and the partitions take half the budget: the dimensions of the keys grow into the rest */
 		cap = Max(Max(a->cap, 1U), Min(cap, (a->budget / 2 - Min(a->budget / 2, overhead - a->dim_bytes)) / width));
 		if (a->n > 0 && (cap == a->n || (Size) cap * width + overhead > a->budget))
@@ -696,7 +712,7 @@ sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uin
 		em_slot_add_cube(a, slot, src, map);
 }
 
-void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id) { if (a != NULL) a->cur_part_id = part_id; }
+void sift_em_set_part(SiftEntityMonthAcc *a, uint64 part_id) { if (a != NULL && a->cur_part_id != part_id) { a->cur_part_id = part_id; if (part_id != 0) a->nparts_seen++; } }
 void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src) { sift_em_add_cube_map(a, entity_id, month_id, is_excl, src, NULL); }
 
 void

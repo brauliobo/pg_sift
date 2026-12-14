@@ -86,16 +86,24 @@ sub_day_table(SiftScopeDayTable *dst, const SiftScopeDayTable *src, SiftScopeSub
 			sift_scube_leaf_bin_sub(dl, sl);
 		}
 		de->row_count -= se->row_count;
-		if (sift_time_sub(&de->has_time, &de->time_min, &de->time_max, &de->time_nn, &de->time_min_cnt, &de->time_max_cnt,
-						  se->has_time, se->time_min, se->time_max, se->time_nn, se->time_min_cnt, se->time_max_cnt, de->row_count))
 		{
-			if (time_lost != NULL)
-				*time_lost = true;
-			if (widen_days)
+			uint64		tnn = de->time_nn, tlo = de->time_min_cnt, thi = de->time_max_cnt;
+			bool		lost = sift_time_sub(&de->has_time, &de->time_min, &de->time_max, &tnn, &tlo, &thi,
+											 se->has_time, se->time_min, se->time_max, se->time_nn, se->time_min_cnt, se->time_max_cnt, de->row_count);
+
+			de->time_nn = tnn <= UINT32_MAX ? (uint32) tnn : 0;
+			de->time_min_cnt = tlo <= UINT32_MAX ? (uint32) tlo : 0;
+			de->time_max_cnt = thi <= UINT32_MAX ? (uint32) thi : 0;
+			if (lost)
 			{
-				de->time_min = sift_scope_day_start(de->day_id);
-				de->time_max = sift_scope_day_end(de->day_id) - 1;
-				de->time_min_cnt = de->time_max_cnt = 0;
+				if (time_lost != NULL)
+					*time_lost = true;
+				if (widen_days)
+				{
+					de->time_min = sift_scope_day_start(de->day_id);
+					de->time_max = sift_scope_day_end(de->day_id) - 1;
+					de->time_min_cnt = de->time_max_cnt = 0;
+				}
 			}
 		}
 	}

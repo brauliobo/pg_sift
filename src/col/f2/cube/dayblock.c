@@ -174,7 +174,7 @@ sday_slot(SiftScopeDayTable *t, int32 day_id, SiftScopeShape shape)
 		Size		stride = sizeof(*t->e) + (Size) t->shape.nmeas * sizeof(SiftScopeLeafAgg);
 		Size		old = (Size) t->cap * stride;
 
-		t->cap = t->cap == 0 ? 1 : t->cap * 2;
+		t->cap = t->cap == 0 ? 1 : (t->cap >= 256 ? t->cap + t->cap / 4 : t->cap * 2);
 		t->e = t->e == NULL ? palloc(t->cap * sizeof(*t->e)) : repalloc(t->e, t->cap * sizeof(*t->e));
 		if (t->shape.nmeas > 0)
 		{
@@ -233,7 +233,14 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 		}
 		sift_scube_leaf_add_val(&t->shape, bin_cut, l, m, de->row_count == l->nnull, r->meas[m][row]);
 	}
-	sift_time_add_one(&de->has_time, &de->time_min, &de->time_max, &de->time_nn, &de->time_min_cnt, &de->time_max_cnt, r->time[row]);
+	{
+		uint64		tnn = de->time_nn, tlo = de->time_min_cnt, thi = de->time_max_cnt;
+
+		sift_time_add_one(&de->has_time, &de->time_min, &de->time_max, &tnn, &tlo, &thi, r->time[row]);
+		de->time_nn = tnn <= UINT32_MAX ? (uint32) tnn : 0;
+		de->time_min_cnt = tlo <= UINT32_MAX ? (uint32) tlo : 0;
+		de->time_max_cnt = thi <= UINT32_MAX ? (uint32) thi : 0;
+	}
 	de->row_count++;
 }
 
@@ -264,8 +271,15 @@ sday_merge_leaves(SiftScopeDayTable *t, SiftScopeDayEntry *de, uint64 src_rows, 
 
 	sift_scube_leaves_merge(&t->shape, leaf, de->row_count, src_leaf, src_rows);
 	if (src_has_time)
-		sift_time_merge(&de->has_time, &de->time_min, &de->time_max, &de->time_nn, &de->time_min_cnt, &de->time_max_cnt,
+	{
+		uint64		tnn = de->time_nn, tlo = de->time_min_cnt, thi = de->time_max_cnt;
+
+		sift_time_merge(&de->has_time, &de->time_min, &de->time_max, &tnn, &tlo, &thi,
 						true, src_tmin, src_tmax, src_tnn, src_tmin_c, src_tmax_c);
+		de->time_nn = tnn <= UINT32_MAX ? (uint32) tnn : 0;
+		de->time_min_cnt = tlo <= UINT32_MAX ? (uint32) tlo : 0;
+		de->time_max_cnt = thi <= UINT32_MAX ? (uint32) thi : 0;
+	}
 	de->row_count += src_rows;
 }
 
