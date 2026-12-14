@@ -113,20 +113,28 @@ mpost_can_fit(const SiftMpostAcc *a, uint32 extra)
 	return true;
 }
 
+static bool
+mpost_begin_granule(SiftMpostAcc *a, uint64 part_id, const SiftScopeGranHead *h, bool has_rows)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count));
+	if (!a->active || !has_rows)
+		return false;
+	if (!mpost_can_fit(a, 1) || find_coarse(a, part_id) != NULL)
+	{
+		if (h->member.has_min_max)
+			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+		return false;
+	}
+	return true;
+}
+
 void
 sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 						const SiftScopeGranHead *h, const SiftScopeGranSource *src,
 						const SiftHomeSet *homes, MemoryContext caller)
 {
-	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count));
-	if (!a->active || h->nrows == 0 || h->member.nnull == h->nrows)
+	if (!mpost_begin_granule(a, part_id, h, h->nrows > 0 && h->member.nnull != h->nrows))
 		return;
-	if (!mpost_can_fit(a, 1) || find_coarse(a, part_id) != NULL)
-	{
-		if (h->member.has_min_max)
-			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
-		return;
-	}
 	if (h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max)
 	{
 		sift_mpost_note(a, part_id, h->member.min, gidx);
@@ -146,6 +154,7 @@ sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 	}
 	if (src != NULL && src->runs != NULL)
 	{
+		/* check-memory: allow at most SIFT_GRANULE_ROWS runs from one granule */
 		SiftEntHome *runs = palloc((Size) h->nrows * sizeof(*runs));
 		MemoryContext old = MemoryContextSwitchTo(caller);
 		uint32		nruns = src->runs(src->arg, gidx, runs);
@@ -172,15 +181,8 @@ sift_mpost_note_rows(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 	int64	   *uniq;
 	uint32		nu = 0;
 
-	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count));
-	if (!a->active || n == 0 || members == NULL)
+	if (!mpost_begin_granule(a, part_id, h, n > 0 && members != NULL))
 		return;
-	if (!mpost_can_fit(a, 1) || find_coarse(a, part_id) != NULL)
-	{
-		if (h->member.has_min_max)
-			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
-		return;
-	}
 	uniq = palloc((Size) n * sizeof(int64));
 	for (uint32 i = 0; i < n; i++)
 		if (member_null == NULL || !member_null[i])

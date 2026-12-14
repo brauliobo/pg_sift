@@ -31,9 +31,10 @@ agg/cost/card_est.c	loop	hist_cdf_le mcv_find mcv_sum sift_card_estimate sift_ca
 agg/cost/card_est.c	loop*10	estimate
 agg/cost/card_est.c	loop*2	sift_card_ndv_multi
 agg/cost/card_est.c	loop*3	backoff sift_card_scope_rows
-agg/cost/cost.c	loop	cheap_native_path dim_has_lazy_btree sift_agg_aggs_row_cost unwrap_dim_scan
+agg/cost/cost.c	loop	cheap_native_path sift_agg_aggs_row_cost unwrap_dim_scan
 agg/cost/cost.c	loop*2	sift_agg_two_shared_savings
 agg/cost/cost.c	loop*3	sift_agg_spec_ncols_read sift_agg_two_dim_cost
+agg/cost/cost.c	loop*4	dim_has_lazy_btree
 agg/cost/key_share.c	loop	plain_var sift_agg_cte_root subquery_limit
 agg/cost/lookup_guess.c	loop	lookup_counted
 agg/cost/lookup_guess.c	loop*3	sift_agg_lookups_guess
@@ -1177,7 +1178,7 @@ agg/unnest/cells_two.c	loop	cover_add spine_key_in_outer two_bin_op_of two_elem_
 agg/unnest/cells_two.c	loop*4	two_inner_ok
 agg/unnest/cells_two_dead.c	allocate loop	build_dead_lookup
 agg/unnest/cells_two_dead.c	loop	lookup_attnum lookup_var mapping_entity_dim sift_agg_two_fact_probe sift_agg_two_filter_dims_ok strip_bool_is_true
-agg/unnest/cells_two_dead.c	loop*2	collect_key_qual inspect_dead_lookup_plan sift_agg_two_dead_left_ok sift_two_bind_dead_lookup_plan sift_two_unused_left_dim
+agg/unnest/cells_two_dead.c	loop*2	collect_key_qual inspect_dead_dim_plan sift_agg_two_dead_left_ok sift_two_bind_dead_lookup_plan sift_two_unused_left_dim
 agg/unnest/elem_quals.c	allocate loop	elem_native_step
 agg/unnest/elem_quals.c	loop	input_of_joins sift_agg_unnest_elem_clause_exec
 agg/unnest/exists.c	allocate	build_tests cand_of
@@ -3825,19 +3826,22 @@ col/f2/cube/merge.c	callback loop*2	merge_entries
 col/f2/cube/merge.c	loop	find_first_root_ge merge_keys_serial
 col/f2/cube/merge.c	loop*3	merge_slices
 col/f2/cube/merge_par.c	allocate loop	stitch_shards_cb
-col/f2/cube/merge_par.c	allocate*2 loop*3	stitch_roots_and_topk
-col/f2/cube/merge_par.c	loop	key_weight shard_copy_to_write sift_scope_par_merge_worker
+col/f2/cube/merge_par.c	allocate*2 loop*3	stitch_opt_shard stitch_roots_and_topk
+col/f2/cube/merge_par.c	callback	lz4_sec_read
+col/f2/cube/merge_par.c	loop	key_weight opt_drain_year_cells shard_copy_to_write sift_scope_par_merge_worker stitch_opt_excl_dbs
 col/f2/cube/merge_par.c	loop*2	stitch_descs stitch_l1_nodes
 col/f2/cube/merge_par.c	loop*4	stitch_excl
 col/f2/cube/merge_par.c	loop*6	sift_scope_par_merge_plan
+col/f2/cube/mpost.c	allocate loop*2	sift_mpost_note_granule sift_mpost_note_rows
+col/f2/cube/native_v3_read.c	loop	sift_v3_key_months v3_key_months_cb
 col/f2/cube/object.c	allocate	topk_unpack
 col/f2/cube/object.c	allocate loop	sift_scope_excl_months
 col/f2/cube/object.c	loop	excl_find_cell excl_find_key month_cell rings_valid section_find sift_bloom_add sift_bloom_block_has sift_scope_gidx_part sift_scope_key_refs sift_scope_key_year_cube_mask sift_scope_meta_open_range sift_scope_node_refs sorted_list_has
 col/f2/cube/object.c	loop*2	sift_scope_l2_find sift_scope_node_hits_any sift_scope_root_ordinal
 col/f2/cube/object.c	loop*3	dayblocks_range_read
-col/f2/cube/opt_stream.c	allocate loop	sift_opt_get_dim_sparse sift_opt_get_one_dset sift_opt_stream_read_frame
+col/f2/cube/opt_stream.c	allocate loop	sift_opt_get_dim_sparse sift_opt_get_one_dset sift_opt_rebind_months sift_opt_stream_read_frame
 col/f2/cube/opt_stream.c	allocate loop*10	sift_opt_put_dim_sparse
-col/f2/cube/opt_stream.c	loop	get_dim_sparse_meas read_sub_lens sift_opt_dset_present_mask sift_opt_get_dset_frame sift_opt_get_group_frame sift_opt_group_present_mask sift_opt_put_dset_frame sift_opt_put_group_frame sift_opt_put_one_dset
+col/f2/cube/opt_stream.c	loop	get_dim_sparse_meas read_sub_lens sift_opt_dset_present_mask sift_opt_get_dset_frame sift_opt_get_group_frame sift_opt_group_present_mask sift_opt_put_dset_frame sift_opt_put_group_frame sift_opt_put_one_dset writer_seed_one
 col/f2/cube/opt_stream.c	loop*2	flush_sub_frames sift_opt_stream_verify
 col/f2/cube/opt_stream.c	loop*4	sift_opt_get_dim_head sift_opt_get_dim_meas_tail
 col/f2/cube/overlay.c	allocate loop	sift_scope_overlay_slice
@@ -4652,10 +4656,10 @@ col/f2/scope/cfg.c	loop*2	measure_name scope_index_reads_leaf
 col/f2/scope/cfg.c	loop*3	cfg_auto
 col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode write_payload
 col/f2/scope/chunk_cow.c	allocate loop	sift_scope_cow_open
-col/f2/scope/chunk_cow.c	allocate*3 loop*3	sift_scope_cow_plan
-col/f2/scope/chunk_cow.c	callback	read_input
-col/f2/scope/chunk_cow.c	loop	copy_local plan_payloads same_payload sift_scope_cow_link span_crc
-col/f2/scope/chunk_cow.c	loop*2	sift_scope_cow_write
+col/f2/scope/chunk_cow.c	allocate loop*3	sift_scope_cow_write
+col/f2/scope/chunk_cow.c	allocate*3 loop*4	sift_scope_cow_plan
+col/f2/scope/chunk_cow.c	callback loop*2	read_batch
+col/f2/scope/chunk_cow.c	loop	copy_local flush_batch same_payload sift_scope_cow_link span_crc
 col/f2/scope/chunk_em.c	allocate*2	emit_span
 col/f2/scope/chunk_em.c	loop	emit_raw sift_scope_em_decode sift_scope_em_pack
 col/f2/scope/chunk_em.c	loop*2	emit_entries
@@ -4674,7 +4678,7 @@ col/f2/scope/chunk_part.c	loop*6	key_off_in_sec sift_scope_preserve_stream
 col/f2/scope/chunk_part.c	loop*9	sift_scope_partition_stream_ex
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
 col/f2/scope/chunk_tree.c	allocate loop	read_em_directory
-col/f2/scope/chunk_tree.c	allocate loop*2	sift_scope_ctree_verify
+col/f2/scope/chunk_tree.c	allocate loop*3	sift_scope_ctree_verify
 col/f2/scope/chunk_tree.c	allocate*2 loop*2	opt_blob_read read_em_ranges
 col/f2/scope/chunk_tree.c	allocate*3	reader_hot_hdr_read
 col/f2/scope/chunk_tree.c	allocate*4 loop*2	reader_sub_read

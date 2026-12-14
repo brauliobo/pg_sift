@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `8407d7599cfc266d2c8fd8b7fc80cf11b710c86d15c70b47ad52094c4a95dafe`.
+Schema 1, `2fd62079d8d79e4f97678c1998efe5004d5c23bdcc3f0b83de5ed335deed33b4`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -560,7 +560,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.ckpt_v2` | `mpost_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_finish` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `mpost_local_to_global.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_local_to_global` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `mpost_note_coarse.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_note_coarse` | `scope_pair/ckpt_v2` |
-| `scope.pair.ckpt_v2` | `mpost_note_granule.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@sift_mpost_note_granule` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `mpost_note_granule.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.c@mpost_begin_granule` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `mpost_collect_pids.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.h@sift_mpost_collect_pids` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `mpost_mw_push_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost.h@sift_mpost_mw_push_block` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `decode_member_grans.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/mpost_read.c@decode_member_grans` | `scope_pair/ckpt_v2` |

@@ -347,6 +347,22 @@ flush_batch(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed,
 	}
 }
 
+static uint32
+batch_slot(const ScopeCowSpan *s)
+{
+	if (s->part_gen != 0)
+		return SIFT_SCOPE_COW_TAGS;
+	Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
+	return s->tag - SEC_SCOPE_COW_CHUNK;
+}
+
+static bool
+batch_full(uint64 pending, uint64 len)
+{
+	return pending > 0 && (pending >= SIFT_SCOPE_COW_TARGET_PACKED ||
+						   len > SIFT_SCOPE_COW_TARGET_PACKED - pending);
+}
+
 static uint64
 batch_cost(Relation rel, uint64 len)
 {
@@ -406,14 +422,11 @@ sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader
 		for (uint32 i = 0; i < dir->n; i++)
 		{
 			const ScopeCowSpan *s = &dir->spans[i];
-			uint32		t;
+			const uint32 t = batch_slot(s);
 
-			if (s->part_gen != 0)
+			if (t == SIFT_SCOPE_COW_TAGS)
 				continue;
-			Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
-			t = s->tag - SEC_SCOPE_COW_CHUNK;
-			if (pending[t] > 0 && (pending[t] >= SIFT_SCOPE_COW_TARGET_PACKED ||
-								   s->len > SIFT_SCOPE_COW_TARGET_PACKED - pending[t]))
+			if (batch_full(pending[t], s->len))
 			{
 				*cost += batch_cost(rel, pending[t]);
 				pending[t] = 0;
@@ -446,14 +459,11 @@ sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite
 	for (uint32 i = 0; i < dir->n; i++)
 	{
 		const ScopeCowSpan *s = &dir->spans[i];
-		uint32		t;
+		const uint32 t = batch_slot(s);
 
-		if (s->part_gen != 0)
+		if (t == SIFT_SCOPE_COW_TAGS)
 			continue;
-		Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
-		t = s->tag - SEC_SCOPE_COW_CHUNK;
-		if (nb[t] > 0 && (len[t] >= SIFT_SCOPE_COW_TARGET_PACKED ||
-						  s->len > SIFT_SCOPE_COW_TARGET_PACKED - len[t]))
+		if (batch_full(len[t], s->len))
 		{
 			flush_batch(rel, build, packed, dir, s->tag, idxs[t], nb[t], len[t]);
 			nb[t] = 0;

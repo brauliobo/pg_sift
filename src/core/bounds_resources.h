@@ -323,7 +323,7 @@
 	X(scope_pair_ckpt_v2_mpost_finish_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_finish.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_finish", "") \
 	X(scope_pair_ckpt_v2_mpost_local_to_global_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_local_to_global.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_local_to_global", "") \
 	X(scope_pair_ckpt_v2_mpost_note_coarse_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_note_coarse.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_note_coarse", "") \
-	X(scope_pair_ckpt_v2_mpost_note_granule_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_note_granule.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_note_granule", "") \
+	X(scope_pair_ckpt_v2_mpost_note_granule_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_note_granule.visits", NULL, "report", "col/f2/cube/mpost.c@mpost_begin_granule", "") \
 	X(scope_pair_ckpt_v2_mpost_collect_pids_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_collect_pids.visits", NULL, "report", "col/f2/cube/mpost.h@sift_mpost_collect_pids", "") \
 	X(scope_pair_ckpt_v2_mpost_mw_push_block_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_mw_push_block.visits", NULL, "report", "col/f2/cube/mpost.h@sift_mpost_mw_push_block", "") \
 	X(scope_pair_ckpt_v2_decode_member_grans_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "decode_member_grans.visits", NULL, "report", "col/f2/cube/mpost_read.c@decode_member_grans", "") \
