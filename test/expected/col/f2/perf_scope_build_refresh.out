@@ -194,36 +194,31 @@ SELECT scope_agg_ok() AS parity_dirty, scope_plan_uses_summary(false) AS plan_di
 parity_dirty|plan_dirty
 t|t
 (1 row)
--- 3d-2: Deleting 30% of one partition leaves bridge coverage that can serve reads.
+-- 3d-2: Deleting 30% of one partition folds deletions during VACUUM, triggering bounded partition-local refresh.
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_parts;
 reset_parts
 t
 (1 row)
 DELETE FROM events WHERE entity_id BETWEEN 1 AND 20 AND id % 3 = 0;
 VACUUM events;
-SELECT parts = 0 AND "full" = 0 AND last_mode = 'overlay_skipped' AND granules = 0 AS bridged_parts_deferred
+SELECT parts = 1 AND "full" = 0 AND last_mode = 'parts'
+       AND granules > 0 AND 100 * granules <= 45 * :total_granules
+       AND granules < (SELECT sum(granules) FROM sift.parts('events_ref_idx') WHERE level = 2) AS bounded_parts_reread
 FROM sift._test_f2_scope_build_stats(true);
-bridged_parts_deferred
+bounded_parts_reread
 t
 (1 row)
 SELECT scope_agg_ok() AS parity_parts, scope_plan_uses_summary(false) AS plan_parts;
 parity_parts|plan_parts
 t|t
 (1 row)
--- 3d-3: Force the bridged L2 rewrite through the incremental parts path.
+-- 3d-3: Follow-up forced refresh sees the folded partition already refreshed (no-op).
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_part_refresh;
 reset_part_refresh
 t
 (1 row)
-SELECT sift._test_f2_scope_refresh('events_ref_idx', true) = 1 AS refreshed_parts;
-refreshed_parts
-t
-(1 row)
-SELECT parts = 1 AND "full" = 0 AND last_mode = 'parts'
-       AND granules > 0 AND 100 * granules <= 45 * :total_granules
-       AND granules < (SELECT sum(granules) FROM sift.parts('events_ref_idx') WHERE level = 2) AS bounded_parts_reread
-FROM sift._test_f2_scope_build_stats(true);
-bounded_parts_reread
+SELECT sift._test_f2_scope_refresh('events_ref_idx', true) = 0 AS already_refreshed_parts;
+already_refreshed_parts
 t
 (1 row)
 SELECT scope_agg_ok() AS parity_refreshed_parts, scope_plan_uses_summary(false) AS plan_refreshed_parts;
@@ -309,10 +304,10 @@ SELECT scope_agg_ok() AS parity_combined, scope_plan_uses_summary(false) AS plan
 parity_combined|plan_combined
 t|t
 (1 row)
--- 3d-7: A new journal epoch forces the full build over all eligible parts.
+-- 3d-7: A new journal epoch with all pairs replaced forces the full build over all eligible parts.
 CREATE TEMP TABLE saved_pairs AS TABLE dim_a;
 TRUNCATE dim_a;
-INSERT INTO dim_a SELECT * FROM saved_pairs;
+INSERT INTO dim_a SELECT entity_id, grp_id + 100 FROM saved_pairs;
 DROP TABLE saved_pairs;
 SELECT (sift._test_f2_scope_build_stats(true)).last_mode IS NOT NULL AS reset_full;
 reset_full

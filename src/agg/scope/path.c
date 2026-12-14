@@ -119,7 +119,8 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	Cost		part_cost = ix == NULL ? 0 : sift_agg_parts_open_cost(0, rel, ix, opened) / opened + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
 	const Cost join = sift_agg_scope_join_cost(input_rel->cheapest_total_path, p->fact->relid) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
-	const bool	cached = ix != NULL && p->ops != NULL && p->ops->cached_open != NULL && p->ops->cached_open(ix->indexoid);
+	const bool	cached = ix != NULL && p->summary_index != NULL && p->ops != NULL &&
+		p->ops->cached_open != NULL && p->ops->cached_open(ix->indexoid);
 
 	if (ix != NULL)
 		sift_agg_scan_price(p->root, rel, ix, 0, p->scan_spec.vqual, &open, &scan);

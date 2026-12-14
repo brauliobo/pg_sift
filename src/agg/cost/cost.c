@@ -24,6 +24,7 @@
 #include "agg/cost/cost.h"
 #include "agg/ext.h"
 #include "agg/safety.h"
+#include "agg/scope/route.h"
 #include "agg/stats.h"
 #include "core/sift.h"
 #include "core/store/ops.h"
@@ -204,7 +205,7 @@ row_search(Node *n, void *context)
 Cost
 sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table)
 {
-	const bool	targeted = spec->route != NULL || spec->key_runs > 0 ||
+	const bool	targeted = (spec->route != NULL && OidIsValid(spec->route->summary_oid)) ||
 		(spec->ext != NULL && spec->ext->unnest) || root->query_level > 1;
 	const bool	cached_ok = spec->nparts == 0 && spec->marker == NULL &&
 		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
