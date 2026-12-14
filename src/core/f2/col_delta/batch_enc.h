@@ -1,5 +1,5 @@
 /*
- * table/f2/col_delta/batch_enc.h - the records of a run of rows of one part and granule written as one record (SIFT_CDENT_FLAG_BATCH).
+ * core/f2/col_delta/batch_enc.h - the records of a run of rows of one part and granule written as one record (SIFT_CDENT_FLAG_BATCH).
  *
  * A batch record is a SiftColDeltaEntryHdr (the part, the granule, the writer and the flags every row of the run shares; row_ordinal and the address are those of its first row, rec_bytes the
  * bytes of the batch) and then: the number of rows (uint16, 2 or more) and a pad uint16; the SiftColDeltaColHdr of each of the ncols columns (kinds SIFT_CELL_INT, SIFT_CELL_F8 and SIFT_CELL_STR, no
@@ -15,7 +15,7 @@
 #ifndef SIFT_TBL_F2_COL_DELTA_BATCH_ENC_H
 #define SIFT_TBL_F2_COL_DELTA_BATCH_ENC_H
 
-#include "table/f2/col_delta/col_delta.h"
+#include "core/f2/col_delta/col_delta.h"
 
 #define SIFT_CDENT_FLAG_BATCH			(UINT8_C(1) << 7)	/* the record holds the rows of a run, see above */
 #define SIFT_CDENT_BATCH_FLAGS			(SIFT_CDENT_FLAG_SUBXID | SIFT_CDENT_FLAG_HAS_TIME0 | SIFT_CDENT_FLAG_HAS_TIME1 | SIFT_CDENT_FLAG_LEAF_ADDR | SIFT_CDENT_FLAG_DIRTY_SCOPE)	/* the flags the rows of a batch may have */

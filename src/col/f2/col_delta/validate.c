@@ -27,7 +27,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/xid_cache.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
 
 /* A fixed address space that uses a resident prefix and one buffer for the rest, backed by a sparse temporary file. */

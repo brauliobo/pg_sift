@@ -21,5 +21,5 @@ src/col/f2/scope/route.c:route_meta_acquire
 src/table/f1/gscan/cache.c:fetch_sweep
 src/table/f1/store.c:cache_exit
 src/table/f1/store.c:cache_xact
-src/table/f2/col_delta/overlay.c:sift_col_delta_part_map_share
+src/core/f2/col_delta/overlay.c:sift_col_delta_part_map_share
 src/table/f2/slot.c:slot_release

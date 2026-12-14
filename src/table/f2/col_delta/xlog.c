@@ -15,7 +15,7 @@
 #include "core/damage.h"
 #include "core/f2/vm_xlog.h"
 #include "core/xlog.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/xlog.h"
 

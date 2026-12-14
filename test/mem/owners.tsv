@@ -6181,25 +6181,25 @@ table/f2/chain_cache.c	allocate*2	log_resize
 table/f2/chain_cache.c	loop	cd_entries_fit cd_index_page chain_invalidate index_reserve index_slot sift_col_delta_log_fits
 table/f2/chain_cache.c	loop*2	pd_load
 table/f2/chain_cache.c	read	stamp_read
-table/f2/col_delta/batch_enc.c	loop	recs_open_batch recs_row row_bytes row_of run_alike run_take
-table/f2/col_delta/batch_enc.c	loop*2	run_put
-table/f2/col_delta/batch_enc.c	loop*4	sift_col_delta_batch_check
+core/f2/col_delta/batch_enc.c	loop	recs_open_batch recs_row row_bytes row_of run_alike run_take
+core/f2/col_delta/batch_enc.c	loop*2	run_put
+core/f2/col_delta/batch_enc.c	loop*4	sift_col_delta_batch_check
 table/f2/col_delta/cddir_xlog.c	allocate loop	sift_col_delta_sorted_gens
 table/f2/col_delta/cddir_xlog.c	loop	sift_col_delta_view_tail
 table/f2/col_delta/cddir_xlog.c	write*2	sift_cddir_xlog_append_redo
 table/f2/col_delta/cddir_xlog.c	write*5	sift_cddir_xlog_append
-table/f2/col_delta/coalesce.c	allocate	fold_into
-table/f2/col_delta/coalesce.c	allocate loop*3	sift_col_delta_stage_coalesce
-table/f2/col_delta/coalesce.c	loop	decode_columns merge_columns
-table/f2/col_delta/col_delta.c	allocate	sift_col_delta_batch_split
-table/f2/col_delta/col_delta.c	allocate loop	part_bytes_grow sift_col_delta_stage_by_part tids_add
-table/f2/col_delta/col_delta.c	allocate*2	sift_col_delta_batch_add
-table/f2/col_delta/col_delta.c	allocate*2 loop	read_flat sift_col_delta_chain_append
-table/f2/col_delta/col_delta.c	allocate*3	sift_col_delta_stage_add
-table/f2/col_delta/col_delta.c	callback loop*2	sift_col_delta_stage_holds_in
-table/f2/col_delta/col_delta.c	loop	batch_slice bloom_of_record check_records part_slot sift_col_delta_batch_pages sift_col_delta_encode sift_col_delta_page_summary sift_col_delta_payload_bytes sift_col_delta_stage_compact sift_col_delta_stage_normalize_top sift_col_delta_stage_promote_sub tid_slot
-table/f2/col_delta/col_delta.c	loop*2	record_check
-table/f2/col_delta/col_delta.c	loop*3	drop_sub_tail
+core/f2/col_delta/coalesce.c	allocate	fold_into
+core/f2/col_delta/coalesce.c	allocate loop*3	sift_col_delta_stage_coalesce
+core/f2/col_delta/coalesce.c	loop	decode_columns merge_columns
+core/f2/col_delta/col_delta.c	allocate	sift_col_delta_batch_split
+core/f2/col_delta/col_delta.c	allocate loop	part_bytes_grow sift_col_delta_stage_by_part tids_add
+core/f2/col_delta/col_delta.c	allocate*2	sift_col_delta_batch_add
+core/f2/col_delta/col_delta.c	allocate*2 loop	read_flat sift_col_delta_chain_append
+core/f2/col_delta/col_delta.c	allocate*3	sift_col_delta_stage_add
+core/f2/col_delta/col_delta.c	callback loop*2	sift_col_delta_stage_holds_in
+core/f2/col_delta/col_delta.c	loop	batch_slice bloom_of_record check_records part_slot sift_col_delta_batch_pages sift_col_delta_encode sift_col_delta_page_summary sift_col_delta_payload_bytes sift_col_delta_stage_compact sift_col_delta_stage_normalize_top sift_col_delta_stage_promote_sub tid_slot
+core/f2/col_delta/col_delta.c	loop*2	record_check
+core/f2/col_delta/col_delta.c	loop*3	drop_sub_tail
 table/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
 table/f2/col_delta/compact.c	allocate	sift_col_delta_carry_begin sift_col_delta_fold_apply sift_col_delta_pass_begin
 table/f2/col_delta/compact.c	allocate*2	seen_patch
@@ -6258,14 +6258,14 @@ table/f2/col_delta/mapcache.c	allocate	collect_news mapcache_init slot_part_map_
 table/f2/col_delta/mapcache.c	allocate*2 loop	news_for_gen
 table/f2/col_delta/mapcache.c	loop	news_free_gens slot_build writers_merge
 table/f2/col_delta/mapcache.c	loop*2	settled_xid slot_settled_for
-table/f2/col_delta/overlay.c	allocate	collected_alloc collector_keep sift_col_delta_collector_new sift_col_delta_part_map_hold_in
-table/f2/col_delta/overlay.c	allocate loop	shrink_pool
-table/f2/col_delta/overlay.c	allocate loop*2	lay_over own_strings
-table/f2/col_delta/overlay.c	allocate*2	apply_cell collect_slot
-table/f2/col_delta/overlay.c	allocate*4 loop*2	map_of
-table/f2/col_delta/overlay.c	callback	unref_callback
-table/f2/col_delta/overlay.c	loop	collect_batch_row collect_entry collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_page sift_col_delta_collect_page_by_gen sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
-table/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
+core/f2/col_delta/overlay.c	allocate	collected_alloc collector_keep sift_col_delta_collector_new sift_col_delta_part_map_hold_in
+core/f2/col_delta/overlay.c	allocate loop	shrink_pool
+core/f2/col_delta/overlay.c	allocate loop*2	lay_over own_strings
+core/f2/col_delta/overlay.c	allocate*2	apply_cell collect_slot
+core/f2/col_delta/overlay.c	allocate*4 loop*2	map_of
+core/f2/col_delta/overlay.c	callback	unref_callback
+core/f2/col_delta/overlay.c	loop	collect_batch_row collect_entry collected_sorted first_not_before iter_init latest_only old_next sift_col_delta_build_part_map sift_col_delta_collect_page sift_col_delta_collect_page_by_gen sift_col_delta_collect_record sift_col_delta_collector_free sift_col_delta_find_row sift_col_delta_gran_map sift_col_delta_page_cut sift_col_delta_part_map_merge top_patches
+core/f2/col_delta/overlay.c	loop*3	sift_col_delta_apply_cells
 table/f2/col_delta/point.c	allocate loop	sift_col_delta_index_pages sift_col_delta_point
 table/f2/col_delta/point.c	loop	visit_page
 table/f2/col_delta/point.c	loop*2	matches

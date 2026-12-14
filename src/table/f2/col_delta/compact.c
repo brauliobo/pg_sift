@@ -14,7 +14,7 @@
 #include "common/hashfn.h"
 
 #include "core/memtrack.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 
 #include "table/f2/col_delta/fold_store.h"

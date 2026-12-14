@@ -363,7 +363,7 @@ src/table/f1/scan.c	18
 src/table/f1/seg.c	11
 src/table/f1/slot.c	9
 src/table/f2/am.c	11
-src/table/f2/col_delta/col_delta.c	20
+src/core/f2/col_delta/col_delta.c	20
 src/table/f2/col_delta/compact.c	10
 src/table/f2/col_delta/dir.c	22
 src/table/f2/col_delta/fold.c	10

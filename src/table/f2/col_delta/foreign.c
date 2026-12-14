@@ -25,7 +25,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/io.h"

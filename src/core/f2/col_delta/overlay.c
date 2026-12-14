@@ -1,5 +1,5 @@
 /*
- * table/f2/col_delta/overlay.c - what one snapshot sees of a chain of column delta pages, laid over the columns a scan decodes (table/f2/col_delta/col_delta.h).
+ * core/f2/col_delta/overlay.c - what one snapshot sees of a chain of column delta pages, laid over the columns a scan decodes (core/f2/col_delta/col_delta.h).
  *
  * A row's patches are read oldest to newest and the newest the snapshot sees of a column wins. A patch never decides whether a row exists: the deletion vector and the pending
  * deletes do, and a reader that does not see the row never asks for its patches. No server call: the snapshot is SiftColDeltaOps.
@@ -13,8 +13,8 @@
 #include "core/cmp.h"
 #include "core/host.h"
 #include "core/memtrack.h"
-#include "table/f2/col_delta/batch_enc.h"
-#include "table/f2/col_delta/col_delta.h"
+#include "core/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/col_delta.h"
 
 /* ---- the map of a part ---- */
 

@@ -28,7 +28,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "table/f2/chain_cache.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
 
 typedef struct RowIndex

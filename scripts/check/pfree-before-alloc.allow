@@ -160,10 +160,10 @@ src/table/f1/reader_read.c	wide_entry	w->bcap
 src/table/f1/reader_read.c	wide_entry	w->dcap
 src/table/f1/vacuum/vacuum.c	tid_push	d->cap
 src/table/f1/vers.c	ver_group	c->vgcap
-src/table/f2/col_delta/col_delta.c	sift_col_delta_batch_add	b->cap
-src/table/f2/col_delta/col_delta.c	sift_col_delta_stage_add	st->cap
+src/core/f2/col_delta/col_delta.c	sift_col_delta_batch_add	b->cap
+src/core/f2/col_delta/col_delta.c	sift_col_delta_stage_add	st->cap
 src/table/f2/col_delta/foreign.c	runs_push	flog->cap
-src/table/f2/col_delta/overlay.c	collect_slot	c->cap
+src/core/f2/col_delta/overlay.c	collect_slot	c->cap
 src/table/f2/fetch.c	snap_key_set	k->cap
 src/table/f2/fetch.c	snap_key_set	k->xids
 src/table/f2/vm/vm.c	partial_add	p->cap

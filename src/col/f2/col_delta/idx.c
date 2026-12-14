@@ -7,7 +7,7 @@
 #include "col/f2/pred/pred.h"
 #include "core/damage.h"
 #include "core/hash.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 
 /* ---- the records ---- */
 

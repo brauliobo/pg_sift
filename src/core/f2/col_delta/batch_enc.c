@@ -1,10 +1,10 @@
 /*
- * table/f2/col_delta/batch_enc.c - the records of a run of rows written as one (SIFT_CDENT_FLAG_BATCH, table/f2/col_delta/batch_enc.h): the encoding of a run, the check of a batch record, and the
+ * core/f2/col_delta/batch_enc.c - the records of a run of rows written as one (SIFT_CDENT_FLAG_BATCH, core/f2/col_delta/batch_enc.h): the encoding of a run, the check of a batch record, and the
  * rows of a stretch of a page as the standard records they were. Nothing here calls the server.
  */
 #include "postgres.h"
 
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 
 #define BATCH_FIXED_BYTES	((uint32) (sizeof(SiftColDeltaEntryHdr) + 2 * sizeof(uint16)))
 #define STR_AGAIN			1	/* the string of a row is that of the row before; any other string is twice its length, then its bytes */

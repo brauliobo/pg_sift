@@ -1,5 +1,5 @@
 /*
- * test/unit/table/f2/col_delta_batch.c - the records of a run of rows as one batch (table/f2/col_delta/batch_enc.c): the rows of the batches read back are the records that were fed, byte for byte
+ * test/unit/table/f2/col_delta_batch.c - the records of a run of rows as one batch (core/f2/col_delta/batch_enc.c): the rows of the batches read back are the records that were fed, byte for byte
  * and in order, whatever the mix of columns, the jumps of the rows and the size of the run; every batch passes its check and none is more than a record may be. A batch whose
  * rows step to an address the format does not have (below zero, or past the 48 bits of a block and an offset) fails its check.
  */
@@ -16,8 +16,8 @@
 
 bool		sift_test_col_delta = true;
 
-#include "table/f2/col_delta/col_delta.c"
-#include "table/f2/col_delta/batch_enc.c"
+#include "core/f2/col_delta/col_delta.c"
+#include "core/f2/col_delta/batch_enc.c"
 
 enum { MAX_RECS = 600, OUT_CAP = 64 * 1024 };
 

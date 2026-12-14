@@ -29,7 +29,7 @@
 #include "core/part_lock.h"
 #include "col/f2/vacuum/run.h"
 #include "core/u64set.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/io.h"

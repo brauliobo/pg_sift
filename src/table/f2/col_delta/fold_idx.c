@@ -8,7 +8,7 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/store/schema.h"
 #include "core/memtrack.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
 
 #define FOLD_WIN_MAX_PATCHES	2048

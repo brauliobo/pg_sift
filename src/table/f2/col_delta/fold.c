@@ -32,7 +32,7 @@
 #include "core/u64set.h"
 #include "core/wal_conflict.h"
 #include "core/xid_cache.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"

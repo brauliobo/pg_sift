@@ -21,8 +21,8 @@ pg_re_throw(void)
 }
 MemoryContext TopTransactionContext = (MemoryContext) 1;
 
-#include "table/f2/col_delta/col_delta.c"
-#include "table/f2/col_delta/batch_enc.c"
+#include "core/f2/col_delta/col_delta.c"
+#include "core/f2/col_delta/batch_enc.c"
 #include "table/f2/col_delta/flush.c"
 
 void

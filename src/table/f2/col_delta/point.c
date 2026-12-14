@@ -11,7 +11,7 @@
 #include "core/cache_lru.h"
 #include "core/hash.h"
 #include "core/page_io.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/dir.h"
 
 typedef struct PointCursor

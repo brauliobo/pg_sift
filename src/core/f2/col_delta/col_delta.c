@@ -1,5 +1,5 @@
 /*
- * table/f2/col_delta/col_delta.c - the policy, the byte format, the stage and the verdict of a modify of the per-column update pages (table/f2/col_delta/col_delta.h).
+ * core/f2/col_delta/col_delta.c - the policy, the byte format, the stage and the verdict of a modify of the per-column update pages (core/f2/col_delta/col_delta.h).
  *
  * Nothing here calls the server: the transactions a record's writer may be are asked through SiftColDeltaOps, the pages come through a SiftColDeltaPageReader, so that the whole
  * format is tested without a server (tests/col_delta_test.c).
@@ -11,8 +11,8 @@
 #include "utils/memutils.h"
 
 #include "core/memtrack.h"
-#include "table/f2/col_delta/batch_enc.h"
-#include "table/f2/col_delta/col_delta.h"
+#include "core/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"
 
 /* ---- the policy ---- */

@@ -1,5 +1,5 @@
 /*
- * test/unit/table/f2/col_delta_cap.c - boundary test for col_delta chain_pages uint16 wraparound (table/f2/col_delta/col_delta.c): appending at PG_UINT16_MAX must trip SIFT_INVARIANT
+ * test/unit/table/f2/col_delta_cap.c - boundary test for col_delta chain_pages uint16 wraparound (core/f2/col_delta/col_delta.c): appending at PG_UINT16_MAX must trip SIFT_INVARIANT
  * instead of silently wrapping a->npages and page chain_pages to 0.
  */
 #define SIFT_S49_STANDALONE 1
@@ -16,8 +16,8 @@
 
 bool		sift_test_col_delta = true;
 
-#include "table/f2/col_delta/col_delta.c"
-#include "table/f2/col_delta/batch_enc.c"
+#include "core/f2/col_delta/col_delta.c"
+#include "core/f2/col_delta/batch_enc.c"
 #include "table/f2/col_delta/dir.c"
 
 void

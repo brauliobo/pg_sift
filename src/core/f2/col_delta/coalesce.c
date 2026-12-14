@@ -1,5 +1,5 @@
 /*
- * table/f2/col_delta/coalesce.c - the records a transaction staged for one row become one, when the transaction is about to commit.
+ * core/f2/col_delta/coalesce.c - the records a transaction staged for one row become one, when the transaction is about to commit.
  *
  * A bulk UPDATE and an ON CONFLICT DO UPDATE touch many rows once, and a job that moves a row through its states touches one row many times: every record is 32 bytes and a page holds
  * about 250, so the pages of a chain (SIFT_COL_DELTA_MAX_PAGES) are spent on the same few rows. At the end of the transaction no reader can tell the commands of the writer apart (a reader of
@@ -11,7 +11,7 @@
 #include "access/xact.h"
 #include "utils/memutils.h"
 
-#include "table/f2/col_delta/col_delta.h"
+#include "core/f2/col_delta/col_delta.h"
 
 static SiftColDeltaCol
 col_of(const SiftColDeltaPatch *p)

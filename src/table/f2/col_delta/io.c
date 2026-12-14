@@ -39,7 +39,7 @@
 #include "core/worker.h"
 #include "col/f2/store/schema.h"
 #include "table/f2/chain_cache.h"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/cddir_xlog.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/col_delta/dir.h"

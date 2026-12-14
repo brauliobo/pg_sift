@@ -1,5 +1,5 @@
 /*
- * test/unit/table/f2/col_delta_tags.c - the patches of a column delta laid over the decoded cells of a granule (table/f2/col_delta/overlay.c sift_col_delta_apply_cells): the
+ * test/unit/table/f2/col_delta_tags.c - the patches of a column delta laid over the decoded cells of a granule (core/f2/col_delta/overlay.c sift_col_delta_apply_cells): the
  * tag of a patch (a wide value, an exception) reaches a column that kept no tag before, so the cell is read as what the patch wrote; a column of untagged patches gets no tags.
  */
 #define SIFT_S49_STANDALONE 1
@@ -14,7 +14,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "table/f2/col_delta/overlay.c"
+#include "core/f2/col_delta/overlay.c"
 
 #define NROWS	4
 
