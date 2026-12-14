@@ -229,6 +229,7 @@ post_open(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt, Po
 			src = sift_sr_get(sr, info->post_off, len, blob);
 			if (src != blob)
 				memcpy(blob, src, len);
+			sift_sr_unlock(sr);
 			memset(blob + len, 0, SIFT_KERN_PAD);
 		}
 	}

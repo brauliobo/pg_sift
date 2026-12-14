@@ -138,6 +138,7 @@ seg_read(SiftSegment *seg, uint64 off, size_t len, void *scratch)
 
 	if (p != scratch)
 		memcpy(scratch, p, len);
+	sift_sr_unlock(&seg->sr);
 	return scratch;
 }
 

@@ -14,6 +14,9 @@
 #include "core/f1/store/store.h"
 #include "core/f1/store/int.h"
 #include "core/limits.h"
+#ifdef SIFT_TESTING
+#include "access/xact.h"
+#endif
 
 void
 sift_sr_init(SiftStreamReader *sr, Relation index, const SiftExtent *extents, int nextents,
@@ -49,9 +52,49 @@ sift_sr_init(SiftStreamReader *sr, Relation index, const SiftExtent *extents, in
 /* blocks of this backend's segment reads that a get waited for (demand) and that read-ahead (a stream or a range read) brought in first (ahead) */
 uint64		sift_test_sr_demand = 0;
 uint64		sift_test_sr_ahead = 0;
+static int	sift_sr_active_locks = 0;
+static bool sr_lock_cb_registered = false;
+
+static void
+sr_lock_xact_cb(XactEvent event, void *arg)
+{
+	if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT)
+		sift_sr_active_locks = 0;
+}
+
+static void
+sr_lock_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg)
+{
+	if (event == SUBXACT_EVENT_ABORT_SUB)
+		sift_sr_active_locks = 0;
+}
+
+static inline void
+sr_note_lock(void)
+{
+	if (unlikely(!sr_lock_cb_registered))
+	{
+		RegisterXactCallback(sr_lock_xact_cb, NULL);
+		RegisterSubXactCallback(sr_lock_subxact_cb, NULL);
+		sr_lock_cb_registered = true;
+	}
+	sift_sr_active_locks++;
+	SIFT_INVARIANT(sift_sr_active_locks <= 8,
+				   "sift: stream reader holds %d LWLocks (limit 8)", sift_sr_active_locks);
+}
+
+static inline void
+sr_note_unlock(void)
+{
+	if (sift_sr_active_locks > 0)
+		sift_sr_active_locks--;
+}
+
 #define SR_COUNT(var, stmt) \
 	do { uint64 r0_ = pgBufferUsage.shared_blks_read; stmt; var += pgBufferUsage.shared_blks_read - r0_; } while (0)
 #else
+#define sr_note_lock() ((void) 0)
+#define sr_note_unlock() ((void) 0)
 #define SR_COUNT(var, stmt) stmt
 #endif
 
@@ -123,7 +166,10 @@ static void
 sr_unlock(SiftStreamReader *sr)
 {
 	if (sr->locked)
+	{
 		LockBuffer(sr->buf, BUFFER_LOCK_UNLOCK);
+		sr_note_unlock();
+	}
 	sr->locked = false;
 }
 
@@ -200,6 +246,7 @@ sr_copy_stream(SiftStreamReader *sr, uint32 first, uint32 end, size_t in, char *
 
 		sift_progress_page();
 		LockBuffer(buf, BUFFER_LOCK_SHARE);
+		sr_note_lock();
 		sift_store_check_page(sr->index, buf, SIFT_PT_DATA, sr->gen);
 		page = BufferGetPage(buf);
 		if (in + n > SiftPageGetUsed(page))
@@ -208,11 +255,13 @@ sr_copy_stream(SiftStreamReader *sr, uint32 first, uint32 end, size_t in, char *
 			BlockNumber blk = BufferGetBlockNumber(buf);
 
 			UnlockReleaseBuffer(buf);
+			sr_note_unlock();
 			read_stream_end(stream);
 			corrupt(sr->index, "Read past the %u written bytes of block %u (segment %llu).", used, blk, ULL(sr->gen));
 		}
 		memcpy(dst, SiftPageGetData(page) + in, n);
 		UnlockReleaseBuffer(buf);
+		sr_note_unlock();
 		dst += n;
 		len -= n;
 		in = 0;
@@ -401,6 +450,7 @@ sr_bytes(SiftStreamReader *sr, uint32 lpage, size_t in, size_t len)
 	{
 		LockBuffer(sr->buf, BUFFER_LOCK_SHARE);
 		sr->locked = true;
+		sr_note_lock();
 		sift_store_check_page(sr->index, sr->buf, SIFT_PT_DATA, sr->gen);
 	}
 	page = BufferGetPage(sr->buf);
@@ -437,8 +487,7 @@ sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch)
 		return sr_bytes(sr, lpage, in, len);
 	reads = pgBufferUsage.shared_blks_read;
 	memcpy(dst, sr_bytes(sr, lpage++, in, SIFT_PAGE_PAYLOAD - in), SIFT_PAGE_PAYLOAD - in);
-	LockBuffer(sr->buf, BUFFER_LOCK_UNLOCK);
-	sr->locked = false;
+	sr_unlock(sr);
 	dst += SIFT_PAGE_PAYLOAD - in;
 	len -= SIFT_PAGE_PAYLOAD - in;
 	/* the first page waited for the device, or the range is long (and no stream of the scan brings it): the rest comes in one stream and is copied from it */
@@ -454,8 +503,7 @@ sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch)
 		size_t		n = Min(len, SIFT_PAGE_PAYLOAD);
 
 		memcpy(dst, sr_bytes(sr, lpage++, 0, n), n);
-		LockBuffer(sr->buf, BUFFER_LOCK_UNLOCK);
-		sr->locked = false;
+		sr_unlock(sr);
 		CHECK_FOR_INTERRUPTS();
 		dst += n;
 		len -= n;
@@ -507,9 +555,7 @@ sift_sr_prefetch(SiftStreamReader *sr, uint64 off, uint64 len)
 void
 sift_sr_unlock(SiftStreamReader *sr)
 {
-	if (sr->locked)
-		LockBuffer(sr->buf, BUFFER_LOCK_UNLOCK);
-	sr->locked = false;
+	sr_unlock(sr);
 }
 
 void

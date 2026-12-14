@@ -85,6 +85,7 @@ sift_dict_open_fmt(SiftStreamReader *sr, const SiftSegHeaderData *hdr, bool fmt6
 			}
 		}
 	}
+	sift_sr_unlock(sr);
 	return d;
 }
 
@@ -98,6 +99,7 @@ read_idx(SiftDict *d, uint64 b)
 
 		if (src != &e64)
 			memcpy(&e64, src, sizeof(e64));
+		sift_sr_unlock(d->sr);
 		return e64;
 	}
 	else
@@ -107,6 +109,7 @@ read_idx(SiftDict *d, uint64 b)
 
 		if (src != &e)
 			memcpy(&e, src, sizeof(e));
+		sift_sr_unlock(d->sr);
 		return (SiftDictIdx64) {e.prefix, e.block_off, e.slot_base, 0};
 	}
 }
@@ -138,6 +141,7 @@ block_begin(SiftDict *d, uint64 off, uint32 slot_base, DictBlock *block, MemoryC
 	src = sift_sr_get(d->sr, d->dict_off + off, len, buf);
 	if (src != buf)
 		memcpy(buf, src, len);
+	sift_sr_unlock(d->sr);
 	it->end = buf + len;
 	it->left = buf[2] & ~(SIFT_DICT_PACKED | SIFT_DICT_POS2);
 	it->packed = (buf[2] & SIFT_DICT_PACKED) != 0;

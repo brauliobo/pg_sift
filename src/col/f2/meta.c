@@ -678,7 +678,9 @@ build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint3
 	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
 	m = SIFT_COL_META(p0);
 	m->common = (SiftMetaCommon) {.magic = SIFT_MAGIC,.format_major = SIFT_FORMAT2_MAJOR,.format_minor = minor,.am_kind = am,
-	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_L1_COUNT | (tail_backed ? (SIFT_COMPAT_PART_TAIL | SIFT_F23_PTAL_V2) : 0) | (am == SIFT_AM_SCOPE ? SIFT_F23_SCOPE_NATIVE : 0),
+	.compat_flags = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_L1_COUNT |
+		(tail_backed ? (SIFT_COMPAT_PART_TAIL | (minor >= SIFT_F2_FMT_2_3 ? SIFT_F23_PTAL_V2 : 0)) : 0) |
+		(am == SIFT_AM_SCOPE ? SIFT_F23_SCOPE_NATIVE : 0),
 	.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2 | (minor >= SIFT_F2_FMT_2_1 ? SIFT_ROCOMPAT_PREAGG_EXTREMA : 0)};
 	if (am == SIFT_AM_COL || am == SIFT_AM_TABLE)
 	{

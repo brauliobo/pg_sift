@@ -169,7 +169,7 @@ enable_measure_only(Relation rel, uint32 smeta_flags)
 	minor = sift_meta_resolve_minor(rel);
 	if (smeta_flags & SIFT_SMETA_NATIVE_V3)
 		add |= SIFT_F23_SCOPE_NATIVE;
-	if (minor >= SIFT_F2_FMT_2_1 || (add & SIFT_F23_SCOPE_NATIVE))
+	if (minor >= SIFT_F2_FMT_2_3 || (add & SIFT_F23_SCOPE_NATIVE))
 	{
 		add |= SIFT_F23_PAIR_JOURNAL;
 		if (minor < SIFT_F2_FMT_2_3 || (sift_col_meta_read(rel).common.compat_flags & add) != add)
@@ -556,7 +556,7 @@ write_root(Relation rel, int ord, SiftScopeWrite *packed, ScopeChunkReader *old,
 	root.hdr.owner_gen = gen;
 	root.hdr.first_gen = sift_manifest_new_gen(rel, root.hdr.nextents);
 	root.extents = palloc0(root.hdr.nextents * sizeof(*root.extents));
-	if (sift_meta_resolve_minor(rel) < SIFT_F2_FMT_2_3 ||
+	if (sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_3 &&
 		(sift_col_meta_read(rel).common.compat_flags & SIFT_F23_PAIR_JOURNAL) == 0)
 		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_PAIR_JOURNAL);
 	for (uint32 c = 0; c < tree.nchunks; c++)

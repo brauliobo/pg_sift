@@ -357,12 +357,10 @@ sift_mf_stamp_change(SiftColMetaPageData *m, const Change *ch)
 		m->total_l0 += ch->d_l0;
 	if (ch->set_scopes)
 		m->scope_dir_blk = ch->scope_dir_blk, m->nscopes = ch->nscopes, m->scope_dir_gen = ch->scope_dir_gen;
-	m->common.compat_flags |= (ch->set_cd_dir ? (SIFT_COMPAT_COL_DELTA_DIR | SIFT_F23_CDDIR_V2) : 0) |
+	m->common.compat_flags |= (ch->set_cd_dir ? (SIFT_COMPAT_COL_DELTA_DIR | (m->common.format_minor >= SIFT_F2_FMT_2_3 ? SIFT_F23_CDDIR_V2 : 0)) : 0) |
 		(ch->set_part_tail ? SIFT_COMPAT_PART_TAIL : 0) |
-		(ch->set_ptal_v2 ? SIFT_F23_PTAL_V2 : 0) |
+		(ch->set_ptal_v2 && m->common.format_minor >= SIFT_F2_FMT_2_3 ? SIFT_F23_PTAL_V2 : 0) |
 		(sift_meta_is_f21(&m->common) ? SIFT_F21_LOG_MANIFEST : 0);
-	if (ch->set_cd_dir && m->common.format_minor < SIFT_F2_FMT_2_3)
-		m->common.format_minor = SIFT_F2_FMT_2_3;
 	if (ch->set_tier)
 		sift_mf_apply_tier(m, ch);
 	m->oldest_active_xid = sift_mf_older_active(m->oldest_active_xid, ch->new_min_xid);
@@ -407,7 +405,9 @@ sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, Sift
 		v.col_delta = e->new_col_delta;
 		v.has_col_delta = sift_col_delta_anchor_has_chain(&v.col_delta);
 		ch->new_min_xid = sift_mf_older_active(ch->new_min_xid, v.col_delta.min_xid);
-		if ((v.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 && !(t->meta.common.compat_flags & SIFT_COMPAT_COL_DELTA_DIR))
+		if ((v.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 &&
+			(!(t->meta.common.compat_flags & SIFT_COMPAT_COL_DELTA_DIR) ||
+			 (t->meta.common.format_minor >= SIFT_F2_FMT_2_3 && !(t->meta.common.compat_flags & SIFT_F23_CDDIR_V2))))
 			ch->set_cd_dir = true;
 	}
 	if (v.has_col_delta && ent->nparts == 0)
@@ -437,7 +437,7 @@ sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, Sift
 		sift_mf_note_tail_bump(ch, ent->part_id);
 	if (!(t->meta.common.compat_flags & SIFT_COMPAT_PART_TAIL))
 		ch->set_part_tail = true;
-	if (need && !(t->meta.common.compat_flags & SIFT_F23_PTAL_V2))
+	if (need && t->meta.common.format_minor >= SIFT_F2_FMT_2_3 && !(t->meta.common.compat_flags & SIFT_F23_PTAL_V2))
 		ch->set_ptal_v2 = true;
 }
 

@@ -498,7 +498,7 @@ sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *str
 	SiftDvQPage q[MAX_GENERIC_XLOG_PAGES];
 	int			nq = 0;
 
-	if (n > 0)
+	if (n > 0 && sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_3)
 		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_DV_V2);
 	for (int i = 0; i < n; i++)
 	{
