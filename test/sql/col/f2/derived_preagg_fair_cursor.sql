@@ -75,7 +75,7 @@ SELECT 'initial', pg_temp.exact_parity(:'lookup_q'), pg_temp.derived_clean('fact
 	dirty_granules = 0 FROM sift.status('facts_pa');
 
 -- Test 1: 1-granule budget commits completed granule batch without losing work.
-UPDATE dim_mappings SET label = 'v1_1' WHERE id = 1;
+UPDATE dim_mappings SET label = 'updated_1' WHERE id = 1;
 CREATE TEMP TABLE before_one AS SELECT part_gen FROM sift.parts('facts_pa');
 SELECT sift.stats_reset() \g /dev/null
 SELECT more, busy FROM pg_temp.step('facts_pa', 10, 67108863) \gset s1_

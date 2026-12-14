@@ -259,6 +259,7 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	SiftScopeDirty *dirty = NULL;
 	const bool	parts = diff->nretired > 0 || diff->nadded > 0;
 	uint32		nd = 0;
+	uint32		nd_members = 0;
 	int64	   *part_keys = NULL;
 	uint32		npart_keys = 0;
 	bool	   *chunk_dirty = NULL;
@@ -267,7 +268,8 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 	{
 		int64	   *members = memcpy(palloc(changed->n * sizeof(int64)), changed->keys, changed->n * sizeof(int64));
 
-		nd = sift_scope_dirty_fast(old, pm, members, sorted_members(members, changed->n), &dirty);
+		nd_members = sorted_members(members, changed->n);
+		nd = sift_scope_dirty_fast(old, pm, members, nd_members, &dirty);
 		pfree(members);
 	}
 	spec->dirty_keys_out = parts ? &part_keys : NULL;
@@ -295,6 +297,9 @@ refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePair
 		sift_f2_scope_refreshes.dirty++;
 		SIFT_SCOPE_NOTE("dirty", true);
 	}
+	if (parts)
+		SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(sift_f2_scope_decoded_partition_count());
+	SIFT_SCOPE_NOTE_DIRTY((parts && part_keys != NULL) ? npart_keys : nd, nd_members);
 	if (old->chunk_reader != NULL && (!parts || part_keys != NULL))
 	{
 		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
@@ -460,6 +465,8 @@ rebuild_full(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeC
 	ref = sift_f2s_build_one(heap, rel, store, &cfg, mr, snap);
 	sift_f2_scope_refreshes.full++;
 	SIFT_SCOPE_NOTE("full", false);
+	SIFT_SCOPE_NOTE_FULL_BUILD("full");
+	SIFT_SCOPE_NOTE_REBUILT_PARTITIONS((uint64) mr->n);
 #ifdef SIFT_TESTING
 	if (ref.flags & SIFT_SCOPEREF_ACTIVE)
 		elog(DEBUG1, "sift test: rebuilt scope %d in index \"%s\"", base->ord, RelationGetRelationName(rel));
@@ -535,12 +542,18 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		!sift_f2s_map_cuts_match(base, &old->map_meas) || !sift_f2s_lists_buckets_match(store, base, old) ||
 		((old->hdr.flags & SIFT_SMETA_DSETS) != 0) != (cfg.shape.ndsets > 0) ||
 		sift_scope_dset_filter_meas(old) != (cfg.shape.ndsets >= 2 ? cfg.dset_filter_meas : -1))
+	{
+		SIFT_SCOPE_NOTE_FALLBACK_REASON("schema_mismatch");
 		return false;
+	}
 	sift_f2s_diff_parts(rel, old, mr, &diff);
 	if (!sift_f2s_refresh_edits(owner, base->ord, old, snap, member_cap, &changed, &edits))
 	{
 		if (!checkpoint_diff_pairs(storage, heap, store, &cfg, snap, old, &changed, &pairs))
+		{
+			SIFT_SCOPE_NOTE_FALLBACK_REASON("journal_unavailable");
 			return false;
+		}
 		from_ckpt = true;
 	}
 	if (!from_ckpt && summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
@@ -549,7 +562,7 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 		sift_f2s_lineage_try_handoff(storage, rel, old, &diff, ref, summary))
 		return true;
 	if (!from_ckpt && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
-		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired) &&
+		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, NULL) &&
 		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		SIFT_SCOPE_NOTE("overlay_skipped", false);
@@ -561,9 +574,21 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	{
 		if (pairs != NULL)
 			sift_spm_free(pairs);
+		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_kept_rows");
 		return false;
 	}
-	return sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary);
+	if (!sift_f2s_refresh_write(storage, heap, store, &cfg, mr, snap, old, &diff, &changed, pairs, ref, summary))
+	{
+		SIFT_SCOPE_NOTE_FALLBACK_REASON("write_fallback");
+		return false;
+	}
+#ifdef SIFT_TESTING
+	uint64 folded_rows = 0;
+
+	if (sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired, &folded_rows))
+		SIFT_SCOPE_NOTE_FOLDED_ROWS(folded_rows);
+#endif
+	return true;
 }
 
 SiftScopeRefreshResult
@@ -605,7 +630,10 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 	if (!sift_f2s_buildable(heap, rel, store, base, mr, snap))
 		return ref;
 	if (!sift_f2s_object(rel, base->ord, &old, SIFT_SMETA_OPEN_NO_CACHE_PUT))
+	{
+		SIFT_SCOPE_NOTE_FALLBACK_REASON("no_previous");
 		return rebuild_full(heap, rel, store, base, mr, snap);
+	}
 	patched = refresh_incremental(&storage, heap, store, base, mr, snap, &old, mode, &ref, NULL);
 	if (!patched && old.hdr.schema_hash == store->schema->hash && !cfg.explicit_rings)
 	{

@@ -980,6 +980,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 		{
 			collect_objects(&bo, ldr, &pool->phase, sh, ldr->parts, sh->nparticipants);
 			sift_f2_scope_refreshes.par_workers = sh->nparticipants - 1;
+			SIFT_SCOPE_NOTE_PAR_WORKERS(sh->nparticipants - 1);
 		}
 	}
 	PG_FINALLY();

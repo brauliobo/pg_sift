@@ -321,8 +321,15 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		cfg.report_progress = info != NULL;
 		ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &record.part);
 		result = ref.flags & SIFT_SCOPEREF_ACTIVE ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
-		if (old != NULL && result == SIFT_SCOPE_REFRESH_READY)
-			sift_f2_scope_refreshes.full++;
+		if (result == SIFT_SCOPE_REFRESH_READY)
+		{
+			SIFT_SCOPE_NOTE_FULL_BUILD(old == NULL ? "initial" : "fallback");
+#ifdef SIFT_TESTING
+			SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(parts.n > 0 ? (uint64) parts.n : sift_f2_scope_decoded_partition_count());
+#endif
+			if (old != NULL)
+				sift_f2_scope_refreshes.full++;
+		}
 	}
 	UnregisterSnapshot(snap);
 	if (result == SIFT_SCOPE_REFRESH_DEFERRED)

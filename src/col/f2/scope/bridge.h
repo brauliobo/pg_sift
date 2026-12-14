@@ -76,4 +76,8 @@ extern bool sift_f2s_bridge_is_replacement(const void *owner, uint64 part_gen);
 extern void sift_f2s_bridge_mark_unnamed(const void *owner, MemoryContext cx, const SiftPartDesc *desc, uint64 part_id, const struct SiftPendDelIndex *dead);
 extern const SiftBridgeUnnamed *sift_f2s_bridge_unnamed(const void *owner, uint32 *n);
 
+#ifdef SIFT_TESTING
+extern int	sift_f2s_bridge_drop_part(Relation rel, uint64 part_id);
+#endif
+
 #endif							/* SIFT_F2_SCOPE_BRIDGE_H */

@@ -1,6 +1,7 @@
 /* check-memory: allow-allocs lineage buffers are bounded by compaction source count and dict remap cap */
 #include "core/host.h"
 #include "core/bounds.h"
+#include "core/u64set.h"
 
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/lineage.h"
@@ -416,21 +417,16 @@ sift_compact_lineage_read(Relation rel, const SiftPart *part, SiftCompactLineage
 	}
 }
 
-int
-sift_compact_lineage_source_gens(Relation rel, const SiftPart *part, uint64 **gens_out)
+void
+sift_compact_lineage_source_gens(Relation rel, const SiftPart *part, SiftU64Set *gens)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_source_gens_visits, count));
 	SiftCompactLineageView view;
-	uint64	   *gens;
 
-	*gens_out = NULL;
-	if (!sift_compact_lineage_read(rel, part, &view) || view.hdr.nsources == 0)
-		return 0;
-	gens = palloc_array(uint64, view.hdr.nsources);
+	if (!sift_compact_lineage_read(rel, part, &view))
+		return;
 	for (uint32 i = 0; i < view.hdr.nsources; i++)
-		gens[i] = view.sources[i].src_gen;
-	*gens_out = gens;
-	return (int) view.hdr.nsources;
+		(void) sift_u64set_add(gens, view.sources[i].src_gen);
 }
 
 const uint32 *

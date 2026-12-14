@@ -1,5 +1,6 @@
 #include "postgres.h"
 #include "core/bounds.h"
+#include "core/u64set.h"
 
 #include "access/transam.h"
 #include "access/genam.h"
@@ -808,9 +809,7 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, retain_superseded_visits, count));
 	SiftDerivedLedger *cur = &build->ledger;
-	uint64	   *retain = NULL;
-	int			nretain = 0,
-				cap = 0;
+	SiftU64Set	retain;
 	SiftSpool  *merged;
 	int			i = 0,
 				j = 0,
@@ -820,6 +819,7 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 	bool		have_a = false,
 				have_b = false;
 
+	sift_u64set_init(&retain, 0);
 	sift_spool_rewind(pending);
 	for (uint64 d = 0; d < sift_spool_len(pending); d += sizeof(SiftDerivedSourcePart))
 	{
@@ -829,32 +829,13 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		MemoryContext tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift retain lineage");
 		MemoryContext old = MemoryContextSwitchTo(tmp);
 		SiftPart   *part = sift_part_open_desc(base_rel, &source.part, source.part_id);
-		uint64	   *gens = NULL;
-		int			ng = sift_compact_lineage_source_gens(base_rel, part, &gens);
 
+		sift_compact_lineage_source_gens(base_rel, part, &retain);
 		MemoryContextSwitchTo(old);
-		for (int k = 0; k < ng; k++)
-		{
-			if (nretain == cap)
-			{
-				cap = Max(cap * 2, 16);
-				retain = retain != NULL ? repalloc_array(retain, uint64, cap) : palloc_array(uint64, cap);
-			}
-			retain[nretain++] = gens[k];
-		}
 		MemoryContextDelete(tmp);
 	}
-	if (nretain == 0)
+	if (retain.n == 0)
 		return;
-	qsort(retain, nretain, sizeof(*retain), sift_cmp_u64);
-	{
-		int			u = 1;
-
-		for (int k = 1; k < nretain; k++)
-			if (retain[k] != retain[u - 1])
-				retain[u++] = retain[k];
-		nretain = u;
-	}
 	merged = sift_spool_budget(build->budget / 16);
 	sift_spool_rewind(cur->output->records);
 	while (i < cur->n || have_b || j < previous->n)
@@ -868,7 +849,7 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		{
 			sift_derived_get(previous, j++, &b);
 			if (b.link.src_gen != SIFT_DERIVED_GLOBAL_GEN &&
-				bsearch(&b.link.src_gen, retain, nretain, sizeof(*retain), sift_cmp_u64) != NULL)
+				sift_u64set_has(&retain, b.link.src_gen))
 			{
 				b.link.flags |= SIFT_DERIVED_RETAINED;
 				have_b = true;
@@ -895,7 +876,7 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 	sift_spool_close(cur->output->records);
 	cur->output->records = merged;
 	cur->n = out_n;
-	pfree(retain);
+	sift_u64set_free(&retain);
 }
 
 

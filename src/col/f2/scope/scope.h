@@ -229,13 +229,41 @@ extern SiftScopeBuildStats sift_f2_scope_last_build;
 extern void sift_f2_scope_note_qual(void);
 extern void sift_f2_scope_note(const char *mode, bool built);
 extern void sift_f2_scope_note_validated(void);
+extern void sift_f2_scope_note_fallback_reason(const char *reason);
+extern void sift_f2_scope_note_full_build(const char *reason);
+extern void sift_f2_scope_note_decoded(uint64 part_id, uint64 nrows);
+extern void sift_f2_scope_note_metadata_swap(void);
+extern void sift_f2_scope_note_folded_rows(uint64 nrows);
+extern void sift_f2_scope_note_rebuilt_partitions(uint64 nparts);
+extern uint64 sift_f2_scope_decoded_partition_count(void);
+extern void sift_f2_scope_note_dirty(uint64 nkeys, uint64 nmembers);
+extern void sift_f2_scope_note_lineage_replay(uint64 nevents);
+extern void sift_f2_scope_note_par_workers(int nworkers);
 #define SIFT_SCOPE_BUILD_STATS		(&sift_f2_scope_last_build)
 #define SIFT_SCOPE_NOTE(mode, built) sift_f2_scope_note(mode, built)
 #define SIFT_SCOPE_NOTE_VALIDATED() sift_f2_scope_note_validated()
+#define SIFT_SCOPE_NOTE_FALLBACK_REASON(reason) sift_f2_scope_note_fallback_reason(reason)
+#define SIFT_SCOPE_NOTE_FULL_BUILD(reason) sift_f2_scope_note_full_build(reason)
+#define SIFT_SCOPE_NOTE_DECODED(part_id, nrows) sift_f2_scope_note_decoded((part_id), (nrows))
+#define SIFT_SCOPE_NOTE_METADATA_SWAP() sift_f2_scope_note_metadata_swap()
+#define SIFT_SCOPE_NOTE_FOLDED_ROWS(nrows) sift_f2_scope_note_folded_rows(nrows)
+#define SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(nparts) sift_f2_scope_note_rebuilt_partitions(nparts)
+#define SIFT_SCOPE_NOTE_DIRTY(nkeys, nmembers) sift_f2_scope_note_dirty((nkeys), (nmembers))
+#define SIFT_SCOPE_NOTE_LINEAGE_REPLAY(nevents) sift_f2_scope_note_lineage_replay(nevents)
+#define SIFT_SCOPE_NOTE_PAR_WORKERS(nworkers) sift_f2_scope_note_par_workers(nworkers)
 #else
 #define SIFT_SCOPE_BUILD_STATS		NULL
 #define SIFT_SCOPE_NOTE(mode, built) ((void) 0)
 #define SIFT_SCOPE_NOTE_VALIDATED() ((void) 0)
+#define SIFT_SCOPE_NOTE_FALLBACK_REASON(reason) ((void) 0)
+#define SIFT_SCOPE_NOTE_FULL_BUILD(reason) ((void) 0)
+#define SIFT_SCOPE_NOTE_DECODED(part_id, nrows) ((void) 0)
+#define SIFT_SCOPE_NOTE_METADATA_SWAP() ((void) 0)
+#define SIFT_SCOPE_NOTE_FOLDED_ROWS(nrows) ((void) 0)
+#define SIFT_SCOPE_NOTE_REBUILT_PARTITIONS(nparts) ((void) 0)
+#define SIFT_SCOPE_NOTE_DIRTY(nkeys, nmembers) ((void) 0)
+#define SIFT_SCOPE_NOTE_LINEAGE_REPLAY(nevents) ((void) 0)
+#define SIFT_SCOPE_NOTE_PAR_WORKERS(nworkers) ((void) 0)
 #endif
 extern void sift_f2_scope_close(SiftF2Scope *sc);
 /* The rings of a summary the cache lent are readable: a statement that reads cubes only never unpacks them; false when the section is damaged */

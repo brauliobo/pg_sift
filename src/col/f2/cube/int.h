@@ -955,4 +955,19 @@ sift_dset_norm(SiftScopeDSet *s)
 	s->n = s->sorted = u;
 }
 
+#ifdef SIFT_TESTING
+static inline void
+sift_scope_internal_rebuild(SiftScopeBuildStats *stats, const char *reason)
+{
+	if (stats)
+	{
+		stats->internal_full_rebuilds++;
+		stats->internal_rebuild_reason = reason;
+	}
+}
+#define SIFT_SCOPE_INTERNAL_REBUILD(stats, reason) sift_scope_internal_rebuild(stats, reason)
+#else
+#define SIFT_SCOPE_INTERNAL_REBUILD(stats, reason) ((void) (reason))
+#endif
+
 #endif							/* SIFT_COL_SCOPE_INT_H */

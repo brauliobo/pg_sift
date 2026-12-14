@@ -536,6 +536,8 @@ sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 	{
 		*ref = sift_f2s_write_object(storage, old->hdr.scope_ord, &out, 0, old->hdr.nkeys, new_hdr.flags,
 									 (ScopeChunkReader *) old->chunk_reader, chunk_dirty, false, summary, started);
+		SIFT_SCOPE_NOTE_METADATA_SWAP();
+		SIFT_SCOPE_NOTE_LINEAGE_REPLAY(diff->nadded);
 		SIFT_SCOPE_NOTE("handoff", false);
 	}
 

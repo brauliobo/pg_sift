@@ -24,7 +24,6 @@
 #include "core/steps.h"
 #include "core/u64set.h"
 
-#define LINEAGE_COPY_CHUNK		32768
 
 void
 sift_f2s_lineage_fold_add(SiftLineageFoldBuf *buf, uint64 old_gen, uint64 tid,
@@ -239,10 +238,8 @@ sift_f2s_lineage_prepare(Relation rel, uint64 part_id,
 		prep.old_ext = sift_part_blocks(old_part, &prep.nold_ext);
 		if (raw != NULL && !parse_lineage_bytes(raw, len, &prev))
 		{
-			if (prev.events != NULL)
-				pfree(prev.events);
-			pfree(raw);
-			memset(&prev, 0, sizeof(prev));
+			prev.raw = raw;
+			sift_f2s_lineage_free(&prev);
 		}
 		if (prev.hdr.next_seq > next_hdr.next_seq)
 			next_hdr.next_seq = prev.hdr.next_seq;
@@ -382,23 +379,31 @@ sift_f2s_lineage_abort(Relation rel, SiftLineagePrepared *prep)
 }
 
 bool
-sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired)
+sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows)
 {
 	SiftLineageLog log;
 	bool		folded = false;
 
 	if (nretired == 0 || !sift_f2s_lineage_read(rel, &log))
 		return false;
-	for (uint16 i = 0; i < log.hdr.nevents && !folded; i++)
+	for (uint16 i = 0; i < log.hdr.nevents && (rows != NULL || !folded); i++)
 	{
 		const SiftLineageEvent *ev = &log.events[i];
 
+		bool matched = false;
+
 		if (!(ev->hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW)))
 			continue;
-		for (uint16 j = 0; j < ev->hdr.nold && !folded; j++)
-			for (uint32 k = 0; k < nretired && !folded; k++)
+		for (uint16 j = 0; j < ev->hdr.nold && !matched; j++)
+			for (uint32 k = 0; k < nretired && !matched; k++)
 				if (ev->old_parts[j].part_gen == retired[k])
-					folded = true;
+					matched = true;
+		if (matched)
+		{
+			folded = true;
+			if (rows != NULL)
+				*rows += ev->hdr.nfolded_del + ev->hdr.nfolded_upd;
+		}
 	}
 	sift_f2s_lineage_free(&log);
 	return folded;

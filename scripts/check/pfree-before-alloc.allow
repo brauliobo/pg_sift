@@ -128,8 +128,6 @@ src/col/f2/l0/stage.c	tid_htab_alloc	st->tid_htab
 src/col/f2/l0/stage_part.c	part_htab_rebuild	st->part_htab
 src/col/f2/pin_win.c	slab_for	sl->slab
 src/col/f2/pin_win.c	slab_for	sl->slab_cap
-src/col/f2/scope/bridge.c	sift_f2s_bridge_mark_replacements	set->cap
-src/col/f2/scope/bridge.c	sift_f2s_bridge_mark_unnamed	set->unnamed_cap
 src/col/f2/scope/slot.c	granule_excl_mode	x->rows
 src/col/f2/tier/curl.c	grow_append	a->x->grow_cap
 src/col/f2/tier/sigv4.c	buf_add	b->cap

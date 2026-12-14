@@ -671,6 +671,8 @@ col/f2/compact/hybrid_point.c
 col/f2/compact/hybrid_splice.c
 col/f2/compact/hybrid_write.c
 col/f2/compact/join.c
+col/f2/compact/lineage.c
+col/f2/compact/lineage.h
 col/f2/compact/merge.c
 col/f2/compact/merge.h
 col/f2/compact/neighbours.c
@@ -742,6 +744,9 @@ col/f2/cube/object.c
 col/f2/cube/overlay.c
 col/f2/cube/overlay.h
 col/f2/cube/pairmap.c
+col/f2/cube/part_contrib.bounds.def
+col/f2/cube/part_contrib.c
+col/f2/cube/part_contrib.h
 col/f2/cube/pool.c
 col/f2/cube/probe.h
 col/f2/cube/record.h
@@ -824,6 +829,7 @@ col/f2/journal.h
 col/f2/journal_connect.bounds.def
 col/f2/journal_create.c
 col/f2/journal_hold.h
+col/f2/journal_lookup.c
 col/f2/journal_slot.h
 col/f2/journal_update.bounds.def
 col/f2/key_sig.c
@@ -868,6 +874,9 @@ col/f2/lookup/cache.h
 col/f2/lookup/decl.c
 col/f2/lookup/decl.h
 col/f2/lookup/depend.c
+col/f2/lookup/deps.bounds.def
+col/f2/lookup/deps.c
+col/f2/lookup/deps.h
 col/f2/lookup/probe.c
 col/f2/lookup/read.c
 col/f2/lookup/sec.h
@@ -913,6 +922,9 @@ col/f2/preagg/am.c
 col/f2/preagg/am.h
 col/f2/preagg/build_index.c
 col/f2/preagg/build_stream.h
+col/f2/preagg/cd_stamp.c
+col/f2/preagg/cd_stamp.h
+col/f2/preagg/compact_merge.bounds.def
 col/f2/preagg/decl.c
 col/f2/preagg/delta.c
 col/f2/preagg/delta.h
@@ -922,6 +934,7 @@ col/f2/preagg/elem.c
 col/f2/preagg/elem.h
 col/f2/preagg/engine.c
 col/f2/preagg/engine.h
+col/f2/preagg/granule_delta.bounds.def
 col/f2/preagg/image.c
 col/f2/preagg/image.h
 col/f2/preagg/index_range.c
@@ -938,6 +951,8 @@ col/f2/preagg/quantile.h
 col/f2/preagg/sketch.c
 col/f2/preagg/sketch.h
 col/f2/preagg/spec.c
+col/f2/preagg/stats_test.c
+col/f2/preagg/stats_test.h
 col/f2/preagg/test.c
 col/f2/preagg/v2.c
 col/f2/preagg/v2.h
@@ -995,8 +1010,10 @@ col/f2/scan/zones.c
 col/f2/scope/added.c
 col/f2/scope/added_keys.c
 col/f2/scope/am.c
+col/f2/scope/bridge.bounds.def
 col/f2/scope/bridge.c
 col/f2/scope/bridge.h
+col/f2/scope/bridge_skip.c
 col/f2/scope/build.c
 col/f2/scope/build_fused.c
 col/f2/scope/build_fused_int.h
@@ -1033,6 +1050,9 @@ col/f2/scope/hot_cache_layout.h
 col/f2/scope/incremental.bounds.def
 col/f2/scope/int.h
 col/f2/scope/join.bounds.def
+col/f2/scope/lineage.c
+col/f2/scope/lineage.h
+col/f2/scope/lineage_handoff.c
 col/f2/scope/list_meas.c
 col/f2/scope/list_meas.h
 col/f2/scope/lz4file.c

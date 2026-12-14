@@ -270,6 +270,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 		sift_f2s_maps_decode(p, s, &v, at, mask.map_mask, r);
 		sift_f2s_lists_decode(p, s, &v, at, mask.map_mask, r);
 	}
+	SIFT_SCOPE_NOTE_DECODED(s->part_id, r->n);
 }
 
 static void

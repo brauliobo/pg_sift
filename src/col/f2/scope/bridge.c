@@ -662,6 +662,7 @@ bridge_chain_live(BridgeCoverage *c, uint64 gen, uint32 hop)
 		return false;
 	if (!sift_u64set_add(&c->walked, inputs[0].part_gen))
 		return true;
+	SIFT_SCOPE_NOTE_LINEAGE_REPLAY(1);
 	for (uint32 i = 0; i < nnew; i++)
 	{
 		sift_u64set_add(&c->replacements, outputs[i]);
@@ -825,7 +826,7 @@ sift_f2s_bridge_build_begin(Relation rel)
 	if (s == NULL || nbuild_holds >= (int) lengthof(build_holds))
 		return -1;
 	if (!build_exit_registered)
-		before_shmem_exit(bridge_build_exit_cb, 0), build_exit_registered = true;
+		sift_shm_register_before_exit(bridge_build_exit_cb, 0), build_exit_registered = true;
 	BridgeStripe *st = stripe_of(s, &loc);
 	sift_shm_lock(&st->lock);
 	bridge_reap_dead_builds(st);
@@ -874,3 +875,30 @@ sift_f2s_bridge_build_end(int slot, bool defer_to_xact)
 		}
 	bridge_build_release_slot(slot);
 }
+
+#ifdef SIFT_TESTING
+int
+sift_f2s_bridge_drop_part(Relation rel, uint64 part_id)
+{
+	BridgeShm  *s = bridge_get(false);
+	BridgeStripe *st;
+	int			dropped = 0;
+
+	if (s == NULL)
+		return 0;
+	st = stripe_of(s, &rel->rd_locator);
+	sift_shm_lock(&st->lock);
+	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
+	{
+		BridgeEntry *e = &st->entries[i];
+
+		if (e->in_use && RelFileLocatorEquals(e->locator, rel->rd_locator) && e->part_id == part_id)
+		{
+			e->in_use = false;
+			dropped++;
+		}
+	}
+	sift_shm_unlock(&st->lock);
+	return dropped;
+}
+#endif

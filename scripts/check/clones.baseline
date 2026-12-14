@@ -286,7 +286,6 @@ src/col/f2/pull_prune.c	11
 src/col/f2/rowbuf/rowbuf.h	8
 src/col/f2/scan/sparse_part.c	8
 src/col/f2/scan/stride.c	8
-src/col/f2/scope/bridge.c	16
 src/col/f2/scope/build_fused_par.c	40
 src/col/f2/scope/chunk_pack.c	32
 src/col/f2/scope/chunk_part.c	124

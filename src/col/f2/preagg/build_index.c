@@ -351,8 +351,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInpu
 	SiftSecInput sections[5] = {sec};
 	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID,.level = desc->level,.ncols = spec->plan.ncols,
 		.nrows = rows,.ngranules = !by_granule && sec.tag == SEC_PREAGG ? 1 : ng,
-		.sections = sections,.nsections = 1,.inline_extent_cap = -1};
-	in.granule_rows = input->part->hdr.granule_rows;
+		.sections = sections,.nsections = 1,.granule_rows = input->part->hdr.granule_rows,.inline_extent_cap = -1};
 	record.part.ngranules = in.ngranules;
 	if (sec.data != NULL)
 	{
@@ -360,6 +359,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInpu
 			record.link.flags |= SIFT_DERIVED_BATCH_DV;
 		if (!by_granule && partials.data != NULL)
 		{
+			SIFT_INVARIANT(in.nsections < lengthof(sections), "append rollup partials to the cube sections");
 			sections[in.nsections++] = partials;
 			record.link.flags |= SIFT_DERIVED_PART_PARTIALS;
 		}
@@ -370,6 +370,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInpu
 
 			if (cd_data != NULL)
 			{
+				SIFT_INVARIANT(in.nsections < lengthof(sections), "append column delta stamps to the cube sections");
 				sections[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_CD_STAMPS, .data = cd_data, .len = cd_len};
 				record.link.flags |= SIFT_DERIVED_BATCH_CD;
 			}

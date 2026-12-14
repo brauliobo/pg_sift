@@ -605,6 +605,8 @@ typedef struct SiftScopeBuildStats
 	uint64		peak_live;		/* the most bytes the accumulators held at the end of a granule, after eviction and spill */
 #ifdef SIFT_TESTING
 	uint64		before_evict;
+	uint64		internal_full_rebuilds;
+	const char *internal_rebuild_reason;
 #endif
 	uint64		runs;			/* the initial runs written to temporary files, including the tail */
 	uint64		between_granules;	/* cuts between granules */

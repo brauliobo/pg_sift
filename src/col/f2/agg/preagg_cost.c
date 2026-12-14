@@ -173,7 +173,7 @@ cost_facts(Relation heap, Relation index, Relation base, PreaggCostMemo *local)
 SiftDerivedPreaggCost
 sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity)
 {
-	PreaggCostMemo local;
+	PreaggCostMemo local = {0};
 	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
 	const SiftPreaggIndexSpec *definition = facts->definition;
 	SiftDerivedPreaggCost cost = {.rows = rows};

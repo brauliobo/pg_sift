@@ -187,4 +187,4 @@ WHERE phase_id = 'col.preagg.compact_merge' AND unit = 'count' AND resource_id I
     'rewrite_granule_run.visits',
     'preagg_index_merge.visits');
 
-DROP EXTENSION pg_sift_test CASCADE;
+DROP EXTENSION pg_sift_test, pg_sift;

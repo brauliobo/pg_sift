@@ -504,8 +504,14 @@ pcw_push_entry(SiftPartContribWriter *w, uint32 key_ord, uint64 part_id, uint64 
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcw_push_entry_visits, count));
 	if (w->nentries == w->cap)
 	{
-		w->cap = w->cap ? w->cap * 2 : 64;
-		w->entries = w->entries ? repalloc(w->entries, sizeof(e) * w->cap) : MemoryContextAlloc(w->cx, sizeof(e) * w->cap);
+		const uint32 limit = MaxAllocSize / sizeof(e);
+		const uint32 cap = w->cap ? Min(w->cap * 2, limit) : 64;
+
+		if (w->nentries == limit)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many partition contributions for one scope"),
+				errhint("Reduce the number of partitions per scope key.")));
+		w->entries = w->entries ? repalloc(w->entries, sizeof(e) * cap) : MemoryContextAlloc(w->cx, sizeof(e) * cap);
+		w->cap = cap;
 	}
 	w->entries[w->nentries++] = e;
 }

@@ -4574,7 +4574,7 @@ col/f2/scope/am.c	loop*2	sift_scope_am_release_superseded
 col/f2/scope/am.c	sql	sift_scope_handler
 col/f2/scope/bridge.c	allocate*2 loop*2	bridge_chain_live
 col/f2/scope/bridge.c	allocate*3 loop*3	sift_f2s_bridge_deletes
-col/f2/scope/bridge.c	loop	bridge_init sift_f2s_lineage_consumer_begin sift_f2s_lineage_has_consumers
+col/f2/scope/bridge.c	loop	bridge_init sift_f2s_bridge_drop_part sift_f2s_lineage_consumer_begin sift_f2s_lineage_has_consumers
 col/f2/scope/bridge.c	loop*2	bridge_reap_dead mark_summary sift_f2s_bridge_coverage sift_f2s_bridge_fence
 col/f2/scope/bridge.c	loop*3	bridge_input_extents sift_f2s_bridge_lookup
 col/f2/scope/bridge.c	loop*8	sift_f2s_bridge_prune
@@ -4714,12 +4714,12 @@ col/f2/scope/lineage.c	allocate loop	parse_lineage_bytes
 col/f2/scope/lineage.c	allocate loop*6	sift_f2s_lineage_prepare
 col/f2/scope/lineage.c	allocate*2	sift_f2s_lineage_fold_add
 col/f2/scope/lineage.c	allocate*2 loop*5	sift_f2s_lineage_prune
-col/f2/scope/lineage.c	loop	collect_summary_gens find_lineage_ref sift_f2s_foreach_summary write_lineage_log
+col/f2/scope/lineage.c	loop	collect_summary_gens sift_f2s_foreach_summary write_lineage_log
 col/f2/scope/lineage.c	loop*3	sift_f2s_lineage_has_folded
 col/f2/scope/lineage_handoff.c	allocate*2 loop	sift_f2s_lineage_try_handoff
 col/f2/scope/lineage_handoff.c	allocate*2 loop*3	rewrite_l1_section
 col/f2/scope/lineage_handoff.c	allocate*2 loop*4	rewrite_topk_section
-col/f2/scope/lineage_handoff.c	allocate*3 loop*15	plan_handoff_map
+col/f2/scope/lineage_handoff.c	allocate*3 loop*13	plan_handoff_map
 col/f2/scope/lineage_handoff.c	loop	copy_section_stream rewrite_l0_section
 col/f2/scope/list_meas.c	allocate	read_chunk_tags
 col/f2/scope/list_meas.c	allocate loop*2	collect_enum_granules

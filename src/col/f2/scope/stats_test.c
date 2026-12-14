@@ -1,16 +1,52 @@
 /*
  * col/f2/scope/stats_test.c - test-only telemetry of the scope summaries this backend built and refreshed (scope.h SIFT_SCOPE_NOTE): the counters of the builders summed over the
- * serial builds and refreshes, the refreshes by mode, the overlays that served without a rewrite, the validation passes of concurrent builds, and the mode of the last one.
+ * serial builds and refreshes, the refreshes by mode, the overlays that served without a rewrite, the validation passes of concurrent builds, the mode of the last one, and the
+ * per-refresh breakdown (full_builds including internal cube rebuilds, rebuild_reason, decoded_rows_by_partition, metadata_swaps, folded_rows_applied, rebuilt_partitions,
+ * dirty_keys, dirty_members, lineage_events_replayed, parallel_workers_launched).
  */
 #include "postgres.h"
 
 #ifdef SIFT_TESTING
 
+#include "access/relation.h"
 #include "funcapi.h"
+#include "lib/stringinfo.h"
+#include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/jsonb.h"
 
+#include "col/f2/compact/compact.h"
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/scope.h"
+#include "col/f2/test_int.h"
+#include "core/catname.h"
+#include "core/horizon.h"
 #include "core/host.h"
+
+#define SCOPE_PART_DECODE_CAP 256
+
+typedef struct ScopePartDecode
+{
+	uint64		part_id;
+	int64		rows;
+} ScopePartDecode;
+
+typedef struct ScopeRefreshTelemetry
+{
+	int64		full_builds;
+	const char *rebuild_reason;
+	const char *pending_reason;
+	ScopePartDecode part_decodes[SCOPE_PART_DECODE_CAP];
+	int			npart_decodes;
+	int64		part_decodes_overflow;
+	int64		metadata_swaps;
+	int64		folded_rows_applied;
+	int64		rebuilt_partitions;
+	int64		dirty_keys;
+	int64		dirty_members;
+	int64		lineage_events_replayed;
+	int64		parallel_workers_launched;
+} ScopeRefreshTelemetry;
 
 typedef struct ScopeTestStats
 {
@@ -25,6 +61,7 @@ typedef struct ScopeTestStats
 SiftScopeBuildStats sift_f2_scope_last_build;
 
 static ScopeTestStats totals = {.last_mode = "none"};
+static ScopeRefreshTelemetry refresh_totals = {.rebuild_reason = "none"};
 
 static void
 add_build(SiftScopeBuildStats *to, const SiftScopeBuildStats *s)
@@ -49,7 +86,15 @@ void
 sift_f2_scope_note(const char *mode, bool built)
 {
 	if (built)
+	{
+		if (sift_f2_scope_last_build.internal_full_rebuilds > 0)
+		{
+			refresh_totals.full_builds += (int64) sift_f2_scope_last_build.internal_full_rebuilds;
+			if (sift_f2_scope_last_build.internal_rebuild_reason != NULL)
+				refresh_totals.rebuild_reason = sift_f2_scope_last_build.internal_rebuild_reason;
+		}
 		add_build(&totals.build, &sift_f2_scope_last_build);
+	}
 	memset(&sift_f2_scope_last_build, 0, sizeof(sift_f2_scope_last_build));
 	if (strcmp(mode, "overlay_skipped") == 0)
 		totals.overlay_skipped++;
@@ -66,6 +111,138 @@ void
 sift_f2_scope_note_qual(void)
 {
 	totals.qual_calls++;
+}
+
+void
+sift_f2_scope_note_fallback_reason(const char *reason)
+{
+	refresh_totals.pending_reason = reason;
+}
+
+void
+sift_f2_scope_note_full_build(const char *reason)
+{
+	refresh_totals.full_builds++;
+	if (refresh_totals.pending_reason != NULL)
+	{
+		refresh_totals.rebuild_reason = refresh_totals.pending_reason;
+		refresh_totals.pending_reason = NULL;
+	}
+	else if (reason != NULL)
+		refresh_totals.rebuild_reason = reason;
+	else
+		refresh_totals.rebuild_reason = "full";
+}
+
+void
+sift_f2_scope_note_decoded(uint64 part_id, uint64 nrows)
+{
+	if (nrows == 0)
+		return;
+	for (int i = 0; i < refresh_totals.npart_decodes; i++)
+	{
+		if (refresh_totals.part_decodes[i].part_id == part_id)
+		{
+			refresh_totals.part_decodes[i].rows += (int64) nrows;
+			return;
+		}
+	}
+	if (refresh_totals.npart_decodes < SCOPE_PART_DECODE_CAP)
+	{
+		refresh_totals.part_decodes[refresh_totals.npart_decodes++] = (ScopePartDecode) {
+			.part_id = part_id,
+			.rows = (int64) nrows
+		};
+	}
+	else
+		refresh_totals.part_decodes_overflow += (int64) nrows;
+}
+
+void
+sift_f2_scope_note_metadata_swap(void)
+{
+	refresh_totals.metadata_swaps++;
+}
+
+void
+sift_f2_scope_note_folded_rows(uint64 nrows)
+{
+	refresh_totals.folded_rows_applied += (int64) nrows;
+}
+
+void
+sift_f2_scope_note_rebuilt_partitions(uint64 nparts)
+{
+	refresh_totals.rebuilt_partitions += (int64) nparts;
+}
+
+uint64
+sift_f2_scope_decoded_partition_count(void)
+{
+	return (uint64) refresh_totals.npart_decodes;
+}
+
+void
+sift_f2_scope_note_dirty(uint64 nkeys, uint64 nmembers)
+{
+	refresh_totals.dirty_keys += (int64) nkeys;
+	refresh_totals.dirty_members += (int64) nmembers;
+}
+
+void
+sift_f2_scope_note_lineage_replay(uint64 nevents)
+{
+	refresh_totals.lineage_events_replayed += (int64) nevents;
+}
+
+void
+sift_f2_scope_note_par_workers(int nworkers)
+{
+	if (nworkers > 0)
+		refresh_totals.parallel_workers_launched += (int64) nworkers;
+}
+
+static int
+cmp_part_decode(const void *a, const void *b)
+{
+	const ScopePartDecode *x = (const ScopePartDecode *) a;
+	const ScopePartDecode *y = (const ScopePartDecode *) b;
+
+	return x->part_id < y->part_id ? -1 : x->part_id > y->part_id;
+}
+
+static Datum
+format_decoded_by_partition(void)
+{
+	ScopePartDecode sorted[SCOPE_PART_DECODE_CAP];
+	StringInfoData out;
+	bool		first = true;
+
+	initStringInfo(&out);
+	appendStringInfoChar(&out, '{');
+	if (refresh_totals.npart_decodes > 0)
+	{
+		memcpy(sorted, refresh_totals.part_decodes, (Size) refresh_totals.npart_decodes * sizeof(ScopePartDecode));
+		qsort(sorted, (Size) refresh_totals.npart_decodes, sizeof(ScopePartDecode), cmp_part_decode);
+		for (int i = 0; i < refresh_totals.npart_decodes; i++)
+		{
+			if (!first)
+				appendStringInfoChar(&out, ',');
+			first = false;
+			appendStringInfo(&out, "\"%llu\":%lld",
+							 (unsigned long long) sorted[i].part_id,
+							 (long long) sorted[i].rows);
+		}
+	}
+	if (refresh_totals.part_decodes_overflow > 0)
+	{
+		if (!first)
+			appendStringInfoChar(&out, ',');
+		appendStringInfo(&out, "\"overflow\":%lld",
+						 (long long) refresh_totals.part_decodes_overflow);
+	}
+	appendStringInfoChar(&out, '}');
+	return DirectFunctionCall1(jsonb_in, CStringGetDatum(out.data));
 }
 
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_build_stats);
@@ -110,6 +287,72 @@ sift_test_f2_scope_build_stats(PG_FUNCTION_ARGS)
 	if (PG_GETARG_BOOL(0))
 		totals = (ScopeTestStats) {.base = sift_f2_scope_refreshes,.last_mode = "none"};
 	PG_RETURN_DATUM(HeapTupleGetDatum(tup));
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh_stats);
+
+/* (reset): refresh telemetry since the last reset, resetting after reading when true */
+Datum
+sift_test_f2_scope_refresh_stats(PG_FUNCTION_ARGS)
+{
+	TupleDesc	desc;
+	Datum		v[10];
+	bool		nulls[10] = {false};
+	HeapTuple	tup;
+
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
+	v[0] = Int64GetDatum(refresh_totals.full_builds);
+	v[1] = CStringGetTextDatum(refresh_totals.rebuild_reason != NULL ? refresh_totals.rebuild_reason : "none");
+	v[2] = format_decoded_by_partition();
+	v[3] = Int64GetDatum(refresh_totals.metadata_swaps);
+	v[4] = Int64GetDatum(refresh_totals.folded_rows_applied);
+	v[5] = Int64GetDatum(refresh_totals.rebuilt_partitions);
+	v[6] = Int64GetDatum(refresh_totals.dirty_keys);
+	v[7] = Int64GetDatum(refresh_totals.dirty_members);
+	v[8] = Int64GetDatum(refresh_totals.lineage_events_replayed);
+	v[9] = Int64GetDatum(refresh_totals.parallel_workers_launched);
+	tup = heap_form_tuple(desc, v, nulls);
+	if (PG_GETARG_BOOL(0))
+		refresh_totals = (ScopeRefreshTelemetry) {.rebuild_reason = "none"};
+	PG_RETURN_DATUM(HeapTupleGetDatum(tup));
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_drop_lineage);
+
+/* (rel, part_id): drop shared-memory compaction bridge lineage entries for one base partition */
+Datum
+sift_test_f2_scope_drop_lineage(PG_FUNCTION_ARGS)
+{
+	Oid			relid = PG_GETARG_OID(0);
+	uint64		part_id = (uint64) PG_GETARG_INT64(1);
+	Relation	rel = relation_open(sift_rel_must_exist(relid), AccessShareLock);
+	int			dropped = sift_f2s_bridge_drop_part(rel, part_id);
+
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_INT32(dropped);
+}
+
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_compact_bridged);
+
+/* (index, part_id, key_lo, gens): compact parts on one partition with bridge lineage publishing enabled */
+Datum
+sift_test_f2_scope_compact_bridged(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
+	ArrayType  *a = PG_GETARG_ARRAYTYPE_P(3);
+	int			ng = ArrayGetNItems(ARR_NDIM(a), ARR_DIMS(a));
+	uint64	   *gens = palloc(Max(ng, 1) * sizeof(*gens));
+	uint8		lo[SIFT_BOUND_BYTES];
+	SiftCompactResult res;
+	bool		done;
+
+	memcpy(gens, ARR_DATA_PTR(a), (Size) ng * sizeof(*gens));
+	done = sift_partition_compact_opts(rel, (uint64) PG_GETARG_INT64(1), f2t_arg_bound(fcinfo, 2, lo),
+									   gens, ng, &sift_f2_rel(rel)->spec, sift_f2_rel_cut(sift_f2_rel(rel)),
+									   sift_horizon(rel), SIFT_COMPACT_TRY_JOIN, false, false, true, &res);
+	pfree(gens);
+	relation_close(rel, ShareUpdateExclusiveLock);
+	PG_RETURN_BOOL(done);
 }
 
 #endif							/* SIFT_TESTING */
