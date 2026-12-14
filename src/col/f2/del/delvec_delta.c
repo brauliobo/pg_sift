@@ -779,7 +779,7 @@ tail_stamp(Relation rel, const SiftPartDesc *d, SiftChainStamp *stamp)
 	bool		tail;
 
 	if (d->dv_blk == InvalidBlockNumber || (d->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 ||
-		(d->flags & (SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL)) == SIFT_PART_FLAG_DV_TAIL_KNOWN)
+		(d->section_flags & (SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL)) == SIFT_PART_DESC_DV_TAIL_KNOWN)
 		return false;
 	h = dv_head(rel, d->dv_blk, d->dv_gen, &buf);
 	/* STOR[STOR-F2-06]: consolidate a delvec once its delta tail holds 1024 B or the page is 3/4 full (no page rewrite for a 16 B delta) */

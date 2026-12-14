@@ -9,6 +9,7 @@
 
 #include "col/f2/cache.h"
 #include "col/f2/cube/mask.h"
+#include "col/f2/cube/span.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/scope/xstats.h"
@@ -411,6 +412,20 @@ sift_f2s_time_slot(const SiftF2ScopeParts *p, const SiftF2Rel *f)
 	if (f->spec.time_cols[1] - 1 == p->sc->time_leaf)
 		return 1;
 	return -1;
+}
+
+static inline bool
+sift_f2s_dv_meta_excludes(const SiftF2ScopeParts *p, const SiftF2ScopeSlot *s, const SiftScopeSpan *span)
+{
+	if (span->all || !(s->d.section_flags & SIFT_PART_DESC_DV_META))
+		return false;
+	if (s->d.dv_nrows == 0)
+		return true;
+	if (s->d.col_delta_blk != InvalidBlockNumber || sift_f2s_time_slot(p, sift_f2_rel(p->rel)) != 0)
+		return false;
+	return s->d.dv_time_max < s->d.dv_time_min ||
+		!sift_scope_span_meets(span, sift_scope_scale_time(s->d.dv_time_min, p->sc->time_unit),
+							   sift_scope_scale_time(s->d.dv_time_max, p->sc->time_unit));
 }
 extern void sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeSpan *span, SiftScopeReadMask *mask);
 extern SiftF2ScopeSlot *sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g);

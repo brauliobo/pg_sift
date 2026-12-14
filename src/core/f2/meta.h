@@ -93,7 +93,7 @@ StaticAssertDecl(sizeof(SiftDerivedLinkEntry) == 32, "derived link entry is 32 b
 #define SIFT_COMPAT_NATIVE_MVCC		(UINT64CONST(1) << 1)
 #define SIFT_COMPAT_TRACK_DELETES	(UINT64CONST(1) << 2)
 #define SIFT_COMPAT_SCOPES			(UINT64CONST(1) << 3)
-#define SIFT_COMPAT_TIME_BOUNDS		(UINT64CONST(1) << 4)	/* the 192-byte partition entries, the 224-byte part descriptors and the 64-byte directory keys carry two time bounds */
+#define SIFT_COMPAT_TIME_BOUNDS		(UINT64CONST(1) << 4)	/* the 192-byte partition entries, the 312-byte part descriptors and the 64-byte directory keys carry two time bounds */
 #define SIFT_COMPAT_REMOTE_PARTS	(UINT64CONST(1) << 5)	/* a reader must know how to fetch the parts that live in remote storage (set only while the relation has one) */
 #define SIFT_COMPAT_NATIVE_STRINGS	(UINT64CONST(1) << 6)	/* sift_table stores headerless UTF-8/name/bytea/uuid matching sift_col */
 #define SIFT_COMPAT_COL_DELTA_DIR	(UINT64CONST(1) << 7)	/* partition delta anchor may reference SIFT_PT_COL_DELTA_DIR */
@@ -120,7 +120,21 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_F21_GRANULE_SOURCES	(UINT64CONST(1) << 24)
 #define SIFT_F21_COMPAT_MASK		(SIFT_F21_WIDE_PARTS | SIFT_F21_LOG_MANIFEST | SIFT_F21_DYN_JSONB | SIFT_F21_BM25_64BIT | SIFT_F21_COPART_HYBRID | SIFT_F21_L1_MEAS_ONLY | SIFT_F21_DERIVED_INDEX | SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_SEC_COMP | SIFT_F21_SCOPE_COW_V2 | SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS | SIFT_F21_GRANULE_SOURCES)
 #define SIFT_COMPAT_PACK_OWNERS		(UINT64CONST(1) << 23)
-#define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PACK_OWNERS | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_TAIL | SIFT_COMPAT_PART_L1_COUNT)
+/* Format 2.3 required-to-read capability bits */
+#define SIFT_F23_PTAL_V2			(UINT64CONST(1) << 25)
+#define SIFT_F23_CDDIR_V2			(UINT64CONST(1) << 26)
+#define SIFT_F23_DV_V2				(UINT64CONST(1) << 27)
+#define SIFT_F23_EXC_CLASS			(UINT64CONST(1) << 28)
+#define SIFT_F23_TRANSFORM_LOG		(UINT64CONST(1) << 29)
+#define SIFT_F23_DERIVED_DIR_V3		(UINT64CONST(1) << 30)
+#define SIFT_F23_GRANULE_STATE		(UINT64CONST(1) << 31)
+#define SIFT_F23_LOOKUP_DEPS_V2		(UINT64CONST(1) << 32)
+#define SIFT_F23_LOOKUP_JOURNAL_V2	(UINT64CONST(1) << 33)
+#define SIFT_F23_SCOPE_NATIVE		(UINT64CONST(1) << 34)
+#define SIFT_F23_PAIR_JOURNAL		(UINT64CONST(1) << 35)
+#define SIFT_F23_BLOCK_SECTIONS		(UINT64CONST(1) << 36)
+#define SIFT_F23_COMPAT_MASK		(SIFT_F23_PTAL_V2 | SIFT_F23_CDDIR_V2 | SIFT_F23_DV_V2 | SIFT_F23_EXC_CLASS | SIFT_F23_TRANSFORM_LOG | SIFT_F23_DERIVED_DIR_V3 | SIFT_F23_GRANULE_STATE | SIFT_F23_LOOKUP_DEPS_V2 | SIFT_F23_LOOKUP_JOURNAL_V2 | SIFT_F23_SCOPE_NATIVE | SIFT_F23_PAIR_JOURNAL | SIFT_F23_BLOCK_SECTIONS)
+#define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PACK_OWNERS | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK | SIFT_F23_COMPAT_MASK | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_TAIL | SIFT_COMPAT_PART_L1_COUNT)
 
 /* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */
 #define SIFT_ROCOMPAT_PREAGG_V2		(UINT64CONST(1) << 0)
@@ -164,6 +178,12 @@ static inline bool
 sift_meta_is_f21(const SiftMetaCommon *hdr)
 {
 	return hdr->format_major == SIFT_FORMAT2_MAJOR && hdr->format_minor >= SIFT_F2_FMT_2_1;
+}
+
+static inline bool
+sift_meta_is_f23(const SiftMetaCommon *hdr)
+{
+	return hdr->format_major == SIFT_FORMAT2_MAJOR && hdr->format_minor >= SIFT_F2_FMT_2_3;
 }
 
 #define SIFT_META_CRC_FROM		offsetof(SiftMetaCommon, compat_flags)

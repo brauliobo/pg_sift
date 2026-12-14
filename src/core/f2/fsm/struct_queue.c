@@ -161,13 +161,8 @@ sift_fsm_prepare_struct_tail(FsmCtx *c, int n)
 static void
 make_release_room(FsmCtx *c, void *arg)
 {
-	const SiftMetaCommon *meta = &SIFT_COL_META(BufferGetPage(c->buf0))->common;
 	int n = *(int *) arg;
 
-	if ((meta->ro_compat_flags & SIFT_ROCOMPAT_FSM_ROOT_V2) == 0)
-		sift_fsm_quarantine_upgrade(c);
-	if ((meta->compat_flags & SIFT_COMPAT_FSM_STRUCT_Q) == 0)
-		sift_fsm_struct_upgrade(c);
 	if (sift_fsm_stats_fast(c->rel).struct_pending_blocks + n > SIFT_FSM_POOL_SPAN)
 		sift_fsm_reclaim_struct_batch(c, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES);
 	if (n <= SIFT_FSM_PAGE_CAP)

@@ -29,18 +29,14 @@ void
 sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out)
 {
 	const SiftPartListPageData *l = PLIST(page);
-	Size		stride = sift_partlist_stride(l);
 
-	if (SiftPageGetUsed(page) < offsetof(SiftPartListPageData, parts) + l->nparts * stride)
+	if ((l->flags & SIFT_PARTLIST_FLAG_GRANULES) == 0)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift index \"%s\": legacy 224-byte part descriptors are retired", RelationGetRelationName(rel)),
+						errhint("REINDEX the index to rebuild it in Format 2.3.")));
+	if (SiftPageGetUsed(page) < offsetof(SiftPartListPageData, parts) + l->nparts * sizeof(SiftPartDesc))
 		SIFT_CORRUPT(rel, "The part list of partition %llu is too short for its descriptors.", (unsigned long long) l->part_id);
-	if (stride == sizeof(SiftPartDesc))
-		memcpy(out, l->parts, l->nparts * stride);
-	else
-		for (int i = 0; i < l->nparts; i++)
-		{
-			out[i] = (SiftPartDesc) {0};
-			memcpy(&out[i], (const char *) l->parts + i * stride, stride);
-		}
+	memcpy(out, l->parts, l->nparts * sizeof(SiftPartDesc));
 }
 
 static BlockNumber
@@ -65,7 +61,7 @@ sift_mf_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts, B
 {
 	PartReadArg a = {.entry = entry,.blocks = blocks,.anchor = anchor};
 	SiftWalk	w = SIFT_WALK_INIT(rel, "the list of a partition");
-	const Size max_per_page = (SIFT_PAGE_PAYLOAD - offsetof(SiftPartListPageData, parts)) / SIFT_PARTDESC_LEGACY_SIZE;
+	const Size max_per_page = (SIFT_PAGE_PAYLOAD - offsetof(SiftPartListPageData, parts)) / sizeof(SiftPartDesc);
 
 #ifdef SIFT_TESTING
 	sift_test_manifest_partlist_reads += entry->manifest_blk != InvalidBlockNumber;

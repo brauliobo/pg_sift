@@ -147,7 +147,13 @@ sift_mf_partlist_anchor(Relation rel, const SiftPartListPageData *l, const char 
 		at = (uint32) delta_body_bytes(dh->ndrop, dh->nadd, dh->nupdate);
 	}
 	else
-		at = offsetof(SiftPartListPageData, parts) + l->nparts * sift_partlist_stride(l);
+	{
+		if ((l->flags & SIFT_PARTLIST_FLAG_GRANULES) == 0)
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							errmsg("sift index \"%s\": legacy 224-byte part descriptors are retired", RelationGetRelationName(rel)),
+							errhint("REINDEX the index to rebuild it in Format 2.3.")));
+		at = offsetof(SiftPartListPageData, parts) + l->nparts * sizeof(SiftPartDesc);
+	}
 	if (SiftPageGetUsed(page) < at + sizeof(a))
 		SIFT_CORRUPT(rel, "The part list of partition %llu says it has a column delta anchor and is too short to hold it.", (unsigned long long) l->part_id);
 	memcpy(&a, SiftPageGetData(page) + at, sizeof(a));
@@ -538,6 +544,7 @@ bool
 sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *c, SiftSourcePage *page)
 {
 	sift_phase_visit(sift_resource_id(core_manifest_stream, source_next_visits, count));
+	/* check-complexity: allow unclassified-walk: bounded cursor advancing over checkpoint and delta pages */
 	while (c->next != InvalidBlockNumber || c->add > 0)
 	{
 		const bool checkpoint = c->next != InvalidBlockNumber;
@@ -589,7 +596,11 @@ sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor
 		else
 		{
 			c->checkpoint = true;
-			stride = sift_partlist_stride(l);
+			if ((l->flags & SIFT_PARTLIST_FLAG_GRANULES) == 0)
+				ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+								errmsg("sift index \"%s\": legacy 224-byte part descriptors are retired", RelationGetRelationName(rel)),
+								errhint("REINDEX the index to rebuild it in Format 2.3.")));
+			stride = sizeof(SiftPartDesc);
 			count = l->nparts;
 			data = (const char *) l->parts;
 			if (!checkpoint || !count || offsetof(SiftPartListPageData, parts) + count * stride > SiftPageGetUsed(c->image))

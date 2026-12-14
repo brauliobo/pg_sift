@@ -522,8 +522,6 @@ write_chain_pages(Relation rel, uint64 part_id, const SiftPartitionEntry *entry,
 	volatile bool committed = false;
 	BlockNumber volatile cur = head;
 
-	if ((flags & SIFT_PEND_DEL_WAITING) != 0)
-		sift_fsm_ensure_root_v2(rel);
 	sift_uncommitted_guard_init(guard, rel);
 	PG_TRY();
 	{
@@ -591,8 +589,6 @@ extend_chain(Relation rel, uint64 part_id, const SiftPartitionEntry *entry, cons
 		grow_chain(rel, part_id, entry, tv, key_lo, head, pages, recs, n, waiting);
 		return n;
 	}
-	if (waiting != 0)
-		sift_fsm_ensure_root_v2(rel);
 	take = write_forward_page(rel, (uint32) part_id, (BlockNumber *) &blk, recs, n, waiting);
 	holdoff = InterruptHoldoffCount;
 	x = palloc0(sizeof(*x));

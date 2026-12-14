@@ -380,9 +380,9 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.tid_min = w->tid_min,.tid_max = w->tid_max,.min_xid = w->pmin,.max_xid = w->pmax,
 			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
 			.ngranules = w->ngranules,
-			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, 0), 0) |
-				(w->excs.len > 0 ? SIFT_PART_DESC_VARIANT_EXC : 0)
+			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, 0), 0)
 		};
+		sift_part_desc_set_exact_mask(&d, w->excs.data, w->excs.len, w->excs.len > 0);
 	}
 
 	d.ext_flags = (marks != NULL ? SIFT_PART_EXT_KEY_MARKS : 0) | (stats_in ? SIFT_PART_EXT_COL_STATS : 0) |

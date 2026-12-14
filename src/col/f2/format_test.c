@@ -13,6 +13,8 @@
 PG_FUNCTION_INFO_V1(sift_test_f2_upgrade_format);
 PG_FUNCTION_INFO_V1(sift_test_f2_meta_caps);
 PG_FUNCTION_INFO_V1(sift_test_f2_part_versions);
+PG_FUNCTION_INFO_V1(sift_test_f23_section_known);
+PG_FUNCTION_INFO_V1(sift_test_f23_part_meta);
 PG_FUNCTION_INFO_V1(sift_test_source_pages);
 
 Datum
@@ -90,9 +92,10 @@ sift_test_f2_meta_caps(PG_FUNCTION_ARGS)
 	return f2t_record_result(fcinfo, v, n);
 }
 
-/* (rel): inspects every live part across partitions and reports on-disk header version, fmt21_flags and descriptor Format 2.1 flag */
-Datum
-sift_test_f2_part_versions(PG_FUNCTION_ARGS)
+typedef void (*FormatPartCb) (Relation rel, const SiftPartDesc *d, SiftPart *p, ReturnSetInfo *rsi);
+
+static void
+scan_live_parts(FunctionCallInfo fcinfo, FormatPartCb cb)
 {
 	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
@@ -104,25 +107,85 @@ sift_test_f2_part_versions(PG_FUNCTION_ARGS)
 		int			np = 0;
 		SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 
+		/* check-complexity: allow nested-rescan: test-only SRF iterating each partition's parts once */
 		for (int j = 0; j < np; j++)
-		{
-			SiftPart   *p = sift_part_open_desc(rel, &parts[j], (uint32) e->part_id);
-			Datum		v[4] = {
-				Int64GetDatum((int64) parts[j].part_gen),
-				Int32GetDatum((int32) p->hdr.version),
-				Int32GetDatum((int32) p->hdr.fmt21_flags),
-				BoolGetDatum((parts[j].section_flags & SIFT_PART_DESC_F21_FORMAT21) != 0)
-			};
-			bool		n[4] = {false, false, false, false};
-
-			f2t_srf_put(rsi, v, n);
-		}
+			cb(rel, &parts[j], sift_part_open_desc(rel, &parts[j], (uint32) e->part_id), rsi);
 		if (parts != NULL)
 			pfree(parts);
 	}
 	if (mr.entries != NULL)
 		pfree(mr.entries);
 	relation_close(rel, AccessShareLock);
+}
+
+static void
+emit_part_version(Relation rel, const SiftPartDesc *d, SiftPart *p, ReturnSetInfo *rsi)
+{
+	Datum		v[4] = {
+		Int64GetDatum((int64) d->part_gen),
+		Int32GetDatum((int32) p->hdr.version),
+		Int32GetDatum((int32) p->hdr.fmt21_flags),
+		BoolGetDatum((d->section_flags & SIFT_PART_DESC_F21_FORMAT21) != 0)
+	};
+	bool		n[4] = {0};
+
+	f2t_srf_put(rsi, v, n);
+}
+
+/* (rel): inspects every live part across partitions and reports on-disk header version, fmt21_flags and descriptor Format 2.1 flag */
+Datum
+sift_test_f2_part_versions(PG_FUNCTION_ARGS)
+{
+	scan_live_parts(fcinfo, emit_part_version);
+	return (Datum) 0;
+}
+
+Datum
+sift_test_f23_section_known(PG_FUNCTION_ARGS)
+{
+	int32		tag = PG_GETARG_INT32(0);
+
+	if (tag < 0 || tag > UINT16_MAX)
+		PG_RETURN_BOOL(false);
+	PG_RETURN_BOOL(sift_section_known((uint16) tag));
+}
+
+static void
+emit_part_meta(Relation rel, const SiftPartDesc *d, SiftPart *p, ReturnSetInfo *rsi)
+{
+	uint64		exlen = 0;
+	SiftVariantExcSummary *ex = sift_part_read_section(rel, p, SEC_VARIANT_EXC, &exlen);
+	int32		nex = ex != NULL ? (int32) (exlen / sizeof(SiftVariantExcSummary)) : 0;
+	int32		nvalid = 0;
+
+	for (int32 k = 0; k < nex; k++)
+		if ((ex[k].class_flags & SIFT_EXC_CLS_VALID) != 0)
+			nvalid++;
+	if (ex != NULL)
+		pfree(ex);
+	{
+		Datum		v[9] = {
+			Int64GetDatum((int64) d->part_gen),
+			Int32GetDatum((int32) p->hdr.version),
+			Int32GetDatum((int32) d->section_flags),
+			Int64GetDatum((int64) d->variant_exact_mask),
+			Int64GetDatum((int64) d->dv_nrows),
+			Int64GetDatum(d->dv_time_min),
+			Int64GetDatum(d->dv_time_max),
+			Int32GetDatum(nvalid),
+			Int32GetDatum(nex)
+		};
+		bool		n[9] = {0};
+
+		f2t_srf_put(rsi, v, n);
+	}
+}
+
+/* (rel): inspects every live part descriptor and SEC_VARIANT_EXC class_flags */
+Datum
+sift_test_f23_part_meta(PG_FUNCTION_ARGS)
+{
+	scan_live_parts(fcinfo, emit_part_meta);
 	return (Datum) 0;
 }
 

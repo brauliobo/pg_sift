@@ -3582,7 +3582,7 @@ col/f2/compact/hybrid_dict.c	allocate*6 loop*6	sift_hybrid_remap_pass_granule
 col/f2/compact/hybrid_dict.c	allocate*7 loop*15	build_dict_for_col
 col/f2/compact/hybrid_dict.c	callback	hyb_cdict_free
 col/f2/compact/hybrid_dict.c	loop*4	cubes_read_codes
-col/f2/compact/hybrid_encode.c	allocate*7 loop*12	sift_hybrid_encode_slice
+col/f2/compact/hybrid_encode.c	allocate*7 loop*11	sift_hybrid_encode_slice
 col/f2/compact/hybrid_encode.c	loop	sift_hybrid_row_key_bytes
 col/f2/compact/hybrid_encode.c	loop*2	key_rows_unorderable
 col/f2/compact/hybrid_lookup.c	allocate loop	sift_hybrid_lookup_splice sources_for
@@ -4642,7 +4642,7 @@ col/f2/scope/cfg.c	loop	find_element_measure find_leaf predicate_matches sift_f2
 col/f2/scope/cfg.c	loop*2	measure_name scope_index_reads_leaf
 col/f2/scope/cfg.c	loop*3	cfg_auto
 col/f2/scope/chunk_cow.c	allocate	sift_scope_cow_encode write_payload
-col/f2/scope/chunk_cow.c	allocate*2 loop*2	sift_scope_cow_open
+col/f2/scope/chunk_cow.c	allocate loop	sift_scope_cow_open
 col/f2/scope/chunk_cow.c	allocate*3 loop*3	sift_scope_cow_plan
 col/f2/scope/chunk_cow.c	callback	read_input
 col/f2/scope/chunk_cow.c	loop	copy_local plan_payloads same_payload sift_scope_cow_link span_crc
@@ -5023,8 +5023,7 @@ col/f2/tid/dir.c	loop	part_rows
 col/f2/tid/hash.c	allocate	sift_tid_hash_alloc
 col/f2/tid/hash.c	allocate*2	sift_tid_hash_build_begin
 col/f2/tid/hash.c	allocate*2 loop	sift_tid_hash_find
-col/f2/tid/hash.c	loop	hits_v1 hits_v2 hits_v3 sift_tid_hash_build_add
-col/f2/tid/hash.c	loop*2	sift_tid_hash_probe
+col/f2/tid/hash.c	loop	hits_v2 hits_v3 sift_tid_hash_build_add sift_tid_hash_probe
 col/f2/tid/hash.c	loop*4	sift_tid_hash_check
 col/f2/tid/hash.c	loop*5	sift_tid_hash_build_end
 col/f2/tid/hash.c	loop*6	sift_tid_hash_build
@@ -5130,7 +5129,7 @@ col/f2/uniq/unique.c	allocate	sift_f2_unique_order_begin unique_insert_state
 col/f2/uniq/unique.c	allocate*2 loop	sift_f2_unique_build_begin
 col/f2/uniq/unique.c	loop	check_sorted_keys equality_keys key_description key_equal key_has_null key_hash key_init ordered_key_violation plan_reads_nothing probe_staged registry_key row_key scan_published sift_f2_unique_check_keys sift_f2_unique_insert sift_f2_unique_lookup sift_f2_unique_order_matches sift_f2_unique_order_visit
 col/f2/uniq/unique.c	loop*2	find_staged
-col/f2/vac_sparse.c	allocate*10 loop*14	sift_vac_sparse_probe_hash
+col/f2/vac_sparse.c	allocate*10 loop*13	sift_vac_sparse_probe_hash
 col/f2/vac_sparse.c	allocate*3 loop*2	sift_vac_sparse_collect
 col/f2/vac_sparse.c	loop	read_sec_ranges sift_vac_sparse_granule_hits sift_vac_sparse_remaps sparse_has_tid
 col/f2/vac_sparse.c	loop*2	sift_vac_sparse_range
@@ -5253,10 +5252,10 @@ col/granule/part/read_tids.c	allocate*2 loop*4	sift_part_visit_tids
 col/granule/part/read_tids.c	allocate*3 loop*3 read*2	visit_read_ranges
 col/granule/part/write.c	allocate loop	part_dict_encs part_promos sample_f8_codecs
 col/granule/part/write.c	allocate loop*2	put_dicts sift_part_put_str_dict
-col/granule/part/write.c	loop	part_compressible_bytes sift_granule_xid_bounds sift_zone_of_values single_xact
+col/granule/part/write.c	loop	part_compressible_bytes sift_exc_classify_col sift_granule_xid_bounds sift_zone_of_values single_xact
 col/granule/part/write.c	loop*2	row_string_bytes sift_part_put_strides sift_rows_granule_len
 col/granule/part/write.c	loop*4	sift_part_encode_schema
-col/granule/part/write.c	loop*6	sift_granule_summarize
+col/granule/part/write.c	loop*5	sift_granule_summarize
 col/granule/point_decode.c	loop*2	sift_granule_point_str_codes sift_granule_point_strs
 col/granule/promo.c	loop	check_texts digits promo_num64 put_digits sift_chunk_put_promo sift_promo_zone
 col/granule/promo.c	loop*2	format_value
@@ -5675,7 +5674,6 @@ core/f2/fsm/lists.c	loop*2	sift_fsm_walk_list
 core/f2/fsm/lists.c	loop*2 write*2	sift_fsm_push_class_in
 core/f2/fsm/lists.c	write	sift_fsm_note_shrink_try sift_fsm_pop_class_try
 core/f2/fsm/quarantine.c	loop	sift_fsm_root_v2_init
-core/f2/fsm/quarantine.c	write*2	upgrade_root
 core/f2/fsm/reclaim.c	allocate*2	slab_blocks
 core/f2/fsm/reclaim.c	loop	compact_queue list_extents pages_within
 core/f2/fsm/reclaim.c	loop write*2	reclaim_step_try
@@ -5769,7 +5767,7 @@ core/f2/manifest/part_edit.c	allocate*2 loop*4	edit_parts
 core/f2/manifest/part_edit.c	loop	sift_mf_apply_edit sift_mf_apply_tail_edit sift_mf_apply_updates sift_mf_least_gen write_edited_parts writes_l1_summary
 core/f2/manifest/partlist.c	allocate	sift_manifest_batch_begin
 core/f2/manifest/partlist.c	allocate*2 loop	sift_mf_read_parts
-core/f2/manifest/partlist.c	loop	batch_current retire_list sift_manifest_anchor_forget sift_manifest_batch_end sift_mf_decode_parts
+core/f2/manifest/partlist.c	loop	batch_current retire_list sift_manifest_anchor_forget sift_manifest_batch_end
 core/f2/manifest/rehome.c	loop	sift_manifest_read_parts_bounded
 core/f2/manifest/release.c	allocate	sift_mf_retire_init
 core/f2/manifest/release.c	loop	discard_staged

@@ -297,13 +297,18 @@ typedef struct SiftPartDesc
 #define SIFT_PART_DESC_EXACT_MASK (UINT32_C(1) << 2)
 #define SIFT_PART_DESC_MEMBER_BLOOM (UINT32_C(1) << 3)
 #define SIFT_PART_DESC_DV_META (UINT32_C(1) << 4)
+#define SIFT_PART_DESC_DV_TAIL_KNOWN (UINT32_C(1) << 5)
+#define SIFT_PART_DESC_HAS_DELTA_TAIL (UINT32_C(1) << 6)
 /* Format 2.1 per-part descriptor capability bits (0 on Format 2.0 parts; mixed 2.0 + 2.1 parts coexist in one manifest) */
 #define SIFT_PART_DESC_F21_FORMAT21 (UINT32_C(1) << 8)
 #define SIFT_PART_DESC_F21_WIDE (UINT32_C(1) << 9)
 #define SIFT_PART_DESC_F21_DYN_JSONB (UINT32_C(1) << 10)
 #define SIFT_PART_DESC_F21_COPART_HYBRID (UINT32_C(1) << 11)
+/* Format 2.3 per-part descriptor capability bits */
+#define SIFT_PART_DESC_FORMAT23 (UINT32_C(1) << 12)
+#define SIFT_PART_DESC_AGG_TOTALS (UINT32_C(1) << 13)
+#define SIFT_PART_DESC_UNIQUE_FILTER (UINT32_C(1) << 14)
 
-#define SIFT_PARTDESC_LEGACY_SIZE 224
 #define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)
 #define SIFT_PARTLIST_FLAG_DELTA	(UINT16_C(1) << 2)	/* Format 2.1 append-only manifest delta page (SIFT_F21_LOG_MANIFEST) */
 #define SIFT_PARTLIST_DELTA_MAX_DEPTH 64
@@ -320,8 +325,8 @@ typedef struct SiftPartListDeltaHdr
 
 StaticAssertDecl(sizeof(SiftPartListDeltaHdr) == 32, "SiftPartListDeltaHdr must be 32 bytes");
 
-StaticAssertDecl(offsetof(SiftPartDesc, ngranules) == SIFT_PARTDESC_LEGACY_SIZE, "legacy part descriptor prefix");
 StaticAssertDecl(sizeof(SiftPartDesc) == 312, "SiftPartDesc must be 312 bytes");
+StaticAssertDecl(sizeof(((SiftPartDesc *) 0)->section_flags) == 4, "SiftPartDesc.section_flags must be 32 bits");
 
 /* No row of the part has an address in [lo, hi]: an address has an offset, so a part with tid_max 0 has no envelope and is never excluded */
 static inline bool
@@ -346,12 +351,6 @@ StaticAssertDecl(offsetof(SiftPartListPageData, parts) == 32, "SiftPartListPageD
 
 /* The parts of a list page: what the page holds in front of the anchor of the partition's column delta chain (core/f2/col_delta_anchor.h), which the first page of a list keeps behind its parts */
 #define SIFT_PARTLIST_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftPartListPageData, parts) - sizeof(SiftColDeltaAnchor)) / sizeof(SiftPartDesc))
-
-static inline Size
-sift_partlist_stride(const SiftPartListPageData *l)
-{
-	return (l->flags & SIFT_PARTLIST_FLAG_GRANULES) ? sizeof(SiftPartDesc) : SIFT_PARTDESC_LEGACY_SIZE;
-}
 
 /* An edit of one partition (named by part_id and its key_lo, as a reader got them): the parts dropped by generation, added, and replaced by generation (a new deletion vector) */
 typedef struct SiftManifestEdit

@@ -1,0 +1,34 @@
+{
+  "operation": "col.wire",
+  "feature": "format 2.3 descriptor metadata",
+  "variant": "contract",
+  "entry": "col/f2/part/format.h@sift_part_desc_set_exact_mask",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "build",
+  "phase": "build",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/part/format.h@sift_part_desc_set_exact_mask",
+    "col/f2/del/delvec_write.c@dv_set_meta"
+  ],
+  "windows": 1,
+  "inputs": {
+    "granules": "granules"
+  },
+  "measured": {},
+  "site": "col/f2/part/format.h@sift_part_desc_set_exact_mask",
+  "sites": {
+    "dv_set_meta.visits": "col/f2/del/delvec_write.c@dv_set_meta"
+  },
+  "resources": [
+    ["exact_mask.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["dv_set_meta.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_wire/contract",
+  "fixture": "test/sql/col/f2/format23_wire_contract.sql",
+  "path": "format 2.3 wire contract metadata",
+  "oracle": "descriptor exact mask and dv time envelope",
+  "axis": "granules",
+  "pass": "one visit per owner invocation"
+}

@@ -348,7 +348,8 @@ test_sweep_collect_slabs_lifetime(void)
 	RelationData rel = {.rd_id = 42,.rd_rel = &rd_rel,.rd_locator = {.spcOid = 1663,.dbOid = 5,.relNumber = 42000}};
 	Sweep		s = {
 		.rel = &rel,
-		.meta = {.high_water = 50,.partdir_root_blk = 2,.scope_dir_blk = InvalidBlockNumber,.jrnl_blk = InvalidBlockNumber},
+		.meta = {.common = {.compat_flags = SIFT_COMPAT_FSM_STRUCT_Q,.ro_compat_flags = SIFT_ROCOMPAT_FSM_ROOT_V2},
+				 .high_water = 50,.partdir_root_blk = 2,.scope_dir_blk = InvalidBlockNumber,.jrnl_blk = InvalidBlockNumber},
 		.held = fsm_sort_begin(false), .gaps = sift_spool_budget(4096)
 	};
 	SiftExtent	orphans[2];
@@ -359,7 +360,8 @@ test_sweep_collect_slabs_lifetime(void)
 	sift_page_init_part(disk_pages[0].data, SIFT_PT_FSM_META, 0, 0);
 	memset(FSMM(disk_pages[0].data), 0, sizeof(*FSMM(disk_pages[0].data)));
 	FSMM(disk_pages[0].data)->magic = SIFT_FSM_MAGIC;
-	FSMM(disk_pages[0].data)->version = SIFT_FSM_VERSION_LEGACY;
+	sift_fsm_root_v2_init(disk_pages[0].data, (SiftFsmRootV2) {0});
+	sift_fsm_root_struct_init(disk_pages[0].data);
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 		FSMM(disk_pages[0].data)->class_head[k] = InvalidBlockNumber;
 	FSMM(disk_pages[0].data)->quarantine_head = InvalidBlockNumber;

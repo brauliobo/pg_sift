@@ -770,8 +770,7 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 
 		if (s->part_gen == 0 || !sift_rmask_want_span(&mask, s->base, s->ng) || !sift_f2s_slot_dirty(p, s))
 			continue;
-		if (!span.all && (s->d.section_flags & SIFT_PART_DESC_DV_META) &&
-			(s->d.dv_nrows == 0 || !sift_scope_span_meets(&span, s->d.dv_time_min, s->d.dv_time_max)))
+		if (sift_f2s_dv_meta_excludes(p, s, &span))
 			continue;
 		st = slot_dv_stamp(p, s);
 		key = (SiftDvDeltaKey) {

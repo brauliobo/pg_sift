@@ -775,6 +775,8 @@ col.unique.fold|refresh_refs.visits|count|observed|col_unique/fold
 col.unique.probe|candidate_parts.visits|count|observed|col_unique/probe
 col.unnest.schedule|par_morsel_stream.visits|count|observed|col_unnest/schedule
 col.unnest.schedule|par_plan_stream.visits|count|observed|col_unnest/schedule
+col.wire.build|dv_set_meta.visits|count|observed|col_wire/contract
+col.wire.build|exact_mask.visits|count|observed|col_wire/contract
 core.cache.eviction|col_delta_part_map_ref.visits|count|observed|core_cache/eviction
 core.cache.eviction|col_delta_part_map_unref.visits|count|observed|core_cache/eviction
 core.cache.eviction|container_lookup.visits|count|observed|core_cache/eviction
@@ -1121,7 +1123,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(749 rows)
+(751 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1541,6 +1543,8 @@ col.unique.fold|refresh_refs.visits|count|
 col.unique.probe|candidate_parts.visits|count|
 col.unnest.schedule|par_morsel_stream.visits|count|
 col.unnest.schedule|par_plan_stream.visits|count|
+col.wire.build|dv_set_meta.visits|count|
+col.wire.build|exact_mask.visits|count|
 core.cache.eviction|col_delta_part_map_ref.visits|count|
 core.cache.eviction|col_delta_part_map_unref.visits|count|
 core.cache.eviction|container_lookup.visits|count|
@@ -1887,7 +1891,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(749 rows)
+(751 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

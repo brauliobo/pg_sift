@@ -440,7 +440,11 @@ dv_drop(SiftPartDesc *d)
 	d->dv_gen = 0;
 	d->dv_max_xid = InvalidFullTransactionId;
 	d->ndead = 0;
-	d->flags &= ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL | SIFT_PART_FLAG_DV_TAIL_KNOWN);
+	d->flags &= ~SIFT_PART_FLAG_DV_SETTLED;
+	d->section_flags &= ~(SIFT_PART_DESC_HAS_DELTA_TAIL | SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_DV_META);
+	d->dv_nrows = 0;
+	d->dv_time_min = 0;
+	d->dv_time_max = 0;
 }
 
 void

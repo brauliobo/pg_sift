@@ -416,10 +416,9 @@ hashed_granules(VisitPart *vp, SiftF2PartPin *pin, const SiftPartitionEntry *ent
 	for (int i = 0; i < nhits; i++)
 	{
 		const SiftTidHashHit *h = &hits[i];
-		const bool	has_row = h->row_idx != SIFT_TID_HASH_NO_ROW;
 
-		if (h->granule_id >= pin->part->hdr.ngranules || (!has_row && (pin->desc.ext_flags & SIFT_PART_EXT_ROW_PACK)) ||
-			(has_row && (h->row_idx < pin->gdir[h->granule_id].row_base || h->row_idx - pin->gdir[h->granule_id].row_base >= pin->gdir[h->granule_id].nrows)))
+		if (h->granule_id >= pin->part->hdr.ngranules ||
+			h->row_idx < pin->gdir[h->granule_id].row_base || h->row_idx - pin->gdir[h->granule_id].row_base >= pin->gdir[h->granule_id].nrows)
 			SIFT_DAMAGE_DATA(vp->rel, errmsg("sift: an address hash entry names a row outside its granule"));
 	}
 	vp->packed_taken = vp->packed != NULL && (pin->desc.ext_flags & SIFT_PART_EXT_ROW_PACK) && vp->packed(pin, entry, hits, nhits, vp->packed_arg);

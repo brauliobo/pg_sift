@@ -309,6 +309,7 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 		spans = palloc((Size) nu * 2 * sizeof(uint32));
 		read_sec_ranges(rel, part, se, branges, nu, (char *) spans);
 
+		/* check-complexity: allow nested-rescan: advances u0=u1 in disjoint SIFT_SPARSE_SLOT_WINDOW chunks */
 		for (int u0 = 0; u0 < nu;)
 		{
 			int			u1 = u0;
@@ -378,6 +379,7 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 					uint16		fp = cands[ci].fp;
 					uint64		tid = cands[ci].tid;
 
+					/* check-complexity: allow nested-rescan: scans single hash bucket of O(1) expected load */
 					for (uint32 k = 0; k < cnt; k++)
 					{
 						uint32		g,
@@ -392,7 +394,7 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 							g = sl->granule_id;
 							row_idx = sl->row_idx;
 						}
-						else if (hdr.version == SIFT_TID_HASH_VER_V2)
+						else
 						{
 							const SiftTidHashSlotV2 *sl = (const SiftTidHashSlotV2 *) braw + k;
 
@@ -401,17 +403,8 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 							g = sl->granule_id;
 							row_idx = sl->row_idx;
 						}
-						else
-						{
-							uint32		v1;
-
-							memcpy(&v1, braw + (Size) k * sizeof(uint32), sizeof(uint32));
-							g = v1 >> SIFT_TID_HASH_ROW_BITS;
-							row_idx = SIFT_TID_HASH_NO_ROW;
-						}
-						if (g >= part->hdr.ngranules || (row_idx != SIFT_TID_HASH_NO_ROW && row_idx >= d->nrows))
+						if (g >= part->hdr.ngranules || row_idx >= d->nrows)
 							SIFT_DAMAGE_DATA(rel, errmsg("sift: an address hash directory names a row that its part does not have"));
-						if (row_idx != SIFT_TID_HASH_NO_ROW)
 						{
 							uint32		row = row_idx - dir[g].row_base;
 
@@ -442,30 +435,21 @@ sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDes
 		if (nvfy > 0)
 		{
 			sort_hash_verify(vfy, (size_t) nvfy);
+			/* check-complexity: allow lookup-walk: disjoint granule runs in sorted vfy[] */
 			for (int g0 = 0, g1; g0 < nvfy; g0 = g1)
 			{
 				uint32		g = vfy[g0].granule;
 				uint64	   *gtids;
-				const SiftDvMask *mask = masks != NULL ? &masks[g] : NULL;
 
 				for (g1 = g0 + 1; g1 < nvfy && vfy[g1].granule == g; g1++)
 					;
 				gtids = sift_part_read_tids(rel, part, dir, g);
+				/* check-complexity: allow lookup-walk: verifies candidates in one granule [g0, g1) */
 				for (int j = g0; j < g1; j++)
 				{
 					if (j > g0 && vfy[j].tid == vfy[j - 1].tid && vfy[j].row == vfy[j - 1].row)
 						continue;
-					if (vfy[j].row == SIFT_TID_HASH_NO_ROW)
-					{
-						for (uint16 r = 0; r < dir[g].nrows; r++)
-						{
-							if (gtids[r] != vfy[j].tid)
-								continue;
-							if (!sift_dv_mask_has(mask, r) && (rm == NULL || !sift_cd_remap_supersedes(rm, d->part_gen, g, r, vfy[j].tid)))
-								record(arg, (SiftPendDelRec) {.tid = vfy[j].tid,.xmax = InvalidTransactionId});
-						}
-					}
-					else if (gtids[vfy[j].row] == vfy[j].tid)
+					if (gtids[vfy[j].row] == vfy[j].tid)
 						record(arg, (SiftPendDelRec) {.tid = vfy[j].tid,.xmax = InvalidTransactionId});
 				}
 				pfree(gtids);

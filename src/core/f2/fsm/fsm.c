@@ -54,14 +54,10 @@ void
 sift_fsm_root_seal(Page page)
 {
 	PageHeader	h = (PageHeader) page;
-	bool		structural = sift_fsm_root_has_struct(page);
-	Size		used = sift_fsm_root_prefix(page);
 
 	if (!sift_fsm_root_has_replay_fence(page))
-		h->pd_upper = structural ? SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF : h->pd_special;
-	if (!structural && (sift_fsm_root_v2(page) || *sift_fsm_chain_stamp(page) != 0))
-		used = SIFT_PAGE_PAYLOAD;
-	SiftPageSetUsed(page, used);
+		h->pd_upper = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF;
+	SiftPageSetUsed(page, sift_fsm_root_prefix(page));
 	sift_page_seal(page);
 }
 
@@ -127,6 +123,10 @@ sift_fsm_check_root(Relation rel, Buffer buf)
 	Page		page = BufferGetPage(buf);
 
 	sift_page_expect(rel, page, BufferGetBlockNumber(buf), SIFT_PT_FSM_META, 0, 0);
+	if (FSMM(page)->magic == SIFT_FSM_MAGIC && FSMM(page)->version < SIFT_FSM_VERSION)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift index \"%s\": FSM root version %u is retired", RelationGetRelationName(rel), FSMM(page)->version),
+						errhint("REINDEX the index to rebuild it in Format 2.3.")));
 	if (!sift_fsm_root_layout_ok(page) || !sift_page_sum_ok(page) || !sift_fsm_slabs_ok(SLABS(page), sift_fsm_root_slabs(page)))
 		SIFT_CORRUPT(rel, "The allocator root (block %u) is damaged.", BufferGetBlockNumber(buf));
 }

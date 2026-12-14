@@ -80,8 +80,7 @@ gone_granules(SiftF2ScopeParts *p, struct GoneGranule **out, uint32 *ngran, uint
 		{
 			const SiftDv *dv;
 
-			if (!p->gone_span.all && (s->d.section_flags & SIFT_PART_DESC_DV_META) &&
-				(s->d.dv_nrows == 0 || !sift_scope_span_meets(&p->gone_span, s->d.dv_time_min, s->d.dv_time_max)))
+			if (sift_f2s_dv_meta_excludes(p, s, &p->gone_span))
 				continue;
 			(void) sift_f2s_slot_dv(p, s, 0);
 			dv = s->dv;

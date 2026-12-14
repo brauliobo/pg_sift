@@ -22,8 +22,6 @@
 #include "core/xlog.h"
 
 #define SIFT_FSM_MAGIC			0x46534D32U		/* "FSM2" */
-#define SIFT_FSM_VERSION_LEGACY	1
-#define SIFT_FSM_VERSION_V2		2
 #define SIFT_FSM_VERSION		3
 #define SIFT_FSM_NCLASSES		11
 #define SIFT_FSM_POOL_SPAN		32				/* the blocks of the window of a batch of metadata pages: a bit of pool_mask for each */
@@ -110,8 +108,6 @@ StaticAssertDecl(sizeof(SiftFsmStructFence) == SIFT_FSM_STRUCT_FENCE_BYTES, "the
 #define SIFT_FSM_SLAB_ARRAY_OFF (SIFT_FSM_SLABS_OFF + offsetof(SiftFsmSlabTable, slab))
 #define SIFT_FSM_STAMP_OFF		(SIFT_PAGE_PAYLOAD - sizeof(uint64))
 #define SIFT_FSM_ROOT_V2_OFF	(SIFT_FSM_STAMP_OFF - sizeof(SiftFsmRootV2))
-#define SIFT_FSM_ROOT_SLABS_LEGACY	((SIFT_FSM_STAMP_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
-#define SIFT_FSM_ROOT_SLABS_V2	((SIFT_FSM_ROOT_V2_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
 #define SIFT_FSM_STRUCT_OFF		(SIFT_FSM_ROOT_V2_OFF - sizeof(SiftFsmStructQueue))
 #define SIFT_FSM_STRUCT_FENCE_OFF (SIFT_FSM_STRUCT_OFF - SIFT_FSM_STRUCT_FENCE_BYTES)
 #define SIFT_FSM_ROOT_SLABS_V3	((SIFT_FSM_STRUCT_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / sizeof(SiftFsmSlab))
@@ -206,7 +202,7 @@ StaticAssertDecl(offsetof(SiftFsmPageData, ext) == 24, "SiftFsmPageData header i
 #define SIFT_FSM_QUEUE_CAP (SIFT_FSM_PAGE_CAP - 3)
 /* The root page (block 1) of an index being created: no free extent, nothing queued, and the first metadata slab [slab_start, slab_start + SIFT_FSM_SLAB_FIRST) free but for its first block (the root of the partition directory) */
 extern void sift_fsm_build_root(Page page, BlockNumber slab_start);
-extern void sift_fsm_ensure_root_v2(Relation rel);
+/* FSM roots v1/v2 are retired; all valid roots are SIFT_FSM_VERSION (3) */
 
 /* The blocks of the slab after nslabs others: a power of two, so that a free extent of its class can serve as the slab */
 #define SIFT_FSM_SLAB_BLOCKS(nslabs) (SIFT_FSM_SLAB_FIRST << Min((nslabs) > 0 ? (nslabs) - 1 : 0, SIFT_FSM_SLAB_GROWTH))

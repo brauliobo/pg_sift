@@ -61,7 +61,7 @@ ORDER BY name COLLATE "C";
  sift.enable_scan                  | on         | on
  sift.explain_refusals             | off        | off
  sift.filter_pushdown              | on         | on
- sift.format_version               | 2.1        | 2.1
+ sift.format_version               | 2.3        | 2.3
  sift.gpu                          | off        | off
  sift.gpu_cache_mb                 | 256        | 256
  sift.gpu_device                   |            | 

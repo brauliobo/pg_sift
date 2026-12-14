@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `7827a11cbdcb0af628524edc9b6acf6c417cd5752a9d94670e03c5b328c2b14e`.
+Schema 1, `7d178dd1ce99618a4300df8a0b8908ce6c5e186d35d3d5c6f2f3e6388a9c31f7`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -637,6 +637,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.pack.publish` | `pack_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_bins` | `col_pack/publish` |
 | `col.pack.publish` | `swap_to_slots.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@swap_to_slots` | `col_pack/publish` |
 | `col.pack.publish` | `write_bins.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@write_bins` | `col_pack/publish` |
+| `col.wire.build` | `exact_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/format.h@sift_part_desc_set_exact_mask` | `col_wire/contract` |
+| `col.wire.build` | `dv_set_meta.visits` | `count` | `observed` | `—` | `report` | `col/f2/del/delvec_write.c@dv_set_meta` | `col_wire/contract` |
 | `core.cache.point` | `amcostestimate.visits` | `count` | `observed` | `—` | `report` | `col/f2/cost.c@sift_f2_amcostestimate` | `core_cache/point` |
 | `core.cache.point` | `granule_idle.visits` | `count` | `observed` | `—` | `report` | `table/f2/gcache.c@granule_idle` | `core_cache/point` |
 | `col.preagg.compact_merge` | `interleave_side.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid.c@interleave_side` | `col_preagg/compact_merge` |

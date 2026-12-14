@@ -731,12 +731,6 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 		BlockNumber head = FSMM(root)->quarantine_head;
 		FullTransactionId lag = quarantine_lag(c, FSMM(root)->quarantine_blocks);
 
-		if (!sift_fsm_root_v2(root))
-		{
-			UnlockReleaseBuffer(rootbuf);
-			sift_fsm_quarantine_upgrade(c);
-			continue;
-		}
 		if (!BlockNumberIsValid(head) || !sift_fsm_payload_replayed(rel, BufferGetPage(c->buf0)) ||
 			!xid_matured(c, FSMV2(root)->quarantine_min_safexid, lag))
 		{

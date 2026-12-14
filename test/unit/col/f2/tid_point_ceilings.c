@@ -127,7 +127,7 @@ run_tid_hash_v3(void *arg)
 		pfree(sec);
 	}
 
-	/* Also verify V2 is still written for ng == 65536 and V1 read compat works */
+	/* Also verify V2 is still written for ng == 65536 */
 	{
 		const int	ng2 = 65536;
 		SiftRows	rows2 = {.nrows = ng2, .ncols = 1, .nsort = 1, .sort_cols = sort_cols, .ncol_ids = 1, .col_ids = col_ids, .tid = tids};
@@ -139,35 +139,6 @@ run_tid_hash_v3(void *arg)
 		mock_sec_len = len;
 		sift_tid_hash_check(&fake_rel, &part2, ng2);
 		pfree(sec);
-	}
-	{
-		SiftTidHashHdr h1 = {.magic = SIFT_TID_HASH_MAGIC, .version = 1, .log2_buckets = 1, .nrows = 2};
-		uint32		starts[3] = {0, 0, 2};
-		uint32		entries[2];
-		uint32		b0 = sift_tid_hash_bucket(tids[0], 1),
-					b1 = sift_tid_hash_bucket(tids[1], 1);
-		char		blob[sizeof(h1) + sizeof(starts) + sizeof(entries)];
-		SiftPart	part1 = {.hdr = {.nrows = 2, .ngranules = 2}};
-		SiftTidHashHit *hits = NULL;
-		int			p = 0;
-
-		if (b0 == 0)
-			entries[p++] = (0U << SIFT_TID_HASH_ROW_BITS) | 0;
-		if (b1 == 0)
-			entries[p++] = (1U << SIFT_TID_HASH_ROW_BITS) | 0;
-		starts[1] = (uint32) p;
-		if (b0 == 1)
-			entries[p++] = (0U << SIFT_TID_HASH_ROW_BITS) | 0;
-		if (b1 == 1)
-			entries[p++] = (1U << SIFT_TID_HASH_ROW_BITS) | 0;
-		memcpy(blob, &h1, sizeof(h1));
-		memcpy(blob + sizeof(h1), starts, sizeof(starts));
-		memcpy(blob + sizeof(h1) + sizeof(starts), entries, sizeof(entries));
-		mock_sec_data = blob;
-		mock_sec_len = sizeof(blob);
-		sift_tid_hash_check(&fake_rel, &part1, 2);
-		SIFT_CHECK(sift_tid_hash_find(&fake_rel, &part1, 2, tids[1], NULL, &hits) >= 1);
-		pfree(hits);
 	}
 	free(dir);
 	free(gstart);

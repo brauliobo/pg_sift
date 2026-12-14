@@ -245,12 +245,7 @@ sift_fsm_coalesce_window(FsmCtx *c, int target)
 	SiftNewPageLog *log;
 	SiftXlog   *swap;
 	bool		merged;
-	Buffer		rootbuf = sift_fsm_share_root(c->rel);
-	bool		v2 = sift_fsm_root_v2(BufferGetPage(rootbuf));
 
-	UnlockReleaseBuffer(rootbuf);
-	if (!v2)
-		sift_fsm_quarantine_upgrade(c);
 	for (;;)
 	{
 		p = palloc0(sizeof(*p));

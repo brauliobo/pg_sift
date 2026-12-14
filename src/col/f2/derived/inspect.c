@@ -336,7 +336,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	sift_horizon_read_unguard(index, guarded);
 	put(row, ST_FORMAT_MAJOR, Int16GetDatum(meta.common.format_major));
 	put(row, ST_FORMAT_MINOR, Int16GetDatum(meta.common.format_minor));
-	put_text(row, ST_FORMAT_NOTE, "Format 2.1 derived index");
+	put_text(row, ST_FORMAT_NOTE, psprintf("Format %u.%u derived index", meta.common.format_major, meta.common.format_minor));
 	put_text(row, ST_STATE, meta.failures_consec > 0 &&
 		(state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ? "failing" : names[state]);
 	put_i64(row, ST_LIVE_ROWS, ledger.header.total_linked_rows);

@@ -105,7 +105,7 @@ slab_start_desc(const void *a, const void *b)
 void
 sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, BlockNumber end, bool trim_inner, ExtVec *out)
 {
-	const SiftFsmSlab *order[SIFT_FSM_ROOT_SLABS_LEGACY];
+	const SiftFsmSlab *order[SIFT_FSM_ROOT_SLABS_V3];
 	int			n = 0;
 	uint32		left = t->nslabs;
 

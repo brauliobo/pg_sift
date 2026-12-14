@@ -55,7 +55,7 @@ sift_fsm_root_has_struct(Page root)
 static inline bool
 sift_fsm_root_v2(Page root)
 {
-	return FSMM(root)->version == SIFT_FSM_VERSION_V2 || sift_fsm_root_has_struct(root);
+	return FSMM(root)->version == SIFT_FSM_VERSION;
 }
 
 static inline bool
@@ -67,9 +67,7 @@ sift_fsm_root_has_replay_fence(Page root)
 static inline uint32
 sift_fsm_root_slabs(Page root)
 {
-	if (sift_fsm_root_has_struct(root))
-		return sift_fsm_root_has_replay_fence(root) ? SIFT_FSM_ROOT_SLABS : SIFT_FSM_ROOT_SLABS_V3;
-	return sift_fsm_root_v2(root) ? SIFT_FSM_ROOT_SLABS_V2 : SIFT_FSM_ROOT_SLABS_LEGACY;
+	return sift_fsm_root_has_replay_fence(root) ? SIFT_FSM_ROOT_SLABS : SIFT_FSM_ROOT_SLABS_V3;
 }
 
 static inline int
@@ -100,13 +98,9 @@ sift_fsm_root_layout_ok(Page root)
 {
 	const PageHeaderData *h = (const PageHeaderData *) root;
 
-	if (FSMM(root)->magic != SIFT_FSM_MAGIC ||
-		(FSMM(root)->version != SIFT_FSM_VERSION_LEGACY && !sift_fsm_root_v2(root)))
+	if (FSMM(root)->magic != SIFT_FSM_MAGIC || FSMM(root)->version != SIFT_FSM_VERSION)
 		return false;
-	if (h->pd_upper == h->pd_special)
-		return FSMM(root)->version == SIFT_FSM_VERSION_LEGACY || SiftPageGetUsed(root) == SIFT_PAGE_PAYLOAD;
-	return sift_fsm_root_has_struct(root) &&
-		(sift_fsm_root_has_replay_fence(root) || h->pd_upper == SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF) &&
+	return (sift_fsm_root_has_replay_fence(root) || h->pd_upper == SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF) &&
 		SiftPageGetUsed(root) == sift_fsm_root_prefix(root);
 }
 
@@ -269,8 +263,7 @@ extern bool sift_fsm_queue_select(Relation rel, BlockNumber head, FullTransactio
 extern void sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queue);
 extern void sift_fsm_xlog_release_own(FsmCtx *c, SiftXlog *x);
 
-extern void sift_fsm_quarantine_upgrade(FsmCtx *c);
-extern void sift_fsm_struct_upgrade(FsmCtx *c);
+/* FSM root v1/v2 upgrade paths are retired */
 extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root, uint32 capacity);
 extern bool sift_fsm_coalesce_lists(FsmCtx *c, int target);
 extern bool sift_fsm_coalesce_window(FsmCtx *c, int target);

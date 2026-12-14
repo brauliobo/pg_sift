@@ -658,13 +658,14 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 		sift_derived_request_for_base_part(rel, part_id, d->level > 0, w->marks);
 		if (w->append != NULL)
 		{
-			const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
+			const uint32 sflags = SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL;
 
 			sift_dv_write_delta(rel, d, w->append);
-			if ((d->flags & flags) != flags)
+			if ((d->section_flags & sflags) != sflags || (d->section_flags & SIFT_PART_DESC_DV_META) != 0)
 			{
 				updated[nupdated] = *d;
-				updated[nupdated++].flags |= flags;
+				updated[nupdated].section_flags = (updated[nupdated].section_flags & ~SIFT_PART_DESC_DV_META) | sflags;
+				nupdated++;
 			}
 		}
 		else
@@ -797,10 +798,15 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 				append = sift_dv_prepare_delta(rel, d, dead_rows, mk.v, mk.n, part_cx);
 			if (append != NULL)
 			{
-				const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
+				const uint32 sflags = SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL;
 
 				sift_dv_write_delta(rel, d, append);
-				if ((d->flags & flags) != flags) { updated[nupdated] = *d; updated[nupdated++].flags |= flags; }
+				if ((d->section_flags & sflags) != sflags || (d->section_flags & SIFT_PART_DESC_DV_META) != 0)
+				{
+					updated[nupdated] = *d;
+					updated[nupdated].section_flags = (updated[nupdated].section_flags & ~SIFT_PART_DESC_DV_META) | sflags;
+					nupdated++;
+				}
 			}
 			else if (mk.n > 0)
 			{

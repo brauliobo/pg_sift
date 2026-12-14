@@ -3,6 +3,7 @@
  * granule in another stream, which a merge that does not touch the granule copies as they are.
  */
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/del/delvec_delta.h"
 #include "core/f2/fsm/release_guard.h"
@@ -403,6 +404,75 @@ sift_dvd_serialize_packed(const SiftDv *dv, const SiftGranuleDesc *dir, const Si
 
 #ifndef SIFT_HREF_STANDALONE
 
+#include "col/f2/store/store.h"
+#include "core/derived.h"
+#include "utils/memutils.h"
+
+static void
+dv_set_meta(Relation rel, uint32 part_id, const SiftDvHeaderData *h, SiftPartDesc *d)
+{
+	sift_phase_visit(sift_resource_id(col_wire_build, dv_set_meta_visits, count));
+	d->dv_nrows = h->ndead_total;
+	d->section_flags &= ~SIFT_PART_DESC_DV_META;
+	d->dv_time_min = 0;
+	d->dv_time_max = 0;
+	if (h->ndirty_granules == 0 || h->ndead_total == 0)
+	{
+		d->dv_time_min = PG_INT64_MAX;
+		d->dv_time_max = PG_INT64_MIN;
+		d->section_flags |= SIFT_PART_DESC_DV_META;
+		return;
+	}
+	if ((d->flags & SIFT_PART_FLAG_HAS_TIME0) == 0 || d->time_min[0] > d->time_max[0])
+		return;
+	d->dv_time_min = d->time_min[0];
+	d->dv_time_max = d->time_max[0];
+	d->section_flags |= SIFT_PART_DESC_DV_META;
+	if (d->header_blk == InvalidBlockNumber || (d->ext_flags & SIFT_PART_EXT_REMOTE) != 0 ||
+		sift_am_oid_is_derived(rel->rd_rel->relam) || d->ngranules == 0)
+		return;
+	{
+		const SiftF2Store *store = sift_f2_store_open(rel);
+		const int	tcol = store != NULL ? store->spec.time_cols[0] - 1 : -1;
+
+		if (tcol >= 0)
+		{
+			MemoryContext old = CurrentMemoryContext;
+			MemoryContext cx = AllocSetContextCreate(old, "sift dv meta", ALLOCSET_SMALL_SIZES);
+			const SiftDvGranuleEntry *ents = (const SiftDvGranuleEntry *) ((const char *) h + sizeof(SiftDvHeaderData));
+			SiftPart   *part;
+			uint64		zlen = 0;
+			SiftZone   *zones;
+
+			MemoryContextSwitchTo(cx);
+			part = sift_part_open_desc(rel, d, part_id);
+			zones = sift_part_read_section(rel, part, SEC_ZONES, &zlen);
+			if (zones != NULL && tcol < part->hdr.ncols &&
+				zlen >= (uint64) part->hdr.ncols * part->hdr.ngranules * sizeof(SiftZone))
+			{
+				const SiftZone *tz = zones + (uint64) tcol * part->hdr.ngranules;
+				int64		lo = PG_INT64_MAX,
+							hi = PG_INT64_MIN;
+
+				for (uint32 k = 0; k < h->ndirty_granules; k++)
+				{
+					const uint32 g = ents[k].granule_id;
+
+					if (g < part->hdr.ngranules && !(tz[g].flags & SIFT_ZONE_NONE))
+					{
+						lo = Min(lo, tz[g].min);
+						hi = Max(hi, tz[g].max);
+					}
+				}
+				d->dv_time_min = lo;
+				d->dv_time_max = hi;
+			}
+			MemoryContextSwitchTo(old);
+			MemoryContextDelete(cx);
+		}
+	}
+}
+
 void
 sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n,
 						   SiftUncommittedGuard *g, void (*write_fn) (Relation, const SiftDvQPage *, int))
@@ -492,8 +562,11 @@ sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *str
 		descs[i]->dv_gen = streams[i].dv_gen;
 		descs[i]->dv_max_xid = h->xid_max;
 		descs[i]->ndead = h->ndead_total;
-		descs[i]->flags = (descs[i]->flags & ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL)) |
-			SIFT_PART_FLAG_DV_TAIL_KNOWN | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+		descs[i]->flags = (descs[i]->flags & ~SIFT_PART_FLAG_DV_SETTLED) |
+			((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+		descs[i]->section_flags = (descs[i]->section_flags & ~SIFT_PART_DESC_HAS_DELTA_TAIL) |
+			SIFT_PART_DESC_DV_TAIL_KNOWN;
+		dv_set_meta(rel, part_id, h, descs[i]);
 #ifdef SIFT_TESTING
 		if (fail)
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: replacement deletion vector write failed (dv_replace_write)")));	/* check-errors: allow */

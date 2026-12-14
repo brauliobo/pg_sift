@@ -322,6 +322,37 @@ sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi)
 	gi->max_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(hi);
 }
 
+uint16
+sift_exc_classify_col(const SiftColIn *c, int nv, uint32 *n_entries)
+{
+	uint16		cf = 0;
+	uint32		n = 0;
+
+	for (int r = 0; r < nv; r++)
+	{
+		uint8		t = c->tag[r];
+
+		if (t == 0)
+			continue;
+		n++;
+		if (t == SIFT_COLTAG_WIDE_BLOB)
+			cf |= SIFT_EXC_CLS_WIDE_BLOB;
+		else if (t == SIFT_COLTAG_UNSURE)
+			cf |= (uint16) (1u << SIFT_COLTAG_UNKNOWN);
+		else if (t <= SIFT_COLTAG_ROOTKEY)
+		{
+			cf |= (uint16) (1u << t);
+			if (t == SIFT_COLTAG_STRING && c->xplen != NULL &&
+				c->xplen[r] > 0 && c->xplen[r] <= SIFT_MAX_TERM_BYTES)
+				cf |= SIFT_EXC_CLS_SHORT_STR;
+		}
+		else
+			cf |= (uint16) (1u << SIFT_COLTAG_UNKNOWN);
+	}
+	*n_entries = n;
+	return n > 0 ? (uint16) (cf | SIFT_EXC_CLS_VALID) : 0;
+}
+
 void
 sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const SiftColIn *gcols,
 					   const char *rec, SiftGranuleDesc *gd, SiftTidIndexEntry *tix, uint32 *tid_end,
@@ -384,8 +415,7 @@ sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const
 			SiftVariantExcSummary es = {.granule = g,.col = (uint16) c};
 			int			nv = slice_len(gcols, c, cnt);
 
-			for (int r = 0; r < nv; r++)
-				es.n_entries += gcols[c].tag[r] != 0;
+			es.class_flags = sift_exc_classify_col(&gcols[c], nv, &es.n_entries);
 			if (es.n_entries > 0)
 				sift_part_buf_append(st->excs, &es, sizeof(es));
 		}

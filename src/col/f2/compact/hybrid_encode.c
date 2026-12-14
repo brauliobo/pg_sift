@@ -185,8 +185,7 @@ sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, in
 				SiftVariantExcSummary es = {.granule = 0,.col = c};
 				int			nv = gcols[c].group1 > 0 ? (int) (gcols[gcols[c].group1 - 1].eoff[cnt] - gcols[gcols[c].group1 - 1].eoff[0]) : cnt;
 
-				for (int r = 0; r < nv; r++)
-					es.n_entries += gcols[c].tag[r] != 0;
+				es.class_flags = sift_exc_classify_col(&gcols[c], nv, &es.n_entries);
 				if (es.n_entries > 0)
 					sift_part_buf_append(&exb, &es, sizeof(es));
 			}

@@ -750,17 +750,25 @@ sift_tid_block_bit(uint64 tid)
 /* The strides of granule g of an opened part (palloc'd, *n of them); NULL when the part keeps no time index */
 extern SiftTimeStride *sift_part_read_tstride(Relation rel, const SiftPart *part, uint32 g, int *n);
 
+/* SiftVariantExcSummary.class_flags: bits 0..9 = SIFT_COLTAG_* mask, bit 10 = wide blob, bit 11 = short string, bit 15 = valid */
+#define SIFT_EXC_CLS_TAG_MASK	UINT16_C(0x03FF)
+#define SIFT_EXC_CLS_WIDE_BLOB	(UINT16_C(1) << 10)
+#define SIFT_EXC_CLS_SHORT_STR	(UINT16_C(1) << 11)
+#define SIFT_EXC_CLS_VALID		(UINT16_C(1) << 15)
+
 /* The columns of a granule that have exceptions, for SEC_VARIANT_EXC */
 typedef struct SiftVariantExcSummary
 {
 	uint32		granule;
 	uint16		col;
-	uint16		pad;
+	uint16		class_flags;
 	uint32		n_entries;
 	uint32		pad2;
 } SiftVariantExcSummary;
 
 StaticAssertDecl(sizeof(SiftVariantExcSummary) == 16, "SiftVariantExcSummary is 16 bytes");
+
+extern uint16 sift_exc_classify_col(const SiftColIn *c, int nv, uint32 *n_entries);
 
 /* Per column and granule: the least and the greatest of an integer column and the rows without a value of any column of the rows */
 typedef struct SiftZone

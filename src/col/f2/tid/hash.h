@@ -26,16 +26,11 @@
 #include "core/hash.h"
 
 #define SIFT_TID_HASH_MAGIC		0x48444954	/* "TIDH" */
-#define SIFT_TID_HASH_VER_V1	1
 #define SIFT_TID_HASH_VER_V2	2
 #define SIFT_TID_HASH_VER_V3	3
 #define SIFT_TID_HASH_V2_LOAD	2
 #define SIFT_TID_HASH_MIN_ROWS	4096
-#define SIFT_TID_HASH_ROW_BITS	13
 #define SIFT_TID_HASH_FLAG_RPACK	(UINT16_C(1) << 0)	/* the row of an entry is the row of the part's SEC_ROW_PACK */
-#define SIFT_TID_HASH_NO_ROW	UINT32_MAX	/* the row of a hit of a version 1 section: not known */
-
-StaticAssertDecl(SIFT_GRANULE_ROWS <= (1 << SIFT_TID_HASH_ROW_BITS), "a row of a granule is 13 bits");
 
 typedef struct SiftTidHashHdr
 {
@@ -74,7 +69,7 @@ StaticAssertDecl(offsetof(SiftTidHashSlotV3, fp16) == 8, "fp16 is at byte 8");
 
 typedef struct SiftTidHashHit
 {
-	uint32		row_idx;		/* SIFT_TID_HASH_NO_ROW for a version 1 section */
+	uint32		row_idx;		/* the row of the part, from 0 */
 	uint32		granule_id;
 } SiftTidHashHit;
 

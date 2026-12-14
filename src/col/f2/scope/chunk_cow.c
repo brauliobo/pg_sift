@@ -12,7 +12,6 @@
 #include "core/maint/sched.h"
 
 #define SIFT_SCOPE_COW_VERSION 2
-#define LEGACY_SPAN_BYTES (offsetof(ScopeCowSpan, part_off) + sizeof(uint32))
 
 uint64
 sift_scope_cow_size(uint32 n)
@@ -55,26 +54,8 @@ sift_scope_cow_open(Relation rel, const SiftPart *root, const SiftSecDirEntry *d
 	if (sec->len < sift_scope_cow_size(0) || sec->len > MaxAllocSize || data == NULL)
 		SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Invalid scope chunk directory size.");
 	dir = (ScopeCowDir *) sift_part_read_section(rel, root, SEC_SCOPE_COW_DIR, &bytes);
-	if (dir->version == 1 && sec->len == sift_scope_cow_size(0) + dir->n * (uint64) LEGACY_SPAN_BYTES)
-	{
-		ScopeCowDir *legacy = dir;
-		const char *raw = (const char *) legacy->spans;
-
-		if (sift_scope_cow_size(legacy->n) > MaxAllocSize)
-			SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Scope chunk directory exceeds size limit.");
-		dir = palloc0(sift_scope_cow_size(legacy->n));
-		dir->len = legacy->len;
-		dir->n = legacy->n;
-		dir->version = SIFT_SCOPE_COW_VERSION;
-		for (uint32 i = 0; i < dir->n; i++)
-		{
-			memcpy(&dir->spans[i], raw + i * LEGACY_SPAN_BYTES, offsetof(ScopeCowSpan, part_off));
-			dir->spans[i].part_slot = i;
-		}
-		pfree(legacy);
-	}
-	else if (dir->version != SIFT_SCOPE_COW_VERSION || sec->len > sift_scope_cow_size(dir->n) ||
-			 sift_scope_cow_size(dir->n) > MaxAllocSize)
+	if (dir->version != SIFT_SCOPE_COW_VERSION || sec->len > sift_scope_cow_size(dir->n) ||
+		sift_scope_cow_size(dir->n) > MaxAllocSize)
 		SIFT_SEG_CORRUPT(rel, root->hdr.part_gen, "Invalid scope chunk directory.");
 	else if (sec->len < sift_scope_cow_size(dir->n))
 	{

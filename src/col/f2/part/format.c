@@ -30,13 +30,6 @@
 
 #define PHDR(p)		((SiftPartHeaderData *) SiftPageGetData(p))
 
-bool
-sift_section_known(uint16 tag)
-{
-	return (tag >= SEC_SCHEMA && tag <= SEC_DICTS) || (tag >= SEC_VERS && tag <= SEC_ROW_PACK) || (tag >= SEC_GRANULE_TSTRIDE && tag <= SEC_DYN_JSONB) || (tag >= SEC_ZONES && tag <= SEC_POINT) || tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_RANGE_ZONES || tag == SEC_DERIVED_LIST || (tag >= SEC_JOIN_SOURCE_GENS && tag <= SEC_PREAGG_CD_STAMPS) ||
-		(tag >= SEC_LEAF_STATS && tag <= SEC_SCHEMA_DEFAULTS && tag != 0x0302) || (tag >= SEC_SCOPE_HDR && tag <= SEC_SCOPE_MEMBER_KEYS) || (tag >= SEC_SCOPE_ROOT && tag <= SEC_SCOPE_PART_CONTRIB);
-}
-
 int
 sift_part_secin_cmp(const void *a, const void *b)
 {
@@ -282,31 +275,24 @@ tid_envelope(const SiftPartIn *in, SiftPartDesc *d)
 uint16
 sift_part_write_version(Relation rel, uint32 fmt21_flags)
 {
-	if (fmt21_flags != 0)
-		return SIFT_PARTHDR_VERSION_2_1;
-	if (rel != NULL && sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1)
-		return SIFT_PARTHDR_VERSION_2_1;
-	return SIFT_PARTHDR_VERSION_2_0;
-}
+	if (rel != NULL)
+	{
+		uint16		minor = sift_meta_resolve_minor(rel);
 
-uint32
-sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags)
-{
-	uint32		f = hdr_version >= SIFT_PARTHDR_VERSION_2_1 ? SIFT_PART_DESC_F21_FORMAT21 : 0;
-
-	if (fmt21_flags & SIFT_PART_F21_WIDE)
-		f |= SIFT_PART_DESC_F21_WIDE;
-	if (fmt21_flags & SIFT_PART_F21_DYN_JSONB)
-		f |= SIFT_PART_DESC_F21_DYN_JSONB;
-	if (fmt21_flags & SIFT_PART_F21_COPART_HYBRID)
-		f |= SIFT_PART_DESC_F21_COPART_HYBRID;
-	return f;
+		if (minor >= SIFT_F2_FMT_2_3)
+			return SIFT_PARTHDR_VERSION_2_3;
+		if (minor >= SIFT_F2_FMT_2_1)
+			return SIFT_PARTHDR_VERSION_2_1;
+	}
+	return fmt21_flags != 0 ? SIFT_PARTHDR_VERSION_2_1 : SIFT_PARTHDR_VERSION_2_0;
 }
 
 static SiftPartDesc
 part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes, uint16 hdr_version, uint32 fmt21_flags)
 {
 	SiftPartDesc d = {0};
+	const SiftSecInput *exc = NULL;
+
 	d.part_gen = in->part_gen;
 	d.level = in->level;
 	d.flags = (uint16) in->flags;
@@ -322,8 +308,15 @@ part_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes, uint16 hd
 	d.nbytes = nbytes;
 	d.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(hdr_version, fmt21_flags);
 	for (int i = 0; i < in->nsections; i++)
+	{
 		if (in->sections[i].tag == SEC_VARIANT_EXC)
-			d.section_flags |= SIFT_PART_DESC_VARIANT_EXC;
+			exc = &in->sections[i];
+		else if (in->sections[i].tag == SEC_AGG_TOTALS)
+			d.section_flags |= SIFT_PART_DESC_AGG_TOTALS;
+		else if (in->sections[i].tag == SEC_UNIQUE_FILTER)
+			d.section_flags |= SIFT_PART_DESC_UNIQUE_FILTER;
+	}
+	sift_part_desc_set_exact_mask(&d, exc != NULL ? exc->data : NULL, exc != NULL ? exc->len : 0, exc != NULL);
 	return d;
 }
 
@@ -659,9 +652,9 @@ parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uin
 
 	if (used < sizeof(SiftPartHeaderData) || h->magic != SIFT_PARTHDR_MAGIC)
 		SIFT_SEG_CORRUPT(rel, part_gen, "Block %u: the header of the part has the wrong magic.", header_blk);
-	if (h->version != SIFT_PARTHDR_VERSION_2_0 && h->version != SIFT_PARTHDR_VERSION_2_1)
+	if (h->version < SIFT_PARTHDR_VERSION_2_0 || h->version > SIFT_PARTHDR_VERSION_2_3)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\": part %llu has header version %u, this build reads %u..%u", RelationGetRelationName(rel),
-																	   (unsigned long long) part_gen, h->version, SIFT_PARTHDR_VERSION_2_0, SIFT_PARTHDR_VERSION_2_1),
+																	   (unsigned long long) part_gen, h->version, SIFT_PARTHDR_VERSION_2_0, SIFT_PARTHDR_VERSION_2_3),
 						errhint("Upgrade pg_sift, or REINDEX the index with this version.")));
 	if ((h->fmt21_flags & ~SIFT_PART_F21_KNOWN_MASK) != 0)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\": part %llu needs Format 2.1 feature bits 0x%x this build does not know",

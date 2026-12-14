@@ -9,6 +9,7 @@
 #define SIFT_PART_FORMAT_H
 
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "col/f2/part/tags.h"
 
@@ -19,6 +20,7 @@
 #define SIFT_PARTHDR_MAGIC		0x50484432U		/* "PHD2" */
 #define SIFT_PARTHDR_VERSION_2_0 1
 #define SIFT_PARTHDR_VERSION_2_1 2
+#define SIFT_PARTHDR_VERSION_2_3 3
 
 /* Format 2.1 per-part feature capability bits stored in SiftPartHeaderData.fmt21_flags (0 on Format 2.0 parts) */
 #define SIFT_PART_F21_WIDE			(UINT32_C(1) << 0)
@@ -67,8 +69,7 @@ StaticAssertDecl(sizeof(SiftSecDirEntry) == 24, "SiftSecDirEntry must be 24 byte
 #define SIFT_PART_PACK_FLAGS(slot) (SIFT_PART_FLAG_PACKED_SLOT | (((uint32) (slot) & 0xF) << SIFT_PART_PACK_SLOT_SHIFT))
 /* Of the header only: every section is inline and the part has no data page, its bytes are those of the header page (or of a slot of a packed page) */
 #define SIFT_PART_FLAG_INLINE_STREAM (UINT32_C(1) << 16)
-#define SIFT_PART_FLAG_DV_TAIL_KNOWN (UINT32_C(1) << 17)
-#define SIFT_PART_FLAG_HAS_DELTA_TAIL (UINT32_C(1) << 18)
+StaticAssertDecl((SIFT_PART_FLAG_PACKED_SLOT | SIFT_PART_PACK_SLOT_MASK) <= PG_UINT16_MAX, "SiftPartDesc.flags bits must fit uint16");
 
 typedef struct SiftPartHeaderData
 {
@@ -165,8 +166,49 @@ extern void sift_part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, u
 							volatile int *next_out, volatile int *taken, volatile bool *pre_extended);
 
 extern uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags);
-/* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1 bits */
-extern uint32 sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags);
+/* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1/2.3 bits */
+static inline uint32
+sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags)
+{
+	return (hdr_version >= SIFT_PARTHDR_VERSION_2_1 ? SIFT_PART_DESC_F21_FORMAT21 : 0) |
+		(hdr_version >= SIFT_PARTHDR_VERSION_2_3 ? SIFT_PART_DESC_FORMAT23 : 0) |
+		((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_PART_DESC_F21_WIDE : 0) |
+		((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_PART_DESC_F21_DYN_JSONB : 0) |
+		((fmt21_flags & SIFT_PART_F21_COPART_HYBRID) ? SIFT_PART_DESC_F21_COPART_HYBRID : 0);
+}
+
+/* Sets SIFT_PART_DESC_EXACT_MASK and variant_exact_mask from SEC_VARIANT_EXC entries */
+static inline void
+sift_part_desc_set_exact_mask(SiftPartDesc *d, const void *exc_data, uint64 exc_len, bool has_exc)
+{
+	uint64		mask = UINT64_MAX;
+
+	sift_phase_visit(sift_resource_id(col_wire_build, exact_mask_visits, count));
+
+	if (!has_exc)
+	{
+		d->variant_exact_mask = mask;
+		d->section_flags |= SIFT_PART_DESC_EXACT_MASK;
+		return;
+	}
+	d->section_flags |= SIFT_PART_DESC_VARIANT_EXC;
+	if (exc_data == NULL || exc_len % 16 != 0)
+	{
+		d->section_flags &= ~SIFT_PART_DESC_EXACT_MASK;
+		d->variant_exact_mask = 0;
+		return;
+	}
+	for (uint64 off = 0; off < exc_len; off += 16)
+	{
+		uint16		col;
+
+		memcpy(&col, (const char *) exc_data + off + 4, sizeof(col));
+		if (col < 64)
+			mask &= ~(UINT64_C(1) << col);
+	}
+	d->variant_exact_mask = mask;
+	d->section_flags |= SIFT_PART_DESC_EXACT_MASK;
+}
 
 /*
  * The next parts this backend writes take the blocks of their streams from these extents first (the allocator gives the rest): what moves a part to blocks below its own, which it asked
@@ -314,7 +356,7 @@ typedef struct SiftPackItem
 /* The block of the sealed page that holds the items (at most SIFT_PACKED_MAX_SLOTS of at most SIFT_PACKED_SLOT_MAX_BYTES, all together within a page) */
 extern BlockNumber sift_pack_write(Relation rel, const SiftPackItem *items, int n);
 
-extern bool sift_section_known(uint16 tag);
+/* sift_section_known() lives in col/f2/part/tags.h */
 extern int	sift_part_secin_cmp(const void *a, const void *b);
 extern void sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 extent_reserve_bytes);
 extern void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn *in, const SiftSecInput *secs,

@@ -406,6 +406,8 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_pack_publish_pack_bins_visits:
 		case SIFT_RESOURCE_col_pack_publish_swap_to_slots_visits:
 		case SIFT_RESOURCE_col_pack_publish_write_bins_visits:
+		case SIFT_RESOURCE_col_wire_build_exact_mask_visits:
+		case SIFT_RESOURCE_col_wire_build_dv_set_meta_visits:
 		case SIFT_RESOURCE_core_cache_point_amcostestimate_visits:
 		case SIFT_RESOURCE_core_cache_point_granule_idle_visits:
 		case SIFT_RESOURCE_col_preagg_compact_merge_interleave_side_visits:

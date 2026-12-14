@@ -4,9 +4,17 @@ lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	395a84698eea47ed	Plan
 lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	d58afa3f6767b77b	Planner-time pass over at most SIFT_STAR_MAX_DIMS dimensions.
 lookup-walk	src/bm25/estimate.c	memo_find	d55617b9d5184aae	One pass per planner estimate over cached estimates admitted by the cache budget.
 lookup-walk	src/col/f2/scope/twohop.c	probe_via	4fb19b10d14422b4	next_group advances the sorted cursor once per distinct group.
+lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_find	3964149294b2de9f	Validates O(1)-expected hits returned by one TID hash bucket lookup.
+lookup-walk	src/col/f2/tid/hash.c	sift_tid_hash_probe	343716212f097cc6	Probes O(1)-expected hits returned by one TID hash bucket lookup.
+lookup-walk	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	41d887f406de79c0	Outer cursor advances g0=g1 over disjoint granule runs in sorted vfy[].
+lookup-walk	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	ebefacc9b8ffbd31	Inner loop verifies candidates within a single granule run [g0, g1).
 lookup-walk	src/core/cacheindex.h	container_lookup	9f4242978405409b	One hash bucket, resized when the number of containers reaches capacity.
 lookup-walk	src/core/cacheindex.h	find_any_tracked_entry	0a7b894591cc2273	One hash bucket, resized when the number of tracked entries reaches capacity.
 nested-rescan	src/col/f2/compact/plan.c	plan_groups	15985265a9f83367	One pass per hot or cold tier, with levels bounded by the on-disk level field.
+nested-rescan	src/col/f2/format_test.c	scan_live_parts	a239036e9054b774	Test-only SRF walking each partition and its live parts once.
+nested-rescan	src/col/f2/tid/hash.c	sift_tid_hash_check	3915764ca4b2f29b	Disjoint CHECK_CHUNK slices advancing across nrows in linear order.
+nested-rescan	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	c18312badf41b818	Advances u0=u1 in disjoint SIFT_SPARSE_SLOT_WINDOW chunks.
+nested-rescan	src/col/f2/vac_sparse.c	sift_vac_sparse_probe_hash	5c9532cf33e53f5a	Scans a single hash bucket of O(1) expected load per candidate.
 unclassified-walk	src/agg/dim_cache.c	dimcache_inval	43f187d383af137d	One mark per dimension entry on a catalog invalidation.
 unclassified-walk	src/agg/dim_cache.c	ent_retire	27ab69b0e0300fdc	One invalidation pass over dimension entries, retiring each matching entry.
 unclassified-walk	src/agg/exists_plan.c	add_dims	78b22da95d62cbf4	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
@@ -28,6 +36,7 @@ unclassified-walk	src/col/f2/tier/policy.c	policies_evict_all	95d25b9a2a31c5e3	C
 unclassified-walk	src/col/f2/tier/policy.c	revalidate	2d387ac90f8cb4e8	One pass over open policies on a policy version change.
 unclassified-walk	src/col/scope/make.c	journal_subxact	d1f1daa296e4dfa8	One pass per subtransaction event over pending journals.
 unclassified-walk	src/col/scope/make.c	sift_scope_journals_validate	5bc0d65402af5d45	Validation releases each pending journal once.
+unclassified-walk	src/core/f2/manifest/log.c	sift_source_next	01d647b33dce5b63	Bounded cursor advancing once per checkpoint or delta page in the manifest chain.
 unclassified-walk	src/table/f2/col_delta/mapcache.c	slot_clear_maps	eee97bc818f85a29	Slot teardown detaches each map once before resetting its context.
 unclassified-walk	src/table/f2/gcache.c	bcache_invalidate	7f4cc2eecbf07c50	One pass over eligible block entries per invalidation.
 unclassified-walk	src/table/f2/gcache.c	fcache_invalidate	69e73e5707c2e772	One pass over eligible file entries per invalidation.

@@ -186,6 +186,17 @@ pin_sync_growth(SiftF2PartPin *pin)
 	}
 }
 
+static inline ExcClassEntry
+exc_class_from_flags(uint16 cf)
+{
+	return (ExcClassEntry) {
+		.tag_mask = cf & SIFT_EXC_CLS_TAG_MASK,
+		.flags = EXC_CLS_LOADED |
+			((cf & SIFT_EXC_CLS_WIDE_BLOB) ? EXC_CLS_WIDE_BLOB : 0) |
+			((cf & SIFT_EXC_CLS_SHORT_STR) ? EXC_CLS_SHORT_STR : 0)
+	};
+}
+
 bool
 sift_f2_exc_blocks_pred(Relation rel, SiftF2PartPin *pin, const SiftPart *part,
 						const SiftColDef *def, const SiftColPred *pred,
@@ -199,6 +210,11 @@ sift_f2_exc_blocks_pred(Relation rel, SiftF2PartPin *pin, const SiftPart *part,
 		return false;
 	if (part == NULL || part->hdr.version < SIFT_PARTHDR_VERSION_2_1)
 		return true;
+	if ((ex[idx].class_flags & SIFT_EXC_CLS_VALID) != 0)
+	{
+		cls = exc_class_from_flags(ex[idx].class_flags);
+		return class_blocks_pred(&cls, def, pred);
+	}
 	/* Fast path when using pin's own SEC_VARIANT_EXC array: cache classification in pin->cx */
 	if (pin != NULL && ex == pin->exc && idx < pin->nexc)
 	{
@@ -238,6 +254,17 @@ sift_f2_exc_blocks_part_pred(Relation rel, const SiftPart *part, const SiftColDe
 			blocked = true;
 			break;
 		}
+		if ((ex[i].class_flags & SIFT_EXC_CLS_VALID) != 0)
+		{
+			ExcClassEntry cls = exc_class_from_flags(ex[i].class_flags);
+
+			if (class_blocks_pred(&cls, def, pred))
+			{
+				blocked = true;
+				break;
+			}
+			continue;
+		}
 		if (gdir == NULL)
 			gdir = sift_part_granule_dir(rel, part);
 		{
@@ -267,13 +294,23 @@ sift_f2_exc_has_wide_blob(Relation rel, const SiftPart *part)
 	if (ex == NULL || len == 0)
 		return false;
 	nex = (int) (len / sizeof(SiftVariantExcSummary));
-	gdir = sift_part_granule_dir(rel, part);
+	gdir = NULL;
 	for (int i = 0; i < nex && !found; i++)
 	{
-		ExcClassEntry cls = classify_granule_exc(rel, part, gdir, ex[i].granule, ex[i].col);
+		if ((ex[i].class_flags & SIFT_EXC_CLS_VALID) != 0)
+		{
+			if ((ex[i].class_flags & SIFT_EXC_CLS_WIDE_BLOB) != 0)
+				found = true;
+			continue;
+		}
+		if (gdir == NULL)
+			gdir = sift_part_granule_dir(rel, part);
+		{
+			ExcClassEntry cls = classify_granule_exc(rel, part, gdir, ex[i].granule, ex[i].col);
 
-		if ((cls.flags & EXC_CLS_WIDE_BLOB) != 0)
-			found = true;
+			if ((cls.flags & EXC_CLS_WIDE_BLOB) != 0)
+				found = true;
+		}
 	}
 	if (gdir != NULL)
 		pfree((void *) gdir);
