@@ -10,6 +10,7 @@
 #include "utils/snapmgr.h"
 #include "core/horizon.h"
 #include "core/maint/maint.h"
+#include "core/steps.h"
 #include "core/compat.h"
 #include "access/reloptions.h"
 #include "catalog/index.h"
@@ -513,7 +514,7 @@ derived_uses_lookup(Relation index)
 }
 
 static bool
-derived_building(Relation index)
+derived_is_building(Relation index)
 {
 	SiftDerivedLinkHeader header;
 	SiftColMetaPageData meta;
@@ -532,28 +533,35 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 	const Oid baseoid = RelationGetRelid(base);
 	Relation heap;
 	uint64 live = 0;
+	bool have_live = false;
 
 	if (is_index && (!base->rd_index->indisvalid || !base->rd_index->indisready))
 		return;
-	if (compressed)
-	{
-		SiftColMetaPageData meta = sift_col_meta_read(base);
-
-		live = meta.total_rows - meta.total_dead;
-	}
 	heap = is_index ? table_open(base->rd_index->indrelid, AccessShareLock) : base;
-	foreach_oid(oid, RelationGetIndexList(heap))
+	List *indexes = RelationGetIndexList(heap);
+	SIFT_LINEAR_WALK(walk, list_length(indexes));
+
+	foreach_oid(oid, indexes)
+	{
+		SIFT_WALK_STEP(walk);
 		if (sift_am_oid_is_derived(sift_relid_relam(oid)) && sift_derived_base_oid(heap, oid) == baseoid)
 		{
 			Relation index = try_relation_open(oid, AccessShareLock);
 
 			if (index == NULL)
 				continue;
-			if (index->rd_index->indisvalid && index->rd_index->indisready)
+			if (index->rd_index->indisvalid && index->rd_index->indisready &&
+				(compressed || !derived_uses_lookup(index)))
 			{
-				if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC &&
-					(compressed || (dirty && !derived_uses_lookup(index))))
+				if ((compressed || dirty) && sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC)
 				{
+					if (compressed && !have_live)
+					{
+						SiftColMetaPageData meta = sift_col_meta_read(base);
+
+						live = meta.total_rows - meta.total_dead;
+						have_live = true;
+					}
 					SiftRefreshPolicy policy = sift_derived_policy(index, live, dirty);
 
 					if (!compressed)
@@ -561,8 +569,7 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
 					sift_f2_queue_refresh(index, policy);
 				}
-				else if (sift_derived_async_build(index) && (compressed || !derived_uses_lookup(index)) &&
-						 derived_building(index))
+				else if (sift_derived_async_build(index) && derived_is_building(index))
 				{
 					sift_maint_rel_obs_note_trigger(MyDatabaseId, oid, compressed ? SIFT_DTRIG_BASE_DV : SIFT_DTRIG_BASE_L0);
 					sift_derived_request(index);
@@ -570,6 +577,8 @@ request_for_base(Relation base, bool compressed, uint64 dirty)
 			}
 			relation_close(index, AccessShareLock);
 		}
+	}
+	list_free(indexes);
 	if (is_index)
 		table_close(heap, AccessShareLock);
 }
