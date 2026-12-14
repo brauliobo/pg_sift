@@ -186,9 +186,12 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 	}
 	if (sift_agg_join_scan_path(p))
 	{
+		if (p->parent == sh->fact)
+			w->found = rinfo_list_member(p->parent->baserestrictinfo, ri);
 		if (p->param_info != NULL)
 		{
-			w->found = rinfo_list_member(p->param_info->ppi_clauses, ri);
+			if (!w->found)
+				w->found = rinfo_list_member(p->param_info->ppi_clauses, ri);
 			foreach_node(RestrictInfo, sri, sh->resid)
 				if ((sh->elem == NULL || !bms_is_member(sh->elem->relid, sri->clause_relids)) &&
 					rinfo_list_member(p->param_info->ppi_clauses, sri))
@@ -201,7 +204,8 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 		}
 		if (w->found)
 		{
-			w->ppi_outer = bms_copy(p->param_info->ppi_req_outer);
+			if (p->param_info != NULL)
+				w->ppi_outer = bms_copy(p->param_info->ppi_req_outer);
 			w->below_rels = clean_rels_of(root, p, sh);
 		}
 		return;

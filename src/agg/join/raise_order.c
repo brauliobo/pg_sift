@@ -614,7 +614,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
 	{
 		guarded |= sift_agg_guarded_qual(root, fact, ri) != ri->clause;
-		if (ri->pseudoconstant)
+		if (ri->pseudoconstant || (sift_agg_join_preserved_exists(sh) && ri == sh->sub_qual))
 			continue;
 		else if (sift_agg_unnest_test_ri(p, ri))
 			tests |= contain_subplans((Node *) ri->clause) || agg_planned_qual_may_raise(root, (Node *) ri->clause);

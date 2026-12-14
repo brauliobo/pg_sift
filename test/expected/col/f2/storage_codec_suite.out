@@ -1372,7 +1372,7 @@ SELECT n, q, f2_same(q) FROM (VALUES
 SELECT compressed, late_skipped FROM scan_stats();
  compressed | late_skipped 
 ------------+--------------
- t          | f
+ t          | t
 (1 row)
 
 -- A predicate no string of the dictionary of the part passes rules out the part, and a part with rows left reads their other columns only
@@ -1385,7 +1385,7 @@ SELECT parity, part_pruned, compressed FROM run('SELECT id FROM cp WHERE s_low =
 SELECT parity, late_skipped, compressed FROM run('SELECT id FROM cp WHERE s_low = ''g3'' AND f_for = 100501');
  parity | late_skipped | compressed 
 --------+--------------+------------
- same   | f            | t
+ same   | t            | t
 (1 row)
 
 -- More than 64 conjuncts can run on one granule's stored values.
