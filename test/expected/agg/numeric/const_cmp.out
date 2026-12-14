@@ -81,7 +81,7 @@ SELECT shape, same_rows(q) AS same FROM shapes WHERE NOT same_rows(q) ORDER BY i
 SELECT count(*) AS preagg_answered FROM shapes WHERE (pa_units(q)).pre > 0;
  preagg_answered 
 -----------------
-               0
+               2
 (1 row)
 
 ALTER INDEX nf_col SET (preagg = 'cube(g: id, g, n)');

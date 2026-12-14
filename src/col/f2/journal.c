@@ -770,6 +770,7 @@ typedef struct KeyList
 {
 	int64	   *keys;
 	uint32		n, cap, limit;
+	bool		heap_rows, unkeyed;
 } KeyList;
 
 static void
@@ -803,6 +804,11 @@ collect_keys(void *arg, const SiftKeyJrnlEdit *edit)
 	const bool	has_before = (edit->flags & SIFT_KJ_FL_BEFORE) != 0;
 	const bool	has_after = (edit->flags & SIFT_KJ_FL_AFTER) != 0 && (!has_before || edit->after_key != edit->before_key);
 
+	if (edit->domain == SIFT_KJ_DOM_UNKEYED)
+	{
+		l->unkeyed |= l->heap_rows;
+		return;
+	}
 	if (edit->domain != SIFT_KJ_DOM_ENTITY || (!has_before && !has_after))
 		return;
 	if (l->limit == 0)
@@ -832,7 +838,7 @@ f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 	SiftKeyJrnlHeader h = {0};
 	TransactionId from = InvalidTransactionId;
 	SiftConnWhy why = vouch(heap, index, stamp, snap, &h, &from);
-	KeyList		l = {.limit = cap};
+	KeyList		l = {.limit = cap, .heap_rows = heap_rows};
 
 	*out = (SiftConnKeys) {0};
 	if (why != SIFT_CONN_OK)
@@ -843,7 +849,7 @@ f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 		return SIFT_CONN_TRIMMED;
 	}
 	if (l.n > 1) keys_unique(&l);
-	if (l.n > cap)
+	if (l.n > cap || l.unkeyed)
 	{
 		if (l.keys != NULL) pfree(l.keys);
 		return SIFT_CONN_OVERFLOW;
