@@ -9,6 +9,7 @@
  * ran, not on the length of the chain.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "col/f2/tid/hash.h"
 
@@ -257,6 +258,7 @@ typedef struct Fold
 	MemoryContext cx;			/* of the fold: what it keeps lives as long as it */
 	Trail		trail;			/* the chain as open read it */
 	uint32		nrecords;		/* its records: the ones that may fold under the lock */
+	uint64		delta_cut;		/* durable monotonic cut of the folded delta set */
 	SiftColDeltaFoldIdx *idx;	/* the patches that fold, by part and granule */
 	bool	   *folded_leaf;
 	bool		has_folds;
@@ -338,7 +340,11 @@ survey(Fold *f, const SiftPartDesc *parts, int nparts)
 		while (rec_next(&it))
 			if (sift_col_delta_pass_class(pass, it.rec, it.seq, &(bool) {false}, &(FullTransactionId) {0}) == SIFT_CDC_FOLD)
 			{
+				uint64		cut = sift_col_delta_record_cut(f->trail.page.data, it.recs.p);
+
 				f->has_folds = true;
+				if (cut > f->delta_cut)
+					f->delta_cut = cut;
 				sift_col_delta_fold_idx_add(f->idx, gen_at(f->gens, f->ngens, it.h.part_gen), i, it.seq, &it.h);
 				note_rec_leaves(f, it.rec, &it.h);
 			}
@@ -365,11 +371,13 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 		survey(f, parts, nparts);
 	}
 	f->nrecords = f->trail.nrecords;
+	if (f->delta_cut == 0 && f->trail.npages > 0)
+		f->delta_cut = (f->trail.head_gen << 16) | (uint16) f->trail.pages[f->trail.npages - 1].nrecords;
 	return f;
 }
 
 static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->folded_leaf; }
-static uint64 fold_watermark(void *fold) { return ((Fold *) fold)->nrecords; }
+static uint64 fold_watermark(void *fold) { return ((Fold *) fold)->delta_cut; }
 
 static bool
 fold_folds_part(void *fold, uint64 part_gen)
@@ -439,6 +447,22 @@ fold_folds_granule(void *fold, uint64 part_gen, uint32 granule_id)
 {
 	SiftColDeltaPatchIter it = gran_patches(fold, part_gen, granule_id, false);
 	return sift_col_delta_patch_next(&it) != NULL;
+}
+
+static bool
+fold_granule_state(void *fold, uint64 part_gen, uint32 granule_id, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi)
+{
+	Fold	   *f = fold;
+	Trail	   *t = f->trail.npages > 0 ? &f->trail : &f->pre;
+
+	sift_phase_visit(sift_resource_id(col_granule_refresh, fold_state_visits, count));
+	if (!fold_folds_part(f, part_gen) || t->npages == 0)
+	{
+		*delta_cut = *hash_lo = *hash_hi = 0;
+		return false;
+	}
+	return sift_col_delta_fold_idx_gran_state(f->idx, gen_at(f->gens, f->ngens, part_gen), granule_id,
+											  trail_page_at, t, t->npages, f->nrecords, delta_cut, hash_lo, hash_hi);
 }
 
 static void
@@ -816,7 +840,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 }
 
 static const SiftCompactFold col_delta_fold = {
-	.open = fold_open,.folded_leaves = fold_folded_leaves,.folded_watermark = fold_watermark,.folds_part = fold_folds_part,.folds_granule = fold_folds_granule,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.finish = fold_finish,
+	.open = fold_open,.folded_leaves = fold_folded_leaves,.folded_watermark = fold_watermark,.folded_granule_state = fold_granule_state,.folds_part = fold_folds_part,.folds_granule = fold_folds_granule,.apply = fold_apply,.row_tids = fold_row_tids,.prepare = fold_prepare,.commit = fold_commit,.finish = fold_finish,
 };
 
 void

@@ -4,8 +4,10 @@
  * as the numeric the column keeps now.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "col/f2/gbuf/gbuf.h"
+#include "col/f2/part/granule_state.h"
 #include "col/f2/store/schema.h"
 #include "core/memtrack.h"
 #include "core/f2/col_delta/batch_enc.h"
@@ -191,7 +193,10 @@ sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id,
 				break;
 			if (fold_bit_test(x, seq) && h.part_gen == x->gens[gen] && h.granule_id >= granule_id && h.granule_id < win_hi &&
 				(!tid_remap_only || (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0))
+			{
+				sift_col_delta_collector_set_cut(c, sift_col_delta_record_cut(pg, recs.p));
 				sift_col_delta_collect_record(c, rec, &h);
+			}
 		}
 	}
 	x->win_map = sift_col_delta_part_map_take(c, x->gens[gen], win_hi);
@@ -205,6 +210,36 @@ sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id,
 	if (x->win_map == NULL)
 		return NULL;
 	return sift_col_delta_gran_map(x->win_map, granule_id);
+}
+
+bool
+sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi)
+{
+	const SiftColDeltaGranMap *gm = sift_col_delta_fold_idx_gran(x, gen, granule_id, page_fn, page_ctx, npages, nrecords, false);
+	SiftColDeltaPatchIter it;
+	uint64		h0 = SIFT_GSTATE_HASH_SEED0, h1 = SIFT_GSTATE_HASH_SEED1;
+	bool		any = false;
+
+	sift_phase_visit(sift_resource_id(col_granule_refresh, fold_idx_state_visits, count));
+	*delta_cut = 0;
+	*hash_lo = 0;
+	*hash_hi = 0;
+	if (gm == NULL)
+		return false;
+	sift_col_delta_patches_all(&it, gm);
+	for (const SiftColDeltaPatch *p; (p = sift_col_delta_patch_next(&it)) != NULL;)
+		if (p->attnum != SIFT_CD_ATT_TID_REMAP)
+		{
+			any = true;
+			sift_granule_state_digest_patch(&h0, &h1, p);
+		}
+	sift_granule_state_digest_finish(any, &h0, &h1);
+	if (!any)
+		return false;
+	*delta_cut = gm->delta_cut;
+	*hash_lo = h0;
+	*hash_hi = h1;
+	return true;
 }
 
 void

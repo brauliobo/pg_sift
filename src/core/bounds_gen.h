@@ -589,6 +589,7 @@
 	X(col_preagg_compact_merge_lineage_source_gens_visits, col_preagg_compact_merge, count, observed, sum, visit, "lineage_source_gens.visits", NULL, "report", "col/f2/compact/lineage.c@sift_compact_lineage_source_gens", "") \
 	X(col_preagg_compact_merge_retain_superseded_visits, col_preagg_compact_merge, count, observed, sum, visit, "retain_superseded.visits", NULL, "report", "col/f2/derived/ledger.c@sift_derived_retain_superseded", "") \
 	X(col_preagg_compact_merge_merge_lookup_parts_visits, col_preagg_compact_merge, count, observed, sum, visit, "merge_lookup_parts.visits", NULL, "report", "col/f2/preagg/merge_index.c@merge_lookup_parts", "") \
+	X(col_preagg_compact_merge_open_list_merge_sources_visits, col_preagg_compact_merge, count, observed, sum, visit, "open_list_merge_sources.visits", NULL, "report", "col/f2/preagg/merge_index.c@open_list_merge_sources", "") \
 	X(col_preagg_compact_merge_rewrite_granule_run_visits, col_preagg_compact_merge, count, observed, sum, visit, "rewrite_granule_run.visits", NULL, "report", "col/f2/preagg/merge_index.c@rewrite_granule_run", "") \
 	X(col_preagg_compact_merge_preagg_index_merge_visits, col_preagg_compact_merge, count, observed, sum, visit, "preagg_index_merge.visits", NULL, "report", "col/f2/preagg/merge_index.c@sift_preagg_index_merge", "") \
 	X(col_preagg_refresh_apply_rowbuf_visits, col_preagg_refresh, count, observed, sum, visit, "apply_rowbuf.visits", NULL, "report", "col/f2/preagg/cd_stamp.c@sift_preagg_cd_apply_rowbuf", "") \

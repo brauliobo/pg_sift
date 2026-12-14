@@ -787,6 +787,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	}
 	if (rows->compact_lineage != NULL && rows->compact_lineage_len > 0)
 		sift_part_add_section(secs, &nsec, SEC_COMPACT_LINEAGE, 0, rows->compact_lineage, rows->compact_lineage_len, false);
+	if (rows->granule_state != NULL && rows->granule_state_len > 0)
+		sift_part_add_section(secs, &nsec, SEC_GRANULE_STATE, 0, rows->granule_state, rows->granule_state_len, false);
 	if (pa != NULL)
 	{
 		uint64		pa_len;

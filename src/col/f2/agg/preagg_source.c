@@ -223,7 +223,7 @@ sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc
 		sift_preagg_dv_current(record, desc) ? record : NULL;
 }
 
-const SiftPreaggCdSec *
+const SiftGranuleStateSec *
 sift_preagg_stored_cd(SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
 	MemoryContext old;

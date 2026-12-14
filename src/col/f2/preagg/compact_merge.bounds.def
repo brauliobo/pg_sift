@@ -22,6 +22,7 @@
     "col/f2/compact/lineage.c@sift_compact_lineage_source_gens",
     "col/f2/derived/ledger.c@sift_derived_retain_superseded",
     "col/f2/preagg/merge_index.c@merge_lookup_parts",
+    "col/f2/preagg/merge_index.c@open_list_merge_sources",
     "col/f2/preagg/merge_index.c@rewrite_granule_run",
     "col/f2/preagg/merge_index.c@sift_preagg_index_merge"
   ],
@@ -45,6 +46,7 @@
     "lineage_source_gens.visits": "col/f2/compact/lineage.c@sift_compact_lineage_source_gens",
     "retain_superseded.visits": "col/f2/derived/ledger.c@sift_derived_retain_superseded",
     "merge_lookup_parts.visits": "col/f2/preagg/merge_index.c@merge_lookup_parts",
+    "open_list_merge_sources.visits": "col/f2/preagg/merge_index.c@open_list_merge_sources",
     "rewrite_granule_run.visits": "col/f2/preagg/merge_index.c@rewrite_granule_run",
     "preagg_index_merge.visits": "col/f2/preagg/merge_index.c@sift_preagg_index_merge"
   },
@@ -62,6 +64,7 @@
     ["lineage_source_gens.visits", "count", "observed", "sum", "visit", null, "report"],
     ["retain_superseded.visits", "count", "observed", "sum", "visit", null, "report"],
     ["merge_lookup_parts.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["open_list_merge_sources.visits", "count", "observed", "sum", "visit", null, "report"],
     ["rewrite_granule_run.visits", "count", "observed", "sum", "visit", null, "report"],
     ["preagg_index_merge.visits", "count", "observed", "sum", "visit", null, "report"]
   ],

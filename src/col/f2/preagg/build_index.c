@@ -231,7 +231,7 @@ typedef struct PackedPreaggSource
 	const SiftDerivedListPart *lookup;
 	const char *section;
 	const SiftDv *dv;
-	const SiftPreaggCdSec *cd;
+	const SiftGranuleStateSec *cd;
 	bool batch_dv;
 	bool lookup_current;
 } PackedPreaggSource;
@@ -363,16 +363,16 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInpu
 			sections[in.nsections++] = partials;
 			record.link.flags |= SIFT_DERIVED_PART_PARTIALS;
 		}
-		if (cd_digests != NULL)
+		if (cd_digests != NULL || input->dv != NULL)
 		{
-			uint64		cd_len = 0;
-			void	   *cd_data = sift_preagg_cd_serialize(cd_digests, ng, &cd_len);
-
+			uint64		cd_len = 0; bool has_cd = false;
+			void	   *cd_data = sift_preagg_cd_serialize(cd_digests, input->dv, desc->dv_gen, (desc->flags & SIFT_PART_FLAG_DV_SETTLED) != 0, record.granule, ng, &has_cd, &cd_len);
 			if (cd_data != NULL)
 			{
-				SIFT_INVARIANT(in.nsections < lengthof(sections), "append column delta stamps to the cube sections");
-				sections[in.nsections++] = (SiftSecInput) {.tag = SEC_PREAGG_CD_STAMPS, .data = cd_data, .len = cd_len};
-				record.link.flags |= SIFT_DERIVED_BATCH_CD;
+				SIFT_INVARIANT(in.nsections < lengthof(sections), "append granule state to the cube sections");
+				sift_granule_state_ensure_compat(index);
+				sections[in.nsections++] = (SiftSecInput) {.tag = SEC_GRANULE_STATE, .data = cd_data, .len = cd_len};
+				if (has_cd) record.link.flags |= SIFT_DERIVED_BATCH_CD;
 			}
 		}
 		if (spec->dict_leaves != NULL && spec->image_leaves == NULL && input->remap == NULL &&

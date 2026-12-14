@@ -703,6 +703,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.preagg.compact_merge` | `lineage_source_gens.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/lineage.c@sift_compact_lineage_source_gens` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `retain_superseded.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@sift_derived_retain_superseded` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `merge_lookup_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@merge_lookup_parts` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `open_list_merge_sources.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@open_list_merge_sources` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `rewrite_granule_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@rewrite_granule_run` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `preagg_index_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_merge` | `col_preagg/compact_merge` |
 | `col.preagg.refresh` | `apply_rowbuf.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/cd_stamp.c@sift_preagg_cd_apply_rowbuf` | `col_preagg/refresh` |

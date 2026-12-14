@@ -335,6 +335,16 @@ sift_col_delta_page_end(const char *page)
 	return (const uint8 *) SiftPageGetData(page) + SiftPageGetUsed(page);
 }
 
+/* Durable monotonic delta-set identity: (page_gen << 16) | 8-byte-aligned end offset on page. */
+static inline uint64
+sift_col_delta_record_cut(const char *page, const uint8 *rec_end)
+{
+	const uint64 pgen = SiftPageGetOpaque((Page) page)->gen;
+	const uint16 pos = (uint16) ((rec_end - sift_col_delta_page_first(page)) >> 3);
+
+	return pgen == 0 ? 0 : ((pgen << 16) | (uint64) pos);
+}
+
 /* ---- the chain in memory ---- */
 
 typedef struct SiftColDeltaPageReader
@@ -405,6 +415,7 @@ typedef struct SiftColDeltaGranMap
 	uint32		granule_id;
 	uint32		npatches;		/* of patches: the granule's own */
 	uint64		attnum_bloom;	/* of its own patches and of those of under */
+	uint64		delta_cut;		/* durable monotonic cut of newest record for this granule */
 	SiftColDeltaPatch *patches;	/* ascending by (attnum, row_ordinal), one for each */
 	const struct SiftColDeltaGranMap *under;	/* the granule in the map this one lies over: its patches of the cells patches does not name show through; NULL: none */
 } SiftColDeltaGranMap;
@@ -414,6 +425,7 @@ typedef struct SiftColDeltaPartMap
 	uint64		part_gen;
 	uint64		dirty_attnum_bloom;
 	uint64		dirty_tid_bloom;
+	uint64		delta_cut;		/* durable monotonic cut of newest record in this map */
 	uint32		ngranules;
 	uint32		ndirty_granules;
 	uint64	   *granule_dirty_bits;
@@ -462,6 +474,7 @@ extern SiftColDeltaPartMap *sift_col_delta_part_map_take(SiftColDeltaCollector *
 
 /* One record (a row of a batch as a record of its own) collected, whatever its writer: the reader decided it counts */
 extern void sift_col_delta_collector_page(SiftColDeltaCollector *c, uint16 depth);
+extern void sift_col_delta_collector_set_cut(SiftColDeltaCollector *c, uint64 cut);
 extern void sift_col_delta_collect_record(SiftColDeltaCollector *c, const uint8 *rec, const SiftColDeltaEntryHdr *h);
 
 /* A shared map is immutable and lives in a context of its own: whoever holds a granule's patches (a scan, a slot, a page, a granule buffer) holds a reference, and the last one to give it back frees all of it at once */
@@ -797,6 +810,7 @@ extern void sift_col_delta_fold_idx_add(SiftColDeltaFoldIdx *x, int gen, int pag
 extern bool sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen);
 extern void sift_col_delta_fold_idx_reset(SiftColDeltaFoldIdx *x);
 extern const SiftColDeltaGranMap *sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, bool tid_remap_only);
+extern bool sift_col_delta_fold_idx_gran_state(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi);
 
 /* One fold written over the row of a granule's buffer (leaf: the column of the attribute there); true when it replaced a wide value, whose reference is left in old_ref */
 extern bool sift_col_delta_fold_apply(SiftRowBuf *rb, int leaf, const SiftColDeltaPatch *p, const char **old_ref, uint32 *old_ref_len);

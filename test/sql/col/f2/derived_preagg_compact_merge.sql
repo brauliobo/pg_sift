@@ -168,7 +168,7 @@ SELECT pg_temp.exact_parity('SELECT grp, count(*), sum(val) FROM staged GROUP BY
        (SELECT count(*) = 0 FROM sift.check('staged_pa')) AS retained_clean;
 DROP TABLE staged;
 
-SELECT bool_and(backend_visits > 0) AND count(*) = 15 AS owners
+SELECT bool_and(backend_visits > 0) AND count(*) = 16 AS owners
 FROM sift._test_phases()
 WHERE phase_id = 'col.preagg.compact_merge' AND unit = 'count' AND resource_id IN (
     'assemble_lineage.visits',
@@ -184,6 +184,7 @@ WHERE phase_id = 'col.preagg.compact_merge' AND unit = 'count' AND resource_id I
     'lineage_source_gens.visits',
     'retain_superseded.visits',
     'merge_lookup_parts.visits',
+    'open_list_merge_sources.visits',
     'rewrite_granule_run.visits',
     'preagg_index_merge.visits');
 

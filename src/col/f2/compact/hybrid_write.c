@@ -406,7 +406,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	uint32		source_g = 0;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[27];
+	SiftSecInput secs[28];
 	int			nsec = 0;
 	void	   *schema,
 			   *defaults,
@@ -603,11 +603,14 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	add_source_generations(hx, nrows, source == hx->ngens, secs, &nsec);
 	if (hx->draft == NULL)
 	{
-		uint64		lin_len = 0;
+		uint64		lin_len = 0, gs_len = 0;
 		void	   *lin = sift_compact_lineage_build_hybrid(hx, grans, ng, nrows, source == hx->ngens, res, &lin_len);
+		void	   *gs = lin != NULL ? sift_compact_granule_state_build_hybrid(hx, &gs_len) : NULL;
 
 		if (lin != NULL && lin_len > 0)
 			sift_part_add_section(secs, &nsec, SEC_COMPACT_LINEAGE, 0, lin, lin_len, false);
+		if (gs != NULL && gs_len > 0)
+			sift_part_add_section(secs, &nsec, SEC_GRANULE_STATE, 0, gs, gs_len, false);
 	}
 	time_flags = sift_part_zones_time_bounds(zones, ng, ng, 1, hx->spec->time_cols, tmin, tmax);
 	in.part_id = (uint32) hx->part_id;

@@ -9,6 +9,7 @@
 #include "col/f2/lookup/build.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/granule/int.h"
@@ -289,14 +290,6 @@ mergeable(const SiftDerivedRecord *r)
 }
 
 static bool
-record_matches_dv(const SiftDerivedRecord *r, const SiftCompactLineageSrc *s)
-{
-	return r != NULL && r->link.derived_gen != 0 &&
-		!(r->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV | SIFT_DERIVED_BATCH_CD)) &&
-		r->link.src_dv_gen == s->dv_gen && r->link.src_ndead == s->ndead;
-}
-
-static bool
 lookup_headers_match(const SiftDerivedListPart *a, const SiftDerivedListPart *b)
 {
 	const SiftDerivedListHdr *ha = &a->hdr, *hb = &b->hdr;
@@ -311,8 +304,44 @@ lookup_headers_match(const SiftDerivedListPart *a, const SiftDerivedListPart *b)
 }
 
 static bool
+open_list_merge_sources(Relation index, int ncols, const SiftCompactLineageView *lin,
+						const SiftGranuleStateSec *folded_gs, bool relevant_fold,
+						const SiftDerivedLedger *previous, const SiftDerivedRecord **members,
+						SiftPart **src_parts, SiftDerivedListPart **dlps,
+						PreaggMergeInput *inputs, SiftPreaggMergePart *parts,
+						uint64 *total_rows, bool *all_base_ref, bool *any_base_ref, bool *all_bypass)
+{
+	const int	n = (int) lin->hdr.nsources;
+	uint32		slot_base = 0;
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, open_list_merge_sources_visits, count));
+	for (int i = 0; i < n; i++)
+	{
+		const SiftCompactLineageSrc *s = &lin->sources[i];
+
+		members[i] = sift_derived_record(previous, s->src_gen);
+		if (!sift_preagg_cd_folded_matches(index, members[i], s, slot_base, 0, s->ngranules, folded_gs, relevant_fold) ||
+			(members[i]->link.flags & SIFT_DERIVED_HAS_WHERE_EXC) ||
+			!sift_preagg_index_source_current(index, NULL, members[i], previous->verdict))
+			return false;
+		slot_base += s->ngranules;
+		*total_rows += s->live_rows;
+		*all_base_ref &= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+		*any_base_ref |= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+		src_parts[i] = sift_part_open_desc(index, &members[i]->part, SIFT_DERIVED_PART_ID);
+		dlps[i] = sift_derived_list_open(index, src_parts[i]);
+		if (dlps[i] == NULL || dlps[i]->preagg == NULL || (i > 0 && !lookup_headers_match(dlps[0], dlps[i])))
+			return false;
+		*all_bypass &= (dlps[i]->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
+		inputs[i] = (PreaggMergeInput) {.part = src_parts[i], .codes = palloc0_array(const uint32 *, ncols)};
+		parts[i] = (SiftPreaggMergePart) {.rel = index, .part = dlps[i]->preagg, .remap = remap_code, .remap_arg = &inputs[i]};
+	}
+	return true;
+}
+
+static bool
 merge_lookup_parts(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 				   const SiftPartDesc *desc, const SiftPart *base_part, const SiftCompactLineageView *lin,
+				   const SiftGranuleStateSec *folded_gs, bool relevant_fold,
 				   const SiftDerivedLedger *previous, SiftDerivedBuild *build)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, merge_lookup_parts_visits, count));
@@ -339,25 +368,9 @@ merge_lookup_parts(Relation index, const SiftDerivedBase *base, const SiftPreagg
 
 	if (!(lin->hdr.flags & SIFT_CLNG_WHOLE_PARTS) || lin->hdr.out_nrows != desc->nrows)
 		return false;
-	for (int i = 0; i < n; i++)
-	{
-		const SiftCompactLineageSrc *s = &lin->sources[i];
-
-		members[i] = sift_derived_record(previous, s->src_gen);
-		if (!record_matches_dv(members[i], s) || (members[i]->link.flags & SIFT_DERIVED_HAS_WHERE_EXC) ||
-			!sift_preagg_index_source_current(index, NULL, members[i], previous->verdict))
-			goto cleanup;
-		total_rows += s->live_rows;
-		all_base_ref &= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
-		any_base_ref |= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
-		src_parts[i] = sift_part_open_desc(index, &members[i]->part, SIFT_DERIVED_PART_ID);
-		dlps[i] = sift_derived_list_open(index, src_parts[i]);
-		if (dlps[i] == NULL || dlps[i]->preagg == NULL || (i > 0 && !lookup_headers_match(dlps[0], dlps[i])))
-			goto cleanup;
-		all_bypass &= (dlps[i]->hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
-		inputs[i] = (PreaggMergeInput) {.part = src_parts[i], .codes = palloc0_array(const uint32 *, ncols)};
-		parts[i] = (SiftPreaggMergePart) {.rel = index, .part = dlps[i]->preagg, .remap = remap_code, .remap_arg = &inputs[i]};
-	}
+	if (!open_list_merge_sources(index, ncols, lin, folded_gs, relevant_fold, previous, members,
+								 src_parts, dlps, inputs, parts, &total_rows, &all_base_ref, &any_base_ref, &all_bypass))
+		goto cleanup;
 	if (total_rows != desc->nrows || (any_base_ref && !all_base_ref))
 		goto cleanup;
 	dictionaries.nderived = dlps[0]->hdr.n_out;
@@ -547,7 +560,7 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 	out.link.src_gen = desc->part_gen;
 	out.link.src_dv_gen = 0;
 	out.link.src_ndead = 0;
-	out.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_LOOKUP_REFS | SIFT_DERIVED_LOOKUP_STAMPS);
+	out.link.flags &= ~(SIFT_DERIVED_RETAINED | SIFT_DERIVED_LOOKUP_REFS | SIFT_DERIVED_LOOKUP_STAMPS | SIFT_DERIVED_BATCH_CD);
 	out.link.flags |= SIFT_DERIVED_BATCH_DV;
 	out.granule = run->out_gran;
 	in.part_gen = out.link.derived_gen = sift_manifest_new_gen(index, 1);
@@ -565,6 +578,7 @@ cleanup:
 static bool
 relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 						 const SiftPartDesc *desc, const SiftPart *base_part, const SiftCompactLineageView *lin,
+						 const SiftGranuleStateSec *folded_gs, bool relevant_fold,
 						 const SiftDerivedLedger *previous, SiftDerivedBuild *build)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, relink_granules_visits, count));
@@ -572,6 +586,7 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 	const uint32 ns = lin->hdr.nsources;
 	SiftCompactLineageGran *gmap = NULL;
 	GranRun	   *runs;
+	uint32	   *src_gran_base;
 	int			nruns = 0;
 	const SiftGranuleDesc *dir = NULL;
 	bool		any_rewrite = false;
@@ -616,6 +631,12 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 		return false;
 
 	/* Validate every contiguous run before appending to the forward-only ledger. */
+	src_gran_base = palloc_array(uint32, Max(ns, 1));
+	for (uint32 i = 0, base_g = 0; i < ns; i++)
+	{
+		src_gran_base[i] = base_g;
+		base_g += lin->sources[i].ngranules;
+	}
 	runs = palloc_array(GranRun, ng);
 	for (uint32 g = 0; g < ng;)
 	{
@@ -626,11 +647,12 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 		uint32		span;
 		bool		needs_remap = false, needs_dv_strip;
 
-		if (!record_matches_dv(r, src) || r->granule != sg ||
-			!sift_preagg_index_source_current(index, NULL, r, previous->verdict))
+		if (r == NULL || r->granule != sg)
 			return false;
 		span = sift_derived_granule_span(r);
-		if (span == 0 || g + span > ng)
+		if (span == 0 || g + span > ng ||
+			!sift_preagg_cd_folded_matches(index, r, src, src_gran_base[si], sg, span, folded_gs, relevant_fold) ||
+			!sift_preagg_index_source_current(index, NULL, r, previous->verdict))
 			return false;
 		for (uint32 k = 1; k < span; k++)
 			if (gmap[g + k].src_idx != si || gmap[g + k].src_granule != sg + k)
@@ -649,7 +671,7 @@ relink_granules(Relation index, const SiftDerivedBase *base, const SiftPreaggInd
 					needs_remap = true;
 			}
 		}
-		needs_dv_strip = r->link.src_dv_gen != 0 || r->link.src_ndead != 0;
+		needs_dv_strip = r->link.src_dv_gen != 0 || r->link.src_ndead != 0 || (r->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 		if ((needs_remap || needs_dv_strip) && (r->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
 			return false;
 		any_rewrite |= needs_remap || needs_dv_strip;
@@ -703,26 +725,29 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 	part = sift_part_open_desc(base->rel, desc, src->part_id);
 	if (!sift_compact_lineage_read_for_ledger(base->rel, part, previous, &lin))
 		return false;
-	if ((lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) && (lin.hdr.folded_att_bloom & spec->att_bloom) != 0)
+	const bool	relevant_fold = (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0 && (lin.hdr.folded_att_bloom & spec->att_bloom) != 0;
+	SiftGranuleStateSec *folded_gs = relevant_fold ? sift_granule_state_read(base->rel, part) : NULL;
+	if (relevant_fold && folded_gs == NULL)
 		return false;
 	if (by_granule)
-		return relink_granules(index, base, spec, desc, part, &lin, previous, build);
+		return relink_granules(index, base, spec, desc, part, &lin, folded_gs, relevant_fold, previous, build);
 	if (spec->lookup.decl != NULL)
-		return merge_lookup_parts(index, base, spec, desc, part, &lin, previous, build);
+		return merge_lookup_parts(index, base, spec, desc, part, &lin, folded_gs, relevant_fold, previous, build);
 	if (!(lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) || lin.hdr.out_nrows != desc->nrows)
 		return false;
 	n = (int) lin.hdr.nsources;
 	members = palloc_array(const SiftDerivedRecord *, n);
 	src_parts = palloc_array(const SiftPart *, n);
 	src_nrows = palloc_array(uint64, n);
-	for (int i = 0; i < n; i++)
+	for (int i = 0, slot_base = 0; i < n; i++)
 	{
 		const SiftCompactLineageSrc *s = &lin.sources[i];
 
 		members[i] = sift_derived_record(previous, s->src_gen);
-		if (!record_matches_dv(members[i], s) ||
+		if (!sift_preagg_cd_folded_matches(index, members[i], s, (uint32) slot_base, 0, s->ngranules, folded_gs, relevant_fold) ||
 			(members[i]->link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF)))
 			return false;
+		slot_base += (int) s->ngranules;
 		src_parts[i] = sift_part_open_desc(index, &members[i]->part, SIFT_DERIVED_PART_ID);
 		src_nrows[i] = s->live_rows != 0 || s->ndead != 0 ? s->live_rows : members[i]->part.nrows;
 		rows += src_nrows[i];

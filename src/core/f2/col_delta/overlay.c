@@ -22,6 +22,7 @@ typedef struct Collected
 {
 	uint32		granule;
 	uint32		seq;
+	uint64		cut;
 	SiftColDeltaPatch p;
 } Collected;
 
@@ -89,6 +90,7 @@ struct SiftColDeltaCollector
 	uint64		n;
 	uint64		cap;
 	uint32		seq;
+	uint64		cur_cut;
 	uint64		tid_bloom;
 	StrChunk   *strs;			/* the strings of the patches, copied off the page they were read from */
 };
@@ -160,6 +162,7 @@ collect_slot(SiftColDeltaCollector *c, const SiftColDeltaEntryHdr *h)
 	e = &c->v[c->n++];
 	e->granule = h->granule_id;
 	e->seq = c->seq;
+	e->cut = c->cur_cut;
 	return e;
 }
 
@@ -176,6 +179,12 @@ void
 sift_col_delta_collector_page(SiftColDeltaCollector *c, uint16 depth)
 {
 	c->seq = (uint32) depth << 16;
+}
+
+void
+sift_col_delta_collector_set_cut(SiftColDeltaCollector *c, uint64 cut)
+{
+	c->cur_cut = cut;
 }
 
 void
@@ -272,6 +281,7 @@ sift_col_delta_collect_page(SiftColDeltaCollector *c, const char *page, uint32 f
 		}
 		if (granule != PG_UINT32_MAX && h.granule_id != granule)
 			continue;
+		sift_col_delta_collector_set_cut(c, sift_col_delta_record_cut(page, p + h.rec_bytes));
 		collect_entry(c, p, &h);
 	}
 	return true;
@@ -293,7 +303,10 @@ sift_col_delta_collect_page_by_gen(const char *page, uint32 from_used, uint32 to
 			continue;
 		c = for_gen(ctx, h.part_gen, h.granule_id);
 		if (c != NULL)
+		{
+			sift_col_delta_collector_set_cut(c, sift_col_delta_record_cut(page, p + h.rec_bytes));
 			collect_entry(c, p, &h);
+		}
 	}
 }
 
@@ -387,7 +400,7 @@ first_not_before(const SiftColDeltaPatch *v, uint32 n, int16 attnum, int32 row)
 }
 
 static void
-map_put(SiftColDeltaPartMap *m, uint32 granule, const SiftColDeltaPatch *p, uint32 n, uint64 bloom)
+map_put(SiftColDeltaPartMap *m, uint32 granule, const SiftColDeltaPatch *p, uint32 n, uint64 bloom, uint64 cut)
 {
 	SiftColDeltaGranMap *g;
 
@@ -403,7 +416,11 @@ map_put(SiftColDeltaPartMap *m, uint32 granule, const SiftColDeltaPatch *p, uint
 	m->npatches += n;
 	g->npatches += n;
 	g->attnum_bloom |= bloom;
+	if (cut > g->delta_cut)
+		g->delta_cut = cut;
 	m->dirty_attnum_bloom |= bloom;
+	if (cut > m->delta_cut)
+		m->delta_cut = cut;
 }
 
 /* The patches of the newest layers of a map, granule by granule, that a merge takes in */
@@ -450,7 +467,7 @@ put_old_before(SiftColDeltaPartMap *m, OldCells *o, const Collected *next)
 		o->it.at[0] = end;
 		bloom = g->attnum_bloom;
 	}
-	map_put(m, g->granule_id, o->p, end - o->p, bloom);
+	map_put(m, g->granule_id, o->p, end - o->p, bloom, g->delta_cut);
 	old_next(o);
 }
 
@@ -500,7 +517,7 @@ map_of(const SiftColDeltaPartMap *old, int nlayers, Collected *v, uint64 nv, uin
 		{
 			SiftColDeltaPatch p = v[ni].p;
 
-			map_put(m, v[ni].granule, &p, 1, sift_cd_att_bit(p.attnum));
+			map_put(m, v[ni].granule, &p, 1, sift_cd_att_bit(p.attnum), v[ni].cut);
 			ni++;
 			if (c == 0)
 				old_next(&o);
@@ -532,6 +549,8 @@ lay_over(SiftColDeltaPartMap *m, SiftColDeltaPartMap *under)
 		{
 			g[n].under = u;
 			g[n].attnum_bloom |= u->attnum_bloom;
+			if (u->delta_cut > g[n].delta_cut)
+				g[n].delta_cut = u->delta_cut;
 			j++;
 		}
 		n++;
@@ -543,6 +562,8 @@ lay_over(SiftColDeltaPartMap *m, SiftColDeltaPartMap *under)
 		m->granule_dirty_bits[w] |= under->granule_dirty_bits[w];
 	m->dirty_attnum_bloom |= under->dirty_attnum_bloom;
 	m->dirty_tid_bloom |= under->dirty_tid_bloom;
+	if (under->delta_cut > m->delta_cut)
+		m->delta_cut = under->delta_cut;
 	m->under = sift_col_delta_part_map_ref(under);
 	m->nlayers = under->nlayers + 1;
 }

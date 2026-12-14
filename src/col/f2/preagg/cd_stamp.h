@@ -1,6 +1,8 @@
 #ifndef SIFT_PREAGG_CD_STAMP_H
 #define SIFT_PREAGG_CD_STAMP_H
 
+#include "col/f2/compact/lineage.h"
+#include "col/f2/part/granule_state.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/col_delta/col_delta.h"
@@ -9,6 +11,7 @@
 
 typedef struct SiftPreaggCdDigest
 {
+	uint64		delta_cut;
 	uint64		h0;
 	uint64		h1;
 } SiftPreaggCdDigest;
@@ -21,12 +24,12 @@ typedef struct SiftPreaggCdEntry
 	uint64		h1;
 } SiftPreaggCdEntry;
 
-typedef struct SiftPreaggCdSec
+typedef struct SiftPreaggCdLegacySec
 {
 	uint32		magic;
 	uint32		count;
 	SiftPreaggCdEntry entries[FLEXIBLE_ARRAY_MEMBER];
-} SiftPreaggCdSec;
+} SiftPreaggCdLegacySec;
 
 static inline bool
 sift_preagg_cd_is_zero(SiftPreaggCdDigest d)
@@ -43,9 +46,13 @@ sift_preagg_cd_equal(SiftPreaggCdDigest a, SiftPreaggCdDigest b)
 extern SiftPreaggCdDigest *sift_preagg_cd_begin(const SiftColDeltaPartMap *cd_map, uint32 ng);
 extern SiftPreaggCdDigest sift_preagg_cd_granule_digest(const SiftColDeltaGranMap *gm, uint64 att_bloom,
 														const Bitmapset *inputs, const SiftF2Store *store);
-extern SiftPreaggCdSec *sift_preagg_cd_read(Relation index, const SiftDerivedRecord *record, const SiftPart *part);
-extern SiftPreaggCdDigest sift_preagg_cd_slot(const SiftPreaggCdSec *sec, uint32 slot);
-extern void *sift_preagg_cd_serialize(const SiftPreaggCdDigest *digests, uint32 ng, uint64 *len);
+extern SiftGranuleStateSec *sift_preagg_cd_read(Relation index, const SiftDerivedRecord *record, const SiftPart *part);
+extern SiftPreaggCdDigest sift_preagg_cd_slot(const SiftGranuleStateSec *sec, uint32 slot);
+extern void *sift_preagg_cd_serialize(const SiftPreaggCdDigest *digests, const struct SiftDv *dv, uint64 dv_gen,
+									  bool dv_settled, uint32 start, uint32 ng, bool *has_delta, uint64 *len);
+extern bool sift_preagg_cd_folded_matches(Relation index, const SiftDerivedRecord *r, const SiftCompactLineageSrc *s,
+										  uint32 src_gran_base, uint32 start_g, uint32 span,
+										  const SiftGranuleStateSec *folded_gs, bool relevant_fold);
 extern SiftColDeltaPartMap *sift_preagg_cd_load_part(Relation base, const SiftPlanSnapshot *plan, uint32 part_id,
 													 uint64 part_gen, uint32 ngranules, uint64 att_bloom);
 extern bool sift_preagg_cd_apply_rowbuf(SiftRowBuf *rb, const SiftF2Store *store, const SiftColDeltaGranMap *gm,

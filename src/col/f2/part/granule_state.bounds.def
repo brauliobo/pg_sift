@@ -1,0 +1,59 @@
+{
+  "operation": "col.granule",
+  "feature": "Format 2.3 exact granule folded-state identity",
+  "variant": "state",
+  "entry": "col/f2/part/granule_state.c@sift_granule_state_serialize",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "refresh",
+  "phase": "refresh",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/compact/lineage.c@append_source_granule_states",
+    "col/f2/compact/lineage.c@sift_compact_granule_state_build",
+    "col/f2/compact/lineage.c@sift_compact_granule_state_build_hybrid",
+    "col/f2/part/granule_state.c@sift_granule_state_find",
+    "col/f2/part/granule_state.c@sift_granule_state_read",
+    "col/f2/part/granule_state.c@sift_granule_state_serialize",
+    "col/f2/preagg/cd_stamp.c@sift_preagg_cd_folded_matches",
+    "col/f2/preagg/cd_stamp.c@sift_preagg_cd_read",
+    "table/f2/col_delta/fold.c@fold_granule_state",
+    "table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_gran_state"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/part/granule_state.c@sift_granule_state_serialize",
+  "sites": {
+    "append_source.visits": "col/f2/compact/lineage.c@append_source_granule_states",
+    "cd_read.visits": "col/f2/preagg/cd_stamp.c@sift_preagg_cd_read",
+    "compact_build.visits": "col/f2/compact/lineage.c@sift_compact_granule_state_build",
+    "compact_build_hybrid.visits": "col/f2/compact/lineage.c@sift_compact_granule_state_build_hybrid",
+    "find.visits": "col/f2/part/granule_state.c@sift_granule_state_find",
+    "fold_idx_state.visits": "table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_gran_state",
+    "fold_state.visits": "table/f2/col_delta/fold.c@fold_granule_state",
+    "folded_matches.visits": "col/f2/preagg/cd_stamp.c@sift_preagg_cd_folded_matches",
+    "read.visits": "col/f2/part/granule_state.c@sift_granule_state_read",
+    "serialize.visits": "col/f2/part/granule_state.c@sift_granule_state_serialize"
+  },
+  "resources": [
+    ["append_source.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["cd_read.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_build.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["compact_build_hybrid.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["find.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_idx_state.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_state.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["folded_matches.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["read.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["serialize.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_granule/state",
+  "fixture": "test/sql/col/f2/f23_granule_state.sql",
+  "path": "exact granule folded-state identity and zero-decode rebase",
+  "oracle": "exact parity with base table and zero base decodes on rebase",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

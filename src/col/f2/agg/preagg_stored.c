@@ -75,7 +75,7 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 	SiftF2PartPin *pin;
 	SiftDeltaReader reader = {.snapshot = o.snap};
 	const SiftDv *prior = NULL;
-	const SiftPreaggCdSec *cd_sec = NULL;
+	const SiftGranuleStateSec *cd_sec = NULL;
 	const bool	has_cd = (p->record->link.flags & SIFT_DERIVED_BATCH_CD) != 0;
 	const char *reason = NULL;
 	uint64 before = cost->granules;

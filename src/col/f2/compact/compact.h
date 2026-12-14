@@ -242,6 +242,8 @@ typedef struct SiftCompactFold
 	/* The leaves whose values are folded in: read as strings, not as the codes of a merged dictionary */
 	const bool *(*folded_leaves) (void *fold);
 	uint64		(*folded_watermark) (void *fold);
+	bool		(*folded_granule_state) (void *fold, uint64 part_gen, uint32 granule_id,
+										 uint64 *delta_cut, uint64 *hash_lo, uint64 *hash_hi);
 	bool		(*folds_part) (void *fold, uint64 part_gen);
 	bool		(*folds_granule) (void *fold, uint64 part_gen, uint32 granule_id);
 	/* Rows of a granule of the part from row0 on, as stored, with the folds written over them; the extents of the wide values they replace are added to *release */

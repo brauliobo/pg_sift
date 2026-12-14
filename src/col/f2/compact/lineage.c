@@ -7,6 +7,7 @@
 #include "col/f2/compact/lineage.h"
 #include "col/f2/compact/transform_log.h"
 #include "col/f2/derived/derived.h"
+#include "col/f2/part/granule_state.h"
 #include "col/f2/store/store.h"
 #include "core/catalog.h"
 #include "core/f2/col_delta/col_delta.h"
@@ -240,6 +241,90 @@ sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *spec,
 	return assemble_lineage(&hdr, srcs, NULL,
 							(const SiftCompactLineageDict *) dict_buf.data,
 							(const uint32 *) code_buf.data, len_out);
+}
+
+static void
+append_source_granule_states(SiftPartBuf *entries, const SiftPartDesc *d, uint32 ng, uint32 slot_base, void *fold)
+{
+	const bool	settled_dv = d->dv_blk != InvalidBlockNumber &&
+							 (d->flags & SIFT_PART_FLAG_DV_SETTLED) != 0 && d->ndead > 0;
+
+	sift_phase_visit(sift_resource_id(col_granule_refresh, append_source_visits, count));
+	if (!sift_compact_fold->folds_part(fold, d->part_gen))
+		return;
+	for (uint32 g = 0; g < ng; g++)
+	{
+		uint64		cut = 0, h0 = 0, h1 = 0;
+		SiftGranuleState st;
+
+		if (!sift_compact_fold->folded_granule_state(fold, d->part_gen, g, &cut, &h0, &h1))
+			continue;
+		st = (SiftGranuleState) {
+			.slot = slot_base + g,
+			.flags = SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST |
+				(settled_dv ? (SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED) : 0),
+			.dv_gen = settled_dv ? d->dv_gen : 0,
+			.delta_cut = cut,
+			.hash_lo = h0,
+			.hash_hi = h1,
+			.ndead = 0,
+			.dv_slice = SIFT_GSTATE_NO_DV_SLICE
+		};
+		sift_part_buf_append(entries, &st, sizeof(st));
+	}
+}
+
+void *
+sift_compact_granule_state_build(Relation rel, const SiftPartDesc *const *at,
+								 const uint32 *src_ngranules, int ngens,
+								 void *fold, uint64 *len_out)
+{
+	SiftPartBuf entries = {0};
+	uint32		slot_base = 0;
+	void	   *sec;
+
+	*len_out = 0;
+	sift_phase_visit(sift_resource_id(col_granule_refresh, compact_build_visits, count));
+	if (ngens <= 0 || fold == NULL || sift_compact_fold == NULL ||
+		sift_compact_fold->folded_granule_state == NULL || !rel_has_preagg(rel))
+		return NULL;
+	for (int i = 0; i < ngens; i++)
+	{
+		append_source_granule_states(&entries, at[i], src_ngranules[i], slot_base, fold);
+		slot_base += src_ngranules[i];
+	}
+	if (entries.len == 0)
+		return NULL;
+	sift_granule_state_ensure_compat(rel);
+	sec = sift_granule_state_serialize((const SiftGranuleState *) entries.data,
+									   (uint32) (entries.len / sizeof(SiftGranuleState)),
+									   SIFT_GSTATE_HDR_FOLDED, len_out);
+	pfree(entries.data);
+	return sec;
+}
+
+void *
+sift_compact_granule_state_build_hybrid(const SiftHybridCtx *hx, uint64 *len_out)
+{
+	const SiftPartDesc **at;
+	uint32	   *ng;
+	void	   *sec;
+
+	*len_out = 0;
+	sift_phase_visit(sift_resource_id(col_granule_refresh, compact_build_hybrid_visits, count));
+	if (hx->ngens <= 0 || hx->fold == NULL)
+		return NULL;
+	at = palloc_array(const SiftPartDesc *, hx->ngens);
+	ng = palloc_array(uint32, hx->ngens);
+	for (int i = 0; i < hx->ngens; i++)
+	{
+		at[i] = &hx->in[i].d;
+		ng[i] = hx->in[i].ngranules;
+	}
+	sec = sift_compact_granule_state_build(hx->rel, at, ng, hx->ngens, hx->fold, len_out);
+	pfree(at);
+	pfree(ng);
+	return sec;
 }
 
 bool

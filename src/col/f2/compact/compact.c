@@ -491,8 +491,12 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 		r.source_order = !s->reordered && !moved;
 		s->granules_preserved = r.source_order;
 	}
-	if (!s->split && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL && s->draft == NULL)
-		r.compact_lineage = sift_compact_lineage_build_full(s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, false, (uint64) rb->n, &r.compact_lineage_len);
+	if (!s->split && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL)
+	{
+		if (s->draft == NULL)
+			r.compact_lineage = sift_compact_lineage_build_full(s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, false, (uint64) rb->n, &r.compact_lineage_len);
+		r.granule_state = s->draft != NULL || r.compact_lineage != NULL ? sift_compact_granule_state_build(s->rel, s->src_descs, s->src_ngranules, s->src_ngens, s->fold, &r.granule_state_len) : NULL;
+	}
 	d = sift_part_write_rows(s->rel, s->part_id, gen, s->out_level, out_tier, &r);
 	if (!s->split && !s->mapped && s->nout == 0 && s->src_ngens > 0 && s->src_descs != NULL && s->draft != NULL)
 	{ MemoryContext prev = MemoryContextSwitchTo(s->cx); sift_transform_draft_capture_full(s->draft, s->rel, s->spec, s->src_descs, s->src_ngranules, s->src_ngens, s->dm, s->fold, s->res->aborted_dropped == 0, s->granules_preserved, &d, (uint64) rb->n); MemoryContextSwitchTo(prev); }

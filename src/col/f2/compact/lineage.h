@@ -109,5 +109,9 @@ extern void *sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *s
 											 const SiftPartDesc *const *at, const uint32 *src_ngranules, int ngens,
 											 const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
 											 uint64 out_nrows, uint64 *len_out);
+extern void *sift_compact_granule_state_build(Relation rel, const SiftPartDesc *const *at,
+											  const uint32 *src_ngranules, int ngens,
+											  void *fold, uint64 *len_out);
+extern void *sift_compact_granule_state_build_hybrid(const struct SiftHybridCtx *hx, uint64 *len_out);
 
 #endif
