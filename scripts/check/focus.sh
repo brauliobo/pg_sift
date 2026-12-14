@@ -70,7 +70,9 @@ def builds_sift(row):
 def check(root, tables, pins, moved):
     os.chdir(root)
     cache.clear()
-    splits = [l.rstrip("\n").split("\t") for l in open(moved) if l.strip() and not l.startswith("#")]
+    moves = [l.rstrip("\n").split("\t") for l in open(moved) if l.strip() and not l.startswith("#")]
+    renamed = {row[1]: row[0] for row in moves if len(row) == 2}
+    splits = [row for row in moves if len(row) == 3]
     defined = {}
 
     def where(fn):
@@ -83,6 +85,11 @@ def check(root, tables, pins, moved):
     def in_split(path, fn):
         for new, old, pre in splits:
             if old != path:
+                continue
+            if "=" in pre:
+                before, after = pre.split("=", 1)
+                if fn == before and parse(new) and after in parse(new)[0]:
+                    return True
                 continue
             names = {fn, pre + fn} | ({fn[len(pre):]} if pre and fn.startswith(pre) else set())
             paths = glob.glob(new + "**/*.[ch]", recursive=True) if new.endswith("/") else glob.glob(new)
@@ -101,6 +108,7 @@ def check(root, tables, pins, moved):
             bad.setdefault((name, "empty", "names no function: `affected --focus` never runs the test"), set()).add(row)
         for token in tokens.split():
             path, _, fn = token.partition(":")
+            path = renamed.get(path, path)
             got = parse(path)
             if not fn and got or got and fn in got[0] or fn and in_split(path, fn):
                 continue
@@ -113,8 +121,9 @@ def check(root, tables, pins, moved):
             bad.setdefault((name, token, why), set()).add(row)
     for pin in pins:
         for line in open(pin, encoding="utf-8"):
-            if line.strip() and not line.startswith("#") and parse(line.split("\t")[0]) is None and line.split("\t")[0] not in [r[1] for r in splits]:
-                bad.setdefault((os.path.basename(pin), line.split("\t")[0], "is not a file of src/"), set()).add("")
+            path = line.split("\t")[0]
+            if line.strip() and not line.startswith("#") and parse(renamed.get(path, path)) is None and path not in [r[1] for r in splits]:
+                bad.setdefault((os.path.basename(pin), path, "is not a file of src/"), set()).add("")
     ctx = set()
     for f in glob.glob("test/expected/**/*.out", recursive=True):
         name = os.path.relpath(f, "test/expected")[:-4]
@@ -145,10 +154,12 @@ if mode == "--selftest":
         open(d + "/src/a/one.c", "w").write("static int\nkept(void)\n{\n\treturn 1;\n}\n#define PASTE(n) int f_##n(void) { return 0; }\n")
         open(d + "/src/a/two.c", "w").write("int\nmoved_here(void)\n{\n\treturn 1;\n}\nPG_FUNCTION_INFO_F1(sift_x);\n")
         open(d + "/src/a/split/in.c", "w").write("int\nsplit_fn(void)\n{\n\treturn 1;\n}\n")
-        open(d + "/scripts/ci/moved-sources.tsv", "w").write("src/a/split/\tsrc/a/old.c\t\n"
-                                                         "src/a/two.c\tsrc/a/old.c\t\n")
+        open(d + "/scripts/ci/moved-sources.tsv", "w").write("src/a/one.c\tsrc/a/moved.c\n"
+                                                         "src/a/split/\tsrc/a/old.c\t\n"
+                                                         "src/a/two.c\tsrc/a/old.c\t\n"
+                                                         "src/a/one.c\tsrc/a/old.c\tformer=kept\n")
         open(d + "/scripts/ci/focus-pins.tsv", "w").write("# pins\nsrc/a/gone.c\tt1\n")
-        open(d + "/scripts/focus/t1.tsv", "w").write("t1\tsrc/a/old.c:moved_here src/a/old.c:split_fn src/a/one.c:f_made src/a/one.c:kept src/a/two.c:pg_finfo_sift_x\n")
+        open(d + "/scripts/focus/t1.tsv", "w").write("t1\tsrc/a/moved.c:kept src/a/old.c:former src/a/old.c:moved_here src/a/old.c:split_fn src/a/one.c:f_made src/a/one.c:kept src/a/two.c:pg_finfo_sift_x\n")
         open(d + "/scripts/focus/t2.tsv", "w").write("t2\tsrc/a/missing.c:kept src/a/one.c:moved_here src/a/two.c:renamed\n")
         open(d + "/scripts/focus/t3.tsv", "w").write("t3\tsrc/a/two.c:b src/a/one.c:a\n")
         open(d + "/scripts/focus/t4.tsv", "w").write("t4\tsrc/a/one.c:a")

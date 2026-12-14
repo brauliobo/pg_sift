@@ -24,6 +24,11 @@ focus_regex() {
 	extra=$(awk -F'\t' -v toks="$*" '/^#/ || NF < 2 { next } { m[++k] = $0 } END { n = split(toks, a, " ")
 		for (i = 1; i <= n; i++) { f = a[i]; fn = ""; if (index(f, ":")) { fn = substr(f, index(f, ":") + 1); f = substr(f, 1, index(f, ":") - 1) }
 			for (j = 1; j <= k; j++) { split(m[j], r, "\t"); if (index(f, r[1]) == 1) {
+				if (split(r[3], rename, "=") == 2) {
+					if (fn == rename[2]) print r[2] ":" rename[1]
+					else if (fn == "") print r[2]
+					continue
+				}
 				print (fn == "" ? r[2] : r[2] ":" fn); if (fn != "" && r[3] != "" && index(fn, r[3]) == 1) print r[2] ":" substr(fn, length(r[3]) + 1) } } } }' "$REPO/scripts/ci/moved-sources.tsv" 2>/dev/null)
 	set -- "$@" $extra
 	for t; do

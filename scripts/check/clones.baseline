@@ -140,7 +140,6 @@ src/col/f1/amscan/ordpath.c	20
 src/col/f1/amscan/ranges.c	18
 src/col/f1/batch/batch.c	51
 src/col/f1/conn/decl.c	28
-src/col/f1/delta.c	48
 src/col/f1/dict/order.c	8
 src/col/f1/dict/parse.c	16
 src/col/f1/gquant.c	20
@@ -192,8 +191,8 @@ src/col/f2/agg/proj/sort_plan.c	12
 src/col/f2/agg/read.c	12
 src/col/f2/agg/scan.c	18
 src/col/f2/agg/scope/dim_set.c	8
-src/col/f2/agg/scope/run_ext.c	36
-src/col/f2/agg/scope/run_map_each.c	34
+src/col/f2/agg/scope/run_ext.c	26
+src/col/f2/agg/scope/run_map_each.c	24
 src/col/f2/agg/scope/run_member.c	25
 src/col/f2/agg/scope/topn_fetch.c	10
 src/col/f2/agg/source.c	9
@@ -201,8 +200,6 @@ src/col/f2/agg/two_preagg.c	34
 src/col/f2/agg/two_preagg_par.c	9
 src/col/f2/agg/two_preagg_spine.c	8
 src/col/f2/agg/two_scope/collect.c	22
-src/col/f2/agg/two_scope/emit.c	8
-src/col/f2/agg/two_scope/plan.c	8
 src/col/f2/agg/unnest/cols.c	8
 src/col/f2/agg/unnest/emit.c	28
 src/col/f2/agg/unnest/par_gen.c	10
@@ -339,15 +336,14 @@ src/core/calendar.h	9
 src/core/f1/dirchain/memo.c	8
 src/core/f1/dirchain/test.c	16
 src/core/f1/store/test.c	8
+src/core/f2/col_delta/col_delta.c	20
 src/core/f2/fsm/chain.c	9
 src/core/f2/fsm/sweep.c	21
 src/core/f2/manifest/combine.c	18
 src/core/f2/manifest/int.h	22
 src/core/f2/manifest/log.c	15
 src/core/f2/manifest/manifest.c	8
-src/core/f2/ux.c	8
 src/core/filter.c	11
-src/core/format_ux.c	8
 src/core/maint/db.c	22
 src/core/memtrack_test.c	17
 src/core/shm/combiner.c	20
@@ -363,7 +359,6 @@ src/table/f1/scan.c	18
 src/table/f1/seg.c	11
 src/table/f1/slot.c	9
 src/table/f2/am.c	11
-src/core/f2/col_delta/col_delta.c	20
 src/table/f2/col_delta/compact.c	10
 src/table/f2/col_delta/dir.c	22
 src/table/f2/col_delta/fold.c	10
