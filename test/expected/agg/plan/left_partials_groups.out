@@ -72,19 +72,19 @@ GROUP BY 1, 2$q$, grp, tail, spine) $$;
 SELECT 'spine' AS case_name, * FROM check_plan(spine_sql(1));
  case_name | scan | route | expanded | rereads | same 
 -----------+------+-------+----------+---------+------
- spine     | f    | f     | f        |         | t
+ spine     | t    | t     | t        |       0 | t
 (1 row)
 
 SELECT 'empty right side' AS case_name, * FROM check_plan(spine_sql(99));
     case_name     | scan | route | expanded | rereads | same 
 ------------------+------+-------+----------+---------+------
- empty right side | f    | f     | f        |         | t
+ empty right side | t    | t     | t        |       0 | t
 (1 row)
 
 SELECT 'list of values' AS case_name, * FROM check_plan(spine_sql(1, '', '(VALUES (''p2''), (''p9''), (NULL)) AS s(bucket)'));
    case_name    | scan | route | expanded | rereads | same 
 ----------------+------+-------+----------+---------+------
- list of values | f    | f     | f        |         | t
+ list of values | t    | t     | t        |       0 | t
 (1 row)
 
 -- a mapping that reads the fact beside a lateral unnest, under an outer statement with a sub-select, grouping sets and a CTE
@@ -124,7 +124,7 @@ VACUUM (FREEZE, ANALYZE) facts;
 SELECT 'rows of buckets the spine lacks' AS case_name, * FROM check_plan(spine_sql(1, ' OR f.id > 20000'));
             case_name            | scan | route | expanded | rereads | same 
 ---------------------------------+------+-------+----------+---------+------
- rows of buckets the spine lacks | f    | f     | f        |         | t
+ rows of buckets the spine lacks | t    | t     | t        |       1 | t
 (1 row)
 
 SELECT rows_of(spine_sql(1), true) = rows_of(spine_sql(1, ' OR f.id > 20000'), true) AS unread;
@@ -184,13 +184,13 @@ SELECT 'where table spine' AS case_name,
 SELECT 'where active table spine' AS case_name, * FROM check_plan(replace(flavor_sql('facts', 'avg(e.val)', 'spine_act s'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
         case_name         | scan | route | expanded | rereads | same 
 --------------------------+------+-------+----------+---------+------
- where active table spine | f    | f     | f        |         | t
+ where active table spine | t    | t     | t        |       1 | t
 (1 row)
 
 SELECT 'where active values spine' AS case_name, * FROM check_plan(replace(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p1'', true), (''p2'', true), (''p4'', false)) AS s(bucket, active)'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
          case_name         | scan | route | expanded | rereads | same 
 ---------------------------+------+-------+----------+---------+------
- where active values spine | f    | f     | f        |         | t
+ where active values spine | t    | t     | t        |       1 | t
 (1 row)
 
 SELECT 'raising ON guarded by outer WHERE' AS case_name,
@@ -222,20 +222,20 @@ SELECT 'dup values spine 22003' AS case_name,
 SELECT 'pk spine with JSON expansion' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val)', 'spine_clean s'));
           case_name           | scan | route | expanded | rereads | same 
 ------------------------------+------+-------+----------+---------+------
- pk spine with JSON expansion | f    | f     | f        |         | t
+ pk spine with JSON expansion | t    | t     | t        |       1 | t
 (1 row)
 
 -- Raising derivations keep PostgreSQL parity when p5/p6 contain 1e308 and the spine excludes them.
 SELECT 'excluded 1e308 float4 cast' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val::float4)', 'spine_clean s'));
          case_name          | scan | route | expanded | rereads | same 
 ----------------------------+------+-------+----------+---------+------
- excluded 1e308 float4 cast | f    | f     | f        |         | t
+ excluded 1e308 float4 cast | t    | t     | t        |       1 | t
 (1 row)
 
 SELECT 'excluded 1e308 mul 2.0' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val * 2.0)', 'spine_clean s'));
        case_name        | scan | route | expanded | rereads | same 
 ------------------------+------+-------+----------+---------+------
- excluded 1e308 mul 2.0 | f    | f     | f        |         | t
+ excluded 1e308 mul 2.0 | t    | t     | t        |       1 | t
 (1 row)
 
 -- F2 sift_table and (when testing build) F1 sift_col + F1 sift_table parity across all 3 findings
@@ -269,25 +269,25 @@ SET random_page_cost = 1000;
 SELECT 'f2_table where active' AS case_name, * FROM check_plan(replace(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_act s'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
        case_name       | scan | route | expanded | rereads | same 
 -----------------------+------+-------+----------+---------+------
- f2_table where active | f    | f     | f        |         | t
+ f2_table where active | t    | f     | t        |       1 | t
 (1 row)
 
 SELECT 'f2_table where active values' AS case_name, * FROM check_plan(replace(flavor_sql('facts_f2t', 'avg(e.val)', '(VALUES (''p1'', true), (''p2'', true), (''p4'', false)) AS s(bucket, active)'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
           case_name           | scan | route | expanded | rereads | same 
 ------------------------------+------+-------+----------+---------+------
- f2_table where active values | f    | f     | f        |         | t
+ f2_table where active values | t    | f     | t        |       1 | t
 (1 row)
 
 SELECT 'f2_table excluded 1e308 float4' AS case_name, * FROM check_plan(flavor_sql('facts_f2t', 'avg(e.val::float4)', 'spine_clean s'));
            case_name            | scan | route | expanded | rereads | same 
 --------------------------------+------+-------+----------+---------+------
- f2_table excluded 1e308 float4 | f    | f     | f        |         | t
+ f2_table excluded 1e308 float4 | t    | f     | t        |       1 | t
 (1 row)
 
 SELECT 'f2_table excluded 1e308 mul 2.0' AS case_name, * FROM check_plan(flavor_sql('facts_f2t', 'avg(e.val * 2.0)', 'spine_clean s'));
             case_name            | scan | route | expanded | rereads | same 
 ---------------------------------+------+-------+----------+---------+------
- f2_table excluded 1e308 mul 2.0 | f    | f     | f        |         | t
+ f2_table excluded 1e308 mul 2.0 | t    | f     | t        |       1 | t
 (1 row)
 
 SELECT tbl, spine, scan AND same AS pushed_with_parity
@@ -355,8 +355,8 @@ BEGIN
 			(flavor_sql(tbl, 'avg(e.val * 2.0)', 'spine_clean s'))
 		LOOP
 			SELECT * INTO r FROM check_plan(q);
-			IF r.scan OR NOT r.same THEN
-				RAISE EXCEPTION 'F1 fallback/parity mismatch on %: scan=% same=% q=%', tbl, r.scan, r.same, q;
+			IF NOT r.scan OR NOT r.same THEN
+				RAISE EXCEPTION 'F1 pushdown/parity mismatch on %: scan=% same=% q=%', tbl, r.scan, r.same, q;
 			END IF;
 		END LOOP;
 		SELECT * INTO r FROM check_plan(quiet_sql(tbl, 'spine_act s', 's.active'));

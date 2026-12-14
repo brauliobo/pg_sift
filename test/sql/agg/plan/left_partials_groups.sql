@@ -239,8 +239,8 @@ BEGIN
 			(flavor_sql(tbl, 'avg(e.val * 2.0)', 'spine_clean s'))
 		LOOP
 			SELECT * INTO r FROM check_plan(q);
-			IF r.scan OR NOT r.same THEN
-				RAISE EXCEPTION 'F1 fallback/parity mismatch on %: scan=% same=% q=%', tbl, r.scan, r.same, q;
+			IF NOT r.scan OR NOT r.same THEN
+				RAISE EXCEPTION 'F1 pushdown/parity mismatch on %: scan=% same=% q=%', tbl, r.scan, r.same, q;
 			END IF;
 		END LOOP;
 		SELECT * INTO r FROM check_plan(quiet_sql(tbl, 'spine_act s', 's.active'));
