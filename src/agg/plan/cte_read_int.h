@@ -231,5 +231,9 @@ extern Bitmapset *sift_cte_hit_deferred_fences(const PlannedStmt *stmt, int n_fe
 extern void sift_cte_wrap_deferred_fences(const List *fences, const Bitmapset *which);
 extern void sift_cte_strip_sublinks(Node *n, bool strip_sublinks);
 extern bool sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes);
+extern Relids sift_cte_lhs_rels(const Node *n);
+extern bool sift_cte_sub_quals_ok(const Node *quals);
+extern bool sift_cte_from_covers_uncond(const Node *n, const Bitmapset *uncond_rtis);
+extern void sift_cte_setop_props(const Node *n, uint8 flags, uint8 *rt_flags, int nrtable);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

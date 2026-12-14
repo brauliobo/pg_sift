@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_inherits.h"
+#include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -14,6 +15,8 @@
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
+#include "utils/rangetypes.h"
+#include "utils/typcache.h"
 
 #include "agg/agg.h"
 #include "agg/expr/pg.h"
@@ -47,14 +50,24 @@ sift_agg_exists_subplan(const Expr *clause)
 	return IsA(clause, SubPlan) && sp->subLinkType == EXISTS_SUBLINK ? sp : NULL;
 }
 
+static const SiftAggJoinDim *
+closing_right_dim(const SiftAggJoinShape *sh)
+{
+	if (sh->nd < 1)
+		return NULL;
+	const SiftAggJoinDim *d = &sh->dim[sh->nd - 1];
+
+	return d->closing && d->mode == SAGG_J_RIGHT_EQUI ? d : NULL;
+}
+
 bool
 sift_agg_exists_join_clause(PlannerInfo *root, const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
-	const SiftAggJoinDim *d = &sh->dim[1];
+	const SiftAggJoinDim *d = closing_right_dim(sh);
 
 	return sift_agg_exists_subplan(sift_agg_guarded_qual(root, sh->fact, ri)) != NULL &&
 		ri->is_pushed_down && !ri->is_clone &&
-		(bms_is_empty(ri->outer_relids) || (sh->nd == 2 && d->closing && d->mode == SAGG_J_RIGHT_EQUI &&
+		(bms_is_empty(ri->outer_relids) || (d != NULL &&
 		 bms_equal(ri->outer_relids, d->rels) && bms_is_subset(ri->required_relids, d->under)));
 }
 
@@ -421,11 +434,15 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	bool	   *left;
 	SiftAggExistsTestDim *td;
 
-	if (sp == NULL || !ri->is_pushed_down || ri->is_clone || !bms_is_empty(ri->outer_relids) ||
+	const SiftAggJoinDim *cdim = closing_right_dim(sh);
+
+	if (sp == NULL || !ri->is_pushed_down || ri->is_clone ||
+		(!bms_is_empty(ri->outer_relids) &&
+		 !(cdim != NULL && bms_equal(ri->outer_relids, cdim->rels) && bms_is_subset(ri->required_relids, cdim->under))) ||
 		sh->elem == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
 	for (int d = 0; d < sh->nd; d++)
-		if (sift_star_preserves_dim(sh->dim[d].mode))
+		if (sift_star_preserves_dim(sh->dim[d].mode) && &sh->dim[d] != cdim)
 			return false;
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
 	left = palloc0(x.sub->simple_rel_array_size * sizeof(bool));
@@ -505,6 +522,43 @@ sift_agg_exists_test_dim_of(const List *test_dims, const RestrictInfo *where)
 	return NULL;
 }
 
+static bool
+disjoint_values_ranges(const RangeTblEntry *rte, const Var *kvar)
+{
+	TypeCacheEntry *tc;
+	int			n, col;
+	RangeType **ranges;
+
+	if (rte->rtekind != RTE_VALUES || kvar == NULL || kvar->varattno < 1 || kvar->vartype != DATERANGEOID)
+		return false;
+	n = list_length(rte->values_lists);
+	if (n < 1 || n > 64)
+		return false;
+	col = kvar->varattno - 1;
+	tc = lookup_type_cache(DATERANGEOID, TYPECACHE_RANGE_INFO);
+	ranges = palloc_array(RangeType *, n);
+	for (int i = 0; i < n; i++)
+	{
+		const List *row = list_nth_node(List, rte->values_lists, i);
+		const Node *e;
+		const Const *c;
+
+		if (col >= list_length(row))
+			return false;
+		e = list_nth(row, col);
+		if (!IsA(e, Const))
+			return false;
+		c = (const Const *) e;
+		if (c->constisnull || c->consttype != DATERANGEOID)
+			return false;
+		ranges[i] = DatumGetRangeTypeP(c->constvalue);
+		for (int j = 0; j < i; j++)
+			if (range_overlaps_internal(tc, ranges[j], ranges[i]))
+				return false;
+	}
+	return true;
+}
+
 bool
 sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
@@ -516,6 +570,12 @@ sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 
 		if (jd->lateral || sift_star_filters(jd->mode) || sift_star_preserves_dim(jd->mode))
 			continue;
+		if (jd->mode == SAGG_J_RANGE_SMALL && bms_membership(jd->rels) == BMS_SINGLETON && jd->nkeys == 1)
+		{
+			rte = planner_rt_fetch(bms_singleton_member(jd->rels), root);
+			if (disjoint_values_ranges(rte, jd->key[0]))
+				continue;
+		}
 		if ((jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_LEFT_EQUI) || bms_membership(jd->rels) != BMS_SINGLETON)
 			return false;
 		rte = planner_rt_fetch(bms_singleton_member(jd->rels), root);
@@ -675,282 +735,4 @@ bool
 sift_agg_exists_filters_late(const List *filters, Node *exprs)
 {
 	return contain_subplans((Node *) filters) && (raises_beside_exists(exprs, NULL) || case_late(exprs, NULL));
-}
-
-static bool
-elem_last_in_keys_plan(PlannerInfo *keys_root, Index fn_rti)
-{
-	RelOptInfo *final = fetch_upper_rel(keys_root, UPPERREL_FINAL, NULL);
-	Path	   *p = final != NULL ? final->cheapest_total_path : NULL;
-	const NestPath *np;
-	Path	   *in;
-
-	while (p != NULL && sift_agg_join_whole_input(p) != NULL)
-		p = sift_agg_join_whole_input(p);
-	if (p != NULL && IsA(p, CustomPath))
-		return true;
-	if (p == NULL || !IsA(p, NestPath))
-		return false;
-	np = (const NestPath *) p;
-	if (np->jpath.jointype != JOIN_INNER || np->jpath.joinrestrictinfo != NIL)
-		return false;
-	in = np->jpath.innerjoinpath;
-	while (in != NULL && (IsA(in, MemoizePath) || sift_agg_join_whole_input(in) != NULL))
-		in = IsA(in, MemoizePath) ? ((const MemoizePath *) in)->subpath : sift_agg_join_whole_input(in);
-	return in != NULL && in->parent != NULL &&
-		bms_equal(in->parent->relids, bms_make_singleton(fn_rti)) &&
-		np->jpath.outerjoinpath != NULL && np->jpath.outerjoinpath->parent != NULL &&
-		!bms_is_member(fn_rti, np->jpath.outerjoinpath->parent->relids);
-}
-
-static bool
-clause_in_keys(const RestrictInfo *ri, const Index *map, Relids included)
-{
-	bool		ok;
-
-	if (!bms_is_subset(ri->required_relids, included) ||
-		agg_node_may_raise((Node *) ri->clause) ||
-		contain_volatile_functions((Node *) ri->clause))
-		return false;
-	ok = true;
-	(void) sift_agg_remap_columns((Node *) ri->clause, map, &ok);
-	return ok;
-}
-
-static bool
-left_dim_referenced_by_emptying(PlannerInfo *root, const SiftAggJoinShape *sh, Relids left_rels)
-{
-	for (int d = 0; d < sh->nmain; d++)
-	{
-		const SiftAggJoinDim *jd = &sh->dim[d];
-
-		if (sift_star_keeps_fact(jd->mode) || sift_star_preserves_dim(jd->mode) || sift_star_anti(jd->mode))
-			continue;
-		for (int k = 0; k < jd->nkeys; k++)
-			if (bms_overlap(pull_varnos(root, unconstify(Node *, jd->probe[k])), left_rels))
-				return true;
-		foreach_node(RestrictInfo, ri, jd->on)
-			if (bms_overlap(ri->clause_relids, left_rels))
-				return true;
-	}
-	return false;
-}
-
-static bool
-keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const List *rels,
-						  PlannerInfo *keys_root, Index fn_rti, const SubPlan *this_sp, int outer_resid_len)
-{
-	const RangeTblEntry *frte = planner_rt_fetch(sh->fact->relid, root);
-	const SiftAggExistsTestDim *td = !sh->semi && sh->test_dims != NIL ? (const SiftAggExistsTestDim *) llast(sh->test_dims) : NULL;
-	const RangeTblEntry *er1 = !sh->semi && sh->elem != NULL ? planner_rt_fetch(sh->elem->relid, root) : NULL;
-	const RangeTblEntry *er2 = td != NULL && td->elem_rel != NULL ? planner_rt_fetch(td->elem_rel->relid, root) : NULL;
-	const bool	same_srf = !sh->semi && sh->elem != NULL && !sh->elem_left && td != NULL &&
-		sh->rte.fn == td->rte.fn && equal(sh->rte.array, td->rte.array) &&
-		er1 != NULL && er2 != NULL && er1->rtekind == RTE_FUNCTION && er2->rtekind == RTE_FUNCTION &&
-		er1->funcordinality == er2->funcordinality && equal(er1->functions, er2->functions);
-	Index	   *map;
-	Relids		included = NULL;
-	int			idx = 0;
-
-	if (!elem_last_in_keys_plan(keys_root, fn_rti))
-		return false;
-	if (frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) ||
-		agg_rte_has_rls(root, frte) || frte->securityQuals != NIL || frte->tablesample != NULL)
-		return false;
-	if (sh->splits != NIL || list_length(sh->test_dims) > (sh->semi ? 0 : 1))
-		return false;
-	if (outer_resid_len > 0)
-	{
-		if (!same_srf)
-			return false;
-		foreach_node(RestrictInfo, ri, sh->resid)
-			if (ri->pseudoconstant || !bms_is_member(sh->elem->relid, ri->clause_relids))
-				return false;
-	}
-	if (!sh->semi && sh->elem != NULL && !same_srf && (sh->elem->baserestrictinfo != NIL || sh->elem->joininfo != NIL))
-		return false;
-	map = palloc0(Max(root->simple_rel_array_size, list_length(root->parse->rtable) + 1) * sizeof(Index));
-	foreach_node(RelOptInfo, rel, rels)
-	{
-		map[rel->relid] = ++idx;
-		if (rel->rtekind != RTE_FUNCTION)
-			included = bms_add_member(included, rel->relid);
-	}
-	foreach_node(RelOptInfo, rel, rels)
-	{
-		const RangeTblEntry *rte;
-
-		if (rel->rtekind == RTE_FUNCTION)
-			continue;
-		rte = planner_rt_fetch(rel->relid, root);
-		if (rte->tablesample != NULL || rte->securityQuals != NIL ||
-			(rte->rtekind == RTE_RELATION && (agg_rte_has_rls(root, rte) || has_subclass(rte->relid))))
-			return false;
-		foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
-		{
-			bool		ok = true;
-
-			if ((this_sp != NULL && ri->clause == (Expr *) this_sp) || ri->is_clone)
-				continue;
-			(void) sift_agg_remap_columns((Node *) ri->clause, map, &ok);
-			if (!ok)
-				return false;
-		}
-	}
-	for (int d = 0; d < Min(at, sh->nmain); d++)
-	{
-		const SiftAggJoinDim *jd = &sh->dim[d];
-
-		if (sift_star_preserves_dim(jd->mode) || sift_star_anti(jd->mode))
-			return false;
-		if (sift_star_keeps_fact(jd->mode))
-		{
-			if (left_dim_referenced_by_emptying(root, sh, jd->rels))
-				return false;
-			continue;
-		}
-		if (jd->on != NIL || jd->lateral ||
-			!bms_is_subset(bms_difference(jd->rels, root->outer_join_rels), included))
-			return false;
-	}
-	for (int r = 1; r < root->simple_rel_array_size; r++)
-	{
-		const RelOptInfo *rel = root->simple_rel_array[r];
-
-		if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
-			continue;
-		if (!bms_is_member(rel->relid, included) && rel != sh->elem &&
-			(td == NULL || rel != td->elem_rel))
-		{
-			foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
-				if (ri->is_pushed_down && (this_sp == NULL || ri->clause != (Expr *) this_sp))
-					return false;
-		}
-		foreach_node(RestrictInfo, ri, rel->joininfo)
-		{
-			if ((this_sp != NULL && ri->clause == (Expr *) this_sp) || ri->is_clone)
-				continue;
-			if (same_srf && !ri->pseudoconstant && bms_is_member(sh->elem->relid, ri->clause_relids))
-				continue;
-			if ((ri->is_pushed_down || bms_overlap(ri->required_relids, root->outer_join_rels) ||
-				 (!ri->pseudoconstant && bms_is_subset(ri->required_relids, included))) &&
-				((ri->pseudoconstant && !bms_is_member(rel->relid, included)) ||
-				 !clause_in_keys(ri, map, included)))
-				return false;
-		}
-	}
-	foreach_node(EquivalenceClass, ec, root->eq_classes)
-	{
-		if (ec->ec_merged != NULL || ec->ec_sources == NIL)
-			continue;
-		if (ec->ec_has_volatile)
-			return false;
-		foreach_node(RestrictInfo, ri, ec->ec_sources)
-		{
-			if ((this_sp != NULL && ri->clause == (Expr *) this_sp) || ri->is_clone)
-				continue;
-			if ((ri->pseudoconstant && !bms_is_subset(ec->ec_relids, included)) ||
-				!clause_in_keys(ri, map, included))
-				return false;
-		}
-		foreach_node(EquivalenceMember, em, ec->ec_members)
-		{
-			bool		ok = true;
-
-			if (em->em_is_child)
-				continue;
-			if (!bms_is_subset(em->em_relids, included) ||
-				agg_node_may_raise((Node *) em->em_expr) ||
-				contain_volatile_functions((Node *) em->em_expr))
-				return false;
-			(void) sift_agg_remap_columns((Node *) em->em_expr, map, &ok);
-			if (!ok)
-				return false;
-		}
-	}
-	foreach_node(RelOptInfo, rel, rels)
-	{
-		Relids		outer;
-		List	   *eqs;
-
-		if (rel->rtekind == RTE_FUNCTION ||
-			rel->relid >= (Index) root->simple_rel_array_size ||
-			root->simple_rel_array[rel->relid] == NULL)
-			continue;
-		outer = bms_difference(included, rel->relids);
-		eqs = generate_join_implied_equalities(root, included, outer, rel, NULL);
-		bms_free(outer);
-		foreach_node(RestrictInfo, ri, eqs)
-			if (!clause_in_keys(ri, map, included))
-				return false;
-	}
-	return true;
-}
-
-bool
-sift_agg_keyed_dim_may_raise(PlannerInfo *root, SiftAggJoinShape *sh, int at, const List *rels,
-							  PlannerInfo *kld_subroot, const SubPlan *this_sp, int outer_resid_len)
-{
-	RelOptInfo *keys_rel;
-	RelOptInfo *probe_rel;
-	PlannerInfo *keys_root;
-	const RangeTblEntry *fn_rte = NULL;
-	Index		fn_rti = 0;
-	int			n_fn = 0;
-	const RangeTblFunction *rtf;
-	const FuncExpr *fe;
-	const char *want_type;
-	const Expr *arg;
-	PlannerInfo keys_copy;
-	Query		q_copy;
-	RangeTblEntry *fn_copy;
-	ListCell   *lc;
-
-	if (kld_subroot == NULL)
-		return false;
-	if (kld_subroot->simple_rel_array_size < 3 ||
-		(keys_rel = kld_subroot->simple_rel_array[1]) == NULL || keys_rel->subroot == NULL ||
-		(probe_rel = kld_subroot->simple_rel_array[2]) == NULL || probe_rel->subroot == NULL)
-		return agg_planned_query_may_raise(kld_subroot);
-	keys_root = keys_rel->subroot;
-	foreach_node(RangeTblEntry, rte, keys_root->parse->rtable)
-		if (rte->rtekind == RTE_FUNCTION)
-		{
-			fn_rte = rte;
-			fn_rti = foreach_current_index(rte) + 1;
-			n_fn++;
-		}
-	if (n_fn != 1 || list_length(fn_rte->functions) != 1 || fn_rte->securityQuals != NIL)
-		return agg_planned_query_may_raise(kld_subroot);
-	rtf = linitial_node(RangeTblFunction, fn_rte->functions);
-	if (!IsA(rtf->funcexpr, FuncExpr))
-		return agg_planned_query_may_raise(kld_subroot);
-	fe = (const FuncExpr *) rtf->funcexpr;
-	want_type = sift_agg_jsonb_srf_want_type(fe->funcid);
-	if ((want_type == NULL && fe->funcid != F_JSONB_TO_RECORDSET) || list_length(fe->args) != 1)
-		return agg_planned_query_may_raise(kld_subroot);
-	arg = (const Expr *) linitial(fe->args);
-	if (agg_planned_expr_may_raise(keys_root, (Node *) arg) ||
-		agg_planned_query_may_raise(probe_rel->subroot) ||
-		agg_planned_expr_may_raise(kld_subroot, (Node *) kld_subroot->parse->targetList) ||
-		contain_volatile_functions((Node *) keys_root->parse))
-		return true;
-	keys_copy = *keys_root;
-	q_copy = *keys_root->parse;
-	q_copy.rtable = list_copy(keys_root->parse->rtable);
-	fn_copy = copyObject(unconstify(RangeTblEntry *, fn_rte));
-	fn_copy->functions = NIL;
-	lc = list_nth_cell(q_copy.rtable, fn_rti - 1);
-	lfirst(lc) = fn_copy;
-	keys_copy.parse = &q_copy;
-	if (agg_planned_query_may_raise(&keys_copy))
-		return true;
-	if (want_type != NULL && sift_agg_jsonb_expr_typeof_checked(root, sh->fact, 1, arg, want_type))
-		return false;
-	if (keys_covers_outer_filters(root, sh, at, rels, keys_root, fn_rti, this_sp, outer_resid_len))
-	{
-		sh->outer_covered = true;
-		return false;
-	}
-	return true;
 }

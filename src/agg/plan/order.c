@@ -260,7 +260,7 @@ merged_order(PlannerInfo *root)
 {
 	const PlannerInfo *parent = root->parent_root;
 
-	if (parent == NULL || parent->query_pathkeys == NIL || parent->parse->limitCount != NULL)
+	if (parent == NULL || (parent->query_pathkeys == NIL && parent->window_pathkeys == NIL) || parent->parse->limitCount != NULL)
 		return NIL;
 	return make_pathkeys_for_sortclauses(root, root->processed_groupClause, root->parse->targetList);
 }

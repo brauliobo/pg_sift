@@ -21,6 +21,7 @@
 
 #include "agg/call_raises.h"
 #include "agg/jsonb_check.h"
+#include "agg/plan_id.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/union_collapse.h"
@@ -769,6 +770,8 @@ unsafe_union_scan(const Plan *plan, const void *arg)
 		case T_TidRangeScan:
 		case T_ForeignScan:
 		case T_CustomScan:
+			if (!check->baseline && sift_is_agg_scan_excl_join_filter((const CustomScan *) plan))
+				return false;
 			return scan->scanrelid > 0 &&
 				list_member_oid(check->relations, rt_fetch(scan->scanrelid, check->rtable)->relid) &&
 				(!check->baseline || !bms_is_empty(plan->extParam) || !qual_raises_last(plan->qual));

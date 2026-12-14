@@ -504,7 +504,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 
 	if (alternative_order_ok(w, plain, rewritten) &&
 		sift_agg_union_scans_safe(plain, w->union_raising_rels, true) && sift_agg_union_scans_safe(rewritten, w->union_raising_rels, false) &&
-		(new_scope || ((w->union_collapsed || cheaper_union) && runs_agg_scan(rewritten))) &&
+		(new_scope || ((w->union_collapsed || cheaper_union || !runs_agg_scan(best)) && runs_agg_scan(rewritten))) &&
 		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
 		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))
 		return rewritten;

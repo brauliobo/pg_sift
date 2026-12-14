@@ -31,6 +31,38 @@ folds_safe_inputs(Query *body, Expr *e)
 	return IsA(e, Aggref) && a->agglevelsup == 0 && !agg_query_expr_may_raise(body, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter));
 }
 
+static bool
+union_all_strip_arm_where(const List *parents_top_first, Query *rest_q, const List *safe_queries, bool *arm_where_raises)
+{
+	if (rest_q->setOperations == NULL || !sift_cte_union_all(rest_q->setOperations) ||
+		rest_q->hasAggs || rest_q->groupClause != NIL || rest_q->groupingSets != NIL ||
+		rest_q->havingQual != NULL || rest_q->limitCount != NULL || rest_q->limitOffset != NULL ||
+		rest_q->hasWindowFuncs || rest_q->distinctClause != NIL)
+		return false;
+	foreach_node(RangeTblEntry, rte, rest_q->rtable)
+	{
+		Query	   *arm;
+
+		if (rte->rtekind != RTE_SUBQUERY || rte->subquery == NULL)
+			return false;
+		arm = rte->subquery;
+		if (arm->hasAggs || arm->groupClause != NIL || arm->groupingSets != NIL ||
+			arm->havingQual != NULL || arm->limitCount != NULL || arm->limitOffset != NULL ||
+			arm->setOperations != NULL || arm->hasWindowFuncs || arm->distinctClause != NIL)
+			return false;
+		if (arm->jointree != NULL && arm->jointree->quals != NULL)
+		{
+			List	   *arm_parents = lappend(list_copy(parents_top_first), rest_q);
+
+			if (agg_cte_body_expr_may_raise_stack(arm_parents, arm, arm->jointree->quals, safe_queries, false))
+				*arm_where_raises = true;
+			list_free(arm_parents);
+			arm->jointree = makeFromExpr(arm->jointree->fromlist, NULL);
+		}
+	}
+	return true;
+}
+
 bool
 sift_cte_check_body(Query *top, const Query *owner, const CommonTableExpr *cte, const List *ancestors,
 					const List *parents_top_first, const List *safe_queries, bool force_where_raises, CteBodyRaises *out)
@@ -39,6 +71,8 @@ sift_cte_check_body(Query *top, const Query *owner, const CommonTableExpr *cte, 
 	Query	   *chk_body = copyObject(sift_cte_resolve_values_rtes(body, ancestors));
 	Query		rest;
 	bool		projection_quals;
+	bool		union_all_where = false;
+	bool		union_all_body = false;
 
 	sift_agg_strip_checked_jsonb_srfs(chk_body, ancestors, owner, body, cte->ctename);
 	rest = *(Query *) copyObject(chk_body);
@@ -48,13 +82,16 @@ sift_cte_check_body(Query *top, const Query *owner, const CommonTableExpr *cte, 
 	rest.havingQual = NULL;
 	if (rest.jointree != NULL)
 		rest.jointree = makeFromExpr(chk_body->jointree->fromlist, NULL);
+	union_all_body = union_all_strip_arm_where(parents_top_first, &rest, safe_queries, &union_all_where);
 	out->rest = agg_query_sorts_raise(chk_body) ||
 		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) &rest, safe_queries, false) ||
 		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->havingQual, safe_queries, true);
-	out->where = force_where_raises || (chk_body->jointree != NULL && chk_body->jointree->quals != NULL &&
+	out->where = force_where_raises || union_all_where || (chk_body->jointree != NULL && chk_body->jointree->quals != NULL &&
 		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->jointree->quals, safe_queries, false));
 	if (out->where && (chk_body->hasAggs || chk_body->groupClause != NIL || chk_body->groupingSets != NIL || chk_body->havingQual != NULL ||
-		chk_body->limitCount != NULL || chk_body->limitOffset != NULL || chk_body->setOperations != NULL || chk_body->hasWindowFuncs || chk_body->distinctClause != NIL))
+		chk_body->limitCount != NULL || chk_body->limitOffset != NULL ||
+		(chk_body->setOperations != NULL && !union_all_body) ||
+		chk_body->hasWindowFuncs || chk_body->distinctClause != NIL))
 		return false;
 	projection_quals = !out->where && !out->rest;
 
@@ -532,4 +569,107 @@ sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_
 	}
 	list_free(cx.visited);
 	return found;
+}
+
+Relids
+sift_cte_lhs_rels(const Node *n)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, RangeTblRef))
+		return bms_make_singleton(((const RangeTblRef *) n)->rtindex);
+	if (IsA(n, FromExpr) && ((const FromExpr *) n)->quals == NULL && list_length(((const FromExpr *) n)->fromlist) == 1)
+		return sift_cte_lhs_rels(linitial(((const FromExpr *) n)->fromlist));
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+
+		return j->jointype == JOIN_LEFT ? sift_cte_lhs_rels(j->larg) : j->jointype == JOIN_RIGHT ? sift_cte_lhs_rels(j->rarg) : NULL;
+	}
+	return NULL;
+}
+
+bool
+sift_cte_sub_quals_ok(const Node *quals)
+{
+	if (quals == NULL)
+		return true;
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
+	{
+		const Node *arg;
+
+		if (IsA(c, Const) && !((const Const *) c)->constisnull && DatumGetBool(((const Const *) c)->constvalue))
+			continue;
+		if (!IsA(c, NullTest) || ((const NullTest *) c)->nulltesttype != IS_NOT_NULL || ((const NullTest *) c)->argisrow)
+			return false;
+		for (arg = (const Node *) ((const NullTest *) c)->arg; arg != NULL && IsA(arg, RelabelType); arg = (const Node *) ((const RelabelType *) arg)->arg)
+			;
+		if (arg == NULL || !IsA(arg, Var) || ((const Var *) arg)->varlevelsup != 0 || ((const Var *) arg)->varattno <= 0)
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_cte_from_covers_uncond(const Node *n, const Bitmapset *uncond_rtis)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblRef))
+		return bms_is_member(((const RangeTblRef *) n)->rtindex, uncond_rtis);
+	if (IsA(n, FromExpr))
+	{
+		const FromExpr *fe = (const FromExpr *) n;
+
+		if (fe->fromlist == NIL)
+			return false;
+		foreach_ptr(Node, item, fe->fromlist)
+			if (!sift_cte_from_covers_uncond(item, uncond_rtis))
+				return false;
+		return true;
+	}
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+
+		switch (j->jointype)
+		{
+			case JOIN_INNER:
+				return sift_cte_from_covers_uncond(j->larg, uncond_rtis) && sift_cte_from_covers_uncond(j->rarg, uncond_rtis);
+			case JOIN_LEFT:
+			case JOIN_SEMI:
+			case JOIN_ANTI:
+				return sift_cte_from_covers_uncond(j->larg, uncond_rtis);
+			case JOIN_RIGHT:
+				return sift_cte_from_covers_uncond(j->rarg, uncond_rtis);
+			case JOIN_FULL:
+				return sift_cte_from_covers_uncond(j->larg, uncond_rtis) || sift_cte_from_covers_uncond(j->rarg, uncond_rtis);
+			default:
+				return false;
+		}
+	}
+	return false;
+}
+
+void
+sift_cte_setop_props(const Node *n, uint8 flags, uint8 *rt_flags, int nrtable)
+{
+	const SetOperationStmt *s = (const SetOperationStmt *) n;
+
+	if (n == NULL)
+		return;
+	if (IsA(n, RangeTblRef))
+	{
+		const int	rti = ((const RangeTblRef *) n)->rtindex;
+
+		if (rti >= 1 && rti <= nrtable)
+			rt_flags[rti] = flags;
+	}
+	else if (IsA(n, SetOperationStmt))
+	{
+		const uint8 u = s->op == SETOP_UNION ? flags : (flags & ~(RT_UNCOND | RT_LOCAL_UNCOND_W));
+
+		sift_cte_setop_props(s->larg, u, rt_flags, nrtable);
+		sift_cte_setop_props(s->rarg, u, rt_flags, nrtable);
+	}
 }

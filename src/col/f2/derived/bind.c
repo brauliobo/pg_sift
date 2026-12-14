@@ -257,43 +257,51 @@ sift_derived_has_preagg(Relation base)
 	return found;
 }
 
+#define DERIVED_BASE_CACHE_SIZE 64
+
 typedef struct DerivedPlanBase
 {
-	Oid index;
-	Oid base;
-	uint64 inval;
-	CommandId cid;
+	Oid			index;
+	Oid			heap;
+	Oid			base;
+	uint64		inval;
+	CommandId	cid;
+	bool		valid;
 } DerivedPlanBase;
 
 Oid
 sift_derived_plan_base_oid(Relation heap, Oid indexoid)
 {
-	static HTAB *bases;
-	static uint64 epoch;
-	uint64 plan;
-	MemoryContext cx = sift_col_plan_memo(&plan);
+	static DerivedPlanBase ring[DERIVED_BASE_CACHE_SIZE];
+	static int	next_slot;
+	const Oid	heapoid = RelationGetRelid(heap);
 	const uint64 inval = SharedInvalidMessageCounter;
 	const CommandId cid = GetCurrentCommandId(false);
-	bool found;
+	Oid			base;
 
-	if (cx == NULL)
-		return sift_derived_base_oid(heap, indexoid);
-	if (epoch != plan)
-	{
-		HASHCTL ctl = {.keysize = sizeof(Oid),.entrysize = sizeof(DerivedPlanBase),.hcxt = cx};
-
-		bases = hash_create("sift planning derived bases", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		epoch = plan;
-	}
-	DerivedPlanBase *entry = hash_search(bases, &indexoid, HASH_ENTER, &found);
-
-	if (!found || entry->inval != inval || entry->cid != cid)
-	{
-		entry->base = sift_derived_base_oid(heap, indexoid);
-		entry->inval = inval;
-		entry->cid = cid;
-	}
-	return entry->base;
+	for (int i = 0; i < DERIVED_BASE_CACHE_SIZE; i++)
+		if (ring[i].valid && ring[i].index == indexoid && ring[i].heap == heapoid &&
+			ring[i].inval == inval && ring[i].cid == cid)
+			return ring[i].base;
+	base = sift_derived_base_oid(heap, indexoid);
+	for (int i = 0; i < DERIVED_BASE_CACHE_SIZE; i++)
+		if (ring[i].valid && ring[i].index == indexoid && ring[i].heap == heapoid)
+		{
+			ring[i].base = base;
+			ring[i].inval = inval;
+			ring[i].cid = cid;
+			return base;
+		}
+	ring[next_slot] = (DerivedPlanBase) {
+		.index = indexoid,
+		.heap = heapoid,
+		.base = base,
+		.inval = inval,
+		.cid = cid,
+		.valid = true
+	};
+	next_slot = (next_slot + 1) % DERIVED_BASE_CACHE_SIZE;
+	return base;
 }
 
 static Bitmapset *
