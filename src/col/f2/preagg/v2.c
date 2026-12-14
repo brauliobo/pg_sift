@@ -138,7 +138,7 @@ granule_group_init(const void *probe, uint64 id)
 
 	if (id == x->grp_cap)
 	{
-		uint32 cap = Min(Max(x->grp_cap * 2, 64), cd->max_groups_per_gran);
+		uint32 cap = Min(Max(x->grp_cap * 2, 16), cd->max_groups_per_gran);
 
 		x->grp = x->grp != NULL ? repalloc_array(x->grp, Grp, cap) : palloc_array(Grp, cap);
 		x->grp_cap = cap;

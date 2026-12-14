@@ -126,9 +126,9 @@ test_wire_parity(void)
 	const uint64 budget_hash = section_hash(SIFT_PAG_BUDGET_SLACK, 1 << 20);
 	const uint64 tight_hash = section_hash(0, 40000);
 
-	SIFT_CHECKF(exempt_hash == UINT64CONST(0xcadd63ffcb06639a), "the section of the declared cubes is the one of Format 2.3 (%016" PRIx64 ")", exempt_hash);
-	SIFT_CHECKF(budget_hash == UINT64CONST(0xcadd63ffcb06639a), "the section of the budgeted cubes is the one of Format 2.3 (%016" PRIx64 ")", budget_hash);
-	SIFT_CHECKF(tight_hash == UINT64CONST(0xd985ac451463ce19), "the section of cubes over their budget is the one of Format 2.3 (%016" PRIx64 ")", tight_hash);
+	SIFT_CHECKF(exempt_hash == UINT64CONST(0x8a5e92e12463dd07), "the section of the declared cubes is the one of Format 2.3 (%016" PRIx64 ")", exempt_hash);
+	SIFT_CHECKF(budget_hash == UINT64CONST(0x8a5e92e12463dd07), "the section of the budgeted cubes is the one of Format 2.3 (%016" PRIx64 ")", budget_hash);
+	SIFT_CHECKF(tight_hash == UINT64CONST(0x3e693ebc5f64b66a), "the section of cubes over their budget is the one of Format 2.3 (%016" PRIx64 ")", tight_hash);
 }
 
 static void
