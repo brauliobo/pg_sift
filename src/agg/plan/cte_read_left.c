@@ -143,7 +143,9 @@ left_nonempty_walk(const Query *q, const List *stack, const Node *n, SiftCteSpin
 			list_free(outer);
 			break;
 		}
-		if (list_length(q->jointree->fromlist) != 1 || IsA(linitial(q->jointree->fromlist), JoinExpr))
+		if (list_length(q->jointree->fromlist) != 1 || IsA(linitial(q->jointree->fromlist), JoinExpr) ||
+			(IsA(linitial(q->jointree->fromlist), RangeTblRef) &&
+			 rt_fetch(castNode(RangeTblRef, linitial(q->jointree->fromlist))->rtindex, q->rtable)->rtekind == RTE_FUNCTION))
 		{
 			List	   *outer = list_copy_tail(cur_stack, 1);
 

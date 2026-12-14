@@ -9,6 +9,9 @@
 #include "catalog/pg_opfamily.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/appendinfo.h"
+#include "nodes/makefuncs.h"
+#include "optimizer/clauses.h"
+#include "nodes/makefuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
@@ -714,17 +717,29 @@ dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 	return raises;
 }
 
+static Node *
+fact_probe_quals(const PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	List	   *quals = root->parse->jointree != NULL && root->parse->jointree->quals != NULL
+		? list_copy(make_ands_implicit((Expr *) root->parse->jointree->quals)) : NIL;
+
+	if (sh->fact->baserestrictinfo != NIL)
+		quals = list_concat(quals, extract_actual_clauses(sh->fact->baserestrictinfo, false));
+	return quals != NIL ? (Node *) make_ands_explicit(quals) : NULL;
+}
+
 static bool
 probe_raises_unsafe(const AggPlan *p, Relids cut, const SiftAggJoinShape *sh)
 {
 	int			key_raises = 0, raise_dim = -1;
 	bool		has_other = false, filter_raises = agg_planned_rinfos_may_raise(p->root, sh->resid);
+	Node	   *pquals = fact_probe_quals(p->root, sh);
 
 	for (int d = 0; d < sh->nd; d++)
 	{
 		filter_raises |= agg_planned_rinfos_may_raise(p->root, sh->dim[d].on);
 		for (int k = 0; k < sh->dim[d].nkeys; k++)
-			if (agg_planned_expr_may_raise(p->root, unconstify(Node *, sh->dim[d].probe[k])))
+			if (agg_planned_expr_may_raise_after(p->root, unconstify(Node *, sh->dim[d].probe[k]), pquals))
 			{
 				key_raises++;
 				raise_dim = d;
@@ -830,10 +845,11 @@ memoize_params_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh)
 		root->simple_rte_array[sh->elem->relid] != NULL)
 		foreach_node(RangeTblFunction, rtf, root->simple_rte_array[sh->elem->relid]->functions)
 			raises |= !raises && agg_planned_expr_may_raise(root, IsA(rtf->funcexpr, FuncExpr) ? (Node *) ((const FuncExpr *) rtf->funcexpr)->args : rtf->funcexpr);
+	Node	   *pquals = fact_probe_quals(root, sh);
 	for (int d = 0; !raises && d < sh->nd; d++)
 		for (int k = (raises = rinfos_memoize_may_raise(root, sh->dim[d].on) || (sh->dim[d].rel != NULL && rinfos_memoize_may_raise(root, sh->dim[d].rel->joininfo))) ? sh->dim[d].nkeys : 0;
 			 k < sh->dim[d].nkeys && !raises; k++)
-			raises = agg_planned_expr_may_raise(root, unconstify(Node *, sh->dim[d].probe[k]));
+			raises = agg_planned_expr_may_raise_after(root, unconstify(Node *, sh->dim[d].probe[k]), pquals);
 	return raises;
 }
 

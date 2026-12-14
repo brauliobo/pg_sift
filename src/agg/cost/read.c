@@ -81,19 +81,26 @@ cached_index_cost(const Path *scan, double rows, double descents)
 	return Min(cpu + sift_agg_cold_share(rel->pages) * scan->total_cost, scan->total_cost);
 }
 
-/* the plan under the LIMIT, the projections and the scans of a sub-select of a plan */
+/* the plan under the LIMIT, sort, memoize, projections and scans of a sub-select of a plan */
 static const Path *
 under_wrappers(const Path *p)
 {
-	for (;;)
+	for (int hop = 0; hop < 32; hop++)
 		if (IsA(p, LimitPath))
 			p = ((const LimitPath *) p)->subpath;
 		else if (IsA(p, ProjectionPath))
 			p = ((const ProjectionPath *) p)->subpath;
 		else if (IsA(p, SubqueryScanPath))
 			p = ((const SubqueryScanPath *) p)->subpath;
+		else if (IsA(p, SortPath))
+			p = ((const SortPath *) p)->subpath;
+		else if (IsA(p, IncrementalSortPath))
+			p = ((const IncrementalSortPath *) p)->spath.subpath;
+		else if (IsA(p, MemoizePath))
+			p = ((const MemoizePath *) p)->subpath;
 		else
 			return p;
+	return p;
 }
 
 static const IndexPath *

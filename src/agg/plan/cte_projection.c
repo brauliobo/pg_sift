@@ -374,7 +374,9 @@ projection_sources(const Query *q, const List *stack, const Node *n, bool cross,
 	if (j->jointype == JOIN_INNER && j->quals == NULL)
 		return projection_sources(q, stack, j->larg, true, sources) &&
 			projection_sources(q, stack, j->rarg, true, sources);
-	if (cross || j->jointype != JOIN_LEFT || !sift_cte_right_grouped_barrier(q, stack, j->rarg) ||
+	if (cross || j->jointype != JOIN_LEFT ||
+		(!sift_cte_right_grouped_barrier(q, stack, j->rarg) &&
+		 (!IsA(j->rarg, RangeTblRef) || rt_fetch(castNode(RangeTblRef, j->rarg)->rtindex, q->rtable)->lateral)) ||
 		!projection_sources(q, stack, j->larg, cross, sources))
 		return false;
 	r = castNode(RangeTblRef, j->rarg)->rtindex;
@@ -430,7 +432,7 @@ sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableEx
 		body->groupingSets != NIL || body->havingQual != NULL || body->setOperations != NULL || body->distinctClause != NIL ||
 		body->limitCount != NULL || body->limitOffset != NULL || from == NULL || list_length(from->fromlist) != 1 ||
 		(body->hasSubLinks && checkExprHasSubLink((Node *) from)) ||
-		!IsA(linitial(from->fromlist), JoinExpr) || !inner_join_tree(linitial(from->fromlist)))
+		!inner_join_tree(linitial(from->fromlist)))
 		return false;
 	return !projection_walk((Node *) top, &w);
 }

@@ -365,9 +365,10 @@ place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, 
 {
 	const Var  *key;
 	const Node *kexpr;
-	const Var  *column = sift_agg_plain_var(arg);
-	const Node *probe = column != NULL ? (const Node *) column : arg;
-	const int	d = dim_key_of(sh, other, &key, &kexpr);
+	Node	   *stripped = sift_agg_placeholder_strip(arg);
+	const Var  *column = sift_agg_plain_var(stripped);
+	const Node *probe = column != NULL ? (const Node *) column : stripped;
+	const int	d = dim_key_of(sh, sift_agg_placeholder_strip(other), &key, &kexpr);
 
 	if (d < 0 || sift_star_period(sh->dim[d].mode) || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
 		return false;

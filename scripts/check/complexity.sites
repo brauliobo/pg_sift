@@ -1,5 +1,7 @@
 # rule	path	function	fingerprint	reviewed bound
 lookup-walk	src/agg/dim_cache.c	ent_find	400ba000f0761f77	One pass over resident dimensions at plan setup, outside row processing.
+lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	395a84698eea47ed	Planner-time pass over at most SIFT_STAR_MAX_KEYS join keys per dimension.
+lookup-walk	src/agg/join/raise_order.c	probe_raises_unsafe	d58afa3f6767b77b	Planner-time pass over at most SIFT_STAR_MAX_DIMS dimensions.
 lookup-walk	src/bm25/estimate.c	memo_find	d55617b9d5184aae	One pass per planner estimate over cached estimates admitted by the cache budget.
 lookup-walk	src/col/f2/scope/twohop.c	probe_via	4fb19b10d14422b4	next_group advances the sorted cursor once per distinct group.
 lookup-walk	src/core/cacheindex.h	container_lookup	9f4242978405409b	One hash bucket, resized when the number of containers reaches capacity.
@@ -7,6 +9,17 @@ lookup-walk	src/core/cacheindex.h	find_any_tracked_entry	0a7b894591cc2273	One ha
 nested-rescan	src/col/f2/compact/plan.c	plan_groups	15985265a9f83367	One pass per hot or cold tier, with levels bounded by the on-disk level field.
 unclassified-walk	src/agg/dim_cache.c	dimcache_inval	43f187d383af137d	One mark per dimension entry on a catalog invalidation.
 unclassified-walk	src/agg/dim_cache.c	ent_retire	27ab69b0e0300fdc	One invalidation pass over dimension entries, retiring each matching entry.
+unclassified-walk	src/agg/exists_plan.c	add_dims	78b22da95d62cbf4	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
+unclassified-walk	src/agg/exists_plan.c	collect_rel_on_clauses	d663e999f01afead	Planner-time pass over one relation's joininfo clauses in an EXISTS subplan.
+unclassified-walk	src/agg/exists_plan.c	quals_of	46fd39b63ffca1ab	Planner-time pass over joininfo clauses of EXISTS subplan relations.
+unclassified-walk	src/agg/exists_plan.c	quals_of	b870e3d355a64f92	Planner-time pass over at most SIFT_STAR_MAX_DIMS + 1 EXISTS subplan relations.
+unclassified-walk	src/agg/exists_plan.c	quals_of	e01fbb1fe2a9f0b1	Planner-time pass over at most SIFT_STAR_MAX_DIMS EXISTS subplan dimensions.
+unclassified-walk	src/agg/plan/cte_hoist.c	collect_deferred_walker	46dd62bb28f0d0f1	Planner-time pass over query rtable entries collecting deferred fence RTEs.
+unclassified-walk	src/agg/plan/cte_hoist.c	collect_q_jsonb_srf_exprs	90342c023054a6e8	Planner-time pass over query rtable entries collecting JSONB SRF expressions.
+unclassified-walk	src/agg/plan/cte_read_eval.c	sift_cte_quiet_own_raises_ok	68bc975429109048	Planner-time pass over query rtable entries checking raise safety.
+unclassified-walk	src/agg/plan/cte_read_eval.c	subq_has_lateral_jsonb_srf	ca37b504ba637874	Planner-time pass over subquery rtable entries detecting lateral JSONB SRFs.
+unclassified-walk	src/agg/plan/cte_read_eval.c	tlist_raising_ok	38c478f0fff41a7b	Planner-time pass over query targetList entries checking raising expressions.
+unclassified-walk	src/agg/plan/cte_read_props.c	sift_cte_series_query_safe	87cfff638a993e23	Planner-time pass over generate_series CTE targetList entries.
 unclassified-walk	src/bm25/analyze/ts.c	slot_memo	6704966f4dec8636	One lookup per analyzer setup over resident configuration slots.
 unclassified-walk	src/bm25/estimate.c	sift_estimate_drop_file	a276cfba5285a5f5	One purge per file over resident estimates.
 unclassified-walk	src/col/dictcache.c	dict_evict_all	653db8903c2db7f3	Full eviction consumes each eligible dictionary once.

@@ -725,7 +725,7 @@ date_arg_bounds(const Node *e, Node *quals, List *rtable, List *queries, int32 *
 		if (arg == NULL || (f->funcid != F_DATE_TIMESTAMPTZ && f->funcid != F_DATE_TIMESTAMP &&
 							f->funcid != F_TIMESTAMPTZ_DATE && f->funcid != F_TIMESTAMP_DATE))
 			return false;
-		if ((f->funcid == F_DATE_TIMESTAMPTZ || f->funcid == F_DATE_TIMESTAMP) && IsA(arg, FuncExpr))
+		if (IsA(arg, FuncExpr))
 		{
 			const FuncExpr *tr = (const FuncExpr *) arg;
 

@@ -305,7 +305,15 @@ sift_agg_keys_add_scope_rel(PlannerInfo *root, int r, List **rels)
 		if (sj->jointype != JOIN_INNER && sj->jointype != JOIN_SEMI && bms_is_member(r, sj->syn_righthand))
 			return;
 	rte = planner_rt_fetch(r, root);
-	if (rte->rtekind != RTE_RELATION && (rte->rtekind != RTE_CTE || rte->self_reference) && rte->rtekind != RTE_VALUES)
+	if (rte->rtekind != RTE_RELATION && (rte->rtekind != RTE_CTE || rte->self_reference) &&
+		rte->rtekind != RTE_VALUES && rte->rtekind != RTE_SUBQUERY)
+		return;
+	if (rte->rtekind == RTE_SUBQUERY &&
+		(rte->subquery == NULL || rte->security_barrier || rte->lateral ||
+		 rte->subquery->hasModifyingCTE || rte->subquery->rowMarks != NIL ||
+		 contain_volatile_functions((Node *) rte->subquery) ||
+		 contain_vars_of_level((Node *) rte->subquery, 1) ||
+		 agg_node_may_raise((Node *) rte->subquery)))
 		return;
 	if (agg_rinfos_may_raise(rel->baserestrictinfo))
 		return;

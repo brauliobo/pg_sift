@@ -667,7 +667,7 @@ expr_has_preagg_raise(Node *n, PreaggRaiseCx *cx)
 }
 
 static bool
-tlist_raising_ok(Query *chk, const Query *f, const List *raw_tlist, bool uncond, bool filters, bool check_plain_agg,
+tlist_raising_ok(Query *chk, const Query *f, const List *raw_tlist, bool uncond, bool where_raises, bool filters, bool check_plain_agg,
 				 bool has_uncond_reach, const Bitmapset *reach_rtis, const Bitmapset *jsonb_rtis,
 				 bool *need_fence, bool *only_jsonb)
 {
@@ -690,12 +690,12 @@ tlist_raising_ok(Query *chk, const Query *f, const List *raw_tlist, bool uncond,
 
 		if (!agg_query_expr_may_raise(chk, (Node *) te->expr)) continue;
 		if (chk->hasAggs && !expr_has_preagg_raise((Node *) raw_te->expr, &pcx)) continue;
-		if (!has_uncond_reach) return false;
 		if (expr_refs_rtis((Node *) te->expr, reach_rtis, jsonb_rtis, only_jsonb))
 		{
-			if (!uncond && !filters) return false;
+			if ((!has_uncond_reach && where_raises) || (!uncond && !filters)) return false;
 			*need_fence = true; continue;
 		}
+		if (!has_uncond_reach) return false;
 		if (!chk->hasAggs || !uncond || contain_vars_of_level((Node *) orig->expr, 0) ||
 			uncorr_scalar_sublink_walker((Node *) orig->expr, NULL) ||
 			agg_query_expr_may_raise(chk, strip_expr_sublink_mutator((Node *) te->expr, NULL)))
@@ -818,6 +818,28 @@ sift_cte_note_exact_reader(const Query *q, const List *stack, int readers,
 		*mixed_readers = true;
 }
 
+static bool
+subq_has_lateral_jsonb_srf(const Query *subq)
+{
+	ListCell   *lc;
+
+	if (subq == NULL)
+		return false;
+	foreach(lc, subq->rtable)
+	{
+		const RangeTblEntry *srte = lfirst_node(RangeTblEntry, lc);
+
+		if (srte->rtekind == RTE_FUNCTION && srte->lateral && list_length(srte->functions) == 1)
+		{
+			const Node *fe = linitial_node(RangeTblFunction, srte->functions)->funcexpr;
+
+			if (IsA(fe, FuncExpr) && sift_cte_is_jsonb_srf_oid(((const FuncExpr *) fe)->funcid))
+				return true;
+		}
+	}
+	return false;
+}
+
 bool
 sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
 							 bool exact_where, const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
@@ -891,6 +913,20 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 			if (is_jsonb) jsonb_rtis = bms_add_member(jsonb_rtis, rti);
 			if (fn_raises && fence_raises) append_fence_rtis(q, all_read_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
 		}
+		else if (bms_is_member(foreach_current_index(lc) + 1, all_read_rtis) &&
+				 foreach_current_index(lc) < list_length(q->rtable) &&
+				 rt_fetch(foreach_current_index(lc) + 1, q->rtable)->rtekind == RTE_SUBQUERY)
+		{
+			const int	rti = foreach_current_index(lc) + 1;
+
+			if (subq_has_lateral_jsonb_srf(rt_fetch(rti, q->rtable)->subquery))
+				jsonb_rtis = bms_add_member(jsonb_rtis, rti);
+		}
+		else if (rte->rtekind == RTE_JOIN)
+		{
+			if (jsonb_rtis != NULL)
+				jsonb_rtis = bms_add_member(jsonb_rtis, foreach_current_index(lc) + 1);
+		}
 		else if ((rte->rtekind != RTE_SUBQUERY && rte->rtekind != RTE_CTE && agg_rte_raises_itself(rte)) ||
 				 agg_query_expr_may_raise(&no_quals, (Node *) list_make4(rte->values_lists, rte->securityQuals,
 																		 rte->tablesample, rte->tablefunc)) ||
@@ -912,7 +948,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		bool		need_fence = false, only_jsonb = true;
 
 		if ((where_raises && !exact_where) ||
-			!tlist_raising_ok(chk, f, raw_tlist, uncond, filters, check_plain_agg,
+			!tlist_raising_ok(chk, f, raw_tlist, uncond, where_raises, filters, check_plain_agg,
 							  !bms_is_empty(uncond_reach_rtis), reach_rtis, jsonb_rtis, &need_fence, &only_jsonb))
 			ok = false;
 		else if (need_fence && fence_raises && !exact_where)

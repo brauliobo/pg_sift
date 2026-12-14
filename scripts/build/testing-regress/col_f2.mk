@@ -206,6 +206,7 @@ TESTING_REGRESS += col/f2/scope_spill_directory
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/scope_two_level_costing
 TESTING_REGRESS += col/f2/shrink_preflight
+TESTING_REGRESS += col/f2/silent_fallback_shapes
 TESTING_REGRESS += col/f2/size
 TESTING_REGRESS += col/f2/sparse_part_col_delta
 TESTING_REGRESS += col/f2/stage_multiflush_partitions

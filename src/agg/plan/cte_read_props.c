@@ -282,7 +282,8 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 	}
 	if (step != NULL && IsA(step, Const) && !sift_cast_const(Const, step)->constisnull &&
 		sift_cast_const(Const, step)->consttype == INTERVALOID && c0_out == NULL && c1_out == NULL &&
-		fn->funcid == F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL)
+		(fn->funcid == F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL ||
+		 fn->funcid == F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL))
 	{
 		const Interval *iv = DatumGetIntervalP(sift_cast_const(Const, step)->constvalue);
 		int64		a_lo, a_hi, b_lo, b_hi, days;
@@ -427,6 +428,26 @@ sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varn
 	return series_fn_ok(sub, NULL, NULL, NULL, multi_out, c0_out, c1_out, clean_empty_out);
 }
 
+static bool
+series_single_fn_unpack(const Query *q, Index *r2_out, const RangeTblFunction **rtf_out)
+{
+	Index		r2;
+	const RangeTblEntry *rte;
+
+	if (q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->havingQual != NULL ||
+		q->hasWindowFuncs || q->hasTargetSRFs || q->jointree == NULL || q->jointree->quals != NULL ||
+		list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
+		return false;
+	r2 = linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex;
+	rte = rt_fetch(r2, q->rtable);
+	if (rte->rtekind != RTE_FUNCTION || list_length(rte->functions) != 1 ||
+		contain_volatile_functions((Node *) rte->functions))
+		return false;
+	*r2_out = r2;
+	*rtf_out = linitial_node(RangeTblFunction, rte->functions);
+	return true;
+}
+
 bool
 sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSpineProof proof, const Bitmapset *tracked)
 {
@@ -436,7 +457,42 @@ sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSp
 	const RangeTblFunction *rtf;
 
 	if (!series_rel_unpack(q, outer_queries, &rq, &r1, &r2, &rte1, &rtf))
+	{
+		bool		multi = false;
+
+		if (!series_single_fn_unpack(q, &r2, &rtf) ||
+			!series_fn_ok(rtf->funcexpr, NULL, NULL, NULL, &multi, NULL, NULL, NULL))
+			return false;
+		if (proof == CTE_SPINE_NONEMPTY)
+			return true;
+		if (proof == CTE_SPINE_NONCONSTANT && multi && !bms_is_empty(tracked))
+		{
+			for (int att = -1; (att = bms_next_member(tracked, att)) >= 0;)
+			{
+				const TargetEntry *te = get_tle_by_resno(q->targetList, att);
+				const Node *e = te != NULL && !te->resjunk ? (const Node *) te->expr : NULL;
+
+				for (int hop = 0; hop < 8 && e != NULL; hop++)
+				{
+					if (IsA(e, RelabelType))
+						e = (const Node *) ((const RelabelType *) e)->arg;
+					else if (IsA(e, FuncExpr) && list_length(((const FuncExpr *) e)->args) == 1 &&
+							 (((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMPTZ ||
+							  ((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMP ||
+							  ((const FuncExpr *) e)->funcid == F_TIMESTAMPTZ_DATE ||
+							  ((const FuncExpr *) e)->funcid == F_TIMESTAMP_DATE))
+						e = (const Node *) linitial(((const FuncExpr *) e)->args);
+					else
+						break;
+				}
+				if (e == NULL || !IsA(e, Var) || ((const Var *) e)->varlevelsup != 0 ||
+					((const Var *) e)->varno != r2 || ((const Var *) e)->varattno != 1)
+					return false;
+			}
+			return true;
+		}
 		return false;
+	}
 	if (proof == CTE_SPINE_DISTINCT || (proof == CTE_SPINE_NONCONSTANT &&
 		!sift_cte_series_column_ref(rq, r1, r2, rte1->values_lists, tracked)))
 		return sift_cte_series_multi_ok(rq, rte1->values_lists, r1, r2, NULL, rtf, tracked);
@@ -481,7 +537,8 @@ series_expr_safe(Node *n, Index r2, DateADT lo_d, DateADT hi_d)
 		const Oid	fid = IsA(n, FuncExpr) ? ((const FuncExpr *) n)->funcid : get_opcode(((const OpExpr *) n)->opno);
 		const List *args = IsA(n, FuncExpr) ? ((const FuncExpr *) n)->args : ((const OpExpr *) n)->args;
 
-		if ((fid == F_DATE_TIMESTAMPTZ || fid == F_DATE_TIMESTAMP) && list_length(args) == 1)
+		if ((fid == F_DATE_TIMESTAMPTZ || fid == F_DATE_TIMESTAMP ||
+			 fid == F_TIMESTAMPTZ_DATE || fid == F_TIMESTAMP_DATE) && list_length(args) == 1)
 			return series_expr_safe(linitial(args), r2, lo_d, hi_d);
 		if ((fid == F_DATE_PL_INTERVAL || fid == F_DATE_MI_INTERVAL || fid == F_INTERVAL_PL_DATE) &&
 			list_length(args) == 2)
@@ -514,9 +571,31 @@ sift_cte_series_query_safe(const Query *q, const List *outer_queries)
 	const RangeTblFunction *rtf;
 
 	if (q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
-		q->sortClause != NIL || q->distinctClause != NIL ||
-		!series_rel_unpack(q, outer_queries, &rq, &r1, &r2, &rte1, &rtf))
+		q->sortClause != NIL || q->distinctClause != NIL)
 		return false;
+	if (!series_rel_unpack(q, outer_queries, &rq, &r1, &r2, &rte1, &rtf))
+	{
+		bool		has_date_bounds = false;
+		DateADT		lo_d = 0,
+					hi_d = 0;
+
+		if (!series_single_fn_unpack(q, &r2, &rtf) ||
+			!series_fn_ok(rtf->funcexpr, &has_date_bounds, &lo_d, &hi_d, NULL, NULL, NULL, NULL) ||
+			!has_date_bounds)
+			return false;
+		ListCell   *lc;
+
+		foreach(lc, q->targetList)
+		{
+			const TargetEntry *te = lfirst_node(TargetEntry, lc);
+			Node	   *e = (Node *) te->expr;
+
+			if (!(contain_var_clause(e) ? sift_cte_fold_spine_expr(e, &e) : sift_cte_fold_values_expr(e, &e)) ||
+				!series_expr_safe(e, r2, lo_d, hi_d))
+				return false;
+		}
+		return true;
+	}
 	foreach_node(List, row, rte1->values_lists)
 	{
 		bool		has_date_bounds = false;

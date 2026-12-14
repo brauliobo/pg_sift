@@ -924,6 +924,11 @@ sift_agg_ext_required_elems(const SiftAggExt *x, int s, bool *calls)
 	int			k = 0;
 
 	*calls = false;
+	if (s == 0 && !x->elem.left && x->elem_where != NIL)
+	{
+		eqs = part_equalities(x->elem_where, eqs);
+		*calls = eqs != NIL;
+	}
 	foreach_ptr(List, tq, x->test_quals)
 	{
 		const int	n = list_length(eqs);

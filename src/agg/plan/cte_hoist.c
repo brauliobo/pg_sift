@@ -733,13 +733,16 @@ collect_lat_sub_jsonb_srf_exprs(Query *sub, SiftDeferredFence *df, int depth)
 static void
 collect_q_jsonb_srf_exprs(Query *q, SiftDeferredFence *df)
 {
-	foreach_node(RangeTblEntry, rte, q->rtable)
+	ListCell   *lc;
+
+	foreach(lc, q->rtable)
 	{
-		if (!rte->lateral)
-			continue;
-		if (rte->rtekind == RTE_FUNCTION)
+		RangeTblEntry *rte = lfirst_node(RangeTblEntry, lc);
+
+		if (rte->rtekind == RTE_FUNCTION && rte->lateral)
 			collect_rte_jsonb_srf_exprs(rte, df);
-		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL &&
+				 (rte->lateral || list_member_ptr(df->fence_rtes, rte)))
 			collect_lat_sub_jsonb_srf_exprs(rte->subquery, df, 0);
 	}
 }

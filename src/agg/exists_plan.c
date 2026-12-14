@@ -24,6 +24,7 @@
 #include "agg/jsonb_check.h"
 #include "agg/lateral_keys.h"
 #include "agg/lateral_plan.h"
+#include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
 #include "agg/unnest/jsonb.h"
@@ -90,7 +91,8 @@ sub_rels(const PlannerInfo *sub, RelOptInfo **elem, List **lateral)
 			continue;
 		if (rel->rtekind == RTE_FUNCTION && *elem == NULL)
 			*elem = rel;
-		else if (rel->rtekind == RTE_SUBQUERY && rel->lateral_relids != NULL)
+		else if ((rel->rtekind == RTE_SUBQUERY && rel->lateral_relids != NULL) ||
+				 (rel->rtekind == RTE_RELATION && rel->lateral_relids == NULL))
 			*lateral = lappend(*lateral, rel);
 		else
 			return false;
@@ -129,6 +131,12 @@ dimension_rte(const RangeTblEntry *rte)
 
 	*copy = *rte;
 	copy->eref = copyObject(rte->eref);
+	if (rte->rtekind == RTE_RELATION)
+	{
+		copy->rtekind = RTE_SUBQUERY;
+		copy->relid = InvalidOid;
+	}
+	copy->perminfoindex = 0;
 	copy->subquery = NULL;
 	copy->lateral = false;
 	return copy;
@@ -233,11 +241,20 @@ in_root(Exists *x, const RestrictInfo *ri)
 
 /* the tests of the element alone are the quals of the elements; the others, with the conditions of the join of the sub-select, run on the pairs (or into elem_quals_out/resid_out for test dims) */
 static bool
-quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *elem, List *lateral)
+quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *elem, List *lateral, const bool *left)
 {
 	List	   *seen = NIL;
 	List	   *rels = lcons((void *) elem, list_copy(lateral));
+	Bitmapset  *plain_relids = NULL;
+	ListCell   *lc;
 
+	foreach(lc, lateral)
+	{
+		const RelOptInfo *rel = lfirst(lc);
+
+		if (rel->rtekind == RTE_RELATION && left[rel->relid])
+			plain_relids = bms_add_member(plain_relids, rel->relid);
+	}
 	foreach_node(RestrictInfo, ri, elem->baserestrictinfo)
 	{
 		RestrictInfo *c = in_root(x, ri);
@@ -249,18 +266,51 @@ quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *el
 		else
 			*resid_out = lappend(*resid_out, c);
 	}
-	foreach_ptr(RelOptInfo, rel, rels)
-		foreach_node(RestrictInfo, ri, rel->joininfo)
+	foreach(lc, rels)
+	{
+		const RelOptInfo *rel = lfirst(lc);
+		ListCell   *jlc;
+
+		foreach(jlc, rel->joininfo)
 		{
+			const RestrictInfo *ri = lfirst_node(RestrictInfo, jlc);
 			RestrictInfo *c;
 
 			if (list_member_ptr(seen, ri))
 				continue;
-			seen = lappend(seen, ri);
-			if (!ri->is_pushed_down || (c = in_root(x, ri)) == NULL)
+			seen = lappend(seen, unconstify(RestrictInfo *, ri));
+			if (!ri->is_pushed_down)
+			{
+				if (bms_overlap(plain_relids, ri->required_relids))
+					continue;
+				return false;
+			}
+			if ((c = in_root(x, ri)) == NULL)
 				return false;
 			*resid_out = lappend(*resid_out, c);
 		}
+	}
+	bms_free(plain_relids);
+	return true;
+}
+
+static bool
+collect_rel_on_clauses(Exists *x, const RelOptInfo *rel, List **out)
+{
+	ListCell   *lc;
+
+	*out = NIL;
+	foreach(lc, rel->joininfo)
+	{
+		const RestrictInfo *ri = lfirst_node(RestrictInfo, lc);
+		RestrictInfo *c;
+
+		if (ri->is_pushed_down)
+			continue;
+		if ((c = in_root(x, ri)) == NULL)
+			return false;
+		*out = lappend(*out, c);
+	}
 	return true;
 }
 
@@ -268,14 +318,26 @@ static bool
 add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int outer_resid_len)
 {
 	const int	ndims = sh->nd + list_length(lateral);
+	ListCell   *lc;
 
-	foreach_ptr(RelOptInfo, rel, lateral)
+	foreach(lc, lateral)
 	{
+		RelOptInfo *rel = lfirst(lc);
 		const Index relid = x->map[rel->relid];
 
 		if (!sift_agg_join_add_dim(sh, bms_make_singleton(relid), left[rel->relid] ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI) ||
-			agg_rinfos_may_raise(rel->baserestrictinfo) ||
-			(rel->subroot != NULL && agg_planned_query_may_raise(rel->subroot)) ||
+			agg_rinfos_may_raise(rel->baserestrictinfo))
+			return false;
+		if (rel->rtekind == RTE_RELATION)
+		{
+			List	   *on_clauses = NIL;
+
+			if (!collect_rel_on_clauses(x, rel, &on_clauses) ||
+				!sift_agg_exists_plain_rel_dim(x->root, x->sub, rel, relid, on_clauses, sh, sh->nd - 1, left[rel->relid], ndims))
+				return false;
+			continue;
+		}
+		if ((rel->subroot != NULL && agg_planned_query_may_raise(rel->subroot)) ||
 			!sift_agg_lateral_join_exists_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1, x->sp, outer_resid_len, ndims) ||
 			(!sh->dim[sh->nd - 1].probed && sh->dim[sh->nd - 1].rel->subroot != NULL && agg_planned_query_may_raise(sh->dim[sh->nd - 1].rel->subroot)) ||
 			!sift_agg_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
@@ -308,7 +370,11 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	sh->semi = true;
 	sh->nmain = sh->nd;
 	outer_resid_len = list_length(sh->resid);
-	return quals_of(&x, sh->elem, &sh->resid, elem, lateral) && add_dims(&x, sh, lateral, left, outer_resid_len);
+	if (quals_of(&x, sh->elem, &sh->resid, elem, lateral, left) && add_dims(&x, sh, lateral, left, outer_resid_len))
+		return true;
+	if (sift_explain_refusals)
+		sift_agg_refuse("single", AGG_REFUSE_WHERE, "EXISTS subquery over JSONB expansion could not be pushed into the aggregate scan", 0, -1);
+	return false;
 }
 
 bool
@@ -363,7 +429,7 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	if (sh->test_dims == NIL)
 		sh->nmain = sh->nd;
 	sh->test_dims = lappend(list_copy(sh->test_dims), td);
-	if (!quals_of(&x, td->elem_rel, &td->resid, elem, lateral) || td->resid == NIL || !add_dims(&x, sh, lateral, left, list_length(sh->resid)) ||
+	if (!quals_of(&x, td->elem_rel, &td->resid, elem, lateral, left) || td->resid == NIL || !add_dims(&x, sh, lateral, left, list_length(sh->resid)) ||
 		sh->dim[td->dim].on != NIL || sh->dim[td->dim].ranked)
 		return false;
 	for (int k = 0; k < sh->dim[td->dim].nkeys; k++)
