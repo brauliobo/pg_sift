@@ -88,6 +88,21 @@ typedef struct ScopeSubChunk
 	uint32		crc;
 } ScopeSubChunk;
 
+#define SIFT_SCOPE_OPT_VAR_BIT	UINT32_C(0x80000000)
+#define SIFT_SCOPE_OPT_RAW_BIT	UINT32_C(0x80000000)
+
+typedef struct ScopeOptSubEntry
+{
+	uint64		raw_off;
+	uint64		blob_off;
+	uint32		raw_len;
+	uint32		comp_len;		/* high bit SIFT_SCOPE_OPT_RAW_BIT if stored uncompressed */
+	uint32		crc;
+	uint32		pad;
+} ScopeOptSubEntry;
+
+StaticAssertDecl(sizeof(ScopeOptSubEntry) == 32, "ScopeOptSubEntry size");
+
 typedef struct ScopeKeyRangeChunk
 {
 	int64		key_lo;
@@ -351,6 +366,11 @@ extern uint64 sift_scope_pack_or_reuse_subs(const SiftScopeSection *raw_obj, uin
 											int level, SiftScopeWrite *out, ScopeChunkReader *old_ctree,
 											uint64 old_blob_off, uint64 old_blob_len, uint64 old_raw_off, uint64 old_raw_len,
 											uint64 *new_blob_off, ScopeSubIndexPatch *patch);
+extern uint64 sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
+									   uint32 expect_magic, int level, SiftScopeWrite *out,
+									   ScopeChunkReader *old_ctree, uint64 old_blob_off, uint64 old_blob_len,
+									   uint64 old_raw_off, uint64 old_raw_len,
+									   uint64 *new_blob_off, ScopeSubIndexPatch *patch);
 /* Whether spans read from a summary transpose within its rawlen raw bytes: each record at least a byte wide, all of its records inside */
 extern bool sift_scope_spans_valid(const ScopePlaneSpan *spans, uint32 nspans, uint64 rawlen);
 extern bool sift_scope_chunk_planes(char *to, const char *from, uint64 off, uint32 len,

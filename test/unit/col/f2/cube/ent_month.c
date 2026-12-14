@@ -75,8 +75,15 @@ check_slot_budget(void)
 
 	while (!a->parted && n < 25000)
 		sift_em_add_row(a, ++n, &r, 0, 0);
-	SIFT_CHECKF(a->parted && a->nruns == 0 && n > 8000 && sift_em_mem_used(a) <= a->budget / 2,
-				"first partitioned row at %u rows with %zu of %zu bytes reserved", n, sift_em_mem_used(a), a->budget);
+	{
+		const Size	overhead = (Size) a->ht_cap * sizeof(uint32) + (Size) a->nparts * EM_PART_MEM;
+		const uint32 expected_cap = (uint32) ((a->budget / 2 - overhead) / sift_em_slot_width(a));
+
+		SIFT_CHECKF(a->parted && a->nruns == 0 && expected_cap > 0 && a->cap == expected_cap &&
+					n == expected_cap + 1 && sift_em_mem_used(a) <= a->budget / 2,
+					"first partitioned row at %u rows (cap=%u expected=%u) with %zu of %zu bytes reserved",
+					n, a->cap, expected_cap, sift_em_mem_used(a), a->budget);
+	}
 	sift_em_drop(a);
 	SIFT_CHECK(pgshim_buffile_live() == 0);
 	MemoryContextDelete(cx);

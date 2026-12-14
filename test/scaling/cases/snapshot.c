@@ -86,8 +86,11 @@ warm_probe(uint32 n, bool hit)
 	Filter		filter = {.ublocks = UNION_BLOCKS_MIN,.ubits = calloc(UNION_BLOCKS_MIN * UNION_BLOCK_WORDS, sizeof(uint64))};
 
 	SiftPlanPartList rest = {0};
-	uint64		bloom = UINT64_MAX;
-	Covered		covered = {.bloom = &bloom,.mask = 63};
+	uint64		bloom[SIFT_UNIQ_BLOOM_BLOCK_WORDS] = {
+		UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+		UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX
+	};
+	Covered		covered = {.bloom = bloom,.nblocks = 1};
 	FilterEntry cached = {.filter = &filter};
 	RelationData index = {0};
 	SiftF2KeyRange range = {0};

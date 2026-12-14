@@ -443,13 +443,6 @@ sift_em_frame_next(BufFile *f, EmFrameIn *in)
 	in->len = fh.raw_len;
 }
 
-typedef struct EmRecord
-{
-	uint64		member_delta, part_id;
-	int32		month;
-	uint32		len_excl;
-} EmRecord;
-
 /* A run being written: its records go out a frame at a time */
 typedef struct EmRunWriter
 {
@@ -473,20 +466,15 @@ static bool
 em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
 {
 	EmRunWriter *w = arg;
-	EmRecord	rec;
 	uint32		rec_len;
 
 	resetStringInfo(&w->cb);
 	sift_scube_write(&w->cb, cube);
-	rec.member_delta = (uint64) k->entity_id - w->prev;
-	rec.part_id = k->part_id;
-	w->prev = (uint64) k->entity_id;
-	rec.month = k->month_id;
-	rec.len_excl = ((uint32) w->cb.len << 1) | k->is_excl;
-	rec_len = sizeof(rec) + w->cb.len;
+	rec_len = 40U + (uint32) w->cb.len;
 	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > w->frame_blk)
 		sift_em_flush_frame(w->run.f, &w->fbuf);
-	appendBinaryStringInfo(&w->fbuf, (const char *) &rec, sizeof(rec));
+	sift_em_rec_put(&w->fbuf, (uint64) k->entity_id - w->prev, k->month_id, k->part_id, k->is_excl, (uint32) w->cb.len);
+	w->prev = (uint64) k->entity_id;
 	appendBinaryStringInfo(&w->fbuf, w->cb.data, w->cb.len);
 	w->run.n++;
 	return true;
@@ -824,7 +812,6 @@ em_cursor_close_run(EmCursor *c)
 static void
 em_cursor_next(EmCursor *c)
 {
-	EmRecord	rec;
 	uint32		clen;
 
 	if (c->valid && c->run_f != NULL)
@@ -847,14 +834,7 @@ em_cursor_next(EmCursor *c)
 	}
 	if (c->in.pos >= c->in.len)
 		sift_em_frame_next(*c->run_f, &c->in);
-	SIFT_INVARIANT(c->in.pos + sizeof(rec) <= c->in.len, "entity_month: truncated spill record");
-	memcpy(&rec, c->in.buf + c->in.pos, sizeof(rec));
-	c->in.pos += sizeof(rec);
-	c->k.entity_id = (int64) ((uint64) c->k.entity_id + rec.member_delta);
-	c->k.part_id = rec.part_id;
-	c->k.month_id = rec.month;
-	c->k.is_excl = rec.len_excl & 1;
-	clen = rec.len_excl >> 1;
+	clen = sift_em_rec_get(&c->in, &c->k);
 	SIFT_INVARIANT(c->in.pos + clen <= c->in.len, "entity_month: truncated spill cube");
 	SIFT_INVARIANT(sift_scube_read(c->in.buf + c->in.pos, clen, &c->cube), "entity_month: damaged spill cube");
 	c->in.pos += clen;

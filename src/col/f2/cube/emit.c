@@ -511,9 +511,10 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 		StringInfoData blk;
 
 		initStringInfo(&blk);
-		sift_opt_rebind_cube(&blk, sm, &sm->l2,
-							 (rec->root.flags & SIFT_L2_REL_OFF) != 0 ? src_lo : (uint64) rec->root.all_cube_off,
-							 rec->root.all_cube_len, opt);
+		if (rec->root.all_cube_len > 0)
+			sift_opt_rebind_cube(&blk, sm, &sm->l2,
+								 (rec->root.flags & SIFT_L2_REL_OFF) != 0 ? src_lo : (uint64) rec->root.all_cube_off,
+								 rec->root.all_cube_len, opt);
 		out_root->all_cube_len = (uint32) blk.len;
 		if (rec->root.nmonths > 0)
 		{
@@ -525,7 +526,8 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 			{
 				const uint32 cat = (uint32) blk.len;
 
-				sift_opt_rebind_cube(&blk, sm, &sm->l2, cbase + cells[i].cube_off, cells[i].cube_len, opt);
+				if (cells[i].cube_len > 0)
+					sift_opt_rebind_cube(&blk, sm, &sm->l2, cbase + cells[i].cube_off, cells[i].cube_len, opt);
 				cells[i].cube_off = cat;
 				cells[i].cube_len = (uint32) blk.len - cat;
 			}

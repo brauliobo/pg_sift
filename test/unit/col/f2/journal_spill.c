@@ -274,7 +274,11 @@ push_batch(TransactionId xid, int64 key_base, int count)
 	held.recs = palloc(sizeof(Held) * count);
 	held.n = held.cap = count;
 	for (int i = 0; i < count; i++)
-		held.recs[i] = (Held) {.index = 100, .slot = slot, .xid = xid, .kind = SIFT_KJ_CHG, .key = key_base + i};
+		held.recs[i] = (Held) {
+			.index = 100,.slot = slot,.xid = xid,.kind = SIFT_KJ_CHG,
+			.key = key_base + i,.edit_flags = SIFT_KJ_FL_BEFORE,
+			.operation = SIFT_KJ_OP_UPDATE,.domain = SIFT_KJ_DOM_ENTITY
+		};
 	sift_f2_journal_flush();
 	pfree(held.recs);
 	held.recs = NULL;
@@ -447,9 +451,9 @@ static void
 test_slot_attributes(void)
 {
 	Held		changes[] = {
-		{.index = 100,.xid = 160,.kind = SIFT_KJ_ADD,.key = 1,.tid = 42,.attrs = UINT64_MAX},
-		{.index = 100,.xid = 160,.kind = SIFT_KJ_CHG,.key = 7,.tid = 42,.attrs = sift_journal_attr(2)},
-		{.index = 100,.xid = 160,.kind = SIFT_KJ_CHG,.key = 7,.tid = 43,.attrs = sift_journal_attr(3)}
+		{.index = 100,.xid = 160,.kind = SIFT_KJ_ADD,.after_key = 1,.edit_flags = SIFT_KJ_FL_AFTER,.operation = SIFT_KJ_OP_INSERT,.domain = SIFT_KJ_DOM_UNKEYED,.tid = 42,.attrs = UINT64_MAX},
+		{.index = 100,.xid = 160,.kind = SIFT_KJ_CHG,.key = 7,.edit_flags = SIFT_KJ_FL_BEFORE,.operation = SIFT_KJ_OP_UPDATE,.domain = SIFT_KJ_DOM_ENTITY,.tid = 42,.attrs = sift_journal_attr(2)},
+		{.index = 100,.xid = 160,.kind = SIFT_KJ_CHG,.key = 7,.edit_flags = SIFT_KJ_FL_BEFORE,.operation = SIFT_KJ_OP_UPDATE,.domain = SIFT_KJ_DOM_ENTITY,.tid = 43,.attrs = sift_journal_attr(3)}
 	};
 
 	mock_reset(100);

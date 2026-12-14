@@ -157,10 +157,14 @@ sift_dvd_bare_rows(const char *bytes, uint32 len, uint32 grow, uint64 nrows, uin
 		return true;
 
 sealed_short:
-	if (grow < 1 || grow > SIFT_GRANULE_ROWS || nrows < h->ngranules || nrows > (uint64) h->ngranules * grow ||
-		h->ndirty_granules > h->ngranules || sizeof(*h) + (uint64) h->ndirty_granules * sizeof(*ent) > len)
-		return false;
-	ent = (const SiftDvGranuleEntry *) (bytes + sizeof(*h));
+	{
+		const uint32 ent_off = sift_dv_entries_off(bytes);
+
+		if (grow < 1 || grow > SIFT_GRANULE_ROWS || nrows < h->ngranules || nrows > (uint64) h->ngranules * grow ||
+			h->ndirty_granules > h->ngranules || ent_off > len || (uint64) ent_off + (uint64) h->ndirty_granules * sizeof(*ent) > len)
+			return false;
+		ent = (const SiftDvGranuleEntry *) (bytes + ent_off);
+	}
 	room = palloc0(h->ngranules);
 	sum = h->ngranules;
 	for (uint32 g = 0; g < h->ngranules; g++)

@@ -15,6 +15,7 @@
 #include "col/f1/enc/enc.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/meta.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/v2.h"
 #include "col/keystore/int.h"
@@ -52,6 +53,11 @@ sift_crc32c(const void *data, Size len)
 	COMP_CRC32C(crc, data, len);
 	FIN_CRC32C(crc);
 	return crc;
+}
+
+void
+sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags)
+{
 }
 
 MemoryContext
@@ -676,7 +682,7 @@ test_packed_delvec_row_bound(void)
 	uint64		len; const char *why = NULL;
 	char	   *bytes = sift_dvd_serialize_packed(&dv, dir, &test_dv_ops, &len);
 	SiftDvHeaderData *h = (SiftDvHeaderData *) bytes;
-	const SiftDvGranuleEntry *e = (const SiftDvGranuleEntry *) (h + 1);
+	const SiftDvGranuleEntry *e = (const SiftDvGranuleEntry *) (bytes + sift_dv_entries_off(bytes));
 	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, len, 192, 128, dir, &test_dv_ops, &why) != NULL);
 	SIFT_CHECK(sift_dvd_deserialize_packed(bytes, h->stream_len, 192, 128, dir, &test_dv_ops, &why) != NULL);
 	/* Stream-only, a 192-row part may be sealed as [127, 65], so row 64 of granule 1 is legal; row 128 fits no split */

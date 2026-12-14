@@ -8,20 +8,6 @@
 #include "col/f2/cube/ent_month_int.h"
 #include "core/tempfile.h"
 
-typedef struct EmPartRow
-{
-	int64		entity_id;
-	int64		time;
-	int32		month_id;
-	uint32		valid;
-	uint32		skip;
-	uint8		dims;
-	uint8		is_excl;
-	uint8		has_time;
-	uint8		pad;
-	int64		values[SIFT_SCOPE_MEAS_CAP + SIFT_SCOPE_DIMS_CAP + 1];
-} EmPartRow;
-
 void
 sift_em_close_parts(SiftEntityMonthAcc *a, void (*close_file) (BufFile *volatile *))
 {
@@ -60,7 +46,12 @@ sift_em_part_open(SiftEntityMonthAcc *a)
 static void
 em_part_row(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *r, uint32 row, const SiftScopeDictMap *map)
 {
-	EmPartRow	rec = {.entity_id = k->entity_id, .month_id = k->month_id, .is_excl = k->is_excl};
+	uint32		valid = 0,
+				skip = 0;
+	uint8		dims = 0,
+				flags = (uint8) (k->is_excl & 1U);
+	int64		ts = 0;
+	int64		values[SIFT_SCOPE_MEAS_CAP + SIFT_SCOPE_DIMS_CAP + 1];
 	const uint64 h64 = sift_em_hash64(k);
 	EmPartFile *pf = &a->parts[(uint32) (h64 >> (64 - a->parts[0].used)) & (a->nparts - 1)];
 	uint32		n = 0;
@@ -68,36 +59,51 @@ em_part_row(SiftEntityMonthAcc *a, const EmKey *k, const SiftScopeRows *r, uint3
 
 	if (k->part_id != 0)
 	{
-		rec.has_time |= 2;
-		rec.values[n++] = (int64) k->part_id;
+		flags |= 4U;
+		values[n++] = (int64) k->part_id;
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
 	{
-		rec.has_time |= 1;
-		rec.time = r->time[row];
+		flags |= 2U;
+		ts = r->time[row];
 	}
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
 	{
 		const uint8 state = r->meas_null[m] == NULL ? 0 : r->meas_null[m][row];
 
 		if (r->meas[m] == NULL || state == SIFT_MEAS_ASIDE)
-			rec.skip |= UINT32_C(1) << m;
+			skip |= UINT32_C(1) << m;
 		else if (!state)
 		{
-			rec.valid |= UINT32_C(1) << m;
-			rec.values[n++] = r->meas[m][row];
+			valid |= UINT32_C(1) << m;
+			values[n++] = r->meas[m][row];
 		}
 	}
 	for (uint32 d = 0; d < a->shape.ndims; d++)
 		if (r->dim[d] != NULL)
 		{
-			rec.dims |= 1U << d;
-			rec.values[n++] = sift_scube_dim_key(map, d, r->dim[d][row]);
+			dims |= UINT8_C(1) << d;
+			values[n++] = sift_scube_dim_key(map, d, r->dim[d][row]);
 		}
-	len = offsetof(EmPartRow, values) + n * sizeof(int64);
+	if (skip != 0)
+		flags |= 8U;
+	if (dims != 0)
+		flags |= 16U;
+	len = 48U + n * sizeof(int64);
 	if (pf->frame.len + len >= BLCKSZ)
 		sift_em_flush_frame(pf->run.f, &pf->frame);
-	appendBinaryStringInfo(&pf->frame, (const char *) &rec, len);
+	wire_put_u8(&pf->frame, flags);
+	wire_put_var(&pf->frame, wire_zig(k->entity_id));
+	wire_put_var(&pf->frame, wire_zig((int64) k->month_id));
+	wire_put_var(&pf->frame, valid);
+	if (skip != 0)
+		wire_put_var(&pf->frame, skip);
+	if (dims != 0)
+		wire_put_u8(&pf->frame, dims);
+	if ((flags & 2U) != 0)
+		appendBinaryStringInfo(&pf->frame, (const char *) &ts, sizeof(ts));
+	if (n > 0)
+		appendBinaryStringInfo(&pf->frame, (const char *) values, (int) (n * sizeof(int64)));
 	pf->run.n++;
 }
 
@@ -121,34 +127,49 @@ static void
 em_replay_row(SiftEntityMonthAcc *a, EmFrameIn *in)
 {
 	SiftScopeRows r = {.n = 1};
-	EmPartRow	rec;
+	WireCur		c;
 	EmKey		k;
-	uint8		is_null = 1;
-	int64		zero = 0;
-	uint32		n = 0;
-	const Size	head = offsetof(EmPartRow, values);
+	uint8		flags,
+				dims = 0,
+				is_null = 1;
+	uint32		valid,
+				skip = 0,
+				n = 0;
+	int64		ts = 0,
+				zero = 0;
+	int64		values[SIFT_SCOPE_MEAS_CAP + SIFT_SCOPE_DIMS_CAP + 1];
 	Size		bytes;
 
-	SIFT_INVARIANT(in->len - in->pos >= head, "entity_month: truncated partition header");
-	memcpy(&rec, in->buf + in->pos, head);
-	in->pos += head;
-	bytes = ((rec.has_time & 2 ? 1 : 0) + sift_pc64(rec.valid) + sift_pc64(rec.dims)) * sizeof(int64);
-	SIFT_INVARIANT(in->len - in->pos >= bytes, "entity_month: truncated partition row");
-	memcpy(rec.values, in->buf + in->pos, bytes);
-	in->pos += bytes;
-	k = (EmKey) {rec.entity_id, (rec.has_time & 2) ? (uint64) rec.values[n++] : 0, rec.month_id, rec.is_excl};
-	r.time = (rec.has_time & 1) ? &rec.time : NULL;
+	wire_cur(&c, in->buf + in->pos, in->len - in->pos);
+	flags = wire_get_u8(&c);
+	k.entity_id = wire_unzig(wire_get_var(&c));
+	k.month_id = (int32) wire_unzig(wire_get_var(&c));
+	valid = (uint32) wire_get_var(&c);
+	if ((flags & 8U) != 0)
+		skip = (uint32) wire_get_var(&c);
+	if ((flags & 16U) != 0)
+		dims = wire_get_u8(&c);
+	if ((flags & 2U) != 0)
+		wire_get_bytes(&c, &ts, sizeof(ts));
+	SIFT_INVARIANT(!c.bad, "entity_month: truncated partition header");
+	bytes = (((flags & 4U) != 0 ? 1 : 0) + sift_pc64(valid) + sift_pc64(dims)) * sizeof(int64);
+	wire_get_bytes(&c, values, bytes);
+	SIFT_INVARIANT(!c.bad, "entity_month: truncated partition row");
+	in->pos = (uint32) (c.p - in->buf);
+	k.part_id = (flags & 4U) != 0 ? (uint64) values[n++] : 0;
+	k.is_excl = flags & 1U;
+	r.time = (flags & 2U) != 0 ? &ts : NULL;
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
-		if (rec.valid >> m & 1)
-			r.meas[m] = &rec.values[n++];
-		else if (!(rec.skip >> m & 1))
+		if ((valid >> m) & 1U)
+			r.meas[m] = &values[n++];
+		else if (!((skip >> m) & 1U))
 		{
 			r.meas[m] = &zero;
 			r.meas_null[m] = &is_null;
 		}
 	for (uint32 d = 0; d < a->shape.ndims; d++)
-		if (rec.dims >> d & 1)
-			r.dim[d] = &rec.values[n++];
+		if ((dims >> d) & 1U)
+			r.dim[d] = &values[n++];
 	sift_em_add_row_key(a, &k, &r, 0, NULL);
 }
 

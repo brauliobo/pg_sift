@@ -96,6 +96,12 @@ sift_dv_stream_len(Relation rel, BlockNumber dv_blk)
 	return stream_len;
 }
 
+bool
+sift_dv_read_coverage(Relation rel, const SiftPartDesc *d, uint64 **bits_out, uint32 *nwords_out, uint32 *stream_len_out)
+{
+	return false;
+}
+
 const SiftDvGran *
 sift_dv_granule(const SiftDv *dv, uint32 g)
 {

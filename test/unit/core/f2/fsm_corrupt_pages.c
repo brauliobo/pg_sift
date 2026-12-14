@@ -98,6 +98,13 @@ sift_index_ident(Relation rel)
 }
 
 void
+sift_fsm_root_struct_init(Page root)
+{
+	*FSMSTRUCT(root) = (SiftFsmStructQueue) {.head = InvalidBlockNumber,.tail = InvalidBlockNumber};
+	FSMM(root)->version = SIFT_FSM_VERSION;
+}
+
+void
 sift_fsm_walk_struct_queue(Relation rel, Page root, ExtVec *out, ExtVec *pages)
 {
 	(void) rel;

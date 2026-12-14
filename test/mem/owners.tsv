@@ -4674,7 +4674,7 @@ col/f2/scope/chunk_part.c	loop*9	sift_scope_partition_stream_ex
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans
 col/f2/scope/chunk_tree.c	allocate loop	read_em_directory
 col/f2/scope/chunk_tree.c	allocate loop*2	sift_scope_ctree_verify
-col/f2/scope/chunk_tree.c	allocate*2 loop*2	read_em_ranges
+col/f2/scope/chunk_tree.c	allocate*2 loop*2	opt_blob_read read_em_ranges
 col/f2/scope/chunk_tree.c	allocate*3	reader_hot_hdr_read
 col/f2/scope/chunk_tree.c	allocate*4 loop*2	reader_sub_read
 col/f2/scope/chunk_tree.c	allocate*4 loop*4	reader_compact_read
@@ -4811,10 +4811,12 @@ col/f2/scope/pack.c	callback	flat_append
 col/f2/scope/pack.c	callback read	sift_f2_scope_file_read
 col/f2/scope/pack.c	loop	sift_f2_scope_ref
 col/f2/scope/pack_par.c	allocate loop*4	sift_scope_pack_small_run
-col/f2/scope/pack_par.c	allocate*2 loop	sift_scope_copy_reused_chunk
+col/f2/scope/pack_par.c	allocate*2 loop	opt_blocks_add sift_scope_copy_reused_chunk
 col/f2/scope/pack_par.c	allocate*5 loop*2	pack_subs_core
 col/f2/scope/pack_par.c	allocate*7 loop*3	sift_scope_pack_or_reuse_subs
+col/f2/scope/pack_par.c	allocate*8 loop*2	sift_scope_pack_opt_subs
 col/f2/scope/pack_par.c	loop	find_l1_span pack_loop small_pack_loop
+col/f2/scope/pack_par.c	loop*3	spans_match_range
 col/f2/scope/pairs.c	allocate	patch_members
 col/f2/scope/pairs.c	allocate loop*2	edited_two_hop
 col/f2/scope/pairs.c	allocate loop*3	edited_one_hop

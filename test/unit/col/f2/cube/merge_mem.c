@@ -726,16 +726,23 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 	{
 		const uint32 n = counts[ci];
 		SiftKeyRec *recs_leg = palloc0(sizeof(SiftKeyRec) * n);
+		SiftKeyRec *recs_mem = palloc0(sizeof(SiftKeyRec) * n);
 		SiftKeyRec *recs_str = palloc0(sizeof(SiftKeyRec) * n);
 		SiftEmit	em_leg = {0},
+					em_mem = {0},
 					em_str = {0};
 		RawBuf		out_leg,
+					out_mem,
 					out_str;
 		SiftScopeWrite wr_leg = {.append = rawbuf_append, .arg = &out_leg};
+		SiftScopeWrite wr_mem = {.append = rawbuf_append, .arg = &out_mem};
 		SiftScopeWrite wr_str = {.append = rawbuf_append, .arg = &out_str};
 		SiftEmitStream *st;
+		SiftScopeMeta m_leg = {0},
+					m_str = {0};
 
 		rawbuf_init(&out_leg);
+		rawbuf_init(&out_mem);
 		rawbuf_init(&out_str);
 		for (uint32 i = 0; i < n; i++)
 		{
@@ -745,6 +752,8 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 
 			rec_of(&src_meta, src_ord, rt, &recs_leg[i]);
 			recs_leg[i].root.scope_key = 10000 + (int64) i;
+			rec_of(&src_meta, src_ord, rt, &recs_mem[i]);
+			recs_mem[i].root.scope_key = 10000 + (int64) i;
 			rec_of(&src_meta, src_ord, rt, &recs_str[i]);
 			recs_str[i].root.scope_key = 10000 + (int64) i;
 		}
@@ -759,9 +768,15 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 		em_leg.rollup_def = src_meta.rollup_def;
 		em_leg.nrollups_meta = src_meta.nrollups_meta;
 		em_leg.entity_month = src_meta.entity_month;
-		em_str = em_leg;
+		em_mem = em_str = em_leg;
 
 		sift_emit_object(NULL, &wr_leg, &em_leg, recs_leg, n);
+
+		/* Large pool (in-memory) vs tiny 16 KiB limit (BufFile spills) must match byte-for-byte */
+		st = sift_emit_stream_begin(NULL, &wr_mem, &em_mem, 256U * 1024U * 1024U, CurrentMemoryContext);
+		for (uint32 i = 0; i < n; i++)
+			sift_emit_stream_key(st, &recs_mem[i]);
+		sift_emit_stream_finish(st, &em_mem);
 
 		/* Force pool spills with tiny 16 KiB limit to cover BufFile paths */
 		st = sift_emit_stream_begin(NULL, &wr_str, &em_str, 16U * 1024U, CurrentMemoryContext);
@@ -769,19 +784,43 @@ test_byte_parity_and_abort(const RawBuf *src_buf)
 			sift_emit_stream_key(st, &recs_str[i]);
 		sift_emit_stream_finish(st, &em_str);
 
-		SIFT_CHECKF(out_leg.len == out_str.len &&
-					memcmp(out_leg.data, out_str.data, (size_t) out_leg.len) == 0,
-					"byte-for-byte mismatch vs sift_emit_object at nkeys=%u (legacy=%llu stream=%llu)",
-					n, (unsigned long long) out_leg.len, (unsigned long long) out_str.len);
+		SIFT_CHECKF(out_mem.len == out_str.len &&
+					memcmp(out_mem.data, out_str.data, (size_t) out_mem.len) == 0,
+					"byte-for-byte mismatch between in-memory and spilled SiftEmitStream at nkeys=%u (mem=%llu spill=%llu)",
+					n, (unsigned long long) out_mem.len, (unsigned long long) out_str.len);
+
+		/* Format 2.3 externalized stream must also match legacy inline sift_emit_object() on every key */
+		SIFT_CHECK(sift_scope_meta_open(&m_leg, out_leg.data, out_leg.len));
+		SIFT_CHECK(sift_scope_meta_open(&m_str, out_str.data, out_str.len));
+		SIFT_CHECK(m_leg.hdr.nkeys == n && m_str.hdr.nkeys == n);
+		for (uint32 i = 0; i < n; i++)
+		{
+			SiftScopeL2Root rl = {0},
+							rs = {0};
+			const SiftScopeL2Root *pl = sift_scope_root_at(&m_leg, i, &rl);
+			const SiftScopeL2Root *ps = sift_scope_root_at(&m_str, i, &rs);
+			SiftScopeCubeAcc cl,
+							cs;
+
+			SIFT_CHECK(pl->scope_key == ps->scope_key && pl->nmonths == ps->nmonths);
+			SIFT_CHECK(sift_scope_key_cube(&m_leg, pl, SIFT_SCOPE_NO_MONTH, &cl));
+			SIFT_CHECK(sift_scope_key_cube(&m_str, ps, SIFT_SCOPE_NO_MONTH, &cs));
+			SIFT_CHECK(sift_scube_same(&cl, &cs, 0));
+			sift_scube_free(&cl);
+			sift_scube_free(&cs);
+		}
 
 		for (uint32 i = 0; i < n; i++)
 		{
 			sift_key_rec_free(&recs_leg[i], true);
+			sift_key_rec_free(&recs_mem[i], true);
 			sift_key_rec_free(&recs_str[i], true);
 		}
 		pfree(recs_leg);
+		pfree(recs_mem);
 		pfree(recs_str);
 		rawbuf_free(&out_leg);
+		rawbuf_free(&out_mem);
 		rawbuf_free(&out_str);
 	}
 

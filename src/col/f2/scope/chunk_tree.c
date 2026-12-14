@@ -493,8 +493,82 @@ static uint64
 opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64 off, uint64 len, char *dst)
 {
 	const uint64 take = Min(len, b->raw_off + b->raw_len - off);
+	uint32		marker = 0;
 
-	reader_sub_read(r, sid, b->blob_off, b->blob_len, b->raw_len, 0, false, off - b->raw_off, take, dst);
+	if (b->blob_len >= 2 * sizeof(uint32))
+		sift_scope_ctree_packed_read(r, b->blob_off, sizeof(marker), &marker);
+	if (marker != SIFT_SCOPE_OPT_VAR_BIT)
+	{
+		reader_sub_read(r, sid, b->blob_off, b->blob_len, b->raw_len, 0, false, off - b->raw_off, take, dst);
+		return take;
+	}
+	{
+		uint32		cnt = 0;
+		uint64		idx_off,
+					pos = off - b->raw_off,
+					rem = take;
+		char	   *out = dst;
+
+		sift_scope_ctree_packed_read(r, b->blob_off + b->blob_len - sizeof(cnt), sizeof(cnt), &cnt);
+		if (cnt == 0 || (uint64) cnt * sizeof(ScopeOptSubEntry) + 2 * sizeof(uint32) > b->blob_len)
+			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt sub-chunk index.");
+		idx_off = b->blob_off + b->blob_len - sizeof(uint32) - (uint64) cnt * sizeof(ScopeOptSubEntry);
+		while (rem > 0)
+		{
+			uint32		lo = 0,
+						hi = cnt;
+			ScopeOptSubEntry e = {0};
+			uint32		clen,
+						in_off,
+						n;
+			char	   *raw;
+
+			while (lo < hi)
+			{
+				uint32		mid = lo + (hi - lo) / 2;
+				ScopeOptSubEntry m;
+
+				sift_scope_ctree_packed_read(r, idx_off + (uint64) mid * sizeof(m), sizeof(m), &m);
+				if (pos < m.raw_off)
+					hi = mid;
+				else if (pos >= m.raw_off + m.raw_len)
+					lo = mid + 1;
+				else
+				{
+					e = m;
+					break;
+				}
+			}
+			if (e.raw_len == 0 || pos < e.raw_off || pos >= e.raw_off + e.raw_len)
+				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Scope opt sub-chunk lookup out of range.");
+			clen = e.comp_len & ~SIFT_SCOPE_OPT_RAW_BIT;
+			if (e.blob_off + clen > b->blob_len)
+				SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Truncated scope opt sub-chunk payload.");
+			raw = palloc(e.raw_len);
+			if ((e.comp_len & SIFT_SCOPE_OPT_RAW_BIT) != 0)
+			{
+				if (clen != e.raw_len)
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid raw scope opt sub-chunk length.");
+				sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, raw);
+			}
+			else
+			{
+				char	   *cbuf = palloc(Max(clen, 1U));
+
+				sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, cbuf);
+				if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, cbuf, clen, raw, e.raw_len))
+					SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged scope opt sub-chunk.");
+				pfree(cbuf);
+			}
+			in_off = (uint32) (pos - e.raw_off);
+			n = (uint32) Min(rem, (uint64) (e.raw_len - in_off));
+			memcpy(out, raw + in_off, n);
+			pfree(raw);
+			pos += n;
+			out += n;
+			rem -= n;
+		}
+	}
 	return take;
 }
 

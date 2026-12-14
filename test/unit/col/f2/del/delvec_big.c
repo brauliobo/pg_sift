@@ -13,6 +13,7 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
+#include "col/f2/meta.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/maint/sched.h"
@@ -55,6 +56,11 @@ sift_crc32c(const void *data, Size len)
 	COMP_CRC32C(crc, data, len);
 	FIN_CRC32C(crc);
 	return crc;
+}
+
+void
+sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags)
+{
 }
 
 void
@@ -385,6 +391,37 @@ run_delta_gran65536(void *arg)
 	desc.dv_nblocks = 4;		/* slack pages for delta tail */
 
 	img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
+	/* DV v2 with > 64,384 granules has a multi-page coverage bitmap and falls back to CoW rewrite */
+	SIFT_CHECK(sift_dv_prepare_delta(&fake_rel, &desc, img, marks, lengthof(marks), CurrentMemoryContext) == NULL);
+
+	/* Strip DV v2 coverage bitmap into a v1 base stream so 32-bit delta append past granule 65536 runs */
+	{
+		const SiftDvHeaderData *v2h = sift_dv_image_header(img);
+		const char *v2bytes = (const char *) v2h;
+		const uint32 v2_ent_off = sift_dv_entries_off(v2bytes);
+		const uint32 drop = v2_ent_off - (uint32) sizeof(SiftDvHeaderData);
+		const uint32 v1_len = v2h->stream_len - drop;
+		Page		p0 = buf_storage + (Size) (desc.dv_blk - STREAM_BASE_BLK) * BLCKSZ;
+		char	   *dst = SiftPageGetData(p0);
+		SiftDvHeaderData *v1h = (SiftDvHeaderData *) dst;
+		SiftDvGranuleEntry *ent = (SiftDvGranuleEntry *) (v1h + 1);
+
+		*v1h = *v2h;
+		v1h->version = SIFT_DV_VERSION;
+		v1h->flags &= ~SIFT_DV_FLAG_HAS_COV;
+		v1h->stream_len = v1_len;
+		memcpy(dst + sizeof(SiftDvHeaderData), v2bytes + v2_ent_off, v1_len - sizeof(SiftDvHeaderData));
+		for (uint32 i = 0; i < v1h->ndirty_granules; i++)
+		{
+			if (ent[i].payload_off != 0)
+				ent[i].payload_off -= drop;
+			if (ent[i].xmax_off != 0)
+				ent[i].xmax_off -= drop;
+		}
+		v1h->crc32c = sift_crc32c(dst + 12, v1_len - 12);
+		SiftPageSetUsed(p0, v1_len);
+		img = sift_dv_image_read(&fake_rel, &desc, grows, &unaborted);
+	}
 	nregistered = 0;
 	SiftDvAppend *append = sift_dv_prepare_delta(&fake_rel, &desc, img, marks, lengthof(marks), CurrentMemoryContext);
 	SIFT_CHECK(append != NULL);

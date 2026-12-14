@@ -907,15 +907,14 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 										old_ctree->lazy_groups.raw_len > 0 ? old_ctree->lazy_groups.raw_off : old_ctree->tail_start) - old_ctree->route_start) : 0,
 				  &cth.reserved[0], &cth.reserved[1], patches, &npatches))
 		goto cleanup;
-	if (!pack_aux_subs(raw_obj, dset_rng.raw_off, dset_rng.raw_len, NULL, 0, out, old_ctree,
-				  old_ctree != NULL ? old_ctree->dset_stream.blob_off : 0, old_ctree != NULL ? old_ctree->dset_stream.blob_len : 0,
-				  old_ctree != NULL ? old_ctree->dset_stream.raw_off : 0, old_ctree != NULL ? old_ctree->dset_stream.raw_len : 0,
-				  &dset_rng.blob_off, &dset_rng.blob_len, patches, &npatches) ||
-		!pack_aux_subs(raw_obj, lazy_rng.raw_off, lazy_rng.raw_len, NULL, 0, out, old_ctree,
-				  old_ctree != NULL ? old_ctree->lazy_groups.blob_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.blob_len : 0,
-				  old_ctree != NULL ? old_ctree->lazy_groups.raw_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.raw_len : 0,
-				  &lazy_rng.blob_off, &lazy_rng.blob_len, patches, &npatches))
-		goto cleanup;
+	if (dset_rng.raw_len > 0 && !pack_stopped(out))
+		dset_rng.blob_len = sift_scope_pack_opt_subs(raw_obj, dset_rng.raw_off, dset_rng.raw_len, SIFT_OPT_STREAM_MAGIC_DSET, out->mark != NULL && !small_stream(dset_rng.raw_len) ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(dset_rng.raw_len), out, old_ctree, old_ctree != NULL ? old_ctree->dset_stream.blob_off : 0, old_ctree != NULL ? old_ctree->dset_stream.blob_len : 0, old_ctree != NULL ? old_ctree->dset_stream.raw_off : 0, old_ctree != NULL ? old_ctree->dset_stream.raw_len : 0, &dset_rng.blob_off, &patches[npatches]);
+	if (dset_rng.raw_len > 0 && patches[npatches].index != NULL)
+		npatches++;
+	if (lazy_rng.raw_len > 0 && !pack_stopped(out))
+		lazy_rng.blob_len = sift_scope_pack_opt_subs(raw_obj, lazy_rng.raw_off, lazy_rng.raw_len, SIFT_OPT_STREAM_MAGIC_GROUP, out->mark != NULL && !small_stream(lazy_rng.raw_len) ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(lazy_rng.raw_len), out, old_ctree, old_ctree != NULL ? old_ctree->lazy_groups.blob_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.blob_len : 0, old_ctree != NULL ? old_ctree->lazy_groups.raw_off : 0, old_ctree != NULL ? old_ctree->lazy_groups.raw_len : 0, &lazy_rng.blob_off, &patches[npatches]);
+	if (lazy_rng.raw_len > 0 && patches[npatches].index != NULL)
+		npatches++;
 	if (em_raw_len > 0 && out->mark != NULL)
 	{
 		em_off = out->len;

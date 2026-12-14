@@ -6,6 +6,7 @@
 #define SIFT_COL_SCOPE_ENT_MONTH_INT_H
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/wire.h"
 #include "core/hash.h"
 
 typedef struct EmKey
@@ -29,7 +30,7 @@ em_key_cmp(const EmKey *x, const EmKey *y)
 }
 
 #define EM_CHECK_STRIDE	256
-#define EM_FAN_IN		16
+#define EM_FAN_IN		8
 #define EM_MAX_RUNS		((EM_FAN_IN - 1) * 16)
 #define EM_PARTS_MAX	8
 
@@ -204,6 +205,35 @@ sift_em_leaf_merge(const SiftScopeShape *sh, uint32 m, bool dst_has, bool src_ha
 	sift_ext_merge(sh, m, dst_has, src_has, &el->min, &el->max, &mc, &xc, o->min, o->max, o->min_cnt, o->max_cnt);
 	el->min_cnt = sift_em_u32_cnt(mc);
 	el->max_cnt = sift_em_u32_cnt(xc);
+}
+
+static inline void
+sift_em_rec_put(StringInfo out, uint64 member_delta, int32 month, uint64 part_id, uint8 is_excl, uint32 clen)
+{
+	wire_put_var(out, member_delta);
+	wire_put_var(out, wire_zig((int64) month));
+	wire_put_var(out, ((uint64) clen << 2) | (part_id != 0 ? 2U : 0U) | (is_excl & 1U));
+	if (part_id != 0)
+		wire_put_var(out, part_id);
+}
+
+static inline uint32
+sift_em_rec_get(EmFrameIn *in, EmKey *k)
+{
+	WireCur		c;
+	uint64		delta,
+				meta;
+
+	wire_cur(&c, in->buf + in->pos, in->len - in->pos);
+	delta = wire_get_var(&c);
+	k->entity_id = (int64) ((uint64) k->entity_id + delta);
+	k->month_id = (int32) wire_unzig(wire_get_var(&c));
+	meta = wire_get_var(&c);
+	k->is_excl = (uint8) (meta & 1U);
+	k->part_id = (meta & 2U) != 0 ? wire_get_var(&c) : 0;
+	SIFT_INVARIANT(!c.bad, "entity_month: truncated spill record");
+	in->pos = (uint32) (c.p - in->buf);
+	return (uint32) (meta >> 2);
 }
 
 #endif							/* SIFT_COL_SCOPE_ENT_MONTH_INT_H */

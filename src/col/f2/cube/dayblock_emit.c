@@ -39,6 +39,8 @@ static uint32
 copy_or_rebind_cube(SiftScopeWrite *out, const SiftScopeMeta *m, const SiftScopeSection *sec,
 					uint64 off, uint32 len, SiftOptWriters *opt)
 {
+	if (len == 0)
+		return 0;
 	if (opt == NULL && m->dset_streams.len == 0 && m->lazy_groups.len == 0)
 	{
 		sift_scope_stream_range(out, sec, off, len);
