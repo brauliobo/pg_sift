@@ -1,0 +1,25 @@
+#ifndef SIFT_PREAGG_STATS_TEST_H
+#define SIFT_PREAGG_STATS_TEST_H
+
+#ifdef SIFT_TESTING
+
+typedef struct SiftPreaggRefreshStats
+{
+	int64		base_granules_decoded;
+	int64		summary_granules_reused;
+	int64		lookup_exact_matches;
+	int64		summary_only_compaction_merges;
+	int64		payload_bytes_written;
+} SiftPreaggRefreshStats;
+
+extern SiftPreaggRefreshStats sift_preagg_refresh_stats;
+
+#define SIFT_PREAGG_STAT_ADD(field, n) (sift_preagg_refresh_stats.field += (int64) (n))
+
+#else
+
+#define SIFT_PREAGG_STAT_ADD(field, n) ((void) 0)
+
+#endif							/* SIFT_TESTING */
+
+#endif							/* SIFT_PREAGG_STATS_TEST_H */

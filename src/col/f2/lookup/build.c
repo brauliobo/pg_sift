@@ -6,6 +6,7 @@
 
 #include "col/api/rel.h"
 #include "col/f2/lookup/build.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/preagg/elem.h"
@@ -620,6 +621,8 @@ sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDeriv
 {
 	const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, b->cache);
 
+	if (unchanged)
+		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
 	MemoryContextReset(b->cache->scratch_cx);
 	return unchanged;
 }
@@ -664,6 +667,8 @@ sift_derived_list_refs_current(const SiftDerivedListPart *src, SiftDerivedListCa
 	{
 		const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, cache);
 
+		if (unchanged)
+			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
 		MemoryContextReset(cache->scratch_cx);
 		if (!unchanged)
 			return false;

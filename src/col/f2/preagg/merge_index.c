@@ -10,6 +10,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/granule/int.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -120,6 +121,7 @@ merge_opened_parts(Relation index, const SiftPreaggIndexSpec *spec, const SiftPa
 	in.part_gen = out->link.derived_gen = sift_manifest_new_gen(index, 1);
 	in.compress_sections = true;
 	out->part = sift_part_write(index, &in);
+	SIFT_PREAGG_STAT_ADD(payload_bytes_written, out->part.nbytes);
 	sift_uncommitted_guard_track_part(&build->guard, &out->part, SIFT_DERIVED_PART_ID);
 	return true;
 }
@@ -199,6 +201,7 @@ sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPre
 			/* check-memory: allow bounded to one base granule */
 			bytes = MemoryContextAllocHuge(CurrentMemoryContext, bdir[g].data_len);
 			sift_part_read_granule_into(base_rel, bpart, g, want, &bdir[g], bytes);
+			SIFT_PREAGG_STAT_ADD(base_granules_decoded, 1);
 			v = sift_granule_open_part(base_rel, bpart, bytes, bdir[g].data_len, &bdir[g]);
 			ok = sift_preagg_v2_subtract(&cd, &gran, &v, deltas[i].grans[k].rows, nrows, &reads);
 			MemoryContextSwitchTo(work_cx);
@@ -927,6 +930,7 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 					in.part_gen = record.link.derived_gen = sift_manifest_new_gen(index, 1);
 					in.compress_sections = true;
 					record.part = sift_part_write(index, &in);
+					SIFT_PREAGG_STAT_ADD(payload_bytes_written, record.part.nbytes);
 					sift_uncommitted_guard_track_part(&build->guard, &record.part, SIFT_DERIVED_PART_ID);
 				}
 				else

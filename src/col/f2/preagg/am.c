@@ -14,6 +14,7 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/f2/del/delvec_delta.h"
 #include "core/granule_rows.h"
 #include "col/f2/lookup/build.h"
@@ -302,6 +303,8 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 		if (sift_derived_list_mvcc_bypass(dlp, snap))
 		{
 			current = sift_derived_list_slots_current(dlp, part->hdr.ngranules, base->rel, base->store->schema, snap);
+			if (current)
+				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, part->hdr.ngranules);
 			sift_derived_list_unlock(dlp);
 		}
 		sift_derived_list_close(dlp);
@@ -377,6 +380,7 @@ validate_part_records(Relation index, const SiftPreaggIndexSpec *spec,
 			return false;
 		if (base_pruned)
 		{
+			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, sift_derived_granule_span(&record));
 			covered += sift_derived_granule_span(&record);
 			continue;
 		}

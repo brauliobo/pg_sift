@@ -19,6 +19,7 @@
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/image.h"
 #include "col/f2/preagg/index_range.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/f2/store/schema.h"
 #include "col/granule/int.h"
 #include "core/maint/sched.h"
@@ -113,6 +114,7 @@ read_granule(const PreaggPartInput *input, uint32 g, const SiftGranuleDesc *gd, 
 	bool *selected;
 
 	sift_part_read_granule_into(base->rel, part, g, phys_want, gd, bytes);
+	SIFT_PREAGG_STAT_ADD(base_granules_decoded, 1);
 	view = sift_granule_open_part(base->rel, part, bytes, gd->data_len, gd);
 	sift_rowbuf_add_granule_cols(rb, &view, layout, input->remap, 0, gd->nrows, want);
 	if (input->cd_map != NULL &&
@@ -209,6 +211,7 @@ write_payload(Relation index, SiftPartIn *in, SiftDerivedRecord *record, SiftDer
 	in->part_gen = record->link.derived_gen = sift_manifest_new_gen(index, 1);
 	in->compress_sections = true;
 	record->part = sift_part_write(index, in);
+	SIFT_PREAGG_STAT_ADD(payload_bytes_written, record->part.nbytes);
 	if (build->ledger.output == NULL || (build->ledger.output->pending == NULL && build->guard.armed))
 		sift_uncommitted_guard_track_part(&build->guard, &record->part, SIFT_DERIVED_PART_ID);
 }
@@ -334,6 +337,7 @@ try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const P
 		(record.link.flags & SIFT_DERIVED_UNSETTLED_DV) | SIFT_DERIVED_BATCH_DV;
 	(void) stamps_current;
 	sift_derived_append(build, &kept);
+	SIFT_PREAGG_STAT_ADD(summary_granules_reused, reuse->part.ngranules);
 	return true;
 }
 
@@ -593,6 +597,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				 sift_derived_list_build_granule_current(lookup, prior.lookup, g - prior_record->granule)))
 			{
 				batch_record.link.flags |= prior_record->link.flags & SIFT_DERIVED_HAS_WHERE_EXC;
+				SIFT_PREAGG_STAT_ADD(summary_granules_reused, 1);
 				if (lookup != NULL)
 					complete &= sift_derived_list_copy_granule(lookup, prior.lookup, prior.section, g - prior_record->granule, slot, &dir[g]);
 				else
@@ -851,6 +856,7 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 		{
 			record.link.derived_gen = old->link.derived_gen;
 			record.part = old->part;
+			SIFT_PREAGG_STAT_ADD(summary_granules_reused, part->ngranules);
 		}
 		sift_derived_append(build, &record);
 		if ((record.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) && ngrans > 0)
@@ -926,6 +932,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 			if (!by_granule)
 				break;
 		}
+		SIFT_PREAGG_STAT_ADD(summary_granules_reused, part->ngranules);
 		return;
 	}
 	if (!first && !by_granule && spec->lookup.decl == NULL && !source->patched &&

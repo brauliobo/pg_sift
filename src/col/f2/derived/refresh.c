@@ -29,6 +29,7 @@
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/scope/build_int.h"
@@ -237,6 +238,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				more |= !s->reuse;
 				remaining_after |= deferred;
 				build->reused_batches += s->reuse;
+				SIFT_PREAGG_STAT_ADD(summary_granules_reused, (ops->kind == SIFT_AM_PREAGG && s->reuse) ? s->part.ngranules : 0);
 				sift_derived_carry_records(previous, s, &pos, build);
 			}
 			else if (before_cursor || deferred)
@@ -670,7 +672,6 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			else
 			{
 				bool		records_same;
-
 				if (parts == SIFT_MSTEP_MORE)
 				{
 					*step = SIFT_MSTEP_MORE;
@@ -679,7 +680,6 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 						header->derived_state = SIFT_DERIVED_BUILDING;
 				}
 				bool		cert_changed = sift_derived_cert_changed(&build->ledger, &previous);
-
 				records_same = same && header->derived_state == previous.header.derived_state &&
 					header->link_mode == previous.header.link_mode && sift_derived_same_records(&build->ledger, &previous);
 				changed = !records_same || cert_changed ||

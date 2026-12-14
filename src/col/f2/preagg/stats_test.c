@@ -1,0 +1,39 @@
+/*
+ * col/f2/preagg/stats_test.c - test-only incremental refresh counters for
+ * sift_preagg (erased completely in release builds without SIFT_TESTING).
+ */
+#include "postgres.h"
+
+#ifdef SIFT_TESTING
+
+#include "funcapi.h"
+
+#include "col/f2/preagg/stats_test.h"
+#include "core/sift.h"
+
+SiftPreaggRefreshStats sift_preagg_refresh_stats;
+
+PG_FUNCTION_INFO_V1(sift_test_f2_preagg_refresh_stats);
+
+Datum
+sift_test_f2_preagg_refresh_stats(PG_FUNCTION_ARGS)
+{
+	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
+	Datum		vals[5] = {
+		Int64GetDatum(snap.base_granules_decoded),
+		Int64GetDatum(snap.summary_granules_reused),
+		Int64GetDatum(snap.lookup_exact_matches),
+		Int64GetDatum(snap.summary_only_compaction_merges),
+		Int64GetDatum(snap.payload_bytes_written)
+	};
+	bool		isnull[5] = {false};
+	TupleDesc	tupdesc;
+
+	if (PG_GETARG_BOOL(0))
+		memset(&sift_preagg_refresh_stats, 0, sizeof(sift_preagg_refresh_stats));
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
+				   "return type must be a row type");
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+}
+
+#endif							/* SIFT_TESTING */

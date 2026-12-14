@@ -13,6 +13,7 @@
 #include "core/cmp.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/stats_test.h"
 #include "core/catalog.h"
 #include "core/catname.h"
 #include "core/horizon.h"
@@ -753,7 +754,11 @@ sift_derived_finish_source(const SiftDerivedOps *ops, const SiftDerivedSourcePar
 	const uint64 delta_bytes = build->ledger.header.total_derived_bytes - before_bytes;
 
 	if (merged)
+	{
+		SIFT_PREAGG_STAT_ADD(summary_only_compaction_merges, ops->kind == SIFT_AM_PREAGG);
+		SIFT_PREAGG_STAT_ADD(summary_granules_reused, ops->kind == SIFT_AM_PREAGG ? s->part.ngranules : 0);
 		build->scanned_bytes += delta_bytes;
+	}
 	else
 		build->scanned_bytes += ops->kind != SIFT_AM_PREAGG ? s->part.nbytes :
 			(build->scanned_bytes == before_scanned && delta_bytes > 0 ? delta_bytes : 0);

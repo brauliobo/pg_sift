@@ -388,6 +388,7 @@ TESTING_REGRESS += col/f2/derived_preagg_fair_cursor
 TESTING_REGRESS += col/f2/derived_preagg_global_inc
 TESTING_REGRESS += col/f2/derived_preagg_granule_delta
 TESTING_REGRESS += col/f2/derived_preagg_granule_reuse
+TESTING_REGRESS += col/f2/derived_preagg_inc_refresh
 TESTING_REGRESS += col/f2/derived_preagg_lineage
 TESTING_REGRESS += col/f2/derived_preagg_compact_merge
 TESTING_REGRESS += col/f2/derived_preagg_live_delta
