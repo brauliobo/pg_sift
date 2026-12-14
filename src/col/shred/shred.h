@@ -312,6 +312,7 @@ extern void sift_shred_init(void);		/* registers the dispatch rebind; called fro
 extern const SiftShredKernels sift_shred_kernels_scalar;
 extern const SiftShredKernels sift_shred_kernels_avx2;
 extern const SiftShredKernels sift_shred_kernels_avx512;
+extern const SiftShredKernels sift_shred_kernels_neon;
 
 #if defined(SIFT_HAVE_NEON)
 /* The NEON kernels (shred_kern_neon.c); the NEON table is in shred_kern.c, next to the scalar kernels it keeps for the other slots */
