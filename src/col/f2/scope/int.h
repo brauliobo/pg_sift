@@ -247,6 +247,7 @@ typedef struct SiftF2ScopeParts
 	SiftF2ScopeSlot *cd_slot;
 	struct SiftColDeltaPartMap *cd;
 	bool		live_overlay;
+	bool		skipped_missing;
 	bool	   *read_slab;
 	bool		has_replacements;
 	bool	   *patched_leaves;
@@ -397,6 +398,19 @@ extern SiftScopeEntity sift_f2s_entity(SiftF2ScopeParts *p);
 extern const SiftGranuleDesc *sift_f2s_slot_gdesc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
 extern const SiftGranuleDesc *sift_f2s_slot_gdir(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern uint64 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
+
+static inline int
+sift_f2s_time_slot(const SiftF2ScopeParts *p, const SiftF2Rel *f)
+{
+	StaticAssertStmt(SIFT_MANIFEST_TIME_COLS == 2, "manifest time column count");
+	if (p->sc->time_leaf < 0)
+		return -1;
+	if (f->spec.time_cols[0] - 1 == p->sc->time_leaf)
+		return 0;
+	if (f->spec.time_cols[1] - 1 == p->sc->time_leaf)
+		return 1;
+	return -1;
+}
 extern void sift_f2s_read_mask(SiftF2ScopeParts *p, const SiftScopeMeta *m, const int64 *keys, uint32 nkeys, const int64 *changed, uint32 nchanged, const SiftScopeSpan *span, SiftScopeReadMask *mask);
 extern SiftF2ScopeSlot *sift_f2s_slot_of(SiftF2ScopeParts *p, uint32 gidx, uint32 *g);
 extern SiftF2ScopeSlot *sift_f2s_slot_of_gen(SiftF2ScopeParts *p, uint64 gen);

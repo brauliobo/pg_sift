@@ -18,6 +18,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/cache.h"
+#include "col/f2/marks.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/scope/bridge.h"
 #include "col/f2/del/pend.h"
@@ -281,19 +282,45 @@ bridge_resolve(ScopeBridgeRead *b, uint64 gen, uint64 sig, uint32 hop, SiftPartD
 	return false;
 }
 
+static bool
+named_part_skippable(const SiftF2ScopeParts *p, const SiftScopeMeta *m, const SiftScopePartMapEntry *e,
+					 bool time_dirty, SiftScopeReadMask *mask, bool *ready, bool *can_prune)
+{
+	if (!*ready)
+	{
+		*ready = true;
+		*can_prune = !p->added_span.all && !time_dirty;
+		if (*can_prune)
+			sift_scope_rmask_build(m, p->fkeys, p->nfkeys, NULL, 0, NULL, &p->added_span, mask);
+	}
+	return *can_prune && !sift_rmask_want_span(mask, e->base_granule_idx, e->ngranules);
+}
+
 uint64
 sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m)
 {
+	const SiftF2Rel f = sift_f2_store_rel(p->store);
+	const int	time_slot = sift_f2s_time_slot(p, &f);
 	SiftGenMap	plan_map;
 	SiftGenMap	meta_map;
-	bool		bridge_pinned = false;
+	SiftScopeReadMask span_mask = {0};
+	bool		bridge_pinned = false,
+				mask_ready = false,
+				can_prune = false,
+				time_dirty = p->sc->time_leaf < 0 || plan->tails == NULL;
 	uint64		missing = 0;
 	uint32		nplan = 0;
 	uint32	   *plan_where;
 	ScopeBridgeRead bridge;
 
+	p->skipped_missing = false;
 	for (int k = 0; k < plan->npartitions; k++)
+	{
 		nplan += plan->partlists[k].nparts;
+		if (!time_dirty && plan->tails[k].has_col_delta &&
+			(time_slot < 0 || (plan->tails[k].col_delta.flags & SIFT_CDLA_DIRTY_TIME(time_slot)) != 0))
+			time_dirty = true;
+	}
 	sift_f2s_gen_map_init(&plan_map, nplan);
 	plan_where = palloc(sizeof(uint32) * Max(nplan, 1) * 2);
 	nplan = 0;
@@ -331,6 +358,11 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 			}
 			if (!bridge_resolve(&bridge, e->part_gen, 0, 0, &desc, &part_id, &dead))
 			{
+				if (named_part_skippable(p, m, e, time_dirty, &span_mask, &mask_ready, &can_prune))
+				{
+					p->skipped_missing = true;
+					continue;
+				}
 				missing = e->part_gen;
 				break;
 			}
@@ -341,6 +373,8 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 		j = (int) plan_where[2 * at + 1];
 		(void) sift_f2s_parts_add(p, &plan->partlists[k].parts[j], plan->partitions[k].part_id, e->base_granule_idx, e->ngranules);
 	}
+	if (span_mask.want != NULL)
+		pfree(span_mask.want);
 	if (missing != 0 && bridge_pinned)
 		sift_f2s_bridge_unpin(p);
 	p->bridge_rows = bridge.dead.n;
@@ -523,10 +557,13 @@ retry_manifest:;
 	}
 	p->excl_leaf = excl_col > 0 ? store->att_first[excl_col] : -1;
 	p->km = km;
+	p->meta = &sc->meta;
+	p->fkeys = keys;
+	p->nfkeys = nkeys;
 	missing = sift_f2s_named_parts(p, plan, &sc->meta);
-	if (live && missing != 0)
+	if (live && (missing != 0 || p->skipped_missing))
 	{
-		if (!retried && sift_col_meta_read(rel).manifest_version != plan->manifest_version)
+		if (missing != 0 && !retried && sift_col_meta_read(rel).manifest_version != plan->manifest_version)
 		{
 			retried = true;
 			(void) scope_abandon(sc, cx, old, rel, heap, NULL);
@@ -536,7 +573,8 @@ retry_manifest:;
 			sift_derived_request(owner);
 		else
 			(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
-		return scope_abandon(sc, cx, old, rel, heap, "compacted summary part has no usable bridge");
+		if (missing != 0)
+			return scope_abandon(sc, cx, old, rel, heap, "compacted summary part has no usable bridge");
 	}
 	if (missing != 0)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,
@@ -552,11 +590,10 @@ retry_manifest:;
 	}
 	if (live && !sift_f2s_pair_edits(owner, ord, &sc->meta, snap, keys, nkeys, km, &sc->changed, &sc->nchanged))
 		return scope_abandon(sc, cx, old, rel, heap, "pair multiplicity changed");
+	if (live && p->skipped_missing && sc->nchanged > 0)
+		return scope_abandon(sc, cx, old, rel, heap, "compacted summary part has no usable bridge");
 	p->pair_gen = live ? ref->meta_gen : 0;
 	p->membership_epoch = owner != rel && sc->meta.hdr.meta_epoch != 0 ? sc->meta.hdr.meta_epoch : p->pair_gen;
-	p->meta = &sc->meta;
-	p->fkeys = keys;
-	p->nfkeys = nkeys;
 	if (live && sc->nchanged > 0)
 	{
 		p->changed = sc->changed;

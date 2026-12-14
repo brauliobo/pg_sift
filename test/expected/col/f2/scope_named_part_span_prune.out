@@ -1,0 +1,9 @@
+\set ECHO none
+t
+t
+parts|t|t|t
+cold_2024_key|t|Stored summary|
+cold_2024_all|t|Stored summary|
+hot_2026_key|t|Join|compacted summary part has no usable bridge
+unbounded|t|Join|compacted summary part has no usable bridge
+dirty_time_2024|t|Join|compacted summary part has no usable bridge
