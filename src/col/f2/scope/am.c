@@ -17,6 +17,7 @@
 #include "core/catalog.h"
 #include "core/horizon.h"
 #include "core/maint/sched.h"
+#include "core/u64set.h"
 
 PG_FUNCTION_INFO_V1(sift_scope_handler);
 
@@ -336,6 +337,114 @@ scope_build(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	sift_derived_append(build, &record);
 	sift_scope_cow_link(index, &record.part, build);
 	return SIFT_MSTEP_DONE;
+}
+
+bool
+sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBase *base,
+							 SiftDerivedBuild *build, SiftPartDesc *superseded)
+{
+	SiftColMetaPageData bmeta;
+	SiftDerivedRecord root;
+	const SiftPlanSnapshot *plan;
+	SiftManifestRead parts;
+	SiftScopeStorage storage;
+	SiftF2ScopeCfg cfg;
+	Snapshot	snap;
+	SiftPartDesc before;
+	SiftScopeRefreshResult res;
+
+	if (base->rel == NULL || build->ledger.n == 0 || build->ledger.records == NULL)
+		return false;
+	bmeta = sift_col_meta_read(base->rel);
+	if (bmeta.manifest_version <= build->ledger.header.synced_base_manifest_version)
+		return false;
+	root = build->ledger.records[0];
+	before = root.part;
+	plan = sift_plan_cache_get(base->rel, CurrentMemoryContext);
+	sift_plan_ensure_hydrated(base->rel, &plan, CurrentMemoryContext);
+	parts = (SiftManifestRead) {.entries = plan->partitions, .n = plan->npartitions, .version = plan->manifest_version};
+	storage = (SiftScopeStorage) {.base = base->rel, .summaries = index, .build = build, .publication_cost = build->publication_cost};
+	snap = sift_f2s_fresh_snapshot();
+	if (snap == NULL)
+		return false;
+	sift_f2s_storage_cfg(&storage, base->store, 0, &cfg);
+	res = sift_scope_storage_refresh(&storage, heap, base->store, &cfg, &parts, snap, &root.part);
+	if (res == SIFT_SCOPE_REFRESH_REBUILD)
+	{
+		SiftManifestScopeRef ref = sift_scope_storage_build(&storage, heap, base->store, &cfg, &parts, NULL, snap, &root.part);
+
+		res = (ref.flags & SIFT_SCOPEREF_ACTIVE) ? SIFT_SCOPE_REFRESH_READY : SIFT_SCOPE_REFRESH_DEFERRED;
+	}
+	UnregisterSnapshot(snap);
+	if (res != SIFT_SCOPE_REFRESH_READY)
+		return false;
+	build->ledger.header.synced_base_manifest_version = plan->manifest_version;
+	if (root.part.part_gen == before.part_gen)
+		return false;
+	*superseded = before;
+	root.link.derived_gen = root.part.part_gen;
+	sift_uncommitted_guard_track_part(&build->guard, &root.part, 0);
+	sift_f2s_unnamed_named(index);
+	build->ledger.n = 0;
+	build->ledger.header.total_linked_rows = 0;
+	build->ledger.header.total_derived_bytes = 0;
+	sift_derived_append(build, &root);
+	sift_scope_cow_link(index, &root.part, build);
+	return true;
+}
+
+static void
+append_part_blocks(Relation index, BlockNumber hdr, uint64 gen, SiftExtVec *vec)
+{
+	int			cb = 0;
+	SiftPart   *cp = sift_part_open(index, hdr, gen, 0);
+	SiftExtent *cext = sift_part_blocks(cp, &cb);
+
+	for (int k = 0; k < cb; k++)
+		sift_ext_vec_add(vec, &cext[k]);
+}
+
+void
+sift_scope_am_release_superseded(Relation index, const SiftPartDesc *old_root, const SiftPartDesc *new_root)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope release superseded");
+	MemoryContext old_cx = MemoryContextSwitchTo(cx);
+	SiftPart   *old_p = sift_part_open(index, old_root->header_blk, old_root->part_gen, 0);
+	SiftPart   *new_p = sift_part_open(index, new_root->header_blk, new_root->part_gen, 0);
+	int			nb = 0;
+	SiftExtent *base = sift_part_blocks(old_p, &nb);
+	SiftExtVec	vec = {.ext = base, .n = nb, .cap = nb};
+	const SiftSecDirEntry *old_sec = sift_part_section(old_p, SEC_SCOPE_COW_DIR);
+	const SiftSecDirEntry *new_sec = sift_part_section(new_p, SEC_SCOPE_COW_DIR);
+
+	if (old_sec != NULL)
+	{
+		const ScopeCowDir *old_dir = sift_scope_cow_open(index, old_p, sift_part_section(old_p, SEC_SCOPE_HDR));
+		const ScopeCowDir *new_dir = new_sec != NULL ? sift_scope_cow_open(index, new_p, sift_part_section(new_p, SEC_SCOPE_HDR)) : NULL;
+		SiftU64Set	keep;
+		SiftU64Set	seen;
+
+		sift_u64set_init(&keep, new_dir != NULL ? Max(new_dir->n, 8U) : 8U);
+		sift_u64set_init(&seen, Max(old_dir->n, 8U));
+		if (new_dir != NULL)
+			for (uint32 i = 0; i < new_dir->n; i++)
+				if (BlockNumberIsValid(new_dir->spans[i].header_blk))
+					(void) sift_u64set_add(&keep, (uint64) new_dir->spans[i].header_blk);
+		for (uint32 i = 0; i < old_dir->n; i++)
+		{
+			const ScopeCowSpan *sp = &old_dir->spans[i];
+
+			if (!BlockNumberIsValid(sp->header_blk) ||
+				sift_u64set_has(&keep, (uint64) sp->header_blk) ||
+				!sift_u64set_add(&seen, (uint64) sp->header_blk))
+				continue;
+			append_part_blocks(index, sp->header_blk, sp->part_gen, &vec);
+		}
+	}
+	if (vec.n > 0)
+		sift_fsm_release(index, vec.ext, vec.n, InvalidFullTransactionId);
+	MemoryContextSwitchTo(old_cx);
+	MemoryContextDelete(cx);
 }
 
 const SiftDerivedOps sift_scope_derived_ops = {

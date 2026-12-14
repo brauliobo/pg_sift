@@ -1,0 +1,10 @@
+\set ECHO none
+baseline|t|t|t|t
+pure_compact|t|t
+pure_live|t|t|t
+pure_handoff|t|t|t|t|t|t|t|t
+reloc_compact|t|t
+reloc_handoff|t|t|t|t|t|t|t|t
+del_compact|t|t
+folded_deletes|t|t|t|t
+folded_updates|t|t|t

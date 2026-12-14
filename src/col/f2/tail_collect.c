@@ -154,7 +154,8 @@ add_scopes(Relation rel, Tail *t, const SiftColMetaPageData *meta)
 					r->scope = i;
 					break;
 				}
-				tail_add(rel, t, TAIL_SCOPE, item, ext, n, movable_part(t, part));
+				tail_add(rel, t, TAIL_SCOPE, item, ext, n,
+						 (refs[i].flags & SIFT_SCOPEREF_LINEAGE) ? (SiftTailPart) {0} : movable_part(t, part));
 			}
 			if (root != NULL)
 			{

@@ -35,6 +35,7 @@
 #include "core/page_io.h"
 
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/lineage.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
@@ -532,7 +533,11 @@ refresh_incremental(const SiftScopeStorage *storage, Relation heap, SiftF2Store 
 	}
 	if (!from_ckpt && summary != NULL && diff.nretired == 0 && diff.nadded == 0 && changed.n == 0)
 		return true;
+	if (!from_ckpt && diff.nretired > 0 && changed.n == 0 &&
+		sift_f2s_lineage_try_handoff(storage, rel, old, &diff, ref, summary))
+		return true;
 	if (!from_ckpt && mode != SCOPE_REFRESH_FORCED && !(mode == SCOPE_REFRESH_MERGED && diff.nretired > 0) &&
+		!sift_f2s_lineage_has_folded(rel, diff.retired, diff.nretired) &&
 		sift_f2s_due(&diff, changed.n) == SIFT_SCOPE_FRESH)
 	{
 		SIFT_SCOPE_NOTE("overlay_skipped", false);

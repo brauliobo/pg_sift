@@ -507,3 +507,26 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	PG_END_TRY();
 	return stopped != 0 ? SIFT_COMPACT_PAR_UNSETTLED : SIFT_COMPACT_PAR_DONE;
 }
+
+SiftCompactParResult
+sift_compact_par_run(Relation rel, uint64 part_id, const SiftPartDesc *descs, const uint32 *granules, int ngens,
+					 const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftCompactResult *res,
+					 SiftExtent **rel_ext, int *nrel, SiftPartDesc **out, int *nout)
+{
+	SiftCompactParResult par = sift_compact_par_write(rel, part_id, descs, granules, ngens, cut, bounds_hold, horizon, res, rel_ext, nrel, out, nout);
+
+	if (par == SIFT_COMPACT_PAR_UNSETTLED)
+	{
+		sift_compact_release_outputs(rel, part_id, *out, *nout);
+		*out = NULL;
+		*nout = 0;
+	}
+	for (int i = 0; par == SIFT_COMPACT_PAR_DONE && i < ngens; i++)
+	{
+		MemoryContext icx;
+
+		sift_compact_release_part(sift_compact_open_input(rel, &descs[i], (uint32) part_id, &icx), rel_ext, nrel);
+		MemoryContextDelete(icx);
+	}
+	return par;
+}

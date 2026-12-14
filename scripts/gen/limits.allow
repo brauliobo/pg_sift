@@ -319,8 +319,13 @@ P1_FAST_SLOTS	direct-mapped L1 fast-lookup cache slots (512) for low-card Phase 
 SCOPE_TOPK_MAX_KEYS	maximum explicit key list size (64) handled by the scope Top-K fast path (agg/scope/ext.h, col/f2/agg/scope/topn.c): larger key lists fall back to the columnar scan, the rows are the same
 SIFT_SCOPE_DIM_EXT_MAX_KEYS	maximum small-dimension table keys (4096) materialized for extended scope summary dim execution (col/f2/agg/scope/run_ext.c): larger dimension tables fall back to the child join plan, the rows are the same
 SIFT_BRIDGE_STRIPE_SLOTS	active compactions of the relation files of one stripe of the compaction bridge (32 in col/f2/scope/bridge.c): a full stripe falls back to standard scope open/fallback without refusing statements
+SIFT_BRIDGE_CONSUMER_SLOTS	active concurrent build lineage consumers per stripe of the compaction bridge (16 in col/f2/scope/bridge.c): a full stripe falls back to standard scope rebuild without refusing statements
 SIFT_BRIDGE_MAX_OLD	retired parts recorded per compaction-bridge entry (32 in col/f2/scope/bridge.c): larger batches omit the bridge and fall back safely, the rows are the same
 SIFT_BRIDGE_MAX_NEW	replacement parts recorded per compaction-bridge entry (8 in col/f2/scope/bridge.h): larger batches omit the bridge and fall back safely, the rows are the same
+SIFT_LINEAGE_MAX_EVENTS	durable compaction lineage events retained in one log part (128 in col/f2/scope/lineage.h): older events are pruned once no consumer names them and consumers beyond the window fall back to standard part refresh
+SIFT_LINEAGE_MAX_OLD	retired input parts recorded per compaction lineage event (32 in col/f2/scope/lineage.h): larger batches omit metadata-only handoff and fall back safely
+SIFT_LINEAGE_MAX_NEW	replacement output parts recorded per compaction lineage event (8 in col/f2/scope/lineage.h): larger batches omit metadata-only handoff and fall back safely
+SIFT_LINEAGE_MAX_FOLDED	folded deleted rows recorded per compaction lineage event (4096 in col/f2/scope/lineage.h): larger fold batches mark overflow and fall back to standard part refresh
 CACHE_MAX_CONTAINERS	fixed table of tracked cache parent MemoryContexts (SIFT_CACHE_MAX_KINDS + 16 in core/cachebudget.c): sizes internal O(1) accounting slots, never refuses statements
 PACER_DB_SLOTS	per-database foreground pacer slots (64 in core/maint/pacer.c): isolates per-database load tracking; hash collisions conservatively share deferral state without refusing statements
 CARD_SHM_SLOTS	shared-memory planner cardinality summary cache slots (16 in col/f2/agg/card.c): evicts least-recently-used slot on fill; misses recompute from parts with identical results

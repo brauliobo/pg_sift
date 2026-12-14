@@ -32,6 +32,14 @@ extern void sift_f2s_bridge_prune(Relation rel);
 extern int	sift_f2s_bridge_build_begin(Relation rel);
 extern void sift_f2s_bridge_build_end(int slot, bool defer_to_xact);
 
+/* Active concurrent CREATE INDEX / REINDEX lineage consumer registry. */
+struct SiftScopeMeta;
+extern int	sift_f2s_lineage_consumer_begin(Relation base, Oid index_oid);
+extern void sift_f2s_lineage_consumer_set_version(int slot, uint64 snap_version);
+extern void sift_f2s_lineage_consumer_end(int slot);
+extern bool sift_f2s_lineage_has_consumers(Relation base);
+extern void sift_f2s_foreach_summary(Relation rel, void (*fn) (const struct SiftScopeMeta *, void *), void *arg);
+
 struct SiftPendDelIndex;
 
 typedef struct SiftBridgeUnnamed

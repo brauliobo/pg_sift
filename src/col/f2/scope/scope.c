@@ -377,6 +377,7 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 		pfree(span_mask.want);
 	if (missing != 0 && bridge_pinned)
 		sift_f2s_bridge_unpin(p);
+	p->bridged = missing == 0 && bridge_pinned;
 	p->bridge_rows = bridge.dead.n;
 	if (bridge.dead.tids != NULL)
 		pfree(bridge.dead.tids);
@@ -575,6 +576,13 @@ retry_manifest:;
 			(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
 		if (missing != 0)
 			return scope_abandon(sc, cx, old, rel, heap, "compacted summary part has no usable bridge");
+	}
+	if (live && p->bridged)
+	{
+		if (owner != rel)
+			sift_derived_request(owner);
+		else
+			(void) sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, SIFT_TIER_P1, 0, NULL);
 	}
 	if (missing != 0)
 		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("the summary of scope %d of \"%s\" describes part %llu, which a compaction has replaced", ord,

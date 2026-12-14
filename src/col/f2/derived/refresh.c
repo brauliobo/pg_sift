@@ -527,9 +527,11 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	SiftDerivedBuild *build = palloc0(sizeof(*build));
 	SiftDerivedLinkHeader *header = &build->ledger.header;
 	const SiftPlanSnapshot *plan = NULL;
-	bool        same, same_mode, scope_snapshot, current = false;
+	bool        same, same_mode, scope_snapshot, current = false, has_superseded = false;
 	bool        guarded = base->rel != NULL && populate && sift_horizon_read_guard(base->rel);
 	int         bridge_pin = base->rel != NULL && populate && ops->kind == SIFT_AM_SCOPE ? sift_f2s_bridge_build_begin(base->rel) : -1;
+	int volatile lineage_consumer = -1;
+	SiftPartDesc superseded = {0};
 	volatile bool changed = false;
 #ifdef SIFT_TESTING
 	const BufferUsage io = pgBufferUsage;
@@ -573,8 +575,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 
 			build->mem = palloc0_object(SiftMemTracker);
 			sift_mem_init(build->mem, "scope_manifest", CurrentMemoryContext, true, SIFT_BUDGET_MAINT_MEM, 1, 1);
+			lineage_consumer = sift_f2s_lineage_consumer_begin(base->rel, RelationGetRelid(index));
 			old = MemoryContextSwitchTo(build->mem->root_cx);
 			input = sift_f2s_snapshot(base->rel, &header->synced_base_manifest_version);
+			sift_f2s_lineage_consumer_set_version(lineage_consumer, header->synced_base_manifest_version);
 			build->am_state = input;
 			(void) sift_mem_used(build->mem);
 			MemoryContextSwitchTo(old);
@@ -693,9 +697,13 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 						sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 						SIFT_TEST_GATE(sift_test_build_gate, 8);
 					}
+					if (scope_snapshot)
+						has_superseded = sift_scope_am_replay_lineage(heap, index, base, build, &superseded);
 					SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
 					sift_progress_build_phase("write", 1);
 					sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
+					if (has_superseded)
+						sift_scope_am_release_superseded(index, &superseded, &build->ledger.records[0].part);
 					sift_progress_build_count(1, 1);
 					sift_progress_build_phase("publish", 0);
 				}
@@ -732,6 +740,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 
 		sift_derived_list_view_end(build->lookup_view);
 		sift_f2s_bridge_build_end(bridge_pin, false);
+		sift_f2s_lineage_consumer_end(lineage_consumer);
+		lineage_consumer = -1;
 		sift_horizon_read_unguard(base->rel, guarded);
 		MemoryContextSwitchTo(build->guard.cx);
 		error = CopyErrorData();
@@ -761,7 +771,9 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 	if (scope_snapshot)
 		sift_mem_end(build->mem);
 	sift_f2s_bridge_build_end(bridge_pin, changed && !sift_index_ready(index));
+	sift_f2s_lineage_consumer_end(lineage_consumer);
 	sift_horizon_read_unguard(base->rel, guarded);
+	if (changed && base->rel != NULL && ops->kind == SIFT_AM_SCOPE) sift_f2s_bridge_prune(base->rel);
 	if (info == NULL && step != NULL && *step != SIFT_MSTEP_BUSY)
 		sift_maint_rel_obs_note_run(MyDatabaseId, RelationGetRelid(index), build->written_bytes,
 			(uint64) Max(0, (GetCurrentTimestamp() - refresh_start) / 1000), build->reused_batches, build->rebuilt_batches,
@@ -777,20 +789,16 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 	SiftDerivedLedger ledger;
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 
-	if (ops == NULL)
-		return false;
+	if (ops == NULL) return false;
 	guarded = sift_horizon_read_guard(index);
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, true);
 	sift_horizon_read_unguard(index, guarded);
 	if (ledger.header.derived_state == 0 || ledger.header.derived_state == SIFT_DERIVED_BUILDING)
 		return sift_derived_async_build(index) || sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC;
-	if (check_refresh_mode && sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC)
-		return false;
-	if (ledger.header.derived_state != SIFT_DERIVED_READY && !check_refresh_mode)
-		return true;
-	if (ledger.header.derived_state == SIFT_DERIVED_DETACHED)
-		return false;
+	if (check_refresh_mode && sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC) return false;
+	if (ledger.header.derived_state != SIFT_DERIVED_READY && !check_refresh_mode) return true;
+	if (ledger.header.derived_state == SIFT_DERIVED_DETACHED) return false;
 	{
 		SiftDerivedBase binding = sift_derived_bind(heap, index);
 		const bool  bound = binding.rel != NULL;
@@ -972,10 +980,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 }
 
 SiftMaintStep
-sift_derived_step(Oid indexoid)
-{
-	return derived_step(indexoid, NULL);
-}
+sift_derived_step(Oid indexoid) { return derived_step(indexoid, NULL); }
 
 void
 sift_derived_maintain(Oid indexoid, MaintainResult *res)

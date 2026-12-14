@@ -189,6 +189,9 @@ extern const SiftDerivedOps sift_proj_derived_ops;
 extern const SiftDerivedOps sift_scope_derived_ops;
 extern bool sift_scope_am_delta_only(Relation base, Relation index, const SiftDerivedLedger *ledger, const SiftPlanSnapshot *plan);
 extern bool sift_scope_am_pairs_changed_nowait(Relation index, const SiftDerivedLedger *ledger);
+extern bool sift_scope_am_replay_lineage(Relation heap, Relation index, const SiftDerivedBase *base,
+										 SiftDerivedBuild *build, SiftPartDesc *superseded);
+extern void sift_scope_am_release_superseded(Relation index, const SiftPartDesc *old_root, const SiftPartDesc *new_root);
 extern const SiftDerivedOps *sift_derived_ops(Relation index);
 extern bytea *sift_derived_parse_options(Datum opts, bool validate, relopt_kind kind, int size, const relopt_parse_elt *tab, int n);
 extern SiftRefreshPolicy sift_derived_policy(Relation index, uint64 live, uint64 dirty);

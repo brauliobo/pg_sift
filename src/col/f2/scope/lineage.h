@@ -1,0 +1,151 @@
+/*
+ * col/f2/scope/lineage.h - durable compaction lineage log and metadata-only scope handoff.
+ */
+#ifndef SIFT_F2_SCOPE_LINEAGE_H
+#define SIFT_F2_SCOPE_LINEAGE_H
+
+#include "postgres.h"
+
+#include "utils/rel.h"
+
+#include "col/f2/cube/meta.h"
+#include "col/f2/scope/build_int.h"
+#include "core/f2/manifest/manifest.h"
+
+#define SIFT_LINEAGE_MAGIC			0x534C4E47U	/* "SLNG" */
+#define SIFT_LINEAGE_VERSION		1
+#define SIFT_LINEAGE_MAX_EVENTS		64
+#define SIFT_LINEAGE_MAX_OLD		32
+#define SIFT_LINEAGE_MAX_NEW		8
+#define SIFT_LINEAGE_MAX_FOLDED		4096
+
+#define SIFT_LINEAGE_F_PURE			(UINT32_C(1) << 0)	/* granule-preserving, 0 folded deletes/deltas */
+#define SIFT_LINEAGE_F_GRANULE_MAP	(UINT32_C(1) << 1)	/* gran_map[] maps every old granule 1-to-1 */
+#define SIFT_LINEAGE_F_FOLDED_DEL	(UINT32_C(1) << 2)	/* dead/aborted rows dropped during compaction */
+#define SIFT_LINEAGE_F_FOLDED_DELTA	(UINT32_C(1) << 3)	/* column-delta updates folded during compaction */
+#define SIFT_LINEAGE_F_OVERFLOW		(UINT32_C(1) << 4)	/* folded row list exceeded SIFT_LINEAGE_MAX_FOLDED */
+
+#define SIFT_LINEAGE_ROW_DEL		(UINT16_C(1) << 0)
+#define SIFT_LINEAGE_ROW_DELTA		(UINT16_C(1) << 1)
+
+typedef struct SiftLineageLogHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		nevents;
+	uint64		next_seq;
+} SiftLineageLogHdr;
+
+typedef struct SiftLineagePartRef
+{
+	uint64		part_gen;
+	uint32		ngranules;
+	uint32		pad;
+	uint64		nrows;
+	uint64		ndead;
+} SiftLineagePartRef;
+
+typedef struct SiftLineageGranMap
+{
+	uint64		old_gen;
+	uint32		old_granule;
+	uint32		ngranules;
+	uint64		new_gen;
+	uint32		new_granule;
+	uint32		pad;
+} SiftLineageGranMap;
+
+typedef struct SiftLineageFoldedRow
+{
+	uint64		old_gen;
+	uint64		tid;
+	uint32		old_granule;
+	uint16		old_row;
+	uint16		flags;
+} SiftLineageFoldedRow;
+
+typedef struct SiftLineageEventHdr
+{
+	uint64		seq;
+	uint64		base_manifest_version;
+	uint64		part_id;
+	uint32		flags;
+	uint16		nold;
+	uint16		nnew;
+	uint16		nmap;
+	uint16		nfolded_del;
+	uint16		nfolded_upd;
+	uint16		pad;
+} SiftLineageEventHdr;
+
+typedef struct SiftLineageEvent
+{
+	SiftLineageEventHdr hdr;
+	SiftLineagePartRef *old_parts;
+	SiftLineagePartRef *new_parts;
+	SiftLineageGranMap *gran_map;
+	SiftLineageFoldedRow *folded;
+} SiftLineageEvent;
+
+typedef struct SiftLineageLog
+{
+	SiftLineageLogHdr hdr;
+	SiftLineageEvent *events;
+	char	   *raw;
+} SiftLineageLog;
+
+typedef struct SiftLineageFoldBuf
+{
+	MemoryContext cx;
+	SiftLineageFoldedRow *rows;
+	uint32		n;
+	uint32		cap;
+	uint32		ndel;
+	uint32		nupd;
+	bool		overflow;
+} SiftLineageFoldBuf;
+
+typedef struct SiftLineagePrepared
+{
+	bool		active;
+	SiftManifestScopeRef ref;
+	SiftExtent *old_ext;
+	int			nold_ext;
+} SiftLineagePrepared;
+
+extern void sift_f2s_lineage_fold_add(SiftLineageFoldBuf *buf, uint64 old_gen, uint64 tid,
+									  uint32 old_granule, uint16 old_row, uint16 flags);
+
+/*
+ * Prepare a new durable compaction lineage log part incorporating this compaction event.
+ * Caller holds SIFT_F2_LINEAGE_LOCK_BLKNO (ExclusiveLock).
+ */
+extern SiftLineagePrepared sift_f2s_lineage_prepare(Relation rel, uint64 part_id,
+													const char *inputs, Size stride, int nold,
+													const SiftPartDesc *outputs, int nnew,
+													bool pure_granule_order,
+													uint64 dead_dropped, uint64 aborted_dropped,
+													bool folded_deltas,
+													const SiftLineageFoldBuf *fold_buf);
+
+extern void sift_f2s_lineage_attach(Relation rel, uint64 part_id, const char *inputs, Size stride, int nold,
+									const SiftPartDesc *outputs, int nnew, bool pure_granule_order,
+									uint64 dead_dropped, uint64 aborted_dropped, bool folded_deltas,
+									const SiftLineageFoldBuf *fold_buf, SiftLineagePrepared *prep,
+									SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel);
+extern void sift_f2s_lineage_abort(Relation rel, SiftLineagePrepared *prep);
+extern bool sift_f2s_lineage_read(Relation rel, SiftLineageLog *log);
+extern void sift_f2s_lineage_free(SiftLineageLog *log);
+extern void sift_f2s_lineage_prune(Relation rel);
+extern bool sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired);
+extern List *sift_f2s_scope_dependents(Relation rel);
+
+/*
+ * Metadata-only compaction handoff ([P1, P2] -> Pnew swap or granule relocation) with zero fact decodes.
+ * Returns true if all retired/added parts in diff were satisfied purely by durable lineage events.
+ */
+extern bool sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
+										 const SiftScopeMeta *old, const SiftF2PartDiff *diff,
+										 SiftManifestScopeRef *ref, SiftPartDesc *summary);
+
+#endif							/* SIFT_F2_SCOPE_LINEAGE_H */

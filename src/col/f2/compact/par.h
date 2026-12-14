@@ -21,6 +21,8 @@ typedef enum SiftCompactParResult
  */
 extern SiftCompactParResult sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, const uint32 *granules, int nin, const SiftCompactCut *cut, bool bounds_hold,
 												   FullTransactionId horizon, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftPartDesc **out, int *nout);
+extern SiftCompactParResult sift_compact_par_run(Relation rel, uint64 part_id, const SiftPartDesc *descs, const uint32 *granules, int ngens, const SiftCompactCut *cut, bool bounds_hold,
+												 FullTransactionId horizon, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftPartDesc **out, int *nout);
 
 typedef struct SiftCompactSlice
 {

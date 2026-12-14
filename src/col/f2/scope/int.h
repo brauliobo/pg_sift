@@ -176,6 +176,7 @@ typedef struct SiftF2ScopeParts
 	int			nadd;			/* the parts the summary does not name, after the n it does (f2_scope_over.c) */
 	int			cap;
 	bool		any_dirty;
+	bool		bridged;
 	uint32		bridge_rows;
 	MemoryContext gcx;
 	MemoryContext xcx;

@@ -3535,7 +3535,8 @@ col/f2/compact/compact.c	allocate	sift_partition_compact_opts
 col/f2/compact/compact.c	allocate loop*2	add_part_rows sift_compact_batch_write
 col/f2/compact/compact.c	allocate loop*3	compact_online
 col/f2/compact/compact.c	allocate*2	sink_output
-col/f2/compact/compact.c	allocate*2 loop*2	par_written read_inputs
+col/f2/compact/compact.c	allocate*2 loop	par_written
+col/f2/compact/compact.c	allocate*2 loop*2	read_inputs
 col/f2/compact/compact.c	loop	any_packed_slot folds_any row_fits_elems sink_any_at_cap sink_take
 col/f2/compact/compact.c	loop*2	sink_flush_due
 col/f2/compact/dead.c	allocate	without_row
@@ -3612,7 +3613,7 @@ col/f2/compact/outputs.c	loop*2	sift_compact_preagg_slack
 col/f2/compact/par.c	allocate loop*2	slot_outputs
 col/f2/compact/par.c	allocate read	read_wide
 col/f2/compact/par.c	allocate*2 loop*2	join_share_outputs
-col/f2/compact/par.c	loop	finish_workers run_shares
+col/f2/compact/par.c	loop	finish_workers run_shares sift_compact_par_run
 col/f2/compact/par.c	loop*2	sift_compact_par_write
 col/f2/compact/par.c	write	write_wide
 col/f2/compact/plan.c	allocate	sift_compact_plan_chained_cut
@@ -4570,16 +4571,20 @@ col/f2/scope/added.c	loop*2	heap_offer
 col/f2/scope/added_keys.c	allocate*2 loop	owned_members
 col/f2/scope/added_keys.c	loop	added_or_pending
 col/f2/scope/am.c	callback	hash_options scope_covers scope_options scope_prepare scope_prepare_concurrent_scan scope_refresh_needed scope_validate
+col/f2/scope/am.c	loop	append_part_blocks
+col/f2/scope/am.c	loop*2	sift_scope_am_release_superseded
 col/f2/scope/am.c	sql	sift_scope_handler
-col/f2/scope/bridge.c	allocate loop	skip_set_get
-col/f2/scope/bridge.c	allocate*2 loop	sift_f2s_bridge_mark_unnamed
-col/f2/scope/bridge.c	allocate*2 loop*2	bridge_chain_live sift_f2s_bridge_mark_replacements
+col/f2/scope/bridge.c	allocate*2 loop*2	bridge_chain_live
 col/f2/scope/bridge.c	allocate*3 loop*3	sift_f2s_bridge_deletes
-col/f2/scope/bridge.c	callback loop	skip_unlink
-col/f2/scope/bridge.c	loop	bridge_init bridge_reap_dead mark_named sift_f2s_bridge_unnamed sift_f2s_bridge_unpin skip_xact_cb
-col/f2/scope/bridge.c	loop*2	mark_summary sift_f2s_bridge_coverage sift_f2s_bridge_fence sift_f2s_bridge_is_replacement skip_subxact_cb
+col/f2/scope/bridge.c	loop	bridge_init sift_f2s_lineage_consumer_begin sift_f2s_lineage_has_consumers
+col/f2/scope/bridge.c	loop*2	bridge_reap_dead mark_summary sift_f2s_bridge_coverage sift_f2s_bridge_fence
 col/f2/scope/bridge.c	loop*3	bridge_input_extents sift_f2s_bridge_lookup
 col/f2/scope/bridge.c	loop*8	sift_f2s_bridge_prune
+col/f2/scope/bridge_skip.c	allocate loop	skip_set_get
+col/f2/scope/bridge_skip.c	allocate*2	bridge_grow_buf
+col/f2/scope/bridge_skip.c	callback loop	skip_unlink
+col/f2/scope/bridge_skip.c	loop	sift_f2s_bridge_mark_unnamed sift_f2s_bridge_unnamed sift_f2s_bridge_unpin skip_xact_cb
+col/f2/scope/bridge_skip.c	loop*2	sift_f2s_bridge_is_replacement sift_f2s_bridge_mark_replacements skip_subxact_cb
 col/f2/scope/build.c	allocate	build_serial
 col/f2/scope/build.c	allocate loop	build_all current_refs sift_f2s_clustering
 col/f2/scope/build.c	allocate loop*2	distinct_homes pick_rings
@@ -4706,6 +4711,18 @@ col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube
 col/f2/scope/hot_cache.c	loop*2	hot_bytes hot_evict_all hot_invalidate sift_scope_hot_cache_forget sub_ensure_init
 col/f2/scope/hot_cache_layout.h	loop*3	sift_delta_layout
 col/f2/scope/hot_cache_layout.h	loop*5	sift_delta_payload
+col/f2/scope/lineage.c	allocate	sift_f2s_lineage_attach
+col/f2/scope/lineage.c	allocate loop	parse_lineage_bytes
+col/f2/scope/lineage.c	allocate loop*6	sift_f2s_lineage_prepare
+col/f2/scope/lineage.c	allocate*2	sift_f2s_lineage_fold_add
+col/f2/scope/lineage.c	allocate*2 loop*5	sift_f2s_lineage_prune
+col/f2/scope/lineage.c	loop	collect_summary_gens find_lineage_ref sift_f2s_foreach_summary write_lineage_log
+col/f2/scope/lineage.c	loop*3	sift_f2s_lineage_has_folded
+col/f2/scope/lineage_handoff.c	allocate*2 loop	sift_f2s_lineage_try_handoff
+col/f2/scope/lineage_handoff.c	allocate*2 loop*3	rewrite_l1_section
+col/f2/scope/lineage_handoff.c	allocate*2 loop*4	rewrite_topk_section
+col/f2/scope/lineage_handoff.c	allocate*3 loop*15	plan_handoff_map
+col/f2/scope/lineage_handoff.c	loop	copy_section_stream rewrite_l0_section
 col/f2/scope/list_meas.c	allocate	read_chunk_tags
 col/f2/scope/list_meas.c	allocate loop*2	collect_enum_granules
 col/f2/scope/list_meas.c	allocate*2	init_list_slot

@@ -62,7 +62,8 @@ typedef enum SiftSectionTag
 	SEC_SCOPE_COW_DIR = 0x0415,
 	SEC_SCOPE_COW_CHUNK = 0x0416,
 	SEC_SCOPE_COW_EM = 0x0417,
-	SEC_SCOPE_COW_MM = 0x0418
+	SEC_SCOPE_COW_MM = 0x0418,
+	SEC_SCOPE_LINEAGE = 0x0419
 } SiftSectionTag;
 
 #endif

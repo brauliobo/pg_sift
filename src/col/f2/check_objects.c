@@ -87,7 +87,8 @@ check_scopes(Relation rel, const SiftColMetaPageData *meta, MemoryContext part_c
 			CHECK_FOR_INTERRUPTS();
 			part->read_uncached = true;
 			sift_f2_check_section_sums(rel, part);
-			sift_scope_ctree_verify(rel, part);
+			if (!(refs[i].flags & SIFT_SCOPEREF_LINEAGE))
+				sift_scope_ctree_verify(rel, part);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(part_cx);
 		}
