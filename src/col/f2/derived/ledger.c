@@ -17,6 +17,7 @@
 #include "col/f2/preagg/stats_test.h"
 #include "core/catalog.h"
 #include "core/catname.h"
+#include "core/errctx.h"
 #include "core/horizon.h"
 #include "core/f2/chain_io.h"
 #include "core/f2/fsm/release_guard.h"
@@ -514,6 +515,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 	Relation	track = sift_maint_step_active() && index->rd_rel->relam == sift_catalog()->scope_am ? index : NULL;
 	Relation	old_track = sift_f2_track_metadata(track);
 	volatile SiftManifestPublish publish = {0};
+	SiftBlockSort *volatile diff = NULL;
 
 	sift_uncommitted_guard_init(guard, index);
 	PG_TRY();
@@ -531,7 +533,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			v3 = false;
 #endif
 
-		SiftBlockSort *diff = retirement_diff(ledger, previous);
+		diff = retirement_diff(ledger, previous);
 		BlockNumber blk = directory ?
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks) :
 			sift_f2_chain_write(index, &(SiftChainSpec) {Max(ledger->n, 1), LINK_CAP, alloc_page, &w, fill_page, &w});
@@ -570,13 +572,29 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		sift_uncommitted_guard_disarm(guard);
 		sift_uncommitted_guard_disarm(parts);
 		if (previous != NULL && (previous->n != 0 || previous->nblocks != 0))
-			retire_records(index, diff, previous, horizon, blocks, nblocks);
+		{
+			SiftBlockSort *sort = diff;
+
+			diff = NULL;
+			retire_records(index, sort, previous, horizon, blocks, nblocks);
+		}
 	}
 	PG_CATCH();
 	{
+		ErrorData  *err;
+
 		sift_manifest_publish_unlock(publish);
 		(void) sift_f2_track_metadata(old_track);
-		sift_uncommitted_guard_rethrow(guard, !guard->armed);
+		MemoryContextSwitchTo(guard->cx);
+		err = CopyErrorData();
+		FlushErrorState();
+		if (diff != NULL)
+		{
+			sift_bsort_end(diff);
+			diff = NULL;
+		}
+		sift_uncommitted_guard_finish(guard, !guard->armed);
+		sift_error_rethrow(err);
 	}
 	PG_END_TRY();
 	(void) sift_f2_track_metadata(old_track);

@@ -1,0 +1,6 @@
+\set ECHO none
+fixture|48|48|6144
+async_build|t|t
+dv_refresh|t|t
+compact_refresh|t|t
+lookup_refresh|t|t

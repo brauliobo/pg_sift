@@ -86,6 +86,7 @@ TESTING_REGRESS += col/f2/f23_lookup_deps_v2
 TESTING_REGRESS += col/f2/f23_multiref_cte_exists_pushdown
 TESTING_REGRESS += col/f2/f23_pair_journal_dir
 TESTING_REGRESS += col/f2/f23_plan_buffer_bound
+TESTING_REGRESS += col/f2/f23_preagg_resowner_clean
 TESTING_REGRESS += col/f2/f23_ptal_v2_bounds
 TESTING_REGRESS += col/f2/f23_release_gates
 TESTING_REGRESS += col/f2/f23_scope_dset_lazy

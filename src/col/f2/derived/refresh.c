@@ -760,6 +760,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			sift_mem_end(build->mem);
 		if (build->ledger.output != NULL)
 			sift_derived_output_end(build);
+		if (previous.input != NULL)
+			sift_spool_close(previous.input);
 		sift_uncommitted_guard_finish(&build->guard, !build->guard.armed);
 		sift_error_rethrow(error);
 	}

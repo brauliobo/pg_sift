@@ -477,6 +477,7 @@ dispatch(Schedule *s, const SiftManifestWalk *walk)
 			sift_f2_build_add_derived_temp(sift_bsort_spilled_bytes(s->whole));
 #endif
 		sift_bsort_end(s->whole);
+		s->whole = NULL;
 	}
 	s->dispatch = true;
 	s->consumed = 0;
@@ -641,11 +642,19 @@ sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base
 			run_schedule(s, &walk, info, planned);
 		}
 		else if (s->whole != NULL)
+		{
 			sift_bsort_end(s->whole);
+			s->whole = NULL;
+		}
 		sift_manifest_walk_close(&walk);
 	}
 	PG_FINALLY();
 	{
+		if (s->whole != NULL)
+		{
+			sift_bsort_end(s->whole);
+			s->whole = NULL;
+		}
 		sift_struct_read_end(&read);
 	}
 	PG_END_TRY();
