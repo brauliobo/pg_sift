@@ -2,6 +2,8 @@
  * core/f1/tomb/hdr.c - the header page of the tombstone log (core/f1/tomb/tomb.h): the record of its completeness, the record of its key journal, and the format of its segment.
  */
 #include "postgres.h"
+#include "miscadmin.h"
+#include "core/bounds.h"
 
 #include "access/generic_xlog.h"
 #include "access/transam.h"
@@ -66,6 +68,159 @@ tomb_read_page(Relation rel, uint64 gen, BlockNumber blk, uint32 from,
 	if (!published)
 		LockBuffer(buf, BUFFER_LOCK_UNLOCK);
 	ReleaseBuffer(buf);
+}
+
+#ifdef SIFT_TESTING
+#include "core/sql/sql.h"
+
+static uint64 pages_read;
+static uint64 records_read;
+static uint64 pages_skipped;
+
+PG_FUNCTION_INFO_V1(sift_test_journal_work);
+Datum
+sift_test_journal_work(PG_FUNCTION_ARGS)
+{
+	Datum values[] = {Int64GetDatum(pages_read), Int64GetDatum(records_read), Int64GetDatum(pages_skipped)};
+	bool nulls[lengthof(values)] = {0};
+
+	pages_read = records_read = pages_skipped = 0;
+	return sift_result_row(fcinfo, values, nulls);
+}
+#endif
+
+typedef struct JournalPage
+{
+	uint64 gen;
+	BlockNumber block;
+	BlockNumber next;
+	uint32 count;
+	TransactionId low;
+	TransactionId high;
+	uint64 tags;
+} JournalPage;
+
+typedef struct SiftJournalPages
+{
+	JournalPage page[512];
+} SiftJournalPages;
+
+struct SiftJournalWalk
+{
+	Relation rel;
+	SiftJournalPages *pages;
+	uint64 gen;
+	uint64 remaining;
+	uint64 tags;
+	TransactionId xmin;
+	BlockNumber block;
+	uint32 ordinal;
+	uint32 pos;
+	SiftTombPageRead read;
+};
+
+static SiftJournalPages *
+journal_pages(SiftTombLog *log)
+{
+	sift_phase_visit(sift_resource_id(col_journal_prune, journal_pages_visits, count));
+	if (!log->journal_pages)
+		log->journal_pages = MemoryContextAllocZero(log->cxt, sizeof(SiftJournalPages));
+	return log->journal_pages;
+}
+
+SiftJournalWalk *
+sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, uint64 tags, MemoryContext cx)
+{
+	sift_phase_visit(sift_resource_id(col_journal_prune, journal_begin_visits, count));
+	SiftJournalWalk *w = MemoryContextAllocZero(cx, sizeof(*w));
+
+	w->pages = journal_pages(log);
+	w->gen = log->gen;
+	w->rel = rel;
+	w->remaining = log->published;
+	w->block = log->head;
+	w->xmin = xmin;
+	w->tags = tags;
+	return w;
+}
+
+static JournalPage
+journal_summary(uint64 gen, BlockNumber block, BlockNumber next, const SiftTomb *entries, uint32 n)
+{
+	sift_phase_visit(sift_resource_id(col_journal_prune, journal_summary_visits, count));
+	JournalPage page = {.gen = gen,.block = block,.next = next,.count = n,.low = PG_UINT32_MAX};
+
+	for (uint32 i = 0; i < n; i++)
+	{
+		const SiftTomb *entry = &entries[i];
+		uint16 tag = SIFT_TOMB_TAG(entry->flags);
+
+		if (!SIFT_TOMB_IS_JOURNAL(entry->kind))
+			continue;
+		page.low = Min(page.low, entry->xid);
+		page.high = Max(page.high, entry->xid);
+		page.tags |= tag ? sift_journal_bit(tag) : PG_UINT64_MAX;
+	}
+	return page;
+}
+
+BlockNumber *
+tomb_journal_seal(SiftTombLog *log, uint64 gen, Buffer tail)
+{
+	SiftJournalPages *pages = journal_pages(log);
+	BlockNumber block = BufferGetBlockNumber(tail);
+	Page data = BufferGetPage(tail);
+	JournalPage *page = &pages->page[block % lengthof(pages->page)];
+
+	*page = journal_summary(gen, block, InvalidBlockNumber, SIFT_TOMB_ENTS(data), SIFT_TOMB_PAGE(data)->nent);
+	return &page->next;
+}
+
+static bool
+journal_skip(const SiftJournalWalk *w, const JournalPage *page)
+{
+	/* Both endpoints must lie in the same preceding half of the XID ring. */
+	return (w->tags && !(w->tags & page->tags)) ||
+		(TransactionIdIsNormal(page->low) && page->high - page->low < (1U << 31) &&
+		 TransactionIdPrecedes(page->low, w->xmin) && TransactionIdPrecedes(page->high, w->xmin));
+}
+
+const SiftTomb *
+sift_journal_next(SiftJournalWalk *w)
+{
+	sift_phase_visit(sift_resource_id(col_journal_prune, journal_next_visits, count));
+	while (w->pos == w->read.nent)
+	{
+		if (!w->remaining)
+			return NULL;
+		JournalPage *page = &w->pages->page[w->block % lengthof(w->pages->page)];
+
+		CHECK_FOR_INTERRUPTS();
+		if (!BlockNumberIsValid(w->block) || (++w->ordinal > 4096 && w->ordinal > RelationGetNumberOfBlocks(w->rel)))
+			corrupt(w->rel, "The journal chain does not match its header.");
+		/* A successor seals the page. A tail can still grow under the same generation. */
+		if (page->gen == w->gen && page->count && page->block == w->block && BlockNumberIsValid(page->next) &&
+			page->count <= w->remaining && journal_skip(w, page))
+		{
+			w->remaining -= page->count;
+			w->block = page->next;
+#ifdef SIFT_TESTING
+			pages_skipped++;
+#endif
+			continue;
+		}
+		tomb_read_page(w->rel, w->gen, w->block, 0, false, w->remaining, &w->read);
+		*page = journal_summary(w->gen, w->block, w->read.next, w->read.entries, w->read.nent);
+		w->read.nent = Min(w->remaining, w->read.nent);
+		w->remaining -= w->read.nent;
+		w->block = w->read.next;
+		w->pos = 0;
+#ifdef SIFT_TESTING
+		pages_read++;
+		records_read += w->read.nent;
+#endif
+	}
+	return &w->read.entries[w->pos++];
 }
 
 /* The completeness the record says is the same; VACUUM freezing the transaction that made the log complete says nothing new */

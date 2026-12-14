@@ -39,7 +39,7 @@ fit_whole(const SiftTomb *ents, int n, int room)
 }
 
 static SiftTombAppend
-tomb_prepare(Relation rel, const SiftSegEntry *e, BlockNumber tail, const SiftTomb *ents, int n)
+tomb_prepare(Relation rel, SiftTombLog *log, const SiftSegEntry *e, BlockNumber tail, const SiftTomb *ents, int n)
 {
 	SiftTombAppend append;
 	int			lane;
@@ -55,10 +55,18 @@ tomb_prepare(Relation rel, const SiftSegEntry *e, BlockNumber tail, const SiftTo
 	append.tail = sift_lane_lock_tail(rel, e->gen, &tail, 1, &lane);
 	if (!BufferIsValid(append.tail))
 		corrupt(rel, "The tombstone segment is sealed.");
-	append.count = fit_whole(ents, n, SIFT_TOMB_CAP - SIFT_TOMB_PAGE(BufferGetPage(append.tail))->nent);
+	const uint32 used = SIFT_TOMB_PAGE(BufferGetPage(append.tail))->nent;
+
+	if (used > SIFT_TOMB_CAP)
+		corrupt(rel, "Tombstone page %u lists %u entries, %u fit.", BufferGetBlockNumber(append.tail), used, (uint32) SIFT_TOMB_CAP);
+	append.count = fit_whole(ents, n, SIFT_TOMB_CAP - used);
 	if (append.count == 0)
 	{
+		BlockNumber *next = log && SIFT_TOMB_IS_JOURNAL(ents->kind) ? tomb_journal_seal(log, e->gen, append.tail) : NULL;
+
 		append.tail = sift_lane_grow(rel, e->gen, e->header_blk, lane, append.tail, SIFT_TOMB_PAGE_INIT, PG_UINT32_MAX, NULL, NULL, &crossed);
+		if (next)
+			*next = BufferGetBlockNumber(append.tail);
 		append.count = fit_whole(ents, n, SIFT_TOMB_CAP);
 	}
 	append.head = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_EXCLUSIVE);
@@ -109,7 +117,7 @@ SiftTombAppend
 sift_tomb_prepare_update(Relation rel, SiftTombLog *t, const SiftTomb *ent)
 {
 	const SiftSegEntry *e = tomb_lock_append(rel, t);
-	SiftTombAppend append = tomb_prepare(rel, e, t->append_gen == e->gen ? t->append_tail : InvalidBlockNumber, ent, 1);
+	SiftTombAppend append = tomb_prepare(rel, t, e, t->append_gen == e->gen ? t->append_tail : InvalidBlockNumber, ent, 1);
 
 	t->append_tail = BufferGetBlockNumber(append.tail);
 	t->append_gen = e->gen;
@@ -124,11 +132,11 @@ sift_tomb_release_update(Relation rel, const SiftTombAppend *append)
 }
 
 static BlockNumber
-tomb_append_seg(Relation rel, const SiftSegEntry *e, BlockNumber tail, const SiftTomb *ents, int n)
+tomb_append_seg(Relation rel, SiftTombLog *log, const SiftSegEntry *e, BlockNumber tail, const SiftTomb *ents, int n)
 {
 	while (n > 0)
 	{
-		SiftTombAppend append = tomb_prepare(rel, e, tail, ents, n);
+		SiftTombAppend append = tomb_prepare(rel, log, e, tail, ents, n);
 		SiftPageEdit ed[2];
 
 		sift_tomb_edit(&append, ents, ed);
@@ -146,7 +154,7 @@ sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *ents, int n)
 {
 	const SiftSegEntry *e = tomb_lock_append(rel, t);
 
-	t->append_tail = tomb_append_seg(rel, e, t->append_gen == e->gen ? t->append_tail : InvalidBlockNumber, ents, n);
+	t->append_tail = tomb_append_seg(rel, t, e, t->append_gen == e->gen ? t->append_tail : InvalidBlockNumber, ents, n);
 	t->append_gen = e->gen;
 	t->written += n;
 	UnlockPage(rel, SIFT_TOMB_LOCK_BLKNO, ShareLock);
@@ -224,7 +232,7 @@ tomb_move_tail(Relation rel, const SiftSegEntry *e, const SiftTombLog *t, const 
 		memcpy(page, SIFT_TOMB_ENTS(BufferGetPage(buf)) + from, m * sizeof(SiftTomb));
 		blk = tp->next;
 		UnlockReleaseBuffer(buf);
-		tail = tomb_append_seg(rel, fresh, tail, page, m);
+		tail = tomb_append_seg(rel, NULL, fresh, tail, page, m);
 		*n += m;
 		from = 0;
 	}

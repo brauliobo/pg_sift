@@ -405,6 +405,8 @@ tomb_sync_header(Relation rel, SiftTombLog *t, const SiftDirSnapshot *dir, uint6
 	buf = sift_lane_read_locked(rel, e->header_blk, BUFFER_LOCK_SHARE);
 	sift_store_check_page(rel, buf, SIFT_PT_WBUFHEADER, e->gen);
 	*n = SIFT_TOMB_HDR(BufferGetPage(buf))->nentries;
+	t->published = *n;
+	t->head = SiftLaneHdr(BufferGetPage(buf))->lanes[0].head;
 	/* a header written before the completeness record has fewer used bytes, and the bytes past them are whatever the page held: it says nothing. Likewise for the key journal record */
 	if (SiftPageGetUsed(BufferGetPage(buf)) >= MAXALIGN(sizeof(SiftWbufHeaderData)) + SIFT_TOMB_HDR_NOKEYS)
 		t->chan = SIFT_TOMB_HDR(BufferGetPage(buf))->chan;

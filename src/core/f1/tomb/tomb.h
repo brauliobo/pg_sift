@@ -151,6 +151,9 @@ typedef struct SiftTombLog
 	/* tombstones, sorted by (key, seq) */
 	uint64		gen;
 	BlockNumber hdr;
+	BlockNumber head;
+	uint64		published;
+	struct SiftJournalPages *journal_pages;
 	uint64		synced;
 	uint64		written;		/* entries appended by this transaction */
 	BlockNumber last;
@@ -181,6 +184,17 @@ typedef struct SiftTombLog
 	uint32		capfound;
 	MemoryContextCallback cleanup;	/* closes the temp files of the runs when the context of the log is deleted */
 } SiftTombLog;
+
+typedef struct SiftJournalWalk SiftJournalWalk;
+
+extern SiftJournalWalk *sift_journal_begin(Relation rel, SiftTombLog *log, TransactionId xmin, uint64 tags, MemoryContext cx);
+extern const SiftTomb *sift_journal_next(SiftJournalWalk *walk);
+
+static inline uint64
+sift_journal_bit(uint16 tag)
+{
+	return UINT64CONST(1) << (tag % 64);
+}
 
 /* The log of a relation that has none yet: cxt holds what it caches, dir is the owner's directory copy */
 extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);

@@ -7,6 +7,7 @@
 #include "core/damage.h"
 #include "core/f1/tomb/tomb.h"
 
+extern BlockNumber *tomb_journal_seal(SiftTombLog *log, uint64 gen, Buffer tail);
 extern void tomb_reset(SiftTombLog *t, const SiftSegEntry *e);
 extern void tomb_flatten(SiftTombLog *t);
 typedef struct SiftTombPageRead

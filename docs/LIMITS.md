@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `88885288744a8937a7b5ea1215aab18c4d68fac5f1e8a24efdbae1efbaebdc45`.
+Schema 1, `a86bc51db55dd8c81f3297877b80dee2e697bbc663db8000c39c943bff9b45b8`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -508,6 +508,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.schedule` | `derived_schedule.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@sift_derived_schedule` | `col_derived/schedule` |
 | `col.derived.schedule` | `preagg_span_worker.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@sift_preagg_span_worker` | `col_derived/schedule` |
 | `col.derived.schedule` | `visit_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/schedule.c@visit_parts` | `col_derived/schedule` |
+| `col.derived.seek` | `derived_cursor_open.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_cursor_open` | `col_derived/seek` |
+| `col.derived.seek` | `probe_leaf.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@probe_leaf` | `col_derived/seek` |
+| `col.derived.seek` | `derived_cursor_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_cursor_find` | `col_derived/seek` |
 | `col.derived.stream` | `preagg_verdict.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@sift_preagg_verdict` | `col_derived/stream` |
 | `col.derived.stream` | `capture_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@capture_epochs` | `col_derived/stream` |
 | `col.derived.stream` | `write_epochs.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@write_epochs` | `col_derived/stream` |
@@ -718,6 +721,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.keystore.lookup` | `keystore_word_codes.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@sift_keystore_word_codes` | `col_keystore/lookup` |
 | `col.keystore.lookup` | `merge_runs.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@merge_runs` | `col_keystore/lookup` |
 | `col.keystore.lookup` | `merge_current.visits` | `count` | `observed` | `—` | `report` | `col/keystore/run.c@merge_current` | `col_keystore/lookup` |
+| `col.journal.prune` | `journal_pages.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_pages` | `col_journal/prune` |
+| `col.journal.prune` | `journal_begin.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@sift_journal_begin` | `col_journal/prune` |
+| `col.journal.prune` | `journal_summary.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_summary` | `col_journal/prune` |
+| `col.journal.prune` | `journal_next.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@sift_journal_next` | `col_journal/prune` |
 | `core.fsm.directory` | `fsm_reclaim_batch.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/reclaim.c@sift_fsm_reclaim_batch` | `core_fsm/directory` |
 | `core.fsm.directory` | `queue_head_record.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/reclaim.c@queue_head_record` | `core_fsm/directory` |
 | `core.fsm.directory` | `reclaim_head.visits` | `count` | `observed` | `—` | `report` | `core/f2/fsm/reclaim.c@reclaim_head` | `core_fsm/directory` |

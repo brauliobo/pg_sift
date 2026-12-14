@@ -604,7 +604,12 @@ sift_conn_tags_add(SiftConnTags *t, const int64 *keys, uint32 nkeys)
 	t->all |= t->n + nkeys > CONN_TAGS_MAX_KEYS;
 	t->n += nkeys;
 	for (uint32 i = 0; i < nkeys && !t->all; i++)
-		t->map[sift_conn_key_tag(keys[i]) / 8] |= 1 << (sift_conn_key_tag(keys[i]) % 8);
+	{
+		uint16 tag = sift_conn_key_tag(keys[i]);
+
+		t->map[tag / 8] |= 1 << (tag % 8);
+		t->page_tags |= sift_journal_bit(tag);
+	}
 }
 
 SiftConnTags *
@@ -712,11 +717,12 @@ keyset_add(KeySet *ks, const SiftTomb *rec, bool keeps)
  * what the read holds is the table of the keys and one block of a run, whatever the number of records.
  */
 static KeySet
-journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds, ConnRead mode, SiftConnTags *tags, SiftErrCtx *journal)
+journal_keys(Relation index, SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds, ConnRead mode, SiftConnTags *tags, SiftErrCtx *journal)
 {
 	KeySet		ks = {.tab = key_table_new(KEY_TABLE_START),.mask = KEY_TABLE_START - 1};
 	MemoryContext walkcx = AllocSetContextCreate(CurrentMemoryContext, "sift key journal walk", ALLOCSET_SMALL_SIZES);
 	SiftTombKeyWalk walk;
+	SiftJournalWalk *pages = NULL;
 	const SiftTomb *rec;
 	TransactionId last = InvalidTransactionId;
 	bool		last_void = false;
@@ -724,8 +730,15 @@ journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds
 	SiftMemTracker mt_col_conn_changed;
 
 	sift_mem_init_sub(&mt_col_conn_changed, "col_conn_changed", walkcx, false, 32 * 1024);
-	sift_tomb_key_begin(&walk, log, SIFT_TOMB_KEYS_KEY, walkcx);
-	for (uint64 i = 0; ks.n <= cap && (rec = sift_tomb_key_next(&walk)) != NULL; i++)
+	if (tags != NULL)
+	{
+		const bool filter = !tags->fill && !tags->all && tags->att == SIFT_TOMB_KEYS_TAGATT(log->keys.flags);
+
+		pages = sift_journal_begin(index, log, stamp->xmin, filter ? tags->page_tags : PG_UINT64_MAX, walkcx);
+	}
+	else
+		sift_tomb_key_begin(&walk, sift_col_log(index), SIFT_TOMB_KEYS_KEY, walkcx);
+	for (uint64 i = 0; ks.n <= cap && (rec = pages ? sift_journal_next(pages) : sift_tomb_key_next(&walk)) != NULL; i++)
 	{
 		const bool	witness = (rec->flags & SIFT_TOMB_KEY_WITNESS) != 0;
 		const bool	keeps = (rec->flags & SIFT_TOMB_KEPT) != 0;
@@ -748,7 +761,8 @@ journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds
 		if (!last_void)
 			keyset_add(&ks, rec, keeps || witness);
 	}
-	sift_tomb_key_end(&walk);
+	if (!pages)
+		sift_tomb_key_end(&walk);
 	MemoryContextDelete(walkcx);
 	return ks;
 }
@@ -770,7 +784,7 @@ changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot
 	*out = (SiftConnKeys) {0};
 	if (why != SIFT_CONN_OK)
 		return why;
-	ks = journal_keys(sift_col_log(index), stamp, cap, adds, mode, tags, journal);
+	ks = journal_keys(index, log, stamp, cap, adds, mode, tags, journal);
 	tab = ks.tab;
 	nk = ks.n;
 	if (nk > cap)

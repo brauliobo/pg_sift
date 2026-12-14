@@ -327,7 +327,6 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 		for (int i = 0; i < n; i++)
 		{
 			LivePart unit = units[i];
-			const LivePart *p = &unit;
 
 			if (pa->stored.cursor)
 			{
@@ -335,11 +334,11 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 				if (unit.record == NULL)
 					continue;
 			}
-			filter.desc = p->desc;
-			if (fold_derived(pa, p->record, &filter, 0, p, 1, p->desc->ngranules))
+			filter.desc = unit.desc;
+			if (fold_derived(pa, unit.record, &filter, 0, &unit, 1, unit.desc->ngranules))
 			{
-				skipped[(*nskip)++] = p->desc->part_gen;
-				pa->stats->grans_preagg += p->desc->ngranules;
+				skipped[(*nskip)++] = unit.desc->part_gen;
+				pa->stats->grans_preagg += unit.desc->ngranules;
 			}
 		}
 	}
