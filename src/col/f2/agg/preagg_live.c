@@ -560,9 +560,8 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 				(record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV)))
 				return sift_preagg_stored_granule(stored, o) != NULL;
 			bg = sift_preagg_gran_baseline(stored, record, o);
-			if (bg == NULL)
-				return false;
-			sift_dv_mask64(bg, NULL, prior);
+			if (bg != NULL)
+				sift_dv_mask64(bg, NULL, prior);
 		}
 	}
 	if (o->dead != NULL)

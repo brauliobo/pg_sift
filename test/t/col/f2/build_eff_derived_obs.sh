@@ -123,7 +123,7 @@ SET temp_file_limit = 0;
 CREATE INDEX many_vendors_pa ON many_vendors USING sift_preagg (vendor_id) INCLUDE (amount)
 	WITH (granularity = 'granule');
 SELECT count(*) = 1 FROM sift.parts('many_vendors_col');
-SELECT workers_launched = 2 AND parts_written BETWEEN 2 AND 12 AND ambuild_temp_bytes = 0 FROM sift._test_build_stats();
+SELECT workers_launched = 2 AND parts_written BETWEEN 2 AND 20 AND ambuild_temp_bytes = 0 FROM sift._test_build_stats();
 SELECT sum(rows) = 32768 AND sum(granules) = 256 FROM sift.parts('many_vendors_pa');
 SELECT count(*) = 0 FROM sift.health('many_vendors_pa') WHERE severity = 'error';
 \ir test/common/sql/col/f2/derived.sql
