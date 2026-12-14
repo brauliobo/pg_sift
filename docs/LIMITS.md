@@ -626,6 +626,11 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@read_run` | `col_derived/stream` |
 | `col.derived.stream` | `preagg_index_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_finish` | `col_derived/stream` |
 | `col.derived.stream` | `read_ledger.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@read_ledger` | `col_derived/stream` |
+| `col.derived.v3` | `cursor_leaf_bsearch.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_int.h@sift_derived_cursor_leaf_bsearch` | `col_derived/v3` |
+| `col.derived.v3` | `v3_branch_summary.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_v3.c@sift_derived_v3_branch_summary` | `col_derived/v3` |
+| `col.derived.v3` | `v3_check_branch.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_v3.c@sift_derived_v3_check_branch` | `col_derived/v3` |
+| `col.derived.v3` | `v3_cursor_find.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_v3.c@sift_derived_v3_cursor_find` | `col_derived/v3` |
+| `col.derived.v3` | `v3_read_root_branches.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_v3.c@sift_derived_v3_read_root_branches` | `col_derived/v3` |
 | `col.journal.connect` | `needs_journal.visits` | `count` | `observed` | `—` | `report` | `col/f2/connect.c@needs_journal` | `col_journal/connect` |
 | `col.journal.update` | `changed_attrs.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@changed_attrs` | `col_journal/update` |
 | `col.journal.update` | `f2_journal_unaffected.visits` | `count` | `observed` | `—` | `report` | `col/f2/journal.c@sift_f2_journal_unaffected` | `col_journal/update` |

@@ -2,7 +2,7 @@
 #include "core/bounds.h"
 
 #include "agg/order/bsort.h"
-#include "col/f2/derived/ledger_dir.h"
+#include "col/f2/derived/ledger_dir_int.h"
 #include "core/f2/chain_io.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -25,45 +25,6 @@ sift_test_ledger_work(PG_FUNCTION_ARGS)
 	return sift_result_row(fcinfo, values, nulls);
 }
 #endif
-
-#define GRANULE_DIR_MAGIC UINT32_C(0x50474431)
-#define KEYED_LINK_MODE 0x80
-#define HAS_DV_LINK_MODE 0x40
-#define RESUME_LINK_MODE 0x20
-#define HAS_LOOKUP_CERT_MODE 0x10
-StaticAssertDecl((HAS_LOOKUP_CERT_MODE & (KEYED_LINK_MODE | HAS_DV_LINK_MODE | RESUME_LINK_MODE)) == 0,
-				 "lookup certification requires a distinct directory flag");
-#define EPOCH_MAGIC UINT32_C(0x50474531)
-#define KEYED_DIR_MAGIC UINT32_C(0x50474432)
-#define GRANULE_DIR_LEVELS 4
-#define LOOKUP_CERT_BYTES (2 * sizeof(SiftConnStamp))
-
-typedef struct GranuleDirPage
-{
-	uint32 magic;
-	uint16 level;
-	uint16 n;
-	uint32 crc32c;
-	uint32 ordinal;
-	SiftDerivedLinkHeader root;
-	char entries[FLEXIBLE_ARRAY_MEMBER];
-} GranuleDirPage;
-
-StaticAssertDecl(sizeof(SiftDerivedRecord) == 384, "granule directory record must be 384 bytes");
-StaticAssertDecl(offsetof(GranuleDirPage, crc32c) == SIFT_PAGE_CRC_OFF, "granule directory CRC offset");
-
-#define DIR_HEADER offsetof(GranuleDirPage, entries)
-#define LEAF_CAP ((SIFT_PAGE_PAYLOAD - DIR_HEADER) / sizeof(SiftDerivedRecord))
-#define CERT_ROOT_LEAF_CAP ((SIFT_PAGE_PAYLOAD - DIR_HEADER - sizeof(SiftDerivedWatermark) - LOOKUP_CERT_BYTES) / sizeof(SiftDerivedRecord))
-#define BRANCH_CAP ((SIFT_PAGE_PAYLOAD - DIR_HEADER) / sizeof(BlockNumber))
-#define KEYED_BRANCH_CAP ((SIFT_PAGE_PAYLOAD - DIR_HEADER - sizeof(SiftDerivedWatermark)) / sizeof(BlockNumber))
-#define CERT_BRANCH_CAP ((SIFT_PAGE_PAYLOAD - DIR_HEADER - sizeof(SiftDerivedWatermark) - LOOKUP_CERT_BYTES) / sizeof(BlockNumber))
-StaticAssertDecl(DIR_HEADER + LEAF_CAP * sizeof(SiftDerivedRecord) + sizeof(SiftDerivedWatermark) <= SIFT_PAGE_PAYLOAD,
-				 "the validation watermark fits the directory root");
-StaticAssertDecl(sizeof(SiftDerivedResumeCursor) == sizeof(SiftDerivedWatermark),
-				 "the resume cursor fits the validation watermark slot");
-StaticAssertDecl(DIR_HEADER + CERT_ROOT_LEAF_CAP * sizeof(SiftDerivedRecord) + sizeof(SiftDerivedWatermark) + LOOKUP_CERT_BYTES <= SIFT_PAGE_PAYLOAD,
-				 "the validation watermark and lookup certification fit a certified directory root");
 
 typedef struct EpochPage
 {
@@ -191,23 +152,12 @@ write_epochs(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedL
 	return count ? pages[0] : InvalidBlockNumber;
 }
 
-typedef struct DirShape
-{
-	int nrecords;
-	int fan;
-	bool keyed;
-	int *end;
-	int *prior;
-	int levels;
-	int npages;
-	int count[GRANULE_DIR_LEVELS];
-	int offset[GRANULE_DIR_LEVELS];
-} DirShape;
-
 static DirShape
-shape_of(int n, int leaves, int *end, bool keyed, bool certified)
+shape_of(int n, int leaves, int *end, bool keyed, bool certified, bool v3)
 {
-	DirShape shape = {.nrecords = n,.keyed = keyed,.fan = certified ? CERT_BRANCH_CAP : keyed ? KEYED_BRANCH_CAP : BRANCH_CAP,.levels = 1,.count = {leaves},.end = end};
+	const int	fan = v3 ? (int) V3_BRANCH_CAP :
+		certified ? (int) CERT_BRANCH_CAP : keyed ? (int) KEYED_BRANCH_CAP : (int) BRANCH_CAP;
+	DirShape shape = {.nrecords = n,.keyed = keyed || v3,.v3 = v3,.fan = fan,.levels = 1,.count = {leaves},.end = end};
 
 	for (int k = 0;; k++)
 	{
@@ -236,31 +186,6 @@ entry_count(const DirShape *shape, int level, int at)
 		Min(shape->fan, shape->count[level - 1] - at * shape->fan);
 }
 
-typedef struct LeafFence
-{
-	int ordinal;
-	uint64 first;
-	uint32 start;
-	uint64 gen;
-	uint64 end;
-} LeafFence;
-
-struct SiftDerivedCursor
-{
-	Relation index;
-	uint64 generation;
-	DirShape shape;
-	bool packed;
-	int ordinal[GRANULE_DIR_LEVELS];
-	BlockNumber branch[GRANULE_DIR_LEVELS - 1][BRANCH_CAP];
-	LeafFence fence[64];
-	uint64 wanted;
-	uint32 granule;
-	SiftDerivedRecord leaf[LEAF_CAP];
-	int count;
-	SiftDerivedRecord result[2];
-};
-
 static void
 check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedRecord *r, const SiftDerivedRecord *prev, bool packed, bool continuation)
 {
@@ -285,13 +210,6 @@ check_record(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedR
 		SIFT_CORRUPT(index, "An invalid record is in the preaggregate granule directory.");
 }
 
-static uint64
-record_end(const SiftDerivedLedger *ledger, const SiftDerivedRecord *r)
-{
-	return ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS ?
-		(uint64) r->granule + sift_derived_granule_span(r) : 1;
-}
-
 static int
 fence_compare(const LeafFence *f, uint64 gen, uint32 granule)
 {
@@ -313,8 +231,8 @@ probe_leaf(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger, int at, c
 
 	for (int i = 0; i < n; i++)
 		check_record(cursor->index, ledger, records + i, i ? records + i - 1 : NULL, cursor->packed, !i && at > 0);
-	*f = (LeafFence) {at + 1, records->link.src_gen, records->granule, last->link.src_gen, record_end(ledger, last)};
-	if (cursor->shape.levels > 1 && fence_compare(f, cursor->wanted, cursor->granule))
+	*f = (LeafFence) {at + 1, records->link.src_gen, records->granule, last->link.src_gen, sift_derived_record_end(ledger, last)};
+	if (!cursor->shape.v3 && cursor->shape.levels > 1 && fence_compare(f, cursor->wanted, cursor->granule))
 		return;
 	cursor->ordinal[0] = at;
 	cursor->count = n;
@@ -340,48 +258,62 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 	memcpy(image.data, BufferGetPage(buf), BLCKSZ);
 	UnlockReleaseBuffer(buf);
 	sift_page_expect(index, image.data, blk, SIFT_PT_DERIVED_LINK, root ? gen : 0, 0);
-	const bool keyed = page->magic == KEYED_DIR_MAGIC;
+	const bool v3 = page->magic == DERIVED_DIR_V3_MAGIC;
+	const bool keyed = v3 || page->magic == KEYED_DIR_MAGIC;
 	const int n = page->n;
 
-	if (!sift_page_sum_ok(image.data) || (!keyed && page->magic != GRANULE_DIR_MAGIC) || (!root && keyed != shape->keyed))
+	if (!sift_page_sum_ok(image.data) || (!keyed && page->magic != GRANULE_DIR_MAGIC) ||
+		v3 != shape->v3 || (!root && keyed != shape->keyed))
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory checksum or magic.", blk);
 	if (root)
 	{
 		const int count = shape->nrecords;
-		const uint8 mode = keyed ? page->root.link_mode & ~(KEYED_LINK_MODE | HAS_DV_LINK_MODE | RESUME_LINK_MODE | HAS_LOOKUP_CERT_MODE) : page->root.link_mode;
-		const uint32 leaves = keyed ? page->ordinal : Max(1, (count + LEAF_CAP - 1) / LEAF_CAP);
+		uint32 leaves;
 
-		if (!leaves || leaves > 2 * Max(1, (count + LEAF_CAP - 1) / LEAF_CAP) || leaves * LEAF_CAP < count ||
-			mode < SIFT_DERIVED_PART_1TO1 || mode > SIFT_DERIVED_GRANULE_LINKS ||
-			keyed != ((page->root.link_mode & KEYED_LINK_MODE) != 0) ||
-			page->root.derived_state < SIFT_DERIVED_BUILDING || page->root.derived_state > SIFT_DERIVED_STALE)
-			SIFT_CORRUPT(index, "Block %u has an invalid derived directory root.", blk);
-		*shape = shape_of(count, leaves, NULL, keyed, keyed && (page->root.link_mode & HAS_LOOKUP_CERT_MODE));
-		level = shape->levels - 1;
-		ledger->header = page->root;
-		ledger->header.link_mode = mode;
-		ledger->keyed = keyed;
-		if (keyed)
+		if (v3)
 		{
-			ledger->has_dv = (page->root.link_mode & HAS_DV_LINK_MODE) != 0;
-			if (page->root.link_mode & RESUME_LINK_MODE)
+			sift_derived_v3_decode_root(index, blk, page, count, ledger, &leaves);
+			*shape = shape_of(count, leaves, NULL, true, ledger->lookup_certified, true);
+			level = shape->levels - 1;
+		}
+		else
+		{
+			const uint8 mode = keyed ? page->root.link_mode & ~(KEYED_LINK_MODE | HAS_DV_LINK_MODE | RESUME_LINK_MODE | HAS_LOOKUP_CERT_MODE) : page->root.link_mode;
+
+			leaves = keyed ? page->ordinal : Max(1, (count + LEAF_CAP - 1) / LEAF_CAP);
+			if (!leaves || leaves > 2 * Max(1, (count + LEAF_CAP - 1) / LEAF_CAP) || leaves * LEAF_CAP < count ||
+				mode < SIFT_DERIVED_PART_1TO1 || mode > SIFT_DERIVED_GRANULE_LINKS ||
+				keyed != ((page->root.link_mode & KEYED_LINK_MODE) != 0) ||
+				page->root.derived_state < SIFT_DERIVED_BUILDING || page->root.derived_state > SIFT_DERIVED_STALE)
+				SIFT_CORRUPT(index, "Block %u has an invalid derived directory root.", blk);
+			*shape = shape_of(count, leaves, NULL, keyed, keyed && (page->root.link_mode & HAS_LOOKUP_CERT_MODE), false);
+			level = shape->levels - 1;
+			ledger->header = page->root;
+			ledger->header.link_mode = mode;
+			ledger->keyed = keyed;
+			ledger->root_blk = blk;
+			if (keyed)
 			{
-				memcpy(&ledger->resume, page->entries, sizeof(ledger->resume));
-				ledger->validated = (SiftDerivedWatermark) {0};
-				if (!ledger->resume.src_gen)
-					SIFT_CORRUPT(index, "Block %u has an invalid derived resume cursor.", blk);
+				ledger->has_dv = (page->root.link_mode & HAS_DV_LINK_MODE) != 0;
+				if (page->root.link_mode & RESUME_LINK_MODE)
+				{
+					memcpy(&ledger->resume, page->entries, sizeof(ledger->resume));
+					ledger->validated = (SiftDerivedWatermark) {0};
+					if (!ledger->resume.src_gen)
+						SIFT_CORRUPT(index, "Block %u has an invalid derived resume cursor.", blk);
+				}
+				else
+				{
+					ledger->resume = (SiftDerivedResumeCursor) {0};
+					memcpy(&ledger->validated, page->entries, sizeof(ledger->validated));
+					if (ledger->validated.count > count ||
+						(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
+						SIFT_CORRUPT(index, "Block %u has an invalid derived validation watermark.", blk);
+				}
+				ledger->lookup_certified = (page->root.link_mode & HAS_LOOKUP_CERT_MODE) != 0;
+				if (ledger->lookup_certified)
+					memcpy(ledger->certified_lookup, page->entries + sizeof(ledger->validated), LOOKUP_CERT_BYTES);
 			}
-			else
-			{
-				ledger->resume = (SiftDerivedResumeCursor) {0};
-				memcpy(&ledger->validated, page->entries, sizeof(ledger->validated));
-				if (ledger->validated.count > count ||
-					(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
-					SIFT_CORRUPT(index, "Block %u has an invalid derived validation watermark.", blk);
-			}
-			ledger->lookup_certified = (page->root.link_mode & HAS_LOOKUP_CERT_MODE) != 0;
-			if (ledger->lookup_certified)
-				memcpy(ledger->certified_lookup, page->entries + sizeof(ledger->validated), LOOKUP_CERT_BYTES);
 		}
 		if (!header_only)
 		{
@@ -391,10 +323,11 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 			ledger->nleaves = leaves;
 		}
 	}
-	const Size extra = keyed && root ? sizeof(SiftDerivedWatermark) + (ledger->lookup_certified ? LOOKUP_CERT_BYTES : 0) : 0;
+	const Size extra = root ? (v3 ? sizeof(DerivedRootV3) : keyed ? sizeof(SiftDerivedWatermark) + (ledger->lookup_certified ? LOOKUP_CERT_BYTES : 0) : 0) : 0;
 	const Size stamps = extra ? inline_epochs(&ledger->validated) : 0;
 	const char *entries = page->entries + extra;
-	const Size bytes = n * (level == 0 ? sizeof(SiftDerivedRecord) : sizeof(BlockNumber));
+	const Size entry_sz = level == 0 ? sizeof(SiftDerivedRecord) : v3 ? sizeof(DerivedBranchEntry) : sizeof(BlockNumber);
+	const Size bytes = n * entry_sz;
 
 	if (page->level != level || SiftPageGetUsed(image.data) != DIR_HEADER + extra + bytes + stamps ||
 		DIR_HEADER + extra + bytes + stamps > SIFT_PAGE_PAYLOAD ||
@@ -403,6 +336,8 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		(level == 0 ? (n > LEAF_CAP || (!n && shape->nrecords) || n > shape->nrecords - ledger->n) :
 		 n != entry_count(shape, level, at)))
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory page.", blk);
+	if (level > 0 && v3)
+		sift_derived_v3_check_branch(index, blk, (const DerivedBranchEntry *) entries, n, root, shape->nrecords);
 	if (level == 0 && keyed && !root && page->ordinal != (uint32) ((const SiftDerivedRecord *) entries)->link.src_gen)
 		SIFT_CORRUPT(index, "Block %u has an invalid derived directory generation.", blk);
 	if (cursor != NULL)
@@ -410,7 +345,11 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		if (level > 0)
 		{
 			cursor->ordinal[level] = at;
-			memcpy(cursor->branch[level - 1], entries, bytes);
+			cursor->branch_n[level - 1] = n;
+			if (v3)
+				memcpy(cursor->branch.v3[level - 1], entries, bytes);
+			else
+				memcpy(cursor->branch.v2[level - 1], entries, bytes);
 		}
 		else
 			probe_leaf(cursor, ledger, at, (const SiftDerivedRecord *) entries, n);
@@ -447,9 +386,20 @@ read_node(Relation index, BlockNumber blk, uint64 gen, DirShape *shape, SiftDeri
 		{
 			BlockNumber child;
 
-			memcpy(&child, entries + i * sizeof(child), sizeof(child));
+			if (v3)
+				child = ((const DerivedBranchEntry *) entries)[i].child_blk;
+			else
+				memcpy(&child, entries + i * sizeof(child), sizeof(child));
 			read_node(index, child, gen, shape, ledger, level - 1, at * shape->fan + i, header_only, first, NULL);
 		}
+}
+
+static void
+load_v3_child(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger, BlockNumber blk, int level, int at)
+{
+	SiftDerivedLedger page = {.header = ledger->header};
+
+	read_node(cursor->index, blk, cursor->generation, &cursor->shape, &page, level, at, true, NULL, cursor);
 }
 
 SiftDerivedCursor *
@@ -465,6 +415,7 @@ sift_derived_cursor_open(Relation index, const SiftColMetaPageData *meta, SiftDe
 	if (meta->nderived_links > MaxAllocSize / sizeof(SiftDerivedRecord))
 		SIFT_CORRUPT(index, "The preaggregate granule directory has too many records.");
 	cursor->shape.nrecords = meta->nderived_links;
+	cursor->shape.v3 = (meta->common.compat_flags & SIFT_F23_DERIVED_DIR_V3) != 0;
 	memset(cursor->ordinal, -1, sizeof(cursor->ordinal));
 	read_node(index, meta->derived_link_blk, cursor->generation, &cursor->shape, ledger, -1, 0, true, NULL, cursor);
 	return cursor;
@@ -479,7 +430,7 @@ seek_node(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger, int level,
 	if (cursor->ordinal[level] == at && (level || cursor->fence[at % lengthof(cursor->fence)].ordinal == at + 1))
 		return;
 	seek_node(cursor, ledger, level + 1, at / shape->fan);
-	read_node(cursor->index, cursor->branch[level][at % shape->fan], cursor->generation,
+	read_node(cursor->index, cursor->branch.v2[level][at % shape->fan], cursor->generation,
 			  shape, &page, level, at, true, NULL, cursor);
 }
 
@@ -495,10 +446,12 @@ sift_derived_cursor_find(SiftDerivedCursor *cursor, const SiftDerivedLedger *led
 		return NULL;
 	if (ledger->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
 		granule = 0;
-	if (result->link.src_gen == gen && result->granule <= granule && record_end(ledger, result) > granule)
+	if (result->link.src_gen == gen && result->granule <= granule && sift_derived_record_end(ledger, result) > granule)
 		return result;
 	cursor->wanted = gen;
 	cursor->granule = granule;
+	if (cursor->shape.v3)
+		return sift_derived_v3_cursor_find(cursor, ledger, gen, granule, result, load_v3_child);
 	while (lo < hi)
 	{
 		int at = lo + (hi - lo) / 2;
@@ -520,17 +473,7 @@ sift_derived_cursor_find(SiftDerivedCursor *cursor, const SiftDerivedLedger *led
 	}
 	if (lo == hi)
 		return NULL;
-	for (int i = 0; i < cursor->count; i++)
-	{
-		const SiftDerivedRecord *r = &cursor->leaf[i];
-
-		if (r->link.src_gen == gen && r->granule <= granule && record_end(ledger, r) > granule)
-		{
-			*result = *r;
-			return result;
-		}
-	}
-	return NULL;
+	return sift_derived_cursor_leaf_bsearch(cursor, ledger, gen, granule, result);
 }
 
 void
@@ -539,11 +482,12 @@ sift_derived_dir_read(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 {
 	const uint32 n = meta->nderived_links;
 	const bool packed = (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_RANGES) != 0;
-	DirShape shape;
+	DirShape shape = {0};
 
 	if (n > MaxAllocSize / sizeof(SiftDerivedRecord))
 		SIFT_CORRUPT(index, "The preaggregate granule directory has too many records.");
 	shape.nrecords = n;
+	shape.v3 = (meta->common.compat_flags & SIFT_F23_DERIVED_DIR_V3) != 0;
 	if (!header_only)
 	{
 		/* check-memory: allow the records and directory pages named by the anchor */
@@ -634,6 +578,7 @@ typedef struct DirWrite
 	const SiftDerivedLedger *ledger;
 	const DirShape *shape;
 	const BlockNumber *blocks;
+	DerivedBranchEntry *seps;
 	int level;
 	const int *ordinals;
 	const void *leaf;
@@ -655,23 +600,33 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 	const DirWrite *w = arg;
 	const int at = w->ordinals[p];
 	const int n = entry_count(w->shape, w->level, at);
-	const Size bytes = n * (w->level == 0 ? sizeof(SiftDerivedRecord) : sizeof(BlockNumber));
+	const bool root = w->level == w->shape->levels - 1;
+	const bool v3 = w->shape->v3;
+	const Size entry_sz = w->level == 0 ? sizeof(SiftDerivedRecord) : v3 ? sizeof(DerivedBranchEntry) : sizeof(BlockNumber);
+	const Size bytes = n * entry_sz;
 	GranuleDirPage *page;
 
 	sift_page_init_part(image, SIFT_PT_DERIVED_LINK, w->gen, 0);
 	page = (GranuleDirPage *) SiftPageGetData(image);
-	page->magic = w->shape->keyed ? KEYED_DIR_MAGIC : GRANULE_DIR_MAGIC;
+	page->magic = v3 ? DERIVED_DIR_V3_MAGIC : w->shape->keyed ? KEYED_DIR_MAGIC : GRANULE_DIR_MAGIC;
 	page->level = w->level;
 	page->n = n;
 	page->ordinal = at;
-	const Size cert = w->shape->keyed && w->level == w->shape->levels - 1 && w->ledger->lookup_certified ? LOOKUP_CERT_BYTES : 0;
-	const Size extra = w->shape->keyed && w->level == w->shape->levels - 1 ? sizeof(SiftDerivedWatermark) + cert : 0;
+	const Size cert = !v3 && w->shape->keyed && root && w->ledger->lookup_certified ? LOOKUP_CERT_BYTES : 0;
+	const Size extra = root ? (v3 ? sizeof(DerivedRootV3) : w->shape->keyed ? sizeof(SiftDerivedWatermark) + cert : 0) : 0;
 	char *entries = page->entries + extra;
 
-	if (w->level == w->shape->levels - 1)
+	if (root)
 	{
 		page->root = w->ledger->header;
-		if (extra)
+		if (v3)
+		{
+			DerivedRootV3 v3root;
+
+			sift_derived_v3_encode_root(w->ledger, &w->validated, &v3root);
+			memcpy(page->entries, &v3root, sizeof(v3root));
+		}
+		else if (extra)
 		{
 			page->root.link_mode |= KEYED_LINK_MODE | (w->ledger->has_dv ? HAS_DV_LINK_MODE : 0) |
 				(w->ledger->lookup_certified ? HAS_LOOKUP_CERT_MODE : 0);
@@ -699,8 +654,21 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 						   "read a sorted granule directory record");
 			memcpy(entries + i * len, record, len);
 		}
+	else if (v3 && w->level > 0 && n != 0)
+		memcpy(entries, w->seps + w->shape->offset[w->level - 1] + at * w->shape->fan, bytes);
 	else if (n != 0)
 		memcpy(entries, node_items(w->ledger, w->shape, w->blocks, w->level, at), bytes);
+	if (v3 && w->level == 0 && n != 0)
+	{
+		const SiftDerivedRecord *last = ((const SiftDerivedRecord *) entries) + n - 1;
+
+		w->seps[w->shape->offset[0] + at] = (DerivedBranchEntry) {
+			.max_src_gen = last->link.src_gen,
+			.max_subkey = sift_derived_record_max_subkey(w->ledger, last),
+			.child_blk = blocks[p],
+			.subtree_records = (uint32) n
+		};
+	}
 	if (extra)
 		page->ordinal = w->shape->count[0];
 	else if (w->shape->keyed && w->level == 0)
@@ -715,11 +683,13 @@ fill_node(char *image, int p, const BlockNumber *blocks, int nblocks, void *arg)
 
 /* Keep the old lower fences. Coalescing adjacent leaves that fit bounds the page count even after deletes. */
 static DirShape
-layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, const DirShape *old)
+layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, const DirShape *old, bool v3)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, layout_visits, count));
 	const int full = Max(1, (ledger->n + LEAF_CAP - 1) / LEAF_CAP);
-	const int min_leaves = ledger->lookup_certified && ledger->n > (int) CERT_ROOT_LEAF_CAP ? Max(2, full) : full;
+	const int root_leaf_cap = v3 ? (int) V3_ROOT_LEAF_CAP :
+		ledger->lookup_certified ? (int) CERT_ROOT_LEAF_CAP : (int) LEAF_CAP;
+	const int min_leaves = ledger->n > root_leaf_cap ? Max(2, full) : full;
 	int *end;
 	int *prior;
 	int leaves = 0;
@@ -729,19 +699,19 @@ layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, const
 	SiftDerivedRecord fence;
 
 #ifdef SIFT_TESTING
-	if (ledger->legacy)
-		return shape_of(ledger->n, full, NULL, false, false);
+	if (ledger->legacy == 21)
+		return shape_of(ledger->n, full, NULL, false, false, false);
 #endif
 	if (min_leaves == 1 || !old->levels || !previous->n)
 	{
 		if (min_leaves == 2 && full == 1)
 		{
 			end = palloc_array(int, 2);
-			end[0] = (int) CERT_ROOT_LEAF_CAP;
+			end[0] = root_leaf_cap;
 			end[1] = ledger->n;
-			return shape_of(ledger->n, 2, end, true, ledger->lookup_certified);
+			return shape_of(ledger->n, 2, end, true, ledger->lookup_certified, v3);
 		}
-		return shape_of(ledger->n, min_leaves, NULL, true, ledger->lookup_certified);
+		return shape_of(ledger->n, min_leaves, NULL, true, ledger->lookup_certified, v3);
 	}
 	end = palloc_array(int, (Size) 2 * full);
 	prior = palloc_array(int, (Size) 2 * full);
@@ -772,12 +742,12 @@ layout(const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, const
 			match = equal;
 	}
 	if (leaves && ledger->n - (leaves == 1 ? 0 : end[leaves - 2]) <=
-		(leaves == 1 && ledger->lookup_certified ? (int) CERT_ROOT_LEAF_CAP : (int) LEAF_CAP))
+		(leaves == 1 ? root_leaf_cap : (int) LEAF_CAP))
 		leaves--;
 	else
 		prior[leaves] = match;
 	end[leaves++] = ledger->n;
-	DirShape shape = shape_of(ledger->n, leaves, end, true, ledger->lookup_certified);
+	DirShape shape = shape_of(ledger->n, leaves, end, true, ledger->lookup_certified, v3);
 
 	shape.prior = prior;
 	return shape;
@@ -788,26 +758,33 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 					   SiftUncommittedGuard *guard, BlockNumber **blocks, int *nblocks)
 {
 	sift_phase_visit(sift_resource_id(col_derived_stream, derived_dir_write_visits, count));
+#ifdef SIFT_TESTING
+	const bool v3 = ledger->legacy == 0;
+#else
+	const bool v3 = true;
+#endif
 	const DirShape old = previous != NULL && previous->keyed ?
-		shape_of(previous->n, previous->nleaves, previous->leaf_end, true, previous->lookup_certified) : (DirShape) {0};
-	const bool validate = old.levels && ledger->input && ledger->input == previous->input &&
-		(ledger->lookup_certified == previous->lookup_certified || previous->nleaves <= (int) CERT_BRANCH_CAP) &&
-		!(ledger->lookup_certified && old.levels == 1 && ledger->n > (int) CERT_ROOT_LEAF_CAP);
-	const DirShape shape = validate ? old : layout(ledger, previous, &old);
+		shape_of(previous->n, previous->nleaves, previous->leaf_end, true, previous->lookup_certified, previous->v3) : (DirShape) {0};
+	const bool validate = old.levels && old.v3 == v3 && ledger->input && ledger->input == previous->input &&
+		(v3 || ((ledger->lookup_certified == previous->lookup_certified || previous->nleaves <= (int) CERT_BRANCH_CAP) &&
+		 !(ledger->lookup_certified && old.levels == 1 && ledger->n > (int) CERT_ROOT_LEAF_CAP)));
+	const DirShape shape = validate ? old : layout(ledger, previous, &old, v3);
 	/* check-memory: allow one block reference per directory page */
 	BlockNumber *pages = palloc_array(BlockNumber, shape.npages + epoch_pages(ledger->validated.count));
-	DirWrite w = {.ledger = ledger,.shape = &shape,.blocks = pages,.gen = gen};
+	DerivedBranchEntry *seps = shape.v3 ? palloc0_array(DerivedBranchEntry, shape.npages) : NULL;
+	DirWrite w = {.ledger = ledger,.shape = &shape,.blocks = pages,.seps = seps,.gen = gen};
 
 	SiftDerivedRecord *leaf = ledger->output != NULL && ledger->output->records != NULL ?
 		palloc_array(SiftDerivedRecord, LEAF_CAP) : NULL;
 	SiftDerivedRecord *before = previous != NULL && previous->input != NULL ?
 		palloc_array(SiftDerivedRecord, LEAF_CAP) : NULL;
 
-	w.validated = ledger->resume.src_gen != 0 ? (SiftDerivedWatermark) {0} : ledger->validated;
+	w.validated = (!shape.v3 && ledger->resume.src_gen != 0) ? (SiftDerivedWatermark) {0} : ledger->validated;
 	const int top = shape.levels - 1;
-	const Size root_bytes = DIR_HEADER + sizeof(w.validated) +
-		(ledger->lookup_certified ? LOOKUP_CERT_BYTES : 0) +
-		entry_count(&shape, top, 0) * (top ? sizeof(BlockNumber) : sizeof(SiftDerivedRecord));
+	const Size root_extra = shape.v3 ? sizeof(DerivedRootV3) :
+		sizeof(w.validated) + (ledger->lookup_certified ? LOOKUP_CERT_BYTES : 0);
+	const Size root_entry_sz = top ? (shape.v3 ? sizeof(DerivedBranchEntry) : sizeof(BlockNumber)) : sizeof(SiftDerivedRecord);
+	const Size root_bytes = DIR_HEADER + root_extra + entry_count(&shape, top, 0) * root_entry_sz;
 
 	w.validated.head = InvalidBlockNumber;
 	if (w.validated.count > 0 && (top > 0 || root_bytes + inline_epochs(&w.validated) > SIFT_PAGE_PAYLOAD))
@@ -815,7 +792,12 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 	if (leaf != NULL)
 		sift_spool_rewind(ledger->output->records);
 	if (validate)
+	{
 		memcpy(pages, previous->blocks, (shape.npages - 1) * sizeof(*pages));
+		if (shape.v3 && top > 0)
+			sift_derived_v3_read_root_branches(index, previous->root_blk, 0,
+											   seps + shape.offset[top - 1], entry_count(&shape, top, 0));
+	}
 	for (int level = validate ? shape.levels - 1 : 0; level < shape.levels; level++)
 	{
 		BlockNumber pending[64];
@@ -836,20 +818,67 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 
 			if (w.leaf != NULL)
 				sift_spool_read(ledger->output->records, leaf, bytes);
-			if (shape.keyed && level + 1 < Min(shape.levels, old.levels) && was >= 0 && was < old.count[level] &&
-				n == entry_count(&old, level, was))
+			if (level == 0)
 			{
-				const void *items = w.leaf != NULL ? w.leaf : node_items(ledger, &shape, pages, level, at);
-				const void *prior;
+				DerivedPayloadSlice slice = {.start = leaf_start(&shape, at),.count = n,.prior_leaf = was};
 
-				if (level == 0 && before != NULL)
+				if (shape.keyed && shape.v3 == old.v3 && level + 1 < Min(shape.levels, old.levels) &&
+					was >= 0 && was < old.count[0] && n == entry_count(&old, 0, was))
 				{
-					sift_spool_seek(previous->input, leaf_start(&old, was) * sizeof(*before));
-					sift_spool_read(previous->input, before, bytes);
-					prior = before;
+					const void *items = w.leaf != NULL ? w.leaf : node_items(ledger, &shape, pages, 0, at);
+					const void *prior;
+
+					if (before != NULL)
+					{
+						sift_spool_seek(previous->input, leaf_start(&old, was) * sizeof(*before));
+						sift_spool_read(previous->input, before, bytes);
+						prior = before;
+					}
+					else
+						prior = node_items(previous, &old, previous->blocks, 0, was);
+					if (memcmp(items, prior, bytes) == 0)
+					{
+						slice.block = previous->blocks[old.offset[0] + was];
+						slice.reused = true;
+						if (shape.v3 && n > 0)
+						{
+							const SiftDerivedRecord *last = ((const SiftDerivedRecord *) items) + n - 1;
+
+							slice.sep = (DerivedBranchEntry) {
+								.max_src_gen = last->link.src_gen,
+								.max_subkey = sift_derived_record_max_subkey(ledger, last),
+								.child_blk = slice.block,
+								.subtree_records = (uint32) n
+							};
+							seps[shape.offset[0] + at] = slice.sep;
+						}
+#ifdef SIFT_TESTING
+						sift_link_reused++;
+#endif
+						*out = slice.block;
+						continue;
+					}
 				}
-				else
-					prior = node_items(previous, &old, previous->blocks, level, was);
+			}
+			else if (shape.v3)
+			{
+				if (sift_derived_v3_branch_reusable(&shape, &old, pages, previous->blocks, level, at, n))
+				{
+#ifdef SIFT_TESTING
+					sift_link_reused++;
+#endif
+					*out = previous->blocks[old.offset[level] + at];
+					seps[shape.offset[level] + at] = sift_derived_v3_branch_summary(
+						seps + shape.offset[level - 1] + at * shape.fan, n, *out);
+					continue;
+				}
+			}
+			else if (shape.keyed && !old.v3 && level + 1 < Min(shape.levels, old.levels) &&
+					 was >= 0 && was < old.count[level] && n == entry_count(&old, level, was))
+			{
+				const void *items = node_items(ledger, &shape, pages, level, at);
+				const void *prior = node_items(previous, &old, previous->blocks, level, was);
+
 				if (memcmp(items, prior, bytes) == 0)
 				{
 #ifdef SIFT_TESTING
@@ -860,6 +889,9 @@ sift_derived_dir_write(Relation index, const SiftDerivedLedger *ledger, const Si
 				}
 			}
 			*out = pending[nwrites] = sift_uncommitted_guard_alloc_meta(guard, index);
+			if (shape.v3 && level > 0)
+				seps[shape.offset[level] + at] = sift_derived_v3_branch_summary(
+					seps + shape.offset[level - 1] + at * shape.fan, n, *out);
 			ordinals[nwrites] = at;
 			nwrites++;
 			/* The page writer fills a batch backwards. A streamed leaf consumes its input in ordinal order. */

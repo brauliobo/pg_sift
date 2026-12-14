@@ -1,0 +1,25 @@
+\set ECHO none
+v3_caps|2|3|t|t
+compat_refusal|t
+level1_lookup|t|t|t|t|t|t
+level2_lookup|t|t|t|t|t|t|t
+t
+path_local_cow|t|t|t|t|t
+separated_cursor|t|t|t|t|t|t
+t
+resumed_done|t|t|t|t|t|t|t
+legacy_20|20|t|t|t
+t
+upgrade_20_to_23|60|t|t|t
+legacy_21|21|t|t|t|t
+t
+upgrade_21_to_23|60|t|t|t
+legacy_22|22|t|t|t|t
+t
+upgrade_22_to_23|60|t|t|t
+preagg_legacy_22|22|t|t|t
+t
+preagg_upgrade_22_to_23|60|t|t|t
+t
+root_only_validate|t|t|t
+v3_owners|t

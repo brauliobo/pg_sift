@@ -94,8 +94,10 @@ typedef struct SiftDerivedLedger
 #endif
 	bool directory;
 	bool keyed;
+	bool v3;
 	bool has_dv;
 	bool lookup_certified;
+	BlockNumber root_blk;
 	SiftConnStamp certified_lookup[2];
 	SiftDerivedWatermark validated;
 	SiftDerivedResumeCursor resume;
@@ -272,6 +274,13 @@ extern struct SiftBlockSort *sift_derived_sources(Relation base, const SiftPlanS
 extern int sift_derived_ledger_gens(const SiftDerivedLedger *ledger);
 extern void sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPartDesc *part);
 extern int sift_derived_epoch_cmp(const void *a, const void *b);
+extern void sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same);
+
+static inline bool
+sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
+{
+	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3)) != 0;
+}
 extern bool sift_derived_source_current(Relation index, const SiftDerivedBase *base, const SiftDerivedOps *ops, const SiftDerivedLedger *ledger,
 										const SiftDerivedSourcePart *source, const SiftDerivedRecord *old,
 										const SiftDerivedBase *cd_base, const SiftPlanSnapshot *plan, const void *spec);

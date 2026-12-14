@@ -1,0 +1,240 @@
+#include "postgres.h"
+#include "core/bounds.h"
+
+#include "col/f2/derived/ledger_dir_int.h"
+#include "core/page_io.h"
+
+#ifdef SIFT_TESTING
+#include "access/genam.h"
+#include "core/catname.h"
+#include "core/horizon.h"
+#include "core/sql/sql.h"
+#endif
+
+void
+sift_derived_v3_decode_root(Relation index, BlockNumber blk, const GranuleDirPage *page,
+							int nrecords, SiftDerivedLedger *ledger, uint32 *leaves_out)
+{
+	DerivedRootV3 root;
+	const uint8 mode = page->root.link_mode;
+	const uint32 leaves = page->ordinal;
+	const uint32 max_leaves = (uint32) (2 * Max(1, (nrecords + (int) V3_ROOT_LEAF_CAP - 1) / (int) V3_ROOT_LEAF_CAP));
+
+	if (!leaves || leaves > max_leaves || (uint64) leaves * LEAF_CAP < (uint64) nrecords ||
+		mode < SIFT_DERIVED_PART_1TO1 || mode > SIFT_DERIVED_GRANULE_LINKS ||
+		page->root.derived_state < SIFT_DERIVED_BUILDING || page->root.derived_state > SIFT_DERIVED_STALE)
+		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived directory root.", blk);
+	memcpy(&root, page->entries, sizeof(root));
+	if ((root.flags & ~DERIVED_ROOT_V3_KNOWN_FLAGS) != 0 || root.reserved0 != 0 ||
+		root.reserved[0] != 0 || root.reserved[1] != 0 || root.reserved[2] != 0)
+		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived root extension.", blk);
+	ledger->header = page->root;
+	ledger->keyed = true;
+	ledger->v3 = true;
+	ledger->root_blk = blk;
+	ledger->has_dv = (root.flags & DERIVED_ROOT_V3_HAS_DV) != 0;
+	ledger->lookup_certified = (root.flags & DERIVED_ROOT_V3_HAS_LOOKUP_CERT) != 0;
+	if (ledger->lookup_certified)
+		memcpy(ledger->certified_lookup, root.certified_lookup, LOOKUP_CERT_BYTES);
+	if (root.flags & DERIVED_ROOT_V3_HAS_RESUME)
+	{
+		ledger->resume = root.resume;
+		if (!ledger->resume.src_gen)
+			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived resume cursor.", blk);
+	}
+	else
+		ledger->resume = (SiftDerivedResumeCursor) {0};
+	if (root.flags & DERIVED_ROOT_V3_HAS_VALIDATED)
+	{
+		ledger->validated = root.validated;
+		if (ledger->validated.count > MaxAllocSize / sizeof(SiftDerivedEpoch) ||
+			(!ledger->resume.src_gen && ledger->validated.count > (uint32) nrecords) ||
+			(!ledger->validated.count && BlockNumberIsValid(ledger->validated.head)))
+			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 derived validation watermark.", blk);
+	}
+	else
+		ledger->validated = (SiftDerivedWatermark) {0};
+	*leaves_out = leaves;
+}
+
+void
+sift_derived_v3_encode_root(const SiftDerivedLedger *ledger, const SiftDerivedWatermark *validated,
+							DerivedRootV3 *out)
+{
+	memset(out, 0, sizeof(*out));
+	if (validated->version != 0 || validated->count != 0)
+	{
+		out->validated = *validated;
+		out->flags |= DERIVED_ROOT_V3_HAS_VALIDATED;
+	}
+	if (ledger->resume.src_gen != 0)
+	{
+		out->resume = ledger->resume;
+		out->flags |= DERIVED_ROOT_V3_HAS_RESUME;
+	}
+	if (ledger->lookup_certified)
+	{
+		memcpy(out->certified_lookup, ledger->certified_lookup, LOOKUP_CERT_BYTES);
+		out->flags |= DERIVED_ROOT_V3_HAS_LOOKUP_CERT;
+	}
+	if (ledger->has_dv)
+		out->flags |= DERIVED_ROOT_V3_HAS_DV;
+}
+
+void
+sift_derived_v3_check_branch(Relation index, BlockNumber blk, const DerivedBranchEntry *entries,
+							 int n, bool root, int total_records)
+{
+	uint64		sum = 0;
+
+	sift_phase_visit(sift_resource_id(col_derived_v3, v3_check_branch_visits, count));
+
+	for (int i = 0; i < n; i++)
+	{
+		const DerivedBranchEntry *e = &entries[i];
+
+		if (!BlockNumberIsValid(e->child_blk) || e->subtree_records == 0)
+			SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 branch entry.", blk);
+		if (i > 0)
+		{
+			const DerivedBranchEntry *prev = &entries[i - 1];
+
+			if (prev->max_src_gen > e->max_src_gen ||
+				(prev->max_src_gen == e->max_src_gen && prev->max_subkey >= e->max_subkey))
+				SIFT_CORRUPT(index, "Block %u has unordered Format 2.3 branch separators.", blk);
+		}
+		sum += e->subtree_records;
+	}
+	if (root && sum != (uint64) total_records)
+		SIFT_CORRUPT(index, "Block %u has Format 2.3 branch count mismatch.", blk);
+}
+
+void
+sift_derived_v3_read_root_branches(Relation index, BlockNumber root_blk, uint64 gen,
+								   DerivedBranchEntry *out, int n)
+{
+	sift_phase_visit(sift_resource_id(col_derived_v3, v3_read_root_branches_visits, count));
+	PGAlignedBlock image;
+	Buffer		buf = sift_blk_read(index, root_blk, BUFFER_LOCK_SHARE);
+	const GranuleDirPage *page = (const GranuleDirPage *) SiftPageGetData(image.data);
+	const Size	bytes = (Size) n * sizeof(DerivedBranchEntry);
+
+	memcpy(image.data, BufferGetPage(buf), BLCKSZ);
+	UnlockReleaseBuffer(buf);
+	sift_page_expect(index, image.data, root_blk, SIFT_PT_DERIVED_LINK, gen, 0);
+	if (!sift_page_sum_ok(image.data) || page->magic != DERIVED_DIR_V3_MAGIC ||
+		page->n != n || SiftPageGetUsed(image.data) < DIR_HEADER + sizeof(DerivedRootV3) + bytes)
+		SIFT_CORRUPT(index, "Block %u has an invalid Format 2.3 root branch.", root_blk);
+	memcpy(out, page->entries + sizeof(DerivedRootV3), bytes);
+}
+
+DerivedBranchEntry
+sift_derived_v3_branch_summary(const DerivedBranchEntry *children, int n, BlockNumber blk)
+{
+	uint64		total = 0;
+
+	sift_phase_visit(sift_resource_id(col_derived_v3, v3_branch_summary_visits, count));
+	Assert(n > 0);
+	for (int i = 0; i < n; i++)
+		total += children[i].subtree_records;
+	return (DerivedBranchEntry) {
+		.max_src_gen = children[n - 1].max_src_gen,
+		.max_subkey = children[n - 1].max_subkey,
+		.child_blk = blk,
+		.subtree_records = (uint32) total
+	};
+}
+
+bool
+sift_derived_v3_branch_reusable(const DirShape *shape, const DirShape *old, const BlockNumber *pages,
+								const BlockNumber *old_blocks, int level, int at, int n)
+{
+	if (!old->v3 || level + 1 >= Min(shape->levels, old->levels) || at >= old->count[level] ||
+		old->fan != shape->fan)
+		return false;
+	const int	old_n = Min(old->fan, old->count[level - 1] - at * old->fan);
+
+	if (n != old_n)
+		return false;
+	const BlockNumber *cur_children = pages + shape->offset[level - 1] + at * shape->fan;
+	const BlockNumber *old_children = old_blocks + old->offset[level - 1] + at * old->fan;
+
+	return memcmp(cur_children, old_children, (Size) n * sizeof(BlockNumber)) == 0;
+}
+
+const SiftDerivedRecord *
+sift_derived_v3_cursor_find(SiftDerivedCursor *cursor, const SiftDerivedLedger *ledger,
+							uint64 gen, uint32 granule, SiftDerivedRecord *result,
+							void (*load_child)(SiftDerivedCursor *cursor,
+											   const SiftDerivedLedger *ledger,
+											   BlockNumber blk, int level, int at))
+{
+	int			at = 0;
+
+	sift_phase_visit(sift_resource_id(col_derived_v3, v3_cursor_find_visits, count));
+	for (int level = cursor->shape.levels - 1; level >= 1; level--)
+	{
+		const DerivedBranchEntry *entries = cursor->branch.v3[level - 1];
+		const int	n = cursor->branch_n[level - 1];
+		int			lo = 0;
+		int			hi = n;
+
+		while (lo < hi)
+		{
+			const int	mid = lo + (hi - lo) / 2;
+			const DerivedBranchEntry *e = &entries[mid];
+
+			if (e->max_src_gen < gen || (e->max_src_gen == gen && e->max_subkey < (uint64) granule))
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+		if (lo == n)
+			return NULL;
+		at = at * cursor->shape.fan + lo;
+		if (cursor->ordinal[level - 1] != at)
+			load_child(cursor, ledger, entries[lo].child_blk, level - 1, at);
+	}
+	return sift_derived_cursor_leaf_bsearch(cursor, ledger, gen, granule, result);
+}
+
+#ifdef SIFT_TESTING
+PG_FUNCTION_INFO_V1(sift_test_derived_v3_state);
+
+Datum
+sift_test_derived_v3_state(PG_FUNCTION_ARGS)
+{
+	Relation	index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	bool		guarded = sift_horizon_read_guard(index);
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftDerivedLedger ledger = {0};
+	int			levels = 0;
+	int			nleaves = 0;
+
+	if (sift_derived_meta_has_dir(&meta))
+	{
+		SiftDerivedCursor *cursor = sift_derived_cursor_open(index, &meta, &ledger);
+
+		levels = cursor->shape.levels;
+		nleaves = cursor->shape.count[0];
+		pfree(cursor);
+	}
+	else
+		sift_derived_ledger_read(index, &meta, &ledger, true);
+	sift_horizon_read_unguard(index, guarded);
+	index_close(index, AccessShareLock);
+
+	Datum		values[] = {
+		BoolGetDatum(ledger.v3),
+		Int32GetDatum(levels),
+		Int32GetDatum(nleaves),
+		Int64GetDatum((int64) ledger.validated.version),
+		Int32GetDatum((int32) ledger.validated.count),
+		Int64GetDatum((int64) ledger.resume.src_gen),
+		Int32GetDatum((int32) ledger.resume.granule)
+	};
+	bool		nulls[lengthof(values)] = {0};
+
+	return sift_result_row(fcinfo, values, nulls);
+}
+#endif

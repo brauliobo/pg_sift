@@ -113,7 +113,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	guarded = sift_horizon_read_guard(derived);
 	meta = sift_col_meta_read(derived);
 	stored->granularity = sift_preagg_index_granularity(derived);
-	if (stored->granularity != SIFT_PREAGG_GLOBAL && (meta.common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR))
+	if (stored->granularity != SIFT_PREAGG_GLOBAL && sift_derived_meta_has_dir(&meta))
 		stored->cursor = sift_derived_cursor_open(derived, &meta, &stored->ledger);
 	else
 		sift_derived_ledger_read(derived, &meta, &stored->ledger, false);

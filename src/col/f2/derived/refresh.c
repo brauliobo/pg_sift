@@ -363,6 +363,8 @@ static bool
 checked_epochs(Relation index, Relation base, const SiftDerivedOps *ops, const SiftPlanSnapshot *plan,
 			   const SiftDerivedLedger *previous, SiftDerivedLedger *check)
 {
+	if (!previous->v3 || previous->resume.src_gen != 0)
+		return false;
 	if (sift_derived_track_col_delta(index, ops, &previous->header))
 	{
 		if (plan->tails == NULL)
@@ -373,8 +375,7 @@ checked_epochs(Relation index, Relation base, const SiftDerivedOps *ops, const S
 	}
 	if (!previous->has_dv && previous->validated.version && previous->validated.version == plan->manifest_version)
 		return true;
-	capture_epochs(base, plan, check);
-	return sift_derived_epochs_current(index, previous, check);
+	return (capture_epochs(base, plan, check), sift_derived_epochs_current(index, previous, check));
 }
 
 static bool
@@ -614,7 +615,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		if (plan != NULL && same && same_mode && populate && previous.header.derived_state == SIFT_DERIVED_READY && ops->build == NULL &&
 			(current || l1_parts_current(heap, index, base, ops, &previous, plan, true)))
 		{
-			if (!current && (!previous.keyed || previous.resume.src_gen != 0 ||
+			if (!current && (!previous.v3 || previous.resume.src_gen != 0 ||
 				previous.validated.count != build->ledger.validated.count ||
 				(previous.validated.count &&
 				 memcmp(previous.epochs, build->ledger.epochs, previous.validated.count * sizeof(*previous.epochs)))))
@@ -690,8 +691,7 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					memcmp(&build->ledger.resume, &previous.resume, sizeof(previous.resume)) != 0 ||
 					(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
 					 (ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));
-				if (!header->synced_base_manifest_version || header->derived_state != SIFT_DERIVED_READY)
-					build->ledger.validated = (SiftDerivedWatermark) {0};
+				sift_derived_preserve_validated(&build->ledger, &previous, same);
 				if (changed && build->publication_cost > 0 && !build->publication_admitted &&
 					!sift_maint_step_can_write_est(sift_f2_step_budget(), build->publication_cost, true))
 				{

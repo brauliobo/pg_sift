@@ -648,6 +648,11 @@ col.derived.stream|retire_records.visits|count|observed|col_derived/stream
 col.derived.stream|retirement_diff.visits|count|observed|col_derived/stream
 col.derived.stream|source_record.visits|count|observed|col_derived/stream
 col.derived.stream|write_epochs.visits|count|observed|col_derived/stream
+col.derived.v3|cursor_leaf_bsearch.visits|count|observed|col_derived/v3
+col.derived.v3|v3_branch_summary.visits|count|observed|col_derived/v3
+col.derived.v3|v3_check_branch.visits|count|observed|col_derived/v3
+col.derived.v3|v3_cursor_find.visits|count|observed|col_derived/v3
+col.derived.v3|v3_read_root_branches.visits|count|observed|col_derived/v3
 col.dictionary.decode|read_str_dict.visits|count|observed|col_dictionary/decode
 col.dictionary.decode|str_chunks.visits|count|observed|col_dictionary/decode
 col.granule.refresh|append_source.visits|count|observed|col_granule/state
@@ -1509,6 +1514,11 @@ col.derived.stream|retire_records.visits|count|
 col.derived.stream|retirement_diff.visits|count|
 col.derived.stream|source_record.visits|count|
 col.derived.stream|write_epochs.visits|count|
+col.derived.v3|cursor_leaf_bsearch.visits|count|
+col.derived.v3|v3_branch_summary.visits|count|
+col.derived.v3|v3_check_branch.visits|count|
+col.derived.v3|v3_cursor_find.visits|count|
+col.derived.v3|v3_read_root_branches.visits|count|
 col.dictionary.decode|read_str_dict.visits|count|
 col.dictionary.decode|str_chunks.visits|count|
 col.granule.refresh|append_source.visits|count|

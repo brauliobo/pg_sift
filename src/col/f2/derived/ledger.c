@@ -90,7 +90,7 @@ sift_derived_ledger_first(Relation index, const SiftColMetaPageData *meta, SiftD
 	*header = (SiftDerivedLinkHeader) {0};
 	if (blk == InvalidBlockNumber)
 		return false;
-	if (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR)
+	if (sift_derived_meta_has_dir(meta))
 	{
 		SiftDerivedLedger ledger = {0};
 
@@ -181,7 +181,7 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	*ledger = (SiftDerivedLedger) {0};
 	if (blk == InvalidBlockNumber)
 		return;
-	if (header_only && !(meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR))
+	if (header_only && !sift_derived_meta_has_dir(meta))
 	{
 		sift_derived_ledger_first(index, meta, &ledger->header, NULL);
 		return;
@@ -190,7 +190,7 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 		ledger->input = sift_spool_begin();
 	if (!header_only && index->rd_rel->relam == sift_catalog()->preagg_am)
 		ledger->verdict = sift_preagg_verdict(index);
-	if (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR)
+	if (sift_derived_meta_has_dir(meta))
 	{
 		sift_derived_dir_read(index, meta, ledger, header_only, NULL);
 		if (ledger->verdict != NULL)
@@ -522,10 +522,13 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		BlockNumber *blocks = NULL;
 		int nblocks = 0;
 		bool directory = index->rd_rel->relam != sift_catalog()->scope_am;
+		bool v3 = directory;
 
 #ifdef SIFT_TESTING
 		if (ledger->legacy == 20)
-			directory = false;
+			directory = v3 = false;
+		else if (ledger->legacy != 0)
+			v3 = false;
 #endif
 
 		SiftBlockSort *diff = retirement_diff(ledger, previous);
@@ -539,8 +542,15 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		Page        page = sift_xlog_register(&x, buf, 0);
 		SiftColMetaPageData *meta = SIFT_COL_META(page);
 
-		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS);
-		if (directory)
+		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
+									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS);
+		if (v3)
+		{
+			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
+			if (meta->common.format_minor < SIFT_F2_FMT_2_3)
+				meta->common.format_minor = SIFT_F2_FMT_2_3;
+		}
+		else if (directory)
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;
 		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_RANGES;
@@ -804,6 +814,21 @@ sift_derived_epoch_add(SiftDerivedLedger *ledger, uint32 part_id, const SiftPart
 }
 
 void
+sift_derived_preserve_validated(SiftDerivedLedger *next, const SiftDerivedLedger *previous, bool same)
+{
+	if (next->header.synced_base_manifest_version && next->header.derived_state == SIFT_DERIVED_READY)
+		return;
+	if (same && next->header.derived_state == SIFT_DERIVED_READY && previous->v3 && previous->validated.version != 0)
+	{
+		next->validated = previous->validated;
+		next->epochs = previous->epochs;
+		next->has_dv = previous->has_dv;
+	}
+	else
+		next->validated = (SiftDerivedWatermark) {0};
+}
+
+void
 sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previous, SiftDerivedBuild *build,
 							   SiftSpool *pending)
 {
@@ -913,8 +938,8 @@ sift_test_derived_format(PG_FUNCTION_ARGS)
 	SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLedger ledger;
 
-	if (index->rd_rel->relam != sift_catalog()->proj_am)
-		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("expected a projection")));
+	if (index->rd_rel->relam != sift_catalog()->proj_am && index->rd_rel->relam != sift_catalog()->preagg_am)
+		ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("expected a projection or preaggregate")));
 	sift_derived_ledger_read(index, &meta, &ledger, false);
 	if (legacy)
 	{
@@ -929,6 +954,6 @@ sift_test_derived_format(PG_FUNCTION_ARGS)
 		sift_derived_ledger_read(index, &meta, &ledger, false);
 	}
 	index_close(index, ShareUpdateExclusiveLock);
-	PG_RETURN_INT32(ledger.keyed ? 60 : ledger.directory ? 21 : 20);
+	PG_RETURN_INT32(ledger.v3 ? 60 : ledger.keyed ? 22 : ledger.directory ? 21 : 20);
 }
 #endif

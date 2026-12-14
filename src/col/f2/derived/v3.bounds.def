@@ -1,0 +1,44 @@
+{
+  "operation": "col.derived",
+  "feature": "Format 2.3 derived directory V3",
+  "variant": "v3",
+  "entry": "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_cursor_find",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "v3",
+  "phase": "v3",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/derived/ledger_dir_int.h@sift_derived_cursor_leaf_bsearch",
+    "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_branch_summary",
+    "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_check_branch",
+    "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_cursor_find",
+    "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_read_root_branches"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_cursor_find",
+  "sites": {
+    "cursor_leaf_bsearch.visits": "col/f2/derived/ledger_dir_int.h@sift_derived_cursor_leaf_bsearch",
+    "v3_branch_summary.visits": "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_branch_summary",
+    "v3_check_branch.visits": "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_check_branch",
+    "v3_cursor_find.visits": "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_cursor_find",
+    "v3_read_root_branches.visits": "col/f2/derived/ledger_dir_v3.c@sift_derived_v3_read_root_branches"
+  },
+  "resources": [
+    ["cursor_leaf_bsearch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["v3_branch_summary.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["v3_check_branch.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["v3_cursor_find.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["v3_read_root_branches.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_derived/v3",
+  "fixture": "test/sql/col/f2/f23_derived_dir_v3.sql",
+  "path": "Format 2.3 derived directory lookup and COW",
+  "oracle": "exact query results",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}
