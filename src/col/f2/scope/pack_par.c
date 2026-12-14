@@ -961,6 +961,9 @@ sift_scope_pack_opt_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 r
 				ents[i].comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
 			}
 		}
+		if (out->mark != NULL && out->len > base_off + ents[i].blob_off)
+			out->mark(out->arg, base_off + ents[i].blob_off,
+					  out->len - (base_off + ents[i].blob_off), SEC_SCOPE_COW_CHUNK);
 	}
 	sift_scope_write(out, ents, (uint64) cnt * sizeof(ScopeOptSubEntry));
 	sift_scope_write(out, &cnt, sizeof(cnt));

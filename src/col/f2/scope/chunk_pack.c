@@ -649,21 +649,18 @@ ctree_pack_impl(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			em_sec_len = dir[i].len;
 			have_em = true;
 		}
-		if (dir[i].tag == SEC_SCOPE_MEMBER_KEYS && out->mark != NULL && have_em)
-			pair_data = dir[i].off + sizeof(SiftEntRouteHeader);
+		if (out->mark != NULL && have_em &&
+			((dir[i].tag == SEC_SCOPE_MEMBER_KEYS) ||
+			 (dir[i].tag == SEC_SCOPE_PAIR_CKPT_V2 && dir[i].len >= sizeof(SiftPairCkptV2Hdr))))
+			pair_data = dir[i].off + (dir[i].tag == SEC_SCOPE_PAIR_CKPT_V2 ? sizeof(SiftPairCkptV2Hdr) : sizeof(SiftEntRouteHeader));
 		if ((dir[i].tag == SEC_SCOPE_ENT_ROUTE || dir[i].tag == SEC_SCOPE_MEMBER_KEYS ||
 			 dir[i].tag == SEC_SCOPE_PAIR_CKPT_V2 || dir[i].tag == SEC_SCOPE_MEMBER_POSTINGS ||
 			 dir[i].tag == SEC_SCOPE_PART_CONTRIB || dir[i].tag == SEC_SCOPE_KEY_PART_ROUTE ||
 			 dir[i].tag == SEC_SCOPE_PART_CUBES) && !have_route)
-		{
-			route_start = dir[i].off;
-			have_route = true;
-		}
-		if ((dir[i].tag == SEC_SCOPE_PART_CONTRIB || dir[i].tag == SEC_SCOPE_KEY_PART_ROUTE) && pair_data != 0)
-		{
-			route_start = dir[i].off;
-			have_route = true;
-		}
+			route_start = dir[i].off, have_route = true;
+		if ((dir[i].tag == SEC_SCOPE_MEMBER_POSTINGS || dir[i].tag == SEC_SCOPE_PART_CONTRIB ||
+			 dir[i].tag == SEC_SCOPE_KEY_PART_ROUTE) && pair_data != 0 && route_start < pair_data)
+			route_start = dir[i].off, have_route = true;
 		if (dir[i].tag == SEC_SCOPE_DSET_STREAMS)
 			dset_rng = (ScopePackedRange) {.raw_off = dir[i].off, .raw_len = dir[i].len};
 		if (dir[i].tag == SEC_SCOPE_LAZY_GROUPS)

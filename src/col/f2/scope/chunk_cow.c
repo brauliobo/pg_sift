@@ -243,10 +243,51 @@ same_payload(ScopeChunkReader *old, const ScopeCowSpan *s, const CowInput *src)
 	return true;
 }
 
-static SiftPartDesc
-write_payload(Relation rel, SiftDerivedBuild *build, uint16 tag, uint64 len, CowInput *src)
+typedef struct CowBatchInput
 {
-	SiftSecInput sec = {.tag = tag,.flags = SIFT_SEC_FLAG_REQUIRED,.len = len,.fill = read_input,.fill_arg = src};
+	const SiftScopeWrite *packed;
+	const ScopeCowDir *dir;
+	const uint32 *idxs;
+	uint32		n;
+	uint32		cur;
+	uint64		cur_off;
+} CowBatchInput;
+
+static void
+read_batch(void *arg, uint64 off, uint64 len, char *dst)
+{
+	CowBatchInput *b = arg;
+
+	if (off < b->cur_off)
+	{
+		b->cur = 0;
+		b->cur_off = 0;
+	}
+	while (len > 0)
+	{
+		const ScopeCowSpan *s = &b->dir->spans[b->idxs[b->cur]];
+		uint64		in_span,
+					take;
+
+		while (b->cur_off + s->len <= off)
+		{
+			b->cur_off += s->len;
+			Assert(b->cur + 1 < b->n);
+			s = &b->dir->spans[b->idxs[++b->cur]];
+		}
+		in_span = off - b->cur_off;
+		take = Min(len, s->len - in_span);
+		b->packed->read(b->packed->arg, s->off + in_span, take, dst);
+		off += take;
+		len -= take;
+		dst += take;
+	}
+}
+
+static SiftPartDesc
+write_payload(Relation rel, SiftDerivedBuild *build, uint16 tag, uint64 len, CowBatchInput *src)
+{
+	SiftSecInput sec = {.tag = tag,.flags = SIFT_SEC_FLAG_REQUIRED,.len = len,.fill = read_batch,.fill_arg = src};
 	SiftPartIn in = {.part_gen = sift_manifest_new_gen(rel, 1),.granule_rows = SIFT_GRANULE_ROWS,.sections = &sec,.nsections = 1,.inline_extent_cap = -1,
 		.min_xid = sift_xid_to_fxid(FrozenTransactionId),.max_xid = sift_xid_to_fxid(FrozenTransactionId),.bulk_tail = true};
 	SiftPartDesc d;
@@ -255,7 +296,7 @@ write_payload(Relation rel, SiftDerivedBuild *build, uint16 tag, uint64 len, Cow
 	{
 		char	   *bytes = palloc(len);
 
-		read_input(src, 0, len, bytes);
+		read_batch(src, 0, len, bytes);
 		sec.data = bytes;
 		sec.fill = NULL;
 	}
@@ -282,23 +323,36 @@ copy_local(const SiftScopeWrite *packed, SiftScopeWrite *local, uint64 from, uin
 	}
 }
 
-static uint32
-plan_payloads(ScopeCowDir *dir, uint32 first, uint64 *len)
+#define SIFT_SCOPE_COW_TAGS (SEC_SCOPE_COW_MM - SEC_SCOPE_COW_CHUNK + 1)
+
+static void
+flush_batch(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir,
+			uint16 tag, const uint32 *idxs, uint32 nb, uint64 len)
 {
-	const ScopeCowSpan *head = &dir->spans[first];
-	uint32		i = first + 1;
+	CowBatchInput input = {.packed = packed,.dir = dir,.idxs = idxs,.n = nb};
+	const SiftPartDesc d = write_payload(rel, build, tag, len, &input);
+	uint64		part_off = 0;
 
-	*len = head->len;
-	for (; i < dir->n; i++)
+	for (uint32 k = 0; k < nb; k++)
 	{
-		const ScopeCowSpan *s = &dir->spans[i];
+		ScopeCowSpan *s = &dir->spans[idxs[k]];
 
-		if (s->part_gen != 0 || s->tag != head->tag || s->off != head->off + *len ||
-			s->len > SIFT_SCOPE_COW_TARGET_PACKED - *len)
-			break;
-		*len += s->len;
+		s->part_gen = d.part_gen;
+		s->part_bytes = d.nbytes;
+		s->header_blk = d.header_blk;
+		s->part_off = (uint32) part_off;
+		s->part_slot = idxs[0];
+		s->part_len = len;
+		part_off += s->len;
 	}
-	return i;
+}
+
+static uint64
+batch_cost(Relation rel, uint64 len)
+{
+	const uint32 room = SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry));
+
+	return sift_part_write_cost(rel, MAXALIGN(len) <= room ? 0 : SIFT_PAYLOAD_PAGES(len), room / sizeof(SiftExtent));
 }
 
 ScopeCowDir *
@@ -346,18 +400,29 @@ sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader
 		}
 	}
 	copy_local(packed, local, at, packed->len);
-	for (uint32 i = 0; i < dir->n;)
 	{
-		uint64		len;
-		const uint32 room = SIFT_PAGE_PAYLOAD - MAXALIGN(sizeof(SiftPartHeaderData) + sizeof(SiftSecDirEntry));
+		uint64		pending[SIFT_SCOPE_COW_TAGS] = {0};
 
-		if (dir->spans[i].part_gen != 0)
+		for (uint32 i = 0; i < dir->n; i++)
 		{
-			i++;
-			continue;
+			const ScopeCowSpan *s = &dir->spans[i];
+			uint32		t;
+
+			if (s->part_gen != 0)
+				continue;
+			Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
+			t = s->tag - SEC_SCOPE_COW_CHUNK;
+			if (pending[t] > 0 && (pending[t] >= SIFT_SCOPE_COW_TARGET_PACKED ||
+								   s->len > SIFT_SCOPE_COW_TARGET_PACKED - pending[t]))
+			{
+				*cost += batch_cost(rel, pending[t]);
+				pending[t] = 0;
+			}
+			pending[t] += s->len;
 		}
-		i = plan_payloads(dir, i, &len);
-		*cost += sift_part_write_cost(rel, MAXALIGN(len) <= room ? 0 : SIFT_PAYLOAD_PAGES(len), room / sizeof(SiftExtent));
+		for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
+			if (pending[t] > 0)
+				*cost += batch_cost(rel, pending[t]);
 	}
 	if (prior != NULL)
 	{
@@ -370,32 +435,38 @@ sift_scope_cow_plan(Relation rel, const SiftScopeWrite *packed, ScopeChunkReader
 void
 sift_scope_cow_write(Relation rel, SiftDerivedBuild *build, const SiftScopeWrite *packed, ScopeCowDir *dir)
 {
-	for (uint32 i = 0; i < dir->n;)
+	uint32	   *idxs[SIFT_SCOPE_COW_TAGS];
+	uint32		nb[SIFT_SCOPE_COW_TAGS] = {0};
+	uint64		len[SIFT_SCOPE_COW_TAGS] = {0};
+
+	if (dir->n == 0)
+		return;
+	for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
+		idxs[t] = palloc_array(uint32, dir->n);
+	for (uint32 i = 0; i < dir->n; i++)
 	{
-		const ScopeCowSpan *head = &dir->spans[i];
-		uint64		len;
+		const ScopeCowSpan *s = &dir->spans[i];
+		uint32		t;
 
-		if (head->part_gen != 0)
-		{
-			i++;
+		if (s->part_gen != 0)
 			continue;
-		}
-		const uint32 first = i;
-		const uint32 end = plan_payloads(dir, i, &len);
-		CowInput input = {packed, head->off};
-		const SiftPartDesc d = write_payload(rel, build, head->tag, len, &input);
-
-		for (; i < end; i++)
+		Assert(s->tag >= SEC_SCOPE_COW_CHUNK && s->tag <= SEC_SCOPE_COW_MM);
+		t = s->tag - SEC_SCOPE_COW_CHUNK;
+		if (nb[t] > 0 && (len[t] >= SIFT_SCOPE_COW_TARGET_PACKED ||
+						  s->len > SIFT_SCOPE_COW_TARGET_PACKED - len[t]))
 		{
-			ScopeCowSpan *s = &dir->spans[i];
-
-			s->part_gen = d.part_gen;
-			s->part_bytes = d.nbytes;
-			s->header_blk = d.header_blk;
-			s->part_off = (uint32) (s->off - head->off);
-			s->part_slot = first;
-			s->part_len = len;
+			flush_batch(rel, build, packed, dir, s->tag, idxs[t], nb[t], len[t]);
+			nb[t] = 0;
+			len[t] = 0;
 		}
+		idxs[t][nb[t]++] = i;
+		len[t] += s->len;
+	}
+	for (uint32 t = 0; t < SIFT_SCOPE_COW_TAGS; t++)
+	{
+		if (nb[t] > 0)
+			flush_batch(rel, build, packed, dir, (uint16) (SEC_SCOPE_COW_CHUNK + t), idxs[t], nb[t], len[t]);
+		pfree(idxs[t]);
 	}
 }
 
