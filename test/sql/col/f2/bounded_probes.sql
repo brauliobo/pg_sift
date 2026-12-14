@@ -43,6 +43,9 @@ INSERT INTO access_keys VALUES (NULL, 2, 1), (NULL, 4, 1), (1, NULL, 1);
 CREATE INDEX by_team ON facts USING sift_col (id, member, day, amount)
     WITH (scope = 'grp: member -> access_keys(member, grp) | access_keys(team, grp) via memberships(team, member)');
 SELECT 'two hop', count(*) = 4096, sum(rows) = 8193 FROM sift._test_f2_scope_keys('by_team', 0, NULL);
+SELECT 'groups', count(*) = 4, bool_and(backend_visits > 0) FILTER (WHERE resource_id <> 'probe_via.visits')
+FROM sift._test_phases() WHERE phase_id = 'scope.pair.join' AND unit = 'count'
+    AND resource_id IN ('next_group.visits', 'emit_keys.visits', 'join_via.visits', 'probe_via.visits');
 DROP INDEX by_team;
 DROP TABLE access_keys, memberships;
 CREATE TABLE items (id int, payload text) WITH (fillfactor = 10);
@@ -56,6 +59,8 @@ SELECT sift._test_f2_plan_tail_hydrations() AS tails \gset
 BEGIN;
 SELECT pg_stat_get_xact_blocks_fetched('items'::regclass) AS reads \gset
 INSERT INTO items VALUES (6000, 'new'), (4500, 'gap');
+SELECT 'parts', backend_visits > 0 FROM sift._test_phases()
+WHERE phase_id = 'col.unique.probe' AND resource_id = 'candidate_parts.visits' AND unit = 'count';
 SELECT 'visits', sift._test_f2_plan_tail_hydrations() - :tails BETWEEN 1 AND 2;
 SELECT 'pruned', pg_stat_get_xact_blocks_fetched('items'::regclass) - :reads < 32;
 COMMIT;
@@ -79,6 +84,9 @@ CREATE TABLE samples (id int PRIMARY KEY, amount int) USING sift_table;
 INSERT INTO samples SELECT i, i FROM generate_series(1, 512) i;
 UPDATE samples SET amount = -amount WHERE id % 4 = 0;
 VACUUM FREEZE samples;
+SELECT 'hosts', count(*) = 4, bool_and(backend_visits > 0)
+FROM sift._test_phases() WHERE phase_id = 'col.compact.hosts' AND unit = 'count'
+    AND resource_id IN ('add_group_ex.visits', 'match_hosts.visits', 'plan_strays.visits', 'strays_of.visits');
 SELECT 'rewrites', count(*) = 512, sum(amount) = 65280 FROM samples;
 DROP TABLE samples;
 DROP EXTENSION pg_sift_test, pg_sift;

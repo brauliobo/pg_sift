@@ -3630,10 +3630,8 @@ col/f2/compact/plan.c	allocate loop	sift_compact_candidates sift_compact_should_
 col/f2/compact/plan.c	allocate loop*2	should_reorder_sorted
 col/f2/compact/plan.c	allocate loop*3	plan_join
 col/f2/compact/plan.c	allocate*2 loop	plan_l2_tiered
-col/f2/compact/plan.c	allocate*2 loop*4	add_group_ex
-col/f2/compact/plan.c	allocate*3 loop	strays_of
-col/f2/compact/plan.c	loop	component_end fit_budget hosts overlaps_group part_is_stray plan_l2_small settled_bytes
-col/f2/compact/plan.c	loop*2	plan_bucket plan_strays sift_compact_group_l0
+col/f2/compact/plan.c	loop	component_end fit_budget plan_l2_small settled_bytes
+col/f2/compact/plan.c	loop*2	plan_bucket sift_compact_group_l0
 col/f2/compact/ranges.c	allocate*2	sift_compact_ranges_begin
 col/f2/compact/reorder.c	allocate loop*3	sift_compact_reorder_next
 col/f2/compact/reorder.c	allocate*4	sift_compact_reorder_begin
@@ -4878,11 +4876,9 @@ col/f2/scope/tid_memo.c	allocate loop*2	push_unmatched resolve
 col/f2/scope/tid_memo.c	allocate*2 loop*3	sift_f2s_tid_granules
 col/f2/scope/tid_memo.c	loop	memo_find pair_at
 col/f2/scope/twohop.c	allocate	sift_f2s_pairs_array
-col/f2/scope/twohop.c	allocate loop*2	sorted_map
 col/f2/scope/twohop.c	allocate*2	probe_collect
-col/f2/scope/twohop.c	allocate*2 loop*4	join_via
-col/f2/scope/twohop.c	loop	emit_group probe_keys prober_cached prober_key read_predicate scan_pairs sift_f2s_read_members
-col/f2/scope/twohop.c	loop*2	distinct_keys probe_via sift_f2s_load_pairs
+col/f2/scope/twohop.c	loop	probe_keys prober_cached prober_key read_predicate scan_pairs sift_f2s_read_members
+col/f2/scope/twohop.c	loop*2	sift_f2s_load_pairs
 col/f2/scope/unnamed.c	loop	unnamed_find unnamed_subxact_end unnamed_xact_end
 col/f2/sink/ext.c	allocate	granule_tags sift_f2_pull_no_layout zero_layout
 col/f2/sink/ext.c	allocate loop	begin_granule begin_layout begin_part begin_slab elem_rows finish_live

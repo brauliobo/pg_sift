@@ -506,6 +506,10 @@ col.build.validate|copy_slab_page.visits|count|observed|col_build/validate
 col.build.validate|f2_validate_concurrent.visits|count|observed|col_build/validate
 col.build.validate|plan_validation.visits|count|observed|col_build/validate
 col.build.validate|visit_slab_page.visits|count|observed|col_build/validate
+col.compact.hosts|add_group_ex.visits|count|observed|col_compact/hosts
+col.compact.hosts|match_hosts.visits|count|observed|col_compact/hosts
+col.compact.hosts|plan_strays.visits|count|observed|col_compact/hosts
+col.compact.hosts|strays_of.visits|count|observed|col_compact/hosts
 col.compact.plan|attach_l2_overlaps.visits|count|observed|col_compact/plan
 col.compact.plan|compact_plan_all_cut.visits|count|observed|col_compact/plan
 col.compact.plan|compact_pressure_target.visits|count|observed|col_compact/plan
@@ -702,6 +706,7 @@ col.tier.read|verify_batch.visits|count|observed|col_tier/read
 col.tier.sweep|mark_exists.visits|count|observed|col_tier/sweep
 col.tier.sweep|sweep_store.visits|count|observed|col_tier/sweep
 col.unique.fold|refresh_refs.visits|count|observed|col_unique/fold
+col.unique.probe|candidate_parts.visits|count|observed|col_unique/probe
 col.unnest.schedule|par_morsel_stream.visits|count|observed|col_unnest/schedule
 col.unnest.schedule|par_plan_stream.visits|count|observed|col_unnest/schedule
 core.cache.snapshot|admit_directory.visits|count|observed|core_cache/snapshot
@@ -887,6 +892,10 @@ scope.merge.keys|merge_key_range.visits|count|observed|scope_merge/keys
 scope.merge.keys|sec_win_read.visits|count|observed|scope_merge/keys
 scope.merge.keys|win_excl_read.visits|count|observed|scope_merge/keys
 scope.merge.keys|win_l1_read.visits|count|observed|scope_merge/keys
+scope.pair.join|emit_keys.visits|count|observed|scope_pair/join
+scope.pair.join|join_via.visits|count|observed|scope_pair/join
+scope.pair.join|next_group.visits|count|observed|scope_pair/join
+scope.pair.join|probe_via.visits|count|observed|scope_pair/join
 scope.pair.probe|close_pages.visits|count|observed|scope_pair/probe
 scope.pair.probe|drop_files.visits|count|observed|scope_pair/probe
 scope.pair.probe|ent_route_write_pairs.visits|count|observed|scope_pair/probe
@@ -994,7 +1003,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(625 rows)
+(634 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1148,6 +1157,10 @@ col.build.validate|copy_slab_page.visits|count|
 col.build.validate|f2_validate_concurrent.visits|count|
 col.build.validate|plan_validation.visits|count|
 col.build.validate|visit_slab_page.visits|count|
+col.compact.hosts|add_group_ex.visits|count|
+col.compact.hosts|match_hosts.visits|count|
+col.compact.hosts|plan_strays.visits|count|
+col.compact.hosts|strays_of.visits|count|
 col.compact.plan|attach_l2_overlaps.visits|count|
 col.compact.plan|compact_plan_all_cut.visits|count|
 col.compact.plan|compact_pressure_target.visits|count|
@@ -1344,6 +1357,7 @@ col.tier.read|verify_batch.visits|count|
 col.tier.sweep|mark_exists.visits|count|
 col.tier.sweep|sweep_store.visits|count|
 col.unique.fold|refresh_refs.visits|count|
+col.unique.probe|candidate_parts.visits|count|
 col.unnest.schedule|par_morsel_stream.visits|count|
 col.unnest.schedule|par_plan_stream.visits|count|
 core.cache.snapshot|admit_directory.visits|count|
@@ -1529,6 +1543,10 @@ scope.merge.keys|merge_key_range.visits|count|
 scope.merge.keys|sec_win_read.visits|count|
 scope.merge.keys|win_excl_read.visits|count|
 scope.merge.keys|win_l1_read.visits|count|
+scope.pair.join|emit_keys.visits|count|
+scope.pair.join|join_via.visits|count|
+scope.pair.join|next_group.visits|count|
+scope.pair.join|probe_via.visits|count|
 scope.pair.probe|close_pages.visits|count|
 scope.pair.probe|drop_files.visits|count|
 scope.pair.probe|ent_route_write_pairs.visits|count|
@@ -1636,7 +1654,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(625 rows)
+(634 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

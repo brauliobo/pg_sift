@@ -185,6 +185,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_table_delta_lookup_col_delta_index_pages_visits:
 		case SIFT_RESOURCE_table_delta_lookup_col_delta_point_visits:
 		case SIFT_RESOURCE_table_delta_lookup_visit_page_visits:
+		case SIFT_RESOURCE_col_compact_hosts_add_group_ex_visits:
+		case SIFT_RESOURCE_col_compact_hosts_plan_strays_visits:
+		case SIFT_RESOURCE_col_compact_hosts_strays_of_visits:
+		case SIFT_RESOURCE_col_compact_hosts_match_hosts_visits:
 		case SIFT_RESOURCE_col_compact_plan_compact_write_slice_visits:
 		case SIFT_RESOURCE_col_compact_plan_run_share_visits:
 		case SIFT_RESOURCE_col_compact_plan_share_directories_visits:
@@ -371,6 +375,10 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_refresh_incremental_map_key_visits:
 		case SIFT_RESOURCE_scope_refresh_incremental_f2s_maps_append_visits:
 		case SIFT_RESOURCE_scope_refresh_incremental_f2s_merge_pairs_visits:
+		case SIFT_RESOURCE_scope_pair_join_next_group_visits:
+		case SIFT_RESOURCE_scope_pair_join_emit_keys_visits:
+		case SIFT_RESOURCE_scope_pair_join_join_via_visits:
+		case SIFT_RESOURCE_scope_pair_join_probe_via_visits:
 		case SIFT_RESOURCE_scope_members_lookup_member_pairs_visits:
 		case SIFT_RESOURCE_scope_members_lookup_f1_scope_key_members_visits:
 		case SIFT_RESOURCE_scope_members_lookup_f2s_read_members_visits:
@@ -473,6 +481,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_tier_read_scatter_chunk_visits:
 		case SIFT_RESOURCE_col_tier_sweep_sweep_store_visits:
 		case SIFT_RESOURCE_col_tier_sweep_mark_exists_visits:
+		case SIFT_RESOURCE_col_unique_probe_candidate_parts_visits:
 		case SIFT_RESOURCE_col_unique_fold_refresh_refs_visits:
 		case SIFT_RESOURCE_col_dictionary_decode_read_str_dict_visits:
 		case SIFT_RESOURCE_col_dictionary_decode_str_chunks_visits:

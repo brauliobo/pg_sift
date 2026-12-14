@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `a86bc51db55dd8c81f3297877b80dee2e697bbc663db8000c39c943bff9b45b8`.
+Schema 1, `aff0248a99fd185be8a0e72afc8a0502586986d3b4fc52004106f9c19a02ff50`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -414,6 +414,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `table.delta.lookup` | `col_delta_index_pages.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_index_pages` | `table_delta/lookup` |
 | `table.delta.lookup` | `col_delta_point.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@sift_col_delta_point` | `table_delta/lookup` |
 | `table.delta.lookup` | `visit_page.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/point.c@visit_page` | `table_delta/lookup` |
+| `col.compact.hosts` | `add_group_ex.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@add_group_ex` | `col_compact/hosts` |
+| `col.compact.hosts` | `plan_strays.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/plan.c@plan_strays` | `col_compact/hosts` |
+| `col.compact.hosts` | `strays_of.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/strays.h@strays_of` | `col_compact/hosts` |
+| `col.compact.hosts` | `match_hosts.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/strays.h@match_hosts` | `col_compact/hosts` |
 | `col.compact.plan` | `compact_write_slice.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/compact.c@sift_compact_write_slice` | `col_compact/plan` |
 | `col.compact.plan` | `run_share.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/par.c@run_share` | `col_compact/plan` |
 | `col.compact.plan` | `share_directories.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/par.c@share_directories` | `col_compact/plan` |
@@ -605,6 +609,10 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.refresh.incremental` | `map_key.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/map_meas.c@map_key` | `scope_refresh/incremental` |
 | `scope.refresh.incremental` | `f2s_maps_append.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/map_meas.c@sift_f2s_maps_append` | `scope_refresh/incremental` |
 | `scope.refresh.incremental` | `f2s_merge_pairs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@sift_f2s_merge_pairs` | `scope_refresh/incremental` |
+| `scope.pair.join` | `next_group.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@next_group` | `scope_pair/join` |
+| `scope.pair.join` | `emit_keys.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@emit_keys` | `scope_pair/join` |
+| `scope.pair.join` | `join_via.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@join_via` | `scope_pair/join` |
+| `scope.pair.join` | `probe_via.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@probe_via` | `scope_pair/join` |
 | `scope.members.lookup` | `member_pairs.visits` | `count` | `observed` | `—` | `report` | `agg/scope/scan.c@member_pairs` | `scope_members/lookup` |
 | `scope.members.lookup` | `f1_scope_key_members.visits` | `count` | `observed` | `—` | `report` | `col/f1_engine/store_ops_scope.c@scope_key_members` | `scope_members/lookup` |
 | `scope.members.lookup` | `f2s_read_members.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/twohop.c@sift_f2s_read_members` | `scope_members/lookup` |
@@ -707,6 +715,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.tier.read` | `scatter_chunk.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/cache_io.c@scatter_chunk` | `col_tier/read` |
 | `col.tier.sweep` | `sweep_store.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/maint.c@sweep_store` | `col_tier/sweep` |
 | `col.tier.sweep` | `mark_exists.visits` | `count` | `observed` | `—` | `report` | `col/f2/tier/tier.c@sift_tier_mark_exists` | `col_tier/sweep` |
+| `col.unique.probe` | `candidate_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/uniq/parts.c@candidate_parts` | `col_unique/probe` |
 | `col.unique.fold` | `refresh_refs.visits` | `count` | `observed` | `—` | `report` | `col/f2/uniq/slab.c@refresh_refs` | `col_unique/fold` |
 | `col.dictionary.decode` | `read_str_dict.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/read.c@read_str_dict` | `col_dictionary/decode` |
 | `col.dictionary.decode` | `str_chunks.visits` | `count` | `observed` | `—` | `report` | `col/granule/part/read.c@str_chunks` | `col_dictionary/decode` |

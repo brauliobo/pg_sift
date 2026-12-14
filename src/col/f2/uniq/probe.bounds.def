@@ -1,0 +1,32 @@
+{
+  "operation": "col.unique",
+  "feature": "unique inserts",
+  "variant": "unique inserts",
+  "entry": "col/f2/uniq/unique.c@warm_published_plan",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "probe",
+  "phase": "probe",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/uniq/parts.c@candidate_parts"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/uniq/unique.c@warm_published_plan",
+  "sites": {
+    "candidate_parts.visits": "col/f2/uniq/parts.c@candidate_parts"
+  },
+  "resources": [
+    ["candidate_parts.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_unique/probe",
+  "fixture": "test/sql/col/f2/bounded_probes.sql",
+  "path": "unique inserts",
+  "oracle": "duplicate rejection and heap reads",
+  "axis": "partitions",
+  "pass": "one visit per owner invocation"
+}

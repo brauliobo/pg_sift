@@ -58,6 +58,7 @@ smaller_host(const SiftPartDesc *parts, int a, int b)
 static void
 match_hosts(const SiftPartDesc *parts, Endpoint *v, int n, int *tree, int *best)
 {
+	sift_phase_visit(sift_resource_id(col_compact_hosts, match_hosts_visits, count));
 	qsort(v, n, sizeof(*v), by_end_desc);
 	for (int start = 0, end; start < n; start = end)
 	{
@@ -107,6 +108,7 @@ in_sweep(HostMatch pass, bool host, bool pure)
 static Strays
 strays_of(const SiftPartDesc *parts, int n, const SiftPartGenIndex *before, const PartEpoch *pe, uint64 budget, bool *taken)
 {
+	sift_phase_visit(sift_resource_id(col_compact_hosts, strays_of_visits, count));
 	Strays		sx = {parts, n, budget, palloc_array(int, n), palloc_array(int, n), palloc_array(int, n)};
 	Endpoint   *v = palloc_array(Endpoint, n);
 	int		   *best = sx.picked;

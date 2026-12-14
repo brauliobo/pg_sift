@@ -1,0 +1,41 @@
+{
+  "operation": "col.compact",
+  "feature": "compaction planning",
+  "variant": "compaction planning",
+  "entry": "col/f2/compact/plan.c@plan_groups",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "hosts",
+  "phase": "hosts",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/compact/plan.c@add_group_ex",
+    "col/f2/compact/plan.c@plan_strays",
+    "col/f2/compact/strays.h@strays_of",
+    "col/f2/compact/strays.h@match_hosts"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/compact/plan.c@plan_groups",
+  "sites": {
+    "add_group_ex.visits": "col/f2/compact/plan.c@add_group_ex",
+    "plan_strays.visits": "col/f2/compact/plan.c@plan_strays",
+    "strays_of.visits": "col/f2/compact/strays.h@strays_of",
+    "match_hosts.visits": "col/f2/compact/strays.h@match_hosts"
+  },
+  "resources": [
+    ["add_group_ex.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["plan_strays.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["strays_of.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["match_hosts.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_compact/hosts",
+  "fixture": "test/sql/col/f2/bounded_probes.sql",
+  "path": "compaction planning",
+  "oracle": "host comparisons and row totals",
+  "axis": "epochs",
+  "pass": "one visit per owner invocation"
+}

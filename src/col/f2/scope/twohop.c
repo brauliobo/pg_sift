@@ -110,6 +110,7 @@ typedef struct GroupKeys
 static void
 next_group(GroupKeys *keys)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_join, next_group_visits, count));
 	const int64 group = keys->group;
 
 	keys->start = keys->end;
@@ -134,6 +135,7 @@ group_keys(SiftScopeSpool *rows)
 static void
 emit_keys(const GroupKeys *keys, SiftScopeSpool *out, int64 member, bool reverse)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_join, emit_keys_visits, count));
 	int64		group, key, prev = 0;
 
 	sift_scope_spool_seek(keys->rows, keys->start);
@@ -152,6 +154,7 @@ emit_keys(const GroupKeys *keys, SiftScopeSpool *out, int64 member, bool reverse
 static void
 join_via(SiftScopeSpool *groups, SiftScopeSpool *hop, SiftScopeSpool *out)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_join, join_via_visits, count));
 	GroupKeys	keys = group_keys(groups);
 	int64		group, member, run = 0;
 	bool		have = false;
@@ -601,6 +604,7 @@ static void
 probe_via(Relation via, Relation ix, Form_pg_attribute group, Form_pg_attribute member, SiftKeyMap *mm, Snapshot snap, SiftScopeSpool *groups,
 		  SiftScopeSpool *pairs, const int64 *filter, uint32 nfilter, bool reverse)
 {
+	sift_phase_visit(sift_resource_id(scope_pair_join, probe_via_visits, count));
 	EmitArg		e = {.pairs = pairs,.filter = filter,.nfilter = nfilter,.reverse = reverse};
 	Prober		pr;
 

@@ -319,6 +319,7 @@ part_output_bytes(const SiftPartDesc *part)
 static SiftCompactGroup *
 add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int taken, bool join, bool keep_level, Strays *sx)
 {
+	sift_phase_visit(sift_resource_id(col_compact_hosts, add_group_ex_visits, count));
 	SiftCompactGroup *g;
 	int			hosted = 0;
 	uint64		bytes = 0;
@@ -471,6 +472,7 @@ part_is_unsettled_small(const SiftPartDesc *d)
 static void
 plan_strays(SiftCompactGroup **out, int *ngroups, int *cap, Strays *sx)
 {
+	sift_phase_visit(sift_resource_id(col_compact_hosts, plan_strays_visits, count));
 	for (int i = 0; i < sx->nparts; i++)
 	{
 		const SiftPartDesc *host = &sx->parts[i];

@@ -3,11 +3,14 @@ resident|t
 paged|t
 scope|t|t
 two hop|t|t
+groups|t|t
 t
 t
+parts|t
 visits|t
 pruned|t
 unique|t
 epochs|t
 compact|6554|327253
+hosts|t|t
 rewrites|t|t

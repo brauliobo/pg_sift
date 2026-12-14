@@ -1,0 +1,41 @@
+{
+  "operation": "scope.pair",
+  "feature": "two-hop membership",
+  "variant": "two-hop membership",
+  "entry": "col/f2/scope/twohop.c@scan_hops",
+  "budget": "MAINT",
+  "source": "maintenance_work_mem",
+  "lifecycle": "join",
+  "phase": "join",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/scope/twohop.c@next_group",
+    "col/f2/scope/twohop.c@emit_keys",
+    "col/f2/scope/twohop.c@join_via",
+    "col/f2/scope/twohop.c@probe_via"
+  ],
+  "windows": 1,
+  "inputs": {
+    "keys": "keys"
+  },
+  "measured": {},
+  "site": "col/f2/scope/twohop.c@scan_hops",
+  "sites": {
+    "next_group.visits": "col/f2/scope/twohop.c@next_group",
+    "emit_keys.visits": "col/f2/scope/twohop.c@emit_keys",
+    "join_via.visits": "col/f2/scope/twohop.c@join_via",
+    "probe_via.visits": "col/f2/scope/twohop.c@probe_via"
+  },
+  "resources": [
+    ["next_group.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["emit_keys.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["join_via.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["probe_via.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "scope_pair/join",
+  "fixture": "test/sql/col/f2/bounded_probes.sql",
+  "path": "two-hop membership",
+  "oracle": "stored membership totals",
+  "axis": "group keys",
+  "pass": "one visit per owner invocation"
+}

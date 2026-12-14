@@ -12,6 +12,7 @@
  * check-memory: allow-allocs the filter of the index is at most UNION_BLOCKS_MAX blocks, the parts it covers at most COVERED_MAX with a filter of BLOOM_BITS_PER_KEY bits for each of their at most PART_ROWS_MAX keys, and the arrays of the manifest follow the parts of one index
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/transam.h"
 #include "lib/ilist.h"
@@ -716,6 +717,7 @@ sift_uniq_parts_forget(const RelFileLocator *locator)
 static const SiftPlanSnapshot *
 candidate_parts(const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, MemoryContext cx)
 {
+	sift_phase_visit(sift_resource_id(col_unique_probe, candidate_parts_visits, count));
 	if (!range->has_lo && !range->has_hi)
 		return plan;
 
