@@ -3,6 +3,7 @@
  * and the documents of a page (sort, order check, analysis, flush).
  */
 #include "bm25/build/int.h"
+#include "core/progress.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 
@@ -145,6 +146,9 @@ build_add_run(BuildState *bs, SiftRun *run)
 		bs->runs = repalloc(bs->runs, cap * sizeof(SiftRun *));
 		bs->maxruns = cap;
 	}
+	if (run->storage.mem < run->storage.len)
+		bs->spills++;
+	sift_progress_build_mem(MemoryContextMemAllocated(bs->cxt, true), bs->budget, bs->spills);
 	bs->runs[bs->nruns++] = run;
 	if (bs->home.resident_budget)
 		bs->home.resident_used += sift_spool_resident(run->storage);
@@ -215,6 +219,8 @@ progress_merge(uint64 done, uint64 total)
 
 	if (total == 0 || IsParallelWorker())
 		return;
+	sift_progress_build_phase("spill_merge", total);
+	sift_progress_build_count(Min(done, total), total);
 	pgstat_progress_update_multi_param(lengthof(params), params, values);
 #ifdef SIFT_TESTING
 	if (done == PROGRESS_DOCS && done < total)
@@ -234,6 +240,7 @@ progress_write(BuildState *bs)
 		int64		values[] = {PHASE_WRITE, bs->write_docs, bs->written, bs->write_blocks,
 			(int64) ((double) bs->written * bs->write_blocks / Max(bs->write_docs, 1))};
 
+		sift_progress_build_phase("write", bs->write_docs);
 		pgstat_progress_update_multi_param(lengthof(params), params, values);
 	}
 	progress_phase(bs, PHASE_WRITE);
@@ -263,6 +270,7 @@ progress_segment(void *arg, uint64 docs)
 	if (!bs->scanned || IsParallelWorker())
 		return;
 	MEM_SAMPLE();
+	sift_progress_build_count(done, bs->write_docs);
 	pgstat_progress_update_multi_param(lengthof(params), params, values);
 #ifdef SIFT_TESTING
 	if (docs == PROGRESS_DOCS)
@@ -350,6 +358,7 @@ end_segment(BuildState *bs)
 	}
 	if (bs->scanned)
 	{
+		sift_progress_build_phase("spill_merge", bs->nruns);
 		home->merge_done = home->merge_total = 0;
 		for (int i = 0, last; i < bs->nruns; i = last)
 		{
@@ -362,6 +371,10 @@ end_segment(BuildState *bs)
 			home->merge_total += sift_shrink_work(bs->runs + i, n, group_fanin(bs, spool), bs->budget);
 		}
 		home->progress = progress_merge;
+		if (home->merge_total)
+			sift_progress_build_count(0, home->merge_total);
+		else
+			sift_progress_build_count(bs->nruns, bs->nruns);
 	}
 	/* Runs written into a segment report the merge phase, and its done count starts at zero. */
 	if (bs->scanned && !IsParallelWorker() && bs->phase != PHASE_MERGE)

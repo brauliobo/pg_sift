@@ -517,6 +517,7 @@ build_ranges(BuildState *bs, IndexInfo *info, const SiftColSample *plan)
 	sample.econtext = GetPerTupleExprContext(sample.estate);
 	sample.qual = ExecPrepareQual(info->ii_Predicate, sample.estate);
 	sift_col_sample_visit(bs->heap, plan, sample_slot, &sample);
+	sift_progress_build_count(sample.n, plan->capacity);
 	FreeExecutorState(sample.estate);
 	info->ii_ExpressionsState = NIL;
 #ifdef SIFT_TESTING
@@ -655,11 +656,16 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 		sift_f2_stage_scan_done(bs->stage);
 		return reltuples;
 	}
+	if (bs->hand == NULL)
+		sift_progress_build_phase("write", 1);
 	write_run(bs);
 	if (bs->hand != NULL)
 		hand_over(bs);
 	else
+	{
 		commit_written(bs, false);
+		sift_progress_build_unit();
+	}
 	return reltuples;
 }
 
@@ -830,6 +836,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	if (!info->ii_Concurrent && sift_f2_scoped(index))
 		sift_scope_start(heap, index, true);
 	sift_col_building = RelationGetRelid(index);
+	sift_progress_build(heap, index, "setup");
 	PG_TRY();
 	{
 		Size		budget = sift_f2_build_budget(info->ii_ParallelWorkers + 1, index->rd_index->indisunique ? 2 : 1);
@@ -858,7 +865,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 #ifdef SIFT_TESTING
 		last_build_init_lsn = GetXLogInsertRecPtr();
 #endif
-		sift_progress_build(heap);
+		sift_progress_build_phase("scan", 0);
 		sift_f2_progress_heap(heap);
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCAN);
 		if (!sift_f2_build_par(heap, index, info, bs, res))
@@ -887,15 +894,18 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 				sift_f2_stage_set_shared_codecs(bs->stage, sc);
 				sift_f2_build_fuse_begin(bs);
 				(void) sift_f2_build_fuse_decide(bs, sc, 1);
+				sift_progress_build_phase("spill_merge", bs->ranges);
 				sift_f2_build_stage_merge(bs, NULL);
+				sift_progress_build_phase("write", 1);
 				(void) sift_f2_build_commit_ranged(bs);
+				sift_progress_build_unit();
 				sift_f2_build_fuse_end(bs, true, info->ii_Concurrent);
 			}
 #ifdef SIFT_TESTING
 			sift_f2_build_set_stats(&bs->stage_stats, bs->ranges, bs->parts_written, 0);
 #endif
 		}
-		sift_progress_build_publish();
+		sift_progress_build_phase("publish", 0);
 	}
 	PG_CATCH();
 	{
@@ -944,6 +954,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_scope_start(heap, index, info->ii_Concurrent);
 	if (sift_col_track_on(index) && !sift_col_track_awaits_update())
 	{
+		sift_progress_build_phase("track", 0);
 		sift_f2_progress_phase(SIFT_F2_PHASE_TRACK);
 		sift_f2_track_install(heap, index, info->ii_Concurrent);
 		if (!info->ii_Concurrent)

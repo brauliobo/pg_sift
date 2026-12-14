@@ -380,13 +380,16 @@ scan_progress(uint64 blocks, uint64 rows)
 void
 sift_f2s_granule_done(SiftF2ScopeParts *p, SiftF2ScopeSlot *slot, uint32 g)
 {
+	const uint32 rows = sift_f2s_slot_gdesc(p, slot, g)->nrows;
+
+	sift_progress_build_rows(rows);
 	if (p->sc->report_progress)
 	{
 		const uint64 pages = SIFT_PAYLOAD_PAGES(slot->d.nbytes);
 		const uint64 first = (pages * g + slot->ng - 1) / slot->ng;
 		const uint64 blocks = (pages * (g + 1) + slot->ng - 1) / slot->ng - first;
 
-		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, sift_f2s_slot_gdesc(p, slot, g)->nrows);
+		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, rows);
 		if (blocks > 0)
 			pgstat_progress_parallel_incr_param(PROGRESS_SCAN_BLOCKS_DONE, blocks);
 	}
@@ -488,6 +491,7 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 			 MemoryContextMemAllocated(CurrentMemoryContext, true) + GetMemoryChunkSpace(scan->input),
 			 GetMemoryChunkSpace(scan->input) + GetMemoryChunkSpace(scan->stats) + MemoryContextMemAllocated(scan->cx, true));
 #endif
+	sift_progress_build_phase("scan", spec.nrows);
 	if (cfg->report_progress)
 		scan_progress(scan->input->pages, spec.nrows);
 	if (sift_maint_step_lock_waiter())
@@ -514,7 +518,9 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 			return (SiftManifestScopeRef) {0};
 		}
 		sift_f2_scope_refreshes.reread_granules += scan->input->granules;
+		sift_progress_build_phase("write", 1);
 		ref = sift_f2s_write_object(storage, cfg->ord, &out, gen, pm->nkeys, spec.flags, NULL, NULL, keep_pairs, summary, started);
+		sift_progress_build_count(1, 1);
 	}
 	if (parallel && cfg->report_progress && !scan->heap->rd_rel->relispartition)
 		pgstat_progress_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
@@ -582,17 +588,10 @@ sift_scope_storage_build(const SiftScopeStorage *storage, Relation fact, SiftF2S
 #endif
 
 	if (prog)
-		sift_progress_build(storage->summaries);
-	PG_TRY();
-	{
-		ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, 0, summary);
-	}
-	PG_FINALLY();
-	{
-		if (prog)
-			sift_progress_build_end();
-	}
-	PG_END_TRY();
+		sift_progress_build(storage->summaries, storage->summaries, "scan");
+	ref = build_storage_summary(storage, fact, store, &cfg, parts, pairs, snap, false, 0, summary);
+	if (prog)
+		sift_progress_build_end();
 #ifdef SIFT_TESTING
 	if (cfg.report_progress)
 		elog(DEBUG1, "scope summary pid=%d hits=" INT64_FORMAT " reads=" INT64_FORMAT " dirtied=" INT64_FORMAT " written=" INT64_FORMAT

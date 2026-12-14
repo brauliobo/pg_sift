@@ -113,6 +113,7 @@ typedef struct BuildState
 	double		reported;
 	bool		scanned;
 	uint64		written;
+	uint64		spills;
 } BuildState;
 
 /*

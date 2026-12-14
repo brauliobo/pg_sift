@@ -6,6 +6,7 @@
 #include "access/xloginsert.h"
 #include "catalog/pg_control.h"
 
+#include "core/progress.h"
 #include "core/page_io.h"
 
 /*
@@ -42,4 +43,5 @@ sift_log_pages(Relation index, Buffer *bufs, Page *srcs, int n)
 			PageSetLSN(BufferGetPage(bufs[i]), lsn);
 	}
 	END_CRIT_SECTION();
+	sift_progress_build_pages(n);
 }

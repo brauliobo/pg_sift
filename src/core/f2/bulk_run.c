@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "core/progress.h"
 #include "core/sift.h"
 #include "storage/bulk_write.h"
 
@@ -281,6 +282,7 @@ sift_bulk_run_write(SiftBulkRun *run, BlockNumber blk, Page page)
 	sift_test_check_disk_full(blk + 1);
 	/* STOR[STOR-WAL-01]: smgr_bulk_write page_std=true (omits 3-7 KB empty hole from WAL) */
 	smgr_bulk_write(run->state, blk, (BulkWriteBuffer) page, true);
+	sift_progress_build_pages(1);
 	run->written = true;
 }
 

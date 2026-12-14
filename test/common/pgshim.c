@@ -102,6 +102,31 @@ sift_progress_page(void)
 }
 
 __attribute__((weak)) void
+sift_progress_build_rows(uint32 rows pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
+sift_progress_build_pages(uint32 pages pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
+sift_progress_build_unit(void)
+{
+}
+
+__attribute__((weak)) void
+sift_progress_build_count(uint64 done pg_attribute_unused(), uint64 total pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
+sift_progress_build_phase(const char *phase pg_attribute_unused(), uint64 total pg_attribute_unused())
+{
+}
+
+__attribute__((weak)) void
 sift_progress_build_mem(uint64 mem_bytes pg_attribute_unused(), uint64 mem_budget pg_attribute_unused(), uint64 spills pg_attribute_unused())
 {
 }

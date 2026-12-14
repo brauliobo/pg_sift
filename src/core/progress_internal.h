@@ -97,6 +97,9 @@ typedef struct ProgressRow
 	int			ncells;
 	SiftResourceId ids[PROGRESS_CELLS];
 	SiftBoundValue bounds[PROGRESS_CELLS];
+	uint64		prior_temp;
+	uint64		prior_spills;
+	Oid			am;
 	ProgressSample participants[PROGRESS_PARTICIPANTS];
 } ProgressRow;
 
@@ -108,6 +111,9 @@ typedef struct ProgressHistory
 	ProgressRow rows[PROGRESS_HISTORY];
 } ProgressHistory;
 
+extern ProgressSample sift_progress_sum(const ProgressRow *row);
+extern void sift_progress_legacy(const ProgressRow *row, void *arg);
+extern void sift_progress_notice(const ProgressRow *row, const char *name, TimestampTz since, const char *next);
 extern const ProgressHistory *sift_progress_last(void);
 extern void sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch);
 

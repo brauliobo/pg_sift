@@ -7,6 +7,7 @@
  */
 /* check-memory: allow-allocs the keys and the run offsets of one build, which the budget bounds */
 #include "core/host.h"
+#include "core/progress.h"
 #include "core/bounds.h"
 #include "storage/fd.h"
 
@@ -799,6 +800,8 @@ runs_merge_level(SiftScopeBuild *b, uint32 fan)
 			cursor_head(&c, i);
 		}
 		cursors_close(&c);
+		if (!b->spec.partial)
+			sift_progress_build_count(Min(first + fan, b->nruns), b->nruns);
 		b->run_end[nruns++] = next->len;
 	}
 	sift_scpool_close(&b->raw[b->raw_at]);
@@ -817,6 +820,8 @@ sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out)
 	MemoryContextReset(b->acc_cx);
 	sift_sbld_run_begin(b);
 	sift_scpool_seal(&b->raw[b->raw_at]);
+	if (!b->spec.partial && b->nruns > fan)
+		sift_progress_build_phase("spill_merge", b->nruns);
 	while (b->nruns > fan)
 		runs_merge_level(b, fan);
 	b->raw[b->raw_at].spill.nslots = b->nruns;

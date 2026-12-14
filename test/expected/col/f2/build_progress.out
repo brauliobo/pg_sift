@@ -1,0 +1,11 @@
+\set ECHO none
+publish
+scan
+write
+on|off|user
+on
+publish
+scan
+spill_merge
+write
+1

@@ -27,6 +27,7 @@ typedef struct SiftScopeParMergeItem
 typedef struct SiftScopeParMergePlan
 {
 	uint32		nitems;
+	uint32		active_items;
 	uint32		nsrc;
 	uint32		nkeys;
 	uint32		nrings;

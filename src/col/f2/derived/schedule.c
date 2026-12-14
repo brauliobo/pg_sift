@@ -212,6 +212,8 @@ part_done(Schedule *s, uint64 rows)
 	s->completed++;
 	if (s->progress)
 		sift_f2_progress_part_done(s->leader.index, rows);
+	else
+		sift_progress_build_rows(rows);
 }
 
 static void
@@ -492,10 +494,12 @@ dispatch(Schedule *s, const SiftManifestWalk *walk)
 		sift_par_barrier_lead(&p->phase, PG_WAIT_EXTENSION);
 		sift_par_barrier_finish(&p->phase);
 	}
+	sift_progress_build_phase("summaries", s->nparts);
 	if (out->sort != NULL)
 		sift_bsort_finish(out->sort);
 	else
 		sift_spool_rewind(out->records);
+	sift_progress_build_count(s->completed, s->nparts);
 	qsort(ledger->epochs, ledger->validated.count, sizeof(*ledger->epochs), sift_derived_epoch_cmp);
 	SIFT_INVARIANT(s->completed == s->nparts, "complete each source part once");
 	SIFT_INVARIANT(s->build->base_rows_rescanned == s->rows, "scan each preaggregate source row once");
@@ -518,6 +522,8 @@ run_schedule(Schedule *s, const SiftManifestWalk *walk, const IndexInfo *info, i
 
 	if (s->progress)
 		sift_f2_progress_parts(p->index, s->rows, s->nparts);
+	else
+		sift_progress_build_phase("scan", s->rows);
 	PG_TRY();
 	{
 		if (workers > 0)

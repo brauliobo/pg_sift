@@ -4620,7 +4620,7 @@ col/f2/scope/build_par.c	allocate loop	sift_f2s_par_begin
 col/f2/scope/build_par.c	allocate*3 loop	open_merge_readers
 col/f2/scope/build_par.c	allocate*4 loop*2	participate
 col/f2/scope/build_par.c	callback	finish_ranges range_done write_object
-col/f2/scope/build_par.c	loop	close_merge_readers collect_objects count_maps fill_build
+col/f2/scope/build_par.c	loop	close_merge_readers count_maps fill_build
 col/f2/scope/build_par.c	loop*2	collect_maps
 col/f2/scope/build_par.c	scope.cic.fold.pool.bytes	build_claimed
 col/f2/scope/build_scan.c	allocate	sift_f2s_snapshot

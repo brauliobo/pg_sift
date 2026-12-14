@@ -59,19 +59,28 @@ void
 sift_f2_progress_phase(int phase)
 {
 	if (!IsParallelWorker())
+	{
+		if (phase == SIFT_F2_PHASE_SAMPLE)
+			sift_progress_build_phase("sample", 0);
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, phase);
+	}
 }
 
 void
 sift_f2_progress_heap(Relation heap)
 {
 	if (heap->rd_rel->reltuples > 0)
+	{
+		sift_progress_build_phase("scan", heap->rd_rel->reltuples);
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
+	}
 }
 
 void
 sift_f2_progress_parts(Relation index, uint64 rows, int parts)
 {
+	if (rows)
+		sift_progress_build_phase("scan", rows);
 	pgstat_progress_update_multi_param(index->rd_rel->relispartition ? 3 : 5, (const int[]) {
 		PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_TOTAL, PROGRESS_CREATEIDX_TUPLES_DONE,
 		PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_CREATEIDX_PARTITIONS_DONE
@@ -81,6 +90,7 @@ sift_f2_progress_parts(Relation index, uint64 rows, int parts)
 void
 sift_f2_progress_part_done(Relation index, uint64 rows)
 {
+	sift_progress_build_rows(rows);
 	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, rows);
 	if (!index->rd_rel->relispartition)
 		pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);

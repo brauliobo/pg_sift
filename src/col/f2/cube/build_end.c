@@ -5,6 +5,7 @@
  */
 /* check-memory: allow-allocs arrays follow the keys and L1 nodes of one run, which the budget bounds */
 #include "core/host.h"
+#include "core/progress.h"
 #include "core/bounds.h"
 #include "storage/fd.h"
 
@@ -699,6 +700,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	update_stream_room(b, st);
 
 	key_cx = sift_mem_allocset_exact_create(b->run_cx, "scope build end key");
+	if (!b->spec.partial)
+		sift_progress_build_phase("summaries", b->nruns ? b->pm->nkeys : b->nactive);
 	raw = b->nruns > 0 ? sift_sbld_raw_open(b) : NULL;
 	for (uint32 ki = 0;; ki++)
 	{
@@ -850,6 +853,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		if ((ki & 15) == 0)
 			update_stream_room(b, st);
 		sift_emit_stream_key_finish(st, &rec);
+		if (!b->spec.partial)
+			sift_progress_build_unit();
 
 		sift_scsort_close(remap);
 		if (raw != NULL)

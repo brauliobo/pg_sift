@@ -15,6 +15,7 @@
 #include "bm25/estimate.h"
 #include "bm25/prefix.h"
 #include "bm25/wmemo.h"
+#include "core/progress.h"
 #include "core/format_ux.h"
 #include "core/memtrack.h"
 #include "core/meta_peek.h"
@@ -87,6 +88,7 @@ progress_docs(BuildState *bs, bool all)
 {
 	if (bs->indexed - bs->reported < (all ? 1 : PROGRESS_DOCS))
 		return;
+	sift_progress_build_rows(bs->indexed - bs->reported);
 	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, (int64) (bs->indexed - bs->reported));
 	bs->reported = bs->indexed;
 }
@@ -694,6 +696,7 @@ sift_build_worker(dsm_segment *seg, shm_toc *toc)
 	mem_watch(root);
 	mem_sample();
 #endif
+	sift_progress_checkpoint();
 	SpinLockAcquire(&shared->mutex);
 	shared->nscanned++;
 	SpinLockRelease(&shared->mutex);
@@ -774,6 +777,9 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 				(errcode(ERRCODE_INSUFFICIENT_RESOURCES),
 				 errmsg("maintenance_work_mem is too low to build sift index \"%s\"", RelationGetRelationName(index)),
 				 errhint("Set maintenance_work_mem to at least %zu kB.", minimum / 1024)));
+	sift_progress_build(heap, index, "scan");
+	if (heap->rd_rel->reltuples > 0)
+		sift_progress_build_phase("scan", heap->rd_rel->reltuples);
 	forget_file(index);
 	if (opts.build_segments == 0 && info->ii_ParallelWorkers > 0)
 	{
@@ -884,8 +890,10 @@ sift_ambuild(Relation heap, Relation index, IndexInfo *info)
 	mem_clear();
 #endif
 	sift_wt_finish(bs->wt);
+	sift_progress_build_phase("publish", 0);
 	if (bs->nsegs > 0)
 		sift_dir_update(index, &(SiftDirChange) {.fn = publish,.arg = bs,.nadd = bs->nsegs,.extra = InvalidBuffer});
+	sift_progress_build_end();
 	say_built(index, res->index_tuples, bs->nsegs, GetCurrentTimestamp() - began);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(bs->cxt);

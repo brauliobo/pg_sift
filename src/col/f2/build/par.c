@@ -343,6 +343,7 @@ lead_ranged_write(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, I
 		sift_par_barrier_lead(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 	check_unique(leader, sort, ldr->pcxt->nworkers_launched + 1);
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+	sift_progress_build_phase("spill_merge", sh->range_count);
 	fz = leader_publish_codecs(sh, leader, ldr->parts, dsa, ldr->pcxt);
 	sift_par_barrier_lead(phase, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 	sift_par_barrier_finish(phase);
@@ -413,10 +414,12 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 	if (!ranged)
 		check_unique(leader, sort, np);
 	sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
+	sift_progress_build_phase("write", 1);
 	if (ranged)
 		lead_ranged_commit(sh, info, leader, dsa);
 	else
 		sift_f2_build_commit_hands(leader, ldr->parts, np);
+	sift_progress_build_unit();
 	res->heap_tuples = reltuples + sh->reltuples;
 	res->index_tuples = sh->indexed;
 #ifdef SIFT_TESTING

@@ -18,6 +18,7 @@
 #include "utils/timestamp.h"
 #include "utils/wait_event.h"
 
+#include "core/progress.h"
 #include "core/compat.h"
 #include "core/f1/dirchain/dirchain.h"
 #include "core/f1/store/store.h"
@@ -311,6 +312,7 @@ wt_put(SiftWriteTarget *wt, BlockNumber blkno, Page page)
 	{
 		sift_wt_charge(wt, 1);
 		smgr_bulk_write(wt->bulk, blkno, (BulkWriteBuffer) page, true);
+		sift_progress_build_pages(1);
 		if (wt->bulk_pages)
 			wt->bulk_active--;
 		return;

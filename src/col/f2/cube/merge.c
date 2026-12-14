@@ -9,6 +9,7 @@
  */
 /* check-memory: allow-allocs small per-source cursor arrays follow participant count of one merge */
 #include "core/host.h"
+#include "core/progress.h"
 #include "core/bounds.h"
 #include "storage/fd.h"
 
@@ -438,6 +439,8 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 		}
 		for (uint32 s = 0; s < job->nsrc; s++)
 			cursor[s] += js[s].root != NULL;
+		if (job->range_done == NULL && ((o & 63) == 63 || o + 1 == key_hi))
+			sift_progress_build_count(o + 1, key_hi);
 	}
 	if (key_lo == 0 && key_hi == job->pm->nkeys)
 	{

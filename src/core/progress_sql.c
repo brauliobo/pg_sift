@@ -15,6 +15,8 @@
 
 #include "core/compat.h"
 #include "core/inspect.h"
+#include "core/format_ux.h"
+#include "core/sift.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/progress_internal.h"
@@ -160,7 +162,15 @@ operation(const ProgressRow *r)
 {
 	if (r->phase != SIFT_PHASE_COUNT)
 		return sift_phases[r->phase].operation;
-	return r->job != SIFT_JOB_NONE ? sift_job_name(r->job) : "col.f2.build";
+	if (r->job != SIFT_JOB_NONE)
+		return sift_job_name(r->job);
+	if (r->am == sift_catalog()->am)
+		return "bm25.build";
+	if (r->am == sift_catalog()->scope_am)
+		return "scope.build";
+	if (r->am == sift_catalog()->preagg_am)
+		return "preagg.build";
+	return "col.f2.build";
 }
 
 static bool
@@ -262,12 +272,12 @@ context_fields(Fields *f, Report *out, const ProgressRow *r, const ProgressSampl
 	put(f, 22, Int64GetDatum(r->phase_seq));
 	if (r->pass)
 		put(f, 23, Int64GetDatum(r->pass));
-	if (!p && r->phase_seq && (r->job != SIFT_JOB_NONE || r->phase_seq == 1))
+	if (!p && r->phase_seq && (r->job != SIFT_JOB_NONE || strcmp(r->label, "scan") == 0 || r->goal.known))
 	{
 		put(f, 36, number(s->done));
 		if (ordinal <= 0)
 			quantity(f, 37, r->goal);
-		label(f, 38, r->job == SIFT_JOB_NONE ? "rows" : "segments");
+		label(f, 38, strcmp(r->label, "scan") == 0 ? "rows" : "segments");
 	}
 	if (s->state == PROGRESS_WAITING)
 	{
@@ -361,10 +371,11 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 	if (r->phase == SIFT_PHASE_COUNT)
 	{
 		bool		build = r->job == SIFT_JOB_NONE;
-		Reading		m = observation(build ? "rows.done" : "segments.done", build ? "rows" : "segments", s->done);
+		bool		scan = build && strcmp(r->label, "scan") == 0;
+		Reading		m = observation(scan ? "rows.done" : "segments.done", scan ? "rows" : "segments", s->done);
 
 		m.bound_state = "undeclared";
-		if (!r->phase_seq || (build && r->phase_seq > 1))
+		if (!r->phase_seq || (build && !scan && !r->goal.known))
 		{
 			m.id = "coverage";
 			m.unit = "count";
@@ -372,8 +383,7 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 			m.state = "unavailable";
 		}
 		emit(out, r, s, ordinal, m);
-		if (!build)
-			emit(out, r, s, ordinal, observation("bytes.written", "bytes", s->bytes - r->prior_bytes));
+		emit(out, r, s, ordinal, observation("bytes.written", "bytes", s->bytes));
 	}
 	for (int i = 0; i < r->ncells; i++)
 		emit(out, r, s, ordinal, declared(r, s, i));
@@ -411,12 +421,38 @@ merge_counter(ProgressSample *sum, uint64 *v, uint64 add)
 		*v += add;
 }
 
+ProgressSample
+sift_progress_sum(const ProgressRow *r)
+{
+	sift_phase_visit(sift_resource_id(core_progress_read, progress_sum_visits, count));
+	ProgressSample sum = r->participants[0];
+
+	for (int i = 1; i < PROGRESS_PARTICIPANTS; i++)
+	{
+		const ProgressSample *s = &r->participants[i];
+
+		if (!s->pid)
+			continue;
+		merge_counter(&sum, &sum.bytes, s->bytes);
+		merge_counter(&sum, &sum.mem_bytes, s->mem_bytes);
+		merge_counter(&sum, &sum.mem_budget, s->mem_budget);
+		merge_counter(&sum, &sum.spills, s->spills);
+		sum.updated = Max(sum.updated, s->updated);
+		merge_counter(&sum, &sum.done, s->done);
+		for (int j = 0; j < IO_COUNT; j++)
+			merge_counter(&sum, &sum.io[j], s->io[j]);
+		if (s->loss)
+			sum.loss = s->loss;
+	}
+	return sum;
+}
+
 static void
 report_row(const ProgressRow *r, void *arg)
 {
 	sift_phase_visit(sift_resource_id(core_progress_read, report_row_visits, count));
 	Report	   *out = arg;
-	ProgressSample sum = r->participants[0];
+	ProgressSample sum = sift_progress_sum(r);
 
 	if (!visible(r, out->local))
 		return;
@@ -429,12 +465,6 @@ report_row(const ProgressRow *r, void *arg)
 			continue;
 		out->attached++;
 		out->finished += s->state == PROGRESS_COMPLETE;
-		sum.updated = Max(sum.updated, s->updated);
-		merge_counter(&sum, &sum.done, s->done);
-		for (int j = 0; j < IO_COUNT; j++)
-			merge_counter(&sum, &sum.io[j], s->io[j]);
-		if (s->loss)
-			sum.loss = s->loss;
 	}
 	if (!sum.loss && r->launched != out->finished)
 		sum.loss = out->local ? PROGRESS_MISSING : PROGRESS_PARTIAL;
@@ -569,4 +599,72 @@ sift_progress_explain(ExplainState *es, SiftPhaseId phase, const ProgressRow *ro
 			ExplainCloseGroup("Resource", NULL, true, es);
 		}
 	ExplainCloseGroup("Sift Resources", "Sift Resources", false, es);
+}
+
+void
+sift_progress_legacy(const ProgressRow *r, void *arg)
+{
+	ReturnSetInfo *rsi = arg;
+	ProgressSample sum;
+	Datum		v[12];
+	bool		nulls[12] = {false};
+
+	if ((r->job == SIFT_JOB_NONE && r->phase != SIFT_PHASE_COUNT) || !sift_may_inspect_rel(r->rel))
+		return;
+	sum = sift_progress_sum(r);
+	v[0] = Int32GetDatum(r->leader);
+	v[1] = ObjectIdGetDatum(r->rel);
+	v[2] = CStringGetTextDatum(r->job != SIFT_JOB_NONE ? sift_job_name(r->job) : "build");
+	nulls[3] = !r->label[0];
+	v[3] = CStringGetTextDatum(r->label);
+	v[4] = Int64GetDatum(sum.done);
+	v[5] = Int64GetDatum(r->goal.value);
+	v[6] = Int64GetDatum(sum.bytes + r->prior_bytes);
+	v[7] = TimestampTzGetDatum(r->started);
+	nulls[8] = sum.mem_budget == 0 && sum.mem_bytes == 0;
+	v[8] = Int64GetDatum((int64) sum.mem_bytes);
+	nulls[9] = sum.mem_budget == 0;
+	v[9] = Int64GetDatum((int64) sum.mem_budget);
+	v[10] = Int64GetDatum(r->prior_spills + sum.spills);
+	v[11] = Int64GetDatum((r->prior_temp + sum.io[IO_temp_blks_written]) * BLCKSZ);
+	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
+}
+
+void
+sift_progress_notice(const ProgressRow *r, const char *name, TimestampTz since, const char *next)
+{
+	const bool	build = r->job == SIFT_JOB_NONE;
+	const char *job = build ? "build" : sift_job_name(r->job);
+	char		elapsed[SIFT_UX_QUANTITY], amount[SIFT_UX_QUANTITY], line[SIFT_UX_LINE];
+	ProgressSample sum;
+	TimestampTz now;
+
+	if (!sift_progress_notices || !message_level_is_interesting(NOTICE))
+		return;
+	if (!r->phase_seq)
+	{
+		ereport(NOTICE, (errmsg("sift: %s %s: starting %s", name, job, next)));
+		return;
+	}
+	now = GetCurrentTimestamp();
+	sum = sift_progress_sum(r);
+	snprintf(line, sizeof(line), "%s done (", r->label);
+	if (sum.done || strcmp(r->label, "scan") == 0)
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s %s, ",
+				 sift_fmt_count(amount, sizeof(amount), sum.done), strcmp(r->label, "scan") == 0 ? "rows" : sum.done == 1 ? "unit" : "units");
+	if (sum.spills)
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), UINT64_FORMAT " spills, ", sum.spills);
+	if (sum.io[IO_temp_blks_written])
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s temp, ",
+				 sift_fmt_bytes(amount, sizeof(amount), sum.io[IO_temp_blks_written] * BLCKSZ));
+	if (sum.bytes)
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s written, ",
+				 sift_fmt_bytes(amount, sizeof(amount), sum.bytes));
+	strlcat(line, sift_fmt_duration(elapsed, sizeof(elapsed), now - since), sizeof(line));
+	if (next)
+		ereport(NOTICE, (errmsg("sift: %s %s: %s); starting %s", name, job, line, next)));
+	else
+		ereport(NOTICE, (errmsg("sift: %s %s: %s); finished (%s written, %s total)", name, job, line,
+								sift_fmt_bytes(amount, sizeof(amount), sum.bytes + r->prior_bytes),
+								sift_fmt_duration(elapsed, sizeof(elapsed), now - r->started))));
 }

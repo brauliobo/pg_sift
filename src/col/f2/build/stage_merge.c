@@ -3,6 +3,7 @@
  * epoch-splitting streaming writers (time_slice), and abort extent cleanup.
  */
 #include "postgres.h"
+#include "core/progress.h"
 #include "core/bounds.h"
 
 #include "lib/stringinfo.h"
@@ -625,6 +626,7 @@ sift_f2_stage_merge_serial(SiftF2Stage *st, SiftF2Build *bs)
 		int			p = (int) order[i];
 
 		sift_f2_stage_merge_partition(st, bs, p, NULL);
+		sift_progress_build_unit();
 		if (--rem[p % st->nbuckets] == 0)
 			sift_stage_drop_bucket(st, p % st->nbuckets);
 	}
@@ -643,6 +645,7 @@ sift_f2_stage_merge_parallel(SiftF2Stage *st, SiftF2Build *bs, SiftF2StageClaims
 
 		SIFT_INVARIANT(p < st->nparts, "sift: staged merge claimed partition %d of %d", p, st->nparts);
 		sift_f2_stage_merge_partition(st, bs, p, NULL);
+		sift_progress_build_unit();
 		if (pg_atomic_sub_fetch_u32(&claims->bucket_rem[p % st->nbuckets], 1) == 0)
 			sift_stage_drop_bucket(st, p % st->nbuckets);
 	}

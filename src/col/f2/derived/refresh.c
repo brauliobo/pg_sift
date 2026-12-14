@@ -176,6 +176,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	pos = 0;
 	if (info != NULL)
 		sift_f2_progress_parts(index, rows, n);
+	else
+		sift_progress_build_phase("scan", rows);
 	int parallel_n = 0;
 
 	if ((info != NULL || (building && (previous == NULL || previous->n == 0))) &&
@@ -272,6 +274,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 			}
 			if (info != NULL)
 				sift_f2_progress_part_done(index, s->part.nrows);
+			else
+				sift_progress_build_rows(s->part.nrows);
 		}
 		MemoryContextDelete(part_cx);
 	}
@@ -286,6 +290,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		build->lookup_view = NULL;
 		return SIFT_MSTEP_BUSY;
 	}
+	sift_progress_build_phase("summaries", 0);
 	if (info != NULL)
 		sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
 	if (ops->finish != NULL &&
@@ -698,7 +703,10 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 						SIFT_TEST_GATE(sift_test_build_gate, 8);
 					}
 					SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
+					sift_progress_build_phase("write", 1);
 					sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
+					sift_progress_build_count(1, 1);
+					sift_progress_build_phase("publish", 0);
 				}
 				else
 					sift_uncommitted_guard_disarm(&build->guard);
@@ -936,7 +944,11 @@ derived_step(Oid indexoid, MaintainResult *res)
 		sift_maint_step_watch_rel(RelationGetRelid(base.rel));
 	if (!sift_index_quarantined(index))
 	{
+		const bool began = sift_progress_begin(index, SIFT_JOB_ROLLUP);
+
+		sift_progress_build_phase("scan", 0);
 		changed = sift_derived_refresh(heap, index, &base, true, NULL, &step);
+		sift_progress_end(began);
 		const bool spent = sift_maint_step_spent(sift_f2_step_budget());
 
 		if (changed && base.rel != NULL && index->rd_rel->relam == sift_catalog()->scope_am)

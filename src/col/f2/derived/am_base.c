@@ -277,10 +277,14 @@ aminsert(Relation index, Datum *values, bool *isnull, ItemPointer tid,
 static void
 populate_index(Relation heap, Relation index, const SiftDerivedBase *base, bool sync, const IndexInfo *info)
 {
+	if (sync)
+		sift_progress_build(info->ii_Concurrent ? index : heap, index, "scan");
 	(void) sift_derived_refresh(heap, index, base, sync, info, NULL);
 	sift_fsm_meta_pool_drain(index);
 	sift_fsm_mark_clean_init(index);
 	(void) sift_fsm_tail_shrink(index, false);
+	if (sync)
+		sift_progress_build_end();
 }
 
 /* Journal setup must commit before the scan: writers learn about new journals at relcache invalidation. */
@@ -377,22 +381,7 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 	sift_derived_depend(index, old, base.rel);
 	sift_col_meta_init(index, ops->kind, SIFT_F21_DERIVED_INDEX, 0, 0);
 	if (!sync || !info->ii_Concurrent || ops->prepare_concurrent_scan == NULL)
-	{
-		const bool	prog = sync && !sift_progress_in_build();
-
-		if (prog)
-			sift_progress_build(index);
-		PG_TRY();
-		{
-			populate_index(heap, index, &base, sync, info);
-		}
-		PG_FINALLY();
-		{
-			if (prog)
-				sift_progress_build_end();
-		}
-		PG_END_TRY();
-	}
+		populate_index(heap, index, &base, sync, info);
 	result->heap_tuples = -1;
 	if (!sync && sift_async_maintenance && sift_maint_workers_disabled())
 		ereport(WARNING,

@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/progress.h"
 #include "core/bounds.h"
 
 #include "access/heapam.h"
@@ -340,6 +341,7 @@ scan_candidates(Relation heap, Relation index, Snapshot snapshot, ValidationPlan
 			bits = end < VALIDATE_BLOCKS_PER_WORD ? bits & (UINT64_MAX << end) : 0;
 		}
 		completed += progress;
+		sift_progress_build_count(completed, plan->selected);
 		if (progress != 0)
 			pgstat_progress_parallel_incr_param(PROGRESS_SCAN_BLOCKS_DONE, progress);
 	}
@@ -613,6 +615,8 @@ sift_f2_validate_concurrent(Relation heap, Relation index, IndexInfo *info, Snap
 	uint64		blocks = sift_f2_validation_heap_blocks(heap);
 #endif
 
+	sift_progress_build(index, index, "validate");
+	sift_progress_build_count(0, plan->selected);
 	pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_TOTAL, plan->selected);
 	pgstat_progress_update_param(PROGRESS_SCAN_BLOCKS_DONE, 0);
 	SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_PLAN);
@@ -661,5 +665,6 @@ sift_f2_validate_concurrent(Relation heap, Relation index, IndexInfo *info, Snap
 	FreeExecutorState(ins.estate);
 	info->ii_ExpressionsState = NIL;
 	info->ii_PredicateState = NULL;
+	sift_progress_build_end();
 	return worker_blocks;
 }

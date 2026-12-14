@@ -34,6 +34,7 @@
 #include "col/f2/l0/stage.h"
 #include "core/maint/options.h"
 #include "core/catalog.h"
+#include "core/progress.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/manifest/manifest.h"
@@ -197,6 +198,10 @@ define_gucs(void)
 							"A prefix with more terms matches all of them and scores as the one term prefix_index would index.",
 							&sift_max_expansions, 512, 1, 1000000,
 							PGC_SUSET, 0, NULL, NULL, NULL);
+	DefineCustomBoolVariable("sift.progress_notices",
+							 "Reports index build and maintenance phase transitions.",
+							 NULL, &sift_progress_notices, true,
+							 PGC_USERSET, 0, NULL, NULL, NULL);
 	DefineCustomBoolVariable("sift.enable_scan",
 							 "Enables the sift custom scan (ranked and unordered).",
 							 NULL, &sift_enable_scan, true,

@@ -22,11 +22,15 @@ extern void sift_progress_phase(Relation index, const char *phase);
 extern void sift_progress_step(int64 done, uint64 bytes);
 extern void sift_progress_end(bool began);
 
-extern void sift_progress_build(Relation heap);
+extern bool sift_progress_notices;
+extern void sift_progress_build(Relation rel, Relation index, const char *phase);
+extern void sift_progress_build_phase(const char *phase, uint64 total);
+extern void sift_progress_build_count(uint64 done, uint64 total);
+extern void sift_progress_build_pages(uint32 pages);
+extern void sift_progress_build_unit(void);
 extern bool sift_progress_in_build(void);
 extern void sift_progress_build_rows(uint32 rows);
 extern void sift_progress_build_mem(uint64 mem_bytes, uint64 mem_budget, uint64 spills);
-extern void sift_progress_build_publish(void);
 extern void sift_progress_build_end(void);
 extern SiftProgressHandle sift_progress_plan(int workers);
 extern void sift_progress_launched(int workers);

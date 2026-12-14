@@ -103,7 +103,7 @@ static const SiftTestIntGuc handler_int_gucs[] = {
 	{"sift.test_page_text", "Testing: bytes of the text of a heap page CREATE INDEX buffers (0 = by memory).", &sift_test_page_text},
 	{"sift.test_fail_merge", "Testing: the nth merge of a CREATE INDEX is cancelled after a few terms (0 = never).", &sift_test_fail_merge},
 	{"sift.test_fail_who", "Testing: sift.test_fail_merge in the leader or a serial build (1), the workers (2), any (0).", &sift_test_fail_who, 0, 0, 2},
-	{"sift.test_progress_gate", "Testing: 1 to 9 hold a maintenance phase on key 12, 10 holds build setup, first claim and completion on keys 30 to 32.", &sift_test_progress_gate, 0, 0, 10},
+	{"sift.test_progress_gate", "Testing: 1 to 9 hold a maintenance phase on key 12, 10 holds build setup, first claim and phase boundaries on keys 30 to 35.", &sift_test_progress_gate, 0, 0, 10},
 	{"sift.test_worker_lease_ms", "Testing: how long a registered background worker that is not up keeps its slot, in ms (0 = 30 seconds).", &sift_test_worker_lease_ms},
 	{"sift.test_space_crash", "Testing: kill the backend after recycling (1), relocation publication (2), lowering high_water (3), the publication of a shift (4), the pages of an online shrink copied (5), or its publication (6).", &sift_test_space_crash, 0, 0, 6},
 	{"sift.test_phase_gate", "Testing: a CREATE INDEX waits to enter each phase for the advisory lock this number plus the phase (0 = no gate).", &sift_test_phase_gate},

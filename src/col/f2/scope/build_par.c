@@ -528,6 +528,7 @@ static void
 range_done(void)
 {
 	sift_phase_visit(sift_resource_id(scope_build_merge, range_done_visits, count));
+	sift_progress_build_unit();
 	pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, 1);
 }
 
@@ -549,7 +550,7 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 		pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
 		open_merge_readers(sh, out_len, sh->nparticipants, &mr);
 		job = (SiftScopeMergeJob) {
-			.spec = &sh->spec,.pm = &pm,.range_done = sh->merge_plan.report_ranges ? range_done : NULL,
+			.spec = &sh->spec,.pm = &pm,.range_done = sh->merge_plan.report_ranges ? range_done : sift_progress_build_unit,
 			.src = mr.src,.nsrc = (uint32) sh->nparticipants
 		};
 		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard");
@@ -805,6 +806,7 @@ finish_ranges(const SiftScopeMergeJob *job, void *arg)
 	sift_phase_visit(sift_resource_id(scope_build_merge, finish_ranges_visits, count));
 	sift_scope_par_merge_worker(job, &sh->merge_plan, &sh->fileset, "mshard");
 	sift_par_wait(ldr);
+	sift_progress_build_phase("summaries", sh->merge_plan.active_items);
 }
 
 static void
@@ -842,17 +844,19 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 		};
 
 		sh->merge_active = sift_scope_par_merge_plan(&job, np, &sh->merge_plan);
+		if (sh->merge_active)
+		{
+			sift_progress_build_phase("spill_merge", sh->merge_plan.active_items);
+			job.range_done = sift_progress_build_unit;
+		}
 		if (sh->report_progress && !bo->par->heap->rd_rel->relispartition)
 		{
-			uint32		active = 0;
-
-			for (uint32 i = 0; i < sh->merge_plan.nitems; i++)
-				active += sh->merge_plan.items[i].weight != 0;
 			sh->merge_plan.report_ranges = true;
-			job.range_done = range_done;
+			if (sh->merge_active)
+				job.range_done = range_done;
 			pgstat_progress_update_multi_param(2, (const int[]) {
 				PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_CREATEIDX_PARTITIONS_DONE
-			}, (const int64[]) {2 * active + 1, 0});
+			}, (const int64[]) {2 * sh->merge_plan.active_items + 1, 0});
 		}
 		sift_par_barrier_lead(phase, ev);
 		sift_par_barrier_finish(phase);
@@ -868,6 +872,7 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 			MemoryContextSwitchTo(old);
 			sift_par_wait(ldr);
 			MemoryContextSwitchTo(mcx);
+			sift_progress_build_phase("summaries", job.pm->nkeys);
 			sift_scope_merge(&job, lspec.output == NULL ? bo->out : NULL);
 		}
 		peak = Max(peak, (uint64) MemoryContextMemAllocated(mcx, true));

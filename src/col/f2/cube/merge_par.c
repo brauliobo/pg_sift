@@ -212,6 +212,7 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 		return false;
 
 	plan->nitems = nitems;
+	plan->active_items = active_items;
 	for (uint32 i = 0; i < nitems; i++)
 		plan->order[i] = i;
 	{

@@ -94,7 +94,8 @@ slots_held(void)
 	return n;
 }
 
-static RelationData index_rel = {.rd_id = 16384};
+static FormData_pg_class index_class;
+static RelationData index_rel = {.rd_id = 16384, .rd_rel = &index_class};
 
 /* A job begun in subtransaction 2 that aborts: the slot is given back, and the next job of the transaction takes one */
 static void

@@ -22,6 +22,8 @@ SET sift.test_par_workers = 0;
 CREATE INDEX CONCURRENTLY facts_scope ON facts USING sift_scope (member, day)
 	WITH (base = 'facts_base', pairs = 'links(member, grp)', measures = 'score', refresh = 'manual') WHERE active;
 SELECT current_setting('sift.test_par_workers')::int = 2;
+SELECT backend_visits > 0 FROM sift._test_phases()
+WHERE phase_id = 'scope.build.merge' AND resource_id = 'collect_objects.visits' AND unit = 'count';
 
 SET sift.agg_force = on;
 SELECT $$SELECT count(*), sum(score) FROM facts JOIN links USING (member) WHERE grp = 1 AND active$$ AS q \gset
