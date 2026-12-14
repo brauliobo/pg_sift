@@ -58,6 +58,7 @@ TESTING_REGRESS += col/damage
 TESTING_REGRESS += col/dead_keys_budget
 TESTING_REGRESS += col/dead_rewrite
 TESTING_REGRESS += col/decide_scale
+TESTING_REGRESS += col/delta_parity
 TESTING_REGRESS += col/delta_unchanged
 TESTING_REGRESS += col/dict/bisect
 TESTING_REGRESS += col/dict/blocks_hash
