@@ -19,6 +19,17 @@
 #include "agg/scope/scope.h"
 #include "core/explain.h"
 
+const char *
+sift_agg_scope_repair_reason(bool distinct, bool minmax, bool updated)
+{
+	if (distinct)
+		return "distinct values cannot be repaired";
+	if (minmax)
+		return updated ? "minimum or maximum cannot be repaired after column updates" :
+			"minimum or maximum cannot be repaired after pair edits";
+	return "aggregate values cannot be represented exactly";
+}
+
 static const char *
 scope_name(Relation rel, int ord)
 {

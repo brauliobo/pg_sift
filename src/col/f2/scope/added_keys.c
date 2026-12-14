@@ -16,7 +16,7 @@ added_or_pending(const SiftF2ScopeParts *p, const SiftManifestRead *mr)
 	if (p->nadd > 0)
 		return true;
 	for (int k = 0; k < mr->n; k++)
-		if (p->tails[k].l0_head != InvalidBlockNumber)
+		if (p->tails[k].has_col_delta || p->tails[k].l0_head != InvalidBlockNumber)
 			return true;
 	return sift_f2s_pend_need_mask(p, mr);
 }

@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `a0f58f8f4528edf27b321d5df3adbfaefc5f16725e5a73b372ec110e33b3f4e0`.
+Schema 1, `d8ac504d3c18aa3079003a96970ae08e1216238dc7dc122efdc46419c458d9f0`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -625,6 +625,16 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.build.merge` | `range_done.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_par.c@range_done` | `scope_build/merge` |
 | `scope.build.merge` | `f2s_par_begin.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_par.c@sift_f2s_par_begin` | `scope_build/merge` |
 | `scope.build.merge` | `write_object.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/build_par.c@write_object` | `scope_build/merge` |
+| `scope.read.overlay` | `decode_sel.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/ent.c@decode_sel` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_project_want.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/ent.c@sift_f2s_project_want` | `scope_read/overlay` |
+| `scope.read.overlay` | `load_partitions.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/over.c@load_partitions` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_added_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/over.c@sift_f2s_added_rows` | `scope_read/overlay` |
+| `scope.read.overlay` | `granule_excl_mode.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/slot.c@granule_excl_mode` | `scope_read/overlay` |
+| `scope.read.overlay` | `map_peak.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@map_peak` | `scope_read/overlay` |
+| `scope.read.overlay` | `selected_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@selected_rows` | `scope_read/overlay` |
+| `scope.read.overlay` | `replace_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@replace_rows` | `scope_read/overlay` |
+| `scope.read.overlay` | `replace_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@replace_part` | `scope_read/overlay` |
+| `scope.read.overlay` | `f2s_replacements.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/replace.c@sift_f2s_replacements` | `scope_read/overlay` |
 | `scope.build.pack` | `scope_pack_small_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/pack_par.c@sift_scope_pack_small_run` | `scope_build/pack` |
 | `scope.pair.probe` | `spm_key_ordinal.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_key_ordinal` | `scope_pair/probe` |
 | `scope.pair.probe` | `spm_member_lower_bound.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pairmap.c@sift_spm_member_lower_bound` | `scope_pair/probe` |

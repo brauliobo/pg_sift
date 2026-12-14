@@ -119,8 +119,10 @@ typedef struct SiftF2ScopeSlot
 	bool		px_gran_built;
 	bool		unseen;			/* a row of it may be one the snapshot does not see: its partition has pending deletes, or its inserters are not settled */
 	bool		px_lazy;		/* its partition has pending deletes that px does not hold yet: the first read of the rows of a granule builds it (sift_f2s_slot_px) */
-	struct SiftColDeltaPartMap *cd;	/* the address changes the snapshot sees in the column delta chain of its partition, NULL: none */
-	bool		cd_read;
+	int			partition;
+	bool		pruned;
+	uint64	   *replaced;
+	uint32		nreplaced;
 	uint32		map_code_known;
 	int32		map_code[SIFT_SCOPE_MEAS_CAP];
 	struct MapDispatch *map_codes;
@@ -240,6 +242,13 @@ typedef struct SiftF2ScopeParts
 	SiftScopeSpan gone_span;			/* the span the next read of gone is for */
 	SiftScopeSpan gone_loaded;			/* the span gone was read for, once gone_read */
 	bool		gone_many;				/* they are more than a read is worth */
+	MemoryContext cd_cx;
+	SiftF2ScopeSlot *cd_slot;
+	struct SiftColDeltaPartMap *cd;
+	bool		live_overlay;
+	bool	   *read_slab;
+	bool		has_replacements;
+	bool	   *patched_leaves;
 	const SiftPartTailView *tails;
 	SiftManifestRead mr;				/* the partitions the slots belong to, as the statement read them */
 	const SiftPendDelIndex **px_part;	/* the pending deletes of each partition of mr that the snapshot sees, built when first asked for (sift_f2s_slot_px) */
@@ -505,7 +514,7 @@ extern void sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *
 extern SiftScopeGone sift_f2s_gone_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
 extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
 extern uint64 sift_f2s_overlay_cap(const SiftF2ScopeParts *p);
-extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, const SiftF2KeySet *ks, bool gone);
+extern void sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone);
 extern bool sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_cube(void *arg, int64 scope_key, int32 month, SiftScopeCubeAcc *out);
 extern SiftScopeGone sift_f2s_gone_span_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
@@ -519,6 +528,12 @@ extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **mo
 /* over_delta.c: MVCC-safe per-L0-slab, per-dirty-part DV, and rebuilt live-cube mini-delta caching */
 /* An entry of the snapshot of p can be kept for later reads: they match it by its SiftSnapVisKey, which keeps the subxids a standby snapshot lists, or by xids before its xmin */
 extern bool sift_f2s_snap_cacheable(const SiftF2ScopeParts *p);
+extern void sift_f2s_project_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2ScopeCfg *sc, SiftScopeNeedMask mask,
+					  uint32 need, uint8 want_extra, int excl_phys, bool *want);
+extern bool sift_f2s_rows_exact(const SiftF2ScopeParts *p, const struct SiftRowBuf *rb);
+extern bool sift_f2s_replacements(SiftF2ScopeParts *p, uint64 cap, uint64 eligible);
+extern void sift_f2s_added_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb,
+								const SiftPendDelIndex *px, uint32 buf, uint32 g, const uint16 *rows, uint32 n);
 extern void sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb, const SiftPendDelIndex *px, uint32 buf);
 extern uint8 sift_f2s_slab_meas_null(const struct SiftRowBuf *rb, int leaf, int r);
 /* The lead keys the rows the read adds may have (the time span, or the members of its keys, the pairs loaded first when it has parts, slabs or pending deletes to prune):

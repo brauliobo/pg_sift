@@ -436,6 +436,7 @@ typedef struct ScopeShow
 struct ExplainState;
 /* The keys a constant names: one, or the distinct elements of an array that are not NULL */
 extern int	sift_agg_scope_const_keys(const Const *c);
+extern const char *sift_agg_scope_repair_reason(bool distinct, bool minmax, bool updated);
 extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
 /* The lines of a member scan that ran: its workers, the rows it checked against the heap, and with EXPLAIN (SIFT) its granules and why it ran in one process */
 extern void sift_agg_scope_show_scan(const SiftAggScanStats *stats, int workers, const char *serial_because, bool unnest, struct ExplainState *es);

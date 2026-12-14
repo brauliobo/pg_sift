@@ -49,6 +49,7 @@ col/f2/cursor_hold_compact_vacuum	1.8
 col/f2/derived_concurrent_mvcc	1.0	quiet
 col/f2/derived_list_lock_order	0.3
 col/f2/derived_preagg_snapshot	0.3
+col/f2/derived_scope_live_delta	0.2
 col/f2/preagg_table_snapshot	3.5
 col/f2/proj_compact_rest_snapshot	0.5
 col/f2/proj_ddl_locks	0.1

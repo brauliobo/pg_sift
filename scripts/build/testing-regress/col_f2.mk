@@ -62,6 +62,7 @@ TESTING_REGRESS += col/f2/derived_preagg_table_xact
 TESTING_REGRESS += col/f2/derived_scope_cic
 TESTING_REGRESS += col/f2/derived_scope_country
 TESTING_REGRESS += col/f2/derived_scope_incremental
+TESTING_REGRESS += col/f2/derived_scope_live_delta
 TESTING_REGRESS += col/f2/derived_scope_measures
 TESTING_REGRESS += col/f2/derived_scope_write_budget
 TESTING_REGRESS += col/f2/diag_inspect_maint_health

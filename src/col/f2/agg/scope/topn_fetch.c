@@ -351,6 +351,13 @@ topk_tuples(const ScopeSpec *sp, const SiftAggSpec *scan_spec, Relation rel, Sif
 	return true;
 }
 
+static int
+topk_leaf(const SiftF2Scope *sc, int leaf, bool *patched)
+{
+	*patched |= sc->patched_leaves != NULL && sc->patched_leaves[leaf];
+	return leaf;
+}
+
 bool
 sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftAggSpec *scan_spec,
 					   Relation rel, SiftF2Scope *sc, SiftKeyMap *km, ExprState *limit_expr,
@@ -361,6 +368,7 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 	ScopeSpec	sp = *sp_in;
 	const int	nk = scan_spec->nkeys;
 	const int  *first = sp.is_table ? sift_f2_store_open(rel)->att_first : sift_col_rel(rel)->first;
+	bool		patched = sp.tie_col > 0 && sc->patched_leaves != NULL && sc->patched_leaves[first[sp.tie_col]];
 	int		   *leaves = palloc_array(int, nk + sp.ntopk_dims + 3);
 	int			nleaves = 0,
 				n = 0;
@@ -389,16 +397,21 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 	}
 	for (int j = 0; j < nk; j++)
 		if (scan_spec->key[j].attno > 0)
-			leaves[nleaves++] = first[scan_spec->key[j].attno];
+			leaves[nleaves++] = topk_leaf(sc, first[scan_spec->key[j].attno], &patched);
 	for (int d = 0; d < sp.ntopk_dims; d++)
 		if (OidIsValid(sp.topk_dims[d].pk_index) && sp.topk_dims[d].fk_col > 0)
 		{
 			f.dims[d].leaf_pos = nleaves;
-			leaves[nleaves++] = first[sp.topk_dims[d].fk_col];
+			leaves[nleaves++] = topk_leaf(sc, first[sp.topk_dims[d].fk_col], &patched);
 		}
 	if (OidIsValid(sp.fetch_index))
 		for (int j = 0; j < (sp.tie_col > 0 ? 3 : 2); j++)
-			leaves[nleaves++] = first[j == 0 ? sp.fetch_col : j == 1 ? sp.ring_col : sp.tie_col];
+			leaves[nleaves++] = topk_leaf(sc, first[j == 0 ? sp.fetch_col : j == 1 ? sp.ring_col : sp.tie_col], &patched);
+	if (patched)
+	{
+		*fallback = "stored top rows need updated column values";
+		return false;
+	}
 	f.nleaves = nleaves;
 	if (!sift_agg_scope_topn_multi(sc, &sp, w, keys, nkeys, sp.tie_col > 0 ? first[sp.tie_col] : 0, leaves, nleaves, &cells, &row_keys, &n, fallback) ||
 		!topk_tuples(&sp, scan_spec, rel, km, cells, row_keys, n, leaves, nleaves, vals_out, nulls_out, nrows_out, cap_out, fallback))

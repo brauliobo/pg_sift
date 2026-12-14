@@ -605,7 +605,11 @@ sift_col_delta_build_part_map(SiftColDeltaChain *chain, uint64 part_gen, uint32 
 	if (ok && c->n > 0)
 		m = sift_col_delta_part_map_take(c, part_gen, ngranules);
 	if (observer != NULL)
+	{
+		if (observer->pages_read != NULL)
+			*observer->pages_read += chain->npages;
 		observer->before_release(observer->arg);
+	}
 	sift_col_delta_chain_free(chain);
 	sift_col_delta_collector_free(c);
 	return m;

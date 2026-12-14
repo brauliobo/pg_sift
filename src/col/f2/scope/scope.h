@@ -106,6 +106,7 @@ typedef struct SiftF2Scope SiftF2Scope;
 
 struct SiftF2Scope
 {
+	const bool *patched_leaves;
 	Relation    summary;
 	Relation	rel;
 	MemoryContext cx;

@@ -438,6 +438,7 @@ typedef struct SiftColDeltaPartMap
 
 typedef struct SiftColDeltaMapObserver
 {
+	uint64	   *pages_read;
 	void		(*before_release) (void *arg);
 	void	   *arg;
 } SiftColDeltaMapObserver;

@@ -294,6 +294,7 @@ sift_f2s_pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap
 	why = pair_changes(rel, ord, m, snap, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, keys, nkeys, km, &changed);
 	if (why != SIFT_CONN_OK)
 	{
+		SIFT_XS_WHY(fallback, why == SIFT_CONN_OVERFLOW ? "pair edit limit exceeded" : sift_conn_why_name(why));
 		if (why == SIFT_CONN_OVERFLOW)
 			refresh_for_edits(rel);
 		return false;

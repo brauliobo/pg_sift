@@ -1,0 +1,25 @@
+\set ECHO none
+t
+t
+parts|t|t|t
+delta|t
+historical|t|Stored summary|Current|0|f|0|f|
+recent|t|Stored summary|Corrected with changes|1|t|1|t|
+warm|t|Stored summary|Corrected with changes|1|t|1|t|
+flat|t|Stored summary|Corrected with changes|1|t|1|t|
+null|t|Stored summary|Corrected with changes|1|t|1|t|
+excluded|t|Stored summary|Corrected with changes|1|t|2|t|
+included|t|Stored summary|Corrected with changes|1|t|2|t|
+rollback|t|Stored summary|Corrected with changes|1|t|2|t|
+extrema|t|Stored summary|Corrected with changes|1|t|3|t|
+deleted|t|Stored summary|Corrected with changes|1|t|3|t|
+inserted|t|Stored summary|Corrected with changes|1|t|4|t|
+moved in|t|Stored summary|Corrected with changes|1|t|5|t|
+moved out|t|Stored summary|Corrected with changes|1|t|5|t|
+member|t|Stored summary|Corrected with changes|1|t|6|t|
+pair added|t|Stored summary|Corrected with changes|1|t|7|t|
+pair removed|t|Stored summary|Corrected with changes|1|t|7|t|
+visits|t
+at limit|t|Stored summary|Corrected with changes|1|t|64|t|
+memory|t|Join||1|t|0|t|column delta memory limit exceeded
+cap|t|Join||1|t|0|t|column delta row limit exceeded

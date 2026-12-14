@@ -47,6 +47,8 @@ mix64(uint64 h, uint64 v)
 static const char *
 snap_uncacheable(const SiftF2ScopeParts *p)
 {
+	if (p->has_replacements)
+		return "column_delta";
 	return p->snap == NULL || p->snap->snapshot_type != SNAPSHOT_MVCC ? "not_mvcc" : TransactionIdIsValid(GetTopTransactionIdIfAny()) ? "in_xact_xid" :
 		sift_f2s_mem_transient(p->sc->mem) ? "transient_codes" : NULL;
 }
@@ -230,6 +232,15 @@ static inline bool
 slab_exact_covers(SiftSlabExact have, SiftSlabExact need)
 {
 	return (need.path & ~have.path) == 0 && (need.dim & ~have.dim) == 0 && (need.map & ~have.map) == 0;
+}
+
+bool
+sift_f2s_rows_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
+{
+	const SiftSlabExact need = query_exact_need(p);
+
+	return slab_exact_covers(slab_exact(p, rb, need, &p->added_span), need) &&
+		(!p->need_complete_maps || sift_f2s_maps_slab_complete(p, rb, &p->added_span));
 }
 
 static SiftSlabExact
@@ -543,9 +554,9 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	else
 		matched = rb->n;
 	*rows += matched;
-	if (*rows > max_rows || !slab_exact_covers(slab_exact(p, rb, query_exact_need(p), &p->added_span), query_exact_need(p)) ||
-		(p->need_complete_maps && !sift_f2s_maps_slab_complete(p, rb, &p->added_span)))
+	if (*rows > max_rows || !sift_f2s_rows_exact(p, rb))
 	{
+		SIFT_XS_WHY(fallback, *rows > max_rows ? "overlay row limit exceeded" : "slab columns cannot be decoded exactly");
 		sift_rowbuf_free(rb);
 		return false;
 	}

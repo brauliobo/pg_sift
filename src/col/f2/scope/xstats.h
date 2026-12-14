@@ -17,6 +17,8 @@ typedef struct SiftXsCache
 typedef struct SiftScopeExecStats
 {
 	uint64		years, months, dayblocks;
+	uint64		cd_partitions, cd_pages, cd_rows, overlay_peak;
+	const char *fallback;
 	uint64		slice_fallbacks;
 	const char *slice_why;		/* the first reason a window was sliced from the rows instead of the stored cubes */
 	const char *range_why;		/* the first reason the cubes of years, months and day blocks could not serve a range */

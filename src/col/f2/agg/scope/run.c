@@ -723,6 +723,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 
 		if (rc == 0)
 		{
+			st->fallback = "dimension values cannot be resolved";
 			sift_f2_scope_close(sc);
 			return false;
 		}
@@ -734,6 +735,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	st->nkeys = sift_agg_scope_keys_bound(st->spec) || st->spec->topk ? nkeys : sc->meta.hdr.nkeys;
 	if (overflow && st->spec->nkey_rel_groups > 0 && !st->spec->by_key)
 	{
+		st->fallback = "dimension groups exceed the scope limit";
 		sift_f2_scope_close(sc);
 		return false;
 	}
@@ -859,7 +861,9 @@ scope_run(ScopeState *st, EState *estate)
 			MemoryContextReset(period_cx);
 	}
 	if (!st->from_summary && st->fallback == NULL)
-		st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits, or a sum meets NaNs of distinct bits" : "the summary is not exact for the snapshot";
+		st->fallback = sift_scope_xs.fallback != NULL ? sift_scope_xs.fallback :
+			sift_agg_scope_repair_reason(sift_f2_scope_has_agg_kind(st->spec, true),
+										sift_f2_scope_has_agg_kind(st->spec, false), sift_scope_xs.cd_rows > 0);
 	(void) sift_mem_used(&st->mt);
 	MemoryContextSwitchTo(old);
 	if (period_cx != st->rcx)
@@ -974,7 +978,7 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	}
 	if (st->started && st->from_summary && OidIsValid(st->spec->fetch_index))
 		ExplainPropertyUInteger("Heap Fetches", NULL, st->heap_fetches, es);
-	if (es->analyze && st->started && sift_explain_wanted(es))
+	if (es->analyze && st->started)
 		sift_scope_xs_explain(&st->xs, es);
 }
 

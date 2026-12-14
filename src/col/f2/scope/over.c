@@ -6,6 +6,7 @@
  */
 /* check-memory: allow-allocs the rows kept are the overlay of one snapshot, which sift_f2s_overlay_open and gone_open bound */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/xact.h"
 
@@ -229,23 +230,32 @@ slab_row_in_span(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int r)
 void
 sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftPendDelIndex *px, uint32 buf)
 {
+	sift_f2s_added_rows(a, p, rb, px, buf, 0, NULL, rb->n);
+}
+
+void
+sift_f2s_added_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftRowBuf *rb,
+					const SiftPendDelIndex *px, uint32 buf, uint32 g, const uint16 *rows, uint32 n)
+{
+	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_added_rows_visits, count));
 	const SiftF2ScopeCfg *sc = a->sc;
-	sift_f2s_rowset_room(a, (uint32) rb->n);
+	sift_f2s_rowset_room(a, n);
 	if (sc->mem != NULL)
 		sift_f2s_mem_hold(sc->mem);
-	for (int r = 0; r < rb->n; r++)
+	for (uint32 i = 0; i < n; i++)
 	{
+		const int	r = rows != NULL ? rows[i] : i;
 		const uint32 k = a->n;
 		int64		member;
 		if (!slab_row_in_span(p, rb, r) ||
-			!sift_vis_inserted_cached(&p->xc, rb->xmin[r], rb->cmin[r]) || (px != NULL && sift_pdel_idx_has(px, rb->tid[r])) ||
+			(rows == NULL && !sift_vis_inserted_cached(&p->xc, rb->xmin[r], rb->cmin[r])) || (px != NULL && sift_pdel_idx_has(px, rb->tid[r])) ||
 			(p->excl_leaf >= 0 && !rb->isnull[p->excl_leaf][r]) || !sift_f2s_mem_slab(sc, rb, r, &member) ||
 			(a->only_keys != NULL && !sift_f2s_owns_any(p, member, p->fkeys, p->nfkeys)) ||
 			!sift_f2s_predicate_slab(p, rb, r))
 			continue;
 		a->member[k] = member;
 		a->src[k] = buf;
-		a->g[k] = 0;
+		a->g[k] = g;
 		a->row[k] = r;
 		if (a->tid != NULL)
 			a->tid[k] = rb->tid[r];
@@ -574,7 +584,7 @@ sift_pdel_idx_may_hit_part(const SiftPendDelIndex *px, const SiftPartDesc *d)
 }
 
 static bool
-entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartitionEntry *e)
+entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartitionEntry *e, const SiftPartTailView *tail)
 {
 	if (p->added_span.all || p->sc->time_leaf < 0)
 		return true;
@@ -585,6 +595,10 @@ entry_meets_span(const SiftF2ScopeParts *p, const SiftF2Rel *f, const SiftPartit
 		if (f->spec.time_cols[i] - 1 == p->sc->time_leaf && (e->flags & flag))
 		{
 			const int64 u = p->sc->time_unit;
+			const uint32 dirty = i == 0 ? SIFT_CDLA_DIRTY_TIME0 : SIFT_CDLA_DIRTY_TIME1;
+
+			if (tail->has_col_delta && (tail->col_delta.flags & dirty))
+				return true;
 
 			if (e->time_max[i] < e->time_min[i] ||
 				!sift_scope_span_meets(&p->added_span, sift_scope_scale_time(e->time_min[i], u), sift_scope_scale_time(e->time_max[i], u)))
@@ -619,6 +633,7 @@ unsettled_part_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, FullTransactionId x
 static bool
 load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScopeMeta *m, uint64 max_rows, uint64 *rows)
 {
+	sift_phase_visit(sift_resource_id(scope_read_overlay, load_partitions_visits, count));
 	const FullTransactionId xmin = sift_vis_snap_xmin(p->snap);
 	const SiftF2Rel f = sift_f2_store_rel(p->store);
 	SiftF2KeySet ks;
@@ -628,10 +643,11 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 	const SiftScopeReadMask *mask = NULL;
 	const bool	have_mask = p->nfkeys > 0 && p->nchanged == 0 && m != NULL && (p->bridge_rows != 0 || sift_f2s_pend_need_mask(p, mr));
 	bool	   *wanted = palloc0(Max(mr->n, 1));
-	uint64		npend = p->bridge_rows;
+	uint64		npend = p->bridge_rows, eligible = 0;
 	SiftGenMap	part_at;
 
 	*rows = 0;
+	p->read_slab = palloc0(Max(mr->n, 1));
 	sift_f2s_gen_map_init(&part_at, (uint32) mr->n);
 	for (int k = 0; k < mr->n; k++)
 		sift_f2s_gen_map_put(&part_at, mr->entries[k].part_id + 1, (uint32) k);
@@ -646,8 +662,6 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 				(i >= p->n || sift_rmask_want_span(mask, p->s[i].base, p->s[i].ng)))
 				wanted[k] = true;
 		}
-		for (int k = 0; k < mr->n; k++)
-			wanted[k] |= p->tails[k].l0_head != InvalidBlockNumber;
 	}
 	else
 		memset(wanted, true, mr->n);
@@ -655,12 +669,13 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 	{
 		const SiftPartitionEntry *e = &mr->entries[k];
 		int			ndead = 0;
+		const SiftPartTailView *tail = &p->tails[k];
+		const bool	keys = !sift_scope_span_empty(p->added_span) && !ks_empty && (!use_ks || sift_f2_entry_overlaps(e, &ks));
 
-		if (ks_empty || !wanted[k] || (use_ks && !sift_f2_entry_overlaps(e, &ks)) || (p->tails[k].l0_head == InvalidBlockNumber && !entry_meets_span(p, &f, e)))
-		{
-			wanted[k] = false;
+		p->read_slab[k] = keys && tail->l0_head != InvalidBlockNumber;
+		wanted[k] = keys && (wanted[k] || tail->has_col_delta) && entry_meets_span(p, &f, e, tail);
+		if (!wanted[k] && !p->read_slab[k])
 			continue;
-		}
 		uint64	   *dead = sift_f2_pending_dead_head(p->rel, e->part_id, p->tails[k].pd_head, p->snap, &ndead);
 
 		npend += ndead;
@@ -678,14 +693,15 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		uint32		k;
 
 		if (!sift_f2s_gen_map_find(&part_at, s->part_id + 1, &k))
-			continue;
-		if (!wanted[k])
 		{
-			s->px = s->bridge_dead;
-			s->px_lazy = p->tails[k].pd_head != InvalidBlockNumber;
-			s->unseen = s->bridge_dead != NULL || (i >= p->n && (s->px_lazy || !settled));
+			s->partition = -1;
 			continue;
 		}
+		s->partition = k;
+		s->pruned = !wanted[k] || (use_ks && !sift_f2_part_overlaps(&s->d, &ks));
+		if (s->pruned)
+			continue;
+		eligible += s->d.nrows;
 		const bool	pending_hits = p->px_part[k] != NULL && (p->tails[k].has_col_delta ||
 															sift_pdel_idx_may_hit_part(p->px_part[k], &s->d));
 		const bool	px_hits = pending_hits || s->bridge_dead != NULL;
@@ -708,7 +724,9 @@ load_partitions(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftScope
 		ok = *rows <= max_rows;
 	}
 	pfree(wanted);
-	return ok;
+	if (!ok)
+		SIFT_XS_WHY(fallback, "overlay row limit exceeded");
+	return ok && sift_f2s_replacements(p, max_rows, eligible);
 }
 
 static void
@@ -797,7 +815,7 @@ added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2Scope
 }
 
 void
-sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, const SiftF2KeySet *ks, bool gone)
+sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeReadMask *mask, bool gone)
 {
 	const SiftPartDesc *parts[SIFT_TIER_FETCH_BATCH];
 	int			n = 0;
@@ -806,8 +824,8 @@ sift_f2s_prime_slots(SiftF2ScopeParts *p, int first, int end, const SiftScopeRea
 	{
 		SiftF2ScopeSlot *s = &p->s[i];
 
-		if (s->part != NULL || !(s->d.ext_flags & SIFT_PART_EXT_REMOTE) ||
-			(gone && !s->dirty && !p->need_summary_excl) || (mask != NULL && i < p->n && !sift_rmask_want_span(mask, s->base, s->ng)) || (ks != NULL && !sift_f2_part_overlaps(&s->d, ks)))
+		if (s->pruned || s->part != NULL || !(s->d.ext_flags & SIFT_PART_EXT_REMOTE) ||
+			(gone && !s->dirty && !p->need_summary_excl) || (mask != NULL && i < p->n && !sift_rmask_want_span(mask, s->base, s->ng)))
 			continue;
 		Assert(n < lengthof(parts));
 		parts[n++] = &s->d;
@@ -827,9 +845,8 @@ granule_in_added_span(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 	return !(z.flags & SIFT_ZONE_NONE) && sift_scope_span_meets(&p->added_span, sift_scope_scale_time(z.min, p->sc->time_unit), sift_scope_scale_time(z.max, p->sc->time_unit));
 }
 
-/* The rows of the parts the summary does not name, those whose keys miss ks (NULL: none) never opened */
 static bool
-added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2KeySet *ks)
+added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p)
 {
 	for (int i = p->n; i < p->n + p->nadd; i++)
 	{
@@ -837,13 +854,13 @@ added_parts_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const SiftF2K
 		const uint32 first = a->n;
 		SiftSlabCacheKey key = {0};
 
-		if (ks != NULL && !sift_f2_part_overlaps(&p->s[i].d, ks))
+		if (p->s[i].pruned)
 			continue;
 		SIFT_XS_ADD(added_parts, 1);
 		if (sift_f2s_added_part_cached(a, p, i, &key))
 			continue;
 		if ((i - p->n) % SIFT_TIER_FETCH_BATCH == 0)
-			sift_f2s_prime_slots(p, i, Min(p->n + p->nadd, i + SIFT_TIER_FETCH_BATCH), NULL, ks, false);
+			sift_f2s_prime_slots(p, i, Min(p->n + p->nadd, i + SIFT_TIER_FETCH_BATCH), NULL, false);
 		for (uint32 g = 0; g < p->s[i].ng; g++)
 		{
 			if (!granule_in_added_span(p, &p->s[i], g))
@@ -863,29 +880,18 @@ static struct SiftF2ScopeRowSet *
 added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, uint64 rows, uint64 max_rows, bool *ok)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	struct SiftF2ScopeRowSet *a = NULL;
-	const SiftF2Rel f = sift_f2_store_rel(p->store);
-	SiftF2KeySet ks;
-	bool		ks_empty = false,
-				use_ks;
+	struct SiftF2ScopeRowSet *a = p->added;
 
 	*ok = true;
-	if (sift_scope_span_empty(p->added_span))
+	if (p->nadd > 0)
 	{
-		MemoryContextSwitchTo(old);
-		return NULL;
+		if (a == NULL)
+			a = sift_f2s_rowset_new(p, true);
+		*ok = added_parts_rows(a, p);
 	}
-	use_ks = sift_f2s_added_keyset(p, mr, &f, &ks, &ks_empty);
-	if (p->nadd > 0 && !ks_empty)
+	for (int k = 0; *ok && k < mr->n; k++)
 	{
-		a = sift_f2s_rowset_new(p, true);
-		*ok = added_parts_rows(a, p, use_ks ? &ks : NULL);
-	}
-	for (int k = 0; *ok && !ks_empty && k < mr->n; k++)
-	{
-		if (p->tails[k].l0_head == InvalidBlockNumber)
-			continue;
-		if (use_ks && !sift_f2_entry_overlaps(&mr->entries[k], &ks))
+		if (!p->read_slab[k])
 			continue;
 		*ok = sift_f2s_added_slab_cached(&a, p, &mr->entries[k], &p->tails[k], p->px_part[k], cx, &rows, max_rows);
 	}
@@ -933,8 +939,8 @@ part_paths_exact(SiftF2ScopeParts *p)
 	for (int i = 0; exact && i < p->n; i++)
 	{
 		if (i % SIFT_TIER_FETCH_BATCH == 0)
-			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, NULL, false);
-		if (p->s[i].part_gen != 0 && sift_rmask_want_span(mask, p->s[i].base, p->s[i].ng))
+			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, false);
+		if (!p->s[i].pruned && p->s[i].part_gen != 0 && sift_rmask_want_span(mask, p->s[i].base, p->s[i].ng))
 			exact = slot_paths_exact(p, &p->s[i]);
 	}
 	return exact;
@@ -948,6 +954,7 @@ sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const S
 	const uint64 cap = sift_f2s_overlay_cap(p);
 	bool		ok = true;
 
+	p->live_overlay = true;
 	sift_f2s_parts_visibility_begin(p, plan);
 	add_unnamed_parts(p, plan, m);
 	if (!load_partitions(p, &mr, m, cap, &rows) || !part_paths_exact(p))

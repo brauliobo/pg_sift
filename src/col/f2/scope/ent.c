@@ -141,23 +141,12 @@ phys_cfg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return c;
 }
 
-static void
-decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, bool batch, SiftScopeRows *r)
+void
+sift_f2s_project_want(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftF2ScopeCfg *sc, SiftScopeNeedMask mask,
+					  uint32 need, uint8 want_extra, int excl_phys, bool *want)
 {
-	const SiftF2ScopeCfg ph = phys_cfg(p, s),
-			   *sc = &ph;
-	SiftPart   *part = sift_f2s_slot_part(p, s);
-	bool	   *want = palloc0(part->hdr.ncols);
-	const uint8 want_extra = r->want_extra;
-	const bool	want_filter = r->want_filter && p->excl_leaf >= 0;
-	const int	excl_phys = want_filter ? sift_f2s_slot_phys(p, s, p->excl_leaf) : -1;
-	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
-	SiftGranuleDesc gd;
-	SiftGranuleView v;
-	RowSel		sel;
-
+	sift_phase_visit(sift_resource_id(scope_read_overlay, f2s_project_want_visits, count));
 	want[sc->member_leaf] |= (need & SIFT_F2S_NEED_MEMBER) != 0;
-	sift_phase_visit(sift_resource_id(scope_build_project, decode_sel_visits, count));
 	if (sc->time_leaf >= 0)
 		want[sc->time_leaf] |= (need & SIFT_F2S_NEED_TIME) != 0;
 	if (excl_phys >= 0)
@@ -174,6 +163,26 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	}
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
+}
+
+static void
+decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, uint32 nat, uint32 need, bool batch, SiftScopeRows *r)
+{
+	sift_phase_visit(sift_resource_id(scope_read_overlay, decode_sel_visits, count));
+	const SiftF2ScopeCfg ph = phys_cfg(p, s),
+			   *sc = &ph;
+	SiftPart   *part = sift_f2s_slot_part(p, s);
+	bool	   *want = palloc0(part->hdr.ncols);
+	const uint8 want_extra = r->want_extra;
+	const bool	want_filter = r->want_filter && p->excl_leaf >= 0;
+	const int	excl_phys = want_filter ? sift_f2s_slot_phys(p, s, p->excl_leaf) : -1;
+	const SiftScopeNeedMask mask = r->has_need ? r->need : p->need;
+	SiftGranuleDesc gd;
+	SiftGranuleView v;
+	RowSel		sel;
+
+	sift_phase_visit(sift_resource_id(scope_build_project, decode_sel_visits, count));
+	sift_f2s_project_want(p, s, sc, mask, need, want_extra, excl_phys, want);
 	if (batch)
 	{
 		bool	   *first = want;

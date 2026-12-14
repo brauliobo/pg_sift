@@ -355,6 +355,7 @@ nonnull_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *out)
 static uint32
 granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 **rows, bool for_summary)
 {
+	sift_phase_visit(sift_resource_id(scope_read_overlay, granule_excl_mode_visits, count));
 	const int	slot = (int) (s - p->s);
 	SiftF2ScopeExcl *x = &p->xcache[(g + 5 * slot + (for_summary ? 1 : 0)) % SIFT_F2S_EXCL_SLOTS];
 	const SiftDvGran *dg;
@@ -379,6 +380,24 @@ granule_excl_mode(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint1
 	x->n = sift_scope_excl_union(dead, nd, gone, nn, gone + SIFT_GRANULE_ROWS, SIFT_GRANULE_ROWS);
 	SIFT_INVARIANT(x->n <= SIFT_GRANULE_ROWS, "scope entity: %u rows leave a granule of at most %u", x->n, (uint32) SIFT_GRANULE_ROWS);
 	x->n = sift_f2s_unseen_rows(p, s, g, gone + SIFT_GRANULE_ROWS, x->n);
+	if (s->nreplaced > 0)
+	{
+		uint32		lo = 0, hi = s->nreplaced, n = 0;
+
+		while (lo < hi)
+		{
+			uint32		mid = lo + (hi - lo) / 2;
+
+			if (s->replaced[mid] >> 16 < g)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+		while (lo < s->nreplaced && s->replaced[lo] >> 16 == g)
+			dead[n++] = (uint16) s->replaced[lo++];
+		x->n = sift_scope_excl_union(gone + SIFT_GRANULE_ROWS, x->n, dead, n, gone, SIFT_GRANULE_ROWS);
+		memcpy(gone + SIFT_GRANULE_ROWS, gone, x->n * sizeof(uint16));
+	}
 	if (x->rows != NULL)
 		pfree(x->rows);
 	x->rows = MemoryContextAlloc(GetMemoryChunkContext(p), Max(x->n, 1) * sizeof(uint16));
@@ -693,17 +712,22 @@ sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan)
 const SiftColDeltaGranMap *
 sift_f2s_slot_gran_map(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 {
-	if (!s->cd_read)
+	if (p->live_overlay)
+		return NULL;
+	if (p->cd_slot != s)
 	{
-		MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+		MemoryContext cx = sift_f2s_cx(p, &p->cd_cx, "sift scope remaps");
+		MemoryContext old = MemoryContextSwitchTo(cx);
 
+		MemoryContextReset(cx);
+		p->cd = NULL;
 		for (int k = 0; k < p->mr.n; k++)
-			if (p->mr.entries[k].part_id == s->part_id)
-				s->cd = sift_cdi_part_map(p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc, NULL);
-		s->cd_read = true;
+			if (p->mr.entries[k].part_id == s->part_id && p->tails[k].has_col_delta)
+				p->cd = sift_cdi_part_map(p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version, sift_f2s_slot_part(p, s), &p->xc, NULL);
+		p->cd_slot = s;
 		MemoryContextSwitchTo(old);
 	}
-	return s->cd != NULL ? sift_col_delta_gran_map(s->cd, g) : NULL;
+	return p->cd != NULL ? sift_col_delta_gran_map(p->cd, g) : NULL;
 }
 
 const SiftDvGran *
