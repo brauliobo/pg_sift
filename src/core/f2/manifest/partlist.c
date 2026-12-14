@@ -216,6 +216,8 @@ struct SiftManifestBatch
 	uint64		remaining;
 	uint64		slots;
 	volatile bool *committed;
+	bool		has_scope_ref;
+	SiftManifestScopeRef scope_ref;
 	SiftPartDesc page[SIFT_PARTLIST_CAP];
 	int			n;
 };
@@ -389,6 +391,16 @@ batch_current(SiftManifestBatch *b, const SiftPartitionEntry *now, uint64 versio
 	return true;
 }
 
+void
+sift_manifest_batch_set_scope_ref(SiftManifestBatch *b, const SiftManifestScopeRef *ref)
+{
+	if (ref != NULL)
+	{
+		b->scope_ref = *ref;
+		b->has_scope_ref = true;
+	}
+}
+
 static void
 build_batch(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 {
@@ -407,6 +419,12 @@ build_batch(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 	ch->committed = b->committed;
 	ch->batch = b;
 	ch->new_min_xid = b->oldest;
+	if (b->has_scope_ref)
+	{
+		SiftManifestEdit se = {.update_scopes = &b->scope_ref, .nupdate_scopes = 1};
+
+		sift_mf_build_scopes(rel, t, ch, &se, created);
+	}
 	sift_mf_note_key_sig(ch, b->key_sig);
 	sift_mf_note_list(ch, b->least);
 	sift_mf_account(ch, e, &b->after);

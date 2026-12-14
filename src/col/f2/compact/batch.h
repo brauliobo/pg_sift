@@ -2,6 +2,7 @@
 #define SIFT_COMPACT_BATCH_H
 
 #include "col/f2/compact/compact.h"
+#include "col/f2/compact/transform_log.h"
 #include "core/f2/manifest/batch.h"
 #include "core/spool.h"
 #include "col/f2/lookup/build.h"
@@ -27,7 +28,19 @@ typedef struct SiftCompactBatch
 	volatile bool committed;
 	bool		changed;
 	bool		plan_rewrites;
+	SiftTransformDraft *xforms;
+	int			nxforms;
+	int			xforms_cap;
+	SiftTransformPrepared xform_prep;
+	MemoryContext xform_cx;
 } SiftCompactBatch;
+
+struct SiftLineageFoldBuf;
+extern void sift_compact_batch_record_xform(SiftCompactBatch *b, SiftTransformDraft *draft,
+											const char *inputs, Size stride, int nold,
+											const SiftPartDesc *outputs, int nnew, bool pure_granule_order,
+											uint64 dead_dropped, uint64 aborted_dropped,
+											const struct SiftLineageFoldBuf *fold_buf);
 
 extern bool sift_compact_batch_write(SiftCompactBatch *b, SiftSpool *source, int n, SiftMemTracker *mem, SiftCompactChunk *run, SiftCompactResult *res);
 extern void sift_compact_batch_begin(SiftCompactBatch *b, uint64 version);

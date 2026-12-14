@@ -701,7 +701,7 @@ sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void 
 	if (src->patched || desc->dv_blk != InvalidBlockNumber || desc->ndead != 0 || desc->col_delta_nblocks != 0)
 		return false;
 	part = sift_part_open_desc(base->rel, desc, src->part_id);
-	if (!sift_compact_lineage_read(base->rel, part, &lin))
+	if (!sift_compact_lineage_read_for_ledger(base->rel, part, previous, &lin))
 		return false;
 	if ((lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) && (lin.hdr.folded_att_bloom & spec->att_bloom) != 0)
 		return false;

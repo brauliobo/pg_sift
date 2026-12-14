@@ -8,6 +8,7 @@
 
 #include "utils/rel.h"
 
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/scope/build_int.h"
 #include "core/f2/manifest/manifest.h"
@@ -90,6 +91,7 @@ typedef struct SiftLineageEvent
 typedef struct SiftLineageLog
 {
 	SiftLineageLogHdr hdr;
+	uint32		nevents;
 	SiftLineageEvent *events;
 	char	   *raw;
 } SiftLineageLog;
@@ -108,9 +110,7 @@ typedef struct SiftLineageFoldBuf
 typedef struct SiftLineagePrepared
 {
 	bool		active;
-	SiftManifestScopeRef ref;
-	SiftExtent *old_ext;
-	int			nold_ext;
+	SiftTransformPrepared xform;
 } SiftLineagePrepared;
 
 extern void sift_f2s_lineage_fold_add(SiftLineageFoldBuf *buf, uint64 old_gen, uint64 tid,
@@ -128,6 +128,12 @@ extern SiftLineagePrepared sift_f2s_lineage_prepare(Relation rel, uint64 part_id
 													bool folded_deltas,
 													const SiftLineageFoldBuf *fold_buf);
 
+extern void sift_f2s_lineage_attach_run(Relation rel, uint64 part_id, SiftTransformDraft *draft,
+										const char *inputs, Size stride, int nold,
+										const SiftPartDesc *outputs, int nnew, bool pure_granule_order,
+										uint64 dead_dropped, uint64 aborted_dropped, bool folded_deltas,
+										const SiftLineageFoldBuf *fold_buf, SiftLineagePrepared *prep,
+										SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel);
 extern void sift_f2s_lineage_attach(Relation rel, uint64 part_id, const char *inputs, Size stride, int nold,
 									const SiftPartDesc *outputs, int nnew, bool pure_granule_order,
 									uint64 dead_dropped, uint64 aborted_dropped, bool folded_deltas,

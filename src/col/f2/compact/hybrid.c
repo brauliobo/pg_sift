@@ -623,6 +623,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 						  const SiftColRemap *const *remaps, const SiftCompactDead *deads, int ngens,
 						  const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
 						  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem, void *fold, SiftDerivedListBuildView *derived, bool copy_only,
+						  struct SiftTransformDraft *draft,
 						  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 						  SiftPartDesc **out, int *nout)
 {
@@ -630,7 +631,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	uint16		max_lvl = 0;
 	MemoryContext hcx,
 				old;
-	SiftHybridCtx hx = {.rel = rel,.part_id = part_id,.spec = spec,.cut = cut,.split = split,.bounds_hold = bounds_hold,.hc = hc,.mem = mem,.slack = slack,.ngens = ngens,.fold = fold,.derived = derived};
+	SiftHybridCtx hx = {.rel = rel,.part_id = part_id,.spec = spec,.cut = cut,.split = split,.bounds_hold = bounds_hold,.hc = hc,.mem = mem,.slack = slack,.ngens = ngens,.fold = fold,.derived = derived,.draft = draft};
 	SiftHybClassItem *items = NULL;
 	uint32		total_g = 0,
 				n_pass;

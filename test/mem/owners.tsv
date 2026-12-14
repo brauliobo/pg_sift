@@ -4724,9 +4724,7 @@ col/f2/scope/hot_cache.c	loop	dv_pick exact_find hot_victim sift_scope_live_cube
 col/f2/scope/hot_cache.c	loop*2	hot_bytes hot_evict_all hot_invalidate sift_scope_hot_cache_forget sub_ensure_init
 col/f2/scope/hot_cache_layout.h	loop*3	sift_delta_layout
 col/f2/scope/hot_cache_layout.h	loop*5	sift_delta_payload
-col/f2/scope/lineage.c	allocate	sift_f2s_lineage_attach
 col/f2/scope/lineage.c	allocate loop	parse_lineage_bytes
-col/f2/scope/lineage.c	allocate loop*6	sift_f2s_lineage_prepare
 col/f2/scope/lineage.c	allocate*2	sift_f2s_lineage_fold_add
 col/f2/scope/lineage.c	allocate*2 loop*5	sift_f2s_lineage_prune
 col/f2/scope/lineage.c	loop	collect_summary_gens sift_f2s_foreach_summary write_lineage_log
@@ -4734,7 +4732,6 @@ col/f2/scope/lineage.c	loop*3	sift_f2s_lineage_has_folded
 col/f2/scope/lineage_handoff.c	allocate*2 loop	sift_f2s_lineage_try_handoff
 col/f2/scope/lineage_handoff.c	allocate*2 loop*3	rewrite_l1_section
 col/f2/scope/lineage_handoff.c	allocate*2 loop*4	rewrite_topk_section
-col/f2/scope/lineage_handoff.c	allocate*3 loop*13	plan_handoff_map
 col/f2/scope/lineage_handoff.c	loop	copy_section_stream rewrite_l0_section
 col/f2/scope/list_meas.c	allocate	read_chunk_tags
 col/f2/scope/list_meas.c	allocate loop*2	collect_enum_granules

@@ -11,6 +11,7 @@
 #include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/lineage.h"
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/kll/kll.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
@@ -600,6 +601,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	if (hx->spec->kll != NULL)
 		add_kll_section(hx, grans, ng, gen, secs, &nsec);
 	add_source_generations(hx, nrows, source == hx->ngens, secs, &nsec);
+	if (hx->draft == NULL)
 	{
 		uint64		lin_len = 0;
 		void	   *lin = sift_compact_lineage_build_hybrid(hx, grans, ng, nrows, source == hx->ngens, res, &lin_len);
@@ -628,6 +630,13 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	memcpy(d.time_min, tmin, sizeof(tmin));
 	memcpy(d.time_max, tmax, sizeof(tmax));
 	part_key_bounds(hx, grans, ng, d.key_lo, d.key_hi);
+	if (hx->draft != NULL && !hx->split && !hx->draft->populated)
+	{
+		MemoryContext prev = MemoryContextSwitchTo(hx->out_cx);
+
+		sift_transform_draft_capture_hybrid(hx->draft, hx, grans, ng, nrows, source == hx->ngens, res, &d);
+		MemoryContextSwitchTo(prev);
+	}
 	if (fill.own_rec && fill.rec != NULL)
 		pfree(fill.rec);
 	{

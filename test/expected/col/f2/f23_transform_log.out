@@ -1,0 +1,7 @@
+\set ECHO none
+over_64_events|t|t|t|t|t|t
+multihop_replay|t|t|t|t|t|t|t|t|t|t|t
+folded_col_deletes|t|t|t|t|t|t
+vac_stage_batch|t|t|t|t|t|t
+folded_table_updates|t|t|t|t|t|t
+transform_log_owners|t|t

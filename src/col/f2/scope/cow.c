@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/chunk_cow.h"
@@ -698,6 +699,14 @@ extent_retained(const ScopeChunkExtent *ext, const ScopeChunkExtent *kept, uint3
 SiftExtent *
 sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n)
 {
+	SiftExtent *xext = NULL;
+	int			xn = 0;
+
+	if (!owned_only && sift_transform_part_blocks(rel, part, keep, &xext, &xn))
+	{
+		*n = xn;
+		return xext;
+	}
 	SiftExtent *blocks = sift_part_blocks(part, n);
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_SCOPE_ROOT);
 	const SiftSecDirEntry *new_sec = keep == NULL ? NULL : sift_part_section(keep, SEC_SCOPE_ROOT);

@@ -1,11 +1,14 @@
 #include "core/host.h"
 #include "core/bounds.h"
 
+#include "storage/lmgr.h"
+
 #include "col/f2/compact/batch.h"
 #include "col/f2/key_sig.h"
 #include "core/derived.h"
 #include "core/f2/gate.h"
 #include "core/maint/sched.h"
+#include "core/part_lock.h"
 #include "core/visibility/visibility.h"
 #include "core/wal_conflict.h"
 
@@ -16,6 +19,44 @@ sift_compact_batch_begin(SiftCompactBatch *b, uint64 version)
 	sift_fsm_meta_pool_drain(b->rel);
 	b->list = sift_manifest_batch_begin(b->rel, b->entry, version, sift_f2_spec_key_sig(b->spec));
 	b->outputs = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 16);
+	b->xform_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact xform");
+}
+
+void
+sift_compact_batch_record_xform(SiftCompactBatch *b, SiftTransformDraft *draft,
+								const char *inputs, Size stride, int nold,
+								const SiftPartDesc *outputs, int nnew, bool pure_granule_order,
+								uint64 dead_dropped, uint64 aborted_dropped,
+								const struct SiftLineageFoldBuf *fold_buf)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, batch_record_xform_visits, count));
+	MemoryContext old;
+
+	if (b == NULL || draft == NULL)
+		return;
+	if (draft->populated)
+	{
+		draft->part_id = b->entry->part_id;
+		sift_transform_draft_add_folds(draft, fold_buf);
+	}
+	else
+		sift_transform_draft_capture_generic(draft, b->rel, b->entry->part_id, inputs, stride, nold,
+											 outputs, nnew, pure_granule_order, dead_dropped,
+											 aborted_dropped, false, fold_buf);
+	if (!draft->populated)
+		return;
+	old = MemoryContextSwitchTo(b->xform_cx);
+	if (b->nxforms == b->xforms_cap)
+	{
+		b->xforms_cap = Max(b->xforms_cap * 2, 8);
+		/* check-memory: allow bounded by compaction chunks in one vacuum batch */
+		b->xforms = b->xforms == NULL ?
+			palloc0_array(SiftTransformDraft, b->xforms_cap) :
+			repalloc(b->xforms, b->xforms_cap * sizeof(*b->xforms));
+	}
+	b->xforms[b->nxforms++] = sift_transform_draft_clone(draft);
+	MemoryContextSwitchTo(old);
+	sift_transform_draft_free(draft);
 }
 
 static void
@@ -76,12 +117,40 @@ sift_compact_batch_stage(SiftCompactBatch *b, SiftSpool *source, int n)
 bool
 sift_compact_batch_publish(SiftCompactBatch *b)
 {
+	bool		lineage_locked = false;
+	bool		ok = false;
+
 	if (!b->changed)
 		return false;
 	SIFT_F2_GATE(SIFT_F2_GATE_COMPACT);
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
 	(void) sift_wal_snapshot_conflict(b->rel, InvalidBlockNumber, b->stripped);
-	if (!sift_manifest_batch_publish(b->list, &b->committed))
+	if (b->nxforms > 0)
+	{
+		LockPage(b->rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
+		lineage_locked = true;
+	}
+	PG_TRY();
+	{
+		if (b->nxforms > 0)
+		{
+			b->xform_prep = sift_transform_prepare_batch(b->rel, b->xforms, b->nxforms);
+			if (b->xform_prep.active)
+			{
+				if (b->xform_prep.nold_ext > 0)
+					sift_manifest_batch_retire(b->list, b->xform_prep.old_ext, b->xform_prep.nold_ext);
+				sift_manifest_batch_set_scope_ref(b->list, &b->xform_prep.ref);
+			}
+		}
+		ok = sift_manifest_batch_publish(b->list, &b->committed);
+	}
+	PG_FINALLY();
+	{
+		if (lineage_locked)
+			UnlockPage(b->rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
+	}
+	PG_END_TRY();
+	if (!ok)
 		return false;
 	sift_derived_request_for_base(b->rel);
 	return true;
@@ -96,6 +165,7 @@ sift_compact_batch_end(SiftCompactBatch *b)
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vacuum abandon");
 		MemoryContext old = MemoryContextSwitchTo(cx);
 
+		sift_transform_abort(b->rel, &b->xform_prep);
 		sift_spool_rewind(b->outputs);
 		for (uint64 at = 0; at < sift_spool_len(b->outputs); at += sizeof(SiftPartDesc))
 		{
@@ -111,6 +181,19 @@ sift_compact_batch_end(SiftCompactBatch *b)
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(cx);
 	}
+	else
+	{
+		if (b->xform_prep.new_events != NULL)
+			pfree(b->xform_prep.new_events);
+		if (b->xform_prep.old_ext != NULL)
+			pfree(b->xform_prep.old_ext);
+		memset(&b->xform_prep, 0, sizeof(b->xform_prep));
+	}
+	if (b->xform_cx != NULL)
+		MemoryContextDelete(b->xform_cx);
+	b->xform_cx = NULL;
+	b->xforms = NULL;
+	b->nxforms = b->xforms_cap = 0;
 	sift_spool_close(b->outputs);
 	sift_manifest_batch_end(b->list);
 }

@@ -9,6 +9,7 @@ extern SiftManifestBatch *sift_manifest_batch_begin(Relation rel, const SiftPart
 extern void sift_manifest_batch_put(SiftManifestBatch *batch, const SiftPartDesc *part);
 extern void sift_manifest_batch_expect(SiftManifestBatch *batch, const SiftPartDesc *input, uint32 dv_len);
 extern void sift_manifest_batch_retire(SiftManifestBatch *batch, const SiftExtent *ext, int n);
+extern void sift_manifest_batch_set_scope_ref(SiftManifestBatch *batch, const SiftManifestScopeRef *ref);
 extern bool sift_manifest_batch_publish(SiftManifestBatch *batch, volatile bool *committed);
 extern void sift_manifest_batch_end(SiftManifestBatch *batch);
 extern uint64 sift_manifest_batch_rewind(SiftManifestBatch *batch);

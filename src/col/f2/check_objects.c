@@ -12,6 +12,7 @@
 #include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/meta.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/store/store.h"
@@ -87,7 +88,9 @@ check_scopes(Relation rel, const SiftColMetaPageData *meta, MemoryContext part_c
 			CHECK_FOR_INTERRUPTS();
 			part->read_uncached = true;
 			sift_f2_check_section_sums(rel, part);
-			if (!(refs[i].flags & SIFT_SCOPEREF_LINEAGE))
+			if (refs[i].flags & SIFT_SCOPEREF_LINEAGE)
+				sift_transform_verify(rel, part);
+			else
 				sift_scope_ctree_verify(rel, part);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(part_cx);

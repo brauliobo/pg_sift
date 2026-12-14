@@ -131,6 +131,7 @@ typedef struct SiftHybridCtx
 	SiftExtVec	wide;			/* the extents of the wide values of the rows the rewrites drop, released with the inputs */
 	MemoryContext out_cx;
 	int			out_cap;
+	struct SiftTransformDraft *draft;
 } SiftHybridCtx;
 
 /* A granule of an input of a hybrid compaction: rewritten (decoded and encoded again) or passed through as it is (hybrid_class.c) */
@@ -157,6 +158,7 @@ extern bool sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPa
 									  const SiftColRemap *const *remaps, const SiftCompactDead *deads, int ngens,
 									  const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold,
 									  SiftXidHorizonCache *hc, uint64 slack, SiftMemTracker *mem, void *fold, SiftDerivedListBuildView *derived, bool copy_only,
+									  struct SiftTransformDraft *draft,
 									  SiftCompactResult *res, SiftExtent **rel_ext, int *nrel,
 									  SiftPartDesc **out, int *nout);
 

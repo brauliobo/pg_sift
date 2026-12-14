@@ -6,6 +6,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/cube/int.h"
+#include "core/bounds.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/lineage.h"
 #include "col/f2/scope/scope.h"
@@ -38,8 +39,9 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 				 SiftScopePartMapEntry **out_parts, uint64 **out_owners, uint32 *out_nparts, uint64 *out_total_g,
 				 uint64 *out_max_gen, uint32 **out_remap, bool *any_remapped)
 {
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, plan_handoff_map_visits, count));
 	uint32		nparts = old->hdr.nparts;
-	const uint32 cap = nparts + log->hdr.nevents;
+	const uint32 cap = nparts + log->nevents;
 	uint64 *owners = old->part_owner.len ? palloc_array(uint64, cap) : NULL;
 	SiftScopePartMapEntry *parts = palloc(cap * sizeof(*parts));
 	uint64		total_g = old->hdr.total_granules;
@@ -69,10 +71,11 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 	for (uint32 i = 0; i < diff->nadded; i++)
 		(void) sift_u64set_add(&added_set, diff->added[i].part_gen);
 
-	for (uint16 e = 0; e < log->hdr.nevents; e++)
+	for (uint32 e = 0; e < log->nevents; e++)
 	{
 		const SiftLineageEvent *ev = &log->events[e];
-		int			old_idx[SIFT_LINEAGE_MAX_OLD];
+		int			old_idx_stack[SIFT_LINEAGE_MAX_OLD];
+		int		   *old_idx = ev->hdr.nold <= SIFT_LINEAGE_MAX_OLD ? old_idx_stack : palloc_array(int, ev->hdr.nold);
 		bool		any_named = false,
 					all_named = true;
 		bool		contiguous = true;
@@ -89,11 +92,17 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 				all_named = false;
 		}
 		if (!any_named)
+		{
+			if (old_idx != old_idx_stack)
+				pfree(old_idx);
 			continue;
+		}
 		if (!all_named || !(ev->hdr.flags & SIFT_LINEAGE_F_PURE) ||
 			!(ev->hdr.flags & SIFT_LINEAGE_F_GRANULE_MAP) ||
 			ev->hdr.nnew != 1 || ev->hdr.nmap != ev->hdr.nold)
 		{
+			if (old_idx != old_idx_stack)
+				pfree(old_idx);
 			ok = false;
 			break;
 		}
@@ -105,7 +114,11 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 				break;
 			}
 		if (!ok)
+		{
+			if (old_idx != old_idx_stack)
+				pfree(old_idx);
 			break;
+		}
 
 		/* Check if inputs are already contiguous in gran_map order for in-place zero-remap swap. */
 		for (uint16 i = 0; i < ev->hdr.nold; i++)
@@ -134,6 +147,8 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 
 			if (new_base + ev->new_parts[0].ngranules > UINT32_MAX)
 			{
+				if (old_idx != old_idx_stack)
+					pfree(old_idx);
 				ok = false;
 				break;
 			}
@@ -159,6 +174,8 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 			remapped = true;
 		}
 		sift_f2s_gen_map_put(&by_gen, ev->new_parts[0].part_gen, contiguous ? (uint32) old_idx[0] : nparts - 1);
+		if (old_idx != old_idx_stack)
+			pfree(old_idx);
 		max_gen = Max(max_gen, ev->new_parts[0].part_gen);
 		(void) sift_u64set_add(&produced_set, ev->new_parts[0].part_gen);
 	}

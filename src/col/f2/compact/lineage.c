@@ -5,6 +5,7 @@
 
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/lineage.h"
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/store/store.h"
 #include "core/catalog.h"
@@ -14,54 +15,19 @@
 static bool
 rel_has_preagg(Relation rel)
 {
-	if (rel->rd_index != NULL)
-		return sift_derived_has_preagg(rel);
-	{
-		const Oid	am = sift_catalog()->preagg_am;
-		List	   *indexes = RelationGetIndexList(rel);
-		bool		found = false;
-
-		foreach_oid(oid, indexes)
-			if (sift_relid_relam(oid) == am)
-			{
-				found = true;
-				break;
-			}
-		list_free(indexes);
-		return found;
-	}
+	return sift_transform_has_preagg(rel);
 }
 
 static uint64
 folded_bloom_and_watermark(Relation rel, void *fold, uint64 *watermark)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, folded_bloom_and_watermark_visits, count));
-	uint64		bloom = 0;
-
-	*watermark = 0;
-	if (fold == NULL || sift_compact_fold == NULL)
-		return 0;
-	if (sift_compact_fold->folded_watermark != NULL)
-		*watermark = sift_compact_fold->folded_watermark(fold);
-	if (sift_compact_fold->folded_leaves != NULL)
-	{
-		const bool *leaves = sift_compact_fold->folded_leaves(fold);
-		const SiftF2Store *store = sift_f2_store_open(rel);
-
-		if (leaves != NULL && store != NULL)
-		{
-			for (int c = 0; c < store->ncols; c++)
-				if (leaves[c])
-					bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, c));
-		}
-	}
-	return bloom;
+	return sift_transform_folded_bloom_cut(rel, fold, watermark);
 }
 
 static bool
 code_map_is_identity(const uint32 *map, uint32 n)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, code_map_is_identity_visits, count));
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_code_map_is_identity_visits, count));
 	if (map == NULL)
 		return true;
 	for (uint32 i = 0; i < n; i++)
@@ -75,7 +41,7 @@ assemble_lineage(const SiftCompactLineageHdr *hdr, const SiftCompactLineageSrc *
 				 const SiftCompactLineageGran *grans, const SiftCompactLineageDict *dicts,
 				 const uint32 *codes, uint64 *len_out)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, assemble_lineage_visits, count));
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_assemble_lineage_visits, count));
 	const struct { const void *p; uint64 bytes; } parts[] = {
 		{hdr, sizeof(*hdr)},
 		{srcs, (uint64) hdr->nsources * sizeof(*srcs)},
@@ -160,7 +126,7 @@ sift_compact_lineage_build_hybrid(const SiftHybridCtx *hx, const SiftHybridOutGr
 								  uint32 ng, uint64 nrows, bool concat, const SiftCompactResult *res,
 								  uint64 *len_out)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_build_hybrid_visits, count));
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_lineage_build_hybrid_visits, count));
 	const int	n = hx->ngens;
 	const int	nc = hx->spec->ncols;
 	SiftCompactLineageHdr hdr = {.magic = SIFT_COMPACT_LINEAGE_MAGIC, .version = SIFT_COMPACT_LINEAGE_VERSION,
@@ -229,7 +195,7 @@ sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *spec,
 								const SiftDictMerge *dm, void *fold, bool whole_parts, bool concat,
 								uint64 out_nrows, uint64 *len_out)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_build_full_visits, count));
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, legacy_lineage_build_full_visits, count));
 	const int	nc = spec->ncols;
 	SiftCompactLineageHdr hdr = {.magic = SIFT_COMPACT_LINEAGE_MAGIC, .version = SIFT_COMPACT_LINEAGE_VERSION,
 		.nsources = (uint32) ngens, .out_nrows = out_nrows};
@@ -277,13 +243,16 @@ sift_compact_lineage_build_full(Relation rel, const SiftPartSpec *spec,
 }
 
 bool
-sift_compact_lineage_read(Relation rel, const SiftPart *part, SiftCompactLineageView *out)
+sift_compact_lineage_read_for_ledger(Relation rel, const SiftPart *part,
+									 const SiftDerivedLedger *previous, SiftCompactLineageView *out)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_read_visits, count));
 	uint64		len = 0;
 	void	   *blob;
 
 	memset(out, 0, sizeof(*out));
+	if (sift_transform_resolve_preagg(rel, part, previous, out))
+		return true;
 	blob = sift_part_read_section(rel, part, SEC_COMPACT_LINEAGE, &len);
 	if (blob != NULL)
 	{
@@ -417,12 +386,20 @@ sift_compact_lineage_read(Relation rel, const SiftPart *part, SiftCompactLineage
 	}
 }
 
+bool
+sift_compact_lineage_read(Relation rel, const SiftPart *part, SiftCompactLineageView *out)
+{
+	return sift_compact_lineage_read_for_ledger(rel, part, NULL, out);
+}
+
 void
 sift_compact_lineage_source_gens(Relation rel, const SiftPart *part, SiftU64Set *gens)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, lineage_source_gens_visits, count));
 	SiftCompactLineageView view;
 
+	if (sift_transform_source_gens(rel, part, gens))
+		return;
 	if (!sift_compact_lineage_read(rel, part, &view))
 		return;
 	for (uint32 i = 0; i < view.hdr.nsources; i++)

@@ -2,11 +2,13 @@
  * col/f2/scope/lineage.c - durable compaction lineage log and metadata-only scope handoff.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/table.h"
 #include "storage/lmgr.h"
 #include "utils/memutils.h"
 
+#include "col/f2/compact/transform_log.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
@@ -65,16 +67,7 @@ sift_f2s_lineage_fold_add(SiftLineageFoldBuf *buf, uint64 old_gen, uint64 tid,
 static bool
 find_lineage_ref(Relation rel, const SiftColMetaPageData *meta, SiftManifestScopeRef *out)
 {
-	int			n = 0;
-	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, meta, &n);
-	bool		found = n > 0 && refs[n - 1].scope_ord == SIFT_SCOPE_LINEAGE_ORD &&
-		(refs[n - 1].flags & SIFT_SCOPEREF_LINEAGE) && BlockNumberIsValid(refs[n - 1].header_blk);
-
-	if (found)
-		*out = refs[n - 1];
-	if (refs != NULL)
-		pfree(refs);
-	return found;
+	return sift_transform_find_lineage_ref(rel, meta, out);
 }
 
 static bool
@@ -89,6 +82,7 @@ parse_lineage_bytes(char *raw, uint64 len, SiftLineageLog *log)
 	if (log->hdr.magic != SIFT_LINEAGE_MAGIC || log->hdr.version != SIFT_LINEAGE_VERSION ||
 		log->hdr.nevents > SIFT_LINEAGE_MAX_EVENTS)
 		return false;
+	log->nevents = log->hdr.nevents;
 	log->raw = raw;
 	if (log->hdr.nevents == 0)
 		return true;
@@ -123,13 +117,16 @@ parse_lineage_bytes(char *raw, uint64 len, SiftLineageLog *log)
 bool
 sift_f2s_lineage_read(Relation rel, SiftLineageLog *log)
 {
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	SiftColMetaPageData meta;
 	SiftManifestScopeRef ref;
 	SiftPart   *part;
 	uint64		len = 0;
 	char	   *raw;
 
 	memset(log, 0, sizeof(*log));
+	if (sift_transform_to_scope_log(rel, log))
+		return true;
+	meta = sift_col_meta_read(rel);
 	if (!find_lineage_ref(rel, &meta, &ref))
 		return false;
 	part = sift_part_open(rel, ref.header_blk, ref.meta_gen, 0);
@@ -194,15 +191,6 @@ write_lineage_log(Relation rel, const SiftLineageLogHdr *hdr, const SiftLineageE
 	return ref;
 }
 
-static int
-desc_by_key_cmp(const void *a, const void *b)
-{
-	const SiftPartDesc *x = *(const SiftPartDesc *const *) a;
-	const SiftPartDesc *y = *(const SiftPartDesc *const *) b;
-
-	return memcmp(x->key_lo, y->key_lo, SIFT_BOUND_BYTES);
-}
-
 SiftLineagePrepared
 sift_f2s_lineage_prepare(Relation rel, uint64 part_id,
 						 const char *inputs, Size stride, int nold,
@@ -213,135 +201,60 @@ sift_f2s_lineage_prepare(Relation rel, uint64 part_id,
 						 const SiftLineageFoldBuf *fold_buf)
 {
 	SiftLineagePrepared prep = {0};
-	SiftColMetaPageData meta = sift_col_meta_read(rel);
-	SiftManifestScopeRef old_ref = {0};
-	SiftLineageLog prev = {0};
-	SiftLineageLogHdr next_hdr = {.magic = SIFT_LINEAGE_MAGIC, .version = SIFT_LINEAGE_VERSION, .next_seq = 1};
-	SiftLineageEvent *all;
-	SiftLineageEvent ev = {0};
-	SiftLineagePartRef old_refs[SIFT_LINEAGE_MAX_OLD];
-	SiftLineagePartRef new_refs[SIFT_LINEAGE_MAX_NEW];
-	SiftLineageGranMap gmap[SIFT_LINEAGE_MAX_OLD];
-	const SiftPartDesc *ordered[SIFT_LINEAGE_MAX_OLD];
-	int			keep_from = 0,
-				nkeep = 0;
-	uint32		out_g = 0;
+	SiftTransformDraft draft = {0};
 
-	if (nold <= 0 || nold > SIFT_LINEAGE_MAX_OLD || nnew > SIFT_LINEAGE_MAX_NEW)
+	if (nold <= 0)
 		return prep;
-	if (find_lineage_ref(rel, &meta, &old_ref))
+	sift_transform_draft_capture_generic(&draft, rel, part_id, inputs, stride, nold, outputs, nnew,
+										 pure_granule_order, dead_dropped, aborted_dropped, folded_deltas, fold_buf);
+	if (draft.populated)
 	{
-		SiftPart   *old_part = sift_part_open(rel, old_ref.header_blk, old_ref.meta_gen, 0);
-		uint64		len = 0;
-		char	   *raw = sift_part_read_section(rel, old_part, SEC_SCOPE_LINEAGE, &len);
-
-		prep.old_ext = sift_part_blocks(old_part, &prep.nold_ext);
-		if (raw != NULL && !parse_lineage_bytes(raw, len, &prev))
-		{
-			prev.raw = raw;
-			sift_f2s_lineage_free(&prev);
-		}
-		if (prev.hdr.next_seq > next_hdr.next_seq)
-			next_hdr.next_seq = prev.hdr.next_seq;
+		prep.xform = sift_transform_prepare_batch(rel, &draft, 1);
+		prep.active = prep.xform.active;
+		sift_transform_draft_free(&draft);
 	}
-
-	for (int i = 0; i < nold; i++)
-		ordered[i] = (const SiftPartDesc *) (inputs + i * stride);
-	if (pure_granule_order && nold > 1)
-		qsort(ordered, nold, sizeof(ordered[0]), desc_by_key_cmp);
-
-	for (int i = 0; i < nold; i++)
-	{
-		old_refs[i] = (SiftLineagePartRef) {
-			.part_gen = ordered[i]->part_gen,
-			.ngranules = ordered[i]->ngranules,
-			.nrows = ordered[i]->nrows,
-			.ndead = ordered[i]->ndead
-		};
-	}
-	for (int i = 0; i < nnew; i++)
-	{
-		new_refs[i] = (SiftLineagePartRef) {
-			.part_gen = outputs[i].part_gen,
-			.ngranules = outputs[i].ngranules,
-			.nrows = outputs[i].nrows,
-			.ndead = outputs[i].ndead
-		};
-	}
-
-	ev.hdr.seq = next_hdr.next_seq++;
-	ev.hdr.base_manifest_version = meta.manifest_version;
-	ev.hdr.part_id = part_id;
-	ev.hdr.nold = (uint16) nold;
-	ev.hdr.nnew = (uint16) nnew;
-	ev.old_parts = old_refs;
-	ev.new_parts = new_refs;
-
-	if (dead_dropped > 0 || aborted_dropped > 0)
-		ev.hdr.flags |= SIFT_LINEAGE_F_FOLDED_DEL;
-	if (folded_deltas)
-		ev.hdr.flags |= SIFT_LINEAGE_F_FOLDED_DELTA;
-	if (pure_granule_order && nnew == 1)
-	{
-		uint32		sum_g = 0;
-
-		for (int i = 0; i < nold; i++)
-			sum_g += old_refs[i].ngranules;
-		if (sum_g == new_refs[0].ngranules && sum_g > 0)
-		{
-			for (int i = 0; i < nold; i++)
-			{
-				gmap[i] = (SiftLineageGranMap) {
-					.old_gen = old_refs[i].part_gen,
-					.old_granule = 0,
-					.ngranules = old_refs[i].ngranules,
-					.new_gen = new_refs[0].part_gen,
-					.new_granule = out_g
-				};
-				out_g += old_refs[i].ngranules;
-			}
-			ev.hdr.nmap = (uint16) nold;
-			ev.gran_map = gmap;
-			ev.hdr.flags |= SIFT_LINEAGE_F_GRANULE_MAP;
-			if (!(ev.hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA)))
-				ev.hdr.flags |= SIFT_LINEAGE_F_PURE;
-		}
-	}
-	if (fold_buf != NULL)
-	{
-		if (fold_buf->overflow)
-			ev.hdr.flags |= SIFT_LINEAGE_F_OVERFLOW;
-		else if (fold_buf->n > 0)
-		{
-			ev.hdr.nfolded_del = (uint16) fold_buf->ndel;
-			ev.hdr.nfolded_upd = (uint16) fold_buf->nupd;
-			ev.folded = fold_buf->rows;
-		}
-	}
-
-	/* Skip persisting a lineage event that carries no handoff map or folded changes when no external consumer is pinned. */
-	if (ev.hdr.flags == 0 && !sift_f2s_lineage_has_consumers(rel))
-	{
-		if (prep.old_ext != NULL)
-			pfree(prep.old_ext);
-		sift_f2s_lineage_free(&prev);
-		return (SiftLineagePrepared) {0};
-	}
-
-	if (prev.hdr.nevents >= SIFT_LINEAGE_MAX_EVENTS)
-		keep_from = prev.hdr.nevents - (SIFT_LINEAGE_MAX_EVENTS - 1);
-	nkeep = prev.hdr.nevents - keep_from;
-	next_hdr.nevents = (uint16) (nkeep + 1);
-	all = palloc(next_hdr.nevents * sizeof(SiftLineageEvent));
-	for (int i = 0; i < nkeep; i++)
-		all[i] = prev.events[keep_from + i];
-	all[nkeep] = ev;
-
-	prep.ref = write_lineage_log(rel, &next_hdr, all, next_hdr.nevents);
-	prep.active = true;
-	pfree(all);
-	sift_f2s_lineage_free(&prev);
 	return prep;
+}
+
+static void
+attach_prepared(SiftLineagePrepared *prep, SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel)
+{
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, attach_prepared_visits, count));
+	if (!prep->active)
+		return;
+	if (prep->xform.nold_ext > 0)
+	{
+		*rel_ext = repalloc(*rel_ext, (*nrel + prep->xform.nold_ext) * sizeof(SiftExtent));
+		memcpy(*rel_ext + *nrel, prep->xform.old_ext, prep->xform.nold_ext * sizeof(SiftExtent));
+		*nrel += prep->xform.nold_ext;
+	}
+	edit->update_scopes = &prep->xform.ref;
+	edit->nupdate_scopes = 1;
+	edit->release = *rel_ext;
+	edit->nrelease = *nrel;
+}
+
+void
+sift_f2s_lineage_attach_run(Relation rel, uint64 part_id, SiftTransformDraft *draft,
+							const char *inputs, Size stride, int nold,
+							const SiftPartDesc *outputs, int nnew, bool pure_granule_order,
+							uint64 dead_dropped, uint64 aborted_dropped, bool folded_deltas,
+							const SiftLineageFoldBuf *fold_buf, SiftLineagePrepared *prep,
+							SiftManifestEdit *edit, SiftExtent **rel_ext, int *nrel)
+{
+	if (draft != NULL && draft->populated)
+	{
+		memset(prep, 0, sizeof(*prep));
+		draft->part_id = part_id;
+		sift_transform_draft_add_folds(draft, fold_buf);
+		prep->xform = sift_transform_prepare_batch(rel, draft, 1);
+		prep->active = prep->xform.active;
+		attach_prepared(prep, edit, rel_ext, nrel);
+		return;
+	}
+	sift_f2s_lineage_attach(rel, part_id, inputs, stride, nold, outputs, nnew,
+							pure_granule_order, dead_dropped, aborted_dropped, folded_deltas,
+							fold_buf, prep, edit, rel_ext, nrel);
 }
 
 void
@@ -353,18 +266,7 @@ sift_f2s_lineage_attach(Relation rel, uint64 part_id, const char *inputs, Size s
 {
 	*prep = sift_f2s_lineage_prepare(rel, part_id, inputs, stride, nold, outputs, nnew,
 									 pure_granule_order, dead_dropped, aborted_dropped, folded_deltas, fold_buf);
-	if (!prep->active)
-		return;
-	if (prep->nold_ext > 0)
-	{
-		*rel_ext = repalloc(*rel_ext, (*nrel + prep->nold_ext) * sizeof(SiftExtent));
-		memcpy(*rel_ext + *nrel, prep->old_ext, prep->nold_ext * sizeof(SiftExtent));
-		*nrel += prep->nold_ext;
-	}
-	edit->update_scopes = &prep->ref;
-	edit->nupdate_scopes = 1;
-	edit->release = *rel_ext;
-	edit->nrelease = *nrel;
+	attach_prepared(prep, edit, rel_ext, nrel);
 }
 
 void
@@ -372,34 +274,30 @@ sift_f2s_lineage_abort(Relation rel, SiftLineagePrepared *prep)
 {
 	if (prep == NULL)
 		return;
-	if (prep->active)
-	{
-		SiftManifestScopeRef ref = prep->ref;
-
-		sift_f2s_release_made_quiet(rel, &ref, 1);
-		prep->active = false;
-	}
-	if (prep->old_ext != NULL)
-	{
-		pfree(prep->old_ext);
-		prep->old_ext = NULL;
-		prep->nold_ext = 0;
-	}
+	sift_transform_abort(rel, &prep->xform);
+	prep->active = false;
 }
 
 bool
 sift_f2s_lineage_has_folded(Relation rel, const uint64 *retired, uint32 nretired, uint64 *rows)
 {
+	SiftTransformRootView rv = {0};
 	SiftLineageLog log;
 	bool		folded = false;
 
-	if (nretired == 0 || !sift_f2s_lineage_read(rel, &log))
+	if (nretired == 0)
 		return false;
-	for (uint16 i = 0; i < log.hdr.nevents && (rows != NULL || !folded); i++)
+	if (sift_transform_read_root(rel, &rv))
+	{
+		sift_transform_root_free(&rv);
+		return sift_transform_has_folded(rel, retired, nretired, rows);
+	}
+	if (!sift_f2s_lineage_read(rel, &log))
+		return false;
+	for (uint32 i = 0; i < log.nevents && (rows != NULL || !folded); i++)
 	{
 		const SiftLineageEvent *ev = &log.events[i];
-
-		bool matched = false;
+		bool		matched = false;
 
 		if (!(ev->hdr.flags & (SIFT_LINEAGE_F_FOLDED_DEL | SIFT_LINEAGE_F_FOLDED_DELTA | SIFT_LINEAGE_F_OVERFLOW)))
 			continue;
@@ -431,31 +329,34 @@ collect_summary_gens(const SiftScopeMeta *m, SiftU64Set *named)
 	}
 }
 
-List *
-sift_f2s_scope_dependents(Relation rel)
+static List *
+collect_derived_oids(Relation rel, Oid am)
 {
 	const Oid	base = RelationGetRelid(rel);
-	const Oid	am = sift_catalog()->scope_am;
 	Relation	heap = rel;
 	List	   *oids;
-	List	   *scopes = NIL;
+	List	   *matched = NIL;
 
 	if (rel->rd_index != NULL)
 		heap = table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock);
 	oids = RelationGetIndexList(heap);
-
 	SIFT_LINEAR_WALK(walk, list_length(oids));
-
 	foreach_oid(oid, oids)
 	{
 		SIFT_WALK_STEP(walk);
 		if (sift_relid_relam(oid) == am && sift_derived_base_oid(heap, oid) == base)
-			scopes = lappend_oid(scopes, oid);
+			matched = lappend_oid(matched, oid);
 	}
 	list_free(oids);
 	if (heap != rel)
 		table_close(heap, AccessShareLock);
-	return scopes;
+	return matched;
+}
+
+List *
+sift_f2s_scope_dependents(Relation rel)
+{
+	return collect_derived_oids(rel, sift_catalog()->scope_am);
 }
 
 static void
@@ -528,6 +429,40 @@ collect_named_gens(Relation rel, SiftU64Set *named)
 	sift_f2s_foreach_summary(rel, collect_summary_cb, named);
 }
 
+static uint64
+min_preagg_synced_version(Relation rel)
+{
+	List	   *oids = collect_derived_oids(rel, sift_catalog()->preagg_am);
+	uint64		min_ver = UINT64_MAX;
+
+	SIFT_LINEAR_WALK(walk, list_length(oids));
+	foreach_oid(oid, oids)
+	{
+		SIFT_WALK_STEP(walk);
+		Relation	idx = try_index_open(oid, AccessShareLock);
+
+		if (idx != NULL)
+		{
+			if (sift_index_ready(idx))
+			{
+				SiftColMetaPageData imeta = sift_col_meta_read(idx);
+				SiftDerivedLedger ledger = {0};
+
+				sift_derived_ledger_read(idx, &imeta, &ledger, true);
+				if (ledger.header.synced_base_manifest_version < min_ver)
+					min_ver = ledger.header.synced_base_manifest_version;
+			}
+			else
+				min_ver = 0;
+			index_close(idx, AccessShareLock);
+		}
+		else
+			min_ver = 0;
+	}
+	list_free(oids);
+	return min_ver;
+}
+
 void
 sift_f2s_lineage_prune(Relation rel)
 {
@@ -551,7 +486,28 @@ sift_f2s_lineage_prune(Relation rel)
 	old_cx = MemoryContextSwitchTo(cx);
 	PG_TRY();
 	{
-		if (!sift_f2s_lineage_has_consumers(rel) && sift_f2s_lineage_read(rel, &log) && log.hdr.nevents > 0)
+		SiftTransformRootView rv = {0};
+
+		if (!sift_f2s_lineage_has_consumers(rel) && sift_transform_read_root(rel, &rv))
+		{
+			uint64		min_preagg_ver = min_preagg_synced_version(rel);
+
+			sift_transform_root_free(&rv);
+			sift_u64set_init(&named, 64);
+			sift_horizon_vacuum_read_begin(rel);
+			PG_TRY(_tread);
+			{
+				collect_named_gens(rel, &named);
+			}
+			PG_FINALLY(_tread);
+			{
+				sift_horizon_vacuum_read_end(rel);
+			}
+			PG_END_TRY(_tread);
+			sift_transform_prune(rel, &named, min_preagg_ver);
+			sift_u64set_free(&named);
+		}
+		else if (!sift_f2s_lineage_has_consumers(rel) && sift_f2s_lineage_read(rel, &log) && log.hdr.nevents > 0)
 		{
 			sift_u64set_init(&named, 64);
 			sift_horizon_vacuum_read_begin(rel);
