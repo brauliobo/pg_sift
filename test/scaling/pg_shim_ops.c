@@ -169,21 +169,7 @@ errfinish(const char *filename, int lineno, const char *funcname)
 	abort();
 }
 
-void *
-palloc_aligned(Size size, Size alignto, int flags)
-{
-	if (alignto > _Alignof(max_align_t))
-		abort();
-	return chunk_alloc(size, flags & MCXT_ALLOC_ZERO);
-}
-
 int temp_file_limit = -1;
-
-void *
-palloc_mul(Size size, Size count)
-{
-	return palloc(size * count);
-}
 
 void *
 palloc0_mul(Size size, Size count)

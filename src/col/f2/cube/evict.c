@@ -442,6 +442,9 @@ cut_frees(const SiftScopeBuild *b)
 bool
 sift_sbld_evict_if_over(SiftScopeBuild *b)
 {
+#ifdef SIFT_TESTING
+	b->stats.before_evict = Max(b->stats.before_evict, b->live);
+#endif
 	for (;;)
 	{
 		Size		room = evict_room(b);

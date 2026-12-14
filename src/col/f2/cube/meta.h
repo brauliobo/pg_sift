@@ -602,6 +602,9 @@ typedef struct SiftScopeBuildStats
 	uint64		l2_spills;		/* evictions of a key's level-2 month/day cubes */
 	uint64		l2_spill_bytes;	/* evicted in-memory bytes with full L1 cubes, written spill bytes with measure-only L1 cubes */
 	uint64		peak_live;		/* the most bytes the accumulators held at the end of a granule, after eviction and spill */
+#ifdef SIFT_TESTING
+	uint64		before_evict;
+#endif
 	uint64		runs;			/* the initial runs written to temporary files, including the tail */
 	uint64		between_granules;	/* cuts between granules */
 	uint64		split_granules;	/* of runs, those cut between two keys of one granule */

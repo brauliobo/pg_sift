@@ -1,7 +1,7 @@
 #include "postgres.h"
 #include "fast.h"
 #include "table/f2/col_delta/scan.c"
-#include "table/f2/col_delta/batch_enc.h"
+#include "core/f2/col_delta/batch_enc.h"
 
 static void
 run_delta_scan_reset(uint32 n)

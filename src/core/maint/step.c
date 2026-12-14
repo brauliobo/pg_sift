@@ -4,6 +4,9 @@
  * index of format major 2 or of a sift_table of format major 2 (col/f2/vacuum/run.c). An index that is out of service is left alone, whatever the kind but the mark that says so.
  */
 #include "postgres.h"
+#ifdef SIFT_TESTING
+#include "executor/instrument.h"
+#endif
 
 #include "access/relation.h"
 #include "access/xact.h"
@@ -261,7 +264,14 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 	if (claim->kind == SIFT_MK_DERIVED_REFRESH)
 	{
 		PushActiveSnapshot(GetTransactionSnapshot());
+#ifdef SIFT_TESTING
+		const uint64 wal = pgWalUsage.wal_bytes;
+#endif
 		step = sift_derived_step(claim->rel);
+#ifdef SIFT_TESTING
+		elog(DEBUG1, "sift derived claim=%u wal=" UINT64_FORMAT " yielded=%d",
+			 claim->rel, pgWalUsage.wal_bytes - wal, sift_maint_step_lock_yielded());
+#endif
 		PopActiveSnapshot();
 		CommitTransactionCommand();
 		return step;

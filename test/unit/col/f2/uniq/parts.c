@@ -14,6 +14,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "col/f2/prune.c"
 #include "col/f2/uniq/parts.c"
 
 static bool cache_room = true;
@@ -110,7 +111,7 @@ run_refresh(void *arg)
 {
 	RefreshArg *a = arg;
 
-	refresh(a->f, NULL, NULL, a->plan, 2, true, NULL, NULL);
+	refresh(a->f, NULL, NULL, a->plan, &(ProbeRange) {.count = a->plan->npartitions,.keys = {.n = 1}}, 2, true, NULL, NULL);
 }
 
 static void

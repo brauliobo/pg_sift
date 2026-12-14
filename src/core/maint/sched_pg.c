@@ -31,6 +31,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/shm/manifest.h"
 #include "core/sift.h"
+#include "core/test_phase.h"
 #include "core/waits.h"
 #include "core/worker.h"
 
@@ -531,6 +532,10 @@ sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total)
 	step_done = done;
 	step_total = total;
 	step_progress(phase);
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate && done > 0 && step_claim.kind == SIFT_MK_DERIVED_REFRESH)
+		sift_test_phase_wait(SIFT_TEST_PHASE_DERIVED_PART);
+#endif
 }
 
 void

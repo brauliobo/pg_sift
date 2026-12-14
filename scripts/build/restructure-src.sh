@@ -40,7 +40,7 @@ my $areas = join '|', split ' ', $ENV{AREAS};
 my %renamed = map { $_ => 1 } split ' ', $ENV{RENAMED};
 my $bad = 0;
 my %moved;
-if (open my $mv, '<', 'scripts/ci/moved-sources.tsv') { while (<$mv>) { next if /^#/; my @c = split /\t/; $moved{$c[1]} = 1 if @c > 1 } close $mv }
+if (open my $mv, '<', 'scripts/ci/moved-sources.tsv') { while (<$mv>) { next if /^#/; chomp; my @c = split /\t/; $moved{$c[1]} = 1 if @c > 1 } close $mv }
 sub report { my ($f, $text, $pos, $msg) = @_; my $n = 1 + (() = substr($text, 0, $pos) =~ /\n/g); print "$f:$n: $msg\n"; $bad++ }
 while (my $f = <STDIN>) {
 	chomp $f;

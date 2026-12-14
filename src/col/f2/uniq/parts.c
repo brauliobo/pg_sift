@@ -25,7 +25,7 @@
 #include "col/f2/uniq/parts.h"
 #include "col/f2/uniq/persist.h"
 #include "col/granule/granule.h"
-#include "core/cache_lru.h"
+#include "col/f2/uniq/filter.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 
@@ -78,19 +78,6 @@ typedef struct Filter
 	Size		tomb_budget_bytes;
 	SiftPlanPartList *rest_partlists;
 } Filter;
-
-typedef struct FilterKey
-{
-	uint64		partition;
-	RelFileLocator locator;
-} FilterKey;
-
-typedef struct FilterEntry
-{
-	FilterKey	key;
-	Filter	   *filter;
-	SiftCacheLruNode node;
-} FilterEntry;
 
 static uint32
 tag_of(uint64 fp)
@@ -573,8 +560,9 @@ static void
 filter_drop(void *entry)
 {
 	FilterEntry *e = entry;
+	Filter *f = e->filter;
 
-	sift_cache_delete_context(e->filter->cx);
+	sift_cache_delete_context(f->cx);
 }
 
 static SiftCacheLru filters;
@@ -615,7 +603,7 @@ filter_whole(FilterEntry *e)
 static FilterEntry *
 filter_get(Relation index, uint64 partition, bool create)
 {
-	FilterKey	key = {.partition = partition,.locator = index->rd_locator};
+	FilterKey	key = {.part_id = partition,.locator = index->rd_locator};
 	FilterEntry *e;
 
 	e = sift_cache_lru_find(&filters, &key);
@@ -637,17 +625,7 @@ filter_get(Relation index, uint64 partition, bool create)
 void
 sift_uniq_parts_forget(const RelFileLocator *locator)
 {
-	dlist_mutable_iter it;
-
-	if (filters.htab == NULL)
-		return;
-	dlist_foreach_modify(it, &filters.lru)
-	{
-		FilterEntry *e = dlist_container(FilterEntry, node.lru, it.cur);
-
-		if (RelFileLocatorEquals(e->key.locator, *locator))
-			sift_cache_lru_remove(&filters, e);
-	}
+	sift_uniq_filter_forget(&filters, locator);
 }
 
 static const SiftPlanSnapshot *

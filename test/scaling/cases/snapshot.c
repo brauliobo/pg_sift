@@ -68,7 +68,7 @@ static FilterEntry *warm_entry;
 void *
 hash_search(HTAB *table, const void *key, HASHACTION action, bool *found)
 {
-	REQUIRE(table == filters && action == HASH_FIND && !found);
+	REQUIRE(table == filters.htab && action == HASH_FIND && !found);
 	return warm_entry;
 }
 
@@ -93,8 +93,8 @@ warm_probe(uint32 n, bool hit)
 	SiftF2KeyRange range = {0};
 
 	warm_entry = &cached;
-	filters = (HTAB *) warm_entry;
-	dlist_push_head(&filter_lru, &cached.node);
+	filters.htab = (HTAB *) warm_entry;
+	dlist_push_head(&filters.lru, &cached.node.lru);
 	filter.rest_partlists = &rest;
 	filter.ncovered = 1;
 	filter.covered = &covered;
@@ -140,8 +140,8 @@ warm_probe(uint32 n, bool hit)
 	SIFT_ASSERT_STEPS_LE(UNIQUE_WARM_FP_PART, 0);
 	pfree(slice->partlists);
 	pfree((void *) slice);
-	dlist_delete(&cached.node);
-	filters = NULL;
+	dlist_delete(&cached.node.lru);
+	filters.htab = NULL;
 	warm_entry = NULL;
 	free(filter.ubits);
 	free(list.parts);

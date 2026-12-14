@@ -11,6 +11,10 @@
 
 #include "core/cache_lru.h"
 
+#ifdef SIFT_TESTING
+extern uint64 sift_test_victim_visits;
+#endif
+
 typedef struct SiftCacheSlot
 {
 	dlist_node	node;

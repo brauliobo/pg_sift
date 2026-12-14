@@ -83,28 +83,28 @@
 ^test/isolation/	^isolation|{ci}
 ^src/(col/f2/(cube|scope)/|core/f2/fsm/reclaim\.c$)	^isolation|^installcheck-col/scope_churn_wa$
 ^src/core/f1/tomb/	fast:{compat}|{cheap}|^installcheck-agg/scope/pair_journal_pages$
-^src/core/f2/fsm/	fast:^isolation|^installcheck-col/(scope_churn_wa|compact_wa_and_lookup_carry)$|^installcheck-col/f2/(packed_release|tail_rehome|fsm_budget|fsm_minimum)$
-^src/core/f2/manifest/	fast:{compat}|{cheap}|^installcheck-col/f2/(derived_delta_inputs|pack_many_partitions|packed_release)$|^tap-shell-col/f2/build_granule_spans$
+^src/core/f2/fsm/	fast:^isolation|^installcheck-col/(scope_churn_wa|compact_wa_and_lookup_carry)$|^installcheck-col/f2/(packed_release|tail_rehome|fsm_budget|fsm_minimum)$|{lifecycle}
+^src/core/f2/manifest/	fast:{compat}|{cheap}|^installcheck-col/f2/(derived_delta_inputs|pack_many_partitions|packed_release)$|^tap-shell-col/f2/build_granule_spans$|{lifecycle}
 # the fast tier: the tests of the area of a source file (the stack above it, and the other versions, run on the push to main)
 ^src/bm25/unique\.	fast:^installcheck-col/reader_budget$
 ^src/bm25/	fast:{bm25}|{search}|{cheap}
-^src/col/	fast:{col}|{agg}|{cheap}
+^src/col/	fast:{col}|{agg}|{cheap}|{lifecycle}
 ^src/table/f2/gcache\.c$	^installcheck-col/f2/merge_budget$
 ^src/table/f2/gcache\.c$	fast:{tbl}|{cheap}|^installcheck-col/f2/merge_budget$
-^src/agg/topn/	fast:{agg}|{cheap}|^installcheck-col/f2/agg_bridge_topn_mem$|^installcheck-core/resource_usage$
-^src/agg/	fast:{agg}|{cheap}
-^src/table/f2/col_delta/(overlay\.c|col_delta\.h)$	^installcheck-core/cache_pin_reuse$
-^src/table/f2/col_delta/(overlay\.c|col_delta\.h)$	fast:{tbl}|{cheap}|^installcheck-core/cache_pin_reuse$
+^src/agg/topn/	fast:{agg}|{cheap}|^installcheck-col/f2/agg_bridge_topn_mem$|^installcheck-core/resource_usage$|{lifecycle}
+^src/agg/	fast:{agg}|{cheap}|{lifecycle}
+^src/core/f2/col_delta/(overlay\.c|col_delta\.h)$	^installcheck-core/cache_pin_reuse$
+^src/core/f2/col_delta/(overlay\.c|col_delta\.h)$	fast:{tbl}|{cheap}|^installcheck-core/cache_pin_reuse$
 ^src/table/f2/col_delta/dir\.[ch]$	^installcheck-col/f2/derived_delta_inputs$
-^src/table/f2/col_delta/dir\.[ch]$	fast:{tbl}|{cheap}|^installcheck-col/f2/derived_delta_inputs$
+^src/table/f2/col_delta/dir\.[ch]$	fast:{tbl}|{cheap}|^installcheck-col/f2/derived_delta_inputs$|{lifecycle}
 ^src/table/f2/col_delta/flush\.c$	^installcheck-col/(delta_parity|f2/(delta_admission|derived_preagg_live_delta))$
-^src/table/f2/col_delta/flush\.c$	fast:{tbl}|{cheap}|^installcheck-col/(delta_parity|f2/(delta_admission|derived_preagg_live_delta))$
+^src/table/f2/col_delta/flush\.c$	fast:{tbl}|{cheap}|^installcheck-col/(delta_parity|f2/(delta_admission|derived_preagg_live_delta))$|{lifecycle}
 ^src/table/f2/col_delta/point\.c$	^tap-shell-col/f2/delta_point_cost$
-^src/table/f2/col_delta/point\.c$	fast:{tbl}|{cheap}|^tap-shell-col/f2/delta_point_cost$
-^src/table/	fast:{tbl}|{cheap}
-^src/(col/f2/(compact/|drop/|tail\.c$|tier/maint\.c$)|table/f2/(vacuum\.c$|vm/))	fast:^tap-shell-table/f2/vacuum_keep_dead_vm$
+^src/table/f2/col_delta/point\.c$	fast:{tbl}|{cheap}|^tap-shell-col/f2/delta_point_cost$|{lifecycle}
+^src/table/	fast:{tbl}|{cheap}|{lifecycle}
+^src/(col/f2/(compact/|drop/|tail\.c$|tier/maint\.c$)|table/f2/(vacuum\.c$|vm/))	fast:^tap-shell-table/f2/vacuum_keep_dead_vm$|{lifecycle}
 # the cost model: a constant or a scale of the planner's prices moves plans of every area (the unit scale of the scan turned agg_topn_plan_keys red), so a change of these files runs every regression test and the plan gates, in the fast tier too
-^src/(col/f1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	fast:^installcheck|{plan_gate}
+^src/(col/f1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	fast:^installcheck|{plan_gate}|{lifecycle}
 ^src/(col/f1/amscan/cost|agg/cost/[a-z]+|agg/order/cost|bm25/planner/path)\.[ch]$	^installcheck|{plan_gate}
 # the source areas
 ^src/bm25/unique\.	^installcheck-col/reader_budget$
@@ -152,8 +152,8 @@
 ^(bench/scaling/|scripts/run/scaling-gate\.sh$)	^tap-shell-(core/scaling_slope)$
 # the quick tier runs the scaling gate only for a change of what the geometry of a unit or a page depends on (the files that name SIFT_SB_SHIFT, the format and page headers: scripts/check/scaling-triggers.sh keeps this row whole); every col or agg change reaches it in the nightly
 ^(Makefile$|src/core/(sift|page|f1/page|limits)\.h$|src/col/api/(format|meta)\.h$|src/(bm25/(count|cscan/exec|iter|planner/path|prefix|rank/search|writer)|col/f1/(build/(run|btree_par)|build_par|seg/(points|verify)|test/query))\.c$)	{layout}
-^src/core/((f1|f2)/inspect\.[ch]|f2/meta_prefix\.h|sql/inspect_ops\.h)$	fast:^installcheck-(core/.*|col/f2/index_format_compat|compat/format_f1_f2|table/f2/plans|maint/.*|quarantine/.*)$|{cheap}
-^src/core/f2/bulk_run\.[ch]$	fast:^installcheck-(col/f2/ext_safety|core/extlock_errors|table/f2/blob.*)$
+^src/core/((f1|f2)/inspect\.[ch]|f2/meta_prefix\.h|sql/inspect_ops\.h)$	fast:^installcheck-(core/.*|col/f2/index_format_compat|compat/format_f1_f2|table/f2/plans|maint/.*|quarantine/.*)$|{cheap}|{lifecycle}
+^src/core/f2/bulk_run\.[ch]$	fast:^installcheck-(col/f2/ext_safety|core/extlock_errors|table/f2/blob.*)$|{lifecycle}
 ^src/core/visibility/visibility\.c$	^tap-shell-(core/sb_mask_small)$
 ^scripts/compat/upgrade(\.sh|-(head|tail)\.sql)$	^tap-shell-(compat/upgrade/check)$
 =scaling_c	^scaling-c$
@@ -200,8 +200,8 @@
 ^(scripts/mem/slope(-legacy)?\.py|test/mem/(idle-series|slope-legacy|slope)\.tsv|scripts/check/mem-growth\.allow)$	^tap-shell-(mem/idle_series|mem/slope|mem/slope_legacy)$
 ^(scripts/compat/v510-fixture\.sh|test/t/SiftCompat\.pm|test/t/lib/SiftCompat\.pm)$	{compat}|gh:f1
 ^(test/common/sql/col/proj/.*)$	^installcheck-(col/proj/analytics_parity|col/proj/live_churn|col/proj/tail_reclaim)|{ci}
-^(src/col/f2/derived/|sql/6\.0/42-derived-index-ams\.sql$)	fast:^installcheck-(col/f2/(derived_.*|scope_am_refresh|scope_build_windows)|agg/(analytics_derived_list_(dims|lookup)|unnest/table_each_derived_filter))$|^tap-shell-col/f2/(derived_cic_and_dump|derived_preagg_restore|proj_am_refresh|proj_building_crash|scope_am_lifecycle)$|^tap-compat/dump_restore_projections$|^isolation-[0-9]+$
-^src/(col/(api|f1|f2|granule|skip)|table/(f1|f2)|core/(f2|f1)|agg)/	fast:{compat}|{cheap}
+^(src/col/f2/derived/|sql/6\.0/42-derived-index-ams\.sql$)	fast:^installcheck-(col/f2/(derived_.*|scope_am_refresh|scope_build_windows)|agg/(analytics_derived_list_(dims|lookup)|unnest/table_each_derived_filter))$|^tap-shell-col/f2/(derived_cic_and_dump|derived_preagg_restore|proj_am_refresh|proj_building_crash|scope_am_lifecycle)$|^tap-compat/dump_restore_projections$|^isolation-[0-9]+$|{lifecycle}
+^src/(col/(api|f1|f2|granule|skip)|table/(f1|f2)|core/(f2|f1)|agg)/	fast:{compat}|{cheap}|{lifecycle}
 ^src/(col/(api|f1|f2|granule|skip)|table/(f1|f2)|core/(f2|f1)|agg)/	{compat}|{any}|gh:f1
 ^(test/mem/slope-f1\.tsv|test/sql/col/f2/index_format_compat\.sql|test/sql/compat/format_f1_f2\.sql|test/sql/compat/f1/scan_cache\.sql|test/sql/compat/f1/scan_dict_memory\.sql|test/sql/compat/f1/store_ops\.sql|test/sql/compat/f1/store_ops_ext\.sql|test/sql/compat/f1/store_ops_par_zone\.sql|test/sql/compat/f1/table_rewrite\.sql|test/sql/compat/f1/tomb_work_mem\.sql|test/sql/compat/f1/track_reindex\.sql|test/sql/compat/f1/unified_datum_fold\.sql|test/sql/compat/f1/unified_gorder_cursor\.sql|test/sql/compat/f1/unified_jsonb_typeof\.sql|test/sql/compat/f1/unified_preagg_cube\.sql|test/sql/compat/f1/unified_rows_scankey\.sql|test/sql/compat/f1/unified_scan\.sql|test/sql/compat/f1/unified_star_keys\.sql|test/sql/compat/f1/unified_text_rows\.sql|test/sql/compat/f1/unified_topn_rows\.sql|test/sql/compat/f1/vacuum_cap\.sql|test/t/col/f2/minimal_wal\.pl|test/t/col/f2/wal\.pl|test/t/compat/f1_slope\.sh|test/t/compat/v51_full\.pl|test/t/compat/dump_restore_tablespace\.pl)$	{compat}|gh:f1
 # the Alpine (musl) build has no GNU IFUNC: `.` (the build, src/core/) runs it; these are what only it reads
@@ -209,6 +209,11 @@
 ^scripts/test/(regress-batch|pgtest-bisect)\.sh$	^regress-batch$
 ^src/col/((f1|f2)/rel_(ops|cache)\.[ch]|f1/conn/journal_ops\.c)$	^format-isolation
 ^scripts/check/format-isolation\.(py|baseline)$	^format-isolation$
-^src/(col/f2/(compact|lookup|part|vacuum)/|col/f2/tail(_plan)?\.[ch]$)	fast:^installcheck-col/compact_wa_and_lookup_carry$
+^src/(col/f2/(compact|lookup|part|vacuum)/|col/f2/tail(_plan)?\.[ch]$)	fast:^installcheck-col/compact_wa_and_lookup_carry$|{lifecycle}
 ^test/t/col/f2/(tail_retry|track_frozen_trigger)\.pl$	{col}|{compat}
 ^test/t/core/f1_relocated_segment\.pl$	{col}|{compat}
+
+=lifecycle	^lifecycle$
+^src/(agg/|col/|table/|core/(f2/|maint/|cache|progress|test_phase))	{lifecycle}
+^(scripts/run/lifecycle\.sh|test/(scaling/|t/lib/lifecycle\.bash|common/sql/col/f2/(derived|mixed|work_bounds|lifecycle)\.sql))	{lifecycle}
+^test/(sql|expected|isolation/(specs|expected)|t)/(.+/)(derived_delta_locality|compact_light_cycles|mixed_planning_budget|mixed_dependency_lifecycle|build_progress_live|locate_manifest_churn|drop_index_yield|async_disable_running|scope_parallel_memory|progress_live|maintenance_fanout)\.	{lifecycle}

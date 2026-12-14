@@ -525,6 +525,7 @@ col/f2/agg/scan_int.h
 col/f2/agg/scan_plan.c
 col/f2/agg/scan_schedule.bounds.def
 col/f2/agg/scan_table.c
+col/f2/agg/scope/acc.h
 col/f2/agg/scope/buffer.bounds.def
 col/f2/agg/scope/dim_ext.c
 col/f2/agg/scope/dim_set.c
@@ -543,6 +544,7 @@ col/f2/agg/scope/topn_fetch.c
 col/f2/agg/scope/window.c
 col/f2/agg/source.c
 col/f2/agg/topn.c
+col/f2/agg/two_keys.h
 col/f2/agg/two_preagg.c
 col/f2/agg/two_preagg.h
 col/f2/agg/two_preagg_comp.c
@@ -644,6 +646,7 @@ col/f2/col_delta/host.c
 col/f2/col_delta/host.h
 col/f2/col_delta/idx.c
 col/f2/col_delta/idx.h
+col/f2/col_delta/reader.c
 col/f2/col_delta/srv.c
 col/f2/col_delta/validate.c
 col/f2/compact/adopt.c
@@ -943,6 +946,7 @@ col/f2/preagg/v2_read.c
 col/f2/pred/membership.bounds.def
 col/f2/pred/pred.c
 col/f2/pred/pred.h
+col/f2/pred/prior.h
 col/f2/prefetch/pg.c
 col/f2/proj/am.c
 col/f2/proj/build.c
@@ -1159,6 +1163,7 @@ col/f2/track.c
 col/f2/track_test.c
 col/f2/ttl.c
 col/f2/ttl.h
+col/f2/uniq/filter.h
 col/f2/uniq/parts.c
 col/f2/uniq/parts.h
 col/f2/uniq/persist.c
@@ -1278,6 +1283,7 @@ col/types.c
 core/adapt_pipe.c
 core/adapt_pipe.h
 core/bounds_eval.h
+core/build_progress.h
 core/cache_eviction.bounds.def
 core/cache_lru.c
 core/cache_lru.h
@@ -1353,6 +1359,13 @@ core/f2/bulk_run.c
 core/f2/bulk_run.h
 core/f2/chain_io.c
 core/f2/chain_io.h
+core/f2/col_delta/batch_enc.c
+core/f2/col_delta/batch_enc.h
+core/f2/col_delta/coalesce.c
+core/f2/col_delta/col_delta.c
+core/f2/col_delta/col_delta.h
+core/f2/col_delta/ordinals.h
+core/f2/col_delta/overlay.c
 core/f2/col_delta_anchor.h
 core/f2/extent.c
 core/f2/extent.h
@@ -1446,6 +1459,7 @@ core/horizon.h
 core/host.h
 core/inspect.c
 core/inspect.h
+core/int_key.h
 core/jsonbuild.c
 core/leak_test.c
 core/limits.c
@@ -1583,6 +1597,9 @@ core/sql/space.c
 core/sql/sql.h
 core/sql/status.c
 core/steps.h
+core/store/delta.bounds.def
+core/store/delta.h
+core/store/fold.h
 core/store/ops.c
 core/store/ops.h
 core/store/ops_test.c

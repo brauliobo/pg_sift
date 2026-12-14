@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `913c92ad27ba952a52861676a70d5ec5c4f1573f572ff7a89956a5df1d7869b5`.
+Schema 1, `6b3650a4d205f647c0a99a21a4d3d8a5d135424c888d43e6ca8e57cb98c0c3f4`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -755,8 +755,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.cache.eviction` | `container_lookup.visits` | `count` | `observed` | `—` | `report` | `core/cacheindex.h@container_lookup` | `core_cache/eviction` |
 | `core.cache.eviction` | `container_reserve.visits` | `count` | `observed` | `—` | `report` | `core/cacheindex.h@container_reserve` | `core_cache/eviction` |
 | `core.cache.eviction` | `find_any_tracked_entry.visits` | `count` | `observed` | `—` | `report` | `core/cacheindex.h@find_any_tracked_entry` | `core_cache/eviction` |
-| `core.cache.eviction` | `col_delta_part_map_ref.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref` | `core_cache/eviction` |
-| `core.cache.eviction` | `col_delta_part_map_unref.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/overlay.c@sift_col_delta_part_map_unref` | `core_cache/eviction` |
+| `core.cache.eviction` | `col_delta_part_map_ref.visits` | `count` | `observed` | `—` | `report` | `core/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref` | `core_cache/eviction` |
+| `core.cache.eviction` | `col_delta_part_map_unref.visits` | `count` | `observed` | `—` | `report` | `core/f2/col_delta/overlay.c@sift_col_delta_part_map_unref` | `core_cache/eviction` |
 | `col.journal.prune` | `journal_pages.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_pages` | `col_journal/prune` |
 | `col.journal.prune` | `journal_begin.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@sift_journal_begin` | `col_journal/prune` |
 | `col.journal.prune` | `journal_summary.visits` | `count` | `observed` | `—` | `report` | `core/f1/tomb/hdr.c@journal_summary` | `col_journal/prune` |

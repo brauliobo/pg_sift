@@ -9,6 +9,10 @@
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
 
+#ifdef SIFT_TESTING
+uint64		sift_test_victim_visits;
+#endif
+
 typedef struct SiftSlotPin
 {
 	SiftCachePin pin;
@@ -46,6 +50,9 @@ sift_pin_cache_drop(SiftPinCache *c, SiftCacheSlot *s)
 SiftCacheSlot *
 sift_pin_cache_victim(SiftPinCache *c)
 {
+#ifdef SIFT_TESTING
+	sift_test_victim_visits++;
+#endif
 	return sift_lru_first(&c->lru, SiftCacheSlot, node);
 }
 

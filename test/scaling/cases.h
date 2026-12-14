@@ -8,7 +8,8 @@
 #include "fast.def"
 #undef FAST
 
-extern const ScalingCase case_card,
+extern const ScalingCase case_cache_eviction,
+			case_card,
 			case_cube,
 			case_inset,
 			case_months,
@@ -26,6 +27,7 @@ static const ScalingCase *const cases[] = {
 #define FAST(name) &case_##name,
 #include "fast.def"
 #undef FAST
+	&case_cache_eviction,
 	&case_card,
 	&case_cube,
 	&case_inset,

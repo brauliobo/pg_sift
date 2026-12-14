@@ -250,7 +250,15 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 		b = sift_scope_build_begin(&spec, scan->pm);
 		sift_f2s_dims_seed(b, dim_plan);
 		sift_f2s_scan(scan, b, sh->excl_leaf, dim_plan, quota.first, quota.end, mem);
+#ifdef SIFT_TESTING
+		SiftScopeBuildStats stats;
+
+		sift_scope_build_end(b, NULL, &stats);
+		elog(DEBUG1, "sift scope participant=%d pre_evict=" UINT64_FORMAT " runs=" UINT64_FORMAT " spills=" UINT64_FORMAT,
+			 who, stats.before_evict, stats.runs, stats.l2_spills);
+#else
 		sift_scope_build_end(b, NULL, NULL);
+#endif
 		(void) sift_mem_used(mem);
 #ifdef SIFT_TESTING
 		elog(DEBUG1, "id=%d pid=%d sift scope build: participant granules = " UINT64_FORMAT ", directory loads = " UINT64_FORMAT ", peak bytes = %zu, budget = %zu",

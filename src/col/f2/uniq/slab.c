@@ -23,7 +23,7 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/href_fetch.h"
-#include "core/cache_lru.h"
+#include "col/f2/uniq/filter.h"
 #include "core/compat.h"
 #include "core/damage.h"
 #include "core/f2/manifest/manifest.h"
@@ -68,19 +68,6 @@ typedef struct SlabFilter
 	uint64	   *bloom;			/* blocked Bloom filter once scaled past SLAB_SLOTS / 2 */
 	uint32		bblocks;
 } SlabFilter;
-
-typedef struct FilterKey
-{
-	uint64		part_id;
-	RelFileLocator locator;
-} FilterKey;
-
-typedef struct FilterEntry
-{
-	FilterKey	key;
-	SlabFilter *filter;
-	SiftCacheLruNode node;
-} FilterEntry;
 
 static void
 tab_insert(uint64 *tab, uint32 nslots, uint64 fp)
@@ -255,15 +242,16 @@ static void
 filter_drop(void *entry)
 {
 	FilterEntry *e = entry;
+	SlabFilter *f = e->filter;
 
-	sift_cache_delete_context(e->filter->cx);
+	sift_cache_delete_context(f->cx);
 }
 
 static SiftCacheLru filters;
 static const SiftCacheKind filters_kind = SIFT_CACHE_LRU_KIND("col_f2_uniq_slab", &filters);
 static SiftCacheLru filters = {
 	.name = "sift cache unique slab filters",
-	.keysize = sizeof(FilterKey),
+	.keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator),
 	.entrysize = sizeof(FilterEntry),
 	.node_off = offsetof(FilterEntry, node),
 	.drop = filter_drop,
@@ -672,17 +660,7 @@ filter_refresh(SlabFilter *f, Relation index, Relation heap, BlockNumber tail, S
 void
 sift_uniq_slab_forget(const RelFileLocator *locator)
 {
-	dlist_mutable_iter iter;
-
-	if (filters.htab == NULL)
-		return;
-	dlist_foreach_modify(iter, &filters.lru)
-	{
-		FilterEntry *e = dlist_container(FilterEntry, node.lru, iter.cur);
-
-		if (RelFileLocatorEquals(e->key.locator, *locator))
-			sift_cache_lru_remove(&filters, e);
-	}
+	sift_uniq_filter_forget(&filters, locator);
 }
 
 const SiftPlanSnapshot *

@@ -1018,7 +1018,7 @@ src/table/f2/bulk_ins.c	src/table/f2/f2_bulk_ins.c
 src/table/f2/chain_cache.c	src/table/f2/f2_chain_cache.c	
 src/table/f2/chain_cache.h	src/table/f2/f2_chain_cache.h	
 src/core/f2/col_delta/col_delta.c	src/table/f2/f2_col_delta.c
-src/table/f2/col_delta/col_delta.h	src/table/f2/f2_col_delta.h	
+src/core/f2/col_delta/col_delta.h	src/table/f2/f2_col_delta.h
 src/core/f2/col_delta/coalesce.c	src/table/f2/f2_col_delta_coalesce.c
 src/table/f2/col_delta/compact.c	src/table/f2/f2_col_delta_compact.c	
 src/table/f2/col_delta/dir.c	src/table/f2/f2_col_delta_dir.c	

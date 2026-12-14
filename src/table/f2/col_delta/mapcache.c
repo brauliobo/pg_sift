@@ -7,8 +7,7 @@
  *
  * An MVCC map settles writers before xmin and keeps the IDs of newer committed writers that its snapshot sees. To reuse the map, the next snapshot must see those writers too.
  * A snapshot that takes any row settles finished writers and the backend's own transaction. Only the newest page can grow in place. A fold or rewrite replaces pages with other generations.
- * A slot covers the chain up to the first writer the snapshot cannot settle or whose ID exceeds the cache budget. The statement lays the visible tail patches over the settled map,
- * collecting only its requested granule for a point lookup.
+ * A slot covers the chain up to the first writer the snapshot cannot settle or whose ID exceeds the cache budget. The statement lays the visible tail patches over the settled map, collecting only its requested granule for a point lookup.
  *
  * check-memory: allow-allocs the budget of core/cachebudget.h bounds the slots and the maps they keep
  */

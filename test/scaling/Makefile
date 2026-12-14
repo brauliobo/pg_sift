@@ -15,6 +15,7 @@ HARNESS  = $(OUT)/runner.o $(OUT)/op_counters.o $(OUT)/pg_shim_ops.o
 INSTR    = $(patsubst %.c,$(OUT)/%.o,$(CASES)) $(patsubst $(SRC)/%.c,$(OUT)/src/%.o,$(TARGETS)) $(patsubst $(SRC)/../sqlite/host/%.c,$(OUT)/host/%.o,$(HOSTSRC))
 
 all: $(OUT)/check_scaling_c
+$(OUT)/src/core/cache_slot.o $(OUT)/cases/cache_eviction.o: CFLAGS += -DSIFT_TESTING
 
 # the link leaves the symbols of the server unresolved (a case never reaches them), so a coverage hook that op_counters.c lacks would be called at address 0: it is checked here
 $(OUT)/check_scaling_c: $(HARNESS) $(INSTR)

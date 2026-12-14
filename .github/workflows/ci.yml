@@ -1,5 +1,4 @@
 name: ci
-
 # Every pull request runs the fast tier: lint, the PostgreSQL include checks, and one PostgreSQL 18 job on x86 with the regression tests its diff can break (scripts/ci/areas.tsv, `scripts/ci.sh affected`)
 # and the tests it touches, a few minutes in all; a diff that touches a format directory, the core or the format compatibility tests (`gh:f1`) adds the same job on Format 1.0. A pull request from an `integration/` branch, or one labeled `ci-full` (one at a time: the Actions minutes of a private
 # repository are finite), adds the fast tier on PostgreSQL 17, 19 and AArch64, macOS, and the SQLite, MariaDB and replication jobs its diff can break. A push to main or to an
@@ -63,7 +62,6 @@ on:
         description: 'Include non-PG-matrix jobs (hardened, replication, sqlite, mariadb, musl, macos)'
         type: boolean
         default: true
-
 permissions:
   contents: read
   actions: read

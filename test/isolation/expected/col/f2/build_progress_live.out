@@ -1,0 +1,31 @@
+Parsed test spec with 2 sessions
+
+starting permutation: hold_scan build scan advance clean
+step hold_scan: DO $$ BEGIN PERFORM pg_advisory_lock(20983,32); END $$;
+step build: CREATE INDEX progress_col ON progress_facts USING sift_col (id,v); <waiting ...>
+step scan: SELECT phase AS read FROM sift.progress WHERE job='build'
+        AND segments_done = (SELECT count(*) FROM progress_facts) AND segments_total = segments_done;
+
+read
+----
+scan
+(1 row)
+
+step advance: DO $$ BEGIN PERFORM pg_advisory_unlock(20983,32); END $$;
+step build: <... completed>
+step clean: DO $$ BEGIN IF EXISTS (SELECT FROM sift.progress WHERE job='build') THEN RAISE EXCEPTION 'build still visible'; END IF; END $$;
+
+starting permutation: hold_write build written release clean
+step hold_write: DO $$ BEGIN PERFORM pg_advisory_lock(20983,35); END $$;
+step build: CREATE INDEX progress_col ON progress_facts USING sift_col (id,v); <waiting ...>
+step written: SELECT phase AS wrote FROM sift.progress WHERE job='build'
+        AND segments_done > 0 AND segments_done = segments_total AND bytes_written > 0;
+
+wrote
+-----
+write
+(1 row)
+
+step release: DO $$ BEGIN PERFORM pg_advisory_unlock(20983,35); END $$;
+step build: <... completed>
+step clean: DO $$ BEGIN IF EXISTS (SELECT FROM sift.progress WHERE job='build') THEN RAISE EXCEPTION 'build still visible'; END IF; END $$;

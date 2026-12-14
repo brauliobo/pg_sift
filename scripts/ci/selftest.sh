@@ -91,9 +91,14 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on areas-select; then
+		for f in src/col/f2/locate.c src/core/maint/step.c src/core/cache_slot.c src/core/progress.c src/agg/plan/path_build.c src/table/f2/col_delta/flush.c; do
+			[[ lifecycle =~ $(areas_regex "$f") && lifecycle =~ $(areas_fast_regex "$f") ]] ||
+				{ echo "FAIL: areas: $f must select lifecycle"; bad=1; }
+		done
 		# a script of scripts/ selects every job that runs it, and a change of documentation, benchmarks or release notes selects none
 		for m in quick; do
 			plan_of $m 18
+			grep -q '^lifecycle lifecycle pool ' <<<"$PLAN_OUT" || { echo "FAIL: missing lifecycle job"; bad=1; }
 			while read -r id _ _ cmd; do
 				eval "args=($cmd)"
 				for a in ${args[@]+"${args[@]}"}; do

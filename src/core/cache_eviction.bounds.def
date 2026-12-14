@@ -22,7 +22,7 @@
     "core/cacheindex.h@container_reserve",
     "core/cacheindex.h@find_any_tracked_entry",
     "core/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref",
-    "table/f2/col_delta/overlay.c@sift_col_delta_part_map_unref"
+    "core/f2/col_delta/overlay.c@sift_col_delta_part_map_unref"
   ],
   "windows": 1,
   "inputs": {
@@ -44,7 +44,7 @@
     "container_reserve.visits": "core/cacheindex.h@container_reserve",
     "find_any_tracked_entry.visits": "core/cacheindex.h@find_any_tracked_entry",
     "col_delta_part_map_ref.visits": "core/f2/col_delta/col_delta.h@sift_col_delta_part_map_ref",
-    "col_delta_part_map_unref.visits": "table/f2/col_delta/overlay.c@sift_col_delta_part_map_unref"
+    "col_delta_part_map_unref.visits": "core/f2/col_delta/overlay.c@sift_col_delta_part_map_unref"
   },
   "resources": [
     ["leaf_evict_all.visits", "count", "observed", "sum", "visit", null, "report"],

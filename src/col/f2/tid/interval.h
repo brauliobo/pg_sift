@@ -260,6 +260,7 @@ typedef struct LocateArg
 #include "pgstat.h"
 
 static uint64 locate_sleeps;
+static uint64 locate_parts;
 #define pg_usleep(us) do { locate_sleeps++; pg_usleep(us); } while (0)
 
 typedef struct LocateUsage
@@ -268,6 +269,7 @@ typedef struct LocateUsage
 	int64		blocks;
 	uint64		wal;
 	uint64		sleeps;
+	uint64		parts;
 } LocateUsage;
 
 static LocateUsage
@@ -275,7 +277,7 @@ locate_usage(Relation rel)
 {
 	int64		blocks = pgstat_should_count_relation(rel) ? rel->pgstat_info->counts.blocks_fetched : -1;
 
-	return (LocateUsage) {pgBufferUsage, blocks, pgWalUsage.wal_bytes, locate_sleeps};
+	return (LocateUsage) {pgBufferUsage, blocks, pgWalUsage.wal_bytes, locate_sleeps, locate_parts};
 }
 
 static void
@@ -285,6 +287,7 @@ locate_report(Relation rel, const LocateUsage *before, bool found, int requests,
 	int64		blocks = before->blocks >= 0 ? rel->pgstat_info->counts.blocks_fetched - before->blocks : -1;
 
 	BufferUsageAccumDiff(&io, &pgBufferUsage, &before->buffers);
+	elog(DEBUG1, "sift locate work: attempts=%d retries=%d parts=" UINT64_FORMAT, requests, requests - 1, locate_parts - before->parts);
 	elog(DEBUG1, "sift locate: found=%d tid_requests=%d granules=%d blocks=" INT64_FORMAT " sleeps=" UINT64_FORMAT " hits=" INT64_FORMAT " reads=" INT64_FORMAT
 		 " dirtied=" INT64_FORMAT " written=" INT64_FORMAT " temp_read=" INT64_FORMAT " temp_written=" INT64_FORMAT " wal=" UINT64_FORMAT,
 		 found, requests, granules, blocks, locate_sleeps - before->sleeps, io.shared_blks_hit, io.shared_blks_read, io.shared_blks_dirtied, io.shared_blks_written,

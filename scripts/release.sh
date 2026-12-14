@@ -381,12 +381,20 @@ check_versions() {
 	grep -q "^## $VERSION - " "$R/CHANGELOG.md" || bad+=("CHANGELOG.md heading")
 	(( ${#bad[@]} == 0 )) || { echo "not at $VERSION: ${bad[*]-}"; return 1; }
 }
+check_lifecycle() (
+	cd "$R" || exit 1
+	export SIFT_LIFECYCLE_EVIDENCE=$STATE/logs/lifecycle.jsonl
+	: >"$SIFT_LIFECYCLE_EVIDENCE"
+	SIFT_CI_NO_HARNESS=1 SIFT_CI_JOBS='^lifecycle$' SIFT_LANES=1 scripts/ci.sh quick || exit 1
+	scripts/run/lifecycle.sh --verify "$SIFT_LIFECYCLE_EVIDENCE"
+)
 checks() {
-	local n names=(ci upgrade package) rc=0
+	local n names=(ci upgrade package lifecycle) rc=0
 	[[ -z $SKIPCI ]] || { log "$CI_SKIPPED"; printf 'ci\tskipped\t--skip-ci\t0s\t%s\n' "$(date '+%F %T')" >>"$MAN"; }
 	( exec 9>/tmp/sift-ci.lock; flock -n 9 || { log "waiting for /tmp/sift-ci.lock"; flock 9; }
 	  check_upgrade >"$W/upgrade.log" 2>&1 & p1=$!; check_package >"$W/package.log" 2>&1 & p2=$!
-	  r=0; wait $p1 || r=1; wait $p2 || r=1; exit $r ) &
+	  r=0; wait $p1 || r=1; wait $p2 || r=1
+	  check_lifecycle >"$W/lifecycle.log" 2>&1 || r=1; exit $r ) &
 	local local_pid=$!
 	check_ci >"$W/ci.log" 2>&1 || rc=1
 	wait "$local_pid" || rc=1

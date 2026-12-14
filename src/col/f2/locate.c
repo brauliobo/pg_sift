@@ -462,7 +462,9 @@ visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *d
 	bool		packed = vp->packed != NULL && (desc->ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
 	SiftF2PartPin *pin;
 	bool		stop = false;
-
+#ifdef SIFT_TESTING
+	locate_parts++;
+#endif
 	if (vp->load == NULL && !packed)
 		return false;
 	pin = sift_f2_pin_open(vp->rel, vp->store, desc, (uint32) entry->part_id);
@@ -475,7 +477,6 @@ visit_desc(VisitPart *vp, const SiftPartitionEntry *entry, const SiftPartDesc *d
 		int			candidate = in_part && point && !packed && ng <= GRAN_INDEX_MIN_GRANULES ?
 			point_granule(vp->rel, pin, vp->lo) : POINT_MULTIPLE_GRANULES;
 		bool		possible = in_part && candidate != POINT_NO_GRANULE;
-
 		if (candidate >= 0 && (!hashed || (vp->load == sift_f2_gcache_get && sift_f2_gcache_has(vp->rel, vp->store, pin, (uint32) candidate))))
 			stop = visit_granule(vp, pin, entry, tail, (uint32) candidate);
 		else if (possible && (hashed || (vp->load != NULL && ng > GRAN_INDEX_MIN_GRANULES)))
@@ -854,6 +855,11 @@ locate_guarded(MemoryContext pins, SiftF2Store *store, LocateArg *a, uint64 *ver
 				if ((attempt && (!a->range || !found)) || candidate_current(&read, a, found, current_ver, &current_ver))
 					break;
 				discard_candidate(a->loc);
+				if (attempt)
+				{
+					found = false;
+					break;
+				}
 #ifdef SIFT_TESTING
 				elog(DEBUG1, "sift locate restart");
 #endif

@@ -62,7 +62,7 @@ old_lib_refs() {
 _needs_toolchain() {
 	case $1 in
 		fuzz) [[ -z ${FZ_PREBUILT:-} ]] ;;
-		static|scaling-c|valgrind*|assert|massif|asan-leaks) return 0 ;;
+		lifecycle|static|scaling-c|valgrind*|assert|massif|asan-leaks) return 0 ;;
 		tap-*) tap_uses "$1" USES_TOOLCHAIN ;;
 		*) return 1 ;;
 	esac

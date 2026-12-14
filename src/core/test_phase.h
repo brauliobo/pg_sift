@@ -96,7 +96,8 @@ extern void sift_test_phase_wait(int phase);
 	X(SIFT_TEST_PHASE_AGG_INPUT, 111) \
 	X(SIFT_TEST_PHASE_AGG_HANDOFF, 112) \
 	X(SIFT_TEST_PHASE_MEM_SLOTS, 113) \
-	X(SIFT_TEST_PHASE_DERIVED_WORKER, 114)
+	X(SIFT_TEST_PHASE_DERIVED_WORKER, 114) \
+	X(SIFT_TEST_PHASE_DERIVED_PART, 115)
 
 /* a test holds one gate for a build of either format */
 #define SIFT_PHASE_ALIASES(X) \
