@@ -151,6 +151,8 @@ typedef struct SiftF2GranuleBuf
 	uint16	   *tid_ht;			/* when they do: the rows by address, plus one (open addressing), made at the first lookup */
 	uint32		tid_ht_mask;
 	bool		cached;
+	void	   *cache_entry;
+	void		(*on_idle) (void *entry);
 	dlist_node	xact_node;
 	SubTransactionId subid;
 	bool		on_xact_list;
@@ -206,6 +208,15 @@ struct SiftRowBuf;
 extern SiftF2GranuleBuf *sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, BlockNumber l0_head, const struct SiftRowBuf *rb, int r);
 extern SiftF2GranuleBuf *sift_f2_gbuf_ref(SiftF2GranuleBuf *gb);
 extern void sift_f2_gbuf_unref(SiftF2GranuleBuf *gb);
+
+static inline bool
+sift_f2_gbuf_drop_ref(SiftF2GranuleBuf *gb)
+{
+	Assert(gb->refcnt > 0);
+	if (--gb->refcnt == 1 && gb->on_idle != NULL)
+		gb->on_idle(gb->cache_entry);
+	return gb->refcnt == 0;
+}
 extern const uint64 *sift_f2_gbuf_tids(SiftF2GranuleBuf *gb);
 
 /* The first row of the granule that has the address, or -1: a binary search when the granule's addresses ascend, else a table of the rows by address */

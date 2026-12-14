@@ -187,15 +187,19 @@ sift_mem_allocset_create(MemoryContext parent, const char *name)
 struct SiftHitSpill
 {
 	SiftParHit *arr;
+	bool		ordered;
 	int64		n;
 	int64		cap;
 	int64		pos;
 };
 
 SiftHitSpill *
-sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb)
+sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered)
 {
-	return calloc(1, sizeof(SiftHitSpill));
+	SiftHitSpill *s = calloc(1, sizeof(SiftHitSpill));
+
+	s->ordered = ordered;
+	return s;
 }
 
 void
@@ -209,9 +213,14 @@ sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 	s->arr[s->n++] = (SiftParHit) {key, root, score};
 }
 
+static int sorts;
+
 void
-sift_hitspill_sort(SiftHitSpill *s)
+sift_hitspill_finish(SiftHitSpill *s)
 {
+	if (s->ordered)
+		return;
+	sorts++;
 	if (s->n > 1)
 		qsort(s->arr, (size_t) s->n, sizeof(SiftParHit), sift_par_hit_cmp);
 	s->pos = 0;
@@ -339,14 +348,14 @@ check_streaming_spilled_ties(void)
 		w[p].r.K = 10;
 		w[p].r.ties = true;
 		w[p].r.spill_ok = true;
-		w[p].r.spill = sift_hitspill_begin(CurrentMemoryContext, work_mem / 2);
+		w[p].r.spill = sift_hitspill_begin(CurrentMemoryContext, work_mem / 2, false);
 		for (int i = 0; i < SPILL_TIES_PER_WORKER; i++)
 		{
 			SiftKey		k = (SiftKey) (i * 2 + p + 1);
 
 			sift_hitspill_put(w[p].r.spill, k, k, 5.0f);
 		}
-		sift_hitspill_sort(w[p].r.spill);
+		sift_hitspill_finish(w[p].r.spill);
 		w[p].r.nhit = SPILL_TIES_PER_WORKER;
 	}
 
@@ -356,6 +365,7 @@ check_streaming_spilled_ties(void)
 	pthread_create(&th, NULL, merge_worker, &w[0]);
 	rank_merge_shared(&w[1].r);
 	pthread_join(th, NULL);
+	SIFT_CHECK(sorts == 2);
 	track_allocs = false;
 
 	for (int p = 0; p < 2; p++)

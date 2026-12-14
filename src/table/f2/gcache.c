@@ -38,7 +38,8 @@ typedef struct GEntry
 	SiftF2GranuleBuf *gb;
 	Size		bytes;
 	uint64		tick;
-	dlist_node	lru;			/* the least recently used first: the order of the ticks */
+	dlist_node	all;
+	dlist_node	lru;
 } GEntry;
 
 static void invalidate_all(uint32 hashvalue);
@@ -57,6 +58,7 @@ register_invalidator(void)
 
 static HTAB *gcache = NULL;
 static MemoryContext gcache_cx = NULL;
+static dlist_head gcache_all = DLIST_STATIC_INIT(gcache_all);
 static dlist_head gcache_lru = DLIST_STATIC_INIT(gcache_lru);
 static Size gcache_cached_bytes = 0;
 
@@ -64,16 +66,7 @@ static Size gcache_cached_bytes = 0;
 static GEntry *
 victim(void)
 {
-	dlist_iter	it;
-
-	dlist_foreach(it, &gcache_lru)
-	{
-		GEntry	   *e = dlist_container(GEntry, lru, it.cur);
-
-		if (e->gb->refcnt == 1)
-			return e;
-	}
-	return NULL;
+	return dlist_is_empty(&gcache_lru) ? NULL : dlist_head_element(GEntry, lru, &gcache_lru);
 }
 
 static void
@@ -82,7 +75,11 @@ drop_entry(GEntry *e)
 	GKey		key = e->key;
 
 	gcache_cached_bytes -= Min(gcache_cached_bytes, e->bytes);
-	dlist_delete(&e->lru);
+	dlist_delete(&e->all);
+	if (e->gb->refcnt == 1)
+		dlist_delete(&e->lru);
+	e->gb->on_idle = NULL;
+	e->gb->cache_entry = NULL;
 	sift_f2_gbuf_unref(e->gb);
 	hash_search(gcache, &key, HASH_REMOVE, NULL);
 }
@@ -111,9 +108,9 @@ gcache_invalidate(uint32 hashvalue)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &gcache_lru)
+	dlist_foreach_modify(it, &gcache_all)
 	{
-		GEntry	   *e = dlist_container(GEntry, lru, it.cur);
+		GEntry	   *e = dlist_container(GEntry, all, it.cur);
 
 		if (sift_f2_inval_hits(e->relhash, hashvalue))
 			drop_entry(e);
@@ -188,6 +185,16 @@ refresh_entry_bytes(GEntry *e)
 }
 
 static void
+granule_idle(void *entry)
+{
+	GEntry *e = entry;
+
+	refresh_entry_bytes(e);
+	e->tick = sift_cache_tick();
+	dlist_push_tail(&gcache_lru, &e->lru);
+}
+
+static void
 gcache_evict_to(Size limit, Size extra)
 {
 	while (sift_cache_limit_bytes() != 0 && gcache_cached_bytes + extra > limit)
@@ -217,18 +224,15 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	e = pin->uncached ? NULL : hash_search(gcache, &key, HASH_FIND, NULL);
 	if (e != NULL && e->gb->pin == pin)
 	{
+		if (e->gb->refcnt == 1)
+			dlist_delete(&e->lru);
 		gb = sift_f2_gbuf_ref(e->gb);
-		refresh_entry_bytes(e);
-		e->tick = sift_cache_tick();
-		dlist_move_tail(&gcache_lru, &e->lru);
 		gcache_evict_to(limit, 0);
 		return gb;
 	}
 	/* a granule decoded under an older pin of the part reads that pin's deletion vector, not the one the part has now */
 	if (e != NULL)
 		drop_entry(e);
-	if (!dlist_is_empty(&gcache_lru))
-		refresh_entry_bytes(dlist_tail_element(GEntry, lru, &gcache_lru));
 	gb = sift_f2_gbuf_load_lazy(rel, store, pin, g, CurrentMemoryContext);
 	entry_bytes = granule_bytes(gb);
 	gcache_evict_to(limit, entry_bytes);
@@ -255,18 +259,19 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	e->gb = sift_f2_gbuf_ref(gb);
 	e->bytes = entry_bytes;
 	e->relhash = relhash;
-	e->tick = sift_cache_tick();
 	gcache_cached_bytes += entry_bytes;
-	dlist_push_tail(&gcache_lru, &e->lru);
-	if (!sift_cache_commit())
+	dlist_push_tail(&gcache_all, &e->all);
+	if (sift_cache_commit())
 	{
-		gcache_cached_bytes -= Min(gcache_cached_bytes, e->bytes);
-		dlist_delete(&e->lru);
-		hash_search(gcache, &key, HASH_REMOVE, NULL);
+		gb->cache_entry = e;
+		gb->on_idle = granule_idle;
+	}
+	else
+	{
+		drop_entry(e);
 		gb->cached = false;
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);
 		sift_f2_gbuf_track_xact(gb);
-		sift_f2_gbuf_unref(gb);
 	}
 	return gb;
 }
@@ -812,9 +817,9 @@ sift_f2_gcache_forget(const RelFileLocator *locator)
 {
 	dlist_mutable_iter it;
 
-	dlist_foreach_modify(it, &gcache_lru)
+	dlist_foreach_modify(it, &gcache_all)
 	{
-		GEntry	   *e = dlist_container(GEntry, lru, it.cur);
+		GEntry	   *e = dlist_container(GEntry, all, it.cur);
 
 		if (RelFileLocatorEquals(e->key.locator, *locator))
 			drop_entry(e);
@@ -882,8 +887,8 @@ sift_test_f2_gcache_refs(PG_FUNCTION_ARGS)
 	dlist_iter	it;
 	int64		refs = 0;
 
-	dlist_foreach(it, &gcache_lru)
-		refs += dlist_container(GEntry, lru, it.cur)->gb->refcnt - 1;
+	dlist_foreach(it, &gcache_all)
+		refs += dlist_container(GEntry, all, it.cur)->gb->refcnt - 1;
 	PG_RETURN_INT64(refs);
 }
 #endif

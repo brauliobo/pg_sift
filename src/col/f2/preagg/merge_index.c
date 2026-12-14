@@ -423,8 +423,19 @@ global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *
 
 	for (;;)
 	{
-		const uint64 input = Max(largest, 2 * BLCKSZ);
-		const int fan = Max(2, Min(RunCapacity, build->budget / 8 / input));
+		const uint64 limit = build->budget / 8;
+		const uint64 fixed = sizeof(PreaggMergeInput) + sizeof(SiftPreaggMergePart) + sizeof(SiftPreaggPart) +
+			sizeof(SiftPart) + spec->plan.ncols * sizeof(uint32 *);
+		const uint64 input = fixed + Max(largest, 2 * BLCKSZ) + (runs ? largest : 0);
+		const int fan = Min(RunCapacity, limit / input);
+
+		if (fan < Min(count, 2))
+		{
+			if (runs)
+				sift_spool_close(runs);
+			ok = false;
+			break;
+		}
 		SiftSpool *next = count > fan ? sift_spool_budget(build->budget / 16) : NULL;
 
 		largest = 0;
@@ -433,9 +444,13 @@ global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *
 			const int n = Min(fan, count - start);
 			const SiftPart *parts[RunCapacity];
 			uint64 rows[RunCapacity];
+			uint64 charge = n * input;
 
 			CHECK_FOR_INTERRUPTS();
 			MemoryContextSwitchTo(batch);
+			SiftMemGrant *grant = palloc0(sizeof(*grant));
+
+			sift_mem_commit(grant, batch, charge);
 			for (int i = 0; i < n; i++)
 			{
 				SiftDerivedRecord item;
@@ -458,10 +473,25 @@ global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *
 					parts[i] = sift_part_open_desc(index, &item.part, SIFT_DERIVED_PART_ID);
 					rows[i] = item.part.nrows;
 				}
+				const SiftSecDirEntry *sec = sift_part_section(parts[i], SEC_PREAGG);
+
+				if (sec && (sec->flags & SIFT_SEC_FLAG_COMPRESSED))
+				{
+					charge += sift_part_decoded_size(index, parts[i], sec);
+					if (charge > limit)
+					{
+						ok = false;
+						break;
+					}
+				}
 			}
 			const uint64 before = next != NULL ? sift_spool_len(next) : 0;
 
-			ok = merge_opened_parts(index, spec, parts, rows, n, record, build, next);
+			if (ok)
+			{
+				sift_mem_commit(grant, batch, charge);
+				ok = merge_opened_parts(index, spec, parts, rows, n, record, build, next);
+			}
 			if (next != NULL)
 				largest = Max(largest, sift_spool_len(next) - before);
 			MemoryContextSwitchTo(outer);
@@ -557,6 +587,7 @@ sift_preagg_index_finish(Relation index, const void *opaque, const SiftDerivedLe
 				{
 					in.nrows = prior->part.nrows;
 					adjusted = sift_part_in_memory(index, &in, &desc);
+					largest = Max(largest, desc.nbytes);
 				}
 			}
 		}

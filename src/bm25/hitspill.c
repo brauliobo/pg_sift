@@ -12,21 +12,27 @@
 #include "utils/tuplesort.h"
 
 #include "bm25/hitspill.h"
+#include "core/spool.h"
 
 #define HIT_BYTES	(sizeof(uint32) + 2 * sizeof(uint64))
 
 struct SiftHitSpill
 {
 	Tuplesortstate *sort;
+	SiftSpool  *ordered;
+	uint64		remaining;
 };
 
 SiftHitSpill *
-sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb)
+sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
-	SiftHitSpill *s = palloc(sizeof(SiftHitSpill));
+	SiftHitSpill *s = palloc0(sizeof(SiftHitSpill));
 
-	s->sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, work_mem_kb, NULL, TUPLESORT_NONE);
+	if (ordered)
+		s->ordered = sift_spool_budget((Size) work_mem_kb * 1024);
+	else
+		s->sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, work_mem_kb, NULL, TUPLESORT_NONE);
 	MemoryContextSwitchTo(old);
 	return s;
 }
@@ -57,13 +63,22 @@ sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 	memcpy(VARDATA(&hit.v), &order, sizeof(order));
 	memcpy(VARDATA(&hit.v) + sizeof(order), &k, sizeof(k));
 	memcpy(VARDATA(&hit.v) + sizeof(order) + sizeof(k), &r, sizeof(r));
-	tuplesort_putdatum(s->sort, PointerGetDatum(&hit.v), false);
+	if (s->ordered)
+	{
+		sift_spool_write(s->ordered, VARDATA(&hit.v), HIT_BYTES);
+		s->remaining++;
+	}
+	else
+		tuplesort_putdatum(s->sort, PointerGetDatum(&hit.v), false);
 }
 
 void
-sift_hitspill_sort(SiftHitSpill *s)
+sift_hitspill_finish(SiftHitSpill *s)
 {
-	tuplesort_performsort(s->sort);
+	if (s->ordered)
+		sift_spool_rewind(s->ordered);
+	else
+		tuplesort_performsort(s->sort);
 }
 
 bool
@@ -75,10 +90,22 @@ sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *sc
 	uint32		order;
 	uint64		k,
 				r;
+	char		raw[HIT_BYTES];
 
-	if (!tuplesort_getdatum(s->sort, true, false, &val, &isnull, NULL))
-		return false;
-	p = VARDATA_ANY(DatumGetPointer(val));
+	if (s->ordered)
+	{
+		if (s->remaining == 0)
+			return false;
+		sift_spool_read(s->ordered, raw, sizeof(raw));
+		s->remaining--;
+		p = raw;
+	}
+	else
+	{
+		if (!tuplesort_getdatum(s->sort, true, false, &val, &isnull, NULL))
+			return false;
+		p = VARDATA_ANY(DatumGetPointer(val));
+	}
 	memcpy(&order, p, sizeof(order));
 	memcpy(&k, p + sizeof(order), sizeof(k));
 	memcpy(&r, p + sizeof(order) + sizeof(k), sizeof(r));
@@ -101,6 +128,9 @@ sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score)
 void
 sift_hitspill_end(SiftHitSpill *s)
 {
-	tuplesort_end(s->sort);
+	if (s->ordered)
+		sift_spool_close(s->ordered);
+	else
+		tuplesort_end(s->sort);
 	pfree(s);
 }

@@ -72,6 +72,22 @@ compression_header(Relation rel, const SiftPart *part, const SiftSecDirEntry *se
 	return hdr;
 }
 
+uint64
+sift_part_decoded_size(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	SiftSecCompression hdr;
+
+	if (!(sec->flags & SIFT_SEC_FLAG_COMPRESSED))
+		return sec->len;
+	if (sec->len <= sizeof(hdr))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x has a truncated compression header.", sec->tag);
+	if (sec->flags & SIFT_SEC_FLAG_INLINE)
+		memcpy(&hdr, part->inline_payload + sec->off, sizeof(hdr));
+	else
+		sift_part_read_bytes(rel, part, sec->off, sizeof(hdr), &hdr);
+	return compression_header(rel, part, sec, (const char *) &hdr)->raw_len;
+}
+
 char *
 sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 							 const char *stored, MemoryContext cx, uint64 *len)

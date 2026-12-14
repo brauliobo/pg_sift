@@ -335,6 +335,7 @@ extern void sift_part_read_bytes(Relation rel, const SiftPart *part, uint64 off,
 
 /* Logical length, after validating and decoding a compressed section. */
 extern uint64 sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
+extern uint64 sift_part_decoded_size(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 extern char *sift_part_decompress_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 										const char *stored, MemoryContext cx, uint64 *len);
 extern void sift_part_decompress_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,

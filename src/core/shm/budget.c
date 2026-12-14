@@ -42,7 +42,7 @@ StaticAssertDecl(sizeof(SiftShmAdmitLedger) == PG_CACHE_LINE_SIZE, "admission le
 static SiftShmAdmitLedger *ledger;
 static bool ledger_tried;
 static int64 local_admitted;
-static int64 local_backend_cache;
+static Size local_backend_cache;
 static bool exit_registered;
 
 #define SHM_BEFORE_EXIT_CBS_MAX	128
@@ -230,7 +230,7 @@ return_credits(int code, Datum arg)
 	}
 	if (DatumGetBool(arg) && local_backend_cache > 0)
 	{
-		atomic_sub_sat(&ledger->committed, (Size) local_backend_cache);
+		atomic_sub_sat(&ledger->committed, local_backend_cache);
 		local_backend_cache = 0;
 	}
 }
@@ -294,15 +294,12 @@ sift_shm_mem_pressure(Size extra)
 	return SIFT_ADMIT_OK;
 }
 
-bool
-sift_shm_mem_admit(Size bytes)
+static bool
+reserve_bytes(Size bytes, Size limit)
 {
 	SiftShmAdmitLedger *l;
-	Size		limit = sift_shm_server_memory_limit();
 	uint64		after;
 
-	if (limit == 0 || bytes == 0)
-		return true;
 	l = ledger_get();
 	if (l == NULL)
 		return false;
@@ -312,9 +309,21 @@ sift_shm_mem_admit(Size bytes)
 		pg_atomic_fetch_add_u64(&l->admit_denials, 1);
 		return false;
 	}
-	local_admitted += (int64) bytes;
 	if (after >= (limit / 100) * ADMIT_SOFT_PCT)
 		pg_atomic_fetch_add_u64(&l->admit_spills, 1);
+	return true;
+}
+
+bool
+sift_shm_mem_admit(Size bytes)
+{
+	const Size limit = sift_shm_server_memory_limit();
+
+	if (limit == 0 || bytes == 0)
+		return true;
+	if (!reserve_bytes(bytes, limit))
+		return false;
+	local_admitted += (int64) bytes;
 	return true;
 }
 
@@ -345,33 +354,16 @@ sift_shm_mem_release(Size bytes)
 }
 
 bool
-sift_shm_backend_cache_note(int64 delta)
+sift_shm_backend_cache_reserve(Size bytes)
 {
-	SiftShmAdmitLedger *l;
+	const Size limit = sift_shm_server_memory_limit();
 
-	if (delta == 0 || sift_max_server_memory_usage == 0)
-		return true;
-	l = ledger_get();
-	if (l == NULL)
+	if (limit == 0)
+		bytes = 0;
+	if (bytes > local_backend_cache && !reserve_bytes(bytes - local_backend_cache, limit))
 		return false;
-	if (delta > 0)
-	{
-		const Size	limit = sift_shm_server_memory_limit();
-		uint64		after;
-
-		ensure_exit_hooks();
-		if (!take_bytes(&l->committed, (Size) delta, limit, &after))
-			return false;
-		local_backend_cache += delta;
-		return true;
-	}
-	else
-	{
-		Size		sub = Min((Size) (-delta), (Size) Max(local_backend_cache, (int64) 0));
-
-		local_backend_cache -= (int64) sub;
-		if (sub > 0)
-			atomic_sub_sat(&l->committed, sub);
-		return true;
-	}
+	if (bytes < local_backend_cache)
+		atomic_sub_sat(&ledger->committed, local_backend_cache - bytes);
+	local_backend_cache = bytes;
+	return true;
 }

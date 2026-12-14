@@ -24,7 +24,8 @@
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "col/f2/f2.h"
-#include "col/f2/cache.h"
+#include "col/api/rel.h"
+#include "col/f2/meta.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/cost_model.h"
 #include "core/limits.h"
@@ -331,6 +332,34 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 	}
 }
 
+static bool
+count_parts(Relation rel pg_attribute_unused(), const SiftPartitionEntry *entry, void *arg)
+{
+	*(uint64 *) arg += entry->nparts;
+	return false;
+}
+
+static uint64
+cost_part_count(Relation rel, uint64 version)
+{
+	static RelFileLocator locator;
+	static uint64 epoch, manifest, parts;
+	uint64 plan, count = 0;
+	const bool planning = sift_col_plan_memo(&plan) != NULL;
+
+	if (planning && epoch == plan && manifest == version && RelFileLocatorEquals(locator, rel->rd_locator))
+		return parts;
+	(void) sift_manifest_any_partition(rel, count_parts, &count);
+	if (planning)
+	{
+		locator = rel->rd_locator;
+		epoch = plan;
+		manifest = version;
+		parts = count;
+	}
+	return count;
+}
+
 void
 sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity, double *indexCorrelation,
 					   double *indexPages)
@@ -339,10 +368,10 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	List	   *lists = NIL;
 	const Selectivity sel = sift_col_handed_sel(root, path, true);
 	Relation	rel = index_open(index->indexoid, AccessShareLock);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
+	const SiftColMetaPageData meta = sift_col_meta_read(rel);
 	const SiftColRel *r = sift_col_plan_rel(rel);
 	const SiftF2Rel *f = sift_f2_rel(rel);
-	const double rows = Max((double) plan->total_rows - (double) plan->total_dead, 1.0),
+	const double rows = Max((double) meta.total_rows - (double) meta.total_dead, 1.0),
 				f_time = time_selectivity(root, path, r, f);
 	double		f_mark = f->nkey > 0 ? prefix_selectivity(root, path, r->schema, f->key_cols, f->nkey) : 1.0;
 	const bool	index_only = path->path.pathtype == T_IndexOnlyScan;
@@ -350,12 +379,10 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	double		lead;
 	SiftScanCostIn in = {.seq_page_cost = seq_page_cost,.random_page_cost = random_page_cost,.shared_buffers = (double) NBuffers,
 	.cpu_operator_cost = cpu_operator_cost,.cpu_index_tuple_cost = cpu_index_tuple_cost,.block_size = BLCKSZ,.total_rows = rows,
-	.total_bytes = Max((double) plan->total_bytes, 1.0),.total_granules = Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),.sel = sel,.io_reuse = 1.0,.index_only = index_only};
+	.total_bytes = Max((double) meta.total_bytes, 1.0),.total_granules = Max(ceil(rows / SIFT_COST_GRANULE_ROWS), 1.0),.sel = sel,.io_reuse = 1.0,.index_only = index_only};
 	SiftScanCost c;
-	int			nparts = 0;
+	const double nparts = cost_part_count(rel, meta.manifest_version);
 
-	for (int i = 0; i < plan->npartitions; i++)
-		nparts += plan->partlists[i].nparts;
 	in.parts_surv = Max(1.0, ceil(nparts * f_time));
 	if (f->nkey > 0)
 		f_mark = scattered_in_mark(root, path, r->schema, f->key_cols[0], f_mark, in.parts_surv, in.total_granules);

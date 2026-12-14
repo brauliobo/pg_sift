@@ -339,8 +339,8 @@ void sift_mem_trim_os(void) {}
 void sift_colz_thread_fini(void) {}
 Size sift_mem_budget_bytes(SiftBudgetClass cls, int np, int no) { return 4 * 1024 * 1024; }
 int sift_max_server_memory_usage = 0;
-static bool deny_shm_cache_note = false;
-bool sift_shm_backend_cache_note(int64 delta_bytes) { return delta_bytes <= 0 || !deny_shm_cache_note; }
+static Size server_room = SIZE_MAX;
+bool sift_shm_backend_cache_reserve(Size bytes) { return bytes <= server_room; }
 SiftMemAdmitState sift_shm_mem_pressure(Size extra) { (void) extra; return SIFT_ADMIT_OK; }
 void DefineCustomIntVariable(const char *name, const char *short_desc, const char *long_desc,
 							 int *valueAddr, int bootValue, int minValue, int maxValue,
@@ -812,10 +812,11 @@ test_server_cap_refusal_evicts(void)
 	SIFT_CHECK(nents == 1);
 
 	sift_max_server_memory_usage = 64;
-	deny_shm_cache_note = true;
-	SIFT_CHECK(!sift_cache_room(65536));
+	SIFT_CHECK(sift_cache_commit());
+	server_room = sift_cache_total_bytes();
+	SIFT_CHECK(!sift_cache_room(1));
 	SIFT_CHECKF(nents == 0, "denied server cache growth must evict unpinned entries (left %d)", nents);
-	deny_shm_cache_note = false;
+	server_room = SIZE_MAX;
 	sift_max_server_memory_usage = 0;
 }
 

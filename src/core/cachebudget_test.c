@@ -6,10 +6,33 @@
 #include "fmgr.h"
 
 #include "core/cachebudget.h"
+#include "core/shm/budget.h"
 
 PG_FUNCTION_INFO_V1(sift_test_cache_kinds_max);
 PG_FUNCTION_INFO_V1(sift_test_cache_register_dummies);
 PG_FUNCTION_INFO_V1(sift_test_cache_stress);
+PG_FUNCTION_INFO_V1(sift_test_cache_credit);
+
+Datum
+sift_test_cache_credit(PG_FUNCTION_ARGS)
+{
+	const Size limit = sift_shm_server_memory_limit();
+	Size used;
+	bool exact;
+
+	if (!sift_cache_commit())
+		PG_RETURN_BOOL(false);
+	used = sift_shm_server_memory_used();
+	if (used >= limit || !sift_cache_room(1))
+		PG_RETURN_BOOL(false);
+	exact = sift_shm_server_memory_used() == used + 1;
+	if (sift_shm_mem_admit(limit - used))
+	{
+		sift_shm_mem_release(limit - used);
+		exact = false;
+	}
+	PG_RETURN_BOOL(sift_cache_commit() && exact && sift_shm_server_memory_used() == used);
+}
 
 static uint64
 dummy_oldest(void *ctx pg_attribute_unused())

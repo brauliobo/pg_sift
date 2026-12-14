@@ -26,7 +26,7 @@ sift_host_codec_context(void)
 /* ---------- the sort of the hits of an unbounded ranked search (bm25/hitspill.h): the hosts have none, so such a search fails past its memory ---------- */
 
 SiftHitSpill *
-sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb)
+sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered)
 {
 	return NULL;
 }
@@ -37,7 +37,7 @@ sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 }
 
 void
-sift_hitspill_sort(SiftHitSpill *s)
+sift_hitspill_finish(SiftHitSpill *s)
 {
 }
 

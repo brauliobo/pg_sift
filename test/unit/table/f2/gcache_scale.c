@@ -196,7 +196,7 @@ sift_f2_gbuf_ref(SiftF2GranuleBuf *gb)
 void
 sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 {
-	if (gb != NULL && --gb->refcnt == 0)
+	if (sift_f2_gbuf_drop_ref(gb))
 		pfree(gb);
 }
 
@@ -252,6 +252,19 @@ main(void)
 		cached += sift_f2_gcache_has(&rel, &store, &pin, g);
 	SIFT_CHECKF(cached == 128, "expected all 128 granules cached under 32 MB budget, got %d (capped at 64?)", cached);
 
+	SiftF2GranuleBuf *held[128];
+
+	for (uint32 g = 0; g < 128; g++)
+		held[g] = sift_f2_gcache_get(&rel, &store, &pin, g);
+	SIFT_CHECK(dlist_is_empty(&gcache_lru));
+	sift_f2_gbuf_unref(sift_f2_gcache_get(&rel, &store, &pin, 1));
+	SIFT_CHECK(victim() == NULL);
+	sift_f2_gbuf_unref(held[1]);
+	sift_f2_gbuf_unref(held[0]);
+	SIFT_CHECK(victim()->key.granule_id == 1);
+	for (uint32 g = 2; g < 128; g++)
+		sift_f2_gbuf_unref(held[g]);
+
 	/* 2. > 512 frames fit under 32 MB budget */
 	{
 		SiftF2GranuleBuf *gb = sift_f2_gcache_get(&rel, &store, &pin, 0);
@@ -285,7 +298,10 @@ main(void)
 	SIFT_CHECKF(hash_get_num_entries(gcache) <= 32,
 				"tight 64 KB budget bounded granules to %ld", hash_get_num_entries(gcache));
 
+	held[0] = sift_f2_gcache_get(&rel, &store, &pin, 199);
 	sift_f2_gcache_forget(&rel.rd_locator);
+	sift_f2_gbuf_unref(held[0]);
+	SIFT_CHECK(victim() == NULL);
 	SIFT_CHECKF(hash_get_num_entries(gcache) == 0 && hash_get_num_entries(fcache) == 0,
 				"forget cleared caches");
 	pgshim_reset();

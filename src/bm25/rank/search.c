@@ -84,7 +84,7 @@ rank_spill_flush(SiftRanker *r, SiftTopK *tk)
 {
 	if (!r->spill_ok || rank_fits(Min(tk->k, 2 * tk->cap) * sizeof(SiftHit)))
 		return false;
-	if (r->spill == NULL && (r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2)) == NULL)
+	if (r->spill == NULL && (r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2, false)) == NULL)
 	{
 		r->spill_ok = false;
 		return false;
@@ -104,7 +104,7 @@ rank_spill_finish(SiftRanker *r, SiftTopK *tk)
 		sift_hitspill_put(r->spill, tk->hit[i].key, hot_take(r, tk->hit[i].key), tk->hit[i].score);
 	r->nhit += tk->n;
 	pfree(tk->hit);
-	sift_hitspill_sort(r->spill);
+	sift_hitspill_finish(r->spill);
 	r->hit = NULL;
 	r->hitcap = 0;
 }
@@ -112,7 +112,7 @@ rank_spill_finish(SiftRanker *r, SiftTopK *tk)
 static bool
 tie_spill(SiftRanker *r, SiftTopK *tk)
 {
-	r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2);
+	r->spill = sift_hitspill_begin(r->plan->mcxt, work_mem / 2, false);
 	if (!r->spill)
 	{
 		r->spill_ok = false;
@@ -806,7 +806,7 @@ rank_merge_shared(SiftRanker *r)
 	}
 	hot_forget(r);
 	if (r->spill_ok && (r->spill || sift_par_needs_stream(r->par, (int64) ((Size) work_mem * 1024 / 2 / sizeof(SiftHit)))) &&
-		(out = sift_hitspill_begin(r->plan->mcxt, work_mem / 2)) != NULL)
+		(out = sift_hitspill_begin(r->plan->mcxt, work_mem / 2, true)) != NULL)
 	{
 		SiftHitSpill *in = r->spill;
 		ParMergeCtx ectx = {.r = r, .out = out};
@@ -817,7 +817,7 @@ rank_merge_shared(SiftRanker *r)
 			sift_hitspill_end(in);
 		r->spill = out;
 		r->spill_ready = false;
-		sift_hitspill_sort(r->spill);
+		sift_hitspill_finish(r->spill);
 		free_hits(r);
 		r->complete = r->ties || r->nhit < r->K;
 	}

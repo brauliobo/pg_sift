@@ -12,11 +12,11 @@
 
 typedef struct SiftHitSpill SiftHitSpill;
 
-/* The sort, holding at most work_mem_kb in memory, made in mcxt; NULL where the host has none */
-extern SiftHitSpill *sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb);
+/* Ordered inputs spool directly. Unordered inputs use tuplesort. NULL where the host has neither. */
+extern SiftHitSpill *sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered);
 extern void sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score);
 /* After the last put and before the first next */
-extern void sift_hitspill_sort(SiftHitSpill *s);
+extern void sift_hitspill_finish(SiftHitSpill *s);
 /* The next hit, best first; false at the end */
 extern bool sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score);
 extern bool sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score);

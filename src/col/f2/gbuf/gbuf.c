@@ -741,7 +741,7 @@ sift_f2_gbuf_ref(SiftF2GranuleBuf *gb)
 void
 sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 {
-	if (--gb->refcnt == 0)
+	if (sift_f2_gbuf_drop_ref(gb))
 	{
 		Size		freed = sift_f2_gbuf_bytes(gb);
 

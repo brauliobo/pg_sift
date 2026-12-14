@@ -112,7 +112,7 @@ add_tie(KeyTop *t, ItemPointer entry)
 	const SiftKey key = sift_key_from_tid(entry);
 
 	if (t->tie == NULL)
-		t->tie = sift_hitspill_begin(t->ss->kcx, work_mem / 2);
+		t->tie = sift_hitspill_begin(t->ss->kcx, work_mem / 2, false);
 	sift_hitspill_put(t->tie, key, key, 0);
 	t->ntie++;
 }
@@ -339,7 +339,7 @@ keyed_filter(KeyRow **rows, int64 nrows, SiftHitSpill *ties)
 
 	if (ties)
 	{
-		sift_hitspill_sort(ties);
+		sift_hitspill_finish(ties);
 		if (!sift_hitspill_next(ties, &tie, &score))
 			tie = PG_UINT64_MAX;
 	}
@@ -387,7 +387,7 @@ keyed_score(SiftScanState *ss, KeyTop *t)
 	if (t->tie)
 	{
 		sift_hitspill_end(t->tie);
-		ss->kties = sift_hitspill_begin(ss->kcx, work_mem / 2);
+		ss->kties = sift_hitspill_begin(ss->kcx, work_mem / 2, false);
 	}
 	sift_plan_set_filter(ss->plan, filter);
 	ss->rank = sift_rank_begin(ss->plan, 0, scan_verify_kept, ss);
@@ -410,7 +410,7 @@ keyed_score(SiftScanState *ss, KeyTop *t)
 	ss->rank = NULL;
 	sift_plan_set_filter(ss->plan, NULL);
 	if (ss->kties)
-		sift_hitspill_sort(ss->kties);
+		sift_hitspill_finish(ss->kties);
 	SIFT_INVARIANT(nscored == nrows + t->ntie, "sift: the ranker scored " INT64_FORMAT " of " INT64_FORMAT " kept matches",
 				   nscored, nrows + t->ntie);
 }

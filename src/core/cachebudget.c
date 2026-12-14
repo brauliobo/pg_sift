@@ -29,7 +29,6 @@
 #define CACHE_IDLE_TRIM_FREE_BYTES	((Size) 2 * 1024 * 1024)
 #define CACHE_MAX_CONTAINERS		(SIFT_CACHE_MAX_KINDS + 16)
 #define CACHE_UNSEEN_SYNC_COMMITS	256
-#define CACHE_SHM_REPORT_STEP		((Size) 64 * 1024)
 
 /* Default 32 MB per-backend cache cap on demand (costs nothing while idle). */
 int			sift_backend_cache_kb = 32 * 1024;
@@ -60,7 +59,7 @@ static Size reclaimed,
 			total_bytes,
 			unseen_room;
 static uint32 unseen_commits;
-static Size reported_shm_bytes, track_header;
+static Size track_header;
 static MemoryContextCallback charged_cb;
 
 static void resolve_pending_resets_slow(void);
@@ -529,25 +528,6 @@ effective_limit_bytes(int configured_kb)
 
 Size sift_cache_limit_bytes(void) { return effective_limit_bytes(sift_backend_cache_kb); }
 
-static bool
-sync_cluster_memory(Size now)
-{
-	if (sift_max_server_memory_usage == 0)
-		return true;
-	if (now >= reported_shm_bytes + CACHE_SHM_REPORT_STEP)
-	{
-		if (!sift_shm_backend_cache_note((int64) (now - reported_shm_bytes)))
-			return false;
-		reported_shm_bytes = now;
-	}
-	else if (reported_shm_bytes >= now + CACHE_SHM_REPORT_STEP)
-	{
-		(void) sift_shm_backend_cache_note(-((int64) (reported_shm_bytes - now)));
-		reported_shm_bytes = now;
-	}
-	return true;
-}
-
 MemoryContext
 sift_cache_root_context(void)
 {
@@ -891,13 +871,13 @@ make_room(Size need, uint64 keep_from)
 		fits = evict_to(limit - need, keep_from);
 	else if (pressure == SIFT_ADMIT_DENY && total_bytes > 0)
 		(void) evict_to(0, keep_from);
-	if (!sync_cluster_memory(fits ? total_bytes + need : total_bytes))
+	if (!sift_shm_backend_cache_reserve(fits ? total_bytes + need : total_bytes))
 	{
 		fits = false;
 		if (total_bytes > 0)
 		{
 			(void) evict_to(0, keep_from);
-			(void) sync_cluster_memory(total_bytes);
+			(void) sift_shm_backend_cache_reserve(total_bytes);
 		}
 	}
 	if (fits && need > 0)
@@ -954,7 +934,7 @@ sift_cache_discard_all(void)
 	if (cache_root == NULL)
 		return;
 	evict_all_kinds();
-	sync_cluster_memory(sift_cache_total_bytes());
+	sift_shm_backend_cache_reserve(sift_cache_total_bytes());
 	sift_mem_trim_os();
 	reclaimed = 0;
 }

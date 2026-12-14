@@ -1,0 +1,9 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+credit|t
+parts|9
+cost|t
+point|{42}
+rollup|10
+fan|t|t
+released|t

@@ -49,7 +49,7 @@ test_repalloc_huge(void *p, Size n)
 }
 
 SiftHitSpill *
-sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb)
+sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered)
 {
 	return (SiftHitSpill *) 1;
 }
@@ -61,7 +61,7 @@ sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
 }
 
 void
-sift_hitspill_sort(SiftHitSpill *s)
+sift_hitspill_finish(SiftHitSpill *s)
 {
 }
 
