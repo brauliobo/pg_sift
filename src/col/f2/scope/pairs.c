@@ -221,7 +221,7 @@ cache_keep(SiftF2ScopeParts *p, const SiftScopePairMap *live, const SiftScopePai
 	MemoryContext cx;
 	PairsCache *slot;
 
-	if (sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
+	if (live->probe != NULL || sift_f2s_mem_transient(p->sc->mem) || (p->km != NULL && sift_keymap_transient_n(p->km) > 0))
 		return;
 	if (!probed && sift_f2s_all_pair_edits(p, &all_changed, &nunknown))
 	{

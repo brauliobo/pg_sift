@@ -6,6 +6,7 @@ TESTING_REGRESS += col/f2/am
 TESTING_REGRESS += col/f2/array_root_key
 TESTING_REGRESS += col/f2/arrays
 TESTING_REGRESS += col/f2/arrlen_intexact
+TESTING_REGRESS += col/f2/bounded_probes
 TESTING_REGRESS += col/f2/build_compact_windows
 TESTING_REGRESS += col/f2/build_eff_col_preagg
 TESTING_REGRESS += col/f2/build_eff_preagg_matrix

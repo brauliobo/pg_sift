@@ -1,8 +1,3 @@
-/*
- * test/unit/col/f2/scope/twohop.c - the pair map a scope makes of pairs that went to a sort (col/f2/scope/twohop.c sorted_map) is the map sift_spm_build makes of the same pairs, with each
- * array allocated once at the size it holds: none asks for twice what it keeps, which put the arrays of 67 million members past one allocation (1 GB), and a sort with no pair makes an
- * empty map (S119-24). The spool is a sorted array here.
- */
 #define SIFT_S49_STANDALONE 1
 
 #include "postgres.h"
@@ -93,9 +88,10 @@ sift_scope_spool_sort(SiftScopeSpool *s)
 }
 
 void
-sift_scope_spool_rewind(SiftScopeSpool *s)
+sift_scope_spool_seek(SiftScopeSpool *s, uint64 row)
 {
-	s->at = 0;
+	SIFT_CHECK(row <= s->n);
+	s->at = row;
 }
 
 bool
@@ -136,49 +132,68 @@ same_map(const SiftScopePairMap *x, const SiftScopePairMap *y)
 	SIFT_CHECK(memcmp(x->key_ordinals, y->key_ordinals, sizeof(uint32) * x->npairs) == 0);
 }
 
-/* Random pairs, repeated ones among them, as a sort and as an array: the two maps are equal, and no array of the sorted one is larger than its members */
 static void
-matches_array_build(int round)
+matches_join(int round)
 {
-	uint32		n = 1 + rnd(3000),
-				members = 1 + rnd(n),
-				keys = 1 + rnd(64);
-	bool		multiset = round % 2;
-	SiftScopeSpool *s = sift_scope_spool_new(NULL, SIFT_RUN_READ);
-	SiftScopeMemberKey *rows = palloc(sizeof(SiftScopeMemberKey) * n);
-	SiftScopePairMap *sorted,
-			   *built;
+	bool		present[16][64] = {0};
+	SiftScopeSpool *groups = sift_scope_spool_new(NULL, SIFT_RUN_READ);
+	SiftScopeSpool *hop = sift_scope_spool_new(NULL, SIFT_RUN_READ);
+	SiftScopeSpool *pairs = sift_scope_spool_new(NULL, SIFT_RUN_INDEXED);
+	SiftScopeSpool *expected = sift_scope_spool_new(NULL, SIFT_RUN_INDEXED);
 
-	for (uint32 i = 0; i < n; i++)
+	for (int i = 0; i < round * 32; i++)
 	{
-		rows[i] = (SiftScopeMemberKey) {rnd(members), rnd(keys)};
-		sift_scope_spool_put(s, rows[i].member, rows[i].key);
+		int			group = rnd(16), key = rnd(64);
+
+		present[group][key] = true;
+		sift_scope_spool_put(groups, group, key);
 	}
-	largest = 0;
-	huge_allocs = 0;
-	sift_scope_spool_sort(s);
-	sorted = sorted_map(s, NULL, multiset);
-	SIFT_CHECKF(huge_allocs >= 4, "sorted_map used %u huge allocs, expected at least 4", huge_allocs);
-	SIFT_CHECKF(largest <= Max(sizeof(int64) * Max(sorted->nmembers, sorted->nkeys),
-							   Max(sizeof(uint64) * ((uint64) sorted->nmembers + 1), sizeof(uint32) * sorted->npairs)),
-				"an array of the map asks for %zu bytes, more than the %u members, %u keys and %llu pairs it holds",
-				(size_t) largest, sorted->nmembers, sorted->nkeys, (unsigned long long) sorted->npairs);
-	built = sift_spm_build(rows, n, multiset);
-	same_map(sorted, built);
-	sift_spm_free(sorted);
-	sift_spm_free(built);
-	sift_scope_spool_free(s);
+	for (int i = 0; i < 64; i++)
+	{
+		int			group = rnd(16), member = rnd(32);
+
+		sift_scope_spool_put(hop, group, member);
+		for (int key = 0; key < 64; key++)
+			if (present[group][key])
+				sift_scope_spool_put(expected, member, key);
+	}
+	join_via(groups, hop, pairs);
+	SIFT_CHECK(pairs->n == expected->n);
+	for (int multi = 1; multi >= 0; multi--)
+	{
+		SiftScopePairMap *actual = sift_spm_build(pairs->v, pairs->n, multi);
+		SiftScopePairMap *wanted = sift_spm_build(expected->v, expected->n, multi);
+
+		same_map(actual, wanted);
+		sift_spm_free(actual);
+		sift_spm_free(wanted);
+	}
+	sift_scope_spool_free(groups);
+	sift_scope_spool_free(hop);
+	sift_scope_spool_free(pairs);
+	sift_scope_spool_free(expected);
 }
 
 static void
-empty_sort(void)
+large_group(void)
 {
-	SiftScopeSpool *s = sift_scope_spool_new(NULL, SIFT_RUN_READ);
-	SiftScopePairMap *pm = sorted_map(s, NULL, false);
+	SiftScopeSpool *groups = sift_scope_spool_new(NULL, SIFT_RUN_READ);
+	SiftScopeSpool *hop = sift_scope_spool_new(NULL, SIFT_RUN_READ);
+	SiftScopeSpool *pairs = sift_scope_spool_new(NULL, SIFT_RUN_INDEXED);
 
-	SIFT_CHECK(pm->nkeys == 0 && pm->nmembers == 0 && pm->npairs == 0 && pm->offsets[0] == 0);
-	sift_spm_free(pm);
-	sift_scope_spool_free(s);
+	for (int i = 0; i < 32768; i++)
+		sift_scope_spool_put(groups, 1, i);
+	sift_scope_spool_put(hop, 1, 7);
+	sift_scope_spool_put(hop, 1, 8);
+	largest = huge_allocs = 0;
+	join_via(groups, hop, pairs);
+	SIFT_CHECK(largest <= 131072 && huge_allocs == 0);
+	SIFT_CHECK(pairs->n == 65536);
+	for (uint32 i = 0; i < pairs->n; i++)
+		SIFT_CHECK(pairs->v[i].member == 7 + i / 32768 && pairs->v[i].key == i % 32768);
+	sift_scope_spool_free(groups);
+	sift_scope_spool_free(hop);
+	sift_scope_spool_free(pairs);
 }
 
 static void
@@ -208,7 +223,7 @@ main(void)
 {
 	uint64_offsets();
 	for (int round = 0; round < 64; round++)
-		matches_array_build(round);
-	empty_sort();
+		matches_join(round);
+	large_group();
 	return sift_check_summary();
 }

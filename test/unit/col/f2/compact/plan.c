@@ -9,7 +9,19 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/compact/epoch.c"
+
+static uint64 bound_checks;
+
+static int
+count_compare(const void *a, const void *b, size_t size)
+{
+	bound_checks++;
+	return memcmp(a, b, size);
+}
+
+#define memcmp count_compare
 #include "col/f2/compact/plan.c"
+#undef memcmp
 #include "col/f2/compact/tiered.c"
 #include "core/f2/manifest/int.h"
 
@@ -323,6 +335,98 @@ test_l0_crowded_needs_a_pair(void)
 	SIFT_CHECK(sift_compact_l0_crowded(e, n));
 	SIFT_CHECK(!sift_compact_l0_crowded(e, SIFT_COMPACT_L0_MAX / 2 - 1));
 	SIFT_CHECK(sift_compact_l0_crowded(e, SIFT_COMPACT_L0_MAX / 2));
+}
+
+static void
+test_epoch_host_probes(void)
+{
+	const SiftCompactCut day = {.at = PG_INT64_MIN,.epoch_kind = SIFT_EPOCH_DAY,.epoch_mult = 1,.time_unit = SIFT_EPOCH_USECS_PER_DAY};
+	const int	epochs = 1024;
+	SiftPartDesc *parts = palloc0_array(SiftPartDesc, 2 * epochs);
+	int			ng;
+	SiftCompactGroup *groups;
+
+	for (int i = 0; i < epochs; i++)
+	{
+		SiftPartDesc *host = &parts[i];
+		SiftPartDesc *stray = &parts[i + epochs];
+
+		host->part_gen = i + 1;
+		host->level = SIFT_MAX_PART_LEVEL;
+		host->nbytes = 16 * MB;
+		host->nrows = 10000;
+		host->flags = SIFT_PART_FLAG_HAS_TIME0;
+		host->time_min[0] = host->time_max[0] = i;
+		put_bound(host->key_lo, 10 * i);
+		put_bound(host->key_hi, 10 * i + 9);
+		*stray = *host;
+		stray->part_gen += epochs;
+		stray->nbytes = BLCKSZ;
+		stray->nrows = 10;
+		host->flags |= SIFT_PART_FLAG_BUILT;
+	}
+	bound_checks = 0;
+	groups = sift_compact_plan_rewrites_cut(parts, 2 * epochs, parts, 2 * epochs, BUDGET, &day, &ng);
+	SIFT_CHECKF(bound_checks <= 64 * epochs, "epoch host comparisons: %llu", (unsigned long long) bound_checks);
+	SIFT_CHECK(ng == epochs);
+	for (int i = 0; i < ng; i++)
+	{
+		SIFT_CHECK(groups[i].n == 2 && groups[i].gens[1] == groups[i].gens[0] + epochs);
+		pfree(groups[i].gens);
+	}
+	pfree(groups);
+	pfree(parts);
+}
+
+static void
+test_epoch_host_selection(void)
+{
+	const SiftCompactCut day = {.at = PG_INT64_MIN,.epoch_kind = SIFT_EPOCH_DAY,.epoch_mult = 1,.time_unit = SIFT_EPOCH_USECS_PER_DAY};
+
+	for (int trial = 1; trial <= 128; trial++)
+	{
+		Parts		ps = {0};
+		int			expected = -1, ng;
+		SiftCompactGroup *groups;
+
+		for (int i = 0; i < 16; i++)
+		{
+			int			seed = trial * (i + 3) + 17 * i;
+			SiftPartDesc *host = add_part(&ps, 2, (64 + seed % 7) * MB, seed % 12, 15 + seed % 10);
+
+			if (seed % 5)
+			{
+				host->flags |= SIFT_PART_FLAG_HAS_TIME0;
+				host->time_min[0] = host->time_max[0] = seed % 3;
+			}
+			if (seed % 11 == 0)
+				host->flags |= SIFT_PART_FLAG_TIME_COLD;
+		}
+		SiftPartDesc *stray = add_part(&ps, 2, BLCKSZ, 8, 19);
+
+		stray->flags = trial % 4 ? SIFT_PART_FLAG_HAS_TIME0 : 0;
+		stray->time_min[0] = stray->time_max[0] = trial % 3;
+		for (int i = 0; i < ps.n - 1; i++)
+		{
+			const SiftPartDesc *host = &ps.d[i];
+
+			if ((host->flags & SIFT_PART_FLAG_TIME_COLD) || host->key_lo[4] > 8 || host->key_hi[4] < 19)
+				continue;
+			if ((host->flags & stray->flags & SIFT_PART_FLAG_HAS_TIME0) && host->time_min[0] != stray->time_min[0])
+				continue;
+			if (expected < 0 || host->nbytes < ps.d[expected].nbytes)
+				expected = i;
+		}
+		groups = sift_compact_plan_rewrites_cut(ps.d, ps.n, ps.d, ps.n, BUDGET, &day, &ng);
+		SIFT_CHECKF(ng == (expected >= 0), "host count for trial %d", trial);
+		for (int i = 0; i < ng; i++)
+		{
+			SIFT_CHECKF(groups[i].n == 2 && groups[i].gens[0] == expected + 1 && groups[i].gens[1] == stray->part_gen,
+						"host selection for trial %d", trial);
+			pfree(groups[i].gens);
+		}
+		pfree(groups);
+	}
 }
 
 static void
@@ -744,6 +848,8 @@ main(void)
 	test_l1_overlap_singletons();
 	test_l2_overlap_components();
 	test_strays_fit_budget();
+	test_epoch_host_probes();
+	test_epoch_host_selection();
 	test_stream_write_amp();
 	test_light_plan_triggers();
 	test_light_rewrite_triggers();

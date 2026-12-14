@@ -535,14 +535,6 @@ sift_f2s_build_pairs(Relation heap, Relation index, const SiftF2ScopeCfg *sc, Sn
 	pm = sift_f2s_load_pairs(heap, index, sc, snap, km, true);
 	pm->from_btree = leads;
 #ifdef SIFT_TESTING
-	SiftMemTracker map;
-	Size		held = pm->probe ? MemoryContextMemAllocated(GetMemoryChunkContext(pm->probe->arg), true) :
-		GetMemoryChunkSpace(pm->member_ids) + GetMemoryChunkSpace(pm->scope_keys) +
-		GetMemoryChunkSpace(pm->offsets) + GetMemoryChunkSpace(pm->key_ordinals);
-
-	sift_mem_init_sub(&map, "scope pair map", CurrentMemoryContext, false, 131072);
-	sift_memtrack_note(&map, held + GetMemoryChunkSpace(pm));
-	sift_mem_end(&map);
 	pair_work(pm, &io, wal, stats);
 #endif
 	return pm;

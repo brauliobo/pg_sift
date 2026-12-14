@@ -234,7 +234,7 @@ merge_passes(SiftScopeSpool *s, uint32 run_rows)
 #endif
 	}
 	pfree(pages);
-	sift_scope_spool_rewind(s);
+	sift_scope_spool_seek(s, 0);
 }
 
 SiftScopeSpool *
@@ -257,11 +257,11 @@ sift_scope_spool_sort(SiftScopeSpool *s)
 }
 
 void
-sift_scope_spool_rewind(SiftScopeSpool *s)
+sift_scope_spool_seek(SiftScopeSpool *s, uint64 row)
 {
-	if (s->file != NULL && BufFileSeekBlock(s->file, 0) != 0)
-		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind scope pair run: %m")));
-	s->at = 0;
+	if (s->file != NULL && BufFileSeek(s->file, 0, row * sizeof(Row), SEEK_SET) != 0)
+		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope pair run: %m")));
+	s->at = row;
 }
 
 bool

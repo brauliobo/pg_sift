@@ -19,6 +19,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/f2.h"
+#include "col/f2/scan/ord_stream.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/uniq/parts.h"
 #include "col/f2/uniq/persist.h"
@@ -712,13 +713,51 @@ sift_uniq_parts_forget(const RelFileLocator *locator)
 		filter_drop(e);
 }
 
+static const SiftPlanSnapshot *
+candidate_parts(const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, MemoryContext cx)
+{
+	if (!range->has_lo && !range->has_hi)
+		return plan;
+
+	int			first = sift_f2_first_reaching(plan, range->has_lo ? range->lo : NULL);
+	int			last = sift_f2_last_overlapping(plan, first, range->has_hi ? range->hi : NULL);
+	int			count = last - first + 1;
+	SiftF2KeySet keys = {.n = 1,.range = {*range}};
+	SiftPlanPartList *lists = MemoryContextAlloc(cx, Max(count, 1) * sizeof(*lists));
+	SiftPlanSnapshot *slice = shallow_snapshot(plan, lists, cx);
+
+	slice->npartitions = count;
+	slice->partitions += first;
+	slice->tails += first;
+	for (int i = 0; i < count; i++)
+	{
+		const SiftPlanPartList *src = &plan->partlists[first + i];
+		SiftPlanPartList *dst = &lists[i];
+
+		*dst = *src;
+		dst->nparts = 0;
+		for (int j = 0; j < src->nparts; j++)
+		{
+			const SiftPartDesc *part = &src->parts[j];
+
+			if (!sift_f2_part_overlaps(part, &keys))
+				continue;
+			if (dst->nparts == 0)
+				dst->parts = MemoryContextAlloc(cx, src->nparts * sizeof(*dst->parts));
+			dst->parts[dst->nparts++] = *part;
+		}
+	}
+	return slice;
+}
+
 const SiftPlanSnapshot *
-sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, bool allow_cover, MemoryContext cx)
+sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, bool allow_cover, MemoryContext cx)
 {
 	FilterEntry *e = filter_get(index, allow_cover);
 	const uint32 tag = tag_of(fp64);
 	uint64		pfp;
 
+	plan = candidate_parts(plan, range, cx);
 	if (e == NULL)
 		return plan;
 	Filter	   *f = filter_whole(e);

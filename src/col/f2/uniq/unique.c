@@ -350,23 +350,30 @@ typedef struct PublishedProbe
 	uint64		scope_gen;
 } PublishedProbe;
 
+static bool
+partition_matches(const SiftPartitionEntry *entry, void *arg)
+{
+	const SiftF2KeyRange *range = arg;
+
+	return sift_manifest_overlaps(entry->key_lo, entry->key_hi, range->has_lo ? range->lo : NULL, range->has_hi ? range->hi : NULL);
+}
+
 static PublishedProbe
 warm_published_plan(UniqueKey *k, const Row *row, Relation heap, const SiftUniqKey *rk, const Datum *values, const bool *isnull, bool allow_cover, MemoryContext cx)
 {
 	SlabKey		sk = {.k = k,.row = row};
-	const SiftPlanSnapshot *plan = sift_plan_hydrated_get(row->index, cx);
-	PublishedProbe probe = {.version = plan->manifest_version,.scope_gen = plan->scope_dir_gen};
+	ScanKeyData keys[INDEX_MAX_KEYS];
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	PublishedProbe probe;
+	const SiftPlanSnapshot *plan;
 
-	if (plan->npartitions > 1)
-	{
-		ScanKeyData keys[INDEX_MAX_KEYS];
-		MemoryContext old = MemoryContextSwitchTo(cx);
-
-		equality_keys(k, values, isnull, keys);
-		probe.range = sift_f2_scan_lead_range(row->index, keys, k->n);
-		MemoryContextSwitchTo(old);
-	}
-	probe.parts = sift_uniq_parts_prune(row->index, heap, plan, rk->fp64, slab_key_fp, &sk, allow_cover, cx);
+	equality_keys(k, values, isnull, keys);
+	probe.range = sift_f2_scan_lead_range(row->index, keys, k->n);
+	MemoryContextSwitchTo(old);
+	plan = sift_plan_hydrated_get_matching(row->index, cx, partition_matches, &probe.range, false);
+	probe.version = plan->manifest_version;
+	probe.scope_gen = plan->scope_dir_gen;
+	probe.parts = sift_uniq_parts_prune(row->index, heap, plan, &probe.range, rk->fp64, slab_key_fp, &sk, allow_cover, cx);
 	return probe;
 }
 

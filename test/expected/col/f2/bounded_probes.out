@@ -1,0 +1,13 @@
+\set ECHO none
+resident|t
+paged|t
+scope|t|t
+two hop|t|t
+t
+t
+visits|t
+pruned|t
+unique|t
+epochs|t
+compact|6554|327253
+rewrites|t|t

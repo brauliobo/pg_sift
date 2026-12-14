@@ -23,7 +23,7 @@ extern bool sift_scope_spool_spilled(const SiftScopeSpool *s);
 extern SiftScopeMemberKey *sift_scope_spool_rows(SiftScopeSpool *s, uint32 *n);
 /* Returns the borrowed key stream of an indexed spill, otherwise NULL. */
 extern SiftScopeSpool *sift_scope_spool_sort(SiftScopeSpool *s);
-extern void sift_scope_spool_rewind(SiftScopeSpool *s);
+extern void sift_scope_spool_seek(SiftScopeSpool *s, uint64 row);
 extern bool sift_scope_spool_next(SiftScopeSpool *s, int64 *a, int64 *b);
 extern void sift_scope_spool_free(SiftScopeSpool *s);
 

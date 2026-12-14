@@ -306,67 +306,7 @@ sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b)
 	return memcmp(a->key_lo, b->key_hi, SIFT_BOUND_BYTES) <= 0 && memcmp(b->key_lo, a->key_hi, SIFT_BOUND_BYTES) <= 0;
 }
 
-typedef struct Strays
-{
-	const SiftPartDesc *parts;
-	int			nparts;
-	uint64		budget;
-	const PartEpoch *pe;
-	bool		epoch_mode;
-	bool	   *stray;
-	bool	   *free;
-	bool	   *planned;
-} Strays;
-
-static bool
-stray_host(const SiftPartDesc *host, const SiftPartDesc *stray, const Strays *sx)
-{
-	if (sx != NULL && sx->epoch_mode && sx->pe != NULL)
-	{
-		int			hi = (int) (host - sx->parts),
-					si = (int) (stray - sx->parts);
-
-		if (sx->pe[hi].pure && sx->pe[si].pure && sx->pe[hi].ep != sx->pe[si].ep)
-			return false;
-	}
-	return host->nbytes >= SIFT_COMPACT_STRAY_BYTES && plannable(host, SIFT_MAX_PART_LEVEL, part_is_cold(stray)) &&
-		memcmp(host->key_lo, stray->key_lo, SIFT_BOUND_BYTES) <= 0 && memcmp(host->key_hi, stray->key_hi, SIFT_BOUND_BYTES) >= 0;
-}
-
-static bool
-part_is_stray(const SiftPartDesc *parts, int nparts, int s)
-{
-	const SiftPartDesc *d = &parts[s];
-
-	if (d->level == 0 || sift_part_consolidated(d) || (d->flags & SIFT_PART_FLAG_UNFROZEN) ||
-		(d->ext_flags & SIFT_PART_EXT_REMOTE) || d->nbytes >= SIFT_COMPACT_STRAY_BYTES)
-		return false;
-	for (int i = 0; i < nparts; i++)
-		if (stray_host(&parts[i], d, NULL))
-			return true;
-	return false;
-}
-
-static Strays
-strays_of(const SiftPartDesc *parts, int nparts, const SiftPartGenIndex *before, const PartEpoch *pe, bool epoch_mode, uint64 budget)
-{
-	Size		bytes = Max(nparts, 1) * sizeof(bool);
-	Strays		sx = {parts, nparts, budget, pe, epoch_mode, palloc(bytes), palloc(bytes), palloc0(bytes)};
-
-	for (int i = 0; i < nparts; i++)
-		sx.stray[i] = sx.free[i] = sift_part_gen_idx_find(before, parts[i].part_gen) != NULL && part_is_stray(parts, nparts, i);
-	return sx;
-}
-
-/* The parts at hold a larger part of the last level of the stray's tier that it overlaps */
-static bool
-hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray, const Strays *sx)
-{
-	for (int i = 0; i < n; i++)
-		if (stray_host(at[i], stray, sx))
-			return true;
-	return false;
-}
+#include "col/f2/compact/strays.h"
 
 /* A stream can occupy an extent even when its bytes fit in one payload page. */
 static uint64
@@ -391,31 +331,30 @@ add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 	g = &(*out)[(*ngroups)++];
 	for (int i = 0; i < taken; i++)
 		bytes += at[i]->nbytes;
-	for (int s = 0; sx != NULL && s < sx->nparts; s++)
-		if (sx->free[s] && bytes + sx->parts[s].nbytes <= sx->budget && hosts(at, taken, &sx->parts[s], sx))
-		{
-			bytes += sx->parts[s].nbytes;
-			hosted++;
-		}
+	for (int i = 0; sx && i < taken; i++)
+	{
+		int			host = at[i] - sx->parts;
+
+		for (int j = sx->first[host]; j >= 0; j = sx->next[j])
+			if (sx->parts[j].nbytes <= sx->budget - Min(bytes, sx->budget))
+			{
+				bytes += sx->parts[j].nbytes;
+				sx->picked[hosted++] = j;
+			}
+		sx->first[host] = -1;
+	}
 	g->gens = palloc((taken + hosted) * sizeof(uint64));
-	g->output_bytes = 0;
 	g->join = join && hosted == 0;
+	g->output_bytes = g->join ? 0 : bytes;
 	for (int i = 0; i < taken; i++)
 	{
 		g->gens[i] = at[i]->part_gen;
-		g->output_bytes += g->join ? part_output_bytes(at[i]) : at[i]->nbytes;
-		if (sx != NULL)
-			sx->planned[at[i] - sx->parts] = true;
+		if (g->join)
+			g->output_bytes += part_output_bytes(at[i]);
 	}
-	g->n = taken;
-	for (int s = 0; hosted > 0 && s < sx->nparts; s++)
-		if (sx->free[s] && g->output_bytes + sx->parts[s].nbytes <= sx->budget && hosts(at, taken, &sx->parts[s], sx))
-		{
-			g->gens[g->n++] = sx->parts[s].part_gen;
-			g->output_bytes += sx->parts[s].nbytes;
-			sx->free[s] = false;
-			hosted--;
-		}
+	for (int i = 0; i < hosted; i++)
+		g->gens[taken + i] = sx->parts[sx->picked[i]].part_gen;
+	g->n = taken + hosted;
 	g->keep_level = keep_level;
 	g->drain_l1 = false;
 	return g;
@@ -529,28 +468,19 @@ part_is_unsettled_small(const SiftPartDesc *d)
 	return (d->flags & SIFT_PART_FLAG_UNFROZEN) != 0 && sift_part_small(d);
 }
 
-/* Each unclaimed stray goes with the smallest unclaimed host that covers its keys. */
 static void
-plan_strays(SiftCompactGroup **out, int *ngroups, int *cap, Strays *sx, uint64 budget)
+plan_strays(SiftCompactGroup **out, int *ngroups, int *cap, Strays *sx)
 {
-	for (int s = 0; s < sx->nparts; s++)
+	for (int i = 0; i < sx->nparts; i++)
 	{
-		const SiftPartDesc *d = &sx->parts[s];
-		const SiftPartDesc *host = NULL;
+		const SiftPartDesc *host = &sx->parts[i];
 
-		if (!sx->free[s])
-			continue;
-		for (int i = 0; i < sx->nparts; i++)
-			if (!sx->planned[i] && stray_host(&sx->parts[i], d, sx) && (host == NULL || sx->parts[i].nbytes < host->nbytes))
-				host = &sx->parts[i];
-		if (host != NULL && host->nbytes + d->nbytes <= budget)
-		{
-			const SiftPartDesc *at[] = {host, d};
-
-			sx->free[s] = false;
-			add_group(out, ngroups, cap, at, lengthof(at), false, sx);
-		}
+		if (sx->first[i] >= 0)
+			add_group(out, ngroups, cap, &host, 1, false, sx);
 	}
+	pfree(sx->first);
+	pfree(sx->next);
+	pfree(sx->picked);
 }
 
 static bool
@@ -569,14 +499,42 @@ part_keyed(const SiftPartDesc *p)
 	return !(p->flags & SIFT_PART_FLAG_UNKEYED) && !(p->flags & SIFT_PART_FLAG_UNFROZEN);
 }
 
-static bool
-overlaps_group(SiftCompactRanges *ranges, const SiftPartDesc *cand, const SiftPartDesc *const *at, int n)
+/* A balanced interval tree over starts, with the furthest end at each subtree root. */
+static const uint8 *
+index_ends(const SiftPartDesc *const *at, const uint8 **ends, int lo, int hi)
 {
-	for (int i = 0; i < n && memcmp(at[i]->key_lo, cand->key_hi, SIFT_BOUND_BYTES) <= 0; i++)
-		if (memcmp(cand->key_lo, at[i]->key_hi, SIFT_BOUND_BYTES) <= 0 &&
-			(ranges == NULL || sift_compact_granules_overlap(ranges, cand, at[i])))
-			return true;
-	return false;
+	int			mid = lo + (hi - lo) / 2;
+	const uint8 *end = at[mid]->key_hi;
+
+	if (lo < mid)
+	{
+		const uint8 *left = index_ends(at, ends, lo, mid);
+
+		if (memcmp(left, end, SIFT_BOUND_BYTES) > 0)
+			end = left;
+	}
+	if (mid + 1 < hi)
+	{
+		const uint8 *right = index_ends(at, ends, mid + 1, hi);
+
+		if (memcmp(right, end, SIFT_BOUND_BYTES) > 0)
+			end = right;
+	}
+	return ends[mid] = end;
+}
+
+static bool
+overlaps_group(SiftCompactRanges *ranges, const SiftPartDesc *cand, const SiftPartDesc *const *at,
+			   const uint8 *const *ends, int lo, int hi)
+{
+	int			mid = lo + (hi - lo) / 2;
+
+	if (lo == hi || memcmp(at[lo]->key_lo, cand->key_hi, SIFT_BOUND_BYTES) > 0 ||
+		memcmp(ends[mid], cand->key_lo, SIFT_BOUND_BYTES) < 0)
+		return false;
+	return (sift_compact_parts_overlap(cand, at[mid]) && (!ranges || sift_compact_granules_overlap(ranges, cand, at[mid]))) ||
+		overlaps_group(ranges, cand, at, ends, lo, mid) ||
+		overlaps_group(ranges, cand, at, ends, mid + 1, hi);
 }
 
 static bool
@@ -615,13 +573,16 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 		}
 	}
 	qsort(at, *n, sizeof(*at), by_key_lo);
+	const uint8 **ends = palloc_array(const uint8 *, *n);
 	const bool	indexed = ef && ef->items->pure;
+
+	index_ends(at, ends, 0, *n);
 	for (int j = 0; keyed && j < (indexed ? ef->nl2 : nparts); j++)
 	{
 		int			i = indexed ? ef->l2[j].index : j;
 
 		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && part_keyed(&parts[i]) &&
-			l2_overlap_epoch_ok(ef, &parts[i], have_trange, tmin, tmax) && overlaps_group(ranges, &parts[i], at, *n))
+			l2_overlap_epoch_ok(ef, &parts[i], have_trange, tmin, tmax) && overlaps_group(ranges, &parts[i], at, ends, 0, *n))
 		{
 			if (cold && mode != SIFT_COMPACT_FOREGROUND && !l2_dead_bytes_due(&parts[i]))
 				protected_overlap = true;
@@ -630,6 +591,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 		}
 	}
 
+	pfree(ends);
 	*keep_level = protected_overlap || (nov && (mode == SIFT_COMPACT_LIGHT || grp_bytes + ov_bytes > budget));
 	if (nov)
 	{
@@ -826,13 +788,15 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	int			maxlevel = 0, cap, l1_end = 0;
 	SiftCompactGroup *out;
 	const SiftPartDesc **at = palloc(Max(nparts, 1) * sizeof(SiftPartDesc *));
-	bool	   *taken = palloc(Max(nparts, 1) * sizeof(bool));
+	bool	   *taken = palloc0_array(bool, nparts);
 	bool		rewrites = before != NULL;
 	bool		epoch_mode = cut_epochs(cut);
 	bool		bounds_hold = sift_epoch_bounds_hold(cut, chain != NULL ? chain->dirty_time : 0);
 	PartEpoch  *pe = epoch_mode ? palloc0(Max(nparts, 1) * sizeof(PartEpoch)) : NULL;
 	EpochItem  *items;
-	Strays		strays = rewrites ? strays_of(parts, nparts, before, pe, epoch_mode, budget) : (Strays) {0};
+	EpochFilter *buckets = epoch_mode ? palloc_array(EpochFilter, nparts) : NULL;
+	int			nbuckets = 0;
+	Strays		strays;
 	Strays	   *sx = rewrites ? &strays : NULL;
 
 	for (int i = 0; i < nparts; i++)
@@ -847,11 +811,27 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 	if (chain != NULL && chain->mode == SIFT_COMPACT_LIGHT)
 		maxlevel = Min(maxlevel, 1);
 	items = epoch_mode ? epoch_ordered(parts, pe, nparts) : NULL;
-	for (int i = 0; i < nparts; i++)
-		taken[i] = sx != NULL && sx->stray[i];
+	if (sx)
+		*sx = strays_of(parts, nparts, before, pe, budget, taken);
 	cap = Max(16, 2 * (maxlevel + 1) + nparts);
 	out = palloc((Size) cap * sizeof(SiftCompactGroup));
 	*ngroups = 0;
+	for (int start = 0, end; epoch_mode && start < nparts; start = end)
+	{
+		end = epoch_end(items, nparts, start);
+		int			l2 = end;
+
+		while (l2 > start && items[l2 - 1].level == SIFT_MAX_PART_LEVEL)
+			l2--;
+		for (int first = start, last; first < end; first = last)
+		{
+			last = first + 1;
+			while (last < end && items[last].level == items[first].level)
+				last++;
+			if (items[first].level > 0)
+				buckets[nbuckets++] = (EpochFilter) {pe, items + first, last - first, items + l2, end - l2};
+		}
+	}
 	for (int tier = 0; tier < 2 * (maxlevel + 1); tier++)
 	{
 		int			level = chain && chain->mode == SIFT_COMPACT_LIGHT ? maxlevel - tier / 2 : tier / 2;
@@ -860,42 +840,19 @@ plan_groups(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftComp
 		if (!epoch_mode || level == 0)
 			plan_bucket(&out, ngroups, &cap, parts, nparts, budget, cut, chain, sx, at, taken, level, cold, NULL);
 		else
-			for (int start = 0, end; start < nparts; start = end)
-			{
-				int			first = start;
-				int			last;
-				int			l2;
-
-				end = epoch_end(items, nparts, start);
-				if (items[start].cold != cold)
-					continue;
-				while (first < end && items[first].level < level)
-					first++;
-				last = first;
-				while (last < end && items[last].level == level)
-					last++;
-				if (first == last)
-					continue;
-				l2 = last;
-				while (l2 < end && items[l2].level < SIFT_MAX_PART_LEVEL)
-					l2++;
-				EpochFilter bucket = {pe, items + first, last - first, items + l2, end - l2};
-
-				plan_bucket(&out, ngroups, &cap, parts, nparts, budget, cut, chain, sx, at, taken, level, cold, &bucket);
-			}
+			for (int j = 0; j < nbuckets; j++)
+				if (buckets[j].items->level == level && buckets[j].items->cold == cold)
+					plan_bucket(&out, ngroups, &cap, parts, nparts, budget, cut, chain, sx, at, taken, level, cold, &buckets[j]);
 		if (level == 1)
 			l1_end = *ngroups;
 	}
 	if (chain && chain->mode == SIFT_COMPACT_LIGHT && *ngroups == l1_end)
 		for (int i = 0; i < l1_end; i++)
 			out[i].drain_l1 = false;
-	if (sx != NULL)
-	{
-		plan_strays(&out, ngroups, &cap, sx, budget);
-		pfree(sx->stray);
-		pfree(sx->free);
-		pfree(sx->planned);
-	}
+	if (buckets)
+		pfree(buckets);
+	if (sx)
+		plan_strays(&out, ngroups, &cap, sx);
 	if (pe != NULL)
 		pfree(pe);
 	if (items != NULL)

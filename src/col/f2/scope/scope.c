@@ -172,11 +172,21 @@ sift_f2_scoped(Relation rel)
 	return sift_f2_nscopes(rel) > 0;
 }
 
+static void
+close_reader(SiftF2Scope *sc)
+{
+	SiftF2ScopeParts *p = sc->entity.arg;
+
+	if (p && p->pm && p->pm->probe)
+		sift_spm_free(p->pm);
+	sift_scope_meta_close(&sc->meta);
+}
+
 static SiftF2Scope *
 scope_abandon(SiftF2Scope *sc, MemoryContext cx, MemoryContext old, Relation rel, Relation heap, const char *reason)
 {
 	SIFT_XS_WHY(fallback, reason);
-	sift_scope_meta_close(&sc->meta);
+	close_reader(sc);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	if (heap != rel)
@@ -492,6 +502,7 @@ retry_manifest:;
 		cfg->shape.dim_bins = false;
 	cfg->mem = sift_f2s_mem_open(heap, owner, store, cfg, false);
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
+	sc->entity.arg = p;
 	{
 		const int	base = sift_f2s_base_measures(cfg);
 		const uint32 base_mask = base >= 32 ? UINT32_MAX : (UINT32_C(1) << base) - 1;
@@ -687,7 +698,7 @@ sift_f2_scope_close(SiftF2Scope *sc)
 	Relation	heap = sc->heap;
 	bool		own_heap = heap != sc->rel;
 
-	sift_scope_meta_close(&sc->meta);
+	close_reader(sc);
 	if (sc->summary != NULL)
 	{
 		sift_horizon_vacuum_read_end(sc->summary);
