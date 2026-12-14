@@ -381,6 +381,8 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 	return true;
 }
 
+static TwoFold *two_drop_fold(TwoState *st) { sift_agg_group_free(st->group); st->group = NULL; return NULL; }
+
 static TwoFold *
 two_open_fold(TwoState *st)
 {
@@ -639,11 +641,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						MemoryContextDelete(icxs[i]);
 					}
 					if (!ok_multi && fold != NULL && bms_is_empty(shared_done))
-					{
-						sift_agg_group_free(st->group);
-						st->group = NULL;
-						fold = NULL;
-					}
+						fold = two_drop_fold(st);
 				}
 			}
 			for (int oi = 0; oi < nord; oi++)
@@ -685,9 +683,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 											   hash, fold, plans[a].bail_no_cube);
 					if (!run_preagg)
 					{
-						sift_agg_group_free(st->group);
-						st->group = NULL;
-						fold = NULL;
+						fold = two_drop_fold(st);
 						if (id_group != NULL)
 							sift_agg_group_free(id_group);
 						id_group = NULL;
@@ -699,6 +695,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						fold = two_open_fold(st);
 					plans[a].bail_no_cube = defer;
 					run_preagg = run_preagg_arm(st, estate, subs[a], csss[a], ists[a], st->spec, &plans[a], hash, fold, defer);
+					if (!run_preagg && defer)
+						fold = two_drop_fold(st);
 				}
 				else if (run_preagg)
 				{

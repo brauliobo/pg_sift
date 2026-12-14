@@ -511,7 +511,7 @@ two_preagg_bind_jexpr_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 		pb->jattr_zleaf[i] = -1;
 		if (d >= 0)
 			pb->jattr_dim[i] = d;
-		else if (!is_str && sift_agg_preagg_zone_const_col_ok(o, raw, phys))
+		else if (!is_str && sift_agg_preagg_zone_const_part_ok(o, raw, phys))
 		{
 			pb->jattr_zleaf[i] = phys;
 			*score_io += 50;

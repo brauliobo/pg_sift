@@ -30,7 +30,7 @@
 
 static bool
 bind_attr_key(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_leaf, Oid typid,
-			  int *dim_out, int *zleaf_out, int *score_io)
+			  bool require_const, int *dim_out, int *zleaf_out, int *score_io)
 {
 	const int	phys = sift_f2_offer_leaf(o, raw_leaf);
 	const bool	is_str = sift_agg_class(typid) == SAGG_C_TEXT;
@@ -40,7 +40,8 @@ bind_attr_key(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_le
 	*zleaf_out = -1;
 	if (d >= 0)
 		return (*dim_out = d), true;
-	if (!is_str && sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys))
+	if (!is_str && (require_const ? sift_agg_preagg_zone_const_part_ok(o, raw_leaf, phys)
+					: sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys)))
 	{
 		if (score_io != NULL)
 			*score_io += 50;
@@ -141,13 +142,13 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	}
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 		if (ext->keys[i].kind == STWO_KEY_ATTR &&
-			!bind_attr_key(o, cd, ctx->sp.attr_raw_leaf[i], ctx->outer_spec->key[i].typid,
+			!bind_attr_key(o, cd, ctx->sp.attr_raw_leaf[i], ctx->outer_spec->key[i].typid, true,
 						   &pb->attr_dim[i], &pb->attr_zleaf[i], score_io))
 			return false;
 	for (int s = 0; s < ext->n_spine_keys; s++)
 		if (ext->spine_keys[s].kind == STWO_KEY_ATTR &&
 			!bind_attr_key(o, cd, ctx->sp.spine_attr_raw_leaf[s],
-						   exprType(list_nth((List *) ext->spine_cell_keys, s)),
+						   exprType(list_nth((List *) ext->spine_cell_keys, s)), true,
 						   &pb->spine_attr_dim[s], &pb->spine_attr_zleaf[s], score_io))
 			return false;
 	for (uint32 m = ext->lookup_dims; m != 0; m &= m - 1)
@@ -157,11 +158,12 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 
 		bind->dim = bind->zleaf = -1;
 		if (ctx->sp.lookup_leaf[d] >= 0 &&
-			!bind_attr_key(o, cd, ctx->sp.lookup_leaf[d], INT8OID, &bind->dim, &bind->zleaf, score_io))
+			!bind_attr_key(o, cd, ctx->sp.lookup_leaf[d], INT8OID, true, &bind->dim, &bind->zleaf, score_io))
 			return false;
 	}
 	if (ext->mapping_entity_dim >= 0 && ctx->sp.entity_raw_leaf >= 0 &&
-		!bind_attr_key(o, cd, ctx->sp.entity_raw_leaf, INT8OID, &pb->entity_key.dim, &pb->entity_key.zleaf, score_io))
+		!bind_attr_key(o, cd, ctx->sp.entity_raw_leaf, INT8OID, ctx->sp.entity_star == NULL,
+					   &pb->entity_key.dim, &pb->entity_key.zleaf, score_io))
 		return false;
 	if (ext->filter_ecol >= 0)
 	{

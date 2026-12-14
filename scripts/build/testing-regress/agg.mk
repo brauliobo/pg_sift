@@ -497,6 +497,7 @@ TESTING_REGRESS += agg/vexpr_text_jsonb_tz
 TESTING_REGRESS += agg/vis_counts
 TESTING_REGRESS += agg/vk/churn
 TESTING_REGRESS += agg/vleaf_overflow_f1
+TESTING_REGRESS += agg/w9_p0_part_preagg_and_stream3
 TESTING_REGRESS += agg/w9_t1a_binding_reuse
 TESTING_REGRESS += agg/w9_t1a_multi_overlap
 TESTING_REGRESS += agg/w9_t1a_partial_coverage

@@ -49,6 +49,34 @@ sift_agg_preagg_zone_const_col_ok(const SiftF2GranOffer *o, int raw_leaf, int ph
 }
 
 bool
+sift_agg_preagg_zone_const_part_ok(const SiftF2GranOffer *o, int raw_leaf, int phys_leaf)
+{
+	const uint32 ng = o->part->hdr.ngranules;
+	const uint32 check_ng = ng > 1 ? ng - 1 : ng;
+	const SiftZone *zones;
+	bool		ok = false;
+
+	if (o->gd == NULL || ng == 0 || !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf))
+		return false;
+	zones = sift_agg_preagg_read_zones(o, CurrentMemoryContext, phys_leaf);
+	if (zones == NULL)
+		return false;
+	for (uint32 g = 0; g < check_ng; g++)
+	{
+		const SiftZone *z = &zones[g];
+
+		if ((z->flags & SIFT_ZONE_NONE) ||
+			(z->nnull == 0 && sift_zone_has_int_range(z) && z->min == z->max))
+		{
+			ok = true;
+			break;
+		}
+	}
+	pfree(unconstify(SiftZone *, zones));
+	return ok;
+}
+
+bool
 sift_agg_preagg_bind_dist_attr(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 							   int raw_leaf, int phys_leaf, bool is_str,
 							   bool col_zone_ok, bool allow_list,

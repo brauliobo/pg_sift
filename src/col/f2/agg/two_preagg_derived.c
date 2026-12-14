@@ -18,6 +18,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 
+#include "col/f2/f2.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/am.h"
@@ -958,9 +959,12 @@ two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		return (void) (ctx->pb.usable = false);
 	{
 		bool		emb_incompat = false;
+		const bool	no_emb = o->desc->level > 0 ||
+			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 
 		bind_payload(ctx, o, NULL, NULL, &emb_incompat);
-		if (emb_incompat && !two_preagg_has_viable_stored(ctx))
+		if (!ctx->pb.usable && ctx->derived_cubes == NULL && !two_preagg_has_viable_stored(ctx) &&
+			(emb_incompat || (ctx->pb.pp == NULL && no_emb)))
 			ctx->permanent_no_cube = true;
 	}
 }

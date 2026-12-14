@@ -17,6 +17,7 @@ typedef enum DistSrc
 extern int	sift_agg_preagg_find_dim_kind(const SiftPreaggCubeDesc *cd, int leaf, SiftPreaggDimKind kind);
 extern bool sift_agg_preagg_row_dim_leaf(const SiftF2GranOffer *o, uint16 part_leaf);
 extern bool sift_agg_preagg_zone_const_col_ok(const SiftF2GranOffer *o, int raw_leaf, int phys_leaf);
+extern bool sift_agg_preagg_zone_const_part_ok(const SiftF2GranOffer *o, int raw_leaf, int phys_leaf);
 extern bool sift_agg_preagg_bind_dist_attr(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 										   int raw_leaf, int phys_leaf, bool is_str,
 										   bool col_zone_ok, bool allow_list,

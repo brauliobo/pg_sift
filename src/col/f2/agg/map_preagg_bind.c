@@ -324,7 +324,10 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 	old = MemoryContextSwitchTo(m->payload_cx);
 	record = sift_preagg_bind_record(&m->bound_record, record);
 	part = record != NULL ? sift_part_open_desc(rel, &record->part, sift_derived_part_id(rel)) : o->part;
-	pp = sift_preagg_part_open(rel, part);
+	pp = (record == NULL || record->part.ngranules == o->part->hdr.ngranules ||
+		  (stored != NULL && (stored->granularity == SIFT_PREAGG_GRANULE ||
+							  (stored->granularity == SIFT_PREAGG_PART && o->gd == NULL && record->part.ngranules == 1))))
+		? sift_preagg_part_open(rel, part) : NULL;
 	if (dict_gen != 0)
 	{
 		dict.rel = rel;

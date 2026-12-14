@@ -3056,7 +3056,7 @@ col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
 col/f2/agg/preagg_dist.c	allocate*3 loop	sift_agg_preagg_dist3_gran_ok
 col/f2/agg/preagg_dist.c	allocate*4	sift_agg_preagg_pred_bind_alloc
-col/f2/agg/preagg_dist.c	loop	find_month_dim sift_agg_preagg_dist_score sift_agg_preagg_elem_post_vis_ok sift_agg_preagg_elem_verify_cells sift_agg_preagg_find_dim_kind sift_agg_preagg_row_dim_leaf
+col/f2/agg/preagg_dist.c	loop	find_month_dim sift_agg_preagg_dist_score sift_agg_preagg_elem_post_vis_ok sift_agg_preagg_elem_verify_cells sift_agg_preagg_find_dim_kind sift_agg_preagg_row_dim_leaf sift_agg_preagg_zone_const_part_ok
 col/f2/agg/preagg_dist.c	loop*2	sift_agg_preagg_elem_bind_cube
 col/f2/agg/preagg_elem.c	allocate*2 loop*3	sift_agg_preagg_range_match_month
 col/f2/agg/preagg_elem.c	allocate*3 loop*5	sift_agg_preagg_dist_gran_ok

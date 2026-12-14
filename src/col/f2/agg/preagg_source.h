@@ -88,14 +88,16 @@ extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *store
 static inline const SiftDerivedRecord *
 sift_preagg_stored_elem_record(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 {
-	const bool	whole_part = o->gd == NULL;
+	const SiftDerivedRecord *record;
 
 	if (stored == NULL || stored->rejected)
 		return NULL;
-	if (whole_part ? stored->granularity != SIFT_PREAGG_PART
-		: (stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
+	if (o->gd != NULL)
+		return sift_preagg_elem_granule(stored, o);
+	if (stored->granularity != SIFT_PREAGG_PART)
 		return NULL;
-	return whole_part ? sift_preagg_stored_part(stored, o->desc) : sift_preagg_elem_granule(stored, o);
+	record = sift_preagg_stored_part(stored, o->desc);
+	return record != NULL && record->part.ngranules == 1 ? record : NULL;
 }
 
 static inline bool
