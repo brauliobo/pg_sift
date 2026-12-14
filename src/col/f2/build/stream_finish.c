@@ -170,11 +170,13 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	void	   *marks = NULL,
 			   *statsec = NULL,
 			   *pa_sec = NULL,
-			   *aggtot_sec = NULL;
+			   *aggtot_sec = NULL,
+			   *uf_sec = NULL;
 	uint64		marks_len = 0,
 				stats_len = 0,
 				pa_len = 0,
 				aggtot_len = 0,
+				uf_len = 0,
 				dict_len = (w->shared != NULL && w->shared->has_dictsec) ? w->shared->dictsec.len : 0;
 	bool		stats_in;
 	SiftAuxBudget aux;
@@ -279,6 +281,12 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
+	if (w->uniq_filter != NULL)
+	{
+		uf_sec = sift_uniq_filter_finish(w->uniq_filter, &uf_len);
+		if (uf_sec != NULL && uf_len > 0)
+			sift_part_add_section(secs, &nsec, SEC_UNIQUE_FILTER, 0, uf_sec, uf_len, false);
+	}
 
 	w->time_flags = sift_part_zones_time_bounds(w->zones, w->ngranules, 1, nc, w->f->spec.time_cols, w->tmin, w->tmax);
 	part_flags = (w->unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) |
@@ -391,7 +399,8 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
 			.ngranules = w->ngranules,
 			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, 0), 0) |
-				(aggtot_sec != NULL ? SIFT_PART_DESC_AGG_TOTALS : 0)
+				(aggtot_sec != NULL ? SIFT_PART_DESC_AGG_TOTALS : 0) |
+				(uf_sec != NULL && uf_len > 0 ? SIFT_PART_DESC_UNIQUE_FILTER : 0)
 		};
 		sift_part_desc_set_exact_mask(&d, w->excs.data, w->excs.len, w->excs.len > 0);
 	}

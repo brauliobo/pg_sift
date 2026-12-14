@@ -291,6 +291,8 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	if (w->has_kll)
 		for (int s = 0; s < w->kll_cols.n; s++)
 			sift_f2_kll_add_col(w->kll, s, &w->gcols[w->kll_cols.col[s]], (uint32) cnt);
+	if (w->uniq_filter != NULL)
+		sift_uniq_filter_add_cols(w->uniq_filter, w->gcols, nc, (uint32) cnt);
 
 	w->ngranules++;
 	w->total_rows += (uint64) cnt;
@@ -555,6 +557,7 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 		w->kll = sift_f2_kll_begin(cx, &w->kll_cols, w->part_gen);
 		w->has_kll = true;
 	}
+	w->uniq_filter = sift_uniq_filter_begin(w->rel, est_rows, cx);
 	MemoryContextSwitchTo(old);
 	return w;
 }

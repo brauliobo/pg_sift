@@ -12,6 +12,7 @@
 #include "storage/lwlock.h"
 
 #include "core/shm/dsmreg.h"
+#include "col/f2/uniq/bloom.h"
 #include "col/f2/uniq/persist.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"
@@ -28,7 +29,7 @@ typedef struct UniqBloomSlot
 	bool		in_use;
 	RelFileLocator loc;
 	SiftUniqPartId id;
-	uint32		mask;
+	uint32		nblocks;
 	uint32		ntags;
 	pg_atomic_uint64 tick;
 	uint64		words[UNIQ_PERSIST_MAX_WORDS];
@@ -99,12 +100,12 @@ slot_matches(const UniqBloomSlot *s, const RelFileLocator *loc, const SiftUniqPa
 }
 
 bool
-sift_uniq_persist_load(const RelFileLocator *loc, const SiftUniqPartId *id, MemoryContext cx, uint64 **bloom, uint32 *mask, uint32 *ntags)
+sift_uniq_persist_load(const RelFileLocator *loc, const SiftUniqPartId *id, MemoryContext cx, uint64 **bloom, uint32 *nblocks, uint32 *ntags)
 {
 	UniqBloomPool *u = uniq_pool_get();
 	UniqBloomShard *sh;
 	Size		bytes = 0;
-	uint32		m = 0,
+	uint32		nb = 0,
 				nt = 0;
 	uint64	   *copy = NULL;
 
@@ -118,8 +119,8 @@ sift_uniq_persist_load(const RelFileLocator *loc, const SiftUniqPartId *id, Memo
 
 		if (slot_matches(s, loc, id))
 		{
-			bytes = ((Size) s->mask + 1) / 8;
-			m = s->mask;
+			bytes = sift_uniq_bloom_bytes(s->nblocks);
+			nb = s->nblocks;
 			nt = s->ntags;
 			pg_atomic_write_u64(&s->tick, pg_atomic_fetch_add_u64(&u->clock, 1) + 1);
 			break;
@@ -134,14 +135,14 @@ sift_uniq_persist_load(const RelFileLocator *loc, const SiftUniqPartId *id, Memo
 	{
 		UniqBloomSlot *s = &sh->slots[i];
 
-		if (slot_matches(s, loc, id) && ((Size) s->mask + 1) / 8 == bytes)
+		if (slot_matches(s, loc, id) && sift_uniq_bloom_bytes(s->nblocks) == bytes)
 		{
 			memcpy(copy, s->words, bytes);
 			pg_atomic_write_u64(&s->tick, pg_atomic_fetch_add_u64(&u->clock, 1) + 1);
 			pg_atomic_fetch_add_u64(&u->hits, 1);
 			LWLockRelease(&sh->lock.lock);
 			*bloom = copy;
-			*mask = m;
+			*nblocks = nb;
 			*ntags = nt;
 			return true;
 		}
@@ -152,11 +153,11 @@ sift_uniq_persist_load(const RelFileLocator *loc, const SiftUniqPartId *id, Memo
 }
 
 void
-sift_uniq_persist_store(const RelFileLocator *loc, const SiftUniqPartId *id, const uint64 *bloom, uint32 mask, uint32 ntags)
+sift_uniq_persist_store(const RelFileLocator *loc, const SiftUniqPartId *id, const uint64 *bloom, uint32 nblocks, uint32 ntags)
 {
 	UniqBloomPool *u = uniq_pool_get();
 	UniqBloomShard *sh;
-	Size		bytes = ((Size) mask + 1) / 8;
+	Size		bytes = sift_uniq_bloom_bytes(nblocks);
 	int			victim = -1;
 	uint64		oldest = UINT64_MAX;
 
@@ -196,7 +197,7 @@ sift_uniq_persist_store(const RelFileLocator *loc, const SiftUniqPartId *id, con
 		s->in_use = true;
 		s->loc = *loc;
 		s->id = *id;
-		s->mask = mask;
+		s->nblocks = nblocks;
 		s->ntags = ntags;
 		pg_atomic_write_u64(&s->tick, pg_atomic_fetch_add_u64(&u->clock, 1) + 1);
 		memcpy(s->words, bloom, bytes);

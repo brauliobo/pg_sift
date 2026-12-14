@@ -41,6 +41,7 @@ typedef struct SiftF2UniqueOrdered SiftF2UniqueOrdered;
 struct SiftF2Rel;
 struct StageSliceCursor;
 
+extern bool sift_f2_unique_key_exact(Oid typid, Oid collation);
 extern bool sift_f2_unique_order_matches(Relation index, const struct SiftF2Rel *f);
 extern SiftF2UniqueOrdered *sift_f2_unique_order_begin(Relation heap, Relation index, const struct SiftF2Rel *f);
 extern void sift_f2_unique_order_visit(SiftF2UniqueOrdered *u, struct StageSliceCursor *cur);

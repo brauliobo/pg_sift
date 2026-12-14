@@ -86,7 +86,7 @@ covered_of(uint64 gen, uint32 ntags, uint32 first, int part_idx)
 	c.id = part_id(&d);
 	c.desc = d;
 	c.part_idx = part_idx;
-	c.bloom = bloom_make(&(Filter) {.cx = CurrentMemoryContext}, c.tags, c.ntags, 0, &c.mask);
+	c.bloom = bloom_make(&(Filter) {.cx = CurrentMemoryContext}, c.tags, c.ntags, 0, &c.nblocks);
 	return c;
 }
 
@@ -138,11 +138,85 @@ test_a_failed_refresh_leaves_no_lost_covered_part(void)
 	SIFT_CHECKF(!f->parts_fp_valid && !f->torn, "the next probe refreshes the filter again");
 }
 
+static void
+test_bloom_fp_rate_and_zero_fn(void)
+{
+	Filter		f = {.cx = CurrentMemoryContext};
+	const uint32 n = 100000;
+	const uint32 probes = 100000;
+	uint32	   *tags = palloc(n * sizeof(uint32));
+	Covered		c = {0};
+	uint32		fp_hash = 0,
+				fp_pow2 = 0;
+
+	/* 100K keys (large part -> 8 bpk) with hashed tags */
+	for (uint32 i = 0; i < n; i++)
+		tags[i] = tag_of(sift_fmix64((uint64) i + 1));
+	c.bloom = bloom_make(&f, tags, n, 0, &c.nblocks);
+	SIFT_CHECK(c.bloom != NULL);
+	/* Zero false negatives */
+	for (uint32 i = 0; i < n; i++)
+		SIFT_CHECK(bloom_has(&c, tags[i]));
+	/* Disjoint hashed probes */
+	for (uint32 i = 0; i < probes; i++)
+		fp_hash += bloom_has(&c, tag_of(sift_fmix64((uint64) (n + i + 1))));
+	/* Power-of-two collision test: tags sharing low 20 bits with inserted tags */
+	for (uint32 i = 0; i < probes; i++)
+	{
+		uint32		colliding = tags[i] ^ (UINT32_C(1) << 20);
+
+		if (colliding == 0)
+			colliding = 1;
+		fp_pow2 += bloom_has(&c, colliding);
+	}
+	SIFT_CHECKF(fp_hash * 1000 <= probes * 35,
+				"hashed FP rate %u/%u (%.2f%%) exceeds 3.5%%",
+				fp_hash, probes, (double) fp_hash * 100.0 / probes);
+	SIFT_CHECKF(fp_pow2 * 1000 <= probes * 35,
+				"pow2-colliding FP rate %u/%u (%.2f%%) exceeds 3.5%%",
+				fp_pow2, probes, (double) fp_pow2 * 100.0 / probes);
+	/* Verify SEC_UNIQUE_FILTER header + payload parse roundtrip */
+	{
+		Size		bytes = sift_uniq_bloom_bytes(c.nblocks);
+		uint64		sec_len = sizeof(SiftUniqFilterHdr) + bytes;
+		uint8	   *sec = palloc(sec_len);
+		SiftUniqFilterHdr hdr = {
+			.magic = SIFT_UNIQ_FILTER_MAGIC,
+			.version = SIFT_UNIQ_FILTER_VERSION,
+			.nprobes = SIFT_UNIQ_BLOOM_PROBES,
+			.flags = 0,
+			.nblocks = c.nblocks,
+			.nkeys = n
+		};
+		SiftUniqFilterHdr parsed;
+		const void *words = NULL;
+
+		memcpy(sec, &hdr, sizeof(hdr));
+		memcpy(sec + sizeof(hdr), c.bloom, bytes);
+		SIFT_CHECK(sift_uniq_filter_parse(sec, sec_len, &parsed, &words));
+		SIFT_CHECK(parsed.nblocks == c.nblocks && parsed.nkeys == n);
+		SIFT_CHECK(sift_uniq_bloom_has((const uint64 *) words, parsed.nblocks, tags[0]));
+		SIFT_CHECK(sift_uniq_bloom_has((const uint64 *) words, parsed.nblocks, tags[n - 1]));
+		/* Corrupt magic / truncated length rejected */
+		SIFT_CHECK(!sift_uniq_filter_parse(sec, sec_len - 1, &parsed, &words));
+		sec[0] ^= 0xFF;
+		SIFT_CHECK(!sift_uniq_filter_parse(sec, sec_len, &parsed, &words));
+		pfree(sec);
+	}
+	fprintf(stderr, "uniq_bloom: n=%u nblocks=%u (%.2f BPR) fp_hash=%u/%u (%.2f%%) fp_pow2=%u/%u (%.2f%%)\n",
+			n, c.nblocks, (double) sift_uniq_bloom_bytes(c.nblocks) / n,
+			fp_hash, probes, (double) fp_hash * 100.0 / probes,
+			fp_pow2, probes, (double) fp_pow2 * 100.0 / probes);
+	pfree(c.bloom);
+	pfree(tags);
+}
+
 int
 main(void)
 {
 	pgshim_reset();
 	test_union_keeps_the_parts_it_holds();
 	test_a_failed_refresh_leaves_no_lost_covered_part();
+	test_bloom_fp_rate_and_zero_fn();
 	return sift_check_summary();
 }

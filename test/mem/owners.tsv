@@ -5094,16 +5094,18 @@ col/f2/track.c	loop	direct_key trigger_state unchanged_sub_ended
 col/f2/track.c	loop*2	track_row
 col/f2/ttl.c	allocate*4 loop	sift_ttl_plan
 col/f2/ttl.c	loop	sift_ttl_cut_gens sift_ttl_due_deletes
-col/f2/uniq/parts.c	allocate	filter_make shallow_snapshot
-col/f2/uniq/parts.c	allocate loop	filtered_lists
+col/f2/uniq/bloom.c	allocate*2 loop	sift_uniq_filter_begin
+col/f2/uniq/bloom.c	loop	find_key_leaf row_key_fp64 sift_uniq_filter_add_cols
+col/f2/uniq/bloom.h	loop	sift_uniq_bloom_has sift_uniq_bloom_put
+col/f2/uniq/parts.c	allocate	filter_make load_persisted_filter shallow_snapshot
+col/f2/uniq/parts.c	allocate loop	bloom_make filtered_lists
 col/f2/uniq/parts.c	allocate loop*2	read_part union_reset
-col/f2/uniq/parts.c	allocate loop*3	bloom_make
 col/f2/uniq/parts.c	allocate*2 loop	cover
 col/f2/uniq/parts.c	allocate*2 loop*2	build_rest_partlists
 col/f2/uniq/parts.c	allocate*2 loop*6	refresh
 col/f2/uniq/parts.c	allocate*4 loop*4	narrowed
 col/f2/uniq/parts.c	callback	filter_drop
-col/f2/uniq/parts.c	loop	bloom_has union_fit union_has union_put
+col/f2/uniq/parts.c	loop	union_fit union_has union_put
 col/f2/uniq/parts.c	loop*2	covered_free_unless
 col/f2/uniq/persist.c	allocate loop*2	sift_uniq_persist_load
 col/f2/uniq/persist.c	loop	sift_uniq_persist_store

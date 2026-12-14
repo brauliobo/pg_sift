@@ -63,8 +63,8 @@ typedef struct UniqueKey
 } UniqueKey;
 
 /* The types whose leaf is looked up by =, and whose = is that of their bytes (a text of a nondeterministic collation is not) */
-static bool
-key_exact(Oid typid, Oid collation)
+bool
+sift_f2_unique_key_exact(Oid typid, Oid collation)
 {
 	switch (getBaseType(typid))
 	{
@@ -93,7 +93,7 @@ sift_f2_unique_check_keys(Relation index)
 	{
 		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(index), i);
 
-		if (!key_exact(att->atttypid, index->rd_indcollation[i]))
+		if (!sift_f2_unique_key_exact(att->atttypid, index->rd_indcollation[i]))
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 							errmsg("a UNIQUE sift_col index cannot have the key column \"%s\" of type %s", NameStr(att->attname), format_type_be(att->atttypid)),
 							errhint("The key of a unique index is made of smallint, integer, bigint, boolean, date, timestamp, timestamptz, numeric, uuid, text and varchar (deterministic collation) columns; "
@@ -609,7 +609,7 @@ sift_f2_unique_order_matches(Relation index, const SiftF2Rel *f)
 		/* A numeric exception shares the order position of a NULL. */
 		if (d->attno != k + 1 || d->path[0] != '\0' || d->lane != 0 || d->kind != SIFT_COLK_SCALAR ||
 			(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED)) != 0 ||
-			getBaseType(type) == NUMERICOID || !key_exact(type, index->rd_indcollation[k]))
+			getBaseType(type) == NUMERICOID || !sift_f2_unique_key_exact(type, index->rd_indcollation[k]))
 			return false;
 	}
 	return true;

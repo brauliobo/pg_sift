@@ -19,6 +19,7 @@
 #include "col/f2/tid/hash.h"
 #include "col/f2/marks.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/uniq/bloom.h"
 #include "col/skip/skip.h"
 #include "core/limits.h"
 #if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
@@ -866,6 +867,23 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
+#if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+	if (memory == NULL)
+	{
+		SiftUniqFilterBuild *uf = sift_uniq_filter_begin(rel, (uint64) n, CurrentMemoryContext);
+
+		if (uf != NULL)
+		{
+			uint64		uf_len = 0;
+			void	   *uf_sec;
+
+			sift_uniq_filter_add_cols(uf, rows->cols, nc, (uint32) n);
+			uf_sec = sift_uniq_filter_finish(uf, &uf_len);
+			if (uf_sec != NULL && uf_len > 0)
+				sift_part_add_section(secs, &nsec, SEC_UNIQUE_FILTER, 0, uf_sec, uf_len, false);
+		}
+	}
+#endif
 
 	in.part_id = part_id;
 	in.part_gen = part_gen;

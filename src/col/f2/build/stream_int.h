@@ -9,6 +9,7 @@
 #include "col/f2/aux_budget.h"
 #include "col/f2/build/stream_write.h"
 #include "col/f2/kll/kll.h"
+#include "col/f2/uniq/bloom.h"
 #include "col/f2/marks.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/v2.h"
@@ -152,6 +153,7 @@ struct SiftPartStreamWriter
 	SiftF2KllBuild *kll;
 	SiftF2KllCols kll_cols;
 	bool		has_kll;
+	SiftUniqFilterBuild *uniq_filter;
 
 	/* Adaptive codec plan per column + _tid at index ncols */
 	SiftColCodecPlan *codec_plans;

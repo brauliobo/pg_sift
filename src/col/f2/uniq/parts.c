@@ -22,6 +22,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/scan/ord_stream.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/uniq/bloom.h"
 #include "col/f2/uniq/parts.h"
 #include "col/f2/uniq/persist.h"
 #include "col/granule/granule.h"
@@ -53,7 +54,7 @@ typedef struct Covered
 	uint64	   *bloom;
 	uint32	   *tags;
 	uint32		ntags;
-	uint32		mask;			/* the filter has mask + 1 bits, a power of two */
+	uint32		nblocks;		/* blocked Bloom: nblocks 64-byte (512-bit) cache-line blocks */
 } Covered;
 
 typedef struct Filter
@@ -82,9 +83,7 @@ typedef struct Filter
 static uint32
 tag_of(uint64 fp)
 {
-	uint32		tag = (uint32) (fp >> 32);
-
-	return tag != 0 ? tag : 1;
+	return sift_uniq_bloom_tag(fp);
 }
 
 static uint64
@@ -142,50 +141,28 @@ union_capacity(const Filter *f)
 
 /* ---- the filter of a part ---- */
 
-static uint32
-bloom_bit(uint32 tag, int j, uint32 mask)
-{
-	const uint32 h1 = tag * UINT32_C(0x9E3779B1),
-				h2 = (tag * UINT32_C(0x85EBCA6B)) | 1;
-
-	return (h1 + j * h2) & mask;
-}
-
-/* The filter of n tags, NULL where the budget of the caches has no room for it + extra_bytes */
+/* The blocked Bloom filter of n tags, NULL where the budget of the caches has no room for it + extra_bytes */
 static uint64 *
-bloom_make(Filter *f, const uint32 *tags, uint32 n, Size extra_bytes, uint32 *mask)
+bloom_make(Filter *f, const uint32 *tags, uint32 n, Size extra_bytes, uint32 *nblocks_out)
 {
-	const uint64 bpk = n > DIRECT_ROWS_THRESHOLD * 4 ? BLOOM_LARGE_BITS_PER_KEY : BLOOM_BITS_PER_KEY;
-	uint64		bits = 64;
+	const uint32 bpk = n > DIRECT_ROWS_THRESHOLD * 4 ? BLOOM_LARGE_BITS_PER_KEY : BLOOM_BITS_PER_KEY;
+	const uint32 nblocks = sift_uniq_bloom_nblocks(n, bpk);
+	const Size	bytes = sift_uniq_bloom_bytes(nblocks);
 	uint64	   *words;
 
-	while (bits < (uint64) n * bpk && bits / 8 < BLOOM_MAX_BYTES)
-		bits <<= 1;
-	if (!sift_cache_room(bits / 8 + extra_bytes))
+	if (!sift_cache_room(bytes + extra_bytes))
 		return NULL;
-	words = MemoryContextAllocZero(f->cx, bits / 8);
-	*mask = (uint32) (bits - 1);
+	words = MemoryContextAllocZero(f->cx, bytes);
+	*nblocks_out = nblocks;
 	for (uint32 i = 0; i < n; i++)
-		for (int j = 0; j < BLOOM_PROBES; j++)
-		{
-			const uint32 b = bloom_bit(tags[i], j, *mask);
-
-			words[b >> 6] |= UINT64CONST(1) << (b & 63);
-		}
+		sift_uniq_bloom_put(words, nblocks, tags[i]);
 	return words;
 }
 
 static bool
 bloom_has(const Covered *c, uint32 tag)
 {
-	for (int j = 0; j < BLOOM_PROBES; j++)
-	{
-		const uint32 b = bloom_bit(tag, j, c->mask);
-
-		if ((c->bloom[b >> 6] & (UINT64CONST(1) << (b & 63))) == 0)
-			return false;
-	}
-	return true;
+	return sift_uniq_bloom_has(c->bloom, c->nblocks, tag);
 }
 
 /* ---- the parts ---- */
@@ -264,17 +241,52 @@ read_part(Relation index, Relation heap, uint64 partition_id, const SiftPartDesc
 	return room;
 }
 
+/* Reads SEC_UNIQUE_FILTER directly from a Format 2.3 part without touching the heap; sets *oom if cache budget is full */
+static bool
+load_persisted_filter(Filter *f, Relation index, uint64 partition_id, const SiftPartDesc *d, Covered *c, bool *oom)
+{
+	SiftF2PartPin *pin = sift_f2_pin_hold(sift_f2_scan_pin(index, d, (uint32) partition_id));
+	uint64		len = 0;
+	void	   *raw = sift_part_read_section(index, pin->part, SEC_UNIQUE_FILTER, &len);
+	SiftUniqFilterHdr hdr;
+	const void *words = NULL;
+	bool		ok = false;
+
+	sift_f2_pin_unhold(pin);
+	if (raw == NULL)
+		return false;
+	if (sift_uniq_filter_parse(raw, len, &hdr, &words))
+	{
+		Size		bytes = sift_uniq_bloom_bytes(hdr.nblocks);
+
+		if (!sift_cache_room(bytes))
+			*oom = true;
+		else
+		{
+			c->bloom = MemoryContextAlloc(f->cx, bytes);
+			memcpy(c->bloom, words, bytes);
+			c->nblocks = hdr.nblocks;
+			c->ntags = hdr.nkeys;
+			c->tags = NULL;
+			ok = true;
+		}
+	}
+	pfree(raw);
+	return ok;
+}
+
 /* Reads a part not covered yet into c, its tags into the filter of the index and its own filter; false when they have no room (the filter of the index is full from then on) */
 static bool
 cover(Filter *f, Relation index, Relation heap, uint64 partition_id, int partition, int part_idx, const SiftPartDesc *d, SiftUniqSlabKeyFn key_fp, void *arg, Covered *c)
 {
 	const PartId id = part_id(d);
+	const bool	has_sec = (d->section_flags & SIFT_PART_DESC_UNIQUE_FILTER) != 0;
 	const bool	large = d->nrows > DIRECT_ROWS_THRESHOLD;
 	PartTags	tags = {.cap = d->nrows};
 	bool		ok;
 	Size		tag_bytes;
 
-	if (large && sift_uniq_persist_load(&index->rd_locator, &id, f->cx, &c->bloom, &c->mask, &c->ntags))
+	if ((large || has_sec) && sift_uniq_persist_load(&index->rd_locator, &id, f->cx, &c->bloom, &c->nblocks, &c->ntags))
 	{
 		c->tags = NULL;
 		c->id = id;
@@ -284,15 +296,35 @@ cover(Filter *f, Relation index, Relation heap, uint64 partition_id, int partiti
 		f->has_direct = true;
 		return true;
 	}
+	if (has_sec)
+	{
+		bool		oom = false;
+
+		if (load_persisted_filter(f, index, partition_id, d, c, &oom))
+		{
+			sift_uniq_persist_store(&index->rd_locator, &id, c->bloom, c->nblocks, c->ntags);
+			c->id = id;
+			c->partition = partition;
+			c->part_idx = part_idx;
+			c->desc = *d;
+			f->has_direct = true;
+			return true;
+		}
+		if (oom)
+		{
+			f->full = true;
+			return false;
+		}
+	}
 	tags.tag = palloc(Max(tags.cap, 1) * sizeof(uint32));
 	ok = read_part(index, heap, partition_id, d, key_fp, arg, &tags);
 	if (large)
 	{
-		c->bloom = ok ? bloom_make(f, tags.tag, tags.n, 0, &c->mask) : NULL;
+		c->bloom = ok ? bloom_make(f, tags.tag, tags.n, 0, &c->nblocks) : NULL;
 		ok = c->bloom != NULL;
 		if (ok)
 		{
-			sift_uniq_persist_store(&index->rd_locator, &id, c->bloom, c->mask, tags.n);
+			sift_uniq_persist_store(&index->rd_locator, &id, c->bloom, c->nblocks, tags.n);
 			c->tags = NULL;
 			c->ntags = tags.n;
 			c->id = id;
@@ -306,7 +338,7 @@ cover(Filter *f, Relation index, Relation heap, uint64 partition_id, int partiti
 	{
 		ok = ok && f->count + tags.n <= union_capacity(f);
 		tag_bytes = (Size) Max(tags.n, 1) * sizeof(uint32);
-		c->bloom = ok ? bloom_make(f, tags.tag, tags.n, tag_bytes, &c->mask) : NULL;
+		c->bloom = ok ? bloom_make(f, tags.tag, tags.n, tag_bytes, &c->nblocks) : NULL;
 		ok = c->bloom != NULL;
 		if (ok)
 		{

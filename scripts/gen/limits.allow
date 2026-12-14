@@ -373,3 +373,5 @@ SIFT_PIPE_MAX_COLS	maximum columns carried in one SiftPipeBatch (agg/join/batch_
 SIFT_RADIX_MAX_WORKERS	worker slot array bound for parallel radix repartitioning (agg/par/radix.h): caps internal per-worker tracking array above PostgreSQL max_parallel_workers_per_gather
 SIFT_WIDE_MEM_SPOOL_BYTES	in-memory spool threshold for Format 2.1 wide part writes (16 MB in col/f2/part/wide_write.c): larger wide parts spill compressed blocks to a PG BufFile without refusing writes
 LOOKUP_CACHE_MAX_ENTRIES	bounded lookup memo entries in one derived-list build view, evicted by recency on indexed probes
+SIFT_UNIQ_BLOOM_MAX_BYTES	maximum serialized SEC_UNIQUE_FILTER blocked Bloom size per part (1 MiB in col/f2/uniq/bloom.h): larger parts fall back to exact key scans without refusing writes
+SIFT_UNIQ_FILTER_MAX_ROWS	maximum part row count eligible for persisted SEC_UNIQUE_FILTER blocked Bloom (1M rows in col/f2/uniq/bloom.h): larger parts fall back to exact key scans without refusing writes
