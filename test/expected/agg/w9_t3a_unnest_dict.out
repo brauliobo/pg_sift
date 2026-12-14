@@ -407,3 +407,4 @@ FROM (
 (1 row)
 
 DROP TABLE w9_t3a_t1, w9_t3a_pdim, w9_t3a_p1, w9_t3a_p32, w9_t3a_d1, w9_t3a_d2, w9_t3a_d3, w9_t3a_cdim, w9_t3a_map, w9_t3a_xt CASCADE;
+DROP EXTENSION pg_sift;

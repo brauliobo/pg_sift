@@ -267,3 +267,4 @@ FROM pg_temp.stream_plan_info(pg_temp.two_arm_query('w9_t3a_g8'), 4) g8,
      pg_temp.stream_plan_info(pg_temp.two_arm_query('w9_t3a_g64'), 4) g64;
 
 DROP TABLE w9_t3a_f63, w9_t3a_f64, w9_t3a_f65, w9_t3a_short, w9_t3a_long, w9_t3a_g8, w9_t3a_g32, w9_t3a_g64, w9_ts_ent, w9_ts_map CASCADE;
+DROP EXTENSION pg_sift;
