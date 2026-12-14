@@ -6,6 +6,7 @@
 #include "agg/safety.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/cache.h"
+#include "col/f2/lookup/deps.h"
 #include "port/pg_bitutils.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/preagg/am.h"
@@ -65,7 +66,7 @@ decode_prefix(const void *section, uint64 size, uint64 len, int ncols, SiftDeriv
 	if (size < sizeof(*h))
 		return "the derived list header is truncated";
 	memcpy(h, data, sizeof(*h));
-	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || (h->flags & ~(SIFT_DERIVED_LIST_BYPASS_ONLY | SIFT_DERIVED_LIST_REFS)) != 0 ||
+	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || (h->flags & ~(SIFT_DERIVED_LIST_BYPASS_ONLY | SIFT_DERIVED_LIST_REFS | SIFT_DERIVED_LIST_DEPS)) != 0 ||
 		h->n_out < 1 || h->n_out > 2 || h->fk_leaf < 0 || h->fk_leaf >= ncols || h->list_group1 < 1 || h->list_group1 > ncols ||
 		h->bypass_leaf < -1 || h->bypass_leaf >= ncols || h->raw_key_leaf[0] < 0 || h->raw_key_leaf[0] >= ncols ||
 		h->raw_key_leaf[1] < -1 || h->raw_key_leaf[1] >= ncols || h->entity_pk_attnum < 1 ||
@@ -214,19 +215,34 @@ unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator
 	return ok;
 }
 
-static bool
-mvcc_lock(const SiftDerivedListHdr *h, Snapshot snap, bool dependent)
+static uint64
+entity_attrs_mask(const SiftDerivedListHdr *h)
 {
-	sift_phase_visit(sift_resource_id(col_journal_update, mvcc_lock_visits, count));
-	uint64		entity = sift_journal_attr(h->entity_pk_attnum) | sift_journal_attr(h->entity_attr_attnum);
+	return sift_journal_attr(h->entity_pk_attnum) | sift_journal_attr(h->entity_attr_attnum);
+}
+
+static uint64
+lookup_attrs_mask(const SiftDerivedListHdr *h, bool has_where)
+{
+	sift_phase_visit(sift_resource_id(col_lookup_deps, lookup_attrs_mask_visits, count));
 	uint64		lookup = sift_journal_attr(h->lk_attr_attnum) | sift_journal_attr(h->lk_key_attnum[0]);
 
 	if (h->lk_key_attnum[1] > 0)
 		lookup |= sift_journal_attr(h->lk_key_attnum[1]);
 	for (int i = 0; i < h->n_out; i++)
 		lookup |= sift_journal_attr(h->out_attnum[i]);
-	if (h->where_str_len)
+	if (has_where)
 		lookup = UINT64_MAX;
+	return lookup;
+}
+
+static bool
+mvcc_lock(const SiftDerivedListHdr *h, Snapshot snap, bool dependent)
+{
+	sift_phase_visit(sift_resource_id(col_journal_update, mvcc_lock_visits, count));
+	uint64		entity = entity_attrs_mask(h);
+	uint64		lookup = lookup_attrs_mask(h, h->where_str_len != 0);
+
 	if (!unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, dependent ? &h->entity_stamp : NULL, snap, entity))
 		return false;
 	if (unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, dependent ? &h->lookup_stamp : NULL, snap, lookup))
@@ -243,46 +259,80 @@ sift_derived_list_granule_dependent(const SiftDerivedListPart *dlp, uint32 g)
 		(dlp->dependent == NULL || ((dlp->dependent[g / 8] >> (g % 8)) & 1));
 }
 
-static bool
-entity_changes(SiftDerivedListCache *cache, const SiftDerivedListHdr *h)
+const SiftLookupDirtyView *
+sift_derived_list_dirty_view(SiftDerivedListCache *cache, const SiftDerivedListHdr *h)
 {
+	sift_phase_visit(sift_resource_id(col_lookup_deps, dirty_view_visits, count));
 	const SiftListLookupResolved *r = &cache->r;
-	AttrNumber key;
+	SiftLookupDirtyKey dkey;
+	SiftLookupDirtyView *entry;
+	bool		found;
+	MemoryContext old;
+	AttrNumber	key_att;
+	SiftJournalDirty ent = {0};
+	SiftJournalDirty lk = {0};
+	uint32		spec_sig;
 
 	if (cache->validation || !RelFileLocatorEquals(h->entity_rel_loc, r->heap[0]->rd_locator) ||
 		!RelFileLocatorEquals(h->entity_jrnl_loc, r->journal[0]->rd_locator) ||
 		!RelFileLocatorEquals(h->lookup_rel_loc, r->heap[1]->rd_locator) ||
 		!RelFileLocatorEquals(h->lookup_jrnl_loc, r->journal[1]->rd_locator))
-		return false;
-	if (memcmp(&cache->checked_entity, &h->entity_stamp, sizeof(SiftConnStamp)) == 0 &&
-		memcmp(&cache->checked_lookup, &h->lookup_stamp, sizeof(SiftConnStamp)) == 0)
-		return cache->exact_keys;
-	cache->checked_entity = h->entity_stamp;
-	cache->checked_lookup = h->lookup_stamp;
-	sift_conn_keys_free(&cache->changed_entities);
-	MemoryContext old = MemoryContextSwitchTo(cache->cx);
+		return NULL;
+	if (cache->dirty_views == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(SiftLookupDirtyKey),.entrysize = sizeof(SiftLookupDirtyView),.hcxt = cache->cx};
 
-	cache->exact_keys = OidIsValid(sift_f2_journal_key(r->heap[0], r->journal[0], &key)) && key == r->entity_pk &&
-		sift_jrnl_unchanged(r->heap[1], r->journal[1], &h->lookup_stamp, cache->snap) &&
-		sift_jrnl_changed(r->heap[0], r->journal[0], &h->entity_stamp, cache->snap,
-						  SIFT_KJ_SLOTS * SIFT_KJ_CAP, true, &cache->changed_entities) == SIFT_CONN_OK;
-	cache->inserted_entities = cache->exact_keys &&
-		sift_jrnl_inserted_rows(r->heap[0], r->journal[0], &h->entity_stamp, cache->snap) != 0;
+		cache->dirty_views = hash_create("sift lookup dirty views", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	}
+	memset(&dkey, 0, sizeof(dkey));
+	dkey.entity_stamp = h->entity_stamp;
+	dkey.lookup_stamp = h->lookup_stamp;
+	entry = hash_search(cache->dirty_views, &dkey, HASH_ENTER, &found);
+	if (found)
+		return entry;
+	old = MemoryContextSwitchTo(cache->cx);
+	memset((char *) entry + sizeof(dkey), 0, sizeof(*entry) - sizeof(dkey));
+	spec_sig = sift_lookup_spec_sig(h->lk_attr_attnum, h->lk_key_attnum[0], h->lk_key_attnum[1]);
+	if (OidIsValid(sift_f2_journal_key(r->heap[0], r->journal[0], &key_att)) && key_att == r->entity_pk &&
+		sift_f2_journal_dirty(r->heap[0], r->journal[0], &h->entity_stamp, cache->snap,
+							  entity_attrs_mask(h), 0, &ent) == SIFT_CONN_OK)
+	{
+		entry->entity_exact = ent.ok;
+		entry->entity_unkeyed_add = ent.has_unkeyed_add;
+		entry->entity_unchanged = ent.unchanged;
+		entry->entity_ids = ent.keys;
+	}
+	if (sift_f2_journal_dirty(r->heap[1], r->journal[1], &h->lookup_stamp, cache->snap,
+							  lookup_attrs_mask(h, h->where_str_len != 0 || r->where != NULL), spec_sig, &lk) == SIFT_CONN_OK)
+	{
+		entry->lookup_exact = lk.ok && lk.map_exact;
+		entry->lookup_unchanged = lk.unchanged;
+		entry->map_hashes = lk.map_hashes;
+		sift_conn_keys_free(&lk.keys);
+	}
 	MemoryContextSwitchTo(old);
-	return cache->exact_keys;
+	return entry;
 }
 
 bool
 sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDerivedListCache *cache)
 {
 	sift_phase_visit(sift_resource_id(col_derived_lineage, derived_list_refs_match_visits, count));
-	SiftSpan refs;
+	SiftSpan	refs;
+	const SiftLookupDirtyView *dirty;
+	uint64		refs_off = 0;
+	bool		corrupt = false;
+	bool		skip_unlisted_fk;
 
 	if (dlp->refs == NULL || dlp->refs[g].len == 0)
 		return false;
-	const bool keyed = entity_changes(cache, &dlp->hdr);
-
-	refs = sift_span_make(dlp->ref_data + dlp->refs[g].off, dlp->refs[g].len);
+	dirty = sift_derived_list_dirty_view(cache, &dlp->hdr);
+	if (sift_lookup_deps_pruned(dlp, g, dirty, &refs_off, &corrupt))
+		return true;
+	if (corrupt)
+		goto damaged;
+	skip_unlisted_fk = dirty != NULL && dirty->lookup_unchanged && dirty->entity_exact;
+	refs = sift_span_make(dlp->ref_data + dlp->refs[g].off + refs_off, dlp->refs[g].len - refs_off);
 	while (sift_span_remaining(refs) != 0)
 	{
 		SiftDerivedListRef ref;
@@ -290,7 +340,7 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 		SiftDerivedLookupEntry scratch;
 		SiftDerivedLookupEntry *entry = NULL;
 		const SiftDerivedStr *attr;
-		SiftSpan bytes;
+		SiftSpan	bytes;
 
 		if (!sift_span_try_take(&refs, sizeof(ref), &bytes))
 			goto damaged;
@@ -305,9 +355,9 @@ sift_derived_list_refs_match(const SiftDerivedListPart *dlp, uint32 g, SiftDeriv
 				key.p[i + 1] = (const char *) sift_span_ptr(bytes);
 				key.len[i + 1] = ref.key_len[i];
 			}
-		/* An insert can fill a missing lookup, but cannot replace an existing unique entity. */
-		if (keyed && (!cache->inserted_entities || ref.out_len[0] != PG_UINT32_MAX) &&
-			!sift_conn_has(&cache->changed_entities, ref.fk))
+		/* An unkeyed insert can fill a missing lookup, but cannot replace an existing unique entity. */
+		if (skip_unlisted_fk && (!dirty->entity_unkeyed_add || ref.out_len[0] != PG_UINT32_MAX) &&
+			!sift_conn_has(&dirty->entity_ids, ref.fk))
 		{
 			for (int i = 0; i < dlp->hdr.n_out; i++)
 				if (ref.out_len[i] != PG_UINT32_MAX && !sift_span_try_take(&refs, ref.out_len[i], &bytes))

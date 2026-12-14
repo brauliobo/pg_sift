@@ -111,7 +111,10 @@ resolve_changes(Held *v, int n)
 	{
 		Held	   *prev = kept ? &v[kept - 1] : NULL;
 
-		if (prev && v[i].kind == SIFT_KJ_ADD && prev->kind == SIFT_KJ_CHG && v[i].tid &&
+		const uint32 vk = sift_kj_base_kind(v[i].kind);
+		const uint32 pk = prev ? sift_kj_base_kind(prev->kind) : 0;
+
+		if (prev && (vk == SIFT_KJ_ADD || vk == SIFT_KJ_INS) && pk == SIFT_KJ_CHG && v[i].tid &&
 			v[i].tid == prev->tid && v[i].index == prev->index && v[i].xid == prev->xid)
 			continue;
 		v[kept++] = v[i];
@@ -123,10 +126,10 @@ resolve_changes(Held *v, int n)
 		Held	   *prev = n ? &v[n - 1] : NULL;
 
 		if (prev && v[i].index == prev->index && v[i].xid == prev->xid && v[i].kind == prev->kind &&
-			(v[i].kind == SIFT_KJ_ADD || v[i].key == prev->key))
+			(sift_kj_base_kind(v[i].kind) == SIFT_KJ_ADD || v[i].key == prev->key))
 		{
 			prev->attrs |= v[i].attrs;
-			if (v[i].kind == SIFT_KJ_ADD)
+			if (sift_kj_base_kind(v[i].kind) == SIFT_KJ_ADD)
 				prev->key += v[i].key;
 		}
 		else
@@ -139,11 +142,11 @@ static bool
 already_changed(const SiftKeyJrnlPage *jp, int prior, const SiftKeyJrnlSummary *stats, const Held *rec)
 {
 	sift_phase_visit(sift_resource_id(col_journal_update, already_changed_visits, count));
-	if (!prior || rec->kind != SIFT_KJ_CHG || TransactionIdPrecedes(rec->xid, stats->min_xid) ||
+	if (!prior || sift_kj_base_kind(rec->kind) == SIFT_KJ_ADD || TransactionIdPrecedes(rec->xid, stats->min_xid) ||
 		TransactionIdFollows(rec->xid, stats->max_xid))
 		return false;
 	for (int i = prior - 1; i >= 0; i--)
-		if (jp->rec[i].xid == rec->xid && jp->rec[i].kind == SIFT_KJ_CHG && jp->rec[i].key == rec->key)
+		if (jp->rec[i].xid == rec->xid && jp->rec[i].kind == rec->kind && jp->rec[i].key == rec->key)
 			return true;
 	return false;
 }

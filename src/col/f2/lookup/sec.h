@@ -10,6 +10,7 @@
 #define SIFT_DERIVED_VERSION 1
 #define SIFT_DERIVED_LIST_BYPASS_ONLY UINT16_C(1)
 #define SIFT_DERIVED_LIST_REFS UINT16_C(2)
+#define SIFT_DERIVED_LIST_DEPS UINT16_C(4)
 
 /*
  * DLST v1: offsets are relative to this header. The optional predicate is SQL

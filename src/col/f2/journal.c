@@ -483,6 +483,12 @@ changed_attrs(TupleDesc desc, HeapTuple old, HeapTuple replacement)
 }
 
 void
+sift_f2_journal_hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
+{
+	hold(index, kind, key, tid, attrs);
+}
+
+void
 sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement)
 {
 	TupleDesc	desc = RelationGetDescr(heap);
@@ -491,24 +497,18 @@ sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, H
 	int64		k = 1;
 	uint64		attrs = changed_attrs(desc, old, replacement);
 	uint64		tid = replacement ? sift_f2_tid(&replacement->t_self) : 0;
+	uint32		tag = sift_f2_journal_capture_maps(heap, index, old, replacement, attrs);
 
 	if (isnull || sift_col_int_datum(TupleDescAttr(desc, att - 1)->atttypid, key, &k))
-		hold(index, isnull ? SIFT_KJ_ADD : SIFT_KJ_CHG, k, tid, attrs);
+		hold(index, isnull ? SIFT_KJ_ADD : sift_kj_make_kind(SIFT_KJ_CHG, tag), k, tid, attrs);
 	if (replacement && (attrs & sift_journal_attr(att)))
 	{
 		int64		next;
 
 		key = heap_getattr(replacement, att, desc, &isnull);
 		if (!isnull && sift_col_int_datum(TupleDescAttr(desc, att - 1)->atttypid, key, &next) && next != k)
-			hold(index, SIFT_KJ_CHG, next, 0, attrs);
+			hold(index, sift_kj_make_kind(SIFT_KJ_CHG, tag), next, 0, attrs);
 	}
-}
-
-void
-sift_f2_journal_added(Relation index, uint64 tid)
-{
-	if (sift_f2_journal_on(index))
-		hold(RelationGetRelid(index), SIFT_KJ_ADD, 1, tid, UINT64_MAX);
 }
 
 /* ---- making the journal ---- */
@@ -769,12 +769,25 @@ keys_unique(KeyList *l)
 	l->n = w;
 }
 
+SiftConnWhy
+sift_f2_journal_walk(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftJrnlRecFn fn, void *arg)
+{
+	SiftKeyJrnlHeader h = {0};
+	TransactionId from = InvalidTransactionId;
+	SiftConnWhy why = vouch(heap, index, stamp, snap, &h, &from);
+
+	if (why != SIFT_CONN_OK)
+		return why;
+	return walk(index, &h, from, true, fn, arg) ? SIFT_CONN_OK : SIFT_CONN_TRIMMED;
+}
+
 static void
 collect_keys(void *arg, const SiftKeyJrnlRec *rec)
 {
 	KeyList    *l = arg;
+	uint32		base = sift_kj_base_kind(rec->kind);
 
-	if (rec->kind != SIFT_KJ_CHG)
+	if (base != SIFT_KJ_CHG && base != SIFT_KJ_INS)
 		return;
 	if (l->limit == 0)
 	{
@@ -826,8 +839,12 @@ f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 static void
 count_rows(void *arg, const SiftKeyJrnlRec *rec)
 {
-	if (rec->kind == SIFT_KJ_ADD)
+	uint32		base = sift_kj_base_kind(rec->kind);
+
+	if (base == SIFT_KJ_ADD)
 		*(uint64 *) arg += rec->key;
+	else if (base == SIFT_KJ_INS)
+		*(uint64 *) arg += 1;
 }
 
 static uint64

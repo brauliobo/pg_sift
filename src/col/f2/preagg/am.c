@@ -17,6 +17,8 @@
 #include "col/f2/del/delvec_delta.h"
 #include "core/granule_rows.h"
 #include "col/f2/lookup/build.h"
+#include "col/f2/lookup/cache.h"
+#include "col/f2/lookup/deps.h"
 #include "col/f2/journal.h"
 #include "core/page_io.h"
 #include "core/memtrack.h"
@@ -201,6 +203,8 @@ typedef struct JournalEntry
 typedef struct SiftJournalVerdict
 {
 	HTAB *entries;
+	bool lookup_certified;
+	SiftConnStamp certified_lookup[2];
 } SiftJournalVerdict;
 
 SiftJournalVerdict *
@@ -214,9 +218,19 @@ sift_preagg_verdict(Relation index)
 
 	if (!opt || !opt->list_lookup)
 		return NULL;
-	cache = palloc_object(SiftJournalVerdict);
+	cache = palloc0_object(SiftJournalVerdict);
 	cache->entries = hash_create("sift lookup verdicts", 8, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	return cache;
+}
+
+void
+sift_preagg_verdict_certify(SiftJournalVerdict *verdict, bool certified, const SiftConnStamp stamps[2])
+{
+	if (verdict == NULL)
+		return;
+	verdict->lookup_certified = certified;
+	if (certified)
+		memcpy(verdict->certified_lookup, stamps, sizeof(verdict->certified_lookup));
 }
 
 bool
@@ -269,7 +283,12 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	if (sec == NULL)
 		SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
 	sift_part_read_section_prefix(index, part, sec, sizeof(lookup.hdr), &lookup.hdr);
-	if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
+	if (verdict != NULL && verdict->lookup_certified)
+	{
+		lookup.hdr.entity_stamp = verdict->certified_lookup[0];
+		lookup.hdr.lookup_stamp = verdict->certified_lookup[1];
+	}
+	else if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
 	{
 		lookup.hdr.entity_stamp = old->lookup_stamp[0];
 		lookup.hdr.lookup_stamp = old->lookup_stamp[1];
@@ -290,36 +309,83 @@ sift_preagg_index_source_current(Relation index, const SiftDerivedBase *base, co
 	return current;
 }
 
-bool
-sift_preagg_validate_lookup(Relation index, const SiftPreaggIndexSpec *spec,
-                            const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
+static bool
+base_part_deps_pruned(const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+					  const SiftDerivedSourcePart *source, const SiftDerivedLedger *ledger,
+					  SiftDerivedListBuildView *view)
 {
-	sift_phase_visit(sift_resource_id(col_derived_lineage, preagg_validate_lookup_visits, count));
+	SiftDerivedListCache *cache;
+	SiftDerivedListHdr hdr;
+	const SiftLookupDirtyView *dirty;
+	SiftPart   *bpart;
+	const SiftColRemap *remap;
+	int			fk_phys;
+	bool		pruned;
+
+	if (base == NULL || !ledger->lookup_certified || view == NULL || view->snapshot == NULL || view->cache_failed)
+		return false;
+	if (view->cache != NULL && view->cache->ncols == spec->plan.ncols)
+		cache = view->cache;
+	else
+	{
+		cache = sift_derived_cache_open(&spec->lookup, spec->plan.ncols, view, NULL,
+										view->cx ? view->cx : CurrentMemoryContext, NULL);
+		if (cache == NULL)
+		{
+			view->cache_failed = true;
+			return false;
+		}
+		if (view->cache == NULL)
+			view->cache = cache;
+	}
+	hdr = cache->h;
+	hdr.entity_stamp = ledger->certified_lookup[0];
+	hdr.lookup_stamp = ledger->certified_lookup[1];
+	dirty = sift_derived_list_dirty_view(cache, &hdr);
+	if (dirty == NULL || !dirty->lookup_unchanged || !dirty->entity_exact || dirty->entity_unkeyed_add)
+		return false;
+	if (dirty->entity_ids.n == 0)
+		return true;
+	bpart = sift_part_open_desc(base->rel, &source->part, source->part_id);
+	remap = base->store->host->build_col_remap != NULL ?
+		base->store->host->build_col_remap(base->store, base->rel, bpart, CurrentMemoryContext) : NULL;
+	fk_phys = remap != NULL ? remap->phys[cache->r.fk] : cache->r.fk;
+	pruned = sift_deps_base_part_pruned(base->rel, bpart, fk_phys, dirty);
+	return pruned;
+}
+
+static bool
+validate_part_records(Relation index, const SiftPreaggIndexSpec *spec,
+					  const SiftDerivedSourcePart *source, SiftDerivedBuild *build,
+					  bool base_pruned)
+{
+	sift_phase_visit(sift_resource_id(col_lookup_deps, validate_part_records_visits, count));
 	const SiftDerivedLedger *ledger = build->previous;
 	const uint64 gen = source->part.part_gen;
-	uint32 covered = 0;
-	int pos = sift_derived_lower(ledger, gen);
+	uint32		covered = 0;
+	int			pos = sift_derived_lower(ledger, gen);
 	SiftDerivedRecord record;
 
 	while (sift_derived_next_record(ledger, gen, &pos, &record))
 	{
-		bool current;
+		bool		current;
 
 		if (record.granule != covered || !preagg_reuse(index, source, &record) || !record.link.derived_gen)
 			return false;
+		if (base_pruned)
+		{
+			covered += sift_derived_granule_span(&record);
+			continue;
+		}
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup validation");
 		MemoryContext saved = MemoryContextSwitchTo(cx);
-		SiftPart *part = sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID);
+		SiftPart   *part = sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID);
 		SiftDerivedListPart *dlp = sift_derived_list_open(index, part);
-		bool stamps_current;
+		bool		stamps_current;
 
 		if (dlp == NULL)
 			SIFT_CORRUPT(index, "A lookup preaggregate part has no list header.");
-		if (record.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
-		{
-			dlp->hdr.entity_stamp = record.lookup_stamp[0];
-			dlp->hdr.lookup_stamp = record.lookup_stamp[1];
-		}
+		sift_derived_apply_lookup_cert(ledger, &record, &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 		current = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols, build->lookup_view, dlp, ledger->verdict, &stamps_current);
 		sift_derived_list_close(dlp);
 		MemoryContextSwitchTo(saved);
@@ -329,6 +395,20 @@ sift_preagg_validate_lookup(Relation index, const SiftPreaggIndexSpec *spec,
 		covered += sift_derived_granule_span(&record);
 	}
 	return covered == source->part.ngranules;
+}
+
+bool
+sift_preagg_validate_lookup(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
+							const SiftDerivedSourcePart *source, SiftDerivedBuild *build)
+{
+	sift_phase_visit(sift_resource_id(col_derived_lineage, preagg_validate_lookup_visits, count));
+	MemoryContext pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift lookup base prune");
+	MemoryContext saved = MemoryContextSwitchTo(pcx);
+	bool		base_pruned = base_part_deps_pruned(base, spec, source, build->previous, build->lookup_view);
+
+	MemoryContextSwitchTo(saved);
+	MemoryContextDelete(pcx);
+	return validate_part_records(index, spec, source, build, base_pruned);
 }
 
 void

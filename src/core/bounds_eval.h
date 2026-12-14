@@ -354,6 +354,26 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_lookup_alter_list_lookup_check_type_visits:
 		case SIFT_RESOURCE_col_lookup_alter_list_lookup_journal_alter_visits:
 		case SIFT_RESOURCE_col_lookup_alter_list_lookup_reset_visits:
+		case SIFT_RESOURCE_col_lookup_deps_add_spec_visits:
+		case SIFT_RESOURCE_col_lookup_deps_all_xids_covered_visits:
+		case SIFT_RESOURCE_col_lookup_deps_discover_specs_visits:
+		case SIFT_RESOURCE_col_lookup_deps_i64_vec_push_visits:
+		case SIFT_RESOURCE_col_lookup_deps_i64_vec_unique_visits:
+		case SIFT_RESOURCE_col_lookup_deps_map_specs_visits:
+		case SIFT_RESOURCE_col_lookup_deps_journal_added_visits:
+		case SIFT_RESOURCE_col_lookup_deps_journal_capture_maps_visits:
+		case SIFT_RESOURCE_col_lookup_deps_tuple_map_hash_visits:
+		case SIFT_RESOURCE_col_lookup_deps_bloom_may_match_visits:
+		case SIFT_RESOURCE_col_lookup_deps_deps_vec_push_visits:
+		case SIFT_RESOURCE_col_lookup_deps_range_overlaps_sorted_visits:
+		case SIFT_RESOURCE_col_lookup_deps_deps_base_part_pruned_visits:
+		case SIFT_RESOURCE_col_lookup_deps_gran_deps_finish_visits:
+		case SIFT_RESOURCE_col_lookup_deps_i64_sets_intersect_visits:
+		case SIFT_RESOURCE_col_lookup_deps_map_key_hash_visits:
+		case SIFT_RESOURCE_col_lookup_deps_sort_unique_i64_visits:
+		case SIFT_RESOURCE_col_lookup_deps_lookup_attrs_mask_visits:
+		case SIFT_RESOURCE_col_lookup_deps_dirty_view_visits:
+		case SIFT_RESOURCE_col_lookup_deps_validate_part_records_visits:
 		case SIFT_RESOURCE_col_pack_publish_pack_batch_visits:
 		case SIFT_RESOURCE_col_pack_publish_pack_bins_visits:
 		case SIFT_RESOURCE_col_pack_publish_swap_to_slots_visits:

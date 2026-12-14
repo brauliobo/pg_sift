@@ -119,7 +119,7 @@ sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_t
 	SiftStageBy by = sift_stage_by(GetCurrentTransactionId(), GetCurrentCommandId(true));
 
 	if (checkUnique != UNIQUE_CHECK_EXISTING)
-		sift_f2_journal_added(index, sift_f2_tid(heap_tid));
+		sift_f2_journal_added(index, heap, values, isnull, heap_tid);
 	by.unchanged = index_columns_kept(heap, indexUnchanged) && indexInfo->ii_Predicate == NIL;
 	if (checkUnique != UNIQUE_CHECK_NO && by.unchanged)
 		sift_f2_track_note_unchanged(index, heap_tid);

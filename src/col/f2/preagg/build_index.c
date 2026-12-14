@@ -302,11 +302,7 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 
 		if (dlp == NULL)
 			return (PackedPreaggSource) {0};
-		if (old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
-		{
-			dlp->hdr.entity_stamp = old->lookup_stamp[0];
-			dlp->hdr.lookup_stamp = old->lookup_stamp[1];
-		}
+		sift_derived_apply_lookup_cert(build->previous, old, &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 		source.lookup = dlp;
 		source.preagg = source.lookup->preagg;
 		source.lookup_current = sift_derived_list_stamps_current(build->previous->verdict, source.lookup,
@@ -357,11 +353,7 @@ try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const P
 
 		if (dlp == NULL)
 			return false;
-		if (reuse->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
-		{
-			dlp->hdr.entity_stamp = reuse->lookup_stamp[0];
-			dlp->hdr.lookup_stamp = reuse->lookup_stamp[1];
-		}
+		sift_derived_apply_lookup_cert(build->previous, reuse, &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 		ok = sift_derived_list_part_current(&spec->lookup, spec->plan.ncols, build->lookup_view, dlp,
 			build->previous->verdict, &stamps_current);
 		sift_derived_list_close(dlp);
@@ -371,12 +363,7 @@ try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const P
 	kept = *reuse;
 	kept.link.flags = (reuse->link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 		(record.link.flags & SIFT_DERIVED_UNSETTLED_DV) | SIFT_DERIVED_BATCH_DV;
-	if (spec->lookup.decl != NULL && !stamps_current)
-	{
-		kept.lookup_stamp[0] = build->lookup_view->stamps.stamp[0];
-		kept.lookup_stamp[1] = build->lookup_view->stamps.stamp[1];
-		kept.link.flags |= SIFT_DERIVED_LOOKUP_STAMPS;
-	}
+	(void) stamps_current;
 	sift_derived_append(build, &kept);
 	return true;
 }

@@ -243,7 +243,7 @@ quals_match(Relation index, const SiftDerivedListPart *dlp, List *actual)
 
 static SiftDerivedListPart *
 two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source,
-							const SiftPart *part, const SiftDerivedRecord *record)
+							const SiftPart *part, const SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
 	SiftDerivedListPart *dlp;
@@ -257,11 +257,8 @@ two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, 
 	dlp = sift_derived_list_open(source, part);
 	if (dlp == NULL)
 		return NULL;
-	if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)))
-	{
-		dlp->hdr.entity_stamp = record->lookup_stamp[0];
-		dlp->hdr.lookup_stamp = record->lookup_stamp[1];
-	}
+	sift_derived_apply_lookup_cert(stored != NULL ? &stored->ledger : NULL, record,
+								   &dlp->hdr.entity_stamp, &dlp->hdr.lookup_stamp);
 	bypass = !mapped || ext->mapped_raw_leaf < 0 ? -1 : sift_f2_offer_leaf(o, ext->mapped_raw_leaf);
 	h = &dlp->hdr;
 	/* The builder omits the section if any probed key has more than one match. */
@@ -644,7 +641,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	old = MemoryContextSwitchTo(ctx->payload_cx);
 	record = sift_preagg_bind_record(&ctx->bound_record, record);
 	part = record != NULL ? sift_part_open_desc(rel, &record->part, SIFT_DERIVED_PART_ID) : o->part;
-	derived = two_preagg_derived_bind_part(ctx, o, rel, part, record);
+	derived = two_preagg_derived_bind_part(ctx, o, rel, part, stored, record);
 	if (derived != NULL)
 		pp = derived->preagg;
 	else if (record == NULL || record->part.ngranules == o->part->hdr.ngranules ||

@@ -157,9 +157,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		(void) sift_dv_refresh_desc(base->rel, &source.part);
 		rows += source.part.nrows;
 		source.reuse = covered && previous != NULL && sift_derived_source_current(index, NULL, ops, previous, &source, old);
-		source.validated = !source.reuse && build->lookup_view && covered && old != NULL &&
-			ops->reuse_part(index, &source, old) && sift_preagg_validate_lookup(index, spec, &source, build);
-		source.reuse |= source.validated;
+		source.reuse = source.reuse || (build->lookup_view && covered && old != NULL &&
+			ops->reuse_part(index, &source, old) && sift_preagg_validate_lookup(index, base, spec, &source, build));
 		if (!source.reuse)
 		{
 			dirty_total++;
@@ -311,6 +310,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	if (ops->finish != NULL &&
 		(!more || !building || ops->kind != SIFT_AM_PREAGG || ((const SiftPreaggIndexSpec *) spec)->granularity != SIFT_PREAGG_GLOBAL))
 		ops->finish(index, spec, previous, build);
+	if (!more && build->lookup_view != NULL)
+		build->ledger.lookup_certified = (memcpy(build->ledger.certified_lookup, build->lookup_view->stamps.stamp, sizeof(build->ledger.certified_lookup)), true);
 	sift_derived_list_view_end(build->lookup_view);
 	build->lookup_view = NULL;
 #ifdef SIFT_TESTING
@@ -676,9 +677,11 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 					if (!same || previous.header.derived_state == SIFT_DERIVED_BUILDING)
 						header->derived_state = SIFT_DERIVED_BUILDING;
 				}
+				bool		cert_changed = sift_derived_cert_changed(&build->ledger, &previous);
+
 				records_same = same && header->derived_state == previous.header.derived_state &&
 					header->link_mode == previous.header.link_mode && sift_derived_same_records(&build->ledger, &previous);
-				changed = !records_same ||
+				changed = !records_same || cert_changed ||
 					memcmp(&build->ledger.resume, &previous.resume, sizeof(previous.resume)) != 0 ||
 					(header->synced_base_manifest_version != previous.header.synced_base_manifest_version &&
 					 (ops->build != NULL || !populate || previous.header.derived_state != SIFT_DERIVED_READY));
@@ -701,6 +704,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 						has_superseded = sift_scope_am_replay_lineage(heap, index, base, build, &superseded);
 					SIFT_CRASH_POINT_IF(ops->kind == SIFT_AM_PROJ && (previous.n > 0 || previous.header.derived_state == SIFT_DERIVED_BUILDING), f2_proj_refresh_post_p1_pre_p2);
 					sift_progress_build_phase("write", 1);
+					if (records_same && cert_changed && previous.keyed)
+						build->ledger.input = previous.input;
 					sift_derived_ledger_write(index, &build->ledger, &previous, &build->guard);
 					if (has_superseded)
 						sift_scope_am_release_superseded(index, &superseded, &build->ledger.records[0].part);

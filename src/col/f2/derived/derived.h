@@ -95,6 +95,8 @@ typedef struct SiftDerivedLedger
 	bool directory;
 	bool keyed;
 	bool has_dv;
+	bool lookup_certified;
+	SiftConnStamp certified_lookup[2];
 	SiftDerivedWatermark validated;
 	SiftDerivedResumeCursor resume;
 	SiftDerivedEpoch *epochs;
@@ -139,7 +141,6 @@ typedef struct SiftDerivedSourcePart
 	uint32      part_id;
 	bool        patched;
 	bool        reuse;
-	bool        validated;
 } SiftDerivedSourcePart;
 
 extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDerivedBase *base,
@@ -239,6 +240,7 @@ extern bool sift_derived_scope_root(Relation index, const SiftColMetaPageData *m
 extern void sift_derived_ledger_read(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *ledger, bool header_only);
 extern uint64 sift_derived_ledger_write_cost(Relation index, const SiftDerivedLedger *previous);
 extern void sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts);
+extern bool sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev);
 extern bool sift_derived_next_record(const SiftDerivedLedger *ledger, uint64 gen, int *pos, SiftDerivedRecord *record);
 extern const SiftDerivedRecord *sift_derived_record(const SiftDerivedLedger *ledger, uint64 src_gen);
 extern const SiftDerivedRecord *sift_derived_granule_record(const SiftDerivedLedger *ledger, uint64 src_gen, uint32 g);
@@ -276,5 +278,21 @@ extern SiftDerivedSourcePart sift_derived_source_part(Relation base, const struc
 extern bool sift_derived_track_col_delta(Relation index, const SiftDerivedOps *ops,
 										 const SiftDerivedLinkHeader *header);
 extern bool sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base, bool populate, const IndexInfo *info, SiftMaintStep *step);
+
+static inline void
+sift_derived_apply_lookup_cert(const SiftDerivedLedger *ledger, const SiftDerivedRecord *record,
+							   SiftConnStamp *entity_stamp, SiftConnStamp *lookup_stamp)
+{
+	if (ledger != NULL && ledger->lookup_certified)
+	{
+		*entity_stamp = ledger->certified_lookup[0];
+		*lookup_stamp = ledger->certified_lookup[1];
+	}
+	else if (record != NULL && (record->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | (UINT32_C(1) << 9))))
+	{
+		*entity_stamp = record->lookup_stamp[0];
+		*lookup_stamp = record->lookup_stamp[1];
+	}
+}
 
 #endif

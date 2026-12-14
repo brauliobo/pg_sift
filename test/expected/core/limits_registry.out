@@ -640,6 +640,26 @@ col.lookup.alter|list_lookup_check_type.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_journal_alter.visits|count|observed|col_lookup/alter
 col.lookup.alter|list_lookup_reset.visits|count|observed|col_lookup/alter
 col.lookup.alter|old_lookup_dependency.visits|count|observed|col_lookup/alter
+col.lookup.deps|add_spec.visits|count|observed|col_lookup/deps
+col.lookup.deps|all_xids_covered.visits|count|observed|col_lookup/deps
+col.lookup.deps|bloom_may_match.visits|count|observed|col_lookup/deps
+col.lookup.deps|deps_base_part_pruned.visits|count|observed|col_lookup/deps
+col.lookup.deps|deps_vec_push.visits|count|observed|col_lookup/deps
+col.lookup.deps|dirty_view.visits|count|observed|col_lookup/deps
+col.lookup.deps|discover_specs.visits|count|observed|col_lookup/deps
+col.lookup.deps|gran_deps_finish.visits|count|observed|col_lookup/deps
+col.lookup.deps|i64_sets_intersect.visits|count|observed|col_lookup/deps
+col.lookup.deps|i64_vec_push.visits|count|observed|col_lookup/deps
+col.lookup.deps|i64_vec_unique.visits|count|observed|col_lookup/deps
+col.lookup.deps|journal_added.visits|count|observed|col_lookup/deps
+col.lookup.deps|journal_capture_maps.visits|count|observed|col_lookup/deps
+col.lookup.deps|lookup_attrs_mask.visits|count|observed|col_lookup/deps
+col.lookup.deps|map_key_hash.visits|count|observed|col_lookup/deps
+col.lookup.deps|map_specs.visits|count|observed|col_lookup/deps
+col.lookup.deps|range_overlaps_sorted.visits|count|observed|col_lookup/deps
+col.lookup.deps|sort_unique_i64.visits|count|observed|col_lookup/deps
+col.lookup.deps|tuple_map_hash.visits|count|observed|col_lookup/deps
+col.lookup.deps|validate_part_records.visits|count|observed|col_lookup/deps
 col.lookup.validation|validation_cache.visits|count|observed|col_lookup/validation
 col.ordered.spill|ord_spill.visits|count|observed|col_ordered/spill
 col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
@@ -1060,7 +1080,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(688 rows)
+(708 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1345,6 +1365,26 @@ col.lookup.alter|list_lookup_check_type.visits|count|
 col.lookup.alter|list_lookup_journal_alter.visits|count|
 col.lookup.alter|list_lookup_reset.visits|count|
 col.lookup.alter|old_lookup_dependency.visits|count|
+col.lookup.deps|add_spec.visits|count|
+col.lookup.deps|all_xids_covered.visits|count|
+col.lookup.deps|bloom_may_match.visits|count|
+col.lookup.deps|deps_base_part_pruned.visits|count|
+col.lookup.deps|deps_vec_push.visits|count|
+col.lookup.deps|dirty_view.visits|count|
+col.lookup.deps|discover_specs.visits|count|
+col.lookup.deps|gran_deps_finish.visits|count|
+col.lookup.deps|i64_sets_intersect.visits|count|
+col.lookup.deps|i64_vec_push.visits|count|
+col.lookup.deps|i64_vec_unique.visits|count|
+col.lookup.deps|journal_added.visits|count|
+col.lookup.deps|journal_capture_maps.visits|count|
+col.lookup.deps|lookup_attrs_mask.visits|count|
+col.lookup.deps|map_key_hash.visits|count|
+col.lookup.deps|map_specs.visits|count|
+col.lookup.deps|range_overlaps_sorted.visits|count|
+col.lookup.deps|sort_unique_i64.visits|count|
+col.lookup.deps|tuple_map_hash.visits|count|
+col.lookup.deps|validate_part_records.visits|count|
 col.lookup.validation|validation_cache.visits|count|
 col.ordered.spill|ord_spill.visits|count|
 col.pack.publish|pack_batch.visits|count|
@@ -1765,7 +1805,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(688 rows)
+(708 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

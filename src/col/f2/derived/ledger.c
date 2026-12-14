@@ -191,6 +191,8 @@ read_ledger(Relation index, const SiftColMetaPageData *meta, SiftDerivedLedger *
 	if (meta->common.compat_flags & SIFT_F21_PREAGG_GRANULE_DIR)
 	{
 		sift_derived_dir_read(index, meta, ledger, header_only, NULL);
+		if (ledger->verdict != NULL)
+			sift_preagg_verdict_certify(ledger->verdict, ledger->lookup_certified, ledger->certified_lookup);
 		return;
 	}
 	if (n > MaxAllocSize / sizeof(*ledger->records))
@@ -494,6 +496,14 @@ ledger_has_lookup_refs(const SiftDerivedLedger *ledger)
 	return false;
 }
 
+bool
+sift_derived_cert_changed(const SiftDerivedLedger *next, const SiftDerivedLedger *prev)
+{
+	return next->lookup_certified != prev->lookup_certified ||
+		(next->lookup_certified &&
+		 memcmp(next->certified_lookup, prev->certified_lookup, sizeof(prev->certified_lookup)) != 0);
+}
+
 void
 sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const SiftDerivedLedger *previous, SiftUncommittedGuard *parts)
 {
@@ -729,14 +739,7 @@ sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedS
 	SiftDerivedRecord item;
 
 	while (sift_derived_next_record(previous, s->part.part_gen, pos, &item))
-	{
-		if (s->validated)
-		{
-			memcpy(item.lookup_stamp, build->lookup_view->stamps.stamp, sizeof(item.lookup_stamp));
-			item.link.flags |= SIFT_DERIVED_LOOKUP_STAMPS;
-		}
 		sift_derived_append(build, &item);
-	}
 	if (s->reuse)
 		sift_derived_progress_rows(build, s->part.nrows);
 }

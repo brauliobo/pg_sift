@@ -25,8 +25,52 @@
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
 
+#define SIFT_KJ_KIND_MASK	0xFFU
+#define SIFT_KJ_SPEC_SHIFT	8
+#define SIFT_KJ_SPEC_MASK	0xFFFFFFU
+#define SIFT_KJ_MULTI_SPEC	0xFFFFFFU
+#define SIFT_KJ_MAP_SPECS_MAX 8
+
 #define SIFT_KJ_CHG			1				/* a version of the row of the key was ended */
-#define SIFT_KJ_ADD			2				/* key is the number of rows inserted */
+#define SIFT_KJ_ADD			2				/* key is the number of rows inserted (unknown key) */
+#define SIFT_KJ_INS			3				/* a row with integer key was inserted */
+#define SIFT_KJ_MAP			4				/* key is a 64-bit composite mapping key hash */
+#define SIFT_KJ_MAP_COV		5				/* xid captured composite mapping keys for spec_sig */
+
+static inline uint32
+sift_kj_base_kind(uint32 kind)
+{
+	return kind & SIFT_KJ_KIND_MASK;
+}
+
+static inline uint32
+sift_kj_spec_sig(uint32 kind)
+{
+	return (kind >> SIFT_KJ_SPEC_SHIFT) & SIFT_KJ_SPEC_MASK;
+}
+
+static inline uint32
+sift_kj_make_kind(uint32 base, uint32 spec_sig)
+{
+	return (base & SIFT_KJ_KIND_MASK) | ((spec_sig & SIFT_KJ_SPEC_MASK) << SIFT_KJ_SPEC_SHIFT);
+}
+
+typedef struct SiftJournalMapSpec
+{
+	AttrNumber	lk_attr;
+	AttrNumber	key[2];
+	uint32		sig;
+} SiftJournalMapSpec;
+
+typedef struct SiftJournalDirty
+{
+	bool		ok;
+	bool		unchanged;
+	bool		has_unkeyed_add;
+	bool		map_exact;
+	SiftConnKeys keys;
+	SiftConnKeys map_hashes;
+} SiftJournalDirty;
 
 typedef struct SiftKeyJrnlHeader
 {
@@ -105,11 +149,16 @@ extern void sift_f2_journal_enable(Relation heap, Relation index);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
+extern void sift_f2_journal_hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs);
 extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement);
-extern void sift_f2_journal_added(Relation index, uint64 tid);
+extern void sift_f2_journal_added(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer heap_tid);
 /* Writes what the transaction holds (at its commit and before it reads a journal) */
 extern void sift_f2_journal_flush(void);
 extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);
+extern uint32 sift_f2_journal_capture_maps(Relation heap, Oid index, HeapTuple old, HeapTuple replacement, uint64 attrs);
+typedef void (*SiftJrnlRecFn) (void *arg, const SiftKeyJrnlRec *rec);
+extern SiftConnWhy sift_f2_journal_walk(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftJrnlRecFn fn, void *arg);
+extern SiftConnWhy sift_f2_journal_dirty(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint64 attrs, uint32 spec_sig, SiftJournalDirty *out);
 
 /* VACUUM and maintenance: drops the records of aborted transactions and those older than SIFT_KJ_AGE_MAX, raising the trim first */
 extern bool sift_f2_journal_trim(Relation index);
