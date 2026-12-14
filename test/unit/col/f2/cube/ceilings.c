@@ -661,7 +661,7 @@ test_h7_64bit_emit_offsets(void)
 		.tail_off = ys.tail_off, .tail_len = (uint64) ys.tail.len, .tail = ys.tail.data
 	};
 	m.l2_year = (SiftScopeSection) {.len = yw.len, .read = sparse_section_read, .arg = &ysp};
-	SIFT_CHECK(sift_scope_key_year_cube(&m, 1, yt1.e[0].year, &got));
+	SIFT_CHECK(sift_scope_key_year_cube(&m, 1, yt1.e[0].year, true, &got));
 	SIFT_CHECKF(got.row_count == 7 && (int64) got.leaf[0].sum == 77,
 				"H7: year cube past 4 GiB mismatch (%llu/%lld)",
 				(unsigned long long) got.row_count, (long long) got.leaf[0].sum);
@@ -682,12 +682,12 @@ test_h7_64bit_emit_offsets(void)
 		.tail_off = es.tail_off, .tail_len = (uint64) es.tail.len, .tail = es.tail.data
 	};
 	m.excl = (SiftScopeSection) {.len = ew.len, .read = sparse_section_read, .arg = &esp};
-	SIFT_CHECK(sift_scope_excl_cube(&m, 1, SIFT_SCOPE_NO_MONTH, &got));
+	SIFT_CHECK(sift_scope_excl_cube(&m, 1, SIFT_SCOPE_NO_MONTH, true, &got));
 	SIFT_CHECKF(got.row_count == 7 && (int64) got.leaf[0].sum == 77,
 				"H7: excl all cube past 4 GiB mismatch (%llu/%lld)",
 				(unsigned long long) got.row_count, (long long) got.leaf[0].sum);
 	sift_scube_free(&got);
-	SIFT_CHECK(sift_scope_excl_cube(&m, 1, 202504, &got));
+	SIFT_CHECK(sift_scope_excl_cube(&m, 1, 202504, true, &got));
 	SIFT_CHECKF(got.row_count == 7 && (int64) got.leaf[0].sum == 77,
 				"H7: excl month cube past 4 GiB mismatch (%llu/%lld)",
 				(unsigned long long) got.row_count, (long long) got.leaf[0].sum);

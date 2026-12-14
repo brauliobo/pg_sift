@@ -504,8 +504,8 @@ verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 bas
 		/* Yearly cubes */
 		for (int32 yr = base_yr; yr < base_yr + 5; yr++)
 		{
-			SIFT_CHECKF(sift_scope_key_year_cube(&a, k, yr, &c1) &&
-						sift_scope_key_year_cube(&b, k, yr, &c2) &&
+			SIFT_CHECKF(sift_scope_key_year_cube(&a, k, yr, true, &c1) &&
+						sift_scope_key_year_cube(&b, k, yr, true, &c2) &&
 						sift_scube_equal(&c1, &c2),
 						"%s: key %u year %d cube mismatch", label, k, yr);
 			sift_scube_free(&c1);
@@ -525,20 +525,20 @@ verify_full_parity(const RawBuf *serial_buf, const RawBuf *merged_buf, int32 bas
 			verify_days_at_once(&b, k, lo_day, lo_day + 45, false, label);
 		}
 		/* DUAL_EXCL: all-time, year, month, dayrange, ring_excl_mask */
-		SIFT_CHECKF(sift_scope_excl_cube(&a, k, SIFT_SCOPE_NO_MONTH, &c1) &&
-					sift_scope_excl_cube(&b, k, SIFT_SCOPE_NO_MONTH, &c2) &&
+		SIFT_CHECKF(sift_scope_excl_cube(&a, k, SIFT_SCOPE_NO_MONTH, true, &c1) &&
+					sift_scope_excl_cube(&b, k, SIFT_SCOPE_NO_MONTH, true, &c2) &&
 					sift_scube_equal(&c1, &c2),
 					"%s: key %u excl all-time mismatch", label, k);
 		sift_scube_free(&c1);
 		sift_scube_free(&c2);
-		SIFT_CHECKF(sift_scope_excl_year_cube(&a, k, base_yr + 2, &c1) &&
-					sift_scope_excl_year_cube(&b, k, base_yr + 2, &c2) &&
+		SIFT_CHECKF(sift_scope_excl_year_cube(&a, k, base_yr + 2, true, &c1) &&
+					sift_scope_excl_year_cube(&b, k, base_yr + 2, true, &c2) &&
 					sift_scube_equal(&c1, &c2),
 					"%s: key %u excl year mismatch", label, k);
 		sift_scube_free(&c1);
 		sift_scube_free(&c2);
-		SIFT_CHECKF(sift_scope_excl_cube(&a, k, base_mo + 15, &c1) &&
-					sift_scope_excl_cube(&b, k, base_mo + 15, &c2) &&
+		SIFT_CHECKF(sift_scope_excl_cube(&a, k, base_mo + 15, true, &c1) &&
+					sift_scope_excl_cube(&b, k, base_mo + 15, true, &c2) &&
 					sift_scube_equal(&c1, &c2),
 					"%s: key %u excl month mismatch", label, k);
 		sift_scube_free(&c1);

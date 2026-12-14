@@ -67,14 +67,14 @@ sift_agg_scope_key_count(const ScopePlan *p, const Aggref *a)
 }
 
 bool
-sift_agg_scope_member_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
+sift_agg_scope_distinct_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 {
 	Aggref		plain = *a;
 	SiftAggKind kind;
 	const Node *arg;
 	const Var  *v;
 	int			col;
-	int			meas = 0;
+	int			slot = 0;
 	int			fclause = 0;
 
 	plain.aggfilter = NULL;
@@ -83,10 +83,21 @@ sift_agg_scope_member_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 	arg = sift_agg_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr);
 	v = arg != NULL && IsA(arg, Var) ? (const Var *) arg : NULL;
 	col = v != NULL ? sift_agg_scope_index_col(p, v) : -1;
-	if (col <= 0 || col != p->layout.member_col ||
+	if (col <= 0 ||
 		(type_is_collatable(exprType(arg)) && OidIsValid(a->inputcollid) && !get_collation_isdeterministic(a->inputcollid)))
 		return false;
-	if (a->aggfilter != NULL)
+	if (col != p->layout.member_col)
+	{
+		SiftScopeLayoutDimKind dim_kind;
+
+		if (a->aggfilter != NULL || p->spec.map_each || p->leaf != NULL)
+			return false;
+		slot = sift_agg_scope_scalar_dim(p, arg, &dim_kind);
+		if (slot < 0)
+			return false;
+		fclause = SCOPE_FCLAUSE_DIST_DIM;
+	}
+	else if (a->aggfilter != NULL)
 	{
 		const Node *flt = sift_agg_strip_relabel((Node *) a->aggfilter);
 		const NullTest *nt;
@@ -96,12 +107,12 @@ sift_agg_scope_member_count(ScopePlan *p, const Aggref *a, SiftAggCall *g)
 		nt = (const NullTest *) flt;
 		if (nt->nulltesttype != IS_NOT_NULL || nt->argisrow)
 			return false;
-		meas = sift_agg_scope_measure_of(p, (const Expr *) sift_agg_strip_relabel((Node *) nt->arg));
-		if (meas < 0)
+		slot = sift_agg_scope_measure_of(p, (const Expr *) sift_agg_strip_relabel((Node *) nt->arg));
+		if (slot < 0)
 			return false;
 		fclause = SCOPE_FCLAUSE_DIST_NOTNULL;
 	}
-	*g = (SiftAggCall) {.kind = SAGG_COUNT_DISTINCT,.arg = {.attno = meas,.typid = v->vartype},.restype = a->aggtype,.fclause = fclause};
+	*g = (SiftAggCall) {.kind = SAGG_COUNT_DISTINCT,.arg = {.attno = slot,.typid = v->vartype},.restype = a->aggtype,.fclause = fclause};
 	return true;
 }
 

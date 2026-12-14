@@ -448,8 +448,8 @@ run_one_key_reuse(int64 touch_key, const char *label)
 		SIFT_CHECK(c_p.row_count == c_f.row_count && c_p.leaf[0].sum == c_f.leaf[0].sum);
 		sift_scube_free(&c_p);
 		sift_scube_free(&c_f);
-		SIFT_CHECK(sift_scope_key_year_cube(&m2, k, 2024, &c_p));
-		SIFT_CHECK(sift_scope_key_year_cube(&m2_ref, k, 2024, &c_f));
+		SIFT_CHECK(sift_scope_key_year_cube(&m2, k, 2024, true, &c_p));
+		SIFT_CHECK(sift_scope_key_year_cube(&m2_ref, k, 2024, true, &c_f));
 		SIFT_CHECK(c_p.row_count == c_f.row_count && c_p.leaf[0].sum == c_f.leaf[0].sum);
 		sift_scube_free(&c_p);
 		sift_scube_free(&c_f);

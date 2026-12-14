@@ -601,25 +601,6 @@ sift_scope_node_hits_any(const SiftScopeMeta *m, const SiftScopeL1Node *n, const
 	return false;
 }
 
-static bool
-cube_at_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, bool dim_bins, SiftScopeCubeAcc *out)
-{
-	char	   *owned;
-	bool		ok;
-
-	if (!sift_scope_bytes_fit(s, off, len))
-		return false;
-	ok = sift_scube_read_needs(sift_scope_bytes_view(s, off, len, &owned), len, out, distinct, dim_bins);
-	if (owned != NULL)
-		pfree(owned);
-	return ok;
-}
-
-static inline bool cube_at(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeAcc *out)
-{
-	return cube_at_needs(s, off, len, true, true, out);
-}
-
 /* The cell of month in a directory of nmonths cells at off in s */
 static bool
 month_cell(const SiftScopeSection *s, uint64 off, uint32 nmonths, int32 month, SiftScopeMonthCell *cell)
@@ -651,8 +632,8 @@ sift_scope_key_cube_needs(const SiftScopeMeta *m, const SiftScopeL2Root *r, int3
 	SiftScopeMonthCell c;
 
 	if (month == SIFT_SCOPE_NO_MONTH)
-		return cube_at_needs(s, (r->flags & SIFT_L2_REL_OFF) != 0 ? base : (uint64) r->all_cube_off, r->all_cube_len, distinct, dim_bins, out);
-	return month_cell(s, base + r->month_dir_off, r->nmonths, month, &c) && cube_at_needs(s, cbase + c.cube_off, c.cube_len, distinct, dim_bins, out);
+		return sift_scube_read_needs(s, (r->flags & SIFT_L2_REL_OFF) != 0 ? base : (uint64) r->all_cube_off, r->all_cube_len, distinct, dim_bins, out);
+	return month_cell(s, base + r->month_dir_off, r->nmonths, month, &c) && sift_scube_read_needs(s, cbase + c.cube_off, c.cube_len, distinct, dim_bins, out);
 }
 
 bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out) { return sift_scope_key_cube_needs(m, r, month, true, true, out); }
@@ -665,8 +646,8 @@ sift_scope_node_cube_needs(const SiftScopeMeta *m, const SiftScopeL1Node *n, int
 	SiftScopeMonthCell c;
 
 	if (month == SIFT_SCOPE_NO_MONTH)
-		return cube_at_needs(&m->l1, base + n->all_cube_off, n->all_cube_len, distinct, dim_bins, out);
-	return month_cell(&m->l1, base + n->month_dir_off, n->nmonths, month, &c) && cube_at_needs(&m->l1, cbase + c.cube_off, c.cube_len, distinct, dim_bins, out);
+		return sift_scube_read_needs(&m->l1, base + n->all_cube_off, n->all_cube_len, distinct, dim_bins, out);
+	return month_cell(&m->l1, base + n->month_dir_off, n->nmonths, month, &c) && sift_scube_read_needs(&m->l1, cbase + c.cube_off, c.cube_len, distinct, dim_bins, out);
 }
 
 bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out) { return sift_scope_node_cube_needs(m, n, month, true, true, out); }
@@ -679,7 +660,7 @@ sift_scope_slice_cube_needs(const SiftScopeMeta *m, uint32 slice_id, bool distin
 	if (slice_id >= m->hdr.nl0_slices)
 		return false;
 	slice = sift_scope_slice_at(m, slice_id, &(SiftScopeL0SliceEntry) {0});
-	return cube_at_needs(&m->l0, sift_scope_l0_cube_off(m, slice_id, slice), slice->cube_len, distinct, dim_bins, out);
+	return sift_scube_read_needs(&m->l0, sift_scope_l0_cube_off(m, slice_id, slice), slice->cube_len, distinct, dim_bins, out);
 }
 
 bool sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc *out) { return sift_scope_slice_cube_needs(m, slice_id, true, true, out); }
@@ -725,7 +706,7 @@ sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 }
 
 bool
-sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out)
+sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, bool distinct, SiftScopeCubeAcc *out)
 {
 	uint32		cnt,
 				lo = 0,
@@ -742,7 +723,7 @@ sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, Sif
 			SiftScopeMonthCell cell;
 
 			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r), sizeof(cell), &cell);
-			return sift_scope_year_of(cell.month_id) == year && sift_scope_key_cube(m, r, cell.month_id, out);
+			return sift_scope_year_of(cell.month_id) == year && sift_scope_key_cube_needs(m, r, cell.month_id, distinct, true, out);
 		}
 	}
 	if (m->l2_year.len == 0 || !footer_read(&m->l2_year, &cnt, &pool, sizeof(SiftScopeYearCell), &off, NULL) || cnt == 0)
@@ -755,7 +736,7 @@ sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, Sif
 
 		sift_scope_bytes_read(&m->l2_year, off + (uint64) mid * sizeof(cell), sizeof(cell), &cell);
 		if (cell.key_ord == key_ord && cell.year == year)
-			return cube_at(&m->l2_year, cell.cube_off, cell.cube_len, out);
+			return sift_scube_read_needs(&m->l2_year, cell.cube_off, cell.cube_len, distinct, true, out);
 		if (cell.key_ord < key_ord || (cell.key_ord == key_ord && cell.year < year))
 			lo = mid + 1;
 		else
@@ -899,7 +880,7 @@ excl_find_cell(const SiftScopeMeta *m, uint64 base, uint32 n, Size size, Size ke
 }
 
 bool
-sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftScopeCubeAcc *out)
+sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, bool distinct, SiftScopeCubeAcc *out)
 {
 	SiftScopeExclFooter ft;
 	SiftScopeExclKey ek;
@@ -908,14 +889,14 @@ sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftSc
 	if (!excl_find_key(m, key_ord, &ft, &ek))
 		return false;
 	if (month == SIFT_SCOPE_NO_MONTH)
-		return cube_at(&m->excl, ek.all_off, ek.all_len, out);
+		return sift_scube_read_needs(&m->excl, ek.all_off, ek.all_len, distinct, true, out);
 	return excl_find_cell(m, ft.months_off + (uint64) ek.month_dir_off * sizeof(mc), ek.nmonths, sizeof(mc),
 						  offsetof(SiftScopeExclMonthCell, month_id), month, &mc) &&
-		cube_at(&m->excl, mc.cube_off, mc.cube_len, out);
+		sift_scube_read_needs(&m->excl, mc.cube_off, mc.cube_len, distinct, true, out);
 }
 
 bool
-sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out)
+sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, bool distinct, SiftScopeCubeAcc *out)
 {
 	SiftScopeExclFooter ft;
 	SiftScopeExclKey ek;
@@ -924,7 +905,7 @@ sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, Si
 	return excl_find_key(m, key_ord, &ft, &ek) &&
 		excl_find_cell(m, ft.years_off + (uint64) ek.year_dir_off * sizeof(yc), ek.nyears, sizeof(yc),
 					   offsetof(SiftScopeYearCell, year), year, &yc) &&
-		cube_at(&m->excl, yc.cube_off, yc.cube_len, out);
+		sift_scube_read_needs(&m->excl, yc.cube_off, yc.cube_len, distinct, true, out);
 }
 
 bool

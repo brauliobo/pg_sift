@@ -423,10 +423,10 @@ verify_decoded_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int32 base
 			}
 		}
 		for (int32 yr = base_yr; yr <= base_yr + 1; yr++)
-			check_cube_eq(sift_scope_key_year_cube(a, k, yr, &c1), &c1, sift_scope_key_year_cube(b, k, yr, &c2), &c2, label, "Year", k);
+			check_cube_eq(sift_scope_key_year_cube(a, k, yr, true, &c1), &c1, sift_scope_key_year_cube(b, k, yr, true, &c2), &c2, label, "Year", k);
 		check_cube_eq(sift_scope_key_dayrange_cube(a, k, d0 + 10, d0 + 190, &c1), &c1, sift_scope_key_dayrange_cube(b, k, d0 + 10, d0 + 190, &c2), &c2, label, "Day", k);
-		check_cube_eq(sift_scope_excl_cube(a, k, SIFT_SCOPE_NO_MONTH, &c1), &c1, sift_scope_excl_cube(b, k, SIFT_SCOPE_NO_MONTH, &c2), &c2, label, "Excl", k);
-		check_cube_eq(sift_scope_excl_year_cube(a, k, base_yr, &c1), &c1, sift_scope_excl_year_cube(b, k, base_yr, &c2), &c2, label, "ExclY", k);
+		check_cube_eq(sift_scope_excl_cube(a, k, SIFT_SCOPE_NO_MONTH, true, &c1), &c1, sift_scope_excl_cube(b, k, SIFT_SCOPE_NO_MONTH, true, &c2), &c2, label, "Excl", k);
+		check_cube_eq(sift_scope_excl_year_cube(a, k, base_yr, true, &c1), &c1, sift_scope_excl_year_cube(b, k, base_yr, true, &c2), &c2, label, "ExclY", k);
 		check_cube_eq(sift_scope_excl_dayrange_cube(a, k, d0, d0 + 300, &c1), &c1, sift_scope_excl_dayrange_cube(b, k, d0, d0 + 300, &c2), &c2, label, "ExclD", k);
 	}
 }
@@ -634,7 +634,7 @@ test_520_key_parity(void)
 				   sift_scope_l2_find(&mb, 1000 + 128, &tmp) == NULL &&
 				   sift_scope_l2_find(&mb, 1000 + 519, &tmp) == NULL);
 		SIFT_CHECK(sift_scope_l2_find(&mb, 1000 + 3, &tmp) != NULL &&
-				   !sift_scope_excl_cube(&mb, sift_scope_root_ordinal(&mb, &tmp), SIFT_SCOPE_NO_MONTH, &ec));
+				   !sift_scope_excl_cube(&mb, sift_scope_root_ordinal(&mb, &tmp), SIFT_SCOPE_NO_MONTH, true, &ec));
 		for (int64 ent = 1; ent <= 25; ent++)
 		{
 			int64		h1[4], h2[4];

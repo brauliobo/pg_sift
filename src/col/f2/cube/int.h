@@ -13,6 +13,8 @@
 #include "col/f2/cube/meta.h"
 #include "col/f2/cube/leaf_f8.h"
 
+extern bool sift_scube_read_needs(const SiftScopeSection *s, uint64 off, uint32 len, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
+
 static inline int64
 sift_scube_dim_key(const SiftScopeDictMap *map, uint32 d, int64 v)
 {

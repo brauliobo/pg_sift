@@ -270,7 +270,7 @@ sift_scope_key_gross_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, cons
 		SiftScopeCubeAcc ex;
 		uint32		ord = sift_scope_root_ordinal(m, r);
 
-		if (ord != UINT32_MAX && sift_scope_excl_cube(m, ord, q->month, &ex))
+		if (ord != UINT32_MAX && sift_scope_excl_cube(m, ord, q->month, q->distinct, &ex))
 		{
 			if (have)
 			{

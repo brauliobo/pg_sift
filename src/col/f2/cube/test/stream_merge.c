@@ -786,7 +786,7 @@ check_dual_excl_meta(TCheck *t, const TWorld *w, const SiftScopeMeta *m, SiftSco
 				sift_scube_free(&got);
 			}
 			{
-				bool		eg = sift_scope_excl_cube(m, ord, SIFT_SCOPE_NO_MONTH, &got);
+				bool		eg = sift_scope_excl_cube(m, ord, SIFT_SCOPE_NO_MONTH, true, &got);
 
 				TCHK(t, eg == has_excl, "%s: key %lld excl all-time presence", label, (long long) key);
 				if (eg && has_excl)
@@ -817,7 +817,7 @@ check_dual_excl_meta(TCheck *t, const TWorld *w, const SiftScopeMeta *m, SiftSco
 				if (gh)
 					sift_scube_free(&got);
 
-				gh = sift_scope_excl_cube(m, ord, mo, &got);
+				gh = sift_scope_excl_cube(m, ord, mo, true, &got);
 				TCHK(t, (em != NULL) == gh, "%s: key %lld month %d excl presence", label, (long long) key, mo);
 				if (em != NULL && gh)
 					TCHK(t, sift_scube_equal(&got, em), "%s: key %lld month %d excl cube differs", label, (long long) key, mo);

@@ -94,6 +94,21 @@ sift_f2_scope_dist_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMo
 		*val_out = 0;
 		return true;
 	}
+	if (a->fclause == SCOPE_FCLAUSE_DIST_DIM)
+	{
+		const bool	dict = a->arg.typid == TEXTOID || a->arg.typid == VARCHAROID;
+		const int64 null_key = dict ? SIFT_SCOPE_DIM_DICT_NULL : SIFT_SCOPE_DIM_NULL;
+		bool		has_null;
+
+		if (m >= c->shape.ndims || c->dim[m].overflow ||
+			(dict && sift_scube_group(c, m, SIFT_SCOPE_DIM_DICT_UNSEEN) != NULL))
+			return false;
+		has_null = sift_scube_group(c, m, null_key) != NULL;
+		if (has_null && a->arg.typid == INT8OID)
+			return false;
+		*val_out = c->dim[m].ngroups - has_null;
+		return true;
+	}
 	if (sp->by_member)
 	{
 		if (a->fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
@@ -681,7 +696,7 @@ bool
 sift_f2_scope_has_agg_kind(const ScopeSpec *sp, bool distinct)
 {
 	for (int j = 0; j < sp->naggs; j++)
-		if (distinct ? sp->agg[j].kind == SAGG_COUNT_DISTINCT : (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX))
+		if (distinct ? sp->agg[j].kind == SAGG_COUNT_DISTINCT && sp->agg[j].fclause != SCOPE_FCLAUSE_DIST_DIM : (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX))
 			return true;
 	return false;
 }

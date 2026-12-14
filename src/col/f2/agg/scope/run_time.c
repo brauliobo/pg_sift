@@ -349,14 +349,14 @@ read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *r
 			*inexact = true;
 			return false;
 		}
-		if (grain == SCOPE_GRAIN_YEAR && bk_whole && !sp->has_dim_usage && sc->nchanged == 0 && !p->any_dirty && !p->need_summary_excl &&
+		if (grain == SCOPE_GRAIN_YEAR && bk_whole && sp->dim_mask == 0 && sc->nchanged == 0 && !p->any_dirty && !p->need_summary_excl &&
 			sc->meta.l2_year.len > 0 && key_ord != UINT32_MAX)
 		{
 			SiftScopeCubeAcc c;
 
-			if (sift_scope_key_year_cube(&sc->meta, key_ord, bk, &c))
+			if (sift_scope_key_year_cube(&sc->meta, key_ord, bk, q.distinct, &c))
 				take_cube(&acc, &have, &c, !q.distinct);
-			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube(&sc->meta, key_ord, bk, &c))
+			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube(&sc->meta, key_ord, bk, q.distinct, &c))
 				take_cube(&acc, &have, &c, !q.distinct);
 			if (sc->entity.added_cube != NULL &&
 				sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11), &c))
@@ -395,7 +395,7 @@ read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *r
 				}
 				if (!has)
 					continue;
-				if ((!sp->has_dim_usage && !q.distinct) || sift_f2_scope_flat_need(&q))
+				if (sift_f2_scope_flat_need(&q))
 					sift_scube_flatten_leaves(&c);
 				if (have)
 				{
@@ -640,7 +640,7 @@ read_days_or_weeks(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *
 
 	if (w->empty)
 		return true;
-	if (q.distinct || sp->has_dim_usage || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
+	if (q.distinct || sp->dim_mask != 0 || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
 		return false;
 	if (!w->ranged || !w->has_lo || w->hi_max)
 	{

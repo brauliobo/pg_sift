@@ -147,7 +147,7 @@ compile_agg(ScopePlan *p, Aggref *written)
 		g.arg = (SiftAggCol) {.attno = m,.typid = INT8OID};
 		g.fclause = bmask + 1;
 	}
-	else if (sift_agg_scope_member_count(p, a, &g))
+	else if (sift_agg_scope_distinct_count(p, a, &g))
 		;
 	else if (a->aggfilter != NULL)
 	{
@@ -415,13 +415,25 @@ order_like_target(ScopePlan *p, const PathTarget *target)
 }
 
 static bool
-grain_distinct_ok(const ScopePlan *p)
+grain_distinct_ok(ScopePlan *p)
 {
 	const ScopeTimeGrain g = p->spec.by_month ? sift_agg_scope_expr_grain((const Node *) p->month_expr) : SCOPE_GRAIN_MONTH;
 
-	for (int j = 0; (g == SCOPE_GRAIN_DAY || g == SCOPE_GRAIN_WEEK) && j < p->spec.naggs; j++)
-		if (p->spec.agg[j].kind == SAGG_COUNT_DISTINCT)
+	for (int j = 0; j < p->spec.naggs; j++)
+	{
+		const SiftAggCall *a = &p->spec.agg[j];
+
+		if (a->kind != SAGG_COUNT_DISTINCT)
+			continue;
+		if (g == SCOPE_GRAIN_DAY || g == SCOPE_GRAIN_WEEK)
 			return false;
+		if (a->fclause == SCOPE_FCLAUSE_DIST_DIM)
+		{
+			if (p->spec.has_dim_usage || p->spec.by_member || p->spec.nkey_rel_groups > 0)
+				return false;
+			p->spec.dim_mask |= UINT32_C(1) << a->arg.attno;
+		}
+	}
 	return true;
 }
 

@@ -752,7 +752,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 			p->has_map_distinct_id = true;
 		return true;
 	}
-	if (sift_agg_scope_member_count(p, a, g))
+	if (sift_agg_scope_distinct_count(p, a, g))
 	{
 		if (g->fclause != 0)
 			return false;

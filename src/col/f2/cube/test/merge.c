@@ -213,8 +213,8 @@ check_like_serial(TCheck *t, TWorld *w, const SiftScopeMeta *s, const SiftScopeM
 			SiftScopeCubeAcc ca,
 						cb;
 			const int32 y = sift_scope_year_of(mo);
-			bool		ha = sift_scope_key_year_cube(s, k, y, &ca),
-						hb = sift_scope_key_year_cube(m, k, y, &cb);
+			bool		ha = sift_scope_key_year_cube(s, k, y, true, &ca),
+						hb = sift_scope_key_year_cube(m, k, y, true, &cb);
 
 			TCHK(t, ha == hb && (!ha || sift_scube_equal(&ca, &cb)), "%s: key %lld year %d differs", label, (long long) a->scope_key, y);
 			if (ha)

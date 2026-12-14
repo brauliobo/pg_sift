@@ -512,7 +512,7 @@ sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
 
 			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r) + (Size) i * sizeof(cell), sizeof(cell), &cell);
 			put_cube(&d, m, r, cell.month_id);
-			if (sift_scope_key_year_cube(m, k, sift_scope_year_of(cell.month_id), &c))
+			if (sift_scope_key_year_cube(m, k, sift_scope_year_of(cell.month_id), true, &c))
 			{
 				sift_scube_write(&d, &c);
 				sift_scube_free(&c);

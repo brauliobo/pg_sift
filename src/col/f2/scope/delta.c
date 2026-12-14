@@ -413,9 +413,9 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 				if (m->l2_year.len > 0 && cur == yr_d0 && w_dhi >= yr_d1)
 				{
 					SIFT_XS_ADD(years, 1);
-					if (sift_scope_key_year_cube(m, key_ord, yr, &c))
+					if (sift_scope_key_year_cube(m, key_ord, yr, qq.distinct, &c))
 						fold_into(out, &have, &c);
-					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_year_cube(m, key_ord, yr, &c))
+					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_year_cube(m, key_ord, yr, qq.distinct, &c))
 						fold_into(out, &have, &c);
 					cur = yr_d1 + 1;
 				}
@@ -424,7 +424,7 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 					SIFT_XS_ADD(months, 1);
 					if (sift_scope_key_cube_needs(m, r, m_id, qq.distinct, qq.dim_bins, &c))
 						fold_into(out, &have, &c);
-					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_cube(m, key_ord, m_id, &c))
+					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_cube(m, key_ord, m_id, qq.distinct, &c))
 						fold_into(out, &have, &c);
 					cur = mo_d1 + 1;
 				}

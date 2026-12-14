@@ -437,13 +437,15 @@ patch_header(StringInfo b, void (*fn) (SiftScopeCubeHeader *h))
 
 /* The cube as a build without zstd writes it: its payload as one LZ4 block */
 static void
-as_lz4(StringInfo out, const StringInfoData *cube)
+legacy_lz4(StringInfo out, const StringInfoData *cube)
 {
 	SiftScopeCubeHeader h;
 	Size		cap;
 	char	   *packed;
 
 	memcpy(&h, cube->data, sizeof(h));
+	h.flags &= ~SIFT_SCUBE_DSET_FRAME;
+	h.raw_len = cube->len - sizeof(h);
 	cap = sift_colz_bound(SIFT_CC_ALG_LZ4, h.raw_len);
 	packed = palloc(cap);
 	h.comp_len = (uint32) sift_colz_compress(SIFT_CC_ALG_LZ4, 0, cube->data + sizeof(h), h.raw_len, packed, cap);
@@ -679,7 +681,7 @@ scope_scenario_cubewire(TCheck *t)
 	TCHK(t, refused(&tiny, unknown_flag) && refused(&big, unknown_flag), "an unknown flag is refused");
 	TCHK(t, refused(&tiny, lz4_flag), "the compressed flag on a cube that is not is refused");
 	TCHK(t, refused(&big, huge_raw) && refused(&tiny, huge_raw), "a length that no bytes could fill is refused");
-	as_lz4(&lz4big, &big);
+	legacy_lz4(&lz4big, &big);
 	TCHK(t, lz4big.len < big.len && sift_scube_read(lz4big.data, lz4big.len, &back) && sift_scube_equal(&back, &all), "the LZ4 form of a cube reads back as it was");
 	sift_scube_free(&back);
 	TCHK(t, refused(&lz4big, short_raw) && refused(&lz4big, zero_comp) && refused(&big, zero_comp), "lengths that do not fit each other are refused");
@@ -742,7 +744,7 @@ scope_scenario_cubewire(TCheck *t)
 		initStringInfo(&bbuf);
 		sift_scube_write(&bbuf, &ba);
 		TCHK(t, wire_flag(&bbuf, SIFT_SCUBE_DIM_BINS), "dim_bins sets SIFT_SCUBE_DIM_BINS on wire");
-		TCHK(t, sift_scube_read_needs(bbuf.data, bbuf.len, &bb, false, true) && bb.shape.dim_bins && sift_scube_equal(&bb, &ba),
+		TCHK(t, sift_scube_read_bytes(bbuf.data, bbuf.len, &bb, false, true) && bb.shape.dim_bins && sift_scube_equal(&bb, &ba),
 			 "dim_bins wire round-trip matches bin counts per group");
 		{
 			const SiftScopeGroup *g10 = sift_scube_group(&bb, 0, 10);
@@ -753,7 +755,7 @@ scope_scenario_cubewire(TCheck *t)
 				 "dim 10 bin counts match (<100, =100, mid, =250, >250)");
 		}
 		sift_scube_free(&bb);
-		TCHK(t, sift_scube_read_needs(bbuf.data, bbuf.len, &bb, false, false) && !bb.shape.dim_bins && sift_shape_nbins(&bb.shape) == 0,
+		TCHK(t, sift_scube_read_bytes(bbuf.data, bbuf.len, &bb, false, false) && !bb.shape.dim_bins && sift_shape_nbins(&bb.shape) == 0,
 			 "dim_bins read gating skips GroupBins in RAM when not needed");
 		sift_scube_free(&bb);
 		sift_scube_merge(&ba, &bn, NULL);

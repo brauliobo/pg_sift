@@ -441,7 +441,7 @@ measure_refresh_peak(uint32 nkeys, uint32 nmonths, SiftScopeBuildStats *build_st
 		SIFT_CHECK(live_c.leaf[0].sum == (SiftCI128) nmonths * (k + 10));
 		sift_scube_free(&live_c);
 
-		SIFT_CHECK(sift_scope_excl_cube(&new_m, k, SIFT_SCOPE_NO_MONTH, &excl_c));
+		SIFT_CHECK(sift_scope_excl_cube(&new_m, k, SIFT_SCOPE_NO_MONTH, true, &excl_c));
 		SIFT_CHECKF(excl_c.row_count == nmonths, "key %u excl rows %llu != %u",
 					k + 1, (unsigned long long) excl_c.row_count, nmonths);
 		SIFT_CHECK(excl_c.leaf[0].sum == (SiftCI128) nmonths * (k + 100));
@@ -681,8 +681,8 @@ check_scope_parity(const SiftScopeMeta *a, const SiftScopeMeta *b, int64 key, co
 	}
 	if (a->hdr.flags & SIFT_SMETA_DUAL_EXCL)
 	{
-		bool ea = sift_scope_excl_cube(a, 0, SIFT_SCOPE_NO_MONTH, &ca);
-		bool eb = sift_scope_excl_cube(b, 0, SIFT_SCOPE_NO_MONTH, &cb);
+		bool ea = sift_scope_excl_cube(a, 0, SIFT_SCOPE_NO_MONTH, true, &ca);
+		bool eb = sift_scope_excl_cube(b, 0, SIFT_SCOPE_NO_MONTH, true, &cb);
 
 		SIFT_CHECK(ea == eb);
 		if (ea)

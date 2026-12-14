@@ -447,8 +447,8 @@ check_full_parity(const SiftScopeMeta *ref, const SiftScopeMeta *got, bool check
 		/* Year cubes (2020..2024) */
 		for (int32 yr = 2020; yr <= 2024; yr++)
 		{
-			bool		ha = sift_scope_key_year_cube(ref, k, yr, &ca);
-			bool		hb = sift_scope_key_year_cube(got, k, yr, &cb);
+			bool		ha = sift_scope_key_year_cube(ref, k, yr, true, &ca);
+			bool		hb = sift_scope_key_year_cube(got, k, yr, true, &cb);
 
 			SIFT_CHECKF(ha == hb && (!ha || sift_scube_equal(&ca, &cb)),
 						"key %lld year %d cube differs", (long long) a->scope_key, yr);
@@ -477,8 +477,8 @@ check_full_parity(const SiftScopeMeta *ref, const SiftScopeMeta *got, bool check
 
 		/* Excl: all-time, months, years, dayrange, ring mask */
 		{
-			bool		ha = sift_scope_excl_cube(ref, k, SIFT_SCOPE_NO_MONTH, &ca);
-			bool		hb = sift_scope_excl_cube(got, k, SIFT_SCOPE_NO_MONTH, &cb);
+			bool		ha = sift_scope_excl_cube(ref, k, SIFT_SCOPE_NO_MONTH, true, &ca);
+			bool		hb = sift_scope_excl_cube(got, k, SIFT_SCOPE_NO_MONTH, true, &cb);
 
 			SIFT_CHECKF(ha == hb && (!ha || sift_scube_equal(&ca, &cb)),
 						"key %lld excl all-time differs", (long long) a->scope_key);
@@ -493,8 +493,8 @@ check_full_parity(const SiftScopeMeta *ref, const SiftScopeMeta *got, bool check
 					"key %lld excl months list differs (%u/%u)", (long long) a->scope_key, nem_a, nem_b);
 		for (uint32 i = 0; i < Min(nem_a, nem_b); i++)
 		{
-			bool		ha = sift_scope_excl_cube(ref, k, em_a[i], &ca);
-			bool		hb = sift_scope_excl_cube(got, k, em_b[i], &cb);
+			bool		ha = sift_scope_excl_cube(ref, k, em_a[i], true, &ca);
+			bool		hb = sift_scope_excl_cube(got, k, em_b[i], true, &cb);
 
 			SIFT_CHECKF(ha == hb && (!ha || sift_scube_equal(&ca, &cb)),
 						"key %lld excl month %d differs", (long long) a->scope_key, em_a[i]);
@@ -509,8 +509,8 @@ check_full_parity(const SiftScopeMeta *ref, const SiftScopeMeta *got, bool check
 			pfree(em_b);
 		for (int32 yr = 2020; yr <= 2024; yr++)
 		{
-			bool		ha = sift_scope_excl_year_cube(ref, k, yr, &ca);
-			bool		hb = sift_scope_excl_year_cube(got, k, yr, &cb);
+			bool		ha = sift_scope_excl_year_cube(ref, k, yr, true, &ca);
+			bool		hb = sift_scope_excl_year_cube(got, k, yr, true, &cb);
 
 			SIFT_CHECKF(ha == hb && (!ha || sift_scube_equal(&ca, &cb)),
 						"key %lld excl year %d differs", (long long) a->scope_key, yr);
@@ -656,7 +656,7 @@ test_lz4_merge_perf(void)
 		one_root = sift_scope_root_at(&one_meta, 0, &(SiftScopeL2Root) {0});
 		SIFT_CHECKF(one_meta.hdr.nkeys == 1 && one_root->l1_count == MP_NSRC, "uncoalesced join expected %u nodes, got %u", MP_NSRC, one_root->l1_count);
 		SIFT_CHECKF(one_root->row_count == ref_root->row_count && one_root->nmonths == ref_root->nmonths, "uncoalesced join root mismatch");
-		SIFT_CHECKF(sift_scope_excl_cube(&one_meta, 0, SIFT_SCOPE_NO_MONTH, &ex) && ex.row_count > 0, "uncoalesced join excl missing");
+		SIFT_CHECKF(sift_scope_excl_cube(&one_meta, 0, SIFT_SCOPE_NO_MONTH, true, &ex) && ex.row_count > 0, "uncoalesced join excl missing");
 		sift_scope_meta_close(&one_meta);
 		pfree(one_out.data);
 	}

@@ -346,6 +346,7 @@ TESTING_REGRESS += agg/scope/day_buckets_gone_rows
 TESTING_REGRESS += agg/scope/dayblock_and_batch_io
 TESTING_REGRESS += agg/scope/deletes_heard_guard
 TESTING_REGRESS += agg/scope/dim_summary_compose
+TESTING_REGRESS += agg/scope/distinct_frames
 TESTING_REGRESS += agg/scope/exact_share
 TESTING_REGRESS += agg/scope/group_key
 TESTING_REGRESS += agg/scope/join_unnest_cost

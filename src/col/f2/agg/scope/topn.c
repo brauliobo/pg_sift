@@ -101,7 +101,7 @@ excl_time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root)
 	uint64		ex_rows,
 				in_years = 0;
 
-	if (key_ord == UINT32_MAX || !sift_scope_excl_cube(&sc->meta, key_ord, SIFT_SCOPE_NO_MONTH, &ex))
+	if (key_ord == UINT32_MAX || !sift_scope_excl_cube(&sc->meta, key_ord, SIFT_SCOPE_NO_MONTH, false, &ex))
 		return true;
 	ex_rows = ex.row_count;
 	if (ex_rows == 0)
@@ -125,7 +125,7 @@ excl_time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root)
 			{
 				SiftScopeCubeAcc yc;
 
-				if (sift_scope_excl_year_cube(&sc->meta, key_ord, yr, &yc))
+				if (sift_scope_excl_year_cube(&sc->meta, key_ord, yr, false, &yc))
 				{
 					in_years += yc.row_count;
 					sift_scube_free(&yc);
@@ -146,7 +146,7 @@ excl_time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root)
 		{
 			SiftScopeCubeAcc mc;
 
-			if (sift_scope_excl_cube(&sc->meta, key_ord, em[i], &mc))
+			if (sift_scope_excl_cube(&sc->meta, key_ord, em[i], false, &mc))
 			{
 				in_m += mc.row_count;
 				sift_scube_free(&mc);

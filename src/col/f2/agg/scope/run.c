@@ -487,7 +487,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		if (!sift_f2_scope_read_cube(sc, root, key, *q, w, &c, &st->inexact))
 			continue;
 		st->merged_keys += c.row_count > 0;
-		if (!st->spec->has_dim_usage && !q->distinct)
+		if (sift_f2_scope_flat_need(q))
 			sift_scube_flatten_leaves(&c);
 		if (any)
 		{
