@@ -346,7 +346,7 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 
 	if (sc == NULL)
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("index \"%s\" has no summary for scope %d", RelationGetRelationName(rel), PG_GETARG_INT32(1))));
-	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu chunks_packed=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d parallel=%d workers=%d fused=%d declined=%d reread_granules=%lld fused_sources=%d merge_peak_bytes=%lld sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu",
+	t = cstring_to_text(psprintf("keys=%u parts=%u granules=%llu flags=%x rings=%u bytes=%llu chunks_packed=%llu refreshes=%d/%d/%d combined=%d prebuilt=%d/%d/%d parallel=%d workers=%d fused=%d declined=%d reread_granules=%lld fused_sources=%d merge_peak_bytes=%lld sections=l0:%llu l1:%llu topk:%llu monthmap:%llu l2:%llu keydir:%llu dict:%llu route:%llu pair_ckpt_v2:%llu member_postings:%llu",
 								 sc->meta.hdr.nkeys, sc->meta.hdr.nparts,
 								 (unsigned long long) sc->meta.hdr.total_granules, sc->meta.hdr.flags, sc->meta.ntopk_rings, (unsigned long long) sc->meta.len,
 								 (unsigned long long) chunks_packed(&sc->meta),
@@ -358,7 +358,8 @@ sift_test_f2_scope_info(PG_FUNCTION_ARGS)
 								 sift_f2_scope_refreshes.fused_sources, (long long) sift_f2_scope_refreshes.merge_peak_bytes,
 								 (unsigned long long) sc->meta.l0.len, (unsigned long long) sc->meta.l1.len, (unsigned long long) sc->meta.topk.len,
 								 (unsigned long long) sc->meta.monthmap.len, (unsigned long long) sc->meta.l2.len, (unsigned long long) sc->meta.keydir.len,
-								 (unsigned long long) sc->meta.dict.len, (unsigned long long) sc->meta.ent_route.len));
+								 (unsigned long long) sc->meta.dict.len, (unsigned long long) sc->meta.ent_route.len,
+								 (unsigned long long) sc->meta.pair_ckpt_v2.len, (unsigned long long) sc->meta.member_postings.len));
 	sift_f2_scope_close(sc);
 	index_close(rel, NoLock);
 	PG_RETURN_TEXT_P(t);
@@ -535,6 +536,8 @@ sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
 	}
 	put_section(&d, &m->ent_route);
 	put_section(&d, &m->member_keys);
+	put_section(&d, &m->pair_ckpt_v2);
+	put_section(&d, &m->member_postings);
 	put_section(&d, &m->entity_month);
 	if (!pg_md5_hash(d.data, d.len, hex, &err))
 		elog(ERROR, "could not compute the digest of the summary: %s", err);

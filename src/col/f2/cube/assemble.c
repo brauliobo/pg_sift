@@ -19,6 +19,7 @@
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/mpost.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/probe.h"
@@ -260,7 +261,7 @@ em_old_keys(const SiftRefreshJob *job, int64 e, int64 **keys, uint32 *nkeys, uin
 	const uint32 before = *nkeys;
 	int64		kbuf[32];
 
-	if (old->member_keys.len > 0)
+	if (old->pair_ckpt_v2.len > 0 || old->member_keys.len > 0)
 	{
 		uint32		nk = sift_scope_member_keys(old, e, kbuf, lengthof(kbuf));
 		int64	   *big = nk > lengthof(kbuf) ? palloc(sizeof(int64) * nk) : kbuf;
@@ -286,7 +287,7 @@ em_old_keys(const SiftRefreshJob *job, int64 e, int64 **keys, uint32 *nkeys, uin
 				pfree(big);
 		}
 	}
-	if (old->member_keys.len == 0 && old->ent_route.len == 0 && job->pairs != NULL && !i64_in_sorted(job->changed, job->nchanged, e))
+	if (old->pair_ckpt_v2.len == 0 && old->member_keys.len == 0 && old->ent_route.len == 0 && job->pairs != NULL && !i64_in_sorted(job->changed, job->nchanged, e))
 	{
 		SiftScopeOwners it = sift_spm_owners(job->pairs, e);
 		uint32		ord;
@@ -942,7 +943,12 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 			else
 				em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 		}
+		SiftScopePool mp_pool = {0};
+
+		sift_scpool_init(&mp_pool, CurrentMemoryContext, pool_inline);
+		sift_mpost_refresh_merge(old, &fresh, job, &mp_pool, &em.member_postings);
 		sift_emit_stream_finish(st, &em);
+		sift_scpool_close(&mp_pool);
 		if (track_pcontrib)
 			sift_pcw_close(&pcw);
 		if (have_em_pool)

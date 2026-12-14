@@ -901,6 +901,8 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	b->stats.granules++;
 	if (h.nrows > 0 && (b->spec.flags & SIFT_SMETA_CLUSTERED_PP))
 		note_homes(b, src, gidx, &h);
+	if (b->mpost.active && (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi)))
+		sift_mpost_note_granule(&b->mpost, b->cur_part_id, gidx, &h, src, (b->spec.flags & SIFT_SMETA_CLUSTERED_PP) ? &b->homes : NULL, b->caller);
 	nlive = live_rows(b, &h);
 	if (h.nrows == 0 || (nlive == 0 && !dual))
 		b->stats.skipped++;

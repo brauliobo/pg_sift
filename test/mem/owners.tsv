@@ -3868,7 +3868,6 @@ col/f2/cube/refresh.c	allocate*3 loop	sift_scope_refresh_combined
 col/f2/cube/refresh.c	allocate*3 loop*3	plan_dirty_key plan_key
 col/f2/cube/refresh.c	allocate*3 loop*6	keys_touched
 col/f2/cube/refresh.c	allocate*4 loop*3	plan_combined_key
-col/f2/cube/refresh.c	allocate*5 loop*9	granules_hit
 col/f2/cube/refresh.c	loop	free_hits in_ranges mark_member_keys member_key_lower needs_part_compaction remap_gidx union_sorted
 col/f2/cube/refresh.c	loop*2	free_plans remap_member_mask
 col/f2/cube/ring_io.c	allocate	pack_block sift_scope_topk_open_blocks

@@ -12,6 +12,7 @@
 #include "storage/buffile.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/mpost.h"
 #include "col/f2/cube/l1_meas.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/wire.h"
@@ -215,6 +216,7 @@ struct SiftScopeBuild
 	uint32		depth[SIFT_SCOPE_TOPK_RINGS_CAP];	/* the rows each ring keeps for a key */
 	const SiftTopKOrder *ring_order;	/* NULL: the parts are in the order of the object */
 	SiftHomeSet homes;			/* the entity runs of the granule in hand and the homes of every entity so far (a scope clustered by primary key) */
+	SiftMpostAcc mpost;			/* partition-local physical member postings */
 	SiftEntityMonthAcc *em;		/* shared per-entity monthly summary accumulator */
 	MemoryContextCallback reset_cb;
 	MemoryContextCallback run_cb;

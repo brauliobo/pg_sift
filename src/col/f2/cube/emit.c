@@ -11,6 +11,7 @@
 #include "common/hashfn.h"
 
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/opt_stream.h"
@@ -569,6 +570,15 @@ emit_buf_section(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint
 	resetStringInfo(buf);
 }
 
+static void
+sift_emit_stream_sec(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, uint16 tag, const SiftScopeSection *sec)
+{
+	uint64		s = sift_emit_begin_section(out, dir, nsec, tag);
+
+	sift_scope_stream_range(out, sec, 0, sec->len);
+	sift_emit_end_section(out, dir, nsec, s);
+}
+
 void
 sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec, const SiftEmit *em,
 						SiftScopeMetaHeader *hdr, uint32 nkeys, uint32 nnodes,
@@ -697,11 +707,12 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 
 	if (em->pairs != NULL)
 	{
-		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_MEMBER_KEYS);
-		sift_ent_route_write_pairs(out, em->pairs, hdr->max_part_gen);
+		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2);
+		sift_pck2_write_pairs(out, em->pairs);
 		sift_emit_end_section(out, dir, nsec, s);
 	}
-
+	if (em->member_postings.len > 0)
+		sift_emit_stream_sec(out, dir, nsec, SEC_SCOPE_MEMBER_POSTINGS, &em->member_postings);
 	if (em->part_contrib.len > 0)
 	{
 		if (has_owners)

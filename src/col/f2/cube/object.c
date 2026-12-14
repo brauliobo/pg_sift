@@ -15,6 +15,8 @@
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/opt_stream.h"
+#include "col/f2/cube/mpost.h"
+#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/wire.h"
 
 /* ---------------------------------------------------------------------------
@@ -250,6 +252,15 @@ sift_scope_meta_open_ex(SiftScopeMeta *m, const char *base, uint64 len, uint32 f
 	return sift_scope_meta_open_range(m, &(SiftScopeSection) {.p = base,.len = len}, flags);
 }
 
+static bool
+open_opt_sec(const SiftScopeSection *obj, uint64 dir_off, const SiftScopeSecEntry *dir, uint32 nsec,
+			 uint16 tag, SiftScopeSection *out, bool lazy, uint64 min_len, bool (*chk) (const SiftScopeSection *))
+{
+	if (!section_find(obj, dir_off, dir, nsec, tag, out))
+		return true;
+	return lazy ? out->len >= min_len : chk(out);
+}
+
 bool
 sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32 flags)
 {
@@ -308,8 +319,9 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		(!(m->hdr.flags & SIFT_SMETA_CLUSTERED_PP) ||
 		 (lazy ? m->ent_route.len < sizeof(SiftEntRouteHeader) : !sift_ent_route_check(&m->ent_route))))
 		return false;
-	if (section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MEMBER_KEYS, &m->member_keys) &&
-		(lazy ? m->member_keys.len < sizeof(SiftEntRouteHeader) : !sift_ent_route_check(&m->member_keys)))
+	if (!open_opt_sec(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MEMBER_KEYS, &m->member_keys, lazy, sizeof(SiftEntRouteHeader), sift_ent_route_check) ||
+		!open_opt_sec(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_PAIR_CKPT_V2, &m->pair_ckpt_v2, lazy, sizeof(SiftPairCkptV2Hdr), sift_pck2_check) ||
+		!open_opt_sec(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_MEMBER_POSTINGS, &m->member_postings, lazy, sizeof(SiftMemberPostHdr), sift_mpost_check))
 		return false;
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_DAYBLOCKS, &m->dayblocks);
 	(void) section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_L2_YEAR, &m->l2_year);

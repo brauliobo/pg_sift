@@ -1062,6 +1062,7 @@ typedef enum SiftBoundRole
 	X(limit_rows) \
 	X(members) \
 	X(offset_rows) \
+	X(pairs) \
 	X(participants) \
 	X(partitions) \
 	X(pool_grant) \

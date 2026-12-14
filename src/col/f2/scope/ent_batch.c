@@ -206,7 +206,7 @@ route_want_slots(SiftF2ScopeParts *p, const int64 *members, uint32 n)
 	if (m == NULL || p->n == 0)
 		return NULL;
 	use_ent_route = m->ent_route.len > 0 && sift_scope_ent_route_gen(m, &rgen);
-	use_member_keys = !use_ent_route && m->member_keys.len > 0;
+	use_member_keys = !use_ent_route && (m->pair_ckpt_v2.len > 0 || m->member_keys.len > 0);
 	if (!use_ent_route && !use_member_keys)
 		return NULL;
 	for (uint32 i = 0; i < n; i++)

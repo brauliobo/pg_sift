@@ -1,0 +1,569 @@
+/*
+ * col/f2/cube/mpost.c - partition-local physical member postings writer (SEC_SCOPE_MEMBER_POSTINGS, 0x0420).
+ *
+ * Each base partition stores independently decodable 256-member blocks with delta-varint member IDs
+ * and either delta-varint granule runs [(granule_delta, run_len - 1)] or a dense bitmap when smaller.
+ * Partitions exceeding the per-partition storage budget degrade explicitly to a COARSE range fence.
+ */
+#include "core/host.h"
+#include "core/bounds.h"
+
+#include "core/cmp.h"
+#include "col/f2/cube/mpost.h"
+#include "col/f2/cube/part_contrib.h"
+#include "col/f2/cube/wire.h"
+
+#define MPOST_PART_BUDGET(ng)	Min((uint64) (16U << 20), Max((uint64) 65536, (uint64) (ng) * 512))
+
+static const SiftMpostCoarse *find_coarse(const SiftMpostAcc *a, uint64 part_id);
+
+static int
+mpost_rec_cmp(const void *a, const void *b)
+{
+	const SiftMpostRec *x = a,
+			   *y = b;
+
+	if (x->part_id != y->part_id)
+		return x->part_id < y->part_id ? -1 : 1;
+	if (x->member != y->member)
+		return x->member < y->member ? -1 : 1;
+	return (x->gidx > y->gidx) - (x->gidx < y->gidx);
+}
+
+void
+sift_mpost_init(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget)
+{
+	memset(a, 0, sizeof(*a));
+	a->active = true;
+	a->mcxt = mcxt;
+	a->rec_limit = 65536;
+	sift_scsort_init(&a->recs, mcxt, budget, sizeof(SiftMpostRec), mpost_rec_cmp, true);
+}
+
+void
+sift_mpost_close(SiftMpostAcc *a)
+{
+	if (!a->active)
+		return;
+	sift_scsort_close(&a->recs);
+	if (a->coarse != NULL)
+		pfree(a->coarse);
+	memset(a, 0, sizeof(*a));
+}
+
+void
+sift_mpost_close_files(SiftMpostAcc *a, void (*close_file) (BufFile *volatile *))
+{
+	if (!a->active)
+		return;
+	close_file(&a->recs.pool[0].spill.file);
+	close_file(&a->recs.pool[1].spill.file);
+}
+
+void
+sift_mpost_note(SiftMpostAcc *a, uint64 part_id, int64 member, uint32 gidx)
+{
+	SiftMpostRec rec = {part_id, member, gidx, 0};
+
+	if (!a->active)
+		return;
+	sift_scsort_put(&a->recs, &rec);
+}
+
+void
+sift_mpost_note_coarse(SiftMpostAcc *a, uint64 part_id, int64 lo, int64 hi)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_note_coarse_visits, count));
+	if (!a->active)
+		return;
+	for (uint32 i = 0; i < a->ncoarse; i++)
+		if (a->coarse[i].part_id == part_id)
+		{
+			a->coarse[i].member_lo = Min(a->coarse[i].member_lo, lo);
+			a->coarse[i].member_hi = Max(a->coarse[i].member_hi, hi);
+			return;
+		}
+	if (a->ncoarse == a->ccap)
+	{
+		a->ccap = a->ccap == 0 ? 8 : a->ccap * 2;
+		a->coarse = a->coarse == NULL ? MemoryContextAlloc(a->mcxt, sizeof(*a->coarse) * a->ccap) :
+			repalloc(a->coarse, sizeof(*a->coarse) * a->ccap);
+	}
+	a->coarse[a->ncoarse++] = (SiftMpostCoarse) {part_id, lo, hi};
+}
+
+void
+sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
+						const SiftScopeGranHead *h, const SiftScopeGranSource *src,
+						const SiftHomeSet *homes, MemoryContext caller)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count));
+	if (!a->active || h->nrows == 0 || h->member.nnull == h->nrows)
+		return;
+	if (a->recs.n >= a->rec_limit || find_coarse(a, part_id) != NULL)
+	{
+		if (h->member.has_min_max)
+			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+		return;
+	}
+	if (h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max)
+	{
+		sift_mpost_note(a, part_id, h->member.min, gidx);
+		return;
+	}
+	if (homes != NULL && homes->nruns > 0)
+	{
+		for (uint32 i = 0; i < homes->nruns; i++)
+			sift_mpost_note(a, part_id, homes->runs[i].entity_id, gidx);
+		return;
+	}
+	if (src != NULL && src->runs != NULL)
+	{
+		SiftEntHome *runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
+		MemoryContext old = MemoryContextSwitchTo(caller);
+		uint32		n = src->runs(src->arg, gidx, runs);
+
+		MemoryContextSwitchTo(old);
+		if (n > 256)
+		{
+			if (h->member.has_min_max)
+				sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+			else if (n > 0)
+				sift_mpost_note_coarse(a, part_id, runs[0].entity_id, runs[n - 1].entity_id);
+			pfree(runs);
+			return;
+		}
+		for (uint32 i = 0; i < n; i++)
+			sift_mpost_note(a, part_id, runs[i].entity_id, gidx);
+		pfree(runs);
+		return;
+	}
+	if (h->member.has_min_max)
+		sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+}
+
+/* ---------------------------------------------------------------------------
+ * 1. Partition coordinate mapping (global gidx <-> partition-local granule)
+ * ------------------------------------------------------------------------- */
+
+void
+sift_mpost_build_layout(uint64 part_id, const SiftScopePartMapEntry *parts, const uint64 *part_ids,
+						uint32 nparts, SiftMpostLayout *pl)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_build_layout_visits, count));
+	uint32		cnt = 0;
+	uint32		local = 0;
+	uint64		hash = UINT64CONST(0x9E3779B97F4A7C15);
+
+	memset(pl, 0, sizeof(*pl));
+	pl->part_id = part_id;
+	for (uint32 e = 0; e < nparts; e++)
+	{
+		uint64		pid = part_ids != NULL ? part_ids[e] : 0;
+
+		if (parts[e].part_gen != 0 && parts[e].ngranules > 0 && pid == part_id)
+			cnt++;
+	}
+	if (cnt == 0)
+		return;
+	pl->spans = palloc(sizeof(SiftMpostSpan) * cnt);
+	for (uint32 e = 0; e < nparts; e++)
+	{
+		uint64		pid = part_ids != NULL ? part_ids[e] : 0;
+
+		if (parts[e].part_gen != 0 && parts[e].ngranules > 0 && pid == part_id)
+		{
+			pl->spans[pl->nspans++] = (SiftMpostSpan) {parts[e].base_granule_idx, local, parts[e].ngranules};
+			local += parts[e].ngranules;
+			hash = (hash * UINT64CONST(1315423911)) ^ parts[e].part_gen ^ ((uint64) parts[e].ngranules << 32);
+		}
+	}
+	pl->ngranules = local;
+	pl->gen_hash = hash;
+}
+
+static inline uint32
+varint_bytes(uint64 v)
+{
+	return v < (UINT64CONST(1) << 7) ? 1 : v < (UINT64CONST(1) << 14) ? 2 :
+		v < (UINT64CONST(1) << 21) ? 3 : v < (UINT64CONST(1) << 28) ? 4 :
+		v < (UINT64CONST(1) << 35) ? 5 : v < (UINT64CONST(1) << 42) ? 6 :
+		v < (UINT64CONST(1) << 49) ? 7 : v < (UINT64CONST(1) << 56) ? 8 : 10;
+}
+
+static void
+encode_member_grans(StringInfo dst, StringInfo run_tmp, const uint32 *grans, uint32 ng, bool *used_bitmap)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, encode_member_grans_visits, count));
+	uint32		nruns = 0;
+	uint32		max_g;
+	uint32		bm_bytes;
+	uint64		bm_tag;
+	uint64		run_tag;
+
+	SIFT_INVARIANT(ng > 0, "mpost: empty granule list");
+	resetStringInfo(run_tmp);
+	for (uint32 i = 0; i < ng;)
+	{
+		uint32		start = grans[i];
+		uint32		prev_end = i == 0 ? 0 : grans[i - 1] + 1;
+		uint32		j = i + 1;
+
+		while (j < ng && grans[j] == grans[j - 1] + 1)
+			j++;
+		wire_put_var(run_tmp, start - prev_end);
+		wire_put_var(run_tmp, (uint64) (j - i - 1));
+		nruns++;
+		i = j;
+	}
+	max_g = grans[ng - 1];
+	bm_bytes = (max_g + 8) / 8;
+	bm_tag = (((uint64) max_g + 1) << 1) | 1;
+	run_tag = (uint64) nruns << 1;
+	if (varint_bytes(bm_tag) + bm_bytes < varint_bytes(run_tag) + (uint32) run_tmp->len)
+	{
+		uint8	   *bm = palloc0(bm_bytes);
+
+		for (uint32 i = 0; i < ng; i++)
+			bm[grans[i] >> 3] |= (uint8) (1U << (grans[i] & 7));
+		wire_put_var(dst, bm_tag);
+		appendBinaryStringInfo(dst, (const char *) bm, (int) bm_bytes);
+		pfree(bm);
+		*used_bitmap = true;
+	}
+	else
+	{
+		wire_put_var(dst, run_tag);
+		appendBinaryStringInfo(dst, run_tmp->data, run_tmp->len);
+	}
+}
+
+bool
+sift_mpost_local_to_global(const SiftMpostLayout *pl, uint32 lg, uint32 *global_out)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_local_to_global_visits, count));
+	uint32		l = 0,
+				r = pl->nspans;
+
+	while (l < r)
+	{
+		uint32		m = l + ((r - l) >> 1);
+		const SiftMpostSpan *sp = &pl->spans[m];
+
+		if (lg < sp->local_base)
+			r = m;
+		else if (lg >= sp->local_base + sp->ngranules)
+			l = m + 1;
+		else
+		{
+			*global_out = sp->global_base + (lg - sp->local_base);
+			return true;
+		}
+	}
+	return false;
+}
+
+void
+sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt)
+{
+	memset(w, 0, sizeof(*w));
+	sift_scpool_init(&w->data, mcxt, SIFT_SCOPE_POOL_INLINE);
+}
+
+void
+sift_mpost_mw_serialize(SiftMpostWriter *w, SiftScopePool *out_pool, SiftScopeSection *out_sec)
+{
+	SiftMemberPostHdr hdr = {0};
+
+	hdr.magic = SIFT_MPOST_MAGIC;
+	hdr.version = SIFT_MPOST_VER;
+	hdr.nparts = w->nparts;
+	hdr.parts_off = sizeof(hdr);
+	hdr.blocks_off = hdr.parts_off + (uint64) w->nparts * sizeof(SiftMemberPostPart);
+	hdr.data_off = hdr.blocks_off + (uint64) w->nblocks * sizeof(SiftMemberPostBlock);
+	sift_scpool_append(out_pool, &hdr, sizeof(hdr));
+	if (w->nparts > 0)
+		sift_scpool_append(out_pool, w->parts, (uint64) w->nparts * sizeof(SiftMemberPostPart));
+	if (w->nblocks > 0)
+		sift_scpool_append(out_pool, w->blocks, (uint64) w->nblocks * sizeof(SiftMemberPostBlock));
+	if (w->data.len > 0)
+	{
+		SiftScopeSection dsec = sift_scpool_section(&w->data);
+
+		sift_scpool_append_section(out_pool, &dsec, 0, dsec.len);
+	}
+	if ((out_pool->len & 7) != 0)
+	{
+		static const char zeros[8] = {0};
+
+		sift_scpool_append(out_pool, zeros, 8 - (out_pool->len & 7));
+	}
+	*out_sec = sift_scpool_section(out_pool);
+}
+
+void
+sift_mpost_mw_close(SiftMpostWriter *w)
+{
+	sift_scpool_close(&w->data);
+	if (w->parts != NULL)
+		pfree(w->parts);
+	if (w->blocks != NULL)
+		pfree(w->blocks);
+}
+
+/* ---------------------------------------------------------------------------
+ * 3. Finish accumulator into SEC_SCOPE_MEMBER_POSTINGS
+ * ------------------------------------------------------------------------- */
+
+static const SiftMpostCoarse *
+find_coarse(const SiftMpostAcc *a, uint64 part_id)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, find_coarse_visits, count));
+	for (uint32 i = 0; i < a->ncoarse; i++)
+		if (a->coarse[i].part_id == part_id)
+			return &a->coarse[i];
+	return NULL;
+}
+
+typedef struct PartBuildState
+{
+	SiftMpostWriter *w;
+	SiftMemberPostPart part;
+	uint64		budget;
+	uint64		start_data_len;
+	uint32		start_nblocks;
+	bool		over_budget;
+	bool		has_any;
+	bool		used_bitmap;
+	StringInfoData blk_buf;
+	StringInfoData run_tmp;
+	int64		blk_first;
+	int64		blk_prev;
+	uint16		blk_nmem;
+} PartBuildState;
+
+static void
+pbs_init(PartBuildState *ps, SiftMpostWriter *w, const SiftMpostLayout *pl, bool force_coarse, int64 clo, int64 chi)
+{
+	memset(ps, 0, sizeof(*ps));
+	ps->w = w;
+	ps->part.part_id = pl->part_id;
+	ps->part.part_gen_hash = pl->gen_hash;
+	ps->part.base_granule = pl->nspans > 0 ? pl->spans[0].global_base : 0;
+	ps->part.ngranules = pl->ngranules;
+	ps->part.block_first = w->nblocks;
+	ps->budget = MPOST_PART_BUDGET(pl->ngranules);
+	ps->start_data_len = w->data.len;
+	ps->start_nblocks = w->nblocks;
+	ps->over_budget = force_coarse;
+	if (force_coarse)
+	{
+		ps->has_any = true;
+		ps->part.member_lo = clo;
+		ps->part.member_hi = chi;
+	}
+	initStringInfo(&ps->blk_buf);
+	initStringInfo(&ps->run_tmp);
+}
+
+static void
+pbs_flush_block(PartBuildState *ps)
+{
+	if (ps->blk_nmem == 0)
+		return;
+	if (!ps->over_budget)
+	{
+		if ((ps->w->data.len - ps->start_data_len) + (uint64) ps->blk_buf.len > ps->budget)
+		{
+			ps->over_budget = true;
+			ps->w->nblocks = ps->start_nblocks;
+			ps->w->data.len = ps->start_data_len;
+		}
+		else
+			sift_mpost_mw_push_block(ps->w, ps->blk_first, ps->blk_buf.data, (uint32) ps->blk_buf.len, ps->blk_nmem);
+	}
+	resetStringInfo(&ps->blk_buf);
+	ps->blk_nmem = 0;
+}
+
+static void
+pbs_add_member(PartBuildState *ps, int64 member, const uint32 *grans, uint32 ng)
+{
+	if (ng == 0)
+		return;
+	if (!ps->has_any)
+	{
+		ps->part.member_lo = ps->part.member_hi = member;
+		ps->has_any = true;
+	}
+	else
+	{
+		ps->part.member_lo = Min(ps->part.member_lo, member);
+		ps->part.member_hi = Max(ps->part.member_hi, member);
+	}
+	ps->part.nmembers++;
+	if (ps->over_budget)
+		return;
+	if (ps->blk_nmem == 0)
+		ps->blk_first = member;
+	else
+		wire_put_var(&ps->blk_buf, (uint64) member - (uint64) ps->blk_prev);
+	ps->blk_prev = member;
+	encode_member_grans(&ps->blk_buf, &ps->run_tmp, grans, ng, &ps->used_bitmap);
+	ps->blk_nmem++;
+	if (ps->blk_nmem == SIFT_MPOST_BLOCK || ps->blk_buf.len >= 32768)
+		pbs_flush_block(ps);
+}
+
+void
+sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
+				  const uint64 *part_ids, uint32 nparts,
+				  SiftScopePool *out_pool, SiftScopeSection *out_sec)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_finish_visits, count));
+	SiftMpostWriter w;
+	SiftScopeSection sorted;
+	uint64		nrecs;
+	uint64	   *live_pids = NULL;
+	uint32		nlive = 0;
+	uint32	   *grans = NULL;
+	uint32		gcap = 0;
+	uint64		ri = 0;
+
+	*out_sec = (SiftScopeSection) {0};
+	if (!a->active || nparts == 0)
+		return;
+	nlive = sift_mpost_collect_pids(parts, part_ids, nparts, &live_pids);
+	if (nlive == 0)
+	{
+		pfree(live_pids);
+		return;
+	}
+	sorted = sift_scsort_finish(&a->recs);
+	nrecs = sorted.len / sizeof(SiftMpostRec);
+	sift_mpost_mw_init(&w, CurrentMemoryContext);
+
+	for (uint32 pi = 0; pi < nlive; pi++)
+	{
+		uint64		pid = live_pids[pi];
+		SiftMpostLayout pl;
+		const SiftMpostCoarse *c = find_coarse(a, pid);
+		PartBuildState ps;
+		SiftMpostRec rec;
+
+		sift_mpost_build_layout(pid, parts, part_ids, nparts, &pl);
+		pbs_init(&ps, &w, &pl, c != NULL, c != NULL ? c->member_lo : 0, c != NULL ? c->member_hi : 0);
+		while (ri < nrecs)
+		{
+			sift_scope_bytes_read(&sorted, ri * sizeof(rec), sizeof(rec), &rec);
+			if (rec.part_id < pid)
+			{
+				ri++;
+				continue;
+			}
+			if (rec.part_id > pid)
+				break;
+			{
+				int64		mem = rec.member;
+				uint32		ng = 0;
+
+				while (ri < nrecs)
+				{
+					uint32		lg = 0;
+					bool		found_lg = false;
+
+					sift_scope_bytes_read(&sorted, ri * sizeof(rec), sizeof(rec), &rec);
+					if (rec.part_id != pid || rec.member != mem)
+						break;
+					for (uint32 si = 0; si < pl.nspans; si++)
+						if (rec.gidx >= pl.spans[si].global_base &&
+							rec.gidx < pl.spans[si].global_base + pl.spans[si].ngranules)
+						{
+							lg = pl.spans[si].local_base + (rec.gidx - pl.spans[si].global_base);
+							found_lg = true;
+							break;
+						}
+					if (found_lg)
+					{
+						if (ng == gcap)
+						{
+							gcap = gcap == 0 ? 64 : gcap * 2;
+							grans = grans == NULL ? palloc(sizeof(uint32) * gcap) : repalloc(grans, sizeof(uint32) * gcap);
+						}
+						if (ng == 0 || grans[ng - 1] != lg)
+							grans[ng++] = lg;
+					}
+					ri++;
+				}
+				if (ng > 0)
+					pbs_add_member(&ps, mem, grans, ng);
+			}
+		}
+	pbs_flush_block(&ps);
+	if (ps.has_any)
+	{
+		if (ps.over_budget)
+		{
+			ps.part.flags |= SIFT_MPOST_PART_COARSE;
+			ps.part.block_first = 0;
+			ps.part.block_count = 0;
+		}
+		else
+		{
+			if (ps.used_bitmap)
+				ps.part.flags |= SIFT_MPOST_PART_BITMAP;
+			ps.part.block_count = w.nblocks - ps.part.block_first;
+		}
+		if (w.nparts == w.pcap)
+		{
+			w.pcap = w.pcap ? w.pcap * 2 : 8;
+			w.parts = w.parts ? repalloc(w.parts, sizeof(*w.parts) * w.pcap) : palloc(sizeof(*w.parts) * w.pcap);
+		}
+		w.parts[w.nparts++] = ps.part;
+	}
+	pfree(ps.blk_buf.data);
+	pfree(ps.run_tmp.data);
+		if (pl.spans != NULL)
+			pfree(pl.spans);
+	}
+	if (w.nparts > 0)
+		sift_mpost_mw_serialize(&w, out_pool, out_sec);
+	if (grans != NULL)
+		pfree(grans);
+	pfree(live_pids);
+	sift_mpost_mw_close(&w);
+}
+
+void
+sift_mpost_finish_source(SiftMpostAcc *a, const SiftScopePartSource *src,
+						 const SiftScopePartMapEntry *parts, const uint64 *part_ids,
+						 uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec)
+{
+	if (src == NULL || src->nparts == 0)
+	{
+		sift_mpost_finish(a, parts, part_ids, nparts, out_pool, out_sec);
+		return;
+	}
+	{
+		StringInfoData pbuf,
+					obuf = {0};
+		SiftScopeWrite pw;
+
+		initStringInfo(&pbuf);
+		pw = (SiftScopeWrite) {.append = sift_scope_write_flat, .arg = &pbuf, .len = 0};
+		src->write(src->arg, &pw);
+		if (src->write_owners != NULL)
+		{
+			SiftScopeWrite ow;
+
+			initStringInfo(&obuf);
+			ow = (SiftScopeWrite) {.append = sift_scope_write_flat, .arg = &obuf, .len = 0};
+			src->write_owners(src->arg, &ow);
+		}
+		sift_mpost_finish(a, (const SiftScopePartMapEntry *) pbuf.data,
+						  (const uint64 *) obuf.data, src->nparts, out_pool, out_sec);
+		if (obuf.data != NULL)
+			pfree(obuf.data);
+		pfree(pbuf.data);
+	}
+}

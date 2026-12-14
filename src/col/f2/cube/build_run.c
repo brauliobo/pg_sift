@@ -243,6 +243,8 @@ sift_sbld_state_begin(SiftScopeBuild *b)
 	sift_scpool_attach_budget(&b->l1pool, b->pool_budget);
 	if (b->spec.flags & SIFT_SMETA_CLUSTERED)
 		sift_homes_init(&b->homes, b->run_cx, b->pool_budget);
+	if (b->spec.key_shard_id == 0)
+		sift_mpost_init(&b->mpost, b->run_cx, b->pool_budget);
 	if (b->spec.flags & SIFT_SMETA_ENTITY_MONTH)
 	{
 		b->em = sift_em_begin(b->run_cx, b->spec.shape, b->spec.bin_cut, b->budget / 8, b->spec.nrows);

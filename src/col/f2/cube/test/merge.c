@@ -176,7 +176,8 @@ check_like_serial(TCheck *t, TWorld *w, const SiftScopeMeta *s, const SiftScopeM
 		 "%s: keys %u/%u granules %llu/%llu", label, s->hdr.nkeys, m->hdr.nkeys, (unsigned long long) s->hdr.total_granules, (unsigned long long) m->hdr.total_granules);
 	TCHK(t, ((s->hdr.flags ^ m->hdr.flags) & ~SIFT_SMETA_OFF64) == 0, "%s: flags %x, serial %x", label, m->hdr.flags, s->hdr.flags);
 	TCHK(t, sift_scope_sections_equal(&s->ent_route, &m->ent_route), "%s: the route is not the serial one", label);
-	TCHK(t, sift_scope_sections_equal(&s->member_keys, &m->member_keys), "%s: the member keys are not the serial ones", label);
+	TCHK(t, sift_scope_sections_equal(&s->member_keys, &m->member_keys) &&
+		 sift_scope_sections_equal(&s->pair_ckpt_v2, &m->pair_ckpt_v2), "%s: the member keys are not the serial ones", label);
 	for (uint32 k = 0; k < Min(s->hdr.nkeys, m->hdr.nkeys); k++)
 	{
 		const SiftScopeL2Root *a = sift_scope_root_at(s, k, &(SiftScopeL2Root) {0}),

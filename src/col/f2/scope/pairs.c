@@ -146,7 +146,7 @@ object_pairs_from_meta(SiftF2ScopeParts *p, const SiftScopePairMap *live, bool p
 		return (SiftScopePairMap *) live;
 	}
 	if (live == NULL || live->base != NULL || live->probe != NULL ||
-		p->meta == NULL || p->meta->member_keys.len == 0 || (multiset && !sift_scope_member_keys_exact(p->meta)))
+		p->meta == NULL || (p->meta->pair_ckpt_v2.len == 0 && p->meta->member_keys.len == 0) || (multiset && !sift_scope_member_keys_exact(p->meta)))
 		return (SiftScopePairMap *) live;
 	for (uint32 i = 0; i < nchanged; i++)
 	{

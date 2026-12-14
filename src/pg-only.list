@@ -744,6 +744,9 @@ col/f2/cube/merge.h
 col/f2/cube/merge_par.c
 col/f2/cube/merge_par.h
 col/f2/cube/meta.h
+col/f2/cube/mpost.c
+col/f2/cube/mpost.h
+col/f2/cube/mpost_read.c
 col/f2/cube/native_v3.bounds.def
 col/f2/cube/native_v3.c
 col/f2/cube/native_v3.h
@@ -751,6 +754,9 @@ col/f2/cube/native_v3_read.c
 col/f2/cube/object.c
 col/f2/cube/overlay.c
 col/f2/cube/overlay.h
+col/f2/cube/pair_ckpt.bounds.def
+col/f2/cube/pair_ckpt.c
+col/f2/cube/pair_ckpt.h
 col/f2/cube/pairmap.c
 col/f2/cube/part_contrib.bounds.def
 col/f2/cube/part_contrib.c

@@ -1,0 +1,7 @@
+\set ECHO none
+compact ckpt v2 set|t|t|t
+compact ckpt v2 multiset|t|t|t
+set stream diff + postings|t|t|t|t|t|t
+multiset stream diff|t|t|t|t|t
+standalone scope stream diff|t|t|t|t|t|t
+ckpt_v2_visits|t|t

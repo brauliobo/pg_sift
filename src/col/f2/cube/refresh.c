@@ -16,20 +16,12 @@
 #include "core/popcount.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/mpost.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/probe.h"
 
-static int
-u32_cmp(const void *a, const void *b)
-{
-	return sift_cmp_u32(a, b);
-}
-
-static bool
-in_sorted(const uint32 *v, uint32 n, uint32 x)
-{
-	return n > 0 && bsearch(&x, v, n, sizeof(uint32), u32_cmp) != NULL;
-}
+static int u32_cmp(const void *a, const void *b) { return sift_cmp_u32(a, b); }
+static bool in_sorted(const uint32 *v, uint32 n, uint32 x) { return n > 0 && bsearch(&x, v, n, sizeof(uint32), u32_cmp) != NULL; }
 
 /* The union of two ascending lists, distinct; returns the count */
 static uint32
@@ -128,9 +120,7 @@ static void
 hits_add(Hits *hits, uint32 *last, uint32 k, uint32 g)
 {
 	Hits	   *h = &hits[k];
-
-	if (last[k] == g + 1)
-		return;
+	if (last[k] == g + 1) return;
 	last[k] = g + 1;
 	if (h->n == h->cap)
 	{
@@ -140,42 +130,58 @@ hits_add(Hits *hits, uint32 *last, uint32 k, uint32 g)
 	h->g[h->n++] = g;
 }
 
-/* Integer zones bound journal members directly. Coded string members need the codes actually present in a granule. */
+typedef struct MpostHitCtx { const MemberKey *all; uint32 nall; uint64 *pairs; uint32 n, cap; } MpostHitCtx;
 static void
-granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, bool coded, Hits *hits)
+mpost_hit_cb(void *arg, int64 member, uint32 gidx)
 {
-	uint32		nall = 0;
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_hit_cb_visits, count));
+	MpostHitCtx *c = arg;
+	for (uint32 j = member_key_lower(c->all, c->nall, member); j < c->nall && c->all[j].member == member; j++)
+	{
+		if (c->n == c->cap)
+		{ c->cap = c->cap ? c->cap * 2 : 64; c->pairs = c->pairs ? repalloc(c->pairs, sizeof(uint64) * c->cap) : palloc(sizeof(uint64) * c->cap); }
+		c->pairs[c->n++] = ((uint64) gidx << 32) | c->all[j].k;
+	}
+}
+static void
+granules_hit(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, bool coded, Hits *hits)
+{
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, granules_hit_visits, count));
+	uint32		nall = 0, nmembers = 0, mi = 0;
 	MemberKey  *all;
 	uint32	   *last = palloc0(sizeof(uint32) * Max(ndirty, 1));
 	SiftEntHome *runs = coded && ndirty > 0 ? palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS) : NULL;
+	int64	   *members = NULL;
+	bool	   *covered = NULL;
+	MpostHitCtx ctx = {0};
 
-	for (uint32 k = 0; k < ndirty; k++)
-		nall += dirty[k].nmembers;
+	for (uint32 k = 0; k < ndirty; k++) nall += dirty[k].nmembers;
 	all = palloc(sizeof(*all) * Max(nall, 1));
 	nall = 0;
 	for (uint32 k = 0; k < ndirty; k++)
-		for (uint32 i = 0; i < dirty[k].nmembers; i++)
-			all[nall++] = (MemberKey) {dirty[k].members[i], k};
+		for (uint32 i = 0; i < dirty[k].nmembers; i++) all[nall++] = (MemberKey) {dirty[k].members[i], k};
 	qsort(all, nall, sizeof(*all), member_key_cmp);
-	int64	   *members = NULL;
-	uint32		nmembers = 0;
-
-	if (runs != NULL && src->member_mask != NULL && nall != 0)
+	if (nall != 0 && ((runs != NULL && src->member_mask != NULL) || old->member_postings.len > 0))
 	{
 		members = palloc(nall * sizeof(*members));
 		for (uint32 i = 0; i < nall; i++)
-			if (nmembers == 0 || members[nmembers - 1] != all[i].member)
-				members[nmembers++] = all[i].member;
+			if (nmembers == 0 || members[nmembers - 1] != all[i].member) members[nmembers++] = all[i].member;
+	}
+	if (nall != 0 && old->member_postings.len > 0 && nparts > 0)
+	{
+		ctx.all = all; ctx.nall = nall;
+		covered = palloc0(nparts * sizeof(*covered));
+		sift_mpost_lookup_parts(old, parts, part_ids, nparts, members, nmembers, covered, mpost_hit_cb, &ctx);
+		if (ctx.n > 1) qsort(ctx.pairs, ctx.n, sizeof(uint64), sift_cmp_u64);
 	}
 	for (uint32 e = 0; nall > 0 && e < nparts; e++)
 	{
-		uint32		base = parts[e].base_granule_idx;
-		uint32		ng = parts[e].ngranules;
+		uint32		base = parts[e].base_granule_idx, ng = parts[e].ngranules;
 		bool	   *keep = NULL;
-
-		if (parts[e].part_gen == 0 || ng == 0)
-			continue;
-		if (members != NULL)
+		while (mi < ctx.n && (uint32) (ctx.pairs[mi] >> 32) < base)
+			{ hits_add(hits, last, (uint32) ctx.pairs[mi], (uint32) (ctx.pairs[mi] >> 32)); mi++; }
+		if (parts[e].part_gen == 0 || ng == 0 || (covered != NULL && covered[e])) continue;
+		if (runs != NULL && src->member_mask != NULL && members != NULL)
 		{
 			keep = palloc0(ng * sizeof(*keep));
 			src->member_mask(src->arg, members, nmembers, base, ng, keep);
@@ -183,13 +189,10 @@ granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeD
 		for (uint32 g = base; g < base + ng; g++)
 		{
 			SiftScopeGranHead h = {0};
-
-			if (keep != NULL && !keep[g - base])
-				continue;
+			if (keep != NULL && !keep[g - base]) continue;
 			if (runs != NULL)
 			{
-				uint32		n = src->runs(src->arg, g, runs);
-
+				uint32 n = src->runs(src->arg, g, runs);
 				for (uint32 i = 0; i < n; i++)
 					for (uint32 j = member_key_lower(all, nall, runs[i].entity_id); j < nall && all[j].member == runs[i].entity_id; j++)
 						hits_add(hits, last, all[j].k, g);
@@ -197,21 +200,16 @@ granules_hit(const SiftScopePartMapEntry *parts, uint32 nparts, const SiftScopeD
 			else
 			{
 				src->head(src->arg, g, &h);
-				if (!h.member.has_min_max)
-					continue;
+				if (!h.member.has_min_max) continue;
 				for (uint32 j = member_key_lower(all, nall, h.member.min); j < nall && all[j].member <= h.member.max; j++)
 					hits_add(hits, last, all[j].k, g);
 			}
 		}
-		if (keep != NULL)
-			pfree(keep);
+		if (keep != NULL) pfree(keep);
 	}
-	if (members != NULL)
-		pfree(members);
-	if (runs != NULL)
-		pfree(runs);
-	pfree(all);
-	pfree(last);
+	while (mi < ctx.n) { hits_add(hits, last, (uint32) ctx.pairs[mi], (uint32) (ctx.pairs[mi] >> 32)); mi++; }
+	if (ctx.pairs != NULL) { pfree(ctx.pairs); } if (covered != NULL) { pfree(covered); }
+	if (members != NULL) { pfree(members); } if (runs != NULL) { pfree(runs); } pfree(all); pfree(last);
 }
 
 /* The nodes of a dirty key that go: one that may hold a changed member, or a granule that holds one */
@@ -358,7 +356,7 @@ sift_scope_refresh_dirty(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 		job.part_phys_first = palloc0(sizeof(uint32) * Max(old->hdr.nparts, 1));
 	}
 	sift_v3_copy_parts(old, job.parts, job.part_ids, job.part_phys_first);
-	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
+	granules_hit(old, job.parts, job.part_ids, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(ndirty, 1));
 	for (uint32 k = 0; k < ndirty; k++)
 	{
@@ -964,7 +962,7 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	if (!prepare_part_swap(old, spec, pm, swap, src, out, stats, &job, &retired, &nretired))
 		return;
 	hits = palloc0(sizeof(*hits) * Max(ndirty, 1));
-	granules_hit(job.parts, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
+	granules_hit(old, job.parts, job.part_ids, old->hdr.nparts, dirty, ndirty, src, (spec->flags & SIFT_SMETA_CODED_MEM) != 0, hits);
 	touched = keys_touched(pm, src, job.all_lo, job.all_hi, &ntouched);
 	job.plans = palloc0(sizeof(SiftKeyPlan) * Max(old->hdr.nkeys + ntouched + ndirty, 1));
 	keys = palloc(sizeof(int64) * Max(old->hdr.nkeys + ntouched + ndirty, 1));

@@ -16,6 +16,7 @@
 #include "core/bounds.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/mpost.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/wire.h"
@@ -613,10 +614,15 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 		em.entity_month = (SiftScopeSection) {0};
 		em.hdr.flags &= ~SIFT_SMETA_ENTITY_MONTH;
 	}
+	SiftScopePool mp_pool = {0};
+
 	if (em.part_owners != NULL || (job->spec->source != NULL && job->spec->source->write_owners != NULL))
 		sift_pcontrib_merge_sources(job, &pcw, pool_limit, &em.part_contrib);
+	sift_scpool_init(&mp_pool, CurrentMemoryContext, pool_limit);
+	sift_mpost_merge_sources(job, &mp_pool, &em.member_postings);
 	merge_sample_peak(job, root_cx);
 	sift_emit_stream_finish(st, &em);
+	sift_scpool_close(&mp_pool);
 	sift_pcw_close(&pcw);
 	*stp = NULL;
 	pfree(slice_base);

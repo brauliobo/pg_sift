@@ -518,6 +518,7 @@ typedef struct SiftEmit
 	const uint64 *retired_gens;
 	uint32		nretired_gens;
 	const SiftScopePairMap *pairs;
+	SiftScopeSection member_postings;
 	SiftScopeSection entity_month;
 	const uint64 *part_owners;
 	const uint32 *part_phys_first;

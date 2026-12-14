@@ -737,7 +737,7 @@ struct SiftScopeMeta
 	const SiftScopePartMapEntry *parts;
 	SiftScopeSection l0, l1, topk, monthmap, l2, keydir, dict;
 	SiftScopeSection ent_route, member_keys, dayblocks, l2_year, excl, entity_month, dims_meta;	/* len is zero when absent */
-	SiftScopeSection part_owner, part_contrib;	/* len is zero on legacy objects */
+	SiftScopeSection part_owner, part_contrib, pair_ckpt_v2, member_postings;	/* len is zero on legacy objects */
 	SiftScopeSection part_dir, part_cubes, key_part_route;	/* Format 2.3 native sections */
 	ScopeRootV3 root_v3;
 	SiftScopeSection dset_streams, lazy_groups;	/* len is zero on legacy objects (0x041E, 0x0421) */

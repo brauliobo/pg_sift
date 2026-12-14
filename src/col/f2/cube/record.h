@@ -111,6 +111,77 @@ typedef struct SiftScopePartContribBlobHdr
 	uint32		flags;
 } SiftScopePartContribBlobHdr;
 
+#define SIFT_PAIR_CKPT_V2_MAGIC		0x50434B32U
+#define SIFT_PAIR_CKPT_V2_VER		2
+#define SIFT_PAIR_CKPT_V2_BLOCK		256
+#define SIFT_PCK2_EXACT				(UINT16_C(1) << 0)
+#define SIFT_PCK2_MULT				(UINT16_C(1) << 1)
+#define SIFT_PCK2_BLK_SINGLETON		(UINT16_C(1) << 0)
+#define SIFT_PCK2_BLK_HAS_MULT		(UINT16_C(1) << 1)
+
+typedef struct SiftPairCkptV2Hdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint64		nmembers;
+	uint64		npairs;
+	uint64		nblocks;
+	uint64		blocks_off;
+	uint64		data_off;
+} SiftPairCkptV2Hdr;
+
+typedef struct SiftPairBlockV2
+{
+	int64		first_member;
+	uint64		data_off;
+	uint32		data_len;
+	uint16		nmembers;
+	uint16		flags;
+} SiftPairBlockV2;
+
+#define SIFT_MPOST_MAGIC			0x534D5031U
+#define SIFT_MPOST_VER				1
+#define SIFT_MPOST_BLOCK			256
+#define SIFT_MPOST_PART_COARSE		(UINT16_C(1) << 0)
+#define SIFT_MPOST_PART_BITMAP		(UINT16_C(1) << 1)
+
+typedef struct SiftMemberPostHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint32		nparts;
+	uint32		reserved;
+	uint64		parts_off;
+	uint64		blocks_off;
+	uint64		data_off;
+} SiftMemberPostHdr;
+
+typedef struct SiftMemberPostPart
+{
+	uint64		part_id;
+	uint64		part_gen_hash;
+	int64		member_lo;
+	int64		member_hi;
+	uint32		base_granule;
+	uint32		ngranules;
+	uint32		block_first;
+	uint32		block_count;
+	uint32		nmembers;
+	uint16		flags;
+	uint16		pad;
+} SiftMemberPostPart;
+
+typedef struct SiftMemberPostBlock
+{
+	int64		first_member;
+	uint64		data_off;
+	uint32		data_len;
+	uint16		nmembers;
+	uint16		flags;
+} SiftMemberPostBlock;
+
 typedef struct SiftScopeBaseBinsHdr
 {
 	uint32		bin_meas;
@@ -510,5 +581,10 @@ StaticAssertDecl(sizeof(ScopeStreamV3) == 32, "ScopeStreamV3 size");
 StaticAssertDecl(sizeof(ScopeKeyPartRouteHdr) == 32, "ScopeKeyPartRouteHdr size");
 StaticAssertDecl(sizeof(ScopeKeyPartEntry) == 24, "ScopeKeyPartEntry size");
 StaticAssertDecl(sizeof(SiftScopeOptStreamFooter) == 32, "SiftScopeOptStreamFooter size");
+StaticAssertDecl(sizeof(SiftPairCkptV2Hdr) == 48, "SiftPairCkptV2Hdr size");
+StaticAssertDecl(sizeof(SiftPairBlockV2) == 24, "SiftPairBlockV2 size");
+StaticAssertDecl(sizeof(SiftMemberPostHdr) == 40, "SiftMemberPostHdr size");
+StaticAssertDecl(sizeof(SiftMemberPostPart) == 56, "SiftMemberPostPart size");
+StaticAssertDecl(sizeof(SiftMemberPostBlock) == 24, "SiftMemberPostBlock size");
 
 #endif							/* SIFT_COL_CUBE_RECORD_H */

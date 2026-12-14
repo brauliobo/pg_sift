@@ -92,7 +92,7 @@ sift_scope_dirty_fast(const SiftScopeMeta *old, SiftScopePairMap *pm, const int6
 
 	memcpy(sorted, members, sizeof(int64) * nm);
 	qsort(sorted, nm, sizeof(int64), sift_cmp_i64);
-	if (old->member_keys.len > 0)
+	if (old->pair_ckpt_v2.len > 0 || old->member_keys.len > 0)
 	{
 		const bool	exact_mult = sift_scope_member_keys_exact(old);
 

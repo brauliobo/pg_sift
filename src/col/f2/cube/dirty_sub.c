@@ -213,7 +213,7 @@ old_member_owned(const SiftScopeMeta *old, const SiftScopeL1Node *nd, const Sift
 				 const SiftScopePairMap *pm, int64 key, int64 member, bool *certain)
 {
 	*certain = true;
-	if (old->member_keys.len > 0)
+	if (old->pair_ckpt_v2.len > 0 || old->member_keys.len > 0)
 	{
 		int64		local[16];
 		int64	   *keys = local;

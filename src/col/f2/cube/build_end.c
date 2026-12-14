@@ -897,11 +897,20 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		em.part_owners = b->part_ids;
 	if (out_pcw.inited)
 		sift_pcw_finish(&out_pcw, b->spec.shape, has_time, (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0, true, &em.part_contrib);
+	SiftScopePool mp_pool = {0};
+
+	if (b->mpost.active)
+	{
+		sift_scpool_init(&mp_pool, b->run_cx, SIFT_SCOPE_POOL_INLINE);
+		sift_mpost_finish_source(&b->mpost, b->spec.source, b->parts, b->has_part_ids ? b->part_ids : NULL, b->nparts, &mp_pool, &em.member_postings);
+	}
 	MemoryContextSwitchTo(b->out_cx);
 	sift_emit_stream_finish(st, &em);
+	if (b->mpost.active) sift_scpool_close(&mp_pool);
 	sift_pcw_close(&out_pcw);
 	sift_pcw_close(&b->pcw);
 	sift_scsort_close(&b->homes.parts);
+	sift_mpost_close(&b->mpost);
 	*stp = NULL;
 	MemoryContextSwitchTo(old);
 }
@@ -960,42 +969,33 @@ run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), voi
 	close_file(&b->pcw.blob_pool.spill.file);
 	close_file(&b->pcw.entry_sort.pool[0].spill.file);
 	close_file(&b->pcw.entry_sort.pool[1].spill.file);
+	sift_mpost_close_files(&b->mpost, close_file);
 	drop_em(b->em);
 	b->em = NULL;
 }
-
 static void
 build_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), void (*drop_em) (SiftEntityMonthAcc *))
 {
-	if (b->closed)
-		return;
+	if (b->closed) return;
 	b->closed = true;
 	run_close_files(b, close_file, drop_em);
-	if (b->pool_budget != NULL && b->pool_budget->live_cx == b->mcxt)
-		b->pool_budget->live_cx = NULL;
+	if (b->pool_budget != NULL && b->pool_budget->live_cx == b->mcxt) b->pool_budget->live_cx = NULL;
 	sift_mem_end(&b->mem);
 }
-
 void
 sift_scope_build_abort(SiftScopeBuild *b)
 {
-	if (b == NULL || b->closed)
-		return;
+	if (b == NULL || b->closed) return;
 	build_close_files(b, sift_buffile_close_unwind, sift_em_drop_unwind);
 }
-
 void
 sift_scope_build_reset_cb(void *arg)
 {
 	build_close_files(arg, sift_buffile_close, sift_em_drop);
 }
-
-/* run_cx goes with the build: on an abort its files close here, before the memory they live in goes */
 void
 sift_scope_build_run_reset_cb(void *arg)
 {
 	SiftScopeBuild *b = arg;
-
-	if (!b->closed)
-		run_close_files(b, sift_buffile_close, sift_em_drop);
+	if (!b->closed) run_close_files(b, sift_buffile_close, sift_em_drop);
 }

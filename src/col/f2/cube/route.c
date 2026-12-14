@@ -14,6 +14,7 @@
 #include "core/cmp.h"
 #include "core/span.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/probe.h"
 #include "col/f2/cube/wire.h"
 
@@ -396,6 +397,8 @@ sift_scope_ent_route(const SiftScopeMeta *m, int64 entity_id, int64 *homes, uint
 uint32
 sift_scope_member_keys(const SiftScopeMeta *m, int64 member, int64 *keys, uint32 max)
 {
+	if (m->pair_ckpt_v2.len > 0)
+		return sift_pck2_lookup(&m->pair_ckpt_v2, member, keys, max);
 	return sift_ent_route_lookup(&m->member_keys, member, keys, max);
 }
 
@@ -404,6 +407,8 @@ sift_scope_member_keys_exact(const SiftScopeMeta *m)
 {
 	RouteView	v;
 
+	if (m->pair_ckpt_v2.len > 0)
+		return sift_pck2_exact(&m->pair_ckpt_v2);
 	if (!view_open(&m->member_keys, &v))
 		return false;
 	return (v.h.flags & SIFT_ENT_ROUTE_EXACT) != 0 || !(m->hdr.flags & SIFT_SMETA_MULTISET);
@@ -577,6 +582,8 @@ sift_scope_member_pairmap(const SiftScopeMeta *m)
 	SiftScopePairProbe *probe;
 
 	sift_phase_visit(sift_resource_id(scope_pair_probe, scope_member_pairmap_visits, count));
+	if (m->pair_ckpt_v2.len > 0)
+		return sift_pck2_pairmap(&m->pair_ckpt_v2);
 	if (!view_open(&m->member_keys, &v))
 		return NULL;
 	pm = palloc0(sizeof(*pm));
