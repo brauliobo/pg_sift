@@ -3005,7 +3005,6 @@ col/f2/agg/map_preagg_kmap.c	loop*4	kmap_col_depends
 col/f2/agg/map_preagg_kmap.c	loop*5	sift_agg_map_ldim_distinct_ok
 col/f2/agg/member.c	allocate loop	sift_f2_agg_fill_member sift_f2_agg_member_new
 col/f2/agg/member.c	loop	leaves_cell members_before
-col/f2/agg/preagg.c	allocate	correction_view
 col/f2/agg/preagg.c	allocate loop	correct_cells
 col/f2/agg/preagg.c	allocate*4	sift_agg_preagg_matches
 col/f2/agg/preagg.c	allocate*4 loop*2	repatch_cells
@@ -3048,7 +3047,6 @@ col/f2/agg/preagg_source.c	allocate	sift_preagg_stored_residual
 col/f2/agg/preagg_source.c	allocate loop	sift_agg_preagg_visible_parts
 col/f2/agg/preagg_source.c	loop	sift_preagg_bind_same_layout sift_preagg_stored_implied_preds
 col/f2/agg/preagg_stored.c	allocate loop	sift_agg_preagg_cover
-col/f2/agg/preagg_stored.c	loop	fold_global global_members
 col/f2/agg/proj/ctx.c	allocate	ctx_open
 col/f2/agg/proj/ctx.c	allocate loop	serve_source sift_agg_proj_ctx_choose sift_agg_proj_served_gens
 col/f2/agg/proj/ctx.c	loop	base_order_of sift_agg_proj_part_of sift_agg_proj_plan_rest_rows

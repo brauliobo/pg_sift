@@ -31,6 +31,20 @@ END $$;
 \ir test/common/sql/col/f2/live_delta.sql
 \set grain global
 \ir test/common/sql/col/f2/live_delta.sql
+SELECT 'owners', bool_and(backend_visits > 0) AND count(*) = 11
+FROM sift._test_phases()
+WHERE phase_id = 'col.preagg.overlay' AND unit = 'count' AND resource_id IN (
+    'adjust_part.visits',
+    'append_row.visits',
+    'changed_rows.visits',
+    'correction_view.visits',
+    'fold_global.visits',
+    'live_parts.visits',
+    'part_baseline.visits',
+    'pending_mask.visits',
+    'preagg_live.visits',
+    'predicate_rows.visits',
+    'prepare_live.visits');
 SELECT dblink_disconnect('writer') \g /dev/null
 DROP SCHEMA live_delta CASCADE;
 DROP EXTENSION dblink;

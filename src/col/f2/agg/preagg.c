@@ -3,6 +3,7 @@
  */
 /* check-memory: allow-allocs every array here follows the keys, aggregates and predicates of one statement or the groups of one granule, not the rows of the table */
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "col/f2/preagg/path.h"
 
@@ -496,6 +497,7 @@ sift_agg_correction_view(const SiftF2GranOffer *o, const bool *want)
 {
 	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, o->gd->data_len);	/* check-memory: allow bounded to one granule record */
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, correction_view_visits, count));
 	sift_part_read_granule_into(o->rel, o->part, o->g, want, o->gd, rec);
 	return sift_granule_open_part(o->rel, o->part, rec, o->gd->data_len, o->gd);
 }

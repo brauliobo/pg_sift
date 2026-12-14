@@ -115,6 +115,17 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_col_index_retire_read_page_visits:
 		case SIFT_RESOURCE_col_index_retire_write_page_visits:
 		case SIFT_RESOURCE_col_index_retire_object_access_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_adjust_part_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_append_row_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_changed_rows_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_correction_view_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_fold_global_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_live_parts_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_part_baseline_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_pending_mask_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_preagg_live_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_predicate_rows_visits:
+		case SIFT_RESOURCE_col_preagg_overlay_prepare_live_visits:
 		case SIFT_RESOURCE_agg_projection_merge_proj_merge_new_visits:
 		case SIFT_RESOURCE_agg_projection_merge_proj_merge_add_visits:
 		case SIFT_RESOURCE_agg_projection_merge_proj_topk_add_visits:

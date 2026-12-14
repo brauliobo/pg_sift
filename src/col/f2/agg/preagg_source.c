@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/genam.h"
 #include "pgstat.h"
@@ -233,6 +234,7 @@ sift_preagg_part_baseline(const SiftPreaggStored *stored, const SiftDerivedRecor
 	const char *why = NULL;
 	uint16 *rows;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, part_baseline_visits, count));
 	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX || hdr->ngranules != ng ||
 		hdr->part_gen != record->link.src_gen || hdr->dv_gen == 0 ||
 		hdr->dv_gen > record->link.src_dv_gen || hdr->ndead_total != record->link.src_ndead)
@@ -323,6 +325,7 @@ sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, S
 	int n = 0;
 	SiftAggBaseParts parts = sift_agg_host_base(&(SiftAggProjHost) {.heap = heap == base ? NULL : heap,.rel = base,.snap = snap,
 		.store = store,.preagg_inputs = stored->att_bloom,.filter = filter,.live = stored->live}, plan, false);
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, live_parts_visits, count));
 	units = palloc_array(LivePart, Max(parts.n, 1));
 	for (int i = 0; i < parts.n; i++)
 	{

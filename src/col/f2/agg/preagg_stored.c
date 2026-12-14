@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -65,6 +66,7 @@ adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const Li
 	const char *reason = NULL;
 	uint64 before = cost->granules;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, adjust_part_visits, count));
 	if (p->tail == NULL || (!p->tail->has_col_delta && p->pending == NULL &&
 		sift_preagg_dv_current(p->record, desc)))
 		return NULL;
@@ -111,6 +113,7 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 {
 	const char *reason = NULL;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, prepare_live_visits, count));
 	if (parts != NULL)
 	{
 		const uint32 base_cells = gran->ncells;
@@ -264,6 +267,7 @@ fold_global(SiftAggPreagg *pa, LivePart *parts, int n, int total, const SiftF2Gr
 	int members = 0;
 	uint64 ng = 0;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, fold_global_visits, count));
 	if (global == NULL || global->link.derived_gen == 0)
 		return false;
 	for (int i = 0; i < pa->stored.ledger.n; i++)

@@ -228,7 +228,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `36b3c15cf93ee7ae0b8994d796c9af0c6b85e22c1c38f1966447be24533409ee`.
+Schema 1, `a0f58f8f4528edf27b321d5df3adbfaefc5f16725e5a73b372ec110e33b3f4e0`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -344,6 +344,17 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.index.retire` | `read_page.visits` | `count` | `observed` | `—` | `report` | `col/keystore/rel.c@read_page` | `col_index/retire` |
 | `col.index.retire` | `write_page.visits` | `count` | `observed` | `—` | `report` | `col/keystore/rel.c@write_page` | `col_index/retire` |
 | `col.index.retire` | `object_access.visits` | `count` | `observed` | `—` | `report` | `core/ops.c@sift_object_access` | `col_index/retire` |
+| `col.preagg.overlay` | `adjust_part.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_stored.c@adjust_part` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `append_row.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@append_row` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `changed_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@changed_rows` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `correction_view.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg.c@sift_agg_correction_view` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `fold_global.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_stored.c@fold_global` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `live_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_source.c@sift_preagg_live_parts` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `part_baseline.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_source.c@sift_preagg_part_baseline` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `pending_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/delta.c@sift_preagg_pending_mask` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `preagg_live.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@sift_agg_preagg_live` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `predicate_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_live.c@predicate_rows` | `col_preagg/overlay` |
+| `col.preagg.overlay` | `prepare_live.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/preagg_stored.c@prepare_live` | `col_preagg/overlay` |
 | `agg.projection.merge` | `proj_merge_new.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_merge_new` | `agg_projection/merge` |
 | `agg.projection.merge` | `proj_merge_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_merge_add` | `agg_projection/merge` |
 | `agg.projection.merge` | `proj_topk_add.visits` | `count` | `observed` | `—` | `report` | `col/f2/agg/proj/merge.c@sift_proj_topk_add` | `agg_projection/merge` |

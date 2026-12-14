@@ -625,6 +625,17 @@ col.pack.publish|pack_batch.visits|count|observed|col_pack/publish
 col.pack.publish|pack_bins.visits|count|observed|col_pack/publish
 col.pack.publish|swap_to_slots.visits|count|observed|col_pack/publish
 col.pack.publish|write_bins.visits|count|observed|col_pack/publish
+col.preagg.overlay|adjust_part.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|append_row.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|changed_rows.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|correction_view.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|fold_global.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|live_parts.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|part_baseline.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|pending_mask.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|preagg_live.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|predicate_rows.visits|count|observed|col_preagg/overlay
+col.preagg.overlay|prepare_live.visits|count|observed|col_preagg/overlay
 col.pred.membership|pred_hash_fill.visits|count|observed|col_pred/membership
 col.pred.membership|pred_i64_set.visits|count|observed|col_pred/membership
 col.pred.membership|pred_set_build.visits|count|observed|col_pred/membership
@@ -959,7 +970,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(590 rows)
+(601 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -1232,6 +1243,17 @@ col.pack.publish|pack_batch.visits|count|
 col.pack.publish|pack_bins.visits|count|
 col.pack.publish|swap_to_slots.visits|count|
 col.pack.publish|write_bins.visits|count|
+col.preagg.overlay|adjust_part.visits|count|
+col.preagg.overlay|append_row.visits|count|
+col.preagg.overlay|changed_rows.visits|count|
+col.preagg.overlay|correction_view.visits|count|
+col.preagg.overlay|fold_global.visits|count|
+col.preagg.overlay|live_parts.visits|count|
+col.preagg.overlay|part_baseline.visits|count|
+col.preagg.overlay|pending_mask.visits|count|
+col.preagg.overlay|preagg_live.visits|count|
+col.preagg.overlay|predicate_rows.visits|count|
+col.preagg.overlay|prepare_live.visits|count|
 col.pred.membership|pred_hash_fill.visits|count|
 col.pred.membership|pred_i64_set.visits|count|
 col.pred.membership|pred_set_build.visits|count|
@@ -1566,7 +1588,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(590 rows)
+(601 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

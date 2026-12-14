@@ -60,3 +60,4 @@ extreme|t|facts_pa|2|0|0|0|0|1|f|extremum_invalidated
 limit|t|facts_pa|2|0|0|0|0|1|f|delta_row_limit
 baseline|t|facts_pa|1|0|0|0|0|0|f|1
 settled|t|facts_pa|0|1|0|1|0|0|t|1
+owners|t

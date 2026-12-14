@@ -1,0 +1,62 @@
+{
+  "operation": "col.preagg",
+  "feature": "Stored rollups",
+  "variant": "live updates and deletes",
+  "entry": "col/f2/agg/preagg_live.c@sift_agg_preagg_live",
+  "budget": "WORK",
+  "source": "work_mem",
+  "lifecycle": "overlay",
+  "phase": "overlay",
+  "participants": "per backend",
+  "owners": [
+    "col/f2/agg/preagg_stored.c@adjust_part",
+    "col/f2/agg/preagg_live.c@append_row",
+    "col/f2/agg/preagg_live.c@changed_rows",
+    "col/f2/agg/preagg.c@sift_agg_correction_view",
+    "col/f2/agg/preagg_stored.c@fold_global",
+    "col/f2/agg/preagg_source.c@sift_preagg_live_parts",
+    "col/f2/agg/preagg_source.c@sift_preagg_part_baseline",
+    "col/f2/preagg/delta.c@sift_preagg_pending_mask",
+    "col/f2/agg/preagg_live.c@sift_agg_preagg_live",
+    "col/f2/agg/preagg_live.c@predicate_rows",
+    "col/f2/agg/preagg_stored.c@prepare_live"
+  ],
+  "windows": 1,
+  "inputs": {
+    "rows": "rows"
+  },
+  "measured": {},
+  "site": "col/f2/agg/preagg_live.c@sift_agg_preagg_live",
+  "sites": {
+    "adjust_part.visits": "col/f2/agg/preagg_stored.c@adjust_part",
+    "append_row.visits": "col/f2/agg/preagg_live.c@append_row",
+    "changed_rows.visits": "col/f2/agg/preagg_live.c@changed_rows",
+    "correction_view.visits": "col/f2/agg/preagg.c@sift_agg_correction_view",
+    "fold_global.visits": "col/f2/agg/preagg_stored.c@fold_global",
+    "live_parts.visits": "col/f2/agg/preagg_source.c@sift_preagg_live_parts",
+    "part_baseline.visits": "col/f2/agg/preagg_source.c@sift_preagg_part_baseline",
+    "pending_mask.visits": "col/f2/preagg/delta.c@sift_preagg_pending_mask",
+    "preagg_live.visits": "col/f2/agg/preagg_live.c@sift_agg_preagg_live",
+    "predicate_rows.visits": "col/f2/agg/preagg_live.c@predicate_rows",
+    "prepare_live.visits": "col/f2/agg/preagg_stored.c@prepare_live"
+  },
+  "resources": [
+    ["adjust_part.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["append_row.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["changed_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["correction_view.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["fold_global.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["live_parts.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["part_baseline.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["pending_mask.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["preagg_live.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["predicate_rows.visits", "count", "observed", "sum", "visit", null, "report"],
+    ["prepare_live.visits", "count", "observed", "sum", "visit", null, "report"]
+  ],
+  "case": "col_preagg/overlay",
+  "fixture": "test/sql/col/f2/derived_preagg_live_delta.sql",
+  "path": "Sift Aggregate",
+  "oracle": "native grouped rows",
+  "axis": "rows",
+  "pass": "one visit per owner invocation"
+}

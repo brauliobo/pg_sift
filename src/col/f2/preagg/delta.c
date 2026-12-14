@@ -1,9 +1,7 @@
-/*
- * col/preagg_delta.c - the correction of the groups of a granule for the rows a query leaves out (col/f2/preagg/delta.h).
- */
 #include <math.h>
 
 #include "core/host.h"
+#include "core/bounds.h"
 
 #include "common/hashfn.h"
 
@@ -73,6 +71,7 @@ sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead)
 	uint16 rows[SIFT_PREAGG_DEAD_MAX];
 	const uint16 n = pending_rows(o, rows);
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, pending_mask_visits, count));
 	if (n > SIFT_PREAGG_DEAD_MAX)
 		return false;
 	for (int i = 0; i < n; i++)

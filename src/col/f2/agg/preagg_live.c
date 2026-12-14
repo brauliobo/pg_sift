@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "core/bounds.h"
 
 #include "access/sysattr.h"
 #include "executor/executor.h"
@@ -38,6 +39,7 @@ predicate_rows(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftGran
 	TupleTableSlot *slot = pred.slot;
 	bool unknown = false;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, predicate_rows_visits, count));
 	for (int i = 0; i < n && !unknown; i++)
 	{
 		const uint16 row = rows[i];
@@ -97,6 +99,7 @@ append_row(const SiftF2GranOffer *o, const SiftGranuleView *v, const SiftPreaggC
 	int64 x;
 	bool null;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, append_row_visits, count));
 	memset(grp, 0, sift_pag_cell_size(cd));
 	grp->row_count = 1;
 	for (int d = 0; d < cd->ndims; d++)
@@ -151,6 +154,7 @@ changed_rows(const SiftPreaggStored *stored, const SiftColDeltaGranMap *patch, u
 	SiftColDeltaPatchIter it;
 	bool relevant;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, changed_rows_visits, count));
 	if (patch == NULL)
 		return;
 	relevant = (patch->attnum_bloom & stored->att_bloom) != 0;
@@ -188,6 +192,7 @@ sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGr
 	bool *want;
 	SiftGranuleView view;
 
+	sift_phase_visit(sift_resource_id(col_preagg_overlay, preagg_live_visits, count));
 	if (baseline != NULL)
 		sift_dv_mask64(baseline, NULL, prior);
 	if (o->dead != NULL)
