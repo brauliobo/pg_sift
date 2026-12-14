@@ -167,12 +167,14 @@ slot_by_base(const void *a, const void *b)
 }
 
 static void
-add_v3_existing_slots(SiftF2ScopeParts *p, const SiftScopeMeta *old, const SiftPartDesc *pd, uint64 part_id)
+add_v3_existing_slots(SiftF2ScopeParts *p, const SiftScopeMeta *old, const SiftPartDesc *pd, uint64 part_id, uint32 first_at)
 {
 	ScopePartitionV3 pdir;
 	const uint64 runs_off0 = sizeof(ScopeRootV3) + old->root_v3.npartitions * sizeof(ScopePartitionV3);
+	const uint64 owner = sift_v3_part_owner_at(old, first_at);
 
-	if (!sift_v3_part_dir_find(old, part_id, &pdir))
+	/* Small parts from fused builds live under partition_id 0 in old; resolve via the stored owner. */
+	if (!sift_v3_part_dir_find(old, owner, &pdir))
 		return;
 	sift_phase_visit(sift_resource_id(scope_native_v3, add_v3_slots_visits, count));
 	const uint32 r0 = (uint32) ((pdir.generation_runs_off - runs_off0) / sizeof(ScopeGenerationRunV3));
@@ -216,7 +218,7 @@ refresh_manifest_partition(Relation rel, SiftF2ScopeParts *p, const SiftScopeMet
 		{
 			if (sift_scope_is_native_v3(old))
 			{
-				add_v3_existing_slots(p, old, &parts[j], mr->entries[k].part_id);
+				add_v3_existing_slots(p, old, &parts[j], mr->entries[k].part_id, at);
 				continue;
 			}
 			base = sift_scope_part_at(old, at, &(SiftScopePartMapEntry) {0})->base_granule_idx;
