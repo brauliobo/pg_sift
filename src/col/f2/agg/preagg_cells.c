@@ -546,11 +546,28 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 {
 	const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
 	const int	naggs = pa->spec->naggs;
-	int		   *cells = palloc(Max(gran->ncells, 1) * sizeof(int));
+	const uint32 need = Max(gran->ncells, 1);
+	int		   *cells;
 	int			ncells = 0;
-	AggAcc	   *acc = palloc(Max(gran->ncells, 1) * naggs * sizeof(AggAcc));
-	DistSet   **sets = palloc0(naggs * sizeof(DistSet *));
+	AggAcc	   *acc;
+	DistSet   **sets = NULL;
 
+	if (need > pa->fold_cap)
+	{
+		MemoryContext owner = GetMemoryChunkContext(pa);
+		const uint32 ncap = Max(need, pa->fold_cap * 2);
+
+		if (pa->fold_cells != NULL)
+			pfree(pa->fold_cells);
+		if (pa->fold_acc != NULL)
+			pfree(pa->fold_acc);
+		pa->fold_cells = MemoryContextAlloc(owner, ncap * sizeof(int));
+		pa->fold_acc = MemoryContextAlloc(owner, (Size) ncap * Max(naggs, 1) * sizeof(AggAcc));
+		pa->fold_cap = ncap;
+		SIFT_PREAGG_RSTAT(fold_scratch_allocs);
+	}
+	cells = pa->fold_cells;
+	acc = pa->fold_acc;
 	for (uint32 c = 0; c < gran->ncells; c++)
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
@@ -564,25 +581,29 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 	}
 	if (pa->spec->ext != NULL)
 		return fold_star_cells(pa, pb, cd, gran, cells, ncells, acc);
-	for (int j = 0; j < naggs; j++)
-		if (pb->agg[j].src == ASRC_DIST || pb->agg[j].src == ASRC_DIM_DIST)
-		{
-			for (int p = 0; p < j; p++)
-				if (sets[p] != NULL && pb->agg[p].src == pb->agg[j].src &&
-					pb->agg[p].idx == pb->agg[j].idx && pb->agg[p].dist_kind == pb->agg[j].dist_kind)
-				{
-					sets[j] = sets[p];
-					break;
-				}
-			if (sets[j] == NULL)
+	if (pb->has_dist)
+	{
+		sets = palloc0(naggs * sizeof(DistSet *));
+		for (int j = 0; j < naggs; j++)
+			if (pb->agg[j].src == ASRC_DIST || pb->agg[j].src == ASRC_DIM_DIST)
 			{
-				sets[j] = palloc(Max(ncells, 1) * sizeof(DistSet));
-				if (!read_dist(pa, pb, gran, cells, ncells, j, sets[j]))
-					return false;
+				for (int p = 0; p < j; p++)
+					if (sets[p] != NULL && pb->agg[p].src == pb->agg[j].src &&
+						pb->agg[p].idx == pb->agg[j].idx && pb->agg[p].dist_kind == pb->agg[j].dist_kind)
+					{
+						sets[j] = sets[p];
+						break;
+					}
+				if (sets[j] == NULL)
+				{
+					sets[j] = palloc(Max(ncells, 1) * sizeof(DistSet));
+					if (!read_dist(pa, pb, gran, cells, ncells, j, sets[j]))
+						return false;
+				}
 			}
-		}
+	}
 	sift_agg_preagg_merge_cells(pa, pb, gran, cells, ncells, acc);
-	for (int j = 0; j < naggs; j++)
+	for (int j = 0; sets != NULL && j < naggs; j++)
 		if (sets[j] != NULL)
 			merge_dist(pa, pb, cd, gran, cells, ncells, j, sets[j]);
 	return true;

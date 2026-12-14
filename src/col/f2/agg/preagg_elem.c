@@ -382,7 +382,7 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 static bool
 pred_dim_exc_ok(const SiftF2GranOffer *o, const SiftColDef *d, int phys, SiftPreaggDimKind kind, const SiftGranuleHeader **hdr, void **rec)
 {
-	if (!(d->flags & SIFT_COLD_ASTEXT) || !sift_col_def_has_kinds(d) || kind != SIFT_PDIM_DICT32)
+	if (o->gd == NULL || !(d->flags & SIFT_COLD_ASTEXT) || !sift_col_def_has_kinds(d) || kind != SIFT_PDIM_DICT32)
 		return false;
 	if (*hdr == NULL)
 	{
@@ -409,7 +409,16 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 	{
 		const SiftColPred *p = &preds[k];
 		const int	phys = sift_f2_offer_leaf(o, p->col);
-		const bool	exc = phys >= 0 && sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys);
+		bool		exc = false;
+
+		if (phys >= 0)
+		{
+			if (o->gd != NULL)
+				exc = sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys);
+			else
+				for (uint32 g = 0; !exc && g < o->desc->ngranules; g++)
+					exc = sift_f2_exc_has(pb->exc, pb->nexc, g, phys);
+		}
 
 		if (bms_is_member(k, pb->implied))
 			continue;
@@ -437,6 +446,11 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 				break;
 			}
 			continue;
+		}
+		if (o->gd == NULL)
+		{
+			ok = false;
+			break;
 		}
 		if (!pb->pred_zones_done[k])
 		{

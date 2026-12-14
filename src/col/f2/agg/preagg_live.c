@@ -595,5 +595,14 @@ sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftDerivedRecord
 	want = palloc0_array(bool, o->part->hdr.ncols);
 	sift_preagg_v2_subtract_cols(cd, &reads, want);
 	view = sift_agg_correction_view(o, want);
+	{
+		const Size bytes = (Size) gran->ncells * sift_pag_cell_size(cd);
+		void	   *cells = palloc(bytes);
+
+		memcpy(cells, gran->cells, bytes);
+		gran->cells = cells;
+		gran->cx = CurrentMemoryContext;
+	}
+	gran->borrowed = false;
 	return sift_preagg_v2_subtract(cd, gran, &view, rows, n, &reads);
 }

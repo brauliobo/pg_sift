@@ -134,6 +134,9 @@ sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 		{
 			const SiftZone *z;
 
+			if (o->gd == NULL)
+				return false;
+
 			if (!dist_zones_done[j])
 			{
 				dist_zones[j] = sift_agg_preagg_read_zones(o, pcx, dist[j]);
@@ -291,25 +294,38 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 	*nmatch = 1;
 	if (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied)
 	{
-		const bool	exc = sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, eb->vq->leaf);
 		ZoneVerdict zv;
 
-		if (!eb->vq_zones_done)
-		{
-			eb->vq_zones = sift_agg_preagg_read_zones(o, pcx, eb->vq->leaf);
-			eb->vq_zones_done = true;
-		}
-		zv = sift_agg_preagg_vqual_zone(eb->vq, eb->vq_zones != NULL ? &eb->vq_zones[o->g] : NULL, o->gd->nrows, exc);
-		if (zv == Z_NONE)
-		{
-			*pruned = true;
-			return true;
-		}
-		if (zv == Z_MAYBE)
+		if (o->gd == NULL)
 		{
 			if (eb->vq_month_dim < 0)
 				return false;
+			for (uint32 g = 0; g < o->desc->ngranules; g++)
+				if (sift_f2_exc_has(pbind->exc, pbind->nexc, g, eb->vq->leaf))
+					return false;
 			*use_vq_cells = true;
+		}
+		else
+		{
+			const bool	exc = sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, eb->vq->leaf);
+
+			if (!eb->vq_zones_done)
+			{
+				eb->vq_zones = sift_agg_preagg_read_zones(o, pcx, eb->vq->leaf);
+				eb->vq_zones_done = true;
+			}
+			zv = sift_agg_preagg_vqual_zone(eb->vq, eb->vq_zones != NULL ? &eb->vq_zones[o->g] : NULL, o->gd->nrows, exc);
+			if (zv == Z_NONE)
+			{
+				*pruned = true;
+				return true;
+			}
+			if (zv == Z_MAYBE)
+			{
+				if (eb->vq_month_dim < 0)
+					return false;
+				*use_vq_cells = true;
+			}
 		}
 	}
 	if (month_leaf >= 0 && eb->month_key_dim < 0)
@@ -319,6 +335,9 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 		int32		m0,
 					m1;
 		bool		ok = false;
+
+		if (o->gd == NULL)
+			return false;
 
 		if (!eb->month_zones_done)
 		{
@@ -342,6 +361,8 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 	}
 	if (rdim != NULL)
 	{
+		if (o->gd == NULL)
+			return false;
 		if (!sift_agg_preagg_range_match_month(o, pcx, rdim, range_leaf, cd, eb->range_month_dim,
 											   unconstify(SiftPreaggPredBind *, pbind),
 											   distinct_pay, rpay, nkeys, use_month_cells,

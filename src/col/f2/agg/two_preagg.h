@@ -19,12 +19,16 @@ struct SiftTwoCellsPlan;
 struct SiftTwoExtPlan;
 struct TwoGranSet;
 
+struct SiftTwoSharedArm;
+
 extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group,
 									  const struct SiftTwoCellsPlan *plan, const struct SiftAggSpec *inner_spec,
 									  struct SiftAggGroup *inner_group, Relation heap, Relation index,
 									  ScanKey keys, int nkeys, Snapshot snap,
 									  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats,
 									  struct SiftAggStarRun *star, bool *used_fallback);
+extern bool sift_agg_unnest_two_level_multi(struct SiftTwoSharedArm *arms, int narms,
+											Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap);
 extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const struct SiftTwoExtPlan *ext);
 extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
 

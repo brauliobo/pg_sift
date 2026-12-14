@@ -809,6 +809,8 @@ sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rel
 		u->ps.router = router;
 		sift_f2_unnest_xtest_open(u);
 		map = spec->scope_weights == NULL ? sift_agg_map_preagg_begin(u) : NULL;
+		if (map != NULL && router == NULL)
+			u->ps.plan = sift_agg_map_preagg_cover(map, snap, &u->ps.skip_gens, &u->ps.nskip_gens);
 		u->ps.gran_sink = map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 		u->ps.gran_arg = map;
 		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);

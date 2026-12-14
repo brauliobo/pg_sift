@@ -87,6 +87,10 @@ typedef struct SiftF2PullSpec
 	void	   *gran_arg;
 	/* The granules of a scope's keys that its summary names (col/f2/scope/route.h): the parts and granules it does not want are not read; NULL: every one */
 	const struct SiftScopeRouter *router;
+	/* Parts (by generation, ascending) already answered by whole-part summaries; plan is the snapshot they were taken from. */
+	const uint64 *skip_gens;
+	int			nskip_gens;
+	const struct SiftPlanSnapshot *plan;
 } SiftF2PullSpec;
 
 /*

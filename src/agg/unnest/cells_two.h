@@ -114,6 +114,18 @@ typedef struct SiftTwoExtPlan
 	struct SiftAggPgExpr **jexpr_cache;	/* persistent per-arm cache across rescans */
 } SiftTwoExtPlan;
 
+typedef struct SiftTwoSharedArm
+{
+	const struct SiftAggSpec *outer_spec;
+	struct SiftAggGroup *outer_group;
+	const struct SiftTwoCellsPlan *plan;
+	const struct SiftAggSpec *inner_spec;
+	struct SiftAggGroup *inner_group;
+	struct SiftAggScanStats *stats;
+	bool		used_fallback;
+	bool		handled;
+} SiftTwoSharedArm;
+
 extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer_inputs,
 									 const SiftAggSpec *inner, const List *sub_tlist,
 									 const List *inner_tlist, int id_attno, int unused_left_dim,

@@ -832,7 +832,10 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	}
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
-	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
+	if (nexcl == 0 && o->patch == NULL)
+		sift_preagg_gran_read_view(o->rel, pb->pp, pb->cube, o->g, &gran);
+	else
+		sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
 	if (gran.ncells == 0)
 		sift_preagg_note_miss(&pa->misses, o->rel, "granule_skipped", false);
 	else if (!paths_exact(pa, pb, o))

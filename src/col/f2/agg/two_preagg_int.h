@@ -164,6 +164,15 @@ typedef struct TwoFoldGran
 } TwoFoldGran;
 
 typedef struct TwoPreaggBatch TwoPreaggBatch;
+typedef struct TwoSharedScan TwoSharedScan;
+
+typedef struct TwoQualCacheEntry
+{
+	Oid			index_oid;
+	Oid			lookup_relid;
+	char	   *where_str;
+	bool		matched;
+} TwoQualCacheEntry;
 
 typedef struct TwoSpineState
 {
@@ -233,7 +242,9 @@ typedef struct TwoPreaggCtx
 	SiftMemTracker validation_mem;
 	List	   *validations;
 	MemoryContext gcx;
+	MemoryContext gran_scratch_cx;
 	TwoPreaggBatch *batch;
+	TwoSharedScan *shared;
 	uint64		part_gen;
 	bool		bound;
 	const SiftVariantExcSummary *exceptions;
@@ -246,7 +257,13 @@ typedef struct TwoPreaggCtx
 	TwoPartBind pb;
 	TwoPartBind *derived_cubes;
 	List       *stored;
+	bool		stored_shared;
+	uint64		stored_rejected_mask;
+	bool		permanent_no_cube;
 	bool		stored_granules;
+	List	   *static_quals_canon;
+	bool		static_quals_ready;
+	List	   *qual_cache;
 	TwoCompIndex comp_ix;
 	TwoSpineState sp;
 } TwoPreaggCtx;
@@ -285,8 +302,19 @@ extern void two_preagg_fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, co
 extern const SiftPreaggDistRef *two_preagg_dist_ref(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int d, int b);
 extern uint32 two_preagg_dist_cap(const TwoPartBind *pb, int j);
 extern void two_preagg_batch_init(TwoPreaggCtx *ctx);
+extern bool two_preagg_batch_is_sync(const TwoPreaggCtx *ctx);
 extern void two_preagg_batch_flush(void *arg);
 extern bool two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGran *gran, uint32 nmatch);
+extern bool two_preagg_try_granule(void *arg, const SiftF2GranOffer *o);
+extern bool two_preagg_has_viable_stored(const TwoPreaggCtx *ctx);
+extern bool two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
+								const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext, const SiftAggSpec *inner_spec,
+								SiftAggGroup *inner_group, Relation heap, Relation index, ScanKey keys, int nkeys,
+								Snapshot snap, const struct SiftScopeRouter *router, SiftAggScanStats *stats,
+								struct SiftAggStarRun *star, List *shared_stored, TwoSharedScan *shared);
+extern void two_preagg_ctx_finish(TwoPreaggCtx *ctx);
+extern void two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen,
+										const SiftPreaggPart *pp, int cube, uint32 slot, SiftPreaggGran *out);
 extern void two_preagg_const_keys(TwoPreaggCtx *ctx);
 extern void two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
 									TupleTableSlot *sp_slot, uint32 n, uint32 staged);
@@ -308,5 +336,7 @@ extern bool two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallbac
 extern bool two_preagg_pair_gran_ok(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern void two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
+extern void two_preagg_gran_set_add(struct TwoGranSet *s, const SiftF2GranOffer *o);
+extern bool two_preagg_gran_set_skip(void *arg, const SiftF2GranOffer *o);
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

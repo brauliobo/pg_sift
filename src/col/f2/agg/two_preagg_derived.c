@@ -384,29 +384,51 @@ outputs_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDeriv
 }
 
 static bool
-quals_match(Relation index, const SiftDerivedListPart *dlp, List *actual)
+quals_match(TwoPreaggCtx *ctx, Relation index, const SiftDerivedListPart *dlp, List *actual)
 {
-	Relation	lookup = table_open(dlp->hdr.lookup_relid, NoLock);
+	const Oid	index_oid = RelationGetRelid(index), lookup_oid = dlp->hdr.lookup_relid;
+	const char *where_str = dlp->where != NULL ? dlp->where : "";
+	Relation	lookup;
 	List	   *expected;
-	bool		parsed;
+	bool		matched = true;
+	MemoryContext old;
+	TwoQualCacheEntry *ent;
 
-	parsed = sift_list_lookup_predicate(index, lookup, dlp->where, &expected);
+	foreach_ptr(TwoQualCacheEntry, e, ctx->qual_cache)
+		if (e->index_oid == index_oid && e->lookup_relid == lookup_oid && strcmp(e->where_str, where_str) == 0)
+			return SIFT_PREAGG_RSTAT(lookup_qual_hits), e->matched;
+	SIFT_PREAGG_RSTAT(lookup_qual_parses);
+	lookup = table_open(lookup_oid, NoLock);
+	matched = sift_list_lookup_predicate(index, lookup, dlp->where, &expected);
 	table_close(lookup, NoLock);
-	if (!parsed)
-		return false;
-	fix_opfuncids((Node *) expected);
-	actual = make_ands_implicit(canonicalize_qual((Expr *) eval_const_expressions(NULL, (Node *) make_ands_explicit(actual)), true));
-	foreach_ptr(Node, clause, expected)
-		if (!list_member(actual, clause))
-			return false;
-	foreach_ptr(Node, clause, actual)
-		if (!list_member(expected, clause))
-			return false;
-	return true;
+	if (matched)
+	{
+		fix_opfuncids((Node *) expected);
+		if (!ctx->static_quals_ready)
+		{
+			old = MemoryContextSwitchTo(ctx->gcx);
+			ctx->static_quals_canon = make_ands_implicit(canonicalize_qual(
+				(Expr *) eval_const_expressions(NULL, (Node *) make_ands_explicit(actual)), true));
+			ctx->static_quals_ready = true;
+			MemoryContextSwitchTo(old);
+		}
+		foreach_ptr(Node, clause, expected)
+			if (!list_member(ctx->static_quals_canon, clause))
+				matched = false;
+		foreach_ptr(Node, clause, ctx->static_quals_canon)
+			if (matched && !list_member(expected, clause))
+				matched = false;
+	}
+	old = MemoryContextSwitchTo(ctx->gcx);
+	ent = palloc(sizeof(*ent));
+	*ent = (TwoQualCacheEntry) {.index_oid = index_oid,.lookup_relid = lookup_oid,.where_str = pstrdup(where_str),.matched = matched};
+	ctx->qual_cache = lappend(ctx->qual_cache, ent);
+	MemoryContextSwitchTo(old);
+	return matched;
 }
 
 static SiftDerivedListPart *
-two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source,
+two_preagg_derived_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, Relation source,
 							const SiftPart *part, const SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
@@ -436,7 +458,7 @@ two_preagg_derived_bind_part(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, 
 			sift_derived_list_close(dlp);
 			return NULL;
 		}
-		if (!mapped || quals_match(source, dlp, ext->dead_lookup.plan.static_quals))
+		if (!mapped || quals_match(ctx, source, dlp, ext->dead_lookup.plan.static_quals))
 			return dlp;
 		sift_derived_list_unlock(dlp);
 	}
@@ -489,8 +511,23 @@ two_preagg_close_stored(TwoPreaggCtx *ctx)
 		}
 		ctx->derived_cubes = NULL;
 	}
+	if (!ctx->stored_shared)
+		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+			sift_preagg_stored_close(stored);
+}
+
+bool
+two_preagg_has_viable_stored(const TwoPreaggCtx *ctx)
+{
+	int			idx = 0;
+
 	foreach_ptr(SiftPreaggStored, stored, ctx->stored)
-		sift_preagg_stored_close(stored);
+	{
+		if (!stored->rejected && (idx >= 64 || !((ctx->stored_rejected_mask >> idx) & 1)))
+			return true;
+		idx++;
+	}
+	return false;
 }
 
 
@@ -680,7 +717,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOff
 	return true;
 }
 
-static void
+static bool
 bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *dict,
 		   const SiftPreaggPart *pp, SiftDerivedListPart *derived, SiftPreaggStored *stored, const SiftDerivedRecord *record)
 {
@@ -691,9 +728,10 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		sift_preagg_stored_implied_preds(stored, o->rel, o->schema, ctx->u->ps.pred, ctx->u->ps.npred) : NULL;
 	SiftPreaggElemBind eb;
 	int			n_nf_preds = 0;
+	bool		schema_ok = false;
 
 	if (pp == NULL || !sift_agg_preagg_elem_bind_init(&eb, spec, o, rdim, ctx->range_leaf, ctx->u->ps.npred))
-		return;
+		return false;
 
 	for (int k = 0; k < ctx->u->ps.npred; k++)
 		if (ctx->u->ps.pred[k].op == SIFT_COLOP_ISNULL || ctx->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
@@ -718,6 +756,7 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 			continue;
 		if ((!derived && cand.score >= pb->score) || !bind_aggs(ctx, o, dict, cd, &cand))
 			continue;
+		schema_ok = true;
 		cand.score += sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs);
 		if ((!derived && cand.score >= pb->score) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
 			continue;
@@ -730,6 +769,7 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		else
 			*pb = cand;
 	}
+	return schema_ok;
 }
 
 static SiftDerivedListCache *
@@ -782,7 +822,7 @@ lookup_granule_current(TwoPreaggCtx *ctx, SiftDerivedListPart *lookup, const Sif
 }
 
 static bool
-bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record)
+bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *record, bool *schema_incompat)
 {
 	const uint64 gen = record ? record->link.derived_gen : 0;
 	const uint64 dict_gen = record && !(record->link.flags & SIFT_DERIVED_BASE_DICT_REF) ? gen : 0;
@@ -794,6 +834,8 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	const SiftPreaggPart *pp = NULL;
 	MemoryContext old;
 
+	if (schema_incompat != NULL)
+		*schema_incompat = false;
 	if (ctx->bound && (pb->record ? pb->record->link.derived_gen : 0) == gen && pb->stored == stored)
 		return pb->usable && lookup_granule_current(ctx, pb->derived, o, record);
 	two_preagg_batch_flush(ctx);
@@ -810,7 +852,8 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	if (derived != NULL)
 		pp = derived->preagg;
 	else if (record == NULL || record->part.ngranules == o->part->hdr.ngranules ||
-			 (stored != NULL && stored->granularity == SIFT_PREAGG_GRANULE))
+			 (stored != NULL && (stored->granularity == SIFT_PREAGG_GRANULE ||
+								 (stored->granularity == SIFT_PREAGG_PART && o->gd == NULL && record->part.ngranules == 1))))
 		pp = sift_preagg_part_open(rel, part);
 	MemoryContextSwitchTo(old);
 	if (dict_gen != 0)
@@ -834,6 +877,8 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	}
 	else
 	{
+		bool		schema_ok;
+
 		MemoryContextReset(ctx->pcx);
 		ctx->match_rows = NULL;
 		ctx->match_cap = 0;
@@ -842,7 +887,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 		*pb = (TwoPartBind) {.score = INT_MAX,.key_dim = -1,.stored = stored,
 			.pbind = {.exc = ctx->exceptions,.nexc = ctx->nexceptions}};
 		sift_agg_preagg_pred_bind_alloc(&pb->pbind, ctx->u->ps.npred, true);
-		bind_cubes(ctx, o, &dict, pp, derived, stored, record);
+		schema_ok = bind_cubes(ctx, o, &dict, pp, derived, stored, record);
 		if (record == NULL && derived != NULL && ctx->derived_cubes == NULL)
 		{
 			sift_derived_list_unlock(derived);
@@ -851,8 +896,10 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 			MemoryContextSwitchTo(ctx->payload_cx);
 			pp = sift_preagg_part_open(rel, part);
 			MemoryContextSwitchTo(ctx->pcx);
-			bind_cubes(ctx, o, &dict, pp, NULL, NULL, NULL);
+			schema_ok = bind_cubes(ctx, o, &dict, pp, NULL, NULL, NULL);
 		}
+		if (schema_incompat != NULL && pp != NULL && pp->hdr.ncubes > 0 && !pb->usable && ctx->derived_cubes == NULL && !schema_ok)
+			*schema_incompat = true;
 		sift_preagg_bind_save_layout(&ctx->layout, pp);
 		ctx->dict_gen = dict_gen;
 		ctx->layout_mapped = derived != NULL;
@@ -893,31 +940,53 @@ two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 void
 two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 {
+	const bool	whole_part = o->gd == NULL;
+
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen)
 		two_preagg_bind_part(ctx, o);
 	if (o->phys == NULL)
 	{
-		if (ctx->bound && ctx->pb.usable && ctx->pb.stored != NULL && !ctx->pb.stored->rejected)
+		if (ctx->bound && ctx->pb.usable && ctx->pb.stored != NULL && !ctx->pb.stored->rejected &&
+			(whole_part ? ctx->pb.stored->granularity == SIFT_PREAGG_PART
+			 : (ctx->pb.stored->granularity == SIFT_PREAGG_GRANULE || o->part->hdr.ngranules == 1)))
 		{
-			const SiftDerivedRecord *record = sift_preagg_elem_granule(ctx->pb.stored, o);
+			const SiftDerivedRecord *record = whole_part ? sift_preagg_stored_part(ctx->pb.stored, o->desc)
+				: sift_preagg_elem_granule(ctx->pb.stored, o);
 
-			if (record != NULL && bind_payload(ctx, o, ctx->pb.stored, record))
+			if (record != NULL && bind_payload(ctx, o, ctx->pb.stored, record, NULL))
 				return;
 		}
-		foreach_ptr(SiftPreaggStored, stored, ctx->stored)
 		{
-			const SiftDerivedRecord *record;
+			int			idx = 0;
 
-			if (stored->rejected || (ctx->bound && stored == ctx->pb.stored))
-				continue;
-			record = sift_preagg_elem_granule(stored, o);
-			if (record == NULL)
-				continue;
-			if (bind_payload(ctx, o, stored, record))
-				return;
-			if (!ctx->pb.usable)
-				stored->rejected = true;
+			foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+			{
+				const SiftDerivedRecord *record;
+				bool		schema_incompat = false;
+				const bool	arm_rej = idx < 64 && ((ctx->stored_rejected_mask >> idx) & 1);
+
+				idx++;
+				if (stored->rejected || arm_rej || (ctx->bound && stored == ctx->pb.stored) ||
+					(whole_part ? stored->granularity != SIFT_PREAGG_PART
+					 : (stored->granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1)))
+					continue;
+				record = whole_part ? sift_preagg_stored_part(stored, o->desc) : sift_preagg_elem_granule(stored, o);
+				if (record == NULL)
+					continue;
+				if (bind_payload(ctx, o, stored, record, &schema_incompat))
+					return;
+				if (schema_incompat && idx - 1 < 64)
+					ctx->stored_rejected_mask |= UINT64CONST(1) << (idx - 1);
+			}
 		}
 	}
-	bind_payload(ctx, o, NULL, NULL);
+	if (whole_part)
+		return (void) (ctx->pb.usable = false);
+	{
+		bool		emb_incompat = false;
+
+		bind_payload(ctx, o, NULL, NULL, &emb_incompat);
+		if (emb_incompat && !two_preagg_has_viable_stored(ctx))
+			ctx->permanent_no_cube = true;
+	}
 }

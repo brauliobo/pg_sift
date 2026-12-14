@@ -226,6 +226,8 @@ zone_key_ok(const SiftF2GranOffer *o, MemoryContext pcx, int phys, const SiftZon
 {
 	const SiftZone *z;
 
+	if (o->gd == NULL)
+		return false;
 	if (!*done)
 	{
 		*zones = sift_agg_preagg_read_zones(o, pcx, phys);
@@ -377,6 +379,9 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	{
 		const SiftZone *mz;
 
+		if (o->gd == NULL)
+			return false;
+
 		if (!pb->mapped_zones_done)
 		{
 			pb->mapped_zones = sift_agg_preagg_read_zones(o, ctx->pcx, pb->mapped_zleaf);
@@ -452,8 +457,8 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	{
 		SiftPreaggGran *comp_gran = palloc(sizeof(SiftPreaggGran));
 
-		sift_preagg_gran_read(pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->comp_cube,
-							 sift_preagg_stored_slot(pb->record, o->g), comp_gran);
+		sift_preagg_gran_read_view(pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->comp_cube,
+								   sift_preagg_stored_slot(pb->record, o->g), comp_gran);
 		if (comp_gran->ncells == 0)
 			return false;
 		build_comp_index(ctx, cd, comp_gran);
@@ -754,8 +759,8 @@ two_preagg_pair_gran_ok(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	return s == NULL || gran_set_contains(s, o);
 }
 
-static void
-gran_set_add(struct TwoGranSet *s, const SiftF2GranOffer *o)
+void
+two_preagg_gran_set_add(struct TwoGranSet *s, const SiftF2GranOffer *o)
 {
 	Oid			relid;
 	TwoGranKey	k;
@@ -785,12 +790,12 @@ gran_set_add(struct TwoGranSet *s, const SiftF2GranOffer *o)
 void
 two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 {
-	gran_set_add(ctx->served, o);
-	gran_set_add(ctx->ext != NULL ? ctx->ext->pair_ok_grans : NULL, o);
+	two_preagg_gran_set_add(ctx->served, o);
+	two_preagg_gran_set_add(ctx->ext != NULL ? ctx->ext->pair_ok_grans : NULL, o);
 }
 
-static bool
-gran_set_skip(void *arg, const SiftF2GranOffer *o)
+bool
+two_preagg_gran_set_skip(void *arg, const SiftF2GranOffer *o)
 {
 	return gran_set_contains(arg, o);
 }
@@ -804,15 +809,25 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 
 	if (ctx->ext != NULL && ctx->ext->dead_left_dim >= 0)
 		ctx->served = two_preagg_gran_set_new(CurrentMemoryContext);
+	if (ctx->stored != NIL && u->ps.router == NULL && u->star == NULL &&
+		(ctx->ext == NULL || (ctx->ext->pair_ok_grans == NULL && ctx->ext->pair_check_grans == NULL)))
+	{
+		u->ps.plan = sift_preagg_cover_parts(u->vet.heap, u->host, snap, ctx->stored,
+											 &u->ps.skip_gens, &u->ps.nskip_gens,
+											 two_preagg_try_granule, ctx);
+		two_preagg_batch_flush(ctx);
+	}
 	do
 	{
+		SIFT_PREAGG_RSTAT(source_traversals);
 		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
 		while ((b = sift_f2_pull_next(u->pull)) != NULL)
 		{
 			two_preagg_batch_flush(ctx);
 			if (!*used_fallback)
 			{
-				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0)
+				if (ctx->ext != NULL && ctx->ext->bail_no_cube && ctx->permanent_no_cube &&
+					u->stats->grans_preagg == grans0)
 				{
 					sift_f2_unnest_pull_end(u);
 					return false;
@@ -833,7 +848,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 		sift_agg_star_attach(u->star, u->pipe);
 		sift_f2_unnest_dict_close(u);
 		sift_f2_unnest_dict_open(u);
-		u->ps.gran_sink = gran_set_skip;
+		u->ps.gran_sink = two_preagg_gran_set_skip;
 		u->ps.gran_flush = NULL;
 		u->ps.gran_arg = ctx->served;
 	} while (true);

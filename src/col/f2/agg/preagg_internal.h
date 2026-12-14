@@ -143,6 +143,9 @@ struct SiftAggPreagg
 	SiftVec		dvec;
 	void	   *ddata;
 	int64	   *scratch;
+	int		   *fold_cells;
+	AggAcc	   *fold_acc;
+	uint32		fold_cap;
 	SiftPreaggMisses misses;
 	struct SiftAggTotals *totals;
 };

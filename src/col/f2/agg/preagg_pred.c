@@ -838,6 +838,8 @@ sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *
 {
 	ZoneVerdict verdict = Z_ALL;
 
+	if (o->gd == NULL)
+		return vq->absent_zones != NIL ? Z_MAYBE : Z_ALL;
 	foreach_ptr(const SiftZone, zones, vq->absent_zones)
 	{
 		const ZoneVerdict zv = vq_absent_zone(zones != NULL ? &zones[o->g] : NULL);

@@ -288,6 +288,8 @@ struct TwoPreaggBatch
 	uint64		bytes;
 	uint64		budget;
 	pg_atomic_uint32 next;
+	bool	   *pass_buf;
+	uint32		pass_cap;
 };
 
 static uint32
@@ -452,6 +454,12 @@ two_preagg_batch_init(TwoPreaggCtx *ctx)
 	ctx->batch = batch;
 }
 
+bool
+two_preagg_batch_is_sync(const TwoPreaggCtx *ctx)
+{
+	return ctx->batch == NULL || ctx->batch->threads < 2;
+}
+
 static void
 merge_gran(TwoPreaggCtx *ctx, TwoFoldGran *f)
 {
@@ -525,15 +533,32 @@ bool
 two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGran *gran, uint32 nmatch)
 {
 	TwoPreaggBatch *batch = ctx->batch;
+	const bool	sync_only = batch->threads < 2;
 	TwoFoldGran f = {.cx = CurrentMemoryContext,.bind = ctx->pb,.comp = ctx->comp_ix,
-		.gran = *gran,.gd = *o->gd,.g = o->g,.nmatch = nmatch,.use_month_cells = ctx->use_month_cells,
+		.gran = *gran,.gd = o->gd != NULL ? *o->gd : (SiftGranuleDesc) {0},.g = o->g,.nmatch = nmatch,
+		.use_month_cells = ctx->use_month_cells,
 		.has_const_month = ctx->has_const_month,.const_month = ctx->const_month};
 	const SiftPreaggCubeDesc *cd = &f.bind.pp->cube[f.bind.cube];
 	uint64 nvalues = 0;
 	uint64 bytes, span, nacc, nsets, nmonth, nkeys;
 	const bool lookup = ctx->ext != NULL && ctx->ext->lookup_dims != 0;
 
-	f.pass = palloc_array(bool, gran->ncells);
+	if (sync_only)
+	{
+		if (gran->ncells > batch->pass_cap)
+		{
+			const uint32 ncap = Max(gran->ncells, batch->pass_cap * 2);
+
+			if (batch->pass_buf != NULL)
+				pfree(batch->pass_buf);
+			batch->pass_buf = MemoryContextAlloc(ctx->gcx, ncap * sizeof(bool));
+			batch->pass_cap = ncap;
+			SIFT_PREAGG_RSTAT(fold_scratch_allocs);
+		}
+		f.pass = batch->pass_buf;
+	}
+	else
+		f.pass = palloc_array(bool, gran->ncells);
 	for (uint32 c = 0; c < gran->ncells; c++)
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
@@ -541,9 +566,15 @@ two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 		f.pass[c] = grp->row_count != 0 && two_preagg_cell_passes(ctx, o, cd, grp);
 	}
 	if (ctx->range_dim >= 0 && !ctx->use_month_cells)
-		f.matches = palloc_array(uint32, nmatch);
-	if (f.matches != NULL)
-		memcpy(f.matches, ctx->match_rows, nmatch * sizeof(uint32));
+	{
+		if (sync_only)
+			f.matches = ctx->match_rows;
+		else
+		{
+			f.matches = palloc_array(uint32, nmatch);
+			memcpy(f.matches, ctx->match_rows, nmatch * sizeof(uint32));
+		}
+	}
 
 	init_dist(&f, cd, ctx);
 	span = read_dist(&f, cd, batch->budget, &nvalues);
@@ -565,10 +596,32 @@ two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 	bytes += (uint64) f.nmatch * sizeof(uint32) + SIFT_MEM_INIT_BLOCK;
 	if (batch->n == lengthof(batch->gran) || bytes + batch->bytes > batch->budget)
 		two_preagg_batch_flush(ctx);
-	if (batch->threads < 2 || bytes > batch->budget)
+	if (sync_only || bytes > batch->budget)
 	{
 		fold_gran(ctx, &f);
 		return false;
+	}
+	if (f.gran.borrowed && f.gran.ncells > 0)
+	{
+		const Size cell_bytes = (Size) f.gran.ncells * sift_pag_cell_size(cd);
+		void	   *copy = palloc(cell_bytes);
+
+		memcpy(copy, f.gran.cells, cell_bytes);
+		f.gran.cells = copy;
+		f.gran.borrowed = false;
+		SIFT_PREAGG_RSTAT(cell_allocs);
+	}
+	if (f.comp.gran != NULL && f.comp.gran->borrowed && f.comp.gran->ncells > 0)
+	{
+		SiftPreaggGran *cgran = palloc(sizeof(SiftPreaggGran));
+		const Size cell_bytes = (Size) f.comp.gran->ncells * sift_pag_cell_size(f.comp.cd);
+
+		*cgran = *f.comp.gran;
+		cgran->cells = palloc(cell_bytes);
+		memcpy(cgran->cells, f.comp.gran->cells, cell_bytes);
+		cgran->borrowed = false;
+		f.comp.gran = cgran;
+		SIFT_PREAGG_RSTAT(cell_allocs);
 	}
 	f.acc = palloc_array(AggAcc, nacc);
 	f.acc_ok = palloc_array(bool, gran->ncells);

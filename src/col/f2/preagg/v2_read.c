@@ -132,8 +132,12 @@ check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *
 			CORRUPT(rel, part, "the cells of a granule");
 }
 
-void
-sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
+#ifdef SIFT_TESTING
+SiftPreaggReadStats sift_preagg_read_stats;
+#endif
+
+static void
+preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, bool borrow, SiftPreaggGran *out)
 {
 	const SiftPreaggCubeDesc *cd;
 	SiftPreaggRead *r;
@@ -161,11 +165,19 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	if (!AllocSizeIsValid(len))
 		CORRUPT(rel, pp->part, "the cells of a granule");
 	out->ncells = r->dir[g + 1] - r->dir[g];
-	out->cells = palloc(Max(len, 1));
+	SIFT_PREAGG_RSTAT(gran_reads);
 	if (len == 0)
+	{
+		if (borrow)
+			out->borrowed = true;
+		else
+			out->cells = palloc(1);
 		return;
+	}
 	if (len > PREAGG_SPAN_BYTES)
 	{
+		out->cells = palloc(len);
+		SIFT_PREAGG_RSTAT(cell_allocs);
 		preagg_read(rel, pp, from, len, out->cells);
 		return;
 	}
@@ -187,7 +199,28 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		r->from = from;
 		r->to = end;
 	}
+	if (borrow)
+	{
+		out->cells = r->cells + from - r->from;
+		out->borrowed = true;
+		SIFT_PREAGG_RSTAT(cell_borrows);
+		return;
+	}
+	out->cells = palloc(len);
+	SIFT_PREAGG_RSTAT(cell_allocs);
 	memcpy(out->cells, r->cells + from - r->from, len);
+}
+
+void
+sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
+{
+	preagg_gran_read_impl(rel, pp, cube, g, false, out);
+}
+
+void
+sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
+{
+	preagg_gran_read_impl(rel, pp, cube, g, true, out);
 }
 
 uint8 *

@@ -655,6 +655,20 @@ begin_slab(SiftF2Pull *p)
 	MemoryContextSwitchTo(old);
 }
 
+static bool
+pull_gen_skipped(const uint64 *gens, int n, uint64 gen)
+{
+	int lo = 0, hi = n;
+	while (lo < hi)
+	{
+		const int mid = lo + (hi - lo) / 2;
+		if (gens[mid] == gen) return true;
+		if (gens[mid] < gen) lo = mid + 1;
+		else hi = mid;
+	}
+	return false;
+}
+
 /* the next granule, slab or part; false at the end of the index */
 static bool
 advance(SiftF2Pull *p)
@@ -677,7 +691,8 @@ advance(SiftF2Pull *p)
 		}
 		if (p->e != NULL && p->pi < p->list->nparts)
 		{
-			if (sift_f2_pull_prune_part(&p->prune, p->e, &p->list->parts[p->pi]))
+			if (pull_gen_skipped(p->spec.skip_gens, p->spec.nskip_gens, p->list->parts[p->pi].part_gen) ||
+				sift_f2_pull_prune_part(&p->prune, p->e, &p->list->parts[p->pi]))
 			{
 				p->pi++;
 				p->stats.parts_skipped++;

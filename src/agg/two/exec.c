@@ -10,6 +10,8 @@
 #include "executor/nodeIndexscan.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
+#include "utils/datum.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/tuplesort.h"
 
@@ -230,6 +232,91 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 	*ist_out = ist;
 	return true;
 }
+static void
+drain_inner_group(TwoState *st, SubqueryScanState *sub, CustomScanState *css, SiftAggGroup *igroup,
+				  TwoHash *hash, TwoFold *fold)
+{
+	TupleTableSlot *iscan = css->ss.ss_ScanTupleSlot;
+	ExprContext *icontext = css->ss.ps.ps_ExprContext;
+	ExprContext *scontext = sub != NULL ? sub->ss.ps.ps_ExprContext : NULL;
+
+	sift_agg_group_finish(igroup);
+	for (ExecClearTuple(iscan); sift_agg_group_next(igroup, iscan->tts_values, iscan->tts_isnull); ExecClearTuple(iscan))
+	{
+		TupleTableSlot *mid = ExecStoreVirtualTuple(iscan);
+		TupleTableSlot *out_slot;
+
+		if (css->ss.ps.ps_ProjInfo != NULL)
+		{
+			ResetExprContext(icontext);
+			icontext->ecxt_scantuple = mid;
+			mid = ExecProject(css->ss.ps.ps_ProjInfo);
+		}
+		if (sub != NULL && sub->ss.ps.ps_ProjInfo != NULL)
+		{
+			ResetExprContext(scontext);
+			scontext->ecxt_scantuple = mid;
+			out_slot = ExecProject(sub->ss.ps.ps_ProjInfo);
+		}
+		else
+			out_slot = mid;
+		if (hash != NULL)
+		{
+			TupleTableSlot *sp;
+
+			sift_two_hash_probe(hash, out_slot);
+			while ((sp = sift_two_hash_next(hash)) != NULL)
+				sift_two_fold_pair(st, fold, out_slot, sp);
+		}
+		else
+			sift_two_fold_cell(fold, out_slot, NULL);
+	}
+}
+
+static bool
+scan_keys_equal(const ScanKeyData *a, int na, const ScanKeyData *b, int nb)
+{
+	if (na != nb) return false;
+	for (int i = 0; i < na; i++)
+	{
+		if (a[i].sk_flags != b[i].sk_flags || a[i].sk_attno != b[i].sk_attno ||
+			a[i].sk_strategy != b[i].sk_strategy || a[i].sk_subtype != b[i].sk_subtype ||
+			a[i].sk_collation != b[i].sk_collation || a[i].sk_func.fn_oid != b[i].sk_func.fn_oid)
+			return false;
+		if (a[i].sk_flags & SK_ISNULL) continue;
+		if (a[i].sk_flags & SK_SEARCHARRAY)
+		{
+			if (!datumIsEqual(a[i].sk_argument, b[i].sk_argument, false, -1)) return false;
+		}
+		else if (OidIsValid(a[i].sk_subtype))
+		{
+			int16 typlen; bool typbyval;
+			get_typlenbyval(a[i].sk_subtype, &typlen, &typbyval);
+			if (!datumIsEqual(a[i].sk_argument, b[i].sk_argument, typbyval, typlen)) return false;
+		}
+		else if (a[i].sk_argument != b[i].sk_argument) return false;
+	}
+	return true;
+}
+
+static bool
+arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
+{
+	const SiftAggScanSrc *sa = &a->sources[0], *sb = &b->sources[0];
+
+	return a->nsources == 1 && b->nsources == 1 && a->star == NULL && b->star == NULL &&
+		a->spec->route == NULL && b->spec->route == NULL &&
+		sa->ops->jsonb->unnest_two_level_multi != NULL && sa->router == NULL && sb->router == NULL &&
+		RelationGetRelid(sa->index) == RelationGetRelid(sb->index) &&
+		RelationGetRelid(sa->heap) == RelationGetRelid(sb->heap) &&
+		sa->spec->ext->elem.group_leaf == sb->spec->ext->elem.group_leaf &&
+		sa->spec->ext->elem.fn == sb->spec->ext->elem.fn &&
+		equal(sa->spec->fact_quals, sb->spec->fact_quals) &&
+		equal(sa->spec->ext->where, sb->spec->ext->where) &&
+		equal(sa->spec->vqual, sb->spec->vqual) &&
+		scan_keys_equal(sa->keys, sa->nkeys, sb->keys, sb->nkeys);
+}
+
 static bool
 run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanState *css, SiftAggState *ist,
 			   const SiftAggSpec *outer_spec, const SiftTwoExtPlan *plan, TwoHash *hash, TwoFold *fold, bool allow_bail)
@@ -270,42 +357,7 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 				}
 			}
 			if (used_fallback)
-			{
-				ExprContext *icontext = css->ss.ps.ps_ExprContext;
-				ExprContext *scontext = sub != NULL ? sub->ss.ps.ps_ExprContext : NULL;
-
-				sift_agg_group_finish(igroup);
-				for (ExecClearTuple(iscan); sift_agg_group_next(igroup, iscan->tts_values, iscan->tts_isnull); ExecClearTuple(iscan))
-				{
-					TupleTableSlot *mid = ExecStoreVirtualTuple(iscan);
-					TupleTableSlot *out_slot;
-
-					if (css->ss.ps.ps_ProjInfo != NULL)
-					{
-						ResetExprContext(icontext);
-						icontext->ecxt_scantuple = mid;
-						mid = ExecProject(css->ss.ps.ps_ProjInfo);
-					}
-					if (sub != NULL && sub->ss.ps.ps_ProjInfo != NULL)
-					{
-						ResetExprContext(scontext);
-						scontext->ecxt_scantuple = mid;
-						out_slot = ExecProject(sub->ss.ps.ps_ProjInfo);
-					}
-					else
-						out_slot = mid;
-					if (hash != NULL)
-					{
-						TupleTableSlot *sp;
-
-						sift_two_hash_probe(hash, out_slot);
-						while ((sp = sift_two_hash_next(hash)) != NULL)
-							sift_two_fold_pair(st, fold, out_slot, sp);
-					}
-					else
-						sift_two_fold_cell(fold, out_slot, NULL);
-				}
-			}
+				drain_inner_group(st, sub, css, igroup, hash, fold);
 		}
 		SIFT_PG_CATCH_QUIET();
 		{
@@ -390,7 +442,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	int		   *order;
 	int			nord = 0;
 
-	if (narms < 1 || (narms > 2 && bms_is_empty(st->disjoint_arms)))
+	if (narms < 1)
 		return false;
 	if (st->ndims != 0 && !(st->ndims == 1 && st->dim_kind[0] != TWO_DIM_LEFT && st->post == NULL))
 		return false;
@@ -413,11 +465,11 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	plans = palloc0_array(SiftTwoExtPlan, narms);
 	for (int a = 0; a < narms; a++)
 	{
-		const int	id_att = !multi ? st->id_attno
+		const bool	arm_disjoint = !multi || bms_is_member(a, st->disjoint_arms);
+		const int	raw_id = !multi ? st->id_attno
 			: (a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0);
+		const int	id_att = (arm_disjoint || candidate_pair) ? raw_id : 0;
 
-		if (multi && !bms_is_member(a, st->disjoint_arms) && !candidate_pair)
-			continue;
 		if (preagg_arm_plan(st, (PlanState *) list_nth(st->arms, a), id_att,
 							spine_cell_keys, spine_join_keys,
 							&subs[a], &csss[a], &ists[a], &plans[a]))
@@ -428,13 +480,26 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			eligible = bms_add_member(eligible, a);
 		}
 	}
-	if (multi)
+	if (multi && !bms_is_empty(non_disjoint))
 	{
 		has_pair = sift_two_find_per_gran_pair(st->spec, st->inputs, st->dims, st->ndims, st->dim_kind,
 											   non_disjoint, eligible, plans,
 											   &pair_a0, &pair_a1, &pair_sub_ecol);
 		if (!has_pair)
-			eligible = bms_int_members(eligible, st->disjoint_arms);
+		{
+			int			a = -1;
+
+			while ((a = bms_next_member(non_disjoint, a)) >= 0)
+			{
+				if (!bms_is_member(a, eligible) || plans[a].base.rewrite_dist_id == 0)
+					continue;
+				if (!preagg_arm_plan(st, (PlanState *) list_nth(st->arms, a), 0,
+									 spine_cell_keys, spine_join_keys,
+									 &subs[a], &csss[a], &ists[a], &plans[a]) ||
+					plans[a].base.rewrite_dist_id != 0)
+					eligible = bms_del_member(eligible, a);
+			}
+		}
 	}
 	bms_free(non_disjoint);
 	if (bms_is_empty(eligible))
@@ -484,12 +549,113 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		}
 		if (!bms_is_empty(eligible))
 		{
+			Bitmapset  *shared_done = NULL;
+
+			if (multi && bms_num_members(eligible) >= 2 && !has_pair)
+			{
+				int		   *cohort = palloc_array(int, narms);
+				int			ncohort = 0;
+
+				for (int oi = 0; oi < nord; oi++)
+				{
+					const int	a = order[oi];
+					SiftAggScanSrc *src;
+
+					if (!bms_is_member(a, eligible) || ists[a]->nsources != 1 || ists[a]->star != NULL)
+						continue;
+					src = &ists[a]->sources[0];
+					if (src->nrt > 0)
+						ExecIndexEvalRuntimeKeys(csss[a]->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
+					if (ncohort == 0 || arms_scan_compatible(ists[cohort[0]], ists[a]))
+						cohort[ncohort++] = a;
+				}
+				if (ncohort >= 2 && ists[cohort[0]]->sources[0].ops->jsonb->unnest_two_level_multi != NULL)
+				{
+					SiftAggScanSrc *src0 = &ists[cohort[0]]->sources[0];
+					SiftTwoSharedArm *sarms = palloc0_array(SiftTwoSharedArm, ncohort);
+					TwoFold   **afolds = palloc0_array(TwoFold *, ncohort);
+					MemoryContext *icxs = palloc0_array(MemoryContext, ncohort);
+					uint64	   *grans0 = palloc0_array(uint64, ncohort);
+					bool		ok_multi;
+
+					for (int i = 0; i < ncohort; i++)
+					{
+						const int	a = cohort[i];
+						const bool	disj = bms_is_member(a, st->disjoint_arms);
+						SiftAggSpec *ospec = disj ? sift_two_fold_outer_spec(st->spec, &plans[a],
+																			 st->ndims == 1 && st->dim_kind[0] == TWO_DIM_SPINE_LEFT, st->gcx)
+							: st->spec;
+
+						if (hash != NULL)
+						{
+							plans[a].spine_hash = hash;
+							plans[a].arm_desc = ExecGetResultType((PlanState *) list_nth(st->arms, a));
+						}
+						if (disj)
+							afolds[i] = sift_two_fold_new(ospec, st->inputs, st->fold_cx, st->gcx,
+														  st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+						else
+						{
+							if (fold == NULL)
+								fold = two_open_fold(st);
+							afolds[i] = fold;
+						}
+						icxs[i] = sift_mem_allocset_create(st->gcx, "sift agg two shared inner");
+						grans0[i] = ists[a]->stats.grans_preagg;
+						sarms[i] = (SiftTwoSharedArm) {
+							.outer_spec = ospec,
+							.outer_group = sift_two_fold_group(afolds[i]),
+							.plan = &plans[a].base,
+							.inner_spec = ists[a]->sources[0].spec,
+							.inner_group = sift_agg_group_new(ists[a]->sources[0].spec, icxs[i],
+															  csss[a]->ss.ss_ScanTupleSlot->tts_tupleDescriptor),
+							.stats = &ists[a]->stats
+						};
+					}
+					ok_multi = src0->ops->jsonb->unnest_two_level_multi(sarms, ncohort, src0->heap, src0->index,
+																		src0->keys, src0->nkeys, estate->es_snapshot);
+					for (int i = 0; i < ncohort; i++)
+					{
+						const int	a = cohort[i];
+						const bool	disj = bms_is_member(a, st->disjoint_arms);
+
+						if (ok_multi && sarms[i].handled)
+						{
+							if (sarms[i].used_fallback)
+								drain_inner_group(st, subs[a], csss[a], sarms[i].inner_group, hash, afolds[i]);
+							sift_agg_fuse_detach(&ists[a]->arm);
+							st->preagg_grans += ists[a]->stats.grans_preagg - grans0[i];
+							st->stored_preagg_arms += ists[a]->stats.derived_preagg_used;
+							if (disj)
+							{
+								st->cells += sift_two_fold_cells(afolds[i]);
+								st->arm_groups[st->n_arm_groups++] = sift_two_fold_finish(afolds[i]);
+							}
+							shared_done = bms_add_member(shared_done, a);
+						}
+						else if (disj)
+							sift_agg_group_free(sift_two_fold_group(afolds[i]));
+						sift_agg_group_free(sarms[i].inner_group);
+						MemoryContextDelete(icxs[i]);
+					}
+					if (!ok_multi && fold != NULL && bms_is_empty(shared_done))
+					{
+						sift_agg_group_free(st->group);
+						st->group = NULL;
+						fold = NULL;
+					}
+				}
+			}
 			for (int oi = 0; oi < nord; oi++)
 			{
 				const int	a = order[oi];
 				const bool	is_pair = has_pair && (a == pair_a0 || a == pair_a1);
+				const bool	is_overlap = multi && !bms_is_member(a, st->disjoint_arms) && !is_pair;
 				const bool	defer = multi && fold == NULL;
 				bool		run_preagg = bms_is_member(a, eligible);
+
+				if (bms_is_member(a, shared_done))
+					continue;
 
 				if (run_preagg)
 				{
@@ -526,6 +692,13 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 							sift_agg_group_free(id_group);
 						id_group = NULL;
 					}
+				}
+				else if (run_preagg && is_overlap)
+				{
+					if (fold == NULL)
+						fold = two_open_fold(st);
+					plans[a].bail_no_cube = defer;
+					run_preagg = run_preagg_arm(st, estate, subs[a], csss[a], ists[a], st->spec, &plans[a], hash, fold, defer);
 				}
 				else if (run_preagg)
 				{

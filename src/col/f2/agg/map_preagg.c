@@ -621,7 +621,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 
 	if (m->u->pipe->group == NULL || !sift_agg_group_takes_cells(m->u->pipe->group))
 		return false;
-	if (m->stored == NIL && (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
+	if (m->stored == NIL && (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || o->gd == NULL || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
@@ -680,7 +680,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	}
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);
-	sift_preagg_gran_read(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube, sift_preagg_stored_slot(pb->record, o->g), &gran);
+	sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube, sift_preagg_stored_slot(pb->record, o->g), &gran);
 	if (gran.ncells > 0 && pb->stored != NULL && pb->stored->live &&
 		pb->stored->granularity == SIFT_PREAGG_GRANULE &&
 		(o->dead != NULL || o->pend_hit || o->patch != NULL ||
@@ -732,12 +732,30 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	else
 		sift_preagg_note_miss(&m->misses, o->rel, "granule_skipped", false);
 	MemoryContextSwitchTo(old);
-	if (done && pb->stored != NULL)
+	if (done)
 	{
-		sift_preagg_stored_scan(pb->stored);
-		m->u->stats->derived_preagg_used = true;
-		m->u->stats->derived_preagg_oid = RelationGetRelid(pb->stored->index);
+		if (pb->stored != NULL)
+		{
+			sift_preagg_stored_scan(pb->stored);
+			m->u->stats->derived_preagg_used = true;
+			m->u->stats->derived_preagg_oid = RelationGetRelid(pb->stored->index);
+		}
+		if (o->gd == NULL)
+		{
+			m->u->stats->grans_preagg += o->desc->ngranules;
+			SIFT_PREAGG_RSTAT(whole_part_folds);
+		}
+		else
+			m->u->stats->grans_preagg++;
 	}
-	m->u->stats->grans_preagg += done;
 	return done;
+}
+
+const SiftPlanSnapshot *
+sift_agg_map_preagg_cover(SiftAggMapPreagg *m, Snapshot snap, const uint64 **skip, int *nskip)
+{
+	if (m == NULL || m->stored == NIL || !sift_agg_group_takes_cells(m->u->pipe->group))
+		return NULL;
+	return sift_preagg_cover_parts(m->u->vet.heap, m->u->host, snap, m->stored, skip, nskip,
+								   sift_agg_map_preagg_try_granule, m);
 }

@@ -25,7 +25,9 @@
 #include "col/f2/proj/overlay.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/f2.h"
+#include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
+#include "col/f2/slab_view.h"
 
 bool
 sift_preagg_bind_same_layout(const SiftPreaggBindLayout *layout, const SiftPreaggPart *pp)
@@ -141,6 +143,7 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	if (stored->granularity == SIFT_PREAGG_GRANULE)
 		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
 	stored->cd_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg cd stamps");
+	SIFT_PREAGG_RSTAT(stored_opens);
 	return true;
 }
 
@@ -615,4 +618,76 @@ sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, S
 	*total = parts.n;
 	*count = n;
 	return units;
+}
+
+const SiftPlanSnapshot *
+sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, List *stored,
+						const uint64 **skip_out, int *nskip_out,
+						SiftPreaggPartFoldFn fold_fn, void *arg)
+{
+	uint64		att_bloom = 0;
+	bool		has_part_stored = false;
+	const SiftPlanSnapshot *plan = NULL;
+	SiftPreaggVisibleParts vp;
+	const SiftColSchema *schema;
+	uint64	   *skipped;
+	int			nskip = 0;
+	MemoryContext scratch;
+
+	*skip_out = NULL;
+	*nskip_out = 0;
+	if (stored == NIL || IsolationIsSerializable() || snap->snapshot_type != SNAPSHOT_MVCC)
+		return NULL;
+	foreach_ptr(SiftPreaggStored, s, stored)
+		if (!s->rejected && s->granularity == SIFT_PREAGG_PART)
+		{
+			has_part_stored = true;
+			att_bloom |= s->att_bloom;
+		}
+	if (!has_part_stored)
+		return NULL;
+	if (!RecoveryInProgress() && sift_stage_has_pending(base))
+		sift_stage_flush(base);
+	if (sift_stage_has_pending(base))
+		return NULL;
+	plan = sift_plan_cache_get(base, CurrentMemoryContext);
+	if (heap == base)
+		plan = sift_f2_slab_view(base, sift_f2_store_open(base), plan, CurrentMemoryContext);
+	vp = sift_agg_preagg_visible_parts(heap, base, snap, &plan, att_bloom);
+	if (vp.nclean == 0 || plan == NULL)
+		return NULL;
+	schema = heap == base ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
+	skipped = palloc_array(uint64, vp.nclean);
+	scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg whole part");
+	for (int i = 0; i < vp.nclean; i++)
+	{
+		const SiftPartDesc *desc = vp.clean[i];
+		bool		has_rec = false;
+		MemoryContext old;
+		const SiftPart *part;
+		SiftF2GranOffer offer;
+
+		foreach_ptr(SiftPreaggStored, s, stored)
+			if (!s->rejected && s->granularity == SIFT_PREAGG_PART && sift_preagg_stored_part(s, desc) != NULL)
+			{
+				has_rec = true;
+				break;
+			}
+		if (!has_rec)
+			continue;
+		MemoryContextReset(scratch);
+		old = MemoryContextSwitchTo(scratch);
+		part = sift_part_open_desc(base, desc, SIFT_PART_ID_ANY);
+		MemoryContextSwitchTo(old);
+		offer = (SiftF2GranOffer) {.rel = base,.part = part,.desc = desc,.schema = schema,
+			.g = 0,.gd = NULL,.dead = NULL,.snap = snap,.vis = SIFT_GVIS_SETTLED};
+		if (fold_fn(arg, &offer))
+			skipped[nskip++] = desc->part_gen;
+	}
+	MemoryContextDelete(scratch);
+	if (nskip == 0)
+		return NULL;
+	*skip_out = skipped;
+	*nskip_out = nskip;
+	return plan;
 }

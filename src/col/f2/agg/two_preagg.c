@@ -556,57 +556,78 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	if (pruned)
 	{
 		two_preagg_pair_note_gran(ctx, o);
-		ctx->u->stats->grans_preagg++;
+		ctx->u->stats->grans_preagg += o->gd == NULL ? o->desc->ngranules : 1;
 		return true;
 	}
-	gran_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
-	old = MemoryContextSwitchTo(gran_cx);
-	sift_preagg_gran_read(pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
-							 sift_preagg_stored_slot(pb->record, o->g), &gran);
-	if (gran.ncells > 0 && pb->stored != NULL && pb->stored->live &&
-		pb->stored->granularity == SIFT_PREAGG_GRANULE &&
-		(o->dead != NULL || o->pend_hit || o->patch != NULL ||
-		 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD)))))
 	{
-		SiftPreaggReads reads = {.meas = ~UINT32_C(0),.minmax = ~UINT32_C(0),.float_sum = ~UINT32_C(0),
-			.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0};
+		const bool	sync = two_preagg_batch_is_sync(ctx);
+		Relation	read_rel = pb->derived != NULL ? pb->derived->source : pb->stored != NULL ? pb->stored->index : o->rel;
+		const uint64 read_gen = pb->record != NULL ? pb->record->link.derived_gen : o->desc->part_gen;
+		const uint32 read_slot = sift_preagg_stored_slot(pb->record, o->g);
 
-		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
-			gran.ncells = 0;
-	}
-	if (gran.ncells > 0)
-	{
-		const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
+		if (sync)
+		{
+			MemoryContextReset(ctx->gran_scratch_cx);
+			gran_cx = ctx->gran_scratch_cx;
+		}
+		else
+			gran_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
+		old = MemoryContextSwitchTo(gran_cx);
+		if (ctx->shared != NULL)
+			two_preagg_shared_read_gran(ctx->shared, read_rel, read_gen, pb->pp, pb->cube, read_slot, &gran);
+		else
+			sift_preagg_gran_read_view(read_rel, pb->pp, pb->cube, read_slot, &gran);
+		if (gran.ncells > 0 && pb->stored != NULL && pb->stored->live &&
+			pb->stored->granularity == SIFT_PREAGG_GRANULE &&
+			(o->dead != NULL || o->pend_hit || o->patch != NULL ||
+			 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD)))))
+		{
+			SiftPreaggReads reads = {.meas = ~UINT32_C(0),.minmax = ~UINT32_C(0),.float_sum = ~UINT32_C(0),
+				.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0};
 
-		if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran)) &&
-			sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
-											  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
-											  ctx->use_vq_cells, has_month && !ctx->has_const_month) &&
-			two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch) &&
-			two_preagg_verify_jexpr_gran(ctx, o) &&
-			two_preagg_verify_month_unit(ctx, cd, &gran, nmatch))
-		{
-			queued = two_preagg_batch_add(ctx, o, &gran, nmatch);
-			done = true;
+			if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
+				gran.ncells = 0;
 		}
-	}
-	MemoryContextSwitchTo(old);
-	if (done)
-	{
-		two_preagg_pair_note_gran(ctx, o);
-		if (pb->stored != NULL)
+		if (gran.ncells > 0)
 		{
-			sift_preagg_stored_scan(pb->stored);
-			ctx->u->stats->derived_preagg_used = true;
+			const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
+
+			if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran)) &&
+				sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
+												  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
+												  ctx->use_vq_cells, has_month && !ctx->has_const_month) &&
+				two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch) &&
+				two_preagg_verify_jexpr_gran(ctx, o) &&
+				two_preagg_verify_month_unit(ctx, cd, &gran, nmatch))
+			{
+				queued = two_preagg_batch_add(ctx, o, &gran, nmatch);
+				done = true;
+			}
 		}
+		MemoryContextSwitchTo(old);
+		if (done)
+		{
+			two_preagg_pair_note_gran(ctx, o);
+			if (pb->stored != NULL)
+			{
+				sift_preagg_stored_scan(pb->stored);
+				ctx->u->stats->derived_preagg_used = true;
+			}
+			if (o->gd == NULL)
+			{
+				ctx->u->stats->grans_preagg += o->desc->ngranules;
+				SIFT_PREAGG_RSTAT(whole_part_folds);
+			}
+			else
+				ctx->u->stats->grans_preagg++;
+		}
+		if (!sync && !queued)
+			MemoryContextDelete(gran_cx);
 	}
-	if (!queued)
-		MemoryContextDelete(gran_cx);
-	ctx->u->stats->grans_preagg += done;
 	return done;
 }
 
-static bool
+bool
 two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
 	TwoPreaggCtx *ctx = arg;
@@ -615,13 +636,17 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	if (!sift_agg_group_takes_cells(ctx->outer_group) || !two_preagg_pair_gran_ok(ctx, o))
 		return false;
 	if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) && sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
+	{
+		if (o->desc->level > 0)
+			ctx->permanent_no_cube = true;
 		return false;
-	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored_granules)
+	}
+	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored_granules || o->gd == NULL)
 		two_preagg_bind_granule(ctx, o);
 	if (o->patch != NULL && pb->stored == NULL)
 		return false;
 	if (!ctx->derived_cubes)
-		return pb->usable && (pb->stored != NULL || (o->gd->flags & SIFT_GDESC_HAS_PREAGG)) && two_preagg_try_cube(ctx, o);
+		return pb->usable && (pb->stored != NULL || (o->gd != NULL && (o->gd->flags & SIFT_GDESC_HAS_PREAGG))) && two_preagg_try_cube(ctx, o);
 	if (ctx->derived_cubes->derived != NULL && !two_preagg_derived_gran_ok(ctx->derived_cubes, o))
 		return false;
 	for (TwoPartBind *cand = ctx->derived_cubes; cand != NULL; cand = cand->next)
@@ -638,23 +663,13 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 }
 
 bool
-sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
-						  const SiftTwoCellsPlan *plan, const SiftAggSpec *inner_spec,
-						  SiftAggGroup *inner_group, Relation heap, Relation index,
-						  ScanKey keys, int nkeys, Snapshot snap,
-						  const struct SiftScopeRouter *router, SiftAggScanStats *stats,
-						  struct SiftAggStarRun *star, bool *used_fallback)
+two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
+					const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext, const SiftAggSpec *inner_spec,
+					SiftAggGroup *inner_group, Relation heap, Relation index, ScanKey keys, int nkeys,
+					Snapshot snap, const struct SiftScopeRouter *router, SiftAggScanStats *stats,
+					struct SiftAggStarRun *star, List *shared_stored, TwoSharedScan *shared)
 {
-	const SiftTwoExtPlan *ext = ((const SiftTwoExtPlan *) plan)->magic == SIFT_TWO_EXT_MAGIC
-		? (const SiftTwoExtPlan *) plan : NULL;
-	bool		ok;
-	UnRun		run;
-	UnRun	   *u = &run;
-	MemoryContext pcx, gcx;
-	TwoPreaggCtx ctx = {0};
-
-	StaticAssertStmt(offsetof(SiftTwoExtPlan, base) == 0, "SiftTwoExtPlan.base must be first");
-	*used_fallback = false;
+	*ctx = (TwoPreaggCtx) {0};
 	if (inner_spec->ext->elem.group_leaf < 0 || !sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
 		return false;
 	for (int i = 0; i < outer_spec->nkeys; i++)
@@ -669,33 +684,34 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 		sift_f2_unnest_close(u);
 		return false;
 	}
-	ctx.u = u;
-	ctx.outer_spec = outer_spec;
-	ctx.outer_group = outer_group;
-	ctx.plan = plan;
-	ctx.ext = ext;
-	ctx.inner_spec = inner_spec;
-	if (!two_preagg_spine_init(&ctx))
+	ctx->u = u;
+	ctx->outer_spec = outer_spec;
+	ctx->outer_group = outer_group;
+	ctx->plan = plan;
+	ctx->ext = ext;
+	ctx->inner_spec = inner_spec;
+	ctx->shared = shared;
+	if (!two_preagg_spine_init(ctx))
 	{
-		two_preagg_spine_close(&ctx);
+		two_preagg_spine_close(ctx);
 		u->star = NULL;
 		sift_f2_unnest_close(u);
 		return false;
 	}
-	ctx.range_dim = -1;
-	ctx.range_leaf = -1;
-	ctx.month_leaf = two_preagg_find_month_leaf(u, ext);
+	ctx->range_dim = -1;
+	ctx->range_leaf = -1;
+	ctx->month_leaf = two_preagg_find_month_leaf(u, ext);
 	for (int d = 0; d < u->x->ndims; d++)
 		if (u->x->dim[d].mode == SAGG_J_RANGE_SMALL)
 		{
-			ctx.range_dim = d;
-			ctx.range_leaf = u->cols[u->pipe->fslot[d][0]].leaf;
+			ctx->range_dim = d;
+			ctx->range_leaf = u->cols[u->pipe->fslot[d][0]].leaf;
 			break;
 		}
 	if (u->ps.npred > 0)
-		ctx.psets = sift_f2_pred_sets_new(CurrentMemoryContext, u->ps.npred);
+		ctx->psets = sift_f2_pred_sets_new(CurrentMemoryContext, u->ps.npred);
 	for (int c = 0; c < u->nel; c++)
-		ctx.ev[c] = (SiftVec) {
+		ctx->ev[c] = (SiftVec) {
 			.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 			.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),
 			.dense = true,
@@ -706,67 +722,107 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 		const int	c = plan->key_ecol[i];
 		const uint8 kind = ext != NULL ? ext->keys[i].kind : STWO_KEY_NONE;
 
-		ctx.rpay[i] = -1;
+		ctx->rpay[i] = -1;
 		if (ext != NULL && kind != STWO_KEY_NONE && kind != STWO_KEY_ELEM && kind != STWO_KEY_RDIM_PAY)
-			two_preagg_alloc_key_vec(&ctx, i, outer_spec->key[i].typid);
+			two_preagg_alloc_key_vec(ctx, i, outer_spec->key[i].typid);
 		else if (i == plan->month_key_idx)
-			two_preagg_alloc_key_vec(&ctx, i, DATEOID);
+			two_preagg_alloc_key_vec(ctx, i, DATEOID);
 		else if (c < 0)
 		{
 			const int	pay = -1 - c;
-			const SiftStarDim *dim = u->pipe->dim[ctx.range_dim];
+			const SiftStarDim *dim = u->pipe->dim[ctx->range_dim];
 			const SiftVecType vt = sift_agg_preagg_star_vec_type(dim, pay);
 
-			ctx.rpay[i] = pay;
-			ctx.rvalid[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-			ctx.rvec[i] = (SiftVec) {
+			ctx->rpay[i] = pay;
+			ctx->rvalid[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+			ctx->rvec[i] = (SiftVec) {
 				.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sift_gather_width(vt) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
-				.valid = ctx.rvalid[i],
+				.valid = ctx->rvalid[i],
 				.dense = true,
 				.type = vt
 			};
-			ctx.keyvec[i] = &ctx.rvec[i];
+			ctx->keyvec[i] = &ctx->rvec[i];
 		}
-		else if (sift_agg_class(outer_spec->key[i].typid) == SAGG_C_I32 && ctx.ev[c].type == SVEC_I64)
-			two_preagg_alloc_key_vec(&ctx, i, outer_spec->key[i].typid);
+		else if (sift_agg_class(outer_spec->key[i].typid) == SAGG_C_I32 && ctx->ev[c].type == SVEC_I64)
+			two_preagg_alloc_key_vec(ctx, i, outer_spec->key[i].typid);
 		else
-			ctx.keyvec[i] = &ctx.ev[c];
+			ctx->keyvec[i] = &ctx->ev[c];
 	}
-	two_preagg_const_keys(&ctx);
-	ctx.dv = (SiftVec) {
+	two_preagg_const_keys(ctx);
+	ctx->dv = (SiftVec) {
 		.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 		.all_valid = true,
 		.dense = true
 	};
-	ctx.argvec = palloc0(Max(sift_agg_spec_nvec(outer_spec), 1) * sizeof(SiftVec *));
-	ctx.acc = palloc(SIFT_VEC_LEN * outer_spec->naggs * sizeof(AggAcc));
-	ctx.pcx = pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg part");
-	ctx.part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg base");
-	ctx.payload_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg payload");
-	ctx.gcx = gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg batch");
+	ctx->argvec = palloc0(Max(sift_agg_spec_nvec(outer_spec), 1) * sizeof(SiftVec *));
+	ctx->acc = palloc(SIFT_VEC_LEN * outer_spec->naggs * sizeof(AggAcc));
+	ctx->pcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg part");
+	ctx->part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg base");
+	ctx->payload_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg payload");
+	ctx->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two preagg batch");
+	ctx->gran_scratch_cx = sift_mem_allocset_create(ctx->gcx, "sift agg two preagg granule");
 	u->ps.router = router;
-	sift_mem_init(&ctx.validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
-	two_preagg_open_stored(&ctx);
-	two_preagg_batch_init(&ctx);
+	sift_mem_init(&ctx->validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
+	if (shared_stored != NIL)
+	{
+		ctx->stored = shared_stored;
+		ctx->stored_shared = true;
+		foreach_ptr(SiftPreaggStored, s, shared_stored)
+		{
+			ctx->stored_granules |= s->granularity == SIFT_PREAGG_GRANULE;
+			SIFT_PREAGG_RSTAT(stored_reuses);
+		}
+	}
+	else
+		two_preagg_open_stored(ctx);
+	two_preagg_batch_init(ctx);
 	u->ps.gran_sink = two_preagg_try_granule;
 	u->ps.gran_flush = two_preagg_batch_flush;
-	u->ps.gran_arg = &ctx;
+	u->ps.gran_arg = ctx;
+	return true;
+}
+
+void
+two_preagg_ctx_finish(TwoPreaggCtx *ctx)
+{
+	two_preagg_close_stored(ctx);
+	sift_mem_end(&ctx->validation_mem);
+	MemoryContextDelete(ctx->payload_cx);
+	MemoryContextDelete(ctx->part_cx);
+	MemoryContextDelete(ctx->pcx);
+	MemoryContextDelete(ctx->gcx);
+	two_preagg_spine_close(ctx);
+	ctx->u->star = NULL;
+	sift_f2_unnest_close(ctx->u);
+}
+
+bool
+sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_group,
+						  const SiftTwoCellsPlan *plan, const SiftAggSpec *inner_spec,
+						  SiftAggGroup *inner_group, Relation heap, Relation index,
+						  ScanKey keys, int nkeys, Snapshot snap,
+						  const struct SiftScopeRouter *router, SiftAggScanStats *stats,
+						  struct SiftAggStarRun *star, bool *used_fallback)
+{
+	const SiftTwoExtPlan *ext = ((const SiftTwoExtPlan *) plan)->magic == SIFT_TWO_EXT_MAGIC
+		? (const SiftTwoExtPlan *) plan : NULL;
+	bool		ok;
+	UnRun		run;
+	TwoPreaggCtx ctx;
+
+	StaticAssertStmt(offsetof(SiftTwoExtPlan, base) == 0, "SiftTwoExtPlan.base must be first");
+	*used_fallback = false;
+	if (!two_preagg_ctx_init(&ctx, &run, outer_spec, outer_group, plan, ext, inner_spec, inner_group,
+							 heap, index, keys, nkeys, snap, router, stats, star, NIL, NULL))
+		return false;
 	PG_TRY();
 	{
 		ok = two_preagg_pull(&ctx, snap, used_fallback);
 	}
 	PG_FINALLY();
 	{
-		two_preagg_close_stored(&ctx);
-		sift_mem_end(&ctx.validation_mem);
-		MemoryContextDelete(ctx.payload_cx);
-		MemoryContextDelete(ctx.part_cx);
-		MemoryContextDelete(pcx);
-		MemoryContextDelete(gcx);
+		two_preagg_ctx_finish(&ctx);
 	}
 	PG_END_TRY();
-	two_preagg_spine_close(&ctx);
-	u->star = NULL;
-	sift_f2_unnest_close(u);
 	return ok;
 }

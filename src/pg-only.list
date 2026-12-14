@@ -556,6 +556,7 @@ col/f2/agg/two_preagg_derived.c
 col/f2/agg/two_preagg_derived.h
 col/f2/agg/two_preagg_int.h
 col/f2/agg/two_preagg_par.c
+col/f2/agg/two_preagg_shared.c
 col/f2/agg/two_preagg_spine.c
 col/f2/agg/two_scope.h
 col/f2/agg/two_scope/collect.c

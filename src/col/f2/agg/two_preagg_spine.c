@@ -535,6 +535,8 @@ two_preagg_verify_jexpr_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 
 		if (phys < 0)
 			continue;
+		if (o->gd == NULL)
+			return false;
 		if (sift_f2_exc_has(pb->pbind.exc, pb->pbind.nexc, o->g, phys))
 			return false;
 		if (!pb->jattr_zones_done[i])

@@ -559,6 +559,8 @@ sift_agg_map_dim_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *pr
 		m->req_const_val[i] = 0;
 		if (db->req[i].dim >= 0)
 			continue;
+		if (o->gd == NULL)
+			return false;
 		if (!db->req_zones_done[i])
 		{
 			db->req_zones[i] = sift_agg_preagg_read_zones(o, m->bcx, phys);

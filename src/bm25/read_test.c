@@ -24,6 +24,7 @@
 #include "core/inspect.h"
 #include "core/reads.h"
 #include "core/f1/store/store.h"
+#include "col/f2/preagg/v2.h"
 
 PG_FUNCTION_INFO_V1(sift_test_read_stats);
 PG_FUNCTION_INFO_V1(sift_test_wbuf_reads);
@@ -102,6 +103,17 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		{"prefix_windows", sift_prefix_stats.windows},
 		{"prefix_direct", sift_prefix_stats.direct},
 		{"prefix_peak_postings", sift_prefix_stats.peak},
+		{"preagg_source_traversals", sift_preagg_read_stats.source_traversals},
+		{"preagg_gran_reads", sift_preagg_read_stats.gran_reads},
+		{"preagg_payload_cache_hits", sift_preagg_read_stats.payload_cache_hits},
+		{"preagg_cell_allocs", sift_preagg_read_stats.cell_allocs},
+		{"preagg_cell_borrows", sift_preagg_read_stats.cell_borrows},
+		{"preagg_fold_scratch_allocs", sift_preagg_read_stats.fold_scratch_allocs},
+		{"preagg_whole_part_folds", sift_preagg_read_stats.whole_part_folds},
+		{"preagg_lookup_qual_parses", sift_preagg_read_stats.lookup_qual_parses},
+		{"preagg_lookup_qual_hits", sift_preagg_read_stats.lookup_qual_hits},
+		{"preagg_stored_opens", sift_preagg_read_stats.stored_opens},
+		{"preagg_stored_reuses", sift_preagg_read_stats.stored_reuses},
 	};
 
 	InitMaterializedSRF(fcinfo, 0);
@@ -127,6 +139,7 @@ sift_test_read_stats(PG_FUNCTION_ARGS)
 		sift_facet_f2_fallbacks = 0;
 		memset(&sift_docdir_stats, 0, sizeof(sift_docdir_stats));
 		memset(&sift_segcache_stats, 0, sizeof(sift_segcache_stats));
+		memset(&sift_preagg_read_stats, 0, sizeof(sift_preagg_read_stats));
 	}
 	return (Datum) 0;
 }
