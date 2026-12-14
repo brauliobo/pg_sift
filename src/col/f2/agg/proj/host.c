@@ -26,6 +26,7 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/proj/overlay.h"
 #include "col/f2/sink/sink.h"
+#include "col/f2/scan/int.h"
 #include "col/f2/slab_view.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/l0/stage.h"
@@ -40,6 +41,12 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, bool h
 	SiftProjVisIn in = {.inserts_settled = sift_vis_part_inserts_settled(d, xmin),.has_dv = d->dv_blk != InvalidBlockNumber,.dv_settled = c == SIFT_VIS_PART_SETTLED_DV,
 	.heap_host = h->heap != NULL,.sort_kind = sort_kind,.has_envelope = heard || d->tid_max != 0};
 
+	if (h->live && heard && !in.inserts_settled && d->level > 0)
+	{
+		const SiftPart *part = sift_part_open_desc(h->rel, d, SIFT_PART_ID_ANY);
+
+		in.inserts_settled = sift_part_inserts_visible(h->rel, part, h->snap);
+	}
 	if (!in.inserts_settled && !in.heap_host && !sort_kind && !in.has_dv &&
 		FullTransactionIdIsValid(xmin) && FullTransactionIdIsValid(d->max_xid) &&
 		FullTransactionIdEquals(d->min_xid, d->max_xid) &&
@@ -55,15 +62,15 @@ part_vis(const SiftAggProjHost *h, const SiftPartDesc *d, bool sort_kind, bool h
 	return sift_proj_vis_class(&in);
 }
 
-/* The attributes the column patches of a part touch that the snapshot sees; a sift_col's chain moves the heap addresses a projection holds and patches its leaves: every attribute */
 static uint64
-part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d, bool pending)
+part_patched_attrs(const SiftAggProjHost *h, SiftTblVis *vis, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d)
 {
-	if (!tv->has_col_delta || sift_f2_slab_desc(d))
+	uint64 bloom;
+
+	if (h->live || !tv->has_col_delta || sift_f2_slab_desc(d))
 		return 0;
-	if (h->heap != NULL && (h->preagg_inputs == 0 || pending))
-		return UINT64_MAX;
-	return sift_col_delta_part_att_bloom(h->rel, e, tv, d, vis, snap_manifest_ver, h->preagg_inputs);
+	bloom = sift_col_delta_part_att_bloom(h->rel, e, tv, d, vis, snap_manifest_ver, h->preagg_inputs);
+	return h->heap != NULL && !h->preagg_inputs && bloom != 0 ? UINT64_MAX : bloom;
 }
 
 /* The addresses of the partition the snapshot sees deleted by a pending delete or by this transaction's own deletes (staged_px, built once for the scan); NULL when there are none */
@@ -80,6 +87,8 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bo
 	const SiftPlanSnapshot *plan;
 	FullTransactionId xmin = sift_vis_snap_xmin(h->snap);
 	SiftAggBaseParts b = {0};
+	SiftF2KeySet keys;
+	SiftF2TimeWin time;
 	AggVisMap	vm;
 	SiftTblVis	vis;
 	int			total = 0,
@@ -88,6 +97,15 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bo
 	const SiftPendDelIndex *staged_px = sift_f2_staged_index(staged, nstaged);
 	const bool	heard = h->heap != NULL && !sort_kind && sift_f2_deletes_heard(h->rel, h->heap, h->snap);
 
+	if (h->filter != NULL)
+	{
+		const SiftF2Rel f = sift_f2_store_rel(h->store);
+		const SiftF2GranOffer *o = h->filter;
+
+		if (!sift_f2_key_set(h->rel, &f, o->preds, o->npreds, &keys) ||
+			!sift_f2_time_window(&f, o->preds, o->npreds, &time))
+			return b;
+	}
 	sift_plan_ensure_hydrated(h->rel, plan_p, CurrentMemoryContext);
 	plan = *plan_p;
 	b.nseg = plan->npartitions;
@@ -101,7 +119,7 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bo
 	b.seg_start = palloc((plan->npartitions + 1) * sizeof(int));
 	b.seg_pdel = palloc(Max(plan->npartitions, 1) * sizeof(SiftPendDelIndex *));
 	sift_agg_vis_init(&vm, CurrentMemoryContext);
-	if (h->heap == NULL || h->preagg_inputs != 0)
+	if (!h->live)
 		sift_tbl_f2_vis_begin(&vis, h->rel, h->snap);
 	if (h->heap != NULL)
 		sift_agg_vis_fence(&vm, h->rel, h->snap, plan->manifest_version);
@@ -111,16 +129,26 @@ sift_agg_host_base(const SiftAggProjHost *h, const SiftPlanSnapshot **plan_p, bo
 		const SiftPartTailView *tv = &plan->tails[i];
 		const SiftPlanPartList *list = &plan->partlists[i];
 
+		SiftF2TimeWin win;
+
 		b.seg_start[i] = b.n;
-		b.seg_pdel[i] = partition_pending(h, e, tv, staged_px);
+		b.seg_pdel[i] = NULL;
+		if (h->filter != NULL && (!sift_f2_select_entry(e, tv, &keys, &time, &win) ||
+								  !sift_f2_entry_meets_time(e, &win)))
+			continue;
 		for (int k = 0; k < list->nparts; k++)
 		{
+			if (h->filter != NULL && (!sift_f2_part_overlaps(&list->parts[k], &keys) ||
+									  !sift_f2_part_meets_time(&list->parts[k], &win)))
+				continue;
+			if (b.n == b.seg_start[i])
+				b.seg_pdel[i] = partition_pending(h, e, tv, staged_px);
 			b.part[b.n] = list->parts[k];
 			sift_dv_refresh_desc(h->rel, &b.part[b.n]);
 			b.part_id[b.n] = (uint32) e->part_id;
 			b.part_seg[b.n] = i;
 			b.vis[b.n] = part_vis(h, &b.part[b.n], sort_kind, heard, xmin, &vm);
-			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, tv, plan->manifest_version, &list->parts[k], b.seg_pdel[i] != NULL);
+			b.cd_bloom[b.n] = part_patched_attrs(h, &vis, e, tv, plan->manifest_version, &list->parts[k]);
 			b.n++;
 		}
 	}

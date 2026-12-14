@@ -691,6 +691,23 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		xl_int(&l, "Write Buffer Slabs Read", (st->l0_slabs_read == 1 ? "write buffer slab read" : "write buffer slabs read"), st->l0_slabs_read, false);
 		xl_end(&l);
 	}
+	if (st->coverage.direct || st->coverage.granules || st->coverage.reason[0] || st->coverage.inserts)
+	{
+		const SiftPreaggCoverage *c = &st->coverage;
+
+		xl_begin(&l, es, "Derived Coverage");
+		xl_int(&l, "Direct Granules", "direct granules", c->direct, true);
+		xl_int(&l, "Corrected Parts", "corrected parts", c->parts, false);
+		xl_int(&l, "Corrected Granules", "corrected granules", c->granules, false);
+		xl_int(&l, "Column Delta Rows", "column delta rows", c->updates, false);
+		xl_int(&l, "Unrelated Updates Ignored", "unrelated updates ignored", c->ignored, false);
+		xl_int(&l, "Deleted Rows Subtracted", "deleted rows subtracted", c->deletes, false);
+		xl_int(&l, "Inserted Rows Scanned", "inserted rows scanned", c->inserts, false);
+		xl_int(&l, "Overlay Peak Bytes", "overlay peak bytes", c->peak, false);
+		if (c->reason[0])
+			xl_text(&l, "Fallback Reason", "fallback reason", c->reason);
+		xl_end(&l);
+	}
 	if (st->global_rollups_used > 0)
 	{
 		xl_begin(&l, es, "Preaggregate Rollups");

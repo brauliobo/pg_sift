@@ -24,6 +24,7 @@ sift_agg_explain_scan_stats(const SiftAggScanStats *s, SiftAggExplainStats *ex)
 	ex->window_granules = s->window_granules;
 	ex->window_parts = s->window_parts;
 	ex->window_batches = s->window_batches;
+	ex->coverage = s->coverage;
 	ex->global_rollups_used = s->global_rollups_used;
 	ex->unmerged_delta_parts = s->unmerged_delta_parts;
 	ex->grans_preagg = s->grans_preagg;

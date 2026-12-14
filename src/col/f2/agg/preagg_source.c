@@ -14,6 +14,8 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "col/f2/proj/overlay.h"
+#include "col/f2/del/delvec_delta.h"
+#include "col/f2/f2.h"
 #include "col/f2/part/vis.h"
 
 bool
@@ -55,7 +57,8 @@ sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap, const
 		if (parts.part[i].level > 0 &&
 			(parts.vis[i] == SPV_CLEAN || parts.vis[i] == SPV_SETTLED_DV) &&
 			(parts.cd_bloom[i] & att_bloom) == 0 &&
-			!sift_proj_part_meets_pend(&parts.part[i], parts.seg_pdel[parts.part_seg[i]]))
+			!sift_proj_part_meets_pend(&parts.part[i], parts.seg_pdel[parts.part_seg[i]]) &&
+			!(heap != base && parts.seg_pdel[parts.part_seg[i]] && (*plan_p)->tails[parts.part_seg[i]].has_col_delta))
 			result.clean[result.nclean++] = &parts.part[i];
 	qsort(result.clean, result.nclean, sizeof(*result.clean), by_gen);
 	return result;
@@ -100,6 +103,9 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 		return false;
 	}
 	stored->att_bloom = spec->att_bloom;
+	stored->inputs = spec->input_leaves;
+	stored->live = spec->lookup.decl == NULL && heap != base;
+	stored->binding = binding;
 	identity = sift_derived_identity(&binding, derived);
 	guarded = sift_horizon_read_guard(derived);
 	meta = sift_col_meta_read(derived);
@@ -190,9 +196,7 @@ sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc
 {
 	const SiftDerivedRecord *record = sift_derived_record(&stored->ledger, desc->part_gen);
 
-	return record != NULL && record->link.derived_gen != 0 &&
-		!(record->link.flags & SIFT_DERIVED_UNSETTLED_DV) && record->link.src_dv_gen == (desc->dv_blk == InvalidBlockNumber ? 0 : desc->dv_gen) &&
-		record->link.src_ndead == desc->ndead ? record : NULL;
+	return record != NULL && record->link.derived_gen != 0 && sift_preagg_dv_current(record, desc) ? record : NULL;
 }
 
 static const SiftDv *
@@ -218,18 +222,35 @@ stored_dv(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF
 	return stored->dv;
 }
 
-static bool
-packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o,
-					   const uint64 *mask, uint32 dead)
+const SiftDv *
+sift_preagg_part_baseline(const SiftPreaggStored *stored, const SiftDerivedRecord *record,
+						  const SiftGranuleDesc *dir, uint32 ng)
+{
+	const SiftPart *part = sift_part_open_desc(stored->index, &record->part, sift_derived_part_id(stored->index));
+	uint64 len;
+	const SiftDvHeaderData *hdr = sift_part_read_section(stored->index, part, SEC_DELVEC, &len);
+	SiftDvHorizon hz;
+	const char *why = NULL;
+	uint16 *rows;
+
+	if (hdr == NULL || len < sizeof(*hdr) || len > PG_UINT32_MAX || hdr->ngranules != ng ||
+		hdr->part_gen != record->link.src_gen || hdr->dv_gen == 0 ||
+		hdr->dv_gen > record->link.src_dv_gen || hdr->ndead_total != record->link.src_ndead)
+		return NULL;
+	rows = palloc_array(uint16, ng);
+	for (uint32 g = 0; g < ng; g++)
+		rows[g] = dir[g].nrows;
+	sift_dvd_horizon_open(&hz);
+	return sift_dvd_deserialize((const char *) hdr, len, record->link.src_gen, hdr->dv_gen, rows, &hz.ops, &why);
+}
+
+const SiftDvGran *
+sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
 {
 	const SiftDerivedRecord *dv_rec;
 	const SiftDv *dv;
-	const SiftDvGran *dg;
-	uint64 baseline[SIFT_DV_MASK_WORDS];
 	uint32 g;
 
-	if (record->link.src_ndead == 0 || (record->link.flags & SIFT_DERIVED_UNSETTLED_DV))
-		return dead == 0;
 	if (record->link.flags & SIFT_DERIVED_BATCH_DV)
 	{
 		dv_rec = record;
@@ -241,7 +262,19 @@ packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record
 		g = o->g;
 	}
 	dv = stored_dv(stored, dv_rec, o);
-	dg = dv != NULL ? sift_dv_granule(dv, g) : NULL;
+	return dv != NULL ? sift_dv_granule(dv, g) : NULL;
+}
+
+static bool
+packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o,
+					   const uint64 *mask, uint32 dead)
+{
+	const SiftDvGran *dg;
+	uint64 baseline[SIFT_DV_MASK_WORDS];
+
+	if (record->link.src_ndead == 0 || (record->link.flags & SIFT_DERIVED_UNSETTLED_DV))
+		return dead == 0;
+	dg = sift_preagg_gran_baseline(stored, record, o);
 	if (dg == NULL || dg->ndead == 0)
 		return dead == 0;
 	return sift_dv_mask64(dg, NULL, baseline) == dead && memcmp(baseline, mask, sizeof(baseline)) == 0;
@@ -278,4 +311,44 @@ sift_preagg_stored_scan(SiftPreaggStored *stored)
 		sift_maint_rel_obs_note_preagg(MyDatabaseId, RelationGetRelid(stored->index), 1, 0, 0);
 		stored->scanned = true;
 	}
+}
+
+LivePart *
+sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
+					   const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
+					   int *count, SiftPreaggCoverage *coverage)
+{
+	Snapshot snap = filter->snap;
+	LivePart *units;
+	int n = 0;
+	SiftAggBaseParts parts = sift_agg_host_base(&(SiftAggProjHost) {.heap = heap == base ? NULL : heap,.rel = base,.snap = snap,
+		.store = store,.preagg_inputs = stored->att_bloom,.filter = filter,.live = stored->live}, plan, false);
+	units = palloc_array(LivePart, Max(parts.n, 1));
+	for (int i = 0; i < parts.n; i++)
+	{
+		const SiftPartDesc *d = &parts.part[i];
+		const int seg = parts.part_seg[i];
+		const SiftPendDelIndex *px = parts.seg_pdel[seg];
+		const SiftDerivedRecord *r;
+
+		if (d->level == 0)
+			continue;
+		if (parts.vis[i] != SPV_CLEAN && parts.vis[i] != SPV_SETTLED_DV &&
+			!(stored->live && parts.vis[i] == SPV_LIVE_DV && sift_f2_deletes_heard(base, heap, snap)))
+			continue;
+		if (!stored->live && ((parts.cd_bloom[i] & stored->att_bloom) || sift_proj_part_meets_pend(d, px) ||
+			(heap != base && px != NULL && (*plan)->tails[seg].has_col_delta)))
+			continue;
+		r = stored->live ? sift_derived_record(&stored->ledger, d->part_gen) : sift_preagg_stored_part(stored, d);
+		if (r == NULL || r->link.derived_gen == 0)
+		{
+			strlcpy(coverage->reason, "missing_generation", sizeof(coverage->reason));
+			continue;
+		}
+		units[n++] = (LivePart) {d, r, &(*plan)->partitions[seg], stored->live ? &(*plan)->tails[seg] : NULL,
+			px, (*plan)->manifest_version};
+	}
+	*total = parts.n;
+	*count = n;
+	return units;
 }

@@ -629,7 +629,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 			const int	i = surv[j];
 			const uint32 g = gids[i];
 			const uint64 *mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
-			bool		pend_hit = px != NULL && (!has_tix[i] || sift_pdel_idx_may_hit_granule(px, &tix[i]));
+			bool		pend_hit = sift_f2_pending_granule(s, g, px, has_tix[i] ? &tix[i] : NULL);
 			const SiftDvGran *dg;
 			MemoryContext gold;
 			uint16		cand[SIFT_GRANULE_ROWS / SIFT_NULL_SPARSE_MAX_DIV + 1];

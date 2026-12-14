@@ -596,6 +596,8 @@ sift_f2_agg_fold_slice(AggScan *s, const ColView *views, const float4 *score, co
 	sift_f2_agg_derive_columns(s);
 	sift_f2_agg_bin_keys(s, &s->bs);
 	s->stats->rows += s->bs.n_active;
+	if (OidIsValid(s->spec->derived_preagg) && part_gen == 0)
+		s->stats->coverage.inserts += s->bs.n_active;
 	if (s->emit != NULL && s->scope_member != NULL)
 		sift_agg_scope_emit(s->spec->scope_weights, s->scope_member, &s->bs, s->keyvec, s->argvec, s->emit, s->emit_arg);
 	else if (s->emit != NULL)

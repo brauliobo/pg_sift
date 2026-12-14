@@ -13,6 +13,7 @@
 
 #include "col/f2/agg/proj/pred.h"
 #include "col/f2/cache.h"
+#include "col/f2/sink/sink.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/store/store.h"
 #include "col/f2/del/pend.h"
@@ -22,6 +23,8 @@ typedef struct SiftAggProjHost
 {
 	Relation	derived;
 	uint64		preagg_inputs;
+	const SiftF2GranOffer *filter;
+	bool        live;
 	Relation	rel;			/* the sift_col index, or the sift_table */
 	SiftF2Store *store;
 	Relation	heap;			/* a sift_col: its heap; NULL for a sift_table */

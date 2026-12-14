@@ -84,6 +84,7 @@ typedef struct PartBind
 	int			nexc;
 } PartBind;
 
+extern SiftGranuleView sift_agg_correction_view(const SiftF2GranOffer *o, const bool *want);
 extern bool sift_agg_preagg_row_dim(const SiftColDef *d);
 extern bool sift_agg_preagg_path_count(const SiftAggCol *arg, const SiftColDef *d);
 extern bool sift_agg_preagg_compile_qual(const Node *clause, SiftPreaggQual *q, int *nleaves);
@@ -129,6 +130,7 @@ struct SiftAggPreagg
 	PartBind	pb;
 	Relation    base;
 	SiftPreaggStored stored;
+	uint64		last_corrected_gen;
 	KeyBatch   *kb;
 	SiftVec		dvec;
 	void	   *ddata;
@@ -139,6 +141,8 @@ struct SiftAggPreagg
 extern bool sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *offer, const SiftDerivedRecord *record);
 extern bool sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *bind, const SiftF2GranOffer *offer, const SiftPreaggGran *gran);
 extern bool sift_agg_preagg_granule_visible(const SiftAggPreagg *pa, const SiftF2GranOffer *offer);
+extern const char *sift_agg_preagg_live(SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftDvGran *baseline,
+									 SiftPreaggGran *gran, uint32 base_cells, SiftPreaggCoverage *cost);
 extern bool sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *offer);
 extern void sift_agg_preagg_close_stored(SiftAggPreagg *pa);
 

@@ -43,6 +43,8 @@ sift_preagg_delta_ok(int nrows, int ndead)
  */
 extern uint16 sift_excl_union_u16(const uint16 *a, uint16 na, const uint16 *b, uint16 nb, uint16 *out, uint16 cap);
 
+extern bool sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead);
+
 /*
  * The rows of the granule the snapshot does not see (o->gd is the entry of granule o->g in the directory of the part): those the deletion vector shows deleted to the snapshot and those the pending deletes
  * (o->px) name, ascending, in dead (SIFT_PREAGG_DEAD_MAX of them). Their number, or -1 when there are more than sift_preagg_delta_ok allows.
@@ -66,6 +68,7 @@ typedef struct SiftPreaggReads
 	uint32		dist;
 	bool		per_fact;
 	const struct SiftPartDict *const *cell_dict;	/* optional per-dim dictionary of gran->cells */
+	Size       *peak_bytes;
 } SiftPreaggReads;
 
 #define SIFT_PREAGG_READS_ALL	((SiftPreaggReads) {~UINT32_C(0), ~UINT32_C(0), 0, 0, false})

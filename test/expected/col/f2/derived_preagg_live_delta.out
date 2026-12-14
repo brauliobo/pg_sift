@@ -1,0 +1,62 @@
+\set ECHO none
+NOTICE:  installing required extension "pg_sift"
+historical|t|facts_range|1|0|0|0|0|0|f
+membership|t|facts_subset|2|1|2|0|0|0|t
+part|3|t
+unrelated|t|facts_pa|3|0|0|0|1|0|f
+tracked|t|facts_pa|2|1|1|0|1|0|t
+memory|t|facts_pa|2|0|0|0|0|0|f|overlay_memory_limit
+filtered|t|facts_pa|2|1|1|0|1|0|t
+null|t|facts_pa|2|1|1|0|1|0|t
+rollback|t|facts_pa|2|1|1|0|1|0|t
+t
+old snapshot|t|facts_pa|2|1|1|0|1|0|t
+new snapshot|t|facts_pa|2|1|2|0|1|0|t
+remapped delete|t|facts_pa|2|1|1|1|1|0|t
+duplicate|t|facts_pa|2|1|1|1|1|0|t
+own insert|t|facts_pa|2|1|1|1|1|1|t
+residual|t|facts_pa|2|1|1|1|1|1|t
+extreme|t|facts_pa|2|0|0|0|0|1|f|extremum_invalidated
+limit|t|facts_pa|2|0|0|0|0|1|f|delta_row_limit
+baseline|t|facts_pa|1|0|0|0|0|0|f
+settled|t|facts_pa|0|1|0|1|0|0|t
+historical|t|facts_range|1|0|0|0|0|0|f
+membership|t|facts_subset|2|1|2|0|0|0|t
+granule|3|t
+unrelated|t|facts_pa|3|0|0|0|1|0|f
+tracked|t|facts_pa|2|1|1|0|1|0|t
+memory|t|facts_pa|2|0|0|0|0|0|f|overlay_memory_limit
+filtered|t|facts_pa|0|1|1|0|1|0|t
+null|t|facts_pa|2|1|1|0|1|0|t
+rollback|t|facts_pa|2|1|1|0|1|0|t
+t
+old snapshot|t|facts_pa|2|1|1|0|1|0|t
+new snapshot|t|facts_pa|2|1|2|0|1|0|t
+remapped delete|t|facts_pa|2|1|1|1|1|0|t
+duplicate|t|facts_pa|2|1|1|1|1|0|t
+own insert|t|facts_pa|2|1|1|1|1|1|t
+residual|t|facts_pa|2|1|1|1|1|1|t
+extreme|t|facts_pa|2|0|0|0|0|1|f|extremum_invalidated
+limit|t|facts_pa|2|0|0|0|0|1|f|delta_row_limit
+baseline|t|facts_pa|1|0|0|0|0|0|f
+settled|t|facts_pa|0|1|0|1|0|0|t
+historical|t|facts_range|1|0|0|0|0|0|f
+membership|t|facts_subset|2|1|2|0|0|0|t|1
+global|3|t
+unrelated|t|facts_pa|3|0|0|0|1|0|f|1
+tracked|t|facts_pa|2|1|1|0|1|0|t|1
+memory|t|facts_pa|2|0|0|0|0|0|f|overlay_memory_limit
+filtered|t|facts_pa|2|1|1|0|1|0|t|1
+null|t|facts_pa|2|1|1|0|1|0|t|1
+rollback|t|facts_pa|2|1|1|0|1|0|t|1
+t
+old snapshot|t|facts_pa|2|1|1|0|1|0|t|1
+new snapshot|t|facts_pa|2|1|2|0|1|0|t|1
+remapped delete|t|facts_pa|2|1|1|1|1|0|t|1
+duplicate|t|facts_pa|2|1|1|1|1|0|t|1
+own insert|t|facts_pa|2|1|1|1|1|1|t|1
+residual|t|facts_pa|2|1|1|1|1|1|t|1
+extreme|t|facts_pa|2|0|0|0|0|1|f|extremum_invalidated
+limit|t|facts_pa|2|0|0|0|0|1|f|delta_row_limit
+baseline|t|facts_pa|1|0|0|0|0|0|f|1
+settled|t|facts_pa|0|1|0|1|0|0|t|1

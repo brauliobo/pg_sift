@@ -6,6 +6,8 @@
 
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/col_delta/idx.h"
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/pred/pred.h"
@@ -42,14 +44,113 @@ sift_agg_preagg_close_stored(SiftAggPreagg *pa)
 	sift_preagg_stored_close(&pa->stored);
 }
 
+static int
+by_generation(const void *a, const void *b)
+{
+	uint64 x = ((const LivePart *) a)->desc->part_gen;
+	uint64 y = ((const LivePart *) b)->desc->part_gen;
+
+	return (x > y) - (x < y);
+}
+
+static const char *
+adjust_part(SiftAggPreagg *pa, SiftPreaggGran *gran, uint32 base_cells, const LivePart *p, const SiftF2GranOffer *filter,
+			SiftPreaggCoverage *cost)
+{
+	const SiftPartDesc *desc = p->desc;
+	SiftF2GranOffer o = *filter;
+	SiftF2PartPin *pin;
+	SiftColDeltaPartMap *map = NULL;
+	const SiftDv *prior = NULL;
+	const char *reason = NULL;
+	uint64 before = cost->granules;
+
+	if (p->tail == NULL || (!p->tail->has_col_delta && p->pending == NULL &&
+		sift_preagg_dv_current(p->record, desc)))
+		return NULL;
+	pin = sift_f2_pin_hold(sift_f2_scan_pin(o.rel, desc, p->entry->part_id));
+	o.part = pin->part;
+	o.desc = desc;
+	o.px = p->pending;
+	if (p->tail->has_col_delta)
+	{
+		SiftXidCache xc;
+
+		sift_xid_cache_init(&xc, o.snap);
+		map = sift_cdi_part_map(o.rel, p->entry, p->tail, p->version, pin->part, &xc, NULL);
+	}
+	if (p->record->link.src_ndead > 0)
+	{
+		prior = sift_preagg_part_baseline(&pa->stored, p->record, pin->gdir, desc->ngranules);
+		if (prior == NULL)
+			reason = "baseline_dv_unavailable";
+	}
+	for (o.g = 0; reason == NULL && o.g < desc->ngranules; o.g++)
+	{
+		const SiftDvGran *baseline = prior ? sift_dv_granule(prior, o.g) : NULL;
+
+		CHECK_FOR_INTERRUPTS();
+		o.gd = &pin->gdir[o.g];
+		o.dead = sift_f2_pin_dv_granule(o.rel, pin, o.g);
+		o.patch = map ? sift_col_delta_gran_map(map, o.g) : NULL;
+		o.pend_hit = o.px != NULL && (o.patch != NULL ||
+			sift_pdel_idx_may_hit_granule(o.px, &sift_f2_pin_tidx(o.rel, pin)[o.g]));
+		if (o.patch || o.dead || baseline || o.pend_hit)
+			reason = sift_agg_preagg_live(pa, &o, baseline, gran, base_cells, cost);
+	}
+	if (map != NULL)
+		sift_col_delta_part_map_free(map);
+	sift_f2_pin_unhold(pin);
+	cost->parts += before != cost->granules;
+	return reason;
+}
+
 static bool
-fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2GranOffer *offer, uint32 g)
+prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, const SiftDerivedRecord *record,
+			 const LivePart *parts, int count, SiftPreaggCoverage *cost)
+{
+	const char *reason = NULL;
+
+	if (parts != NULL)
+	{
+		const uint32 base_cells = gran->ncells;
+
+		for (int i = 0; i < count && reason == NULL; i++)
+			if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN ||
+				(parts[i].record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER))
+				reason = adjust_part(pa, gran, base_cells, &parts[i], o, cost);
+	}
+	else if (o->gd != NULL && pa->stored.live && (o->patch || o->pend_hit || o->dead || record->link.src_ndead))
+	{
+		const SiftDvGran *baseline = NULL;
+
+		if (record->link.src_ndead)
+		{
+			if (pa->stored.granularity != SIFT_PREAGG_GRANULE || (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
+				return sift_preagg_stored_granule(&pa->stored, o) != NULL;
+			baseline = sift_preagg_gran_baseline(&pa->stored, record, o);
+		}
+		reason = sift_agg_preagg_live(pa, o, baseline, gran, gran->ncells, cost);
+		cost->parts = cost->granules && pa->last_corrected_gen != o->desc->part_gen;
+	}
+	if (reason != NULL)
+	{
+		strlcpy(pa->stats->coverage.reason, reason, sizeof(pa->stats->coverage.reason));
+		return false;
+	}
+	return true;
+}
+
+static bool
+fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2GranOffer *offer, uint32 g,
+			 const LivePart *parts, int count, uint64 ng)
 {
 	PartBind   *pb = &pa->pb;
 	SiftF2GranOffer bound = *offer;
 	SiftPreaggGran gran;
 	MemoryContext old;
 	bool        done;
+	SiftPreaggCoverage cost = {0};
 
 	bound.phys = NULL;
 	if (pa->spec->derived_quals_implied)
@@ -62,10 +163,22 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	sift_preagg_gran_read(pb->rel, pb->pp, pb->cube, g, &gran);
-	done = gran.ncells > 0 && sift_agg_preagg_fold_cells(pa, pb, &bound, &gran);
+	done = gran.ncells > 0 && prepare_live(pa, &gran, offer, record, parts, count, &cost) &&
+		sift_agg_preagg_fold_cells(pa, pb, &bound, &gran);
 	MemoryContextSwitchTo(old);
 	if (done)
 	{
+		SiftPreaggCoverage *c = &pa->stats->coverage;
+
+		c->direct += ng - cost.granules;
+		c->granules += cost.granules;
+		c->parts += cost.parts;
+		if (cost.parts && parts == NULL)
+			pa->last_corrected_gen = offer->desc->part_gen;
+		c->updates += cost.updates;
+		c->deletes += cost.deletes;
+		c->ignored += cost.ignored;
+		c->peak = Max(c->peak, cost.peak);
 		sift_preagg_stored_scan(&pa->stored);
 		pa->stats->derived_preagg_used = true;
 	}
@@ -103,7 +216,7 @@ fold_part(SiftAggPreagg *pa, const SiftPartDesc *part, bool visible, const SiftF
 		return false;
 	offer = *filter;
 	offer.desc = part;
-	if (!fold_derived(pa, record, &offer, 0))
+	if (!fold_derived(pa, record, &offer, 0, NULL, 0, part->ngranules))
 		return false;
 	pa->stats->grans_preagg += part->ngranules;
 	return true;
@@ -125,53 +238,58 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->desc->dv_blk != InvalidBlockNumber &&
 		 (!(o->desc->flags & SIFT_PART_FLAG_DV_SETTLED) || o->snap == NULL ||
 		  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)) ||
-		!sift_agg_preagg_granule_visible(pa, o) ||
+		(!sift_agg_preagg_granule_visible(pa, o) &&
+		 !(pa->stored.live && FullTransactionIdIsValid(pa->vet->heard_xmin) &&
+		   sift_part_inserts_visible(o->rel, o->part, o->snap))) ||
 		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
 		return false;
-	record = sift_preagg_stored_granule(&pa->stored, o);
-	return record != NULL && fold_derived(pa, record, o, sift_preagg_stored_slot(record, o->g));
-}
-
-
-static int
-global_members(const SiftDerivedLedger *ledger)
-{
-	int         count = 0;
-
-	for (int i = 0; i < ledger->n; i++)
-		count += (ledger->records[i].link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
-	return count;
+	if (pa->stored.live && pa->stored.granularity == SIFT_PREAGG_GRANULE &&
+		!IsolationIsSerializable() && o->snap->snapshot_type == SNAPSHOT_MVCC)
+	{
+		record = sift_derived_granule_record(&pa->stored.ledger, o->desc->part_gen, o->g);
+		if ((record == NULL || record->link.derived_gen == 0) && o->desc->level > 0)
+			strlcpy(pa->stats->coverage.reason, "missing_generation", sizeof(pa->stats->coverage.reason));
+	}
+	else
+		record = sift_preagg_stored_granule(&pa->stored, o);
+	return record != NULL && record->link.derived_gen != 0 &&
+		fold_derived(pa, record, o, sift_preagg_stored_slot(record, o->g), NULL, 0, 1);
 }
 
 static bool
-fold_global(SiftAggPreagg *pa, const SiftPreaggVisibleParts *parts, const SiftF2GranOffer *filter, uint64 *skip, int *nskip)
+fold_global(SiftAggPreagg *pa, LivePart *parts, int n, int total, const SiftF2GranOffer *filter, uint64 *skip, int *nskip)
 {
 	const SiftDerivedRecord *global = sift_derived_record(&pa->stored.ledger, SIFT_DERIVED_GLOBAL_GEN);
-	const int   members = global_members(&pa->stored.ledger);
-	uint64      ng = 0;
-	int         n = 0;
 	SiftF2GranOffer offer = *filter;
+	int members = 0;
+	uint64 ng = 0;
 
-	if (global == NULL || parts->nparts - members > 2)
+	if (global == NULL || global->link.derived_gen == 0)
 		return false;
-	for (int i = 0; i < parts->nclean; i++)
+	for (int i = 0; i < pa->stored.ledger.n; i++)
 	{
-		const SiftPartDesc *desc = parts->clean[i];
-		const SiftDerivedRecord *r = sift_preagg_stored_part(&pa->stored, desc);
+		SiftDerivedRecord item;
+		const SiftDerivedRecord *r = sift_derived_get(&pa->stored.ledger, i, &item);
 
-		if (r == NULL || !(r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER))
-			continue;
-		skip[n++] = desc->part_gen;
-		ng += desc->ngranules;
+		members += (r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
 	}
+	if (members > n || members == 0)
+		return false;
+	for (int i = 0; i < n; i++)
+	{
+		if (!(parts[i].record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER))
+			continue;
+		skip[(*nskip)++] = parts[i].desc->part_gen;
+		ng += parts[i].desc->ngranules;
+	}
+	if (*nskip != members)
+		return false;
 	offer.desc = &global->part;
-	if (n != members ||
-		!fold_derived(pa, global, &offer, 0))
+	if (!fold_derived(pa, global, &offer, 0, parts, n, ng))
 		return false;
 	pa->stats->grans_preagg += ng;
 	pa->stats->global_rollups_used++;
-	pa->stats->unmerged_delta_parts += parts->nparts - n;
-	*nskip = n;
+	pa->stats->unmerged_delta_parts += total - members;
 	return true;
 }
 
@@ -181,14 +299,14 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 {
 	const SiftPlanSnapshot *plan;
 	SiftF2Store *store;
-	SiftPreaggVisibleParts parts;
-	uint64     *skipped;
+	int total;
+	LivePart *units;
+	uint64 *skipped;
 	SiftF2GranOffer filter;
+	int n = 0;
 
 	if (pa == NULL || pa->stored.index == NULL || pa->stored.granularity == SIFT_PREAGG_GRANULE || *nskip != 0 ||
-		IsolationIsSerializable() || snap->snapshot_type != SNAPSHOT_MVCC ||
-		(heap != base && npreds == 0 && pa->nquals == 0 && !pa->spec->derived_quals_implied && pa->stored.granularity != SIFT_PREAGG_GLOBAL) ||
-		!sift_agg_group_takes_cells(pa->group))
+		IsolationIsSerializable() || snap->snapshot_type != SNAPSHOT_MVCC || !sift_agg_group_takes_cells(pa->group))
 		return NULL;
 	if (!RecoveryInProgress() && sift_stage_has_pending(base))
 		sift_stage_flush(base);
@@ -198,18 +316,26 @@ sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot 
 	store = sift_f2_store_open(base);
 	if (heap == base)
 		plan = sift_f2_slab_view(base, store, plan, CurrentMemoryContext);
-	parts = sift_agg_preagg_visible_parts(heap, base, snap, &plan, pa->stored.att_bloom);
-	filter = (SiftF2GranOffer) {.rel = base,.schema = store->schema,.preds = preds,.npreds = npreds,
+	filter = (SiftF2GranOffer) {.rel = base,.schema = store->schema,.preds = preds,.npreds = npreds,.snap = snap,
 		.psets = npreds > 0 ? sift_f2_pred_sets_new(CurrentMemoryContext, npreds) : NULL};
-	skipped = palloc_array(uint64, Max(parts.nclean, 1));
-	if (pa->stored.granularity == SIFT_PREAGG_GLOBAL && fold_global(pa, &parts, &filter, skipped, nskip))
+	units = sift_preagg_live_parts(&pa->stored, heap, base, store, &plan, &filter, &total, &n, &pa->stats->coverage);
+	qsort(units, n, sizeof(*units), by_generation);
+	skipped = palloc_array(uint64, Max(n, 1));
+	if (pa->stored.granularity != SIFT_PREAGG_GLOBAL || !fold_global(pa, units, n, total, &filter, skipped, nskip))
 	{
-		*skip = skipped;
-		return plan;
+		*nskip = 0;
+		for (int i = 0; i < n; i++)
+		{
+			const LivePart *p = &units[i];
+
+			filter.desc = p->desc;
+			if (fold_derived(pa, p->record, &filter, 0, p, 1, p->desc->ngranules))
+			{
+				skipped[(*nskip)++] = p->desc->part_gen;
+				pa->stats->grans_preagg += p->desc->ngranules;
+			}
+		}
 	}
-	for (int i = 0; i < parts.nclean; i++)
-		if (fold_part(pa, parts.clean[i], true, &filter))
-			skipped[(*nskip)++] = parts.clean[i]->part_gen;
 	if (*nskip == 0)
 		return NULL;
 	*skip = skipped;

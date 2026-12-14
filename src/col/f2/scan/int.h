@@ -220,6 +220,8 @@ extern bool sift_f2_scan_bitmap_answers(const F2Scan *s, const bool *decided, bo
 extern void sift_f2_scan_sink_bitmap(F2Scan *s, const SiftColSchema *schema, const SiftDvGran *dg, Snapshot snap, const uint64 *active, int n);
 
 /* col/f2/scan/sparse_part.c */
+extern bool sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv,
+								 const SiftF2KeySet *keys, const SiftF2TimeWin *time, SiftF2TimeWin *win);
 extern bool sift_f2_entry_meets_keys(const SiftPartitionEntry *e, const SiftF2KeySet *ks);
 extern bool sift_f2_slab_wanted(Relation rel, const F2Scan *s, const SiftPartitionEntry *e, BlockNumber l0_head);
 extern void sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const PartPreds *pp, const SiftDvGran *dg,
@@ -236,6 +238,7 @@ extern ColKeys sift_f2_scan_col_keys(Relation index);
 extern void sift_f2_scan_prepare(IndexScanDesc scan, F2Scan *s);
 extern void sift_f2_call_sink(F2Scan *s, const SiftF2Batch *b);
 extern bool sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_unneeded);
+extern bool sift_f2_pending_granule(const F2Scan *s, uint32 g, const SiftPendDelIndex *px, const SiftTidIndexEntry *tix);
 extern bool sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
 									const SiftVariantExcSummary *exc, int nexc, const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
 									bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px);

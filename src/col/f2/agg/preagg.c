@@ -491,8 +491,8 @@ sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2Gr
 		sift_agg_vis_range_all_visible(vis, vet->heap, o->desc, o->gd->tid_min, o->gd->tid_max, 4096);
 }
 
-static SiftGranuleView
-correction_view(const SiftF2GranOffer *o, const bool *want)
+SiftGranuleView
+sift_agg_correction_view(const SiftF2GranOffer *o, const bool *want)
 {
 	char	   *rec = MemoryContextAllocHuge(CurrentMemoryContext, o->gd->data_len);	/* check-memory: allow bounded to one granule record */
 
@@ -521,7 +521,7 @@ correct_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer
 				break;
 			}
 	}
-	v = correction_view(o, want);
+	v = sift_agg_correction_view(o, want);
 	return sift_preagg_v2_subtract(cd, gran, &v, excl, (uint16) nexcl, &pb->reads);
 }
 
@@ -618,7 +618,7 @@ repatch_cells(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer
 		for (int d = 0; d < cd->ndims; d++)
 			want[cd->dim_leaf[d]] = true;
 		want[cd->meas_leaf[m]] = true;
-		v = correction_view(o, want);
+		v = sift_agg_correction_view(o, want);
 		if (!sift_preagg_v2_repatch(cd, gran, &v, m, rows, values, isnull, n))
 			return false;
 	}

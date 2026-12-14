@@ -21,6 +21,9 @@ typedef struct SiftPreaggStored
 	Relation index;
 	SiftDerivedLedger ledger;
 	uint64 att_bloom;
+	const Bitmapset *inputs;
+	bool live;
+	SiftDerivedBase binding;
 	SiftPreaggGranularity granularity;
 	bool guarded;
 	bool scanned;
@@ -28,6 +31,20 @@ typedef struct SiftPreaggStored
 	const SiftDv *dv;
 	uint64 dv_part_gen;
 } SiftPreaggStored;
+
+typedef struct LivePart
+{
+	const SiftPartDesc *desc;
+	const SiftDerivedRecord *record;
+	const SiftPartitionEntry *entry;
+	const SiftPartTailView *tail;
+	const struct SiftPendDelIndex *pending;
+	uint64 version;
+} LivePart;
+
+extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
+										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
+										int *count, SiftPreaggCoverage *coverage);
 
 extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
 typedef struct SiftPreaggBindLayout
@@ -44,6 +61,14 @@ extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *st
 extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base,
 												 const SiftColSchema *schema, const SiftColPred *pred, int npred);
 extern void sift_preagg_stored_close(SiftPreaggStored *stored);
+static inline bool
+sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc)
+{
+	return !(record->link.flags & SIFT_DERIVED_UNSETTLED_DV) &&
+		record->link.src_dv_gen == (desc->dv_blk == InvalidBlockNumber ? 0 : desc->dv_gen) &&
+		record->link.src_ndead == desc->ndead;
+}
+
 extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc);
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 
@@ -53,6 +78,10 @@ sift_preagg_stored_slot(const SiftDerivedRecord *record, uint32 g)
 	return record != NULL ? g - record->granule : g;
 }
 
+extern const SiftDv *sift_preagg_part_baseline(const SiftPreaggStored *stored, const SiftDerivedRecord *record,
+											 const SiftGranuleDesc *dir, uint32 ng);
+extern const SiftDvGran *sift_preagg_gran_baseline(SiftPreaggStored *stored, const SiftDerivedRecord *record,
+												 const SiftF2GranOffer *o);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
 
 #endif

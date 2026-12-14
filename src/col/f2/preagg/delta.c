@@ -7,6 +7,7 @@
 
 #include "common/hashfn.h"
 
+#include "col/f2/col_delta/idx.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/del/pend.h"
@@ -50,9 +51,11 @@ pending_rows(const SiftF2GranOffer *o, uint16 *rows)
 	uint64	   *tids;
 	uint16		n = 0;
 
-	if (o->px == NULL || !o->pend_hit)
+	if (o->px == NULL || (!o->pend_hit && !(o->vis == SIFT_GVIS_HEAP && o->patch != NULL)))
 		return 0;
 	tids = sift_part_read_tids(o->rel, o->part, o->gd - o->g, o->g);
+	if (o->patch != NULL && o->vis == SIFT_GVIS_HEAP)
+		sift_cdi_remap_tids(o->patch, tids, o->gd->nrows);
 	for (uint16 r = 0; r < o->gd->nrows && n <= SIFT_PREAGG_DEAD_MAX; r++)
 		if (sift_pdel_idx_has(o->px, tids[r]))
 		{
@@ -62,6 +65,19 @@ pending_rows(const SiftF2GranOffer *o, uint16 *rows)
 		}
 	pfree(tids);
 	return n;
+}
+
+bool
+sift_preagg_pending_mask(const SiftF2GranOffer *o, uint64 *dead)
+{
+	uint16 rows[SIFT_PREAGG_DEAD_MAX];
+	const uint16 n = pending_rows(o, rows);
+
+	if (n > SIFT_PREAGG_DEAD_MAX)
+		return false;
+	for (int i = 0; i < n; i++)
+		dead[rows[i] >> 6] |= UINT64_C(1) << (rows[i] & 63);
+	return true;
 }
 
 int
@@ -937,6 +953,8 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 		ok = true;
 	}
 done:
+	if (reads->peak_bytes != NULL)
+		*reads->peak_bytes = MemoryContextMemAllocated(old, true);
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	return ok;

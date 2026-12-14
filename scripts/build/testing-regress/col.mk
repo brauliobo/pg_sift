@@ -383,6 +383,7 @@ TESTING_REGRESS += col/f2/derived_preagg_calendar
 TESTING_REGRESS += col/f2/derived_preagg_core
 TESTING_REGRESS += col/f2/derived_preagg_dimensions
 TESTING_REGRESS += col/f2/derived_preagg_global_inc
+TESTING_REGRESS += col/f2/derived_preagg_live_delta
 TESTING_REGRESS += col/f2/derived_preagg_granule_reuse
 TESTING_REGRESS += col/f2/derived_preagg_lineage
 TESTING_REGRESS += col/f2/derived_preagg_lookup

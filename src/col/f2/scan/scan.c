@@ -371,7 +371,7 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 				   *exceptions;
 		SiftLazyGranule lg;
 		const SiftDvGran *dg;
-		bool		pend_hit = px != NULL && sift_pdel_idx_may_hit_granule(px, &tix[g]);
+		bool		pend_hit = sift_f2_pending_granule(s, g, px, tix ? &tix[g] : NULL);
 		int			ncand;
 		const uint64 *mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
 
@@ -714,6 +714,14 @@ sift_f2_part_wanted(F2Scan *s, const SiftPartTailView *tv, const SiftPartDesc *d
 		!sift_f2_scan_bridge_part_skip(s, tv->has_col_delta, d) && !sift_f2_scan_tid_part_skip(s, tv->has_col_delta, d);
 }
 
+bool
+sift_f2_select_entry(const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftF2KeySet *keys,
+					 const SiftF2TimeWin *time, SiftF2TimeWin *win)
+{
+	*win = sift_f2_time_window_clean_flags(tv->has_col_delta ? tv->col_delta.flags : 0, time);
+	return sift_f2_entry_meets_keys(e, keys);
+}
+
 void
 walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg)
 {
@@ -728,14 +736,16 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 		const SiftPlanPartList *list = &plan->partlists[i];
 		const SiftPartTailView *tv = &tails[i];
 		SiftPendDelIndex *px = NULL;
-		SiftF2TimeWin win = sift_f2_time_window_clean_flags(tv->has_col_delta ? tv->col_delta.flags : 0, &s->time);
-		bool		in_window = sift_f2_entry_meets_time(e, &win);
+		SiftF2TimeWin win;
+		bool		in_window;
+		bool        loaded = false;
 
 		CHECK_FOR_INTERRUPTS();
 		if (!sift_manifest_overlaps(e->key_lo, e->key_hi, NULL, hi))
 			break;
-		if (!sift_f2_entry_meets_keys(e, &s->keys))
+		if (!sift_f2_select_entry(e, tv, &s->keys, &s->time, &win))
 			continue;
+		in_window = sift_f2_entry_meets_time(e, &win);
 		sift_f2_maint_note_parts(rel, e, 1, false);
 		if (!in_window && tv->l0_head == InvalidBlockNumber)
 		{
@@ -743,19 +753,29 @@ walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap,
 			F2_STAT_ADD(parts_time_skipped, list->nparts);
 			continue;
 		}
-		if (want_px)
-			px = sift_f2_pending_index_head(rel, e->part_id, tv->pd_head, snap, staged_px);
-		for (int p = 0; p < list->nparts; p++)
+		for (int p = 0; p <= list->nparts; p++)
 		{
-			if (!sift_f2_part_wanted(s, tv, &list->parts[p]))
+			const SiftPartDesc *d = p < list->nparts ? &list->parts[p] : NULL;
+
+			if (d == NULL)
+			{
+				if (tv->l0_head == InvalidBlockNumber || s->survey || !sift_f2_slab_wanted(rel, s, e, tv->l0_head))
+					continue;
+			}
+			else if (!sift_f2_part_wanted(s, tv, d))
 				continue;
-			if (!in_window || !sift_f2_part_meets_time(&list->parts[p], &win))
+			else if (!in_window || !sift_f2_part_meets_time(d, &win))
+			{
 				F2_STAT(parts_time_skipped);
-			else
-				fn(s, rel, &(F2Unit) {e, &list->parts[p], px, tv, plan->manifest_version}, arg);
+				continue;
+			}
+			if (want_px && !loaded)
+			{
+				px = sift_f2_pending_index_head(rel, e->part_id, tv->pd_head, snap, staged_px);
+				loaded = true;
+			}
+			fn(s, rel, &(F2Unit) {e, d, px, tv, plan->manifest_version}, arg);
 		}
-		if (tv->l0_head != InvalidBlockNumber && !s->survey && sift_f2_slab_wanted(rel, s, e, tv->l0_head))
-			fn(s, rel, &(F2Unit) {e, NULL, px, tv, plan->manifest_version}, arg);
 		if (px != NULL)
 			sift_pdel_idx_release(px, staged_px);
 	}

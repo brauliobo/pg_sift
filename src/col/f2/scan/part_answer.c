@@ -30,6 +30,12 @@ sift_f2_call_part_sink(F2Scan *s, const SiftPartDesc *d, bool clean, bool *tids_
 }
 
 bool
+sift_f2_pending_granule(const F2Scan *s, uint32 g, const SiftPendDelIndex *px, const SiftTidIndexEntry *tix)
+{
+	return px != NULL && (tix == NULL || sift_cdi_scan_remaps(s, g) || sift_pdel_idx_may_hit_granule(px, tix));
+}
+
+bool
 sift_f2_call_gran_sink(F2Scan *s, Relation rel, SiftF2PartPin *pin, const SiftColSchema *schema, uint32 g, uint32 g0, const SiftZone *const *zones,
 						const SiftVariantExcSummary *exc, int nexc, const SiftDvGran *dg, Snapshot snap, bool *decided, const SiftZone **offer_zones,
 						bool *offer_exc, bool pend_hit, const SiftPendDelIndex *px)
@@ -110,7 +116,7 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 		if (mask == NULL && s->gran_sink != NULL && s->bridge == NULL && s->cands == NULL)
 		{
 			const SiftDvGran *dg = sift_f2_pin_dv_granule(rel, pin, g);
-			const bool	pend_hit = px != NULL && sift_pdel_idx_may_hit_granule(px, &tix[g]);
+			const bool	pend_hit = sift_f2_pending_granule(s, g, px, tix ? &tix[g] : NULL);
 
 			if (sift_f2_call_gran_sink(s, rel, pin, schema, g, g0, zones, exc, nexc, dg, snap, w->decided + (Size) i * np, offer_zones, offer_exc, pend_hit, px))
 				w->skipped[i] = true;
