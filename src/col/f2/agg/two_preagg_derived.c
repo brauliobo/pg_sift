@@ -1,6 +1,7 @@
 #include "postgres.h"
 #include "core/bounds.h"
 
+#include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
@@ -9,7 +10,8 @@
 #include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
-#include "utils/typcache.h"
+#include "utils/lsyscache.h"
+#include "core/opclass.h"
 #include "agg/datum.h"
 #include "col/f2/agg/map_preagg.h"
 #include "col/f2/agg/unnest/int.h"
@@ -150,23 +152,28 @@ int_const_val(const Node *n, EState *estate, int64 *val)
 }
 
 static bool
-op_matches_pk_side(const OpExpr *op, const Node *lhs, const Node *rhs, Index relid, AttrNumber pk_attnum, EState *estate, int64 *val)
+op_matches_pk_side(const OpExpr *op, const Node *lhs, const Node *rhs, Index relid, AttrNumber pk_attnum, PlanState *ps, int64 *val)
 {
 	const Var *v;
+	Oid family;
 
 	if (lhs != NULL && IsA(lhs, RelabelType))
 		lhs = (const Node *) ((const RelabelType *) lhs)->arg;
 	if (lhs == NULL || !IsA(lhs, Var))
 		return false;
 	v = (const Var *) lhs;
-	return v->varlevelsup == 0 && v->varno == relid && v->varattno == pk_attnum &&
-		bms_is_empty(v->varnullingrels) &&
-		op->opno == lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr &&
-		int_const_val(rhs, estate, val);
+	if (v->varno == INDEX_VAR && IsA(ps->plan, IndexOnlyScan))
+		v = base_var(((const IndexOnlyScan *) ps->plan)->indextlist, v->varattno);
+	if (v == NULL || v->varlevelsup != 0 || v->varno != relid || v->varattno != pk_attnum ||
+		!bms_is_empty(v->varnullingrels))
+		return false;
+	family = sift_default_btree_opfamily(v->vartype);
+	return OidIsValid(family) && get_op_opfamily_strategy(op->opno, family) == BTEqualStrategyNumber &&
+		int_const_val(rhs, ps->state, val);
 }
 
 static bool
-quals_have_pk_eq(List *quals, Index relid, AttrNumber pk_attnum, EState *estate, int64 *val)
+quals_have_pk_eq(List *quals, Index relid, AttrNumber pk_attnum, PlanState *ps, int64 *val)
 {
 	for (int i = 0; i < list_length(quals); i++)
 	{
@@ -174,8 +181,8 @@ quals_have_pk_eq(List *quals, Index relid, AttrNumber pk_attnum, EState *estate,
 
 		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
 			continue;
-		if (op_matches_pk_side(op, linitial(op->args), lsecond(op->args), relid, pk_attnum, estate, val) ||
-			op_matches_pk_side(op, lsecond(op->args), linitial(op->args), relid, pk_attnum, estate, val))
+		if (op_matches_pk_side(op, linitial(op->args), lsecond(op->args), relid, pk_attnum, ps, val) ||
+			op_matches_pk_side(op, lsecond(op->args), linitial(op->args), relid, pk_attnum, ps, val))
 			return true;
 	}
 	return false;
@@ -233,13 +240,18 @@ const_entity_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	rte = exec_rt_fetch(p->varno, ps->state);
 	if (rte->rtekind != RTE_RELATION || rte->relid != h->entity_relid || rte->inh)
 		return false;
-	found = quals_have_pk_eq(ps->plan->qual, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+	found = quals_have_pk_eq(ps->plan->qual, p->varno, h->entity_pk_attnum, ps, &pk_val);
 	if (!found && IsA(ps->plan, IndexScan))
-		found = quals_have_pk_eq(((const IndexScan *) ps->plan)->indexqualorig, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+		found = quals_have_pk_eq(((const IndexScan *) ps->plan)->indexqualorig, p->varno, h->entity_pk_attnum, ps, &pk_val);
 	else if (!found && IsA(ps->plan, IndexOnlyScan))
-		found = quals_have_pk_eq(((const IndexOnlyScan *) ps->plan)->recheckqual, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+	{
+		const IndexOnlyScan *scan = (const IndexOnlyScan *) ps->plan;
+
+		found = quals_have_pk_eq(scan->indexqual, p->varno, h->entity_pk_attnum, ps, &pk_val) ||
+			quals_have_pk_eq(scan->recheckqual, p->varno, h->entity_pk_attnum, ps, &pk_val);
+	}
 	else if (!found && IsA(ps->plan, BitmapHeapScan))
-		found = quals_have_pk_eq(((const BitmapHeapScan *) ps->plan)->bitmapqualorig, p->varno, h->entity_pk_attnum, ps->state, &pk_val);
+		found = quals_have_pk_eq(((const BitmapHeapScan *) ps->plan)->bitmapqualorig, p->varno, h->entity_pk_attnum, ps, &pk_val);
 	if (!found)
 		return false;
 	for (int k = 0; k < ctx->u->ps.npred; k++)
@@ -247,6 +259,7 @@ const_entity_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 		const SiftColPred *pred = &ctx->u->ps.pred[k];
 
 		if (pred->op == SIFT_COLOP_EQ && pred->nvals == 1 &&
+			!pred->vals[0].isnull && !pred->vals[0].overflow &&
 			sift_f2_offer_leaf(o, pred->col) == h->fk_leaf && pred->vals[0].v.i == pk_val)
 			return true;
 	}

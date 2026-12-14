@@ -4,7 +4,6 @@
 #include "access/table.h"
 #include "catalog/namespace.h"
 #include "nodes/nodeFuncs.h"
-#include "core/horizon.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
@@ -69,21 +68,14 @@ matches_lookup(PlannerInfo *root, Relation heap, Relation base, Relation index, 
 {
 	const SiftPreaggIndexOptions *options = (const SiftPreaggIndexOptions *) index->rd_options;
 	const char *lookup = options != NULL ? GET_STRING_RELOPTION(options, list_lookup) : NULL;
-	SiftDerivedBase binding;
-	const SiftPreaggIndexSpec *definition;
-	SiftDerivedLedger ledger;
-	SiftDerivedLinkHeader identity;
-	SiftColMetaPageData meta;
+	const SiftPreaggIndexSpec *definition = NULL;
 	LookupRelations relations = {0};
-	bool guarded;
 
 	if (lookup == NULL)
 		return false;
-	binding = sift_derived_bound(heap, index, base);
-	if (binding.rel == NULL)
+	if (!sift_agg_derived_preagg_lookup_ready(heap, index, base, &definition))
 		return false;
-	definition = sift_preagg_index_prepare(heap, index, &binding, false);
-	if (definition == NULL || definition->group_leaf != spec->ext->elem.group_leaf)
+	if (definition->lookup.decl == NULL || definition->group_leaf != spec->ext->elem.group_leaf)
 		return false;
 	for (int i = 0; i < 2; i++)
 	{
@@ -96,15 +88,7 @@ matches_lookup(PlannerInfo *root, Relation heap, Relation base, Relation index, 
 	for (PlannerInfo *level = root; level != NULL; level = level->parent_root)
 		if (lookup_relations((Node *) level->parse, &relations))
 			break;
-	if (!relations.found[0] || !relations.found[1])
-		return false;
-	guarded = sift_horizon_read_guard(index);
-	meta = sift_col_meta_read(index);
-	sift_derived_ledger_read(index, &meta, &ledger, true);
-	sift_horizon_read_unguard(index, guarded);
-	identity = sift_derived_identity(&binding, index);
-	return ledger.header.derived_state == SIFT_DERIVED_READY && ledger.header.total_linked_rows > 0 &&
-		sift_derived_same_base(&identity, &ledger.header);
+	return relations.found[0] && relations.found[1];
 }
 
 static double

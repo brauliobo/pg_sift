@@ -271,6 +271,8 @@ sift_agg_month_unit_dst_ok(SiftMonthUnit unit, int32 d0, int32 d1, int32 target)
 bool
 sift_agg_ldim_keys_unique(const SiftStarDim *dim)
 {
+	if (dim->shape.nkeys == 0)
+		return dim->nrows <= 1;
 	if (dim->dense || dim->unique_keys)
 		return true;
 	for (uint32 slot = 0; slot < dim->ht_cap; slot++)

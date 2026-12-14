@@ -95,6 +95,7 @@ extern SiftManifestRead sift_plan_cache_directory(Relation rel);
 extern uint64 sift_plan_cache_l0_count(Relation rel, uint32 *npartitions);
 extern bool sift_plan_cache_open_cached(Relation rel);
 extern bool sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta);
+extern bool sift_plan_cache_nparts(Relation rel, uint64 version, uint64 *out);
 extern const SiftPlanSnapshot *sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);

@@ -5,14 +5,17 @@
 #include "core/steps.h"
 #include "core/bounds.h"
 
+#include "access/xact.h"
 #include "access/xlog.h"
 #include "lib/ilist.h"
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "utils/hsearch.h"
+#include "utils/inval.h"
 #include "utils/memutils.h"
 
 #include "agg/stats.h"
+#include "col/api/rel.h"
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
 #include "col/f2/cube/map_meas.h"
@@ -551,12 +554,51 @@ build(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *meta, MemoryCon
 	return pin(s, mcxt);
 }
 
-/* Read Block 0 metadata directly through PostgreSQL shared_buffers. */
+typedef struct PlanMetaMemo
+{
+	Oid			relid;
+	uint64		inval;
+	CommandId	cid;
+	SiftShmIndexMeta meta;
+} PlanMetaMemo;
+
+/* Read Block 0 metadata directly through PostgreSQL shared_buffers (memoized per relation within one plan). */
 SiftShmIndexMeta
 sift_f2_manifest_meta(Relation rel)
 {
-	SiftColMetaPageData m = sift_col_meta_read(rel);
+	static HTAB *metas;
+	static uint64 epoch;
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	SiftColMetaPageData m;
+	SiftShmIndexMeta shm;
 
+	if (cx != NULL)
+	{
+		const Oid	oid = RelationGetRelid(rel);
+		const uint64 inval = SharedInvalidMessageCounter;
+		const CommandId cid = GetCurrentCommandId(false);
+		bool		found;
+		PlanMetaMemo *entry;
+
+		if (epoch != plan)
+		{
+			HASHCTL		ctl = {.keysize = sizeof(Oid),.entrysize = sizeof(PlanMetaMemo),.hcxt = cx};
+
+			metas = hash_create("sift planning manifest meta", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+			epoch = plan;
+		}
+		entry = hash_search(metas, &oid, HASH_ENTER, &found);
+		if (found && entry->inval == inval && entry->cid == cid)
+			return entry->meta;
+		m = sift_col_meta_read(rel);
+		shm = sift_col_meta_shm(rel, &m);
+		entry->inval = inval;
+		entry->cid = cid;
+		entry->meta = shm;
+		return shm;
+	}
+	m = sift_col_meta_read(rel);
 	return sift_col_meta_shm(rel, &m);
 }
 
@@ -609,6 +651,20 @@ bool
 sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta)
 {
 	return snapshot_matches(cached(&rel->rd_locator), meta);
+}
+
+bool
+sift_plan_cache_nparts(Relation rel, uint64 version, uint64 *out)
+{
+	const SiftPlanSnapshot *s = cached(&rel->rd_locator);
+	uint64		count = 0;
+
+	if (s == NULL || s->manifest_version != version)
+		return false;
+	for (int i = 0; i < s->npartitions; i++)
+		count += s->partitions[i].nparts;
+	*out = count;
+	return true;
 }
 
 const SiftPlanSnapshot *

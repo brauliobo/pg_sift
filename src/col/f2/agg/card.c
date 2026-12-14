@@ -25,9 +25,9 @@
 
 #define SIFT_AGG_CARD_PARTS	16
 #define CARD_SHM_SLOTS		16
-#define CARD_SHM_MAX_COLS	32
+#define CARD_SHM_MAX_COLS	64
 #define CARD_SHM_MAX_ZCOLS	16
-#define CARD_SHM_MAX_PARTS	32
+#define CARD_SHM_MAX_PARTS	128
 
 typedef struct CardShmKey
 {

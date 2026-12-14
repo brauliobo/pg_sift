@@ -9,6 +9,9 @@ typedef struct SiftDerivedPreaggCost
 	double		rank;
 } SiftDerivedPreaggCost;
 
+struct SiftPreaggIndexSpec;
+
 extern SiftDerivedPreaggCost sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity);
+extern bool sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const struct SiftPreaggIndexSpec **def_out);
 
 #endif

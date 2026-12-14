@@ -3023,6 +3023,7 @@ col/f2/agg/preagg_cells.c	loop	cell_acc kb_finish kb_put kb_reset sift_agg_preag
 col/f2/agg/preagg_cells.c	loop*2	merge_dist
 col/f2/agg/preagg_cost.c	allocate	cost_facts sift_agg_preagg_scan_preds
 col/f2/agg/preagg_cost.c	loop	read_cost_facts
+col/f2/agg/preagg_cost.c	loop*2	cached_derived_header
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg_read_zones
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
 col/f2/agg/preagg_dist.c	allocate*4	sift_agg_preagg_pred_bind_alloc
@@ -3468,9 +3469,9 @@ col/f2/build/validate.c	allocate loop*3 write	plan_validation
 col/f2/build/validate.c	loop	insert_candidates scan_range sift_f2_validate_concurrent validate_parallel
 col/f2/build/validate.c	loop read	claim_word
 col/f2/build/validate.c	loop*2	collect_candidates scan_candidates
-col/f2/cache.c	allocate	build cache_init pin sift_plan_cache_directory
+col/f2/cache.c	allocate	build cache_init pin sift_f2_manifest_meta sift_plan_cache_directory
 col/f2/cache.c	allocate loop*2	next_scope_maps part_id_table
-col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count
+col/f2/cache.c	loop	part_id_place sift_plan_cache_evict_all sift_plan_cache_l0_count sift_plan_cache_nparts
 col/f2/cache.c	loop*2	part_still_at
 col/f2/cache.c	loop*3	keep_card_view reuse_lists
 col/f2/cache_views.c	allocate*2	sift_plan_preagg_put
@@ -3641,6 +3642,7 @@ col/f2/connect.c	callback	sift_f2_connect_alter
 col/f2/connect.c	loop	each_parent needs_journal
 col/f2/cost.c	callback	ord_pathlist
 col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches strip_relabel time_selectivity
+col/f2/cost.c	loop*2	cost_part_count
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
 col/f2/cube/assemble.c	allocate	refresh_partial_em
 col/f2/cube/assemble.c	allocate loop*3	em_collect_affected_ents

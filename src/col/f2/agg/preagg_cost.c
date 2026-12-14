@@ -100,37 +100,87 @@ sift_test_derived_cost_header_reads(PG_FUNCTION_ARGS)
 }
 #endif
 
+#define DERIVED_HDR_CACHE_SIZE	32
+
+typedef struct DerivedHdrCacheEntry
+{
+	RelFileLocator locator;
+	BlockNumber link_blk;
+	uint32		nlinks;
+	uint64		link_gen;
+	SiftDerivedLinkHeader header;
+	bool		valid;
+} DerivedHdrCacheEntry;
+
+static bool
+cached_derived_header(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *out)
+{
+	static DerivedHdrCacheEntry ring[DERIVED_HDR_CACHE_SIZE];
+	static int	next_slot;
+	SiftDerivedLedger ledger;
+
+	for (int i = 0; i < DERIVED_HDR_CACHE_SIZE; i++)
+		if (ring[i].valid && ring[i].link_blk == meta->derived_link_blk &&
+			ring[i].nlinks == meta->nderived_links && ring[i].link_gen == meta->derived_link_gen &&
+			RelFileLocatorEquals(ring[i].locator, index->rd_locator))
+		{
+			*out = ring[i].header;
+			return true;
+		}
+	sift_derived_ledger_read(index, meta, &ledger, true);
+	*out = ledger.header;
+	for (int i = 0; i < DERIVED_HDR_CACHE_SIZE; i++)
+		if (ring[i].valid && RelFileLocatorEquals(ring[i].locator, index->rd_locator))
+		{
+			ring[i].link_blk = meta->derived_link_blk;
+			ring[i].nlinks = meta->nderived_links;
+			ring[i].link_gen = meta->derived_link_gen;
+			ring[i].header = ledger.header;
+			return false;
+		}
+	ring[next_slot] = (DerivedHdrCacheEntry) {
+		.locator = index->rd_locator,
+		.link_blk = meta->derived_link_blk,
+		.nlinks = meta->nderived_links,
+		.link_gen = meta->derived_link_gen,
+		.header = ledger.header,
+		.valid = true
+	};
+	next_slot = (next_slot + 1) % DERIVED_HDR_CACHE_SIZE;
+	return false;
+}
+
 static void
 read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation base)
 {
 	const bool guarded = sift_horizon_read_guard(index);
 	const SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftDerivedLedger ledger;
+	SiftDerivedLinkHeader header;
 
 #ifdef SIFT_TESTING
 	header_reads++;
 #endif
-	sift_derived_ledger_read(index, &meta, &ledger, true);
+	cached_derived_header(index, &meta, &header);
 	sift_horizon_read_unguard(index, guarded);
 	const SiftDerivedBase binding = sift_derived_bound(heap, index, base);
 	const SiftDerivedLinkHeader identity = sift_derived_identity(&binding, index);
 
-	facts->ready = binding.rel != NULL && ledger.header.derived_state == SIFT_DERIVED_READY &&
-		ledger.header.total_linked_rows != 0 && sift_derived_same_base(&ledger.header, &identity);
+	facts->ready = binding.rel != NULL && header.derived_state == SIFT_DERIVED_READY &&
+		header.total_linked_rows != 0 && sift_derived_same_base(&header, &identity);
 	facts->definition = NULL;
 	if (facts->ready)
 	{
 		uint64 global_derived_bytes = 0;
 
-		for (int i = 0; i < lengthof(ledger.header.global_derived_bytes); i++)
-			global_derived_bytes |= (uint64) ledger.header.global_derived_bytes[i] << (8 * i);
+		for (int i = 0; i < lengthof(header.global_derived_bytes); i++)
+			global_derived_bytes |= (uint64) header.global_derived_bytes[i] << (8 * i);
 
-		facts->linked_rows = ledger.header.total_linked_rows;
-		facts->bytes = global_derived_bytes > 0 ? global_derived_bytes : ledger.header.total_derived_bytes;
+		facts->linked_rows = header.total_linked_rows;
+		facts->bytes = global_derived_bytes > 0 ? global_derived_bytes : header.total_derived_bytes;
 		facts->definition = sift_preagg_index_prepare(heap, index, &binding, false);
 	}
 	else
-		sift_derived_note_unusable(index, &binding, &ledger.header, "sift_preagg");
+		sift_derived_note_unusable(index, &binding, &header, "sift_preagg");
 }
 
 static const PreaggCostMemo *
@@ -168,6 +218,17 @@ cost_facts(Relation heap, Relation index, Relation base, PreaggCostMemo *local)
 		MemoryContextSwitchTo(old);
 	}
 	return entry;
+}
+
+bool
+sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation base, const SiftPreaggIndexSpec **def_out)
+{
+	PreaggCostMemo local = {0};
+	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
+
+	if (def_out != NULL)
+		*def_out = facts->definition;
+	return facts->ready && facts->definition != NULL;
 }
 
 SiftDerivedPreaggCost
