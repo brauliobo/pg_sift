@@ -374,7 +374,7 @@
 	X(par_rows_keys, "SIFT_PAR_ROWS_MAX_KEYS", "agg/par/rows.h", SIFT_PAR_ROWS_MAX_KEYS, "columns", \
 	  "ORDER BY columns of a Top-N of rows that a parallel plan sorts", \
 	  "the scan runs without parallel workers", "-", 1) \
-	X(preagg_dims, "SIFT_PREAGG_MAX_DIMS", "col/f2/preagg/v2.h", 4, "dimensions", \
+	X(preagg_dims, "SIFT_PREAGG_MAX_DIMS", "col/f2/preagg/v2.h", 8, "dimensions", \
 	  "dimensions of the cube of a sift_col index of format major 2", "option rejected at CREATE or ALTER INDEX", "cube option", 1) \
 	X(preagg_meas, "SIFT_PREAGG_MAX_MEAS", "col/f2/preagg/v2.h", 8, "measures", \
 	  "measures of the cube of a sift_col index of format major 2", "option rejected at CREATE or ALTER INDEX", "cube option", 1) \

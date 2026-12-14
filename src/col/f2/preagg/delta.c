@@ -485,8 +485,10 @@ indexed_group_at(const SiftPreaggCubeDesc *cd, void *cells, const CellIndex *ix,
 static SiftPreaggGroupHdr *
 indexed_group(const SiftPreaggCubeDesc *cd, void *cells, const CellIndex *ix, const RowVals *rv, int i)
 {
-	const int	di[SIFT_PREAGG_MAX_DIMS] = {i, i, i, i};
+	int			di[SIFT_PREAGG_MAX_DIMS];
 
+	for (int d = 0; d < SIFT_PREAGG_MAX_DIMS; d++)
+		di[d] = i;
 	return indexed_group_at(cd, cells, ix, rv, di, 0, NULL);
 }
 
@@ -870,9 +872,13 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 		{
 			if (!elements)
 			{
-				const int	di[SIFT_PREAGG_MAX_DIMS] = {i, i, i, i};
+				int			di[SIFT_PREAGG_MAX_DIMS];
 				uint32		cidx = 0;
-				SiftPreaggGroupHdr *grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
+				SiftPreaggGroupHdr *grp;
+
+				for (int d = 0; d < SIFT_PREAGG_MAX_DIMS; d++)
+					di[d] = i;
+				grp = indexed_group_at(cd, work, &ix, &rv, di, 0, &cidx);
 
 				if (!subtract_cell_entry(cd, gran, grp, cidx, &rv, reads, emeas, edist, dw, NULL, i, i))
 					goto done;

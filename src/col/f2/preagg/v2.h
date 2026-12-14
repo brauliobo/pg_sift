@@ -29,7 +29,7 @@
 #define SIFT_PREAGG_SKETCH_VERSION	3
 #define SIFT_PREAGG_PACKED_VERSION	4
 #define SIFT_PREAGG_MAX_CUBES	48
-#define SIFT_PREAGG_MAX_DIMS	4
+#define SIFT_PREAGG_MAX_DIMS	8
 #define SIFT_PREAGG_MAX_MEAS	8
 #define SIFT_PREAGG_MAX_DIST	4
 #define SIFT_PREAGG_MAX_SKETCHES SIFT_PREAGG_MAX_MEAS
@@ -171,11 +171,10 @@ typedef struct SiftPreaggCubeDesc
 	uint8		bin_meas;		/* 1 + the measure whose values every cell counts in SiftPreaggBins, 0: none */
 	uint8		nsketches;		/* version 3: specs immediately before cells_off */
 	uint16		enum_leaf;		/* SIFT_PCUBE_ELEM_ENUM: dict-coded string leaf of the same array */
-	uint8		pad[4];
 	double		bin_cut[2];		/* the cuts c0 < c1 of the option buckets, finite (integers for an integer measure) */
 } SiftPreaggCubeDesc;
 
-StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 88, "SiftPreaggCubeDesc must be 88 bytes");
+StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 96, "SiftPreaggCubeDesc must be 96 bytes");
 
 static inline uint64
 sift_pag_sketches_offset(const SiftPreaggCubeDesc *cd, uint32 ngranules)
@@ -258,7 +257,7 @@ typedef struct SiftPreaggGroupHdr
 	int64		keys[SIFT_PREAGG_MAX_DIMS];	/* the unused and the NULL ones 0; a string is the zero-extended code */
 } SiftPreaggGroupHdr;
 
-StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 48, "SiftPreaggGroupHdr must be 48 bytes");
+StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 80, "SiftPreaggGroupHdr must be 80 bytes");
 
 #define SIFT_PDIST_EMPTY		0
 #define SIFT_PDIST_DICT_BM		1	/* a bitmap over the codes [0, n) of the dictionary of the part */
