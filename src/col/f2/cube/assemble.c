@@ -20,6 +20,7 @@
 #include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/mpost.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/probe.h"
@@ -859,7 +860,11 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 		em.route_max_gen = job->max_part_gen;
 	}
 
+	em.legacy_f2 = job->spec.legacy_f2;
 	st = sift_emit_stream_begin(out, job->spec.output, &em, pool_inline, CurrentMemoryContext);
+	if (!em.legacy_f2 && (old->dset_streams.len > 0 || old->lazy_groups.len > 0) &&
+		old->hdr.nkeys > 0 && job->nplans * 4 < old->hdr.nkeys)
+		sift_opt_writers_seed(sift_emit_stream_opt(st), old);
 	/* SEC_SCOPE_L0_SLICE is already emitted; release L0 pools before per-key work */
 	sift_scpool_close(&pool);
 	sift_scpool_close(&entries_pool);

@@ -497,6 +497,8 @@ typedef struct SiftEmit
 	const SiftScopeL0SliceEntry *l0_entries;
 	SiftScopeSection l0_entries_sec;
 	bool		l0_entries_untimed;
+	bool		legacy_f2;
+	bool		no_opt_streams;
 	uint32		l0_nentries;
 	SiftScopeSection dict;
 	const SiftScopeDict *dict_src;

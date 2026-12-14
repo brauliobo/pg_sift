@@ -532,7 +532,8 @@ sift_emit_l2_root(SiftScopeWrite *out, uint64 l2_start, const SiftKeyRec *rec,
 		return;
 	sift_scope_write_pad(out);
 	at = out->len - l2_start;
-	if (rec->from != NULL && (opt != NULL || rec->from->dset_streams.len > 0 || rec->from->lazy_groups.len > 0))
+	if (rec->from != NULL && (opt != NULL || rec->from->dset_streams.len > 0 || rec->from->lazy_groups.len > 0) &&
+		!(opt != NULL && opt->base_src == rec->from))
 	{
 		const SiftScopeMeta *sm = rec->from;
 		const uint64 base = (rec->root.flags & SIFT_L2_REL_OFF) != 0 ? src_lo : 0;

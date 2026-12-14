@@ -647,6 +647,8 @@ typedef struct SiftScopeBuildSpec
 	uint8		topk;			/* 0: adaptive ring depth */
 	bool		store_l0;		/* retain whole and single-key slices even without base preaggregates */
 	bool		row_filter;		/* rows.excluded carries the scope predicate */
+	bool		legacy_f2;		/* Format 2.0/2.1: omit Format 2.3 part-local L2 and opt streams */
+	bool		no_opt_streams;	/* intermediate worker shard: keep cubes LZ4-compressed inline */
 	uint8		ntopk_rings;	/* 0 or 1: the ring of the time leaf; up to SIFT_SCOPE_TOPK_RINGS_CAP with the extra order leaves */
 	int16		extra_leaf[SIFT_SCOPE_TOPK_RINGS_CAP - 1];	/* the order leaf of ring 1..ntopk_rings - 1 */
 	uint64		schema_hash;

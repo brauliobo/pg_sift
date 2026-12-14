@@ -39,15 +39,23 @@ typedef struct SiftOptStreamWriter
 	SiftScopePool payload;
 	SiftScopePool restarts;
 	SiftScopePool lengths;
+	SiftScopeSection base_sec;
+	uint32		base_nframes;
+	uint32		base_nrestarts;
+	uint64		base_pay_len;
+	uint64		base_restarts_off;
+	uint64		base_lengths_off;
 } SiftOptStreamWriter;
 
 typedef struct SiftOptWriters
 {
 	SiftOptStreamWriter dset;
 	SiftOptStreamWriter group;
+	const SiftScopeMeta *base_src;
 } SiftOptWriters;
 
 extern void sift_opt_writers_init(SiftOptWriters *w, MemoryContext mcxt, uint64 limit, SiftScopePoolBudget *budget);
+extern void sift_opt_writers_seed(SiftOptWriters *w, const SiftScopeMeta *old);
 extern void sift_opt_writers_close(SiftOptWriters *w, bool unwind);
 extern uint32 sift_opt_stream_append(SiftOptStreamWriter *w, const void *data, uint32 len);
 extern void sift_opt_stream_emit(SiftOptStreamWriter *w, SiftScopeWrite *out,
@@ -81,5 +89,13 @@ extern bool sift_scube_read_ext(const SiftScopeMeta *m, const SiftScopeSection *
 								SiftScopeNeedMask need, SiftScopeCubeAcc *a);
 extern void sift_opt_rebind_cube(StringInfo out, const SiftScopeMeta *src, const SiftScopeSection *sec,
 								 uint64 off, uint32 len, SiftOptWriters *dst_opt);
+extern uint32 sift_opt_rebind_months(const SiftScopeSection *sec, uint64 dir_abs, uint32 nmonths,
+									 uint64 cbase, uint64 orig_all_abs, uint32 orig_all_len,
+									 uint32 new_all_rel, uint32 new_all_len, SiftOptWriters *opt, StringInfo blk);
+extern void sift_opt_rebind_l1_block(const SiftScopeSection *sec, uint64 l1_sec_off, uint64 local_at,
+									 SiftScopeL1Node *d, SiftOptWriters *opt, StringInfo blk);
+extern void sift_opt_rebind_l1_node(const SiftScopeSection *sec, uint64 l1_sec_off, SiftScopeL1Node *d,
+									uint32 local_hi, SiftScopeWrite *out, uint64 l1_start, SiftOptWriters *opt,
+									uint32 *new_hi, bool *need_off64);
 
 #endif							/* SIFT_COL_CUBE_OPT_STREAM_H */

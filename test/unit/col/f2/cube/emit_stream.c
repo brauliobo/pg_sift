@@ -34,7 +34,7 @@ test_raise_is_capped(void)
 {
 	const uint64 cap = (uint64) (MaxAllocSize / 2) - 1;
 	MemoryContext old = CurrentMemoryContext;
-	SiftEmitStream *st = emit_stream_alloc_init(old, old, false, 1, true, true, false, SIFT_EMIT_STREAM_POOL_CAP);
+	SiftEmitStream *st = emit_stream_alloc_init(old, old, false, 1, true, true, false, false, SIFT_EMIT_STREAM_POOL_CAP);
 
 	MemoryContextSwitchTo(old);
 	check_limits(st, SIFT_EMIT_STREAM_POOL_CAP, "begin");
@@ -52,7 +52,7 @@ test_share_room_bounded(void)
 {
 	const uint64 room = 256U * 1024U;
 	MemoryContext old = CurrentMemoryContext;
-	SiftEmitStream *st = emit_stream_alloc_init(old, old, false, 1, true, true, false, 16U * 1024U);
+	SiftEmitStream *st = emit_stream_alloc_init(old, old, false, 1, true, true, false, false, 16U * 1024U);
 	char		chunk[16384];
 
 	MemoryContextSwitchTo(old);

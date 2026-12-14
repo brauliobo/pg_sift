@@ -22,6 +22,7 @@
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/ent_month_int.h"
 #include "col/f2/cube/merge_par.h"
+#include "col/f2/cube/opt_stream.h"
 #include "col/f2/scope/lz4file.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
@@ -557,6 +558,235 @@ stitch_excl(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStrea
 				 info->excl_db_pool, info->nexcl_dbs, key_ord_base, excl_base);
 }
 
+static void
+lz4_sec_read(void *arg, uint64 off, uint64 len, void *dst)
+{
+	sift_lz4r_read((SiftLz4Reader *) arg, off, len, dst);
+}
+
+static uint32
+rebind_one_cube(const SiftScopeSection *lr_sec, uint64 off, uint32 len, SiftScopeWrite *dst, SiftOptWriters *opt)
+{
+	StringInfoData cb;
+	uint32		out_len;
+
+	if (len == 0)
+		return 0;
+	initStringInfo(&cb);
+	sift_opt_rebind_cube(&cb, NULL, lr_sec, off, len, opt);
+	out_len = (uint32) cb.len;
+	if (out_len > 0)
+		sift_scope_write(dst, cb.data, out_len);
+	pfree(cb.data);
+	return out_len;
+}
+
+static void
+rebind_l2_root(const SiftScopeSection *lr_sec, uint64 l2_sec_off, SiftScopeL2Root *r,
+			   SiftScopeWrite *l2_wr, SiftOptWriters *opt, bool *need_off64)
+{
+	const uint64 src_lo = l2_sec_off + sift_scope_l2_base(r);
+	const uint64 base = (r->flags & SIFT_L2_REL_OFF) != 0 ? src_lo : l2_sec_off;
+	const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? src_lo : l2_sec_off;
+	const uint64 orig_all_abs = (r->flags & SIFT_L2_REL_OFF) != 0 ? src_lo : l2_sec_off + r->all_cube_off;
+	const uint32 orig_all_len = r->all_cube_len;
+	StringInfoData blk;
+	uint64		new_l2;
+	uint32		mdir_rel = 0;
+
+	initStringInfo(&blk);
+	if (orig_all_len > 0)
+		sift_opt_rebind_cube(&blk, NULL, lr_sec, orig_all_abs, orig_all_len, opt);
+	r->all_cube_len = (uint32) blk.len;
+	if (r->nmonths > 0)
+		mdir_rel = sift_opt_rebind_months(lr_sec, base + r->month_dir_off, r->nmonths, cbase,
+										  orig_all_abs, orig_all_len, 0, r->all_cube_len, opt, &blk);
+	sift_scope_write_pad(l2_wr);
+	new_l2 = l2_wr->len;
+	sift_scope_write(l2_wr, blk.data, (uint64) blk.len);
+	if (new_l2 + (uint64) blk.len <= UINT32_MAX)
+	{
+		r->flags = (r->flags & ~SIFT_L2_REL_OFF) | SIFT_L2_CELL_REL;
+		r->all_cube_off = (uint32) new_l2;
+		r->month_dir_off = r->nmonths > 0 ? (uint32) (new_l2 + mdir_rel) : 0;
+		r->reserved1[1] &= UINT64CONST(0xFFFFFFFF);
+	}
+	else
+	{
+		r->flags |= SIFT_L2_REL_OFF | SIFT_L2_CELL_REL;
+		r->all_cube_off = (uint32) new_l2;
+		r->month_dir_off = r->nmonths > 0 ? mdir_rel : 0;
+		r->reserved1[1] = (r->reserved1[1] & UINT64CONST(0xFFFFFFFF)) | ((new_l2 >> 32) << 32);
+		*need_off64 = true;
+	}
+	pfree(blk.data);
+}
+
+typedef struct OptCellCursor
+{
+	SiftLz4Reader *lr;
+	const SiftScopeSection *lr_sec;
+	uint64		desc_off;
+	uint64		data_off;
+	uint32		total;
+	uint32		pos;
+	SiftScopeWrite *dst_wr;
+	SiftScopePool *dst_pool;
+	uint32	   *dst_cnt;
+	SiftOptWriters *opt;
+} OptCellCursor;
+
+static void
+opt_drain_year_cells(OptCellCursor *c, uint32 key_ord_base, uint32 want_k, uint32 end_pos, bool by_key)
+{
+	while (c->pos < c->total && (by_key || c->pos < end_pos))
+	{
+		SiftScopeYearCell cell;
+
+		sift_lz4r_read(c->lr, c->desc_off + (uint64) c->pos * sizeof(cell), sizeof(cell), &cell);
+		if (by_key && cell.key_ord != want_k)
+			break;
+		const uint64 orig_off = cell.cube_off;
+
+		cell.key_ord += key_ord_base;
+		cell.cube_off = c->dst_wr->len;
+		cell.cube_len = rebind_one_cube(c->lr_sec, c->data_off + orig_off, cell.cube_len, c->dst_wr, c->opt);
+		sift_scpool_append(c->dst_pool, &cell, sizeof(cell));
+		(*c->dst_cnt)++;
+		c->pos++;
+	}
+}
+
+static void
+stitch_opt_excl_dbs(SiftLz4Reader *lr, const SiftParShardFooter *ft, const SiftEmitStreamStitch *info,
+					uint32 key_ord_base, char *io_buf)
+{
+	for (uint32 i = 0; i < ft->nexcl_dbs; i++)
+	{
+		SiftScopeDayBlockEntry db;
+		uint64		new_off;
+
+		sift_lz4r_read(lr, ft->excl_db_off + (uint64) i * sizeof(db), sizeof(db), &db);
+		new_off = info->excl_wr->len;
+		shard_copy_to_write(lr, ft->excl_off + db.off, db.len, info->excl_wr, io_buf, SHARD_IO_BUF);
+		db.key_ord += key_ord_base;
+		db.off = new_off;
+		sift_scpool_append(info->excl_db_pool, &db, sizeof(db));
+	}
+	*info->nexcl_dbs += ft->nexcl_dbs;
+}
+
+static void
+stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream *st,
+				 const SiftEmitStreamStitch *info, SiftOptWriters *opt,
+				 uint32 key_ord_base, uint32 l1_node_base, uint64 mm_byte_base,
+				 char **topk_buf, uint32 *topk_cap, char *io_buf)
+{
+	const SiftScopeSection lr_sec = {.len = lr->raw_len, .read = lz4_sec_read, .arg = lr};
+	const bool	shard_off64 = (ft->flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
+	uint64		topk_pos = 0;
+	uint32		ek_pos = 0, em_pos = 0;
+	OptCellCursor y_cur = {lr, &lr_sec, ft->year_desc_off, ft->year_off, info->has_time ? ft->nyears : 0, 0,
+						   info->year_wr, info->year_desc_pool, info->nyears, opt};
+	OptCellCursor ey_cur = {lr, &lr_sec, ft->excl_year_off, ft->excl_off, info->has_excl ? ft->nexcl_years : 0, 0,
+							info->excl_wr, info->excl_year_pool, info->nexcl_years, opt};
+
+	for (uint32 k = 0; k < ft->nkeys; k++)
+	{
+		SiftScopeL2Root r;
+		uint32		tlen;
+		bool		need_off64 = false;
+
+		CHECK_FOR_INTERRUPTS();
+		sift_lz4r_read(lr, ft->root_off + (uint64) k * sizeof(r), sizeof(r), &r);
+		tlen = (r.flags & SIFT_L2_HAS_TOPK) ? sift_rings_bytes(&r, info->nrings, info->wide) : 0;
+		if (tlen > *topk_cap)
+		{
+			*topk_cap = Max(tlen, (uint32) 4096);
+			*topk_buf = *topk_buf == NULL ? palloc(*topk_cap) : repalloc(*topk_buf, *topk_cap);
+		}
+		if (tlen > 0)
+			sift_lz4r_read(lr, ft->topk_off + topk_pos, tlen, *topk_buf);
+		topk_pos += tlen;
+		for (uint32 j = 0; j < r.l1_count; j++)
+		{
+			const uint32 ni = r.l1_first + j;
+			SiftScopeL1Node d;
+			uint32		lhi = 0, nhi = 0;
+			bool		l1_off64 = false;
+
+			sift_lz4r_read(lr, ft->l1_desc_off + (uint64) ni * sizeof(d), sizeof(d), &d);
+			if (shard_off64)
+				sift_lz4r_read(lr, ft->l1_hi_off + (uint64) ni * sizeof(lhi), sizeof(lhi), &lhi);
+			d.node_id += l1_node_base;
+			d.key_ordinal += key_ord_base;
+			sift_opt_rebind_l1_node(&lr_sec, ft->l1_off, &d, lhi, info->out, info->l1_start, opt, &nhi, &l1_off64);
+			sift_emit_stream_stitch_l1_desc(st, &d, nhi, l1_off64);
+		}
+		r.l1_first += l1_node_base;
+		if (r.flags & SIFT_L2_HAS_MONTHMAP)
+		{
+			const uint64 new_mm = mm_byte_base + ((((uint64) ((uint32) r.reserved1[1])) << 32) | r.monthmap_off);
+
+			r.monthmap_off = (uint32) new_mm;
+			r.reserved1[1] = (r.reserved1[1] & ~UINT64CONST(0xFFFFFFFF)) | (new_mm >> 32);
+			if (new_mm > UINT32_MAX)
+				need_off64 = true;
+		}
+		if ((r.all_cube_len > 0 || r.nmonths > 0) && !(r.flags & SIFT_L2_PART_LOCAL))
+			rebind_l2_root(&lr_sec, ft->l2_off, &r, info->l2_wr, opt, &need_off64);
+		sift_emit_stream_stitch_root(st, &r, tlen > 0 ? *topk_buf : NULL, tlen, need_off64);
+		opt_drain_year_cells(&y_cur, key_ord_base, k, 0, true);
+		if (info->has_excl && ek_pos < ft->nexcl_keys)
+		{
+			SiftScopeExclKey ek;
+
+			sift_lz4r_read(lr, ft->excl_key_off + (uint64) ek_pos * sizeof(ek), sizeof(ek), &ek);
+			if (ek.key_ord == k)
+			{
+				const uint32 old_y_end = ek.year_dir_off + ek.nyears;
+				const uint32 old_m_end = ek.month_dir_off + ek.nmonths;
+
+				const uint64 orig_all_off = ek.all_off;
+
+				ek.key_ord += key_ord_base;
+				ek.all_off = info->excl_wr->len;
+				ek.all_len = rebind_one_cube(&lr_sec, ft->excl_off + orig_all_off, ek.all_len, info->excl_wr, opt);
+				ek.year_dir_off = *info->nexcl_years;
+				ek.month_dir_off = *info->nexcl_months;
+				opt_drain_year_cells(&ey_cur, key_ord_base, k, old_y_end, false);
+				while (em_pos < ft->nexcl_months && em_pos < old_m_end)
+				{
+					SiftScopeExclMonthCell em;
+
+					sift_lz4r_read(lr, ft->excl_month_off + (uint64) em_pos * sizeof(em), sizeof(em), &em);
+					const uint64 orig_em_off = em.cube_off;
+
+					em.cube_off = info->excl_wr->len;
+					em.cube_len = rebind_one_cube(&lr_sec, ft->excl_off + orig_em_off, em.cube_len, info->excl_wr, opt);
+					sift_scpool_append(info->excl_month_pool, &em, sizeof(em));
+					(*info->nexcl_months)++;
+					em_pos++;
+				}
+				sift_scpool_append(info->excl_key_pool, &ek, sizeof(ek));
+				(*info->nexcl_keys)++;
+				ek_pos++;
+			}
+		}
+	}
+	SIFT_INVARIANT(topk_pos == ft->topk_len, "scope parallel merge: topk shard length mismatch");
+	if (info->has_time && ft->ndays > 0)
+	{
+		const uint64 day_base = info->day_wr->len;
+
+		shard_copy_to_write(lr, ft->day_off, ft->day_len, info->day_wr, io_buf, SHARD_IO_BUF);
+		stitch_descs(lr, ft->day_desc_off, ft->ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
+					 info->day_desc_pool, info->ndays, key_ord_base, day_base);
+	}
+	if (info->has_excl && ft->nexcl_dbs > 0)
+		stitch_opt_excl_dbs(lr, ft, info, key_ord_base, io_buf);
+}
+
 typedef struct ParStitchCtx
 {
 	const SiftScopeParMergePlan *plan;
@@ -617,38 +847,43 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 				if (sift_scope_par_merge_stitch_hook != NULL)
 					sift_scope_par_merge_stitch_hook(idx, &info);
 #endif
-				stitch_l1_nodes(&lr, &ft, st, &info, key_ord_base, l1_node_base, io_buf);
-
 				mm_byte_base = info.mm_wr->len;
 				shard_copy_to_write(&lr, ft.mm_off, ft.mm_len, info.mm_wr, io_buf, SHARD_IO_BUF);
 
-				if (ft.l2_len > 0)
-				{
-					sift_scope_write_pad(info.l2_wr);
-					l2_byte_base = info.l2_wr->len;
-					shard_copy_to_write(&lr, ft.l2_off, ft.l2_len, info.l2_wr, io_buf, SHARD_IO_BUF);
-				}
+				if (sift_emit_stream_opt(st) != NULL)
+					stitch_opt_shard(&lr, &ft, st, &info, sift_emit_stream_opt(st),
+									 key_ord_base, l1_node_base, mm_byte_base, &topk_buf, &topk_cap, io_buf);
 				else
-					l2_byte_base = info.l2_wr->len;
-
-				stitch_roots_and_topk(&lr, &ft, st, &info, l1_node_base, mm_byte_base, l2_byte_base,
-									  &topk_buf, &topk_cap);
-
-				if (info.has_time)
 				{
-					uint64		year_base = info.year_wr->len;
-					uint64		day_base = info.day_wr->len;
+					stitch_l1_nodes(&lr, &ft, st, &info, key_ord_base, l1_node_base, io_buf);
+					if (ft.l2_len > 0)
+					{
+						sift_scope_write_pad(info.l2_wr);
+						l2_byte_base = info.l2_wr->len;
+						shard_copy_to_write(&lr, ft.l2_off, ft.l2_len, info.l2_wr, io_buf, SHARD_IO_BUF);
+					}
+					else
+						l2_byte_base = info.l2_wr->len;
 
-					shard_copy_to_write(&lr, ft.year_off, ft.year_len, info.year_wr, io_buf, SHARD_IO_BUF);
-					stitch_descs(&lr, ft.year_desc_off, ft.nyears, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
-								 info.year_desc_pool, info.nyears, key_ord_base, year_base);
+					stitch_roots_and_topk(&lr, &ft, st, &info, l1_node_base, mm_byte_base, l2_byte_base,
+										  &topk_buf, &topk_cap);
 
-					shard_copy_to_write(&lr, ft.day_off, ft.day_len, info.day_wr, io_buf, SHARD_IO_BUF);
-					stitch_descs(&lr, ft.day_desc_off, ft.ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
-								 info.day_desc_pool, info.ndays, key_ord_base, day_base);
+					if (info.has_time)
+					{
+						uint64		year_base = info.year_wr->len;
+						uint64		day_base = info.day_wr->len;
+
+						shard_copy_to_write(&lr, ft.year_off, ft.year_len, info.year_wr, io_buf, SHARD_IO_BUF);
+						stitch_descs(&lr, ft.year_desc_off, ft.nyears, sizeof(SiftScopeYearCell), offsetof(SiftScopeYearCell, cube_off),
+									 info.year_desc_pool, info.nyears, key_ord_base, year_base);
+
+						shard_copy_to_write(&lr, ft.day_off, ft.day_len, info.day_wr, io_buf, SHARD_IO_BUF);
+						stitch_descs(&lr, ft.day_desc_off, ft.ndays, sizeof(SiftScopeDayBlockEntry), offsetof(SiftScopeDayBlockEntry, off),
+									 info.day_desc_pool, info.ndays, key_ord_base, day_base);
+					}
+					if (info.has_excl)
+						stitch_excl(&lr, &ft, &info, key_ord_base, io_buf);
 				}
-				if (info.has_excl)
-					stitch_excl(&lr, &ft, &info, key_ord_base, io_buf);
 			}
 			sift_lz4r_close(&lr);
 			lr_open = false;

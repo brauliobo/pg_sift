@@ -248,7 +248,9 @@ v3_days_scan(const SiftScopeMeta *m, uint32 key_ord, bool excl_mode,
 			SiftScopeLeafAgg leaf[SIFT_SCOPE_MEAS_CAP];
 			SiftScopeCubeAcc acc = {
 				.shape = cshape, .row_count = de->row_count, .has_time = de->has_time,
-				.time_min = de->time_min, .time_max = de->time_max, .leaf = leaf
+				.time_min = de->time_min, .time_max = de->time_max, .time_nn = de->time_nn,
+				.time_min_cnt = de->time_min_cnt, .time_max_cnt = de->time_max_cnt,
+				.leaf = leaf
 			};
 
 			if (cshape.nmeas > 0)
@@ -344,6 +346,77 @@ sift_v3_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year,
 			v3_merge_cube_acc(out, &have, &months.e[i].cube);
 	sift_smonth_free(&months);
 	return have;
+}
+
+typedef struct V3MonthsCtx
+{
+	int32	   *ids;
+	uint32		n;
+	uint32		cap;
+} V3MonthsCtx;
+
+static bool
+v3_key_months_cb(const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
+				 const SiftScopePartContribBlobHdr *bh, void *arg)
+{
+	V3MonthsCtx *ctx = arg;
+	char	   *owned = NULL;
+	const char *mb;
+	uint32		pos = 0;
+
+	if (bh->months_len == 0)
+		return true;
+	mb = sift_scope_bytes_view(&m->part_cubes, e->cube_off + sizeof(*bh) + bh->all_len, bh->months_len, &owned);
+	for (uint32 i = 0; i < bh->nmonths; i++)
+	{
+		int32		mid;
+		uint32		clen;
+
+		if (pos + sizeof(mid) + sizeof(clen) > bh->months_len)
+		{
+			if (owned != NULL)
+				pfree(owned);
+			return false;
+		}
+		memcpy(&mid, mb + pos, sizeof(mid));
+		pos += sizeof(mid);
+		memcpy(&clen, mb + pos, sizeof(clen));
+		pos += sizeof(clen);
+		if (pos + clen > bh->months_len)
+		{
+			if (owned != NULL)
+				pfree(owned);
+			return false;
+		}
+		if (ctx->n == ctx->cap)
+			ctx->ids = sift_scope_grow_array(ctx->ids, &ctx->cap, sizeof(int32), "v3 key months");
+		ctx->ids[ctx->n++] = mid;
+		pos += clen;
+	}
+	if (owned != NULL)
+		pfree(owned);
+	return pos == bh->months_len;
+}
+
+uint32
+sift_v3_key_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months_out)
+{
+	V3MonthsCtx ctx = {0};
+	uint32		u = 0;
+
+	*months_out = NULL;
+	if (!v3_foreach_key_blob(m, key_ord, v3_key_months_cb, &ctx) || ctx.n == 0)
+	{
+		if (ctx.ids != NULL)
+			pfree(ctx.ids);
+		return 0;
+	}
+	qsort(ctx.ids, ctx.n, sizeof(int32), sift_cmp_i32);
+	for (uint32 i = 0; i < ctx.n; i++)
+		if (i == 0 || ctx.ids[i] != ctx.ids[i - 1])
+			ctx.ids[u++] = ctx.ids[i];
+	*months_out = ctx.ids;
+	return u;
 }
 
 uint32

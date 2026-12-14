@@ -42,9 +42,8 @@ typedef struct EmSlotHdr
 	uint32		time_nn, time_min_cnt, time_max_cnt;
 	uint32		skip_mask;
 	uint32		bin_mask;
-	uint32		dim_slot;
-	uint8		has_time;
-	uint8		pad[7];
+	uint32		dim_slot : 31;
+	uint32		has_time : 1;
 } EmSlotHdr;
 
 StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");

@@ -33,6 +33,7 @@ typedef struct SiftMpostAcc
 	uint32		ncoarse;
 	uint32		ccap;
 	uint64		rec_limit;
+	SiftScopePoolBudget *budget;
 	MemoryContext mcxt;
 } SiftMpostAcc;
 
@@ -46,6 +47,9 @@ extern void sift_mpost_note_coarse(SiftMpostAcc *a, uint64 part_id, int64 lo, in
 extern void sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 									const SiftScopeGranHead *h, const SiftScopeGranSource *src,
 									const SiftHomeSet *homes, MemoryContext caller);
+extern void sift_mpost_note_rows(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
+								 const int64 *members, const uint8 *member_null, uint32 n,
+								 const SiftScopeGranHead *h);
 
 extern void sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 							  const uint64 *part_ids, uint32 nparts,

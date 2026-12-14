@@ -58,6 +58,7 @@ extern bool sift_v3_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord,
 									   int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
 extern bool sift_v3_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord,
 									int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
+extern uint32 sift_v3_key_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
 extern uint32 sift_v3_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
 
 /* Refresh & merge helpers for native v3 partition cubes */

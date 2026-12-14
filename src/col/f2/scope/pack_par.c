@@ -814,7 +814,7 @@ opt_blocks_add(ScopeOptSubEntry **arr, uint32 *cnt, uint32 *cap, uint64 off, uin
 {
 	while (off < end)
 	{
-		const uint32 step = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES * 4, end - off);
+		const uint32 step = (uint32) Min((uint64) SIFT_SCOPE_CHUNK_BYTES * 16, end - off);
 
 		if (*cnt == *cap)
 		{

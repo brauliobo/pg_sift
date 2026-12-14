@@ -470,7 +470,7 @@ em_run_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
 
 	resetStringInfo(&w->cb);
 	sift_scube_write(&w->cb, cube);
-	rec_len = 40U + (uint32) w->cb.len;
+	rec_len = 16U + (uint32) w->cb.len;
 	if (w->fbuf.len > 0 && (uint32) w->fbuf.len + rec_len > w->frame_blk)
 		sift_em_flush_frame(w->run.f, &w->fbuf);
 	sift_em_rec_put(&w->fbuf, (uint64) k->entity_id - w->prev, k->month_id, k->part_id, k->is_excl, (uint32) w->cb.len);
@@ -644,11 +644,11 @@ sift_em_get(SiftEntityMonthAcc *a, EmKey k, bool part_ok)
 		const Size width = sift_em_slot_width(a);
 		const uint32 next_ht = (uint64) (a->n + 1) * 2 > a->ht_cap ? a->ht_cap * 2 : a->ht_cap;
 		const Size overhead = (Size) next_ht * sizeof(uint32) + a->dim_bytes + (Size) a->nparts * EM_PART_MEM;
+		const Size slot_budget = a->ndim_all > 0 ? a->budget / 2 : a->budget;
 
 		if (a->n == a->cap)
 			cap = Min(a->cap == 0 ? 64U : (uint64) a->cap * 2, a->max_entries);
-		/* The slots, the table and the partitions take half the budget: the dimensions of the keys grow into the rest */
-		cap = Max(Max(a->cap, 1U), Min(cap, (a->budget / 2 - Min(a->budget / 2, overhead - a->dim_bytes)) / width));
+		cap = Max(Max(a->cap, 1U), Min(cap, (slot_budget - Min(slot_budget, overhead - a->dim_bytes)) / width));
 		if (a->n > 0 && (cap == a->n || (Size) cap * width + overhead > a->budget))
 		{
 			if (part_ok && sift_em_part_open(a))

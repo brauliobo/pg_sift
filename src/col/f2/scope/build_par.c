@@ -247,6 +247,7 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 		quota = sift_build_span(sh->input.granules, who, sh->nparticipants);
 	PG_TRY();
 	{
+		spec.no_opt_streams = true;
 		b = sift_scope_build_begin(&spec, scan->pm);
 		sift_f2s_dims_seed(b, dim_plan);
 		sift_f2s_scan(scan, b, sh->excl_leaf, dim_plan, quota.first, quota.end, mem);

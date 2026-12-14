@@ -685,6 +685,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	if (rows.n == 0)
 		return false;
 	b->stats.row_decodes++;
+	if (sift_sbld_mpost_want(b, gidx) && !(b->spec.flags & SIFT_SMETA_CLUSTERED_PP) && !(h->member.has_min_max && h->member.nnull == 0 && h->member.min == h->member.max))
+		sift_mpost_note_rows(&b->mpost, b->cur_part_id, gidx, rows.member, rows.member_null, rows.n, h);
 	for (uint32 r = 0; r < rows.n; r++)
 	{
 		int64		m;
@@ -873,7 +875,6 @@ note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, const
 	sift_homes_runs(&b->homes, src, gidx, h, b->caller);
 	sift_homes_keep_part(&b->homes, b->spec.source != NULL ? b->spec.source->active_gen : part_gen_of(b, gidx));
 }
-
 void
 sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx)
 {
@@ -888,17 +889,14 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	memset(&h, 0, sizeof(h));
 	MemoryContextReset(b->gran_cx);
 	b->in_granule = true;
-	b->cur_part_id = b->has_part_ids ?
-		(b->spec.source != NULL && b->spec.source->write_owners != NULL ?
-			b->spec.source->active_part_id :
-			sift_scope_part_id_in(b->parts, b->part_ids, b->nparts, gidx)) : 0;
+	b->cur_part_id = b->has_part_ids ? (b->spec.source != NULL && b->spec.source->write_owners != NULL ? b->spec.source->active_part_id : sift_scope_part_id_in(b->parts, b->part_ids, b->nparts, gidx)) : 0;
 	sift_em_set_part(b->em, b->cur_part_id);
 	SRC_CALL(b, src->head(src->arg, gidx, &h));
 	b->stats.granules++;
 	if (h.nrows > 0 && (b->spec.flags & SIFT_SMETA_CLUSTERED_PP))
 		note_homes(b, src, gidx, &h);
-	if (b->mpost.active && (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi)))
-		sift_mpost_note_granule(&b->mpost, b->cur_part_id, gidx, &h, src, (b->spec.flags & SIFT_SMETA_CLUSTERED_PP) ? &b->homes : NULL, b->caller);
+	if (sift_sbld_mpost_want(b, gidx) && ((b->spec.flags & SIFT_SMETA_CLUSTERED_PP) || (h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)))
+		sift_mpost_note_granule(&b->mpost, b->cur_part_id, gidx, &h, NULL, (b->spec.flags & SIFT_SMETA_CLUSTERED_PP) ? &b->homes : NULL, b->caller);
 	nlive = live_rows(b, &h);
 	if (h.nrows == 0 || (nlive == 0 && !dual))
 		b->stats.skipped++;
@@ -962,6 +960,8 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 	}
 	else if (h.member.has_min_max && !sift_spm_range_hits(b->pm, h.member.min, h.member.max))
 	{
+		if (sift_sbld_mpost_want(b, gidx) && !(b->spec.flags & SIFT_SMETA_CLUSTERED_PP))
+			sift_mpost_note_granule(&b->mpost, b->cur_part_id, gidx, &h, src, NULL, b->caller);
 		b->stats.skipped++;
 		if (em_want(b, gidx))
 			em_fold_rows(b, src, gidx);
@@ -983,12 +983,10 @@ sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
 	for (uint32 g = 0; g < b->total_granules; g++)
 		sift_scope_build_on_granule(b, src, g);
 }
-
 void
 sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
 {
-	for (uint32 i = 0; i < n; i++)
-	{
+	for (uint32 i = 0; i < n; i++) {
 		SIFT_INVARIANT(gidx[i] < b->total_granules && (i == 0 || gidx[i - 1] < gidx[i]), "scope build: a granule list that is not ascending or out of the parts");
 		sift_scope_build_on_granule(b, src, gidx[i]);
 	}

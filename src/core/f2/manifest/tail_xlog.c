@@ -70,6 +70,15 @@ sift_part_tail_format_image(char *img, uint64 gen, uint32 part_id, const SiftPar
 	};
 
 	sift_part_tail_apply((Page) img, &rec);
+	if (v->tail_ver == SIFT_PART_TAIL_VER_LEGACY)
+	{
+		SiftPartTailPageData *pt = PT(img);
+
+		pt->version = SIFT_PART_TAIL_VER_LEGACY;
+		memset(&pt->l0_bounds, 0, sizeof(pt->l0_bounds));
+		SiftPageSetUsed((Page) img, SIFT_PART_TAIL_LEGACY_SIZE);
+		sift_page_seal((Page) img);
+	}
 }
 
 void

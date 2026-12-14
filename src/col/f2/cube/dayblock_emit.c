@@ -41,7 +41,8 @@ copy_or_rebind_cube(SiftScopeWrite *out, const SiftScopeMeta *m, const SiftScope
 {
 	if (len == 0)
 		return 0;
-	if (opt == NULL && m->dset_streams.len == 0 && m->lazy_groups.len == 0)
+	if ((opt == NULL && m->dset_streams.len == 0 && m->lazy_groups.len == 0) ||
+		(opt != NULL && opt->base_src == m))
 	{
 		sift_scope_stream_range(out, sec, off, len);
 		return len;

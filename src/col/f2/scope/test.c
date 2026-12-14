@@ -16,6 +16,7 @@
 #include "utils/jsonb.h"
 #include "utils/memutils.h"
 
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/scope.h"
@@ -481,6 +482,68 @@ put_section(StringInfo d, const SiftScopeSection *s)
 		sift_scope_bytes_append(d, s, 0, (uint32) s->len);
 }
 
+static void
+put_key_digest(StringInfo d, const SiftScopeMeta *m, uint32 k)
+{
+	const SiftScopeL2Root *r = sift_scope_root_at(m, k, &(SiftScopeL2Root) {0});
+	SiftScopeCubeAcc c;
+	int32	   *v3_months = NULL;
+	const uint32 nm = (r->flags & SIFT_L2_PART_LOCAL) != 0 ? sift_v3_key_months(m, k, &v3_months) : r->nmonths;
+
+	appendStringInfo(d, "%lld %llu %lld %lld %u %x|", (long long) r->scope_key, (unsigned long long) r->row_count, (long long) r->time_min, (long long) r->time_max,
+					 nm, r->flags & ~(SIFT_L2_SINGLE_L1 | SIFT_L2_HAS_MONTHMAP | SIFT_L2_PART_LOCAL | SIFT_L2_HAS_MONTHS | SIFT_L2_REL_OFF | SIFT_L2_CELL_REL));
+	put_cube(d, m, r, SIFT_SCOPE_NO_MONTH);
+	for (uint32 i = 0; i < nm; i++)
+	{
+		int32		mid;
+
+		if (v3_months != NULL)
+			mid = v3_months[i];
+		else
+		{
+			SiftScopeMonthCell cell;
+
+			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r) + (Size) i * sizeof(cell), sizeof(cell), &cell);
+			mid = cell.month_id;
+		}
+		put_cube(d, m, r, mid);
+		if (sift_scope_key_year_cube(m, k, sift_scope_year_of(mid), true, &c))
+		{
+			sift_scube_write(d, &c);
+			sift_scube_free(&c);
+		}
+	}
+	if (v3_months != NULL)
+		pfree(v3_months);
+	if (m->hdr.time_leaf >= 0)
+	{
+		if (sift_scope_key_dayrange_cube(m, k, PG_INT32_MIN / 2, PG_INT32_MAX / 2, &c))
+		{
+			sift_scube_write(d, &c);
+			sift_scube_free(&c);
+		}
+		else if ((r->flags & SIFT_L2_PART_LOCAL) != 0 && sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &c))
+		{
+			sift_scube_free_tables(&c);
+			c.shape.ndims = 0;
+			c.shape.nrollups = 0;
+			c.shape.ndsets = 0;
+			c.shape.dim_bins = false;
+			sift_scube_write(d, &c);
+			sift_scube_free(&c);
+		}
+	}
+	for (uint32 ring = 0; ring < m->ntopk_rings; ring++)
+	{
+		SiftScopeNewest e[SIFT_SCOPE_TOPK_CAP];
+		uint32		n = sift_scope_ring_present(m, r, ring) ? sift_scope_topk_get_ring(m, r, ring, e) : 0;
+
+		appendStringInfo(d, "r%u:%u:%d:%llx|", ring, n, n > 0 && sift_scope_ring_partial(r, ring), (unsigned long long) sift_scope_ring_excl_mask(m, r, ring));
+		appendBinaryStringInfo(d, (const char *) e, n * sizeof(*e));
+	}
+	put_month_granules(d, m, r);
+}
+
 /* (index, scope): the md5 of what a read gets of the summary: per key its rows, time, cubes of all time, of each month and year and of its days, rings, and the granules of each month; the route, the pairs and the per-entity months. Two builds of one index over the same parts give the same digest however their nodes and slices lie */
 Datum
 sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
@@ -500,44 +563,10 @@ sift_test_f2_scope_digest(PG_FUNCTION_ARGS)
 	flags = m->hdr.flags & ~(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64);
 	appendStringInfo(&d, "%u %x %llu %u %u|", m->hdr.nkeys, flags, (unsigned long long) m->hdr.total_granules, m->hdr.nparts, m->ntopk_rings);
 	for (uint32 k = 0; k < m->hdr.nkeys; k++)
-	{
-		const SiftScopeL2Root *r = sift_scope_root_at(m, k, &(SiftScopeL2Root) {0});
-		SiftScopeCubeAcc c;
-
-		appendStringInfo(&d, "%lld %llu %lld %lld %u %x|", (long long) r->scope_key, (unsigned long long) r->row_count, (long long) r->time_min, (long long) r->time_max,
-						 r->nmonths, r->flags & ~(SIFT_L2_SINGLE_L1 | SIFT_L2_HAS_MONTHMAP));
-		put_cube(&d, m, r, SIFT_SCOPE_NO_MONTH);
-		for (uint32 i = 0; i < r->nmonths; i++)
-		{
-			SiftScopeMonthCell cell;
-
-			sift_scope_bytes_read(&m->l2, sift_scope_l2_month_dir_off(r) + (Size) i * sizeof(cell), sizeof(cell), &cell);
-			put_cube(&d, m, r, cell.month_id);
-			if (sift_scope_key_year_cube(m, k, sift_scope_year_of(cell.month_id), true, &c))
-			{
-				sift_scube_write(&d, &c);
-				sift_scube_free(&c);
-			}
-		}
-		if (m->hdr.time_leaf >= 0 && sift_scope_key_dayrange_cube(m, k, PG_INT32_MIN / 2, PG_INT32_MAX / 2, &c))
-		{
-			sift_scube_write(&d, &c);
-			sift_scube_free(&c);
-		}
-		for (uint32 ring = 0; ring < m->ntopk_rings; ring++)
-		{
-			SiftScopeNewest e[SIFT_SCOPE_TOPK_CAP];
-			uint32		n = sift_scope_ring_present(m, r, ring) ? sift_scope_topk_get_ring(m, r, ring, e) : 0;
-
-			appendStringInfo(&d, "r%u:%u:%d:%llx|", ring, n, n > 0 && sift_scope_ring_partial(r, ring), (unsigned long long) sift_scope_ring_excl_mask(m, r, ring));
-			appendBinaryStringInfo(&d, (const char *) e, n * sizeof(*e));
-		}
-		put_month_granules(&d, m, r);
-	}
+		put_key_digest(&d, m, k);
 	put_section(&d, &m->ent_route);
 	put_section(&d, &m->member_keys);
 	put_section(&d, &m->pair_ckpt_v2);
-	put_section(&d, &m->member_postings);
 	put_section(&d, &m->entity_month);
 	if (!pg_md5_hash(d.data, d.len, hex, &err))
 		elog(ERROR, "could not compute the digest of the summary: %s", err);

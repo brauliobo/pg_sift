@@ -488,6 +488,7 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		spec.multi_part_ids = (fz->h->nranges > 1);
 		spec.mem_budget = fz->h->mem_budget;
 		spec.pool_limit = sift_scope_inline_pool_cap(Max(fz->h->mem_budget / 8, (uint64) BLCKSZ));
+		spec.no_opt_streams = true;
 		wb->b = sift_scope_build_begin(&spec, &wb->pm);
 		sift_scope_build_ring_order(wb->b, &wb->ring_order);
 		sift_f2s_dims_seed(wb->b, &wb->dim_plan);
@@ -505,8 +506,7 @@ fuse_feed(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, int range, uint64 part
 	SiftScopeGranSource src;
 	uint32		local_base;
 
-	local_base = sift_scope_build_add_part_owned(wb->b, d->part_gen, part->hdr.ngranules,
-												 part->hdr.ngranules >= SIFT_SCOPE_L1_MIN ? part_id : 0);
+	local_base = sift_scope_build_add_part_owned(wb->b, d->part_gen, part->hdr.ngranules, part_id);
 	sift_topk_order_add(&wb->ring_order, fz->bcx, local_base, (uint32) range);
 	sift_f2s_parts_add(p, d, part_id, local_base, part->hdr.ngranules)->part = part;
 	p->excl_leaf = fs->excl_leaf;

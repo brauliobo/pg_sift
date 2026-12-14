@@ -589,6 +589,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.dict = m0->dict;
 	em.route_union = routes;
 	em.route_nunion = nroutes;
+	em.legacy_f2 = job->spec->legacy_f2;
 
 	st = *stp = sift_emit_stream_begin(NULL, dest, &em, pool_limit, CurrentMemoryContext);
 	sift_emit_stream_set_peak(st, root_cx, job->peak_bytes);

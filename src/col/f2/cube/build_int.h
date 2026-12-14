@@ -258,6 +258,12 @@ sift_sbld_l1_meas_only(const SiftScopeBuild *b)
 }
 
 static inline bool
+sift_sbld_mpost_want(const SiftScopeBuild *b, uint32 gidx)
+{
+	return b->mpost.active && (b->mask == NULL || (gidx >= b->mask->all_lo && gidx < b->mask->all_hi));
+}
+
+static inline bool
 sift_sbld_track_pcontrib(const SiftScopeBuild *b)
 {
 	return b->multi_part_ids && sift_sbld_l1_meas_only(b) && sift_shape_needs_pcontrib(b->spec.shape);

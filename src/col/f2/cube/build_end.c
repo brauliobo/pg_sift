@@ -651,7 +651,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 
 	em.l0 = output != NULL && output->len != 0 ? (SiftScopeSection) {.len = output->len} : sift_scpool_section(&b->l0pool);
 	em.l0_entries_sec = sift_scpool_section(&b->entries_pool);
-	em.l0_entries_untimed = !has_time;
+	em.l0_entries_untimed = !has_time; em.legacy_f2 = b->spec.legacy_f2; em.no_opt_streams = b->spec.no_opt_streams;
 	em.l0_nentries = em.l0_entries_sec.len / sift_scope_l0_entry_bytes(em.l0_entries_untimed);
 #ifdef SIFT_TESTING
 	if (em.l0_nentries)
@@ -740,7 +740,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 			sift_sbld_fold_l1_to_l2(b, k);
 			sift_sbld_release_open_l1(k);
 		}
-		const bool	part_local = sift_sbld_pcontrib_fold_key(b, k, &out_pcw, ki) && !b->spec.partial && b->end_work.time.order.n == 0;
+		const bool	part_local = sift_sbld_pcontrib_fold_key(b, k, &out_pcw, ki) && !b->spec.partial && !b->spec.legacy_f2 && b->end_work.time.order.n == 0;
 		sift_sbld_time_cut(b, k, true);
 		raw_n = ev_n + (has_final ? 1 : 0);
 		sift_emit_stream_key_begin(st);

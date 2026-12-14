@@ -34,11 +34,17 @@ mpost_rec_cmp(const void *a, const void *b)
 void
 sift_mpost_init(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget)
 {
+	const uint64 inline_cap = sift_scope_inline_pool_cap(SIFT_SCOPE_POOL_INLINE);
+	uint64		lim = Min((uint64) 65536, inline_cap / (2 * sizeof(SiftMpostRec)));
+
 	memset(a, 0, sizeof(*a));
 	a->active = true;
 	a->mcxt = mcxt;
-	a->rec_limit = 65536;
+	a->budget = budget;
+	if (budget != NULL && budget->limit > 0)
+		lim = Min(lim, budget->limit / (4 * sizeof(SiftMpostRec)));
 	sift_scsort_init(&a->recs, mcxt, budget, sizeof(SiftMpostRec), mpost_rec_cmp, true);
+	a->rec_limit = Min(lim, (uint64) a->recs.cap);
 }
 
 void
@@ -95,6 +101,18 @@ sift_mpost_note_coarse(SiftMpostAcc *a, uint64 part_id, int64 lo, int64 hi)
 	a->coarse[a->ncoarse++] = (SiftMpostCoarse) {part_id, lo, hi};
 }
 
+static bool
+mpost_can_fit(const SiftMpostAcc *a, uint32 extra)
+{
+	const SiftScopePoolBudget *b = a->budget;
+
+	if (a->recs.n + extra > a->rec_limit)
+		return false;
+	if (b != NULL && b->limit > 0 && b->used + (uint64) extra * sizeof(SiftMpostRec) > b->limit / 2)
+		return false;
+	return true;
+}
+
 void
 sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 						const SiftScopeGranHead *h, const SiftScopeGranSource *src,
@@ -103,7 +121,7 @@ sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count));
 	if (!a->active || h->nrows == 0 || h->member.nnull == h->nrows)
 		return;
-	if (a->recs.n >= a->rec_limit || find_coarse(a, part_id) != NULL)
+	if (!mpost_can_fit(a, 1) || find_coarse(a, part_id) != NULL)
 	{
 		if (h->member.has_min_max)
 			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
@@ -116,33 +134,73 @@ sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 	}
 	if (homes != NULL && homes->nruns > 0)
 	{
+		if (!mpost_can_fit(a, homes->nruns))
+		{
+			if (h->member.has_min_max)
+				sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+			return;
+		}
 		for (uint32 i = 0; i < homes->nruns; i++)
 			sift_mpost_note(a, part_id, homes->runs[i].entity_id, gidx);
 		return;
 	}
 	if (src != NULL && src->runs != NULL)
 	{
-		SiftEntHome *runs = palloc(sizeof(SiftEntHome) << SIFT_GRANULE_ROW_BITS);
+		SiftEntHome *runs = palloc((Size) h->nrows * sizeof(*runs));
 		MemoryContext old = MemoryContextSwitchTo(caller);
-		uint32		n = src->runs(src->arg, gidx, runs);
+		uint32		nruns = src->runs(src->arg, gidx, runs);
 
 		MemoryContextSwitchTo(old);
-		if (n > 256)
+		if (nruns > 0 && mpost_can_fit(a, nruns))
 		{
-			if (h->member.has_min_max)
-				sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
-			else if (n > 0)
-				sift_mpost_note_coarse(a, part_id, runs[0].entity_id, runs[n - 1].entity_id);
+			for (uint32 i = 0; i < nruns; i++)
+				sift_mpost_note(a, part_id, runs[i].entity_id, gidx);
 			pfree(runs);
 			return;
 		}
-		for (uint32 i = 0; i < n; i++)
-			sift_mpost_note(a, part_id, runs[i].entity_id, gidx);
 		pfree(runs);
-		return;
 	}
 	if (h->member.has_min_max)
 		sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+}
+
+void
+sift_mpost_note_rows(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
+					 const int64 *members, const uint8 *member_null, uint32 n,
+					 const SiftScopeGranHead *h)
+{
+	int64	   *uniq;
+	uint32		nu = 0;
+
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count));
+	if (!a->active || n == 0 || members == NULL)
+		return;
+	if (!mpost_can_fit(a, 1) || find_coarse(a, part_id) != NULL)
+	{
+		if (h->member.has_min_max)
+			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+		return;
+	}
+	uniq = palloc((Size) n * sizeof(int64));
+	for (uint32 i = 0; i < n; i++)
+		if (member_null == NULL || !member_null[i])
+			uniq[nu++] = members[i];
+	if (nu == 0)
+	{
+		pfree(uniq);
+		return;
+	}
+	nu = sift_i64_sort_unique(uniq, nu);
+	if (!mpost_can_fit(a, nu))
+	{
+		pfree(uniq);
+		if (h->member.has_min_max)
+			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+		return;
+	}
+	for (uint32 j = 0; j < nu; j++)
+		sift_mpost_note(a, part_id, uniq[j], gidx);
+	pfree(uniq);
 }
 
 /* ---------------------------------------------------------------------------

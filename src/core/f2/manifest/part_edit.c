@@ -423,6 +423,7 @@ sift_mf_apply_tail_edit(Relation rel, Tree *t, Change *ch, BlkVec *created, Sift
 
 		new_tail = sift_mf_new_page_blk(rel, created);
 		v.tail_seq++;
+		v.tail_ver = t->meta.common.format_minor >= SIFT_F2_FMT_2_3 ? SIFT_PART_TAIL_VER : SIFT_PART_TAIL_VER_LEGACY;
 		sift_part_tail_format_image(img.data, tail_gen, (uint32) ent->part_id, &v);
 		sift_mf_write_image(rel, new_tail, img.data);
 	}

@@ -311,7 +311,7 @@ static void stream_and_close_pool(SiftScopeWrite *out, SiftScopePool *p, bool *f
 
 static SiftEmitStream *
 emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, uint32 nrings,
-					   bool has_time, bool has_excl, bool shard_mode, uint64 pool_limit)
+					   bool has_time, bool has_excl, bool shard_mode, bool use_opt, uint64 pool_limit)
 {
 	MemoryContext mcxt = sift_mem_allocset_exact_create(parent, "scope emit stream");
 	SiftEmitStream *st;
@@ -358,7 +358,7 @@ emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, ui
 		init_pool(&st->excl_db_pool, NULL, &st->has_excl_db_pool, mcxt, desc_limit);
 	}
 	initStringInfo(&st->topk_blk);
-	if (!shard_mode) { st->opt = palloc0(sizeof(*st->opt)); sift_opt_writers_init(st->opt, mcxt, pay_limit, NULL); }
+	if (!shard_mode && use_opt) { st->opt = palloc0(sizeof(*st->opt)); sift_opt_writers_init(st->opt, mcxt, pool_limit > 0 ? Min(pool_limit, (uint64) SIFT_SCOPE_POOL_INLINE) : pay_limit, NULL); }
 	return st;
 }
 SiftOptWriters *sift_emit_stream_opt(SiftEmitStream *st) { return st != NULL ? st->opt : NULL; }
@@ -367,8 +367,9 @@ SiftEmitStream *
 sift_emit_stream_begin(StringInfo flat, SiftScopeWrite *stream, const SiftEmit *em, uint64 pool_limit, MemoryContext parent)
 {
 	MemoryContext caller = CurrentMemoryContext;
+	const bool	use_opt = !em->legacy_f2 && !em->no_opt_streams && (em->ndims_meta > 0 || em->nrollups_meta > 0 || (em->hdr.flags & SIFT_SMETA_DSETS) != 0);
 	SiftEmitStream *st = emit_stream_alloc_init(parent, caller, em->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS, sift_hdr_rings(&em->hdr),
-												em->hdr.time_leaf >= 0, (em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, pool_limit);
+												em->hdr.time_leaf >= 0, (em->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0, false, use_opt, pool_limit);
 
 	st->local_out = (SiftScopeWrite) {.append = sift_scope_write_flat, .arg = flat, .len = flat != NULL ? (uint64) flat->len : 0};
 	st->out = stream == NULL ? &st->local_out : stream;
@@ -390,7 +391,7 @@ sift_emit_stream_shard_begin(SiftScopeWrite *l1_out, bool wide, uint32 nrings,
 							 bool has_time, bool has_excl, uint64 pool_limit)
 {
 	MemoryContext caller = CurrentMemoryContext;
-	SiftEmitStream *st = emit_stream_alloc_init(caller, caller, wide, nrings, has_time, has_excl, true, pool_limit);
+	SiftEmitStream *st = emit_stream_alloc_init(caller, caller, wide, nrings, has_time, has_excl, true, false, pool_limit);
 
 	st->out = l1_out;
 	st->l1_start = l1_out->len;

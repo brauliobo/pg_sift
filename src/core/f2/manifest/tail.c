@@ -772,6 +772,9 @@ sift_part_tail_widen_l0_bounds(Relation rel, const SiftPartitionEntry *entry, Si
 	next = sift_l0_bounds_widen(true, &tv->l0_bounds, add);
 	if (memcmp(&tv->l0_bounds, &next, sizeof(next)) == 0)
 		return;
+	if (tv->tail_blk != InvalidBlockNumber && tv->tail_ver < SIFT_PART_TAIL_VER &&
+		sift_col_meta_read(rel).common.format_minor < SIFT_F2_FMT_2_3)
+		return;
 	l0_bounds_pad_time(&next, &tv->l0_bounds, 0, SIFT_L0B_HAS_TIME0);
 	l0_bounds_pad_time(&next, &tv->l0_bounds, 1, SIFT_L0B_HAS_TIME1);
 	if (tv->tail_blk != InvalidBlockNumber && tv->tail_ver >= SIFT_PART_TAIL_VER)
@@ -796,7 +799,8 @@ void
 sift_part_tail_commit_heads(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, const SiftManifestEdit *edit)
 {
 	if (sift_partentry_is_tail_backed(entry) && tv->tail_blk != InvalidBlockNumber &&
-		tv->tail_ver >= SIFT_PART_TAIL_VER &&
+		(tv->tail_ver >= SIFT_PART_TAIL_VER || !edit->set_l0_bounds ||
+		 sift_col_meta_read(rel).common.format_minor < SIFT_F2_FMT_2_3) &&
 		edit->ndrop == 0 && edit->nadd == 0 && edit->nupdate == 0 && !edit->relist &&
 		edit->nrelease == 0 && edit->nstruct_release == 0 && edit->update_scopes == NULL &&
 		!edit->relist_scopes && edit->nset_tier == 0 && edit->ndrop_tier == 0)
