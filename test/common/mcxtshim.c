@@ -22,41 +22,48 @@ sift_cache_free(void *ptr)
 	pfree(ptr);
 }
 
-/* A context: the bytes charged to it and its children since its last reset; a reset makes its chunks and theirs stale */
+/* A context: the chunks, child contexts and reset callbacks owned by it, and the bytes it and its children hold */
+typedef struct Chunk Chunk;
+
 typedef struct ShimCx
 {
 	struct ShimCx *parent,
 			   *child,
 			   *sibling;
+	MemoryContext raw_parent;
+	Chunk	   *chunks;
+	MemoryContextCallback *reset_cbs;
 	size_t		own,
 				bytes;
-	uint64		gen;
 } ShimCx;
 
 #define SHIM_CX_BLOCK 1024
 
-/* Contexts live in blocks the shim owns and are reused after a delete; their gen keeps growing, so older chunks stay stale */
+/* Contexts live in blocks the shim owns and are reused after a delete */
 typedef struct ShimCxBlock
 {
 	struct ShimCxBlock *next;
 	ShimCx		cx[SHIM_CX_BLOCK];
 } ShimCxBlock;
 
-typedef struct Chunk
+struct Chunk
 {
 	struct Chunk *prev,
 			   *next;
+	struct Chunk **cx_prev,
+			   *cx_next;
 	size_t		size;
 	size_t		space;
 	size_t		off;			/* of the chunk header from the block (aligned allocations) */
 	ShimCx	   *cx;
-	uint64		gen;
-} Chunk;
+	bool		kept;
+};
 
 static Chunk arena = {.prev = &arena, .next = &arena};
 static Chunk kept = {.prev = &kept, .next = &kept};	/* the chunks pgshim_keep made permanent, never freed at a reset */
 static MemoryContextCallback *reset_cbs;
 static size_t live;
+static size_t arena_live;
 static size_t peak_baseline;
 static size_t peak_live;
 static ShimCxBlock *cx_blocks;
@@ -101,7 +108,11 @@ cx_create(MemoryContext parent)
 	x = cx_free;
 	cx_free = x->sibling;
 	x->parent = shim_cx(parent);
+	x->raw_parent = parent;
 	x->child = NULL;
+	x->chunks = NULL;
+	x->reset_cbs = NULL;
+	x->own = x->bytes = 0;
 	x->sibling = x->parent != NULL ? x->parent->child : NULL;
 	if (x->parent != NULL)
 		x->parent->child = x;
@@ -109,12 +120,26 @@ cx_create(MemoryContext parent)
 }
 
 static void
-cx_stale(ShimCx *x)
+cx_link(ShimCx *x, Chunk *c)
 {
-	x->own = x->bytes = 0;
-	x->gen++;
-	for (ShimCx *c = x->child; c != NULL; c = c->sibling)
-		cx_stale(c);
+	c->cx = x;
+	c->cx_next = x->chunks;
+	c->cx_prev = &x->chunks;
+	if (x->chunks != NULL)
+		x->chunks->cx_prev = &c->cx_next;
+	x->chunks = c;
+}
+
+static void
+cx_unlink(Chunk *c)
+{
+	if (c->cx_prev == NULL)
+		return;
+	*c->cx_prev = c->cx_next;
+	if (c->cx_next != NULL)
+		c->cx_next->cx_prev = c->cx_prev;
+	c->cx_prev = NULL;
+	c->cx_next = NULL;
 }
 
 #define MAX_LIVE ((size_t) 3 << 30)	/* the "server" is out of memory beyond this */
@@ -147,14 +172,20 @@ chunk_alloc(MemoryContext cx, size_t size, size_t align, int flags)
 	c->space = space;
 	c->off = hdr;
 	c->cx = shim_cx(cx);
-	c->gen = c->cx != NULL ? c->cx->gen : 0;
+	c->cx_prev = NULL;
+	c->cx_next = NULL;
+	c->kept = false;
 	if (c->cx != NULL)
+	{
+		cx_link(c->cx, c);
 		cx_charge(c->cx, size);
+	}
 	c->next = arena.next;
 	c->prev = &arena;
 	arena.next->prev = c;
 	arena.next = c;
 	live += size;
+	arena_live += size;
 	peak_live = Max(peak_live, live);
 	if (flags & MCXT_ALLOC_ZERO)
 		memset(c + 1, 0, size);
@@ -164,13 +195,18 @@ chunk_alloc(MemoryContext cx, size_t size, size_t align, int flags)
 static void
 chunk_free(void *p)
 {
-	Chunk    *c = (Chunk *) p - 1;
+	Chunk	   *c = (Chunk *) p - 1;
 
 	c->prev->next = c->next;
 	c->next->prev = c->prev;
 	live -= c->size;
-	if (c->cx != NULL && c->gen == c->cx->gen)
+	if (!c->kept)
+		arena_live -= c->size;
+	if (c->cx != NULL)
+	{
+		cx_unlink(c);
 		cx_charge(c->cx, -(ssize_t) c->size);
+	}
 	free((uint8 *) p - c->off);
 }
 
@@ -178,8 +214,14 @@ void
 pgshim_keep(void)
 {
 	reset_cbs = NULL;
+	for (ShimCxBlock *b = cx_blocks; b != NULL; b = b->next)
+		for (int i = 0; i < SHIM_CX_BLOCK; i++)
+			b->cx[i].reset_cbs = NULL;
 	if (arena.next == &arena)
 		return;
+	for (Chunk *c = arena.next; c != &arena; c = c->next)
+		c->kept = true;
+	arena_live = 0;
 	arena.next->prev = kept.prev;
 	kept.prev->next = arena.next;
 	arena.prev->next = &kept;
@@ -190,11 +232,7 @@ pgshim_keep(void)
 size_t
 pgshim_live_bytes(void)
 {
-	size_t		n = 0;
-
-	for (Chunk *c = arena.next; c != &arena; c = c->next)
-		n += c->size;
-	return n;
+	return arena_live;
 }
 
 void
@@ -219,6 +257,15 @@ pgshim_reset(void)
 		reset_cbs = cb->next;
 		cb->func(cb->arg);
 	}
+	for (ShimCxBlock *b = cx_blocks; b != NULL; b = b->next)
+		for (int i = 0; i < SHIM_CX_BLOCK; i++)
+			while (b->cx[i].reset_cbs != NULL)
+			{
+				MemoryContextCallback *cb = b->cx[i].reset_cbs;
+
+				b->cx[i].reset_cbs = cb->next;
+				cb->func(cb->arg);
+			}
 	while (arena.next != &arena)
 		chunk_free(arena.next + 1);
 }
@@ -235,6 +282,11 @@ MemoryContextAllocExtended(MemoryContext c, Size n, int flags)
 	k->prev->next = k->next;
 	k->next->prev = k->prev;
 	k->next = k->prev = k;
+	if (!k->kept)
+	{
+		k->kept = true;
+		arena_live -= k->size;
+	}
 	return p;
 }
 
@@ -448,17 +500,48 @@ SlabContextCreate(MemoryContext parent, const char *name, Size blockSize, Size c
 	return cx_create(parent);
 }
 
+__attribute__((weak)) MemoryContext
+MemoryContextGetParent(MemoryContext c)
+{
+	const ShimCx *x = shim_cx(c);
+
+	return x != NULL ? x->raw_parent : c;
+}
+
 static void
-cx_release(ShimCx *x)
+cx_call_reset_cbs(ShimCx *x)
+{
+	while (x->reset_cbs != NULL)
+	{
+		MemoryContextCallback *cb = x->reset_cbs;
+
+		x->reset_cbs = cb->next;
+		cb->func(cb->arg);
+	}
+}
+
+static void
+cx_free_chunks(ShimCx *x)
+{
+	while (x->chunks != NULL)
+		chunk_free(x->chunks + 1);
+}
+
+static void
+cx_delete_tree(ShimCx *x)
 {
 	while (x->child != NULL)
 	{
 		ShimCx	   *c = x->child;
 
 		x->child = c->sibling;
-		cx_release(c);
+		cx_delete_tree(c);
 	}
+	cx_call_reset_cbs(x);
+	cx_free_chunks(x);
 	x->parent = NULL;
+	x->raw_parent = NULL;
+	x->own = x->bytes = 0;
 	x->sibling = cx_free;
 	cx_free = x;
 }
@@ -468,7 +551,6 @@ MemoryContextDelete(MemoryContext c)
 {
 	ShimCx	   *x = shim_cx(c);
 
-	MemoryContextReset(c);
 	if (x == NULL)
 		return;
 	if (x->parent != NULL)
@@ -479,7 +561,7 @@ MemoryContextDelete(MemoryContext c)
 			p = &(*p)->sibling;
 		*p = x->sibling;
 	}
-	cx_release(x);
+	cx_delete_tree(x);
 }
 
 void
@@ -489,15 +571,30 @@ MemoryContextReset(MemoryContext c)
 
 	if (x == NULL)
 		return;
-	for (ShimCx *p = x->parent; p != NULL; p = p->parent)
-		p->bytes -= x->bytes;
-	cx_stale(x);
+	while (x->child != NULL)
+	{
+		ShimCx	   *ch = x->child;
+
+		x->child = ch->sibling;
+		cx_delete_tree(ch);
+	}
+	cx_call_reset_cbs(x);
+	cx_free_chunks(x);
 }
 
 __attribute__((weak)) void
 MemoryContextRegisterResetCallback(MemoryContext context, MemoryContextCallback *cb)
 {
-	(void) context;
-	cb->next = reset_cbs;
-	reset_cbs = cb;
+	ShimCx	   *x = shim_cx(context);
+
+	if (x != NULL)
+	{
+		cb->next = x->reset_cbs;
+		x->reset_cbs = cb;
+	}
+	else
+	{
+		cb->next = reset_cbs;
+		reset_cbs = cb;
+	}
 }

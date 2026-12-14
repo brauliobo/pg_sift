@@ -110,7 +110,7 @@ f8_bits(double v)
 #define M_NROLLUPS		2U
 #define M_DICT_CARD		16U
 #define M_DAY_USEC		INT64CONST(86400000000)
-#define M_BUDGET		(2U << 20)
+#define M_BUDGET		(1U << 20)
 
 typedef struct MemWorld
 {

@@ -12,12 +12,6 @@ sift_mem_allocset_exact_create(MemoryContext parent, const char *name)
 	return AllocSetContextCreateInternal(parent, name, 0, SIFT_MEM_EXACT_BLOCK, SIFT_MEM_EXACT_BLOCK);
 }
 
-__attribute__((weak)) MemoryContext
-MemoryContextGetParent(MemoryContext c)
-{
-	return c;
-}
-
 __attribute__((weak)) void
 sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, Size slice_bytes)
 {
