@@ -404,7 +404,7 @@ sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta)
 		SiftScopeCubeAcc cube;
 		uint16		nmeas;
 
-		if (!sift_scope_key_cube(meta, sift_scope_root_at(meta, k, &root), SIFT_SCOPE_NO_MONTH, &cube))
+		if (!sift_scope_key_cube_mask(meta, sift_scope_root_at(meta, k, &root), SIFT_SCOPE_NO_MONTH, (SiftScopeNeedMask) {0}, &cube))
 			continue;
 		nmeas = cube.shape.nmeas;
 		sift_scube_free(&cube);
@@ -512,7 +512,7 @@ retry_manifest:;
 				SiftScopeCubeAcc cube;
 				bool		has_legacy_base;
 
-				if (!sift_scope_key_cube_needs(&sc->meta, sift_scope_root_at(&sc->meta, k, &root), SIFT_SCOPE_NO_MONTH, false, true, &cube))
+				if (!sift_scope_key_cube_mask(&sc->meta, sift_scope_root_at(&sc->meta, k, &root), SIFT_SCOPE_NO_MONTH, (SiftScopeNeedMask) {.dim_bins = true}, &cube))
 					continue;
 				has_legacy_base = (cube.shape.bin_meas & base_mask) != 0;
 				sift_scube_free(&cube);

@@ -422,6 +422,28 @@ emit_key_bin(const ScopeKeyLayout *kl, const SecPlan *sp, const KeyBin *bin,
 }
 
 static bool
+append_bin_items(KeyBin *bins, uint32 nb, bool stable, bool boost_l2,
+				 PlanItem *items, uint32 *nitems)
+{
+	for (uint32 b = 0; b < nb; b++)
+	{
+		KeyBin	   *kb = &bins[b];
+		uint64		blen = kb->b1 - kb->b0;
+		uint32		max_s = kb->oversize_key ? kb->slots : (kb->k1 - kb->k0);
+		uint64		weight = boost_l2 ? (blen > UINT64_MAX / 4 ? UINT64_MAX : blen * 4) : blen;
+
+		if (*nitems >= SIFT_SCOPE_CTREE_MAX_CHUNKS)
+			return false;
+		items[(*nitems)++] = (PlanItem) {
+			.bytes = stable ? max_s : weight,
+			.slots_ptr = &kb->slots,
+			.max_slots = Max(kb->slots, max_s)
+		};
+	}
+	return true;
+}
+
+static bool
 plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_max, bool stable,
 				  KeyBin *all_bins, PlanItem *items, uint32 *nitems_out, uint32 *nfixed_out)
 {
@@ -447,20 +469,10 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 				return false;
 			sp[i].bin_first = nall_bins;
 			sp[i].nbins = nb;
-			for (uint32 b = 0; b < nb; b++)
-			{
-				KeyBin	   *kb = &all_bins[nall_bins + b];
-				uint64		blen = kb->b1 - kb->b0;
-				uint32		max_s = kb->oversize_key ? kb->slots : (kb->k1 - kb->k0);
-
-				if (nitems >= SIFT_SCOPE_CTREE_MAX_CHUNKS)
-					return false;
-				items[nitems++] = (PlanItem) {
-					.bytes = stable ? max_s : blen,
-					.slots_ptr = &kb->slots,
-					.max_slots = Max(kb->slots, max_s)
-				};
-			}
+			if (!append_bin_items(all_bins + nall_bins, nb, stable,
+								  !stable && sp[i].sec.tag == SEC_SCOPE_L2,
+								  items, &nitems))
+				return false;
 			nall_bins += nb;
 			nfixed += min_s;
 			if (sp[i].has_footer)

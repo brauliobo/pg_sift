@@ -214,7 +214,7 @@ time_never_null(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key, bool st
 	for (uint32 i = 0; i < nm && in_months < all; i++)
 	{
 		q.month = months[i];
-		if (!(stored ? sift_scope_key_cube(&sc->meta, root, q.month, &c) : sift_f2_scope_key_cube(sc, key, &q, &c, &exact)))
+		if (!(stored ? sift_scope_key_cube_mask(&sc->meta, root, q.month, (SiftScopeNeedMask) {0}, &c) : sift_f2_scope_key_cube(sc, key, &q, &c, &exact)))
 			continue;
 		in_months += c.row_count;
 		sift_scube_free(&c);

@@ -481,7 +481,8 @@ agg/join/push.c	callback	push_begin push_end push_exec push_explain push_rescan
 agg/join/push.c	loop	fact_probe index_pos push_run safe_now_ts_op sift_agg_join_push_paths
 agg/join/raise_dims.c	loop	sift_agg_join_dim_quals_raise
 agg/join/raise_order.c	loop	dim_quals_raise_unsafe dim_raises drops_beside has_uncovered_emptying_dim index_key pre_derive_raises raising_reordered sift_agg_join_rows_quiet
-agg/join/raise_order.c	loop*2	dim_key_raises lateral_drops_raising memoize_params_may_raise memoize_probe_safe probe_raises_unsafe sift_agg_join_raise_order_ok star_filter_covers_cut
+agg/join/raise_order.c	loop*2	dim_key_raises lateral_drops_raising memoize_params_may_raise memoize_probe_safe probe_raises_unsafe star_filter_covers_cut
+agg/join/raise_order.c	loop*3	sift_agg_join_raise_order_ok
 agg/join/raise_order.c	loop*4	piped_derive_order_unsafe post_lateral_rels
 agg/join/rels.c	allocate	plan_rels_of sift_agg_path_raises_store
 agg/join/rels.c	callback	plan_rels_gone
@@ -3836,7 +3837,8 @@ col/f2/cube/merge.c	callback loop*2	merge_entries
 col/f2/cube/merge.c	loop	find_first_root_ge merge_keys_serial
 col/f2/cube/merge.c	loop*3	merge_slices
 col/f2/cube/merge_par.c	allocate loop	stitch_shards_cb
-col/f2/cube/merge_par.c	allocate*2 loop*3	stitch_opt_shard stitch_roots_and_topk
+col/f2/cube/merge_par.c	allocate*2 loop*2	stitch_opt_shard
+col/f2/cube/merge_par.c	allocate*2 loop*3	stitch_roots_and_topk
 col/f2/cube/merge_par.c	callback	lz4_sec_read
 col/f2/cube/merge_par.c	loop	key_weight opt_drain_year_cells shard_copy_to_write sift_scope_par_merge_worker stitch_opt_excl_dbs
 col/f2/cube/merge_par.c	loop*2	stitch_descs stitch_l1_nodes
@@ -4682,8 +4684,8 @@ col/f2/scope/chunk_pack.c	loop*2	planes_move_bytes
 col/f2/scope/chunk_pack.c	loop*6	pack_stream_chunks
 col/f2/scope/chunk_part.c	allocate	sift_scope_lz4_pack
 col/f2/scope/chunk_part.c	allocate loop*8	sift_scope_l1_exact_delta
-col/f2/scope/chunk_part.c	loop	emit_byte_split emit_key_bin sift_scope_chunk_key_bound
-col/f2/scope/chunk_part.c	loop*2	plan_key_bins plan_stream_items
+col/f2/scope/chunk_part.c	loop	append_bin_items emit_byte_split emit_key_bin plan_stream_items sift_scope_chunk_key_bound
+col/f2/scope/chunk_part.c	loop*2	plan_key_bins
 col/f2/scope/chunk_part.c	loop*6	key_off_in_sec sift_scope_preserve_stream
 col/f2/scope/chunk_part.c	loop*9	sift_scope_partition_stream_ex
 col/f2/scope/chunk_plane_spans.c	loop*2	sift_scope_plane_spans

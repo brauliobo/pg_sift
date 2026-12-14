@@ -683,7 +683,6 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 				 char **topk_buf, uint32 *topk_cap, char *io_buf)
 {
 	const SiftScopeSection lr_sec = {.len = lr->raw_len, .read = lz4_sec_read, .arg = lr};
-	const bool	shard_off64 = (ft->flags & SIFT_PAR_SHARD_L1_OFF64) != 0;
 	uint64		topk_pos = 0;
 	uint32		ek_pos = 0, em_pos = 0;
 	OptCellCursor y_cur = {lr, &lr_sec, ft->year_desc_off, ft->year_off, info->has_time ? ft->nyears : 0, 0,
@@ -708,21 +707,6 @@ stitch_opt_shard(SiftLz4Reader *lr, const SiftParShardFooter *ft, SiftEmitStream
 		if (tlen > 0)
 			sift_lz4r_read(lr, ft->topk_off + topk_pos, tlen, *topk_buf);
 		topk_pos += tlen;
-		for (uint32 j = 0; j < r.l1_count; j++)
-		{
-			const uint32 ni = r.l1_first + j;
-			SiftScopeL1Node d;
-			uint32		lhi = 0, nhi = 0;
-			bool		l1_off64 = false;
-
-			sift_lz4r_read(lr, ft->l1_desc_off + (uint64) ni * sizeof(d), sizeof(d), &d);
-			if (shard_off64)
-				sift_lz4r_read(lr, ft->l1_hi_off + (uint64) ni * sizeof(lhi), sizeof(lhi), &lhi);
-			d.node_id += l1_node_base;
-			d.key_ordinal += key_ord_base;
-			sift_opt_rebind_l1_node(NULL, &lr_sec, ft->l1_off, &d, lhi, info->out, info->l1_start, opt, &nhi, &l1_off64);
-			sift_emit_stream_stitch_l1_desc(st, &d, nhi, l1_off64);
-		}
 		r.l1_first += l1_node_base;
 		if (r.flags & SIFT_L2_HAS_MONTHMAP)
 		{
@@ -847,6 +831,8 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 				if (sift_scope_par_merge_stitch_hook != NULL)
 					sift_scope_par_merge_stitch_hook(idx, &info);
 #endif
+				stitch_l1_nodes(&lr, &ft, st, &info, key_ord_base, l1_node_base, io_buf);
+
 				mm_byte_base = info.mm_wr->len;
 				shard_copy_to_write(&lr, ft.mm_off, ft.mm_len, info.mm_wr, io_buf, SHARD_IO_BUF);
 
@@ -855,7 +841,6 @@ stitch_shards_cb(const SiftScopeMergeJob *job, const uint32 *slice_base,
 									 key_ord_base, l1_node_base, mm_byte_base, &topk_buf, &topk_cap, io_buf);
 				else
 				{
-					stitch_l1_nodes(&lr, &ft, st, &info, key_ord_base, l1_node_base, io_buf);
 					if (ft.l2_len > 0)
 					{
 						sift_scope_write_pad(info.l2_wr);

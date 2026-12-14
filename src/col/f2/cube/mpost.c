@@ -113,6 +113,15 @@ mpost_can_fit(const SiftMpostAcc *a, uint32 extra)
 	return true;
 }
 
+static void
+mpost_degrade_granule(SiftMpostAcc *a, uint64 part_id, const SiftScopeGranHead *h)
+{
+	if (h->member.has_min_max)
+		sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+	else
+		sift_mpost_note_coarse(a, part_id, PG_INT64_MIN, PG_INT64_MAX);
+}
+
 static bool
 mpost_begin_granule(SiftMpostAcc *a, uint64 part_id, const SiftScopeGranHead *h, bool has_rows)
 {
@@ -121,8 +130,7 @@ mpost_begin_granule(SiftMpostAcc *a, uint64 part_id, const SiftScopeGranHead *h,
 		return false;
 	if (!mpost_can_fit(a, 1) || find_coarse(a, part_id) != NULL)
 	{
-		if (h->member.has_min_max)
-			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+		mpost_degrade_granule(a, part_id, h);
 		return false;
 	}
 	return true;
@@ -144,8 +152,7 @@ sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 	{
 		if (!mpost_can_fit(a, homes->nruns))
 		{
-			if (h->member.has_min_max)
-				sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+			mpost_degrade_granule(a, part_id, h);
 			return;
 		}
 		for (uint32 i = 0; i < homes->nruns; i++)
@@ -169,8 +176,7 @@ sift_mpost_note_granule(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 		}
 		pfree(runs);
 	}
-	if (h->member.has_min_max)
-		sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+	mpost_degrade_granule(a, part_id, h);
 }
 
 void
@@ -195,9 +201,14 @@ sift_mpost_note_rows(SiftMpostAcc *a, uint64 part_id, uint32 gidx,
 	nu = sift_i64_sort_unique(uniq, nu);
 	if (!mpost_can_fit(a, nu))
 	{
+		const int64 lo = uniq[0],
+					hi = uniq[nu - 1];
+
 		pfree(uniq);
 		if (h->member.has_min_max)
 			sift_mpost_note_coarse(a, part_id, h->member.min, h->member.max);
+		else
+			sift_mpost_note_coarse(a, part_id, lo, hi);
 		return;
 	}
 	for (uint32 j = 0; j < nu; j++)

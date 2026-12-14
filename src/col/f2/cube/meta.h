@@ -784,7 +784,6 @@ extern const char *sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint
 extern uint32 sift_scope_dict_count(const SiftScopeMeta *m);
 extern int64 sift_scope_dict_find(const SiftScopeMeta *m, const char *s, uint32 len);
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
-extern bool sift_scope_key_cube_needs(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_cube_mask(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeNeedMask need, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, bool distinct, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_year_cube_mask(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeNeedMask need, SiftScopeCubeAcc *out);

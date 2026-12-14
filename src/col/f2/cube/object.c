@@ -648,7 +648,6 @@ bool sift_scope_key_cube_mask(const SiftScopeMeta *m, const SiftScopeL2Root *r, 
 		return sift_scube_read_ext(m, s, (r->flags & SIFT_L2_REL_OFF) != 0 ? base : (uint64) r->all_cube_off, r->all_cube_len, need, out);
 	return month_cell(s, base + r->month_dir_off, r->nmonths, month, &c) && sift_scube_read_ext(m, s, cbase + c.cube_off, c.cube_len, need, out);
 }
-bool sift_scope_key_cube_needs(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, bool distinct, bool dim_bins, SiftScopeCubeAcc *out) { return sift_scope_key_cube_mask(m, r, month, legacy_need(distinct, dim_bins), out); }
 bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out) { return sift_scope_key_cube_mask(m, r, month, SIFT_SCOPE_NEED_ALL, out); }
 
 bool

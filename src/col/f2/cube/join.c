@@ -117,53 +117,6 @@ rewrite_node_refs_buf(SiftKeyNodeRec *nr, const char *src_blk, uint32 src_len, c
 	finish_node_refs(nr, &blk, old_len);
 }
 
-static void
-emit_l1_node_rebind(SiftEmitStream *st, SiftKeyNodeRec *nr, bool free_old)
-{
-	SiftOptWriters *opt = sift_emit_stream_opt(st);
-	const bool	src_has_opt = nr->from != NULL && (nr->from->dset_streams.len > 0 || nr->from->lazy_groups.len > 0);
-	const bool	need_rebind = src_has_opt ? !(opt != NULL && opt->base_src == nr->from) : (opt != NULL);
-
-	if (need_rebind)
-	{
-		SiftScopeSection sec = nr->block != NULL ?
-			(SiftScopeSection) {.p = nr->block, .len = nr->block_len} : nr->from->l1;
-		uint64		loc = nr->block != NULL ? 0 : nr->block_off;
-		StringInfoData rblk;
-
-		if (nr->block != NULL && !(nr->node.flags & SIFT_L1_REL_OFF))
-		{
-			const uint32 ob = nr->node.ref_off;
-
-			nr->node.flags |= SIFT_L1_REL_OFF;
-			nr->node.ref_off = 0;
-			if (nr->node.bloom_len > 0) nr->node.bloom_off -= ob;
-			nr->node.all_cube_off -= ob;
-			if (nr->node.nmonths > 0) nr->node.month_dir_off -= ob;
-			if (nr->node.day_len > 0) nr->node.day_off -= ob;
-			if (nr->node.excl_len > 0) nr->node.excl_off -= ob;
-		}
-		initStringInfo(&rblk);
-		sift_opt_rebind_l1_block(src_has_opt ? nr->from : NULL, &sec, 0, loc, &nr->node, opt, &rblk);
-		if (free_old && nr->block != NULL)
-			pfree((void *) nr->block);
-		nr->block = rblk.data;
-		nr->block_len = (uint32) rblk.len;
-		nr->from = NULL;
-		nr->block_off = 0;
-		sift_emit_stream_l1_node(st, nr);
-		pfree(rblk.data);
-		nr->block = NULL;
-		return;
-	}
-	sift_emit_stream_l1_node(st, nr);
-	if (free_old && nr->block != NULL)
-	{
-		pfree((void *) nr->block);
-		nr->block = NULL;
-	}
-}
-
 void
 sift_join_rec_copy_stream(SiftEmitStream *st, const SiftScopeMeta *m, uint32 ord, const SiftScopeL2Root *root,
 						  SiftJoinRefFn ref_fn, void *ref_arg)
@@ -193,7 +146,9 @@ sift_join_rec_copy_stream(SiftEmitStream *st, const SiftScopeMeta *m, uint32 ord
 		nr.from = m;
 		if (ref_fn != NULL && (nr.node.flags & SIFT_L1_HAS_IMPURE))
 			sift_join_node_refs(&nr, ref_fn, ref_arg);
-		emit_l1_node_rebind(st, &nr, true);
+		sift_emit_stream_l1_node(st, &nr);
+		if (nr.block != NULL)
+			pfree((void *) nr.block);
 	}
 	rec.root = *root;
 	rec.from_ord = ord;
@@ -856,7 +811,9 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 								  spec->shape, NULL, NULL, NULL, NULL);
 			i++;
 		}
-		emit_l1_node_rebind(st, &nr, !patched || nr.block != cur.blk);
+		sift_emit_stream_l1_node(st, &nr);
+		if (nr.block != NULL && (!patched || nr.block != cur.blk))
+			pfree((void *) nr.block);
 		out_nnodes++;
 		members += nr.node.member_count;
 	}

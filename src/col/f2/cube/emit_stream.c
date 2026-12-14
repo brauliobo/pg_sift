@@ -195,8 +195,8 @@ void sift_emit_stream_set_budget(SiftEmitStream *st, SiftScopePoolBudget *budget
 #define ATTACH_POOL(p) if (st->has_##p) sift_scpool_attach_budget(&st->p, budget);
 	STREAM_POOLS(ATTACH_POOL)
 #undef ATTACH_POOL
+	if (st->opt != NULL) sift_opt_writers_set_budget(st->opt, budget);
 }
-
 void sift_emit_stream_share_room(SiftEmitStream *st, uint64 room)
 {
 	st->shared_room = room;
@@ -358,7 +358,7 @@ emit_stream_alloc_init(MemoryContext parent, MemoryContext caller, bool wide, ui
 		init_pool(&st->excl_db_pool, NULL, &st->has_excl_db_pool, mcxt, desc_limit);
 	}
 	initStringInfo(&st->topk_blk);
-	if (!shard_mode && use_opt) { st->opt = palloc0(sizeof(*st->opt)); sift_opt_writers_init(st->opt, mcxt, pool_limit > 0 ? Min(pool_limit, (uint64) SIFT_SCOPE_POOL_INLINE) : pay_limit, NULL); }
+	if (!shard_mode && use_opt) { st->opt = palloc0(sizeof(*st->opt)); sift_opt_writers_init(st->opt, mcxt, pay_limit, NULL); }
 	return st;
 }
 SiftOptWriters *sift_emit_stream_opt(SiftEmitStream *st) { return st != NULL ? st->opt : NULL; }

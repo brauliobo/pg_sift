@@ -77,6 +77,25 @@ sift_opt_writers_init(SiftOptWriters *w, MemoryContext mcxt, uint64 limit, SiftS
 	writer_init_one(&w->group, SIFT_OPT_STREAM_MAGIC_GROUP, mcxt, limit, budget);
 }
 
+static void
+writer_set_budget_one(SiftOptStreamWriter *w, SiftScopePoolBudget *budget)
+{
+	w->budget = budget;
+	if (w->active && budget != NULL)
+	{
+		sift_scpool_attach_budget(&w->payload, budget);
+		sift_scpool_attach_budget(&w->restarts, budget);
+		sift_scpool_attach_budget(&w->lengths, budget);
+	}
+}
+
+void
+sift_opt_writers_set_budget(SiftOptWriters *w, SiftScopePoolBudget *budget)
+{
+	writer_set_budget_one(&w->dset, budget);
+	writer_set_budget_one(&w->group, budget);
+}
+
 static bool opt_read_footer(const SiftScopeSection *sec, uint32 expect_magic, SiftScopeOptStreamFooter *ft);
 
 static bool
@@ -930,62 +949,4 @@ sift_opt_rebind_months(const SiftScopeMeta *src, const SiftScopeSection *sec, ui
 	appendBinaryStringInfo(blk, (char *) cells, (int) (nmonths * sizeof(*cells)));
 	pfree(cells);
 	return mdir_rel;
-}
-
-void
-sift_opt_rebind_l1_block(const SiftScopeMeta *src, const SiftScopeSection *sec, uint64 l1_sec_off, uint64 local_at,
-						 SiftScopeL1Node *d, SiftOptWriters *opt, StringInfo blk)
-{
-	const uint64 src_lo = l1_sec_off + local_at;
-	const uint32 old_base = (d->flags & SIFT_L1_REL_OFF) != 0 ? 0 : d->ref_off;
-	const uint64 base = (d->flags & SIFT_L1_REL_OFF) != 0 ? src_lo : l1_sec_off;
-	const uint64 cbase = (d->flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 ? src_lo : l1_sec_off;
-	const uint64 orig_all_abs = base + d->all_cube_off;
-	const uint32 orig_all_len = d->all_cube_len;
-	const uint32 head_len = d->all_cube_off - old_base;
-	const uint32 bloom_rel = d->bloom_len > 0 ? d->bloom_off - old_base : 0;
-	uint32		all_rel, mdir_rel = 0, day_rel = 0, excl_rel = 0;
-
-	if (head_len > 0) sift_scope_bytes_append(blk, sec, src_lo, head_len);
-	all_rel = (uint32) blk->len;
-	if (orig_all_len > 0) sift_opt_rebind_cube(blk, src, sec, orig_all_abs, orig_all_len, opt);
-	d->all_cube_len = (uint32) blk->len - all_rel;
-	if (d->nmonths > 0)
-		mdir_rel = sift_opt_rebind_months(src, sec, base + d->month_dir_off, d->nmonths, cbase, orig_all_abs, orig_all_len, all_rel, d->all_cube_len, opt, blk);
-	if (d->day_len > 0) { day_rel = (uint32) blk->len; sift_scope_bytes_append(blk, sec, base + d->day_off, d->day_len); }
-	if (d->excl_len > 0) { excl_rel = (uint32) blk->len; sift_scope_bytes_append(blk, sec, base + d->excl_off, d->excl_len); }
-	d->flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
-	d->ref_off = 0;
-	d->bloom_off = d->bloom_len > 0 ? bloom_rel : 0;
-	d->all_cube_off = all_rel;
-	d->month_dir_off = d->nmonths > 0 ? mdir_rel : 0;
-	d->day_off = d->day_len > 0 ? day_rel : 0;
-	d->excl_off = d->excl_len > 0 ? excl_rel : 0;
-}
-
-void
-sift_opt_rebind_l1_node(const SiftScopeMeta *src, const SiftScopeSection *sec, uint64 l1_sec_off, SiftScopeL1Node *d, uint32 local_hi,
-						SiftScopeWrite *out, uint64 l1_start, SiftOptWriters *opt, uint32 *new_hi, bool *need_off64)
-{
-	StringInfoData blk;
-	uint64		new_at;
-
-	initStringInfo(&blk);
-	sift_opt_rebind_l1_block(src, sec, l1_sec_off, ((uint64) local_hi << 32) | d->ref_off, d, opt, &blk);
-	sift_scope_write_pad(out);
-	new_at = out->len - l1_start;
-	sift_scope_write(out, blk.data, (uint64) blk.len);
-	*new_hi = 0; *need_off64 = false;
-	d->ref_off = (uint32) new_at;
-	if (new_at + (uint64) blk.len <= UINT32_MAX)
-	{
-		d->flags = (d->flags & ~SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
-		if (d->bloom_len > 0) d->bloom_off += (uint32) new_at;
-		d->all_cube_off += (uint32) new_at;
-		if (d->nmonths > 0) d->month_dir_off += (uint32) new_at;
-		if (d->day_len > 0) d->day_off += (uint32) new_at;
-		if (d->excl_len > 0) d->excl_off += (uint32) new_at;
-	}
-	else { *new_hi = (uint32) (new_at >> 32); *need_off64 = true; }
-	pfree(blk.data);
 }
