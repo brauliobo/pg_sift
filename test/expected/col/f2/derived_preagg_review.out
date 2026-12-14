@@ -96,7 +96,7 @@ t||
 (1 row)
 SELECT * FROM pg_temp.review_summary('SELECT vendor, sum(amount) FROM review_orders WHERE amount > 2 GROUP BY vendor');
 parity|planned|derived
-t||
+t|review_granule|
 (1 row)
 SELECT * FROM pg_temp.review_summary('SELECT vendor, count(*) FROM review_orders WHERE vendor = 2 GROUP BY vendor LIMIT 1');
 parity|planned|derived

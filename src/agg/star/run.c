@@ -7,6 +7,7 @@
 #include "miscadmin.h"
 #include "catalog/pg_type_d.h"
 #include "executor/nodeHash.h"
+#include "nodes/extensible.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rangetypes.h"
@@ -30,6 +31,7 @@
 struct SiftAggStarRun
 {
 	const SiftAggExt *x;
+	CustomScanState *css;		/* parent scan state for lazy-initializing worker dim plans */
 	SiftAggFirstRow *first;		/* the fact rows PostgreSQL reads when a dimension has no row (agg/star/first_row.h) */
 	PlanState  *ps[SIFT_STAR_MAX_DIMS];
 	SiftAggDimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table (agg/star/leaves.h); NULL: from the plan */
@@ -125,11 +127,12 @@ dim_budget(const SiftAggStarRun *r, int d)
 }
 
 SiftAggStarRun *
-sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, SiftAggFirstRow *first, MemoryContext cx)
+sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, CustomScanState *css, SiftAggFirstRow *first, MemoryContext cx)
 {
 	SiftAggStarRun *r = MemoryContextAllocZero(cx, sizeof(SiftAggStarRun));
 
 	r->x = x;
+	r->css = css;
 	r->deferred = -1;
 	r->first = first;
 	r->qcx = cx;
@@ -872,9 +875,19 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 		{
 			if (!(r->have[d] && r->dim[d].lazy != NULL))
 			{
-				free_dim(r, d);
-				const bool	ok = sift_star_lazy_try(r->ps[d], r->x, d, dim_budget(r, d), 0, r->cx, &r->dim[d]);
+				bool		ok;
 
+				free_dim(r, d);
+				if (r->ps[d] == NULL && r->css != NULL)
+				{
+					MemoryContext old = MemoryContextSwitchTo(r->qcx);
+					Plan	   *p = list_nth(((CustomScan *) r->css->ss.ps.plan)->custom_plans, d);
+
+					r->ps[d] = ExecInitNode(p, r->css->ss.ps.state, 0);
+					r->css->custom_ps = lappend(r->css->custom_ps, r->ps[d]);
+					MemoryContextSwitchTo(old);
+				}
+				ok = sift_star_lazy_try(r->ps[d], r->x, d, dim_budget(r, d), 0, r->cx, &r->dim[d]);
 				SIFT_INVARIANT(ok, "parallel lazy lookup initialization failed");
 			}
 			r->found[d] = NULL;

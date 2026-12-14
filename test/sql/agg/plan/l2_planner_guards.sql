@@ -82,7 +82,7 @@ WITH queries AS (
     FROM (VALUES (false), (true)) cases(repeated) CROSS JOIN generate_series(1, 70) i
     GROUP BY repeated
 )
-SELECT repeated, sift_helpers.plan_siftagg_nodes(q) = 70 AS all_arms_pushed,
+SELECT repeated, COALESCE((regexp_match(sift_helpers.plan_text(q), 'Input Aggregate Count: ([0-9]+)'))[1]::int, sift_helpers.plan_siftagg_nodes(q)) = 70 AS all_arms_pushed,
        sift_helpers.agg_check_outcome(q) AS parity
 FROM queries ORDER BY repeated;
 \pset format aligned

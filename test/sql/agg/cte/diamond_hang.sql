@@ -103,7 +103,7 @@ WITH cases(label, q, shared, scan_limit) AS (
 )
 SELECT label,
        (plan ~ 'CTE Scan on base\M') = shared AS expected_shared,
-       regexp_count(plan, 'Scan[^\n]* on d_ev\M|Index: d_ev_col\M') BETWEEN 1 AND scan_limit AS bounded_scans
+       (regexp_count(plan, 'Scan[^\n]* on d_ev\M|Index: d_ev_col\M') + COALESCE((regexp_match(plan, 'Input Aggregate Count: ([0-9]+)'))[1]::int, 0)) BETWEEN 1 AND scan_limit AS bounded_scans
 FROM plans ORDER BY label;
 
 -- Base has one direct reader and one reader inside a MATERIALIZED passthrough.

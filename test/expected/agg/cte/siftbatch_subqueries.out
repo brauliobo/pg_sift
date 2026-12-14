@@ -79,7 +79,7 @@ BEGIN
     )
     SELECT
         COALESCE((SELECT count(*) > 0 AND bool_and(COALESCE(n->>'Custom Plan Provider', '') IN (
-            'Sift Aggregate', 'Sift Batch Aggregate', 'Sift Hash Join', 'Sift Join Filter', 'Sift Window', 'Sift Top-N', 'Sift Streaming Aggregate'
+            'Sift Aggregate', 'Sift Batch Aggregate', 'Sift Two-Level Aggregate', 'Sift Hash Join', 'Sift Join Filter', 'Sift Window', 'Sift Top-N', 'Sift Streaming Aggregate'
         )) FROM top_leaves), false),
         NOT bool_or(n ? 'Execution Fallback'),
         (NOT expect_parallel) OR bool_or(

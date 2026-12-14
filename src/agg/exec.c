@@ -113,7 +113,7 @@ begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 	}
 	if (first != NULL)
 		*first = (SiftAggFirstRow) {.ps = &node->ss.ps,.heap = st->sources[0].heap};
-	st->star = sift_agg_star_begin(st->spec->ext, children, first, estate->es_query_cxt);
+	st->star = sift_agg_star_begin(st->spec->ext, children, node, first, estate->es_query_cxt);
 }
 
 /* the relation whose columns the scan reads: the index, or the table */

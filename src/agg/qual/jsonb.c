@@ -790,7 +790,7 @@ vars_mutator(Node *n, VarsCtx *ctx)
 	if (n == NULL)
 		return NULL;
 	if ((!ctx->presence && (vatt = read_vatt(ctx->rel, n, ctx->values, &typid)) != InvalidAttrNumber &&
-		 (!ctx->guarded || !sift_agg_vatt_raises(vatt))) ||
+		 (!ctx->guarded || !sift_agg_vatt_raises(vatt) || typid != BOOLOID)) ||
 		(ctx->values && ctx->member != NULL && (vatt = ctx->member(ctx->arg, (const Expr *) n, &typid)) != InvalidAttrNumber &&
 		 (!ctx->guarded || !sift_agg_vatt_is_member(vatt) || typid == TEXTOID || typid == JSONBOID)))
 		return (Node *) makeVar(ctx->rel->relid, vatt, typid, -1, exprCollation(n), 0);

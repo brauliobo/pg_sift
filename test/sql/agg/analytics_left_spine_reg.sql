@@ -40,6 +40,7 @@ BEGIN
   PERFORM set_config('sift.enable_agg', 'on', true);
   FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
     IF line ~ 'Custom Scan \(Sift' THEN s := s + 1; END IF;
+    IF line ~ 'Input Aggregate Count: ([0-9]+)' THEN s := s + (regexp_match(line, 'Input Aggregate Count: ([0-9]+)'))[1]::int - 1; END IF;
     IF line ~ '(Seq Scan|Index( Only)? Scan|Bitmap Heap Scan).* on left_spine_facts\y' THEN h := h + 1; END IF;
     IF line ~ 'CTE (base_rows|mapped_rows)\y' THEN c := c + 1; END IF;
   END LOOP;
