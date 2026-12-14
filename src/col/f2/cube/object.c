@@ -19,10 +19,6 @@
 #include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/wire.h"
 
-/* ---------------------------------------------------------------------------
- * 1. 64-bit Layer B offset helpers (SIFT_SMETA_OFF64; legacy 32-bit compatible)
- * ------------------------------------------------------------------------- */
-
 uint64
 sift_scope_l0_cube_off(const SiftScopeMeta *m, uint32 slice_id, const SiftScopeL0SliceEntry *slice)
 {
@@ -51,10 +47,6 @@ sift_scope_l1_base(const SiftScopeMeta *m, const SiftScopeL1Node *n)
 	return (uint64) n->ref_off;
 }
 
-/* ---------------------------------------------------------------------------
- * 2. Reader
- * ------------------------------------------------------------------------- */
-
 static bool
 section_find(const SiftScopeSection *obj, uint64 len, const SiftScopeSecEntry *dir, uint32 nsec, uint16 tag, SiftScopeSection *s)
 {
@@ -78,7 +70,6 @@ footer_read(const SiftScopeSection *s, uint32 *count, uint64 *pool, uint64 rec_s
 	uint32		f[2];
 	uint64		extra;
 	bool		hi;
-
 	if (s->len < 16)
 		return false;
 	sift_scope_bytes_read(s, s->len - 16, 8, f);
@@ -100,7 +91,6 @@ footer_open(const SiftScopeSection *s, uint32 expect, uint64 rec_size, uint64 *o
 	uint32		cnt;
 	uint64		pool;
 	uint64		extra;
-
 	if (!lazy)
 	{
 		bool		hi = false;
@@ -151,7 +141,6 @@ sift_scope_dset_filter_meas(const SiftScopeMeta *m)
 static bool rings_valid(const SiftScopeMetaHeader *h, uint32 *nrings)
 {
 	SiftScopeTopKDesc d;
-
 	memcpy(&d, &h->reserved[0], sizeof(d));
 	*nrings = 1;
 	if (!(h->flags & SIFT_SMETA_MULTI_TOPK))
@@ -229,7 +218,6 @@ bool
 sift_scope_meta_ensure_topk(SiftScopeMeta *m)
 {
 	bool		ok = true;
-
 	if (m->topk_packed)
 	{
 		if (m->topk.read == sift_scope_topk_read_blocks)
@@ -271,7 +259,6 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	uint64		off;
 	uint32		topk_flags = 0;
 	const bool	lazy = obj->p == NULL && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
-
 	memset(m, 0, sizeof(*m));
 	if (len < sizeof(tr))
 		return false;
@@ -284,7 +271,6 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 		return false;
 	sift_scope_bytes_read(&hdr, 0, sizeof(m->hdr), &m->hdr);
 	const bool	is_v3 = m->hdr.version == SIFT_SCOPE_META_VER_V3 && (m->hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
-
 	if (m->hdr.magic != SIFT_SCOPE_META_MAGIC || (!is_v3 && m->hdr.version != SIFT_SCOPE_META_VER) ||
 		hdr.len != sizeof(m->hdr) + (is_v3 ? 0 : (uint64) m->hdr.nparts * sizeof(SiftScopePartMapEntry)) ||
 		((m->hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0) != (m->hdr.total_granules > SIFT_TOPK_COMPACT_GRANS) || (m->hdr.flags & (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA)) != (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA))
@@ -393,7 +379,6 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	}
 	if (topk_flags != 0 && topk_flags != SIFT_SEC_LZ4)
 		return false;
-
 	if (topk_flags == SIFT_SEC_LZ4 && (flags & SIFT_SMETA_OPEN_LAZY_TOPK))
 	{
 		m->topk_stored = m->topk.len;
@@ -452,7 +437,6 @@ sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint
 
 	const SiftScopePartMapEntry *part;
 	SiftScopePartMapEntry entry;
-
 	if (sift_scope_is_native_v3(m)) return sift_v3_gidx_part(m, (uint64) gidx, part_gen, granule_id);
 	while (lo < hi)
 	{
@@ -482,7 +466,6 @@ sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScope
 	uint64		ref_off = sift_scope_l1_base(m, n);
 
 	char *owned;
-
 	wire_cur(&c, sift_scope_bytes_view(&m->l1, ref_off, n->ref_len, &owned), n->ref_len);
 	for (uint32 i = 0; i < n->nrefs; i++)
 	{
@@ -508,7 +491,6 @@ uint32
 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out)
 {
 	uint64		n = 0;
-
 	for (uint32 i = 0; i < r->l1_count; i++)
 	{
 		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &(SiftScopeL1Node) {0});
@@ -541,7 +523,6 @@ sift_bloom_add(char *bits, uint32 nblocks, int64 member)
 {
 	uint64		h = member_hash(member);
 	uint32	   *blk = (uint32 *) (bits + (uint64) ((h >> 32) % nblocks) * 32);
-
 	for (int i = 0; i < 8; i++)
 		blk[i] |= 1U << (((uint32) h * bloom_salt[i]) >> 27);
 }
@@ -662,7 +643,7 @@ bool sift_scope_key_cube_mask(const SiftScopeMeta *m, const SiftScopeL2Root *r, 
 	const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
 	SiftScopeMonthCell c;
 
-	if ((r->flags & SIFT_L2_PART_LOCAL) != 0) return sift_v3_key_cube_needs(m, sift_scope_root_ordinal(m, r), month, distinct, dim_bins, out);
+	if ((r->flags & SIFT_L2_PART_LOCAL) != 0) return sift_v3_key_cube_needs(m, sift_scope_root_ordinal(m, r), month, need.distinct, need.dim_bins, out);
 	if (month == SIFT_SCOPE_NO_MONTH)
 		return sift_scube_read_ext(m, s, (r->flags & SIFT_L2_REL_OFF) != 0 ? base : (uint64) r->all_cube_off, r->all_cube_len, need, out);
 	return month_cell(s, base + r->month_dir_off, r->nmonths, month, &c) && sift_scube_read_ext(m, s, cbase + c.cube_off, c.cube_len, need, out);
@@ -745,7 +726,7 @@ sift_scope_key_year_cube_mask(const SiftScopeMeta *m, uint32 key_ord, int32 year
 				hi;
 	uint64		pool,
 				off;
-	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_key_year_cube(m, key_ord, year, distinct, out);
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_key_year_cube(m, key_ord, year, need.distinct, out);
 	if (m->l2.len > 0)
 	{
 		SiftScopeL2Root scratch;
@@ -921,7 +902,7 @@ sift_scope_excl_cube_mask(const SiftScopeMeta *m, uint32 key_ord, int32 month, S
 	SiftScopeExclKey ek;
 	SiftScopeExclMonthCell mc;
 
-	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_cube(m, key_ord, month, distinct, out);
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_cube(m, key_ord, month, need.distinct, out);
 	if (!excl_find_key(m, key_ord, &ft, &ek))
 		return false;
 	if (month == SIFT_SCOPE_NO_MONTH)
@@ -938,7 +919,7 @@ bool sift_scope_excl_year_cube_mask(const SiftScopeMeta *m, uint32 key_ord, int3
 	SiftScopeExclKey ek;
 	SiftScopeYearCell yc;
 
-	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_year_cube(m, key_ord, year, distinct, out);
+	if (sift_v3_key_is_part_local(m, key_ord)) return sift_v3_excl_year_cube(m, key_ord, year, need.distinct, out);
 	return excl_find_key(m, key_ord, &ft, &ek) &&
 		excl_find_cell(m, ft.years_off + (uint64) ek.year_dir_off * sizeof(yc), ek.nyears, sizeof(yc),
 					   offsetof(SiftScopeYearCell, year), year, &yc) &&

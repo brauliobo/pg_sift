@@ -324,7 +324,6 @@ SIFT_BRIDGE_MAX_OLD	retired parts recorded per compaction-bridge entry (32 in co
 SIFT_BRIDGE_MAX_NEW	replacement parts recorded per compaction-bridge entry (8 in col/f2/scope/bridge.h): larger batches omit the bridge and fall back safely, the rows are the same
 SIFT_LINEAGE_MAX_EVENTS	durable compaction lineage events retained in one log part (128 in col/f2/scope/lineage.h): older events are pruned once no consumer names them and consumers beyond the window fall back to standard part refresh
 SIFT_LINEAGE_MAX_OLD	retired input parts recorded per compaction lineage event (32 in col/f2/scope/lineage.h): larger batches omit metadata-only handoff and fall back safely
-SIFT_LINEAGE_MAX_NEW	replacement output parts recorded per compaction lineage event (8 in col/f2/scope/lineage.h): larger batches omit metadata-only handoff and fall back safely
 SIFT_LINEAGE_MAX_FOLDED	folded deleted rows recorded per compaction lineage event (4096 in col/f2/scope/lineage.h): larger fold batches mark overflow and fall back to standard part refresh
 CACHE_MAX_CONTAINERS	fixed table of tracked cache parent MemoryContexts (SIFT_CACHE_MAX_KINDS + 16 in core/cachebudget.c): sizes internal O(1) accounting slots, never refuses statements
 PACER_DB_SLOTS	per-database foreground pacer slots (64 in core/maint/pacer.c): isolates per-database load tracking; hash collisions conservatively share deferral state without refusing statements
@@ -356,7 +355,6 @@ STREAM_MAX_AGGS	Inline accumulator slots per streamed arm. Wider arms use the or
 STREAM_MAX_CELLS	Linear scratch slots per arm for one fact. Wider facts use the ordinary two-level executor.
 TWO_SCOPE_MAX_DIM_FILTERS	maximum compiled scope dimension filters (16 in col/f2/agg/two_scope/int.h) for two-level scope summary execution; queries with more fall back to two_preagg with identical results
 DERIVED_LOOKUP_MAX_KEYS	maximum leading B-tree key columns (8 in col/f2/lookup/cache.h) matched into ScanKeys during derived-list lookup probes; trailing keys and WHERE quals still filter every returned tuple
-BLOOM_MAX_BYTES	maximum per-part UNIQUE Bloom filter size (col/f2/uniq/parts.c): larger parts fall back to exact key scans without refusing writes
 SIFT_HYBRID_PART_MAX_BYTES	target upper size per split output part in multi-way hybrid compaction (512 MB in col/f2/compact/compact.h): compaction policy only, rows are identical
 SIFT_L0_SLAB_ADAPT_MAX_PAGES	adaptive async L0 slab ceiling (32 MB in col/f2/l0/slab.h): slab flushes asynchronously into micro-parts before exceeding it, never refuses writes
 SIFT_PARTLIST_DELTA_MAX_DEPTH	checkpoint interval (64 delta appends in core/f2/manifest/manifest.h) before Format 2.1 log-structured manifest writes a full snapshot page: internal compaction cadence

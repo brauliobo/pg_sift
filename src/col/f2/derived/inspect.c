@@ -328,11 +328,6 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 			slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
 	}
 	data_bytes = (int64) ledger.header.total_derived_bytes;
-	if (ledger.records != NULL)
-	{
-		pfree(ledger.records);
-		pfree(ledger.blocks);
-	}
 	sift_horizon_read_unguard(index, guarded);
 	put(row, ST_FORMAT_MAJOR, Int16GetDatum(meta.common.format_major));
 	put(row, ST_FORMAT_MINOR, Int16GetDatum(meta.common.format_minor));
@@ -353,6 +348,11 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 	put_ts(row, ST_LAST_SHRINK_AT, meta.last_shrink_at);
 	if (shrink_blocked_by != NULL)
 		put_text(row, ST_SHRINK_BLOCKED_BY, shrink_blocked_by);
+	if (ledger.records != NULL)
+	{
+		pfree(ledger.records);
+		pfree(ledger.blocks);
+	}
 }
 
 typedef struct DerivedCheckCtx

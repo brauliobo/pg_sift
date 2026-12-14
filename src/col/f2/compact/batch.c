@@ -5,10 +5,12 @@
 
 #include "col/f2/compact/batch.h"
 #include "col/f2/key_sig.h"
+#include "col/f2/scope/bridge.h"
 #include "core/derived.h"
 #include "core/f2/gate.h"
 #include "core/maint/sched.h"
 #include "core/part_lock.h"
+#include "core/steps.h"
 #include "core/visibility/visibility.h"
 #include "core/wal_conflict.h"
 
@@ -34,6 +36,13 @@ sift_compact_batch_record_xform(SiftCompactBatch *b, SiftTransformDraft *draft,
 
 	if (b == NULL || draft == NULL)
 		return;
+	if (sift_f2s_bridge_needed(b->rel))
+	{
+		old = MemoryContextSwitchTo(b->xform_cx);
+		b->bridge_slots = lappend_int(b->bridge_slots, -1);
+		llast_int(b->bridge_slots) = sift_f2s_bridge_begin(b->rel, b->entry->part_id, inputs, stride, nold, outputs, nnew);
+		MemoryContextSwitchTo(old);
+	}
 	if (draft->populated)
 	{
 		draft->part_id = b->entry->part_id;
@@ -159,7 +168,13 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 void
 sift_compact_batch_end(SiftCompactBatch *b)
 {
+	SIFT_LINEAR_WALK(walk, list_length(b->bridge_slots));
 	sift_phase_visit(sift_resource_id(col_compact_publish, compact_batch_end_visits, count));
+	foreach_int(slot, b->bridge_slots)
+	{
+		SIFT_WALK_STEP(walk);
+		sift_f2s_bridge_finish(slot, b->committed);
+	}
 	if (!b->committed)
 	{
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vacuum abandon");

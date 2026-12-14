@@ -263,7 +263,6 @@ extern bool sift_fsm_queue_select(Relation rel, BlockNumber head, FullTransactio
 extern void sift_fsm_quarantine_refresh(Relation rel, Page root, const SiftFsmPageData *queue);
 extern void sift_fsm_xlog_release_own(FsmCtx *c, SiftXlog *x);
 
-/* FSM root v1/v2 upgrade paths are retired */
 extern bool sift_fsm_spill_root_slab(FsmCtx *c, SiftXlog *x, Page root, uint32 capacity);
 extern bool sift_fsm_coalesce_lists(FsmCtx *c, int target);
 extern bool sift_fsm_coalesce_window(FsmCtx *c, int target);

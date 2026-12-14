@@ -75,9 +75,9 @@ sub_ok(uint32 mask, const SiftScopeQueryNeeds *q)
 bool
 sift_scope_cube_take_out(SiftScopeCubeAcc *acc, const SiftScopeCubeAcc *sub, const SiftScopeQueryNeeds *q)
 {
-	const uint32 meas_mask = q->has_need ? (q->need.meas_mask | q->need.map_mask) : UINT32_MAX;
+	const SiftScopeNeedMask need = sift_scope_query_need_mask(q);
 
-	return sub_ok(sift_scube_sub_masked(acc, sub, meas_mask), q);
+	return sub_ok(sift_scube_sub_masked(acc, sub, need), q);
 }
 
 static inline void

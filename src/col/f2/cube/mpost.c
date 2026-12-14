@@ -5,6 +5,7 @@
  * and either delta-varint granule runs [(granule_delta, run_len - 1)] or a dense bitmap when smaller.
  * Partitions exceeding the per-partition storage budget degrade explicitly to a COARSE range fence.
  */
+#include "core/memtrack.h"
 #include "core/host.h"
 #include "core/bounds.h"
 
@@ -85,9 +86,11 @@ sift_mpost_note_coarse(SiftMpostAcc *a, uint64 part_id, int64 lo, int64 hi)
 		}
 	if (a->ncoarse == a->ccap)
 	{
-		a->ccap = a->ccap == 0 ? 8 : a->ccap * 2;
-		a->coarse = a->coarse == NULL ? MemoryContextAlloc(a->mcxt, sizeof(*a->coarse) * a->ccap) :
-			repalloc(a->coarse, sizeof(*a->coarse) * a->ccap);
+		const Size bytes = sift_alloc_grow(a->ccap * sizeof(*a->coarse),
+					((Size) a->ccap + 1) * sizeof(*a->coarse), "coarse member postings");
+
+		SIFT_REGROW_IN(a->mcxt, a->coarse, bytes);
+		a->ccap = bytes / sizeof(*a->coarse);
 	}
 	a->coarse[a->ncoarse++] = (SiftMpostCoarse) {part_id, lo, hi};
 }
@@ -516,8 +519,11 @@ sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 		}
 		if (w.nparts == w.pcap)
 		{
-			w.pcap = w.pcap ? w.pcap * 2 : 8;
-			w.parts = w.parts ? repalloc(w.parts, sizeof(*w.parts) * w.pcap) : palloc(sizeof(*w.parts) * w.pcap);
+			const Size bytes = sift_alloc_grow(w.pcap * sizeof(*w.parts),
+					((Size) w.pcap + 1) * sizeof(*w.parts), "member posting partitions");
+
+			SIFT_REGROW_IN(CurrentMemoryContext, w.parts, bytes);
+			w.pcap = bytes / sizeof(*w.parts);
 		}
 		w.parts[w.nparts++] = ps.part;
 	}

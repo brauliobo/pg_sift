@@ -123,15 +123,6 @@ hold(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
 	};
 }
 
-static void
-hold_v1(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
-{
-	SiftKeyJrnlEdit e;
-
-	kj_v1_decode_fields(kind, key, InvalidTransactionId, &e);
-	hold(index, kind, e.operation, e.domain, e.flags, e.spec, e.before_key, e.after_key, tid, attrs);
-}
-
 static int
 resolve_changes(Held *v, int n)
 {

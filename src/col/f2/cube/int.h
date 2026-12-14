@@ -29,7 +29,6 @@ static inline int
 sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 m, int64 v)
 {
 	const double *cut = bin_cut[m];
-
 	if ((sh->float_meas >> m) & 1)
 	{
 		double		d;
@@ -58,20 +57,6 @@ sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], S
 	}
 	l->zflags |= SIFT_SLA_BINS;
 	l->bin_n[sift_scube_bin_idx(sh, bin_cut, m, v)]++;
-}
-
-/* x < y for measure m of shape s: a float measure holds the bits of a float8 */
-static inline bool
-sift_scope_meas_less(const SiftScopeShape *s, uint32 m, int64 x, int64 y)
-{
-	double		dx,
-				dy;
-
-	if (!((s->float_meas >> m) & 1))
-		return x < y;
-	memcpy(&dx, &x, sizeof(dx));
-	memcpy(&dy, &y, sizeof(dy));
-	return sift_f8_cmp(dx, dy) < 0;
 }
 
 static inline void
@@ -139,7 +124,6 @@ sift_scube_leaf_merge(const SiftScopeShape *s, uint32 m, SiftScopeLeafAgg *l, ui
 {
 	const bool	dst_has = dst_rows > l->nnull,
 				src_has = src_rows > o->nnull;
-
 	if (o->zflags & SIFT_SLA_SKIP)
 	{
 		l->zflags |= SIFT_SLA_SKIP;
@@ -162,17 +146,6 @@ sift_scube_leaves_merge(const SiftScopeShape *s, SiftScopeLeafAgg *dst, uint64 d
 {
 	for (uint32 m = 0; m < s->nmeas; m++)
 		sift_scube_leaf_merge(s, m, &dst[m], dst_rows, &src[m], src_rows);
-}
-
-/* Widens the time bounds of has_time/time_min/time_max to take in [src_min, src_max] */
-static inline void
-sift_scube_time_widen(bool *has_time, int64 *time_min, int64 *time_max, int64 src_min, int64 src_max)
-{
-	if (!*has_time || src_min < *time_min)
-		*time_min = src_min;
-	if (!*has_time || src_max > *time_max)
-		*time_max = src_max;
-	*has_time = true;
 }
 
 static inline void
@@ -236,7 +209,7 @@ typedef struct SiftScopeSubLoss
 	bool		time_lost;
 } SiftScopeSubLoss;
 
-extern uint32 sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask, SiftScopeSubLoss *loss);
+extern uint32 sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeNeedMask need, SiftScopeSubLoss *loss);
 extern int sift_scube_measure_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y);
 typedef uint64 (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 extern void sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2]);
@@ -327,7 +300,6 @@ static inline SiftScopeL2ExtraTopK
 sift_root_extra(const SiftScopeL2Root *r)
 {
 	SiftScopeL2ExtraTopK x;
-
 	memcpy(&x, &r->reserved1[0], sizeof(x));
 	return x;
 }
@@ -558,7 +530,6 @@ sift_scope_merge_granules(const SiftScopeMergeJob *job)
 	if (job->nparts == 0)
 		return 0;
 	const SiftScopePartMapEntry *last = &job->parts[job->nparts - 1];
-
 	return last->base_granule_idx + last->ngranules;
 }
 

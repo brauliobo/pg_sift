@@ -737,9 +737,10 @@ open_packed(Relation rel, Page page, BlockNumber blk, uint64 part_gen, uint32 pa
 	s = &pp->slots[at];
 	if (s->off < sizeof(SiftPackedPageData) || s->off % MAXIMUM_ALIGNOF != 0 || (uint32) s->off + s->len > pp->used_end)
 		SIFT_SEG_CORRUPT(rel, part_gen, "Block %u: slot %d of the packed page lies outside its bytes.", blk, at);
-	payload = palloc(s->len);
-	memcpy(payload, SiftPageGetData(page) + s->off, s->len);
-	p = parse_part(rel, payload, s->len, blk, part_gen, s->part_id, false);
+	uint32		len;
+
+	payload = sift_pack_read(rel, s, SiftPageGetData(page) + s->off, &len);
+	p = parse_part(rel, payload, len, blk, part_gen, s->part_id, false);
 	if (!(p->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
 		SIFT_SEG_CORRUPT(rel, part_gen, "Block %u: slot %d of the packed page holds a part with a data page.", blk, at);
 	p->is_packed = true;
@@ -795,17 +796,6 @@ sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32 part_id)
 	if (d->ext_flags & SIFT_PART_EXT_REMOTE)
 		return open_remote(rel, d);
 	return open_at(rel, d->header_blk, d->part_gen, part_id, (d->flags & SIFT_PART_FLAG_PACKED_SLOT) ? (int) SIFT_PART_PACK_SLOT(d->flags) : -1);
-}
-
-char *
-sift_part_inline_image(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *len)
-{
-	SiftPart   *p = sift_part_open_desc(rel, d, part_id);
-
-	if (!(p->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM))
-		return NULL;
-	*len = p->inline_len;
-	return p->inline_payload;
 }
 
 static void

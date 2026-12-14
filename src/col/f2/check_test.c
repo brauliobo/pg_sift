@@ -184,7 +184,7 @@ sift_test_check_legacy_delvec(PG_FUNCTION_ARGS)
 		base = SiftPageGetData(BufferGetPage(dbuf)) + SIFT_PAYLOAD_OFF(entry->off);
 	}
 	hdr = (SiftDvHeaderData *) base;
-	gran = (SiftDvGranuleEntry *) (hdr + 1);
+	gran = (SiftDvGranuleEntry *) (base + sift_dv_entries_off(base));
 	if (hdr->ndirty_granules != 1 || (gran->kind & SIFT_DVG_KIND_MASK) != SIFT_DV_ARRAY16 || gran->ndead != 2)
 		elog(ERROR, "the test requires one granule with two dead rows (granules %u kind %u ndead %u len %u stream %u)",
 			 hdr->ndirty_granules, gran->kind, gran->ndead, (unsigned) entry->len, hdr->stream_len);

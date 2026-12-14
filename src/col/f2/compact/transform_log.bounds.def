@@ -43,7 +43,7 @@
     "col/f2/compact/transform_resolve.c@sift_transform_source_gens",
     "col/f2/compact/transform_resolve.c@sift_transform_to_scope_log",
     "col/f2/scope/lineage.c@attach_prepared",
-    "col/f2/scope/lineage_handoff.c@plan_handoff_map"
+    "col/f2/scope/lineage_handoff.c@sift_f2s_lineage_try_handoff"
   ],
   "windows": 1,
   "inputs": {
@@ -86,7 +86,7 @@
     "source_gens.visits": "col/f2/compact/transform_resolve.c@sift_transform_source_gens",
     "to_scope_log.visits": "col/f2/compact/transform_resolve.c@sift_transform_to_scope_log",
     "attach_prepared.visits": "col/f2/scope/lineage.c@attach_prepared",
-    "plan_handoff_map.visits": "col/f2/scope/lineage_handoff.c@plan_handoff_map"
+    "plan_handoff_map.visits": "col/f2/scope/lineage_handoff.c@sift_f2s_lineage_try_handoff"
   },
   "resources": [
     ["batch_record_xform.visits", "count", "observed", "sum", "visit", null, "report"],

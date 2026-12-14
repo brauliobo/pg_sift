@@ -342,7 +342,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_iter_next_visits:
 		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_probe_close_visits:
 		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_probe_key_at_visits:
-		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_probe_load_visits:
+		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_decode_block_visits:
 		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_probe_lower_bound_visits:
 		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_probe_member_at_visits:
 		case SIFT_RESOURCE_scope_pair_ckpt_v2_pck2_probe_ordinal_at_visits:

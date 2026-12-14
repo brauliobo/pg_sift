@@ -3764,9 +3764,8 @@ col/f2/cube/ent_month_part.c	loop*2	em_part_row em_replay_row
 col/f2/cube/ent_month_part.c	loop*3	sift_em_close_parts
 col/f2/cube/ent_month_read.c	allocate	em_seccur_load_parts
 col/f2/cube/ent_month_read.c	allocate loop	sift_em_merge_filtered_parts
-col/f2/cube/ent_month_read.c	allocate*2 loop	em_out_part_slot
 col/f2/cube/ent_month_read.c	allocate*2 loop*5	em_merge_sections_impl
-col/f2/cube/ent_month_read.c	loop	sift_scope_entity_month_cube sift_scope_entity_months
+col/f2/cube/ent_month_read.c	loop	em_out_part_slot sift_scope_entity_month_cube sift_scope_entity_months
 col/f2/cube/ent_month_read.c	loop*2	em_find_entity
 col/f2/cube/ent_month_read.c	loop*3	em_seccur_next sift_scope_entity_month_presence
 col/f2/cube/evict.c	allocate	sift_sbld_ensure_excl
@@ -3858,7 +3857,7 @@ col/f2/cube/pairmap.c	loop*2	diff_pairs pairs_repeat sift_spm_owns_key
 col/f2/cube/pairmap.c	loop*3	diff_member
 col/f2/cube/part_contrib.c	allocate	pcontrib_ensure_excl
 col/f2/cube/part_contrib.c	loop	pcw_key_span
-col/f2/cube/part_contrib.h	loop	sift_part_ids_has_multi sift_parts_allow_part_align
+col/f2/cube/part_contrib.h	loop	sift_part_ids_has_multi
 col/f2/cube/pool.c	allocate	sift_scpool_init_entries
 col/f2/cube/pool.c	allocate loop	sift_scpool_copy_blocks
 col/f2/cube/pool.c	allocate*2	append_ref
@@ -4282,13 +4281,13 @@ col/f2/par.c	loop*2	plan_span stream_partition
 col/f2/part/dyn_part.c	allocate*7 loop*4	sift_dyn_part_build_sec
 col/f2/part/dyn_part.c	loop	find_sec
 col/f2/part/format.c	allocate	move_stream_pieces open_at read_page_copy
-col/f2/part/format.c	allocate loop	open_packed part_abandon_quiet
+col/f2/part/format.c	allocate loop	part_abandon_quiet
 col/f2/part/format.c	allocate loop*2	sift_part_inline_sections
 col/f2/part/format.c	allocate*2 loop*5	write_stream
 col/f2/part/format.c	allocate*3 loop*2	parse_part sift_part_in_memory
 col/f2/part/format.c	allocate*3 loop*3	sift_part_move_tail_guarded
 col/f2/part/format.c	allocate*4 loop*2	sift_part_write
-col/f2/part/format.c	loop	extent_reserve fits_header_page part_desc write_moved_header
+col/f2/part/format.c	loop	extent_reserve fits_header_page open_packed part_desc write_moved_header
 col/f2/part/format.c	loop write	sift_part_write_header_page
 col/f2/part/format.c	loop*2	sift_part_alloc tid_envelope
 col/f2/part/format.c	loop*3	copy_stream_pieces
@@ -4299,6 +4298,8 @@ col/f2/part/idx.h	allocate loop*2	sift_part_gen_idx_init
 col/f2/part/idx.h	allocate loop*3	sift_u64_set_add
 col/f2/part/idx.h	loop	sift_u64_set_has
 col/f2/part/idx.h	loop*2	sift_part_gen_idx_find
+col/f2/part/packed.c	allocate	sift_pack_item
+col/f2/part/packed.c	allocate*2	sift_pack_read
 col/f2/part/packed.c	loop	sift_pack_fit
 col/f2/part/packed.c	loop write	sift_pack_write
 col/f2/part/pin_scan.c	allocate	pin_keep sift_f2_exc_blocks_pred sift_f2_pin_zones
@@ -4738,7 +4739,6 @@ col/f2/scope/lineage.c	allocate*2	sift_f2s_lineage_fold_add
 col/f2/scope/lineage.c	allocate*2 loop*5	sift_f2s_lineage_prune
 col/f2/scope/lineage.c	loop	collect_summary_gens sift_f2s_foreach_summary write_lineage_log
 col/f2/scope/lineage.c	loop*3	sift_f2s_lineage_has_folded
-col/f2/scope/lineage_handoff.c	allocate*2 loop	sift_f2s_lineage_try_handoff
 col/f2/scope/lineage_handoff.c	allocate*2 loop*3	rewrite_l1_section
 col/f2/scope/lineage_handoff.c	allocate*2 loop*4	rewrite_topk_section
 col/f2/scope/lineage_handoff.c	loop	copy_section_stream rewrite_l0_section

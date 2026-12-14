@@ -49,12 +49,10 @@
 
 /* Per-state flags */
 #define SIFT_XFORM_STATE_PART_FOLD		(UINT32_C(1) << 0)
-#define SIFT_XFORM_STATE_GRANULE		(UINT32_C(1) << 1)
 #define SIFT_XFORM_STATE_OVERFLOW		(UINT32_C(1) << 2)
 
 /* Correction kinds */
 #define SIFT_XFORM_CORR_SIGNED			1
-#define SIFT_XFORM_CORR_REPLACEMENT		2
 #define SIFT_XFORM_CORR_DELETE			3
 
 typedef struct SiftTransformRoot

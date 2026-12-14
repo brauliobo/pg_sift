@@ -36,8 +36,6 @@ PG_FUNCTION_INFO_V1(sift_test_f2_alloc_stream);
 PG_FUNCTION_INFO_V1(sift_test_f2_alloc_below);
 PG_FUNCTION_INFO_V1(sift_test_f2_release);
 PG_FUNCTION_INFO_V1(sift_test_f2_release_retry);
-PG_FUNCTION_INFO_V1(sift_test_f2_struct_batch);
-PG_FUNCTION_INFO_V1(sift_test_f2_wide_manifest);
 PG_FUNCTION_INFO_V1(sift_test_f2_epoch_unwind);
 PG_FUNCTION_INFO_V1(sift_test_f2_reclaim);
 PG_FUNCTION_INFO_V1(sift_test_f2_reclaim_batch);
@@ -166,70 +164,6 @@ sift_test_f2_release_retry(PG_FUNCTION_ARGS)
 	}
 	SIFT_PG_END_TRY_QUIET();
 	sift_uncommitted_guard_disarm(guard);
-	index_close(rel, NoLock);
-	PG_RETURN_VOID();
-}
-
-Datum
-sift_test_f2_struct_batch(PG_FUNCTION_ARGS)
-{
-	Relation rel = f2t_open_index(fcinfo, AccessExclusiveLock);
-	Change ch = {0};
-	BlkVec created = {0};
-	FsmCtx c;
-	SiftXlog x;
-
-	sift_mf_retire_init(&ch);
-	for (int i = 0; i <= SIFT_FSM_PAGE_CAP; i++)
-		sift_mf_retire(rel, &ch, &created, (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1}, true);
-	sift_mf_prepare_retire(rel, &ch, &created);
-	SIFT_INVARIANT(ch.retire->structural.head != InvalidBlockNumber, "the structural batch must use detached pages");
-	c = sift_fsm_ctx_open(rel);
-	x = sift_xlog_start(rel);
-	(void) sift_xlog_register(&x, c.buf0, 0);
-	sift_fsm_attach_batches(rel, &x, ch.retire, InvalidFullTransactionId);
-	sift_fsm_xlog_done(&c, &x);
-	sift_mf_commit_staged(&created);
-	sift_fsm_ctx_close(&c);
-	index_close(rel, NoLock);
-	PG_RETURN_VOID();
-}
-
-static void
-wide_manifest(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
-{
-	bool seed = *(bool *) arg;
-	int n = (SIFT_FSM_PAGE_CAP + 1) * SIFT_PARTDIR_LEAF_CAP;
-
-	sift_mf_read_leaves(rel, t, 0, t->nleaves, ch, seed ? n : 0);
-	if (seed)
-	{
-		SiftPartitionEntry empty = ch->ents[0];
-
-		SIFT_INVARIANT(ch->nents == 1 && empty.nparts == 0, "the wide manifest fixture starts with an empty index");
-		for (int i = 0; i < n; i++)
-		{
-			SiftPartitionEntry *e = &ch->ents[i];
-			uint32 lo = pg_hton32(i), hi = pg_hton32(i + 1);
-
-			*e = empty;
-			e->part_id = i + 1;
-			memcpy(e->key_lo, &lo, sizeof(lo));
-			if (i + 1 < n)
-				memcpy(e->key_hi, &hi, sizeof(hi));
-		}
-		ch->nents = n;
-		ch->d_partitions = n - 1;
-	}
-}
-
-Datum
-sift_test_f2_wide_manifest(PG_FUNCTION_ARGS)
-{
-	Relation rel = f2t_open_index(fcinfo, AccessExclusiveLock);
-	bool seed = PG_GETARG_BOOL(1);
-
-	(void) sift_mf_run_change(rel, NULL, 0, wide_manifest, &seed, NULL, false);
 	index_close(rel, NoLock);
 	PG_RETURN_VOID();
 }

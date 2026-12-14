@@ -65,7 +65,7 @@ lock_page(Relation index, BlockNumber blk, int lockmode)
 	uint16		ver = JH(page)->version & SIFT_KJ_VER_MASK;
 
 	sift_page_expect(index, page, blk, SIFT_PT_KEYJRNL, KJ_GEN, 0);
-	if (JH(page)->magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_V1 && ver != SIFT_KJ_VERSION_V2) || !sift_page_sum_ok(page))
+	if (JH(page)->magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2) || !sift_page_sum_ok(page))
 		SIFT_CORRUPT(index, "Block %u: the key journal page is damaged.", blk);
 	if (!(JH(page)->nslots == SIFT_KJ_SLOTS && SiftPageGetUsed(page) == sizeof(SiftKeyJrnlHeader)) && !slot_valid(page))
 		SIFT_CORRUPT(index, "Block %u: invalid key journal slot length.", blk);
@@ -516,12 +516,6 @@ sift_f2_journal_changed_attrs(TupleDesc desc, HeapTuple old, HeapTuple replaceme
 }
 
 void
-sift_f2_journal_hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs)
-{
-	hold_v1(index, kind, key, tid, attrs);
-}
-
-void
 sift_f2_journal_hold_edit(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
 						  uint64 spec, int64 before_key, int64 after_key, uint64 tid, uint64 attrs)
 {
@@ -576,7 +570,7 @@ fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h, bool drained)
 	bool		ok[2];
 
 	h->magic = SIFT_KJ_MAGIC;
-	h->version = sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_1 ? SIFT_KJ_VERSION_V2 : SIFT_KJ_VERSION_V1;
+	h->version = sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_1 ? SIFT_KJ_VERSION_V2 : SIFT_KJ_VERSION_LEGACY;
 	h->nslots = SIFT_KJ_SLOTS;
 	h->lineage = new_lineage();
 	h->baseline_xid = drained ? GetTopTransactionId() : InvalidTransactionId;

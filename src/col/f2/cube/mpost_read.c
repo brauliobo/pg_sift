@@ -2,11 +2,13 @@
  * col/f2/cube/mpost_read.c - validation, lookup, merge and refresh-merge for
  * partition-local physical member postings (SEC_SCOPE_MEMBER_POSTINGS, 0x0420).
  */
+#include "core/memtrack.h"
 #include "core/host.h"
 #include "core/bounds.h"
 
 #include "core/cmp.h"
 #include "col/f2/cube/mpost.h"
+#include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/wire.h"
 
 static bool
@@ -283,10 +285,7 @@ mw_copy_part_verbatim(SiftMpostWriter *w, const SiftScopeSection *src, const Sif
 	}
 	dst.block_count = w->nblocks - dst.block_first;
 	if (w->nparts == w->pcap)
-	{
-		w->pcap = w->pcap ? w->pcap * 2 : 8;
-		w->parts = w->parts ? repalloc(w->parts, sizeof(*w->parts) * w->pcap) : palloc(sizeof(*w->parts) * w->pcap);
-	}
+		w->parts = sift_scope_grow_array(w->parts, &w->pcap, sizeof(*w->parts), "member posting partitions");
 	w->parts[w->nparts++] = dst;
 }
 
@@ -362,25 +361,14 @@ sift_mpost_merge_sources(const SiftScopeMergeJob *job, SiftScopePool *out_pool, 
 	{
 		const SiftScopeMeta *m = job->src[s].meta;
 		SiftMemberPostHdr sh;
-		uint64	   *src_pids = NULL;
-		SiftScopePartMapEntry *mp_owned = NULL;
-		const SiftScopePartMapEntry *mp;
+		uint64	   *src_pids;
+		SiftScopePartMapEntry *mp;
 
 		if (m->member_postings.len == 0 || !mpost_read_hdr(&m->member_postings, &sh, NULL))
 			continue;
-		if (m->parts != NULL || m->hdr.nparts == 0)
-			mp = m->parts;
-		else
-		{
-			mp_owned = palloc(sizeof(SiftScopePartMapEntry) * m->hdr.nparts);
-			sift_scope_bytes_read(&m->partmap, 0, (uint64) m->hdr.nparts * sizeof(SiftScopePartMapEntry), mp_owned);
-			mp = mp_owned;
-		}
-		if (m->part_owner.len == (uint64) m->hdr.nparts * sizeof(uint64) && m->hdr.nparts > 0)
-		{
-			src_pids = palloc(m->part_owner.len);
-			sift_scope_bytes_read(&m->part_owner, 0, m->part_owner.len, src_pids);
-		}
+		mp = palloc_array(SiftScopePartMapEntry, m->hdr.nparts);
+		src_pids = palloc0_array(uint64, m->hdr.nparts);
+		sift_v3_copy_parts(m, mp, src_pids, NULL);
 		for (uint32 pi = 0; pi < sh.nparts; pi++)
 		{
 			SiftMemberPostPart sp;
@@ -392,37 +380,29 @@ sift_mpost_merge_sources(const SiftScopeMergeJob *job, SiftScopePool *out_pool, 
 			if (spl.spans != NULL)
 				pfree(spl.spans);
 		}
-		if (src_pids != NULL)
-			pfree(src_pids);
-		if (mp_owned != NULL)
-			pfree(mp_owned);
+		pfree(src_pids);
+		pfree(mp);
 	}
 	sift_mpost_finish_source(&acc, job->spec->source, job->parts, job->part_ids, job->nparts, out_pool, out_sec);
 	sift_mpost_close(&acc);
 }
 
 static void
-decode_meta_part(const SiftScopeMeta *m, const uint64 *pids, uint64 pid,
+decode_meta_part(const SiftScopeMeta *m, uint64 pid,
 				 const SiftMemberPostHdr *h, const SiftMemberPostPart *p, SiftMpostAcc *acc)
 {
 	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, decode_meta_part_visits, count));
-	SiftScopePartMapEntry *owned = NULL;
-	const SiftScopePartMapEntry *parts = m->parts;
-
-	if (parts == NULL && m->hdr.nparts > 0)
-	{
-		owned = palloc(sizeof(SiftScopePartMapEntry) * m->hdr.nparts);
-		sift_scope_bytes_read(&m->partmap, 0, (uint64) m->hdr.nparts * sizeof(SiftScopePartMapEntry), owned);
-		parts = owned;
-	}
+	SiftScopePartMapEntry *parts = palloc_array(SiftScopePartMapEntry, m->hdr.nparts);
+	uint64	   *pids = palloc0_array(uint64, m->hdr.nparts);
 	SiftMpostLayout pl;
 
+	sift_v3_copy_parts(m, parts, pids, NULL);
 	sift_mpost_build_layout(pid, parts, pids, m->hdr.nparts, &pl);
 	decode_part_to_acc(&m->member_postings, h, p, &pl, NULL, acc);
 	if (pl.spans != NULL)
 		pfree(pl.spans);
-	if (owned != NULL)
-		pfree(owned);
+	pfree(parts);
+	pfree(pids);
 }
 
 void
@@ -436,8 +416,6 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 	bool		has_fresh = fresh->member_postings.len > 0 && mpost_read_hdr(&fresh->member_postings, &fh, NULL);
 	uint64	   *live_pids = NULL;
 	uint32		nlive;
-	uint64	   *old_pids = NULL;
-	uint64	   *fresh_pids = NULL;
 	SiftMpostWriter w;
 
 	*out_sec = (SiftScopeSection) {0};
@@ -448,16 +426,6 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 	{
 		pfree(live_pids);
 		return;
-	}
-	if (old->part_owner.len == (uint64) old->hdr.nparts * sizeof(uint64) && old->hdr.nparts > 0)
-	{
-		old_pids = palloc(old->part_owner.len);
-		sift_scope_bytes_read(&old->part_owner, 0, old->part_owner.len, old_pids);
-	}
-	if (fresh->part_owner.len == (uint64) fresh->hdr.nparts * sizeof(uint64) && fresh->hdr.nparts > 0)
-	{
-		fresh_pids = palloc(fresh->part_owner.len);
-		sift_scope_bytes_read(&fresh->part_owner, 0, fresh->part_owner.len, fresh_pids);
 	}
 	sift_mpost_mw_init(&w, CurrentMemoryContext);
 	for (uint32 pi = 0; pi < nlive; pi++)
@@ -490,7 +458,7 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 		if (in_old && op.ngranules == new_pl.ngranules && op.part_gen_hash == new_pl.gen_hash)
 			mw_copy_part_verbatim(&w, &old->member_postings, &oh, &op, new_pl.gen_hash,
 								  new_pl.nspans > 0 ? new_pl.spans[0].global_base : 0);
-		else if (in_fresh && fp.ngranules == new_pl.ngranules && fp.part_gen_hash == new_pl.gen_hash)
+		else if (!in_old && in_fresh && fp.ngranules == new_pl.ngranules && fp.part_gen_hash == new_pl.gen_hash)
 			mw_copy_part_verbatim(&w, &fresh->member_postings, &fh, &fp, new_pl.gen_hash,
 								  new_pl.nspans > 0 ? new_pl.spans[0].global_base : 0);
 		else if (in_old || in_fresh)
@@ -502,9 +470,9 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 
 			sift_mpost_init(&acc, CurrentMemoryContext, &budget);
 			if (in_old)
-				decode_meta_part(old, old_pids, pid, &oh, &op, &acc);
+				decode_meta_part(old, pid, &oh, &op, &acc);
 			if (in_fresh)
-				decode_meta_part(fresh, fresh_pids, pid, &fh, &fp, &acc);
+				decode_meta_part(fresh, pid, &fh, &fp, &acc);
 			sift_scpool_init(&tmp_pool, CurrentMemoryContext, SIFT_SCOPE_POOL_INLINE);
 			sift_mpost_finish(&acc, job->parts, job->part_ids, job->nparts, &tmp_pool, &tmp_sec);
 			if (tmp_sec.len > 0)
@@ -533,9 +501,5 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 	if (w.nparts > 0)
 		sift_mpost_mw_serialize(&w, out_pool, out_sec);
 	sift_mpost_mw_close(&w);
-	if (old_pids != NULL)
-		pfree(old_pids);
-	if (fresh_pids != NULL)
-		pfree(fresh_pids);
 	pfree(live_pids);
 }

@@ -412,7 +412,7 @@ static void
 dirty_collect(void *arg, const SiftKeyJrnlEdit *edit)
 {
 	DirtyCollect *c = arg;
-	const bool	v2_spec = (edit->spec >> 48) == SIFT_KJ_SPEC_ENC_V1;
+	const bool	v2_spec = (edit->spec >> 48) == SIFT_KJ_SPEC_ENC_TAG;
 
 	if (edit->domain == SIFT_KJ_DOM_UNKEYED)
 	{

@@ -489,7 +489,8 @@ plan_stream_items(const ScopeKeyLayout *kl, SecPlan *sp, uint32 nsp, uint64 eff_
 			items[nitems++] = (PlanItem) {
 				.bytes = slen,
 				.slots_ptr = &sp[i].chunks,
-				.max_slots = smin
+				.max_slots = sp[i].sec.tag == SEC_SCOPE_L0_SLICE ?
+					Min(ceil_div_u64(slen, SIFT_SCOPE_CHUNK_BYTES), SIFT_SCOPE_CTREE_MAX_CHUNKS) : smin
 			};
 			nfixed += smin;
 		}
@@ -938,7 +939,7 @@ sift_scope_lz4_pack(const char *raw, uint64 len, StringInfo out)
 	if (cap > 0 && cap <= MaxAllocSize)
 	{
 		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, raw, len, packed, cap);
+		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 9, raw, len, packed, cap);
 	}
 	if (clen > 0 && clen < (Size) len)
 		appendBinaryStringInfo(out, packed, (int) clen);

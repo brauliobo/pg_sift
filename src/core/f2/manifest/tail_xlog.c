@@ -47,7 +47,7 @@ sift_part_tail_apply(Page page, const SiftXlPartTailSet *rec)
 		SiftPageSetUsed(page, sizeof(*pt));
 	}
 	else
-		SiftPageSetUsed(page, SIFT_PART_TAIL_V1_SIZE);
+		SiftPageSetUsed(page, SIFT_PART_TAIL_LEGACY_SIZE);
 	sift_page_seal(page);
 }
 
@@ -113,9 +113,9 @@ sift_part_tail_xlog_redo(XLogReaderState *r)
 	Buffer		buf;
 	XLogRedoAction act;
 
-	if (len != sizeof(SiftXlPartTailSet) && len != SIFT_XL_PART_TAIL_V1_SIZE)
+	if (len != sizeof(SiftXlPartTailSet) && len != SIFT_XL_PART_TAIL_LEGACY_SIZE)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift part tail record of %u bytes (expected %zu or %zu)",
-									  len, sizeof(SiftXlPartTailSet), SIFT_XL_PART_TAIL_V1_SIZE));
+									  len, sizeof(SiftXlPartTailSet), SIFT_XL_PART_TAIL_LEGACY_SIZE));
 	memcpy(&rec, XLogRecGetData(r), len);
 	if (rec.tail_seq == 0 || (rec.is_new && rec.gen == 0) || !sift_col_delta_anchor_sane(&rec.col_delta) ||
 		(rec.l0_bounds.flags & ~SIFT_L0B_FLAGS_KNOWN) != 0)
@@ -135,7 +135,7 @@ sift_part_tail_xlog_redo(XLogReaderState *r)
 				SiftPageGetOpaque(page)->type != SIFT_PT_PART_TAIL ||
 				SiftPageGetOpaque(page)->part_id != rec.part_id ||
 				pt->magic != SIFT_PART_TAIL_MAGIC ||
-				(pt->version != SIFT_PART_TAIL_VER && pt->version != SIFT_PART_TAIL_VER_V1))
+				(pt->version != SIFT_PART_TAIL_VER && pt->version != SIFT_PART_TAIL_VER_LEGACY))
 				SIFT_DAMAGE_OTHER_DATA(errmsg("sift part tail redo target page is invalid (part %u)", rec.part_id));
 		}
 		sift_part_tail_apply(page, &rec);
@@ -152,7 +152,7 @@ sift_part_tail_xlog_desc(StringInfo buf, XLogReaderState *r)
 	const SiftXlPartTailSet *rec = (const SiftXlPartTailSet *) XLogRecGetData(r);
 	uint32		len = XLogRecGetDataLen(r);
 
-	if (len < SIFT_XL_PART_TAIL_V1_SIZE)
+	if (len < SIFT_XL_PART_TAIL_LEGACY_SIZE)
 		appendStringInfo(buf, "short record of %u bytes", len);
 	else
 		appendStringInfo(buf, "part %u new %u seq %llu l0 %u (%u/%llu) pd %u (%u/%llu) cd %u (%u) l0b 0x%x",

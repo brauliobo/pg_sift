@@ -826,7 +826,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		sift_f2s_fuse_srcs_open(fz->h, s, fz->fs, fz->local, parts, (uint32) p->n, &gm, &srcs);
 		SIFT_INVARIANT(srcs.nsrc > 0, "scope fused build: no participant produced a summary for scope %d", fs->ord);
 		sift_f2s_obj_init(&out, sift_f2s_obj_limit());
-		merge_objects(fz, s, parts, sift_parts_allow_part_align(parts, part_ids, (uint32) p->n) ? part_ids : NULL,
+		merge_objects(fz, s, parts, part_ids,
 					  (uint32) p->n, pm, &srcs, &spec);
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
 		objs_drop(fz, s);

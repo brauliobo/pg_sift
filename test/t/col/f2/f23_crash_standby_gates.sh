@@ -162,7 +162,8 @@ END $$;
 SQL
 ) || bail "primary fixture setup failed: $out"
 
-node_clone "$p" "$s" 5 "hot_standby_feedback = on"
+node_clone "$p" "$s" 5 "hot_standby_feedback = on
+wal_receiver_status_interval = 1s"
 node_start "$s" || bail "standby start failed"
 check "standby catches up after initial fixture" catchup "$p" "$s"
 
@@ -303,6 +304,12 @@ SELECT busy FROM sift.maintain('facts_base') \g /dev/null
 SELECT busy FROM sift.maintain('facts_pa') \g /dev/null
 SELECT busy FROM sift.maintain('facts_lookup_pa') \g /dev/null
 SELECT busy FROM sift.maintain('facts_scope') \g /dev/null
+SQL
+) || bail "T3 maintenance failed: $out"
+check "T3: standby releases retired blocks before reclaim" horizon_past "$p" "$s"
+out=$(sql "$p" <<'SQL' 2>&1
+SET client_min_messages = warning;
+SET sift.standby_conflicts = off;
 SELECT sift._test_f2_reclaim('facts_base') \g /dev/null
 SELECT sift._test_f2_tail_shrink('facts_base') \g /dev/null
 SELECT sift._test_f2_reclaim('facts_scope') \g /dev/null

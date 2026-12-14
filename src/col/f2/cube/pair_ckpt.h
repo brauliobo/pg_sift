@@ -36,12 +36,6 @@ sift_pair_iter_close(SiftPairIter *it)
 		it->close(it->arg);
 }
 
-static inline bool
-sift_scope_has_member_keys(const SiftScopeMeta *m)
-{
-	return m->pair_ckpt_v2.len > 0 || m->member_keys.len > 0;
-}
-
 extern bool sift_pck2_check(const SiftScopeSection *s);
 extern bool sift_pck2_exact(const SiftScopeSection *s);
 extern uint32 sift_pck2_lookup(const SiftScopeSection *s, int64 member, int64 *keys, uint32 max);

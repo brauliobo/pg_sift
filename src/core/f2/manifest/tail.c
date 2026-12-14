@@ -50,14 +50,14 @@ sift_part_tail_page_check(Relation rel, const char *page, BlockNumber blk, uint3
 	}
 	uint32		used = SiftPageGetUsed(page);
 
-	if (used < SIFT_PART_TAIL_V1_SIZE)
+	if (used < SIFT_PART_TAIL_LEGACY_SIZE)
 		return "a partition tail page has an unexpected payload length";
 	pt = PT(page);
 	if (pt->magic != SIFT_PART_TAIL_MAGIC ||
-		(pt->version != SIFT_PART_TAIL_VER && pt->version != SIFT_PART_TAIL_VER_V1) ||
+		(pt->version != SIFT_PART_TAIL_VER && pt->version != SIFT_PART_TAIL_VER_LEGACY) ||
 		(pt->flags & ~SIFT_PART_TAIL_FLAGS_KNOWN) != 0 || pt->reserved != 0 || pt->tail_seq == 0)
 		return "a partition tail page has a header this format does not have";
-	if (used != (pt->version >= SIFT_PART_TAIL_VER ? sizeof(SiftPartTailPageData) : SIFT_PART_TAIL_V1_SIZE))
+	if (used != (pt->version >= SIFT_PART_TAIL_VER ? sizeof(SiftPartTailPageData) : SIFT_PART_TAIL_LEGACY_SIZE))
 		return "a partition tail page has an unexpected payload length";
 	if (!sift_col_delta_anchor_sane(&pt->col_delta))
 		return "a partition tail page has an invalid column delta anchor";

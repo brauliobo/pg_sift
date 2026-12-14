@@ -116,7 +116,6 @@ static SiftRowBuf *
 sink_slot_rb(Sink *s, int b)
 {
 	SiftEpochSinkSlot *sl = &s->es.items[b];
-
 	if (sl->rb == NULL)
 		sl->rb = sink_new_rb(s, s->spec);
 	return sl->rb;

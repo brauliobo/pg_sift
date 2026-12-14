@@ -387,6 +387,7 @@ typedef struct SmallPackJob
 	uint32		crc;
 	uint32		clen;
 	bool		have_crc;
+	bool		cold;
 	bool		planes;
 } SmallPackJob;
 
@@ -409,7 +410,8 @@ small_pack_one(SmallPackWindow *w, uint32 i)
 	const char *raw = jb->raw;
 	const char *zsrc = jb->l1_buf != NULL ? jb->l1_buf : raw;
 	const bool	transposed = w->nspans > 0 && sift_scope_chunk_planes(jb->scratch, zsrc, jb->start, jb->rlen, w->spans, w->nspans, true);
-	const Size	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, w->level, transposed ? jb->scratch : zsrc, jb->rlen, jb->slot, w->cap);
+	const int	level = jb->cold && transposed ? SIFT_SCOPE_PACK_LEVEL : w->level;
+	const Size	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, level, transposed ? jb->scratch : zsrc, jb->rlen, jb->slot, w->cap);
 
 	if (!jb->have_crc)
 		jb->crc = sift_crc32c(raw, jb->rlen);
@@ -520,7 +522,7 @@ sift_scope_pack_small_run(const SiftScopeSection *raw_obj, SiftScopeWrite *out,
 			const uint32 rlen = plan[c1].rlen;
 			const Size	stride = MAXALIGN(rlen);
 			const bool	delta = small_has_l1(&plan[c1], l1);
-			SmallPackJob job = {.start = plan[c1].off, .rlen = rlen};
+			SmallPackJob job = {.cold = !is_hot, .start = plan[c1].off, .rlen = rlen};
 			Size		bytes;
 			char	   *buf;
 

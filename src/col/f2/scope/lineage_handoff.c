@@ -69,7 +69,6 @@ plan_handoff_map(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sif
 				 SiftScopePartMapEntry **out_parts, uint64 **out_owners, uint32 *out_nparts, uint64 *out_total_g,
 				 uint64 *out_max_gen, uint32 **out_remap, bool *any_remapped)
 {
-	sift_phase_visit(sift_resource_id(col_compact_transform_log, plan_handoff_map_visits, count));
 	uint32		nparts = old->hdr.nparts;
 	const uint32 cap = nparts + log->nevents;
 	uint64 *owners = old->part_owner.len ? palloc_array(uint64, cap) : NULL;
@@ -469,6 +468,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 	ScopeGenerationRunV3 *runs = old->hdr.nparts ? palloc(sizeof(*runs) * old->hdr.nparts) : NULL;
 	ScopeStreamV3 *streams = nstreams ? palloc(sizeof(*streams) * nstreams) : NULL;
 	uint32		nruns = old->hdr.nparts;
+	uint32	   *next = nruns ? palloc_array(uint32, nruns) : NULL;
 	uint64		max_gen = old->hdr.max_part_gen;
 	SiftGenMap	by_gen;
 	SiftU64Set	retired_set,
@@ -483,17 +483,15 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 		sift_scope_bytes_read(&old->part_dir, runs_off0, (uint64) nruns * sizeof(*runs), runs);
 	if (nstreams > 0)
 		sift_scope_bytes_read(&old->part_dir, streams_off0, nstreams * sizeof(*streams), streams);
-	sift_f2s_gen_map_init(&by_gen, nruns + log->hdr.nevents + 4U);
+	sift_f2s_gen_map_init(&by_gen, nruns + log->nevents + 4U);
 	for (uint32 r = 0; r < nruns; r++)
 	{
 		uint32		prev;
 
 		if (runs[r].part_gen == 0)
 			continue;
-		if (sift_f2s_gen_map_find(&by_gen, runs[r].part_gen, &prev))
-			sift_f2s_gen_map_put(&by_gen, runs[r].part_gen, UINT32_MAX);
-		else
-			sift_f2s_gen_map_put(&by_gen, runs[r].part_gen, r);
+		next[r] = sift_f2s_gen_map_find(&by_gen, runs[r].part_gen, &prev) ? prev : UINT32_MAX;
+		sift_f2s_gen_map_put(&by_gen, runs[r].part_gen, r);
 	}
 	sift_u64set_init(&retired_set, Max(diff->nretired, 4U));
 	sift_u64set_init(&added_set, Max(diff->nadded, 4U));
@@ -503,7 +501,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 	for (uint32 i = 0; i < diff->nadded; i++)
 		(void) sift_u64set_add(&added_set, diff->added[i].part_gen);
 
-	for (uint16 e = 0; e < log->hdr.nevents && ok; e++)
+	for (uint32 e = 0; e < log->nevents && ok; e++)
 	{
 		const SiftLineageEvent *ev = &log->events[e];
 		uint64		pidx = nparts_dir;
@@ -511,7 +509,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 					rcnt;
 		bool		any_named = false,
 					all_named = true;
-		int			old_run[SIFT_LINEAGE_MAX_OLD];
+		uint32		head = UINT32_MAX;
 
 		pidx = v3_bsearch_part_dir(pdirs, nparts_dir, ev->hdr.part_id);
 		if (pidx == nparts_dir)
@@ -525,13 +523,10 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 			if (sift_f2s_gen_map_find(&by_gen, ev->old_parts[i].part_gen, &idx))
 			{
 				any_named = true;
-				if (idx == UINT32_MAX || idx < r0 || idx >= r0 + rcnt || runs[idx].physical_first != 0)
-					ok = false;
-				old_run[i] = (int) idx;
+				if (runs[idx].part_gen != ev->old_parts[i].part_gen) ok = false;
 			}
 			else
 			{
-				old_run[i] = -1;
 				all_named = false;
 			}
 		}
@@ -544,21 +539,36 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 			ok = false;
 			break;
 		}
-		for (uint16 i = 0; i < ev->hdr.nold; i++)
-			if (runs[old_run[i]].granule_count != ev->gran_map[i].ngranules)
+		for (uint16 i = 0; i < ev->hdr.nold && ok; i++)
+		{
+			uint32		count = 0;
+
+			uint32		r;
+
+			SIFT_INVARIANT(sift_f2s_gen_map_find(&by_gen, ev->old_parts[i].part_gen, &r), "missing handoff run");
+			while (r != UINT32_MAX)
 			{
-				ok = false;
-				break;
+				const uint32 following = next[r];
+
+				if (r < r0 || r >= r0 + rcnt || runs[r].part_gen != ev->old_parts[i].part_gen ||
+					(uint64) runs[r].physical_first + runs[r].granule_count > ev->gran_map[i].ngranules)
+				{
+					ok = false;
+					break;
+				}
+				count += runs[r].granule_count;
+				runs[r].part_gen = ev->new_parts[0].part_gen;
+				runs[r].physical_first += ev->gran_map[i].new_granule;
+				next[r] = head;
+				head = r;
+				r = following;
 			}
+			if (count != ev->gran_map[i].ngranules)
+				ok = false;
+		}
 		if (!ok)
 			break;
-		for (uint16 i = 0; i < ev->hdr.nold; i++)
-		{
-			runs[old_run[i]].part_gen = ev->new_parts[0].part_gen;
-			runs[old_run[i]].physical_first = ev->gran_map[i].new_granule;
-		}
-		sift_f2s_gen_map_put(&by_gen, ev->new_parts[0].part_gen,
-							 ev->hdr.nold == 1 ? (uint32) old_run[0] : UINT32_MAX);
+		sift_f2s_gen_map_put(&by_gen, ev->new_parts[0].part_gen, head);
 		max_gen = Max(max_gen, ev->new_parts[0].part_gen);
 		(void) sift_u64set_add(&produced_set, ev->new_parts[0].part_gen);
 	}
@@ -609,6 +619,7 @@ plan_handoff_v3(const SiftScopeMeta *old, const SiftF2PartDiff *diff, const Sift
 	sift_u64set_free(&produced_set);
 	if (pdirs != NULL) pfree(pdirs);
 	if (runs != NULL) pfree(runs);
+	if (next != NULL) pfree(next);
 	if (streams != NULL) pfree(streams);
 	return ok;
 }
@@ -659,6 +670,7 @@ sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 	const bool	is_v3 = sift_scope_is_native_v3(old);
 	StringInfoData v3_part_dir = {0};
 
+	sift_phase_visit(sift_resource_id(col_compact_transform_log, plan_handoff_map_visits, count));
 	if (is_v3)
 	{
 		new_total_g = old->hdr.total_granules;

@@ -301,7 +301,7 @@ write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
 	SiftPartBuf ev_buf = {0};
 	SiftPartBuf corr_buf = {0};
 	SiftSecInput secs[2];
-	int			nsec = 0;
+	int			nsec = 1;
 	uint64		gen = sift_manifest_new_gen(rel, 1);
 	SiftManifestScopeRef ref;
 
@@ -326,7 +326,7 @@ write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
 							 ev_buf.len - offsetof(SiftTransformEvent, seq));
 	memcpy(ev_buf.data, &hdr, sizeof(hdr));
 
-	secs[nsec++] = (SiftSecInput) {
+	secs[0] = (SiftSecInput) {
 		.tag = SEC_TRANSFORM_EVENT,
 		.flags = SIFT_SEC_FLAG_REQUIRED,
 		.data = ev_buf.data,
@@ -346,7 +346,8 @@ write_event_part(Relation rel, const SiftTransformDraft *d, uint64 seq,
 		sift_part_buf_append(&corr_buf, d->corrs, (uint64) d->ncorrections * sizeof(*d->corrs));
 		if (d->corr_payload_bytes > 0)
 			sift_part_buf_append(&corr_buf, d->corr_payload, d->corr_payload_bytes);
-		secs[nsec++] = (SiftSecInput) {
+		nsec = lengthof(secs);
+		secs[1] = (SiftSecInput) {
 			.tag = SEC_TRANSFORM_CORRECTIONS,
 			.flags = (d->flags & SIFT_XFORM_F_COMPLETE_CORR) ? SIFT_SEC_FLAG_REQUIRED : 0,
 			.data = corr_buf.data,
@@ -834,4 +835,3 @@ sift_transform_prune(Relation rel, SiftU64Set *named, uint64 min_preagg_version)
 	pfree(keep);
 	sift_transform_root_free(&rv);
 }
-

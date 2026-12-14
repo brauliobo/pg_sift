@@ -1,11 +1,5 @@
 /*
- * col/f2/cube/refresh.c - brings a summary up to date without a whole-index rebuild: after pair edits (sift_scope_refresh_dirty) and after a
- * compaction of entity parts (sift_scope_refresh_parts). This file decides what goes, assemble.c rebuilds it and writes the object.
- *
- * Pair edits: of a key whose members changed, a level-1 node goes when it may hold a changed member (its range or Bloom says so) or one of its
- * granules holds one (the zone of the granule says so); the granules of those nodes and the granules that hold a member that came in are what
- * the rebuild takes. Compaction: a node goes when one of its refs is to a retired part; the rebuild takes the granules of the new parts and the
- * other refs of those nodes. Every other node, and every key with no node that goes, is copied as bytes.
+ * col/f2/cube/refresh.c - brings a summary up to date without a whole-index rebuild.
  */
 /* check-memory: allow-allocs the arrays follow the keys, level-1 nodes and granules of one summary, which the refresh holds by design */
 #include "core/host.h"
@@ -139,7 +133,7 @@ mpost_hit_cb(void *arg, int64 member, uint32 gidx)
 	for (uint32 j = member_key_lower(c->all, c->nall, member); j < c->nall && c->all[j].member == member; j++)
 	{
 		if (c->n == c->cap)
-		{ c->cap = c->cap ? c->cap * 2 : 64; c->pairs = c->pairs ? repalloc(c->pairs, sizeof(uint64) * c->cap) : palloc(sizeof(uint64) * c->cap); }
+			c->pairs = sift_scope_grow_array(c->pairs, &c->cap, sizeof(*c->pairs), "member posting hits");
 		c->pairs[c->n++] = ((uint64) gidx << 32) | c->all[j].k;
 	}
 }

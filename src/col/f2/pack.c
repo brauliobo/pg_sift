@@ -74,7 +74,8 @@ survey_part(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d, Pa
 
 	if (!sift_part_packable(d))
 		return;
-	if (sift_part_inline_image(rel, d, (uint32) e->part_id, &len) == NULL || len > SIFT_PACKED_SLOT_MAX_BYTES)
+	len = sift_pack_item(rel, d, (uint32) e->part_id).len;
+	if (len == 0)
 		return;
 	if (*nc == *cap)
 		*cands = repalloc(*cands, (*cap *= 2) * sizeof(PackCand));
@@ -367,11 +368,8 @@ pack_bins(Relation rel, const PackCand *c, int n)
 
 	for (int i = 0; i < n; i++)
 	{
-		uint32		len;
-		char	   *image = sift_part_inline_image(rel, &c[i].d, (uint32) c[i].part_id, &len);
-
 		from_packed |= c[i].from != InvalidBlockNumber;
-		items[i] = (SiftPackItem) {.part_gen = c[i].d.part_gen,.part_id = ((const SiftPartHeaderData *) image)->part_id,.image = image,.len = (uint16) len};
+		items[i] = sift_pack_item(rel, &c[i].d, (uint32) c[i].part_id);
 	}
 	sift_manifest_require_owners(rel);
 	sift_uncommitted_guard_init(guard, rel);

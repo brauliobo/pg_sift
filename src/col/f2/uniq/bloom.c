@@ -106,7 +106,7 @@ sift_uniq_filter_begin(Relation rel, uint64 est_rows, MemoryContext cx)
 			return NULL;
 		}
 		tc = lookup_type_cache(base, TYPECACHE_HASH_EXTENDED_PROC_FINFO);
-		if (!OidIsValid(tc->hash_extended_proc_finfo.fn_oid))
+		if (tc == NULL || !OidIsValid(tc->hash_extended_proc_finfo.fn_oid))
 		{
 			pfree(b);
 			return NULL;

@@ -29,10 +29,8 @@ typedef struct SiftScopeInput
 	SiftScopeInputPart local[12];
 	bool		has_l0;
 	uint32		nparts;
-	uint32		ndistinct_parts;
 	uint32		granules;
 	uint64		first_part_id;
-	uint64		last_part_id;
 	uint64		rows;
 	uint64		pages;
 	uint64		max_gen;

@@ -217,10 +217,10 @@ check_dset_cap_and_wire(void)
 				b,
 				w;
 	StringInfoData wire;
-	uint32		id;
+	int64		id;
 
 	sift_scube_init(&a, shape);
-	for (uint32 i = 1; i <= 5; i++)
+	for (int64 i = 1; i <= 5; i++)
 		sift_scube_dset_append(&a, 0, &i, 1);
 	id = 3;
 	sift_scube_dset_append(&a, 0, &id, 1);
@@ -233,7 +233,7 @@ check_dset_cap_and_wire(void)
 	pfree(wire.data);
 	sift_scube_free(&w);
 
-	for (uint32 i = 6; i <= SIFT_SCOPE_DSET_CAP + 1; i++)
+	for (int64 i = 6; i <= SIFT_SCOPE_DSET_CAP + 1; i++)
 		sift_scube_dset_append(&a, 0, &i, 1);
 	SIFT_CHECKF(a.dset[0]->overflow && a.dset[0]->ids == NULL && sift_scube_distinct(&a, 0) == 0,
 				"exceeding SIFT_SCOPE_DSET_CAP marks overflow and frees ids");
@@ -253,7 +253,7 @@ check_dset_cap_and_wire(void)
 		dst.row_count = 10;
 		id = 1;
 		sift_scube_dset_append(&dst, 0, &id, 1);
-		sub_mask = sift_scube_sub_masked(&dst, &a, UINT32_MAX);
+		sub_mask = sift_scube_sub_masked(&dst, &a, SIFT_SCOPE_NEED_ALL);
 		SIFT_CHECKF((sub_mask & SIFT_SUB_DSETS) != 0,
 					"subtracting an overflowed dset sets SIFT_SUB_DSETS");
 		sift_scube_free(&dst);

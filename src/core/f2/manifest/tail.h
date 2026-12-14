@@ -18,7 +18,7 @@
 #include "core/xlog.h"
 
 #define SIFT_PART_TAIL_MAGIC		0x5054414CU		/* "PTAL" */
-#define SIFT_PART_TAIL_VER_V1		1
+#define SIFT_PART_TAIL_VER_LEGACY		1
 #define SIFT_PART_TAIL_VER			2
 #define SIFT_PART_TAIL_FLAGS_KNOWN	0
 
@@ -61,8 +61,8 @@ typedef struct SiftPartTailPageData
 	SiftL0Bounds		l0_bounds;
 } SiftPartTailPageData;
 
-#define SIFT_PART_TAIL_V1_SIZE		offsetof(SiftPartTailPageData, l0_bounds)
-StaticAssertDecl(SIFT_PART_TAIL_V1_SIZE == 88, "SiftPartTailPageData v1 prefix must be 88 bytes");
+#define SIFT_PART_TAIL_LEGACY_SIZE		offsetof(SiftPartTailPageData, l0_bounds)
+StaticAssertDecl(SIFT_PART_TAIL_LEGACY_SIZE == 88, "SiftPartTailPageData legacy prefix must be 88 bytes");
 StaticAssertDecl(sizeof(SiftPartTailPageData) == 208, "SiftPartTailPageData must be 208 bytes");
 StaticAssertDecl(offsetof(SiftPartTailPageData, magic) == 0, "SiftPartTailPageData.magic at 0");
 StaticAssertDecl(offsetof(SiftPartTailPageData, version) == 4, "SiftPartTailPageData.version at 4");
@@ -97,8 +97,8 @@ typedef struct SiftXlPartTailSet
 	SiftL0Bounds		l0_bounds;
 } SiftXlPartTailSet;
 
-#define SIFT_XL_PART_TAIL_V1_SIZE	offsetof(SiftXlPartTailSet, l0_bounds)
-StaticAssertDecl(SIFT_XL_PART_TAIL_V1_SIZE == 88, "SiftXlPartTailSet v1 prefix must be 88 bytes");
+#define SIFT_XL_PART_TAIL_LEGACY_SIZE	offsetof(SiftXlPartTailSet, l0_bounds)
+StaticAssertDecl(SIFT_XL_PART_TAIL_LEGACY_SIZE == 88, "SiftXlPartTailSet legacy prefix must be 88 bytes");
 StaticAssertDecl(sizeof(SiftXlPartTailSet) == 208, "SiftXlPartTailSet must be 208 bytes");
 
 struct SiftCdCoverage;

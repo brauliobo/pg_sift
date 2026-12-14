@@ -22,7 +22,6 @@ node_cmp(const void *a, const void *b)
 {
 	const NodeRec *x = a,
 			   *y = b;
-
 	if (x->pm_ord != y->pm_ord)
 		return x->pm_ord < y->pm_ord ? -1 : 1;
 	if (x->d.member_lo != y->d.member_lo)

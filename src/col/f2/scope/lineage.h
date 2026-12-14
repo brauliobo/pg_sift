@@ -17,7 +17,6 @@
 #define SIFT_LINEAGE_VERSION		1
 #define SIFT_LINEAGE_MAX_EVENTS		64
 #define SIFT_LINEAGE_MAX_OLD		32
-#define SIFT_LINEAGE_MAX_NEW		8
 #define SIFT_LINEAGE_MAX_FOLDED		4096
 
 #define SIFT_LINEAGE_F_PURE			(UINT32_C(1) << 0)	/* granule-preserving, 0 folded deletes/deltas */

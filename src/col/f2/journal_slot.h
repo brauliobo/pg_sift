@@ -59,7 +59,7 @@ slot_copy_at(SiftKeyJrnlPage *jp, int dst, int src)
 }
 
 static inline void
-kj_v1_decode_fields(uint32 kind, int64 key, TransactionId xid, SiftKeyJrnlEdit *out)
+kj_legacy_decode_fields(uint32 kind, int64 key, TransactionId xid, SiftKeyJrnlEdit *out)
 {
 	const uint32 base = sift_kj_base_kind(kind);
 	const uint32 sig = sift_kj_spec_sig(kind);
@@ -105,7 +105,7 @@ slot_decode_edit(const SiftKeyJrnlPage *jp, int i, SiftKeyJrnlEdit *out)
 	if (slot_is_v2(jp))
 		*out = slot_edits_const(jp)[i];
 	else
-		kj_v1_decode_fields(jp->rec[i].kind, jp->rec[i].key, jp->rec[i].xid, out);
+		kj_legacy_decode_fields(jp->rec[i].kind, jp->rec[i].key, jp->rec[i].xid, out);
 }
 
 static SiftKeyJrnlSummary *
@@ -153,7 +153,7 @@ slot_valid(Page page)
 	const size_t end = offsetof(SiftKeyJrnlPage, rec) + (size_t) jp->nrec * rsz +
 		(has ? sizeof(SiftKeyJrnlSummary) : 0);
 
-	return (ver == SIFT_KJ_VERSION_V1 || ver == SIFT_KJ_VERSION_V2) &&
+	return (ver == SIFT_KJ_VERSION_LEGACY || ver == SIFT_KJ_VERSION_V2) &&
 		end <= SIFT_PAGE_PAYLOAD && end == SiftPageGetUsed(page) &&
 		(has || !(jp->version & SIFT_KJ_CLEAN));
 }

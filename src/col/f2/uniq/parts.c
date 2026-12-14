@@ -36,7 +36,6 @@
 #define STALE_SLACK				4096
 #define BLOOM_BITS_PER_KEY		16
 #define BLOOM_LARGE_BITS_PER_KEY 8
-#define BLOOM_MAX_BYTES			(1024U * 1024U)
 #define BLOOM_PROBES			4
 #define UNION_BLOCK_WORDS		8		/* a block of the filter of the index is a cache line */
 #define UNION_BLOCKS_MIN		1024

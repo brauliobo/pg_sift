@@ -118,7 +118,6 @@ sift_scube_measure_cmp(const SiftScopeCubeAcc *a, uint32 m, int64 x, int64 y)
 	return is_float(a, m) ? sift_f8_cmp(bits_double(x), bits_double(y)) : SIFT_CMP3(x, y);
 }
 
-#define meas_less(a, m, x, y) sift_scope_meas_less(&(a)->shape, (m), (x), (y))
 
 bool
 sift_scope_shape_equal(const SiftScopeShape *a, const SiftScopeShape *b)
@@ -694,12 +693,14 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 }
 
 uint32
-sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask, SiftScopeSubLoss *loss)
+sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeNeedMask need, SiftScopeSubLoss *loss)
 {
 	SiftScopeCubeAcc tmp;
 	bool		copied;
 	SiftScopeShape s;
 	uint32		mask = 0;
+	const uint32 meas_mask = need.meas_mask | need.map_mask;
+	const uint16 groups = sift_need_group_mask(need, dst->shape.ndims, dst->shape.nrollups);
 
 	src = scube_align_dim_bins(dst, src, &tmp, &copied);
 	s = dst->shape;
@@ -754,7 +755,7 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 		SiftScopeDim *dd = dim_at(dst, i);
 		const SiftScopeDim *sd = dim_at(src, i);
 
-		if (dd->overflow)
+		if (!(groups & (1U << i)) || dd->overflow)
 			continue;
 		if (sd->overflow)
 			sift_sdim_overflow(dd);
@@ -779,15 +780,15 @@ sift_scube_sub_tracked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint3
 }
 
 uint32
-sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask)
+sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeNeedMask need)
 {
-	return sift_scube_sub_tracked(dst, src, meas_mask, &(SiftScopeSubLoss) {0});
+	return sift_scube_sub_tracked(dst, src, need, &(SiftScopeSubLoss) {0});
 }
 
 uint32
 sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 {
-	return sift_scube_sub_masked(dst, src, UINT32_MAX);
+	return sift_scube_sub_masked(dst, src, SIFT_SCOPE_NEED_ALL);
 }
 
 const SiftScopeGroup *

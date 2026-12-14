@@ -6,6 +6,8 @@
 #include "core/bounds.h"
 
 #include "core/cmp.h"
+#include "core/u64set.h"
+#include "core/memtrack.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/pair_ckpt.h"
 #include "col/f2/cube/probe.h"
@@ -186,6 +188,7 @@ sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, 
 		{
 			uint32		nd = st.nruns - cur_start;
 
+			SIFT_INVARIANT(st.nmembers < lengthof(st.members), "pair checkpoint block capacity");
 			st.members[st.nmembers++] = cur_member;
 			st.run_off[st.nmembers] = st.nruns;
 			if (nd != 1 || st.mults[cur_start] != 1)
@@ -203,9 +206,12 @@ sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, 
 		}
 		if (st.nruns + 1 > st.rcap)
 		{
-			st.rcap = st.rcap == 0 ? 512 : st.rcap * 2;
-			st.keys = st.keys ? repalloc(st.keys, sizeof(int64) * st.rcap) : palloc(sizeof(int64) * st.rcap);
-			st.mults = st.mults ? repalloc(st.mults, sizeof(uint64) * st.rcap) : palloc(sizeof(uint64) * st.rcap);
+			const Size bytes = sift_alloc_grow(st.rcap * sizeof(int64), ((Size) st.nruns + 1) * sizeof(int64),
+											  "pair checkpoint runs");
+
+			SIFT_REGROW(st.keys, bytes);
+			SIFT_REGROW(st.mults, bytes);
+			st.rcap = bytes / sizeof(int64);
 		}
 		st.keys[st.nruns] = run.key;
 		st.mults[st.nruns] = run.mult;
@@ -218,6 +224,7 @@ sift_pck2_write_iter(SiftScopeWrite *out, SiftPairIter *it, MemoryContext mcxt, 
 	{
 		uint32		nd = st.nruns - cur_start;
 
+		SIFT_INVARIANT(st.nmembers < lengthof(st.members), "pair checkpoint block capacity");
 		st.members[st.nmembers++] = cur_member;
 		st.run_off[st.nmembers] = st.nruns;
 		if (nd != 1 || st.mults[cur_start] != 1)
@@ -697,19 +704,14 @@ pck2_key_ord(const Pck2Probe *p, int64 key)
 }
 
 static void
-pck2_probe_load(Pck2Probe *p, uint64 blk_idx)
+pck2_decode_block(Pck2Probe *p, SiftPairBlockV2 blk, WireCur cur)
 {
-	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, pck2_probe_load_visits, count));
-	SiftPairBlockV2 blk;
-	WireCur		cur;
+	sift_phase_visit(sift_resource_id(scope_pair_ckpt_v2, pck2_decode_block_visits, count));
 	int64		cur_mem;
 	bool		singleton,
 				has_mult;
 	uint32		nords = 0;
 
-	if (p->cached_blk == blk_idx)
-		return;
-	pck2_fetch_block_bytes(p->s, &p->h, blk_idx, &blk, &p->raw_buf, &p->raw_cap, &cur);
 	cur_mem = blk.first_member;
 	singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
 	has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
@@ -732,19 +734,34 @@ pck2_probe_load(Pck2Probe *p, uint64 blk_idx)
 			k = j == 0 ? wire_unzig(wire_get_var(&cur)) : (int64) ((uint64) k + wire_get_var(&cur));
 			mult = has_mult ? wire_get_var(&cur) + 1 : 1;
 			ord = pck2_key_ord(p, k);
+			if (mult > MaxAllocSize / sizeof(uint32) - nords)
+				ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many pair checkpoint ordinals"), errhint("Reduce the number of pairs per member.")));
 			if (nords + mult > p->cached_ords_cap)
 			{
-				uint32		need = (uint32) (nords + mult);
+				const Size bytes = sift_alloc_grow(p->cached_ords_cap * sizeof(uint32),
+												  (nords + mult) * sizeof(uint32), "pair checkpoint ordinals");
 
-				p->cached_ords_cap = Max(Max(p->cached_ords_cap * 2, need), 512U);
-				p->cached_ords = p->cached_ords == NULL ? palloc(sizeof(uint32) * p->cached_ords_cap) :
-					repalloc(p->cached_ords, sizeof(uint32) * p->cached_ords_cap);
+				SIFT_REGROW(p->cached_ords, bytes);
+				p->cached_ords_cap = bytes / sizeof(uint32);
 			}
 			for (uint64 q = 0; q < mult; q++)
 				p->cached_ords[nords++] = ord;
 		}
 		p->cached_off[i + 1] = nords;
 	}
+	SIFT_INVARIANT(!cur.bad && cur.p == cur.end, "invalid pair checkpoint block");
+}
+
+static void
+pck2_probe_load(Pck2Probe *p, uint64 blk_idx)
+{
+	SiftPairBlockV2 blk;
+	WireCur		cur;
+
+	if (p->cached_blk == blk_idx)
+		return;
+	pck2_fetch_block_bytes(p->s, &p->h, blk_idx, &blk, &p->raw_buf, &p->raw_cap, &cur);
+	pck2_decode_block(p, blk, cur);
 	p->cached_blk = blk_idx;
 }
 
@@ -849,8 +866,8 @@ sift_pck2_pairmap(const SiftScopeSection *s)
 	SiftScopePairMap *pm;
 	SiftPairIter *it;
 	SiftPairRun run;
-	uint32		kcap = 64,
-				nk = 0,
+	SiftU64Set	seen;
+	uint32		nk = 0,
 				nsingle = 0;
 	int64	   *keys;
 	bool		has_cur = false;
@@ -876,27 +893,11 @@ sift_pck2_pairmap(const SiftScopeSection *s)
 	}
 	p->blk_mem_base[h.nblocks] = mem_base;
 
-	keys = palloc(sizeof(int64) * kcap);
+	sift_u64set_init(&seen, 64);
 	it = sift_pck2_iter_open(s);
 	while (sift_pair_iter_next(it, &run))
 	{
-		if (nk == kcap)
-		{
-			uint32		u = 0;
-
-			qsort(keys, nk, sizeof(int64), sift_cmp_i64);
-			for (uint32 i = 0; i < nk; i++)
-				if (u == 0 || keys[u - 1] != keys[i])
-					keys[u++] = keys[i];
-			nk = u;
-			if (nk >= kcap / 2)
-			{
-				kcap *= 2;
-				/* check-memory: allow distinct scope keys dictionary follows nkeys of one scope */
-				keys = repalloc(keys, sizeof(int64) * kcap);
-			}
-		}
-		keys[nk++] = run.key;
+		(void) sift_u64set_add(&seen, (uint64) run.key);
 		if (has_cur && run.member != cur_mem)
 		{
 			if (cur_cnt == 1)
@@ -923,16 +924,12 @@ sift_pck2_pairmap(const SiftScopeSection *s)
 		}
 	}
 	sift_pair_iter_close(it);
-	if (nk > 0)
-	{
-		uint32		u = 0;
-
-		qsort(keys, nk, sizeof(int64), sift_cmp_i64);
-		for (uint32 i = 0; i < nk; i++)
-			if (u == 0 || keys[u - 1] != keys[i])
-				keys[u++] = keys[i];
-		nk = u;
-	}
+	keys = palloc_array(int64, seen.n);
+	for (uint64 i = 0; i < seen.mask + 1; i++)
+		if ((seen.used[i / 64] >> (i % 64)) & 1)
+			keys[nk++] = (int64) seen.key[i];
+	sift_u64set_free(&seen);
+	qsort(keys, nk, sizeof(int64), sift_cmp_i64);
 	p->keys = keys;
 	p->nkeys = nk;
 	p->probe = (SiftScopePairProbe) {

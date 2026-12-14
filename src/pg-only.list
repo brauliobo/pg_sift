@@ -692,6 +692,11 @@ col/f2/compact/reorder.h
 col/f2/compact/stats_test.c
 col/f2/compact/strays.h
 col/f2/compact/tiered.c
+col/f2/compact/transform_draft.c
+col/f2/compact/transform_log.bounds.def
+col/f2/compact/transform_log.c
+col/f2/compact/transform_log.h
+col/f2/compact/transform_resolve.c
 col/f2/compact/wide.c
 col/f2/compact/wide.h
 col/f2/connect.c
@@ -723,6 +728,8 @@ col/f2/cube/ent_month_int.h
 col/f2/cube/ent_month_part.c
 col/f2/cube/ent_month_read.c
 col/f2/cube/evict.c
+col/f2/cube/extrema.h
+col/f2/cube/extrema_wire.h
 col/f2/cube/flat.bounds.def
 col/f2/cube/heap.c
 col/f2/cube/inspect.c
@@ -752,6 +759,8 @@ col/f2/cube/native_v3.c
 col/f2/cube/native_v3.h
 col/f2/cube/native_v3_read.c
 col/f2/cube/object.c
+col/f2/cube/opt_stream.c
+col/f2/cube/opt_stream.h
 col/f2/cube/overlay.c
 col/f2/cube/overlay.h
 col/f2/cube/pair_ckpt.bounds.def
@@ -893,6 +902,7 @@ col/f2/lookup/depend.c
 col/f2/lookup/deps.bounds.def
 col/f2/lookup/deps.c
 col/f2/lookup/deps.h
+col/f2/lookup/deps_v2.bounds.def
 col/f2/lookup/probe.c
 col/f2/lookup/read.c
 col/f2/lookup/sec.h
@@ -913,6 +923,9 @@ col/f2/part/agg_totals.h
 col/f2/part/dyn_part.c
 col/f2/part/format.c
 col/f2/part/format.h
+col/f2/part/granule_state.bounds.def
+col/f2/part/granule_state.c
+col/f2/part/granule_state.h
 col/f2/part/idx.h
 col/f2/part/packed.c
 col/f2/part/pin_scan.c
@@ -928,6 +941,7 @@ col/f2/part/wide.h
 col/f2/part/wide_int.h
 col/f2/part/wide_test.c
 col/f2/part/wide_write.c
+col/f2/part/wire_contract.bounds.def
 col/f2/pending.c
 col/f2/pin_win.c
 col/f2/pin_win.h
@@ -1201,6 +1215,8 @@ col/f2/track.c
 col/f2/track_test.c
 col/f2/ttl.c
 col/f2/ttl.h
+col/f2/uniq/bloom.c
+col/f2/uniq/bloom.h
 col/f2/uniq/filter.h
 col/f2/uniq/parts.c
 col/f2/uniq/parts.h
@@ -1380,6 +1396,7 @@ core/f1/store/store.c
 core/f1/store/test.c
 core/f1/store/test_am.c
 core/f1/store/test_int.h
+core/f1/tomb/dir.bounds.def
 core/f1/tomb/dv.c
 core/f1/tomb/dv.h
 core/f1/tomb/hdr.c

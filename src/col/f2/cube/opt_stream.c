@@ -283,13 +283,17 @@ flush_sub_frames(StringInfo out, StringInfoData *subs, uint32 nsub)
 }
 
 static bool
-read_sub_lens(WireCur *c, uint16 mask, uint32 n, uint64 *sub_len)
+read_sub_lens(WireCur *c, uint16 mask, uint32 n, uint64 *sub_len, uint32 capacity)
 {
 	uint32		nsub = 0;
 
 	for (uint32 i = 0; i < n; i++)
 		if ((mask >> i) & 1U)
+		{
+			if (nsub >= capacity)
+				return false;
 			sub_len[nsub++] = wire_get_var(c);
+		}
 	return !c->bad;
 }
 
@@ -404,7 +408,7 @@ sift_opt_get_dset_frame(const char *p, uint32 len, SiftScopeCubeAcc *a, uint8 ex
 	mask = wire_get_u8(&c);
 	if (c.bad || mask != expect_mask || (mask >> a->shape.ndsets) != 0)
 		return false;
-	if (!read_sub_lens(&c, mask, a->shape.ndsets, sub_len))
+	if (!read_sub_lens(&c, mask, a->shape.ndsets, sub_len, lengthof(sub_len)))
 		return false;
 	for (uint32 d = 0; d < a->shape.ndsets; d++)
 	{
@@ -745,7 +749,7 @@ sift_opt_get_group_frame(const char *p, uint32 len, SiftScopeCubeAcc *a,
 	if (wire_bin_meas != 0 && ((wire_bin_meas & ~a->shape.bin_meas) != 0))
 		return false;
 	a->shape.dim_bins = wire_bin_meas != 0 && want_dim_bins && a->shape.bin_meas != 0;
-	if (!read_sub_lens(&c, mask, n, sub_len))
+	if (!read_sub_lens(&c, mask, n, sub_len, lengthof(sub_len)))
 		return false;
 	for (uint32 i = 0; i < n; i++)
 	{

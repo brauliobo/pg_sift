@@ -418,7 +418,7 @@ extern void sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint
 extern void sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
 /* Subtracts src (a cube of rows dst holds); returns the SIFT_SUB_* bits of what dst can no longer say exactly (0: all of it) */
 extern uint32 sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src);
-extern uint32 sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask);
+extern uint32 sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeNeedMask need);
 /* The distinct ids of declared set d, and the cells of rollup r (and the rows of one of them) */
 extern uint32 sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d);
 extern const int64 *sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n);

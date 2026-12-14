@@ -121,7 +121,7 @@ sift_preagg_packed_dv(Relation index, const SiftDerivedRecord *record, const Sif
 	SiftDv	   *dv;
 	uint64		dead = 0;
 	const uint16 allowed = SIFT_DV_FLAG_ALL_SETTLED | SIFT_DV_FLAG_HAS_XMAX |
-		SIFT_DV_FLAG_SINGLE_XMAX | SIFT_DV_FLAG_RLE_XMAX;
+		SIFT_DV_FLAG_SINGLE_XMAX | SIFT_DV_FLAG_RLE_XMAX | SIFT_DV_FLAG_HAS_COV;
 
 	const bool	batch_dv = (record->link.flags & SIFT_DERIVED_BATCH_DV) != 0;
 

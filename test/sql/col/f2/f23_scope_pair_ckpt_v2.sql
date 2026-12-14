@@ -177,7 +177,7 @@ WHERE phase_id = 'scope.pair.ckpt_v2' AND unit = 'count' AND resource_id IN (
 	'mpost_refresh_merge.visits', 'spm_iter_close.visits', 'pck2_fetch_block_bytes.visits',
 	'pck2_find_block.visits',
 	'pck2_iter_close.visits', 'pck2_iter_next.visits', 'pck2_probe_close.visits',
-	'pck2_probe_key_at.visits', 'pck2_probe_load.visits', 'pck2_probe_lower_bound.visits',
+	'pck2_probe_key_at.visits', 'pck2_decode_block.visits', 'pck2_probe_lower_bound.visits',
 	'pck2_probe_member_at.visits', 'pck2_probe_ordinal_at.visits', 'route_iter_next.visits',
 	'ent_route_iter_open.visits', 'pck2_check.visits', 'pck2_iter_open.visits',
 	'pck2_lookup.visits', 'pck2_pairmap.visits', 'pck2_write_iter.visits',

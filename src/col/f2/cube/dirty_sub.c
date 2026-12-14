@@ -110,7 +110,7 @@ static uint32
 sub_cube_proj(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeSubLoss *loss, bool as_l1)
 {
 	if (!as_l1 || sift_scope_shape_equal(&dst->shape, &src->shape))
-		return sift_scube_sub_tracked(dst, src, UINT32_MAX, loss);
+		return sift_scube_sub_tracked(dst, src, SIFT_SCOPE_NEED_ALL, loss);
 	else
 	{
 		SiftScopeCubeAcc proj = *src;
@@ -119,7 +119,7 @@ sub_cube_proj(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeSubLo
 		memset(proj.dim, 0, sizeof(proj.dim));
 		memset(proj.rollup, 0, sizeof(proj.rollup));
 		memset(proj.dset, 0, sizeof(proj.dset));
-		return sift_scube_sub_tracked(dst, &proj, UINT32_MAX, loss);
+		return sift_scube_sub_tracked(dst, &proj, SIFT_SCOPE_NEED_ALL, loss);
 	}
 }
 

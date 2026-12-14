@@ -57,11 +57,7 @@ em_out_part_slot(EmOut *eo, uint64 part_id)
 		if (eo->part_ids[i] == part_id)
 			return i + 1;
 	if (eo->npart_ids == eo->cap_part_ids)
-	{
-		eo->cap_part_ids = eo->cap_part_ids == 0 ? 8 : eo->cap_part_ids * 2;
-		eo->part_ids = eo->part_ids == NULL ? palloc(sizeof(uint64) * eo->cap_part_ids) :
-			repalloc(eo->part_ids, sizeof(uint64) * eo->cap_part_ids);
-	}
+		eo->part_ids = sift_scope_grow_array(eo->part_ids, &eo->cap_part_ids, sizeof(*eo->part_ids), "entity month partitions");
 	eo->part_ids[eo->npart_ids++] = part_id;
 	return eo->npart_ids;
 }

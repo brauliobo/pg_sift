@@ -213,12 +213,13 @@ sift_v3_emit_part_dir(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec,
 	{
 		const uint64 route_len = sizeof(ScopeKeyPartRouteHdr) + (uint64) pchdr.nentries * sizeof(ScopeKeyPartEntry);
 
-		streams[nstreams++] = (ScopeStreamV3) {
+		nstreams = lengthof(streams);
+		streams[0] = (ScopeStreamV3) {
 			.raw_len = (uint32) Min(pchdr.dir_off, (uint64) UINT32_MAX),
 			.stored_len = (uint32) Min(pchdr.dir_off, (uint64) UINT32_MAX),
 			.kind = SIFT_SSTREAM_PART_CUBES
 		};
-		streams[nstreams++] = (ScopeStreamV3) {
+		streams[1] = (ScopeStreamV3) {
 			.raw_len = (uint32) Min(route_len, (uint64) UINT32_MAX),
 			.stored_len = (uint32) Min(route_len, (uint64) UINT32_MAX),
 			.kind = SIFT_SSTREAM_KEY_ROUTE

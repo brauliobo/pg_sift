@@ -2,6 +2,7 @@
 /*
  * col/f2/compact/transform_resolve.c - multi-hop compaction replay for sift_preagg and sift_scope.
  */
+#include "core/memtrack.h"
 #include "core/host.h"
 #include "core/bounds.h"
 #include "core/u64set.h"
@@ -71,10 +72,11 @@ dict_buf_push(ResolvedChain *rc, uint32 src_idx, uint16 leaf, uint16 flags,
 	sift_phase_visit(sift_resource_id(col_compact_transform_log, dict_buf_push_visits, count));
 	if (rc->ndicts == rc->dict_cap)
 	{
-		rc->dict_cap = Max(rc->dict_cap * 2, 16U);
-		rc->dicts = rc->dicts == NULL ?
-			palloc0_array(DictEntryBuf, rc->dict_cap) :
-			repalloc(rc->dicts, rc->dict_cap * sizeof(*rc->dicts));
+		const Size bytes = sift_alloc_grow(rc->dict_cap * sizeof(*rc->dicts),
+					((Size) rc->dict_cap + 1) * sizeof(*rc->dicts), "transformation dictionaries");
+
+		SIFT_REGROW_IN(CurrentMemoryContext, rc->dicts, bytes);
+		rc->dict_cap = bytes / sizeof(*rc->dicts);
 	}
 	{
 		DictEntryBuf *e = &rc->dicts[rc->ndicts++];
@@ -593,8 +595,11 @@ sift_transform_source_gens(Relation base_rel, const SiftPart *part, SiftU64Set *
 			{
 				if (qtail == qcap)
 				{
-					qcap *= 2;
-					queue = repalloc(queue, qcap * sizeof(*queue));
+					const Size bytes = sift_alloc_grow(qcap * sizeof(*queue), ((Size) qcap + 1) * sizeof(*queue),
+													  "transformation ancestors");
+
+					queue = repalloc(queue, bytes);
+					qcap = bytes / sizeof(*queue);
 				}
 				queue[qtail++] = sg;
 			}

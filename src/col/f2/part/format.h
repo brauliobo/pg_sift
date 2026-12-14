@@ -335,9 +335,6 @@ extern SiftPart *sift_part_in_memory(Relation rel, const SiftPartIn *in, SiftPar
 /* The same for a part named by its descriptor: a packed part finds its slot by the index the flags hold, a part in object storage (SIFT_PART_EXT_REMOTE) is opened from its object */
 extern SiftPart *sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32 part_id);
 
-/* The bytes of the header page payload of a part with every section inline, which a slot of a packed page keeps as they are (NULL for a part with a data page) */
-extern char *sift_part_inline_image(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *len);
-
 /* A part in object storage (col/f2/tier/host.c): the image of its header page and the reader of its stream; ERROR when the object cannot be had; the bytes [off, off + len) of the stream */
 struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
@@ -354,6 +351,8 @@ typedef struct SiftPackItem
 } SiftPackItem;
 
 /* The block of the sealed page that holds the items (at most SIFT_PACKED_MAX_SLOTS of at most SIFT_PACKED_SLOT_MAX_BYTES, all together within a page) */
+extern SiftPackItem sift_pack_item(Relation rel, const SiftPartDesc *d, uint32 part_id);
+extern char *sift_pack_read(Relation rel, const SiftPackedSlot *slot, const char *bytes, uint32 *len);
 extern BlockNumber sift_pack_write(Relation rel, const SiftPackItem *items, int n);
 
 /* sift_section_known() lives in col/f2/part/tags.h */

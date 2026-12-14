@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `7cc270528a0da41b41533f6fd21a38fad3928730f84e40d06a9025a5a10ff105`.
+Schema 1, `ae321a2fcc43ccb47f2e078c237adc833ce5f3a88b4cdd0141cb8543259fb88d`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -492,7 +492,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.compact.transform_log` | `source_gens.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_resolve.c@sift_transform_source_gens` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `to_scope_log.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_resolve.c@sift_transform_to_scope_log` | `col_compact/transform_log` |
 | `col.compact.transform_log` | `attach_prepared.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage.c@attach_prepared` | `col_compact/transform_log` |
-| `col.compact.transform_log` | `plan_handoff_map.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@plan_handoff_map` | `col_compact/transform_log` |
+| `col.compact.transform_log` | `plan_handoff_map.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@sift_f2s_lineage_try_handoff` | `col_compact/transform_log` |
 | `scope.cube.cut` | `granule_cut.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@granule_cut` | `scope_cube/cut` |
 | `scope.cube.cut` | `member_rows.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build.c@member_rows` | `scope_cube/cut` |
 | `scope.cube.cut` | `member_head.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/build_run.c@member_head` | `scope_cube/cut` |
@@ -573,7 +573,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.pair.ckpt_v2` | `pck2_iter_next.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_iter_next` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_probe_close.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_close` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_probe_key_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_key_at` | `scope_pair/ckpt_v2` |
-| `scope.pair.ckpt_v2` | `pck2_probe_load.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_load` | `scope_pair/ckpt_v2` |
+| `scope.pair.ckpt_v2` | `pck2_decode_block.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_decode_block` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_probe_lower_bound.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_lower_bound` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_probe_member_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_member_at` | `scope_pair/ckpt_v2` |
 | `scope.pair.ckpt_v2` | `pck2_probe_ordinal_at.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/pair_ckpt.c@pck2_probe_ordinal_at` | `scope_pair/ckpt_v2` |

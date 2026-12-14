@@ -1115,6 +1115,7 @@ scope.pair.ckpt_v2|mpost_refresh_merge.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|mw_copy_part_verbatim.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pair_iter_diff.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_check.visits|count|observed|scope_pair/ckpt_v2
+scope.pair.ckpt_v2|pck2_decode_block.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_fetch_block_bytes.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_find_block.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_iter_close.visits|count|observed|scope_pair/ckpt_v2
@@ -1124,7 +1125,6 @@ scope.pair.ckpt_v2|pck2_lookup.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_pairmap.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_probe_close.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_probe_key_at.visits|count|observed|scope_pair/ckpt_v2
-scope.pair.ckpt_v2|pck2_probe_load.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_probe_lower_bound.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_probe_member_at.visits|count|observed|scope_pair/ckpt_v2
 scope.pair.ckpt_v2|pck2_probe_ordinal_at.visits|count|observed|scope_pair/ckpt_v2
@@ -1303,7 +1303,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|observed|table_vacuum/rewrite
 table.visibility.pending|pending_dead.visits|count|observed|table_visibility/pending
 table.visibility.probe|pd_next.visits|count|observed|table_visibility/probe
 table.visibility.probe|pd_pages.visits|count|observed|table_visibility/probe
-(751 rows)
+(931 rows)
 SELECT count(*) AS mismatches FROM sift._test_phases()
 WHERE explanation->0 IS DISTINCT FROM jsonb_build_object(
 	'Schema Version', 1, 'Schema Digest', schema_digest, 'Operation ID', regexp_replace(phase_id, '[.][^.]+$', ''),
@@ -2063,6 +2063,7 @@ scope.pair.ckpt_v2|mpost_refresh_merge.visits|count|
 scope.pair.ckpt_v2|mw_copy_part_verbatim.visits|count|
 scope.pair.ckpt_v2|pair_iter_diff.visits|count|
 scope.pair.ckpt_v2|pck2_check.visits|count|
+scope.pair.ckpt_v2|pck2_decode_block.visits|count|
 scope.pair.ckpt_v2|pck2_fetch_block_bytes.visits|count|
 scope.pair.ckpt_v2|pck2_find_block.visits|count|
 scope.pair.ckpt_v2|pck2_iter_close.visits|count|
@@ -2072,7 +2073,6 @@ scope.pair.ckpt_v2|pck2_lookup.visits|count|
 scope.pair.ckpt_v2|pck2_pairmap.visits|count|
 scope.pair.ckpt_v2|pck2_probe_close.visits|count|
 scope.pair.ckpt_v2|pck2_probe_key_at.visits|count|
-scope.pair.ckpt_v2|pck2_probe_load.visits|count|
 scope.pair.ckpt_v2|pck2_probe_lower_bound.visits|count|
 scope.pair.ckpt_v2|pck2_probe_member_at.visits|count|
 scope.pair.ckpt_v2|pck2_probe_ordinal_at.visits|count|
@@ -2251,7 +2251,7 @@ table.vacuum.rewrite|vac_tree_node.visits|count|
 table.visibility.pending|pending_dead.visits|count|
 table.visibility.probe|pd_next.visits|count|
 table.visibility.probe|pd_pages.visits|count|
-(751 rows)
+(931 rows)
 SET sift.test_limits = 'scope_batch_granules=2,scope_batch_bytes=4,scope_pool_inline=8,tourn_k=3,topn_frontier=2,bm25_merge_inputs=3';
 SELECT resource_id, bound FROM sift._test_phases('{
 	"claim_end":3,"cursor":0,"batch_grant":5,"pool_grant":9,

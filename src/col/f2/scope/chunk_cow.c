@@ -27,7 +27,7 @@ sift_scope_cow_encode(const ScopeCowDir *dir, uint64 *len)
 	const Size	bound = sift_colz_bound(SIFT_CC_ALG_ZSTD, raw);
 	const Size	cap = bound <= MaxAllocSize - hdr ? bound : 0;
 	char	   *bytes = palloc(hdr + Max(raw, cap));
-	Size		n = cap > 0 ? sift_colz_compress(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_BULK_LEVEL,
+	Size		n = cap > 0 ? sift_colz_compress(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_PACK_LEVEL,
 											  (const char *) dir->spans, raw, bytes + hdr, cap) : 0;
 
 	memcpy(bytes, dir, hdr);

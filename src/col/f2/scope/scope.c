@@ -59,7 +59,6 @@ bool
 sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const SiftF2ScopeLayout *layout, int leaf)
 {
 	const SiftColDef *d = &store->schema->cols[leaf];
-
 	if (leaf == sc->member_leaf || leaf == sc->time_leaf || sift_f2s_key_order_leaf(store, leaf) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE)))
 		return true;
 	if (sift_f2s_map_reads(store, sc, leaf) || sift_f2s_list_reads(store, sc, leaf))
@@ -74,7 +73,6 @@ sift_f2_scope_reads_any(Relation rel, const int16 *leaves, int n)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-
 	for (int ord = 0; ord < sift_f2s_nscopes(store); ord++)
 	{
 		SiftF2ScopeCfg sc;
@@ -105,7 +103,6 @@ sift_f2_scope_keymap(Relation rel, int ord)
 {
 	Relation	heap = rel->rd_index == NULL ? rel : table_open(sift_scope_fact_oid(rel), AccessShareLock);
 	SiftKeyMap *km = sift_f2s_key_map(heap, rel, sift_scope_specs(rel)->s[ord], false);
-
 	if (heap != rel)
 		table_close(heap, NoLock);
 	return km;
@@ -118,7 +115,6 @@ sift_f2s_ready(Relation rel, const SiftF2Store *store, int ord)
 	AttrNumber	a,
 				b;
 	bool		ok = sift_f2s_supported(rel, store, ord);
-
 	if (!ok || !sift_f2s_is_table(store))
 		return ok;
 	ok = OidIsValid(sift_scope_relation_index(rel, rel, sift_scope_specs(rel)->s[ord], &pairs, &a, &b));
@@ -177,7 +173,6 @@ static void
 close_reader(SiftF2Scope *sc)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;
-
 	if (p && p->pm && p->pm->probe)
 		sift_spm_free(p->pm);
 	sift_scope_meta_close(&sc->meta);
@@ -201,7 +196,6 @@ keys_unmoved(SiftF2Scope *sc, SiftF2ScopeParts *p)
 {
 	const SiftScopeEntity e = sift_f2s_entity(p);
 	bool		unmoved = p->nfkeys > 0;
-
 	for (uint32 i = 0; unmoved && i < p->nfkeys; i++)
 	{
 		const SiftScopeL2Root *r = sift_scope_l2_find(&sc->meta, p->fkeys[i], &(SiftScopeL2Root) {0});
@@ -242,7 +236,6 @@ bridge_resolve(ScopeBridgeRead *b, uint64 gen, uint64 sig, uint32 hop, SiftPartD
 	SiftF2ScopeParts *p = b->p;
 	MemoryContext cx = GetMemoryChunkContext(p);
 	const SiftPendDelIndex *descendant_dead;
-
 	if (sift_f2s_gen_map_find(b->live, gen, &at))
 	{
 		uint32		k = b->where[2 * at];
@@ -270,7 +263,6 @@ bridge_resolve(ScopeBridgeRead *b, uint64 gen, uint64 sig, uint32 hop, SiftPartD
 	}
 	descendant_dead = from < b->dead.n ?
 		sift_pdel_idx_build(b->dead.tids + from, (int) (b->dead.n - from)) : NULL;
-
 	if (dead != NULL)
 		*dead = descendant_dead;
 	for (uint32 j = 0; j < nold; j++)

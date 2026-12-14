@@ -180,12 +180,6 @@ sift_meta_is_f21(const SiftMetaCommon *hdr)
 	return hdr->format_major == SIFT_FORMAT2_MAJOR && hdr->format_minor >= SIFT_F2_FMT_2_1;
 }
 
-static inline bool
-sift_meta_is_f23(const SiftMetaCommon *hdr)
-{
-	return hdr->format_major == SIFT_FORMAT2_MAJOR && hdr->format_minor >= SIFT_F2_FMT_2_3;
-}
-
 #define SIFT_META_CRC_FROM		offsetof(SiftMetaCommon, compat_flags)
 
 extern uint32 sift_crc32c(const void *data, Size len);

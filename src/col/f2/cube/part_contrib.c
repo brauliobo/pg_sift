@@ -38,7 +38,6 @@ static uint64
 pcontrib_single_part_id(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
 	const SiftScopeL1Node *nd;
-
 	if (r == NULL || r->l1_count == 0)
 		return 0;
 	nd = sift_scope_node_at(m, r->l1_first, &(SiftScopeL1Node) {0});
@@ -67,7 +66,6 @@ uint64
 sift_scope_part_owner_at(const SiftScopeMeta *m, uint32 i)
 {
 	uint64		pid = 0;
-
 	if (sift_scope_is_native_v3(m))
 		return sift_v3_part_owner_at(m, i);
 	if (!sift_scope_is_part_aligned(m) || i >= m->hdr.nparts)
@@ -81,7 +79,6 @@ sift_scope_part_id_in(const SiftScopePartMapEntry *parts, const uint64 *owners, 
 {
 	uint32		lo = 0,
 				span = nparts;
-
 	if (owners == NULL || span == 0)
 		return 0;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, part_id_in_visits, count));
@@ -106,7 +103,6 @@ sift_scope_granule_part_id(const SiftScopeMeta *m, uint32 gidx)
 {
 	uint32		lo = 0,
 				span;
-
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, granule_part_id_visits, count));
 	if (sift_scope_is_native_v3(m))
 		return sift_v3_granule_part_id(m, (uint64) gidx);
@@ -135,7 +131,6 @@ uint64
 sift_scope_node_part_id(const SiftScopeMeta *m, const SiftScopeL1Node *nd)
 {
 	SiftScopeGranRef refs[SIFT_SCOPE_L1_CAP];
-
 	if (!sift_scope_is_part_aligned(m) || nd == NULL || nd->nrefs == 0)
 		return 0;
 	SIFT_INVARIANT(nd->nrefs <= SIFT_SCOPE_L1_CAP, "scope part owner: node of %u refs", nd->nrefs);
@@ -148,7 +143,6 @@ sift_u64_in_sorted(const uint64 *v, uint32 n, uint64 x)
 {
 	uint32		lo = 0,
 				span = n;
-
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, u64_in_sorted_visits, count));
 	while (span > 0)
 	{
@@ -170,7 +164,6 @@ uint32
 sift_u64_sort_dedup(uint64 *v, uint32 n)
 {
 	uint32		u = 0;
-
 	if (n <= 1)
 		return n;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, u64_sort_dedup_visits, count));
@@ -190,7 +183,6 @@ sift_pcontrib_encode(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *mon
 	SiftScopePartContribBlobHdr hdr = {0};
 	const int	hdr_pos = out->len;
 	int			mark;
-
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcontrib_encode_visits, count));
 	appendBinaryStringInfo(out, (const char *) &hdr, sizeof(hdr));
 	if (all != NULL && all->row_count > 0)

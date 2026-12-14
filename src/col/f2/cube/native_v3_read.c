@@ -7,6 +7,7 @@
 
 #include "core/bounds.h"
 #include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/part_contrib.h"
 
 typedef bool (*V3BlobCb) (const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
 						  const SiftScopePartContribBlobHdr *bh, void *arg);
@@ -73,7 +74,7 @@ v3_blob_month_cube(const char *months_bytes, uint32 months_len, uint32 nmonths,
 		pos += sizeof(clen);
 		if (pos + clen > months_len)
 			return false;
-		if (by_year ? (sift_scope_year_of(mid) == want_key) : (mid == want_key))
+		if (by_year ? (sift_scope_year_of(mid) == want_key) : (want_key == SIFT_SCOPE_NO_MONTH || mid == want_key))
 		{
 			SiftScopeCubeAcc mc;
 
@@ -104,12 +105,10 @@ v3_key_cube_cb(const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
 {
 	V3CubeCtx  *ctx = arg;
 
-	if (!ctx->by_year && ctx->want == SIFT_SCOPE_NO_MONTH)
+	if (!ctx->by_year && ctx->want == SIFT_SCOPE_NO_MONTH && bh->all_len > 0)
 	{
 		SiftScopeCubeAcc c;
 
-		if (bh->all_len == 0)
-			return true;
 		if (!sift_scube_read_needs(&m->part_cubes, e->cube_off + sizeof(*bh), bh->all_len,
 								   ctx->distinct, ctx->dim_bins, &c))
 			return false;
@@ -169,7 +168,6 @@ typedef struct V3ExclCtx
 	bool	   *have_all;
 	SiftScopeMonthTable *months;
 	SiftScopeDayTable *days;
-	bool		excl_mode;
 } V3ExclCtx;
 
 static bool
@@ -178,20 +176,6 @@ v3_excl_or_days_cb(const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
 {
 	V3ExclCtx  *ctx = arg;
 
-	if (!ctx->excl_mode)
-	{
-		char	   *owned = NULL;
-		const uint64 off = e->cube_off + sizeof(*bh) + bh->all_len + bh->months_len;
-		bool		ok;
-
-		if (bh->days_len == 0)
-			return true;
-		ok = sift_l1_days_read(sift_scope_bytes_view(&m->part_cubes, off, bh->days_len, &owned),
-							   bh->days_len, ctx->days);
-		if (owned != NULL)
-			pfree(owned);
-		return ok;
-	}
 	if (bh->excl_len == 0)
 		return true;
 	{
@@ -231,17 +215,24 @@ v3_days_scan(const SiftScopeMeta *m, uint32 key_ord, bool excl_mode,
 			 SiftScopeCubeAcc *day_arr, bool *has_arr)
 {
 	SiftScopeDayTable days;
-	V3ExclCtx	ctx = {.days = &days, .excl_mode = excl_mode};
+	SiftScopeL2Root scratch;
+	const SiftScopeL2Root *r = sift_scope_root_at(m, key_ord, &scratch);
 	bool		have = false;
 
 	if (lo_day > hi_day)
 		return day_arr != NULL;
 	sift_phase_visit(sift_resource_id(scope_native_v3, days_scan_visits, count));
 	sift_sday_init(&days);
-	if (!v3_foreach_key_blob(m, key_ord, v3_excl_or_days_cb, &ctx))
+	for (uint32 i = 0; i < r->l1_count; i++)
 	{
-		sift_sday_free(&days);
-		return false;
+		SiftScopeL1Node node;
+		const SiftScopeL1Node *nd = sift_scope_node_at(m, r->l1_first + i, &node);
+
+		if (!sift_scope_fold_node_days(m, nd, excl_mode, &days))
+		{
+			sift_sday_free(&days);
+			return false;
+		}
 	}
 	for (uint32 i = 0; i < days.n; i++)
 	{
@@ -299,7 +290,7 @@ sift_v3_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, in
 static bool
 v3_collect_excl_months(const SiftScopeMeta *m, uint32 key_ord, SiftScopeMonthTable *months)
 {
-	V3ExclCtx	ctx = {.months = months, .excl_mode = true};
+	V3ExclCtx	ctx = {.months = months};
 
 	sift_smonth_init(months);
 	if (v3_foreach_key_blob(m, key_ord, v3_excl_or_days_cb, &ctx))
@@ -318,7 +309,7 @@ sift_v3_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, bool dist
 	sift_phase_visit(sift_resource_id(scope_native_v3, excl_cube_visits, count));
 	if (month == SIFT_SCOPE_NO_MONTH)
 	{
-		V3ExclCtx	ctx = {.all = out, .have_all = &have, .excl_mode = true};
+		V3ExclCtx	ctx = {.all = out, .have_all = &have};
 		const bool	ok = v3_foreach_key_blob(m, key_ord, v3_excl_or_days_cb, &ctx);
 
 		if (!ok && have)

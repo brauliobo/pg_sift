@@ -4,6 +4,7 @@
 #ifndef SIFT_COL_CUBE_MPOST_H
 #define SIFT_COL_CUBE_MPOST_H
 
+#include "core/memtrack.h"
 #include "core/bounds.h"
 #include "core/cmp.h"
 #include "col/f2/cube/int.h"
@@ -111,10 +112,7 @@ sift_mpost_mw_push_block(SiftMpostWriter *w, int64 first_member, const char *byt
 	if (len > 0)
 		sift_scpool_append(&w->data, bytes, len);
 	if (w->nblocks == w->bcap)
-	{
-		w->bcap = w->bcap ? w->bcap * 2 : 16;
-		w->blocks = w->blocks ? repalloc(w->blocks, sizeof(*w->blocks) * w->bcap) : palloc(sizeof(*w->blocks) * w->bcap);
-	}
+		w->blocks = sift_scope_grow_array(w->blocks, &w->bcap, sizeof(*w->blocks), "member posting blocks");
 	w->blocks[w->nblocks++] = blk;
 }
 

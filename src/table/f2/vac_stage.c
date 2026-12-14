@@ -185,7 +185,8 @@ sift_vac_stage(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand,
 
 	if (!sift_manifest_find_entry_ver(rel, cand->part_id, cand->key_lo, &entry, &version) || !entry.nparts)
 		return true;
-	if ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) || sift_f2s_lineage_has_consumers(rel))
+	if ((entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) || sift_f2s_lineage_has_consumers(rel) ||
+		(entry.total_dead > 0 && sift_f2s_bridge_needed(rel)))
 		return false;
 	keep = sift_spool_pool(&pool);
 	bool		compatible = vac_classify_parts(rel, &entry, target, dead_scale, &runs, keep);

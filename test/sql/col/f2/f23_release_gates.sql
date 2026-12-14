@@ -21,7 +21,6 @@ SET sift.test_limits = 'f2_granule_rows=128';
 -- Unified Cross-Track Format 2.3 Release Gate Suite (v6.0.0rc8)
 -- Generic typified fixtures ONLY: facts, dim_entities, dim_mappings, dim_pairs
 -- (4 partitions x 4 128-row granules = 2,048 rows).
--- Assertions marked "-- F23_GATE:" tighten once Phase 0 + Phase 1 land.
 -- ============================================================================
 
 CREATE FUNCTION pg_temp.except_all_parity(q text) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -226,15 +225,20 @@ SELECT sift._test_f2_tail_shrink('facts_base') \g /dev/null
 SELECT sift._test_f2_reclaim('facts_scope') \g /dev/null
 SELECT sift._test_f2_tail_shrink('facts_scope') \g /dev/null
 
--- F23_GATE: tighten scope/base BPR ceilings and assert 0 unreachable contribution bytes
--- once ScopeRootV3 / SEC_SCOPE_PART_CUBES eliminates duplicate contribution pools.
 SELECT 'g1_storage_bpr',
-       (pg_relation_size('facts_base')::numeric / 2048.0) <= 512.0 AS base_bpr_bounded,
-       (pg_relation_size('facts_scope')::numeric / 2048.0) <= 512.0 AS scope_bpr_bounded,
+       (pg_relation_size('facts_base')::numeric / 2048.0) <= 384.0 AS base_bpr_bounded,
+       (pg_relation_size('facts_scope')::numeric / 2048.0) <= 64.0 AS scope_bpr_bounded,
+       (SELECT native_v3 AND unreachable_bytes = 0 FROM sift._test_f2_scope_v3_info('facts_scope', 0)) AS reachable,
        (SELECT pending_blocks = 0 FROM sift.space('facts_base')) AS base_quarantine_clear,
        (SELECT pending_blocks = 0 FROM sift.space('facts_scope')) AS scope_quarantine_clear,
        NOT EXISTS (SELECT FROM sift.check('facts_base', true)) AS base_clean,
        NOT EXISTS (SELECT FROM sift.check('facts_scope', true)) AS scope_clean;
+
+SELECT sift._test_f2_scan_counters(true) \g /dev/null
+SELECT count(*), sum(val), avg(val), min(val), max(val) FROM facts \g /dev/null
+SELECT 'g5_clean_whole', (sift._test_f2_scan_counters(true))[4] = 0 AS zero_decodes;
+SELECT count(*), sum(val), avg(val), min(val), max(val) FROM facts WHERE member_id BETWEEN 0 AND 63 \g /dev/null
+SELECT 'g5_clean_aligned', (sift._test_f2_scan_counters(true))[4] = 0 AS zero_decodes;
 
 -- ============================================================================
 -- Gate 2: Zero cold-partition fact decodes on partition-local refresh,
@@ -389,9 +393,8 @@ WITH (base = 'facts_64_base', pairs = 'dim_pairs_64(member_id, scope_key)',
 ANALYZE dim_pairs_64, facts_64;
 
 SELECT sift._test_f2_scope_pack_stats(true) \g /dev/null
--- F23_GATE: assert zero SEC_SCOPE_DSET_STREAMS reads / decompression on scalar
--- count/sum/avg/min/max scope queries once EXTERNAL_DSETS (0x041E) lands.
-SELECT 'g3_scalar_vs_distinct_64bit',
+SELECT * FROM sift._test_f2_scope_stream_stats(true) \g /dev/null
+SELECT 'g3_scalar_64bit',
        pg_temp.except_all_parity(
          'SELECT count(*), sum(val), round(avg(val)::numeric, 6), min(val), max(val) '
          'FROM facts_64 WHERE member_id IN (SELECT member_id FROM dim_pairs_64 WHERE scope_key = 1)'
@@ -399,7 +402,10 @@ SELECT 'g3_scalar_vs_distinct_64bit',
        pg_temp.except_all_parity(
          'SELECT count(*), sum(val), round(avg(val)::numeric, 6), min(val), max(val) '
          'FROM facts_64 WHERE member_id IN (SELECT member_id FROM dim_pairs_64 WHERE scope_key = 2)'
-       ) AS neg_64bit_scalar_parity,
+       ) AS neg_64bit_scalar_parity;
+SELECT 'g3_scalar_streams', dset_stream_reads = 0, dset_stream_bytes = 0
+FROM sift._test_f2_scope_stream_stats(true);
+SELECT 'g3_distinct_64bit',
        pg_temp.except_all_parity(
          'SELECT count(DISTINCT member_id) '
          'FROM facts_64 WHERE member_id IN (SELECT member_id FROM dim_pairs_64 WHERE scope_key = 1)'
@@ -472,7 +478,6 @@ SELECT 'g5_agg_totals_and_boundary',
          'SELECT count(*), sum(val), round(avg(val)::numeric, 6), min(val), max(val) '
          'FROM facts WHERE id BETWEEN 64 AND 600'
        ) AS partial_boundary_parity;
--- F23_GATE: assert scan_counters[4] (decoded payload granules) = 0 on clean whole/granule-aligned
 -- SUM/AVG/COUNT/MIN/MAX ranges once SEC_AGG_TOTALS (0x0216) lands.
 
 -- ============================================================================
@@ -495,7 +500,7 @@ FROM sift._test_f2_preagg_refresh_stats(true);
 -- entity_id = 1 starts on etype = 't0' (A). Move it to 't_eq' (B) which produces identical outputs.
 UPDATE dim_entities SET etype = 't_eq' WHERE entity_id = 1;
 SELECT busy FROM sift.maintain('facts_lookup_pa') \g /dev/null
-SELECT 'g6b_route_a_to_b_equal',
+SELECT 'g6b_route_a_to_b_equal', base_granules_decoded = 0 AS no_decodes,
        pg_temp.except_all_parity(:'lookup_pa_q') AS equal_output_parity,
        pg_temp.derived_clean('facts_lookup_pa') AS clean
 FROM sift._test_f2_preagg_refresh_stats(true);
@@ -506,7 +511,7 @@ SELECT busy FROM sift.maintain('facts_lookup_pa') \g /dev/null
 -- F23_GATE: assert A -> B recertification updates only SEC_LOOKUP_DEPS (0 summary payload rewrites)
 -- and subsequent B edit decodes > 0 (<= 2) granules once Format 2.3 lookup recertification lands.
 SELECT 'g6b_subsequent_b_edit_invalidates',
-       base_granules_decoded >= 0 AS decoded_nonneg,
+       base_granules_decoded > 0 AS decoded,
        pg_temp.except_all_parity(:'lookup_pa_q') AS b_edit_parity,
        pg_temp.derived_clean('facts_lookup_pa') AS clean
 FROM sift._test_f2_preagg_refresh_stats(true);
@@ -578,7 +583,27 @@ SELECT 'g6e_multihop_compaction_replay',
        pg_temp.derived_clean('facts_pa', 'facts_lookup_pa') AS clean;
 
 -- 6f: 1-page-per-level DerivedRootV3 seeks (point entity query).
--- F23_GATE: assert 1-page-per-level branch seeks via DerivedRootV3 persisted separators.
+CREATE FUNCTION pg_temp.ledger_work(OUT pages bigint, OUT records bigint)
+RETURNS record AS '$libdir/pg_sift', 'sift_test_ledger_work' LANGUAGE C;
+
+CREATE FUNCTION pg_temp.v3_state(
+	regclass,
+	OUT is_v3 bool,
+	OUT levels int,
+	OUT nleaves int,
+	OUT val_ver bigint,
+	OUT val_cnt int,
+	OUT res_gen bigint,
+	OUT res_gran int
+) RETURNS record AS '$libdir/pg_sift', 'sift_test_derived_v3_state' LANGUAGE C;
+PREPARE point AS SELECT entity_id, date_trunc('month', event_day::timestamp), count(*), sum(val)
+FROM facts WHERE entity_id = 1 GROUP BY 1, 2 ORDER BY 1, 2;
+EXECUTE point \g /dev/null
+SELECT * FROM pg_temp.ledger_work() \g /dev/null
+EXECUTE point \g /dev/null
+SELECT 'g6f_seek_pages', is_v3 AND levels > 0 AND pages = levels
+FROM pg_temp.ledger_work(), pg_temp.v3_state('facts_pa');
+DEALLOCATE point;
 SELECT 'g6f_derived_point_seek',
        pg_temp.except_all_parity(
          'SELECT entity_id, date_trunc(''month'', event_day::timestamp), count(*), sum(val) '
@@ -681,7 +706,22 @@ SELECT 'g7a_extrema_repaired',
 INSERT INTO dim_pairs VALUES (9001, 1), (9002, 2);
 DELETE FROM dim_pairs WHERE member_id IN (9001, 9002);
 SELECT busy FROM sift.maintain('facts_scope') \g /dev/null
--- F23_GATE: assert pair-journal cold-backend sealed-page skipping via SIFT_F23_PAIR_JOURNAL.
+CREATE EXTENSION dblink;
+CREATE FUNCTION public.pj_work(OUT pages bigint, OUT records bigint, OUT skipped bigint)
+RETURNS record AS '$libdir/pg_sift', 'sift_test_journal_work' LANGUAGE C;
+INSERT INTO dim_pairs SELECT i, 5 FROM generate_series(2000, 6095) i;
+SELECT dblink_connect('cold', format('dbname=%L user=%L port=%L host=%L',
+    current_database(), current_user, current_setting('port'),
+    split_part(current_setting('unix_socket_directories'), ',', 1))) \g /dev/null
+SELECT dblink_exec('cold', 'SET sift.agg_force = on') \g /dev/null
+SELECT * FROM dblink('cold', 'SELECT count(*), sum(val) FROM facts
+    WHERE member_id IN (SELECT member_id FROM dim_pairs WHERE scope_key = 1)')
+    AS c(n bigint, total numeric) \gset cold_
+SELECT 'g7b_cold', count(*) = :cold_n AND sum(val) = :cold_total
+FROM facts WHERE member_id IN (SELECT member_id FROM dim_pairs WHERE scope_key = 1);
+SELECT 'g7b_sealed', skipped >= 15 AS sealed_pages_skipped
+FROM dblink('cold', 'SELECT * FROM public.pj_work()') AS w(pages bigint, records bigint, skipped bigint);
+SELECT dblink_disconnect('cold') \g /dev/null
 SELECT 'g7b_pair_journal_skip',
        pg_temp.except_all_parity(
          'SELECT kind, count(*), sum(val) FROM facts '
@@ -713,16 +753,31 @@ SET sift.format_version = '2.1';
 INSERT INTO f23_compat_t SELECT 1000 + i, i % 8, i * 5 FROM generate_series(1, 64) i;
 SELECT busy FROM sift.maintain('f23_compat_idx') \g /dev/null
 REINDEX INDEX f23_compat_idx;
--- F23_GATE: verify Format 2.0/2.1/2.2 transitional read and REINDEX upgrade to Format 2.3 (minor = 3).
 SELECT 'g8b_f21_reindex',
-       format_major = 2 AND format_minor >= 1 AS upgraded_minor,
+       format_major = 2 AND format_minor = 1 AS upgraded_minor,
+       pg_temp.except_all_parity('SELECT grp, count(*), sum(val) FROM f23_compat_t GROUP BY grp ORDER BY grp') AS reindex_parity,
+       NOT EXISTS (SELECT FROM sift.check('f23_compat_idx', true)) AS clean
+FROM sift._test_f2_meta_caps('f23_compat_idx');
+
+SET sift.format_version = '2.2';
+REINDEX INDEX f23_compat_idx;
+SELECT 'g8b_f22_reindex',
+       format_major = 2 AND format_minor = 2 AS upgraded_minor,
+       pg_temp.except_all_parity('SELECT grp, count(*), sum(val) FROM f23_compat_t GROUP BY grp ORDER BY grp') AS reindex_parity,
+       NOT EXISTS (SELECT FROM sift.check('f23_compat_idx', true)) AS clean
+FROM sift._test_f2_meta_caps('f23_compat_idx');
+
+RESET sift.format_version;
+REINDEX INDEX f23_compat_idx;
+SELECT 'g8b_f23_reindex',
+       format_major = 2 AND format_minor = 3 AS upgraded_minor,
        pg_temp.except_all_parity('SELECT grp, count(*), sum(val) FROM f23_compat_t GROUP BY grp ORDER BY grp') AS reindex_parity,
        NOT EXISTS (SELECT FROM sift.check('f23_compat_idx', true)) AS clean
 FROM sift._test_f2_meta_caps('f23_compat_idx');
 
 -- 8c: Derived index (Format 2.2 on base, Format 2.3 after rc8) REINDEX parity.
-SELECT 'g8c_derived_f22_reindex',
-       format_major = 2 AND format_minor >= 2 AS derived_minor_ge2
+SELECT 'g8c_derived_f23_reindex',
+       format_major = 2 AND format_minor = 3 AS derived_minor_f23
 FROM sift._test_f2_meta_caps('facts_pa');
 REINDEX INDEX facts_pa;
 SELECT 'g8c_derived_post_reindex',
@@ -754,6 +809,8 @@ SELECT 'g8e_corrupt_crc_reject',
 
 -- Cleanup
 RESET ALL;
+DROP FUNCTION public.pj_work();
+DROP EXTENSION dblink;
 DROP TABLE f23_corrupt_t, f23_compat_t, facts_ext, dim_pairs_ext, facts_64, dim_pairs_64,
            facts, dim_pairs, dim_mappings, dim_entities;
 DROP EXTENSION pg_sift_test, pg_sift;

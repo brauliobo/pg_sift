@@ -99,10 +99,6 @@ sift_plan_drops_ex(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
 		qsort(p->drop, p->ndrop, sizeof(uint32), u32_cmp);
 }
 
-/* ---------------------------------------------------------------------------
- * 1. A key joined: its nodes that stay and its nodes that were built again (join.c)
- * ------------------------------------------------------------------------- */
-
 static bool
 join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMeta *fresh, const SiftKeyPlan *plan,
 				uint32 o_ord, const SiftScopeL2Root *froot, bool wide, SiftJoinRefFn ref_fn, void *ref_arg)
@@ -124,10 +120,6 @@ join_key_stream(SiftEmitStream *st, const SiftRefreshJob *job, const SiftScopeMe
 	return sift_join_key_stream(st, &job->spec, plan->key, src, 2, depth, job->old->ntopk_rings, wide, false, ref_fn, ref_arg);
 }
 
-/* ---------------------------------------------------------------------------
- * 2. Level-0 slices: the live ones of the object numbered again, the rebuilt ones after them
- * ------------------------------------------------------------------------- */
-
 typedef struct SliceRank
 {
 	const uint32 *rank;
@@ -144,10 +136,6 @@ ranked_ref(void *arg, SiftScopeGranRef ref)
 		ref.slice_id = ref.slice_id < r->base ? r->rank[ref.slice_id] : r->live_old + (ref.slice_id - r->base);
 	return ref;
 }
-
-/* ---------------------------------------------------------------------------
- * 2b. Incremental O(retired) entity_month maintenance on partial compaction
- * ------------------------------------------------------------------------- */
 
 #define EM_AFFECTED_CAP			4096U
 #define EM_UNMAPPED_SCAN_MAX	1024U
@@ -682,10 +670,6 @@ refresh_partial_em(const SiftRefreshJob *job, const SiftScopeMeta *fresh, const 
 		pfree(affected);
 	return true;
 }
-
-/* ---------------------------------------------------------------------------
- * 3. The refresh
- * ------------------------------------------------------------------------- */
 
 void
 sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)

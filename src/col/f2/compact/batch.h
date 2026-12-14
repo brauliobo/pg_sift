@@ -28,6 +28,7 @@ typedef struct SiftCompactBatch
 	volatile bool committed;
 	bool		changed;
 	bool		plan_rewrites;
+	List       *bridge_slots;
 	SiftTransformDraft *xforms;
 	int			nxforms;
 	int			xforms_cap;

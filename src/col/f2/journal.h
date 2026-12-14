@@ -21,9 +21,9 @@
 #include "core/page.h"
 
 #define SIFT_KJ_MAGIC		0x4B4A524EU		/* "KJRN" */
-#define SIFT_KJ_VERSION_V1	1
+#define SIFT_KJ_VERSION_LEGACY	1
 #define SIFT_KJ_VERSION_V2	2
-#define SIFT_KJ_VERSION		SIFT_KJ_VERSION_V1
+#define SIFT_KJ_VERSION		SIFT_KJ_VERSION_LEGACY
 #define SIFT_KJ_VER_MASK	0x3FFFU
 #define SIFT_KJ_SLOTS		16
 #define SIFT_KJ_AGE_MAX		(1U << 30)		/* a record of a transaction this many ids behind is dropped: ids compare modulo 2^32 */
@@ -41,12 +41,12 @@
 #define SIFT_KJ_FL_COMPLETE			UINT16_C(4)
 #define SIFT_KJ_FL_PREDICATE_CHANGED UINT16_C(8)
 
-#define SIFT_KJ_SPEC_ENC_V1			UINT64CONST(1)
+#define SIFT_KJ_SPEC_ENC_TAG			UINT64CONST(1)
 
 static inline uint64
 sift_kj_make_spec(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
 {
-	return (SIFT_KJ_SPEC_ENC_V1 << 48) |
+	return (SIFT_KJ_SPEC_ENC_TAG << 48) |
 		((uint64) (uint16) lk_attr << 32) |
 		((uint64) (uint16) key0 << 16) |
 		(uint64) (uint16) key1;
@@ -190,7 +190,6 @@ extern void sift_f2_journal_enable(Relation heap, Relation index);
 
 /* The writes of the transaction: old is a version of a row of the table that a statement ended, att the column of the table that is the key of the index (sift_f2_journal_key); a row was inserted. Held until sift_f2_journal_flush */
 extern Oid sift_f2_journal_key(Relation heap, Relation index, AttrNumber *key);
-extern void sift_f2_journal_hold(Oid index, uint32 kind, int64 key, uint64 tid, uint64 attrs);
 extern void sift_f2_journal_hold_edit(Oid index, uint32 kind, uint8 op, uint8 domain, uint16 edit_flags,
 									  uint64 spec, int64 before_key, int64 after_key, uint64 tid, uint64 attrs);
 extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, HeapTuple old, HeapTuple replacement);

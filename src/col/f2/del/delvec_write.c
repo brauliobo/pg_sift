@@ -457,7 +457,7 @@ dv_set_meta(Relation rel, uint32 part_id, const SiftDvHeaderData *h, SiftPartDes
 		{
 			MemoryContext old = CurrentMemoryContext;
 			MemoryContext cx = AllocSetContextCreate(old, "sift dv meta", ALLOCSET_SMALL_SIZES);
-			const SiftDvGranuleEntry *ents = (const SiftDvGranuleEntry *) ((const char *) h + sizeof(SiftDvHeaderData));
+			const SiftDvGranuleEntry *ents = (const SiftDvGranuleEntry *) ((const char *) h + sift_dv_entries_off((const char *) h));
 			SiftPart   *part;
 			uint64		zlen = 0;
 			SiftZone   *zones;

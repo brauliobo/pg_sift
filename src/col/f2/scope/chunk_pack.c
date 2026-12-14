@@ -46,7 +46,6 @@ static bool
 clip_span(const ScopePlaneSpan *s, uint64 off, uint32 len, uint32 *first, uint32 *end)
 {
 	const uint64 s_off = s->off;
-
 	if (off + len <= s_off || off >= s_off + (uint64) s->nrec * s->width)
 		return false;
 	*first = off <= s_off ? 0 : (uint32) ((off - s_off + s->width - 1) / s->width);
@@ -202,7 +201,7 @@ pack_single_blob(const SiftScopeSection *raw_obj, uint64 start, uint32 rlen, uin
 		if (transposed)
 			zsrc = planes;
 	}
-	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, level, zsrc, rlen, packed, cap);
+	clen = sift_colz_compress(SIFT_CC_ALG_ZSTD, transposed && start < cold_end ? SIFT_SCOPE_PACK_LEVEL : level, zsrc, rlen, packed, cap);
 	compressed = clen > 0 && clen < (Size) rlen;
 	take = compressed ? (uint32) clen : rlen;
 	sub = (ScopeSubChunk) {.off = sizeof(nsub) + sizeof(sub),.crc = crc,
@@ -522,7 +521,7 @@ pack_aux_subs(const SiftScopeSection *raw_obj, uint64 start, uint64 raw_len,
 		return false;
 	*out_off = out->len;
 	*out_len = sift_scope_pack_or_reuse_subs(raw_obj, start, raw_len, spans, nspans,
-											 out->mark != NULL ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(raw_len), out, old_ctree,
+											 out->mark != NULL && !small_stream(raw_len) ? SIFT_SCOPE_DERIVED_LEVEL : stream_level(raw_len), out, old_ctree,
 											 old_ctree != NULL ? old_off : 0, old_ctree != NULL ? old_len : 0,
 											 old_ctree != NULL ? old_start : 0, old_ctree != NULL ? old_raw_len : 0,
 											 out_off, &patch);

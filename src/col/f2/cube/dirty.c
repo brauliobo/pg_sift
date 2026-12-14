@@ -580,6 +580,25 @@ cold_ensure_excl(SiftKeyExcl **ex, SiftScopeShape shape)
 	sift_sday_init(&(*ex)->days);
 }
 
+bool
+sift_scope_fold_node_days(const SiftScopeMeta *m, const SiftScopeL1Node *nd, bool excl, SiftScopeDayTable *days)
+{
+	const uint32 len = excl ? nd->excl_len : nd->day_len;
+	const uint32 off = excl ? nd->excl_off : nd->day_off;
+	const uint32 base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
+	char	   *owned = NULL;
+	const char *bytes;
+	bool		ok;
+
+	if (len == 0)
+		return true;
+	bytes = sift_scope_bytes_view(&m->l1, sift_scope_l1_base(m, nd) + (off - base), len, &owned);
+	ok = excl ? sift_l1_excl_fold(bytes, len, NULL, NULL, days) : sift_l1_days_read(bytes, len, days);
+	if (owned != NULL)
+		pfree(owned);
+	return ok;
+}
+
 /* Fold kept (cold) L1 nodes for partition-local refresh (full cubes when shape has no dims, else day cubes only). */
 bool
 sift_pcontrib_fold_cold_l1(const SiftScopeMeta *old, const SiftScopeL2Root *r,
@@ -627,28 +646,14 @@ sift_pcontrib_fold_cold_l1(const SiftScopeMeta *old, const SiftScopeL2Root *r,
 		}
 		else if (fold_days)
 		{
-			const uint32 base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
-			const uint64 blk_off = sift_scope_l1_base(old, nd);
-			char	   *owned = NULL;
-			bool		ok = true;
-
-			if (nd->day_len > 0 && *kept_days != NULL)
-			{
-				const char *bytes = sift_scope_bytes_view(&old->l1, blk_off + (nd->day_off - base), nd->day_len, &owned);
-
-				ok = sift_l1_days_read(bytes, nd->day_len, *kept_days);
-				if (owned != NULL) { pfree(owned); owned = NULL; }
-			}
-			if (ok && dual && nd->excl_len > 0 && kept_excl != NULL)
-			{
-				const char *bytes = sift_scope_bytes_view(&old->l1, blk_off + (nd->excl_off - base), nd->excl_len, &owned);
-
-				cold_ensure_excl(kept_excl, shape);
-				ok = sift_l1_excl_fold(bytes, nd->excl_len, NULL, NULL, &(*kept_excl)->days);
-				if (owned != NULL) pfree(owned);
-			}
-			if (!ok)
+			if (*kept_days != NULL && !sift_scope_fold_node_days(old, nd, false, *kept_days))
 				return false;
+			if (dual && nd->excl_len > 0 && kept_excl != NULL)
+			{
+				cold_ensure_excl(kept_excl, shape);
+				if (!sift_scope_fold_node_days(old, nd, true, &(*kept_excl)->days))
+					return false;
+			}
 		}
 	}
 	return true;
