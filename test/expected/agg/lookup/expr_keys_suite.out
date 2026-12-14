@@ -374,7 +374,7 @@ SELECT * FROM ls_check('initial');
 SELECT pushed(ls_stmt('twice', 3)) AS twice_pushed, pushed(ls_stmt('periods', 3)) AS periods_pushed;
  twice_pushed | periods_pushed 
 --------------+----------------
- t            | f
+ t            | t
 (1 row)
 
 -- updates and deletes of the rows between the runs: days move, rows go, prices and entities become NULL

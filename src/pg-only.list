@@ -41,6 +41,7 @@ agg/exec.c
 agg/exec/
 agg/exists_plan.c
 agg/exists_plan.h
+agg/exists_raise.c
 agg/exists_rel.c
 agg/explain.c
 agg/explain.h

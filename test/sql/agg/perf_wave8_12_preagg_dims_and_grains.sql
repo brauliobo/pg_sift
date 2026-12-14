@@ -2,7 +2,7 @@
 -- and multi-dimension breakdowns for both map-unnest (metrics.*) and array-unnest (items[]).
 -- Guards against missed preagg use when dimension columns are present in the sift_preagg key list
 -- (respecting SIFT_PREAGG_MAX_DIMS = 4).
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id         int4 PRIMARY KEY,

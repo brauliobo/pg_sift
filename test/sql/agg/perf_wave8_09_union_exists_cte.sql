@@ -2,7 +2,7 @@
 -- Reproduces the exact FALLBACK_PG pattern where a multi-referenced UNION ALL CTE
 -- has an EXISTS (SELECT * FROM LATERAL (... jsonb_to_recordset(...) LEFT JOIN LATERAL (... LIMIT 1)))
 -- in each arm's WHERE clause.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE dim_b (
     id      int4 PRIMARY KEY,

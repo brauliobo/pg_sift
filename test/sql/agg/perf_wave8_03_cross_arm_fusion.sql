@@ -1,7 +1,7 @@
 -- Capability #3: Single-pass multi-expansion scan (cross-arm fusion).
 -- Sibling branches scanning the same sift_col index + predicate (map jsonb_each
 -- and array jsonb_to_recordset) fuse into one shared scan with 100% parity.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id          int4 NOT NULL,

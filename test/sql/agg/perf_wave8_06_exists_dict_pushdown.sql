@@ -1,6 +1,6 @@
 -- Capability #6: Dictionary-code semi-join & EXISTS pushdown (including inside
 -- multi-referenced CTEs that previously refused inlining and fell back to Seq Scan).
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE dim_b (
     code    text PRIMARY KEY,

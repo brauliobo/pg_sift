@@ -3,7 +3,7 @@
 --    (no "ERROR: btree index keys must be ordered by attribute").
 -- 2) Batched deduplicated & sorted B-tree probing + query-wide shared lookup cache
 --    across sibling aggregate nodes with 100% parity.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 -- Lookup table large enough to trigger lazy B-tree probing (LAZY_MIN_TUPLES = 1000, LAZY_MIN_PAGES = 16)
 CREATE TEMP TABLE dim_b (

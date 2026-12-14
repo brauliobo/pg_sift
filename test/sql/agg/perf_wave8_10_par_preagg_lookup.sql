@@ -1,7 +1,7 @@
 -- Wave 2B: Parallel CREATE INDEX / REINDEX on a granule-level sift_preagg with list_lookup.
 -- Reproduces the parallel build ledger-record under-allocation crash when a base sift_col
 -- has >= 2 parts (multiple granules) and a derived granularity='granule' sift_preagg uses list_lookup.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 DROP SCHEMA IF EXISTS sift_pw8_10 CASCADE;
 CREATE SCHEMA sift_pw8_10;

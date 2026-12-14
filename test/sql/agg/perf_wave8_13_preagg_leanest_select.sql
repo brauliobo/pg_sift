@@ -2,7 +2,7 @@
 -- Creates a wider 6-dim sift_preagg FIRST (lower OID) and a leaner 3-dim sift_preagg SECOND
 -- (higher OID), and verifies that queries needing fewer dims pick the leaner index while
 -- wider queries pick the wider index, both with 100% parity.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id         int4 PRIMARY KEY,

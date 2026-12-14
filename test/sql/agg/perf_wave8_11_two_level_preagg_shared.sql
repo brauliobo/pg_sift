@@ -1,7 +1,7 @@
 -- Wave 2C: Multi-arm Sift Two-Level Aggregate over a granule-level sift_preagg.
 -- Verifies that 3 rollup arms (overall / lvl1 / lvl2) over the same sift_preagg
 -- achieve 100% parity AND reuse preagg granules cleanly (no missed preagg).
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id         int4 PRIMARY KEY,

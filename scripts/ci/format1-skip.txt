@@ -212,3 +212,6 @@ installcheck-agg/plan/q1d_algebraic_rollups
 installcheck-agg/plan/q1c_partition_planning
 # Two-level lateral CTE suite asserts Format 2 Scope Route plans.
 installcheck-agg/two_level_optional_lateral_cte
+# Wave 8 derived sift_preagg / sift_proj and Format 2 cross-arm fusion tests.
+installcheck-agg/perf_wave8_01_hybrid_preagg installcheck-agg/perf_wave8_02_post_preagg_rollup installcheck-agg/perf_wave8_03_cross_arm_fusion installcheck-agg/perf_wave8_05_plan_cache
+installcheck-agg/perf_wave8_10_par_preagg_lookup installcheck-agg/perf_wave8_11_two_level_preagg_shared installcheck-agg/perf_wave8_12_preagg_dims_and_grains installcheck-agg/perf_wave8_13_preagg_leanest_select

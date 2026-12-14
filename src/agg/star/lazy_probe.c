@@ -849,6 +849,7 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 			{
 				if (lz->memo[at].row == UINT32_MAX)
 				{
+					Assert(npending < SIFT_VEC_LEN);
 					pending_row[npending] = r;
 					pending_slot[npending++] = at;
 				}
@@ -873,6 +874,7 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 					lz->memo[at].key.ival[k] = ivals[k];
 			}
 			lz->memo_used++;
+			Assert(nunique < SIFT_VEC_LEN && npending < SIFT_VEC_LEN);
 			unique_slots[nunique++] = at;
 			pending_row[npending] = r;
 			pending_slot[npending++] = at;
@@ -893,7 +895,10 @@ sift_star_lazy_probe(SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 			if (shared_lookup(lz, d, ent->hash, ivals, svals, &row_id))
 				lz->memo[slot].row = row_id;
 			else
+			{
+				Assert(nuncached < SIFT_VEC_LEN);
 				uncached[nuncached++] = slot;
+			}
 		}
 
 		for (uint32 u = 0; u < nuncached; u++)

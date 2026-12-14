@@ -1,7 +1,7 @@
 -- Capability #8: Pre-ordered output & WindowAgg sort elision.
 -- Emitting Sift Aggregate tuples directly in WindowAgg partition/order sequence
 -- elides redundant Sort nodes while preserving 100% parity.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id          int4 NOT NULL,

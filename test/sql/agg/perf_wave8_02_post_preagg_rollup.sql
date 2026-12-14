@@ -1,7 +1,7 @@
 -- Capability #2: Post-preagg rollup for joined & array-expanded entity dimensions.
 -- Reads per-entity cells from sift_preagg first, then joins/expands dim_a
 -- attributes or tags on the aggregated cells rather than bypassing preagg.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE dim_a (
     id      int4 PRIMARY KEY,

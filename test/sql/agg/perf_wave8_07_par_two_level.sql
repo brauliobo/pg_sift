@@ -1,7 +1,7 @@
 -- Capability #7: Parallel Sift Two-Level Aggregate partitioned by entity key.
 -- Verifies parallel two-level unnest streaming achieves 100% parity against
 -- serial Sift and native PostgreSQL.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id          int4 PRIMARY KEY,

@@ -1,7 +1,7 @@
 -- Capability #1: Hybrid interior/boundary sift_preagg execution.
 -- Full-month interior spans read sift_preagg; partial leading/trailing boundary
 -- dates scan raw sift_col granules and merge with 100% parity.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id          int4 NOT NULL,

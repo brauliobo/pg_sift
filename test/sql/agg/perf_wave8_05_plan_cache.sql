@@ -1,7 +1,7 @@
 -- Capability #5: Single-Buffer-Check manifest & derived-ledger planning cache.
 -- Repeated planning of queries against facts_col + derived indexes must stay O(1)
 -- in planning buffer hits on warm cache and invalidate immediately on DML.
-CREATE EXTENSION IF NOT EXISTS pg_sift;
+SET client_min_messages = warning;
 
 CREATE TEMP TABLE facts (
     id          int4 NOT NULL,
