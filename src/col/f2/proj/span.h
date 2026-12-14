@@ -28,7 +28,10 @@ sift_proj_spans_set(SiftProjSpans *s, const uint32 (*span)[2], int n, uint32 ngr
 	if (s->extra != NULL)
 		pfree(s->extra);
 	s->extra = extra;
-	memcpy(s->extra != NULL ? s->extra : s->span, span, n * sizeof(s->span[0]));
+	if (extra != NULL)
+		memcpy(extra, span, (size_t) n * sizeof(s->span[0]));
+	else if (n > 0)
+		memcpy(s->span, span, (size_t) n * sizeof(s->span[0]));
 	s->n = n;
 	s->at = 0;
 	s->next = n > 0 ? span[0][0] : 0;

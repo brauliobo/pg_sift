@@ -1549,8 +1549,8 @@ bm25/iter.c	allocate*2	andnot_cursor op_cursor
 bm25/iter.c	allocate*2 loop	leaf_cursor seg_cursor
 bm25/iter.c	allocate*9 loop	iter_begin
 bm25/iter.c	loop	bridge_page_mask iter_filter_seek iter_merge_wbuf iter_next_page iter_phrase_groups iter_start_at mask_or sift_iter_end sift_iter_next
-bm25/iter.c	loop*2	filter_page_mask iter_load_sb phrases_filter
-bm25/iter.c	loop*3	iter_find_sb
+bm25/iter.c	loop*2	filter_page_mask phrases_filter
+bm25/iter.c	loop*3	iter_find_sb iter_load_sb
 bm25/iter.c	loop*6	iter_merge
 bm25/kernels/avx2.c	callback	bm25_accum_avx2 bm25_sel_avx2 lut max_merge_avx2 prune_gt_avx2 select_gt_avx2
 bm25/kernels/avx2.c	callback loop	sift_kern_expand_pdep sift_kern_vm_pext
@@ -1602,7 +1602,7 @@ bm25/phrase.c	callback loop	phrase_seek
 bm25/phrase.c	loop	doc_leaf_score doc_pass doc_score pages_below phrase_match2 phrases_hold sift_plan_eval_doc
 bm25/phrase.c	loop*2	pos_gallop
 bm25/phrase.c	loop*4	phrase_match
-bm25/phrase.c	loop*6	phrase_group
+bm25/phrase.c	loop*7	phrase_group
 bm25/planner/attr.c	allocate	int8_blob
 bm25/planner/attr.c	allocate loop*2	qual_test
 bm25/planner/attr.c	loop*2	include_col scan_semi_tests

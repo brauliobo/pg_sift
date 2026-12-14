@@ -52,21 +52,32 @@ BEGIN
         PERFORM dblink_send_query('m', format('SELECT busy FROM sift.maintain(%L)', target));
         LOOP
             WITH locks AS MATERIALIZED (SELECT * FROM pg_locks)
-            SELECT count(DISTINCT c.objid), count(DISTINCT c.pid), count(DISTINCT r.pid)
-            INTO held, participants, locked
+            SELECT count(DISTINCT c.objid), count(DISTINCT c.pid)
+            INTO held, participants
             FROM locks c JOIN locks g USING (pid)
-            LEFT JOIN locks r ON r.pid = c.pid AND r.relation = target AND r.granted AND r.mode = 'RowExclusiveLock'
             WHERE c.locktype = 'advisory' AND c.classid = target AND c.granted AND c.mode = 'ExclusiveLock'
               AND g.locktype = 'advisory' AND g.classid = 0 AND g.objid = gate AND NOT g.granted;
-            IF n > 1 AND locked <> participants THEN
-                RAISE EXCEPTION 'compaction reached the gate without a partition worker lock';
-            END IF;
             EXIT WHEN held = n AND participants = n;
             IF dblink_is_busy('m') = 0 THEN
                 PERFORM * FROM dblink_get_result('m') AS r(busy bool);
                 RAISE EXCEPTION 'only % of % partitions reached the compaction gate', held, n;
             END IF;
         END LOOP;
+        -- Check RowExclusiveLock on a fresh snapshot once all participants are parked at the gate:
+        -- GetLockStatusData() reads fastpath relation locks before the main lock table, so a worker
+        -- that acquires both during one scan can show advisory locks without its fastpath lock yet.
+        IF n > 1 THEN
+            WITH locks AS MATERIALIZED (SELECT * FROM pg_locks)
+            SELECT count(DISTINCT c.pid), count(DISTINCT r.pid)
+            INTO participants, locked
+            FROM locks c JOIN locks g USING (pid)
+            LEFT JOIN locks r ON r.pid = c.pid AND r.relation = target AND r.granted AND r.mode = 'RowExclusiveLock'
+            WHERE c.locktype = 'advisory' AND c.classid = target AND c.granted AND c.mode = 'ExclusiveLock'
+              AND g.locktype = 'advisory' AND g.classid = 0 AND g.objid = gate AND NOT g.granted;
+            IF locked <> participants THEN
+                RAISE EXCEPTION 'compaction reached the gate without a partition worker lock';
+            END IF;
+        END IF;
         EXIT WHEN n = 1 OR as_table OR attempt = 2;
         PERFORM pg_cancel_backend(coordinator);
         BEGIN

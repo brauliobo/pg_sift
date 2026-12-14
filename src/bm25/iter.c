@@ -606,11 +606,17 @@ iter_load_sb(SiftMatchIter *it)
 		iter_merge_wbuf(it, sb);
 		it->next_sb = sb + 1;
 		it->plan->stats.sb_scanned++;
-		if (it->pages[0] | it->pages[1] | it->pages[2] | it->pages[3])
 		{
-			it->sb = sb;
-			it->page = 0;
-			return true;
+			uint64		any = 0;
+
+			for (int wd = 0; wd < SIFT_PAGEMASK_WORDS; wd++)
+				any |= it->pages[wd];
+			if (any)
+			{
+				it->sb = sb;
+				it->page = 0;
+				return true;
+			}
 		}
 	}
 	return false;

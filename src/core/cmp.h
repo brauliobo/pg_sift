@@ -422,7 +422,7 @@ sift_find_name(const char *const *names, int n, const char *name)
  *   NAME_push(T *a, size_t n, T x, CTX_T ctx) -> places x at a[n] and sifts up (caller increments its count)
  */
 #define SIFT_DEFINE_HEAP(NAME, T, CTX_T, BEFORE) \
-static inline void \
+static inline void __attribute__((unused)) \
 NAME##_sift_up(T *a, size_t i, CTX_T ctx) \
 { \
 	T			x = a[i]; \
@@ -434,7 +434,7 @@ NAME##_sift_up(T *a, size_t i, CTX_T ctx) \
 	a[i] = x; \
 } \
 \
-static inline void \
+static inline void __attribute__((unused)) \
 NAME##_sift_down(T *a, size_t i, size_t n, CTX_T ctx) \
 { \
 	T			x = a[i]; \
@@ -453,14 +453,14 @@ NAME##_sift_down(T *a, size_t i, size_t n, CTX_T ctx) \
 	a[i] = x; \
 } \
 \
-static inline void \
+static inline void __attribute__((unused)) \
 NAME##_heapify(T *a, size_t n, CTX_T ctx) \
 { \
 	for (size_t i = n / 2; i-- > 0;) \
 		NAME##_sift_down(a, i, n, ctx); \
 } \
 \
-static inline void \
+static inline void __attribute__((unused)) \
 NAME##_push(T *a, size_t n, T x, CTX_T ctx) \
 { \
 	a[n] = x; \

@@ -33,7 +33,7 @@ static void
 merge_runs(Relation rel, FsmMerge *merge)
 {
 	sift_phase_visit(sift_resource_id(core_fsm_reclaim, merge_runs_visits, count));
-	SiftExtent	a, b, run = {0};
+	SiftExtent	a = {0}, b = {0}, run = {0};
 	bool		has_a, has_b;
 
 	tuplesort_performsort(merge->listed);

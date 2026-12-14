@@ -357,7 +357,10 @@ scope_text(const char *text, Oid host, const SiftNameChange *c)
 		changed |= follow_host(c, host, &s->fk);
 		changed |= follow_scope_rel(c, host, &s->rel);
 		if (s->joined != NULL)
-			changed |= follow_scope_rel(c, host, s->joined) | follow_scope_rel(c, host, s->via);
+		{
+			changed |= follow_scope_rel(c, host, s->joined);
+			changed |= follow_scope_rel(c, host, s->via);
+		}
 		foreach(lc, s->cols)
 		{
 			char	   *col = lfirst(lc);

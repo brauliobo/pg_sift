@@ -11,6 +11,7 @@
 #include "access/table.h"
 #include "catalog/index.h"
 #include "catalog/pg_constraint.h"
+#include "common/percentrepl.h"
 #include "funcapi.h"
 #include "nodes/parsenodes.h"
 #include "nodes/plannodes.h"
@@ -885,7 +886,7 @@ sift_col_index_choices(PG_FUNCTION_ARGS)
 		v[4] = f->row->typical[0] ? CStringGetTextDatum(f->row->typical) : (Datum) 0;
 		nulls[4] = f->row->typical[0] == '\0';
 		v[5] = CStringGetTextDatum(f->row->why);
-		v[6] = CStringGetTextDatum(psprintf(f->row->off, name, name));
+		v[6] = CStringGetTextDatum(replace_percent_placeholders(f->row->off, "off", "s", name));
 		v[7] = CStringGetTextDatum(f->row->id);
 		v[8] = CStringGetTextDatum(f->row->doc);
 		tuplestore_putvalues(((ReturnSetInfo *) fcinfo->resultinfo)->setResult, ((ReturnSetInfo *) fcinfo->resultinfo)->setDesc, v, nulls);
@@ -931,7 +932,7 @@ sift_help(PG_FUNCTION_ARGS)
 	for (int i = 0; i < lengthof(sift_msg_rows); i++)
 	{
 		const SiftMsgRow *r = &sift_msg_rows[i];
-		const char *cells[] = {r->id, r->kind, r->level, r->message, r->detail, r->hint, r->decision, r->why, r->off[0] ? psprintf(r->off, "<index>", "<index>") : "", r->doc};
+		const char *cells[] = {r->id, r->kind, r->level, r->message, r->detail, r->hint, r->decision, r->why, r->off[0] ? replace_percent_placeholders(r->off, "off", "s", "<index>") : "", r->doc};
 
 		if (!all && strcmp(r->id, slug) != 0)
 			continue;

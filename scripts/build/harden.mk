@@ -24,7 +24,7 @@ sift_cc_opts = $(shell i=0; { for f in $(1); do i=$$((i + 1)); { echo 'int main(
 	echo "$$i $$f"; } & done; wait; } | sort -n | cut -d' ' -f2-)
 
 SIFT_HARDEN_CFLAGS := -fstack-protector-strong -fstack-clash-protection -fstrict-flex-arrays=3 -Wvla -Walloca -Warray-bounds=2 -Wstringop-overflow=4 \
-	-Wformat=2 -Werror=format-security -Wundef -Wimplicit-fallthrough -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers
+	-Wformat=2 -Werror=format-security -Wundef -Wimplicit-fallthrough -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-clobbered
 # the memory-safety warnings of GCC 12+ that report no false positive on this tree (a new one is a bug: fix the lifetime, not the warning)
 SIFT_HARDEN_CFLAGS += -Wdangling-pointer=2 -Wuse-after-free=3 -Wformat-overflow=2 -Walloc-size-larger-than=1073741824
 ifeq ($(shell uname -m),x86_64)

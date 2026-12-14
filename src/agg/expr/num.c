@@ -198,8 +198,10 @@ static inline bool
 factor_value(const Fac *f, uint32 r, int64 *out)
 {
 	int64		t;
+	bool		ovf = __builtin_mul_overflow(f->m, f->x[r], &t);
 
-	return __builtin_mul_overflow(f->m, f->x[r], &t) | __builtin_add_overflow(t, f->k, out);
+	ovf |= __builtin_add_overflow(t, f->k, out);
+	return ovf;
 }
 
 /* the product of the factors (and of the vector pre) of each row in int64; false when an operation of any row leaves it */

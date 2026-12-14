@@ -157,8 +157,9 @@ extern char *pnstrdup(const char *s, Size len);
 extern MemoryContext GetMemoryChunkContext(void *p);
 extern void sq_mem_init(void);
 
-/* glibc only has strlcpy since 2.38 */
+/* glibc only has strlcpy since 2.38; macOS SDK defines it as a macro in secure/_string.h */
 extern size_t sq_strlcpy(char *dst, const char *src, size_t size);
+#undef strlcpy
 #define strlcpy sq_strlcpy
 
 static inline MemoryContext

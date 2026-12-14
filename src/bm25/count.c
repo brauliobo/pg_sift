@@ -161,8 +161,9 @@ count_group(CountCtx *cc, SiftSegment *seg, const sift_grp *g, const SiftFilterS
 {
 	const uint8 *off = g->off;
 	const uint64 *allvis = allvisible(cc, g->gid);
-	uint64		want[SIFT_PAGEMASK_WORDS],
-				bulk[SIFT_PAGEMASK_WORDS];
+	/* bitmap kernels read all 4 words even when SIFT_SB_SHIFT < 8 */
+	uint64		want[4] = {0},
+				bulk[4] = {0};
 	int64		n = 0;
 	bool		dirty = (seg->entry.flags & SIFT_SEG_DIRTY) && sift_seg_sb_dirty(seg, g->gid);
 

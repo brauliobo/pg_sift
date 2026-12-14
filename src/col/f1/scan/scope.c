@@ -84,9 +84,7 @@ cmp_i64(const void *a, const void *b)
 }
 
 #define PAIR_BY_MEMBER(x, y) ((x)->member != (y)->member ? (x)->member < (y)->member : (x)->key < (y)->key)
-#define PAIR_BY_KEY(x, y) ((x)->key != (y)->key ? (x)->key < (y)->key : (x)->member < (y)->member)
 SIFT_DEFINE_SORT(pairs_by_member_cmp, SiftScopePair, PAIR_BY_MEMBER)
-SIFT_DEFINE_SORT(pairs_by_key, SiftScopePair, PAIR_BY_KEY)
 
 static void *
 pairs_copy(size_t bytes)

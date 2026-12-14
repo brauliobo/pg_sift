@@ -67,10 +67,10 @@
 
 #define KEYSTORE_LOCK_CLASS	0x5D1C
 
-static const char *keystore_comment =
-	"Scope key store of column \"%s\" of table \"%s\", managed by sift: the distinct keys that the scope indexes that join by it name by a code. "
-	"It holds keys only, no row ids or row data. Do not modify, truncate, rewrite or drop it: "
-	"it goes with the last index that uses it, or with the table.";
+#define KEYSTORE_COMMENT \
+	"Scope key store of column \"%s\" of table \"%s\", managed by sift: the distinct keys that the scope indexes that join by it name by a code. " \
+	"It holds keys only, no row ids or row data. Do not modify, truncate, rewrite or drop it: " \
+	"it goes with the last index that uses it, or with the table."
 
 static Oid
 keystore_am(void)
@@ -279,7 +279,7 @@ create_store(Relation heap, Relation index, const char *col)
 	make_unpopulated_view(store, col);
 	depend_on(RelationRelationId, store, RelationGetRelid(heap), DEPENDENCY_AUTO);
 	CreateComments(store, RelationRelationId, 0,
-				   psprintf(keystore_comment, col, RelationGetRelationName(heap)));
+				   psprintf(KEYSTORE_COMMENT, col, RelationGetRelationName(heap)));
 	if (index->rd_rel->relam == sift_catalog()->scope_am)
 	{
 		MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
@@ -799,7 +799,7 @@ names_visit(Oid store, void *arg)
 		free_object_addresses(moved);
 		relation_close(rel, NoLock);
 	}
-	CreateComments(store, RelationRelationId, 0, psprintf(keystore_comment, col, RelationGetRelationName(heap)));
+	CreateComments(store, RelationRelationId, 0, psprintf(KEYSTORE_COMMENT, col, RelationGetRelationName(heap)));
 	return false;
 }
 

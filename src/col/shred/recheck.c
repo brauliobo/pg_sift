@@ -76,13 +76,13 @@ keep_error(SiftShredRecheck *rc, ErrorData *err)
 
 /* an error SQL raises for the value, kept */
 static void
-save_error(SiftShredRecheck *rc, int sqlstate, const char *msg, const char *arg1, const char *arg2)
+save_error(SiftShredRecheck *rc, int sqlstate, const char *msg)
 {
 	ErrorSaveContext esc = {T_ErrorSaveContext};
 	MemoryContext old = MemoryContextSwitchTo(rc->err_cx);
 
 	esc.details_wanted = true;
-	errsave((Node *) &esc, (errcode(sqlstate), errmsg(msg, arg1, arg2)));
+	errsave((Node *) &esc, (errcode(sqlstate), errmsg("%s", msg)));
 	keep_error(rc, esc.error_data);
 	MemoryContextSwitchTo(old);
 }
@@ -179,7 +179,7 @@ cast_error(SiftShredRecheck *rc, const JsonbValue *v, Oid to)
 	const char *type = v->type == jbvString ? "string" : v->type == jbvBool ? "boolean" : v->type == jbvNull ? "null" :
 		JsonContainerIsArray(v->val.binary.data) ? "array" : "object";
 
-	save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "cannot cast jsonb %s to type %s", type, format_type_be(to));
+	save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, psprintf("cannot cast jsonb %s to type %s", type, format_type_be(to)));
 }
 
 /* a jsonb number cast to type to, as numeric_int2/int4/int8 (rounded: 3.0 and 1e2 are integers) and numeric_float4/float8 give it */
@@ -194,7 +194,7 @@ cast_number(SiftShred *sh, SiftShredRecheck *rc, int col, Numeric n, Oid to)
 	i = sift_numeric_int8(n, &err);
 	if (err || (to == INT4OID && i != (int32) i) || (to == INT2OID && i != (int16) i))
 	{
-		save_error(rc, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "%s out of range", format_type_be(to), NULL);
+		save_error(rc, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, psprintf("%s out of range", format_type_be(to)));
 		return false;
 	}
 	if (rc->spec->cols[col].type == SIFT_SHRED_FLOAT4 || rc->spec->cols[col].type == SIFT_SHRED_FLOAT8)
@@ -254,7 +254,7 @@ sift_shred_recheck_value(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *r
 				return false;
 			if (rc->grp[id] == SRG_RECORDSET)
 			{
-				save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "argument of %s must be an array of objects", "jsonb_to_recordset", NULL);
+				save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "argument of jsonb_to_recordset must be an array of objects");
 				rc->poison_grp = id;
 			}
 			sift_shred_null(sh);
@@ -262,7 +262,7 @@ sift_shred_recheck_value(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *r
 		case SIFT_SHRED_T_LIST:
 			if (arr || rc->grp[id] != SRG_RECORDSET)
 				return false;
-			save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "cannot call %s on a non-array", "jsonb_to_recordset", NULL);
+			save_error(rc, ERRCODE_INVALID_PARAMETER_VALUE, "cannot call jsonb_to_recordset on a non-array");
 			if (v->type != jbvNull)
 				return false;
 			sift_shred_bool(sh, false);

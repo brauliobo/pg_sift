@@ -342,7 +342,7 @@ stream_reserve_tf(Stream *s, uint32 k)
 static uint32
 stream_slice(Stream *s, const sift_grp *g, int w)
 {
-	uint64		mask[SIFT_PAGEMASK_WORDS] = {0};
+	uint64		mask[4] = {0};
 	int			word = w * STREAM_SLICE_PAGES / 64;
 	uint32		k;
 

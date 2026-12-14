@@ -115,6 +115,15 @@ include $(dir $(SIFT_MK))scripts/build/harden.mk
 SIFT_DEV_GOALS := check lint dev-check check-scaling-ops f2-perf-gate pg-assert pg-valgrind analyze memsafe-gate
 ifeq ($(filter $(SIFT_DEV_GOALS),$(MAKECMDGOALS)),)
 include $(PGXS)
+# Treat PostgreSQL's own headers as system headers so strict warnings on our code (-Wundef in SIFT_HARDEN, Clang's -Wignored-attributes on gnu_printf) do not fail on PG's c.h/port.h.
+override CPPFLAGS := $(patsubst -I$(includedir_server),-isystem $(includedir_server),$(patsubst -I$(includedir_internal),-isystem $(includedir_internal),$(CPPFLAGS)))
+ifneq ($(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),)
+ifneq ($(filter -Wimplicit-fallthrough=% -Wshadow=compatible-local,$(CFLAGS)),)
+override CFLAGS := $(filter-out -Wcast-function-type -Wshadow=compatible-local -Wno-stringop-truncation,$(CFLAGS))
+override CFLAGS := $(patsubst -Wimplicit-fallthrough=%,-Wimplicit-fallthrough,$(CFLAGS))
+endif
+override CFLAGS += -Wno-ignored-attributes
+endif
 
 # The general-purpose layers of the column codec (src/col/compress.c): LZ4 and zstd, each linked; a header or library that is not found stops the build. They are probed with the compiler
 # PGXS names (CC is not known before it is included), and their flag goes to CPPFLAGS, which PGXS has built from PG_CPPFLAGS by now.

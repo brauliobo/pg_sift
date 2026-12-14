@@ -44,7 +44,6 @@ typedef struct SpillCursor
 
 static SiftSpillRun spill_runs[SIFT_SPILL_MAX_RUNS];
 static int	spill_nruns = 0;
-static uint64 spill_total_recs = 0;
 static ResourceOwner spill_resowner = NULL;
 static MemoryContext spill_cx = NULL;
 static bool spill_exit_hooked = false;
@@ -233,7 +232,6 @@ sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n)
 	if (spill_nruns < SIFT_SPILL_MAX_RUNS)
 	{
 		spill_runs[spill_nruns++] = (SiftSpillRun) {.file = bf,.nrecs = uniq};
-		spill_total_recs += uniq;
 	}
 	else if (bf != NULL)
 	{
@@ -477,7 +475,6 @@ sift_rowlock_spill_consume_batches(const RelFileLocator *loc, uint64 part_id, Su
 		CurrentResourceOwner = old_owner;
 		spill_runs[0] = (SiftSpillRun) {.file = keep_bf,.nrecs = keep_nrecs};
 		spill_nruns = 1;
-		spill_total_recs = keep_nrecs;
 	}
 }
 
@@ -496,7 +493,6 @@ sift_rowlock_spill_reset(void)
 				spill_runs[i].file = NULL;
 			}
 		spill_nruns = 0;
-		spill_total_recs = 0;
 		CurrentResourceOwner = old_owner;
 		ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_BEFORE_LOCKS, false, true);
 		ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_LOCKS, false, true);
@@ -507,7 +503,6 @@ sift_rowlock_spill_reset(void)
 	else
 	{
 		spill_nruns = 0;
-		spill_total_recs = 0;
 	}
 	sift_shm_drop_context(&spill_cx);
 }

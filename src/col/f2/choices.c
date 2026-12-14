@@ -5,6 +5,7 @@
  * choice the file holds. A part in object storage is counted from its descriptor; its stream is not fetched.
  */
 #include "postgres.h"
+#include "common/percentrepl.h"
 
 #include "access/relation.h"
 #include "catalog/pg_class_d.h"
@@ -202,7 +203,7 @@ put_choice(Out *o, const char *choice, const char *value, const char *cost, cons
 		v[3] = CStringGetTextDatum(cost);
 	v[5] = CStringGetTextDatum(why);
 	if (off != NULL)
-		v[6] = CStringGetTextDatum(psprintf(off, o->name, o->name));
+		v[6] = CStringGetTextDatum(replace_percent_placeholders(off, "off", "s", o->name));
 	v[8] = CStringGetTextDatum("FORMAT.md");
 	tuplestore_putvalues(o->rsi->setResult, o->rsi->setDesc, v, nulls);
 }

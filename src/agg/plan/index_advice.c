@@ -36,11 +36,11 @@ advice_column(Relation base, AttrNumber att)
 }
 
 static void
-append_item(StringInfo out, const char *fmt, const char *name)
+append_item(StringInfo out, const char *item)
 {
 	if (out->len != 0)
 		appendStringInfoString(out, ", ");
-	appendStringInfo(out, fmt, name);
+	appendStringInfoString(out, item);
 }
 
 static char *
@@ -141,9 +141,9 @@ sift_agg_index_advice(Relation base, const SiftAggSpec *spec)
 		else if (bin != NULL && TupleDescAttr(RelationGetDescr(base), col->attno - 1)->atttypid == TIMESTAMPTZOID)
 			source = psprintf("%s AT TIME ZONE 'Etc/UTC'", source);
 		if (bin == NULL)
-			append_item(&keys, "%s", source);
+			append_item(&keys, source);
 		else if (unit != NULL)
-			append_item(&keys, psprintf("date_trunc('%s', %%s)", unit), source);
+			append_item(&keys, psprintf("date_trunc('%s', %s)", unit, source));
 		else
 			return NULL;
 	}
@@ -151,22 +151,24 @@ sift_agg_index_advice(Relation base, const SiftAggSpec *spec)
 	{
 		const SiftAggCall *agg = &spec->agg[j];
 		const char *column = advice_column(base, agg->arg.attno);
-		const char *fmt;
+		const char *fn;
 
 		switch (agg->kind)
 		{
-			case SAGG_COUNT_STAR: fmt = "count(%s)"; column = "*"; break;
-			case SAGG_COUNT: fmt = "count(%s)"; break;
-			case SAGG_SUM: fmt = "sum(%s)"; break;
-			case SAGG_AVG: fmt = "avg(%s)"; break;
-			case SAGG_MIN: fmt = "min(%s)"; break;
-			case SAGG_MAX: fmt = "max(%s)"; break;
-			case SAGG_COUNT_DISTINCT: fmt = "count(DISTINCT %s)"; break;
+			case SAGG_COUNT_STAR: fn = "count"; column = "*"; break;
+			case SAGG_COUNT: fn = "count"; break;
+			case SAGG_SUM: fn = "sum"; break;
+			case SAGG_AVG: fn = "avg"; break;
+			case SAGG_MIN: fn = "min"; break;
+			case SAGG_MAX: fn = "max"; break;
+			case SAGG_COUNT_DISTINCT: fn = "count"; break;
 			default: return NULL;
 		}
 		if (column == NULL || agg->arg.derive > 0 || agg->arg.jleaf > 0)
 			return NULL;
-		append_item(&measures, fmt, agg->kind == SAGG_COUNT_STAR ? column : quote_identifier(column));
+		append_item(&measures, psprintf("%s(%s%s)", fn,
+										agg->kind == SAGG_COUNT_DISTINCT ? "DISTINCT " : "",
+										agg->kind == SAGG_COUNT_STAR ? column : quote_identifier(column)));
 		if (agg->fclause > 0)
 		{
 			const char *filter = deparse_quals(base, list_nth(spec->filter, agg->fclause - 1), context, true);
@@ -176,7 +178,7 @@ sift_agg_index_advice(Relation base, const SiftAggSpec *spec)
 			appendStringInfo(&measures, " FILTER (WHERE %s)", filter);
 		}
 		if (keys.len == 0 && agg->kind != SAGG_COUNT_STAR)
-			append_item(&keys, "%s", quote_identifier(column));
+			append_item(&keys, quote_identifier(column));
 	}
 	if (spec->fact_quals != NIL)
 	{
@@ -192,7 +194,7 @@ sift_agg_index_advice(Relation base, const SiftAggSpec *spec)
 
 				if (name != NULL)
 				{
-					append_item(&keys, "%s", quote_identifier(name));
+					append_item(&keys, quote_identifier(name));
 					break;
 				}
 			}

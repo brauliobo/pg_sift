@@ -422,7 +422,7 @@ trail_page_at(void *ctx, int i, uint32 *first_seq, uint32 *nrecords)
 	return trail_page(ctx, i, nrecords);
 }
 
-static const SiftColDeltaPatchIter
+static SiftColDeltaPatchIter
 gran_patches(Fold *f, uint64 part_gen, uint32 granule_id, bool tid_remap_only)
 {
 	SiftColDeltaPatchIter it;

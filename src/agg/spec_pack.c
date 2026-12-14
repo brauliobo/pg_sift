@@ -371,7 +371,8 @@ spec_cols(SiftAggSpec *s, bool (*fn) (void *arg, SiftAggCol *c), void *arg)
 		all &= fn(arg, &s->key[i]);
 	for (int j = 0; j < s->naggs; j++)
 	{
-		all &= fn(arg, &s->agg[j].arg) & fn(arg, &s->agg[j].arg2);
+		all &= fn(arg, &s->agg[j].arg);
+		all &= fn(arg, &s->agg[j].arg2);
 		for (int c = 0; c < s->agg[j].nxcols; c++)
 			all &= fn(arg, &s->agg[j].xcol[c]);
 	}

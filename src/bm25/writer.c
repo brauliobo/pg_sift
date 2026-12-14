@@ -480,10 +480,13 @@ flush_sb(SiftSegmentWriter *w)
 				   SIFT_OFFMASK_WORDS * sizeof(uint64));
 	if (w->liverows)
 		write_region(w, om, np);
+	uint64		pm[4] = {0};
+
+	memcpy(pm, w->pagemask, sizeof(w->pagemask));
 	hdr[0] = w->sb_ndocs | (uint32) code << SIFT_DL_CODE_SHIFT;
-	hdr[1] = sift_chunk_encode(w->pagemask, om, SIFT_CT_AUTO, NULL);
+	hdr[1] = sift_chunk_encode(pm, om, SIFT_CT_AUTO, NULL);
 	chunk = palloc(hdr[1]);
-	sift_chunk_encode(w->pagemask, om, SIFT_CT_AUTO, chunk);
+	sift_chunk_encode(pm, om, SIFT_CT_AUTO, chunk);
 	if (w->attr.ncols)
 		flush_attr(w);
 	if (w->nf)

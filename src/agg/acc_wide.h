@@ -37,7 +37,7 @@ acc_wide_add(AggAcc *a, uint64 l0, uint64 l1, int64 l2)
 
 	if (acc_wide_is_nan(a))
 		return;
-	if (__builtin_add_overflow(a->aux, l2, &top) | __builtin_add_overflow(top, (int64) (sum < lo), &top) | (top == AGGW_NAN))
+	if (__builtin_add_overflow(a->aux, l2, &top) || __builtin_add_overflow(top, (int64) (sum < lo), &top) || top == AGGW_NAN)
 		sift_agg_wide_overflow();
 	a->v0 = (uint64) sum;
 	a->v1 = (int64) (sum >> 64);

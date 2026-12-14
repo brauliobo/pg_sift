@@ -465,7 +465,7 @@ resolve_terms(const SiftInvBuf *b, SiftTermFreq *terms, int nterms)
 		__builtin_prefetch(&b->slots[terms[i].hash & b->mask]);
 	for (int i = 0; i < nterms; i++)
 	{
-		uint32 slot;
+		uint32 slot = 0;
 		InvTerm *t = term_find(b, &terms[i], &slot);
 
 		terms[i].ref = t ? (uint32) (t - b->terms) : NEW_TERM | slot;

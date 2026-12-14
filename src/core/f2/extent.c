@@ -73,7 +73,7 @@ extlist_page(Relation rel, BlockNumber blk, Page page, void *arg)
 	if (l->part_gen != a->part_gen || l->nentries == 0 ||
 		l->nentries > SIFT_EXTLIST_CAP || a->got + l->nentries > a->n)
 		SIFT_CORRUPT(rel, "Block %u: the extent list of part %llu is damaged.", blk, (unsigned long long) a->part_gen);
-	memcpy(a->out + a->got, l->ext, l->nentries * sizeof(SiftExtent));
+	memcpy(a->out + a->got, (const char *) l + offsetof(SiftExtentListPageData, ext), l->nentries * sizeof(SiftExtent));
 	a->got += l->nentries;
 	if (a->pages != NULL)
 		a->pages[a->np] = blk;

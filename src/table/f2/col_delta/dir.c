@@ -768,7 +768,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	Buffer		buf = dir_buffer(rel, dir_head, part_id, cow ? BUFFER_LOCK_SHARE : BUFFER_LOCK_EXCLUSIVE);
 	const char *pg = (const char *) BufferGetPage(buf);
 	const char *why = sift_cddir_page_check(pg);
-	SiftColDeltaDirHdr old_h;
+	SiftColDeltaDirHdr old_h = {0};
 	int			fit;
 	SiftColDeltaDirEntry *cow_ents = NULL;
 	SiftColDeltaDirEntry *ents;

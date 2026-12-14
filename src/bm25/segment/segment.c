@@ -349,7 +349,8 @@ load_sb(SiftSegment *seg, DocMap *dm, int64 i)
 {
 	SiftDocSBRef r;
 	uint64		len;
-	uint64		all[SIFT_PAGEMASK_WORDS] = {~0ULL, ~0ULL, ~0ULL, ~0ULL};
+	uint64		all[4] = {~0ULL, ~0ULL, ~0ULL, ~0ULL};
+	uint64		pm[4];
 	uint32	   *h;
 	const char *bad;
 
@@ -379,7 +380,8 @@ load_sb(SiftSegment *seg, DocMap *dm, int64 i)
 		corrupt(seg, "DOCMAP record of SB %u has dl rows of width code %d.", r.sb, dm->dlcode);
 	if ((bad = sift_chunk_check(dm->rec + 8, h[1])) != NULL)
 		corrupt(seg, "DOCMAP record of SB %u has a page chunk of %u bytes that is %s.", r.sb, h[1], bad);
-	sift_chunk_pagemask(dm->rec + 8, dm->pagemask);
+	sift_chunk_pagemask(dm->rec + 8, pm);
+	memcpy(dm->pagemask, pm, sizeof(dm->pagemask));
 	dm->np = 0;
 	for (int j = 0; j < SIFT_PAGEMASK_WORDS; j++)
 		dm->np += sift_pc64(dm->pagemask[j]);

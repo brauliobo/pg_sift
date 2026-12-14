@@ -469,7 +469,6 @@ cstring_to_text_with_len(const char *s, int len)
 
 _Thread_local SqErrorFrame *sq_error_top;
 
-static _Thread_local int err_level;
 static _Thread_local int err_code;
 static _Thread_local char err_msg[1024];
 static _Thread_local char err_detail[512];
@@ -477,7 +476,6 @@ static _Thread_local char err_detail[512];
 bool
 errstart(int elevel, const char *domain)
 {
-	err_level = elevel;
 	err_code = ERRCODE_INTERNAL_ERROR;
 	err_msg[0] = err_detail[0] = '\0';
 	return elevel >= ERROR;

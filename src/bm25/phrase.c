@@ -253,8 +253,14 @@ phrase_group(PhraseCur *pc, const sift_grp *g)
 			memcpy(dst, mask, g->w);
 			dst += g->w;
 		}
-	if ((pages[0] | pages[1] | pages[2] | pages[3]) == 0)
-		return false;
+	{
+		uint64		any = 0;
+
+		for (int wd = 0; wd < SIFT_PAGEMASK_WORDS; wd++)
+			any |= pages[wd];
+		if (any == 0)
+			return false;
+	}
 	pc->c.g = (sift_grp) {.gid = g->gid,.w = g->w,.base = 0,.n = 0,.off = pc->c.buf};
 	memcpy(pc->c.g.pages, pages, sizeof(pages));
 	return true;
