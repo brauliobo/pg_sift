@@ -247,6 +247,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_refresh_part_local_pcontrib_merge_sources_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_pcw_copy_key_filtered_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_pcw_finish_visits:
+		case SIFT_RESOURCE_scope_refresh_part_local_pcw_init_budget_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_refresh_all_parts_dirty_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_sbld_pcontrib_fold_key_visits:
 		case SIFT_RESOURCE_scope_refresh_part_local_sbld_pcontrib_prepare_visits:
@@ -266,6 +267,7 @@ sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)
 		case SIFT_RESOURCE_scope_build_windows_fold_key_visits:
 		case SIFT_RESOURCE_scope_build_windows_save_time_visits:
 		case SIFT_RESOURCE_scope_build_windows_merge_time_visits:
+		case SIFT_RESOURCE_scope_build_windows_sbld_key_reset_cb_visits:
 		case SIFT_RESOURCE_scope_build_windows_sbld_unspill_visits:
 		case SIFT_RESOURCE_scope_build_windows_sort_batch_visits:
 		case SIFT_RESOURCE_scope_build_windows_sort_merge_visits:

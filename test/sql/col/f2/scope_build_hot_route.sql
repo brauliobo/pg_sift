@@ -54,7 +54,7 @@ WITH by_month AS (
 SELECT NOT EXISTS ((TABLE by_month EXCEPT ALL TABLE expected) UNION ALL
                    (TABLE expected EXCEPT ALL TABLE by_month)) AS exact_time_range;
 SELECT count(*) = 0 AS valid FROM sift.check('readings_idx', true);
-SELECT count(*) = 12 AND bool_and(backend_visits > 0) AS exercised
+SELECT count(*) = 13 AND bool_and(backend_visits > 0) AS exercised
 FROM sift._test_phases()
 WHERE phase_id = 'scope.build.windows' AND unit = 'count'
     AND resource_id IN ('build_end_emit.visits',
@@ -62,6 +62,7 @@ WHERE phase_id = 'scope.build.windows' AND unit = 'count'
                     'fold_key.visits',
                     'save_time.visits',
                     'merge_time.visits',
+                    'sbld_key_reset_cb.visits',
                     'sbld_unspill.visits',
                     'sort_batch.visits',
                     'sort_merge.visits',

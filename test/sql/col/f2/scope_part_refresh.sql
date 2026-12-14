@@ -89,7 +89,7 @@ FROM sift._test_f2_scope_build_stats(false) s;
 SELECT 'cow_cold_reuse', reused_chunks > 0 OR extent_reuses > 0
 FROM sift._test_f2_scope_pack_stats(false);
 
-SELECT 'part_local_visits', count(*) = 28,
+SELECT 'part_local_visits', count(*) = 29,
 	bool_and(backend_visits > 0) FILTER (WHERE resource_id IN (
 		'plan_drops_part_local.visits', 'pcontrib_load_cold.visits',
 		'refresh_all_parts_dirty.visits', 'prepare_part_swap.visits',
@@ -103,7 +103,7 @@ WHERE phase_id = 'scope.refresh.part_local' AND unit = 'count' AND resource_id I
 	'pcontrib_encode.visits', 'pcontrib_encode_l2.visits',
 	'pcontrib_fold_blob.visits', 'pcontrib_key_range.visits',
 	'pcontrib_load_cold.visits', 'pcontrib_merge_sources.visits',
-	'pcw_copy_key_filtered.visits', 'pcw_finish.visits',
+	'pcw_copy_key_filtered.visits', 'pcw_finish.visits', 'pcw_init_budget.visits',
 	'refresh_all_parts_dirty.visits', 'sbld_pcontrib_fold_key.visits',
 	'sbld_pcontrib_prepare.visits', 'granule_part_id.visits',
 	'part_id_in.visits', 'u64_in_sorted.visits',

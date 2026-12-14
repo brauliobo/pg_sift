@@ -697,6 +697,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 	update_stream_room(b, st);
 
 	key_cx = sift_mem_allocset_exact_create(b->run_cx, "scope build end key");
+	b->key_cb = (MemoryContextCallback) {.func = sift_sbld_key_reset_cb, .arg = b}; MemoryContextRegisterResetCallback(key_cx, &b->key_cb);
 	if (!b->spec.partial)
 		sift_progress_build_phase("summaries", b->nruns ? b->pm->nkeys : b->nactive);
 	raw = b->nruns > 0 ? sift_sbld_raw_open(b) : NULL;
@@ -873,6 +874,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		release_key_acc(k);
 		MemoryContextSwitchTo(prev_cx);
 		MemoryContextReset(key_cx);
+		b->key_cb = (MemoryContextCallback) {.func = sift_sbld_key_reset_cb, .arg = b}; MemoryContextRegisterResetCallback(key_cx, &b->key_cb);
 	}
 	if (raw != NULL)
 	{
@@ -956,9 +958,6 @@ run_close_files(SiftScopeBuild *b, void (*close_file) (BufFile *volatile *), voi
 	close_file(&b->l1pool.spill.file);
 	close_file(&b->raw[0].spill.file);
 	close_file(&b->raw[1].spill.file);
-	close_file(&b->pcw.blob_pool.spill.file);
-	close_file(&b->pcw.entry_sort.pool[0].spill.file);
-	close_file(&b->pcw.entry_sort.pool[1].spill.file);
 	drop_em(b->em);
 	b->em = NULL;
 }
@@ -980,6 +979,7 @@ sift_scope_build_abort(SiftScopeBuild *b)
 {
 	if (b == NULL || b->closed)
 		return;
+	sift_pcw_abort(&b->pcw);
 	build_close_files(b, sift_buffile_close_unwind, sift_em_drop_unwind);
 }
 
