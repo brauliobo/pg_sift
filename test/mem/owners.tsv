@@ -5079,7 +5079,7 @@ col/f2/track.c	read	chain_root
 col/f2/ttl.c	allocate*4 loop	sift_ttl_plan
 col/f2/ttl.c	loop	sift_ttl_cut_gens sift_ttl_due_deletes
 col/f2/uniq/parts.c	allocate	filter_get filter_make shallow_snapshot
-col/f2/uniq/parts.c	allocate loop	sift_uniq_parts_prune
+col/f2/uniq/parts.c	allocate loop	filtered_lists
 col/f2/uniq/parts.c	allocate loop*2	read_part union_reset
 col/f2/uniq/parts.c	allocate loop*3	bloom_make
 col/f2/uniq/parts.c	allocate*2 loop	cover

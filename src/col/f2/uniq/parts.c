@@ -438,9 +438,16 @@ union_fit(Filter *f, uint64 rows, const Covered *keep, int nkeep)
 	return nkeep;
 }
 
+typedef struct ProbeRange
+{
+	int			first;
+	int			count;
+	SiftF2KeySet keys;
+} ProbeRange;
+
 /* Reads the parts of plan the table does not cover (when allow_cover), and updates the uncovered partlists */
 static void
-refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, uint64 pfp, bool allow_cover, SiftUniqSlabKeyFn key_fp, void *arg)
+refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, const ProbeRange *probe, uint64 pfp, bool allow_cover, SiftUniqSlabKeyFn key_fp, void *arg)
 {
 	Covered    *now;
 	int			n = 0,
@@ -475,13 +482,13 @@ refresh(Filter *f, Relation index, Relation heap, const SiftPlanSnapshot *plan, 
 			}
 		}
 	n = union_fit(f, rows, now, n);
-	for (int i = 0; i < plan->npartitions && allow_cover && !f->full; i++)
+	for (int i = probe->first; i < probe->first + probe->count && allow_cover && !f->full; i++)
 		for (int p = 0; p < plan->partlists[i].nparts && n < COVERED_MAX && !f->full; p++)
 		{
 			const SiftPartDesc *d = &plan->partlists[i].parts[p];
 			PartId		id = part_id(d);
 
-			if (eligible(d) && covered_find(f, &id) == NULL &&
+			if (eligible(d) && sift_f2_part_overlaps(d, &probe->keys) && covered_find(f, &id) == NULL &&
 				cover(f, index, heap, plan->partitions[i].part_id, i, p, d, key_fp, arg, &now[n]))
 				n++;
 		}
@@ -520,7 +527,7 @@ shallow_snapshot(const SiftPlanSnapshot *plan, SiftPlanPartList *partlists, Memo
 }
 
 /* The manifest of the rest and the covered parts whose filter holds the tag, a copy in cx using fresh SiftPartDesc from plan */
-static const SiftPlanSnapshot *
+static SiftPlanPartList *
 narrowed(const Filter *f, const SiftPlanSnapshot *plan, uint32 tag, MemoryContext cx)
 {
 	SiftPlanPartList *partlists;
@@ -534,7 +541,7 @@ narrowed(const Filter *f, const SiftPlanSnapshot *plan, uint32 tag, MemoryContex
 	if (npick == 0)
 	{
 		pfree(pick);
-		return shallow_snapshot(plan, f->rest_partlists, cx);
+		return f->rest_partlists;
 	}
 	partlists = MemoryContextAlloc(cx, Max(plan->npartitions, 1) * sizeof(SiftPlanPartList));
 	memcpy(partlists, f->rest_partlists, plan->npartitions * sizeof(SiftPlanPartList));
@@ -561,7 +568,7 @@ narrowed(const Filter *f, const SiftPlanSnapshot *plan, uint32 tag, MemoryContex
 	}
 	pfree(counts);
 	pfree(pick);
-	return shallow_snapshot(plan, partlists, cx);
+	return partlists;
 }
 
 /* ---- the filters of the backend ---- */
@@ -631,9 +638,9 @@ filter_whole(FilterEntry *e)
 }
 
 static FilterEntry *
-filter_get(Relation index, const SiftPlanSnapshot *plan, bool create)
+filter_get(Relation index, uint64 partition, bool create)
 {
-	FilterKey	key = {.partition = plan->npartitions == 1 ? plan->partitions[0].part_id : 0,.locator = index->rd_locator};
+	FilterKey	key = {.partition = partition,.locator = index->rd_locator};
 	FilterEntry *e;
 
 	e = filters != NULL ? hash_search(filters, &key, HASH_FIND, NULL) : NULL;
@@ -675,16 +682,16 @@ sift_uniq_parts_forget(const RelFileLocator *locator)
 }
 
 static const SiftPlanSnapshot *
-candidate_parts(const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, MemoryContext cx)
+candidate_parts(const SiftPlanSnapshot *plan, SiftPlanPartList *parts, const ProbeRange *probe, MemoryContext cx)
 {
 	sift_phase_visit(sift_resource_id(col_unique_probe, candidate_parts_visits, count));
-	if (!range->has_lo && !range->has_hi)
-		return plan;
+	const SiftF2KeyRange *range = &probe->keys.range[0];
+	int			first = probe->first;
+	int			count = probe->count;
 
-	int			first = sift_f2_first_reaching(plan, range->has_lo ? range->lo : NULL);
-	int			last = sift_f2_last_overlapping(plan, first, range->has_hi ? range->hi : NULL);
-	int			count = last - first + 1;
-	SiftF2KeySet keys = {.n = 1,.range = {*range}};
+	if (!range->has_lo && !range->has_hi)
+		return parts == plan->partlists ? plan : shallow_snapshot(plan, parts, cx);
+
 	SiftPlanPartList *lists = MemoryContextAlloc(cx, Max(count, 1) * sizeof(*lists));
 	SiftPlanSnapshot *slice = shallow_snapshot(plan, lists, cx);
 
@@ -693,7 +700,7 @@ candidate_parts(const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, Memor
 	slice->tails += first;
 	for (int i = 0; i < count; i++)
 	{
-		const SiftPlanPartList *src = &plan->partlists[first + i];
+		const SiftPlanPartList *src = &parts[first + i];
 		SiftPlanPartList *dst = &lists[i];
 
 		*dst = *src;
@@ -702,7 +709,7 @@ candidate_parts(const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, Memor
 		{
 			const SiftPartDesc *part = &src->parts[j];
 
-			if (!sift_f2_part_overlaps(part, &keys))
+			if (!sift_f2_part_overlaps(part, &probe->keys))
 				continue;
 			if (dst->nparts == 0)
 				dst->parts = MemoryContextAlloc(cx, src->nparts * sizeof(*dst->parts));
@@ -712,17 +719,16 @@ candidate_parts(const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, Memor
 	return slice;
 }
 
-const SiftPlanSnapshot *
-sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, bool allow_cover, MemoryContext cx)
+static SiftPlanPartList *
+filtered_lists(Relation index, Relation heap, const SiftPlanSnapshot *plan, const ProbeRange *probe, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, bool allow_cover, MemoryContext cx)
 {
 	FilterEntry *e;
 	const uint32 tag = tag_of(fp64);
 	uint64		pfp;
 
-	plan = candidate_parts(plan, range, cx);
-	e = filter_get(index, plan, allow_cover);
+	e = filter_get(index, probe->count == 1 ? plan->partitions[probe->first].part_id : 0, allow_cover);
 	if (e == NULL)
-		return plan;
+		return plan->partlists;
 	Filter	   *f = filter_whole(e);
 
 	Assert(plan->fingerprinted);
@@ -731,14 +737,14 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 	{
 		if (f->tomb_budget_bytes == sift_cache_limit_bytes() &&
 			(f->parts_fp == pfp || sift_cache_used_in_xact(f->tomb_xact_used)))
-			return plan;
+			return plan->partlists;
 		f->tombstone = false;
 		f->full = false;
 		f->parts_fp_valid = false;
 	}
 	if (!f->parts_fp_valid || f->parts_fp != pfp)
 	{
-		refresh(f, index, heap, plan, pfp, allow_cover, key_fp, arg);
+		refresh(f, index, heap, plan, probe, pfp, allow_cover, key_fp, arg);
 		if (allow_cover && !sift_cache_commit())
 		{
 			MemoryContext old_cx = f->cx;
@@ -756,13 +762,13 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 			e->filter = tomb;
 			sift_cache_delete_context(old_cx);
 			(void) sift_cache_commit();
-			return plan;
+			return plan->partlists;
 		}
 	}
 	else if (!f->all_covered && plan->visibility_fp != f->visibility_fp)
 		build_rest_partlists(f, plan);
 	if (f->full && f->ncovered == 0)
-		return plan;
+		return plan->partlists;
 	{
 		bool		hit = f->ubits != NULL && union_has(f, tag);
 
@@ -770,6 +776,17 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 			for (int i = 0; i < f->ncovered && !hit; i++)
 				if (f->covered[i].tags == NULL && bloom_has(&f->covered[i], tag))
 					hit = true;
-		return hit ? narrowed(f, plan, tag, cx) : shallow_snapshot(plan, f->rest_partlists, cx);
+		return hit ? narrowed(f, plan, tag, cx) : f->rest_partlists;
 	}
+}
+
+const SiftPlanSnapshot *
+sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *plan, const SiftF2KeyRange *range, uint64 fp64, SiftUniqSlabKeyFn key_fp, void *arg, bool allow_cover, MemoryContext cx)
+{
+	int			first = sift_f2_first_reaching(plan, range->has_lo ? range->lo : NULL);
+	int			last = sift_f2_last_overlapping(plan, first, range->has_hi ? range->hi : NULL);
+	ProbeRange	probe = {.first = first,.count = last - first + 1,.keys = {.n = 1,.range = {*range}}};
+	SiftPlanPartList *parts = filtered_lists(index, heap, plan, &probe, fp64, key_fp, arg, allow_cover, cx);
+
+	return candidate_parts(plan, parts, &probe, cx);
 }

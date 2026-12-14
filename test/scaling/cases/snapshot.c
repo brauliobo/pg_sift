@@ -125,6 +125,21 @@ warm_probe(uint32 n, bool hit)
 		SIFT_ASSERT_STEPS_LE(UNIQUE_WARM_FP_PART, 0);
 	}
 	OP_END();
+	SiftPartTailView tail = {0};
+	const SiftPlanSnapshot *slice;
+
+	plan.tails = &tail;
+	range.has_lo = true;
+	range.lo[0] = 1;
+	filter.all_covered = false;
+	filter.ncovered = 0;
+	filter.visibility_fp = plan.visibility_fp;
+	filter.rest_partlists = &list;
+	slice = sift_uniq_parts_prune(&index, NULL, &plan, &range, (uint64) 43 << 32, NULL, NULL, false, CurrentMemoryContext);
+	REQUIRE(slice->npartitions == 1 && slice->partlists->nparts == 0);
+	SIFT_ASSERT_STEPS_LE(UNIQUE_WARM_FP_PART, 0);
+	pfree(slice->partlists);
+	pfree((void *) slice);
 	dlist_delete(&cached.node);
 	filters = NULL;
 	warm_entry = NULL;
