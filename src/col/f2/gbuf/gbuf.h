@@ -153,7 +153,7 @@ typedef struct SiftF2GranuleBuf
 	uint32		tid_ht_mask;
 	bool		cached;
 	void	   *cache_entry;
-	void		(*on_idle) (void *entry);
+	void		(*on_idle) (void *entry, bool idle);
 	dlist_node	xact_node;
 	SubTransactionId subid;
 	bool		on_xact_list;
@@ -215,7 +215,7 @@ sift_f2_gbuf_drop_ref(SiftF2GranuleBuf *gb)
 {
 	Assert(gb->refcnt > 0);
 	if (--gb->refcnt == 1 && gb->on_idle != NULL)
-		gb->on_idle(gb->cache_entry);
+		gb->on_idle(gb->cache_entry, true);
 	return gb->refcnt == 0;
 }
 extern const uint64 *sift_f2_gbuf_tids(SiftF2GranuleBuf *gb);

@@ -126,6 +126,11 @@ sift_col_hear_find(Relation index, bool row)
 			read_trigger(funcoid, d->refobjid, &trigs, row);
 	}
 	systable_endscan(scan);
+	if (trigs != NIL)
+	{
+		table_close(drel, AccessShareLock);
+		return trigs;
+	}
 	/* an earlier release (until ALTER EXTENSION UPDATE converts them): the triggers depend on the index */
 	ScanKeyInit(&key[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
 	ScanKeyInit(&key[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationGetRelid(index)));

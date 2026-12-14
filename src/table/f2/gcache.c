@@ -189,26 +189,30 @@ refresh_entry_bytes(GEntry *e)
 }
 
 static void
-gcache_evict_to(Size limit, Size extra)
+gcache_evict_to(Size limit, Size extra, const GEntry *keep)
 {
 	while (sift_cache_limit_bytes() != 0 && gcache_cached_bytes + extra > limit)
 	{
 		GEntry	   *v = victim();
 
-		if (v == NULL)
+		if (v == NULL || v == keep)
 			break;
 		drop_entry(v);
 	}
 }
 
 static void
-granule_idle(void *entry)
+granule_idle(void *entry, bool idle)
 {
 	GEntry *e = entry;
 
 	sift_phase_visit(sift_resource_id(core_cache_point, granule_idle_visits, count));
 	refresh_entry_bytes(e);
-	sift_lru_release(&e->hold);
+	if (idle)
+		sift_lru_release(&e->hold);
+	gcache_evict_to(Min(sift_cache_limit_bytes() / 2, sift_cache_scan_bytes()), 0, e);
+	if (!idle)
+		(void) sift_cache_commit();
 }
 
 SiftF2GranuleBuf *
@@ -229,7 +233,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	if (e != NULL && e->gb->pin == pin)
 	{
 		gb = sift_f2_gbuf_ref(e->gb);
-		gcache_evict_to(limit, 0);
+		gcache_evict_to(limit, 0, NULL);
 		return gb;
 	}
 	/* a granule decoded under an older pin of the part reads that pin's deletion vector, not the one the part has now */
@@ -237,7 +241,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 		drop_entry(e);
 	gb = sift_f2_gbuf_load_lazy(rel, store, pin, g, CurrentMemoryContext);
 	entry_bytes = granule_bytes(gb);
-	gcache_evict_to(limit, entry_bytes);
+	gcache_evict_to(limit, entry_bytes, NULL);
 	if (cache_limit == 0 || pin->uncached || gcache_cached_bytes + entry_bytes > limit || !sift_cache_room(entry_bytes))
 	{
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);

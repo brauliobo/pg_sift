@@ -751,6 +751,16 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 	}
 }
 
+static void
+gbuf_resync(SiftF2GranuleBuf *gb)
+{
+	if (!gb->cached)
+		return;
+	sift_cache_resync_context(gb->cx);
+	if (gb->on_idle != NULL)
+		gb->on_idle(gb->cache_entry, false);
+}
+
 const uint64 *
 sift_f2_gbuf_tids(SiftF2GranuleBuf *gb)
 {
@@ -761,8 +771,7 @@ sift_f2_gbuf_tids(SiftF2GranuleBuf *gb)
 		gb->tids = palloc(sizeof(uint64) * gb->nrows);
 		sift_granule_tids(&gb->view, gb->tids);
 		MemoryContextSwitchTo(old);
-		if (gb->cached)
-			sift_cache_resync_context(gb->cx);
+		gbuf_resync(gb);
 		gb->tids_sorted = true;
 		for (uint16 r = 1; r < gb->nrows && gb->tids_sorted; r++)
 			gb->tids_sorted = gb->tids[r - 1] <= gb->tids[r];
@@ -794,8 +803,7 @@ tid_table_build(SiftF2GranuleBuf *gb)
 		gb->tid_ht[h] = (uint16) (r + 1);
 	}
 	MemoryContextSwitchTo(old);
-	if (gb->cached)
-		sift_cache_resync_context(gb->cx);
+	gbuf_resync(gb);
 }
 
 /* The first row of the granule at or after which the addresses are not below tid, when they ascend */
@@ -890,8 +898,7 @@ decode_column(SiftF2GranuleBuf *gb, int phys, SiftCellKind kind)
 	}
 	gb->col_decoded[phys] = true;
 	MemoryContextSwitchTo(old);
-	if (gb->cached)
-		sift_cache_resync_context(gb->cx);
+	gbuf_resync(gb);
 }
 
 void
@@ -962,8 +969,7 @@ sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kin
 		const int	chunk = phys + 1;
 
 		sift_lazy_granule_load(rel, gb->lazy, &chunk, 1);
-		if (gb->cached)
-			sift_cache_resync_context(gb->cx);
+		gbuf_resync(gb);
 		gb->point_reads++;
 		cell_alone(gb, phys, kind, row, cell);
 		return false;
