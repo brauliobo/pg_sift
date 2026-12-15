@@ -2,18 +2,22 @@
 #define SIFT_F2_VACUUM_TAIL_H
 
 static uint64
-tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks)
+tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks, const SiftTailCoarse *coarse)
 {
-	uint64		room = sift_fsm_reusable_blocks(rel);
-	uint64		upper = room + sift_fsm_stats_fast(rel).quarantine_blocks + (nblocks > hw ? nblocks - hw : 0);
-
-	if (upper < SIFT_TAIL_SHRINK_MIN_BLOCKS || upper * 20 < nblocks)
-		return 0;
 	uint64		matured;
 	uint64		suffix = sift_fsm_suffix_blocks(rel, nblocks, &matured);
+	uint64		room = coarse->reusable + matured;
 
-	room += matured;
-	if ((suffix >= SIFT_TAIL_SHRINK_MIN_BLOCKS && suffix * 20 >= nblocks) || room < SIFT_TAIL_SHRINK_MIN_BLOCKS)
+	if (suffix < nblocks && coarse->struct_pending + coarse->meta_free > 0 &&
+		!sift_fsm_tail_enough(suffix, nblocks, false))
+	{
+		BlockNumber end = nblocks > suffix ? nblocks - (BlockNumber) suffix : 0;
+
+		if (end > 0)
+			suffix += sift_fsm_tail_pending_meta_blocks(rel, end);
+	}
+	if ((suffix > 0 && nblocks > hw) || sift_fsm_tail_enough(suffix, nblocks, false) ||
+		room < SIFT_TAIL_SHRINK_MIN_BLOCKS)
 		return suffix;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift tail preview");
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -46,13 +50,20 @@ tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks)
 static int
 tail_tier(Relation rel)
 {
-	if (sift_maint_standby_blocks_tail())
-		return -1;
 	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
 	BlockNumber hw = sift_col_meta_read(rel).high_water;
-	uint64		suffix = tail_reclaimable_blocks(rel, hw, nblocks);
+	SiftTailCoarse coarse = sift_fsm_tail_coarse(rel, hw, nblocks);
 
-	if (suffix < SIFT_TAIL_SHRINK_MIN_BLOCKS || suffix * 20 < nblocks)
+	if (!sift_fsm_tail_coarse_eligible(&coarse, hw, false))
+		return -1;
+	if (sift_maint_standby_blocks_tail())
+	{
+		sift_maint_note_tail_deferred(MyDatabaseId);
+		return -1;
+	}
+	uint64		suffix = tail_reclaimable_blocks(rel, hw, nblocks, &coarse);
+
+	if (suffix == 0 || (nblocks <= hw && !sift_fsm_tail_enough(suffix, nblocks, false)))
 		return -1;
 	return !sift_maint_standby_streams() && suffix * 4 >= hw ? SIFT_TIER_P1 : SIFT_TIER_P3;
 }

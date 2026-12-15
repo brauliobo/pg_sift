@@ -119,7 +119,10 @@ ask_queue(XactEvent event, void *arg pg_attribute_unused())
 			SiftMaintEnq res;
 
 			if (req->kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
+			{
+				sift_maint_note_tail_deferred(req->db);
 				continue;
+			}
 			if (event == XACT_EVENT_PREPARE)
 				req->prepared_xid = GetTopTransactionIdIfAny();
 			res = sift_maint_enqueue_here(req);
@@ -169,7 +172,10 @@ maint_request_opts(Relation rel, SiftMaintReq req)
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker() || !sift_maint_here_available())
 		return false;
 	if (kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
+	{
+		sift_maint_note_tail_deferred(req.db);
 		return true;
+	}
 	sift_xact_touch();
 	if (!registered)
 	{
@@ -905,7 +911,10 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 	PG_END_TRY();
 	sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
 	if (shrink.standby_skipped)
+	{
+		sift_maint_note_tail_deferred(claim->db);
 		sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
+	}
 	else if ((r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE) && (written > 0 || progress || (claim->kind != SIFT_MK_SLAB_FLUSH && sift_maint_step_bytes() > started)) && (!index || rel->rd_index->indisvalid))
 		sift_col_meta_note_ok(rel, job_of(claim->kind), start, claim->kind == SIFT_MK_SLAB_FLUSH);
 	return r;

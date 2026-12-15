@@ -78,8 +78,11 @@ entry_of(SiftMaintShmem *m, Oid db)
 			spare_idx = i;
 			break;
 		}
-		if (e->holds == 0 && (spare == NULL || (spare->rescan_needed && !e->rescan_needed) ||
-							  (spare->rescan_needed == e->rescan_needed && e->until < spare->until)))
+		bool		keep_e = e->rescan_needed || e->tail_deferred;
+		bool		keep_spare = spare != NULL && (spare->rescan_needed || spare->tail_deferred);
+
+		if (e->holds == 0 && (spare == NULL || (keep_spare && !keep_e) ||
+							  (keep_spare == keep_e && e->until < spare->until)))
 		{
 			spare = e;
 			spare_idx = i;
@@ -153,7 +156,7 @@ forget_backoff(SiftMaintShmem *m, SiftMaintDbState *e)
 {
 	e->backoff_us = 0;
 	e->until = 0;
-	if (e->holds == 0 && !e->rescan_needed && e->db != InvalidOid)
+	if (e->holds == 0 && !e->rescan_needed && !e->tail_deferred && e->db != InvalidOid)
 	{
 		dbs_hash_remove(m, (int) (e - m->dbstate), e->db);
 		e->db = InvalidOid;
@@ -344,29 +347,41 @@ static bool
 clear_db_rescan(SiftMaintShmem *m, Oid db, bool *found)
 {
 	bool		any = false;
-	int			idx = dbs_hash_find(m, db);
+	int			idx = OidIsValid(db) ? dbs_hash_find(m, db) : -1;
 
-	*found = false;
+	if (found != NULL)
+		*found = false;
 	if (idx >= 0 && m->dbstate[idx].rescan_needed)
 	{
 		SiftMaintDbState *e = &m->dbstate[idx];
 
 		e->rescan_needed = false;
-		if (e->holds == 0 && e->backoff_us == 0)
+		if (e->holds == 0 && e->backoff_us == 0 && !e->tail_deferred)
 		{
 			dbs_hash_remove(m, idx, e->db);
 			e->db = InvalidOid;
 		}
-		*found = true;
+		if (found != NULL)
+			*found = true;
 	}
 	if (m->dbstate_active > 0)
 	{
 		for (int i = 0; i < SIFT_MAINT_DBSTATE; i++)
-			if (m->dbstate[i].rescan_needed)
+		{
+			SiftMaintDbState *e = &m->dbstate[i];
+
+			if (!OidIsValid(db) && e->db != InvalidOid && e->tail_deferred)
+			{
+				e->tail_deferred = false;
+				e->rescan_needed = true;
+			}
+			if (e->rescan_needed)
 			{
 				any = true;
-				break;
+				if (OidIsValid(db))
+					break;
 			}
+		}
 	}
 	return any;
 }
@@ -400,6 +415,38 @@ sift_maint_take_rescan(SiftMaintShmem *m, Oid db)
 	}
 	sift_maint_end(m);
 	return take;
+}
+
+bool
+sift_maint_db_mark_tail_deferred(SiftMaintShmem *m, Oid db)
+{
+	SiftMaintDbState *e;
+	bool		first = false;
+
+	if (m == NULL || !OidIsValid(db))
+		return false;
+	sift_maint_begin(m);
+	first = !m->tail_deferred;
+	e = entry_of(m, db);
+	m->tail_deferred = true;
+	if (e != NULL)
+		e->tail_deferred = true;
+	sift_maint_end(m);
+	return first;
+}
+
+void
+sift_maint_db_promote_tail_deferred(SiftMaintShmem *m)
+{
+	if (m == NULL || !m->tail_deferred)
+		return;
+	sift_maint_begin(m);
+	if (m->tail_deferred)
+	{
+		m->tail_deferred = false;
+		m->rescan_needed = clear_db_rescan(m, InvalidOid, NULL);
+	}
+	sift_maint_end(m);
 }
 
 Oid

@@ -8,7 +8,7 @@
 # The quick fixture frees a tail past SIFT_TAIL_SHRINK_MIN_BLOCKS once the meta pool takes its share of the reclaimed blocks
 ROWS=$(knob SIFT_SHRINK_PINNED_ROWS 300000 200000)
 GRANULE_ROWS=$(knob SIFT_SHRINK_PINNED_GRANULE_ROWS 8192 2048)
-plan 4
+plan 6
 node_init primary 2 "wal_level = replica
 max_wal_senders = 4
 wal_keep_size = 256MB
@@ -58,4 +58,14 @@ out=$(shrunk && echo t)
 check "once the standby lets the blocks go, the cut runs" test "$out" == t
 catchup primary standby || bail "the standby did not catch up after the cut"
 check "the standby reads the cut index as the primary does" test "$(sql standby "SET enable_seqscan = off" "SELECT count(*), sum(v) FROM sh WHERE id > 0")" == "$(sql primary "SET enable_seqscan = off" "SELECT count(*), sum(v) FROM sh WHERE id > 0")"
+check "under standby_conflicts=on with zero replay lag, tail_shrink is strictly vetoed" \
+	test "$(sql primary "SELECT sift._test_f2_extend_file('sh_ix', (SELECT relation_blocks + 32 FROM sift.space('sh_ix')))" >/dev/null && \
+		sql primary "SET sift.standby_conflicts = on" "SELECT lock_skipped = false AND blocks_truncated = 0 AND file_blocks > high_water FROM sift._test_f2_tail_shrink('sh_ix')")" == t
+check "primary matches heap via EXCEPT ALL and passes sift.check" \
+	test "$(sql primary \
+		"CREATE TEMP TABLE hp AS SELECT id, v FROM sh" \
+		"SET enable_seqscan = off" \
+		"WITH idx AS MATERIALIZED (SELECT id, v FROM sh WHERE id > 0)
+		 SELECT NOT EXISTS ((TABLE idx EXCEPT ALL TABLE hp) UNION ALL (TABLE hp EXCEPT ALL TABLE idx))
+		    AND NOT EXISTS (SELECT FROM sift.check('sh_ix', true))")" = t
 finish

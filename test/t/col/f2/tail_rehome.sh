@@ -3,7 +3,7 @@
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 18
+plan 23
 node_init tail 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
@@ -93,4 +93,46 @@ check "all live rows match the heap" test "$(sql tail "$scan" \
 	"WITH actual AS MATERIALIZED ($query)
 	 SELECT NOT EXISTS ((TABLE actual EXCEPT ALL TABLE expected) UNION ALL (TABLE expected EXCEPT ALL TABLE actual))")" = t
 check "all pages are accounted for" test "$(sql tail "SELECT NOT EXISTS (SELECT FROM sift.check('events_col', true)) AND sift._test_f2_sweep('events_col') = 0")" = t
+
+# Unified tail eligibility: metadata-heavy 3-5% suffix is admitted while interior-only free space is rejected.
+sql tail <<'SQL' >/dev/null || bail "meta_tail setup"
+CREATE TABLE meta_tail (id int, v int) WITH (autovacuum_enabled = false);
+INSERT INTO meta_tail SELECT g, g % 100 FROM generate_series(1, 2000) g;
+CREATE INDEX meta_tail_col ON meta_tail USING sift_col (id, v);
+CREATE TABLE meta_tail_pins (start_blk int, nblocks int);
+INSERT INTO meta_tail_pins SELECT start, nblocks_out FROM sift._test_f2_alloc('meta_tail_col', 512);
+-- Allocate metadata pages so a new metadata slab (~3-5% of file) sits at the tail, then release only those metadata pages.
+CREATE TEMP TABLE meta_blks AS SELECT sift._test_f2_meta_alloc('meta_tail_col') AS blk FROM generate_series(1, 48);
+SELECT count(sift._test_f2_release('meta_tail_col', blk, 1, 'old')) FROM meta_blks;
+SELECT sift._test_f2_reclaim('meta_tail_col');
+SQL
+
+meta_diag=$(sql tail "SELECT reusable_blocks, pending_blocks, high_water, relation_blocks FROM sift.space('meta_tail_col')")
+diag "meta_tail before: $meta_diag"
+check "metadata-heavy 3-5% suffix is admitted by background tail eligibility" \
+	test "$(sql tail "CREATE FUNCTION pg_temp.req(regclass, int, bool DEFAULT false) RETURNS int AS '\$libdir/pg_sift', 'sift_test_f2_policy' LANGUAGE C STRICT" "SELECT pg_temp.req('meta_tail_col', 8)")" = 1
+trunc_meta=$(sql tail "SELECT blocks_truncated >= 4 AND NOT lock_skipped FROM sift._test_f2_tail_shrink('meta_tail_col')")
+check "metadata-heavy 3-5% suffix truncates cleanly" test "$trunc_meta" = t
+
+# Interior-only free space (a small hole below a larger pinned tail) must not be admitted for useless truncation.
+sql tail <<'SQL' >/dev/null || bail "interior setup"
+SELECT start AS hole FROM sift._test_f2_alloc('meta_tail_col', 16) \gset
+INSERT INTO meta_tail_pins SELECT start, nblocks_out FROM sift._test_f2_alloc('meta_tail_col', 128);
+SELECT sift._test_f2_release('meta_tail_col', :hole, 16, 'old');
+SELECT sift._test_f2_reclaim('meta_tail_col');
+SQL
+check "interior-only free space is not admitted by background tail eligibility" \
+	test "$(sql tail "CREATE FUNCTION pg_temp.req(regclass, int, bool DEFAULT false) RETURNS int AS '\$libdir/pg_sift', 'sift_test_f2_policy' LANGUAGE C STRICT" "SELECT pg_temp.req('meta_tail_col', 8)")" = 0
+check "interior-only free space skips truncation without lock contention" \
+	test "$(sql tail "SELECT NOT lock_skipped AND blocks_truncated = 0 FROM sift._test_f2_tail_shrink('meta_tail_col')")" = t
+sql tail <<'SQL' >/dev/null || bail "release test pins"
+SELECT count(sift._test_f2_release('meta_tail_col', start_blk, nblocks, 'old')) FROM meta_tail_pins;
+SELECT sift._test_f2_reclaim('meta_tail_col');
+SQL
+check "meta_tail matches heap and passes sift.check" \
+	test "$(sql tail "SET enable_seqscan = off" \
+		"WITH idx AS MATERIALIZED (SELECT id, v FROM meta_tail WHERE id > 0),
+		      hp AS MATERIALIZED (SELECT g AS id, g % 100 AS v FROM generate_series(1, 2000) g)
+		 SELECT NOT EXISTS ((TABLE idx EXCEPT ALL TABLE hp) UNION ALL (TABLE hp EXCEPT ALL TABLE idx))
+		    AND NOT EXISTS (SELECT FROM sift.check('meta_tail_col', true))")" = t
 finish

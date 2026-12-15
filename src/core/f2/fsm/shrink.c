@@ -127,11 +127,11 @@ truncate_main(Relation rel, BlockNumber nblocks)
 	return true;
 }
 
-static bool
-enough_blocks(uint64 blocks, BlockNumber hw, bool relocated)
+bool
+sift_fsm_tail_enough(uint64 blocks, BlockNumber total, bool relocated)
 {
 	return relocated ? blocks > 0 :
-		blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS && blocks * 100 >= (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT;
+		blocks >= SIFT_TAIL_SHRINK_MIN_BLOCKS && blocks * 100 >= (uint64) total * SIFT_TAIL_SHRINK_FREE_PCT;
 }
 
 static BlockNumber
@@ -144,18 +144,94 @@ high_water(Relation rel)
 	return hw;
 }
 
+SiftTailCoarse
+sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks)
+{
+	Buffer		root = sift_fsm_share_root(rel);
+	Page		page = BufferGetPage(root);
+	const SiftFsmMetaPageData *m = FSMM(page);
+	SiftTailCoarse c = {
+		.reusable = sift_fsm_root_reusable(m),
+		.quarantine = m->quarantine_blocks,
+		.meta_free = (uint64) m->meta_free_count + pg_popcount32(m->pool_mask),
+		.struct_pending = sift_fsm_struct_pending(page),
+		.beyond_hw = nblocks > hw ? (uint64) (nblocks - hw) : 0,
+	};
+
+	UnlockReleaseBuffer(root);
+	c.total = c.reusable + c.quarantine + c.meta_free + c.struct_pending + c.beyond_hw;
+	return c;
+}
+
+bool
+sift_fsm_tail_coarse_eligible(const SiftTailCoarse *coarse, BlockNumber hw, bool relocated)
+{
+	return coarse->beyond_hw > 0 || sift_fsm_tail_enough(coarse->total, hw, relocated);
+}
+
+/*
+ * O(1) read-only bound on metadata-slab tail blocks that draining pool_mask and reclaiming unblocked
+ * structural retirements can free at `end`. Returns 0 when no metadata slab ends at `end` (interior-only).
+ */
+uint64
+sift_fsm_tail_pending_meta_blocks(Relation rel, BlockNumber end)
+{
+	SiftFsmQuarantinePeek peek = sift_fsm_quarantine_peek(rel);
+	uint64		pending = peek.struct_reader_blocked || peek.struct_replay_blocked ? 0 : peek.struct_pending_blocks;
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		rootbuf = sift_fsm_share_root(rel);
+	uint64		reclaimable = 0;
+
+	PG_TRY();
+	{
+		Page		root = BufferGetPage(rootbuf);
+		const SiftFsmMetaPageData *m = FSMM(root);
+		uint64		pool_blocks = pg_popcount32(m->pool_mask);
+
+		pending += pool_blocks;
+		if (pending > 0)
+		{
+			SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, NULL);
+			int			k = sift_fsm_dir_find(&d, end - 1);
+
+			if (k > 0 && d.slab[k]->start + d.slab[k]->nblocks == end)
+			{
+				const SiftFsmSlab *s = d.slab[k];
+				uint32		used = sift_fsm_slab_used(s);
+				uint64		after_free = (uint64) m->meta_free_count + pending;
+
+				if (used <= pending && after_free >= s->nblocks + sift_fsm_meta_reserve(d.n - 1))
+					reclaimable = s->nblocks;
+				else if (used > 0)
+				{
+					uint32		rem_used = used > pending ? used - (uint32) pending : 0;
+					uint32		keep = Max(rem_used, SIFT_FSM_SLAB_FIRST);
+
+					if (s->nblocks >= keep + SIFT_TAIL_SHRINK_MIN_BLOCKS)
+						reclaimable = s->nblocks - keep;
+				}
+			}
+			sift_fsm_dir_free(&d);
+		}
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, rootbuf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	UnlockReleaseBuffer(rootbuf);
+	return reclaimable;
+}
+
 static bool
 may_shrink(Relation rel, bool relocated)
 {
 	BlockNumber hw = high_water(rel);
-	Buffer		root = sift_fsm_share_root(rel);
-	Page		page = BufferGetPage(root);
-	const SiftFsmMetaPageData *m = FSMM(page);
-	uint64		free = sift_fsm_root_reusable(m) + m->quarantine_blocks + sift_fsm_struct_pending(page) +
-		m->meta_free_count + pg_popcount32(m->pool_mask);
+	BlockNumber nblocks = RelationGetNumberOfBlocks(rel);
+	SiftTailCoarse coarse = sift_fsm_tail_coarse(rel, hw, nblocks);
 
-	UnlockReleaseBuffer(root);
-	return enough_blocks(free, hw, relocated) || RelationGetNumberOfBlocks(rel) > hw;
+	return sift_fsm_tail_coarse_eligible(&coarse, hw, relocated);
 }
 
 typedef struct TailPlan
@@ -168,8 +244,8 @@ typedef struct TailPlan
 static bool
 worth_lock(Relation rel, BlockNumber nblocks, TailPlan plan, bool relocated)
 {
-	return (plan.cut < nblocks && (nblocks > high_water(rel) || enough_blocks(nblocks - plan.cut, nblocks, relocated))) ||
-		enough_blocks(plan.matured, nblocks, relocated);
+	return (plan.cut < nblocks && (nblocks > high_water(rel) || sift_fsm_tail_enough(nblocks - plan.cut, nblocks, relocated))) ||
+		sift_fsm_tail_enough(plan.matured, nblocks, relocated);
 }
 
 /*
@@ -250,11 +326,17 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 	SiftTailShrinkResult res;
 	SIFT_F2_GATE(SIFT_F2_GATE_TAIL_SHRINK);
 	if (sift_maint_standby_blocks_tail())
+	{
+		if (may_shrink(rel, relocated))
+			sift_maint_note_tail_deferred(MyDatabaseId);
 		return (SiftTailShrinkResult) {.standby_skipped = true};
+	}
 	if (sift_xid_unassignable())
 		return (SiftTailShrinkResult) {0};
 	res = tail_shrink_pass(rel, relocated);
-	if (!res.standby_skipped)
+	if (res.standby_skipped)
+		sift_maint_note_tail_deferred(MyDatabaseId);
+	else
 		note_shrink(rel, res.lock_skipped, res.blocks_truncated > 0);
 	return res;
 }

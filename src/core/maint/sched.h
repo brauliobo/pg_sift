@@ -375,6 +375,7 @@ typedef struct SiftMaintDbState
 	TimestampTz until;
 	uint32		holds;
 	bool		rescan_needed;
+	bool		tail_deferred;
 } SiftMaintDbState;
 
 /* A relation whose background maintenance is paused while a foreground VACUUM compacts and shrinks it; dead pids are reaped by sift_maint_reap */
@@ -510,6 +511,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	uint32		queued_tier[SIFT_TIERS];
 	uint32		npart_queued;
 	bool		rescan_needed;
+	bool		tail_deferred;
 	SiftMaintDbState dbstate[SIFT_MAINT_DBSTATE];
 	uint32		nrefused;		/* the requests of refused[] that wait for a free slot */
 	SiftMaintRefused refused[SIFT_MAINT_REFUSED];
@@ -729,6 +731,8 @@ extern int	sift_maint_rel_hold_wakes(const SiftMaintShmem *m, Oid db, Oid rel, i
 extern void sift_maint_db_mark_rescan(SiftMaintShmem *m, Oid db);
 extern void sift_maint_db_clear_rescan(SiftMaintShmem *m, Oid db);
 extern bool sift_maint_take_rescan(SiftMaintShmem *m, Oid db);
+extern bool sift_maint_db_mark_tail_deferred(SiftMaintShmem *m, Oid db);
+extern void sift_maint_db_promote_tail_deferred(SiftMaintShmem *m);
 extern Oid	sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now, Oid skip);
 extern SiftMaintKick sift_maint_kick(SiftMaintShmem *m, const SiftMaintHost *host);
 extern void sift_maint_dispatch(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, Oid skip);
@@ -826,6 +830,7 @@ extern bool sift_maint_async_enabled(void);
 extern void sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total);
 extern void sift_maint_written(uint64 bytes);
 extern void sift_maint_step_note_cut(void);
+extern void sift_maint_note_tail_deferred(Oid db);
 extern void sift_maint_objects(uint64 bytes);
 extern void sift_maint_aux_workers(int change);
 extern bool sift_maint_step_begin(void);

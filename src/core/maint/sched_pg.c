@@ -552,6 +552,16 @@ sift_maint_step_note_cut(void)
 }
 
 void
+sift_maint_note_tail_deferred(Oid db)
+{
+	SiftMaintShmem *m = sift_maint_table();
+	uint32		launcher;
+
+	if (sift_maint_db_mark_tail_deferred(m, db) && (launcher = pg_atomic_read_u32(&m->launcher)) != 0)
+		sift_maint_server_host.wake((int) launcher - 1);
+}
+
+void
 sift_maint_objects(uint64 bytes)
 {
 	if (stepping)
@@ -907,6 +917,8 @@ sift_maint_sched_worker_main(Datum main_arg)
 		reload_config();
 		if (!sift_maint_async_enabled())
 			break;
+		if (m->tail_deferred && !sift_maint_standby_blocks_tail())
+			sift_maint_db_promote_tail_deferred(m);
 		if (ran > 0 || sift_maint_due_soon(m, &sift_maint_server_host, db))
 			idle = 0;
 		else if (sift_maint_take_rescan(m, db))
@@ -976,10 +988,12 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 		if (reload_config())
 			pg_atomic_write_u32(&m->launcher_async, cfg.async);
 		sift_standby_horizon_heartbeat();
+		if (m->tail_deferred && !sift_maint_standby_blocks_tail())
+			sift_maint_db_promote_tail_deferred(m);
 		if (sift_maint_worker_starts_blocked(m) || sift_maint_idle(m))
 		{
-			if (sift_standby_horizon_streaming() || sift_standby_horizon_watchable())
-				(void) nap(SIFT_HORIZON_SAMPLE_SECS * 1000);
+			if (m->tail_deferred || sift_standby_horizon_streaming() || sift_standby_horizon_watchable())
+				(void) nap(m->tail_deferred ? m->naptime_ms : SIFT_HORIZON_SAMPLE_SECS * 1000);
 			else
 				sleep_until_woken();
 			continue;

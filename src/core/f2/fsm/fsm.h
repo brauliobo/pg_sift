@@ -368,7 +368,21 @@ typedef struct SiftTailShrinkResult
 	bool		standby_skipped;
 } SiftTailShrinkResult;
 
+typedef struct SiftTailCoarse
+{
+	uint64		reusable;
+	uint64		quarantine;
+	uint64		meta_free;		/* meta_free_count + popcount(pool_mask) */
+	uint64		struct_pending;
+	uint64		beyond_hw;		/* nblocks > hw ? nblocks - hw : 0 */
+	uint64		total;			/* sum of the five above */
+} SiftTailCoarse;
+
 extern const char *sift_fsm_tail_policy(void);
+extern bool sift_fsm_tail_enough(uint64 blocks, BlockNumber total, bool relocated);
+extern SiftTailCoarse sift_fsm_tail_coarse(Relation rel, BlockNumber hw, BlockNumber nblocks);
+extern bool sift_fsm_tail_coarse_eligible(const SiftTailCoarse *coarse, BlockNumber hw, bool relocated);
+extern uint64 sift_fsm_tail_pending_meta_blocks(Relation rel, BlockNumber end);
 extern SiftTailShrinkResult sift_fsm_tail_lock(Relation rel, bool retry_worker);
 extern uint64 sift_fsm_suffix_blocks(Relation rel, BlockNumber nblocks, uint64 *matured);
 extern SiftTailShrinkResult sift_fsm_tail_shrink(Relation rel, bool relocated);

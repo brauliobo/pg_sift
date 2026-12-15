@@ -246,6 +246,7 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 		return SIFT_MSTEP_BUSY;
 	if (claim->kind == SIFT_MK_TAIL_SHRINK && sift_maint_standby_blocks_tail())
 	{
+		sift_maint_note_tail_deferred(claim->db);
 		sift_maint_skip(SIFT_SKIP_STANDBY_STREAM);
 		return SIFT_MSTEP_DONE;
 	}
