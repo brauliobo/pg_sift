@@ -476,6 +476,63 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 }
 
 bool
+sift_agg_preagg_preds_unusable_in_part(const SiftF2GranOffer *o, MemoryContext pcx,
+									   const SiftColPred *preds, int npred,
+									   SiftPredSet *psets, const int *pred_dim,
+									   const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb)
+{
+	const SiftGranuleDesc *dir = NULL;
+	const SiftGranuleHeader *hdr = NULL;
+	void	   *rec = NULL;
+	bool		unusable = false;
+
+	if (o->gd == NULL || o->phys != NULL || o->rows_pass || npred == 0 || pb->pred_class == NULL)
+		return false;
+	for (int k = 0; k < npred; k++)
+	{
+		const SiftColPred *p = &preds[k];
+		const int	phys = sift_f2_offer_leaf(o, p->col);
+		SiftPreaggPredClass cls = pb->pred_zones_done != NULL && pb->pred_zones_done[k]
+			? (SiftPreaggPredClass) pb->pred_class[k]
+			: classify_pred(o, pcx, p, k, &psets[k], pred_dim != NULL ? pred_dim[k] : -1, cd, pb, &hdr, &rec);
+		bool		any_all = false,
+					any_maybe = false;
+
+		if (cls != SIFT_PPRED_UNRESOLVED)
+			continue;
+		if (pb->pred_zones == NULL || pb->pred_zones[k] == NULL)
+		{
+			unusable = true;
+			break;
+		}
+		if (dir == NULL)
+			dir = sift_part_granule_dir(o->rel, o->part);
+		for (uint32 g = 0; g < o->desc->ngranules; g++)
+		{
+			const bool	exc = phys >= 0 && sift_f2_exc_has(pb->exc, pb->nexc, g, phys);
+			const ZoneVerdict v = sift_f2_zone_verdict(&o->schema->cols[p->col], p,
+													   &pb->pred_zones[k][g], dir[g].nrows, exc, &psets[k]);
+
+			if (v == Z_ALL)
+			{
+				any_all = true;
+				break;
+			}
+			if (v == Z_MAYBE)
+				any_maybe = true;
+		}
+		if (!any_all && any_maybe)
+		{
+			unusable = true;
+			break;
+		}
+	}
+	if (rec != NULL)
+		pfree(rec);
+	return unusable;
+}
+
+bool
 sift_agg_preagg_cell_preds_pass(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
 								const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
 								const SiftPreaggGroupHdr *grp, const int *pred_dim, SiftPredSet *psets)

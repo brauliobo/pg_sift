@@ -506,6 +506,7 @@ TESTING_REGRESS += agg/w10_b1_cohort_paired_distinct
 TESTING_REGRESS += agg/w10_b2_shared_par_preagg
 TESTING_REGRESS += agg/w10_b2_spine_comp_reuse
 TESTING_REGRESS += agg/w10_b3_stream_multiarm
+TESTING_REGRESS += agg/w10_bench_regressions
 TESTING_REGRESS += agg/w10_c2_two_cte_union
 TESTING_REGRESS += agg/w9_p0_part_preagg_and_stream3
 TESTING_REGRESS += agg/w9_t1a_binding_reuse

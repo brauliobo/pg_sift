@@ -949,16 +949,22 @@ static bool
 bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
 {
 	TwoPreaggCtx *ctx = (TwoPreaggCtx *) arg;
+	TwoPartBind *head;
+	bool		all_unusable = incompat != NULL;
 
 	if (!bind_payload(ctx, o, stored, rec, incompat))
 		return false;
-	if (ctx->derived_cubes == NULL)
-		return sift_agg_preagg_preds_pass_dims(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
-											   ctx->pb.eb.pred_dim, &ctx->pb.pp->cube[ctx->pb.cube], &ctx->pb.pbind);
-	for (TwoPartBind *cand = ctx->derived_cubes; cand != NULL; cand = cand->next)
+	head = ctx->derived_cubes != NULL ? ctx->derived_cubes : &ctx->pb;
+	for (TwoPartBind *cand = head; cand != NULL; cand = ctx->derived_cubes != NULL ? cand->next : NULL)
+	{
 		if (sift_agg_preagg_preds_pass_dims(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
 											cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind))
 			return true;
+		all_unusable &= sift_agg_preagg_preds_unusable_in_part(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred,
+															   ctx->psets, cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind);
+	}
+	if (all_unusable)
+		*incompat = true;
 	return false;
 }
 

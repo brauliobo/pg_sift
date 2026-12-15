@@ -451,7 +451,7 @@ sift_agg_unnest_tests_exact_safe(const AggPlan *p)
 	Relation	host;
 	bool		ok = true;
 
-	if (p == NULL || x == NULL || !x->unnest || x->ntests == 0 || x->nstreams == 0 || cs == NULL ||
+	if (p == NULL || x == NULL || !x->unnest || x->ntests == 0 || cs == NULL ||
 		p->ops == NULL || p->ops->jsonb == NULL || p->ops->jsonb->recordset_exact == NULL)
 		return false;
 	foreach_ptr(List, tq, x->test_quals)
@@ -467,8 +467,8 @@ sift_agg_unnest_tests_exact_safe(const AggPlan *p)
 		const SiftAggXTest *xt = &x->test[t];
 		const int	s = xt->stream;
 
-		ok = !xt->joined && xt->doc_leaf < 0 && s > 0 && s <= x->nstreams &&
-			stream_recordset_exact(p, host, &x->streams[s - 1]);
+		ok = !xt->joined && xt->doc_leaf < 0 && s >= 0 && s <= x->nstreams &&
+			stream_recordset_exact(p, host, sift_agg_ext_stream(x, s));
 	}
 	relation_close(host, NoLock);
 	return ok;
@@ -482,7 +482,7 @@ sift_agg_test_dim_keys_exact_safe(const AggPlan *p)
 	Relation	host;
 	bool		ok = true;
 
-	if (p == NULL || x == NULL || !x->unnest || x->ntests == 0 || x->nstreams == 0 ||
+	if (p == NULL || x == NULL || !x->unnest || x->ntests == 0 ||
 		p->test_dims == NIL || cs == NULL || p->ops == NULL || p->ops->jsonb == NULL ||
 		p->ops->jsonb->recordset_exact == NULL)
 		return false;
@@ -493,8 +493,8 @@ sift_agg_test_dim_keys_exact_safe(const AggPlan *p)
 	{
 		const SiftAggXTest *xt = &x->test[t];
 
-		if (xt->dim >= x->nmain && xt->doc_leaf < 0 && xt->stream > 0 && xt->stream <= x->nstreams)
-			ok = stream_recordset_exact(p, host, &x->streams[xt->stream - 1]);
+		if (xt->dim >= x->nmain && xt->doc_leaf < 0 && xt->stream >= 0 && xt->stream <= x->nstreams)
+			ok = stream_recordset_exact(p, host, sift_agg_ext_stream(x, xt->stream));
 	}
 	relation_close(host, NoLock);
 	return ok;
