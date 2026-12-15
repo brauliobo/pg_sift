@@ -629,6 +629,12 @@ sift_f2s_lineage_try_handoff(const SiftScopeStorage *storage, Relation rel,
 
 	if (!sift_f2s_lineage_plan_handoff(rel, old, diff, false, &plan))
 		return false;
+	if (!sift_f2s_reserve_publication(storage, started))
+	{
+		*ref = (SiftManifestScopeRef) {0};
+		sift_f2s_lineage_plan_free(&plan);
+		return true;
+	}
 
 	sift_f2s_obj_init(&out, sift_f2s_obj_limit());
 	out.pool.borrow_source = old->chunk_reader;

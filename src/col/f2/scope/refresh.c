@@ -356,6 +356,14 @@ sift_f2s_refresh_write(const SiftScopeStorage *storage, Relation heap, SiftF2Sto
 
 	const uint64 started = sift_maint_step_bytes();
 
+	if (!sift_f2s_reserve_publication(storage, started))
+	{
+		if (pm != NULL)
+			sift_spm_free(pm);
+		*ref = (SiftManifestScopeRef) {0};
+		return true;
+	}
+
 	sift_f2s_cfg_rings_of(&cfg, store, old);
 	sift_f2s_dims_of(&cfg, store, old);
 	sift_f2s_spec_init(owner, store, &cfg, snap, gen, &spec);
@@ -951,8 +959,7 @@ sift_f2_scope_request_refresh(Relation rel)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
-	MemoryContext cx;
-	MemoryContext old;
+	MemoryContext cx, old;
 	Snapshot	snap = NULL;
 	volatile SiftScopeDue due = SIFT_SCOPE_FRESH;
 	bool		ok = true;
@@ -966,19 +973,11 @@ sift_f2_scope_request_refresh(Relation rel)
 	PG_TRY();
 	{
 		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
-
 		for (int s = 0; s < nscope && due != SIFT_SCOPE_URGENT; s++)
 		{
-			SiftScopeMeta m;
-			SiftF2PartDiff d;
-
-			if (!sift_f2s_supported(rel, store, s))
-				continue;
-			if (!sift_f2s_object(rel, s, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
-			{
-				due = SIFT_SCOPE_URGENT;
-				continue;
-			}
+			SiftScopeMeta m; SiftF2PartDiff d;
+			if (!sift_f2s_supported(rel, store, s)) continue;
+			if (!sift_f2s_object(rel, s, &m, SIFT_SMETA_OPEN_LAZY_TOPK)) { due = SIFT_SCOPE_URGENT; continue; }
 			sift_f2s_diff_parts(rel, &m, &mr, &d);
 			due = Max(due, sift_f2s_due(&d, snap != NULL ? pair_edits(rel, s, &m, snap) : 0));
 			sift_scope_meta_close(&m);
@@ -986,11 +985,9 @@ sift_f2_scope_request_refresh(Relation rel)
 	}
 	PG_FINALLY();
 	{
-		if (snap != NULL)
-			UnregisterSnapshot(snap);
+		if (snap != NULL) UnregisterSnapshot(snap);
 		sift_horizon_vacuum_read_end(rel);
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(cx);
+		MemoryContextSwitchTo(old); MemoryContextDelete(cx);
 	}
 	PG_END_TRY();
 	if (due != SIFT_SCOPE_FRESH)

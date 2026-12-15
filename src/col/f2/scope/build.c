@@ -466,6 +466,12 @@ build_summary_parts(const SiftScopeStorage *storage, SiftScopeCursor *scan, Sift
 	bool		parallel;
 	SiftManifestScopeRef ref;
 
+	if (!sift_f2s_reserve_publication(storage, started))
+	{
+		sift_f2s_cursor_close(scan);
+		return (SiftManifestScopeRef) {0};
+	}
+
 	if (par == NULL || !sift_f2s_maps_possible(store, cfg) || !sift_f2s_par_maps(par, store, cfg, &maps))
 		sift_f2s_maps_infer(scan, cfg, &maps);
 	sift_f2s_lists_infer(scan, cfg, &lists);

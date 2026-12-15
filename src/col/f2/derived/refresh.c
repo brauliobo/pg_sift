@@ -209,13 +209,10 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		more = parallel_n < n;
 	}
 	else if (par_ok && info == NULL && previous != NULL && previous->n > 0 && dirty_total > 0 &&
-			 cursor.src_gen == 0 && n <= build->budget / 8 / sizeof(*parts) &&
+			 n <= build->budget / 8 / sizeof(*parts) &&
 			 sift_derived_parallel_refresh(heap, index, base, previous, spec, sources, n, cap, phase,
-										   build, &more, &next_cursor, &did_work))
-	{
+										   &cursor, build, &more, &remaining_after, &next_cursor, &did_work))
 		busy = sift_maint_step_lock_waiter();
-		remaining_after |= more;
-	}
 	else if (!busy)
 	{
 		if (info == NULL && dirty_total > 0)
@@ -995,6 +992,7 @@ sift_derived_maintain(Oid indexoid, MaintainResult *res)
 
 	sift_inspect_maintain_table_acl(heap);
 	sift_refuse_partitioned_index(get_rel_relkind(indexoid) == RELKIND_PARTITIONED_INDEX, get_rel_name(indexoid));
-	res->busy = derived_step(indexoid, res) == SIFT_MSTEP_BUSY;
+	res->step = derived_step(indexoid, res);
+	res->busy = res->step == SIFT_MSTEP_BUSY;
 	table_close(heap, AccessShareLock);
 }

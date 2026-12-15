@@ -42,6 +42,8 @@ typedef struct SiftPreaggSplitOut
 {
 	SiftDerivedRecord *carried;
 	int			ncarried, carried_cap;
+	SiftDerivedRecord *deferred;
+	int			ndeferred, deferred_cap;
 	SiftPreaggDirtyRange *dirty;
 	int			ndirty, dirty_cap;
 	SiftDerivedRecord *priors;
@@ -51,7 +53,8 @@ typedef struct SiftPreaggSplitOut
 extern void sift_preagg_split_dirty_part(Relation index, const SiftDerivedBase *base,
 										 const SiftPreaggIndexSpec *spec,
 										 const SiftDerivedSourcePart *source, int part_idx,
-										 const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
+										 const SiftDerivedLedger *previous, uint32 resume_granule,
+										 bool *prefix_stale, SiftPreaggSplitOut *out);
 extern void sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *base,
 								   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
 								   uint32 first, uint32 end, SiftDerivedBuild *build, const SiftPreaggRangeSink *sink);

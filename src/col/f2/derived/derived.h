@@ -259,6 +259,7 @@ typedef struct SiftDerivedBuild
 	uint32      resume_granule;
 	uint32      yield_granule;
 	bool        yielded;
+	bool        no_yield;
 	bool        report_progress;
 	int         repacked_global_delta;
 	SiftUncommittedGuard guard;
@@ -279,7 +280,8 @@ extern bool sift_derived_parallel_build(Relation heap, Relation index, const Sif
 extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedLedger *previous, const void *spec,
 										  struct SiftSpool *sources, int n, uint64 cap, SiftMaintPhase phase,
-										  SiftDerivedBuild *build, bool *more,
+										  const SiftDerivedResumeCursor *cursor, SiftDerivedBuild *build,
+										  bool *more, bool *remaining_after,
 										  SiftDerivedResumeCursor *next_cursor, bool *did_work);
 #define SIFT_DERIVED_PART_ID 1
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX

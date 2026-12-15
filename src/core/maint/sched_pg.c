@@ -606,17 +606,8 @@ sift_maint_step_end(void)
 	sift_pacer_reset_options();
 }
 
-bool
-sift_maint_step_active(void)
-{
-	return step_accounting;
-}
-
-uint64
-sift_maint_step_bytes(void)
-{
-	return step_written + (pgWalUsage.wal_bytes - step_wal_at);
-}
+bool sift_maint_step_active(void) { return step_accounting; }
+uint64 sift_maint_step_bytes(void) { return step_written + (pgWalUsage.wal_bytes - step_wal_at); }
 
 /* WAL uses the byte budget, but lock records alone do not count as progress. */
 bool
@@ -627,31 +618,26 @@ sift_maint_step_spent(uint64 budget)
 							  ((step_written > 0 || step_cut) && sift_worker_should_yield(MyDatabaseId)));
 }
 
-bool
-sift_maint_step_can_write_est(uint64 budget, uint64 bytes, bool indivisible)
-{
-	return sift_maint_step_can_write_since(budget, bytes, indivisible, sift_maint_step_bytes());
-}
-
-bool
-sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started)
+static bool
+step_can_write(uint64 budget, uint64 bytes, bool indivisible, uint64 started, bool commit)
 {
 	const uint64 spent = sift_maint_step_bytes();
 
-	if (!step_accounting)
-		return true;
-	if (step_write_deferred || spent >= budget)
-		return false;
-	if (bytes <= budget - spent)
-		return true;
+	if (!step_accounting) return true;
+	if (step_write_deferred || spent >= budget) return false;
+	if (bytes <= budget - spent) return true;
 	if (indivisible && !step_oversize_admitted && started == 0)
 	{
-		step_oversize_admitted = true;
+		if (commit) step_oversize_admitted = true;
 		return true;
 	}
 	step_write_deferred = true;
 	return false;
 }
+
+bool sift_maint_step_can_write_est(uint64 budget, uint64 bytes, bool indivisible) { return step_can_write(budget, bytes, indivisible, sift_maint_step_bytes(), true); }
+bool sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started) { return step_can_write(budget, bytes, indivisible, started, true); }
+bool sift_maint_step_can_reserve_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started) { return step_can_write(budget, bytes, indivisible, started, false); }
 
 uint64
 sift_maint_page_write_cost(Relation rel, uint64 pages)

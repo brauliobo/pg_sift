@@ -726,7 +726,7 @@ sift_derived_budget_hit(const SiftDerivedBuild *build)
 bool
 sift_derived_budget_yield(SiftDerivedBuild *build, uint32 next_granule)
 {
-	if (!sift_derived_budget_hit(build))
+	if (build->no_yield || !sift_derived_budget_hit(build))
 		return false;
 	build->yielded = true;
 	build->yield_granule = next_granule;

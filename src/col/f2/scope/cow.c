@@ -197,6 +197,8 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 
 	local->limit = obj->limit;
 	local->mcxt = obj->mcxt;
+	if (!sift_f2s_reserve_publication(storage, started))
+		return (SiftManifestScopeRef) {0};
 	initStringInfo(&local->bytes);
 	dir = sift_scope_cow_plan(rel, packed, old, obj->spans, obj->nspans, &lw, &cost);
 	sections[0].len = lw.len;
@@ -226,6 +228,15 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	return sift_f2s_write_sections(rel, ord, sections, lengthof(sections), gen, nkeys, part);
 }
 
+bool
+sift_f2s_reserve_publication(const SiftScopeStorage *storage, uint64 started)
+{
+	const uint64 min_cost = scope_part_cost(storage->summaries, 1, true) + storage->publication_cost;
+
+	return !sift_maint_step_active() ||
+		sift_maint_step_can_reserve_since(sift_f2_step_budget(), min_cost, true, started);
+}
+
 /* The object in obj packed into chunks and written as the summary of scope ord; obj is closed before the packed bytes go to the relation */
 SiftManifestScopeRef
 sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutput *obj, uint64 gen, uint32 nkeys,
@@ -234,13 +245,22 @@ sift_f2s_write_object(const SiftScopeStorage *storage, int ord, ScopeObjectOutpu
 	Relation rel = storage->summaries;
 	SiftDerivedBuild *build = storage->build;
 	SiftSecInput section = {.tag = SEC_SCOPE_HDR,.flags = SIFT_SEC_FLAG_REQUIRED};
-	PackedObjectOutput *local = build != NULL ? palloc0(sizeof(*local)) : NULL;
-	PackedObjectOutput *packed = palloc0(sizeof(PackedObjectOutput));
+	PackedObjectOutput *local;
+	PackedObjectOutput *packed;
 	SiftScopeSection raw = sift_scpool_section(&obj->pool);
-	SiftScopeWrite pw = {.append = packed_append, .arg = packed, .read = packed_read, .write_at = packed_write_at, .stop = scope_write_spent,
+	SiftScopeWrite pw = {.append = packed_append, .read = packed_read, .write_at = packed_write_at, .stop = scope_write_spent,
 		.mark = build != NULL ? packed_mark : NULL};
 	SiftManifestScopeRef ref = {0};
 	MemoryContext cx = CurrentMemoryContext;
+
+	if (!sift_f2s_reserve_publication(storage, started))
+	{
+		sift_f2s_obj_close(obj);
+		return ref;
+	}
+	local = build != NULL ? palloc0(sizeof(*local)) : NULL;
+	packed = palloc0(sizeof(PackedObjectOutput));
+	pw.arg = packed;
 
 	const bool cow = build == NULL && rel->rd_rel->relam != sift_catalog()->scope_am && sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1;
 

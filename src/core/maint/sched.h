@@ -825,6 +825,7 @@ extern uint64 sift_maint_step_bytes(void);
 extern bool sift_maint_step_can_write_est(uint64 budget, uint64 bytes, bool indivisible);
 /* The indivisible write includes its preparation (such as a slab seal or a generation lease). */
 extern bool sift_maint_step_can_write_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
+extern bool sift_maint_step_can_reserve_since(uint64 budget, uint64 bytes, bool indivisible, uint64 started);
 extern uint64 sift_maint_page_write_cost(Relation rel, uint64 pages);
 extern void sift_maint_waiting_pace(bool waiting);
 extern TimestampTz sift_maint_last_run(Oid rel, SiftMaintKind kind);

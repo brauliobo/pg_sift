@@ -21,6 +21,7 @@
 #include "storage/lmgr.h"
 #include "tcop/utility.h"
 #include "utils/acl.h"
+#include "utils/builtins.h"
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
@@ -51,10 +52,34 @@ enum MaintainCol
 	MT_MERGED,
 	MT_BLOCKS_BEFORE,
 	MT_BLOCKS_AFTER,
+	MT_STATUS,
 	MT_NCOLS
 };
 
-static const Oid maintain_types[MT_NCOLS] = {BOOLOID, INT8OID, INT4OID, INT4OID, INT8OID, INT8OID};
+static const Oid maintain_types[MT_NCOLS] = {BOOLOID, INT8OID, INT4OID, INT4OID, INT8OID, INT8OID, TEXTOID};
+
+static const char *
+maintain_status_name(SiftMaintStep step, bool busy)
+{
+	if (busy && step == SIFT_MSTEP_DONE)
+		return "busy";
+	switch (step)
+	{
+		case SIFT_MSTEP_DONE:
+			return "done";
+		case SIFT_MSTEP_MORE:
+			return "more";
+		case SIFT_MSTEP_BUSY:
+			return "busy";
+		case SIFT_MSTEP_DEFERRED:
+			return "deferred";
+		case SIFT_MSTEP_FAILED:
+			return "failed";
+		case SIFT_MSTEP_GONE:
+			return "gone";
+	}
+	return "done";
+}
 
 /*
  * sift.promote and sift.merge of a relation of Format 2.0, which has no directory of segments to seal or merge one by one: the step of sift.maintain (force: of a sift_col, every part compacted), and
@@ -100,7 +125,7 @@ sift_maintain(PG_FUNCTION_ARGS)
 	PreventCommandIfReadOnly("sift.maintain()");
 	PreventCommandDuringRecovery("sift.maintain()");
 	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, maintain_types, MT_NCOLS, MT_NCOLS);
+	sift_api_check_desc(rsi->setDesc, maintain_types, MT_STATUS, MT_NCOLS);
 	if (sift_am_oid_is_derived(sift_relid_relam(relid)))
 		sift_derived_maintain(relid, &res);
 	else
@@ -124,6 +149,8 @@ sift_maintain(PG_FUNCTION_ARGS)
 	v[MT_MERGED] = Int32GetDatum(res.merged);
 	v[MT_BLOCKS_BEFORE] = Int64GetDatum(res.blocks_before);
 	v[MT_BLOCKS_AFTER] = Int64GetDatum(res.blocks_after);
+	if (rsi->setDesc->natts > MT_STATUS)
+		v[MT_STATUS] = CStringGetTextDatum(maintain_status_name(res.step, res.busy));
 	tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);
 	return (Datum) 0;
 }

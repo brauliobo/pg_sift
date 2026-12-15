@@ -419,16 +419,34 @@ batch_dv_cd_clean(Relation index, const SiftPreaggIndexSpec *spec, const SiftPre
 void
 sift_preagg_split_dirty_part(Relation index, const SiftDerivedBase *base, const SiftPreaggIndexSpec *spec,
 							 const SiftDerivedSourcePart *source, int part_idx,
-							 const SiftDerivedLedger *previous, SiftPreaggSplitOut *out)
+							 const SiftDerivedLedger *previous, uint32 resume_granule,
+							 bool *prefix_stale, SiftPreaggSplitOut *out)
 {
 	const SiftPartDesc *desc = &source->part;
 	int			pos = previous != NULL ? sift_derived_lower(previous, desc->part_gen) : 0;
 	SiftDerivedRecord r;
 
+	if (prefix_stale != NULL)
+		*prefix_stale = false;
 	if (previous == NULL || pos >= previous->n || sift_derived_get(previous, pos, &r)->link.src_gen != desc->part_gen)
 	{
 		PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, 0, desc->ngranules, -1}));
 		return;
+	}
+	if (resume_granule > 0)
+	{
+		int			scan = pos;
+		uint32		pfx = 0;
+
+		while (pfx < resume_granule && sift_derived_next_record(previous, desc->part_gen, &scan, &r))
+		{
+			if (r.granule != pfx)
+				break;
+			pfx += sift_derived_granule_span(&r);
+		}
+		if (pfx != resume_granule)
+			resume_granule = 0;
+		(void) sift_derived_get(previous, pos, &r);
 	}
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext tmp = sift_mem_allocset_create(outer, "sift preagg split dirty");
@@ -464,22 +482,32 @@ sift_preagg_split_dirty_part(Relation index, const SiftDerivedBase *base, const 
 	{
 		const SiftDerivedPayloadRange range = it.range;
 		const uint32 r_end = sift_derived_range_end(range);
+		bool		clean;
 
 		r = it.record;
+		clean = range.payload_id != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
+			range.len > 0 && r_end <= desc->ngranules &&
+			batch_dv_cd_clean(index, spec, &input, dir, dicts, &r, prior_dv);
 		if (range.logical_start > covered)
 		{
 			MemoryContextSwitchTo(outer);
 			PUSH_ITEM(out->dirty, out->ndirty, out->dirty_cap, SiftPreaggDirtyRange, ((SiftPreaggDirtyRange) {part_idx, covered, range.logical_start, -1}));
 			MemoryContextSwitchTo(tmp);
 		}
-		if (range.payload_id != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
-			range.len > 0 && r_end <= desc->ngranules &&
-			batch_dv_cd_clean(index, spec, &input, dir, dicts, &r, prior_dv))
+		if (clean)
 		{
 			SiftDerivedRecord kept = r;
 			kept.link.flags = (r.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) | SIFT_DERIVED_BATCH_DV;
 			MemoryContextSwitchTo(outer);
 			PUSH_ITEM(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
+			MemoryContextSwitchTo(tmp);
+		}
+		else if (resume_granule > 0 && r_end <= resume_granule)
+		{
+			if (prefix_stale != NULL)
+				*prefix_stale = true;
+			MemoryContextSwitchTo(outer);
+			PUSH_ITEM(out->deferred, out->ndeferred, out->deferred_cap, SiftDerivedRecord, r);
 			MemoryContextSwitchTo(tmp);
 		}
 		else

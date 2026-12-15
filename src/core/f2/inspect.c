@@ -648,6 +648,7 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	if (maintenance_busy(rel, true) || !ConditionalLockRelationOid(heapoid, ShareUpdateExclusiveLock))
 	{
 		res->busy = true;
+		res->step = SIFT_MSTEP_BUSY;
 		res->blocks_before = res->blocks_after = RelationGetNumberOfBlocks(rel);
 		return;
 	}

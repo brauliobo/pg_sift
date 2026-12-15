@@ -17,11 +17,16 @@ RETURNS TABLE (part_id int8, part_gen int8, level int2, kind text, rows int8, de
 	AS 'MODULE_PATHNAME', 'sift_parts' LANGUAGE C STRICT STABLE;
 COMMENT ON FUNCTION sift.parts(regclass) IS 'The parts of a sift_col, sift_proj, sift_preagg or sift_scope index or a sift_table, one row each: level, kind, rows, dead rows, bytes, granules, extents, whether a deletion vector holds dead rows, the transaction ids that still need freezing, and the bytes of the pre-aggregates. A Format 1 segment is listed as a part.';
 
--- One maintenance step for a sift, sift_col or sift_table now, in this session: the buffers promoted, the parts merged, the dead rows cleared, the free end of the file returned. busy: the lock is held and nothing was done.
+-- One maintenance step for a sift, sift_col or sift_table now, in this session: the buffers promoted, the parts merged, the dead rows cleared, the free end of the file returned. busy: the lock is held and nothing was done. status: done, more, deferred, busy, failed or gone.
+DO $$ BEGIN
+	IF EXISTS (SELECT FROM pg_proc WHERE oid = to_regprocedure('sift.maintain(regclass)') AND NOT ARRAY['status'] <@ proargnames) THEN
+		DROP FUNCTION sift.maintain(regclass);
+	END IF;
+END $$;
 CREATE OR REPLACE FUNCTION sift.maintain(rel regclass)
-RETURNS TABLE (busy bool, dead_rows int8, promoted int4, merged int4, blocks_before int8, blocks_after int8)
+RETURNS TABLE (busy bool, dead_rows int8, promoted int4, merged int4, blocks_before int8, blocks_after int8, status text)
 	AS 'MODULE_PATHNAME', 'sift_maintain' LANGUAGE C STRICT VOLATILE;
-COMMENT ON FUNCTION sift.maintain(regclass) IS 'One maintenance step of a sift, sift_col or sift_table, now and in this session (for a job: pg_cron): buffers promoted, parts merged, dead rows cleared, free end of the file returned. busy: the lock is held and nothing was done. Background maintenance does the same by itself.';
+COMMENT ON FUNCTION sift.maintain(regclass) IS 'One maintenance step of a sift, sift_col or sift_table, now and in this session (for a job: pg_cron): buffers promoted, parts merged, dead rows cleared, free end of the file returned, and step status (done, more, deferred, busy, failed, gone). busy: the lock is held and nothing was done. Background maintenance does the same by itself.';
 
 -- Everything about one relation (or every one the caller may look at, rel NULL) from the metapage and the directory alone: no data page is read, so a scrape takes milliseconds on a large table.
 -- A relation that is invalid, locked, quarantined or in Format Major 1 is a row too, with what can be said of it. Replace older declarations before adding the structural pending count.

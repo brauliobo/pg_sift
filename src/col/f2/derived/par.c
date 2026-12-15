@@ -248,9 +248,11 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived dirty range");
 	const SiftDerivedLedger *saved_prev = build->previous;
+	const bool	saved_no_yield = build->no_yield;
 
 	build->budget = sh->budget;
 	build->report_progress = sh->report_progress;
+	build->no_yield = true;
 	for (;;)
 	{
 		uint32		at;
@@ -296,6 +298,7 @@ build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
 		}
 	}
 	build->previous = saved_prev;
+	build->no_yield = saved_no_yield;
 	MemoryContextDelete(cx);
 }
 
@@ -747,7 +750,8 @@ bool
 sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 							  const SiftDerivedLedger *previous, const void *spec,
 							  SiftSpool *sources, int n, uint64 cap, SiftMaintPhase phase,
-							  SiftDerivedBuild *build, bool *more,
+							  const SiftDerivedResumeCursor *cursor, SiftDerivedBuild *build,
+							  bool *more, bool *remaining_after,
 							  SiftDerivedResumeCursor *next_cursor, bool *did_work)
 {
 	const SiftDerivedOps *ops = sift_derived_ops(index);
@@ -766,7 +770,8 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	SiftDerivedSourcePart *dirty_parts = NULL;
 	int			ndirty_parts = 0, total_dirty = 0;
 	uint64		dirty_bytes = 0, last_dirty_gen = 0;
-	bool		deferred_any = false, ok = true;
+	bool		deferred_before = false, deferred_after = false, ok = true;
+	SiftDerivedResumeCursor mid_cursor = {0};
 
 	sift_spool_read(sources, parts, (Size) n * sizeof(*parts));
 	sift_spool_rewind(sources);
@@ -788,14 +793,16 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			continue;
 		}
 		total_dirty++;
-		if (cap > 0 && dirty_bytes >= cap && ndirty_parts > 0)
+		const bool	before_cur = cursor != NULL && sift_derived_cursor_before(cursor, s->part.part_gen);
+		if (before_cur || mid_cursor.src_gen != 0 || (cap > 0 && dirty_bytes >= cap && ndirty_parts > 0))
 		{
 			if (!has_old || !covered)
 				ok = false;
 			else
 			{
 				state[i] = PART_DEFERRED;
-				deferred_any = true;
+				deferred_before |= before_cur;
+				deferred_after |= !before_cur;
 			}
 			continue;
 		}
@@ -806,27 +813,74 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 		}
 		if (can_range_split)
 		{
+			const uint32 rg = (cursor != NULL && cursor->src_gen == s->part.part_gen) ? cursor->granule : 0;
+			const int	prev_ndirty = split.ndirty;
+			bool		prefix_stale = false;
+
 			if (s->patched || unsettled)
 			{
 				ok = false;
 				break;
 			}
-			sift_preagg_split_dirty_part(index, base, preagg, s, i, previous, &split);
+			sift_preagg_split_dirty_part(index, base, preagg, s, i, previous, rg, &prefix_stale, &split);
+			deferred_before |= prefix_stale;
+			if (cap > 0 && split.ndirty > prev_ndirty)
+			{
+				int			kept = prev_ndirty;
+
+				for (int d = prev_ndirty; d < split.ndirty; d++)
+				{
+					const SiftPreaggDirtyRange rng = split.dirty[d];
+					const uint64 rbytes = Max(UINT64_C(1), (s->part.nbytes * (uint64) (rng.end - rng.first)) / Max(s->part.ngranules, 1U));
+
+					if (kept > 0 && (dirty_bytes >= cap || mid_cursor.src_gen != 0) && rng.prior_idx >= 0)
+					{
+						if (mid_cursor.src_gen == 0)
+							mid_cursor = (SiftDerivedResumeCursor) {.src_gen = s->part.part_gen, .granule = rng.first};
+						deferred_after = true;
+						if (split.ndeferred == split.deferred_cap)
+						{
+							split.deferred_cap = Max(split.deferred_cap * 2, 16);
+							split.deferred = split.deferred ? repalloc_array(split.deferred, SiftDerivedRecord, split.deferred_cap) :
+								palloc_array(SiftDerivedRecord, split.deferred_cap);
+						}
+						split.deferred[split.ndeferred++] = split.priors[rng.prior_idx];
+					}
+					else if (mid_cursor.src_gen != 0)
+					{
+						ok = false;
+						break;
+					}
+					else
+					{
+						split.dirty[kept++] = rng;
+						dirty_bytes += rbytes;
+					}
+				}
+				split.ndirty = kept;
+			}
+			else if (split.ndirty > prev_ndirty)
+				dirty_bytes += s->part.nbytes;
+			state[i] = PART_DIRTY;
+			if (split.ndirty > prev_ndirty)
+			{
+				ndirty_parts++;
+				last_dirty_gen = s->part.part_gen;
+			}
 		}
 		else
 		{
-			if (preagg != NULL && (has_old || s->patched || unsettled))
+			if ((cursor != NULL && cursor->src_gen == s->part.part_gen && cursor->granule > 0) ||
+				(preagg != NULL && (has_old || s->patched || unsettled)))
 			{
 				ok = false;
 				break;
 			}
 			dirty_parts[ndirty_parts++] = *s;
+			state[i] = PART_DIRTY;
+			dirty_bytes += s->part.nbytes;
+			last_dirty_gen = s->part.part_gen;
 		}
-		state[i] = PART_DIRTY;
-		dirty_bytes += s->part.nbytes;
-		last_dirty_gen = s->part.part_gen;
-		if (can_range_split)
-			ndirty_parts++;
 	}
 	bool		ran = false;
 
@@ -900,6 +954,8 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 			sift_derived_progress_carried(build, split.carried[k].part.nrows);
 			SIFT_PREAGG_STAT_ADD(summary_granules_reused, sift_derived_payload_range(&split.carried[k]).len);
 		}
+		for (int k = 0; k < split.ndeferred; k++)
+			sift_derived_append(build, &split.deferred[k]);
 		if (l->n > 0)
 			qsort_arg(l->records, l->n, sizeof(*l->records), record_cmp, l);
 		if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
@@ -908,11 +964,15 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 					l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
 		sift_maint_stage(phase, (uint64) ndirty_parts, (uint64) total_dirty);
 		*did_work = true;
-		*more = deferred_any;
-		if (deferred_any)
+		*more = deferred_before || deferred_after;
+		*remaining_after = deferred_after;
+		if (mid_cursor.src_gen != 0)
+			*next_cursor = mid_cursor;
+		else if (deferred_after)
 			*next_cursor = (SiftDerivedResumeCursor) {.src_gen = last_dirty_gen, .granule = 0};
 	}
 	if (split.carried) pfree(split.carried);
+	if (split.deferred) pfree(split.deferred);
 	if (split.dirty) pfree(split.dirty);
 	if (split.priors) pfree(split.priors);
 	if (dirty_parts) pfree(dirty_parts);

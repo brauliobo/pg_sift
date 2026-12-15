@@ -5,6 +5,7 @@
 #include "funcapi.h"
 #include "storage/lock.h"
 
+#include "core/maint/sched.h"
 #include "core/sql/api.h"
 
 enum PartCol
@@ -168,6 +169,7 @@ typedef struct MaintainResult
 	int32		merged;
 	int64		blocks_before;
 	int64		blocks_after;
+	SiftMaintStep step;
 } MaintainResult;
 
 typedef struct SiftInspectOps
