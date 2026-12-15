@@ -44,7 +44,6 @@
 #include "core/sql/api.h"
 
 PG_FUNCTION_INFO_V1(sift_agg_explain_why);
-PG_FUNCTION_INFO_V1(sift_agg_refusal_slugs);
 
 bool		sift_explain_refusals = false;
 static bool notice_refusals = false;
@@ -75,6 +74,10 @@ typedef struct ArmPrice
 	double		why_rows;		/* the rows of the table whose scan why refused (0: not named) */
 	double		scan_rows;		/* the most rows of a table whose scan the arm priced (0: not named) */
 	int			level;			/* PlannerInfo.query_level of the query that recorded this arm */
+	Oid			candidate_oid;	/* InvalidOid for generic arms; candidate index OID for competing derived/preagg arms */
+	Oid			candidate_am;	/* access method OID of candidate_oid */
+	int			cube_ordinal;	/* matched cube ordinal (-1 if unset) */
+	double		coverage;		/* estimated coverage fraction in [0, 1] (< 0 if unset) */
 } ArmPrice;
 
 static List *arms;
@@ -135,18 +138,44 @@ static const Oid why_types[WHY_NCOLS] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, TEX
 static const Oid why_types_51[WHY_NCOLS - 1] = {TEXTOID, BOOLOID, TEXTOID, TEXTOID, FLOAT8OID, FLOAT8OID};
 
 static void
-explain_note(const char *arm, const char *slug, const char *reason)
+explain_note(const char *arm, const char *slug, const char *reason, const ArmPrice *a, double scan, double normal)
 {
 	MemoryContext old = MemoryContextSwitchTo(explain_cx);
-	SiftRefusalNote *n = palloc(sizeof(SiftRefusalNote));
+	SiftRefusalNote *n = palloc0(sizeof(SiftRefusalNote));
+	const Oid	coid = a != NULL ? a->candidate_oid : InvalidOid;
+	const Oid	cam = a != NULL ? a->candidate_am : InvalidOid;
 
-	*n = (SiftRefusalNote) {pstrdup(arm), slug, pstrdup(reason), pstrdup(candidate_label(arm))};
+	*n = (SiftRefusalNote) {
+		.arm = pstrdup(arm),
+		.slug = slug,
+		.reason = pstrdup(reason),
+		.candidate = pstrdup(candidate_label(arm)),
+		.candidate_oid = coid,
+		.cube_ordinal = a != NULL ? a->cube_ordinal : -1,
+		.scan_cost = scan,
+		.normal_cost = normal,
+		.coverage = a != NULL ? a->coverage : -1.0
+	};
+	if (OidIsValid(coid))
+	{
+		char	   *rname = get_rel_name(coid);
+
+		if (rname != NULL)
+			n->candidate_name = pstrdup(rname);
+	}
+	if (OidIsValid(cam))
+	{
+		char	   *amname = get_am_name(cam);
+
+		if (amname != NULL)
+			n->candidate_am = pstrdup(amname);
+	}
 	explained = lappend(explained, n);
 	MemoryContextSwitchTo(old);
 }
 
 static void
-emit(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal)
+emit_arm(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal, const ArmPrice *a)
 {
 	const bool	has_why = why > AGG_REFUSE_NONE && why < AGG_REFUSE_COUNT;
 	const char *slug = has_why ? refusals[why].slug : NULL;
@@ -171,20 +200,26 @@ emit(const char *name, AggRefusal why, const char *detail, bool used, double sca
 		tuplestore_putvalues(why_store, why_desc, v, n);
 	}
 	else if (!used && slug != NULL && reason != NULL && explaining)
-		explain_note(name, slug, reason);
+		explain_note(name, slug, reason, a, scan, normal);
 	else if (!used && slug != NULL && reason != NULL && notice_refusals)
 		ereport(NOTICE, (errmsg("Sift aggregate candidate declined [%s] — %s", slug, reason), errdetail("arm: %s", name), errhint("%s", action ? action : "")));
 }
 
 /* a decision about the plan of the statement as a whole */
 static void
-agg_report(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal)
+agg_report_arm(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal, const ArmPrice *a)
 {
 	if (!sift_explain_refusals)
 		return;
 	if (!used && why != AGG_REFUSE_NONE)
 		sift_stats_refusal(why, -1);
-	emit(name, why, detail, used, scan, normal);
+	emit_arm(name, why, detail, used, scan, normal, a);
+}
+
+static void
+agg_report(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal)
+{
+	agg_report_arm(name, why, detail, used, scan, normal, NULL);
 }
 
 /* the arms of the statement being planned are kept: for sift.explain_why, or for the report of EXPLAIN (SIFT) */
@@ -236,21 +271,71 @@ sift_agg_refuse_leave_level(int prev)
 }
 
 static ArmPrice *
-arm_of(const char *name)
+arm_of_candidate(const char *name, Oid candidate_oid)
 {
 	MemoryContext old;
 	ArmPrice   *a;
 
 	foreach_ptr(ArmPrice, x, arms)
-		if (x->level == cur_query_level && strcmp(x->name, name) == 0)
+		if (x->level == cur_query_level && x->candidate_oid == candidate_oid && strcmp(x->name, name) == 0)
 			return x;
 	sift_xact_touch();
 	old = MemoryContextSwitchTo(arms_cx);
 	a = palloc(sizeof(ArmPrice));
-	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false, NULL, 0, 0, cur_query_level};
+	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false, NULL, 0, 0, cur_query_level, candidate_oid, InvalidOid, -1, -1.0};
 	arms = lappend(arms, a);
 	MemoryContextSwitchTo(old);
 	return a;
+}
+
+static ArmPrice *
+arm_of(const char *name)
+{
+	return arm_of_candidate(name, InvalidOid);
+}
+
+static void
+apply_candidate(ArmPrice *a, const SiftRefusalCandidate *cand)
+{
+	if (cand == NULL)
+		return;
+	if (OidIsValid(cand->amoid))
+		a->candidate_am = cand->amoid;
+	if (cand->cube_ordinal >= 0)
+		a->cube_ordinal = cand->cube_ordinal;
+	if (cand->coverage >= 0.0)
+		a->coverage = cand->coverage;
+}
+
+void
+sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *cand, double scan, double normal)
+{
+	ArmPrice   *a;
+
+	if (!noting_arms())
+		return;
+	a = arm_of_candidate(arm, cand != NULL ? cand->indexoid : InvalidOid);
+	apply_candidate(a, cand);
+	if (scan < a->scan)
+		a->scan = scan;
+	if (normal >= 0)
+		a->normal = a->normal < 0 ? normal : Min(a->normal, normal);
+}
+
+void
+sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape)
+{
+	ArmPrice   *a;
+
+	if (!noting_arms())
+		return;
+	a = arm_of_candidate(arm, cand != NULL ? cand->indexoid : InvalidOid);
+	apply_candidate(a, cand);
+	if (a->why != AGG_REFUSE_NONE && (of_shape || !a->of_shape))
+		return;
+	a->why = why;
+	a->detail = detail != NULL ? MemoryContextStrdup(arms_cx, detail) : NULL;
+	a->of_shape = of_shape;
 }
 
 void
@@ -402,7 +487,7 @@ sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask
 	if (cost_arm == NULL)
 		return;
 	a = arm_of(cost_arm);
-	*a = (ArmPrice) {cost_arm, scan_cost, normal_cost, false, AGG_REFUSE_COST, NULL, 0, NULL, false, false, NULL, a->scan_rows, a->scan_rows, a->level};
+	*a = (ArmPrice) {cost_arm, scan_cost, normal_cost, false, AGG_REFUSE_COST, NULL, 0, NULL, false, false, NULL, a->scan_rows, a->scan_rows, a->level, a->candidate_oid, a->candidate_am, a->cube_ordinal, a->coverage};
 }
 
 /* sift.explain_why is planning the statement: the rows of its arms are kept */
@@ -496,7 +581,8 @@ why_arms(const PlannedStmt *ps)
 		ListCell   *lc = NULL;
 
 		foreach(lc, top)
-			if (strcmp(((ArmPrice *) lfirst(lc))->name, a->name) == 0)
+			if (((ArmPrice *) lfirst(lc))->candidate_oid == a->candidate_oid &&
+				strcmp(((ArmPrice *) lfirst(lc))->name, a->name) == 0)
 			{
 				if (a->level < ((ArmPrice *) lfirst(lc))->level)
 					lfirst(lc) = a;
@@ -511,6 +597,13 @@ why_arms(const PlannedStmt *ps)
 		{
 			if (strcmp(a->name, "scope") == 0)
 				a->used = isinf(a->scan) ? sift_agg_scope_planned(ps) : sift_agg_scope_scan_planned(ps);
+			else if (OidIsValid(a->candidate_oid))
+			{
+				a->used = plan_has(ps->planTree, ps->subplans, sift_agg_plan_uses_derived_oid, a->candidate_oid);
+				foreach_ptr(Plan, sub, ps->subplans)
+					if (!a->used)
+						a->used = plan_has(sub, ps->subplans, sift_agg_plan_uses_derived_oid, a->candidate_oid);
+			}
 			else if (strncmp(a->name, "sift_", 5) == 0)
 			{
 				Oid		am = get_index_am_oid(a->name, true);
@@ -528,7 +621,7 @@ why_arms(const PlannedStmt *ps)
 		}
 		const bool	priced = !isinf(a->scan) && !refused_larger(a);
 
-		agg_report(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1);
+		agg_report_arm(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1, a);
 	}
 	return top != NIL;
 }
@@ -787,89 +880,6 @@ why_select(RawStmt *raw, const char *sql, const PlannedStmt *ps, const Oid *type
 	why_scope_arm(ps);
 }
 
-/* The values of the EXECUTE for the parameters of the prepared statement, as commands/prepare.c evaluates them (that function is not exported) */
-static ParamListInfo
-why_params(ParseState *pstate, const PreparedStatement *entry, List *given, EState *estate)
-{
-	const Oid  *types = entry->plansource->param_types;
-	List	   *exprs = copyObject(given);
-	ParamListInfo params;
-	ExprContext *econtext;
-	int			i = 0;
-	ListCell   *lc;
-
-	if (list_length(exprs) != entry->plansource->num_params)
-		ereport(ERROR, (errcode(ERRCODE_SYNTAX_ERROR), errmsg("wrong number of parameters for prepared statement \"%s\"", entry->stmt_name),
-						errdetail("Expected %d parameters but got %d.", entry->plansource->num_params, list_length(exprs))));
-	params = makeParamList(entry->plansource->num_params);
-	foreach(lc, exprs)
-	{
-		Node	   *expr = transformExpr(pstate, lfirst(lc), EXPR_KIND_EXECUTE_PARAMETER);
-		Oid			given_type = exprType(expr);
-
-		expr = coerce_to_target_type(pstate, expr, given_type, types[i], -1, COERCION_ASSIGNMENT, COERCE_IMPLICIT_CAST, -1);
-		if (expr == NULL)
-			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("parameter $%d of type %s cannot be coerced to the expected type %s", i + 1,
-							format_type_be(given_type), format_type_be(types[i])), parser_errposition(pstate, exprLocation(lfirst(lc)))));
-		assign_expr_collations(pstate, expr);
-		lfirst(lc) = ExecPrepareExpr((Expr *) expr, estate);
-		i++;
-	}
-	econtext = GetPerTupleExprContext(estate);
-	i = 0;
-	foreach(lc, exprs)
-	{
-		bool		isnull;
-
-		params->params[i].value = ExecEvalExprSwitchContext((ExprState *) lfirst(lc), econtext, &isnull);
-		params->params[i].isnull = isnull;
-		params->params[i].pflags = PARAM_FLAG_CONST;
-		params->params[i].ptype = types[i];
-		i++;
-	}
-	return params;
-}
-
-/*
- * EXECUTE of a prepared SELECT: planned for the values it is given (a custom plan, so that the planner runs and the reasons are recorded, whatever plan_cache_mode says), the way the
- * statement runs on its next execution. A statement without parameters is given an empty list of them: PostgreSQL reuses its generic plan when it is given none.
- */
-static void
-why_execute(const ExecuteStmt *es, const char *sql)
-{
-	PreparedStatement *entry = FetchPreparedStatement(es->name, true);
-	CachedPlanSource *psrc = entry->plansource;
-	ParseState *pstate = make_parsestate(NULL);
-	EState	   *estate = CreateExecutorState();
-	ParamListInfo params = makeParamList(0);
-	CachedPlan *cplan;
-	int			nest;
-
-	if (psrc->commandTag != CMDTAG_SELECT)
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift.explain_why takes the EXECUTE of a prepared SELECT"),
-						errhint("The prepared statement \"%s\" is not a SELECT.", es->name)));
-	pstate->p_sourcetext = sql;
-	if (psrc->num_params > 0 || es->params != NIL)
-		params = why_params(pstate, entry, es->params, estate);
-	nest = NewGUCNestLevel();
-	PG_TRY();
-	{
-		(void) set_config_option("plan_cache_mode", "force_custom_plan", PGC_USERSET, PGC_S_SESSION, GUC_ACTION_SAVE, true, 0, false);
-		sift_explain_refusals = true;
-		cplan = GetCachedPlan(psrc, params, CurrentResourceOwner, NULL);
-		foreach_ptr(PlannedStmt, ps, cplan->stmt_list)
-			if (ps->commandType == CMD_SELECT)
-				why_select(psrc->raw_parse_tree, psrc->query_string, ps, psrc->param_types, psrc->num_params, params);
-		ReleaseCachedPlan(cplan, CurrentResourceOwner);
-	}
-	PG_FINALLY();
-	{
-		AtEOXact_GUC(false, nest);
-	}
-	PG_END_TRY();
-	FreeExecutorState(estate);
-}
-
 Datum
 sift_agg_explain_why(PG_FUNCTION_ARGS)
 {
@@ -897,7 +907,7 @@ sift_agg_explain_why(PG_FUNCTION_ARGS)
 		arms = NIL;
 		sift_explain_refusals = true;
 		if (IsA(raw->stmt, ExecuteStmt))
-			why_execute((const ExecuteStmt *) raw->stmt, sql);
+			sift_agg_why_execute((const ExecuteStmt *) raw->stmt, sql, why_select);
 		else
 		{
 			again_raw = copyObject(raw);	/* analysis rewrites the sub-selects of the tree in place */
@@ -968,23 +978,4 @@ sift_agg_refusal_row(int i, const char **slug, const char **text, const char **a
 	*action = refusals[i].action;
 	*limit = refusals[i].limit;
 	return true;
-}
-
-/* sift.refusal_slugs(): the registry of refuse.h, for the tools that read sift.stats() or sift.explain_why() */
-Datum
-sift_agg_refusal_slugs(PG_FUNCTION_ARGS)
-{
-	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
-
-	InitMaterializedSRF(fcinfo, 0);
-	sift_api_check_desc(rsi->setDesc, (const Oid[4]) {TEXTOID, TEXTOID, TEXTOID, TEXTOID}, 3, 4);	/* 5.1 has no action */
-	for (int i = 1; i < AGG_REFUSE_COUNT; i++)
-	{
-		Datum		v[4] = {CStringGetTextDatum(refusals[i].slug), CStringGetTextDatum(refusals[i].limit ? "limit" : "semantic"),
-							CStringGetTextDatum(refusals[i].text), CStringGetTextDatum(refusals[i].action)};
-		bool		n[4] = {false, false, false, false};
-
-		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, n);
-	}
-	return (Datum) 0;
 }

@@ -692,9 +692,11 @@ sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryConte
 	s = cached(&rel->rd_locator);
 	if (sift_cache_counted(&plan_counts, snapshot_matches(s, meta)))
 	{
+		sift_cache_stats_note(SIFT_CACHE_CLS_PLAN, true);
 		PLAN_STAT(hits, 1);
 		return pin(s, mcxt);
 	}
+	sift_cache_stats_note(SIFT_CACHE_CLS_PLAN, false);
 	if (s != NULL && s->pins != 0)
 	{
 		retire(s);

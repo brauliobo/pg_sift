@@ -54,6 +54,15 @@ typedef enum AggRefusal
 
 extern const char *sift_agg_limit_name(int lim);
 
+/* per-index candidate metadata for competing derived/preagg arms so refusals do not collapse into one arm */
+typedef struct SiftRefusalCandidate
+{
+	Oid			indexoid;
+	Oid			amoid;
+	int			cube_ordinal;	/* -1 when not applicable */
+	double		coverage;		/* < 0 when not applicable, else [0.0, 1.0] */
+} SiftRefusalCandidate;
+
 /* a refusal of the plan EXPLAIN (SIFT) reports: the arm, the slug of the registry and the reason */
 typedef struct SiftRefusalNote
 {
@@ -61,6 +70,13 @@ typedef struct SiftRefusalNote
 	const char *slug;
 	const char *reason;
 	const char *candidate;
+	Oid			candidate_oid;
+	const char *candidate_name;
+	const char *candidate_am;
+	int			cube_ordinal;
+	double		scan_cost;
+	double		normal_cost;
+	double		coverage;
 } SiftRefusalNote;
 
 /* a planner of the aggregate leaves its path out for the refusal why of the registry: a row of sift.explain_why for the arm, a notice, a count of sift.stats() (scan 0 and normal < 0: no costs) */
@@ -98,6 +114,8 @@ extern void sift_agg_arm_refused_cat(const char *arm, AggRefusal why, SiftAggRef
 extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);
 /* the same, for a reason about the shape of the form of the statement being planned: one that a planning of another form of it names (agg/plan/cte.c) replaces */
 extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detail);
+extern void sift_agg_arm_candidate_priced(const char *arm, const SiftRefusalCandidate *cand, double scan, double normal);
+extern void sift_agg_arm_candidate_refused(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape);
 extern void *sift_agg_arms_save(void);
 extern void sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask, double scan_cost, double normal_cost);
 extern bool sift_agg_arms_noted(void);
@@ -116,6 +134,8 @@ extern void agg_refusals_begin(void);
  * own. With sift.explain_refusals or sift.count_refusals they are reported now.
  */
 struct PlannedStmt;
+typedef void (*SiftAggWhySelectFn) (RawStmt *raw, const char *sql, const struct PlannedStmt *ps, const Oid *types, int ntypes, ParamListInfo params);
+extern void sift_agg_why_execute(const ExecuteStmt *es, const char *sql, SiftAggWhySelectFn on_select);
 extern void agg_explain_planned(const struct PlannedStmt *ps);
 extern List *agg_explain_take(void);
 extern bool sift_agg_refusal_row(int i, const char **slug, const char **text, const char **action, bool *limit);

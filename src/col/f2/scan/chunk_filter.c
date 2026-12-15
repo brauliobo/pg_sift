@@ -35,6 +35,8 @@ gf_load_cols(void *ctx, uint32 g, const int *cols, int ncols)
 	for (int i = 0; i < ncols; i++)
 		chunks[i] = cols[i] + 1;
 	bytes = sift_lazy_granule_load(gf->rel, gf->lg, chunks, ncols);
+	if (gf->s->grans != NULL)
+		gf->s->grans->bytes_compressed += bytes;
 	if (chunks != &chunk)
 		pfree(chunks);
 	return bytes;
@@ -73,6 +75,8 @@ gf_load_whole(void *ctx, uint32 g, bool dense, uint64 *bytes)
 		return false;
 	}
 	*bytes = sift_lazy_granule_load(gf->rel, gf->lg, want, nw);
+	if (gf->s->grans != NULL)
+		gf->s->grans->bytes_compressed += *bytes;
 	pfree(want);
 	return true;
 }
@@ -147,6 +151,31 @@ gf_chunk_len(void *ctx, uint32 g, int col)
 
 const SiftLfOps sift_f2_granule_filter_ops = {gf_load_cols, gf_load_whole, gf_eval, gf_now_ns, gf_chunk_len, gf_runnable};
 
+static uint64
+colview_decoded_bytes(const ColView *cv, int n, const uint16 *rows, int nrows)
+{
+	const uint64 cnt = (uint64) (rows != NULL ? nrows : n);
+	uint64		bytes = cnt;	/* validity/null flags */
+
+	if (cv->kind == SIFT_CELL_INT)
+		bytes += cnt * sizeof(int64);
+	else if (cv->kind == SIFT_CELL_F8)
+		bytes += cnt * sizeof(double);
+	else if (cv->dcode != NULL)
+		bytes += cnt * sizeof(uint32);
+	else if (cv->slen != NULL)
+	{
+		bytes += cnt * sizeof(uint32);
+		if (rows != NULL)
+			for (int j = 0; j < nrows; j++)
+				bytes += cv->slen[rows[j]];
+		else
+			for (int r = 0; r < n; r++)
+				bytes += cv->slen[r];
+	}
+	return bytes;
+}
+
 void
 sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, int n, const uint16 *rows, int nrows, ColView *views)
 {
@@ -157,12 +186,20 @@ sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, con
 		if (s->preds[k].op == SIFT_COLOP_KEY_EXISTS)
 		{
 			if (views[s->preds[k].col].keyp == NULL)
+			{
 				views[s->preds[k].col].keyp = sift_f2_decode_keyp(v, s->preds[k].col, n);
+				if (s->grans != NULL)
+					s->grans->bytes_decoded += (uint64) n;
+			}
 			continue;
 		}
 		for (int c = s->preds[k].col; c < s->preds[k].col + sift_f2_pred_nleaves(schema->cols, &s->preds[k]); c++)
 			if (views[c].isnull == NULL)
+			{
 				views[c] = sift_f2_decode_view(&schema->cols[c], v, c, n, false, rows, nrows);
+				if (s->grans != NULL)
+					s->grans->bytes_decoded += colview_decoded_bytes(&views[c], n, rows, nrows);
+			}
 	}
 }
 
@@ -171,13 +208,21 @@ sift_f2_scan_decode_payload_views(const F2Scan *s, const SiftColSchema *schema, 
 {
 	for (int j = 0; j < s->nret; j++)
 		if (views[s->ret_leaf[j]].isnull == NULL)
+		{
 			views[s->ret_leaf[j]] = sift_f2_decode_view(&schema->cols[s->ret_leaf[j]], v, s->ret_leaf[j], n, false, rows, nrows);
+			if (s->grans != NULL)
+				s->grans->bytes_decoded += colview_decoded_bytes(&views[s->ret_leaf[j]], n, rows, nrows);
+		}
 	for (int j = 0; j < s->nsink_leaves; j++)
 	{
 		const int	leaf = s->sink_leaves[j];
 
 		if (views[leaf].isnull == NULL)
+		{
 			views[leaf] = sift_f2_decode_view(&schema->cols[leaf], v, leaf, n, s->sink_dict != NULL && s->sink_dict[j], rows, nrows);
+			if (s->grans != NULL)
+				s->grans->bytes_decoded += colview_decoded_bytes(&views[leaf], n, rows, nrows);
+		}
 		if (schema->cols[leaf].path[0] != '\0' && views[leaf].xpay == NULL)
 			sift_f2_decode_payloads(v, leaf, &views[leaf]);
 	}

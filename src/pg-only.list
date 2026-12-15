@@ -143,6 +143,7 @@ agg/plan_id.h
 agg/qual/
 agg/refuse.c
 agg/refuse.h
+agg/refuse_exec.c
 agg/rescan.h
 agg/safety.c
 agg/safety.h

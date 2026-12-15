@@ -358,7 +358,11 @@ sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf)
 	if (zs == NULL || leaf < 0 || leaf >= pin->part->hdr.ncols || zs->len != (uint64) pin->part->hdr.ncols * ng * sizeof(SiftZone))
 		return NULL;
 	if (pin->zones != NULL && pin->zones[leaf] != NULL)
+	{
+		sift_cache_stats_note(SIFT_CACHE_CLS_ZONE, true);
 		return pin->zones[leaf];
+	}
+	sift_cache_stats_note(SIFT_CACHE_CLS_ZONE, false);
 	z = sift_part_read_section_kept(rel, pin->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), pin->cx);
 	if (pin->zones == NULL)
 		pin->zones = MemoryContextAllocZero(pin->cx, (uint64) pin->part->hdr.ncols * sizeof(SiftZone *));

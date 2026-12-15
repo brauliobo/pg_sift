@@ -9,6 +9,7 @@
 #include "col/col.h"
 #include "col/f2/del/delvec.h"
 #include "col/granule/granule.h"
+#include "core/cachebudget.h"
 #include "core/scan_types.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/par_part.h"
@@ -144,8 +145,16 @@ typedef struct SiftF2GranCounts
 {
 	uint64		scanned;
 	uint64		pruned_zone;
+	uint64		pruned_bloom;
 	uint64		pruned_skip;
+	uint64		pruned_dict;
 	uint64		pruned_search;	/* the granules none of whose rows is in the match set of a bridge: not read, or only their TIDs */
+	uint64		pruned_tid;		/* granules ruled out by TID range or row mask */
+	uint64		pruned_router;	/* granules ruled out by scope router */
+	uint64		l0_slabs_read;	/* write-buffer L0 slabs read (not counted as granules) */
+	uint64		bytes_compressed;	/* compressed chunk bytes loaded from storage */
+	uint64		bytes_decoded;	/* decoded column bytes materialized in memory */
+	SiftScanCacheStats cache;	/* per-scan cache hits/misses by class */
 	uint64		bridge_rows;	/* the rows of the granules read that the bridge keeps */
 	uint64		point_rows;		/* the rows of the granules read that the point directory named for a predicate: the others were not looked at */
 	uint64		aio_batches;	/* async prefetch read batches and blocks */

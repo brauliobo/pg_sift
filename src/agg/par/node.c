@@ -161,15 +161,64 @@ lookup_share(SiftAggParNode *pn, ParallelContext *pcxt, SiftAggParDsmHdr *h, Siz
 }
 
 void
+sift_agg_par_fold_stats(SiftAggParWorkerStats *st, const SiftAggScanStats *cur, const SiftAggScanStats *seen)
+{
+	st->rows_scanned += cur->rows - seen->rows;
+	st->grans_scanned += cur->grans - seen->grans;
+	st->grans_pruned_zone += cur->grans_pruned_zone - seen->grans_pruned_zone;
+	st->grans_pruned_bloom += cur->grans_pruned_bloom - seen->grans_pruned_bloom;
+	st->grans_pruned_skip += cur->grans_pruned_skip - seen->grans_pruned_skip;
+	st->grans_pruned_search += cur->grans_pruned_search - seen->grans_pruned_search;
+	st->grans_pruned_dict += cur->grans_pruned_dict - seen->grans_pruned_dict;
+	st->grans_pruned_tid += cur->grans_pruned_tid - seen->grans_pruned_tid;
+	st->grans_pruned_router += cur->grans_pruned_router - seen->grans_pruned_router;
+	st->l0_slabs_read += cur->l0_slabs_read - seen->l0_slabs_read;
+	st->bytes_compressed += cur->bytes_compressed - seen->bytes_compressed;
+	st->bytes_decoded += cur->bytes_decoded - seen->bytes_decoded;
+	for (int i = 0; i < SIFT_CACHE_CLS_COUNT; i++)
+	{
+		st->cache_hits[i] += cur->cache.hits[i] - seen->cache.hits[i];
+		st->cache_misses[i] += cur->cache.misses[i] - seen->cache.misses[i];
+	}
+	st->coverage_direct += cur->coverage.direct - seen->coverage.direct;
+	st->coverage_parts += cur->coverage.parts - seen->coverage.parts;
+	st->coverage_granules += cur->coverage.granules - seen->coverage.granules;
+	st->coverage_residual += cur->coverage.residual - seen->coverage.residual;
+	st->grans_preagg += cur->grans_preagg - seen->grans_preagg;
+	st->grans_preagg_delta += cur->grans_preagg_delta - seen->grans_preagg_delta;
+	st->grans_preagg_super += cur->grans_preagg_super - seen->grans_preagg_super;
+	st->grans_preagg_net += cur->grans_preagg_net - seen->grans_preagg_net;
+	st->grans_except_read += cur->grans_except_read - seen->grans_except_read;
+	st->point_rows += cur->point_rows - seen->point_rows;
+	st->heap_reread_rows += cur->heap_reread_rows - seen->heap_reread_rows;
+	st->heap_vet_rows += cur->heap_vet_rows - seen->heap_vet_rows;
+	st->log_vet_rows += cur->log_vet_rows - seen->log_vet_rows;
+	st->heap_rows_dead += cur->heap_rows_dead - seen->heap_rows_dead;
+	st->heap_vet_blocks += cur->heap_vet_blocks - seen->heap_vet_blocks;
+	for (int w = 0; w < SIFT_VET_NWHY; w++)
+		st->heap_vet_why[w] += cur->heap_vet_why[w] - seen->heap_vet_why[w];
+	st->aio_batches += cur->aio_batches - seen->aio_batches;
+	st->aio_blocks += cur->aio_blocks - seen->aio_blocks;
+	st->dirty_rows += cur->dirty_rows - seen->dirty_rows;
+}
+
+void
 sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out)
 {
 	*out = (SiftAggParSummary) {.strategy = sift_agg_par_strategy_name(pn->spec->par_strategy),.ran = pn->have_total,.escalated = pn->escalated,
 		.morsels_stolen = pn->total.morsels_stolen,.radix_parts = pn->radix_parts,.partial_recs = pn->ring_recs,.partial_bytes = pn->ring_bytes,
-		.rows_scanned = pn->total.rows_scanned,.grans_scanned = pn->total.grans_scanned,.grans_pruned_zone = pn->total.grans_pruned_zone,.grans_pruned_skip = pn->total.grans_pruned_skip,.grans_pruned_dict = pn->total.grans_pruned_dict,.grans_preagg = pn->total.grans_preagg,.grans_preagg_delta = pn->total.grans_preagg_delta,
+		.rows_scanned = pn->total.rows_scanned,.grans_scanned = pn->total.grans_scanned,.grans_pruned_zone = pn->total.grans_pruned_zone,
+		.grans_pruned_bloom = pn->total.grans_pruned_bloom,.grans_pruned_skip = pn->total.grans_pruned_skip,.grans_pruned_search = pn->total.grans_pruned_search,
+		.grans_pruned_dict = pn->total.grans_pruned_dict,.grans_pruned_tid = pn->total.grans_pruned_tid,.grans_pruned_router = pn->total.grans_pruned_router,
+		.l0_slabs_read = pn->total.l0_slabs_read,.bytes_compressed = pn->total.bytes_compressed,.bytes_decoded = pn->total.bytes_decoded,
+		.coverage_direct = pn->total.coverage_direct,.coverage_parts = pn->total.coverage_parts,.coverage_granules = pn->total.coverage_granules,.coverage_residual = pn->total.coverage_residual,
+		.grans_preagg = pn->total.grans_preagg,.grans_preagg_delta = pn->total.grans_preagg_delta,
 		.grans_preagg_super = pn->total.grans_preagg_super,.grans_preagg_net = pn->total.grans_preagg_net,.grans_except_read = pn->total.grans_except_read,
 		.point_rows = pn->total.point_rows,.heap_reread_rows = pn->total.heap_reread_rows,.heap_vet_rows = pn->total.heap_vet_rows,.log_vet_rows = pn->total.log_vet_rows,
 		.heap_rows_dead = pn->total.heap_rows_dead,.heap_vet_blocks = pn->total.heap_vet_blocks,.aio_batches = pn->total.aio_batches,.aio_blocks = pn->total.aio_blocks,
 		.topk_dropped = pn->total.topk_dropped,.workers = pn->total.workers,.dirty_rows = pn->total.dirty_rows};
+	memcpy(out->cache.hits, pn->total.cache_hits, sizeof(out->cache.hits));
+	memcpy(out->cache.misses, pn->total.cache_misses, sizeof(out->cache.misses));
 	memcpy(out->heap_vet_why, pn->total.heap_vet_why, sizeof(out->heap_vet_why));
 }
 
@@ -663,20 +712,9 @@ scan_reserved_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stat
 			sift_agg_src_par(&pn->sources[k])->end(scan[k]);
 	if (IsParallelWorker())
 	{
-		work->rows_scanned = stats->rows;
-		work->grans_scanned = stats->grans;
-		work->grans_pruned_zone = stats->grans_pruned_zone;
-		work->grans_pruned_skip = stats->grans_pruned_skip;
-		work->grans_pruned_dict = stats->grans_pruned_dict;
-		work->heap_reread_rows = stats->heap_reread_rows;
-		work->heap_vet_rows = stats->heap_vet_rows;
-		work->log_vet_rows = stats->log_vet_rows;
-		work->heap_rows_dead = stats->heap_rows_dead;
-		work->heap_vet_blocks = stats->heap_vet_blocks;
-		memcpy(work->heap_vet_why, stats->heap_vet_why, sizeof(work->heap_vet_why));
-		work->aio_batches = stats->aio_batches;
-		work->aio_blocks = stats->aio_blocks;
-		work->dirty_rows = stats->dirty_rows;
+		SiftAggScanStats zero = {0};
+
+		sift_agg_par_fold_stats(work, stats, &zero);
 		work->workers = 1;
 	}
 	sift_agg_par_reader_close(reader);
@@ -787,8 +825,24 @@ sift_agg_par_node_explain(const SiftAggParNode *par, SiftAggExplainStats *ex)
 	ex->par_escalated = ps.escalated;
 	ex->grans_scanned += ps.grans_scanned;
 	ex->grans_pruned_zone += ps.grans_pruned_zone;
+	ex->grans_pruned_bloom += ps.grans_pruned_bloom;
 	ex->grans_pruned_skip += ps.grans_pruned_skip;
+	ex->grans_pruned_search += ps.grans_pruned_search;
 	ex->grans_pruned_dict += ps.grans_pruned_dict;
+	ex->grans_pruned_tid += ps.grans_pruned_tid;
+	ex->grans_pruned_router += ps.grans_pruned_router;
+	ex->l0_slabs_read += ps.l0_slabs_read;
+	ex->bytes_compressed += ps.bytes_compressed;
+	ex->bytes_decoded += ps.bytes_decoded;
+	for (int i = 0; i < SIFT_CACHE_CLS_COUNT; i++)
+	{
+		ex->cache.hits[i] += ps.cache.hits[i];
+		ex->cache.misses[i] += ps.cache.misses[i];
+	}
+	ex->coverage.direct += ps.coverage_direct;
+	ex->coverage.parts += ps.coverage_parts;
+	ex->coverage.granules += ps.coverage_granules;
+	ex->coverage.residual += ps.coverage_residual;
 	ex->grans_preagg += ps.grans_preagg;
 	ex->grans_preagg_delta += ps.grans_preagg_delta;
 	ex->grans_preagg_super += ps.grans_preagg_super;

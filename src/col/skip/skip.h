@@ -126,7 +126,14 @@ struct SiftPredSet;
 struct SiftDictPredCache;
 extern SiftSkipQuery *sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const struct SiftDictPredCache *dict, struct SiftPredSet *ps);
 
-/* What the entries say of granule g. no_nulls: the zone of the granule says it holds no null */
+/* What the entries say of granule g. no_nulls: the zone of the granule says it holds no null; kind_out receives the pruning kind when returning SIFT_SKIP_PRUNE */
+extern SiftSkipVerdict sift_skip_probe_kind(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls, SiftSkipKind *kind_out);
 extern SiftSkipVerdict sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls);
+
+static inline bool
+sift_skip_kind_is_bloom(SiftSkipKind kind)
+{
+	return kind == SIFT_SKIP_BLOOM_SB || kind == SIFT_SKIP_TRIGRAM_SB;
+}
 
 #endif							/* SIFT_SKIP_INDEX_H */

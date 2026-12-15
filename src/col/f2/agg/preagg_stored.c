@@ -16,6 +16,15 @@
 #include "col/f2/slab_view.h"
 #include "core/maint/sched.h"
 
+static void
+note_preagg_fallback(SiftAggPreagg *pa, SiftPreaggFallbackReason why)
+{
+	const char *slug = sift_preagg_fallback_slug(why);
+
+	if (pa != NULL && pa->stats != NULL && slug != NULL && pa->stats->coverage.reason[0] == '\0')
+		strlcpy(pa->stats->coverage.reason, slug, sizeof(pa->stats->coverage.reason));
+}
+
 void
 sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
 {
@@ -44,6 +53,7 @@ sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
 							pfree(sq);
 							sq = NULL;
 							pa->stored_quals_unusable = true;
+							note_preagg_fallback(pa, SIFT_PREAGG_FB_QUALS_UNUSABLE);
 							break;
 						}
 					if (sq != NULL)
@@ -56,7 +66,10 @@ sift_agg_preagg_attach(SiftAggPreagg *pa, Relation heap, Relation base)
 			}
 		}
 		else
+		{
+			note_preagg_fallback(pa, SIFT_PREAGG_FB_OPEN_FAILED);
 			sift_maint_rel_obs_note_preagg(MyDatabaseId, pa->spec->derived_preagg, 0, 0, 1);
+		}
 	}
 }
 
@@ -196,7 +209,14 @@ prepare_live(SiftAggPreagg *pa, SiftPreaggGran *gran, const SiftF2GranOffer *o, 
 		if (record->link.src_ndead)
 		{
 			if (pa->stored.granularity != SIFT_PREAGG_GRANULE || (record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
-				return sift_preagg_stored_granule(&pa->stored, o) != NULL;
+			{
+				SiftPreaggFallbackReason why = SIFT_PREAGG_FB_NONE;
+
+				if (sift_preagg_stored_granule_why(&pa->stored, o, &why) != NULL)
+					return true;
+				note_preagg_fallback(pa, why);
+				return false;
+			}
 			baseline = sift_preagg_gran_baseline(&pa->stored, record, o);
 		}
 		if (record->link.flags & SIFT_DERIVED_BATCH_CD)
@@ -283,14 +303,35 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	}
 	if ((!pb->bound || !pb->derived || pb->gen != offer->desc->part_gen ||
 		 pb->part->hdr.part_gen != record->link.derived_gen) && !sift_agg_preagg_bind_part(pa, &bound, record))
+	{
+		note_preagg_fallback(pa, SIFT_PREAGG_FB_PART_BIND_FAILED);
 		return false;
+	}
 	if (!pb->usable || !sift_agg_preagg_preds_answerable(pb, &bound))
+	{
+		note_preagg_fallback(pa, SIFT_PREAGG_FB_PREDS_UNANSWERABLE);
 		return false;
+	}
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	sift_preagg_gran_read(pb->rel, pb->pp, pb->cube, g, &gran);
-	done = gran.ncells > 0 && prepare_live(pa, &gran, offer, record, parts, count, &cost) &&
-		sift_agg_preagg_fold_cells(pa, pb, &bound, &gran);
+	if (gran.ncells == 0)
+	{
+		note_preagg_fallback(pa, SIFT_PREAGG_FB_EMPTY_CELLS);
+		done = false;
+	}
+	else if (!prepare_live(pa, &gran, offer, record, parts, count, &cost))
+	{
+		note_preagg_fallback(pa, SIFT_PREAGG_FB_LIVE_PREPARE_FAILED);
+		done = false;
+	}
+	else if (!sift_agg_preagg_fold_cells(pa, pb, &bound, &gran))
+	{
+		note_preagg_fallback(pa, SIFT_PREAGG_FB_FOLD_FAILED);
+		done = false;
+	}
+	else
+		done = true;
 	MemoryContextSwitchTo(old);
 	if (done)
 	{
@@ -300,6 +341,9 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 			pa->last_corrected_gen = offer->desc->part_gen;
 		sift_preagg_stored_scan(&pa->stored);
 		pa->stats->derived_preagg_used = true;
+		pa->stats->derived_preagg_oid = RelationGetRelid(pa->stored.index);
+		pa->stats->derived_preagg_cube = (int16) pb->cube;
+		pa->stats->derived_preagg_cube_set = true;
 	}
 	return done;
 }
@@ -352,24 +396,54 @@ bool
 sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 {
 	const SiftDerivedRecord *record;
+	SiftPreaggFallbackReason why = SIFT_PREAGG_FB_NONE;
 
-	if (pa->stored.index == NULL ||
-		o->vis == SIFT_GVIS_PER_ROW ||
-		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->desc->dv_blk != InvalidBlockNumber &&
-		 (!(o->desc->flags & SIFT_PART_FLAG_DV_SETTLED) || o->snap == NULL ||
-		  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)) ||
-		(!sift_agg_preagg_granule_visible(pa, o) &&
-		 !(pa->stored.live && FullTransactionIdIsValid(pa->vet->heard_xmin) &&
-		   sift_part_inserts_visible(o->rel, o->part, o->snap))) ||
-		(pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1))
+	if (pa->stored.index == NULL)
+	{
+		if (OidIsValid(pa->spec->derived_preagg) && pa->stats != NULL)
+			pa->stats->coverage.residual++;
 		return false;
+	}
+	if (o->vis == SIFT_GVIS_PER_ROW)
+		why = SIFT_PREAGG_FB_PER_ROW_VIS;
+	else if (pa->stored.granularity != SIFT_PREAGG_GRANULE && o->desc->dv_blk != InvalidBlockNumber &&
+			 (!(o->desc->flags & SIFT_PART_FLAG_DV_SETTLED) || o->snap == NULL ||
+			  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV))
+		why = SIFT_PREAGG_FB_DV_UNSETTLED;
+	else if (!sift_agg_preagg_granule_visible(pa, o) &&
+			 !(pa->stored.live && FullTransactionIdIsValid(pa->vet->heard_xmin) &&
+			   sift_part_inserts_visible(o->rel, o->part, o->snap)))
+		why = SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE;
+	else if (pa->stored.granularity != SIFT_PREAGG_GRANULE && o->part->hdr.ngranules != 1)
+		why = SIFT_PREAGG_FB_PART_MULTI_GRANULE;
+	if (why != SIFT_PREAGG_FB_NONE)
+	{
+		note_preagg_fallback(pa, why);
+		if (pa->stats != NULL)
+			pa->stats->coverage.residual++;
+		return false;
+	}
 	if (pa->stored.live && pa->stored.granularity == SIFT_PREAGG_GRANULE &&
 		!IsolationIsSerializable() && o->snap->snapshot_type == SNAPSHOT_MVCC)
 		record = sift_preagg_live_record(&pa->stored, o->desc, o->g, &pa->stats->coverage);
 	else
-		record = sift_preagg_stored_granule(&pa->stored, o);
-	return record != NULL && record->link.derived_gen != 0 &&
-		fold_derived(pa, record, o, sift_preagg_stored_slot(record, o->g), NULL, 0, 1);
+		record = sift_preagg_stored_granule_why(&pa->stored, o, &why);
+	if (record == NULL || record->link.derived_gen == 0)
+	{
+		if (why == SIFT_PREAGG_FB_NONE)
+			why = SIFT_PREAGG_FB_GRANULE_NOT_STORED;
+		note_preagg_fallback(pa, why);
+		if (pa->stats != NULL)
+			pa->stats->coverage.residual++;
+		return false;
+	}
+	if (!fold_derived(pa, record, o, sift_preagg_stored_slot(record, o->g), NULL, 0, 1))
+	{
+		if (pa->stats != NULL)
+			pa->stats->coverage.residual++;
+		return false;
+	}
+	return true;
 }
 
 static bool

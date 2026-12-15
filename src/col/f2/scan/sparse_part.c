@@ -344,8 +344,10 @@ sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchema *schema, c
 	if (ncand >= 0 && s->cands != NULL)
 	{
 		const int	chunk = s->cands->pred->col + 1;
+		uint64		bytes = sift_lazy_granule_load(rel, lg, &chunk, 1);
 
-		sift_lazy_granule_load(rel, lg, &chunk, 1);
+		if (s->grans != NULL)
+			s->grans->bytes_compressed += bytes;
 		ncand = sift_point_cands_verify(s->cands, &v, (uint16 *) cand, ncand);
 		decided[s->cands->pred_idx] = true;
 		if (s->grans != NULL)
@@ -724,7 +726,10 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 			CHECK_FOR_INTERRUPTS();
 			if (mask != NULL && sift_scan_mask_empty(mask, gds[i].nrows))
+			{
+				F2_GRANS(s, pruned_tid);
 				continue;
+			}
 			if (s->bound != NULL && s->bound->active)
 			{
 				SiftZone	bz;
@@ -804,7 +809,10 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 				if (s->bridge_seen)
 					(*s->bridge_seen)++;
 				if (s->tid_range && sift_f2_tid_range_excludes(s->tid_lo, s->tid_hi, sift_cdi_scan_remaps(s, g), tix[i].tid_min, tix[i].tid_max))
+				{
+					F2_GRANS(s, pruned_tid);
 					continue;
+				}
 			}
 			else if (s->bridge_seen)
 				(*s->bridge_seen)++;
@@ -837,6 +845,8 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 		if (!pp_ok)
 		{
 			F2_STAT(part_pruned);
+			if (s->grans != NULL)
+				s->grans->pruned_dict += nsurv;
 			goto done_part;
 		}
 		if (s->lf.af.granules_seen == 0)
@@ -875,13 +885,17 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 					if (pp.sq[k] != NULL && !decided[i * np + k] && !exceptions[i * np + k])
 					{
 						SiftSkipVerdict sv;
+						SiftSkipKind kind = 0;
 
 						F2_STAT(skip_probed);
-						sv = sift_skip_probe(rel, part, pp.skip, pp.sq[k], g, has_pred_z[i * np + k] && pred_z[i * np + k].nnull == 0);
+						sv = sift_skip_probe_kind(rel, part, pp.skip, pp.sq[k], g, has_pred_z[i * np + k] && pred_z[i * np + k].nnull == 0, &kind);
 						if (sv == SIFT_SKIP_PRUNE)
 						{
 							F2_STAT(skip_pruned);
-							F2_GRANS(s, pruned_skip);
+							if (sift_skip_kind_is_bloom(kind))
+								F2_GRANS(s, pruned_bloom);
+							else
+								F2_GRANS(s, pruned_skip);
 							ok = false;
 							break;
 						}

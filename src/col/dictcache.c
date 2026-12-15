@@ -387,6 +387,7 @@ dict_find(const DictKey *k)
 	DictEnt    *e = s != NULL ? s->ent : NULL;
 
 	sift_cache_counted(&dict_counts, e != NULL);
+	sift_cache_stats_note(SIFT_CACHE_CLS_DICT, e != NULL);
 	return e;
 }
 

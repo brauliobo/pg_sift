@@ -107,13 +107,14 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyInteger("Parent Index Leaf Reads", NULL, (int64) sift_agg_star_leaf_reads(st->star), es);
 	sift_agg_gpu_explain(&st->gpu, es);
 	sift_agg_explain_scan_stats(&st->stats, &ex);
-	ex.dict_shared_hits = sift_stat_v[SIFT_STAT_DICT_SHARED_HITS] - st->dict_shared0[0];
-	ex.dict_shared_misses = sift_stat_v[SIFT_STAT_DICT_SHARED_MISSES] - st->dict_shared0[1];
+	ex.planned_preagg_oid = st->spec->derived_preagg;
 	if (st->par != NULL)
 	{
 		sift_agg_par_node_explain(st->par, &ex);
 		ex.par_strategy = sift_agg_explain_parallel_strategy(st->spec->par_strategy);
 	}
+	ex.dict_shared_hits = (int64) ex.cache.hits[SIFT_CACHE_CLS_DICT];
+	ex.dict_shared_misses = (int64) ex.cache.misses[SIFT_CACHE_CLS_DICT];
 	if (st->par != NULL)
 		ExplainPropertyText("Parallel Strategy", sift_agg_explain_parallel_strategy(st->spec->par_strategy), es);
 	if (es->verbose && st->spec->serial_because != NULL)

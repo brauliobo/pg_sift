@@ -139,6 +139,8 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 			continue;
 		if (bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf])))
 		{
+			F2_STAT(zone_skipped);
+			F2_GRANS(s, pruned_zone);
 			w->skipped[i] = true;
 			continue;
 		}
@@ -147,6 +149,7 @@ sift_f2_prefetch_window(Relation rel, F2Scan *s, SiftF2PartPin *pin, const SiftC
 		mask = s->row_mask != NULL ? s->row_mask->rows(s->row_mask->arg, s->part->part_gen, g) : NULL;
 		if (mask != NULL && sift_scan_mask_empty(mask, dir[g].nrows))
 		{
+			F2_GRANS(s, pruned_tid);
 			w->skipped[i] = true;
 			continue;
 		}

@@ -230,15 +230,16 @@ probe_skips(Relation rel, const F2Scan *s, const SiftPart *part, const PartPreds
 	for (int k = 0; k < s->npreds; k++)
 	{
 		SiftSkipVerdict v;
+		SiftSkipKind kind = 0;
 
 		if (pp->sq[k] == NULL || decided[k] || exceptions[k])
 			continue;
 		F2_STAT(skip_probed);
-		v = sift_skip_probe(rel, part, pp->skip, pp->sq[k], g, zones[k] != NULL && zones[k][g - g0].nnull == 0);
+		v = sift_skip_probe_kind(rel, part, pp->skip, pp->sq[k], g, zones[k] != NULL && zones[k][g - g0].nnull == 0, &kind);
 		if (v == SIFT_SKIP_PRUNE)
 		{
 			F2_STAT(skip_pruned);
-			F2_GRANS(s, pruned_skip);
+			if (sift_skip_kind_is_bloom(kind)) F2_GRANS(s, pruned_bloom); else F2_GRANS(s, pruned_skip);
 			return false;
 		}
 		if (v == SIFT_SKIP_ALL_MATCH)
@@ -258,7 +259,10 @@ load_pred_chunks(Relation rel, const F2Scan *s, const SiftColSchema *schema, Sif
 			if (!lg->loaded[c + 1])
 				chunks[nc++] = c + 1;
 	if (nc > 0)
-		sift_lazy_granule_load(rel, lg, chunks, nc);
+	{
+		uint64 bytes = sift_lazy_granule_load(rel, lg, chunks, nc);
+		if (s->grans != NULL) s->grans->bytes_compressed += bytes;
+	}
 	pfree(chunks);
 }
 
@@ -277,7 +281,10 @@ load_payload_chunks(Relation rel, const F2Scan *s, SiftLazyGranule *lg, bool nee
 		if (!lg->loaded[s->sink_leaves[j] + 1])
 			chunks[nc++] = s->sink_leaves[j] + 1;
 	if (nc > 0)
-		sift_lazy_granule_load(rel, lg, chunks, nc);
+	{
+		uint64 bytes = sift_lazy_granule_load(rel, lg, chunks, nc);
+		if (s->grans != NULL) s->grans->bytes_compressed += bytes;
+	}
 	pfree(chunks);
 }
 
@@ -295,11 +302,13 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 {
 	const SiftPart *part = pin->part;
 	const bool	bridge_miss = sift_f2_scan_bridge_granule_miss(s, g, tix);
-	const bool	ruled = bridge_miss || (s->router != NULL && !sift_scope_router_wants(s->router, part->hdr.part_gen, g));
-	bool		skip = ruled;
+	const bool	router_miss = !bridge_miss && s->router != NULL && !sift_scope_router_wants(s->router, part->hdr.part_gen, g);
+	bool		zone_skip = false;
 
-	if (ruled)
+	if (bridge_miss || router_miss)
 	{
+		if (router_miss)
+			F2_GRANS(s, pruned_router);
 		if (s->bridge_seen)
 			(*s->bridge_seen)++;
 		return true;
@@ -309,28 +318,31 @@ granule_ruled_out(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2Pa
 			exceptions[k] = (pp->npatch > 0 && sift_f2_exc_has(pp->patch, pp->npatch, g, s->preds[k].col)) ||
 				(pp->nexc > 0 && s->preds[k].op != SIFT_COLOP_KEY_EXISTS &&
 				 sift_f2_exc_blocks_pred(rel, pin, part, &schema->cols[s->preds[k].col], &s->preds[k], pp->exc, pp->nexc, g, s->preds[k].col));
-	for (int k = 0; k < s->npreds && !skip; k++)
+	for (int k = 0; k < s->npreds && !zone_skip; k++)
 	{
 		ZoneVerdict zv;
 
 		if (zones[k] == NULL)
 			continue;
 		zv = sift_f2_zone_verdict(&schema->cols[s->preds[k].col], &s->preds[k], &zones[k][g - g0], dir != NULL ? dir[g].nrows : 0, exceptions[k], &s->psets[k]);
-		skip = zv == Z_NONE;
+		zone_skip = zv == Z_NONE;
 		decided[k] = zv == Z_ALL;
 	}
-	skip = skip || (s->nzones > 0 && sift_f2_zones_exclude(rel, s, schema, pin, g, dir != NULL ? dir[g].nrows : 0, exc, nexc));
+	zone_skip = zone_skip || (s->nzones > 0 && sift_f2_zones_exclude(rel, s, schema, pin, g, dir != NULL ? dir[g].nrows : 0, exc, nexc));
 	if (s->bridge_seen)
 		(*s->bridge_seen)++;
-	skip = skip || sift_f2_scan_tid_granule_miss(s, g, tix);
-	if (skip)
+	if (zone_skip)
 	{
 		F2_STAT(zone_skipped);
 		F2_GRANS(s, pruned_zone);
+		return true;
 	}
-	else if (!probe_skips(rel, s, part, pp, zones, g0, g, exceptions, decided))
-		skip = true;
-	return skip;
+	if (sift_f2_scan_tid_granule_miss(s, g, tix))
+	{
+		F2_GRANS(s, pruned_tid);
+		return true;
+	}
+	return !probe_skips(rel, s, part, pp, zones, g0, g, exceptions, decided);
 }
 
 static void
@@ -436,15 +448,12 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 			sift_f2_prefetch_window(rel, s, pin, schema, dir, zones, bound_zones, g0, &win, exc, nexc, tix, snap, offer_zones, offer_exc, px);
 		}
 		uint32		wi = s->preloaded == NULL ? g - win.base : 0;
-		if (win.skipped[wi] || (s->preloaded != NULL && bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf]))))
-			continue;
-		if (s->survey)
-		{
-			s->survey_granules++;
-			continue;
-		}
+		if (win.skipped[wi]) continue;
+		if (s->preloaded != NULL && bound_zones != NULL && sift_f2_bound_excludes(s->bound, &bound_zones[g], sift_f2_exc_has(exc, nexc, g, s->sink_leaves[s->bound_sink_leaf])))
+			{ F2_GRANS(s, pruned_zone); continue; }
+		if (s->survey) { s->survey_granules++; continue; }
 		if (mask != NULL && sift_scan_mask_empty(mask, dir[g].nrows))
-			continue;
+			{ F2_GRANS(s, pruned_tid); continue; }
 		dg = sift_f2_pin_dv_granule(rel, pin, g);
 		if (mask == NULL && s->pinwin != NULL && sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, win.decided + (Size) wi * np, px, snap))
 		{
@@ -474,7 +483,11 @@ scan_granules(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPi
 		if (s->preloaded != NULL)
 			lg = *s->preloaded->granule;
 		else
+		{
 			sift_lazy_granule_open_desc(rel, part, g, &dir[g], &lg);
+			if (s->grans != NULL)
+				s->grans->bytes_compressed += lg.prefix_len;
+		}
 		sift_f2_scan_run_granule(rel, s, schema, part, pp, dg, px, snap, gcx, g, &lg, decided, exceptions, mask, ncand, cand, pend_hit, NULL, old);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(gcx);
@@ -597,12 +610,18 @@ scan_pinned(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sc
 	F2_STAT(parts_read);
 	if (has_cd && nspans == 1 && spans.items[0][1] == spans.items[0][0] + 1)
 		only_g = spans.items[0][0];
-	if (nspans > 0 && part_open(rel, s, schema, e, tv, snap_manifest_ver, pin, snap, only_g, &cx))
+	if (nspans > 0)
 	{
-		if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
-			(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
-		for (int i = 0; i < nspans; i++)
-			scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);
+		if (part_open(rel, s, schema, e, tv, snap_manifest_ver, pin, snap, only_g, &cx))
+		{
+			if (nspans > 1 && s->router != NULL && !s->survey && s->gran_sink == NULL)
+				(void) sift_f2_prefetch_spans(rel, pin->part, pin->gdir, (const uint32 (*)[2]) spans.items, Min(nspans, 32));
+			for (int i = 0; i < nspans; i++)
+				scan_span(rel, s, schema, pin, &cx.pp, spans.items[i][0], spans.items[i][1], px, snap);
+		}
+		else if (s->grans != NULL)
+			for (int i = 0; i < nspans; i++)
+				s->grans->pruned_dict += spans.items[i][1] - spans.items[i][0];
 	}
 	sift_f2_spans_release(&spans);
 	s->cands = NULL;
@@ -723,7 +742,7 @@ scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *sche
 	}
 	if (s->sink != NULL && rb->n > 0)
 	{
-		F2_GRANS(s, scanned);
+		F2_GRANS(s, l0_slabs_read);
 		sift_f2_call_sink(s, &(SiftF2Batch) {.views = views,.tid = rb->tid,.live = live,.maybe = maybe,.scores = s->bscores,.n = rb->n});
 	}
 	MemoryContextDelete(slab_cx);
@@ -909,11 +928,14 @@ sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s)
 	int			nstaged;
 	uint64	   *staged;
 	MemoryContext old = CurrentMemoryContext;
+	SiftScanCacheStats *prev_cache = NULL;
 
 	s->collected = true;
 	if (!s->possible)
 		return;
 	s->caller_cx = old;
+	if (s->grans != NULL)
+		prev_cache = sift_cache_stats_push(&s->grans->cache);
 	MemoryContextSwitchTo(s->cx);
 	PG_TRY();
 	{
@@ -932,6 +954,8 @@ sift_f2_scan_collect(IndexScanDesc scan, F2Scan *s)
 	}
 	PG_FINALLY();
 	{
+		if (s->grans != NULL)
+			sift_cache_stats_pop(prev_cache);
 		s->caller_cx = NULL;
 		MemoryContextSwitchTo(old);
 	}

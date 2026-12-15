@@ -93,7 +93,33 @@ sift_preagg_dv_current(const SiftDerivedRecord *record, const SiftPartDesc *desc
 		record->link.src_ndead == desc->ndead;
 }
 
+typedef enum SiftPreaggFallbackReason
+{
+	SIFT_PREAGG_FB_NONE = 0,
+	SIFT_PREAGG_FB_PENDING_DELETE,
+	SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE,
+	SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED,
+	SIFT_PREAGG_FB_PART_NOT_STORED,
+	SIFT_PREAGG_FB_RECORD_UNCOVERED,
+	SIFT_PREAGG_FB_GRANULE_NOT_STORED,
+	SIFT_PREAGG_FB_COL_DELTA_MISMATCH,
+	SIFT_PREAGG_FB_DV_MISMATCH,
+	SIFT_PREAGG_FB_DV_UNSETTLED,
+	SIFT_PREAGG_FB_PART_BIND_FAILED,
+	SIFT_PREAGG_FB_PREDS_UNANSWERABLE,
+	SIFT_PREAGG_FB_EMPTY_CELLS,
+	SIFT_PREAGG_FB_LIVE_PREPARE_FAILED,
+	SIFT_PREAGG_FB_FOLD_FAILED,
+	SIFT_PREAGG_FB_PER_ROW_VIS,
+	SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE,
+	SIFT_PREAGG_FB_PART_MULTI_GRANULE,
+	SIFT_PREAGG_FB_OPEN_FAILED,
+	SIFT_PREAGG_FB_QUALS_UNUSABLE
+} SiftPreaggFallbackReason;
+
+extern const char *sift_preagg_fallback_slug(SiftPreaggFallbackReason reason);
 extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc);
+extern const SiftDerivedRecord *sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *o, SiftPreaggFallbackReason *why);
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 

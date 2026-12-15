@@ -270,13 +270,14 @@ sift_derived_note_unusable(Relation index, const SiftDerivedBase *base, const Si
 {
 	SiftDerivedState state;
 	AggRefusal	why;
+	SiftRefusalCandidate cand = {.indexoid = RelationGetRelid(index), .amoid = index->rd_rel->relam, .cube_ordinal = -1, .coverage = -1.0};
 
 	if (!sift_agg_arms_noted())
 		return;
 	state = derived_state(index, base, header);
 	why = state == SIFT_DERIVED_STALE ? AGG_REFUSE_STALE :
 		state == SIFT_DERIVED_DETACHED ? AGG_REFUSE_DETACHED : AGG_REFUSE_UNLINKED;
-	sift_agg_arm_refused_by(arm, why, RelationGetRelationName(index));
+	sift_agg_arm_candidate_refused(arm, &cand, why, RelationGetRelationName(index), false);
 }
 
 void

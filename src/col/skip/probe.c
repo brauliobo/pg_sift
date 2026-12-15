@@ -565,10 +565,12 @@ read_payload(Relation rel, const SiftPart *part, SiftSkipReader *r, int e, uint3
 }
 
 SiftSkipVerdict
-sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls)
+sift_skip_probe_kind(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls, SiftSkipKind *kind_out)
 {
 	SiftSkipVerdict out = SIFT_SKIP_MAY_MATCH;
 
+	if (kind_out != NULL)
+		*kind_out = 0;
 	for (int k = 1; k <= SIFT_SKIP_NKINDS; k++)
 	{
 		int			e = q->ent[k];
@@ -582,15 +584,29 @@ sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const Sif
 		d = &r->desc[e];
 		m = load_meta(rel, part, r, e);
 		if (m->flags[g] == SIFT_SKIP_GRAN_EMPTY)
+		{
+			if (kind_out != NULL)
+				*kind_out = (SiftSkipKind) d->kind;
 			return SIFT_SKIP_PRUNE;
+		}
 		if (m->flags[g] != SIFT_SKIP_GRAN_PRESENT)
 			continue;
 		len = m->off[g + 1] - m->off[g];
 		v = judge(q, d, read_payload(rel, part, r, e, g), len, no_nulls);
 		if (v == SIFT_SKIP_PRUNE)
+		{
+			if (kind_out != NULL)
+				*kind_out = (SiftSkipKind) d->kind;
 			return v;
+		}
 		if (v == SIFT_SKIP_ALL_MATCH)
 			out = v;
 	}
 	return out;
+}
+
+SiftSkipVerdict
+sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls)
+{
+	return sift_skip_probe_kind(rel, part, r, q, g, no_nulls, NULL);
 }

@@ -430,27 +430,7 @@ par_scan_morsel(void *local, const SiftMorsel *m, SiftAggParWorkerStats *st)
 
 		sift_agg_src_par(&e->sources[k])->morsel(scan, l->g, ref, unit.first, unit.n);
 	}
-	st->rows_scanned += e->stats.rows - e->seen.rows;
-	st->grans_scanned += e->stats.grans - e->seen.grans;
-	st->grans_pruned_zone += e->stats.grans_pruned_zone - e->seen.grans_pruned_zone;
-	st->grans_pruned_skip += e->stats.grans_pruned_skip - e->seen.grans_pruned_skip;
-	st->grans_pruned_dict += e->stats.grans_pruned_dict - e->seen.grans_pruned_dict;
-	st->grans_preagg += e->stats.grans_preagg - e->seen.grans_preagg;
-	st->grans_preagg_delta += e->stats.grans_preagg_delta - e->seen.grans_preagg_delta;
-	st->grans_preagg_super += e->stats.grans_preagg_super - e->seen.grans_preagg_super;
-	st->grans_preagg_net += e->stats.grans_preagg_net - e->seen.grans_preagg_net;
-	st->grans_except_read += e->stats.grans_except_read - e->seen.grans_except_read;
-	st->point_rows += e->stats.point_rows - e->seen.point_rows;
-	st->heap_reread_rows += e->stats.heap_reread_rows - e->seen.heap_reread_rows;
-	st->heap_vet_rows += e->stats.heap_vet_rows - e->seen.heap_vet_rows;
-	st->log_vet_rows += e->stats.log_vet_rows - e->seen.log_vet_rows;
-	st->heap_rows_dead += e->stats.heap_rows_dead - e->seen.heap_rows_dead;
-	st->heap_vet_blocks += e->stats.heap_vet_blocks - e->seen.heap_vet_blocks;
-	for (int w = 0; w < SIFT_VET_NWHY; w++)
-		st->heap_vet_why[w] += e->stats.heap_vet_why[w] - e->seen.heap_vet_why[w];
-	st->aio_batches += e->stats.aio_batches - e->seen.aio_batches;
-	st->aio_blocks += e->stats.aio_blocks - e->seen.aio_blocks;
-	st->dirty_rows += e->stats.dirty_rows - e->seen.dirty_rows;
+	sift_agg_par_fold_stats(st, &e->stats, &e->seen);
 	e->seen = e->stats;
 }
 

@@ -95,10 +95,10 @@ matches_lookup(PlannerInfo *root, Relation heap, Relation base, Relation index, 
 }
 
 static double
-choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows)
+choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows, Cost normal, Cost emit)
 {
 	const Oid   am = sift_catalog()->preagg_am;
-	SiftDerivedPreaggCost best = {.rows = rows, .cube = -1};
+	SiftDerivedPreaggCost best = {.rows = rows, .cube = -1, .cube_ordinal = -1, .coverage = -1.0};
 	double      best_lookup_cost = DBL_MAX;
 	Relation    heap;
 	Relation    base;
@@ -121,7 +121,11 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	{
 		if (sift_agg_arms_noted())
 			foreach_node(IndexOptInfo, ix, indexes)
-				sift_agg_arm_refused_by_shape("sift_preagg", AGG_REFUSE_DERIVED_SHAPE, get_rel_name(ix->indexoid));
+			{
+				SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = am, .cube_ordinal = -1, .coverage = -1.0};
+
+				sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, get_rel_name(ix->indexoid), true);
+			}
 		return rows;
 	}
 	clauses = spec->fact_quals;
@@ -133,12 +137,13 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		SiftDerivedPreaggCost cost;
 		SiftAggSpec probe = *spec;
 		Oid			base_oid;
+		SiftRefusalCandidate cand = {.indexoid = ix->indexoid, .amoid = am, .cube_ordinal = -1, .coverage = -1.0};
 
 		base_oid = sift_derived_plan_base_oid(heap, ix->indexoid);
 		if (!OidIsValid(base_oid))
 		{
 			if (sift_agg_arms_noted())
-				sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_DETACHED, get_rel_name(ix->indexoid));
+				sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DETACHED, get_rel_name(ix->indexoid), false);
 			continue;
 		}
 		if (base_oid != baserel)
@@ -146,7 +151,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		if (!lookup && ix->indpred != NIL && !ix->predOK)
 		{
 			if (sift_agg_arms_noted())
-				sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid));
+				sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_PREDICATE, get_rel_name(ix->indexoid), false);
 			continue;
 		}
 		index = index_open(ix->indexoid, AccessShareLock);
@@ -163,16 +168,27 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 					best_lookup_cost = lcost;
 					spec->derived_list_preagg = ix->indexoid;
 				}
+				root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);
+				sift_agg_arm_candidate_priced("sift_preagg", &cand, normal, normal);
 				index_close(index, AccessShareLock);
 				continue;
 			}
-			sift_agg_arm_refused_by_shape("sift_preagg", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index));
+			sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 			index_close(index, AccessShareLock);
 			continue;
 		}
 		probe.derived_preagg = ix->indexoid;
 		probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, RelationGetIndexPredicate(index), false);
 		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
+		if (cost.rows < rows)
+		{
+			const double cscale = rows > 0.0 ? cost.rows / rows : 1.0;
+			const Cost	cand_cost = Max(normal - emit, 0.0) * cscale + emit;
+
+			cand.cube_ordinal = cost.cube_ordinal;
+			cand.coverage = cost.coverage;
+			sift_agg_arm_candidate_priced("sift_preagg", &cand, cand_cost, normal);
+		}
 		if (cost.rows < rows && (best.rows == rows || cost.rank < best.rank ||
 								 (cost.rank == best.rank && cost.rows < best.rows)))
 		{
@@ -199,18 +215,13 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 {
 	const Cost normal = path->total_cost;
 	const double scan_rows = base_scan_rows(root, rel, base, spec, groups);
-	const double rows = choose_preagg(root, rel, base, spec, groups, scan_rows);
-	const double scale = rows / scan_rows;
 	const Cost emit = Max(path->total_cost - path->startup_cost, 0.0);
+	const double rows = choose_preagg(root, rel, base, spec, groups, scan_rows, normal, emit);
+	const double scale = rows / scan_rows;
 
 	if (!OidIsValid(spec->derived_preagg))
-	{
-		if (OidIsValid(spec->derived_list_preagg))
-			sift_agg_arm_priced("sift_preagg", normal, normal);
 		return input_rows;
-	}
 	path->startup_cost *= scale;
 	path->total_cost = path->startup_cost + emit;
-	sift_agg_arm_priced("sift_preagg", path->total_cost, normal);
 	return Min(input_rows, rows);
 }

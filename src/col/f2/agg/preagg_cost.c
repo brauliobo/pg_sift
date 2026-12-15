@@ -642,8 +642,9 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	PreaggCostMemo local = {0};
 	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
 	const SiftPreaggIndexSpec *definition = facts->definition;
-	SiftDerivedPreaggCost cost = {.rows = rows, .cube = -1};
+	SiftDerivedPreaggCost cost = {.rows = rows, .cube = -1, .cube_ordinal = -1, .coverage = -1.0};
 	SiftPreaggCubeStats scaled[SIFT_PREAGG_MAX_CUBES];
+	SiftRefusalCandidate cand = {.indexoid = RelationGetRelid(index), .amoid = index->rd_rel->relam, .cube_ordinal = -1, .coverage = -1.0};
 	bool		hybrid_used = false;
 	int			matched_cube = 0;
 
@@ -667,9 +668,13 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 		const double est_bytes = (double) st->bytes;
 		const double est_cells = st->est_cells;
 
+		cand.cube_ordinal = matched_cube;
+		cand.coverage = rows > 0.0 ? covered / rows : 0.0;
+		cost.cube_ordinal = matched_cube;
+		cost.coverage = cand.coverage;
 		if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
 		{
-			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_SERIALIZABLE, RelationGetRelationName(index));
+			sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_SERIALIZABLE, RelationGetRelationName(index), false);
 			return cost;
 		}
 		if (facts->has_family_meta && matched_cube < facts->family_meta.hdr.ncubes)
@@ -710,9 +715,9 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 		}
 		cost.cube = matched_cube;
 		if (cost.rows >= rows)
-			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_COST, RelationGetRelationName(index));
+			sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_COST, RelationGetRelationName(index), false);
 	}
 	else
-		sift_agg_arm_refused_by_shape("sift_preagg", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index));
+		sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
 	return cost;
 }

@@ -7,7 +7,7 @@
 
 typedef struct SiftDeltaStats
 {
-	uint64		direct, parts, granules, updates, ignored, deletes, inserts, peak;
+	uint64		direct, parts, granules, residual, updates, ignored, deletes, inserts, peak;
 	uint64		partitions, pages;
 	char		reason[40];
 } SiftDeltaStats;
@@ -20,6 +20,7 @@ sift_delta_stats_merge(SiftDeltaStats *total, const SiftDeltaStats *part)
 	total->partitions += part->partitions;
 	total->pages += part->pages;
 	total->granules += part->granules;
+	total->residual += part->residual;
 	total->updates += part->updates;
 	total->ignored += part->ignored;
 	total->deletes += part->deletes;

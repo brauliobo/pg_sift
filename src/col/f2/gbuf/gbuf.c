@@ -420,6 +420,7 @@ sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32
 	key.header_blk = d->header_blk;
 	key.schema_hash = store->schema_hash;
 	e = hash_search(pins.by_key, &key, HASH_FIND, NULL);
+	sift_cache_stats_note(SIFT_CACHE_CLS_PIN, e != NULL);
 	if (e == NULL)
 	{
 		SiftF2PartPin *pin = pin_build(rel, store, d, part_id);

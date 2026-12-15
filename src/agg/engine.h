@@ -8,6 +8,7 @@
 #define SIFT_AGG_ENGINE_H
 
 #include "postgres.h"
+#include "core/cachebudget.h"
 #include "core/store/delta.h"
 
 #include "catalog/pg_type_d.h"
@@ -771,8 +772,15 @@ typedef struct SiftAggScanStats
 	uint64		batches;
 	uint64		grans;			/* granules (units) the scan read, and those the zones and the skipping indexes ruled out unread */
 	uint64		grans_pruned_zone;
+	uint64		grans_pruned_bloom;
 	uint64		grans_pruned_skip;
 	uint64		grans_pruned_dict;	/* granules a dictionary of the part said no row of passes, ruled out unread */
+	uint64		grans_pruned_tid;
+	uint64		grans_pruned_router;
+	uint64		l0_slabs_read;
+	uint64		bytes_compressed;
+	uint64		bytes_decoded;
+	SiftScanCacheStats cache;
 	uint64		window_granules, window_parts, window_batches;
 	uint64		aio_batches, aio_blocks;
 	uint64		grans_threaded, grans_replayed;
@@ -787,6 +795,8 @@ typedef struct SiftAggScanStats
 	uint64		heap_rows_dead;
 	uint64		dirty_rows;
 	bool		derived_preagg_used;
+	bool		derived_preagg_cube_set;
+	int16		derived_preagg_cube;
 	Oid			derived_preagg_oid;
 	SiftDeltaStats coverage;
 	uint64		global_rollups_used;

@@ -691,14 +691,29 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		xl_int(&l, "Write Buffer Slabs Read", (st->l0_slabs_read == 1 ? "write buffer slab read" : "write buffer slabs read"), st->l0_slabs_read, false);
 		xl_end(&l);
 	}
-	if (st->coverage.direct || st->coverage.granules || st->coverage.reason[0] || st->coverage.inserts)
+	if (st->coverage.direct || st->coverage.granules || st->coverage.residual || st->coverage.reason[0] ||
+		st->coverage.inserts || OidIsValid(st->planned_preagg_oid))
 	{
 		const SiftDeltaStats *c = &st->coverage;
 
 		xl_begin(&l, es, "Derived Coverage");
+		if (OidIsValid(st->planned_preagg_oid) && (sift_explain_wanted(es) || es->format != EXPLAIN_FORMAT_TEXT))
+		{
+			char	   *pname = get_rel_name(st->planned_preagg_oid);
+			const Oid	aoid = st->derived_preagg_used ? (OidIsValid(st->actual_preagg_oid) ? st->actual_preagg_oid : st->planned_preagg_oid) : InvalidOid;
+			char	   *aname = OidIsValid(aoid) ? get_rel_name(aoid) : NULL;
+
+			if (pname != NULL)
+				xl_text(&l, "Planned Source", "planned source", pname);
+			xl_text(&l, "Actual Source", "actual source", aname != NULL ? aname : "base");
+			if (st->actual_preagg_cube_set)
+				xl_int(&l, "Cube", "cube", (uint64) st->actual_preagg_cube, true);
+		}
 		xl_int(&l, "Direct Granules", "direct granules", c->direct, true);
 		xl_int(&l, "Corrected Parts", "corrected parts", c->parts, false);
 		xl_int(&l, "Corrected Granules", "corrected granules", c->granules, false);
+		if (c->residual > 0 || sift_explain_wanted(es))
+			xl_int(&l, "Residual Granules", "residual granules", c->residual, false);
 		xl_int(&l, "Column Delta Rows", "column delta rows", c->updates, false);
 		xl_int(&l, "Unrelated Updates Ignored", "unrelated updates ignored", c->ignored, false);
 		xl_int(&l, "Deleted Rows Subtracted", "deleted rows subtracted", c->deletes, false);
@@ -715,37 +730,51 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		xl_int(&l, "Unmerged Delta Parts", "unmerged delta parts", st->unmerged_delta_parts, false);
 		xl_end(&l);
 	}
-	if (st->grans_scanned + st->grans_pruned_zone + st->grans_pruned_skip + st->grans_pruned_search + st->grans_pruned_dict + st->grans_preagg > 0)
 	{
-		xl_begin(&l, es, "Granules");
-		xl_int(&l, "Scanned", "scanned", st->grans_scanned, true);
-		if (es->verbose)
+		const uint64 grans_considered = st->grans_scanned + st->grans_preagg +
+			st->grans_pruned_zone + st->grans_pruned_bloom + st->grans_pruned_skip +
+			st->grans_pruned_search + st->grans_pruned_dict + st->grans_pruned_tid + st->grans_pruned_router;
+
+		if (grans_considered > 0)
 		{
-			xl_int(&l, "Folded By Threads", "folded by threads", st->grans_threaded, false);
-			xl_int(&l, "Replayed After Threading", "replayed after threading", st->grans_replayed, false);
+			xl_begin(&l, es, "Granules");
+			if (sift_explain_wanted(es))
+				xl_int(&l, "Considered", "considered", grans_considered, true);
+			xl_int(&l, "Scanned", "scanned", st->grans_scanned, true);
+			if (es->verbose)
+			{
+				xl_int(&l, "Folded By Threads", "folded by threads", st->grans_threaded, false);
+				xl_int(&l, "Replayed After Threading", "replayed after threading", st->grans_replayed, false);
+			}
+			xl_int(&l, "Pruned By Zone Map", "pruned by zone map", st->grans_pruned_zone, true);
+			if (st->grans_pruned_bloom > 0 || sift_explain_wanted(es))
+				xl_int(&l, "Pruned By Bloom Filter", "pruned by bloom filter", st->grans_pruned_bloom, false);
+			xl_int(&l, "Pruned By Skip Index", "pruned by skip index", st->grans_pruned_skip, true);
+			xl_int(&l, "Pruned By Search", "pruned by search", st->grans_pruned_search, false);
+			xl_int(&l, "Reread From Heap", "reread from heap", st->grans_reread, false);
+			xl_int(&l, "Pruned By Dictionary", "pruned by dictionary", st->grans_pruned_dict, false);
+			if (st->grans_pruned_tid > 0 || sift_explain_wanted(es))
+				xl_int(&l, "Pruned By TID Range", "pruned by tid range", st->grans_pruned_tid, false);
+			if (st->grans_pruned_router > 0 || sift_explain_wanted(es))
+				xl_int(&l, "Pruned By Scope Router", "pruned by scope router", st->grans_pruned_router, false);
+			xl_int(&l, "Answered From Stored Aggregates", "answered from stored aggregates", st->grans_preagg, false);
+			xl_int(&l, "Corrected For Dead Rows", "corrected for dead rows", st->grans_preagg_delta, false);
+			if (st->grans_preagg_super + st->grans_preagg_net + st->grans_except_read > 0)
+			{
+				xl_int(&l, "Answered From Stored Groups", "answered from stored groups", st->grans_preagg_super, false);
+				xl_int(&l, "Answered After Subtracting Exceptions", "answered after subtracting exceptions", st->grans_preagg_net, false);
+				xl_int(&l, "Exceptions Read", "exceptions read", st->grans_except_read, false);
+			}
+			if (es->format != EXPLAIN_FORMAT_TEXT)
+				ExplainPropertyUInteger("Pushed Source Filters", NULL, st->src_filters, es);
+			else if (st->src_filters > 0)
+				xl_item(&l, UINT64_FORMAT " pushed source filters", st->src_filters);
+			if (st->point_rows > 0 && es->format != EXPLAIN_FORMAT_TEXT)
+				ExplainPropertyUInteger("Rows From Point Lookups", NULL, st->point_rows, es);
+			else if (st->point_rows > 0)
+				xl_item(&l, UINT64_FORMAT " rows from point lookups", st->point_rows);
+			xl_end(&l);
 		}
-		xl_int(&l, "Pruned By Zone Map", "pruned by zone map", st->grans_pruned_zone, true);
-		xl_int(&l, "Pruned By Skip Index", "pruned by skip index", st->grans_pruned_skip, true);
-		xl_int(&l, "Pruned By Search", "pruned by search", st->grans_pruned_search, false);
-		xl_int(&l, "Reread From Heap", "reread from heap", st->grans_reread, false);
-		xl_int(&l, "Pruned By Dictionary", "pruned by dictionary", st->grans_pruned_dict, false);
-		xl_int(&l, "Answered From Stored Aggregates", "answered from stored aggregates", st->grans_preagg, false);
-		xl_int(&l, "Corrected For Dead Rows", "corrected for dead rows", st->grans_preagg_delta, false);
-		if (st->grans_preagg_super + st->grans_preagg_net + st->grans_except_read > 0)
-		{
-			xl_int(&l, "Answered From Stored Groups", "answered from stored groups", st->grans_preagg_super, false);
-			xl_int(&l, "Answered After Subtracting Exceptions", "answered after subtracting exceptions", st->grans_preagg_net, false);
-			xl_int(&l, "Exceptions Read", "exceptions read", st->grans_except_read, false);
-		}
-		if (es->format != EXPLAIN_FORMAT_TEXT)
-			ExplainPropertyUInteger("Pushed Source Filters", NULL, st->src_filters, es);
-		else if (st->src_filters > 0)
-			xl_item(&l, UINT64_FORMAT " pushed source filters", st->src_filters);
-		if (st->point_rows > 0 && es->format != EXPLAIN_FORMAT_TEXT)
-			ExplainPropertyUInteger("Rows From Point Lookups", NULL, st->point_rows, es);
-		else if (st->point_rows > 0)
-			xl_item(&l, UINT64_FORMAT " rows from point lookups", st->point_rows);
-		xl_end(&l);
 	}
 	if (st->sip_probes > 0)
 	{
@@ -876,6 +905,29 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		ExplainPropertyUInteger("Spill Bytes", "bytes", st->spill_bytes, es);
 	}
 	xl_end(&l);
+	if (sift_explain_wanted(es))
+	{
+		static const char *const cls_names[SIFT_CACHE_CLS_COUNT] = {"Plan", "Pin", "Zone", "Dict"};
+		static const char *const hit_props[SIFT_CACHE_CLS_COUNT] = {"Plan Hits", "Pin Hits", "Zone Hits", "Dict Hits"};
+		static const char *const miss_props[SIFT_CACHE_CLS_COUNT] = {"Plan Misses", "Pin Misses", "Zone Misses", "Dict Misses"};
+
+		xl_begin(&l, es, "Decode Bytes");
+		xl_bytes(&l, "Compressed Bytes", "compressed", (int64) st->bytes_compressed, true);
+		xl_bytes(&l, "Decoded Bytes", "decoded", (int64) st->bytes_decoded, true);
+		xl_end(&l);
+		xl_begin(&l, es, "Cache Hits");
+		for (int i = 0; i < SIFT_CACHE_CLS_COUNT; i++)
+		{
+			if (es->format != EXPLAIN_FORMAT_TEXT)
+			{
+				ExplainPropertyUInteger(hit_props[i], NULL, st->cache.hits[i], es);
+				ExplainPropertyUInteger(miss_props[i], NULL, st->cache.misses[i], es);
+			}
+			else
+				xl_item(&l, "%s=" UINT64_FORMAT "/" UINT64_FORMAT, cls_names[i], st->cache.hits[i], st->cache.misses[i]);
+		}
+		xl_end(&l);
+	}
 	if (st->fallback_reason)
 		ExplainPropertyText("Execution Fallback", st->fallback_reason, es);
 	if (es->verbose && st->dict_shared_hits + st->dict_shared_misses > 0)

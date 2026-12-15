@@ -162,3 +162,27 @@ sift_agg_plan_uses_derived(const Plan *plan, Oid am)
 	}
 	return false;
 }
+
+bool
+sift_agg_plan_uses_derived_oid(const Plan *plan, Oid indexoid)
+{
+	const CustomScan *scan;
+
+	if (!OidIsValid(indexoid) || !IsA(plan, CustomScan))
+		return false;
+	scan = (const CustomScan *) plan;
+	if (sift_is_scope_scan(scan))
+		foreach_ptr(List, scope, (List *) linitial(scan->custom_private))
+			if (sift_agg_scope_spec_unpack(scope)->summary_oid == indexoid)
+				return true;
+	if (sift_has_agg_spec(scan))
+	{
+		const SiftAggSpec *spec = sift_agg_spec_unpack(scan->custom_private, NULL);
+
+		if (spec->derived_preagg == indexoid || spec->derived_list_preagg == indexoid)
+			return true;
+		if (spec->route != NULL && spec->route->summary_oid == indexoid)
+			return true;
+	}
+	return false;
+}

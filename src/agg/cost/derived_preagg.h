@@ -8,6 +8,8 @@ typedef struct SiftDerivedPreaggCost
 	double		rows;
 	double		rank;
 	int			cube;			/* 0-based chosen physical cube ordinal (-1: none) */
+	int			cube_ordinal;
+	double		coverage;
 } SiftDerivedPreaggCost;
 
 struct SiftPreaggIndexSpec;

@@ -252,7 +252,11 @@ sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind ki
 		if (d->col != col || d->kind != kind)
 			continue;
 		if (d->n != 0)
+		{
+			sift_cache_stats_note(SIFT_CACHE_CLS_DICT, true);
 			return d;
+		}
+		sift_cache_stats_note(SIFT_CACHE_CLS_DICT, false);
 		sec = sift_part_section(part, SEC_DICTS);
 		part_cx = GetMemoryChunkContext((void *) part);
 		bytes = NULL;

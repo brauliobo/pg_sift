@@ -141,7 +141,20 @@ typedef struct SiftAggParWorkerStats
 	uint64		parts_scanned;
 	uint64		grans_scanned;
 	uint64		grans_pruned_zone;
+	uint64		grans_pruned_bloom;
 	uint64		grans_pruned_skip;
+	uint64		grans_pruned_search;
+	uint64		grans_pruned_tid;
+	uint64		grans_pruned_router;
+	uint64		l0_slabs_read;
+	uint64		bytes_compressed;
+	uint64		bytes_decoded;
+	uint64		cache_hits[SIFT_CACHE_CLS_COUNT];
+	uint64		cache_misses[SIFT_CACHE_CLS_COUNT];
+	uint64		coverage_direct;
+	uint64		coverage_parts;
+	uint64		coverage_granules;
+	uint64		coverage_residual;
 	uint64		grans_preagg;
 	uint64		grans_preagg_delta;
 	uint64		grans_preagg_super;
@@ -175,14 +188,16 @@ typedef struct SiftAggParWorkerStats
 	uint64		dict_group_batches;
 	uint64		dict_dist_batches;
 	uint64		dict_shared_batches;
-	uint64		pad[6];
+	uint64		pad[3];
 #else
-	uint64		pad[12];
+	uint64		pad[9];
 #endif
 } SiftAggParWorkerStats;
 
 /* the counters of the participants are an array in the shared block, each a whole number of cache lines; a run is palloc'd, so the type has no alignment of its own */
 StaticAssertDecl(sizeof(SiftAggParWorkerStats) % PG_CACHE_LINE_SIZE == 0, "a participant's counters do not share a cache line with another's");
+
+extern void sift_agg_par_fold_stats(SiftAggParWorkerStats *st, const SiftAggScanStats *cur, const SiftAggScanStats *seen);
 
 typedef struct SiftAggTopKRun SiftAggTopKRun;
 

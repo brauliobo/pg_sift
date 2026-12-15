@@ -41,6 +41,51 @@ sift_cache_kind_evict_all(const SiftCacheKind *k)
 			;
 }
 
+typedef enum SiftCacheClass
+{
+	SIFT_CACHE_CLS_PLAN = 0,	/* manifest / plan snapshot cache */
+	SIFT_CACHE_CLS_PIN,			/* part pin cache */
+	SIFT_CACHE_CLS_ZONE,		/* zone map cache */
+	SIFT_CACHE_CLS_DICT,		/* dictionary cache */
+	SIFT_CACHE_CLS_COUNT
+} SiftCacheClass;
+
+typedef struct SiftScanCacheStats
+{
+	uint64		hits[SIFT_CACHE_CLS_COUNT];
+	uint64		misses[SIFT_CACHE_CLS_COUNT];
+} SiftScanCacheStats;
+
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
+static inline void sift_cache_stats_note(SiftCacheClass cls, bool hit) { (void) cls; (void) hit; }
+#else
+extern PGDLLIMPORT SiftScanCacheStats *sift_active_cache_stats;
+static inline void
+sift_cache_stats_note(SiftCacheClass cls, bool hit)
+{
+	if (sift_active_cache_stats != NULL && (unsigned) cls < SIFT_CACHE_CLS_COUNT)
+	{
+		if (hit)
+			sift_active_cache_stats->hits[cls]++;
+		else
+			sift_active_cache_stats->misses[cls]++;
+	}
+}
+static inline SiftScanCacheStats *
+sift_cache_stats_push(SiftScanCacheStats *st)
+{
+	SiftScanCacheStats *prev = sift_active_cache_stats;
+
+	sift_active_cache_stats = st;
+	return prev;
+}
+static inline void
+sift_cache_stats_pop(SiftScanCacheStats *prev)
+{
+	sift_active_cache_stats = prev;
+}
+#endif
+
 static inline bool
 sift_cache_counted(SiftCacheCounts *c, bool hit)
 {

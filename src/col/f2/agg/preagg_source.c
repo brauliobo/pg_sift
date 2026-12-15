@@ -589,25 +589,106 @@ packed_granule_current(SiftPreaggStored *stored, const SiftDerivedRecord *record
 		return dead == 0;
 	return sift_dv_mask64(dg, NULL, baseline) == dead && memcmp(baseline, mask, sizeof(baseline)) == 0;
 }
+const char *
+sift_preagg_fallback_slug(SiftPreaggFallbackReason reason)
+{
+	switch (reason)
+	{
+		case SIFT_PREAGG_FB_NONE:
+			return NULL;
+		case SIFT_PREAGG_FB_PENDING_DELETE:
+			return "pending_delete";
+		case SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE:
+			return "col_delta_pending_delete";
+		case SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED:
+			return "col_delta_unapplied";
+		case SIFT_PREAGG_FB_PART_NOT_STORED:
+			return "part_not_stored";
+		case SIFT_PREAGG_FB_RECORD_UNCOVERED:
+			return "record_uncovered";
+		case SIFT_PREAGG_FB_GRANULE_NOT_STORED:
+			return "granule_not_stored";
+		case SIFT_PREAGG_FB_COL_DELTA_MISMATCH:
+			return "col_delta_mismatch";
+		case SIFT_PREAGG_FB_DV_MISMATCH:
+			return "dv_mismatch";
+		case SIFT_PREAGG_FB_DV_UNSETTLED:
+			return "dv_unsettled";
+		case SIFT_PREAGG_FB_PART_BIND_FAILED:
+			return "part_bind_failed";
+		case SIFT_PREAGG_FB_PREDS_UNANSWERABLE:
+			return "preds_unanswerable";
+		case SIFT_PREAGG_FB_EMPTY_CELLS:
+			return "empty_cells";
+		case SIFT_PREAGG_FB_LIVE_PREPARE_FAILED:
+			return "live_prepare_failed";
+		case SIFT_PREAGG_FB_FOLD_FAILED:
+			return "fold_failed";
+		case SIFT_PREAGG_FB_PER_ROW_VIS:
+			return "per_row_visibility";
+		case SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE:
+			return "granule_not_visible";
+		case SIFT_PREAGG_FB_PART_MULTI_GRANULE:
+			return "part_multi_granule";
+		case SIFT_PREAGG_FB_OPEN_FAILED:
+			return "stored_open_failed";
+		case SIFT_PREAGG_FB_QUALS_UNUSABLE:
+			return "stored_quals_unusable";
+	}
+	return "unknown";
+}
+
 const SiftDerivedRecord *
-sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
+sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *o, SiftPreaggFallbackReason *why)
 {
 	const SiftDerivedRecord *record;
 	uint64 mask[SIFT_DV_MASK_WORDS];
 	const uint32 dead = o->dead != NULL ? sift_dv_mask64(o->dead, o->snap, mask) : 0;
 
-	if (o->pend_hit || (o->patch != NULL && o->px != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0))
+	if (why != NULL)
+		*why = SIFT_PREAGG_FB_NONE;
+	if (o->pend_hit)
+	{
+		if (why != NULL)
+			*why = SIFT_PREAGG_FB_PENDING_DELETE;
 		return NULL;
+	}
+	if (o->patch != NULL && o->px != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
+	{
+		if (why != NULL)
+			*why = SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE;
+		return NULL;
+	}
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
 	{
 		if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
+		{
+			if (why != NULL)
+				*why = SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED;
 			return NULL;
+		}
 		record = sift_preagg_stored_part(stored, o->desc);
-		return sift_preagg_record_covers_offer(stored, record, o) ? record : NULL;
+		if (record == NULL)
+		{
+			if (why != NULL)
+				*why = SIFT_PREAGG_FB_PART_NOT_STORED;
+			return NULL;
+		}
+		if (!sift_preagg_record_covers_offer(stored, record, o))
+		{
+			if (why != NULL)
+				*why = SIFT_PREAGG_FB_RECORD_UNCOVERED;
+			return NULL;
+		}
+		return record;
 	}
 	record = stored_record(stored, o->desc->part_gen, o->g, false);
 	if (record == NULL || record->link.derived_gen == 0)
+	{
+		if (why != NULL)
+			*why = SIFT_PREAGG_FB_GRANULE_NOT_STORED;
 		return NULL;
+	}
 	if ((record->link.flags & SIFT_DERIVED_BATCH_CD) ||
 		(o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0))
 	{
@@ -616,15 +697,42 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 															   sift_derived_payload_slot(record, o->g));
 
 		if (!sift_preagg_cd_equal(cur, applied))
+		{
+			if (why != NULL)
+				*why = SIFT_PREAGG_FB_COL_DELTA_MISMATCH;
 			return NULL;
+		}
 	}
 	if (!(record->link.flags & SIFT_DERIVED_GRANULE_PAYLOAD))
-		return packed_granule_current(stored, record, o, mask, dead) ? record : NULL;
-	if (record->link.src_ndead != dead ||
-		(dead != 0 && (record->link.src_dv_gen != o->desc->dv_gen ||
-					  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV)))
+	{
+		if (!packed_granule_current(stored, record, o, mask, dead))
+		{
+			if (why != NULL)
+				*why = SIFT_PREAGG_FB_DV_MISMATCH;
+			return NULL;
+		}
+		return record;
+	}
+	if (record->link.src_ndead != dead)
+	{
+		if (why != NULL)
+			*why = SIFT_PREAGG_FB_DV_MISMATCH;
 		return NULL;
+	}
+	if (dead != 0 && (record->link.src_dv_gen != o->desc->dv_gen ||
+					  sift_vis_part_class(o->desc, false, sift_vis_snap_xmin(o->snap)) > SIFT_VIS_PART_SETTLED_DV))
+	{
+		if (why != NULL)
+			*why = SIFT_PREAGG_FB_DV_UNSETTLED;
+		return NULL;
+	}
 	return record;
+}
+
+const SiftDerivedRecord *
+sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
+{
+	return sift_preagg_stored_granule_why(stored, o, NULL);
 }
 
 const SiftDerivedRecord *

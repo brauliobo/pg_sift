@@ -75,7 +75,12 @@ sift_f2_scan_bridge_probe(Relation rel, F2Scan *s, uint32 g, SiftLazyGranule *lg
 		return n;
 	}
 	tids = palloc(Max(n, 1) * sizeof(uint64));
-	sift_lazy_granule_load(rel, lg, &chunk, 1);
+	{
+		uint64		bytes = sift_lazy_granule_load(rel, lg, &chunk, 1);
+
+		if (s->grans != NULL)
+			s->grans->bytes_compressed += bytes;
+	}
 	sift_granule_tids(v, tids);
 	sift_cdi_scan_remap_tids(s, g, tids, n);
 	if (dg != NULL)

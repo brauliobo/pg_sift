@@ -571,21 +571,33 @@ sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first,
 	const SiftPendDelIndex *px;
 	MemoryContext old = MemoryContextSwitchTo(s->cx);
 	SiftErrCtx	ctx;
+	SiftScanCacheStats *prev_cache = s->grans != NULL ? sift_cache_stats_push(&s->grans->cache) : NULL;
 
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
-	px = morsel_px(rel, m, ref, snap);
-	if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
-		scan_slab(rel, s, sift_f2_rel(rel), schema, &e, ref->l0_head, px, snap);
-	else
+	PG_TRY();
 	{
-		if (m->pin == NULL || m->part_gen != ref->desc.part_gen || m->part_id != ref->part_id)
+		px = morsel_px(rel, m, ref, snap);
+		if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
+			scan_slab(rel, s, sift_f2_rel(rel), schema, &e, ref->l0_head, px, snap);
+		else
 		{
-			morsel_open(rel, s, m, schema, ref, &e, snap);
-			MemoryContextSwitchTo(s->cx);
+			if (m->pin == NULL || m->part_gen != ref->desc.part_gen || m->part_id != ref->part_id)
+			{
+				morsel_open(rel, s, m, schema, ref, &e, snap);
+				MemoryContextSwitchTo(s->cx);
+			}
+			if (m->open)
+				scan_span(rel, s, schema, m->pin, &m->cx.pp, ref->g_base + first, ref->g_base + first + n, px, snap);
+			else if (s->grans != NULL)
+				s->grans->pruned_dict += n;
 		}
-		if (m->open)
-			scan_span(rel, s, schema, m->pin, &m->cx.pp, ref->g_base + first, ref->g_base + first + n, px, snap);
 	}
-	sift_errctx_pop(&ctx);
-	MemoryContextSwitchTo(old);
+	PG_FINALLY();
+	{
+		if (s->grans != NULL)
+			sift_cache_stats_pop(prev_cache);
+		sift_errctx_pop(&ctx);
+		MemoryContextSwitchTo(old);
+	}
+	PG_END_TRY();
 }

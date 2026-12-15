@@ -482,11 +482,13 @@ sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out
 
 			if (r->sq[k] == NULL || dec[k] || excf[k] || pcol < 0)
 				continue;
+			SiftSkipKind sk = 0;
+
 			zones = sift_f2_pin_zones(o->rel, p->pin, pcol);
-			sv = sift_skip_probe(o->rel, p->pin->part, r->skip, r->sq[k], g, zones != NULL && zones[g].nnull == 0);
+			sv = sift_skip_probe_kind(o->rel, p->pin->part, r->skip, r->sq[k], g, zones != NULL && zones[g].nnull == 0, &sk);
 			if (sv == SIFT_SKIP_PRUNE)
 			{
-				res = SIFT_STORE_PRUNE_SKIP;
+				res = sift_skip_kind_is_bloom(sk) ? SIFT_STORE_PRUNE_BLOOM : SIFT_STORE_PRUNE_SKIP;
 				goto done;
 			}
 			if (sv == SIFT_SKIP_ALL_MATCH)
@@ -508,6 +510,8 @@ done:
 	{
 		if (res == SIFT_STORE_PRUNE_ZONE)
 			o->grans->pruned_zone++;
+		else if (res == SIFT_STORE_PRUNE_BLOOM)
+			o->grans->pruned_bloom++;
 		else if (res == SIFT_STORE_PRUNE_SKIP)
 			o->grans->pruned_skip++;
 	}

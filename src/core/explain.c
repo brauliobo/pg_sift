@@ -13,10 +13,13 @@
 #include "agg/refuse.h"
 #include "col/am.h"
 #include "col/pg.h"
+#include "core/cachebudget.h"
 #include "core/explain.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sift.h"
+
+SiftScanCacheStats *sift_active_cache_stats = NULL;
 
 void
 sift_explain_begin(SiftExplainLine *ln, ExplainState *es, const char *label)
@@ -105,13 +108,43 @@ sift_explain_wanted(ExplainState *es)
 }
 
 static void
+print_refusal_text(ExplainState *es, const SiftRefusalNote *n)
+{
+	if (!OidIsValid(n->candidate_oid))
+	{
+		ExplainPropertyText("Sift Refusal", psprintf("%s [%s] — %s", n->candidate, n->slug, n->reason), es);
+		return;
+	}
+	{
+		StringInfoData b;
+
+		initStringInfo(&b);
+		appendStringInfo(&b, "%s", n->candidate);
+		if (n->candidate_name != NULL)
+			appendStringInfo(&b, " %s", n->candidate_name);
+		appendStringInfoString(&b, " (");
+		if (n->candidate_am != NULL)
+			appendStringInfo(&b, "am=%s", n->candidate_am);
+		if (n->cube_ordinal >= 0)
+			appendStringInfo(&b, "%scube=%d", n->candidate_am != NULL ? ", " : "", n->cube_ordinal);
+		if (n->coverage >= 0.0)
+			appendStringInfo(&b, "%scoverage=%.1f%%", (n->candidate_am != NULL || n->cube_ordinal >= 0) ? ", " : "", n->coverage * 100.0);
+		if (n->scan_cost > 0.0)
+			appendStringInfo(&b, "%scost=%.2f", (n->candidate_am != NULL || n->cube_ordinal >= 0 || n->coverage >= 0.0) ? ", " : "", n->scan_cost);
+		appendStringInfo(&b, ") [%s] — %s", n->slug, n->reason);
+		ExplainPropertyText("Sift Refusal", b.data, es);
+		pfree(b.data);
+	}
+}
+
+static void
 print_refusals(ExplainState *es)
 {
 	List	   *notes = agg_explain_take();
 
 	if (es->format == EXPLAIN_FORMAT_TEXT)
 		foreach_ptr(SiftRefusalNote, n, notes)
-			ExplainPropertyText("Sift Refusal", psprintf("%s [%s] — %s", n->candidate, n->slug, n->reason), es);
+			print_refusal_text(es, n);
 	else if (notes != NIL)
 	{
 		ExplainOpenGroup("Sift Refusals", "Sift Refusals", false, es);
@@ -122,6 +155,22 @@ print_refusals(ExplainState *es)
 			ExplainPropertyText("Slug", n->slug, es);
 			ExplainPropertyText("Reason", n->reason, es);
 			ExplainPropertyText("Candidate", n->candidate, es);
+			if (OidIsValid(n->candidate_oid))
+			{
+				ExplainPropertyUInteger("Candidate OID", NULL, (uint64) n->candidate_oid, es);
+				if (n->candidate_name != NULL)
+					ExplainPropertyText("Candidate Index", n->candidate_name, es);
+				if (n->candidate_am != NULL)
+					ExplainPropertyText("Access Method", n->candidate_am, es);
+				if (n->cube_ordinal >= 0)
+					ExplainPropertyInteger("Cube", NULL, n->cube_ordinal, es);
+				if (n->coverage >= 0.0)
+					ExplainPropertyFloat("Coverage", "%", n->coverage * 100.0, 1, es);
+				if (n->scan_cost > 0.0)
+					ExplainPropertyFloat("Scan Cost", NULL, n->scan_cost, 2, es);
+				if (n->normal_cost >= 0.0)
+					ExplainPropertyFloat("Normal Cost", NULL, n->normal_cost, 2, es);
+			}
 			ExplainCloseGroup("Sift Refusal", NULL, true, es);
 		}
 		ExplainCloseGroup("Sift Refusals", "Sift Refusals", false, es);
