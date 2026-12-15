@@ -29,7 +29,7 @@ sift_preagg_part_cube_stats(const SiftPreaggPart *pp, int k)
 	const uint32 mem_cell = (uint32) sift_pag_cell_size(cd);
 	double		est_cells;
 
-	if (pp->wire_layout == SIFT_PAG_WIRE_COMPACT)
+	if (sift_pag_layout_is_byte_dir(pp->wire_layout))
 	{
 		const double wire_est = Max((double) mem_cell * 0.5, 16.0);
 

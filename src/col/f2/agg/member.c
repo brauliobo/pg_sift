@@ -372,26 +372,28 @@ put_cell(AggScan *s, AggCol *c, int i, const Cell *m)
 	return true;
 }
 
-/* Resolves a map key once per dictionary, caching the code on AggCol. */
-static uint32
-resolve_member_dict_code(AggCol *c, const SiftGranuleDict *dict)
+/* Resolves a map key once per dictionary generation, caching the code in caller-owned slots. */
+uint32
+sift_f2_agg_dict_resolve_cached(const SiftGranuleDict **cache_dict, uint64 *cache_gen, uint32 *cache_code,
+								const SiftGranuleDict *dict, uint64 gen, const char *name, uint32 len)
 {
-	if (c->member_dict == dict)
-		return c->member_code;
-	c->member_dict = dict;
-	c->member_code = UINT32_MAX;
+	if (*cache_dict == dict && *cache_gen == gen)
+		return *cache_code;
+	*cache_dict = dict;
+	*cache_gen = gen;
+	*cache_code = UINT32_MAX;
 	SIFT_EL_ADD(SIFT_EL_MAP_DICT_RESOLUTIONS, 1);
 	for (uint32 code = 0; code < dict->n; code++)
 	{
 		const uint32 clen = dict->off[code + 1] - dict->off[code];
 
-		if (clen == c->member->len && memcmp(dict->bytes + dict->off[code], c->member->name, clen) == 0)
+		if (clen == len && memcmp(dict->bytes + dict->off[code], name, clen) == 0)
 		{
-			c->member_code = code;
+			*cache_code = code;
 			break;
 		}
 	}
-	return c->member_code;
+	return *cache_code;
 }
 
 /* Cached SiftArrayLayout per map group leaf for the current granule (via granule/vec.c). */
@@ -461,7 +463,8 @@ fill_map_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, 
 		if (k->dcode != NULL && k->dict != NULL)
 		{
 			use_dict = true;
-			target_code = resolve_member_dict_code(c, k->dict);
+			target_code = sift_f2_agg_dict_resolve_cached(&c->member_dict, &c->member_dict_gen, &c->member_code,
+														  k->dict, s->batch_gen, c->member->name, c->member->len);
 		}
 		for (int w = 0; w < (n + 63) / 64; w++)
 			for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)

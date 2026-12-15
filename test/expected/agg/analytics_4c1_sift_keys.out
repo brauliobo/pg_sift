@@ -670,7 +670,7 @@ superset first|3|3|t
 subset first|3|3|t
 predicate|3|6|t
 lookup filter|3|6|t
-limit||6|t
+limit|3|6|t
 (5 rows)
 SELECT * FROM pg_temp.verify('lateral rescan',
   'SELECT v.id, q.* FROM (VALUES (1), (8)) AS v(id) CROSS JOIN LATERAL (' ||

@@ -763,6 +763,7 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 			continue;
 		cand.score = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
+			.uncovered_rows = st.bytes == 0 ? gran_rows * 1e6 : 0.0,
 			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows),
 			.cell_size = st.cell_size, .ndims = st.ndims
 		});

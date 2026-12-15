@@ -842,14 +842,14 @@ on_true_const(const Node *quals)
 
 /* a decorrelatable LATERAL item in jt, `x, LATERAL (..)` or `x [LEFT] JOIN LATERAL (..) ON true`, walking down larg of INNER/LEFT joins */
 static Index
-lateral_in_tree(const Query *q, Node *jt, JoinExpr **j, List **eqs, List **rest, Query **g)
+lateral_in_tree(const Query *q, Node *jt, bool at_root, JoinExpr **j, List **eqs, List **rest, Query **g)
 {
 	JoinExpr   *cur;
 	Index		lrti;
 
 	if (IsA(jt, RangeTblRef))
 	{
-		if (list_length(q->jointree->fromlist) <= 1)
+		if (!at_root || list_length(q->jointree->fromlist) <= 1)
 			return 0;
 		lrti = ((const RangeTblRef *) jt)->rtindex;
 		if ((*g = decor_lateral(q, lrti, 0, rt_fetch(lrti, q->rtable), eqs, rest)) == NULL)
@@ -870,7 +870,7 @@ lateral_in_tree(const Query *q, Node *jt, JoinExpr **j, List **eqs, List **rest,
 		}
 	}
 	if (cur->jointype == JOIN_INNER || cur->jointype == JOIN_LEFT)
-		return lateral_in_tree(q, cur->larg, j, eqs, rest, g);
+		return lateral_in_tree(q, cur->larg, false, j, eqs, rest, g);
 	return 0;
 }
 
@@ -954,7 +954,7 @@ decorrelate_from(Query *q)
 	Query	   *g;
 
 	if (!decor_from_level(q) || q->jointree->fromlist == NIL ||
-		(lrti = lateral_in_tree(q, llast(q->jointree->fromlist), &j, &eqs, &rest, &g)) == 0)
+		(lrti = lateral_in_tree(q, llast(q->jointree->fromlist), true, &j, &eqs, &rest, &g)) == 0)
 		return false;
 	decorrelate_lateral(q, lrti, j, g, eqs, rest);
 	return true;

@@ -44,10 +44,14 @@ typedef struct SiftAggDocCacheEntry
 
 struct SiftAggVet;
 struct SiftAggScanStats;
+struct SiftGranuleDict;
 extern Jsonb *sift_f2_agg_doc_cache_get(struct SiftAggVet *vet, struct SiftAggScanStats *stats,
 										MemoryContext batch_cx, SiftAggDocCacheEntry **cache,
 										int *cache_n, int *cache_cap,
 										bool *has_tid, uint64 *last_tid,
 										AttrNumber att, uint64 tid);
+extern uint32 sift_f2_agg_dict_resolve_cached(const struct SiftGranuleDict **cache_dict, uint64 *cache_gen,
+											  uint32 *cache_code, const struct SiftGranuleDict *dict,
+											  uint64 gen, const char *name, uint32 len);
 
 #endif							/* SIFT_COL_F2_AGG_LATE_STATS_H */

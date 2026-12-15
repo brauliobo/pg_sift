@@ -535,8 +535,8 @@
 	X(col_lookup_deps_lookup_attrs_mask_visits, col_lookup_deps, count, observed, sum, visit, "lookup_attrs_mask.visits", NULL, "report", "col/f2/lookup/read.c@lookup_attrs_mask", "") \
 	X(col_lookup_deps_dirty_view_visits, col_lookup_deps, count, observed, sum, visit, "dirty_view.visits", NULL, "report", "col/f2/lookup/read.c@sift_derived_list_dirty_view", "") \
 	X(col_lookup_deps_validate_part_records_visits, col_lookup_deps, count, observed, sum, visit, "validate_part_records.visits", NULL, "report", "col/f2/preagg/am.c@validate_part_records", "") \
-	X(col_lookup_deps_v2_deps_copy_slot_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_copy_slot.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_copy_slot", "") \
-	X(col_lookup_deps_v2_deps_sec_serialize_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_serialize.visits", NULL, "report", "col/f2/lookup/deps.c@deps_sec_serialize_impl", "") \
+	X(col_lookup_deps_v2_deps_copy_slot_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_copy_slot.visits", NULL, "report", "col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot", "") \
+	X(col_lookup_deps_v2_deps_sec_serialize_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_serialize.visits", NULL, "report", "col/f2/lookup/deps_write.c@sift_deps_writer_finish", "") \
 	X(col_lookup_deps_v2_deps_sec_validate_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_validate.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_sec_validate", "") \
 	X(col_lookup_deps_v2_sorted_i64_contains_visits, col_lookup_deps_v2, count, observed, sum, visit, "sorted_i64_contains.visits", NULL, "report", "col/f2/lookup/deps.c@sorted_i64_contains", "") \
 	X(col_pack_publish_pack_batch_visits, col_pack_publish, count, observed, sum, visit, "pack_batch.visits", NULL, "report", "col/f2/pack.c@pack_batch", "") \

@@ -216,6 +216,58 @@ unpack_byte_gran(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
 	return sift_preagg_gran_unpack(cd, raw, wlen, &out->cells, &out->ncells);
 }
 
+static char *
+borrow_cell_span(SiftPreaggRead *r, MemoryContext read_cx, Size mlen, SiftPreaggSpan **span_out)
+{
+	const Size	aligned = MAXALIGN(mlen);
+	char	   *dst;
+
+	if (r->cell_span != NULL && r->cell_span->refs == 1)
+		r->cell_used = 0;
+	if (r->cell_span == NULL || r->cell_used + aligned > r->cell_span->cap)
+	{
+		const Size	cap = Max((Size) PREAGG_SPAN_BYTES, aligned);
+
+		sift_preagg_span_unref(r->cell_span);
+		r->cell_span = MemoryContextAlloc(read_cx, offsetof(SiftPreaggSpan, data) + cap);
+		r->cell_span->refs = 1; r->cell_span->cap = cap; r->cell_used = 0;
+	}
+	dst = r->cell_span->data + r->cell_used;
+	r->cell_used += aligned; *span_out = r->cell_span;
+	return dst;
+}
+
+static bool
+unpack_cells_into(const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPreaggRead *r,
+				  SiftPreaggWireLayout layout, bool byte_dir, bool borrow, const void *raw,
+				  uint64 wlen, uint32 csize, uint64 mlen, const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
+{
+	if (!byte_dir)
+	{
+		out->cells = borrow ? borrow_cell_span(r, GetMemoryChunkContext(pp->read), mlen, &out->span) : palloc(mlen);
+		out->borrowed = borrow;
+		if (borrow) SIFT_PREAGG_RSTAT(cell_borrows); else SIFT_PREAGG_RSTAT(cell_allocs);
+		sift_preagg_layout_cells_unpack(cd, layout, raw, out->cells, out->ncells);
+		return true;
+	}
+	if (!unpack_byte_gran(cd, layout, raw, wlen, spec, out))
+		return false;
+	if (borrow && out->cells != NULL && out->ncells > 0)
+	{
+		const Size	bytes = (Size) out->ncells * csize;
+		char	   *dst = borrow_cell_span(r, GetMemoryChunkContext(pp->read), bytes, &out->span);
+
+		memcpy(dst, out->cells, bytes); pfree(out->cells);
+		out->cells = dst; out->borrowed = true;
+		SIFT_PREAGG_RSTAT(cell_borrows);
+	}
+	else if (borrow && out->cells == NULL && out->soa == NULL)
+		out->borrowed = true;
+	else if (!borrow)
+		SIFT_PREAGG_RSTAT(cell_allocs);
+	return true;
+}
+
 static void
 preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 					  bool borrow, const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
@@ -263,13 +315,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		char	   *raw = palloc(wlen);
 
 		preagg_read(rel, pp, from, wlen, raw);
-		SIFT_PREAGG_RSTAT(cell_allocs);
-		if (!byte_dir)
-		{
-			out->cells = palloc(mlen);
-			sift_preagg_layout_cells_unpack(cd, layout, raw, out->cells, out->ncells);
-		}
-		else if (!unpack_byte_gran(cd, layout, raw, wlen, spec, out))
+		if (!unpack_cells_into(pp, cd, r, layout, byte_dir, borrow, raw, wlen, csize, mlen, spec, out))
 			CORRUPT(rel, pp->part, "the cells of a granule");
 		pfree(raw);
 		return;
@@ -297,13 +343,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		r->from = from;
 		r->to = end;
 	}
-	SIFT_PREAGG_RSTAT(cell_allocs);
-	if (!byte_dir)
-	{
-		out->cells = palloc(mlen);
-		sift_preagg_layout_cells_unpack(cd, layout, r->span->data + from - r->from, out->cells, out->ncells);
-	}
-	else if (!unpack_byte_gran(cd, layout, r->span->data + from - r->from, wlen, spec, out))
+	if (!unpack_cells_into(pp, cd, r, layout, byte_dir, borrow, r->span->data + from - r->from, wlen, csize, mlen, spec, out))
 		CORRUPT(rel, pp->part, "the cells of a granule");
 }
 

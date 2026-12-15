@@ -2,15 +2,15 @@
   "operation": "col.lookup",
   "feature": "Lookup dependencies v2 section and route-safe recertification",
   "variant": "deps_v2",
-  "entry": "col/f2/lookup/deps.c@deps_sec_serialize_impl",
+  "entry": "col/f2/lookup/deps_write.c@sift_deps_writer_finish",
   "budget": "MAINT",
   "source": "maintenance_work_mem",
   "lifecycle": "deps_v2",
   "phase": "deps_v2",
   "participants": "per backend",
   "owners": [
-    "col/f2/lookup/deps.c@sift_deps_copy_slot",
-    "col/f2/lookup/deps.c@deps_sec_serialize_impl",
+    "col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot",
+    "col/f2/lookup/deps_write.c@sift_deps_writer_finish",
     "col/f2/lookup/deps.c@sift_deps_sec_validate",
     "col/f2/lookup/deps.c@sorted_i64_contains"
   ],
@@ -19,10 +19,10 @@
     "keys": "keys"
   },
   "measured": {},
-  "site": "col/f2/lookup/deps.c@deps_sec_serialize_impl",
+  "site": "col/f2/lookup/deps_write.c@sift_deps_writer_finish",
   "sites": {
-    "deps_copy_slot.visits": "col/f2/lookup/deps.c@sift_deps_copy_slot",
-    "deps_sec_serialize.visits": "col/f2/lookup/deps.c@deps_sec_serialize_impl",
+    "deps_copy_slot.visits": "col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot",
+    "deps_sec_serialize.visits": "col/f2/lookup/deps_write.c@sift_deps_writer_finish",
     "deps_sec_validate.visits": "col/f2/lookup/deps.c@sift_deps_sec_validate",
     "sorted_i64_contains.visits": "col/f2/lookup/deps.c@sorted_i64_contains"
   },

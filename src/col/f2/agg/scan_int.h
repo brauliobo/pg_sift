@@ -96,6 +96,7 @@ typedef struct AggCol
 	int			jmember;		/* SiftAggCol.jmember: the column reads a member of a document by a path (col/f2/agg/member.c) */
 	const AggMember *member;		/* jmember: the member it reads (of a path the index declares, the column's own leaf holds it) */
 	const SiftGranuleDict *member_dict;	/* last dict resolved for member->name */
+	uint64		member_dict_gen;	/* AggScan.batch_gen when member_dict was resolved */
 	uint32		member_code;	/* resolved dict code in member_dict, UINT32_MAX if absent */
 	uint64		gates;			/* bit f - 1: an aggregate with FILTER clause f takes the column (SiftAggCall.fclause) */
 	bool		ungated;		/* something else reads the column on every row the batch quals keep: a key, an aggregate with no FILTER, a clause, a derivation */
@@ -188,6 +189,7 @@ struct SiftAggScan
 	SiftClause *gate_clause;	/* the FILTER clauses of the statement when a column that can raise is read under them only: a row raises when one of its gates keeps it (NULL: none) */
 	bool		has_gated_args;	/* true when gate_clause can skip filling FILTER-only ARG columns */
 	const SiftF2Batch *cur_batch;	/* active batch during sift_f2_agg_sink (provides deferred leaf/elem loaders) */
+	uint64		batch_gen;		/* monotonic per-granule generation invalidating pointer-keyed caches */
 	AggDocCacheEntry *doc_cache;	/* per-slice (tid, att) doc reread cache in batch_cx */
 	int			doc_cache_n;
 	int			doc_cache_cap;
@@ -204,6 +206,15 @@ struct SiftAggScan
 };
 
 typedef struct SiftAggScan AggScan;
+
+static inline void
+sift_f2_agg_batch_begin(AggScan *s, const SiftF2Batch *b)
+{
+	s->cur_batch = b;
+	s->batch_gen++;
+	s->map_lay_views = NULL;
+	s->map_lay_n = 0;
+}
 
 /* the rows of a batch whose casts raise (sift_f2_agg_raise_kept): of each column the rows whose cast raises, the rows PostgreSQL casts them for, and the rows it meets an error in */
 typedef struct AggRaises

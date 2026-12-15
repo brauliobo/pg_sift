@@ -3079,7 +3079,7 @@ col/f2/agg/member.c	allocate loop	map_layout_for sift_f2_agg_member_new
 col/f2/agg/member.c	allocate loop*2	sift_f2_agg_fill_member
 col/f2/agg/member.c	allocate loop*5	fill_map_member
 col/f2/agg/member.c	allocate*2 loop	sift_f2_agg_doc_cache_get
-col/f2/agg/member.c	loop	leaves_cell members_before resolve_member_dict_code
+col/f2/agg/member.c	loop	leaves_cell members_before sift_f2_agg_dict_resolve_cached
 col/f2/agg/preagg.c	allocate loop	correct_cells
 col/f2/agg/preagg.c	allocate*4 loop*2	repatch_cells sift_agg_preagg_matches
 col/f2/agg/preagg.c	allocate*5 loop*2	sift_agg_preagg_bind_part
@@ -3087,7 +3087,7 @@ col/f2/agg/preagg.c	allocate*8 loop*3	sift_agg_preagg_begin
 col/f2/agg/preagg.c	loop	bind_agg find_dim find_meas has_dict_dist sift_agg_preagg_end sift_preagg_note_miss sift_preagg_report_misses
 col/f2/agg/preagg.c	loop*2	measure_patches
 col/f2/agg/preagg.c	loop*3	paths_exact
-col/f2/agg/preagg.c	loop*4	bind_cube
+col/f2/agg/preagg.c	loop*5	bind_cube
 col/f2/agg/preagg.c	loop*6	patch_answerable
 col/f2/agg/preagg_cells.c	allocate*2 loop*3	fold_star_cells
 col/f2/agg/preagg_cells.c	allocate*3 loop*3	read_dist
@@ -3405,7 +3405,7 @@ col/f2/agg/unnest/emit.c	loop*3	sift_f2_unnest_emit_test_heap_row
 col/f2/agg/unnest/emit.c	loop*4	heap_flags
 col/f2/agg/unnest/json.c	loop*2	sift_f2_unnest_json_column
 col/f2/agg/unnest/member.c	allocate*2	sift_f2_unnest_grow_cols sift_f2_unnest_grow_maps
-col/f2/agg/unnest/member.c	loop	resolve_un_dict_code sift_f2_unnest_member_col
+col/f2/agg/unnest/member.c	loop	sift_f2_unnest_member_col
 col/f2/agg/unnest/member.c	loop*2	find map_of sift_f2_unnest_member_column
 col/f2/agg/unnest/morsel.c	callback	morsel_try_granule par_begin par_morsel_begin par_morsel_stream par_plan par_plan_stream
 col/f2/agg/unnest/morsel.c	callback loop	par_morsel
@@ -4394,13 +4394,12 @@ col/f2/lookup/decl.c	loop	bypass_suffix leaf read_where sift_list_lookup_resolve
 col/f2/lookup/decl.c	loop*4	sift_list_lookup_resolve
 col/f2/lookup/depend.c	loop	clear_lookup_columns old_lookup_dependency sift_list_lookup_check_type sift_list_lookup_journal_alter sift_list_lookup_reset
 col/f2/lookup/depend.c	loop*5	depend_on_lookup
+col/f2/lookup/deps.c	allocate*2 loop*3	deps_sec_serialize_impl
 col/f2/lookup/deps.c	loop*3	sift_deps_replay_refs
 col/f2/lookup/deps.h	loop	ldep_pack_bits ldep_unpack_bits
 col/f2/lookup/deps.h	loop*3	sift_i64_sets_intersect_impl
-col/f2/lookup/deps_write.c	allocate loop	sift_deps_writer_finish
 col/f2/lookup/deps_write.c	allocate*2	sift_deps_writer_begin
 col/f2/lookup/deps_write.c	callback	deps_writer_fill
-col/f2/lookup/deps_write.c	loop	sift_deps_writer_copy_slot
 col/f2/lookup/impact.c	loop	mark_range
 col/f2/lookup/impact.c	loop*2	sift_lookup_plan_part
 col/f2/lookup/probe.c	allocate loop	lookup_entry_alloc
@@ -4677,10 +4676,10 @@ col/f2/preagg/v2_compact.h	loop*2	sift_pag_fact_flags sift_pag_pack_bins sift_pa
 col/f2/preagg/v2_compact.h	loop*4	sift_preagg_cell_unpack_compact
 col/f2/preagg/v2_compact.h	loop*7	sift_preagg_cell_pack
 col/f2/preagg/v2_compat.h	loop	sift_preagg_layout_cells_unpack sift_preagg_wire_layout_buf
-col/f2/preagg/v2_read.c	allocate	sift_preagg_dist_span_read unpack_byte_gran
+col/f2/preagg/v2_read.c	allocate	borrow_cell_span sift_preagg_dist_span_read unpack_byte_gran unpack_cells_into
 col/f2/preagg/v2_read.c	allocate loop*9	sift_preagg_v2_join
 col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
-col/f2/preagg/v2_read.c	allocate*6 loop	preagg_gran_read_impl
+col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
 col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_v2_cells_fit
 col/f2/preagg/v2_read.c	loop*2	copy_cells sift_preagg_distinct_unpack
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule

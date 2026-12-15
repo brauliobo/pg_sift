@@ -223,23 +223,8 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 static uint32
 resolve_un_dict_code(UnCol *c, const SiftGranuleDict *dict)
 {
-	if (c->key_dict == dict && c->key_dict_gen == dict->gcx_gen)
-		return c->key_code;
-	c->key_dict = dict;
-	c->key_dict_gen = dict->gcx_gen;
-	c->key_code = UINT32_MAX;
-	SIFT_EL_ADD(SIFT_EL_MAP_DICT_RESOLUTIONS, 1);
-	for (uint32 code = 0; code < dict->n; code++)
-	{
-		const uint32 clen = dict->off[code + 1] - dict->off[code];
-
-		if (clen == (uint32) c->keylen && memcmp(dict->bytes + dict->off[code], c->key, clen) == 0)
-		{
-			c->key_code = code;
-			break;
-		}
-	}
-	return c->key_code;
+	return sift_f2_agg_dict_resolve_cached(&c->key_dict, &c->key_dict_gen, &c->key_code,
+										   dict, dict->gcx_gen, c->key, (uint32) c->keylen);
 }
 
 /* the element of the member in the elements [lo, hi) of a row, SIFT_GATHER_NONE for none; false when a key is one the index could not keep */

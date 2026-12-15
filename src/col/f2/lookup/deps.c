@@ -580,7 +580,6 @@ deps_sec_serialize_impl(const SiftDerivedListHdr *h, const uint8 *dependent,
 						uint32 ng, uint16 version, SiftRdepBuilder *rdep,
 						uint64 *len_out, bool *has_refs_out)
 {
-	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_serialize_visits, count));
 	uint64		dir_end = sizeof(SiftLookupDepsHdr) + (uint64) ng * sizeof(SiftLookupDepsSlot);
 	uint64		payload = 0;
 	bool		any_dep = false;
@@ -832,7 +831,6 @@ sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
 					SiftPartBuf *dst_refs, uint64 ref_cap,
 					SiftDerivedListRefSpan *slot_span)
 {
-	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_copy_slot_visits, count));
 	const char *refs_ptr = NULL;
 	uint32		refs_len = 0;
 	SiftGranDepsBuf gbuf = {0};

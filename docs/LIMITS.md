@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `b9e833f8fa1cefc5c28b1ab214642beccf3b91907fcbc389d442c2bf8518b5f5`.
+Schema 1, `e37690df4eb1293ac7b498b1f70744c7ae2d9189c1975b2979e7a5affeb53a21`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -772,8 +772,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.lookup.deps` | `lookup_attrs_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@lookup_attrs_mask` | `col_lookup/deps` |
 | `col.lookup.deps` | `dirty_view.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/read.c@sift_derived_list_dirty_view` | `col_lookup/deps` |
 | `col.lookup.deps` | `validate_part_records.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/am.c@validate_part_records` | `col_lookup/deps` |
-| `col.lookup.deps_v2` | `deps_copy_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_copy_slot` | `col_lookup/deps_v2` |
-| `col.lookup.deps_v2` | `deps_sec_serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@deps_sec_serialize_impl` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_copy_slot.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_write.c@sift_deps_writer_copy_slot` | `col_lookup/deps_v2` |
+| `col.lookup.deps_v2` | `deps_sec_serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps_write.c@sift_deps_writer_finish` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `deps_sec_validate.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sift_deps_sec_validate` | `col_lookup/deps_v2` |
 | `col.lookup.deps_v2` | `sorted_i64_contains.visits` | `count` | `observed` | `—` | `report` | `col/f2/lookup/deps.c@sorted_i64_contains` | `col_lookup/deps_v2` |
 | `col.pack.publish` | `pack_batch.visits` | `count` | `observed` | `—` | `report` | `col/f2/pack.c@pack_batch` | `col_pack/publish` |

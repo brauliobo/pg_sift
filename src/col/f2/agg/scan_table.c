@@ -307,6 +307,7 @@ sift_agg_fold_batch_scored(SiftAggFold *s, const uint64 *tid, const uint64 *live
 						   bool (*vm_trusted) (void *arg), void *vm_arg)
 {
 	sift_agg_vet_fence(&s->vet, vm_trusted, vm_arg);
+	sift_f2_agg_batch_begin(s, NULL);
 	for (int off = 0; off < total; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, total - off);

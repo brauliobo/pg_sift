@@ -932,6 +932,8 @@ typedef struct SiftPreaggRead
 	uint32	   *dir;
 	uint64		from, to;
 	SiftPreaggSpan *span;
+	SiftPreaggSpan *cell_span;
+	uint64		cell_used;
 } SiftPreaggRead;
 
 typedef struct SiftPreaggPart

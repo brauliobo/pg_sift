@@ -115,11 +115,7 @@ arms_sink(void *arg, const SiftF2Batch *b)
 	AggScan	   *lead = &a->s[0];
 
 	for (int i = 0; i < a->cohort->narms; i++)
-	{
-		a->s[i].cur_batch = b;
-		a->s[i].map_lay_views = NULL;
-		a->s[i].map_lay_n = 0;
-	}
+		sift_f2_agg_batch_begin(&a->s[i], b);
 	for (int off = 0; off < b->n; off += SIFT_VEC_LEN)
 	{
 		const int	n = Min(SIFT_VEC_LEN, b->n - off);
