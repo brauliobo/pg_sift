@@ -225,14 +225,26 @@ SELECT scope_agg_ok() AS parity_refreshed_parts, scope_plan_uses_summary(false) 
 parity_refreshed_parts|plan_refreshed_parts
 t|t
 (1 row)
--- 3d-4: Replace one L2 part and edit pairs while the rewrite is pending.
+-- 3d-4: Replace one L2 part (absorbing a promoted L0 part so lineage handoff cannot skip it) and edit pairs while the rewrite is pending.
+INSERT INTO events
+SELECT 19900 + g, 1 + (g % 5), date '2025-05-01' + g, 5, 6, 7, 1.5, 2.5, 3.5, md5(g::text)
+FROM generate_series(1, 10) g;
+SELECT sift.promote('events_ref_idx') >= 0 AS promoted_for_combined;
+promoted_for_combined
+t
+(1 row)
 WITH target AS (
 	SELECT p.part_id, p.part_gen, d.key_lo FROM sift.parts('events_ref_idx') p
 	JOIN sift._test_f2_partitions('events_ref_idx') d USING (part_id)
 	WHERE p.level = 2 ORDER BY p.granules, p.part_gen LIMIT 1
+),
+l0 AS (
+	SELECT array_agg(p.part_gen ORDER BY p.part_gen) AS gens
+	FROM sift.parts('events_ref_idx') p, target t
+	WHERE p.part_id = t.part_id AND p.level = 0
 )
 SELECT c.done AS replaced_l2, c.new_gen AS replacement_gen
-FROM target, LATERAL sift._test_f2_compact('events_ref_idx', part_id, key_lo, ARRAY[part_gen]) c \gset
+FROM target t, l0, LATERAL sift._test_f2_compact('events_ref_idx', t.part_id, t.key_lo, ARRAY[t.part_gen] || coalesce(l0.gens, ARRAY[]::bigint[])) c \gset
 SELECT :'replaced_l2'::bool AND EXISTS (
 	SELECT FROM sift.parts('events_ref_idx') WHERE part_gen = :replacement_gen AND level = 2
 ) AS replacement_l2;

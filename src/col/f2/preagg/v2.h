@@ -279,13 +279,6 @@ typedef enum SiftPreaggWireLayout
 	SIFT_PAG_WIRE_COMPACT		/* v5..v7 Format 2.4: 152 B CubeDesc + compact cells + byte-offset gran_dir */
 } SiftPreaggWireLayout;
 
-static inline uint32
-sift_preagg_cube_desc_size(uint16 version)
-{
-	return sift_preagg_version_is_legacy(version) ?
-		(uint32) sizeof(SiftPreaggCubeDescV2) : (uint32) sizeof(SiftPreaggCubeDesc);
-}
-
 static inline void
 sift_preagg_cube_desc_unpack(uint16 version, const void *raw, SiftPreaggCubeDesc *out)
 {

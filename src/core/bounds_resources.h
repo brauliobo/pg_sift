@@ -309,7 +309,7 @@
 	X(scope_native_v3_days_scan_visits, scope_native_v3, count, observed, sum, visit, "days_scan.visits", NULL, "report", "col/f2/cube/native_v3_read.c@v3_days_scan", "") \
 	X(scope_native_v3_foreach_key_blob_visits, scope_native_v3, count, observed, sum, visit, "foreach_key_blob.visits", NULL, "report", "col/f2/cube/native_v3_read.c@v3_foreach_key_blob", "") \
 	X(scope_native_v3_retire_parts_visits, scope_native_v3, count, observed, sum, visit, "retire_parts.visits", NULL, "report", "col/f2/cube/refresh.c@retire_parts", "") \
-	X(scope_native_v3_handoff_produced_visits, scope_native_v3, count, observed, sum, visit, "handoff_produced.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@handoff_added_all_produced", "") \
+	X(scope_native_v3_handoff_produced_visits, scope_native_v3, count, observed, sum, visit, "handoff_produced.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@handoff_split_added", "") \
 	X(scope_native_v3_plan_handoff_map_visits, scope_native_v3, count, observed, sum, visit, "plan_handoff_map.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@plan_handoff_map", "") \
 	X(scope_native_v3_plan_handoff_v3_visits, scope_native_v3, count, observed, sum, visit, "plan_handoff_v3.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@plan_handoff_v3", "") \
 	X(scope_native_v3_coalesce_runs_visits, scope_native_v3, count, observed, sum, visit, "coalesce_runs.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@v3_coalesce_part_runs", "") \

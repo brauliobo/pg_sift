@@ -111,9 +111,6 @@ typedef struct SiftSectionWireSpec
 	X(SEC_SCOPE_LAZY_GROUPS, 0x0421, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE) \
 	X(SEC_SCOPE_KEY_PART_ROUTE, 0x0422, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE)
 
-#define SIFT_SECTION_TAGS(X) \
-	SIFT_SECTION_REGISTRY(SIFT_SEC_TAG_ONLY)
-
 typedef enum SiftSectionTag
 {
 #define SIFT_SEC_TAG_ENUM(name, val, fl, minv, maxv, codecs) name = (val),
@@ -176,18 +173,6 @@ sift_section_codec_valid(uint16 tag, uint8 alg)
 	if (alg == 0 || alg >= 8 || !sift_section_wire_spec(tag, &spec))
 		return false;
 	return (spec.allowed_codecs & (UINT8_C(1) << alg)) != 0;
-}
-
-static inline bool
-sift_section_payload_ver_ok(uint16 tag, uint16 ver)
-{
-	SiftSectionWireSpec spec;
-
-	if (!sift_section_wire_spec(tag, &spec))
-		return false;
-	if (spec.min_ver == 0 && spec.max_ver == 0)
-		return true;
-	return ver >= spec.min_ver && ver <= spec.max_ver;
 }
 
 static inline bool

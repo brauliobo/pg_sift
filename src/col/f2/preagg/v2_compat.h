@@ -101,12 +101,6 @@ sift_pag_layout_gran_wire_ok(const SiftPreaggCubeDesc *c, SiftPreaggWireLayout l
 		(uint64) pf[g + 1] * sift_pag_layout_wire_cell_size(c, layout) <= slen - c->cells_off;
 }
 
-static inline bool
-sift_pag_gran_cells_ok(const SiftPreaggCubeDesc *c, const uint32 *pf, uint32 g, uint64 slen)
-{
-	return pf[g] <= pf[g + 1] && c->cells_off <= slen && (uint64) pf[g + 1] * sift_pag_cell_size(c) <= slen - c->cells_off;
-}
-
 static inline void
 sift_preagg_layout_cell_unpack(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout, const void *src, void *dst)
 {

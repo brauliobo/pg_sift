@@ -609,22 +609,4 @@ sift_preagg_cube_pack(const SiftPreaggCubeDesc *cd, uint32 ng, const uint32 *fir
 	}
 }
 
-static inline void
-sift_pag_gran_wire_range(const SiftPreaggCubeDesc *cd, uint16 version, const uint32 *pf, uint32 g,
-						 uint64 *from, uint64 *to)
-{
-	if (sift_preagg_version_is_legacy(version))
-	{
-		const uint32 wsize = sift_pag_wire_cell_size(cd, version);
-
-		*from = cd->cells_off + (uint64) pf[g] * wsize;
-		*to = cd->cells_off + (uint64) pf[g + 1] * wsize;
-	}
-	else
-	{
-		*from = cd->cells_off + (uint64) pf[g];
-		*to = cd->cells_off + (uint64) pf[g + 1];
-	}
-}
-
 #endif							/* SIFT_PREAGG_V2_COMPACT_H */

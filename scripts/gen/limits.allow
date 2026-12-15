@@ -384,3 +384,4 @@ SIFT_PREAGG_V2_MAX_SKETCHES	legacy wire v2..v4 fixed sketch array slot count (4 
 TWO_PAR_REDUCE_MAX_GROUPS	per-worker hash-table group threshold (4096 in col/f2/agg/two_preagg_par.c) for parallel two-level preagg reduction: larger group counts fall back to serial merge without changing results
 TWO_SPINE_CACHE_SLOTS	direct-mapped spine probe cache slots (256 in col/f2/agg/two_preagg_spine.c): cache misses re-probe the spine hash table with identical results
 TWO_SPINE_CACHE_MAX_ROWS	cached spine match row cap (4096 in col/f2/agg/two_preagg_spine.c) before resetting the per-statement probe cache: misses re-probe the spine hash table with identical results
+RDEP_MAX_CANON_KEY	wire format bound for uint16 key_len in SiftRdepEntry (src/col/f2/rdep.c)

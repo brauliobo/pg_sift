@@ -41,3 +41,25 @@ sift_mem_end(SiftMemTracker *t)
 {
 	t->root_cx = NULL;
 }
+
+__attribute__((weak)) Size
+sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	const Size	raw = (Size) 4 * 1024 * 1024;
+	const Size	denom = (Size) Max(nparticipants, 1) * (Size) Max(noperators, 1);
+
+	(void) cls;
+	return Max(raw / denom, (Size) SIFT_MEM_EXACT_BLOCK);
+}
+
+__attribute__((weak)) void
+sift_mem_reset_release(MemoryContext cx)
+{
+	MemoryContextReset(cx);
+}
+
+__attribute__((weak)) void
+sift_mem_delete_release(MemoryContext cx)
+{
+	MemoryContextDelete(cx);
+}

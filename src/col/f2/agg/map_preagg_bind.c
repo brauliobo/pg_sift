@@ -201,20 +201,29 @@ bin_filters(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, int c, uint
 		uint8		cmask = 0x3F;
 
 		SIFT_INVARIANT(bound, "the FILTER clause %d of the aggregate scan of relation %u is not compiled", f, spec->relid);
-		for (int p = 0; p < cl.npred; p++)
+		for (int p = 0; p < cl.npred;)
 		{
-			const SiftAggCol *col = &spec->fcol[cl.pred[p].vec];
-			uint8		pmask = 0;
+			const int	group = cl.pred[p].group;
+			uint8		gmask = 0;
 
-			if (col->src != SAGG_SRC_ELEM || col->derive > 0 || col->slot != c)
+			do
 			{
-				*pure_bin = false;
-				continue;
-			}
-			if (!bin_pred_mask(cd, &cl.pred[p], &pmask))
-				return false;
-			cmask &= pmask;
-			*read |= UINT64CONST(1) << f;
+				const SiftAggCol *col = &spec->fcol[cl.pred[p].vec];
+				uint8		pmask = 0;
+
+				if (col->src != SAGG_SRC_ELEM || col->derive > 0 || col->slot != c)
+				{
+					*pure_bin = false;
+					p++;
+					continue;
+				}
+				if (!bin_pred_mask(cd, &cl.pred[p], &pmask))
+					return false;
+				gmask |= pmask;
+				*read |= UINT64CONST(1) << f;
+				p++;
+			} while (group != 0 && p < cl.npred && cl.pred[p].group == group);
+			cmask &= gmask;
 		}
 		if (f < 64)
 			clause_mask[f] = cmask;

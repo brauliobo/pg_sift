@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `2fd62079d8d79e4f97678c1998efe5004d5c23bdcc3f0b83de5ed335deed33b4`.
+Schema 1, `c7753315ad69f909856b8e5a4057b4d8f7eba074f065f067b92ec503acdf3006`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -546,7 +546,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `scope.native.v3` | `days_scan.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3_read.c@v3_days_scan` | `scope_native/v3` |
 | `scope.native.v3` | `foreach_key_blob.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/native_v3_read.c@v3_foreach_key_blob` | `scope_native/v3` |
 | `scope.native.v3` | `retire_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/cube/refresh.c@retire_parts` | `scope_native/v3` |
-| `scope.native.v3` | `handoff_produced.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@handoff_added_all_produced` | `scope_native/v3` |
+| `scope.native.v3` | `handoff_produced.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@handoff_split_added` | `scope_native/v3` |
 | `scope.native.v3` | `plan_handoff_map.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@plan_handoff_map` | `scope_native/v3` |
 | `scope.native.v3` | `plan_handoff_v3.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@plan_handoff_v3` | `scope_native/v3` |
 | `scope.native.v3` | `coalesce_runs.visits` | `count` | `observed` | `—` | `report` | `col/f2/scope/lineage_handoff.c@v3_coalesce_part_runs` | `scope_native/v3` |
