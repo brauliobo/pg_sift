@@ -420,9 +420,10 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		return (rw->other_raises = true, *raises_out = READER_RAISES, *reads_out = true, rw->all_covered = *bar_out = *qbar_out = false, true);
 	rt_flags = palloc0(nrtable + 1);
 	rconds = f->jointree != NULL ? sift_cte_reader_conds(f) : NIL;
+	const bool	grouped_bounds = sift_cte_grouped_bounds_ok(q);
 	const bool	no_where_conds = f->jointree != NULL && rconds == NIL && !sift_cte_planner_replaces(f->havingQual, NULL);
 	{
-		const bool	local_base = no_where_conds && q->limitCount == NULL && q->limitOffset == NULL;
+		const bool	local_base = no_where_conds && ((q->limitCount == NULL && q->limitOffset == NULL) || grouped_bounds);
 		const bool	local_uncond_w = local_base && q->rowMarks == NIL && q->setOperations == NULL &&
 			!sift_cte_planner_replaces((Node *) q->targetList, NULL);
 
@@ -476,7 +477,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 			const bool	w = (rt_flags[rti] & RT_WHOLE) != 0;
 			const List *from = f->jointree != NULL ? f->jointree->fromlist : NIL;
 			const bool	whole_reader = w && f->jointree != NULL && rconds == NIL &&
-				q->limitCount == NULL && q->limitOffset == NULL &&
+				((q->limitCount == NULL && q->limitOffset == NULL) || grouped_bounds) &&
 				list_length(from) == 1 && IsA(linitial(from), RangeTblRef) && linitial_node(RangeTblRef, from)->rtindex == (int) rti;
 
 			direct = rti;
@@ -686,8 +687,10 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		{
 			const bool	exact_fold = rw->exact_where && !rw->exact_mixed_readers &&
 				(rw->exact_union_owner == NULL || rw->exact_union_arms == rw->cte_refcount);
+			const bool	grouped_stage_ok = uncond && grouped_bounds && !agg_query_sorts_raise(f);
 			const bool	where_only = rw->where_raises && rw->raising == NULL && !rw->rest_raises &&
-				(uncond || exact_fold) && f->jointree != NULL && f->havingQual == NULL && f->sortClause == NIL &&
+				(uncond || exact_fold) && f->jointree != NULL &&
+				(f->havingQual == NULL || grouped_stage_ok) && (f->sortClause == NIL || grouped_stage_ok) &&
 				(f->jointree->quals == NULL || !agg_query_qual_may_raise(f, f->jointree->quals) || exact_fold);
 			const bool	plain_mat_reader = !reads && no_where_conds && list_length(local_mat_deps) == 1 &&
 				list_length(f->jointree->fromlist) == 1 && IsA(linitial(f->jointree->fromlist), RangeTblRef);
@@ -711,7 +714,8 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 			{
 				/* Quiet body is isolated behind materialized CTEs or query-level barriers. */
 			}
-			else if (rw->only_hoist_where && !pre_scan_raises && q->limitCount == NULL && q->limitOffset == NULL &&
+			else if (rw->only_hoist_where && !pre_scan_raises &&
+					 ((q->limitCount == NULL && q->limitOffset == NULL) || grouped_bounds) &&
 					 (uncond_reach || local_mat_deps != NIL))
 			{
 				if (!uncond_reach)
@@ -763,7 +767,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 		vnode->bar = *bar_out = reads && !uncovered && !sw.reads &&
 			((!direct && all_bar && has_bar) ||
 			 ((q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL) && no_where_conds &&
-			  q->limitCount == NULL && q->limitOffset == NULL &&
+			  ((q->limitCount == NULL && q->limitOffset == NULL) || grouped_bounds) &&
 			  q->setOperations == NULL));
 		vnode->qbar = *qbar_out = reads && !sw.reads &&
 			((!direct && all_qbar && has_qbar) ||

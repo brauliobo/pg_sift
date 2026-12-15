@@ -105,6 +105,7 @@ probe_dims(TwoState *st, TwoFold *fold, TwoHash **hashes, TupleTableSlot *cell, 
 {
 	TupleTableSlot *sp;
 	bool		matched = false;
+	const int	kind = st->dim_kind[d];
 
 	if (d == st->ndims)
 	{
@@ -115,13 +116,31 @@ probe_dims(TwoState *st, TwoFold *fold, TwoHash **hashes, TupleTableSlot *cell, 
 	st->hash_cx->ecxt_outertuple = st->dim_slot;
 	st->hash_cx->ecxt_innertuple = st->dim_slot;
 	sift_two_hash_probe(hashes[d], cell);
+	if (kind == TWO_DIM_SEMI)
+	{
+		if ((sp = sift_two_hash_next(hashes[d])) != NULL)
+		{
+			store_dim(st, d, sp);
+			probe_dims(st, fold, hashes, cell, d + 1);
+		}
+		return;
+	}
+	if (kind == TWO_DIM_ANTI)
+	{
+		if (sift_two_hash_next(hashes[d]) == NULL)
+		{
+			store_dim(st, d, NULL);
+			probe_dims(st, fold, hashes, cell, d + 1);
+		}
+		return;
+	}
 	while ((sp = sift_two_hash_next(hashes[d])) != NULL)
 	{
 		matched = true;
 		store_dim(st, d, sp);
 		probe_dims(st, fold, hashes, cell, d + 1);
 	}
-	if (!matched && st->dim_kind[d] == TWO_DIM_LEFT)
+	if (!matched && kind == TWO_DIM_LEFT)
 	{
 		store_dim(st, d, NULL);
 		probe_dims(st, fold, hashes, cell, d + 1);
@@ -163,7 +182,7 @@ sift_two_fold_arms(TwoState *st, TwoFold *fold)
 				sift_two_fold_pair(st, fold, cell, NULL);
 		return;
 	}
-	if (st->ndims == 1 && st->dim_kind[0] != TWO_DIM_LEFT)
+	if (st->ndims == 1 && (st->dim_kind[0] == TWO_DIM_INNER || st->dim_kind[0] == TWO_DIM_SPINE_LEFT))
 	{
 		TwoHash    *hash = sift_two_hash_new(linitial(st->dims), linitial(st->css.custom_ps), st->hash_cx, st->gcx, true);
 
@@ -217,7 +236,17 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 		return;
 	foreach_ptr(PlanState, arm, st->arms)
 	{
-		PlanState  *p = IsA(arm, SubqueryScanState) ? ((SubqueryScanState *) arm)->subplan : arm;
+		PlanState  *p = arm;
+
+		while (p != NULL)
+		{
+			if (IsA(p, SubqueryScanState))
+				p = ((SubqueryScanState *) p)->subplan;
+			else if (IsA(p, LimitState) || IsA(p, SortState) || IsA(p, IncrementalSortState))
+				p = outerPlanState(p);
+			else
+				break;
+		}
 		CustomScanState *css;
 		SiftAggState *ist;
 

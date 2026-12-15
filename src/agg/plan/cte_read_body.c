@@ -448,6 +448,37 @@ reader_col_always_evaluated(const Query *q, Index rti, AttrNumber col, bool all,
 	return agg_expr_evaluates_col(q->havingQual, rti, col);
 }
 
+bool
+sift_cte_grouped_bounds_ok(const Query *q)
+{
+	Node	   *lim = NULL,
+			   *off = NULL;
+
+	if (!(q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL) ||
+		q->hasWindowFuncs || q->hasTargetSRFs || q->distinctClause != NIL ||
+		q->setOperations != NULL || q->rowMarks != NIL)
+		return false;
+	if (q->limitCount != NULL)
+	{
+		if (agg_limit_raises(q->limitCount) || !sift_cte_fold_spine_expr(q->limitCount, &lim) ||
+			lim == NULL || !IsA(lim, Const))
+			return false;
+		if (!((const Const *) lim)->constisnull &&
+			(((const Const *) lim)->consttype != INT8OID || DatumGetInt64(((const Const *) lim)->constvalue) <= 0))
+			return false;
+	}
+	if (q->limitOffset != NULL)
+	{
+		if (agg_limit_raises(q->limitOffset) || !sift_cte_fold_spine_expr(q->limitOffset, &off) ||
+			off == NULL || !IsA(off, Const))
+			return false;
+		if (!((const Const *) off)->constisnull &&
+			(((const Const *) off)->consttype != INT8OID || DatumGetInt64(((const Const *) off)->constvalue) < 0))
+			return false;
+	}
+	return true;
+}
+
 Bitmapset *
 sift_cte_reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset *used,
 							bool whole, const Bitmapset *raising, const Bitmapset *folded)
@@ -461,7 +492,8 @@ sift_cte_reader_covers_cols(const Query *q, Index rti, bool all, const Bitmapset
 
 	if (!(q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL) ||
 		(!whole && (q->groupClause != NIL || q->groupingSets != NIL)) ||
-		q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
+		q->setOperations != NULL ||
+		((q->limitCount != NULL || q->limitOffset != NULL) && !sift_cte_grouped_bounds_ok(q)) ||
 		q->rowMarks != NIL || sift_cte_planner_replaces((Node *) q->targetList, NULL) ||
 		sift_cte_planner_replaces(q->havingQual, NULL) || list_length(from) != 1 ||
 		!IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||

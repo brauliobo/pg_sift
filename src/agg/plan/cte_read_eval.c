@@ -259,7 +259,7 @@ keeps_rows(const Query *q)
 	const FromExpr *from = q->jointree;
 	Node	   *having;
 
-	if (q->limitCount != NULL || q->limitOffset != NULL ||
+	if (((q->limitCount != NULL || q->limitOffset != NULL) && !sift_cte_grouped_bounds_ok(q)) ||
 		(from != NULL && (from->quals != NULL || list_length(from->fromlist) > 1 || (from->fromlist != NIL && !IsA(linitial(from->fromlist), RangeTblRef)))) ||
 		!sift_cte_fold_spine_expr(q->havingQual, &having))
 		return false;
@@ -858,12 +858,16 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	const bool	check_plain_agg = inline_dimension || cte_projects_derived_columns(body, parents_top_first);
 	const bool	fence_raises = check_plain_agg || filters;
 
-	if (f->setOperations != NULL || f->limitCount != NULL || f->limitOffset != NULL || f->rowMarks != NIL)
+	const bool	grouped_bounds = sift_cte_grouped_bounds_ok(f);
+	Node	   *raw_having;
+
+	if (f->setOperations != NULL || ((f->limitCount != NULL || f->limitOffset != NULL) && !grouped_bounds) || f->rowMarks != NIL)
 		return false;
 	chk = copyObject(unconstify(Query *, f));
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(stack, 1), owner, body, name);
 	sift_cte_strip_sublinks((Node *) chk, true);
 	raw_tlist = chk->targetList;
+	raw_having = chk->havingQual;
 	if (!where_raises || uncond || exact_where)
 	{
 		StripFloatAggCx cx = {.q = chk,.quiet_args = where_raises};
@@ -871,7 +875,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		chk->targetList = (List *) strip_safe_aggs((Node *) chk->targetList, &cx);
 		if (where_raises)
 			*where_float_fold = cx.stripped;
-		else
+		if (!where_raises || (uncond && grouped_bounds))
 			chk->havingQual = strip_safe_aggs(chk->havingQual, &cx);
 	}
 	no_quals = *chk;
@@ -941,7 +945,8 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 			if (ok && agg_query_qual_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis, NULL, NULL)) ok = false;
 		if (ok && fence_raises) append_fence_rtis(q, all_read_rtis, fence_rtes);
 	}
-	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual))))
+	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual) &&
+		!(uncond && grouped_bounds && !expr_has_preagg_raise(raw_having, &(PreaggRaiseCx) {.chk = chk, .skip_float_agg = true, .quiet_args = where_raises})))))
 		ok = false;
 	if (ok && agg_query_expr_may_raise(chk, (Node *) chk->targetList))
 	{
@@ -968,8 +973,9 @@ sift_cte_postagg_mat_dep_ok(const Query *f, const List *stack, const Query *owne
 	StripFloatAggCx fcx;
 	PreaggRaiseCx pcx;
 
-	if (!f->hasAggs || f->havingQual != NULL || f->sortClause != NIL ||
-		f->limitCount != NULL || f->limitOffset != NULL || f->setOperations != NULL || f->rowMarks != NIL)
+	if (!f->hasAggs || f->havingQual != NULL || (f->sortClause != NIL && agg_query_sorts_raise(unconstify(Query *, f))) ||
+		((f->limitCount != NULL || f->limitOffset != NULL) && !sift_cte_grouped_bounds_ok(f)) ||
+		f->setOperations != NULL || f->rowMarks != NIL)
 		return false;
 	chk = copyObject(unconstify(Query *, f));
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(stack, 1), owner, body, name);

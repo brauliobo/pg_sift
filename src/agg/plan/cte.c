@@ -90,7 +90,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 				need_serial = false;
 
 	if (cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
-		body->commandType != CMD_SELECT || body->rowMarks != NIL || !read->scannable)
+		body->commandType != CMD_SELECT || body->rowMarks != NIL || !(read->scannable || read->mat_agg_producer))
 		return false;
 	const int	max_copies = cte_copy_cap(read);
 

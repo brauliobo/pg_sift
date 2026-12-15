@@ -56,16 +56,13 @@ typedef struct TwoPlan
 	bool		sorted;			/* the groups can leave in the order of the GROUP BY: no grouping sets, and a sort operator for every key */
 	List	   *sort;			/* of each key of the GROUP BY: its column of the group tuple, sort operator, collation and nulls_first */
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
-	uint8		tables_mode;	/* bit 0: exact arm_tables match; bit 1: matching with optional 1-row lateral omitted */
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
 
-/* The FROM item of the arms and the outer dimensions of the input of the outer aggregate (agg/two/spine.c) */
-extern bool sift_two_from(TwoPlan *t);
-/* True when rti in sub is a single-subquery LEFT JOIN LATERAL (... LIMIT 1) with no OFFSET/setOps/rowMarks */
-extern bool sift_two_optional_lateral(const PlannerInfo *sub, Index rti);
-/* True when rti in sub is an optional LEFT JOIN RHS (lateral LIMIT 1 or non-lateral JOIN_LEFT RHS) */
-extern bool sift_two_optional_left_join(const PlannerInfo *sub, Index rti);
+/* Eligible primary aggregate inputs of the outer aggregate (agg/two/spine.c) */
+extern List *sift_two_candidates(PlannerInfo *root, RelOptInfo *input);
+/* The FROM item of the arms and the outer dimensions for one candidate primary input (agg/two/spine.c) */
+extern bool sift_two_from(TwoPlan *t, RelOptInfo *cand);
 /* The shortest unique row id in sub's GROUP BY, or NIL (agg/two/disjoint.c) */
 extern List *sift_two_row_id(PlannerInfo *sub);
 /* 1-based output column of arm_idx that is a single non-null unique row id, or 0 (agg/two/disjoint.c) */
@@ -76,6 +73,8 @@ extern Bitmapset *sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
 extern int	sift_two_side(const TwoPlan *t, Node *e);
 /* Rewrite plan references to outer dim Vars into OUTER_VAR / INNER_VAR slots and pack dims private list (agg/two/spine.c) */
 extern List *sift_two_pack_dims(List *dims_raw, int narms, List *custom_plans, List **inputs);
+/* Whether the outer aggregate's inputs, output, HAVING, join to the dims and the operators it calls may run in a parallel worker */
+extern bool sift_two_outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having);
 
 /*
  * n with each placeholder the node computes as its expression: one that no outer join nulls (the grouping sets and pulled-up sub-selects mark them), or a strict expression of the

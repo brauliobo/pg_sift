@@ -212,6 +212,7 @@ extern Bitmapset *sift_cte_reader_covers_cols(const Query *q, Index rti, bool al
 extern Bitmapset *sift_cte_reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used,
 											const Bitmapset *raising);
 extern bool sift_cte_postagg_raises(Query *chk, bool skip_tlist, bool rest_only, bool float_fold);
+extern bool sift_cte_grouped_bounds_ok(const Query *q);
 extern bool sift_cte_postagg_mat_dep_ok(const Query *f, const List *stack, const Query *owner,
 										const Query *body, const char *name, bool where_raises);
 extern void sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,

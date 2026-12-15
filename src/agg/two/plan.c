@@ -77,53 +77,54 @@ sift_two_has_phv(Node *n, void *context)
 	return expression_tree_walker(n, sift_two_has_phv, context);
 }
 
-/* The path of the arm's statement that is its Sift Aggregate aggregate, under the projection of its final target */
-static Path *
-arm_agg_path(PlannerInfo *sub)
+static const Path *
+unwrap_arm_agg(const Path *p)
 {
+	while (p != NULL)
+	{
+		if (IsA(p, ProjectionPath))
+			p = ((const ProjectionPath *) p)->subpath;
+		else if (IsA(p, LimitPath))
+			p = ((const LimitPath *) p)->subpath;
+		else if (IsA(p, SortPath))
+			p = ((const SortPath *) p)->subpath;
+		else if (IsA(p, IncrementalSortPath))
+			p = ((const IncrementalSortPath *) p)->spath.subpath;
+		else
+			break;
+	}
+	return p;
+}
+
+/* The cheapest non-parallel arm path, preferring a Sift Aggregate path (under any projection/sort/limit) */
+static Path *
+arm_agg_path(PlannerInfo *sub, bool *is_sift)
+{
+	Path	   *best_sift = NULL;
+	Path	   *best_any = NULL;
+
+	*is_sift = false;
 	foreach_ptr(Path, p, fetch_upper_rel(sub, UPPERREL_FINAL, NULL)->pathlist)
 	{
-		const Path *q = p;
+		const Path *q;
 
-		while (IsA(q, ProjectionPath))
-			q = ((const ProjectionPath *) q)->subpath;
-		if (IsA(q, CustomPath) && ((const CustomPath *) q)->methods == sift_agg_group_methods() && p->param_info == NULL && !p->parallel_aware)
-			return p;
+		if (p->param_info != NULL || p->parallel_aware)
+			continue;
+		q = unwrap_arm_agg(p);
+		if (IsA(q, CustomPath) && ((const CustomPath *) q)->methods == sift_agg_group_methods())
+		{
+			if (best_sift == NULL || p->total_cost < best_sift->total_cost)
+				best_sift = p;
+		}
+		else if (best_any == NULL || p->total_cost < best_any->total_cost)
+			best_any = p;
 	}
-	return NULL;
-}
-
-/* the relation an entry of the FROM of an arm stands for: a table by its Oid, a sub-select of one table (which PostgreSQL pulls up in one arm and not in another) by that table's */
-static Oid
-from_table(const Query *q, Index rti)
-{
-	const RangeTblEntry *rte = rt_fetch(rti, q->rtable);
-	const Query *sq = rte->subquery;
-
-	if (rte->rtekind == RTE_SUBQUERY && sq->setOperations == NULL && list_length(sq->jointree->fromlist) == 1 && IsA(linitial(sq->jointree->fromlist), RangeTblRef))
-		return from_table(sq, linitial_node(RangeTblRef, sq->jointree->fromlist)->rtindex);
-	return rte->rtekind == RTE_RELATION ? rte->relid : (Oid) rte->rtekind;
-}
-
-/*
- * the relations the arm joins, sorted: its base relations, and the tables the planner removed from it (a LEFT JOIN of a unique key the arm does not read), whose entries keep no relation;
- * the arms of one scan join the same
- */
-static List *
-arm_tables(PlannerInfo *sub, bool drop_opt)
-{
-	List	   *rels = NIL;
-
-	for (int i = 1; i < sub->simple_rel_array_size; i++)
+	if (best_sift != NULL)
 	{
-		const RelOptInfo *r = sub->simple_rel_array[i];
-
-		if (r == NULL ? planner_rt_fetch(i, sub)->rtekind == RTE_RELATION :
-			(r->reloptkind == RELOPT_BASEREL && (!drop_opt || !sift_two_optional_left_join(sub, i))))
-			rels = lappend_oid(rels, from_table(sub->parse, i));
+		*is_sift = true;
+		return best_sift;
 	}
-	list_sort(rels, list_oid_cmp);
-	return rels;
+	return best_any;
 }
 
 /*
@@ -146,25 +147,19 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	TwoArm		a = {.rel = rel,.sub = rel->subroot};
 	const Query *q;
 	Path	   *path;
+	bool		is_sift = false;
 
 	if (rel->subroot == NULL || IS_DUMMY_REL(rel) || rel->lateral_relids != NULL)
 		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
 	q = a.sub->parse;
-	if ((q->groupClause == NIL && !q->hasAggs) || q->groupingSets != NIL || q->distinctClause != NIL || q->sortClause != NIL || q->limitCount != NULL || q->limitOffset != NULL ||
+	if ((q->groupClause == NIL && !q->hasAggs) || q->groupingSets != NIL || q->distinctClause != NIL ||
 		q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
-		return refused(t, psprintf("arm %d is not a plain aggregate (it has DISTINCT, ORDER BY, LIMIT, windows, grouping sets or no GROUP BY)", t->narms + 1));
-	if ((path = arm_agg_path(a.sub)) == NULL)
-		return refused(t, psprintf("arm %d is not an aggregate of the scan", t->narms + 1));
-	t->candidate = true;
+		return refused(t, psprintf("arm %d is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)", t->narms + 1));
+	if ((path = arm_agg_path(a.sub, &is_sift)) == NULL)
+		return refused(t, psprintf("arm %d has no usable aggregate path", t->narms + 1));
+	if (is_sift)
+		t->candidate = true;
 	a.id = sift_two_row_id(a.sub);
-	if (t->narms > 0)
-	{
-		const uint8 m = (equal(arm_tables(a.sub, false), arm_tables(t->arm[0].sub, false)) ? 1 : 0) |
-						(equal(arm_tables(a.sub, true), arm_tables(t->arm[0].sub, true)) ? 2 : 0);
-
-		if ((t->tables_mode &= m) == 0)
-			return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
-	}
 	foreach_ptr(Var, v, vars)
 	{
 		const TargetEntry *te = get_tle_by_resno(q->targetList, v->varattno);
@@ -271,10 +266,10 @@ arms_of(TwoPlan *t)
 
 	t->ncols = list_length(rte->eref->colnames);
 	if (!rte->inh)
-		return add_arm(t, t->rel, arm_vars(t));
+		return add_arm(t, t->rel, arm_vars(t)) && t->candidate;
 	found = collect_arms(t, t->srti, NIL, &visited);
 	bms_free(visited);
-	return found;
+	return found && t->candidate;
 }
 
 /* e with each placeholder that no outer join nulls (one the grouping sets mark) as its expression: the node computes it for every cell and the sets null the keys themselves */
@@ -589,67 +584,6 @@ spine_private(const TwoPlan *t)
 	return list_make2(dims, t->post_quals);
 }
 
-static bool
-op_parallel_safe(Oid op)
-{
-	const Oid	fn = get_opcode(op);
-
-	return OidIsValid(fn) && func_parallel(fn) == PROPARALLEL_SAFE;
-}
-
-/* a sort operator of the groups and the btree support its sort calls: the comparison proc, and the sort support proc where the family has one */
-static bool
-sort_op_parallel_safe(Oid op)
-{
-	Oid			opfamily,
-				opcintype,
-				cmp,
-				support;
-	SiftCmpStrategy cmptype;
-
-	if (!op_parallel_safe(op) || !get_ordering_op_properties(op, &opfamily, &opcintype, &cmptype))
-		return false;
-	cmp = get_opfamily_proc(opfamily, opcintype, opcintype, BTORDER_PROC);
-	support = get_opfamily_proc(opfamily, opcintype, opcintype, BTSORTSUPPORT_PROC);
-	return OidIsValid(cmp) && func_parallel(cmp) == PROPARALLEL_SAFE && (!OidIsValid(support) || func_parallel(support) == PROPARALLEL_SAFE);
-}
-
-/* the equalities of the dim joins and their hash functions, and the sort operators of the groups, which the node calls by Oid */
-static bool
-ops_parallel_safe(const TwoPlan *t)
-{
-	for (int d = 0; d < t->ndims; d++)
-		foreach_oid(op, t->dim[d].ops)
-		{
-			Oid			lhs,
-						rhs;
-
-			if (!op_parallel_safe(op) || !get_op_hash_functions(op, &lhs, &rhs) || func_parallel(lhs) != PROPARALLEL_SAFE ||
-				func_parallel(rhs) != PROPARALLEL_SAFE)
-				return false;
-		}
-	if (t->sorted)
-		foreach_ptr(List, s, t->sort)
-			if (!sort_op_parallel_safe((Oid) lsecond_int(s)))
-				return false;
-	return true;
-}
-
-/* Whether the outer aggregate's inputs, output, HAVING, join to the dims and the operators it calls may run in a parallel worker */
-static bool
-outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having)
-{
-	PlannerInfo *root = t->root;
-
-	if (!root->glob->parallelModeOK || !is_parallel_safe(root, (Node *) t->inputs) || !is_parallel_safe(root, (Node *) having) ||
-		!is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) || !is_parallel_safe(root, (Node *) t->post_quals) || !ops_parallel_safe(t))
-		return false;
-	for (int d = 0; d < t->ndims; d++)
-		if (!is_parallel_safe(root, (Node *) list_make3(t->dim[d].cell_keys, t->dim[d].spine_keys, t->dim[d].match_quals)))
-			return false;
-	return true;
-}
-
 /* What the fold of the cells pays beyond its lookups: the conditions of the join to the dims on each joined cell, the HAVING of each group it folds (groups: those the HAVING keeps), and
  * the spill of the groups the hash memory does not hold */
 static Cost
@@ -869,23 +803,17 @@ two_arm_cost(const Path *arm_path, bool has_row_id, double *fold_cells)
 	return Max(cp->path.total_cost - cp->path.rows * cpu_tuple_cost * 0.5, 0.0);
 }
 
-static bool
-add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
+static CustomPath *
+build_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 {
 	CustomPath *cp;
 	double		cells = 0,
 				fold_cells = 0,
 				pg_cells = 0,
-				groups = 1,
-				startup = 0,
-				normal;
+				startup = 0;
 	List	   *arms = NIL;
 	const bool	sorted = t->sorted && t->sort != NIL;
-	bool		parallel_safe = outer_parallel_safe(t, output_rel, having);
-
-	if (t->root->numOrderedAggs > 0)
-		sift_agg_price_distinct_sorts(t->root, output_rel);
-	normal = cheapest_total(output_rel, &groups);
+	bool		parallel_safe = sift_two_outer_parallel_safe(t, output_rel, having);
 
 	for (int i = 0; i < t->narms; i++)
 	{
@@ -913,7 +841,10 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		fold_cells = t->input->rows * fold_cells / Max(pg_cells, 1.0);
 	}
 	if (sift_agg_spec_has_gen(t->spec) && !two_gen_can_spill(t->spec) && !two_gen_fits(t, cells, groups))
-		return refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
+	{
+		refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
+		return NULL;
+	}
 	startup += fold_cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, fold_cells, groups);
 	if (sorted && groups > 1)
 		startup += 2.0 * cpu_operator_cost * groups * log2(groups);
@@ -936,42 +867,81 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 			arms);
 	}
 	cp->path.parallel_safe = parallel_safe;
-	sift_agg_arm_priced(TWO_ARM, cp->path.total_cost, normal);
-	sift_agg_force_price(&cp->path);
-	add_path(output_rel, &cp->path);
-	return true;
+	return cp;
 }
 
-static pg_noinline void
-compile_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
+static pg_noinline CustomPath *
+compile_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having, double groups)
 {
 	SiftAggSpec	spec = {0};
 
 	t->spec = &spec;
-	if (!compile_outer(t, output_rel, having) || !add_two_path(t, output_rel, having))
-	{
-		sift_agg_arm_refused_by(TWO_ARM, AGG_REFUSE_AGGREGATE, t->why);
-		return;
-	}
+	if (!compile_outer(t, output_rel, having))
+		return NULL;
+	return build_two_path(t, output_rel, having, groups);
 }
 
 void
 sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
+	List	   *cands;
+	List	   *having;
+	double		groups = 1,
+				normal;
+	CustomPath *best = NULL;
+	char	   *why = NULL;
+	bool		why_arms = false;
+
 	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || !root->parse->hasAggs || IS_DUMMY_REL(input_rel))
 		return;
-
-	TwoPlan		t = {.root = root,.input = input_rel,.tables_mode = 3};
-
-	if (!sift_two_from(&t))
+	cands = sift_two_candidates(root, input_rel);
+	if (cands == NIL)
 		return;
-	if (!arms_of(&t))
+	having = extra != NULL ? (List *) ((GroupPathExtraData *) extra)->havingQual : NIL;
+	if (root->numOrderedAggs > 0)
+		sift_agg_price_distinct_sorts(root, output_rel);
+	normal = cheapest_total(output_rel, &groups);
+	foreach_ptr(RelOptInfo, cand, cands)
 	{
-		if (t.candidate)
-			sift_agg_refuse(TWO_ARM, AGG_REFUSE_TWO_ARMS, t.why, 0, -1);
-		return;
+		TwoPlan		t = {.root = root,.input = input_rel};
+		CustomPath *cp;
+
+		if (!sift_two_from(&t, cand))
+			continue;
+		if (!arms_of(&t))
+		{
+			if (t.candidate && why == NULL)
+			{
+				why = t.why;
+				why_arms = true;
+			}
+			continue;
+		}
+		if ((cp = compile_two_path(&t, output_rel, having, groups)) == NULL)
+		{
+			if (why == NULL)
+			{
+				why = t.why;
+				why_arms = false;
+			}
+			continue;
+		}
+		if (best == NULL || cp->path.total_cost < best->path.total_cost)
+			best = cp;
 	}
-	compile_two_path(&t, output_rel, extra != NULL ? (List *) ((GroupPathExtraData *) extra)->havingQual : NIL);
+	if (best != NULL)
+	{
+		sift_agg_arm_priced(TWO_ARM, best->path.total_cost, normal);
+		sift_agg_force_price(&best->path);
+		add_path(output_rel, &best->path);
+	}
+	else if (why != NULL)
+	{
+		if (why_arms)
+			sift_agg_refuse(TWO_ARM, AGG_REFUSE_TWO_ARMS, why, 0, -1);
+		else
+			sift_agg_arm_refused_by(TWO_ARM, AGG_REFUSE_AGGREGATE, why);
+	}
 }
 
 static Plan *

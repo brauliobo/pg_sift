@@ -16,6 +16,7 @@
 #include "agg/budget.h"
 #include "agg/spill.h"
 #include "agg/two/hash.h"
+#include "agg/two/int.h"
 #include "core/hash.h"
 #include "core/host.h"
 #include "core/memtrack.h"
@@ -305,7 +306,7 @@ sift_two_hash_new(List *dim, PlanState *ps, ExprContext *econtext, MemoryContext
 	const uint64 budget = sift_hash_budget();
 	List	   *ops_list = lfourth(dim);
 
-	h->left = intVal(linitial(dim)) == 1;
+	h->left = intVal(linitial(dim)) == TWO_DIM_SPINE_LEFT;
 	h->allow_spill = allow_spill;
 	h->budget = budget;
 	h->cx = cx;
@@ -394,7 +395,7 @@ sift_two_hash_probe(TwoHash *h, TupleTableSlot *cell)
 			h->probe[k] = datumCopy(h->probe[k], false, h->cell_len[k]);
 	MemoryContextSwitchTo(old);
 	ResetExprContext(h->econtext);
-	h->at = h->nrows == 0 ? -1 : h->bucket[h->probe_hash & h->mask];
+	h->at = (h->nrows == 0 || !keys_can_match(h, h->probe_null)) ? -1 : h->bucket[h->probe_hash & h->mask];
 }
 
 static bool

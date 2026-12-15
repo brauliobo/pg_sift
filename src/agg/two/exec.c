@@ -87,7 +87,7 @@ two_begin(CustomScanState *node, EState *estate, int eflags)
 			node->custom_ps = lappend(node->custom_ps, ExecInitNode(arm, estate, eflags));
 		else
 			st->arms = lappend(st->arms, ExecInitNode(arm, estate, eflags));
-	if (st->ndims >= 2 || (st->ndims == 1 && st->dim_kind[0] == TWO_DIM_LEFT))
+	if (st->ndims >= 2 || (st->ndims == 1 && st->dim_kind[0] != TWO_DIM_INNER && st->dim_kind[0] != TWO_DIM_SPINE_LEFT))
 	{
 		TupleDesc	td;
 		int			attno = 1;
@@ -447,7 +447,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 
 	if (narms < 1)
 		return false;
-	if (st->ndims != 0 && !(st->ndims == 1 && st->dim_kind[0] != TWO_DIM_LEFT && st->post == NULL))
+	if (st->ndims != 0 && !(st->ndims == 1 && (st->dim_kind[0] == TWO_DIM_INNER || st->dim_kind[0] == TWO_DIM_SPINE_LEFT) && st->post == NULL))
 		return false;
 	if (st->ndims == 1)
 	{

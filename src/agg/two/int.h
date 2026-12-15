@@ -12,7 +12,7 @@
  *     sort            = NIL, or the groups leave in the order of the GROUP BY: of each key its column of the group tuple, sort operator, collation and nulls_first
  *     dims            = NIL, or list_make2(dims_list, post_quals), where each item in dims_list is:
  *                       list_make4(makeInteger(kind), cell_keys, spine_keys, list_make4(ops, colls, null_safe, match_quals))
- *                       (kind: 0 = INNER, 1 = SPINE_LEFT [spine LEFT JOIN arms at the first step], 2 = DIM_LEFT [arms LEFT JOIN dim])
+ *                       (kind: 0 = INNER, 1 = SPINE_LEFT [spine LEFT JOIN arms at the first step], 2 = DIM_LEFT [arms LEFT JOIN dim], 3 = SEMI, 4 = ANTI)
  *     id_attno        = 1-based unique row id attno when narms == 1, else 0
  *     disjoint_arms   = list of outer-group-disjoint arm indexes
  *     arm_id_attnos   = list of 1-based unique row id attno per arm (length narms)
@@ -25,7 +25,9 @@ typedef enum TwoDimKind
 {
 	TWO_DIM_INNER = 0,
 	TWO_DIM_SPINE_LEFT = 1,
-	TWO_DIM_LEFT = 2
+	TWO_DIM_LEFT = 2,
+	TWO_DIM_SEMI = 3,
+	TWO_DIM_ANTI = 4
 } TwoDimKind;
 
 typedef enum TwoLabel

@@ -121,6 +121,7 @@ cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
 		}
 		w.hoist_quals = hoist_quals;
 		read->scannable = false;
+		read->mat_agg_producer = false;
 		read->inlined = false;
 		read->copies = 1;
 		read->expanded_copies = 0;
@@ -133,6 +134,7 @@ cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
 		list_free(hoist_quals);
 		list_free(w.outer);
 		read->scannable = w.scannable;
+		read->mat_agg_producer = w.mat_agg_producer;
 		read->copies = Max(w.copies, 1);
 		read->raises_below = w.raises;
 		read->deps = w.deps;
@@ -150,6 +152,13 @@ cte_read(ScanWalk *parent, Query *owner, CommonTableExpr *cte)
 		else
 			read->raises = agg_cte_query_may_raise(cte->ctequery);
 		parent->mark_cte(owner, cte, read, parent->rewrite);
+		if (!read->inlined && (read->scannable || read->mat_agg_producer) && IsA(cte->ctequery, Query))
+		{
+			const Query *bq = (const Query *) cte->ctequery;
+
+			if (bq->hasAggs || bq->groupClause != NIL || bq->groupingSets != NIL)
+				read->mat_agg_producer = true;
+		}
 	}
 	return read;
 }
@@ -205,6 +214,8 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 			add_cte_copies(w, read, 1);
 		add_body_copies(w, read);
 	}
+	if (read->mat_agg_producer)
+		w->mat_agg_producer = true;
 	if (read->scannable && read->inlined)
 	{
 		w->scannable = true;

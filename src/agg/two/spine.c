@@ -5,7 +5,9 @@
 /* check-memory: allow-allocs the lists follow the outer dimensions and equalities of one statement */
 #include "postgres.h"
 
+#include "access/nbtree.h"
 #include "access/transam.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
@@ -151,6 +153,25 @@ strip_proj(const Path *p)
 }
 
 static bool
+is_unique_dim(const Path *p)
+{
+	while (p != NULL)
+	{
+		if (IsA(p, UniquePath))
+			return true;
+		if (IsA(p, ProjectionPath))
+			p = ((const ProjectionPath *) p)->subpath;
+		else if (IsA(p, MaterialPath))
+			p = ((const MaterialPath *) p)->subpath;
+		else if (IsA(p, SortPath))
+			p = ((const SortPath *) p)->subpath;
+		else
+			break;
+	}
+	return false;
+}
+
+static bool
 decompose_join(const TwoPlan *t, const Path *p, List **steps)
 {
 	const Path *outer, *inner;
@@ -194,12 +215,20 @@ decompose_join(const TwoPlan *t, const Path *p, List **steps)
 	arms_child = in_outer ? outer : inner;
 	dim_child = in_outer ? inner : outer;
 	if (jointype == JOIN_INNER)
-		kind = TWO_DIM_INNER;
+		kind = is_unique_dim(dim_child) ? TWO_DIM_SEMI : TWO_DIM_INNER;
 	else if ((jointype == JOIN_LEFT && in_outer) || (jointype == JOIN_RIGHT && in_inner))
 		kind = TWO_DIM_LEFT;
 	else if (strip_proj(arms_child)->parent == t->rel &&
 			 ((jointype == JOIN_LEFT && in_inner) || (jointype == JOIN_RIGHT && in_outer)))
 		kind = TWO_DIM_SPINE_LEFT;
+	else if ((jointype == JOIN_SEMI && in_outer)
+#if PG_VERSION_NUM >= 180000
+			 || (jointype == JOIN_RIGHT_SEMI && in_inner)
+#endif
+		)
+		kind = TWO_DIM_SEMI;
+	else if ((jointype == JOIN_ANTI && in_outer) || (jointype == JOIN_RIGHT_ANTI && in_inner))
+		kind = TWO_DIM_ANTI;
 	else
 		return false;
 	step = palloc(sizeof(*step));
@@ -215,7 +244,7 @@ dim_join(TwoPlan *t, int dim_idx, const List *restrictlist)
 
 	foreach_node(RestrictInfo, ri, (List *) restrictlist)
 	{
-		const bool	post = d->kind != TWO_DIM_INNER && ri->is_pushed_down;
+		const bool	post = d->kind != TWO_DIM_INNER && d->kind != TWO_DIM_SEMI && ri->is_pushed_down;
 		Node	   *e;
 
 		if (!post && dim_pair(t, dim_idx, ri))
@@ -262,90 +291,61 @@ try_join_path(TwoPlan *t, const Path *p)
 	return true;
 }
 
-bool
-sift_two_from(TwoPlan *t)
+List *
+sift_two_candidates(PlannerInfo *root, RelOptInfo *input)
 {
-	PlannerInfo *root = t->root;
+	List	   *cands = NIL;
 	Relids		base;
 	int			i = -1;
 
-	if (t->input->reloptkind == RELOPT_BASEREL)
-	{
-		t->rel = arms_rel(root, t->input) ? t->input : NULL;
-		t->srti = t->rel != NULL ? t->rel->relid : 0;
-		return t->rel != NULL;
-	}
-	if (t->input->reloptkind != RELOPT_JOINREL)
-		return false;
-	base = sift_agg_plan_base_relids(root, t->input);
+	if (input->reloptkind == RELOPT_BASEREL)
+		return arms_rel(root, input) ? list_make1(input) : NIL;
+	if (input->reloptkind != RELOPT_JOINREL)
+		return NIL;
+	base = sift_agg_plan_base_relids(root, input);
 	while ((i = bms_next_member(base, i)) >= 0)
 	{
 		RelOptInfo *rel = find_base_rel(root, i);
+		const RangeTblEntry *rte = planner_rt_fetch(i, root);
 
-		if (arms_rel(root, rel) && (planner_rt_fetch(i, root)->inh || planner_rt_fetch(i, root)->subquery->hasAggs))
-		{
-			if (t->rel != NULL)
-				return false;
-			t->rel = rel;
-		}
+		if (arms_rel(root, rel) &&
+			(rte->inh || rte->subquery->hasAggs || rte->subquery->groupClause != NIL))
+			cands = lappend(cands, rel);
 	}
-	if (t->rel == NULL)
-		return false;
-	t->srti = t->rel->relid;
+	return cands;
+}
+
+bool
+sift_two_from(TwoPlan *t, RelOptInfo *cand)
+{
+	TwoPlan		best = {0};
+	Cost		best_dim_cost = -1;
+
+	t->rel = cand;
+	t->srti = cand->relid;
+	if (t->input->reloptkind == RELOPT_BASEREL)
+		return true;
 	foreach_ptr(Path, p, t->input->pathlist)
 	{
 		TwoPlan		trial = *t;
 
 		if (try_join_path(&trial, p))
 		{
-			*t = trial;
-			return true;
+			Cost		dcost = 0;
+
+			for (int d = 0; d < trial.ndims; d++)
+				dcost += trial.dim[d].path->total_cost;
+			if (best_dim_cost < 0 || dcost < best_dim_cost)
+			{
+				best = trial;
+				best_dim_cost = dcost;
+			}
 		}
 	}
-	return false;
-}
-
-bool
-sift_two_optional_lateral(const PlannerInfo *sub, Index rti)
-{
-	const RangeTblEntry *rte = planner_rt_fetch(rti, sub);
-	const Query *sq;
-	const Const *lim;
-	bool		has_func = false;
-
-	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || (sq = rte->subquery) == NULL ||
-		sq->commandType != CMD_SELECT || sq->setOperations != NULL || sq->hasModifyingCTE ||
-		sq->rowMarks != NIL || sq->limitOffset != NULL || sq->limitCount == NULL ||
-		sq->limitOption == LIMIT_OPTION_WITH_TIES)
+	if (best_dim_cost < 0)
 		return false;
-	lim = (const Const *) eval_const_expressions(NULL, sq->limitCount);
-	if (lim == NULL || !IsA(lim, Const) || lim->constisnull || lim->consttype != INT8OID || DatumGetInt64(lim->constvalue) != 1)
-		return false;
-	foreach_node(RangeTblEntry, r, sub->parse->rtable)
-		if (r->rtekind == RTE_FUNCTION)
-		{
-			has_func = true;
-			break;
-		}
-	if (!has_func)
-		return false;
-	foreach_node(SpecialJoinInfo, sj, sub->join_info_list)
-		if (sj->jointype == JOIN_LEFT && bms_membership(sj->syn_righthand) == BMS_SINGLETON && bms_is_member(rti, sj->syn_righthand))
-			return true;
-	return false;
-}
-
-bool
-sift_two_optional_left_join(const PlannerInfo *sub, Index rti)
-{
-	const RangeTblEntry *rte = planner_rt_fetch(rti, sub);
-
-	if (rte->lateral)
-		return rte->rtekind == RTE_FUNCTION || sift_two_optional_lateral(sub, rti);
-	foreach_node(SpecialJoinInfo, sj, sub->join_info_list)
-		if (sj->jointype == JOIN_LEFT && bms_is_member(rti, sj->syn_righthand))
-			return true;
-	return false;
+	*t = best;
+	return true;
 }
 
 typedef struct DimSlotMap
@@ -455,4 +455,64 @@ sift_two_pack_dims(List *dims_raw, int narms, List *custom_plans, List **inputs)
 													   dim_vars_mutator(lfourth(ops), &match_ctx))));
 	}
 	return list_make2(packed, post);
+}
+
+static bool
+op_parallel_safe(Oid op)
+{
+	const Oid	fn = get_opcode(op);
+
+	return OidIsValid(fn) && func_parallel(fn) == PROPARALLEL_SAFE;
+}
+
+/* a sort operator of the groups and the btree support its sort calls: the comparison proc, and the sort support proc where the family has one */
+static bool
+sort_op_parallel_safe(Oid op)
+{
+	Oid			opfamily,
+				opcintype,
+				cmp,
+				support;
+	SiftCmpStrategy cmptype;
+
+	if (!op_parallel_safe(op) || !get_ordering_op_properties(op, &opfamily, &opcintype, &cmptype))
+		return false;
+	cmp = get_opfamily_proc(opfamily, opcintype, opcintype, BTORDER_PROC);
+	support = get_opfamily_proc(opfamily, opcintype, opcintype, BTSORTSUPPORT_PROC);
+	return OidIsValid(cmp) && func_parallel(cmp) == PROPARALLEL_SAFE && (!OidIsValid(support) || func_parallel(support) == PROPARALLEL_SAFE);
+}
+
+/* the equalities of the dim joins and their hash functions, and the sort operators of the groups, which the node calls by Oid */
+static bool
+ops_parallel_safe(const TwoPlan *t)
+{
+	for (int d = 0; d < t->ndims; d++)
+		foreach_oid(op, t->dim[d].ops)
+		{
+			Oid			lhs,
+						rhs;
+
+			if (!op_parallel_safe(op) || !get_op_hash_functions(op, &lhs, &rhs) || func_parallel(lhs) != PROPARALLEL_SAFE ||
+				func_parallel(rhs) != PROPARALLEL_SAFE)
+				return false;
+		}
+	if (t->sorted)
+		foreach_ptr(List, s, t->sort)
+			if (!sort_op_parallel_safe((Oid) lsecond_int(s)))
+				return false;
+	return true;
+}
+
+bool
+sift_two_outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having)
+{
+	PlannerInfo *root = t->root;
+
+	if (!root->glob->parallelModeOK || !is_parallel_safe(root, (Node *) t->inputs) || !is_parallel_safe(root, (Node *) having) ||
+		!is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) || !is_parallel_safe(root, (Node *) t->post_quals) || !ops_parallel_safe(t))
+		return false;
+	for (int d = 0; d < t->ndims; d++)
+		if (!is_parallel_safe(root, (Node *) list_make3(t->dim[d].cell_keys, t->dim[d].spine_keys, t->dim[d].match_quals)))
+			return false;
+	return true;
 }

@@ -27,6 +27,7 @@ typedef struct CteRead
 {
 	CteKey		key;
 	bool		scannable;
+	bool		mat_agg_producer;
 	bool		inlined;
 	int			copies;
 	int			expanded_copies;
@@ -85,6 +86,7 @@ typedef struct ScanWalk
 	void		(*mark_cte)(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w);
 	List	   *outer;
 	bool		scannable;
+	bool		mat_agg_producer;
 	int			copies;
 	CteRead    *body;
 	bool		raises;

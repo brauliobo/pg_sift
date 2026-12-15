@@ -30,7 +30,8 @@
 typedef struct Partial
 {
 	Query	   *q;				/* the aggregate over the rows of the UNION ALL */
-	Index		rti;			/* its one FROM item, the sub-select of the UNION ALL */
+	Index		rti;			/* its one FROM item, the sub-select or CTE of the UNION ALL */
+	CommonTableExpr *cte;		/* non-NULL when rti is a single-ref RTE_CTE to inline */
 	Query	   *setop;
 	List	   *arms;			/* the RangeTblRef of each arm in setop, in the order of the set operation */
 	List	   *keys;			/* the GROUP BY expressions of q, of the columns of the UNION ALL */
@@ -104,8 +105,15 @@ partial_kind(const Partial *p, const Aggref *a)
 		return PARTIAL_NONE;
 	if (a->aggdistinct != NIL)
 	{
-		if (count && p->disjoint)
-			return PARTIAL_SUM;
+		if (p->disjoint)
+		{
+			if (count || exact_sum)
+				return PARTIAL_SUM;
+			if (strcmp(name, "min") == 0 || strcmp(name, "max") == 0)
+				return PARTIAL_SAME;
+			if (strcmp(name, "avg") == 0 && exact_sum_type(arg))
+				return PARTIAL_AVG;
+		}
 		if (list_length(a->aggdistinct) == 1 && (count || exact_sum) && a->aggfilter == NULL &&
 			list_length(a->args) == 1)
 			return PARTIAL_DISTINCT;
@@ -113,10 +121,12 @@ partial_kind(const Partial *p, const Aggref *a)
 	}
 	if (strcmp(name, "min") == 0 || strcmp(name, "max") == 0)
 		return PARTIAL_SAME;
-	if (count || exact_sum)
+	if (count || exact_sum || (p->disjoint && strcmp(name, "sum") == 0 && (arg == FLOAT4OID || arg == FLOAT8OID)))
 		return PARTIAL_SUM;
 	if (strcmp(name, "avg") == 0 && exact_sum_type(arg))
 		return PARTIAL_AVG;
+	if (p->disjoint && p->q->groupingSets == NIL && strcmp(name, "avg") == 0 && arg == FLOAT8OID)
+		return PARTIAL_SAME;
 	return PARTIAL_NONE;
 }
 
@@ -198,8 +208,11 @@ columns_alike(const Partial *p)
 		while ((c = bms_next_member(p->read, c)) >= 0)
 		{
 			Node	   *e = c <= list_length(cols) ? list_nth(cols, c - 1) : NULL;
+			const Oid	want_coll = list_nth_oid(top->colCollations, c - 1);
+			const Oid	ecoll = e != NULL ? exprCollation(e) : InvalidOid;
 
-			if (e == NULL || exprType(e) != list_nth_oid(top->colTypes, c - 1) || exprCollation(e) != list_nth_oid(top->colCollations, c - 1) ||
+			if (e == NULL || exprType(e) != list_nth_oid(top->colTypes, c - 1) ||
+				(ecoll != want_coll && ecoll != InvalidOid && want_coll != InvalidOid) ||
 				contain_volatile_functions(e) || checkExprHasSubLink(e))
 				return false;
 		}
@@ -356,7 +369,31 @@ collect_parts(Partial *p)
 	}
 }
 
-/* the aggregate query (or SELECT DISTINCT) over one UNION ALL sub-select whose keys, aggregates and WHERE the arms can compute */
+static CommonTableExpr *
+resolve_single_cte(const Query *q, const RangeTblEntry *rte)
+{
+	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->ctelevelsup != 0)
+		return NULL;
+	foreach_node(CommonTableExpr, cte, q->cteList)
+		if (strcmp(cte->ctename, rte->ctename) == 0)
+			return !cte->cterecursive && cte->cterefcount == 1 &&
+				cte->ctematerialized != CTEMaterializeAlways && IsA(cte->ctequery, Query) ? cte : NULL;
+	return NULL;
+}
+
+static bool
+has_cte_ref(Node *n, void *ctx)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblEntry))
+		return ((const RangeTblEntry *) n)->rtekind == RTE_CTE;
+	if (IsA(n, Query))
+		return query_tree_walker((Query *) n, has_cte_ref, ctx, QTW_EXAMINE_RTES_BEFORE);
+	return expression_tree_walker(n, has_cte_ref, ctx);
+}
+
+/* the aggregate query (or SELECT DISTINCT) over one UNION ALL sub-select (or single-ref CTE) whose keys, aggregates and WHERE the arms can compute */
 static bool
 partial_of(Partial *p)
 {
@@ -375,7 +412,19 @@ partial_of(Partial *p)
 		return false;
 	p->rti = ((const RangeTblRef *) from)->rtindex;
 	rte = rt_fetch(p->rti, q->rtable);
-	if (rte->rtekind != RTE_SUBQUERY || rte->lateral || rte->security_barrier || (p->setop = rte->subquery)->setOperations == NULL || p->setop->sortClause != NIL ||
+	if (rte->lateral || rte->security_barrier)
+		return false;
+	if (rte->rtekind == RTE_SUBQUERY)
+		p->setop = rte->subquery;
+	else if ((p->cte = resolve_single_cte(q, rte)) != NULL)
+	{
+		p->setop = castNode(Query, p->cte->ctequery);
+		if (has_cte_ref((Node *) p->setop, NULL))
+			return false;
+	}
+	else
+		return false;
+	if (p->setop->setOperations == NULL || p->setop->sortClause != NIL ||
 		p->setop->limitCount != NULL || p->setop->limitOffset != NULL || p->setop->rowMarks != NIL || p->setop->cteList != NIL ||
 		!collect_arms(p, p->setop->setOperations))
 		return false;
@@ -634,6 +683,20 @@ rewrite_level(Query *q)
 	grouped = group != NULL ? (List *) to_combined((Node *) *group, &p) : NIL;
 	if (!p.ok)
 		return false;
+	if (p.cte != NULL)
+	{
+		RangeTblEntry *rte = rt_fetch(p.rti, q->rtable);
+
+		p.setop = copyObject(p.setop);
+		p.arms = NIL;
+		collect_arms(&p, p.setop->setOperations);
+		p.cte->cterefcount--;
+		rte->rtekind = RTE_SUBQUERY;
+		rte->subquery = p.setop;
+		rte->ctename = NULL;
+		rte->ctelevelsup = 0;
+		rte->self_reference = false;
+	}
 	group_arms(&p, rt_fetch(p.rti, q->rtable));
 	q->targetList = tlist;
 	q->havingQual = having;

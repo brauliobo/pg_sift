@@ -415,9 +415,17 @@ sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query 
 				continue;
 			if (!inlined_where_dep(ancestors, body, dep, deps, safe_queries, &where_raises))
 			{
-				list_free(extra);
-				list_free(ancestors);
-				return false;
+				const Query *dq = IsA(dep->ctequery, Query) ? (const Query *) dep->ctequery : NULL;
+
+				if (dq == NULL || sift_cte_inlined(dep) ||
+					!(dq->hasAggs || dq->groupClause != NIL || dq->groupingSets != NIL) ||
+					body->hasAggs || body->groupClause != NIL || body->groupingSets != NIL)
+				{
+					list_free(extra);
+					list_free(ancestors);
+					return false;
+				}
+				where_raises = true;
 			}
 			extra = lappend(extra, dep->ctequery);
 			force |= where_raises;
