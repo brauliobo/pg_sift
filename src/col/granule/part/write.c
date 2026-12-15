@@ -209,7 +209,7 @@ part_dict_encs(const SiftRows *rows)
 	{
 		SiftDictEnc *d = rows->cols[c].pdict;
 
-		if (d == NULL)
+		if (d == NULL && rows->adopt_str_dicts)
 			d = sift_dict_enc_adopt(&rows->cols[c], column_values(rows, c), adopted_str_dict(rows->adopt_dicts, c));
 		if (d == NULL)
 			d = sift_dict_enc_build(&rows->cols[c], column_values(rows, c));

@@ -596,6 +596,7 @@ typedef struct SiftRows
 	uint32		part_flags;		/* SIFT_PART_FLAG_TIME_HOT or _TIME_COLD: the tier of the part, set by the compaction that splits rows by time; SIFT_PART_FLAG_BUILT, set by a build */
 	int			compress_alg;	/* of SiftGranuleIn */
 	const struct SiftPartDicts *adopt_dicts;	/* the dictionaries of a part that holds most of these rows, whose tables the part may keep (NULL: train them) */
+	bool		adopt_str_dicts;	/* also adopt string dictionaries from adopt_dicts when writing joinable compaction slices */
 	const struct SiftF2KllCols *kll;	/* the columns a part of level 1 and up keeps a quantile sketch of (SEC_KLL), NULL: none */
 	const uint8 *skip_decl;		/* per-column SIFT_SKIP_DECL_* bitmask declared via skip_index DDL, NULL: auto only */
 	const SiftPartColIdentity *col_ids;	/* ncol_ids == ncols of them: written in SEC_SCHEMA with SIFT_SCHEMA_EXT_ATTNUM (NULL: none) */

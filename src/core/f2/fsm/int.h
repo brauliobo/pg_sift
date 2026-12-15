@@ -328,7 +328,7 @@ sift_fsm_next_slab_blocks(const SiftFsmSlabTable *t)
 
 	for (uint32 i = 0; i < t->nslabs; i++)
 		total += t->slab[i].nblocks;
-	while (n * 2 <= total / 2 && n < SIFT_FSM_META_SLAB)
+	while (n < total && n < SIFT_FSM_META_SLAB)
 		n *= 2;
 	return n;
 }

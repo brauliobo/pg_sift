@@ -129,10 +129,13 @@ sift_fsm_slabs_idle(Relation rel, const SiftFsmSlabTable *t, uint32 meta_free, B
 		}
 		keep = Max(used_prefix(s), used + need);
 		const bool at_end = s->start + s->nblocks == end;
+		const bool trim_tail = at_end && used > 0 && s->nblocks >= Max(keep, SIFT_FSM_SLAB_FIRST) + SIFT_TAIL_SHRINK_MIN_BLOCKS;
 		const bool trim_reserve = used == 0 && !at_end && rel->rd_rel->relkind == RELKIND_INDEX &&
 			s->nblocks >= keep + SIFT_TAIL_SHRINK_MIN_BLOCKS;
 
-		if (!trim_reserve && (!trim_inner || used == 0 || at_end))
+		if (trim_tail)
+			keep = Max(keep, SIFT_FSM_SLAB_FIRST);
+		else if (!trim_reserve && (!trim_inner || used == 0 || at_end))
 		{
 			keep = pg_nextpower2_32(keep);
 			if ((used > 0 && (at_end || s->nblocks < keep + SIFT_TAIL_SHRINK_MIN_BLOCKS)) ||

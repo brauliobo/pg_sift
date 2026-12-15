@@ -476,6 +476,7 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	sift_dict_merge_finish(s->dm, rb, cols, s->res);
 	r.part_flags = flags;
 	r.adopt_dicts = s->adopt;
+	r.adopt_str_dicts = !s->single_out;
 	r.preagg_share = s->spec->preagg ? sift_epoch_sink_preagg(&s->es, slot) : NULL;
 	r.derived = s->derived;
 	r.defer_preagg = s->defer_preagg;
