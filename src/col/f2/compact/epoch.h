@@ -121,6 +121,7 @@ typedef struct SiftHybEpochInfo
 	SiftRowBuf *rb;
 	bool		has_pass;
 	bool		has_rew;
+	bool		cross_granule;
 } SiftHybEpochInfo;
 
 typedef struct SiftHybEpochs

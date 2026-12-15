@@ -78,7 +78,7 @@ typedef struct Sink
 	uint32		part_id;
 	uint16		level, out_level;
 	SiftDerivedListBuildView *derived;
-	const SiftPartSpec *spec;
+	const SiftPartSpec *spec, *orig_spec;
 	const SiftDictMerge *dm;
 	const SiftPartDicts *adopt;
 	SiftMemTracker *mem;
@@ -479,7 +479,7 @@ write_side(Sink *s, SiftEpochSinkSlot *slot, uint32 flags)
 	SiftPartDesc d;
 	SiftRows	r;
 	bool		moved = sift_rowbuf_sort(rb, s->spec);
-	moved |= sift_rowbuf_cluster(rb, s->spec, out_tier);
+	moved |= sift_rowbuf_cluster_compact(rb, s->spec, out_tier, s->orig_spec ? s->orig_spec->kinds : NULL, NULL);
 	r = sift_rowbuf_rows(rb, cols, s->spec);
 	sift_dict_merge_finish(s->dm, rb, cols, s->res);
 	r.part_flags = flags;
@@ -659,7 +659,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
-	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
+	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.orig_spec = spec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folding,.keep_dead = keep_dead,.mapped = mapped,.fold = fold,.src_descs = at,.src_ngranules = palloc_array(uint32, Max(ngens, 1)),.src_ngens = ngens,
 		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext,.draft = draft,.derived = derived,.defer_preagg = level == 0 && input_bytes < 128 * 1024,
 		.sources = palloc_array(SiftGranuleSource, ngens),.reordered = reorder,.fold_buf = fold_buf,.corr_buf = &corr_buf,
 		.source_rows = !slice && !mapped && !folding ? total_rows : 0};

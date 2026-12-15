@@ -318,6 +318,14 @@ typedef struct SiftClusterGate
 
 extern bool sift_rowbuf_cluster_gated(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier, SiftClusterGate *gate);
 
+/*
+ * Compaction-time clustering: extends sift_rowbuf_cluster with optional 2D/3D 64-bit Morton ordering on multi-granule unkeyed parts and sort-key tie runs, choosing among identity,
+ * snake and Morton by a combined pruning, chunk-byte and row-address score. orig_kinds (NULL: rb->kinds) distinguishes true numeric columns from dict-merged string codes; when
+ * cross_granule_out is non-NULL, sets whether any row moved across a granule boundary.
+ */
+extern bool sift_rowbuf_cluster_compact(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier,
+										const SiftCellKind *orig_kinds, bool *cross_granule_out);
+
 /* The rows as the view a part is written from (the arrays are the buffer's) */
 extern SiftRows sift_rowbuf_rows(SiftRowBuf *rb, SiftColIn *cols, const SiftPartSpec *spec);
 

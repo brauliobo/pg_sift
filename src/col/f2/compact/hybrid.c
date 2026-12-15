@@ -483,7 +483,8 @@ decode_rewrites(SiftHybridCtx *hx, SiftHybClassItem *items, uint32 total, SiftCo
 		if (he->items[e].rb != NULL && he->items[e].rb->n > 0)
 		{
 			sift_rowbuf_sort(he->items[e].rb, hx->spec);
-			sift_rowbuf_cluster(he->items[e].rb, hx->spec, SIFT_TIER_COLD_L2);
+			(void) sift_rowbuf_cluster_compact(he->items[e].rb, hx->spec, SIFT_TIER_COLD_L2, NULL,
+											   &he->items[e].cross_granule);
 		}
 	return true;
 }
@@ -500,7 +501,7 @@ grow_out_grans(SiftHybridOutGran *out, uint32 *cap, uint32 ng)
 
 static SiftHybridOutGran *
 interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, SiftRowBuf *rb, int64 epoch_id,
-				SiftCompactResult *res, uint32 *ng_out)
+				bool cross_granule, SiftCompactResult *res, uint32 *ng_out)
 {
 	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, interleave_side_visits, count));
 	uint32		cap = 64,
@@ -579,7 +580,7 @@ interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 	}
 	if (cols != NULL)
 		pfree(cols);
-	if (!hx->split && res->aborted_dropped == 0)
+	if (!hx->split && res->aborted_dropped == 0 && !cross_granule)
 	{
 		uint32		nrew_in = 0,
 					nrew_out = 0;
@@ -711,7 +712,8 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		for (int e = 0; e < he.nbuckets; e++)
 		{
 			uint32		ng_s = 0;
-			SiftHybridOutGran *grans = interleave_side(&hx, items, total_g, he.items[e].rb, he.items[e].epoch_id, &hres, &ng_s);
+			SiftHybridOutGran *grans = interleave_side(&hx, items, total_g, he.items[e].rb, he.items[e].epoch_id,
+													   he.items[e].cross_granule, &hres, &ng_s);
 
 			if (ng_s > 0)
 				sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &made->parts, &made->n);
