@@ -343,7 +343,7 @@ static bool
 same_val(SiftCellKind kind, const SiftKeyVal *a, const SiftKeyVal *b)
 {
 	if (kind == SIFT_CELL_STR)
-		return a->len == b->len && memcmp(a->p, b->p, a->len) == 0;
+		return a->len == b->len && (a->len == 0 || memcmp(a->p, b->p, a->len) == 0);
 	return kind == SIFT_CELL_INT ? a->i == b->i : memcmp(&a->f, &b->f, sizeof(a->f)) == 0;
 }
 
@@ -388,7 +388,7 @@ sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int
 		SiftKeyVal	run = {.isnull = true};
 		uint64		run_len = 0;
 
-		if (col->kind != SIFT_CELL_INT && col->kind != SIFT_CELL_STR)
+		if (col->group1 > 0 || (col->kind != SIFT_CELL_INT && col->kind != SIFT_CELL_STR))
 			continue;
 		for (int r = 0; r < nrows; r++)
 		{
@@ -421,10 +421,10 @@ sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int
 	}
 	/* Collect up to SIFT_MSTATS_JOINT_MAX adjacent scalar column pairs for joint NDV sketches */
 	for (int c = 0; c + 1 < nc && nj < SIFT_MSTATS_JOINT_MAX; c++)
-		if (cols[c].kind == SIFT_CELL_INT || cols[c].kind == SIFT_CELL_STR)
+		if (cols[c].group1 == 0 && (cols[c].kind == SIFT_CELL_INT || cols[c].kind == SIFT_CELL_STR))
 		{
 			for (int d = c + 1; d < nc && nj < SIFT_MSTATS_JOINT_MAX; d++)
-				if (cols[d].kind == SIFT_CELL_INT || cols[d].kind == SIFT_CELL_STR)
+				if (cols[d].group1 == 0 && (cols[d].kind == SIFT_CELL_INT || cols[d].kind == SIFT_CELL_STR))
 				{
 					joint_a[nj] = c;
 					joint_b[nj] = d;
