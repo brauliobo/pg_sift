@@ -138,19 +138,20 @@ sift_agg_lookup_keys_guess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, c
 	bool		is_corr_join = false;
 	const double corr_cap = correlated_join_cap(root, lookup, &is_corr_join);
 	const double rows = Max(lookup->rows, 1.0);
+	const bool	corr_under = is_corr_join && corr_cap > rows;
 	double		nd;
 	double		est;
 
-	if (!is_corr_join && lookup_counted(root, lookup))
+	if (!corr_under && lookup_counted(root, lookup))
 		return 1.0;
 	var = makeVar(rel->relid, att, get_atttype(planner_rt_fetch(rel->relid, root)->relid, att), -1, InvalidOid, 0);
 	examine_variable(root, (Node *) var, 0, &vd);
 	nd = get_variable_numdistinct(&vd, &isdefault);
 	ReleaseVariableStats(vd);
 	if (isdefault)
-		return is_corr_join && corr_cap > rows ? corr_cap / rows : 1.0;
+		return corr_under ? corr_cap / rows : 1.0;
 	est = sqrt(Max(nd * rows, 1.0));
-	if (is_corr_join && corr_cap >= rows)
+	if (corr_under)
 		est = Min(est, corr_cap);
 	return Max(est / rows, 1.0);
 }

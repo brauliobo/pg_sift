@@ -382,9 +382,8 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 	const int	lead_col = schema->cols[lead_leaf].attno - 1;
 	const Oid	family = path->indexinfo->opfamily[lead_col];
 	List	   *lead_clauses = clauses_on(path, lead_col);
-	const SiftCardStatsView *view = path->indexinfo->hypothetical ? NULL :
-		sift_agg_rel_card_view(path->indexinfo->indexoid, false);
-	const SiftColCardStats *cs = view != NULL ? sift_card_col(view, lead_leaf) : NULL;
+	const SiftColCardStats *cs = NULL;
+	bool		cs_loaded = false;
 	double		max_runs = 0.0;
 	bool		has_eq = false;
 	bool		has_in = false;
@@ -404,9 +403,20 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 
 			if (nvals >= 2.0)
 			{
-				const double runs = IsA(arr, Const) ?
-					const_in_runs(arr, cs, nvals, parts_surv, total_granules) : nvals;
+				double		runs = nvals;
 
+				if (IsA(arr, Const))
+				{
+					if (!cs_loaded)
+					{
+						const SiftCardStatsView *view = path->indexinfo->hypothetical ? NULL :
+							sift_agg_rel_card_view(path->indexinfo->indexoid, false);
+
+						cs = view != NULL ? sift_card_col(view, lead_leaf) : NULL;
+						cs_loaded = true;
+					}
+					runs = const_in_runs(arr, cs, nvals, parts_surv, total_granules);
+				}
 				has_in = true;
 				max_runs = Max(max_runs, runs);
 			}

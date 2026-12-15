@@ -717,16 +717,16 @@ static double
 stored_equiv_rows(const SiftAggSpec *spec, const SiftPreaggCubeDesc *cube,
 				  double cells, double bytes, double uncovered, double boundary)
 {
-	double		per_cell = 1.0 + 0.25 * Max((double) cube->ndims, 1.0);
-	const double fixed_startup = SIFT_OPEN_F2_PART_OPS / 4.0;
-	const double io_equiv = bytes / (double) sizeof(SiftPreaggGroupHdr) * 0.5;
+	double		per_cell = 0.75 + 0.10 * Max((double) cube->ndims, 1.0);
+	const double fixed_startup = 16.0;
+	const double io_equiv = bytes / (double) BLCKSZ;
 
 	for (int j = 0; j < spec->naggs; j++)
 		if (spec->agg[j].kind == SAGG_COUNT_DISTINCT || spec->agg[j].kind == SAGG_SUM_DISTINCT)
-			per_cell += 0.5;
+			per_cell += 0.10;
 	for (int d = 0; d < cube->ndims; d++)
 		if (cube->dim_kind[d] == SIFT_PDIM_DICT32 || cube->dim_kind[d] == SIFT_PDIM_IMAGE32)
-			per_cell += 0.25;
+			per_cell += 0.05;
 	return uncovered + boundary + fixed_startup + Max(cells, 1.0) * per_cell + io_equiv;
 }
 

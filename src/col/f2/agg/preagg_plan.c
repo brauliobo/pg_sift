@@ -18,6 +18,7 @@
 #include "agg/plan/preagg_am.h"
 #include "agg/plan/rewrite.h"
 #include "agg/refuse.h"
+#include "agg/settings.h"
 #include "agg/cost/derived_preagg.h"
 #include "agg/source_rel.h"
 #include "col/f2/agg/preagg_source.h"
@@ -187,6 +188,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		probe.derived_preagg = ix->indexoid;
 		probe.derived_quals_implied = ix->indpred != NIL && predicate_implied_by(clauses, RelationGetIndexPredicate(index), false);
 		cost = sift_agg_derived_preagg_cost(heap, index, base, &probe, groups, rows, Min(rel->rows / Max(rel->tuples, 1.0), 1.0));
+		if (sift_agg_force && cost.cube >= 0 && cost.rows >= rows)
+			cost.rows = rows * 0.99;
 		if (cost.rows < rows)
 		{
 			const double cscale = rows > 0.0 ? cost.rows / rows : 1.0;
@@ -232,8 +235,10 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 		const Cost	open_cost = Min(sift_agg_open_cost(root, rel, spec, base, spec->is_table), path->startup_cost);
 		const Cost	scan_work = Max(path->startup_cost - open_cost, 0.0);
 		const Cost	derived_open = SIFT_OPEN_F2_PART_OPS * cpu_operator_cost;
+		const Cost	base_open = open_cost > SIFT_CACHED_OPEN_OPS * cpu_operator_cost && rel->rows < 256.0
+			? open_cost : 0.0;
 
-		path->startup_cost = open_cost + derived_open + scan_work * scale;
+		path->startup_cost = base_open + derived_open + scan_work * scale;
 		path->total_cost = path->startup_cost + emit;
 	}
 	return Min(input_rows, rows);

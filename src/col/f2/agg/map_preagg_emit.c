@@ -224,4 +224,6 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o
 		spec->meas_mask |= (uint16) (1u << pb->nn_meas);
 	if (pb->bcol >= 0 && cd->bin_meas != 0)
 		spec->need_bins = true;
+	if (pb->is_per_fact || (cd->flags & SIFT_PCUBE_PER_FACT))
+		spec->need_fact = true;
 }
