@@ -274,7 +274,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 				const uint64 before_bytes = build->ledger.header.total_derived_bytes, before_scanned = build->scanned_bytes;
 				const uint64 before_rows = build->progress_rows, before_rescanned = build->base_rows_rescanned;
 
-				merged = !build->resume_granule && ops->merge_part && previous && ops->merge_part(index, base, spec, s, previous, build);
+				merged = !build->resume_granule && ops->merge_part && previous && ops->merge_part(heap, index, base, spec, s, previous, build);
 				if (!merged) ops->build_part(heap, index, base, spec, s, build);
 				else sift_derived_progress_copied(build, s->part.nrows);
 				MemoryContextSwitchTo(cx);

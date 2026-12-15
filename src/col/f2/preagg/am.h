@@ -101,7 +101,7 @@ extern bool sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexS
 										  const struct SiftTransformPreaggCorrs *corrs,
 										  const SiftPreaggCorrFilter *filters, int nfilters,
 										  void **out_data, uint64 *out_len);
-extern bool sift_preagg_index_merge(Relation index, const SiftDerivedBase *base, const void *spec,
+extern bool sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *base, const void *spec,
 								   const SiftDerivedSourcePart *source, const SiftDerivedLedger *previous, SiftDerivedBuild *build);
 struct SiftDv;
 struct SiftDvGran;

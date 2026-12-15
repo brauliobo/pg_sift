@@ -89,22 +89,7 @@ sift_lookup_planner_close(SiftLookupPlanner *planner)
 static SiftDerivedListCache *
 ensure_cache(const SiftPreaggIndexSpec *spec, SiftDerivedListBuildView *view)
 {
-	SiftDerivedListCache *cache;
-
-	if (view == NULL || view->snapshot == NULL || view->cache_failed)
-		return NULL;
-	if (view->cache != NULL && view->cache->ncols == spec->plan.ncols)
-		return view->cache;
-	cache = sift_derived_cache_open(&spec->lookup, spec->plan.ncols, view, NULL,
-									view->cx ? view->cx : CurrentMemoryContext, NULL);
-	if (cache == NULL)
-	{
-		view->cache_failed = true;
-		return NULL;
-	}
-	if (view->cache == NULL)
-		view->cache = cache;
-	return cache;
+	return sift_derived_list_view_cache(&spec->lookup, spec->plan.ncols, view);
 }
 
 static bool

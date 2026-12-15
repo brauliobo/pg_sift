@@ -709,8 +709,9 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 				SiftPreaggGroupHdr *group = (SiftPreaggGroupHdr *) (b->cells[k].data + i);
 
 				for (int d = 0; fits && d < cd->ndims; d++)
-					if (cd->dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE && !(group->dim_null_mask & (1 << d)))
-						fits = map_key(arg, cd->dim_leaf[d] - SIFT_DERIVED_LEAF_BASE, &group->keys[d]);
+					if (!(group->dim_null_mask & (1 << d)) &&
+						(cd->dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE || cd->dim_kind[d] == SIFT_PDIM_DICT32))
+						fits = map_key(arg, cd->dim_leaf[d], &group->keys[d]);
 			}
 		if (fits)
 		{

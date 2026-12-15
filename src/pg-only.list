@@ -919,6 +919,7 @@ col/f2/lookup/decl.h
 col/f2/lookup/depend.c
 col/f2/lookup/deps.bounds.def
 col/f2/lookup/deps.c
+col/f2/lookup/deps_write.c
 col/f2/lookup/deps.h
 col/f2/lookup/deps_v2.bounds.def
 col/f2/lookup/impact.c
@@ -1005,6 +1006,8 @@ col/f2/preagg/measure.h
 col/f2/preagg/merge.c
 col/f2/preagg/merge.h
 col/f2/preagg/merge_index.c
+col/f2/preagg/merge_lookup.c
+col/f2/preagg/merge_lookup.h
 col/f2/preagg/path.c
 col/f2/preagg/path.h
 col/f2/preagg/plan.c

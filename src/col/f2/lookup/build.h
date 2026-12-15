@@ -37,6 +37,8 @@ typedef struct SiftDerivedListBuildView
 extern SiftDerivedListBuildView sift_derived_list_prepare(Relation index);
 extern void sift_derived_list_view_end(SiftDerivedListBuildView *view);
 extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const struct SiftPreaggDecl *decl, SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows);
+extern SiftDerivedListCache *sift_derived_list_view_cache(const SiftListLookupSource *source, int ncols,
+														   SiftDerivedListBuildView *view);
 extern SiftDerivedListBuild *sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPreaggPlan *plan, uint32 ng,
 															SiftDerivedListBuildView *view, bool track_granules, uint64 cap);
 extern bool sift_derived_list_stamps_current(struct SiftJournalVerdict *verdict, const SiftDerivedListPart *lookup, Snapshot snap);
@@ -50,6 +52,9 @@ extern bool sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDe
 										   uint32 g, uint32 slot, const SiftGranuleDesc *gd);
 extern bool sift_derived_list_remap_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src,
 											uint32 g, uint32 slot, const SiftGranuleDesc *gd);
+extern bool sift_derived_list_copy_granule_remap(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
+												 uint32 g, uint32 slot, const SiftGranuleDesc *gd,
+												 const uint32 *const *base_codes, bool recompute_routes);
 extern void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp);
 extern bool sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view);
 extern void sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g);

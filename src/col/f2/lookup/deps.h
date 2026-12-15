@@ -292,4 +292,22 @@ extern bool sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
 										  struct SiftDerivedListCache *cache,
 										  bool require_same_route);
 
+/* Streaming SEC_LOOKUP_DEPS writer backed by SiftSpool + SiftSecFill (no 2 MiB / budget/4 truncation). */
+typedef struct SiftLookupDepsWriter SiftLookupDepsWriter;
+extern SiftLookupDepsWriter *sift_deps_writer_begin(uint32 ng, const SiftDerivedListHdr *h, uint64 mem_budget);
+extern uint64 sift_deps_writer_max_bytes(const SiftLookupDepsWriter *w);
+extern uint64 sift_deps_writer_used_bytes(const SiftLookupDepsWriter *w);
+extern void sift_deps_writer_add(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd,
+								 const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len);
+extern void sift_deps_writer_mark_candidate(SiftLookupDepsWriter *w, uint32 g);
+extern bool sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
+									   const SiftDerivedListPart *src, uint32 src_g,
+									   struct SiftDerivedListCache *cache, uint32 spec_sig,
+									   struct SiftRdepBuilder *rdep, bool recompute_routes);
+extern void sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng,
+									struct SiftRdepBuilder *rdep,
+									SiftSecInput *sec_out, bool *has_refs_out);
+extern bool sift_deps_writer_has_rdep(const SiftLookupDepsWriter *w);
+extern void sift_deps_writer_close(SiftLookupDepsWriter *w);
+
 #endif
