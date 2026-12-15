@@ -12,6 +12,7 @@
 #include "utils/memutils.h"
 
 #include "agg/agg.h"
+#include "agg/plan_id.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
@@ -386,42 +387,79 @@ sift_cte_move_readers(Query *q)
 static bool
 expensive_non_agg_body(const Query *body)
 {
+	int			nrels = 0;
+
 	if (body->commandType != CMD_SELECT || body->rowMarks != NIL ||
 		body->setOperations != NULL || body->hasModifyingCTE || body->hasRowSecurity ||
 		body->hasAggs || body->groupClause != NIL || body->groupingSets != NIL)
 		return false;
-	if (body->hasTargetSRFs)
+	if (body->hasSubLinks || body->hasTargetSRFs)
 		return true;
 	foreach_node(RangeTblEntry, rte, body->rtable)
+	{
 		if (rte->lateral || rte->rtekind == RTE_FUNCTION || rte->rtekind == RTE_TABLEFUNC)
 			return true;
-	return false;
+		if (rte->rtekind != RTE_JOIN)
+			nrels++;
+	}
+	return nrels > 1;
 }
 
-static bool
-lateral_candidate_walker(Node *n, void *cx)
+typedef struct LateralBestWork
 {
-	if (n == NULL)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Query))
-	{
-		Query	   *q = castNode(Query, n);
+	const PlannedStmt *stmt;
+	ScanMemo   *memo;
+	int			func_scans;
+	int			lateral_limits;
+	List	   *seen_rels;
+	bool		repeated_scannable_rel;
+} LateralBestWork;
 
-		foreach_node(CommonTableExpr, cte, q->cteList)
-			if (!cte->cterecursive && cte->ctematerialized == CTEMaterializeNever &&
-				cte->cterefcount > 1 && IsA(cte->ctequery, Query) &&
-				expensive_non_agg_body((const Query *) cte->ctequery))
-				return true;
-		return query_tree_walker(q, lateral_candidate_walker, cx, 0);
+static SiftPlanWalkAction
+lateral_work_visit(const Plan *p, bool in_nestloop_inner, void *arg)
+{
+	LateralBestWork *w = (LateralBestWork *) arg;
+
+	if (IsA(p, CustomScan) && sift_is_agg_scan((const CustomScan *) p))
+		return SIFT_PLAN_WALK_SKIP;
+	if (IsA(p, FunctionScan) || IsA(p, TableFuncScan))
+		w->func_scans++;
+	else if (in_nestloop_inner && IsA(p, Limit))
+		w->lateral_limits++;
+	else if (IsA(p, SeqScan) || IsA(p, IndexScan) || IsA(p, IndexOnlyScan) || IsA(p, BitmapHeapScan))
+	{
+		const Index scanrelid = ((const Scan *) p)->scanrelid;
+
+		if (scanrelid >= 1 && scanrelid <= (Index) list_length(w->stmt->rtable))
+		{
+			const RangeTblEntry *rte = rt_fetch(scanrelid, w->stmt->rtable);
+
+			if (rte->rtekind == RTE_RELATION && rel_scannable(w->memo, rte->relid))
+			{
+				if (list_member_oid(w->seen_rels, rte->relid))
+					w->repeated_scannable_rel = true;
+				else
+					w->seen_rels = lappend_oid(w->seen_rels, rte->relid);
+			}
+		}
 	}
-	return expression_tree_walker(n, lateral_candidate_walker, cx);
+	if (w->func_scans >= 2 || w->lateral_limits >= 2 ||
+		((w->func_scans >= 1 || w->lateral_limits >= 1) && w->repeated_scannable_rel))
+		return SIFT_PLAN_WALK_STOP;
+	return SIFT_PLAN_WALK_CONTINUE;
 }
 
 bool
-sift_cte_has_lateral_share_candidate(const Query *q)
+sift_cte_plan_has_repeated_lateral_work(const PlannedStmt *stmt, ScanMemo *memo)
 {
-	return lateral_candidate_walker((Node *) unconstify(Query *, q), NULL);
+	LateralBestWork w = {.stmt = stmt, .memo = memo};
+	bool		found;
+
+	if (stmt == NULL)
+		return false;
+	found = sift_agg_stmt_walk(stmt, lateral_work_visit, &w);
+	list_free(w.seen_rels);
+	return found;
 }
 
 static bool

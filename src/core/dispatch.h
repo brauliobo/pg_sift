@@ -15,6 +15,7 @@ typedef struct SiftPlanWork
 	uint64		specs;
 	uint64		legs;
 	uint64		btrees;
+	uint64		lateral_copies;
 } SiftPlanWork;
 
 extern SiftPlanWork *sift_plan_work;

@@ -117,36 +117,66 @@ sift_agg_add_sort_clause(TargetEntry *tle, List *tlist, bool need_lt)
 }
 
 static bool
-plan_has_node(const Plan *p, bool (*pred) (const Plan *, const void *), const void *arg)
+plan_walk(const Plan *p, bool in_nl_inner,
+		  SiftPlanWalkAction (*visit) (const Plan *, bool, void *), void *arg)
 {
+	SiftPlanWalkAction act;
+
 	if (p == NULL)
 		return false;
-	if (pred(p, arg))
-		return true;
+	check_stack_depth();
+	act = visit(p, in_nl_inner, arg);
+	if (act != SIFT_PLAN_WALK_CONTINUE)
+		return act == SIFT_PLAN_WALK_STOP;
 	if (IsA(p, CustomScan))
 		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (plan_has_node(c, pred, arg))
+			if (plan_walk(c, in_nl_inner, visit, arg))
 				return true;
 	if (IsA(p, Append))
 		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (plan_has_node(c, pred, arg))
+			if (plan_walk(c, in_nl_inner, visit, arg))
 				return true;
 	if (IsA(p, MergeAppend))
 		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (plan_has_node(c, pred, arg))
+			if (plan_walk(c, in_nl_inner, visit, arg))
 				return true;
-	if (IsA(p, SubqueryScan) && plan_has_node(((const SubqueryScan *) p)->subplan, pred, arg))
+	if (IsA(p, SubqueryScan) && plan_walk(((const SubqueryScan *) p)->subplan, in_nl_inner, visit, arg))
 		return true;
-	return plan_has_node(p->lefttree, pred, arg) || plan_has_node(p->righttree, pred, arg);
+	return plan_walk(p->lefttree, in_nl_inner, visit, arg) ||
+		plan_walk(p->righttree, in_nl_inner || IsA(p, NestLoop), visit, arg);
+}
+
+bool
+sift_agg_stmt_walk(const PlannedStmt *stmt,
+				   SiftPlanWalkAction (*visit) (const Plan *, bool, void *), void *arg)
+{
+	if (plan_walk(stmt->planTree, false, visit, arg))
+		return true;
+	foreach_ptr(Plan, sp, stmt->subplans)
+		if (plan_walk(sp, false, visit, arg))
+			return true;
+	return false;
+}
+
+typedef struct PlanPredCx
+{
+	bool		(*pred) (const Plan *, const void *);
+	const void *arg;
+} PlanPredCx;
+
+static SiftPlanWalkAction
+plan_pred_visit(const Plan *p, bool in_nl_inner, void *arg)
+{
+	const PlanPredCx *cx = (const PlanPredCx *) arg;
+
+	(void) in_nl_inner;
+	return cx->pred(p, cx->arg) ? SIFT_PLAN_WALK_STOP : SIFT_PLAN_WALK_CONTINUE;
 }
 
 bool
 sift_agg_stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg)
 {
-	if (plan_has_node(stmt->planTree, pred, arg))
-		return true;
-	foreach_ptr(Plan, sp, stmt->subplans)
-		if (plan_has_node(sp, pred, arg))
-			return true;
-	return false;
+	PlanPredCx	cx = {.pred = pred, .arg = arg};
+
+	return sift_agg_stmt_walk(stmt, plan_pred_visit, &cx);
 }

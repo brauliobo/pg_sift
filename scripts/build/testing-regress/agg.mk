@@ -331,6 +331,7 @@ TESTING_REGRESS += agg/rc9_agg_shared_reduction
 TESTING_REGRESS += agg/rc9_fused_map_member_parity
 TESTING_REGRESS += agg/rc9_st_s12_dist_and_cal
 TESTING_REGRESS += agg/recordset_nonobject
+TESTING_REGRESS += agg/rollup_lateral_copy
 TESTING_REGRESS += agg/rollup_lateral_gate
 TESTING_REGRESS += agg/root_key_exists
 TESTING_REGRESS += agg/rows_text_ties

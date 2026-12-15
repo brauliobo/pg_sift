@@ -249,4 +249,4 @@ installcheck-agg/rc9_agg_refresh_mvcc
 # Format 2 derived sift_scope partial-window conditional COUNT(DISTINCT) tests.
 installcheck-agg/rollup_partial_distinct installcheck-agg/rollup_scope_cond_dist installcheck-agg/rollup_map_multicube
 # Format 1 has different scope-eval counts in rollup_lateral_gate expected output.
-installcheck-agg/rollup_lateral_gate
+installcheck-agg/rollup_lateral_gate installcheck-agg/rollup_membership_lateral

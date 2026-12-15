@@ -321,8 +321,8 @@ PG_FUNCTION_INFO_V1(sift_test_plan_work);
 Datum
 sift_test_plan_work(PG_FUNCTION_ARGS)
 {
-	PG_RETURN_TEXT_P(cstring_to_text(psprintf(UINT64_FORMAT "," UINT64_FORMAT "," UINT64_FORMAT "," UINT64_FORMAT,
-											 last_work.joins, last_work.specs, last_work.legs, last_work.btrees)));
+	PG_RETURN_TEXT_P(cstring_to_text(psprintf(UINT64_FORMAT "," UINT64_FORMAT "," UINT64_FORMAT "," UINT64_FORMAT "," UINT64_FORMAT,
+											 last_work.joins, last_work.specs, last_work.legs, last_work.btrees, last_work.lateral_copies)));
 }
 #endif
 

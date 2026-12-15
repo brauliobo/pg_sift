@@ -68,11 +68,11 @@ latency() {
 
 case $major in
 	17|18|19)
-		latency S01 "$S01" 0,1,0,0
-		latency S17 "$S17" 1220,15,2,0
-		latency S23 "$S23" 0,0,0,0
-		latency S24 "$S24" 0,1,0,0
-		latency S30 "$S30" 48,68,4,0
+		latency S01 "$S01" 0,1,0,0,0
+		latency S17 "$S17" 1220,15,2,0,0
+		latency S23 "$S23" 0,0,0,0,0
+		latency S24 "$S24" 0,1,0,0,0
+		latency S30 "$S30" 48,68,4,0,0
 		;;
 	*) bail "no planner work baseline for PG$major" ;;
 esac

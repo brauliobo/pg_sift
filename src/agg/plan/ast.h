@@ -70,6 +70,16 @@ extern SortGroupClause *sift_agg_sort_clause(Query *q, TargetEntry *tle);
 /* SortGroupClause for tle using get_sort_group_operators and assignSortGroupRef against tlist */
 extern SortGroupClause *sift_agg_add_sort_clause(TargetEntry *tle, List *tlist, bool need_lt);
 
+typedef enum SiftPlanWalkAction
+{
+	SIFT_PLAN_WALK_CONTINUE = 0,
+	SIFT_PLAN_WALK_SKIP,
+	SIFT_PLAN_WALK_STOP
+} SiftPlanWalkAction;
+
+extern bool sift_agg_stmt_walk(const PlannedStmt *stmt,
+							   SiftPlanWalkAction (*visit) (const Plan *, bool in_nestloop_inner, void *),
+							   void *arg);
 extern bool sift_agg_stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg);
 
 #endif

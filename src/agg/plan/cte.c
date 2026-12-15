@@ -18,6 +18,7 @@
 #include "utils/memutils.h"
 #include "utils/rls.h"
 
+#include "core/dispatch.h"
 #include "agg/agg.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/plan_id.h"
@@ -148,8 +149,13 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 	const bool	shared = !w->scope_only && shared_cte(cte, q, read, w, &copies, &barriers, &fence, &deferred);
 	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries, w->folded_cache);
 	const bool	materialize = !w->scope_only && !shared && !scope_key && share_not_materialized_agg_cte(cte, read);
-	const bool	mat_lateral = !w->scope_only && !shared && !scope_key && !materialize &&
-		w->share_lateral && sift_cte_lateral_share_eligible(cte, q, w->top, read);
+	const bool	check_lateral = !w->scope_only && !shared && !scope_key && !materialize &&
+		(w->share_lateral || !w->lateral_share_eligible);
+	const bool	lateral_eligible = check_lateral && sift_cte_lateral_share_eligible(cte, q, w->top, read);
+	const bool	mat_lateral = w->share_lateral && lateral_eligible;
+
+	if (lateral_eligible)
+		w->lateral_share_eligible = true;
 
 	if (shared || scope_key)
 	{
@@ -419,7 +425,7 @@ alternative_order_ok(const CteWalk *w, const PlannedStmt *plain, const PlannedSt
 
 static PlannedStmt *
 plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryContext caller, MemoryContext cx,
-					 PlannedStmt **baseline, Query *postgres)
+					 PlannedStmt **baseline, MemoryContext *best_cx, Query *postgres)
 {
 	List	   *fences;
 	Query	   *alt = prepare_fences(alt_orig, w, &fences);
@@ -441,11 +447,13 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		{
 			if (baseline != NULL && plain == NULL)
 				*baseline = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w);
+			*best_cx = cx;
 			return rewritten;
 		}
 		if (saved != NULL)
 			sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, 0);
 		MemoryContextDelete(cx);
+		*best_cx = NULL;
 		if (plain == NULL)
 			plain = plan_query(SIFT_PLANNER_ARGS(parse));
 		if (baseline != NULL)
@@ -466,6 +474,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		(rewrites.scoped && !rewrites.keyed && w->found == 0 && sift_agg_scope_planned(plain)))
 	{
 		MemoryContextDelete(cx);
+		*best_cx = NULL;
 		return plain;
 	}
 	{
@@ -513,7 +522,10 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 			  no_costlier(rewritten->planTree, plain->planTree, (w->union_collapsed || w->materialized_agg) ? 1.0 : CTE_COST_FUZZ)) :
 			 !w->union_collapsed && rewrites.keyed && !sift_agg_force &&
 			 !no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ)))
+		{
+			*best_cx = cx;
 			return rewritten;
+		}
 		{
 			const char *cost_arm = order_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
 				 agg_ok && !runs_agg_scan(plain) && (!rewrites.scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
@@ -521,6 +533,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		}
 	}
 	MemoryContextDelete(cx);
+	*best_cx = NULL;
 	return plain;
 }
 
@@ -558,7 +571,8 @@ plan_lateral_share_alternative(SIFT_PLANNER_PARAMS, Query *lat, MemoryContext lc
 							   PlannedStmt *best, MemoryContext best_cx, const PlannedStmt *plain)
 {
 	CteWalk		lw = {.memo = memo, .share_lateral = true, .join_origins = join_origins};
-	Query	   *alt;
+	Query	   *alt,
+			   *plain_q;
 	List	   *fences;
 	CteRewrites rewrites;
 	PlannedStmt *shared;
@@ -571,6 +585,7 @@ plan_lateral_share_alternative(SIFT_PLANNER_PARAMS, Query *lat, MemoryContext lc
 	bool		order_ok;
 
 	MemoryContextSwitchTo(lcx);
+	plain_q = plain == NULL && join_origins != NULL ? copyObject(lat) : NULL;
 	lw.keep_materialized = sift_cte_prepare_filters(lat, true);
 	inline_ctes(lat, &lw, false, false);
 	if (!lw.materialized_lateral)
@@ -585,6 +600,13 @@ plan_lateral_share_alternative(SIFT_PLANNER_PARAMS, Query *lat, MemoryContext lc
 	shared = plan_with_fences(SIFT_PLANNER_ARGS(alt), lat, fences, &lw, &rewrites,
 							  &saved, best->planTree->total_cost);
 	MemoryContextSwitchTo(caller);
+	if (lw.full_join_order_needed && plain == NULL)
+	{
+		MemoryContextSwitchTo(lcx);
+		sift_cte_tag_join_inputs(plain_q, join_origins);
+		plain = plan_postgres(SIFT_PLANNER_ARGS(plain_q));
+		MemoryContextSwitchTo(caller);
+	}
 	extra = sift_cte_tuplestore_cost(shared, lw.shared_lateral_names);
 	order_ok = alternative_order_ok(&lw, plain, shared);
 	ds = sift_plan_disabled(shared->planTree, &cs);
@@ -721,8 +743,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 			postgres = NULL;
 	}
 	const bool	try_lateral = has_cte && parse->commandType == CMD_SELECT && !sift_agg_force &&
-		sift_cte_has_lateral_share_candidate(parse);
-	MemoryContext best_cx,
+		w.lateral_share_eligible;
+	MemoryContext best_cx = NULL,
 				lcx = NULL;
 	Query	   *lat = NULL;
 
@@ -730,12 +752,12 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	{
 		lcx = sift_mem_allocset_create(caller, "sift shared lateral cte plan");
 		MemoryContextSwitchTo(lcx);
+		SIFT_PLAN_COUNT(lateral_copies);
 		lat = copyObject(parse);
 	}
 	MemoryContextSwitchTo(cx);
 	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx,
-								dimensions != NULL || plain != NULL || try_lateral ? &plain : NULL, postgres);
-	best_cx = best != plain ? cx : NULL;
+								dimensions != NULL || plain != NULL ? &plain : NULL, &best_cx, postgres);
 	if (dimensions != NULL)
 	{
 		PlannedStmt *chosen = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), &dw, dcx, best, plain);
@@ -749,8 +771,13 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		best = chosen;
 	}
 	if (lat != NULL)
-		best = plan_lateral_share_alternative(SIFT_PLANNER_ARGS(parse), lat, lcx, &memo, w.join_origins,
-											  caller, best, best_cx, plain);
+	{
+		if (sift_cte_plan_has_repeated_lateral_work(best, &memo))
+			best = plan_lateral_share_alternative(SIFT_PLANNER_ARGS(parse), lat, lcx, &memo, w.join_origins,
+												  caller, best, best_cx, plain);
+		else
+			MemoryContextDelete(lcx);
+	}
 	hash_destroy(memo.rels);
 	if (w.join_origins != NULL)
 		sift_cte_restore_join_origins(best, w.join_origins);
