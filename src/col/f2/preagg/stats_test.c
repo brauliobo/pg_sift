@@ -8,12 +8,14 @@
 
 #include "funcapi.h"
 
+#include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/stats_test.h"
 #include "core/sift.h"
 
 SiftPreaggRefreshStats sift_preagg_refresh_stats;
 
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_refresh_stats);
+PG_FUNCTION_INFO_V1(sift_test_f2_preagg_build_stats);
 
 Datum
 sift_test_f2_preagg_refresh_stats(PG_FUNCTION_ARGS)
@@ -31,6 +33,32 @@ sift_test_f2_preagg_refresh_stats(PG_FUNCTION_ARGS)
 
 	if (PG_GETARG_BOOL(0))
 		memset(&sift_preagg_refresh_stats, 0, sizeof(sift_preagg_refresh_stats));
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
+				   "return type must be a row type");
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+}
+
+Datum
+sift_test_f2_preagg_build_stats(PG_FUNCTION_ARGS)
+{
+	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
+	const int64 probes = sift_preagg_engine_probes;
+	Datum		vals[4] = {
+		Int64GetDatum(snap.dict_reverse_lookups),
+		Int64GetDatum(probes),
+		Int64GetDatum(snap.pred_measure_decodes_skipped),
+		Int64GetDatum(snap.pred_measure_decodes_unnecessary)
+	};
+	bool		isnull[4] = {false};
+	TupleDesc	tupdesc;
+
+	if (PG_GETARG_BOOL(0))
+	{
+		sift_preagg_refresh_stats.dict_reverse_lookups = 0;
+		sift_preagg_refresh_stats.pred_measure_decodes_skipped = 0;
+		sift_preagg_refresh_stats.pred_measure_decodes_unnecessary = 0;
+		sift_preagg_engine_probes = 0;
+	}
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
 				   "return type must be a row type");
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));

@@ -958,6 +958,8 @@ col/f2/point_dir_test.c
 col/f2/preagg/am.c
 col/f2/preagg/am.h
 col/f2/preagg/build_index.c
+col/f2/preagg/build_read.c
+col/f2/preagg/build_read.h
 col/f2/preagg/build_stream.h
 col/f2/preagg/cd_stamp.c
 col/f2/preagg/cd_stamp.h

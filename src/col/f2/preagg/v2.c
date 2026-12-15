@@ -158,10 +158,24 @@ static Grp *
 group_of(GranCtx *x, uint16 nullmask, const int64 *key)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
-	const uint64 hash = sift_preagg_key_hash(nullmask, key, cd->ndims);
-	const uint64 id = sift_preagg_engine_group(&x->engine, hash, &(GranuleKey) {x, key, nullmask},
-												  granule_key_equal, granule_group_init, cd->max_groups_per_gran);
+	uint64		id;
 
+	if (cd->ndims == 0)
+	{
+		if (x->engine.ngroups == 0)
+		{
+			if (cd->max_groups_per_gran == 0)
+				return NULL;
+			granule_group_init(&(GranuleKey) {x, key, 0}, 0);
+			x->engine.ngroups = 1;
+		}
+		if (MemoryContextMemAllocated(x->engine.cx, false) > SIFT_PAG_AGG_CAP)
+			return NULL;
+		return &x->grp[0];
+	}
+	id = sift_preagg_engine_group(&x->engine, sift_preagg_key_hash(nullmask, key, cd->ndims),
+								  &(GranuleKey) {x, key, nullmask},
+								  granule_key_equal, granule_group_init, cd->max_groups_per_gran);
 	if (id == PG_UINT64_MAX || MemoryContextMemAllocated(x->engine.cx, false) > SIFT_PAG_AGG_CAP)
 		return NULL;
 	return &x->grp[id];
@@ -558,10 +572,19 @@ cube_fold(GranCtx *x, int ncols, int nrows, const bool *selected)
 	return true;
 }
 
+static bool
+groups_canonical(const Grp *grp, uint64 n, int ndims)
+{
+	for (uint64 i = 1; i < n; i++)
+		if (sift_preagg_key_cmp(grp[i - 1].nullmask, grp[i - 1].key, grp[i].nullmask, grp[i].key, ndims) > 0)
+			return false;
+	return true;
+}
+
 static void
 cube_emit(GranCtx *x, SiftPartBuf *cells, SiftPartBuf *dist, uint8 *cflags)
 {
-	if (x->engine.ngroups > 1)
+	if (x->engine.ngroups > 1 && !groups_canonical(x->grp, x->engine.ngroups, x->cd->ndims))
 		qsort(x->grp, x->engine.ngroups, sizeof(Grp), grp_cmp);
 	for (uint64 i = 0; i < x->engine.ngroups; i++)
 	{

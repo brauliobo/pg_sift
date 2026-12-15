@@ -1,0 +1,26 @@
+#ifndef SIFT_PREAGG_BUILD_READ_H
+#define SIFT_PREAGG_BUILD_READ_H
+
+#include "col/f2/preagg/am.h"
+#include "col/f2/preagg/cd_stamp.h"
+#include "col/f2/preagg/image.h"
+
+typedef struct SiftPreaggPartInput
+{
+	const SiftDerivedBase *base;
+	const SiftPart *part;
+	const SiftColRemap *remap;
+	const SiftDerivedPredicate *predicate;
+	const SiftDv *dv;
+	SiftColDeltaPartMap *cd_map;
+} SiftPreaggPartInput;
+
+extern void sift_preagg_want_predicate(const SiftPreaggPartInput *input, bool *want);
+extern bool *sift_preagg_physical_columns(const SiftPreaggPartInput *input, const bool *want);
+extern bool sift_preagg_read_granule(const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec,
+									 uint32 g, const SiftGranuleDesc *gd, const bool *want,
+									 const bool *phys_want, const bool *pred_want, const bool *pred_phys,
+									 const SiftDictEnc *const *dicts, SiftPreaggImage *images,
+									 SiftColIn *cols, const bool **selection, int *nrows_out);
+
+#endif

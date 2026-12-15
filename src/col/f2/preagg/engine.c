@@ -1,6 +1,10 @@
 #include "col/f2/preagg/engine.h"
 #include "core/hash.h"
 
+#ifdef SIFT_TESTING
+int64		sift_preagg_engine_probes;
+#endif
+
 struct SiftPreaggSlot
 {
 	uint64		hash;
@@ -37,12 +41,21 @@ sift_preagg_engine_group(SiftPreaggEngine *e, uint64 hash, const void *key, Sift
 {
 	uint64		at;
 
+	if (e->last_group != 0 && e->last_hash == hash && equal(key, e->last_group - 1))
+		return e->last_group - 1;
+#ifdef SIFT_TESTING
+	sift_preagg_engine_probes++;
+#endif
 	if (e->capacity == 0)
 		sift_preagg_rehash(e);
 	at = hash & (e->capacity - 1);
 	for (; e->slots[at].group != 0; at = (at + 1) & (e->capacity - 1))
 		if (e->slots[at].hash == hash && equal(key, e->slots[at].group - 1))
+		{
+			e->last_hash = hash;
+			e->last_group = e->slots[at].group;
 			return e->slots[at].group - 1;
+		}
 	if (e->ngroups == limit)
 		return PG_UINT64_MAX;
 	if (e->ngroups == e->capacity / 2)
@@ -54,6 +67,8 @@ sift_preagg_engine_group(SiftPreaggEngine *e, uint64 hash, const void *key, Sift
 	if (init != NULL)
 		init(key, e->ngroups);
 	e->slots[at] = (SiftPreaggSlot) {.hash = hash,.group = ++e->ngroups};
+	e->last_hash = hash;
+	e->last_group = e->ngroups;
 	return e->ngroups - 1;
 }
 

@@ -459,3 +459,6 @@ CREATE FUNCTION sift._test_f2_scope_map_keys(index regclass, scope_ord int4) RET
 CREATE FUNCTION sift._test_f2_scope_fanout_stats(reset bool DEFAULT false, OUT fanout_folds int8,
 	OUT membership_spills int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_scope_fanout_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_preagg_build_stats(reset bool DEFAULT false, OUT dict_reverse_lookups int8,
+	OUT engine_probes int8, OUT pred_measure_decodes_skipped int8, OUT pred_measure_decodes_unnecessary int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_preagg_build_stats' LANGUAGE C STRICT;

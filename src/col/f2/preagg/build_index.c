@@ -15,6 +15,7 @@
 #include "col/f2/lookup/deps.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/build_read.h"
 #include "col/f2/preagg/build_stream.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/preagg/delta.h"
@@ -25,19 +26,6 @@
 #include "col/granule/int.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
-
-static bool *
-selected_rows(const SiftDerivedBase *base, const SiftDerivedPredicate *p, const SiftRowBuf *rb, bool *unknown)
-{
-	bool       *selected;
-
-	if (p->qual == NULL)
-		return NULL;
-	selected = palloc_array(bool, rb->n);
-	for (int r = 0; r < rb->n && !*unknown; r++)
-		selected[r] = sift_derived_predicate_pass(p, base, rb, r, unknown);
-	return selected;
-}
 
 SiftDictEnc *
 sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf)
@@ -57,140 +45,20 @@ sift_preagg_index_dictionary(Relation rel, const SiftPart *part, int leaf)
 	return d;
 }
 
-typedef struct PreaggPartInput
-{
-	const SiftDerivedBase *base;
-	const SiftPart *part;
-	const SiftColRemap *remap;
-	const SiftDerivedPredicate *predicate;
-	const SiftDv *dv;
-	SiftColDeltaPartMap *cd_map;
-} PreaggPartInput;
-
-static void
-want_predicate(const PreaggPartInput *input, bool *want)
-{
-	const SiftF2Store *store = input->base->store;
-
-	for (int bit = -1; (bit = bms_next_member(input->predicate->attrs, bit)) >= 0;)
-	{
-		const int first = input->base->leaf[bit + FirstLowInvalidHeapAttributeNumber];
-		const int end = first + sift_f2_store_attr_leaves(store, store->leaf_attno[first]);
-
-		for (int leaf = first; leaf < end; leaf++)
-			want[leaf] = true;
-	}
-}
-
-static bool *
-physical_columns(const PreaggPartInput *input, const bool *want)
-{
-	bool *phys_want = palloc0_array(bool, input->part->hdr.ncols);
-
-	for (int leaf = 0; leaf < input->base->store->spec.ncols; leaf++)
-		if (want[leaf])
-		{
-			const int phys = input->remap != NULL ? input->remap->phys[leaf] : leaf;
-
-			if (phys >= 0 && phys < input->part->hdr.ncols)
-				phys_want[phys] = true;
-		}
-	return phys_want;
-}
-
-static bool
-read_granule(const PreaggPartInput *input, uint32 g, const SiftGranuleDesc *gd, const bool *want, const bool *phys_want,
-			 SiftColIn *cols, const bool **selection)
-{
-	const SiftDerivedBase *base = input->base;
-	const SiftPart *part = input->part;
-	const SiftPartSpec *layout = &base->store->spec;
-	/* check-memory: allow the row buffer holds one base granule. */
-	SiftRowBuf *rb = sift_rowbuf_new(layout);
-	/* check-memory: allow the compressed buffer holds one base granule. */
-	char *bytes = MemoryContextAllocHuge(CurrentMemoryContext, gd->data_len);
-	const SiftDvGran *dg = input->dv != NULL ? sift_dv_granule(input->dv, g) : NULL;
-	SiftGranuleView view;
-	bool unknown = false;
-	bool *selected;
-
-	sift_part_read_granule_into(base->rel, part, g, phys_want, gd, bytes);
-	SIFT_PREAGG_STAT_ADD(base_granules_decoded, 1);
-	view = sift_granule_open_part(base->rel, part, bytes, gd->data_len, gd);
-	sift_rowbuf_add_granule_cols(rb, &view, layout, input->remap, 0, gd->nrows, want);
-	if (input->cd_map != NULL &&
-		!sift_preagg_cd_apply_rowbuf(rb, base->store, sift_col_delta_gran_map(input->cd_map, g), want, gd->nrows))
-		return false;
-	(void) sift_rowbuf_rows(rb, cols, layout);
-	selected = selected_rows(base, input->predicate, rb, &unknown);
-	if (unknown)
-		return false;
-	if (dg != NULL)
-	{
-		uint64 dead[SIFT_DV_MASK_WORDS];
-
-		if (sift_dv_mask64(dg, NULL, dead) > 0)
-		{
-			if (selected == NULL)
-			{
-				selected = palloc_array(bool, gd->nrows);
-				memset(selected, true, gd->nrows * sizeof(bool));
-			}
-			for (int r = 0; r < gd->nrows; r++)
-				if ((dead[r >> 6] >> (r & 63)) & 1)
-					selected[r] = false;
-		}
-	}
-	*selection = selected;
-	return true;
-}
-
-static bool
-encode_dictionaries(const SiftF2Store *store, const SiftPreaggIndexSpec *spec, const SiftDictEnc *const *dicts,
-					SiftPreaggImage *images, SiftColIn *cols, int nrows, const bool *selected)
-{
-	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
-	{
-		SiftColIn *col = &cols[leaf];
-		const uint32 *eoff = col->group1 ? cols[col->group1 - 1].eoff : NULL;
-		const int n = eoff != NULL ? eoff[nrows] - eoff[0] : nrows;
-
-		if (bms_is_member(leaf, spec->image_leaves))
-		{
-			Assert(eoff == NULL);
-			const bool strip = !store->headerless && store->schema->cols[leaf].type == SIFT_COLT_BYTEA;
-
-			if (!sift_preagg_image_codes(images, leaf, col, n, selected, strip, dicts[leaf]))
-				return false;
-		}
-		else if (dicts[leaf] == NULL || (col->dcode = sift_hybrid_encode_col_dcodes(dicts[leaf], col, n)) == NULL)
-			return false;
-	}
-	return true;
-}
-
 static bool
 add_granule(SiftPreaggBuild *pa, SiftPreaggStream *stream, SiftDerivedListBuild *lookup, uint32 g, uint32 slot, const SiftGranuleDesc *gd,
-			const PreaggPartInput *input, const SiftPreaggIndexSpec *spec, const bool *want,
-			const bool *phys_want, const SiftDictEnc *const *dicts, SiftPreaggImage *images)
+			const SiftPreaggPartInput *input, const SiftPreaggIndexSpec *spec, const bool *want,
+			const bool *phys_want, const bool *pred_want, const bool *pred_phys,
+			const SiftDictEnc *const *dicts, SiftPreaggImage *images)
 {
 	const SiftF2Store *store = input->base->store;
 	SiftColIn *cols = palloc_array(SiftColIn, store->spec.ncols);
 	const bool *selected;
+	int nrows = gd->nrows;
 
-	if (read_granule(input, g, gd, want, phys_want, cols, &selected) &&
-		encode_dictionaries(store, spec, dicts, images, cols, gd->nrows, selected))
+	if (sift_preagg_read_granule(input, spec, g, gd, want, phys_want, pred_want, pred_phys,
+								 dicts, images, cols, &selected, &nrows))
 	{
-		int nrows = gd->nrows;
-
-		if (selected != NULL)
-		{
-			int kept = 0;
-			for (int r = 0; r < nrows; r++)
-				kept += selected[r];
-			if (kept == 0)
-				nrows = 0;
-		}
 		if (lookup != NULL)
 			return sift_derived_list_add(lookup, slot, cols, nrows, dicts, gd->data_len, selected);
 		if (stream != NULL)
@@ -286,7 +154,7 @@ packed_source(Relation index, const SiftDerivedRecord *old, const SiftPreaggInde
 }
 
 static bool
-try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInput *input,
+try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPartInput *input,
 						const SiftGranuleDesc *dir, const SiftDictEnc *const *dicts,
 						const SiftDerivedRecord *reuse, const SiftDv *prior_dv,
 						SiftDerivedRecord record, SiftDerivedBuild *build)
@@ -342,7 +210,7 @@ try_reuse_granule_batch(Relation index, const SiftPreaggIndexSpec *spec, const P
 }
 
 static void
-write_cube(Relation index, const SiftPreaggIndexSpec *spec, const PreaggPartInput *input,
+write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPartInput *input,
 		   const SiftDictEnc *const *dicts, const SiftGranuleDesc *dir, SiftSecInput sec,
 		   SiftSecInput partials, const SiftPreaggCdDigest *cd_digests,
 		   const SiftPartDesc *desc, SiftDerivedRecord record, uint32 ng, uint64 rows, SiftDerivedBuild *build)
@@ -441,7 +309,9 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	const SiftDictEnc **dicts = palloc0_array(const SiftDictEnc *, spec->plan.ncols);
 	bool *want = palloc0_array(bool, spec->plan.ncols);
 	bool *phys_want;
-	PreaggPartInput input = {.base = base,.part = part,.remap = remap,.predicate = &predicate};
+	bool *pred_want = NULL;
+	bool *pred_phys = NULL;
+	SiftPreaggPartInput input = {.base = base,.part = part,.remap = remap,.predicate = &predicate};
 	const SiftDerivedRecord *prior_record = NULL;
 	PackedPreaggSource prior = {0};
 	const SiftDv *prior_dv = NULL;
@@ -484,7 +354,24 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	}
 	for (int leaf = -1; (leaf = bms_next_member(spec->input_leaves, leaf)) >= 0;)
 		want[leaf] = true;
-	phys_want = physical_columns(&input, want);
+	phys_want = sift_preagg_physical_columns(&input, want);
+	if (predicate.qual != NULL)
+	{
+		bool		any_non_pred = false;
+
+		pred_want = palloc0_array(bool, spec->plan.ncols);
+		sift_preagg_want_predicate(&input, pred_want);
+		for (int c = 0; c < spec->plan.ncols; c++)
+			if (want[c] && !pred_want[c])
+			{
+				any_non_pred = true;
+				break;
+			}
+		if (any_non_pred)
+			pred_phys = sift_preagg_physical_columns(&input, pred_want);
+		else
+			pred_want = NULL;
+	}
 	for (uint32 g = first; g < end;)
 	{
 		const uint32 start = g;
@@ -602,7 +489,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			}
 			else
 			{
-				complete &= add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, dicts, images);
+				complete &= add_granule(pa, stream, lookup, g, slot, &dir[g], &input, spec, want, phys_want, pred_want, pred_phys, dicts, images);
 				build->granules_read++;
 				build->base_rows_rescanned += dir[g].nrows;
 				build->scanned_bytes += dir[g].data_len;
@@ -733,8 +620,8 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 	{
 		predicate = sift_derived_predicate_begin(heap, spec->predicate);
 		pred_want = palloc0_array(bool, spec->plan.ncols);
-		want_predicate(&(PreaggPartInput) {.base = base, .predicate = &predicate}, pred_want);
-		pred_phys = physical_columns(&(PreaggPartInput) {.base = base, .part = bpart}, pred_want);
+		sift_preagg_want_predicate(&(SiftPreaggPartInput) {.base = base, .predicate = &predicate}, pred_want);
+		pred_phys = sift_preagg_physical_columns(&(SiftPreaggPartInput) {.base = base, .part = bpart}, pred_want);
 		gran_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg dv predicate");
 	}
 	for (int k = 0; k < dv->ndirty; k++)
@@ -800,8 +687,9 @@ try_fold_dv_delta(Relation heap, Relation index, const SiftDerivedBase *base, co
 			const bool *selected;
 			bool		read_ok;
 
-			read_ok = read_granule(&(PreaggPartInput) {.base = base, .part = bpart, .predicate = &predicate},
-								   g, &dir[g], pred_want, pred_phys, cols, &selected);
+			read_ok = sift_preagg_read_granule(&(SiftPreaggPartInput) {.base = base, .part = bpart, .predicate = &predicate},
+											   NULL, g, &dir[g], pred_want, pred_phys, NULL, NULL, NULL, NULL,
+											   cols, &selected, NULL);
 			if (read_ok)
 				for (int r = 0; r < ndiff; r++)
 					if (selected == NULL || selected[diff_buf[r]])

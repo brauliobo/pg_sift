@@ -10,6 +10,9 @@ typedef struct SiftPreaggRefreshStats
 	int64		lookup_exact_matches;
 	int64		summary_only_compaction_merges;
 	int64		payload_bytes_written;
+	int64		dict_reverse_lookups;
+	int64		pred_measure_decodes_skipped;
+	int64		pred_measure_decodes_unnecessary;
 } SiftPreaggRefreshStats;
 
 extern SiftPreaggRefreshStats sift_preagg_refresh_stats;
