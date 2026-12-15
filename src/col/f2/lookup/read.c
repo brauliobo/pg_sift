@@ -3,13 +3,16 @@
 
 #include "access/table.h"
 #include "storage/lmgr.h"
+#include "utils/snapmgr.h"
 #include "agg/safety.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/deps.h"
+#include "col/f2/lookup/raw_cube.h"
 #include "port/pg_bitutils.h"
 #include "col/f2/lookup/decl.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/granule/part/int.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -183,9 +186,22 @@ sift_derived_list_open(Relation rel, const SiftPart *part)
 				(const SiftLookupDepsSlot *) (ddata + dlp->deps_v2_hdr->directory_off) : NULL;
 			dlp->deps_v2_data = ddata;
 			dlp->deps_v2_len = dlen;
+			if (dlp->deps_v2_hdr->flags & SIFT_LDEP_HDR_HAS_RDEP)
+			{
+				uint64		rdep_off = MAXALIGN((uint64) dlp->deps_v2_hdr->directory_off +
+												(uint64) part->hdr.ngranules * sizeof(SiftLookupDepsSlot) +
+												dlp->deps_v2_hdr->data_bytes);
+
+				if (rdep_off < dlen)
+				{
+					dlp->rdep_data = ddata + rdep_off;
+					dlp->rdep_len = dlen - rdep_off;
+				}
+			}
 		}
 	}
 	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
+	dlp->raw_cube = sift_lookup_raw_open(rel, part, cx);
 	MemoryContextSwitchTo(old);
 	return dlp;
 }
@@ -511,4 +527,222 @@ sift_derived_list_unlock(const SiftDerivedListPart *dlp)
 	UnlockRelationOid(h->lookup_relid, AccessShareLock);
 	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);
 	UnlockRelationOid(h->entity_relid, AccessShareLock);
+}
+
+void
+sift_derived_list_view_end(SiftDerivedListBuildView *view)
+{
+	if (!view)
+		return;
+	if (view->cache)
+	{
+		sift_derived_cache_close(view->cache, view->cache->published ? NoLock : AccessShareLock);
+		view->cache = NULL;
+	}
+	if (view->owns_snapshot)
+	{
+		UnregisterSnapshot(view->snapshot);
+		if (view->probe != NULL)
+			pfree((void *) view->probe);
+	}
+	view->probe = NULL;
+	view->probe_bytes = 0;
+	if (view->where)
+		pfree(view->where);
+	view->where = NULL;
+	view->snapshot = NULL;
+	view->owns_snapshot = false;
+	view->cache_failed = false;
+}
+
+bool
+sift_derived_list_refs_current(const SiftDerivedListPart *src, SiftDerivedListCache *cache, bool require_same_route)
+{
+	return sift_lookup_refs_current_rdep(src, cache, require_same_route);
+}
+
+bool
+sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
+							   SiftDerivedListBuildView *view, const SiftDerivedListPart *src,
+							   struct SiftJournalVerdict *verdict, bool *stamps_current)
+{
+	SiftDerivedListCache *cache;
+
+	*stamps_current = false;
+	if (view == NULL || view->snapshot == NULL || !sift_derived_list_matches_view(src, view))
+		return false;
+	if (sift_derived_list_stamps_current(verdict, src, view->snapshot))
+	{
+		*stamps_current = true;
+		return true;
+	}
+	if (view->cache_failed)
+		return false;
+	if (view->cache != NULL && view->cache->ncols == ncols)
+		cache = view->cache;
+	else
+	{
+		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext, NULL);
+		if (cache == NULL)
+		{
+			view->cache_failed = true;
+			return false;
+		}
+		if (view->cache == NULL)
+			view->cache = cache;
+	}
+	return sift_derived_list_refs_current(src, cache, true);
+}
+
+typedef struct RdepBmCtx
+{
+	uint8	   *bm;
+	uint32		ng;
+	uint32		nset;
+} RdepBmCtx;
+
+static void
+rdep_mark_slice(void *arg, uint32 slice_id)
+{
+	RdepBmCtx  *c = (RdepBmCtx *) arg;
+
+	if (slice_id < c->ng)
+	{
+		uint8		mask = (uint8) (1U << (slice_id & 7));
+
+		if ((c->bm[slice_id >> 3] & mask) == 0)
+		{
+			c->bm[slice_id >> 3] |= mask;
+			c->nset++;
+		}
+	}
+}
+
+bool
+sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint32 ng,
+								const SiftLookupDirtyView *dirty,
+								uint8 **dirty_bm_out, uint32 *nchanged_out)
+{
+	uint64		spec64;
+	RdepBmCtx	ctx;
+
+	*dirty_bm_out = NULL;
+	*nchanged_out = 0;
+	if (dlp == NULL || dlp->rdep_data == NULL || dirty == NULL || ng == 0)
+		return false;
+	if (!dirty->entity_unchanged && (!dirty->entity_exact || dirty->entity_unkeyed_add))
+		return false;
+	if (!dirty->lookup_unchanged && !dirty->lookup_exact)
+		return false;
+	spec64 = sift_kj_make_spec(dlp->hdr.lk_attr_attnum, dlp->hdr.lk_key_attnum[0], dlp->hdr.lk_key_attnum[1]);
+	ctx = (RdepBmCtx) {.bm = palloc0((ng + 7) / 8), .ng = ng, .nset = 0};
+	(void) sift_rdep_lookup_i64(dlp->rdep_data, dlp->rdep_len,
+								SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, 0, 0,
+								rdep_mark_slice, &ctx);
+	if (!dirty->entity_unchanged)
+		for (uint32 i = 0; i < dirty->entity_ids.n; i++)
+			(void) sift_rdep_lookup_i64(dlp->rdep_data, dlp->rdep_len,
+										SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, spec64,
+										dirty->entity_ids.keys[i], rdep_mark_slice, &ctx);
+	if (!dirty->lookup_unchanged)
+		for (uint32 i = 0; i < dirty->map_hashes.n; i++)
+			(void) sift_rdep_lookup_hash(dlp->rdep_data, dlp->rdep_len,
+										 SIFT_RDEP_DOMAIN_LOOKUP_MAP, spec64,
+										 (uint64) dirty->map_hashes.keys[i], NULL, 0,
+										 rdep_mark_slice, &ctx);
+	SIFT_PREAGG_STAT_ADD(logical_slices_changed, ctx.nset);
+	*dirty_bm_out = ctx.bm;
+	*nchanged_out = ctx.nset;
+	return true;
+}
+
+bool
+sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g,
+								 SiftDerivedListCache *cache)
+{
+	SiftDerivedListPart *msrc = unconstify(SiftDerivedListPart *, src);
+
+	if (!sift_derived_list_granule_dependent(src, g))
+	{
+		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+		return true;
+	}
+	if (!msrc->rdep_dirty_ready)
+	{
+		const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &src->hdr);
+		uint32		nchanged = 0;
+		MemoryContext old = MemoryContextSwitchTo(msrc->cx);
+
+		(void) sift_lookup_rdep_dirty_granules(src, src->preagg->hdr.ngranules, dirty,
+											   &msrc->rdep_dirty_bm, &nchanged);
+		MemoryContextSwitchTo(old);
+		msrc->rdep_dirty_ready = true;
+	}
+	if (msrc->rdep_dirty_bm != NULL && (msrc->rdep_dirty_bm[g >> 3] & (1U << (g & 7))) == 0)
+	{
+		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+		return true;
+	}
+	{
+		const bool	unchanged = sift_derived_list_refs_match(src, g, cache, NULL);
+
+		if (unchanged)
+			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+		return unchanged;
+	}
+}
+
+bool
+sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
+							  SiftDerivedListCache *cache,
+							  bool require_same_route)
+{
+	const uint32 ng = src->preagg->hdr.ngranules;
+	const SiftLookupDirtyView *dirty = sift_derived_list_dirty_view(cache, &src->hdr);
+	uint8	   *dirty_bm = NULL;
+	uint32		nchanged = 0;
+
+	if (sift_lookup_rdep_dirty_granules(src, ng, dirty, &dirty_bm, &nchanged))
+	{
+		if (nchanged == 0)
+		{
+			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, ng);
+			pfree(dirty_bm);
+			return true;
+		}
+		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, ng - nchanged);
+		for (uint32 g = 0; g < ng; g++)
+		{
+			bool		route_changed = false;
+			bool		unchanged;
+
+			if ((dirty_bm[g >> 3] & (1U << (g & 7))) == 0)
+				continue;
+			unchanged = !sift_derived_list_granule_dependent(src, g) ||
+				sift_derived_list_refs_match(src, g, cache, require_same_route ? &route_changed : NULL);
+			if (unchanged && !route_changed)
+				SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+			MemoryContextReset(cache->scratch_cx);
+			if (!unchanged || (require_same_route && route_changed))
+			{
+				pfree(dirty_bm);
+				return false;
+			}
+		}
+		pfree(dirty_bm);
+		return true;
+	}
+	for (uint32 g = 0; g < ng; g++)
+	{
+		bool		route_changed = false;
+		const bool	unchanged = !sift_derived_list_granule_dependent(src, g) ||
+			sift_derived_list_refs_match(src, g, cache, require_same_route ? &route_changed : NULL);
+
+		if (unchanged && !route_changed)
+			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
+		MemoryContextReset(cache->scratch_cx);
+		if (!unchanged || (require_same_route && route_changed))
+			return false;
+	}
+	return true;
 }

@@ -10,6 +10,8 @@
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/native_v3.h"
 #include "col/f2/cube/wire.h"
+#include "col/f2/preagg/stats_test.h"
+#include "col/f2/rdep.h"
 
 static bool
 mpost_read_hdr(const SiftScopeSection *s, SiftMemberPostHdr *h, uint64 *total_blocks)
@@ -22,8 +24,13 @@ mpost_read_hdr(const SiftScopeSection *s, SiftMemberPostHdr *h, uint64 *total_bl
 	sift_scope_bytes_read(s, 0, sizeof(*h), h);
 	if (!((h->magic == SIFT_MPOST_MAGIC && h->version == SIFT_MPOST_VER) ||
 		  (h->magic == SIFT_MPOST_V2_MAGIC && h->version == SIFT_MPOST_V2_VER)) ||
-		h->flags != 0 || h->reserved != 0 ||
+		(h->flags & ~SIFT_MPOST_HDR_RDEP) != 0 ||
+		((h->flags & SIFT_MPOST_HDR_RDEP) == 0 && h->reserved != 0) ||
 		h->parts_off != sizeof(*h) || h->parts_off > s->len)
+		return false;
+	if ((h->flags & SIFT_MPOST_HDR_RDEP) != 0 &&
+		(h->reserved < sizeof(SiftRdepDirHdr) || (uint64) h->reserved > s->len ||
+		 h->data_off > s->len - h->reserved))
 		return false;
 	if ((uint64) h->nparts > (s->len - h->parts_off) / sizeof(SiftMemberPostPart))
 		return false;
@@ -283,7 +290,18 @@ sift_mpost_check(const SiftScopeSection *s)
 
 	if (!mpost_read_hdr(s, &h, &nb))
 		return false;
-	data_cap = s->len - h.data_off;
+	data_cap = (h.flags & SIFT_MPOST_HDR_RDEP) ? (s->len - h.reserved - h.data_off) : (s->len - h.data_off);
+	if (h.flags & SIFT_MPOST_HDR_RDEP)
+	{
+		char	   *owned = NULL;
+		const char *raw = sift_scope_bytes_view(s, s->len - h.reserved, h.reserved, &owned);
+		const char *err = sift_rdep_validate(raw, h.reserved);
+
+		if (owned != NULL)
+			pfree(owned);
+		if (err != NULL)
+			return false;
+	}
 	for (uint32 i = 0; i < h.nparts; i++)
 	{
 		SiftMemberPostPart p;
@@ -379,6 +397,67 @@ typedef struct SiftMpostStagedHit
 	uint32		gidx;
 } SiftMpostStagedHit;
 
+typedef struct MpostRdepLookupCtx
+{
+	const SiftScopeSection *sec;
+	const SiftMemberPostHdr *hdr;
+	uint64		data_cap;
+	const SiftMemberPostPart *part_hdrs;
+	const SiftMpostLayout *layouts;
+	const bool *part_ok;
+	uint32		nparts;
+	int64		member;
+	uint32	  **grans;
+	uint32	   *gcap;
+	SiftMpostStagedHit **hits;
+	uint32	   *nhits;
+	uint32	   *hcap;
+	bool	   *ok;
+} MpostRdepLookupCtx;
+
+static void
+mpost_rdep_part_cb(void *arg, uint32 pi)
+{
+	MpostRdepLookupCtx *c = (MpostRdepLookupCtx *) arg;
+	uint32		ng = 0;
+	SiftMpostLookupStatus st;
+
+	if (!*c->ok)
+		return;
+	if (pi >= c->nparts)
+	{
+		*c->ok = false;
+		return;
+	}
+	if (!c->part_ok[pi])
+		return;
+	st = mpost_lookup_in_part(c->sec, c->hdr, c->data_cap, &c->part_hdrs[pi],
+							  c->member, c->grans, c->gcap, &ng);
+	if (st == SIFT_MPOST_CORRUPT)
+	{
+		*c->ok = false;
+		return;
+	}
+	if (st == SIFT_MPOST_FOUND)
+	{
+		SIFT_PREAGG_STAT_ADD(dep_postings_decoded, 1);
+		SIFT_PREAGG_STAT_ADD(logical_slices_changed, ng);
+		for (uint32 q = 0; q < ng; q++)
+		{
+			uint32		gidx;
+
+			if (!sift_mpost_local_to_global(&c->layouts[pi], (*c->grans)[q], &gidx))
+			{
+				*c->ok = false;
+				return;
+			}
+			if (*c->nhits == *c->hcap)
+				*c->hits = sift_scope_grow_array(*c->hits, c->hcap, sizeof(**c->hits), "member posting staged hits");
+			(*c->hits)[(*c->nhits)++] = (SiftMpostStagedHit) {c->member, gidx};
+		}
+	}
+}
+
 bool
 sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts,
 						const uint64 *part_ids, uint32 nparts,
@@ -402,10 +481,73 @@ sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *p
 		return true;
 	if (!mpost_read_hdr(&old->member_postings, &h, &nb))
 		return false;
-	data_cap = old->member_postings.len - h.data_off;
+	data_cap = (h.flags & SIFT_MPOST_HDR_RDEP) ? (old->member_postings.len - h.reserved - h.data_off) : (old->member_postings.len - h.data_off);
 	if (nparts > 0)
 		stage_cov = palloc0(nparts * sizeof(*stage_cov));
-	for (uint32 pi = 0; pi < h.nparts && ok; pi++)
+	if ((h.flags & SIFT_MPOST_HDR_RDEP) != 0 && h.nparts > 0)
+	{
+		SiftMemberPostPart *phdrs = palloc_array(SiftMemberPostPart, h.nparts);
+		SiftMpostLayout *layouts = palloc0_array(SiftMpostLayout, h.nparts);
+		bool	   *part_ok = palloc0_array(bool, h.nparts);
+		char	   *rdep_owned = NULL;
+		const char *rdep_raw = sift_scope_bytes_view(&old->member_postings,
+													 old->member_postings.len - h.reserved,
+													 h.reserved, &rdep_owned);
+		MpostRdepLookupCtx rctx = {
+			.sec = &old->member_postings, .hdr = &h, .data_cap = data_cap,
+			.part_hdrs = phdrs, .layouts = layouts, .part_ok = part_ok,
+			.nparts = h.nparts, .grans = &grans, .gcap = &gcap,
+			.hits = &hits, .nhits = &nhits, .hcap = &hcap, .ok = &ok
+		};
+
+		if (sift_rdep_validate(rdep_raw, h.reserved) != NULL)
+			ok = false;
+		for (uint32 pi = 0; pi < h.nparts && ok; pi++)
+		{
+			sift_scope_bytes_read(&old->member_postings, h.parts_off + (uint64) pi * sizeof(phdrs[pi]),
+								  sizeof(phdrs[pi]), &phdrs[pi]);
+			if ((pi > 0 && phdrs[pi].part_id <= prev_pid) ||
+				!mpost_validate_part(&old->member_postings, &h, nb, data_cap, &phdrs[pi]))
+			{
+				ok = false;
+				break;
+			}
+			prev_pid = phdrs[pi].part_id;
+			if (phdrs[pi].flags & SIFT_MPOST_PART_COARSE)
+				continue;
+			sift_mpost_build_layout(phdrs[pi].part_id, parts, part_ids, nparts, &layouts[pi]);
+			if (layouts[pi].ngranules != phdrs[pi].ngranules || layouts[pi].gen_hash != phdrs[pi].part_gen_hash)
+			{
+				if (layouts[pi].spans != NULL)
+				{
+					pfree(layouts[pi].spans);
+					layouts[pi].spans = NULL;
+				}
+				continue;
+			}
+			part_ok[pi] = true;
+			if (stage_cov != NULL)
+				for (uint32 e = 0; e < nparts; e++)
+					if (parts[e].part_gen != 0 && (part_ids != NULL ? part_ids[e] : 0) == phdrs[pi].part_id)
+						stage_cov[e] = true;
+		}
+		for (uint32 mi = 0; mi < nmembers && ok; mi++)
+		{
+			rctx.member = sorted_members[mi];
+			(void) sift_rdep_lookup_i64(rdep_raw, h.reserved, SIFT_RDEP_DOMAIN_SCOPE_MEMBER, 0,
+										sorted_members[mi], mpost_rdep_part_cb, &rctx);
+		}
+		if (rdep_owned != NULL)
+			pfree(rdep_owned);
+		for (uint32 pi = 0; pi < h.nparts; pi++)
+			if (layouts[pi].spans != NULL)
+				pfree(layouts[pi].spans);
+		pfree(part_ok);
+		pfree(layouts);
+		pfree(phdrs);
+	}
+	else
+		for (uint32 pi = 0; pi < h.nparts && ok; pi++)
 	{
 		SiftMemberPostPart p;
 		SiftMpostLayout pl;

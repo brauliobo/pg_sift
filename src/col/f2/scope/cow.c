@@ -213,12 +213,12 @@ write_derived_root(const SiftScopeStorage *storage, int ord, SiftScopeWrite *pac
 	if (!sift_maint_step_can_write_since(sift_f2_step_budget(), cost, true, started))
 		return (SiftManifestScopeRef) {0};
 	const bool	f24 = sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_4;
-	const uint64 compat = SIFT_F21_SCOPE_COW_V2 | SIFT_F23_PAIR_JOURNAL |
+	const uint64 compat = SIFT_F21_SCOPE_COW_V2 | SIFT_F23_PAIR_JOURNAL | SIFT_F24_REVERSE_DEP_POSTINGS |
 		(f24 ? SIFT_F24_SMP2 : 0) |
 		((flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 ? SIFT_F21_L1_MEAS_ONLY : 0) |
 		((flags & SIFT_SMETA_NATIVE_V3) != 0 ? SIFT_F23_SCOPE_NATIVE : 0);
 
-	sift_col_meta_upgrade_minor(rel, f24 ? SIFT_F2_FMT_2_4 : SIFT_F2_FMT_2_3, compat);
+	sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_4, compat);
 	if (gen == 0)
 		gen = sift_manifest_new_gen(rel, 1);
 	sift_scope_cow_write(rel, storage->build, packed, dir);

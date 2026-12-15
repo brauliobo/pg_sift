@@ -29,14 +29,17 @@ Datum
 sift_test_f2_preagg_refresh_stats(PG_FUNCTION_ARGS)
 {
 	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
-	Datum		vals[5] = {
+	Datum		vals[8] = {
 		Int64GetDatum(snap.base_granules_decoded),
 		Int64GetDatum(snap.summary_granules_reused),
 		Int64GetDatum(snap.lookup_exact_matches),
 		Int64GetDatum(snap.summary_only_compaction_merges),
-		Int64GetDatum(snap.payload_bytes_written)
+		Int64GetDatum(snap.payload_bytes_written),
+		Int64GetDatum(snap.dep_postings_decoded),
+		Int64GetDatum(snap.logical_slices_changed),
+		Int64GetDatum(snap.intermediate_cube_remaps)
 	};
-	bool		isnull[5] = {false};
+	bool		isnull[8] = {false};
 	TupleDesc	tupdesc;
 
 	if (PG_GETARG_BOOL(0))

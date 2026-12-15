@@ -145,6 +145,7 @@ typedef struct SiftPairBlockV2
 #define SIFT_MPOST_V2_MAGIC			0x534D5032U	/* "SMP2" */
 #define SIFT_MPOST_V2_VER			2
 #define SIFT_MPOST_BLOCK			256
+#define SIFT_MPOST_HDR_RDEP			(UINT16_C(1) << 0)
 #define SIFT_MPOST_PART_COARSE		(UINT16_C(1) << 0)
 #define SIFT_MPOST_PART_BITMAP		(UINT16_C(1) << 1)
 

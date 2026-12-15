@@ -730,6 +730,40 @@ sift_preagg_v2_copy_granule(SiftPreaggBuild *b, Relation rel, const SiftPreaggPa
 	return complete;
 }
 
+bool
+sift_preagg_v2_put_granule_cells(SiftPreaggBuild *b, int cube, uint32 to,
+								 const void *cells, uint32 ncells, uint8 extra_flags,
+								 const SiftGranuleDesc *gd)
+{
+	MemoryContext old = MemoryContextSwitchTo(b->cx);
+	const SiftPreaggCubeDesc *cd = &b->plan.cube[cube];
+	const uint32 csize = sift_pag_cell_size(cd);
+	const uint64 bytes = (uint64) ncells * csize;
+	const bool	elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
+	const bool	exempt = (b->plan.exempt >> cube) & 1;
+	const uint64 at = b->cells[cube].len;
+	bool		fits;
+
+	if (cube == 0 && gd != NULL)
+		sift_preagg_budget_add_granule(b->budget, gd->data_len, gd->nrows, b->plan.ncols);
+	b->first[cube][to] = b->ncells[cube];
+	if (bytes > 0)
+		sift_part_buf_append(&b->cells[cube], cells, bytes);
+	fits = sift_preagg_v2_cells_fit(b->plan.ncubes, b->plan.cube, b->ng, b->cells, &b->dist, b->ncells[cube] + ncells) &&
+		(exempt ? sift_preagg_v2_exempt_fits(b->budget, bytes) : sift_preagg_v2_fits(b->budget, elements, bytes));
+	if (fits)
+	{
+		sift_preagg_budget_use(b->budget, exempt, elements, bytes);
+		b->ncells[cube] += ncells;
+		b->cube_flags[cube] |= extra_flags & SIFT_PCUBE_NULL_GROUPS;
+	}
+	else
+		b->cells[cube].len = at;
+	b->first[cube][to + 1] = b->ncells[cube];
+	MemoryContextSwitchTo(old);
+	return fits;
+}
+
 /*
  * The cells of the first part are kept as they are; those of the parts after it are kept while the cubes of the joined part stay within the budget of a part (SiftPreaggBudget) over the bytes of
  * its granules so far, as if it had been written whole: a granule a cube leaves out is marked in dir (SIFT_GDESC_PREAGG_SKIP)

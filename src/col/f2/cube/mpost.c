@@ -13,6 +13,7 @@
 #include "col/f2/cube/mpost.h"
 #include "col/f2/cube/part_contrib.h"
 #include "col/f2/cube/wire.h"
+#include "col/f2/rdep.h"
 
 #define MPOST_PART_BUDGET(ng)	Min((uint64) (16U << 20), Max((uint64) 65536, (uint64) (ng) * 512))
 
@@ -360,14 +361,103 @@ sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt, uint64 pool_limit, Si
 		sift_scpool_attach_budget(&w->data, budget);
 }
 
+static bool
+mpost_skip_gran_list(WireCur *cur, bool is_v2)
+{
+	uint64		tag = wire_get_var(cur);
+	bool		is_bitmap;
+	uint64		payload_n;
+
+	if (cur->bad)
+		return false;
+	if (is_v2 && (tag & 1) == 0)
+		return true;
+	is_bitmap = is_v2 ? ((tag & 3) == 3) : ((tag & 1) != 0);
+	payload_n = is_v2 ? (tag >> 2) : (tag >> 1);
+	if (is_bitmap)
+	{
+		uint64		nbytes = (payload_n + 7) / 8;
+
+		if ((uint64) (cur->end - cur->p) < nbytes)
+		{
+			cur->bad = true;
+			return false;
+		}
+		cur->p += nbytes;
+	}
+	else
+	{
+		for (uint64 r = 0; r < payload_n && !cur->bad; r++)
+		{
+			(void) wire_get_var(cur);
+			(void) wire_get_var(cur);
+		}
+	}
+	return !cur->bad;
+}
+
+static void *
+mpost_build_rdep(SiftMpostWriter *w, const SiftScopeSection *dsec, uint64 *rdep_len_out)
+{
+	SiftRdepBuilder rdep;
+	uint64		max_bytes = Min((uint64) (32U << 20), Max((uint64) (256U << 10), dsec->len * 4 + (uint64) w->nparts * 1024));
+	void	   *out;
+
+	*rdep_len_out = 0;
+	if (w->nparts == 0 || w->nblocks == 0)
+		return NULL;
+	sift_rdep_builder_init(&rdep, CurrentMemoryContext, max_bytes);
+	for (uint32 pi = 0; pi < w->nparts && !rdep.overflow; pi++)
+	{
+		const SiftMemberPostPart *p = &w->parts[pi];
+
+		if ((p->flags & SIFT_MPOST_PART_COARSE) || p->block_count == 0)
+			continue;
+		for (uint32 b = 0; b < p->block_count && !rdep.overflow; b++)
+		{
+			const SiftMemberPostBlock *blk = &w->blocks[p->block_first + b];
+			char	   *owned = NULL;
+			const char *raw = sift_scope_bytes_view(dsec, blk->data_off, blk->data_len, &owned);
+			WireCur		cur;
+			int64		cur_mem = blk->first_member;
+
+			wire_cur(&cur, raw, blk->data_len);
+			for (uint16 i = 0; i < blk->nmembers && !cur.bad && !rdep.overflow; i++)
+			{
+				if (i > 0)
+					cur_mem = (int64) ((uint64) cur_mem + wire_get_var(&cur));
+				sift_rdep_add_i64(&rdep, SIFT_RDEP_DOMAIN_SCOPE_MEMBER, 0, cur_mem, pi);
+				if (!mpost_skip_gran_list(&cur, w->use_v2))
+					break;
+			}
+			if (owned != NULL)
+				pfree(owned);
+		}
+	}
+	out = sift_rdep_builder_finish(&rdep, w->nparts, rdep_len_out);
+	sift_rdep_builder_free(&rdep);
+	if (out != NULL && *rdep_len_out > PG_UINT32_MAX)
+	{
+		pfree(out);
+		*rdep_len_out = 0;
+		return NULL;
+	}
+	return out;
+}
+
 void
 sift_mpost_mw_serialize(SiftMpostWriter *w, SiftScopePool *out_pool, SiftScopeSection *out_sec)
 {
 	SiftMemberPostHdr hdr = {0};
+	SiftScopeSection dsec = sift_scpool_section(&w->data);
+	uint64		rdep_len = 0;
+	void	   *rdep_buf = mpost_build_rdep(w, &dsec, &rdep_len);
 
 	hdr.magic = w->use_v2 ? SIFT_MPOST_V2_MAGIC : SIFT_MPOST_MAGIC;
 	hdr.version = w->use_v2 ? SIFT_MPOST_V2_VER : SIFT_MPOST_VER;
+	hdr.flags = rdep_buf != NULL ? SIFT_MPOST_HDR_RDEP : 0;
 	hdr.nparts = w->nparts;
+	hdr.reserved = (uint32) rdep_len;
 	hdr.parts_off = sizeof(hdr);
 	hdr.blocks_off = hdr.parts_off + (uint64) w->nparts * sizeof(SiftMemberPostPart);
 	hdr.data_off = hdr.blocks_off + (uint64) w->nblocks * sizeof(SiftMemberPostBlock);
@@ -377,16 +467,17 @@ sift_mpost_mw_serialize(SiftMpostWriter *w, SiftScopePool *out_pool, SiftScopeSe
 	if (w->nblocks > 0)
 		sift_scpool_append(out_pool, w->blocks, (uint64) w->nblocks * sizeof(SiftMemberPostBlock));
 	if (w->data.len > 0)
-	{
-		SiftScopeSection dsec = sift_scpool_section(&w->data);
-
 		sift_scpool_append_section(out_pool, &dsec, 0, dsec.len);
-	}
 	if ((out_pool->len & 7) != 0)
 	{
 		static const char zeros[8] = {0};
 
 		sift_scpool_append(out_pool, zeros, 8 - (out_pool->len & 7));
+	}
+	if (rdep_buf != NULL)
+	{
+		sift_scpool_append(out_pool, rdep_buf, rdep_len);
+		pfree(rdep_buf);
 	}
 	*out_sec = sift_scpool_section(out_pool);
 }

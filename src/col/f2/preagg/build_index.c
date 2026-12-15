@@ -245,11 +245,11 @@ emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record,
 static void
 write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPartInput *input,
 		   const SiftDictEnc *const *dicts, const SiftGranuleDesc *dir, SiftSecInput sec,
-		   SiftSecInput partials, const SiftPreaggCdDigest *cd_digests,
+		   SiftSecInput partials, SiftSecInput raw_sec, const SiftPreaggCdDigest *cd_digests,
 		   const SiftPartDesc *desc, SiftDerivedRecord record, uint32 ng, uint64 rows, SiftDerivedBuild *build)
 {
 	const bool by_granule = spec->granularity == SIFT_PREAGG_GRANULE;
-	SiftSecInput sections[6] = {sec};
+	SiftSecInput sections[7] = {sec};
 	SiftPartIn in = {.part_id = SIFT_DERIVED_PART_ID, .level = desc->level, .ncols = spec->plan.ncols, .nrows = rows,
 		.ngranules = !by_granule && sec.tag == SEC_PREAGG ? 1 : ng, .sections = sections, .nsections = 1,
 		.granule_rows = input->part->hdr.granule_rows, .inline_extent_cap = -1};
@@ -265,6 +265,8 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 			if (!by_granule && partials.tag == SEC_PREAGG_ROLLUP)
 				record.link.flags |= SIFT_DERIVED_PART_PARTIALS;
 		}
+		if (raw_sec.data != NULL)
+			sections[in.nsections++] = raw_sec;
 		if (cd_digests != NULL || input->dv != NULL)
 		{
 			uint64		cd_len = 0; bool has_cd = false;
@@ -313,7 +315,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 		}
 		write_payload(index, &in, &record, build);
 		if (partials.tag == SEC_LOOKUP_DEPS && partials.data != NULL)
-			sift_lookup_deps_note_written(index);
+			sift_lookup_deps_note_written(index, (((const SiftLookupDepsHdr *) partials.data)->flags & SIFT_LDEP_HDR_HAS_RDEP) != 0);
 	}
 	sift_derived_append(build, &record);
 }
@@ -409,8 +411,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		const uint32 start = g;
 		const SiftDerivedRecord *reuse = NULL;
 		SiftDerivedRecord batch_record = record;
-		SiftSecInput sec = {.tag = SEC_PREAGG};
-		SiftSecInput partials = {.tag = SEC_PREAGG_ROLLUP};
+		SiftSecInput sec = {.tag = SEC_PREAGG}, partials = {.tag = SEC_PREAGG_ROLLUP}, raw_sec = {0};
 		SiftPreaggCdDigest *batch_cd = NULL;
 		SiftPreaggBudget budget = {.slack = SIFT_PAG_BUDGET_SLACK,
 			.cap = has_lookup ? build->budget : batch ? 0 : build->budget / 2};
@@ -551,19 +552,24 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			if (images == NULL && prior.valid && prior.src.preagg != NULL)
 			{
 				const uint32 pslot = sift_derived_payload_slot(&prior.rec, g);
+				const bool	prior_clean = sift_dv_granule_equal(prior.src.dv, prior.src.batch_dv ? pslot : g, input.dv, g) &&
+					sift_preagg_cd_equal(sift_preagg_cd_slot(prior.src.cd, pslot), cur_cd);
 
-				if (sift_dv_granule_equal(prior.src.dv, prior.src.batch_dv ? pslot : g, input.dv, g) &&
-					sift_preagg_cd_equal(sift_preagg_cd_slot(prior.src.cd, pslot), cur_cd) &&
-					(prior.src.lookup == NULL || prior.src.lookup_current ||
-					 sift_derived_list_build_granule_current(lookup, prior.src.lookup, pslot)))
+				if (prior_clean && (prior.src.lookup == NULL || prior.src.lookup_current ||
+					sift_derived_list_build_granule_current(lookup, prior.src.lookup, pslot)))
 				{
 					batch_record.link.flags |= prior.rec.link.flags & SIFT_DERIVED_HAS_WHERE_EXC;
 					SIFT_PREAGG_STAT_ADD(summary_granules_reused, 1);
-					if (lookup != NULL)
-						complete &= sift_derived_list_copy_granule(lookup, prior.src.lookup, prior.src.section, pslot, slot, &dir[g]);
-					else
-						complete &= sift_preagg_v2_copy_granule(pa, index, prior.src.preagg, prior.src.section,
-																pslot, slot, &dir[g], NULL, NULL);
+					complete &= lookup != NULL ?
+						sift_derived_list_copy_granule(lookup, prior.src.lookup, prior.src.section, pslot, slot, &dir[g]) :
+						sift_preagg_v2_copy_granule(pa, index, prior.src.preagg, prior.src.section, pslot, slot, &dir[g], NULL, NULL);
+					copied_rows += dir[g].nrows;
+				}
+				else if (prior_clean && lookup != NULL && prior.src.lookup != NULL && prior.src.lookup->raw_cube != NULL &&
+					sift_derived_list_remap_granule(lookup, prior.src.lookup, pslot, slot, &dir[g]))
+				{
+					batch_record.link.flags |= prior.rec.link.flags & SIFT_DERIVED_HAS_WHERE_EXC;
+					SIFT_PREAGG_STAT_ADD(summary_granules_reused, 1);
 					copied_rows += dir[g].nrows;
 				}
 				else
@@ -596,10 +602,8 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 		}
 		if (sift_maint_step_lock_waiter())
 		{
-			if (lookup != NULL)
-				sift_derived_list_abort(lookup);
-			MemoryContextSwitchTo(outer);
-			MemoryContextReset(batch_cx);
+			if (lookup != NULL) sift_derived_list_abort(lookup);
+			MemoryContextSwitchTo(outer); MemoryContextReset(batch_cx);
 			break;
 		}
 		const bool images_ok = images == NULL || sift_preagg_images_finish(images, spec->image_leaves, dicts);
@@ -607,16 +611,10 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 
 		if (lookup != NULL)
 		{
-			bool		deps_refs = false;
-
+			bool deps_refs = false;
 			sec.tag = SEC_DERIVED_LIST;
-			if (images_ok)
-			{
-				sift_derived_list_set_deps_out(lookup, &partials, &deps_refs);
-				sec.data = sift_derived_list_finish(lookup, g - start, remap_images, &sec.len);
-			}
-			else
-				sift_derived_list_abort(lookup);
+			if (images_ok) { sift_derived_list_set_deps_out(lookup, &partials, &raw_sec, &deps_refs); sec.data = sift_derived_list_finish(lookup, g - start, remap_images, &sec.len); }
+			else sift_derived_list_abort(lookup);
 			batch_record.link.flags |= sift_derived_list_link_flags(sec.data) | (deps_refs ? SIFT_DERIVED_LOOKUP_REFS : 0);
 		}
 		else if (stream != NULL && complete && images_ok)
@@ -645,7 +643,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			batch_record.link.flags |= SIFT_DERIVED_HAS_WHERE_EXC;
 		batch_record.granule = start;
 		if (sink == NULL || !sink->stage(sink->arg, sec.data, (SiftPreaggRange) {.first = start, .ngranules = by_granule ? g - start : 1, .granule_rows = part->hdr.granule_rows, .flags = batch_record.link.flags, .rows = rows, .len = sec.len}))
-			write_cube(index, spec, &input, dicts, dir, sec, partials, batch_cd, desc, batch_record, g - start, rows, build);
+			write_cube(index, spec, &input, dicts, dir, sec, partials, raw_sec, batch_cd, desc, batch_record, g - start, rows, build);
 		sift_derived_progress_rows(build, decoded_rows);
 		sift_derived_progress_copied(build, copied_rows);
 		MemoryContextSwitchTo(outer);

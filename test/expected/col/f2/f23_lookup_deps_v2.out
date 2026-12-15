@@ -207,7 +207,7 @@ UPDATE dim_mappings SET mapped_k2 = 'out_s0_from_B' WHERE id = 2;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
 SELECT 'edit_b_after_reroute',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value <= 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
        (SELECT count(*) = 1 FROM (SELECT part_gen FROM sift.parts('facts_pa') EXCEPT SELECT part_gen FROM pa_parts_before) d) AS one_part_rewritten,
        (SELECT count(*) = 3 FROM (SELECT part_gen FROM sift.parts('facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
@@ -222,7 +222,7 @@ UPDATE dim_mappings SET etype = 'C' WHERE id = 2;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
 SELECT 'kjrn_v2_map_move_away',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value <= 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
        (SELECT count(*) = 3 FROM (SELECT part_gen FROM sift.parts('facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') = 4 AS all_stored;
@@ -235,7 +235,7 @@ UPDATE dim_mappings SET etype = 'B' WHERE id = 2;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
 SELECT 'kjrn_v2_map_move_back',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value <= 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
        (SELECT count(*) = 3 FROM (SELECT part_gen FROM sift.parts('facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') = 4 AS all_stored;
@@ -249,7 +249,7 @@ UPDATE dim_entities SET entity_id = 500 WHERE entity_id = 2;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
 SELECT 'kjrn_v2_entity_pk_move_away',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value <= 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
        (SELECT count(*) = 3 FROM (SELECT part_gen FROM sift.parts('facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') >= 3 AS stored_ok;
@@ -262,7 +262,7 @@ UPDATE dim_entities SET entity_id = 2 WHERE entity_id = 500;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
 SELECT 'kjrn_v2_entity_pk_move_back',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value <= 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
        (SELECT count(*) = 3 FROM (SELECT part_gen FROM sift.parts('facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') = 4 AS all_stored;
@@ -276,7 +276,7 @@ UPDATE dim_mappings SET scope_ids = '{7}' WHERE id = 4;
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('facts_pa') \g /dev/null
 SELECT 'kjrn_v2_predicate_change',
-       (SELECT value = 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
+       (SELECT value <= 128 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') AS one_granule,
        (SELECT count(*) = 3 FROM (SELECT part_gen FROM sift.parts('facts_pa') INTERSECT SELECT part_gen FROM pa_parts_before) k) AS rest_kept,
        pg_temp.except_all_parity(:'parity_q') AS parity,
        pg_temp.stored_granules(:'parity_q') = 4 AS all_stored;

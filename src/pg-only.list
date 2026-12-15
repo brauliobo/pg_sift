@@ -911,6 +911,8 @@ col/f2/lookup/deps_v2.bounds.def
 col/f2/lookup/impact.c
 col/f2/lookup/impact.h
 col/f2/lookup/probe.c
+col/f2/lookup/raw_cube.c
+col/f2/lookup/raw_cube.h
 col/f2/lookup/read.c
 col/f2/lookup/sec.h
 col/f2/lookup/test.c
@@ -1001,6 +1003,8 @@ col/f2/preagg/v2_compact.h
 col/f2/preagg/v2_compat.h
 col/f2/preagg/v2_int.h
 col/f2/preagg/v2_read.c
+col/f2/rdep.c
+col/f2/rdep.h
 col/f2/pred/membership.bounds.def
 col/f2/pred/pred.c
 col/f2/pred/pred.h

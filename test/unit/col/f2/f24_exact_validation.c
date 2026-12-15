@@ -269,7 +269,7 @@ test_ldep_validation(void)
 	pfree(gbuf.fks);
 	pfree(gbuf.maps);
 
-	sec = sift_deps_sec_serialize(&dlh, dep_bits, spans, ref_buf, 2, &dlen, &has_refs);
+	sec = sift_deps_sec_serialize(&dlh, dep_bits, spans, ref_buf, 2, NULL, &dlen, &has_refs);
 	SIFT_CHECK(sec != NULL && dlen >= sizeof(SiftLookupDepsHdr) + 2 * sizeof(SiftLookupDepsSlot));
 	SIFT_CHECK(has_refs);
 	SIFT_CHECK(sift_deps_sec_validate(sec, dlen, 2) == NULL);

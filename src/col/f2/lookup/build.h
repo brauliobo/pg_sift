@@ -47,11 +47,13 @@ extern bool sift_derived_list_part_current(const SiftListLookupSource *source, i
 extern uint64 sift_derived_list_used(const SiftDerivedListBuild *b);
 extern bool sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src, const char *section,
 										   uint32 g, uint32 slot, const SiftGranuleDesc *gd);
+extern bool sift_derived_list_remap_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src,
+											uint32 g, uint32 slot, const SiftGranuleDesc *gd);
 extern void sift_derived_list_use_cubes(SiftDerivedListBuild *b, const SiftPreaggPart *pp);
 extern bool sift_derived_list_matches_view(const SiftDerivedListPart *part, const SiftDerivedListBuildView *view);
 extern void sift_derived_list_skip_granule(SiftDerivedListBuild *b, uint32 g);
 extern bool sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes, const bool *selected);
-extern void sift_derived_list_set_deps_out(SiftDerivedListBuild *b, SiftSecInput *deps_sec, bool *deps_has_refs);
+extern void sift_derived_list_set_deps_out(SiftDerivedListBuild *b, SiftSecInput *deps_sec, SiftSecInput *raw_sec, bool *deps_has_refs);
 extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *const *images, uint64 *len);
 extern void sift_derived_list_abort(SiftDerivedListBuild *b);
 

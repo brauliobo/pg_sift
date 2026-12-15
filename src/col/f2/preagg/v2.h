@@ -955,6 +955,9 @@ typedef struct SiftPreaggPart
 typedef bool (*SiftPreaggCopyKey)(void *arg, int leaf, int64 *key);
 extern bool sift_preagg_v2_copy_granule(SiftPreaggBuild *build, Relation rel, const SiftPreaggPart *src, const char *section,
 										uint32 from, uint32 to, const SiftGranuleDesc *gd, SiftPreaggCopyKey map_key, void *arg);
+extern bool sift_preagg_v2_put_granule_cells(SiftPreaggBuild *b, int cube, uint32 to,
+											 const void *cells, uint32 ncells, uint8 extra_flags,
+											 const SiftGranuleDesc *gd);
 
 extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
 

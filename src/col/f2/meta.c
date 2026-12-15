@@ -677,7 +677,7 @@ static void
 build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)
 {
 	SiftColMetaPageData *m;
-	const uint16 minor = sift_am_is_derived(am) ? SIFT_FORMAT2_MINOR : sift_new_relation_format_minor();
+	const uint16 minor = sift_am_is_derived(am) ? Max(SIFT_F2_FMT_2_3, sift_new_relation_format_minor()) : sift_new_relation_format_minor();
 	bool		tail_backed = true;
 	BlockNumber high_water = (BlockNumber) ((uint64) SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS);
 

@@ -5,6 +5,7 @@
 #include "access/attnum.h"
 #include "col/api/journal.h"
 #include "col/f2/lookup/sec.h"
+#include "col/f2/rdep.h"
 
 #define SIFT_LOOKUP_DEPS_MAGIC		UINT32_C(0x5045444C)	/* "LDEP" */
 #define SIFT_LOOKUP_DEPS_VERSION	1
@@ -12,6 +13,7 @@
 
 #define SIFT_LDEP_HDR_BYPASS_ONLY	UINT16_C(1)
 #define SIFT_LDEP_HDR_HAS_REFS		UINT16_C(2)
+#define SIFT_LDEP_HDR_HAS_RDEP		UINT16_C(4)
 
 #define SIFT_LDEP_CODEC_NONE		UINT16_C(0)
 #define SIFT_LDEP_CODEC_FIXED64		UINT16_C(1)
@@ -123,8 +125,117 @@ extern bool sift_lookup_deps_pruned(const SiftDerivedListPart *dlp, uint32 g,
 
 /* Check whether a sorted int64 array intersects a sorted SiftConnKeys set. */
 extern bool sift_i64_sets_intersect(const uint8 *a, uint32 na, const SiftConnKeys *b);
+
+static inline void
+ldep_pack_bits(uint8 *dst, uint64 bit_pos, uint8 bw, uint64 val)
+{
+	uint64		byte_idx = bit_pos >> 3;
+	uint32		bit_off = (uint32) (bit_pos & 7);
+	uint32		rem = bw;
+
+	while (rem > 0)
+	{
+		uint32		take = Min(rem, 8U - bit_off);
+		uint8		chunk = (uint8) (val & ((1U << take) - 1U));
+
+		dst[byte_idx++] |= (uint8) (chunk << bit_off);
+		val >>= take;
+		rem -= take;
+		bit_off = 0;
+	}
+}
+
+static inline uint64
+ldep_unpack_bits(const uint8 *src, uint64 bit_pos, uint8 bw)
+{
+	uint64		byte_idx = bit_pos >> 3;
+	uint32		bit_off = (uint32) (bit_pos & 7);
+	uint32		rem = bw;
+	uint32		shift = 0;
+	uint64		out = 0;
+
+	while (rem > 0)
+	{
+		uint32		take = Min(rem, 8U - bit_off);
+		uint64		chunk = (uint64) ((src[byte_idx++] >> bit_off) & ((1U << take) - 1U));
+
+		out |= chunk << shift;
+		shift += take;
+		rem -= take;
+		bit_off = 0;
+	}
+	return out;
+}
+
+static inline int64
+load_packed_fk(const uint8 *p, int64 fk_min, uint8 bw, uint32 idx)
+{
+	return (int64) ((uint64) fk_min + (bw == 0 ? 0 : ldep_unpack_bits(p + 1, (uint64) idx * bw, bw)));
+}
+
+static inline uint8
+ldep_fk_bit_width(int64 fk_min, int64 fk_max)
+{
+	uint64		span = (uint64) fk_max - (uint64) fk_min;
+
+	return span == 0 ? 0 : (uint8) (64 - __builtin_clzll(span));
+}
+
+static inline uint64
+ldep_packed_bytes(uint32 nfks, uint8 bw)
+{
+	return 1 + ((uint64) nfks * bw + 7) / 8;
+}
+
 /* Check whether a base + bit-packed offset entity set intersects a sorted SiftConnKeys set. */
-extern bool sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const SiftConnKeys *b);
+static inline bool
+sift_i64_packed_sets_intersect(const uint8 *p, int64 fk_min, uint32 na, const SiftConnKeys *b)
+{
+	uint8		bw;
+	uint32		i = 0;
+	uint32		j = 0;
+
+	if (na == 0 || b->n == 0)
+		return false;
+	bw = p[0];
+	if (load_packed_fk(p, fk_min, bw, na - 1) < b->keys[0] ||
+		b->keys[b->n - 1] < load_packed_fk(p, fk_min, bw, 0))
+		return false;
+	if (b->n <= 8 && na > 32)
+	{
+		for (uint32 k = 0; k < b->n; k++)
+		{
+			int64		target = b->keys[k];
+			uint32		l = 0;
+			uint32		r = na;
+
+			while (l < r)
+			{
+				uint32		m = l + (r - l) / 2;
+
+				if (load_packed_fk(p, fk_min, bw, m) < target)
+					l = m + 1;
+				else
+					r = m;
+			}
+			if (l < na && load_packed_fk(p, fk_min, bw, l) == target)
+				return true;
+		}
+		return false;
+	}
+	while (i < na && j < b->n)
+	{
+		int64		av = load_packed_fk(p, fk_min, bw, i);
+
+		if (av == b->keys[j])
+			return true;
+		if (av < b->keys[j])
+			i++;
+		else
+			j++;
+	}
+	return false;
+}
 
 /* Builder for compact per-granule dependency sets (entity IDs + composite mapping key hashes). */
 typedef struct SiftGranDepsBuf
@@ -159,13 +270,23 @@ extern void *sift_deps_sec_serialize_ver(const SiftDerivedListHdr *h, const uint
 										 uint32 ng, uint16 version, uint64 *len_out, bool *has_refs_out);
 extern void *sift_deps_sec_serialize(const SiftDerivedListHdr *h, const uint8 *dependent,
 									 const SiftDerivedListRefSpan *ref_spans, const char *ref_data,
-									 uint32 ng, uint64 *len_out, bool *has_refs_out);
+									 uint32 ng, SiftRdepBuilder *rdep,
+									 uint64 *len_out, bool *has_refs_out);
 extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, int64 map_hash);
 extern bool sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
 								struct SiftDerivedListCache *cache, uint32 spec_sig,
+								SiftRdepBuilder *rdep, uint32 dst_slot,
 								SiftPartBuf *dst_refs, uint64 ref_cap,
 								SiftDerivedListRefSpan *slot_span);
 extern bool sift_lookup_deps_has_slot_refs(const SiftDerivedListPart *dlp, uint32 g);
-extern void sift_lookup_deps_note_written(Relation index);
+extern void sift_lookup_deps_note_written(Relation index, bool has_rdep);
+extern bool sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint32 ng,
+											const SiftLookupDirtyView *dirty,
+											uint8 **dirty_bm_out, uint32 *nchanged_out);
+extern bool sift_lookup_granule_current_rdep(const SiftDerivedListPart *src, uint32 g,
+											 struct SiftDerivedListCache *cache);
+extern bool sift_lookup_refs_current_rdep(const SiftDerivedListPart *src,
+										  struct SiftDerivedListCache *cache,
+										  bool require_same_route);
 
 #endif

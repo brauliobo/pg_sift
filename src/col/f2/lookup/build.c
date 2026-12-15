@@ -5,10 +5,12 @@
 #include "utils/snapmgr.h"
 
 #include "col/api/rel.h"
+#include "col/f2/journal.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/preagg/stats_test.h"
 #include "col/f2/lookup/cache.h"
 #include "col/f2/lookup/deps.h"
+#include "col/f2/lookup/raw_cube.h"
 #include "col/f2/preagg/elem.h"
 #include "col/f2/preagg/image.h"
 #include "col/f2/preagg/v2_int.h"
@@ -57,24 +59,24 @@ struct SiftDerivedListBuild
 	SiftPartBuf refs;
 	uint64		ref_cap;
 	uint32		spec_sig;
+	uint64		spec64;
+	SiftRdepBuilder rdep;
+	SiftLookupRawCubeBuild *raw_cube;
+	const SiftPreaggPlan *raw_plan;
+	uint32		raw_ng;
+	uint64		raw_cap;
 	SiftSecInput *deps_sec_out;
+	SiftSecInput *raw_sec_out;
 	bool	   *deps_has_refs_out;
 };
 
-static uint32
-dict_key_hash(const void *key, Size size)
-{
-	return ((const DictKey *) key)->hash;
-}
+static uint32 dict_key_hash(const void *key, Size size) { return ((const DictKey *) key)->hash; }
 
 static int
 dict_key_cmp(const void *left, const void *right, Size size)
 {
-	const DictKey *a = left,
-			   *b = right;
-
-	if (a->len != b->len)
-		return a->len < b->len ? -1 : 1;
+	const DictKey *a = left, *b = right;
+	if (a->len != b->len) return a->len < b->len ? -1 : 1;
 	return a->len == 0 ? 0 : memcmp(a->p, b->p, a->len);
 }
 
@@ -120,32 +122,6 @@ prepare_view(Relation index, const SiftListLookupSource *binding)
 	if (view.snapshot)
 		view.cx = parent;
 	return view;
-}
-
-void
-sift_derived_list_view_end(SiftDerivedListBuildView *view)
-{
-	if (!view)
-		return;
-	if (view->cache)
-	{
-		sift_derived_cache_close(view->cache, view->cache->published ? NoLock : AccessShareLock);
-		view->cache = NULL;
-	}
-	if (view->owns_snapshot)
-	{
-		UnregisterSnapshot(view->snapshot);
-		if (view->probe != NULL)
-			pfree((void *) view->probe);
-	}
-	view->probe = NULL;
-	view->probe_bytes = 0;
-	if (view->where)
-		pfree(view->where);
-	view->where = NULL;
-	view->snapshot = NULL;
-	view->owns_snapshot = false;
-	view->cache_failed = false;
 }
 
 SiftDerivedListBuildView
@@ -265,6 +241,7 @@ begin(const SiftListLookupSource *source, int ncols, SiftDerivedListBuildView *v
 	b->part_id = ++cache->next_part_id;
 	b->h = cache->h;
 	b->spec_sig = sift_lookup_spec_sig(b->h.lk_attr_attnum, b->h.lk_key_attnum[0], b->h.lk_key_attnum[1]);
+	b->spec64 = sift_kj_make_spec(b->h.lk_attr_attnum, b->h.lk_key_attnum[0], b->h.lk_key_attnum[1]);
 	b->schema = source->schema;
 	b->ncols = ncols;
 	for (int i = 0; i < b->h.n_out; i++)
@@ -315,6 +292,9 @@ sift_derived_list_begin_on_view(const SiftListLookupSource *source, const SiftPr
 		b->dependent = palloc0(sift_derived_list_dependency_bytes(ng));
 		b->ref_spans = palloc0_array(SiftDerivedListRefSpan, ng);
 		b->ref_cap = Min(DERIVED_REF_BYTES, cap / 4);
+		sift_rdep_builder_init(&b->rdep, b->cx, b->ref_cap * 2);
+		b->raw_plan = plan; b->raw_ng = ng; b->raw_cap = cap / 2;
+		b->raw_cube = sift_lookup_raw_begin(b->cx, plan, &b->h, ng, cap / 2, false);
 	}
 	b->budget = (SiftPreaggBudget) {.slack = SIFT_PAG_BUDGET_SLACK,.cap = cap};
 	b->pa = sift_preagg_v2_begin(&definition, ng, &b->budget);
@@ -388,7 +368,7 @@ typedef struct LookupRefs
 } LookupRefs;
 
 static void
-remember_ref(SiftDerivedListBuild *b, LookupRefs *refs, int64 fk, const SiftDerivedLookupKey *key, const SiftDerivedLookupEntry *entry)
+remember_ref(SiftDerivedListBuild *b, uint32 g, LookupRefs *refs, int64 fk, const SiftDerivedLookupKey *key, const SiftDerivedLookupEntry *entry)
 {
 	SiftDerivedListRef ref = {.fk = fk};
 	uint64		bytes = sizeof(ref);
@@ -433,15 +413,21 @@ remember_ref(SiftDerivedListBuild *b, LookupRefs *refs, int64 fk, const SiftDeri
 		saved->key.p = copy;
 		sift_part_buf_append(&refs->gran_refs, copy, bytes);
 		sift_gran_deps_add_fk(&refs->deps, fk);
+		sift_rdep_add_i64(&b->rdep, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, b->spec64, fk, g);
 		if (key->p[0] != NULL)
-			sift_gran_deps_add_map(&refs->deps,
-				(int64) sift_map_key_hash(b->spec_sig, key->p[0], key->len[0],
-										  key->p[1], key->len[1], key->p[2], key->len[2]));
+		{
+			uint64		mh = sift_map_key_hash(b->spec_sig, key->p[0], key->len[0],
+											   key->p[1], key->len[1], key->p[2], key->len[2]);
+
+			sift_gran_deps_add_map(&refs->deps, (int64) mh);
+			sift_rdep_add_composite(&b->rdep, SIFT_RDEP_DOMAIN_LOOKUP_MAP, b->spec64, mh,
+									key->p[0], key->len[0], key->p[1], key->len[1], key->p[2], key->len[2], g);
+		}
 	}
 }
 
 static bool
-derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const *dicts, int nrows, const bool *selected, SiftColIn *out, bool *dependent, LookupRefs *refs)
+derive(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, const SiftDictEnc *const *dicts, int nrows, const bool *selected, SiftColIn *out, bool *dependent, LookupRefs *refs)
 {
 	SiftDerivedListCache *c = b->cache;
 	const SiftColIn *fk = &cols[c->r.fk];
@@ -491,7 +477,7 @@ derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const 
 			if (entry && entry->invalid)
 				return false;
 			if (refs->complete && !bypass && !fk_null && key.p[1] != NULL && (!c->r.key[1] || key.p[2] != NULL))
-				remember_ref(b, refs, fk->i[row], &key, entry);
+				remember_ref(b, g, refs, fk->i[row], &key, entry);
 			if (!bypass && entry && entry != &scratch)
 			{
 				if (entry->dict_gen != b->part_id)
@@ -614,63 +600,10 @@ copy_key(void *arg, int leaf, int64 *key)
 bool
 sift_derived_list_build_granule_current(SiftDerivedListBuild *b, const SiftDerivedListPart *src, uint32 g)
 {
-	const bool unchanged = !sift_derived_list_granule_dependent(src, g) || sift_derived_list_refs_match(src, g, b->cache, NULL);
+	const bool	unchanged = sift_lookup_granule_current_rdep(src, g, b->cache);
 
-	if (unchanged)
-		SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
 	MemoryContextReset(b->cache->scratch_cx);
 	return unchanged;
-}
-
-bool
-sift_derived_list_part_current(const SiftListLookupSource *source, int ncols,
-							   SiftDerivedListBuildView *view, const SiftDerivedListPart *src,
-							   struct SiftJournalVerdict *verdict, bool *stamps_current)
-{
-	SiftDerivedListCache *cache;
-
-	*stamps_current = false;
-	if (view == NULL || view->snapshot == NULL || !sift_derived_list_matches_view(src, view))
-		return false;
-	if (sift_derived_list_stamps_current(verdict, src, view->snapshot))
-	{
-		*stamps_current = true;
-		return true;
-	}
-	if (view->cache_failed)
-		return false;
-	if (view->cache != NULL && view->cache->ncols == ncols)
-		cache = view->cache;
-	else
-	{
-		cache = sift_derived_cache_open(source, ncols, view, NULL, view->cx ? view->cx : CurrentMemoryContext, NULL);
-		if (cache == NULL)
-		{
-			view->cache_failed = true;
-			return false;
-		}
-		if (view->cache == NULL)
-			view->cache = cache;
-	}
-	return sift_derived_list_refs_current(src, cache, true);
-}
-
-bool
-sift_derived_list_refs_current(const SiftDerivedListPart *src, SiftDerivedListCache *cache, bool require_same_route)
-{
-	for (uint32 g = 0; g < src->preagg->hdr.ngranules; g++)
-	{
-		bool		route_changed = false;
-		const bool unchanged = !sift_derived_list_granule_dependent(src, g) ||
-			sift_derived_list_refs_match(src, g, cache, require_same_route ? &route_changed : NULL);
-
-		if (unchanged && !route_changed)
-			SIFT_PREAGG_STAT_ADD(lookup_exact_matches, 1);
-		MemoryContextReset(cache->scratch_cx);
-		if (!unchanged || (require_same_route && route_changed))
-			return false;
-	}
-	return true;
 }
 
 uint64
@@ -692,11 +625,103 @@ sift_derived_list_copy_granule(SiftDerivedListBuild *b, const SiftDerivedListPar
 	{
 		MemoryContext old = MemoryContextSwitchTo(b->cx);
 
-		sift_deps_copy_slot(src, g, b->cache, b->spec_sig, &b->refs, b->ref_cap, &b->ref_spans[slot]);
+		sift_deps_copy_slot(src, g, b->cache, b->spec_sig, &b->rdep, slot, &b->refs, b->ref_cap, &b->ref_spans[slot]);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(b->cache->scratch_cx);
 	}
+	if (slot == 0 && b->raw_cube == NULL && src->raw_cube != NULL && b->raw_plan != NULL)
+		b->raw_cube = sift_lookup_raw_begin(b->cx, b->raw_plan, &b->h, b->raw_ng, b->raw_cap, true);
+	if (b->raw_cube != NULL)
+		(void) sift_lookup_raw_copy_granule(b->raw_cube, src, g, slot, gd);
 	return !b->skip && sift_preagg_v2_copy_granule(b->pa, src->source, src->preagg, section, g, slot, gd, copy_key, &copy);
+}
+
+static void
+commit_granule_refs(SiftDerivedListBuild *b, uint32 g, LookupRefs *refs, bool *dependent)
+{
+	if (refs->seen == NULL || !refs->complete)
+		return;
+	if (refs->gran_refs.len == 0)
+		*dependent = false;
+	else
+	{
+		SiftDerivedGranDeps deps_hdr;
+		uint64		deps_bytes = sift_gran_deps_finish(&refs->deps, &deps_hdr);
+		uint64		total = deps_bytes + refs->gran_refs.len;
+
+		*dependent = true;
+		if (b->refs.len + total <= b->ref_cap)
+		{
+			MemoryContext cur = MemoryContextSwitchTo(b->cx);
+			uint64		start = b->refs.len;
+
+			sift_part_buf_append(&b->refs, &deps_hdr, sizeof(deps_hdr));
+			if (deps_hdr.n_fks > 0)
+				sift_part_buf_append(&b->refs, refs->deps.fks, (uint64) deps_hdr.n_fks * sizeof(int64));
+			if (deps_hdr.n_maps > 0)
+				sift_part_buf_append(&b->refs, refs->deps.maps, (uint64) deps_hdr.n_maps * sizeof(int64));
+			sift_part_buf_append(&b->refs, refs->gran_refs.data, refs->gran_refs.len);
+			b->ref_spans[g] = (SiftDerivedListRefSpan) {start, total};
+			MemoryContextSwitchTo(cur);
+		}
+	}
+}
+
+typedef struct RemapRefCtx { SiftDerivedListBuild *b; LookupRefs *refs; } RemapRefCtx;
+
+static bool
+remap_intern_cb(void *arg, int out_idx, const char *p, uint32 len, uint32 hash, uint32 *code_out)
+{
+	return dict_intern((SiftDerivedListBuild *) arg, out_idx, p, len, hash, code_out);
+}
+
+static void
+remap_note_ref_cb(void *arg, uint32 slot, int64 fk,
+				  const char *p0, uint32 len0, const char *p1, uint32 len1, const char *p2, uint32 len2,
+				  const char *o0, uint32 olen0, const char *o1, uint32 olen1)
+{
+	RemapRefCtx *c = (RemapRefCtx *) arg;
+	SiftDerivedLookupKey key = {.p = {p0, p1, p2}, .len = {len0, len1, len2}};
+	SiftDerivedLookupEntry ent = {0};
+	SiftDerivedStr *s0 = NULL, *s1 = NULL;
+
+	if (o0 != NULL) { s0 = palloc(sift_derived_str_size(olen0)); s0->len = olen0; memcpy(s0->data, o0, olen0); s0->data[olen0] = '\0'; ent.out[0] = s0; }
+	if (o1 != NULL) { s1 = palloc(sift_derived_str_size(olen1)); s1->len = olen1; memcpy(s1->data, o1, olen1); s1->data[olen1] = '\0'; ent.out[1] = s1; }
+	if (c->refs->complete)
+		remember_ref(c->b, slot, c->refs, fk, &key, (s0 != NULL || s1 != NULL) ? &ent : NULL);
+}
+
+bool
+sift_derived_list_remap_granule(SiftDerivedListBuild *b, const SiftDerivedListPart *src,
+								uint32 g, uint32 slot, const SiftGranuleDesc *gd)
+{
+	MemoryContext old;
+	LookupRefs	refs = {0};
+	RemapRefCtx rctx;
+	bool		dependent = false;
+	bool		ok;
+
+	if (!b || b->skip || !b->pa || !src || !src->raw_cube)
+		return false;
+	if (slot == 0 && b->raw_cube == NULL && b->raw_plan != NULL)
+		b->raw_cube = sift_lookup_raw_begin(b->cx, b->raw_plan, &b->h, b->raw_ng, b->raw_cap, true);
+	old = MemoryContextSwitchTo(b->granule);
+	if (b->ref_spans != NULL)
+		refs = (LookupRefs) {.seen = dict_hash_create(b->granule), .complete = true};
+	rctx = (RemapRefCtx) {.b = b, .refs = &refs};
+	ok = sift_lookup_raw_remap_granule(b->pa, b->raw_cube, src, g, slot, gd, b->cache,
+									   remap_intern_cb, b,
+									   refs.seen != NULL ? remap_note_ref_cb : NULL, &rctx, &dependent);
+	if (ok)
+	{
+		commit_granule_refs(b, slot, &refs, &dependent);
+		if (dependent)
+			mark_dependent(b, slot);
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(b->granule);
+	MemoryContextReset(b->cache->scratch_cx);
+	return ok;
 }
 
 void
@@ -736,35 +761,10 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 		memcpy(adict, dicts, b->ncols * sizeof(*adict));
 	if (b->ref_spans != NULL)
 		refs = (LookupRefs) {.seen = dict_hash_create(b->granule),.complete = true};
-	derived = derive(b, cols, adict, nrows, selected, all + b->ncols, &dependent, &refs);
+	derived = derive(b, g, cols, adict, nrows, selected, all + b->ncols, &dependent, &refs);
 	MemoryContextReset(b->cache->scratch_cx);
-	if (refs.seen != NULL && derived && refs.complete)
-	{
-		if (refs.gran_refs.len == 0)
-			dependent = false;
-		else
-		{
-			SiftDerivedGranDeps deps_hdr;
-			uint64		deps_bytes = sift_gran_deps_finish(&refs.deps, &deps_hdr);
-			uint64		total = deps_bytes + refs.gran_refs.len;
-
-			dependent = true;
-			if (b->refs.len + total <= b->ref_cap)
-			{
-				MemoryContext cur = MemoryContextSwitchTo(b->cx);
-				uint64		start = b->refs.len;
-
-				sift_part_buf_append(&b->refs, &deps_hdr, sizeof(deps_hdr));
-				if (deps_hdr.n_fks > 0)
-					sift_part_buf_append(&b->refs, refs.deps.fks, (uint64) deps_hdr.n_fks * sizeof(int64));
-				if (deps_hdr.n_maps > 0)
-					sift_part_buf_append(&b->refs, refs.deps.maps, (uint64) deps_hdr.n_maps * sizeof(int64));
-				sift_part_buf_append(&b->refs, refs.gran_refs.data, refs.gran_refs.len);
-				b->ref_spans[g] = (SiftDerivedListRefSpan) {start, total};
-				MemoryContextSwitchTo(cur);
-			}
-		}
-	}
+	if (derived)
+		commit_granule_refs(b, g, &refs, &dependent);
 	if (dependent || !derived)
 		mark_dependent(b, g);
 	if (!derived)
@@ -798,10 +798,12 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	if (b->pa && !b->skip)
 	{
 		const uint32 *off = cols[r->group].eoff;
+		const uint64 gbytes = Max(bytes, (uint64) (off[nrows] - off[0]) * DERIVED_ELEMENT_BYTES);
 
 		sift_preagg_v2_grow(b->pa, g + 1);
-		complete = sift_preagg_v2_add_selected(b->pa, g, all, nrows, adict, selected,
-								   Max(bytes, (uint64) (off[nrows] - off[0]) * DERIVED_ELEMENT_BYTES));
+		complete = sift_preagg_v2_add_selected(b->pa, g, all, nrows, adict, selected, gbytes);
+		if (complete && b->raw_cube != NULL)
+			(void) sift_lookup_raw_add(b->raw_cube, g, cols, adict, nrows, selected, gbytes);
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(b->granule);
@@ -811,37 +813,23 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 static int
 dict_cmp(const void *a, const void *b)
 {
-	const DictEntry *x = *(DictEntry *const *) a,
-			   *y = *(DictEntry *const *) b;
-	uint32		mlen = Min(x->key.len, y->key.len);
-	int			cmp = mlen ? memcmp(x->key.p, y->key.p, mlen) : 0;
-
-	if (cmp != 0)
-		return cmp;
-	return (x->key.len > y->key.len) - (x->key.len < y->key.len);
+	const DictEntry *x = *(DictEntry *const *) a, *y = *(DictEntry *const *) b;
+	uint32 mlen = Min(x->key.len, y->key.len);
+	int cmp = mlen ? memcmp(x->key.p, y->key.p, mlen) : 0;
+	return cmp != 0 ? cmp : (x->key.len > y->key.len) - (x->key.len < y->key.len);
 }
 
 static uint32 *
 put_dict(SiftPartBuf *dict, SiftPartBuf *out)
 {
-	uint32		n = dict->len / sizeof(DictEntry *);
+	uint32 n = dict->len / sizeof(DictEntry *), off = 0;
 	DictEntry **entries = (DictEntry **) dict->data;
-	uint32	   *rank = palloc_array(uint32, Max(n, 1));
-	uint32		off = 0;
-
-	if (n > 1)
-		qsort(entries, n, sizeof(*entries), dict_cmp);
+	uint32 *rank = palloc_array(uint32, Max(n, 1));
+	if (n > 1) qsort(entries, n, sizeof(*entries), dict_cmp);
 	sift_part_buf_append(out, &n, sizeof(n));
 	sift_part_buf_append(out, &off, sizeof(off));
-	for (uint32 i = 0; i < n; i++)
-	{
-		off += entries[i]->key.len;
-		rank[entries[i]->code] = i;
-		sift_part_buf_append(out, &off, sizeof(off));
-	}
-	for (uint32 i = 0; i < n; i++)
-		if (entries[i]->key.len > 0)
-			sift_part_buf_append(out, entries[i]->key.p, entries[i]->key.len);
+	for (uint32 i = 0; i < n; i++) { off += entries[i]->key.len; rank[entries[i]->code] = i; sift_part_buf_append(out, &off, sizeof(off)); }
+	for (uint32 i = 0; i < n; i++) if (entries[i]->key.len > 0) sift_part_buf_append(out, entries[i]->key.p, entries[i]->key.len);
 	return rank;
 }
 
@@ -903,23 +891,17 @@ virtualize(SiftDerivedListBuild *b, uint32 ng, uint32 **rank)
 static void
 close_build(SiftDerivedListBuild *b, LOCKMODE lock)
 {
-	if (!b)
-		return;
-	if (b->owns_cache)
-		sift_derived_cache_close(b->cache, lock);
+	if (!b) return;
+	if (b->owns_cache) sift_derived_cache_close(b->cache, lock);
 	MemoryContextDelete(b->cx);
 }
 
-void
-sift_derived_list_abort(SiftDerivedListBuild *b)
-{
-	close_build(b, AccessShareLock);
-}
+void sift_derived_list_abort(SiftDerivedListBuild *b) { close_build(b, AccessShareLock); }
 
 void
-sift_derived_list_set_deps_out(SiftDerivedListBuild *b, SiftSecInput *deps_sec, bool *deps_has_refs)
+sift_derived_list_set_deps_out(SiftDerivedListBuild *b, SiftSecInput *deps_sec, SiftSecInput *raw_sec, bool *deps_has_refs)
 {
-	if (b != NULL) { b->deps_sec_out = deps_sec; b->deps_has_refs_out = deps_has_refs; }
+	if (b != NULL) { b->deps_sec_out = deps_sec; b->raw_sec_out = raw_sec; b->deps_has_refs_out = deps_has_refs; }
 }
 
 void *
@@ -927,9 +909,11 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 {
 	SiftPartBuf out = {0};
 	SiftSecInput *deps_sec = b ? b->deps_sec_out : NULL;
+	SiftSecInput *raw_sec = b ? b->raw_sec_out : NULL;
 	bool	   *deps_has_refs = b ? b->deps_has_refs_out : NULL;
 
 	if (deps_sec != NULL) *deps_sec = (SiftSecInput) {0};
+	if (raw_sec != NULL) *raw_sec = (SiftSecInput) {0};
 	if (deps_has_refs != NULL) *deps_has_refs = false;
 	if (!b) return NULL;
 	if (!b->skip && b->pa && ng > 0 && (images == NULL || sift_preagg_v2_remap_images(b->pa, ng, images)))
@@ -962,10 +946,18 @@ sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, const SiftDictEnc *
 			if (emit_deps_v2)
 			{
 				uint64		dlen = 0;
-				void	   *ddata = sift_deps_sec_serialize(h, b->dependent, b->ref_spans, b->refs.data, ng, &dlen, deps_has_refs);
+				void	   *ddata = sift_deps_sec_serialize(h, b->dependent, b->ref_spans, b->refs.data, ng, &b->rdep, &dlen, deps_has_refs);
 
 				if (ddata != NULL)
 					*deps_sec = (SiftSecInput) {.tag = SEC_LOOKUP_DEPS, .data = ddata, .len = dlen};
+			}
+			if (raw_sec != NULL && b->raw_cube != NULL)
+			{
+				uint64		rlen = 0;
+				void	   *rdata = sift_lookup_raw_finish(b->raw_cube, ng, images, &rlen);
+
+				if (rdata != NULL)
+					*raw_sec = (SiftSecInput) {.tag = SEC_LOOKUP_RAW_CUBE, .data = rdata, .len = rlen};
 			}
 			if (b->dependent != NULL && ((!emit_deps_v2 && b->refs.len != 0) || (b->ndependent > 0 && b->ndependent < ng)))
 			{

@@ -15,6 +15,9 @@ typedef struct SiftPreaggRefreshStats
 	int64		pred_measure_decodes_unnecessary;
 	int64		prior_payload_opens;
 	int64		base_rows_rescanned;
+	int64		dep_postings_decoded;
+	int64		logical_slices_changed;
+	int64		intermediate_cube_remaps;
 } SiftPreaggRefreshStats;
 
 extern SiftPreaggRefreshStats sift_preagg_refresh_stats;

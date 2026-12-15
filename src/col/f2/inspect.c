@@ -148,6 +148,7 @@ section_cat(uint16 tag)
 			return CAT_DELVEC_PENDDEL;
 		case SEC_DERIVED_LIST:
 		case SEC_LOOKUP_DEPS:
+		case SEC_LOOKUP_RAW_CUBE:
 		case SEC_PREAGG:
 		case SEC_PREAGG_SUPER:
 		case SEC_PREAGG_ROLLUP:

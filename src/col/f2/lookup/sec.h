@@ -65,6 +65,7 @@ typedef struct SiftDerivedListRef
 
 struct SiftLookupDepsHdr;
 struct SiftLookupDepsSlot;
+struct SiftLookupRawCubePart;
 
 typedef struct SiftDerivedListPart
 {
@@ -73,6 +74,7 @@ typedef struct SiftDerivedListPart
 	SiftDerivedListHdr hdr;
 	SiftPartDict dict[2];
 	SiftPreaggPart *preagg;
+	struct SiftLookupRawCubePart *raw_cube;
 	char	   *where;
 	const uint8 *dependent;
 	const SiftDerivedListRefSpan *refs;
@@ -81,6 +83,10 @@ typedef struct SiftDerivedListPart
 	const struct SiftLookupDepsSlot *deps_v2_slots;
 	const char *deps_v2_data;
 	uint64		deps_v2_len;
+	const char *rdep_data;
+	uint64		rdep_len;
+	uint8	   *rdep_dirty_bm;
+	bool		rdep_dirty_ready;
 	bool		lookup_stale;
 } SiftDerivedListPart;
 
