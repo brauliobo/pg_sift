@@ -605,9 +605,11 @@ sift_shared_reduce_apply(SharedReduce *sr)
 	}
 	rt_fetch(sr->setop_rti, sr->q->rtable)->eref->colnames = names;
 
+#if PG_VERSION_NUM >= 180000
 	foreach_node(RangeTblEntry, rte, sr->q->rtable)
 		if (rte->rtekind == RTE_GROUP)
 			rte->groupexprs = (List *) rewrite_outer_expr((Node *) rte->groupexprs, sr);
+#endif
 	foreach_node(TargetEntry, te, sr->q->targetList)
 		te->expr = (Expr *) rewrite_outer_expr((Node *) te->expr, sr);
 	sr->q->havingQual = rewrite_outer_expr(sr->q->havingQual, sr);
