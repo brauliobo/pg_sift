@@ -560,12 +560,12 @@ sift_sbld_stream_room(SiftScopeBuild *b)
 static void
 update_stream_room(SiftScopeBuild *b, SiftEmitStream *st)
 {
-	const Size	total = sift_mem_used(&b->mem);
-	const uint64 st_used = sift_emit_stream_mem_used(st);
-	const uint64 non_st = total > st_used ? (uint64) total - st_used : 0;
-	const uint64 room = b->budget > non_st ? (uint64) b->budget - non_st : 0;
+	const uint64 total = (uint64) sift_mem_used(&b->mem), st_used = sift_emit_stream_mem_used(st), non_st = total > st_used ? total - st_used : 0;
+	uint64		cap = Min(b->budget > non_st ? (uint64) b->budget - non_st : 0, (uint64) b->budget / 2);
 
-	sift_emit_stream_share_room(st, Min(room, (uint64) b->budget / 2));
+	if (temp_file_limit != 0 && b->spec.pool_limit > 0 && b->spec.pool_limit < cap / SIFT_EMIT_STREAM_NPOOLS)
+		cap = b->spec.pool_limit * SIFT_EMIT_STREAM_NPOOLS;
+	sift_emit_stream_share_room(st, cap);
 }
 
 /* The next key to lay out and its nodes: of the runs when raw is not NULL, else of the run in hand, whose nodes are in its order from *n */

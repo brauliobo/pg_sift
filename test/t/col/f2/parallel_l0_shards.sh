@@ -57,10 +57,11 @@ tap_tx_release shard_gate
 wait "$scan_pid" || bail "shard scan failed: $(cat "$D/shard_plan.err")"
 out=$(cat "$D/shard_plan.out")
 workers=$(sed -n 's/.*Workers Launched: //p' <<<"$out")
+slabs=$(sed -n 's/.* \([0-9][0-9]*\) write buffer slabs read.*/\1/p' <<<"$out")
 batches=$(sed -n 's/.* \([0-9][0-9]*\) work batches stolen.*/\1/p' <<<"$out")
 check "parallel Sift Aggregate launched $workers workers" bash -c '[[ $1 = 2 && $2 == *"Parallel Custom Scan (Sift Aggregate)"* ]]' _ "$workers" "$out"
-check "$claimed participants claimed $batches batches from two shards (max one shard per participant)" \
-	test "$claimed|$batches" = '2|2'
+check "$claimed participants claimed $slabs slabs from two shards ($batches stolen, max one shard per participant)" \
+	bash -c '[[ $1 == 2 && $2 == 2 && $3 == [12] ]]' _ "$claimed" "$slabs" "$batches"
 
 out=$(sql shards <<'SQL'
 CREATE FUNCTION pg_temp.check_rows()

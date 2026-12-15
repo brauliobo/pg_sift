@@ -10,6 +10,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/probe.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/hot_cache.h"
 #include "col/granule/part/int.h"
@@ -359,7 +360,7 @@ sift_f2s_members_any_owned(const SiftF2ScopeParts *p, const int64 *member, const
 		if (it.pos < it.end &&
 			((p->pm->probe == NULL || p->pm->scope_keys == NULL) || sift_spm_next(&it, &ord)))
 		{
-			if (r != NULL && orig.pm == p->pm && p->pm->probe == NULL && p->pm->base == NULL)
+			if (r != NULL && orig.pm == p->pm && (p->pm->probe == NULL || p->pm->probe->lookup_member == NULL) && p->pm->base == NULL)
 			{
 				r->first_owned_row = i;
 				r->has_first_owners = true;
