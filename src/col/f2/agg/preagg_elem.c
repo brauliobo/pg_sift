@@ -647,6 +647,25 @@ sift_agg_preagg_cell_range_matches(const SiftStarDim *dim, const SiftPreaggCubeD
 }
 
 bool
+sift_agg_preagg_range_month_aligned(const SiftStarDim *dim)
+{
+	if (dim == NULL)
+		return true;
+	for (uint32 r = 0; r < dim->nrng; r++)
+	{
+		int64		lo,
+					hi;
+
+		if (!sift_star_dim_range(dim, r, &lo, &hi))
+			return false;
+		if (!trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_GE, lo) ||
+			!trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_LE, hi))
+			return false;
+	}
+	return true;
+}
+
+bool
 sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, const struct SiftStarDim *dim, int range_leaf,
 								  const SiftPreaggCubeDesc *cd, int month_dim, SiftPreaggPredBind *pb, bool distinct_pay,
 								  const int *rpay, int nkeys, bool *use_month_cells, uint32 **match_rows, uint32 *match_cap, uint32 *nmatch)

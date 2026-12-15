@@ -193,6 +193,10 @@ struct SiftAggMapPreagg
 	SiftPreaggPredBind part_preds;
 	MapBind		pb;
 	List       *stored;
+	uint64		stored_rejected_mask;
+	uint64		part_rejected_mask;
+	bool		permanent_no_cube;
+	bool		part_no_cube;
 	MapDimCtx	dim_ctx;
 	bool		req_const_null[SIFT_AGG_MAX_KEYS * 2 + 1];
 	int64		req_const_val[SIFT_AGG_MAX_KEYS * 2 + 1];

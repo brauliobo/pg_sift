@@ -743,6 +743,12 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 
 	if (m->u->pipe->group == NULL || !sift_agg_group_takes_cells(m->u->pipe->group))
 		return false;
+	if (m->permanent_no_cube ||
+		(m->bound && m->part_gen == o->desc->part_gen && m->part_no_cube && o->gd != NULL))
+	{
+		sift_preagg_note_miss(&m->misses, o->rel, "no_matching_cube", true);
+		return false;
+	}
 	if (m->stored == NIL && (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || o->gd == NULL || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
@@ -879,21 +885,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		sift_preagg_note_miss(&m->misses, o->rel, "granule_skipped", false);
 	MemoryContextSwitchTo(old);
 	if (done)
-	{
-		if (pb->stored != NULL)
-		{
-			sift_preagg_stored_scan(pb->stored);
-			m->u->stats->derived_preagg_used = true;
-			m->u->stats->derived_preagg_oid = RelationGetRelid(pb->stored->index);
-		}
-		if (o->gd == NULL)
-		{
-			m->u->stats->grans_preagg += o->desc->ngranules;
-			SIFT_PREAGG_RSTAT(whole_part_folds);
-		}
-		else
-			m->u->stats->grans_preagg++;
-	}
+		sift_preagg_note_elem_hit(pb->stored, o, pb->cube, m->u->stats);
 	return done;
 }
 

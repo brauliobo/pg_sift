@@ -237,6 +237,7 @@ installcheck-col/scope/rc9_bs_be_proj_em
 # Wave 10 benchmark regression tests (Format 2 only).
 installcheck-agg/w10_bench_regressions
 # RC9 Storage Consolidation Lanes S1 + S2 Format 2 distinct rewrite & day->month calendar refinement.
+installcheck-agg/rc9_agg_cube_binding_coverage
 installcheck-agg/rc9_st_s12_dist_and_cal
 # Synthetic rollup qualification suite (Format 2 derived sift_preagg).
 installcheck-agg/rollup_access installcheck-agg/rollup_calendar installcheck-agg/rollup_fanout installcheck-agg/rollup_layout

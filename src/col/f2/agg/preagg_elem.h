@@ -32,6 +32,7 @@ typedef struct SiftPreaggElemBind
 	bool		vq_zones_done;
 	int			vq_month_dim;
 	int			range_month_dim;
+	bool		range_day_only;
 	int			month_key_dim;
 	int64		cal_stride;
 	Oid			cal_typid;
@@ -91,6 +92,7 @@ extern bool sift_agg_preagg_cell_preds_pass(const SiftF2GranOffer *o, const Sift
 											struct SiftPredSet *psets);
 
 /* preagg_elem.c: month-bucket period range matching and DateADT timezone/month helpers */
+extern bool sift_agg_preagg_range_month_aligned(const struct SiftStarDim *dim);
 extern bool sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx,
 											  const struct SiftStarDim *dim, int range_leaf,
 											  const SiftPreaggCubeDesc *cd, int month_dim,

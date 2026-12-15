@@ -323,6 +323,7 @@ TESTING_REGRESS += agg/raising_unnest_join
 TESTING_REGRESS += agg/range/unary
 TESTING_REGRESS += agg/range/values
 TESTING_REGRESS += agg/raw_value_children_f1
+TESTING_REGRESS += agg/rc9_agg_cube_binding_coverage
 TESTING_REGRESS += agg/rc9_agg_refresh_mvcc
 TESTING_REGRESS += agg/rc9_fused_map_member_parity
 TESTING_REGRESS += agg/rc9_st_s12_dist_and_cal

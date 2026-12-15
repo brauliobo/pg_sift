@@ -1,6 +1,5 @@
 #include "postgres.h"
 #include "core/bounds.h"
-
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/pg_type_d.h"
@@ -17,7 +16,6 @@
 #include "col/f2/agg/unnest/int.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
-
 #include "col/f2/f2.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/preagg_lattice.h"
@@ -489,7 +487,7 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 			else
 				pfree(stored);
 		}
-	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg, heap, ctx->u->host, ctx->u->ps.pred, ctx->u->ps.npred);
+	two_preagg_sort_stored(ctx);
 }
 
 typedef struct LookupValidation
@@ -547,7 +545,7 @@ two_preagg_add_derived_cube(TwoPreaggCtx *ctx, const TwoPartBind *cube)
 	TwoPartBind **at = &ctx->derived_cubes;
 	TwoPartBind *bind = palloc(sizeof(*bind));
 
-	while (*at != NULL && (*at)->score <= cube->score)
+	while (*at != NULL && !two_part_bind_worse(*at, cube))
 		at = &(*at)->next;
 	*bind = *cube;
 	bind->next = *at;
@@ -759,10 +757,12 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		cand.eb.pred_dim = palloc(Max(ctx->u->ps.npred, 1) * sizeof(int));
 		if (!bind_dims(ctx, o, cd, &cand, &nf_covered))
 			continue;
+		cand.eb.range_day_only = ctx->range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim);
 		cand.eb.cal_stride = ctx->cal_stride; cand.eb.cal_typid = ctx->cal_typid; cand.eb.cal_date_source = ctx->cal_date_source;
 		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &cand.pbind, ctx->range_leaf, ctx->month_leaf, &cand.eb, &fb);
 		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &fb) || !two_preagg_bind_jexpr_part(ctx, o, cd, &cand, &fb))
 			continue;
+		cand.cov_miss = (n_nf_preds - nf_covered) + (cand.elem_only ? 1 : 0) + fb;
 		cand.score = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = (double) st.bytes / ng, .est_cells = st.est_cells / ng,
 			.uncovered_rows = (stored != NULL || derived != NULL) ? 0.0 :
@@ -770,11 +770,11 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows),
 			.cell_size = st.cell_size, .ndims = st.ndims
 		});
-		if ((!derived && cand.score >= pb->score) || !bind_aggs(ctx, o, dict, cd, &cand))
+		if ((!derived && two_part_bind_worse(&cand, pb)) || !bind_aggs(ctx, o, dict, cd, &cand))
 			continue;
 		schema_ok = true;
 		cand.score += sift_preagg_fallback_work(0, false, sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs), gran_rows);
-		if ((!derived && cand.score >= pb->score) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
+		if ((!derived && two_part_bind_worse(&cand, pb)) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
 			continue;
 		cand.usable = true;
 		cand.cube = k;
@@ -901,7 +901,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 		ctx->match_cap = 0;
 		ctx->derived_cubes = NULL;
 		old = MemoryContextSwitchTo(ctx->pcx);
-		*pb = (TwoPartBind) {.score = DBL_MAX,.key_dim = -1,.stored = stored,
+		*pb = (TwoPartBind) {.cov_miss = PG_INT32_MAX,.score = DBL_MAX,.key_dim = -1,.stored = stored,
 			.pbind = {.exc = ctx->exceptions,.nexc = ctx->nexceptions}};
 		sift_agg_preagg_pred_bind_alloc(&pb->pbind, ctx->u->ps.npred, true);
 		schema_ok = bind_cubes(ctx, o, &dict, pp, derived, stored, record);

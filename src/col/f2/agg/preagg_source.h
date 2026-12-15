@@ -79,8 +79,23 @@ extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
 extern bool sift_preagg_bind_same_layout(const SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
 extern void sift_preagg_bind_save_layout(SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
 
+typedef struct SiftPreaggCovReq
+{
+	const SiftColPred *preds;
+	int			npred;
+	const int  *req_leaves;
+	const bool *req_is_str;
+	const bool *req_month_inv;
+	int			nreq;
+	int			range_leaf;
+	bool		range_month_aligned;
+	int			month_leaf;
+	int64		cal_stride;
+	bool		cal_date_source;
+} SiftPreaggCovReq;
+
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf);
-extern void sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftColPred *preds, int npred);
+extern void sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftPreaggCovReq *req);
 extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec);
 extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base,
 												 const SiftColSchema *schema, const SiftColPred *pred, int npred);
@@ -247,5 +262,25 @@ extern const SiftDvGran *sift_preagg_gran_baseline(SiftPreaggStored *stored, con
 												 const SiftF2GranOffer *o);
 extern const struct SiftGranuleStateSec *sift_preagg_stored_cd(SiftPreaggStored *stored, const SiftDerivedRecord *record);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
+
+static inline void
+sift_preagg_note_elem_hit(SiftPreaggStored *stored, const SiftF2GranOffer *o, int cube, SiftAggScanStats *stats)
+{
+	if (stored != NULL)
+	{
+		sift_preagg_stored_scan(stored);
+		stats->derived_preagg_used = true;
+		stats->derived_preagg_oid = RelationGetRelid(stored->index);
+		stats->derived_preagg_cube = (int16) cube;
+		stats->derived_preagg_cube_set = true;
+	}
+	if (o->gd == NULL)
+	{
+		stats->grans_preagg += o->desc->ngranules;
+		SIFT_PREAGG_RSTAT(whole_part_folds);
+	}
+	else
+		stats->grans_preagg++;
+}
 
 #endif

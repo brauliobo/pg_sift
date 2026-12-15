@@ -3053,11 +3053,11 @@ col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cells fold_dist_one p
 col/f2/agg/map_preagg.c	loop*4	push_dist_bin
 col/f2/agg/map_preagg.c	loop*5	fold_cell_one
 col/f2/agg/map_preagg.c	loop*6	prep_batch
-col/f2/agg/map_preagg_bind.c	allocate	sift_agg_map_open_stored
+col/f2/agg/map_preagg_bind.c	allocate loop	sift_agg_map_open_stored
 col/f2/agg/map_preagg_bind.c	allocate loop*2	bind_bins
 col/f2/agg/map_preagg_bind.c	allocate*2 loop*3	bind_payload
 col/f2/agg/map_preagg_bind.c	allocate*5 loop	bind_cubes
-col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs
+col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs bind_payload_cb
 col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
@@ -3110,7 +3110,7 @@ col/f2/agg/preagg_dist.c	loop*2	sift_agg_preagg_elem_bind_cube
 col/f2/agg/preagg_elem.c	allocate loop	sift_agg_preagg_preds_pass_dims
 col/f2/agg/preagg_elem.c	allocate*2 loop*4	sift_agg_preagg_range_match_month
 col/f2/agg/preagg_elem.c	allocate*3 loop*5	sift_agg_preagg_dist_gran_ok
-col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_range_set_period_row sift_agg_preagg_rebind_list_dicts span_cell_matches
+col/f2/agg/preagg_elem.c	loop	classify_pred sift_agg_preagg_bind_nullflag_preds sift_agg_preagg_cell_preds_pass sift_agg_preagg_dim_dicts sift_agg_preagg_find_dim sift_agg_preagg_find_dist sift_agg_preagg_find_meas sift_agg_preagg_range_month_aligned sift_agg_preagg_range_set_period_row sift_agg_preagg_rebind_list_dicts span_cell_matches
 col/f2/agg/preagg_elem.c	loop*2	sift_agg_preagg_pred_on_dim sift_agg_preagg_preds_unusable_in_part sift_agg_preagg_range_set_period
 col/f2/agg/preagg_elem.c	loop*3	range_rows_distinct_ok
 col/f2/agg/preagg_filter.c	allocate*5 loop	sift_agg_preagg_fcols_begin
@@ -3139,8 +3139,8 @@ col/f2/agg/preagg_source.c	allocate	sift_preagg_stored_residual
 col/f2/agg/preagg_source.c	allocate loop	sift_preagg_cover_parts
 col/f2/agg/preagg_source.c	allocate loop*2	sift_preagg_stored_sort
 col/f2/agg/preagg_source.c	allocate*3 loop*2	sift_agg_preagg_visible_parts
-col/f2/agg/preagg_source.c	loop	pred_implied_by_list sift_preagg_bind_same_layout sift_preagg_probe_first_granule sift_preagg_stored_implied_preds sift_preagg_stored_open
-col/f2/agg/preagg_source.c	loop*3	stored_pred_misses
+col/f2/agg/preagg_source.c	loop	cube_has_cal_leaf cube_has_req_leaf pred_implied_by_list sift_preagg_bind_same_layout sift_preagg_probe_first_granule sift_preagg_stored_implied_preds sift_preagg_stored_open
+col/f2/agg/preagg_source.c	loop*4	stored_cov_misses
 col/f2/agg/preagg_stored.c	allocate	sift_agg_preagg_attach
 col/f2/agg/preagg_stored.c	allocate loop	sift_agg_preagg_cover
 col/f2/agg/preagg_stored.c	allocate*5 loop*2	fold_derived
@@ -3335,6 +3335,7 @@ col/f2/agg/two_preagg_derived.c	allocate loop*2	bind_cubes
 col/f2/agg/two_preagg_derived.c	loop	append_pair_matches bind_aggs bind_payload_cb entity_key_matches keys_match output_for_col output_for_pay quals_have_pk_eq two_preagg_derived_gran_ok
 col/f2/agg/two_preagg_derived.c	loop*2	bind_dims bind_payload const_entity_matches outputs_match
 col/f2/agg/two_preagg_int.h	loop	two_bin_count_sum
+col/f2/agg/two_preagg_int.h	loop*3	two_preagg_sort_stored
 col/f2/agg/two_preagg_par.c	allocate loop*4	two_preagg_batch_init
 col/f2/agg/two_preagg_par.c	allocate*17 loop*3	two_preagg_batch_add
 col/f2/agg/two_preagg_par.c	allocate*2	two_preagg_batch_sel_scratch

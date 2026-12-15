@@ -311,6 +311,8 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		sift_preagg_stored_implied_preds(stored, o->rel, o->schema, m->u->ps.pred, m->u->ps.npred) : NULL;
 	SiftPreaggElemBind eb;
 	const double part_rows = (double) Max(cubes != NULL ? cubes->hdr.ngranules : 1u, 1u) * (double) sift_f2_granule_rows();
+	const bool	range_day_only = m->range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim);
+	int			best_miss = PG_INT32_MAX;
 	double		best = DBL_MAX;
 	bool		schema_ok = false;
 
@@ -348,34 +350,41 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 			if (!sift_agg_preagg_scope_bind(m->spec->scope_weights, o, cd, raw, &try.scope))
 				continue;
 		}
+		try.eb.range_day_only = range_day_only;
 		try.eb.cal_stride = m->cal_stride;
 		try.eb.cal_typid = m->cal_typid;
 		try.eb.cal_date_source = m->cal_date_source;
 		sift_agg_preagg_elem_bind_cube(o, cd, m->u->ps.pred, m->u->ps.npred, &try.pbind,
 									   m->range_leaf, m->month_leaf, &try.eb, &fb);
-		base_cost = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
-			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
-			.uncovered_rows = stored != NULL ? 0.0 :
-				(double) sift_preagg_cube_skipped_grans(o->rel, cubes, k) * (double) sift_f2_granule_rows(),
-			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, false, fb, part_rows),
-			.cell_size = st.cell_size, .ndims = st.ndims
-		});
-		if (base_cost < best && sift_agg_map_bind_notnull(m, o, cd, &try) &&
-			bind_aggs(m, o, cd, &try, dict) && bind_bins(m, o, cd, &try))
 		{
-			schema_ok = true;
-			if (sift_agg_preagg_dim_dicts(dict, cd, try.dict, NULL) &&
-				(!m->has_count_rows || m->dim_ctx.kdim >= 0 ||
-				 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->bcx, m->keep)))
-			{
-				const int	df = sift_agg_preagg_dist_score(try.dist_mode, m->spec->naggs);
-				const double cost = base_cost + sift_preagg_fallback_work(0, false, df, part_rows);
+			const int	cand_miss = (n_nf_preds - nf_covered) + fb;
 
-				if (cost >= best)
-					continue;
-				best = cost;
-				try.usable = true;
-				*pb = try;
+			base_cost = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
+				.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
+				.uncovered_rows = stored != NULL ? 0.0 :
+					(double) sift_preagg_cube_skipped_grans(o->rel, cubes, k) * (double) sift_f2_granule_rows(),
+				.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, false, fb, part_rows),
+				.cell_size = st.cell_size, .ndims = st.ndims
+			});
+			if ((cand_miss < best_miss || (cand_miss == best_miss && base_cost < best)) &&
+				sift_agg_map_bind_notnull(m, o, cd, &try) &&
+				bind_aggs(m, o, cd, &try, dict) && bind_bins(m, o, cd, &try))
+			{
+				schema_ok = true;
+				if (sift_agg_preagg_dim_dicts(dict, cd, try.dict, NULL) &&
+					(!m->has_count_rows || m->dim_ctx.kdim >= 0 ||
+					 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->bcx, m->keep)))
+				{
+					const int	df = sift_agg_preagg_dist_score(try.dist_mode, m->spec->naggs);
+					const double cost = base_cost + sift_preagg_fallback_work(0, false, df, part_rows);
+
+					if (cand_miss > best_miss || (cand_miss == best_miss && cost >= best))
+						continue;
+					best_miss = cand_miss;
+					best = cost;
+					try.usable = true;
+					*pb = try;
+				}
 			}
 		}
 	}
@@ -404,7 +413,36 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		else
 			pfree(stored);
 	}
-	sift_preagg_stored_sort(m->stored, m->spec->derived_list_preagg, heap, base, m->u->ps.pred, m->u->ps.npred);
+	{
+		int			req_leaves[SIFT_AGG_MAX_KEYS * 2 + 2];
+		bool		req_is_str[SIFT_AGG_MAX_KEYS * 2 + 2];
+		bool		req_month_inv[SIFT_AGG_MAX_KEYS * 2 + 2];
+		int			nreq = 0;
+		const SiftStarDim *rdim = m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL;
+		SiftPreaggCovReq req;
+
+		for (int i = 0; i < m->dim_ctx.nreq; i++)
+		{
+			req_leaves[nreq] = m->dim_ctx.req[i].raw_leaf;
+			req_is_str[nreq] = m->dim_ctx.req[i].is_str;
+			req_month_inv[nreq] = m->dim_ctx.req[i].month_inv;
+			nreq++;
+		}
+		if (m->spec->scope_weights != NULL && m->u->scope_col >= 0 && m->u->cols[m->u->scope_col].leaf >= 0)
+		{
+			req_leaves[nreq] = m->u->cols[m->u->scope_col].leaf;
+			req_is_str[nreq] = m->u->pipe->type[m->u->scope_col] == SVEC_STRVIEW;
+			req_month_inv[nreq] = false;
+			nreq++;
+		}
+		req = (SiftPreaggCovReq) {
+			.preds = m->u->ps.pred, .npred = m->u->ps.npred,
+			.req_leaves = req_leaves, .req_is_str = req_is_str, .req_month_inv = req_month_inv, .nreq = nreq,
+			.range_leaf = m->range_leaf, .range_month_aligned = sift_agg_preagg_range_month_aligned(rdim),
+			.month_leaf = m->month_leaf, .cal_stride = m->cal_stride, .cal_date_source = m->cal_date_source
+		};
+		sift_preagg_stored_sort(m->stored, m->spec->derived_list_preagg, heap, base, &req);
+	}
 }
 
 static bool
@@ -490,6 +528,8 @@ sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 
 	MemoryContextReset(m->pcx);
 	m->bound = false;
+	m->part_rejected_mask = 0;
+	m->part_no_cube = false;
 	m->part_gen = o->desc->part_gen;
 	old = MemoryContextSwitchTo(m->pcx);
 	m->part_preds = (SiftPreaggPredBind) {.nf_dim = -1,.nf_want = 2};
@@ -498,16 +538,80 @@ sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	MemoryContextSwitchTo(old);
 }
 
+static void
+mark_stored_part_rejected(SiftAggMapPreagg *m, const SiftPreaggStored *stored)
+{
+	int			idx = 0;
+
+	foreach_ptr(SiftPreaggStored, s, m->stored)
+	{
+		if (s == stored)
+		{
+			if (idx < 64)
+				m->part_rejected_mask |= UINT64CONST(1) << idx;
+			return;
+		}
+		idx++;
+	}
+}
+
+static bool
+has_viable_stored(const SiftAggMapPreagg *m, uint64 rej_mask)
+{
+	int			idx = 0;
+
+	foreach_ptr(SiftPreaggStored, s, m->stored)
+	{
+		if (!s->rejected && (idx >= 64 || !((rej_mask >> idx) & 1)))
+			return true;
+		idx++;
+	}
+	return false;
+}
+
 static bool
 bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
 {
 	SiftAggMapPreagg *m = (SiftAggMapPreagg *) arg;
+	const SiftPreaggCubeDesc *cd;
+	bool		pruned = false;
 
 	if (!bind_payload(m, o, stored, rec, incompat))
 		return false;
-	return sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets,
-										   m->pb.eb.pred_dim, &m->pb.pp->cube[m->pb.cube], &m->pb.pbind) &&
-		sift_agg_preagg_elem_cal_ok(o, m->bcx, m->month_leaf, &m->pb.pbind, &m->pb.eb, NULL, NULL);
+	cd = &m->pb.pp->cube[m->pb.cube];
+	if (!sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets,
+										 m->pb.eb.pred_dim, cd, &m->pb.pbind))
+	{
+		if (sift_agg_preagg_preds_unusable_in_part(o, m->bcx, m->u->ps.pred, m->u->ps.npred,
+												   m->psets, m->pb.eb.pred_dim, cd, &m->pb.pbind))
+			mark_stored_part_rejected(m, stored);
+		return false;
+	}
+	if (!sift_agg_preagg_elem_cal_ok(o, m->bcx, m->month_leaf, &m->pb.pbind, &m->pb.eb, NULL, NULL))
+		return false;
+	if (!sift_agg_map_dim_gran_ok(m, o, &pruned))
+	{
+		for (int i = 0; i < m->dim_ctx.nreq; i++)
+			if (m->pb.db.req[i].dim < 0 &&
+				!sift_agg_preagg_zone_const_part_ok(o, m->dim_ctx.req[i].raw_leaf, m->pb.db.req[i].phys_leaf))
+			{
+				mark_stored_part_rejected(m, stored);
+				break;
+			}
+		return false;
+	}
+	if (!pruned && m->range_dim >= 0 && o->gd != NULL &&
+		(m->pb.eb.range_month_dim < 0 || !sift_agg_preagg_date_day_dim(cd->dim_kind[m->pb.eb.range_month_dim])))
+	{
+		uint32		nmatch = 0;
+
+		if (!sift_agg_preagg_range_match_month(o, m->bcx, m->u->pipe->dim[m->range_dim], m->range_leaf, cd,
+											   m->pb.eb.range_month_dim, &m->pb.pbind, m->has_count_rows,
+											   m->has_count_rows ? m->dist_rpay : m->rpay, m->spec->nkeys,
+											   NULL, &m->match_rows, &m->match_cap, &nmatch))
+			return false;
+	}
+	return true;
 }
 
 void
@@ -517,13 +621,37 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 
 	if (!m->bound || m->part_gen != o->desc->part_gen)
 		sift_agg_map_bind_part(m, o);
-	if (o->phys == NULL &&
-		sift_preagg_try_stored_elem(m->bound, m->pb.usable, m->pb.stored, m->stored, NULL, o, bind_payload_cb, m))
-		return;
+	if (o->phys == NULL)
+	{
+		const uint64 prev_mask = m->stored_rejected_mask | m->part_rejected_mask;
+		uint64		rej_mask = prev_mask;
+
+		if (sift_preagg_try_stored_elem(m->bound, m->pb.usable, m->pb.stored, m->stored,
+										&rej_mask, o, bind_payload_cb, m))
+		{
+			m->stored_rejected_mask |= (rej_mask & ~prev_mask);
+			return;
+		}
+		m->stored_rejected_mask |= (rej_mask & ~prev_mask);
+	}
 	if (whole_part)
 	{
 		m->pb.usable = false;
 		return;
 	}
-	bind_payload(m, o, NULL, NULL, NULL);
+	{
+		bool		emb_incompat = false;
+		const bool	no_emb = o->desc->level > 0 ||
+			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
+
+		bind_payload(m, o, NULL, NULL, &emb_incompat);
+		if (o->gd != NULL && o->phys == NULL && !m->pb.usable &&
+			(emb_incompat || (m->pb.pp == NULL && no_emb)))
+		{
+			if (!has_viable_stored(m, m->stored_rejected_mask))
+				m->permanent_no_cube = true;
+			else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask))
+				m->part_no_cube = true;
+		}
+	}
 }

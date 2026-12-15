@@ -770,18 +770,7 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		if (done)
 		{
 			two_preagg_pair_note_gran(ctx, o);
-			if (pb->stored != NULL)
-			{
-				sift_preagg_stored_scan(pb->stored);
-				ctx->u->stats->derived_preagg_used = true;
-			}
-			if (o->gd == NULL)
-			{
-				ctx->u->stats->grans_preagg += o->desc->ngranules;
-				SIFT_PREAGG_RSTAT(whole_part_folds);
-			}
-			else
-				ctx->u->stats->grans_preagg++;
+			sift_preagg_note_elem_hit(pb->stored, o, pb->cube, ctx->u->stats);
 		}
 		if (!sync && !queued)
 			MemoryContextDelete(gran_cx);
@@ -940,8 +929,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	if (shared_stored != NIL)
 	{
 		ctx->stored = list_copy(shared_stored);
-		sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg,
-								ctx->u->vet.heap, ctx->u->host, ctx->u->ps.pred, ctx->u->ps.npred);
+		two_preagg_sort_stored(ctx);
 		ctx->stored_shared = true;
 		foreach_ptr(SiftPreaggStored, s, shared_stored)
 		{

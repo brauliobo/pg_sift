@@ -188,32 +188,79 @@ typedef struct StoredRankEntry
 	int			cov_miss;
 } StoredRankEntry;
 
+static bool
+cube_has_req_leaf(const SiftPreaggCubeDesc *cd, const SiftColSchema *schema, int leaf, bool is_str, bool month_inv)
+{
+	if (leaf < 0 || leaf >= schema->ncols)
+		return true;
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind kind = cd->dim_kind[d];
+
+		if (cd->dim_leaf[d] == leaf &&
+			(is_str ? kind == SIFT_PDIM_DICT32 :
+			 (kind == SIFT_PDIM_INT64 || (schema->cols[leaf].type == SIFT_COLT_DATE && kind == SIFT_PDIM_DATE_DAY) ||
+			  (month_inv && sift_agg_preagg_month_dim(kind)))))
+			return true;
+	}
+	return false;
+}
+
+static bool
+cube_has_cal_leaf(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, bool date_source)
+{
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind kind = cd->dim_kind[d];
+		const int64 stride = sift_preagg_trunc_stride(kind);
+
+		if (cd->dim_leaf[d] == leaf &&
+			(kind == SIFT_PDIM_INT64 ||
+			 (kind == SIFT_PDIM_MONTH && date_source && sift_preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride)) ||
+			 (stride != 0 && sift_preagg_trunc_is_date(kind) == date_source && sift_preagg_trunc_refines(stride, target_stride))))
+			return true;
+	}
+	return false;
+}
+
 static int
-stored_pred_misses(const SiftPreaggStored *s, Relation base, const SiftColSchema *schema,
-				   const SiftColPred *preds, int npred)
+stored_cov_misses(const SiftPreaggStored *s, Relation base, const SiftColSchema *schema, const SiftPreaggCovReq *req)
 {
 	Bitmapset  *implied;
-	int			best = npred;
+	int			best;
 
-	if (npred <= 0 || schema == NULL || s->plan_layout.ncubes <= 0)
+	if (req == NULL || schema == NULL || s->plan_layout.ncubes <= 0)
 		return 0;
-	implied = sift_preagg_stored_implied_preds(s, base, schema, preds, npred);
+	best = req->npred + req->nreq + (req->range_leaf >= 0) + (req->month_leaf >= 0);
+	if (best <= 0)
+		return 0;
+	implied = req->npred > 0 ? sift_preagg_stored_implied_preds(s, base, schema, req->preds, req->npred) : NULL;
 	for (int c = 0; c < s->plan_layout.ncubes; c++)
 	{
 		const SiftPreaggCubeDesc *cd = &s->plan_layout.cube[c];
 		int			miss = 0;
 
-		for (int k = 0; k < npred; k++)
+		for (int k = 0; k < req->npred; k++)
 		{
 			bool		covered = bms_is_member(k, implied);
 
 			for (int d = 0; !covered && d < cd->ndims; d++)
-				if (cd->dim_leaf[d] == preds[k].col &&
-					sift_agg_preagg_pred_on_dim(&schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
+				if (cd->dim_leaf[d] == req->preds[k].col &&
+					sift_agg_preagg_pred_on_dim(&schema->cols[req->preds[k].col], &req->preds[k], cd->dim_kind[d]))
 					covered = true;
-			if (!covered)
-				miss++;
+			miss += !covered;
 		}
+		for (int i = 0; i < req->nreq; i++)
+			miss += !cube_has_req_leaf(cd, schema, req->req_leaves[i],
+									   req->req_is_str != NULL && req->req_is_str[i],
+									   req->req_month_inv != NULL && req->req_month_inv[i]);
+		if (req->range_leaf >= 0)
+			miss += !cube_has_cal_leaf(cd, req->range_leaf,
+									   req->range_month_aligned ? SIFT_DATEBIN_MONTH : SIFT_DATEBIN_DAY, true);
+		if (req->month_leaf >= 0)
+			miss += !cube_has_cal_leaf(cd, req->month_leaf,
+									   req->cal_stride != 0 ? req->cal_stride : SIFT_DATEBIN_MONTH,
+									   req->cal_stride != 0 ? req->cal_date_source : true);
 		if (miss < best)
 			best = miss;
 	}
@@ -251,7 +298,7 @@ cmp_stored_leanest(const void *a, const void *b, void *arg)
 }
 
 void
-sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftColPred *preds, int npred)
+sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftPreaggCovReq *req)
 {
 	const int	n = list_length(stored);
 	const SiftColSchema *schema;
@@ -265,7 +312,7 @@ sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation bas
 	{
 		SiftPreaggStored *s = list_nth(stored, i);
 
-		arr[i] = (StoredRankEntry) {.stored = s,.cov_miss = stored_pred_misses(s, base, schema, preds, npred)};
+		arr[i] = (StoredRankEntry) {.stored = s,.cov_miss = stored_cov_misses(s, base, schema, req)};
 	}
 	qsort_arg(arr, n, sizeof(*arr), cmp_stored_leanest, &preferred);
 	for (int i = 0; i < n; i++)

@@ -9,6 +9,8 @@
 #include "agg/group/int.h"
 #include "agg/star/star.h"
 #include "agg/unnest/cells.h"
+#include "nodes/nodeFuncs.h"
+#include "port/pg_bitutils.h"
 #include "agg/unnest/cells_two.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg.h"
@@ -50,6 +52,7 @@ typedef struct TwoLookupKey
 typedef struct TwoPartBind
 {
 	struct TwoPartBind *next;
+	int			cov_miss;
 	double		score;
 	bool		usable;
 	bool		is_list;
@@ -535,6 +538,58 @@ two_preagg_probe_one(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, bool no_emb)
 	else
 		two_preagg_bind_granule(ctx, o);
 	ctx->bound = false;
+}
+
+static inline bool
+two_part_bind_worse(const TwoPartBind *a, const TwoPartBind *b)
+{
+	return a->cov_miss > b->cov_miss || (a->cov_miss == b->cov_miss && a->score >= b->score);
+}
+
+static inline void
+two_preagg_sort_stored(TwoPreaggCtx *ctx)
+{
+	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
+	int			req_leaves[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
+	bool		req_is_str[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
+	int			nreq = 0;
+
+	if (ctx->ext != NULL)
+	{
+		for (int i = 0; i < ctx->outer_spec->nkeys && nreq < (int) lengthof(req_leaves); i++)
+			if (ctx->ext->keys[i].kind == STWO_KEY_ATTR && ctx->sp.attr_raw_leaf[i] >= 0)
+			{
+				req_leaves[nreq] = ctx->sp.attr_raw_leaf[i];
+				req_is_str[nreq++] = sift_agg_class(ctx->outer_spec->key[i].typid) == SAGG_C_TEXT;
+			}
+		for (int s = 0; s < ctx->ext->n_spine_keys && nreq < (int) lengthof(req_leaves); s++)
+			if (ctx->ext->spine_keys[s].kind == STWO_KEY_ATTR && ctx->sp.spine_attr_raw_leaf[s] >= 0)
+			{
+				req_leaves[nreq] = ctx->sp.spine_attr_raw_leaf[s];
+				req_is_str[nreq++] = sift_agg_class(exprType(list_nth((List *) ctx->ext->spine_cell_keys, s))) == SAGG_C_TEXT;
+			}
+		for (uint32 m = ctx->ext->lookup_dims; m != 0 && nreq < (int) lengthof(req_leaves); m &= m - 1)
+		{
+			const int	d = pg_rightmost_one_pos32(m);
+
+			if (ctx->sp.lookup_leaf[d] >= 0)
+			{
+				req_leaves[nreq] = ctx->sp.lookup_leaf[d];
+				req_is_str[nreq++] = false;
+			}
+		}
+		if (ctx->ext->mapping_entity_dim >= 0 && ctx->sp.entity_raw_leaf >= 0 && nreq < (int) lengthof(req_leaves))
+		{
+			req_leaves[nreq] = ctx->sp.entity_raw_leaf;
+			req_is_str[nreq++] = false;
+		}
+	}
+	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg, ctx->u->vet.heap, ctx->u->host,
+							&(SiftPreaggCovReq) {
+								ctx->u->ps.pred, ctx->u->ps.npred, req_leaves, req_is_str, NULL, nreq,
+								ctx->range_leaf, sift_agg_preagg_range_month_aligned(rdim),
+								ctx->month_leaf, ctx->cal_stride, ctx->cal_date_source
+							});
 }
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */
