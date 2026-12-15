@@ -103,7 +103,7 @@ typedef struct SiftMpostWriter
 extern void sift_mpost_build_layout(uint64 part_id, const SiftScopePartMapEntry *parts, const uint64 *part_ids,
 									uint32 nparts, SiftMpostLayout *pl);
 extern bool sift_mpost_local_to_global(const SiftMpostLayout *pl, uint32 lg, uint32 *global_out);
-extern void sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt);
+extern void sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt, uint64 pool_limit, SiftScopePoolBudget *budget);
 extern void sift_mpost_mw_serialize(SiftMpostWriter *w, SiftScopePool *out_pool, SiftScopeSection *out_sec);
 extern void sift_mpost_mw_close(SiftMpostWriter *w);
 

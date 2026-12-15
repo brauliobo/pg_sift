@@ -146,7 +146,7 @@ pack_threads(uint32 nsub)
 static Size
 pack_budget(void)
 {
-	return Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 8, SIFT_SCOPE_PACK_WINDOW_MAX);
+	return Min(sift_mem_pool_cap(sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, 1, 1), 8), SIFT_SCOPE_PACK_WINDOW_MAX);
 }
 
 static uint32

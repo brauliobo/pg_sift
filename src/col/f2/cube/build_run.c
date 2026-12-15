@@ -366,7 +366,7 @@ sift_scope_ring_depth(const SiftScopeBuildSpec *spec, uint32 nkeys, uint32 ring)
 uint64
 sift_scope_inline_pool_cap(uint64 maint_eighth)
 {
-	const uint64 max_cap = (uint64) (MaxAllocSize / 2) - 1;
+	const uint64 max_cap = (uint64) SIFT_MEM_POOL_MAX_INLINE;
 	const uint64 lim = (uint64) sift_limit(scope_pool_inline, SIFT_SCOPE_POOL_INLINE);
 	const uint64 capped = temp_file_limit != 0 ? Min(maint_eighth, SIFT_SCOPE_POOL_INLINE_MAX) : maint_eighth;
 	const uint64 floor = Min((uint64) SIFT_SCOPE_POOL_INLINE, Max(maint_eighth * 4, (uint64) BLCKSZ));
@@ -725,8 +725,9 @@ sift_sbld_run_cut(SiftScopeBuild *b)
 {
 	b->stats.split_granules += b->in_granule;
 	b->stats.between_granules += !b->in_granule;
+	(void) sift_mem_used(&b->mem);
 	run_write(b);
-	MemoryContextReset(b->acc_cx);
+	sift_mem_reset_release(b->acc_cx);
 	sift_sbld_run_begin(b);
 	sift_sbld_measure(b);
 }
@@ -831,7 +832,7 @@ sift_sbld_runs_end(SiftScopeBuild *b, StringInfo out)
 
 	if (b->nactive > 0)
 		run_write(b);
-	MemoryContextReset(b->acc_cx);
+	sift_mem_reset_release(b->acc_cx);
 	sift_sbld_run_begin(b);
 	sift_scpool_seal(&b->raw[b->raw_at]);
 	if (!b->spec.partial && b->nruns > fan)

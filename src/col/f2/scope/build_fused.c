@@ -487,7 +487,7 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 		spec.partial = true;
 		spec.multi_part_ids = (fz->h->nranges > 1);
 		spec.mem_budget = fz->h->mem_budget;
-		spec.pool_limit = sift_scope_inline_pool_cap(Max(fz->h->mem_budget / 8, (uint64) BLCKSZ));
+		spec.pool_limit = sift_scope_inline_pool_cap((uint64) sift_mem_pool_cap(fz->h->mem_budget, 8));
 		spec.no_opt_streams = true;
 		wb->b = sift_scope_build_begin(&spec, &wb->pm);
 		sift_scope_build_ring_order(wb->b, &wb->ring_order);

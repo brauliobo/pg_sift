@@ -604,7 +604,7 @@ uint64
 sift_f2_build_budget(int nparticipants, int noperators)
 {
 	/* MEM[MEM-COL-11]: f2 build run budget, 3/4 of the share each of the noperators (the build, and the sort of a unique index) of each participant has of the maintenance budget */
-	return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, noperators) * 3 / 4;
+	return sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, nparticipants, noperators) * 3 / 4;
 }
 
 SiftF2Build *

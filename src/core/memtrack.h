@@ -39,6 +39,8 @@ typedef enum SiftBudgetClass
 
 #define SIFT_MEM_SOFT_PCT			80
 #define SIFT_MEM_HARD_PCT			95
+/* Doubling inline buffers (StringInfo / pools) stay under MaxAllocSize / 2 so growth never asks past MaxAllocSize. */
+#define SIFT_MEM_POOL_MAX_INLINE	((Size) (MaxAllocSize / 2) - 1)
 
 typedef struct SiftMemGrant
 {
@@ -69,8 +71,24 @@ typedef struct SiftMemTracker
 /* the kB of SIFT_BUDGET_MAINT_MEM: autovacuum_work_mem in an autovacuum worker that has one, else maintenance_work_mem (for the callers whose API takes kB) */
 extern int	sift_mem_maint_kb(void);
 extern Size sift_mem_raw_bytes(SiftBudgetClass cls);
+/* Strict per-participant share: total_budget / nparticipants / noperators (sum across participants never exceeds total_budget). */
+extern Size sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int noperators);
 /* Sizing policy for legacy callers. A minimum working set does not reserve credit. */
 extern Size sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators);
+
+static inline Size
+sift_mem_single_alloc_cap(Size budget)
+{
+	return Min(budget, (Size) MaxAllocSize);
+}
+
+static inline Size
+sift_mem_pool_cap(Size budget, uint32 nshares)
+{
+	const Size	share = budget / Max(nshares, 1U);
+
+	return Max((Size) BLCKSZ, Min(share, SIFT_MEM_POOL_MAX_INLINE));
+}
 
 /* a tracker over parent_cx itself (create_child false) or over a child of it that sift_mem_end() deletes, with the slice of cls that nparticipants processes and noperators operators leave */
 extern void sift_mem_init(SiftMemTracker *t, const char *name, MemoryContext parent_cx, bool create_child,
@@ -86,6 +104,11 @@ extern void sift_mem_end(SiftMemTracker *t);
 extern Size sift_mem_used(SiftMemTracker *t);
 extern SiftMemPressure sift_mem_shared_pressure(const SiftMemTracker *t);
 extern SiftMemPressure sift_mem_pressure(SiftMemTracker *t, bool exact);
+static inline bool
+sift_mem_should_spill(SiftMemTracker *t, bool exact)
+{
+	return sift_mem_pressure(t, exact) != SIFT_MEM_OK;
+}
 extern bool sift_mem_would_exceed(SiftMemTracker *t, Size extra);
 /* the kB of a tuplesort that wants want_kb: all of it while sift.max_server_memory_usage has room, else the least a tuplesort takes, spilling to disk */
 extern int	sift_mem_sort_kb(int want_kb);
@@ -102,6 +125,8 @@ extern MemoryContext sift_mem_allocset_exact_create(MemoryContext parent, const 
 
 /* after a context tree that held freed_bytes is deleted: gives the heap back to the system once enough has been freed, never inside a loop */
 extern void sift_mem_release_os(Size freed_bytes);
+/* resets cx and gives the heap it held back to the system as sift_mem_release_os does */
+extern void sift_mem_reset_release(MemoryContext cx);
 /* deletes cx and gives the heap it held back to the system as sift_mem_release_os does */
 extern void sift_mem_delete_release(MemoryContext cx);
 /* hands the free heap of the process back to the system now */

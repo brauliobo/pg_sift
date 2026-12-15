@@ -228,7 +228,8 @@ sift_scope_par_merge_plan(const SiftScopeMergeJob *job, int np, SiftScopeParMerg
 }
 
 static void
-merge_members(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan, uint32 range, SiftScopeWrite *wr)
+merge_members(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan, uint32 range,
+			  SiftScopeWrite *wr, uint64 pool_limit, SiftScopePoolBudget *budget)
 {
 	SiftScopeSection secs[SIFT_SCOPE_PAR_MERGE_MAX_SRC];
 	const int64 *lo = range == 0 ? NULL : &plan->em_cuts[range];
@@ -237,7 +238,7 @@ merge_members(const SiftScopeMergeJob *job, const SiftScopeParMergePlan *plan, u
 	sift_phase_visit(sift_resource_id(scope_build_members, merge_members_visits, count));
 	for (uint32 s = 0; s < job->nsrc; s++)
 		secs[s] = job->src[s].meta->entity_month;
-	sift_em_merge_range(secs, job->nsrc, lo, hi, wr);
+	sift_em_merge_range_budget(secs, job->nsrc, lo, hi, wr, pool_limit, budget);
 }
 
 void
@@ -247,10 +248,14 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 	const SiftScopeMeta *m0 = job->src[0].meta;
 	const bool	has_time = m0->hdr.time_leaf >= 0;
 	const bool	has_excl = (m0->hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-	uint64		base_lim = job->spec->pool_limit != 0 ? job->spec->pool_limit :
-		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
-	uint64		shard_lim = Max((uint64) BLCKSZ, Min(base_lim, (uint64) SHARD_POOL_CAP));
-	MemoryContext wcx = sift_mem_allocset_create(CurrentMemoryContext, "scope par merge worker");
+	const Size	part_budget = job->spec->mem_budget > 0 ? job->spec->mem_budget :
+		sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, (int) Max(job->nsrc, 1U), 1);
+	const uint64 base_lim = job->spec->pool_limit != 0 ? job->spec->pool_limit :
+		sift_scope_inline_pool_cap((uint64) sift_mem_pool_cap(part_budget, 16));
+	const uint64 shard_lim = Max((uint64) BLCKSZ, Min(base_lim, (uint64) SHARD_POOL_CAP));
+	MemoryContext wcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "scope par merge worker");
+	SiftScopePoolBudget local_budget = {.limit = part_budget, .live_cx = wcx};
+	SiftScopePoolBudget *pb = job->spec->pool_budget != NULL ? job->spec->pool_budget : &local_budget;
 
 	for (;;)
 	{
@@ -285,10 +290,12 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 			sift_lz4w_init(&lz4w, f, wcx);
 			wr = (SiftScopeWrite) {.append = sift_lz4w_write, .arg = &lz4w, .len = 0};
 			if (it == NULL)
-				merge_members(job, plan, idx - plan->nitems, &wr);
+				merge_members(job, plan, idx - plan->nitems, &wr, shard_lim, pb);
 			else
 			{
 				st = sift_emit_stream_shard_begin(&wr, plan->wide, plan->nrings, has_time, has_excl, shard_lim);
+				sift_emit_stream_set_budget(st, pb);
+				sift_emit_stream_share_room(st, part_budget);
 				sift_scope_merge_key_range(job, plan->slice_base, plan->depth, plan->nrings,
 										   plan->wide, it->key_lo, it->key_hi, st, wcx);
 				sift_emit_stream_shard_finish(st, &wr, &ft);
@@ -307,11 +314,11 @@ sift_scope_par_merge_worker(const SiftScopeMergeJob *job, SiftScopeParMergePlan 
 		}
 		PG_END_TRY();
 		MemoryContextSwitchTo(old);
-		MemoryContextReset(wcx);
+		sift_mem_reset_release(wcx);
 		if (it != NULL && job->range_done != NULL)
 			job->range_done();
 	}
-	MemoryContextDelete(wcx);
+	sift_mem_delete_release(wcx);
 }
 
 static void

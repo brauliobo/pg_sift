@@ -427,7 +427,7 @@ sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
 		pfree(live_pids);
 		return;
 	}
-	sift_mpost_mw_init(&w, CurrentMemoryContext);
+	sift_mpost_mw_init(&w, CurrentMemoryContext, out_pool->limit, out_pool->shared);
 	for (uint32 pi = 0; pi < nlive; pi++)
 	{
 		uint64		pid = live_pids[pi];

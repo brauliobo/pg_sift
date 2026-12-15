@@ -109,6 +109,14 @@ share(Size raw, int participants, int operators)
 }
 
 Size
+sift_mem_par_budget(SiftBudgetClass cls, int nparticipants, int noperators)
+{
+	const Size	raw = sift_mem_raw_bytes(cls);
+
+	return Max(share(raw, nparticipants, noperators), Min(raw, (Size) SIFT_MEM_EXACT_BLOCK));
+}
+
+Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 {
 	const Size	raw = sift_mem_raw_bytes(cls);
@@ -394,6 +402,15 @@ sift_mem_trim_if_free(Size min_free_bytes)
 	if (mallinfo2().fordblks >= min_free_bytes)
 		sift_mem_trim_os();
 #endif
+}
+
+void
+sift_mem_reset_release(MemoryContext cx)
+{
+	Size		freed = MemoryContextMemAllocated(cx, true);
+
+	MemoryContextReset(cx);
+	sift_mem_release_os(freed);
 }
 
 void

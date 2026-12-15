@@ -454,6 +454,8 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 	b->stats.before_evict = Max(b->stats.before_evict, b->live);
 #endif
 	const bool	can_drop_l2 = l2_can_drop(b);
+	const bool	can_cut = sift_sbld_runs_allowed(b);
+	const Size	cut_cap = b->acc_limit + Max(b->acc_limit / 4, (Size) (256 * 1024));
 
 	for (uint32 iter = 0; iter < b->nactive * 2 + 1; iter++)
 	{
@@ -463,6 +465,12 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 		while ((b->open_live > room || (!can_drop_l2 && b->open_live + b->l2m_live > room)) && flush_largest_open(b))
 		{
 			evicted = true;
+			/* Materializing compact l1_rows into L2 cubes can inflate acc_cx past acc_limit; drop L2 or bail to run_cut (O(1 key) peak). */
+			if (can_cut && MemoryContextMemAllocated(b->acc_cx, true) > cut_cap)
+			{
+				b->stats.peak_live = Max(b->stats.peak_live, b->live);
+				return true;
+			}
 			room = evict_room(b);
 		}
 		if (!fit_l2(b, room) && !evicted)
@@ -470,9 +478,10 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 	}
 	if (b->live > b->acc_room && !cut_frees(b))
 		while (b->live > (b->acc_room * 3) / 4 && (flush_largest_open(b) || (can_drop_l2 && drop_largest_l2(b))))
-			;
+			if (can_cut && MemoryContextMemAllocated(b->acc_cx, true) > cut_cap)
+				break;
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
-	return b->live > b->acc_room;
+	return b->live > b->acc_room || (can_cut && MemoryContextMemAllocated(b->acc_cx, true) > cut_cap);
 }
 
 /* ---------------------------------------------------------------------------

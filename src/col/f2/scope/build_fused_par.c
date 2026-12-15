@@ -357,20 +357,25 @@ par_run_scopes(FuseHdr *h, SharedFileSet *sfs, dsa_area *dsa)
 
 		if (!fs->merge_active)
 			continue;
-		scx = sift_mem_allocset_create(pcx, "sift scope fused par worker");
+		scx = sift_mem_allocset_exact_create(pcx, "sift scope fused par worker");
 		prev = MemoryContextSwitchTo(scx);
 		PG_TRY();
 		{
 			SiftScopeBuildSpec spec = fs->spec;
 			SiftScopeMapMeasures maps = fs->maps;
 			SiftScopePairMap pm = sift_f2s_fuse_pm_view(h, fs);
+			SiftScopePoolBudget pb = {.limit = h->mem_budget, .live_cx = scx};
+			SiftMemTracker mem;
 			SiftScopeMergeJob job;
 			char		prefix[32];
 
+			sift_mem_init_sub(&mem, "scope_fused_par_merge", scx, false, h->mem_budget);
 			sift_f2s_fuse_srcs_open(h, s, &sfs->fs, NULL, parts, h->merge_nparts, &gm, &srcs);
 			spec.map_meas = &maps;
 			spec.output = NULL;
-			spec.pool_limit = sift_scope_inline_pool_cap(Max(h->mem_budget / 8, (uint64) BLCKSZ));
+			spec.mem_budget = h->mem_budget;
+			spec.pool_limit = sift_scope_inline_pool_cap((uint64) sift_mem_pool_cap(h->mem_budget, 8));
+			spec.pool_budget = &pb;
 			job = (SiftScopeMergeJob) {
 				.spec = &spec,
 				.pm = &pm,
@@ -383,8 +388,8 @@ par_run_scopes(FuseHdr *h, SharedFileSet *sfs, dsa_area *dsa)
 			sift_f2s_fuse_shard_prefix(prefix, sizeof(prefix), fs->ord);
 			sift_scope_par_merge_worker(&job, &fs->merge_plan, sfs, prefix);
 			pm.probe->close(pm.probe->arg);
-			/* check-complexity: allow mem-alloc-hot: called once per declared scope after worker finishes all shards */
-			peak = Max(peak, (uint64) MemoryContextMemAllocated(scx, true));
+			peak = Max(peak, (uint64) sift_mem_used(&mem));
+			sift_mem_end(&mem);
 			atomic_max_u64(&fs->merge_peak_bytes, peak);
 		}
 		PG_CATCH();
@@ -397,7 +402,7 @@ par_run_scopes(FuseHdr *h, SharedFileSet *sfs, dsa_area *dsa)
 		PG_END_TRY();
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
 		MemoryContextSwitchTo(prev);
-		MemoryContextDelete(scx);
+		sift_mem_delete_release(scx);
 	}
 
 	MemoryContextSwitchTo(old);

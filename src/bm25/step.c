@@ -542,7 +542,7 @@ merge_soft_cap(SiftMergeGoal goal)
 static Size
 merge_budget(void)
 {
-	return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
+	return sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, sift_merge_range_workers() + 1, 1);
 }
 
 /*

@@ -338,10 +338,12 @@ sift_mpost_local_to_global(const SiftMpostLayout *pl, uint32 lg, uint32 *global_
 }
 
 void
-sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt)
+sift_mpost_mw_init(SiftMpostWriter *w, MemoryContext mcxt, uint64 pool_limit, SiftScopePoolBudget *budget)
 {
 	memset(w, 0, sizeof(*w));
-	sift_scpool_init(&w->data, mcxt, SIFT_SCOPE_POOL_INLINE);
+	sift_scpool_init(&w->data, mcxt, pool_limit > 0 ? pool_limit : SIFT_SCOPE_POOL_INLINE);
+	if (budget != NULL)
+		sift_scpool_attach_budget(&w->data, budget);
 }
 
 void
@@ -515,7 +517,7 @@ sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
 	}
 	sorted = sift_scsort_finish(&a->recs);
 	nrecs = sorted.len / sizeof(SiftMpostRec);
-	sift_mpost_mw_init(&w, CurrentMemoryContext);
+	sift_mpost_mw_init(&w, CurrentMemoryContext, out_pool->limit, a->budget != NULL ? a->budget : out_pool->shared);
 
 	for (uint32 pi = 0; pi < nlive; pi++)
 	{

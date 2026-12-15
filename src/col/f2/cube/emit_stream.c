@@ -150,7 +150,7 @@ static void close_all_pools(SiftEmitStream *st, void (*close_pool) (SiftScopePoo
 void
 sift_emit_stream_raise_pools(SiftEmitStream *st, uint64 limit)
 {
-	limit = Min(limit, (uint64) (MaxAllocSize / 2) - 1);
+	limit = Min(limit, (uint64) SIFT_MEM_POOL_MAX_INLINE);
 #define RAISE_POOL(p) if (st->has_##p && st->p.spill.file == NULL) st->p.limit = Max(st->p.limit, limit);
 	STREAM_POOLS(RAISE_POOL)
 #undef RAISE_POOL
@@ -164,7 +164,7 @@ sift_emit_stream_mem_used(const SiftEmitStream *st)
 
 static uint64 stream_pool_share_limit(uint64 cap, uint64 avail)
 {
-	const uint64 lim_cap = (uint64) (MaxAllocSize / 2) - 1;
+	const uint64 lim_cap = (uint64) SIFT_MEM_POOL_MAX_INLINE;
 	const uint64 base = Max(cap, (uint64) 1024);
 	uint64		half_lim,
 				max_m;

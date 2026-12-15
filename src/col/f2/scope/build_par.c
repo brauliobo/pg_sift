@@ -301,30 +301,20 @@ par_worker_exit_cb(int code, Datum arg)
 {
 	ParWorkerCleanup *wc = par_worker_active;
 
-	(void) code;
-	(void) arg;
-	if (wc == NULL)
-		return;
+	(void) code; (void) arg;
+	if (wc == NULL) return;
 	par_worker_active = NULL;
 	ConditionVariableCancelSleep();
-	if (wc->mr != NULL)
-	{
-		ParMergeReaders *mr = wc->mr;
-
-		wc->mr = NULL;
-		close_merge_readers(mr);
-	}
-	if (wc->out != NULL)
-		sift_buffile_close(&wc->out->file);
+	if (wc->mr != NULL) { ParMergeReaders *mr = wc->mr; wc->mr = NULL; close_merge_readers(mr); }
+	if (wc->out != NULL) sift_buffile_close(&wc->out->file);
 	wc->out = NULL;
 	if (wc->cx != NULL)
 	{
 		MemoryContext cx = wc->cx;
 
 		wc->cx = NULL;
-		if (wc->parent != NULL)
-			MemoryContextSwitchTo(wc->parent);
-		MemoryContextDelete(cx);
+		if (wc->parent != NULL) MemoryContextSwitchTo(wc->parent);
+		sift_mem_delete_release(cx);
 	}
 }
 
@@ -519,18 +509,14 @@ open_merge_readers(ParShared *sh, const SiftHandoffLen *out_len, int np, ParMerg
 static void
 close_merge_readers(ParMergeReaders *mr)
 {
-	if (mr->readers == NULL)
-		return;
+	if (mr->readers == NULL) return;
 	for (int who = 0; who < mr->np; who++)
 	{
-		if (mr->metas != NULL && mr->metas[who].len > 0)
-			sift_scope_meta_close(&mr->metas[who]);
+		if (mr->metas != NULL && mr->metas[who].len > 0) sift_scope_meta_close(&mr->metas[who]);
 		sift_handoff_reader_close(&mr->readers[who]);
 	}
-	if (mr->src != NULL)
-		pfree(mr->src);
-	if (mr->metas != NULL)
-		pfree(mr->metas);
+	if (mr->src != NULL) pfree(mr->src);
+	if (mr->metas != NULL) pfree(mr->metas);
 	pfree(mr->readers);
 	memset(mr, 0, sizeof(*mr));
 }
@@ -548,10 +534,15 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 {
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext mcx = sift_mem_allocset_exact_create(old, "sift scope parallel merge worker");
+	SiftMemTracker mem;
+	SiftScopePoolBudget pb = {.limit = sh->spec.mem_budget, .live_cx = mcx};
+	SiftScopeBuildSpec wspec = sh->spec;
 	SiftScopePairMap pm;
 	ParMergeReaders mr = {0};
 	SiftScopeMergeJob job;
 
+	sift_mem_init_sub(&mem, "scope_par_merge", mcx, false, sh->spec.mem_budget);
+	wspec.pool_budget = &pb;
 	wc->parent = old;
 	wc->cx = mcx;
 	wc->mr = &mr;
@@ -561,10 +552,11 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 		pm = sift_f2s_pair_attach(&sh->pairs, AT(sh, sh->pairs_off));
 		open_merge_readers(sh, out_len, sh->nparticipants, &mr);
 		job = (SiftScopeMergeJob) {
-			.spec = &sh->spec,.pm = &pm,.range_done = sh->merge_plan.report_ranges ? range_done : sift_progress_build_unit,
+			.spec = &wspec,.pm = &pm,.range_done = sh->merge_plan.report_ranges ? range_done : sift_progress_build_unit,
 			.src = mr.src,.nsrc = (uint32) sh->nparticipants
 		};
 		sift_scope_par_merge_worker(&job, &sh->merge_plan, &sh->fileset, "mshard");
+		(void) sift_mem_used(&mem);
 		pm.probe->close(pm.probe->arg);
 	}
 	PG_FINALLY();
@@ -572,8 +564,9 @@ merge_worker_phase2(ParShared *sh, const SiftHandoffLen *out_len, ParWorkerClean
 		wc->mr = NULL;
 		close_merge_readers(&mr);
 		wc->cx = NULL;
+		sift_mem_end(&mem);
 		MemoryContextSwitchTo(old);
-		MemoryContextDelete(mcx);
+		sift_mem_delete_release(mcx);
 	}
 	PG_END_TRY();
 }
@@ -839,12 +832,13 @@ static void
 collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, ParShared *sh, const SiftHandoffLen *out_len, int np)
 {
 	uint32		ev = par_barrier_event();
-	MemoryContext mcx;
-	MemoryContext old;
+	MemoryContext mcx, old;
 	ParMergeReaders mr = {0};
 	SiftScopeBuildSpec lspec;
 	SiftScopeWrite flat_wr;
 	SiftScopeMergeJob job;
+	SiftMemTracker mem;
+	SiftScopePoolBudget pb;
 	uint64		peak = 0;
 
 	sift_phase_visit(sift_resource_id(scope_build_merge, collect_objects_visits, count));
@@ -853,12 +847,17 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 		sift_f2_progress_phase(SIFT_F2_PHASE_SCOPE);
 
 	mcx = sift_mem_allocset_exact_create(CurrentMemoryContext, "sift scope parallel merge");
+	sift_mem_init_sub(&mem, "scope_par_merge", mcx, false, bo->par->share);
+	pb = (SiftScopePoolBudget) {.limit = bo->par->share, .live_cx = mcx};
 	old = MemoryContextSwitchTo(mcx);
 	PG_TRY();
 	{
 		open_merge_readers(sh, out_len, np, &mr);
 
 		lspec = *bo->spec;
+		lspec.mem_budget = bo->par->share;
+		lspec.pool_limit = sh->spec.pool_limit;
+		lspec.pool_budget = &pb;
 		if (lspec.output == NULL && bo->out != NULL)
 		{
 			flat_wr = (SiftScopeWrite) {.append = sift_scope_write_flat,.arg = bo->out,.len = (uint64) bo->out->len};
@@ -901,20 +900,22 @@ collect_objects(const BuildOut *bo, SiftParLeader *ldr, SiftParMember *phase, Pa
 			sift_progress_build_phase("summaries", job.pm->nkeys);
 			sift_scope_merge(&job, lspec.output == NULL ? bo->out : NULL);
 		}
-		peak = Max(peak, (uint64) MemoryContextMemAllocated(mcx, true));
+		peak = Max(peak, (uint64) sift_mem_used(&mem));
 	}
 	PG_CATCH();
 	{
 		ErrorData  *e = sift_error_take(old);
 
 		close_merge_readers(&mr);
-		MemoryContextDelete(mcx);
+		sift_mem_end(&mem);
+		sift_mem_delete_release(mcx);
 		sift_error_rethrow(e);
 	}
 	PG_END_TRY();
 	close_merge_readers(&mr);
+	sift_mem_end(&mem);
 	MemoryContextSwitchTo(old);
-	MemoryContextDelete(mcx);
+	sift_mem_delete_release(mcx);
 	sift_f2_scope_refreshes.merge_peak_bytes = (int64) peak;
 }
 

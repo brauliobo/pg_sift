@@ -882,7 +882,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 		sift_sbld_raw_close(raw);
 		sift_scpool_close(&b->raw[b->raw_at]);
 	}
-	MemoryContextDelete(key_cx);
+	sift_mem_delete_release(key_cx);
 	sift_scpool_close(&b->l1pool);
 	if (b->nodes != NULL) { pfree(b->nodes); b->nodes = NULL; }
 	pfree(b->keys);
@@ -901,7 +901,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftScopeWrite *output, SiftEm
 
 	if (b->mpost.active)
 	{
-		sift_scpool_init(&mp_pool, b->run_cx, SIFT_SCOPE_POOL_INLINE);
+		sift_scpool_init(&mp_pool, b->run_cx, b->l1pool.limit);
+		sift_scpool_attach_budget(&mp_pool, b->pool_budget);
 		sift_mpost_finish_source(&b->mpost, b->spec.source, b->parts, b->has_part_ids ? b->part_ids : NULL, b->nparts, &mp_pool, &em.member_postings);
 	}
 	MemoryContextSwitchTo(b->out_cx);

@@ -382,7 +382,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 	SiftJoinSrc *js = palloc0(sizeof(SiftJoinSrc) * job->nsrc);
 	SiftScopeL2Root *rbuf = palloc(sizeof(SiftScopeL2Root) * job->nsrc);
 	uint32	   *cursor = palloc0(sizeof(uint32) * job->nsrc);
-	MemoryContext key_cx = sift_mem_allocset_create(CurrentMemoryContext, "scope merge key");
+	MemoryContext key_cx = sift_mem_allocset_exact_create(CurrentMemoryContext, "scope merge key");
 
 	sift_phase_visit(sift_resource_id(scope_merge_keys, merge_key_range_visits, count));
 
@@ -470,7 +470,7 @@ sift_scope_merge_key_range(const SiftScopeMergeJob *job, const uint32 *slice_bas
 	}
 	for (uint32 s = 0; s < job->nsrc; s++)
 		merge_win_free(&src_win[s]);
-	MemoryContextDelete(key_cx);
+	sift_mem_delete_release(key_cx);
 	pfree(src_meta);
 	pfree(src_win);
 	pfree(js);
@@ -533,8 +533,10 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 {
 	const SiftScopeMeta *m0 = job->src[0].meta;
 	const uint32 total = sift_scope_merge_granules(job);
+	const Size	part_budget = job->spec->mem_budget > 0 ? job->spec->mem_budget :
+		sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
 	uint64		pool_limit = job->spec->pool_limit != 0 ? job->spec->pool_limit :
-		sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1));
+		sift_scope_inline_pool_cap((uint64) sift_mem_pool_cap(part_budget, 8));
 	uint32	   *slice_base = palloc(sizeof(uint32) * job->nsrc);
 	SiftScopeSection *routes = palloc(sizeof(SiftScopeSection) * job->nsrc);
 	SiftEmit	em;
@@ -544,6 +546,8 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	bool		all_em = true;
 
 	MemoryContext root_cx = CurrentMemoryContext;
+	SiftScopePoolBudget local_budget = {.limit = part_budget, .live_cx = root_cx};
+	SiftScopePoolBudget *pb = job->spec->pool_budget != NULL ? job->spec->pool_budget : &local_budget;
 
 	sift_phase_visit(sift_resource_id(scope_build_merge, merge_with_pools_visits, count));
 	if (job->peak_bytes != NULL)
@@ -592,6 +596,8 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.legacy_f2 = job->spec->legacy_f2;
 
 	st = *stp = sift_emit_stream_begin(NULL, dest, &em, pool_limit, CurrentMemoryContext);
+	sift_emit_stream_set_budget(st, pb);
+	sift_emit_stream_share_room(st, part_budget);
 	sift_emit_stream_set_peak(st, root_cx, job->peak_bytes);
 	merge_sample_peak(job, root_cx);
 	em.l0 = (SiftScopeSection) {0};
@@ -605,6 +611,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 		SiftScopeWrite wr = {.append = sift_scpool_write_cb, .arg = em_pool};
 
 		sift_scpool_init(em_pool, CurrentMemoryContext, pool_limit);
+		sift_scpool_attach_budget(em_pool, pb);
 		months_fn(&wr, arg);
 		em.entity_month = sift_scpool_section(em_pool);
 	}
@@ -620,6 +627,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	if (em.part_owners != NULL || (job->spec->source != NULL && job->spec->source->write_owners != NULL))
 		sift_pcontrib_merge_sources(job, &pcw, pool_limit, &em.part_contrib);
 	sift_scpool_init(&mp_pool, CurrentMemoryContext, pool_limit);
+	sift_scpool_attach_budget(&mp_pool, pb);
 	sift_mpost_merge_sources(job, &mp_pool, &em.member_postings);
 	merge_sample_peak(job, root_cx);
 	sift_emit_stream_finish(st, &em);

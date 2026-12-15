@@ -174,9 +174,12 @@ typedef struct EmOut
 
 extern uint32 sift_em_split(const SiftScopeMergeJob *job, int64 *cuts, uint32 np);
 extern void sift_em_merge_range(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi, SiftScopeWrite *out);
+extern void sift_em_merge_range_budget(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi,
+									   SiftScopeWrite *out, uint64 pool_limit, SiftScopePoolBudget *budget);
 extern void sift_em_stitch(EmOut *eo, const SiftScopeSection *sec);
 
 extern void sift_em_out_init(EmOut *eo, SiftScopeWrite *out);
+extern void sift_em_out_init_budget(EmOut *eo, SiftScopeWrite *out, uint64 pool_limit, SiftScopePoolBudget *budget);
 extern void sift_em_out_free(EmOut *eo);
 extern void sift_em_out_push(EmOut *eo, const EmKey *k, uint64 cube_off, uint32 cube_len);
 extern void sift_em_out_emit_cube(EmOut *eo, const EmKey *k, const SiftScopeCubeAcc *cube);

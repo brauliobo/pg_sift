@@ -14,18 +14,31 @@
 #include "col/f2/cube/part_contrib.h"
 
 void
-sift_em_out_init(EmOut *eo, SiftScopeWrite *out)
+sift_em_out_init_budget(EmOut *eo, SiftScopeWrite *out, uint64 pool_limit, SiftScopePoolBudget *budget)
 {
-	uint64		pool_limit = temp_file_limit == 0 ? (uint64) (MaxAllocSize / 2) - 1 :
-		Min(sift_scope_inline_pool_cap((uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 8, 1)), (uint64) SIFT_EMIT_STREAM_POOL_CAP);
+	if (pool_limit == 0)
+		pool_limit = temp_file_limit == 0 ? (uint64) SIFT_MEM_POOL_MAX_INLINE :
+			Min(sift_scope_inline_pool_cap((uint64) sift_mem_pool_cap(sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, 1, 1), 8)),
+				(uint64) SIFT_EMIT_STREAM_POOL_CAP);
 
 	memset(eo, 0, sizeof(*eo));
 	eo->out = out;
 	eo->base = out->len;
 	sift_scpool_init(&eo->entries_pool, CurrentMemoryContext, pool_limit);
 	sift_scpool_init(&eo->fences_pool, CurrentMemoryContext, pool_limit);
+	if (budget != NULL)
+	{
+		sift_scpool_attach_budget(&eo->entries_pool, budget);
+		sift_scpool_attach_budget(&eo->fences_pool, budget);
+	}
 	eo->pools_open = true;
 	initStringInfo(&eo->scratch);
+}
+
+void
+sift_em_out_init(EmOut *eo, SiftScopeWrite *out)
+{
+	sift_em_out_init_budget(eo, out, 0, NULL);
 }
 
 void
@@ -523,7 +536,8 @@ static void
 em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 					   const int64 *drop_ents, uint32 ndrop,
 					   const uint64 *drop_parts, uint32 ndrop_parts,
-					   const int64 *lo, const int64 *hi, SiftScopeWrite *out)
+					   const int64 *lo, const int64 *hi, SiftScopeWrite *out,
+					   uint64 pool_limit, SiftScopePoolBudget *budget)
 {
 	EmSecCur   *cur;
 	uint32	   *heap;
@@ -567,7 +581,7 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 		pfree(cur);
 		return;
 	}
-	sift_em_out_init(&eo, out);
+	sift_em_out_init_budget(&eo, out, pool_limit, budget);
 	while (hsize > 0)
 	{
 		uint32		s0 = heap[0];
@@ -653,9 +667,16 @@ sift_em_merge_sections(const SiftScopeSection *secs, uint32 nsecs, SiftScopeWrit
 }
 
 void
+sift_em_merge_range_budget(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi,
+						   SiftScopeWrite *out, uint64 pool_limit, SiftScopePoolBudget *budget)
+{
+	em_merge_sections_impl(secs, nsecs, NULL, 0, NULL, 0, lo, hi, out, pool_limit, budget);
+}
+
+void
 sift_em_merge_range(const SiftScopeSection *secs, uint32 nsecs, const int64 *lo, const int64 *hi, SiftScopeWrite *out)
 {
-	em_merge_sections_impl(secs, nsecs, NULL, 0, NULL, 0, lo, hi, out);
+	em_merge_sections_impl(secs, nsecs, NULL, 0, NULL, 0, lo, hi, out, 0, NULL);
 }
 
 /* Streaming merge of old_sec (excluding drop_ents/drop_parts) with extras[0..nextras) */
@@ -669,7 +690,7 @@ sift_em_merge_filtered_parts(const SiftScopeSection *old_sec, const int64 *drop_
 	all[0] = old_sec != NULL ? *old_sec : (SiftScopeSection) {0};
 	for (uint32 i = 0; i < nextras; i++)
 		all[i + 1] = extras[i];
-	em_merge_sections_impl(all, nextras + 1, drop_ents, ndrop, drop_parts, ndrop_parts, NULL, NULL, out);
+	em_merge_sections_impl(all, nextras + 1, drop_ents, ndrop, drop_parts, ndrop_parts, NULL, NULL, out, 0, NULL);
 	pfree(all);
 }
 
