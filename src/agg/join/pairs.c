@@ -338,7 +338,7 @@ sift_agg_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh)
 	foreach_ptr(SiftAggExistsSplit, sx, sh->splits)
 		if (!seed_split(p, sx))
 			return false;
-	for (int d = 0; d < sh->nd; d++)
+	for (int d = 0; d < (sh->test_dims != NIL ? sh->nmain : sh->nd); d++)
 		if (!seed_conditions(p, sh->dim[d].on, &p->xseed->on[d]))
 			return false;
 	return true;

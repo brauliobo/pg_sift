@@ -527,8 +527,9 @@ sift_agg_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double pr
 	List	   *conds = NIL;
 	double		most = sh->fact->rows;
 	bool		inner = true;
+	const int	nmain = sift_agg_join_nmain(sh);
 
-	for (int d = 0; d < sh->nd; d++)
+	for (int d = 0; d < nmain; d++)
 	{
 		const bool	in = sh->dim[d].mode == SAGG_J_INNER_EQUI && !sh->dim[d].lateral;
 

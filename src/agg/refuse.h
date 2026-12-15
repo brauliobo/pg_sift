@@ -83,7 +83,18 @@ extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *not
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
 /* snapshot the cheapest normal path of rel before aggregate/scope paths added to it can evict it */
 extern void sift_agg_note_normal(const RelOptInfo *rel);
+typedef enum SiftAggRefusalCat
+{
+	SAGG_RCAT_SHAPE = 0,
+	SAGG_RCAT_EVAL_ORDER,
+	SAGG_RCAT_BUDGET,
+	SAGG_RCAT_CHILD_UNAVAIL,
+	SAGG_RCAT_COST
+} SiftAggRefusalCat;
+
+extern const char *sift_agg_refusal_cat_name(SiftAggRefusalCat cat);
 extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char *detail);
+extern void sift_agg_arm_refused_cat(const char *arm, AggRefusal why, SiftAggRefusalCat cat, const char *detail);
 /* the same for the scan of a table of rows rows: its reason outranks a later reason about a smaller one, and the cost of the scans of smaller tables the arm priced (rows: those of priced_spill) */
 extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);
 /* the same, for a reason about the shape of the form of the statement being planned: one that a planning of another form of it names (agg/plan/cte.c) replaces */

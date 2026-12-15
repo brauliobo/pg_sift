@@ -32,8 +32,9 @@ typedef struct SiftAggTestStreams
  */
 extern void sift_agg_unnest_tests_beside(AggPlan *p, const SiftAggElemRte *own, RelOptInfo *out, GroupPathExtraData *extra, const List *splits);
 /* Element column resolution and residual compilation for EXISTS (LATERAL ... JOIN ...) beside an outer unnest (test_dim.c). */
+struct SiftAggJoinShape;
 extern bool sift_agg_unnest_test_elem_col(const AggPlan *p, int dim, const Var *v, SiftAggCol *out);
-extern bool sift_agg_unnest_seed_test_dims(AggPlan *p);
+extern bool sift_agg_unnest_seed_test_dims(AggPlan *p, const struct SiftAggJoinShape *sh);
 extern bool sift_agg_unnest_test_info(const AggPlan *p, int at, bool by_dim, RelOptInfo **elem_rel, const int **elem_map, int *stream, const void **td, List ***tq);
 /* The tests of the quals of the table and of the FILTERs of the statement p is bound to, seeded as the streams of an unnest of the rows (SiftAggExt.row_tests): p->xseed stays NULL when
  * the statement has none; false when one is not a test the scan decides */

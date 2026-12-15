@@ -26,16 +26,25 @@ typedef struct SiftAggExistsSplit
 	const CaseExpr *cx;			/* the same in the terms of the statement */
 } SiftAggExistsSplit;
 
-/* An EXISTS (LATERAL recordset LEFT JOIN LATERAL (... LIMIT 1) ...) evaluated as a row test beside an outer unnest. */
+typedef enum SiftAggTestMode
+{
+	SAGG_TEST_ROW_FILTER = 0,	/* WHERE EXISTS (...): eliminates rows */
+	SAGG_TEST_AGG_FILTER = 1,	/* FILTER (WHERE EXISTS ...): boolean flag, no row elimination */
+	SAGG_TEST_BOOL_EXPR = 2		/* CASE WHEN EXISTS ... / boolean expression: boolean flag */
+} SiftAggTestMode;
+
+/* An EXISTS (LATERAL recordset [LEFT] JOIN ...) evaluated as a row test (WHERE, FILTER, or boolean expr). */
 typedef struct SiftAggExistsTestDim
 {
-	const RestrictInfo *ri;
+	const RestrictInfo *ri;		/* non-NULL for SAGG_TEST_ROW_FILTER; NULL for FILTER / boolean expr */
 	const SubPlan *sp;
 	const PlannerInfo *sub;
 	RelOptInfo *elem_rel;
 	SiftAggElemRte rte;
+	SiftAggTestMode mode;
 	int			dim;			/* first lookup dimension index in sh->dim[] (>= sh->nmain) */
 	int			ndims;			/* number of lookup dimensions for this test_dim (>= 1) */
+	int			stage;			/* main dims [0 .. stage) run before this test's raising exprs (-1: nmain) */
 	bool		outer_covered;	/* keyed_dim SRF for this test_dim relied on keys_covers_outer_filters() */
 	List	   *elem_quals;		/* clauses over elem_rel alone */
 	List	   *resid;			/* clauses referencing the lookup dim (e.g. COALESCE(lm.col, e.col) = 'x') */
@@ -50,7 +59,14 @@ extern bool sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, Restri
 
 /* Like sift_agg_exists_join when sh->elem != NULL: records the EXISTS stream + lookup dim without replacing sh->elem. */
 extern bool sift_agg_exists_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri);
+/* Records a FILTER / boolean-expr EXISTS with lookup dim(s) without row elimination (works with or without sh->elem). */
+extern bool sift_agg_exists_test_dim_expr(PlannerInfo *root, SiftAggJoinShape *sh, const SubPlan *sp, SiftAggTestMode mode);
 extern const SiftAggExistsTestDim *sift_agg_exists_test_dim_of(const List *test_dims, const RestrictInfo *where);
+extern const SiftAggExistsTestDim *sift_agg_exists_test_dim_of_sp(const List *test_dims, const SubPlan *sp);
+/* True when rel's quals or output/HAVING expressions contain an EXISTS SubPlan (including FILTER / CASE). */
+extern bool sift_agg_exists_in_stmt(const RelOptInfo *rel, const RelOptInfo *out, const GroupPathExtraData *extra);
+/* Collects FILTER (WHERE EXISTS ...) and CASE WHEN EXISTS ... lookup test_dims into sh. */
+extern void sift_agg_exists_collect_filter_dims(PlannerInfo *root, const RelOptInfo *out, const GroupPathExtraData *extra, SiftAggJoinShape *sh);
 
 /* The EXISTS clause ri of the join of sh, which reads a joined relation by a CASE of constants only, as a split of sh (SiftAggExistsSplit); false when it is not one */
 extern bool sift_agg_exists_split(PlannerInfo *root, SiftAggJoinShape *sh, const RestrictInfo *ri);

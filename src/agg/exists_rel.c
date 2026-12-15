@@ -23,6 +23,7 @@
 #include "agg/expr/pg.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/join.h"
+#include "agg/refuse.h"
 #include "agg/safety.h"
 
 typedef struct RemapSingleCx
@@ -46,9 +47,59 @@ remap_single_var_mutator(Node *n, RemapSingleCx *cx)
 		v->varnullingrels = NULL;
 		return (Node *) v;
 	}
-	if (IsA(n, Param) || IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar))
+	if (IsA(n, Param))
+	{
+		if (((const Param *) n)->paramkind == PARAM_EXTERN)
+			return copyObject(n);
+		return (cx->ok = false), NULL;
+	}
+	if (IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar))
 		return (cx->ok = false), NULL;
 	return expression_tree_mutator(n, remap_single_var_mutator, cx);
+}
+
+static bool
+rel_key_side(PlannerInfo *root, Node *side, Relids srels, Index relid, const Var **kvar, const Node **kexpr)
+{
+	if (bms_membership(srels) != BMS_SINGLETON || bms_singleton_member(srels) != relid)
+		return false;
+	if (IsA(side, Var) && ((const Var *) side)->varno == relid &&
+		((const Var *) side)->varlevelsup == 0 && ((const Var *) side)->varattno > 0)
+	{
+		*kvar = (const Var *) side;
+		*kexpr = NULL;
+		return true;
+	}
+	if (agg_node_may_raise(side) || contain_volatile_functions(side) ||
+		!sift_agg_pgexpr_plan_ok(root, (const Expr *) side))
+		return false;
+	*kvar = makeVar(relid, InvalidAttrNumber, exprType(side), exprTypmod(side), exprCollation(side), 0);
+	*kexpr = side;
+	return true;
+}
+
+static bool
+clause_has_later_dim(const SiftAggJoinShape *sh, const Node *clause, Index relid, int at)
+{
+	foreach_node(Var, v, pull_var_clause(unconstify(Node *, clause), PVC_RECURSE_PLACEHOLDERS))
+	{
+		const int	r = v->varno == relid ? at : sift_agg_join_role(sh, v);
+
+		if (r == ROLE_NONE || r > at)
+			return true;
+	}
+	return false;
+}
+
+static bool
+add_rel_match_or_resid(const SiftAggJoinShape *sh, int at, Index relid, SiftAggJoinDim *jd, RestrictInfo *c, List **resid_out, bool is_left)
+{
+	if (agg_node_may_raise((Node *) c->clause) || contain_volatile_functions((Node *) c->clause))
+		return false;
+	if (!is_left && clause_has_later_dim(sh, (const Node *) c->clause, relid, at))
+		return true;
+	jd->on = lappend(jd->on, c);
+	return true;
 }
 
 static bool
@@ -61,10 +112,12 @@ add_rel_equi_keys(PlannerInfo *root, SiftAggJoinShape *sh, int at, Index relid, 
 	{
 		const OpExpr *op;
 		Node	   *a, *b, *probe;
-		Var		   *kvar;
+		const Var  *kvar = NULL;
+		const Node *kexpr = NULL;
 		Oid			opno;
 		int			role;
 		Relids		c_rels = pull_varnos(root, (Node *) c->clause);
+		Relids		a_rels, b_rels;
 
 		if (bms_membership(c_rels) == BMS_SINGLETON && bms_singleton_member(c_rels) == relid &&
 			!agg_node_may_raise((Node *) c->clause) && !contain_volatile_functions((Node *) c->clause))
@@ -82,57 +135,49 @@ add_rel_equi_keys(PlannerInfo *root, SiftAggJoinShape *sh, int at, Index relid, 
 		bms_free(c_rels);
 		if (!IsA(c->clause, OpExpr))
 		{
-			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
-			{
-				*resid_out = lappend(*resid_out, c);
+			if (add_rel_match_or_resid(sh, at, relid, jd, c, resid_out, is_left))
 				continue;
-			}
 			return false;
 		}
 		op = (const OpExpr *) c->clause;
 		if (list_length(op->args) != 2 || op->opno >= FirstNormalObjectId || op->opretset ||
 			!agg_coll_det(op->inputcollid) || !op_hashjoinable(op->opno, exprType(linitial(op->args))))
 		{
-			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
-			{
-				*resid_out = lappend(*resid_out, c);
+			if (add_rel_match_or_resid(sh, at, relid, jd, c, resid_out, is_left))
 				continue;
-			}
 			return false;
 		}
 		a = linitial(op->args);
 		b = lsecond(op->args);
-		if (IsA(a, Var) && ((const Var *) a)->varno == relid && ((const Var *) a)->varlevelsup == 0 && ((const Var *) a)->varattno > 0)
+		a_rels = pull_varnos(root, a);
+		b_rels = pull_varnos(root, b);
+		if (rel_key_side(root, a, a_rels, relid, &kvar, &kexpr))
 		{
-			kvar = (Var *) a;
 			probe = b;
 			opno = op->opno;
 		}
-		else if (IsA(b, Var) && ((const Var *) b)->varno == relid && ((const Var *) b)->varlevelsup == 0 && ((const Var *) b)->varattno > 0)
+		else if (rel_key_side(root, b, b_rels, relid, &kvar, &kexpr))
 		{
-			kvar = (Var *) b;
 			probe = a;
 			opno = get_commutator(op->opno);
 		}
 		else
 		{
-			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
-			{
-				*resid_out = lappend(*resid_out, c);
+			bms_free(a_rels);
+			bms_free(b_rels);
+			if (add_rel_match_or_resid(sh, at, relid, jd, c, resid_out, is_left))
 				continue;
-			}
 			return false;
 		}
+		bms_free(a_rels);
+		bms_free(b_rels);
 		role = sift_agg_join_expr_role(sh, probe);
 		if (!OidIsValid(opno) || role == ROLE_NONE || role >= at ||
 			(!IsA(probe, Var) && !sift_agg_pgexpr_plan_ok(root, (const Expr *) probe)) ||
-			!sift_agg_join_add_key_expr_mode(jd, probe, kvar, NULL, opno, op->inputcollid, false))
+			!sift_agg_join_add_key_expr_mode(jd, probe, kvar, kexpr, opno, op->inputcollid, false))
 		{
-			if (!is_left && resid_out != NULL && !agg_node_may_raise((Node *) c->clause))
-			{
-				*resid_out = lappend(*resid_out, c);
+			if (add_rel_match_or_resid(sh, at, relid, jd, c, resid_out, is_left))
 				continue;
-			}
 			return false;
 		}
 	}
@@ -200,12 +245,23 @@ sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptIn
 	if ((dq = build_rel_dim_query(sub_home, rel, rte, base_clauses)) == NULL)
 		return false;
 	sub = sift_subquery_planner(root->glob, dq, root, rte->eref->aliasname);
-	if (sub == NULL || agg_planned_query_may_raise(sub))
+	if (sub == NULL)
+	{
+		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "plain relation lookup child has no plan");
 		return false;
+	}
+	if (agg_planned_query_may_raise(sub))
+	{
+		sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "plain relation lookup subquery may raise");
+		return false;
+	}
 	final = fetch_upper_rel(sub, UPPERREL_FINAL, NULL);
 	set_cheapest(final);
 	if ((subpath = final->cheapest_total_path) == NULL)
+	{
+		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "plain relation lookup child has no path");
 		return false;
+	}
 	dim = makeNode(RelOptInfo);
 	*dim = *rel;
 	dim->relid = relid;
@@ -227,7 +283,18 @@ sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptIn
 		add_new_column_to_pathtarget(target, (Expr *) col);
 	}
 	for (int k = 0; k < jd->nkeys; k++)
-		add_new_column_to_pathtarget(target, (Expr *) copyObject(jd->key[k]));
+	{
+		if (jd->kexpr[k] == NULL)
+			add_new_column_to_pathtarget(target, (Expr *) copyObject(jd->key[k]));
+		else
+			foreach_node(Var, v, pull_var_clause(unconstify(Node *, jd->kexpr[k]), PVC_RECURSE_PLACEHOLDERS))
+				if (v->varno == relid && v->varattno > 0)
+					add_new_column_to_pathtarget(target, (Expr *) copyObject(v));
+	}
+	foreach_node(RestrictInfo, ri, jd->on)
+		foreach_node(Var, v, pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS))
+			if (v->varno == relid && v->varattno > 0)
+				add_new_column_to_pathtarget(target, (Expr *) copyObject(v));
 	set_pathtarget_cost_width(root, target);
 	dim->reltarget = target;
 	sp = makeNode(SubqueryScanPath);
@@ -250,5 +317,10 @@ sift_agg_exists_plain_rel_dim(PlannerInfo *root, PlannerInfo *sub_home, RelOptIn
 	rrte->subquery = NULL;
 	jd->rel = dim;
 	jd->lateral = false;
-	return sift_agg_dim_rel_ok(root, dim, ndims);
+	if (!sift_agg_dim_rel_ok(root, dim, ndims))
+	{
+		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "plain relation lookup dimension exceeds memory budget");
+		return false;
+	}
+	return true;
 }

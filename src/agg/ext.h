@@ -184,6 +184,7 @@ typedef struct SiftAggXTest
 	int			doc_leaf;
 	int			dim;			/* >= nmain: first lookup dimension probed per element of stream; -1: none */
 	int			ndims;			/* number of lookup dimensions for this test (>= 1 when dim >= 0) */
+	int			stage;			/* >= 0: main dims [0 .. stage) run before this test's raising exprs; -1: ext->td_after */
 	int			ncmps;
 	SiftAggXCmp	cmp[SIFT_AGG_XCMPS];
 } SiftAggXTest;

@@ -826,8 +826,15 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 	cols = sift_agg_outer_cols(sub);
 	if (!sift_agg_outer_cols_match(cols, t->probes) || (rels = sift_agg_key_rels(root, sh, at, cols)) == NIL)
 		return false;
-	if ((keys = sift_agg_keys_query(root, rels, list_concat(sift_agg_key_ties(root, rels), t->gates), cols)) == NULL)
-		return false;
+	{
+		List	   *kquals = list_concat(sift_agg_key_ties(root, rels), t->gates);
+
+		foreach_node(RestrictInfo, ri, sh->resid)
+			if (!ri->pseudoconstant && !agg_node_may_raise((Node *) ri->clause) && !contain_volatile_functions((Node *) ri->clause))
+				kquals = list_append_unique_ptr(kquals, ri->clause);
+		if ((keys = sift_agg_keys_query(root, rels, kquals, cols)) == NULL)
+			return false;
+	}
 	if (sh->elem != NULL)
 		sift_agg_keys_order(keys, cols, t->keys, t->probes, scan_of(native_path(lateral)));
 	planned = sift_subquery_planner(root->glob, keyed_query(attrs, sub, keys, t, cols), root, lrte->eref->aliasname);

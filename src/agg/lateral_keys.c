@@ -215,7 +215,14 @@ remap_mutator(Node *n, Remap *m)
 		v->varnullingrels = NULL;
 		return (Node *) v;
 	}
-	if (IsA(n, Param) || IsA(n, SubPlan) || IsA(n, PlaceHolderVar))
+	if (IsA(n, Param))
+	{
+		if (((const Param *) n)->paramkind == PARAM_EXTERN)
+			return copyObject(n);
+		m->ok = false;
+		return n;
+	}
+	if (IsA(n, SubPlan) || IsA(n, PlaceHolderVar))
 		m->ok = false;
 	return expression_tree_mutator(n, remap_mutator, m);
 }

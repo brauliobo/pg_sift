@@ -10,6 +10,7 @@
 #include "agg/exists_plan.h"
 #include "agg/join/pairs.h"
 #include "agg/jsonb_check.h"
+#include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
 
@@ -437,28 +438,65 @@ sift_agg_preserved_exists_reads(AggPlan *p, const SiftAggJoinShape *sh, bool fac
 	return fact_raises;
 }
 
+typedef struct TdSched
+{
+	SiftAggExistsTestDim *td;
+	Relids		below,
+				above,
+				empty_none,
+				empty_any_row,
+				empty_all;
+	List	   *res_above,
+			   *res_below;
+	uint32		pre_mask;
+	bool		has_post_drop;
+} TdSched;
+
+static bool
+topo_sort_main_dims(int nmain, const uint32 *after, int *order, int *pos)
+{
+	int			indeg[SIFT_STAR_MAX_DIMS] = {0};
+	bool		used[SIFT_STAR_MAX_DIMS] = {0};
+	int			n = 0;
+
+	for (int a = 0; a < nmain; a++)
+		for (int b = 0; b < nmain; b++)
+			if ((after[a] >> b) & 1)
+				indeg[b]++;
+	while (n < nmain)
+	{
+		int			pick = -1;
+
+		for (int d = 0; d < nmain; d++)
+			if (!used[d] && indeg[d] == 0)
+			{
+				pick = d;
+				break;
+			}
+		if (pick < 0)
+			return false;
+		used[pick] = true;
+		pos[pick] = n;
+		order[n++] = pick;
+		for (int b = 0; b < nmain; b++)
+			if ((after[pick] >> b) & 1)
+				indeg[b]--;
+	}
+	return true;
+}
+
 bool
 sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out, SiftAggJoinShape *sh, bool *need_split)
 {
 	List	   *raising_tds = NIL;
 	List	   *paths;
-	Relids		all_below = NULL,
-				all_above = NULL,
-				all_empty_none = NULL,
-				all_empty_any_row = NULL,
-				all_empty_all = NULL,
-				first_empty_none = NULL,
-				first_empty_any_row = NULL,
-				pre_rels = NULL,
-				post_rels = NULL;
-	List	   *res_above = NIL,
-			   *res_below = NIL;
-	bool		in_pre[SIFT_STAR_MAX_DIMS] = {0};
-	bool		has_post_drop = false,
-				empty_disagree = false,
-				multi_empty_none = false,
-				has_unsafe = false,
-				first_walk = true;
+	TdSched		sched[SIFT_AGG_XTESTS];
+	int			nt = 0;
+	bool		any_post_drop = false;
+	uint32		after[SIFT_STAR_MAX_DIMS] = {0};
+	int			order[SIFT_STAR_MAX_DIMS];
+	int			pos[SIFT_STAR_MAX_DIMS];
+	int			min_stage = sh->nmain;
 
 	*need_split = false;
 	sh->td_split = false;
@@ -471,12 +509,15 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 	if (sh->test_dims == NIL)
 		return true;
 	foreach_ptr(SiftAggExistsTestDim, tdi, sh->test_dims)
-		if (test_dim_may_raise(root, sh, tdi) && !bms_is_subset(tdi->ri->required_relids, sh->fact->relids))
+	{
+		tdi->stage = sh->nmain;
+		if (tdi->ri != NULL && test_dim_may_raise(root, sh, tdi) && !bms_is_subset(tdi->ri->required_relids, sh->fact->relids))
 			raising_tds = lappend(raising_tds, tdi);
+	}
 	if (raising_tds == NIL)
 		return true;
 	paths = td_paths(root, upper, out);
-	if (paths == NIL)
+	if (paths == NIL || list_length(raising_tds) > SIFT_AGG_XTESTS)
 	{
 		list_free(raising_tds);
 		sh->td_bad = true;
@@ -484,6 +525,17 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 	}
 	foreach_ptr(SiftAggExistsTestDim, td, raising_tds)
 	{
+		TdSched    *ts = &sched[nt++];
+		Relids		first_empty_none = NULL,
+					first_empty_any_row = NULL,
+					post_rels = NULL;
+		bool		empty_disagree = false,
+					multi_empty_none = false,
+					has_unsafe = false,
+					first_walk = true;
+
+		memset(ts, 0, sizeof(*ts));
+		ts->td = td;
 		foreach_ptr(Path, path, paths)
 		{
 			TdWalk		w;
@@ -507,134 +559,156 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 					 !bms_equal(w.empty_any_row_rels, first_empty_any_row))
 				empty_disagree = true;
 			multi_empty_none |= w.multi_empty_none;
-			all_below = bms_add_members(all_below, w.below_rels);
-			all_above = bms_add_members(all_above, w.above_rels);
-			all_empty_none = bms_add_members(all_empty_none, w.empty_none_rels);
-			all_empty_any_row = bms_add_members(all_empty_any_row, w.empty_any_row_rels);
-			all_empty_all = bms_add_members(all_empty_all, w.empty_all_rels);
+			ts->below = bms_add_members(ts->below, w.below_rels);
+			ts->above = bms_add_members(ts->above, w.above_rels);
+			ts->empty_none = bms_add_members(ts->empty_none, w.empty_none_rels);
+			ts->empty_any_row = bms_add_members(ts->empty_any_row, w.empty_any_row_rels);
+			ts->empty_all = bms_add_members(ts->empty_all, w.empty_all_rels);
 			foreach_ptr(RestrictInfo, sri, w.resid_above)
-				res_above = list_append_unique_ptr(res_above, sri);
+				ts->res_above = list_append_unique_ptr(ts->res_above, sri);
 			foreach_ptr(RestrictInfo, sri, w.resid_below)
-				res_below = list_append_unique_ptr(res_below, sri);
+				ts->res_below = list_append_unique_ptr(ts->res_below, sri);
 		}
-	}
-	for (int d = 0; d < sh->nmain; d++)
-	{
-		const SiftAggJoinDim *jd = &sh->dim[d];
-		const bool	ov_below = bms_overlap(jd->rels, all_below);
-		const bool	ov_above = bms_overlap(jd->rels, all_above);
-		const bool	drops = !sift_star_keeps_fact(jd->mode);
-		bool		td_req = false;
+		for (int d = 0; d < sh->nmain; d++)
+		{
+			const SiftAggJoinDim *jd = &sh->dim[d];
+			const bool	ov_below = bms_overlap(jd->rels, ts->below);
+			const bool	ov_above = bms_overlap(jd->rels, ts->above);
+			const bool	drops = !sift_star_keeps_fact(jd->mode);
+			const bool	td_req = bms_overlap(td->ri->required_relids, jd->rels);
 
-		if (drops && ov_below && ov_above)
-		{
-			if (!sh->split_semi && !bms_is_subset(jd->rels, all_below))
-				*need_split = true;
-			list_free(raising_tds);
-			sh->td_bad = true;
-			return false;
+			if (drops && ov_below && ov_above)
+			{
+				if (!sh->split_semi && !bms_is_subset(jd->rels, ts->below))
+					*need_split = true;
+				list_free(raising_tds);
+				sh->td_bad = true;
+				return false;
+			}
+			if (ov_below && !ov_above)
+				ts->pre_mask |= UINT32_C(1) << d;
+			else if (td_req)
+			{
+				list_free(raising_tds);
+				sh->td_bad = true;
+				return false;
+			}
+			else
+			{
+				post_rels = bms_add_members(post_rels, jd->rels);
+				ts->has_post_drop |= drops;
+			}
 		}
-		foreach_ptr(SiftAggExistsTestDim, td, raising_tds)
-			td_req |= bms_overlap(td->ri->required_relids, jd->rels);
-		if (ov_below && !ov_above)
-		{
-			in_pre[d] = true;
-			pre_rels = bms_add_members(pre_rels, jd->rels);
-		}
-		else if (td_req)
-		{
-			list_free(raising_tds);
-			sh->td_bad = true;
-			return false;
-		}
-		else
-		{
-			post_rels = bms_add_members(post_rels, jd->rels);
-			has_post_drop |= drops;
-		}
-	}
-	if (has_unsafe)
-	{
-		list_free(raising_tds);
-		sh->td_bad = true;
-		return false;
-	}
-	has_post_drop |= res_above != NIL;
-	if (!has_post_drop)
-	{
-		list_free(raising_tds);
-		return true;
-	}
-	if (empty_disagree || multi_empty_none || bms_overlap(all_empty_none, all_empty_all) ||
-		!bms_is_subset(all_empty_none, post_rels))
-	{
-		list_free(raising_tds);
-		sh->td_bad = true;
-		return false;
-	}
-	foreach_ptr(SiftAggExistsTestDim, td, raising_tds)
-		if (agg_planned_rinfos_may_raise(root, td->resid) || agg_planned_rinfos_may_raise(root, td->elem_quals))
+		if (has_unsafe)
 		{
 			list_free(raising_tds);
 			sh->td_bad = true;
 			return false;
 		}
+		ts->has_post_drop |= ts->res_above != NIL;
+		if (!ts->has_post_drop)
+			continue;
+		any_post_drop = true;
+		if (empty_disagree || multi_empty_none || bms_overlap(ts->empty_none, ts->empty_all) ||
+			!bms_is_subset(ts->empty_none, post_rels) ||
+			agg_planned_rinfos_may_raise(root, td->resid) || agg_planned_rinfos_may_raise(root, td->elem_quals))
+		{
+			list_free(raising_tds);
+			sh->td_bad = true;
+			return false;
+		}
+		for (int d = 0; d < sh->nmain; d++)
+		{
+			if (((ts->pre_mask >> d) & 1) && (sift_star_preserves_dim(sh->dim[d].mode) || sh->dim[d].closing))
+			{
+				list_free(raising_tds);
+				sh->td_bad = true;
+				return false;
+			}
+			if (!((ts->pre_mask >> d) & 1) && bms_overlap(sh->dim[d].rels, ts->empty_none) &&
+				(!bms_is_subset(sh->dim[d].rels, ts->empty_none) || !sift_star_emptied_by_dim(sh->dim[d].mode)))
+			{
+				list_free(raising_tds);
+				sh->td_bad = true;
+				return false;
+			}
+		}
+	}
 	list_free(raising_tds);
-	for (int d = 0; d < sh->nmain; d++)
+	if (!any_post_drop)
+		return true;
+	for (int a = 0; a < sh->nmain; a++)
+		for (int b = 0; b < sh->nmain; b++)
+		{
+			if (a == b)
+				continue;
+			if (dim_depends_on(root, &sh->dim[b], sh->dim[a].rels) ||
+				sift_star_preserves_dim(sh->dim[b].mode) || sh->dim[b].closing)
+				after[a] |= UINT32_C(1) << b;
+		}
+	for (int t = 0; t < nt; t++)
 	{
-		if (in_pre[d] && (sift_star_preserves_dim(sh->dim[d].mode) || sh->dim[d].closing || dim_depends_on(root, &sh->dim[d], post_rels)))
-		{
-			sh->td_bad = true;
-			return false;
-		}
-		if (!in_pre[d] && bms_overlap(sh->dim[d].rels, all_empty_none) &&
-			(!bms_is_subset(sh->dim[d].rels, all_empty_none) || !sift_star_emptied_by_dim(sh->dim[d].mode)))
-		{
-			sh->td_bad = true;
-			return false;
-		}
+		if (!sched[t].has_post_drop)
+			continue;
+		for (int a = 0; a < sh->nmain; a++)
+			if ((sched[t].pre_mask >> a) & 1)
+				for (int b = 0; b < sh->nmain; b++)
+					if (!((sched[t].pre_mask >> b) & 1))
+						after[a] |= UINT32_C(1) << b;
 	}
+	if (!topo_sort_main_dims(sh->nmain, after, order, pos))
 	{
-		Relids		fact_pre = bms_union(sh->fact->relids, pre_rels);
+		sh->td_bad = true;
+		return false;
+	}
+	for (int t = 0; t < nt; t++)
+	{
+		TdSched    *ts = &sched[t];
+		Relids		fact_pre;
+		int			stage = 0;
 
+		if (!ts->has_post_drop)
+			continue;
+		for (int d = 0; d < sh->nmain; d++)
+			if ((ts->pre_mask >> d) & 1)
+				stage = Max(stage, pos[d] + 1);
+		fact_pre = bms_copy(sh->fact->relids);
+		for (int p = 0; p < stage; p++)
+			fact_pre = bms_add_members(fact_pre, sh->dim[order[p]].rels);
 		if (root->outer_join_rels != NULL)
 			fact_pre = bms_add_members(fact_pre, root->outer_join_rels);
 		foreach_node(RestrictInfo, sri, sh->resid)
 		{
 			if (sh->elem != NULL && bms_is_member(sh->elem->relid, sri->clause_relids))
 				continue;
-			if (list_member_ptr(res_above, sri) && bms_is_subset(sri->clause_relids, fact_pre))
-			{
-				sh->td_bad = true;
-				return false;
-			}
-			if (list_member_ptr(res_below, sri) && !bms_is_subset(sri->clause_relids, fact_pre))
+			if ((list_member_ptr(ts->res_above, sri) && bms_is_subset(sri->clause_relids, fact_pre)) ||
+				(list_member_ptr(ts->res_below, sri) && !bms_is_subset(sri->clause_relids, fact_pre)))
 			{
 				sh->td_bad = true;
 				return false;
 			}
 		}
+		ts->td->stage = stage;
+		min_stage = Min(min_stage, stage);
 	}
 	{
 		SiftAggJoinDim reordered[SIFT_STAR_MAX_DIMS];
-		int			n = 0;
 
-		for (int d = 0; d < sh->nmain; d++)
-			if (in_pre[d] && n < SIFT_STAR_MAX_DIMS)
-				reordered[n++] = sh->dim[d];
-		sh->td_after = n;
-		for (int d = 0; d < sh->nmain; d++)
-			if (!in_pre[d] && n < SIFT_STAR_MAX_DIMS)
-			{
-				if (bms_overlap(sh->dim[d].rels, all_empty_none))
+		for (int p = 0; p < sh->nmain; p++)
+		{
+			const int	d = order[p];
+
+			reordered[p] = sh->dim[d];
+			for (int t = 0; t < nt; t++)
+				if (sched[t].has_post_drop && p >= sched[t].td->stage && bms_overlap(sh->dim[d].rels, sched[t].empty_none))
 				{
-					sh->td_empty_none |= UINT32_C(1) << n;
-					if (bms_overlap(sh->dim[d].rels, all_empty_any_row))
-						sh->td_empty_any_row |= UINT32_C(1) << n;
+					sh->td_empty_none |= UINT32_C(1) << p;
+					if (bms_overlap(sh->dim[d].rels, sched[t].empty_any_row))
+						sh->td_empty_any_row |= UINT32_C(1) << p;
 				}
-				reordered[n++] = sh->dim[d];
-			}
+		}
 		memcpy(sh->dim, reordered, (Size) sh->nmain * sizeof(SiftAggJoinDim));
+		sh->td_after = min_stage;
 		sh->td_split = true;
 	}
 	return true;
@@ -643,5 +717,7 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 bool
 sift_agg_join_test_dims_reordered(AggPlan *p, const SiftAggJoinShape *sh)
 {
+	if (sh->td_bad)
+		sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS test dimension error-order proof failed");
 	return sh->td_bad;
 }

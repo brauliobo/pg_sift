@@ -119,11 +119,12 @@ cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictI
 
 	c->node = test_node(clause, table, &c->negated);
 	c->where = where;
-	c->td = where != NULL ? sift_agg_exists_test_dim_of(test_dims, where) : NULL;
+	c->td = where != NULL ? sift_agg_exists_test_dim_of(test_dims, where) :
+		(c->node != NULL && IsA(c->node, SubPlan) ? sift_agg_exists_test_dim_of_sp(test_dims, (const SubPlan *) c->node) : NULL);
 	if (c->td != NULL)
 	{
-		if (!c->td->ri->is_pushed_down || c->td->ri->is_clone ||
-			c->node == NULL || !IsA(c->node, SubPlan) || c->negated)
+		if ((c->td->ri != NULL && (!c->td->ri->is_pushed_down || c->td->ri->is_clone || c->negated)) ||
+			c->node == NULL || !IsA(c->node, SubPlan))
 			return NULL;
 		c->sp = c->td->sp;
 		c->sub = c->td->sub;
@@ -159,22 +160,22 @@ collect_filters(Node *n, List **filters)
 	return case_conds((Node *) ((Aggref *) n)->args, filters) && false;
 }
 
-static List *member_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel);
+static List *member_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel, const List *test_dims);
 
 /* the tests among the conjuncts of a FILTER, the arms of its ORs and the members of its containments, added to cands (a clause equal to one already found is the same test) */
 static List *
-filter_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel)
+filter_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel, const List *test_dims)
 {
 	foreach_ptr(Node, conjunct, make_ands_implicit((Expr *) clause))
 	{
-		TestCand   *c = is_orclause(conjunct) ? NULL : cand_of(root, conjunct, table, NULL, aggrel, NIL);
+		TestCand   *c = is_orclause(conjunct) ? NULL : cand_of(root, conjunct, table, NULL, aggrel, test_dims);
 		bool		seen = false;
 
 		if (is_orclause(conjunct))
 			foreach_ptr(Node, arm, ((const BoolExpr *) conjunct)->args)
-				cands = filter_cands(root, arm, table, cands, aggrel);
+				cands = filter_cands(root, arm, table, cands, aggrel, test_dims);
 		else if (c == NULL)
-			cands = member_cands(root, conjunct, table, cands, aggrel);
+			cands = member_cands(root, conjunct, table, cands, aggrel, test_dims);
 		foreach_ptr(TestCand, o, cands)
 			seen |= c != NULL && o->where == NULL && o->bind == NULL && equal(o->node, c->node);
 		if (c != NULL && !seen)
@@ -187,7 +188,7 @@ filter_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const Sif
 static List *
 where_or_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel)
 {
-	foreach_ptr(TestCand, c, filter_cands(root, clause, table, NIL, aggrel))
+	foreach_ptr(TestCand, c, filter_cands(root, clause, table, NIL, aggrel, NIL))
 	{
 		bool		seen = c->sp != NULL;
 
@@ -205,6 +206,7 @@ typedef struct MemberWalk
 	bool		table;
 	List	   *cands;
 	const SiftAggRel *aggrel;
+	const List *test_dims;
 } MemberWalk;
 
 /* the tests of the lists of strings among the members of the pattern of a containment anywhere in a clause, whose flags the clause reads (sift_agg_tests_split) */
@@ -215,14 +217,14 @@ member_walker(Node *n, MemberWalk *w)
 	List	   *members = n != NULL ? sift_agg_unnest_path_members(n, &rest) : NIL;
 
 	if (members != NIL)
-		w->cands = filter_cands(w->root, (Node *) make_ands_explicit(members), w->table, w->cands, w->aggrel);
+		w->cands = filter_cands(w->root, (Node *) make_ands_explicit(members), w->table, w->cands, w->aggrel, w->test_dims);
 	return n != NULL && members == NIL && expression_tree_walker(n, member_walker, w);
 }
 
 static List *
-member_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel)
+member_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel, const List *test_dims)
 {
-	MemberWalk	w = {root, table, cands, aggrel};
+	MemberWalk	w = {root, table, cands, aggrel, test_dims};
 
 	(void) member_walker(clause, &w);
 	return w.cands;
@@ -248,13 +250,26 @@ split_cands(PlannerInfo *root, const List *splits, bool table, List *cands, cons
 
 /* the unnest of the EXISTS n (under a NOT, an IS TRUE), and whether its own conditions may raise; false for any other arm */
 static bool
-exists_unnest(const PlannerInfo *root, const Node *n, SiftAggElemRte *one, bool *raises)
+exists_unnest(const PlannerInfo *root, const Node *n, const List *test_dims, SiftAggElemRte *one, bool *raises)
 {
 	const PlannerInfo *sub;
 	const SubPlan *sp;
 	bool		negated;
 
-	if ((n = test_node(n, false, &negated)) == NULL || (sp = exists_subplan(root, n, &sub)) == NULL)
+	if ((n = test_node(n, false, &negated)) == NULL)
+		return false;
+	if (IsA(n, SubPlan))
+	{
+		const SiftAggExistsTestDim *td = sift_agg_exists_test_dim_of_sp(test_dims, (const SubPlan *) n);
+
+		if (td != NULL)
+		{
+			*one = td->rte;
+			*raises = false;
+			return true;
+		}
+	}
+	if ((sp = exists_subplan(root, n, &sub)) == NULL)
 		return false;
 	*raises = agg_planned_rinfos_may_raise((PlannerInfo *) sub, sub_rel(sub)->baserestrictinfo);
 	return sift_agg_unnest_exists_rte(planner_rt_fetch(sub_rel(sub)->relid, (PlannerInfo *) sub), sp, one);
@@ -263,16 +278,16 @@ exists_unnest(const PlannerInfo *root, const Node *n, SiftAggElemRte *one, bool 
 /* the FILTER f tests its sub-plans first: f is the test, or an AND or an OR (tested from the left) whose first arm does, and whose other arms hold none but EXISTS over the unnest of the
  * first, whose function raised for the row there, with conditions that cannot raise */
 static bool
-test_first(const PlannerInfo *root, const Node *f)
+test_first(const PlannerInfo *root, const Node *f, const List *test_dims)
 {
 	const List *args = is_andclause(f) || is_orclause(f) ? ((const BoolExpr *) f)->args : NIL;
 	SiftAggElemRte first, one;
 	bool		negated, raises;
-	const bool	unnest = args != NIL && exists_unnest(root, linitial(args), &first, &raises);
-	bool		ok = args == NIL ? test_node(f, false, &negated) != NULL : test_first(root, linitial(args));
+	const bool	unnest = args != NIL && exists_unnest(root, linitial(args), test_dims, &first, &raises);
+	bool		ok = args == NIL ? test_node(f, false, &negated) != NULL : test_first(root, linitial(args), test_dims);
 
 	for (int i = 1; i < list_length(args); i++)
-		ok &= !contain_subplans(list_nth(args, i)) || (unnest && exists_unnest(root, list_nth(args, i), &one, &raises) && !raises && one.fn == first.fn &&
+		ok &= !contain_subplans(list_nth(args, i)) || (unnest && exists_unnest(root, list_nth(args, i), test_dims, &one, &raises) && !raises && one.fn == first.fn &&
 													   equal(one.array, first.array) && equal(one.names, first.names) && equal(one.types, first.types));
 	return ok;
 }
@@ -280,12 +295,12 @@ test_first(const PlannerInfo *root, const Node *f)
 /* the error of the function of an EXISTS of a FILTER is raised when the pair reaches the groups, after their keys and before the arguments of the aggregates: PostgreSQL tests the arms of the
  * FILTER from the left, so an EXISTS after another arm keeps the normal plan, as one beside a key or an aggregate that may raise does (sift_agg_exists_filters_late) */
 static bool
-filter_exists_ordered(const PlannerInfo *root, const List *filters, Node *exprs)
+filter_exists_ordered(const PlannerInfo *root, const List *filters, Node *exprs, const List *test_dims)
 {
 	bool		ordered = !sift_agg_exists_filters_late(filters, exprs);
 
 	foreach_ptr(Node, f, filters)
-		ordered &= !contain_subplans(f) || test_first(root, f);
+		ordered &= !contain_subplans(f) || test_first(root, f, test_dims);
 	return ordered;
 }
 
@@ -304,12 +319,12 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 		if (c != NULL)
 			cands = lappend(cands, c);
 		else if (or_arms && !ri->pseudoconstant && is_orclause(ri->clause))
-			cands = member_cands(root, (Node *) ri->clause, table, where_or_cands(root, (Node *) ri->clause, table, cands, aggrel), aggrel);
+			cands = member_cands(root, (Node *) ri->clause, table, where_or_cands(root, (Node *) ri->clause, table, cands, aggrel), aggrel, test_dims);
 		else if (or_arms && !ri->pseudoconstant)
-			cands = member_cands(root, (Node *) ri->clause, table, cands, aggrel);
+			cands = member_cands(root, (Node *) ri->clause, table, cands, aggrel, test_dims);
 	}
 	foreach_ptr(SiftAggExistsTestDim, td, test_dims)
-		if (td->ri->is_pushed_down && !td->ri->is_clone && bms_is_empty(td->ri->outer_relids) &&
+		if (td->ri != NULL && td->ri->is_pushed_down && !td->ri->is_clone && bms_is_empty(td->ri->outer_relids) &&
 			!list_member_ptr(rel->baserestrictinfo, td->ri))
 		{
 			TestCand   *c = cand_of(root, (const Node *) td->sp, table, td->ri, aggrel, test_dims);
@@ -323,10 +338,10 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 	if (extra != NULL)
 		collect_filters(extra->havingQual, &filters);
 	foreach_ptr(Expr, filter, filters)
-		cands = member_cands(root, (Node *) filter, table, filter_cands(root, (Node *) filter, table, cands, aggrel), aggrel);
+		cands = member_cands(root, (Node *) filter, table, filter_cands(root, (Node *) filter, table, cands, aggrel, test_dims), aggrel, test_dims);
 	if (splits != NIL && (cands = split_cands(root, splits, table, cands, aggrel)) == NIL)
 		return NIL;
-	return filter_exists_ordered(root, filters, (Node *) list_make2(out->reltarget->exprs, extra != NULL ? extra->havingQual : NULL)) && (aggrel == NULL || list_length(cands) <= SIFT_AGG_XTESTS) ? cands : NIL;
+	return filter_exists_ordered(root, filters, (Node *) list_make2(out->reltarget->exprs, extra != NULL ? extra->havingQual : NULL), test_dims) && (aggrel == NULL || list_length(cands) <= SIFT_AGG_XTESTS) ? cands : NIL;
 }
 
 /* ---- the columns of the elements the tests of the plan read, and one test's comparisons with the columns of its row ---- */
@@ -519,6 +534,43 @@ merge_declared(SiftAggElemRte *rte, const SiftAggElemRte *one, TestBuilt *b)
 	return true;
 }
 
+/* Reuse stream 0 (the outer unnest) when the EXISTS reads the exact same array and every declared column matches stream 0's conversion contract. */
+static bool
+reuse_fixed_stream(const SiftAggTestStreams *st, const SiftAggElemRte *one, SiftAggElemFn fn, TestBuilt *b)
+{
+	const SiftAggElemRte *own;
+
+	if (st->nfixed != 1)
+		return false;
+	own = &st->rte[0];
+	if (own->fn != fn || !equal(own->array, one->array))
+		return false;
+	if (fn != SAGG_E_RECORDSET)
+	{
+		b->test.stream = 0;
+		return true;
+	}
+	for (int c = 0; c < list_length(one->names); c++)
+	{
+		const char *name = strVal(list_nth(one->names, c));
+		const Oid	typid = list_nth_oid(one->types, c);
+		int			found = -1;
+
+		for (int j = 0; j < list_length(own->names); j++)
+			if (strcmp(name, strVal(list_nth(own->names, j))) == 0 &&
+				list_nth_oid(own->types, j) == typid)
+			{
+				found = j;
+				break;
+			}
+		if (found < 0)
+			return false;
+		b->map[c] = found;
+	}
+	b->test.stream = 0;
+	return true;
+}
+
 static bool
 build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 {
@@ -544,6 +596,8 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 	}
 	fn = one.fn == SAGG_E_MEMBERS || one.fn == SAGG_E_ELEMS_TEXT || one.fn == SAGG_E_OBJECT_KEYS ||
 		one.fn == SAGG_E_EACH || one.fn == SAGG_E_EACH_TEXT ? one.fn : SAGG_E_RECORDSET;
+	if (reuse_fixed_stream(st, &one, fn, b))
+		return true;
 	if ((rte = stream_of(p, st, one.array, fn, &b->test.stream)) == NULL)
 		return false;
 	if (fn != SAGG_E_RECORDSET && rte->array == NULL)
@@ -609,14 +663,14 @@ build_tests(AggPlan *p, const List *cands, SiftAggTestStreams *st)
 	{
 		TestBuilt  *b = palloc0(sizeof(TestBuilt));
 
-		const bool	defer_td = c->td != NULL &&
+		const bool	defer_td = c->td != NULL && c->td->ri != NULL &&
 			!bms_is_subset(c->td->ri->required_relids, p->rel->relids);
 
 		if (c->sp == NULL && sift_agg_array_test_call(c->node) && !array_elems_held(p, c->node))
 			continue;
 		b->cand = c;
 		b->index = list_length(p->tests);
-		b->test = (SiftAggXTest) {.need = c->where == NULL ? 0 : c->negated ? 2 : 1,.joined = c->bind != NULL || defer_td,.doc_leaf = -1,.dim = -1};
+		b->test = (SiftAggXTest) {.need = c->where == NULL ? 0 : c->negated ? 2 : 1,.joined = c->bind != NULL || defer_td,.doc_leaf = -1,.dim = -1,.stage = c->td != NULL ? c->td->stage : -1};
 		if (!(c->sp != NULL ? build_exists(p, st, b) : build_path(p, st, b)))
 			return false;
 		p->tests = lappend(p->tests, b);
@@ -804,7 +858,7 @@ sift_agg_unnest_tests_seed(AggPlan *p, GroupPathExtraData *extra, const List *sp
 {
 	SiftAggTestStreams st = {0};
 	const SiftAggRel aggrel = sift_agg_plan_rel(p);
-	const List *cands = collect_cands(p->root, p->rel, p->out, extra, p->ops->jsonb != NULL && p->ops->jsonb->where_flags && !p->is_table, p->is_table, splits, &aggrel, NIL);
+	const List *cands = collect_cands(p->root, p->rel, p->out, extra, p->ops->jsonb != NULL && p->ops->jsonb->where_flags && !p->is_table, p->is_table, splits, &aggrel, p->test_dims);
 
 	if (cands == NIL)
 		return true;

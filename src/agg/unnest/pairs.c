@@ -331,10 +331,11 @@ first_elem_resid(const SiftAggPipe *pipe)
 }
 
 static SiftAggPipeGate
-sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, bool *on)
+sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, int stage, bool *on)
 {
 	ErrorData **all = palloc0((di->ncols + 1) * sizeof(ErrorData *));
 	SiftAggPipeGate g;
+	const int	eff_stage = stage >= 0 ? stage : pipe->spec->ext->td_after;
 
 	if (read != NULL)
 		memcpy(all, read, di->ncols * sizeof(ErrorData *));
@@ -342,8 +343,11 @@ sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorDa
 	g = sift_un_late_row_gate(pipe, di, all, on);
 	all[di->ncols] = err;
 	if (at == SIFT_UN_FN_EXISTS &&
-		(pipe->spec->ext->elem.semi ? pipe->spec->ext->nmain < pipe->spec->ext->ndims : pipe->spec->ext->td_after < pipe->spec->ext->nmain))
+		(pipe->spec->ext->elem.semi ? pipe->spec->ext->nmain < pipe->spec->ext->ndims : eff_stage < pipe->spec->ext->nmain))
+	{
 		g.exists_err = err;
+		g.exists_stage = eff_stage;
+	}
 	else if (at == SIFT_UN_FN_EXISTS && pipe->spec->ext->resid != NIL)
 	{
 		const uint32 pos = pipe->spec->ext->elem.semi ? 1 : first_elem_resid(pipe);
@@ -569,15 +573,21 @@ emit_gated(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const S
 }
 
 void
-sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at)
+sift_un_emit_late_row_stage(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, int stage)
 {
 	const SiftUnDeriveIns di = sift_un_emit_derive_ins(em);
 	bool		on[SIFT_AGG_MAX_DERIVE];
-	const SiftAggPipeGate g = sift_un_late_fn_gate(em->pipe, &di, read, err, at, on);
+	const SiftAggPipeGate g = sift_un_late_fn_gate(em->pipe, &di, read, err, at, stage, on);
 
 	em->pidx[0] = row;
 	em->eidx[0] = SIFT_GATHER_NONE;
 	emit_gated(em, fact, ev, &g);
+}
+
+void
+sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at)
+{
+	sift_un_emit_late_row_stage(em, fact, ev, row, read, err, at, -1);
 }
 
 typedef struct LatePair

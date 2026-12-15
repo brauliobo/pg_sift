@@ -321,8 +321,37 @@ test_dim_keys_ok(AggPlan *p, const SiftAggExistsTestDim *td)
 	return true;
 }
 
+static List *
+compile_test_clauses(AggPlan *p, const SiftAggExistsTestDim *td, List *rinfos)
+{
+	TestResCtx	ctx = {.p = p,.td = td,.ok = true};
+	List	   *clauses = NIL;
+	Expr	   *expr;
+	bytea	   *bytes;
+	Const	   *ccols;
+
+	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, rinfos))
+	{
+		Expr	   *jc = sift_agg_plan_json_test(p, ri->clause, false);
+		Node	   *e = res_mutator((Node *) jc, &ctx);
+
+		if (!ctx.ok)
+			return NIL;
+		clauses = lappend(clauses, e);
+	}
+	expr = clauses != NIL ? make_ands_explicit(clauses) : (Expr *) makeBoolConst(true, false);
+	if (!ctx.ok || !sift_agg_pgexpr_plan_ok(p->root, expr))
+		return NIL;
+	bytes = palloc(VARHDRSZ + (Size) ctx.ncols * sizeof(SiftAggCol));
+	SET_VARSIZE(bytes, VARHDRSZ + (Size) ctx.ncols * sizeof(SiftAggCol));
+	if (ctx.ncols > 0)
+		memcpy(VARDATA(bytes), ctx.cols, (Size) ctx.ncols * sizeof(SiftAggCol));
+	ccols = makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(bytes), false, false);
+	return list_make2(expr, ccols);
+}
+
 bool
-sift_agg_unnest_seed_test_dims(AggPlan *p)
+sift_agg_unnest_seed_test_dims(AggPlan *p, const SiftAggJoinShape *sh)
 {
 	RelOptInfo *own = p->elem_rel;
 	const int  *own_map = p->elem_map;
@@ -334,42 +363,43 @@ sift_agg_unnest_seed_test_dims(AggPlan *p)
 	{
 		const void *td_ptr = NULL;
 		List	  **tqp = NULL;
-		TestResCtx	ctx = {.p = p,.ok = true};
-		List	   *clauses = NIL;
-		Expr	   *expr;
-		bytea	   *bytes;
-		Const	   *ccols;
+		const SiftAggExistsTestDim *td;
+		List	   *res, *on_list = NIL;
+		bool		has_on = false;
 
 		if (!sift_agg_unnest_test_info(p, k, false, &p->elem_rel, &p->elem_map, &p->elem_stream, &td_ptr, &tqp))
 			return false;
 		if (td_ptr == NULL)
 			continue;
 		seeded++;
-		ctx.td = (const SiftAggExistsTestDim *) td_ptr;
-		if (!test_dim_keys_ok(p, ctx.td))
+		td = (const SiftAggExistsTestDim *) td_ptr;
+		if (!test_dim_keys_ok(p, td) || (res = compile_test_clauses(p, td, td->resid)) == NIL)
 		{
 			ok = false;
 			break;
 		}
-		foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, ctx.td->resid))
+		for (int li = 0; sh != NULL && li < td->ndims; li++)
+			has_on |= sh->dim[td->dim + li].on != NIL;
+		if (has_on)
 		{
-			Expr	   *jc = sift_agg_plan_json_test(p, ri->clause, false);
-			Node	   *e = res_mutator((Node *) jc, &ctx);
+			for (int li = 0; li < td->ndims; li++)
+			{
+				List	   *on_rinfos = sh->dim[td->dim + li].on;
+				List	   *compiled = on_rinfos != NIL ? compile_test_clauses(p, td, on_rinfos) : NIL;
 
-			if (!ctx.ok)
+				if (on_rinfos != NIL && compiled == NIL)
+				{
+					ok = false;
+					break;
+				}
+				on_list = lappend(on_list, compiled);
+			}
+			if (!ok)
 				break;
-			clauses = lappend(clauses, e);
 		}
-		expr = clauses != NIL ? make_ands_explicit(clauses) : (Expr *) makeBoolConst(true, false);
-		ok = ctx.ok && sift_agg_pgexpr_plan_ok(p->root, expr);
-		if (!ok)
-			break;
-		bytes = palloc(VARHDRSZ + (Size) ctx.ncols * sizeof(SiftAggCol));
-		SET_VARSIZE(bytes, VARHDRSZ + (Size) ctx.ncols * sizeof(SiftAggCol));
-		if (ctx.ncols > 0)
-			memcpy(VARDATA(bytes), ctx.cols, (Size) ctx.ncols * sizeof(SiftAggCol));
-		ccols = makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(bytes), false, false);
-		*tqp = lappend(*tqp, list_make2(expr, ccols));
+		*tqp = lappend(*tqp, res);
+		if (has_on)
+			*tqp = lappend(*tqp, on_list);
 	}
 	p->elem_rel = own;
 	p->elem_map = own_map;

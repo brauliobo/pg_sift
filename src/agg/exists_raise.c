@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_inherits.h"
+#include "catalog/pg_type_d.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
@@ -104,6 +105,34 @@ is_test_dim_elem(const List *test_dims, const RelOptInfo *rel)
 }
 
 static bool
+same_srf_contract(const SiftAggElemRte *outer, const SiftAggElemRte *inner)
+{
+	if (outer->fn != inner->fn || !equal(outer->array, inner->array))
+		return false;
+	if (outer->fn != SAGG_E_RECORDSET)
+		return true;
+	for (int i = 0; i < list_length(inner->names); i++)
+	{
+		const char *iname = strVal(list_nth(inner->names, i));
+		const Oid	itype = list_nth_oid(inner->types, i);
+		bool		found = false;
+
+		if (itype == TEXTOID || itype == JSONBOID)
+			continue;
+		for (int j = 0; j < list_length(outer->names); j++)
+			if (strcmp(iname, strVal(list_nth(outer->names, j))) == 0 &&
+				list_nth_oid(outer->types, j) == itype)
+			{
+				found = true;
+				break;
+			}
+		if (!found)
+			return false;
+	}
+	return true;
+}
+
+static bool
 keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const List *rels,
 						  PlannerInfo *keys_root, Index fn_rti, const SubPlan *this_sp, int outer_resid_len)
 {
@@ -112,9 +141,8 @@ keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 	const RangeTblEntry *er1 = !sh->semi && sh->elem != NULL ? planner_rt_fetch(sh->elem->relid, root) : NULL;
 	const RangeTblEntry *er2 = td != NULL && td->elem_rel != NULL ? planner_rt_fetch(td->elem_rel->relid, root) : NULL;
 	const bool	same_srf = !sh->semi && sh->elem != NULL && !sh->elem_left && td != NULL &&
-		sh->rte.fn == td->rte.fn && equal(sh->rte.array, td->rte.array) &&
 		er1 != NULL && er2 != NULL && er1->rtekind == RTE_FUNCTION && er2->rtekind == RTE_FUNCTION &&
-		er1->funcordinality == er2->funcordinality && equal(er1->functions, er2->functions);
+		er1->funcordinality == er2->funcordinality && same_srf_contract(&sh->rte, &td->rte);
 	Index	   *map;
 	Relids		included = NULL;
 	Relids		ub_rels = NULL;
@@ -127,14 +155,6 @@ keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 		return false;
 	if (sh->splits != NIL || (sh->semi && sh->test_dims != NIL))
 		return false;
-	if (outer_resid_len > 0)
-	{
-		if (!same_srf)
-			return false;
-		foreach_node(RestrictInfo, ri, sh->resid)
-			if (ri->pseudoconstant || !bms_is_member(sh->elem->relid, ri->clause_relids))
-				return false;
-	}
 	if (!sh->semi && sh->elem != NULL && !same_srf && (sh->elem->baserestrictinfo != NIL || sh->elem->joininfo != NIL))
 		return false;
 	map = palloc0(Max(root->simple_rel_array_size, list_length(root->parse->rtable) + 1) * sizeof(Index));
@@ -143,6 +163,18 @@ keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 		map[rel->relid] = ++idx;
 		if (rel->rtekind != RTE_FUNCTION)
 			included = bms_add_member(included, rel->relid);
+	}
+	if (outer_resid_len > 0)
+	{
+		for (int i = 0; i < outer_resid_len && i < list_length(sh->resid); i++)
+		{
+			const RestrictInfo *ri = list_nth_node(RestrictInfo, sh->resid, i);
+
+			if (same_srf && !ri->pseudoconstant && bms_is_member(sh->elem->relid, ri->clause_relids))
+				continue;
+			if (!clause_in_keys(ri, map, included))
+				return false;
+		}
 	}
 	foreach_node(RelOptInfo, rel, rels)
 	{

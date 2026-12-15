@@ -235,6 +235,8 @@ to_root(Node *n, Exists *x)
 		const Param *pr = (const Param *) n;
 		int			k = 0;
 
+		if (pr->paramkind == PARAM_EXTERN)
+			return (Node *) copyObject(unconstify(Param *, pr));
 		foreach_int(id, x->sp->parParam)
 		{
 			if (pr->paramkind == PARAM_EXEC && pr->paramid == id)
@@ -313,6 +315,17 @@ quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *el
 					continue;
 				return false;
 			}
+			if (bms_overlap(plain_relids, ri->required_relids))
+			{
+				bool		inner_plain = false;
+				int			pr = -1;
+
+				while ((pr = bms_next_member(plain_relids, pr)) >= 0)
+					if (bms_is_member(pr, ri->required_relids) && !left[pr])
+						inner_plain = true;
+				if (inner_plain)
+					continue;
+			}
 			if ((c = in_root(x, ri)) == NULL)
 				return false;
 			*resid_out = lappend(*resid_out, c);
@@ -387,9 +400,16 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int o
 		RelOptInfo *rel = lfirst(lc);
 		const Index relid = x->map[rel->relid];
 
-		if (!sift_agg_join_add_dim(sh, bms_make_singleton(relid), left[rel->relid] ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI) ||
-			agg_rinfos_may_raise(rel->baserestrictinfo))
+		if (!sift_agg_join_add_dim(sh, bms_make_singleton(relid), left[rel->relid] ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI))
+		{
+			sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimensions exceed max dimensions");
 			return false;
+		}
+		if (agg_rinfos_may_raise(rel->baserestrictinfo))
+		{
+			sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup filter may raise");
+			return false;
+		}
 		if (rel->rtekind == RTE_RELATION)
 		{
 			List	   *on_clauses = NIL, *base_clauses = NIL;
@@ -399,11 +419,26 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left, int o
 				return false;
 			continue;
 		}
-		if ((rel->subroot != NULL && agg_planned_query_may_raise(rel->subroot)) ||
-			!sift_agg_lateral_join_exists_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1, x->sp, outer_resid_len, ndims) ||
-			(!sh->dim[sh->nd - 1].probed && sh->dim[sh->nd - 1].rel->subroot != NULL && agg_planned_query_may_raise(sh->dim[sh->nd - 1].rel->subroot)) ||
-			!sift_agg_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
+		if (rel->subroot != NULL && agg_planned_query_may_raise(rel->subroot))
+		{
+			sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup subquery may raise");
 			return false;
+		}
+		if (!sift_agg_lateral_join_exists_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1, x->sp, outer_resid_len, ndims))
+		{
+			sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_CHILD_UNAVAIL, "EXISTS lateral lookup child is unavailable");
+			return false;
+		}
+		if (!sh->dim[sh->nd - 1].probed && sh->dim[sh->nd - 1].rel->subroot != NULL && agg_planned_query_may_raise(sh->dim[sh->nd - 1].rel->subroot))
+		{
+			sift_agg_arm_refused_cat("single", AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "EXISTS lookup dimension may raise");
+			return false;
+		}
+		if (!sift_agg_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
+		{
+			sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimension exceeds memory budget");
+			return false;
+		}
 	}
 	return true;
 }
@@ -434,8 +469,7 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	outer_resid_len = list_length(sh->resid);
 	if (quals_of(&x, sh->elem, &sh->resid, elem, lateral, left) && add_dims(&x, sh, lateral, left, outer_resid_len, &sh->resid))
 		return true;
-	if (sift_explain_refusals)
-		sift_agg_refuse("single", AGG_REFUSE_WHERE, "EXISTS subquery over JSONB expansion could not be pushed into the aggregate scan", 0, -1);
+	sift_agg_arm_refused_cat("single", AGG_REFUSE_WHERE, SAGG_RCAT_SHAPE, "EXISTS subquery over JSONB expansion could not be pushed into the aggregate scan");
 	return false;
 }
 
@@ -458,9 +492,9 @@ sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 }
 
 static bool
-extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
+extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri, const SubPlan *sp_in, SiftAggTestMode mode)
 {
-	const SubPlan *sp = sift_agg_exists_subplan(sift_agg_guarded_qual(root, sh->fact, ri));
+	const SubPlan *sp = ri != NULL ? sift_agg_exists_subplan(sift_agg_guarded_qual(root, sh->fact, ri)) : sp_in;
 	Exists		x = {.root = root,.sp = sp,.ok = true};
 	RelOptInfo *elem = NULL;
 	List	   *lateral = NIL;
@@ -472,27 +506,39 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	int			nl;
 	bool		has_inner = false;
 
-	if (sp == NULL || !ri->is_pushed_down || ri->is_clone ||
-		(!bms_is_empty(ri->outer_relids) &&
-		 !(cdim != NULL && bms_equal(ri->outer_relids, cdim->rels) && bms_is_subset(ri->required_relids, cdim->under))) ||
-		sh->elem == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
+	if (sp == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL ||
+		list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
+	if (ri != NULL)
+	{
+		if (!ri->is_pushed_down || ri->is_clone || sh->elem == NULL ||
+			(!bms_is_empty(ri->outer_relids) &&
+			 !(cdim != NULL && bms_equal(ri->outer_relids, cdim->rels) && bms_is_subset(ri->required_relids, cdim->under))))
+			return false;
+	}
 	for (int d = 0; d < nmain; d++)
 		if (sift_star_preserves_dim(sh->dim[d].mode) && &sh->dim[d] != cdim)
 			return false;
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
 	left = palloc0(x.sub->simple_rel_array_size * sizeof(bool));
 	x.map = palloc0(x.sub->simple_rel_array_size * sizeof(Index));
-	if (!plain_sub(x.sub) || !sub_rels(x.sub, &elem, &lateral) || (nl = list_length(lateral)) < 1 || sh->nd + nl > SIFT_STAR_MAX_DIMS || !left_joins(x.sub, left) || left[elem->relid])
+	if (!plain_sub(x.sub) || !sub_rels(x.sub, &elem, &lateral) || (nl = list_length(lateral)) < 1 || !left_joins(x.sub, left) || left[elem->relid])
 		return false;
+	if (sh->nd + nl > SIFT_STAR_MAX_DIMS)
+	{
+		sift_agg_arm_refused_cat("single", AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "EXISTS lookup dimensions exceed max dimensions");
+		return false;
+	}
 	td = palloc0(sizeof(*td));
 	if (!elem_function(&x, elem, sh->fact, &td->rte))
 		return false;
 	td->ri = ri;
 	td->sp = sp;
 	td->sub = x.sub;
+	td->mode = mode;
 	td->dim = sh->nd;
 	td->ndims = nl;
+	td->stage = -1;
 	x.map[elem->relid] = (td->elem_rel = element_rel(&x, planner_rt_fetch(elem->relid, x.sub), elem))->relid;
 	foreach_ptr(RelOptInfo, rel, lateral)
 		x.map[rel->relid] = add_rte(root, dimension_rte(planner_rt_fetch(rel->relid, x.sub)));
@@ -504,14 +550,23 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 		return false;
 	for (int d = td->dim; d < td->dim + td->ndims; d++)
 	{
-		if (sh->dim[d].on != NIL || sh->dim[d].ranked)
+		if (sh->dim[d].ranked)
 			return false;
+		foreach_node(RestrictInfo, oni, sh->dim[d].on)
+			if (agg_node_may_raise((Node *) oni->clause) || contain_volatile_functions((Node *) oni->clause) ||
+				!sift_agg_pgexpr_plan_ok(root, oni->clause))
+				return false;
 		has_inner |= sh->dim[d].mode == SAGG_J_INNER_EQUI;
 		for (int k = 0; k < sh->dim[d].nkeys; k++)
 		{
 			const Node *probe = sh->dim[d].probe[k];
 
-			if (sh->dim[d].kexpr[k] != NULL || probe == NULL)
+			if (probe == NULL)
+				return false;
+			if (sh->dim[d].kexpr[k] != NULL &&
+				(agg_node_may_raise(unconstify(Node *, sh->dim[d].kexpr[k])) ||
+				 contain_volatile_functions(unconstify(Node *, sh->dim[d].kexpr[k])) ||
+				 !sift_agg_pgexpr_plan_ok(root, (const Expr *) sh->dim[d].kexpr[k])))
 				return false;
 			if (IsA(probe, Var))
 			{
@@ -552,7 +607,18 @@ sift_agg_exists_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *
 {
 	SiftAggJoinShape trial = *sh;
 
-	if (!extend_test_dim(root, &trial, ri))
+	if (!extend_test_dim(root, &trial, ri, NULL, SAGG_TEST_ROW_FILTER))
+		return false;
+	*sh = trial;
+	return true;
+}
+
+bool
+sift_agg_exists_test_dim_expr(PlannerInfo *root, SiftAggJoinShape *sh, const SubPlan *sp, SiftAggTestMode mode)
+{
+	SiftAggJoinShape trial = *sh;
+
+	if (!extend_test_dim(root, &trial, NULL, sp, mode))
 		return false;
 	*sh = trial;
 	return true;
@@ -562,9 +628,109 @@ const SiftAggExistsTestDim *
 sift_agg_exists_test_dim_of(const List *test_dims, const RestrictInfo *where)
 {
 	foreach_ptr(SiftAggExistsTestDim, td, test_dims)
-		if (td->ri == where)
+		if (td->ri != NULL && td->ri == where)
 			return td;
 	return NULL;
+}
+
+const SiftAggExistsTestDim *
+sift_agg_exists_test_dim_of_sp(const List *test_dims, const SubPlan *sp)
+{
+	foreach_ptr(SiftAggExistsTestDim, td, test_dims)
+		if (td->sp == sp)
+			return td;
+	return NULL;
+}
+
+static bool
+exists_subplan_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, SubPlan) && ((const SubPlan *) n)->subLinkType == EXISTS_SUBLINK)
+		return true;
+	return expression_tree_walker(n, exists_subplan_walker, cx);
+}
+
+bool
+sift_agg_exists_in_stmt(const RelOptInfo *rel, const RelOptInfo *out, const GroupPathExtraData *extra)
+{
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+		if (sift_agg_exists_subplan(ri->clause) != NULL)
+			return true;
+	if (out != NULL && exists_subplan_walker((Node *) out->reltarget->exprs, NULL))
+		return true;
+	if (extra != NULL && exists_subplan_walker(extra->havingQual, NULL))
+		return true;
+	return false;
+}
+
+typedef struct FilterDimWalk
+{
+	PlannerInfo *root;
+	SiftAggJoinShape *sh;
+	SiftAggTestMode mode;
+} FilterDimWalk;
+
+static void
+collect_clause_filter_dims(FilterDimWalk *w, Node *clause)
+{
+	foreach_ptr(Node, conjunct, make_ands_implicit((Expr *) clause))
+	{
+		const Node *c = conjunct;
+
+		if (is_orclause(c))
+		{
+			foreach_ptr(Node, arm, ((const BoolExpr *) c)->args)
+				collect_clause_filter_dims(w, arm);
+			continue;
+		}
+		if (IsA(c, BooleanTest) && ((const BooleanTest *) c)->booltesttype == IS_TRUE)
+			c = (const Node *) ((const BooleanTest *) c)->arg;
+		if (IsA(c, BoolExpr) && ((const BoolExpr *) c)->boolop == NOT_EXPR)
+			c = linitial(((const BoolExpr *) c)->args);
+		if (IsA(c, SubPlan) && ((const SubPlan *) c)->subLinkType == EXISTS_SUBLINK &&
+			sift_agg_exists_test_dim_of_sp(w->sh->test_dims, (const SubPlan *) c) == NULL)
+			(void) sift_agg_exists_test_dim_expr(w->root, w->sh, (const SubPlan *) c, w->mode);
+	}
+}
+
+static bool
+filter_dim_walker(Node *n, FilterDimWalk *w)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Aggref))
+	{
+		const Aggref *agg = (const Aggref *) n;
+
+		if (agg->aggfilter != NULL)
+		{
+			w->mode = SAGG_TEST_AGG_FILTER;
+			collect_clause_filter_dims(w, (Node *) agg->aggfilter);
+		}
+		w->mode = SAGG_TEST_BOOL_EXPR;
+		return expression_tree_walker((Node *) agg->args, filter_dim_walker, w);
+	}
+	if (IsA(n, CaseExpr))
+	{
+		w->mode = SAGG_TEST_BOOL_EXPR;
+		foreach_node(CaseWhen, when, ((const CaseExpr *) n)->args)
+			collect_clause_filter_dims(w, (Node *) when->expr);
+	}
+	return expression_tree_walker(n, filter_dim_walker, w);
+}
+
+void
+sift_agg_exists_collect_filter_dims(PlannerInfo *root, const RelOptInfo *out, const GroupPathExtraData *extra, SiftAggJoinShape *sh)
+{
+	FilterDimWalk w = {.root = root,.sh = sh,.mode = SAGG_TEST_AGG_FILTER};
+
+	if (sh->semi || out == NULL)
+		return;
+	(void) filter_dim_walker((Node *) out->reltarget->exprs, &w);
+	if (extra != NULL && extra->havingQual != NULL)
+		(void) filter_dim_walker(extra->havingQual, &w);
 }
 
 static bool
@@ -685,7 +851,11 @@ split_walk(Node *n, SplitWalk *w)
 		}
 	}
 	if (IsA(n, Param))
+	{
+		if (((const Param *) n)->paramkind == PARAM_EXTERN)
+			return false;
 		w->ok &= bms_is_subset(pull_varnos(w->root, outer_of(n, w->sp)), w->sh->fact->relids);
+	}
 	return expression_tree_walker(n, split_walk, w);
 }
 

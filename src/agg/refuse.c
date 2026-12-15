@@ -917,17 +917,8 @@ sift_agg_explain_why(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
-static void
-assign_notice(bool newval, void *extra)
-{
-	sift_explain_refusals = newval || count_refusals || explaining;
-}
-
-static void
-assign_count(bool newval, void *extra)
-{
-	sift_explain_refusals = newval || notice_refusals || explaining;
-}
+static void assign_notice(bool newval, void *extra) { sift_explain_refusals = newval || count_refusals || explaining; }
+static void assign_count(bool newval, void *extra) { sift_explain_refusals = newval || notice_refusals || explaining; }
 
 void
 sift_agg_refuse_init(void)
@@ -936,19 +927,35 @@ sift_agg_refuse_init(void)
 	sift_subxact_callback(forget_arms_subxact, NULL);
 	DefineCustomBoolVariable("sift.explain_refusals",
 							 "Reports as a notice why a query kept the normal plan instead of Custom Scan (SiftAgg): the first reason each candidate path gave up for.",
-							 NULL, &notice_refusals, false,
-							 PGC_USERSET, 0, NULL, assign_notice, NULL);
+							 NULL, &notice_refusals, false, PGC_USERSET, 0, NULL, assign_notice, NULL);
 	DefineCustomBoolVariable("sift.count_refusals",
 							 "Counts in sift.stats() why queries kept the normal plan (refused.<slug>, limit.<id>), without the notice of sift.explain_refusals.",
-							 NULL, &count_refusals, false,
-							 PGC_SUSET, 0, NULL, assign_count, NULL);
+							 NULL, &count_refusals, false, PGC_SUSET, 0, NULL, assign_count, NULL);
 }
 
 const char *
-sift_agg_limit_name(int lim)
+sift_agg_refusal_cat_name(SiftAggRefusalCat cat)
 {
-	return limit_names[lim];
+	static const char *const names[] = {"shape", "eval-order", "budget", "child-unavailable", "cost"};
+	return (unsigned) cat < lengthof(names) ? names[cat] : "shape";
 }
+
+void
+sift_agg_arm_refused_cat(const char *arm, AggRefusal why, SiftAggRefusalCat cat, const char *detail)
+{
+	ArmPrice   *a;
+	if (!noting_arms())
+		return;
+	a = arm_of(arm);
+	if (a->why != AGG_REFUSE_NONE && a->detail != NULL)
+		return;
+	a->why = why;
+	a->detail = MemoryContextStrdup(arms_cx, detail != NULL ? psprintf("%s: %s", sift_agg_refusal_cat_name(cat), detail) : sift_agg_refusal_cat_name(cat));
+	a->of_shape = false;
+	a->why_rows = INFINITY;
+}
+
+const char *sift_agg_limit_name(int lim) { return limit_names[lim]; }
 
 /* The row i (from 1) of the registry for sift.help(); false past the last */
 bool

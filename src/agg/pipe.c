@@ -786,7 +786,7 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	if (p->gate->late_row != NULL && d == stop_dim - 1 && sift_star_preserves_dim(p->spec->ext->dim[d].mode) &&
 		(p->dim[d] == NULL || p->dim[d]->nrows > 0 || p->dim[d]->nnull > 0 || p->nparts[d] > 1))
 		sift_error_throw(p->gate->late_row);
-	if (p->gate->exists_err != NULL && d == (p->spec->ext->elem.semi ? p->spec->ext->nmain : p->spec->ext->td_after))
+	if (p->gate->exists_err != NULL && d == (p->spec->ext->elem.semi ? p->spec->ext->nmain : p->gate->exists_stage))
 		sift_error_throw(p->gate->exists_err);
 	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->lazy == NULL &&
 		p->dim[d]->nrows == 0 && p->nparts[d] == 1 &&

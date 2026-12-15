@@ -416,8 +416,24 @@ need_met(const SiftAggXTest *xt, bool yes, bool known)
  * the tests of the heap row the WHERE needs (where), or those of its FILTER clauses alone: a jsonpath is the call itself, an EXISTS the test of the elements of its stream. The error of the
  * function of a stream the conditions of the join or the FILTER clauses alone read is *err, with true when the FILTER clauses alone read it
  */
+static int
+stream_err_stage(const SiftAggExt *x, int s, const bool *elems)
+{
+	int			stage = -1;
+
+	for (int k = 0; k < x->ntests; k++)
+		if (elems[k] && x->test[k].stream == s)
+		{
+			const int	st = x->test[k].stage >= 0 ? x->test[k].stage : x->td_after;
+
+			if (stage < 0 || st < stage)
+				stage = st;
+		}
+	return stage;
+}
+
 static bool
-heap_flags(UnRun *u, uint32 row, bool where, bool *yes, bool *known, ErrorData **err)
+heap_flags(UnRun *u, uint32 row, bool where, bool *yes, bool *known, ErrorData **err, int *err_stage)
 {
 	SiftVec		outer[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
 	HeapCell	cell[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
@@ -454,7 +470,11 @@ heap_flags(UnRun *u, uint32 row, bool where, bool *yes, bool *known, ErrorData *
 
 			heap_stream_flags(u, s, row, elems, outer, yes, err, !where || joined);
 			if (*err != NULL)
+			{
+				if (err_stage != NULL)
+					*err_stage = stream_err_stage(u->x, s, elems);
 				return !joined;
+			}
 			if (where)
 				for (int k = 0; k < u->ntests; k++)
 					if (u->x->test[k].need != 0 && u->x->test[k].stream == s && !need_met(&u->x->test[k], yes[k], known[k]))
@@ -476,16 +496,17 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 				known[SIFT_AGG_XTESTS] = {0};
 	ErrorData  *err = NULL,
 			  **read = NULL;
+	int			err_stage = -1;
 	bool		kept = heap_row_kept(u, tid),
 				groups = false;
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
-		heap_flags(u, row, true, yes, known, &err);
+		heap_flags(u, row, true, yes, known, &err, &err_stage);
 	for (int k = 0; kept && err == NULL && k < u->ntests; k++)
 		kept = need_met(&u->x->test[k], yes[k], known[k]);
 	if (kept && err == NULL)
-		groups = heap_flags(u, row, false, yes, known, &err);
+		groups = heap_flags(u, row, false, yes, known, &err, &err_stage);
 	if (kept)
 		read = held_row_reads(u, row);
 	if (kept && err != NULL)
@@ -499,7 +520,7 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 				get_typlenbyval(none[c].typid, &none[c].typlen, &none[c].typbyval);
 			}
 		}
-		emit_late_row(u, u->fv, none, row, read, err, groups ? SIFT_UN_FN_GROUPS : SIFT_UN_FN_EXISTS);
+		sift_un_emit_late_row_stage(&u->em, u->fv, none, row, read, err, groups ? SIFT_UN_FN_GROUPS : SIFT_UN_FN_EXISTS, err_stage);
 		kept = false;
 	}
 	for (int k = 0; kept && k < u->ntests; k++)

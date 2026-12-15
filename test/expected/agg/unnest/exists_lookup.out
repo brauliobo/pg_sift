@@ -286,17 +286,19 @@ t|[{"matched": 0}]
    4 |   300
 (5 rows)
 
-            QUERY PLAN            
-----------------------------------
+               QUERY PLAN                
+-----------------------------------------
  Custom Scan (Sift Aggregate)
    Index: elrh_col
    Strategy: Hashed
    Group Key: grp
    Aggregates: count(*)
-   InitPlan 1
-     ->  Seq Scan on lookup_cat l
-           Filter: (cat_id = $1)
-(8 rows)
+   Lookup Joins: l (subquery)
+   Expansion: Lateral jsonb_to_recordset
+   ->  Subquery Scan on l
+         ->  Seq Scan on lookup_cat l_1
+               Filter: (cat_id = $1)
+(10 rows)
 
  grp | count 
 -----+-------

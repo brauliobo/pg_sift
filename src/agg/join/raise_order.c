@@ -204,7 +204,7 @@ static Node *fact_probe_quals(const PlannerInfo *root, const SiftAggJoinShape *s
 static bool
 dim_raises(PlannerInfo *root, const SiftAggJoinDim *d, Node *pquals)
 {
-	bool		raises = agg_planned_rinfos_may_raise(root, d->on);
+	bool		raises = agg_rinfos_may_raise(d->on) && agg_planned_rinfos_may_raise(root, d->on);
 
 	for (int k = 0; k < d->nkeys; k++)
 		raises |= agg_planned_expr_may_raise_after(root, unconstify(Node *, d->probe[k]), pquals);
