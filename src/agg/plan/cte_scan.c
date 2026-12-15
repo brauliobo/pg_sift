@@ -655,7 +655,7 @@ sift_cte_tuplestore_cost(const PlannedStmt *stmt, const List *shared_names)
 
 		sift_agg_stmt_has_node(stmt, count_shared_ctescans, &cx);
 		if (cx.readers > 0)
-			extra += tuplestore_subplan_cost(list_nth_node(Plan, stmt->subplans, i), cx.readers);
+			extra += tuplestore_subplan_cost((Plan *) list_nth(stmt->subplans, i), cx.readers);
 	}
 	return extra;
 }
