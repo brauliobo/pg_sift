@@ -12,6 +12,8 @@ extern void sift_agg_drop_unused_laterals(Query *q);
 
 /* in place, at every level: GROUP BY GROUPING SETS of one non-empty set that no GROUPING() reads is that GROUP BY (agg/plan/gsets.c) */
 extern void sift_agg_plain_grouping_sets(Query *q);
+/* in place, across CTEs and subqueries: prune grouping sets whose omitted grouping key is strictly demanded non-NULL by every consumer (agg/plan/gsets.c) */
+extern bool sift_agg_prune_grouping_sets(Query *q);
 
 /*
  * The rewrites the caller plans against the statement as written; whether the statement has one. The HAVING conditions of the rows moved to WHERE and the

@@ -164,6 +164,12 @@ agg_aggref_trans_raises(const Aggref *a)
 bool
 agg_winfunc_raises(const WindowFunc *w)
 {
+	if (w->winfnoid == F_LAG_ANYELEMENT || w->winfnoid == F_LAG_ANYELEMENT_INT4 ||
+		w->winfnoid == F_LAG_ANYCOMPATIBLE_INT4_ANYCOMPATIBLE ||
+		w->winfnoid == F_LEAD_ANYELEMENT || w->winfnoid == F_LEAD_ANYELEMENT_INT4 ||
+		w->winfnoid == F_LEAD_ANYCOMPATIBLE_INT4_ANYCOMPATIBLE ||
+		w->winfnoid == F_FIRST_VALUE || w->winfnoid == F_LAST_VALUE)
+		return false;
 	if ((w->winfnoid == F_JSON_AGG
 #ifdef F_JSON_AGG_STRICT
 		 || w->winfnoid == F_JSON_AGG_STRICT

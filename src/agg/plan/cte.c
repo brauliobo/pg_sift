@@ -584,6 +584,8 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		hash_destroy(memo.rels);
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
+	if (parse->commandType == CMD_SELECT && sift_agg_prune_grouping_sets(parse))
+		sift_agg_plain_grouping_sets(parse);
 	dcx = sift_mem_allocset_create(caller, "sift inlined dimensions plan");
 	MemoryContextSwitchTo(dcx);
 	dimensions = copyObject(parse);
