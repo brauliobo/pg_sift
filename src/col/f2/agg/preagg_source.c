@@ -160,6 +160,15 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	stored->index = derived;
 	stored->ndims = spec->plan.cube[0].ndims;
 	stored->cell_size = (uint32) sift_pag_cell_size(&spec->plan.cube[0]);
+	for (int k = 1; k < spec->plan.ncubes; k++)
+	{
+		const uint32 cs = (uint32) sift_pag_cell_size(&spec->plan.cube[k]);
+
+		if (spec->plan.cube[k].ndims < stored->ndims)
+			stored->ndims = spec->plan.cube[k].ndims;
+		if (cs < stored->cell_size)
+			stored->cell_size = cs;
+	}
 	stored->derived_bytes = stored->ledger.header.total_derived_bytes;
 	stored->nblocks = RelationGetNumberOfBlocks(derived);
 	stored->plan_layout.ncubes = spec->plan.ncubes;

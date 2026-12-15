@@ -6,10 +6,13 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
+#include "col/f2/preagg/am.h"
+#include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/engine.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/preagg/sketch.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/granule/int.h"
 #include "col/hll.h"
 #include "core/memtrack.h"
@@ -437,7 +440,7 @@ packed_group_cmp(const void *a, const void *b)
 }
 
 static bool
-emit_groups(MergeGroups *groups, SiftPartBuf *cells, SiftPartBuf *dist, uint32 ng)
+emit_groups(MergeGroups *groups, SiftPartBuf *cells, SiftPartBuf *dist)
 {
 	const SiftPreaggCubeDesc *cd = groups->cube;
 	const uint32 nd = sift_pag_cell_ndist(cd);
@@ -472,23 +475,23 @@ emit_groups(MergeGroups *groups, SiftPartBuf *cells, SiftPartBuf *dist, uint32 n
 	if (groups->engine.ngroups > 1)
 		qsort(groups->cells.data, groups->engine.ngroups, sift_pag_cell_size(cd), packed_group_cmp);
 	sift_part_buf_append(cells, groups->cells.data, groups->cells.len);
-	return sift_preagg_v2_cells_fit(1, cd, ng, cells, dist, cells->len / sift_pag_cell_size(cd));
+	return true;
 }
 
 void *
 sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint64 ng, uint32 flags,
 						 SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)
 {
-	const bool by_granule = granularity == SIFT_PREAGG_GRANULE;
-	SiftPreaggCubeDesc cube;
-	SiftPreaggSketchSpec sketches[1][SIFT_PREAGG_MAX_SKETCHES];
-	uint32 gout = 0;
+	const bool	by_granule = granularity == SIFT_PREAGG_GRANULE;
+	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
+	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES];
+	int			ncubes = 1;
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext cx, gcx, input_cx;
-	SiftPartBuf cells = {0}, dist = {0};
-	uint32 *first;
-	void *result = NULL;
-	MergeGroups groups;
+	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES] = {{0}};
+	SiftPartBuf dist = {0};
+	uint32	   *first[SIFT_PREAGG_MAX_CUBES] = {0};
+	void	   *result = NULL;
 
 	*len = 0;
 	if (n <= 0 || (ng + 1) * sizeof(uint32) > SIFT_PAG_AGG_CAP)
@@ -497,31 +500,44 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 	gcx = sift_mem_allocset_create(cx, "sift merge preagg groups");
 	input_cx = sift_mem_allocset_create(cx, "sift merge preagg input");
 	MemoryContextSwitchTo(cx);
-	first = palloc0_array(uint32, ng + 1);
-	groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx},
-				.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
-	for (int p = 0; p < n; p++)
+	for (int k = 0; k < ncubes; k++)
 	{
-		MemoryContextSwitchTo(input_cx);
-		const SiftPreaggMergePart in = read(arg, p);
-		const SiftPreaggPart *src = in.part;
-		SiftPreaggCubeDesc shape;
+		uint32		gout = 0;
+		MergeGroups groups;
 
-		if (src == NULL || in.cube < 0 || in.cube >= src->hdr.ncubes)
-			goto done;
-		shape = src->cube[in.cube];
-		if (p == 0)
+		first[k] = palloc0_array(uint32, ng + 1);
+		MemoryContextReset(gcx);
+		groups = (MergeGroups) {.cube = &cube[k], .dicts = dicts, .sketches = sketches[k], .engine = {.cx = gcx},
+			.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
+		for (int p = 0; p < n; p++)
 		{
-			cube = shape;
-			memcpy(*sketches, src->sketches[in.cube], sizeof(*sketches));
-		}
-		shape.max_groups_per_gran = cube.max_groups_per_gran;
-		if (!sift_preagg_same_cube(&cube, &shape) ||
-			memcmp(*sketches, src->sketches[in.cube], cube.nsketches * sizeof(SiftPreaggSketchSpec)) != 0)
-			goto done;
-		cube.flags |= shape.flags & SIFT_PCUBE_NULL_GROUPS;
-		MemoryContextSwitchTo(cx);
-		{
+			MemoryContextSwitchTo(input_cx);
+			const SiftPreaggMergePart in = read(arg, p);
+			const SiftPreaggPart *src = in.part;
+			SiftPreaggCubeDesc shape;
+
+			if (src == NULL)
+				goto done;
+			if (k == 0 && p == 0)
+			{
+				ncubes = src->hdr.ncubes;
+				if (ncubes < 1 || ncubes > SIFT_PREAGG_MAX_CUBES)
+					goto done;
+			}
+			else if (src->hdr.ncubes != ncubes)
+				goto done;
+			shape = src->cube[k];
+			if (p == 0)
+			{
+				cube[k] = shape;
+				memcpy(sketches[k], src->sketches[k], sizeof(sketches[k]));
+			}
+			shape.max_groups_per_gran = cube[k].max_groups_per_gran;
+			if (!sift_preagg_same_cube(&cube[k], &shape) ||
+				memcmp(sketches[k], src->sketches[k], cube[k].nsketches * sizeof(SiftPreaggSketchSpec)) != 0)
+				goto done;
+			cube[k].flags |= shape.flags & SIFT_PCUBE_NULL_GROUPS;
+			MemoryContextSwitchTo(cx);
 			const uint32 g0 = in.first_gran;
 			const uint32 gn = in.ngrans > 0 ? in.ngrans : src->hdr.ngranules;
 
@@ -532,13 +548,13 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 				SiftPreaggGran gran;
 
 				CHECK_FOR_INTERRUPTS();
-				sift_preagg_gran_read(in.rel, src, in.cube, g, &gran);
+				sift_preagg_gran_read(in.rel, src, k, g, &gran);
 				if (gran.ncells == 0)
 				{
 					pfree(gran.cells);
 					if (by_granule)
 					{
-						first[gout + 1] = first[gout];
+						first[k][gout + 1] = first[k][gout];
 						gout++;
 					}
 					continue;
@@ -551,26 +567,32 @@ sift_preagg_merge_inputs(SiftPreaggMergeRead read, const void *arg, int n, uint6
 				pfree(gran.cells);
 				if (by_granule)
 				{
-					if (!emit_groups(&groups, &cells, &dist, (uint32) ng))
+					uint64		nc;
+
+					if (!emit_groups(&groups, &cells[k], &dist))
 						goto done;
-					first[++gout] = (uint32) (cells.len / sift_pag_cell_size(&cube));
+					nc = cells[k].len / sift_pag_cell_size(&cube[k]);
+					if (!sift_preagg_v2_cells_fit(k + 1, cube, (uint32) ng, cells, &dist, nc))
+						goto done;
+					first[k][++gout] = (uint32) nc;
 					MemoryContextReset(gcx);
-					groups = (MergeGroups) {.cube = &cube,.dicts = dicts,.sketches = *sketches,.engine = {.cx = gcx},
-				.packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
+					groups = (MergeGroups) {.cube = &cube[k], .dicts = dicts, .sketches = sketches[k],
+						.engine = {.cx = gcx}, .packed = (flags & SIFT_PAG_HAS_PACKED_DIST) != 0};
 				}
 			}
+			MemoryContextReset(input_cx);
 		}
-		MemoryContextReset(input_cx);
-	}
-	if (!by_granule)
-	{
-		if (!emit_groups(&groups, &cells, &dist, 1))
-			goto done;
-		first[1] = (uint32) groups.engine.ngroups;
-		cube.max_groups_per_gran = first[1];
+		if (!by_granule)
+		{
+			if (!emit_groups(&groups, &cells[k], &dist) ||
+				!sift_preagg_v2_cells_fit(k + 1, cube, 1, cells, &dist, groups.engine.ngroups))
+				goto done;
+			first[k][1] = (uint32) groups.engine.ngroups;
+			cube[k].max_groups_per_gran = first[k][1];
+		}
 	}
 	MemoryContextSwitchTo(outer);
-	result = sift_preagg_v2_assemble(1, &cube, sketches, (uint32) ng, flags, &first, &cells, &dist, len);
+	result = sift_preagg_v2_assemble(ncubes, cube, sketches, (uint32) ng, flags, first, cells, &dist, len);
 done:
 	MemoryContextSwitchTo(outer);
 	MemoryContextDelete(cx);
@@ -631,84 +653,95 @@ void *
 sift_preagg_global_subtract_parts(Relation rel, const SiftPreaggPart *prior,
 								  const SiftPreaggPart *const *retired, int nretired, uint64 *len)
 {
-	SiftPreaggCubeDesc cd;
-	SiftPreaggSketchSpec sketches[1][SIFT_PREAGG_MAX_SKETCHES] = {{{0}}};
+	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
+	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES] = {{{0}}};
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext cx;
-	SiftPreaggGran base = {0};
-	uint32		csize;
-	uint32		first[2] = {0, 0};
-	uint32	   *first_ptr = first;
-	SiftPartBuf cells = {0};
+	uint32		first_data[SIFT_PREAGG_MAX_CUBES][2] = {{0}};
+	uint32	   *first_ptrs[SIFT_PREAGG_MAX_CUBES];
+	SiftPartBuf cells[SIFT_PREAGG_MAX_CUBES] = {{0}};
 	SiftPartBuf dist = {0};
 	void	   *result = NULL;
+	int			ncubes;
 
 	*len = 0;
-	if (prior == NULL || prior->hdr.ncubes != 1 || prior->hdr.ngranules != 1 || nretired <= 0)
+	if (prior == NULL || prior->hdr.ncubes < 1 || prior->hdr.ncubes > SIFT_PREAGG_MAX_CUBES ||
+		prior->hdr.ngranules != 1 || nretired <= 0)
 		return NULL;
-	cd = prior->cube[0];
-	if (cd.ndistinct != 0 || cd.nsketches != 0 || cd.bin_meas != 0 ||
-		(cd.flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT)) != 0)
-		return NULL;
-	for (int d = 0; d < cd.ndims; d++)
-		if (sift_preagg_dict_dim(cd.dim_kind[d]))
+	ncubes = prior->hdr.ncubes;
+	for (int r = 0; r < nretired; r++)
+		if (retired[r] == NULL || retired[r]->hdr.ncubes != ncubes || retired[r]->hdr.ngranules != 1)
 			return NULL;
-	for (int m = 0; m < cd.nmeasures; m++)
-		if (cd.meas_kind[m] != SIFT_PMEAS_INT64 && cd.meas_kind[m] != SIFT_PMEAS_NUM64)
+	for (int k = 0; k < ncubes; k++)
+	{
+		cd[k] = prior->cube[k];
+		first_ptrs[k] = first_data[k];
+		if (cd[k].ndistinct != 0 || cd[k].nsketches != 0 || cd[k].bin_meas != 0 ||
+			(cd[k].flags & (SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_PER_FACT)) != 0)
 			return NULL;
+		for (int d = 0; d < cd[k].ndims; d++)
+			if (sift_preagg_dict_dim(cd[k].dim_kind[d]))
+				return NULL;
+		for (int m = 0; m < cd[k].nmeasures; m++)
+			if (cd[k].meas_kind[m] != SIFT_PMEAS_INT64 && cd[k].meas_kind[m] != SIFT_PMEAS_NUM64)
+				return NULL;
+	}
 	cx = sift_mem_allocset_create(outer, "sift preagg global subtract");
 	MemoryContextSwitchTo(cx);
-	sift_preagg_gran_read(rel, prior, 0, 0, &base);
-	csize = sift_pag_cell_size(&cd);
-	for (int r = 0; r < nretired; r++)
+	for (int k = 0; k < ncubes; k++)
 	{
-		SiftPreaggGran rem = {0};
+		SiftPreaggGran base = {0};
+		const uint32 csize = sift_pag_cell_size(&cd[k]);
 
-		if (retired[r] == NULL || retired[r]->hdr.ncubes != 1 || retired[r]->hdr.ngranules != 1)
-			goto done;
-		sift_preagg_gran_read(rel, retired[r], 0, 0, &rem);
-		for (uint32 i = 0; i < rem.ncells; i++)
+		sift_preagg_gran_read(rel, prior, k, 0, &base);
+		for (int r = 0; r < nretired; r++)
 		{
-			const SiftPreaggGroupHdr *rc = sift_pag_group(&cd, rem.cells, i);
-			const int	at = find_sorted_cell(&cd, base.cells, base.ncells, rc);
-			SiftPreaggGroupHdr *pc;
+			SiftPreaggGran rem = {0};
 
-			if (at < 0)
-				goto done;
-			pc = (SiftPreaggGroupHdr *) sift_pag_group(&cd, base.cells, (uint32) at);
-			if (pc->row_count < rc->row_count)
-				goto done;
-			pc->row_count -= rc->row_count;
-			for (int m = 0; m < cd.nmeasures; m++)
+			sift_preagg_gran_read(rel, retired[r], k, 0, &rem);
+			for (uint32 i = 0; i < rem.ncells; i++)
 			{
-				SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(&cd, pc, m);
-				const SiftPreaggMeasure *rm = sift_pag_measure(&cd, rc, m);
-				uint64		plo = (uint64) pm->u.i.sum_lo;
-				uint64		rlo = (uint64) rm->u.i.sum_lo;
-				int64		borrow = plo < rlo ? 1 : 0;
+				const SiftPreaggGroupHdr *rc = sift_pag_group(&cd[k], rem.cells, i);
+				const int	at = find_sorted_cell(&cd[k], base.cells, base.ncells, rc);
+				SiftPreaggGroupHdr *pc;
 
-				if (pm->count_nonnull < rm->count_nonnull ||
-					(pm->flags & SIFT_PM_SUM_OVERFLOW) || (rm->flags & SIFT_PM_SUM_OVERFLOW))
+				if (at < 0)
 					goto done;
-				pm->count_nonnull -= rm->count_nonnull;
-				pm->u.i.sum_lo = (int64) (plo - rlo);
-				pm->u.i.sum_hi = pm->u.i.sum_hi - rm->u.i.sum_hi - borrow;
+				pc = (SiftPreaggGroupHdr *) sift_pag_group(&cd[k], base.cells, (uint32) at);
+				if (pc->row_count < rc->row_count)
+					goto done;
+				pc->row_count -= rc->row_count;
+				for (int m = 0; m < cd[k].nmeasures; m++)
+				{
+					SiftPreaggMeasure *pm = (SiftPreaggMeasure *) sift_pag_measure(&cd[k], pc, m);
+					const SiftPreaggMeasure *rm = sift_pag_measure(&cd[k], rc, m);
+					uint64		plo = (uint64) pm->u.i.sum_lo;
+					uint64		rlo = (uint64) rm->u.i.sum_lo;
+					int64		borrow = plo < rlo ? 1 : 0;
+
+					if (pm->count_nonnull < rm->count_nonnull ||
+						(pm->flags & SIFT_PM_SUM_OVERFLOW) || (rm->flags & SIFT_PM_SUM_OVERFLOW))
+						goto done;
+					pm->count_nonnull -= rm->count_nonnull;
+					pm->u.i.sum_lo = (int64) (plo - rlo);
+					pm->u.i.sum_hi = pm->u.i.sum_hi - rm->u.i.sum_hi - borrow;
+				}
 			}
 		}
-	}
-	for (uint32 i = 0; i < base.ncells; i++)
-	{
-		const SiftPreaggGroupHdr *pc = sift_pag_group(&cd, base.cells, i);
-
-		if (pc->row_count > 0)
+		for (uint32 i = 0; i < base.ncells; i++)
 		{
-			sift_part_buf_append(&cells, pc, csize);
-			first[1]++;
+			const SiftPreaggGroupHdr *pc = sift_pag_group(&cd[k], base.cells, i);
+
+			if (pc->row_count > 0)
+			{
+				sift_part_buf_append(&cells[k], pc, csize);
+				first_data[k][1]++;
+			}
 		}
+		cd[k].max_groups_per_gran = first_data[k][1];
 	}
-	cd.max_groups_per_gran = first[1];
 	MemoryContextSwitchTo(outer);
-	result = sift_preagg_v2_assemble(1, &cd, sketches, 1, prior->hdr.flags, &first_ptr, &cells, &dist, len);
+	result = sift_preagg_v2_assemble(ncubes, cd, sketches, 1, prior->hdr.flags, first_ptrs, cells, &dist, len);
 done:
 	MemoryContextSwitchTo(outer);
 	MemoryContextDelete(cx);
@@ -757,4 +790,178 @@ sift_preagg_global_subtract_ledger(Relation index, const SiftDerivedLedger *prev
 		}
 		return sift_part_in_memory(index, &in, out_desc);
 	}
+}
+
+bool
+sift_preagg_dv_subtract_section(Relation index, Relation base_rel, const SiftPreaggIndexSpec *spec,
+								const SiftDerivedRecord *target, const SiftPreaggDvPart *deltas, int ndeltas,
+								SiftSecInput sec[2], int *nsections)
+{
+	MemoryContext outer = CurrentMemoryContext;
+	MemoryContext work_cx = sift_mem_allocset_create(outer, "sift preagg dv subtract");
+	MemoryContext gran_cx = sift_mem_allocset_create(work_cx, "sift preagg dv granule");
+	SiftPart   *target_part;
+	SiftPreaggPart *pp;
+	SiftPreaggCubeDesc *cd;
+	const SiftPartDict **cell_dicts;
+	SiftPreaggGran *grans;
+	SiftPreaggReads *reads;
+	SiftPartBuf *cells_buf, dist_buf = {0};
+	uint32	   *first_data, **first_ptrs, max_live = 0;
+	int			ncubes;
+	bool		result = false;
+
+	MemoryContextSwitchTo(work_cx);
+	target_part = sift_part_open_desc(index, &target->part, SIFT_DERIVED_PART_ID);
+	pp = sift_preagg_part_open(index, target_part);
+	if (pp == NULL || pp->hdr.ncubes < 1 || pp->hdr.ncubes > SIFT_PREAGG_MAX_CUBES || pp->hdr.ngranules != 1)
+		goto cleanup;
+	ncubes = pp->hdr.ncubes;
+	cd = palloc_array(SiftPreaggCubeDesc, ncubes);
+	cell_dicts = palloc0_array(const SiftPartDict *, (Size) ncubes * SIFT_PREAGG_MAX_DIMS);
+	grans = palloc0_array(SiftPreaggGran, ncubes);
+	reads = palloc0_array(SiftPreaggReads, ncubes);
+	cells_buf = palloc0_array(SiftPartBuf, ncubes);
+	first_data = palloc0_array(uint32, (Size) ncubes * 2);
+	first_ptrs = palloc_array(uint32 *, ncubes);
+	for (int k = 0; k < ncubes; k++)
+	{
+		const SiftPartDict **dicts = cell_dicts + (Size) k * SIFT_PREAGG_MAX_DIMS;
+
+		cd[k] = pp->cube[k];
+		first_ptrs[k] = first_data + (Size) k * 2;
+		if (cd[k].nsketches != 0 || (cd[k].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)))
+			goto cleanup;
+		for (int d = 0; d < cd[k].ndims; d++)
+		{
+			if (cd[k].dim_kind[d] == SIFT_PDIM_IMAGE32)
+				goto cleanup;
+			if (cd[k].dim_kind[d] == SIFT_PDIM_DICT32 &&
+				(dicts[d] = sift_part_dict_load(index, target_part, cd[k].dim_leaf[d], SIFT_DICT_KIND_STR)) == NULL)
+				goto cleanup;
+		}
+		sift_preagg_gran_read(index, pp, k, 0, &grans[k]);
+		if (grans[k].ncells == 0)
+			goto cleanup;
+		reads[k] = (SiftPreaggReads) {
+			.meas = cd[k].nmeasures >= 32 ? ~UINT32_C(0) : (UINT32_C(1) << cd[k].nmeasures) - 1,
+			.minmax = cd[k].nmeasures >= 32 ? ~UINT32_C(0) : (UINT32_C(1) << cd[k].nmeasures) - 1,
+			.dist = cd[k].ndistinct >= 32 ? ~UINT32_C(0) : (UINT32_C(1) << cd[k].ndistinct) - 1,
+			.cell_dict = dicts
+		};
+		for (int m = 0; m < cd[k].nmeasures; m++)
+			if (cd[k].meas_kind[m] >= SIFT_PMEAS_F4)
+				reads[k].float_sum |= UINT32_C(1) << m;
+	}
+	for (int i = 0; i < ndeltas; i++)
+	{
+		SiftPart   *bpart = sift_part_open_desc(base_rel, &deltas[i].desc, deltas[i].part_id);
+		const SiftGranuleDesc *bdir = sift_part_granule_dir(base_rel, bpart);
+		bool	   *want = palloc0_array(bool, bpart->hdr.ncols);
+
+		for (int k = 0; k < ncubes; k++)
+		{
+			sift_preagg_v2_subtract_cols(&cd[k], &reads[k], want);
+			if ((cd[k].flags & SIFT_PCUBE_ELEMENTS) && spec->group_leaf >= 0 && spec->group_leaf < bpart->hdr.ncols)
+				want[spec->group_leaf] = true;
+		}
+		for (int gi = 0; gi < deltas[i].ngrans; gi++)
+		{
+			const uint32 g = deltas[i].grans[gi].granule;
+			const uint16 nrows = deltas[i].grans[gi].nrows;
+			char	   *bytes;
+			SiftGranuleView v;
+			bool		ok = true;
+
+			if (nrows == 0)
+				continue;
+			MemoryContextSwitchTo(gran_cx);
+			/* check-memory: allow bounded to one base granule */
+			bytes = MemoryContextAllocHuge(CurrentMemoryContext, bdir[g].data_len);
+			sift_part_read_granule_into(base_rel, bpart, g, want, &bdir[g], bytes);
+			SIFT_PREAGG_STAT_ADD(base_granules_decoded, 1);
+			v = sift_granule_open_part(base_rel, bpart, bytes, bdir[g].data_len, &bdir[g]);
+			for (int k = 0; ok && k < ncubes; k++)
+				ok = sift_preagg_v2_subtract(&cd[k], &grans[k], &v, deltas[i].grans[gi].rows, nrows, &reads[k]);
+			MemoryContextSwitchTo(work_cx);
+			MemoryContextReset(gran_cx);
+			if (!ok)
+				goto cleanup;
+		}
+	}
+	for (int k = 0; k < ncubes; k++)
+	{
+		const uint32 csize = sift_pag_cell_size(&cd[k]);
+		const uint32 nd = sift_pag_cell_ndist(&cd[k]);
+		uint32		nlive = 0;
+
+		cd[k].flags &= ~SIFT_PCUBE_NULL_GROUPS;
+		for (uint32 c = 0; c < grans[k].ncells; c++)
+		{
+			const SiftPreaggGroupHdr *grp = sift_pag_group(&cd[k], grans[k].cells, c);
+			SiftPreaggGroupHdr *dst_grp;
+
+			if (grp->row_count == 0)
+				continue;
+			if (grp->dim_null_mask != 0)
+				cd[k].flags |= SIFT_PCUBE_NULL_GROUPS;
+			sift_part_buf_append(&cells_buf[k], grp, csize);
+			dst_grp = (SiftPreaggGroupHdr *) (cells_buf[k].data + cells_buf[k].len - csize);
+			dst_grp->flags &= ~SIFT_PGRP_DIST_OVERFLOW;
+			for (uint32 d = 0; d < nd; d++)
+			{
+				SiftPreaggDistRef *ref = (SiftPreaggDistRef *) sift_pag_dist(&cd[k], dst_grp, (int) d);
+				const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+
+				if ((ref->mode & SIFT_PDIST_SAT_TOUCHED) != 0)
+					goto cleanup;
+				if (mode == SIFT_PDIST_EMPTY || mode == SIFT_PDIST_OVERFLOW || ref->len == 0)
+				{
+					ref->off = (uint32) dist_buf.len;
+					ref->len = 0;
+					ref->mode = mode;
+					if (mode == SIFT_PDIST_OVERFLOW)
+						dst_grp->flags |= SIFT_PGRP_DIST_OVERFLOW;
+				}
+				else
+				{
+					uint8	   *dbytes = sift_preagg_gran_dist_read(index, &grans[k], ref);
+					const uint32 off = (uint32) dist_buf.len;
+
+					sift_part_buf_append(&dist_buf, dbytes, ref->len);
+					if ((ref->mode & SIFT_PDIST_PATCHED) == 0)
+						pfree(dbytes);
+					ref->off = off;
+					ref->mode = mode;
+				}
+			}
+			nlive++;
+		}
+		first_data[(Size) k * 2 + 1] = nlive;
+		cd[k].max_groups_per_gran = nlive;
+		if (nlive > max_live)
+			max_live = nlive;
+	}
+	if (!sift_preagg_v2_cells_fit(ncubes, cd, 1, cells_buf, &dist_buf, max_live))
+		goto cleanup;
+	MemoryContextSwitchTo(outer);
+	sec[0] = (SiftSecInput) {.tag = SEC_PREAGG};
+	sec[0].data = sift_preagg_v2_assemble(ncubes, cd, NULL, 1, pp->hdr.flags, first_ptrs, cells_buf, &dist_buf, &sec[0].len);
+	*nsections = 1;
+	if (sift_part_section(target_part, SEC_DICTS) != NULL)
+	{
+		uint64		dlen = 0;
+		void	   *ddata = sift_part_read_section(index, target_part, SEC_DICTS, &dlen);
+
+		if (ddata != NULL && dlen > 0)
+		{
+			sec[1] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
+			*nsections = 2;
+		}
+	}
+	result = true;
+cleanup:
+	MemoryContextSwitchTo(outer);
+	MemoryContextDelete(work_cx);
+	return result;
 }

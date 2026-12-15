@@ -109,7 +109,7 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | `refresh_scale_factor` | `-1` | `-1`, `0..1` | Override the fraction of live rows added to the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `refresh_threshold` | `-1` | `-1` or rows | Override the fixed part of the early refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 
-### Preaggregate Index (`sift_preagg`) — 16 Reloptions
+### Preaggregate Index (`sift_preagg`) — 17 Reloptions
 
 | Option | Default | Values | Purpose |
 |---|---|---|---|
@@ -117,6 +117,7 @@ See the [table examples](TABLES.md#8-derived-projections-using-sift_proj--sift_p
 | `dims` | `''` | A comma-separated list of leaves | Group elements on these additional dimensions ([ANALYTICS.md](ANALYTICS.md)) |
 | `element_enum` | `''` | A text element leaf | Store per-fact list counts filtered by this element ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `granularity` | `part` | `part`, `granule`, `global` | Store states by part, granule, or as a cross-part rollup ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) |
+| `grouping_sets` | `''` | Parenthesized dimension sets | Store multiple rollup cubes in one preaggregate index ([TABLES.md](TABLES.md#8-derived-projections-using-sift_proj--sift_preagg)) |
 | `list_lookup` | `''` | A list lookup declaration | Store list dimensions resolved through two journaled tables ([ANALYTICS.md](ANALYTICS.md#derived-list-keys-list_lookup)) |
 | `maintenance_cost_delay` | `-1` | `-1`, `0..100` ms | Override the background pacing delay ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `maintenance_enabled` | `true` | `on`, `off` | Enable background work on this index. Manual maintenance remains available ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |

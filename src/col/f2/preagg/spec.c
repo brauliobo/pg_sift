@@ -1,6 +1,8 @@
 #include "postgres.h"
 #include "core/bounds.h"
 
+#include <ctype.h>
+
 #include "table/f2/col_delta/col_delta.h"
 
 #include "access/sysattr.h"
@@ -213,6 +215,142 @@ sift_preagg_validate_unnest(const char *value)
 {
 	if (value != NULL && value[strspn(value, " \t\n\r\f\v")] == '\0')
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("empty preaggregate unnest path")));
+}
+
+typedef struct GroupingSetSpec
+{
+	const char *dims[SIFT_PREAGG_MAX_DIMS];
+	int			ndims;
+} GroupingSetSpec;
+
+typedef struct GroupingSetsDecl
+{
+	GroupingSetSpec sets[SIFT_PREAGG_MAX_CUBES];
+	int			nsets;
+} GroupingSetsDecl;
+
+static const char *
+parse_grouping_ident(const char **pp, const char **name_out)
+{
+	const char *p = *pp;
+	StringInfoData buf;
+
+	initStringInfo(&buf);
+	if (*p == '"')
+	{
+		for (p++; *p != '\0'; p++)
+		{
+			if (*p == '"')
+			{
+				if (p[1] == '"')
+				{
+					appendStringInfoChar(&buf, '"');
+					p++;
+					continue;
+				}
+				p++;
+				if (buf.len == 0)
+					return "empty quoted dimension name in grouping_sets";
+				*pp = p;
+				*name_out = buf.data;
+				return NULL;
+			}
+			appendStringInfoChar(&buf, *p);
+		}
+		return "unterminated quoted dimension name in grouping_sets";
+	}
+	if (!(isalpha((unsigned char) *p) || *p == '_'))
+		return "expected dimension name in grouping_sets";
+	while (isalnum((unsigned char) *p) || *p == '_' || *p == '$')
+		appendStringInfoChar(&buf, (char) pg_tolower((unsigned char) *p++));
+	*pp = p;
+	*name_out = buf.data;
+	return NULL;
+}
+
+static const char *
+parse_grouping_sets(const char *value, GroupingSetsDecl *out)
+{
+	const char *p = value;
+
+	while (isspace((unsigned char) *p))
+		p++;
+	if (*p == '\0')
+		return "empty grouping_sets option";
+	while (*p != '\0')
+	{
+		GroupingSetSpec *set;
+
+		if (*p != '(')
+			return "expected '(' to start a grouping set";
+		if (out->nsets >= SIFT_PREAGG_MAX_CUBES)
+			return psprintf("grouping_sets exceeds maximum of %d cubes", SIFT_PREAGG_MAX_CUBES);
+		set = &out->sets[out->nsets++];
+		p++;
+		while (isspace((unsigned char) *p))
+			p++;
+		if (*p != ')')
+		{
+			for (;;)
+			{
+				const char *name = NULL;
+				const char *why = parse_grouping_ident(&p, &name);
+
+				if (why != NULL)
+					return why;
+				for (int j = 0; j < set->ndims; j++)
+					if (strcmp(set->dims[j], name) == 0)
+						return psprintf("duplicate dimension \"%s\" in grouping set", name);
+				if (set->ndims >= SIFT_PREAGG_MAX_DIMS)
+					return psprintf("grouping set exceeds maximum of %d dimensions", SIFT_PREAGG_MAX_DIMS);
+				set->dims[set->ndims++] = name;
+				while (isspace((unsigned char) *p))
+					p++;
+				if (*p == ',')
+				{
+					p++;
+					while (isspace((unsigned char) *p))
+						p++;
+					if (*p == ')')
+						return "trailing comma in grouping set";
+					continue;
+				}
+				break;
+			}
+		}
+		if (*p != ')')
+			return "expected ')' or ',' in grouping set";
+		p++;
+		while (isspace((unsigned char) *p))
+			p++;
+		if (*p == ',')
+		{
+			p++;
+			while (isspace((unsigned char) *p))
+				p++;
+			if (*p == '\0')
+				return "trailing comma in grouping_sets";
+		}
+		else if (*p != '\0')
+			return "expected ',' between grouping sets";
+	}
+	return NULL;
+}
+
+void
+sift_preagg_validate_grouping_sets(const char *value)
+{
+	GroupingSetsDecl *gs;
+	const char *why;
+
+	if (value == NULL)
+		return;
+	gs = palloc0_object(GroupingSetsDecl);
+	why = parse_grouping_sets(value, gs);
+	pfree(gs);
+	if (why != NULL)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid preaggregate grouping_sets"),
+						errdetail("%s", why)));
 }
 
 static const char *
@@ -499,12 +637,139 @@ per_fact_rollups(SiftPreaggPlan *plan, const int *elem_dims, int nelem)
 	}
 }
 
+static bool
+same_dim_set(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
+{
+	if (a->ndims != b->ndims)
+		return false;
+	for (int i = 0; i < a->ndims; i++)
+	{
+		bool		found = false;
+
+		for (int j = 0; j < b->ndims; j++)
+			if (a->dim_leaf[i] == b->dim_leaf[j] && a->dim_kind[i] == b->dim_kind[j])
+			{
+				found = true;
+				break;
+			}
+		if (!found)
+			return false;
+	}
+	return true;
+}
+
+static bool
+add_cube_dim(SiftPreaggCubeDesc *c, int leaf, SiftPreaggDimKind kind)
+{
+	for (int d = 0; d < c->ndims; d++)
+		if (c->dim_leaf[d] == leaf && c->dim_kind[d] == kind)
+			return true;
+	if (c->ndims == SIFT_PREAGG_MAX_DIMS || kind == 0)
+		return false;
+	c->dim_leaf[c->ndims] = leaf;
+	c->dim_kind[c->ndims++] = kind;
+	return true;
+}
+
+static bool
+add_cube_distinct(SiftPreaggCubeDesc *c, const SiftColSchema *schema, int leaf)
+{
+	const SiftPreaggDimKind kind = sift_preagg_dimension_kind(&schema->cols[leaf]);
+
+	for (int d = 0; d < c->ndims; d++)
+		if (c->dim_leaf[d] == leaf && c->dim_kind[d] == kind)
+			return true;
+	for (int d = 0; d < c->ndistinct; d++)
+		if (c->dist_leaf[d] == leaf)
+			return true;
+	if (c->ndistinct == SIFT_PREAGG_MAX_DIST || kind == 0)
+		return false;
+	c->dist_leaf[c->ndistinct++] = leaf;
+	return true;
+}
+
+static const char *
+apply_grouping_sets(SiftPreaggIndexSpec *s, Relation heap, const SiftDerivedBase *base,
+					const SiftColSchema *schema, const PreaggDeclaration *d, const SiftPreaggPaths *paths,
+					int nbase_dims, const char *grouping_sets)
+{
+	GroupingSetsDecl *gs;
+	const char *why;
+	const SiftPreaggCubeDesc tmpl = s->plan.cube[0];
+	SiftPreaggSketchSpec tmpl_sketches[SIFT_PREAGG_MAX_SKETCHES];
+
+	if (d->paths.unnest != NULL || d->paths.list_lookup != NULL || d->paths.element_enum != NULL)
+		return "grouping_sets is not supported with unnest, list_lookup, or element_enum.";
+	gs = palloc0_object(GroupingSetsDecl);
+	why = parse_grouping_sets(grouping_sets, gs);
+	if (why != NULL)
+		return why;
+	memcpy(tmpl_sketches, s->plan.sketches[0], sizeof(tmpl_sketches));
+	s->plan.ncubes = gs->nsets;
+	s->dict_leaves = NULL;
+	s->image_leaves = NULL;
+	for (int k = 0; k < gs->nsets; k++)
+	{
+		SiftPreaggCubeDesc *ck = &s->plan.cube[k];
+
+		*ck = tmpl;
+		ck->ndims = 0;
+		ck->ndistinct = 0;
+		memcpy(s->plan.sketches[k], tmpl_sketches, sizeof(tmpl_sketches));
+		for (int j = 0; j < gs->sets[k].ndims; j++)
+		{
+			const char *name = gs->sets[k].dims[j];
+			AttrNumber	att = get_attnum(RelationGetRelid(heap), name);
+			int			leaf = att > 0 ? base->leaf[att] : -1;
+			int			at = -1;
+
+			for (int idx = 0; leaf >= 0 && idx < nbase_dims; idx++)
+				if (tmpl.dim_leaf[idx] == leaf)
+				{
+					at = idx;
+					break;
+				}
+			if (at < 0)
+				return psprintf("grouping_sets dimension \"%s\" is not an index key or dims column.", name);
+			if (!add_cube_dim(ck, tmpl.dim_leaf[at], tmpl.dim_kind[at]))
+				return "Too many dimensions in grouping set.";
+		}
+		for (int idx = nbase_dims; idx < tmpl.ndims; idx++)
+			if (!add_cube_dim(ck, tmpl.dim_leaf[idx], tmpl.dim_kind[idx]))
+				return "Too many dimensions in grouping set.";
+		for (int prev = 0; prev < k; prev++)
+			if (same_dim_set(ck, &s->plan.cube[prev]))
+				return "Duplicate grouping set in grouping_sets.";
+		for (int m = 0; m < d->paths.nmeasures; m++)
+			if (d->measures[m].fn == SPM_COUNT_DISTINCT && !add_cube_distinct(ck, schema, paths->measure[m]))
+				return "Unsupported distinct measure or too many distinct measures.";
+		for (int j = 0; j < ck->ndims; j++)
+		{
+			if (sift_preagg_dict_dim(ck->dim_kind[j]))
+				s->dict_leaves = bms_add_member(s->dict_leaves, ck->dim_leaf[j]);
+			if (ck->dim_kind[j] == SIFT_PDIM_IMAGE32)
+				s->image_leaves = bms_add_member(s->image_leaves, ck->dim_leaf[j]);
+		}
+		for (int j = 0; j < ck->ndistinct; j++)
+		{
+			const SiftPreaggDimKind kind = sift_preagg_dimension_kind(&schema->cols[ck->dist_leaf[j]]);
+
+			if (sift_preagg_dict_dim(kind))
+				s->dict_leaves = bms_add_member(s->dict_leaves, ck->dist_leaf[j]);
+			if (kind == SIFT_PDIM_IMAGE32)
+				s->image_leaves = bms_add_member(s->image_leaves, ck->dist_leaf[j]);
+		}
+	}
+	return NULL;
+}
+
 static const char *
 preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPreaggIndexSpec *s)
 {
 	const SiftPreaggIndexOptions *opt = (const SiftPreaggIndexOptions *) index->rd_options;
 	const char *measures = opt != NULL ? GET_STRING_RELOPTION(opt, measures) : NULL;
 	const char *sketches = opt != NULL ? GET_STRING_RELOPTION(opt, sketches) : NULL;
+	const char *grouping_sets = opt != NULL ? GET_STRING_RELOPTION(opt, grouping_sets) : NULL;
 	SiftColSchema physical_schema = *base->store->schema;
 	const SiftColSchema *schema = &physical_schema;
 	SiftPreaggCubeDesc *c = &s->plan.cube[0];
@@ -512,6 +777,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 	SiftPreaggPaths paths;
 	const char *why = read_decl(opt, &d);
 	const SiftListLookupDecl *lookup = d.paths.list_lookup;
+	int			nbase_dims;
 	if (why != NULL)
 		return why;
 	physical_schema.ncols = base->store->ncols;
@@ -529,6 +795,7 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		if (!add_dim(s, leaf, kind))
 			return "Too many dimensions.";
 	}
+	nbase_dims = c->ndims;
 	foreach_ptr(const char, name, d.filters)
 	{
 		AttrNumber  att = get_attnum(RelationGetRelid(heap), name);
@@ -611,6 +878,9 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 	if ((c->flags & SIFT_PCUBE_PER_FACT) && d.paths.per_fact && d.paths.ndims >= 1 &&
 		c->nmeasures > 0 && schema->cols[c->meas_leaf[0]].parent == paths.group)
 		per_fact_rollups(&s->plan, paths.dim, d.paths.ndims);
+	if (grouping_sets != NULL &&
+		(why = apply_grouping_sets(s, heap, base, schema, &d, &paths, nbase_dims, grouping_sets)) != NULL)
+		return why;
 	return NULL;
 }
 
@@ -626,17 +896,20 @@ static void
 mark_inputs(SiftPreaggIndexSpec *s, const SiftDerivedBase *base)
 {
 	sift_phase_visit(sift_resource_id(col_derived_inputs, mark_inputs_visits, count));
-	const SiftPreaggCubeDesc *c = &s->plan.cube[0];
+	for (int k = 0; k < s->plan.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *c = &s->plan.cube[k];
 
-	for (int i = 0; i < c->ndims; i++)
-		if (c->dim_leaf[i] < s->plan.ncols)
-			s->input_leaves = bms_add_member(s->input_leaves, c->dim_leaf[i]);
-	for (int i = 0; i < c->nmeasures; i++)
-		s->input_leaves = bms_add_member(s->input_leaves, c->meas_leaf[i]);
-	for (int i = 0; i < c->ndistinct; i++)
-		s->input_leaves = bms_add_member(s->input_leaves, c->dist_leaf[i]);
-	for (int i = 0; i < c->nsketches; i++)
-		s->input_leaves = bms_add_member(s->input_leaves, s->plan.sketches[0][i].leaf);
+		for (int i = 0; i < c->ndims; i++)
+			if (c->dim_leaf[i] < s->plan.ncols)
+				s->input_leaves = bms_add_member(s->input_leaves, c->dim_leaf[i]);
+		for (int i = 0; i < c->nmeasures; i++)
+			s->input_leaves = bms_add_member(s->input_leaves, c->meas_leaf[i]);
+		for (int i = 0; i < c->ndistinct; i++)
+			s->input_leaves = bms_add_member(s->input_leaves, c->dist_leaf[i]);
+		for (int i = 0; i < c->nsketches; i++)
+			s->input_leaves = bms_add_member(s->input_leaves, s->plan.sketches[k][i].leaf);
+	}
 	for (int bit = -1; (bit = bms_next_member(base->required, bit)) >= 0;)
 	{
 		const int first = base->leaf[bit + FirstLowInvalidHeapAttributeNumber];

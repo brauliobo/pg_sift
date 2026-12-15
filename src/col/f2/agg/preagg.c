@@ -458,43 +458,64 @@ hybrid_range_pred_ok(const SiftColSchema *schema, const SiftColPred *p)
 
 bool
 sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Store *store, const SiftPreaggPlan *plan,
-					   const SiftColPred *preds, int npreds, bool hybrid_range, bool *hybrid_used)
+					   const SiftColPred *preds, int npreds, bool hybrid_range, bool *hybrid_used, int *matched_cube)
 {
 	SiftAggPreagg *pa = sift_agg_preagg_begin(spec, NULL, store->att_first, NULL, NULL, NULL);
-	SiftF2GranOffer offer = {.rel = base,.schema = store->schema,.preds = preds,.npreds = npreds};
-	PartBind    pb;
-	int			score;
-	bool        matches;
+	SiftF2GranOffer offer = {.rel = base, .schema = store->schema, .preds = preds, .npreds = npreds};
+	PartBind	pb;
+	int			best = -1;
+	int			best_score = INT_MAX;
+	bool		best_hybrid = false;
 
 	if (hybrid_used != NULL)
 		*hybrid_used = false;
+	if (matched_cube != NULL)
+		*matched_cube = 0;
 	if (pa == NULL || pa->quals_unusable)
 	{
 		if (pa != NULL)
 			sift_agg_preagg_end(pa);
 		return false;
 	}
-	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs),.first = store->att_first,
-		.pred_dim = palloc_array(int, Max(npreds, 1)),.fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
-		.quals = pa->quals,.nquals = pa->nquals,.nqual_leaves = pa->nqual_leaves,.qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
-	score = bind_cube(pa, &offer, &plan->cube[0], plan->sketches[0], &pb);
-	matches = score == plan->cube[0].ndims;
-	if (!matches && hybrid_range && score > plan->cube[0].ndims)
+	pb = (PartBind) {.agg = palloc_array(AggBind, spec->naggs), .first = store->att_first,
+		.pred_dim = palloc_array(int, Max(npreds, 1)), .fcol_dim = palloc_array(int, Max(spec->nfcols, 1)),
+		.quals = pa->quals, .nquals = pa->nquals, .nqual_leaves = pa->nqual_leaves, .qual_dim = palloc_array(int, Max(pa->nqual_leaves, 1))};
+	for (int k = 0; k < plan->ncubes; k++)
 	{
-		bool		all_hybrid = true;
+		const SiftPreaggCubeDesc *cd = &plan->cube[k];
+		const int	score = bind_cube(pa, &offer, cd, plan->sketches[k], &pb);
+		bool		cube_hybrid = false;
+		bool		ok = score == cd->ndims;
 
-		for (int k = 0; k < npreds; k++)
-			if (pb.pred_dim[k] < 0 && !hybrid_range_pred_ok(store->schema, &preds[k]))
-			{
-				all_hybrid = false;
-				break;
-			}
-		matches = all_hybrid;
-		if (matches && hybrid_used != NULL)
-			*hybrid_used = true;
+		if (!ok && hybrid_range && score > cd->ndims)
+		{
+			bool		all_hybrid = true;
+
+			for (int p = 0; p < npreds; p++)
+				if (pb.pred_dim[p] < 0 && !hybrid_range_pred_ok(store->schema, &preds[p]))
+				{
+					all_hybrid = false;
+					break;
+				}
+			ok = all_hybrid;
+			cube_hybrid = ok;
+		}
+		if (ok && score < best_score)
+		{
+			best = k;
+			best_score = score;
+			best_hybrid = cube_hybrid;
+		}
+	}
+	if (best >= 0)
+	{
+		if (hybrid_used != NULL)
+			*hybrid_used = best_hybrid;
+		if (matched_cube != NULL)
+			*matched_cube = best;
 	}
 	sift_agg_preagg_end(pa);
-	return matches;
+	return best >= 0;
 }
 
 /* the generation of the dictionary of a part of host: the indexes of the children of a partitioned table each count their parts from 1, and a group folds the children (0: no part) */

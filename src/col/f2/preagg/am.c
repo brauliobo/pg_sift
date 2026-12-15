@@ -35,6 +35,7 @@ static const relopt_parse_elt preagg_relopt_tab[] = {
 	{"dims", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, dims)},
 	{"list_lookup", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, list_lookup)},
 	{"element_enum", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, element_enum)},
+	{"grouping_sets", RELOPT_TYPE_STRING, offsetof(SiftPreaggIndexOptions, grouping_sets)},
 	{"granularity", RELOPT_TYPE_ENUM, offsetof(SiftPreaggIndexOptions, granularity)}
 };
 
@@ -62,6 +63,7 @@ preagg_reloptions(Datum opts, bool validate)
 		add_string_reloption(preagg_relopt_kind, "dims", "Additional dimensions", NULL, sift_preagg_validate_dims, ShareUpdateExclusiveLock);
 		add_string_reloption(preagg_relopt_kind, "list_lookup", "List dimension lookup", NULL, validate_list_lookup, ShareUpdateExclusiveLock);
 		add_string_reloption(preagg_relopt_kind, "element_enum", "Text element for filtered counts", NULL, NULL, ShareUpdateExclusiveLock);
+		add_string_reloption(preagg_relopt_kind, "grouping_sets", "Grouping sets for multi-cube rollups", NULL, sift_preagg_validate_grouping_sets, ShareUpdateExclusiveLock);
 		add_enum_reloption(preagg_relopt_kind, "granularity", "Rollup granularity", granularity, SIFT_PREAGG_PART, NULL, ShareUpdateExclusiveLock);
 	}
 	return sift_derived_parse_options(opts, validate, preagg_relopt_kind, sizeof(SiftPreaggIndexOptions), preagg_relopt_tab, lengthof(preagg_relopt_tab));
@@ -463,7 +465,8 @@ preagg_hash(Relation index, StringInfo out)
 			const int off = *(const int *) ((const char *) opts + preagg_relopt_tab[i].offset);
 			const char *value = off > 0 ? (const char *) opts + off : "";
 
-			if (preagg_relopt_tab[i].offset != offsetof(SiftPreaggIndexOptions, element_enum) || off > 0)
+			if ((preagg_relopt_tab[i].offset != offsetof(SiftPreaggIndexOptions, element_enum) &&
+				 preagg_relopt_tab[i].offset != offsetof(SiftPreaggIndexOptions, grouping_sets)) || off > 0)
 				appendStringInfo(out, " %zu:%s", strlen(value), value);
 		}
 }

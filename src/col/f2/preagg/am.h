@@ -22,6 +22,7 @@ typedef struct SiftPreaggIndexOptions
 	int         dims;
 	int         list_lookup;
 	int         element_enum;
+	int         grouping_sets;
 	int         granularity;
 } SiftPreaggIndexOptions;
 
@@ -66,6 +67,7 @@ extern void sift_preagg_validate_measures(const char *value);
 extern void sift_preagg_validate_sketches(const char *value);
 extern void sift_preagg_validate_unnest(const char *value);
 extern void sift_preagg_validate_dims(const char *value);
+extern void sift_preagg_validate_grouping_sets(const char *value);
 
 extern const SiftDerivedOps sift_preagg_derived_ops;
 extern SiftPreaggGranularity sift_preagg_index_granularity(Relation index);

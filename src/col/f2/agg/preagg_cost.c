@@ -210,7 +210,7 @@ sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys)
 
 static bool
 bindable_quals(Relation index, Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
-			   const SiftPreaggIndexSpec *definition, bool *hybrid_used)
+			   const SiftPreaggIndexSpec *definition, bool *hybrid_used, int *matched_cube)
 {
 	SiftStoreQuals quals = {.possible = true};
 	SiftColPred *preds = NULL;
@@ -269,7 +269,7 @@ bindable_quals(Relation index, Relation base, const SiftF2Store *store, const Si
 		}
 	}
 	return sift_agg_preagg_matches(match_spec, base, store, &definition->plan, preds, npreds,
-								   definition->granularity == SIFT_PREAGG_GRANULE, hybrid_used);
+								   definition->granularity == SIFT_PREAGG_GRANULE, hybrid_used, matched_cube);
 }
 
 typedef struct PreaggCostMemo
@@ -435,14 +435,15 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 	SiftDerivedPreaggCost cost = {.rows = rows};
 
 	bool		hybrid_used = false;
+	int			matched_cube = 0;
 
 	if (!facts->ready)
 		return cost;
-	if (definition != NULL && bindable_quals(index, base, sift_f2_store_open(base), spec, definition, &hybrid_used))
+	if (definition != NULL && bindable_quals(index, base, sift_f2_store_open(base), spec, definition, &hybrid_used, &matched_cube))
 	{
-		const SiftPreaggCubeDesc *cube = &definition->plan.cube[0];
+		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
 		const double covered = Min(rows, (double) facts->linked_rows);
-		double		est_bytes = (double) facts->bytes;
+		double		est_bytes = (double) facts->bytes / (double) Max(definition->plan.ncubes, 1);
 		const Size	cell = sift_pag_cell_size(cube);
 		double		est_cells;
 		double		boundary = 0.0;
