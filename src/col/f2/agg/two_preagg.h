@@ -28,7 +28,8 @@ extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, stru
 									  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats,
 									  struct SiftAggStarRun *star, bool *used_fallback);
 extern bool sift_agg_unnest_two_level_multi(struct SiftTwoSharedArm *arms, int narms,
-											Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap);
+											Relation heap, Relation index, ScanKey keys, int nkeys,
+											Snapshot snap, const struct SiftScopeRouter *router);
 extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const struct SiftTwoExtPlan *ext);
 extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
 

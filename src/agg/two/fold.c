@@ -578,21 +578,11 @@ sift_two_fold_arm(TwoFold *fold, PlanState *arm, TwoHash *hash)
 	}
 }
 
-SiftAggGroup *
-sift_two_fold_ids(const SiftAggSpec *spec, uint64 rewrite_ids, MemoryContext cx, TupleDesc desc)
+void
+sift_two_fold_add_dist_pieces(TwoFold *f, uint64 rewrite_ids)
 {
-	if (rewrite_ids == 0)
-		return NULL;
-	SiftAggSpec *ispec = MemoryContextAllocZero(cx, sizeof(SiftAggSpec));
-	SiftAggCall *iaggs = MemoryContextAllocZero(cx, Max(spec->naggs, 1) * sizeof(SiftAggCall));
-
-	*ispec = *spec;
-	ispec->genref = NIL;
-	ispec->nfuncs = ispec->nfilters = ispec->nbins = ispec->nderive = 0;
-	ispec->agg = iaggs;
-	for (int j = 0; j < ispec->naggs; j++)
-		iaggs[j] = (SiftAggCall) {.kind = SAGG_COUNT_STAR, .restype = INT8OID};
-	return sift_agg_group_new(ispec, cx, desc);
+	if (f != NULL && rewrite_ids != 0)
+		f->group->dist_count_pieces |= rewrite_ids;
 }
 
 

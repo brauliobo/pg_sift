@@ -901,11 +901,11 @@ group_dist_finish(SiftAggGroup *g)
 				if (group_dist_valued(g, (uint32) k) || group_dist_fused_counted(g, set, k))
 					continue;
 				if (set->dstate.dict != NULL && set->dstate.dict[k].direct)
-					set->plain[g->dagg[k]].v0 = set->dstate.dict[k].direct_n;
+					set->plain[g->dagg[k]].v0 += set->dstate.dict[k].direct_n;
 				else if (set->dstate.flat != NULL && set->dstate.flat[k] != NULL)
-					set->plain[g->dagg[k]].v0 = sift_du64_count(set->dstate.flat[k]);
+					set->plain[g->dagg[k]].v0 += sift_du64_count(set->dstate.flat[k]);
 				else if (set->dstate.dist != NULL)
-					set->plain[g->dagg[k]].v0 = sift_distinct_count(set->dstate.dist, (uint32) k);
+					set->plain[g->dagg[k]].v0 += sift_distinct_count(set->dstate.dist, (uint32) k);
 			}
 		group_dist_free_set(set);
 	}

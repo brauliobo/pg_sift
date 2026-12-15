@@ -12,6 +12,7 @@
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "col/f2/agg/two_keys.h"
+#include "core/int128.h"
 #include "core/par/pool.h"
 
 static bool
@@ -90,6 +91,8 @@ cell_acc(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCompIndex *com
 		default:
 			break;
 	}
+	if (oa->kind == SAGG_COUNT_DISTINCT && ((ctx->plan->rewrite_dist_id >> j) & 1))
+		out->v0 = (uint64) out->n;
 	return true;
 }
 
@@ -103,6 +106,54 @@ two_preagg_cell_accs(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const TwoCo
 		if (!cell_acc(ctx, pb, comp, cd, grp, fcnt, j, &out[j]))
 			return false;
 	return true;
+}
+
+void
+two_preagg_scale_accs(const TwoPreaggCtx *ctx, AggAcc *acc, uint64 mult)
+{
+	for (int j = 0; j < ctx->outer_spec->naggs; j++)
+	{
+		const SiftTwoAggMap *am = &ctx->plan->agg[j];
+		const SiftAggCall *oa = &ctx->outer_spec->agg[j];
+
+		switch (am->src)
+		{
+			case STWO_AGG_ELEM_CNT_STAR:
+			case STWO_AGG_ELEM_CNT_COL:
+				acc[j].v0 *= mult;
+				break;
+			case STWO_AGG_ELEM_SUM:
+			case STWO_AGG_ELEM_SUM_AVG:
+				if (acc[j].n == 0)
+					break;
+				if (sift_agg_class(oa->arg.typid) == SAGG_C_F64)
+				{
+					double		v0 = acc_f64(&acc[j]) * (double) mult;
+
+					if (!isfinite(v0))
+						float_overflow_error();
+					acc_set_f64(&acc[j], v0);
+					if (!sift_agg_exact_float)
+					{
+						double		v1;
+
+						memcpy(&v1, &acc[j].v1, sizeof(v1));
+						v1 *= (double) mult;
+						memcpy(&acc[j].v1, &v1, sizeof(v1));
+					}
+				}
+				else
+				{
+					const SiftI128 s = acc_i128(&acc[j]);
+					const __int128 p = sift_i128_from_parts(s.hi, s.lo) * (__int128) mult;
+
+					acc_set_i128(&acc[j], (SiftI128) {(uint64) p, (int64) (p >> 64)});
+				}
+				break;
+			default:
+				break;
+		}
+	}
 }
 
 static uint32
@@ -467,83 +518,6 @@ next_cell:
 	f->reduced = true;
 }
 
-static uint32
-dist_capacity(const SiftPreaggDistRef *ref)
-{
-	switch (ref->mode & SIFT_PDIST_MODE_MASK)
-	{
-		case SIFT_PDIST_U32_LIST:
-			return ref->len / sizeof(uint32);
-		case SIFT_PDIST_I64_LIST:
-			return ref->count;
-		case SIFT_PDIST_I64_DELTA:
-			return Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
-		case SIFT_PDIST_I64_FIXED:
-			return Min(ref->len / sizeof(int64), SIFT_PAG_DIST_PACKED_MAX);
-		case SIFT_PDIST_DICT_BM:
-			return (uint32) ref->len * 8;
-		default:
-			return 0;
-	}
-}
-
-static void
-init_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, const TwoPreaggCtx *ctx)
-{
-	const int nb = cd->bin_meas != 0 ? TWO_DIST_BINS : 1;
-
-	memset(f->set_slot, -1, sizeof(f->set_slot));
-	for (int j = 0; j < ctx->plan->naggs; j++)
-		if (f->bind.dist_mode[j] == DIST_SRC_LIST)
-		{
-			const int d = f->bind.dist[j];
-
-			for (int b = 0; b < nb; b++)
-				if ((cd->bin_meas == 0 || ((f->bind.bin_mask[j] >> b) & 1)) && f->set_slot[d][b] < 0)
-				{
-					SIFT_INVARIANT(f->nsets < lengthof(f->input), "each distinct column and bin has one slot");
-					f->input[f->nsets] = (TwoDistInput) {.dim = d,.bin = b,.cap = two_preagg_dist_cap(&f->bind, j)};
-					f->set_slot[d][b] = f->nsets++;
-				}
-		}
-}
-
-static uint64
-read_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, uint64 budget, uint64 *nvalues)
-{
-	uint64		lo = UINT64_MAX, hi = 0, used = 0;
-
-	for (uint32 si = 0; f->nsets != 0 && si < f->nsel; si++)
-	{
-		const uint32 c = f->sel[si];
-		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, f->gran.cells, c);
-
-		for (int k = 0; k < f->nsets; k++)
-		{
-			const TwoDistInput *in = &f->input[k];
-			const SiftPreaggDistRef *ref;
-
-			if (f->shared_dist[k] != NULL)
-				continue;
-			ref = two_preagg_dist_ref(cd, grp, in->dim, in->bin);
-			if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
-				continue;
-			*nvalues += Min(in->cap, dist_capacity(ref));
-			if (ref->len > 0)
-			{
-				lo = Min(lo, ref->off);
-				hi = Max(hi, (uint64) ref->off + ref->len);
-				used += ref->len;
-			}
-		}
-	}
-	if (used == 0 || hi - lo > Min(budget, Max(used * 4, (uint64) BLCKSZ)) || !AllocSizeIsValid(hi - lo))
-		return 0;
-	f->dist_off = lo;
-	f->dist_bytes = sift_preagg_dist_span_read(f->gran.rel, f->gran.pp, lo, hi - lo);
-	return hi - lo;
-}
-
 static void
 prep_gran(const TwoPreaggCtx *ctx, TwoFoldGran *f)
 {
@@ -580,7 +554,7 @@ prep_gran(const TwoPreaggCtx *ctx, TwoFoldGran *f)
 			ref = two_preagg_dist_ref(cd, grp, in->dim, in->bin);
 			if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
 				continue;
-			cap = Min(in->cap, dist_capacity(ref));
+			cap = Min(in->cap, two_preagg_dist_capacity(ref));
 			bytes = ref->len != 0 ? f->dist_bytes + (ref->off - f->dist_off) : NULL;
 			set->offset = off;
 			set->count = sift_preagg_dist_decode(ref, bytes, f->values + off, cap);
@@ -888,13 +862,13 @@ two_preagg_batch_add(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPrea
 		}
 	}
 
-	init_dist(&f, cd, ctx);
+	two_preagg_init_dist(&f, cd, ctx);
 	if (ctx->shared != NULL && shared_sel != NULL)
 		for (int k = 0; k < f.nsets; k++)
 			f.shared_dist[k] = two_preagg_shared_dist_get(ctx, cd, gran, read_rel, read_gen, read_slot,
 														  f.input[k].dim, f.input[k].bin, f.input[k].cap,
 														  shared_sel, batch->budget);
-	span = read_dist(&f, cd, batch->budget, &nvalues);
+	span = two_preagg_read_dist(&f, cd, batch->budget, &nvalues);
 	if (f.use_month_cells)
 		f.month_stride = ctx->u->pipe->dim[ctx->range_dim]->nrng;
 	nmonth = (uint64) gran->ncells * f.month_stride;

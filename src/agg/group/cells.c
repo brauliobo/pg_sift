@@ -69,7 +69,7 @@ static void
 cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, const AggAcc *acc, bool filters)
 {
 	const int	naggs = g->spec->naggs;
-	const uint32 disjoint = g->dist_count_pieces;
+	const uint64 disjoint = g->dist_count_pieces;
 	const uint16 n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
 	const uint16 row_cap = group_batch_chunk_cap(g);
 	uint16		saved[SIFT_VEC_LEN];
@@ -83,7 +83,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 			uint16		taken;
 			const uint64 *take;
 
-			if (sift_agg_kind_distinct(a->kind) && (j >= 32 || !((disjoint >> j) & 1)))
+			if (sift_agg_kind_distinct(a->kind) && (j >= 64 || !((disjoint >> j) & 1)))
 				continue;
 			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
 			for (uint16 k = 0; k < n; k++)
@@ -118,7 +118,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 			uint16		taken;
 			const uint64 *take;
 
-			if (sift_agg_kind_distinct(a->kind) && (j >= 32 || !((disjoint >> j) & 1)))
+			if (sift_agg_kind_distinct(a->kind) && (j >= 64 || !((disjoint >> j) & 1)))
 				continue;
 			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
 			for (uint16 k = 0; k < chunk; k++)

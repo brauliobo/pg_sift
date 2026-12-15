@@ -53,6 +53,7 @@ typedef struct TwoPartBind
 	int			score;
 	bool		usable;
 	bool		is_list;
+	bool		elem_only;
 	bool		has_dist;
 	struct SiftDerivedListPart *derived;
 	struct SiftPreaggStored *stored;
@@ -362,6 +363,8 @@ typedef struct TwoPreaggCtx
 	bool		has_period_row;
 	uint32		period_row;
 	uint32		lookup_row[SIFT_STAR_MAX_DIMS];
+	uint32		lookup_dim_mult[SIFT_STAR_MAX_DIMS];
+	uint64		lookup_mult;
 	int			rpay[SIFT_AGG_MAX_KEYS];
 	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
 	uint64	   *rvalid[SIFT_AGG_MAX_KEYS];
@@ -415,11 +418,13 @@ two_preagg_cell_fcnt(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const 
 	if (pb->nn_meas >= 0)
 		return (pb->is_list ? sift_pag_fact_meas(cd, grp, pb->nn_meas)
 							: sift_pag_measure(cd, grp, pb->nn_meas))->count_nonnull;
+	if (pb->is_list && !(cd->flags & SIFT_PCUBE_PER_FACT))
+		return grp->row_count;
 	return pb->is_list ? *sift_pag_fact_count(cd, grp) : grp->row_count;
 }
 
 extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
-extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext);
+extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
 extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext);
@@ -429,7 +434,9 @@ extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer 
 extern bool two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
 extern bool two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftF2GranOffer *o,
 								   const SiftPreaggGroupHdr *grp, uint32 *first);
+extern void two_preagg_lookup_init_mult(TwoPreaggCtx *ctx, const uint32 *first);
 extern bool two_preagg_lookup_next(TwoPreaggCtx *ctx, const uint32 *first);
+extern void two_preagg_scale_accs(const TwoPreaggCtx *ctx, AggAcc *acc, uint64 mult);
 extern uint64 two_preagg_comp_count(const TwoPartBind *pb, const TwoCompIndex *ix,
 									 const SiftPreaggGroupHdr *grp, int agg);
 extern void two_preagg_build_comp_index(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd,
@@ -500,5 +507,8 @@ extern void two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranO
 extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
 extern void two_preagg_gran_set_add(struct TwoGranSet *s, const SiftF2GranOffer *o);
 extern bool two_preagg_gran_set_skip(void *arg, const SiftF2GranOffer *o);
+extern uint32 two_preagg_dist_capacity(const SiftPreaggDistRef *ref);
+extern void two_preagg_init_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, const TwoPreaggCtx *ctx);
+extern uint64 two_preagg_read_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, uint64 budget, uint64 *nvalues);
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

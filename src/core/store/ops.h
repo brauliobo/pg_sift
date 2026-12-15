@@ -421,7 +421,8 @@ typedef struct SiftJsonbOps
 									 const struct SiftAggSpec *inner_spec, struct SiftAggGroup *inner_group, Relation heap, Relation index, ScanKey keys, int nkeys,
 									 Snapshot snap, const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star, bool *used_fallback);
 	bool		(*unnest_two_level_multi) (struct SiftTwoSharedArm *arms, int narms,
-										   Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap);
+										   Relation heap, Relation index, ScanKey keys, int nkeys,
+										   Snapshot snap, const struct SiftScopeRouter *router);
 	bool		(*two_lookup_distinct_ok) (const struct SiftAggStarRun *star, const struct SiftTwoExtPlan *ext);
 	struct TwoGranSet *(*two_gran_set_new) (MemoryContext cx);
 	bool		(*two_scope_level) (const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group,

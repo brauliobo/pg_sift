@@ -517,21 +517,6 @@ two_preagg_close_stored(TwoPreaggCtx *ctx)
 			sift_preagg_stored_close(stored);
 }
 
-bool
-two_preagg_has_viable_stored(const TwoPreaggCtx *ctx)
-{
-	int			idx = 0;
-
-	foreach_ptr(SiftPreaggStored, stored, ctx->stored)
-	{
-		if (!stored->rejected && (idx >= 64 || !((ctx->stored_rejected_mask >> idx) & 1)))
-			return true;
-		idx++;
-	}
-	return false;
-}
-
-
 int
 two_preagg_elem_leaf(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const TwoPartBind *pb, int col)
 {
@@ -589,7 +574,7 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 	if ((cd->flags & SIFT_PCUBE_KIND) != want_kind || cd->ndims < nreq)
 		return false;
 	if (!is_map && !(cd->flags & SIFT_PCUBE_PER_FACT))
-		return false;
+		pb->elem_only = true;
 	if ((ctx->eev_cols & ~req_dims) != 0)
 		return false;
 	for (int c = 0; c < ctx->u->nel; c++)
@@ -619,6 +604,8 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 					  sift_preagg_trunc_stride(cd->dim_kind[d]) != 0 || sift_preagg_dict_dim(cd->dim_kind[d])) &&
 					 (is_map || (cd->flags & SIFT_PCUBE_PER_FACT)) && sift_agg_preagg_row_dim_leaf(o, cd->dim_leaf[d]))
 				continue;
+			else if (cd->dim_kind[d] == SIFT_PDIM_INT64 || sift_preagg_dict_dim(cd->dim_kind[d]))
+				pb->elem_only = true;
 			else
 				return false;
 		}
@@ -647,22 +634,36 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOff
 		switch (am->src)
 		{
 			case STWO_AGG_FACT_COUNT:
+				if (pb->elem_only)
+					return false;
+				break;
 			case STWO_AGG_GROUPING:
 				break;
 			case STWO_AGG_ELEM_CNT_STAR:
+				if (pb->elem_only && oa->kind != SAGG_SUM)
+					return false;
 				if (ctx->ext != NULL && ctx->ext->agg_fclause[j] > 0 && pb->comp_cube < 0 && !pb->enum_used)
 					return false;
 				break;
 			case STWO_AGG_DIM_COUNT:
-				if (pb->cdim[am->ecol] < 0)
+				if (pb->elem_only || pb->cdim[am->ecol] < 0)
 					return false;
 				break;
 			case STWO_AGG_FACT_NONNULL:
+				if (pb->elem_only)
+					return false;
+				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
+					return false;
+				break;
 			case STWO_AGG_ELEM_CNT_COL:
+				if (pb->elem_only && oa->kind != SAGG_SUM)
+					return false;
 				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
 					return false;
 				break;
 			case STWO_AGG_FACT_AVG:
+				if (pb->elem_only)
+					return false;
 				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
 					return false;
 				if (!pb->is_list && cd->meas_kind[pb->meas[j]] < SIFT_PMEAS_F4)
@@ -671,12 +672,16 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOff
 			case STWO_AGG_ELEM_SUM:
 			case STWO_AGG_ELEM_SUM_AVG:
 			case STWO_AGG_ELEM_MINMAX:
+				if (pb->elem_only && am->src == STWO_AGG_ELEM_SUM_AVG)
+					return false;
 				if ((pb->meas[j] = sift_agg_preagg_find_meas(cd, sift_f2_offer_leaf(o, e->col_leaf[am->ecol]))) < 0)
 					return false;
 				if ((cd->meas_kind[pb->meas[j]] >= SIFT_PMEAS_F4) != (sift_agg_class(oa->arg.typid) == SAGG_C_F64))
 					return false;
 				break;
 			case STWO_AGG_BIN_COUNT:
+				if (pb->elem_only)
+					return false;
 				if ((am->map_only_bin && pb->is_list) || cd->bin_meas == 0 ||
 					cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
 					!two_preagg_compile_bin_mask(cd, &am->bin, &pb->bin_mask[j]))
@@ -692,7 +697,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOff
 					int			leaf;
 					bool		col_zone_ok;
 
-					if (slot < 0 || slot >= ctx->u->ncols)
+					if (slot < 0 || slot >= ctx->u->ncols || (pb->elem_only && am->has_bin))
 						return false;
 					if (am->has_bin && ((am->map_only_bin && pb->is_list) || cd->bin_meas == 0 ||
 										cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
@@ -749,7 +754,7 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		cand.eb.pred_dim = palloc(Max(ctx->u->ps.npred, 1) * sizeof(int));
 		if (!bind_dims(ctx, o, cd, &cand, &nf_covered))
 			continue;
-		cand.score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
+		cand.score = (n_nf_preds - nf_covered) * 100 + cd->ndims + (cand.elem_only ? 200 : 0);
 		cand.eb.cal_stride = ctx->cal_stride;
 		cand.eb.cal_typid = ctx->cal_typid;
 		cand.eb.cal_date_source = ctx->cal_date_source;
@@ -903,7 +908,8 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 			MemoryContextSwitchTo(ctx->pcx);
 			schema_ok = bind_cubes(ctx, o, &dict, pp, NULL, NULL, NULL);
 		}
-		if (schema_incompat != NULL && pp != NULL && pp->hdr.ncubes > 0 && !pb->usable && ctx->derived_cubes == NULL && !schema_ok)
+		if (schema_incompat != NULL && o->gd != NULL && pp != NULL && pp->hdr.ncubes > 0 &&
+			!pb->usable && ctx->derived_cubes == NULL && !schema_ok)
 			*schema_incompat = true;
 		sift_preagg_bind_save_layout(&ctx->layout, pp);
 		ctx->dict_gen = dict_gen;

@@ -164,7 +164,7 @@ struct SiftAggGroup
 	uint64	   *dvalued;		/* bit k: the slot k is a DISTINCT sum or average, whose values the set hands to the group's state */
 	uint32		dvalued_words;
 	bool		dist_only;		/* the one aggregate is a COUNT(DISTINCT) of integers: a group has no state until the set of pairs is finished, and the set is where its existence is kept (slot ndist) */
-	uint32		dist_count_pieces;	/* exact counts from disjoint inputs sharing the group with distinct values */
+	uint64		dist_count_pieces;	/* exact counts from disjoint inputs sharing the group with distinct values */
 	bool		dist_done;		/* the sets of pairs are finished and have handed their counts to the groups */
 	int		   *dslot;			/* the slot of each aggregate in a distinct set (-1 for the others) */
 	int			nfused;			/* fused COUNT(DISTINCT) groups sharing a target column */

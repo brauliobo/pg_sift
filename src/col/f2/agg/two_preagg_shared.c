@@ -8,7 +8,9 @@
 #include "utils/memutils.h"
 
 #include "agg/vexpr/str.h"
+#include "col/f2/agg/preagg_source.h"
 #include "col/f2/agg/two_preagg.h"
+#include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
@@ -23,6 +25,110 @@ uint32
 two_preagg_dist_cap(const TwoPartBind *pb, int j)
 {
 	return pb->dist_str[j] ? Max(pb->ddict[pb->dist[j]].d.n, SIFT_PAG_DIST_LIST_MAX) : SIFT_PAG_DIST_PACKED_MAX;
+}
+
+bool
+two_preagg_month_matches(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
+						 uint32 *rows, uint32 *nmatch)
+{
+	const int	d = pb->eb.range_month_dim;
+
+	return !((grp->dim_null_mask >> d) & 1) &&
+		sift_agg_preagg_cell_range_matches(ctx->u->pipe->dim[ctx->range_dim], &pb->pp->cube[pb->cube], grp, d, true,
+										   ctx->rpay, ctx->outer_spec->nkeys, rows, nmatch) && *nmatch > 0;
+}
+
+bool
+two_preagg_has_viable_stored(const TwoPreaggCtx *ctx)
+{
+	int			idx = 0;
+
+	foreach_ptr(SiftPreaggStored, stored, ctx->stored)
+	{
+		if (!stored->rejected && (idx >= 64 || !((ctx->stored_rejected_mask >> idx) & 1)))
+			return true;
+		idx++;
+	}
+	return false;
+}
+
+uint32
+two_preagg_dist_capacity(const SiftPreaggDistRef *ref)
+{
+	switch (ref->mode & SIFT_PDIST_MODE_MASK)
+	{
+		case SIFT_PDIST_U32_LIST:
+			return ref->len / sizeof(uint32);
+		case SIFT_PDIST_I64_LIST:
+			return ref->count;
+		case SIFT_PDIST_I64_DELTA:
+			return Min(ref->len, SIFT_PAG_DIST_PACKED_MAX);
+		case SIFT_PDIST_I64_FIXED:
+			return Min(ref->len / sizeof(int64), SIFT_PAG_DIST_PACKED_MAX);
+		case SIFT_PDIST_DICT_BM:
+			return (uint32) ref->len * 8;
+		default:
+			return 0;
+	}
+}
+
+void
+two_preagg_init_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, const TwoPreaggCtx *ctx)
+{
+	const int	nb = cd->bin_meas != 0 ? TWO_DIST_BINS : 1;
+
+	memset(f->set_slot, -1, sizeof(f->set_slot));
+	for (int j = 0; j < ctx->plan->naggs; j++)
+		if (f->bind.dist_mode[j] == DIST_SRC_LIST)
+		{
+			const int	d = f->bind.dist[j];
+
+			for (int b = 0; b < nb; b++)
+				if ((cd->bin_meas == 0 || ((f->bind.bin_mask[j] >> b) & 1)) && f->set_slot[d][b] < 0)
+				{
+					SIFT_INVARIANT(f->nsets < lengthof(f->input), "each distinct column and bin has one slot");
+					f->input[f->nsets] = (TwoDistInput) {.dim = d,.bin = b,.cap = two_preagg_dist_cap(&f->bind, j)};
+					f->set_slot[d][b] = f->nsets++;
+				}
+		}
+}
+
+uint64
+two_preagg_read_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, uint64 budget, uint64 *nvalues)
+{
+	uint64		lo = UINT64_MAX,
+				hi = 0,
+				used = 0;
+
+	for (uint32 si = 0; f->nsets != 0 && si < f->nsel; si++)
+	{
+		const uint32 c = f->sel[si];
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, f->gran.cells, c);
+
+		for (int k = 0; k < f->nsets; k++)
+		{
+			const TwoDistInput *in = &f->input[k];
+			const SiftPreaggDistRef *ref;
+
+			if (f->shared_dist[k] != NULL)
+				continue;
+			ref = two_preagg_dist_ref(cd, grp, in->dim, in->bin);
+			if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
+				continue;
+			*nvalues += Min(in->cap, two_preagg_dist_capacity(ref));
+			if (ref->len > 0)
+			{
+				lo = Min(lo, ref->off);
+				hi = Max(hi, (uint64) ref->off + ref->len);
+				used += ref->len;
+			}
+		}
+	}
+	if (used == 0 || hi - lo > Min(budget, Max(used * 4, (uint64) BLCKSZ)) || !AllocSizeIsValid(hi - lo))
+		return 0;
+	f->dist_off = lo;
+	f->dist_bytes = sift_preagg_dist_span_read(f->gran.rel, f->gran.pp, lo, hi - lo);
+	return hi - lo;
 }
 
 typedef struct TwoSharedPayload
@@ -90,6 +196,8 @@ struct TwoSharedScan
 {
 	TwoPreaggCtx *ctxs;
 	int			narms;
+	int			lead_idx;
+	bool	   *active;
 	bool	   *missed;
 	struct TwoGranSet **served;
 	uint64	  **whole_gens;
@@ -229,7 +337,8 @@ shared_flush_all(void *arg)
 	TwoSharedScan *sh = arg;
 
 	for (int i = 0; i < sh->narms; i++)
-		two_preagg_batch_flush(&sh->ctxs[i]);
+		if (sh->active[i])
+			two_preagg_batch_flush(&sh->ctxs[i]);
 }
 
 void
@@ -564,6 +673,8 @@ shared_try_whole_part(void *arg, const SiftF2GranOffer *o)
 	shared_reset_cache(sh);
 	for (int i = 0; i < sh->narms; i++)
 	{
+		if (!sh->active[i])
+			continue;
 		if (two_preagg_try_granule(&sh->ctxs[i], o))
 			arm_whole_add(sh, i, o->desc->part_gen);
 		else
@@ -584,11 +695,13 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 	{
 		bool		ok;
 
+		if (!sh->active[i])
+			continue;
 		if (arm_whole_done(sh, i, o->desc->part_gen))
 			ok = true;
 		else
 			ok = two_preagg_try_granule(&sh->ctxs[i], o);
-		if (i == 0)
+		if (i == sh->lead_idx)
 			lead_ok = ok;
 		else if (ok)
 			two_preagg_gran_set_add(sh->served[i], o);
@@ -598,9 +711,79 @@ shared_try_granule(void *arg, const SiftF2GranOffer *o)
 	return lead_ok;
 }
 
+typedef struct SharedProbeArg
+{
+	TwoSharedScan *sh;
+	SiftTwoSharedArm *arms;
+} SharedProbeArg;
+
+static void
+shared_probe_granule_cb(void *arg, const SiftF2GranOffer *o)
+{
+	SharedProbeArg *pa = arg;
+	TwoSharedScan *sh = pa->sh;
+	SiftTwoSharedArm *arms = pa->arms;
+	const bool	no_emb = o->desc->level > 0 ||
+		(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
+
+	for (int i = 0; i < sh->narms; i++)
+	{
+		TwoPreaggCtx *ctx = &sh->ctxs[i];
+
+		if (ctx->stored == NIL && !(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) &&
+			sift_part_section(o->part, SEC_DERIVED_LIST) == NULL)
+		{
+			if (no_emb)
+				ctx->permanent_no_cube = true;
+		}
+		else
+			two_preagg_bind_granule(ctx, o);
+		ctx->bound = false;
+		if (arms[i].allow_bail && ctx->permanent_no_cube)
+		{
+			arms[i].bailed = true;
+			sh->active[i] = false;
+		}
+	}
+	for (int i = 0; i < sh->narms; i++)
+		if (arms[i].bailed && sh->ctxs[i].ext != NULL && sh->ctxs[i].ext->pair_ok_grans != NULL)
+			for (int j = 0; j < sh->narms; j++)
+				if (sh->ctxs[j].ext != NULL && sh->ctxs[j].ext->pair_check_grans == sh->ctxs[i].ext->pair_ok_grans)
+				{
+					arms[j].bailed = true;
+					sh->active[j] = false;
+				}
+	sh->lead_idx = -1;
+	for (int i = 0; i < sh->narms; i++)
+		if (sh->active[i])
+		{
+			sh->lead_idx = i;
+			break;
+		}
+}
+
+static void
+shared_probe_cohort(TwoSharedScan *sh, SiftTwoSharedArm *arms, Snapshot snap)
+{
+	const UnRun *lead = sh->ctxs[0].u;
+	bool		any_bail = false;
+	SharedProbeArg pa = {.sh = sh,.arms = arms};
+
+	for (int i = 0; i < sh->narms; i++)
+	{
+		sh->active[i] = true;
+		any_bail |= arms[i].allow_bail;
+	}
+	sh->lead_idx = 0;
+	if (!any_bail)
+		return;
+	sift_preagg_probe_first_granule(lead->vet.heap, lead->host, snap, shared_probe_granule_cb, &pa);
+}
+
 bool
 sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
-								Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
+								Relation heap, Relation index, ScanKey keys, int nkeys,
+								Snapshot snap, const struct SiftScopeRouter *router)
 {
 	UnRun	   *runs;
 	TwoPreaggCtx *ctxs;
@@ -616,6 +799,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	ctxs = MemoryContextAllocAligned(sh_cx, (Size) narms * sizeof(TwoPreaggCtx), _Alignof(TwoPreaggCtx), MCXT_ALLOC_ZERO);
 	sh.ctxs = ctxs;
 	sh.narms = narms;
+	sh.active = palloc0_array(bool, narms);
 	sh.missed = palloc0_array(bool, narms);
 	sh.served = palloc0_array(struct TwoGranSet *, narms);
 	sh.whole_gens = palloc0_array(uint64 *, narms);
@@ -625,7 +809,7 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 	sh.whole_hmask = palloc0_array(uint32, narms);
 	sh.cache_cx = sift_mem_allocset_create(sh_cx, "sift agg two shared payload");
 	sh.span_cx = sift_mem_allocset_create(sh_cx, "sift agg two shared spans");
-	for (int i = 1; i < narms; i++)
+	for (int i = 0; i < narms; i++)
 		sh.served[i] = two_preagg_gran_set_new(sh_cx);
 
 	PG_TRY();
@@ -637,9 +821,10 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 
 			arms[i].used_fallback = false;
 			arms[i].handled = false;
+			arms[i].bailed = false;
 			if (!two_preagg_ctx_init(&ctxs[i], &runs[i], arms[i].outer_spec, arms[i].outer_group,
 									 arms[i].plan, ext, arms[i].inner_spec, arms[i].inner_group,
-									 heap, index, keys, nkeys, snap, NULL, arms[i].stats, NULL,
+									 heap, index, keys, nkeys, snap, router, arms[i].stats, NULL,
 									 i > 0 ? ctxs[0].stored : NIL, &sh))
 			{
 				ok = false;
@@ -648,12 +833,16 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			n_init = i + 1;
 		}
 		if (ok)
+			shared_probe_cohort(&sh, arms, snap);
+		if (ok && sh.lead_idx < 0)
+			ok = false;
+		if (ok)
 		{
-			UnRun	   *lead = ctxs[0].u;
+			UnRun	   *lead = ctxs[sh.lead_idx].u;
 			const SiftF2ExtBatch *b;
 
-			if (ctxs[0].stored != NIL)
-				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, ctxs[0].stored,
+			if (ctxs[sh.lead_idx].stored != NIL)
+				lead->ps.plan = sift_preagg_cover_parts(lead->vet.heap, lead->host, snap, lead->ps.router, ctxs[sh.lead_idx].stored,
 														&lead->ps.skip_gens, &lead->ps.nskip_gens,
 														shared_try_whole_part, &sh);
 			lead->ps.gran_sink = shared_try_granule;
@@ -663,25 +852,39 @@ sift_agg_unnest_two_level_multi(SiftTwoSharedArm *arms, int narms,
 			lead->pull = sift_f2_pull_begin(lead->host, snap, &lead->ps);
 			while ((b = sift_f2_pull_next(lead->pull)) != NULL)
 			{
-				two_preagg_batch_flush(&ctxs[0]);
-				if (!arms[0].used_fallback && ctxs[0].permanent_no_cube && lead->stats->grans_preagg == 0)
+				two_preagg_batch_flush(&ctxs[sh.lead_idx]);
+				if (!arms[sh.lead_idx].used_fallback && arms[sh.lead_idx].allow_bail &&
+					ctxs[sh.lead_idx].permanent_no_cube && lead->stats->grans_preagg == 0)
 				{
-					sift_f2_unnest_pull_end(lead);
-					ok = false;
-					break;
+					bool		any_preagg = false;
+
+					for (int i = 0; i < narms; i++)
+						if (sh.active[i] && ctxs[i].u->stats->grans_preagg > 0)
+							any_preagg = true;
+					if (!any_preagg)
+					{
+						sift_f2_unnest_pull_end(lead);
+						for (int i = 0; i < narms; i++)
+							if (sh.active[i] && arms[i].allow_bail)
+								arms[i].bailed = true;
+						ok = false;
+						break;
+					}
 				}
-				arms[0].used_fallback = true;
+				arms[sh.lead_idx].used_fallback = true;
 				sift_f2_unnest_batch(lead, b);
 			}
 			if (ok)
 			{
 				shared_flush_all(&sh);
 				sift_f2_unnest_pull_end(lead);
-				arms[0].handled = true;
+				arms[sh.lead_idx].handled = true;
 			}
 
-			for (int i = 1; ok && i < narms; i++)
+			for (int i = 0; ok && i < narms; i++)
 			{
+				if (!sh.active[i] || i == sh.lead_idx)
+					continue;
 				if (sh.missed[i])
 				{
 					UnRun	   *u = ctxs[i].u;

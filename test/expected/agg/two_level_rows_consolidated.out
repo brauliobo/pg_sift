@@ -663,9 +663,6 @@ BEGIN
 		NULL;
 	END LOOP;
 END $$;
-NOTICE:  Sift aggregate candidate declined [two_arms] — the arms of the two level aggregate are not UNION ALL branches of aggregates over one scan, each grouped by a unique row id (arm 2 does not read the scan of arm 1: its tables or joins differ)
-DETAIL:  arm: two_level
-HINT:  Write the arms as UNION ALL branches of aggregates over one scan, each grouped by a unique row id.
 -- by price: at the default page costs the normal plan and the scans of the arms cost less than the two-level scan did when each arm tuple was priced 330 operations (a measured 70 ns),
 -- and the planner kept a plan that runs ten times slower; the scan is chosen with no force
 RESET sift.agg_force;

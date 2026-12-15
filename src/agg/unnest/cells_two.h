@@ -110,7 +110,6 @@ typedef struct SiftTwoExtPlan
 	int			pair_disjoint_ecol;	/* >=0: elem col required non-null in every cell of granule */
 	struct TwoGranSet *pair_ok_grans;	/* granules accepted by Arm 0 */
 	struct TwoGranSet *pair_check_grans;	/* granules Arm 1 must also restrict to */
-	struct SiftAggGroup *id_group;	/* companion group for rewrite_dist_id when paired with fallback */
 	struct SiftAggPgExpr **jexpr_cache;	/* persistent per-arm cache across rescans */
 } SiftTwoExtPlan;
 
@@ -122,6 +121,8 @@ typedef struct SiftTwoSharedArm
 	const struct SiftAggSpec *inner_spec;
 	struct SiftAggGroup *inner_group;
 	struct SiftAggScanStats *stats;
+	bool		allow_bail;
+	bool		bailed;
 	bool		used_fallback;
 	bool		handled;
 } SiftTwoSharedArm;
@@ -143,11 +144,6 @@ extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps
 extern bool sift_two_jexpr_injective_dim_pay(const SiftAggExt *x, int jslot, uint32 lookup_dims,
 											 int *dim_out, int *pay_out);
 
-struct TwoIdMap;
-extern struct TwoIdMap *sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec,
-											  TupleTableSlot *slot, struct SiftAggGroup *id_group,
-											  uint64 rewrite_mask);
-extern void sift_two_id_map_apply(const struct TwoIdMap *m, Datum *vals, bool *isnull);
 extern bool sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, int ndims,
 										const int *dim_kind, const Bitmapset *non_disjoint,
 										const Bitmapset *eligible, const SiftTwoExtPlan *plans,

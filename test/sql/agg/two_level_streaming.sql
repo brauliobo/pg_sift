@@ -194,7 +194,7 @@ SELECT expected_arms, (two_stream_check(replace(two_stream_query('day', 'e.tag')
          JOIN periods p ON f.happened BETWEEN p.lo AND p.hi
          ' || members || '
          JOIN t_entities e ON e.id = f.entity_id) b CROSS JOIN LATERAL'), expected_arms)).*
-FROM (VALUES ('JOIN t_group_members m ON m.entity_id = f.entity_id AND m.group_id = 1', 3), ('', 0))
+FROM (VALUES ('JOIN t_group_members m ON m.entity_id = f.entity_id AND m.group_id = 1', 3), ('', 2))
   cases(members, expected_arms);
 
 CREATE TABLE f_nopk AS SELECT * FROM t_facts ORDER BY id;

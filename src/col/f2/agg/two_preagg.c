@@ -206,11 +206,7 @@ emit_cells(TwoPreaggCtx *ctx, uint32 n)
 
 	prep_batch_sel(ctx, n, &bs);
 	if (bs.n_active > 0)
-	{
 		sift_agg_group_update_cells(ctx->outer_group, &bs, ctx->keyvec, NULL, ctx->acc);
-		if (ctx->ext != NULL && ctx->ext->id_group != NULL)
-			sift_agg_group_update_cells(ctx->ext->id_group, &bs, ctx->keyvec, NULL, ctx->acc);
-	}
 }
 
 void
@@ -322,12 +318,7 @@ cell_matches(TwoPreaggCtx *ctx, const TwoFoldGran *f, const SiftF2GranOffer *o, 
 		memcpy(first, f->lookup[c], sizeof(*f->lookup));
 	else if (!two_preagg_lookup_rows(ctx, &f->bind, o, grp, first))
 		return false;
-	for (uint32 m = ctx->ext != NULL ? ctx->ext->lookup_dims : 0; m != 0; m &= m - 1)
-	{
-		const int d = __builtin_ctz(m);
-
-		ctx->lookup_row[d] = first[d];
-	}
+	two_preagg_lookup_init_mult(ctx, first);
 	return true;
 }
 
@@ -407,6 +398,8 @@ push_cell(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 {
 	cell_dims(ctx, o, grp, f, c, sp, n);
 	copy_cell_acc(ctx, f, arg, grp, c, &ctx->acc[n * ctx->outer_spec->naggs]);
+	if (ctx->lookup_mult > 1)
+		two_preagg_scale_accs(ctx, &ctx->acc[n * ctx->outer_spec->naggs], ctx->lookup_mult);
 	if (++n == SIFT_VEC_LEN)
 	{
 		emit_cells(ctx, n);
@@ -817,7 +810,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 							 ext->keys[i].kind != STWO_KEY_SPINE && ext->keys[i].kind != STWO_KEY_CONST)))
 			return false;
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
-	if ((inner_spec->ext->where != NIL && !u->where_preds) || !two_preagg_joins_ok(u, ext))
+	if ((inner_spec->ext->where != NIL && !u->where_preds) || !two_preagg_joins_ok(u, plan, ext))
 	{
 		u->star = NULL;
 		sift_f2_unnest_close(u);

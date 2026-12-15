@@ -221,3 +221,5 @@ installcheck-agg/w9_p0_part_preagg_and_stream3 installcheck-agg/w9_t1a_* install
 installcheck-agg/w9_t2b_window_prefix_pushdown installcheck-agg/w9_t3a_* installcheck-agg/w9_t3b_* installcheck-agg/w9_t4b_*
 # Wave 10 Lane w10-b2 Format 2 shared parallel preagg, spine probe reuse and companion payload tests.
 installcheck-agg/w10_b2_*
+# Wave 10 Format 2 cohort deferral, paired shared scan, arm eligibility, and multi-cohort tests.
+installcheck-agg/w10_b1_*

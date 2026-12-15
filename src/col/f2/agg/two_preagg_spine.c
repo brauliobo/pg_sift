@@ -52,8 +52,27 @@ two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid)
 	ctx->keyvec[i] = &ctx->kv_buf[i];
 }
 
+static bool
+plan_mult_invariant(const SiftTwoCellsPlan *plan)
+{
+	if (plan == NULL)
+		return false;
+	for (int j = 0; j < plan->naggs; j++)
+		switch (plan->agg[j].src)
+		{
+			case STWO_AGG_ELEM_SUM:
+			case STWO_AGG_ELEM_SUM_AVG:
+			case STWO_AGG_ELEM_CNT_STAR:
+			case STWO_AGG_ELEM_CNT_COL:
+				return false;
+			default:
+				break;
+		}
+	return true;
+}
+
 bool
-two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
+two_preagg_joins_ok(const UnRun *u, const SiftTwoCellsPlan *plan, const SiftTwoExtPlan *ext)
 {
 	const SiftAggPipe *p = u->pipe;
 
@@ -95,7 +114,8 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 			return false;
 		if (dim->shape.mode == SAGG_J_RANGE_SMALL && !dim->shape.on)
 			continue;
-		if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
+		if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI ||
+			  (dim->shape.mode == SAGG_J_INNER_EQUI && !dim->shape.on && plan_mult_invariant(plan))))
 			return false;
 		{
 			bool		has_in = false;

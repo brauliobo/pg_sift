@@ -56,7 +56,7 @@ extern void sift_two_fold_cell(TwoFold *f, TupleTableSlot *cell, TupleTableSlot 
 /* the last cells folded: the groups, done */
 extern SiftAggGroup *sift_two_fold_finish(TwoFold *f);
 extern SiftAggGroup *sift_two_fold_group(TwoFold *f);
-extern SiftAggGroup *sift_two_fold_ids(const SiftAggSpec *spec, uint64 rewrite_ids, MemoryContext cx, TupleDesc desc);
+extern void sift_two_fold_add_dist_pieces(TwoFold *f, uint64 rewrite_ids);
 extern uint64 sift_two_fold_cells(const TwoFold *f);
 
 extern void sift_two_fold_set_stream_parallel_batches(TwoFold *f, uint64 batches);

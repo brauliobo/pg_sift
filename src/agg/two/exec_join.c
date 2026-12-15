@@ -2,10 +2,14 @@
 
 #include "commands/explain.h"
 #include "executor/executor.h"
+#include "executor/nodeIndexscan.h"
 #include "miscadmin.h"
+#include "utils/datum.h"
+#include "utils/lsyscache.h"
 
 #include "agg/exec/int.h"
 #include "agg/explain.h"
+#include "agg/scope/route.h"
 #include "agg/two/exec_int.h"
 #include "core/cpu.h"
 
@@ -274,4 +278,114 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 	if (ex.grans_scanned + ex.grans_pruned_zone + ex.grans_pruned_skip + ex.grans_pruned_search +
 		ex.grans_pruned_dict + ex.grans_preagg > 0)
 		sift_agg_explain(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
+}
+
+static bool
+scan_keys_equal(const ScanKeyData *a, int na, const ScanKeyData *b, int nb)
+{
+	if (na != nb)
+		return false;
+	for (int i = 0; i < na; i++)
+	{
+		if (a[i].sk_flags != b[i].sk_flags || a[i].sk_attno != b[i].sk_attno ||
+			a[i].sk_strategy != b[i].sk_strategy || a[i].sk_subtype != b[i].sk_subtype ||
+			a[i].sk_collation != b[i].sk_collation || a[i].sk_func.fn_oid != b[i].sk_func.fn_oid)
+			return false;
+		if (a[i].sk_flags & SK_ISNULL)
+			continue;
+		if (a[i].sk_flags & SK_SEARCHARRAY)
+		{
+			if (!datumIsEqual(a[i].sk_argument, b[i].sk_argument, false, -1))
+				return false;
+		}
+		else if (OidIsValid(a[i].sk_subtype))
+		{
+			int16		typlen;
+			bool		typbyval;
+
+			get_typlenbyval(a[i].sk_subtype, &typlen, &typbyval);
+			if (!datumIsEqual(a[i].sk_argument, b[i].sk_argument, typbyval, typlen))
+				return false;
+		}
+		else if (a[i].sk_argument != b[i].sk_argument)
+			return false;
+	}
+	return true;
+}
+
+static bool
+arms_scan_compatible(const SiftAggState *a, const SiftAggState *b)
+{
+	const SiftAggScanSrc *sa,
+			   *sb;
+
+	if (a->nsources != 1 || b->nsources != 1 || a->star != NULL || b->star != NULL ||
+		a->spec->marker != NULL || b->spec->marker != NULL ||
+		(a->spec->route == NULL) != (b->spec->route == NULL))
+		return false;
+	if (a->spec->route != NULL &&
+		(a->spec->route->summary_oid != b->spec->route->summary_oid ||
+		 a->spec->route->ord != b->spec->route->ord ||
+		 a->spec->route->once != b->spec->route->once ||
+		 !equal(a->spec->route->keys, b->spec->route->keys)))
+		return false;
+	sa = &a->sources[0];
+	sb = &b->sources[0];
+	return sa->ops != NULL && sa->ops->jsonb != NULL && sa->ops->jsonb->unnest_two_level_multi != NULL &&
+		(sa->router == NULL) == (sb->router == NULL) && sa->spec->ext != NULL && sb->spec->ext != NULL &&
+		(sa->index ? RelationGetRelid(sa->index) : InvalidOid) == (sb->index ? RelationGetRelid(sb->index) : InvalidOid) &&
+		RelationGetRelid(sa->heap) == RelationGetRelid(sb->heap) &&
+		sa->spec->ext->elem.group_leaf == sb->spec->ext->elem.group_leaf && sa->spec->ext->elem.fn == sb->spec->ext->elem.fn &&
+		equal(sa->spec->fact_quals, sb->spec->fact_quals) && equal(sa->spec->ext->where, sb->spec->ext->where) &&
+		equal(sa->spec->vqual, sb->spec->vqual) && scan_keys_equal(sa->keys, sa->nkeys, sb->keys, sb->nkeys);
+}
+
+int
+sift_two_partition_cohorts(const int *order, int nord, int narms, const Bitmapset *eligible,
+						   CustomScanState **csss, struct SiftAggState **ists,
+						   bool has_pair, int pair_a0, int pair_a1,
+						   int *cohort_of, int *cohort_sz)
+{
+	int		   *cohort_rep = palloc_array(int, narms);
+	int			ncohorts = 0;
+
+	for (int i = 0; i < narms; i++)
+	{
+		cohort_of[i] = -1;
+		cohort_sz[i] = 0;
+	}
+	for (int oi = 0; oi < nord; oi++)
+	{
+		const int	a = order[oi];
+		SiftAggScanSrc *src;
+		int			found = -1;
+
+		if (!bms_is_member(a, eligible) || ists[a]->nsources != 1 || ists[a]->star != NULL)
+			continue;
+		src = &ists[a]->sources[0];
+		if (src->ops->jsonb->unnest_two_level_multi == NULL)
+			continue;
+		if (src->nrt > 0)
+			ExecIndexEvalRuntimeKeys(csss[a]->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
+		for (int c = 0; c < ncohorts; c++)
+			if (arms_scan_compatible(ists[cohort_rep[c]], ists[a]) &&
+				(!has_pair || a != pair_a1 || cohort_of[pair_a0] == c))
+			{
+				found = c;
+				break;
+			}
+		if (found >= 0)
+		{
+			cohort_of[a] = found;
+			cohort_sz[found]++;
+		}
+		else if (!has_pair || a != pair_a1)
+		{
+			cohort_rep[ncohorts] = a;
+			cohort_of[a] = ncohorts;
+			cohort_sz[ncohorts++] = 1;
+		}
+	}
+	pfree(cohort_rep);
+	return ncohorts;
 }

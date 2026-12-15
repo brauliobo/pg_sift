@@ -31,7 +31,6 @@ typedef struct TwoState
 	SiftAggGroup **arm_groups;
 	int			n_arm_groups;
 	int			arm_group_at;
-	struct TwoIdMap *id_map;
 	struct SiftAggPgExpr ***jexpr_cache;
 	Tuplesortstate *sorted;		/* the groups in the order of the GROUP BY, when the plan asks for it */
 	TupleTableSlot *sorted_slot;
@@ -54,5 +53,9 @@ extern void sift_two_fold_unmatched(TwoState *st, TwoFold *fold, TwoHash *hash);
 extern void sift_two_fold_hashed(TwoState *st, TwoFold *fold, TwoHash *hash);
 extern void sift_two_fold_arms(TwoState *st, TwoFold *fold);
 extern void sift_two_explain_arms(const TwoState *st, ExplainState *es);
+extern int	sift_two_partition_cohorts(const int *order, int nord, int narms, const Bitmapset *eligible,
+									   CustomScanState **csss, struct SiftAggState **ists,
+									   bool has_pair, int pair_a0, int pair_a1,
+									   int *cohort_of, int *cohort_sz);
 
 #endif

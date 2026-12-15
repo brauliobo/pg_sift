@@ -193,6 +193,8 @@ extern const SiftPlanSnapshot *sift_preagg_cover_parts(Relation heap, Relation b
 													   const struct SiftScopeRouter *router, List *stored,
 													   const uint64 **skip_out, int *nskip_out,
 													   SiftPreaggPartFoldFn fold_fn, void *arg);
+extern void sift_preagg_probe_first_granule(Relation heap, Relation base, Snapshot snap,
+											void (*probe_fn) (void *, const SiftF2GranOffer *), void *arg);
 
 static inline const SiftDerivedRecord *
 sift_preagg_bind_record(SiftDerivedRecord *bound, const SiftDerivedRecord *record)
