@@ -3,6 +3,7 @@
 
 #include "col/f2/derived/derived.h"
 #include "col/f2/preagg/cond_stream.h"
+#include "col/f2/preagg/contrib_tree.h"
 #include "col/f2/preagg/merge.h"
 #include "col/f2/lookup/decl.h"
 
@@ -37,7 +38,7 @@ typedef struct SiftPreaggIndexSpec
 	Bitmapset  *input_leaves;
 	List       *predicate;
 	uint64      att_bloom;
-	bool        has_non_invertible;
+	SiftPreaggStreamCaps stream_caps;
 	SiftListLookupSource lookup;
 	int         ncond_streams;
 	SiftPreaggCondStreamDesc cond_streams[SIFT_PREAGG_COND_MAX_STREAMS];

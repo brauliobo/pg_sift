@@ -23,6 +23,7 @@ SiftPreaggRefreshStats sift_preagg_refresh_stats;
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_refresh_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_build_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_dir_stats);
+PG_FUNCTION_INFO_V1(sift_test_f2_preagg_contrib_stats);
 PG_FUNCTION_INFO_V1(sift_test_f2_preagg_storage_breakdown);
 
 Datum
@@ -94,6 +95,31 @@ sift_test_f2_preagg_dir_stats(PG_FUNCTION_ARGS)
 		sift_preagg_refresh_stats.base_rows_rescanned = 0;
 		sift_preagg_refresh_stats.payload_bytes_written = 0;
 		sift_preagg_refresh_stats.summary_granules_reused = 0;
+	}
+	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
+				   "return type must be a row type");
+	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(tupdesc, vals, isnull)));
+}
+
+Datum
+sift_test_f2_preagg_contrib_stats(PG_FUNCTION_ARGS)
+{
+	const SiftPreaggRefreshStats snap = sift_preagg_refresh_stats;
+	Datum		vals[4] = {
+		Int64GetDatum(snap.contrib_children_merged),
+		Int64GetDatum(snap.unchanged_payload_bytes_rewritten),
+		Int64GetDatum(snap.base_granules_decoded),
+		Int64GetDatum(snap.payload_bytes_written)
+	};
+	bool		isnull[4] = {false};
+	TupleDesc	tupdesc;
+
+	if (PG_GETARG_BOOL(0))
+	{
+		sift_preagg_refresh_stats.contrib_children_merged = 0;
+		sift_preagg_refresh_stats.unchanged_payload_bytes_rewritten = 0;
+		sift_preagg_refresh_stats.base_granules_decoded = 0;
+		sift_preagg_refresh_stats.payload_bytes_written = 0;
 	}
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &tupdesc) == TYPEFUNC_COMPOSITE,
 				   "return type must be a row type");

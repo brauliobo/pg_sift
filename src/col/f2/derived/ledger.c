@@ -489,7 +489,8 @@ static bool
 ledger_has_flag(const SiftDerivedLedger *ledger, uint32 flag)
 {
 	if (ledger->output != NULL)
-		return flag == SIFT_DERIVED_LOOKUP_REFS ? ledger->output->lookup_refs : ledger->output->has_slices;
+		return flag == SIFT_DERIVED_LOOKUP_REFS ? ledger->output->lookup_refs :
+			flag == SIFT_DERIVED_CONTRIB_NODE ? ledger->output->has_contrib_nodes : ledger->output->has_slices;
 	for (int i = 0; i < ledger->n; i++)
 		if (ledger->records[i].link.flags & flag)
 			return true;
@@ -546,7 +547,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 
 		meta->common.compat_flags &= ~(SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 |
 									   SIFT_F21_PREAGG_GRANULE_RANGES | SIFT_F21_LOOKUP_REFS |
-									   SIFT_F24_DERIVED_PAYLOAD_SLICES);
+									   SIFT_F24_DERIVED_PAYLOAD_SLICES | SIFT_F24_CONTRIB_TREE);
 		if (v3)
 		{
 			meta->common.compat_flags |= SIFT_F23_DERIVED_DIR_V3;
@@ -570,6 +571,11 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		if (sift_format_write_ceiling >= SIFT_F2_FMT_2_4 && sift_format_version >= SIFT_F2_FMT_2_4 &&
 			meta->common.format_minor >= SIFT_F2_FMT_2_1 && meta->common.format_minor < SIFT_F2_FMT_2_4)
 			meta->common.format_minor = SIFT_F2_FMT_2_4;
+		if (ledger_has_flag(ledger, SIFT_DERIVED_CONTRIB_NODE))
+		{
+			meta->common.compat_flags |= SIFT_F24_CONTRIB_TREE;
+			if (meta->common.format_minor < SIFT_F2_FMT_2_4) meta->common.format_minor = SIFT_F2_FMT_2_4;
+		}
 		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
@@ -648,6 +654,7 @@ append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool car
 		l->output->last_gen = record->link.src_gen;
 		l->output->lookup_refs |= (record->link.flags & SIFT_DERIVED_LOOKUP_REFS) != 0;
 		l->output->has_slices |= sift_derived_is_slice(record);
+		l->output->has_contrib_nodes |= (record->link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
 		sift_derived_output_put(l->output, record);
 	}
 	else
@@ -668,9 +675,9 @@ append_record(SiftDerivedBuild *build, const SiftDerivedRecord *record, bool car
 		l->records[l->n] = *record;
 	}
 	l->n++;
-	if (record->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+	if (!sift_derived_is_synthetic_gen(record->link.src_gen))
 		l->header.total_linked_rows += record->part.nrows;
-	else
+	else if (record->link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
 		for (int i = 0; i < lengthof(l->header.global_derived_bytes); i++)
 			l->header.global_derived_bytes[i] = record->part.nbytes >> (8 * i);
 	if (track_payload_gen(build, record->link.derived_gen))
@@ -967,7 +974,7 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		while (!have_b && j < previous->n)
 		{
 			sift_derived_get(previous, j++, &b);
-			if (b.link.src_gen != SIFT_DERIVED_GLOBAL_GEN && sift_u64set_has(&retain, b.link.src_gen))
+			if (!sift_derived_is_synthetic_gen(b.link.src_gen) && sift_u64set_has(&retain, b.link.src_gen))
 				b.link.flags |= SIFT_DERIVED_RETAINED, have_b = true;
 		}
 		if (have_a && (!have_b || sift_derived_record_cmp(cur, &a, &b) <= 0))

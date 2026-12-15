@@ -12,6 +12,7 @@ typedef struct SiftDerivedOutput
 	uint64 last_gen;
 	bool lookup_refs;
 	bool has_slices;
+	bool has_contrib_nodes;
 } SiftDerivedOutput;
 
 typedef struct SiftDerivedCursor SiftDerivedCursor;

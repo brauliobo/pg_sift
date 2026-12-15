@@ -7,6 +7,7 @@
 #include "col/f2/derived/derived.h"
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/contrib_tree.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/engine.h"
@@ -765,7 +766,7 @@ sift_preagg_global_subtract_ledger(Relation index, const SiftDerivedLedger *prev
 								   int nret, int ncols, uint64 total_nrows, bool write_direct,
 								   SiftDerivedRecord *out_record, SiftPartDesc *out_desc)
 {
-	const SiftPreaggPart **retired = palloc_array(const SiftPreaggPart *, nret);
+	const SiftPart **retired = palloc_array(const SiftPart *, nret);
 	SiftDerivedRecord item;
 	int			nr = 0;
 	const SiftPart *pp = sift_part_open_desc(index, &prior->part, SIFT_DERIVED_PART_ID);
@@ -780,18 +781,26 @@ sift_preagg_global_subtract_ledger(Relation index, const SiftDerivedLedger *prev
 
 		if ((r->link.flags & SIFT_DERIVED_GLOBAL_MEMBER) &&
 			(cur == NULL || cur->link.derived_gen != r->link.derived_gen))
-			retired[nr++] = sift_preagg_part_open(index, sift_part_open_desc(index, &r->part, SIFT_DERIVED_PART_ID));
+			retired[nr++] = sift_part_open_desc(index, &r->part, SIFT_DERIVED_PART_ID);
 	}
 	if (nr != nret)
 		return NULL;
-	sub = sift_preagg_global_subtract_parts(index, sift_preagg_part_open(index, pp), retired, nr, &sub_len);
+	sub = sift_preagg_contrib_patch_parts(index, pp, retired, nr, NULL, 0, &sub_len);
 	if (sub == NULL)
 		return NULL;
 	{
-		SiftSecInput sec = {.tag = SEC_PREAGG,.data = sub,.len = sub_len};
-		SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID,.level = 1,.ncols = ncols,
-			.nrows = total_nrows,.ngranules = 1,.sections = &sec,.nsections = 1,.inline_extent_cap = -1};
+		SiftSecInput sec[2] = {{.tag = SEC_PREAGG, .data = sub, .len = sub_len}};
+		SiftPartIn	in = {.part_id = SIFT_DERIVED_PART_ID, .level = 1, .ncols = ncols,
+			.nrows = total_nrows, .ngranules = 1, .sections = sec, .nsections = 1, .inline_extent_cap = -1};
 
+		if (sift_part_section(pp, SEC_DICTS) != NULL)
+		{
+			uint64		dlen = 0;
+			void	   *ddata = sift_part_read_section(index, pp, SEC_DICTS, &dlen);
+
+			if (ddata != NULL && dlen > 0)
+				sec[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = ddata, .len = dlen};
+		}
 		if (write_direct)
 		{
 			in.part_gen = out_record->link.derived_gen = sift_manifest_new_gen(index, 1);

@@ -284,7 +284,20 @@ extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const S
 										  bool *more, bool *remaining_after,
 										  SiftDerivedResumeCursor *next_cursor, bool *did_work);
 #define SIFT_DERIVED_PART_ID 1
+#define SIFT_DERIVED_CONTRIB_GEN_BASE (UINT64_C(1) << 62)
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
+
+static inline bool
+sift_derived_is_synthetic_gen(uint64 gen)
+{
+	return gen >= SIFT_DERIVED_CONTRIB_GEN_BASE;
+}
+
+static inline bool
+sift_derived_is_contrib_node(const SiftDerivedRecord *r)
+{
+	return r != NULL && (r->link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
+}
 
 typedef struct SiftDerivedOps
 {

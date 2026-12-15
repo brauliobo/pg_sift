@@ -420,17 +420,25 @@ measure_kind(const SiftColDef *d)
 }
 
 static bool
-add_measure(SiftPreaggIndexSpec *s, int leaf, SiftPreaggMeasKind kind)
+add_measure(SiftPreaggIndexSpec *s, int leaf, SiftPreaggMeasKind kind, uint32 extra_caps)
 {
 	SiftPreaggCubeDesc *c = &s->plan.cube[0];
+	const uint32 base_caps = kind >= SIFT_PMEAS_F4 ? (SIFT_PSTREAM_MERGE_ONLY | SIFT_PSTREAM_EXTREMA) : SIFT_PSTREAM_ADDITIVE;
 
 	for (int m = 0; m < c->nmeasures; m++)
 		if (c->meas_leaf[m] == leaf)
+		{
+			s->stream_caps.meas_flags[m] |= base_caps | extra_caps;
+			s->stream_caps.summary_flags |= s->stream_caps.meas_flags[m];
 			return true;
+		}
 	if (c->nmeasures == SIFT_PREAGG_MAX_MEAS || kind == 0)
 		return false;
 	c->meas_leaf[c->nmeasures] = leaf;
-	c->meas_kind[c->nmeasures++] = kind;
+	c->meas_kind[c->nmeasures] = kind;
+	s->stream_caps.meas_flags[c->nmeasures] = base_caps | extra_caps;
+	s->stream_caps.summary_flags |= s->stream_caps.meas_flags[c->nmeasures];
+	c->nmeasures++;
 	return true;
 }
 
@@ -547,14 +555,14 @@ add_declared_measures(SiftPreaggIndexSpec *s, const SiftColSchema *schema,
 		{
 			if (!add_distinct(s, schema, leaf))
 				return "Unsupported distinct measure or too many distinct measures.";
+			s->stream_caps.distinct_flags |= SIFT_PSTREAM_MERGE_ONLY;
+			s->stream_caps.summary_flags |= SIFT_PSTREAM_MERGE_ONLY;
 			continue;
 		}
-		if (fn == SPM_MIN || fn == SPM_MAX)
-			s->has_non_invertible = true;
 		kind = measure_kind(&schema->cols[leaf]);
 		if (fn == SPM_COUNT && kind == 0 && add_dim(s, leaf, SIFT_PDIM_NULLFLAG))
 			continue;
-		if (!add_measure(s, leaf, kind))
+		if (!add_measure(s, leaf, kind, (fn == SPM_MIN || fn == SPM_MAX) ? SIFT_PSTREAM_EXTREMA : 0))
 			return "Unsupported measure or too many measures.";
 	}
 	return NULL;
@@ -608,6 +616,8 @@ add_sketches(SiftPreaggIndexSpec *s, const SiftColSchema *schema, int group, con
 		if (why != NULL)
 			return why;
 		c->nsketches++;
+		s->stream_caps.sketch_flags |= SIFT_PSTREAM_MERGE_ONLY;
+		s->stream_caps.summary_flags |= SIFT_PSTREAM_MERGE_ONLY;
 	}
 	return NULL;
 }
@@ -850,17 +860,19 @@ preagg_spec(Relation heap, Relation index, const SiftDerivedBase *base, SiftPrea
 		{
 			int         leaf = base->leaf[index->rd_index->indkey.values[i]];
 
-			if (!add_measure(s, leaf, measure_kind(&schema->cols[leaf])))
+			if (!add_measure(s, leaf, measure_kind(&schema->cols[leaf]), 0))
 				return "INCLUDE columns must be supported numeric measures.";
 		}
 	if (paths.bucket >= 0)
 	{
-		if (!add_measure(s, paths.bucket, measure_kind(&schema->cols[paths.bucket])))
+		if (!add_measure(s, paths.bucket, measure_kind(&schema->cols[paths.bucket]), 0))
 			return "Too many measures to add the bucketed measure.";
 		for (int m = 0; m < c->nmeasures; m++)
 			if (c->meas_leaf[m] == paths.bucket)
 				c->bin_meas = m + 1;
 		memcpy(c->bin_cut, d.paths.cuts, sizeof(c->bin_cut));
+		s->stream_caps.bins_flags |= SIFT_PSTREAM_ADDITIVE;
+		s->stream_caps.summary_flags |= SIFT_PSTREAM_ADDITIVE;
 	}
 	s->plan.ncubes = 1;
 	if (paths.enum_leaf >= 0)

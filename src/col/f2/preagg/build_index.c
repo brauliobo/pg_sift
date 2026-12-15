@@ -291,7 +291,8 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 			if (dict.len > 0)
 				sections[in.nsections++] = (SiftSecInput) {.tag = SEC_DICTS, .data = dict.data, .len = dict.len};
 		}
-		if (input->dv != NULL && (by_granule || (record.granule == 0 && !(record.link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF)))))
+		if (input->dv != NULL && (by_granule || (record.granule == 0 && !(record.link.flags & SIFT_DERIVED_HAS_WHERE_EXC) &&
+												 (spec->lookup.decl != NULL || !(record.link.flags & SIFT_DERIVED_BASE_DICT_REF)))))
 		{
 			SiftSecInput dv = {.tag = SEC_DELVEC};
 			if (by_granule)
@@ -306,7 +307,7 @@ write_cube(Relation index, const SiftPreaggIndexSpec *spec, const SiftPreaggPart
 					pfree(grans);
 				}
 			}
-			else if (spec->lookup.decl == NULL)
+			else
 			{
 				uint32 len;
 				dv.data = serialize_dv(input->dv, &len);
@@ -338,7 +339,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	const bool batch = by_granule;
 	const bool has_images = spec->image_leaves != NULL;
 	const uint64 target = sift_preagg_batch_target(build->budget);
-	const SiftDerivedLedger *previous = (!has_lookup || by_granule) ? build->previous : NULL;
+	const SiftDerivedLedger *previous = build->previous;
 	const SiftDerivedRecord *old = previous != NULL ? sift_derived_record(previous, desc->part_gen) : NULL;
 	SiftDerivedPredicate predicate = sift_derived_predicate_begin(heap, spec->predicate);
 	MemoryContext outer = CurrentMemoryContext;
@@ -356,8 +357,9 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	bool part_partials;
 
 	input.cd_map = sift_preagg_cd_load_part(base->rel, build->plan, part_id, desc->part_gen, part->hdr.ngranules, spec->att_bloom);
-	part_partials = !by_granule && !has_lookup && sink == NULL && end - first > 1 &&
-		(spec->has_non_invertible || input.cd_map != NULL ||
+	part_partials = !by_granule && sink == NULL && end - first > 1 &&
+		((spec->stream_caps.summary_flags & (SIFT_PSTREAM_EXTREMA | SIFT_PSTREAM_MERGE_ONLY)) != 0 ||
+		 has_lookup || input.cd_map != NULL ||
 		 (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)));
 	if (!by_granule && !part_partials)
 		old = NULL;
@@ -369,7 +371,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			grows[g] = dir[g].nrows;
 		input.dv = sift_dv_read(base->rel, desc, part_id, grows);
 	}
-	if (old != NULL && !by_granule && !(old->link.flags & SIFT_DERIVED_PART_PARTIALS))
+	if (old != NULL && !by_granule && !has_lookup && !(old->link.flags & SIFT_DERIVED_PART_PARTIALS))
 		old = NULL;
 	if (old != NULL && old->link.derived_gen != 0 &&
 		!(old->link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_DV)))
@@ -381,7 +383,11 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 			prior_dv = sift_preagg_packed_dv(index, old, prior_part, part->hdr.ngranules, part->hdr.nrows, dir);
 		}
 		else
+		{
 			prior_dv = sift_preagg_cd_part_dv(index, old, dir, part->hdr.ngranules);
+			if (old->link.src_dv_gen != 0 && prior_dv == NULL)
+				old = NULL;
+		}
 	}
 	for (int leaf = -1; (leaf = bms_next_member(spec->dict_leaves, leaf)) >= 0;)
 	{
@@ -524,7 +530,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				images = sift_preagg_images_begin(spec->image_leaves, spec->plan.ncols, dicts);
 		}
 		lookup = has_lookup ? sift_derived_list_begin_on_view(&spec->lookup, &spec->plan, stop - start,
-			build->lookup_view, by_granule, budget.cap) : NULL;
+			build->lookup_view, by_granule || part_partials, budget.cap) : NULL;
 		stream = !by_granule && !has_lookup && !part_partials ? sift_preagg_stream_begin(&spec->plan, &budget) : NULL;
 		pa = has_lookup || stream != NULL ? NULL : sift_preagg_v2_begin(&spec->plan, batch ? Min(stop - start, 16) : stop - start, &budget);
 		batch_cd = sift_preagg_cd_begin(input.cd_map, stop - start);

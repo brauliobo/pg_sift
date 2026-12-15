@@ -125,7 +125,7 @@ sift_derived_ledger_gens(const SiftDerivedLedger *ledger)
 		SiftDerivedRecord item;
 		const uint64 gen = sift_derived_get(ledger, i, &item)->link.src_gen;
 
-		if (gen != SIFT_DERIVED_GLOBAL_GEN && gen != prev)
+		if (!sift_derived_is_synthetic_gen(gen) && gen != prev)
 			n++;
 		prev = gen;
 	}
@@ -623,7 +623,7 @@ check_storage(void *arg)
 			continue;
 		if (!sift_u64set_add(&seen_gens, r->link.derived_gen))
 		{
-			if (r->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+			if (!sift_derived_is_synthetic_gen(r->link.src_gen))
 				rows += r->part.nrows;
 			continue;
 		}
@@ -712,7 +712,7 @@ check_storage(void *arg)
 				 sift_part_section(part, SEC_SCOPE_COW_MM) == NULL)
 			SIFT_CORRUPT(index, "A derived scope part has no scope summary or chunk.");
 		(void) sift_part_blocks(part, &n);
-		if (r->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+		if (!sift_derived_is_synthetic_gen(r->link.src_gen))
 			rows += r->part.nrows;
 		bytes += r->part.nbytes;
 		MemoryContextSwitchTo(saved);

@@ -18,6 +18,8 @@ typedef struct SiftPreaggRefreshStats
 	int64		dep_postings_decoded;
 	int64		logical_slices_changed;
 	int64		intermediate_cube_remaps;
+	int64		contrib_children_merged;
+	int64		unchanged_payload_bytes_rewritten;
 } SiftPreaggRefreshStats;
 
 extern SiftPreaggRefreshStats sift_preagg_refresh_stats;
