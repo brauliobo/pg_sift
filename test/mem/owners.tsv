@@ -4184,7 +4184,7 @@ col/f2/derived/bind.c	loop*2	map_leaves sift_derived_plan_base_oid sift_derived_
 col/f2/derived/dirty_plan.c	allocate*2 loop	plan_one_part sift_derived_plan_from_sorted
 col/f2/derived/dirty_plan.c	allocate*2 loop*4	diff_preagg_dv_bits
 col/f2/derived/dirty_plan.c	allocate*2 loop*6	sift_derived_dirty_plan_build
-col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range part_has_batch_cd range_has_dirty sift_derived_carry_unsettled_part sift_derived_split_dirty_part
+col/f2/derived/dirty_plan.c	loop	check_part_lineage ledger_part_bytes mark_range part_has_batch_cd range_has_dirty sift_derived_carry_unsettled_part sift_derived_records_unsettled_carry_ok sift_derived_split_dirty_part
 col/f2/derived/dirty_plan.c	loop*2	sift_derived_split_bisect
 col/f2/derived/eval.c	loop	row_datum sift_derived_predicate_pass
 col/f2/derived/explain.h	loop	sift_derived_explain

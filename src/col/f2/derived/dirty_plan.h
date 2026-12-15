@@ -77,6 +77,7 @@ extern void sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int par
 extern void sift_derived_split_add_part(const SiftDerivedPartPlan *pp, int part_idx,
 										const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
 extern void sift_derived_split_bisect(SiftPreaggSplitOut *split, int target_ranges);
+extern bool sift_derived_records_unsettled_carry_ok(const SiftDerivedLedger *previous, uint64 src_gen, bool by_granule);
 extern void sift_derived_carry_unsettled_part(const SiftDerivedLedger *previous,
 											  const SiftDerivedSourcePart *s,
 											  bool by_granule, SiftDerivedBuild *build);

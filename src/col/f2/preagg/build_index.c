@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs row buffers and decode allocations hold one base granule */
 #include "postgres.h"
+#include "col/f2/derived/dirty_plan.h"
 #include "col/f2/derived/ledger_dir.h"
 
 #include "access/sysattr.h"
@@ -221,8 +222,11 @@ emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record,
 	const bool	full = run_start == range.logical_start && span == range.len;
 	SiftDerivedRecord kept = *reuse;
 
+	const bool	carry_unsettled = (record.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 &&
+		(kept.link.src_dv_gen == 0 || (kept.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
+
 	kept.link.flags = (kept.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
-		(record.link.flags & SIFT_DERIVED_UNSETTLED_DV) | SIFT_DERIVED_BATCH_DV;
+		(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
 	if (!full)
 	{
 		uint64		rows = 0;
@@ -913,9 +917,7 @@ sift_preagg_index_part(Relation heap, Relation index, const SiftDerivedBase *bas
 		return;
 	}
 	if (!first && unsettled && !source->patched && old != NULL &&
-		!(old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_CD)) &&
-		(!by_granule || sift_derived_payload_range(old).len > 0) &&
-		(old->link.src_dv_gen == 0 || (old->link.flags & SIFT_DERIVED_UNSETTLED_DV)) &&
+		sift_derived_records_unsettled_carry_ok(build->previous, part->part_gen, by_granule) &&
 		sift_preagg_index_source_current(index, base, old, build->previous->verdict))
 	{
 		SiftDerivedRangeIter it;

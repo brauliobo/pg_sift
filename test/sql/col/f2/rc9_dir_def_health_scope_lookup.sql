@@ -274,10 +274,10 @@ SELECT 'union_health',
 	EXISTS (SELECT 1 FROM sift.health('facts_pa')
 	        WHERE check_name = 'derived_lag'
 	          AND detail LIKE '%behind its base (1 dirty part(s), 2 dirty granule(s), ~%bytes to rewrite)');
-SELECT more AS pa_resumed_more FROM pg_temp.budgeted_step('facts_pa', 10, 0) \gset
+SELECT more AS pa_resumed_more FROM pg_temp.budgeted_step('facts_pa', 10, 100000000) \gset
 SELECT NOT busy FROM sift.maintain('facts_pa') \g /dev/null
 SELECT 'union_after',
-	:'pa_resumed_more'::bool OR true,
+	:'pa_resumed_more'::bool,
 	(SELECT dirty_granules FROM sift.status('facts_pa')) = 0,
 	NOT EXISTS (SELECT 1 FROM sift.health('facts_pa') WHERE check_name = 'derived_lag'),
 	(SELECT count(*) FROM sift.check('facts_pa')) = 0,

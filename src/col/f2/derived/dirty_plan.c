@@ -178,7 +178,7 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 			continue;
 		}
 		reuse_dv = batch_dv ?
-			sift_preagg_packed_dv(index, &r, dpart, r.part.ngranules, r.part.nrows,
+			sift_preagg_packed_dv(index, &r, dpart, dpart->hdr.ngranules, dpart->hdr.nrows,
 								  dir + sift_derived_payload_base_granule(&r)) :
 			prior_dv;
 		for (uint32 g = start; g < stop; g++)
@@ -208,21 +208,42 @@ diff_preagg_dv_bits(Relation index, const SiftDerivedBase *base, const SiftPreag
 	}
 }
 
+bool
+sift_derived_records_unsettled_carry_ok(const SiftDerivedLedger *previous, uint64 src_gen, bool by_granule)
+{
+	int			pos = previous != NULL ? sift_derived_lower(previous, src_gen) : 0;
+	SiftDerivedRecord r;
+	bool		any = false;
+
+	if (previous == NULL)
+		return false;
+	while (sift_derived_next_record(previous, src_gen, &pos, &r))
+	{
+		any = true;
+		if ((r.link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_CD)) != 0)
+			return false;
+		if (by_granule && (r.part.ngranules == 0 || sift_derived_payload_range(&r).len == 0))
+			return false;
+		/* Any record with a settled DV may store SEC_DELVEC, which cannot be tagged unsettled. */
+		if (r.link.src_dv_gen != 0 && !(r.link.flags & SIFT_DERIVED_UNSETTLED_DV))
+			return false;
+		if (!by_granule)
+			break;
+	}
+	return any;
+}
+
 static bool
 can_unsettled_carry(const SiftPreaggIndexSpec *preagg, const SiftDerivedSourcePart *source,
-					const SiftDerivedRecord *old, bool by_granule, bool covered,
-					bool lookup_current, bool allow_reuse)
+					const SiftDerivedLedger *previous, const SiftDerivedRecord *old,
+					bool by_granule, bool covered, bool lookup_current, bool allow_reuse)
 {
 	const bool	has_dv = source->part.dv_blk != InvalidBlockNumber;
 	const bool	unsettled = has_dv && !(source->part.flags & SIFT_PART_FLAG_DV_SETTLED);
 
 	if (!allow_reuse || preagg == NULL || !unsettled || source->patched || old == NULL || !covered || !lookup_current)
 		return false;
-	if (old->link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_BATCH_CD))
-		return false;
-	if (by_granule && old->part.ngranules == 0)
-		return false;
-	return old->link.src_dv_gen == 0 || (old->link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0;
+	return sift_derived_records_unsettled_carry_ok(previous, source->part.part_gen, by_granule);
 }
 
 static bool
@@ -292,7 +313,7 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 			pfree(dirty_bits);
 		return;
 	}
-	if (can_unsettled_carry(preagg, source, old, by_granule, covered, lookup_current, allow_reuse))
+	if (can_unsettled_carry(preagg, source, previous, old, by_granule, covered, lookup_current, allow_reuse))
 	{
 		pp->unsettled_carry = true;
 		pp->defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
@@ -612,10 +633,12 @@ sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
 		if (r.link.derived_gen != 0 && !(r.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) &&
 			r.granule + span <= desc->ngranules && !range_has_dirty(pp->dirty_bits, r.granule, span))
 		{
+			const bool	carry_unsettled = unsettled &&
+				(r.link.src_dv_gen == 0 || (r.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0);
 			SiftDerivedRecord kept = r;
 
 			kept.link.flags = (r.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
-				(unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
+				(carry_unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
 			PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
 		}
 		else
