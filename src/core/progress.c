@@ -609,8 +609,8 @@ transition(Frame *f, const char *phase, SiftBoundValue goal)
 		r->prior_spills += sum.spills;
 		memset(&r->participants[1], 0, sizeof(r->participants) - sizeof(*f->sample));
 		memset(f->sample->io, 0, sizeof(f->sample->io));
-		f->sample->done = f->sample->bytes = f->sample->spills = 0;
-		f->sample->mem_bytes = f->sample->mem_budget = 0;
+		f->sample->done = f->sample->bytes = f->sample->spills = f->sample->mem_bytes = f->sample->mem_budget = 0;
+		r->copied = r->carried = 0;
 		if (!workers_active)
 			r->planned = r->launched = 0;
 	}
@@ -696,6 +696,15 @@ sift_progress_build_rows(uint32 rows)
 }
 
 void
+sift_progress_build_reused(uint64 copied, uint64 carried)
+{
+	if (!sift_progress_in_build() || active->ordinal || strcmp(active->row.label, "scan") != 0 || (!copied && !carried)) return;
+	add_usage(&active->row.copied, copied);
+	add_usage(&active->row.carried, carried);
+	sift_progress_checkpoint();
+}
+
+void
 sift_progress_build_pages(uint32 pages)
 {
 	if (!sift_progress_in_build())
@@ -776,10 +785,7 @@ sift_progress_build_phase(const char *phase, uint64 total)
 }
 
 void
-sift_progress_build_end(void)
-{
-	release(true);
-}
+sift_progress_build_end(void) { release(true); }
 
 SiftProgressHandle
 sift_progress_plan(int workers)

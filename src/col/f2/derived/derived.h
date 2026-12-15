@@ -123,6 +123,8 @@ typedef struct SiftDerivedBuild
 	uint64      publication_cost;
 	bool        publication_admitted;
 	uint64      base_rows_rescanned;
+	uint64      copied_rows;
+	uint64      carried_rows;
 	uint64      reused_batches;
 	uint64      rebuilt_batches;
 	uint64      written_bytes;
@@ -150,6 +152,11 @@ extern bool sift_derived_schedule(Relation heap, Relation index, const SiftDeriv
 								  const IndexInfo *info, SiftDerivedBuild *build);
 extern bool sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 										const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build);
+extern bool sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
+										  const SiftDerivedLedger *previous, const void *spec,
+										  struct SiftSpool *sources, int n, uint64 cap, SiftMaintPhase phase,
+										  SiftDerivedBuild *build, bool *more,
+										  SiftDerivedResumeCursor *next_cursor, bool *did_work);
 #define SIFT_DERIVED_PART_ID 1
 #define SIFT_DERIVED_GLOBAL_GEN UINT64_MAX
 
@@ -260,6 +267,8 @@ extern uint64 sift_derived_step_cap(uint64 budget, bool building, bool has_build
 extern bool sift_derived_budget_hit(const SiftDerivedBuild *build);
 extern bool sift_derived_budget_yield(SiftDerivedBuild *build, uint32 next_granule);
 extern void sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows);
+extern void sift_derived_progress_copied(SiftDerivedBuild *build, uint64 rows);
+extern void sift_derived_progress_carried(SiftDerivedBuild *build, uint64 rows);
 extern bool sift_derived_cursor_before(const SiftDerivedResumeCursor *cursor, uint64 src_gen);
 extern void sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedSourcePart *s,
 									   int *pos, SiftDerivedBuild *build);

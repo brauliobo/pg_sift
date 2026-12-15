@@ -30,6 +30,7 @@ extern void sift_progress_build_pages(uint32 pages);
 extern void sift_progress_build_unit(void);
 extern bool sift_progress_in_build(void);
 extern void sift_progress_build_rows(uint32 rows);
+extern void sift_progress_build_reused(uint64 copied, uint64 carried);
 extern void sift_progress_build_mem(uint64 mem_bytes, uint64 mem_budget, uint64 spills);
 extern void sift_progress_build_end(void);
 extern SiftProgressHandle sift_progress_plan(int workers);

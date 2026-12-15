@@ -99,6 +99,8 @@ typedef struct ProgressRow
 	SiftBoundValue bounds[PROGRESS_CELLS];
 	uint64		prior_temp;
 	uint64		prior_spills;
+	uint64		copied;
+	uint64		carried;
 	Oid			am;
 	ProgressSample participants[PROGRESS_PARTICIPANTS];
 } ProgressRow;

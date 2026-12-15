@@ -144,7 +144,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		sift_derived_track_col_delta(index, ops, &build->ledger.header)
 		? ((const SiftPreaggIndexSpec *) spec)->att_bloom : 0, build->budget);
 	sources = sift_spool_budget(build->budget / 8);
-	uint64      dirty_total = 0, dirty_done = 0;
+	uint64      dirty_total = 0, dirty_done = 0, dirty_rows = 0;
 
 	while (sift_bsort_next_raw(sorted, &data, &len))
 	{
@@ -164,6 +164,7 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 		if (!source.reuse)
 		{
 			dirty_total++;
+			dirty_rows += source.part.nrows;
 			has_work_after |= !sift_derived_cursor_before(&cursor, source.part.part_gen);
 			if (build->trigger == SIFT_DTRIG_NONE)
 				build->trigger = old == NULL ? SIFT_DTRIG_BASE_L0 :
@@ -180,10 +181,8 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	build->scan_cap = cap;
 	build->scanned_bytes = 0;
 	build->report_progress = info == NULL;
-	if (info != NULL)
-		sift_f2_progress_parts(index, rows, n);
-	else
-		sift_progress_build_phase("scan", rows);
+	if (info != NULL) sift_f2_progress_parts(index, rows, n);
+	else sift_progress_build_phase("scan", dirty_rows);
 	int parallel_n = 0;
 
 	if ((info != NULL || (building && (previous == NULL || previous->n == 0))) &&
@@ -197,17 +196,25 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 	}
 	const SiftMaintPhase phase = ops->kind == SIFT_AM_PROJ ? SIFT_PHASE_PROJ_REFRESH : SIFT_PHASE_PREAGG;
 	bool		busy = sift_maint_step_lock_waiter();
+	const bool	par_ok = !busy && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec));
 
-	if (!busy && parallel_n > 0 && ops->parallel && (ops->allow_parallel == NULL || ops->allow_parallel(spec)) &&
+	if (par_ok && parallel_n > 0 &&
 		(info != NULL || (sift_maint_stage(phase, 0, (uint64) n), true)) &&
 		sift_derived_parallel_build(heap, index, base, info, parts, parallel_n, spec, build))
 	{
 		busy = sift_maint_step_lock_waiter();
 		build->rebuilt_batches += (uint64) parallel_n;
 		build->written_bytes += build->ledger.header.total_derived_bytes;
-		if (info == NULL)
-			sift_maint_stage(phase, (uint64) parallel_n, (uint64) n);
+		if (info == NULL) sift_maint_stage(phase, (uint64) parallel_n, (uint64) n);
 		more = parallel_n < n;
+	}
+	else if (par_ok && info == NULL && previous != NULL && previous->n > 0 && dirty_total > 0 &&
+			 cursor.src_gen == 0 && n <= build->budget / 8 / sizeof(*parts) &&
+			 sift_derived_parallel_refresh(heap, index, base, previous, spec, sources, n, cap, phase,
+										   build, &more, &next_cursor, &did_work))
+	{
+		busy = sift_maint_step_lock_waiter();
+		remaining_after |= more;
 	}
 	else if (!busy)
 	{
@@ -267,24 +274,25 @@ build_parts(Relation heap, Relation index, const SiftDerivedBase *base, const Si
 					build->resume_granule = cursor.granule;
 					more |= prefix_stale;
 				}
-				const uint64 before_bytes = build->ledger.header.total_derived_bytes, before_scanned = build->scanned_bytes, before_rows = build->progress_rows;
+				const uint64 before_bytes = build->ledger.header.total_derived_bytes, before_scanned = build->scanned_bytes;
+				const uint64 before_rows = build->progress_rows, before_rescanned = build->base_rows_rescanned;
 
 				merged = !build->resume_granule && ops->merge_part && previous && ops->merge_part(index, base, spec, s, previous, build);
-				if (!merged)
-					ops->build_part(heap, index, base, spec, s, build);
+				if (!merged) ops->build_part(heap, index, base, spec, s, build);
+				else sift_derived_progress_copied(build, s->part.nrows);
 				MemoryContextSwitchTo(cx);
 				MemoryContextReset(part_cx);
 				sift_derived_finish_source(ops, s, previous, old, build, before_bytes, before_scanned,
 										   merged, &next_cursor, &yielded, &more);
 				did_work = true;
-				if (info == NULL && dirty_total > 0)
-					sift_maint_stage(phase, ++dirty_done, dirty_total);
-				if (info == NULL && build->progress_rows == before_rows)
-					sift_derived_progress_rows(build, s->part.nrows);
-				if (!building)
-					sift_f2_pace_pay();
-				if ((busy = sift_maint_step_lock_waiter()))
-					break;
+				if (info == NULL && dirty_total > 0) sift_maint_stage(phase, ++dirty_done, dirty_total);
+				if (info == NULL)
+				{
+					const uint64 dec = build->base_rows_rescanned - before_rescanned, rep = build->progress_rows - before_rows;
+					if (dec > rep) sift_derived_progress_rows(build, dec - rep);
+				}
+				if (!building) sift_f2_pace_pay();
+				if ((busy = sift_maint_step_lock_waiter())) break;
 			}
 			if (info != NULL)
 				sift_f2_progress_part_done(index, s->part.nrows);
@@ -732,17 +740,13 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		{
 			SiftTailShrinkResult shrink = sift_fsm_tail_shrink(index, false);
 
-			if (shrink.standby_skipped)
-				sift_fsm_reclaim_maintenance(index);
-
+			if (shrink.standby_skipped) sift_fsm_reclaim_maintenance(index);
 			if (ops->kind == SIFT_AM_PREAGG && previous.header.derived_state == SIFT_DERIVED_READY &&
 				!shrink.lock_skipped && !shrink.standby_skipped && !sift_maint_step_spent(sift_f2_step_budget()))
 			{
 				sift_uncommitted_guard_init(&build->guard, index);
-				if (move_idle_tail(index, &previous, &build->guard))
-					(void) sift_fsm_tail_shrink(index, true);
-				else
-					sift_uncommitted_guard_disarm(&build->guard);
+				if (move_idle_tail(index, &previous, &build->guard)) (void) sift_fsm_tail_shrink(index, true);
+				else sift_uncommitted_guard_disarm(&build->guard);
 			}
 		}
 	}
@@ -758,12 +762,9 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 		MemoryContextSwitchTo(build->guard.cx);
 		error = CopyErrorData();
 		FlushErrorState();
-		if (scope_snapshot && build->mem != NULL)
-			sift_mem_end(build->mem);
-		if (build->ledger.output != NULL)
-			sift_derived_output_end(build);
-		if (previous.input != NULL)
-			sift_spool_close(previous.input);
+		if (scope_snapshot && build->mem != NULL) sift_mem_end(build->mem);
+		if (build->ledger.output != NULL) sift_derived_output_end(build);
+		if (previous.input != NULL) sift_spool_close(previous.input);
 		sift_uncommitted_guard_finish(&build->guard, !build->guard.armed);
 		sift_error_rethrow(error);
 	}
@@ -780,10 +781,8 @@ sift_derived_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
 			 pgBufferUsage.temp_blks_written - io.temp_blks_written);
 #endif
 	}
-	if (previous.input != NULL)
-		sift_spool_close(previous.input);
-	if (scope_snapshot)
-		sift_mem_end(build->mem);
+	if (previous.input != NULL) sift_spool_close(previous.input);
+	if (scope_snapshot) sift_mem_end(build->mem);
 	sift_f2s_bridge_build_end(bridge_pin, changed && !sift_index_ready(index));
 	sift_f2s_lineage_consumer_end(lineage_consumer);
 	sift_horizon_read_unguard(base->rel, guarded);
@@ -976,8 +975,7 @@ derived_step(Oid indexoid, MaintainResult *res)
 		if (changed || (step != SIFT_MSTEP_BUSY && !(step == SIFT_MSTEP_MORE && spent) && sift_col_meta_read(index).failures_consec > 0))
 			sift_col_meta_note_ok(index, SIFT_JOB_ROLLUP, start, false);
 	}
-	if (res != NULL)
-		res->blocks_after = RelationGetNumberOfBlocks(index);
+	if (res != NULL) res->blocks_after = RelationGetNumberOfBlocks(index);
 	index_close(index, ShareUpdateExclusiveLock);
 	sift_derived_base_close(&base, heap);
 	sift_f2s_scope_tables_unlock(locks);

@@ -704,6 +704,26 @@ sift_derived_progress_rows(SiftDerivedBuild *build, uint64 rows)
 	sift_progress_build_rows((uint32) Min(rows, PG_UINT32_MAX));
 }
 
+void
+sift_derived_progress_copied(SiftDerivedBuild *build, uint64 rows)
+{
+	if (!rows)
+		return;
+	build->copied_rows += rows;
+	if (build->report_progress)
+		sift_progress_build_reused(rows, 0);
+}
+
+void
+sift_derived_progress_carried(SiftDerivedBuild *build, uint64 rows)
+{
+	if (!rows)
+		return;
+	build->carried_rows += rows;
+	if (build->report_progress)
+		sift_progress_build_reused(0, rows);
+}
+
 bool
 sift_derived_cursor_before(const SiftDerivedResumeCursor *cursor, uint64 src_gen)
 {
@@ -771,7 +791,7 @@ sift_derived_carry_records(const SiftDerivedLedger *previous, const SiftDerivedS
 	while (sift_derived_next_record(previous, s->part.part_gen, pos, &item))
 		sift_derived_append(build, &item);
 	if (s->reuse)
-		sift_derived_progress_rows(build, s->part.nrows);
+		sift_derived_progress_carried(build, s->part.nrows);
 }
 
 void

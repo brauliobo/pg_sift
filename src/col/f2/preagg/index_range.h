@@ -30,6 +30,28 @@ sift_preagg_batch_target(uint64 budget)
 	return Min(Max(budget / 4, UINT64_C(65536)), UINT64_C(4) << 20);
 }
 
+typedef struct SiftPreaggDirtyRange
+{
+	int			part_idx;
+	uint32		first;
+	uint32		end;
+	int			prior_idx;
+} SiftPreaggDirtyRange;
+
+typedef struct SiftPreaggSplitOut
+{
+	SiftDerivedRecord *carried;
+	int			ncarried, carried_cap;
+	SiftPreaggDirtyRange *dirty;
+	int			ndirty, dirty_cap;
+	SiftDerivedRecord *priors;
+	int			npriors, priors_cap;
+} SiftPreaggSplitOut;
+
+extern void sift_preagg_split_dirty_part(Relation index, const SiftDerivedBase *base,
+										 const SiftPreaggIndexSpec *spec,
+										 const SiftDerivedSourcePart *source, int part_idx,
+										 const SiftDerivedLedger *previous, SiftPreaggSplitOut *out);
 extern void sift_preagg_build_range(Relation heap, Relation index, const SiftDerivedBase *base,
 								   const SiftDerivedSourcePart *source, const SiftPreaggIndexSpec *spec,
 								   uint32 first, uint32 end, SiftDerivedBuild *build, const SiftPreaggRangeSink *sink);

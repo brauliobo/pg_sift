@@ -371,7 +371,7 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 	if (r->phase == SIFT_PHASE_COUNT)
 	{
 		bool		build = r->job == SIFT_JOB_NONE;
-		bool		scan = build && strcmp(r->label, "scan") == 0;
+		bool		scan = (build || r->job == SIFT_JOB_ROLLUP) && strcmp(r->label, "scan") == 0;
 		Reading		m = observation(scan ? "rows.done" : "segments.done", scan ? "rows" : "segments", s->done);
 
 		m.bound_state = "undeclared";
@@ -383,6 +383,11 @@ sample_rows(Report *out, const ProgressRow *r, const ProgressSample *s, int ordi
 			m.state = "unavailable";
 		}
 		emit(out, r, s, ordinal, m);
+		if (scan && ordinal < 0 && r->job == SIFT_JOB_ROLLUP)
+		{
+			emit(out, r, s, ordinal, observation("rows.copied", "rows", r->copied));
+			emit(out, r, s, ordinal, observation("rows.carried", "rows", r->carried));
+		}
 		emit(out, r, s, ordinal, observation("bytes.written", "bytes", s->bytes));
 	}
 	for (int i = 0; i < r->ncells; i++)
@@ -652,6 +657,12 @@ sift_progress_notice(const ProgressRow *r, const char *name, TimestampTz since, 
 	if (sum.done || strcmp(r->label, "scan") == 0)
 		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s %s, ",
 				 sift_fmt_count(amount, sizeof(amount), sum.done), strcmp(r->label, "scan") == 0 ? "rows" : sum.done == 1 ? "unit" : "units");
+	if (strcmp(r->label, "scan") == 0 && r->copied)
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s copied, ",
+				 sift_fmt_count(amount, sizeof(amount), r->copied));
+	if (strcmp(r->label, "scan") == 0 && r->carried)
+		snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s carried, ",
+				 sift_fmt_count(amount, sizeof(amount), r->carried));
 	if (sum.spills)
 		snprintf(line + strlen(line), sizeof(line) - strlen(line), UINT64_FORMAT " spills, ", sum.spills);
 	if (sum.io[IO_temp_blks_written])

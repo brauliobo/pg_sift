@@ -12,17 +12,21 @@
 #include "commands/defrem.h"
 #include "utils/snapmgr.h"
 
+#include "col/f2/compact/lineage.h"
 #include "col/f2/derived/derived.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/build.h"
 #include "col/f2/lookup/sec.h"
+#include "col/f2/part/format.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/index_range.h"
+#include "col/f2/preagg/stats_test.h"
 #include "col/f2/proj/proj.h"
 #include "core/f2/progress.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/parbuild.h"
+#include "core/spool.h"
 
 typedef struct DerivedParallel
 {
@@ -31,18 +35,42 @@ typedef struct DerivedParallel
 	Oid         refresh_heap;
 	int         n;
 	int         nranges;
+	int         ndirty;
+	int         npriors;
 	Size        range_bytes;
 	uint64      budget;
 	uint32      record_cap;
 	pg_atomic_uint32 nrecords;
 	bool        has_lookup_view;
+	bool        creating;
+	bool        report_progress;
 	SiftDerivedListStamps lookup_stamps;
 	Size		lookup_probe_bytes;
 	pg_atomic_uint32 next;
 	pg_atomic_uint64 range_used;
 	pg_atomic_uint64 rows_rescanned;
+	pg_atomic_uint64 rows_copied;
+	pg_atomic_uint64 granules_read;
 	SharedFileSet files;
 } DerivedParallel;
+
+static inline Size
+dirty_records_off(int n)
+{
+	return MAXALIGN((Size) n * sizeof(SiftDerivedSourcePart));
+}
+
+static inline Size
+dirty_ranges_off(int n, uint32 record_cap)
+{
+	return dirty_records_off(n) + MAXALIGN((Size) record_cap * sizeof(SiftDerivedRecord));
+}
+
+static inline Size
+dirty_priors_off(int n, uint32 record_cap, int ndirty)
+{
+	return dirty_ranges_off(n, record_cap) + MAXALIGN((Size) ndirty * sizeof(SiftPreaggDirtyRange));
+}
 
 PGDLLEXPORT void sift_derived_build_worker(dsm_segment *seg, shm_toc *toc);
 
@@ -66,6 +94,7 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived parallel part");
 
 	build->budget = sh->budget;
+	build->report_progress = sh->report_progress;
 	for (;;)
 	{
 		uint32      at;
@@ -79,13 +108,25 @@ build_parts(DerivedParallel *sh, const SiftDerivedSourcePart *parts, Relation he
 		at = pg_atomic_fetch_add_u32(&sh->next, 1);
 		if (at >= sh->n)
 			break;
+		const uint64 before_rescanned = build->base_rows_rescanned;
+		const uint64 before_progress = build->progress_rows;
+
 		old = MemoryContextSwitchTo(cx);
 		ops->build_part(heap, index, base, spec, &parts[at], build);
 		if (records != NULL)
 			share_records(sh, records, build);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
-		sift_f2_progress_part_done(index, parts[at].part.nrows);
+		if (sh->creating)
+			sift_f2_progress_part_done(index, parts[at].part.nrows);
+		else if (sh->report_progress)
+		{
+			const uint64 decoded = build->base_rows_rescanned - before_rescanned;
+			const uint64 reported = build->progress_rows - before_progress;
+
+			if (decoded > reported)
+				sift_derived_progress_rows(build, decoded - reported);
+		}
 	}
 	MemoryContextDelete(cx);
 }
@@ -199,6 +240,65 @@ build_worker_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *part, Rela
 	MemoryContextDelete(cx);
 }
 
+static void
+build_dirty_ranges(DerivedParallel *sh, const SiftDerivedSourcePart *parts,
+				   const SiftPreaggDirtyRange *dirty, const SiftDerivedRecord *priors,
+				   Relation heap, Relation index, const SiftDerivedBase *base,
+				   const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build, SiftDerivedRecord *records)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived dirty range");
+	const SiftDerivedLedger *saved_prev = build->previous;
+
+	build->budget = sh->budget;
+	build->report_progress = sh->report_progress;
+	for (;;)
+	{
+		uint32		at;
+		MemoryContext old;
+		SiftDerivedLedger prior_ledger = {0};
+
+		if (sift_maint_step_lock_waiter())
+		{
+			pg_atomic_write_u32(&sh->next, sh->ndirty);
+			break;
+		}
+		at = pg_atomic_fetch_add_u32(&sh->next, 1);
+		if (at >= sh->ndirty)
+			break;
+		const SiftPreaggDirtyRange *r = &dirty[at];
+		const SiftDerivedSourcePart *part = &parts[r->part_idx];
+		const uint64 before_rescanned = build->base_rows_rescanned;
+		const uint64 before_progress = build->progress_rows;
+
+		if (r->prior_idx >= 0)
+		{
+			prior_ledger.header.link_mode = SIFT_DERIVED_GRANULE_LINKS;
+			prior_ledger.records = unconstify(SiftDerivedRecord *, &priors[r->prior_idx]);
+			prior_ledger.n = 1;
+			build->previous = &prior_ledger;
+		}
+		else
+			build->previous = NULL;
+		old = MemoryContextSwitchTo(cx);
+		sift_preagg_build_range(heap, index, base, part, spec, r->first, r->end, build, NULL);
+		if (records != NULL)
+			share_records(sh, records, build);
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+		build->previous = NULL;
+		if (sh->report_progress)
+		{
+			const uint64 decoded = build->base_rows_rescanned - before_rescanned;
+			const uint64 reported = build->progress_rows - before_progress;
+
+			if (decoded > reported)
+				sift_derived_progress_rows(build, decoded - reported);
+		}
+	}
+	build->previous = saved_prev;
+	MemoryContextDelete(cx);
+}
+
 void
 sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 {
@@ -219,7 +319,8 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 	}
 	rel = sh->base == RelationGetRelid(w.heap) ? w.heap : index_open(sh->base, AccessShareLock);
 	base = sift_derived_base_of(w.heap, w.index, rel, sift_f2_store_open(rel));
-	records = sh->record_cap > 0 ? (SiftDerivedRecord *) ((SiftDerivedSourcePart *) w.parts + sh->n) : NULL;
+	records = sh->ndirty > 0 ? (SiftDerivedRecord *) ((char *) w.parts + dirty_records_off(sh->n)) :
+		sh->record_cap > 0 ? (SiftDerivedRecord *) ((SiftDerivedSourcePart *) w.parts + sh->n) : NULL;
 	if (records == NULL)
 		SharedFileSetAttach(&sh->files, seg);
 	sift_uncommitted_guard_init(&build->guard, w.index);
@@ -238,7 +339,16 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 			PushActiveSnapshot(w.snapshot);
 		PG_TRY(part);
 		{
-			if (sh->nranges > 0)
+			if (sh->ndirty > 0)
+			{
+				const SiftPreaggIndexSpec *spec = sift_derived_ops(w.index)->prepare(w.heap, w.index, &base, false);
+				const SiftPreaggDirtyRange *dirty = (const SiftPreaggDirtyRange *) ((char *) w.parts + dirty_ranges_off(sh->n, sh->record_cap));
+				const SiftDerivedRecord *priors = (const SiftDerivedRecord *) ((char *) w.parts + dirty_priors_off(sh->n, sh->record_cap, sh->ndirty));
+
+				SIFT_INVARIANT(spec != NULL, "open the validated derived index specification in the build worker");
+				build_dirty_ranges(sh, w.parts, dirty, priors, w.heap, w.index, &base, spec, build, records);
+			}
+			else if (sh->nranges > 0)
 				build_worker_ranges(sh, w.parts, w.heap, w.index, &base, build, records);
 			else
 			{
@@ -260,7 +370,11 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 		}
 		PG_END_TRY(part);
 		if (records != NULL || sh->nranges > 0)
+		{
 			pg_atomic_fetch_add_u64(&sh->rows_rescanned, build->base_rows_rescanned);
+			pg_atomic_fetch_add_u64(&sh->rows_copied, build->copied_rows);
+			pg_atomic_fetch_add_u64(&sh->granules_read, build->granules_read);
+		}
 		else
 		{
 			file = BufFileCreateFileSet(&sh->files.fs, psprintf("links-%d", ParallelWorkerNumber));
@@ -383,7 +497,9 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	const bool refresh = info == NULL;
 	const bool concurrent = !refresh && info->ii_Concurrent;
 	const SiftDerivedOps *ops = sift_derived_ops(index);
-	int         nworkers = refresh ? plan_create_index_workers(heapoid, indexoid) : info->ii_ParallelWorkers;
+	int         nworkers = refresh ?
+		((RELATION_IS_LOCAL(heap) || RELATION_IS_LOCAL(index)) ? 0 : max_parallel_maintenance_workers) :
+		info->ii_ParallelWorkers;
 	const SiftPreaggIndexSpec *range_spec = NULL;
 	SiftParLeader *ldr;
 	SiftDerivedListBuildView *lookup_view = build->lookup_view;
@@ -437,10 +553,14 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			sh->base = RelationGetRelid(base->rel);
 			sh->n = n;
 			sh->nranges = nranges;
+			sh->ndirty = 0;
+			sh->npriors = 0;
 			sh->range_bytes = range_bytes;
 			sh->budget = share;
 			sh->record_cap = record_cap;
 			sh->has_lookup_view = lookup_view != NULL;
+			sh->creating = !refresh;
+			sh->report_progress = build->report_progress;
 			if (lookup_view != NULL)
 				sh->lookup_stamps = lookup_view->stamps;
 			sh->lookup_probe_bytes = probe_bytes;
@@ -450,6 +570,8 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 			pg_atomic_init_u32(&sh->nrecords, 0);
 			pg_atomic_init_u64(&sh->range_used, 0);
 			pg_atomic_init_u64(&sh->rows_rescanned, 0);
+			pg_atomic_init_u64(&sh->rows_copied, 0);
+			pg_atomic_init_u64(&sh->granules_read, 0);
 			if (record_cap == 0)
 				SharedFileSetInit(&sh->files, ldr->pcxt->seg);
 			memcpy(ldr->parts, parts, n * sizeof(*parts));
@@ -515,4 +637,286 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 					l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
 	}
 	return live;
+}
+
+static bool
+part_has_lineage(Relation base_rel, const SiftDerivedSourcePart *s, const SiftDerivedLedger *previous)
+{
+	if (s->patched || s->part.dv_blk != InvalidBlockNumber || s->part.ndead != 0 || s->part.col_delta_nblocks != 0)
+		return false;
+	MemoryContext old = CurrentMemoryContext;
+	MemoryContext tmp = sift_mem_allocset_create(old, "sift derived par lineage");
+	SiftCompactLineageView lin;
+	bool		has;
+
+	MemoryContextSwitchTo(tmp);
+	has = sift_compact_lineage_read_for_ledger(base_rel, sift_part_open_desc(base_rel, &s->part, s->part_id), previous, &lin);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(tmp);
+	return has;
+}
+
+static bool
+launch_dirty_ranges(Relation heap, Relation index, const SiftDerivedBase *base,
+					const SiftPreaggIndexSpec *spec, const SiftDerivedSourcePart *parts, int n,
+					const SiftPreaggSplitOut *split, int nworkers, SiftDerivedBuild *build)
+{
+	const Oid	heapoid = RelationGetRelid(heap);
+	const Oid	indexoid = RelationGetRelid(index);
+	uint64		record_cap = 0;
+
+	for (int i = 0; i < split->ndirty; i++)
+		record_cap += Max(split->dirty[i].end - split->dirty[i].first, 1U);
+	if (record_cap > MaxAllocSize / sizeof(SiftDerivedRecord))
+		return false;
+	const uint64 share = sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
+	const Size	shared_bytes = dirty_priors_off(n, (uint32) record_cap, split->ndirty) +
+		MAXALIGN((Size) split->npriors * sizeof(SiftDerivedRecord));
+	Snapshot	snapshot = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
+	SiftParLeader *ldr;
+	volatile bool live = false, entered = true;
+
+	sift_f2_journal_flush();
+	ldr = sift_par_enter(false);
+	PG_TRY();
+	{
+		entered = sift_par_setup(ldr, "sift_derived_build_worker", nworkers, sizeof(DerivedParallel), shared_bytes, snapshot);
+		if (entered)
+		{
+			DerivedParallel *sh = ldr->shared;
+			SiftDerivedRecord *records = (SiftDerivedRecord *) ((char *) ldr->parts + dirty_records_off(n));
+			SiftPreaggDirtyRange *dirty = (SiftPreaggDirtyRange *) ((char *) ldr->parts + dirty_ranges_off(n, (uint32) record_cap));
+			SiftDerivedRecord *priors = (SiftDerivedRecord *) ((char *) ldr->parts + dirty_priors_off(n, (uint32) record_cap, split->ndirty));
+
+			sh->common = (SiftParCommon) {InvalidOid, indexoid, false};
+			sh->refresh_heap = heapoid;
+			sh->base = RelationGetRelid(base->rel);
+			sh->n = n;
+			sh->nranges = 0;
+			sh->ndirty = split->ndirty;
+			sh->npriors = split->npriors;
+			sh->range_bytes = 0;
+			sh->budget = share;
+			sh->record_cap = (uint32) record_cap;
+			sh->has_lookup_view = false;
+			sh->creating = false;
+			sh->report_progress = build->report_progress;
+			sh->lookup_probe_bytes = 0;
+			pg_atomic_init_u32(&sh->next, 0);
+			pg_atomic_init_u32(&sh->nrecords, 0);
+			pg_atomic_init_u64(&sh->range_used, 0);
+			pg_atomic_init_u64(&sh->rows_rescanned, 0);
+			pg_atomic_init_u64(&sh->rows_copied, 0);
+			pg_atomic_init_u64(&sh->granules_read, 0);
+			memcpy(ldr->parts, parts, (Size) n * sizeof(*parts));
+			memcpy(dirty, split->dirty, (Size) split->ndirty * sizeof(*dirty));
+			if (split->npriors > 0)
+				memcpy(priors, split->priors, (Size) split->npriors * sizeof(*priors));
+			entered = false;
+			live = entered = sift_par_launch(ldr, get_am_name(index->rd_rel->relam), index, nworkers, NULL);
+			if (live)
+			{
+				const uint64 saved_budget = build->budget;
+
+				build_dirty_ranges(sh, parts, dirty, priors, heap, index, base, spec, build, NULL);
+				build->budget = saved_budget;
+				sift_par_wait(ldr);
+				collect_shared_records(sh, records, sift_derived_part_id(index), build);
+				build->granules_read += pg_atomic_read_u64(&sh->granules_read);
+				sift_derived_progress_copied(build, pg_atomic_read_u64(&sh->rows_copied));
+#ifdef SIFT_TESTING
+				sift_f2_build_set_derived_workers(ldr->pcxt->nworkers_launched);
+#endif
+			}
+		}
+	}
+	PG_CATCH();
+	{
+		sift_fsm_note_orphans(&index->rd_locator);
+		if (entered)
+			sift_par_end(ldr);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (entered)
+		sift_par_end(ldr);
+	return live;
+}
+
+bool
+sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBase *base,
+							  const SiftDerivedLedger *previous, const void *spec,
+							  SiftSpool *sources, int n, uint64 cap, SiftMaintPhase phase,
+							  SiftDerivedBuild *build, bool *more,
+							  SiftDerivedResumeCursor *next_cursor, bool *did_work)
+{
+	const SiftDerivedOps *ops = sift_derived_ops(index);
+	const SiftPreaggIndexSpec *preagg = ops->kind == SIFT_AM_PREAGG ? spec : NULL;
+	const bool	by_granule = preagg != NULL && preagg->granularity == SIFT_PREAGG_GRANULE;
+	const bool	can_range_split = by_granule && preagg->lookup.decl == NULL;
+	const int	max_workers = (RELATION_IS_LOCAL(heap) || RELATION_IS_LOCAL(index)) ? 0 : max_parallel_maintenance_workers;
+	enum { PART_CLEAN = 0, PART_DIRTY = 1, PART_DEFERRED = 2 };
+
+	if (max_workers < 1 || n == 0 || IsInParallelMode() || previous == NULL || previous->n == 0 ||
+		(build->lookup_view != NULL && build->lookup_view->snapshot == NULL))
+		return false;
+	SiftDerivedSourcePart *parts = palloc_array(SiftDerivedSourcePart, n);
+	uint8	   *state = palloc0_array(uint8, n);
+	SiftPreaggSplitOut split = {0};
+	SiftDerivedSourcePart *dirty_parts = NULL;
+	int			ndirty_parts = 0, total_dirty = 0;
+	uint64		dirty_bytes = 0, last_dirty_gen = 0;
+	bool		deferred_any = false, ok = true;
+
+	sift_spool_read(sources, parts, (Size) n * sizeof(*parts));
+	sift_spool_rewind(sources);
+	if (!can_range_split)
+		dirty_parts = palloc_array(SiftDerivedSourcePart, n);
+	for (int i = 0; i < n && ok; i++)
+	{
+		const SiftDerivedSourcePart *s = &parts[i];
+		int			pos = sift_derived_lower(previous, s->part.part_gen);
+		SiftDerivedRecord item;
+		const bool	has_old = pos < previous->n && sift_derived_get(previous, pos, &item)->link.src_gen == s->part.part_gen;
+		const bool	covered = build->ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS ||
+			(has_old && sift_derived_granule_span(&item) > 0);
+		const bool	unsettled = s->part.dv_blk != InvalidBlockNumber && !(s->part.flags & SIFT_PART_FLAG_DV_SETTLED);
+
+		if (s->reuse)
+		{
+			state[i] = PART_CLEAN;
+			continue;
+		}
+		total_dirty++;
+		if (cap > 0 && dirty_bytes >= cap && ndirty_parts > 0)
+		{
+			if (!has_old || !covered)
+				ok = false;
+			else
+			{
+				state[i] = PART_DEFERRED;
+				deferred_any = true;
+			}
+			continue;
+		}
+		if (ops->merge_part != NULL && !has_old && part_has_lineage(base->rel, s, previous))
+		{
+			ok = false;
+			break;
+		}
+		if (can_range_split)
+		{
+			if (s->patched || unsettled)
+			{
+				ok = false;
+				break;
+			}
+			sift_preagg_split_dirty_part(index, base, preagg, s, i, previous, &split);
+		}
+		else
+		{
+			if (preagg != NULL && (has_old || s->patched || unsettled))
+			{
+				ok = false;
+				break;
+			}
+			dirty_parts[ndirty_parts++] = *s;
+		}
+		state[i] = PART_DIRTY;
+		dirty_bytes += s->part.nbytes;
+		last_dirty_gen = s->part.part_gen;
+		if (can_range_split)
+			ndirty_parts++;
+	}
+	bool		ran = false;
+
+	if (ok && can_range_split && split.ndirty > 0)
+	{
+		while (split.ndirty < max_workers + 1)
+		{
+			int			best = -1;
+			uint32		best_span = 1;
+
+			for (int i = 0; i < split.ndirty; i++)
+			{
+				const uint32 span = split.dirty[i].end - split.dirty[i].first;
+
+				if (span > best_span)
+				{
+					best_span = span;
+					best = i;
+				}
+			}
+			if (best < 0)
+				break;
+			const SiftPreaggDirtyRange orig = split.dirty[best];
+			const uint32 mid = orig.first + (orig.end - orig.first) / 2;
+
+			split.dirty[best].end = mid;
+			if (split.ndirty == split.dirty_cap)
+			{
+				split.dirty_cap = Max(split.dirty_cap * 2, 16);
+				split.dirty = repalloc_array(split.dirty, SiftPreaggDirtyRange, split.dirty_cap);
+			}
+			split.dirty[split.ndirty++] = (SiftPreaggDirtyRange) {orig.part_idx, mid, orig.end, orig.prior_idx};
+		}
+		const int	nworkers = Min(max_workers, split.ndirty - 1);
+
+		if (nworkers >= 1)
+		{
+			sift_maint_stage(phase, 0, (uint64) total_dirty);
+			ran = launch_dirty_ranges(heap, index, base, preagg, parts, n, &split, nworkers, build);
+		}
+	}
+	else if (ok && !can_range_split && ndirty_parts >= 2)
+	{
+		sift_maint_stage(phase, 0, (uint64) total_dirty);
+		ran = sift_derived_parallel_build(heap, index, base, NULL, dirty_parts, ndirty_parts, spec, build);
+	}
+	if (ran)
+	{
+		SiftDerivedLedger *l = &build->ledger;
+
+		build->written_bytes += l->header.total_derived_bytes;
+		build->rebuilt_batches += can_range_split ? (uint64) l->n : (uint64) ndirty_parts;
+		for (int i = 0; i < n; i++)
+		{
+			if (state[i] == PART_CLEAN || state[i] == PART_DEFERRED)
+			{
+				int			ppos = sift_derived_lower(previous, parts[i].part.part_gen);
+
+				sift_derived_carry_records(previous, &parts[i], &ppos, build);
+				if (state[i] == PART_CLEAN)
+				{
+					build->reused_batches++;
+					SIFT_PREAGG_STAT_ADD(summary_granules_reused, ops->kind == SIFT_AM_PREAGG ? parts[i].part.ngranules : 0);
+				}
+			}
+		}
+		for (int k = 0; k < split.ncarried; k++)
+		{
+			sift_derived_append(build, &split.carried[k]);
+			build->reused_batches++;
+			sift_derived_progress_carried(build, split.carried[k].part.nrows);
+			SIFT_PREAGG_STAT_ADD(summary_granules_reused, split.carried[k].part.ngranules);
+		}
+		if (l->n > 0)
+			qsort_arg(l->records, l->n, sizeof(*l->records), record_cmp, l);
+		if (l->header.link_mode != SIFT_DERIVED_GRANULE_LINKS)
+			for (int i = 1; i < l->n; i++)
+				if (l->records[i - 1].link.src_gen == l->records[i].link.src_gen)
+					l->header.link_mode = SIFT_DERIVED_MULTI_GEN;
+		sift_maint_stage(phase, (uint64) ndirty_parts, (uint64) total_dirty);
+		*did_work = true;
+		*more = deferred_any;
+		if (deferred_any)
+			*next_cursor = (SiftDerivedResumeCursor) {.src_gen = last_dirty_gen, .granule = 0};
+	}
+	if (split.carried) pfree(split.carried);
+	if (split.dirty) pfree(split.dirty);
+	if (split.priors) pfree(split.priors);
+	if (dirty_parts) pfree(dirty_parts);
+	pfree(state);
+	pfree(parts);
+	return ran;
 }
