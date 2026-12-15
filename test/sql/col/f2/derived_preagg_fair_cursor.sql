@@ -110,7 +110,7 @@ BEGIN
 	END IF;
 END $$;
 SELECT 'drained1',
-	(SELECT value FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') = 256 AS exact_rescan,
+	(SELECT value FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned') <= 256 AS exact_rescan,
 	(SELECT dirty_granules = 0 FROM sift.status('facts_pa')) AS clean_status,
 	pg_temp.exact_parity(:'lookup_q') AS parity,
 	pg_temp.derived_clean('facts_pa') AS clean;

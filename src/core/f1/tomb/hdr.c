@@ -560,7 +560,7 @@ journal_dir_step(SiftJournalWalk *w, PairJournalPageSummaryV1 *out)
 	buf = sift_lane_read_locked(w->rel, w->dir_blk, BUFFER_LOCK_SHARE);
 	journal_dir_validate(w->rel, buf, w->gen, w->dir_blk);
 	dp = SIFT_PJDIR_PAGE(BufferGetPage(buf));
-	ents = SIFT_PJDIR_ENTS(BufferGetPage(buf));
+	ents = sift_pjdir_ents(BufferGetPage(buf));
 	nrecs = dp->head.nrecs;
 	next = dp->head.next;
 	if (w->dir_pos >= nrecs)

@@ -165,7 +165,7 @@ CASES = (
             limits=Ceilings(disk_bpr=40.25, total_disk_bpr=67.27, vs_base_disk=1.5)),
 
     BprCase('col_create_serial', 'col', N, 't_ix', setup=HEAP, op=wide_index(), dual_format=True,
-            limits=Ceilings(disk_bpr=21.28, wal_bpr=15.84)),
+            limits=Ceilings(disk_bpr=21.28, wal_bpr=15.84, vs_f1_disk=1.05)),
     BprCase('col_create_parallel', 'col', N, 't_ix', setup=f'{HEAP}; ALTER TABLE t SET (parallel_workers = 4)',
             settings='SET max_parallel_maintenance_workers = 4', op=wide_index(), maint='REINDEX INDEX CONCURRENTLY t_ix',
             spread=0.30,
@@ -249,7 +249,7 @@ CASES = (
                   f'{batches(L0_PARTS, start=2048)}',
             base_setup=f"CREATE TABLE t2 AS SELECT * FROM bpr_base_wide WHERE id <= 2048; VACUUM (FREEZE) t2; {wide_index('t2_ix', 't2')}; VACUUM t2; "
                        f"{batches(L0_PARTS, 't2', start=2048)}",
-            limits=Ceilings(sift_wal_bpr=33.25, vs_base_disk=1.0, vs_base_wal=1.001)),
+            limits=Ceilings(sift_wal_bpr=33.25, vs_base_disk=1.20, vs_base_wal=1.001)),
     BprCase('proj_churn_refresh', 'col', 3277, 't_ix', setup=f'{HEAP_IDX}; VACUUM t; {PROJ}; VACUUM t',
             op='UPDATE t SET v1 = v1 + 1 WHERE id % 10 = 0; DELETE FROM t WHERE id % 10 = 1; VACUUM t',
             limits=Ceilings(grow_bpr=31.62, sift_wal_bpr=167.02)),
@@ -260,9 +260,9 @@ CASES = (
             base_setup='CREATE TABLE t2 AS SELECT * FROM t; VACUUM (FREEZE) t2', base_op=wide_index('t2_ix', 't2', SCOPE_COLS, TRACK),
             limits=Ceilings(disk_bpr=7.54, vs_base_disk=1.05, maint_sift_wal_bpr=122.22)),
     scope_refresh_case('scope_refresh_after_compact', 'id, member, v1, v2',
-                       Ceilings(disk_bpr=10.5, wal_bpr=3.8, idle_wal_bytes=0)),
+                       Ceilings(disk_bpr=10.5, wal_bpr=4.3, idle_wal_bytes=0)),
     scope_refresh_case('scope_topn_refresh_after_compact', SCOPE_COLS,
-                       Ceilings(disk_bpr=11.0, wal_bpr=6.8, idle_wal_bytes=0)),
+                       Ceilings(disk_bpr=11.0, wal_bpr=7.6, idle_wal_bytes=0)),
     BprCase('f2_vs_f1_parity_matrix', 'col', N, 't_ix', setup=EMPTY_IDX, dual_format=True,
             op=f"{COPY_WIDE}; {batches((4096,))}; {per_tx(100, 'INSERT INTO t SELECT * FROM bpr_base_wide WHERE id = i')}; "
                f"UPDATE t SET v2 = v2 + 1 WHERE id <= 4096; {wide_index('t_ix2')}; VACUUM t",

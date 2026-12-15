@@ -125,8 +125,8 @@ compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
 	return true;
 }
 
-MemoryContext
-sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked)
+static MemoryContext
+compress_sections_impl(SiftSecInput *secs, int nsec, bool allow_blocked, bool allow_f24_comp)
 {
 	const int	alg = sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
 	MemoryContext cx = NULL;
@@ -140,7 +140,9 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked)
 					len;
 		char	   *data;
 
-		if (!sift_section_allows_compress(sec->tag) || sec->fill != NULL ||
+		if (!sift_section_allows_compress(sec->tag) ||
+			(!allow_f24_comp && sec->tag == SEC_LOOKUP_DEPS) ||
+			sec->fill != NULL ||
 			(sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) ||
 			sec->len <= sizeof(SiftSecCompression) ||
 			!AllocSizeIsValid(sec->len) || sec->len > SIFT_SEC_DECOMP_MAX)
@@ -168,6 +170,12 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked)
 		sec->flags = (sec->flags & ~SIFT_SEC_FLAG_NO_CRC) | SIFT_SEC_FLAG_COMPRESSED;
 	}
 	return cx;
+}
+
+MemoryContext
+sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked)
+{
+	return compress_sections_impl(secs, nsec, allow_blocked, true);
 }
 
 static void
@@ -497,7 +505,8 @@ sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hd
 	}
 	if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1)
 	{
-		compressed = sift_part_compress_sections(secs, nsec, hdr_ver >= SIFT_PARTHDR_VERSION_2_3);
+		compressed = compress_sections_impl(secs, nsec, hdr_ver >= SIFT_PARTHDR_VERSION_2_3,
+											hdr_ver >= SIFT_PARTHDR_VERSION_2_4 && sift_format_version >= SIFT_F2_FMT_2_4);
 		for (int i = 0; i < nsec; i++)
 		{
 			if (secs[i].flags & SIFT_SEC_FLAG_COMPRESSED)

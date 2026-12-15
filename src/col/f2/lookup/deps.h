@@ -294,11 +294,6 @@ extern bool sift_lookup_deps_has_map(const SiftDerivedListPart *dlp, uint32 g, i
 extern bool sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint32 refs_len,
 								  struct SiftDerivedListCache *cache, uint32 spec_sig,
 								  SiftRdepBuilder *rdep, uint32 dst_slot, SiftGranDepsBuf *gbuf);
-extern bool sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
-								struct SiftDerivedListCache *cache, uint32 spec_sig,
-								SiftRdepBuilder *rdep, uint32 dst_slot,
-								SiftPartBuf *dst_refs, uint64 ref_cap,
-								SiftDerivedListRefSpan *slot_span);
 extern bool sift_lookup_deps_has_slot_refs(const SiftDerivedListPart *dlp, uint32 g);
 extern void sift_lookup_deps_note_written(Relation index, bool has_rdep);
 extern bool sift_lookup_rdep_dirty_granules(const SiftDerivedListPart *dlp, uint32 ng,

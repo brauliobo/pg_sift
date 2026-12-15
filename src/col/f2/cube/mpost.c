@@ -404,7 +404,7 @@ mpost_build_rdep(SiftMpostWriter *w, const SiftScopeSection *dsec, uint64 *rdep_
 	void	   *out;
 
 	*rdep_len_out = 0;
-	if (w->nparts == 0 || w->nblocks == 0)
+	if (w->nparts <= 1 || w->nblocks == 0)
 		return NULL;
 	sift_rdep_builder_init(&rdep, CurrentMemoryContext, max_bytes);
 	for (uint32 pi = 0; pi < w->nparts && !rdep.overflow; pi++)

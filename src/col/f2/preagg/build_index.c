@@ -587,6 +587,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 				{
 					batch_record.link.flags |= prior.rec.link.flags & SIFT_DERIVED_HAS_WHERE_EXC;
 					SIFT_PREAGG_STAT_ADD(summary_granules_reused, 1);
+					build->scanned_bytes += dir[g].data_len;
 					copied_rows += dir[g].nrows;
 				}
 				else

@@ -825,67 +825,6 @@ sift_deps_replay_refs(const SiftDerivedListPart *src, const char *refs_ptr, uint
 }
 
 bool
-sift_deps_copy_slot(const SiftDerivedListPart *src, uint32 g,
-					SiftDerivedListCache *cache, uint32 spec_sig,
-					SiftRdepBuilder *rdep, uint32 dst_slot,
-					SiftPartBuf *dst_refs, uint64 ref_cap,
-					SiftDerivedListRefSpan *slot_span)
-{
-	const char *refs_ptr = NULL;
-	uint32		refs_len = 0;
-	SiftGranDepsBuf gbuf = {0};
-	SiftDerivedGranDeps deps_hdr;
-	uint64		deps_bytes, total;
-
-	if (src->deps_v2_slots != NULL)
-	{
-		const SiftLookupDepsSlot *s = &src->deps_v2_slots[g];
-
-		if (s->refs_len == 0)
-			return true;
-		refs_ptr = src->deps_v2_data + s->refs_off;
-		refs_len = s->refs_len;
-	}
-	else if (src->refs != NULL && (src->hdr.flags & SIFT_DERIVED_LIST_DEPS) && src->refs[g].len >= sizeof(SiftDerivedGranDeps))
-	{
-		SiftDerivedGranDeps old_gd;
-		uint64		prefix;
-
-		memcpy(&old_gd, src->ref_data + src->refs[g].off, sizeof(old_gd));
-		prefix = sizeof(old_gd) + (uint64) old_gd.n_fks * sizeof(int64) + (uint64) old_gd.n_maps * sizeof(int64);
-		if (prefix >= src->refs[g].len)
-			return true;
-		refs_ptr = src->ref_data + src->refs[g].off + prefix;
-		refs_len = (uint32) (src->refs[g].len - prefix);
-	}
-	else
-		return true;
-
-	if (!sift_deps_replay_refs(src, refs_ptr, refs_len, cache, spec_sig, rdep, dst_slot, &gbuf))
-		goto fail;
-	deps_bytes = sift_gran_deps_finish(&gbuf, &deps_hdr);
-	total = deps_bytes + refs_len;
-	if (dst_refs->len + total <= ref_cap)
-	{
-		uint64		start = dst_refs->len;
-
-		sift_part_buf_append(dst_refs, &deps_hdr, sizeof(deps_hdr));
-		if (deps_hdr.n_fks > 0)
-			sift_part_buf_append(dst_refs, gbuf.fks, (uint64) deps_hdr.n_fks * sizeof(int64));
-		if (deps_hdr.n_maps > 0)
-			sift_part_buf_append(dst_refs, gbuf.maps, (uint64) deps_hdr.n_maps * sizeof(int64));
-		sift_part_buf_append(dst_refs, refs_ptr, refs_len);
-		*slot_span = (SiftDerivedListRefSpan) {(uint32) start, (uint32) total};
-	}
-fail:
-	if (gbuf.fks != NULL)
-		pfree(gbuf.fks);
-	if (gbuf.maps != NULL)
-		pfree(gbuf.maps);
-	return true;
-}
-
-bool
 sift_lookup_deps_has_slot_refs(const SiftDerivedListPart *dlp, uint32 g)
 {
 	if (dlp->deps_v2_slots != NULL)

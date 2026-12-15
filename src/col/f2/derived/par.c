@@ -584,6 +584,17 @@ derived_par_abort(Relation index, SiftParLeader *ldr, bool entered)
 		sift_par_end(ldr);
 }
 
+static int
+derived_refresh_max_workers(Relation heap, Relation index)
+{
+	int			rel_pw;
+
+	if (RELATION_IS_LOCAL(heap) || RELATION_IS_LOCAL(index))
+		return 0;
+	rel_pw = RelationGetParallelWorkers(heap, -1);
+	return rel_pw >= 0 ? Min(rel_pw, max_parallel_maintenance_workers) : max_parallel_maintenance_workers;
+}
+
 bool
 sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase *base, const IndexInfo *info,
 							const SiftDerivedSourcePart *parts, int n, const void *spec, SiftDerivedBuild *build)
@@ -594,9 +605,7 @@ sift_derived_parallel_build(Relation heap, Relation index, const SiftDerivedBase
 	const bool refresh = info == NULL;
 	const bool concurrent = !refresh && info->ii_Concurrent;
 	const SiftDerivedOps *ops = sift_derived_ops(index);
-	int         nworkers = refresh ?
-		((RELATION_IS_LOCAL(heap) || RELATION_IS_LOCAL(index)) ? 0 : max_parallel_maintenance_workers) :
-		info->ii_ParallelWorkers;
+	int         nworkers = refresh ? derived_refresh_max_workers(heap, index) : info->ii_ParallelWorkers;
 	const SiftPreaggIndexSpec *range_spec = NULL;
 	SiftParLeader *ldr;
 	SiftDerivedListBuildView *lookup_view = build->lookup_view;
@@ -800,7 +809,7 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 	const bool	part_preagg = preagg != NULL && preagg->granularity == SIFT_PREAGG_PART;
 	const bool	can_range_split = by_granule || part_preagg;
 	const int	n = dplan->nparts;
-	const int	max_workers = (RELATION_IS_LOCAL(heap) || RELATION_IS_LOCAL(index)) ? 0 : max_parallel_maintenance_workers;
+	const int	max_workers = derived_refresh_max_workers(heap, index);
 	enum { PART_CLEAN = 0, PART_DIRTY = 1, PART_DEFERRED = 2, PART_UNSETTLED_CARRY = 3, PART_LINEAGE = 4 };
 
 	if (max_workers < 1 || n == 0 || IsInParallelMode() || previous == NULL || previous->n == 0 ||

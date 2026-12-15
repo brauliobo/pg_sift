@@ -3343,13 +3343,13 @@ col/f2/agg/two_preagg_par.c	loop	batch_worker native_keys project_native reduce_
 col/f2/agg/two_preagg_par.c	loop*2	can_worker_reduce prep_gran release_gran
 col/f2/agg/two_preagg_par.c	loop*4	worker_reduce_gran
 col/f2/agg/two_preagg_par.c	loop*5	run_batch
-col/f2/agg/two_preagg_shared.c	allocate loop	two_preagg_shared_comp_get
+col/f2/agg/two_preagg_shared.c	allocate loop	two_preagg_shared_comp_get two_preagg_shared_read_gran
 col/f2/agg/two_preagg_shared.c	allocate*10 callback loop*8	sift_agg_unnest_two_level_multi
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*2	two_preagg_shared_dim_get two_preagg_shared_sel_get
 col/f2/agg/two_preagg_shared.c	allocate*3 loop*3	arm_whole_add two_preagg_shared_dist_get
 col/f2/agg/two_preagg_shared.c	callback	sift_agg_unnest_two_level
 col/f2/agg/two_preagg_shared.c	callback loop	shared_flush_all shared_try_granule
-col/f2/agg/two_preagg_shared.c	loop	arm_whole_done shared_probe_cohort shared_try_whole_part two_preagg_shared_attach_dims two_preagg_shared_read_gran
+col/f2/agg/two_preagg_shared.c	loop	arm_whole_done shared_probe_cohort shared_try_whole_part two_preagg_shared_attach_dims
 col/f2/agg/two_preagg_shared.c	loop*2	two_preagg_init_dist two_preagg_read_dist
 col/f2/agg/two_preagg_shared.c	loop*4	shared_probe_granule_cb
 col/f2/agg/two_preagg_shared.c	loop*5	shared_reset_cache
@@ -4503,7 +4503,7 @@ col/f2/part/read.c	loop read	read_streamed
 col/f2/part/read.c	loop*2	sift_part_slice_ranges
 col/f2/part/read.c	read	read_page
 col/f2/part/sec_comp.c	allocate	decode_one_block sift_part_decompress_section
-col/f2/part/sec_comp.c	allocate loop	sift_part_blocked_decompress_all sift_part_blocked_dir_open sift_part_blocked_read_slice sift_part_compress_sections
+col/f2/part/sec_comp.c	allocate loop	compress_sections_impl sift_part_blocked_decompress_all sift_part_blocked_dir_open sift_part_blocked_read_slice
 col/f2/part/sec_comp.c	allocate*2 loop	compress_section_blocked
 col/f2/part/sec_comp.c	allocate*2 loop*2	sift_part_check_blocked_section
 col/f2/part/sec_comp.c	loop*4	sift_part_prepare_sections
