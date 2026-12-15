@@ -915,55 +915,6 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 { return sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, NULL, granule_bytes); }
 
 void *
-sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
-						const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
-						uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 *len)
-{
-	SiftPartBuf out = {0}, packed[SIFT_PREAGG_MAX_CUBES] = {{0}};
-	uint32	   *wdir[SIFT_PREAGG_MAX_CUBES] = {0};
-	SiftPreaggSecHdr hdr = {.magic = SIFT_PREAGG_MAGIC,.version = SIFT_PREAGG_VERSION,.ncubes = (uint16) ncubes,.ngranules = ng,.flags = flags,.cubes_off = sizeof(SiftPreaggSecHdr)};
-	SiftPreaggCubeDesc cd[SIFT_PREAGG_MAX_CUBES];
-	uint64		at = sizeof(hdr) + (uint64) ncubes * sizeof(SiftPreaggCubeDesc);
-
-	for (int k = 0; k < ncubes; k++)
-	{
-		cd[k] = cube[k];
-		wdir[k] = palloc_array(uint32, (Size) ng + 1);
-		sift_preagg_cube_pack(&cd[k], ng, first[k], &cells[k], wdir[k], &packed[k]);
-		SIFT_INVARIANT(at <= PG_UINT32_MAX, "preagg granule directory offset fits 32 bits");
-		cd[k].gran_dir_off = (uint32) at;
-		at += MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
-		if (cd[k].nsketches != 0)
-			hdr.version = SIFT_PREAGG_SKETCH_VERSION;
-		at += cd[k].nsketches * sizeof(SiftPreaggSketchSpec);
-		cd[k].cells_off = at;
-		at += MAXALIGN(packed[k].len);
-	}
-	SIFT_INVARIANT(dist->len <= PG_UINT32_MAX, "preagg distinct stream fits 32 bits");
-	if (flags & SIFT_PAG_HAS_PACKED_DIST)
-		hdr.version = SIFT_PREAGG_PACKED_VERSION;
-	hdr.dist_off = dist->len > 0 ? at : 0;
-	sift_part_buf_reserve(&out, at + dist->len);
-	sift_part_buf_append(&out, &hdr, sizeof(hdr));
-	sift_part_buf_append(&out, cd, (uint64) ncubes * sizeof(SiftPreaggCubeDesc));
-	for (int k = 0; k < ncubes; k++)
-	{
-		sift_part_buf_append(&out, wdir[k], ((uint64) ng + 1) * sizeof(uint32));
-		sift_part_buf_pad8(&out);
-		if (cd[k].nsketches != 0)
-			sift_part_buf_append(&out, sketches[k], cd[k].nsketches * sizeof(SiftPreaggSketchSpec));
-		sift_part_buf_append(&out, packed[k].data, packed[k].len);
-		sift_part_buf_pad8(&out);
-		sift_part_buf_free(&packed[k]);
-		pfree(wdir[k]);
-	}
-	SIFT_INVARIANT(out.len == at, "preagg section offset matches written bytes");
-	sift_part_buf_append(&out, dist->data, dist->len);
-	*len = out.len;
-	return out.data;
-}
-
-void *
 sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len)
 { return sift_preagg_v2_finish_ng(b, b->ng, len); }
 

@@ -505,3 +505,9 @@ CREATE FUNCTION sift._test_f2_exec_late_stats(reset bool DEFAULT false, OUT payl
 	OUT map_dict_resolutions int8, OUT map_elem_value_decodes int8, OUT parent_detoasts int8,
 	OUT doc_rereads int8, OUT doc_reread_cache_hits int8) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_exec_late_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_preagg_soa_stats(reset bool DEFAULT false, OUT blocks_read int8,
+	OUT blocks_pruned int8, OUT stream_bytes_decoded int8, OUT svec_dict32_batches int8) RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_preagg_soa_stats' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_preagg_soa_info(index regclass, OUT sec_tag text, OUT version int4,
+	OUT total_blocks int8, OUT total_cells int8, OUT soa_bytes int8, OUT row_bytes int8) RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_test_f2_preagg_soa_info' LANGUAGE C STRICT;

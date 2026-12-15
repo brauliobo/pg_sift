@@ -182,10 +182,14 @@ sift_pcontrib_encode(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *mon
 					 StringInfo out)
 {
 	SiftScopePartContribBlobHdr hdr = {0};
+	SiftScopePartContribBounds bounds = {0};
+	const bool	has_bounds = sift_pcontrib_fill_bounds(months, days, 0, 0, &bounds);
 	const int	hdr_pos = out->len;
 	int			mark;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcontrib_encode_visits, count));
+	hdr.flags = has_bounds ? SIFT_PCONTRIB_FLAG_BOUNDS : 0;
 	appendBinaryStringInfo(out, (const char *) &hdr, sizeof(hdr));
+	if (has_bounds) appendBinaryStringInfo(out, (const char *) &bounds, sizeof(bounds));
 	if (all != NULL && all->row_count > 0)
 	{
 		uint64 mrows = 0;
@@ -229,7 +233,7 @@ sift_pcontrib_encode(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *mon
 		sift_l1_excl_write(excl_all, excl_months, excl_days != NULL ? excl_days : &empty_days, out);
 		hdr.excl_len = (uint32) (out->len - mark);
 	}
-	memcpy(out->data + hdr_pos, &hdr, sizeof(hdr));
+	sift_pcontrib_write_hdr(out, hdr_pos, &hdr, &bounds, has_bounds);
 }
 
 static void
@@ -320,7 +324,8 @@ sift_pcontrib_fold_blob(const char *bytes, uint32 len, SiftScopeShape shape,
 		return false;
 	sift_phase_visit(sift_resource_id(scope_refresh_part_local, pcontrib_fold_blob_visits, count));
 	memcpy(&hdr, bytes, sizeof(hdr));
-	if ((uint64) pos + hdr.all_len + hdr.months_len + hdr.days_len + hdr.excl_len != len)
+	pos = sift_pcontrib_hdr_size(&hdr);
+	if (len < pos || (uint64) pos + hdr.all_len + hdr.months_len + hdr.days_len + hdr.excl_len != len)
 		return false;
 	if (hdr.all_len > 0)
 	{

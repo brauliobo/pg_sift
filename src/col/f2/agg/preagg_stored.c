@@ -314,13 +314,51 @@ fold_derived(SiftAggPreagg *pa, const SiftDerivedRecord *record, const SiftF2Gra
 	}
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
-	sift_preagg_gran_read(pb->rel, pb->pp, pb->cube, g, &gran);
-	if (gran.ncells == 0)
+	{
+		bool		need_live = false;
+
+		if (parts != NULL)
+		{
+			for (int i = 0; i < count; i++)
+			{
+				const LivePart *p = &parts[i];
+
+				if (record->link.src_gen == SIFT_DERIVED_GLOBAL_GEN &&
+					!(p->record->link.flags & SIFT_DERIVED_GLOBAL_MEMBER))
+					continue;
+				if (p->tail != NULL &&
+					((p->record->link.flags & SIFT_DERIVED_BATCH_CD) != 0 ||
+					 p->tail->has_col_delta || p->pending != NULL ||
+					 !sift_preagg_dv_current(p->record, p->desc)))
+				{
+					need_live = true;
+					break;
+				}
+			}
+		}
+		else if (offer->gd != NULL && pa->stored.live &&
+				 (offer->patch != NULL || offer->pend_hit || offer->dead != NULL ||
+				  record->link.src_ndead != 0 || (record->link.flags & SIFT_DERIVED_BATCH_CD) != 0))
+			need_live = true;
+
+		if (!need_live && pb->pp->wire_layout == SIFT_PAG_WIRE_SOA)
+		{
+			SiftPreaggReadSpec rspec;
+
+			sift_agg_preagg_build_read_spec(pa, pb, &bound, true, &rspec);
+			sift_preagg_gran_read_projected(pb->rel, pb->pp, pb->cube, g, &rspec, &gran);
+		}
+		else
+			sift_preagg_gran_read(pb->rel, pb->pp, pb->cube, g, &gran);
+	}
+	if (gran.pruned_all)
+		done = true;
+	else if (gran.ncells == 0)
 	{
 		note_preagg_fallback(pa, SIFT_PREAGG_FB_EMPTY_CELLS);
 		done = false;
 	}
-	else if (!prepare_live(pa, &gran, offer, record, parts, count, &cost))
+	else if (gran.soa == NULL && !prepare_live(pa, &gran, offer, record, parts, count, &cost))
 	{
 		note_preagg_fallback(pa, SIFT_PREAGG_FB_LIVE_PREPARE_FAILED);
 		done = false;

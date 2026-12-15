@@ -19,6 +19,7 @@
 #include "col/hll.h"
 #include "col/kll.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/f2/stats.h"
 #include "col/f2/mstats.h"
 #include "col/granule/part/int.h"
@@ -481,7 +482,7 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 		memcpy(&ncells, sec + cd.gran_dir_off + (uint64) h.ngranules * sizeof(uint32), sizeof(ncells));
 		if (!words_ascend(sec, cd.gran_dir_off, (uint64) h.ngranules + 1, ncells))
 			return "the first cells of the granules of a cube do not ascend from 0";
-		if (layout != SIFT_PAG_WIRE_COMPACT)
+		if (!sift_pag_layout_is_byte_dir(layout))
 		{
 			const uint32 wsize = sift_pag_layout_wire_cell_size(&cd, layout);
 			const uint32 hdr_size = narrow ? (uint32) sizeof(SiftPreaggGroupHdrV2) : (uint32) sizeof(SiftPreaggGroupHdr);
@@ -512,7 +513,9 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 				memcpy(&g1, sec + cd.gran_dir_off + (uint64) (g + 1) * sizeof(uint32), sizeof(g1));
 				if (g0 == g1)
 					continue;
-				if (!sift_preagg_gran_unpack_into(&cd, sec + cd.cells_off + g0, g1 - g0, &unpacked, &gc))
+				if (layout == SIFT_PAG_WIRE_SOA ?
+					!sift_preagg_soa_gran_unpack_into(&cd, sec + cd.cells_off + g0, g1 - g0, &unpacked, &gc) :
+					!sift_preagg_gran_unpack_into(&cd, sec + cd.cells_off + g0, g1 - g0, &unpacked, &gc))
 				{
 					sift_part_buf_free(&unpacked);
 					return "the cells of a cube of the pre-aggregates are corrupt";

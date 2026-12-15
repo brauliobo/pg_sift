@@ -101,6 +101,8 @@ typedef struct SiftScopePartContribEntry
 	uint64		cube_off;
 } SiftScopePartContribEntry;
 
+#define SIFT_PCONTRIB_FLAG_BOUNDS	(UINT32_C(1) << 0)
+
 typedef struct SiftScopePartContribBlobHdr
 {
 	uint32		all_len;
@@ -110,6 +112,16 @@ typedef struct SiftScopePartContribBlobHdr
 	uint32		excl_len;
 	uint32		flags;
 } SiftScopePartContribBlobHdr;
+
+typedef struct SiftScopePartContribBounds
+{
+	int32		min_month;
+	int32		max_month;
+	int32		min_day;
+	int32		max_day;
+	uint32		sub_blocks;
+	uint32		sub_span_bytes;
+} SiftScopePartContribBounds;
 
 #define SIFT_PAIR_CKPT_V2_MAGIC		0x50434B32U
 #define SIFT_PAIR_CKPT_V2_VER		2
@@ -578,6 +590,7 @@ StaticAssertDecl(sizeof(SiftScopeDimDesc) == 24, "SiftScopeDimDesc size");
 StaticAssertDecl(sizeof(SiftScopePartContribHdr) == 16, "SiftScopePartContribHdr size");
 StaticAssertDecl(sizeof(SiftScopePartContribEntry) == 24, "SiftScopePartContribEntry size");
 StaticAssertDecl(sizeof(SiftScopePartContribBlobHdr) == 24, "SiftScopePartContribBlobHdr size");
+StaticAssertDecl(sizeof(SiftScopePartContribBounds) == 24, "SiftScopePartContribBounds size");
 StaticAssertDecl(sizeof(ScopeRootV3) == 64, "ScopeRootV3 size");
 StaticAssertDecl(offsetof(ScopeRootV3, magic) == 0, "ScopeRootV3.magic at offset 0");
 StaticAssertDecl(offsetof(ScopeRootV3, version) == 4, "ScopeRootV3.version at offset 4");

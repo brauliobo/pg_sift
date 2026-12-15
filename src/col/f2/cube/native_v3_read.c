@@ -10,7 +10,8 @@
 #include "col/f2/cube/part_contrib.h"
 
 typedef bool (*V3BlobCb) (const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
-						  const SiftScopePartContribBlobHdr *bh, void *arg);
+						  const SiftScopePartContribBlobHdr *bh, uint64 payload_off,
+						  const SiftScopePartContribBounds *bounds, void *arg);
 
 static void
 v3_merge_cube_acc(SiftScopeCubeAcc *dst, bool *have, const SiftScopeCubeAcc *src)
@@ -24,7 +25,9 @@ v3_merge_cube_acc(SiftScopeCubeAcc *dst, bool *have, const SiftScopeCubeAcc *src
 }
 
 static bool
-v3_foreach_key_blob(const SiftScopeMeta *m, uint32 key_ord, V3BlobCb cb, void *arg)
+v3_foreach_key_blob_bounds(const SiftScopeMeta *m, uint32 key_ord,
+						   bool filter_months, int32 lo_month, int32 hi_month,
+						   V3BlobCb cb, void *arg)
 {
 	ScopeKeyPartRouteHdr hdr;
 	uint32		lo = 0,
@@ -39,17 +42,38 @@ v3_foreach_key_blob(const SiftScopeMeta *m, uint32 key_ord, V3BlobCb cb, void *a
 	{
 		ScopeKeyPartEntry e;
 		SiftScopePartContribBlobHdr bh;
+		SiftScopePartContribBounds bounds;
+		const SiftScopePartContribBounds *bp = NULL;
+		uint32		hsize;
 
 		sift_scope_bytes_read(&m->key_part_route, hdr.entries_off + (uint64) i * sizeof(e), sizeof(e), &e);
 		if (e.cube_len < sizeof(bh) || !sift_scope_bytes_fit(&m->part_cubes, e.cube_off, e.cube_len))
 			return false;
 		sift_scope_bytes_read(&m->part_cubes, e.cube_off, sizeof(bh), &bh);
-		if ((uint64) sizeof(bh) + bh.all_len + bh.months_len + bh.days_len + bh.excl_len != e.cube_len)
+		hsize = sift_pcontrib_hdr_size(&bh);
+		if (e.cube_len < hsize ||
+			(uint64) hsize + bh.all_len + bh.months_len + bh.days_len + bh.excl_len != e.cube_len)
 			return false;
-		if (!cb(m, &e, &bh, arg))
+		if (bh.flags & SIFT_PCONTRIB_FLAG_BOUNDS)
+		{
+			sift_scope_bytes_read(&m->part_cubes, e.cube_off + sizeof(bh), sizeof(bounds), &bounds);
+			if (bounds.sub_span_bytes != bh.months_len + bh.days_len)
+				return false;
+			bp = &bounds;
+			if (filter_months && bounds.min_month <= bounds.max_month &&
+				(bounds.max_month < lo_month || bounds.min_month > hi_month))
+				continue;
+		}
+		if (!cb(m, &e, &bh, e.cube_off + hsize, bp, arg))
 			return false;
 	}
 	return true;
+}
+
+static bool
+v3_foreach_key_blob(const SiftScopeMeta *m, uint32 key_ord, V3BlobCb cb, void *arg)
+{
+	return v3_foreach_key_blob_bounds(m, key_ord, false, 0, 0, cb, arg);
 }
 
 static bool
@@ -101,15 +125,18 @@ typedef struct V3CubeCtx
 
 static bool
 v3_key_cube_cb(const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
-			   const SiftScopePartContribBlobHdr *bh, void *arg)
+			   const SiftScopePartContribBlobHdr *bh, uint64 payload_off,
+			   const SiftScopePartContribBounds *bounds, void *arg)
 {
 	V3CubeCtx  *ctx = arg;
 
+	(void) e;
+	(void) bounds;
 	if (!ctx->by_year && ctx->want == SIFT_SCOPE_NO_MONTH && bh->all_len > 0)
 	{
 		SiftScopeCubeAcc c;
 
-		if (!sift_scube_read_needs(&m->part_cubes, e->cube_off + sizeof(*bh), bh->all_len,
+		if (!sift_scube_read_needs(&m->part_cubes, payload_off, bh->all_len,
 								   ctx->distinct, ctx->dim_bins, &c))
 			return false;
 		v3_merge_cube_acc(ctx->out, &ctx->have, &c);
@@ -120,7 +147,7 @@ v3_key_cube_cb(const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
 		return true;
 	{
 		char	   *owned = NULL;
-		const char *mb = sift_scope_bytes_view(&m->part_cubes, e->cube_off + sizeof(*bh) + bh->all_len,
+		const char *mb = sift_scope_bytes_view(&m->part_cubes, payload_off + bh->all_len,
 											   bh->months_len, &owned);
 		const bool	ok = v3_blob_month_cube(mb, bh->months_len, bh->nmonths, ctx->want, ctx->by_year,
 											ctx->distinct, ctx->dim_bins, ctx->out, &ctx->have);
@@ -136,9 +163,10 @@ sift_v3_key_cube_needs(const SiftScopeMeta *m, uint32 key_ord, int32 month,
 					   bool distinct, bool dim_bins, SiftScopeCubeAcc *out)
 {
 	V3CubeCtx	ctx = {.want = month, .by_year = false, .distinct = distinct, .dim_bins = dim_bins, .out = out};
+	const bool	filt = month != SIFT_SCOPE_NO_MONTH;
 
 	sift_phase_visit(sift_resource_id(scope_native_v3, key_cube_merge_visits, count));
-	if (!v3_foreach_key_blob(m, key_ord, v3_key_cube_cb, &ctx))
+	if (!v3_foreach_key_blob_bounds(m, key_ord, filt, month, month, v3_key_cube_cb, &ctx))
 	{
 		if (ctx.have)
 			sift_scube_free(out);
@@ -152,8 +180,10 @@ sift_v3_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year,
 					  bool distinct, SiftScopeCubeAcc *out)
 {
 	V3CubeCtx	ctx = {.want = year, .by_year = true, .distinct = distinct, .dim_bins = true, .out = out};
+	const int32 lo_m = year * 12;
+	const int32 hi_m = lo_m + 11;
 
-	if (!v3_foreach_key_blob(m, key_ord, v3_key_cube_cb, &ctx))
+	if (!v3_foreach_key_blob_bounds(m, key_ord, true, lo_m, hi_m, v3_key_cube_cb, &ctx))
 	{
 		if (ctx.have)
 			sift_scube_free(out);
@@ -172,15 +202,18 @@ typedef struct V3ExclCtx
 
 static bool
 v3_excl_or_days_cb(const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
-				   const SiftScopePartContribBlobHdr *bh, void *arg)
+				   const SiftScopePartContribBlobHdr *bh, uint64 payload_off,
+				   const SiftScopePartContribBounds *bounds, void *arg)
 {
 	V3ExclCtx  *ctx = arg;
 
+	(void) e;
+	(void) bounds;
 	if (bh->excl_len == 0)
 		return true;
 	{
 		char	   *owned = NULL;
-		const uint64 off = e->cube_off + sizeof(*bh) + bh->all_len + bh->months_len + bh->days_len;
+		const uint64 off = payload_off + bh->all_len + bh->months_len + bh->days_len;
 		const char *eb = sift_scope_bytes_view(&m->part_cubes, off, bh->excl_len, &owned);
 		SiftScopeCubeAcc ea;
 		SiftScopeMonthTable em;
@@ -357,16 +390,19 @@ typedef struct V3MonthsCtx
 
 static bool
 v3_key_months_cb(const SiftScopeMeta *m, const ScopeKeyPartEntry *e,
-				 const SiftScopePartContribBlobHdr *bh, void *arg)
+				 const SiftScopePartContribBlobHdr *bh, uint64 payload_off,
+				 const SiftScopePartContribBounds *bounds, void *arg)
 {
 	V3MonthsCtx *ctx = arg;
 	char	   *owned = NULL;
 	const char *mb;
 	uint32		pos = 0;
 
+	(void) e;
+	(void) bounds;
 	if (bh->months_len == 0)
 		return true;
-	mb = sift_scope_bytes_view(&m->part_cubes, e->cube_off + sizeof(*bh) + bh->all_len, bh->months_len, &owned);
+	mb = sift_scope_bytes_view(&m->part_cubes, payload_off + bh->all_len, bh->months_len, &owned);
 	for (uint32 i = 0; i < bh->nmonths; i++)
 	{
 		int32		mid;

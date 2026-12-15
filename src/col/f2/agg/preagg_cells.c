@@ -572,6 +572,11 @@ sift_agg_preagg_fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2Gr
 	AggAcc	   *acc;
 	DistSet   **sets = NULL;
 
+	if (gran->pruned_all)
+		return true;
+	if (gran->soa != NULL)
+		return sift_agg_preagg_fold_soa(pa, pb, o, gran->soa);
+
 	if (need > pa->fold_cap)
 	{
 		MemoryContext owner = GetMemoryChunkContext(pa);

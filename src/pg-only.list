@@ -497,6 +497,7 @@ col/f2/agg/preagg_plan.c
 col/f2/agg/preagg_pred.c
 col/f2/agg/preagg_scope.c
 col/f2/agg/preagg_scope.h
+col/f2/agg/preagg_soa.c
 col/f2/agg/preagg_source.c
 col/f2/agg/preagg_source.h
 col/f2/agg/preagg_stored.c
@@ -1029,6 +1030,10 @@ col/f2/preagg/v2_compact.h
 col/f2/preagg/v2_compat.h
 col/f2/preagg/v2_int.h
 col/f2/preagg/v2_read.c
+col/f2/preagg/v2_soa.c
+col/f2/preagg/v2_soa.h
+col/f2/preagg/v2_soa_codec.c
+col/f2/preagg/v2_soa_pack.c
 col/f2/rdep.c
 col/f2/rdep.h
 col/f2/pred/membership.bounds.def

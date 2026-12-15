@@ -201,7 +201,7 @@ CREATE INDEX pag2_facts_wide ON pag2_facts USING sift_col (id, d1, d2, d3, d4, d
 SELECT pag2_rewrite('pag2_facts_wide', 8, 1) AS wide_ver;
  wide_ver 
 ----------
- v5
+ v8
 (1 row)
 
 SELECT count(*) AS wide_check_problems FROM sift.check('pag2_facts_wide');

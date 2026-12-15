@@ -29,6 +29,7 @@
  * On-disk wire versions for PAG2:
  *   v2..v4 (legacy): SiftPreaggCubeDescV2 (88 B, 4 dims / 8 meas / 4 dist) + SiftPreaggGroupHdrV2 (48 B, uint8 dim_null_mask), gran_dir holds cell indices.
  *   v5..v7 (compact widened): SiftPreaggCubeDesc (152 B, 16 dims / 16 meas / 8 dist) + compact variable-width cells (v2_compact.h), gran_dir holds byte offsets.
+ *   v8 (SoA columnar blocks): SiftPreaggCubeDesc (152 B) + adaptive 512..2048-cell SoA blocks with zone maps, per-stream codecs & CRC32C (v2_soa.h); tiny granules stay compact row.
  * Any future change to a persisted PAG2 struct size MUST bump the wire version and keep the legacy decoder intact.
  */
 #define SIFT_PREAGG_V2_VERSION		2
@@ -37,6 +38,7 @@
 #define SIFT_PREAGG_VERSION		5
 #define SIFT_PREAGG_SKETCH_VERSION	6
 #define SIFT_PREAGG_PACKED_VERSION	7
+#define SIFT_PREAGG_SOA_VERSION		8
 #define SIFT_PREAGG_MAX_CUBES	48
 #define SIFT_PREAGG_V2_MAX_DIMS	4
 #define SIFT_PREAGG_V2_MAX_MEAS	8
@@ -50,7 +52,7 @@
 static inline bool
 sift_preagg_version_ok(uint16 version)
 {
-	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_PACKED_VERSION;
+	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_SOA_VERSION;
 }
 
 static inline bool
@@ -276,7 +278,8 @@ typedef enum SiftPreaggWireLayout
 	SIFT_PAG_WIRE_INVALID = 0,
 	SIFT_PAG_WIRE_LEGACY_V2,	/* v2..v4 RC1..RC7: 88 B CubeDescV2 + 48 B GroupHdrV2 + cell-index gran_dir */
 	SIFT_PAG_WIRE_LEGACY_RC8,	/* v2..v4 RC8: 152 B CubeDesc + 144 B GroupHdr + cell-index gran_dir */
-	SIFT_PAG_WIRE_COMPACT		/* v5..v7 Format 2.4: 152 B CubeDesc + compact cells + byte-offset gran_dir */
+	SIFT_PAG_WIRE_COMPACT,		/* v5..v7 Format 2.4: 152 B CubeDesc + compact cells + byte-offset gran_dir */
+	SIFT_PAG_WIRE_SOA			/* v8 Format 2.4: 152 B CubeDesc + SoA columnar blocks + byte-offset gran_dir */
 } SiftPreaggWireLayout;
 
 static inline void
@@ -956,21 +959,26 @@ extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart
 
 extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
 
+struct SiftPreaggReadSpec;
+struct SiftPreaggSoaGran;
 typedef struct SiftPreaggGran
 {
 	uint32		ncells;
-	uint32		granule;		/* pp-local granule index read into cells */
-	void	   *cells;			/* ncells * sift_pag_cell_size cells; ncells 0: the cube left the granule out */
+	uint32		granule;
+	void	   *cells;
 	Relation	rel;
 	const SiftPreaggPart *pp;
 	MemoryContext cx;
-	SiftPartBuf dist;			/* modified distinct sets after subtraction (SIFT_PDIST_PATCHED) */
-	SiftPreaggSpan *span;		/* immutable refcounted span backing cells when non-NULL */
-	bool		borrowed;		/* true when cells points into SiftPreaggRead span buffer (read-only) */
+	SiftPartBuf dist;
+	SiftPreaggSpan *span;
+	bool		borrowed;
+	bool		pruned_all;
+	struct SiftPreaggSoaGran *soa;
 } SiftPreaggGran;
-
 extern void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out);
+extern void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+											const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
 
 #include "core/reads.h"
 

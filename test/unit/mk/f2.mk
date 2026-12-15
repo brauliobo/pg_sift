@@ -7,9 +7,10 @@ F2_TESTS = col/f2/check_blocks core/xid_cache core/f2/fsm_corrupt_pages core/f2/
 TESTS    += col/f2/preagg_join col/f2/preagg_buckets col/f2/prefetch_plan $(F2_TESTS)
 AUTOSTUB += $(F2_TESTS)
 PREAGG_SKETCH = col/f2/preagg/sketch.c col/hll.c col/kll.c
-PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c $(PREAGG_SKETCH)
+PREAGG_SOA = col/f2/preagg/v2_soa.c col/f2/preagg/v2_soa_pack.c col/f2/preagg/v2_soa_codec.c
+PREAGG_BUILD = col/f2/preagg/v2.c col/f2/preagg/engine.c col/f2/preagg/distinct.c $(PREAGG_SOA) $(PREAGG_SKETCH)
 
-LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
+LIB_col/f2/preagg_join = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c
 LIB_col/f2/preagg_buckets = col/f2/preagg/decl.c
 LIB_col/f2/prefetch_plan = col/f2/prefetch/prefetch.c
 LIB_col/f2/vis_snapshots = col/f2/del/delvec.c
@@ -82,12 +83,12 @@ LIB_col/f2/preagg/delta_fact = $(PREAGG_BUILD) col/f2/preagg/delta.c
 TESTS += col/f2/preagg/v2_dist_lazy
 AUTOSTUB += col/f2/preagg/v2_dist_lazy
 XFLAGS_col/f2/preagg/v2_dist_lazy = $(XFLAGS_BASE)
-LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/engine.c $(PREAGG_SKETCH)
+LIB_col/f2/preagg/v2_dist_lazy = col/f2/preagg/engine.c $(PREAGG_SOA) $(PREAGG_SKETCH)
 
 TESTS += col/f2/preagg/wire_compat
 AUTOSTUB += col/f2/preagg/wire_compat
 XFLAGS_col/f2/preagg/wire_compat = $(XFLAGS_BASE)
-LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c
+LIB_col/f2/preagg/wire_compat = col/f2/preagg/v2.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c col/f2/preagg/distinct.c col/f2/preagg/engine.c $(PREAGG_SKETCH) col/f2/check_aux.c col/granule/part/vers_codec.c col/compress.c
 
 TESTS += col/f2/build_regress
 AUTOSTUB += col/f2/build_regress
@@ -193,7 +194,7 @@ LIB_col/scope/journal_pending = core/cache_slot.c
 
 TESTS += col/f2/preagg/dist_values
 AUTOSTUB += col/f2/preagg/dist_values
-LIB_col/f2/preagg/dist_values = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
+LIB_col/f2/preagg/dist_values = core/par/arena.c col/f2/preagg/v2_read.c $(PREAGG_SOA) col/f2/preagg/decl.c
 
 TESTS += col/f2/preagg/elem_priority
 AUTOSTUB += col/f2/preagg/elem_priority

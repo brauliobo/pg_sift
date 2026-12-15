@@ -20,6 +20,18 @@ StaticAssertDecl(offsetof(SiftPreaggGroupHdrV2, keys) == 16, "SiftPreaggGroupHdr
 StaticAssertDecl(offsetof(SiftPreaggGroupHdr, dim_null_mask) == 8, "SiftPreaggGroupHdr.dim_null_mask at offset 8");
 StaticAssertDecl(offsetof(SiftPreaggGroupHdr, keys) == 16, "SiftPreaggGroupHdr.keys at offset 16");
 
+static inline bool
+sift_preagg_version_is_soa(uint16 version)
+{
+	return version == SIFT_PREAGG_SOA_VERSION;
+}
+
+static inline bool
+sift_pag_layout_is_byte_dir(SiftPreaggWireLayout layout)
+{
+	return layout == SIFT_PAG_WIRE_COMPACT || layout == SIFT_PAG_WIRE_SOA;
+}
+
 /*
  * Deterministic stride discriminator for PAG2 v2..v4:
  *   first_gran_dir_off == cubes_off + ncubes * 88  -> RC1..RC7 legacy (88 B CubeDescV2 + 48 B GroupHdrV2)
@@ -31,6 +43,8 @@ sift_preagg_wire_layout(const SiftPreaggSecHdr *hdr, uint32 first_gran_dir_off)
 {
 	if (!sift_preagg_version_ok(hdr->version) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES)
 		return SIFT_PAG_WIRE_INVALID;
+	if (sift_preagg_version_is_soa(hdr->version))
+		return SIFT_PAG_WIRE_SOA;
 	if (!sift_preagg_version_is_legacy(hdr->version))
 		return SIFT_PAG_WIRE_COMPACT;
 	if ((uint64) first_gran_dir_off == hdr->cubes_off + (uint64) hdr->ncubes * sizeof(SiftPreaggCubeDescV2))
@@ -52,6 +66,8 @@ sift_preagg_wire_layout_buf(const void *sec, uint64 slen)
 	if (hdr.magic != SIFT_PREAGG_MAGIC || !sift_preagg_version_ok(hdr.version) ||
 		hdr.ncubes < 1 || hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
 		return SIFT_PAG_WIRE_INVALID;
+	if (sift_preagg_version_is_soa(hdr.version))
+		return SIFT_PAG_WIRE_SOA;
 	if (!sift_preagg_version_is_legacy(hdr.version))
 		return SIFT_PAG_WIRE_COMPACT;
 	if (hdr.cubes_off > slen || slen - hdr.cubes_off < 8)
@@ -95,7 +111,7 @@ sift_pag_wire_cell_size(const SiftPreaggCubeDesc *c, uint16 version)
 static inline bool
 sift_pag_layout_gran_wire_ok(const SiftPreaggCubeDesc *c, SiftPreaggWireLayout layout, const uint32 *pf, uint32 g, uint64 slen)
 {
-	if (layout == SIFT_PAG_WIRE_COMPACT)
+	if (sift_pag_layout_is_byte_dir(layout))
 		return pf[g] <= pf[g + 1] && c->cells_off <= slen && (uint64) pf[g + 1] <= slen - c->cells_off;
 	return pf[g] <= pf[g + 1] && c->cells_off <= slen &&
 		(uint64) pf[g + 1] * sift_pag_layout_wire_cell_size(c, layout) <= slen - c->cells_off;
@@ -139,7 +155,7 @@ static inline void
 sift_pag_layout_gran_wire_range(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
 								const uint32 *pf, uint32 g, uint64 *from, uint64 *to)
 {
-	if (layout != SIFT_PAG_WIRE_COMPACT)
+	if (!sift_pag_layout_is_byte_dir(layout))
 	{
 		const uint32 wsize = sift_pag_layout_wire_cell_size(cd, layout);
 

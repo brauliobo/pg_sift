@@ -8,6 +8,7 @@
 #include "col/f2/preagg/sketch.h"
 #include "col/f2/preagg/distinct.h"
 #include "col/f2/preagg/v2_int.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "core/limits.h"
 #include "core/par/arena.h"
 #include "core/page_io.h"
@@ -114,7 +115,8 @@ sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, u
 		pp->wire_layout = sift_preagg_wire_layout(&pp->hdr, first_gdir);
 	}
 	else
-		pp->wire_layout = SIFT_PAG_WIRE_COMPACT;
+		pp->wire_layout = sift_preagg_version_is_soa(pp->hdr.version) ?
+			SIFT_PAG_WIRE_SOA : SIFT_PAG_WIRE_COMPACT;
 	check_places(rel, part, &pp->hdr, pp->wire_layout, len);
 	if (pp->wire_layout == SIFT_PAG_WIRE_LEGACY_V2)
 	{
@@ -171,13 +173,35 @@ check_granule_dir(Relation rel, const SiftPart *part, const SiftPreaggCubeDesc *
 SiftPreaggReadStats sift_preagg_read_stats;
 #endif
 
+static bool
+unpack_byte_gran(const SiftPreaggCubeDesc *cd, SiftPreaggWireLayout layout,
+				 const void *raw, uint64 wlen, const SiftPreaggReadSpec *spec,
+				 SiftPreaggGran *out)
+{
+	if (layout == SIFT_PAG_WIRE_SOA)
+	{
+		SiftPreaggSoaGran *soa = (spec != NULL && spec->soa_only) ? palloc0_object(SiftPreaggSoaGran) : NULL;
+
+		if (!sift_preagg_soa_gran_unpack_projected(cd, raw, wlen, spec, &out->cells, soa,
+												   &out->ncells, &out->pruned_all))
+			return false;
+		if (soa != NULL && out->ncells > 0 && out->cells == NULL)
+			out->soa = soa;
+		else if (soa != NULL)
+			pfree(soa);
+		return true;
+	}
+	return sift_preagg_gran_unpack(cd, raw, wlen, &out->cells, &out->ncells);
+}
+
 static void
-preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, bool borrow, SiftPreaggGran *out)
+preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+					  bool borrow, const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
 {
 	const SiftPreaggCubeDesc *cd;
 	SiftPreaggRead *r;
 	const SiftPreaggWireLayout layout = pp->wire_layout;
-	const bool	compact = layout == SIFT_PAG_WIRE_COMPACT;
+	const bool	byte_dir = sift_pag_layout_is_byte_dir(layout);
 	uint32		wsize, csize;
 	uint64		from, to, wlen, mlen;
 
@@ -199,9 +223,9 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	}
 	sift_pag_layout_gran_wire_range(cd, layout, r->dir, g, &from, &to);
 	wlen = to - from;
-	out->ncells = !compact ? r->dir[g + 1] - r->dir[g] : 0;
+	out->ncells = !byte_dir ? r->dir[g + 1] - r->dir[g] : 0;
 	mlen = (uint64) out->ncells * csize;
-	if (!AllocSizeIsValid(wlen) || (!compact && !AllocSizeIsValid(mlen)))
+	if (!AllocSizeIsValid(wlen) || (!byte_dir && !AllocSizeIsValid(mlen)))
 		CORRUPT(rel, pp->part, "the cells of a granule");
 	SIFT_PREAGG_RSTAT(gran_reads);
 	if (wlen == 0)
@@ -218,12 +242,12 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 
 		preagg_read(rel, pp, from, wlen, raw);
 		SIFT_PREAGG_RSTAT(cell_allocs);
-		if (!compact)
+		if (!byte_dir)
 		{
 			out->cells = palloc(mlen);
 			sift_preagg_layout_cells_unpack(cd, layout, raw, out->cells, out->ncells);
 		}
-		else if (!sift_preagg_gran_unpack(cd, raw, wlen, &out->cells, &out->ncells))
+		else if (!unpack_byte_gran(cd, layout, raw, wlen, spec, out))
 			CORRUPT(rel, pp->part, "the cells of a granule");
 		pfree(raw);
 		return;
@@ -241,7 +265,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		}
 		for (uint32 j = g + 2; j <= pp->hdr.ngranules; j++)
 		{
-			uint64		next = cd->cells_off + (!compact ? (uint64) r->dir[j] * wsize : (uint64) r->dir[j]);
+			uint64		next = cd->cells_off + (!byte_dir ? (uint64) r->dir[j] * wsize : (uint64) r->dir[j]);
 
 			if (next < end || next - from > PREAGG_SPAN_BYTES || next > pp->sec_len)
 				break;
@@ -252,25 +276,32 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		r->to = end;
 	}
 	SIFT_PREAGG_RSTAT(cell_allocs);
-	if (!compact)
+	if (!byte_dir)
 	{
 		out->cells = palloc(mlen);
 		sift_preagg_layout_cells_unpack(cd, layout, r->span->data + from - r->from, out->cells, out->ncells);
 	}
-	else if (!sift_preagg_gran_unpack(cd, r->span->data + from - r->from, wlen, &out->cells, &out->ncells))
+	else if (!unpack_byte_gran(cd, layout, r->span->data + from - r->from, wlen, spec, out))
 		CORRUPT(rel, pp->part, "the cells of a granule");
 }
 
 void
 sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
 {
-	preagg_gran_read_impl(rel, pp, cube, g, false, out);
+	preagg_gran_read_impl(rel, pp, cube, g, false, NULL, out);
 }
 
 void
 sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
 {
-	preagg_gran_read_impl(rel, pp, cube, g, true, out);
+	preagg_gran_read_impl(rel, pp, cube, g, true, NULL, out);
+}
+
+void
+sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+								const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
+{
+	preagg_gran_read_impl(rel, pp, cube, g, true, spec, out);
 }
 
 uint8 *
@@ -643,13 +674,18 @@ copy_cells(Relation rel, const SiftPart *part, const char *sec, uint64 slen, Sif
 
 	if (!sift_pag_layout_gran_wire_ok(cd, layout, pf, g, slen))
 		CORRUPT(rel, part, "the cells of a granule");
-	if (layout != SIFT_PAG_WIRE_COMPACT)
+	if (!sift_pag_layout_is_byte_dir(layout))
 	{
 		ncells = pf[g + 1] - pf[g];
 		sift_part_buf_reserve(cells, cbase + (uint64) ncells * size);
 		sift_preagg_layout_cells_unpack(cd, layout, sec + cd->cells_off + (uint64) pf[g] * wsize,
 										cells->data + cbase, ncells);
 		cells->len = cbase + (uint64) ncells * size;
+	}
+	else if (layout == SIFT_PAG_WIRE_SOA)
+	{
+		if (!sift_preagg_soa_gran_unpack_into(cd, sec + cd->cells_off + pf[g], pf[g + 1] - pf[g], cells, &ncells))
+			CORRUPT(rel, part, "the cells of a granule");
 	}
 	else if (!sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[g], pf[g + 1] - pf[g], cells, &ncells))
 		CORRUPT(rel, part, "the cells of a granule");

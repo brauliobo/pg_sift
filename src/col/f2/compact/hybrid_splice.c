@@ -9,6 +9,7 @@
 #include "col/f2/aux_budget.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/marks.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/f2/stats.h"
 #include "col/f2/mstats.h"
 #include "col/granule/int.h"
@@ -114,13 +115,19 @@ sift_hybrid_splice_cells(const SiftHybridCtx *hx, const SiftHybridCellSource *sr
 
 	if (layout == SIFT_PAG_WIRE_INVALID || !sift_pag_layout_gran_wire_ok(cd, layout, pf, src->granule, slen))
 		SIFT_SEG_CORRUPT(hx->rel, gen, "the cells of a granule");
-	if (layout != SIFT_PAG_WIRE_COMPACT)
+	if (!sift_pag_layout_is_byte_dir(layout))
 	{
 		ncells = pf[src->granule + 1] - pf[src->granule];
 		sift_part_buf_reserve(cells, cbase + (uint64) ncells * size);
 		sift_preagg_layout_cells_unpack(cd, layout, sec + cd->cells_off + (uint64) pf[src->granule] * wsize,
 										cells->data + cbase, ncells);
 		cells->len = cbase + (uint64) ncells * size;
+	}
+	else if (layout == SIFT_PAG_WIRE_SOA)
+	{
+		if (!sift_preagg_soa_gran_unpack_into(cd, sec + cd->cells_off + pf[src->granule],
+											  pf[src->granule + 1] - pf[src->granule], cells, &ncells))
+			SIFT_SEG_CORRUPT(hx->rel, gen, "the cells of a granule");
 	}
 	else if (!sift_preagg_gran_unpack_into(cd, sec + cd->cells_off + pf[src->granule],
 										   pf[src->granule + 1] - pf[src->granule], cells, &ncells))

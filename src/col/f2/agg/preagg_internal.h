@@ -15,6 +15,7 @@
 #include "col/f2/preagg/delta.h"
 #include "col/f2/preagg/family_meta.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/preagg/v2_soa.h"
 
 typedef enum AggSrc
 {
@@ -109,6 +110,10 @@ extern bool sift_agg_preagg_leaf_exact(const PartBind *pb, const SiftF2GranOffer
 extern bool sift_agg_preagg_bind_map(const SiftAggSpec *spec, const int *agg_leaf, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
 extern bool sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran);
 extern bool sift_agg_preagg_cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
+extern void sift_agg_preagg_build_read_spec(const SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o,
+											bool allow_soa_only, SiftPreaggReadSpec *spec);
+extern bool sift_agg_preagg_fold_soa(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o,
+									 const SiftPreaggSoaGran *soa);
 
 static inline uint32
 sift_agg_preagg_scope_cell_weight(const SiftScopeWeights *w, const SiftPreaggCubeDesc *cd,

@@ -939,10 +939,22 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	MemoryContextReset(pa->gcx);
 	old = MemoryContextSwitchTo(pa->gcx);
 	if (nexcl == 0 && o->patch == NULL)
-		sift_preagg_gran_read_view(o->rel, pb->pp, pb->cube, o->g, &gran);
+	{
+		if (pb->pp->wire_layout == SIFT_PAG_WIRE_SOA)
+		{
+			SiftPreaggReadSpec rspec;
+
+			sift_agg_preagg_build_read_spec(pa, pb, o, true, &rspec);
+			sift_preagg_gran_read_projected(o->rel, pb->pp, pb->cube, o->g, &rspec, &gran);
+		}
+		else
+			sift_preagg_gran_read_view(o->rel, pb->pp, pb->cube, o->g, &gran);
+	}
 	else
 		sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
-	if (gran.ncells == 0)
+	if (gran.pruned_all)
+		done = true;
+	else if (gran.ncells == 0)
 		sift_preagg_note_miss(&pa->misses, o->rel, "granule_skipped", false);
 	else if (!paths_exact(pa, pb, o))
 		sift_preagg_note_miss(&pa->misses, o->rel, "variant_overflow", false);

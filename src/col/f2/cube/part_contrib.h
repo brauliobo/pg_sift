@@ -99,6 +99,66 @@ extern uint64 sift_scope_node_part_id(const SiftScopeMeta *m, const SiftScopeL1N
 extern bool sift_u64_in_sorted(const uint64 *v, uint32 n, uint64 x);
 extern uint32 sift_u64_sort_dedup(uint64 *v, uint32 n);
 
+static inline uint32
+sift_pcontrib_hdr_size(const SiftScopePartContribBlobHdr *bh)
+{
+	return (uint32) sizeof(*bh) +
+		((bh->flags & SIFT_PCONTRIB_FLAG_BOUNDS) ? (uint32) sizeof(SiftScopePartContribBounds) : 0u);
+}
+
+static inline bool
+sift_pcontrib_fill_bounds(const SiftScopeMonthTable *months, const SiftScopeDayTable *days,
+						  uint32 months_len, uint32 days_len, SiftScopePartContribBounds *b)
+{
+	bool		have_m = false,
+				have_d = false;
+
+	*b = (SiftScopePartContribBounds) {
+		.min_month = PG_INT32_MAX, .max_month = PG_INT32_MIN,
+		.min_day = PG_INT32_MAX, .max_day = PG_INT32_MIN,
+		.sub_span_bytes = months_len + days_len
+	};
+	if (months != NULL)
+		for (uint32 i = 0; i < months->n; i++)
+			if (months->e[i].cube.row_count > 0)
+			{
+				const int32 mid = months->e[i].month_id;
+
+				if (!have_m || mid < b->min_month)
+					b->min_month = mid;
+				if (!have_m || mid > b->max_month)
+					b->max_month = mid;
+				have_m = true;
+				b->sub_blocks++;
+			}
+	if (days != NULL)
+		for (uint32 i = 0; i < days->n; i++)
+			if (days->e[i].row_count > 0)
+			{
+				const int32 did = days->e[i].day_id;
+
+				if (!have_d || did < b->min_day)
+					b->min_day = did;
+				if (!have_d || did > b->max_day)
+					b->max_day = did;
+				have_d = true;
+				b->sub_blocks++;
+			}
+	return have_m || have_d;
+}
+
+static inline void
+sift_pcontrib_write_hdr(StringInfo out, int hdr_pos, const SiftScopePartContribBlobHdr *hdr,
+						SiftScopePartContribBounds *bounds, bool has_bounds)
+{
+	memcpy(out->data + hdr_pos, hdr, sizeof(*hdr));
+	if (has_bounds)
+	{
+		bounds->sub_span_bytes = hdr->months_len + hdr->days_len;
+		memcpy(out->data + hdr_pos + sizeof(*hdr), bounds, sizeof(*bounds));
+	}
+}
+
 extern void sift_pcontrib_encode(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months,
 								 const SiftScopeDayTable *days, const SiftScopeCubeAcc *excl_all,
 								 const SiftScopeMonthTable *excl_months, const SiftScopeDayTable *excl_days,
