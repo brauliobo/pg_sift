@@ -4,6 +4,8 @@
 /* check-memory: allow-allocs every node here follows the expressions of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include <float.h>
+
 #include "access/stratnum.h"
 #include "access/transam.h"
 #include "catalog/namespace.h"
