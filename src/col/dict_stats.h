@@ -1,9 +1,9 @@
 /*
- * col/granule/dict_stats.h - test-only counters for dictionary-domain decoding
+ * col/dict_stats.h - test-only counters for dictionary-domain decoding
  * and execution (erased in release builds without SIFT_TESTING).
  */
-#ifndef SIFT_COL_GRANULE_DICT_STATS_H
-#define SIFT_COL_GRANULE_DICT_STATS_H
+#ifndef SIFT_COL_DICT_STATS_H
+#define SIFT_COL_DICT_STATS_H
 
 #include "core/host.h"
 
@@ -31,4 +31,4 @@ extern SiftExecDictStats sift_exec_dict_stats;
 
 #endif							/* SIFT_TESTING */
 
-#endif							/* SIFT_COL_GRANULE_DICT_STATS_H */
+#endif							/* SIFT_COL_DICT_STATS_H */

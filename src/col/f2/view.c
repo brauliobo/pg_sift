@@ -6,7 +6,7 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/view.h"
 #include "col/granule/cfilt/str_simd.h"
-#include "col/granule/dict_stats.h"
+#include "col/dict_stats.h"
 
 /* The rows of a leaf of a key of a document that hold a value of a JSON type it could not store: its value is the payload of their exception */
 void

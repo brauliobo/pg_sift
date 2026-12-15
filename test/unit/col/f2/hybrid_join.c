@@ -734,7 +734,7 @@ test_t3_9_h6b_t3_10_lazy_remap_vers_cursors(void)
 	hx.dp.ncols = 2;
 
 	/* Interleave pass-through granules: T3-9 requires og->rec == NULL (no full-part materialization) */
-	grans = interleave_side(&hx, items, NG, NULL, 0, &res, &ng_out);
+	grans = interleave_side(&hx, items, NG, NULL, 0, false, &res, &ng_out);
 	SIFT_CHECK(ng_out == NG);
 	for (uint32 g = 0; g < NG; g++)
 	{

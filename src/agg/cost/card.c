@@ -24,7 +24,6 @@
 #include "agg/safety.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
-#include "col/f2/mstats.h"
 #include "agg/join/join.h"
 #include "agg/qual/step.h"
 #include "agg/sip_scan.h"

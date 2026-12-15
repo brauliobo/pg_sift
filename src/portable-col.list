@@ -86,6 +86,8 @@ col/f2/key/plan.c
 col/f2/key/plan.h
 col/f2/scan/bridge_core.c
 col/f2/scan/bridge_core.h
+col/cfilt_stats.h
+col/dict_stats.h
 col/fsst.c
 col/fsst.h
 col/granule/cfilt/kern.c
@@ -93,7 +95,6 @@ col/granule/cfilt/kern.h
 col/granule/cfilt/simd.h
 col/granule/cfilt/simd_neon.c
 col/granule/cfilt/simd_x86.c
-col/granule/dict_stats.h
 col/hll.c
 col/hll.h
 col/kll.c

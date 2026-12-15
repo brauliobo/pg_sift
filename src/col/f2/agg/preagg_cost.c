@@ -480,9 +480,13 @@ read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation b
 		facts->definition = sift_preagg_index_prepare(heap, index, &binding, false);
 		facts->has_family_meta = false;
 		memset(&facts->family_meta, 0, sizeof(facts->family_meta));
-		if (facts->definition != NULL && (meta.common.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0)
+		if (facts->definition != NULL && (meta.common.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0 &&
+			(facts->definition->plan.ncubes > 1 || facts->definition->ncond_streams > 0))
 		{
+			const bool	is_global = facts->definition->granularity == SIFT_PREAGG_GLOBAL;
 			SiftDerivedLedger full_ledger;
+			uint32		total_parts = 0;
+			uint32		sampled = 0;
 
 			sift_derived_ledger_read(index, &meta, &full_ledger, false);
 			for (uint32 i = 0; full_ledger.records != NULL && i < meta.nderived_links; i++)
@@ -493,11 +497,29 @@ read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation b
 
 				if (rec->link.derived_gen == 0 || rec->part.header_blk == InvalidBlockNumber)
 					continue;
+				if (is_global && rec->link.src_gen != SIFT_DERIVED_GLOBAL_GEN)
+					continue;
+				total_parts++;
+				if (!is_global && sampled >= 4)
+					continue;
 				dpart = sift_part_open_desc(index, &rec->part, sift_derived_part_id(index));
 				if (dpart != NULL && sift_preagg_family_meta_read(index, dpart, &pm))
 				{
 					sift_preagg_family_meta_accum(&facts->family_meta, &pm);
 					facts->has_family_meta = true;
+					sampled++;
+				}
+			}
+			if (facts->has_family_meta && !is_global && sampled > 0 && total_parts > sampled)
+			{
+				const double scale = (double) total_parts / (double) sampled;
+
+				facts->family_meta.hdr.total_stream_bytes = (uint64) ((double) facts->family_meta.hdr.total_stream_bytes * scale);
+				for (uint16 k = 0; k < facts->family_meta.hdr.ncubes; k++)
+				{
+					facts->family_meta.cube[k].cell_count = (uint64) ((double) facts->family_meta.cube[k].cell_count * scale);
+					facts->family_meta.cube[k].stream_bytes = (uint64) ((double) facts->family_meta.cube[k].stream_bytes * scale);
+					facts->family_meta.cube[k].block_count = (uint32) ((double) facts->family_meta.cube[k].block_count * scale);
 				}
 			}
 		}
@@ -570,7 +592,7 @@ sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base
 	uncovered = Max(Max(0.0, rows - covered),
 					facts->base_rows > facts->linked_rows ? (double) (facts->base_rows - facts->linked_rows) : 0.0);
 	stale_boundary = facts->manifest_lag > 0
-		? Min(covered, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
+		? Min(covered * 0.25, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
 	est_bytes = (double) facts->bytes;
 	if (definition->plan.ncubes > 0)
 	{
@@ -654,6 +676,11 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 
 	if (!facts->ready || definition == NULL)
 		return cost;
+	if (spec->ext != NULL && definition->granularity != SIFT_PREAGG_GRANULE)
+	{
+		sift_agg_arm_candidate_refused("sift_preagg", &cand, AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index), true);
+		return cost;
+	}
 	scale_cube_stats(facts, definition, selectivity, can_prune, scaled);
 	if (bindable_quals(index, base, sift_f2_store_open(base), spec, definition, scaled,
 					   facts->has_family_meta ? &facts->family_meta : NULL,
@@ -666,7 +693,7 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 			? (double) (facts->base_rows - facts->linked_rows) * selectivity : 0.0;
 		const double uncovered = Max(Max(0.0, rows - covered), base_uncovered);
 		const double stale_boundary = facts->manifest_lag > 0
-			? Min(covered, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
+			? Min(covered * 0.25, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
 		const double hybrid_boundary = hybrid_used ? Min(covered * 0.25, (double) sift_f2_granule_rows()) : 0.0;
 		const double boundary = hybrid_boundary + stale_boundary;
 		const double est_bytes = (double) st->bytes;

@@ -10,7 +10,7 @@
  * on-disk format of pg_sift.
  */
 #include "col/codec/decode_int.h"
-#include "col/granule/dict_stats.h"
+#include "col/dict_stats.h"
 
 void
 sift_cc_set_ones(uint64 *bits, uint32 n)

@@ -140,6 +140,6 @@ sq_vt_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
 	SqVtab	   *vt = arg;
 
 	if (want_doc)
-		*doc = fetch_text(vt, sq_rowid(tid->blk, tid->off));
+		*doc = fetch_text(vt, sq_rowid(ItemPointerGetBlockNumberNoCheck(tid), ItemPointerGetOffsetNumberNoCheck(tid)));
 	return true;
 }

@@ -29,6 +29,7 @@ typedef enum SiftTblOp
 extern void sift_tbl_init(void);
 /* sift._tbl_rmgr_registered() boolean: whether this server registered the resource managers, which only a preloaded library does */
 extern bool sift_tbl_rmgr_active(void);
+extern bool sift_vm_rmgr_active(void);
 extern Datum sift_tbl_rmgr_registered(PG_FUNCTION_ARGS);
 /* True when changes to rel must be logged for decoding; 0A000 when they must but pg_sift is not preloaded */
 extern bool sift_tbl_check_publication(Relation rel);

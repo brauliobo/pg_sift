@@ -201,6 +201,7 @@ extern Buffer sift_dir_pin(Relation index);
 extern uint32 sift_dir_version_peek(Buffer dirbuf);
 /* sift_dir_read, or the copy this backend kept of the directory when block 1 is still at its version (core/f1/store/dirmemo.c): for a reader that opens the index for each statement; no lock of block 0 or 1 */
 extern SiftDirSnapshot *sift_dir_read_memo(Relation index);
+extern bool sift_dir_corpus_stats(Relation index, uint64 *ndocs, uint64 *sum_dl, uint64 *seg_bytes);
 /* The metapage of the index is written anew, in a truncated file whose directory versions start again: the copy kept of the directory before goes */
 extern void sift_dir_memo_drop(Relation index);
 

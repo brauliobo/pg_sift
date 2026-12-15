@@ -151,3 +151,19 @@ sift_dir_memo_drop(Relation index)
 	if (m)
 		memo_drop(m);
 }
+
+bool
+sift_dir_corpus_stats(Relation index, uint64 *ndocs, uint64 *sum_dl, uint64 *seg_bytes)
+{
+	SiftDirSnapshot *snap = sift_dir_read_memo(index);
+	uint64		bytes = 0;
+
+	if (snap == NULL || snap->meta.ndocs == 0 || snap->meta.sum_dl == 0)
+		return false;
+	for (int i = 0; i < snap->nsegs; i++)
+		bytes += snap->segs[i].bytes;
+	*ndocs = snap->meta.ndocs;
+	*sum_dl = snap->meta.sum_dl;
+	*seg_bytes = bytes;
+	return true;
+}

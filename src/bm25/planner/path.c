@@ -246,27 +246,22 @@ static double
 generic_query_sel(Oid indexoid, int nqueries)
 {
 	Relation	index;
-	SiftDirSnapshot *snap;
+	uint64		ndocs_u = 0,
+				sum_dl_u = 0,
+				seg_bytes = 0;
 	double		sel = UNKNOWN_QUERY_SEL;
 
 	index = index_open(indexoid, AccessShareLock);
-	snap = sift_dir_read_memo(index);
-	if (snap != NULL && snap->meta.ndocs > 0 && snap->meta.sum_dl > 0)
+	if (sift_dir_corpus_stats(index, &ndocs_u, &sum_dl_u, &seg_bytes))
 	{
-		const double ndocs = (double) snap->meta.ndocs;
-		const double sum_dl = (double) snap->meta.sum_dl;
+		const double ndocs = (double) ndocs_u;
+		const double sum_dl = (double) sum_dl_u;
 		const double avgdl = sum_dl / ndocs;
-		uint64		seg_bytes = 0;
+		const double bpt = seg_bytes > 0 ? (double) seg_bytes / sum_dl : 2.0;
+		const double bpt_scale = Max(0.5, Min(4.0, bpt / 2.0));
+		const double est_vocab = Max(16.0, 12.0 * sqrt(sum_dl) * bpt_scale);
 
-		for (int i = 0; i < snap->nsegs; i++)
-			seg_bytes += snap->segs[i].bytes;
-		{
-			const double bpt = seg_bytes > 0 ? (double) seg_bytes / sum_dl : 2.0;
-			const double bpt_scale = Max(0.5, Min(4.0, bpt / 2.0));
-			const double est_vocab = Max(16.0, 12.0 * sqrt(sum_dl) * bpt_scale);
-
-			sel = Max(0.01, Min(0.60, sqrt(avgdl / est_vocab) * 0.5));
-		}
+		sel = Max(0.01, Min(0.60, sqrt(avgdl / est_vocab) * 0.5));
 		for (int q = 1; q < nqueries; q++)
 			sel = Max(0.005, sel * sqrt(sel));
 	}

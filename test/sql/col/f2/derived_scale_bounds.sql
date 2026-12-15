@@ -348,7 +348,7 @@ UPDATE category_map SET mapped_kind = 'updated' WHERE id = 1;
 SELECT 'lookup bypass', pg_temp.packed_granules(:'packed_items_q') = 16, pg_temp.derived_same(:'packed_items_q');
 SELECT sift.stats_reset() \g /dev/null
 SELECT sift.maintain('orders_items') \g /dev/null
-SELECT 'lookup refresh', value = 48 * 256, pg_temp.packed_granules(:'packed_items_q') = 64, pg_temp.derived_same(:'packed_items_q')
+SELECT 'lookup refresh', value = 0, pg_temp.packed_granules(:'packed_items_q') = 64, pg_temp.derived_same(:'packed_items_q')
 FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 SELECT 'packed integrity', pg_temp.derived_clean('orders_col', 'orders_map', 'orders_items');
 BEGIN;

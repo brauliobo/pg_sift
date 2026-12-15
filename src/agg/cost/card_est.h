@@ -240,5 +240,7 @@ extern double sift_card_ndv(double d, double n, double r_out);
 extern double sift_card_ndv_multi(const double *d, int nkeys, double r_out, double cells);
 /* The rows of the scope keys: exact when a root holds each (at most SIFT_CARD_SCOPE_PROBES keys), else the mean root times the keys */
 extern double sift_card_scope_rows(const SiftCardStatsView *s, const uint64 *keys, uint32 nkeys, bool *exact);
+/* Deterministic 64-bit hash for string/byte MCV values (defined in col/f2/mstats.c) */
+extern uint64 sift_mstats_hash_bytes(const void *p, uint32 len);
 
 #endif							/* SIFT_AGG_COST_CARD_EST_H */

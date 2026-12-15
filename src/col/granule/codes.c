@@ -3,7 +3,7 @@
  */
 #include "core/host.h"
 
-#include "col/granule/dict_stats.h"
+#include "col/dict_stats.h"
 #include "col/granule/int.h"
 #include "core/damage.h"
 

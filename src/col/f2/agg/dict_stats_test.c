@@ -9,7 +9,7 @@
 
 #include "funcapi.h"
 
-#include "col/granule/dict_stats.h"
+#include "col/dict_stats.h"
 #include "core/sift.h"
 
 SiftExecDictStats sift_exec_dict_stats;

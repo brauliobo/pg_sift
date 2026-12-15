@@ -26,7 +26,7 @@
 #include "storage/ipc.h"
 #include "utils/wait_event.h"
 
-#include "col/granule/dict_stats.h"
+#include "col/dict_stats.h"
 #include "core/par/budget.h"
 #include "core/par/morsel.h"
 #include "agg/par/radix.h"

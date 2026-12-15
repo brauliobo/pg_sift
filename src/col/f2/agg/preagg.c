@@ -622,7 +622,8 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 		if (pinned < pb->pp->hdr.ncubes && bind_cube(pa, o, &pb->pp->cube[pinned], pb->pp->sketches[pinned], pb) >= 0)
 			best = pinned;
 	}
-	for (int k = 0; best < 0 && pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
+	if (best < 0 && pb->pp != NULL)
+		for (int k = 0; k < pb->pp->hdr.ncubes; k++)
 	{
 		const int	score = bind_cube(pa, o, &pb->pp->cube[k], pb->pp->sketches[k], pb);
 

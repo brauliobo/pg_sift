@@ -6,7 +6,7 @@
 #include "core/popcount.h"
 #include "core/cmp.h"
 #include "col/codec/decode_int.h"
-#include "col/granule/cfilt/kern.h"
+#include "col/cfilt_stats.h"
 
 static inline bool
 cc_blk_live(const uint64 *live, uint32 blk, uint32 n)

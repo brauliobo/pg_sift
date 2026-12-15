@@ -118,7 +118,7 @@ dense_of(void *arg)
 {
 	Dense	   *d = arg;
 
-	(void) numeric_dense(&d->cp, &d->c, d->dense);
+	(void) numeric_dense(&d->cp, &d->c, NULL, d->c.nnonnull, d->dense);
 }
 
 static void

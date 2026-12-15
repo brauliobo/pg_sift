@@ -127,7 +127,7 @@ raw_col_name(const Node *node)
 }
 
 static bool
-raw_const_to_term(const A_Const *c, const SiftColDef *col, SiftPreaggCondTerm *t)
+raw_const_to_term(A_Const *c, const SiftColDef *col, SiftPreaggCondTerm *t)
 {
 	if (c == NULL || c->isnull)
 		return false;
@@ -259,7 +259,7 @@ parse_raw_node(const Node *node, Relation heap, const int16 *att_leaf,
 			strVal(linitial(ae->name)) : NULL;
 		SiftPreaggCondOp op = ae->kind == AEXPR_OP ? op_from_name(opname) : 0;
 		const char *cname;
-		const A_Const *cst;
+		A_Const    *cst;
 		AttrNumber	att;
 		int			leaf;
 		SiftPreaggCondTerm t = {0};
@@ -267,10 +267,10 @@ parse_raw_node(const Node *node, Relation heap, const int16 *att_leaf,
 		if (op == 0 || ae->lexpr == NULL || ae->rexpr == NULL)
 			return false;
 		if ((cname = raw_col_name(ae->lexpr)) != NULL && IsA(ae->rexpr, A_Const))
-			cst = (const A_Const *) ae->rexpr;
+			cst = (A_Const *) ae->rexpr;
 		else if ((cname = raw_col_name(ae->rexpr)) != NULL && IsA(ae->lexpr, A_Const))
 		{
-			cst = (const A_Const *) ae->lexpr;
+			cst = (A_Const *) ae->lexpr;
 			op = flip_op(op);
 		}
 		else

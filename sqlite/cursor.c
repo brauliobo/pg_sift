@@ -169,7 +169,7 @@ ranked_next(SqCursor *c)
 	c->eof = !sift_rank_next(c->ranker, &tid, &score);
 	if (!c->eof)
 	{
-		c->rowid = sq_rowid(tid.blk, tid.off);
+		c->rowid = sq_rowid(ItemPointerGetBlockNumberNoCheck(&tid), ItemPointerGetOffsetNumberNoCheck(&tid));
 		c->score = score;
 	}
 }

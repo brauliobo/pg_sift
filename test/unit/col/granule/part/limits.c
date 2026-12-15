@@ -589,9 +589,8 @@ run_tids_head_none(void *arg)
 	for (int i = 0; i < NT; i++)
 		tid[i] = ((uint64) (10 + i / 4) << 16) | (1 + i % 4);
 	sift_sb_init(&s);
-	sift_tid_plan_begin(SIFT_TID_MODE_SEQ_DELTA, 0);
-	sift_chunk_put_tids(&s, tid, NT, &ref, &(SiftChunkOpts) {0});
-	sift_tid_plan_end(&mode, NULL);
+	sift_chunk_put_tids(&s, tid, NT, &ref, &(SiftChunkOpts) {.tier = SIFT_TIER_HOT_L0});
+	mode = ((const SiftTidBlockHeader *) s.data)->mode;
 	SIFT_CHECK(mode == SIFT_TID_MODE_SEQ_DELTA);
 	c.body = memcpy(palloc(s.len), s.data, s.len);
 	c.body_len = s.len;

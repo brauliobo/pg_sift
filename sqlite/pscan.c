@@ -167,7 +167,7 @@ rank_part(Scan *s, int idx)
 	{
 		if ((n & (n - 1)) == 0)
 			out = realloc(out, Max(2 * n, 16) * sizeof(SqHit));
-		out[n++] = (SqHit) {sq_rowid(tid.blk, tid.off), score};
+		out[n++] = (SqHit) {sq_rowid(ItemPointerGetBlockNumberNoCheck(&tid), ItemPointerGetOffsetNumberNoCheck(&tid)), score};
 	}
 	s->hits[idx] = out;
 	s->nhits[idx] = n;

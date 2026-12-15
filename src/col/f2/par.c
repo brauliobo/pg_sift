@@ -573,9 +573,9 @@ sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first,
 	SiftErrCtx	ctx;
 	SiftScanCacheStats *prev_cache = s->grans != NULL ? sift_cache_stats_push(&s->grans->cache) : NULL;
 
-	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	PG_TRY();
 	{
+		sift_errctx_push(&ctx, RelationGetRelid(rel));
 		px = morsel_px(rel, m, ref, snap);
 		if (ref->hdr.flags & SIFT_PAR_PART_L0_SLAB)
 			scan_slab(rel, s, sift_f2_rel(rel), schema, &e, ref->l0_head, px, snap);
@@ -591,12 +591,12 @@ sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first,
 			else if (s->grans != NULL)
 				s->grans->pruned_dict += n;
 		}
+		sift_errctx_pop(&ctx);
 	}
 	PG_FINALLY();
 	{
 		if (s->grans != NULL)
 			sift_cache_stats_pop(prev_cache);
-		sift_errctx_pop(&ctx);
 		MemoryContextSwitchTo(old);
 	}
 	PG_END_TRY();

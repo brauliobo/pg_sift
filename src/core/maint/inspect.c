@@ -15,7 +15,6 @@
 #include "utils/builtins.h"
 #include "utils/rel.h"
 
-#include "core/f2/vm_xlog.h"
 #include "core/inspect.h"
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"

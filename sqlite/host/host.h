@@ -386,17 +386,24 @@ typedef varlena text;
 #define SET_VARSIZE(p, len)		(((varlena *) (p))->vl_len_ = (len))
 extern text *cstring_to_text_with_len(const char *s, int len);
 
-/* ---------- ItemPointer (storage/itemptr.h): block and offset, no alignment games ---------- */
+/* ---------- ItemPointer (storage/itemptr.h): 6-byte, 2-byte aligned to match PostgreSQL ---------- */
 
 typedef struct ItemPointerData
 {
-	uint32		blk;
+	uint16		blk_hi;
+	uint16		blk_lo;
 	uint16		off;
 } ItemPointerData;
 
 typedef ItemPointerData *ItemPointer;
-#define ItemPointerSet(p, b, o)				((p)->blk = (b), (p)->off = (o))
-#define ItemPointerGetBlockNumberNoCheck(p)	((p)->blk)
+static inline void
+ItemPointerSet(ItemPointer p, BlockNumber b, OffsetNumber o)
+{
+	p->blk_hi = (uint16) (b >> 16);
+	p->blk_lo = (uint16) (b & 0xFFFFU);
+	p->off = o;
+}
+#define ItemPointerGetBlockNumberNoCheck(p)	(((BlockNumber) (p)->blk_hi << 16) | (BlockNumber) (p)->blk_lo)
 #define ItemPointerGetOffsetNumberNoCheck(p) ((p)->off)
 
 #define MaxHeapTuplesPerPage	291

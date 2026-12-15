@@ -19,7 +19,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/late_stats.h"
 #include "col/f2/agg/scan_int.h"
-#include "col/granule/dict_stats.h"
+#include "col/dict_stats.h"
 #include "col/shred/pg.h"
 #include "table/f2/blob.h"
 

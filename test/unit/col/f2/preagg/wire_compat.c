@@ -375,11 +375,11 @@ test_negative_guards(void)
 	SIFT_CHECK(!pgshim_try(open_it, &oa));
 	((SiftPreaggCubeDescV2 *) (sec + sizeof(SiftPreaggSecHdr)))->nsketches = 0;
 
-	/* Unsupported versions 1 and 8 must be rejected */
+	/* Unsupported versions 1 and 9 must be rejected */
 	((SiftPreaggSecHdr *) sec)->version = 1;
 	SIFT_CHECK(sift_aux_check(&aux, SEC_PREAGG, sec, slen) != NULL);
 	SIFT_CHECK(!pgshim_try(open_it, &oa));
-	((SiftPreaggSecHdr *) sec)->version = 8;
+	((SiftPreaggSecHdr *) sec)->version = 9;
 	SIFT_CHECK(sift_aux_check(&aux, SEC_PREAGG, sec, slen) != NULL);
 	SIFT_CHECK(!pgshim_try(open_it, &oa));
 	((SiftPreaggSecHdr *) sec)->version = SIFT_PREAGG_V2_VERSION;
