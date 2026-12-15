@@ -25,6 +25,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
+#include "core/float4.h"
 
 #define GSET_ARITH_MAX_ABS 1e100
 #define GSET_ARITH_MIN_NZ  1e-100
@@ -88,7 +89,7 @@ const_finite_double(const Node *n, double *val)
 		else if (c->consttype == INT8OID)
 			v = (double) DatumGetInt64(c->constvalue);
 		else if (c->consttype == FLOAT4OID)
-			v = (double) DatumGetFloat4(c->constvalue);
+			v = sift_f4_datum_wide(c->constvalue);
 		else if (c->consttype == FLOAT8OID)
 			v = DatumGetFloat8(c->constvalue);
 		else if (c->consttype == NUMERICOID)
