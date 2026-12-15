@@ -58,6 +58,16 @@ extern PGDLLIMPORT int sift_test_compact_delete;
  */
 #define SIFT_HOT_WINDOW_DAYS		30
 
+typedef enum SiftCompactFailReason
+{
+	SIFT_COMPACT_FAIL_NONE = 0,
+	SIFT_COMPACT_FAIL_LOCK_BUSY,
+	SIFT_COMPACT_FAIL_UNSETTLED_DV,
+	SIFT_COMPACT_FAIL_STALE_INPUT,
+	SIFT_COMPACT_FAIL_DELETE_RACE,
+	SIFT_COMPACT_FAIL_FOLD_CONFLICT
+} SiftCompactFailReason;
+
 typedef struct SiftCompactResult
 {
 	uint64		new_gen;		/* 0: no row was left, no part written */
@@ -76,6 +86,7 @@ typedef struct SiftCompactResult
 	int			nparts_in;
 	int			nparts_out;
 	bool		promoted;
+	SiftCompactFailReason fail_reason;
 } SiftCompactResult;
 
 /*
@@ -194,8 +205,19 @@ typedef struct SiftCompactChain
 	SiftCompactRanges *ranges;
 } SiftCompactChain;
 
-/* Whether the partitions hold SIFT_COMPACT_L0_MAX parts of level 0 together and one of them two to merge: each under the count that merges its own, they would otherwise wait
- * for ever, a read opening each one; one to a partition leaves nothing a compaction could merge */
+typedef struct SiftCompactL0Pressure
+{
+	uint64		total_l0;
+	uint32		npartitions;
+	uint32		max_part_l0;
+	uint32		partitions_with_pair;
+	uint64		target_part_id;
+	bool		aggregate_crowded;
+	bool		partition_pressured;
+} SiftCompactL0Pressure;
+
+/* Per-partition vs aggregate level-0 pressure diagnostics and target selection. */
+extern SiftCompactL0Pressure sift_compact_l0_pressure(const SiftPartitionEntry *entries, int n);
 extern uint64 sift_compact_pressure_target(const SiftPartitionEntry *entries, int n);
 extern bool sift_compact_l0_crowded_count(uint64 l0, uint32 n);
 extern bool sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n);

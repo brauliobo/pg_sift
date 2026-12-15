@@ -624,7 +624,7 @@ step_can_write(uint64 budget, uint64 bytes, bool indivisible, uint64 started, bo
 	const uint64 spent = sift_maint_step_bytes();
 
 	if (!step_accounting) return true;
-	if (step_write_deferred || spent >= budget) return false;
+	if (step_write_deferred || step_oversize_admitted || spent >= budget) return false;
 	if (bytes <= budget - spent) return true;
 	if (indivisible && !step_oversize_admitted && started == 0)
 	{

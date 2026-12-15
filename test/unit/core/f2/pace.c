@@ -136,11 +136,24 @@ test_cluster_wal_bucket(void)
 	SIFT_CHECK(wal_reserve(&wal_bucket, 3000000, 131072, 1024) == 3000000);
 }
 
+static void
+test_unified_pace_deadline(void)
+{
+	/* Zero delay honors 0 sleep when WAL is within budget. */
+	SIFT_CHECK(sift_f2_pace_deadline_us(1000000, 900000, 4, 0) == 1000000);
+	/* Zero delay still respects WAL reservation deadline. */
+	SIFT_CHECK(sift_f2_pace_deadline_us(1000000, 1050000, 4, 0) == 1050000);
+	/* Positive delay and WAL reservation unify via max, never summed. */
+	SIFT_CHECK(sift_f2_pace_deadline_us(1000000, 1050000, 3, 10) == 1050000);
+	SIFT_CHECK(sift_f2_pace_deadline_us(1000000, 1020000, 3, 10) == 1030000);
+}
+
 int
 main(void)
 {
 	test_slots_are_stored_after_a_release_fence();
 	test_a_copy_has_no_torn_sample();
 	test_cluster_wal_bucket();
+	test_unified_pace_deadline();
 	return sift_check_summary();
 }

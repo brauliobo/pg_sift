@@ -106,6 +106,14 @@ sift_f2_pace_units(uint64 *acc, uint64 npages)
 	return units;
 }
 
+uint64
+sift_f2_pace_deadline_us(uint64 now_us, uint64 wal_due_us, uint32 units, int delay_ms)
+{
+	uint64		page_due = delay_ms > 0 ? now_us + (uint64) units * (uint64) delay_ms * 1000 : now_us;
+
+	return Max(Max(now_us, wal_due_us), page_due);
+}
+
 /* The shared deadline carries at most one batch of idle credit. */
 static uint64
 wal_reserve(pg_atomic_uint64 *bucket, uint64 now, uint64 bytes, int kbps)
@@ -229,39 +237,6 @@ reload_pending(void)
 	}
 }
 
-static void
-wal_pace(void)
-{
-	SiftMaintShmem *m;
-	uint64		bytes = pgWalUsage.wal_bytes - wal_base;
-	uint64		due;
-	int64		wait;
-	instr_time now;
-
-	wal_base = pgWalUsage.wal_bytes;
-	if (bytes == 0)
-		return;
-	m = sift_maint_table();
-	if (m == NULL)
-		return;
-	INSTR_TIME_SET_CURRENT(now);
-	due = wal_reserve(sift_pacer_wal_bucket(m), INSTR_TIME_GET_MICROSEC(now), bytes, sift_pacer_wal_rate_kbps());
-	if ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) <= 0 || sift_maint_step_lock_waiter())
-		return;
-	sift_maint_waiting_pace(true);
-	do
-	{
-		const int64 slice = sift_maint_step_active() ? 100 : 1000;
-
-		sift_wait(SIFT_WAIT_MAINT_PACE, Min((wait + 999) / 1000, slice));
-		reload_pending();
-		if (sift_maint_step_lock_waiter())
-			break;
-		INSTR_TIME_SET_CURRENT(now);
-	} while ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) > 0);
-	sift_maint_waiting_pace(false);
-}
-
 static uint64 charged;
 static uint32 owed;
 
@@ -287,7 +262,15 @@ sift_f2_pace_reset(void)
 void
 sift_f2_pace_pay(void)
 {
-	SiftPacerTier tier;
+	SiftMaintShmem *m;
+	uint64		wal_bytes;
+	uint32		units;
+	instr_time	now;
+	uint64		now_us,
+				wal_due = 0,
+				due;
+	int			delay_ms = 0;
+	int64		wait;
 
 	if (!pace_active() || sift_part_lock_held())
 		return;
@@ -298,18 +281,42 @@ sift_f2_pace_pay(void)
 		return;
 	}
 	sift_f2_pace_begin();
-	wal_pace();
-	tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() : SIFT_TIER_P2;
-	for (; owed > 0; owed--)
+	wal_bytes = pgWalUsage.wal_bytes - wal_base;
+	wal_base = pgWalUsage.wal_bytes;
+	units = owed;
+	owed = 0;
+	if (wal_bytes == 0 && units == 0)
+		return;
+	INSTR_TIME_SET_CURRENT(now);
+	now_us = INSTR_TIME_GET_MICROSEC(now);
+	if (wal_bytes > 0 && (m = sift_maint_table()) != NULL)
+		wal_due = wal_reserve(sift_pacer_wal_bucket(m), now_us, wal_bytes, sift_pacer_wal_rate_kbps());
+	if (units > 0)
 	{
+		SiftPacerTier tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() : SIFT_TIER_P2;
+
+		delay_ms = sift_pacer_pause_ms(tier, InvalidOid);
+#ifdef SIFT_TESTING
+		if (delay_ms > 0)
+			for (uint32 i = 0; i < units; i++)
+				elog(LOG, "sift test: throttle nap");
+#endif
+	}
+	due = sift_f2_pace_deadline_us(now_us, wal_due, units, delay_ms);
+	if ((wait = (int64) due - (int64) now_us) <= 0 || sift_maint_step_lock_waiter())
+		return;
+	sift_maint_waiting_pace(true);
+	do
+	{
+		const int64 slice = sift_maint_step_active() ? 100 : 1000;
+
+		sift_wait(SIFT_WAIT_MAINT_PACE, Min((wait + 999) / 1000, slice));
 		reload_pending();
 		if (sift_maint_step_lock_waiter())
-		{
-			owed = 0;
 			break;
-		}
-		sift_pacer_pause(tier, InvalidOid);
-	}
+		INSTR_TIME_SET_CURRENT(now);
+	} while ((wait = (int64) due - (int64) INSTR_TIME_GET_MICROSEC(now)) > 0);
+	sift_maint_waiting_pace(false);
 }
 
 void

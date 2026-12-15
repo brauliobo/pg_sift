@@ -49,7 +49,7 @@ END $$;
 SELECT part_gen AS original FROM sift._test_f2_parts('facts_col', 1, NULL) WHERE level = 2 \gset
 SELECT 'components', count(*) = 4 FROM sift._test_f2_parts('facts_col', 1, NULL) WHERE level = 1;
 SELECT sift._test_f2_compact_step('facts_col', 1, 2) AS step \gset
-SELECT 'local_cost', count(*) = 2 AND bool_or(part_gen = :original AND level = 2)
+SELECT 'local_cost', count(*) = 3 AND count(*) FILTER (WHERE level = 2) = 2 AND bool_or(part_gen = :original AND level = 2)
 FROM sift._test_f2_parts('facts_col', 1, NULL);
 SELECT 'rows', count(*) = 17944 AND count(*) FILTER (WHERE entity_id > 20000) = 5400 FROM facts;
 DROP TABLE facts;

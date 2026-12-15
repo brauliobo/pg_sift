@@ -676,10 +676,10 @@ sift_pacer_reset_options(void)
 	worker_bucket = NULL;
 }
 
-void
-sift_pacer_pause(SiftPacerTier tier, Oid rel)
+int
+sift_pacer_pause_ms(SiftPacerTier tier, Oid rel)
 {
-	const int delay = worker_delay < 0 ? sift_maintenance_cost_delay : worker_delay;
+	const int	delay = worker_delay < 0 ? sift_maintenance_cost_delay : worker_delay;
 	SiftPacerTelemetry *t = telemetry();
 	SiftPaceDecision d = current_for_db(t, MyDatabaseId, false);
 	int			ms;
@@ -690,7 +690,16 @@ sift_pacer_pause(SiftPacerTier tier, Oid rel)
 
 	if (ms < 0)
 		ms = sift_pacer_delay_ms(&d, SIFT_TIER_P1, delay);
-	ms = Max(ms, 2);
+	return Max(ms, 0);
+}
+
+void
+sift_pacer_pause(SiftPacerTier tier, Oid rel)
+{
+	int			ms = sift_pacer_pause_ms(tier, rel);
+
+	if (ms <= 0)
+		return;
 #ifdef SIFT_TESTING
 	elog(LOG, "sift test: throttle nap");	/* maint_cost_delay counts the naps of the worker: they follow from the pages it wrote, not from the clock */
 #endif

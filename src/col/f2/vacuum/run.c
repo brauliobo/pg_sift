@@ -440,7 +440,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		sift_maint_stage(SIFT_PHASE_WRITE, k, ngroups);
 		bool ok = sift_f2_vac_compact_group(rel, spec, e, groups[k].gens, groups[k].n, action, groups[k].keep_level, keep_dead, scoped, horizon, cut, cx, &res, progress);
 		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
-		if (!ok && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
+		if (!ok && res.fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
 			SiftPartitionEntry fresh;
 
@@ -455,10 +455,21 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 					ok = sift_f2_vac_compact_group(rel, spec, &fresh, clean, nclean, rewrite, false, keep_dead, scoped, horizon, cut, cx, &res, progress);
 			}
 		}
-		if (!ok && paced != NULL)
-			sift_maint_skip(SIFT_SKIP_UNSETTLED_DV);
 		if (!ok)
-			r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
+		{
+			if (res.fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV)
+			{
+				if (paced != NULL)
+					sift_maint_skip(SIFT_SKIP_UNSETTLED_DV);
+				r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
+			}
+			else
+			{
+				if (paced != NULL)
+					sift_maint_skip(SIFT_SKIP_LOCK_BUSY);
+				r = SIFT_MSTEP_BUSY;
+			}
+		}
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
 		MemoryContextReset(cx);

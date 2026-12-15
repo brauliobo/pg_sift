@@ -858,7 +858,10 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, action, false, keep_level, keep_dead, &hc,
 					   fold, slack, &run->derived, res, &rel_ext, &nrel, mem, &run->out, &run->nout, &did_join,
 					   need_bridge ? &run->fold_buf : NULL, &granules_preserved, &did_fold, need_lineage ? &run->draft : NULL))
+	{
+		res->fail_reason = SIFT_COMPACT_FAIL_UNSETTLED_DV;
 		return false;
+	}
 	sift_derived_list_view_end(&run->derived);
 	SiftPartDesc *out = run->out;
 	int			nout = run->nout;
@@ -869,13 +872,12 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (sift_test_compact_delete > 0) sift_compact_test_delete_meanwhile(rel, part_id, key_lo, &in[0].d, spec);
 #endif
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
-	if (any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) goto abandon;
+	if (any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join)) LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), run->lineage_locked = true;
 	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
 	run->part_locked = true;
 	parts = sift_manifest_find_entry(rel, part_id, key_lo, &entry) ? sift_manifest_read_parts(rel, &entry, &nparts) : NULL;
-	if (parts != NULL)
-		sift_part_gen_idx_init(&by_gen, parts, nparts);
+	if (parts != NULL) sift_part_gen_idx_init(&by_gen, parts, nparts);
 	for (int i = 0; i < ngens && parts != NULL; i++)
 	{
 		const SiftPartDesc *now_d = sift_part_gen_idx_find(&by_gen, gens[i]);
@@ -893,24 +895,22 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 			MemoryContextDelete(vector_cx);
 			in[i].d = *now_d;
 		}
-		else
-			in[i].d = *now_d;
+		else in[i].d = *now_d;
 	}
 	sift_part_gen_idx_free(&by_gen);
 	if (keep_dead && !did_join && parts != NULL && nout > 0)
 		for (int i = 0; i < ngens; i++)
 			sift_compact_collect_settled_dead(rel, part_id, &in[i].d, in[i].ngranules, in[i].grows, in[i].dead.settled,
 											  fold != NULL ? sift_compact_fold->row_tids : NULL, fold, &delta);
-	if (parts == NULL || (delta.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &delta, out, nout)))
-		goto abandon;
+	if (parts == NULL) { res->fail_reason = SIFT_COMPACT_FAIL_STALE_INPUT; goto abandon; }
+	if (delta.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &delta, out, nout)) { res->fail_reason = SIFT_COMPACT_FAIL_DELETE_RACE; goto abandon; }
 	res->promoted = nout > 0;
 	for (int i = 0; i < ngens; i++)
 	{
 		res->promoted = res->promoted && out[0].level > in[i].d.level;
 		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel);
 	}
-	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
-		goto abandon;
+	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped)) { res->fail_reason = SIFT_COMPACT_FAIL_FOLD_CONFLICT; goto abandon; }
 	e.nadd = nout; e.add_parts = out; e.release = rel_ext; e.nrelease = nrel; e.committed = &run->committed;
 	res->nparts_out = nout;
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
@@ -919,8 +919,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		sift_f2s_lineage_attach_run(rel, part_id, &run->draft, (const char *) &in[0].d, sizeof(in[0]), ngens, out, nout,
 									granules_preserved, res->dead_dropped, res->aborted_dropped, did_fold, need_bridge ? &run->fold_buf : NULL,
 									&run->lineage, &e, &rel_ext, &nrel);
-		if (need_bridge)
-			run->bridge_slot = sift_f2s_bridge_begin(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, out, nout);
+		if (need_bridge) run->bridge_slot = sift_f2s_bridge_begin(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, out, nout);
 	}
 	sift_manifest_commit(rel, &e); sift_transform_commit(rel, &run->lineage.xform);
 	SIFT_CRASH_POINT_IF(fold != NULL, f2_col_delta_fold_post_p2);
@@ -929,8 +928,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 abandon:
 	run->nout = 0;
 	sift_f2s_lineage_abort(rel, &run->lineage);
-	if (fold != NULL)
-		sift_compact_fold->finish(fold, false, InterruptHoldoffCount);
+	if (fold != NULL) sift_compact_fold->finish(fold, false, InterruptHoldoffCount);
 	sift_compact_release_outputs(rel, part_id, out, nout);
 	return false;
 }
@@ -976,6 +974,8 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 				sift_derived_request_for_base(rel);
 			}
 		}
+		else
+			res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY;
 	}
 	PG_CATCH();
 	{

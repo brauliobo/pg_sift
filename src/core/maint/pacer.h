@@ -109,6 +109,7 @@ extern bool sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel);
 
 /* A worker paid for 16 pages of I/O: sleeps what the load asks, under the wait event SiftMaintenancePace */
 extern void sift_pacer_reset_options(void);
+extern int	sift_pacer_pause_ms(SiftPacerTier tier, Oid rel);
 extern void sift_pacer_pause(SiftPacerTier tier, Oid rel);
 
 /* The writes of the steps of this worker are paced as its tier says and keep to sift.maintenance_wal_rate; a process that is no paced worker is left alone */

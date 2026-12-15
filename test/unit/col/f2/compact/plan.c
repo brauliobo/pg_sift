@@ -824,6 +824,76 @@ test_background_rewrite_cost(void)
 	SIFT_CHECKF(ng > 0 && levels_in(&ps, g, 2) == 0, "unrelated L1 bytes paid for L2");
 }
 
+static void
+test_component_local_promotion(void)
+{
+	Parts		ps = {0};
+	SiftCompactChain chain = {.mode = SIFT_COMPACT_BACKGROUND,.defer_l2_tiered = true};
+	SiftCompactCut cut = SIFT_COMPACT_HOT_CUT(0);
+	int			ng;
+
+	/* Component A: 2 small L1 overlapping 32 MB L2 (must stay at L1); Component B: 2 L1 overlapping 4 MB L2 (size-balanced -> promotes). */
+	add_part(&ps, 2, 32 * MB, 0, 10);
+	add_part(&ps, 1, 1 * MB, 1, 5);
+	add_part(&ps, 1, 1 * MB, 6, 9);
+	add_part(&ps, 2, 4 * MB, 100, 120);
+	add_part(&ps, 1, 2 * MB, 101, 110);
+	add_part(&ps, 1, 2 * MB, 111, 119);
+	const SiftCompactGroup *g = sift_compact_plan_chained_cut(ps.d, ps.n, BUDGET, &cut, &chain, &ng);
+
+	SIFT_CHECKF(ng == 2, "expected 2 groups (1 promoted, 1 keep_level), got %d", ng);
+	if (ng == 2)
+	{
+		SIFT_CHECK(!g[0].keep_level && levels_in(&ps, &g[0], 1) == 2 && levels_in(&ps, &g[0], 2) == 1);
+		SIFT_CHECK(g[1].keep_level && levels_in(&ps, &g[1], 1) == 2 && levels_in(&ps, &g[1], 2) == 0);
+	}
+}
+
+static void
+test_tiered_read_amp_score(void)
+{
+	const int	nc = 14;
+	SiftPartDesc parts[14] = {0};
+	const SiftPartDesc *cands[14];
+	const SiftPartDesc *out[14];
+	int			idx[14];
+	bool		taken[14] = {0};
+
+	/* 6 parts of 1 MB (saved=5, sum=6 MB -> 0.833/MB) vs 8 parts of 2 MB (saved=7, sum=16 MB -> 0.4375/MB) */
+	for (int i = 0; i < 6; i++)
+		parts[i] = (SiftPartDesc) {.part_gen = i + 1,.level = 2,.nbytes = 1 * MB,.flags = SIFT_PART_FLAG_BUILT};
+	for (int i = 6; i < 14; i++)
+		parts[i] = (SiftPartDesc) {.part_gen = i + 1,.level = 2,.nbytes = 8 * MB,.flags = SIFT_PART_FLAG_BUILT};
+	for (int i = 0; i < nc; i++)
+	{
+		cands[i] = &parts[nc - 1 - i];	/* unsorted input */
+		idx[i] = nc - 1 - i;
+	}
+	int			picked = sift_compact_pick_tiered(cands, idx, nc, BUDGET, taken, out);
+
+	SIFT_CHECKF(picked == 6 && out[0]->nbytes == 1 * MB, "expected 6 x 1MB tier, got %d", picked);
+}
+
+static void
+test_l0_pressure_diagnostics(void)
+{
+	SiftPartitionEntry single[2] = {
+		{.part_id = 1,.l0_count = SIFT_COMPACT_L0_FANOUT,.total_bytes = MB,.nparts = SIFT_COMPACT_L0_FANOUT},
+		{.part_id = 2,.l0_count = 0,.total_bytes = MB,.nparts = 1},
+	};
+	SiftCompactL0Pressure p1 = sift_compact_l0_pressure(single, 2);
+
+	SIFT_CHECK(p1.partition_pressured && !p1.aggregate_crowded && p1.max_part_l0 == SIFT_COMPACT_L0_FANOUT && p1.target_part_id == 0);
+
+	SiftPartitionEntry spread[12] = {0};
+
+	for (int i = 0; i < 12; i++)
+		spread[i] = (SiftPartitionEntry) {.part_id = i + 1,.l0_count = 2,.total_bytes = (i + 1) * MB,.nparts = 2};
+	SiftCompactL0Pressure p2 = sift_compact_l0_pressure(spread, 12);
+
+	SIFT_CHECK(!p2.partition_pressured && p2.aggregate_crowded && p2.total_l0 == 24 && p2.partitions_with_pair == 12 && p2.target_part_id == 1);
+}
+
 int
 main(void)
 {
@@ -854,5 +924,8 @@ main(void)
 	test_light_plan_triggers();
 	test_light_rewrite_triggers();
 	test_light_excludes_tiered_l2();
+	test_component_local_promotion();
+	test_tiered_read_amp_score();
+	test_l0_pressure_diagnostics();
 	return sift_check_summary();
 }

@@ -50,6 +50,8 @@ extern bool sift_horizon_wraparound_urgent(TransactionId next, TransactionId old
 
 /* The units of SIFT_F2_PACE_UNIT_PAGES that npages more pages complete, acc being the pages charged since the last of them */
 extern uint32 sift_f2_pace_units(uint64 *acc, uint64 npages);
+/* Unified absolute pacing deadline (microseconds) combining WAL reservation and page-delay units. */
+extern uint64 sift_f2_pace_deadline_us(uint64 now_us, uint64 wal_due_us, uint32 units, int delay_ms);
 
 #ifndef SIFT_S49_STANDALONE
 #include "utils/rel.h"

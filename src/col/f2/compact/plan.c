@@ -546,27 +546,23 @@ l2_dead_bytes_due(const SiftPartDesc *part)
 }
 
 static void
-attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken,
-				   const SiftPartDesc **at, int *n, uint64 budget, const EpochFilter *ef,
-				   const SiftPartDesc *rewrite, SiftCompactMode mode, SiftCompactRanges *ranges, bool *keep_level)
+attach_l2_overlaps(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, bool cold, bool *taken,
+				   const SiftPartDesc **at, int n, uint64 budget, const EpochFilter *ef,
+				   const SiftPartDesc *rewrite, SiftCompactMode mode, SiftCompactRanges *ranges, bool all, Strays *sx)
 {
 	sift_phase_visit(sift_resource_id(col_compact_plan, attach_l2_overlaps_visits, count));
 	bool		keyed = true,
-				have_trange = false,
-				protected_overlap = false;
+				have_trange = false;
 	int64		tmin = PG_INT64_MAX,
 				tmax = PG_INT64_MIN;
-	uint64		grp_bytes = 0,
-				ov_bytes = 0;
 	int			nov = 0;
 	int			share = mode == SIFT_COMPACT_FOREGROUND ? SIFT_COMPACT_L2_SHARE : SIFT_COMPACT_L2_BG_SHARE;
 
-	if (*n == 0)
+	if (n == 0)
 		return;
-	for (int i = 0; i < *n; i++)
+	for (int i = 0; i < n; i++)
 	{
 		keyed &= part_keyed(at[i]);
-		grp_bytes += at[i]->nbytes;
 		if (sift_part_has_time(at[i], 0))
 		{
 			have_trange = true;
@@ -574,62 +570,100 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 			tmax = Max(tmax, at[i]->time_max[0]);
 		}
 	}
-	qsort(at, *n, sizeof(*at), by_key_lo);
-	const uint8 **ends = palloc_array(const uint8 *, *n);
+	qsort(at, n, sizeof(*at), by_key_lo);
+	const uint8 **ends = palloc_array(const uint8 *, n);
 	const bool	indexed = ef && ef->items->pure;
 
-	index_ends(at, ends, 0, *n);
+	index_ends(at, ends, 0, n);
 	for (int j = 0; keyed && j < (indexed ? ef->nl2 : nparts); j++)
 	{
 		int			i = indexed ? ef->l2[j].index : j;
 
 		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) && part_keyed(&parts[i]) &&
-			l2_overlap_epoch_ok(ef, &parts[i], have_trange, tmin, tmax) && overlaps_group(ranges, &parts[i], at, ends, 0, *n))
-		{
-			if (cold && mode != SIFT_COMPACT_FOREGROUND && !l2_dead_bytes_due(&parts[i]))
-				protected_overlap = true;
-			ov_bytes += parts[i].nbytes;
-			at[*n + nov++] = &parts[i];
-		}
+			l2_overlap_epoch_ok(ef, &parts[i], have_trange, tmin, tmax) && overlaps_group(ranges, &parts[i], at, ends, 0, n))
+			at[n + nov++] = &parts[i];
 	}
-
 	pfree(ends);
-	*keep_level = protected_overlap || (nov && (mode == SIFT_COMPACT_LIGHT || grp_bytes + ov_bytes > budget));
-	if (nov)
+	if (nov == 0)
 	{
-		int total = *n + nov;
+		int			fit = fit_smallest(at, n, budget, 1);
 
-		qsort(at, total, sizeof(*at), by_key_lo);
-		for (int i = 0, end; i < total && !*keep_level; i = end)
+		for (int i = fit; i < n; i++)
+			taken[at[i] - parts] = false;
+		if (fit > 0)
+			add_group_ex(out, ngroups, cap, at, fit, false, false, sx)->drain_l1 = all && fit >= 2;
+		return;
+	}
+	const int	total = n + nov;
+	const SiftPartDesc **kept = palloc_array(const SiftPartDesc *, n);
+	int			nkept = 0;
+	bool		rewrite_kept = false;
+
+	qsort(at, total, sizeof(*at), by_key_lo);
+	for (int i = 0, end; i < total; i = end)
+	{
+		uint64		l1_bytes = 0,
+					l2_bytes = 0;
+		bool		protected = false;
+		int			nl2 = 0;
+
+		end = component_end(at, i, total);
+		for (int k = i; k < end; k++)
+			if (at[k]->level == 1)
+				l1_bytes += at[k]->nbytes;
+			else
+			{
+				nl2++;
+				l2_bytes += at[k]->nbytes;
+				if (cold && mode != SIFT_COMPACT_FOREGROUND && !l2_dead_bytes_due(at[k]))
+					protected = true;
+			}
+		if (nl2 > 0 && (protected || mode == SIFT_COMPACT_LIGHT || l1_bytes + l2_bytes > budget || l2_bytes > l1_bytes * share))
 		{
-			end = component_end(at, i, total);
-			grp_bytes = ov_bytes = 0;
 			for (int k = i; k < end; k++)
 				if (at[k]->level == 1)
-					grp_bytes += at[k]->nbytes;
-				else
-					ov_bytes += at[k]->nbytes;
-			*keep_level = ov_bytes > grp_bytes * share;
+				{
+					kept[nkept++] = at[k];
+					rewrite_kept |= at[k] == rewrite;
+				}
 		}
-		*n = 0;
-		for (int i = 0; i < total; i++)
-			if (at[i]->level == 1 || !*keep_level)
-			{
-				taken[at[i] - parts] = true;
-				at[(*n)++] = at[i];
-			}
+		else
+		{
+			int			clen = end - i,
+						fit;
+
+			for (int k = i; k < end; k++)
+				taken[at[k] - parts] = true;
+			qsort(at + i, clen, sizeof(*at), by_size);
+			fit = fit_budget(at + i, clen, budget, 1);
+			for (int k = fit; k < clen; k++)
+				taken[at[i + k] - parts] = false;
+			if (fit > 0)
+				add_group_ex(out, ngroups, cap, at + i, fit, false, false, sx)->drain_l1 = all && fit >= 2;
+		}
 	}
-	qsort(at, *n, sizeof(*at), by_size);
-	if (!*keep_level || fit_budget(at, *n, budget, 1) >= 2)
-		return;
-	for (int i = 0; i < *n; i++)
-		taken[at[i] - parts] = false;
-	*n = 0;
-	if (*keep_level && rewrite != NULL)
+	if (nkept > 0)
 	{
-		taken[rewrite - parts] = true;
-		at[(*n)++] = rewrite;
+		int			fit = fit_smallest(kept, nkept, budget, 1);
+
+		if (fit >= 2)
+		{
+			for (int i = fit; i < nkept; i++)
+				taken[kept[i] - parts] = false;
+			add_group_ex(out, ngroups, cap, kept, fit, false, true, sx)->drain_l1 = all;
+		}
+		else
+		{
+			for (int i = 0; i < nkept; i++)
+				taken[kept[i] - parts] = false;
+			if (rewrite_kept && rewrite != NULL)
+			{
+				taken[rewrite - parts] = true;
+				add_group_ex(out, ngroups, cap, &rewrite, 1, false, true, sx)->drain_l1 = false;
+			}
+		}
 	}
+	pfree(kept);
 }
 
 static bool
@@ -712,7 +746,6 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 				n = 0;
 	uint64		level_bytes = 0;
 	bool		all = false;
-	bool		keep_level = false;
 	const SiftPartDesc *rewrite = NULL;
 
 	if (!rewrites && !dead_only && level == SIFT_MAX_PART_LEVEL && plan_overlap(out, ngroups, cap, parts, nparts, cold, at, budget, ef, taken, chain))
@@ -758,14 +791,13 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	if (n > 0)
 	{
 		if (!rewrites && level == 1)
-		{
-			attach_l2_overlaps(parts, nparts, cold, taken, at, &n, budget, ef, rewrite, mode, chain != NULL ? chain->ranges : NULL, &keep_level);
-			n = fit_budget(at, n, budget, 1);
-		}
+			attach_l2_overlaps(out, ngroups, cap, parts, nparts, cold, taken, at, n, budget, ef, rewrite, mode, chain != NULL ? chain->ranges : NULL, all, sx);
 		else
+		{
 			n = fit_smallest(at, n, budget, 1);
-		if (n > 0)
-			add_group_ex(out, ngroups, cap, at, n, false, keep_level, sx)->drain_l1 = level == 1 && all && n >= 2;
+			if (n > 0)
+				add_group_ex(out, ngroups, cap, at, n, false, false, sx)->drain_l1 = false;
+		}
 	}
 	if (!dead_only)
 	{
