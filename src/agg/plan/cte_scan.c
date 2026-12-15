@@ -3,8 +3,10 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/memutils.h"
@@ -18,6 +20,7 @@
 #include "agg/plan/cte_scope.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
+#include "core/limits.h"
 
 typedef struct NamedCte
 {
@@ -378,4 +381,281 @@ sift_cte_move_readers(Query *q)
 	hash_destroy(w.names);
 	list_free(q->cteList);
 	q->cteList = kept;
+}
+
+static bool
+expensive_non_agg_body(const Query *body)
+{
+	int			nrels = 0;
+
+	if (body->commandType != CMD_SELECT || body->rowMarks != NIL ||
+		body->setOperations != NULL || body->hasModifyingCTE || body->hasRowSecurity ||
+		body->hasAggs || body->groupClause != NIL || body->groupingSets != NIL)
+		return false;
+	if (body->hasSubLinks)
+		return true;
+	foreach_node(RangeTblEntry, rte, body->rtable)
+	{
+		if (rte->lateral || rte->rtekind == RTE_FUNCTION || rte->rtekind == RTE_TABLEFUNC)
+			return true;
+		if (rte->rtekind != RTE_JOIN)
+			nrels++;
+	}
+	return nrels > 1;
+}
+
+static bool
+lateral_candidate_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		Query	   *q = castNode(Query, n);
+
+		foreach_node(CommonTableExpr, cte, q->cteList)
+			if (!cte->cterecursive && cte->ctematerialized == CTEMaterializeNever &&
+				cte->cterefcount > 1 && IsA(cte->ctequery, Query) &&
+				expensive_non_agg_body((const Query *) cte->ctequery))
+				return true;
+		return query_tree_walker(q, lateral_candidate_walker, cx, 0);
+	}
+	return expression_tree_walker(n, lateral_candidate_walker, cx);
+}
+
+bool
+sift_cte_has_lateral_share_candidate(const Query *q)
+{
+	return lateral_candidate_walker((Node *) unconstify(Query *, q), NULL);
+}
+
+static bool
+lateral_body_unsafe_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		Query	   *q = castNode(Query, n);
+
+		if (q->commandType != CMD_SELECT || q->rowMarks != NIL ||
+			q->hasModifyingCTE || q->hasRowSecurity)
+			return true;
+		return query_tree_walker(q, lateral_body_unsafe_walker, cx, QTW_EXAMINE_RTES_BEFORE);
+	}
+	if (IsA(n, RangeTblEntry))
+	{
+		const RangeTblEntry *rte = (const RangeTblEntry *) n;
+
+		return rte->security_barrier || rte->securityQuals != NIL;
+	}
+	return expression_tree_walker(n, lateral_body_unsafe_walker, cx);
+}
+
+static bool
+cte_targetlist_may_raise(const Query *body)
+{
+	Query		no_quals = *body;
+
+	no_quals.jointree = NULL;
+	return agg_query_expr_may_raise(&no_quals, (Node *) body->targetList);
+}
+
+static bool uncond_whole_reader(const Query *q, const Query *owner, const CommonTableExpr *cte,
+								List **outer, List **visited, uint64 *steps, uint64 max_steps);
+
+static bool
+uncond_whole_setop(const Node *node, const Query *q, const Query *owner, const CommonTableExpr *cte,
+				   List **outer, List **visited, uint64 *steps, uint64 max_steps)
+{
+	if (node == NULL || *steps >= max_steps)
+		return false;
+	if (IsA(node, SetOperationStmt))
+	{
+		const SetOperationStmt *op = (const SetOperationStmt *) node;
+
+		if (op->op != SETOP_UNION || !op->all)
+			return false;
+		return uncond_whole_setop(op->larg, q, owner, cte, outer, visited, steps, max_steps) ||
+			uncond_whole_setop(op->rarg, q, owner, cte, outer, visited, steps, max_steps);
+	}
+	if (IsA(node, RangeTblRef))
+	{
+		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) node)->rtindex, q->rtable);
+
+		if (rte->rtekind == RTE_SUBQUERY && !rte->security_barrier && rte->securityQuals == NIL)
+			return uncond_whole_reader(rte->subquery, owner, cte, outer, visited, steps, max_steps);
+	}
+	return false;
+}
+
+static bool
+uncond_whole_reader(const Query *q, const Query *owner, const CommonTableExpr *cte,
+					List **outer, List **visited, uint64 *steps, uint64 max_steps)
+{
+	bool		found = false;
+
+	check_stack_depth();
+	if (q == NULL || *steps >= max_steps ||
+		q->commandType != CMD_SELECT || q->limitCount != NULL || q->limitOffset != NULL ||
+		list_member_ptr(*visited, q))
+		return false;
+	(*steps)++;
+	*visited = lappend(*visited, unconstify(Query *, q));
+	*outer = lappend(*outer, unconstify(Query *, q));
+
+	if (q->setOperations != NULL)
+	{
+		if (q->jointree == NULL || q->jointree->quals == NULL)
+			found = uncond_whole_setop(q->setOperations, q, owner, cte, outer, visited, steps, max_steps);
+	}
+	else if (q->jointree != NULL && q->jointree->quals == NULL &&
+			 list_length(q->jointree->fromlist) == 1 &&
+			 IsA(linitial(q->jointree->fromlist), RangeTblRef))
+	{
+		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) linitial(q->jointree->fromlist))->rtindex,
+											q->rtable);
+
+		if (!rte->security_barrier && rte->securityQuals == NIL)
+		{
+			if (rte->rtekind == RTE_CTE && !rte->self_reference)
+			{
+				const int	at = list_length(*outer) - 1 - (int) rte->ctelevelsup;
+
+				if (at >= 0)
+				{
+					const Query *ref_owner = list_nth_node(Query, *outer, at);
+
+					if (ref_owner == owner && strcmp(rte->ctename, cte->ctename) == 0)
+						found = true;
+					else
+					{
+						foreach_node(CommonTableExpr, ref, ref_owner->cteList)
+						{
+							if (strcmp(ref->ctename, rte->ctename) == 0)
+							{
+								if (!ref->cterecursive && IsA(ref->ctequery, Query))
+								{
+									List	   *sub_outer = list_copy_head(*outer, at + 1);
+
+									found = uncond_whole_reader((const Query *) ref->ctequery,
+																owner, cte, &sub_outer, visited, steps, max_steps);
+									list_free(sub_outer);
+								}
+								break;
+							}
+						}
+					}
+				}
+			}
+			else if (rte->rtekind == RTE_SUBQUERY)
+				found = uncond_whole_reader(rte->subquery, owner, cte, outer, visited, steps, max_steps);
+		}
+	}
+
+	*outer = list_delete_last(*outer);
+	return found;
+}
+
+bool
+sift_cte_lateral_share_eligible(const CommonTableExpr *cte, const Query *owner, const Query *top,
+								const CteRead *read)
+{
+	const Query *body;
+
+	if (cte->cterecursive || cte->ctematerialized != CTEMaterializeNever ||
+		cte->cterefcount <= 1 || !IsA(cte->ctequery, Query))
+		return false;
+	body = (const Query *) cte->ctequery;
+	if (!expensive_non_agg_body(body) || !sift_cte_inlined(cte) ||
+		lateral_body_unsafe_walker((Node *) unconstify(Query *, body), NULL) ||
+		contain_volatile_functions((Node *) body))
+		return false;
+	if (read->raises || read->raises_below)
+	{
+		List	   *outer = NIL;
+		List	   *visited = NIL;
+		uint64		steps = 0;
+		const uint64 max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);
+		bool		covered;
+
+		if (cte_targetlist_may_raise(body))
+			return false;
+		covered = uncond_whole_reader(top, owner, cte, &outer, &visited, &steps, max_steps);
+		list_free(outer);
+		list_free(visited);
+		if (!covered)
+			return false;
+	}
+	return true;
+}
+
+typedef struct CteShareCostCx
+{
+	const PlannedStmt *stmt;
+	const List *shared_names;
+	int			plan_id;
+	int			readers;
+} CteShareCostCx;
+
+static bool
+count_shared_ctescans(const Plan *p, const void *arg)
+{
+	CteShareCostCx *cx = unconstify(CteShareCostCx *, (const CteShareCostCx *) arg);
+	const CteScan *cs;
+	const RangeTblEntry *rte;
+
+	if (!IsA(p, CteScan))
+		return false;
+	cs = (const CteScan *) p;
+	if (cs->ctePlanId != cx->plan_id ||
+		cs->scan.scanrelid < 1 || cs->scan.scanrelid > (Index) list_length(cx->stmt->rtable))
+		return false;
+	rte = rt_fetch(cs->scan.scanrelid, cx->stmt->rtable);
+	if (rte->ctename == NULL)
+		return false;
+	foreach_ptr(const char, name, cx->shared_names)
+	{
+		if (strcmp(name, rte->ctename) == 0)
+		{
+			cx->readers++;
+			break;
+		}
+	}
+	return false;
+}
+
+static double
+tuplestore_subplan_cost(const Plan *sub, int readers)
+{
+	const double rows = Max(sub->plan_rows, 1.0);
+	const double tup_bytes = (double) Max(sub->plan_width, 1) + 32.0;
+	const double bytes = rows * tup_bytes;
+	double		cost = 10.0 + rows * cpu_tuple_cost * (1.0 + (1.0 + readers) * (tup_bytes / 64.0));
+
+	if (bytes > (double) work_mem * 1024.0)
+		cost += (1.0 + readers) * (bytes / (double) BLCKSZ) * seq_page_cost * 2.0;
+	return cost;
+}
+
+/* Unmodeled tuplestore write, width-scaled read/write, and spill cost for shared CTEs. */
+double
+sift_cte_tuplestore_cost(const PlannedStmt *stmt, const List *shared_names)
+{
+	const int	nsub = list_length(stmt->subplans);
+	double		extra = 0.0;
+
+	if (nsub == 0 || shared_names == NIL)
+		return 0.0;
+	for (int i = 0; i < nsub; i++)
+	{
+		CteShareCostCx cx = {.stmt = stmt, .shared_names = shared_names, .plan_id = i + 1};
+
+		sift_agg_stmt_has_node(stmt, count_shared_ctescans, &cx);
+		if (cx.readers > 0)
+			extra += tuplestore_subplan_cost(list_nth_node(Plan, stmt->subplans, i), cx.readers);
+	}
+	return extra;
 }
