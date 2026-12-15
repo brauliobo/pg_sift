@@ -728,6 +728,15 @@ fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGr
 }
 static const MapKmapOps kmap_ops = {cell_passes, cell_dims, prep_batch, batch_reset};
 
+static bool
+has_active_lazy(const SiftAggMapPreagg *m, uint64 part_gen)
+{
+	foreach_ptr(MapLazyStored, cand, m->lazy_stored)
+		if (!cand->opened && cand->rej_part_gen != part_gen)
+			return true;
+	return false;
+}
+
 bool
 sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
@@ -749,12 +758,14 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		sift_preagg_note_miss(&m->misses, o->rel, "no_matching_cube", true);
 		return false;
 	}
-	if (m->stored == NIL && (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || o->gd == NULL || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
+	if (m->stored == NIL && !has_active_lazy(m, o->desc->part_gen) &&
+		(!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || o->gd == NULL || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG)))
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
 	}
-	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored != NIL || o->gd == NULL)
+	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored != NIL ||
+		has_active_lazy(m, o->desc->part_gen) || o->gd == NULL)
 		sift_agg_map_bind_granule(m, o);
 	if (o->patch != NULL && pb->stored == NULL)
 	{

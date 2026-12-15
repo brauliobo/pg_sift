@@ -139,6 +139,14 @@ typedef struct MapBind
 	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];	/* of each distinct column of strings */
 } MapBind;
 
+typedef struct MapLazyStored
+{
+	Oid			oid;
+	SiftPreaggBindLayout plan_layout;
+	bool		opened;
+	uint64		rej_part_gen;
+} MapLazyStored;
+
 struct SiftAggMapPreagg
 {
 	UnRun	   *u;
@@ -193,6 +201,7 @@ struct SiftAggMapPreagg
 	SiftPreaggPredBind part_preds;
 	MapBind		pb;
 	List       *stored;
+	List       *lazy_stored;
 	uint64		stored_rejected_mask;
 	uint64		part_rejected_mask;
 	bool		permanent_no_cube;

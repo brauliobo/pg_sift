@@ -16,6 +16,7 @@
 #include "optimizer/pathnode.h"
 #include "catalog/pg_type_d.h"
 #include "optimizer/optimizer.h"
+#include "utils/array.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
@@ -33,6 +34,7 @@
 #include "core/limits.h"
 #include "col/f2/scan/ord_stream.h"
 #include "agg/cost/card.h"
+#include "agg/vexpr.h"
 #include "core/sift.h"
 #include "catalog/pg_statistic.h"
 #include "access/stratnum.h"
@@ -46,7 +48,7 @@
 #include "utils/syscache.h"
 
 #define F2_RETURN_ROW_FACTOR	3.0
-#define F2_SCATTERED_IN_MIN		16.0
+#define F2_IN_LOCALITY_CAP		256
 
 /* the clauses of the index scan on one column of the index */
 static List *
@@ -292,7 +294,87 @@ lead_correlation(PlannerInfo *root, const IndexOptInfo *index)
 	return index->reverse_sort[0] ? -corr : corr;
 }
 
-/* Scattered IN list on the leading key column hits granules at rate 1 - (1 - sel)^granule_rows */
+static int
+cmp_i64(const void *a, const void *b)
+{
+	const int64 x = *(const int64 *) a,
+				y = *(const int64 *) b;
+
+	return (x > y) - (x < y);
+}
+
+/*
+ * Count distinct granule runs a constant integer/date/timestamp IN list spans on the
+ * leading key column. Local lists (e.g. 1,2,3,4) collapse into one run; scattered lists
+ * count one run per granule gap, with no magic list-length cutoff.
+ */
+static double
+const_in_runs(const Node *arr_node, const SiftColCardStats *cs, double nvals, double parts_surv, double total_granules)
+{
+	const Const *c;
+	ArrayType  *arr;
+	Oid			elemtype;
+	int16		elmlen;
+	bool		elmbyval;
+	char		elmalign;
+	Datum	   *elems;
+	bool	   *nulls;
+	int			nelems;
+	int64		vals[F2_IN_LOCALITY_CAP];
+	int			nv = 0;
+	double		gran_span;
+	int			runs = 1;
+
+	if (arr_node == NULL || !IsA(arr_node, Const) || cs == NULL ||
+		!(cs->flags & SIFT_CSTAT_HAS_RANGE) || cs->max_i64 <= cs->min_i64 || nvals > F2_IN_LOCALITY_CAP)
+		return nvals;
+	c = (const Const *) arr_node;
+	if (c->constisnull)
+		return 0.0;
+	arr = DatumGetArrayTypeP(c->constvalue);
+	elemtype = ARR_ELEMTYPE(arr);
+	if (!row_type(elemtype))
+		return nvals;
+	get_typlenbyvalalign(elemtype, &elmlen, &elmbyval, &elmalign);
+	deconstruct_array(arr, elemtype, elmlen, elmbyval, elmalign, &elems, &nulls, &nelems);
+	for (int i = 0; i < nelems && nv < F2_IN_LOCALITY_CAP; i++)
+	{
+		if (nulls[i])
+			continue;
+		switch (elemtype)
+		{
+			case INT2OID:
+				vals[nv++] = DatumGetInt16(elems[i]);
+				break;
+			case INT4OID:
+			case DATEOID:
+				vals[nv++] = DatumGetInt32(elems[i]);
+				break;
+			case INT8OID:
+			case TIMESTAMPOID:
+			case TIMESTAMPTZOID:
+				vals[nv++] = DatumGetInt64(elems[i]);
+				break;
+			default:
+				pfree(elems);
+				pfree(nulls);
+				return nvals;
+		}
+	}
+	pfree(elems);
+	pfree(nulls);
+	if (nv <= 1)
+		return (double) nv;
+	qsort(vals, nv, sizeof(int64), cmp_i64);
+	gran_span = ((double) cs->max_i64 - (double) cs->min_i64 + 1.0) /
+		Max(total_granules / Max(parts_surv, 1.0), 1.0);
+	for (int i = 1; i < nv; i++)
+		if ((double) vals[i] - (double) vals[i - 1] >= gran_span)
+			runs++;
+	return (double) runs;
+}
+
+/* Scattered IN list on the leading key column hits granules by locality runs, bounded by Yao hit rate */
 static double
 scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema *schema, uint16 lead_leaf,
 				  double f_mark, double parts_surv, double total_granules)
@@ -300,7 +382,10 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 	const int	lead_col = schema->cols[lead_leaf].attno - 1;
 	const Oid	family = path->indexinfo->opfamily[lead_col];
 	List	   *lead_clauses = clauses_on(path, lead_col);
-	double		max_in = 0.0;
+	const SiftCardStatsView *view = path->indexinfo->hypothetical ? NULL :
+		sift_agg_rel_card_view(path->indexinfo->indexoid, false);
+	const SiftColCardStats *cs = view != NULL ? sift_card_col(view, lead_leaf) : NULL;
+	double		max_runs = 0.0;
 	bool		has_eq = false;
 	bool		has_in = false;
 
@@ -317,10 +402,13 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 			double		nvals = IsA(arr, Const) ? (double) sift_agg_const_array_len(arr) :
 								(double) estimate_array_length(root, (Node *) arr);
 
-			if (nvals > F2_SCATTERED_IN_MIN)
+			if (nvals >= 2.0)
 			{
+				const double runs = IsA(arr, Const) ?
+					const_in_runs(arr, cs, nvals, parts_surv, total_granules) : nvals;
+
 				has_in = true;
-				max_in = Max(max_in, nvals);
+				max_runs = Max(max_runs, runs);
 			}
 		}
 	}
@@ -328,7 +416,7 @@ scattered_in_mark(PlannerInfo *root, const IndexPath *path, const SiftColSchema 
 		return f_mark;
 	{
 		const double hit = sift_scattered_in_hit(f_mark);
-		const double sorted_cap = (max_in * Max(parts_surv, 1.0)) / Max(total_granules, 1.0) + f_mark;
+		const double sorted_cap = (max_runs * Max(parts_surv, 1.0)) / Max(total_granules, 1.0) + f_mark;
 
 		return Max(f_mark, Min(hit, sorted_cap));
 	}

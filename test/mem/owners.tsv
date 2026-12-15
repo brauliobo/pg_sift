@@ -36,7 +36,7 @@ agg/cost/cost.c	loop*2	sift_agg_two_shared_savings
 agg/cost/cost.c	loop*3	sift_agg_spec_ncols_read sift_agg_two_dim_cost
 agg/cost/cost.c	loop*4	dim_has_lazy_btree
 agg/cost/key_share.c	loop	plain_var sift_agg_cte_root subquery_limit
-agg/cost/lookup_guess.c	loop	lookup_counted
+agg/cost/lookup_guess.c	loop	lookup_counted scan_filtered_bases
 agg/cost/lookup_guess.c	loop*3	sift_agg_lookups_guess
 agg/cost/preagg.c	allocate	probe_qual
 agg/cost/price.c	allocate	memo_bind
@@ -3053,12 +3053,14 @@ col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cells fold_dist_one p
 col/f2/agg/map_preagg.c	loop*4	push_dist_bin
 col/f2/agg/map_preagg.c	loop*5	fold_cell_one
 col/f2/agg/map_preagg.c	loop*6	prep_batch
-col/f2/agg/map_preagg_bind.c	allocate loop	sift_agg_map_open_stored
+col/f2/agg/map_preagg_bind.c	allocate	materialize_lazy_stored
 col/f2/agg/map_preagg_bind.c	allocate loop*2	bind_bins
+col/f2/agg/map_preagg_bind.c	allocate*2 loop	sift_agg_map_open_stored
 col/f2/agg/map_preagg_bind.c	allocate*2 loop*3	bind_payload
 col/f2/agg/map_preagg_bind.c	allocate*5 loop	bind_cubes
-col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs bind_payload_cb
-col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims
+col/f2/agg/map_preagg_bind.c	loop	bin_aggs bind_aggs bind_payload_cb sort_map_stored
+col/f2/agg/map_preagg_bind.c	loop*2	cached_map_preagg_spec plan_cube_covers_preds
+col/f2/agg/map_preagg_bind.c	loop*3	bin_filters bind_dims lazy_cand_viable_granule
 col/f2/agg/map_preagg_dim.c	allocate loop*10	init_jexpr
 col/f2/agg/map_preagg_dim.c	allocate*2	sift_agg_map_dim_part_init
 col/f2/agg/map_preagg_dim.c	allocate*2 loop	init_dim_vecs
@@ -3098,8 +3100,8 @@ col/f2/agg/preagg_cells.c	loop*2	merge_dist
 col/f2/agg/preagg_cells.c	loop*9	fold_star_stage
 col/f2/agg/preagg_cost.c	allocate	cost_facts dummy_param_datum sift_agg_preagg_scan_preds
 col/f2/agg/preagg_cost.c	allocate loop	bindable_quals
-col/f2/agg/preagg_cost.c	loop	scale_cube_stats sift_agg_derived_preagg_lookup_cost strip_relabel
-col/f2/agg/preagg_cost.c	loop*2	cached_derived_header sample_cube_stats
+col/f2/agg/preagg_cost.c	loop	sample_soa_cube_cells scale_cube_stats sift_agg_derived_preagg_lookup_cost strip_relabel
+col/f2/agg/preagg_cost.c	loop*2	cached_derived_header sample_cube_stats stored_equiv_rows
 col/f2/agg/preagg_cost.c	loop*3	read_cost_facts
 col/f2/agg/preagg_dist.c	allocate	sift_agg_preagg_elem_bind_init sift_agg_preagg_read_zones
 col/f2/agg/preagg_dist.c	allocate*2	sift_agg_preagg_dist_dvals_grow
@@ -3785,7 +3787,7 @@ col/f2/connect.c	callback	sift_f2_connect_alter
 col/f2/connect.c	loop	each_parent needs_journal
 col/f2/cost.c	callback	ord_pathlist
 col/f2/cost.c	loop	filter_columns prefix_selectivity returned_columns rowcompare_clause sift_f2_native_order_matches strip_relabel time_selectivity
-col/f2/cost.c	loop*2	cost_part_count
+col/f2/cost.c	loop*2	const_in_runs cost_part_count
 col/f2/cube/access.h	allocate	sift_scope_bytes_view
 col/f2/cube/assemble.c	allocate	refresh_partial_em
 col/f2/cube/assemble.c	allocate loop*2	em_collect_affected_ents refresh_part_local_em

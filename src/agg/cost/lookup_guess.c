@@ -80,21 +80,79 @@ lookup_counted(PlannerInfo *root, const RelOptInfo *lookup)
 	return rte->rtekind == RTE_RELATION && filters_counted(root, lookup);
 }
 
+static double
+scan_filtered_bases(const PlannerInfo *p, const Bitmapset *relids, bool *is_corr_join)
+{
+	int			nrel = 0,
+				nfilt = 0;
+	double		min_rows = 0.0;
+
+	for (int r = 1; r < p->simple_rel_array_size; r++)
+	{
+		const RelOptInfo *base;
+
+		if (relids != NULL && !bms_is_member(r, relids))
+			continue;
+		base = p->simple_rel_array[r];
+		if (base == NULL || base->reloptkind != RELOPT_BASEREL)
+			continue;
+		nrel++;
+		if (base->baserestrictinfo != NIL)
+			nfilt++;
+		min_rows = nrel == 1 ? Max(base->rows, 1.0) : Min(min_rows, Max(base->rows, 1.0));
+	}
+	*is_corr_join = nrel >= 2 && nfilt >= 2;
+	return *is_corr_join ? min_rows : 0.0;
+}
+
+/*
+ * Minimum filtered-side rows of a multi-table join (or CTE/subquery wrapping one) when
+ * at least two base inputs carry filters, so PG's independence assumption can underestimate
+ * a correlated key-set intersection (e.g. 64 * 64 / 512 = 8 vs 64 actual). Returns 0 when
+ * not a filtered multi-relation join.
+ */
+static double
+correlated_join_cap(PlannerInfo *root, const RelOptInfo *lookup, bool *is_corr_join)
+{
+	*is_corr_join = false;
+	if (lookup->reloptkind == RELOPT_JOINREL)
+		return scan_filtered_bases(root, lookup->relids, is_corr_join);
+	if (lookup->reloptkind == RELOPT_BASEREL)
+	{
+		RangeTblEntry *rte = planner_rt_fetch(lookup->relid, root);
+		PlannerInfo *sub = rte->rtekind == RTE_SUBQUERY ? lookup->subroot :
+			rte->rtekind == RTE_CTE ? sift_agg_cte_root(root, rte) : NULL;
+
+		if (sub != NULL && !sub->parse->setOperations)
+			return scan_filtered_bases(sub, NULL, is_corr_join);
+	}
+	return 0.0;
+}
+
 double
 sift_agg_lookup_keys_guess(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, const RelOptInfo *lookup)
 {
 	Var		   *var;
 	VariableStatData vd;
 	bool		isdefault;
+	bool		is_corr_join = false;
+	const double corr_cap = correlated_join_cap(root, lookup, &is_corr_join);
+	const double rows = Max(lookup->rows, 1.0);
 	double		nd;
+	double		est;
 
-	if (lookup_counted(root, lookup))
+	if (!is_corr_join && lookup_counted(root, lookup))
 		return 1.0;
 	var = makeVar(rel->relid, att, get_atttype(planner_rt_fetch(rel->relid, root)->relid, att), -1, InvalidOid, 0);
 	examine_variable(root, (Node *) var, 0, &vd);
 	nd = get_variable_numdistinct(&vd, &isdefault);
 	ReleaseVariableStats(vd);
-	return isdefault ? 1.0 : sqrt(Max(nd / Max(lookup->rows, 1.0), 1.0));
+	if (isdefault)
+		return is_corr_join && corr_cap > rows ? corr_cap / rows : 1.0;
+	est = sqrt(Max(nd * rows, 1.0));
+	if (is_corr_join && corr_cap >= rows)
+		est = Min(est, corr_cap);
+	return Max(est / rows, 1.0);
 }
 
 double

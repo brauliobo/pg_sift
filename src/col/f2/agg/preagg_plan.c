@@ -12,6 +12,8 @@
 #include "utils/lsyscache.h"
 
 #include "agg/cost/card.h"
+#include "agg/cost/cost.h"
+#include "agg/cost/model.h"
 #include "agg/cube.h"
 #include "agg/plan/preagg_am.h"
 #include "agg/plan/rewrite.h"
@@ -221,7 +223,13 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 
 	if (!OidIsValid(spec->derived_preagg))
 		return input_rows;
-	path->startup_cost *= scale;
-	path->total_cost = path->startup_cost + emit;
+	{
+		const Cost	open_cost = Min(sift_agg_open_cost(root, rel, spec, base, spec->is_table), path->startup_cost);
+		const Cost	scan_work = Max(path->startup_cost - open_cost, 0.0);
+		const Cost	derived_open = SIFT_OPEN_F2_PART_OPS * cpu_operator_cost;
+
+		path->startup_cost = open_cost + derived_open + scan_work * scale;
+		path->total_cost = path->startup_cost + emit;
+	}
 	return Min(input_rows, rows);
 }

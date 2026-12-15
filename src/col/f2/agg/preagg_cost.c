@@ -18,6 +18,7 @@
 #endif
 
 #include "agg/cost/derived_preagg.h"
+#include "agg/cost/model.h"
 #include "agg/qual/qual.h"
 #include "agg/refuse.h"
 #include "col/am/preds.h"
@@ -28,6 +29,7 @@
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/preagg/family_meta.h"
+#include "col/f2/preagg/v2_soa.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
 #include "core/horizon.h"
@@ -328,6 +330,53 @@ typedef struct DerivedHdrCacheEntry
 	bool		valid;
 } DerivedHdrCacheEntry;
 
+static double
+sample_soa_cube_cells(Relation index, const SiftPreaggPart *pp, int k, double fallback)
+{
+	const SiftPreaggCubeDesc *cd = &pp->cube[k];
+	const SiftSecDirEntry *sec = sift_part_section(pp->part, pp->sec_tag);
+	const uint32 ng = pp->hdr.ngranules;
+	const uint32 nsample = Min(ng, 4u);
+	uint64		total_cells = 0;
+	uint32		sampled = 0;
+
+	if (sec == NULL || pp->wire_layout != SIFT_PAG_WIRE_SOA || ng == 0)
+		return fallback;
+	for (uint32 i = 0; i < nsample; i++)
+	{
+		const uint32 g = nsample == 1 ? 0 : (uint32) (((uint64) i * (ng - 1)) / (nsample - 1));
+		uint32		span[2] = {0, 0};
+		uint64		wlen;
+		uint8		hdr[16];
+		uint32		nc = 0;
+
+		if ((uint64) cd->gran_dir_off + ((uint64) g + 2) * sizeof(uint32) > pp->sec_len)
+			break;
+		sift_part_read_section_bytes(index, pp->part, sec,
+									 pp->sec_base + cd->gran_dir_off + (uint64) g * sizeof(uint32),
+									 sizeof(span), span);
+		if (span[1] < span[0])
+			continue;
+		wlen = (uint64) (span[1] - span[0]);
+		if (wlen == 0)
+		{
+			sampled++;
+			continue;
+		}
+		if ((uint64) cd->cells_off + (uint64) span[1] > pp->sec_len)
+			continue;
+		sift_part_read_section_bytes(index, pp->part, sec,
+									 pp->sec_base + cd->cells_off + (uint64) span[0],
+									 Min(wlen, (uint64) sizeof(hdr)), hdr);
+		if (sift_preagg_soa_gran_inspect(cd, hdr, Min(wlen, (uint64) sizeof(hdr)), NULL, &nc, NULL, NULL))
+		{
+			total_cells += nc;
+			sampled++;
+		}
+	}
+	return sampled > 0 ? ((double) total_cells / (double) sampled) * (double) ng : fallback;
+}
+
 static void
 sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const SiftDerivedLinkHeader *header,
 				  PreaggCubeStatsCache *out)
@@ -388,7 +437,7 @@ sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const SiftDer
 				const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
 
 				out->cube_bytes[k] = st.bytes;
-				out->cube_cells[k] = st.est_cells;
+				out->cube_cells[k] = sample_soa_cube_cells(index, pp, k, st.est_cells);
 				out->total_cube_bytes += st.bytes;
 			}
 			out->sample_part_bytes = sample.part.nbytes;
@@ -660,6 +709,27 @@ scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definit
 	}
 }
 
+/*
+ * Row-scan equivalent work of answering from a stored cube: fixed derived open
+ * overhead plus per-cell decode/fold/distinct/remap work and I/O.
+ */
+static double
+stored_equiv_rows(const SiftAggSpec *spec, const SiftPreaggCubeDesc *cube,
+				  double cells, double bytes, double uncovered, double boundary)
+{
+	double		per_cell = 1.0 + 0.25 * Max((double) cube->ndims, 1.0);
+	const double fixed_startup = SIFT_OPEN_F2_PART_OPS / 4.0;
+	const double io_equiv = bytes / (double) sizeof(SiftPreaggGroupHdr) * 0.5;
+
+	for (int j = 0; j < spec->naggs; j++)
+		if (spec->agg[j].kind == SAGG_COUNT_DISTINCT || spec->agg[j].kind == SAGG_SUM_DISTINCT)
+			per_cell += 0.5;
+	for (int d = 0; d < cube->ndims; d++)
+		if (cube->dim_kind[d] == SIFT_PDIM_DICT32 || cube->dim_kind[d] == SIFT_PDIM_IMAGE32)
+			per_cell += 0.25;
+	return uncovered + boundary + fixed_startup + Max(cells, 1.0) * per_cell + io_equiv;
+}
+
 SiftDerivedPreaggCost
 sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity)
 {
@@ -723,20 +793,16 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 				.uncovered_preds = 0
 			};
 			const double fm_bytes = (double) cm->stream_bytes * (can_prune ? selectivity : 1.0);
-			const double fm_cells = (double) cm->cell_count * (can_prune ? selectivity : 1.0);
+			const double fm_cells = Max((double) cm->cell_count * (can_prune ? selectivity : 1.0), est_cells);
 
-			if (definition->granularity == SIFT_PREAGG_GLOBAL)
-				cost.rows = uncovered + Min(covered, Max(1.0, fm_bytes / BLCKSZ) + stale_boundary);
-			else
-				cost.rows = uncovered + Min(covered, (fm_cells > 0.0 ? Max(1.0, fm_cells) : groups) + boundary);
+			cost.rows = stored_equiv_rows(spec, cube, fm_cells > 0.0 ? fm_cells : groups, fm_bytes,
+										  uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
 			cost.rank = sift_preagg_cube_route_cost(cm, &rin);
 		}
 		else
 		{
-			if (definition->granularity == SIFT_PREAGG_GLOBAL)
-				cost.rows = uncovered + Min(covered, Max(1.0, est_bytes / BLCKSZ) + stale_boundary);
-			else
-				cost.rows = uncovered + Min(covered, (est_cells > 0.0 ? Max(1.0, est_cells) : groups) + boundary);
+			cost.rows = stored_equiv_rows(spec, cube, est_cells > 0.0 ? est_cells : groups, est_bytes,
+										  uncovered, definition->granularity == SIFT_PREAGG_GLOBAL ? stale_boundary : boundary);
 			cost.rank = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 				.cube_bytes = est_bytes,
 				.est_cells = est_cells,
