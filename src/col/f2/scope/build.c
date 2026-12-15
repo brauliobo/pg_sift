@@ -410,6 +410,9 @@ build_serial(SiftScopeCursor *scan, int excl_leaf, const SiftScopeBuildSpec *spe
 		b = sift_scope_build_begin(spec, scan->pm);
 		sift_f2s_dims_seed(b, dim_plan);
 		sift_f2s_scan(scan, b, excl_leaf, dim_plan, 0, scan->input->granules, mem);
+#ifdef SIFT_TESTING
+		SIFT_SCOPE_NOTE_GRANULE_VISITS(scan->granule_visits);
+#endif
 		if (sift_maint_step_lock_waiter())
 		{
 			sift_scope_build_abort(b);

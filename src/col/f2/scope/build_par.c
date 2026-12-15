@@ -1,10 +1,8 @@
 /*
  * col/f2/scope/build_par.c - the summary of a scope built by the participants of a parallel index build (max_parallel_maintenance_workers).
  *
- * Participants split the granules, or the keys when a full key set exceeds a share. The leader merges their objects. Map discovery counts whole parts
- * so that part-wide dictionaries contribute once. Both phases use the same workers and split the serial build's memory: a participant's builder
- * takes its share less what the participant holds when it begins. What the participants hand over goes through the shared memory of the build,
- * the bytes the serial build keeps its object in, and only what does not fit to a temporary file (handoff.h).
+ * Participants split the granules into disjoint spans (evicting and merging runs under budget; key-sharding only when runs are disallowed). The leader merges their objects.
+ * Map discovery counts whole parts so that part-wide dictionaries contribute once. Both phases split the serial build's memory; handoff uses shared memory and spills to temp files.
  */
 #include "postgres.h"
 #include "core/bounds.h"
@@ -75,6 +73,7 @@ typedef struct ParShared
 	Size		handoff_off;
 	uint64		handoff_slot;
 	pg_atomic_uint64 next_map_part;
+	pg_atomic_uint64 granule_visits;
 	uint8		em_hll[EM_HLL_M];
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	int			nparticipants;
@@ -254,6 +253,7 @@ build_claimed(SiftScopeCursor *scan, ParShared *sh, SiftHandoffWriter *w, SiftMe
 #ifdef SIFT_TESTING
 		SiftScopeBuildStats stats;
 
+		pg_atomic_fetch_add_u64(&sh->granule_visits, scan->granule_visits);
 		sift_scope_build_end(b, NULL, &stats);
 		elog(DEBUG1, "sift scope participant=%d pre_evict=" UINT64_FORMAT " runs=" UINT64_FORMAT " spills=" UINT64_FORMAT,
 			 who, stats.before_evict, stats.runs, stats.l2_spills);
@@ -955,6 +955,7 @@ fill_build(ParShared *sh, const SiftF2ScopeCfg *cfg, int excl_leaf, const SiftSc
 		}
 	}
 	sh->mode = MODE_BUILD;
+	pg_atomic_init_u64(&sh->granule_visits, 0);
 }
 
 bool
@@ -973,7 +974,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 		ParShared  *sh = ldr->shared;
 
 		fill_build(sh, cfg, excl_leaf, spec, dim_plan, par->share);
-		if (key_budget(spec->shape, spec->time_leaf >= 0, par->pm->nkeys) > par->share)
+		if ((spec->slice_base != 0 || temp_file_limit == 0) && key_budget(spec->shape, spec->time_leaf >= 0, par->pm->nkeys) > par->share)
 			sh->spec.key_shard_n = sh->nparticipants;
 		sift_par_barrier_lead(&pool->phase, par_barrier_event());
 		participate(&par->storage, par->heap, par->snap, sh, ldr->parts, 0, NULL);
@@ -983,6 +984,7 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 			collect_objects(&bo, ldr, &pool->phase, sh, ldr->parts, sh->nparticipants);
 			sift_f2_scope_refreshes.par_workers = sh->nparticipants - 1;
 			SIFT_SCOPE_NOTE_PAR_WORKERS(sh->nparticipants - 1);
+			SIFT_SCOPE_NOTE_GRANULE_VISITS(pg_atomic_read_u64(&sh->granule_visits));
 		}
 	}
 	PG_FINALLY();

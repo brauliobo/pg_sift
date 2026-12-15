@@ -61,6 +61,7 @@ typedef struct ScopeTestStats
 	int64		validated_calls;
 	int64		qual_calls;
 	int64		map_sort_puts;
+	int64		physical_granule_visits;
 	const char *last_mode;
 } ScopeTestStats;
 
@@ -214,6 +215,12 @@ sift_f2_scope_note_map_sort_put(void)
 	totals.map_sort_puts++;
 }
 
+void
+sift_f2_scope_note_granule_visits(uint64 n)
+{
+	totals.physical_granule_visits += (int64) n;
+}
+
 static int
 cmp_part_decode(const void *a, const void *b)
 {
@@ -266,8 +273,8 @@ sift_test_f2_scope_build_stats(PG_FUNCTION_ARGS)
 	const SiftScopeBuildStats *b = &totals.build;
 	const SiftF2ScopeRefreshes *r = &sift_f2_scope_refreshes;
 	TupleDesc	desc;
-	Datum		v[24];
-	bool		nulls[24] = {false};
+	Datum		v[25];
+	bool		nulls[25] = {false};
 	HeapTuple	tup;
 
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
@@ -295,6 +302,7 @@ sift_test_f2_scope_build_stats(PG_FUNCTION_ARGS)
 	v[21] = Int64GetDatum(r->merge_peak_bytes);
 	v[22] = Int64GetDatum((int64) b->runs);
 	v[23] = Int64GetDatum(totals.qual_calls);
+	v[24] = Int64GetDatum(totals.physical_granule_visits);
 	tup = heap_form_tuple(desc, v, nulls);
 	if (PG_GETARG_BOOL(0))
 		totals = (ScopeTestStats) {.base = sift_f2_scope_refreshes,.last_mode = "none"};

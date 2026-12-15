@@ -72,6 +72,7 @@ typedef struct SiftScopeCursor
 #ifdef SIFT_TESTING
 	uint32		descriptors;
 	uint32		max_parts;
+	uint64		granule_visits;
 #endif
 	uint32		samples;
 	uint64		dim_zones;

@@ -111,6 +111,8 @@ tap-compat/*
 tap-shell-compat/pg_upgrade/* tap-shell-compat/upgrade/* tap-shell-agg/viability_gate tap-shell-core/storage_bpr
 tap-shell-col/tier_pg_upgrade tap-shell-col/scope/oracle
 installcheck-col/scope/am
+# Standalone sift_scope parallel disjoint-span scheduling test is Format 2 only.
+installcheck-col/scope/rc9_bs_a_disjoint_span
 tap-shell-col/meta_lease_manifest tap-shell-col/par_build_vacuum_scan
 tap-shell-col/sharded_slab_cd_penddel tap-shell-maint/bgw_multidb_fairness tap-shell-maint/shm_mem_bgworker_scale
 tap-shell-table/rowlock_uniq_conc

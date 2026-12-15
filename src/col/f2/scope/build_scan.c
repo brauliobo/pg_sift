@@ -306,6 +306,7 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 	sift_f2s_cursor_begin_pass(scan);
 	i = first == 0 ? 0 : sift_f2s_cursor_find(scan, first);
 #ifdef SIFT_TESTING
+	scan->granule_visits = 0;
 	sift_f2s_pair_fold(scan->pm, true);
 #endif
 	for (uint32 g = first; g < end; i++)
@@ -328,6 +329,9 @@ sift_f2s_scan(SiftScopeCursor *scan, SiftScopeBuild *b, int excl_leaf, const Sif
 			if (sift_maint_step_lock_waiter())
 				break;
 			sift_scope_build_on_granule(b, &src, g);
+#ifdef SIFT_TESTING
+			scan->granule_visits++;
+#endif
 			if (sift_scope_build_reports_granule(b, g))
 				sift_f2s_granule_done(p, s, g - s->base);
 			(void) sift_mem_used(mem);

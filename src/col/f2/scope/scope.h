@@ -241,6 +241,7 @@ extern void sift_f2_scope_note_dirty(uint64 nkeys, uint64 nmembers);
 extern void sift_f2_scope_note_lineage_replay(uint64 nevents);
 extern void sift_f2_scope_note_par_workers(int nworkers);
 extern void sift_f2_scope_note_map_sort_put(void);
+extern void sift_f2_scope_note_granule_visits(uint64 n);
 #define SIFT_SCOPE_BUILD_STATS		(&sift_f2_scope_last_build)
 #define SIFT_SCOPE_NOTE(mode, built) sift_f2_scope_note(mode, built)
 #define SIFT_SCOPE_NOTE_VALIDATED() sift_f2_scope_note_validated()
@@ -254,6 +255,7 @@ extern void sift_f2_scope_note_map_sort_put(void);
 #define SIFT_SCOPE_NOTE_LINEAGE_REPLAY(nevents) sift_f2_scope_note_lineage_replay(nevents)
 #define SIFT_SCOPE_NOTE_PAR_WORKERS(nworkers) sift_f2_scope_note_par_workers(nworkers)
 #define SIFT_SCOPE_NOTE_MAP_SORT_PUT() sift_f2_scope_note_map_sort_put()
+#define SIFT_SCOPE_NOTE_GRANULE_VISITS(n) sift_f2_scope_note_granule_visits(n)
 #else
 #define SIFT_SCOPE_BUILD_STATS		NULL
 #define SIFT_SCOPE_NOTE(mode, built) ((void) 0)
@@ -268,6 +270,7 @@ extern void sift_f2_scope_note_map_sort_put(void);
 #define SIFT_SCOPE_NOTE_LINEAGE_REPLAY(nevents) ((void) 0)
 #define SIFT_SCOPE_NOTE_PAR_WORKERS(nworkers) ((void) 0)
 #define SIFT_SCOPE_NOTE_MAP_SORT_PUT() ((void) 0)
+#define SIFT_SCOPE_NOTE_GRANULE_VISITS(n) ((void) 0)
 #endif
 extern void sift_f2_scope_close(SiftF2Scope *sc);
 /* The rings of a summary the cache lent are readable: a statement that reads cubes only never unpacks them; false when the section is damaged */
