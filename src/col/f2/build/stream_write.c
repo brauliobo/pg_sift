@@ -151,7 +151,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	SiftRows	rows0;
 	SiftGranuleSummaryState sum = {.pmin = w->pmin,.pmax = w->pmax,.unfrozen = w->unfrozen,
 		.range_zones = &w->range_zones,.tstride = &w->tstride,.excs = &w->excs,.vers = &w->vers,
-		.col_stats = w->col_stats,.comp_bytes = w->gdata_comp_bytes};
+		.col_stats = w->col_stats,.mstats = w->mstats,.comp_bytes = w->gdata_comp_bytes};
 
 	if (cnt == 0)
 	{
@@ -503,6 +503,8 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 		w->range_types = sift_range_zone_types(w->rel, &dummy);
 	}
 	w->col_stats = sift_col_stats_begin((uint16) f->ncols);
+	if (w->rel != NULL && sift_meta_resolve_minor(w->rel) >= SIFT_F2_FMT_2_4)
+		w->mstats = sift_mstats_begin((uint16) f->ncols);
 	w->has_km_spec = sift_f2_rel_key_spec(f, &w->km_spec);
 	if (w->has_km_spec)
 		w->km_builder = sift_key_marks_begin(&w->km_spec, true);

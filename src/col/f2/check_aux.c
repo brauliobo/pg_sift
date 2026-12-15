@@ -20,6 +20,7 @@
 #include "col/kll.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/stats.h"
+#include "col/f2/mstats.h"
 #include "col/granule/part/int.h"
 #include "col/granule/part/range_zone.h"
 #include "col/granule/tstride.h"
@@ -128,6 +129,14 @@ check_col_stats(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 	SiftColStats cs;
 
 	return sift_col_stats_open(sec, len, p->ncols, p->ngranules, &cs);
+}
+
+static const char *
+check_mstats(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	SiftMStats	ms;
+
+	return sift_mstats_open(sec, len, p->ncols, p->ngranules, &ms);
 }
 
 static const char *
@@ -649,6 +658,7 @@ static const struct
 	{SEC_VARIANT_EXC, check_variant_exc},
 	{SEC_KEY_MARKS, check_key_marks},
 	{SEC_COL_STATS, check_col_stats},
+	{SEC_MERGEABLE_STATS, check_mstats},
 	{SEC_POINT, check_point},
 	{SEC_AGG_TOTALS, check_agg_totals},
 	{SEC_SCHEMA_DEFAULTS, check_schema_defaults},

@@ -60,6 +60,8 @@ extern uint64 sift_col_stats_nulls(const SiftColStats *cs, int c);
  * encoding of the part that has the most bytes; NULL when the sections are not of one schema.
  */
 extern void *sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len);
+extern void *sift_col_stats_merge_with_mstats(const void *const *blobs, const uint64 *lens,
+											  const void *const *mblobs, const uint64 *mlens, int n, uint64 *len);
 
 /* ---- the distinct count: a sketch of 1,024 one byte registers ---- */
 

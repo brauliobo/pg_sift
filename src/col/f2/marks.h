@@ -10,6 +10,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/stats.h"
+#include "col/f2/mstats.h"
 #include "col/f2/key/plan.h"
 #include "col/granule/granule.h"
 #include "agg/filter_adapt.h"
@@ -43,6 +44,7 @@ extern void sift_f2_marks_join(Relation rel, SiftPart *const *src, int n, SiftSe
 /* The statistics of a part in the making (sift_col_stats_begin): a granule of column c at a time, then the section (palloc'd) */
 extern void sift_f2_col_stats_codes(SiftColStatsBuilder *b, int c, const SiftDictEnc *dict, const uint64 *seen);
 extern void sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict);
+extern void sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int nrows);
 extern void *sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEnc *const *dicts, uint32 ng, uint64 *len);
 
 /* The statistics of an opened part (false: it has none) */

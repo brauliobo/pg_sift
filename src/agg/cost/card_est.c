@@ -114,6 +114,8 @@ eq_rest(const SiftColCardStats *cs, double *conf)
 
 		if (cs->n_mcv == SIFT_CARD_MCV_MAX)
 			sel = Min(sel, cs->mcvs[cs->n_mcv - 1].freq);
+		if (!(cs->flags & SIFT_CSTAT_HAS_MSTATS))
+			*conf = 0.8;
 		return sel;
 	}
 	*conf = CONF_DEFAULT;
@@ -512,24 +514,90 @@ zone_sel(const SiftCardPred *p, const SiftColCardStats *cs, const PredVals *pv, 
 	}
 }
 
-/* the shares most selective first, each under the square root of the one before */
+/* joint NDV lookup for a pair of leaves (order-independent); returns 0 when absent */
 static double
-backoff(double *p, int n)
+joint_ndv_find(const SiftCardStatsView *s, uint16 ca, uint16 cb)
 {
+	uint16		lo = Min(ca, cb),
+				hi = Max(ca, cb);
+
+	if (s->joints == NULL || s->n_joints == 0 || ca == cb)
+		return 0.0;
+	for (uint32 i = 0; i < s->n_joints; i++)
+		if (s->joints[i].col_a == lo && s->joints[i].col_b == hi)
+			return s->joints[i].ndv_est;
+	return 0.0;
+}
+
+/* the shares most selective first, using joint NDV dependency when available else exponential backoff */
+static double
+joint_backoff(const SiftCardStatsView *s, const SiftCardPred *preds, const double *p_in, int n)
+{
+	int			ord[SIFT_CARD_MAX_PREDS];
+	double		p[SIFT_CARD_MAX_PREDS];
 	double		r = 1.0,
 				e = 1.0;
 
+	for (int i = 0; i < n; i++)
+	{
+		ord[i] = i;
+		p[i] = p_in[i];
+	}
 	for (int i = 1; i < n; i++)
 	{
 		const double x = p[i];
+		const int	oi = ord[i];
 		int			j = i - 1;
 
 		for (; j >= 0 && p[j] > x; j--)
+		{
 			p[j + 1] = p[j];
+			ord[j + 1] = ord[j];
+		}
 		p[j + 1] = x;
+		ord[j + 1] = oi;
 	}
-	for (int i = 0; i < n; i++, e /= 2)
-		r *= e == 1.0 ? p[i] : pow(p[i], e);
+	for (int i = 0; i < n; i++)
+	{
+		double		exp_i = e;
+
+		if (i > 0 && preds != NULL && s->n_joints > 0 && preds[ord[i]].col < s->ncols)
+		{
+			const uint16 ci = preds[ord[i]].col;
+			const SiftColCardStats *csi = &s->cols[ci];
+			double		best_exp = -1.0;
+
+			if (csi->flags & SIFT_CSTAT_HAS_NDV)
+			{
+				for (int prev = 0; prev < i; prev++)
+				{
+					const uint16 cp = preds[ord[prev]].col;
+					double		d_ab;
+
+					if (cp >= s->ncols || !(s->cols[cp].flags & SIFT_CSTAT_HAS_NDV))
+						continue;
+					d_ab = joint_ndv_find(s, cp, ci);
+					if (d_ab > 0.0)
+					{
+						const double d_a = Max(s->cols[cp].ndv_est, 1.0),
+									d_b = Max(csi->ndv_est, 1.0),
+									d_max = Max(d_a, d_b),
+									indep = Min(d_a * d_b, Max((double) s->total_live_rows, 1.0));
+						double		dep = indep > d_max * 1.05 ?
+							clamp01(log(indep / Max(d_ab, d_max)) / log(indep / d_max)) : 0.0;
+						double		cand = 1.0 - dep;
+
+						if (best_exp < 0.0 || cand < best_exp)
+							best_exp = cand;
+					}
+				}
+			}
+			if (best_exp >= 0.0)
+				exp_i = best_exp;
+		}
+		r *= exp_i == 1.0 ? p[i] : exp_i == 0.0 ? 1.0 : pow(p[i], exp_i);
+		e /= 2.0;
+	}
 	return r;
 }
 
@@ -699,7 +767,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 					pg = 0;
 			}
 			if (pg > 0)
-				pg *= backoff(pj, (int) np);
+				pg *= joint_backoff(s, q->preds, pj, (int) np);
 			for (uint32 i = 0; i < np && pg > 0; i++)
 				if (q->preds[i].kind == SCP_IN && q->preds[i].unknown_len && q->preds[i].col < s->ncols)
 				{
@@ -743,7 +811,7 @@ estimate(const SiftCardStatsView *s, const SiftCardQuery *q, SiftCardEst *out, V
 
 		for (uint32 i = 0; i < np; i++)
 			p[i] = sg[i].sel;
-		s_joint = s_part * backoff(p, (int) np);
+		s_joint = s_part * joint_backoff(s, q->preds, p, (int) np);
 		frac_gran = s_part;
 		if (np > 1)
 			out->confidence = Min(out->confidence, CONF_NO_SAMPLE);
@@ -824,37 +892,52 @@ sift_card_ndv_multi(const double *d, int nkeys, double r_out, double cells)
 	return cells > 0 ? Min(best, cells) : best;
 }
 
+#define SIFT_CARD_SCOPE_EXACT_MAX	256
+
+static double
+scope_probe_key(const SiftCardStatsView *s, uint64 key)
+{
+	uint32		lo = 0,
+				hi = s->n_scope;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (s->scope[mid].key < (int64) key)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return (lo < s->n_scope && s->scope[lo].key == (int64) key) ? (double) s->scope[lo].nrows : 0.0;
+}
+
 double
 sift_card_scope_rows(const SiftCardStatsView *s, const uint64 *keys, uint32 nkeys, bool *exact)
 {
 	double		rows = 0;
 
-	*exact = nkeys <= SIFT_CARD_SCOPE_PROBES;
-	if (!*exact)
+	if (nkeys == 0 || s->n_scope == 0)
 	{
-		uint64		sum = s->scope_total_rows;
-
-		if (sum == 0)
-			for (uint32 i = 0; i < s->n_scope; i++)
-				sum += s->scope[i].nrows;
-		return s->n_scope ? (double) sum / s->n_scope * nkeys : 0;
+		*exact = true;
+		return 0.0;
 	}
-	for (uint32 k = 0; k < nkeys; k++)
+	*exact = nkeys <= SIFT_CARD_SCOPE_EXACT_MAX;
+	if (*exact)
 	{
-		uint32		lo = 0,
-					hi = s->n_scope;
-
-		while (lo < hi)
-		{
-			const uint32 mid = lo + (hi - lo) / 2;
-
-			if (s->scope[mid].key < (int64) keys[k])
-				lo = mid + 1;
-			else
-				hi = mid;
-		}
-		if (lo < s->n_scope && s->scope[lo].key == (int64) keys[k])
-			rows += (double) s->scope[lo].nrows;
+		for (uint32 k = 0; k < nkeys; k++)
+			rows += scope_probe_key(s, keys[k]);
+		return rows;
 	}
+	/* Stratified probe over keys[] instead of uniform mean-key extrapolation */
+	for (uint32 i = 0; i < SIFT_CARD_SCOPE_EXACT_MAX; i++)
+	{
+		uint32		k = (uint32) (((uint64) i * nkeys) / SIFT_CARD_SCOPE_EXACT_MAX);
+
+		rows += scope_probe_key(s, keys[k]);
+	}
+	rows = rows * ((double) nkeys / (double) SIFT_CARD_SCOPE_EXACT_MAX);
+	if (s->scope_total_rows > 0 && rows > (double) s->scope_total_rows)
+		rows = (double) s->scope_total_rows;
 	return rows;
 }

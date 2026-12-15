@@ -245,7 +245,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 				has_preagg = sift_part_section(src[0], SEC_PREAGG) != NULL;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[24];
+	SiftSecInput secs[26];
 	int			nsec = 0;
 	SiftPartIn in = {0};
 	SiftPartDesc d;

@@ -10,6 +10,7 @@
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/marks.h"
 #include "col/f2/stats.h"
+#include "col/f2/mstats.h"
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
 #include "col/skip/int.h"
@@ -462,6 +463,8 @@ sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *g
 	uint64	   *nulls = palloc0(Max(nc, 1) * sizeof(uint64));
 	uint64	   *bytes = palloc0(Max(nc, 1) * sizeof(uint64));
 	uint32	   *ndv = palloc0(Max(nc, 1) * sizeof(uint32));
+	SiftMStatsNdv *mndv = palloc0(Max(nc, 1) * sizeof(SiftMStatsNdv));
+	bool	   *has_mndv = palloc0(Max(nc, 1) * sizeof(bool));
 	uint32	   *chunks = palloc0((Size) Max(nc, 1) * 5 * sizeof(uint32));
 	HybEncBytes *enc = palloc0((Size) Max(nc, 1) * 16 * sizeof(HybEncBytes));
 	int		   *nenc = palloc0(Max(nc, 1) * sizeof(int));
@@ -531,7 +534,35 @@ sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *g
 			}
 			ndv[c] = Max(ndv[c], st.est_ndv);
 		}
+		if (in->ms_blob != NULL)
+		{
+			SiftMStats	ms;
+
+			if (sift_mstats_open(in->ms_blob, in->ms_len, nc, in->ngranules, &ms) == NULL)
+			{
+				for (int c = 0; c < nc; c++)
+				{
+					SiftMStatsNdv s;
+
+					if (sift_mstats_col_ndv(&ms, c, &s))
+					{
+						sift_mstats_ndv_merge(&mndv[c], &s);
+						has_mndv[c] = true;
+					}
+				}
+			}
+		}
 	}
+	for (int c = 0; c < nc; c++)
+		if (has_mndv[c])
+		{
+			uint64		est = sift_mstats_ndv_estimate(&mndv[c]);
+
+			if (est > ndv[c])
+				ndv[c] = (uint32) Min(est, PG_UINT32_MAX);
+		}
+	pfree(mndv);
+	pfree(has_mndv);
 	memcpy(out, &hdr, sizeof(hdr));
 	for (int c = 0; c < nc; c++)
 	{

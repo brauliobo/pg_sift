@@ -45,6 +45,8 @@ typedef struct SiftHybridIn
 	uint64		pa_len;
 	void	   *cs_blob;
 	uint64		cs_len;
+	void	   *ms_blob;
+	uint64		ms_len;
 	void	   *skip_blob;
 	uint64		skip_len;
 	const SiftRangeZone *rz;

@@ -9,6 +9,7 @@
 #include "miscadmin.h"
 
 #include "col/f2/aux_budget.h"
+#include "col/f2/mstats.h"
 #include "col/f2/compact/hybrid.h"
 #include "col/f2/compact/corr_row.h"
 #include "col/f2/compact/lineage.h"
@@ -409,7 +410,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 	uint32		source_g = 0;
 	FullTransactionId pmin = InvalidFullTransactionId,
 				pmax = InvalidFullTransactionId;
-	SiftSecInput secs[28];
+	SiftSecInput secs[30];
 	int			nsec = 0;
 	void	   *schema,
 			   *defaults,
@@ -597,6 +598,38 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		{
 			sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, stats_sec, stats_len, false);
 			ext_flags |= SIFT_PART_EXT_COL_STATS;
+		}
+		if (hx->ngens > 0)
+		{
+			const void **mblobs = palloc0((size_t) hx->ngens * sizeof(void *));
+			uint64	   *mlens = palloc0((size_t) hx->ngens * sizeof(uint64));
+			int			mhave = 0;
+
+			for (int p = 0; p < hx->ngens; p++)
+				if (hx->in[p].ms_blob != NULL)
+				{
+					mblobs[mhave] = hx->in[p].ms_blob;
+					mlens[mhave] = hx->in[p].ms_len;
+					mhave++;
+				}
+			if (mhave == hx->ngens)
+			{
+				uint64		mlen = 0;
+				void	   *mmerged = sift_mstats_merge(mblobs, mlens, mhave, &mlen);
+
+				if (mmerged != NULL && mlen >= sizeof(SiftMStatsHdr))
+				{
+					SiftMStatsHdr mhdr;
+
+					memcpy(&mhdr, mmerged, sizeof(mhdr));
+					mhdr.ngranules = ng;
+					mhdr.total_rows = nrows;
+					memcpy(mmerged, &mhdr, sizeof(mhdr));
+					sift_part_add_section(secs, &nsec, SEC_MERGEABLE_STATS, 0, mmerged, mlen, false);
+				}
+			}
+			pfree(mblobs);
+			pfree(mlens);
 		}
 		if (sift_hybrid_splice_skip_index(hx, grans, ng, &aux, &skipsec))
 		{

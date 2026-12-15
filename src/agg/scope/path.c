@@ -334,9 +334,23 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 	const double cold = sift_agg_cold_share(src != NULL ? src->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
 	const double parts = p->spec.excl_col != 0 && !p->spec.topk && src != NULL ? sift_agg_index_parts(src) : 0;
 	const Cost	page = random_page_cost * cold + SIFT_SCOPE_PAGE_OPS * cpu_operator_cost * (1.0 - cold);
+	const double sum_pages = Max((double) (src != NULL ? src->pages : p->leaf != NULL ? p->leaf->pages : 1), 1.0);
+	const double nkeys = p->spec.by_key && p->spec.key_array ?
+		(sift_agg_const_array_len((const Node *) p->key_expr) > 0 ? (double) sift_agg_const_array_len((const Node *) p->key_expr) : 10.0) :
+		(p->pairs != NULL ? Max(p->pairs->rows, 1.0) : 1.0);
+	const SiftCardStatsView *view = src != NULL && !src->hypothetical ? sift_agg_rel_card_view(src->indexoid, false) : NULL;
+	double		read_pages;
 
+	if (view != NULL && view->n_scope > 0)
+	{
+		const double pages_per_key = Max(1.0, sum_pages / (double) view->n_scope);
+
+		read_pages = Min(sum_pages, 1.0 + nkeys * pages_per_key * Max(p->spec.nperiods, 1));
+	}
+	else
+		read_pages = Min(sum_pages, Max(2.0, ceil(nkeys * 0.5)) * Max(p->spec.nperiods, 1));
 	path->startup_cost = parts * (cpu_tuple_cost + page);
-	path->total_cost = path->startup_cost + 2 * page * Max(p->spec.nperiods, 1);
+	path->total_cost = path->startup_cost + read_pages * page;
 }
 
 double

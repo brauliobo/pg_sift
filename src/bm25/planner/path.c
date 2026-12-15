@@ -34,6 +34,7 @@
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
 #include "bm25/pushdown.h"
+#include "core/f1/store/store.h"
 #include "core/catalog.h"
 #include "core/parbuild.h"
 #include "core/limits.h"
@@ -236,6 +237,43 @@ sift_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count,
  */
 #define UNKNOWN_QUERY_SEL		0.1
 
+/*
+ * Corpus-aware fallback selectivity for parameterized (generic-plan) BM25 queries:
+ * derives expected match fraction from actual index ndocs, sum_dl (avgdl), and segment
+ * byte density rather than a fixed 10% constant. Falls back to UNKNOWN_QUERY_SEL when empty.
+ */
+static double
+generic_query_sel(Oid indexoid, int nqueries)
+{
+	Relation	index;
+	SiftDirSnapshot *snap;
+	double		sel = UNKNOWN_QUERY_SEL;
+
+	index = index_open(indexoid, AccessShareLock);
+	snap = sift_dir_read_memo(index);
+	if (snap != NULL && snap->meta.ndocs > 0 && snap->meta.sum_dl > 0)
+	{
+		const double ndocs = (double) snap->meta.ndocs;
+		const double sum_dl = (double) snap->meta.sum_dl;
+		const double avgdl = sum_dl / ndocs;
+		uint64		seg_bytes = 0;
+
+		for (int i = 0; i < snap->nsegs; i++)
+			seg_bytes += snap->segs[i].bytes;
+		{
+			const double bpt = seg_bytes > 0 ? (double) seg_bytes / sum_dl : 2.0;
+			const double bpt_scale = Max(0.5, Min(4.0, bpt / 2.0));
+			const double est_vocab = Max(16.0, 12.0 * sqrt(sum_dl) * bpt_scale);
+
+			sel = Max(0.01, Min(0.60, sqrt(avgdl / est_vocab) * 0.5));
+		}
+		for (int q = 1; q < nqueries; q++)
+			sel = Max(0.005, sel * sqrt(sel));
+	}
+	index_close(index, AccessShareLock);
+	return sel;
+}
+
 /* What fetching docs matches costs per row: of a sift_table its locate and decode, of a heap the tuple, and the pages either reads; docs is clamped to the rows the rel keeps and has */
 static void
 scan_cost_docs(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, double docs, ScanCost *sc)
@@ -266,7 +304,12 @@ scan_cost(PlannerInfo *root, RelOptInfo *rel, ScanCand *c, bool ranked, ScanCost
 		index_work(c->index->indexoid, c->index->reltablespace, c->queries, &sc->idx);
 	cost_qual_eval(&qual, c->residual, root);
 	sc->qual = qual.per_tuple;
-	scan_cost_docs(root, rel, c, sc->idx.known ? sc->idx.est.docs : rel->tuples * UNKNOWN_QUERY_SEL, sc);
+	{
+		const double fallback_sel = rel_secured(root, rel) ? UNKNOWN_QUERY_SEL :
+			generic_query_sel(c->index->indexoid, list_length(c->queries));
+
+		scan_cost_docs(root, rel, c, sc->idx.known ? sc->idx.est.docs : rel->tuples * fallback_sel, sc);
+	}
 	/* rows holds the default match fraction when the query is unknown: the quals' own selectivity is what passes */
 	sc->pass = sc->idx.known ? Min(rel->rows / sc->docs, 1.0) : clauselist_selectivity(root, c->residual, rel->relid, JOIN_INNER, NULL);
 	/* the tests of the INCLUDE columns keep attr_sel of the matches inside the scan: what reaches the heap passes the rest of the quals more often */

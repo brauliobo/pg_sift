@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "col/f2/stats.h"
+#include "col/f2/mstats.h"
 
 #define ENC_TRACK		16
 
@@ -255,13 +256,16 @@ open_any(const void *blob, uint64 len, uint16 ncols, SiftColStats *cs)
 }
 
 void *
-sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len)
+sift_col_stats_merge_with_mstats(const void *const *blobs, const uint64 *lens,
+								 const void *const *mblobs, const uint64 *mlens, int n, uint64 *len)
 {
 	SiftColStatsHdr first;
 	uint16		ncols;
 	uint32		ng = 0;
 	uint8	   *out;
 	uint64		size;
+	SiftMStatsNdv *merged_ndv = NULL;
+	bool	   *has_mndv = NULL;
 
 	if (n == 0 || lens[0] < sizeof(first))
 		return NULL;
@@ -269,12 +273,45 @@ sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64
 	ncols = first.ncols;
 	size = sift_col_stats_size(ncols, true);
 	out = palloc0(size);
+	if (mblobs != NULL && mlens != NULL)
+	{
+		bool		all_ms = true;
+		SiftMStats *ms = palloc0((size_t) n * sizeof(SiftMStats));
+
+		for (int i = 0; i < n; i++)
+			if (mblobs[i] == NULL || sift_mstats_open(mblobs[i], mlens[i], ncols, 0, &ms[i]) != NULL)
+			{
+				all_ms = false;
+				break;
+			}
+		if (all_ms)
+		{
+			merged_ndv = palloc0(Max(ncols, 1) * sizeof(SiftMStatsNdv));
+			has_mndv = palloc0(Max(ncols, 1) * sizeof(bool));
+			for (int i = 0; i < n; i++)
+				for (int c = 0; c < ncols; c++)
+				{
+					SiftMStatsNdv s;
+
+					if (sift_mstats_col_ndv(&ms[i], c, &s))
+					{
+						sift_mstats_ndv_merge(&merged_ndv[c], &s);
+						has_mndv[c] = true;
+					}
+				}
+		}
+		pfree(ms);
+	}
 	for (int i = 0; i < n; i++)
 	{
 		SiftColStats cs;
 
 		if (!open_any(blobs[i], lens[i], ncols, &cs))
 		{
+			if (merged_ndv != NULL)
+				pfree(merged_ndv);
+			if (has_mndv != NULL)
+				pfree(has_mndv);
 			pfree(out);
 			return NULL;
 		}
@@ -302,6 +339,24 @@ sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64
 			memcpy(nl, &acc_nulls, sizeof(acc_nulls));
 		}
 	}
+	if (merged_ndv != NULL && has_mndv != NULL)
+	{
+		for (int c = 0; c < ncols; c++)
+		{
+			if (!has_mndv[c])
+				continue;
+			uint8	   *rec = out + sizeof(SiftColStatsHdr) + (size_t) c * sizeof(SiftPartColStat);
+			SiftPartColStat acc;
+			uint64		est = sift_mstats_ndv_estimate(&merged_ndv[c]);
+
+			memcpy(&acc, rec, sizeof(acc));
+			if (est > 0)
+				acc.est_ndv = (uint32) Min(Max(est, (uint64) acc.est_ndv), PG_UINT32_MAX);
+			memcpy(rec, &acc, sizeof(acc));
+		}
+		pfree(merged_ndv);
+		pfree(has_mndv);
+	}
 	{
 		SiftColStatsHdr hdr = {.magic = SIFT_COL_STATS_MAGIC,.version = SIFT_COL_STATS_VERSION,.ncols = ncols,.ngranules = ng,.flags = SIFT_COLSTATS_HAS_NULLS};
 
@@ -309,6 +364,12 @@ sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64
 	}
 	*len = size;
 	return out;
+}
+
+void *
+sift_col_stats_merge(const void *const *blobs, const uint64 *lens, int n, uint64 *len)
+{
+	return sift_col_stats_merge_with_mstats(blobs, lens, NULL, NULL, n, len);
 }
 
 /* ---- the priors ---- */

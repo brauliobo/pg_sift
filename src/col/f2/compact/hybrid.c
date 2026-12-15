@@ -205,6 +205,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		in->pp = sift_preagg_part_open(rel, in->part);
 		in->pa_blob = in->pp != NULL ? sift_part_read_section(rel, in->part, SEC_PREAGG, &in->pa_len) : NULL;
 		in->cs_blob = sift_part_read_section(rel, in->part, SEC_COL_STATS, &in->cs_len);
+		in->ms_blob = sift_part_read_section(rel, in->part, SEC_MERGEABLE_STATS, &in->ms_len);
 		in->skip_blob = sift_part_read_section(rel, in->part, SEC_SKIP_INDEX, &in->skip_len);
 		in->rz = sift_range_zone_read(rel, in->part, &in->nrz);
 		in->excs = sift_part_read_section(rel, in->part, SEC_VARIANT_EXC, &len);

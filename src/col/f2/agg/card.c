@@ -18,6 +18,7 @@
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
 #include "col/f2/stats.h"
+#include "col/f2/agg/card_mstats.h"
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/f2/scope/scope.h"
@@ -71,6 +72,8 @@ typedef struct CardShmData
 	SiftCardPartition parts[CARD_SHM_MAX_PARTS];
 	SiftSampleGranule sample[SIFT_CARD_SAMPLE_GRANULES];
 	SiftCardZone col_zones[CARD_SHM_MAX_ZCOLS][SIFT_CARD_SAMPLE_GRANULES];
+	uint32		n_joints;
+	SiftCardJoint joints[SIFT_CARD_JOINT_MAX];
 	SiftPlanCardPart sampled[SIFT_AGG_CARD_PARTS];
 } CardShmData;
 
@@ -99,6 +102,8 @@ typedef struct CardPart
 	SiftGranuleDesc *dir;
 	SiftColStats cs;
 	bool		has_cs;
+	SiftMStats	ms;
+	bool		has_ms;
 	const SiftVariantExcSummary *exc;	/* the granules and leaves that keep values apart (SEC_VARIANT_EXC), NULL: none */
 	uint32		nexc;
 	const int16 *phys;			/* the column of the part that holds each leaf (sift_f2_store_part_phys), NULL: the part's columns are the leaves */
@@ -144,6 +149,7 @@ typedef struct F2CardView
 	uint8	   *col_loaded;		/* [ncols] */
 	const SiftCardZone **col_zones;	/* [ncols] */
 	CardShmKey	shm_key;
+	SiftCardJoint joints[SIFT_CARD_JOINT_MAX];
 	F2CardPart	chosen[SIFT_AGG_CARD_PARTS];
 } F2CardView;
 
@@ -226,7 +232,9 @@ choose_parts(Relation index, const SiftF2Store *store, const SiftPlanSnapshot *p
 	{
 		uint64		len;
 		void	   *blob = sift_part_read_section(index, out[k].part, SEC_COL_STATS, &len);
+		void	   *mblob = sift_part_read_section(index, out[k].part, SEC_MERGEABLE_STATS, &len);
 		out[k].has_cs = blob != NULL && sift_col_stats_open(blob, len, out[k].part->hdr.ncols, out[k].ng, &out[k].cs) == NULL;
+		out[k].has_ms = mblob != NULL && sift_mstats_open(mblob, len, out[k].part->hdr.ncols, out[k].ng, &out[k].ms) == NULL;
 		out[k].exc = sift_part_read_section(index, out[k].part, SEC_VARIANT_EXC, &len);
 		out[k].nexc = out[k].exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
 	}
@@ -347,33 +355,6 @@ fold_leaf(Relation index, const F2CardPart *parts, int nparts, int leaf, uint32 
 }
 
 static void
-fill_ndv(SiftColCardStats *cs, const CardPart *parts, int nparts, int leaf, uint64 read_rows, uint64 represented_rows, uint64 total_rows)
-{
-	double		max_ndv = 0,
-				sum_ndv = 0;
-	double		bytes = 0,
-				nulls = 0;
-
-	for (int k = 0; k < nparts; k++)
-	{
-		const int	col = part_col(&parts[k], leaf);
-		const double weight = (double) parts[k].rows / Max(parts[k].d->nrows, 1);
-		SiftPartColStat st;
-		if (!parts[k].has_cs || col < 0)
-			return;
-		st = sift_col_stats_get(&parts[k].cs, col);
-		max_ndv = Max(max_ndv, st.est_ndv);
-		sum_ndv += st.est_ndv;
-		bytes += st.total_bytes * weight;
-		nulls += sift_col_stats_nulls(&parts[k].cs, col) * weight;
-	}
-	cs->flags |= SIFT_CSTAT_HAS_NDV;
-	cs->ndv_est = sift_f2_ndv_union(max_ndv, sum_ndv, (double) read_rows, (double) total_rows);
-	cs->avg_comp_bytes_row = represented_rows > 0 ? bytes / represented_rows : 0;
-	cs->null_rows = (uint64) Min(nulls * total_rows / Max(represented_rows, 1), (double) total_rows);
-}
-
-static void
 fill_leaf(SiftColCardStats *cs, const LeafFold *lf, const SiftF2ZoneFold *zf, bool all_parts, uint64 total_rows, SiftF2Step *scratch)
 {
 	cs->total_rows = total_rows;
@@ -396,7 +377,7 @@ fill_leaf(SiftColCardStats *cs, const LeafFold *lf, const SiftF2ZoneFold *zf, bo
 		cs->min_i64 = zf->min;
 		cs->max_i64 = zf->max;
 		sift_f2_zone_shape(lf->z, lf->nrows, lf->n, zf->min, zf->max, &cs->zone_overlap_ratio, &cs->zone_monotonicity);
-		if (sift_f2_zone_hist(lf->z, lf->nrows, lf->weights, lf->n, zf->min, zf->max, cs->hist_bounds, scratch) > 0)
+		if (!(cs->flags & SIFT_CSTAT_HAS_HIST) && sift_f2_zone_hist(lf->z, lf->nrows, lf->weights, lf->n, zf->min, zf->max, cs->hist_bounds, scratch) > 0)
 		{
 			cs->flags |= SIFT_CSTAT_HAS_HIST;
 			cs->n_hist = SIFT_CARD_HIST_BUCKETS;
@@ -660,15 +641,21 @@ build_view(Relation index, const CardRel *f, const SiftPlanSnapshot *plan, bool 
 	for (uint32 s = 0; s < nsample; s++)
 		((SiftSampleGranule *) v->sample)[s] = (SiftSampleGranule) {.part_idx = chosen[at[s].part].pi,.nrows = chosen[at[s].part].dir[at[s].g].nrows,
 		.tid_min = chosen[at[s].part].dir[at[s].g].tid_min,.tid_max = chosen[at[s].part].dir[at[s].g].tid_max,.weight = (float4) at[s].weight};
-	for (int c = 0; c < f->ncols; c++)
 	{
-		SiftColCardStats *cs = &((SiftColCardStats *) v->cols)[c];
-
-		cs->col = (uint16) c;
-		cs->total_rows = live;
-		fill_ndv(cs, chosen, nchosen, c, read_rows, represented_rows, live);
-		cs->avg_dec_bytes_row = Max(8.0, cs->avg_comp_bytes_row);
-		cs->unheld_rows = Min((uint64) (unheld[c] * stride * live / Max((double) represented_rows, 1.0)), live);
+		F2CardMStatsSrc msrcs[SIFT_AGG_CARD_PARTS];
+		for (int k = 0; k < nchosen; k++)
+			msrcs[k] = (F2CardMStatsSrc) {.cs = chosen[k].cs,.has_cs = chosen[k].has_cs,.ms = chosen[k].ms,.has_ms = chosen[k].has_ms,.weight = (double) chosen[k].rows / Max(chosen[k].d->nrows, 1),.part_rows = chosen[k].d->nrows,.phys = chosen[k].phys};
+		v->n_joints = sift_f2_card_fold_mstats_joints(msrcs, nchosen, f->ncols, read_rows, live, fv->joints);
+		v->joints = v->n_joints > 0 ? fv->joints : NULL;
+		for (int c = 0; c < f->ncols; c++)
+		{
+			SiftColCardStats *cs = &((SiftColCardStats *) v->cols)[c];
+			cs->col = (uint16) c;
+			cs->total_rows = live;
+			sift_f2_card_fill_col_stats(cs, msrcs, nchosen, c, read_rows, represented_rows, live);
+			cs->avg_dec_bytes_row = Max(8.0, cs->avg_comp_bytes_row);
+			cs->unheld_rows = Min((uint64) (unheld[c] * stride * live / Max((double) represented_rows, 1.0)), live);
+		}
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(work);
@@ -843,6 +830,8 @@ card_shm_load(Relation rel, const CardShmKey *key, MemoryContext card_cx, SiftPl
 	v->nfiles = copy->nfiles;
 	v->n_sample = copy->n_sample;
 	v->has_l0 = key->has_l0;
+	v->n_joints = Min(copy->n_joints, SIFT_CARD_JOINT_MAX);
+	if (v->n_joints > 0) { memcpy(fv->joints, copy->joints, v->n_joints * sizeof(SiftCardJoint)); v->joints = fv->joints; }
 	memcpy((void *) v->cols, copy->cols, copy->ncols * sizeof(SiftColCardStats));
 	if (copy->nparts > 0)
 		memcpy((void *) v->parts, copy->parts, copy->nparts * sizeof(SiftCardPartition));
@@ -897,6 +886,8 @@ card_shm_store(Relation rel, const CardShmKey *key, const F2CardView *fv,
 	sl->data.nsampled = Min(nsampled, SIFT_AGG_CARD_PARTS);
 	sl->data.all_parts = fv->all_parts;
 	sl->data.n_zcols = 0;
+	sl->data.n_joints = Min(v->n_joints, SIFT_CARD_JOINT_MAX);
+	if (sl->data.n_joints > 0 && v->joints != NULL) memcpy(sl->data.joints, v->joints, sl->data.n_joints * sizeof(SiftCardJoint));
 	memset(sl->data.col_loaded, 0, sizeof(sl->data.col_loaded));
 	memset(sl->data.col_zslot, -1, sizeof(sl->data.col_zslot));
 	memcpy(sl->data.cols, v->cols, v->ncols * sizeof(SiftColCardStats));

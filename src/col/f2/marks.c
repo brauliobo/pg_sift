@@ -373,6 +373,86 @@ sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, i
 	}
 }
 
+void
+sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int nrows)
+{
+	int			joint_a[SIFT_MSTATS_JOINT_MAX];
+	int			joint_b[SIFT_MSTATS_JOINT_MAX];
+	int			nj = 0;
+
+	if (mb == NULL || cols == NULL || nc <= 0 || nrows <= 0)
+		return;
+	for (int c = 0; c < nc; c++)
+	{
+		const SiftColIn *col = &cols[c];
+		SiftKeyVal	run = {.isnull = true};
+		uint64		run_len = 0;
+
+		if (col->kind != SIFT_CELL_INT && col->kind != SIFT_CELL_STR)
+			continue;
+		for (int r = 0; r < nrows; r++)
+		{
+			SiftKeyVal	v = cell_val(col, r);
+
+			if (v.isnull)
+				continue;
+			if (!run.isnull && same_val(col->kind, &run, &v))
+			{
+				run_len++;
+				continue;
+			}
+			if (run_len > 0)
+			{
+				if (col->kind == SIFT_CELL_STR)
+					sift_mstats_add_str(mb, c, run.p, run.len, run_len);
+				else
+					sift_mstats_add_int(mb, c, run.i, run_len);
+			}
+			run = v;
+			run_len = 1;
+		}
+		if (run_len > 0)
+		{
+			if (col->kind == SIFT_CELL_STR)
+				sift_mstats_add_str(mb, c, run.p, run.len, run_len);
+			else
+				sift_mstats_add_int(mb, c, run.i, run_len);
+		}
+	}
+	/* Collect up to SIFT_MSTATS_JOINT_MAX adjacent scalar column pairs for joint NDV sketches */
+	for (int c = 0; c + 1 < nc && nj < SIFT_MSTATS_JOINT_MAX; c++)
+		if (cols[c].kind == SIFT_CELL_INT || cols[c].kind == SIFT_CELL_STR)
+		{
+			for (int d = c + 1; d < nc && nj < SIFT_MSTATS_JOINT_MAX; d++)
+				if (cols[d].kind == SIFT_CELL_INT || cols[d].kind == SIFT_CELL_STR)
+				{
+					joint_a[nj] = c;
+					joint_b[nj] = d;
+					nj++;
+					break;
+				}
+		}
+	for (int j = 0; j < nj; j++)
+	{
+		const SiftColIn *ca = &cols[joint_a[j]];
+		const SiftColIn *cb = &cols[joint_b[j]];
+
+		for (int r = 0; r < nrows; r++)
+		{
+			SiftKeyVal	va = cell_val(ca, r);
+			SiftKeyVal	vb = cell_val(cb, r);
+			uint64		ha,
+						hb;
+
+			if (va.isnull || vb.isnull)
+				continue;
+			ha = ca->kind == SIFT_CELL_STR ? sift_mstats_hash_bytes(va.p, va.len) : sift_mstats_hash_i64(va.i);
+			hb = cb->kind == SIFT_CELL_STR ? sift_mstats_hash_bytes(vb.p, vb.len) : sift_mstats_hash_i64(vb.i);
+			sift_mstats_add_joint_hashes(mb, joint_a[j], joint_b[j], ha, hb);
+		}
+	}
+}
+
 /* The values of column c a part holds, as the codes of its dictionary seen set: the same sketch hashing each of them per row would make */
 void
 sift_f2_col_stats_codes(SiftColStatsBuilder *b, int c, const SiftDictEnc *dict, const uint64 *seen)
@@ -421,35 +501,62 @@ sift_part_col_stats(Relation rel, const SiftPart *part, SiftColStats *cs)
 void
 sift_f2_marks_join(Relation rel, SiftPart *const *src, int n, SiftSecInput *secs, int *nsec, uint8 *ext_flags)
 {
-	static const uint16 tags[2] = {SEC_KEY_MARKS, SEC_COL_STATS};
-	static const uint8 flags[2] = {SIFT_PART_EXT_KEY_MARKS, SIFT_PART_EXT_COL_STATS};
+	const void **mblobs = palloc0(n * sizeof(void *));
+	uint64	   *mlens = palloc0(n * sizeof(uint64));
+	int			mhave = 0;
 
-	for (int t = 0; t < 2; t++)
+	for (int i = 0; i < n; i++)
 	{
-		const void **blobs = palloc(n * sizeof(void *));
-		uint64	   *lens = palloc(n * sizeof(uint64));
-		void	   *joined = NULL;
-		uint64		len = 0;
-		int			have = 0;
-
-		for (int i = 0; i < n; i++)
-		{
-			blobs[i] = sift_part_read_section(rel, src[i], tags[t], &lens[i]);
-			have += blobs[i] != NULL;
-		}
-		if (have == n)
-			joined = t == 0 ? sift_key_marks_concat(blobs, lens, n, &len) : sift_col_stats_merge(blobs, lens, n, &len);
-		if (joined != NULL)
-		{
-			sift_part_add_section(secs, nsec, tags[t], 0, joined, len, false);
-			*ext_flags |= flags[t];
-		}
-		for (int i = 0; i < n; i++)
-			if (blobs[i] != NULL)
-				pfree((void *) blobs[i]);
-		pfree(blobs);
-		pfree(lens);
+		mblobs[i] = sift_part_read_section(rel, src[i], SEC_MERGEABLE_STATS, &mlens[i]);
+		mhave += mblobs[i] != NULL;
 	}
+	if (mhave == n)
+	{
+		uint64		mlen = 0;
+		void	   *mjoined = sift_mstats_merge(mblobs, mlens, n, &mlen);
+
+		if (mjoined != NULL)
+			sift_part_add_section(secs, nsec, SEC_MERGEABLE_STATS, 0, mjoined, mlen, false);
+	}
+
+	{
+		static const uint16 tags[2] = {SEC_KEY_MARKS, SEC_COL_STATS};
+		static const uint8 flags[2] = {SIFT_PART_EXT_KEY_MARKS, SIFT_PART_EXT_COL_STATS};
+
+		for (int t = 0; t < 2; t++)
+		{
+			const void **blobs = palloc(n * sizeof(void *));
+			uint64	   *lens = palloc(n * sizeof(uint64));
+			void	   *joined = NULL;
+			uint64		len = 0;
+			int			have = 0;
+
+			for (int i = 0; i < n; i++)
+			{
+				blobs[i] = sift_part_read_section(rel, src[i], tags[t], &lens[i]);
+				have += blobs[i] != NULL;
+			}
+			if (have == n)
+				joined = t == 0 ? sift_key_marks_concat(blobs, lens, n, &len) :
+					sift_col_stats_merge_with_mstats(blobs, lens, mhave == n ? mblobs : NULL, mhave == n ? mlens : NULL, n, &len);
+			if (joined != NULL)
+			{
+				sift_part_add_section(secs, nsec, tags[t], 0, joined, len, false);
+				*ext_flags |= flags[t];
+			}
+			for (int i = 0; i < n; i++)
+				if (blobs[i] != NULL)
+					pfree((void *) blobs[i]);
+			pfree(blobs);
+			pfree(lens);
+		}
+	}
+
+	for (int i = 0; i < n; i++)
+		if (mblobs[i] != NULL)
+			pfree((void *) mblobs[i]);
+	pfree(mblobs);
+	pfree(mlens);
 }
 
 /* ---- the first order of the predicates ---- */

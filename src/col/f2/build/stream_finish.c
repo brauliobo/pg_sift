@@ -161,7 +161,7 @@ SiftPartDesc
 sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
-	SiftSecInput secs[24];
+	SiftSecInput secs[26];
 	SiftSecDirEntry dir[lengthof(secs)] = {{0}};
 	int			nsec = 0;
 	const SiftPartSpec *spec = &w->f->spec;
@@ -290,6 +290,23 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
+	if (w->mstats != NULL)
+	{
+		if (w->total_rows >= 64)
+		{
+			uint64		mstats_len = 0;
+			void	   *mstatsec = sift_mstats_finish(w->mstats, w->ngranules, w->total_rows, &mstats_len);
+
+			w->mstats = NULL;
+			if (mstatsec != NULL && mstats_len > 0)
+				sift_part_add_section(secs, &nsec, SEC_MERGEABLE_STATS, 0, mstatsec, mstats_len, false);
+		}
+		else
+		{
+			sift_mstats_free(w->mstats);
+			w->mstats = NULL;
+		}
+	}
 	if (w->uniq_filter != NULL)
 	{
 		uf_sec = sift_uniq_filter_finish(w->uniq_filter, &uf_len);

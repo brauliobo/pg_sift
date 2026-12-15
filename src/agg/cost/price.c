@@ -868,7 +868,8 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
 	{
 		const double g_rows = b.table_rows / b.granules;
-		const double cell_share = Min(50.0 / Max(g_rows, 50.0), 1.0);
+		const double g_cells = sift_agg_preagg_granule_cells(b.view, ix, spec, g_rows);
+		const double cell_share = Min(g_cells / Max(g_rows, 1.0), 1.0);
 		const double scale = 1.0 - answered + answered * cell_share;
 
 		b.f_prune *= scale;

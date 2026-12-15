@@ -408,6 +408,8 @@ sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const
 		if (gcols[c].kind != SIFT_CELL_STR || gcols[c].hint != SIFT_CHINT_UUID)
 			st->comp_bytes += ref->len;
 	}
+	if (st->mstats != NULL)
+		sift_f2_mstats_granule(st->mstats, gcols, nc, cnt);
 	if (st->agg_totals != NULL)
 		sift_part_agg_totals_add_granule(st->agg_totals, g, cnt, nc, gcols);
 	if (range_types != NULL)
@@ -619,7 +621,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	bool		summarize;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
-	SiftSecInput secs[25];
+	SiftSecInput secs[27];
 	SiftDerivedListBuild *dl = NULL;
 	const Oid  *range_types = sift_range_zone_types(rel, rows);
 	uint32	   *tstride_off;
@@ -692,6 +694,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	}
 	sum.col_stats = sift_col_stats_begin((uint16) nc);
 #if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
+	if (rel != NULL && memory == NULL && sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_4 && n >= 64)
+		sum.mstats = sift_mstats_begin((uint16) nc);
 	if (rel == NULL || sift_part_write_version(rel, 0) >= SIFT_PARTHDR_VERSION_2_3)
 #endif
 		sum.agg_totals = sift_part_agg_totals_begin(nc, rows->cols, (uint32) ng);
@@ -883,6 +887,19 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		sift_part_add_section(secs, &nsec, SEC_KEY_MARKS, 0, marks, marks_len, false);
 	if (stats_in)
 		sift_part_add_section(secs, &nsec, SEC_COL_STATS, 0, statsec, stats_len, false);
+	if (sum.mstats != NULL)
+	{
+		uint64		mstats_len = 0;
+		void	   *mstatsec;
+
+		for (int c = 0; dicts != NULL && c < nc; c++)
+			if (dicts[c] != NULL)
+				sift_mstats_set_ndv_exact(sum.mstats, c, dicts[c]->n);
+		mstatsec = sift_mstats_finish(sum.mstats, (uint32) ng, (uint64) n, &mstats_len);
+		sum.mstats = NULL;
+		if (mstatsec != NULL && mstats_len > 0)
+			sift_part_add_section(secs, &nsec, SEC_MERGEABLE_STATS, 0, mstatsec, mstats_len, false);
+	}
 #if !defined(SIFT_STANDALONE) && !defined(SIFT_S49_STANDALONE)
 	if (memory == NULL)
 	{

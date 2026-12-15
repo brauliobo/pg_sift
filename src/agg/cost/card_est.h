@@ -35,6 +35,7 @@
 #define SIFT_CSTAT_SAMPLED			(UINT16_C(1) << 6)
 #define SIFT_CSTAT_HAS_SKIP			(UINT16_C(1) << 7)
 #define SIFT_CSTAT_KEY_LEAF			(UINT16_C(1) << 8)	/* null_rows and the zones' nnull count the documents without the key (a shredded leaf), not only the NULL ones */
+#define SIFT_CSTAT_HAS_MSTATS		(UINT16_C(1) << 9)	/* NDV/MCVs/hist came from Format 2.4 SEC_MERGEABLE_STATS (higher confidence than legacy fallback) */
 
 #define SIFT_MCV_IS_HASH			1
 
@@ -104,6 +105,16 @@ typedef struct SiftCardPartition
 	int64		hi;
 } SiftCardPartition;
 
+#define SIFT_CARD_JOINT_MAX			8
+
+typedef struct SiftCardJoint
+{
+	uint16		col_a;
+	uint16		col_b;
+	uint32		pad;
+	double		ndv_est;
+} SiftCardJoint;
+
 typedef struct SiftCardScopeRoot
 {
 	int64		key;
@@ -131,6 +142,8 @@ typedef struct SiftCardStatsView
 	const SiftCardScopeRoot *scope;	/* sorted by key */
 	uint32		n_scope;
 	uint64		scope_total_rows;	/* the sum of the nrows of the roots (0: not folded, the roots are summed) */
+	const SiftCardJoint *joints;	/* merged column-pair joint NDV from SEC_MERGEABLE_STATS */
+	uint32		n_joints;
 } SiftCardStatsView;
 
 static inline const SiftColCardStats *

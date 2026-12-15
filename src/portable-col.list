@@ -67,6 +67,8 @@ col/compress.c
 col/compress.h
 col/f2/stats.c
 col/f2/stats.h
+col/f2/mstats.c
+col/f2/mstats.h
 col/f2/aux_budget.h
 col/f2/cost_model.h
 col/f2/lazy.c

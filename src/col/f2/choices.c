@@ -47,7 +47,7 @@ static const SectionRow sections[] = {
 	{"row_pack", "64-row LZ4 micro-blocks of whole rows: a point fetch of a sift_table row decodes one block.", {SEC_ROW_PACK}},
 	{"time_strides", "The time range of each 256-row stride of a granule: a time filter skips strides inside a granule.", {SEC_GRANULE_TSTRIDE}},
 	{"key_marks", "The first and the last key of each granule: a key range skips granules and an ordered scan merges parts by them.", {SEC_KEY_MARKS}},
-	{"column_stats", "The bytes, the distinct estimate and the dominant encoding of each column: they order the filters of a scan.", {SEC_COL_STATS}},
+	{"column_stats", "The bytes, the distinct estimate and the dominant encoding of each column: they order the filters of a scan.", {SEC_COL_STATS, SEC_MERGEABLE_STATS}},
 	{"dictionaries", "The strings of a column shared by the granules of a part: the chunks hold their codes.", {SEC_DICTS}},
 };
 

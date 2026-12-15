@@ -90,6 +90,7 @@ extern void sift_part_encode_schema(StringInfo out, int nc, const SiftColIn *col
 extern void sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi);
 
 struct SiftColStatsBuilder;
+struct SiftMStatsBuilder;
 struct SiftAggTotalsBuilder;
 
 typedef struct SiftGranuleSummaryState
@@ -102,6 +103,7 @@ typedef struct SiftGranuleSummaryState
 	SiftPartBuf *excs;
 	SiftPartBuf *vers;
 	struct SiftColStatsBuilder *col_stats;
+	struct SiftMStatsBuilder *mstats;
 	struct SiftAggTotalsBuilder *agg_totals;
 	uint64		comp_bytes;
 } SiftGranuleSummaryState;

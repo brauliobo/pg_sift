@@ -24,6 +24,7 @@
 #include "agg/safety.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
+#include "col/f2/mstats.h"
 #include "agg/join/join.h"
 #include "agg/qual/step.h"
 #include "agg/sip_scan.h"
@@ -269,11 +270,37 @@ op_pred(SiftAggCardQuery *o, const OpExpr *op, Index relid, const IndexOptInfo *
 		r = t;
 	}
 	l = int_order_kept(l);
-	if ((leaf = leaf_of(ix, relid, l)) < 0 || !IsA(r, Const) || ((Const *) r)->constisnull)
+	if (!IsA(r, Const) || ((Const *) r)->constisnull)
 		return false;
-	if (leaf_value(((Const *) r)->consttype, ((Const *) r)->constvalue, &c))
-		return leaf_units(((Const *) r)->consttype) == leaf_units(((const Var *) l)->vartype) && compare_pred(o, name, leaf, c, flipped);
-	return real_pred(o, name, leaf, (const Const *) r, flipped);
+	if ((leaf = leaf_of(ix, relid, l)) >= 0)
+	{
+		if (leaf_value(((Const *) r)->consttype, ((Const *) r)->constvalue, &c))
+			return leaf_units(((Const *) r)->consttype) == leaf_units(((const Var *) l)->vartype) && compare_pred(o, name, leaf, c, flipped);
+		return real_pred(o, name, leaf, (const Const *) r, flipped);
+	}
+	/* String equality hashed identically to SEC_MERGEABLE_STATS MCVs */
+	if (strcmp(name, "=") == 0 && IsA(l, Var) && ((const Var *) l)->varno == relid && ((const Var *) l)->varlevelsup == 0 &&
+		(((const Var *) l)->vartype == TEXTOID || ((const Var *) l)->vartype == VARCHAROID) &&
+		(((Const *) r)->consttype == TEXTOID || ((Const *) r)->consttype == VARCHAROID))
+	{
+		int			icol = agg_index_col(ix, ((const Var *) l)->varattno);
+
+		if (icol >= 0 && (leaf = sift_agg_card_leaf(ix, icol)) >= 0 && o->nvals < o->cap)
+		{
+			text	   *t = DatumGetTextPP(((Const *) r)->constvalue);
+			SiftCardPred *p = pred_add(o, SCP_EQ, leaf);
+
+			if (p != NULL)
+			{
+				o->vals[o->nvals] = sift_mstats_hash_bytes(VARDATA_ANY(t), (uint32) VARSIZE_ANY_EXHDR(t));
+				p->vals = &o->vals[o->nvals++];
+				p->nvals = 1;
+				p->is_hash = true;
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 /* col = ANY($1): the one clause with a parameter the estimator takes, as a list of a length it does not know; every other use of a parameter has no value at plan time */
