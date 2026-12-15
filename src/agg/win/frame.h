@@ -29,6 +29,7 @@ extern void sift_win_frame_finish(SiftWinFrameBuf *fb);
 extern bool sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row);
 
 extern bool sift_win_frame_draining(const SiftWinFrameBuf *fb);
+extern void sift_win_frame_dict_stats(const SiftWinFrameBuf *fb, uint64 *hits, uint64 *entries);
 
 /* the addition of a float SUM or AVG */
 static inline SiftNanOp

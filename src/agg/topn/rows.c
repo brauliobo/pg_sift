@@ -17,10 +17,13 @@
 #include "agg/ht/ht.h"
 #include "agg/group/int.h"
 #include "agg/datum.h"
+#include "agg/kern/kern.h"
 #include "agg/order/bsort.h"
 #include "agg/topn/rows.h"
 #include "agg/topn/topk_run.h"
 #include "core/compat.h"
+#include "core/popcount.h"
+#include "core/simd_kern.h"
 
 #define SHORT_TEXT_MAX	126
 
@@ -39,10 +42,12 @@ struct SiftAggRows
 	SiftF2Bound bound;
 	bool		bounded;		/* the first sort column is an integer: the heap's worst row bounds what a granule must hold */
 	bool		by_code;		/* the first sort column is a text in byte order: a dictionary lists its strings in that order, so the codes bound the rows as the strings do */
+	bool		simd_key0;		/* the first sort column has a standard numeric order: SIMD-filter batches against the heap's worst */
 	uint32		text_items;
 	bool		desc;
 	uint64		source;			/* the partition being scanned, in the bits of its rows' addresses above SIFT_AGG_ROWS_ADDR_BITS */
 	uint64		coded_out;		/* the rows by_code left out by their codes, without a look at their strings */
+	uint64		simd_pruned;	/* the rows dropped by SIMD leading-key threshold pre-filtering */
 };
 
 typedef struct RowCand
@@ -228,10 +233,59 @@ sift_agg_rows_code_key(const SiftAggSpec *spec, int k)
 	return spec->rows && by_code(spec) && sift_agg_col_same(&spec->key[k], &spec->key[spec->topk_item[0].pos]);
 }
 
+static bool
+simd_key0_op(Oid base_typid, Oid opcode, bool *desc)
+{
+	switch (base_typid)
+	{
+		case INT2OID:
+			if (opcode == F_INT2LT || opcode == F_INT2GT)
+				return (*desc = (opcode == F_INT2GT)), true;
+			return false;
+		case INT4OID:
+			if (opcode == F_INT4LT || opcode == F_INT4GT)
+				return (*desc = (opcode == F_INT4GT)), true;
+			return false;
+		case DATEOID:
+			if (opcode == F_DATE_LT || opcode == F_DATE_GT)
+				return (*desc = (opcode == F_DATE_GT)), true;
+			return false;
+		case INT8OID:
+			if (opcode == F_INT8LT || opcode == F_INT8GT)
+				return (*desc = (opcode == F_INT8GT)), true;
+			return false;
+		case TIMESTAMPOID:
+		case TIMESTAMPTZOID:
+			if (opcode == F_TIMESTAMP_LT || opcode == F_TIMESTAMP_GT)
+				return (*desc = (opcode == F_TIMESTAMP_GT)), true;
+			return false;
+		case TIMEOID:
+			if (opcode == F_TIME_LT || opcode == F_TIME_GT)
+				return (*desc = (opcode == F_TIME_GT)), true;
+			return false;
+		case FLOAT4OID:
+			if (opcode == F_FLOAT4LT || opcode == F_FLOAT4GT)
+				return (*desc = (opcode == F_FLOAT4GT)), true;
+			return false;
+		case FLOAT8OID:
+			if (opcode == F_FLOAT8LT || opcode == F_FLOAT8GT)
+				return (*desc = (opcode == F_FLOAT8GT)), true;
+			return false;
+		default:
+			return false;
+	}
+}
+
 uint64
 sift_agg_rows_coded_out(const SiftAggRows *r)
 {
 	return r->coded_out;
+}
+
+uint64
+sift_agg_rows_simd_pruned(const SiftAggRows *r)
+{
+	return r->simd_pruned;
 }
 
 const SiftF2Bound *
@@ -324,6 +378,7 @@ sift_agg_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 		r->run = sift_agg_topk_run_new(cx, spec, desc);
 	r->bounded = !spec->rows_unbounded && key0->derive == 0 && key0->src != SAGG_SRC_DIM && key0->jmember == 0 && bound_type(key0->typid);
 	r->by_code = by_code(spec);
+	r->simd_key0 = simd_key0_op(r->base_typid[spec->topk_item[0].pos], get_opcode(spec->topk_item[0].sortop), &r->desc);
 	if (r->bounded || r->by_code)
 	{
 		Oid			opfamily,
@@ -383,6 +438,97 @@ code_range(const SiftAggRows *r, const SiftVec *k0, uint32 *lo, uint32 *hi)
 		(*hi)--;
 }
 
+/* SIMD-filter the leading key of a batch against the heap's worst row before touching secondary keys or TIDs */
+static const uint64 *
+simd_filter_key0(SiftAggRows *r, const SiftBatchSel *bs, const SiftVec *k0, bool coded, uint32 lo, uint32 hi, uint64 *cand)
+{
+	const SiftAggSpec *spec = r->spec;
+	const int	words = (bs->n_raw + 63) / 64;
+	uint64		keep[SIFT_VEC_WORDS];
+
+	if (r->run == NULL || bs->n_raw == 0)
+		return bs->mask;
+	if (coded)
+	{
+		if (lo == 0 && hi == UINT32_MAX)
+			return bs->mask;
+		if (lo <= hi)
+			sift_colk->range[SIFT_COLW_32](k0->data, bs->n_raw, lo, (uint64) (hi - lo), keep);
+		else
+			memset(keep, 0, words * sizeof(uint64));
+		for (int w = 0; w < words; w++)
+		{
+			const uint64 valid_w = k0->valid != NULL ? k0->valid[w] : ~UINT64CONST(0);
+			const uint64 dropped = bs->mask[w] & valid_w & ~keep[w];
+
+			if (dropped)
+			{
+				const uint64 n = sift_pc64(dropped);
+
+				r->coded_out += n;
+				r->simd_pruned += n;
+			}
+			cand[w] = bs->mask[w] & ~dropped;
+		}
+		return cand;
+	}
+	if (!r->simd_key0 || (k0->type != SVEC_I32 && k0->type != SVEC_I64 && k0->type != SVEC_F64))
+		return bs->mask;
+	{
+		Datum		worst;
+		bool		worst_null;
+		const bool	strict = one_key(spec);
+		const bool	nf = spec->topk_item[0].nulls_first;
+		const Oid	typid = r->base_typid[spec->topk_item[0].pos];
+
+		if (!rows_worst(r, 0, &worst, &worst_null))
+			return bs->mask;
+		if (worst_null)
+		{
+			for (int w = 0; w < words; w++)
+			{
+				const uint64 valid_w = k0->valid != NULL ? k0->valid[w] : ~UINT64CONST(0);
+				const uint64 km = nf ? (strict ? 0 : ~valid_w) : (strict ? valid_w : ~UINT64CONST(0));
+				const uint64 dropped = bs->mask[w] & ~km;
+
+				if (dropped)
+					r->simd_pruned += sift_pc64(dropped);
+				cand[w] = bs->mask[w] & km;
+			}
+			return cand;
+		}
+		{
+			const SiftCmpOp op = r->desc ? (strict ? SCMP_GT : SCMP_GE) : (strict ? SCMP_LT : SCMP_LE);
+
+			if (k0->type == SVEC_I32)
+			{
+				const int32 c = typid == INT2OID ? (int32) DatumGetInt16(worst) : DatumGetInt32(worst);
+
+				sift_aggk->cmp_i32(keep, (const int32 *) k0->data, bs->n_raw, op, c);
+			}
+			else if (k0->type == SVEC_I64)
+				sift_aggk->cmp_i64(keep, (const int64 *) k0->data, bs->n_raw, op, DatumGetInt64(worst));
+			else
+			{
+				const double c = typid == FLOAT4OID ? (double) DatumGetFloat4(worst) : DatumGetFloat8(worst);
+
+				sift_aggk->cmp_f64(keep, (const double *) k0->data, bs->n_raw, op, c);
+			}
+		}
+		for (int w = 0; w < words; w++)
+		{
+			const uint64 valid_w = k0->valid != NULL ? k0->valid[w] : ~UINT64CONST(0);
+			const uint64 km = nf ? ((keep[w] & valid_w) | ~valid_w) : (keep[w] & valid_w);
+			const uint64 dropped = bs->mask[w] & ~km;
+
+			if (dropped)
+				r->simd_pruned += sift_pc64(dropped);
+			cand[w] = bs->mask[w] & km;
+		}
+		return cand;
+	}
+}
+
 void
 sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
 {
@@ -392,11 +538,14 @@ sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *key
 	MemoryContext old = MemoryContextSwitchTo(r->tmp);
 	uint32		lo = 0,
 				hi = UINT32_MAX;
+	uint64		cand_buf[SIFT_VEC_WORDS];
+	const uint64 *mask;
 
 	if (coded)
 		code_range(r, k0, &lo, &hi);
+	mask = simd_filter_key0(r, bs, k0, coded, lo, hi, cand_buf);
 	for (int w = 0; w < (bs->n_raw + 63) / 64; w++)
-		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
 		{
 			RowCand		c = {.r = r,.keyvec = keyvec,.row = (uint16) (w * 64 + __builtin_ctzll(bits))};
 

@@ -20,6 +20,7 @@
 #include "agg/datum.h"
 #include "agg/kern/int.h"
 #include "agg/scalar.h"
+#include "agg/win/dict.h"
 #include "agg/win/frame.h"
 #include "core/memtrack.h"
 
@@ -39,10 +40,11 @@ typedef struct FrameRow
 typedef struct FrameFunc
 {
 	int16		typlen;
-	bool		typbyval, is_varlena, ntile_null, full_null;
+	bool		typbyval, is_varlena, use_dict, ntile_null, full_null;
 	int64		ntile_n;
 	uint64		ntile_start;
 	SiftWinVal full_val;
+	SiftWinDict dict;
 } FrameFunc;
 
 typedef struct PeerSpan
@@ -50,12 +52,6 @@ typedef struct PeerSpan
 	uint64		start;
 	uint64		end;
 } PeerSpan;
-
-typedef struct VarLoc
-{
-	int64		off;
-	uint32		len;
-} VarLoc;
 
 struct SiftWinFrameBuf
 {
@@ -128,6 +124,7 @@ sift_win_frame_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_
 		if (fn->arg_type == SVEC_DATUM && OidIsValid(fn->arg_typid))
 			get_typlenbyval(fn->arg_typid, &fb->func[f].typlen, &fb->func[f].typbyval);
 		fb->func[f].is_varlena = fn->arg_type == SVEC_STRVIEW || (fn->arg_type == SVEC_DATUM && !fb->func[f].typbyval);
+		fb->func[f].use_dict = fn->arg_type == SVEC_STRVIEW;
 	}
 	return fb;
 }
@@ -151,8 +148,25 @@ sift_win_frame_reset(SiftWinFrameBuf *fb)
 	fb->nrows = fb->cap = fb->npeers = fb->peer_cap = 0;
 	fb->finished = false;
 	fb->emit_pos = 0;
+	for (int f = 0; f < fb->spec.n_funcs; f++)
+		sift_win_dict_reset(&fb->func[f].dict);
 	MemoryContextReset(fb->emit_cx);
 	MemoryContextReset(fb->part_cx);
+}
+
+void
+sift_win_frame_dict_stats(const SiftWinFrameBuf *fb, uint64 *hits, uint64 *entries)
+{
+	uint64		h = 0,
+				e = 0;
+
+	for (int f = 0; f < fb->spec.n_funcs; f++)
+	{
+		h += fb->func[f].dict.hits;
+		e += fb->func[f].dict.entries;
+	}
+	*hits = h;
+	*entries = e;
 }
 
 void
@@ -179,50 +193,34 @@ static void
 spill_start(SiftWinFrameBuf *fb)
 {
 	MemoryContext old = MemoryContextSwitchTo(fb->cxt);
+	SiftWinVarLoc **dlocs = palloc0(fb->spec.n_funcs * sizeof(SiftWinVarLoc *));
 
 	fb->row_spill = BufFileCreateTemp(false);
+	for (int f = 0; f < fb->spec.n_funcs; f++)
+		if (fb->func[f].use_dict && fb->func[f].dict.n > 0)
+		{
+			if (fb->var_spill == NULL)
+				fb->var_spill = BufFileCreateTemp(false);
+			dlocs[f] = sift_win_dict_spill(&fb->func[f].dict, fb->part_cx, fb->var_spill, &fb->var_off);
+		}
 	for (uint64 i = 0; i < fb->nrows; i++)
 	{
 		FrameRow   *r = (FrameRow *) (fb->rows + i * fb->row_size);
 
 		for (int f = 0; f < fb->spec.n_funcs; f++)
 		{
+			SiftWinVarLoc loc;
+
 			if (!fb->func[f].is_varlena || (r->cell[f].null || r->cell[f].nan))
 				continue;
-			if (fb->var_spill == NULL)
-				fb->var_spill = BufFileCreateTemp(false);
-			{
-				const Datum d = (Datum) r->cell[f].arg.i;
-				Size		sz;
-				char	   *buf;
-				char	   *at;
-				VarLoc		loc;
-
-				if (fb->spec.funcs[f].arg_type == SVEC_STRVIEW)
-				{
-					const text *t = (const text *) DatumGetPointer(d);
-
-					sz = VARSIZE_ANY(t);
-					buf = (char *) t;
-				}
-				else
-				{
-					sz = datumEstimateSpace(d, false, fb->func[f].typbyval, fb->func[f].typlen);
-					buf = palloc(sz);
-					at = buf;
-					datumSerialize(d, false, fb->func[f].typbyval, fb->func[f].typlen, &at);
-					sz = (Size) (at - buf);
-				}
-				loc = (VarLoc) {.off = fb->var_off,.len = (uint32) sz};
-				BufFileWrite(fb->var_spill, buf, sz);
-				if (fb->spec.funcs[f].arg_type != SVEC_STRVIEW)
-					pfree(buf);
-				fb->var_off += (int64) sz;
-				memcpy(&r->cell[f].arg, &loc, sizeof(VarLoc));
-			}
+			loc = fb->func[f].use_dict ? dlocs[f][(uint32) r->cell[f].arg.i] :
+				sift_win_var_write(fb->cxt, &fb->var_spill, &fb->var_off, fb->spec.funcs[f].arg_type == SVEC_STRVIEW,
+								   fb->func[f].typbyval, fb->func[f].typlen, (Datum) r->cell[f].arg.i, false);
+			memcpy(&r->cell[f].arg, &loc, sizeof(SiftWinVarLoc));
 		}
 		BufFileWrite(fb->row_spill, r, fb->row_size);
 	}
+	pfree(dlocs);
 	MemoryContextSwitchTo(old);
 	if (fb->rows != NULL)
 		pfree(fb->rows);
@@ -230,49 +228,19 @@ spill_start(SiftWinFrameBuf *fb)
 	fb->cap = 0;
 	fb->mem_bytes = 0;
 	fb->spilled = true;
+	for (int f = 0; f < fb->spec.n_funcs; f++)
+		sift_win_dict_reset(&fb->func[f].dict);
 	MemoryContextReset(fb->part_cx);
 }
 
 static void
 append_var_spilled(SiftWinFrameBuf *fb, int f, const SiftWinVal *in_val, SiftWinVal *out_val)
 {
-	VarLoc		loc;
-	Size		sz;
-	char	   *buf;
+	SiftWinVarLoc loc = sift_win_var_write(fb->cxt, &fb->var_spill, &fb->var_off, fb->spec.funcs[f].arg_type == SVEC_STRVIEW,
+										   fb->func[f].typbyval, fb->func[f].typlen, (Datum) in_val->i, true);
 
-	if (fb->var_spill == NULL)
-	{
-		MemoryContext old = MemoryContextSwitchTo(fb->cxt);
-
-		fb->var_spill = BufFileCreateTemp(false);
-		MemoryContextSwitchTo(old);
-	}
-	if (fb->spec.funcs[f].arg_type == SVEC_STRVIEW)
-	{
-		const text *t = (const text *) DatumGetPointer((Datum) in_val->i);
-
-		sz = VARSIZE_ANY(t);
-		buf = (char *) t;
-	}
-	else
-	{
-		const Datum d = (Datum) in_val->i;
-		char	   *at;
-
-		sz = datumEstimateSpace(d, false, fb->func[f].typbyval, fb->func[f].typlen);
-		buf = palloc(sz);
-		at = buf;
-		datumSerialize(d, false, fb->func[f].typbyval, fb->func[f].typlen, &at);
-		sz = (Size) (at - buf);
-	}
-	BufFileSeek(fb->var_spill, 0, fb->var_off, SEEK_SET);
-	BufFileWrite(fb->var_spill, buf, sz);
-	if (fb->spec.funcs[f].arg_type != SVEC_STRVIEW)
-		pfree(buf);
-	loc = (VarLoc) {.off = fb->var_off,.len = (uint32) sz};
-	fb->var_off += (int64) sz;
 	memset(out_val, 0, sizeof(*out_val));
-	memcpy(out_val, &loc, sizeof(VarLoc));
+	memcpy(out_val, &loc, sizeof(SiftWinVarLoc));
 }
 
 static void
@@ -315,11 +283,21 @@ read_arg_cell(SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r, Frame
 				const SiftStrView *sv = &((const SiftStrView *) v->data)[r];
 				const uint8 *p = sv->len > 12 ? (const uint8 *) sv->u.ptr : sv->prefix;
 
-				old = MemoryContextSwitchTo(fb->spilled ? fb->emit_cx : fb->part_cx);
-				fr->cell[f].arg.i = (int64) PointerGetDatum(cstring_to_text_with_len((const char *) p, sv->len));
-				MemoryContextSwitchTo(old);
-				if (!fb->spilled)
-					fb->mem_bytes += VARHDRSZ + sv->len;
+				if (!fb->spilled && fb->func[f].use_dict)
+				{
+					uint64		added = 0;
+
+					fr->cell[f].arg.i = (int64) sift_win_dict_intern(&fb->func[f].dict, fb->part_cx, p, sv->len, &added);
+					fb->mem_bytes += added;
+				}
+				else
+				{
+					old = MemoryContextSwitchTo(fb->spilled ? fb->emit_cx : fb->part_cx);
+					fr->cell[f].arg.i = (int64) PointerGetDatum(cstring_to_text_with_len((const char *) p, sv->len));
+					MemoryContextSwitchTo(old);
+					if (!fb->spilled)
+						fb->mem_bytes += VARHDRSZ + sv->len;
+				}
 			}
 			break;
 		case SVEC_DATUM:
@@ -346,7 +324,12 @@ arg_cell_bytes(const SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r
 	if (v == NULL || sift_vec_nan_at(v, r) || !sift_vec_valid_at(v, r))
 		return 0;
 	if (v->type == SVEC_STRVIEW)
-		return VARHDRSZ + ((const SiftStrView *) v->data)[r].len;
+	{
+		const SiftStrView *sv = &((const SiftStrView *) v->data)[r];
+		const uint8 *p = sv->len > 12 ? (const uint8 *) sv->u.ptr : sv->prefix;
+
+		return fb->func[f].use_dict ? sift_win_dict_extra_bytes(&fb->func[f].dict, p, sv->len) : (uint64) VARHDRSZ + sv->len;
+	}
 	if (v->type == SVEC_DATUM && !fb->func[f].typbyval)
 		return datumGetSize(((const Datum *) v->data)[r], fb->func[f].typbyval, fb->func[f].typlen);
 	return 0;
@@ -460,32 +443,20 @@ load_row(SiftWinFrameBuf *fb, uint64 idx, FrameRow *out, MemoryContext tmp_cx)
 {
 	load_row_meta(fb, idx, out);
 	if (!fb->spilled)
+	{
+		for (int f = 0; f < fb->spec.n_funcs; f++)
+			if (fb->func[f].use_dict && !(out->cell[f].null || out->cell[f].nan))
+				out->cell[f].arg.i = (int64) PointerGetDatum(sift_win_dict_get(&fb->func[f].dict, (uint32) out->cell[f].arg.i));
 		return;
+	}
 	for (int f = 0; f < fb->spec.n_funcs; f++)
 	{
-		VarLoc		loc;
-		char	   *buf;
-		MemoryContext old;
+		SiftWinVarLoc loc;
 
 		if (!fb->func[f].is_varlena || (out->cell[f].null || out->cell[f].nan))
 			continue;
-		memcpy(&loc, &out->cell[f].arg, sizeof(VarLoc));
-		SIFT_INVARIANT(BufFileSeek(fb->var_spill, 0, loc.off, SEEK_SET) == 0,
-					   "window: could not seek frame varlena spill");
-		old = MemoryContextSwitchTo(tmp_cx);
-		buf = palloc(loc.len);
-		BufFileReadExact(fb->var_spill, buf, loc.len);
-		if (fb->spec.funcs[f].arg_type == SVEC_STRVIEW)
-			out->cell[f].arg.i = (int64) PointerGetDatum(buf);
-		else
-		{
-			bool		isnull = false;
-			char	   *p = buf;
-
-			out->cell[f].arg.i = (int64) datumRestore(&p, &isnull);
-			pfree(buf);
-		}
-		MemoryContextSwitchTo(old);
+		memcpy(&loc, &out->cell[f].arg, sizeof(SiftWinVarLoc));
+		out->cell[f].arg.i = (int64) sift_win_var_read(fb->var_spill, &loc, fb->spec.funcs[f].arg_type == SVEC_STRVIEW, tmp_cx);
 	}
 }
 

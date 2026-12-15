@@ -940,6 +940,11 @@ window_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 			sift_agg_explain_count(es, "Execution Threads", sift_agg_par_win_threads(st->parallel));
 		if (st->spec->regroup && !st->spec->partsort)
 			ExplainPropertyBool("Window Regroup Spilled", true, es);
+		if (es->verbose && (s->dict_hits > 0 || s->dict_entries > 0))
+		{
+			sift_agg_explain_count(es, "Window Dict Hits", (int64) s->dict_hits);
+			sift_agg_explain_count(es, "Window Dict Entries", (int64) s->dict_entries);
+		}
 	}
 }
 

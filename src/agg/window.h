@@ -209,6 +209,8 @@ typedef struct SiftWinStats
 	uint64		rows_out;
 	uint64		skips;			/* partitions the source was told to skip */
 	uint64		max_pending;	/* the most rows held at once */
+	uint64		dict_hits;		/* window text arg dict-code reuses */
+	uint64		dict_entries;	/* distinct window text arg dict entries allocated */
 } SiftWinStats;
 
 typedef struct SiftWindowExec SiftWindowExec;

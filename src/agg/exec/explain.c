@@ -52,6 +52,8 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyUInteger("Storage Units Answered From Ordered Run Heads", NULL, st->stats.run_heads, es);
 	if (es->analyze && st->rows != NULL && sift_agg_rows_coded_out(st->rows) > 0)
 		ExplainPropertyUInteger("Rows Skipped Using Encoded Sort Keys", NULL, sift_agg_rows_coded_out(st->rows), es);
+	if (es->analyze && es->verbose && st->rows != NULL && sift_agg_rows_simd_pruned(st->rows) > 0)
+		ExplainPropertyUInteger("Top-N SIMD Pruned Rows", NULL, sift_agg_rows_simd_pruned(st->rows), es);
 	if (!st->spec->rows)
 	{
 		sift_agg_explain_group_keys(node, ancestors, sift_agg_spec_of_source(st->spec, 0), es);

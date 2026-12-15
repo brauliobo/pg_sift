@@ -14,6 +14,7 @@
 #include "utils/syscache.h"
 
 #include "agg/gpu/scan.h"
+#include "agg/kern/kern.h"
 #include "col/am.h"
 #include "core/memtrack.h"
 #include "core/popcount.h"
@@ -54,6 +55,7 @@ typedef struct TopSrc
 	uint32		part_page;
 	uint32		partition_page;
 	uint32		granules;
+	int			n_eval_leaves;
 	int			nleaves;
 	int			leaves[SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + 2 * SIFT_KEY_ORDER_MAX + SIFT_TOURN_MAX_KEYS];
 } TopSrc;
@@ -418,20 +420,108 @@ key_of(const ColView *v, int r)
 	return v->kind == SIFT_CELL_F8 ? sift_f64_order_i64(v->f[r]) : v->i[r];
 }
 
-/* A row whose leading key is worse than theta cannot be among the winners */
-static void
+static inline double
+f64_from_order_i64(int64 th)
+{
+	uint64		bits;
+	double		d;
+
+	if (th == INT64_MAX)
+		return NAN;
+	bits = th < 0 ? (uint64) (th ^ INT64_MAX) : (uint64) th;
+	memcpy(&d, &bits, sizeof(d));
+	return d;
+}
+
+/* A row whose leading key is worse than theta cannot be among the winners; returns the rows pruned */
+static uint32
 drop_worse_than_theta(TopSrc *s, SiftTournament *t, const F2AggGran *g, uint64 *cand)
 {
 	const ColView *v = &g->views[s->key_leaf[0]];
 	const SiftTournKey *o = &s->spec.order[0];
+	const bool	strict = s->spec.nkeys == 1 && !s->spec.with_ties;
 	int64		th;
 	bool		th_null;
+	uint32		pruned = 0;
 
-	if (!sift_tourn_theta(t, &th, &th_null) || th_null)
-		return;
-	for (int r = 0; r < g->n; r++)
-		if (!v->isnull[r] && (o->desc ? key_of(v, r) < th : key_of(v, r) > th))
-			cand[r >> 6] &= ~(UINT64CONST(1) << (r & 63));
+	if (!sift_tourn_theta(t, &th, &th_null))
+		return 0;
+	if (th_null)
+	{
+		for (int r = 0; r < g->n; r++)
+		{
+			const uint64 bit = UINT64CONST(1) << (r & 63);
+
+			if (!(cand[r >> 6] & bit))
+				continue;
+			if (o->nulls_first ? (!v->isnull[r] || strict) : (v->isnull[r] && strict))
+			{
+				cand[r >> 6] &= ~bit;
+				pruned++;
+			}
+		}
+		sift_tourn_stats(t)->simd_pruned_rows += pruned;
+		return pruned;
+	}
+	{
+		const SiftCmpOp op = o->desc ? (strict ? SCMP_GT : SCMP_GE) : (strict ? SCMP_LT : SCMP_LE);
+		const double th_f64 = v->kind == SIFT_CELL_F8 ? f64_from_order_i64(th) : 0.0;
+		uint64		keep[SIFT_VEC_WORDS];
+
+		for (int r0 = 0; r0 < g->n; r0 += SIFT_VEC_LEN)
+		{
+			const int	n = Min(SIFT_VEC_LEN, g->n - r0);
+			const int	words = (n + 63) / 64;
+			uint64	   *cw = cand + r0 / 64;
+			uint32		before = 0,
+						after;
+			const bool *nl = v->isnull + r0;
+			const void *first_null;
+
+			for (int w = 0; w < words; w++)
+				before += sift_pc64(cw[w]);
+			if (before == 0)
+				continue;
+			if (v->kind == SIFT_CELL_F8)
+				sift_aggk->cmp_f64(keep, v->f + r0, (uint16) n, op, th_f64);
+			else
+				sift_aggk->cmp_i64(keep, v->i + r0, (uint16) n, op, th);
+			first_null = memchr(nl, 1, (size_t) n);
+			if (first_null != NULL)
+				for (int j = (int) ((const bool *) first_null - nl); j < n; j++)
+					if (nl[j])
+					{
+						if (o->nulls_first)
+							keep[j >> 6] |= UINT64CONST(1) << (j & 63);
+						else
+							keep[j >> 6] &= ~(UINT64CONST(1) << (j & 63));
+					}
+			after = sift_aggk->mask_and(cw, cw, keep, (uint16) n);
+			pruned += before - after;
+		}
+	}
+	sift_tourn_stats(t)->simd_pruned_rows += pruned;
+	return pruned;
+}
+
+static uint32
+vet_granule(F2AggCtx *c, const uint64 *tid, int n, uint64 *mask)
+{
+	uint32		total = 0;
+
+	for (int r0 = 0; r0 < n; r0 += SIFT_VEC_LEN)
+	{
+		const int	chunk = Min(SIFT_VEC_LEN, n - r0);
+		const int	words = (chunk + 63) / 64;
+		uint64		any = 0;
+
+		for (int w = 0; w < words; w++)
+			any |= mask[r0 / 64 + w];
+		if (any == 0)
+			continue;
+		total += f2agg_vet(c, tid + r0, chunk, SIFT_VET_VM, mask + r0 / 64);
+	}
+	return total;
 }
 
 static void
@@ -499,6 +589,12 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 
 		f2agg_slab(s->c, &plan->partitions[tok->part_slot], l0_head, pending(s, tok->part_slot), false, s->leaves, s->nleaves, &g);
 		drop_worse_than_theta(s, t, &g, g.live);
+		if (live_rows_collect(g.live, g.n, NULL) > 0)
+		{
+			pass = palloc((g.n + 63) / 64 * sizeof(uint64));
+			if (!sift_f2_agg_eval_rows(s->ev, &g, g.live, pass))
+				pass = NULL;
+		}
 	}
 	else
 	{
@@ -506,33 +602,56 @@ top_scan(void *src, SiftTournament *t, const SiftTopNSchedTok *tok)
 		uint32		nlive;
 		int64		th;
 		bool		th_null;
+		bool		had_tid;
 
 		f2agg_granule_begin(s->c, s->current.part, tok->local_g, &st);
+		had_tid = st.gran.tid != NULL;
 		nlive = live_rows_collect(st.gran.live, st.gran.n, NULL);
 		if (nlive > 0)
 			sift_tourn_stats(t)->key_rows += st.gran.n;
-		if (nlive > 0 && sift_tourn_theta(t, &th, &th_null) && !th_null)
+		if (nlive > 0 && sift_tourn_theta(t, &th, &th_null))
 		{
 			f2agg_granule_views(s->c, &st, &s->key_leaf[0], 1);
-			drop_worse_than_theta(s, t, &st.gran, st.gran.live);
-			nlive = live_rows_collect(st.gran.live, st.gran.n, NULL);
+			nlive -= drop_worse_than_theta(s, t, &st.gran, st.gran.live);
 		}
 		if (nlive > 0)
 		{
 			uint16		arows[SIFT_POINT_ROWS_MAX];
-			const bool	sparse = nlive * 4 < (uint32) st.gran.n && nlive <= SIFT_POINT_ROWS_MAX;
+			uint32		npass;
 
-			if (sparse)
-				live_rows_collect(st.gran.live, st.gran.n, arows);
-			f2agg_granule_cols_rows(s->c, &st, s->leaves, s->nleaves, sparse ? arows : NULL, sparse ? (int) nlive : 0);
+			if (s->n_eval_leaves > 0)
+			{
+				const bool	sparse = nlive * 4 < (uint32) st.gran.n && nlive <= SIFT_POINT_ROWS_MAX;
+
+				if (sparse)
+					live_rows_collect(st.gran.live, st.gran.n, arows);
+				f2agg_granule_views_rows(s->c, &st, s->leaves, s->n_eval_leaves, sparse ? arows : NULL, sparse ? (int) nlive : 0);
+			}
+			pass = palloc((st.gran.n + 63) / 64 * sizeof(uint64));
+			npass = sift_f2_agg_eval_rows(s->ev, &st.gran, st.gran.live, pass);
+			if (npass > 0 && !had_tid)
+			{
+				const bool	sparse = npass * 4 < (uint32) st.gran.n && npass <= SIFT_POINT_ROWS_MAX;
+
+				if (sparse)
+					live_rows_collect(pass, st.gran.n, arows);
+				f2agg_granule_tids_rows(s->c, &st, sparse ? arows : NULL, sparse ? (int) npass : 0);
+				npass = vet_granule(s->c, st.gran.tid, st.gran.n, pass);
+			}
+			if (npass > 0)
+			{
+				const bool	sparse = npass * 4 < (uint32) st.gran.n && npass <= SIFT_POINT_ROWS_MAX;
+
+				if (sparse)
+					live_rows_collect(pass, st.gran.n, arows);
+				f2agg_granule_views_rows(s->c, &st, s->key_leaf, s->spec.nkeys, sparse ? arows : NULL, sparse ? (int) npass : 0);
+				if (s->spec.nkeys > 1)
+					sift_tourn_stats(t)->secondary_rows_decoded += sparse ? npass : (uint32) st.gran.n;
+			}
+			else
+				pass = NULL;
 		}
 		g = st.gran;
-	}
-	if (live_rows_collect(g.live, g.n, NULL) > 0)
-	{
-		pass = palloc((g.n + 63) / 64 * sizeof(uint64));
-		if (!sift_f2_agg_eval_rows(s->ev, &g, g.live, pass))
-			pass = NULL;
 	}
 	if (pass)
 		offer(s, t, &g, pass, tok->part_slot, tok->kind == STOK_L0_SLAB ? 0 : tok->local_g);
@@ -601,7 +720,8 @@ sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, const SiftAgg
 	s->pcx = sift_mem_allocset_create(cx, "sift f2 agg topn partition");
 	s->ev = sift_f2_agg_eval_new(cx, s->c, in, quals, false);
 	rel = sift_col_rel(s->c->index);
-	evl = sift_f2_agg_eval_leaves(s->ev, &s->nleaves);
+	evl = sift_f2_agg_eval_leaves(s->ev, &s->n_eval_leaves);
+	s->nleaves = s->n_eval_leaves;
 	memcpy(s->leaves, evl, s->nleaves * sizeof(int));
 	for (int k = 0; k < spec->nkeys; k++)
 	{

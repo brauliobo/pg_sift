@@ -585,6 +585,10 @@ topn_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 			sift_agg_explain_count(es, "Tie Buffer Bytes", ts->tie_bytes);
 			sift_agg_explain_count(es, "Unsorted Granules", ts->unsorted_granules);
 			sift_agg_explain_count(es, "Key Rows", ts->key_rows);
+			if (ts->simd_pruned_rows > 0)
+				sift_agg_explain_count(es, "Top-N SIMD Pruned Rows", ts->simd_pruned_rows);
+			if (ts->secondary_rows_decoded > 0)
+				sift_agg_explain_count(es, "Secondary Key Rows Decoded", ts->secondary_rows_decoded);
 		}
 		sift_agg_explain_count(es, "Top-N Candidate Rows", (int64) st->spec->rows);
 		sift_agg_explain_count(es, "Partitions Skipped", (int64) (ts->partitions_pruned + skips->partitions));

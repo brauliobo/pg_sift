@@ -99,6 +99,7 @@ struct F2Src
 	uint64		mask[SIFT_VEC_WORDS];
 	uint64		tag[SIFT_VEC_LEN];
 	SiftVetWhy	batch_why;		/* why the rows of the batch are checked against the heap (f2agg_part_why): none when of one part whose rows are as the heap shows them */
+	bool		batch_vet;		/* false when the caller defers TID decoding and visibility vetting until after quals */
 	const SiftSourceParState *par;
 	F2MorselCursor par_cur;
 	F2Run		par_run;
@@ -479,8 +480,9 @@ fill_rows(F2Src *s, const F2AggGran *g, int r0, int n, int k0, bool own_strs)
 			set_bit(s->mbits[m], k0 + j, key ? v->keyp[r0 + j] : v->i[r0 + j] != 0);
 		}
 	}
-	for (int j = 0; j < n; j++)
-		s->tag[k0 + j] = g->tid[r0 + j];
+	if (g->tid != NULL)
+		for (int j = 0; j < n; j++)
+			s->tag[k0 + j] = g->tid[r0 + j];
 }
 
 static void
@@ -488,6 +490,7 @@ batch_reset(F2Src *s)
 {
 	MemoryContextReset(s->batch_cx);
 	s->batch_why = SIFT_VET_VM;
+	s->batch_vet = true;
 	for (int i = 0; i < s->in.ncols; i++)
 	{
 		memset(s->valid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
@@ -532,7 +535,7 @@ batch_finish(F2Src *s, int n, SiftAggBatch *out)
 	*out = (SiftAggBatch) {.n = (uint16) n,.col = s->vec,.masks = s->masks,.mask = s->live_mask,.tag = s->tag};
 	cover_zone(s, n);
 	left = sift_agg_vexpr_filter(s->vctx, s->has_quals ? &s->quals : NULL, out, s->mask);
-	if (left > 0)
+	if (left > 0 && s->batch_vet)
 		left = f2agg_vet(s->c, s->tag, n, s->batch_why, s->mask);
 	out->mask = s->mask;
 	return left > 0;
@@ -922,8 +925,14 @@ sift_f2_agg_eval_rows(F2Eval *s, const F2AggGran *g, const uint64 *cand, uint64 
 	{
 		const int	n = Min(SIFT_VEC_LEN, g->n - r0),
 					words = (n + 63) / 64;
+		uint64		any = 0;
 
+		for (int w = 0; w < words; w++)
+			any |= cand[r0 / 64 + w];
+		if (any == 0)
+			continue;
 		batch_reset(s);
+		s->batch_vet = g->tid != NULL;
 		fill_rows(s, g, r0, n, 0, false);
 		memset(s->live_mask, 0, sizeof(s->live_mask));
 		memcpy(s->live_mask, cand + r0 / 64, words * sizeof(uint64));

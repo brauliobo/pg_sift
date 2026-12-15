@@ -968,6 +968,8 @@ sift_window_step(SiftWindowExec *w)
 			prepare_batch(w);
 		}
 	}
+	if (w->fb != NULL)
+		sift_win_frame_dict_stats(w->fb, &w->st.dict_hits, &w->st.dict_entries);
 	return w->st.rows_out == w->yield_at;
 }
 

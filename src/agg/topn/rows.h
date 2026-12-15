@@ -37,6 +37,8 @@ extern const SiftF2Bound *sift_agg_rows_bound(const SiftAggRows *r);
 extern bool sift_agg_rows_code_key(const SiftAggSpec *spec, int k);
 /* The rows the first sort column, a text in byte order, left out by their dictionary codes alone (EXPLAIN ANALYZE) */
 extern uint64 sift_agg_rows_coded_out(const SiftAggRows *r);
+/* The rows pruned by SIMD leading-key threshold filtering before secondary keys and TIDs are touched */
+extern uint64 sift_agg_rows_simd_pruned(const SiftAggRows *r);
 extern void sift_agg_rows_finish(SiftAggRows *r);
 /* the files of a sort that spilled are closed (the memory goes with the context of the rows) */
 extern void sift_agg_rows_end(SiftAggRows *r);

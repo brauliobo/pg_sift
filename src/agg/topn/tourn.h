@@ -141,6 +141,8 @@ typedef struct SiftTournStats
 	Size		tie_bytes;
 	uint64		unsorted_granules;
 	uint64		key_rows;
+	uint64		simd_pruned_rows;
+	uint64		secondary_rows_decoded;
 	uint64		partitions_pruned;
 	uint64		parts_pruned;
 	uint64		granules_pruned;

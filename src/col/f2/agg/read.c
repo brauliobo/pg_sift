@@ -300,10 +300,33 @@ granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, c
 }
 
 void
+f2agg_granule_tids_rows(F2AggCtx *c, F2AggGranState *st, const uint16 *rows, int nrows)
+{
+	if (st->gran.tid != NULL)
+		return;
+	if (rows != NULL && nrows > 0 && st->gm == NULL)
+	{
+		const int	tid_chunk = SIFT_COL_TID_IDX;
+		const int	upto = (int) rows[nrows - 1] + 1;
+
+		sift_lazy_granule_load(c->index, &st->lg, &tid_chunk, 1);
+		st->gran.tid = palloc0(st->gran.n * sizeof(uint64));
+		sift_granule_tids_head(&st->v, upto, st->gran.tid);
+		return;
+	}
+	granule_tids(c, st);
+}
+
+void
+f2agg_granule_views_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows)
+{
+	granule_views(c, st, leaves, nleaves, rows, nrows);
+}
+
+void
 f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows)
 {
-	if (st->gran.tid == NULL)
-		granule_tids(c, st);
+	f2agg_granule_tids_rows(c, st, rows, nrows);
 	granule_views(c, st, leaves, nleaves, rows, nrows);
 }
 
