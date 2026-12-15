@@ -282,21 +282,21 @@ sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 1);" >/dev/null
 sess_say cwhold "COMMIT;"
 sess_close cwhold
 sql "$cw" "UPDATE cow_rows SET a = ARRAY[99, id + 1] WHERE id = 1;" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind = '\''running'\'') FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 1 worker did not settle"
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE relation = '\''cow_idx'\''::regclass AND kind IN ('\''queued'\'', '\''worker'\'')) FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 1 worker did not settle"
 c1_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c1_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
 c1_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
 
 # Cycle 2: genuinely changing indexed values (round=2), worker-only (no VACUUM)
 sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 2);" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind = '\''running'\'') FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 2 worker did not settle"
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE relation = '\''cow_idx'\''::regclass AND kind IN ('\''queued'\'', '\''worker'\'')) FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 2 worker did not settle"
 c2_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c2_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
 c2_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
 
 # Cycle 3: genuinely changing indexed values (round=3), worker-only (no VACUUM)
 sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 3);" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind = '\''running'\'') FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 3 worker did not settle"
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks < 4 AND sp.pending_blocks < 4 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE relation = '\''cow_idx'\''::regclass AND kind IN ('\''queued'\'', '\''worker'\'')) FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 45 || bail "cycle 3 worker did not settle"
 c3_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c3_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
 c3_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
@@ -307,7 +307,7 @@ check "worker-only post-warmup footprint plateaus tightly ($c2_blocks -> $c3_blo
 check "worker-only post-warmup metadata stays tightly bounded ($c2_meta -> $c3_meta, tol +32)" test "$c3_meta" -le $((c2_meta + 32))
 
 # Verify no busy loop once settled (unchanged worker_history and 0 WAL), plus heap parity (EXCEPT ALL) and observability agreement
-wait_for '[[ $(sql "$cw" "SELECT count(*) FROM sift.activity(true) WHERE kind = '\''running'\''") == 0 ]]' 15 || bail "worker did not become idle"
+wait_for '[[ $(sql "$cw" "SELECT count(*) FROM sift.activity(true) WHERE relation = '\''cow_idx'\''::regclass AND kind IN ('\''queued'\'', '\''worker'\'')") == 0 ]]' 15 || bail "worker did not become idle"
 w_ok0=$(sql "$cw" "SELECT coalesce(last_ok::text, '') FROM sift.worker_history('cow_idx')")
 w_lsn0=$(sql "$cw" "SELECT pg_current_wal_insert_lsn()")
 sleep 1

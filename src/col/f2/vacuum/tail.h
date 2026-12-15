@@ -2,11 +2,13 @@
 #define SIFT_F2_VACUUM_TAIL_H
 
 static uint64
-tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks, const SiftTailCoarse *coarse)
+tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber nblocks, const SiftTailCoarse *coarse, uint64 *matured_out)
 {
 	uint64		matured;
 	uint64		suffix = sift_fsm_suffix_blocks(rel, nblocks, &matured);
 	uint64		room = coarse->reusable + matured;
+
+	*matured_out = matured;
 
 	if (suffix < nblocks && coarse->struct_pending + coarse->meta_free > 0 &&
 		!sift_fsm_tail_enough(suffix, nblocks, false))
@@ -61,9 +63,11 @@ tail_tier(Relation rel)
 		sift_maint_note_tail_deferred(MyDatabaseId);
 		return -1;
 	}
-	uint64		suffix = tail_reclaimable_blocks(rel, hw, nblocks, &coarse);
+	uint64		matured = 0;
+	uint64		suffix = tail_reclaimable_blocks(rel, hw, nblocks, &coarse, &matured);
 
-	if (suffix == 0 || (nblocks <= hw && !sift_fsm_tail_enough(suffix, nblocks, false)))
+	if ((suffix == 0 || (nblocks <= hw && !sift_fsm_tail_enough(suffix, nblocks, false))) &&
+		!sift_fsm_tail_enough(matured, nblocks, false))
 		return -1;
 	return !sift_maint_standby_streams() && suffix * 4 >= hw ? SIFT_TIER_P1 : SIFT_TIER_P3;
 }

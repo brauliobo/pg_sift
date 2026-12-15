@@ -56,6 +56,7 @@ check "full scan through concurrency barrier has exact EXCEPT ALL parity" test "
 # and cancel the held GETs when LIMIT closes the scan.
 cache_clear
 ctl trace_reset >/dev/null
+ctl barrier/2/4000/0/1048576 >/dev/null
 ctl hold_range/2000000/5000/1048576 >/dev/null
 t0=$(python3 -c 'import time; print(int(time.monotonic()*1000))')
 got_lim=$(sql pp "SELECT count(*) FROM (SELECT id, v, pad FROM ev LIMIT 10) q")
