@@ -235,6 +235,8 @@ extern void sift_f2_scan_run_granule(Relation rel, F2Scan *s, const SiftColSchem
 									 const SiftZone *stride_zone, MemoryContext outer_cx);
 extern bool sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e,
 									 const SiftPartTailView *tv, uint64 snap_manifest_ver, const SiftPartDesc *d, const SiftPendDelIndex *px, Snapshot snap);
+extern void sift_f2_sparse_preload_zones(Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, const SiftColSchema *schema,
+										 const SiftColPred *preds, int npreds, const uint32 *gids, uint32 ng, SiftZone *pred_z, bool *has_pred_z);
 
 /* Two-stage view decoding for late materialization: undecided predicate leaves first, then payload leaves for surviving rows */
 extern void sift_f2_scan_decode_pred_views(const F2Scan *s, const SiftColSchema *schema, const SiftGranuleView *v, const bool *decided, int n, const uint16 *rows, int nrows, ColView *views);

@@ -4859,6 +4859,7 @@ col/f2/scan/verdict.c	loop	sift_f2_heap_verdict sift_f2_row_verdict sift_f2_scan
 col/f2/scan/verdict.c	loop*2	nth_row sift_f2_scan_window
 col/f2/scan/zones.c	loop	sift_f2_zones_exclude sift_f2_zones_exclude_part sift_f2_zones_leaves table_range_admits
 col/f2/scan/zones.c	loop*2	tree_leaves zone_admits
+col/f2/scan/zones.c	loop*3	sift_f2_sparse_preload_zones
 col/f2/scope/added.c	allocate loop	slab_cells
 col/f2/scope/added.c	allocate loop*2	sift_f2_scope_added_keys
 col/f2/scope/added.c	allocate*3 loop*4	sift_f2_scope_added_top_ring

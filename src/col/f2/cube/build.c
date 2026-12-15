@@ -742,7 +742,8 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 	sel = mset.items != NULL ? (uint32 *) mset.items : MemoryContextAlloc(b->gran_cx, sizeof(uint32) * SIFT_GRANULE_ROWS);
 	b->gran_peak = Max(b->gran_peak, Max(mset.peak, MemoryContextMemAllocated(b->gran_cx, true)) + sizeof(mset));
 	fold_members = mset.nuniq > 0 && (uint64) mset.nuniq <= 64 && rows.n >= mset.nuniq * 2 &&
-		b->budget >= 512 * 1024 && (Size) mset.nuniq * 65536 <= b->budget / 4;
+		b->budget >= 512 * 1024 &&
+		(Size) mset.nuniq * (65536 + (Size) (b->spec.shape.ndims + b->spec.shape.nrollups + b->spec.shape.nmeas) * 65536 * (b->spec.time_leaf >= 0 ? 8 : 1)) <= b->budget / 4;
 	if (fold_members)
 	{
 		folds = sift_sbld_fold_members(b, &rows, map, mset.runs, mset.nruns, mset.nuniq);

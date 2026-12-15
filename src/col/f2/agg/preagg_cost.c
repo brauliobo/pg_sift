@@ -728,7 +728,7 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 			if (definition->granularity == SIFT_PREAGG_GLOBAL)
 				cost.rows = uncovered + Min(covered, Max(1.0, fm_bytes / BLCKSZ) + stale_boundary);
 			else
-				cost.rows = uncovered + Min(covered, Max(groups, fm_cells) + boundary);
+				cost.rows = uncovered + Min(covered, (fm_cells > 0.0 ? Max(1.0, fm_cells) : groups) + boundary);
 			cost.rank = sift_preagg_cube_route_cost(cm, &rin);
 		}
 		else
@@ -736,7 +736,7 @@ sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const
 			if (definition->granularity == SIFT_PREAGG_GLOBAL)
 				cost.rows = uncovered + Min(covered, Max(1.0, est_bytes / BLCKSZ) + stale_boundary);
 			else
-				cost.rows = uncovered + Min(covered, Max(groups, est_cells) + boundary);
+				cost.rows = uncovered + Min(covered, (est_cells > 0.0 ? Max(1.0, est_cells) : groups) + boundary);
 			cost.rank = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 				.cube_bytes = est_bytes,
 				.est_cells = est_cells,

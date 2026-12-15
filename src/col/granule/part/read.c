@@ -654,6 +654,7 @@ typedef struct PartAux
 	bool		vers_v2_loaded;
 	uint64		vers_indices_off;
 	uint32	   *tstride_off;
+	SiftTimeStride *tstride_vals;
 	uint32		tstride_ng;
 	uint64		tstride_data;
 	uint32	   *tid_end;
@@ -835,6 +836,8 @@ tstride_aux(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 	a->tstride_ng = h.ngranules;
 	a->tstride_off = memcpy(MemoryContextAlloc(a->cx, off_len), off, off_len);
 	pfree(off);
+	if (h.total_strides > 0 && h.total_strides <= 4096)
+		a->tstride_vals = sift_part_read_section_kept(rel, part, sec, data, (uint64) h.total_strides * sizeof(SiftTimeStride), a->cx);
 	return a;
 }
 
@@ -852,6 +855,9 @@ sift_part_read_tstride(Relation rel, const SiftPart *part, uint32 g, int *n)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The time stride index of the part does not hold granule %u.", g);
 	*n = a->tstride_off[g + 1] - a->tstride_off[g];
 	out = palloc(Max(*n, 1) * sizeof(SiftTimeStride));
-	sift_part_read_section_bytes(rel, part, sec, a->tstride_data + (uint64) a->tstride_off[g] * sizeof(SiftTimeStride), (uint64) *n * sizeof(SiftTimeStride), out);
+	if (a->tstride_vals != NULL)
+		memcpy(out, a->tstride_vals + a->tstride_off[g], (Size) *n * sizeof(SiftTimeStride));
+	else
+		sift_part_read_section_bytes(rel, part, sec, a->tstride_data + (uint64) a->tstride_off[g] * sizeof(SiftTimeStride), (uint64) *n * sizeof(SiftTimeStride), out);
 	return out;
 }

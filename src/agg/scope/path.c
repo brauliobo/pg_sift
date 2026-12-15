@@ -159,7 +159,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	if (parallel_safe && !p->spec.is_table && max_parallel_workers_per_gather > 0 && sift_parallel_scan && sift_agg_par_shareable(&p->scan_spec))
 		par_workers = compute_parallel_worker(rel, Max(rel->pages, (BlockNumber) 1), -1, max_parallel_workers_per_gather);
 	*prices = list_make5(makeString(psprintf("%.17g", unit_open)), makeString(psprintf("%.17g", scan)), makeString(psprintf("%.17g", out)),
-						 makeString(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeString(psprintf("%.17g", join)));
+						 makeString(psprintf("%.17g", IsA(input_rel->cheapest_total_path, NestPath) ? clamp_row_est(p->pairs->rows) : 0.0)), makeString(psprintf("%.17g", join)));
 	*prices = lappend(lappend(*prices, makeString(psprintf("%.17g", parts))), makeString(psprintf("%.17g", unit_part_cost)));
 	*prices = lappend(lappend(*prices, makeInteger(parallel_safe)), makeInteger(par_workers));
 }
@@ -335,20 +335,13 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 	const double parts = p->spec.excl_col != 0 && !p->spec.topk && src != NULL ? sift_agg_index_parts(src) : 0;
 	const Cost	page = random_page_cost * cold + SIFT_SCOPE_PAGE_OPS * cpu_operator_cost * (1.0 - cold);
 	const double sum_pages = Max((double) (src != NULL ? src->pages : p->leaf != NULL ? p->leaf->pages : 1), 1.0);
-	const double nkeys = p->spec.by_key && p->spec.key_array ?
-		(sift_agg_const_array_len((const Node *) p->key_expr) > 0 ? (double) sift_agg_const_array_len((const Node *) p->key_expr) : 10.0) :
-		(p->pairs != NULL ? Max(p->pairs->rows, 1.0) : 1.0);
 	const SiftCardStatsView *view = src != NULL && !src->hypothetical ? sift_agg_rel_card_view(src->indexoid, false) : NULL;
-	double		read_pages;
+	const double nkeys = !p->spec.by_key && !p->spec.key_array ? 1.0 :
+		p->spec.key_array ?
+		(sift_agg_const_array_len((const Node *) p->key_expr) > 0 ? (double) sift_agg_const_array_len((const Node *) p->key_expr) : 10.0) :
+		(view != NULL && view->n_scope > 0 ? (double) view->n_scope : (p->pairs != NULL ? Max(p->pairs->rows, 1.0) : 1.0));
+	const double read_pages = Min(sum_pages, Max(2.0, ceil(nkeys / 32.0)) * Max(p->spec.nperiods, 1));
 
-	if (view != NULL && view->n_scope > 0)
-	{
-		const double pages_per_key = Max(1.0, sum_pages / (double) view->n_scope);
-
-		read_pages = Min(sum_pages, 1.0 + nkeys * pages_per_key * Max(p->spec.nperiods, 1));
-	}
-	else
-		read_pages = Min(sum_pages, Max(2.0, ceil(nkeys * 0.5)) * Max(p->spec.nperiods, 1));
 	path->startup_cost = parts * (cpu_tuple_cost + page);
 	path->total_cost = path->startup_cost + read_pages * page;
 }

@@ -175,3 +175,40 @@ sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *s
 			return true;
 	return false;
 }
+
+void
+sift_f2_sparse_preload_zones(Relation rel, const SiftPart *part, const SiftSecDirEntry *zs, const SiftColSchema *schema,
+							 const SiftColPred *preds, int npreds, const uint32 *gids, uint32 ng, SiftZone *pred_z, bool *has_pred_z)
+{
+	const ZoneSrc src = {.rel = rel,.part = part,.zs = zs};
+	const size_t np = Max(npreds, 1);
+
+	if (zs == NULL || npreds <= 0)
+		return;
+	/* Read cheap predicate zones column-major (reusing duplicate columns) to avoid thrashing part->read_page. */
+	for (int k = 0; k < npreds; k++)
+	{
+		const int	col = preds[k].col;
+		int			prev = -1;
+
+		if (schema->cols[col].store == SIFT_COLS_STR)
+			continue;
+		for (int j = 0; j < k; j++)
+			if (preds[j].col == col)
+			{
+				prev = j;
+				break;
+			}
+		for (uint32 i = 0; i < ng; i++)
+		{
+			if (prev >= 0)
+			{
+				has_pred_z[i * np + k] = has_pred_z[i * np + prev];
+				if (has_pred_z[i * np + k])
+					pred_z[i * np + k] = pred_z[i * np + prev];
+			}
+			else if (read_zone(&src, col, gids[i], &pred_z[i * np + k]))
+				has_pred_z[i * np + k] = true;
+		}
+	}
+}

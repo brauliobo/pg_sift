@@ -761,7 +761,7 @@ scan_run_groups(ScopeScanState *st, EState *estate, const Datum *keys, int n, bo
 		cost += st->sources[0].out;
 	if (over_mem || bytes > (Size) work_mem * 1024)
 		st->fallback = "the members of the scope keys exceed work_mem";
-	else if (cost > st->join * Max((double) pairs / Max(st->pairs, 1.0), 1.0))
+	else if (cost > st->join * (st->pairs > 0 ? Max((double) pairs / st->pairs, 1.0) : 1.0))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else
 		for (int g = 0; g < ng; g++)

@@ -279,19 +279,25 @@ sift_agg_order_paths(PlannerInfo *root, RelOptInfo *out)
 	List	   *wanted;
 	List	   *paths = NIL;
 	bool		has_custom = false;
+	Cost		cheapest_custom = DBL_MAX;
 
 	foreach_ptr(Path, path, out->pathlist)
 		if (IsA(path, CustomPath))
 		{
 			has_custom = true;
-			break;
+			if (path->total_cost < cheapest_custom)
+				cheapest_custom = path->total_cost;
 		}
 	if (!has_custom)
 		return;
 	wanted = wanted_orders(root, merged_order(root));
 	foreach_ptr(Path, path, out->pathlist)
 		if (IsA(path, CustomPath))
+		{
+			if (sift_agg_force && path->total_cost > cheapest_custom * 1.01)
+				continue;
 			paths = order_alternatives(root, (const CustomPath *) path, wanted, paths);
+		}
 	foreach_node(CustomPath, cp, paths)
 		add_path(out, &cp->path);
 }

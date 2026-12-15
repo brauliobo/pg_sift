@@ -707,9 +707,9 @@ sift_f2_journal_unaffected(Relation heap, Relation index, const SiftConnStamp *s
 {
 	sift_phase_visit(sift_resource_id(col_journal_update, f2_journal_unaffected_visits, count));
 	SiftKeyJrnlHeader h = {0};
-	TransactionId from = InvalidTransactionId;
+	TransactionId from = TransactionIdPrecedes(snap->xmin, stamp->xmin) ? snap->xmin : stamp->xmin;
 
-	if (vouch(heap, index, stamp, snap, &h, &from) != SIFT_CONN_OK)
+	if (journal_for(heap, index, snap, false, &h) != SIFT_CONN_OK || h.lineage != stamp->lineage || aged(from) || trimmed(h.trim, from))
 		return false;
 	for (int s = 0; s < SIFT_KJ_SLOTS; s++)
 	{

@@ -908,10 +908,17 @@ sift_agg_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output
 {
 	const uint32 k = sift_agg_topk_of(root->parse);
 	PathTarget *target = root->upper_targets[UPPERREL_ORDERED];
+	Cost		cheapest_custom = DBL_MAX;
 
 	if (k == 0 || target == NULL || input_rel->reloptkind != RELOPT_UPPER_REL) return;
+	if (sift_agg_force)
+		foreach_ptr(Path, path, input_rel->pathlist)
+			if (IsA(path, CustomPath) && path->total_cost < cheapest_custom)
+				cheapest_custom = path->total_cost;
 	foreach_ptr(Path, path, input_rel->pathlist)
 	{
+		if (sift_agg_force && IsA(path, CustomPath) && path->total_cost > cheapest_custom * 1.01)
+			continue;
 		Path	   *top = ordered_group_path(root, path, output_rel, target, k, root->parse->sortClause, root->sort_pathkeys, sift_agg_forced(0.0001 * path->rows));
 
 		if (top != NULL)

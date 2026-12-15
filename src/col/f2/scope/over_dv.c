@@ -317,7 +317,7 @@ sift_f2_scope_prepare_exclusions(SiftF2Scope *sc, SiftScopeSpan span)
 	if (cache_covers_exclusions(p, span))
 		return true;
 	gone_cover(p, span);
-	return true;
+	return !p->gone_many;
 }
 
 SiftScopeGone

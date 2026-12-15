@@ -719,6 +719,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 		for (uint32 i = 0; i < ng; i++)
 			gds[i] = sift_part_read_gdesc(rel, part, gids[i]);
+		sift_f2_sparse_preload_zones(rel, part, zs, schema, s->preds, s->npreds, gids, ng, pred_z, has_pred_z);
 
 		for (uint32 i = 0; i < ng; i++)
 		{
@@ -771,9 +772,8 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 					if ((pass == 0) != cheap)
 						continue;
-					if (!point_zone(rel, part, zs, col, g, &pred_z[i * np + k]))
+					if (!has_pred_z[i * np + k] && !(has_pred_z[i * np + k] = point_zone(rel, part, zs, col, g, &pred_z[i * np + k])))
 						continue;
-					has_pred_z[i * np + k] = true;
 					{
 						ZoneVerdict zv = sift_f2_zone_verdict(&schema->cols[col], &s->preds[k], &pred_z[i * np + k], gds[i].nrows, false, &s->psets[k]);
 
@@ -974,7 +974,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 				if (oe != offer_exc) pfree(oe);
 				if (answered) continue;
 			}
-			if (stride_pred >= 0 && has_pred_z[i * np + stride_pred]) szp = &pred_z[i * np + stride_pred];
+			if (stride_pred >= 0 && gds[i].data_len > BLCKSZ && has_pred_z[i * np + stride_pred]) szp = &pred_z[i * np + stride_pred];
 			gold = MemoryContextSwitchTo(gcx);
 			sift_cfstr_memo_open(gcx);
 			gdec = memcpy(palloc((Size) np), &decided[i * np], (Size) np);
