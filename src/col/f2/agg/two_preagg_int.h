@@ -512,6 +512,11 @@ extern bool two_preagg_verify_jexpr_gran(TwoPreaggCtx *ctx, const SiftF2GranOffe
 extern bool two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 										 const SiftPreaggGran *gran, uint32 nmatch, const uint32 *sel, uint32 nsel);
 extern int32 two_preagg_month_unit_id(int32 month_id, SiftMonthUnit unit);
+extern bool two_preagg_shifted_day_safe(int32 d0, const Interval *iv);
+extern int32 two_preagg_shift_day(int32 d0, const Interval *iv);
+extern bool two_preagg_cell_day(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim, int32 *out);
+extern const Interval *two_preagg_shift_interval(const TwoPreaggCtx *ctx);
+extern void two_preagg_put_day_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, SiftVec *v, uint32 n);
 extern bool two_preagg_compile_bin_mask(const SiftPreaggCubeDesc *cd, const SiftTwoBinPred *bp, uint8 *mask_out);
 extern bool two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
 extern bool two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback);

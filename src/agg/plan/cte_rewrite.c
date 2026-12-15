@@ -15,6 +15,7 @@
 #include "agg/plan/lineage.h"
 #include "agg/plan/mark_join.h"
 #include "agg/plan/pk_strip.h"
+#include "agg/plan/shared_reduce.h"
 #include "agg/plan/union_partial.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
@@ -104,6 +105,7 @@ sift_cte_rewrite(Query *q, int inlined, int scope_keys, bool union_collapsed)
 		{sift_agg_left_join_partials, PRICED, LEFT_JOIN},
 		{sift_agg_factor_constants, PRICED, 0},
 		{sift_agg_lateral_union, PRICED, LATERAL},
+		{sift_agg_shared_fact_reduce, PRICED, CTE | SETOPS},
 		{sift_agg_union_partials, PRICED, SETOPS},
 		{sift_agg_window_cut, PRICED, WINDOW},
 		{sift_agg_first_value_distinct, PRICED, WINDOW | DISTINCT},

@@ -633,6 +633,8 @@ two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp,
 		return;
 	}
 
+	if (unit == SIFT_MUNIT_DAY)
+		return two_preagg_put_day_key(ctx, grp, v, n);
 	if (ctx->has_const_month)
 		month = sift_pag_date_month(ctx->const_month);
 	else if ((grp->dim_null_mask >> ctx->pb.eb.month_key_dim) & 1)
@@ -642,17 +644,10 @@ two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp,
 	month = two_preagg_month_unit_id(month, unit);
 	if (ctx->ext != NULL && ctx->ext->month_shifted)
 	{
-		const Interval *iv = &ctx->ext->month_const_iv;
+		const Interval *iv = two_preagg_shift_interval(ctx);
 
-		if (ctx->ext->month_iv_pay >= 0)
-		{
-			bool		isnull;
-
-			iv = two_preagg_rdim_interval_at(ctx->u->pipe->dim[ctx->range_dim], ctx->ext->month_iv_pay,
-											 ctx->period_row, &isnull);
-			if (isnull)
-				return;
-		}
+		if (iv == NULL)
+			return;
 		month += iv->month;
 	}
 	((int32 *) v->data)[n] = sift_pag_month_first_day(month);

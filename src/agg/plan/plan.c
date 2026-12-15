@@ -63,6 +63,7 @@
 #include "agg/gen/gen.h"
 #include "agg/order/cut.h"
 #include "agg/settings.h"
+#include "agg/plan/date_shift.h"
 #include "agg/plan/rewrite.h"
 #include "agg/scope/route.h"
 #include "agg/unnest/exists.h"
@@ -576,7 +577,7 @@ compile_keys(AggPlan *p, List *group_exprs)
 	const bool	sets = p->root->parse->groupingSets != NIL;
 	int			nconst;
 
-	p->spec.key = palloc(Max(list_length(group_exprs), 1) * sizeof(SiftAggCol));
+	p->spec.key = palloc(Max(list_length(group_exprs) * 2, 1) * sizeof(SiftAggCol));
 	p->key_bit = palloc(Max(list_length(group_exprs), 1) * sizeof(int));
 	foreach_ptr(Expr, out, group_exprs)
 	{
@@ -586,7 +587,8 @@ compile_keys(AggPlan *p, List *group_exprs)
 		bool		ok;
 
 		*bit = -1;
-		if ((IsA(e, Const) && !((Const *) e)->constisnull && !sets) || affine_key(p, e))
+		if ((IsA(e, Const) && !((Const *) e)->constisnull && !sets) || affine_key(p, e) ||
+			(!sets && sift_agg_place_date_shift_key(p, out, group_exprs, scan_tlist_has, add_scan_var)))
 			continue;
 		p->jexpr_order = sift_agg_group_key_resno(p->root, foreach_current_index(out));
 		ok = sift_agg_placeholder_key(p, (Node *) e, (Node **) &e, &p->unmatched_null) &&

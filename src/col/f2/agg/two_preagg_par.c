@@ -252,6 +252,20 @@ project_native(const TwoPreaggCtx *ctx, const TwoFoldGran *f,
 				valid |= UINT32_C(1) << i;
 				continue;
 			}
+			if (ext->month_unit == SIFT_MUNIT_DAY)
+			{
+				int32		d0;
+
+				if (f->has_const_month)
+					d0 = (int32) f->const_month;
+				else if (((grp->dim_null_mask >> d) & 1) || !two_preagg_cell_day(&pb->pp->cube[pb->cube], grp, d, &d0))
+					continue;
+				if (ext->month_shifted)
+					d0 = two_preagg_shift_day(d0, &ext->month_const_iv);
+				((int32 *) dst->words)[0] = d0;
+				valid |= UINT32_C(1) << i;
+				continue;
+			}
 			{
 				int32		month;
 

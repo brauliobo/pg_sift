@@ -34,7 +34,8 @@ typedef enum SiftMonthUnit
 {
 	SIFT_MUNIT_MONTH = 0,
 	SIFT_MUNIT_QUARTER = 1,
-	SIFT_MUNIT_YEAR = 2
+	SIFT_MUNIT_YEAR = 2,
+	SIFT_MUNIT_DAY = 3
 } SiftMonthUnit;
 
 /* ---- two-level post-cube re-aggregation over per-fact element cubes ---- */

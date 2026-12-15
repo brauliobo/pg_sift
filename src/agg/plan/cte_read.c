@@ -367,6 +367,65 @@ child_outputs(Query *q, Index rti, ReaderOutputs parent, ReadWalk *rw)
 }
 
 /* the level q, its expressions folded (sift_cte_folded_query): a reader or subquery the planner drops with a dead branch is not one; returns true if any reader at or below q left raising columns uncovered */
+/* True when a single-table reader's WHERE filters only reference CTE outputs that depend on every raising SRF in body. */
+static bool
+post_srf_whole_reader(const Query *q, Query *f, Index rti, bool whole, bool grouped_bounds, const List *rconds, const ReadWalk *rw)
+{
+	Query	   *body = unconstify(Query *, rw->body);
+	const List *from = f->jointree != NULL ? f->jointree->fromlist : NIL;
+	Bitmapset  *srf_rtis = NULL;
+	Index		bi = 0;
+
+	if (!whole || !rw->rest_raises || rw->where_raises || rw->raising != NULL ||
+		f->jointree == NULL || rconds == NIL || sift_cte_planner_replaces(f->havingQual, NULL) ||
+		!((q->limitCount == NULL && q->limitOffset == NULL) || grouped_bounds) ||
+		list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) ||
+		linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
+		body->havingQual != NULL || body->sortClause != NIL || body->limitCount != NULL ||
+		body->limitOffset != NULL || body->hasAggs || body->groupClause != NIL || body->setOperations != NULL)
+		return false;
+	foreach_node(RangeTblEntry, brte, body->rtable)
+	{
+		bi++;
+		if (brte->rtekind == RTE_FUNCTION && agg_query_expr_may_raise(body, (Node *) brte->functions))
+			srf_rtis = bms_add_member(srf_rtis, bi);
+		else if (agg_query_expr_may_raise(body, (Node *) list_make5(brte->functions, brte->values_lists,
+																	brte->securityQuals, brte->tablesample, brte->tablefunc)))
+			return bms_free(srf_rtis), false;
+	}
+	if (bms_is_empty(srf_rtis))
+		return false;
+	foreach_node(Node, cond, rconds)
+	{
+		Bitmapset  *atts = NULL;
+		Bitmapset  *bvars = NULL;
+		int			att = -1;
+
+		if (agg_query_qual_may_raise(f, cond))
+			return bms_free(srf_rtis), false;
+		pull_varattnos(cond, rti, &atts);
+		while ((att = bms_next_member(atts, att)) >= 0)
+		{
+			AttrNumber	a = att + FirstLowInvalidHeapAttributeNumber;
+			const TargetEntry *te = a > 0 ? get_tle_by_resno(body->targetList, a) : NULL;
+
+			if (te != NULL)
+			{
+				Relids		v = pull_varnos(NULL, (Node *) te->expr);
+
+				bvars = bms_add_members(bvars, v);
+				bms_free(v);
+			}
+		}
+		bms_free(atts);
+		if (!bms_is_subset(srf_rtis, bvars))
+			return bms_free(bvars), bms_free(srf_rtis), false;
+		bms_free(bvars);
+	}
+	bms_free(srf_rtis);
+	return true;
+}
+
 static bool
 walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *rw,
 		   ReaderRaise *raises_out, bool *reads_out, bool *bar_out, bool *qbar_out, bool *uncond_reach_out, List **mat_deps_out)
@@ -483,7 +542,7 @@ walk_level(Query *q, ReaderOutputs outputs, bool whole, bool uncond, ReadWalk *r
 			direct = rti;
 			reads = rtable_reads = true;
 			rw->copies = Min(rw->copies + 1, rw->max_copies + 1);
-			rw->rest_whole &= whole_reader;
+			rw->rest_whole &= whole_reader || post_srf_whole_reader(q, f, rti, whole, grouped_bounds, rconds, rw);
 			rw->rest_uncond |= u && whole_reader;
 			rw->all_uncond &= u;
 			if (!list_member_ptr(rw->seen, rte))

@@ -697,8 +697,9 @@ two_preagg_shared_attach_dims(TwoPreaggCtx *ctx, TwoFoldGran *f, const SiftPreag
 			const uint8 unit = ctx->ext != NULL ? (uint8) ctx->ext->month_unit : (uint8) SIFT_MUNIT_MONTH;
 			const int32 shift = (ctx->ext != NULL && ctx->ext->month_shifted) ? ctx->ext->month_const_iv.month : 0;
 
-			f->shared_dim[i] = two_preagg_shared_dim_get(ctx, cd, &f->gran, pb, read_rel, read_gen, read_slot,
-														 pb->eb.month_key_dim, SVEC_I32, true, unit, shift, f->sel, f->nsel);
+			if (unit != SIFT_MUNIT_DAY)
+				f->shared_dim[i] = two_preagg_shared_dim_get(ctx, cd, &f->gran, pb, read_rel, read_gen, read_slot,
+															 pb->eb.month_key_dim, SVEC_I32, true, unit, shift, f->sel, f->nsel);
 		}
 		else if (kind == STWO_KEY_ATTR || kind == STWO_KEY_ELEM)
 		{

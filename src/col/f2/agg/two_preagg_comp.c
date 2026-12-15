@@ -351,7 +351,7 @@ cell_shift_safe(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreag
 	uint32		nm = nmatch;
 
 	if (ext->month_iv_pay < 0)
-		return two_preagg_shifted_month_safe(d0, &ext->month_const_iv);
+		return ext->month_unit == SIFT_MUNIT_DAY ? two_preagg_shifted_day_safe(d0, &ext->month_const_iv) : two_preagg_shifted_month_safe(d0, &ext->month_const_iv);
 	if (rdim == NULL)
 		return true;
 	if (ctx->use_month_cells)
@@ -367,7 +367,7 @@ cell_shift_safe(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreag
 		bool		isnull = false;
 		const Interval *iv = two_preagg_rdim_interval_at(rdim, ext->month_iv_pay, ctx->match_rows[p], &isnull);
 
-		if (!isnull && !two_preagg_shifted_month_safe(d0, iv))
+		if (!isnull && !(ext->month_unit == SIFT_MUNIT_DAY ? two_preagg_shifted_day_safe(d0, iv) : two_preagg_shifted_month_safe(d0, iv)))
 			return false;
 	}
 	return true;
@@ -470,7 +470,7 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 					d0 = ctx->const_month;
 				else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)
 					continue;
-				else if ((d0 = sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), &ok)), !ok)
+				else if (ext->month_unit == SIFT_MUNIT_DAY ? !two_preagg_cell_day(cd, grp, pb->eb.month_key_dim, &d0) : ((d0 = sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, pb->eb.month_key_dim), &ok)), !ok))
 					return false;
 				if (!cell_shift_safe(ctx, cd, grp, nmatch, d0))
 					return false;
@@ -976,7 +976,7 @@ two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 	const SiftTwoExtPlan *ext = ctx->ext;
 	const TwoPartBind *pb = &ctx->pb;
 
-	if (ext == NULL || !ext->has_month || ext->month_unit == SIFT_MUNIT_MONTH)
+	if (ext == NULL || !ext->has_month || ext->month_unit == SIFT_MUNIT_MONTH || ext->month_unit == SIFT_MUNIT_DAY)
 		return true;
 	for (uint32 si = 0; si < nsel; si++)
 	{

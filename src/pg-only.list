@@ -565,6 +565,7 @@ col/f2/agg/two_keys.h
 col/f2/agg/two_preagg.c
 col/f2/agg/two_preagg.h
 col/f2/agg/two_preagg_comp.c
+col/f2/agg/two_preagg_day.c
 col/f2/agg/two_preagg_derived.c
 col/f2/agg/two_preagg_derived.h
 col/f2/agg/two_preagg_int.h

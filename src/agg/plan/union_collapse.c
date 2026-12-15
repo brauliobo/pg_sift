@@ -25,6 +25,7 @@
 #include "agg/jsonb_check.h"
 #include "agg/plan_id.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/date_shift.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/union_collapse.h"
 #include "agg/safety.h"
@@ -427,6 +428,9 @@ shifted_column(UnionCollapse *u, Expr **exprs, const char *name)
 	Expr	   *wrapper = NULL;
 	Expr	   *base = NULL;
 	Expr	  **shifts = u->column;
+
+	if (sift_agg_union_day_shifts(exprs, u->narms, shifts, &base))
+		return sift_agg_make_date_pli(base, (Expr *) values_column(u, name, shifts));
 
 	for (int i = 0; i < u->narms && wrapper == NULL; i++)
 	{

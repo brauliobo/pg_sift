@@ -813,7 +813,7 @@ agg/plan/cte_join_pin.c	loop*3	cte_origin
 agg/plan/cte_projection.c	loop	ancestor keep_bounded_join_inputs projection_stack
 agg/plan/cte_read.c	allocate	try_readers
 agg/plan/cte_read.c	allocate loop	walk_level walk_visited
-agg/plan/cte_read.c	loop	bms_hash_of lateral_nonempty_rarg
+agg/plan/cte_read.c	loop	bms_hash_of lateral_nonempty_rarg post_srf_whole_reader
 agg/plan/cte_read.c	loop*2	free_visited_cache
 agg/plan/cte_read_barrier.c	loop	barrier_quals_ok mat_barrier_from_walk
 agg/plan/cte_read_barrier.c	loop*2	barrier_op_args_ok join_on_pure_equijoin
@@ -838,6 +838,9 @@ agg/plan/cte_scan.c	allocate	sift_cte_scan_memo_table
 agg/plan/cte_scan.c	loop	cte_read
 agg/plan/cte_scope.c	allocate	sift_cte_dimension_candidate
 agg/plan/cte_values.c	loop	sift_cte_resolve_values_rtes
+agg/plan/date_shift.c	allocate loop*3	values_shift_fd_ok
+agg/plan/date_shift.c	loop	strip_same_relabel
+agg/plan/date_shift.c	loop*2	sift_agg_union_day_shifts
 agg/plan/date_trunc.c	loop	sift_agg_date_trunc_source
 agg/plan/filter.c	allocate	sift_agg_compile_filter
 agg/plan/filter.c	loop	derived_qual
@@ -884,6 +887,10 @@ agg/plan/rows_out.c	loop	column_key dim_out
 agg/plan/shape.c	allocate	sift_freg_create
 agg/plan/shape.c	allocate loop	sift_freg_add
 agg/plan/shape.c	loop	sift_agg_plan_base_relids sift_shape_winx
+agg/plan/shared_reduce.c	allocate	collect_aggs_walker
+agg/plan/shared_reduce.c	allocate*3 loop*6	analyze_shared_reduce
+agg/plan/shared_reduce_build.c	allocate loop*2	sift_shared_reduce_apply
+agg/plan/shared_reduce_build.c	loop*2	build_rewritten_arm
 agg/plan/topn_rows.c	allocate	rows_keys
 agg/plan/topn_rows.c	loop	rebind_path_parent rows_order_cost sorts_all
 agg/plan/topn_rows.c	loop*9	rows_scan_target
