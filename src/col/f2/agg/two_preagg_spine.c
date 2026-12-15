@@ -596,6 +596,14 @@ two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp,
 	const SiftMonthUnit unit = ctx->ext != NULL ? ctx->ext->month_unit : SIFT_MUNIT_MONTH;
 	int32		month;
 
+	if (ctx->ext == NULL || (!ctx->ext->month_shifted && unit == SIFT_MUNIT_MONTH))
+	{
+		sift_agg_preagg_month_vec_put(v->data, v->valid, v->type == SVEC_I32,
+									  &ctx->pb.pp->cube[ctx->pb.cube], &ctx->pb.eb,
+									  ctx->has_const_month, ctx->const_month, grp, n);
+		return;
+	}
+
 	if (ctx->has_const_month)
 		month = sift_pag_date_month(ctx->const_month);
 	else if ((grp->dim_null_mask >> ctx->pb.eb.month_key_dim) & 1)

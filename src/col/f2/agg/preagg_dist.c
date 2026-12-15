@@ -4,6 +4,7 @@
 /* check-memory: allow-allocs zone tables are bounded by the granules of one part */
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
 #include "utils/memutils.h"
 
 #include "col/f2/f2.h"
@@ -233,7 +234,54 @@ sift_agg_preagg_cell_month(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHd
 {
 	const int64 key = grp->keys[dim];
 
-	return cd->dim_kind[dim] == SIFT_PDIM_MONTH ? (int32) key : sift_pag_date_month((int32) (key / SIFT_PAG_DAY_US));
+	if (cd->dim_kind[dim] == SIFT_PDIM_MONTH)
+		return (int32) key;
+	if (cd->dim_kind[dim] == SIFT_PDIM_INT64)
+		return sift_pag_date_month((int32) key);
+	return sift_pag_date_month((int32) sift_pag_floor_div(key, SIFT_PAG_DAY_US));
+}
+
+bool
+sift_agg_preagg_cal_value(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim,
+						  int64 stride, Oid typid, bool date_source, int64 *out)
+{
+	const SiftPreaggDimKind kind = cd->dim_kind[dim];
+	int64		ts,
+				trunc_ts;
+
+	if (stride == 0)
+		stride = SIFT_DATEBIN_MONTH;
+	if (typid == InvalidOid)
+		typid = DATEOID;
+	if (kind == SIFT_PDIM_MONTH)
+	{
+		if (!sift_calendar_date_timestamp(sift_pag_month_first_day((int32) grp->keys[dim]), &ts))
+			return false;
+	}
+	else if (kind == SIFT_PDIM_INT64 && date_source)
+	{
+		if (!sift_calendar_date_timestamp(grp->keys[dim], &ts))
+			return false;
+	}
+	else
+		ts = grp->keys[dim];
+	if (!sift_calendar_trunc(ts, stride, &trunc_ts))
+		return false;
+	if (typid == DATEOID)
+	{
+		bool		ok = false;
+		int32		d0;
+
+		if (!sift_ts_finite(trunc_ts))
+			return false;
+		d0 = sift_agg_preagg_cal_start_date((int32) sift_pag_floor_div(trunc_ts, SIFT_PAG_DAY_US), stride, &ok);
+		if (!ok)
+			return false;
+		*out = d0;
+		return true;
+	}
+	*out = trunc_ts;
+	return true;
 }
 
 ZoneVerdict
@@ -259,12 +307,96 @@ sift_agg_preagg_month_pred_verdict(const SiftColPred *p, int32 month_id)
 }
 
 static int
-find_month_dim(const SiftPreaggCubeDesc *cd, int leaf)
+cal_dim_rank(SiftPreaggDimKind kind)
 {
-	for (int d = 0; leaf >= 0 && d < cd->ndims; d++)
-		if (cd->dim_leaf[d] == leaf && sift_agg_preagg_month_dim(cd->dim_kind[d]))
-			return d;
-	return -1;
+	switch (kind)
+	{
+		case SIFT_PDIM_INT64:		return 0;
+		case SIFT_PDIM_DATE_MINUTE:
+		case SIFT_PDIM_TS_MINUTE:	return 1;
+		case SIFT_PDIM_DATE_HOUR:
+		case SIFT_PDIM_TS_HOUR:		return 2;
+		case SIFT_PDIM_DATE_DAY:
+		case SIFT_PDIM_TS_DAY:		return 3;
+		case SIFT_PDIM_DATE_WEEK:
+		case SIFT_PDIM_TS_WEEK:		return 4;
+		case SIFT_PDIM_MONTH:
+		case SIFT_PDIM_DATE_MONTH:
+		case SIFT_PDIM_TS_MONTH:	return 5;
+		case SIFT_PDIM_DATE_QUARTER:
+		case SIFT_PDIM_TS_QUARTER:	return 6;
+		case SIFT_PDIM_DATE_YEAR:
+		case SIFT_PDIM_TS_YEAR:		return 7;
+		default:					return 99;
+	}
+}
+
+static int
+find_cal_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_leaf, int phys_leaf,
+			 int64 target_stride, bool date_source)
+{
+	int			best = -1,
+				best_rank = 99;
+
+	for (int d = 0; phys_leaf >= 0 && d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind kind = cd->dim_kind[d];
+		const int	rank = cal_dim_rank(kind);
+		bool		ok = false;
+
+		if (cd->dim_leaf[d] != phys_leaf || rank >= best_rank)
+			continue;
+		if (kind == SIFT_PDIM_INT64)
+		{
+			if (raw_leaf >= 0)
+			{
+				const SiftColType t = o->schema->cols[raw_leaf].type;
+
+				ok = date_source ? (t == SIFT_COLT_DATE) : (t == SIFT_COLT_TIMESTAMP || t == SIFT_COLT_TIMESTAMPTZ);
+			}
+			else if (date_source)
+				ok = true;
+		}
+		else if (kind == SIFT_PDIM_MONTH)
+			ok = date_source && sift_preagg_trunc_refines(SIFT_DATEBIN_MONTH, target_stride);
+		else
+		{
+			const int64 stride = sift_preagg_trunc_stride(kind);
+
+			ok = stride != 0 && sift_preagg_trunc_is_date(kind) == date_source &&
+				sift_preagg_trunc_refines(stride, target_stride);
+		}
+		if (ok)
+		{
+			best = d;
+			best_rank = rank;
+		}
+	}
+	return best;
+}
+
+static ZoneVerdict
+vqual_cell_verdict(const SiftPreaggVqual *vq, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int dim)
+{
+	const SiftPreaggDimKind kind = cd->dim_kind[dim];
+
+	if (sift_agg_preagg_date_day_dim(kind))
+	{
+		int32		day;
+
+		if (kind == SIFT_PDIM_DATE_DAY && !sift_ts_finite(grp->keys[dim]))
+			return Z_MAYBE;
+		day = sift_agg_preagg_cell_day(cd, grp, dim);
+		if (day == PG_INT32_MIN || day == PG_INT32_MAX)
+			return Z_MAYBE;
+		for (int s = 0; s < vq->nspans; s++)
+			if (day >= vq->lo[s] && day <= vq->hi[s])
+				return Z_ALL;
+		return Z_NONE;
+	}
+	if (kind == SIFT_PDIM_DATE_MONTH && !sift_ts_finite(grp->keys[dim]))
+		return Z_MAYBE;
+	return sift_agg_preagg_vqual_month(vq, sift_agg_preagg_cell_month(cd, grp, dim));
 }
 
 void
@@ -272,6 +404,9 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 							   const SiftColPred *preds, int npred, const SiftPreaggPredBind *pbind,
 							   int range_leaf, int month_leaf, SiftPreaggElemBind *eb, int *score_io)
 {
+	const int64 target_stride = eb->cal_stride != 0 ? eb->cal_stride : SIFT_DATEBIN_MONTH;
+	const bool	date_source = eb->cal_stride != 0 ? eb->cal_date_source : true;
+
 	for (int k = 0; k < npred; k++)
 	{
 		eb->pred_dim[k] = -1;
@@ -279,28 +414,34 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 			continue;
 		{
 			const int	leaf = sift_f2_offer_leaf(o, preds[k].col);
+			int			best_rank = 99;
 
 			for (int d = 0; leaf >= 0 && d < cd->ndims; d++)
 				if (cd->dim_leaf[d] == leaf &&
 					sift_agg_preagg_pred_on_dim(&o->schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
 				{
-					eb->pred_dim[k] = d;
-					break;
+					const int	rank = cal_dim_rank(cd->dim_kind[d]);
+
+					if (eb->pred_dim[k] < 0 || rank < best_rank)
+					{
+						eb->pred_dim[k] = d;
+						best_rank = rank;
+					}
 				}
 		}
 		if (eb->pred_dim[k] < 0)
 			*score_io += (preds[k].op == SIFT_COLOP_ISNULL || preds[k].op == SIFT_COLOP_NOTNULL) ? 200 : 1000;
 	}
 	eb->range_month_dim = range_leaf >= 0 ?
-		find_month_dim(cd, sift_f2_offer_leaf(o, range_leaf)) : -1;
+		find_cal_dim(o, cd, range_leaf, sift_f2_offer_leaf(o, range_leaf), SIFT_DATEBIN_MONTH, true) : -1;
 	if (range_leaf >= 0 && eb->range_month_dim < 0)
 		*score_io += 50;
 	eb->month_key_dim = month_leaf >= 0 ?
-		find_month_dim(cd, sift_f2_offer_leaf(o, month_leaf)) : -1;
+		find_cal_dim(o, cd, month_leaf, sift_f2_offer_leaf(o, month_leaf), target_stride, date_source) : -1;
 	if (month_leaf >= 0 && eb->month_key_dim < 0)
 		*score_io += 50;
 	eb->vq_month_dim = (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied && eb->vq->vartype == DATEOID) ?
-		find_month_dim(cd, eb->vq->leaf) : -1;
+		find_cal_dim(o, cd, -1, eb->vq->leaf, SIFT_DATEBIN_MONTH, true) : -1;
 	if (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied && eb->vq_month_dim < 0)
 		*score_io += 50;
 }
@@ -311,7 +452,7 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 								 bool distinct_pay, const int *rpay, int nkeys,
 								 const SiftPreaggPredBind *pbind, SiftPreaggElemBind *eb,
 								 bool *use_vq_cells, bool *use_month_cells,
-								 bool *has_const_month, int32 *const_month, bool *pruned,
+								 bool *has_const_month, int64 *const_month, bool *pruned,
 								 uint32 **match_rows, uint32 *match_cap, uint32 *nmatch)
 {
 	*use_vq_cells = false;
@@ -359,10 +500,14 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 	if (month_leaf >= 0 && eb->month_key_dim < 0)
 	{
 		const int	phys = sift_f2_offer_leaf(o, month_leaf);
+		const int64 stride = eb->cal_stride != 0 ? eb->cal_stride : SIFT_DATEBIN_MONTH;
+		const Oid	typid = eb->cal_typid != InvalidOid ? eb->cal_typid : DATEOID;
+		const bool	date_source = eb->cal_stride != 0 ? eb->cal_date_source : true;
 		const SiftZone *z;
-		int32		m0,
-					m1;
-		bool		ok = false;
+		int64		ts0,
+					ts1,
+					t0,
+					t1;
 
 		if (o->gd == NULL)
 			return false;
@@ -375,16 +520,35 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 		if (phys < 0 || eb->month_zones == NULL || sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
 			return false;
 		z = &eb->month_zones[o->g];
-		if (z->nnull != 0 || !sift_zone_has_int_range(z) ||
-			z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX)
+		if (z->nnull != 0 || !sift_zone_has_int_range(z))
 			return false;
-		m0 = sift_pag_date_month((int32) z->min);
-		m1 = sift_pag_date_month((int32) z->max);
-		if (m0 != m1)
+		if (date_source)
+		{
+			if (z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX ||
+				!sift_calendar_date_timestamp(z->min, &ts0) || !sift_calendar_date_timestamp(z->max, &ts1))
+				return false;
+		}
+		else
+		{
+			ts0 = z->min;
+			ts1 = z->max;
+		}
+		if (!sift_calendar_trunc(ts0, stride, &t0) || !sift_calendar_trunc(ts1, stride, &t1) || t0 != t1)
 			return false;
-		*const_month = sift_agg_preagg_month_start_date(m0, &ok);
-		if (!ok)
-			return false;
+		if (typid == DATEOID)
+		{
+			bool		ok = false;
+			int32		d0;
+
+			if (!sift_ts_finite(t0))
+				return false;
+			d0 = sift_agg_preagg_cal_start_date((int32) sift_pag_floor_div(t0, SIFT_PAG_DAY_US), stride, &ok);
+			if (!ok)
+				return false;
+			*const_month = d0;
+		}
+		else
+			*const_month = t0;
 		*has_const_month = true;
 	}
 	if (rdim != NULL)
@@ -423,7 +587,7 @@ sift_agg_preagg_elem_cell_passes(const SiftF2GranOffer *o, const SiftColPred *pr
 		return false;
 	if (use_vq_cells &&
 		(((grp->dim_null_mask >> eb->vq_month_dim) & 1) ||
-		 sift_agg_preagg_vqual_month(eb->vq, sift_agg_preagg_cell_month(cd, grp, eb->vq_month_dim)) != Z_ALL))
+		 vqual_cell_verdict(eb->vq, cd, grp, eb->vq_month_dim) != Z_ALL))
 		return false;
 	return true;
 }
@@ -451,9 +615,7 @@ sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const SiftColPred *p
 
 			if ((grp->dim_null_mask >> eb->vq_month_dim) & 1)
 				continue;
-			if (cd->dim_kind[eb->vq_month_dim] == SIFT_PDIM_DATE_MONTH && !sift_ts_finite(grp->keys[eb->vq_month_dim]))
-				return false;
-			mv = sift_agg_preagg_vqual_month(eb->vq, sift_agg_preagg_cell_month(cd, grp, eb->vq_month_dim));
+			mv = vqual_cell_verdict(eb->vq, cd, grp, eb->vq_month_dim);
 			if (mv == Z_MAYBE)
 				return false;
 			if (mv != Z_ALL)
@@ -461,12 +623,10 @@ sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const SiftColPred *p
 		}
 		if (check_month_tz && !((grp->dim_null_mask >> eb->month_key_dim) & 1))
 		{
-			bool		ok = false;
+			int64		dummy;
 
-			if (cd->dim_kind[eb->month_key_dim] == SIFT_PDIM_DATE_MONTH && !sift_ts_finite(grp->keys[eb->month_key_dim]))
-				return false;
-			(void) sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, eb->month_key_dim), &ok);
-			if (!ok)
+			if (!sift_agg_preagg_cal_value(cd, grp, eb->month_key_dim, eb->cal_stride, eb->cal_typid,
+										   eb->cal_stride != 0 ? eb->cal_date_source : true, &dummy))
 				return false;
 		}
 	}
@@ -487,25 +647,27 @@ sift_agg_preagg_dist_dvals_grow(MemoryContext cx, int64 **dvals, uint32 *cap, ui
 }
 
 void
-sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, const SiftPreaggCubeDesc *cd, int month_key_dim,
-							  bool has_const, int32 const_month, const SiftPreaggGroupHdr *grp, uint32 n)
+sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, const SiftPreaggCubeDesc *cd,
+							  const SiftPreaggElemBind *eb, bool has_const, int64 const_month,
+							  const SiftPreaggGroupHdr *grp, uint32 n)
 {
-	int32		d0;
-	bool		ok = false;
+	int64		val;
 
 	if (has_const)
-		d0 = const_month;
-	else if ((grp->dim_null_mask >> month_key_dim) & 1)
+		val = const_month;
+	else if ((grp->dim_null_mask >> eb->month_key_dim) & 1)
 		return;
 	else
 	{
-		d0 = sift_agg_preagg_month_start_date(sift_agg_preagg_cell_month(cd, grp, month_key_dim), &ok);
-		SIFT_INVARIANT(ok, "sift: preagg month %d is outside the verified month-date range", (int) grp->keys[month_key_dim]);
+		const bool	ok = sift_agg_preagg_cal_value(cd, grp, eb->month_key_dim, eb->cal_stride, eb->cal_typid,
+												   eb->cal_stride != 0 ? eb->cal_date_source : true, &val);
+
+		SIFT_INVARIANT(ok, "sift: preagg calendar value is outside the verified date range");
 	}
 	if (i32)
-		((int32 *) data)[n] = d0;
+		((int32 *) data)[n] = (int32) val;
 	else
-		((int64 *) data)[n] = (int64) d0;
+		((int64 *) data)[n] = val;
 	valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 }
 

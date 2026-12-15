@@ -580,8 +580,10 @@ sift_agg_cells_month_key_ok(const SiftAggSpec *spec, int key_idx)
 
 	return k->derive == 0 && k->src == SAGG_SRC_ATTR && k->attno > 0 &&
 		k->scale == 0 && k->jleaf == 0 && !k->jtype && !k->jsonb_cast &&
-		!k->jmember && !k->jint && k->typid == DATEOID &&
-		bin != NULL && bin->stride_us == SIFT_DATEBIN_MONTH;
+		!k->jmember && !k->jint &&
+		(k->typid == DATEOID || k->typid == TIMESTAMPOID || k->typid == TIMESTAMPTZOID) &&
+		bin != NULL && bin->status == SDB_OK && bin->origin == 0 &&
+		sift_calendar_stride_ok(bin->stride_us);
 }
 
 static bool

@@ -141,7 +141,7 @@ typedef struct TwoFoldGran
 	uint32	   *matches;
 	bool		use_month_cells;
 	bool		has_const_month;
-	int32		const_month;
+	int64		const_month;
 	bool	   *pass;
 	uint64		dist_off;
 	const uint8 *dist_bytes;
@@ -215,10 +215,13 @@ typedef struct TwoPreaggCtx
 	int			range_dim;
 	int			range_leaf;
 	int			month_leaf;
+	int64		cal_stride;
+	Oid			cal_typid;
+	bool		cal_date_source;
 	bool		use_vq_cells;
 	bool		use_month_cells;
 	bool		has_const_month;
-	int32		const_month;
+	int64		const_month;
 	bool		has_period_row;
 	uint32		period_row;
 	uint32		lookup_row[SIFT_STAR_MAX_DIMS];

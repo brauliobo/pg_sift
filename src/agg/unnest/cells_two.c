@@ -777,7 +777,7 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 						  (ik->derive == 0 && ik->src == SAGG_SRC_DIM && ik->dim == SIFT_AGG_JOINED_DIM &&
 						   sift_agg_month_expr_jexpr(inner, ik->slot, rdim, false, NULL, NULL, NULL, NULL))))))
 	{
-		if (is_generic || (ok != NULL && (ok->scale != 0 || ok->typid != DATEOID)) || has_bin)
+		if (is_generic || (ok != NULL && (ok->scale != 0 || ok->typid != ik->typid)) || has_bin)
 			return false;
 		kp->kind = (ik->derive > 0 || (ik->src == SAGG_SRC_DIM && ik->dim == SIFT_AGG_JOINED_DIM))
 			? STWO_KEY_SHIFTED_MONTH : STWO_KEY_MONTH;

@@ -488,7 +488,7 @@ two_preagg_open_stored(TwoPreaggCtx *ctx)
 			else
 				pfree(stored);
 		}
-	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg);
+	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg, heap, ctx->u->host, ctx->u->ps.pred, ctx->u->ps.npred);
 }
 
 typedef struct LookupValidation
@@ -750,6 +750,9 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		if (!bind_dims(ctx, o, cd, &cand, &nf_covered))
 			continue;
 		cand.score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
+		cand.eb.cal_stride = ctx->cal_stride;
+		cand.eb.cal_typid = ctx->cal_typid;
+		cand.eb.cal_date_source = ctx->cal_date_source;
 		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &cand.pbind,
 									   ctx->range_leaf, ctx->month_leaf, &cand.eb, &cand.score);
 		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &cand.score) ||
@@ -852,9 +855,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 	derived = two_preagg_derived_bind_part(ctx, o, rel, part, stored, record);
 	if (derived != NULL)
 		pp = derived->preagg;
-	else if (record == NULL || record->part.ngranules == o->part->hdr.ngranules ||
-			 (stored != NULL && (stored->granularity == SIFT_PREAGG_GRANULE ||
-								 (stored->granularity == SIFT_PREAGG_PART && o->gd == NULL && record->part.ngranules == 1))))
+	else if (record == NULL || sift_preagg_record_covers_offer(stored, record, o))
 		pp = sift_preagg_part_open(rel, part);
 	MemoryContextSwitchTo(old);
 	if (dict_gen != 0)
@@ -941,7 +942,18 @@ two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 static bool
 bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
 {
-	return bind_payload((TwoPreaggCtx *) arg, o, stored, rec, incompat);
+	TwoPreaggCtx *ctx = (TwoPreaggCtx *) arg;
+
+	if (!bind_payload(ctx, o, stored, rec, incompat))
+		return false;
+	if (ctx->derived_cubes == NULL)
+		return sift_agg_preagg_preds_pass_dims(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
+											   ctx->pb.eb.pred_dim, &ctx->pb.pp->cube[ctx->pb.cube], &ctx->pb.pbind);
+	for (TwoPartBind *cand = ctx->derived_cubes; cand != NULL; cand = cand->next)
+		if (sift_agg_preagg_preds_pass_dims(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
+											cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind))
+			return true;
+	return false;
 }
 
 void

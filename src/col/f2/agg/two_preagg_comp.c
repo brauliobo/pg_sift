@@ -328,7 +328,7 @@ cell_shift_safe(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreag
 	{
 		if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
 			return true;
-		if (!sift_agg_preagg_month_cell_matches(rdim, sift_agg_preagg_cell_month(cd, grp, pb->eb.range_month_dim),
+		if (!sift_agg_preagg_cell_range_matches(rdim, cd, grp, pb->eb.range_month_dim,
 												true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
 			return false;
 	}
@@ -811,10 +811,10 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 
 	if (ctx->ext != NULL && ctx->ext->dead_left_dim >= 0)
 		ctx->served = two_preagg_gran_set_new(CurrentMemoryContext);
-	if (ctx->stored != NIL && u->ps.router == NULL && u->star == NULL &&
+	if (ctx->stored != NIL && u->star == NULL &&
 		(ctx->ext == NULL || (ctx->ext->pair_ok_grans == NULL && ctx->ext->pair_check_grans == NULL)))
 	{
-		u->ps.plan = sift_preagg_cover_parts(u->vet.heap, u->host, snap, ctx->stored,
+		u->ps.plan = sift_preagg_cover_parts(u->vet.heap, u->host, snap, u->ps.router, ctx->stored,
 											 &u->ps.skip_gens, &u->ps.nskip_gens,
 											 two_preagg_try_granule, ctx);
 		two_preagg_batch_flush(ctx);

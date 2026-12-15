@@ -320,19 +320,6 @@ bind_agg(const SiftAggPreagg *pa, const SiftF2GranOffer *o, const SiftPreaggCube
 	return true;
 }
 
-static bool
-trunc_refines(int64 source, int64 target)
-{
-	if (source == target)
-		return true;
-	if (source > 0 && target > 0)
-		return target % source == 0;
-	if (source > 0)
-		return SIFT_DATEBIN_DAY % source == 0;
-	return (source == SIFT_DATEBIN_MONTH && (target == SIFT_DATEBIN_QUARTER || target == SIFT_DATEBIN_YEAR)) ||
-		(source == SIFT_DATEBIN_QUARTER && target == SIFT_DATEBIN_YEAR);
-}
-
 static int
 find_bin_dim(const SiftPreaggCubeDesc *cd, int leaf, const SiftAggBin *bin)
 {
@@ -343,7 +330,7 @@ find_bin_dim(const SiftPreaggCubeDesc *cd, int leaf, const SiftAggBin *bin)
 			const int64 stride = sift_preagg_trunc_stride(kind);
 
 			if (cd->dim_leaf[d] == leaf && stride != 0 && (kind >= SIFT_PDIM_DATE_DAY) == bin->date_source &&
-				trunc_refines(stride, bin->stride_us) &&
+				sift_preagg_trunc_refines(stride, bin->stride_us) &&
 				(bin->origin == 0 || (stride > 0 && bin->stride_us > 0 && bin->origin % stride == 0)))
 				return d;
 		}

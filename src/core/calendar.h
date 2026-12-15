@@ -99,4 +99,25 @@ sift_calendar_trunc(int64 ts, int64 stride, int64 *out)
 	return !sift_ts_finite(*out) || (*out >= SIFT_TS_MIN_VALID && *out < SIFT_TS_END_VALID);
 }
 
+static inline bool
+sift_calendar_stride_ok(int64 stride)
+{
+	return stride == SIFT_DATEBIN_DAY || stride == SIFT_DATEBIN_WEEK ||
+		stride == SIFT_DATEBIN_MONTH || stride == SIFT_DATEBIN_QUARTER ||
+		stride == SIFT_DATEBIN_YEAR;
+}
+
+static inline const char *
+sift_calendar_unit_name(int64 stride)
+{
+	switch (stride)
+	{
+		case SIFT_DATEBIN_DAY:		return "day";
+		case SIFT_DATEBIN_WEEK:		return "week";
+		case SIFT_DATEBIN_QUARTER:	return "quarter";
+		case SIFT_DATEBIN_YEAR:		return "year";
+		default:					return "month";
+	}
+}
+
 #endif

@@ -256,6 +256,9 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		if (!bind_dims(m, o, cd, &try, &nf_covered, &dim_score))
 			continue;
 		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims + dim_score;
+		try.eb.cal_stride = m->cal_stride;
+		try.eb.cal_typid = m->cal_typid;
+		try.eb.cal_date_source = m->cal_date_source;
 		sift_agg_preagg_elem_bind_cube(o, cd, m->u->ps.pred, m->u->ps.npred, &try.pbind,
 									   m->range_leaf, m->month_leaf, &try.eb, &base_score);
 		if (base_score < best && sift_agg_map_bind_notnull(m, o, cd, &try) &&
@@ -301,7 +304,7 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 		else
 			pfree(stored);
 	}
-	sift_preagg_stored_sort(m->stored, m->spec->derived_list_preagg);
+	sift_preagg_stored_sort(m->stored, m->spec->derived_list_preagg, heap, base, m->u->ps.pred, m->u->ps.npred);
 }
 
 static bool
@@ -324,9 +327,7 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 	old = MemoryContextSwitchTo(m->payload_cx);
 	record = sift_preagg_bind_record(&m->bound_record, record);
 	part = record != NULL ? sift_part_open_desc(rel, &record->part, sift_derived_part_id(rel)) : o->part;
-	pp = (record == NULL || record->part.ngranules == o->part->hdr.ngranules ||
-		  (stored != NULL && (stored->granularity == SIFT_PREAGG_GRANULE ||
-							  (stored->granularity == SIFT_PREAGG_PART && o->gd == NULL && record->part.ngranules == 1))))
+	pp = (record == NULL || sift_preagg_record_covers_offer(stored, record, o))
 		? sift_preagg_part_open(rel, part) : NULL;
 	if (dict_gen != 0)
 	{
@@ -385,7 +386,12 @@ sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 static bool
 bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, const SiftDerivedRecord *rec, bool *incompat)
 {
-	return bind_payload((SiftAggMapPreagg *) arg, o, stored, rec, incompat);
+	SiftAggMapPreagg *m = (SiftAggMapPreagg *) arg;
+
+	if (!bind_payload(m, o, stored, rec, incompat))
+		return false;
+	return sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets,
+										   m->pb.eb.pred_dim, &m->pb.pp->cube[m->pb.cube], &m->pb.pbind);
 }
 
 void

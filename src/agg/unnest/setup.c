@@ -16,12 +16,17 @@ typedef struct SiftUnMonthVec
 {
 	int64	   *data;
 	uint64	   *valid;
+	int64		stride;
+	Oid			typid;
+	bool		date_source;
+	Datum		unit;
 } SiftUnMonthVec;
 
 typedef struct SiftUnMonths
 {
 	int32		key[1 << MONTH_BITS];
 	int32		value[1 << MONTH_BITS];
+	int64		cache_stride;
 	Datum		unit;
 	SiftUnMonthVec col[FLEXIBLE_ARRAY_MEMBER];
 } SiftUnMonths;
@@ -33,22 +38,33 @@ month_buffer(SiftUnEmit *em, int i)
 	{
 		em->months = palloc0(offsetof(SiftUnMonths, col) + em->ncols * sizeof(SiftUnMonthVec));
 		em->months->unit = CStringGetTextDatum("month");
+		em->months->cache_stride = SIFT_DATEBIN_MONTH;
 	}
 	em->months->col[i].data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	em->months->col[i].valid = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+	em->months->col[i].stride = SIFT_DATEBIN_MONTH;
+	em->months->col[i].typid = DATEOID;
+	em->months->col[i].date_source = true;
+	em->months->col[i].unit = em->months->unit;
 }
 
 static int32
-sift_un_month_of(SiftUnMonths *months, int32 day)
+sift_un_month_of(SiftUnMonths *months, const SiftUnMonthVec *v, int32 day)
 {
 	const uint32 at = ((uint32) day * 2654435761u) >> (32 - MONTH_BITS);
 
+	if (months->cache_stride != v->stride)
+	{
+		memset(months->key, 0, sizeof(months->key));
+		months->key[0] = -1;
+		months->cache_stride = v->stride;
+	}
 	if (months->key[at] != day)
 	{
 		const Datum ts = DirectFunctionCall1(date_timestamptz, DateADTGetDatum(day));
-		const Datum month = DirectFunctionCall2(timestamptz_trunc, months->unit, ts);
+		const Datum trunc = DirectFunctionCall2(timestamptz_trunc, v->unit, ts);
 
-		months->value[at] = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, month));
+		months->value[at] = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, trunc));
 		months->key[at] = day;
 	}
 	return months->value[at];
@@ -68,7 +84,16 @@ sift_un_month_column(SiftUnEmit *em, int i, const SiftVec *src, int n, const uin
 		{
 			const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
 
-			v->data[r] = sift_un_month_of(em->months, (int32) ((const int64 *) src->data)[r]);
+			if (v->typid == DATEOID)
+				v->data[r] = sift_un_month_of(em->months, v, (int32) ((const int64 *) src->data)[r]);
+			else
+			{
+				int64		ts = ((const int64 *) src->data)[r];
+
+				if (v->date_source)
+					(void) sift_calendar_date_timestamp(ts, &ts);
+				(void) sift_calendar_trunc(ts, v->stride, &v->data[r]);
+			}
 		}
 	}
 	MemoryContextSwitchTo(old);
@@ -222,6 +247,20 @@ sift_un_setup(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, c
 	if (star != NULL)
 		sift_agg_star_attach(star, em->pipe);
 	bind_slots(em, layout);
+	for (int b = 0; em->months != NULL && b < spec->nbins; b++)
+	{
+		const int	k = spec->bin[b].key;
+		const int	slot = em->pipe->key_slot[k];
+
+		if (slot >= 0 && slot < em->ncols && em->months->col[slot].data != NULL)
+		{
+			em->months->col[slot].stride = spec->bin[b].stride_us;
+			em->months->col[slot].typid = spec->key[k].typid;
+			em->months->col[slot].date_source = spec->bin[b].date_source;
+			if (spec->key[k].typid == DATEOID)
+				em->months->col[slot].unit = CStringGetTextDatum(sift_calendar_unit_name(spec->bin[b].stride_us));
+		}
+	}
 	output_buffers(em, nslots, type);
 	pfree(type);
 }

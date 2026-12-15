@@ -129,7 +129,7 @@ cell_dims(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n)
 		const int	slot = m->u->pipe->key_slot[m->month_key_idx];
 
 		sift_agg_preagg_month_vec_put(m->u->em.out_data[slot], m->u->em.out_valid[slot], false, &m->pb.pp->cube[m->pb.cube],
-									  m->pb.eb.month_key_dim, m->has_const_month, m->const_month, grp, n);
+									  &m->pb.eb, m->has_const_month, m->const_month, grp, n);
 	}
 	if (m->has_period_row)
 		sift_agg_preagg_range_set_period_row(m->u->pipe->dim[m->range_dim], m->period_row,
@@ -625,7 +625,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		sift_preagg_note_miss(&m->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
 	}
-	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored_granules)
+	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored != NIL || o->gd == NULL)
 		sift_agg_map_bind_granule(m, o);
 	if (o->patch != NULL && pb->stored == NULL)
 	{
@@ -755,6 +755,6 @@ sift_agg_map_preagg_cover(SiftAggMapPreagg *m, Snapshot snap, const uint64 **ski
 {
 	if (m == NULL || m->stored == NIL || !sift_agg_group_takes_cells(m->u->pipe->group))
 		return NULL;
-	return sift_preagg_cover_parts(m->u->vet.heap, m->u->host, snap, m->stored, skip, nskip,
+	return sift_preagg_cover_parts(m->u->vet.heap, m->u->host, snap, m->u->ps.router, m->stored, skip, nskip,
 								   sift_agg_map_preagg_try_granule, m);
 }

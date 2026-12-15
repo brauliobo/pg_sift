@@ -103,6 +103,19 @@ sift_preagg_trunc_stride(SiftPreaggDimKind kind)
 }
 
 static inline bool
+sift_preagg_trunc_refines(int64 source, int64 target)
+{
+	if (source == target)
+		return true;
+	if (source > 0 && target > 0)
+		return target % source == 0;
+	if (source > 0)
+		return SIFT_DATEBIN_DAY % source == 0;
+	return (source == SIFT_DATEBIN_MONTH && (target == SIFT_DATEBIN_QUARTER || target == SIFT_DATEBIN_YEAR)) ||
+		(source == SIFT_DATEBIN_QUARTER && target == SIFT_DATEBIN_YEAR);
+}
+
+static inline bool
 sift_preagg_trunc_value(SiftPreaggDimKind kind, int64 raw, int64 *out)
 {
 	return (kind < SIFT_PDIM_DATE_DAY || sift_calendar_date_timestamp(raw, &raw)) &&

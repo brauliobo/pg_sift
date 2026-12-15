@@ -59,8 +59,14 @@ static bool
 computes_only_months(const SiftAggSpec *s)
 {
 	for (int b = 0; b < s->nbins; b++)
-		if (s->bin[b].stride_us != SIFT_DATEBIN_MONTH || s->key[s->bin[b].key].typid != DATEOID)
+	{
+		const SiftAggBin *bin = &s->bin[b];
+		const Oid	typ = s->key[bin->key].typid;
+
+		if (bin->status != SDB_OK || bin->origin != 0 || !sift_calendar_stride_ok(bin->stride_us) ||
+			(typ != DATEOID && typ != TIMESTAMPOID && typ != TIMESTAMPTZOID))
 			return false;
+	}
 	for (int k = 0; k < s->nderive; k++)
 		if (s->derive[k].kind != SVD_ARITH && s->derive[k].kind != SVD_PG_EXPR)
 			return false;

@@ -178,21 +178,39 @@ project_native(const TwoPreaggCtx *ctx, const TwoFoldGran *f,
 		if (kind == STWO_KEY_MONTH || kind == STWO_KEY_SHIFTED_MONTH)
 		{
 			const SiftTwoExtPlan *ext = ctx->ext;
-			const int d = pb->eb.month_key_dim;
-			int32 month;
+			const int	d = pb->eb.month_key_dim;
 
-			if (!f->has_const_month && ((grp->dim_null_mask >> d) & 1))
-				continue;
-			month = f->has_const_month ? sift_pag_date_month(f->const_month) : sift_agg_preagg_cell_month(&pb->pp->cube[pb->cube], grp, d);
-			if (ext != NULL)
+			if (ext == NULL || (!ext->month_shifted && ext->month_unit == SIFT_MUNIT_MONTH))
 			{
+				int64		val;
+
+				if (f->has_const_month)
+					val = f->const_month;
+				else if ((grp->dim_null_mask >> d) & 1)
+					continue;
+				else if (!sift_agg_preagg_cal_value(&pb->pp->cube[pb->cube], grp, d, pb->eb.cal_stride,
+													pb->eb.cal_typid, pb->eb.cal_stride != 0 ? pb->eb.cal_date_source : true, &val))
+					continue;
+				if (v->type == SVEC_I32)
+					((int32 *) dst->words)[0] = (int32) val;
+				else
+					dst->words[0] = (uint64) val;
+				valid |= UINT32_C(1) << i;
+				continue;
+			}
+			{
+				int32		month;
+
+				if (!f->has_const_month && ((grp->dim_null_mask >> d) & 1))
+					continue;
+				month = f->has_const_month ? sift_pag_date_month((int32) f->const_month) : sift_agg_preagg_cell_month(&pb->pp->cube[pb->cube], grp, d);
 				month = two_preagg_month_unit_id(month, ext->month_unit);
 				if (ext->month_shifted)
 					month += ext->month_const_iv.month;
+				((int32 *) dst->words)[0] = sift_pag_month_first_day(month);
+				valid |= UINT32_C(1) << i;
+				continue;
 			}
-			((int32 *) dst->words)[0] = sift_pag_month_first_day(month);
-			valid |= UINT32_C(1) << i;
-			continue;
 		}
 		dim = kind == STWO_KEY_ATTR ? pb->attr_dim[i] : pb->cdim[key != NULL ? key->idx : ctx->plan->key_ecol[i]];
 		if (dim >= 0)
@@ -239,8 +257,8 @@ two_preagg_month_matches(const TwoPreaggCtx *ctx, const TwoPartBind *pb, const S
 	const int d = pb->eb.range_month_dim;
 
 	return !((grp->dim_null_mask >> d) & 1) &&
-		sift_agg_preagg_month_cell_matches(ctx->u->pipe->dim[ctx->range_dim], sift_agg_preagg_cell_month(&pb->pp->cube[pb->cube], grp, d), true,
-										  ctx->rpay, ctx->outer_spec->nkeys, rows, nmatch) && *nmatch > 0;
+		sift_agg_preagg_cell_range_matches(ctx->u->pipe->dim[ctx->range_dim], &pb->pp->cube[pb->cube], grp, d, true,
+										   ctx->rpay, ctx->outer_spec->nkeys, rows, nmatch) && *nmatch > 0;
 }
 
 static void

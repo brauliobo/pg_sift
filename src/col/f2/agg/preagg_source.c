@@ -16,7 +16,9 @@
 #include "table/f2/col_delta/col_delta.h"
 #include "core/maint/sched.h"
 
+#include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/scope/route.h"
 #include "col/f2/preagg/cd_stamp.h"
 #include "col/f2/derived/ledger_dir.h"
 #include "col/f2/agg/proj/host.h"
@@ -139,6 +141,8 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	stored->cell_size = (uint32) sift_pag_cell_size(&spec->plan.cube[0]);
 	stored->derived_bytes = stored->ledger.header.total_derived_bytes;
 	stored->nblocks = RelationGetNumberOfBlocks(derived);
+	stored->plan_layout.ncubes = spec->plan.ncubes;
+	memcpy(stored->plan_layout.cube, spec->plan.cube, spec->plan.ncubes * sizeof(spec->plan.cube[0]));
 	stored->guarded = guarded;
 	if (stored->granularity == SIFT_PREAGG_GRANULE)
 		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
@@ -147,17 +151,60 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 	return true;
 }
 
+typedef struct StoredRankEntry
+{
+	SiftPreaggStored *stored;
+	int			cov_miss;
+} StoredRankEntry;
+
+static int
+stored_pred_misses(const SiftPreaggStored *s, Relation base, const SiftColSchema *schema,
+				   const SiftColPred *preds, int npred)
+{
+	Bitmapset  *implied;
+	int			best = npred;
+
+	if (npred <= 0 || schema == NULL || s->plan_layout.ncubes <= 0)
+		return 0;
+	implied = sift_preagg_stored_implied_preds(s, base, schema, preds, npred);
+	for (int c = 0; c < s->plan_layout.ncubes; c++)
+	{
+		const SiftPreaggCubeDesc *cd = &s->plan_layout.cube[c];
+		int			miss = 0;
+
+		for (int k = 0; k < npred; k++)
+		{
+			bool		covered = bms_is_member(k, implied);
+
+			for (int d = 0; !covered && d < cd->ndims; d++)
+				if (cd->dim_leaf[d] == preds[k].col &&
+					sift_agg_preagg_pred_on_dim(&schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
+					covered = true;
+			if (!covered)
+				miss++;
+		}
+		if (miss < best)
+			best = miss;
+	}
+	bms_free(implied);
+	return best;
+}
+
 static int
 cmp_stored_leanest(const void *a, const void *b, void *arg)
 {
-	const SiftPreaggStored *x = *(const SiftPreaggStored *const *) a;
-	const SiftPreaggStored *y = *(const SiftPreaggStored *const *) b;
+	const StoredRankEntry *rx = (const StoredRankEntry *) a;
+	const StoredRankEntry *ry = (const StoredRankEntry *) b;
+	const SiftPreaggStored *x = rx->stored;
+	const SiftPreaggStored *y = ry->stored;
 	const Oid	preferred = *(const Oid *) arg;
 	const bool	xp = OidIsValid(preferred) && RelationGetRelid(x->index) == preferred;
 	const bool	yp = OidIsValid(preferred) && RelationGetRelid(y->index) == preferred;
 	const uint64 xb = x->derived_bytes > 0 ? x->derived_bytes : (uint64) x->nblocks * BLCKSZ;
 	const uint64 yb = y->derived_bytes > 0 ? y->derived_bytes : (uint64) y->nblocks * BLCKSZ;
 
+	if (rx->cov_miss != ry->cov_miss)
+		return (rx->cov_miss > ry->cov_miss) - (rx->cov_miss < ry->cov_miss);
 	if (xb != yb)
 		return (xb > yb) - (xb < yb);
 	if (x->ndims != y->ndims)
@@ -173,19 +220,25 @@ cmp_stored_leanest(const void *a, const void *b, void *arg)
 }
 
 void
-sift_preagg_stored_sort(List *stored, Oid preferred)
+sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftColPred *preds, int npred)
 {
 	const int	n = list_length(stored);
-	SiftPreaggStored **arr;
+	const SiftColSchema *schema;
+	StoredRankEntry *arr;
 
 	if (n < 2)
 		return;
-	arr = palloc_array(SiftPreaggStored *, n);
+	schema = base == NULL ? NULL : (heap == base ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema);
+	arr = palloc_array(StoredRankEntry, n);
 	for (int i = 0; i < n; i++)
-		arr[i] = list_nth(stored, i);
+	{
+		SiftPreaggStored *s = list_nth(stored, i);
+
+		arr[i] = (StoredRankEntry) {.stored = s,.cov_miss = stored_pred_misses(s, base, schema, preds, npred)};
+	}
 	qsort_arg(arr, n, sizeof(*arr), cmp_stored_leanest, &preferred);
 	for (int i = 0; i < n; i++)
-		lfirst(list_nth_cell(stored, i)) = arr[i];
+		lfirst(list_nth_cell(stored, i)) = arr[i].stored;
 	pfree(arr);
 }
 
@@ -519,7 +572,8 @@ sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 	{
 		if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
 			return NULL;
-		return sift_preagg_stored_part(stored, o->desc);
+		record = sift_preagg_stored_part(stored, o->desc);
+		return sift_preagg_record_covers_offer(stored, record, o) ? record : NULL;
 	}
 	record = stored_record(stored, o->desc->part_gen, o->g, false);
 	if (record == NULL || record->link.derived_gen == 0)
@@ -620,7 +674,7 @@ sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, S
 }
 
 const SiftPlanSnapshot *
-sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, List *stored,
+sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struct SiftScopeRouter *router, List *stored,
 						const uint64 **skip_out, int *nskip_out,
 						SiftPreaggPartFoldFn fold_fn, void *arg)
 {
@@ -666,12 +720,23 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, List *store
 		const SiftPart *part;
 		SiftF2GranOffer offer;
 
+		if (router != NULL && !sift_scope_router_wants_part(router, desc->part_gen))
+			continue;
 		foreach_ptr(SiftPreaggStored, s, stored)
-			if (!s->rejected && s->granularity == SIFT_PREAGG_PART && sift_preagg_stored_part(s, desc) != NULL)
+		{
+			const SiftDerivedRecord *rec;
+			SiftPreaggRecordUnit unit;
+
+			if (s->rejected || s->granularity != SIFT_PREAGG_PART)
+				continue;
+			rec = sift_preagg_stored_part(s, desc);
+			unit = sift_preagg_record_unit(s, rec, desc);
+			if (unit == SIFT_PREAGG_UNIT_WHOLE_PART || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN)
 			{
 				has_rec = true;
 				break;
 			}
+		}
 		if (!has_rec)
 			continue;
 		MemoryContextReset(scratch);

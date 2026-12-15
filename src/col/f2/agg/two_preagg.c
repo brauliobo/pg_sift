@@ -651,7 +651,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 			ctx->permanent_no_cube = true;
 		return false;
 	}
-	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored_granules || o->gd == NULL)
+	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored != NIL || o->gd == NULL)
 		two_preagg_bind_granule(ctx, o);
 	if (o->patch != NULL && pb->stored == NULL)
 		return false;
@@ -711,6 +711,18 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	ctx->range_dim = -1;
 	ctx->range_leaf = -1;
 	ctx->month_leaf = two_preagg_find_month_leaf(u, ext);
+	for (int i = 0; i < inner_spec->nkeys; i++)
+	{
+		const SiftAggBin *bin = sift_agg_key_bin(inner_spec, i);
+
+		if (bin != NULL)
+		{
+			ctx->cal_stride = bin->stride_us;
+			ctx->cal_typid = inner_spec->key[i].typid;
+			ctx->cal_date_source = bin->date_source;
+			break;
+		}
+	}
 	for (int d = 0; d < u->x->ndims; d++)
 		if (u->x->dim[d].mode == SAGG_J_RANGE_SMALL)
 		{
@@ -736,7 +748,7 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 		if (ext != NULL && kind != STWO_KEY_NONE && kind != STWO_KEY_ELEM && kind != STWO_KEY_RDIM_PAY)
 			two_preagg_alloc_key_vec(ctx, i, outer_spec->key[i].typid);
 		else if (i == plan->month_key_idx)
-			two_preagg_alloc_key_vec(ctx, i, DATEOID);
+			two_preagg_alloc_key_vec(ctx, i, outer_spec->key[i].typid);
 		else if (c < 0)
 		{
 			const int	pay = -1 - c;
@@ -775,7 +787,9 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	sift_mem_init(&ctx->validation_mem, "sift lookup validation", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 	if (shared_stored != NIL)
 	{
-		ctx->stored = shared_stored;
+		ctx->stored = list_copy(shared_stored);
+		sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg,
+								ctx->u->vet.heap, ctx->u->host, ctx->u->ps.pred, ctx->u->ps.npred);
 		ctx->stored_shared = true;
 		foreach_ptr(SiftPreaggStored, s, shared_stored)
 		{

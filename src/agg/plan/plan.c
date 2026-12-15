@@ -414,9 +414,9 @@ compile_bin(AggPlan *p, Expr *e, SiftAggCol *k)
 	int64		trunc_us;
 	bool		date_source;
 
-	if (sift_agg_unnest_month_key(p, e, k))
+	if (sift_agg_unnest_month_key(p, e, k, &trunc_us))
 	{
-		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = SIFT_DATEBIN_MONTH,.origin = 0};
+		p->spec.bin[p->spec.nbins++] = (SiftAggBin) {.key = p->spec.nkeys,.stride_us = trunc_us,.origin = 0,.date_source = true};
 		return true;
 	}
 	if (sift_agg_date_trunc_bin(&rs, e, k, &trunc_us, &date_source))

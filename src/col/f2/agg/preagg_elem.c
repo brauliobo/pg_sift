@@ -287,6 +287,16 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 			return false;
 		if (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL)
 			return true;
+		if (kind == SIFT_PDIM_DATE_DAY &&
+			(p->op == SIFT_COLOP_EQ || p->op == SIFT_COLOP_NE || p->op == SIFT_COLOP_IN || p->op == SIFT_COLOP_NOTIN))
+		{
+			if (p->op == SIFT_COLOP_NOTIN && p->nvals == 0)
+				return false;
+			for (int j = 0; j < p->nvals; j++)
+				if (p->vals[j].isnull || p->vals[j].overflow)
+					return false;
+			return true;
+		}
 		return p->nvals == 1 && !p->vals[0].isnull && !p->vals[0].overflow &&
 			trunc_boundary_aligned(kind, p->op, p->vals[0].v.i);
 	}
@@ -537,13 +547,10 @@ range_rows_distinct_ok(const SiftStarDim *dim, const int *rpay, int nkeys, const
 	return true;
 }
 
-bool
-sift_agg_preagg_month_cell_matches(const SiftStarDim *dim, int32 month_id, bool distinct_pay,
-								   const int *rpay, int nkeys, uint32 *match_rows, uint32 *nmatch)
+static bool
+span_cell_matches(const SiftStarDim *dim, int64 m_lo, int64 m_hi, bool distinct_pay,
+				  const int *rpay, int nkeys, uint32 *match_rows, uint32 *nmatch)
 {
-	const int64 m_lo = sift_pag_month_first_day(month_id);
-	const int64 m_hi = (int64) sift_pag_month_first_day(month_id + 1) - 1;
-
 	*nmatch = 0;
 	for (uint32 r = 0; r < dim->nrng; r++)
 	{
@@ -560,6 +567,30 @@ sift_agg_preagg_month_cell_matches(const SiftStarDim *dim, int32 month_id, bool 
 	if (*nmatch > 1 && distinct_pay && !range_rows_distinct_ok(dim, rpay, nkeys, match_rows, *nmatch))
 		return false;
 	return true;
+}
+
+bool
+sift_agg_preagg_month_cell_matches(const SiftStarDim *dim, int32 month_id, bool distinct_pay,
+								   const int *rpay, int nkeys, uint32 *match_rows, uint32 *nmatch)
+{
+	return span_cell_matches(dim, sift_pag_month_first_day(month_id),
+							 (int64) sift_pag_month_first_day(month_id + 1) - 1,
+							 distinct_pay, rpay, nkeys, match_rows, nmatch);
+}
+
+bool
+sift_agg_preagg_cell_range_matches(const SiftStarDim *dim, const SiftPreaggCubeDesc *cd,
+								   const SiftPreaggGroupHdr *grp, int range_dim, bool distinct_pay,
+								   const int *rpay, int nkeys, uint32 *match_rows, uint32 *nmatch)
+{
+	if (sift_agg_preagg_date_day_dim(cd->dim_kind[range_dim]))
+	{
+		const int64 day = sift_agg_preagg_cell_day(cd, grp, range_dim);
+
+		return span_cell_matches(dim, day, day, distinct_pay, rpay, nkeys, match_rows, nmatch);
+	}
+	return sift_agg_preagg_month_cell_matches(dim, sift_agg_preagg_cell_month(cd, grp, range_dim),
+											  distinct_pay, rpay, nkeys, match_rows, nmatch);
 }
 
 bool
@@ -616,10 +647,23 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 			return false;
 		return true;
 	}
-	if (cd == NULL || month_dim < 0 || !sift_agg_preagg_month_dim(cd->dim_kind[month_dim]) ||
+	if (cd == NULL || month_dim < 0 ||
+		(!sift_agg_preagg_month_dim(cd->dim_kind[month_dim]) && !sift_agg_preagg_date_day_dim(cd->dim_kind[month_dim])) ||
 		cd->dim_leaf[month_dim] != phys || def->type != SIFT_COLT_DATE ||
 		z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX)
 		return false;
+	if (sift_agg_preagg_date_day_dim(cd->dim_kind[month_dim]))
+	{
+		if (distinct_pay)
+		{
+			if (z->max - z->min > 4096)
+				return false;
+			for (int64 d = z->min; d <= z->max; d++)
+				if (!span_cell_matches(dim, d, d, true, rpay, nkeys, *match_rows, nmatch))
+					return false;
+		}
+	}
+	else
 	{
 		const int32 z_mlo = sift_pag_date_month((int32) z->min);
 		const int32 z_mhi = sift_pag_date_month((int32) z->max);
@@ -654,11 +698,18 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 }
 
 int32
-sift_agg_preagg_month_start_date(int32 month_id, bool *ok)
+sift_agg_preagg_cal_start_date(int32 d0, int64 stride, bool *ok)
 {
-	const int32 d0 = sift_pag_month_first_day(month_id);
-	const int32 d1 = sift_pag_month_first_day(month_id + 1) - 1;
+	int32		d1 = d0;
 
+	if (stride == SIFT_DATEBIN_WEEK)
+		d1 = d0 + 6;
+	else if (stride == SIFT_DATEBIN_MONTH)
+		d1 = sift_pag_month_first_day(sift_pag_date_month(d0) + 1) - 1;
+	else if (stride == SIFT_DATEBIN_QUARTER)
+		d1 = sift_pag_month_first_day(sift_pag_date_month(d0) + 3) - 1;
+	else if (stride == SIFT_DATEBIN_YEAR)
+		d1 = sift_pag_month_first_day(sift_pag_date_month(d0) + 12) - 1;
 	if (d0 < SIFT_PAG_MONTH_DAY_MIN || d1 > SIFT_PAG_MONTH_DAY_MAX)
 	{
 		*ok = false;
@@ -666,7 +717,7 @@ sift_agg_preagg_month_start_date(int32 month_id, bool *ok)
 	}
 	if (!zone_is_utc(session_timezone))
 	{
-		const Datum unit = CStringGetTextDatum("month");
+		const Datum unit = CStringGetTextDatum(sift_calendar_unit_name(stride));
 		const DateADT m0 = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum(d0)))));
 		const DateADT m1 = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, unit, DirectFunctionCall1(date_timestamptz, DateADTGetDatum(d1)))));
 
@@ -679,6 +730,12 @@ sift_agg_preagg_month_start_date(int32 month_id, bool *ok)
 	}
 	*ok = true;
 	return d0;
+}
+
+int32
+sift_agg_preagg_month_start_date(int32 month_id, bool *ok)
+{
+	return sift_agg_preagg_cal_start_date(sift_pag_month_first_day(month_id), SIFT_DATEBIN_MONTH, ok);
 }
 
 SiftVecType

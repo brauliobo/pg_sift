@@ -16,29 +16,44 @@ typedef struct SiftPreaggVisibleParts
 extern SiftPreaggVisibleParts sift_agg_preagg_visible_parts(Relation heap, Relation base, Snapshot snap,
 														   const SiftPlanSnapshot **plan_p, uint64 att_bloom);
 
+typedef struct SiftPreaggBindLayout
+{
+	int			ncubes;
+	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
+} SiftPreaggBindLayout;
+
+typedef enum SiftPreaggRecordUnit
+{
+	SIFT_PREAGG_UNIT_NONE = 0,
+	SIFT_PREAGG_UNIT_WHOLE_PART,
+	SIFT_PREAGG_UNIT_PER_GRANULE,
+	SIFT_PREAGG_UNIT_SINGLE_GRAN
+} SiftPreaggRecordUnit;
+
 typedef struct SiftPreaggStored
 {
-	Relation index;
+	Relation	index;
 	SiftDerivedLedger ledger;
 	struct SiftDerivedCursor *cursor;
-	uint64 att_bloom;
+	uint64		att_bloom;
 	const Bitmapset *inputs;
-	bool live;
+	bool		live;
 	SiftDerivedBase binding;
 	SiftPreaggGranularity granularity;
-	uint8 ndims;
-	uint32 cell_size;
-	uint64 derived_bytes;
+	uint8		ndims;
+	uint32		cell_size;
+	uint64		derived_bytes;
 	BlockNumber nblocks;
-	bool guarded;
-	bool scanned;
-	bool rejected;
+	SiftPreaggBindLayout plan_layout;
+	bool		guarded;
+	bool		scanned;
+	bool		rejected;
 	MemoryContext dv_cx;
 	const SiftDv *dv;
-	uint64 dv_part_gen;
+	uint64		dv_part_gen;
 	MemoryContext cd_cx;
 	const struct SiftGranuleStateSec *cd;
-	uint64 cd_part_gen;
+	uint64		cd_part_gen;
 } SiftPreaggStored;
 
 typedef struct LivePart
@@ -58,17 +73,12 @@ extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap,
 										int *count, SiftDeltaStats *coverage);
 
 extern List *sift_preagg_stored_indexes(Relation heap, Oid preferred);
-typedef struct SiftPreaggBindLayout
-{
-	int ncubes;
-	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
-} SiftPreaggBindLayout;
 
 extern bool sift_preagg_bind_same_layout(const SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
 extern void sift_preagg_bind_save_layout(SiftPreaggBindLayout *layout, const SiftPreaggPart *pp);
 
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf);
-extern void sift_preagg_stored_sort(List *stored, Oid preferred);
+extern void sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftColPred *preds, int npred);
 extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec);
 extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base,
 												 const SiftColSchema *schema, const SiftColPred *pred, int npred);
@@ -85,6 +95,34 @@ extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 
+static inline SiftPreaggRecordUnit
+sift_preagg_record_unit(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftPartDesc *desc)
+{
+	if (stored == NULL || record == NULL || desc == NULL)
+		return SIFT_PREAGG_UNIT_NONE;
+	if (stored->granularity == SIFT_PREAGG_GRANULE)
+		return SIFT_PREAGG_UNIT_PER_GRANULE;
+	if (stored->granularity != SIFT_PREAGG_PART)
+		return SIFT_PREAGG_UNIT_NONE;
+	if (record->part.ngranules == 1 && desc->ngranules == 1)
+		return SIFT_PREAGG_UNIT_SINGLE_GRAN;
+	if (record->part.ngranules == 1)
+		return SIFT_PREAGG_UNIT_WHOLE_PART;
+	if (record->part.ngranules == desc->ngranules)
+		return SIFT_PREAGG_UNIT_PER_GRANULE;
+	return SIFT_PREAGG_UNIT_NONE;
+}
+
+static inline bool
+sift_preagg_record_covers_offer(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	const SiftPreaggRecordUnit unit = sift_preagg_record_unit(stored, record, o->desc);
+
+	return o->gd == NULL
+		? (unit == SIFT_PREAGG_UNIT_WHOLE_PART || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN)
+		: (unit == SIFT_PREAGG_UNIT_PER_GRANULE || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN);
+}
+
 static inline const SiftDerivedRecord *
 sift_preagg_stored_elem_record(SiftPreaggStored *stored, const SiftF2GranOffer *o)
 {
@@ -97,7 +135,7 @@ sift_preagg_stored_elem_record(SiftPreaggStored *stored, const SiftF2GranOffer *
 	if (stored->granularity != SIFT_PREAGG_PART)
 		return NULL;
 	record = sift_preagg_stored_part(stored, o->desc);
-	return record != NULL && record->part.ngranules == 1 ? record : NULL;
+	return sift_preagg_record_covers_offer(stored, record, o) ? record : NULL;
 }
 
 static inline bool
@@ -149,8 +187,10 @@ extern bool sift_preagg_elem_live_subtract(SiftPreaggStored *stored, const SiftD
 										   const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in,
 										   SiftPreaggGran *gran);
 
+struct SiftScopeRouter;
 typedef bool (*SiftPreaggPartFoldFn) (void *arg, const SiftF2GranOffer *o);
-extern const SiftPlanSnapshot *sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, List *stored,
+extern const SiftPlanSnapshot *sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap,
+													   const struct SiftScopeRouter *router, List *stored,
 													   const uint64 **skip_out, int *nskip_out,
 													   SiftPreaggPartFoldFn fold_fn, void *arg);
 

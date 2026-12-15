@@ -397,10 +397,15 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 					date_rcol;
 		Interval	const_iv;
 
-		if (sift_agg_key_bin(spec, i) != NULL)
+		const SiftAggBin *bin = sift_agg_key_bin(spec, i);
+
+		if (bin != NULL)
 		{
 			m->month_key_idx = i;
 			m->month_leaf = u->cols[u->pipe->key_slot[i]].leaf;
+			m->cal_stride = bin->stride_us;
+			m->cal_typid = k->typid;
+			m->cal_date_source = bin->date_source;
 			break;
 		}
 		if (k->derive > 0 && sift_agg_month_expr_derive(spec, k->derive - 1, m->range_dim, &dc->month_unit, &date_col, &iv_pay, &const_iv))
@@ -509,8 +514,10 @@ sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, 
 		const int	raw = dc->req[i].raw_leaf;
 		const int	phys = sift_f2_offer_leaf(o, raw);
 		const SiftPreaggDimKind want = dc->req[i].is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
-		const int	d = sift_agg_preagg_find_dim_kind(cd, phys, want);
+		int			d = sift_agg_preagg_find_dim_kind(cd, phys, want);
 
+		if (d < 0 && !dc->req[i].is_str && raw >= 0 && o->schema->cols[raw].type == SIFT_COLT_DATE)
+			d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_DAY);
 		db->req[i] = (MapReqBind) {.dim = d,.phys_leaf = phys};
 		if (d >= 0)
 			*bound_mask |= UINT32_C(1) << d;
@@ -690,8 +697,8 @@ sift_agg_map_cell_month_matches(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *c
 								const SiftPreaggGroupHdr *grp, uint32 *cmatch)
 {
 	return !(((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
-			 !sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
-												 sift_agg_preagg_cell_month(cd, grp, m->pb.eb.range_month_dim),
+			 !sift_agg_preagg_cell_range_matches(m->u->pipe->dim[m->range_dim],
+												 cd, grp, m->pb.eb.range_month_dim,
 												 m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
 												 m->spec->nkeys, m->match_rows, cmatch) || *cmatch == 0);
 }
@@ -805,9 +812,13 @@ sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32
 
 		if (d >= 0)
 		{
+			const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
+			int64		val;
+
 			if ((grp->dim_null_mask >> d) & 1)
 				continue;
-			sift_agg_preagg_dict_str_vec(em->out[slot], &pb->dict[d], grp->keys[d], n);
+			val = cd->dim_kind[d] == SIFT_PDIM_DATE_DAY ? (int64) sift_agg_preagg_cell_day(cd, grp, d) : grp->keys[d];
+			sift_agg_preagg_dict_str_vec(em->out[slot], &pb->dict[d], val, n);
 			em->out_valid[slot][n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
 		else if (!m->req_const_null[ak->req_idx])
