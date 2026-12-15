@@ -370,6 +370,7 @@ typedef struct SiftAggSpec
 	List	   *agg_desc;		/* its aggregates of the whole set (NULL: none) */
 	const char *serial_because;	/* EXPLAIN VERBOSE: the rule that keeps the scan in one process while the session allows workers (NULL: none) */
 	Oid         derived_preagg;
+	int         derived_preagg_cube1;	/* 1-based planner-chosen physical cube ordinal in derived_preagg (0: unspecified) */
 	Oid         derived_list_preagg;
 	bool        derived_quals_implied;
 	List	   *gen_written;	/* the planner's: the Aggrefs of genref as the statement writes them, which a reason names (not packed) */

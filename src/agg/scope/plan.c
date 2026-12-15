@@ -9,6 +9,7 @@
  */
 /* check-memory: allow-allocs every array here follows the aggregates of one statement and the keys of one summary */
 #include "postgres.h"
+#include <float.h>
 
 #include "access/genam.h"
 #include "access/relation.h"
@@ -856,27 +857,32 @@ static bool
 compile_relation_mode(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOptInfo *out, ScopeMode mode)
 {
 	RelOptInfo *rel = p->leaf == NULL ? p->fact : p->leaf;
+	ScopePlan	base = *p, best = {0}, cand;
+	double		best_cost = DBL_MAX;
+	bool		found = false;
 
-	p->summary_index = NULL;
-	p->index = NULL;
-	p->leaf_index = NULL;
-	p->table_opfamily = NULL;
-	if (sift_agg_scope_table_usable(p) && compile_on(p, like, extra, out, mode))
-		return true;
-	p->table_opfamily = NULL;
+	base.summary_index = base.index = base.leaf_index = NULL; base.table_opfamily = NULL;
+	cand = base;
+	if (sift_agg_scope_table_usable(&cand) && compile_on(&cand, like, extra, out, mode))
+	{ best = cand; best_cost = sift_agg_scope_candidate_cost(&cand); found = true; }
+	else if (cand.why != NULL && p->why == NULL) p->why = cand.why;
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if (sift_agg_scope_candidate(p, rel, ix) && compile_on(p, like, extra, out, mode))
-			return true;
-	return false;
+	{
+		cand = base;
+		if (sift_agg_scope_candidate(&cand, rel, ix) && compile_on(&cand, like, extra, out, mode))
+		{ const double c = sift_agg_scope_candidate_cost(&cand); if (!found || c < best_cost) { best = cand; best_cost = c; found = true; } }
+		else if (cand.why != NULL && p->why == NULL) p->why = cand.why;
+	}
+	if (found) *p = best;
+	return found;
 }
 
 static bool
 compile_relation(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOptInfo *out, ScopeMode mode)
 {
-	if (mode == SCOPE_EITHER)
-		return compile_relation_mode(p, like, extra, out, SCOPE_SUMMARY) ||
-			compile_relation_mode(p, like, extra, out, SCOPE_SCAN);
-	return compile_relation_mode(p, like, extra, out, mode);
+	return mode == SCOPE_EITHER
+		? (compile_relation_mode(p, like, extra, out, SCOPE_SUMMARY) || compile_relation_mode(p, like, extra, out, SCOPE_SCAN))
+		: compile_relation_mode(p, like, extra, out, mode);
 }
 
 bool

@@ -411,6 +411,7 @@ extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern List *sift_agg_scope_exprs(const ScopePlan *p);
 extern void sift_agg_scope_read_price(const ScopePlan *p, Path *path);
+extern double sift_agg_scope_candidate_cost(const ScopePlan *p);
 extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path);
 /* The cheapest sorted plan of the ordered relation out that is no scope read, for the first limit rows (-1: all), out of its list: the child the read runs when the summary cannot answer */
 extern Path *sift_agg_scope_take_child(RelOptInfo *out, double limit);

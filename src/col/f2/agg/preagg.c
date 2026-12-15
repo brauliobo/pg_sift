@@ -27,6 +27,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/totals.h"
 #include "agg/group/int.h"
 #include "col/f2/f2.h"
@@ -458,13 +459,14 @@ hybrid_range_pred_ok(const SiftColSchema *schema, const SiftColPred *p)
 
 bool
 sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Store *store, const SiftPreaggPlan *plan,
-					   const SiftColPred *preds, int npreds, bool hybrid_range, bool *hybrid_used, int *matched_cube)
+					   const SiftPreaggCubeStats *cube_stats, const SiftColPred *preds, int npreds,
+					   bool hybrid_range, bool *hybrid_used, int *matched_cube)
 {
 	SiftAggPreagg *pa = sift_agg_preagg_begin(spec, NULL, store->att_first, NULL, NULL, NULL);
 	SiftF2GranOffer offer = {.rel = base, .schema = store->schema, .preds = preds, .npreds = npreds};
 	PartBind	pb;
 	int			best = -1;
-	int			best_score = INT_MAX;
+	double		best_cost = DBL_MAX;
 	bool		best_hybrid = false;
 
 	if (hybrid_used != NULL)
@@ -500,11 +502,23 @@ sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const SiftF2Stor
 			ok = all_hybrid;
 			cube_hybrid = ok;
 		}
-		if (ok && score < best_score)
+		if (ok)
 		{
-			best = k;
-			best_score = score;
-			best_hybrid = cube_hybrid;
+			const SiftPreaggCostInput ci = {
+				.cube_bytes = cube_stats != NULL ? (double) cube_stats[k].bytes : 0.0,
+				.est_cells = cube_stats != NULL ? cube_stats[k].est_cells : 0.0,
+				.boundary_rows = cube_hybrid ? (double) sift_f2_granule_rows() : 0.0,
+				.cell_size = cube_stats != NULL ? cube_stats[k].cell_size : (uint32) sift_pag_cell_size(cd),
+				.ndims = cd->ndims
+			};
+			const double cost = sift_preagg_physical_cost(&ci);
+
+			if (cost < best_cost)
+			{
+				best = k;
+				best_cost = cost;
+				best_hybrid = cube_hybrid;
+			}
 		}
 	}
 	if (best >= 0)
@@ -530,8 +544,8 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 {
 	PartBind   *pb = &pa->pb;
 	MemoryContext old;
-	int			best = -1,
-				best_score = INT_MAX;
+	int			best = -1;
+	double		best_cost = DBL_MAX;
 
 	if (record != NULL ? pa->stored_quals_unusable : pa->quals_unusable)
 		return false;
@@ -550,14 +564,37 @@ sift_agg_preagg_bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o, const Sif
 	pb->rel = record != NULL ? pa->stored.index : o->rel;
 	pb->part = record != NULL ? sift_part_open_desc(pa->stored.index, &record->part, sift_derived_part_id(pa->stored.index)) : o->part;
 	pb->pp = sift_preagg_part_open(pb->rel, pb->part);
-	for (int k = 0; pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
+	/* Honor planner-chosen physical cube identity so execution never re-picks a different cube. */
+	if (record != NULL && pa->spec->derived_preagg_cube1 > 0 && pb->pp != NULL)
+	{
+		const int	pinned = pa->spec->derived_preagg_cube1 - 1;
+
+		if (pinned < pb->pp->hdr.ncubes &&
+			bind_cube(pa, o, &pb->pp->cube[pinned], pb->pp->sketches[pinned], pb) >= 0)
+			best = pinned;
+	}
+	for (int k = 0; best < 0 && pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
 	{
 		const int	score = bind_cube(pa, o, &pb->pp->cube[k], pb->pp->sketches[k], pb);
 
-		if (score >= 0 && score < best_score)
+		if (score >= 0)
 		{
-			best = k;
-			best_score = score;
+			const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pb->pp, k);
+			const int	extra_preds = Max(score - pb->pp->cube[k].ndims, 0);
+			const SiftPreaggCostInput ci = {
+				.cube_bytes = (double) st.bytes,
+				.est_cells = st.est_cells,
+				.fallback_work = (double) extra_preds * (double) sift_f2_granule_rows(),
+				.cell_size = st.cell_size,
+				.ndims = st.ndims
+			};
+			const double cost = sift_preagg_physical_cost(&ci);
+
+			if (cost < best_cost)
+			{
+				best = k;
+				best_cost = cost;
+			}
 		}
 	}
 	if (best >= 0)

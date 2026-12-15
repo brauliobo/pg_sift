@@ -50,7 +50,7 @@ typedef struct TwoLookupKey
 typedef struct TwoPartBind
 {
 	struct TwoPartBind *next;
-	int			score;
+	double		score;
 	bool		usable;
 	bool		is_list;
 	bool		elem_only;

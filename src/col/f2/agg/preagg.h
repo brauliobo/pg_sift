@@ -51,8 +51,10 @@ extern void sift_agg_preagg_set_star(SiftAggPreagg *pa, const struct SiftAggStar
 /* A SiftF2GranSink: true when the granule was answered and is not to be read */
 struct SiftF2Store;
 struct SiftPreaggCubeDesc;
+struct SiftPreaggCubeStats;
 extern bool sift_agg_preagg_matches(const SiftAggSpec *spec, Relation base, const struct SiftF2Store *store, const SiftPreaggPlan *plan,
-								   const SiftColPred *preds, int npreds, bool hybrid_range, bool *hybrid_used, int *matched_cube);
+								   const struct SiftPreaggCubeStats *cube_stats, const SiftColPred *preds, int npreds,
+								   bool hybrid_range, bool *hybrid_used, int *matched_cube);
 struct SiftPlanSnapshot;
 extern SiftStoreQuals sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,

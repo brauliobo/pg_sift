@@ -23,7 +23,9 @@
 #include "col/am/preds.h"
 #include "col/api/rel.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
+#include "col/f2/derived/ledger_dir.h"
 #include "col/f2/preagg/am.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
@@ -210,7 +212,8 @@ sift_agg_preagg_scan_preds(Relation base, const ScanKeyData *keys, int nkeys)
 
 static bool
 bindable_quals(Relation index, Relation base, const SiftF2Store *store, const SiftAggSpec *spec,
-			   const SiftPreaggIndexSpec *definition, bool *hybrid_used, int *matched_cube)
+			   const SiftPreaggIndexSpec *definition, const SiftPreaggCubeStats *cube_stats,
+			   bool *hybrid_used, int *matched_cube)
 {
 	SiftStoreQuals quals = {.possible = true};
 	SiftColPred *preds = NULL;
@@ -268,9 +271,18 @@ bindable_quals(Relation index, Relation base, const SiftF2Store *store, const Si
 			}
 		}
 	}
-	return sift_agg_preagg_matches(match_spec, base, store, &definition->plan, preds, npreds,
+	return sift_agg_preagg_matches(match_spec, base, store, &definition->plan, cube_stats, preds, npreds,
 								   definition->granularity == SIFT_PREAGG_GRANULE, hybrid_used, matched_cube);
 }
+
+typedef struct PreaggCubeStatsCache
+{
+	int			ncubes;
+	uint64		cube_bytes[SIFT_PREAGG_MAX_CUBES];
+	double		cube_cells[SIFT_PREAGG_MAX_CUBES];
+	uint64		total_cube_bytes;
+	bool		valid;
+} PreaggCubeStatsCache;
 
 typedef struct PreaggCostMemo
 {
@@ -279,8 +291,11 @@ typedef struct PreaggCostMemo
 	uint64 inval;
 	CommandId cid;
 	uint64 linked_rows;
+	uint64 base_rows;
+	uint64 manifest_lag;
 	uint64 bytes;
 	bool ready;
+	PreaggCubeStatsCache cube_stats;
 	const SiftPreaggIndexSpec *definition;
 } PreaggCostMemo;
 
@@ -304,15 +319,88 @@ typedef struct DerivedHdrCacheEntry
 	uint32		nlinks;
 	uint64		link_gen;
 	SiftDerivedLinkHeader header;
+	PreaggCubeStatsCache cube_stats;
 	bool		valid;
 } DerivedHdrCacheEntry;
 
+static void
+sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const SiftDerivedLinkHeader *header,
+				  PreaggCubeStatsCache *out)
+{
+	MemoryContext scratch;
+	MemoryContext old;
+	SiftDerivedLedger ledger = {0};
+	SiftDerivedRecord sample = {0};
+	bool		have_sample = false;
+
+	memset(out, 0, sizeof(*out));
+	if (header->derived_state != SIFT_DERIVED_READY || header->total_linked_rows == 0 || meta->nderived_links == 0)
+		return;
+	scratch = AllocSetContextCreate(CurrentMemoryContext, "sift preagg cost sample", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(scratch);
+	if (sift_derived_meta_has_dir(meta))
+	{
+		sift_derived_dir_read(index, meta, &ledger, true, &sample);
+		have_sample = sample.link.derived_gen != 0;
+	}
+	else
+	{
+		const SiftDerivedRecord *rec;
+
+		sift_derived_ledger_read(index, meta, &ledger, false);
+		rec = sift_derived_record(&ledger, SIFT_DERIVED_GLOBAL_GEN);
+		if (rec != NULL && rec->link.derived_gen != 0)
+		{
+			sample = *rec;
+			have_sample = true;
+		}
+		else
+		{
+			for (int i = 0; i < ledger.n; i++)
+			{
+				SiftDerivedRecord item;
+				const SiftDerivedRecord *r = sift_derived_get(&ledger, i, &item);
+
+				if (r->link.derived_gen != 0)
+				{
+					sample = *r;
+					have_sample = true;
+					break;
+				}
+			}
+		}
+	}
+	if (have_sample)
+	{
+		const SiftPart *part = sift_part_open_desc(index, &sample.part, sift_derived_part_id(index));
+		const SiftPreaggPart *pp = part != NULL ? sift_preagg_part_open(index, part) : NULL;
+
+		if (pp != NULL && pp->hdr.ncubes > 0 && pp->hdr.ncubes <= SIFT_PREAGG_MAX_CUBES)
+		{
+			out->ncubes = pp->hdr.ncubes;
+			for (int k = 0; k < pp->hdr.ncubes; k++)
+			{
+				const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
+
+				out->cube_bytes[k] = st.bytes;
+				out->cube_cells[k] = st.est_cells;
+				out->total_cube_bytes += st.bytes;
+			}
+			out->valid = true;
+		}
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
+}
+
 static bool
-cached_derived_header(Relation index, const SiftColMetaPageData *meta, SiftDerivedLinkHeader *out)
+cached_derived_header(Relation index, const SiftColMetaPageData *meta,
+					  SiftDerivedLinkHeader *out, PreaggCubeStatsCache *stats_out)
 {
 	static DerivedHdrCacheEntry ring[DERIVED_HDR_CACHE_SIZE];
 	static int	next_slot;
 	SiftDerivedLedger ledger;
+	PreaggCubeStatsCache stats = {0};
 
 	for (int i = 0; i < DERIVED_HDR_CACHE_SIZE; i++)
 		if (ring[i].valid && ring[i].link_blk == meta->derived_link_blk &&
@@ -320,10 +408,13 @@ cached_derived_header(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 			RelFileLocatorEquals(ring[i].locator, index->rd_locator))
 		{
 			*out = ring[i].header;
+			*stats_out = ring[i].cube_stats;
 			return true;
 		}
 	sift_derived_ledger_read(index, meta, &ledger, true);
+	sample_cube_stats(index, meta, &ledger.header, &stats);
 	*out = ledger.header;
+	*stats_out = stats;
 	for (int i = 0; i < DERIVED_HDR_CACHE_SIZE; i++)
 		if (ring[i].valid && RelFileLocatorEquals(ring[i].locator, index->rd_locator))
 		{
@@ -331,6 +422,7 @@ cached_derived_header(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 			ring[i].nlinks = meta->nderived_links;
 			ring[i].link_gen = meta->derived_link_gen;
 			ring[i].header = ledger.header;
+			ring[i].cube_stats = stats;
 			return false;
 		}
 	ring[next_slot] = (DerivedHdrCacheEntry) {
@@ -339,6 +431,7 @@ cached_derived_header(Relation index, const SiftColMetaPageData *meta, SiftDeriv
 		.nlinks = meta->nderived_links,
 		.link_gen = meta->derived_link_gen,
 		.header = ledger.header,
+		.cube_stats = stats,
 		.valid = true
 	};
 	next_slot = (next_slot + 1) % DERIVED_HDR_CACHE_SIZE;
@@ -351,11 +444,12 @@ read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation b
 	const bool guarded = sift_horizon_read_guard(index);
 	const SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLinkHeader header;
+	PreaggCubeStatsCache stats = {0};
 
 #ifdef SIFT_TESTING
 	header_reads++;
 #endif
-	cached_derived_header(index, &meta, &header);
+	cached_derived_header(index, &meta, &header, &stats);
 	sift_horizon_read_unguard(index, guarded);
 	const SiftDerivedBase binding = sift_derived_bound(heap, index, base);
 	const SiftDerivedLinkHeader identity = sift_derived_identity(&binding, index);
@@ -363,14 +457,21 @@ read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation b
 	facts->ready = binding.rel != NULL && header.derived_state == SIFT_DERIVED_READY &&
 		header.total_linked_rows != 0 && sift_derived_same_base(&header, &identity);
 	facts->definition = NULL;
+	facts->base_rows = 0;
+	facts->manifest_lag = 0;
+	facts->cube_stats = stats;
 	if (facts->ready)
 	{
+		const SiftColMetaPageData base_meta = sift_col_meta_read(base);
 		uint64 global_derived_bytes = 0;
 
 		for (int i = 0; i < lengthof(header.global_derived_bytes); i++)
 			global_derived_bytes |= (uint64) header.global_derived_bytes[i] << (8 * i);
 
 		facts->linked_rows = header.total_linked_rows;
+		facts->base_rows = base_meta.total_rows;
+		facts->manifest_lag = base_meta.manifest_version > header.synced_base_manifest_version
+			? base_meta.manifest_version - header.synced_base_manifest_version : 0;
 		facts->bytes = global_derived_bytes > 0 ? global_derived_bytes : header.total_derived_bytes;
 		facts->definition = sift_preagg_index_prepare(heap, index, &binding, false);
 	}
@@ -426,46 +527,135 @@ sift_agg_derived_preagg_lookup_ready(Relation heap, Relation index, Relation bas
 	return facts->ready && facts->definition != NULL;
 }
 
+bool
+sift_agg_derived_preagg_lookup_cost(Relation heap, Relation index, Relation base, double rows, double *cost_out)
+{
+	PreaggCostMemo local = {0};
+	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
+	const SiftPreaggIndexSpec *definition = facts->definition;
+	double		covered, uncovered, stale_boundary, est_bytes, est_cells;
+	uint32		cell_size = sizeof(SiftPreaggGroupHdr);
+	uint8		ndims = 0;
+
+	if (!facts->ready || definition == NULL)
+		return false;
+	covered = Min(rows, (double) facts->linked_rows);
+	uncovered = Max(Max(0.0, rows - covered),
+					facts->base_rows > facts->linked_rows ? (double) (facts->base_rows - facts->linked_rows) : 0.0);
+	stale_boundary = facts->manifest_lag > 0
+		? Min(covered, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
+	est_bytes = (double) facts->bytes;
+	if (definition->plan.ncubes > 0)
+	{
+		cell_size = (uint32) sift_pag_cell_size(&definition->plan.cube[0]);
+		ndims = definition->plan.cube[0].ndims;
+	}
+	est_cells = est_bytes / Max((double) cell_size, 1.0);
+	if (facts->cube_stats.valid && facts->cube_stats.total_cube_bytes > 0)
+	{
+		double		total_cells = 0.0;
+
+		for (int k = 0; k < facts->cube_stats.ncubes; k++)
+			total_cells += facts->cube_stats.cube_cells[k];
+		est_cells = total_cells * (est_bytes / (double) facts->cube_stats.total_cube_bytes);
+	}
+	*cost_out = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
+		.cube_bytes = est_bytes,
+		.est_cells = est_cells,
+		.uncovered_rows = uncovered,
+		.boundary_rows = stale_boundary,
+		.cell_size = cell_size,
+		.ndims = ndims
+	});
+	return true;
+}
+
+static void
+scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definition, double selectivity,
+				 SiftPreaggCubeStats *out)
+{
+	const double sel = definition->granularity == SIFT_PREAGG_GRANULE ? selectivity : 1.0;
+	const int	ncubes = definition->plan.ncubes;
+	const bool	have = facts->cube_stats.valid && facts->cube_stats.ncubes == ncubes &&
+		facts->cube_stats.total_cube_bytes > 0;
+
+	for (int k = 0; k < ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &definition->plan.cube[k];
+		const uint32 cell = (uint32) sift_pag_cell_size(cd);
+		double		bytes;
+		double		cells;
+
+		if (have)
+		{
+			const double share = (double) facts->cube_stats.cube_bytes[k] / (double) facts->cube_stats.total_cube_bytes;
+
+			bytes = (double) facts->bytes * share * sel;
+			cells = facts->cube_stats.cube_bytes[k] > 0
+				? facts->cube_stats.cube_cells[k] * (bytes / (double) facts->cube_stats.cube_bytes[k])
+				: 0.0;
+		}
+		else
+		{
+			bytes = ((double) facts->bytes / (double) Max(ncubes, 1)) * sel;
+			cells = bytes / Max((double) cell, 1.0);
+		}
+		out[k] = (SiftPreaggCubeStats) {
+			.bytes = (uint64) Max(bytes, 0.0),
+			.est_cells = cells,
+			.cell_size = cell,
+			.ndims = cd->ndims
+		};
+	}
+}
+
 SiftDerivedPreaggCost
 sift_agg_derived_preagg_cost(Relation heap, Relation index, Relation base, const SiftAggSpec *spec, double groups, double rows, double selectivity)
 {
 	PreaggCostMemo local = {0};
 	const PreaggCostMemo *facts = cost_facts(heap, index, base, &local);
 	const SiftPreaggIndexSpec *definition = facts->definition;
-	SiftDerivedPreaggCost cost = {.rows = rows};
-
+	SiftDerivedPreaggCost cost = {.rows = rows, .cube = -1};
+	SiftPreaggCubeStats scaled[SIFT_PREAGG_MAX_CUBES];
 	bool		hybrid_used = false;
 	int			matched_cube = 0;
 
-	if (!facts->ready)
+	if (!facts->ready || definition == NULL)
 		return cost;
-	if (definition != NULL && bindable_quals(index, base, sift_f2_store_open(base), spec, definition, &hybrid_used, &matched_cube))
+	scale_cube_stats(facts, definition, selectivity, scaled);
+	if (bindable_quals(index, base, sift_f2_store_open(base), spec, definition, scaled, &hybrid_used, &matched_cube))
 	{
 		const SiftPreaggCubeDesc *cube = &definition->plan.cube[matched_cube];
+		const SiftPreaggCubeStats *st = &scaled[matched_cube];
 		const double covered = Min(rows, (double) facts->linked_rows);
-		double		est_bytes = (double) facts->bytes / (double) Max(definition->plan.ncubes, 1);
-		const Size	cell = sift_pag_cell_size(cube);
-		double		est_cells;
-		double		boundary = 0.0;
+		const double base_uncovered = facts->base_rows > facts->linked_rows
+			? (double) (facts->base_rows - facts->linked_rows) * selectivity : 0.0;
+		const double uncovered = Max(Max(0.0, rows - covered), base_uncovered);
+		const double stale_boundary = facts->manifest_lag > 0
+			? Min(covered, (double) sift_f2_granule_rows() * (double) Min(facts->manifest_lag, (uint64) 64)) : 0.0;
+		const double hybrid_boundary = hybrid_used ? Min(covered * 0.25, (double) sift_f2_granule_rows()) : 0.0;
+		const double boundary = hybrid_boundary + stale_boundary;
+		const double est_bytes = (double) st->bytes;
+		const double est_cells = st->est_cells;
 
 		if (IsolationIsSerializable() && definition->granularity != SIFT_PREAGG_GRANULE)
 		{
 			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_SERIALIZABLE, RelationGetRelationName(index));
 			return cost;
 		}
-		if (definition->granularity == SIFT_PREAGG_GRANULE)
-			est_bytes *= selectivity;
-		est_cells = est_bytes / Max((double) cell, 1.0);
-		if (hybrid_used)
-			boundary = Min(covered * 0.25, (double) sift_f2_granule_rows());
 		if (definition->granularity == SIFT_PREAGG_GLOBAL)
-			cost.rows = rows - covered + Min(covered, Max(1.0, est_bytes / BLCKSZ));
+			cost.rows = uncovered + Min(covered, Max(1.0, est_bytes / BLCKSZ) + stale_boundary);
 		else
-			cost.rows = rows - covered + Min(covered, Max(groups, est_cells) + boundary);
-		/* Rank by uncovered + hybrid boundary work, estimated I/O bytes and cell count, with lean width/dim tie-break. */
-		cost.rank = (rows - covered) + boundary +
-			est_bytes / (double) sizeof(SiftPreaggGroupHdr) + est_cells +
-			(double) cube->ndims * 0.01 + (double) cell * 0.0001;
+			cost.rows = uncovered + Min(covered, Max(groups, est_cells) + boundary);
+		cost.rank = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
+			.cube_bytes = est_bytes,
+			.est_cells = est_cells,
+			.uncovered_rows = uncovered,
+			.boundary_rows = boundary,
+			.cell_size = st->cell_size,
+			.ndims = cube->ndims
+		});
+		cost.cube = matched_cube;
 		if (cost.rows >= rows)
 			sift_agg_arm_refused_by("sift_preagg", AGG_REFUSE_COST, RelationGetRelationName(index));
 	}

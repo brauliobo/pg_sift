@@ -20,6 +20,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/agg/two_preagg_derived.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/preagg/am.h"
 #include "core/catalog.h"
@@ -745,8 +746,10 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 	for (int k = 0; pp != NULL && k < pp->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &pp->cube[k];
+		const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
+		const double gran_rows = (double) sift_f2_granule_rows();
 		TwoPartBind cand = {.pp = pp,.derived = derived,.stored = stored,.record = record,.eb = eb,.pbind = {.implied = implied}};
-		int			nf_covered = 0;
+		int			nf_covered = 0, fb = 0;
 
 		sift_agg_preagg_pred_bind_alloc(&cand.pbind, ctx->u->ps.npred, false);
 		cand.pbind.exc = pb->pbind.exc;
@@ -754,19 +757,19 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		cand.eb.pred_dim = palloc(Max(ctx->u->ps.npred, 1) * sizeof(int));
 		if (!bind_dims(ctx, o, cd, &cand, &nf_covered))
 			continue;
-		cand.score = (n_nf_preds - nf_covered) * 100 + cd->ndims + (cand.elem_only ? 200 : 0);
-		cand.eb.cal_stride = ctx->cal_stride;
-		cand.eb.cal_typid = ctx->cal_typid;
-		cand.eb.cal_date_source = ctx->cal_date_source;
-		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &cand.pbind,
-									   ctx->range_leaf, ctx->month_leaf, &cand.eb, &cand.score);
-		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &cand.score) ||
-			!two_preagg_bind_jexpr_part(ctx, o, cd, &cand, &cand.score))
+		cand.eb.cal_stride = ctx->cal_stride; cand.eb.cal_typid = ctx->cal_typid; cand.eb.cal_date_source = ctx->cal_date_source;
+		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &cand.pbind, ctx->range_leaf, ctx->month_leaf, &cand.eb, &fb);
+		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &fb) || !two_preagg_bind_jexpr_part(ctx, o, cd, &cand, &fb))
 			continue;
+		cand.score = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
+			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
+			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows),
+			.cell_size = st.cell_size, .ndims = st.ndims
+		});
 		if ((!derived && cand.score >= pb->score) || !bind_aggs(ctx, o, dict, cd, &cand))
 			continue;
 		schema_ok = true;
-		cand.score += sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs);
+		cand.score += sift_preagg_fallback_work(0, false, sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs), gran_rows);
 		if ((!derived && cand.score >= pb->score) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
 			continue;
 		cand.usable = true;
@@ -894,7 +897,7 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 		ctx->match_cap = 0;
 		ctx->derived_cubes = NULL;
 		old = MemoryContextSwitchTo(ctx->pcx);
-		*pb = (TwoPartBind) {.score = INT_MAX,.key_dim = -1,.stored = stored,
+		*pb = (TwoPartBind) {.score = DBL_MAX,.key_dim = -1,.stored = stored,
 			.pbind = {.exc = ctx->exceptions,.nexc = ctx->nexceptions}};
 		sift_agg_preagg_pred_bind_alloc(&pb->pbind, ctx->u->ps.npred, true);
 		schema_ok = bind_cubes(ctx, o, &dict, pp, derived, stored, record);

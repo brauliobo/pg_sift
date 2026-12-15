@@ -1,5 +1,7 @@
 #include "postgres.h"
 
+#include <float.h>
+
 #include "access/genam.h"
 #include "access/table.h"
 #include "catalog/namespace.h"
@@ -96,7 +98,8 @@ static double
 choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec, double groups, double rows)
 {
 	const Oid   am = sift_catalog()->preagg_am;
-	SiftDerivedPreaggCost best = {.rows = rows};
+	SiftDerivedPreaggCost best = {.rows = rows, .cube = -1};
+	double      best_lookup_cost = DBL_MAX;
 	Relation    heap;
 	Relation    base;
 	List       *clauses;
@@ -149,13 +152,19 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		index = index_open(ix->indexoid, AccessShareLock);
 		if (lookup)
 		{
+			double		lcost;
+
 			if (predicate_implied_by(RelationGetIndexPredicate(index), clauses, false) &&
-				matches_lookup(root, heap, base, index, spec))
+				matches_lookup(root, heap, base, index, spec) &&
+				sift_agg_derived_preagg_lookup_cost(heap, index, base, rows, &lcost))
 			{
-				spec->derived_list_preagg = ix->indexoid;
-				root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, ix->indexoid);
+				if (lcost < best_lookup_cost)
+				{
+					best_lookup_cost = lcost;
+					spec->derived_list_preagg = ix->indexoid;
+				}
 				index_close(index, AccessShareLock);
-				break;
+				continue;
 			}
 			sift_agg_arm_refused_by_shape("sift_preagg", AGG_REFUSE_DERIVED_SHAPE, RelationGetRelationName(index));
 			index_close(index, AccessShareLock);
@@ -169,6 +178,7 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 		{
 			best = cost;
 			spec->derived_preagg = ix->indexoid;
+			spec->derived_preagg_cube1 = cost.cube >= 0 ? cost.cube + 1 : 0;
 			spec->derived_quals_implied = probe.derived_quals_implied;
 		}
 		index_close(index, AccessShareLock);
@@ -178,6 +188,8 @@ choose_preagg(PlannerInfo *root, RelOptInfo *rel, Oid baserel, SiftAggSpec *spec
 	table_close(heap, NoLock);
 	if (OidIsValid(spec->derived_preagg))
 		root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, spec->derived_preagg);
+	if (OidIsValid(spec->derived_list_preagg))
+		root->glob->relationOids = list_append_unique_oid(root->glob->relationOids, spec->derived_list_preagg);
 	return best.rows;
 }
 

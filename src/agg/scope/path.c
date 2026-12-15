@@ -339,6 +339,17 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 	path->total_cost = path->startup_cost + 2 * page * Max(p->spec.nperiods, 1);
 }
 
+double
+sift_agg_scope_candidate_cost(const ScopePlan *p)
+{
+	Path		price = {0};
+	const IndexOptInfo *src = p->summary_index != NULL ? p->summary_index : p->index;
+	const double pages = (double) (src != NULL ? src->pages : p->leaf != NULL ? p->leaf->pages : p->fact->pages);
+
+	sift_agg_scope_read_price(p, &price);
+	return price.total_cost + pages * 1e-6;
+}
+
 /* What the node pays once, however many partitions it reads: a record for each of the rows it leaves (a cube of a key or a month, a row of a ring), the dimensions it joins and the keys it reads */
 void
 sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)

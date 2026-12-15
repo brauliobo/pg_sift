@@ -4,6 +4,8 @@
 
 #include "agg/datum.h"
 #include "col/f2/agg/map_preagg_int.h"
+#include "col/f2/agg/preagg_lattice.h"
+#include "col/f2/f2.h"
 #include "core/catalog.h"
 
 /* ---- the cube of a part ---- */
@@ -308,7 +310,8 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	const Bitmapset *implied = stored != NULL ?
 		sift_preagg_stored_implied_preds(stored, o->rel, o->schema, m->u->ps.pred, m->u->ps.npred) : NULL;
 	SiftPreaggElemBind eb;
-	int         best = INT_MAX;
+	const double gran_rows = (double) sift_f2_granule_rows();
+	double		best = DBL_MAX;
 	bool		schema_ok = false;
 
 	if (cubes == NULL || !sift_agg_preagg_map_vqual_bind(&eb, spec, o, rdim, m->range_leaf, m->u->ps.npred, m->bcx))
@@ -316,14 +319,15 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	for (int k = 0; cubes != NULL && k < cubes->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &cubes->cube[k];
+		const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(cubes, k);
 		MapBind		try = {.key_dim = -1,.scope_dim = -1,.pp = cubes,.cube = k,.stored = stored,
 			.dist_zones = pb->dist_zones,.dist_zones_done = pb->dist_zones_done,
 			.pbind = {.implied = implied,.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
 				.exc = pb->pbind.exc,.nexc = pb->pbind.nexc},
 			.eb = eb,.db = pb->db};
 		int			nf_covered = 0,
-					dim_score = 0,
-					base_score;
+					fb = 0;
+		double		base_cost;
 
 		try.meas = palloc(m->spec->naggs * sizeof(int));
 		try.dist_mode = palloc(m->spec->naggs);
@@ -331,7 +335,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 		try.dist_str = palloc(m->spec->naggs * sizeof(bool));
 		sift_agg_preagg_pred_bind_alloc(&try.pbind, m->u->ps.npred, false);
 		try.eb.pred_dim = palloc(Max(m->u->ps.npred, 1) * sizeof(int));
-		if (!bind_dims(m, o, cd, &try, &nf_covered, &dim_score))
+		if (!bind_dims(m, o, cd, &try, &nf_covered, &fb))
 			continue;
 		if (m->spec->scope_weights != NULL)
 		{
@@ -344,13 +348,17 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 			if (phys < 0 || (try.scope_dim = sift_agg_preagg_find_dim_kind(cd, phys, want)) < 0)
 				continue;
 		}
-		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims + dim_score;
 		try.eb.cal_stride = m->cal_stride;
 		try.eb.cal_typid = m->cal_typid;
 		try.eb.cal_date_source = m->cal_date_source;
 		sift_agg_preagg_elem_bind_cube(o, cd, m->u->ps.pred, m->u->ps.npred, &try.pbind,
-									   m->range_leaf, m->month_leaf, &try.eb, &base_score);
-		if (base_score < best && sift_agg_map_bind_notnull(m, o, cd, &try) &&
+									   m->range_leaf, m->month_leaf, &try.eb, &fb);
+		base_cost = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
+			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
+			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, false, fb, gran_rows),
+			.cell_size = st.cell_size, .ndims = st.ndims
+		});
+		if (base_cost < best && sift_agg_map_bind_notnull(m, o, cd, &try) &&
 			bind_aggs(m, o, cd, &try, dict) && bind_bins(m, o, cd, &try))
 		{
 			schema_ok = true;
@@ -358,11 +366,12 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 				(!m->has_count_rows || m->dim_ctx.kdim >= 0 ||
 				 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->bcx, m->keep)))
 			{
-				const int	score = base_score + sift_agg_preagg_dist_score(try.dist_mode, m->spec->naggs);
+				const int	df = sift_agg_preagg_dist_score(try.dist_mode, m->spec->naggs);
+				const double cost = base_cost + sift_preagg_fallback_work(0, false, df, gran_rows);
 
-				if (score >= best)
+				if (cost >= best)
 					continue;
-				best = score;
+				best = cost;
 				try.usable = true;
 				*pb = try;
 			}
