@@ -3061,7 +3061,8 @@ col/f2/agg/map_preagg.c	allocate*11 loop*6	sift_agg_map_preagg_begin
 col/f2/agg/map_preagg.c	allocate*3 loop*10	fold_dist_cells
 col/f2/agg/map_preagg.c	allocate*6 loop	build_cell_plan
 col/f2/agg/map_preagg.c	loop	cell_dims
-col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cells fold_dist_one push_bins sift_agg_map_preagg_try_granule
+col/f2/agg/map_preagg.c	loop*2	batch_reset emit_cells fold_cells fold_dist_one push_bins
+col/f2/agg/map_preagg.c	loop*3	map_try_bound
 col/f2/agg/map_preagg.c	loop*4	push_dist_bin
 col/f2/agg/map_preagg.c	loop*5	fold_cell_one
 col/f2/agg/map_preagg.c	loop*6	prep_batch
@@ -3134,6 +3135,7 @@ col/f2/agg/preagg_filter.c	loop	all_rows sift_agg_preagg_cells_to sift_agg_preag
 col/f2/agg/preagg_filter.c	loop*2	sift_agg_preagg_fcols_bind
 col/f2/agg/preagg_injective.c	allocate*4 loop*13	sift_agg_preagg_map_injective
 col/f2/agg/preagg_injective.c	loop*2	col_only_slot0 mark_slot0_derives
+col/f2/agg/preagg_lattice.h	loop	sift_preagg_cube_time_grain sift_preagg_elem_cube_beats_raw
 col/f2/agg/preagg_live.c	allocate*2 loop*4	sift_preagg_elem_live_subtract
 col/f2/agg/preagg_live.c	loop	live_dict_code row_patch_changed
 col/f2/agg/preagg_map.c	allocate*2 loop*2	sift_agg_preagg_fold_map
@@ -3328,10 +3330,10 @@ col/f2/agg/topn.c	callback loop*3	top_seed
 col/f2/agg/topn.c	loop*2	expand_partition part_of vet_granule
 col/f2/agg/topn.c	loop*3	live_rows_collect offer
 col/f2/agg/topn.c	loop*4	drop_worse_than_theta
-col/f2/agg/two_preagg.c	allocate*2 loop	two_preagg_try_cube
+col/f2/agg/two_preagg.c	allocate*2 loop*2	two_preagg_try_cube
 col/f2/agg/two_preagg.c	allocate*7 loop*5	two_preagg_ctx_init
-col/f2/agg/two_preagg.c	callback loop	two_preagg_try_granule
-col/f2/agg/two_preagg.c	loop	elem_where_passes two_preagg_cell_passes two_preagg_fold_cells
+col/f2/agg/two_preagg.c	callback	two_preagg_try_granule
+col/f2/agg/two_preagg.c	loop	elem_where_passes two_preagg_cell_passes two_preagg_fold_cells two_preagg_try_bound
 col/f2/agg/two_preagg.c	loop*2	emit_dist_batch two_preagg_emit_reduced
 col/f2/agg/two_preagg.c	loop*3	batch_reset prep_batch_sel
 col/f2/agg/two_preagg.c	loop*4	cell_dims

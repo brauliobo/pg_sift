@@ -194,9 +194,10 @@ sift_preagg_try_stored_elem(bool bound, bool usable, SiftPreaggStored *cached_st
 							bool (*bind_fn) (void *, const SiftF2GranOffer *, SiftPreaggStored *, const SiftDerivedRecord *, bool *),
 							void *arg)
 {
+	const bool	fast_tried = bound && usable && cached_stored != NULL;
 	int			idx = 0;
 
-	if (bound && usable)
+	if (fast_tried)
 	{
 		const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(cached_stored, o);
 
@@ -210,7 +211,7 @@ sift_preagg_try_stored_elem(bool bound, bool usable, SiftPreaggStored *cached_st
 		const bool	arm_rej = arm_rej_mask != NULL && idx < 64 && ((*arm_rej_mask >> idx) & 1);
 
 		idx++;
-		if (arm_rej || (bound && stored == cached_stored))
+		if (arm_rej || (fast_tried && stored == cached_stored))
 			continue;
 		rec = sift_preagg_stored_elem_record(stored, o);
 		if (rec == NULL)

@@ -10,6 +10,7 @@
 
 #include "agg/datum.h"
 #include "agg/group/int.h"
+#include "agg/settings.h"
 #include "agg/two/hash.h"
 #include "agg/unnest/cells.h"
 #include "col/f2/f2.h"
@@ -18,6 +19,7 @@
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_derived.h"
 #include "col/f2/agg/unnest/int.h"
@@ -716,6 +718,17 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 			if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
 				gran.ncells = 0;
 		}
+		if (!sift_agg_force && gran.ncells >= 64)
+		{
+			uint64		total_elems = 0;
+
+			for (uint32 c = 0; c < gran.ncells; c++)
+				total_elems += sift_pag_group(cd, gran.cells, c)->row_count;
+			if (!sift_preagg_elem_cube_beats_raw(cd, gran.ncells, total_elems,
+												 o->gd != NULL ? o->gd->nrows : o->desc->nrows,
+												 pb->has_dist, true))
+				gran.ncells = 0;
+		}
 		if (gran.ncells > 0)
 		{
 			const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
@@ -778,11 +791,34 @@ two_preagg_try_cube(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	return done;
 }
 
+static bool
+two_preagg_try_bound(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	TwoPartBind *pb = &ctx->pb;
+
+	if (o->patch != NULL && pb->stored == NULL)
+		return false;
+	if (!ctx->derived_cubes)
+		return pb->usable && (pb->stored != NULL || (o->gd != NULL && (o->gd->flags & SIFT_GDESC_HAS_PREAGG))) && two_preagg_try_cube(ctx, o);
+	if (ctx->derived_cubes->derived != NULL && !two_preagg_derived_gran_ok(ctx->derived_cubes, o))
+		return false;
+	for (TwoPartBind *cand = ctx->derived_cubes; cand != NULL; cand = cand->next)
+	{
+		bool		ok;
+
+		*pb = *cand;
+		ok = two_preagg_try_cube(ctx, o);
+		*cand = *pb;
+		if (ok)
+			return true;
+	}
+	return false;
+}
+
 bool
 two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
 	TwoPreaggCtx *ctx = arg;
-	TwoPartBind *pb = &ctx->pb;
 
 	if (!sift_agg_group_takes_cells(ctx->outer_group) || !two_preagg_pair_gran_ok(ctx, o))
 		return false;
@@ -793,24 +829,8 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	}
 	if (!ctx->bound || ctx->part_gen != o->desc->part_gen || ctx->stored != NIL || o->gd == NULL)
-		two_preagg_bind_granule(ctx, o);
-	if (o->patch != NULL && pb->stored == NULL)
-		return false;
-	if (!ctx->derived_cubes)
-		return pb->usable && (pb->stored != NULL || (o->gd != NULL && (o->gd->flags & SIFT_GDESC_HAS_PREAGG))) && two_preagg_try_cube(ctx, o);
-	if (ctx->derived_cubes->derived != NULL && !two_preagg_derived_gran_ok(ctx->derived_cubes, o))
-		return false;
-	for (TwoPartBind *cand = ctx->derived_cubes; cand != NULL; cand = cand->next)
-	{
-		bool ok;
-
-		*pb = *cand;
-		ok = two_preagg_try_cube(ctx, o);
-		*cand = *pb;
-		if (ok)
-			return true;
-	}
-	return false;
+		return two_preagg_bind_or_try_granule(ctx, o, two_preagg_try_bound);
+	return two_preagg_try_bound(ctx, o);
 }
 
 bool

@@ -218,8 +218,10 @@ struct SiftAggMapPreagg
 	SiftPreaggMisses misses;
 };
 
+typedef bool (*MapPreaggTryFn) (SiftAggMapPreagg *m, const SiftF2GranOffer *o, const char **miss_reason, bool *miss_fixable);
 extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);
-extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
+extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+									  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable);
 extern bool sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggStored *stored);
 extern void sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
 										 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec);

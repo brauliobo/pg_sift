@@ -17,6 +17,7 @@
 #include "core/maint/sched.h"
 
 #include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/preagg_lattice.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/preagg/cd_stamp.h"
@@ -223,6 +224,7 @@ typedef struct StoredRankEntry
 {
 	SiftPreaggStored *stored;
 	int			cov_miss;
+	uint8		time_grain;
 } StoredRankEntry;
 
 static bool
@@ -261,20 +263,22 @@ cube_has_cal_leaf(const SiftPreaggCubeDesc *cd, int leaf, int64 target_stride, b
 }
 
 static int
-stored_cov_misses(const SiftPreaggStored *s, Relation base, const SiftColSchema *schema, const SiftPreaggCovReq *req)
+stored_cov_misses(const SiftPreaggStored *s, Relation base, const SiftColSchema *schema,
+				  const SiftPreaggCovReq *req, uint8 *grain_out)
 {
 	Bitmapset  *implied;
 	int			best;
+	uint8		best_grain = 255;
 
+	*grain_out = 255;
 	if (req == NULL || schema == NULL || s->plan_layout.ncubes <= 0)
 		return 0;
 	best = req->npred + req->nreq + (req->range_leaf >= 0) + (req->month_leaf >= 0);
-	if (best <= 0)
-		return 0;
 	implied = req->npred > 0 ? sift_preagg_stored_implied_preds(s, base, schema, req->preds, req->npred) : NULL;
 	for (int c = 0; c < s->plan_layout.ncubes; c++)
 	{
 		const SiftPreaggCubeDesc *cd = &s->plan_layout.cube[c];
+		const uint8 g = sift_preagg_cube_time_grain(cd, schema);
 		int			miss = 0;
 
 		for (int k = 0; k < req->npred; k++)
@@ -298,10 +302,14 @@ stored_cov_misses(const SiftPreaggStored *s, Relation base, const SiftColSchema 
 			miss += !cube_has_cal_leaf(cd, req->month_leaf,
 									   req->cal_stride != 0 ? req->cal_stride : SIFT_DATEBIN_MONTH,
 									   req->cal_stride != 0 ? req->cal_date_source : true);
-		if (miss < best)
+		if (miss < best || (miss == best && g < best_grain))
+		{
 			best = miss;
+			best_grain = g;
+		}
 	}
 	bms_free(implied);
+	*grain_out = best_grain;
 	return best;
 }
 
@@ -320,6 +328,8 @@ cmp_stored_leanest(const void *a, const void *b, void *arg)
 
 	if (rx->cov_miss != ry->cov_miss)
 		return (rx->cov_miss > ry->cov_miss) - (rx->cov_miss < ry->cov_miss);
+	if (rx->time_grain != ry->time_grain)
+		return (rx->time_grain > ry->time_grain) - (rx->time_grain < ry->time_grain);
 	if (xb != yb)
 		return (xb > yb) - (xb < yb);
 	if (x->ndims != y->ndims)
@@ -348,8 +358,9 @@ sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation bas
 	for (int i = 0; i < n; i++)
 	{
 		SiftPreaggStored *s = list_nth(stored, i);
+		uint8		grain;
 
-		arr[i] = (StoredRankEntry) {.stored = s,.cov_miss = stored_cov_misses(s, base, schema, req)};
+		arr[i] = (StoredRankEntry) {.stored = s,.cov_miss = stored_cov_misses(s, base, schema, req, &grain),.time_grain = grain};
 	}
 	qsort_arg(arr, n, sizeof(*arr), cmp_stored_leanest, &preferred);
 	for (int i = 0; i < n; i++)
@@ -668,46 +679,26 @@ sift_preagg_fallback_slug(SiftPreaggFallbackReason reason)
 {
 	switch (reason)
 	{
-		case SIFT_PREAGG_FB_NONE:
-			return NULL;
-		case SIFT_PREAGG_FB_PENDING_DELETE:
-			return "pending_delete";
-		case SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE:
-			return "col_delta_pending_delete";
-		case SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED:
-			return "col_delta_unapplied";
-		case SIFT_PREAGG_FB_PART_NOT_STORED:
-			return "part_not_stored";
-		case SIFT_PREAGG_FB_RECORD_UNCOVERED:
-			return "record_uncovered";
-		case SIFT_PREAGG_FB_GRANULE_NOT_STORED:
-			return "granule_not_stored";
-		case SIFT_PREAGG_FB_COL_DELTA_MISMATCH:
-			return "col_delta_mismatch";
-		case SIFT_PREAGG_FB_DV_MISMATCH:
-			return "dv_mismatch";
-		case SIFT_PREAGG_FB_DV_UNSETTLED:
-			return "dv_unsettled";
-		case SIFT_PREAGG_FB_PART_BIND_FAILED:
-			return "part_bind_failed";
-		case SIFT_PREAGG_FB_PREDS_UNANSWERABLE:
-			return "preds_unanswerable";
-		case SIFT_PREAGG_FB_EMPTY_CELLS:
-			return "empty_cells";
-		case SIFT_PREAGG_FB_LIVE_PREPARE_FAILED:
-			return "live_prepare_failed";
-		case SIFT_PREAGG_FB_FOLD_FAILED:
-			return "fold_failed";
-		case SIFT_PREAGG_FB_PER_ROW_VIS:
-			return "per_row_visibility";
-		case SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE:
-			return "granule_not_visible";
-		case SIFT_PREAGG_FB_PART_MULTI_GRANULE:
-			return "part_multi_granule";
-		case SIFT_PREAGG_FB_OPEN_FAILED:
-			return "stored_open_failed";
-		case SIFT_PREAGG_FB_QUALS_UNUSABLE:
-			return "stored_quals_unusable";
+		case SIFT_PREAGG_FB_NONE: return NULL;
+		case SIFT_PREAGG_FB_PENDING_DELETE: return "pending_delete";
+		case SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE: return "col_delta_pending_delete";
+		case SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED: return "col_delta_unapplied";
+		case SIFT_PREAGG_FB_PART_NOT_STORED: return "part_not_stored";
+		case SIFT_PREAGG_FB_RECORD_UNCOVERED: return "record_uncovered";
+		case SIFT_PREAGG_FB_GRANULE_NOT_STORED: return "granule_not_stored";
+		case SIFT_PREAGG_FB_COL_DELTA_MISMATCH: return "col_delta_mismatch";
+		case SIFT_PREAGG_FB_DV_MISMATCH: return "dv_mismatch";
+		case SIFT_PREAGG_FB_DV_UNSETTLED: return "dv_unsettled";
+		case SIFT_PREAGG_FB_PART_BIND_FAILED: return "part_bind_failed";
+		case SIFT_PREAGG_FB_PREDS_UNANSWERABLE: return "preds_unanswerable";
+		case SIFT_PREAGG_FB_EMPTY_CELLS: return "empty_cells";
+		case SIFT_PREAGG_FB_LIVE_PREPARE_FAILED: return "live_prepare_failed";
+		case SIFT_PREAGG_FB_FOLD_FAILED: return "fold_failed";
+		case SIFT_PREAGG_FB_PER_ROW_VIS: return "per_row_visibility";
+		case SIFT_PREAGG_FB_GRANULE_NOT_VISIBLE: return "granule_not_visible";
+		case SIFT_PREAGG_FB_PART_MULTI_GRANULE: return "part_multi_granule";
+		case SIFT_PREAGG_FB_OPEN_FAILED: return "stored_open_failed";
+		case SIFT_PREAGG_FB_QUALS_UNUSABLE: return "stored_quals_unusable";
 	}
 	return "unknown";
 }

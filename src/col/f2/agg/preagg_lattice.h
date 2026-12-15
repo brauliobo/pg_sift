@@ -89,4 +89,86 @@ sift_preagg_fallback_work(int uncovered_nf_preds, bool elem_only, int extra_chec
 		(double) extra_checks * (gran_rows * 0.02);
 }
 
+/*
+ * Finest temporal bucket granularity present in cube cd (0 = no time dim,
+ * larger = finer grain). Used to prefer a matching coarse cube over a denser
+ * finer cube when coverage ties.
+ */
+static inline uint8
+sift_preagg_cube_time_grain(const SiftPreaggCubeDesc *cd, const SiftColSchema *schema)
+{
+	uint8		finest = 0;
+
+	for (int d = 0; d < cd->ndims; d++)
+	{
+		const SiftPreaggDimKind kind = cd->dim_kind[d];
+		uint8		g = 0;
+
+		if (kind == SIFT_PDIM_MONTH)
+			g = 3;
+		else if (kind == SIFT_PDIM_INT64 && schema != NULL && cd->dim_leaf[d] < schema->ncols)
+		{
+			const SiftColType ct = schema->cols[cd->dim_leaf[d]].type;
+
+			if (ct == SIFT_COLT_DATE)
+				g = 5;
+			else if (ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ)
+				g = 8;
+		}
+		else
+			switch (sift_preagg_trunc_stride(kind))
+			{
+				case SIFT_DATEBIN_YEAR:
+					g = 1;
+					break;
+				case SIFT_DATEBIN_QUARTER:
+					g = 2;
+					break;
+				case SIFT_DATEBIN_MONTH:
+					g = 3;
+					break;
+				case SIFT_DATEBIN_WEEK:
+					g = 4;
+					break;
+				case SIFT_DATEBIN_DAY:
+					g = 5;
+					break;
+				case SIFT_DATEBIN_HOUR:
+					g = 6;
+					break;
+				case SIFT_DATEBIN_MINUTE:
+					g = 7;
+					break;
+				default:
+					break;
+			}
+		if (g > finest)
+			finest = g;
+	}
+	return finest;
+}
+
+/*
+ * Return true when folding ncells of element cube cd (aggregating total_elems
+ * raw elements, or base_rows if unavailable) is cheaper than scanning raw.
+ */
+static inline bool
+sift_preagg_elem_cube_beats_raw(const SiftPreaggCubeDesc *cd, uint32 ncells,
+								uint64 total_elems, uint64 base_rows,
+								bool has_dist, bool two_level)
+{
+	const double elems = (double) (total_elems > 0 ? total_elems : base_rows);
+	double		per_cell = 0.75 + 0.10 * Max((double) cd->ndims, 1.0);
+	const double raw_factor = two_level ? 2.0 : 1.6;
+
+	if (ncells < 64 || elems <= 0.0)
+		return true;
+	if (has_dist)
+		per_cell += 0.10;
+	for (int d = 0; d < cd->ndims; d++)
+		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 || cd->dim_kind[d] == SIFT_PDIM_IMAGE32)
+			per_cell += 0.05;
+	return (double) ncells * per_cell < elems * raw_factor;
+}
+
 #endif

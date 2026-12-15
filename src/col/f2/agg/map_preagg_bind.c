@@ -897,7 +897,8 @@ inline_may_have_elem_cubes(const SiftF2GranOffer *o)
 }
 
 bool
-sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
+sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+						  MapPreaggTryFn try_fn, const char **miss_reason, bool *miss_fixable)
 {
 	const bool	whole_part = o->gd == NULL;
 	const bool	inline_ok = !whole_part && inline_may_have_elem_cubes(o);
@@ -908,22 +909,21 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	if (!m->part_bound || m->part_gen != o->desc->part_gen)
 		sift_agg_map_bind_part(m, o);
 	if (m->stored == NIL && !inline_ok)
-	{
-		m->pb.usable = false;
-		return false;
-	}
+		return (m->pb.usable = false);
 	if (o->phys == NULL && m->stored != NIL)
 	{
 		const uint64 prev_mask = m->stored_rejected_mask | m->part_rejected_mask;
 		const bool	fast_tried = m->bound && m->pb.usable && m->pb.stored != NULL &&
 			!m->pb.stored->rejected && sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored);
+		SiftPreaggStored *const fast_stored = fast_tried ? m->pb.stored : NULL;
 		int			idx = 0;
 
 		if (fast_tried)
 		{
-			const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(m->pb.stored, o);
+			const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(fast_stored, o);
 
-			if (rec != NULL && bind_payload_cb(m, o, m->pb.stored, rec, NULL))
+			if (rec != NULL && bind_payload_cb(m, o, fast_stored, rec, NULL) &&
+				try_fn(m, o, miss_reason, miss_fixable))
 				return true;
 		}
 		foreach_ptr(SiftPreaggStored, stored, m->stored)
@@ -931,18 +931,20 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 			const SiftDerivedRecord *rec;
 			bool		incompat = false;
 			const bool	skip = stored->rejected || (idx < 64 && ((prev_mask >> idx) & 1)) ||
-				(fast_tried && stored == m->pb.stored);
+				(fast_tried && stored == fast_stored);
 
 			idx++;
-			if (skip)
-				continue;
-			if (!sift_agg_map_stored_plan_preds_ok(m, o, stored))
+			if (skip || !sift_agg_map_stored_plan_preds_ok(m, o, stored))
 				continue;
 			rec = sift_preagg_stored_elem_record(stored, o);
 			if (rec == NULL)
 				continue;
 			if (bind_payload_cb(m, o, stored, rec, &incompat))
-				return true;
+			{
+				if (try_fn(m, o, miss_reason, miss_fixable))
+					return true;
+				continue;
+			}
 			if (incompat)
 			{
 				stored->rejected = true;
@@ -971,7 +973,7 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 
 		if (bind_payload(m, o, NULL, NULL, &emb_incompat))
-			return true;
+			return try_fn(m, o, miss_reason, miss_fixable);
 		if (emb_incompat || (m->pb.pp == NULL && no_emb))
 		{
 			m->emb_checked = true;
@@ -988,5 +990,5 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	}
 	if (m->emb_unusable)
 		return false;
-	return bind_payload(m, o, NULL, NULL, NULL);
+	return bind_payload(m, o, NULL, NULL, NULL) && try_fn(m, o, miss_reason, miss_fixable);
 }

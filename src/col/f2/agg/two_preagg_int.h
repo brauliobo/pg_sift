@@ -522,8 +522,10 @@ extern bool two_preagg_gran_set_skip(void *arg, const SiftF2GranOffer *o);
 extern uint32 two_preagg_dist_capacity(const SiftPreaggDistRef *ref);
 extern void two_preagg_init_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, const TwoPreaggCtx *ctx);
 extern uint64 two_preagg_read_dist(TwoFoldGran *f, const SiftPreaggCubeDesc *cd, uint64 budget, uint64 *nvalues);
+typedef bool (*TwoPreaggTryFn) (TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern void two_preagg_bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
+extern bool two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoPreaggTryFn try_fn);
 
 static inline void
 two_preagg_probe_one(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, bool no_emb)

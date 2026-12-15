@@ -247,4 +247,4 @@ installcheck-agg/rollup_arrays installcheck-agg/rollup_gset_prune installcheck-a
 # Format 2 derived sift_preagg refresh MVCC digest reuse test.
 installcheck-agg/rc9_agg_refresh_mvcc
 # Format 2 derived sift_scope partial-window conditional COUNT(DISTINCT) tests.
-installcheck-agg/rollup_partial_distinct installcheck-agg/rollup_scope_cond_dist
+installcheck-agg/rollup_partial_distinct installcheck-agg/rollup_scope_cond_dist installcheck-agg/rollup_map_multicube

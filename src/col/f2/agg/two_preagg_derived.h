@@ -6,6 +6,7 @@
 #include "col/f2/agg/preagg_source.h"
 
 extern void two_preagg_bind_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
+extern bool two_preagg_bind_or_try_granule(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoPreaggTryFn try_fn);
 extern void two_preagg_open_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_close_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_add_derived_cube(TwoPreaggCtx *ctx, const TwoPartBind *cube);
