@@ -168,6 +168,8 @@ decode_strs(MemoryContext mcxt, const uint8 *blob, Size len, uint32 n, uint32 mi
 		memcpy(b, blob + pos, total);
 	else if (form == SIFT_CC_ALG_ZSTD_DICT)
 	{
+		if (!sift_colz_available(SIFT_CC_ALG_ZSTD))
+			SIFT_FAIL_UNSUPPORTED(CC_UPGRADE_HINT, "string list uses zstd dictionary compression, which this build does not provide");
 		if (ddict == NULL || !sift_colz_decompress_zdict(ddict, blob + pos, clen, b, total))
 			CC_CORRUPT("string bytes of a part dictionary are damaged or the part has none");
 	}

@@ -1,5 +1,6 @@
 # one name or % pattern per line, in byte order (LC_ALL=C sort) inside each block (scripts/build/testing-regress.mk)
 TESTING_REGRESS += compat/f1/%
+TESTING_REGRESS += compat/f24_wire_contract
 TESTING_REGRESS += compat/format_20_21
 TESTING_REGRESS += compat/format_20_21_wide
 TESTING_REGRESS += compat/format_f1_f2

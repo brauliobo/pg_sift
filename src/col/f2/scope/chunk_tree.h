@@ -66,7 +66,11 @@ typedef struct ScopeChunkDirEntry
 	ScopeChunkExtent cold;
 } ScopeChunkDirEntry;
 
+StaticAssertDecl(sizeof(ScopeChunkExtent) == 24, "ScopeChunkExtent size");
+StaticAssertDecl(offsetof(ScopeChunkExtent, chunk_gen) == 0, "ScopeChunkExtent.chunk_gen at offset 0");
+StaticAssertDecl(offsetof(ScopeChunkExtent, header_blk) == 16, "ScopeChunkExtent.header_blk at offset 16");
 StaticAssertDecl(sizeof(ScopeChunkDirEntry) == 48, "ScopeChunkDirEntry size");
+StaticAssertDecl(offsetof(ScopeChunkDirEntry, cold) == 24, "ScopeChunkDirEntry.cold at offset 24");
 
 typedef struct ScopeHotSubKey
 {
@@ -101,7 +105,11 @@ typedef struct ScopeOptSubEntry
 	uint32		pad;
 } ScopeOptSubEntry;
 
+StaticAssertDecl(sizeof(ScopeSubChunk) == 16, "ScopeSubChunk size");
+StaticAssertDecl(offsetof(ScopeSubChunk, crc) == 12, "ScopeSubChunk.crc at offset 12");
 StaticAssertDecl(sizeof(ScopeOptSubEntry) == 32, "ScopeOptSubEntry size");
+StaticAssertDecl(offsetof(ScopeOptSubEntry, blob_off) == 8, "ScopeOptSubEntry.blob_off at offset 8");
+StaticAssertDecl(offsetof(ScopeOptSubEntry, crc) == 24, "ScopeOptSubEntry.crc at offset 24");
 
 typedef struct ScopeKeyRangeChunk
 {
@@ -124,6 +132,8 @@ typedef struct ScopeKeyRangeChunk
 } ScopeKeyRangeChunk;
 
 StaticAssertDecl(sizeof(ScopeKeyRangeChunk) == 80, "ScopeKeyRangeChunk size");
+StaticAssertDecl(offsetof(ScopeKeyRangeChunk, hot_off) == 16, "ScopeKeyRangeChunk.hot_off at offset 16");
+StaticAssertDecl(offsetof(ScopeKeyRangeChunk, cold_off) == 24, "ScopeKeyRangeChunk.cold_off at offset 24");
 
 typedef struct ScopeChunkTreeHdr
 {
@@ -141,6 +151,9 @@ typedef struct ScopeChunkTreeHdr
 } ScopeChunkTreeHdr;
 
 StaticAssertDecl(sizeof(ScopeChunkTreeHdr) == 64, "ScopeChunkTreeHdr size");
+StaticAssertDecl(offsetof(ScopeChunkTreeHdr, magic) == 0, "ScopeChunkTreeHdr.magic at offset 0");
+StaticAssertDecl(offsetof(ScopeChunkTreeHdr, version) == 4, "ScopeChunkTreeHdr.version at offset 4");
+StaticAssertDecl(offsetof(ScopeChunkTreeHdr, chunks_off) == 40, "ScopeChunkTreeHdr.chunks_off at offset 40");
 
 typedef struct ScopePackedRange
 {

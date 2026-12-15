@@ -14,6 +14,16 @@
 /* True when the build can both compress and decompress with the algorithm (SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD) */
 extern bool sift_colz_available(int alg);
 
+/* Refuse cleanly with ERRCODE_FEATURE_NOT_SUPPORTED (never corruption/quarantine) when alg is unavailable */
+static inline void
+sift_colz_require(int alg, const char *what)
+{
+	if (!sift_colz_available(alg))
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift: %s uses unavailable compression algorithm %d", what, alg),
+						errhint("Build pg_sift with support for the compression library that wrote the data.")));
+}
+
 /* The most compressed bytes n input bytes can need */
 extern Size sift_colz_bound(int alg, Size n);
 

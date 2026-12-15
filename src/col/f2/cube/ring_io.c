@@ -171,6 +171,7 @@ unpack_block(TopKBlocks *b, uint32 i, uint32 stored, uint32 raw)
 		victim->raw = victim->raw == NULL ? MemoryContextAlloc(b->cx, raw) : repalloc(victim->raw, raw);
 		victim->cap = raw;
 	}
+	sift_colz_require(SIFT_CC_ALG_LZ4, "scope ring block");
 	if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, stored, victim->raw, raw))
 		SIFT_DAMAGE_OTHER_DATA(errmsg("invalid compressed scope ring block"));
 	victim->block = i;
@@ -209,8 +210,10 @@ topk_load_fences(TopKBlocks *b)
 		const uint64 stored = b->fences[i + 1].stored_off - b->fences[i].stored_off;
 
 		if (b->fences[i + 1].raw_off < b->fences[i].raw_off || b->fences[i + 1].stored_off < b->fences[i].stored_off ||
-			raw > b->cap || stored > raw || raw > (uint64) stored * 255 || (stored < raw && !sift_colz_available(SIFT_CC_ALG_LZ4)))
+			raw > b->cap || stored > raw || raw > (uint64) stored * 255)
 			return false;
+		if (stored < raw)
+			sift_colz_require(SIFT_CC_ALG_LZ4, "scope ring block");
 	}
 	b->loaded = true;
 	return true;

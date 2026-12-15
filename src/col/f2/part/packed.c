@@ -88,6 +88,10 @@ sift_pack_write(Relation rel, const SiftPackItem *items, int n)
 	pp->nslots = n;
 	for (int i = 0; i < n; i++)
 	{
+		const SiftPartHeaderData *h = (const SiftPartHeaderData *) items[i].image;
+
+		if (items[i].len >= sizeof(*h))
+			sift_part_publish_caps(rel, h->version, h->fmt21_flags, 0);
 		end = MAXALIGN(end);
 		pp->slots[i] = (SiftPackedSlot) {.part_gen = items[i].part_gen,.part_id = items[i].part_id,.off = end,.len = items[i].len};
 		memcpy(SiftPageGetData(page) + end, items[i].image, items[i].len);

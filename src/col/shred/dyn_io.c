@@ -614,8 +614,9 @@ sift_dyn_deserialize(const void *buf, uint64 len)
 		uint64		raw_len;
 		int			alg = (hdr.flags & SIFT_DYN_WIRE_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
 
-		if (len - sizeof(hdr) < sizeof(uint64) || !sift_colz_available(alg))
+		if (len - sizeof(hdr) < sizeof(uint64))
 			return NULL;
+		sift_colz_require(alg, "dynamic jsonb section");
 		memcpy(&raw_len, wire + sizeof(hdr), sizeof(uint64));
 		if (raw_len > MaxAllocSize)
 			return NULL;

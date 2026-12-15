@@ -171,6 +171,7 @@ route_chunk_get(RouteScopeReader *r, uint32 number)
 		if (r->packed == NULL)
 			r->packed = MemoryContextAlloc(r->cx, ROUTE_CHUNK_BYTES);
 		sift_part_read_section_bytes(r->rel, r->part, r->sec, c.off, c.len, r->packed);
+		sift_colz_require(SIFT_CC_ALG_ZSTD, "scope route chunk");
 		if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, r->packed, c.len, s->bytes, len))
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope chunk.");
 		if (transposed)

@@ -52,7 +52,10 @@ typedef struct SiftXlVmSet
 } SiftXlVmSet;
 
 StaticAssertDecl(sizeof(SiftXlVmSet) == 24, "SiftXlVmSet must be 24 bytes");
+StaticAssertDecl(offsetof(SiftXlVmSet, vm_blkno) == 12, "SiftXlVmSet.vm_blkno at offset 12");
 StaticAssertDecl(offsetof(SiftXlVmSet, snapshotConflictHorizon) == 16, "the horizon of SiftXlVmSet sits at byte 16");
+StaticAssertDecl(offsetof(SiftXlVmSet, nwords) == 20, "SiftXlVmSet.nwords at offset 20");
+StaticAssertDecl(offsetof(SiftXlVmSet, flags) == 22, "SiftXlVmSet.flags at offset 22");
 
 typedef struct SiftXlVmClear
 {
@@ -63,6 +66,8 @@ typedef struct SiftXlVmClear
 } SiftXlVmClear;
 
 StaticAssertDecl(sizeof(SiftXlVmClear) == 20, "SiftXlVmClear must be 20 bytes");
+StaticAssertDecl(offsetof(SiftXlVmClear, vblock) == 12, "SiftXlVmClear.vblock at offset 12");
+StaticAssertDecl(offsetof(SiftXlVmClear, flags) == 16, "SiftXlVmClear.flags at offset 16");
 
 /* From _PG_init: registers the resource manager where the library is preloaded */
 extern void sift_vm_xlog_init(void);

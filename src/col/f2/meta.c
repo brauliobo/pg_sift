@@ -245,7 +245,16 @@ lock_meta(Relation rel, int lockmode, bool recheck pg_attribute_unused())
 #endif
 	Assert(!sift_blk_locked_by_me(buf));
 	LockBuffer(buf, lockmode);
-	sift_col_meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);
+	PG_TRY();
+	{
+		sift_col_meta_validate(rel, BufferGetPage(buf), lockmode == BUFFER_LOCK_EXCLUSIVE);
+	}
+	PG_CATCH();
+	{
+		UnlockReleaseBuffer(buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return buf;
 }
 

@@ -87,7 +87,12 @@ typedef struct SiftDerivedLinkEntry
 } SiftDerivedLinkEntry;
 
 StaticAssertDecl(sizeof(SiftDerivedLinkHeader) == 48, "derived link header is 48 bytes");
+StaticAssertDecl(offsetof(SiftDerivedLinkHeader, base_relnumber) == 0, "SiftDerivedLinkHeader.base_relnumber at offset 0");
+StaticAssertDecl(offsetof(SiftDerivedLinkHeader, synced_base_manifest_version) == 24, "SiftDerivedLinkHeader.synced_base_manifest_version at offset 24");
 StaticAssertDecl(sizeof(SiftDerivedLinkEntry) == 32, "derived link entry is 32 bytes");
+StaticAssertDecl(offsetof(SiftDerivedLinkEntry, src_gen) == 0, "SiftDerivedLinkEntry.src_gen at offset 0");
+StaticAssertDecl(offsetof(SiftDerivedLinkEntry, derived_gen) == 8, "SiftDerivedLinkEntry.derived_gen at offset 8");
+StaticAssertDecl(offsetof(SiftDerivedLinkEntry, flags) == 28, "SiftDerivedLinkEntry.flags at offset 28");
 
 /* Required to read: a bit this build does not know refuses the open */
 #define SIFT_COMPAT_PARTITIONED		(UINT64CONST(1) << 0)
@@ -125,7 +130,7 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_F23_PTAL_V2			(UINT64CONST(1) << 25)
 #define SIFT_F23_CDDIR_V2			(UINT64CONST(1) << 26)
 #define SIFT_F23_DV_V2				(UINT64CONST(1) << 27)
-#define SIFT_F23_EXC_CLASS			(UINT64CONST(1) << 28)
+#define SIFT_F23_EXC_CLASS			(UINT64CONST(1) << 28)	/* RESERVED: rc8 treats bit 28 as supported; never reuse */
 #define SIFT_F23_TRANSFORM_LOG		(UINT64CONST(1) << 29)
 #define SIFT_F23_DERIVED_DIR_V3		(UINT64CONST(1) << 30)
 #define SIFT_F23_GRANULE_STATE		(UINT64CONST(1) << 31)
@@ -133,9 +138,14 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_F23_LOOKUP_JOURNAL_V2	(UINT64CONST(1) << 33)
 #define SIFT_F23_SCOPE_NATIVE		(UINT64CONST(1) << 34)
 #define SIFT_F23_PAIR_JOURNAL		(UINT64CONST(1) << 35)
-#define SIFT_F23_BLOCK_SECTIONS		(UINT64CONST(1) << 36)
+#define SIFT_F23_BLOCK_SECTIONS		(UINT64CONST(1) << 36)	/* RESERVED: rc8 treats bit 36 as supported; never reuse */
 #define SIFT_F23_COMPAT_MASK		(SIFT_F23_PTAL_V2 | SIFT_F23_CDDIR_V2 | SIFT_F23_DV_V2 | SIFT_F23_EXC_CLASS | SIFT_F23_TRANSFORM_LOG | SIFT_F23_DERIVED_DIR_V3 | SIFT_F23_GRANULE_STATE | SIFT_F23_LOOKUP_DEPS_V2 | SIFT_F23_LOOKUP_JOURNAL_V2 | SIFT_F23_SCOPE_NATIVE | SIFT_F23_PAIR_JOURNAL | SIFT_F23_BLOCK_SECTIONS)
-/* Format 2.4 required-to-read capability bits (>= 37; bits 28 and 36 are already recognized by rc8) */
+/*
+ * Format 2.4 required-to-read capability bits MUST be allocated starting at
+ * SIFT_F24_CAP_BASE_BIT (bit 37). Bits 28 and 36 remain permanently reserved
+ * because rc8 treats them as supported.
+ */
+#define SIFT_F24_CAP_BASE_BIT		37
 #define SIFT_F24_DERIVED_PAYLOAD_SLICES	(UINT64CONST(1) << 37)
 #define SIFT_F24_BLOCKED_SECTIONS	(UINT64CONST(1) << 38)
 #define SIFT_F24_COMPACT_VERS		(UINT64CONST(1) << 39)
@@ -144,6 +154,12 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_F24_PAG2_COMPACT		(UINT64CONST(1) << 47)
 #define SIFT_F24_COMPAT_MASK		(SIFT_F24_DERIVED_PAYLOAD_SLICES | SIFT_F24_BLOCKED_SECTIONS | SIFT_F24_COMPACT_VERS | SIFT_F24_LDEP_V2 | SIFT_F24_SMP2 | SIFT_F24_PAG2_COMPACT)
 #define SIFT_KNOWN_COMPAT_MASK		(SIFT_COMPAT_PACK_OWNERS | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_SCOPES | SIFT_COMPAT_TIME_BOUNDS | SIFT_COMPAT_REMOTE_PARTS | SIFT_COMPAT_NATIVE_STRINGS | SIFT_COMPAT_COL_DELTA_DIR | SIFT_F21_COMPAT_MASK | SIFT_F23_COMPAT_MASK | SIFT_F24_COMPAT_MASK | SIFT_COMPAT_FSM_STRUCT_Q | SIFT_COMPAT_PART_TAIL | SIFT_COMPAT_PART_L1_COUNT)
+
+StaticAssertDecl(SIFT_F23_EXC_CLASS == (UINT64CONST(1) << 28), "bit 28 is permanently reserved");
+StaticAssertDecl(SIFT_F23_BLOCK_SECTIONS == (UINT64CONST(1) << 36), "bit 36 is permanently reserved");
+StaticAssertDecl(SIFT_F24_CAP_BASE_BIT == 37, "Format 2.4 capability bits must start at bit 37");
+StaticAssertDecl((SIFT_F24_COMPAT_MASK & ((UINT64CONST(1) << SIFT_F24_CAP_BASE_BIT) - 1)) == 0,
+				 "Format 2.4 capability bits must be >= SIFT_F24_CAP_BASE_BIT");
 
 /* Required to write: a bit this build does not know leaves the index readable and refuses a write or maintenance step */
 #define SIFT_ROCOMPAT_PREAGG_V2		(UINT64CONST(1) << 0)

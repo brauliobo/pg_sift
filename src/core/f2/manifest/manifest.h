@@ -308,6 +308,8 @@ typedef struct SiftPartDesc
 #define SIFT_PART_DESC_FORMAT23 (UINT32_C(1) << 12)
 #define SIFT_PART_DESC_AGG_TOTALS (UINT32_C(1) << 13)
 #define SIFT_PART_DESC_UNIQUE_FILTER (UINT32_C(1) << 14)
+/* Format 2.4 per-part descriptor capability bit */
+#define SIFT_PART_DESC_FORMAT24 (UINT32_C(1) << 15)
 
 #define SIFT_PARTLIST_FLAG_GRANULES (UINT16_C(1) << 1)
 #define SIFT_PARTLIST_FLAG_DELTA	(UINT16_C(1) << 2)	/* Format 2.1 append-only manifest delta page (SIFT_F21_LOG_MANIFEST) */
@@ -326,6 +328,9 @@ typedef struct SiftPartListDeltaHdr
 StaticAssertDecl(sizeof(SiftPartListDeltaHdr) == 32, "SiftPartListDeltaHdr must be 32 bytes");
 
 StaticAssertDecl(sizeof(SiftPartDesc) == 312, "SiftPartDesc must be 312 bytes");
+StaticAssertDecl(offsetof(SiftPartDesc, part_gen) == 0, "SiftPartDesc.part_gen at offset 0");
+StaticAssertDecl(offsetof(SiftPartDesc, section_flags) == 228, "SiftPartDesc.section_flags at offset 228");
+StaticAssertDecl(offsetof(SiftPartDesc, variant_exact_mask) == 256, "SiftPartDesc.variant_exact_mask at offset 256");
 StaticAssertDecl(sizeof(((SiftPartDesc *) 0)->section_flags) == 4, "SiftPartDesc.section_flags must be 32 bits");
 
 /* No row of the part has an address in [lo, hi]: an address has an offset, so a part with tid_max 0 has no envelope and is never excluded */

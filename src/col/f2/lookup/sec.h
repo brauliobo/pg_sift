@@ -45,6 +45,10 @@ typedef struct SiftDerivedListHdr
 } SiftDerivedListHdr;
 
 StaticAssertDecl(sizeof(SiftDerivedListHdr) == 168, "SiftDerivedListHdr must be 168 bytes");
+StaticAssertDecl(offsetof(SiftDerivedListHdr, magic) == 0, "SiftDerivedListHdr.magic at offset 0");
+StaticAssertDecl(offsetof(SiftDerivedListHdr, version) == 4, "SiftDerivedListHdr.version at offset 4");
+StaticAssertDecl(offsetof(SiftDerivedListHdr, preagg_off) == 156, "SiftDerivedListHdr.preagg_off at offset 156");
+StaticAssertDecl(offsetof(SiftDerivedListHdr, preagg_len) == 160, "SiftDerivedListHdr.preagg_len at offset 160");
 
 typedef struct SiftDerivedListRefSpan
 {

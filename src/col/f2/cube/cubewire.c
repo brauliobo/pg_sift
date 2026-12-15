@@ -558,12 +558,14 @@ sift_scube_read_ext(const SiftScopeMeta *m, const SiftScopeSection *s, uint64 of
 	if (!(h.flags & SIFT_SCUBE_LZ4))
 		ok = h.comp_len == h.raw_len && get_payload(p, h.raw_len, &h, a, m, want_d, need.dim_bins);
 	/* LZ4 cannot expand more than 255 to 1: a longer claim is a damaged header, and the buffer below is never larger than the bytes can fill */
-	else if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len || !sift_colz_available(SIFT_CC_ALG_LZ4))
+	else if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len)
 		ok = false;
 	else
 	{
-		char	   *raw = palloc(h.raw_len);
+		char	   *raw;
 
+		sift_colz_require(SIFT_CC_ALG_LZ4, "cube stream");
+		raw = palloc(h.raw_len);
 		ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p, h.comp_len, raw, h.raw_len) &&
 			get_payload(raw, h.raw_len, &h, a, m, want_d, need.dim_bins);
 		pfree(raw);
@@ -674,8 +676,9 @@ sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask,
 	*nmeas_out = h.nleaf_aggs;
 	if (!(h.flags & SIFT_SCUBE_LZ4))
 		return h.comp_len == h.raw_len && get_leaf_nn(p + sizeof(h), h.raw_len, &h, meas_mask, nnull_out, zflags_out);
-	if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len || !sift_colz_available(SIFT_CC_ALG_LZ4))
+	if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len)
 		return false;
+	sift_colz_require(SIFT_CC_ALG_LZ4, "cube stream");
 	raw = h.raw_len <= sizeof(sbuf) ? sbuf : palloc(h.raw_len);
 	ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p + sizeof(h), h.comp_len, raw, h.raw_len) &&
 		get_leaf_nn(raw, h.raw_len, &h, meas_mask, nnull_out, zflags_out);

@@ -328,8 +328,12 @@ sift_tbl_blob_read(Relation rel, const char *ref_bytes, uint32 ref_len, Oid typi
 
 	if ((ref->flags & SIFT_BLOB_FLAG_LZ4) == 0)
 		memcpy(raw, stored, ref->raw_len);
-	else if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, stored, ref->stored_len, raw, ref->raw_len))
-		SIFT_DAMAGE_OTHER_DATA(errmsg("a wide value of table \"%s\" does not decompress", RelationGetRelationName(rel)));
+	else
+	{
+		sift_colz_require(SIFT_CC_ALG_LZ4, "wide blob");
+		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, stored, ref->stored_len, raw, ref->raw_len))
+			SIFT_DAMAGE_OTHER_DATA(errmsg("a wide value of table \"%s\" does not decompress", RelationGetRelationName(rel)));
+	}
 	pfree(stored);
 	pfree(ref);
 	return PointerGetDatum(raw);

@@ -414,8 +414,10 @@ sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk)
 	}
 	else
 	{
-		char	   *comp = palloc(e.comp_len);
+		char	   *comp;
 
+		sift_colz_require(SIFT_CC_ALG_LZ4, "row pack block");
+		comp = palloc(e.comp_len);
 		sift_part_read_section_bytes(rel, part, se, hdr.data_off + (uint64) e.off_qwords * 8, e.comp_len, comp);
 		if (v2 && row_pack_block_crc(&e, comp, e.comp_len) != ev2.crc32c)
 		{

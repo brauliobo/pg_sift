@@ -234,8 +234,18 @@ sift_frames_f8(const SiftChunk *c, int k0, int k1, double *out)
 		planes = sift_alloc(hdr[1] + 8);
 		if (hdr[0] == 0)
 			memcpy(planes, p + sizeof(hdr), hdr[1]);
-		else if (!sift_colz_available(hdr[0]) || !sift_colz_decompress(hdr[0], p + sizeof(hdr), hdr[2], planes, hdr[1]))
-			SIFT_FAIL_CORRUPT("sift: a frame of doubles does not inflate to its length");
+		else
+		{
+			if (hdr[0] != SIFT_CC_ALG_LZ4 && hdr[0] != SIFT_CC_ALG_ZSTD)
+				SIFT_FAIL_CORRUPT("sift: a frame of doubles has unknown compression algorithm %u", hdr[0]);
+			if (!sift_colz_available((int) hdr[0]))
+			{
+				sift_free(planes);
+				sift_colz_require((int) hdr[0], "double frame");
+			}
+			if (!sift_colz_decompress(hdr[0], p + sizeof(hdr), hdr[2], planes, hdr[1]))
+				SIFT_FAIL_CORRUPT("sift: a frame of doubles does not inflate to its length");
+		}
 		for (int i = Max(k0 - base, 0); i < Min(k1 - base, cnt); i++)
 			for (int b = 0; b < 8; b++)
 				((uint8 *) &out[base + i - k0])[b] = planes[b * cnt + i];

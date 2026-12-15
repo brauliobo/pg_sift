@@ -244,6 +244,16 @@ wide_block_loader(void *arg, char *out_buf, uint32 out_cap)
 		pfree(comp);
 		SIFT_SEG_CORRUPT(c->rel, c->part->hdr.part_gen, "Wide block %u compressed CRC mismatch.", c->block_idx);
 	}
+	if (bd->alg != SIFT_CC_ALG_LZ4 && bd->alg != SIFT_CC_ALG_ZSTD)
+	{
+		pfree(comp);
+		SIFT_SEG_CORRUPT(c->rel, c->part->hdr.part_gen, "Wide block %u has invalid compression algorithm %u.", c->block_idx, bd->alg);
+	}
+	if (!sift_colz_available(bd->alg))
+	{
+		pfree(comp);
+		sift_colz_require(bd->alg, "wide block");
+	}
 	if (!sift_colz_decompress(bd->alg, comp, bd->comp_len, out_buf, bd->raw_len))
 	{
 		pfree(comp);

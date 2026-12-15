@@ -389,6 +389,306 @@ test_negative_guards(void)
 	SIFT_CHECK(sift_aux_check(&aux, SEC_PREAGG, sec, slen) != NULL);
 	SIFT_CHECK(!pgshim_try(open_it, &oa));
 
+	/* Ambiguous/invalid stride on v2..v4 (neither 32+ncubes*88 nor 32+ncubes*152) must be rejected */
+	((SiftPreaggSecHdr *) sec)->version = SIFT_PREAGG_V2_VERSION;
+	((SiftPreaggCubeDescV2 *) (sec + sizeof(SiftPreaggSecHdr)))->gran_dir_off = sizeof(SiftPreaggSecHdr) + 120;
+	SIFT_CHECK(sift_aux_check(&aux, SEC_PREAGG, sec, slen) != NULL);
+	SIFT_CHECK(!pgshim_try(open_it, &oa));
+
+	/* tags.h single wire registry checks */
+	SIFT_CHECK(sift_section_allows_no_crc(SEC_GRANULES));
+	SIFT_CHECK(!sift_section_allows_no_crc(SEC_SCHEMA));
+	SIFT_CHECK(!sift_section_allows_no_crc(SEC_PREAGG));
+	SIFT_CHECK(sift_section_allows_compress(SEC_PREAGG));
+	SIFT_CHECK(sift_section_allows_compress(SEC_DERIVED_LIST));
+	SIFT_CHECK(sift_section_allows_compress(SEC_TRANSFORM_EVENT));
+	SIFT_CHECK(sift_section_allows_compress(SEC_TRANSFORM_CORRECTIONS));
+	SIFT_CHECK(!sift_section_allows_compress(SEC_ZONES));
+	SIFT_CHECK(!sift_section_flags_allowed(SEC_PREAGG, SIFT_SEC_FLAG_NO_CRC));
+	SIFT_CHECK(!sift_section_flags_allowed(SEC_PREAGG, (uint16) (1U << 15)));
+	SIFT_CHECK(sift_section_flags_allowed(SEC_GRANULES, SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC));
+
+	pfree(sec);
+	pgshim_reset();
+}
+
+/* Build a genuine RC1-RC7 (rc8=false: 88B/48B/u8) or RC8 (rc8=true: 152B/144B/u16) PAG2 v2..v4 fixture */
+static uint8 *
+build_dual_fixture(bool rc8, uint16 version, int ncubes, bool with_sketch, bool with_packed, bool with_rollup, uint64 *out_len)
+{
+	const uint32 ng = 2;
+	const uint32 pf[3] = {0, 1, 2};
+	SiftPreaggSecHdr hdr = {
+		.magic = SIFT_PREAGG_MAGIC,
+		.version = version,
+		.ncubes = (uint16) ncubes,
+		.ngranules = ng,
+		.flags = SIFT_PAG_HAS_MULTIKEY | SIFT_PAG_HAS_DISTINCT | (with_packed ? SIFT_PAG_HAS_PACKED_DIST : 0),
+		.cubes_off = sizeof(SiftPreaggSecHdr),
+	};
+	SiftPreaggCubeDesc cds[SIFT_PREAGG_MAX_CUBES];
+	SiftPreaggCubeDescV2 cd2s[SIFT_PREAGG_MAX_CUBES];
+	SiftPreaggSketchSpec sk_spec = {.leaf = 17,.kind = SIFT_PSK_HLL64,.k = 0};
+	SiftPartBuf dist = {0};
+	SiftPartBuf out = {0};
+	SiftPreaggDistRef dref[2] = {{0}};
+	SiftPreaggSketchRef sref[2] = {{0}};
+	uint64		at = sizeof(hdr) + (uint64) ncubes * (rc8 ? sizeof(SiftPreaggCubeDesc) : sizeof(SiftPreaggCubeDescV2));
+
+	memset(cds, 0, sizeof(cds));
+	memset(cd2s, 0, sizeof(cd2s));
+	for (int c = 0; c < 2; c++)
+	{
+		if (with_sketch)
+		{
+			SiftHll		hll;
+			StringInfoData sbuf;
+
+			initStringInfo(&sbuf);
+			sift_hll_init(&hll, CurrentMemoryContext);
+			sift_hll_add(&hll, sift_hll_hash_i64(500 + c));
+			sift_hll_add(&hll, sift_hll_hash_i64(600 + c));
+			SIFT_CHECK(sift_hll_encode(&hll, &sbuf));
+			sref[c] = (SiftPreaggSketchRef) {.off = (uint32) dist.len,.len = (uint32) sbuf.len};
+			sift_part_buf_append(&dist, sbuf.data, (uint64) sbuf.len);
+			pfree(sbuf.data);
+		}
+		if (with_packed && c == 0)
+		{
+			SiftPreaggDistinct d = {.packed = true};
+
+			for (int64 v = 2000; v < 2070; v++)
+				sift_preagg_distinct_add(&d, v, NULL, 1);
+			dref[c] = sift_preagg_distinct_write(&dist, &d, NULL);
+		}
+		else
+		{
+			int64		vals[2] = {100 + c * 10, 105 + c * 10};
+			uint8		mult = (1u << 0) | (1u << 2);
+
+			dref[c] = (SiftPreaggDistRef) {.off = (uint32) dist.len,.len = (uint16) (sizeof(vals) + 1),.mode = SIFT_PDIST_I64_LIST,.count = 2};
+			sift_part_buf_append(&dist, vals, sizeof(vals));
+			sift_part_buf_append(&dist, &mult, 1);
+		}
+	}
+	for (int k = 0; k < ncubes; k++)
+	{
+		const bool	rollup = with_rollup && k == 0;
+		const uint8 ndims = rollup ? 0 : (rc8 && k == ncubes - 1 ? 16 : 2);
+		const bool	sk = with_sketch && !rollup && k == ncubes - 1;
+		SiftPreaggCubeDesc *cd = &cds[k];
+
+		cd->ndims = ndims;
+		cd->nmeasures = 1;
+		cd->ndistinct = 1;
+		cd->flags = ndims > 0 ? SIFT_PCUBE_NULL_GROUPS : 0;
+		for (int d = 0; d < ndims; d++)
+		{
+			cd->dim_leaf[d] = (uint16) d;
+			cd->dim_kind[d] = SIFT_PDIM_INT64;
+		}
+		cd->meas_leaf[0] = 16;
+		cd->meas_kind[0] = SIFT_PMEAS_INT64;
+		cd->dist_leaf[0] = 17;
+		cd->max_groups_per_gran = 64;
+		cd->nsketches = sk ? 1 : 0;
+		cd->gran_dir_off = (uint32) at;
+		at += MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
+		if (sk)
+			at += sizeof(sk_spec);
+		cd->cells_off = at;
+		at += (uint64) pf[ng] * sift_pag_layout_wire_cell_size(cd, rc8 ? SIFT_PAG_WIRE_LEGACY_RC8 : SIFT_PAG_WIRE_LEGACY_V2);
+		if (!rc8)
+		{
+			cd2s[k] = (SiftPreaggCubeDescV2) {
+				.ndims = cd->ndims,.nmeasures = cd->nmeasures,.ndistinct = cd->ndistinct,.flags = cd->flags,
+				.gran_dir_off = cd->gran_dir_off,.cells_off = cd->cells_off,
+				.max_groups_per_gran = cd->max_groups_per_gran,.nsketches = cd->nsketches,
+			};
+			memcpy(cd2s[k].dim_leaf, cd->dim_leaf, sizeof(cd2s[k].dim_leaf));
+			memcpy(cd2s[k].dim_kind, cd->dim_kind, sizeof(cd2s[k].dim_kind));
+			memcpy(cd2s[k].meas_kind, cd->meas_kind, sizeof(cd2s[k].meas_kind));
+			memcpy(cd2s[k].meas_leaf, cd->meas_leaf, sizeof(cd2s[k].meas_leaf));
+			memcpy(cd2s[k].dist_leaf, cd->dist_leaf, sizeof(cd2s[k].dist_leaf));
+		}
+	}
+	hdr.dist_off = dist.len > 0 ? at : 0;
+	sift_part_buf_reserve(&out, at + dist.len);
+	sift_part_buf_append(&out, &hdr, sizeof(hdr));
+	if (rc8)
+		sift_part_buf_append(&out, cds, (uint64) ncubes * sizeof(SiftPreaggCubeDesc));
+	else
+		sift_part_buf_append(&out, cd2s, (uint64) ncubes * sizeof(SiftPreaggCubeDescV2));
+	for (int k = 0; k < ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &cds[k];
+
+		sift_part_buf_append(&out, pf, sizeof(pf));
+		sift_part_buf_pad8(&out);
+		if (cd->nsketches > 0)
+			sift_part_buf_append(&out, &sk_spec, sizeof(sk_spec));
+		for (int c = 0; c < 2; c++)
+		{
+			SiftPreaggMeasure pm = {.count_nonnull = (uint64) (c + 1) * 7,.u.i = {.sum_lo = (c + 1) * 70,.min_i = 1,.max_i = 20 + c}};
+
+			if (rc8)
+			{
+				SiftPreaggGroupHdr gh = {.row_count = (uint64) (c + 1) * 7};
+
+				if (cd->ndims == 16)
+				{
+					gh.dim_null_mask = (uint16) ((1U << 8) | (1U << 15));
+					for (int d = 0; d < 16; d++)
+						gh.keys[d] = (gh.dim_null_mask & (1U << d)) ? 0 : (int64) (k * 100 + d + c + 1);
+				}
+				else if (cd->ndims == 2)
+				{
+					gh.dim_null_mask = (c == 1) ? 0x02U : 0x00U;
+					gh.keys[0] = c + 1;
+					gh.keys[1] = (c == 1) ? 0 : (c + 1) * 10;
+				}
+				sift_part_buf_append(&out, &gh, sizeof(gh));
+			}
+			else
+			{
+				SiftPreaggGroupHdrV2 gh2 = {.row_count = (uint64) (c + 1) * 7};
+
+				if (cd->ndims == 2)
+				{
+					gh2.dim_null_mask = (c == 1) ? 0x02U : 0x00U;
+					gh2.keys[0] = c + 1;
+					gh2.keys[1] = (c == 1) ? 0 : (c + 1) * 10;
+				}
+				sift_part_buf_append(&out, &gh2, sizeof(gh2));
+			}
+			sift_part_buf_append(&out, &pm, sizeof(pm));
+			if (cd->nsketches > 0)
+				sift_part_buf_append(&out, &sref[c], sizeof(sref[c]));
+			sift_part_buf_append(&out, &dref[c], sizeof(dref[c]));
+		}
+	}
+	sift_part_buf_append(&out, dist.data, dist.len);
+	sift_part_buf_free(&dist);
+	*out_len = out.len;
+	return (uint8 *) out.data;
+}
+
+typedef struct FixtureSpec
+{
+	const char *name;
+	bool		rc8;
+	uint16		version;
+	int			ncubes;
+	bool		with_sketch;
+	bool		with_packed;
+	bool		with_rollup;
+} FixtureSpec;
+
+static const FixtureSpec archived_fixtures[] = {
+	{"rc7_v2_1cube.pag2", false, SIFT_PREAGG_V2_VERSION, 1, false, false, false},
+	{"rc7_v3_2cubes_sketch.pag2", false, SIFT_PREAGG_V2_SKETCH_VERSION, 2, true, false, true},
+	{"rc7_v4_48cubes_packed.pag2", false, SIFT_PREAGG_V2_PACKED_VERSION, 48, false, true, false},
+	{"rc8_v2_1cube_16dims.pag2", true, SIFT_PREAGG_V2_VERSION, 1, false, false, false},
+	{"rc8_v3_2cubes_sketch_rollup.pag2", true, SIFT_PREAGG_V2_SKETCH_VERSION, 2, true, false, true},
+	{"rc8_v4_48cubes_packed.pag2", true, SIFT_PREAGG_V2_PACKED_VERSION, 48, false, true, false},
+};
+
+static void
+verify_archived_fixture(const FixtureSpec *fs)
+{
+	char		path[256];
+	FILE	   *fp;
+	long		fsz;
+	uint8	   *sec;
+	uint64		slen;
+	SiftPart	part = make_part(2, 18);
+	SiftAuxPart aux = make_aux_part(2, 18);
+	SiftPreaggPart *pp;
+	SiftPart   *src[1] = {&part};
+	SiftGranuleDesc dir[2] = {{.data_len = 65536}, {.data_len = 65536}};
+	uint64		jlen = 0;
+	uint8	   *joined;
+	const char *err;
+	const int	last_cube = fs->ncubes - 1;
+
+	snprintf(path, sizeof(path), "../fixtures/pag2/%s", fs->name);
+	fp = fopen(path, "rb");
+	SIFT_CHECKF(fp != NULL, "open archived fixture %s", path);
+	SIFT_CHECK(fseek(fp, 0, SEEK_END) == 0);
+	fsz = ftell(fp);
+	SIFT_CHECK(fsz > (long) sizeof(SiftPreaggSecHdr));
+	rewind(fp);
+	slen = (uint64) fsz;
+	sec = palloc(slen);
+	SIFT_CHECK(fread(sec, 1, slen, fp) == slen);
+	fclose(fp);
+
+	err = sift_aux_check(&aux, SEC_PREAGG, sec, slen);
+	SIFT_CHECKF(err == NULL, "check_aux accepts fixture %s (err=%s)", fs->name, err ? err : "none");
+
+	active_sec = sec;
+	active_len = slen;
+	pp = sift_preagg_part_open(&fake_rel, &part);
+	SIFT_CHECK(pp != NULL);
+	SIFT_CHECK(pp->wire_layout == (fs->rc8 ? SIFT_PAG_WIRE_LEGACY_RC8 : SIFT_PAG_WIRE_LEGACY_V2));
+	SIFT_CHECK(pp->hdr.version == fs->version && pp->hdr.ncubes == fs->ncubes);
+
+	/* Verify last cube (16 dims + null bits 8 & 15 on RC8, sketches/distincts) and rollup cube 0 */
+	for (int mode = 0; mode < 2; mode++)
+	{
+		SiftPreaggGran gran;
+		const SiftPreaggCubeDesc *cd = &pp->cube[last_cube];
+		const SiftPreaggGroupHdr *grp;
+
+		if (mode == 0)
+			sift_preagg_gran_read(&fake_rel, pp, last_cube, 0, &gran);
+		else
+			sift_preagg_gran_read_view(&fake_rel, pp, last_cube, 0, &gran);
+		SIFT_CHECK(gran.ncells == 1);
+		grp = sift_pag_group(cd, gran.cells, 0);
+		SIFT_CHECK(grp->row_count == 7);
+		if (fs->rc8)
+		{
+			SIFT_CHECK(cd->ndims == 16);
+			SIFT_CHECK(grp->dim_null_mask == ((1U << 8) | (1U << 15)));
+			SIFT_CHECK(grp->keys[0] == (int64) (last_cube * 100 + 1));
+			SIFT_CHECK(grp->keys[8] == 0 && grp->keys[15] == 0);
+			SIFT_CHECK(grp->keys[14] == (int64) (last_cube * 100 + 15));
+		}
+		if (fs->with_sketch)
+		{
+			const SiftPreaggSketchRef *sr = sift_pag_sketch(cd, grp, 0);
+			uint8	   *sbytes = sift_preagg_dist_span_read(&fake_rel, pp, sr->off, sr->len);
+
+			SIFT_CHECK(sift_hll_check(sbytes, sr->len));
+			pfree(sbytes);
+		}
+		if (!gran.borrowed)
+			pfree(gran.cells);
+	}
+	if (fs->with_rollup)
+		SIFT_CHECK(pp->cube[0].ndims == 0);
+
+	/* Join upgrades BOTH RC1-RC7 and RC8 fixtures cleanly to v5..v7 */
+	joined = sift_preagg_v2_join(&fake_rel, src, 1, dir, NULL, &jlen);
+	SIFT_CHECK(joined != NULL && ((const SiftPreaggSecHdr *) joined)->version >= SIFT_PREAGG_VERSION);
+	err = sift_aux_check(&aux, SEC_PREAGG, joined, jlen);
+	SIFT_CHECKF(err == NULL, "check_aux accepts upgraded fixture %s (err=%s)", fs->name, err ? err : "none");
+	active_sec = joined;
+	active_len = jlen;
+	pp = sift_preagg_part_open(&fake_rel, &part);
+	SIFT_CHECK(pp != NULL && pp->wire_layout == SIFT_PAG_WIRE_COMPACT);
+	if (fs->rc8)
+	{
+		SiftPreaggGran gran;
+		const SiftPreaggGroupHdr *grp;
+
+		sift_preagg_gran_read(&fake_rel, pp, last_cube, 0, &gran);
+		grp = sift_pag_group(&pp->cube[last_cube], gran.cells, 0);
+		SIFT_CHECK(grp->dim_null_mask == ((1U << 8) | (1U << 15)));
+		pfree(gran.cells);
+	}
+	pfree(joined);
 	pfree(sec);
 	pgshim_reset();
 }
@@ -656,19 +956,40 @@ test_compact_encoding(void)
 }
 
 int
-main(void)
+main(int argc, char **argv)
 {
 	sift_limit_eff[SIFT_LIM_preagg_off_max] = SIFT_PREAGG_MAX_OFF;
 	pgshim_keep();
 	strlcpy(fake_class.relname.data, "wire_compat_idx", NAMEDATALEN);
+	if (argc == 3 && strcmp(argv[1], "--gen-fixtures") == 0)
+	{
+		for (size_t i = 0; i < lengthof(archived_fixtures); i++)
+		{
+			const FixtureSpec *fs = &archived_fixtures[i];
+			uint64		len = 0;
+			uint8	   *buf = build_dual_fixture(fs->rc8, fs->version, fs->ncubes, fs->with_sketch, fs->with_packed, fs->with_rollup, &len);
+			char		path[256];
+			FILE	   *fp;
+
+			snprintf(path, sizeof(path), "%s/%s", argv[2], fs->name);
+			fp = fopen(path, "wb");
+			SIFT_CHECK(fp != NULL);
+			SIFT_CHECK(fwrite(buf, 1, len, fp) == len);
+			fclose(fp);
+			pfree(buf);
+		}
+		return 0;
+	}
 	test_legacy_version(SIFT_PREAGG_V2_VERSION);
 	test_legacy_version(SIFT_PREAGG_V2_SKETCH_VERSION);
 	test_legacy_version(SIFT_PREAGG_V2_PACKED_VERSION);
 	test_rc8_legacy_version(SIFT_PREAGG_V2_VERSION);
 	test_rc8_legacy_version(SIFT_PREAGG_V2_SKETCH_VERSION);
 	test_rc8_legacy_version(SIFT_PREAGG_V2_PACKED_VERSION);
+	for (size_t i = 0; i < lengthof(archived_fixtures); i++)
+		verify_archived_fixture(&archived_fixtures[i]);
 	test_negative_guards();
 	test_compact_encoding();
-	printf("preagg wire_compat: wire 2/3/4 legacy decode, check_aux, join upgrade to wire 5/6/7, negative guards\n");
+	printf("preagg wire_compat: wire 2/3/4 RC1-RC7 & RC8 fixtures, stride discriminator, compact cells, check_aux, join upgrade to wire 5..7, negative guards\n");
 	return sift_check_summary();
 }

@@ -152,6 +152,11 @@ typedef struct SiftSegEntry
 	uint64		bytes;
 } SiftSegEntry;
 
+StaticAssertDecl(sizeof(SiftSegEntry) == 56, "SiftSegEntry must be 56 bytes");
+StaticAssertDecl(offsetof(SiftSegEntry, gen) == 0, "SiftSegEntry.gen at offset 0");
+StaticAssertDecl(offsetof(SiftSegEntry, kind) == 8, "SiftSegEntry.kind at offset 8");
+StaticAssertDecl(offsetof(SiftSegEntry, header_blk) == 12, "SiftSegEntry.header_blk at offset 12");
+StaticAssertDecl(offsetof(SiftSegEntry, ndocs) == 32, "SiftSegEntry.ndocs at offset 32");
 StaticAssertDecl(sizeof(SiftSegEntry) == offsetof(SiftSegEntry, bytes) + sizeof(uint64), "a directory entry has no padding: its bytes are stored in the page");
 
 /* A write buffer (open or sealed): the segments that are neither this nor immutable are lane chains of another use (the tombstone log) */
@@ -301,6 +306,8 @@ typedef struct SiftLiveHeaderData
 	uint32		ndead;			/* cleared liveness bits */
 } SiftLiveHeaderData;
 
+StaticAssertDecl(sizeof(SiftLiveHeaderData) == 8, "SiftLiveHeaderData must be 8 bytes");
+
 /*
  * Liveness of a segment of format 2 (SIFT_SEGFMT_LIVEROWS), the LIVE run: SiftLive2HeaderData, the dirty-SB bitmap (bit sb - sb_lo,
  * padded to 8 bytes), u64 reg[nsb + 1] at reg_off (the byte, from rows_off, where the region of SB sb_lo + i starts; reg[nsb] is
@@ -320,6 +327,9 @@ typedef struct SiftLive2HeaderData
 	uint64		rows_off;
 	uint64		tbl_off;
 } SiftLive2HeaderData;
+
+StaticAssertDecl(sizeof(SiftLive2HeaderData) == 48, "SiftLive2HeaderData must be 48 bytes");
+StaticAssertDecl(offsetof(SiftLive2HeaderData, reg_off) == 24, "SiftLive2HeaderData.reg_off at offset 24");
 
 typedef struct SiftLive2RegionData
 {
@@ -409,6 +419,13 @@ typedef struct SiftWbufDocData
 	uint16		reserved;		/* SIFT_WBUF_FIELDDL: the fields of field_dl, else 0 */
 } SiftWbufDocData;
 
+StaticAssertDecl(sizeof(SiftLaneData) == 12, "SiftLaneData must be 12 bytes");
+StaticAssertDecl(sizeof(SiftWbufHeaderData) == 104, "SiftWbufHeaderData must be 104 bytes");
+StaticAssertDecl(sizeof(SiftWbufPageHeaderData) == 48, "SiftWbufPageHeaderData must be 48 bytes");
+StaticAssertDecl(offsetof(SiftWbufPageHeaderData, bloom) == 16, "SiftWbufPageHeaderData.bloom at offset 16");
+StaticAssertDecl(sizeof(SiftWbufDocData) == 16, "SiftWbufDocData must be 16 bytes");
+StaticAssertDecl(offsetof(SiftWbufDocData, flags) == 6, "SiftWbufDocData.flags at offset 6");
+
 /*
  * Free list: a chain of FREELIST pages (gen 0) from meta->freelist_head.
  * Records are reusable once safexid precedes the GlobalVis horizon; an
@@ -421,6 +438,9 @@ typedef struct SiftFreeExtent
 	uint32		nblocks;
 	FullTransactionId safexid;
 } SiftFreeExtent;
+
+StaticAssertDecl(sizeof(SiftFreeExtent) == 16, "SiftFreeExtent must be 16 bytes");
+StaticAssertDecl(offsetof(SiftFreeExtent, safexid) == 8, "SiftFreeExtent.safexid at offset 8");
 
 typedef struct SiftFreeListData
 {

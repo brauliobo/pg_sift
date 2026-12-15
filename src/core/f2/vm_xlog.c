@@ -215,26 +215,28 @@ builds_page(XLogReaderState *r)
 	return (XLogRecGetBlock(r, 0)->flags & BKPBLOCK_WILL_INIT) != 0;
 }
 
-/* The data of the record, which holds at least len bytes */
+/* The data of the record, which holds at least len bytes (exact=true enforces exact fixed-opcode length) */
 static const void *
-record_data(XLogReaderState *r, Size len)
+record_data(XLogReaderState *r, Size len, bool exact)
 {
-	if (XLogRecGetDataLen(r) < len)
-		SIFT_DAMAGE_OTHER_DATA(errmsg("sift visibility map record of %u bytes where %zu are needed", XLogRecGetDataLen(r), len));
+	uint32		got = XLogRecGetDataLen(r);
+
+	if (exact ? got != len : got < len)
+		SIFT_DAMAGE_OTHER_DATA(errmsg("sift visibility map record of %u bytes where %zu are expected", got, len));
 	return XLogRecGetData(r);
 }
 
 static void
 redo_set(XLogReaderState *r)
 {
-	const SiftXlVmSet *rec = record_data(r, sizeof(SiftXlVmSet));
+	const SiftXlVmSet *rec = record_data(r, sizeof(SiftXlVmSet), false);
 	const uint16 *word_idx;
 	const char *packed;
 	Buffer		buf;
 
 	if (rec->nwords > SIFT_VM_WORDS_PER_PAGE)
 		SIFT_DAMAGE_OTHER_DATA(errmsg("sift visibility map record with %u words", rec->nwords));
-	(void) record_data(r, sizeof(SiftXlVmSet) + (Size) rec->nwords * (sizeof(uint16) + sizeof(uint64)));
+	(void) record_data(r, sizeof(SiftXlVmSet) + (Size) rec->nwords * (sizeof(uint16) + sizeof(uint64)), true);
 	word_idx = (const uint16 *) (rec + 1);
 	packed = (const char *) (word_idx + rec->nwords);
 
@@ -265,7 +267,7 @@ redo_set(XLogReaderState *r)
 static void
 redo_clear(XLogReaderState *r)
 {
-	const SiftXlVmClear *rec = record_data(r, sizeof(SiftXlVmClear));
+	const SiftXlVmClear *rec = record_data(r, sizeof(SiftXlVmClear), true);
 	Buffer		buf;
 
 	if (XLogReadBufferForRedoExtended(r, 0, RBM_ZERO_ON_ERROR, false, &buf) == BLK_NEEDS_REDO)

@@ -119,13 +119,13 @@ SELECT sift._test_f2_upgrade_format('f20_facts_col', 2, 0) AS col_upgraded_22,
 SELECT f21_same('SELECT dim_id, count(*), sum(metric) FROM f20_facts GROUP BY dim_id') AS upgraded_22_agg_same;
 SELECT count(*) AS upgraded_22_check_errors FROM sift.check('f20_tbl', true);
 
--- 4. New relations under default sift.format_version = '2.3' start at 2.3 directly
+-- 4. New relations under default sift.format_version = '2.4' start at 2.4 directly
 RESET sift.format_version;
 CREATE TABLE f21_tbl (id int PRIMARY KEY, dim_id int NOT NULL, metric int NOT NULL) USING sift_table;
 INSERT INTO f21_tbl SELECT i, i % 5, i * 2 FROM generate_series(1, 500) i;
 SELECT sift.promote('f21_tbl') >= 0 AS f21_promoted;
 SELECT major, minor FROM sift.index_format('f21_tbl');
-SELECT count(*) > 0 AS f21_has_parts, bool_and(hdr_version = 3 AND desc_f21) AS f21_all_21
+SELECT count(*) > 0 AS f21_has_parts, bool_and(hdr_version = 4 AND desc_f21) AS f21_all_21
 FROM sift._test_f2_part_versions('f21_tbl');
 
 -- 5. A granule list lookup that keeps the lookup requests of its granules sets SIFT_F21_LOOKUP_REFS (bit 22): a library without it refuses the index as needing a

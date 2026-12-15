@@ -52,10 +52,14 @@ sift_cseg_look_load(DictLook *l, uint32 b)
 			corrupt(l->seg, "The dictionary of leaf %d is malformed.", l->col);
 		memcpy(l->blkraw, l->blkz + DICT_BLOCK_HEAD, rawlen);
 	}
-	else if ((l->blkz[0] != SIFT_CC_ALG_ZSTD && l->blkz[0] != SIFT_CC_ALG_LZ4) || !sift_colz_available(l->blkz[0]))
-		corrupt(l->seg, "The dictionary of leaf %d is compressed with an algorithm this build lacks.", l->col);
-	else if (!sift_colz_decompress(l->blkz[0], l->blkz + DICT_BLOCK_HEAD, o[1] - o[0] - DICT_BLOCK_HEAD, l->blkraw, rawlen))
+	else if (l->blkz[0] != SIFT_CC_ALG_ZSTD && l->blkz[0] != SIFT_CC_ALG_LZ4)
 		corrupt(l->seg, "The dictionary of leaf %d is malformed.", l->col);
+	else
+	{
+		sift_colz_require(l->blkz[0], "dictionary block");
+		if (!sift_colz_decompress(l->blkz[0], l->blkz + DICT_BLOCK_HEAD, o[1] - o[0] - DICT_BLOCK_HEAD, l->blkraw, rawlen))
+			corrupt(l->seg, "The dictionary of leaf %d is malformed.", l->col);
+	}
 	if (l->fixed)
 	{
 		if (rawlen != cnt * l->fixed)

@@ -128,6 +128,18 @@ typedef struct SiftDerivedResumeCursor
 	uint32		flags;
 } SiftDerivedResumeCursor;
 
+StaticAssertDecl(sizeof(SiftDerivedEpoch) == 32, "SiftDerivedEpoch must be 32 bytes");
+StaticAssertDecl(offsetof(SiftDerivedEpoch, src_gen) == 0, "SiftDerivedEpoch.src_gen at offset 0");
+StaticAssertDecl(offsetof(SiftDerivedEpoch, dv_gen) == 8, "SiftDerivedEpoch.dv_gen at offset 8");
+StaticAssertDecl(offsetof(SiftDerivedEpoch, ndead) == 16, "SiftDerivedEpoch.ndead at offset 16");
+StaticAssertDecl(sizeof(SiftDerivedWatermark) == 16, "SiftDerivedWatermark must be 16 bytes");
+StaticAssertDecl(offsetof(SiftDerivedWatermark, head) == 8, "SiftDerivedWatermark.head at offset 8");
+StaticAssertDecl(sizeof(SiftDerivedResumeCursor) == 16, "SiftDerivedResumeCursor must be 16 bytes");
+StaticAssertDecl(offsetof(SiftDerivedResumeCursor, granule) == 8, "SiftDerivedResumeCursor.granule at offset 8");
+StaticAssertDecl(offsetof(SiftDerivedRecord, link) == 0, "SiftDerivedRecord.link at offset 0");
+StaticAssertDecl(offsetof(SiftDerivedRecord, part) == 32, "SiftDerivedRecord.part at offset 32");
+StaticAssertDecl(offsetof(SiftDerivedRecord, granule) == 344, "SiftDerivedRecord.granule at offset 344");
+
 typedef struct SiftDerivedLedger
 {
 	SiftDerivedLinkHeader header;

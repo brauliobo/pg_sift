@@ -130,6 +130,10 @@ typedef struct SiftTomb
 #define SIFT_TOMB_CAP	((SIFT_PAGE_PAYLOAD - SIFT_TOMB_PAGE_INIT) / sizeof(SiftTomb))
 
 StaticAssertDecl(sizeof(SiftTomb) == 32, "tombstone entries are 32 bytes");
+StaticAssertDecl(offsetof(SiftTomb, key) == 0, "SiftTomb.key at offset 0");
+StaticAssertDecl(offsetof(SiftTomb, xid) == 8, "SiftTomb.xid at offset 8");
+StaticAssertDecl(offsetof(SiftTomb, succ) == 16, "SiftTomb.succ at offset 16");
+StaticAssertDecl(offsetof(SiftTomb, kind) == 24, "SiftTomb.kind at offset 24");
 
 /*
  * What a backend keeps in memory of the log of a relation is held to sift.backend_cache_kb (a cache of core/cachebudget.h): each entry costs it 64 bytes (the entry, the
@@ -235,6 +239,8 @@ typedef struct SiftPairJrnlDirPageV2
 #define SIFT_PJDIR_V2_CAP		((SIFT_PAGE_PAYLOAD - SIFT_PJDIR_V2_INIT) / sizeof(PairJournalPageSummaryV1))
 
 StaticAssertDecl(sizeof(PairJournalPageSummaryV1) == 56, "PairJournalPageSummaryV1 is 56 bytes");
+StaticAssertDecl(offsetof(PairJournalPageSummaryV1, min_xid) == 8, "PairJournalPageSummaryV1.min_xid at offset 8");
+StaticAssertDecl(offsetof(PairJournalPageSummaryV1, tag_bits) == 24, "PairJournalPageSummaryV1.tag_bits at offset 24");
 StaticAssertDecl(sizeof(SiftPairJrnlDirPage) == 16, "SiftPairJrnlDirPage is 16 bytes");
 StaticAssertDecl(sizeof(SiftPairJrnlDirPageV2) == 24, "SiftPairJrnlDirPageV2 is 24 bytes");
 
@@ -296,6 +302,9 @@ sift_pjdir_crc_ok(const Page page)
 	return dp2->reserved2 == 0 &&
 		dp2->crc32c == sift_pjdir_crc_compute(SIFT_PJDIR_V2_ENTS(page), dp2->v1.head.nrecs);
 }
+
+StaticAssertDecl(offsetof(SiftPairJrnlDirPage, magic) == 8, "SiftPairJrnlDirPage.magic at offset 8");
+StaticAssertDecl(offsetof(SiftPairJrnlDirPage, version) == 12, "SiftPairJrnlDirPage.version at offset 12");
 
 typedef struct SiftJournalWalk SiftJournalWalk;
 

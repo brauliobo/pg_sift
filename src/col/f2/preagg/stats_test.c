@@ -126,7 +126,7 @@ accum_preagg_section(Relation rel, const SiftPart *part, uint16 tag, PreaggBreak
 	agg->parts++;
 	agg->rows += part->hdr.nrows;
 	agg->stored_bytes += (int64) sec->len;
-	if (sec->flags & SIFT_SEC_FLAG_COMPRESSED)
+	if (sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED))
 		agg->compressed = true;
 	raw = sift_part_read_section(rel, part, tag, &raw_len);
 	if (raw == NULL || raw_len < sizeof(hdr))

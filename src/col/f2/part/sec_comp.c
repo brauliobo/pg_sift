@@ -5,10 +5,12 @@
 
 #include "col/codec/codec.h"
 #include "col/compress.h"
+#include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 
 typedef struct SiftSecCompression
 {
@@ -43,19 +45,6 @@ sift_blocked_sec_stats_reset(void)
 	memset(&blocked_stats, 0, sizeof(blocked_stats));
 }
 #endif
-
-static bool
-sec_block_eligible(uint16 tag)
-{
-	return tag == SEC_PREAGG || tag == SEC_PREAGG_ROLLUP || tag == SEC_DERIVED_LIST;
-}
-
-static bool
-sec_comp_eligible(uint16 tag)
-{
-	return tag == SEC_PREAGG || tag == SEC_PREAGG_ROLLUP || tag == SEC_DERIVED_LIST ||
-		tag == SEC_TRANSFORM_EVENT || tag == SEC_TRANSFORM_CORRECTIONS;
-}
 
 static bool
 compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
@@ -151,12 +140,12 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked)
 					len;
 		char	   *data;
 
-		if (!sec_comp_eligible(sec->tag) || sec->fill != NULL ||
+		if (!sift_section_allows_compress(sec->tag) || sec->fill != NULL ||
 			(sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) ||
 			sec->len <= sizeof(SiftSecCompression) ||
 			!AllocSizeIsValid(sec->len) || sec->len > SIFT_SEC_DECOMP_MAX)
 			continue;
-		if (allow_blocked && sec_block_eligible(sec->tag) && sec->len > SIFT_SEC_BLOCK_SIZE)
+		if (allow_blocked && sift_section_allows_blocked(sec->tag) && sec->len > SIFT_SEC_BLOCK_SIZE)
 		{
 			if (compress_section_blocked(sec, alg, &cx))
 				continue;
@@ -419,7 +408,7 @@ compression_header(Relation rel, const SiftPart *part, const SiftSecDirEntry *se
 
 	if ((sec->flags & SIFT_SEC_FLAG_NO_CRC) || sec->len <= sizeof(*hdr) ||
 		!AllocSizeIsValid(hdr->raw_len) || hdr->raw_len > SIFT_SEC_DECOMP_MAX || hdr->raw_len <= sec->len ||
-		(hdr->alg != SIFT_CC_ALG_ZSTD && hdr->alg != SIFT_CC_ALG_LZ4) ||
+		!sift_section_codec_valid(sec->tag, hdr->alg) ||
 		memcmp(hdr->reserved, reserved, sizeof(reserved)) != 0)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x has an invalid compression header.", sec->tag);
 	if (!sift_colz_available(hdr->alg))
@@ -474,4 +463,83 @@ sift_part_decompress_prefix(Relation rel, const SiftPart *part, const SiftSecDir
 	if (len > hdr->raw_len ||
 		!sift_colz_decompress_prefix(hdr->alg, stored + sizeof(*hdr), sec->len - sizeof(*hdr), dst, len))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x could not be decompressed.", sec->tag);
+}
+
+/*
+ * Shared section preparation across ordinary, streaming, packed, and derived part writers:
+ * canonicalizes tags, validates against the tags.h wire registry, compresses eligible
+ * sections, and collects required relation capability bits.
+ */
+MemoryContext
+sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hdr_ver,
+						   uint32 *fmt21_flags, uint64 *req_compat_out)
+{
+	MemoryContext compressed = NULL;
+	uint64		req_compat = 0;
+
+	for (int i = 0; i < nsec; i++)
+		if (hdr_ver < SIFT_PARTHDR_VERSION_2_1 && secs[i].tag == SEC_GRANULE_SOURCE_GENS)
+			secs[i].tag = SEC_COMPACT_SOURCE_GENS;
+	qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
+	for (int i = 0; i < nsec; i++)
+	{
+		if (i > 0 && secs[i].tag == secs[i - 1].tag)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+							errmsg("sift: section 0x%04x given twice", secs[i].tag)));
+#ifndef SIFT_TESTING
+		if (!sift_section_known(secs[i].tag))
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+							errmsg("sift: unknown section tag 0x%04x", secs[i].tag)));
+#endif
+		if (!sift_section_flags_allowed(secs[i].tag, secs[i].flags))
+			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+							errmsg("sift: section 0x%04x has invalid flags 0x%x", secs[i].tag, secs[i].flags)));
+	}
+	if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1)
+	{
+		compressed = sift_part_compress_sections(secs, nsec, hdr_ver >= SIFT_PARTHDR_VERSION_2_3);
+		for (int i = 0; i < nsec; i++)
+		{
+			if (secs[i].flags & SIFT_SEC_FLAG_COMPRESSED)
+				*fmt21_flags |= SIFT_PART_F21_SEC_COMP;
+			if (secs[i].flags & SIFT_SEC_FLAG_BLOCKED)
+				*fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC;
+		}
+	}
+	for (int i = 0; i < nsec; i++)
+	{
+		if (secs[i].tag == SEC_GRANULE_SOURCE_GENS)
+			req_compat |= SIFT_F21_GRANULE_SOURCES;
+		if (secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST)
+			req_compat |= SIFT_F24_PAG2_COMPACT;
+	}
+	if (req_compat_out != NULL)
+		*req_compat_out = req_compat;
+	return compressed;
+}
+
+void
+sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 req_compat)
+{
+	uint64		add_bits = req_compat |
+		((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_F21_WIDE_PARTS : 0) |
+		((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_F21_DYN_JSONB : 0) |
+		((fmt21_flags & SIFT_PART_F21_COPART_HYBRID) ? SIFT_F21_COPART_HYBRID : 0) |
+		((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) |
+		((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F24_BLOCKED_SECTIONS : 0) |
+		((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) ? SIFT_F24_COMPACT_VERS : 0);
+	uint16		target_minor;
+
+	if (rel == NULL || add_bits == 0 || RelationGetNumberOfBlocks(rel) == 0 || !sift_meta_is_f2(rel))
+		return;
+	if ((fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0)
+		target_minor = SIFT_F2_FMT_2_4;
+	else if ((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) != 0)
+		target_minor = SIFT_F2_FMT_2_3;
+	else if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1 && (add_bits & ~SIFT_F24_PAG2_COMPACT) != 0)
+		target_minor = SIFT_F2_FMT_2_1;
+	else
+		target_minor = SIFT_F2_FMT_2_0;
+	if ((sift_col_meta_read(rel).common.compat_flags & add_bits) != add_bits)
+		sift_col_meta_upgrade_minor(rel, target_minor, add_bits);
 }

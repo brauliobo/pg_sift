@@ -28,6 +28,11 @@ typedef struct SiftDocSBRef
 	uint64		off;			/* record offset in the stream */
 } SiftDocSBRef;
 
+StaticAssertDecl(sizeof(SiftDocSBRef) == 16, "SiftDocSBRef must be 16 bytes");
+StaticAssertDecl(offsetof(SiftDocSBRef, sb) == 0, "SiftDocSBRef.sb at offset 0");
+StaticAssertDecl(offsetof(SiftDocSBRef, ndocs) == 4, "SiftDocSBRef.ndocs at offset 4");
+StaticAssertDecl(offsetof(SiftDocSBRef, off) == 8, "SiftDocSBRef.off at offset 8");
+
 /*
  * The values of the INCLUDE columns (SIFT_SEGFMT_ATTR): per column and SB one record after the docmap records (the records of a column are
  * together, so a statement reads the pages of the columns it tests), with a base, the code that stands for "unknown" and the rows of the SB's present

@@ -478,8 +478,9 @@ day_raw(const char *bytes, const SiftScopeDayBlockEntry *entry, char **raw_buf)
 {
 	if (!(entry->flags & SIFT_DAYBLOCK_LZ4))
 		return entry->raw_len == entry->len;
-	if (!sift_colz_available(SIFT_CC_ALG_LZ4) || entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO || !AllocSizeIsValid(entry->raw_len))
+	if (entry->raw_len == 0 || entry->raw_len > (uint64) entry->len * DAYBLOCK_LZ4_MAX_RATIO || !AllocSizeIsValid(entry->raw_len))
 		return false;
+	sift_colz_require(SIFT_CC_ALG_LZ4, "cube dayblock");
 	*raw_buf = palloc(entry->raw_len);
 	if (sift_colz_decompress(SIFT_CC_ALG_LZ4, bytes, entry->len, *raw_buf, entry->raw_len))
 		return true;
@@ -642,8 +643,9 @@ lz4_wrap_read(const char *bytes, uint32 len, char **raw_out, uint32 *raw_len, bo
 		*raw_len = len - 1;
 		return true;
 	}
-	if (alg != 1 || len < 5 || !sift_colz_available(SIFT_CC_ALG_LZ4))
+	if (alg != 1 || len < 5)
 		return false;
+	sift_colz_require(SIFT_CC_ALG_LZ4, "cube dayblock");
 	memcpy(&rlen, bytes + 1, sizeof(rlen));
 	if (rlen == 0 || rlen / 255 > len - 5 || !AllocSizeIsValid(rlen))
 		return false;

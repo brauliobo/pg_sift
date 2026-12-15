@@ -199,7 +199,9 @@ parse_blocks(MemoryContext mcxt, const uint8 *p, Size len, uint32 form, Size *us
 			ok = clen == rawlen;
 		else
 		{
-			ok = (h[0] == SIFT_CC_ALG_ZSTD || h[0] == SIFT_CC_ALG_LZ4) && sift_colz_available(h[0]) && sift_colz_decompress(h[0], src, clen, raw, rawlen);
+			if (h[0] == SIFT_CC_ALG_ZSTD || h[0] == SIFT_CC_ALG_LZ4)
+				sift_colz_require(h[0], "dictionary block");
+			ok = (h[0] == SIFT_CC_ALG_ZSTD || h[0] == SIFT_CC_ALG_LZ4) && sift_colz_decompress(h[0], src, clen, raw, rawlen);
 			src = raw;
 		}
 		if (ok && fixed != 0)

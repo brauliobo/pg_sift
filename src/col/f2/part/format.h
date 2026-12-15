@@ -21,6 +21,7 @@
 #define SIFT_PARTHDR_VERSION_2_0 1
 #define SIFT_PARTHDR_VERSION_2_1 2
 #define SIFT_PARTHDR_VERSION_2_3 3
+#define SIFT_PARTHDR_VERSION_2_4 4
 
 /* Format 2.1 per-part feature capability bits stored in SiftPartHeaderData.fmt21_flags (0 on Format 2.0 parts) */
 #define SIFT_PART_F21_WIDE			(UINT32_C(1) << 0)
@@ -41,14 +42,13 @@ typedef struct SiftSecDirEntry
 } SiftSecDirEntry;
 
 StaticAssertDecl(sizeof(SiftSecDirEntry) == 24, "SiftSecDirEntry must be 24 bytes");
+StaticAssertDecl(offsetof(SiftSecDirEntry, tag) == 0, "SiftSecDirEntry.tag at offset 0");
+StaticAssertDecl(offsetof(SiftSecDirEntry, flags) == 2, "SiftSecDirEntry.flags at offset 2");
+StaticAssertDecl(offsetof(SiftSecDirEntry, crc32c) == 4, "SiftSecDirEntry.crc32c at offset 4");
+StaticAssertDecl(offsetof(SiftSecDirEntry, off) == 8, "SiftSecDirEntry.off at offset 8");
+StaticAssertDecl(offsetof(SiftSecDirEntry, len) == 16, "SiftSecDirEntry.len at offset 16");
 
-#define SIFT_SEC_FLAG_REQUIRED	(UINT16_C(1) << 0)	/* a reader that does not know the tag refuses the part */
-#define SIFT_SEC_FLAG_INLINE	(UINT16_C(1) << 1)
-#define SIFT_SEC_FLAG_COMPRESSED (UINT16_C(1) << 2)
 #define SIFT_INLINE_EXTENT_RESERVE	256	/* the most bytes of the header page the sections leave for extents: 32 of them */
-#define SIFT_SEC_FLAG_NO_CRC	(UINT16_C(1) << 3)	/* a large stream section whose granules carry their own sums */
-#define SIFT_SEC_FLAG_BLOCKED	(UINT16_C(1) << 4)	/* Format 2.4 64 KiB independently compressed per-block-CRC32C section */
-
 #define SIFT_SEC_BLK_MAGIC		UINT32_C(0x53464253)	/* "SFBS" */
 #define SIFT_SEC_BLK_VER		1
 #define SIFT_SEC_BLOCK_SIZE		UINT32_C(65536)			/* 64 KiB independently compressed block */
@@ -136,6 +136,11 @@ typedef struct SiftPartHeaderData
 } SiftPartHeaderData;
 
 StaticAssertDecl(sizeof(SiftPartHeaderData) == 104, "SiftPartHeaderData must be 104 bytes");
+StaticAssertDecl(offsetof(SiftPartHeaderData, magic) == 0, "SiftPartHeaderData.magic at offset 0");
+StaticAssertDecl(offsetof(SiftPartHeaderData, version) == 4, "SiftPartHeaderData.version at offset 4");
+StaticAssertDecl(offsetof(SiftPartHeaderData, crc32c) == 8, "SiftPartHeaderData.crc32c at offset 8");
+StaticAssertDecl(offsetof(SiftPartHeaderData, part_gen) == 16, "SiftPartHeaderData.part_gen at offset 16");
+StaticAssertDecl(offsetof(SiftPartHeaderData, fmt21_flags) == 100, "SiftPartHeaderData.fmt21_flags at offset 100");
 
 /* Bytes [off, off + n) of a section whose payload is not in memory, written to out; called in ascending order, each byte once */
 typedef void (*SiftSecFill) (void *arg, uint64 off, uint64 n, char *out);
@@ -156,6 +161,9 @@ typedef struct SiftSecInput
 } SiftSecInput;
 
 extern MemoryContext sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked);
+extern MemoryContext sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hdr_ver,
+												uint32 *fmt21_flags, uint64 *req_compat_out);
+extern void sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 req_compat);
 
 typedef struct SiftPartAdmission
 {
@@ -199,12 +207,13 @@ extern void sift_part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, u
 							volatile int *next_out, volatile int *taken, volatile bool *pre_extended);
 
 extern uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags);
-/* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1/2.3 bits */
+/* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1/2.3/2.4 bits */
 static inline uint32
 sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags)
 {
 	return (hdr_version >= SIFT_PARTHDR_VERSION_2_1 ? SIFT_PART_DESC_F21_FORMAT21 : 0) |
 		(hdr_version >= SIFT_PARTHDR_VERSION_2_3 ? SIFT_PART_DESC_FORMAT23 : 0) |
+		(hdr_version >= SIFT_PARTHDR_VERSION_2_4 ? SIFT_PART_DESC_FORMAT24 : 0) |
 		((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_PART_DESC_F21_WIDE : 0) |
 		((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_PART_DESC_F21_DYN_JSONB : 0) |
 		((fmt21_flags & SIFT_PART_F21_COPART_HYBRID) ? SIFT_PART_DESC_F21_COPART_HYBRID : 0);

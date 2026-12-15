@@ -15,6 +15,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_meta_caps);
 PG_FUNCTION_INFO_V1(sift_test_f2_part_versions);
 PG_FUNCTION_INFO_V1(sift_test_f23_section_known);
 PG_FUNCTION_INFO_V1(sift_test_f23_part_meta);
+PG_FUNCTION_INFO_V1(sift_test_f2_set_meta_flags);
 PG_FUNCTION_INFO_V1(sift_test_source_pages);
 
 Datum
@@ -187,6 +188,27 @@ sift_test_f23_part_meta(PG_FUNCTION_ARGS)
 {
 	scan_live_parts(fcinfo, emit_part_meta);
 	return (Datum) 0;
+}
+
+/* (rel, compat_or, ro_compat_or): directly ORs capability bits into block 0 metapage for negative compat testing */
+Datum
+sift_test_f2_set_meta_flags(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, ShareUpdateExclusiveLock);
+	const uint64 compat_or = (uint64) PG_GETARG_INT64(1);
+	const uint64 ro_compat_or = (uint64) PG_GETARG_INT64(2);
+	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	SiftXlog	x = sift_xlog_start(rel);
+	Page		page = sift_xlog_register(&x, buf, 0);
+	SiftMetaCommon *hdr = (SiftMetaCommon *) SiftPageGetData(page);
+
+	hdr->compat_flags |= compat_or;
+	hdr->ro_compat_flags |= ro_compat_or;
+	sift_meta_seal(page, hdr->struct_size);
+	sift_xlog_done(&x);
+	sift_meta_memo_inval(rel);
+	relation_close(rel, ShareUpdateExclusiveLock);
+	PG_RETURN_VOID();
 }
 
 #endif							/* SIFT_TESTING */

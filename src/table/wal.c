@@ -50,6 +50,11 @@ typedef struct SiftTblChange
 	uint32		oldlen;
 } SiftTblChange;
 
+StaticAssertDecl(sizeof(SiftTblChange) == 20, "SiftTblChange must be 20 bytes");
+StaticAssertDecl(offsetof(SiftTblChange, rlocator) == 0, "SiftTblChange.rlocator at offset 0");
+StaticAssertDecl(offsetof(SiftTblChange, newlen) == 12, "SiftTblChange.newlen at offset 12");
+StaticAssertDecl(offsetof(SiftTblChange, oldlen) == 16, "SiftTblChange.oldlen at offset 16");
+
 static bool rmgr_registered;
 
 PG_FUNCTION_INFO_V1(sift_tbl_rmgr_registered);
@@ -307,14 +312,16 @@ tbl_identify(uint8 info)
 	return NULL;
 }
 
-/* The header of a change whose rows fit in the data of the record: NULL for one cut short, or that names more bytes than it holds */
+/* The header of a change whose opcode is known and whose rows match the record length exactly */
 static const SiftTblChange *
 change_of(XLogReaderState *r)
 {
 	const SiftTblChange *hdr = (const SiftTblChange *) XLogRecGetData(r);
 	uint32		len = XLogRecGetDataLen(r);
 
-	return len >= sizeof(SiftTblChange) && (uint64) hdr->newlen + hdr->oldlen <= len - sizeof(SiftTblChange) ? hdr : NULL;
+	if (tbl_identify(XLogRecGetInfo(r)) == NULL)
+		return NULL;
+	return len >= sizeof(SiftTblChange) && (uint64) hdr->newlen + hdr->oldlen == len - sizeof(SiftTblChange) ? hdr : NULL;
 }
 
 static void

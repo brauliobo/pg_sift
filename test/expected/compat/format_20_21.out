@@ -257,7 +257,7 @@ SELECT count(*) AS upgraded_22_check_errors FROM sift.check('f20_tbl', true);
                         0
 (1 row)
 
--- 4. New relations under default sift.format_version = '2.3' start at 2.3 directly
+-- 4. New relations under default sift.format_version = '2.4' start at 2.4 directly
 RESET sift.format_version;
 CREATE TABLE f21_tbl (id int PRIMARY KEY, dim_id int NOT NULL, metric int NOT NULL) USING sift_table;
 INSERT INTO f21_tbl SELECT i, i % 5, i * 2 FROM generate_series(1, 500) i;
@@ -273,7 +273,7 @@ SELECT major, minor FROM sift.index_format('f21_tbl');
      2 |     4
 (1 row)
 
-SELECT count(*) > 0 AS f21_has_parts, bool_and(hdr_version = 3 AND desc_f21) AS f21_all_21
+SELECT count(*) > 0 AS f21_has_parts, bool_and(hdr_version = 4 AND desc_f21) AS f21_all_21
 FROM sift._test_f2_part_versions('f21_tbl');
  f21_has_parts | f21_all_21 
 ---------------+------------

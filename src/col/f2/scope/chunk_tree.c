@@ -77,6 +77,7 @@ reader_hot_hdr_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 		char	   *packed = palloc(r->hdr.hot_hdr_len);
 
 		sift_scope_ctree_packed_read(r, r->hdr.hot_hdr_off, r->hdr.hot_hdr_len, packed);
+		sift_colz_require(SIFT_CC_ALG_LZ4, "scope hot header");
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, r->hdr.hot_hdr_len, raw, r->hdr.hot_hdr_raw_len))
 			SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope hot header.");
 #ifdef SIFT_TESTING
@@ -218,6 +219,7 @@ reader_sub_read(ScopeChunkReader *r, uint32 stream_id, uint64 blob_off, uint64 b
 					char	   *packed = palloc(packed_len);
 
 					sift_scope_ctree_packed_read(r, blob_off + sub.off, packed_len, packed);
+					sift_colz_require(SIFT_CC_ALG_ZSTD, "scope sub-chunk");
 					if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, packed, packed_len, raw, sub_raw_len))
 						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed scope sub-chunk.");
 #ifdef SIFT_TESTING
@@ -335,6 +337,7 @@ reader_compact_read(ScopeChunkReader *r, uint64 local, uint64 len, char *dst)
 					char	   *packed = palloc(packed_len);
 
 					sift_scope_ctree_packed_read(r, ch->hot_off + sub.off, packed_len, packed);
+					sift_colz_require(SIFT_CC_ALG_ZSTD, "compact scope blob");
 					if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, packed, packed_len, raw, (Size) total_raw))
 						SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Invalid compressed compact scope blob.");
 #ifdef SIFT_TESTING
@@ -625,6 +628,7 @@ opt_blob_read(ScopeChunkReader *r, uint32 sid, const ScopePackedRange *b, uint64
 						char	   *cbuf = palloc(Max(clen, 1U));
 
 						sift_scope_ctree_packed_read(r, b->blob_off + e.blob_off, clen, cbuf);
+						sift_colz_require(SIFT_CC_ALG_ZSTD, "scope opt sub-chunk");
 						if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, cbuf, clen, raw, e.raw_len))
 							SIFT_SEG_CORRUPT(r->rel, r->part->hdr.part_gen, "Damaged scope opt sub-chunk.");
 #ifdef SIFT_TESTING

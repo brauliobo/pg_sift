@@ -27,7 +27,7 @@ RETURNS TABLE(
 )
 AS 'pg_sift', 'sift_test_f23_part_meta' LANGUAGE C STRICT;
 
--- 1. Default format_version is 2.3
+-- 1. Default format_version is 2.4 (Format 2.3 contract also tested at current minor)
 SHOW sift.format_version;
 
 CREATE TABLE facts (
@@ -78,19 +78,19 @@ FROM (
 ) s
 ORDER BY 1;
 
--- Part header version = 3, section_flags bit 8 (FORMAT21) + bit 12 (FORMAT23) set
+-- Part header version = 4, section_flags bit 8 (FORMAT21) + bit 12 (FORMAT23) set
 SELECT count(*) > 0 AS col_parts,
-	bool_and(hdr_version = 3 AND (section_flags & (1 << 8)) <> 0 AND (section_flags & (1 << 12)) <> 0) AS col_all_f23
+	bool_and(hdr_version = 4 AND (section_flags & (1 << 8)) <> 0 AND (section_flags & (1 << 12)) <> 0) AS col_all_f23
 FROM pg_temp.part_meta('facts_col');
 
 SELECT count(*) > 0 AS tbl_parts,
-	bool_and(hdr_version = 3 AND (section_flags & (1 << 8)) <> 0 AND (section_flags & (1 << 12)) <> 0) AS tbl_all_f23
+	bool_and(hdr_version = 4 AND (section_flags & (1 << 8)) <> 0 AND (section_flags & (1 << 12)) <> 0) AS tbl_all_f23
 FROM pg_temp.part_meta('facts_tbl');
 
--- 2. Capability bits 25..37 accepted; bit 38 and minor 5 rejected
-SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 38) - (1::int8 << 25))) AS caps_25_37_ok;
+-- 2. Capability bits 25..41 accepted; unknown bit 46 and minor 5 rejected
+SELECT sift._test_f2_upgrade_format('facts_col', 4, ((1::int8 << 42) - (1::int8 << 25))) AS caps_25_41_ok;
 SELECT sift._test_f2_upgrade_format('facts_col', 5, 0);
-SELECT sift._test_f2_upgrade_format('facts_col', 4, (1::int8 << 38));
+SELECT sift._test_f2_upgrade_format('facts_col', 4, (1::int8 << 46));
 
 -- 3. Explicit section tag registry
 SELECT
@@ -126,7 +126,7 @@ REINDEX INDEX facts_col_21;
 REINDEX INDEX facts_col_22;
 
 SELECT r::text, f.major || '.' || f.minor AS fmt,
-	(SELECT bool_and(hdr_version = 3 AND (section_flags & (1 << 12)) <> 0) FROM pg_temp.part_meta(r)) AS rebuilt_f23,
+	(SELECT bool_and(hdr_version = 4 AND (section_flags & (1 << 12)) <> 0) FROM pg_temp.part_meta(r)) AS rebuilt_f23,
 	(SELECT count(*) FROM sift.check(r, true)) AS check_errs
 FROM unnest(ARRAY['facts_col_20', 'facts_col_21', 'facts_col_22']::regclass[]) r,
 	LATERAL sift.index_format(r) f

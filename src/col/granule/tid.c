@@ -638,8 +638,9 @@ get_pfor_mini(const SiftChunk *c, const char *p, int n, int w, uint32 npatches, 
 	memcpy(hdr, p, 8);
 	if (hdr[0] > (uint64) n * 9 + 4096 || hdr[1] > c->body + c->body_len - (p + 8))
 		SIFT_DAMAGE_DATA(NULL, errmsg("sift: the compressed frames of a _tid chunk do not fit it"));
+	sift_colz_require(SIFT_CC_ALG_ZSTD, "_tid chunk");
 	buf = sift_alloc(hdr[0] + 8);
-	if (!sift_colz_available(SIFT_CC_ALG_ZSTD) || !sift_colz_decompress(SIFT_CC_ALG_ZSTD, p + 8, hdr[1], buf, hdr[0]))
+	if (!sift_colz_decompress(SIFT_CC_ALG_ZSTD, p + 8, hdr[1], buf, hdr[0]))
 		SIFT_DAMAGE_DATA(NULL, errmsg("sift: the compressed frames of a _tid chunk are damaged"));
 	raw.body = buf;
 	raw.body_len = hdr[0];

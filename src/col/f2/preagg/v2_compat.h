@@ -5,6 +5,21 @@
 #ifndef SIFT_PREAGG_V2_COMPAT_H
 #define SIFT_PREAGG_V2_COMPAT_H
 
+/* Key-field offset guards proving the deterministic stride discriminator is ABI-safe */
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, magic) == 0, "SiftPreaggSecHdr.magic at offset 0");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, version) == 4, "SiftPreaggSecHdr.version at offset 4");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, ncubes) == 6, "SiftPreaggSecHdr.ncubes at offset 6");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, cubes_off) == 16, "SiftPreaggSecHdr.cubes_off at offset 16");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, dist_off) == 24, "SiftPreaggSecHdr.dist_off at offset 24");
+StaticAssertDecl(offsetof(SiftPreaggCubeDescV2, gran_dir_off) == 4, "SiftPreaggCubeDescV2.gran_dir_off at offset 4");
+StaticAssertDecl(offsetof(SiftPreaggCubeDescV2, cells_off) == 8, "SiftPreaggCubeDescV2.cells_off at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggCubeDesc, gran_dir_off) == 4, "SiftPreaggCubeDesc.gran_dir_off at offset 4");
+StaticAssertDecl(offsetof(SiftPreaggCubeDesc, cells_off) == 8, "SiftPreaggCubeDesc.cells_off at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdrV2, dim_null_mask) == 8, "SiftPreaggGroupHdrV2.dim_null_mask at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdrV2, keys) == 16, "SiftPreaggGroupHdrV2.keys at offset 16");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdr, dim_null_mask) == 8, "SiftPreaggGroupHdr.dim_null_mask at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdr, keys) == 16, "SiftPreaggGroupHdr.keys at offset 16");
+
 /*
  * Deterministic stride discriminator for PAG2 v2..v4:
  *   first_gran_dir_off == cubes_off + ncubes * 88  -> RC1..RC7 legacy (88 B CubeDescV2 + 48 B GroupHdrV2)
