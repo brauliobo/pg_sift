@@ -222,8 +222,10 @@ sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o
 	}
 	if (pb->nn_meas >= 0 && pb->nn_meas < SIFT_PREAGG_MAX_MEAS)
 		spec->meas_mask |= (uint16) (1u << pb->nn_meas);
-	if (pb->bcol >= 0 && cd->bin_meas != 0)
+	if ((pb->bcol >= 0 || pb->bin_direct) && cd->bin_meas != 0)
 		spec->need_bins = true;
 	if (pb->is_per_fact || (cd->flags & SIFT_PCUBE_PER_FACT))
 		spec->need_fact = true;
+	if (m->has_count_rows && m->dim_ctx.kdim >= 0)
+		spec->dim_mask = (uint16) ((1u << cd->ndims) - 1u);
 }

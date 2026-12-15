@@ -143,6 +143,7 @@ typedef struct MapLazyStored
 {
 	Oid			oid;
 	SiftPreaggBindLayout plan_layout;
+	Bitmapset  *implied;
 	bool		opened;
 	uint64		rej_part_gen;
 } MapLazyStored;

@@ -518,7 +518,7 @@ stored_plan_preds_ok(const SiftAggPreagg *pa, const SiftF2GranOffer *o)
 	Bitmapset  *implied = NULL;
 	bool		any_ok = false;
 
-	if (pa->spec->derived_quals_implied || o->npreds == 0)
+	if (pa->spec->derived_quals_implied || o->npreds == 0 || o->rows_pass)
 		return true;
 	if (stored->plan_layout.ncubes <= 0)
 		return false;
@@ -539,11 +539,17 @@ stored_plan_preds_ok(const SiftAggPreagg *pa, const SiftF2GranOffer *o)
 			for (int dim = 0; !ok && dim < cd->ndims; dim++)
 				if (cd->dim_leaf[dim] == phys && sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[dim]))
 					ok = true;
-			if (!ok && o->zones != NULL && o->zones[k] != NULL && o->gd != NULL)
+			if (!ok && o->gd != NULL)
 			{
-				const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : false;
+				if (o->zones != NULL)
+				{
+					const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : false;
 
-				ok = sift_f2_zone_verdict(d, p, o->zones[k], o->gd->nrows, zexc, o->psets != NULL ? &o->psets[k] : NULL) == Z_ALL;
+					ok = o->zones[k] != NULL &&
+						sift_f2_zone_verdict(d, p, o->zones[k], o->gd->nrows, zexc, o->psets != NULL ? &o->psets[k] : NULL) == Z_ALL;
+				}
+				else
+					ok = true;
 			}
 			if (!ok)
 			{

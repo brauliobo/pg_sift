@@ -398,11 +398,11 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 
 static bool
 plan_cube_covers_preds(const SiftPreaggCubeDesc *cd, const SiftColSchema *schema,
-					   const SiftColPred *preds, int npred)
+					   const SiftColPred *preds, int npred, const Bitmapset *implied)
 {
 	for (int k = 0; k < npred; k++)
 	{
-		bool		covered = false;
+		bool		covered = bms_is_member(k, implied);
 
 		for (int d = 0; !covered && d < cd->ndims; d++)
 			if (cd->dim_leaf[d] == preds[k].col &&
@@ -419,6 +419,9 @@ lazy_cand_viable_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapLazyS
 {
 	const SiftColPred *preds = m->u->ps.pred;
 	const int	npred = m->u->ps.npred;
+	const bool	have_decided = o->decided != NULL && o->npreds == npred;
+	const bool	have_zones = !have_decided && o->zones != NULL && o->preds == preds &&
+		o->npreds == npred && o->gd != NULL;
 
 	if (npred == 0 || o->rows_pass)
 		return true;
@@ -430,25 +433,31 @@ lazy_cand_viable_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, MapLazyS
 
 		for (int k = 0; k < npred; k++)
 		{
-			bool		in_cube = false;
+			bool		in_cube = bms_is_member(k, cand->implied);
 
-			for (int d = 0; d < cd->ndims; d++)
+			for (int d = 0; !in_cube && d < cd->ndims; d++)
 				if (cd->dim_leaf[d] == preds[k].col &&
 					sift_agg_preagg_pred_on_dim(&o->schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
-				{
 					in_cube = true;
-					break;
-				}
 			if (!in_cube)
 			{
 				uncovered++;
-				if (o->decided != NULL && o->npreds == npred && !o->decided[k])
+				if (have_decided && !o->decided[k])
 					decided_ok = false;
+				else if (have_zones)
+				{
+					const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : false;
+
+					if (o->zones[k] == NULL ||
+						sift_f2_zone_verdict(&o->schema->cols[preds[k].col], &preds[k],
+											 o->zones[k], o->gd->nrows, zexc, &m->psets[k]) != Z_ALL)
+						decided_ok = false;
+				}
 			}
 		}
 		if (uncovered == 0)
 			return true;
-		if (o->decided != NULL && o->npreds == npred)
+		if (have_decided || have_zones)
 		{
 			if (decided_ok)
 				return true;
@@ -542,8 +551,9 @@ typedef struct MapSpecCacheEntry
 
 static bool
 cached_map_preagg_spec(Relation heap, Relation base, Oid oid, const List *fact_quals,
+					   const SiftColSchema *schema, const SiftColPred *preds, int npred,
 					   int *group_leaf_out, SiftPreaggGranularity *gran_out,
-					   SiftPreaggBindLayout *layout_out)
+					   SiftPreaggBindLayout *layout_out, Bitmapset **implied_out)
 {
 	static MapSpecCacheEntry ring[MAP_SPEC_CACHE_SIZE];
 	static int	next_slot;
@@ -558,7 +568,9 @@ cached_map_preagg_spec(Relation heap, Relation base, Oid oid, const List *fact_q
 	int			group_leaf = -1;
 	SiftPreaggGranularity gran = SIFT_PREAGG_PART;
 	SiftPreaggBindLayout layout = {0};
+	Bitmapset  *implied = NULL;
 
+	*implied_out = NULL;
 	for (int i = 0; i < MAP_SPEC_CACHE_SIZE; i++)
 		if (ring[i].valid && ring[i].oid == oid && ring[i].base_oid == base_oid &&
 			ring[i].inval == inval && ring[i].cid == cid && !ring[i].has_pred)
@@ -592,6 +604,12 @@ cached_map_preagg_spec(Relation heap, Relation base, Oid oid, const List *fact_q
 				group_leaf = spec->group_leaf;
 				layout.ncubes = spec->plan.ncubes;
 				memcpy(layout.cube, spec->plan.cube, spec->plan.ncubes * sizeof(spec->plan.cube[0]));
+				if (has_pred && schema != NULL && npred > 0)
+				{
+					SiftPreaggStored tmp = {.index = derived};
+
+					implied = sift_preagg_stored_implied_preds(&tmp, base, schema, preds, npred);
+				}
 			}
 		}
 		index_close(derived, AccessShareLock);
@@ -622,6 +640,7 @@ cached_map_preagg_spec(Relation heap, Relation base, Oid oid, const List *fact_q
 	*group_leaf_out = group_leaf;
 	*gran_out = gran;
 	*layout_out = layout;
+	*implied_out = implied;
 	return true;
 }
 
@@ -632,46 +651,51 @@ sift_agg_map_open_stored(SiftAggMapPreagg *m)
 	Relation base = m->u->host;
 	const Oid am = sift_catalog()->preagg_am;
 	const int	group_leaf = m->u->x->elem.group_leaf;
-	const SiftColSchema *schema = NULL;
+	const SiftColSchema *schema = m->u->ps.npred > 0
+		? (m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema) : NULL;
 
 	foreach_oid(oid, sift_preagg_stored_indexes(heap, m->spec->derived_list_preagg))
 	{
 		int			cand_group_leaf = -1;
 		SiftPreaggGranularity gran = SIFT_PREAGG_PART;
 		SiftPreaggBindLayout layout = {0};
+		Bitmapset  *implied = NULL;
 		SiftPreaggStored *stored;
 
 		if (sift_relid_relam(oid) != am)
 			continue;
 		if (!cached_map_preagg_spec(heap, base, oid, m->spec->fact_quals,
-									&cand_group_leaf, &gran, &layout))
+									schema, m->u->ps.pred, m->u->ps.npred,
+									&cand_group_leaf, &gran, &layout, &implied))
 			continue;
 		if (group_leaf >= 0 && cand_group_leaf != group_leaf)
+		{
+			bms_free(implied);
 			continue;
+		}
 		if (gran == SIFT_PREAGG_GRANULE)
 		{
 			MapLazyStored *cand = palloc0(sizeof(*cand));
 
 			cand->oid = oid;
 			cand->plan_layout = layout;
+			cand->implied = implied;
 			m->lazy_stored = lappend(m->lazy_stored, cand);
 			m->stored_granules = true;
 			continue;
 		}
-		if (m->u->ps.npred > 0)
+		if (m->u->ps.npred > 0 && schema != NULL)
 		{
 			bool		any_ok = false;
 
-			if (schema == NULL)
-				schema = m->u->table ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
-			if (schema != NULL)
-			{
-				for (int c = 0; c < layout.ncubes && !any_ok; c++)
-					any_ok = plan_cube_covers_preds(&layout.cube[c], schema, m->u->ps.pred, m->u->ps.npred);
-				if (!any_ok)
-					continue;
-			}
+			for (int c = 0; c < layout.ncubes && !any_ok; c++)
+				any_ok = plan_cube_covers_preds(&layout.cube[c], schema, m->u->ps.pred, m->u->ps.npred, implied);
+			bms_free(implied);
+			if (!any_ok)
+				continue;
 		}
+		else
+			bms_free(implied);
 		stored = palloc0(sizeof(*stored));
 		if (sift_preagg_stored_open(stored, heap, base, oid, m->spec->fact_quals, group_leaf))
 		{
@@ -891,10 +915,11 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	if (o->phys == NULL && m->stored != NIL)
 	{
 		const uint64 prev_mask = m->stored_rejected_mask | m->part_rejected_mask;
+		const bool	fast_tried = m->bound && m->pb.usable && m->pb.stored != NULL &&
+			!m->pb.stored->rejected && sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored);
 		int			idx = 0;
 
-		if (m->bound && m->pb.usable && m->pb.stored != NULL &&
-			!m->pb.stored->rejected && sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored))
+		if (fast_tried)
 		{
 			const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(m->pb.stored, o);
 
@@ -906,7 +931,7 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 			const SiftDerivedRecord *rec;
 			bool		incompat = false;
 			const bool	skip = stored->rejected || (idx < 64 && ((prev_mask >> idx) & 1)) ||
-				(m->bound && stored == m->pb.stored);
+				(fast_tried && stored == m->pb.stored);
 
 			idx++;
 			if (skip)
@@ -928,7 +953,8 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	}
 	if (!inline_ok)
 	{
-		m->pb.usable = false;
+		if (m->pb.stored == NULL)
+			m->pb.usable = false;
 		if (!whole_part && o->phys == NULL && m->lazy_stored == NIL)
 		{
 			if (!has_viable_stored(m, m->stored_rejected_mask))

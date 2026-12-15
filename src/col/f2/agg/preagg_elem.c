@@ -277,14 +277,12 @@ sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreag
 {
 	if (!sift_agg_preagg_row_dim(d) || d->lane != 0 || sift_col_def_is_wide(d))
 		return false;
-	if (kind == SIFT_PDIM_IMAGE32)
+	if (kind == SIFT_PDIM_IMAGE32 || kind == SIFT_PDIM_NULLFLAG)
 		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
 	if (kind != SIFT_PDIM_DICT32 && d->store != SIFT_COLS_INT)
 		return false;
 	if (kind == SIFT_PDIM_DICT32 && (d->store != SIFT_COLS_STR || d->type != SIFT_COLT_TEXT))
 		return false;
-	if (kind == SIFT_PDIM_NULLFLAG)
-		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
 	if (kind == SIFT_PDIM_MONTH || sift_preagg_trunc_stride(kind) != 0)
 	{
 		const bool	is_date = kind == SIFT_PDIM_MONTH || sift_preagg_trunc_is_date(kind);
@@ -521,6 +519,12 @@ sift_agg_preagg_preds_unusable_in_part(const SiftF2GranOffer *o, MemoryContext p
 
 		if (cls != SIFT_PPRED_UNRESOLVED)
 			continue;
+		if (pb->pred_zones != NULL && pb->pred_zones[k] == NULL &&
+			pb->pred_zones_done != NULL && !pb->pred_zones_done[k])
+		{
+			pb->pred_zones[k] = sift_agg_preagg_read_zones(o, pcx, phys);
+			pb->pred_zones_done[k] = true;
+		}
 		if (pb->pred_zones == NULL || pb->pred_zones[k] == NULL)
 		{
 			unusable = true;
