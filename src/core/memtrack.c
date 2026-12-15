@@ -427,7 +427,7 @@ sift_mem_release_os(Size freed_bytes)
 {
 	Size		maint_bytes = (Size) sift_mem_maint_kb() * 1024;
 	Size		peak_thresh = maint_bytes <= ((Size) 4 << 20)
-		? Max((Size) 256 * 1024, maint_bytes / 4)
+		? (Size) 256 * 1024
 		: Max(TRIM_PEAK_BYTES, Min((Size) 16 * 1024 * 1024, maint_bytes / 16));
 	Size		accum_thresh = maint_bytes <= ((Size) 4 << 20)
 		? peak_thresh * 2

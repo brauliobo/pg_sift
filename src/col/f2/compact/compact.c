@@ -680,7 +680,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 			MemoryContextSwitchTo(old);
 		}
 		if (add_part_rows(rel, c, &sink, &dm->map[i * dm->ncols], hc, fold, merge, i, rel_ext, nrel, granule_cx) && i != dominant)
-			MemoryContextDelete(c->cx);
+			sift_mem_delete_release(c->cx);
 	}
 	MemoryContextDelete(granule_cx);
 	if (reorder)

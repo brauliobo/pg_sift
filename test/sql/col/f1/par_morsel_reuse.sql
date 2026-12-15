@@ -34,14 +34,14 @@ BEGIN
 	RETURN d;
 END $$;
 
--- parallel: a Gather over the Sift aggregate; morsels: its participants claimed more morsels than there are participants, so one of them read several through its source
+-- parallel: a Gather over the Sift aggregate; morsels: parallel work ran over many more granules than participants, so guided claims read several morsels per participant through its source
 CREATE FUNCTION pm_shape(q text, OUT parallel bool, OUT morsels bool) LANGUAGE plpgsql AS $$
-DECLARE j json; stolen int8;
+DECLARE j json; granules int8;
 BEGIN
 	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) ' || q INTO j;
 	parallel := j::text ~ '"Workers Launched": [12]' AND j::text ~ 'Sift (Aggregate|Two-Level Aggregate)';
-	stolen := (SELECT max((m[1])::int8) FROM regexp_matches(j::text, '"Work Batches Stolen": ([0-9]+)', 'g') m);
-	morsels := coalesce(stolen, 0) > 3;
+	granules := coalesce((SELECT sum((m[1])::int8) FROM regexp_matches(j::text, '"(?:Scanned|Answered From Stored Aggregates)": ([0-9]+)', 'g') m), 0);
+	morsels := j::text ~ '"Work Batches Stolen": [0-9]+' AND granules > 9;
 END $$;
 
 \set qc 'SELECT g, count(*) AS n, sum(v) AS s, min(id) AS lo, max(id) AS hi FROM pm_c GROUP BY g'

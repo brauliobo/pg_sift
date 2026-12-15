@@ -57,6 +57,9 @@ typedef struct DerivedParallel
 	pg_atomic_uint64 rows_carried;
 	pg_atomic_uint64 granules_read;
 	pg_atomic_uint64 bytes_decoded;
+#ifdef SIFT_TESTING
+	pg_atomic_uint64 test_summary_reused;
+#endif
 	SharedFileSet files;
 } DerivedParallel;
 
@@ -400,6 +403,9 @@ sift_derived_build_worker(dsm_segment *seg, shm_toc *toc)
 			pg_atomic_fetch_add_u64(&sh->rows_carried, build->carried_rows);
 			pg_atomic_fetch_add_u64(&sh->granules_read, build->granules_read);
 			pg_atomic_fetch_add_u64(&sh->bytes_decoded, build->scanned_bytes);
+#ifdef SIFT_TESTING
+			pg_atomic_fetch_add_u64(&sh->test_summary_reused, (uint64) sift_preagg_refresh_stats.summary_granules_reused);
+#endif
 		}
 		else
 		{
@@ -470,6 +476,9 @@ collect_shared_records(DerivedParallel *sh, const SiftDerivedRecord *records,
 	const uint32 n = pg_atomic_read_u32(&sh->nrecords);
 
 	build->base_rows_rescanned += pg_atomic_read_u64(&sh->rows_rescanned);
+#ifdef SIFT_TESTING
+	SIFT_PREAGG_STAT_ADD(summary_granules_reused, pg_atomic_read_u64(&sh->test_summary_reused));
+#endif
 	for (uint32 i = 0; i < n; i++)
 	{
 		const SiftDerivedRecord *record = &records[i];
@@ -567,6 +576,9 @@ derived_par_init_shared(DerivedParallel *sh, Oid heapoid, Oid indexoid, bool con
 	pg_atomic_init_u64(&sh->rows_carried, 0);
 	pg_atomic_init_u64(&sh->granules_read, 0);
 	pg_atomic_init_u64(&sh->bytes_decoded, 0);
+#ifdef SIFT_TESTING
+	pg_atomic_init_u64(&sh->test_summary_reused, 0);
+#endif
 }
 
 static inline bool
