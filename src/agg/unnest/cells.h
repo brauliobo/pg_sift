@@ -35,8 +35,13 @@ typedef enum SiftMonthUnit
 	SIFT_MUNIT_MONTH = 0,
 	SIFT_MUNIT_QUARTER = 1,
 	SIFT_MUNIT_YEAR = 2,
-	SIFT_MUNIT_DAY = 3
+	SIFT_MUNIT_DAY = 3,
+	SIFT_MUNIT_WEEK = 4
 } SiftMonthUnit;
+
+extern int64 sift_agg_month_unit_stride(SiftMonthUnit unit);
+extern bool sift_agg_shift_interval_ok(const Interval *iv);
+extern bool sift_agg_shift_date(int32 d0, const Interval *iv, int32 *out);
 
 /* ---- two-level post-cube re-aggregation over per-fact element cubes ---- */
 

@@ -109,10 +109,9 @@ rdim_intervals_finite(const SiftStarDim *dim, int iv_pay)
 	{
 		Interval	iv;
 
-		if (sift_star_pay_null(dim, iv_pay, r))
+		if (!sift_agg_rdim_shift_interval(dim, iv_pay, r, &iv))
 			continue;
-		memcpy(&iv, dim->arena + sift_star_pay_bits(dim, iv_pay, r), sizeof(Interval));
-		if (INTERVAL_NOT_FINITE(&iv) || iv.time != 0 || iv.day != 0 || iv.month < -12000 || iv.month > 12000)
+		if (!sift_agg_shift_interval_ok(&iv))
 			return false;
 	}
 	return true;
@@ -370,6 +369,19 @@ init_dim_vecs(const UnRun *u, int dim_idx, uint32 pay_used, SiftVec *vecs, uint6
 		}
 }
 
+static void
+set_map_shifted_month(SiftAggMapPreagg *m, MapDimCtx *dc, int key_idx, int leaf, int iv_pay, const Interval *const_iv)
+{
+	m->month_key_idx = key_idx;
+	m->month_leaf = leaf;
+	m->cal_stride = sift_agg_month_unit_stride(dc->month_unit);
+	m->cal_typid = DATEOID;
+	m->cal_date_source = true;
+	dc->month_shifted = true;
+	dc->month_iv_pay = iv_pay;
+	dc->month_const_iv = *const_iv;
+}
+
 bool
 sift_agg_map_dim_init(SiftAggMapPreagg *m)
 {
@@ -438,13 +450,9 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 
 			if (dslot < 0 || dslot >= u->ncols)
 				return false;
-			m->month_key_idx = i;
-			m->month_leaf = u->cols[dslot].leaf;
-			dc->month_shifted = true;
+			set_map_shifted_month(m, dc, i, u->cols[dslot].leaf, iv_pay, &const_iv);
 			dc->month_derive_idx = didx;
 			dc->month_date_slot = dslot;
-			dc->month_iv_pay = iv_pay;
-			dc->month_const_iv = const_iv;
 			*u->em.out[dslot] = (SiftVec) {.data = u->em.out_data[dslot],.valid = u->em.out_valid[dslot],.dense = true,.type = SVEC_I64};
 			break;
 		}
@@ -455,13 +463,9 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 
 			if (dslot < 0 || dslot >= u->ncols)
 				return false;
-			m->month_key_idx = i;
-			m->month_leaf = u->cols[dslot].leaf;
-			dc->month_shifted = true;
+			set_map_shifted_month(m, dc, i, u->cols[dslot].leaf, iv_pay, &const_iv);
 			dc->month_in_jexpr = true;
 			dc->month_jexpr_idx = k->slot;
-			dc->month_iv_pay = iv_pay;
-			dc->month_const_iv = const_iv;
 			break;
 		}
 	}
@@ -635,76 +639,28 @@ sift_agg_map_dim_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *pr
 static bool
 shift_date_safe(int32 d0, const Interval *iv, int32 *out)
 {
-	bool		ok = true;
-	DateADT		res = 0;
-
-	SIFT_PG_TRY_QUIET();
-	{
-		const Datum ts = DirectFunctionCall2(date_pl_interval, DateADTGetDatum(d0), IntervalPGetDatum(iv));
-
-		res = DatumGetDateADT(DirectFunctionCall1(timestamp_date, ts));
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
-			PG_RE_THROW();
-		FlushErrorState();
-		ok = false;
-	}
-	SIFT_PG_END_TRY_QUIET();
-	if (!ok || res < SIFT_DATEBIN_MONTH_DAY_MIN || res > SIFT_DATEBIN_MONTH_DAY_MAX)
-		return false;
-	*out = res;
-	return true;
-}
-
-static int32
-month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok)
-{
-	int64		fm;
-	int32		m_coarsen,
-				target;
-
-	if (unit == SIFT_MUNIT_MONTH)
-		return sift_agg_preagg_month_start_date(month_id, ok);
-	fm = sift_pag_floor_div(month_id, 12);
-	m_coarsen = unit == SIFT_MUNIT_YEAR ? (int32) (fm * 12) :
-		month_id - (int32) ((month_id - fm * 12) % 3);
-	target = sift_pag_month_first_day(m_coarsen);
-	*ok = sift_agg_month_unit_dst_ok(unit, sift_pag_month_first_day(month_id),
-									 sift_pag_month_first_day(month_id + 1) - 1, target);
-	return *ok ? target : 0;
+	return sift_agg_shift_date(d0, iv, out);
 }
 
 static bool
 month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out)
 {
-	const SiftMonthUnit unit = m->dim_ctx.month_unit;
+	const int64 stride = sift_agg_month_unit_stride(m->dim_ctx.month_unit);
+	int64		val;
 	bool		ok = false;
 
 	*ok_out = true;
 	if (m->has_const_month)
 	{
-		if (unit == SIFT_MUNIT_MONTH)
-		{
-			*d0_out = m->const_month;
-			return true;
-		}
-		*d0_out = month_unit_start_date(sift_pag_date_month(m->const_month), unit, &ok);
-		*ok_out = ok;
-		return ok;
+		*d0_out = (int32) m->const_month;
+		return true;
 	}
 	if ((grp->dim_null_mask >> m->pb.eb.month_key_dim) & 1)
 		return false;
-	if (cd->dim_kind[m->pb.eb.month_key_dim] != SIFT_PDIM_MONTH &&
-		cd->dim_kind[m->pb.eb.month_key_dim] != SIFT_PDIM_INT64 &&
-		!sift_ts_finite(grp->keys[m->pb.eb.month_key_dim]))
-	{
-		*ok_out = false;
-		return false;
-	}
-	*d0_out = month_unit_start_date(sift_agg_preagg_cell_month(cd, grp, m->pb.eb.month_key_dim), unit, &ok);
+	ok = sift_agg_preagg_cal_value(cd, grp, m->pb.eb.month_key_dim, stride, DATEOID, true, false, &val);
 	*ok_out = ok;
+	if (ok)
+		*d0_out = (int32) val;
 	return ok;
 }
 
@@ -717,11 +673,8 @@ check_period_shift(const SiftAggMapPreagg *m, int32 d0, uint32 period_row)
 
 	if (dc->month_iv_pay >= 0)
 	{
-		const SiftStarDim *rdim = m->u->pipe->dim[m->range_dim];
-
-		if (sift_star_pay_null(rdim, dc->month_iv_pay, period_row))
+		if (!sift_agg_rdim_shift_interval(m->u->pipe->dim[m->range_dim], dc->month_iv_pay, period_row, &iv))
 			return true;
-		memcpy(&iv, rdim->arena + sift_star_pay_bits(rdim, dc->month_iv_pay, period_row), sizeof(Interval));
 	}
 	else
 		iv = dc->month_const_iv;
@@ -882,20 +835,17 @@ sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32
 				bool		iv_null = false;
 
 				if (dc->month_iv_pay >= 0)
-				{
-					const SiftStarDim *rdim = m->u->pipe->dim[m->range_dim];
-
-					iv_null = sift_star_pay_null(rdim, dc->month_iv_pay, m->period_row);
-					if (!iv_null)
-						memcpy(&iv, rdim->arena + sift_star_pay_bits(rdim, dc->month_iv_pay, m->period_row), sizeof(Interval));
-				}
+					iv_null = !sift_agg_rdim_shift_interval(m->u->pipe->dim[m->range_dim], dc->month_iv_pay,
+															m->period_row, &iv);
 				else
 					iv = dc->month_const_iv;
 				if (!iv_null)
 				{
-					const Datum ts = DirectFunctionCall2(date_pl_interval, DateADTGetDatum(d0), IntervalPGetDatum(&iv));
+					int32		shifted;
 
-					dc->shift_data[n] = DatumGetDateADT(DirectFunctionCall1(timestamp_date, ts));
+					if (!sift_agg_shift_date(d0, &iv, &shifted))
+						SIFT_INVARIANT(false, "sift: map preagg shifted date overflowed verified range");
+					dc->shift_data[n] = shifted;
 					dc->shift_valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 				}
 			}

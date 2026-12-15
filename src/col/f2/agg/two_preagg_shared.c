@@ -229,7 +229,11 @@ typedef struct TwoSharedDimEntry
 	uint8		vec_type;
 	bool		is_month;
 	uint8		month_unit;
-	int32		month_shift;
+	bool		month_shifted;
+	int64		cal_stride;
+	Oid			cal_typid;
+	bool		cal_date_source;
+	Interval	month_shift;
 	TwoSharedDim *d;
 } TwoSharedDimEntry;
 
@@ -518,11 +522,13 @@ two_preagg_shared_comp_get(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 TwoSharedDim *
 two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
 						  const TwoPartBind *pb, Relation read_rel, uint64 read_gen, uint32 read_slot,
-						  int dim, uint8 vec_type, bool is_month, uint8 month_unit, int32 month_shift,
-						  const uint32 *sel, uint32 nsel)
+						  int dim, uint8 vec_type, bool is_month, const uint32 *sel, uint32 nsel)
 {
 	TwoSharedScan *sh = ctx->shared;
 	const Oid	relid = RelationGetRelid(read_rel);
+	const uint8 month_unit = is_month && ctx->ext != NULL ? (uint8) ctx->ext->month_unit : (uint8) SIFT_MUNIT_MONTH;
+	const bool	month_shifted = is_month && ctx->ext != NULL && ctx->ext->month_shifted;
+	const Interval month_shift = month_shifted ? ctx->ext->month_const_iv : (Interval) {0};
 	MemoryContext old;
 	TwoSharedDim *sd;
 
@@ -534,7 +540,12 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 
 		if (e->relid == relid && e->part_gen == read_gen && e->cube == pb->cube && e->slot == read_slot &&
 			e->dim == dim && e->vec_type == vec_type && e->is_month == is_month &&
-			(!is_month || (e->month_unit == month_unit && e->month_shift == month_shift)))
+			(!is_month || (e->month_unit == month_unit && e->month_shifted == month_shifted &&
+						   e->cal_stride == pb->eb.cal_stride && e->cal_typid == pb->eb.cal_typid &&
+						   e->cal_date_source == pb->eb.cal_date_source &&
+						   e->month_shift.month == month_shift.month &&
+						   e->month_shift.day == month_shift.day &&
+						   e->month_shift.time == month_shift.time)))
 		{
 			SIFT_PREAGG_RSTAT(shared_dim_hits);
 			return e->d;
@@ -557,15 +568,20 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 			continue;
 		if (is_month)
 		{
-			int32		month = sift_agg_preagg_cell_month(cd, grp, dim);
+			int64		val;
 
-			month = two_preagg_month_unit_id(month, (SiftMonthUnit) month_unit) + month_shift;
-			((int32 *) sd->vals[c].words)[0] = sift_pag_month_first_day(month);
+			if (!two_preagg_cal_key(pb, grp, ctx->ext, false, 0, NULL, &val))
+				continue;
+			if (vec_type == SVEC_I32)
+				((int32 *) sd->vals[c].words)[0] = (int32) val;
+			else
+				sd->vals[c].words[0] = (uint64) val;
 			sd->valid[c] = 1;
 		}
 		else
 		{
-			const int64 value = grp->keys[dim];
+			const int64 value = cd->dim_kind[dim] == SIFT_PDIM_DATE_DAY
+				? (int64) sift_agg_preagg_cell_day(cd, grp, dim) : grp->keys[dim];
 
 			if (vec_type == SVEC_STRVIEW)
 			{
@@ -591,7 +607,9 @@ two_preagg_shared_dim_get(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const
 	if (sh->ndim_cache < lengthof(sh->dim_cache))
 		sh->dim_cache[sh->ndim_cache++] = (TwoSharedDimEntry) {
 			.relid = relid,.part_gen = read_gen,.cube = pb->cube,.slot = read_slot,.dim = dim,
-			.vec_type = vec_type,.is_month = is_month,.month_unit = month_unit,.month_shift = month_shift,.d = sd
+			.vec_type = vec_type,.is_month = is_month,.month_unit = month_unit,.month_shifted = month_shifted,
+			.cal_stride = pb->eb.cal_stride,.cal_typid = pb->eb.cal_typid,.cal_date_source = pb->eb.cal_date_source,
+			.month_shift = month_shift,.d = sd
 		};
 	return sd;
 }
@@ -693,21 +711,15 @@ two_preagg_shared_attach_dims(TwoPreaggCtx *ctx, TwoFoldGran *f, const SiftPreag
 		const uint8 kind = key != NULL ? key->kind : (i == ctx->plan->month_key_idx ? STWO_KEY_MONTH : STWO_KEY_ELEM);
 
 		if ((kind == STWO_KEY_MONTH || kind == STWO_KEY_SHIFTED_MONTH) && !f->has_const_month)
-		{
-			const uint8 unit = ctx->ext != NULL ? (uint8) ctx->ext->month_unit : (uint8) SIFT_MUNIT_MONTH;
-			const int32 shift = (ctx->ext != NULL && ctx->ext->month_shifted) ? ctx->ext->month_const_iv.month : 0;
-
-			if (unit != SIFT_MUNIT_DAY)
-				f->shared_dim[i] = two_preagg_shared_dim_get(ctx, cd, &f->gran, pb, read_rel, read_gen, read_slot,
-															 pb->eb.month_key_dim, SVEC_I32, true, unit, shift, f->sel, f->nsel);
-		}
+			f->shared_dim[i] = two_preagg_shared_dim_get(ctx, cd, &f->gran, pb, read_rel, read_gen, read_slot,
+														 pb->eb.month_key_dim, ctx->keyvec[i]->type, true, f->sel, f->nsel);
 		else if (kind == STWO_KEY_ATTR || kind == STWO_KEY_ELEM)
 		{
 			const int	dim = kind == STWO_KEY_ATTR ? pb->attr_dim[i] : pb->cdim[key != NULL ? key->idx : ctx->plan->key_ecol[i]];
 
 			if (dim >= 0)
 				f->shared_dim[i] = two_preagg_shared_dim_get(ctx, cd, &f->gran, pb, read_rel, read_gen, read_slot,
-															 dim, ctx->keyvec[i]->type, false, 0, 0, f->sel, f->nsel);
+															 dim, ctx->keyvec[i]->type, false, f->sel, f->nsel);
 		}
 	}
 }

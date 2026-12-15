@@ -572,7 +572,11 @@ sift_exact_expr_walker(Node *n, ExactQueryCx *cx)
 			return false;
 		}
 		if (!(cx->allow_float_arith && bounded_float_op_oid(fid, args, cx->stack)) && shallow_call_raises(n))
+		{
+			if (cx->stack != NIL && !agg_query_expr_may_raise(linitial_node(Query, cx->stack), n))
+				return false;
 			return (cx->bad = true), true;
+		}
 		return expression_tree_walker(n, sift_exact_expr_walker, cx);
 	}
 	if (IsA(n, CoerceViaIO))

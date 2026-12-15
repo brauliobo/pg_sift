@@ -476,7 +476,13 @@ two_preagg_put_attr_val(const SiftF2GranOffer *o, const TwoPartBind *pb, const S
 			v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
 		else
-			sift_two_put_int(v, n, grp->keys[dim]);
+		{
+			const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
+			const int64 val = cd->dim_kind[dim] == SIFT_PDIM_DATE_DAY
+				? (int64) sift_agg_preagg_cell_day(cd, grp, dim) : grp->keys[dim];
+
+			sift_two_put_int(v, n, val);
+		}
 	}
 	else if (zleaf >= 0 && zones[o->g].nnull != o->gd->nrows)
 		sift_two_put_int(v, n, zones[o->g].min);
@@ -534,7 +540,10 @@ two_preagg_bind_jexpr_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 		const int	raw = sp->jattr[i].raw_leaf;
 		const int	phys = sift_f2_offer_leaf(o, raw);
 		const bool	is_str = sp->jattr[i].is_str;
-		const int	d = sift_agg_preagg_find_dim_kind(cd, phys, is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64);
+		int			d = sift_agg_preagg_find_dim_kind(cd, phys, is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64);
+
+		if (d < 0 && !is_str && sp->jattr[i].typid == DATEOID && raw >= 0 && o->schema->cols[raw].type == SIFT_COLT_DATE)
+			d = sift_agg_preagg_find_dim_kind(cd, phys, SIFT_PDIM_DATE_DAY);
 
 		pb->jattr_dim[i] = -1;
 		pb->jattr_zleaf[i] = -1;
@@ -622,36 +631,20 @@ eval_two_jexpr(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGrou
 void
 two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, SiftVec *v, uint32 n)
 {
-	const SiftMonthUnit unit = ctx->ext != NULL ? ctx->ext->month_unit : SIFT_MUNIT_MONTH;
-	int32		month;
+	Interval	iv_buf;
+	const Interval *iv = NULL;
+	int64		val;
 
-	if (ctx->ext == NULL || (!ctx->ext->month_shifted && unit == SIFT_MUNIT_MONTH))
+	if (ctx->ext != NULL && ctx->ext->month_shifted && ctx->ext->month_iv_pay >= 0)
 	{
-		sift_agg_preagg_month_vec_put(v->data, v->valid, v->type == SVEC_I32,
-									  &ctx->pb.pp->cube[ctx->pb.cube], &ctx->pb.eb,
-									  ctx->has_const_month, ctx->const_month, grp, n);
-		return;
-	}
-
-	if (unit == SIFT_MUNIT_DAY)
-		return two_preagg_put_day_key(ctx, grp, v, n);
-	if (ctx->has_const_month)
-		month = sift_pag_date_month(ctx->const_month);
-	else if ((grp->dim_null_mask >> ctx->pb.eb.month_key_dim) & 1)
-		return;
-	else
-		month = sift_agg_preagg_cell_month(&ctx->pb.pp->cube[ctx->pb.cube], grp, ctx->pb.eb.month_key_dim);
-	month = two_preagg_month_unit_id(month, unit);
-	if (ctx->ext != NULL && ctx->ext->month_shifted)
-	{
-		const Interval *iv = two_preagg_shift_interval(ctx);
-
-		if (iv == NULL)
+		if (!sift_agg_rdim_shift_interval(ctx->u->pipe->dim[ctx->range_dim], ctx->ext->month_iv_pay,
+										  ctx->period_row, &iv_buf))
 			return;
-		month += iv->month;
+		iv = &iv_buf;
 	}
-	((int32 *) v->data)[n] = sift_pag_month_first_day(month);
-	v->valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+	if (!two_preagg_cal_key(&ctx->pb, grp, ctx->ext, ctx->has_const_month, ctx->const_month, iv, &val))
+		return;
+	sift_two_put_int(v, n, val);
 }
 
 void

@@ -165,6 +165,55 @@ native_keys(const TwoPreaggCtx *ctx)
 	return keys;
 }
 
+bool
+two_preagg_cal_key(const TwoPartBind *pb, const SiftPreaggGroupHdr *grp, const SiftTwoExtPlan *ext,
+				   bool has_const_month, int64 const_month, const Interval *shift_iv, int64 *out)
+{
+	const int	d = pb->eb.month_key_dim;
+
+	if (ext == NULL || (!ext->month_shifted && ext->month_unit == SIFT_MUNIT_MONTH))
+	{
+		if (has_const_month)
+		{
+			*out = const_month;
+			return true;
+		}
+		if ((grp->dim_null_mask >> d) & 1)
+			return false;
+		return sift_agg_preagg_cal_value(&pb->pp->cube[pb->cube], grp, d, pb->eb.cal_stride,
+										 pb->eb.cal_typid, pb->eb.cal_stride != 0 ? pb->eb.cal_date_source : true,
+										 false, out);
+	}
+	else
+	{
+		int64		val;
+		int32		d0;
+
+		if (has_const_month)
+			d0 = (int32) const_month;
+		else if ((grp->dim_null_mask >> d) & 1)
+			return false;
+		else
+		{
+			const bool	ok = sift_agg_preagg_cal_value(&pb->pp->cube[pb->cube], grp, d,
+													   sift_agg_month_unit_stride(ext->month_unit),
+													   DATEOID, true, false, &val);
+
+			SIFT_INVARIANT(ok, "sift: preagg shifted date value is outside the verified range");
+			d0 = (int32) val;
+		}
+		if (ext->month_shifted)
+		{
+			const Interval *iv = shift_iv != NULL ? shift_iv : &ext->month_const_iv;
+
+			if (!sift_agg_shift_date(d0, iv, &d0))
+				SIFT_INVARIANT(false, "sift: preagg shifted date overflowed verified range");
+		}
+		*out = (int64) d0;
+		return true;
+	}
+}
+
 static bool
 native_attr(const SiftVec *v, const SiftKeyDict *dict, int64 value, TwoKeyValue *out)
 {
@@ -231,61 +280,26 @@ project_native(const TwoPreaggCtx *ctx, const TwoFoldGran *f,
 		}
 		if (kind == STWO_KEY_MONTH || kind == STWO_KEY_SHIFTED_MONTH)
 		{
-			const SiftTwoExtPlan *ext = ctx->ext;
-			const int	d = pb->eb.month_key_dim;
+			int64		val;
 
-			if (ext == NULL || (!ext->month_shifted && ext->month_unit == SIFT_MUNIT_MONTH))
-			{
-				int64		val;
-
-				if (f->has_const_month)
-					val = f->const_month;
-				else if ((grp->dim_null_mask >> d) & 1)
-					continue;
-				else if (!sift_agg_preagg_cal_value(&pb->pp->cube[pb->cube], grp, d, pb->eb.cal_stride,
-													pb->eb.cal_typid, pb->eb.cal_stride != 0 ? pb->eb.cal_date_source : true, false, &val))
-					continue;
-				if (v->type == SVEC_I32)
-					((int32 *) dst->words)[0] = (int32) val;
-				else
-					dst->words[0] = (uint64) val;
-				valid |= UINT32_C(1) << i;
+			if (!two_preagg_cal_key(pb, grp, ctx->ext, f->has_const_month, f->const_month, NULL, &val))
 				continue;
-			}
-			if (ext->month_unit == SIFT_MUNIT_DAY)
-			{
-				int32		d0;
-
-				if (f->has_const_month)
-					d0 = (int32) f->const_month;
-				else if (((grp->dim_null_mask >> d) & 1) || !two_preagg_cell_day(&pb->pp->cube[pb->cube], grp, d, &d0))
-					continue;
-				if (ext->month_shifted)
-					d0 = two_preagg_shift_day(d0, &ext->month_const_iv);
-				((int32 *) dst->words)[0] = d0;
-				valid |= UINT32_C(1) << i;
-				continue;
-			}
-			{
-				int32		month;
-
-				if (!f->has_const_month && ((grp->dim_null_mask >> d) & 1))
-					continue;
-				month = f->has_const_month ? sift_pag_date_month((int32) f->const_month) : sift_agg_preagg_cell_month(&pb->pp->cube[pb->cube], grp, d);
-				month = two_preagg_month_unit_id(month, ext->month_unit);
-				if (ext->month_shifted)
-					month += ext->month_const_iv.month;
-				((int32 *) dst->words)[0] = sift_pag_month_first_day(month);
-				valid |= UINT32_C(1) << i;
-				continue;
-			}
+			if (v->type == SVEC_I32)
+				((int32 *) dst->words)[0] = (int32) val;
+			else
+				dst->words[0] = (uint64) val;
+			valid |= UINT32_C(1) << i;
+			continue;
 		}
 		dim = kind == STWO_KEY_ATTR ? pb->attr_dim[i] : pb->cdim[key != NULL ? key->idx : ctx->plan->key_ecol[i]];
 		if (dim >= 0)
 		{
+			const SiftPreaggCubeDesc *cd = &pb->pp->cube[pb->cube];
+
 			if ((grp->dim_null_mask >> dim) & 1)
 				continue;
-			value = grp->keys[dim];
+			value = cd->dim_kind[dim] == SIFT_PDIM_DATE_DAY
+				? (int64) sift_agg_preagg_cell_day(cd, grp, dim) : grp->keys[dim];
 		}
 		else
 		{

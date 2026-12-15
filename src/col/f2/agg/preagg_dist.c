@@ -601,8 +601,6 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 		return false;
 	if (rdim != NULL)
 	{
-		if (o->gd == NULL)
-			return false;
 		if (!sift_agg_preagg_range_match_month(o, pcx, rdim, range_leaf, cd, eb->range_month_dim,
 											   unconstify(SiftPreaggPredBind *, pbind),
 											   distinct_pay, rpay, nkeys, use_month_cells,

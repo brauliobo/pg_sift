@@ -15,6 +15,7 @@
 #include "optimizer/restrictinfo.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
@@ -53,21 +54,16 @@ indpred_checked_before(Relation ir, Index fact_varno, const Query *q, const Node
 {
 	List	   *preds,
 			   *qlist;
-	bool		any_raising = false;
 
 	if (heap_attisnull(ir->rd_indextuple, Anum_pg_index_indpred, NULL))
 		return true;
 	preds = RelationGetIndexPredicate(ir);
 	qlist = make_ands_implicit((Expr *) quals);
 	foreach_ptr(Node, c, qlist)
-		if (agg_query_expr_may_raise((Query *) q, c))
-		{
-			any_raising = true;
-			if (!has_non_zero_cost(c, NULL))
-				return false;
-		}
-	if (!any_raising)
-		return true;
+		if (agg_query_expr_may_raise((Query *) q, c) && !has_non_zero_cost(c, NULL))
+			return false;
+	if (quals == NULL)
+		return false;
 	foreach_ptr(Node, raw_pred, preds)
 	{
 		Node	   *pred = copyObject(raw_pred);
@@ -158,8 +154,10 @@ first_union_arm(const Query *sub)
 	}
 }
 
-bool
-sift_exact_expr_traces_to_rel(const Expr *e, const List *stack, Oid target_relid, AttrNumber *heap_att, List **path)
+static bool
+trace_expr_to_rel(const Expr *e, const List *stack, Oid target_relid,
+				  Oid *relid_out, Index *varno_out, const Query **rel_q_out,
+				  AttrNumber *heap_att, List **path)
 {
 	List	   *stk = list_copy(stack);
 	List	   *head = NIL;
@@ -169,7 +167,10 @@ sift_exact_expr_traces_to_rel(const Expr *e, const List *stack, Oid target_relid
 	while (e != NULL && IsA(e, RelabelType))
 		e = ((const RelabelType *) e)->arg;
 	v = e != NULL && exprType((const Node *) e) == JSONBOID ? sift_agg_doc_chain(e, &head) : NULL;
-	*path = list_concat(head, *path);
+	if (path != NULL)
+		*path = list_concat(head, *path);
+	else
+		list_free(head);
 	for (int hop = 0; hop < 16 && v != NULL; hop++)
 	{
 		const RangeTblEntry *rte;
@@ -181,9 +182,18 @@ sift_exact_expr_traces_to_rel(const Expr *e, const List *stack, Oid target_relid
 			break;
 		if (rte->rtekind == RTE_RELATION)
 		{
-			found = rte->relid == target_relid && v->varattno > 0;
+			found = (!OidIsValid(target_relid) || rte->relid == target_relid) && v->varattno > 0;
 			if (found)
-				*heap_att = v->varattno;
+			{
+				if (relid_out != NULL)
+					*relid_out = rte->relid;
+				if (varno_out != NULL)
+					*varno_out = v->varno;
+				if (rel_q_out != NULL)
+					*rel_q_out = linitial_node(Query, stk);
+				if (heap_att != NULL)
+					*heap_att = v->varattno;
+			}
 			break;
 		}
 		if (rte->rtekind == RTE_SUBQUERY)
@@ -211,11 +221,20 @@ sift_exact_expr_traces_to_rel(const Expr *e, const List *stack, Oid target_relid
 		if (te == NULL || te->resjunk || exprType((const Node *) te->expr) != JSONBOID)
 			break;
 		v = sift_agg_doc_chain((const Expr *) te->expr, &subpath);
-		*path = list_concat(subpath, *path);
+		if (path != NULL)
+			*path = list_concat(subpath, *path);
+		else
+			list_free(subpath);
 		stk = lcons(unconstify(Query *, sub), stk);
 	}
 	list_free(stk);
 	return found;
+}
+
+bool
+sift_exact_expr_traces_to_rel(const Expr *e, const List *stack, Oid target_relid, AttrNumber *heap_att, List **path)
+{
+	return trace_expr_to_rel(e, stack, target_relid, NULL, NULL, NULL, heap_att, path);
 }
 
 static bool
@@ -330,6 +349,13 @@ typedef struct BodyRaisingWalk
 } BodyRaisingWalk;
 
 static bool
+is_exact_jsonb_srf(Oid fid)
+{
+	return fid == F_JSONB_TO_RECORDSET || fid == F_JSONB_EACH || fid == F_JSONB_EACH_TEXT ||
+		fid == F_JSONB_ARRAY_ELEMENTS || fid == F_JSONB_ARRAY_ELEMENTS_TEXT;
+}
+
+static bool
 body_raising_walk(Node *n, BodyRaisingWalk *w)
 {
 	if (n == NULL || !w->ok)
@@ -368,6 +394,34 @@ body_raising_walk(Node *n, BodyRaisingWalk *w)
 				return true;
 			}
 		}
+		if (q->setOperations == NULL)
+			foreach_node(RangeTblEntry, rte, q->rtable)
+			{
+				const RangeTblFunction *rtf;
+				const FuncExpr *fe;
+				Oid			relid = InvalidOid;
+				Index		fact_varno = 0;
+				const Query *rel_q = NULL;
+
+				if (rte->rtekind != RTE_FUNCTION || list_length(rte->functions) != 1)
+					continue;
+				rtf = linitial_node(RangeTblFunction, rte->functions);
+				if (!IsA(rtf->funcexpr, FuncExpr))
+					continue;
+				fe = (const FuncExpr *) rtf->funcexpr;
+				if (!is_exact_jsonb_srf(fe->funcid) || list_length(fe->args) != 1)
+					continue;
+				w->saw_raising = true;
+				if (!trace_expr_to_rel((const Expr *) linitial(fe->args), w->stack, InvalidOid,
+									   &relid, &fact_varno, &rel_q, NULL, NULL) ||
+					!sift_agg_rel_exact_bounded(relid, fact_varno, rel_q,
+												rel_q->jointree != NULL ? rel_q->jointree->quals : NULL, w->top))
+				{
+					w->ok = false;
+					w->stack = list_delete_first(w->stack);
+					return true;
+				}
+			}
 		foreach_node(RangeTblEntry, rte, q->rtable)
 		{
 			if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup < list_length(w->stack))

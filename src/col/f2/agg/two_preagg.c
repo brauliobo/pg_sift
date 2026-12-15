@@ -852,24 +852,25 @@ two_preagg_ctx_init(TwoPreaggCtx *ctx, UnRun *u, const SiftAggSpec *outer_spec, 
 	ctx->range_dim = -1;
 	ctx->range_leaf = -1;
 	ctx->month_leaf = two_preagg_find_month_leaf(u, ext);
-	if (ext != NULL && ext->has_month && ext->month_unit == SIFT_MUNIT_DAY)
+	if (ext != NULL && ext->has_month && (ext->month_shifted || ext->month_unit != SIFT_MUNIT_MONTH))
 	{
-		ctx->cal_stride = USECS_PER_DAY;
+		ctx->cal_stride = sift_agg_month_unit_stride(ext->month_unit);
 		ctx->cal_typid = DATEOID;
 		ctx->cal_date_source = true;
 	}
-	for (int i = 0; i < inner_spec->nkeys; i++)
-	{
-		const SiftAggBin *bin = sift_agg_key_bin(inner_spec, i);
-
-		if (bin != NULL)
+	else
+		for (int i = 0; i < inner_spec->nkeys; i++)
 		{
-			ctx->cal_stride = bin->stride_us;
-			ctx->cal_typid = inner_spec->key[i].typid;
-			ctx->cal_date_source = bin->date_source;
-			break;
+			const SiftAggBin *bin = sift_agg_key_bin(inner_spec, i);
+
+			if (bin != NULL)
+			{
+				ctx->cal_stride = bin->stride_us;
+				ctx->cal_typid = inner_spec->key[i].typid;
+				ctx->cal_date_source = bin->date_source;
+				break;
+			}
 		}
-	}
 	for (int d = 0; d < u->x->ndims; d++)
 		if (u->x->dim[d].mode == SAGG_J_RANGE_SMALL)
 		{

@@ -31,7 +31,7 @@ extern bool sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, uint
 extern bool sift_agg_month_expr_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim,
 									  bool check_iv_bound, SiftMonthUnit *unit_out,
 									  int *date_rcol_out, int *iv_pay_out, Interval *const_iv_out);
-extern bool sift_agg_month_unit_dst_ok(SiftMonthUnit unit, int32 d0, int32 d1, int32 target);
 extern bool sift_agg_ldim_keys_unique(const SiftStarDim *dim);
+extern bool sift_agg_rdim_shift_interval(const SiftStarDim *dim, int pay, uint32 row, Interval *out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_INT_H */

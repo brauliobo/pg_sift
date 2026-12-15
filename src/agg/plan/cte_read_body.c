@@ -107,6 +107,9 @@ sift_cte_check_body(Query *top, const Query *owner, const CommonTableExpr *cte, 
 		if (folds_safe_inputs(chk_body, te->expr))
 			out->folded = bms_add_member(out->folded, te->resno);
 	}
+	if (out->raising == NULL && !out->where && out->rest && !agg_query_sorts_raise(chk_body) &&
+		sift_agg_cte_body_exact_bounded(top, parents_top_first, cte))
+		out->rest = false;
 	out->only_hoist_where = out->raising == NULL && out->where && !out->rest &&
 		sift_cte_body_only_hoist_where_raises(parents_top_first, ancestors, cte, safe_queries);
 	out->exact_where = out->raising == NULL && out->where && !out->rest &&

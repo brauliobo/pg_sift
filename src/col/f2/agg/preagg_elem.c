@@ -694,6 +694,7 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 	const int	phys = sift_f2_offer_leaf(o, range_leaf);
 	const SiftColDef *def = &o->schema->cols[range_leaf];
 	const SiftZone *z;
+	SiftZone	part_z = {0};
 	bool		straddle = false;
 
 	*nmatch = 0;
@@ -709,11 +710,48 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 		pb->range_zones = sift_agg_preagg_read_zones(o, pcx, phys);
 		pb->range_zones_done = true;
 	}
-	if (pb->range_zones == NULL || sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys))
+	if (pb->range_zones == NULL)
 		return false;
-	z = &pb->range_zones[o->g];
-	if (z->flags & SIFT_ZONE_NONE)
-		return true;
+	if (o->gd == NULL)
+	{
+		bool		any = false;
+
+		for (uint32 g = 0; g < o->desc->ngranules; g++)
+		{
+			const SiftZone *gz = &pb->range_zones[g];
+
+			if (sift_f2_exc_has(pb->exc, pb->nexc, g, phys))
+				return false;
+			if (gz->flags & SIFT_ZONE_NONE)
+				continue;
+			if (!sift_zone_has_int_range(gz))
+				return false;
+			if (!any)
+			{
+				part_z = *gz;
+				any = true;
+			}
+			else
+			{
+				if (gz->min < part_z.min)
+					part_z.min = gz->min;
+				if (gz->max > part_z.max)
+					part_z.max = gz->max;
+				part_z.nnull |= gz->nnull;
+			}
+		}
+		if (!any)
+			return true;
+		z = &part_z;
+	}
+	else
+	{
+		if (sift_f2_exc_has(pb->exc, pb->nexc, o->g, phys))
+			return false;
+		z = &pb->range_zones[o->g];
+		if (z->flags & SIFT_ZONE_NONE)
+			return true;
+	}
 	if (dim->nrng > *match_cap)
 	{
 		MemoryContext old = MemoryContextSwitchTo(pcx);

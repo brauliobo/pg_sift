@@ -18,16 +18,70 @@
 #include "utils/lsyscache.h"
 
 #include "agg/expr/pg.h"
+#include "agg/star/dense.h"
 #include "agg/unnest/cells.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/win/datebin.h"
+#include "core/calendar.h"
 #include "core/zoneoff.h"
 
-static bool
-shifted_month_interval_ok(const Interval *iv)
+int64
+sift_agg_month_unit_stride(SiftMonthUnit unit)
 {
-	return !INTERVAL_NOT_FINITE(iv) && iv->time == 0 && iv->day == 0 &&
-		iv->month >= -12000 && iv->month <= 12000;
+	switch (unit)
+	{
+		case SIFT_MUNIT_DAY:		return SIFT_DATEBIN_DAY;
+		case SIFT_MUNIT_WEEK:		return SIFT_DATEBIN_WEEK;
+		case SIFT_MUNIT_QUARTER:	return SIFT_DATEBIN_QUARTER;
+		case SIFT_MUNIT_YEAR:		return SIFT_DATEBIN_YEAR;
+		default:					return SIFT_DATEBIN_MONTH;
+	}
+}
+
+bool
+sift_agg_shift_interval_ok(const Interval *iv)
+{
+	return !INTERVAL_NOT_FINITE(iv) && iv->time == 0 &&
+		iv->month >= -12000 && iv->month <= 12000 &&
+		iv->day >= -365000 && iv->day <= 365000;
+}
+
+bool
+sift_agg_shift_date(int32 d0, const Interval *iv, int32 *out)
+{
+	int64		res;
+
+	if (d0 < SIFT_DATEBIN_MONTH_DAY_MIN || d0 > SIFT_DATEBIN_MONTH_DAY_MAX ||
+		!sift_agg_shift_interval_ok(iv))
+		return false;
+	if (iv->month == 0)
+		res = (int64) d0 + iv->day;
+	else
+	{
+		static const uint8 mdays[2][12] = {
+			{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31},
+			{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+		};
+		int			y, m, dom, m2, leap, maxd;
+		int64		total_m, y2;
+
+		j2date(d0 + POSTGRES_EPOCH_JDATE, &y, &m, &dom);
+		total_m = (int64) (y - 2000) * 12 + (m - 1) + iv->month;
+		y2 = 2000 + sift_pag_floor_div(total_m, 12);
+		m2 = (int) (total_m - (y2 - 2000) * 12) + 1;
+		if (y2 < -4712 || y2 > 294275)
+			return false;
+		leap = (y2 % 4 == 0 && (y2 % 100 != 0 || y2 % 400 == 0)) ? 1 : 0;
+		maxd = mdays[leap][m2 - 1];
+		if (dom > maxd)
+			dom = maxd;
+		res = (int64) (date2j((int) y2, m2, dom) - POSTGRES_EPOCH_JDATE) + iv->day;
+	}
+	if (res < SIFT_DATEBIN_MONTH_DAY_MIN || res > SIFT_DATEBIN_MONTH_DAY_MAX)
+		return false;
+	if (out != NULL)
+		*out = (int32) res;
+	return true;
 }
 
 static const FuncExpr *
@@ -42,7 +96,8 @@ strip_func(const Node *n, Oid fnid, int nargs)
 }
 
 static bool
-match_date_var(const Node *n, const SiftAggCol *cols, int ncols, SiftAggCol *date_col_out, int *col_idx_out)
+match_date_var(const Node *n, const SiftAggCol *cols, int ncols, SiftMonthUnit munit,
+			   SiftMonthUnit *unit_out, SiftAggCol *date_col_out, int *col_idx_out)
 {
 	const Var  *v;
 	const SiftAggCol *dc;
@@ -57,6 +112,8 @@ match_date_var(const Node *n, const SiftAggCol *cols, int ncols, SiftAggCol *dat
 	if (dc->derive != 0 || dc->src != SAGG_SRC_ATTR || dc->attno <= 0 || dc->scale != 0 ||
 		dc->jleaf != 0 || dc->jtype || dc->jsonb_cast || dc->jmember != 0 || dc->jint || dc->typid != DATEOID)
 		return false;
+	if (unit_out != NULL)
+		*unit_out = munit;
 	if (date_col_out != NULL)
 		*date_col_out = *dc;
 	if (col_idx_out != NULL)
@@ -65,7 +122,7 @@ match_date_var(const Node *n, const SiftAggCol *cols, int ncols, SiftAggCol *dat
 }
 
 static bool
-match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols, bool allow_day,
+match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols,
 				  SiftMonthUnit *unit_out, SiftAggCol *date_col_out, int *col_idx_out)
 {
 	const FuncExpr *date_cast,
@@ -96,14 +153,16 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols, bool allow_d
 	if (unit->constisnull || unit->consttype != TEXTOID)
 		return false;
 	unit_str = TextDatumGetCString(unit->constvalue);
-	if (pg_strcasecmp(unit_str, "month") == 0)
+	if (pg_strcasecmp(unit_str, "day") == 0)
+		munit = SIFT_MUNIT_DAY;
+	else if (pg_strcasecmp(unit_str, "week") == 0)
+		munit = SIFT_MUNIT_WEEK;
+	else if (pg_strcasecmp(unit_str, "month") == 0)
 		munit = SIFT_MUNIT_MONTH;
 	else if (pg_strcasecmp(unit_str, "quarter") == 0)
 		munit = SIFT_MUNIT_QUARTER;
 	else if (pg_strcasecmp(unit_str, "year") == 0)
 		munit = SIFT_MUNIT_YEAR;
-	else if (allow_day && pg_strcasecmp(unit_str, "day") == 0)
-		munit = SIFT_MUNIT_DAY;
 	else
 	{
 		pfree(unit_str);
@@ -113,24 +172,48 @@ match_month_trunc(const Node *n, const SiftAggCol *cols, int ncols, bool allow_d
 
 	source_cast = strip_func((const Node *) lsecond(trunc->args),
 							 tz ? F_TIMESTAMPTZ_DATE : F_TIMESTAMP_DATE, 1);
-	if (source_cast == NULL)
-		return false;
-	if (!match_date_var((const Node *) linitial(source_cast->args), cols, ncols, date_col_out, col_idx_out))
-		return false;
-	if (unit_out != NULL)
-		*unit_out = munit;
-	return true;
+	return source_cast != NULL &&
+		match_date_var((const Node *) linitial(source_cast->args), cols, ncols, munit,
+					   unit_out, date_col_out, col_idx_out);
 }
 
 static bool
-split_shifted_month_op(const Node *expr, const Node **dt_out, const Node **iv_out)
+split_shifted_month_op(const Node *expr, const Node **dt_out, const Node **iv_out,
+					   bool *int_days_out, bool *neg_days_out)
 {
 	const Node *n = sift_agg_cells_strip_relabel(expr);
 	const FuncExpr *outer_cast;
 	const OpExpr *op;
 	Oid			opfn;
 
-	if (n == NULL || !IsA(n, FuncExpr) || exprType(n) != DATEOID)
+	*int_days_out = false;
+	*neg_days_out = false;
+	if (n == NULL || exprType(n) != DATEOID)
+		return false;
+	if (IsA(n, OpExpr))
+	{
+		op = (const OpExpr *) n;
+		if (list_length(op->args) != 2)
+			return false;
+		opfn = OidIsValid(op->opfuncid) ? op->opfuncid : get_opcode(op->opno);
+		if (opfn == F_DATE_PLI || opfn == F_DATE_MII)
+		{
+			*dt_out = (const Node *) linitial(op->args);
+			*iv_out = (const Node *) lsecond(op->args);
+			*int_days_out = true;
+			*neg_days_out = (opfn == F_DATE_MII);
+			return true;
+		}
+		if (opfn == F_INTEGER_PL_DATE)
+		{
+			*iv_out = (const Node *) linitial(op->args);
+			*dt_out = (const Node *) lsecond(op->args);
+			*int_days_out = true;
+			return true;
+		}
+		return false;
+	}
+	if (!IsA(n, FuncExpr))
 		return false;
 	outer_cast = (const FuncExpr *) n;
 	if (outer_cast->funcid != F_DATE_TIMESTAMP || list_length(outer_cast->args) != 1)
@@ -159,29 +242,48 @@ split_shifted_month_op(const Node *expr, const Node **dt_out, const Node **iv_ou
 }
 
 /*
- * expr as a month truncation of a date column of cols, maybe shifted by an interval: a constant one (*const_iv, its month bound checked when
- * check_iv_bound, else only months) or a Var (*iv_var); a zero *const_iv and no *iv_var when not shifted
+ * expr as a calendar truncation (or shifted date) of a date column of cols, maybe shifted by an interval: a constant one
+ * (*const_iv, bounded when check_iv_bound) or a Var (*iv_var); a zero *const_iv and no *iv_var when not shifted.
  */
 static bool
 match_month_expr(const Node *expr, const SiftAggCol *cols, int ncols, bool check_iv_bound, SiftMonthUnit *munit, SiftAggCol *date_col,
 				 int *date_idx, const Var **iv_var, Interval *const_iv)
 {
-	const bool	allow_day = !check_iv_bound;
 	const Node *dt_node,
 			   *iv_node;
+	bool		int_days = false,
+				neg_days = false;
 
 	*iv_var = NULL;
 	memset(const_iv, 0, sizeof(*const_iv));
-	if (!split_shifted_month_op(expr, &dt_node, &iv_node))
-		return match_month_trunc(expr, cols, ncols, allow_day, munit, date_col, date_idx);
-	if (!match_month_trunc(dt_node, cols, ncols, allow_day, munit, date_col, date_idx))
-	{
-		if (!allow_day || !match_date_var(dt_node, cols, ncols, date_col, date_idx))
-			return false;
-		if (munit != NULL)
-			*munit = SIFT_MUNIT_DAY;
-	}
+	if (!split_shifted_month_op(expr, &dt_node, &iv_node, &int_days, &neg_days))
+		return match_month_trunc(expr, cols, ncols, munit, date_col, date_idx);
+	if (!match_month_trunc(dt_node, cols, ncols, munit, date_col, date_idx) &&
+		!match_date_var(dt_node, cols, ncols, SIFT_MUNIT_DAY, munit, date_col, date_idx))
+		return false;
 	iv_node = sift_agg_cells_strip_relabel(iv_node);
+	if (int_days)
+	{
+		if (iv_node != NULL && IsA(iv_node, Const))
+		{
+			const Const *c = (const Const *) iv_node;
+			int64		days;
+
+			if (c->constisnull || c->consttype != INT4OID)
+				return false;
+			days = (int64) DatumGetInt32(c->constvalue);
+			if (neg_days)
+				days = -days;
+			if (days < -365000 || days > 365000)
+				return false;
+			const_iv->day = (int32) days;
+			return true;
+		}
+		if (neg_days)
+			return false;
+		*iv_var = iv_node != NULL && IsA(iv_node, Var) ? (const Var *) iv_node : NULL;
+		return *iv_var != NULL;
+	}
 	if (iv_node != NULL && IsA(iv_node, Const))
 	{
 		const Const *c = (const Const *) iv_node;
@@ -190,8 +292,7 @@ match_month_expr(const Node *expr, const SiftAggCol *cols, int ncols, bool check
 		if (c->constisnull || c->consttype != INTERVALOID)
 			return false;
 		iv = DatumGetIntervalP(c->constvalue);
-		if (check_iv_bound ? !shifted_month_interval_ok(iv) :
-			(INTERVAL_NOT_FINITE(iv) || iv->time != 0 || ((munit == NULL || *munit != SIFT_MUNIT_DAY) && iv->day != 0)))
+		if (check_iv_bound ? !sift_agg_shift_interval_ok(iv) : (INTERVAL_NOT_FINITE(iv) || iv->time != 0))
 			return false;
 		*const_iv = *iv;
 		return true;
@@ -256,9 +357,10 @@ sift_agg_month_expr_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim, bool
 			return false;
 		ic = &x->rcol[v->varattno - 1];
 		if (ic->derive != 0 || ic->src != SAGG_SRC_DIM || ic->dim != rdim || ic->slot < 0 ||
-			ic->typid != INTERVALOID || (ic->scale != 0 && ic->scale != SIFT_AGG_SCALE_DATUM) ||
+			(ic->typid != INTERVALOID && ic->typid != INT4OID) ||
+			(ic->scale != 0 && ic->scale != SIFT_AGG_SCALE_DATUM) ||
 			x->dim[rdim].mode != SAGG_J_RANGE_SMALL || ic->slot >= x->dim[rdim].npay ||
-			x->dim[rdim].ptype[ic->slot] != INTERVALOID)
+			x->dim[rdim].ptype[ic->slot] != ic->typid)
 			return false;
 		iv_pay = ic->slot;
 	}
@@ -359,7 +461,10 @@ month_inv_node(const Node *n, const SiftAggCol *cols, int ncols, int date_attno)
 		const FuncExpr *f = (const FuncExpr *) n;
 		int			cidx = -1;
 
-		if (match_month_trunc(n, cols, ncols, false, NULL, NULL, &cidx) && cidx + 1 == date_attno)
+		SiftMonthUnit munit = SIFT_MUNIT_MONTH;
+
+		if (match_month_trunc(n, cols, ncols, &munit, NULL, &cidx) && cidx + 1 == date_attno &&
+			munit != SIFT_MUNIT_DAY && munit != SIFT_MUNIT_WEEK)
 			return true;
 		if ((f->funcid == F_EXTRACT_TEXT_DATE || f->funcid == F_DATE_PART_TEXT_DATE ||
 			 f->funcid == F_EXTRACT_TEXT_TIMESTAMP || f->funcid == F_DATE_PART_TEXT_TIMESTAMP ||
@@ -478,27 +583,6 @@ sift_agg_month_invariant_derive(const SiftAggSpec *spec, int derive_idx)
 }
 
 bool
-sift_agg_month_unit_dst_ok(SiftMonthUnit unit, int32 d0, int32 d1, int32 target)
-{
-	if (d0 < SIFT_DATEBIN_MONTH_DAY_MIN || d1 > SIFT_DATEBIN_MONTH_DAY_MAX ||
-		target < SIFT_DATEBIN_MONTH_DAY_MIN || target > SIFT_DATEBIN_MONTH_DAY_MAX)
-		return false;
-	if (!zone_is_utc(session_timezone))
-	{
-		const Datum udatum = CStringGetTextDatum(unit == SIFT_MUNIT_QUARTER ? "quarter" :
-												 unit == SIFT_MUNIT_YEAR ? "year" : "month");
-		const DateADT t0 = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, udatum, DirectFunctionCall1(date_timestamptz, DateADTGetDatum(d0)))));
-		const DateADT t1 = DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, udatum, DirectFunctionCall1(date_timestamptz, DateADTGetDatum(d1)))));
-		const DateADT tt = d0 == target ? t0 : DatumGetDateADT(DirectFunctionCall1(timestamptz_date, DirectFunctionCall2(timestamptz_trunc, udatum, DirectFunctionCall1(date_timestamptz, DateADTGetDatum(target)))));
-
-		pfree(DatumGetPointer(udatum));
-		if (t0 != target || t1 != target || tt != target)
-			return false;
-	}
-	return true;
-}
-
-bool
 sift_agg_ldim_keys_unique(const SiftStarDim *dim)
 {
 	if (dim->shape.nkeys == 0)
@@ -522,5 +606,17 @@ sift_agg_ldim_keys_unique(const SiftStarDim *dim)
 					return false;
 		}
 	}
+	return true;
+}
+
+bool
+sift_agg_rdim_shift_interval(const SiftStarDim *dim, int pay, uint32 row, Interval *out)
+{
+	if (sift_star_pay_null(dim, pay, row))
+		return false;
+	if (dim->shape.pcls[pay] == SSC_INT)
+		*out = (Interval) {.day = (int32) sift_star_pay_bits(dim, pay, row)};
+	else
+		memcpy(out, dim->arena + sift_star_pay_bits(dim, pay, row), sizeof(Interval));
 	return true;
 }

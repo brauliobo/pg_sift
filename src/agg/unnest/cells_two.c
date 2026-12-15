@@ -412,7 +412,7 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 				return false;
 			if (allow_month && nmonth == 0 &&
 				sift_agg_month_expr_derive(inner, k->derive - 1, rdim, &munit, &date_col, &iv_pay, &const_iv) &&
-				(iv_pay >= 0 || (!INTERVAL_NOT_FINITE(&const_iv) && const_iv.day == 0 && const_iv.time == 0)))
+				(iv_pay >= 0 || sift_agg_shift_interval_ok(&const_iv)))
 			{
 				shifted_derive_mask |= UINT32_C(1) << (k->derive - 1);
 				nmonth++;
