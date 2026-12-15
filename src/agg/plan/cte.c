@@ -326,6 +326,7 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 
 	if (w->full_join_order_needed)
 		sift_cte_tag_join_inputs(parse, w->join_origins);
+	sift_cte_move_readers(parse);
 	rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 
 	for (int pass = 0; pass < 2 && fences != NIL && (hits = sift_cte_hit_deferred_fences(rewritten, n)) != NULL; pass++)
@@ -349,6 +350,7 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 		*rewrites = sift_cte_rewrite(plan_q, w->found, w->scope_keys, w->union_collapsed);
 		if (w->full_join_order_needed)
 			sift_cte_tag_join_inputs(plan_q, w->join_origins);
+		sift_cte_move_readers(plan_q);
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(plan_q));
 		if (!partial)
 			break;
@@ -378,6 +380,7 @@ plan_postgres(SIFT_PLANNER_PARAMS)
 {
 	PlannedStmt *stmt;
 
+	sift_cte_move_readers(parse);
 	sift_enable_agg = false;
 	PG_TRY();
 	{

@@ -102,6 +102,7 @@ typedef struct ScanDiscovery
 	bool		has_cte;
 } ScanDiscovery;
 
+extern void sift_cte_move_readers(Query *q);
 extern HTAB *sift_cte_scan_memo_table(const char *name, Size key, Size entry);
 extern bool sift_cte_discover_scans(Node *n, ScanDiscovery *d);
 extern bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w);

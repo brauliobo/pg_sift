@@ -835,6 +835,7 @@ agg/plan/cte_read_window.c	loop	window_quals_status
 agg/plan/cte_read_window.c	loop*2	map_var_to_win_cols
 agg/plan/cte_rewrite.c	loop*2	sift_cte_rewrite
 agg/plan/cte_scan.c	allocate	sift_cte_scan_memo_table
+agg/plan/cte_scan.c	allocate loop	sift_cte_move_readers
 agg/plan/cte_scan.c	loop	cte_read
 agg/plan/cte_scope.c	allocate	sift_cte_dimension_candidate
 agg/plan/cte_values.c	loop	sift_cte_resolve_values_rtes

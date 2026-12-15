@@ -6,6 +6,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/memutils.h"
 
 #include "agg/agg.h"
@@ -274,4 +275,107 @@ sift_cte_reads_scannable_walker(Node *n, ScanWalk *w)
 		return r;
 	}
 	return expression_tree_walker(n, sift_cte_reads_scannable_walker, w);
+}
+
+typedef struct CteReader
+{
+	char		name[NAMEDATALEN];
+	RangeTblEntry *rte;
+	int			refs;
+} CteReader;
+
+typedef struct CteReaders
+{
+	HTAB	   *names;
+	Index		depth;
+} CteReaders;
+
+static bool
+collect_readers(Node *n, CteReaders *w)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		check_stack_depth();
+		w->depth++;
+		query_tree_walker(castNode(Query, n), collect_readers, w, QTW_EXAMINE_RTES_BEFORE);
+		w->depth--;
+	}
+	else if (IsA(n, RangeTblEntry))
+	{
+		RangeTblEntry *rte = castNode(RangeTblEntry, n);
+
+		if (rte->rtekind == RTE_CTE && rte->ctelevelsup == w->depth)
+		{
+			CteReader  *entry = hash_search(w->names, rte->ctename, HASH_FIND, NULL);
+
+			if (entry != NULL)
+			{
+				entry->rte = rte;
+				entry->refs++;
+			}
+		}
+	}
+	else
+		return expression_tree_walker(n, collect_readers, w);
+	return false;
+}
+
+/* On a private alternative only. Move readers before their dependencies so each
+ * body crosses its final number of query levels once. Recheck actual references
+ * after rewrites, as the parse-time count alone does not establish ownership. */
+void
+sift_cte_move_readers(Query *q)
+{
+	HASHCTL		ctl = {.keysize = NAMEDATALEN, .entrysize = sizeof(CteReader), .hcxt = CurrentMemoryContext};
+	CteReaders	w = {0};
+	List	   *kept = NIL;
+
+	if (q->cteList == NIL || q->commandType != CMD_SELECT || q->hasRecursive || q->hasModifyingCTE || q->hasRowSecurity || q->rowMarks != NIL)
+		return;
+	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+		CteReader  *entry;
+
+		if (cte->cterefcount != 1 || !sift_cte_inlined(cte))
+			continue;
+		if (w.names == NULL)
+			w.names = hash_create("sift CTE readers", list_length(q->cteList), &ctl, HASH_ELEM | HASH_STRINGS | HASH_CONTEXT);
+		entry = hash_search(w.names, cte->ctename, HASH_ENTER, NULL);
+		entry->refs = 0;
+	}
+	if (w.names == NULL)
+		return;
+	query_tree_walker(q, collect_readers, &w, QTW_EXAMINE_RTES_BEFORE);
+	for (int i = list_length(q->cteList) - 1; i >= 0; i--)
+	{
+		CommonTableExpr *cte = list_nth_node(CommonTableExpr, q->cteList, i);
+		CteReader  *entry = hash_search(w.names, cte->ctename, HASH_FIND, NULL);
+		RangeTblEntry *rte;
+
+		if (entry == NULL || entry->refs != 1)
+			continue;
+		rte = entry->rte;
+		if (rte->ctelevelsup > 0)
+			IncrementVarSublevelsUp(cte->ctequery, rte->ctelevelsup, 1);
+		rte->rtekind = RTE_SUBQUERY;
+		rte->subquery = castNode(Query, cte->ctequery);
+		rte->security_barrier = false;
+		rte->ctename = NULL;
+		rte->ctelevelsup = 0;
+		rte->self_reference = false;
+		rte->coltypes = rte->coltypmods = rte->colcollations = NIL;
+	}
+	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+		CteReader  *entry = hash_search(w.names, cte->ctename, HASH_FIND, NULL);
+
+		if (entry == NULL || entry->refs != 1)
+			kept = lappend(kept, cte);
+	}
+	hash_destroy(w.names);
+	list_free(q->cteList);
+	q->cteList = kept;
 }
