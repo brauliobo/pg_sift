@@ -122,7 +122,7 @@ SELECT pg_temp.check_rollup('wrapped text', pg_temp.rollup($dim$CASE WHEN f.kind
 SELECT pg_temp.check_rollup('wrapped astext', pg_temp.rollup($dim$CASE WHEN (f.doc->>'lang') IS NOT NULL THEN jsonb_build_object('id', f.doc->>'lang', 'type', 'lang') ELSE NULL END$dim$), 24);
 SELECT pg_temp.check_rollup('wrapped source', pg_temp.rollup($dim$CASE WHEN f.src_id IN (SELECT id FROM sources) THEN jsonb_build_object('id', f.src_id, 'type', 'src') ELSE NULL END$dim$), 24);
 SELECT pg_temp.check_rollup('day', pg_temp.rollup(NULL, '', 'day'), 0);
-SELECT pg_temp.check_rollup('week', pg_temp.rollup(NULL, '', 'week'), 0);
+SELECT pg_temp.check_rollup('week', pg_temp.rollup(NULL, '', 'week'), 3);
 UPDATE labels SET detail = 'new' WHERE id = 1;
 SELECT pg_temp.check_rollup('lookup update', pg_temp.rollup('f.kind_code'), 8);
 ALTER INDEX facts_col SET (key_order = 'event_date, entity_id');

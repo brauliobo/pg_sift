@@ -119,7 +119,7 @@ stock	partitions_join	scan	0.14	0.57
 stock	partitions_top	either	0.30	1.2
 stock	point_day_count	normal	1.1	4.5
 stock	point_days_ten	scan	0.55	2.2
-stock	point_days_three	either	0.91	3.6
+stock	point_days_three	either	0.34	1.4
 stock	range_only_by_month	either	0.19	0.76
 stock	rank_within_month	scan	0.17	0.70
 stock	running_total	scan	0.13	0.52
@@ -137,7 +137,7 @@ stock	search_topk_ranked	scan	0.50	2.0
 stock	select_distinct	scan	0.13	0.53
 stock	share_of_total	scan	0.13	0.54
 stock	skew_heaviest_parents	scan	0.13	0.54
-stock	skew_join_rows_read	either	0.85	3.4
+stock	skew_join_rows_read	either	0.35	1.4
 stock	skew_rarest_parents	scan	0.13	0.54
 stock	spine_derived_cells	scan	0.37	1.5
 stock	spine_dims_cross	scan	0.10	0.41
@@ -296,7 +296,7 @@ stock4t	partitions_join	scan	0.14	0.57
 stock4t	partitions_top	either	0.30	1.2
 stock4t	point_day_count	normal	1.1	4.5
 stock4t	point_days_ten	scan	0.55	2.2
-stock4t	point_days_three	either	0.91	3.6
+stock4t	point_days_three	either	0.34	1.4
 stock4t	range_only_by_month	either	0.19	0.76
 stock4t	rank_within_month	scan	0.17	0.70
 stock4t	running_total	scan	0.13	0.52
@@ -314,7 +314,7 @@ stock4t	search_topk_ranked	scan	0.50	2.0
 stock4t	select_distinct	scan	0.13	0.53
 stock4t	share_of_total	scan	0.13	0.54
 stock4t	skew_heaviest_parents	scan	0.13	0.54
-stock4t	skew_join_rows_read	either	0.85	3.4
+stock4t	skew_join_rows_read	either	0.35	1.4
 stock4t	skew_rarest_parents	scan	0.13	0.54
 stock4t	spine_derived_cells	scan	0.37	1.5
 stock4t	spine_dims_cross	scan	0.10	0.41
@@ -1479,7 +1479,7 @@ tuned	share_of_total	scan	0.037	0.15
 tuned	skew_heaviest_parents	scan	0.077	0.31
 tuned	skew_join_rows_read	either	0.25	1.0
 tuned	skew_rarest_parents	either	0.066	0.27
-tuned	spine_derived_cells	scan	0.15	0.61
+tuned	spine_derived_cells	scan	0.30	1.2
 tuned	spine_dims_cross	scan	0.084	0.33
 tuned	spine_expression_key	scan	0.035	0.14
 tuned	spine_range_join	either	-	-

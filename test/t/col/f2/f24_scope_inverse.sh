@@ -90,7 +90,8 @@ CROSS JOIN LATERAL (
 ) g
 CROSS JOIN LATERAL sift._test_f2_compact('facts_base', part.part_id, part.key_lo, g.ids) c;
 
-VACUUM (FREEZE, ANALYZE) facts, dim_pairs, dim_entities;
+VACUUM (FREEZE, ANALYZE) dim_pairs, dim_entities;
+ANALYZE facts;
 
 CREATE INDEX facts_scope ON facts USING sift_scope (member_id, event_day)
 WITH (base = 'facts_base',

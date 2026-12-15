@@ -264,7 +264,9 @@ dim_price(const PlannerInfo *root, const Path *child, bool keyed, Index fact_rel
 		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;
 	if (ip != NULL && whole_index_only(ip))
 		return cached_index_cost(child, child->rows, 1);
-	if (child->pathtype != T_SeqScan)
+	if (child->pathtype != T_SeqScan &&
+		!(child->pathtype == T_IndexOnlyScan && child->param_info == NULL && IsA(child, IndexPath) &&
+		  sift_agg_index_owned(((const IndexPath *) child)->indexinfo)))
 		return child->total_cost;
 	if (fact != NULL &&
 		((fact->pages > 0 && (double) rel->pages > (double) fact->pages * 2.0 &&
@@ -272,6 +274,8 @@ dim_price(const PlannerInfo *root, const Path *child, bool keyed, Index fact_rel
 		 (fact->tuples > 0 && (rel->tuples > fact->tuples * 2.0 ||
 							   (rel->tuples > fact->tuples && rel_scannable(root, rel))))))
 		return child->total_cost;
+	if (child->pathtype != T_SeqScan)
+		return Min(child->total_cost, sift_agg_rel_read_cost(rel));
 	{
 		const double div = child->parallel_workers > 0 ? sift_agg_par_participants(child->parallel_workers) : 1.0;
 		const Cost	cpu = (cpu_tuple_cost + rel->baserestrictcost.per_tuple) * rel->tuples / div;

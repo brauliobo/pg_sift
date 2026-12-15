@@ -747,10 +747,9 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 	{
 		const SiftPreaggCubeDesc *cd = &pp->cube[k];
 		const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
-
 		if (st.bytes == 0)
 			continue;
-		const double part_rows = (double) Max(pp->hdr.ngranules, 1u) * (double) sift_f2_granule_rows();
+		const double ng = Max((double) pp->hdr.ngranules, 1.0), gran_rows = (double) sift_f2_granule_rows();
 		TwoPartBind cand = {.pp = pp,.derived = derived,.stored = stored,.record = record,.eb = eb,.pbind = {.implied = implied}};
 		int			nf_covered = 0, fb = 0;
 
@@ -765,16 +764,15 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &fb) || !two_preagg_bind_jexpr_part(ctx, o, cd, &cand, &fb))
 			continue;
 		cand.score = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
-			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
-			.uncovered_rows = st.bytes == 0 ? part_rows * 1e6 :
-				(double) sift_preagg_cube_skipped_grans(stored != NULL ? stored->index : o->rel, pp, k) * (double) sift_f2_granule_rows(),
-			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, part_rows),
+			.cube_bytes = (double) st.bytes / ng, .est_cells = st.est_cells / ng,
+			.uncovered_rows = ((double) sift_preagg_cube_skipped_grans(stored != NULL ? stored->index : o->rel, pp, k) / ng) * gran_rows,
+			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows),
 			.cell_size = st.cell_size, .ndims = st.ndims
 		});
 		if ((!derived && cand.score >= pb->score) || !bind_aggs(ctx, o, dict, cd, &cand))
 			continue;
 		schema_ok = true;
-		cand.score += sift_preagg_fallback_work(0, false, sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs), part_rows);
+		cand.score += sift_preagg_fallback_work(0, false, sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs), gran_rows);
 		if ((!derived && cand.score >= pb->score) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
 			continue;
 		cand.usable = true;

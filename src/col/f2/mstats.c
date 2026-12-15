@@ -8,7 +8,7 @@
 
 #include "col/f2/mstats.h"
 
-#define SS_CAP			32		/* Space-Saving slots during build */
+#define SS_CAP			64		/* Space-Saving slots during build */
 #define HIST_SAMPLE_CAP	256		/* reservoir sample cap per ordered int column */
 
 static inline uint64
@@ -300,6 +300,7 @@ typedef struct SsSlot
 {
 	uint64		val;
 	uint64		count;
+	uint64		err;
 } SsSlot;
 
 typedef struct MColAcc
@@ -395,10 +396,12 @@ ss_add(MColAcc *a, uint64 val, uint64 repeat)
 	{
 		a->ss[a->n_ss].val = val;
 		a->ss[a->n_ss].count = repeat;
+		a->ss[a->n_ss].err = 0;
 		a->n_ss++;
 	}
 	else
 	{
+		a->ss[min_idx].err = a->ss[min_idx].count;
 		a->ss[min_idx].val = val;
 		a->ss[min_idx].count += repeat;
 	}
@@ -591,14 +594,29 @@ sift_mstats_finish(SiftMStatsBuilder *b, uint32 ngranules, uint64 total_rows, ui
 		if (a->n_ss > 0 && a->nonnull > 0)
 		{
 			SiftMStatsMcv tmp[SS_CAP];
+			int			n_cand = 0;
 			int			keep = 0;
 
 			for (int i = 0; i < a->n_ss; i++)
-				tmp[i] = (SiftMStatsMcv) {.val_or_hash = a->ss[i].val,.count = a->ss[i].count};
-			sort_mcvs_desc(tmp, a->n_ss);
-			keep = Min(a->n_ss, SIFT_MSTATS_MCV_MAX);
-			while (keep > 0 && a->n_ss > SIFT_MSTATS_MCV_MAX && tmp[keep - 1].count <= 1)
-				keep--;
+			{
+				const uint64 guar = a->ss[i].count > a->ss[i].err ? a->ss[i].count - a->ss[i].err : 0;
+
+				/*
+				 * Drop eviction-noise slots when Space-Saving overflowed: only emit
+				 * entries whose guaranteed lower bound (count - err) is a real heavy
+				 * hitter, using guar so sum(mcv) never exceeds nonnull.
+				 */
+				if (a->ss[i].err > 0 && (guar <= 1 || guar * 2 < a->ss[i].count))
+					continue;
+				tmp[n_cand++] = (SiftMStatsMcv) {.val_or_hash = a->ss[i].val,.count = a->ss[i].err > 0 ? guar : a->ss[i].count};
+			}
+			if (n_cand > 0)
+			{
+				sort_mcvs_desc(tmp, n_cand);
+				keep = Min(n_cand, SIFT_MSTATS_MCV_MAX);
+				while (keep > 0 && a->n_ss > SIFT_MSTATS_MCV_MAX && tmp[keep - 1].count <= 1)
+					keep--;
+			}
 			if (keep > 0)
 			{
 				mc->flags |= SIFT_MCOL_HAS_MCV;

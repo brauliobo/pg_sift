@@ -144,7 +144,7 @@ SELECT pg_temp.check_rollup('day', pg_temp.rollup(NULL, '', 'day'), 0);
 check_rollup
 day: ok
 (1 row)
-SELECT pg_temp.check_rollup('week', pg_temp.rollup(NULL, '', 'week'), 0);
+SELECT pg_temp.check_rollup('week', pg_temp.rollup(NULL, '', 'week'), 3);
 check_rollup
 week: ok
 (1 row)

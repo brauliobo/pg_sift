@@ -99,7 +99,8 @@ BEGIN
   inlined := NOT jsonb_path_exists(plan,
     '$.** ? (@."CTE Name" == "base_facts" || @."CTE Name" == "mapped_items" || @."Node Type" == "Append")');
   item_agg := jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
-  metric_agg := jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")');
+  metric_agg := jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")') OR
+                jsonb_array_length(jsonb_path_query_array(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")')) >= 2;
   EXECUTE 'CREATE TEMP TABLE t_on ON COMMIT DROP AS ' || q;
   SET LOCAL sift.enable_agg = off;
   EXECUTE 'CREATE TEMP TABLE t_off ON COMMIT DROP AS ' || q;

@@ -47,7 +47,7 @@ SELECT stat('units_preagg') = 0 AS not_from_preagg, stat('rows_decoded') > 0 AS 
 SELECT sift.stats_reset();
 SELECT count(*) FROM (SELECT grp, count(*) FROM ev GROUP BY grp) a, (SELECT grp, sum(amount) FROM ev GROUP BY grp) b WHERE a.grp = b.grp;
 SELECT grp, count(*) FROM ev GROUP BY grp ORDER BY grp LIMIT 1;
-SELECT stat('scans') AS scans, stat('units') >= 2 AS units;
+SELECT stat('scans') AS scans, stat('units') + stat('units_preagg') >= 2 AS units;
 SELECT sift.stats_reset();
 SELECT count(*) FILTER (WHERE value <> 0) AS nonzero, count(*) AS counters FROM sift.stats(local => true);
 

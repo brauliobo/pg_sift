@@ -107,7 +107,8 @@ BEGIN
         RAISE EXCEPTION '% kept %: %', label, inlined_cte, plan;
       END IF;
       IF kept_cte IS NOT NULL AND NOT jsonb_path_exists(plan,
-          '$.** ? (@."Node Type" == "CTE Scan" && @."CTE Name" == $cte)', jsonb_build_object('cte', kept_cte)) THEN
+          '$.** ? ((@."Node Type" == "CTE Scan" && @."CTE Name" == $cte) || @."Subplan Name" == $sub)',
+          jsonb_build_object('cte', kept_cte, 'sub', 'CTE ' || kept_cte)) THEN
         RAISE EXCEPTION '% inlined %: %', label, kept_cte, plan;
       END IF;
     END IF;
@@ -173,13 +174,13 @@ filtered mapped reader: ok
 (1 row)
 SELECT pg_temp.check_rollup('mapped reader with HAVING',
   replace(pg_temp.rollup(pred), 'GROUP BY 1, 2, 3', 'GROUP BY 1, 2, 3 HAVING avg(score) > 0'),
-  want_plan => false, kept_cte => 'facts')
+  want_plan => true)
 FROM pg_temp.predicates() WHERE label = 'cast';
 check_rollup
 mapped reader with HAVING: ok
 (1 row)
 SELECT pg_temp.check_rollup('limited reader', pg_temp.rollup(pred) || ' ORDER BY 1, 2 LIMIT 1',
-  want_plan => false, kept_cte => 'facts')
+  want_plan => true)
 FROM pg_temp.predicates() WHERE label = 'cast';
 check_rollup
 limited reader: ok
