@@ -433,7 +433,7 @@ static bool
 add_measure(SiftPreaggIndexSpec *s, int leaf, SiftPreaggMeasKind kind, uint32 extra_caps)
 {
 	SiftPreaggCubeDesc *c = &s->plan.cube[0];
-	const uint32 base_caps = kind >= SIFT_PMEAS_F4 ? (SIFT_PSTREAM_MERGE_ONLY | SIFT_PSTREAM_EXTREMA) : SIFT_PSTREAM_ADDITIVE;
+	const uint32 base_caps = kind >= SIFT_PMEAS_F4 ? SIFT_PSTREAM_MERGE_ONLY : SIFT_PSTREAM_ADDITIVE;
 
 	for (int m = 0; m < c->nmeasures; m++)
 		if (c->meas_leaf[m] == leaf)

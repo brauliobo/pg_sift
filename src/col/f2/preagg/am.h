@@ -92,6 +92,7 @@ typedef struct SiftPreaggCorrFilter
 	uint32		out_base;
 	bool		apply_dv;
 	bool		apply_cd;
+	bool		reject_dv;
 } SiftPreaggCorrFilter;
 struct SiftTransformPreaggCorrs;
 extern bool sift_preagg_apply_corrections(Relation index, const SiftPreaggIndexSpec *spec,

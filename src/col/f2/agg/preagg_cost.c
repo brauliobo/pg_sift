@@ -283,6 +283,7 @@ typedef struct PreaggCubeStatsCache
 	uint64		cube_bytes[SIFT_PREAGG_MAX_CUBES];
 	double		cube_cells[SIFT_PREAGG_MAX_CUBES];
 	uint64		total_cube_bytes;
+	uint64		sample_part_bytes;
 	bool		valid;
 } PreaggCubeStatsCache;
 
@@ -390,6 +391,7 @@ sample_cube_stats(Relation index, const SiftColMetaPageData *meta, const SiftDer
 				out->cube_cells[k] = st.est_cells;
 				out->total_cube_bytes += st.bytes;
 			}
+			out->sample_part_bytes = sample.part.nbytes;
 			out->valid = true;
 		}
 	}
@@ -637,12 +639,12 @@ scale_cube_stats(const PreaggCostMemo *facts, const SiftPreaggIndexSpec *definit
 
 		if (have)
 		{
-			const double share = (double) facts->cube_stats.cube_bytes[k] / (double) facts->cube_stats.total_cube_bytes;
+			const double part_scale = facts->cube_stats.sample_part_bytes > 0
+				? Max((double) facts->bytes / (double) facts->cube_stats.sample_part_bytes, 1.0)
+				: (double) facts->bytes / (double) facts->cube_stats.total_cube_bytes;
 
-			bytes = (double) facts->bytes * share * sel;
-			cells = facts->cube_stats.cube_bytes[k] > 0
-				? facts->cube_stats.cube_cells[k] * (bytes / (double) facts->cube_stats.cube_bytes[k])
-				: 0.0;
+			bytes = (double) facts->cube_stats.cube_bytes[k] * part_scale * sel;
+			cells = facts->cube_stats.cube_cells[k] * part_scale * sel;
 		}
 		else
 		{

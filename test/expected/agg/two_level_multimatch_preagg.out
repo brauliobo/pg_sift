@@ -226,14 +226,14 @@ ungrouped dimension: ok
 BEGIN;
 INSERT INTO t_groups VALUES (3, NULL);
 SELECT pg_temp.check_rollup('duplicate null group membership',
-  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 0);
+  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 3);
 check_rollup
 duplicate null group membership: ok
 (1 row)
 ROLLBACK;
 INSERT INTO t_groups VALUES (1, 10);
 SELECT pg_temp.check_rollup('duplicate group membership',
-  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 0);
+  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 3);
 check_rollup
 duplicate group membership: ok
 (1 row)

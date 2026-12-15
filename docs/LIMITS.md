@@ -230,7 +230,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 ## Resource declarations
 
-Schema 1, `e37690df4eb1293ac7b498b1f70744c7ae2d9189c1975b2979e7a5affeb53a21`.
+Schema 1, `caf52697d09b5e186cb8151e08bfa960d9d71eb4fcf1e18184df972de77632e8`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -706,9 +706,9 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.derived.stream` | `derived_dir_write.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir.c@sift_derived_dir_write` | `col_derived/stream` |
 | `col.derived.stream` | `build_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@build_parts` | `col_derived/stream` |
 | `col.derived.stream` | `source_record.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/refresh.c@source_record` | `col_derived/stream` |
-| `col.derived.stream` | `global_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@global_merge` | `col_derived/stream` |
-| `col.derived.stream` | `merge_opened_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@merge_opened_parts_ex` | `col_derived/stream` |
-| `col.derived.stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@read_run` | `col_derived/stream` |
+| `col.derived.stream` | `global_merge.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@sift_preagg_contrib_tree_build` | `col_derived/stream` |
+| `col.derived.stream` | `merge_opened_parts.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@build_contrib_node` | `col_derived/stream` |
+| `col.derived.stream` | `read_run.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/contrib_tree.c@build_contrib_node` | `col_derived/stream` |
 | `col.derived.stream` | `preagg_index_finish.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_index.c@sift_preagg_index_finish` | `col_derived/stream` |
 | `col.derived.stream` | `read_ledger.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger.c@read_ledger` | `col_derived/stream` |
 | `col.derived.v3` | `cursor_leaf_bsearch.visits` | `count` | `observed` | `—` | `report` | `col/f2/derived/ledger_dir_int.h@sift_derived_cursor_leaf_bsearch` | `col_derived/v3` |
@@ -795,8 +795,8 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `core.cache.point` | `amcostestimate.visits` | `count` | `observed` | `—` | `report` | `col/f2/cost.c@sift_f2_amcostestimate` | `core_cache/point` |
 | `core.cache.point` | `granule_idle.visits` | `count` | `observed` | `—` | `report` | `table/f2/gcache.c@granule_idle` | `core_cache/point` |
 | `col.preagg.compact_merge` | `interleave_side.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid.c@interleave_side` | `col_preagg/compact_merge` |
-| `col.preagg.compact_merge` | `serialize_dict_enc.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid_lookup.c@serialize_dict_enc` | `col_preagg/compact_merge` |
-| `col.preagg.compact_merge` | `derived_list_assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/hybrid_lookup.c@sift_derived_list_assemble` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `serialize_dict_enc.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build` | `col_preagg/compact_merge` |
+| `col.preagg.compact_merge` | `derived_list_assemble.visits` | `count` | `observed` | `—` | `report` | `col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `assemble_lineage.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_log.c@write_event_part` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `code_map_is_identity.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@code_map_identity` | `col_preagg/compact_merge` |
 | `col.preagg.compact_merge` | `folded_bloom_and_watermark.visits` | `count` | `observed` | `—` | `report` | `col/f2/compact/transform_draft.c@sift_transform_folded_bloom_cut` | `col_preagg/compact_merge` |

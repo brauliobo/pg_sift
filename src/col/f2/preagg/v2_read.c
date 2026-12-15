@@ -230,7 +230,7 @@ borrow_cell_span(SiftPreaggRead *r, MemoryContext read_cx, Size mlen, SiftPreagg
 
 		sift_preagg_span_unref(r->cell_span);
 		r->cell_span = MemoryContextAlloc(read_cx, offsetof(SiftPreaggSpan, data) + cap);
-		r->cell_span->refs = 1; r->cell_span->cap = cap; r->cell_used = 0;
+		r->cell_span->refs = 1; r->cell_span->cap = cap; r->cell_span->owned = NULL; r->cell_used = 0;
 	}
 	dst = r->cell_span->data + r->cell_used;
 	r->cell_used += aligned; *span_out = r->cell_span;
@@ -269,6 +269,17 @@ unpack_cells_into(const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPr
 }
 
 static void
+ensure_granule_dir(Relation rel, const SiftPreaggPart *pp, const SiftPreaggCubeDesc *cd, SiftPreaggRead *r)
+{
+	if (r->dir != NULL)
+		return;
+	Size		bytes = ((Size) pp->hdr.ngranules + 1) * sizeof(uint32);
+	r->dir = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
+	preagg_read(rel, pp, cd->gran_dir_off, bytes, r->dir);
+	check_granule_dir(rel, pp->part, cd, pp->wire_layout, r->dir, pp->hdr.ngranules, pp->sec_len);
+}
+
+static void
 preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 					  bool borrow, const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
 {
@@ -280,21 +291,12 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 	uint64		from, to, wlen, mlen;
 
 	SIFT_INVARIANT(cube >= 0 && cube < pp->hdr.ncubes, "preagg cube %d of %d", cube, pp->hdr.ncubes);
-	cd = &pp->cube[cube];
-	r = &pp->read[cube];
-	wsize = sift_pag_layout_wire_cell_size(cd, layout);
-	csize = sift_pag_cell_size(cd);
+	cd = &pp->cube[cube]; r = &pp->read[cube];
+	wsize = sift_pag_layout_wire_cell_size(cd, layout); csize = sift_pag_cell_size(cd);
 	if (g >= pp->hdr.ngranules)
 		CORRUPT(rel, pp->part, "a granule number");
 	*out = (SiftPreaggGran) {.granule = g,.rel = rel,.pp = pp,.cx = CurrentMemoryContext};
-	if (r->dir == NULL)
-	{
-		Size		bytes = ((Size) pp->hdr.ngranules + 1) * sizeof(uint32);
-
-		r->dir = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
-		preagg_read(rel, pp, cd->gran_dir_off, bytes, r->dir);
-		check_granule_dir(rel, pp->part, cd, layout, r->dir, pp->hdr.ngranules, pp->sec_len);
-	}
+	ensure_granule_dir(rel, pp, cd, r);
 	sift_pag_layout_gran_wire_range(cd, layout, r->dir, g, &from, &to);
 	wlen = to - from;
 	out->ncells = !byte_dir ? r->dir[g + 1] - r->dir[g] : 0;
@@ -330,6 +332,7 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 			r->span = MemoryContextAlloc(GetMemoryChunkContext(pp->read), offsetof(SiftPreaggSpan, data) + PREAGG_SPAN_BYTES);
 			r->span->refs = 1;
 			r->span->cap = PREAGG_SPAN_BYTES;
+			r->span->owned = NULL;
 		}
 		for (uint32 j = g + 2; j <= pp->hdr.ngranules; j++)
 		{
@@ -347,24 +350,27 @@ preagg_gran_read_impl(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		CORRUPT(rel, pp->part, "the cells of a granule");
 }
 
-void
-sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
+uint32
+sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube)
 {
-	preagg_gran_read_impl(rel, pp, cube, g, false, NULL, out);
+	const SiftPreaggCubeDesc *cd = &pp->cube[cube];
+	SiftPreaggRead *r = &pp->read[cube];
+	uint32		skipped = 0;
+
+	ensure_granule_dir(rel, pp, cd, r);
+	for (uint32 g = 0; g < pp->hdr.ngranules; g++)
+		if (r->dir[g + 1] == r->dir[g])
+			skipped++;
+	return skipped;
 }
 
-void
-sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
-{
-	preagg_gran_read_impl(rel, pp, cube, g, true, NULL, out);
-}
-
-void
-sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
-								const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
-{
-	preagg_gran_read_impl(rel, pp, cube, g, true, spec, out);
-}
+void sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
+{ preagg_gran_read_impl(rel, pp, cube, g, false, NULL, out); }
+void sift_preagg_gran_read_view(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
+{ preagg_gran_read_impl(rel, pp, cube, g, true, NULL, out); }
+void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
+									 const SiftPreaggReadSpec *spec, SiftPreaggGran *out)
+{ preagg_gran_read_impl(rel, pp, cube, g, true, spec, out); }
 
 uint8 *
 sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len)
@@ -380,11 +386,8 @@ sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, u
 	return out;
 }
 
-uint8 *
-sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref)
-{
-	return sift_preagg_dist_span_read(rel, pp, ref->off, ref->len);
-}
+uint8 *sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref)
+{ return sift_preagg_dist_span_read(rel, pp, ref->off, ref->len); }
 
 uint8 *
 sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref)

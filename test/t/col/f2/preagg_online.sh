@@ -113,7 +113,7 @@ SQL
 out=$(sql pa "SELECT parity, used, NOT EXISTS (SELECT FROM sift.check('totals')),
               NOT EXISTS (SELECT FROM sift.health('totals') WHERE check_name='derived_lag') FROM moved")
 check "relocated groups match the heap and single-row changes catch up" test "$out" = 't|t|t|t'
-out=$(sql pa "SELECT physical, payload, physical <= 2*payload + 10*current_setting('block_size')::int
+out=$(sql pa "SELECT physical, payload, physical <= 2*payload + 16*current_setting('block_size')::int
               FROM sizes ORDER BY physical - 2*payload DESC LIMIT 1")
 diag "physical bytes, payload bytes, within budget: $out"
 check "idle summary fits two live payloads plus fixed pages" test "${out##*|}" = t

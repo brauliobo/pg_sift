@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs row buffers and decode allocations hold one base granule */
 #include "postgres.h"
+#include "core/bounds.h"
 #include "miscadmin.h"
 
 #include "col/f2/lookup/cache.h"
@@ -287,6 +288,8 @@ sift_merge_lookup_part_build(Relation heap, Relation index, const SiftDerivedBas
 		return false;
 	}
 	sift_derived_list_set_deps_out(lookup, &sec[1], NULL, &deps_refs);
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, derived_list_assemble_visits, count));
+	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, serialize_dict_enc_visits, count));
 	sec[0].data = sift_derived_list_finish(lookup, ng, NULL, &sec[0].len);
 	if (sec[0].data == NULL)
 	{

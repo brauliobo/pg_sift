@@ -225,7 +225,6 @@ done:
 static bool
 serialize_dict_enc(SiftPartBuf *out, const SiftDictEnc *d)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, serialize_dict_enc_visits, count));
 	const uint32 count = d != NULL ? d->n : 0;
 	uint32		off = 0;
 
@@ -248,7 +247,6 @@ bool
 sift_derived_list_assemble(SiftDerivedListHdr hdr, const char *where, SiftDictEnc *const *derived_dicts,
 						   const void *pa, uint64 pa_len, SiftSecInput *sec_out)
 {
-	sift_phase_visit(sift_resource_id(col_preagg_compact_merge, derived_list_assemble_visits, count));
 	SiftPartBuf buf = {0};
 
 	hdr.where_str_off = hdr.where_str_len = 0;

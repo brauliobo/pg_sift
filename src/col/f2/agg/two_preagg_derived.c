@@ -747,7 +747,10 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 	{
 		const SiftPreaggCubeDesc *cd = &pp->cube[k];
 		const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(pp, k);
-		const double gran_rows = (double) sift_f2_granule_rows();
+
+		if (st.bytes == 0)
+			continue;
+		const double part_rows = (double) Max(pp->hdr.ngranules, 1u) * (double) sift_f2_granule_rows();
 		TwoPartBind cand = {.pp = pp,.derived = derived,.stored = stored,.record = record,.eb = eb,.pbind = {.implied = implied}};
 		int			nf_covered = 0, fb = 0;
 
@@ -763,14 +766,15 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftF2GranOffer *d
 			continue;
 		cand.score = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
-			.uncovered_rows = st.bytes == 0 ? gran_rows * 1e6 : 0.0,
-			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows),
+			.uncovered_rows = st.bytes == 0 ? part_rows * 1e6 :
+				(double) sift_preagg_cube_skipped_grans(stored != NULL ? stored->index : o->rel, pp, k) * (double) sift_f2_granule_rows(),
+			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, part_rows),
 			.cell_size = st.cell_size, .ndims = st.ndims
 		});
 		if ((!derived && cand.score >= pb->score) || !bind_aggs(ctx, o, dict, cd, &cand))
 			continue;
 		schema_ok = true;
-		cand.score += sift_preagg_fallback_work(0, false, sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs), gran_rows);
+		cand.score += sift_preagg_fallback_work(0, false, sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs), part_rows);
 		if ((!derived && cand.score >= pb->score) || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict, derived))
 			continue;
 		cand.usable = true;
@@ -927,20 +931,16 @@ bind_payload(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, SiftPreaggStored *stor
 		}
 		if (pb->usable || ctx->derived_cubes != NULL || (schema_incompat != NULL && *schema_incompat))
 			sift_preagg_bind_save_layout(&ctx->layout, pp);
-		else
-			ctx->layout.ncubes = 0;
+		else ctx->layout.ncubes = 0;
 		ctx->dict_gen = dict_gen;
 		ctx->layout_mapped = derived != NULL;
-		if (derived != NULL)
-			memcpy(ctx->layout_outputs, derived->hdr.out_attnum, sizeof(ctx->layout_outputs));
+		if (derived != NULL) memcpy(ctx->layout_outputs, derived->hdr.out_attnum, sizeof(ctx->layout_outputs));
 		MemoryContextSwitchTo(old);
 	}
-	if (ctx->derived_cubes != NULL)
-		*pb = *ctx->derived_cubes;
+	if (ctx->derived_cubes != NULL) *pb = *ctx->derived_cubes;
 	else if (derived != NULL)
 	{
-		sift_derived_list_unlock(derived);
-		sift_derived_list_close(derived);
+		sift_derived_list_unlock(derived); sift_derived_list_close(derived);
 		pp = NULL;
 	}
 	pb->pp = pp;

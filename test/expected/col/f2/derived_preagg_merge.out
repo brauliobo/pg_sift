@@ -473,7 +473,7 @@ t
 (1 row)
 SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 rows|base_rows_rescanned
-256|64
+256|0
 (1 row)
 SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'lookup_q'), '$.**."Pre-Aggregated Granules"') #>> '{}')::int AS granules_after_refresh,
        pg_temp.churn_parity(:'lookup_q') AS parity;
@@ -488,7 +488,7 @@ t
 (1 row)
 SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 rows|base_rows_rescanned
-256|64
+256|0
 (1 row)
 SELECT pg_temp.churn_parity(:'lookup_q') AS entity_update_parity;
 entity_update_parity
@@ -527,7 +527,7 @@ t
 (1 row)
 SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 rows|base_rows_rescanned
-512|64
+512|0
 (1 row)
 SELECT (jsonb_path_query_first(pg_temp.derived_plan(:'lookup_q'), '$.**."Pre-Aggregated Granules"') #>> '{}')::int AS granules_after_refresh,
        pg_temp.churn_parity(:'lookup_q') AS parity;
@@ -542,7 +542,7 @@ t
 (1 row)
 SELECT :n AS rows, value AS base_rows_rescanned FROM sift.stats(local => true) WHERE name = 'base_rows_rescanned';
 rows|base_rows_rescanned
-512|64
+512|0
 (1 row)
 SELECT pg_temp.churn_parity(:'lookup_q') AS entity_update_parity;
 entity_update_parity

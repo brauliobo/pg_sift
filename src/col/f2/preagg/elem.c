@@ -18,9 +18,9 @@
 static bool
 map_measure(const SiftColIn *c, SiftPreaggMeasKind *kind)
 {
-	if (c->key_leaf || c->astext || c->hint != SIFT_CHINT_AUTO || c->promo != NULL)
+	if (c->key_leaf || c->astext || (c->hint != SIFT_CHINT_AUTO && c->hint != SIFT_CHINT_F4) || c->promo != NULL)
 		return false;
-	*kind = c->kind == SIFT_CELL_F8 ? SIFT_PMEAS_F8 : SIFT_PMEAS_INT64;
+	*kind = c->kind == SIFT_CELL_F8 ? (c->hint == SIFT_CHINT_F4 ? SIFT_PMEAS_F4 : SIFT_PMEAS_F8) : SIFT_PMEAS_INT64;
 	return c->kind == SIFT_CELL_F8 || c->kind == SIFT_CELL_INT;
 }
 

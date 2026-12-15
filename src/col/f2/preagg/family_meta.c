@@ -196,7 +196,7 @@ sift_preagg_family_meta_serialize(const void *pag_sec, uint64 pag_len,
 			uint32		last_val = 0;
 
 			memcpy(&last_val, raw + cd.gran_dir_off + (uint64) hdr.ngranules * sizeof(uint32), sizeof(uint32));
-			if (layout == SIFT_PAG_WIRE_COMPACT)
+			if (sift_pag_layout_is_byte_dir(layout))
 			{
 				cells_bytes = last_val;
 				cell_count = last_val / Max((uint32) sift_pag_cell_size(&cd), 1u);

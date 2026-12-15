@@ -239,14 +239,14 @@ corr_matches_filter(const SiftTransformCorrection *c, const SiftPreaggCorrFilter
 	return true;
 }
 
-static bool
-corr_matches_any_filter(const SiftTransformCorrection *c, const SiftPreaggCorrFilter *filters,
-						int nfilters, uint32 g, bool by_granule)
+static int
+corr_match_any_filter(const SiftTransformCorrection *c, const SiftPreaggCorrFilter *filters,
+					  int nfilters, uint32 g, bool by_granule)
 {
 	for (int fi = 0; fi < nfilters; fi++)
 		if (corr_matches_filter(c, &filters[fi], g, by_granule))
-			return true;
-	return false;
+			return (filters[fi].reject_dv && (c->flags & SIFT_XFORM_CORR_F_DV) != 0) ? -1 : 1;
+	return 0;
 }
 
 static uint32
@@ -299,9 +299,11 @@ apply_corr_granule(Relation index, const SiftPreaggPart *pp, int k, uint32 g,
 
 		if (c->kind != SIFT_XFORM_CORR_PREAGG_SUB && c->kind != SIFT_XFORM_CORR_PREAGG_ADD)
 			continue;
-		if (!corr_matches_any_filter(c, filters, nfilters, g, by_granule))
+		int			m = corr_match_any_filter(c, filters, nfilters, g, by_granule);
+
+		if (m == 0)
 			continue;
-		if (!apply_one_row(cd, dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
+		if (m < 0 || !apply_one_row(cd, dicts, ncols, &cb, c, corrs->payload, corrs->payload_bytes))
 		{
 			ok = false;
 			break;

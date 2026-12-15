@@ -80,11 +80,11 @@ sift_preagg_physical_cost(const SiftPreaggCostInput *in)
 }
 
 static inline double
-sift_preagg_fallback_work(int uncovered_nf_preds, bool elem_only, int extra_checks, double gran_rows)
+sift_preagg_fallback_work(int uncovered_nf_preds, bool elem_only, int extra_checks, double part_rows)
 {
-	return (double) uncovered_nf_preds * (gran_rows * 0.25) +
-		(elem_only ? gran_rows * 0.5 : 0.0) +
-		(double) extra_checks * (gran_rows * 0.002);
+	return (double) uncovered_nf_preds * (part_rows * 0.5) +
+		(elem_only ? part_rows * 0.5 : 0.0) +
+		(double) extra_checks * (part_rows * 0.1);
 }
 
 #endif

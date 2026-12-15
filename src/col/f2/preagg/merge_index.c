@@ -46,10 +46,7 @@ union_dictionary(Relation index, int leaf, PreaggMergeInput *inputs, int n, bool
 	for (int p = 0; p < n; p++) parts[p] = inputs[p].part;
 	if (!sift_preagg_union_part_dicts(index, leaf, parts, n, image, out, codes)) return false;
 	if (*out != NULL)
-	{
-		sift_stat_add(SIFT_STAT_PREAGG_DICT_MERGE_VALUES, (*out)->nrows);
 		for (int p = 0; p < n; p++) inputs[p].codes[leaf] = codes[p];
-	}
 	return true;
 }
 
@@ -61,7 +58,6 @@ merge_opened_parts_ex(Relation index, const SiftDerivedBase *base, const SiftPar
 					  const SiftPreaggCorrFilter *corr_filters, int ncorr_filters,
 					  SiftDerivedRecord *out, SiftDerivedBuild *build, SiftSpool *runs)
 {
-	sift_phase_visit(sift_resource_id(col_derived_stream, merge_opened_parts_visits, count));
 	int         ncols = spec->plan.ncols;
 	PreaggMergeInput *inputs = palloc_array(PreaggMergeInput, n);
 	SiftPreaggMergePart *parts = palloc_array(SiftPreaggMergePart, n);
@@ -356,7 +352,8 @@ rewrite_granule_run(Relation index, const SiftDerivedBase *base, const SiftPreag
 	{
 		SiftPreaggCorrFilter flt = {
 			.src_gen = run->src_gen, .gran_lo = run->src_gran, .gran_hi = run->src_gran + run->span,
-			.out_base = 0, .apply_dv = run->apply_dv, .apply_cd = run->apply_cd
+			.out_base = 0, .apply_dv = run->apply_dv, .apply_cd = run->apply_cd,
+			.reject_dv = run->apply_dv && (run->rec.link.flags & SIFT_DERIVED_BATCH_CD) != 0
 		};
 		void	   *corr_pa = NULL;
 		uint64		corr_len = 0;
@@ -586,6 +583,13 @@ relink_granules(Relation heap, Relation index, const SiftDerivedBase *base, cons
 		dir = sift_part_granule_dir(base->rel, base_part);
 	for (int i = 0; i < nruns; i++)
 	{
+		if (!runs[i].dirty && runs[i].needs_rewrite &&
+			!rewrite_granule_run(index, base, spec, desc, base_part, dir, lin, previous, corrs, &runs[i], build))
+		{
+			if (!runs[i].needs_corr)
+				return false;
+			runs[i].dirty = true;
+		}
 		if (runs[i].dirty)
 		{
 			const uint64 saved_cap = build->scan_cap;
@@ -595,12 +599,7 @@ relink_granules(Relation heap, Relation index, const SiftDerivedBase *base, cons
 									runs[i].out_gran, runs[i].out_gran + runs[i].span, build, NULL);
 			build->scan_cap = saved_cap;
 		}
-		else if (runs[i].needs_rewrite)
-		{
-			if (!rewrite_granule_run(index, base, spec, desc, base_part, dir, lin, previous, corrs, &runs[i], build))
-				return false;
-		}
-		else
+		else if (!runs[i].needs_rewrite)
 		{
 			SiftDerivedRecord r = runs[i].rec;
 
@@ -703,7 +702,8 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 				sift_transform_preagg_corrs_free(&corrs);
 				return false;
 			}
-			filters[i] = (SiftPreaggCorrFilter) {.src_gen = s->src_gen, .apply_dv = dv_miss, .apply_cd = cd_miss};
+			filters[i] = (SiftPreaggCorrFilter) {.src_gen = s->src_gen, .apply_dv = dv_miss, .apply_cd = cd_miss,
+				.reject_dv = dv_miss && (members[i]->link.flags & SIFT_DERIVED_BATCH_CD) != 0};
 			any_corr = true;
 		}
 		all_base_ref &= (members[i]->link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
@@ -737,7 +737,6 @@ sift_preagg_index_merge(Relation heap, Relation index, const SiftDerivedBase *ba
 static const SiftPart *
 read_run(Relation index, SiftSpool *runs, int ncols, uint64 *rows)
 {
-	sift_phase_visit(sift_resource_id(col_derived_stream, read_run_visits, count));
 	uint64 header[3];
 	SiftSecInput sec[2] = {{.tag = SEC_PREAGG}, {.tag = SEC_DICTS}};
 	SiftPartDesc desc;
@@ -762,7 +761,6 @@ static bool
 global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *build,
 			 const SiftDerivedRecord *prior, const SiftPart *adjusted, int count, uint64 largest, SiftDerivedRecord *record)
 {
-	sift_phase_visit(sift_resource_id(col_derived_stream, global_merge_visits, count));
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext batch = sift_mem_allocset_create(outer, "sift global merge inputs");
 	enum { RunCapacity = 16 };

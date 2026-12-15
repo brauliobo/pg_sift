@@ -210,11 +210,11 @@ SELECT pg_temp.check_rollup('ungrouped dimension',
 BEGIN;
 INSERT INTO t_groups VALUES (3, NULL);
 SELECT pg_temp.check_rollup('duplicate null group membership',
-  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 0);
+  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 3);
 ROLLBACK;
 INSERT INTO t_groups VALUES (1, 10);
 SELECT pg_temp.check_rollup('duplicate group membership',
-  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 0);
+  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 3);
 
 DROP TABLE t_facts, t_lmap, t_groups, t_entities;
 DROP EXTENSION pg_sift_helpers;

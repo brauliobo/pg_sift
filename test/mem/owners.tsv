@@ -3365,7 +3365,7 @@ col/f2/agg/two_scope/collect.c	loop*3	dim_filters_match hash_out_dim_keys
 col/f2/agg/two_scope/collect.c	loop*5	select_dim_level
 col/f2/agg/two_scope/emit.c	loop	build_probe_slot
 col/f2/agg/two_scope/emit.c	loop*2	build_group_acc replicate_key_row0
-col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins eval_route_keys find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_merge_day_spans
+col/f2/agg/two_scope/plan.c	loop	bind_aggs_plan check_inner_joins check_key_plan eval_route_keys find_list_enum find_list_measure find_scope_dim_for_leaf list_fact_quals parse_time_pred two_scope_merge_day_spans
 col/f2/agg/two_scope/plan.c	loop*2	bind_quals_and_dims two_scope_intersect_day_spans
 col/f2/agg/two_scope/plan.c	loop*4	rdim_rows_distinct_ok scope_members_match
 col/f2/agg/unit_zones.c	callback loop	sift_agg_scan_zones
@@ -3721,6 +3721,8 @@ col/f2/compact/hybrid_encode.c	loop*2	key_rows_unorderable
 col/f2/compact/hybrid_lookup.c	allocate loop	sift_hybrid_lookup_splice sources_for
 col/f2/compact/hybrid_lookup.c	allocate loop*2	splice_cubes
 col/f2/compact/hybrid_lookup.c	allocate*2 loop*5	merge_dict
+col/f2/compact/hybrid_lookup.c	loop	sift_derived_list_assemble
+col/f2/compact/hybrid_lookup.c	loop*2	serialize_dict_enc
 col/f2/compact/hybrid_point.c	allocate*5 loop*5	build_point_rew_dicts
 col/f2/compact/hybrid_point.c	allocate*7 loop*10	sift_hybrid_rebuild_point_dir
 col/f2/compact/hybrid_point.c	loop*3	point_leaf_has_exc
@@ -4575,15 +4577,13 @@ col/f2/preagg/contrib_patch.c	loop*3	apply_patch_parts sift_preagg_contrib_patch
 col/f2/preagg/contrib_tree.c	allocate	read_contrib_children
 col/f2/preagg/contrib_tree.c	allocate loop	serialize_contrib_sec
 col/f2/preagg/contrib_tree.c	allocate*4	tree_out_push
-col/f2/preagg/contrib_tree.c	allocate*4 loop*9	build_contrib_node
-col/f2/preagg/contrib_tree.c	allocate*8 loop*7	sift_preagg_contrib_tree_build
 col/f2/preagg/contrib_tree.c	callback	contrib_remap_code
 col/f2/preagg/contrib_tree.c	loop	contrib_children_hash
 col/f2/preagg/contrib_tree.c	loop*2	union_contrib_dict
 col/f2/preagg/corr_apply.c	allocate loop	apply_corr_granule
 col/f2/preagg/corr_apply.c	allocate*2 loop*3	find_or_add_cell
 col/f2/preagg/corr_apply.c	allocate*4 loop*4	sift_preagg_apply_corrections
-col/f2/preagg/corr_apply.c	loop	apply_corr_cube cmp_group_keys corr_matches_any_filter dict_enc_find emit_corr_granule find_corr_val
+col/f2/preagg/corr_apply.c	loop	apply_corr_cube cmp_group_keys corr_match_any_filter dict_enc_find emit_corr_granule find_corr_val
 col/f2/preagg/corr_apply.c	loop*2	apply_one_row
 col/f2/preagg/decl.c	loop	distinct_clause find_elem_leaf find_leaf find_path_leaf listed sift_preagg_buckets_parse sift_preagg_cube_declared sift_preagg_decl_parse skip_clause skip_ws
 col/f2/preagg/decl.c	loop*2	cube_clause
@@ -4630,10 +4630,12 @@ col/f2/preagg/merge.c	allocate*9 loop*10	sift_preagg_dv_subtract_section
 col/f2/preagg/merge.c	loop	combine_bins combine_meas_and_bins sift_preagg_merge_parts
 col/f2/preagg/merge.c	loop*2	combine_enum
 col/f2/preagg/merge.c	loop*3	emit_groups merge_group
+col/f2/preagg/merge_index.c	allocate loop	read_run
+col/f2/preagg/merge_index.c	allocate loop*4	global_merge
 col/f2/preagg/merge_index.c	allocate*2 loop*2	union_dictionary
+col/f2/preagg/merge_index.c	allocate*4 loop*4	merge_opened_parts_ex
 col/f2/preagg/merge_index.c	callback	remap_code
 col/f2/preagg/merge_lookup.c	allocate loop*4	sift_merge_lineage_gmap
-col/f2/preagg/merge_lookup.c	allocate*7 loop*8	sift_merge_lookup_part_build
 col/f2/preagg/merge_lookup.c	loop*2	has_dict_distinct
 col/f2/preagg/path.c	allocate loop*4	sift_preagg_paths_validate
 col/f2/preagg/path.c	loop	find_group find_leaf lookup_paths
@@ -4676,11 +4678,11 @@ col/f2/preagg/v2_compact.h	loop*2	sift_pag_fact_flags sift_pag_pack_bins sift_pa
 col/f2/preagg/v2_compact.h	loop*4	sift_preagg_cell_unpack_compact
 col/f2/preagg/v2_compact.h	loop*7	sift_preagg_cell_pack
 col/f2/preagg/v2_compat.h	loop	sift_preagg_layout_cells_unpack sift_preagg_wire_layout_buf
-col/f2/preagg/v2_read.c	allocate	borrow_cell_span sift_preagg_dist_span_read unpack_byte_gran unpack_cells_into
+col/f2/preagg/v2_read.c	allocate	borrow_cell_span ensure_granule_dir sift_preagg_dist_span_read unpack_byte_gran unpack_cells_into
 col/f2/preagg/v2_read.c	allocate loop*9	sift_preagg_v2_join
 col/f2/preagg/v2_read.c	allocate*2 loop*3	sift_preagg_part_open_embedded
-col/f2/preagg/v2_read.c	allocate*4 loop	preagg_gran_read_impl
-col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_v2_cells_fit
+col/f2/preagg/v2_read.c	allocate*3 loop	preagg_gran_read_impl
+col/f2/preagg/v2_read.c	loop	check_granule_dir check_sketches sift_preagg_copy_sketches sift_preagg_cube_skipped_grans sift_preagg_v2_cells_fit
 col/f2/preagg/v2_read.c	loop*2	copy_cells sift_preagg_distinct_unpack
 col/f2/preagg/v2_read.c	loop*3	sift_preagg_v2_copy_granule
 col/f2/preagg/v2_read.c	loop*4	check_cubes sift_preagg_dist_decode

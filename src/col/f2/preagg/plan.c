@@ -152,7 +152,7 @@ col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *
 	else if (col->kind == SIFT_CELL_F8)
 	{
 		ci->numeric = true;
-		ci->mkind = SIFT_PMEAS_F8;
+		ci->mkind = col->hint == SIFT_CHINT_F4 ? SIFT_PMEAS_F4 : SIFT_PMEAS_F8;
 	}
 	else if (col->kind == SIFT_CELL_STR && col->hint == SIFT_CHINT_AUTO && dicts != NULL && sift_pag_dict_codes_kept(col, dicts[c]))
 	{

@@ -223,12 +223,6 @@ emit_carried_slice(const SiftDerivedRecord *reuse, SiftDerivedRecord record,
 
 	kept.link.flags = (kept.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 		(record.link.flags & SIFT_DERIVED_UNSETTLED_DV) | SIFT_DERIVED_BATCH_DV;
-	if (record.link.src_dv_gen >= reuse->link.src_dv_gen &&
-		record.link.src_ndead >= reuse->link.src_ndead)
-	{
-		kept.link.src_dv_gen = record.link.src_dv_gen;
-		kept.link.src_ndead = record.link.src_ndead;
-	}
 	if (!full)
 	{
 		uint64		rows = 0;
@@ -361,7 +355,7 @@ build_cube(Relation heap, Relation index, const SiftDerivedBase *base, const Sif
 	input.cd_map = sift_preagg_cd_load_part(base->rel, build->plan, part_id, desc->part_gen, part->hdr.ngranules, spec->att_bloom);
 	part_partials = !by_granule && sink == NULL &&
 		(has_lookup || (end - first > 1 &&
-		 ((spec->stream_caps.summary_flags & (SIFT_PSTREAM_EXTREMA | SIFT_PSTREAM_MERGE_ONLY)) != 0 ||
+		 ((spec->stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0 ||
 		  input.cd_map != NULL || (old != NULL && (old->link.flags & SIFT_DERIVED_PART_PARTIALS)))));
 	if (!by_granule && !part_partials)
 		old = NULL;

@@ -946,7 +946,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		if (ok && fence_raises) append_fence_rtis(q, all_read_rtis, fence_rtes);
 	}
 	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual) &&
-		!(uncond && grouped_bounds && !expr_has_preagg_raise(raw_having, &(PreaggRaiseCx) {.chk = chk, .skip_float_agg = true, .quiet_args = where_raises})))))
+		!(!where_raises && uncond && grouped_bounds && !expr_has_preagg_raise(raw_having, &(PreaggRaiseCx) {.chk = chk, .skip_float_agg = true, .quiet_args = where_raises})))))
 		ok = false;
 	if (ok && agg_query_expr_may_raise(chk, (Node *) chk->targetList))
 	{

@@ -353,6 +353,13 @@ plan_one_part(Relation index, const SiftDerivedBase *base, const SiftDerivedOps 
 		MemoryContextDelete(tmp);
 		if (dg == 0 && g_start == 0)
 		{
+			if (!base_current && lookup_current && pp->rebuild_reasons == 0)
+			{
+				pp->reuse = true;
+				pp->source.reuse = true;
+				pfree(dirty_bits);
+				return;
+			}
 			mark_range(dirty_bits, 0, ng);
 			dg = ng;
 			cand_rows = source->part.nrows;
@@ -609,12 +616,6 @@ sift_derived_split_dirty_part(const SiftDerivedPartPlan *pp, int part_idx,
 
 			kept.link.flags = (r.link.flags & ~SIFT_DERIVED_UNSETTLED_DV) |
 				(unsettled ? SIFT_DERIVED_UNSETTLED_DV : 0) | SIFT_DERIVED_BATCH_DV;
-			if (has_dv && desc->dv_gen >= r.link.src_dv_gen &&
-				(unsettled || desc->ndead >= r.link.src_ndead))
-			{
-				kept.link.src_dv_gen = desc->dv_gen;
-				kept.link.src_ndead = unsettled ? 0 : desc->ndead;
-			}
 			PUSH_SPLIT(out->carried, out->ncarried, out->carried_cap, SiftDerivedRecord, kept);
 		}
 		else

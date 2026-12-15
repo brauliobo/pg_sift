@@ -537,13 +537,15 @@ soa_pack_block(const SiftPreaggCubeDesc *cd, const void *cells, uint32 n,
 				}
 			}
 		}
-		if (sift_soa_vec_equal_u64(dim_vecs[d], rows, n))
+		if (uns && sift_soa_vec_equal_u64(dim_vecs[d], rows, n))
 		{
 			aliased = true;
 			alias_id = SIFT_SOA_STR_ROWS;
 		}
 		for (int prev = 0; !aliased && prev < d; prev++)
-			if (dim_vecs[prev] != NULL && sift_soa_vec_equal_u64(dim_vecs[d], dim_vecs[prev], n))
+			if (dim_vecs[prev] != NULL &&
+				sift_pag_dim_unsigned(cd->dim_kind[prev]) == uns &&
+				sift_soa_vec_equal_u64(dim_vecs[d], dim_vecs[prev], n))
 			{
 				aliased = true;
 				alias_id = (uint8) SIFT_SOA_STR_DIM(prev);

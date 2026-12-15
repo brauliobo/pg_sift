@@ -310,7 +310,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	const Bitmapset *implied = stored != NULL ?
 		sift_preagg_stored_implied_preds(stored, o->rel, o->schema, m->u->ps.pred, m->u->ps.npred) : NULL;
 	SiftPreaggElemBind eb;
-	const double gran_rows = (double) sift_f2_granule_rows();
+	const double part_rows = (double) Max(cubes != NULL ? cubes->hdr.ngranules : 1u, 1u) * (double) sift_f2_granule_rows();
 	double		best = DBL_MAX;
 	bool		schema_ok = false;
 
@@ -320,6 +320,9 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 	{
 		const SiftPreaggCubeDesc *cd = &cubes->cube[k];
 		const SiftPreaggCubeStats st = sift_preagg_part_cube_stats(cubes, k);
+
+		if (st.bytes == 0)
+			continue;
 		MapBind		try = {.key_dim = -1,.pp = cubes,.cube = k,.stored = stored,
 			.dist_zones = pb->dist_zones,.dist_zones_done = pb->dist_zones_done,
 			.pbind = {.implied = implied,.nf_dim = -1,.nf_want = 2,.pred_zones = pb->pbind.pred_zones,.pred_zones_done = pb->pbind.pred_zones_done,
@@ -352,7 +355,8 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 									   m->range_leaf, m->month_leaf, &try.eb, &fb);
 		base_cost = sift_preagg_physical_cost(&(SiftPreaggCostInput) {
 			.cube_bytes = (double) st.bytes, .est_cells = st.est_cells,
-			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, false, fb, gran_rows),
+			.uncovered_rows = (double) sift_preagg_cube_skipped_grans(stored != NULL ? stored->index : o->rel, cubes, k) * (double) sift_f2_granule_rows(),
+			.fallback_work = sift_preagg_fallback_work(n_nf_preds - nf_covered, false, fb, part_rows),
 			.cell_size = st.cell_size, .ndims = st.ndims
 		});
 		if (base_cost < best && sift_agg_map_bind_notnull(m, o, cd, &try) &&
@@ -364,7 +368,7 @@ bind_cubes(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggPart *
 				 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->bcx, m->keep)))
 			{
 				const int	df = sift_agg_preagg_dist_score(try.dist_mode, m->spec->naggs);
-				const double cost = base_cost + sift_preagg_fallback_work(0, false, df, gran_rows);
+				const double cost = base_cost + sift_preagg_fallback_work(0, false, df, part_rows);
 
 				if (cost >= best)
 					continue;

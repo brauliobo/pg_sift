@@ -885,12 +885,9 @@ sift_derived_parallel_refresh(Relation heap, Relation index, const SiftDerivedBa
 				break;
 			}
 			dirty_parts[ndirty_parts++] = *s;
-			state[i] = PART_DIRTY;
-			dirty_bytes += s->part.nbytes;
-			last_dirty_gen = s->part.part_gen;
 		}
 		state[i] = PART_DIRTY;
-		dirty_bytes += pp->candidate_bytes > 0 ? pp->candidate_bytes : s->part.nbytes;
+		dirty_bytes += s->part.nbytes;
 		last_dirty_gen = s->part.part_gen;
 		if (can_range_split)
 			ndirty_parts++;

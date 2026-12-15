@@ -10,8 +10,7 @@
   "participants": "per backend",
   "owners": [
     "col/f2/compact/hybrid.c@interleave_side",
-    "col/f2/compact/hybrid_lookup.c@serialize_dict_enc",
-    "col/f2/compact/hybrid_lookup.c@sift_derived_list_assemble",
+    "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build",
     "col/f2/compact/transform_log.c@write_event_part",
     "col/f2/compact/transform_draft.c@code_map_identity",
     "col/f2/compact/transform_draft.c@sift_transform_folded_bloom_cut",
@@ -34,8 +33,8 @@
   "site": "col/f2/preagg/merge_index.c@sift_preagg_index_merge",
   "sites": {
     "interleave_side.visits": "col/f2/compact/hybrid.c@interleave_side",
-    "serialize_dict_enc.visits": "col/f2/compact/hybrid_lookup.c@serialize_dict_enc",
-    "derived_list_assemble.visits": "col/f2/compact/hybrid_lookup.c@sift_derived_list_assemble",
+    "serialize_dict_enc.visits": "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build",
+    "derived_list_assemble.visits": "col/f2/preagg/merge_lookup.c@sift_merge_lookup_part_build",
     "assemble_lineage.visits": "col/f2/compact/transform_log.c@write_event_part",
     "code_map_is_identity.visits": "col/f2/compact/transform_draft.c@code_map_identity",
     "folded_bloom_and_watermark.visits": "col/f2/compact/transform_draft.c@sift_transform_folded_bloom_cut",

@@ -156,6 +156,13 @@ check_key_plan(TwoScopePlan *tp, const SiftTwoKeyPlan *kp, Oid typid, KeySlotBin
 		case STWO_KEY_RDIM_PAY:
 			return tp->rdim != NULL && sift_agg_preagg_star_vec_type(tp->rdim, kp->idx) != SVEC_DATUM;
 		case STWO_KEY_MONTH:
+			for (int k = 0; k < tp->inner_spec->nkeys; k++)
+			{
+				const SiftAggBin *bin = sift_agg_key_bin(tp->inner_spec, k);
+
+				if (bin != NULL && bin->stride_us != SIFT_DATEBIN_MONTH)
+					return false;
+			}
 			if (tp->ext->month_shifted || tp->ext->month_unit != SIFT_MUNIT_MONTH ||
 				tp->cfg.time_leaf < 0 ||
 				tp->store->schema->cols[tp->cfg.time_leaf].type != SIFT_COLT_DATE ||

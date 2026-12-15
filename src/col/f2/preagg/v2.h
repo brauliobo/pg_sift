@@ -910,21 +910,20 @@ typedef struct SiftPreaggSpan
 {
 	uint32		refs;
 	uint64		cap;
+	void	   *owned;
 	char		data[FLEXIBLE_ARRAY_MEMBER];
 } SiftPreaggSpan;
 
-static inline void
-sift_preagg_span_ref(SiftPreaggSpan *span)
-{
-	if (span != NULL)
-		span->refs++;
-}
+static inline void sift_preagg_span_ref(SiftPreaggSpan *span) { if (span != NULL) span->refs++; }
 
 static inline void
 sift_preagg_span_unref(SiftPreaggSpan *span)
 {
 	if (span != NULL && --span->refs == 0)
+	{
+		if (span->owned != NULL) pfree(span->owned);
 		pfree(span);
+	}
 }
 
 typedef struct SiftPreaggRead
@@ -960,6 +959,7 @@ extern bool sift_preagg_v2_put_granule_cells(SiftPreaggBuild *b, int cube, uint3
 extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
 
 extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
+extern uint32 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube);
 
 struct SiftPreaggReadSpec;
 struct SiftPreaggSoaGran;

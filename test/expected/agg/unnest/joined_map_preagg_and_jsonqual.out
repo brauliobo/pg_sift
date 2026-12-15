@@ -77,12 +77,12 @@ FROM grans('SELECT m.key, count(*), sum(m.value::float8) FROM events e, LATERAL 
  semi | t      | t          | t
 (1 row)
 
--- 4. Duplicate keys of the dimension weigh the rows they join: no granule from the cubes
-SELECT 'duplicate_keys' AS c, g.pushed, g.answered = 0 AS rows_only, g.parity
+-- 4. Duplicate keys of the dimension weigh the rows they join via exact multiplicity from the cubes
+SELECT 'duplicate_keys' AS c, g.pushed, g.answered > 0 AS from_cubes, g.parity
 FROM grans('SELECT m.key, count(*), sum(m.value::float8) FROM events e JOIN dims d ON d.entity_id = e.entity_id, LATERAL jsonb_each(e.metrics) m GROUP BY m.key') g;
-       c        | pushed | rows_only | parity 
-----------------+--------+-----------+--------
- duplicate_keys | t      | t         | t
+       c        | pushed | from_cubes | parity 
+----------------+--------+------------+--------
+ duplicate_keys | t      | t          | t
 (1 row)
 
 -- 5. A unique dimension supplies the group key through the fact key stored in the cube.

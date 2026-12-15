@@ -3,6 +3,7 @@
  * per-state-stream retractable rollups for Format 2.4 global pre-aggregates.
  */
 #include "postgres.h"
+#include "core/bounds.h"
 #include "miscadmin.h"
 
 #include "col/f2/compact/hybrid.h"
@@ -209,6 +210,12 @@ build_contrib_node(Relation index, const SiftPreaggIndexSpec *spec, const SiftDe
 	MemoryContext outer = CurrentMemoryContext;
 	MemoryContext cx = sift_mem_allocset_create(outer, "sift contrib node build");
 
+	sift_phase_visit(sift_resource_id(col_derived_stream, merge_opened_parts_visits, count));
+	if (level > 1)
+		sift_phase_visit(sift_resource_id(col_derived_stream, read_run_visits, count));
+#ifdef SIFT_TESTING
+	sift_merge_width = Max(sift_merge_width, (uint64) nchildren);
+#endif
 	MemoryContextSwitchTo(cx);
 	for (int i = 0; i < nchildren; i++)
 		total_rows += children[i].rec.part.nrows;
@@ -460,6 +467,7 @@ sift_preagg_contrib_tree_build(Relation index, const SiftPreaggIndexSpec *spec,
 	memset(out, 0, sizeof(*out));
 	if (nleaves <= 1)
 		return false;
+	sift_phase_visit(sift_resource_id(col_derived_stream, global_merge_visits, count));
 
 	MemoryContextSwitchTo(cx);
 	if (previous != NULL)

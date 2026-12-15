@@ -245,11 +245,14 @@ sift_preagg_union_part_dicts(Relation index, int leaf, const SiftPart *const *pa
 	if (!sift_preagg_merge_dictionary(source, n, out))
 		return false;
 	if (*out != NULL)
+	{
+		sift_stat_add(SIFT_STAT_PREAGG_DICT_MERGE_VALUES, (*out)->nrows);
 		for (int p = 0; p < n; p++)
 		{
 			part_codes[p] = (*out)->row_codes + at;
 			at += source[p]->n;
 		}
+	}
 	return true;
 }
 

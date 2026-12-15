@@ -351,24 +351,24 @@ two_preagg_shared_read_gran(TwoSharedScan *shared, Relation rel, uint64 part_gen
 		}
 	if (shared->ncache < lengthof(shared->cache))
 	{
-		MemoryContext old = MemoryContextSwitchTo(shared->cache_cx);
+		MemoryContext old = MemoryContextSwitchTo(shared->span_cx);
+		bool		wrapped = false;
 
 		sift_preagg_gran_read_view(rel, pp, cube, slot, out);
-		if (out->span == NULL && out->cells != NULL && out->ncells > 0)
+		if (out->span == NULL && out->cells != NULL)
 		{
-			const Size	bytes = (Size) out->ncells * sift_pag_cell_size(&pp->cube[cube]);
-			SiftPreaggSpan *span = MemoryContextAlloc(shared->span_cx, offsetof(SiftPreaggSpan, data) + bytes);
+			SiftPreaggSpan *span = palloc(offsetof(SiftPreaggSpan, data));
 
-			span->refs = 0;
-			span->cap = bytes;
-			memcpy(span->data, out->cells, bytes);
-			pfree(out->cells);
-			out->cells = span->data;
+			span->refs = 1;
+			span->cap = 0;
+			span->owned = out->cells;
 			out->span = span;
 			out->borrowed = true;
+			wrapped = true;
 		}
 		MemoryContextSwitchTo(old);
-		sift_preagg_span_ref(out->span);
+		if (!wrapped)
+			sift_preagg_span_ref(out->span);
 		shared->cache[shared->ncache++] = (TwoSharedPayload) {
 			.relid = relid,.part_gen = part_gen,.cube = cube,.slot = slot,.gran = *out
 		};
