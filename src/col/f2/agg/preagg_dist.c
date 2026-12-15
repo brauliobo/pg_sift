@@ -452,6 +452,70 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 }
 
 bool
+sift_agg_preagg_elem_cal_ok(const SiftF2GranOffer *o, MemoryContext pcx, int month_leaf,
+							const SiftPreaggPredBind *pbind, SiftPreaggElemBind *eb,
+							bool *has_const_month, int64 *const_month)
+{
+	const int	phys = month_leaf >= 0 ? sift_f2_offer_leaf(o, month_leaf) : -1;
+	const int64 stride = eb->cal_stride != 0 ? eb->cal_stride : SIFT_DATEBIN_MONTH;
+	const Oid	typid = eb->cal_typid != InvalidOid ? eb->cal_typid : DATEOID;
+	const bool	date_source = eb->cal_stride != 0 ? eb->cal_date_source : true;
+	const SiftZone *z;
+	int64		ts0,
+				ts1,
+				t0,
+				t1,
+				val;
+
+	if (month_leaf < 0 || eb->month_key_dim >= 0)
+		return true;
+	if (o->gd == NULL)
+		return false;
+	if (!eb->month_zones_done)
+	{
+		eb->month_zones = sift_agg_preagg_read_zones(o, pcx, phys);
+		eb->month_zones_done = true;
+	}
+	if (phys < 0 || eb->month_zones == NULL || sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
+		return false;
+	z = &eb->month_zones[o->g];
+	if (z->nnull != 0 || !sift_zone_has_int_range(z))
+		return false;
+	if (date_source)
+	{
+		if (z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX ||
+			!sift_calendar_date_timestamp(z->min, &ts0) || !sift_calendar_date_timestamp(z->max, &ts1))
+			return false;
+	}
+	else
+	{
+		ts0 = z->min;
+		ts1 = z->max;
+	}
+	if (!sift_calendar_trunc(ts0, stride, &t0) || !sift_calendar_trunc(ts1, stride, &t1) || t0 != t1)
+		return false;
+	if (typid == DATEOID)
+	{
+		bool		ok = false;
+		int32		d0;
+
+		if (!sift_ts_finite(t0))
+			return false;
+		d0 = sift_agg_preagg_cal_start_date((int32) sift_pag_floor_div(t0, SIFT_PAG_DAY_US), stride, &ok);
+		if (!ok)
+			return false;
+		val = d0;
+	}
+	else
+		val = t0;
+	if (const_month != NULL)
+		*const_month = val;
+	if (has_const_month != NULL)
+		*has_const_month = true;
+	return true;
+}
+
+bool
 sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, const SiftPreaggCubeDesc *cd,
 								 const struct SiftStarDim *rdim, int range_leaf, int month_leaf,
 								 bool distinct_pay, const int *rpay, int nkeys,
@@ -502,60 +566,8 @@ sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, co
 			}
 		}
 	}
-	if (month_leaf >= 0 && eb->month_key_dim < 0)
-	{
-		const int	phys = sift_f2_offer_leaf(o, month_leaf);
-		const int64 stride = eb->cal_stride != 0 ? eb->cal_stride : SIFT_DATEBIN_MONTH;
-		const Oid	typid = eb->cal_typid != InvalidOid ? eb->cal_typid : DATEOID;
-		const bool	date_source = eb->cal_stride != 0 ? eb->cal_date_source : true;
-		const SiftZone *z;
-		int64		ts0,
-					ts1,
-					t0,
-					t1;
-
-		if (o->gd == NULL)
-			return false;
-
-		if (!eb->month_zones_done)
-		{
-			eb->month_zones = sift_agg_preagg_read_zones(o, pcx, phys);
-			eb->month_zones_done = true;
-		}
-		if (phys < 0 || eb->month_zones == NULL || sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
-			return false;
-		z = &eb->month_zones[o->g];
-		if (z->nnull != 0 || !sift_zone_has_int_range(z))
-			return false;
-		if (date_source)
-		{
-			if (z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX ||
-				!sift_calendar_date_timestamp(z->min, &ts0) || !sift_calendar_date_timestamp(z->max, &ts1))
-				return false;
-		}
-		else
-		{
-			ts0 = z->min;
-			ts1 = z->max;
-		}
-		if (!sift_calendar_trunc(ts0, stride, &t0) || !sift_calendar_trunc(ts1, stride, &t1) || t0 != t1)
-			return false;
-		if (typid == DATEOID)
-		{
-			bool		ok = false;
-			int32		d0;
-
-			if (!sift_ts_finite(t0))
-				return false;
-			d0 = sift_agg_preagg_cal_start_date((int32) sift_pag_floor_div(t0, SIFT_PAG_DAY_US), stride, &ok);
-			if (!ok)
-				return false;
-			*const_month = d0;
-		}
-		else
-			*const_month = t0;
-		*has_const_month = true;
-	}
+	if (!sift_agg_preagg_elem_cal_ok(o, pcx, month_leaf, pbind, eb, has_const_month, const_month))
+		return false;
 	if (rdim != NULL)
 	{
 		if (o->gd == NULL)

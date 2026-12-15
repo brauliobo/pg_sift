@@ -958,7 +958,8 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 	for (TwoPartBind *cand = head; cand != NULL; cand = ctx->derived_cubes != NULL ? cand->next : NULL)
 	{
 		if (sift_agg_preagg_preds_pass_dims(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred, ctx->psets,
-											cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind))
+											cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind) &&
+			sift_agg_preagg_elem_cal_ok(o, ctx->pcx, ctx->month_leaf, &cand->pbind, &cand->eb, NULL, NULL))
 			return true;
 		all_unusable &= sift_agg_preagg_preds_unusable_in_part(o, ctx->pcx, ctx->u->ps.pred, ctx->u->ps.npred,
 															   ctx->psets, cand->eb.pred_dim, &cand->pp->cube[cand->cube], &cand->pbind);

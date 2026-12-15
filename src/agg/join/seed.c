@@ -173,16 +173,23 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 	x->td_after = sh->td_split ? sh->td_after : x->nmain;
 	x->td_empty_none = sh->td_split ? sh->td_empty_none : 0;
 	x->td_empty_any_row = sh->td_split ? sh->td_empty_any_row : 0;
+	p->ext_no_fanout = true;
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
 		SiftAggXDim *xd = &x->dim[d];
+		const bool	dim_at_most_one = sift_star_filters(jd->mode) ||
+			((jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_LEFT_EQUI) &&
+			 (jd->lateral ? !jd->ranked :
+			  jd->key_relid != 0 && bms_membership(jd->rels) == BMS_SINGLETON &&
+			  sift_agg_join_unique_on_keys(p->root, jd)));
 
 		xd->mode = jd->mode;
 		xd->first_row = jd->lateral && !jd->probed;
 		xd->probed = jd->probed;
 		xd->at_most_one = jd->mode == SAGG_J_LEFT_EQUI &&
 			(jd->lateral ? !jd->ranked : jd->key_relid != 0 && sift_agg_join_unique_on_keys(p->root, jd));
+		p->ext_no_fanout &= dim_at_most_one;
 		xd->nkeys = jd->nkeys;
 		p->ext_on_keeps_fact |= jd->on != NIL && sift_star_keeps_fact(jd->mode);
 		for (int k = 0; k < jd->nkeys; k++)

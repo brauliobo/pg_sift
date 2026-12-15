@@ -124,6 +124,9 @@ extern bool sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAgg
 extern void sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 										   const SiftColPred *preds, int npred, const SiftPreaggPredBind *pbind,
 										   int range_leaf, int month_leaf, SiftPreaggElemBind *eb, int *score_io);
+extern bool sift_agg_preagg_elem_cal_ok(const SiftF2GranOffer *o, MemoryContext pcx, int month_leaf,
+										const SiftPreaggPredBind *pbind, SiftPreaggElemBind *eb,
+										bool *has_const_month, int64 *const_month);
 extern bool sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, const SiftPreaggCubeDesc *cd,
 											 const struct SiftStarDim *rdim, int range_leaf, int month_leaf,
 											 bool distinct_pay, const int *rpay, int nkeys,

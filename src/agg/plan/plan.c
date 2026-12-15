@@ -206,13 +206,69 @@ mapped_distinct_cells(const AggPlan *p)
 }
 
 static bool
+in_all_group_sets(const List *sets, int ref)
+{
+	foreach_ptr(List, set, sets)
+		if (!list_member_int(set, ref))
+			return false;
+	return true;
+}
+
+/*
+ * True when COUNT(DISTINCT x) over a JSONB map unnest (jsonb_each / jsonb_each_text)
+ * is proven equal to COUNT(*): x is a non-null unique key of the fact row, no join
+ * introduces fan-out, and every grouping set groups by the original map key with a
+ * deterministic collation.
+ */
+static bool
+map_distinct_counts_rows(const AggPlan *p, const Aggref *unfiltered)
+{
+	const SiftAggExt *x = p->xseed;
+	const Expr *arg;
+	const Var  *v;
+
+	if (p->elem_rel == NULL || p->series_rel != NULL || p->ext_on_keeps_fact ||
+		x == NULL || !x->unnest ||
+		(x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT) ||
+		(x->ndims > 0 && !p->ext_no_fanout) ||
+		!sift_agg_distinct_key_of_row(unfiltered, p->rel))
+		return false;
+	arg = ((const TargetEntry *) linitial(unfiltered->args))->expr;
+	while (IsA(arg, RelabelType))
+		arg = ((const RelabelType *) arg)->arg;
+	v = (const Var *) arg;
+	if (!bms_is_empty(v->varnullingrels))
+		return false;
+	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
+	{
+		const Expr *e = (const Expr *) get_sortgroupclause_expr(sgc, p->root->parse->targetList);
+		const Expr *inner = e;
+		const Var  *kv;
+
+		while (inner != NULL && IsA(inner, RelabelType))
+			inner = ((const RelabelType *) inner)->arg;
+		if (inner == NULL || !IsA(inner, Var))
+			continue;
+		kv = (const Var *) inner;
+		if (kv->varlevelsup == 0 && kv->varno == p->elem_rel->relid && kv->varattno == 1 &&
+			bms_is_empty(kv->varnullingrels) &&
+			in_all_group_sets(p->root->parse->groupingSets, (int) sgc->tleSortGroupRef) &&
+			OidIsValid(sgc->eqop) && agg_coll_det(exprCollation((const Node *) e)))
+			return true;
+	}
+	return false;
+}
+
+static bool
 agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 {
 	if (sift_agg_agg_kind_with_constant(unfiltered, g))
 		return true;
 	if (!sift_agg_agg_kind(unfiltered, &g->kind))
 		return false;
-	if ((g->kind == SAGG_COUNT || g->kind == SAGG_COUNT_DISTINCT) && sift_agg_count_counts_rows(p->root, unfiltered))
+	if ((g->kind == SAGG_COUNT || g->kind == SAGG_COUNT_DISTINCT) &&
+		(sift_agg_count_counts_rows(p->root, unfiltered) ||
+		 (g->kind == SAGG_COUNT_DISTINCT && map_distinct_counts_rows(p, unfiltered))))
 		g->kind = SAGG_COUNT_STAR;
 	else if (g->kind == SAGG_COUNT_DISTINCT && p->elem_rel != NULL && !p->ext_on_keeps_fact && sift_agg_distinct_key_of_row(unfiltered, p->rel) &&
 			 !mapped_distinct_cells(p) &&

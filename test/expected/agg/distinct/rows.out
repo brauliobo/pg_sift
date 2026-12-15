@@ -47,9 +47,9 @@ BEGIN
 END $$;
 -- the keys of a map: a row holds each key once, so the rows of a key are its elements
 SELECT pushed($q$ SELECT r.key, count(DISTINCT f.id) AS rows_, count(*) AS elements FROM facts f, jsonb_each(f.metrics_a) r GROUP BY 1 $q$);
-                       pushed                        
------------------------------------------------------
- Aggregates: count(DISTINCT id), count(*) / rows: id
+                  pushed                  
+------------------------------------------
+ Aggregates: count(DISTINCT id), count(*)
 (1 row)
 
 SELECT * FROM check_query($q$ SELECT r.key, count(DISTINCT f.id) AS rows_, count(*) AS elements FROM facts f, jsonb_each(f.metrics_a) r GROUP BY 1 ORDER BY 1 $q$);

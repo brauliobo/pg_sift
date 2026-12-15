@@ -698,6 +698,13 @@ month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, con
 	}
 	if ((grp->dim_null_mask >> m->pb.eb.month_key_dim) & 1)
 		return false;
+	if (cd->dim_kind[m->pb.eb.month_key_dim] != SIFT_PDIM_MONTH &&
+		cd->dim_kind[m->pb.eb.month_key_dim] != SIFT_PDIM_INT64 &&
+		!sift_ts_finite(grp->keys[m->pb.eb.month_key_dim]))
+	{
+		*ok_out = false;
+		return false;
+	}
 	*d0_out = month_unit_start_date(sift_agg_preagg_cell_month(cd, grp, m->pb.eb.month_key_dim), unit, &ok);
 	*ok_out = ok;
 	return ok;

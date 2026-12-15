@@ -329,7 +329,7 @@ find_bin_dim(const SiftPreaggCubeDesc *cd, int leaf, const SiftAggBin *bin)
 			const SiftPreaggDimKind kind = cd->dim_kind[d];
 			const int64 stride = sift_preagg_trunc_stride(kind);
 
-			if (cd->dim_leaf[d] == leaf && stride != 0 && (kind >= SIFT_PDIM_DATE_DAY) == bin->date_source &&
+			if (cd->dim_leaf[d] == leaf && stride != 0 && sift_preagg_trunc_is_date(kind) == bin->date_source &&
 				sift_preagg_trunc_refines(stride, bin->stride_us) &&
 				(bin->origin == 0 || (stride > 0 && bin->stride_us > 0 && bin->origin % stride == 0)))
 				return d;

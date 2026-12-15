@@ -323,6 +323,7 @@ TESTING_REGRESS += agg/raising_unnest_join
 TESTING_REGRESS += agg/range/unary
 TESTING_REGRESS += agg/range/values
 TESTING_REGRESS += agg/raw_value_children_f1
+TESTING_REGRESS += agg/rc9_st_s12_dist_and_cal
 TESTING_REGRESS += agg/recordset_nonobject
 TESTING_REGRESS += agg/root_key_exists
 TESTING_REGRESS += agg/rows_text_ties
