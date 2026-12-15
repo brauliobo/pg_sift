@@ -31,10 +31,26 @@ typedef enum SiftRankMode
 
 typedef struct UnitStream UnitStream;
 
+/* Shared ascending candidate superblock iterator over SiftFilter, SiftTidBridge, or their intersection */
+typedef struct SiftCandIter
+{
+	const SiftFilter *flt;
+	const SiftTidBridge *br;
+	int64		fi;
+	uint32		bi;
+	uint32		sb_hi;
+} SiftCandIter;
+
 extern bool unit_make(const SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit *out);
 extern const SiftGroupBounds *term_bound_find(const RkTerm *t, uint32 gid);
 extern bool leaf_bound_at(const SiftPlan *p, const RankSeg *rs, int leaf, uint32 gid, float4 *ub);
+extern int64 filter_first_sb(const SiftFilter *f, uint32 sb);
 extern uint32 bridge_first_sb(const SiftTidBridge *br, uint32 sb);
+extern uint64 cand_sb_count(const SiftFilter *f, const SiftTidBridge *br, uint32 sb_lo, uint32 sb_hi);
+extern void cand_iter_init(SiftCandIter *it, const SiftFilter *f, const SiftTidBridge *br, uint32 sb_lo, uint32 sb_hi);
+extern uint32 cand_iter_next(SiftCandIter *it);
+extern bool rank_seek_unit_pages(const SiftPlan *p, RankSeg *rs, uint32 gid, const SiftFilterSB **fsp, const SiftTidBridgeSB **bsbp,
+								 const sift_grp **gp, uint64 pages[4]);
 
 /* rank_stream.c */
 extern int rank_seed_units(SiftRanker *r, Unit *seed);

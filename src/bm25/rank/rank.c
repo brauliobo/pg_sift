@@ -365,6 +365,16 @@ add_rows(float4 *dst, const float4 *src, const uint64 *mask)
 			}
 }
 
+static inline bool
+offmask_any(const uint64 *m, int npages)
+{
+	uint64		any = 0;
+
+	for (int i = 0; i < npages * SIFT_OFFMASK_WORDS; i++)
+		any |= m[i];
+	return any != 0;
+}
+
 /* dst += this leaf's contribution in block b to the documents of cand */
 static void
 leaf_accum(SiftPlan *p, RankSeg *rs, int leaf, int b, const uint64 *cand, float4 *dst, RankWork *wk)
@@ -400,6 +410,8 @@ leaf_accum(SiftPlan *p, RankSeg *rs, int leaf, int b, const uint64 *cand, float4
 				sift_offmask_and(wk->tmc[0], wk->tm[0], cand, SIFT_BLK_PAGES);
 				sift_offmask_or(wk->lu[0], wk->lu[0], wk->tmc[0], SIFT_BLK_PAGES);
 			}
+		if (!offmask_any(wk->lu[0], SIFT_BLK_PAGES))
+			return;
 		zero_rows(wk->leafbuf, wk->lu[0]);
 	}
 	for (int i = 0; i < nt; i++)
@@ -411,9 +423,11 @@ leaf_accum(SiftPlan *p, RankSeg *rs, int leaf, int b, const uint64 *cand, float4
 		if (!term_in_block(&t[i], b))
 			continue;
 		term_mask(t[i].g, b, wk->tm);
+		sift_offmask_and(wk->tmc[0], wk->tm[0], cand, SIFT_BLK_PAGES);
+		if (!offmask_any(wk->tmc[0], SIFT_BLK_PAGES))
+			continue;
 		if (!first)
 		{
-			sift_offmask_and(wk->tmc[0], wk->tm[0], cand, SIFT_BLK_PAGES);
 			zero_rows(wk->tmp, wk->tmc[0]);
 			out = wk->tmp;
 		}
@@ -777,4 +791,112 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 		return score_pruned(p, rs, b, theta, wk, r->ord, r->rest, n);
 	score_canonical(p, rs, b, wk->res[0], wk);
 	return sift_kern->select_gt(wk->slot, wk->vals, wk->scores, wk->res[0], SIFT_BLK_PAGES, theta);
+}
+
+static inline bool
+pages_overlap(const uint64 a[4], const uint64 b[4])
+{
+	return ((a[0] & b[0]) | (a[1] & b[1]) | (a[2] & b[2]) | (a[3] & b[3])) != 0;
+}
+
+static bool
+cur_pages_match(sift_cur *c, uint32 gid, const uint64 mask[4])
+{
+	uint64		pbuf[4];
+
+	if (c->cur_kind != 1)
+		return true;
+	if (sift_cur_peek_gid(c, gid) != gid)
+		return false;
+	if (c->state == 1 && c->g.gid == gid)
+		return pages_overlap(c->g.pages, mask);
+	return !sift_cur_peek_pages(c, pbuf) || pages_overlap(pbuf, mask);
+}
+
+static const sift_grp *
+seek_eq_cand(sift_cur *c, uint32 gid, const uint64 mask[4])
+{
+	if (mask != NULL)
+	{
+		if (c->cur_kind == 1 && !cur_pages_match(c, gid, mask))
+			return NULL;
+		if (c->cur_kind == 2)
+			for (int i = 0; i < c->op.k; i++)
+				if (!cur_pages_match(c->op.kid[i], gid, mask))
+					return NULL;
+	}
+	return sift_seek_eq(c, gid);
+}
+
+/*
+ * Seeks the segment's root cursor(s) to gid with candidate page-mask peeking (filter/bridge):
+ * skips decoding GROUPED BITMAP/PACKED groups whose page mask does not intersect the candidate mask.
+ */
+bool
+rank_seek_unit_pages(const SiftPlan *p, RankSeg *rs, uint32 gid, const SiftFilterSB **fsp, const SiftTidBridgeSB **bsbp,
+					 const sift_grp **gp, uint64 pages[4])
+{
+	const SiftFilterSB *fs = p->filter ? sift_filter_sb(p->filter, gid) : NULL;
+	const SiftTidBridgeSB *bsb = p->bridge ? sift_tidbridge_probe_sb(p->bridge, gid) : NULL;
+	uint64		cand[4];
+	const uint64 *cmask = NULL;
+	bool		have;
+
+	Assert(fs || !p->filter);
+	Assert(bsb || !p->bridge);
+	*fsp = fs;
+	*bsbp = bsb;
+	if (fs && bsb)
+	{
+		if (!sift_tidbridge_intersect_pages(bsb, fs->pages, cand))
+		{
+#ifdef SIFT_TESTING
+			sift_rank_stats.bridge_docmap_skips++;
+#endif
+			*gp = NULL;
+			return false;
+		}
+		cmask = cand;
+	}
+	else if (fs)
+		cmask = fs->pages;
+	else if (bsb)
+		cmask = bsb->page_mask;
+	if (rs->nug > 0)
+	{
+		int			nk;
+		sift_cur  **kid = sift_cur_or_kids(rs->root, &nk);
+
+		memset(pages, 0, 4 * sizeof(uint64));
+		for (int i = 0; i < nk; i++)
+		{
+			rs->ug[i] = seek_eq_cand(kid[i], gid, cmask);
+			for (int w = 0; rs->ug[i] && w < 4; w++)
+				pages[w] |= rs->ug[i]->pages[w];
+		}
+		*gp = NULL;
+		have = (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
+	}
+	else
+	{
+		const sift_grp *g = seek_eq_cand(rs->root, gid, cmask);
+
+		*gp = g;
+		have = g != NULL;
+		if (have)
+			memcpy(pages, g->pages, 4 * sizeof(uint64));
+	}
+	if (have && cmask != NULL)
+	{
+		uint64		any = 0;
+
+		for (int w = 0; w < 4; w++)
+			any |= pages[w] &= cmask[w];
+		have = any != 0;
+	}
+#ifdef SIFT_TESTING
+	if (!have && bsb != NULL)
+		sift_rank_stats.bridge_docmap_skips++;
+#endif
+	return have;
 }

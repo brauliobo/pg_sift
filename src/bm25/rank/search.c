@@ -458,7 +458,7 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 	const SiftTidBridgeSB *bsb;
 	SiftDocChunk dc;
 	float4		theta = rank_theta(r, tk);
-	int			order[SIFT_BLKS_PER_SB], n = 0, nk;
+	int			order[SIFT_BLKS_PER_SB], n = 0;
 	uint64		pages[4];
 	bool		have;
 
@@ -476,44 +476,12 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 	unit_terms(p, rs, theta);
 	for (ListCell *lc = list_head(rs->cs.ops); lc; lc = lnext(rs->cs.ops, lc))
 		((sift_cur *) lfirst(lc))->state = 0;
-	/* an OR root is not merged into one group of the whole superblock: its kids' groups are merged per block, for the blocks that are scored */
-	if (rs->nug > 0)
-	{
-		sift_cur  **kid = sift_cur_or_kids(rs->root, &nk);
-
-		memset(pages, 0, sizeof(pages));
-		for (int i = 0; i < nk; i++)
-		{
-			rs->ug[i] = sift_seek_eq(kid[i], u->gid);
-			for (int w = 0; rs->ug[i] && w < 4; w++)
-				pages[w] |= rs->ug[i]->pages[w];
-		}
-		g = NULL;
-		have = (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
-	}
-	else
-	{
-		g = sift_seek_eq(rs->root, u->gid);
-		have = g != NULL;
-		if (have)
-			memcpy(pages, g->pages, sizeof(pages));
-	}
+	have = rank_seek_unit_pages(p, rs, u->gid, &fs, &bsb, &g, pages);
 	p->stats.sb_scanned++;
-	bsb = p->bridge ? sift_tidbridge_probe_sb(p->bridge, u->gid) : NULL;
-	Assert(bsb || !p->bridge);
-	/* no page of the segment's group is one the bridge holds: the docmap of the superblock is never read */
-	if (have && bsb && !(have = sift_tidbridge_intersect_pages(bsb, pages, pages)))
-	{
-#ifdef SIFT_TESTING
-		sift_rank_stats.bridge_docmap_skips++;
-#endif
-	}
 	if (!have || !sift_seg_docs(seg, u->gid, &dc))
 		goto done;
-	fs = p->filter ? sift_filter_sb(p->filter, u->gid) : NULL;
-	Assert(fs || !p->filter);
 	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
-		if (pages[b / 4] >> ((b % 4) * 16) & 0xffff && (fs == NULL || sift_filter_has_block(fs, b)))
+		if (pages[b / 4] >> ((b % 4) * 16) & 0xffff)
 			order[n++] = b;
 	if (n == 0)
 		goto done;

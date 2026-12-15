@@ -86,9 +86,11 @@ struct sift_cur {
 	const sift_grp *(*seek)(sift_cur *c, uint32_t gid);
 	sift_grp g;
 	int state;           /* 0 unpositioned, 1 positioned, 2 exhausted */
+	uint8_t cur_kind;    /* 0 other, 1 grouped, 2 and */
 	uint8_t *buf;        /* SIFT_CUR_BUF bytes, caller owned */
 	const uint8_t *tf, *ub, *blk;  /* ub: per-group bounds, blk: 16-page block nibbles (GROUPED) */
 	const uint8_t *(*group_read)(sift_cur *c, uint64_t off, uint32_t len);
+	void (*group_peek)(const sift_cur *c, uint64_t off, uint8_t out[32]);
 	uint32_t ub1;               /* term bound (LIST), 255 if unknown */
 	union {
 		struct {

@@ -87,11 +87,11 @@ count_outer_refs(Node *node, int *n)
 }
 
 static bool
-simple_exists(Query *sub)
+simple_subquery(Query *sub, bool need_quals)
 {
 	return sub->commandType == CMD_SELECT && !sub->setOperations && !sub->groupClause && !sub->groupingSets && !sub->hasAggs && !sub->hasWindowFuncs && !sub->hasTargetSRFs &&
 		!sub->hasSubLinks && !sub->hasRecursive && sub->cteList == NIL && !sub->limitCount && !sub->limitOffset && !sub->distinctClause && sub->sortClause == NIL &&
-		sub->rowMarks == NIL && !sub->havingQual && list_length(sub->rtable) == 1 && sub->jointree->quals != NULL && list_length(sub->jointree->fromlist) == 1 &&
+		sub->rowMarks == NIL && !sub->havingQual && list_length(sub->rtable) == 1 && (!need_quals || sub->jointree->quals != NULL) && list_length(sub->jointree->fromlist) == 1 &&
 		IsA(linitial(sub->jointree->fromlist), RangeTblRef);
 }
 
@@ -117,6 +117,39 @@ join_clause(List *quals, Var **inner, Var **outer)
 			return *inner = (Var *) r, *outer = (Var *) l, op;
 	}
 	return NULL;
+}
+
+/* The equality of an IN (SELECT inner FROM ...) sublink: its OpExpr, inner target Var, and outer Var */
+static OpExpr *
+any_clause(SubLink *sl, Query *sub, Var **inner, Var **outer)
+{
+	OpExpr	   *op = (OpExpr *) sl->testexpr;
+	Node	   *l,
+			   *r,
+			   *te_expr = NULL;
+	int			nt = 0;
+
+	if (!IsA(op, OpExpr) || list_length(op->args) != 2)
+		return NULL;
+	l = peel(linitial(op->args));
+	r = peel(lsecond(op->args));
+	if (!IsA(l, Var) || ((Var *) l)->varlevelsup != 0 || !IsA(r, Param) || ((Param *) r)->paramkind != PARAM_SUBLINK || ((Param *) r)->paramid != 1)
+		return NULL;
+	foreach_node(TargetEntry, te, sub->targetList)
+	{
+		if (te->resjunk)
+			continue;
+		if (++nt > 1)
+			return NULL;
+		te_expr = peel((Node *) te->expr);
+	}
+	if (nt != 1 || !IsA(te_expr, Var) || ((Var *) te_expr)->varlevelsup != 0)
+		return NULL;
+	if (exprType(l) != exprType(te_expr) || op->opno >= FirstNormalObjectId || !op_mergejoinable(op->opno, exprType(l)))
+		return NULL;
+	*outer = (Var *) l;
+	*inner = (Var *) te_expr;
+	return op;
 }
 
 /* A key column of a sift_col index of the relation: a column of the store the scan can take a key set on */
@@ -158,12 +191,15 @@ exists_key_set(Query *parse, SubLink *sl, int nquals)
 	int			width,
 				cap;
 
-	if (sl->subLinkType != EXISTS_SUBLINK || !IsA(sub, Query) || !simple_exists(sub))
+	bool		is_exists = sl->subLinkType == EXISTS_SUBLINK;
+
+	if ((sl->subLinkType != EXISTS_SUBLINK && sl->subLinkType != ANY_SUBLINK) || !IsA(sub, Query) || !simple_subquery(sub, is_exists))
 		return NULL;
 	rte = linitial_node(RangeTblEntry, sub->rtable);
 	if (rte->rtekind != RTE_RELATION || rte->relkind != RELKIND_RELATION || (rte->inh && has_subclass(rte->relid)) || rte->securityQuals != NIL || rte->tablesample)
 		return NULL;
-	if ((join = join_clause(and_list(sub->jointree->quals), &inner, &outer)) == NULL || !op_strict(join->opno))
+	join = is_exists ? join_clause(and_list(sub->jointree->quals), &inner, &outer) : any_clause(sl, sub, &inner, &outer);
+	if (join == NULL || !op_strict(join->opno))
 		return NULL;
 	width = get_typlen(inner->vartype);
 	if (width < 1)
@@ -172,10 +208,10 @@ exists_key_set(Query *parse, SubLink *sl, int nquals)
 	if (cap < 1)
 		return NULL;
 	foreach_ptr(Node, q, and_list(sub->jointree->quals))
-		if (q != (Node *) join)
+		if (!is_exists || q != (Node *) join)
 			rest = lappend(rest, q);
 	count_outer_refs((Node *) rest, &outer_refs);
-	if (outer_refs > 0 || !agg_node_quiet((Node *) rest) || outer->varlevelsup != 1)
+	if (outer_refs > 0 || !agg_node_quiet((Node *) rest) || outer->varlevelsup != (is_exists ? 1 : 0))
 		return NULL;
 	orte = rt_fetch(outer->varno, parse->rtable);
 	if (orte->rtekind != RTE_RELATION || orte->securityQuals != NIL || !col_key_indexed(orte->relid, outer->varattno))
@@ -224,7 +260,7 @@ static bool
 has_exists_sublink(List *quals)
 {
 	foreach_ptr(Node, q, quals)
-		if (IsA(q, SubLink) && ((SubLink *) q)->subLinkType == EXISTS_SUBLINK)
+		if (IsA(q, SubLink) && (((SubLink *) q)->subLinkType == EXISTS_SUBLINK || ((SubLink *) q)->subLinkType == ANY_SUBLINK))
 			return true;
 	return false;
 }

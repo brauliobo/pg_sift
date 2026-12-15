@@ -477,7 +477,7 @@ void sift_cur_window(sift_cur *c, uint32_t ng, uint32_t total, uint64_t plen, ui
 					 const uint8_t *(*read)(sift_cur *, uint64_t, uint32_t))
 {
 	cur_init(c, gr_seek, buf);
-	c->group_read = read;
+	c->group_read = read, c->cur_kind = 1;
 	c->gr.ng = ng, c->gr.total = total, c->gr.plen = plen, c->gr.locate = locate;
 	c->gr.i = c->gr.first = 0;
 }
@@ -568,7 +568,7 @@ static uint32_t peek_gid_lim(sift_cur *c, uint32_t target, uint32_t limit)
 		return g ? g->gid : UINT32_MAX;
 	}
 	if (c->state == 2) return UINT32_MAX;
-	if (c->state == 1 && c->g.gid >= target) return c->g.gid;
+	if (c->state == 1 && c->g.gid >= target) return c->gr.pi = c->gr.i, c->g.gid;
 	uint32_t i = gr_locate(c, target);
 	if (i == c->gr.ng) return ended(c), UINT32_MAX;
 	c->gr.pi = i;
@@ -579,14 +579,14 @@ uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target) { return peek_gid_lim(c
 
 int sift_cur_peek_pages(const sift_cur *c, uint64_t pages_out[4])
 {
-	if (c->seek != gr_seek || c->group_read) return 0;
-	uint32_t i = c->gr.pi, key = c->gr.key[i], skip;
+	if (c->seek != gr_seek || (c->group_read && !c->group_peek)) return 0;
+	uint32_t i = c->gr.pi - c->gr.first, key = c->gr.key[i], skip;
 	uint64_t lo = gr_poff(c, i), hi = gr_poff(c, i + 1);
 	if ((key & 0xff) >= PACKED_TYPE) skip = 1;
 	else if (!(key & 0x80)) skip = 0;
 	else return 0;
 	if (lo > hi || hi > c->gr.plen || hi - lo < skip + 32) return 0;
-	memcpy(pages_out, c->gr.payload + lo + skip, 32);
+	if (c->group_peek) c->group_peek(c, lo + skip, (uint8_t *)pages_out); else memcpy(pages_out, c->gr.payload + lo + skip, 32);
 	return 1;
 }
 
@@ -778,7 +778,7 @@ static uint64_t cur_est(const sift_cur *c)
 void sift_cur_and(sift_cur *c, sift_cur **kid, int k, uint8_t *buf)
 {
 	op_init(c, and_seek, kid, k, buf);
-	c->op.est = UINT64_MAX;
+	c->op.est = UINT64_MAX, c->cur_kind = 2;
 	for (int i = 0; i < k; i++) {
 		uint64_t e = cur_est(kid[i]);
 		if (e < c->op.est) c->op.est = e;

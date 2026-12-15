@@ -369,6 +369,14 @@ stream_buffer(SiftPostingCursor *c, uint8 **buf, Size *cap, Size n)
 	return data;
 }
 
+static void
+post_group_peek(const sift_cur *cur, uint64_t off, uint8_t out[32])
+{
+	const SiftPostingCursor *c = (const SiftPostingCursor *) ((const char *) cur - offsetof(SiftPostingCursor, cur));
+
+	post_read(c->sr, c->stream->groups + off, 32, out);
+}
+
 static const uint8_t *
 post_group_read(sift_cur *cur, uint64_t off, uint32_t len)
 {
@@ -555,7 +563,10 @@ void
 sift_post_rewind(SiftPostingCursor *c)
 {
 	if (c->stream)
+	{
 		sift_cur_window(&c->cur, c->ng, c->info.df, c->stream->plen, c->curbuf, post_locate, post_group_read);
+		c->cur.group_peek = post_group_peek;
+	}
 	else if (c->blob)
 		sift_cur_blob(&c->cur, c->blob, c->info.codec_len, c->curbuf);
 	else

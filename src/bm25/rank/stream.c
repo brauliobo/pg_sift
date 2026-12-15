@@ -48,7 +48,7 @@ struct UnitStream
 	float4		seg_ub;			/* the sum of the leaves' lmax */
 	uint32		sb_lo;			/* inclusive superblock lower bound (0 = start) */
 	uint32		sb_hi;			/* inclusive superblock upper bound (UINT32_MAX = all) */
-	uint32		bridge_i;		/* an inverted segment: the next superblock of the bridge */
+	SiftCandIter cand;			/* an inverted segment: ascending candidate superblocks of filter/bridge */
 	const float4 **ubp;			/* [leaf] scratch: the bounds of the unit being made, NULL for no posting */
 	float4	  (*ubuf)[SIFT_BLKS_PER_SB];
 };
@@ -402,6 +402,39 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 	{
 		if (!r->seg[s].root)
 			continue;
+		if (r->seg[s].inverted)
+		{
+			const SiftSegHeaderData *h = p->seg[s]->hdr;
+			UnitStream *st = seg_stream(r, s);
+			uint64		ncand = cand_sb_count(p->filter, p->bridge, h->sb_lo, h->sb_hi);
+			uint64		stride = ncand / SEED_CONJ_SAMPLES + 1;
+			SiftCandIter ci;
+			uint32		gid;
+			uint64		idx = 0;
+
+			if (ncand == 0 || st->dead)
+				continue;
+			cand_iter_init(&ci, p->filter, p->bridge, h->sb_lo, h->sb_hi);
+			while ((gid = cand_iter_next(&ci)) != UINT32_MAX)
+			{
+				Unit		u;
+
+				if ((idx++ % stride) != 0)
+					continue;
+				if (unit_at(st, gid, &u))
+				{
+					SeedEnt		e = {u.maxub, (uint32) s, gid};
+
+					if (n < RANK_SEED)
+						ent[n++] = e;
+					else if (e.ub > ent[worst].ub)
+						ent[worst] = e;
+					if (n == RANK_SEED)
+						worst = seed_worst(ent);
+				}
+			}
+			continue;
+		}
 		if (r->mode == SIFT_RM_CONJUNCTIVE)
 		{
 			UnitStream *st = seg_stream(r, s);
@@ -481,7 +514,6 @@ UnitStream *
 unit_stream_open_range(SiftRanker *r, int s, uint32 sb_lo, uint32 sb_hi, const Unit *seed, int nseed)
 {
 	UnitStream *st;
-	uint32		eff_lo;
 
 	if (r->seg[s].root == NULL)
 		return NULL;
@@ -492,10 +524,15 @@ unit_stream_open_range(SiftRanker *r, int s, uint32 sb_lo, uint32 sb_hi, const U
 	st->sb_lo = sb_lo;
 	st->sb_hi = sb_hi;
 	st->exhausted = false;
-	eff_lo = Max(sb_lo, r->plan->seg[s]->hdr->sb_lo);
-	st->bridge_i = r->seg[s].inverted ? bridge_first_sb(r->plan->bridge, eff_lo) : 0;
-	for (int k = 0; k < st->ncur; k++)
-		lbcur_settle(&st->cur[k], sb_lo);
+	if (r->seg[s].inverted)
+	{
+		const SiftSegHeaderData *h = r->plan->seg[s]->hdr;
+
+		cand_iter_init(&st->cand, r->plan->filter, r->plan->bridge, Max(sb_lo, h->sb_lo), Min(sb_hi, h->sb_hi));
+	}
+	else
+		for (int k = 0; k < st->ncur; k++)
+			lbcur_settle(&st->cur[k], sb_lo);
 	st->pivot = 0;
 	st->below = 0;
 	ecur_build(st);
@@ -518,17 +555,6 @@ stream_seeded(UnitStream *st, uint32 gid)
 	while (st->seed_i < st->nseed && (seed[st->seed_i].seg < s || (seed[st->seed_i].seg == s && seed[st->seed_i].gid < gid)))
 		st->seed_i++;
 	return st->seed_i < st->nseed && seed[st->seed_i].seg == s && seed[st->seed_i].gid == gid;
-}
-
-/* The next superblock of a bridge-driven segment, UINT32_MAX when there is none */
-static uint32
-stream_bridge_gid(UnitStream *st)
-{
-	const SiftTidBridge *br = st->r->plan->bridge;
-
-	if (st->bridge_i >= br->nsbs || br->sbs[st->bridge_i].sb > st->r->plan->seg[st->rs->s]->hdr->sb_hi)
-		return UINT32_MAX;
-	return br->sbs[st->bridge_i].sb;
 }
 
 /* The next superblock all the leaves a root AND requires have postings in, UINT32_MAX when there is none */
@@ -641,7 +667,7 @@ unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 		if (st->exhausted || !(st->seg_ub > theta))
 			return false;
 		if (rs->inverted)
-			gid = stream_bridge_gid(st);
+			gid = cand_iter_next(&st->cand);
 		else if (st->nreq > 0)
 			gid = stream_aligned_gid(st);
 		else
@@ -652,9 +678,7 @@ unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 			made = rs->inverted ? unit_at(st, gid, u) : stream_unit(st, gid, theta, u);
 		if (gid == st->sb_hi)
 			st->exhausted = true;
-		else if (rs->inverted)
-			st->bridge_i++;
-		else
+		else if (!rs->inverted)
 			ecur_past(st, gid);
 		if (made && !(u->maxub > theta))
 		{

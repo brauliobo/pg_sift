@@ -566,7 +566,7 @@ static bool
 is_exists_subplan(Node *n)
 {
 	if (IsA(n, SubPlan))
-		return ((SubPlan *) n)->subLinkType == EXISTS_SUBLINK;
+		return ((SubPlan *) n)->subLinkType == EXISTS_SUBLINK || ((SubPlan *) n)->subLinkType == ANY_SUBLINK;
 	return IsA(n, AlternativeSubPlan) && is_exists_subplan(linitial(((AlternativeSubPlan *) n)->subplans));
 }
 

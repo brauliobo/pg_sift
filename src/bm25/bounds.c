@@ -185,14 +185,24 @@ unit_make(const SiftRanker *r, int s, uint32 gid, const float4 *const *ubp, Unit
 
 	if ((p->filter && !fs) || (p->bridge && !bsb) || !tree_present(p, p->root, ubp))
 		return false;
+	if (fs && bsb)
+	{
+		uint64		any = 0;
+
+		for (int w = 0; w < SIFT_PAGEMASK_WORDS; w++)
+			any |= fs->pages[w] & bsb->page_mask[w];
+		if (!any)
+			return false;
+	}
 	for (int i = 0; i < p->nleaves; i++)
 		if (ubp[i])
 			for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
 				u.ub[k] += ubp[i][k];
 	for (int k = 0; k < SIFT_BLKS_PER_SB; k++)
 	{
-		/* a block without a page the filter or the bridge keeps scores nothing */
-		if ((fs && !sift_filter_has_block(fs, k)) || (bsb && !bridge_has_block(bsb, k)))
+		/* a block without a page the filter and the bridge both keep scores nothing */
+		if ((fs && !sift_filter_has_block(fs, k)) || (bsb && !bridge_has_block(bsb, k)) ||
+			(fs && bsb && (((fs->pages[k / 4] & bsb->page_mask[k / 4]) >> ((k % 4) * SIFT_BLK_PAGES)) & 0xffff) == 0))
 			u.ub[k] = 0;
 		u.maxub = Max(u.maxub, u.ub[k]);
 		u.nblk += u.ub[k] > 0;
@@ -261,6 +271,17 @@ leaf_bound_at(const SiftPlan *p, const RankSeg *rs, int leaf, uint32 gid, float4
 	return any;
 }
 
+/* The first superblock entry of the filter at or after sb */
+int64
+filter_first_sb(const SiftFilter *f, uint32 sb)
+{
+	int64		lo = 0,
+				hi = f->nsb;
+
+	SIFT_BISECT(int64, mid, lo, hi, f->sb[mid].sb < sb);
+	return lo;
+}
+
 /* The first superblock entry of the bridge at or after sb */
 uint32
 bridge_first_sb(const SiftTidBridge *br, uint32 sb)
@@ -272,23 +293,113 @@ bridge_first_sb(const SiftTidBridge *br, uint32 sb)
 	return lo;
 }
 
-/* Units of one segment, ascending gid: the superblocks of the bridge, the bounds of the leaves read from the terms' lists there */
+/* Upper bound on distinct candidate superblocks in [sb_lo, sb_hi] */
+uint64
+cand_sb_count(const SiftFilter *f, const SiftTidBridge *br, uint32 sb_lo, uint32 sb_hi)
+{
+	uint64		n = PG_UINT64_MAX;
+
+	if (sb_lo > sb_hi)
+		return 0;
+	if (f)
+	{
+		int64		lo = filter_first_sb(f, sb_lo);
+		int64		hi = sb_hi == UINT32_MAX ? f->nsb : filter_first_sb(f, sb_hi + 1);
+
+		n = Min(n, (uint64) (hi - lo));
+	}
+	if (br)
+	{
+		uint32		lo = bridge_first_sb(br, sb_lo);
+		uint32		hi = sb_hi == UINT32_MAX ? br->nsbs : bridge_first_sb(br, sb_hi + 1);
+
+		n = Min(n, (uint64) (hi - lo));
+	}
+	return n == PG_UINT64_MAX ? 0 : n;
+}
+
+void
+cand_iter_init(SiftCandIter *it, const SiftFilter *f, const SiftTidBridge *br, uint32 sb_lo, uint32 sb_hi)
+{
+	it->flt = f;
+	it->br = br;
+	it->fi = f ? filter_first_sb(f, sb_lo) : 0;
+	it->bi = br ? bridge_first_sb(br, sb_lo) : 0;
+	it->sb_hi = sb_lo > sb_hi ? 0 : sb_hi;
+	if (sb_lo > sb_hi)
+	{
+		if (f)
+			it->fi = f->nsb;
+		if (br)
+			it->bi = br->nsbs;
+	}
+}
+
+uint32
+cand_iter_next(SiftCandIter *it)
+{
+	if (it->flt && it->br)
+	{
+		while (it->fi < it->flt->nsb && it->bi < it->br->nsbs)
+		{
+			uint32		fsb = it->flt->sb[it->fi].sb;
+			uint32		bsb = it->br->sbs[it->bi].sb;
+
+			if (fsb > it->sb_hi || bsb > it->sb_hi)
+				return UINT32_MAX;
+			if (fsb < bsb)
+				it->fi++;
+			else if (bsb < fsb)
+				it->bi++;
+			else
+			{
+				const SiftFilterSB *fs = &it->flt->sb[it->fi++];
+				const SiftTidBridgeSB *bs = &it->br->sbs[it->bi++];
+				uint64		any = 0;
+
+				for (int w = 0; w < SIFT_PAGEMASK_WORDS; w++)
+					any |= fs->pages[w] & bs->page_mask[w];
+				if (any)
+					return fsb;
+			}
+		}
+		return UINT32_MAX;
+	}
+	if (it->flt)
+	{
+		if (it->fi < it->flt->nsb && it->flt->sb[it->fi].sb <= it->sb_hi)
+			return it->flt->sb[it->fi++].sb;
+		return UINT32_MAX;
+	}
+	if (it->br)
+	{
+		if (it->bi < it->br->nsbs && it->br->sbs[it->bi].sb <= it->sb_hi)
+			return it->br->sbs[it->bi++].sb;
+		return UINT32_MAX;
+	}
+	return UINT32_MAX;
+}
+
+/* Units of one segment, ascending gid: the candidate superblocks of filter/bridge, the bounds of the leaves read from the terms' lists there */
 static void
-seg_units_bridge(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 *cap)
+seg_units_cand(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 *cap)
 {
 	SiftPlan   *p = r->plan;
-	const SiftTidBridge *br = p->bridge;
 	const SiftSegHeaderData *h = p->seg[rs->s]->hdr;
 	const float4 **ubp = palloc(Max(p->nleaves, 1) * sizeof(float4 *));
 	float4	  (*buf)[SIFT_BLKS_PER_SB] = palloc(Max(p->nleaves, 1) * sizeof(*buf));
+	SiftCandIter ci;
+	uint32		gid,
+				steps = 0;
 
-	for (uint32 i = bridge_first_sb(br, h->sb_lo); i < br->nsbs && br->sbs[i].sb <= h->sb_hi; i++)
+	cand_iter_init(&ci, p->filter, p->bridge, h->sb_lo, h->sb_hi);
+	while ((gid = cand_iter_next(&ci)) != UINT32_MAX)
 	{
-		if ((i & 1023) == 0)
+		if ((steps++ & 1023) == 0)
 			CHECK_FOR_INTERRUPTS();
 		for (int l = 0; l < p->nleaves; l++)
-			ubp[l] = p->leaves[l].scoring && leaf_bound_at(p, rs, l, br->sbs[i].sb, buf[l]) ? buf[l] : NULL;
-		unit_add(r, rs->s, br->sbs[i].sb, ubp, units, nunits, cap);
+			ubp[l] = p->leaves[l].scoring && leaf_bound_at(p, rs, l, gid, buf[l]) ? buf[l] : NULL;
+		unit_add(r, rs->s, gid, ubp, units, nunits, cap);
 	}
 	pfree(ubp);
 	pfree(buf);
@@ -306,7 +417,7 @@ seg_units(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 *cap)
 	int		   *hit;
 
 	if (rs->inverted)
-		return seg_units_bridge(r, rs, units, nunits, cap);
+		return seg_units_cand(r, rs, units, nunits, cap);
 	ubp = palloc0(nl * sizeof(float4 *));
 	heap = palloc(nl * sizeof(GidEnt));
 	hit = palloc(nl * sizeof(int));
@@ -479,19 +590,43 @@ term_bounds(SiftRanker *r, RankSeg *rs, int leaf)
 	}
 }
 
-/* The superblocks the bridge has in the segment are fewer than half of those the leaves' terms do: the bridge drives, no leaf list is merged */
+/*
+ * Costed per segment by distinct superblocks: the candidate filter/bridge drives when its superblocks in the
+ * segment are fewer than half of the query's distinct superblocks there (or empty, skipping the segment).
+ */
 static bool
-bridge_drives(const SiftPlan *p, const RankSeg *rs)
+cand_drives(const SiftPlan *p, const RankSeg *rs)
 {
 	const SiftSegHeaderData *h = p->seg[rs->s]->hdr;
-	uint64		driver = 0;
+	uint64		seg_sbs = h->sb_hi >= h->sb_lo ? (uint64) h->sb_hi - (uint64) h->sb_lo + 1 : 0;
+	uint64		cand,
+				driver = 0,
+				req_min = PG_UINT64_MAX;
+	bool		conj = p->root->kind == EN_AND;
 
-	if (p->bridge == NULL)
+	if (p->filter == NULL && p->bridge == NULL)
 		return false;
+	cand = cand_sb_count(p->filter, p->bridge, h->sb_lo, h->sb_hi);
+	if (cand == 0)
+		return true;
 	for (int i = 0; i < p->nleaves; i++)
-		for (int j = 0; p->leaves[i].scoring && j < p->leaves[i].nterms[rs->s]; j++)
-			driver += rs->term[rs->first[i] + j].ngb;
-	return (uint64) (bridge_first_sb(p->bridge, h->sb_hi + 1) - bridge_first_sb(p->bridge, h->sb_lo)) * 2 < driver;
+	{
+		uint64		lsbs = 0;
+
+		if (!p->leaves[i].scoring)
+			continue;
+		for (int j = 0; j < p->leaves[i].nterms[rs->s]; j++)
+			lsbs += rs->term[rs->first[i] + j].ngb;
+		lsbs = Min(lsbs, seg_sbs);
+		driver = Min(driver + lsbs, seg_sbs);
+		if (conj)
+			for (int c = 0; c < p->root->nchild; c++)
+				if (p->root->child[c]->kind == EN_LEAF && p->root->child[c]->leaf == i)
+					req_min = Min(req_min, lsbs);
+	}
+	if (req_min < PG_UINT64_MAX)
+		driver = req_min;
+	return cand * 2 < driver;
 }
 
 static void
@@ -557,7 +692,7 @@ rank_open_seg(SiftRanker *r, int s)
 			}
 			term_bounds(r, rs, i);
 		}
-	rs->inverted = bridge_drives(p, rs);
+	rs->inverted = cand_drives(p, rs);
 #ifdef SIFT_TESTING
 	sift_rank_stats.inverted_segs += rs->inverted;
 #endif
