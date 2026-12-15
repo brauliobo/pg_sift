@@ -74,6 +74,25 @@ charge_cte_copies(CteRead *read, int copies)
 		entry->read->expanded_copies += (copies - 1) * entry->copies;
 }
 
+static bool
+plain_agg_cte_body(const Query *body)
+{
+	return body->commandType == CMD_SELECT && body->rowMarks == NIL && body->setOperations == NULL &&
+		(body->hasAggs || body->groupClause != NIL || body->groupingSets != NIL);
+}
+
+static bool
+share_not_materialized_agg_cte(const CommonTableExpr *cte, const CteRead *read)
+{
+	const Query *body = castNode(Query, cte->ctequery);
+
+	return !cte->cterecursive && cte->ctematerialized == CTEMaterializeNever &&
+		cte->cterefcount > 1 && plain_agg_cte_body(body) &&
+		(read->scannable || read->mat_agg_producer) &&
+		!read->raises && !read->raises_below &&
+		!contain_volatile_functions((Node *) body);
+}
+
 /*
  * a CTE that PostgreSQL keeps as a shared copy, over a table an aggregate scan reads, that locks no row and whose inline plan raises what the copy raises (agg/plan/cte_read.h);
  * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, by c3 read twice, inline; a fourth level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
@@ -90,6 +109,7 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 				need_serial = false;
 
 	if (cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
+		(cte->cterefcount > 1 && plain_agg_cte_body(body)) ||
 		body->commandType != CMD_SELECT || body->rowMarks != NIL || !(read->scannable || read->mat_agg_producer))
 		return false;
 	const int	max_copies = cte_copy_cap(read);
@@ -127,6 +147,7 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 
 	const bool	shared = !w->scope_only && shared_cte(cte, q, read, w, &copies, &barriers, &fence, &deferred);
 	const bool	scope_key = !shared && !read->scannable && sift_cte_scope_key(cte, q, w->top, w->safe_queries, w->folded_cache);
+	const bool	materialize = !w->scope_only && !shared && !scope_key && share_not_materialized_agg_cte(cte, read);
 
 	if (shared || scope_key)
 	{
@@ -141,6 +162,12 @@ mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
 			w->deferred_fence_rtes = list_concat_unique_ptr(w->deferred_fence_rtes, deferred);
 			w->hoist_reads = lappend(w->hoist_reads, read);
 		}
+	}
+	else if (materialize)
+	{
+		w->found++;
+		w->materialized_agg = true;
+		cte->ctematerialized = CTEMaterializeAlways;
 	}
 	else if (sift_explain_refusals && !w->scope_only && read->scannable && !sift_cte_inlined(cte) &&
 			 cte->cterefcount > 1 && !body->hasAggs && body->groupClause == NIL &&
@@ -471,7 +498,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		if (order_ok &&
 			(agg_ok ? (!rewrites.scoped || sift_agg_scope_planned(rewritten)) &&
 			 (forced || (!w->union_collapsed && !rewrites.priced) ||
-			  no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ)) :
+			  no_costlier(rewritten->planTree, plain->planTree, (w->union_collapsed || w->materialized_agg) ? 1.0 : CTE_COST_FUZZ)) :
 			 !w->union_collapsed && rewrites.keyed && !sift_agg_force &&
 			 !no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ)))
 			return rewritten;

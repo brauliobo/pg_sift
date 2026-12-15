@@ -560,7 +560,7 @@ place_join_clause(RestrictInfo *ri, void *arg)
 
 	ctx->seen = lappend(ctx->seen, ri);
 	if (sift_agg_exists_join_clause(ctx->root, ctx->sh, ri) ||
-		(ctx->sh->elem != NULL && sift_agg_exists_subplan(sift_agg_guarded_qual(ctx->root, ctx->sh->fact, ri)) != NULL))
+		(ctx->sh->elem != NULL && sift_agg_exists_test_subplan(ctx->root, ctx->sh, ri) != NULL))
 		return (ctx->exists = lappend(ctx->exists, ri), true);
 	return place_clause(ctx->root, ctx->sh, ri);
 }

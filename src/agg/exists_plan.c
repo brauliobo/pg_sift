@@ -491,10 +491,25 @@ sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	return true;
 }
 
+const SubPlan *
+sift_agg_exists_test_subplan(PlannerInfo *root, const SiftAggJoinShape *sh, const RestrictInfo *ri)
+{
+	const Expr *q = sift_agg_guarded_qual(root, sh->fact, ri);
+
+	if (q != NULL && bms_is_empty(ri->outer_relids))
+	{
+		if (IsA(q, BooleanTest) && ((const BooleanTest *) q)->booltesttype == IS_TRUE)
+			q = ((const BooleanTest *) q)->arg;
+		if (IsA(q, BoolExpr) && ((const BoolExpr *) q)->boolop == NOT_EXPR)
+			q = (const Expr *) linitial(((const BoolExpr *) q)->args);
+	}
+	return sift_agg_exists_subplan(q);
+}
+
 static bool
 extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri, const SubPlan *sp_in, SiftAggTestMode mode)
 {
-	const SubPlan *sp = ri != NULL ? sift_agg_exists_subplan(sift_agg_guarded_qual(root, sh->fact, ri)) : sp_in;
+	const SubPlan *sp = ri != NULL ? sift_agg_exists_test_subplan(root, sh, ri) : sp_in;
 	Exists		x = {.root = root,.sp = sp,.ok = true};
 	RelOptInfo *elem = NULL;
 	List	   *lateral = NIL;

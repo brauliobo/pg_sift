@@ -123,7 +123,7 @@ cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictI
 		(c->node != NULL && IsA(c->node, SubPlan) ? sift_agg_exists_test_dim_of_sp(test_dims, (const SubPlan *) c->node) : NULL);
 	if (c->td != NULL)
 	{
-		if ((c->td->ri != NULL && (!c->td->ri->is_pushed_down || c->td->ri->is_clone || c->negated)) ||
+		if ((c->td->ri != NULL && (!c->td->ri->is_pushed_down || c->td->ri->is_clone || (c->negated && !bms_is_empty(c->td->ri->outer_relids)))) ||
 			c->node == NULL || !IsA(c->node, SubPlan))
 			return NULL;
 		c->sp = c->td->sp;
@@ -327,7 +327,7 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 		if (td->ri != NULL && td->ri->is_pushed_down && !td->ri->is_clone && bms_is_empty(td->ri->outer_relids) &&
 			!list_member_ptr(rel->baserestrictinfo, td->ri))
 		{
-			TestCand   *c = cand_of(root, (const Node *) td->sp, table, td->ri, aggrel, test_dims);
+			TestCand   *c = cand_of(root, (Node *) sift_agg_guarded_qual(root, rel, td->ri), table, td->ri, aggrel, test_dims);
 
 			if (c != NULL)
 				cands = lappend(cands, c);

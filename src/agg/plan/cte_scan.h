@@ -74,7 +74,7 @@ typedef struct CteWalk
 	int			found;
 	int			scope_keys;
 	int			hoisted;
-	bool		serial_append_needed, full_join_order_needed, union_collapsed, union_exact_bounded;
+	bool		serial_append_needed, full_join_order_needed, union_collapsed, union_exact_bounded, materialized_agg;
 	const SiftJoinOrigins *join_origins;
 	List	   *union_raising_rels;
 } CteWalk;
