@@ -155,6 +155,7 @@ int			sift_maintenance_wal_rate = 0;
 int			sift_vacuum_rewrite_limit = 0;
 uint64		sift_xlog_pages_written;
 int			sift_format_version = SIFT_F2_FMT_2_4;
+int			sift_format_write_ceiling = SIFT_F2_FMT_2_4;
 
 static const struct config_enum_entry format_version_options[] = {
 	{"2.0", SIFT_F2_FMT_2_0, false},
@@ -273,6 +274,11 @@ define_gucs(void)
 							 "Existing Format 2.0-2.3 relations preserve their minor on-disk until explicitly upgraded.",
 							 &sift_format_version, SIFT_F2_FMT_2_4, format_version_options,
 							 PGC_USERSET, 0, NULL, NULL, NULL);
+	DefineCustomEnumVariable("sift.format_write_ceiling",
+							 "Cluster-wide maximum Format Major 2 minor version writers may emit (2.4, 2.3, 2.2, 2.1, or 2.0).",
+							 "Caps new relations and progressive online upgrades during rolling cluster upgrades.",
+							 &sift_format_write_ceiling, SIFT_F2_FMT_2_4, format_version_options,
+							 PGC_SIGHUP, 0, NULL, NULL, NULL);
 #ifdef SIFT_TESTING
 	sift_handler_test_gucs();
 #endif

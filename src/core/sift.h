@@ -238,6 +238,7 @@ extern PGDLLIMPORT int sift_vacuum_rewrite_limit;
 extern PGDLLIMPORT bool sift_prefetch;
 extern PGDLLIMPORT bool sift_vis_page_cache;
 extern PGDLLIMPORT int sift_format_version;	/* SIFT_F2_FMT_2_0..SIFT_F2_FMT_2_4 (sift.format_version) */
+extern PGDLLIMPORT int sift_format_write_ceiling;	/* cluster ceiling on Format Major 2 writes (sift.format_write_ceiling) */
 
 /*
  * Catalog OIDs of extension objects, cached per backend and reset by syscache

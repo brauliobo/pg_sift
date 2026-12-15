@@ -397,6 +397,8 @@ sift_preagg_f24_append_sections(Relation index, const SiftPreaggIndexSpec *spec,
 
 	if (pag_sec == NULL || pag_sec->data == NULL || pag_sec->tag != SEC_PREAGG)
 		return;
+	if (sift_format_write_ceiling < SIFT_F2_FMT_2_4)
+		return;
 	if (sift_format_version < SIFT_F2_FMT_2_4 && spec->plan.ncubes <= 1 && spec->ncond_streams == 0)
 		return;
 	if (link_flags & SIFT_DERIVED_BASE_DICT_REF)

@@ -8,6 +8,7 @@
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/meta.h"
 #include "col/f2/vacuum/run.h"
 #include "core/damage.h"
 #include "core/f2/gate.h"
@@ -69,6 +70,7 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 
 	SIFT_INVARIANT(!RecoveryInProgress(), "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)");
 	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
+	sift_col_meta_maybe_upgrade_24(rel);
 	if (sift_part_lock_mode_held(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock) || sift_maint_step_spent(sift_f2_step_budget()))
 		return false;
 #ifdef SIFT_TESTING

@@ -283,7 +283,7 @@ sift_new_relation_format_major(void)
 uint16
 sift_new_relation_format_minor(void)
 {
-	return (uint16) sift_format_version;
+	return (uint16) Min(sift_format_version, sift_format_write_ceiling);
 }
 
 /* The format major/minor of a file is kept by file (invalidated on in-place minor upgrade), so planning and part writes avoid re-reading block 0 */

@@ -530,6 +530,9 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			v3 = false;
 #endif
 
+		const bool	has_lookup_refs = ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS);
+		const bool	has_slices = ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE);
+
 		diff = retirement_diff(ledger, previous);
 		BlockNumber blk = directory ?
 			sift_derived_dir_write(index, ledger, previous, w.gen, guard, &blocks, &nblocks) :
@@ -556,14 +559,17 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_DIR;
 		if (ledger->header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
 			meta->common.compat_flags |= SIFT_F21_PREAGG_GRANULE_RANGES;
-		if (ledger_has_flag(ledger, SIFT_DERIVED_LOOKUP_REFS))
+		if (has_lookup_refs)
 			meta->common.compat_flags |= SIFT_F21_LOOKUP_REFS;
-		if (ledger_has_flag(ledger, SIFT_DERIVED_PAYLOAD_SLICE))
+		if (has_slices)
 		{
 			meta->common.compat_flags |= SIFT_F24_DERIVED_PAYLOAD_SLICES;
 			if (meta->common.format_minor < SIFT_F2_FMT_2_4)
 				meta->common.format_minor = SIFT_F2_FMT_2_4;
 		}
+		if (sift_format_write_ceiling >= SIFT_F2_FMT_2_4 && sift_format_version >= SIFT_F2_FMT_2_4 &&
+			meta->common.format_minor >= SIFT_F2_FMT_2_1 && meta->common.format_minor < SIFT_F2_FMT_2_4)
+			meta->common.format_minor = SIFT_F2_FMT_2_4;
 		meta->common.ro_compat_flags |= SIFT_ROCOMPAT_PREAGG_EXTREMA;
 		meta->derived_link_blk = blk;
 		meta->nderived_links = ledger->n;
@@ -573,6 +579,7 @@ sift_derived_ledger_write(Relation index, const SiftDerivedLedger *ledger, const
 		meta->total_bytes = ledger->header.total_derived_bytes;
 		sift_meta_seal(page, meta->common.struct_size);
 		sift_xlog_done(&x);
+		sift_meta_memo_inval(index);
 		sift_manifest_publish_unlock(publish);
 		publish.lock = NULL;
 		sift_uncommitted_guard_disarm(guard);
@@ -960,21 +967,14 @@ sift_derived_retain_superseded(Relation base_rel, const SiftDerivedLedger *previ
 		while (!have_b && j < previous->n)
 		{
 			sift_derived_get(previous, j++, &b);
-			if (b.link.src_gen != SIFT_DERIVED_GLOBAL_GEN &&
-				sift_u64set_has(&retain, b.link.src_gen))
-			{
-				b.link.flags |= SIFT_DERIVED_RETAINED;
-				have_b = true;
-			}
+			if (b.link.src_gen != SIFT_DERIVED_GLOBAL_GEN && sift_u64set_has(&retain, b.link.src_gen))
+				b.link.flags |= SIFT_DERIVED_RETAINED, have_b = true;
 		}
 		if (have_a && (!have_b || sift_derived_record_cmp(cur, &a, &b) <= 0))
 		{
-			if (have_b && a.link.src_gen == b.link.src_gen)
-				have_b = false;
+			if (have_b && a.link.src_gen == b.link.src_gen) have_b = false;
 			sift_spool_write(merged, &a, sizeof(a));
-			have_a = false;
-			i++;
-			out_n++;
+			have_a = false; i++; out_n++;
 		}
 		else if (have_b)
 		{

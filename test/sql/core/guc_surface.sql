@@ -23,6 +23,7 @@ INSERT INTO release_gucs VALUES
 	('sift.explain_refusals'),
 	('sift.filter_pushdown'),
 	('sift.format_version'),
+	('sift.format_write_ceiling'),
 	('sift.gpu'),
 	('sift.gpu_cache_mb'),
 	('sift.gpu_device'),
@@ -47,8 +48,8 @@ INSERT INTO release_gucs VALUES
 SELECT name, boot_val AS setting, boot_val FROM pg_settings
 WHERE name LIKE 'sift.%' AND (NOT :'testing_build'::bool OR name IN (SELECT name FROM release_gucs))
 ORDER BY name COLLATE "C";
-SELECT count(*) = 35 AS the_35_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
-SELECT :'testing_build'::bool OR (SELECT count(*) = 35 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_35;
+SELECT count(*) = 36 AS the_36_settings_are_registered FROM pg_settings WHERE name IN (SELECT name FROM release_gucs);
+SELECT :'testing_build'::bool OR (SELECT count(*) = 36 FROM pg_settings WHERE name LIKE 'sift.%') AS the_release_registers_only_36;
 SELECT setting = 'on' AND boot_val = 'on' AS parallel_scan_is_on_by_default FROM pg_settings WHERE name = 'sift.parallel_scan';
 SELECT NOT EXISTS (SELECT 1 FROM pg_settings WHERE name LIKE 'sift.test\_%' AND NOT :'testing_build'::bool) AS no_testing_setting_in_the_release;
 CREATE TEMP TABLE removed_gucs (name text PRIMARY KEY);

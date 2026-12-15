@@ -510,7 +510,9 @@ sift_part_prepare_sections(Relation rel, SiftSecInput *secs, int nsec, uint16 hd
 	{
 		if (secs[i].tag == SEC_GRANULE_SOURCE_GENS)
 			req_compat |= SIFT_F21_GRANULE_SOURCES;
-		if (secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST)
+		if ((secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST) &&
+			sift_format_write_ceiling >= SIFT_F2_FMT_2_4 &&
+			(rel == NULL || sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_3))
 			req_compat |= SIFT_F24_PAG2_COMPACT;
 		if (secs[i].tag == SEC_MERGEABLE_STATS)
 			req_compat |= SIFT_F24_MERGEABLE_STATS;

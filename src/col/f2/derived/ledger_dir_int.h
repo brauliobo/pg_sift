@@ -121,6 +121,7 @@ struct SiftDerivedCursor
 	uint64		generation;
 	DirShape	shape;
 	bool		packed;
+	bool		slices;
 	int			ordinal[GRANULE_DIR_LEVELS];
 	int			branch_n[GRANULE_DIR_LEVELS - 1];
 	union

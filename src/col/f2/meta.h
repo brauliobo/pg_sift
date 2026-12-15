@@ -212,6 +212,8 @@ extern void sift_col_meta_set_schema_hash(Relation rel, uint32 schema_hash);
 
 /* Raises format_minor monotonically (e.g. 2.0 -> 2.1) and optionally sets Format 2.1 compat_flags in one WAL record without rewriting existing 2.0 parts */
 extern void sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags);
+/* Progressively upgrades eligible Format 2.1-2.3 relations to 2.4 during routine maintenance when permitted by sift.format_write_ceiling */
+extern void sift_col_meta_maybe_upgrade_24(Relation rel);
 
 /*
  * The metapage of an index a scan, an insert or a vacuum is about to use, as a copy in *out: an index of column format major 1 (pg_sift 5.x) is refused with

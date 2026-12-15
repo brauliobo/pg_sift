@@ -5,6 +5,7 @@
 
 #include "col/f2/compact/batch.h"
 #include "col/f2/key_sig.h"
+#include "col/f2/meta.h"
 #include "col/f2/scope/bridge.h"
 #include "core/derived.h"
 #include "core/f2/gate.h"
@@ -19,6 +20,7 @@ sift_compact_batch_begin(SiftCompactBatch *b, uint64 version)
 {
 	sift_host_pin_heap();
 	sift_fsm_meta_pool_drain(b->rel);
+	sift_col_meta_maybe_upgrade_24(b->rel);
 	b->list = sift_manifest_batch_begin(b->rel, b->entry, version, sift_f2_spec_key_sig(b->spec));
 	b->outputs = sift_spool_budget(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) / 16);
 	b->xform_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact xform");
@@ -142,7 +144,9 @@ sift_compact_batch_stage(SiftCompactBatch *b, SiftSpool *source, int n)
 bool
 sift_compact_batch_publish(SiftCompactBatch *b)
 {
+	const bool	bg = sift_maint_step_active();
 	bool		lineage_locked = false;
+	bool		part_locked = false;
 	bool		ok = false;
 
 	if (!b->changed)
@@ -152,25 +156,40 @@ sift_compact_batch_publish(SiftCompactBatch *b)
 	(void) sift_wal_snapshot_conflict(b->rel, InvalidBlockNumber, b->stripped);
 	if (b->nxforms > 0)
 	{
-		LockPage(b->rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
-		lineage_locked = true;
+		if (bg)
+		{
+			if (!(lineage_locked = ConditionalLockPage(b->rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock)))
+				return false;
+		}
+		else
+		{
+			LockPage(b->rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
+			lineage_locked = true;
+		}
 	}
 	PG_TRY();
 	{
-		if (b->nxforms > 0)
+		if (bg && !(part_locked = sift_part_lock_acquire(b->rel, b->entry->part_id, SIFT_PART_CHANGE, ExclusiveLock, true)))
+			ok = false;
+		else
 		{
-			b->xform_prep = sift_transform_prepare_batch(b->rel, b->xforms, b->nxforms);
-			if (b->xform_prep.active)
+			if (b->nxforms > 0)
 			{
-				if (b->xform_prep.nold_ext > 0)
-					sift_manifest_batch_retire(b->list, b->xform_prep.old_ext, b->xform_prep.nold_ext);
-				sift_manifest_batch_set_scope_ref(b->list, &b->xform_prep.ref);
+				b->xform_prep = sift_transform_prepare_batch(b->rel, b->xforms, b->nxforms);
+				if (b->xform_prep.active)
+				{
+					if (b->xform_prep.nold_ext > 0)
+						sift_manifest_batch_retire(b->list, b->xform_prep.old_ext, b->xform_prep.nold_ext);
+					sift_manifest_batch_set_scope_ref(b->list, &b->xform_prep.ref);
+				}
 			}
+			ok = sift_manifest_batch_publish(b->list, &b->committed);
 		}
-		ok = sift_manifest_batch_publish(b->list, &b->committed);
 	}
 	PG_FINALLY();
 	{
+		if (part_locked)
+			sift_part_lock_release(b->rel, b->entry->part_id, SIFT_PART_CHANGE, ExclusiveLock);
 		if (lineage_locked)
 			UnlockPage(b->rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock);
 	}

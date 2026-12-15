@@ -843,6 +843,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 
 	sift_xid_horizon_init(&hc, horizon);
 	sift_fsm_meta_pool_drain(rel);
+	sift_col_meta_maybe_upgrade_24(rel);
 	if (!sift_manifest_find_entry(rel, part_id, key_lo, &entry))
 		ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) part_id)));
 	const bool bounds_hold = (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 || sift_epoch_bounds_hold(cut, sift_manifest_read_col_delta(rel, &entry).flags);
@@ -872,10 +873,11 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	if (sift_test_compact_delete > 0) sift_compact_test_delete_meanwhile(rel, part_id, key_lo, &in[0].d, spec);
 #endif
 	SIFT_TEST_GATE(sift_test_release_gate, 6);
+	const bool	bg = sift_maint_step_active();
 	if (any_packed_slot(in, ngens) && !(run->split_locked = ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
-	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join)) LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), run->lineage_locked = true;
-	sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, false);
-	run->part_locked = true;
+	if (need_lineage && !run->draft.embedded && (need_bridge || run->draft.populated || did_join) &&
+		!(run->lineage_locked = bg ? ConditionalLockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock) : (LockPage(rel, SIFT_F2_LINEAGE_LOCK_BLKNO, ExclusiveLock), true))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
+	if (!(run->part_locked = sift_part_lock_acquire(rel, part_id, SIFT_PART_CHANGE, ExclusiveLock, bg))) { res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY; goto abandon; }
 	parts = sift_manifest_find_entry(rel, part_id, key_lo, &entry) ? sift_manifest_read_parts(rel, &entry, &nparts) : NULL;
 	if (parts != NULL) sift_part_gen_idx_init(&by_gen, parts, nparts);
 	for (int i = 0; i < ngens && parts != NULL; i++)
@@ -974,8 +976,7 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 				sift_derived_request_for_base(rel);
 			}
 		}
-		else
-			res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY;
+		else res->fail_reason = SIFT_COMPACT_FAIL_LOCK_BUSY;
 	}
 	PG_CATCH();
 	{

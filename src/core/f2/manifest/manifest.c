@@ -32,6 +32,7 @@
 #include "core/page_io.h"
 #include "core/part_lock.h"
 #include "core/shm/lease.h"
+#include "core/shm/struct_epoch.h"
 #include "core/sift.h"
 
 
@@ -555,12 +556,19 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	release = ch->retire;
 	if (ch->owners != NULL)
 	{
-		if (publish->lock == NULL)
+		if (!sift_struct_epoch_attach() && publish->lock == NULL)
+		{
 			*publish = sift_manifest_publish_lock(rel, LW_EXCLUSIVE);
-		locked_start = pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read;
+			locked_start = pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read;
+		}
 		if (!sift_mf_prepare_owners(rel, t, ch, created))
 		{
 			sift_owner_stats.conflicts++;
+			if (publish->lock != NULL)
+			{
+				sift_manifest_publish_unlock(*publish);
+				*publish = (SiftManifestPublish) {0};
+			}
 			return false;
 		}
 	}
@@ -619,9 +627,12 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 		for (int i = 0; i < ch->ntail_bump; i++)
 			bump_ptrs[i] = sift_part_append_counter(&rel->rd_locator, (uint32) ch->tail_bump_parts[i]);
 	}
-	/* Keep the lock across a lost version check, so the next build starts from a stable root. */
 	if (publish->lock == NULL)
+	{
 		*publish = sift_manifest_publish_lock(rel, LW_EXCLUSIVE);
+		if (ch->owners != NULL)
+			locked_start = pgBufferUsage.shared_blks_hit + pgBufferUsage.shared_blks_read;
+	}
 	holdoff = InterruptHoldoffCount;
 	PG_TRY();
 	{
@@ -701,7 +712,14 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	PG_END_TRY();
 	pfree(x);
 	if (!matched)
+	{
+		if (publish->lock != NULL)
+		{
+			sift_manifest_publish_unlock(*publish);
+			*publish = (SiftManifestPublish) {0};
+		}
 		return false;
+	}
 	sift_mf_commit_staged(created);
 	(void) committed;
 #ifdef SIFT_TESTING

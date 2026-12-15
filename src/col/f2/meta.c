@@ -677,8 +677,7 @@ static void
 build_pages(Page p0, Page p1, Page p2, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags)
 {
 	SiftColMetaPageData *m;
-	const uint16 req_minor = sift_new_relation_format_minor();
-	const uint16 minor = sift_am_is_derived(am) ? Max(req_minor, SIFT_F2_FMT_2_3) : req_minor;
+	const uint16 minor = sift_am_is_derived(am) ? (uint16) sift_format_write_ceiling : sift_new_relation_format_minor();
 	bool		tail_backed = true;
 	BlockNumber high_water = (BlockNumber) ((uint64) SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS);
 
@@ -856,6 +855,20 @@ sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat
 		sift_xlog_done(&x);
 		sift_meta_memo_inval(rel);
 	}
+}
+
+void
+sift_col_meta_maybe_upgrade_24(Relation rel)
+{
+	uint16		minor;
+
+	if (sift_format_write_ceiling < SIFT_F2_FMT_2_4 || sift_format_version < SIFT_F2_FMT_2_4)
+		return;
+	if (rel == NULL || RelationGetNumberOfBlocks(rel) == 0 || !sift_meta_is_f2(rel))
+		return;
+	minor = sift_meta_resolve_minor(rel);
+	if (minor >= SIFT_F2_FMT_2_1 && minor < SIFT_F2_FMT_2_4)
+		sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_4, 0);
 }
 
 const SiftColMetaPageData *
