@@ -121,7 +121,6 @@ sift_deps_writer_copy_slot(SiftLookupDepsWriter *w, uint32 dst_g,
 						   SiftDerivedListCache *cache, uint32 spec_sig,
 						   SiftRdepBuilder *rdep, bool recompute_routes)
 {
-	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_copy_slot_visits, count));
 	const char *refs_ptr = NULL;
 	uint32		refs_len = 0;
 	SiftGranDepsBuf gbuf = {0};
@@ -338,7 +337,6 @@ void
 sift_deps_writer_finish(SiftLookupDepsWriter *w, uint32 ng, SiftRdepBuilder *rdep,
 						SiftSecInput *sec_out, bool *has_refs_out)
 {
-	sift_phase_visit(sift_resource_id(col_lookup_deps_v2, deps_sec_serialize_visits, count));
 	const uint64 dir_end = sizeof(SiftLookupDepsHdr) + (uint64) ng * sizeof(SiftLookupDepsSlot);
 	uint64		data_bytes;
 	uint64		rdep_len = 0;

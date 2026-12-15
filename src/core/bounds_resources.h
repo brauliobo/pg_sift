@@ -261,7 +261,7 @@
 	X(col_compact_transform_log_to_scope_log_visits, col_compact_transform_log, count, observed, sum, visit, "to_scope_log.visits", NULL, "report", "col/f2/compact/transform_resolve.c@sift_transform_to_scope_log", "") \
 	X(col_compact_transform_log_attach_prepared_visits, col_compact_transform_log, count, observed, sum, visit, "attach_prepared.visits", NULL, "report", "col/f2/scope/lineage.c@attach_prepared", "") \
 	X(col_compact_transform_log_lineage_attach_run_visits, col_compact_transform_log, count, observed, sum, visit, "lineage_attach_run.visits", NULL, "report", "col/f2/scope/lineage.c@sift_f2s_lineage_attach_run", "") \
-	X(col_compact_transform_log_plan_handoff_map_visits, col_compact_transform_log, count, observed, sum, visit, "plan_handoff_map.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@sift_f2s_lineage_try_handoff", "") \
+	X(col_compact_transform_log_plan_handoff_map_visits, col_compact_transform_log, count, observed, sum, visit, "plan_handoff_map.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@sift_f2s_lineage_plan_handoff", "") \
 	X(scope_cube_cut_granule_cut_visits, scope_cube_cut, count, observed, sum, visit, "granule_cut.visits", NULL, "report", "col/f2/cube/build.c@granule_cut", "") \
 	X(scope_cube_cut_member_rows_visits, scope_cube_cut, count, observed, sum, visit, "member_rows.visits", NULL, "report", "col/f2/cube/build.c@member_rows", "") \
 	X(scope_cube_cut_member_head_visits, scope_cube_cut, count, observed, sum, visit, "member_head.visits", NULL, "report", "col/f2/cube/build_run.c@member_head", "") \
@@ -307,7 +307,7 @@
 	X(scope_native_v3_key_cube_merge_visits, scope_native_v3, count, observed, sum, visit, "key_cube_merge.visits", NULL, "report", "col/f2/cube/native_v3_read.c@sift_v3_key_cube_needs", "") \
 	X(scope_native_v3_blob_month_cube_visits, scope_native_v3, count, observed, sum, visit, "blob_month_cube.visits", NULL, "report", "col/f2/cube/native_v3_read.c@v3_blob_month_cube", "") \
 	X(scope_native_v3_days_scan_visits, scope_native_v3, count, observed, sum, visit, "days_scan.visits", NULL, "report", "col/f2/cube/native_v3_read.c@v3_days_scan", "") \
-	X(scope_native_v3_foreach_key_blob_visits, scope_native_v3, count, observed, sum, visit, "foreach_key_blob.visits", NULL, "report", "col/f2/cube/native_v3_read.c@v3_foreach_key_blob", "") \
+	X(scope_native_v3_foreach_key_blob_visits, scope_native_v3, count, observed, sum, visit, "foreach_key_blob.visits", NULL, "report", "col/f2/cube/native_v3_read.c@v3_foreach_key_blob_bounds", "") \
 	X(scope_native_v3_retire_parts_visits, scope_native_v3, count, observed, sum, visit, "retire_parts.visits", NULL, "report", "col/f2/cube/refresh.c@retire_parts", "") \
 	X(scope_native_v3_handoff_produced_visits, scope_native_v3, count, observed, sum, visit, "handoff_produced.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@handoff_split_added", "") \
 	X(scope_native_v3_plan_handoff_map_visits, scope_native_v3, count, observed, sum, visit, "plan_handoff_map.visits", NULL, "report", "col/f2/scope/lineage_handoff.c@plan_handoff_map", "") \
@@ -320,7 +320,7 @@
 	X(scope_pair_ckpt_v2_encode_member_grans_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "encode_member_grans.visits", NULL, "report", "col/f2/cube/mpost.c@encode_member_grans", "") \
 	X(scope_pair_ckpt_v2_find_coarse_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "find_coarse.visits", NULL, "report", "col/f2/cube/mpost.c@find_coarse", "") \
 	X(scope_pair_ckpt_v2_mpost_build_layout_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_build_layout.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_build_layout", "") \
-	X(scope_pair_ckpt_v2_mpost_finish_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_finish.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_finish", "") \
+	X(scope_pair_ckpt_v2_mpost_finish_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_finish.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_finish_ver", "") \
 	X(scope_pair_ckpt_v2_mpost_local_to_global_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_local_to_global.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_local_to_global", "") \
 	X(scope_pair_ckpt_v2_mpost_note_coarse_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_note_coarse.visits", NULL, "report", "col/f2/cube/mpost.c@sift_mpost_note_coarse", "") \
 	X(scope_pair_ckpt_v2_mpost_note_granule_visits, scope_pair_ckpt_v2, count, observed, sum, visit, "mpost_note_granule.visits", NULL, "report", "col/f2/cube/mpost.c@mpost_begin_granule", "") \
@@ -470,7 +470,7 @@
 	X(col_derived_stream_build_parts_visits, col_derived_stream, count, observed, sum, visit, "build_parts.visits", NULL, "report", "col/f2/derived/refresh.c@build_parts", "") \
 	X(col_derived_stream_source_record_visits, col_derived_stream, count, observed, sum, visit, "source_record.visits", NULL, "report", "col/f2/derived/refresh.c@source_record", "") \
 	X(col_derived_stream_global_merge_visits, col_derived_stream, count, observed, sum, visit, "global_merge.visits", NULL, "report", "col/f2/preagg/merge_index.c@global_merge", "") \
-	X(col_derived_stream_merge_opened_parts_visits, col_derived_stream, count, observed, sum, visit, "merge_opened_parts.visits", NULL, "report", "col/f2/preagg/merge_index.c@merge_opened_parts", "") \
+	X(col_derived_stream_merge_opened_parts_visits, col_derived_stream, count, observed, sum, visit, "merge_opened_parts.visits", NULL, "report", "col/f2/preagg/merge_index.c@merge_opened_parts_ex", "") \
 	X(col_derived_stream_read_run_visits, col_derived_stream, count, observed, sum, visit, "read_run.visits", NULL, "report", "col/f2/preagg/merge_index.c@read_run", "") \
 	X(col_derived_stream_preagg_index_finish_visits, col_derived_stream, count, observed, sum, visit, "preagg_index_finish.visits", NULL, "report", "col/f2/preagg/merge_index.c@sift_preagg_index_finish", "") \
 	X(col_derived_stream_read_ledger_visits, col_derived_stream, count, observed, sum, visit, "read_ledger.visits", NULL, "report", "col/f2/derived/ledger.c@read_ledger", "") \
@@ -536,7 +536,7 @@
 	X(col_lookup_deps_dirty_view_visits, col_lookup_deps, count, observed, sum, visit, "dirty_view.visits", NULL, "report", "col/f2/lookup/read.c@sift_derived_list_dirty_view", "") \
 	X(col_lookup_deps_validate_part_records_visits, col_lookup_deps, count, observed, sum, visit, "validate_part_records.visits", NULL, "report", "col/f2/preagg/am.c@validate_part_records", "") \
 	X(col_lookup_deps_v2_deps_copy_slot_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_copy_slot.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_copy_slot", "") \
-	X(col_lookup_deps_v2_deps_sec_serialize_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_serialize.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_sec_serialize", "") \
+	X(col_lookup_deps_v2_deps_sec_serialize_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_serialize.visits", NULL, "report", "col/f2/lookup/deps.c@deps_sec_serialize_impl", "") \
 	X(col_lookup_deps_v2_deps_sec_validate_visits, col_lookup_deps_v2, count, observed, sum, visit, "deps_sec_validate.visits", NULL, "report", "col/f2/lookup/deps.c@sift_deps_sec_validate", "") \
 	X(col_lookup_deps_v2_sorted_i64_contains_visits, col_lookup_deps_v2, count, observed, sum, visit, "sorted_i64_contains.visits", NULL, "report", "col/f2/lookup/deps.c@sorted_i64_contains", "") \
 	X(col_pack_publish_pack_batch_visits, col_pack_publish, count, observed, sum, visit, "pack_batch.visits", NULL, "report", "col/f2/pack.c@pack_batch", "") \
@@ -728,7 +728,7 @@
 	X(col_tier_cache_cache_publish_visits, col_tier_cache, count, observed, sum, visit, "cache_publish.visits", NULL, "report", "col/f2/tier/cache.c@sift_tier_cache_publish", "") \
 	X(col_tier_read_remote_read_ranges_visits, col_tier_read, count, observed, sum, visit, "remote_read_ranges.visits", NULL, "report", "col/f2/tier/tier.c@sift_tier_remote_read_ranges", "") \
 	X(col_tier_read_verify_batch_visits, col_tier_read, count, observed, sum, visit, "verify_batch.visits", NULL, "report", "col/f2/tier/tier.c@verify_batch", "") \
-	X(col_tier_read_cache_read_batch_visits, col_tier_read, count, observed, sum, visit, "cache_read_batch.visits", NULL, "report", "col/f2/tier/cache_io.c@sift_tier_cache_read_batch", "") \
+	X(col_tier_read_cache_read_batch_visits, col_tier_read, count, observed, sum, visit, "cache_read_batch.visits", NULL, "report", "col/f2/tier/cache_io.c@cache_read_batch_impl", "") \
 	X(col_tier_read_next_chunk_visits, col_tier_read, count, observed, sum, visit, "next_chunk.visits", NULL, "report", "col/f2/tier/cache_io.c@next_chunk", "") \
 	X(col_tier_read_scatter_chunk_visits, col_tier_read, count, observed, sum, visit, "scatter_chunk.visits", NULL, "report", "col/f2/tier/cache_io.c@scatter_chunk", "") \
 	X(col_tier_sweep_sweep_store_visits, col_tier_sweep, count, observed, sum, visit, "sweep_store.visits", NULL, "report", "col/f2/tier/maint.c@sweep_store", "") \

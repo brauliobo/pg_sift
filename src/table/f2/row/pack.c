@@ -363,7 +363,7 @@ sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk)
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack is shorter than its header"));
 	sift_part_read_section_bytes(rel, part, se, 0, sizeof(hdr), &hdr);
 	if (hdr.magic != SIFT_ROW_PACK_MAGIC ||
-		(hdr.version != SIFT_ROW_PACK_VER_V1 && hdr.version != SIFT_ROW_PACK_VER) ||
+		(hdr.version != SIFT_ROW_PACK_VER_1 && hdr.version != SIFT_ROW_PACK_VER) ||
 		hdr.ncols != ncols || hdr.rows_per_blk != SIFT_ROW_PACK_ROWS || blk >= hdr.nblocks)
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack does not match its part"));
 	v2 = (hdr.version == SIFT_ROW_PACK_VER);

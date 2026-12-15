@@ -136,4 +136,5 @@ static const SiftMsgRow sift_msg_rows[] = {
 	{"derived-base-bound", "", "", "NOTICE", "bound to base index \"%s\"", "", "", "Binds to the covering base.", "", "", "", "ANALYTICS.md"},
 	{"derived-base-ranked", "", "", "NOTICE", "bound to base index \"%s\" among %d covering indexes", "", "Pin a base explicitly with WITH (base = 'index_name').", "Prefers the closest sort prefix, then the narrowest base, then the lowest OID.", "", "", "", "ANALYTICS.md"},
 	{"derived-population-no-workers", "", "", "WARNING", "asynchronous population of derived index \"%s\" has no maintenance workers", "", "Set sift.max_maint_workers above zero or run sift.maintain().", "None.", "", "", "", "OPERATIONS.md"},
+	{"bm25-merge-exhausted", "", "", "WARNING", "sift index \"%s\" merge exhausted: %d/%d segments irreducible under the merge size cap (%llu B)", "Remaining directory entries exceed the merge pressure threshold, but no pair fits within the merge size cap.", "Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.", "Stopped merging for this cycle rather than exceeding the merge size cap.", "", "", "", "OPERATIONS.md"},
 };

@@ -60,6 +60,7 @@
 ^scripts/load/	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
 ^test/t/lib/oltp_hook_cpu\.py$	^tap-shell-core/oltp_hook_zero_tax$|{ci}
 ^test/t/lib/load\.bash$	^tap-shell-core/load_(gate|workloads|repl|stress)$|{ci}
+^test/t/lib/exec_late_fixture\.bash$	^tap-shell-col/f2/exec_(late_payload|nested_members)$|{ci}
 ^test/t/col/f2/scope_cic_fixture\.bash$	^tap-shell-col/f2/scope_cic_(memory|fanout|base_compact)$|{ci}
 ^test/t/col/f2/exec_simd_fixture\.bash$	^tap-shell-col/f2/exec_(simd_predicates|live_mask)$|{ci}
 ^(test/t/col/f2/aux_reads_scale\.py)$	^tap-shell-(col/f2/aux_reads_scale)$|{ci}

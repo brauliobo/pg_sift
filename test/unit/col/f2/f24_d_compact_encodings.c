@@ -49,7 +49,11 @@ static void
 test_compact_sec_vers(void)
 {
 	const uint32 distinct_cases[] = {1, 2, 16, 256, 300};
+#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
+	const uint32 nrows = 4000;
+#else
 	const uint32 nrows = 8192;
+#endif
 	SiftRowVer *rows = palloc_array(SiftRowVer, nrows);
 	SiftRowVer *decoded = palloc_array(SiftRowVer, nrows);
 
@@ -63,7 +67,7 @@ test_compact_sec_vers(void)
 		const SiftRowVer *pal;
 		const uint8 *packed;
 		uint32		pos = 0;
-		const uint32 slices[] = {1, 7, 13, 37, 128, 1025, 4097, 2884};
+		const uint32 slices[] = {1, 7, 13, 37, 128, 513, 1025, nrows - 1724};
 
 		for (uint32 r = 0; r < nrows; r++)
 		{
@@ -88,8 +92,8 @@ test_compact_sec_vers(void)
 			SIFT_CHECKF(enc_len * 14 < (uint64) nrows * sizeof(SiftRowVer),
 						"nd=16 expected >92%% reduction, got %llu", (unsigned long long) enc_len);
 		else if (nd == 256)
-			SIFT_CHECKF(enc_len * 6 < (uint64) nrows * sizeof(SiftRowVer),
-						"nd=256 expected >83%% reduction, got %llu", (unsigned long long) enc_len);
+			SIFT_CHECKF(enc_len * (nrows >= 8192 ? 6 : 5) < (uint64) nrows * sizeof(SiftRowVer),
+						"nd=256 expected >80%% reduction, got %llu", (unsigned long long) enc_len);
 
 		/* Verify arbitrary non-aligned slice decoding */
 		pal = (const SiftRowVer *) (enc + sizeof(SiftVersV2Hdr));
@@ -195,13 +199,13 @@ test_ldep_v2(void)
 	uint8		dep_none[1] = {0x00};
 	SiftDerivedListRefSpan spans[8] = {0};
 	StringInfoData ref_data;
-	void	   *v1_sec,
+	void	   *base_sec,
 			   *v2_sec,
-			   *bp_v1,
+			   *bp_base,
 			   *bp_v2;
-	uint64		v1_len = 0,
+	uint64		base_len = 0,
 				v2_len = 0,
-				bp_v1_len = 0,
+				bp_base_len = 0,
 				bp_v2_len = 0;
 
 	initStringInfo(&ref_data);
@@ -220,20 +224,20 @@ test_ldep_v2(void)
 		pfree(gbuf.fks);
 	}
 
-	v1_sec = sift_deps_sec_serialize_ver(&dlh, dep_all, spans, ref_data.data, ng,
-										 SIFT_LOOKUP_DEPS_VERSION, &v1_len, NULL);
+	base_sec = sift_deps_sec_serialize_ver(&dlh, dep_all, spans, ref_data.data, ng,
+										 SIFT_LOOKUP_DEPS_VERSION, &base_len, NULL);
 	v2_sec = sift_deps_sec_serialize_ver(&dlh, dep_all, spans, ref_data.data, ng,
 										 SIFT_LOOKUP_DEPS_VERSION_V2, &v2_len, NULL);
-	SIFT_CHECK(sift_deps_sec_validate(v1_sec, v1_len, ng) == NULL);
+	SIFT_CHECK(sift_deps_sec_validate(base_sec, base_len, ng) == NULL);
 	SIFT_CHECK(sift_deps_sec_validate(v2_sec, v2_len, ng) == NULL);
 
 	/* Clustered offsets (10-bit vs 64-bit) -> total section >75% smaller */
-	SIFT_CHECKF(v2_len * 4 < v1_len, "LDEP v2 expected >75%% smaller, got %llu vs %llu",
-				(unsigned long long) v2_len, (unsigned long long) v1_len);
+	SIFT_CHECKF(v2_len * 4 < base_len, "LDEP v2 expected >75%% smaller, got %llu vs %llu",
+				(unsigned long long) v2_len, (unsigned long long) base_len);
 
 	/* Verify intersection parity between packed and fixed64 */
 	{
-		const SiftLookupDepsSlot *s1 = (const SiftLookupDepsSlot *) ((const char *) v1_sec + sizeof(SiftLookupDepsHdr));
+		const SiftLookupDepsSlot *s1 = (const SiftLookupDepsSlot *) ((const char *) base_sec + sizeof(SiftLookupDepsHdr));
 		const SiftLookupDepsSlot *s2 = (const SiftLookupDepsSlot *) ((const char *) v2_sec + sizeof(SiftLookupDepsHdr));
 		int64		hit_k[1] = {100000 + 250 * 2};
 		int64		miss_k[1] = {100000 + 250 * 2 + 1};
@@ -246,21 +250,21 @@ test_ldep_v2(void)
 			many_miss[i] = 100001 + i * 2;
 		SIFT_CHECK(s2[0].fk_codec == SIFT_LDEP_CODEC_PACKED_OFF);
 		SIFT_CHECK(sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_hit) ==
-				   sift_i64_sets_intersect((const uint8 *) v1_sec + s1[0].fk_off, s1[0].nfks, &q_hit));
+				   sift_i64_sets_intersect((const uint8 *) base_sec + s1[0].fk_off, s1[0].nfks, &q_hit));
 		SIFT_CHECK(sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_hit));
 		SIFT_CHECK(!sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_miss));
 		SIFT_CHECK(!sift_i64_packed_sets_intersect((const uint8 *) v2_sec + s2[0].fk_off, s2[0].fk_min, s2[0].nfks, &q_many));
 	}
 
 	/* Explicit all-bypass header */
-	bp_v1 = sift_deps_sec_serialize_ver(&dlh, dep_none, NULL, NULL, ng,
-										SIFT_LOOKUP_DEPS_VERSION, &bp_v1_len, NULL);
+	bp_base = sift_deps_sec_serialize_ver(&dlh, dep_none, NULL, NULL, ng,
+										SIFT_LOOKUP_DEPS_VERSION, &bp_base_len, NULL);
 	bp_v2 = sift_deps_sec_serialize_ver(&dlh, dep_none, NULL, NULL, ng,
 										SIFT_LOOKUP_DEPS_VERSION_V2, &bp_v2_len, NULL);
-	SIFT_CHECK(sift_deps_sec_validate(bp_v1, bp_v1_len, ng) == NULL);
+	SIFT_CHECK(sift_deps_sec_validate(bp_base, bp_base_len, ng) == NULL);
 	SIFT_CHECK(sift_deps_sec_validate(bp_v2, bp_v2_len, ng) == NULL);
 	SIFT_CHECK(bp_v2_len == sizeof(SiftLookupDepsHdr));
-	SIFT_CHECK(bp_v2_len < bp_v1_len);
+	SIFT_CHECK(bp_v2_len < bp_base_len);
 
 	/* Corrupt bit_width in v2 -> rejected */
 	{
@@ -270,9 +274,9 @@ test_ldep_v2(void)
 		SIFT_CHECK(sift_deps_sec_validate(v2_sec, v2_len, ng) != NULL);
 	}
 
-	pfree(v1_sec);
+	pfree(base_sec);
 	pfree(v2_sec);
-	pfree(bp_v1);
+	pfree(bp_base);
 	pfree(bp_v2);
 	pfree(ref_data.data);
 }

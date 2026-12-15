@@ -22,7 +22,7 @@
 #include "col/f2/gbuf/gbuf.h"
 
 #define SIFT_ROW_PACK_MAGIC			0x52504B32U	/* "RPK2" */
-#define SIFT_ROW_PACK_VER_V1		1
+#define SIFT_ROW_PACK_VER_1		1
 #define SIFT_ROW_PACK_VER			2
 #define SIFT_ROW_PACK_ROWS			64
 #define SIFT_ROW_PACK_INLINE_MAX	128

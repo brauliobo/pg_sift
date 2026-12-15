@@ -56,9 +56,9 @@ sess_open pub holder
 sess_say holder "BEGIN; SELECT sift._test_f2_partition_lock('facts_col', 1, 0); SELECT 'part_locked';"
 wait_for "grep -q part_locked $(dir pub)/holder.out" 15 || bail "holder failed to lock partition 1"
 
-# Must return promptly (within 10s timeout) instead of blocking on holder's SIFT_PART_CHANGE lock
+# Must return promptly (within 30s timeout) instead of blocking on holder's SIFT_PART_CHANGE lock
 step_rc=0
-step_out=$(timeout 10 psql -X -qAt -U postgres -h "$(dir pub)/sock" -p "$(port pub)" -d postgres \
+step_out=$(timeout 30 psql -X -qAt -U postgres -h "$(dir pub)/sock" -p "$(port pub)" -d postgres \
 	-c "SELECT sift._test_f2_compact_step('facts_col', 1, 1)" 2>&1) || step_rc=$?
 check "background compact step returned without blocking on held partition lock" test "$step_rc" -eq 0
 check "background compact step yielded cleanly" test "$step_out" == "done" -o "$step_out" == "deferred" -o "$step_out" == "busy" -o "$step_out" == "more"

@@ -69,7 +69,7 @@ sift_wide_open(Relation rel, const SiftPart *part)
 	memcpy(&m, part->inline_payload + sec->off, sizeof(m));
 	check = m;
 	check.crc32c = 0;
-	if (m.magic != SIFT_WIDE_META_MAGIC || m.version < SIFT_WIDE_FORMAT_VER_V1 || m.version > SIFT_WIDE_FORMAT_VER ||
+	if (m.magic != SIFT_WIDE_META_MAGIC || m.version < SIFT_WIDE_FORMAT_VER_1 || m.version > SIFT_WIDE_FORMAT_VER ||
 		sift_crc32c(&check, sizeof(check)) != m.crc32c)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide part SEC_WIDE_STREAMS metadata is corrupted.");
 	for (uint32 i = 0; i < part->hdr.total_extents; i++)

@@ -17,7 +17,7 @@
 #define SIFT_WIDE_META_MAGIC			UINT32_C(0x53465750)	/* "SFWP" */
 #define SIFT_WIDE_STREAM_MAGIC			UINT32_C(0x53465753)	/* "SFWS" */
 #define SIFT_WIDE_IDX_MAGIC				UINT32_C(0x53465749)	/* "SFWI" */
-#define SIFT_WIDE_FORMAT_VER_V1			1
+#define SIFT_WIDE_FORMAT_VER_1			1
 #define SIFT_WIDE_FORMAT_VER_V2			2
 #define SIFT_WIDE_FORMAT_VER			3
 #define SIFT_WIDE_MIN_COLS				32		/* minimum columns for automatic Format 2.1 wide column-stream parts */

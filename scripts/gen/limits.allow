@@ -385,3 +385,17 @@ TWO_PAR_REDUCE_MAX_GROUPS	per-worker hash-table group threshold (4096 in col/f2/
 TWO_SPINE_CACHE_SLOTS	direct-mapped spine probe cache slots (256 in col/f2/agg/two_preagg_spine.c): cache misses re-probe the spine hash table with identical results
 TWO_SPINE_CACHE_MAX_ROWS	cached spine match row cap (4096 in col/f2/agg/two_preagg_spine.c) before resetting the per-statement probe cache: misses re-probe the spine hash table with identical results
 RDEP_MAX_CANON_KEY	wire format bound for uint16 key_len in SiftRdepEntry (src/col/f2/rdep.c)
+NVME_SEG_MAX_ENTRIES	maximum index entries per local NVMe cache segment (4096 in col/f2/tier/nvmeseg.c): rolls over to a new segment without refusing writes
+NVME_SEG_MAX_BYTES	maximum byte size of one local NVMe cache segment (16 MiB in col/f2/tier/nvmeseg.c): rolls over to a new segment without refusing writes
+SIFT_AGG_MAX_MAP_LAYOUTS	maximum cached map-column layouts per scan (8 in col/f2/agg/scan_int.h): excess layouts fall back to uncached decode without changing results
+SIFT_CONTRIB_MAX_LEVELS	maximum fan-in hierarchy depth for preagg contribution trees (5 in col/f2/preagg/contrib_tree.h): layout bound of the internal merge tree
+SIFT_CTE_REWRITE_MAX_ROUNDS	maximum fixed-point rewrite passes in sift_cte_rewrite (3 in agg/plan/cte_rewrite.c): stops rewriting after convergence bound without changing results
+SIFT_PREAGG_COND_MAX_TERMS	maximum predicate terms per conditional preagg stream (4 in col/f2/preagg/cond_stream.h): more complex predicates fall back to base scan without changing results
+SIFT_PREAGG_COND_MAX_STREAMS	maximum conditional preagg streams per part (16 in col/f2/preagg/cond_stream.h): additional predicates fall back to base scan without changing results
+SIFT_REMOTE_V2_MAX_LEVELS	maximum B-tree depth of a v2 tiered object index (3 in col/f2/tier/tier.h): on-disk layout bound and corruption check
+SIFT_SOA_MAX_STREAMS	maximum column streams in a Format 2.4 SoA preagg section (col/f2/preagg/v2_soa.h): fixed layout bound derived from distinct and bin limits
+SIFT_TIERED_MAX_PARTS	maximum input parts per tiered compaction batch (8 in col/f2/compact/tiered.c): larger sets compact across multiple cycles without refusing writes
+SIFT_TIER_PF_MAX_CONCURRENT	maximum concurrent background prefetch requests for tiered storage (8 in col/f2/tier/prefetch.h): tuning bound for I/O parallelism
+SIFT_TIER_PF_MAX_GET_BYTES	maximum bytes per coalesced tiered prefetch GET (2 MiB in col/f2/tier/prefetch.h): tuning bound for object-store reads
+SIFT_TIER_PF_MAX_OUTSTANDING	maximum total in-flight bytes across tiered prefetch requests (16 MiB in col/f2/tier/prefetch.h): tuning bound for prefetch memory
+SIFT_TIER_PF_MAX_GAP_BYTES	maximum byte gap coalesced into one tiered prefetch GET (64 KiB in col/f2/tier/prefetch.h): tuning bound for range merging

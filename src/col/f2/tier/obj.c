@@ -11,7 +11,7 @@
 #include "core/span.h"
 
 #define DIGEST_CHUNK	(UINT32_C(1) << 20)
-#define MAX_RANGES_V1	(UINT32_C(1) << 24)
+#define MAX_RANGES_BASE	(UINT32_C(1) << 24)
 
 int
 sift_tier_object_key_ver(char *out, size_t cap, uint64 scope_id, uint32 rel_number, uint32 part_id, uint64 part_gen, bool v2)
@@ -324,7 +324,7 @@ check_part(const SiftTierPartSrc *p, bool v2, SiftTierErr *err)
 	uint64		end = 0;
 
 	if (p->image == NULL || p->image_len == 0 || p->image_len > BLCKSZ || p->read_stream == NULL || p->part_gen == 0 ||
-		(!v2 && p->nranges > MAX_RANGES_V1) || (p->nranges > 0 && p->ranges == NULL))
+		(!v2 && p->nranges > MAX_RANGES_BASE) || (p->nranges > 0 && p->ranges == NULL))
 		return sift_tier_fail(err, SIFT_TIER_E_ARG, "the part to tier has no image of at most a page, stream reader or generation");
 	for (uint32 i = 0; i < p->nranges; i++)
 	{
@@ -497,7 +497,7 @@ sift_tier_obj_parse_header(const void *buf, SiftRemotePartHeader *hdr, SiftTierE
 		return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header of the object holds lengths that do not add up");
 	if (hdr->version == SIFT_REMOTE_PART_VERSION)
 	{
-		if (hdr->nranges > MAX_RANGES_V1 ||
+		if (hdr->nranges > MAX_RANGES_BASE ||
 			hdr->footer_off != sizeof(*hdr) + (uint64) hdr->header_len + hdr->stream_len ||
 			hdr->total_len != hdr->footer_off + (uint64) hdr->nranges * sizeof(SiftRemoteRange) + sizeof(SiftRemoteFooter))
 			return sift_tier_fail(err, SIFT_TIER_E_CORRUPT, "the header of the object holds lengths that do not add up");

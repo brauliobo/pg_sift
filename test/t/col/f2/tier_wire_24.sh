@@ -69,7 +69,7 @@ check "part 3 tiered as v2 via multipart upload" test "$MP_POSTS" -ge 2 -a "$MP_
 check "part 3 ref is v2 with bounded root" bash -c '[[ $1 == v2:*compat_v2=1 ]]' _ "$I3"
 
 # 4. Verify all 3 parts coexist (v1 + v2 single + v2 multipart)
-check "all 3 mixed v1/v2 parts are in tier_status" test "$(sql tw "SELECT count(*) FROM sift.tier_status")" == 3
+check "all 3 mixed v1+v2 parts are in tier_status" test "$(sql tw "SELECT count(*) FROM sift.tier_status")" == 3
 
 # 5. Purge local cache and verify exact EXCEPT ALL parity against SeqScan + sift.check = 0
 find "$ND/data" -name '*.chk' -delete
@@ -77,7 +77,7 @@ DIFF=$(sql tw "CREATE TEMP TABLE _on AS SELECT grp, count(*) AS n, sum(val::int8
 	"SET sift.enable_col_scan = off" "SET sift.enable_agg = off" \
 	"CREATE TEMP TABLE _off AS SELECT grp, count(*) AS n, sum(val::int8) AS s, md5(string_agg(pad, ',' ORDER BY id)) AS h FROM events GROUP BY grp" \
 	"SELECT count(*) FROM ((TABLE _on EXCEPT ALL TABLE _off) UNION ALL (TABLE _off EXCEPT ALL TABLE _on)) d")
-check "mixed v1/v2 table matches SeqScan with exact EXCEPT ALL parity ($DIFF)" test "$DIFF" == 0
-check "sift.check finds mixed v1/v2 table sound" test "$(sql tw "SELECT count(*) FROM sift.check('events')")" == 0
+check "mixed v1+v2 table matches SeqScan with exact EXCEPT ALL parity ($DIFF)" test "$DIFF" == 0
+check "sift.check finds mixed v1+v2 table sound" test "$(sql tw "SELECT count(*) FROM sift.check('events')")" == 0
 
 finish

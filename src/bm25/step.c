@@ -830,7 +830,7 @@ merge_once(Relation index, bool force, SiftMergeGoal goal, bool propagate, Merge
 
 				if (irred > 0)
 					ereport(WARNING,
-							(errmsg("sift index \"%s\" merge exhausted: %d of %d segments are irreducible under the merge size cap (%llu bytes)",
+							(errmsg("sift index \"%s\" merge exhausted: %d/%d segments irreducible under the merge size cap (%llu B)",
 									RelationGetRelationName(index), irred, sel->snap->nsegs, (unsigned long long) hard),
 							 errdetail("Remaining directory entries exceed the merge pressure threshold, but no pair fits within the merge size cap."),
 							 errhint("Run VACUUM to reclaim dead documents, raise temp_file_limit if set, or REINDEX the index.")));

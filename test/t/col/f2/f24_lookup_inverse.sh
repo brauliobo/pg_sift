@@ -68,8 +68,8 @@ INSERT INTO dim_mappings (id, etype, raw_k1, raw_k2, mapped_k1, mapped_k2)
 SELECT g + 1, 't0', 'k_g' || g, 's0', 'out_g' || (g % 32), 'sub_' || (g % 8)
 FROM generate_series(0, 1023) g;
 INSERT INTO dim_mappings VALUES
-	(2001, 't0', 'k_target', 's0', 'out_target_v1', 'sub_target_v1'),
-	(2002, 't0', 'k_hot', 's0', 'out_hot_v1', 'sub_hot_v1');
+	(2001, 't0', 'k_target', 's0', 'out_target_r1', 'sub_target_r1'),
+	(2002, 't0', 'k_hot', 's0', 'out_hot_r1', 'sub_hot_r1');
 
 INSERT INTO facts (id, entity_id, event_date, doc)
 SELECT
@@ -228,7 +228,7 @@ verify_parity "initial"
 
 # Case 1: Edit k_target (present in exactly 3 of 1,024 granules: 7, 333, 912).
 stats_pf=$(psql_fresh <<'SQL'
-UPDATE dim_mappings SET mapped_k1 = 'out_target_v2', mapped_k2 = 'sub_target_v2' WHERE id = 2001;
+UPDATE dim_mappings SET mapped_k1 = 'out_target_r2', mapped_k2 = 'sub_target_r2' WHERE id = 2001;
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT sift.maintain('facts_pa_pf') \g /dev/null
 SELECT base_granules_decoded || '|' || dep_postings_decoded || '|' || logical_slices_changed
@@ -244,7 +244,7 @@ check "Case 1: logical_slices_changed > 0 (got $chg_pf)" test "$chg_pf" -gt 0
 # Refresh facts_pa_add for k_target too, then test Case 2: high-fanout k_hot in ALL 1,024 granules!
 stats_add=$(psql_fresh <<'SQL'
 SELECT sift.maintain('facts_pa_add') \g /dev/null
-UPDATE dim_mappings SET mapped_k1 = 'out_hot_v2', mapped_k2 = 'sub_hot_v2' WHERE id = 2002;
+UPDATE dim_mappings SET mapped_k1 = 'out_hot_r2', mapped_k2 = 'sub_hot_r2' WHERE id = 2002;
 SELECT sift._test_f2_preagg_refresh_stats(true) \g /dev/null
 SELECT sift.maintain('facts_pa_add') \g /dev/null
 SELECT base_granules_decoded || '|' || dep_postings_decoded || '|' || intermediate_cube_remaps

@@ -2,7 +2,7 @@
  * test/unit/col/f2/f24_blocked_wide_rowpack.c - Format 2.4 Lane F24-C unit tests:
  *  1. 64 KiB independently compressed per-block-CRC32C sections (SEC_PREAGG, SEC_PREAGG_ROLLUP, SEC_DERIVED_LIST)
  *     + selective bounded decode + CRC fault injection + legacy unblocked read compatibility.
- *  2. Wide v3 stream directory CRC & footer header CRC + Wide v1/v2 read compatibility.
+ *  2. Wide v3 stream directory CRC & footer header CRC + Wide 1/2 read compatibility.
  *  3. Row-Pack v2 header/col metadata CRC & per-block 4 B CRC32C + Row-Pack v1 read compatibility.
  */
 #define SIFT_S49_STANDALONE 1
@@ -315,7 +315,7 @@ test_wide_v3_and_compat(void)
 {
 	RelationData reld = {0};
 	FormData_pg_class rd_rel = {0};
-	const uint16 versions[3] = {SIFT_WIDE_FORMAT_VER_V1, SIFT_WIDE_FORMAT_VER_V2, SIFT_WIDE_FORMAT_VER};
+	const uint16 versions[3] = {SIFT_WIDE_FORMAT_VER_1, SIFT_WIDE_FORMAT_VER_V2, SIFT_WIDE_FORMAT_VER};
 
 	reld.rd_rel = &rd_rel;
 	strcpy(NameStr(rd_rel.relname), "f24_wide_rel");
@@ -404,7 +404,7 @@ test_wide_v3_and_compat(void)
 		rpage.block = 0;
 		part.read_page = &rpage;
 
-		/* Valid v1/v2/v3 open + stream dir load must succeed */
+		/* Valid 1/2/3 open + stream dir load must succeed */
 		wp = sift_wide_open(&reld, &part);
 		SIFT_CHECK(wp != NULL);
 		SIFT_CHECK(wide_load_stream_dir(&reld, &part, wp, SIFT_WIDE_STREAM_HDR) != NULL);
@@ -426,7 +426,7 @@ test_wide_v3_and_compat(void)
 }
 
 static void
-test_rowpack_v2_and_v1_compat(void)
+test_rowpack_v2_and_legacy_compat(void)
 {
 	enum { N = 130 };
 	static uint64 tid[N];
@@ -487,7 +487,7 @@ test_rowpack_v2_and_v1_compat(void)
 	/* Legacy Row-Pack v1 read compatibility */
 	{
 		StringInfoData v1;
-		SiftRowPackHdr hdr = {SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_VER_V1, 0, 1, SIFT_ROW_PACK_ROWS, 1, 1,
+		SiftRowPackHdr hdr = {SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_VER_1, 0, 1, SIFT_ROW_PACK_ROWS, 1, 1,
 			sizeof(SiftRowPackHdr) + sizeof(SiftRowPackCol), 0};
 		SiftRowPackCol pc = {.kind = SIFT_CELL_INT,.width = 8,.base = 0};
 		SiftRowPackBlockEntry e = {.off_qwords = 0,.nrows = 1,.codec_flags = SIFT_RPACK_CODEC_RAW};
@@ -532,6 +532,6 @@ main(void)
 {
 	test_blocked_sections();
 	test_wide_v3_and_compat();
-	test_rowpack_v2_and_v1_compat();
+	test_rowpack_v2_and_legacy_compat();
 	return sift_check_summary();
 }

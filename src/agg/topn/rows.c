@@ -22,6 +22,7 @@
 #include "agg/topn/rows.h"
 #include "agg/topn/topk_run.h"
 #include "core/compat.h"
+#include "core/float4.h"
 #include "core/popcount.h"
 #include "core/simd_kern.h"
 
@@ -510,7 +511,7 @@ simd_filter_key0(SiftAggRows *r, const SiftBatchSel *bs, const SiftVec *k0, bool
 				sift_aggk->cmp_i64(keep, (const int64 *) k0->data, bs->n_raw, op, DatumGetInt64(worst));
 			else
 			{
-				const double c = typid == FLOAT4OID ? (double) DatumGetFloat4(worst) : DatumGetFloat8(worst);
+				const double c = typid == FLOAT4OID ? sift_f4_datum_wide(worst) : DatumGetFloat8(worst);
 
 				sift_aggk->cmp_f64(keep, (const double *) k0->data, bs->n_raw, op, c);
 			}

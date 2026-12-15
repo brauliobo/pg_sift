@@ -21,6 +21,7 @@
 #include "col/f2/preagg/cond_stream.h"
 #include "col/f2/preagg/measure.h"
 #include "col/f2/store/schema.h"
+#include "core/float4.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 
@@ -367,7 +368,7 @@ expr_const_to_term(const Const *c, const SiftColDef *col, SiftPreaggCondTerm *t)
 		switch (c->consttype)
 		{
 			case FLOAT4OID:
-				fv = (double) DatumGetFloat4(c->constvalue);
+				fv = sift_f4_datum_wide(c->constvalue);
 				break;
 			case FLOAT8OID:
 				fv = DatumGetFloat8(c->constvalue);

@@ -1312,3 +1312,11 @@ src/table/f2/col_delta/dir_cov.c	src/table/f2/col_delta/dir.c	sift_cddir_chain_b
 src/table/f2/col_delta/dir_cov.c	src/table/f2/col_delta/dir.c	sift_cddir_chain_entries=sift_cddir_chain_entries
 src/table/f2/col_delta/dir_cov.c	src/table/f2/col_delta/dir.c	sift_cddir_chain_walk=sift_cddir_chain_walk
 src/col/f2/part/packed.c	src/col/f2/part/format.c	sift_part_inline_image=sift_pack_item
+src/bm25/posting/tf.h	src/bm25/posting/posting.c	
+src/col/f2/scope/lineage_handoff_rewrite.c	src/col/f2/scope/lineage_handoff.c	
+src/agg/refuse_exec.c	src/agg/refuse.c	
+src/agg/refuse.c	src/agg/refuse.c	emit=emit_arm
+src/col/f2/tier/tier.c	src/col/f2/tier/tier.c	verify_run=verify_run_ranges
+src/col/f2/rowbuf/cluster.c	src/col/f2/rowbuf/cluster.c	count_groups=sift_rowbuf_cluster
+src/col/f2/agg/scan.c	src/col/f2/agg/scan.c	join_reads=sift_f2_agg_scan_setup
+src/agg/hybrid/plan.c	src/agg/hybrid/plan.c	cheapest_total=sift_hybrid_agg_paths

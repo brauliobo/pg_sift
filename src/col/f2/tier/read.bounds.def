@@ -11,7 +11,7 @@
   "owners": [
     "col/f2/tier/tier.c@sift_tier_remote_read_ranges",
     "col/f2/tier/tier.c@verify_batch",
-    "col/f2/tier/cache_io.c@sift_tier_cache_read_batch",
+    "col/f2/tier/cache_io.c@cache_read_batch_impl",
     "col/f2/tier/cache_io.c@next_chunk",
     "col/f2/tier/cache_io.c@scatter_chunk"
   ],
@@ -23,7 +23,7 @@
   "site": "col/f2/tier/tier.c@sift_tier_remote_read_ranges",
   "sites": {
     "verify_batch.visits": "col/f2/tier/tier.c@verify_batch",
-    "cache_read_batch.visits": "col/f2/tier/cache_io.c@sift_tier_cache_read_batch",
+    "cache_read_batch.visits": "col/f2/tier/cache_io.c@cache_read_batch_impl",
     "next_chunk.visits": "col/f2/tier/cache_io.c@next_chunk",
     "scatter_chunk.visits": "col/f2/tier/cache_io.c@scatter_chunk"
   },
