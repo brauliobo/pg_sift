@@ -849,6 +849,7 @@ agg/plan/flat_rewrite.c	allocate	unique_lookup
 agg/plan/flat_rewrite.c	loop	decor_mutator lookup_col null_on_empty
 agg/plan/gsets.c	allocate	record_demand
 agg/plan/gsets.c	loop	cte_demanded_notnull prune_query_gsets prune_walk_query rti_demanded_notnull
+agg/plan/gsets_safe.c	loop	bounded_int_expr bounded_real_expr const_finite_double
 agg/plan/hybrid.c	loop	sift_agg_source_group_path
 agg/plan/index_advice.c	loop*2	sift_agg_index_advice
 agg/plan/lateral_inline.c	loop	drop_in

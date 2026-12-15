@@ -261,6 +261,173 @@ SELECT * FROM pg_temp.verify_two_level(
  neg_producer_raising | t      |      231 |          4 | f
 (1 row)
 
+-- 8b) Positive (safe HAVING count(*) > 0): prunes 4 -> 2 sets, zero_temp = true
+SELECT * FROM pg_temp.verify_two_level(
+    'pos_having_count',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        '',
+        'HAVING count(*) > 0'
+    )
+);
+    case_name     | parity | rows_out | gset_count | zero_temp 
+------------------+--------+----------+------------+-----------
+ pos_having_count | t      |      231 |          2 | t
+(1 row)
+
+-- 8c) Positive (safe HAVING with GROUPING(receiver)): prunes 4 -> 2 sets, zero_temp = true
+SELECT * FROM pg_temp.verify_two_level(
+    'pos_having_grouping',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        '',
+        'HAVING bank <> ''x'' OR GROUPING(receiver) > 0'
+    )
+);
+      case_name      | parity | rows_out | gset_count | zero_temp 
+---------------------+--------+----------+------------+-----------
+ pos_having_grouping | t      |      231 |          2 | t
+(1 row)
+
+-- 8d) Positive (safe HAVING with GROUPING(receiver) rejecting retained groups): 144 rows, prunes 4 -> 2 sets, zero_temp = true
+SELECT * FROM pg_temp.verify_two_level(
+    'pos_having_selected',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        '',
+        'HAVING bank <> ''u'' OR GROUPING(receiver) > 0'
+    )
+);
+      case_name      | parity | rows_out | gset_count | zero_temp 
+---------------------+--------+----------+------------+-----------
+ pos_having_selected | t      |      144 |          2 | t
+(1 row)
+
+-- 8e) Negative (volatile HAVING): random() >= 0 -> MUST NOT prune
+SELECT * FROM pg_temp.verify_two_level(
+    'neg_having_volatile',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        '',
+        'HAVING random() >= 0'
+    )
+);
+      case_name      | parity | rows_out | gset_count | zero_temp 
+---------------------+--------+----------+------------+-----------
+ neg_having_volatile | t      |      231 |          4 | f
+(1 row)
+
+-- 8f) Negative (HAVING + nullable reader): reads totals -> MUST NOT prune
+SELECT * FROM pg_temp.verify_two_level(
+    'neg_having_reads_totals',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank IS NULL',
+        '',
+        'HAVING bank <> ''x'' OR GROUPING(receiver) > 0'
+    )
+);
+        case_name        | parity | rows_out | gset_count | zero_temp 
+-------------------------+--------+----------+------------+-----------
+ neg_having_reads_totals | t      |      174 |          4 | f
+(1 row)
+
+-- 8g) Negative (HAVING + cross-bank window): non-preserving window -> MUST NOT prune
+SELECT * FROM pg_temp.verify_two_level(
+    'neg_having_cross_bank',
+    pg_temp.rollup_query(
+        'receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        '',
+        'HAVING bank <> ''x'' OR GROUPING(receiver) > 0'
+    )
+);
+       case_name       | parity | rows_out | gset_count | zero_temp 
+-----------------------+--------+----------+------------+-----------
+ neg_having_cross_bank | t      |      231 |          4 | f
+(1 row)
+
+-- 8h) Positive (passthrough bounded lagged count float8 ratio in JSON): prunes 4 -> 2 sets, zero_temp = true
+SELECT * FROM pg_temp.verify_two_level(
+    'pos_passthru_guarded_float',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        $outer$
+        , padded AS MATERIALIZED (
+            SELECT d.*,
+                   json_build_object(
+                       'sample', json_build_object('n', previous_pulses),
+                       'gain', json_build_object('n', 100 * ((pulses::float8 / nullif(previous_pulses::float8, 0)) - 1))
+                   )::text AS packet
+            FROM delayed d
+        )
+        SELECT * FROM padded WHERE bank = 'u'
+        UNION ALL
+        SELECT * FROM padded WHERE bank = 'v'
+        $outer$
+    )
+);
+         case_name          | parity | rows_out | gset_count | zero_temp 
+----------------------------+--------+----------+------------+-----------
+ pos_passthru_guarded_float | t      |      231 |          2 | t
+(1 row)
+
+-- 8i) Positive (grouped bounded numeric ratio over filtered DISTINCT count in JSON): prunes 4 -> 2 sets, zero_temp = true
+SELECT * FROM pg_temp.verify_two_level(
+    'pos_grouped_ratio_numeric',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        $sel$, json_build_object('low', 100.0 * (count(DISTINCT seq) FILTER (WHERE v < 6)) / nullif(count(DISTINCT seq), 0))::text AS packet$sel$
+    )
+);
+         case_name         | parity | rows_out | gset_count | zero_temp 
+---------------------------+--------+----------+------------+-----------
+ pos_grouped_ratio_numeric | t      |      231 |          2 | t
+(1 row)
+
+-- 8j) Positive (grouped bounded float8 ratio over filtered DISTINCT count in JSON): prunes 4 -> 2 sets, zero_temp = true
+SELECT * FROM pg_temp.verify_two_level(
+    'pos_grouped_ratio_float',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        $sel$, json_build_object('low', 100::float8 * (count(DISTINCT seq) FILTER (WHERE v < 6)) / nullif(count(DISTINCT seq), 0))::text AS packet$sel$
+    )
+);
+        case_name        | parity | rows_out | gset_count | zero_temp 
+-------------------------+--------+----------+------------+-----------
+ pos_grouped_ratio_float | t      |      231 |          2 | t
+(1 row)
+
+-- 8k) Negative (narrowing sum(n)::int cast in producer): may overflow -> MUST NOT prune
+SELECT * FROM pg_temp.verify_two_level(
+    'neg_narrow_sum',
+    pg_temp.rollup_query(
+        'bank, receiver, lane, tap',
+        'MATERIALIZED',
+        'SELECT * FROM delayed WHERE bank = ''u'' UNION ALL SELECT * FROM delayed WHERE bank = ''v''',
+        ', sum(n)::int AS narrow_ns'
+    )
+);
+   case_name    | parity | rows_out | gset_count | zero_temp 
+----------------+--------+----------+------------+-----------
+ neg_narrow_sum | t      |      231 |          4 | f
+(1 row)
+
 -- Direct single-table / subquery / COALESCE / GROUPING() / OVER () / volatile / raising controls
 CREATE TEMP TABLE telemetry (
     bank text,
@@ -436,6 +603,205 @@ BEGIN
     END IF;
 END
 $$;
+-- 15) Positive (1-set with GROUPING() preserved): pruning ((bank, node), (node), ()) -> ((bank, node))
+SELECT * FROM pg_temp.verify_parity(
+    'pos_1set_having_grouping',
+    $q$
+    WITH g AS MATERIALIZED (
+        SELECT bank, node, count(*) AS cnt
+        FROM telemetry
+        GROUP BY GROUPING SETS ((bank, node), (node), ())
+        HAVING bank <> 'x' OR GROUPING(node) > 0
+    )
+    SELECT * FROM g WHERE bank IS NOT NULL
+    $q$
+);
+        case_name         | parity | rows_out 
+--------------------------+--------+----------
+ pos_1set_having_grouping | t      |        8
+(1 row)
+
+-- 16) Positive (targetlist GROUPING() with raw demanded key): prunes ((bank, node), (bank), (node), ()) -> ((bank, node), (bank))
+SELECT * FROM pg_temp.verify_parity(
+    'pos_tlist_grouping',
+    $q$
+    WITH g AS MATERIALIZED (
+        SELECT bank, node, GROUPING(node) AS g_node, count(*) AS cnt
+        FROM telemetry
+        GROUP BY GROUPING SETS ((bank, node), (bank), (node), ())
+    )
+    SELECT * FROM g WHERE bank IS NOT NULL
+    $q$
+);
+     case_name      | parity | rows_out 
+--------------------+--------+----------
+ pos_tlist_grouping | t      |       10
+(1 row)
+
+-- 17) Negative (disjoint grouping sets): pruning ((bank), (node), ()) -> ((bank)) would drop node from all sets -> MUST NOT prune
+SELECT * FROM pg_temp.verify_parity(
+    'neg_disjoint_gsets',
+    $q$
+    WITH g AS MATERIALIZED (
+        SELECT bank, node, GROUPING(node) AS g_node, count(*) AS cnt
+        FROM telemetry
+        GROUP BY GROUPING SETS ((bank), (node), ())
+        HAVING bank <> 'x' OR GROUPING(node) > 0
+    )
+    SELECT * FROM g WHERE bank = 'u'
+    $q$
+);
+     case_name      | parity | rows_out 
+--------------------+--------+----------
+ neg_disjoint_gsets | t      |        1
+(1 row)
+
+-- 18) P0 safety controls: singleton 2->1 pruning (PG 18 RTE_GROUP varnullingrels) + nested LEFT JOIN ON raising/volatile
+CREATE TEMP TABLE readouts (lane text, beam integer);
+INSERT INTO readouts VALUES ('u', 4), ('v', 5);
+CREATE INDEX readouts_col ON readouts USING sift_col (lane, beam) WITH (preagg = 'off');
+VACUUM ANALYZE readouts;
+CREATE TEMP TABLE safety_outcomes (
+    label text, enabled boolean, state text, rows_out int, visits bigint
+);
+DO $$
+DECLARE
+    joined text := $q$
+        WITH grouped AS MATERIALIZED (
+            SELECT lane, beam, sum(beam) AS total FROM readouts GROUP BY GROUPING SETS ((lane, beam), (lane), ())
+        ), padded AS MATERIALIZED (
+            SELECT d.*, b.n FROM grouped d LEFT JOIN (VALUES (1), (2)) b(n) ON %s AND b.n = 1
+        )
+        SELECT * FROM padded WHERE lane = 'u'
+    $q$;
+    cases text[][] := ARRAY[
+        ARRAY['singleton', $q$
+            WITH grouped AS MATERIALIZED (
+                SELECT lane, sum(beam) AS total FROM readouts GROUP BY GROUPING SETS ((lane), ())
+            )
+            SELECT * FROM grouped WHERE lane = 'u'
+        $q$],
+        ARRAY['join_safe', format(joined, 'd.lane IS NOT NULL')],
+        ARRAY['join_raises', format(joined, '1 / (d.lane IS NOT NULL)::int > 0')],
+        ARRAY['join_volatile', format(joined, 'nextval(''vol_seq'') > 0')]
+    ];
+    i int;
+    enabled boolean;
+    res jsonb;
+    st text;
+BEGIN
+    FOR i IN 1..array_length(cases, 1) LOOP
+        FOREACH enabled IN ARRAY ARRAY[false, true] LOOP
+            PERFORM set_config('sift.enable_agg', enabled::text, true);
+            PERFORM set_config('sift.enable_scan', enabled::text, true);
+            PERFORM set_config('sift.enable_col_scan', enabled::text, true);
+            PERFORM setval('vol_seq', 1, false);
+            res := NULL;
+            st := '00000';
+            BEGIN
+                EXECUTE 'SELECT jsonb_agg(to_jsonb(v) ORDER BY to_jsonb(v)) FROM (' || cases[i][2] || ') v' INTO res;
+            EXCEPTION WHEN OTHERS THEN
+                st := SQLSTATE;
+            END;
+            INSERT INTO safety_outcomes
+            SELECT cases[i][1], enabled, st, jsonb_array_length(res),
+                   CASE WHEN is_called THEN last_value ELSE 0 END
+            FROM vol_seq;
+        END LOOP;
+    END LOOP;
+END
+$$;
+SELECT label, enabled, state, rows_out, visits
+FROM safety_outcomes
+ORDER BY label COLLATE "C", enabled;
+     label     | enabled | state | rows_out | visits 
+---------------+---------+-------+----------+--------
+ join_raises   | f       | 22012 |          |      0
+ join_raises   | t       | 22012 |          |      0
+ join_safe     | f       | 00000 |        2 |      0
+ join_safe     | t       | 00000 |        2 |      0
+ join_volatile | f       | 00000 |        2 |      5
+ join_volatile | t       | 00000 |        2 |      5
+ singleton     | f       | 00000 |        1 |      0
+ singleton     | t       | 00000 |        1 |      0
+(8 rows)
+
+-- 19) Error controls: unbounded float8 overflow, raising HAVING, and narrowing sum(bigint)::int overflow on omitted groups
+CREATE TEMP TABLE extreme_inputs (bank text, epoch int, amp float8, n bigint);
+INSERT INTO extreme_inputs VALUES
+    ('u', 1, 1e-290, 1100000000),
+    ('u', 2, 1e290, 1100000000),
+    ('v', 1, 1e-290, 1100000000),
+    ('v', 2, 1e290, 1100000000);
+DO $$
+DECLARE
+    q text;
+    st_off text;
+    st_on text;
+    rec record;
+    acc boolean;
+    cur text;
+BEGIN
+    FOR rec IN SELECT * FROM (VALUES
+        ('float_guarded_div', $q$
+            WITH grouped AS (
+                SELECT bank, epoch, CASE WHEN bank IS NULL THEN max(amp) ELSE 1::float8 END AS level
+                FROM extreme_inputs GROUP BY GROUPING SETS ((bank, epoch), (epoch))
+            ), packets AS MATERIALIZED (
+                SELECT bank, 100 * ((level / nullif(prior, 0)) - 1) AS gain FROM (
+                    SELECT *, lag(level) OVER (PARTITION BY bank ORDER BY epoch) AS prior FROM grouped
+                ) w
+            )
+            SELECT * FROM packets WHERE bank = 'u' UNION ALL SELECT * FROM packets WHERE bank = 'v'
+        $q$, '22003'),
+        ('float_mul_overflow', $q$
+            WITH grouped AS (
+                SELECT bank, epoch, CASE WHEN bank IS NULL THEN max(amp) ELSE 1::float8 END AS level
+                FROM extreme_inputs GROUP BY GROUPING SETS ((bank, epoch), (epoch))
+            ), packets AS MATERIALIZED (
+                SELECT bank, level * 1e90::float8 AS gain FROM (
+                    SELECT *, lag(level) OVER (PARTITION BY bank ORDER BY epoch) AS prior FROM grouped
+                ) w
+            )
+            SELECT * FROM packets WHERE bank = 'u' UNION ALL SELECT * FROM packets WHERE bank = 'v'
+        $q$, '22003'),
+        ('having_div_zero', $q$
+            WITH grouped AS (
+                SELECT bank, epoch, count(*) AS cnt
+                FROM extreme_inputs GROUP BY GROUPING SETS ((bank, epoch), (epoch))
+                HAVING 1 / (1 - GROUPING(bank)) > 0
+            ), packets AS MATERIALIZED (
+                SELECT bank, cnt FROM grouped
+            )
+            SELECT * FROM packets WHERE bank = 'u' UNION ALL SELECT * FROM packets WHERE bank = 'v'
+        $q$, '22012'),
+        ('narrow_sum_overflow', $q$
+            WITH grouped AS MATERIALIZED (
+                SELECT bank, epoch, sum(n)::int AS amplitude
+                FROM extreme_inputs GROUP BY GROUPING SETS ((bank, epoch), (bank), (epoch), ())
+            )
+            SELECT sum(amplitude) FROM grouped WHERE bank IN ('u', 'v')
+        $q$, '22003')
+    ) AS t(label, sql_text, expected) LOOP
+        FOREACH acc IN ARRAY ARRAY[false, true] LOOP
+            PERFORM set_config('sift.enable_agg', acc::text, true);
+            PERFORM set_config('sift.enable_scan', acc::text, true);
+            PERFORM set_config('sift.enable_col_scan', acc::text, true);
+            cur := '00000';
+            BEGIN
+                EXECUTE rec.sql_text;
+            EXCEPTION WHEN OTHERS THEN
+                cur := SQLSTATE;
+            END;
+            IF acc THEN st_on := cur; ELSE st_off := cur; END IF;
+        END LOOP;
+        IF st_off <> rec.expected OR st_on <> st_off THEN
+            RAISE EXCEPTION 'error control % failed: off=% on=% expected=%', rec.label, st_off, st_on, rec.expected;
+        END IF;
+    END LOOP;
+END
+$$;
+DROP TABLE extreme_inputs, safety_outcomes, readouts;
 DROP SEQUENCE vol_seq;
 DROP FUNCTION pg_temp.verify_two_level(text, text);
 DROP FUNCTION pg_temp.rollup_query(text, text, text, text, text);

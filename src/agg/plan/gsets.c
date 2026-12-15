@@ -70,6 +70,67 @@ one_set_is_group_by(Query *q)
 	return true;
 }
 
+#if PG_VERSION_NUM >= 180000
+typedef struct StripGroupNullCx
+{
+	Index		group_rti;
+	int			depth;
+} StripGroupNullCx;
+
+static bool
+strip_group_nulling_walker(Node *n, StripGroupNullCx *cx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Var))
+	{
+		Var		   *v = (Var *) n;
+
+		if (v->varlevelsup == (Index) cx->depth && bms_is_member(cx->group_rti, v->varnullingrels))
+			v->varnullingrels = bms_del_member(bms_copy(v->varnullingrels), cx->group_rti);
+		return false;
+	}
+	if (IsA(n, PlaceHolderVar))
+	{
+		PlaceHolderVar *phv = (PlaceHolderVar *) n;
+
+		if (phv->phlevelsup == (Index) cx->depth && bms_is_member(cx->group_rti, phv->phnullingrels))
+			phv->phnullingrels = bms_del_member(bms_copy(phv->phnullingrels), cx->group_rti);
+		return strip_group_nulling_walker((Node *) phv->phexpr, cx);
+	}
+	if (IsA(n, Query))
+	{
+		cx->depth++;
+		query_tree_walker((Query *) n, strip_group_nulling_walker, cx, 0);
+		cx->depth--;
+		return false;
+	}
+	return expression_tree_walker(n, strip_group_nulling_walker, cx);
+}
+
+static void
+strip_group_rte_nulling(Query *q)
+{
+	Index		rti = 0;
+
+	if (!q->hasGroupRTE)
+		return;
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		rti++;
+		if (rte->rtekind == RTE_GROUP)
+		{
+			StripGroupNullCx cx = {.group_rti = rti,.depth = 0};
+
+			query_tree_walker(q, strip_group_nulling_walker, &cx, 0);
+			return;
+		}
+	}
+}
+#endif
+
 static bool
 plain_level(Node *n, void *cx)
 {
@@ -85,6 +146,9 @@ plain_level(Node *n, void *cx)
 		{
 			q->groupingSets = NIL;
 			q->groupDistinct = false;
+#if PG_VERSION_NUM >= 180000
+			strip_group_rte_nulling(q);
+#endif
 		}
 		return query_tree_walker(q, plain_level, cx, 0);
 	}
@@ -420,22 +484,34 @@ window_clauses_volatile(const Query *q)
 }
 
 static bool
+rtable_has_lateral(const Query *q)
+{
+	foreach_node(RangeTblEntry, rte, q->rtable)
+		if (rte->lateral)
+			return true;
+	return false;
+}
+
+static bool
 passthrough_query_safe(Query *q)
 {
+	Node	   *tlist_chk;
+
 	if (q->commandType != CMD_SELECT || q->setOperations != NULL ||
 		q->limitCount != NULL || q->limitOffset != NULL ||
 		q->rowMarks != NIL || q->hasModifyingCTE || q->hasTargetSRFs ||
 		q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->havingQual != NULL ||
-		q->distinctClause != NIL || q->hasDistinctOn)
+		q->distinctClause != NIL || q->hasDistinctOn || rtable_has_lateral(q))
 		return false;
 	if (contain_volatile_functions((Node *) q->targetList) ||
-		(q->jointree != NULL && q->jointree->quals != NULL && contain_volatile_functions(q->jointree->quals)) ||
+		(q->jointree != NULL && contain_volatile_functions((Node *) q->jointree)) ||
 		(q->hasWindowFuncs && window_clauses_volatile(q)))
 		return false;
-	if (agg_query_sorts_raise(q) || agg_query_expr_may_raise(q, (Node *) q->targetList) ||
-		(q->jointree != NULL && q->jointree->quals != NULL && agg_query_qual_may_raise(q, q->jointree->quals)))
+	if (agg_query_sorts_raise(q) ||
+		(q->jointree != NULL && agg_query_qual_may_raise(q, (Node *) q->jointree)))
 		return false;
-	return true;
+	tlist_chk = sift_gset_strip_bounded_arith(q, (Node *) q->targetList);
+	return !agg_query_expr_may_raise(q, tlist_chk);
 }
 
 /*
@@ -469,6 +545,12 @@ rti_demanded_notnull(const GsetPruneCx *cx, Query *reader, Index rti)
 			return bms_copy(parent_demand);
 		return NULL;
 	}
+
+	if (rtable_has_lateral(reader) ||
+		(reader->jointree != NULL &&
+		 (contain_volatile_functions((Node *) reader->jointree) ||
+		  agg_query_qual_may_raise(reader, (Node *) reader->jointree))))
+		return NULL;
 
 	if (collect_rti_quals((const Node *) reader->jointree, rti, &quals))
 	{
@@ -591,8 +673,8 @@ prune_query_gsets(Query *q, const Bitmapset *demanded)
 		q->commandType != CMD_SELECT || q->setOperations != NULL ||
 		q->limitCount != NULL || q->limitOffset != NULL ||
 		q->rowMarks != NIL || q->hasModifyingCTE || q->hasTargetSRFs ||
-		q->havingQual != NULL || q->distinctClause != NIL || q->hasDistinctOn ||
-		asks_grouping(q))
+		q->distinctClause != NIL || q->hasDistinctOn ||
+		!sift_gset_having_safe(q))
 		return false;
 	if (contain_volatile_functions((Node *) q->targetList) ||
 		(q->hasWindowFuncs && window_clauses_volatile(q)) ||
@@ -600,8 +682,8 @@ prune_query_gsets(Query *q, const Bitmapset *demanded)
 		return false;
 
 	chk = *q;
-	chk.targetList = copyObject(q->targetList);
-	chk.havingQual = NULL;
+	chk.targetList = (List *) sift_gset_strip_bounded_arith(q, (Node *) q->targetList);
+	chk.havingQual = copyObject(q->havingQual);
 	if (sift_cte_postagg_raises(&chk, false, false, true))
 		return false;
 
@@ -644,6 +726,23 @@ prune_query_gsets(Query *q, const Bitmapset *demanded)
 	/* Never leave groupingSets empty; skip if nothing was pruned. */
 	if (kept == NIL || list_length(kept) == list_length(sets))
 		return false;
+
+	/* Preserve PostgreSQL's parser invariant: every groupClause ref must appear in some kept set. */
+	foreach_node(SortGroupClause, sgc, q->groupClause)
+	{
+		bool		covered = false;
+
+		foreach_node(GroupingSet, gs, kept)
+		{
+			if (list_member_int(gs->content, (int) sgc->tleSortGroupRef))
+			{
+				covered = true;
+				break;
+			}
+		}
+		if (!covered)
+			return false;
+	}
 
 	q->groupingSets = list_length(kept) == 1 ? kept : list_make1(makeGroupingSet(GROUPING_SET_SETS, kept, -1));
 	q->groupDistinct = false;

@@ -14,6 +14,9 @@ extern void sift_agg_drop_unused_laterals(Query *q);
 extern void sift_agg_plain_grouping_sets(Query *q);
 /* in place, across CTEs and subqueries: prune grouping sets whose omitted grouping key is strictly demanded non-NULL by every consumer (agg/plan/gsets.c) */
 extern bool sift_agg_prune_grouping_sets(Query *q);
+/* agg/plan/gsets_safe.c: HAVING and bounded-arithmetic soundness proofs for GROUPING SETS pruning */
+extern bool sift_gset_having_safe(const Query *q);
+extern Node *sift_gset_strip_bounded_arith(Query *q, Node *n);
 
 /*
  * The rewrites the caller plans against the statement as written; whether the statement has one. The HAVING conditions of the rows moved to WHERE and the
