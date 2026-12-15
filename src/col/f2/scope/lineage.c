@@ -23,7 +23,10 @@
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
+#include "core/quarantine/quarantine.h"
+#include "core/sift.h"
 #include "core/steps.h"
+#include "core/subxact.h"
 #include "core/u64set.h"
 
 
@@ -434,24 +437,40 @@ sift_f2s_scope_dependents(Relation rel)
 	return collect_derived_oids(rel, sift_catalog()->scope_am);
 }
 
-static void
-visit_derived(Relation base, Oid oid, void (*fn) (const SiftScopeMeta *, void *), void *arg)
+typedef struct VisitDerivedCtx
 {
-	Relation	index = try_index_open(oid, AccessShareLock);
+	Relation	base;
+	Oid			oid;
+	void		(*fn) (const SiftScopeMeta *, void *);
+	void	   *arg;
+	bool		ok;
+} VisitDerivedCtx;
+
+static void
+visit_derived_cb(void *arg)
+{
+	VisitDerivedCtx *ctx = arg;
+	Relation	index = try_index_open(ctx->oid, AccessShareLock);
 
 	if (index == NULL)
 		return;
+	if (!sift_index_ready(index) || sift_index_quarantined(index))
+	{
+		index_close(index, AccessShareLock);
+		return;
+	}
 	sift_horizon_vacuum_read_begin(index);
 	PG_TRY();
 	{
-		SiftScopeStorage storage = {.base = base, .summaries = index};
+		SiftScopeStorage storage = {.base = ctx->base, .summaries = index};
 		SiftScopeMeta summary;
 
-		if (sift_index_ready(index) && sift_scope_storage_open(&storage, 0, &summary, SIFT_SMETA_OPEN_LAZY_TOPK))
+		if (sift_scope_storage_open(&storage, 0, &summary, SIFT_SMETA_OPEN_LAZY_TOPK))
 		{
-			fn(&summary, arg);
+			ctx->fn(&summary, ctx->arg);
 			sift_scope_meta_close(&summary);
 		}
+		ctx->ok = true;
 	}
 	PG_FINALLY();
 	{
@@ -461,13 +480,29 @@ visit_derived(Relation base, Oid oid, void (*fn) (const SiftScopeMeta *, void *)
 	PG_END_TRY();
 }
 
-void
+static bool
+visit_derived(Relation base, Oid oid, void (*fn) (const SiftScopeMeta *, void *), void *arg)
+{
+	VisitDerivedCtx ctx = {.base = base, .oid = oid, .fn = fn, .arg = arg, .ok = false};
+	ErrorData  *e = sift_run_in_subxact(visit_derived_cb, &ctx, NULL, NULL, 0);
+
+	if (e != NULL)
+	{
+		sift_subxact_warn_free(e, "derived scope index %s failed to report references during cleanup of \"%s\"; retaining bridge and lineage",
+							   sift_rel_label(oid), RelationGetRelationName(base));
+		return false;
+	}
+	return ctx.ok;
+}
+
+bool
 sift_f2s_foreach_summary(Relation rel, void (*fn) (const SiftScopeMeta *, void *), void *arg)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	int			n;
 	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, &meta, &n);
 	List	   *deps;
+	bool		all_ok = true;
 
 	for (int i = 0; i < n; i++)
 	{
@@ -487,9 +522,11 @@ sift_f2s_foreach_summary(Relation rel, void (*fn) (const SiftScopeMeta *, void *
 	foreach_oid(oid, deps)
 	{
 		SIFT_WALK_STEP(walk);
-		visit_derived(rel, oid, fn, arg);
+		if (!visit_derived(rel, oid, fn, arg))
+			all_ok = false;
 	}
 	list_free(deps);
+	return all_ok;
 }
 
 static void
@@ -498,10 +535,43 @@ collect_summary_cb(const SiftScopeMeta *summary, void *arg)
 	collect_summary_gens(summary, (SiftU64Set *) arg);
 }
 
-static void
+static bool
 collect_named_gens(Relation rel, SiftU64Set *named)
 {
-	sift_f2s_foreach_summary(rel, collect_summary_cb, named);
+	return sift_f2s_foreach_summary(rel, collect_summary_cb, named);
+}
+
+typedef struct PreaggFloorCtx
+{
+	Oid			oid;
+	uint64		synced_ver;
+	uint64		corr_ack_seq;
+	bool		has_logical;
+	bool		ok;
+} PreaggFloorCtx;
+
+static void
+read_preagg_floor_cb(void *arg)
+{
+	PreaggFloorCtx *ctx = arg;
+	Relation	idx = try_index_open(ctx->oid, AccessShareLock);
+
+	if (idx == NULL)
+		return;
+	if (sift_index_ready(idx) && !sift_index_quarantined(idx))
+	{
+		bool		guarded = sift_horizon_read_guard(idx);
+		SiftColMetaPageData imeta = sift_col_meta_read(idx);
+		SiftDerivedLedger ledger = {0};
+
+		sift_derived_ledger_read(idx, &imeta, &ledger, true);
+		sift_horizon_read_unguard(idx, guarded);
+		ctx->synced_ver = ledger.header.synced_base_manifest_version;
+		ctx->corr_ack_seq = ledger.corr_ack_seq;
+		ctx->has_logical = (imeta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0;
+		ctx->ok = true;
+	}
+	index_close(idx, AccessShareLock);
 }
 
 static uint64
@@ -514,29 +584,24 @@ min_preagg_synced_version(Relation rel, uint64 *min_ack_out)
 	SIFT_LINEAR_WALK(walk, list_length(oids));
 	foreach_oid(oid, oids)
 	{
+		PreaggFloorCtx ctx = {.oid = oid};
+		ErrorData  *e;
+
 		SIFT_WALK_STEP(walk);
-		Relation	idx = try_index_open(oid, AccessShareLock);
-
-		if (idx != NULL)
+		e = sift_run_in_subxact(read_preagg_floor_cb, &ctx, NULL, NULL, 0);
+		if (e != NULL)
 		{
-			if (sift_index_ready(idx))
-			{
-				SiftColMetaPageData imeta = sift_col_meta_read(idx);
-				SiftDerivedLedger ledger = {0};
-
-				sift_derived_ledger_read(idx, &imeta, &ledger, true);
-				if (ledger.header.synced_base_manifest_version < min_ver)
-					min_ver = ledger.header.synced_base_manifest_version;
-				if ((imeta.common.compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0 &&
-					ledger.corr_ack_seq < min_ack)
-					min_ack = ledger.corr_ack_seq;
-			}
-			else
-			{
-				min_ver = 0;
-				min_ack = 0;
-			}
-			index_close(idx, AccessShareLock);
+			sift_subxact_warn_free(e, "derived index %s failed to report synced version during lineage prune of \"%s\"; holding retention floor",
+								   sift_rel_label(oid), RelationGetRelationName(rel));
+			min_ver = 0;
+			min_ack = 0;
+		}
+		else if (ctx.ok)
+		{
+			if (ctx.synced_ver < min_ver)
+				min_ver = ctx.synced_ver;
+			if (ctx.has_logical && ctx.corr_ack_seq < min_ack)
+				min_ack = ctx.corr_ack_seq;
 		}
 		else
 		{
@@ -563,6 +628,25 @@ sift_f2s_commit_lineage_cas(Relation rel, SiftManifestScopeRef *new_ref, const S
 	if (!applied && (new_ref->flags & SIFT_SCOPEREF_LINEAGE))
 		sift_f2s_release_made_quiet(rel, new_ref, 1);
 	sift_f2s_unnamed_named(rel);
+}
+
+static bool
+collect_named_gens_guarded(Relation rel, SiftU64Set *named)
+{
+	volatile bool all_ok = false;
+
+	sift_u64set_init(named, 64);
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		all_ok = collect_named_gens(rel, named);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	return all_ok;
 }
 
 void
@@ -596,66 +680,48 @@ sift_f2s_lineage_prune(Relation rel)
 			uint64		min_preagg_ver = min_preagg_synced_version(rel, &min_ack);
 
 			sift_transform_root_free(&rv);
-			sift_u64set_init(&named, 64);
-			sift_horizon_vacuum_read_begin(rel);
-			PG_TRY(_tread);
-			{
-				collect_named_gens(rel, &named);
-			}
-			PG_FINALLY(_tread);
-			{
-				sift_horizon_vacuum_read_end(rel);
-			}
-			PG_END_TRY(_tread);
-			sift_transform_prune(rel, &named, min_preagg_ver, min_ack);
+			if (collect_named_gens_guarded(rel, &named))
+				sift_transform_prune(rel, &named, min_preagg_ver, min_ack);
 			sift_u64set_free(&named);
 		}
 		else if (!sift_f2s_lineage_has_consumers(rel) && sift_f2s_lineage_read(rel, &log) && log.hdr.nevents > 0)
 		{
-			sift_u64set_init(&named, 64);
-			sift_horizon_vacuum_read_begin(rel);
-			PG_TRY(_read);
+			if (collect_named_gens_guarded(rel, &named))
 			{
-				collect_named_gens(rel, &named);
-			}
-			PG_FINALLY(_read);
-			{
-				sift_horizon_vacuum_read_end(rel);
-			}
-			PG_END_TRY(_read);
-			keep = palloc0(log.hdr.nevents * sizeof(bool));
-			for (uint16 i = 0; i < log.hdr.nevents; i++)
-			{
-				const SiftLineageEvent *ev = &log.events[i];
-
-				for (uint16 j = 0; j < ev->hdr.nold && !keep[i]; j++)
-					keep[i] = sift_u64set_has(&named, ev->old_parts[j].part_gen);
-				if (keep[i])
-					for (uint16 j = 0; j < ev->hdr.nnew; j++)
-						(void) sift_u64set_add(&named, ev->new_parts[j].part_gen);
-			}
-			for (uint16 i = 0; i < log.hdr.nevents; i++)
-				nkeep += keep[i];
-			if (nkeep < log.hdr.nevents)
-			{
-				SiftPart   *old_part = sift_part_open(rel, old_ref.header_blk, old_ref.meta_gen, 0);
-				int			nrel = 0;
-				SiftExtent *rel_ext = sift_part_blocks(old_part, &nrel);
-				SiftManifestScopeRef new_ref = {.scope_ord = SIFT_SCOPE_LINEAGE_ORD, .header_blk = InvalidBlockNumber};
-
-				if (nkeep > 0)
+				keep = palloc0(log.hdr.nevents * sizeof(bool));
+				for (uint16 i = 0; i < log.hdr.nevents; i++)
 				{
-					SiftLineageLogHdr hdr = log.hdr;
-					SiftLineageEvent *kept = palloc(nkeep * sizeof(SiftLineageEvent));
-					int			k = 0;
+					const SiftLineageEvent *ev = &log.events[i];
 
-					for (uint16 i = 0; i < log.hdr.nevents; i++)
-						if (keep[i])
-							kept[k++] = log.events[i];
-					hdr.nevents = (uint16) nkeep;
-					new_ref = write_lineage_log(rel, &hdr, kept, nkeep);
+					for (uint16 j = 0; j < ev->hdr.nold && !keep[i]; j++)
+						keep[i] = sift_u64set_has(&named, ev->old_parts[j].part_gen);
+					if (keep[i])
+						for (uint16 j = 0; j < ev->hdr.nnew; j++)
+							(void) sift_u64set_add(&named, ev->new_parts[j].part_gen);
 				}
-				sift_f2s_commit_lineage_cas(rel, &new_ref, &old_ref, rel_ext, nrel);
+				for (uint16 i = 0; i < log.hdr.nevents; i++)
+					nkeep += keep[i];
+				if (nkeep < log.hdr.nevents)
+				{
+					SiftPart   *old_part = sift_part_open(rel, old_ref.header_blk, old_ref.meta_gen, 0);
+					int			nrel = 0;
+					SiftExtent *rel_ext = sift_part_blocks(old_part, &nrel);
+					SiftManifestScopeRef new_ref = {.scope_ord = SIFT_SCOPE_LINEAGE_ORD, .header_blk = InvalidBlockNumber};
+
+					if (nkeep > 0)
+					{
+						SiftLineageLogHdr hdr = log.hdr;
+						SiftLineageEvent *kept = palloc(nkeep * sizeof(SiftLineageEvent));
+						int			k = 0;
+
+						for (uint16 i = 0; i < log.hdr.nevents; i++)
+							if (keep[i])
+								kept[k++] = log.events[i];
+						hdr.nevents = (uint16) nkeep;
+						new_ref = write_lineage_log(rel, &hdr, kept, nkeep);
+					}
+					sift_f2s_commit_lineage_cas(rel, &new_ref, &old_ref, rel_ext, nrel);
+				}
 			}
 			sift_u64set_free(&named);
 		}

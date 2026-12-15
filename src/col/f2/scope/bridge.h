@@ -38,7 +38,7 @@ extern int	sift_f2s_lineage_consumer_begin(Relation base, Oid index_oid);
 extern void sift_f2s_lineage_consumer_set_version(int slot, uint64 snap_version);
 extern void sift_f2s_lineage_consumer_end(int slot);
 extern bool sift_f2s_lineage_has_consumers(Relation base);
-extern void sift_f2s_foreach_summary(Relation rel, void (*fn) (const struct SiftScopeMeta *, void *), void *arg);
+extern bool sift_f2s_foreach_summary(Relation rel, void (*fn) (const struct SiftScopeMeta *, void *), void *arg);
 
 struct SiftPendDelIndex;
 

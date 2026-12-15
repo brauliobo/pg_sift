@@ -17,6 +17,7 @@ enum
 };
 
 extern ErrorData *sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryContext err_cx, int flags);
+extern void sift_subxact_warn_free(ErrorData *e, const char *fmt, ...) pg_attribute_printf(2, 3);
 extern bool sift_subxact_must_rethrow(const ErrorData *e);
 extern void sift_subxact_rethrow(ErrorData *e) __attribute__((noreturn));
 

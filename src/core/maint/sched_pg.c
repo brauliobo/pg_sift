@@ -814,7 +814,12 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		recover_from_error(cx);
 		sift_f2_pace_reset();
 		if (was_stepping)
+		{
+			const char *detail = err->detail != NULL && err->detail[0] != '\0' ? err->detail : err->message;
+
 			sift_maint_note_skip(m, &step_claim, MyProcPid, SIFT_SKIP_ERROR, (uint32) err->sqlerrcode);
+			sift_maint_note_job_err(m, step_claim.db, step_claim.rel, step_claim.kind, (uint32) err->sqlerrcode, detail);
+		}
 		sift_maint_release_pid(m, &sift_maint_server_host, MyProcPid, true);
 		if (was_stepping && ERRCODE_TO_CATEGORY(err->sqlerrcode) != ERRCODE_OPERATOR_INTERVENTION && !sift_damage_caught(err))
 			note_step_failed(cx, err);

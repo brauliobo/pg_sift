@@ -3,12 +3,14 @@
  */
 #include "postgres.h"
 
+#include <stdarg.h>
 #include "access/xact.h"
 #include "miscadmin.h"
 #include "utils/memutils.h"
 #include "utils/resowner.h"
 
 #include "core/errctx.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sift.h"
 #include "core/subxact.h"
 
@@ -61,4 +63,21 @@ sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryCon
 	}
 	SIFT_PG_END_TRY_QUIET();
 	return e;
+}
+
+void
+sift_subxact_warn_free(ErrorData *e, const char *fmt, ...)
+{
+	va_list		args;
+	char		msg[256];
+
+	(void) sift_damage_caught(e);
+	va_start(args, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, args);
+	va_end(args);
+	ereport(WARNING,
+			(errmsg("%s", msg),
+			 errdetail("%s: %s%s%s", unpack_sql_state(e->sqlerrcode), e->message,
+					   e->detail != NULL ? ": " : "", e->detail != NULL ? e->detail : "")));
+	FreeErrorData(e);
 }

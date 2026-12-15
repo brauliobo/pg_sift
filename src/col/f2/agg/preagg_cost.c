@@ -33,6 +33,8 @@
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
 #include "core/horizon.h"
+#include "core/quarantine/quarantine.h"
+#include "core/subxact.h"
 
 static bool
 dummy_param_datum(Oid typ, Datum *out)
@@ -493,9 +495,22 @@ cached_derived_header(Relation index, const SiftColMetaPageData *meta,
 	return false;
 }
 
-static void
-read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation base)
+typedef struct ReadCostFactsCtx
 {
+	PreaggCostMemo *facts;
+	Relation	heap;
+	Relation	index;
+	Relation	base;
+} ReadCostFactsCtx;
+
+static void
+read_cost_facts_cb(void *arg)
+{
+	ReadCostFactsCtx *ctx = arg;
+	PreaggCostMemo *facts = ctx->facts;
+	Relation	heap = ctx->heap;
+	Relation	index = ctx->index;
+	Relation	base = ctx->base;
 	const bool guarded = sift_horizon_read_guard(index);
 	const SiftColMetaPageData meta = sift_col_meta_read(index);
 	SiftDerivedLinkHeader header;
@@ -577,6 +592,34 @@ read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation b
 	}
 	else
 		sift_derived_note_unusable(index, &binding, &header, "sift_preagg");
+}
+
+static void
+read_cost_facts(PreaggCostMemo *facts, Relation heap, Relation index, Relation base)
+{
+	ReadCostFactsCtx ctx = {.facts = facts, .heap = heap, .index = index, .base = base};
+	ErrorData  *e;
+
+	facts->ready = false;
+	facts->definition = NULL;
+	facts->base_rows = 0;
+	facts->manifest_lag = 0;
+	facts->has_family_meta = false;
+	memset(&facts->cube_stats, 0, sizeof(facts->cube_stats));
+	if (sift_index_quarantined(index))
+		return;
+	e = sift_run_in_subxact(read_cost_facts_cb, &ctx, CurrentMemoryContext, NULL, 0);
+	if (e != NULL)
+	{
+		sift_subxact_warn_free(e, "sift_preagg index \"%s\" could not be inspected during planning; skipping candidate",
+							   RelationGetRelationName(index));
+		facts->ready = false;
+		facts->definition = NULL;
+		facts->base_rows = 0;
+		facts->manifest_lag = 0;
+		facts->has_family_meta = false;
+		memset(&facts->cube_stats, 0, sizeof(facts->cube_stats));
+	}
 }
 
 static const PreaggCostMemo *

@@ -37,7 +37,9 @@
 #include "core/memtrack.h"
 #include "core/ops.h"
 #include "core/page_io.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sql/inspect_ops.h"
+#include "core/subxact.h"
 #include "core/visibility/visibility.h"
 #include "table/f2/col_delta/col_delta.h"
 
@@ -280,34 +282,34 @@ sift_derived_note_unusable(Relation index, const SiftDerivedBase *base, const Si
 	sift_agg_arm_candidate_refused(arm, &cand, why, RelationGetRelationName(index), false);
 }
 
-void
-sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index)
+typedef struct DerivedStatusReadCtx
 {
-	bool        guarded = sift_horizon_read_guard(index);
-	SiftColMetaPageData meta = sift_col_meta_read(index);
-	SiftF2Free	st = sift_f2_inspect_free(index);
-	SiftDerivedLedger ledger;
-	SiftDerivedBase binding = sift_derived_bound(heap, index, base);
+	StatusRow  *row;
+	Relation	heap;
+	Relation	base;
+	Relation	index;
+	const SiftColMetaPageData *meta;
 	SiftDerivedState state;
 	SiftDerivedDirty dirty;
-	bool		scope = row->check_derived_lag && index->rd_rel->relam == sift_catalog()->scope_am;
-	int64		size = (int64) RelationGetNumberOfBlocks(index) * BLCKSZ;
-	int64		reusable_bytes = (int64) st.reusable_blocks * BLCKSZ;
-	int64		free_bytes = (int64) (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) * BLCKSZ;
+	int64		live_rows;
 	int64		data_bytes;
-	int64		slack_bytes = 0;
-	const char *shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
-	static const char *const names[] = {
-		[SIFT_DERIVED_BUILDING] = "building", [SIFT_DERIVED_READY] = "ready",
-		[SIFT_DERIVED_DETACHED] = "detached", [SIFT_DERIVED_STALE] = "stale"
-	};
+	int64		slack_bytes;
+} DerivedStatusReadCtx;
 
-	sift_phase_visit(sift_resource_id(col_derived_inspect, derived_status_visits, count));
-	sift_derived_ledger_read(index, &meta, &ledger, false);
-	state = derived_state(index, &binding, &ledger.header);
-	dirty = derived_dirty_summary(heap, index, &binding, &ledger, state);
-	if (row->check_derived_lag && state == SIFT_DERIVED_READY)
-		row->derived_lag = derived_lag(index, heap, base, &ledger, &dirty, scope);
+static void
+derived_status_read_cb(void *arg)
+{
+	DerivedStatusReadCtx *ctx = arg;
+	bool		guarded = sift_horizon_read_guard(ctx->index);
+	SiftDerivedLedger ledger;
+	SiftDerivedBase binding = sift_derived_bound(ctx->heap, ctx->index, ctx->base);
+	bool		scope = ctx->row->check_derived_lag && ctx->index->rd_rel->relam == sift_catalog()->scope_am;
+
+	sift_derived_ledger_read(ctx->index, ctx->meta, &ledger, false);
+	ctx->state = derived_state(ctx->index, &binding, &ledger.header);
+	ctx->dirty = derived_dirty_summary(ctx->heap, ctx->index, &binding, &ledger, ctx->state);
+	if (ctx->row->check_derived_lag && ctx->state == SIFT_DERIVED_READY)
+		ctx->row->derived_lag = derived_lag(ctx->index, ctx->heap, ctx->base, &ledger, &ctx->dirty, scope);
 	if (ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS && ledger.n > 1)
 	{
 		SiftU64Set	seen;
@@ -318,7 +320,7 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 			const SiftDerivedRecord *r = &ledger.records[i];
 
 			if (r->link.derived_gen != 0 && r->part.nbytes > 0 && sift_u64set_add(&seen, r->link.derived_gen))
-				slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
+				ctx->slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
 		}
 		sift_u64set_free(&seen);
 	}
@@ -329,35 +331,70 @@ sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index
 			const SiftDerivedRecord *r = &ledger.records[i];
 
 			if (r->link.derived_gen != 0 && r->part.nbytes > 0)
-				slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
+				ctx->slack_bytes += (int64) (SIFT_PAYLOAD_PAGES(r->part.nbytes) * BLCKSZ - r->part.nbytes);
 		}
 	}
-	data_bytes = (int64) ledger.header.total_derived_bytes;
-	sift_horizon_read_unguard(index, guarded);
-	put(row, ST_FORMAT_MAJOR, Int16GetDatum(meta.common.format_major));
-	put(row, ST_FORMAT_MINOR, Int16GetDatum(meta.common.format_minor));
-	put_text(row, ST_FORMAT_NOTE, psprintf("Format %u.%u derived index", meta.common.format_major, meta.common.format_minor));
-	put_text(row, ST_STATE, meta.failures_consec > 0 &&
-		(state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING) ? "failing" : names[state]);
-	put_i64(row, ST_LIVE_ROWS, ledger.header.total_linked_rows);
-	put_i64(row, ST_DATA_BYTES, data_bytes);
-	put_i64(row, ST_META_BYTES, Max(0, size - data_bytes - free_bytes - slack_bytes));
-	put_i64(row, ST_FREE_BYTES, free_bytes);
-	put_i64(row, ST_REUSABLE_BYTES, reusable_bytes);
-	put_i64(row, ST_SLACK_BYTES, slack_bytes);
-	put_i64(row, ST_DIRTY_ROWS, 0);
-	put_i64(row, ST_DEAD_ROWS, 0);
-	put_i64(row, ST_DIRTY_GRANULES, dirty.dirty_granules);
-	put_i32(row, ST_MAINT_FAILURES, meta.failures_consec);
-	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
-	put_ts(row, ST_LAST_SHRINK_AT, meta.last_shrink_at);
-	if (shrink_blocked_by != NULL)
-		put_text(row, ST_SHRINK_BLOCKED_BY, shrink_blocked_by);
+	ctx->live_rows = ledger.header.total_linked_rows;
+	ctx->data_bytes = (int64) ledger.header.total_derived_bytes;
+	sift_horizon_read_unguard(ctx->index, guarded);
 	if (ledger.records != NULL)
 	{
 		pfree(ledger.records);
 		pfree(ledger.blocks);
 	}
+}
+
+void
+sift_derived_status(StatusRow *row, Relation heap, Relation base, Relation index)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(index);
+	SiftF2Free	st = sift_f2_inspect_free(index);
+	DerivedStatusReadCtx ctx = {.row = row, .heap = heap, .base = base, .index = index, .meta = &meta};
+	ErrorData  *e;
+	int64		size = (int64) RelationGetNumberOfBlocks(index) * BLCKSZ;
+	int64		reusable_bytes = (int64) st.reusable_blocks * BLCKSZ;
+	int64		free_bytes = (int64) (st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks) * BLCKSZ;
+	const char *shrink_blocked_by = sift_api_shrink_blocked_by(sift_f2_shrink_block(meta.shrink_blocked, st.quarantine_blocks));
+	static const char *const names[] = {
+		[SIFT_DERIVED_BUILDING] = "building", [SIFT_DERIVED_READY] = "ready",
+		[SIFT_DERIVED_DETACHED] = "detached", [SIFT_DERIVED_STALE] = "stale"
+	};
+
+	sift_phase_visit(sift_resource_id(col_derived_inspect, derived_status_visits, count));
+	e = sift_run_in_subxact(derived_status_read_cb, &ctx, CurrentMemoryContext, NULL, 0);
+	put(row, ST_FORMAT_MAJOR, Int16GetDatum(meta.common.format_major));
+	put(row, ST_FORMAT_MINOR, Int16GetDatum(meta.common.format_minor));
+	if (e != NULL)
+	{
+		(void) sift_damage_caught(e);
+		put_text(row, ST_FORMAT_NOTE,
+				 psprintf("Format %u.%u derived index (unreadable ledger: %s: %s)",
+						  meta.common.format_major, meta.common.format_minor,
+						  unpack_sql_state(e->sqlerrcode),
+						  e->detail != NULL && e->detail[0] != '\0' ? e->detail : e->message));
+		put_text(row, ST_STATE, "failing");
+		FreeErrorData(e);
+	}
+	else
+	{
+		put_text(row, ST_FORMAT_NOTE, psprintf("Format %u.%u derived index", meta.common.format_major, meta.common.format_minor));
+		put_text(row, ST_STATE, meta.failures_consec > 0 &&
+			(ctx.state == SIFT_DERIVED_READY || ctx.state == SIFT_DERIVED_BUILDING) ? "failing" : names[ctx.state]);
+	}
+	put_i64(row, ST_LIVE_ROWS, ctx.live_rows);
+	put_i64(row, ST_DATA_BYTES, ctx.data_bytes);
+	put_i64(row, ST_META_BYTES, Max(0, size - ctx.data_bytes - free_bytes - ctx.slack_bytes));
+	put_i64(row, ST_FREE_BYTES, free_bytes);
+	put_i64(row, ST_REUSABLE_BYTES, reusable_bytes);
+	put_i64(row, ST_SLACK_BYTES, ctx.slack_bytes);
+	put_i64(row, ST_DIRTY_ROWS, 0);
+	put_i64(row, ST_DEAD_ROWS, 0);
+	put_i64(row, ST_DIRTY_GRANULES, ctx.dirty.dirty_granules);
+	put_i32(row, ST_MAINT_FAILURES, meta.failures_consec);
+	put_ts(row, ST_LAST_MAINT_AT, meta.maint_ok_at);
+	put_ts(row, ST_LAST_SHRINK_AT, meta.last_shrink_at);
+	if (shrink_blocked_by != NULL)
+		put_text(row, ST_SHRINK_BLOCKED_BY, shrink_blocked_by);
 }
 
 typedef struct DerivedCheckCtx

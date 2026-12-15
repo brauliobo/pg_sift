@@ -589,6 +589,10 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			requeue = false;
 			break;
 	}
+	if (!requeue && result == SIFT_MSTEP_GONE)
+		for (int i = 0; i < SIFT_MAINT_JOB_ERRS; i++)
+			if (m->job_errs[i].sqlstate != 0 && m->job_errs[i].db == s->db && m->job_errs[i].rel == s->rel && m->job_errs[i].kind == s->kind)
+				memset(&m->job_errs[i], 0, sizeof(m->job_errs[i]));
 	if (requeue)
 		sift_maint_requeue(m, s, not_before);
 	else

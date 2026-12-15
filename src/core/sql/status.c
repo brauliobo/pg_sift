@@ -222,7 +222,8 @@ put_format(StatusRow *row, const SiftApiRel *r, int64 size)
 		note = r->inspect->format_note[r->am];
 	else
 		note = psprintf("Format %u.%u", r->peek.major, r->peek.minor);
-	put_text(row, ST_FORMAT_NOTE, note);
+	if (row->nulls[ST_FORMAT_NOTE])
+		put_text(row, ST_FORMAT_NOTE, note);
 }
 
 static bool

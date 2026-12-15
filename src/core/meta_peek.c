@@ -35,6 +35,8 @@
 #include "core/ops.h"
 #include "core/page_io.h"
 #include "core/ring.h"
+#include "core/sift.h"
+#include "core/subxact.h"
 #include "table/dispatch.h"
 
 /* The format of the relations a CREATE INDEX makes */
@@ -127,6 +129,54 @@ sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim)
 	return sift_f2_maint_step(rel, claim);
 }
 
+typedef struct RescanRelCtx
+{
+	Oid			relid;
+	bool		is_derived;
+} RescanRelCtx;
+
+static void
+rescan_rel_cb(void *arg)
+{
+	RescanRelCtx *ctx = arg;
+	Relation	rel;
+
+	if (!ConditionalLockRelationOid(ctx->relid, AccessShareLock))
+		return;
+	rel = try_relation_open(ctx->relid, NoLock);
+	if (rel == NULL)
+	{
+		UnlockRelationOid(ctx->relid, AccessShareLock);
+		return;
+	}
+	PG_TRY();
+	{
+		if (sift_quarantine_needs_mark(rel))
+			(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = ctx->relid,.kind = SIFT_MK_QUARANTINE_MARK,.tier = SIFT_MAINT_TIER_DEFAULT});
+		else if (sift_maint_options(rel)->enabled && !sift_index_quarantined(rel))
+		{
+			SiftMetaPeek peek = sift_meta_peek_format(rel);
+
+			if (sift_am_is_derived(sift_derived_kind(rel->rd_rel->relam)))
+			{
+				ctx->is_derived = true;
+				if (sift_derived_wants_restart(rel))
+					(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = ctx->relid,.kind = SIFT_MK_DERIVED_REFRESH,.tier = SIFT_MAINT_TIER_DEFAULT});
+			}
+			else if ((rel->rd_rel->relkind == RELKIND_INDEX && peek.major == SIFT_FORMAT2_MAJOR) ||
+				(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && peek.major == SIFT_FORMAT2_MAJOR))
+				sift_f2_rescan_rel(rel);
+			else if (peek.major == SIFT_FORMAT_MAJOR && sift_mops_of(rel) != NULL)
+				(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = ctx->relid,.kind = SIFT_MK_BM25_MERGE,.tier = SIFT_MAINT_TIER_DEFAULT});
+		}
+	}
+	PG_FINALLY();
+	{
+		relation_close(rel, AccessShareLock);
+	}
+	PG_END_TRY();
+}
+
 void
 sift_maint_rescan_db(void)
 {
@@ -180,36 +230,17 @@ sift_maint_rescan_db(void)
 	table_close(pg_class, AccessShareLock);
 	for (int i = 0; i < n; i++)
 	{
-		Oid			relid = oids[i];
-		Relation	rel;
+		RescanRelCtx ctx = {.relid = oids[i]};
+		ErrorData  *e;
 
 		CHECK_FOR_INTERRUPTS();
-		if (!ConditionalLockRelationOid(relid, AccessShareLock))
-			continue;
-		rel = try_relation_open(relid, NoLock);
-		if (rel != NULL)
+		e = sift_run_in_subxact(rescan_rel_cb, &ctx, NULL, NULL, 0);
+		if (e != NULL)
 		{
-			if (sift_quarantine_needs_mark(rel))
-				(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_QUARANTINE_MARK,.tier = SIFT_MAINT_TIER_DEFAULT});
-			else if (sift_maint_options(rel)->enabled && !sift_index_quarantined(rel))
-			{
-				SiftMetaPeek peek = sift_meta_peek_format(rel);
-
-				if (sift_am_is_derived(sift_derived_kind(rel->rd_rel->relam)))
-				{
-					if (sift_derived_wants_restart(rel))
-						(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_DERIVED_REFRESH,.tier = SIFT_MAINT_TIER_DEFAULT});
-				}
-				else if ((rel->rd_rel->relkind == RELKIND_INDEX && peek.major == SIFT_FORMAT2_MAJOR) ||
-					(rel->rd_rel->relkind == RELKIND_RELATION && sift_tbl_is_table(rel) && peek.major == SIFT_FORMAT2_MAJOR))
-					sift_f2_rescan_rel(rel);
-				else if (peek.major == SIFT_FORMAT_MAJOR && sift_mops_of(rel) != NULL)
-					(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_BM25_MERGE,.tier = SIFT_MAINT_TIER_DEFAULT});
-			}
-			relation_close(rel, AccessShareLock);
+			sift_subxact_warn_free(e, "sift maintenance rescan skipped %s after read failure", sift_rel_label(ctx.relid));
+			if (ctx.is_derived)
+				(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = ctx.relid,.kind = SIFT_MK_DERIVED_REFRESH,.tier = SIFT_MAINT_TIER_DEFAULT});
 		}
-		else
-			UnlockRelationOid(relid, AccessShareLock);
 	}
 	pfree(oids);
 	PopActiveSnapshot();
@@ -379,12 +410,34 @@ sift_meta_resolve_minor(Relation rel)
 	return minor;
 }
 
+typedef struct DerivedRestartCtx
+{
+	Relation	index;
+	bool		wants;
+} DerivedRestartCtx;
+
+static void
+derived_restart_cb(void *arg)
+{
+	DerivedRestartCtx *ctx = arg;
+
+	ctx->wants = sift_derived_wants_restart(ctx->index);
+}
+
 void
 sift_meta_restart_maintenance(Relation index, bool col)
 {
 	if (sift_am_oid_is_derived(index->rd_rel->relam))
 	{
-		if (sift_derived_wants_restart(index))
+		DerivedRestartCtx ctx = {.index = index};
+		ErrorData  *e = sift_run_in_subxact(derived_restart_cb, &ctx, NULL, NULL, 0);
+
+		if (e != NULL)
+		{
+			sift_subxact_warn_free(e, "sift maintenance restart check skipped \"%s\" after read failure", RelationGetRelationName(index));
+			return;
+		}
+		if (ctx.wants)
 			sift_derived_request(index);
 	}
 	else if (col && sift_meta_is_f2(index))

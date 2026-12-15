@@ -139,11 +139,83 @@ sift_maint_snapshot(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *
 	return n;
 }
 
+static void
+clear_job_err_locked(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind)
+{
+	for (int i = 0; i < SIFT_MAINT_JOB_ERRS; i++)
+		if (m->job_errs[i].sqlstate != 0 && m->job_errs[i].db == db &&
+			m->job_errs[i].rel == rel && m->job_errs[i].kind == (uint8) kind)
+			memset(&m->job_errs[i], 0, sizeof(m->job_errs[i]));
+}
+
+void
+sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail)
+{
+	int			free_idx = -1;
+	int			idx = -1;
+
+	if (m == NULL || sqlstate == 0)
+		return;
+	sift_maint_begin(m);
+	for (int i = 0; i < SIFT_MAINT_JOB_ERRS; i++)
+	{
+		if (m->job_errs[i].sqlstate != 0 && m->job_errs[i].db == db &&
+			m->job_errs[i].rel == rel && m->job_errs[i].kind == (uint8) kind)
+		{
+			idx = i;
+			break;
+		}
+		if (free_idx < 0 && m->job_errs[i].sqlstate == 0)
+			free_idx = i;
+	}
+	if (idx < 0)
+	{
+		idx = free_idx >= 0 ? free_idx : (int) sift_ring_take(&m->job_errs_next, SIFT_MAINT_JOB_ERRS - 1, "maint_job_errs");
+		memset(&m->job_errs[idx], 0, sizeof(m->job_errs[idx]));
+		m->job_errs[idx].db = db;
+		m->job_errs[idx].rel = rel;
+		m->job_errs[idx].kind = (uint8) kind;
+	}
+	m->job_errs[idx].sqlstate = sqlstate;
+	if (m->job_errs[idx].detail[0] == '\0' && detail != NULL && detail[0] != '\0')
+	{
+		Size		len = strlen(detail);
+
+		if (len >= SIFT_MAINT_ERR_DETAIL_LEN)
+			len = SIFT_MAINT_ERR_DETAIL_LEN - 1;
+		memcpy(m->job_errs[idx].detail, detail, len);
+		m->job_errs[idx].detail[len] = '\0';
+	}
+	sift_maint_end(m);
+}
+
+void
+sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind)
+{
+	if (m == NULL)
+		return;
+	sift_maint_begin(m);
+	clear_job_err_locked(m, db, rel, kind);
+	for (int i = m->rel_head[sift_maint_rel_bucket(db, rel)]; i >= 0; i = m->slot[i].rel_next)
+	{
+		SiftMaintSlot *s = &m->slot[i];
+
+		if (s->db == db && s->rel == rel && s->kind == (uint8) kind && s->state != SIFT_SLOT_FREE)
+		{
+			s->last_sqlstate = 0;
+			if (s->last_skip == SIFT_SKIP_ERROR)
+				s->last_skip = SIFT_SKIP_NONE;
+		}
+	}
+	sift_maint_end(m);
+}
+
 SiftMaintRelState
 sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel)
 {
 	SiftMaintRelState st = {0};
 	TimestampTz last = 0;
+	uint32		err_sqlstate = 0;
 	const SiftMaintRecent *r;
 
 	sift_shm_lock(&m->lock);
@@ -156,6 +228,8 @@ sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel)
 		st.running |= s->state == SIFT_SLOT_CLAIMED;
 		if (s->state == SIFT_SLOT_QUEUED && s->not_before > 0 && (st.next_retry == 0 || s->not_before < st.next_retry))
 			st.next_retry = s->not_before;
+		if (s->last_sqlstate != 0)
+			err_sqlstate = s->last_sqlstate;
 		if (s->last_skip != SIFT_SKIP_NONE && s->enqueued_at >= last)
 		{
 			last = s->enqueued_at;
@@ -165,9 +239,19 @@ sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel)
 	}
 	r = sift_maint_recent(m, db, rel, SIFT_MK_TAIL_SHRINK);
 	if (r->db == db && r->rel == rel && r->kind == SIFT_MK_TAIL_SHRINK && r->at >= last && r->skip != SIFT_SKIP_NONE)
-	{
 		st.last_skip = r->skip;
-		st.last_sqlstate = 0;
+	if (st.last_sqlstate == 0)
+		st.last_sqlstate = err_sqlstate;
+	for (int i = 0; i < SIFT_MAINT_JOB_ERRS; i++)
+	{
+		if (m->job_errs[i].sqlstate != 0 && m->job_errs[i].db == db && m->job_errs[i].rel == rel)
+		{
+			if (st.last_sqlstate == 0)
+				st.last_sqlstate = m->job_errs[i].sqlstate;
+			if (st.err_detail[0] == '\0' && m->job_errs[i].detail[0] != '\0')
+				memcpy(st.err_detail, m->job_errs[i].detail, sizeof(st.err_detail));
+			break;
+		}
 	}
 	sift_shm_unlock(&m->lock);
 	return st;
@@ -196,6 +280,8 @@ sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, Si
 	{
 		s->last_skip = (uint8) why;
 		s->last_sqlstate = why == SIFT_SKIP_NONE ? 0 : sqlstate != 0 ? sqlstate : s->last_sqlstate;
+		if (why == SIFT_SKIP_NONE)
+			clear_job_err_locked(m, s->db, s->rel, (SiftMaintKind) s->kind);
 	}
 	sift_maint_end(m);
 }

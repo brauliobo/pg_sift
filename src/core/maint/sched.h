@@ -553,6 +553,18 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	}			rel_obs[SIFT_MAINT_REL_OBS];
 	SiftRing	rel_obs_next;
 	uint8		rel_obs_pad[PG_CACHE_LINE_SIZE - sizeof(uint32)];
+#define SIFT_MAINT_JOB_ERRS 128
+#define SIFT_MAINT_ERR_DETAIL_LEN 152
+	struct SiftMaintJobErr
+	{
+		Oid			db;
+		Oid			rel;
+		uint8		kind;
+		uint8		pad[3];
+		uint32		sqlstate;
+		char		detail[SIFT_MAINT_ERR_DETAIL_LEN];
+	}			job_errs[SIFT_MAINT_JOB_ERRS];
+	SiftRing	job_errs_next;
 #ifdef SIFT_TESTING
 	SiftMaintTestWatch test_watch;
 #endif
@@ -598,6 +610,7 @@ typedef struct SiftMaintRelState
 	TimestampTz next_retry;		/* 0: no request waits */
 	SiftMaintSkip last_skip;
 	uint32		last_sqlstate;
+	char		err_detail[SIFT_MAINT_ERR_DETAIL_LEN];
 } SiftMaintRelState;
 
 /* What sift.maint_pacer() reads: the workers are the queue's, the mode and the delay are the pacer's (the host fills them) */
@@ -779,6 +792,8 @@ extern void sift_maint_rel_obs_note_trigger(Oid db, Oid rel, SiftDerivedTrigger 
 extern void sift_maint_rel_obs_note_preagg(Oid db, Oid rel, uint64 scans, uint64 delta_rows, uint64 fallbacks);
 /* The reason (and the SQLSTATE of an ERROR, 0 keeps the one noted) the step of a claim ended as it did; nothing when the claim is no longer the caller's */
 extern void sift_maint_note_skip(SiftMaintShmem *m, const SiftMaintClaim *claim, int pid, SiftMaintSkip why, uint32 sqlstate);
+extern void sift_maint_note_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint32 sqlstate, const char *detail);
+extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
 
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"

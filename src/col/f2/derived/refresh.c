@@ -804,6 +804,7 @@ derived_needs_refresh(Relation index, Relation heap, bool check_refresh_mode)
 	const SiftDerivedOps *ops = sift_derived_ops(index);
 
 	if (ops == NULL) return false;
+	if (check_refresh_mode && !sift_derived_async_build(index) && sift_derived_refresh_mode(index) != SIFT_DERIVED_ASYNC) return false;
 	guarded = sift_horizon_read_guard(index);
 	meta = sift_col_meta_read(index);
 	sift_derived_ledger_read(index, &meta, &ledger, true);

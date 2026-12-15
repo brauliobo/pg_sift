@@ -36,7 +36,9 @@
 #include "core/progress.h"
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sift.h"
+#include "core/subxact.h"
 #include "table/utility/build.h"
 #include "table/utility/validate.h"
 
@@ -327,6 +329,21 @@ owed_refresh(Relation index, const void *arg pg_attribute_unused(), int message_
 	(void) sift_derived_step(RelationGetRelid(index));
 }
 
+typedef struct DerivedVacuumCheckCtx
+{
+	Relation	heap;
+	Relation	index;
+	bool		needed;
+} DerivedVacuumCheckCtx;
+
+static void
+derived_vacuum_check_cb(void *arg)
+{
+	DerivedVacuumCheckCtx *ctx = arg;
+
+	ctx->needed = sift_derived_needs_refresh(ctx->heap, ctx->index);
+}
+
 static IndexBulkDeleteResult *
 amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 {
@@ -335,12 +352,25 @@ amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats)
 
 	if (info->analyze_only)
 		return stats;
-	if (sift_derived_refresh_mode(index) != SIFT_DERIVED_MANUAL && sift_derived_needs_refresh(info->heaprel, index))
+	if (!sift_index_quarantined(index) && sift_derived_refresh_mode(index) != SIFT_DERIVED_MANUAL)
 	{
-		if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
-			sift_derived_request(index);
-		else if (!sift_vacuum_defer(info, owed_refresh, NULL))
-			(void) sift_derived_step(RelationGetRelid(index));
+		DerivedVacuumCheckCtx ctx = {.heap = info->heaprel, .index = index, .needed = false};
+		ErrorData  *e = sift_run_in_subxact(derived_vacuum_check_cb, &ctx, NULL, NULL, 0);
+
+		if (e != NULL)
+		{
+			sift_subxact_warn_free(e, "derived index \"%s\" could not be checked during vacuum cleanup",
+								   RelationGetRelationName(index));
+			if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
+				sift_derived_request(index);
+		}
+		else if (ctx.needed)
+		{
+			if (sift_derived_refresh_mode(index) == SIFT_DERIVED_ASYNC && sift_maint_here_available())
+				sift_derived_request(index);
+			else if (!sift_vacuum_defer(info, owed_refresh, NULL))
+				(void) sift_derived_step(RelationGetRelid(index));
+		}
 	}
 	if (stats == NULL)
 		stats = palloc0(sizeof(*stats));
@@ -394,6 +424,7 @@ ambuild(Relation heap, Relation index, IndexInfo *info)
 		result->index_tuples = sift_col_meta_read(index).total_rows;
 	else if (!info->ii_Concurrent)
 		sift_derived_request(index);
+	sift_maint_clear_job_err(sift_maint_table(), MyDatabaseId, RelationGetRelid(index), SIFT_MK_DERIVED_REFRESH);
 	sift_tbl_track_reindex_build(RelationGetRelid(index), info->ii_Concurrent);
 	sift_derived_base_close(&base, heap);
 	return result;

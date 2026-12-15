@@ -488,10 +488,10 @@ mark_summary_cb(const SiftScopeMeta *summary, void *arg)
 	mark_summary(summary, (BridgeInputs *) arg);
 }
 
-static void
+static bool
 mark_named(Relation rel, BridgeInputs *inputs)
 {
-	sift_f2s_foreach_summary(rel, mark_summary_cb, inputs);
+	return sift_f2s_foreach_summary(rel, mark_summary_cb, inputs);
 }
 
 void
@@ -507,7 +507,10 @@ sift_f2s_bridge_prune(Relation rel)
 	MemoryContext old;
 
 	if (s == NULL)
+	{
+		sift_f2s_lineage_prune(rel);
 		return;
+	}
 	st = stripe_of(s, &loc);
 	sift_shm_lock_shared(&st->lock);
 	min_build = bridge_min_build_serial(st, &loc);
@@ -535,13 +538,15 @@ sift_f2s_bridge_prune(Relation rel)
 	if (sift_f2s_lineage_has_consumers(rel))
 		return;
 
+	bool		all_read = false;
+
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope bridge refs");
 	old = MemoryContextSwitchTo(cx);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		mark_named(rel, inputs);
-		for (int hop = 1; hop < SIFT_BRIDGE_MAX_HOPS; hop++)
+		all_read = mark_named(rel, inputs);
+		for (int hop = 1; all_read && hop < SIFT_BRIDGE_MAX_HOPS; hop++)
 			for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
 				for (uint32 j = 0; inputs[i].named && j < inputs[i].nnew; j++)
 					for (int k = 0; k < SIFT_BRIDGE_STRIPE_SLOTS; k++)
@@ -556,14 +561,17 @@ sift_f2s_bridge_prune(Relation rel)
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 
-	sift_shm_lock(&st->lock);
-	bridge_reap_dead_builds(st);
-	min_build = bridge_min_build_serial(st, &loc);
-	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
-		if (inputs[i].n > 0 && !inputs[i].named && inputs[i].serial <= min_build &&
-			st->entries[i].serial == inputs[i].serial)
-			st->entries[i].in_use = false;
-	sift_shm_unlock(&st->lock);
+	if (all_read)
+	{
+		sift_shm_lock(&st->lock);
+		bridge_reap_dead_builds(st);
+		min_build = bridge_min_build_serial(st, &loc);
+		for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
+			if (inputs[i].n > 0 && !inputs[i].named && inputs[i].serial <= min_build &&
+				st->entries[i].serial == inputs[i].serial)
+				st->entries[i].in_use = false;
+		sift_shm_unlock(&st->lock);
+	}
 	sift_f2s_lineage_prune(rel);
 }
 

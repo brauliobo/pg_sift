@@ -49,7 +49,9 @@
 #include "core/meta_peek.h"
 #include "core/ops.h"
 #include "core/page_io.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sql/sql.h"
+#include "core/subxact.h"
 #include "core/worker.h"
 
 /* The table before the index, as the statements do: a DROP TABLE takes them in that order. table_lock: the mode of the table */
@@ -644,6 +646,26 @@ f2_tracking(FunctionCallInfo fcinfo)
 	return sift_result_row(fcinfo, v, nulls);
 }
 
+typedef struct DerivedWorkerPartsCtx
+{
+	Relation	index;
+	SiftF2Counts count;
+} DerivedWorkerPartsCtx;
+
+static void
+derived_worker_parts_cb(void *arg)
+{
+	DerivedWorkerPartsCtx *ctx = arg;
+	bool		guard = sift_horizon_read_guard(ctx->index);
+	SiftColMetaPageData meta = sift_col_meta_read(ctx->index);
+	SiftDerivedLedger ledger;
+
+	sift_derived_ledger_read(ctx->index, &meta, &ledger, false);
+	sift_horizon_read_unguard(ctx->index, guard);
+	for (int i = 0; i < ledger.n; i++)
+		ctx->count.parts += ledger.records[i].link.derived_gen != 0;
+}
+
 /*
  * An index of format major 2 has no directory of segments to seal or promote: what waits is its slabs. Whether a step runs and the earliest retry are the queue's; the failures in a row, when
  * the last one was, its SQLSTATE and message are the metapage's, the SQLSTATE of the queue standing in for a failure the metapage could not note
@@ -655,8 +677,11 @@ f2_worker_state(FunctionCallInfo fcinfo)
 	SiftMaintShmem *m = sift_maint_table();
 	SiftMaintRelState q = {0};
 	SiftColMetaPageData meta;
-	SiftF2Counts count;
+	SiftF2Counts count = {0};
 	uint32		sqlstate;
+	uint32		ledger_errcode = 0;
+	char		ledger_errmsg[SIFT_COL_MAINT_ERR_LEN] = {0};
+	const char *errmsg;
 	Datum		v[8] = {0};
 	bool		nulls[8] = {false};
 
@@ -667,19 +692,28 @@ f2_worker_state(FunctionCallInfo fcinfo)
 	meta = sift_col_meta_read(index);
 	if (sift_am_is_derived(meta.common.am_kind))
 	{
-		bool        guard = sift_horizon_read_guard(index);
-		SiftDerivedLedger ledger;
+		DerivedWorkerPartsCtx ctx = {.index = index};
+		ErrorData  *e = sift_run_in_subxact(derived_worker_parts_cb, &ctx, NULL, NULL, 0);
 
-		meta = sift_col_meta_read(index);
-		sift_derived_ledger_read(index, &meta, &ledger, false);
-		sift_horizon_read_unguard(index, guard);
-		count = (SiftF2Counts) {0};
-		for (int i = 0; i < ledger.n; i++)
-			count.parts += ledger.records[i].link.derived_gen != 0;
+		if (e != NULL)
+		{
+			(void) sift_damage_caught(e);
+			ledger_errcode = (uint32) e->sqlerrcode;
+			if (e->detail != NULL && e->detail[0] != '\0')
+				snprintf(ledger_errmsg, sizeof(ledger_errmsg), "%s: %s", e->message, e->detail);
+			else if (e->message != NULL)
+				snprintf(ledger_errmsg, sizeof(ledger_errmsg), "%s", e->message);
+			FreeErrorData(e);
+		}
+		else
+			count = ctx.count;
 	}
 	else
 		count = sift_f2_inspect_partitions(index, true, NULL, NULL);
-	sqlstate = meta.failures_consec > 0 ? meta.maint_errcode : q.last_skip == SIFT_SKIP_ERROR ? q.last_sqlstate : 0;
+	sqlstate = meta.failures_consec > 0 ? meta.maint_errcode :
+		q.last_sqlstate != 0 ? q.last_sqlstate : ledger_errcode;
+	errmsg = (meta.failures_consec > 0 && meta.maint_errmsg[0] != '\0') ? meta.maint_errmsg :
+		q.err_detail[0] != '\0' ? q.err_detail : ledger_errmsg;
 	v[0] = Int32GetDatum((int32) count.parts);
 	v[1] = Int32GetDatum((int32) count.slabs);
 	v[2] = BoolGetDatum(q.running);
@@ -690,8 +724,8 @@ f2_worker_state(FunctionCallInfo fcinfo)
 	v[5] = TimestampTzGetDatum(q.next_retry);
 	nulls[6] = sqlstate == 0;
 	v[6] = CStringGetTextDatum(unpack_sql_state((int) sqlstate));
-	nulls[7] = meta.failures_consec == 0 || meta.maint_errmsg[0] == '\0';
-	v[7] = CStringGetTextDatum(meta.maint_errmsg);
+	nulls[7] = errmsg[0] == '\0';
+	v[7] = CStringGetTextDatum(errmsg);
 	relation_close(index, AccessShareLock);
 	return sift_result_row(fcinfo, v, nulls);
 }

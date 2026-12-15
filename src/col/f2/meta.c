@@ -29,6 +29,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/maint/sched.h"
 #include "core/meta_peek.h"
 #include "core/page_io.h"
 #include "core/sift.h"
@@ -585,21 +586,38 @@ sift_col_meta_note_ok(Relation rel, SiftJob job, TimestampTz start, bool burst)
 	if (burst && cur.failures_consec == 0 && cur.maint_ok_at != 0 && now - cur.maint_ok_at < SIFT_META_OK_BURST_US)
 		return;
 	meta_note(rel, note_ok, &n);
+	if (job == SIFT_JOB_ROLLUP && sift_am_is_derived(cur.common.am_kind))
+	{
+		SiftMaintShmem *m = sift_maint_table();
+
+		if (m != NULL)
+			sift_maint_clear_job_err(m, MyDatabaseId, RelationGetRelid(rel), SIFT_MK_DERIVED_REFRESH);
+	}
 }
 
 static void
 note_failure(SiftColMetaPageData *m, const void *arg)
 {
 	const ErrorData *err = arg;
+	bool		keep_first = m->failures_consec > 0 && m->maint_errcode == (uint32) err->sqlerrcode && m->maint_errmsg[0] != '\0';
 
 	m->failures_consec = Min(m->failures_consec + 1, PG_UINT32_MAX - 1);
 	m->failures_total = Min(m->failures_total + 1, PG_UINT32_MAX - 1);
 	m->maint_failed_at = GetCurrentTimestamp();
-	if ((m->state_flags & SIFT_META_FLAG_QUARANTINE_INFO) != 0)
+	if ((m->state_flags & SIFT_META_FLAG_QUARANTINE_INFO) != 0 || keep_first)
 		return;
 	m->maint_errcode = (uint32) err->sqlerrcode;
 	memset(m->maint_errmsg, 0, sizeof(m->maint_errmsg));
-	memcpy(m->maint_errmsg, err->message, pg_mbcliplen(err->message, strlen(err->message), sizeof(m->maint_errmsg) - 1));
+	if (err->detail != NULL && err->detail[0] != '\0')
+	{
+		char		buf[SIFT_COL_MAINT_ERR_LEN * 2];
+		int			n = snprintf(buf, sizeof(buf), "%s: %s", err->message, err->detail);
+
+		if (n > 0)
+			memcpy(m->maint_errmsg, buf, pg_mbcliplen(buf, strlen(buf), sizeof(m->maint_errmsg) - 1));
+	}
+	else
+		memcpy(m->maint_errmsg, err->message, pg_mbcliplen(err->message, strlen(err->message), sizeof(m->maint_errmsg) - 1));
 }
 
 void

@@ -24,6 +24,8 @@
 #include "col/f2/derived/explain.h"
 #include "col/f2/proj/overlay.h"
 #include "core/horizon.h"
+#include "core/quarantine/quarantine.h"
+#include "core/subxact.h"
 #include "table/f2/col_delta/col_delta.h"
 
 List *
@@ -64,33 +66,59 @@ read_source(Relation index, const SiftDerivedBase *base, const SiftColMetaPageDa
 	return ledger->header.derived_state == SIFT_DERIVED_READY && sift_derived_same_base(&identity, &ledger->header);
 }
 
-bool
-sift_agg_proj_am_pick(Relation index, const SiftDerivedBase *base, const SiftProjColumns *cols, SiftProjSpec *spec, double all, double *rest)
+typedef struct ProjPickCtx
 {
-	SiftAggProjHost host = {.rel = base->rel,.store = base->store,.derived = index};
+	Relation	index;
+	const SiftDerivedBase *base;
+	const SiftProjColumns *cols;
+	SiftProjSpec *spec;
+	double		all;
+	double	   *rest;
+	bool		match;
+} ProjPickCtx;
+
+static void
+proj_pick_cb(void *arg)
+{
+	ProjPickCtx *ctx = arg;
+	SiftAggProjHost host = {.rel = ctx->base->rel,.store = ctx->base->store,.derived = ctx->index};
 	bool        base_guard;
 	bool        derived_guard;
 	SiftColMetaPageData meta;
 	SiftDerivedLedger ledger = {0};
-	bool        match;
 
-	if (!sift_derived_proj_spec(index, base, cols, spec, false))
-		return false;
-	if (base->rel->rd_rel->relkind == RELKIND_INDEX)
-		host.heap = table_open(base->rel->rd_index->indrelid, NoLock);
-	base_guard = sift_horizon_read_guard(base->rel);
-	derived_guard = sift_horizon_read_guard(index);
-	meta = sift_col_meta_read(index);
-	match = meta.nderived_links != 0 && read_source(index, base, &meta, &ledger, true);
-	if (match)
-		*rest = sift_agg_proj_plan_rest_rows(host, RelationGetRelationName(index), all);
+	if (ctx->base->rel->rd_rel->relkind == RELKIND_INDEX)
+		host.heap = table_open(ctx->base->rel->rd_index->indrelid, NoLock);
+	base_guard = sift_horizon_read_guard(ctx->base->rel);
+	derived_guard = sift_horizon_read_guard(ctx->index);
+	meta = sift_col_meta_read(ctx->index);
+	ctx->match = meta.nderived_links != 0 && read_source(ctx->index, ctx->base, &meta, &ledger, true);
+	if (ctx->match)
+		*ctx->rest = sift_agg_proj_plan_rest_rows(host, RelationGetRelationName(ctx->index), ctx->all);
 	else
-		sift_derived_note_unusable(index, base, &ledger.header, "sift_proj");
-	sift_horizon_read_unguard(index, derived_guard);
-	sift_horizon_read_unguard(base->rel, base_guard);
+		sift_derived_note_unusable(ctx->index, ctx->base, &ledger.header, "sift_proj");
+	sift_horizon_read_unguard(ctx->index, derived_guard);
+	sift_horizon_read_unguard(ctx->base->rel, base_guard);
 	if (host.heap != NULL)
 		table_close(host.heap, NoLock);
-	return match;
+}
+
+bool
+sift_agg_proj_am_pick(Relation index, const SiftDerivedBase *base, const SiftProjColumns *cols, SiftProjSpec *spec, double all, double *rest)
+{
+	ProjPickCtx ctx = {.index = index, .base = base, .cols = cols, .spec = spec, .all = all, .rest = rest};
+	ErrorData  *e;
+
+	if (sift_index_quarantined(index) || !sift_derived_proj_spec(index, base, cols, spec, false))
+		return false;
+	e = sift_run_in_subxact(proj_pick_cb, &ctx, CurrentMemoryContext, NULL, 0);
+	if (e != NULL)
+	{
+		sift_subxact_warn_free(e, "sift_proj index \"%s\" could not be inspected during planning; skipping candidate",
+							   RelationGetRelationName(index));
+		return false;
+	}
+	return ctx.match;
 }
 
 static int
