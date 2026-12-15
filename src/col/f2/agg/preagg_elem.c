@@ -124,19 +124,6 @@ sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, SiftPreaggDimKind 
 	return true;
 }
 
-static bool
-sift_agg_preagg_dist_ref_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int d, int b, bool is_str)
-{
-	const SiftPreaggDistRef *ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
-	const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
-
-	if (mode == SIFT_PDIST_EMPTY)
-		return true;
-	if (mode == SIFT_PDIST_OVERFLOW)
-		return false;
-	return is_str ? (mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM) : sift_pag_dist_integer(mode);
-}
-
 void
 sift_agg_preagg_dict_str_vec(SiftVec *v, const SiftKeyDict *dict, int64 code_key, uint32 n)
 {
@@ -153,64 +140,84 @@ sift_agg_preagg_dict_str_vec(SiftVec *v, const SiftKeyDict *dict, int64 code_key
 }
 
 bool
-sift_agg_preagg_dist_gran_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask)
+sift_agg_preagg_dist_cells_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const uint32 *cells, uint32 ncells,
+							  int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask)
 {
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
-	int		   *ud = palloc(Max(naggs, 1) * sizeof(int));
-	bool	   *us = palloc(Max(naggs, 1) * sizeof(bool));
-	uint8	   *ub = bin_mask != NULL && cd->bin_meas != 0 ? palloc(Max(naggs, 1)) : NULL;
+	const uint32 csize = sift_pag_cell_size(cd);
+	const char *base = (const char *) gran->cells;
+	const uint32 n = cells != NULL ? ncells : gran->ncells;
+	int			ud_s[SIFT_PREAGG_MAX_DIST];
+	bool		us_s[SIFT_PREAGG_MAX_DIST];
+	uint8		ub_s[SIFT_PREAGG_MAX_DIST];
+	uint32		slot_off[SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
+	bool		slot_str[SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1)];
 	int			nu = 0;
-	bool		ok = true;
+	int			nslots = 0;
 
+	if (n == 0 || naggs <= 0)
+		return true;
 	for (int j = 0; j < naggs; j++)
 	{
 		const int	d = dist[j];
 		const bool	is_str = dist_str[j];
-		const uint8 bm = ub != NULL ? bin_mask[j] : 0;
+		const uint8 bm = bin_mask != NULL && cd->bin_meas != 0 ? bin_mask[j] : 0xFF;
 		bool		dup = false;
 
 		if (d < 0)
 			continue;
 		for (int k = 0; k < nu; k++)
-			if (ud[k] == d && us[k] == is_str)
+			if (ud_s[k] == d && us_s[k] == is_str)
 			{
-				if (ub != NULL)
-					ub[k] |= bm;
+				ub_s[k] |= bm;
 				dup = true;
 				break;
 			}
-		if (!dup)
+		if (!dup && nu < SIFT_PREAGG_MAX_DIST)
 		{
-			ud[nu] = d;
-			us[nu] = is_str;
-			if (ub != NULL)
-				ub[nu] = bm;
+			ud_s[nu] = d;
+			us_s[nu] = is_str;
+			ub_s[nu] = bm;
 			nu++;
 		}
 	}
-	for (uint32 c = 0; c < gran->ncells && nu > 0 && ok; c++)
+	if (nu == 0)
+		return true;
+	for (int j = 0; j < nu; j++)
+		for (int b = 0; b < nb; b++)
+		{
+			const SiftPreaggGroupHdr *g0 = (const SiftPreaggGroupHdr *) base;
+			const SiftPreaggDistRef *ref;
+
+			if (bin_mask != NULL && cd->bin_meas != 0 && !((ub_s[j] >> b) & 1))
+				continue;
+			ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, g0, ud_s[j], b) : sift_pag_dist(cd, g0, ud_s[j]);
+			slot_off[nslots] = (uint32) ((const char *) ref - base);
+			slot_str[nslots] = us_s[j];
+			nslots++;
+		}
+	if (nslots == 0)
+		return true;
+	for (uint32 i = 0; i < n; i++)
 	{
-		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+		const uint32 c = cells != NULL ? cells[i] : i;
+		const SiftPreaggGroupHdr *grp = (const SiftPreaggGroupHdr *) (base + (uint64) c * csize);
 
 		if (grp->row_count == 0)
 			continue;
-		for (int j = 0; j < nu && ok; j++)
-			for (int b = 0; b < nb; b++)
-			{
-				if (ub != NULL && !((ub[j] >> b) & 1))
-					continue;
-				if (!sift_agg_preagg_dist_ref_ok(cd, grp, ud[j], b, us[j]))
-				{
-					ok = false;
-					break;
-				}
-			}
+		for (int s = 0; s < nslots; s++)
+		{
+			const SiftPreaggDistRef *ref = (const SiftPreaggDistRef *) ((const char *) grp + slot_off[s]);
+			const uint8 mode = ref->mode & SIFT_PDIST_MODE_MASK;
+
+			if (mode == SIFT_PDIST_EMPTY)
+				continue;
+			if (mode == SIFT_PDIST_OVERFLOW ||
+				!(slot_str[s] ? (mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM) : sift_pag_dist_integer(mode)))
+				return false;
+		}
 	}
-	pfree(ud);
-	pfree(us);
-	if (ub != NULL)
-		pfree(ub);
-	return ok;
+	return true;
 }
 
 static bool
@@ -435,6 +442,20 @@ classify_pred(const SiftF2GranOffer *o, MemoryContext pcx, const SiftColPred *p,
 	}
 	if (o->gd == NULL)
 		return SIFT_PPRED_UNRESOLVED;
+	if (o->preds == p - k && k < o->npreds)
+	{
+		if (o->decided != NULL && o->decided[k])
+			return SIFT_PPRED_ZONE;
+		if (o->zones != NULL)
+		{
+			const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : exc;
+
+			if (o->zones[k] != NULL &&
+				sift_f2_zone_verdict(&o->schema->cols[p->col], p, o->zones[k], o->gd->nrows, zexc, ps) == Z_ALL)
+				return SIFT_PPRED_ZONE;
+			return SIFT_PPRED_UNRESOLVED;
+		}
+	}
 	if (!pb->pred_zones_done[k])
 	{
 		pb->pred_zones[k] = sift_agg_preagg_read_zones(o, pcx, phys);

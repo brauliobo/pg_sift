@@ -20,9 +20,14 @@
 #include "agg/refuse.h"
 #include "agg/cost/derived_preagg.h"
 #include "agg/source_rel.h"
+#include "col/f2/agg/preagg_source.h"
+#include "col/f2/agg/proj/host.h"
 #include "col/f2/f2.h"
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/preagg/am.h"
+#include "col/f2/slab_view.h"
 #include "core/catalog.h"
+#include "core/memtrack.h"
 
 
 static double
@@ -232,4 +237,45 @@ sift_agg_price_preagg(PlannerInfo *root, RelOptInfo *rel, Oid base, SiftAggSpec 
 		path->total_cost = path->startup_cost + emit;
 	}
 	return Min(input_rows, rows);
+}
+
+void
+sift_preagg_probe_first_granule(Relation heap, Relation base, Snapshot snap,
+								void (*probe_fn) (void *, const SiftF2GranOffer *), void *arg)
+{
+	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg probe");
+	MemoryContext old = MemoryContextSwitchTo(scratch);
+	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, scratch);
+	const SiftPartDesc *desc = NULL;
+
+	if (heap == base && plan != NULL)
+		plan = sift_f2_slab_view(base, sift_f2_store_open(base), plan, scratch);
+	if (plan != NULL)
+	{
+		const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap};
+		const SiftAggBaseParts parts = sift_agg_host_base(&host, &plan, false);
+
+		for (int p = 0; p < parts.n; p++)
+			if (parts.part[p].ngranules > 0)
+			{
+				if (desc == NULL || (desc->level == 0 && parts.part[p].level > 0))
+					desc = &parts.part[p];
+				if (desc->level > 0)
+					break;
+			}
+	}
+	if (desc != NULL)
+	{
+		const SiftColSchema *schema = heap == base ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
+		const SiftPart *part = sift_part_open_desc(base, desc, SIFT_PART_ID_ANY);
+		const SiftGranuleDesc *dir = sift_part_granule_dir(base, part);
+		const SiftF2GranOffer offer = {.rel = base,.part = part,.desc = desc,.schema = schema,
+			.g = 0,.gd = &dir[0],.dead = NULL,.snap = snap,.vis = SIFT_GVIS_SETTLED};
+
+		MemoryContextSwitchTo(old);
+		probe_fn(arg, &offer);
+	}
+	else
+		MemoryContextSwitchTo(old);
+	MemoryContextDelete(scratch);
 }

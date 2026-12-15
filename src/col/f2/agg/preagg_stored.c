@@ -5,6 +5,7 @@
 #include "access/xlog.h"
 #include "utils/memutils.h"
 
+#include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/preagg_source.h"
 #include "col/f2/derived/coverage.h"
@@ -510,6 +511,54 @@ sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part, const Sift
 		fold_part(pa, part, visible, &(SiftF2GranOffer) {.rel = pa->base,.schema = schema});
 }
 
+static bool
+stored_plan_preds_ok(const SiftAggPreagg *pa, const SiftF2GranOffer *o)
+{
+	const SiftPreaggStored *stored = &pa->stored;
+	Bitmapset  *implied = NULL;
+	bool		any_ok = false;
+
+	if (pa->spec->derived_quals_implied || o->npreds == 0)
+		return true;
+	if (stored->plan_layout.ncubes <= 0)
+		return false;
+	if (RelationGetIndexPredicate(stored->index) != NIL)
+		implied = sift_preagg_stored_implied_preds(stored, o->rel, o->schema, o->preds, o->npreds);
+	for (int c = 0; c < stored->plan_layout.ncubes && !any_ok; c++)
+	{
+		const SiftPreaggCubeDesc *cd = &stored->plan_layout.cube[c];
+		bool		cube_ok = true;
+
+		for (int k = 0; k < o->npreds; k++)
+		{
+			const SiftColPred *p = &o->preds[k];
+			const int	phys = sift_f2_offer_leaf(o, p->col);
+			const SiftColDef *d = &o->schema->cols[p->col];
+			bool		ok = bms_is_member(k, implied) || (o->decided != NULL && o->decided[k]);
+
+			for (int dim = 0; !ok && dim < cd->ndims; dim++)
+				if (cd->dim_leaf[dim] == phys && sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[dim]))
+					ok = true;
+			if (!ok && o->zones != NULL && o->zones[k] != NULL && o->gd != NULL)
+			{
+				const bool	zexc = o->exceptions != NULL ? o->exceptions[k] : false;
+
+				ok = sift_f2_zone_verdict(d, p, o->zones[k], o->gd->nrows, zexc, o->psets != NULL ? &o->psets[k] : NULL) == Z_ALL;
+			}
+			if (!ok)
+			{
+				cube_ok = false;
+				break;
+			}
+		}
+		if (cube_ok)
+			any_ok = true;
+	}
+	if (implied != NULL)
+		bms_free(implied);
+	return any_ok;
+}
+
 bool
 sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 {
@@ -519,6 +568,13 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 	if (pa->stored.index == NULL)
 	{
 		if (OidIsValid(pa->spec->derived_preagg) && pa->stats != NULL)
+			pa->stats->coverage.residual++;
+		return false;
+	}
+	if (!stored_plan_preds_ok(pa, o))
+	{
+		note_preagg_fallback(pa, SIFT_PREAGG_FB_PREDS_UNANSWERABLE);
+		if (pa->stats != NULL)
 			pa->stats->coverage.residual++;
 		return false;
 	}
@@ -567,10 +623,14 @@ sift_agg_preagg_try_stored(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 static bool
 fold_global(SiftAggPreagg *pa, LivePart *parts, int n, int total, const SiftF2GranOffer *filter, uint64 *skip, int *nskip)
 {
-	const SiftDerivedRecord *global = sift_derived_record(&pa->stored.ledger, SIFT_DERIVED_GLOBAL_GEN);
+	const SiftDerivedRecord *global;
 	SiftF2GranOffer offer = *filter;
 	int members = 0;
 	uint64 ng = 0;
+
+	if (!sift_preagg_stored_ensure_ledger(&pa->stored))
+		return false;
+	global = sift_derived_record(&pa->stored.ledger, SIFT_DERIVED_GLOBAL_GEN);
 
 	sift_phase_visit(sift_resource_id(col_preagg_overlay, fold_global_visits, count));
 	if (global == NULL || global->link.derived_gen == 0)

@@ -716,6 +716,16 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 		MemoryContextReset(m->bcx);
 		m->match_rows = NULL;
 		m->match_cap = 0;
+		if (!m->part_exc_loaded)
+		{
+			uint64		len;
+			MemoryContext exc_old = MemoryContextSwitchTo(m->pcx);
+
+			m->part_preds.exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
+			m->part_preds.nexc = m->part_preds.exc != NULL ? (int) (len / sizeof(*m->part_preds.exc)) : 0;
+			m->part_exc_loaded = true;
+			MemoryContextSwitchTo(exc_old);
+		}
 		old = MemoryContextSwitchTo(m->bcx);
 		*pb = (MapBind) {.stored = stored,.key_dim = -1,.pbind = m->part_preds};
 		pb->dist_zones = palloc0(m->spec->naggs * sizeof(SiftZone *));
@@ -756,19 +766,16 @@ bind_payload(SiftAggMapPreagg *m, const SiftF2GranOffer *o, SiftPreaggStored *st
 static void
 sift_agg_map_bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
-	uint64 len;
-	MemoryContext old;
-
 	MemoryContextReset(m->pcx);
+	m->part_bound = true;
+	m->part_exc_loaded = false;
 	m->bound = false;
 	m->part_rejected_mask = 0;
 	m->part_no_cube = false;
+	m->emb_checked = false;
+	m->emb_unusable = false;
 	m->part_gen = o->desc->part_gen;
-	old = MemoryContextSwitchTo(m->pcx);
 	m->part_preds = (SiftPreaggPredBind) {.nf_dim = -1,.nf_want = 2};
-	m->part_preds.exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
-	m->part_preds.nexc = m->part_preds.exc != NULL ? (int) (len / sizeof(*m->part_preds.exc)) : 0;
-	MemoryContextSwitchTo(old);
 }
 
 static void
@@ -817,11 +824,7 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 	{
 		if (sift_agg_preagg_preds_unusable_in_part(o, m->bcx, m->u->ps.pred, m->u->ps.npred,
 												   m->psets, m->pb.eb.pred_dim, cd, &m->pb.pbind))
-		{
-			if (incompat != NULL)
-				*incompat = true;
 			mark_stored_part_rejected(m, stored);
-		}
 		return false;
 	}
 	if (!sift_agg_preagg_elem_cal_ok(o, m->bcx, m->month_leaf, &m->pb.pbind, &m->pb.eb, NULL, NULL))
@@ -848,6 +851,7 @@ bind_payload_cb(void *arg, const SiftF2GranOffer *o, SiftPreaggStored *stored, c
 											   NULL, &m->match_rows, &m->match_cap, &nmatch))
 			return false;
 	}
+	m->preds_checked = true;
 	return true;
 }
 
@@ -862,33 +866,59 @@ inline_may_have_elem_cubes(const SiftF2GranOffer *o)
 	return true;
 }
 
-void
+bool
 sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
 	const bool	whole_part = o->gd == NULL;
 	const bool	inline_ok = !whole_part && inline_may_have_elem_cubes(o);
 
+	m->preds_checked = false;
 	if (o->phys == NULL && !whole_part && m->lazy_stored != NIL)
 		materialize_lazy_stored(m, o);
+	if (!m->part_bound || m->part_gen != o->desc->part_gen)
+		sift_agg_map_bind_part(m, o);
 	if (m->stored == NIL && !inline_ok)
 	{
 		m->pb.usable = false;
-		return;
+		return false;
 	}
-	if (!m->bound || m->part_gen != o->desc->part_gen)
-		sift_agg_map_bind_part(m, o);
-	if (o->phys == NULL)
+	if (o->phys == NULL && m->stored != NIL)
 	{
 		const uint64 prev_mask = m->stored_rejected_mask | m->part_rejected_mask;
-		uint64		rej_mask = prev_mask;
+		int			idx = 0;
 
-		if (sift_preagg_try_stored_elem(m->bound, m->pb.usable, m->pb.stored, m->stored,
-										&rej_mask, o, bind_payload_cb, m))
+		if (m->bound && m->pb.usable && m->pb.stored != NULL &&
+			!m->pb.stored->rejected && sift_agg_map_stored_plan_preds_ok(m, o, m->pb.stored))
 		{
-			m->stored_rejected_mask |= (rej_mask & ~prev_mask);
-			return;
+			const SiftDerivedRecord *rec = sift_preagg_stored_elem_record(m->pb.stored, o);
+
+			if (rec != NULL && bind_payload_cb(m, o, m->pb.stored, rec, NULL))
+				return true;
 		}
-		m->stored_rejected_mask |= (rej_mask & ~prev_mask);
+		foreach_ptr(SiftPreaggStored, stored, m->stored)
+		{
+			const SiftDerivedRecord *rec;
+			bool		incompat = false;
+			const bool	skip = stored->rejected || (idx < 64 && ((prev_mask >> idx) & 1)) ||
+				(m->bound && stored == m->pb.stored);
+
+			idx++;
+			if (skip)
+				continue;
+			if (!sift_agg_map_stored_plan_preds_ok(m, o, stored))
+				continue;
+			rec = sift_preagg_stored_elem_record(stored, o);
+			if (rec == NULL)
+				continue;
+			if (bind_payload_cb(m, o, stored, rec, &incompat))
+				return true;
+			if (incompat)
+			{
+				stored->rejected = true;
+				if (idx - 1 < 64)
+					m->stored_rejected_mask |= UINT64CONST(1) << (idx - 1);
+			}
+		}
 	}
 	if (!inline_ok)
 	{
@@ -900,23 +930,31 @@ sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 			else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask))
 				m->part_no_cube = true;
 		}
-		return;
+		return false;
 	}
-	if (m->bound && m->pb.stored == NULL && !m->pb.usable)
-		return;
+	if (!m->emb_checked)
 	{
 		bool		emb_incompat = false;
 		const bool	no_emb = o->desc->level > 0 ||
 			(o->rel->rd_rel->relkind == RELKIND_INDEX && !sift_f2_rel(o->rel)->spec.preagg);
 
-		bind_payload(m, o, NULL, NULL, &emb_incompat);
-		if (o->gd != NULL && o->phys == NULL && !m->pb.usable && m->lazy_stored == NIL &&
-			(emb_incompat || (m->pb.pp == NULL && no_emb)))
+		if (bind_payload(m, o, NULL, NULL, &emb_incompat))
+			return true;
+		if (emb_incompat || (m->pb.pp == NULL && no_emb))
 		{
-			if (!has_viable_stored(m, m->stored_rejected_mask))
-				m->permanent_no_cube = true;
-			else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask))
-				m->part_no_cube = true;
+			m->emb_checked = true;
+			m->emb_unusable = true;
+			if (o->gd != NULL && o->phys == NULL && m->lazy_stored == NIL)
+			{
+				if (!has_viable_stored(m, m->stored_rejected_mask))
+					m->permanent_no_cube = true;
+				else if (!has_viable_stored(m, m->stored_rejected_mask | m->part_rejected_mask))
+					m->part_no_cube = true;
+			}
 		}
+		return false;
 	}
+	if (m->emb_unusable)
+		return false;
+	return bind_payload(m, o, NULL, NULL, NULL);
 }

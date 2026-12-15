@@ -91,7 +91,10 @@ extern void sift_agg_preagg_rebind_list_dicts(const SiftPreaggCubeDesc *cd, Sift
 											 const struct SiftDerivedListPart *derived);
 extern bool sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, SiftPreaggDimKind kind, SiftKeyDict *out);
 extern void sift_agg_preagg_dict_str_vec(SiftVec *v, const SiftKeyDict *dict, int64 code_key, uint32 n);
-extern bool sift_agg_preagg_dist_gran_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask);
+struct SiftPreaggReadSpec;
+extern void sift_agg_preagg_apply_pred_bound(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts, int d,
+											 const SiftColPred *p, struct SiftPreaggReadSpec *spec);
+extern bool sift_agg_preagg_dist_cells_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const uint32 *cells, uint32 ncells, int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask);
 
 /* preagg_elem.c: shared nullflag predicate binding, zone/period-range matching, and map-key injectivity check */
 struct SiftStarDim;

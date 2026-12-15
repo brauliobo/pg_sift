@@ -907,13 +907,17 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		sift_preagg_note_miss(&pa->misses, o->rel, o->desc->level == 0 ? "l0_part" : "no_preagg", true);
 		return false;
 	}
+	if (pa->emb_unusable_gen != 0 && pa->emb_unusable_gen == o->desc->part_gen)
+		return false;
 	if ((!pb->bound || pb->derived || pb->gen != o->desc->part_gen) && !sift_agg_preagg_bind_part(pa, o, NULL))
 	{
+		pa->emb_unusable_gen = o->desc->part_gen;
 		sift_preagg_note_miss(&pa->misses, o->rel, "no_matching_cube", true);
 		return false;
 	}
 	if (!pb->usable)
 	{
+		pa->emb_unusable_gen = o->desc->part_gen;
 		sift_preagg_note_miss(&pa->misses, o->rel, "no_matching_cube", true);
 		return false;
 	}

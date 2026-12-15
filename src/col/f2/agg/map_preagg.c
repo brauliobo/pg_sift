@@ -319,13 +319,14 @@ push_bins(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGro
 	return n;
 }
 
-/* Every needed distinct set of the granule is exact (no overflow) and matches the aggregate's type */
+/* Every needed distinct set of the surviving cells is exact (no overflow) and matches the aggregate's type */
 static bool
-dist_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
+dist_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+			 const SiftPreaggGran *gran, const uint32 *cells, uint32 ncells)
 {
-	return sift_agg_preagg_dist3_gran_ok(o, m->bcx, cd, gran, m->spec->naggs, m->pb.dist_mode, m->pb.dist,
-										 m->pb.dist_str, m->pb.bin_direct ? m->pb.bin_mask : NULL,
-										 &m->pb.pbind, m->pb.dist_zones, m->pb.dist_zones_done);
+	return sift_agg_preagg_dist3_cells_ok(o, m->bcx, cd, gran, cells, ncells, m->spec->naggs, m->pb.dist_mode, m->pb.dist,
+										  m->pb.dist_str, m->pb.bin_direct ? m->pb.bin_mask : NULL,
+										  &m->pb.pbind, m->pb.dist_zones, m->pb.dist_zones_done);
 }
 
 static bool
@@ -390,21 +391,32 @@ push_dist_bin(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreag
 }
 
 static uint32
+push_dist_ref_bytes(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd,
+					const SiftPreaggGroupHdr *grp, const SiftPreaggDistRef *ref, const uint8 *bytes,
+					int d, bool is_str, uint32 cap, int bcol, int ndist, uint32 cmatch, uint32 n)
+{
+	uint32		nv;
+
+	if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
+		return n;
+	nv = sift_preagg_dist_values(ref, bytes, m->dvals, cap);
+	if (nv > cap)
+		SIFT_FAIL_CORRUPT("sift: a set of distinct values names more codes than its dictionary holds");
+	return push_dist_bin(m, cd, grp, is_str ? &m->pb.ddict[d] : NULL, m->dvals, nv, bcol, ndist, cmatch, n);
+}
+
+static uint32
 push_dist_ref(SiftAggMapPreagg *m, const SiftPreaggGran *gran, const SiftPreaggCubeDesc *cd,
 			  const SiftPreaggGroupHdr *grp, int d, int b, bool is_str, uint32 cap, int bcol,
 			  int ndist, uint32 cmatch, uint32 n)
 {
 	const SiftPreaggDistRef *ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
-	uint8	   *bytes;
-	uint32		nv;
+	const uint8 *bytes;
 
 	if ((ref->mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY)
 		return n;
-	bytes = sift_preagg_gran_dist_read(gran->rel, gran, ref);
-	nv = sift_preagg_dist_values(ref, bytes, m->dvals, cap);
-	if (nv > cap)
-		SIFT_FAIL_CORRUPT("sift: a set of distinct values names more codes than its dictionary holds");
-	return push_dist_bin(m, cd, grp, is_str ? &m->pb.ddict[d] : NULL, m->dvals, nv, bcol, ndist, cmatch, n);
+	bytes = ref->len > 0 ? sift_preagg_gran_dist_read(gran->rel, gran, ref) : NULL;
+	return push_dist_ref_bytes(m, cd, grp, ref, bytes, d, is_str, cap, bcol, ndist, cmatch, n);
 }
 
 static uint32
@@ -593,13 +605,33 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 					continue;
 				batch_reset(m);
 				n = 0;
-				for (uint32 ci = 0; ci < plan->ncells; ci++)
+				if (mode == DIST_SRC_LIST)
 				{
-					const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
-					const uint32 cmatch = plan_cell_matches(m, plan, ci);
+					const SiftPreaggDistRef **refs = palloc_array(const SiftPreaggDistRef *, plan->ncells);
+					const uint8 **bufs = palloc_array(const uint8 *, plan->ncells);
 
-					if (mode != DIST_SRC_LIST)
+					for (uint32 ci = 0; ci < plan->ncells; ci++)
 					{
+						const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
+
+						refs[ci] = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
+					}
+					sift_preagg_gran_dist_batch_read(gran->rel, gran, refs, (int) plan->ncells, bufs);
+					for (uint32 ci = 0; ci < plan->ncells; ci++)
+					{
+						const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
+						const uint32 cmatch = plan_cell_matches(m, plan, ci);
+
+						n = push_dist_ref_bytes(m, cd, grp, refs[ci], bufs[ci], d, is_str, cap, -1, sub_ndist, cmatch, n);
+					}
+					pfree(refs);
+					pfree(bufs);
+				}
+				else
+					for (uint32 ci = 0; ci < plan->ncells; ci++)
+					{
+						const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, plan->cells[ci]);
+						const uint32 cmatch = plan_cell_matches(m, plan, ci);
 						const SiftKeyDict *dict = mode == DIST_SRC_DIM && is_str ? &pb->dict[d] : NULL;
 						const int64 val = mode == DIST_SRC_DIM ? grp->keys[d] : zval;
 						const SiftPreaggBins *bins = sift_pag_bins(cd, grp);
@@ -618,9 +650,6 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 						if (cnt > 0)
 							n = push_dist_bin(m, cd, grp, dict, &val, 1, -1, sub_ndist, cmatch, n);
 					}
-					else
-						n = push_dist_ref(m, gran, cd, grp, d, b, is_str, cap, -1, sub_ndist, cmatch, n);
-				}
 				if (n > 0)
 					emit_cells(m, sub_ndist, n);
 			}
@@ -748,7 +777,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	MemoryContext old;
 	SiftPreaggGran gran;
 	ZoneVerdict absence;
-	bool		pruned, done = false;
+	bool		pruned, need_live, done = false;
 
 	if (m->u->pipe->group == NULL || !sift_agg_group_takes_cells(m->u->pipe->group))
 		return false;
@@ -766,7 +795,15 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	}
 	if (!m->bound || m->part_gen != o->desc->part_gen || m->stored != NIL ||
 		has_active_lazy(m, o->desc->part_gen) || o->gd == NULL)
-		sift_agg_map_bind_granule(m, o);
+	{
+		if (!sift_agg_map_bind_granule(m, o))
+		{
+			sift_preagg_note_miss(&m->misses, o->rel, o->patch != NULL ? "col_delta_patch" : "no_matching_cube", o->patch == NULL);
+			return false;
+		}
+	}
+	else
+		m->preds_checked = false;
 	if (o->patch != NULL && pb->stored == NULL)
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, "col_delta_patch", false);
@@ -780,7 +817,8 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	if (pb->stored != NULL && o->vis == SIFT_GVIS_PER_ROW)
 		return false;
 	cd = &pb->pp->cube[pb->cube];
-	if (!sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets, pb->eb.pred_dim, cd, &pb->pbind))
+	if (!m->preds_checked &&
+		!sift_agg_preagg_preds_pass_dims(o, m->bcx, m->u->ps.pred, m->u->ps.npred, m->psets, pb->eb.pred_dim, cd, &pb->pbind))
 	{
 		sift_preagg_note_miss(&m->misses, o->rel, "pred_not_in_cube", true);
 		return false;
@@ -817,14 +855,27 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		m->u->stats->grans_preagg++;
 		return true;
 	}
-	MemoryContextReset(m->gcx);
-	old = MemoryContextSwitchTo(m->gcx);
-	sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube, sift_preagg_stored_slot(pb->record, o->g), &gran);
-	if (gran.ncells > 0 && pb->stored != NULL && pb->stored->live &&
+	need_live = pb->stored != NULL && pb->stored->live &&
 		pb->stored->granularity == SIFT_PREAGG_GRANULE &&
 		(o->dead != NULL || o->pend_hit ||
 		 (o->patch != NULL && (o->patch->attnum_bloom & pb->stored->att_bloom) != 0) ||
-		 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD)))))
+		 (pb->record != NULL && (pb->record->link.src_ndead > 0 || (pb->record->link.flags & SIFT_DERIVED_BATCH_CD))));
+	MemoryContextReset(m->gcx);
+	old = MemoryContextSwitchTo(m->gcx);
+	if (!need_live && pb->pp->wire_layout == SIFT_PAG_WIRE_SOA)
+	{
+		SiftPreaggReadSpec rspec;
+
+		sift_agg_map_build_read_spec(m, o, cd, &rspec);
+		sift_preagg_gran_read_projected(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
+										sift_preagg_stored_slot(pb->record, o->g), &rspec, &gran);
+	}
+	else
+		sift_preagg_gran_read_view(pb->stored != NULL ? pb->stored->index : o->rel, pb->pp, pb->cube,
+								   sift_preagg_stored_slot(pb->record, o->g), &gran);
+	if (gran.pruned_all)
+		done = true;
+	else if (gran.ncells > 0 && need_live)
 	{
 		SiftPreaggReads reads = {.dist = pb->has_dist ? ~UINT32_C(0) : 0,.per_fact = pb->is_per_fact};
 
@@ -851,15 +902,13 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		if (!sift_preagg_elem_live_subtract(pb->stored, pb->record, o, cd, pb->dict, &reads, &gran))
 			gran.ncells = 0;
 	}
-	if (gran.ncells > 0)
+	if (!done && gran.ncells > 0)
 	{
-		if (pb->has_dist && !dist_gran_ok(m, o, cd, &gran))
-			sift_preagg_note_miss(&m->misses, o->rel, "dist_overflow", false);
-		else if (!sift_agg_preagg_elem_verify_cells(o, m->u->ps.pred, m->u->ps.npred, cd, pb->dict, &gran,
-													&pb->pbind, &pb->eb, m->psets, pb->key_dim, pb->is_per_fact,
-													m->use_vq_cells,
-													m->month_key_idx >= 0 && !m->has_const_month) ||
-				 !sift_agg_map_dim_verify_shift(m, o, cd, &gran, nmatch, cell_passes))
+		if (!sift_agg_preagg_elem_verify_cells(o, m->u->ps.pred, m->u->ps.npred, cd, pb->dict, &gran,
+											   &pb->pbind, &pb->eb, m->psets, pb->key_dim, pb->is_per_fact,
+											   m->use_vq_cells,
+											   m->month_key_idx >= 0 && !m->has_const_month) ||
+			!sift_agg_map_dim_verify_shift(m, o, cd, &gran, nmatch, cell_passes))
 			sift_preagg_note_miss(&m->misses, o->rel, "pred_not_in_cube", true);
 		else if (m->has_count_rows && m->dim_ctx.kdim >= 0 &&
 				 !sift_agg_map_dim_kmap_gran_injective(m, o, cd, &gran, nmatch, &kmap_ops))
@@ -871,6 +920,8 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 			m->has_period_row = false;
 			if (!build_cell_plan(m, o, cd, &gran, &plan))
 				sift_preagg_note_miss(&m->misses, o->rel, "scope_weight_unscalable", false);
+			else if (pb->has_dist && !dist_gran_ok(m, o, cd, &gran, plan.cells, plan.ncells))
+				sift_preagg_note_miss(&m->misses, o->rel, "dist_overflow", false);
 			else
 			{
 				if (m->range_dim < 0 || m->use_month_cells)
@@ -892,7 +943,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 			}
 		}
 	}
-	else
+	else if (!done)
 		sift_preagg_note_miss(&m->misses, o->rel, "granule_skipped", false);
 	MemoryContextSwitchTo(old);
 	if (done)

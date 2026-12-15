@@ -75,6 +75,8 @@ bp_decode(SiftSpan *sp, uint32 n, uint8 bw, uint64 *out)
 	uint64		nbytes;
 	const uint8 *src;
 	uint64		bitpos = 0;
+	uint64		mask;
+	uint32		i = 0;
 
 	if (bw > 64)
 		return false;
@@ -90,27 +92,61 @@ bp_decode(SiftSpan *sp, uint32 n, uint8 bw, uint64 *out)
 	if (nbytes > sp->len)
 		return false;
 	src = sp->ptr;
-	for (uint32 i = 0; i < n; i++)
-	{
-		uint64		v = 0;
-		uint64		byte_i = bitpos >> 3;
-		uint32		bit_off = (uint32) (bitpos & 7u);
-		uint32		rem = bw;
-		uint32		shift = 0;
-
-		while (rem > 0)
+	if (bw == 8)
+		for (; i < n; i++)
+			out[i] = src[i];
+	else if (bw == 16)
+		for (; i < n; i++)
 		{
-			const uint32 take = Min(rem, 8u - bit_off);
-			const uint64 chunk = (src[byte_i] >> bit_off) & ((1u << take) - 1u);
+			uint16		v16;
 
-			v |= chunk << shift;
-			shift += take;
-			rem -= take;
-			byte_i++;
-			bit_off = 0;
+			memcpy(&v16, src + (size_t) i * 2u, 2u);
+			out[i] = v16;
 		}
-		out[i] = v;
-		bitpos += bw;
+	else if (bw == 32)
+		for (; i < n; i++)
+		{
+			uint32		v32;
+
+			memcpy(&v32, src + (size_t) i * 4u, 4u);
+			out[i] = v32;
+		}
+	else
+	{
+		mask = (UINT64_C(1) << bw) - 1u;
+		if (bw <= 56 && nbytes >= sizeof(uint64))
+		{
+			const uint64 safe_bytes = nbytes - sizeof(uint64);
+
+			for (; i < n && (bitpos >> 3) <= safe_bytes; i++, bitpos += bw)
+			{
+				uint64		w;
+
+				memcpy(&w, src + (bitpos >> 3), sizeof(w));
+				out[i] = (w >> (bitpos & 7u)) & mask;
+			}
+		}
+		for (; i < n; i++, bitpos += bw)
+		{
+			uint64		v = 0;
+			uint64		byte_i = bitpos >> 3;
+			uint32		bit_off = (uint32) (bitpos & 7u);
+			uint32		rem = bw;
+			uint32		shift = 0;
+
+			while (rem > 0)
+			{
+				const uint32 take = Min(rem, 8u - bit_off);
+				const uint64 chunk = (src[byte_i] >> bit_off) & ((1u << take) - 1u);
+
+				v |= chunk << shift;
+				shift += take;
+				rem -= take;
+				byte_i++;
+				bit_off = 0;
+			}
+			out[i] = v;
+		}
 	}
 	sp->ptr += nbytes;
 	sp->len -= (size_t) nbytes;

@@ -35,6 +35,7 @@ typedef enum SiftPreaggRecordUnit
 typedef struct SiftPreaggStored
 {
 	Relation	index;
+	Relation	heap;
 	SiftDerivedLedger ledger;
 	struct SiftDerivedCursor *cursor;
 	uint64		att_bloom;
@@ -50,6 +51,9 @@ typedef struct SiftPreaggStored
 	bool		guarded;
 	bool		scanned;
 	bool		rejected;
+	bool		ledger_loaded;
+	bool		ledger_ready;
+	MemoryContext open_cx;
 	MemoryContext dv_cx;
 	const SiftDv *dv;
 	uint64		dv_part_gen;
@@ -68,7 +72,7 @@ typedef struct LivePart
 	uint64 version;
 } LivePart;
 
-extern const SiftDerivedRecord *sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc,
+extern const SiftDerivedRecord *sift_preagg_live_record(SiftPreaggStored *stored, const SiftPartDesc *desc,
 													   uint32 granule, SiftDeltaStats *coverage);
 extern LivePart *sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, SiftF2Store *store,
 										const SiftPlanSnapshot **plan, const SiftF2GranOffer *filter, int *total,
@@ -95,6 +99,7 @@ typedef struct SiftPreaggCovReq
 } SiftPreaggCovReq;
 
 extern bool sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf);
+extern bool sift_preagg_stored_ensure_ledger(SiftPreaggStored *stored);
 extern void sift_preagg_stored_sort(List *stored, Oid preferred, Relation heap, Relation base, const SiftPreaggCovReq *req);
 extern const SiftAggSpec *sift_preagg_stored_residual(const SiftPreaggStored *stored, const SiftAggSpec *spec);
 extern Bitmapset *sift_preagg_stored_implied_preds(const SiftPreaggStored *stored, Relation base,
@@ -133,7 +138,7 @@ typedef enum SiftPreaggFallbackReason
 } SiftPreaggFallbackReason;
 
 extern const char *sift_preagg_fallback_slug(SiftPreaggFallbackReason reason);
-extern const SiftDerivedRecord *sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc);
+extern const SiftDerivedRecord *sift_preagg_stored_part(SiftPreaggStored *stored, const SiftPartDesc *desc);
 extern const SiftDerivedRecord *sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *o, SiftPreaggFallbackReason *why);
 extern const SiftDerivedRecord *sift_preagg_stored_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);
 extern const SiftDerivedRecord *sift_preagg_elem_granule(SiftPreaggStored *stored, const SiftF2GranOffer *o);

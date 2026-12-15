@@ -51,9 +51,9 @@ dict_lookup_code(const SiftGranuleDict *d, const char *s, uint32 slen, uint32 *c
 	return false;
 }
 
-static void
-apply_pred_bound(const SiftPreaggCubeDesc *cd, const PartBind *pb, int d,
-				 const SiftColPred *p, SiftPreaggReadSpec *spec)
+void
+sift_agg_preagg_apply_pred_bound(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts, int d,
+								 const SiftColPred *p, SiftPreaggReadSpec *spec)
 {
 	const SiftPreaggDimKind kind = cd->dim_kind[d];
 	const bool	uns = sift_pag_dim_unsigned(kind);
@@ -223,7 +223,7 @@ apply_pred_bound(const SiftPreaggCubeDesc *cd, const PartBind *pb, int d,
 		}
 		return;
 	}
-	if (kind == SIFT_PDIM_DICT32 && pb->dict[d].d.n > 0)
+	if (kind == SIFT_PDIM_DICT32 && dicts != NULL && dicts[d].d.n > 0)
 	{
 		if (p->op == SIFT_COLOP_EQ && p->nvals >= 1)
 		{
@@ -231,7 +231,7 @@ apply_pred_bound(const SiftPreaggCubeDesc *cd, const PartBind *pb, int d,
 
 			spec->bound_mask |= (uint16) (1u << d);
 			b->require_nonnull = true;
-			if (dict_lookup_code(&pb->dict[d].d, p->vals[0].v.s, p->vals[0].len, &code))
+			if (dict_lookup_code(&dicts[d].d, p->vals[0].v.s, p->vals[0].len, &code))
 				tighten_bound(b, uns, true, (int64) code, true, (int64) code);
 			else
 				tighten_bound(b, uns, true, 1, true, 0);
@@ -248,7 +248,7 @@ apply_pred_bound(const SiftPreaggCubeDesc *cd, const PartBind *pb, int d,
 			{
 				uint32		code = 0;
 
-				if (dict_lookup_code(&pb->dict[d].d, p->vals[i].v.s, p->vals[i].len, &code))
+				if (dict_lookup_code(&dicts[d].d, p->vals[i].v.s, p->vals[i].len, &code))
 				{
 					if (!any || code < lo)
 						lo = code;
@@ -274,7 +274,7 @@ apply_qual_bounds(const SiftPreaggCubeDesc *cd, const PartBind *pb, const SiftPr
 		const int	d = pb->qual_dim[q->leaf_id];
 
 		if (d >= 0)
-			apply_pred_bound(cd, pb, d, &q->pred, spec);
+			sift_agg_preagg_apply_pred_bound(cd, pb->dict, d, &q->pred, spec);
 	}
 	else if (q->kind == PQ_AND)
 	{
@@ -301,7 +301,7 @@ sift_agg_preagg_build_read_spec(const SiftAggPreagg *pa, const PartBind *pb, con
 		if (d >= 0 && (o->decided == NULL || !o->decided[k]))
 		{
 			spec->dim_mask |= (uint16) (1u << d);
-			apply_pred_bound(cd, pb, d, &o->preds[k], spec);
+			sift_agg_preagg_apply_pred_bound(cd, pb->dict, d, &o->preds[k], spec);
 		}
 	}
 	for (int k = 0; k < pb->nqual_leaves; k++)

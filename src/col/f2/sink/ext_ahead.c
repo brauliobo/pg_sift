@@ -8,6 +8,7 @@
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/del/delvec.h"
 #include "col/f2/marks.h"
+#include "col/f2/part/pin_scan.h"
 #include "col/f2/sink/ext_int.h"
 #include "col/granule/granule.h"
 
@@ -15,11 +16,39 @@
 static bool
 granule_answered(const SiftF2Pull *p, uint32 g)
 {
-	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, g) : NULL;
+	const SiftDvGran *dg;
+	const int	np = p->prune.npred;
+	const SiftZone *zstack[32];
+	bool		estack[32];
+	const SiftZone **zones = NULL;
+	bool	   *excs = NULL;
+	bool		ok;
 
-	return p->spec.gran_sink != NULL &&
-		p->spec.gran_sink(p->spec.gran_arg, &(SiftF2GranOffer) {.rel = p->index,.part = p->part,.desc = p->pd,.schema = sift_col_rel(p->index)->schema,.g = g,.gd = &p->dir[g],.dead = dg,.snap = p->snap,
+	if (p->spec.gran_sink == NULL)
+		return false;
+	dg = p->dv != NULL ? sift_dv_granule(p->dv, g) : NULL;
+	if (np > 0 && p->prune.zones != NULL)
+	{
+		zones = np <= 32 ? zstack : palloc_array(const SiftZone *, np);
+		excs = np <= 32 ? estack : palloc_array(bool, np);
+		for (int k = 0; k < np; k++)
+		{
+			const int	col = p->prune.pred[k].col;
+
+			zones[k] = p->prune.zones[k] != NULL ? &p->prune.zones[k][g] : NULL;
+			excs[k] = (p->prune.nexc > 0 && sift_f2_exc_has(p->prune.exc, p->prune.nexc, g, col)) ||
+				(p->prune.npatch > 0 && sift_f2_exc_has(p->prune.patch, p->prune.npatch, g, col));
+		}
+	}
+	ok = p->spec.gran_sink(p->spec.gran_arg, &(SiftF2GranOffer) {.rel = p->index,.part = p->part,.desc = p->pd,.schema = sift_col_rel(p->index)->schema,.g = g,.gd = &p->dir[g],.dead = dg,.snap = p->snap,
+							.preds = p->prune.pred,.npreds = np,.zones = zones,.exceptions = excs,
 							.patch = sift_f2_delta_ops.changes(p->cd, g),.pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &p->tix[g]),.px = p->px,.vis = SIFT_GVIS_HEAP,.rows_pass = sift_f2_pull_prune_all(&p->prune, g)});
+	if (zones != NULL && zones != zstack)
+	{
+		pfree(zones);
+		pfree(excs);
+	}
+	return ok;
 }
 
 /* the chunk of a leaf of the spec; -1 (no leaf) reads the _tid alone, which every granule reads */

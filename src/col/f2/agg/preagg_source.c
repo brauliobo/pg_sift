@@ -113,23 +113,20 @@ bool
 sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, Oid indexoid, const List *fact_quals, int group_leaf)
 {
 	Relation    derived;
-	SiftDerivedBase binding;
+	SiftDerivedBase binding = {0};
 	const SiftPreaggIndexSpec *spec = NULL;
-	SiftDerivedLinkHeader identity;
-	SiftColMetaPageData meta;
-	bool        guarded;
 
 	derived = try_index_open(indexoid, AccessShareLock);
 	if (derived == NULL)
 		return false;
 	if (!derived->rd_index->indisvalid || sift_derived_kind(derived->rd_rel->relam) != SIFT_AM_PREAGG ||
-		sift_derived_base_oid(heap, indexoid) != RelationGetRelid(base) ||
 		!predicate_implied_by(RelationGetIndexPredicate(derived), (List *) fact_quals, false))
 	{
 		index_close(derived, AccessShareLock);
 		return false;
 	}
-	binding = sift_derived_bound(heap, derived, base);
+	if (base == heap || (base->rd_index->indisvalid && base->rd_index->indisready && !sift_col_rel(base)->stale))
+		binding = sift_derived_base_of(heap, derived, base, sift_f2_store_open(base));
 	if (binding.rel != NULL)
 		spec = sift_preagg_index_prepare(heap, derived, &binding, false);
 	if (spec == NULL || (group_leaf >= 0 && spec->group_leaf != group_leaf))
@@ -137,28 +134,13 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 		index_close(derived, AccessShareLock);
 		return false;
 	}
+	stored->index = derived;
+	stored->heap = heap;
 	stored->att_bloom = spec->att_bloom;
 	stored->inputs = spec->input_leaves;
 	stored->live = heap != base;
 	stored->binding = binding;
-	identity = sift_derived_identity(&binding, derived);
-	guarded = sift_horizon_read_guard(derived);
-	meta = sift_col_meta_read(derived);
 	stored->granularity = sift_preagg_index_granularity(derived);
-	if (stored->granularity != SIFT_PREAGG_GLOBAL && sift_derived_meta_has_dir(&meta))
-		stored->cursor = sift_derived_cursor_open(derived, &meta, &stored->ledger);
-	else
-		sift_derived_ledger_read(derived, &meta, &stored->ledger, false);
-	if (stored->ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&identity, &stored->ledger.header))
-	{
-		if (stored->cursor)
-			pfree(stored->cursor);
-		stored->cursor = NULL;
-		sift_horizon_read_unguard(derived, guarded);
-		index_close(derived, AccessShareLock);
-		return false;
-	}
-	stored->index = derived;
 	stored->ndims = spec->plan.cube[0].ndims;
 	stored->cell_size = (uint32) sift_pag_cell_size(&spec->plan.cube[0]);
 	for (int k = 1; k < spec->plan.ncubes; k++)
@@ -170,15 +152,70 @@ sift_preagg_stored_open(SiftPreaggStored *stored, Relation heap, Relation base, 
 		if (cs < stored->cell_size)
 			stored->cell_size = cs;
 	}
-	stored->derived_bytes = stored->ledger.header.total_derived_bytes;
 	stored->nblocks = RelationGetNumberOfBlocks(derived);
 	stored->plan_layout.ncubes = spec->plan.ncubes;
 	memcpy(stored->plan_layout.cube, spec->plan.cube, spec->plan.ncubes * sizeof(spec->plan.cube[0]));
+	stored->open_cx = CurrentMemoryContext;
+	stored->ledger_loaded = false;
+	stored->ledger_ready = false;
+	return true;
+}
+
+bool
+sift_preagg_stored_ensure_ledger(SiftPreaggStored *stored)
+{
+	SiftDerivedLinkHeader identity;
+	SiftColMetaPageData meta;
+	bool        guarded;
+	MemoryContext old;
+
+	if (stored == NULL || stored->index == NULL || stored->rejected)
+		return false;
+	if (stored->ledger_loaded)
+		return stored->ledger_ready;
+	stored->ledger_loaded = true;
+	if (sift_derived_base_oid(stored->heap, RelationGetRelid(stored->index)) != RelationGetRelid(stored->binding.rel))
+	{
+		stored->rejected = true;
+		return false;
+	}
+	old = MemoryContextSwitchTo(stored->open_cx);
+	{
+		SiftDerivedBase full = sift_derived_bound(stored->heap, stored->index, stored->binding.rel);
+
+		if (full.rel == NULL)
+		{
+			stored->rejected = true;
+			MemoryContextSwitchTo(old);
+			return false;
+		}
+		stored->binding = full;
+	}
+	identity = sift_derived_identity(&stored->binding, stored->index);
+	guarded = sift_horizon_read_guard(stored->index);
+	meta = sift_col_meta_read(stored->index);
+	if (stored->granularity != SIFT_PREAGG_GLOBAL && sift_derived_meta_has_dir(&meta))
+		stored->cursor = sift_derived_cursor_open(stored->index, &meta, &stored->ledger);
+	else
+		sift_derived_ledger_read(stored->index, &meta, &stored->ledger, false);
+	if (stored->ledger.header.derived_state != SIFT_DERIVED_READY || !sift_derived_same_base(&identity, &stored->ledger.header))
+	{
+		if (stored->cursor)
+			pfree(stored->cursor);
+		stored->cursor = NULL;
+		sift_horizon_read_unguard(stored->index, guarded);
+		stored->rejected = true;
+		MemoryContextSwitchTo(old);
+		return false;
+	}
+	stored->derived_bytes = stored->ledger.header.total_derived_bytes;
 	stored->guarded = guarded;
 	if (stored->granularity == SIFT_PREAGG_GRANULE)
-		stored->dv_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift packed preagg delete vector");
-	stored->cd_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg cd stamps");
+		stored->dv_cx = sift_mem_allocset_create(stored->open_cx, "sift packed preagg delete vector");
+	stored->cd_cx = sift_mem_allocset_create(stored->open_cx, "sift preagg cd stamps");
+	stored->ledger_ready = true;
 	SIFT_PREAGG_RSTAT(stored_opens);
+	MemoryContextSwitchTo(old);
 	return true;
 }
 
@@ -350,27 +387,14 @@ pred_val_datum(const SiftColDef *d, Oid typ, const SiftColValue *v, Datum *out)
 	{
 		switch (typ)
 		{
-			case BOOLOID:
-				*out = BoolGetDatum(v->v.i != 0);
-				return true;
-			case INT2OID:
-				*out = Int16GetDatum((int16) v->v.i);
-				return true;
-			case INT4OID:
-				*out = Int32GetDatum((int32) v->v.i);
-				return true;
-			case INT8OID:
-				*out = Int64GetDatum(v->v.i);
-				return true;
-			case DATEOID:
-				*out = DateADTGetDatum((DateADT) v->v.i);
-				return true;
+			case BOOLOID: *out = BoolGetDatum(v->v.i != 0); return true;
+			case INT2OID: *out = Int16GetDatum((int16) v->v.i); return true;
+			case INT4OID: *out = Int32GetDatum((int32) v->v.i); return true;
+			case INT8OID: *out = Int64GetDatum(v->v.i); return true;
+			case DATEOID: *out = DateADTGetDatum((DateADT) v->v.i); return true;
 			case TIMESTAMPOID:
-			case TIMESTAMPTZOID:
-				*out = Int64GetDatum(v->v.i);
-				return true;
-			default:
-				return false;
+			case TIMESTAMPTZOID: *out = Int64GetDatum(v->v.i); return true;
+			default: return false;
 		}
 	}
 	if (d->store == SIFT_COLS_F4 && typ == FLOAT4OID)
@@ -520,15 +544,17 @@ sift_preagg_stored_close(SiftPreaggStored *stored)
 }
 
 static const SiftDerivedRecord *
-stored_record(const SiftPreaggStored *stored, uint64 gen, uint32 granule, bool baseline)
+stored_record(SiftPreaggStored *stored, uint64 gen, uint32 granule, bool baseline)
 {
+	if (!sift_preagg_stored_ensure_ledger(stored))
+		return NULL;
 	if (stored->cursor != NULL)
 		return sift_derived_cursor_find(stored->cursor, &stored->ledger, gen, granule, baseline);
 	return sift_derived_granule_record(&stored->ledger, gen, granule);
 }
 
 const SiftDerivedRecord *
-sift_preagg_stored_part(const SiftPreaggStored *stored, const SiftPartDesc *desc)
+sift_preagg_stored_part(SiftPreaggStored *stored, const SiftPartDesc *desc)
 {
 	const SiftDerivedRecord *record = stored_record(stored, desc->part_gen, 0, false);
 
@@ -707,6 +733,12 @@ sift_preagg_stored_granule_why(SiftPreaggStored *stored, const SiftF2GranOffer *
 			*why = SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE;
 		return NULL;
 	}
+	if (!sift_preagg_stored_ensure_ledger(stored))
+	{
+		if (why != NULL)
+			*why = SIFT_PREAGG_FB_OPEN_FAILED;
+		return NULL;
+	}
 	if (stored->granularity != SIFT_PREAGG_GRANULE)
 	{
 		if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
@@ -818,7 +850,7 @@ sift_preagg_stored_scan(SiftPreaggStored *stored)
 }
 
 const SiftDerivedRecord *
-sift_preagg_live_record(const SiftPreaggStored *stored, const SiftPartDesc *desc, uint32 granule, SiftDeltaStats *coverage)
+sift_preagg_live_record(SiftPreaggStored *stored, const SiftPartDesc *desc, uint32 granule, SiftDeltaStats *coverage)
 {
 	const SiftDerivedRecord *r = stored->live ? stored_record(stored, desc->part_gen, granule, false) :
 		sift_preagg_stored_part(stored, desc);
@@ -838,6 +870,13 @@ sift_preagg_live_parts(SiftPreaggStored *stored, Relation heap, Relation base, S
 	Snapshot snap = filter->snap;
 	LivePart *units;
 	int n = 0;
+
+	if (!sift_preagg_stored_ensure_ledger(stored))
+	{
+		*total = 0;
+		*count = 0;
+		return NULL;
+	}
 	SiftAggBaseParts parts = sift_agg_host_base(&(SiftAggProjHost) {.heap = heap == base ? NULL : heap,.rel = base,.snap = snap,
 		.store = store,.preagg_inputs = stored->att_bloom,.filter = filter,.live = stored->live}, plan, false);
 	sift_phase_visit(sift_resource_id(col_preagg_overlay, live_parts_visits, count));
@@ -954,45 +993,4 @@ sift_preagg_cover_parts(Relation heap, Relation base, Snapshot snap, const struc
 	*skip_out = skipped;
 	*nskip_out = nskip;
 	return plan;
-}
-
-void
-sift_preagg_probe_first_granule(Relation heap, Relation base, Snapshot snap,
-								void (*probe_fn) (void *, const SiftF2GranOffer *), void *arg)
-{
-	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift preagg probe");
-	MemoryContext old = MemoryContextSwitchTo(scratch);
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(base, scratch);
-	const SiftPartDesc *desc = NULL;
-
-	if (heap == base && plan != NULL)
-		plan = sift_f2_slab_view(base, sift_f2_store_open(base), plan, scratch);
-	if (plan != NULL)
-	{
-		const SiftAggProjHost host = {.heap = heap != base ? heap : NULL,.rel = base,.snap = snap};
-		const SiftAggBaseParts parts = sift_agg_host_base(&host, &plan, false);
-
-		for (int p = 0; p < parts.n; p++)
-			if (parts.part[p].ngranules > 0)
-			{
-				if (desc == NULL || (desc->level == 0 && parts.part[p].level > 0))
-					desc = &parts.part[p];
-				if (desc->level > 0)
-					break;
-			}
-	}
-	if (desc != NULL)
-	{
-		const SiftColSchema *schema = heap == base ? sift_f2_store_open(base)->schema : sift_col_rel(base)->schema;
-		const SiftPart *part = sift_part_open_desc(base, desc, SIFT_PART_ID_ANY);
-		const SiftGranuleDesc *dir = sift_part_granule_dir(base, part);
-		const SiftF2GranOffer offer = {.rel = base,.part = part,.desc = desc,.schema = schema,
-			.g = 0,.gd = &dir[0],.dead = NULL,.snap = snap,.vis = SIFT_GVIS_SETTLED};
-
-		MemoryContextSwitchTo(old);
-		probe_fn(arg, &offer);
-	}
-	else
-		MemoryContextSwitchTo(old);
-	MemoryContextDelete(scratch);
 }

@@ -194,7 +194,12 @@ struct SiftAggMapPreagg
 	MemoryContext payload_cx;
 	MemoryContext gcx;			/* what a granule reads */
 	uint64		part_gen;
+	bool		part_bound;
+	bool		part_exc_loaded;
 	bool		bound;
+	bool		emb_checked;
+	bool		emb_unusable;
+	bool		preds_checked;
 	uint64 dict_gen;
 	SiftDerivedRecord bound_record;
 	SiftPreaggBindLayout layout;
@@ -213,7 +218,10 @@ struct SiftAggMapPreagg
 };
 
 extern void sift_agg_map_open_stored(SiftAggMapPreagg *m);
-extern void sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
+extern bool sift_agg_map_bind_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o);
+extern bool sift_agg_map_stored_plan_preds_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggStored *stored);
+extern void sift_agg_map_build_read_spec(const SiftAggMapPreagg *m, const SiftF2GranOffer *o,
+										 const SiftPreaggCubeDesc *cd, SiftPreaggReadSpec *spec);
 
 /* map_preagg_dim.c */
 extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);

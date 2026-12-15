@@ -142,13 +142,17 @@ sift_agg_preagg_read_zones(const SiftF2GranOffer *o, MemoryContext pcx, int phys
 }
 
 bool
-sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
-							  const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
-							  int naggs, const uint8 *dist_mode, const int *dist,
-							  const bool *dist_str, const uint8 *bin_mask,
-							  const SiftPreaggPredBind *pbind,
-							  const SiftZone **dist_zones, bool *dist_zones_done)
+sift_agg_preagg_dist3_cells_ok(const SiftF2GranOffer *o, MemoryContext pcx,
+							   const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+							   const uint32 *cells, uint32 ncells,
+							   int naggs, const uint8 *dist_mode, const int *dist,
+							   const bool *dist_str, const uint8 *bin_mask,
+							   const SiftPreaggPredBind *pbind,
+							   const SiftZone **dist_zones, bool *dist_zones_done)
 {
+	int			ld_s[32];
+	bool		ls_s[32];
+	uint8		lb_s[32];
 	int		   *ld = NULL;
 	bool	   *ls = NULL;
 	uint8	   *lb = NULL;
@@ -187,10 +191,19 @@ sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 		{
 			if (ld == NULL)
 			{
-				ld = palloc(Max(naggs, 1) * sizeof(int));
-				ls = palloc(Max(naggs, 1) * sizeof(bool));
-				if (bin_mask != NULL)
-					lb = palloc(Max(naggs, 1));
+				if (naggs <= 32)
+				{
+					ld = ld_s;
+					ls = ls_s;
+					lb = bin_mask != NULL ? lb_s : NULL;
+				}
+				else
+				{
+					ld = palloc(naggs * sizeof(int));
+					ls = palloc(naggs * sizeof(bool));
+					if (bin_mask != NULL)
+						lb = palloc(naggs);
+				}
 			}
 			ld[nl] = dist[j];
 			ls[nl] = dist_str[j];
@@ -200,8 +213,8 @@ sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 		}
 	}
 	if (ok && nl > 0)
-		ok = sift_agg_preagg_dist_gran_ok(cd, gran, nl, ld, ls, lb);
-	if (ld != NULL)
+		ok = sift_agg_preagg_dist_cells_ok(cd, gran, cells, ncells, nl, ld, ls, lb);
+	if (ld != NULL && ld != ld_s)
 	{
 		pfree(ld);
 		pfree(ls);
@@ -209,6 +222,19 @@ sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 			pfree(lb);
 	}
 	return ok;
+}
+
+bool
+sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
+							  const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+							  int naggs, const uint8 *dist_mode, const int *dist,
+							  const bool *dist_str, const uint8 *bin_mask,
+							  const SiftPreaggPredBind *pbind,
+							  const SiftZone **dist_zones, bool *dist_zones_done)
+{
+	return sift_agg_preagg_dist3_cells_ok(o, pcx, cd, gran, NULL, gran->ncells,
+										  naggs, dist_mode, dist, dist_str, bin_mask,
+										  pbind, dist_zones, dist_zones_done);
 }
 
 bool

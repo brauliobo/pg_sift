@@ -173,6 +173,7 @@ struct SiftAggPreagg
 	Relation    base;
 	SiftPreaggStored stored;
 	uint64		last_corrected_gen;
+	uint64		emb_unusable_gen;
 	KeyBatch   *kb;
 	SiftVec		dvec;
 	void	   *ddata;
