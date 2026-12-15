@@ -386,22 +386,16 @@ sift_cte_move_readers(Query *q)
 static bool
 expensive_non_agg_body(const Query *body)
 {
-	int			nrels = 0;
-
 	if (body->commandType != CMD_SELECT || body->rowMarks != NIL ||
 		body->setOperations != NULL || body->hasModifyingCTE || body->hasRowSecurity ||
 		body->hasAggs || body->groupClause != NIL || body->groupingSets != NIL)
 		return false;
-	if (body->hasSubLinks)
+	if (body->hasTargetSRFs)
 		return true;
 	foreach_node(RangeTblEntry, rte, body->rtable)
-	{
 		if (rte->lateral || rte->rtekind == RTE_FUNCTION || rte->rtekind == RTE_TABLEFUNC)
 			return true;
-		if (rte->rtekind != RTE_JOIN)
-			nrels++;
-	}
-	return nrels > 1;
+	return false;
 }
 
 static bool
