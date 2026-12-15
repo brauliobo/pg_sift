@@ -34,6 +34,7 @@ typedef struct SiftDistinctStats
 typedef struct SiftDistinct SiftDistinct;
 
 extern SiftDistinct *sift_distinct_create(MemoryContext cx, uint64 budget_bytes);
+extern void sift_distinct_set_budget(SiftDistinct *d, uint64 budget_bytes);
 
 /*
  * A grouped set: the groups of a GROUP BY are too many to give each a slot, and a group that leaves the table of the aggregate for a temporary file has no stable number. A key is then the bytes

@@ -72,7 +72,7 @@ typedef struct SiftAggExplainStats
 	uint64		aio_batches, aio_blocks;
 	uint64		sip_probes, sip_passed, sip_grans_pruned, sip_bytes;
 	uint64		bm25_hits, hybrid_col_grans;
-	uint64		peak_mem_bytes, budget_mem_bytes, spill_count, spill_bytes;
+	uint64		peak_mem_bytes, budget_mem_bytes, spill_count, spill_bytes, spill_partitions;
 	uint64		scope_l2_hits, scope_topk_ring_rows, scope_topk_spill_rows, heap_vet_rows, log_vet_rows;
 	uint64		heap_vet_blocks, heap_rows_dead, heap_vet_why[SIFT_VET_NWHY];	/* EXPLAIN (SIFT): what the rows checked against the heap read and why */
 	const char *group_mode;		/* Grouping method measured during execution */

@@ -287,3 +287,28 @@ sift_two_plan_sort(TwoPlan *t)
 		t->sorted = false;
 	}
 }
+
+int16
+sift_two_dist_fuse_key(TwoPlan *t, const Aggref *a, Oid typid)
+{
+	const SiftAggClass cls = sift_agg_class(typid);
+	Node	   *base = stripped((Node *) linitial_node(TargetEntry, a->args)->expr);
+
+	if (cls != SAGG_C_I32 && cls != SAGG_C_I64 && cls != SAGG_C_BOOL)
+		return 0;
+	if (IsA(base, CaseExpr))
+	{
+		const CaseExpr *c = (const CaseExpr *) base;
+
+		if (c->arg == NULL && list_length(c->args) == 1 &&
+			(c->defresult == NULL || (IsA(c->defresult, Const) && ((const Const *) c->defresult)->constisnull)))
+			base = stripped((Node *) linitial_node(CaseWhen, c->args)->result);
+	}
+	if (getBaseType(exprType(base)) != typid || contain_volatile_functions(base))
+		return 0;
+	foreach_ptr(Node, seen, t->dist_bases)
+		if (equal(seen, base))
+			return (int16) (foreach_current_index(seen) + 1);
+	t->dist_bases = lappend(t->dist_bases, base);
+	return (int16) list_length(t->dist_bases);
+}

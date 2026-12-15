@@ -194,6 +194,7 @@ typedef struct SiftAggCall
 	int			nxcols;			/* COUNT(DISTINCT (a, b, ..)): the columns after arg, which is the first */
 	SiftAggCol	xcol[SIFT_AGG_MAX_DCOLS - 1];
 	int			fclause;		/* FILTER (WHERE ..): 1 + the number of its clause in SiftAggSpec.filter, 0 for none */
+	int16		dist_fuse_key;	/* > 0: conditional COUNT(DISTINCT) calls sharing the same underlying value expression */
 	Oid			restype;
 	const text *sep;
 } SiftAggCall;
@@ -743,6 +744,7 @@ extern bool sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull);
 extern uint64 sift_agg_group_bytes(const SiftAggGroup *g);
 extern uint64 sift_agg_group_budget(const SiftAggGroup *g);
 extern void sift_agg_group_spill_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes);
+extern uint64 sift_agg_group_spill_parts(const SiftAggGroup *g);
 extern void sift_agg_group_free(SiftAggGroup *g);
 /* The groups of from, a finished table of the same statement and one set of keys, merged into into by their states; false when into spilled (agg/group/rec.c) */
 extern bool sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from);

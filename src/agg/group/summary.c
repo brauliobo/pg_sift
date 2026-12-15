@@ -26,12 +26,36 @@ sift_agg_group_spill_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
 	*puts = g->dist_spill_puts;
 	*bytes = g->dist_spill_bytes;
 	for (int s = 0; s < g->nsets; s++)
+	{
+		if (g->set[s].dstate.dist != NULL)
+		{
+			const SiftDistinctStats *st = sift_distinct_stats(g->set[s].dstate.dist);
+
+			*puts += st->spilled_records;
+			*bytes += st->spilled_bytes;
+		}
 		if (g->set[s].spill != NULL)
 		{
 			*puts += sift_gspill_puts(g->set[s].spill);
 			*bytes += sift_gspill_bytes(g->set[s].spill);
 		}
+	}
 	group_rows_stats(g, puts, bytes);
+}
+
+uint64
+sift_agg_group_spill_parts(const SiftAggGroup *g)
+{
+	uint64		parts = g->dist_spill_parts;
+
+	for (int s = 0; s < g->nsets; s++)
+	{
+		if (g->set[s].dstate.dist != NULL)
+			parts += sift_distinct_stats(g->set[s].dstate.dist)->passes;
+		if (g->set[s].spill != NULL && sift_gspill_puts(g->set[s].spill) > 0)
+			parts += sift_gspill_nparts(g->set[s].spill);
+	}
+	return parts;
 }
 
 const char *

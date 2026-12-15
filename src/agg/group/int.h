@@ -141,6 +141,7 @@ typedef struct AggFusedGroup
 	uint64		unfiltered_mask;
 	uint64		fclause_mask;
 	uint64		clause_arms[SIFT_AGG_MAX_FILTERS];
+	bool		multi_vec;
 } AggFusedGroup;
 
 struct SiftAggGroup
@@ -175,6 +176,7 @@ struct SiftAggGroup
 	uint64		dist_peak_bytes;	/* peak distinct state bytes held across live and freed distinct structures */
 	uint64		dist_spill_puts;	/* the records and bytes the distinct sets wrote to temporary files, kept when the sets are freed */
 	uint64		dist_spill_bytes;
+	uint64		dist_spill_parts;
 	uint64		peak_bytes;		/* peak group table memory observed before spills / teardown */
 	uint64		budget;
 	SiftMemTracker mt;			/* the memory of cx, held to the budget the groups spill against (group_mem_begin) */

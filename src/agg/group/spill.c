@@ -82,7 +82,7 @@ dist_live_bytes(const SiftAggGroup *g)
 		const AggSet *set = &g->set[s];
 
 		if (set->dstate.dist != NULL)
-			bytes += Max(sift_distinct_bytes(set->dstate.dist), sift_distinct_stats(set->dstate.dist)->peak_bytes);
+			bytes += sift_distinct_bytes(set->dstate.dist);
 		for (int k = 0; set->dstate.flat != NULL && k < g->ndist; k++)
 			if (set->dstate.flat[k] != NULL)
 				bytes += sift_du64_bytes(set->dstate.flat[k]);

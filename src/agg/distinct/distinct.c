@@ -137,6 +137,13 @@ sift_distinct_create(MemoryContext cx, uint64 budget_bytes)
 	return dist_new(cx, 0, budget_bytes);
 }
 
+void
+sift_distinct_set_budget(SiftDistinct *d, uint64 budget_bytes)
+{
+	d->budget = Max(budget_bytes, DIST_MIN_BUDGET);
+	d->chunk_size = (uint32) Min(DIST_MAX_CHUNK, Max(DIST_MIN_CHUNK, d->budget / 16));
+}
+
 SiftDistinct *
 sift_distinct_create_grouped(MemoryContext cx, uint64 budget_bytes, SiftDistinctGroupEmit emit, void *emit_arg)
 {
@@ -344,13 +351,13 @@ dist_groups_spread(const SiftDistinct *d)
 	return fullest * nparts < 2 * d->nent;
 }
 
-/* The partitions the keys of a set that outgrew its budget go to: their buffers (8 KB each) take at most half the budget, and the more of them, the likelier a partition fits the budget when it is read back */
+/* Partition count for an exact distinct spill: cap fan-out at 32 and buffer overhead at 1/8 of budget to avoid tiny partition files */
 static uint32
 dist_nparts(const SiftDistinct *d)
 {
-	uint32		n = SIFT_SPILL_MIN_PARTS;
+	uint32		n = 4;
 
-	while (n < SIFT_SPILL_MAX_PARTS && (uint64) n * 2 * 2 * 8192 <= d->budget)
+	while (n < 32 && (uint64) n * 2 * 8 * 8192 <= d->budget)
 		n <<= 1;
 	return n;
 }
@@ -857,6 +864,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 	}
 	dist_emit_sorted(d, &b, old);
 	MemoryContextSwitchTo(old);
+	d->st.spilled_bytes += sift_bsort_spilled_bytes(sort);
 	sift_bsort_end(sort);
 	MemoryContextDelete(pcx);
 	d->st.passes++;

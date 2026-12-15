@@ -227,12 +227,25 @@ group_dist_key_equal(void *arg, const uint8 *a, uint32 alen, const uint8 *b, uin
 	return true;
 }
 
+/* Dynamic distinct budget for set: reclaims unused capacity from other grouping sets within g->dist_budget */
+static uint64
+dist_set_budget(const SiftAggGroup *g, const AggSet *set)
+{
+	const uint64 self = set->dstate.dist != NULL ? sift_distinct_bytes(set->dstate.dist) : 0;
+	const uint64 live = group_dist_live_bytes(g);
+	const uint64 other = live > self ? live - self : 0;
+	const uint64 floor = g->dist_budget / (uint64) g->nsets;
+	const uint64 avail = g->dist_budget > other ? g->dist_budget - other : 0;
+
+	return Max(avail, Min(floor, (uint64) (32 * 1024)));
+}
+
 SiftDistinct *
 group_dist_dist_of(SiftAggGroup *g, AggSet *set)
 {
 	if (set->dstate.dist == NULL)
 	{
-		const uint64 budget = g->dist_budget / (uint64) g->nsets;
+		const uint64 budget = dist_set_budget(g, set);
 
 		SIFT_INVARIANT(set->dstate.phase != DIST_PHASE_FINISHED, "count distinct: a pair came after the counts reached the groups");
 		set->dstate.dist = set->nk == 0 ? sift_distinct_create(g->cx, budget) : sift_distinct_create_grouped(g->cx, budget, dist_emit, set);
@@ -830,6 +843,18 @@ dist_state_release(AggSet *set)
 	group_dist_dict_pairs_free(set->owner, set);
 }
 
+static void
+dist_note_stats(SiftAggGroup *g, const SiftDistinct *d)
+{
+	const SiftDistinctStats *st = sift_distinct_stats(d);
+
+	g->dist_spill_puts += st->spilled_records;
+	g->dist_spill_bytes += st->spilled_bytes;
+	g->dist_spill_parts += st->passes;
+	if (st->peak_bytes > g->dist_peak_bytes)
+		g->dist_peak_bytes = st->peak_bytes;
+}
+
 /* The distinct state of the set empty for the records of another partition: dist keeps its memory */
 static void
 group_dist_reset_set(AggSet *set)
@@ -837,7 +862,10 @@ group_dist_reset_set(AggSet *set)
 	SiftDistinct *dist = set->dstate.dist;
 
 	if (dist != NULL)
+	{
+		dist_note_stats(set->owner, dist);
 		sift_distinct_reset(dist);
+	}
 	dist_state_release(set);
 	set->dstate = (AggDistState) {.dist = dist};
 }
@@ -867,10 +895,7 @@ group_dist_free_set(AggSet *set)
 	group_dist_note_peak(set->owner);
 	if (set->dstate.dist != NULL)
 	{
-		const SiftDistinctStats *st = sift_distinct_stats(set->dstate.dist);
-
-		set->owner->dist_spill_puts += st->spilled_records;
-		set->owner->dist_spill_bytes += st->spilled_bytes;
+		dist_note_stats(set->owner, set->dstate.dist);
 		sift_distinct_free(set->dstate.dist);
 	}
 	dist_state_release(set);
@@ -896,7 +921,10 @@ group_dist_finish(SiftAggGroup *g)
 		if (by_gid != NULL)
 			pfree(by_gid);
 		if (set->dstate.dist != NULL)
+		{
+			sift_distinct_set_budget(set->dstate.dist, dist_set_budget(g, set));
 			sift_distinct_finish(set->dstate.dist);
+		}
 		if (set->nk == 0)
 			for (int k = 0; k < g->ndist; k++)
 			{

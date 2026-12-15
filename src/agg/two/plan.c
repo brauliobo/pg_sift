@@ -490,6 +490,8 @@ compile_agg(TwoPlan *t, Aggref *a)
 			if (g.kind != SAGG_COUNT && g.kind != SAGG_COUNT_DISTINCT)
 				return compile_gen_agg(t, a, &g, arg);
 		}
+		if (g.kind == SAGG_COUNT_DISTINCT)
+			g.dist_fuse_key = sift_two_dist_fuse_key(t, a, g.arg.typid);
 	}
 	t->spec->agg[t->spec->naggs++] = g;
 	return true;

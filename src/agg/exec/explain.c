@@ -82,6 +82,7 @@ exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ex.peak_mem_bytes = sift_agg_group_bytes(st->group);
 		ex.budget_mem_bytes = sift_agg_group_budget(st->group);
 		sift_agg_group_spill_stats(st->group, &ex.spill_count, &ex.spill_bytes);
+		ex.spill_partitions = sift_agg_group_spill_parts(st->group);
 	}
 	sift_agg_explain_groups(st->spec, st->order, ex.spill_count, es);
 	sift_agg_explain_dist_sweep(&st->stats, es);

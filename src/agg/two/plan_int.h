@@ -51,6 +51,7 @@ typedef struct TwoPlan
 	TwoArm	   *arm;
 	SiftAggSpec *spec;			/* the outer aggregate: its columns are the inputs */
 	List	   *inputs;			/* the expression of each input over the columns of the FROM item */
+	List	   *dist_bases;		/* non-volatile base expressions of fusable COUNT(DISTINCT) calls */
 	List	   *scan_tlist;		/* the keys, then the aggregates */
 	List	   *group_exprs;
 	bool		sorted;			/* the groups can leave in the order of the GROUP BY / ORDER BY */
@@ -89,5 +90,7 @@ extern bool sift_two_has_phv(Node *n, void *context);
 extern List *sift_two_labels(const TwoPlan *t);
 /* Align TwoPlan sort spec with ORDER BY when satisfiable from scan_tlist, else drop redundant GROUP BY sort */
 extern void sift_two_plan_sort(TwoPlan *t);
+/* > 0 key identifying conditional COUNT(DISTINCT) calls sharing the same non-volatile integer value expression */
+extern int16 sift_two_dist_fuse_key(TwoPlan *t, const Aggref *a, Oid typid);
 
 #endif							/* SIFT_AGG_TWO_PLAN_INT_H */

@@ -231,13 +231,37 @@ sift_two_fold_arms(TwoState *st, TwoFold *fold)
 	PG_END_TRY();
 }
 
+static void
+two_add_group_stats(const SiftAggGroup *g, SiftAggExplainStats *ex, bool sum_peak)
+{
+	uint64		puts = 0,
+				bytes = 0;
+	uint64		peak;
+
+	if (g == NULL)
+		return;
+	sift_agg_group_spill_stats(g, &puts, &bytes);
+	ex->spill_count += puts;
+	ex->spill_bytes += bytes;
+	ex->spill_partitions += sift_agg_group_spill_parts(g);
+	peak = sift_agg_group_bytes(g);
+	ex->peak_mem_bytes = sum_peak ? ex->peak_mem_bytes + peak : Max(ex->peak_mem_bytes, peak);
+	ex->budget_mem_bytes = Max(ex->budget_mem_bytes, sift_agg_group_budget(g));
+}
+
 void
 sift_two_explain_arms(const TwoState *st, ExplainState *es)
 {
 	SiftAggExplainStats ex = {0};
 
-	if (es->format == EXPLAIN_FORMAT_TEXT)
-		return;
+	two_add_group_stats(st->group, &ex, true);
+	for (int i = 0; i < st->n_arm_groups; i++)
+		two_add_group_stats(st->arm_groups[i], &ex, true);
+	ex.spill_count += st->inner_spill_count;
+	ex.spill_bytes += st->inner_spill_bytes;
+	ex.spill_partitions += st->inner_spill_parts;
+	ex.peak_mem_bytes = Max(ex.peak_mem_bytes, st->inner_peak_bytes);
+	ex.budget_mem_bytes = Max(ex.budget_mem_bytes, st->inner_budget_bytes);
 	foreach_ptr(PlanState, arm, st->arms)
 	{
 		PlanState  *p = arm;
@@ -274,9 +298,30 @@ sift_two_explain_arms(const TwoState *st, ExplainState *es)
 		ex.grans_preagg_net += ist->stats.grans_preagg_net;
 		ex.grans_except_read += ist->stats.grans_except_read;
 		ex.grans_reread += ist->stats.grans_reread;
+		two_add_group_stats(ist->group, &ex, false);
+	}
+	if (es->format == EXPLAIN_FORMAT_TEXT)
+	{
+		if (ex.spill_count > 0 || es->verbose)
+		{
+			StringInfoData buf;
+
+			initStringInfo(&buf);
+			appendStringInfo(&buf, "peak %.1f MB of %.1f MB, " UINT64_FORMAT " %s (%.1f MB)",
+							 (double) ex.peak_mem_bytes / (1024 * 1024),
+							 (double) ex.budget_mem_bytes / (1024 * 1024),
+							 ex.spill_count, ex.spill_count == 1 ? "spill" : "spills",
+							 (double) ex.spill_bytes / (1024 * 1024));
+			if (ex.spill_partitions > 0)
+				appendStringInfo(&buf, ", " UINT64_FORMAT " %s", ex.spill_partitions,
+								 ex.spill_partitions == 1 ? "partition" : "partitions");
+			ExplainPropertyText("I/O and Memory", buf.data, es);
+			pfree(buf.data);
+		}
+		return;
 	}
 	if (ex.grans_scanned + ex.grans_pruned_zone + ex.grans_pruned_skip + ex.grans_pruned_search +
-		ex.grans_pruned_dict + ex.grans_preagg > 0)
+		ex.grans_pruned_dict + ex.grans_preagg + ex.spill_count + ex.peak_mem_bytes + ex.budget_mem_bytes > 0)
 		sift_agg_explain(es, &ex, sift_simd_level_name(sift_cpu.active), 0, 0);
 }
 

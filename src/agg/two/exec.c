@@ -269,6 +269,22 @@ drain_inner_group(TwoState *st, SubqueryScanState *sub, CustomScanState *css, Si
 	}
 }
 
+static void
+two_note_inner_group(TwoState *st, const SiftAggGroup *g)
+{
+	uint64		puts = 0,
+				bytes = 0;
+
+	if (g == NULL)
+		return;
+	sift_agg_group_spill_stats(g, &puts, &bytes);
+	st->inner_spill_count += puts;
+	st->inner_spill_bytes += bytes;
+	st->inner_spill_parts += sift_agg_group_spill_parts(g);
+	st->inner_peak_bytes = Max(st->inner_peak_bytes, sift_agg_group_bytes(g));
+	st->inner_budget_bytes = Max(st->inner_budget_bytes, sift_agg_group_budget(g));
+}
+
 static bool
 run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanState *css, SiftAggState *ist,
 			   const SiftAggSpec *outer_spec, const SiftTwoExtPlan *plan, TwoHash *hash, TwoFold *fold, bool allow_bail)
@@ -320,6 +336,7 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 		}
 		SIFT_PG_END_TRY_QUIET();
 		MemoryContextSwitchTo(old_cx);
+		two_note_inner_group(st, igroup);
 		sift_agg_group_free(igroup);
 		MemoryContextDelete(icx);
 		if (raised != NULL)
@@ -618,6 +635,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 							if (disj)
 								sift_agg_group_free(sift_two_fold_group(afolds[i]));
 						}
+						two_note_inner_group(st, sarms[i].inner_group);
 						sift_agg_group_free(sarms[i].inner_group);
 						MemoryContextDelete(icxs[i]);
 					}
@@ -873,6 +891,11 @@ two_reset(TwoState *st)
 	st->scope_dirty = false;
 	st->streamed = 0;
 	st->stream_parallel_batches = 0;
+	st->inner_peak_bytes = 0;
+	st->inner_budget_bytes = 0;
+	st->inner_spill_count = 0;
+	st->inner_spill_bytes = 0;
+	st->inner_spill_parts = 0;
 	st->ran = false;
 	ResetExprContext(st->fold_cx);
 }

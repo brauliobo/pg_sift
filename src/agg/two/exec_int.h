@@ -43,6 +43,11 @@ typedef struct TwoState
 	int			stored_preagg_arms;
 	int			streamed;
 	uint64		stream_parallel_batches;
+	uint64		inner_peak_bytes;
+	uint64		inner_budget_bytes;
+	uint64		inner_spill_count;
+	uint64		inner_spill_bytes;
+	uint64		inner_spill_parts;
 	bool		scope_served;
 	bool		scope_dirty;
 	bool		ran;

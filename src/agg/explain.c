@@ -891,6 +891,8 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 			resetStringInfo(&t);
 			size_text(&t, st->spill_bytes);
 			xl_item(&l, UINT64_FORMAT " %s (%s)", st->spill_count, st->spill_count == 1 ? "spill" : "spills", t.data);
+			if (st->spill_partitions > 0)
+				xl_item(&l, UINT64_FORMAT " %s", st->spill_partitions, st->spill_partitions == 1 ? "partition" : "partitions");
 		}
 		pfree(t.data);
 	}
@@ -908,6 +910,8 @@ sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *si
 		ExplainPropertyUInteger("Memory Budget", "bytes", st->budget_mem_bytes, es);
 		ExplainPropertyUInteger("Spill Count", NULL, st->spill_count, es);
 		ExplainPropertyUInteger("Spill Bytes", "bytes", st->spill_bytes, es);
+		if (st->spill_partitions > 0)
+			ExplainPropertyUInteger("Spill Partitions", NULL, st->spill_partitions, es);
 	}
 	xl_end(&l);
 	if (sift_explain_wanted(es))

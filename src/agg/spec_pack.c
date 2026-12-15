@@ -89,7 +89,7 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 	for (int j = 0; j < s->naggs; j++)
 	{
 		ints = lappend_int(lappend_int(lappend_int(ints, s->agg[j].kind), (int) s->agg[j].restype), s->agg[j].nxcols);
-		ints = lappend_int(put_col(put_col(ints, &s->agg[j].arg), &s->agg[j].arg2), s->agg[j].fclause);
+		ints = lappend_int(lappend_int(put_col(put_col(ints, &s->agg[j].arg), &s->agg[j].arg2), s->agg[j].fclause), s->agg[j].dist_fuse_key);
 		for (int c = 0; c < s->agg[j].nxcols; c++)
 			ints = put_col(ints, &s->agg[j].xcol[c]);
 	}
@@ -171,6 +171,7 @@ sift_agg_spec_unpack(const List *l, ParamListInfo params)
 		a->arg = take_col(ints, &at);
 		a->arg2 = take_col(ints, &at);
 		a->fclause = list_nth_int(ints, at++);
+		a->dist_fuse_key = (int16) list_nth_int(ints, at++);
 		for (int c = 0; c < a->nxcols; c++)
 			a->xcol[c] = take_col(ints, &at);
 	}

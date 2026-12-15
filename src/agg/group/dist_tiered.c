@@ -36,6 +36,15 @@ row_takes_value(SiftAggGroup *g, AggSet *set, const SiftAggCall *a, const SiftVe
 	return true;
 }
 
+static inline bool
+fused_same_target(const SiftAggCall *a, const SiftAggCall *b)
+{
+	if (sift_agg_col_same(&a->arg, &b->arg))
+		return true;
+	return a->dist_fuse_key > 0 && a->dist_fuse_key == b->dist_fuse_key &&
+		sift_agg_col_class(&a->arg) == sift_agg_col_class(&b->arg);
+}
+
 void
 group_dist_fused_init(SiftAggGroup *g)
 {
@@ -62,7 +71,7 @@ group_dist_fused_init(SiftAggGroup *g)
 		{
 			const SiftAggCall *am = &spec->agg[g->dagg[m]];
 
-			if (g->dfused[m] < 0 && sift_agg_distinct_fusable(am) && sift_agg_col_same(&ai->arg, &am->arg))
+			if (g->dfused[m] < 0 && sift_agg_distinct_fusable(am) && fused_same_target(ai, am))
 			{
 				if (nm == SIFT_FUSED_MAX_ARMS)
 					break;
@@ -90,6 +99,7 @@ group_dist_fused_init(SiftAggGroup *g)
 
 				fg->aggs[a] = j;
 				fg->dslots[a] = (uint32) slot;
+				fg->multi_vec |= a > 0 && !sift_agg_col_same(&spec->agg[fg->aggs[0]].arg, &spec->agg[j].arg);
 				g->dfused[slot] = g->nfused;
 				g->dfused_arm[slot] = a;
 				if (fc == 0)
@@ -522,11 +532,88 @@ group_dist_fused_plain_arms(SiftAggGroup *g, AggSet *set, int f, const SiftVec *
 		fused_flush_tile(g, set, f, &t);
 }
 
+static void
+fused_multi_group(SiftAggGroup *g, AggSet *set, int f, SiftVec *const *argvec, uint16 n)
+{
+	const AggFusedGroup *fg = &g->fused_plan[f];
+	FusedTile	t;
+
+	ensure_fused_arrays(g, set);
+	t.m = 0;
+	for (uint16 k = 0; k < n; k++)
+	{
+		const uint16 r = g->sel[k];
+		uint64		mask = 0;
+		uint64		val = 0;
+
+		for (int a = 0; a < fg->narms; a++)
+		{
+			const int	j = fg->aggs[a];
+			const SiftVec *v = argvec[j];
+
+			if (!group_row_takes(g, &g->spec->agg[j], r) || !is_valid(v, r))
+				continue;
+			if (mask == 0)
+				val = (uint64) sift_vec_int(v, r);
+			mask |= UINT64CONST(1) << a;
+		}
+		if (mask == 0)
+			continue;
+		if (fused_moved(set, f))
+			fused_emit_mask_to_dist(g, set, fg, g->slots[k], val, mask);
+		else
+			fused_tile_push(g, set, f, &t, g->slots[k]->ext_idx, val, mask, k);
+	}
+	if (t.m > 0)
+		fused_flush_tile(g, set, f, &t);
+}
+
+static void
+fused_multi_plain(SiftAggGroup *g, AggSet *set, int f, const SiftBatchSel *bs, SiftVec *const *argvec)
+{
+	const AggFusedGroup *fg = &g->fused_plan[f];
+	FusedTile	t;
+	uint32		r;
+
+	ensure_fused_arrays(g, set);
+	t.m = 0;
+	AGG_FOR_EACH_ROW(bs->mask, bs->n_raw, r)
+	{
+		uint64		mask = 0;
+		uint64		val = 0;
+
+		for (int a = 0; a < fg->narms; a++)
+		{
+			const int	j = fg->aggs[a];
+			const SiftVec *v = argvec[j];
+
+			if (!group_row_takes(g, &g->spec->agg[j], (uint16) r) || !is_valid(v, (uint16) r))
+				continue;
+			if (mask == 0)
+				val = (uint64) sift_vec_int(v, (uint16) r);
+			mask |= UINT64CONST(1) << a;
+		}
+		if (mask == 0)
+			continue;
+		if (fused_moved(set, f))
+			fused_emit_mask_to_dist(g, set, fg, NULL, val, mask);
+		else
+			fused_tile_push(g, set, f, &t, 0, val, mask, (uint16) r);
+	}
+	if (t.m > 0)
+		fused_flush_tile(g, set, f, &t);
+}
+
 void
 group_dist_fused_group(SiftAggGroup *g, AggSet *set, int f, SiftVec *const *argvec, uint16 n)
 {
 	const AggFusedGroup *fg = &g->fused_plan[f];
 
+	if (fg->multi_vec)
+	{
+		fused_multi_group(g, set, f, argvec, n);
+		return;
+	}
 	group_dist_fused_group_arms(g, set, f, argvec[fg->aggs[0]], (g->filters_active && fg->fclause_mask != 0) ? UINT64_MAX : fg->unfiltered_mask, n);
 }
 
@@ -536,6 +623,11 @@ group_dist_fused_plain(SiftAggGroup *g, AggSet *set, int f, const SiftBatchSel *
 	const AggFusedGroup *fg = &g->fused_plan[f];
 	const uint64 *frows = (g->nfilters > 0 && fg->fclause_mask != 0) ? sift_fmasks_rows(g->fmasks) : NULL;
 
+	if (fg->multi_vec)
+	{
+		fused_multi_plain(g, set, f, bs, argvec);
+		return;
+	}
 	group_dist_fused_plain_arms(g, set, f, argvec[fg->aggs[0]], frows != NULL ? UINT64_MAX : fg->unfiltered_mask, bs, frows);
 }
 
