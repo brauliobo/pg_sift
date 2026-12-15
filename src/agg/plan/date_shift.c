@@ -263,7 +263,7 @@ date_in_range_or(Node *base, int32 lo, int32 hi, Node *qual, List *rtable)
 		return true;
 	if (IsA(qual, List))
 	{
-		foreach_node(Node, item, (List *) qual)
+		foreach_ptr(Node, item, (List *) qual)
 			if (date_in_range_or(base, lo, hi, item, rtable))
 				return true;
 		return false;
@@ -274,7 +274,7 @@ date_in_range_or(Node *base, int32 lo, int32 hi, Node *qual, List *rtable)
 
 		if (bo->args == NIL)
 			return false;
-		foreach_node(Node, arg, bo->args)
+		foreach_ptr(Node, arg, bo->args)
 			if (!date_in_range_or(base, lo, hi, arg, rtable))
 				return false;
 		return true;

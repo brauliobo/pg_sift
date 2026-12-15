@@ -395,7 +395,7 @@ post_srf_whole_reader(const Query *q, Query *f, Index rti, bool whole, bool grou
 	}
 	if (bms_is_empty(srf_rtis))
 		return false;
-	foreach_node(Node, cond, rconds)
+	foreach_ptr(Node, cond, rconds)
 	{
 		Bitmapset  *atts = NULL;
 		Bitmapset  *bvars = NULL;
