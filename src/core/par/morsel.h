@@ -40,6 +40,7 @@ typedef struct SiftMorsel
 	uint32		part;
 	uint32		first;			/* the first granule of the run, within the part */
 	uint32		n;
+	bool		stolen;			/* true when claimed from another participant's lane */
 } SiftMorsel;
 
 /* the lanes of a queue: the most that the participants are spread over */
@@ -75,6 +76,25 @@ StaticAssertDecl(sizeof(SiftMorselLane) == PG_CACHE_LINE_SIZE && offsetof(SiftMo
 extern Size sift_morsel_size(uint32 n_parts);
 /* Fills q (sift_morsel_size(n_parts) bytes) for the parts with granules[p] granules, shared by n_participants participants */
 extern void sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants);
+/* Like sift_morsel_init, but partitions lanes by cumulative estimated work instead of raw granule count (work == NULL: uniform per granule) */
+extern void sift_morsel_init_weighted(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, const uint64 *work, uint32 n_participants);
+/* Re-partitions q's lanes using explicit monotonic end offsets lane_ends[0 .. q->n_lanes - 1] (last equals q->total) */
+extern void sift_morsel_set_lanes(SiftMorselQueue *q, const uint32 *lane_ends);
+
+typedef struct SiftMorselLanePlan
+{
+	uint32		n_lanes;
+	uint32		total;
+	uint64		total_work;
+	uint32		cum_g;
+	uint64		cum_w;
+	uint32		next_lane;		/* next lane boundary to place: 1 .. n_lanes - 1 */
+	uint32		ends[SIFT_MORSEL_LANES];
+} SiftMorselLanePlan;
+
+extern void sift_morsel_lane_plan_init(SiftMorselLanePlan *p, uint32 n_lanes, uint32 total, uint64 total_work);
+extern void sift_morsel_lane_plan_add(SiftMorselLanePlan *p, uint32 ngranules, uint64 work);
+extern void sift_morsel_lane_plan_finish(SiftMorselLanePlan *p, SiftMorselQueue *q);
 /* The next run of granules for the participant (0 .. n_participants - 1), false when the list is consumed */
 extern bool sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m);
 /* The bound shared by a Top-N tournament: 0 until a participant has K rows; sift_morsel_theta_raise keeps the larger of the stored and the given bits */

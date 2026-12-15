@@ -446,6 +446,42 @@ units_share(SiftAggParNode *pn, SiftAggParDsmHdr *h)
 	return true;
 }
 
+static void
+rebalance_morsels(const SiftAggParNode *pn, SiftAggParDsmHdr *h)
+{
+	SiftMorselQueue *q = sift_agg_par_morsels(h);
+
+	if (pn->alone || q->n_lanes <= 1 || q->total == 0)
+		return;
+	if (h->streamed)
+	{
+		sift_agg_par_stream_rebalance(h, q);
+		return;
+	}
+	{
+		SiftMorselLanePlan plan;
+		uint64		total_work = 0;
+
+		for (uint32 i = 0; i < pn->plan.nrefs; i++)
+		{
+			const SiftParPartHdr *ref = sift_par_ref(pn->plan.refs, pn->plan.ref_bytes, i);
+
+			if (ref->ngranules > 0)
+				total_work += ref->est_work > 0 ? ref->est_work : (uint64) ref->ngranules;
+		}
+		if (total_work == 0)
+			return;
+		sift_morsel_lane_plan_init(&plan, q->n_lanes, q->total, total_work);
+		for (uint32 i = 0; i < pn->plan.nrefs; i++)
+		{
+			const SiftParPartHdr *ref = sift_par_ref(pn->plan.refs, pn->plan.ref_bytes, i);
+
+			sift_morsel_lane_plan_add(&plan, ref->ngranules, ref->est_work);
+		}
+		sift_morsel_lane_plan_finish(&plan, q);
+	}
+}
+
 void
 sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *chunk)
 {
@@ -454,6 +490,7 @@ sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *ch
 
 	pfree(granules);
 	(void) units_share(pn, h);
+	rebalance_morsels(pn, h);
 	pn->hdr = h;
 	pn->owner.launch = pcxt;
 	if (pn->star != NULL)
@@ -518,6 +555,7 @@ sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *
 		granules = granules_of(pn);
 		sift_agg_par_dsm_reinit(pn->hdr, granules);
 		pfree(granules);
+		rebalance_morsels(pn, pn->hdr);
 		if (pn->star != NULL && !reuse)
 			lookup_share(pn, pcxt, pn->hdr, lookup_bytes);
 		else
@@ -617,7 +655,8 @@ scan_reserved_rows(SiftAggParNode *pn, SiftAggRows *rows, SiftAggScanStats *stat
 			sift_agg_rows_source(rows, k);
 			ops->morsel(scan[k], NULL, ref, unit.first, unit.n);
 		}
-		work->morsels_stolen++;
+		if (m.stolen)
+			work->morsels_stolen++;
 	}
 	for (int k = 0; k < pn->nsources; k++)
 		if (scan[k] != NULL)

@@ -15,6 +15,7 @@ typedef struct Units
 	SiftSpoolRef cdview;
 	Size		width;
 	uint64		nrefs;
+	uint64		total_work;
 	char		arena[FLEXIBLE_ARRAY_MEMBER];
 } Units;
 
@@ -82,6 +83,7 @@ write_page(void *arg, const SiftParPlan *page)
 		sift_spool_write(w->refs, ref + 1, page->ref_bytes - sizeof(h));
 		u->width = page->ref_bytes;
 		u->all.ngranules += h.ngranules;
+		u->total_work += h.est_work > 0 ? h.est_work : (uint64) h.ngranules;
 		u->nrefs++;
 	}
 }
@@ -148,6 +150,31 @@ sift_agg_par_stream_units(SiftAggParNode *pn, Size budget)
 	u->dead = sift_spool_export(w.dead);
 	u->cdview = sift_spool_export(w.cdview);
 	return u->all.ngranules;
+}
+
+void
+sift_agg_par_stream_rebalance(SiftAggParDsmHdr *h, SiftMorselQueue *q)
+{
+	Units	   *u = (Units *) ((char *) h + h->parts_off);
+	SiftSpoolArena *arena = (SiftSpoolArena *) u->arena;
+	SiftSpool  *refs;
+	SiftMorselLanePlan plan;
+	const uint64 stride = sizeof(uint64) + u->width;
+
+	if (!h->streamed || u->nrefs <= 1 || u->total_work == 0 || q->n_lanes <= 1)
+		return;
+	refs = sift_spool_open(arena, &u->files, "refs", u->refs);
+	sift_morsel_lane_plan_init(&plan, q->n_lanes, q->total, u->total_work);
+	for (uint64 i = 0; i < u->nrefs; i++)
+	{
+		SiftParPartHdr hdr;
+
+		sift_spool_seek(refs, i * stride + sizeof(uint64));
+		sift_spool_read(refs, &hdr, sizeof(hdr));
+		sift_morsel_lane_plan_add(&plan, hdr.ngranules, hdr.est_work);
+	}
+	sift_spool_close(refs);
+	sift_morsel_lane_plan_finish(&plan, q);
 }
 
 SiftAggParReader *

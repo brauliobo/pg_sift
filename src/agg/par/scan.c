@@ -217,7 +217,8 @@ sift_agg_par_scan(SiftAggParRun *r, void (*relief) (void *r))
 		if (pg_atomic_read_u32(&r->hdr->aborted) != 0)
 			return;
 		r->eng->scan_morsel(r->local, &m, &r->stats);
-		r->stats.morsels_stolen++;
+		if (m.stolen)
+			r->stats.morsels_stolen++;
 #ifdef SIFT_TESTING
 		if (sift_test_phase_gate)
 			elog(LOG, "ADMIT %d %d claim start=%u n=%u", sift_test_phase_gate, MyProcPid, mq->part_start[m.part] + m.first, m.n);

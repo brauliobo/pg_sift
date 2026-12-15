@@ -19,9 +19,92 @@ sift_morsel_size(uint32 n_parts)
 }
 
 void
-sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants)
+sift_morsel_set_lanes(SiftMorselQueue *q, const uint32 *lane_ends)
+{
+	uint32		mask = 0;
+	uint32		lo = 0;
+
+	for (uint32 l = 0; l < q->n_lanes; l++)
+	{
+		const uint32 hi = l + 1 == q->n_lanes ? q->total : Min(Max(lane_ends[l], lo), q->total);
+
+		pg_atomic_init_u32(&q->lanes[l].cursor, lo);
+		q->lanes[l].end = hi;
+		if (lo < hi)
+			mask |= UINT32_C(1) << l;
+		lo = hi;
+	}
+	pg_atomic_init_u32(&q->active_mask, mask);
+	pg_atomic_init_u32(&q->steal_hint, 0);
+}
+
+void
+sift_morsel_lane_plan_init(SiftMorselLanePlan *p, uint32 n_lanes, uint32 total, uint64 total_work)
+{
+	Assert(n_lanes >= 1 && n_lanes <= SIFT_MORSEL_LANES);
+	memset(p, 0, sizeof(*p));
+	p->n_lanes = n_lanes;
+	p->total = total;
+	p->total_work = total_work;
+	p->next_lane = 1;
+}
+
+void
+sift_morsel_lane_plan_add(SiftMorselLanePlan *p, uint32 ngranules, uint64 work)
+{
+	const uint64 w = ngranules == 0 ? 0 : (work > 0 ? work : (uint64) ngranules);
+
+	if (ngranules == 0 || p->total_work == 0)
+		return;
+	while (p->next_lane < p->n_lanes)
+	{
+		const uint64 target = (uint64) ((double) p->total_work * (double) p->next_lane / (double) p->n_lanes);
+
+		if (p->cum_w + w < target)
+			break;
+		{
+			const uint64 rem = target > p->cum_w ? target - p->cum_w : 0;
+			const uint32 off = w > 0 ? (uint32) ((double) rem / (double) w * (double) ngranules + 0.5) : 0;
+			uint32		pos = p->cum_g + Min(off, ngranules);
+			const uint32 prev = p->next_lane > 1 ? p->ends[p->next_lane - 2] : 0;
+
+			if (pos < prev)
+				pos = prev;
+			if (pos > p->total)
+				pos = p->total;
+			p->ends[p->next_lane - 1] = pos;
+			p->next_lane++;
+		}
+	}
+	p->cum_g += ngranules;
+	p->cum_w += w;
+}
+
+void
+sift_morsel_lane_plan_finish(SiftMorselLanePlan *p, SiftMorselQueue *q)
+{
+	if (p->total_work == 0)
+	{
+		for (uint32 l = 0; l < p->n_lanes; l++)
+			p->ends[l] = (uint32) ((uint64) p->total * (l + 1) / p->n_lanes);
+	}
+	else
+	{
+		while (p->next_lane < p->n_lanes)
+		{
+			p->ends[p->next_lane - 1] = p->total;
+			p->next_lane++;
+		}
+		p->ends[p->n_lanes - 1] = p->total;
+	}
+	sift_morsel_set_lanes(q, p->ends);
+}
+
+void
+sift_morsel_init_weighted(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, const uint64 *work, uint32 n_participants)
 {
 	uint64		total = 0;
+	uint64		total_work = 0;
 
 	Assert(n_participants >= 1);
 	for (uint32 p = 0; p < n_parts; p++)
@@ -31,6 +114,8 @@ sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uin
 		if (total > UINT32_MAX)
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("too many granules in one parallel scan"),
 							errdetail("A parallel scan holds at most %u granules.", UINT32_MAX), errhint("Scan fewer parts at once.")));
+		if (work != NULL && granules[p] > 0)
+			total_work += work[p] > 0 ? work[p] : (uint64) granules[p];
 	}
 	q->part_start[n_parts] = (uint32) total;
 	q->total = (uint32) total;
@@ -38,22 +123,29 @@ sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uin
 	q->n_participants = n_participants;
 	q->n_lanes = Min(n_participants, SIFT_MORSEL_LANES);
 	sift_bound_init(&q->topn_theta, 0);
+	if (work != NULL && total_work > 0 && q->n_lanes > 1)
 	{
-		uint32		mask = 0;
+		SiftMorselLanePlan plan;
+
+		sift_morsel_lane_plan_init(&plan, q->n_lanes, (uint32) total, total_work);
+		for (uint32 p = 0; p < n_parts; p++)
+			sift_morsel_lane_plan_add(&plan, granules[p], work[p]);
+		sift_morsel_lane_plan_finish(&plan, q);
+	}
+	else
+	{
+		uint32		ends[SIFT_MORSEL_LANES];
 
 		for (uint32 l = 0; l < q->n_lanes; l++)
-		{
-			const uint32 lo = (uint32) (total * l / q->n_lanes);
-			const uint32 hi = (uint32) (total * (l + 1) / q->n_lanes);
-
-			pg_atomic_init_u32(&q->lanes[l].cursor, lo);
-			q->lanes[l].end = hi;
-			if (lo < hi)
-				mask |= UINT32_C(1) << l;
-		}
-		pg_atomic_init_u32(&q->active_mask, mask);
-		pg_atomic_init_u32(&q->steal_hint, 0);
+			ends[l] = (uint32) (total * (l + 1) / q->n_lanes);
+		sift_morsel_set_lanes(q, ends);
 	}
+}
+
+void
+sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants)
+{
+	sift_morsel_init_weighted(q, n_parts, granules, NULL, n_participants);
 }
 
 uint32
@@ -121,7 +213,10 @@ sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m)
 	if ((pg_atomic_read_u32(&q->active_mask) & (UINT32_C(1) << own)) != 0)
 	{
 		if (lane_claim(q, &q->lanes[own], sharers, m))
+		{
+			m->stolen = false;
 			return true;
+		}
 		lane_mark_empty(q, own);
 	}
 	for (;;)
@@ -143,7 +238,10 @@ sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m)
 			pg_atomic_write_u32(&q->steal_hint, target);
 		}
 		if (lane_claim(q, &q->lanes[target], q->n_participants, m))
+		{
+			m->stolen = true;
 			return true;
+		}
 		lane_mark_empty(q, target);
 		pg_atomic_write_u32(&q->steal_hint, (target + 1) % q->n_lanes);
 	}

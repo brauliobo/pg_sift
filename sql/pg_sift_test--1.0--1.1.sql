@@ -476,3 +476,8 @@ CREATE FUNCTION sift._test_f2_preagg_storage_breakdown(index regclass, OUT sec_t
 	OUT total_rows int8, OUT version int4, OUT compressed bool, OUT stored_bytes int8, OUT raw_bytes int8,
 	OUT header_bytes int8, OUT cell_bytes int8, OUT dist_bytes int8) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_f2_preagg_storage_breakdown' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_morsel_weighted(workers int4, granules int4[], weights int8[],
+	OUT launched int4, OUT total_granules int8, OUT wrong_visits int8, OUT local_claims int8,
+	OUT stolen_claims int8, OUT min_lane_work int8, OUT max_lane_work int8, OUT first_lane_granules int4)
+	RETURNS record
+	AS 'MODULE_PATHNAME', 'sift_test_morsel_weighted' LANGUAGE C STRICT;

@@ -21,6 +21,7 @@ typedef struct SiftAggParReader SiftAggParReader;
 extern Size sift_agg_par_leader_bytes(SiftAggParNode *pn);
 extern Size sift_agg_par_stream_size(void);
 extern uint64 sift_agg_par_stream_units(SiftAggParNode *pn, Size budget);
+extern void sift_agg_par_stream_rebalance(SiftAggParDsmHdr *h, SiftMorselQueue *q);
 extern SiftAggParReader *sift_agg_par_reader(SiftAggParDsmHdr *h);
 extern void sift_agg_par_reader_close(SiftAggParReader *r);
 extern void sift_agg_par_begin_unit(SiftAggParDsmHdr *h, SiftAggParReader *r, const SiftStoreParOps *ops, SiftAggScan *scan, uint32 child);

@@ -56,9 +56,10 @@ typedef struct SiftParPartHdr
 	uint32		ngranules;
 	uint16		flags;
 	uint16		child_idx;
+	uint64		est_work;		/* estimated work across ngranules (0 = uniform, 1 per granule) */
 } SiftParPartHdr;
 
-StaticAssertDecl(sizeof(SiftParPartHdr) == 8, "the scheduling header is eight bytes");
+StaticAssertDecl(sizeof(SiftParPartHdr) == 16, "the scheduling header is sixteen bytes");
 
 typedef void *(*SiftParCdViewRead) (void *arg, uint32 off, MemoryContext mcxt);
 

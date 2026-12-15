@@ -137,8 +137,7 @@ static AttrNumber qual_heap_attno(const SiftAggSpec *spec, const Var *v)
 	return v->varno == INDEX_VAR ? spec_heap_attno(spec, v->varattno) : v->varattno;
 }
 
-static bool
-is_key_column(const SiftAggSpec *spec, AttrNumber heap_attno)
+static bool is_key_column(const SiftAggSpec *spec, AttrNumber heap_attno)
 {
 	for (int i = 0; i < spec->nkeys; i++)
 		if (heap_attno > 0 && spec->key[i].derive == 0 && spec_heap_attno(spec, spec->key[i].attno) == heap_attno)
@@ -147,8 +146,7 @@ is_key_column(const SiftAggSpec *spec, AttrNumber heap_attno)
 }
 
 /* what a row is tested by before the aggregate sees it: the quals of the scan keys and the ones that run over the batch */
-static List *
-quals_of(const SiftAggSpec *spec)
+static List *quals_of(const SiftAggSpec *spec)
 {
 	return list_concat_copy(spec->indexqual, spec->vqual);
 }
@@ -173,8 +171,7 @@ static double text_qual_ns(const SiftAggSpec *spec, double groups)
 }
 
 /* the index of the spec among those of the relation; NULL for a table, or the partitions of one */
-static const IndexOptInfo *
-spec_index(const RelOptInfo *rel, const SiftAggSpec *spec)
+static const IndexOptInfo *spec_index(const RelOptInfo *rel, const SiftAggSpec *spec)
 {
 	if (!spec->is_table && spec->nparts == 0)
 		foreach_ptr(IndexOptInfo, ix, rel->indexlist)
@@ -213,8 +210,7 @@ read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double gr
 	return Max(rel->rows, price.rows_in_units);
 }
 
-double
-sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	double		per_granule;
 
@@ -225,8 +221,7 @@ sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spe
  * Free launches budget workers by model granules. When pruning removes units and one source granule exceeds a worker's model share,
  * the indivisible source granules left after pruning limit how many participants can help.
  */
-static double
-granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+static double granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	double		per_granule;
 	const double rows = read_rows(root, rel, spec, groups, &per_granule, true, NULL);
@@ -240,8 +235,7 @@ granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spe
 }
 
 /* The distinct values of a key column in the statistics of the table: 0 when it has none */
-static double
-key_distinct(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggCol *c)
+static double key_distinct(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, const SiftAggCol *c)
 {
 	const AttrNumber attno = spec_heap_attno(spec, c->attno);
 	HeapTuple	tup;
@@ -258,8 +252,7 @@ key_distinct(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 }
 
 /* the (group, value) pairs the WITHIN GROUP aggregates hand over: at most a pair a row, at most the distinct values of the argument in each group */
-static double
-osa_pairs(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double rows, double groups)
+static double osa_pairs(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double rows, double groups)
 {
 	double		pairs = 0.0;
 
@@ -274,8 +267,7 @@ osa_pairs(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 }
 
 /* a text key of more values than a dictionary holds is compared as a string in the table; one of fewer is a code */
-static double
-cold_ns(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec)
+static double cold_ns(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec)
 {
 	for (int i = 0; i < spec->nkeys; i++)
 	{
@@ -308,8 +300,7 @@ static double unnest_rows(const SiftAggSpec *spec, double fact_rows)
 	return fact_rows * per_row;
 }
 
-static double
-unnest_reread_rows(const SiftAggSpec *spec, double fact_rows)
+static double unnest_reread_rows(const SiftAggSpec *spec, double fact_rows)
 {
 	const SiftAggExt *x = spec->ext;
 	const SiftCardStatsView *v;
@@ -332,8 +323,7 @@ unnest_reread_rows(const SiftAggSpec *spec, double fact_rows)
 	return Min(rows, fact_rows);
 }
 
-static double
-ext_ms(const SiftAggSpec *spec, double fact_rows, double pair_rows, double reread_scale)
+static double ext_ms(const SiftAggSpec *spec, double fact_rows, double pair_rows, double reread_scale)
 {
 	const SiftAggExt *x = spec->ext;
 	double		ns = 0.0;
@@ -354,8 +344,7 @@ ext_ms(const SiftAggSpec *spec, double fact_rows, double pair_rows, double rerea
 	return pair_rows * ns / 1e6 + reread_ms;
 }
 
-static double
-scan_ms(const SiftAggSpec *spec, double tuples, double fact_rows, double groups, double reread_scale)
+static double scan_ms(const SiftAggSpec *spec, double tuples, double fact_rows, double groups, double reread_scale)
 {
 	const double text_key_ns = groups <= SIFT_DICT_MAX_VALUES ? PAR_DICT_KEY_NS : PAR_TEXT_KEY_NS;
 	const double pair_rows = unnest_rows(spec, fact_rows);
@@ -391,13 +380,24 @@ static double parallel_ms(const CostPick *c, int nworkers)
 	return launch + c->scan_ms / (1.0 + SIFT_PAR_EFFICIENCY * nworkers) + hand_over + c->pairs * PAR_PAIR_NS / 1e6;
 }
 
-static int
-pick_workers(void *arg, int max_by_granules)
+static int pick_workers(void *arg, int max_by_granules)
 {
 	CostPick   *c = arg;
-	const double par = parallel_ms(c, max_by_granules);
+	const int	cap = Min(max_by_granules, SIFT_RADIX_MAX_WORKERS - 1);
+	double		best_ms = c->serial_ms * PAR_MIN_GAIN;
+	int			best_w = 0;
 
-	return par >= c->serial_ms * PAR_MIN_GAIN ? 0 : max_by_granules;
+	for (int w = 1; w <= cap; w++)
+	{
+		const double par = parallel_ms(c, w);
+
+		if (par < best_ms)
+		{
+			best_ms = par;
+			best_w = w;
+		}
+	}
+	return best_w;
 }
 
 /* The cost of the parallel path: the serial cost of what the participants share scaled by the time of the workers, and the reads of the lookup tables; a forced one

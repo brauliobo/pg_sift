@@ -49,6 +49,7 @@ add_part_units(SiftStoreScan *s, UnitList *u, const SiftPartitionEntry *e, const
 	{
 		ref.g_base = spans.items[i][0];
 		ref.hdr.ngranules = spans.items[i][1] - spans.items[i][0];
+		ref.hdr.est_work = sift_par_part_est_work(&ref.desc, ref.hdr.ngranules);
 		if (u->stream != NULL)
 			sift_f2_stream_ref(u->stream, &ref);
 		else

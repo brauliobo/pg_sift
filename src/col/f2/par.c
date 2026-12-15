@@ -230,6 +230,7 @@ plan_span(PlanBuild *b, SiftParPartRef *ref, const SiftScopeRouter *router, uint
 	{
 		ref->g_base = first;
 		ref->hdr.ngranules = end - first;
+		ref->hdr.est_work = sift_par_part_est_work(&ref->desc, ref->hdr.ngranules);
 		plan_add(b, ref);
 		return;
 	}
@@ -246,6 +247,7 @@ plan_span(PlanBuild *b, SiftParPartRef *ref, const SiftScopeRouter *router, uint
 			;
 		ref->g_base = first;
 		ref->hdr.ngranules = next - first;
+		ref->hdr.est_work = sift_par_part_est_work(&ref->desc, ref->hdr.ngranules);
 		plan_add(b, ref);
 		first = next;
 	}
