@@ -699,7 +699,7 @@ global_merge(Relation index, const SiftPreaggIndexSpec *spec, SiftDerivedBuild *
 				}
 				const SiftSecDirEntry *sec = sift_part_section(parts[i], SEC_PREAGG);
 
-				if (sec && (sec->flags & SIFT_SEC_FLAG_COMPRESSED))
+				if (sec && (sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)))
 				{
 					charge += sift_part_decoded_size(index, parts[i], sec);
 					if (charge > limit)

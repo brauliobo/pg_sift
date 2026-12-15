@@ -98,6 +98,11 @@ TESTS += col/f2/stream_tranche
 AUTOSTUB += col/f2/stream_tranche
 XFLAGS_col/f2/stream_tranche = $(XFLAGS_BASE) -I$(B)/gen
 LIB_col/f2/stream_tranche = col/f2/build/stream_aux.c col/f2/build/stream_finish.c col/f2/build/par.c col/f2/build/stage.c col/f2/key/marks.c col/f2/key/enc.c col/f2/batch.c col/f2/rowbuf/rowbuf.c col/f2/rowbuf/reorder.c col/f2/rowbuf/sort.c core/range.c
+
+TESTS += col/f2/f24_blocked_wide_rowpack
+AUTOSTUB += col/f2/f24_blocked_wide_rowpack
+XFLAGS_col/f2/f24_blocked_wide_rowpack = $(XFLAGS_BASE)
+LIB_col/f2/f24_blocked_wide_rowpack = col/compress.c core/par/arena.c
 $(B)/col/f2/stream_tranche.o: $(B)/gen/core/code_id.h
 
 TESTS += col/f2/hybrid_join

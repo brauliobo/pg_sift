@@ -304,6 +304,7 @@ typedef struct SiftSecDecoded
 {
 	const char *data;
 	uint64		len;
+	SiftSecBlockDir *blk_dir;
 } SiftSecDecoded;
 
 static char *
@@ -314,22 +315,52 @@ read_compressed_section(Relation rel, const SiftPart *part, const SiftSecDirEntr
 	return read_stored_section(rel, part, sec);
 }
 
-static const SiftSecDecoded *
-decoded_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+static SiftSecDecoded *
+decoded_slot(const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext *cx_out)
 {
 	MemoryContext cx = GetMemoryChunkContext(part->extents);
 	SiftSecDecoded *decoded = part->decoded;
-	SiftSecDecoded *entry;
 
 	if (decoded == NULL)
 		((SiftPart *) part)->decoded = decoded = MemoryContextAllocZero(cx, part->hdr.nsec * sizeof(*decoded));
-	entry = &decoded[sec - part->secdir];
+	if (cx_out != NULL)
+		*cx_out = cx;
+	return &decoded[sec - part->secdir];
+}
+
+static SiftSecBlockDir *
+blocked_dir(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	MemoryContext cx;
+	SiftSecDecoded *entry = decoded_slot(part, sec, &cx);
+
+	if (entry->blk_dir == NULL)
+		entry->blk_dir = sift_part_blocked_dir_open(rel, part, sec, cx);
+	return entry->blk_dir;
+}
+
+static const SiftSecDecoded *
+decoded_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	MemoryContext cx;
+	SiftSecDecoded *entry = decoded_slot(part, sec, &cx);
+
 	if (entry->data == NULL)
 	{
-		char *stored = read_compressed_section(rel, part, sec);
+		if (sec->flags & SIFT_SEC_FLAG_BLOCKED)
+		{
+			SiftSecBlockDir *dir = entry->blk_dir != NULL ? entry->blk_dir :
+				(entry->blk_dir = sift_part_blocked_dir_open(rel, part, sec, cx));
 
-		entry->data = sift_part_decompress_section(rel, part, sec, stored, cx, &entry->len);
-		pfree(stored);
+			entry->data = sift_part_blocked_decompress_all(rel, part, sec, dir, cx, &entry->len);
+		}
+		else
+		{
+			char	   *stored = read_compressed_section(rel, part, sec);
+
+			entry->data = sift_part_decompress_section(rel, part, sec, stored, cx, &entry->len);
+			pfree(stored);
+		}
 	}
 	return entry;
 }
@@ -337,6 +368,8 @@ decoded_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 uint64
 sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 {
+	if (sec->flags & SIFT_SEC_FLAG_BLOCKED)
+		return sift_part_blocked_dir_raw_len(blocked_dir(rel, part, sec));
 	return sec->flags & SIFT_SEC_FLAG_COMPRESSED ? decoded_section(rel, part, sec)->len : sec->len;
 }
 
@@ -347,7 +380,7 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 
 	if (sec == NULL)
 		return NULL;
-	if (sec->flags & SIFT_SEC_FLAG_COMPRESSED)
+	if (sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED))
 	{
 		const SiftSecDecoded *entry = decoded_section(rel, part, sec);
 
@@ -361,7 +394,7 @@ sift_part_read_section(Relation rel, const SiftPart *part, uint16 tag, uint64 *l
 const void *
 sift_part_view_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
 {
-	if (sec->flags & SIFT_SEC_FLAG_COMPRESSED)
+	if (sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED))
 		return decoded_section(rel, part, sec)->data;
 	return read_stored_section(rel, part, sec);
 }
@@ -369,6 +402,11 @@ sift_part_view_section(Relation rel, const SiftPart *part, const SiftSecDirEntry
 void
 sift_part_read_section_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 len, void *dst)
 {
+	if (sec->flags & SIFT_SEC_FLAG_BLOCKED)
+	{
+		sift_part_read_section_bytes(rel, part, sec, 0, len, dst);
+		return;
+	}
 	if ((sec->flags & SIFT_SEC_FLAG_COMPRESSED) &&
 		(part->decoded == NULL || part->decoded[sec - part->secdir].data == NULL))
 	{
@@ -384,18 +422,35 @@ sift_part_read_section_prefix(Relation rel, const SiftPart *part, const SiftSecD
 void
 sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
 {
-	const SiftSecDecoded *entry = sec->flags & SIFT_SEC_FLAG_COMPRESSED ? decoded_section(rel, part, sec) : NULL;
-	const uint64 size = entry != NULL ? entry->len : sec->len;
+	if (sec->flags & SIFT_SEC_FLAG_BLOCKED)
+	{
+		if (part->decoded != NULL && part->decoded[sec - part->secdir].data != NULL)
+		{
+			const SiftSecDecoded *entry = &part->decoded[sec - part->secdir];
 
-	if (!sift_range_within(off, len, size))
-		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A read of %llu bytes at %llu is past the %llu bytes of section 0x%04x.", (unsigned long long) len, (unsigned long long) off,
-						 (unsigned long long) size, sec->tag);
-	if (entry != NULL)
-		memcpy(dst, entry->data + off, len);
-	else if (sec->flags & SIFT_SEC_FLAG_INLINE)
-		memcpy(dst, part->inline_payload + sec->off + off, len);
-	else
-		sift_part_read_bytes(rel, part, sec->off + off, len, dst);
+			if (!sift_range_within(off, len, entry->len))
+				SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A read of %llu bytes at %llu is past the %llu bytes of section 0x%04x.", (unsigned long long) len, (unsigned long long) off,
+								 (unsigned long long) entry->len, sec->tag);
+			memcpy(dst, entry->data + off, len);
+			return;
+		}
+		sift_part_blocked_read_slice(rel, part, sec, blocked_dir(rel, part, sec), off, len, dst);
+		return;
+	}
+	{
+		const SiftSecDecoded *entry = sec->flags & SIFT_SEC_FLAG_COMPRESSED ? decoded_section(rel, part, sec) : NULL;
+		const uint64 size = entry != NULL ? entry->len : sec->len;
+
+		if (!sift_range_within(off, len, size))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A read of %llu bytes at %llu is past the %llu bytes of section 0x%04x.", (unsigned long long) len, (unsigned long long) off,
+							 (unsigned long long) size, sec->tag);
+		if (entry != NULL)
+			memcpy(dst, entry->data + off, len);
+		else if (sec->flags & SIFT_SEC_FLAG_INLINE)
+			memcpy(dst, part->inline_payload + sec->off + off, len);
+		else
+			sift_part_read_bytes(rel, part, sec->off + off, len, dst);
+	}
 }
 
 void *

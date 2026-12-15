@@ -120,7 +120,7 @@ row_pack_case(Case *c)
 	const uint32 width = m == 2 ? 64 : 8;
 	const uint32 rowlen = 8 + 1 + 2 + width;
 	StringInfoData s;
-	SiftRowPackHdr hdr = {SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_VER, 0, 1, SIFT_ROW_PACK_ROWS, 1, 1, sizeof(SiftRowPackHdr) + sizeof(SiftRowPackCol), 0};
+	SiftRowPackHdr hdr = {SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_VER_V1, 0, 1, SIFT_ROW_PACK_ROWS, 1, 1, sizeof(SiftRowPackHdr) + sizeof(SiftRowPackCol), 0};
 	SiftRowPackCol col = {.kind = m < 4 ? kinds[m] : SIFT_CELL_INT,.width = m < 4 ? widths[m] : 8};
 	SiftRowPackBlockEntry e = {.nrows = 1,.codec_flags = SIFT_RPACK_CODEC_RAW};
 	uint32		off[2] = {8, 8 + rowlen};

@@ -1,5 +1,8 @@
 #include "core/host.h"
 
+#include "miscadmin.h"
+#include "port/pg_crc32c.h"
+
 #include "col/codec/codec.h"
 #include "col/compress.h"
 #include "col/f2/part/format.h"
@@ -16,10 +19,127 @@ typedef struct SiftSecCompression
 
 StaticAssertDecl(sizeof(SiftSecCompression) == 16, "SiftSecCompression must be 16 bytes");
 
-MemoryContext
-sift_part_compress_sections(SiftSecInput *secs, int nsec)
+struct SiftSecBlockDir
 {
-	const int alg = sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
+	MemoryContext cx;
+	SiftSecBlockHdr hdr;
+	SiftSecBlockDesc *descs;
+	uint32		cached_blk;
+	char	   *cached_data;
+};
+
+#ifdef SIFT_TESTING
+static SiftBlockedSecStats blocked_stats;
+
+const SiftBlockedSecStats *
+sift_blocked_sec_stats(void)
+{
+	return &blocked_stats;
+}
+
+void
+sift_blocked_sec_stats_reset(void)
+{
+	memset(&blocked_stats, 0, sizeof(blocked_stats));
+}
+#endif
+
+static bool
+sec_block_eligible(uint16 tag)
+{
+	return tag == SEC_PREAGG || tag == SEC_PREAGG_ROLLUP || tag == SEC_DERIVED_LIST;
+}
+
+static bool
+sec_comp_eligible(uint16 tag)
+{
+	return tag == SEC_PREAGG || tag == SEC_PREAGG_ROLLUP || tag == SEC_DERIVED_LIST ||
+		tag == SEC_TRANSFORM_EVENT || tag == SEC_TRANSFORM_CORRECTIONS;
+}
+
+static bool
+compress_section_blocked(SiftSecInput *sec, int alg, MemoryContext *cxp)
+{
+	const uint32 blk_sz = SIFT_SEC_BLOCK_SIZE;
+	const uint32 nblocks = (uint32) ((sec->len + blk_sz - 1) / blk_sz);
+	const uint64 dir_bytes = sizeof(SiftSecBlockHdr) + (uint64) nblocks * sizeof(SiftSecBlockDesc);
+	const uint64 max_out = dir_bytes + sec->len;
+	const Size	comp_bound = sift_colz_bound(alg, blk_sz);
+	char	   *out;
+	char	   *comp_buf;
+	SiftSecBlockDesc *descs;
+	SiftSecBlockHdr hdr;
+	pg_crc32c	dcrc;
+	uint64		pos = dir_bytes;
+
+	if (!AllocSizeIsValid(max_out) || comp_bound == 0)
+		return false;
+	if (*cxp == NULL)
+		*cxp = sift_mem_allocset_create(CurrentMemoryContext, "sift compressed sections");
+	out = MemoryContextAlloc(*cxp, max_out);
+	descs = (SiftSecBlockDesc *) (out + sizeof(SiftSecBlockHdr));
+	comp_buf = palloc(comp_bound);
+
+	for (uint32 b = 0; b < nblocks; b++)
+	{
+		const uint64 raw_off = (uint64) b * blk_sz;
+		const uint32 raw_len = (uint32) Min((uint64) blk_sz, sec->len - raw_off);
+		const char *src = (const char *) sec->data + raw_off;
+		const Size	clen = sift_colz_compress(alg, 0, src, raw_len, comp_buf, comp_bound);
+		uint32		store_len;
+		uint16		store_alg;
+
+		if (clen > 0 && clen < raw_len)
+		{
+			memcpy(out + pos, comp_buf, clen);
+			store_len = (uint32) clen;
+			store_alg = (uint16) alg;
+		}
+		else
+		{
+			memcpy(out + pos, src, raw_len);
+			store_len = raw_len;
+			store_alg = SIFT_CC_ALG_NONE;
+		}
+		descs[b] = (SiftSecBlockDesc) {
+			.off = pos,
+			.comp_len = store_len,
+			.raw_len = raw_len,
+			.crc32c = sift_crc32c(out + pos, store_len),
+			.alg = store_alg,
+			.flags = 0
+		};
+		pos += store_len;
+	}
+	pfree(comp_buf);
+
+	hdr = (SiftSecBlockHdr) {
+		.magic = SIFT_SEC_BLK_MAGIC,
+		.version = SIFT_SEC_BLK_VER,
+		.alg = (uint16) alg,
+		.block_size = blk_sz,
+		.nblocks = nblocks,
+		.raw_len = sec->len,
+		.dir_crc32c = 0,
+		.reserved = 0
+	};
+	INIT_CRC32C(dcrc);
+	COMP_CRC32C(dcrc, &hdr, sizeof(hdr));
+	COMP_CRC32C(dcrc, descs, (Size) nblocks * sizeof(SiftSecBlockDesc));
+	FIN_CRC32C(dcrc);
+	hdr.dir_crc32c = dcrc;
+	memcpy(out, &hdr, sizeof(hdr));
+
+	sec->data = out;
+	sec->len = pos;
+	sec->flags = (sec->flags & ~(SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_COMPRESSED)) | SIFT_SEC_FLAG_BLOCKED;
+	return true;
+}
+
+MemoryContext
+sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked)
+{
+	const int	alg = sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
 	MemoryContext cx = NULL;
 
 	if (!sift_colz_available(alg))
@@ -27,15 +147,20 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec)
 	for (int i = 0; i < nsec; i++)
 	{
 		SiftSecInput *sec = &secs[i];
-		Size		bound, len;
+		Size		bound,
+					len;
 		char	   *data;
 
-		if ((sec->tag != SEC_PREAGG && sec->tag != SEC_PREAGG_ROLLUP && sec->tag != SEC_DERIVED_LIST &&
-			 sec->tag != SEC_TRANSFORM_EVENT && sec->tag != SEC_TRANSFORM_CORRECTIONS) ||
-			sec->fill != NULL ||
-			(sec->flags & SIFT_SEC_FLAG_COMPRESSED) || sec->len <= sizeof(SiftSecCompression) ||
+		if (!sec_comp_eligible(sec->tag) || sec->fill != NULL ||
+			(sec->flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) ||
+			sec->len <= sizeof(SiftSecCompression) ||
 			!AllocSizeIsValid(sec->len) || sec->len > SIFT_SEC_DECOMP_MAX)
 			continue;
+		if (allow_blocked && sec_block_eligible(sec->tag) && sec->len > SIFT_SEC_BLOCK_SIZE)
+		{
+			if (compress_section_blocked(sec, alg, &cx))
+				continue;
+		}
 		bound = sift_colz_bound(alg, sec->len);
 		if (bound == 0 || !AllocSizeIsValid(bound + sizeof(SiftSecCompression)))
 			continue;
@@ -48,12 +173,242 @@ sift_part_compress_sections(SiftSecInput *secs, int nsec)
 			pfree(data);
 			continue;
 		}
-		*(SiftSecCompression *) data = (SiftSecCompression) {.raw_len = sec->len, .alg = alg};
+		*(SiftSecCompression *) data = (SiftSecCompression) {.raw_len = sec->len,.alg = alg};
 		sec->data = data;
 		sec->len = len + sizeof(SiftSecCompression);
 		sec->flags = (sec->flags & ~SIFT_SEC_FLAG_NO_CRC) | SIFT_SEC_FLAG_COMPRESSED;
 	}
 	return cx;
+}
+
+static void
+read_sec_raw(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
+{
+	if (!sift_range_within(off, len, sec->len))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x raw read [%llu, +%llu) exceeds %llu bytes.",
+						 sec->tag, (unsigned long long) off, (unsigned long long) len, (unsigned long long) sec->len);
+	if (len == 0)
+		return;
+	if (sec->flags & SIFT_SEC_FLAG_INLINE)
+		memcpy(dst, part->inline_payload + sec->off + off, len);
+	else
+		sift_part_read_bytes(rel, part, sec->off + off, len, dst);
+}
+
+static void
+validate_blocked_hdr(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, const SiftSecBlockHdr *hdr)
+{
+	uint64		expect_blocks;
+	uint64		dir_bytes;
+
+	if (hdr->magic != SIFT_SEC_BLK_MAGIC || hdr->version != SIFT_SEC_BLK_VER ||
+		hdr->block_size != SIFT_SEC_BLOCK_SIZE || hdr->reserved != 0 ||
+		hdr->raw_len == 0 || !AllocSizeIsValid(hdr->raw_len) || hdr->raw_len > SIFT_SEC_DECOMP_MAX ||
+		hdr->nblocks == 0)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x has an invalid blocked header.", sec->tag);
+	expect_blocks = (hdr->raw_len + hdr->block_size - 1) / hdr->block_size;
+	dir_bytes = sizeof(SiftSecBlockHdr) + (uint64) hdr->nblocks * sizeof(SiftSecBlockDesc);
+	if (expect_blocks != hdr->nblocks || dir_bytes > sec->len)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x blocked directory bounds are invalid.", sec->tag);
+}
+
+SiftSecBlockDir *
+sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext cx)
+{
+	SiftSecBlockHdr hdr,
+				hdr_check;
+	SiftSecBlockDir *dir;
+	uint64		dir_bytes;
+	Size		descs_bytes;
+	pg_crc32c	dcrc;
+
+	if (sec->len < sizeof(hdr))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x has a truncated blocked header.", sec->tag);
+	read_sec_raw(rel, part, sec, 0, sizeof(hdr), &hdr);
+	validate_blocked_hdr(rel, part, sec, &hdr);
+
+	descs_bytes = (Size) hdr.nblocks * sizeof(SiftSecBlockDesc);
+	dir_bytes = sizeof(hdr) + descs_bytes;
+	dir = MemoryContextAllocZero(cx, sizeof(*dir) + descs_bytes);
+	dir->cx = cx;
+	dir->hdr = hdr;
+	dir->descs = (SiftSecBlockDesc *) (dir + 1);
+	dir->cached_blk = UINT32_MAX;
+	read_sec_raw(rel, part, sec, sizeof(hdr), descs_bytes, dir->descs);
+
+	hdr_check = hdr;
+	hdr_check.dir_crc32c = 0;
+	INIT_CRC32C(dcrc);
+	COMP_CRC32C(dcrc, &hdr_check, sizeof(hdr_check));
+	COMP_CRC32C(dcrc, dir->descs, descs_bytes);
+	FIN_CRC32C(dcrc);
+	if (!EQ_CRC32C(dcrc, hdr.dir_crc32c))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x blocked directory checksum mismatch.", sec->tag);
+
+	for (uint32 b = 0; b < hdr.nblocks; b++)
+	{
+		const SiftSecBlockDesc *bd = &dir->descs[b];
+		const uint32 expect_raw = b + 1 < hdr.nblocks ? hdr.block_size :
+			(uint32) (hdr.raw_len - (uint64) b * hdr.block_size);
+
+		if (bd->flags != 0 || bd->raw_len != expect_raw ||
+			(bd->alg != SIFT_CC_ALG_NONE && bd->alg != SIFT_CC_ALG_LZ4 && bd->alg != SIFT_CC_ALG_ZSTD) ||
+			(bd->alg == SIFT_CC_ALG_NONE ? bd->comp_len != bd->raw_len : bd->comp_len == 0) ||
+			bd->off < dir_bytes || !sift_range_within(bd->off, bd->comp_len, sec->len))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x block %u descriptor is invalid.", sec->tag, b);
+	}
+#ifdef SIFT_TESTING
+	blocked_stats.dir_opens++;
+#endif
+	return dir;
+}
+
+uint64
+sift_part_blocked_dir_raw_len(const SiftSecBlockDir *dir)
+{
+	return dir->hdr.raw_len;
+}
+
+static void
+decode_one_block(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+				 const SiftSecBlockDir *dir, uint32 blk, char *dst)
+{
+	const SiftSecBlockDesc *bd = &dir->descs[blk];
+
+	if (bd->alg == SIFT_CC_ALG_NONE)
+	{
+		read_sec_raw(rel, part, sec, bd->off, bd->comp_len, dst);
+		if (sift_crc32c(dst, bd->comp_len) != bd->crc32c)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x block %u checksum mismatch.", sec->tag, blk);
+	}
+	else
+	{
+		char	   *comp;
+
+		if (!sift_colz_available(bd->alg))
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							errmsg("sift: section 0x%04x block %u uses unavailable compression algorithm %u",
+								   sec->tag, blk, bd->alg),
+							errhint("Build pg_sift with support for the compression library that wrote the section.")));
+		comp = palloc(bd->comp_len);
+		read_sec_raw(rel, part, sec, bd->off, bd->comp_len, comp);
+		if (sift_crc32c(comp, bd->comp_len) != bd->crc32c)
+		{
+			pfree(comp);
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x block %u checksum mismatch.", sec->tag, blk);
+		}
+		if (!sift_colz_decompress(bd->alg, comp, bd->comp_len, dst, bd->raw_len))
+		{
+			pfree(comp);
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x block %u could not be decompressed.", sec->tag, blk);
+		}
+		pfree(comp);
+	}
+#ifdef SIFT_TESTING
+	blocked_stats.blocks_decoded++;
+	blocked_stats.bytes_decoded += bd->raw_len;
+	blocked_stats.comp_bytes_read += bd->comp_len;
+#endif
+}
+
+void
+sift_part_blocked_read_slice(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+							 SiftSecBlockDir *dir, uint64 off, uint64 len, void *dst)
+{
+	const uint32 blk_sz = dir->hdr.block_size;
+	char	   *out = dst;
+
+	if (!sift_range_within(off, len, dir->hdr.raw_len))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "A read of %llu bytes at %llu is past the %llu bytes of section 0x%04x.",
+						 (unsigned long long) len, (unsigned long long) off,
+						 (unsigned long long) dir->hdr.raw_len, sec->tag);
+	if (len == 0)
+		return;
+	if (dir->cached_data == NULL)
+		dir->cached_data = MemoryContextAlloc(dir->cx, blk_sz);
+
+	while (len > 0)
+	{
+		const uint32 blk = (uint32) (off / blk_sz);
+		const uint32 in_blk = (uint32) (off % blk_sz);
+		const uint32 take = (uint32) Min(len, (uint64) (dir->descs[blk].raw_len - in_blk));
+
+		if (dir->cached_blk != blk)
+		{
+			decode_one_block(rel, part, sec, dir, blk, dir->cached_data);
+			dir->cached_blk = blk;
+		}
+#ifdef SIFT_TESTING
+		else
+			blocked_stats.cache_hits++;
+#endif
+		memcpy(out, dir->cached_data + in_blk, take);
+		out += take;
+		off += take;
+		len -= take;
+	}
+}
+
+char *
+sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+								 SiftSecBlockDir *dir, MemoryContext cx, uint64 *len)
+{
+	const uint32 blk_sz = dir->hdr.block_size;
+	char	   *data = MemoryContextAlloc(cx, dir->hdr.raw_len);
+
+	for (uint32 b = 0; b < dir->hdr.nblocks; b++)
+	{
+		char	   *at = data + (uint64) b * blk_sz;
+
+		CHECK_FOR_INTERRUPTS();
+		if (dir->cached_blk == b && dir->cached_data != NULL)
+		{
+			memcpy(at, dir->cached_data, dir->descs[b].raw_len);
+#ifdef SIFT_TESTING
+			blocked_stats.cache_hits++;
+#endif
+		}
+		else
+			decode_one_block(rel, part, sec, dir, b, at);
+	}
+	*len = dir->hdr.raw_len;
+	return data;
+}
+
+void
+sift_part_check_blocked_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+{
+	SiftSecBlockDir *dir;
+	char	   *scratch;
+
+	if (!(sec->flags & SIFT_SEC_FLAG_NO_CRC))
+	{
+		pg_crc32c	crc;
+		char	   *buf = palloc(SIFT_SEC_BLOCK_SIZE);
+
+		INIT_CRC32C(crc);
+		for (uint64 off = 0; off < sec->len; off += SIFT_SEC_BLOCK_SIZE)
+		{
+			const uint64 n = Min((uint64) SIFT_SEC_BLOCK_SIZE, sec->len - off);
+
+			CHECK_FOR_INTERRUPTS();
+			read_sec_raw(rel, part, sec, off, n, buf);
+			COMP_CRC32C(crc, buf, n);
+		}
+		FIN_CRC32C(crc);
+		pfree(buf);
+		if (!EQ_CRC32C(crc, sec->crc32c))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x of the part does not match its checksum.", sec->tag);
+	}
+	dir = sift_part_blocked_dir_open(rel, part, sec, CurrentMemoryContext);
+	scratch = palloc(dir->hdr.block_size);
+	for (uint32 b = 0; b < dir->hdr.nblocks; b++)
+	{
+		CHECK_FOR_INTERRUPTS();
+		decode_one_block(rel, part, sec, dir, b, scratch);
+	}
+	pfree(scratch);
+	pfree(dir);
 }
 
 static const SiftSecCompression *
@@ -79,14 +434,21 @@ sift_part_decoded_size(Relation rel, const SiftPart *part, const SiftSecDirEntry
 {
 	SiftSecCompression hdr;
 
+	if (sec->flags & SIFT_SEC_FLAG_BLOCKED)
+	{
+		SiftSecBlockHdr bhdr;
+
+		if (sec->len < sizeof(bhdr))
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x has a truncated blocked header.", sec->tag);
+		read_sec_raw(rel, part, sec, 0, sizeof(bhdr), &bhdr);
+		validate_blocked_hdr(rel, part, sec, &bhdr);
+		return bhdr.raw_len;
+	}
 	if (!(sec->flags & SIFT_SEC_FLAG_COMPRESSED))
 		return sec->len;
 	if (sec->len <= sizeof(hdr))
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Section 0x%04x has a truncated compression header.", sec->tag);
-	if (sec->flags & SIFT_SEC_FLAG_INLINE)
-		memcpy(&hdr, part->inline_payload + sec->off, sizeof(hdr));
-	else
-		sift_part_read_bytes(rel, part, sec->off, sizeof(hdr), &hdr);
+	read_sec_raw(rel, part, sec, 0, sizeof(hdr), &hdr);
 	return compression_header(rel, part, sec, (const char *) &hdr)->raw_len;
 }
 

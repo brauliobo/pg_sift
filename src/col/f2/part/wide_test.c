@@ -22,6 +22,7 @@
 #include "core/catname.h"
 #include "core/f2/io_stream.h"
 #include "core/f2/manifest/manifest.h"
+#include "table/f2/row/pack.h"
 
 PG_FUNCTION_INFO_V1(sift_test_wide_io_stats);
 PG_FUNCTION_INFO_V1(sift_test_wide_part_bytes);
@@ -29,6 +30,8 @@ PG_FUNCTION_INFO_V1(sift_test_meta_compat_flags);
 PG_FUNCTION_INFO_V1(sift_test_part_dyn_inspect);
 PG_FUNCTION_INFO_V1(sift_test_part_desc_flags);
 PG_FUNCTION_INFO_V1(sift_test_part_corrupt);
+PG_FUNCTION_INFO_V1(sift_test_blocked_sec_stats);
+PG_FUNCTION_INFO_V1(sift_test_blocked_sec_info);
 
 Datum
 sift_test_wide_io_stats(PG_FUNCTION_ARGS)
@@ -224,9 +227,9 @@ sift_test_part_desc_flags(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
-/* The physical offset of the middle of the first block of the last column stream of a local wide part */
+/* The physical offset of the middle of the first block, block dir, or footer header of a local wide part */
 static uint64
-wide_block_phys(Relation rel, const SiftPart *p)
+wide_target_phys(Relation rel, const SiftPart *p, const char *mode)
 {
 	const SiftSecDirEntry *sec = sift_part_section(p, SEC_WIDE_STREAMS);
 	SiftWideMeta m;
@@ -235,18 +238,71 @@ wide_block_phys(Relation rel, const SiftPart *p)
 	SiftWideBlockDesc bd;
 
 	memcpy(&m, p->inline_payload + sec->off, sizeof(m));
+	if (strcmp(mode, "wide_footer_hdr") == 0)
+		return m.idx_phys_off + offsetof(WideIdxHdr, pad);
 	sift_part_read_phys_bytes(rel, p, m.idx_phys_off + sizeof(WideIdxHdr) + (uint64) m.nstreams * sizeof(loc), sizeof(loc), &loc);
+	if (strcmp(mode, "wide_dir") == 0)
+		return loc.phys_off + sizeof(hdr) + offsetof(SiftWideBlockDesc, flags);
 	sift_part_read_phys_bytes(rel, p, loc.phys_off, sizeof(hdr), &hdr);
 	sift_part_read_phys_bytes(rel, p, loc.phys_off + sizeof(hdr), sizeof(bd), &bd);
 	return loc.phys_off + bd.file_off + bd.comp_len / 2;
 }
 
-/* (rel, target): flips one byte of the first local part holding the target, 'wide' (a non-key column stream block) or 'dyn' (SEC_DYN_JSONB) */
+static bool
+corrupt_sec_offset(Relation rel, const SiftPart *p, const SiftSecDirEntry *sec, uint64 rel_off)
+{
+	Buffer		buf;
+
+	if (rel_off >= sec->len)
+		return false;
+	if (sec->flags & SIFT_SEC_FLAG_INLINE)
+	{
+		if (p->is_packed)
+			return false;
+		buf = ReadBuffer(rel, p->header_blk);
+		LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
+		START_CRIT_SECTION();
+		SiftPageGetData(BufferGetPage(buf))[sec->off + rel_off] ^= 0x5A;
+		MarkBufferDirty(buf);
+		log_newpage_buffer(buf, false);
+		END_CRIT_SECTION();
+		UnlockReleaseBuffer(buf);
+		return true;
+	}
+	{
+		const uint64 phys = sec->off + rel_off;
+
+		buf = ReadBuffer(rel, sift_part_page_block(p, SIFT_PAYLOAD_PAGE(phys)));
+		LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
+		START_CRIT_SECTION();
+		SiftPageGetData(BufferGetPage(buf))[SIFT_PAYLOAD_OFF(phys)] ^= 0x5A;
+		MarkBufferDirty(buf);
+		log_newpage_buffer(buf, false);
+		END_CRIT_SECTION();
+		UnlockReleaseBuffer(buf);
+		return true;
+	}
+}
+
+static const SiftSecDirEntry *
+find_blocked_sec(const SiftPart *p)
+{
+	for (int i = 0; i < p->hdr.nsec; i++)
+		if (p->secdir[i].flags & SIFT_SEC_FLAG_BLOCKED)
+			return &p->secdir[i];
+	return NULL;
+}
+
+/* (rel, target): flips one byte of the first local part holding target:
+ * 'wide', 'wide_dir', 'wide_footer_hdr', 'dyn', 'blocked_dir', 'blocked_block', 'rowpack_meta', 'rowpack_block'. */
 Datum
 sift_test_part_corrupt(PG_FUNCTION_ARGS)
 {
 	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
-	bool		wide = strcmp(text_to_cstring(PG_GETARG_TEXT_PP(1)), "wide") == 0;
+	const char *mode = text_to_cstring(PG_GETARG_TEXT_PP(1));
+	bool		is_wide = strcmp(mode, "wide") == 0 || strcmp(mode, "wide_dir") == 0 || strcmp(mode, "wide_footer_hdr") == 0;
+	bool		is_blocked = strcmp(mode, "blocked_dir") == 0 || strcmp(mode, "blocked_block") == 0;
+	bool		is_rpack = strcmp(mode, "rowpack_meta") == 0 || strcmp(mode, "rowpack_block") == 0;
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
 	for (int i = 0; i < mr.n; i++)
@@ -257,17 +313,70 @@ sift_test_part_corrupt(PG_FUNCTION_ARGS)
 		for (int j = 0; j < np; j++)
 		{
 			SiftPart   *p;
-			const SiftSecDirEntry *dyn;
 			uint64		phys;
 			Buffer		buf;
 
 			if ((parts[j].ext_flags & SIFT_PART_EXT_REMOTE) != 0)
 				continue;
 			p = sift_part_open_desc(rel, &parts[j], (uint32) mr.entries[i].part_id);
-			dyn = sift_part_section(p, SEC_DYN_JSONB);
-			if (wide ? p->wide == NULL : (p->wide != NULL || dyn == NULL || (dyn->flags & SIFT_SEC_FLAG_INLINE)))
+			if (is_blocked)
+			{
+				const SiftSecDirEntry *bsec = find_blocked_sec(p);
+				uint64		rel_off;
+
+				if (bsec == NULL || p->wide != NULL)
+					continue;
+				if (strcmp(mode, "blocked_dir") == 0)
+					rel_off = sizeof(SiftSecBlockHdr) + offsetof(SiftSecBlockDesc, flags);
+				else
+				{
+					SiftSecBlockDesc bd;
+
+					if (bsec->flags & SIFT_SEC_FLAG_INLINE)
+						memcpy(&bd, p->inline_payload + bsec->off + sizeof(SiftSecBlockHdr), sizeof(bd));
+					else
+						sift_part_read_bytes(rel, p, bsec->off + sizeof(SiftSecBlockHdr), sizeof(bd), &bd);
+					rel_off = bd.off + bd.comp_len / 2;
+				}
+				if (corrupt_sec_offset(rel, p, bsec, rel_off))
+				{
+					relation_close(rel, AccessShareLock);
+					PG_RETURN_INT64((int64) parts[j].part_gen);
+				}
 				continue;
-			phys = wide ? wide_block_phys(rel, p) : dyn->off + dyn->len / 2;
+			}
+			if (is_rpack)
+			{
+				const SiftSecDirEntry *rsec = sift_part_section(p, SEC_ROW_PACK);
+				uint64		rel_off;
+
+				if (rsec == NULL || p->wide != NULL)
+					continue;
+				if (strcmp(mode, "rowpack_meta") == 0)
+					rel_off = sizeof(SiftRowPackHdr) + offsetof(SiftRowPackCol, pad16);
+				else
+				{
+					SiftRowPackHdr rh;
+					SiftRowPackBlockEntryV2 ev2;
+
+					sift_part_read_section_bytes(rel, p, rsec, 0, sizeof(rh), &rh);
+					sift_part_read_section_bytes(rel, p, rsec, rh.dir_off, sizeof(ev2), &ev2);
+					rel_off = rh.data_off + (uint64) ev2.base.off_qwords * 8 + ev2.base.comp_len / 2;
+				}
+				if (corrupt_sec_offset(rel, p, rsec, rel_off))
+				{
+					relation_close(rel, AccessShareLock);
+					PG_RETURN_INT64((int64) parts[j].part_gen);
+				}
+				continue;
+			}
+			{
+				const SiftSecDirEntry *dyn = sift_part_section(p, SEC_DYN_JSONB);
+
+				if (is_wide ? p->wide == NULL : (p->wide != NULL || dyn == NULL || (dyn->flags & SIFT_SEC_FLAG_INLINE)))
+					continue;
+				phys = is_wide ? wide_target_phys(rel, p, mode) : dyn->off + dyn->len / 2;
+			}
 			buf = ReadBuffer(rel, sift_part_page_block(p, SIFT_PAYLOAD_PAGE(phys)));
 			LockBuffer(buf, BUFFER_LOCK_EXCLUSIVE);
 			START_CRIT_SECTION();
@@ -282,6 +391,90 @@ sift_test_part_corrupt(PG_FUNCTION_ARGS)
 	}
 	relation_close(rel, AccessShareLock);
 	PG_RETURN_NULL();
+}
+
+Datum
+sift_test_blocked_sec_stats(PG_FUNCTION_ARGS)
+{
+	bool		reset = PG_GETARG_BOOL(0);
+	const SiftBlockedSecStats *st = sift_blocked_sec_stats();
+	ReturnSetInfo *rsinfo = f2t_srf_begin(fcinfo);
+	Datum		v[5] = {
+		Int64GetDatum((int64) st->blocks_decoded),
+		Int64GetDatum((int64) st->bytes_decoded),
+		Int64GetDatum((int64) st->comp_bytes_read),
+		Int64GetDatum((int64) st->dir_opens),
+		Int64GetDatum((int64) st->cache_hits)
+	};
+	bool		n[5] = {false, false, false, false, false};
+
+	if (reset)
+		sift_blocked_sec_stats_reset();
+	f2t_srf_put(rsinfo, v, n);
+	return (Datum) 0;
+}
+
+Datum
+sift_test_blocked_sec_info(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
+	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
+
+	for (int i = 0; i < mr.n; i++)
+	{
+		int			np = 0;
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr.entries[i], &np);
+
+		for (int j = 0; j < np; j++)
+		{
+			SiftPart   *p;
+
+			if ((parts[j].ext_flags & SIFT_PART_EXT_REMOTE) != 0)
+				continue;
+			p = sift_part_open_desc(rel, &parts[j], (uint32) mr.entries[i].part_id);
+			for (int s = 0; s < p->hdr.nsec; s++)
+			{
+				const SiftSecDirEntry *se = &p->secdir[s];
+				uint64		raw_len = se->len;
+				int32		nblocks = 0,
+							blk_sz = 0;
+
+				if (se->tag != SEC_PREAGG && se->tag != SEC_PREAGG_ROLLUP && se->tag != SEC_DERIVED_LIST)
+					continue;
+				if (se->flags & SIFT_SEC_FLAG_BLOCKED)
+				{
+					SiftSecBlockHdr bh;
+
+					if (se->flags & SIFT_SEC_FLAG_INLINE)
+						memcpy(&bh, p->inline_payload + se->off, sizeof(bh));
+					else
+						sift_part_read_bytes(rel, p, se->off, sizeof(bh), &bh);
+					raw_len = bh.raw_len;
+					nblocks = (int32) bh.nblocks;
+					blk_sz = (int32) bh.block_size;
+				}
+				else if (se->flags & SIFT_SEC_FLAG_COMPRESSED)
+					raw_len = sift_part_decoded_size(rel, p, se);
+				{
+					Datum		v[7] = {
+						Int64GetDatum((int64) parts[j].part_gen),
+						Int32GetDatum((int32) se->tag),
+						Int32GetDatum((int32) se->flags),
+						Int64GetDatum((int64) se->len),
+						Int64GetDatum((int64) raw_len),
+						Int32GetDatum(nblocks),
+						Int32GetDatum(blk_sz)
+					};
+					bool		n[7] = {false, false, false, false, false, false, false};
+
+					f2t_srf_put(rsi, v, n);
+				}
+			}
+		}
+	}
+	relation_close(rel, AccessShareLock);
+	return (Datum) 0;
 }
 
 #endif

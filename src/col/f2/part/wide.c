@@ -69,7 +69,7 @@ sift_wide_open(Relation rel, const SiftPart *part)
 	memcpy(&m, part->inline_payload + sec->off, sizeof(m));
 	check = m;
 	check.crc32c = 0;
-	if (m.magic != SIFT_WIDE_META_MAGIC || m.version != SIFT_WIDE_FORMAT_VER ||
+	if (m.magic != SIFT_WIDE_META_MAGIC || m.version < SIFT_WIDE_FORMAT_VER_V1 || m.version > SIFT_WIDE_FORMAT_VER ||
 		sift_crc32c(&check, sizeof(check)) != m.crc32c)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide part SEC_WIDE_STREAMS metadata is corrupted.");
 	for (uint32 i = 0; i < part->hdr.total_extents; i++)
@@ -85,7 +85,7 @@ sift_wide_open(Relation rel, const SiftPart *part)
 	blob = MemoryContextAlloc(wp->cx, m.idx_phys_len);
 	sift_part_read_phys_bytes(rel, part, m.idx_phys_off, m.idx_phys_len, blob);
 	memcpy(&ih, blob, sizeof(ih));
-	if (ih.magic != SIFT_WIDE_IDX_MAGIC || ih.version != SIFT_WIDE_FORMAT_VER ||
+	if (ih.magic != SIFT_WIDE_IDX_MAGIC || ih.version != m.version ||
 		ih.ngranules != m.ngranules || ih.nstreams != m.nstreams)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide part footer index header is corrupted.");
 
@@ -99,6 +99,13 @@ sift_wide_open(Relation rel, const SiftPart *part)
 
 	at = blob + sizeof(ih);
 	INIT_CRC32C(crc);
+	if (ih.version >= SIFT_WIDE_FORMAT_VER)
+	{
+		WideIdxHdr	ih_check = ih;
+
+		ih_check.crc32c = 0;
+		COMP_CRC32C(crc, &ih_check, sizeof(ih_check));
+	}
 	COMP_CRC32C(crc, at, m.idx_phys_len - sizeof(ih));
 	FIN_CRC32C(crc);
 	if (crc != ih.crc32c)
@@ -164,12 +171,8 @@ wide_load_stream_dir(Relation rel, const SiftPart *part, SiftWidePart *wp, uint3
 	if (loc.phys_len < sizeof(hdr) || loc.phys_off + loc.phys_len > wp->meta.phys_bytes)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u extent range invalid.", stream_id);
 	sift_part_read_phys_bytes(rel, part, loc.phys_off, sizeof(hdr), &hdr);
-	if (hdr.magic != SIFT_WIDE_STREAM_MAGIC || hdr.version != SIFT_WIDE_FORMAT_VER || hdr.stream_id != stream_id)
+	if (hdr.magic != SIFT_WIDE_STREAM_MAGIC || hdr.version != wp->meta.version || hdr.stream_id != stream_id)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u has invalid header.", stream_id);
-	check = hdr;
-	check.crc32c = 0;
-	if (sift_crc32c(&check, sizeof(check)) != hdr.crc32c)
-		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u header checksum mismatch.", stream_id);
 	dir_bytes = (Size) hdr.nblocks * sizeof(SiftWideBlockDesc);
 	if (sizeof(hdr) + dir_bytes > loc.phys_len || (uint64) hdr.nblocks * wp->meta.block_size < hdr.raw_bytes)
 		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u block directory invalid.", stream_id);
@@ -177,6 +180,19 @@ wide_load_stream_dir(Relation rel, const SiftPart *part, SiftWidePart *wp, uint3
 	{
 		sd->blocks = MemoryContextAlloc(wp->cx, dir_bytes);
 		sift_part_read_phys_bytes(rel, part, loc.phys_off + sizeof(hdr), dir_bytes, sd->blocks);
+	}
+	check = hdr;
+	check.crc32c = 0;
+	{
+		pg_crc32c	scrc;
+
+		INIT_CRC32C(scrc);
+		COMP_CRC32C(scrc, &check, sizeof(check));
+		if (hdr.version >= SIFT_WIDE_FORMAT_VER && dir_bytes > 0)
+			COMP_CRC32C(scrc, sd->blocks, dir_bytes);
+		FIN_CRC32C(scrc);
+		if (scrc != hdr.crc32c)
+			SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Wide stream %u header checksum mismatch.", stream_id);
 	}
 	sd->hdr = hdr;
 	sd->loaded = true;

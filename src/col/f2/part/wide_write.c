@@ -233,7 +233,16 @@ wsw_finalize(WideStreamWriter *w, WideSpool *tmp, char *comp_buf, Size comp_cap,
 		.raw_bytes = w->raw_bytes,
 		.disk_bytes = w->disk_bytes
 	};
-	hdr_out->crc32c = sift_crc32c(hdr_out, sizeof(*hdr_out));
+	{
+		pg_crc32c	scrc;
+
+		INIT_CRC32C(scrc);
+		COMP_CRC32C(scrc, hdr_out, sizeof(*hdr_out));
+		for (uint32 i = 0; i < w->nblocks; i++)
+			COMP_CRC32C(scrc, &w->blocks[i].bd, sizeof(SiftWideBlockDesc));
+		FIN_CRC32C(scrc);
+		hdr_out->crc32c = scrc;
+	}
 	return w->disk_bytes;
 }
 
@@ -601,6 +610,7 @@ sift_wide_write(Relation rel, SiftPartIn *in, SiftSecInput *secs, SiftSecDirEntr
 			.n_marks = n_marks
 		};
 		INIT_CRC32C(icrc);
+		COMP_CRC32C(icrc, &ih, sizeof(ih));
 		COMP_CRC32C(icrc, slocs, (Size) (nstreams + 1) * sizeof(SiftWideStreamLoc));
 		if (n_nongran > 0)
 			COMP_CRC32C(icrc, nongran, (Size) n_nongran * sizeof(*nongran));

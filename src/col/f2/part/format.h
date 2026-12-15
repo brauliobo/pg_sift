@@ -27,7 +27,8 @@
 #define SIFT_PART_F21_DYN_JSONB		(UINT32_C(1) << 1)
 #define SIFT_PART_F21_COPART_HYBRID	(UINT32_C(1) << 2)
 #define SIFT_PART_F21_SEC_COMP		(UINT32_C(1) << 3)
-#define SIFT_PART_F21_KNOWN_MASK	(SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_COPART_HYBRID | SIFT_PART_F21_SEC_COMP)
+#define SIFT_PART_F24_BLOCKED_SEC	(UINT32_C(1) << 4)
+#define SIFT_PART_F21_KNOWN_MASK	(SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_COPART_HYBRID | SIFT_PART_F21_SEC_COMP | SIFT_PART_F24_BLOCKED_SEC)
 
 typedef struct SiftSecDirEntry
 {
@@ -45,6 +46,37 @@ StaticAssertDecl(sizeof(SiftSecDirEntry) == 24, "SiftSecDirEntry must be 24 byte
 #define SIFT_SEC_FLAG_COMPRESSED (UINT16_C(1) << 2)
 #define SIFT_INLINE_EXTENT_RESERVE	256	/* the most bytes of the header page the sections leave for extents: 32 of them */
 #define SIFT_SEC_FLAG_NO_CRC	(UINT16_C(1) << 3)	/* a large stream section whose granules carry their own sums */
+#define SIFT_SEC_FLAG_BLOCKED	(UINT16_C(1) << 4)	/* Format 2.4 64 KiB independently compressed per-block-CRC32C section */
+
+#define SIFT_SEC_BLK_MAGIC		UINT32_C(0x53464253)	/* "SFBS" */
+#define SIFT_SEC_BLK_VER		1
+#define SIFT_SEC_BLOCK_SIZE		UINT32_C(65536)			/* 64 KiB independently compressed block */
+
+typedef struct SiftSecBlockHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		alg;
+	uint32		block_size;
+	uint32		nblocks;
+	uint64		raw_len;
+	uint32		dir_crc32c;
+	uint32		reserved;
+} SiftSecBlockHdr;
+
+StaticAssertDecl(sizeof(SiftSecBlockHdr) == 32, "SiftSecBlockHdr must be 32 bytes");
+
+typedef struct SiftSecBlockDesc
+{
+	uint64		off;			/* byte offset from start of section payload */
+	uint32		comp_len;
+	uint32		raw_len;
+	uint32		crc32c;			/* CRC32C of stored block bytes */
+	uint16		alg;			/* SIFT_CC_ALG_NONE, SIFT_CC_ALG_LZ4, or SIFT_CC_ALG_ZSTD */
+	uint16		flags;
+} SiftSecBlockDesc;
+
+StaticAssertDecl(sizeof(SiftSecBlockDesc) == 24, "SiftSecBlockDesc must be 24 bytes");
 
 #define SIFT_PART_FLAG_UNFROZEN	(UINT32_C(1) << 0)	/* some inserter is not frozen: SEC_VERS holds the transactions of the granules that are not of one transaction and command */
 #define SIFT_PART_FLAG_SCOPE	(UINT32_C(1) << 1)
@@ -122,7 +154,7 @@ typedef struct SiftSecInput
 	void	   *fill_arg;
 } SiftSecInput;
 
-extern MemoryContext sift_part_compress_sections(SiftSecInput *secs, int nsec);
+extern MemoryContext sift_part_compress_sections(SiftSecInput *secs, int nsec, bool allow_blocked);
 
 typedef struct SiftPartAdmission
 {
@@ -381,6 +413,28 @@ extern char *sift_part_decompress_section(Relation rel, const SiftPart *part, co
 										const char *stored, MemoryContext cx, uint64 *len);
 extern void sift_part_decompress_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 										const char *stored, void *dst, uint64 len);
+typedef struct SiftSecBlockDir SiftSecBlockDir;
+
+extern SiftSecBlockDir *sift_part_blocked_dir_open(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, MemoryContext cx);
+extern uint64 sift_part_blocked_dir_raw_len(const SiftSecBlockDir *dir);
+extern void sift_part_blocked_read_slice(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+										 SiftSecBlockDir *dir, uint64 off, uint64 len, void *dst);
+extern char *sift_part_blocked_decompress_all(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
+											  SiftSecBlockDir *dir, MemoryContext cx, uint64 *len);
+extern void sift_part_check_blocked_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
+#ifdef SIFT_TESTING
+typedef struct SiftBlockedSecStats
+{
+	uint64		blocks_decoded;
+	uint64		bytes_decoded;
+	uint64		comp_bytes_read;
+	uint64		dir_opens;
+	uint64		cache_hits;
+} SiftBlockedSecStats;
+
+extern const SiftBlockedSecStats *sift_blocked_sec_stats(void);
+extern void sift_blocked_sec_stats_reset(void);
+#endif
 extern void sift_part_read_section_prefix(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 len, void *dst);
 extern const void *sift_part_view_section(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec);
 /* A slice in logical section coordinates. Uncompressed slices do not checksum the rest of the section. */

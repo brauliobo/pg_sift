@@ -32,6 +32,17 @@ sift_colz_available(int alg)
 	return false;
 }
 
+uint32
+sift_crc32c(const void *data, Size len)
+{
+	pg_crc32c	crc;
+
+	INIT_CRC32C(crc);
+	COMP_CRC32C(crc, data, len);
+	FIN_CRC32C(crc);
+	return crc;
+}
+
 int
 main(void)
 {
@@ -44,7 +55,9 @@ main(void)
 	StringInfoData out,
 				raw;
 	SiftRowPackHdr hdr;
-	const SiftRowPackBlockEntry *dir;
+	const SiftRowPackBlockEntryV2 *dir;
+	uint32		stored_meta_crc;
+	const int	meta_len = sizeof(hdr) + sizeof(SiftRowPackCol);
 	bool		built;
 
 	for (int r = 0; r < ROWS; r++)
@@ -59,20 +72,24 @@ main(void)
 	SIFT_CHECKF(built, "the pack of %d integer rows is built", ROWS);
 	SIFT_CHECKF(interrupts >= BLOCKS, "a pending cancel is answered at each of the %d blocks: %d times", BLOCKS, interrupts);
 	memcpy(&hdr, out.data, sizeof(hdr));
-	SIFT_CHECKF(hdr.magic == SIFT_ROW_PACK_MAGIC && hdr.nblocks == BLOCKS && hdr.nrows == ROWS, "the header names %d blocks of %d rows", BLOCKS, ROWS);
-	SIFT_CHECKF(hdr.dir_off == TYPEALIGN(8, sizeof(hdr) + sizeof(SiftRowPackCol)) && hdr.data_off == TYPEALIGN(8, hdr.dir_off + BLOCKS * sizeof(SiftRowPackBlockEntry)),
-				"the directory follows the columns and the blocks follow the directory: %u %llu", hdr.dir_off, (unsigned long long) hdr.data_off);
+	SIFT_CHECKF(hdr.magic == SIFT_ROW_PACK_MAGIC && hdr.version == SIFT_ROW_PACK_VER && hdr.nblocks == BLOCKS && hdr.nrows == ROWS,
+				"the header names v%u with %d blocks of %d rows", SIFT_ROW_PACK_VER, BLOCKS, ROWS);
+	SIFT_CHECKF(hdr.dir_off == TYPEALIGN(8, meta_len + sizeof(uint32)) && hdr.data_off == TYPEALIGN(8, hdr.dir_off + BLOCKS * sizeof(SiftRowPackBlockEntryV2)),
+				"the directory follows the columns+crc and the blocks follow the directory: %u %llu", hdr.dir_off, (unsigned long long) hdr.data_off);
 	(void) column_layout(&rows, 0, &pc);
 	SIFT_CHECKF(memcmp(out.data + sizeof(hdr), &pc, sizeof(pc)) == 0, "the columns follow the header");
+	memcpy(&stored_meta_crc, out.data + meta_len, sizeof(stored_meta_crc));
+	SIFT_CHECKF(stored_meta_crc == sift_crc32c(out.data, meta_len), "v2 metadata CRC32C matches header + columns");
 	pk.cols = &pc;
 	initStringInfo(&raw);
-	dir = (const SiftRowPackBlockEntry *) (out.data + hdr.dir_off);
+	dir = (const SiftRowPackBlockEntryV2 *) (out.data + hdr.dir_off);
 	for (int b = 0; b < BLOCKS; b++)
 	{
-		const char *at = out.data + hdr.data_off + (Size) dir[b].off_qwords * 8;
+		const char *at = out.data + hdr.data_off + (Size) dir[b].base.off_qwords * 8;
 
 		raw_block(&pk, &raw, b * SIFT_ROW_PACK_ROWS, Min(SIFT_ROW_PACK_ROWS, ROWS - b * SIFT_ROW_PACK_ROWS));
-		SIFT_CHECKF(dir[b].comp_len == (uint32) raw.len && at + raw.len <= out.data + out.len && memcmp(at, raw.data, raw.len) == 0, "block %d holds the raw bytes of its rows", b);
+		SIFT_CHECKF(dir[b].base.comp_len == (uint32) raw.len && at + raw.len <= out.data + out.len && memcmp(at, raw.data, raw.len) == 0, "block %d holds the raw bytes of its rows", b);
+		SIFT_CHECKF(dir[b].crc32c == row_pack_block_crc(&dir[b].base, at, dir[b].base.comp_len), "block %d CRC32C matches entry + payload", b);
 	}
 	return sift_check_summary();
 }

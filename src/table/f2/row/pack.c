@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "port/pg_crc32c.h"
 #include "utils/memutils.h"
 
 #include "col/codec/codec.h"
@@ -189,10 +190,23 @@ raw_block(Packer *pk, StringInfo b, int from, int n)
 	pfree(off);
 }
 
+static uint32
+row_pack_block_crc(const SiftRowPackBlockEntry *e, const void *bytes, uint32 len)
+{
+	pg_crc32c	crc;
+
+	INIT_CRC32C(crc);
+	COMP_CRC32C(crc, e, sizeof(*e));
+	COMP_CRC32C(crc, bytes, len);
+	FIN_CRC32C(crc);
+	return crc;
+}
+
 /* The block on disk appended to out, whose blocks start at data_off: LZ4 of the raw bytes when it is smaller; false when out would pass the size of an allocation */
 static bool
-pack_block(const StringInfoData *raw, int n, StringInfo out, int data_off, SiftRowPackBlockEntry *e)
+pack_block(const StringInfoData *raw, int n, StringInfo out, int data_off, SiftRowPackBlockEntryV2 *e2)
 {
+	SiftRowPackBlockEntry *e = &e2->base;
 	const char *bytes = raw->data;
 	char	   *comp = NULL;
 	bool		fits;
@@ -212,6 +226,7 @@ pack_block(const StringInfoData *raw, int n, StringInfo out, int data_off, SiftR
 			e->codec_flags = SIFT_RPACK_CODEC_LZ4;
 		}
 	}
+	e2->crc32c = row_pack_block_crc(e, bytes, e->comp_len);
 	fits = (Size) out->len + e->comp_len + 8 < MaxAllocSize;
 	if (fits)
 	{
@@ -223,29 +238,33 @@ pack_block(const StringInfoData *raw, int n, StringInfo out, int data_off, SiftR
 	return fits;
 }
 
-/* The header, the columns and the directory of the blocks, at the head of out: the blocks come after them (data_off) */
+/* The header, the columns, their CRC32C and the directory of the blocks, at the head of out: the blocks come after them (data_off) */
 static int
 reserve_head(StringInfo out, const SiftRows *rows, int nblocks)
 {
-	appendStringInfoSpaces(out, sizeof(SiftRowPackHdr) + rows->ncols * sizeof(SiftRowPackCol));
+	appendStringInfoSpaces(out, sizeof(SiftRowPackHdr) + rows->ncols * sizeof(SiftRowPackCol) + sizeof(uint32));
 	sift_sb_pad8(out);
-	appendStringInfoSpaces(out, nblocks * sizeof(SiftRowPackBlockEntry));
+	appendStringInfoSpaces(out, nblocks * sizeof(SiftRowPackBlockEntryV2));
 	sift_sb_pad8(out);
 	return out->len;
 }
 
 static void
-write_head(StringInfo out, const Packer *pk, const SiftRowPackBlockEntry *entries, int nblocks, int data_off)
+write_head(StringInfo out, const Packer *pk, const SiftRowPackBlockEntryV2 *entries, int nblocks, int data_off)
 {
 	const int	ncols = pk->rows->ncols,
-				dir_off = TYPEALIGN(8, sizeof(SiftRowPackHdr) + ncols * sizeof(SiftRowPackCol));
+				meta_len = sizeof(SiftRowPackHdr) + ncols * sizeof(SiftRowPackCol),
+				dir_off = TYPEALIGN(8, meta_len + (int) sizeof(uint32));
 	SiftRowPackHdr hdr = {SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_VER, pk->has_wide ? SIFT_RPACK_FLAG_HAS_WIDE : SIFT_RPACK_FLAG_NONE, (uint16) ncols, SIFT_ROW_PACK_ROWS, nblocks, (uint32) pk->rows->nrows};
+	uint32		meta_crc;
 
 	hdr.dir_off = dir_off;
 	hdr.data_off = data_off;
 	memcpy(out->data, &hdr, sizeof(hdr));
 	memcpy(out->data + sizeof(hdr), pk->cols, ncols * sizeof(SiftRowPackCol));
-	memcpy(out->data + dir_off, entries, nblocks * sizeof(SiftRowPackBlockEntry));
+	meta_crc = sift_crc32c(out->data, meta_len);
+	memcpy(out->data + meta_len, &meta_crc, sizeof(meta_crc));
+	memcpy(out->data + dir_off, entries, nblocks * sizeof(SiftRowPackBlockEntryV2));
 }
 
 bool
@@ -254,7 +273,7 @@ sift_row_pack_build(const SiftRows *rows, uint64 granules_len, StringInfo out)
 	const int	nblocks = (rows->nrows + SIFT_ROW_PACK_ROWS - 1) / SIFT_ROW_PACK_ROWS,
 				ncols = rows->ncols;
 	Packer		pk = {.rows = rows};
-	SiftRowPackBlockEntry *entries;
+	SiftRowPackBlockEntryV2 *entries;
 	StringInfoData raw;
 	uint64		sampled = 0;
 	bool		built = true;
@@ -267,8 +286,8 @@ sift_row_pack_build(const SiftRows *rows, uint64 granules_len, StringInfo out)
 	for (int c = 0; c < ncols; c++)
 		if (!column_layout(rows, c, &pk.cols[c]))
 			return false;
-	/* check-memory: allow 16 bytes a block of 64 rows of one part, whose rows the writer holds */
-	entries = palloc(nblocks * sizeof(SiftRowPackBlockEntry));
+	/* check-memory: allow 20 bytes a block of 64 rows of one part, whose rows the writer holds */
+	entries = palloc(nblocks * sizeof(SiftRowPackBlockEntryV2));
 	initStringInfo(&raw);
 	data_off = reserve_head(out, rows, nblocks);
 	for (int b = 0; b < nblocks && built; b++)
@@ -280,7 +299,7 @@ sift_row_pack_build(const SiftRows *rows, uint64 granules_len, StringInfo out)
 		raw_block(&pk, &raw, from, n);
 		built = pack_block(&raw, n, out, data_off, &entries[b]);
 		if (b < SIFT_ROW_PACK_SAMPLE_BLOCKS)
-			sampled += entries[b].comp_len;
+			sampled += entries[b].base.comp_len;
 		if (built && b == Min(SIFT_ROW_PACK_SAMPLE_BLOCKS, nblocks) - 1)
 			built = (double) sampled * nblocks / Min(SIFT_ROW_PACK_SAMPLE_BLOCKS, nblocks) * 100 <= (double) granules_len * ROW_PACK_SHARE_PERCENT;
 	}
@@ -328,21 +347,41 @@ sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk)
 {
 	const SiftSecDirEntry *se = sift_part_section(part, SEC_ROW_PACK);
 	const int	ncols = part->hdr.ncols;
-	const uint64 head_len = sizeof(SiftRowPackHdr) + (uint64) ncols * sizeof(SiftRowPackCol);
-	char	   *head = palloc(head_len);
+	const uint64 meta_len = sizeof(SiftRowPackHdr) + (uint64) ncols * sizeof(SiftRowPackCol);
 	SiftRowPackHdr hdr;
 	SiftRowPackBlockEntry e;
+	SiftRowPackBlockEntryV2 ev2 = {0};
+	uint64		head_len;
+	Size		entry_sz;
+	bool		v2;
+	char	   *head;
 	SiftRowPackBlk *b;
 	char	   *cols,
 			   *bytes;
 
-	if (se->len < head_len)
+	if (se->len < sizeof(hdr))
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack is shorter than its header"));
-	sift_part_read_section_bytes(rel, part, se, 0, head_len, head);
-	memcpy(&hdr, head, sizeof(hdr));
-	if (hdr.magic != SIFT_ROW_PACK_MAGIC || hdr.version != SIFT_ROW_PACK_VER || hdr.ncols != ncols || hdr.rows_per_blk != SIFT_ROW_PACK_ROWS || blk >= hdr.nblocks ||
-		hdr.dir_off + (uint64) hdr.nblocks * sizeof(e) > se->len || hdr.data_off > se->len)
+	sift_part_read_section_bytes(rel, part, se, 0, sizeof(hdr), &hdr);
+	if (hdr.magic != SIFT_ROW_PACK_MAGIC ||
+		(hdr.version != SIFT_ROW_PACK_VER_V1 && hdr.version != SIFT_ROW_PACK_VER) ||
+		hdr.ncols != ncols || hdr.rows_per_blk != SIFT_ROW_PACK_ROWS || blk >= hdr.nblocks)
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack does not match its part"));
+	v2 = (hdr.version == SIFT_ROW_PACK_VER);
+	head_len = meta_len + (v2 ? sizeof(uint32) : 0);
+	entry_sz = v2 ? sizeof(SiftRowPackBlockEntryV2) : sizeof(SiftRowPackBlockEntry);
+	if (se->len < head_len || hdr.dir_off < head_len ||
+		hdr.dir_off + (uint64) hdr.nblocks * entry_sz > se->len || hdr.data_off > se->len)
+		SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack does not match its part"));
+	head = palloc(head_len);
+	sift_part_read_section_bytes(rel, part, se, 0, head_len, head);
+	if (v2)
+	{
+		uint32		stored_crc;
+
+		memcpy(&stored_crc, head + meta_len, sizeof(stored_crc));
+		if (sift_crc32c(head, meta_len) != stored_crc)
+			SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack header checksum does not match"));
+	}
 	for (int c = 0; c < ncols; c++)
 	{
 		SiftRowPackCol col;
@@ -351,7 +390,13 @@ sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk)
 		if (!column_valid(&col))
 			SIFT_DAMAGE_DATA(rel, errmsg("sift: column %d of a row pack is of kind %u and width %u", c, col.kind, col.width));
 	}
-	sift_part_read_section_bytes(rel, part, se, hdr.dir_off + (uint64) blk * sizeof(e), sizeof(e), &e);
+	if (v2)
+	{
+		sift_part_read_section_bytes(rel, part, se, hdr.dir_off + (uint64) blk * sizeof(ev2), sizeof(ev2), &ev2);
+		e = ev2.base;
+	}
+	else
+		sift_part_read_section_bytes(rel, part, se, hdr.dir_off + (uint64) blk * sizeof(e), sizeof(e), &e);
 	if (e.nrows == 0 || e.nrows > SIFT_ROW_PACK_ROWS || hdr.data_off + (uint64) e.off_qwords * 8 + e.comp_len > se->len || e.raw_len < (e.nrows + 1) * sizeof(uint32) ||
 		e.raw_len > raw_len_max(ncols, e.nrows) ||
 		(e.codec_flags & SIFT_RPACK_CODEC_MASK) > SIFT_RPACK_CODEC_LZ4 || ((e.codec_flags & SIFT_RPACK_CODEC_MASK) == SIFT_RPACK_CODEC_RAW && e.comp_len != e.raw_len))
@@ -362,12 +407,21 @@ sift_row_pack_read_block(Relation rel, const SiftPart *part, uint32 blk)
 	bytes = cols + (Size) ncols * sizeof(SiftRowPackCol);
 	memcpy(cols, head + sizeof(hdr), (Size) ncols * sizeof(SiftRowPackCol));
 	if ((e.codec_flags & SIFT_RPACK_CODEC_MASK) == SIFT_RPACK_CODEC_RAW)
+	{
 		sift_part_read_section_bytes(rel, part, se, hdr.data_off + (uint64) e.off_qwords * 8, e.comp_len, bytes);
+		if (v2 && row_pack_block_crc(&e, bytes, e.comp_len) != ev2.crc32c)
+			SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack block checksum does not match"));
+	}
 	else
 	{
 		char	   *comp = palloc(e.comp_len);
 
 		sift_part_read_section_bytes(rel, part, se, hdr.data_off + (uint64) e.off_qwords * 8, e.comp_len, comp);
+		if (v2 && row_pack_block_crc(&e, comp, e.comp_len) != ev2.crc32c)
+		{
+			pfree(comp);
+			SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack block checksum does not match"));
+		}
 		if (!sift_colz_decompress(SIFT_CC_ALG_LZ4, comp, e.comp_len, bytes, e.raw_len))
 			SIFT_DAMAGE_DATA(rel, errmsg("sift: a row pack block does not decompress"));
 		pfree(comp);

@@ -31,6 +31,11 @@ sift_f2_check_section_sums(Relation rel, const SiftPart *part)
 		const SiftSecDirEntry *s = &part->secdir[i];
 		pg_crc32c	crc;
 
+		if (s->flags & SIFT_SEC_FLAG_BLOCKED)
+		{
+			sift_part_check_blocked_section(rel, part, s);
+			continue;
+		}
 		if (s->flags & SIFT_SEC_FLAG_COMPRESSED)
 		{
 			(void) sift_part_section_length(rel, part, s);

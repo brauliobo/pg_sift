@@ -448,10 +448,14 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
 	if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1)
 	{
-		compressed = sift_part_compress_sections(secs, nsec);
+		compressed = sift_part_compress_sections(secs, nsec, hdr_ver >= SIFT_PARTHDR_VERSION_2_3);
 		for (int i = 0; i < nsec; i++)
+		{
 			if (secs[i].flags & SIFT_SEC_FLAG_COMPRESSED)
 				fmt21_flags |= SIFT_PART_F21_SEC_COMP;
+			if (secs[i].flags & SIFT_SEC_FLAG_BLOCKED)
+				fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC;
+		}
 	}
 	inline_stream = fits_header_page(secs, nsec);
 	if (!inline_stream)
@@ -563,18 +567,18 @@ sift_part_write(Relation rel, const SiftPartIn *input)
 	}
 	if (rel != NULL && RelationGetNumberOfBlocks(rel) > 0 && sift_meta_is_f2(rel))
 	{
-		bool		has_pag2 = false;
 		uint64		add_bits = ((fmt21_flags & SIFT_PART_F21_WIDE) ? SIFT_F21_WIDE_PARTS : 0) |
 			((fmt21_flags & SIFT_PART_F21_DYN_JSONB) ? SIFT_F21_DYN_JSONB : 0) |
-			((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) | (lineage ? SIFT_F21_GRANULE_SOURCES : 0);
+			((fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) |
+			((fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F24_BLOCKED_SECTIONS : 0) |
+			(lineage ? SIFT_F21_GRANULE_SOURCES : 0);
+		uint16		target_minor = (fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F2_FMT_2_3 : (add_bits != 0 ? SIFT_F2_FMT_2_1 : 0);
 
 		for (int i = 0; i < nsec; i++)
 			if (secs[i].tag == SEC_PREAGG || secs[i].tag == SEC_PREAGG_ROLLUP || secs[i].tag == SEC_DERIVED_LIST)
-				has_pag2 = true;
-		if (has_pag2)
-			add_bits |= SIFT_F24_PAG2_COMPACT;
+				add_bits |= SIFT_F24_PAG2_COMPACT;
 		if (add_bits != 0 && (sift_col_meta_read(rel).common.compat_flags & add_bits) != add_bits)
-			sift_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add_bits);
+			sift_col_meta_upgrade_minor(rel, target_minor, add_bits);
 	}
 
 	result = part_desc(in, hdr_blk, inline_stream ? fixed + inline_bytes : stream_bytes, hdr_ver, fmt21_flags);
@@ -691,11 +695,17 @@ parse_part(Relation rel, char *payload, uint32 used, BlockNumber header_blk, uin
 			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\": part %llu has a required section 0x%04x this pg_sift does not know",
 																		   RelationGetRelationName(rel), (unsigned long long) part_gen, s->tag),
 							errhint("Install the pg_sift release that wrote the index.")));
+		if ((s->flags & SIFT_SEC_FLAG_COMPRESSED) && (s->flags & SIFT_SEC_FLAG_BLOCKED))
+			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x carries conflicting compression flags.", s->tag);
 		if ((s->flags & SIFT_SEC_FLAG_COMPRESSED) &&
 			(!(h->fmt21_flags & SIFT_PART_F21_SEC_COMP) ||
-			 (s->tag != SEC_PREAGG && s->tag != SEC_DERIVED_LIST &&
+			 (s->tag != SEC_PREAGG && s->tag != SEC_PREAGG_ROLLUP && s->tag != SEC_DERIVED_LIST &&
 			  s->tag != SEC_TRANSFORM_EVENT && s->tag != SEC_TRANSFORM_CORRECTIONS)))
 			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x has an invalid compression flag.", s->tag);
+		if ((s->flags & SIFT_SEC_FLAG_BLOCKED) &&
+			(!(h->fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ||
+			 (s->tag != SEC_PREAGG && s->tag != SEC_PREAGG_ROLLUP && s->tag != SEC_DERIVED_LIST)))
+			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x has an invalid blocked compression flag.", s->tag);
 		if (inl ? (s->off < h->inline_meta_off || !sift_range_within(s->off - h->inline_meta_off, s->len, h->inline_meta_len))
 			: ((h->flags & SIFT_PART_FLAG_INLINE_STREAM) || s->off % 8 != 0 || !sift_range_within(s->off, s->len, h->stream_bytes)))
 			SIFT_SEG_CORRUPT(rel, part_gen, "Section 0x%04x of the part lies outside its bytes.", s->tag);

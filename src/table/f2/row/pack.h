@@ -22,7 +22,8 @@
 #include "col/f2/gbuf/gbuf.h"
 
 #define SIFT_ROW_PACK_MAGIC			0x52504B32U	/* "RPK2" */
-#define SIFT_ROW_PACK_VER			1
+#define SIFT_ROW_PACK_VER_V1		1
+#define SIFT_ROW_PACK_VER			2
 #define SIFT_ROW_PACK_ROWS			64
 #define SIFT_ROW_PACK_INLINE_MAX	128
 #define SIFT_ROW_PACK_EXT_SENTINEL	UINT16_C(0xFFFF)
@@ -65,6 +66,14 @@ typedef struct SiftRowPackBlockEntry
 StaticAssertDecl(sizeof(SiftRowPackBlockEntry) == 16, "SiftRowPackBlockEntry must be 16 bytes");
 StaticAssertDecl(offsetof(SiftRowPackBlockEntry, raw_len) == 8, "raw_len is at byte 8");
 StaticAssertDecl(offsetof(SiftRowPackBlockEntry, codec_flags) == 14, "codec_flags is at byte 14");
+
+typedef struct SiftRowPackBlockEntryV2
+{
+	SiftRowPackBlockEntry base;
+	uint32		crc32c;			/* CRC32C of base (16 B) + stored block bytes */
+} SiftRowPackBlockEntryV2;
+
+StaticAssertDecl(sizeof(SiftRowPackBlockEntryV2) == 20, "SiftRowPackBlockEntryV2 must be 20 bytes");
 
 /* How a column of the part is stored: kind a SiftCellKind; width the bytes of an integer (1, 2, 4 or 8); base what an integer's stored distance is from */
 typedef struct SiftRowPackCol

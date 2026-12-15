@@ -11,10 +11,12 @@
 #include "core/sift.h"
 #include "utils/memutils.h"
 
+#include "col/f2/meta.h"
 #include "col/f2/part/agg_totals.h"
 #include "col/f2/build/stream_int.h"
 #include "col/granule/part/int.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/meta_peek.h"
 #include "core/page_io.h"
 
 void
@@ -313,6 +315,8 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 					tail_pages;
 		BlockNumber extlist = InvalidBlockNumber,
 					hdr_blk;
+		uint16		hdr_ver = sift_part_write_version(w->rel, 0);
+		MemoryContext compressed = NULL;
 		SiftPartIn	in = {
 			.part_id = w->part_id,.part_gen = w->part_gen,.level = w->level,.ncols = (uint16) nc,
 			.flags = part_flags,.nrows = w->total_rows,.ngranules = w->ngranules,
@@ -321,6 +325,17 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		};
 
 		qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
+		if (hdr_ver >= SIFT_PARTHDR_VERSION_2_1)
+		{
+			compressed = sift_part_compress_sections(secs, nsec, hdr_ver >= SIFT_PARTHDR_VERSION_2_3);
+			for (int i = 0; i < nsec; i++)
+			{
+				if (secs[i].flags & SIFT_SEC_FLAG_COMPRESSED)
+					in.fmt21_flags |= SIFT_PART_F21_SEC_COMP;
+				if (secs[i].flags & SIFT_SEC_FLAG_BLOCKED)
+					in.fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC;
+			}
+		}
 		sift_part_inline_sections(secs, nsec, SIFT_INLINE_EXTENT_RESERVE);
 
 		for (int i = 0; i < nsec; i++)
@@ -387,6 +402,18 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		w->hdr_blk = hdr_blk;
 		sift_part_write_header_page(w->rel, hdr_blk, &in, secs, dir, nsec, w->stream_off,
 									w->extents, ninline, (uint32) w->nextents, extlist, inline_bytes, false);
+		if (compressed != NULL)
+			MemoryContextDelete(compressed);
+		if (w->rel != NULL && (in.fmt21_flags & (SIFT_PART_F21_SEC_COMP | SIFT_PART_F24_BLOCKED_SEC)) &&
+			RelationGetNumberOfBlocks(w->rel) > 0 && sift_meta_is_f2(w->rel))
+		{
+			uint64		add_bits = ((in.fmt21_flags & SIFT_PART_F21_SEC_COMP) ? SIFT_F21_SEC_COMP : 0) |
+				((in.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F24_BLOCKED_SECTIONS : 0);
+			uint16		target_minor = (in.fmt21_flags & SIFT_PART_F24_BLOCKED_SEC) ? SIFT_F2_FMT_2_3 : SIFT_F2_FMT_2_1;
+
+			if ((sift_col_meta_read(w->rel).common.compat_flags & add_bits) != add_bits)
+				sift_col_meta_upgrade_minor(w->rel, target_minor, add_bits);
+		}
 		w->nextents = 0;
 		w->extlist_blk = InvalidBlockNumber;
 		w->extlist_n = 0;
@@ -398,7 +425,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 			.tid_min = w->tid_min,.tid_max = w->tid_max,.min_xid = w->pmin,.max_xid = w->pmax,
 			.dv_max_xid = InvalidFullTransactionId,.nrows = w->total_rows,.nbytes = w->stream_off,
 			.ngranules = w->ngranules,
-			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(sift_part_write_version(w->rel, 0), 0) |
+			.section_flags = SIFT_PART_DESC_KNOWN_SECTIONS | sift_part_desc_f21_flags(hdr_ver, in.fmt21_flags) |
 				(aggtot_sec != NULL ? SIFT_PART_DESC_AGG_TOTALS : 0) |
 				(uf_sec != NULL && uf_len > 0 ? SIFT_PART_DESC_UNIQUE_FILTER : 0)
 		};
