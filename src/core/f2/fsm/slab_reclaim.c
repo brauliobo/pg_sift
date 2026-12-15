@@ -8,11 +8,27 @@
 
 #include "core/damage.h"
 #include "core/f2/fsm/int.h"
+#include "core/limits.h"
 #include "core/page_io.h"
 
 #define SIFT_FSM_RECYCLE_PLAN_MAX	64
 #define SIFT_FSM_SUFFIX_PLAN_MAX	32
-#define SIFT_FSM_SPARSE_SCAN_MAX	64
+
+typedef struct SparseScanCursor
+{
+	RelFileLocator locator;
+	XLogRecPtr	root_lsn;
+	BlockNumber floor;
+	int			cls;
+	uint32		skip;
+	BlockNumber prev_blk;
+	BlockNumber next_blk;
+	bool		any_moved;
+	bool		parked;
+} SparseScanCursor;
+
+static SparseScanCursor sparse_cursors[16];
+static uint32 sparse_cursor_clock;
 
 SiftFsmRecycleCounters sift_fsm_recycle_counters;
 
@@ -589,32 +605,121 @@ list_next_of(Relation rel, int cls, BlockNumber blk)
 	return next;
 }
 
-/* Bounded online sparse repacking of allocator list pages out of sparse slabs (root or chain). */
+static SparseScanCursor *
+sparse_cursor_get(const RelFileLocator *loc)
+{
+	SparseScanCursor *slot;
+
+	for (uint32 i = 0; i < lengthof(sparse_cursors); i++)
+		if (RelFileLocatorEquals(sparse_cursors[i].locator, *loc))
+			return &sparse_cursors[i];
+	slot = &sparse_cursors[sparse_cursor_clock++ % lengthof(sparse_cursors)];
+	memset(slot, 0, sizeof(*slot));
+	slot->locator = *loc;
+	slot->floor = InvalidBlockNumber;
+	slot->prev_blk = InvalidBlockNumber;
+	slot->next_blk = InvalidBlockNumber;
+	return slot;
+}
+
+static XLogRecPtr
+root_lsn_of(Relation rel)
+{
+	Buffer		rootbuf = sift_fsm_share_root(rel);
+	XLogRecPtr	lsn = PageGetLSN(BufferGetPage(rootbuf));
+
+	UnlockReleaseBuffer(rootbuf);
+	return lsn;
+}
+
+static void
+sparse_cursor_reset(SparseScanCursor *cur, BlockNumber floor, bool parked)
+{
+	cur->floor = floor;
+	cur->cls = 0;
+	cur->skip = 0;
+	cur->prev_blk = InvalidBlockNumber;
+	cur->next_blk = InvalidBlockNumber;
+	cur->any_moved = false;
+	cur->parked = parked;
+}
+
+/* Bounded online sparse repacking of allocator list pages with cross-invocation continuation and idle parking. */
 uint32
 sift_fsm_rehome_sparse_lists(FsmCtx *c, uint32 max_pages)
 {
-	BlockNumber from = sparse_repack_floor(c, InterruptHoldoffCount);
+	SparseScanCursor *cur;
+	XLogRecPtr	lsn;
+	BlockNumber from;
+	uint32		scan_max;
 	uint32		moved = 0, visited = 0;
 
-	if (!BlockNumberIsValid(from) || max_pages == 0)
+	if (max_pages == 0)
 		return 0;
-	for (int cls = 0; cls <= SIFT_FSM_CLASS_STRUCT_Q && moved < max_pages && visited < SIFT_FSM_SPARSE_SCAN_MAX; cls++)
+	lsn = root_lsn_of(c->rel);
+	cur = sparse_cursor_get(&c->rel->rd_locator);
+	if (cur->parked && lsn != InvalidXLogRecPtr && cur->root_lsn == lsn)
+		return 0;
+	from = sparse_repack_floor(c, InterruptHoldoffCount);
+	if (!BlockNumberIsValid(from))
+	{
+		sparse_cursor_reset(cur, InvalidBlockNumber, true);
+		cur->root_lsn = lsn;
+		return 0;
+	}
+	if (cur->parked || cur->floor != from)
+		sparse_cursor_reset(cur, from, false);
+	scan_max = (uint32) sift_limit(fsm_sparse_scan, SIFT_FSM_SPARSE_SCAN_MAX);
+	while (cur->cls <= SIFT_FSM_CLASS_STRUCT_Q && moved < max_pages && visited < scan_max)
 	{
 		BlockNumber prev = InvalidBlockNumber;
-		BlockNumber blk = list_head_of(c->rel, cls);
+		BlockNumber blk;
 
-		while (blk != InvalidBlockNumber && moved < max_pages && visited < SIFT_FSM_SPARSE_SCAN_MAX)
+		if (cur->next_blk != InvalidBlockNumber && lsn != InvalidXLogRecPtr && cur->root_lsn == lsn)
 		{
-			BlockNumber next = list_next_of(c->rel, cls, blk);
-			BlockNumber at = blk >= from ? sift_fsm_rehome_list_page(c, cls, prev, blk) : blk;
+			prev = cur->prev_blk;
+			blk = cur->next_blk;
+		}
+		else
+		{
+			blk = list_head_of(c->rel, cur->cls);
+			for (uint32 s = 0; s < cur->skip && blk != InvalidBlockNumber; s++)
+			{
+				prev = blk;
+				blk = list_next_of(c->rel, cur->cls, blk);
+			}
+		}
+		while (blk != InvalidBlockNumber && moved < max_pages && visited < scan_max)
+		{
+			BlockNumber next = list_next_of(c->rel, cur->cls, blk);
+			BlockNumber at = blk >= from ? sift_fsm_rehome_list_page(c, cur->cls, prev, blk) : blk;
 
 			visited++;
+			cur->skip++;
 			if (at != blk)
+			{
 				moved++;
+				cur->any_moved = true;
+			}
 			prev = at;
 			blk = next;
 		}
+		if (blk == InvalidBlockNumber)
+		{
+			cur->cls++;
+			cur->skip = 0;
+			cur->prev_blk = InvalidBlockNumber;
+			cur->next_blk = InvalidBlockNumber;
+		}
+		else
+		{
+			cur->prev_blk = prev;
+			cur->next_blk = blk;
+		}
 	}
+	cur->root_lsn = root_lsn_of(c->rel);
+	if (cur->cls > SIFT_FSM_CLASS_STRUCT_Q)
+		sparse_cursor_reset(cur, from, !cur->any_moved);
 	sift_fsm_recycle_counters.sparse_pages_rehomed += moved;
 	return moved;
 }

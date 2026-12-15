@@ -392,6 +392,8 @@
 	  "slabs of the free-space map root", "further slabs go in the chain", "-", 1) \
 	X(fsm_chain_slabs, "SIFT_FSM_CHAIN_SLABS", "core/f2/fsm/fsm.h", SIFT_FSM_CHAIN_SLABS, "slabs", \
 	  "slabs of each free-space map chain page", "a further slab needs a chain page", "-", 1) \
+	X(fsm_sparse_scan, "SIFT_FSM_SPARSE_SCAN_MAX", "core/f2/fsm/fsm.h", SIFT_FSM_SPARSE_SCAN_MAX, "pages", \
+	  "list pages scanned per online sparse-slab repack step", "cursor resumes on the next maintenance step", "-", 1) \
 	X(rowlock_escalate_at, "SIFT_ROWLOCK_ESCALATE_AT", "table/f2/lock/esc.h", 32768, "rows", \
 	  "row locks held for a partition before escalation", "the transaction can lock the partition", "-", 1) \
 	X(validation_words, "VALIDATE_WORDS", "col/f2/build/validate.c", 1024, "words", \

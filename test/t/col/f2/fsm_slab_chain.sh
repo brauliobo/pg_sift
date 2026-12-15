@@ -11,7 +11,7 @@ PAGES=$((650 * SLABS))
 ROOT_SLABS=$SLABS
 POOL_SPAN=32
 CHAIN_SLABS=$SLABS
-plan 28
+plan 33
 
 p=fsc
 node_init "$p" 87 "autovacuum = off
@@ -19,7 +19,7 @@ max_parallel_maintenance_workers = 0
 sift.async_maintenance = off
 sift.backend_cache_kb = 0
 sift.on_corruption = error
-sift.test_limits = 'fsm_root_slabs=$ROOT_SLABS,fsm_chain_slabs=$CHAIN_SLABS'"
+sift.test_limits = 'fsm_root_slabs=$ROOT_SLABS,fsm_chain_slabs=$CHAIN_SLABS,fsm_sparse_scan=2'"
 node_start "$p" || bail "start failed"
 sql "$p" "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" "SET sift.test_create_format1 = off" \
 	"CREATE TABLE h (id int, a bigint)" "INSERT INTO h SELECT g, g FROM generate_series(1, 1000) g" \
@@ -132,6 +132,86 @@ diag "after unlink-before-relist crash: sweep freed $sweep_out blocks"
 check "crash after slab unlink before relisting recovers cleanly via sweep" test -z "$(problems)"
 sql "$p" "SELECT sift._test_f2_reclaim('h_col')" "SELECT sift._test_f2_reclaim_batch('h_col')" >/dev/null
 
+# 5c. Track A+B: sparse-list starvation behind > fsm_sparse_scan ineligible prefix via sift.maintain (maintenance_batch)
+sp_setup=$(sql "$p" <<SQL
+-- 1) Create 4 non-coalescing ineligible list pages in classes 0..3 (< floor) on low slabs (> fsm_sparse_scan=2)
+SELECT (sift._test_f2_alloc('h_col', 1)).start AS e0,
+       (sift._test_f2_alloc('h_col', 1)).start AS sep0,
+       (sift._test_f2_alloc('h_col', 2)).start AS e1,
+       (sift._test_f2_alloc('h_col', 1)).start AS sep1,
+       (sift._test_f2_alloc('h_col', 4)).start AS e2,
+       (sift._test_f2_alloc('h_col', 1)).start AS sep2,
+       (sift._test_f2_alloc('h_col', 8)).start AS e3 \gset
+SELECT sift._test_f2_release('h_col', :e0, 1, 'now'),
+       sift._test_f2_release('h_col', :e1, 2, 'now'),
+       sift._test_f2_release('h_col', :e2, 4, 'now'),
+       sift._test_f2_release('h_col', :e3, 8, 'now') \g /dev/null
+SELECT sift._test_f2_reclaim('h_col') \g /dev/null
+-- 2) Exhaust all low slabs + high 256-block slab so class 8's list page lands on a high sparse slab
+CREATE TEMP TABLE t_fill (b bigint);
+DO \$\$
+DECLARE
+	mf int;
+	mt int;
+BEGIN
+	FOR k IN 1..3000 LOOP
+		mt := split_part(split_part(sift._test_f2_fsm('h_col'), 'meta_free=', 2), '/', 2)::int;
+		EXIT WHEN mt > $((256 * SLABS));
+		INSERT INTO t_fill VALUES (sift._test_f2_meta_alloc('h_col'));
+	END LOOP;
+	FOR k IN 1..250 LOOP
+		mf := split_part(split_part(sift._test_f2_fsm('h_col'), 'meta_free=', 2), '/', 1)::int;
+		EXIT WHEN mf <= 17;
+		INSERT INTO t_fill VALUES (sift._test_f2_meta_alloc('h_col'));
+	END LOOP;
+END \$\$;
+SELECT (sift._test_f2_alloc('h_col', 128)).start AS anchor_b \gset
+SELECT sift._test_f2_release('h_col', (sift._test_f2_alloc('h_col', 256)).start, 256, 'now') \g /dev/null
+SELECT sift._test_f2_reclaim_batch('h_col') \g /dev/null
+-- 3) Keep 1 low block in a middle slab (room_below > reserve), free the rest of t_fill and drain quarantine
+CREATE TEMP TABLE t_keep AS SELECT b FROM t_fill ORDER BY b OFFSET 80 LIMIT 1;
+DELETE FROM t_fill WHERE b IN (SELECT b FROM t_keep);
+SELECT count(sift._test_f2_release('h_col', b, 1, 'now')) FROM t_fill \g /dev/null
+DO \$\$
+BEGIN
+	WHILE split_part(split_part(sift._test_f2_fsm('h_col'), 'queue=', 2), '/', 1)::int > 0 LOOP
+		PERFORM sift._test_f2_reclaim_batch('h_col');
+	END LOOP;
+END \$\$;
+SELECT 'CLEAN|' || :sep0 || '|' || :sep1 || '|' || :sep2 || '|' || :anchor_b || '|' || (SELECT b FROM t_keep);
+SQL
+) || bail "5c setup failed"
+IFS='|' read -r _ sp_sep0 sp_sep1 sp_sep2 sp_anchor sp_keep <<<"$(grep '^CLEAN|' <<<"$sp_setup")"
+# Hold a snapshot is not even needed: SIFT_MK_PEND_DEL_FOLD (kind=2) runs maintenance_batch directly without TAIL_SHRINK
+sp_out=$(sql "$p" <<'SQL'
+CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint, OUT busy bool)
+	LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
+SELECT 'S0|' || sift._test_f2_fsm_recycle_stats() || ' ' || sift._test_f2_fsm('h_col');
+-- 4) Exercise real SIFT_MK_PEND_DEL_FOLD -> sift_fsm_reclaim_maintenance -> maintenance_batch across bounded steps
+SELECT (pg_temp.budgeted_step('h_col', 2, 0)).more FROM generate_series(1, 10) \g /dev/null
+SELECT 'S1|' || sift._test_f2_fsm_recycle_stats() || ' ' || sift._test_f2_fsm('h_col');
+-- 5) Settled follow-up maintenance_batch writes 0 WAL (cursor parked)
+SELECT pg_current_wal_insert_lsn() AS lsn0 \gset
+SELECT (pg_temp.budgeted_step('h_col', 2, 0)).more \g /dev/null
+SELECT 'PARK|' || (pg_current_wal_insert_lsn() = :'lsn0'::pg_lsn)::text;
+SQL
+) || bail "5c sparse cursor test failed"
+sql "$p" "SELECT sift._test_f2_release('h_col', $sp_sep0, 1, 'now'), sift._test_f2_release('h_col', $sp_sep1, 1, 'now'), sift._test_f2_release('h_col', $sp_sep2, 1, 'now'), sift._test_f2_release('h_col', $sp_keep, 1, 'now'), sift._test_f2_release('h_col', $sp_anchor, 128, 'now')" \
+	"SELECT sift._test_f2_reclaim('h_col')" "SELECT sift._test_f2_reclaim_batch('h_col')" >/dev/null
+sp_stats0=$(sed -n 's/^S0|//p' <<<"$sp_out")
+sp_stats1=$(sed -n 's/^S1|//p' <<<"$sp_out")
+sp_parked=$(sed -n 's/^PARK|//p' <<<"$sp_out")
+sp_rehomed0=$(sed -n 's/.*rehomed=\([0-9]*\).*/\1/p' <<<"$sp_stats0")
+sp_pages0=$(sed -n 's/.*pages=\([0-9]*\).*/\1/p' <<<"$sp_stats0")
+sp_rehomed1=$(sed -n 's/.*rehomed=\([0-9]*\).*/\1/p' <<<"$sp_stats1")
+sp_pages1=$(sed -n 's/.*pages=\([0-9]*\).*/\1/p' <<<"$sp_stats1")
+diag "5c sparse cursor via sift.maintain: $sp_stats0 -> $sp_stats1 (parked=$sp_parked)"
+check "5c: maintenance_batch advances past >fsm_sparse_scan ineligible prefix and rehomes sparse list pages ($sp_rehomed0 -> $sp_rehomed1)" \
+	test "${sp_rehomed1:-0}" -gt "${sp_rehomed0:-0}"
+check "5c: sparse rehome enables online slab/suffix reclamation ($sp_pages0 -> $sp_pages1)" \
+	test "${sp_pages1:-0}" -gt "${sp_pages0:-0}"
+check "5c: sparse cursor parks cleanly with 0 WAL once full pass finds no eligible work" test "$sp_parked" = "true"
+
 # 6. Track B: aligned lightweight observability (status, space, breakdown) and no busy loop when settled
 obs_ok=$(sql "$p" "
 WITH sp AS (SELECT * FROM sift.space('h_col')),
@@ -180,45 +260,58 @@ sql "$cw" <<'SQL' >/dev/null || bail "cow setup failed"
 CREATE EXTENSION pg_sift;
 CREATE EXTENSION pg_sift_test;
 \ir test/common/sql/col/f2/cow_workload.sql
-CREATE PROCEDURE public.cow_churn_cycle(nscalar int, narray int, first_id int) LANGUAGE plpgsql AS $$
+CREATE PROCEDURE public.cow_churn_cycle(nscalar int, narray int, first_id int, round int) LANGUAGE plpgsql AS $$
 BEGIN
 	FOR i IN first_id..first_id + nscalar - 1 LOOP
-		UPDATE cow_rows SET payload = repeat('b', 432) WHERE id = i;
+		UPDATE cow_rows SET v = (id + round) % 100, payload = repeat(chr(97 + (round % 20)), 432) WHERE id = i;
 		COMMIT;
 	END LOOP;
 	FOR i IN first_id + nscalar..first_id + nscalar + narray - 1 LOOP
-		UPDATE cow_rows SET a = ARRAY[0, id] WHERE id = i;
+		UPDATE cow_rows SET a = ARRAY[round, id + round] WHERE id = i;
 		COMMIT;
 	END LOOP;
 END $$;
 SQL
 
-# Cycle 1: pinned-then-released snapshot with actual fixed-cardinality updates
+# Cycle 1 (warmup): pinned-then-released snapshot with genuinely changing indexed values
 sess_open "$cw" cwhold
 sess_say cwhold "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM cow_rows;"
-sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1);" >/dev/null
+sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 1);" >/dev/null
 sess_say cwhold "COMMIT;"
 sess_close cwhold
-sql "$cw" "UPDATE cow_rows SET a = ARRAY[0, id] WHERE id = 1;" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT dirty_rows = 0 AND struct_pending_blocks = 0 FROM sift.status('\''cow_idx'\'')") == t ]]' 30 || bail "cycle 1 worker did not settle"
+sql "$cw" "UPDATE cow_rows SET a = ARRAY[99, id + 1] WHERE id = 1;" >/dev/null
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 30 || bail "cycle 1 worker did not settle"
 c1_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c1_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
+c1_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
 
-# Cycle 2: repeat fixed-cardinality updates, worker-only (no VACUUM)
-sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1);" >/dev/null
-wait_for '[[ $(sql "$cw" "SELECT dirty_rows = 0 AND struct_pending_blocks = 0 FROM sift.status('\''cow_idx'\'')") == t ]]' 30 || bail "cycle 2 worker did not settle"
+# Cycle 2: genuinely changing indexed values (round=2), worker-only (no VACUUM)
+sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 2);" >/dev/null
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 30 || bail "cycle 2 worker did not settle"
 c2_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
 c2_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
-diag "worker-only cow cycles: c1_blocks=$c1_blocks c2_blocks=$c2_blocks c1_meta=$c1_meta c2_meta=$c2_meta"
-check "worker-only cycle-2 footprint plateaus ($c1_blocks -> $c2_blocks)" test "$c2_blocks" -le $((c1_blocks + 64))
-check "worker-only metadata slabs stay bounded ($c2_meta)" test "$c2_meta" -le 1024
+c2_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
 
-# Verify no busy loop once settled, plus heap parity (EXCEPT ALL) and observability agreement
+# Cycle 3: genuinely changing indexed values (round=3), worker-only (no VACUUM)
+sql "$cw" "CALL public.cow_churn_cycle(300, 150, 1, 3);" >/dev/null
+wait_for '[[ $(sql "$cw" "SELECT st.dirty_rows = 0 AND st.struct_pending_blocks = 0 AND sp.pending_blocks = 0 FROM sift.status('\''cow_idx'\'') st, sift.space('\''cow_idx'\'') sp") == t ]]' 30 || bail "cycle 3 worker did not settle"
+c3_blocks=$(sql "$cw" "SELECT relation_blocks FROM sift.space('cow_idx')")
+c3_meta=$(sql "$cw" "SELECT split_part(sift._test_f2_fsm('cow_idx'), '/', 3)")
+c3_gen=$(sql "$cw" "SELECT max(part_gen) FROM sift.parts('cow_idx')")
+diag "worker-only cow cycles: blocks $c1_blocks -> $c2_blocks -> $c3_blocks, meta $c1_meta -> $c2_meta -> $c3_meta, max_gen $c1_gen -> $c2_gen -> $c3_gen"
+check "worker-only cycle 2 does nonzero COW work (max_gen $c1_gen -> $c2_gen)" test "$c2_gen" -gt "$c1_gen"
+check "worker-only cycle 3 does nonzero COW work (max_gen $c2_gen -> $c3_gen)" test "$c3_gen" -gt "$c2_gen"
+check "worker-only post-warmup footprint plateaus tightly ($c2_blocks -> $c3_blocks, tol +32)" test "$c3_blocks" -le $((c2_blocks + 32))
+check "worker-only post-warmup metadata stays tightly bounded ($c2_meta -> $c3_meta, tol +32)" test "$c3_meta" -le $((c2_meta + 32))
+
+# Verify no busy loop once settled (unchanged worker_history and 0 WAL), plus heap parity (EXCEPT ALL) and observability agreement
 sleep 1
 w_ok0=$(sql "$cw" "SELECT coalesce(last_ok::text, '') FROM sift.worker_history('cow_idx')")
+w_lsn0=$(sql "$cw" "SELECT pg_current_wal_insert_lsn()")
 sleep 1
 w_ok1=$(sql "$cw" "SELECT coalesce(last_ok::text, '') FROM sift.worker_history('cow_idx')")
-check "worker parks cleanly once settled (no busy loop)" test "$w_ok0" = "$w_ok1"
+w_lsn1=$(sql "$cw" "SELECT pg_current_wal_insert_lsn()")
+check "worker parks cleanly once settled (no busy loop, 0 WAL)" test "$w_ok0" = "$w_ok1" -a "$w_lsn0" = "$w_lsn1"
 cow_obs=$(sql "$cw" "
 WITH sp AS (SELECT * FROM sift.space('cow_idx')),
      st AS (SELECT * FROM sift.status('cow_idx')),

@@ -141,6 +141,7 @@ rehome_page_try(FsmCtx *c, SiftXlog *x, int cls, BlockNumber prev, BlockNumber b
 		root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
 		m = FSMM(root);
 		d = sift_fsm_dir_read(c->rel, root, x);
+		d.lowest_partial = -1;
 		to = sift_fsm_dir_take(&d);
 		if (to == InvalidBlockNumber || to >= blk)
 		{

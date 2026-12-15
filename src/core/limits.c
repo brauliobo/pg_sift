@@ -142,6 +142,7 @@ limits_check(char **newval, void **extra, GucSource source)
 		}
 		if (v == 0 && (i == SIFT_LIM_f2_granule_rows || i == SIFT_LIM_owner_run ||
 					   i == SIFT_LIM_fsm_release_batch || i == SIFT_LIM_fsm_root_slabs || i == SIFT_LIM_fsm_chain_slabs ||
+					   i == SIFT_LIM_fsm_sparse_scan ||
 					   i == SIFT_LIM_tbl_wbuf_min_kb || i == SIFT_LIM_max_wide_alloc_bytes ||
 					   i == SIFT_LIM_s3_part_min || i == SIFT_LIM_rowbuf_rows ||
 					   i == SIFT_LIM_rowbuf_elems || i == SIFT_LIM_bm25_facet_chunk_sbs ||

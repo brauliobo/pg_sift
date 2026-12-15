@@ -6052,10 +6052,9 @@ core/f2/fsm/slab.c	loop*3	sift_fsm_slabs_drop
 core/f2/fsm/slab.c	write	meta_take_record
 core/f2/fsm/slab.c	write*2	adopt_slab_try claim_slab_record
 core/f2/fsm/slab_reclaim.c	allocate*2 loop*5	plan_empty_dir
-core/f2/fsm/slab_reclaim.c	loop	plan_suffix_cb sift_fsm_trim_slab_suffixes sparse_floor_cb
+core/f2/fsm/slab_reclaim.c	loop	plan_suffix_cb sift_fsm_trim_slab_suffixes sparse_cursor_get sparse_floor_cb
 core/f2/fsm/slab_reclaim.c	loop write	exec_suffix_victim_fn
-core/f2/fsm/slab_reclaim.c	loop*2	sift_fsm_rehome_sparse_lists
-core/f2/fsm/slab_reclaim.c	loop*3	sift_fsm_recycle_slabs_batch
+core/f2/fsm/slab_reclaim.c	loop*3	sift_fsm_recycle_slabs_batch sift_fsm_rehome_sparse_lists
 core/f2/fsm/slab_reclaim.c	write*2	exec_empty_victim_fn lock_owner_table
 core/f2/fsm/struct_queue.c	allocate loop	sift_fsm_reclaim_struct_batch
 core/f2/fsm/struct_queue.c	allocate loop*2 write	fence_batch

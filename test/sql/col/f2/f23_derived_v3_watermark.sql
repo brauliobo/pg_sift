@@ -278,6 +278,75 @@ SELECT 'rc8_recover_heal', :'r8m_ok'::bool, s.is_v3, s.val_ver > 0, s.val_cnt = 
 FROM pg_temp.v3_state('telemetry_pa') s;
 RESET max_parallel_maintenance_workers;
 
+-- 4b. External 2-page EPOCH_MAGIC chain (> EPOCH_CAP = 253 L1 parts) with stale watermark
+--     (validated.count > nrecords, resume.src_gen = 0, derived_state = READY, validated.version != 0):
+--     verify safe recovery, healing on sift.maintain(), and FSM retirement of old external epoch pages.
+CREATE TABLE ext_t (id bigint PRIMARY KEY, k bigint NOT NULL, grp int NOT NULL, val int NOT NULL);
+CREATE INDEX ext_base ON ext_t USING sift_col (id, k, grp, val)
+WITH (key_order = 'k', preagg = 'off', track_changes = 'ctid');
+SELECT sift._test_f2_split_many('ext_base', 1, NULL, 259, 10) \g /dev/null
+
+INSERT INTO ext_t
+SELECT p * 10 + 1, p * 10 + 1, p % 4, p + 1
+FROM generate_series(0, 259) p;
+VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP off) ext_t;
+SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
+WHERE p.has_slab AND sift._test_f2_slab_flush('ext_base', p.part_id, p.key_lo) \g /dev/null
+SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
+CROSS JOIN LATERAL sift._test_f2_compact('ext_base', p.part_id, p.key_lo,
+	ARRAY(SELECT part_gen FROM sift._test_f2_parts('ext_base', p.part_id, p.key_lo) WHERE level = 0)) c
+WHERE p.l0_parts > 0 AND c.done \g /dev/null
+
+-- Add a 2nd L1 part in partition 0 -> 261 L1 parts (> 253 => 2-page external EPOCH_MAGIC chain)
+INSERT INTO ext_t VALUES (2, 2, 0, 2);
+VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP off) ext_t;
+SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
+WHERE p.has_slab AND sift._test_f2_slab_flush('ext_base', p.part_id, p.key_lo) \g /dev/null
+SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
+CROSS JOIN LATERAL sift._test_f2_compact('ext_base', p.part_id, p.key_lo,
+	ARRAY(SELECT part_gen FROM sift._test_f2_parts('ext_base', p.part_id, p.key_lo) WHERE level = 0)) c
+WHERE p.l0_parts > 0 AND c.done \g /dev/null
+
+CREATE INDEX ext_pa ON ext_t USING sift_preagg (grp) INCLUDE (val)
+WITH (granularity = 'part', refresh = 'manual');
+
+SET max_parallel_maintenance_workers = 0;
+-- Compact partition 0 (2->1) and add 1 new L1 part in partition 259, then step with tiny budget
+-- so nrecords = 260 < validated.count = 261 with a 2-page external EPOCH_MAGIC chain and res_gen > 0.
+SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
+CROSS JOIN LATERAL sift._test_f2_compact('ext_base', p.part_id, p.key_lo,
+	ARRAY(SELECT part_gen FROM sift._test_f2_parts('ext_base', p.part_id, p.key_lo))) c
+WHERE p.nparts = 2 AND c.done \g /dev/null
+INSERT INTO ext_t VALUES (2592, 2592, 3, 260);
+VACUUM (FREEZE, ANALYZE, INDEX_CLEANUP off) ext_t;
+SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
+WHERE p.has_slab AND sift._test_f2_slab_flush('ext_base', p.part_id, p.key_lo) \g /dev/null
+SELECT count(*) FROM sift._test_f2_partitions('ext_base') p
+CROSS JOIN LATERAL sift._test_f2_compact('ext_base', p.part_id, p.key_lo,
+	ARRAY(SELECT part_gen FROM sift._test_f2_parts('ext_base', p.part_id, p.key_lo) WHERE level = 0)) c
+WHERE p.l0_parts > 0 AND c.done \g /dev/null
+
+SELECT more, busy FROM pg_temp.step('ext_pa', 10, 67108863) \gset ext_s_
+SELECT pg_temp.v3_root_blk('ext_pa') AS ext_rblk \gset
+-- Clear ONLY resume.src_gen and DERIVED_ROOT_V3_HAS_RESUME -> exact rc8 state with 2-page external epoch chain
+SELECT sift._test_f2_poke_sealed('ext_pa', :ext_rblk, 24 + 64 + 16, 0, 8) \g /dev/null
+SELECT sift._test_f2_poke_sealed('ext_pa', :ext_rblk, 24 + 64 + 64, 1, 4) \g /dev/null
+
+SELECT 'ext_epoch2_recover', :'ext_s_more'::bool, NOT :'ext_s_busy'::bool,
+	s.is_v3, s.val_ver > 0, s.val_cnt = 261, s.res_gen = 0,
+	pg_temp.exact_parity('SELECT grp, count(*), sum(val) FROM ext_t GROUP BY grp ORDER BY grp'),
+	pg_temp.derived_clean('ext_pa')
+FROM pg_temp.v3_state('ext_pa') s;
+
+SELECT NOT busy AS ok FROM sift.maintain('ext_pa') \gset ext_m_
+VACUUM ext_t;
+SELECT 'ext_epoch2_heal_retire', :'ext_m_ok'::bool, s.is_v3, s.val_ver > 0, s.val_cnt = 261, s.res_gen = 0,
+	pg_temp.exact_parity('SELECT grp, count(*), sum(val) FROM ext_t GROUP BY grp ORDER BY grp'),
+	pg_temp.derived_clean('ext_pa')
+FROM pg_temp.v3_state('ext_pa') s;
+DROP TABLE ext_t;
+RESET max_parallel_maintenance_workers;
+
 -- 5. True-corruption negative controls MUST still raise XX002
 
 -- 4a. Bogus validated.count > nrecords with sealed checksum (disagrees with inline epoch bytes)

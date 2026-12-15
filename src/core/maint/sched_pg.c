@@ -550,7 +550,6 @@ sift_maint_step_note_cut(void)
 {
 	step_cut = step_accounting;
 }
-
 void
 sift_maint_note_tail_deferred(Oid db)
 {
@@ -560,15 +559,10 @@ sift_maint_note_tail_deferred(Oid db)
 	if (sift_maint_db_mark_tail_deferred(m, db) && (launcher = pg_atomic_read_u32(&m->launcher)) != 0)
 		sift_maint_server_host.wake((int) launcher - 1);
 }
-
 void
 sift_maint_objects(uint64 bytes)
 {
-	if (stepping)
-	{
-		step_objects += bytes;
-		step_progress(step_phase);
-	}
+	if (stepping) { step_objects += bytes; step_progress(step_phase); }
 }
 
 void
@@ -825,8 +819,7 @@ run_guarded(SiftMaintShmem *m, Oid db, bool *yielded)
 		sift_f2_pace_reset();
 		if (was_stepping)
 		{
-			const char *detail = err->detail != NULL && err->detail[0] != '\0' ? err->detail : err->message;
-
+			const char *detail = err->detail && err->detail[0] ? err->detail : err->message;
 			sift_maint_note_skip(m, &step_claim, MyProcPid, SIFT_SKIP_ERROR, (uint32) err->sqlerrcode);
 			sift_maint_note_job_err(m, step_claim.db, step_claim.rel, step_claim.kind, (uint32) err->sqlerrcode, detail);
 		}
@@ -998,8 +991,7 @@ sift_maint_sched_launcher_main(Datum main_arg pg_attribute_unused())
 				sleep_until_woken();
 			continue;
 		}
-		while (sift_maint_kick(m, &sift_maint_server_host) == SIFT_KICK_SPAWNED)
-			;
+		while (sift_maint_kick(m, &sift_maint_server_host) == SIFT_KICK_SPAWNED);
 		(void) nap(m->naptime_ms);
 	}
 }

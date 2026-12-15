@@ -367,8 +367,7 @@ checked_epochs(Relation index, Relation base, const SiftDerivedOps *ops, const S
 			   const SiftDerivedLedger *previous, uint32 nlinks, SiftDerivedLedger *check)
 {
 	if (!previous->v3 || previous->resume.src_gen != 0 ||
-		!previous->header.synced_base_manifest_version ||
-		previous->validated.count > nlinks)
+		!previous->header.synced_base_manifest_version || previous->validated.count > nlinks)
 		return false;
 	if (sift_derived_track_col_delta(index, ops, &previous->header))
 	{

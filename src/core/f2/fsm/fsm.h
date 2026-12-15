@@ -28,6 +28,7 @@
 #define SIFT_FSM_CLASS_BLOCKS(c) (1U << (c))
 #define SIFT_FSM_MAX_EXTENT		SIFT_FSM_CLASS_BLOCKS(SIFT_FSM_NCLASSES - 1)
 #define SIFT_FSM_META_SLAB		256				/* the most blocks of a metadata slab, the first one included */
+#define SIFT_FSM_SPARSE_SCAN_MAX 64				/* list pages scanned per bounded sparse-repack invocation */
 #define SIFT_FSM_REHOME_SLACK	4	/* the free pages the slabs below keep over the pages they take down: the pages one commit writes before the ones it replaces are reclaimed (the list of its partition, the leaf and the two interior pages of the directory) */
 #define SIFT_FSM_SLAB_FIRST		8				/* the blocks of the first and of the second slab: each next one is twice as big, up to SIFT_FSM_META_SLAB, so that a small index reserves little */
 #define SIFT_FSM_SLAB_GROWTH	5				/* the slabs that double: SIFT_FSM_SLAB_FIRST << SIFT_FSM_SLAB_GROWTH == SIFT_FSM_META_SLAB */

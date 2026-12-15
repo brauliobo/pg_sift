@@ -12,7 +12,7 @@
 #      on both daily paired list_lookup and monthly wide 6-key score map shapes.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 10
+plan 12
 node_init grxx 13 "autovacuum = off
 sift.test_create_format1 = off
 sift.async_maintenance = on
@@ -185,6 +185,61 @@ SELECT (SELECT state FROM sift.status('daily_lookup_pa')) = 'ready'
 SQL
 ) || bail "scenario 1 resume failed"
 check "scenario 1: cold reopen status/health, resumed maintain, check, and heap parity pass" test "$s1_ok" = "t"
+
+# --- Scenario 1b: explicit prefix-only (first_granule = 0) and suffix-only (first_granule > 0) slices with SEC_DELVEC ---
+s1b_prefix=$(sql grxx <<SQL
+SET max_parallel_maintenance_workers = 0;
+CREATE INDEX CONCURRENTLY prefix_slice_pa ON telemetry USING sift_preagg (hub_id, date_trunc('month', tick::timestamp))
+WITH (
+	base = 'telemetry_base',
+	unnest = 'scores.*',
+	measures = 'avg(value), count(distinct seq), buckets(value, 3, 7), per_fact',
+	granularity = 'granule',
+	refresh = 'manual'
+) WHERE active;
+DELETE FROM telemetry WHERE seq = 2040;
+VACUUM (FREEZE) telemetry;
+SELECT NOT busy FROM sift.maintain('prefix_slice_pa') \g /dev/null
+DELETE FROM telemetry WHERE seq = 100;
+VACUUM (FREEZE) telemetry;
+SELECT more FROM public.budgeted_step('prefix_slice_pa', 10, 100000000) \g /dev/null
+SET sift.enable_agg = on;
+SET sift.agg_force = on;
+SELECT (SELECT NOT busy FROM sift.maintain('prefix_slice_pa'))
+   AND (SELECT dirty_granules FROM sift.status('prefix_slice_pa')) = 0
+   AND (SELECT count(*) FROM sift.check('prefix_slice_pa', true)) = 0
+   AND public.except_all_parity(\$\$${MONTHLY_Q}\$\$);
+DROP INDEX prefix_slice_pa;
+SQL
+) || bail "scenario 1b prefix slice failed"
+check "scenario 1b: shorter prefix slice (first_granule = 0) with SEC_DELVEC passes maintain, check, and parity" test "$s1b_prefix" = "t"
+
+s1b_suffix=$(sql grxx <<SQL
+SET max_parallel_maintenance_workers = 0;
+CREATE INDEX CONCURRENTLY suffix_slice_pa ON telemetry USING sift_preagg (hub_id, date_trunc('month', tick::timestamp))
+WITH (
+	base = 'telemetry_base',
+	unnest = 'scores.*',
+	measures = 'avg(value), count(distinct seq), buckets(value, 3, 7), per_fact',
+	granularity = 'granule',
+	refresh = 'manual'
+) WHERE active;
+DELETE FROM telemetry WHERE seq = 1;
+VACUUM (FREEZE) telemetry;
+SELECT NOT busy FROM sift.maintain('suffix_slice_pa') \g /dev/null
+DELETE FROM telemetry WHERE seq = 1900;
+VACUUM (FREEZE) telemetry;
+SELECT more FROM public.budgeted_step('suffix_slice_pa', 10, 100000000) \g /dev/null
+SET sift.enable_agg = on;
+SET sift.agg_force = on;
+SELECT (SELECT NOT busy FROM sift.maintain('suffix_slice_pa'))
+   AND (SELECT dirty_granules FROM sift.status('suffix_slice_pa')) = 0
+   AND (SELECT count(*) FROM sift.check('suffix_slice_pa', true)) = 0
+   AND public.except_all_parity(\$\$${MONTHLY_Q}\$\$);
+DROP INDEX suffix_slice_pa;
+SQL
+) || bail "scenario 1b suffix slice failed"
+check "scenario 1b: shorter suffix slice (first_granule > 0) with SEC_DELVEC passes maintain, check, and parity" test "$s1b_suffix" = "t"
 
 # --- Scenario 2: clean prefix + settled middle split + held snapshot + unsettled delete ---
 sql grxx "SELECT sift.maintain('clean_prefix_pa')" >/dev/null || bail "clean_prefix_pa split refresh failed"

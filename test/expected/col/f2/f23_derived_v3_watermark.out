@@ -9,6 +9,8 @@ parallel_drain|t|t|t|t|t|t|t
 frozen_l0_stable|t|t|t|t|t|t|t
 rc8_recover_read|t|t|t|t|t|t|t|t
 rc8_recover_heal|t|t|t|t|t|t|t
+ext_epoch2_recover|t|t|t|t|t|t|t|t
+ext_epoch2_heal_retire|t|t|t|t|t|t|t
 neg_bogus_count|t
 neg_zero_version|t
 neg_non_ready_state|t
