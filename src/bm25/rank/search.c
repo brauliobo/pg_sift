@@ -459,6 +459,7 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 	SiftDocChunk dc;
 	float4		theta = rank_theta(r, tk);
 	int			order[SIFT_BLKS_PER_SB], n = 0;
+	uint32		blk_mask;
 	uint64		pages[4];
 	bool		have;
 
@@ -470,14 +471,28 @@ rank_unit(SiftRanker *r, const Unit *u, SiftTopK *tk)
 		p->stats.blocks_skipped += u->nblk;
 		goto done;
 	}
+	bsb = p->bridge ? sift_tidbridge_probe_sb(p->bridge, u->gid) : NULL;
+	Assert(bsb || !p->bridge);
+	fs = p->filter ? sift_filter_sb(p->filter, u->gid) : NULL;
+	Assert(fs || !p->filter);
+	if ((blk_mask = unit_block_mask(u, theta, fs, bsb)) == 0)
+	{
+#ifdef SIFT_TESTING
+		sift_rank_stats.bmw_unit_skips++;
+#endif
+		p->stats.blocks_skipped += u->nblk;
+		goto done;
+	}
 	if ((int64) u->gid < rs->last)
 		seg_rewind(rs);
 	rs->last = u->gid;
 	unit_terms(p, rs, theta);
 	for (ListCell *lc = list_head(rs->cs.ops); lc; lc = lnext(rs->cs.ops, lc))
 		((sift_cur *) lfirst(lc))->state = 0;
-	have = rank_seek_unit_pages(p, rs, u->gid, &fs, &bsb, &g, pages);
+	have = rank_seek_unit_pages(r, rs, u->gid, blk_mask, theta, fs, bsb, &g, pages);
 	p->stats.sb_scanned++;
+	if (have)
+		have = unit_mask_pages(p, u, blk_mask, theta, pages);
 	if (!have || !sift_seg_docs(seg, u->gid, &dc))
 		goto done;
 	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
@@ -613,13 +628,13 @@ rank_units_batched(SiftRanker *r, SiftTopK *tk)
 	rank_skip_units(r, u, r->nunit);
 }
 
-/* With windowed postings a global seed or sort would visit the metadata twice. Order only the current batch. */
+/* Seed from resident bounds or streamed window summaries, then sweep the rest in order. */
 static void
 rank_units_streamed(SiftRanker *r, SiftTopK *tk)
 {
 	sift_phase_visit(sift_resource_id(bm25_rank_stream, rank_units_streamed_visits, count));
 	Unit		seed[RANK_SEED], batch[RANK_FIRST_BATCH];
-	int			nseed = r->k > 0 && !r->windowed ? rank_seed_units(r, seed) : 0;
+	int			nseed = r->k > 0 ? rank_seed_units(r, seed) : 0;
 	int			size = r->mode == SIFT_RM_BATCH_BMW ? RANK_FIRST_BATCH : 1;
 
 	Assert(!r->by_maxub);

@@ -227,6 +227,9 @@ typedef struct SiftRankStats
 	uint64		tail_trimmed;	/* ... of which left terms out */
 	uint64		zone_drops;
 	uint64		floor_searches;	/* first searches that started above the k-th score the scans of the other partitions raised */
+	uint64		bmw_window_skips;	/* 8-group windows skipped by window max_score_bound */
+	uint64		bmw_unit_skips;		/* units skipped by scoring-block bounds before root-child payload decode */
+	uint64		bmw_kid_skips;		/* OR-root children skipped before payload decode */
 } SiftRankStats;
 extern SiftRankStats sift_rank_stats;
 #endif

@@ -300,6 +300,8 @@ typedef struct RkTerm
 	float4		w;
 	const SiftGroupBounds *gb;		/* bounds per SB, ascending gid */
 	int			ngb;
+	uint8	   *win_max;			/* [nwin] max bound per SIFT_POST_WINDOW groups (resident terms with varying bounds) */
+	uint32		nwin;
 	float4		ubw;				/* bound weight: ub = ubw * blk_bound */
 	float4		tub;				/* the largest ub of the term in the segment */
 	float4		blk_ub;				/* refined block upper bound (128-doc BMW or u8 blk_bound) */

@@ -49,7 +49,8 @@ extern uint32 bridge_first_sb(const SiftTidBridge *br, uint32 sb);
 extern uint64 cand_sb_count(const SiftFilter *f, const SiftTidBridge *br, uint32 sb_lo, uint32 sb_hi);
 extern void cand_iter_init(SiftCandIter *it, const SiftFilter *f, const SiftTidBridge *br, uint32 sb_lo, uint32 sb_hi);
 extern uint32 cand_iter_next(SiftCandIter *it);
-extern bool rank_seek_unit_pages(const SiftPlan *p, RankSeg *rs, uint32 gid, const SiftFilterSB **fsp, const SiftTidBridgeSB **bsbp,
+extern bool rank_seek_unit_pages(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, float4 theta,
+								 const SiftFilterSB *fs, const SiftTidBridgeSB *bsb,
 								 const sift_grp **gp, uint64 pages[4]);
 
 /* rank_stream.c */
@@ -87,6 +88,32 @@ extern int score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const Sift
 extern uint32 block_live(SiftPlan *p, RankSeg *rs, int b, float4 theta);
 extern void hot_forget(SiftRanker *r);
 extern void rank_spill_end(SiftRanker *r);
+
+static inline uint32
+unit_block_mask(const Unit *u, float4 theta, const SiftFilterSB *fs, const SiftTidBridgeSB *bsb)
+{
+	uint32		mask = 0;
+
+	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
+		if (u->ub[b] > theta &&
+			(fs == NULL || sift_filter_has_block(fs, b)) &&
+			(bsb == NULL || (bsb->page_mask[b / 4] >> ((b % 4) * SIFT_BLK_PAGES) & 0xffff) != 0))
+			mask |= 1u << b;
+	return mask;
+}
+
+static inline bool
+unit_mask_pages(SiftPlan *p, const Unit *u, uint32 blk_mask, float4 theta, uint64 pages[4])
+{
+	for (int b = 0; b < SIFT_BLKS_PER_SB; b++)
+		if (!(blk_mask >> b & 1))
+		{
+			if (u->ub[b] > 0 && !(u->ub[b] > theta) && (pages[b / 4] >> ((b % 4) * 16) & 0xffff))
+				p->stats.blocks_skipped++;
+			pages[b / 4] &= ~(UINT64CONST(0xffff) << ((b % 4) * 16));
+		}
+	return (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
+}
 
 /*
  * A binary min-heap of walkers by the superblock they stand on, for the walks that merge many of them: the one at the top has the smallest gid.

@@ -829,23 +829,83 @@ seek_eq_cand(sift_cur *c, uint32 gid, const uint64 mask[4])
 }
 
 /*
- * Seeks the segment's root cursor(s) to gid with candidate page-mask peeking (filter/bridge):
- * skips decoding GROUPED BITMAP/PACKED groups whose page mask does not intersect the candidate mask.
+ * Seek OR-root children for superblock gid, skipping any scoring-leaf child that has no postings in
+ * the surviving scoring blocks (blk_mask) or is non-essential across all surviving blocks.
+ */
+static bool
+rank_or_kids_seek(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, float4 theta, const uint64 *cmask, uint64 pages[4])
+{
+	SiftPlan   *p = r->plan;
+	int			nk,
+				n;
+	sift_cur  **kid = sift_cur_or_kids(rs->root, &nk);
+	float4	   *ub = r->leafub;
+	bool		all_kid = true;
+
+	memset(pages, 0, 4 * sizeof(uint64));
+	for (int i = 0; i < p->nleaves; i++)
+	{
+		ub[i] = 0;
+		if (!p->leaves[i].scoring)
+			continue;
+		if (!rs->leaf_kid[i])
+			all_kid = false;
+		for (int j = 0; j < p->leaves[i].nterms[rs->s]; j++)
+		{
+			RkTerm	   *t = &rs->term[rs->first[i] + j];
+
+			if (!t->live)
+				continue;
+			if (!t->located)
+			{
+				t->bb = term_bound_find(t, gid);
+				t->located = true;
+			}
+			if (t->bb == NULL)
+				continue;
+			for (uint32 m = blk_mask; m; m &= m - 1)
+			{
+				int			b = pg_rightmost_one_pos32(m);
+
+				if (t->bb->blk_bound[b] > 0)
+					ub[i] = Max(ub[i], t->ubw * (float4) t->bb->blk_bound[b]);
+			}
+		}
+	}
+	n = leaf_order(p, ub, r->ord, r->rest);
+	kids_skip(rs, all_kid ? theta : -INFINITY, n, r->ord, r->rest);
+	for (int i = 0; i < nk; i++)
+	{
+		int			leaf = rs->kidleaf[i];
+
+		if (leaf >= 0 && (ub[leaf] == 0 || rs->kidskip[i]))
+		{
+			rs->ug[i] = NULL;
+#ifdef SIFT_TESTING
+			sift_rank_stats.bmw_kid_skips++;
+#endif
+			continue;
+		}
+		rs->ug[i] = seek_eq_cand(kid[i], gid, cmask);
+		for (int w = 0; rs->ug[i] && w < 4; w++)
+			pages[w] |= rs->ug[i]->pages[w];
+	}
+	return (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
+}
+
+/*
+ * Seeks the segment's root cursor(s) to gid with candidate page-mask peeking (filter/bridge)
+ * and BMW OR-child skipping.
  */
 bool
-rank_seek_unit_pages(const SiftPlan *p, RankSeg *rs, uint32 gid, const SiftFilterSB **fsp, const SiftTidBridgeSB **bsbp,
+rank_seek_unit_pages(SiftRanker *r, RankSeg *rs, uint32 gid, uint32 blk_mask, float4 theta,
+					 const SiftFilterSB *fs, const SiftTidBridgeSB *bsb,
 					 const sift_grp **gp, uint64 pages[4])
 {
-	const SiftFilterSB *fs = p->filter ? sift_filter_sb(p->filter, gid) : NULL;
-	const SiftTidBridgeSB *bsb = p->bridge ? sift_tidbridge_probe_sb(p->bridge, gid) : NULL;
 	uint64		cand[4];
 	const uint64 *cmask = NULL;
 	bool		have;
 
-	Assert(fs || !p->filter);
-	Assert(bsb || !p->bridge);
-	*fsp = fs;
-	*bsbp = bsb;
 	if (fs && bsb)
 	{
 		if (!sift_tidbridge_intersect_pages(bsb, fs->pages, cand))
@@ -864,18 +924,8 @@ rank_seek_unit_pages(const SiftPlan *p, RankSeg *rs, uint32 gid, const SiftFilte
 		cmask = bsb->page_mask;
 	if (rs->nug > 0)
 	{
-		int			nk;
-		sift_cur  **kid = sift_cur_or_kids(rs->root, &nk);
-
-		memset(pages, 0, 4 * sizeof(uint64));
-		for (int i = 0; i < nk; i++)
-		{
-			rs->ug[i] = seek_eq_cand(kid[i], gid, cmask);
-			for (int w = 0; rs->ug[i] && w < 4; w++)
-				pages[w] |= rs->ug[i]->pages[w];
-		}
 		*gp = NULL;
-		have = (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
+		have = rank_or_kids_seek(r, rs, gid, blk_mask, theta, cmask, pages);
 	}
 	else
 	{

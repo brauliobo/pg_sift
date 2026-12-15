@@ -584,6 +584,38 @@ term_bounds(SiftRanker *r, RankSeg *rs, int leaf)
 		}
 		uint8		top = t->ngb > 0 ? sift_post_max_bound(t->pc) : 0;
 
+		if (t->gb && t->ngb >= SIFT_POST_WINDOW)
+		{
+			uint32		nwin = ((uint32) t->ngb + SIFT_POST_WINDOW - 1) / SIFT_POST_WINDOW;
+			bool		varies = false;
+
+			for (uint32 wi = 0; wi < nwin && !varies; wi++)
+			{
+				uint32		lo = wi * SIFT_POST_WINDOW,
+							hi = Min(lo + SIFT_POST_WINDOW, (uint32) t->ngb);
+				uint8		wm = 0;
+
+				for (uint32 g = lo; g < hi; g++)
+					wm = Max(wm, t->gb[g].bound);
+				if (wm < top)
+					varies = true;
+			}
+			if (varies)
+			{
+				t->win_max = MemoryContextAlloc(p->mcxt, nwin);	/* check-memory: allow 1 byte per 8-group window */
+				t->nwin = nwin;
+				for (uint32 wi = 0; wi < nwin; wi++)
+				{
+					uint32		lo = wi * SIFT_POST_WINDOW,
+								hi = Min(lo + SIFT_POST_WINDOW, (uint32) t->ngb);
+					uint8		wm = 0;
+
+					for (uint32 g = lo; g < hi; g++)
+						wm = Max(wm, t->gb[g].bound);
+					t->win_max[wi] = wm;
+				}
+			}
+		}
 		t->ubw = sift_leaf_ub_weight(p, &p->leaves[leaf], rs->s, t->w);
 		t->tub = t->ubw * (float4) top;
 		rs->lmax[leaf] = Max(rs->lmax[leaf], t->tub);

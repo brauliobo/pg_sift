@@ -90,9 +90,17 @@ typedef struct SiftPostWindow
 	SiftGroupBounds bounds[SIFT_POST_WINDOW];
 } SiftPostWindow;
 
+typedef struct SiftPostWinSummary
+{
+	uint32		row;			/* packed blk_bound rows before this window */
+	uint8		max_score_bound;	/* max SiftGroupScore.bound across the window's groups */
+} SiftPostWinSummary;
+
 typedef struct SiftPostStream
 {
 	SiftPostWindow win[2];
+	SiftPostWinSummary *wins;	/* [nwin] per-window summary built in stream_scores */
+	uint32		nwin;
 	uint64		offsets;
 	uint64		bases;
 	uint64		scores;

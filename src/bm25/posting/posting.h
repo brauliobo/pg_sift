@@ -255,6 +255,8 @@ typedef struct SiftGroupBounds
 extern const SiftGroupBounds *sift_post_bounds(SiftPostingCursor *c, int *n);
 extern const SiftGroupBounds *sift_post_window_bound(SiftPostingCursor *c, uint32 i);
 extern uint32 sift_post_window_seek(SiftPostingCursor *c, uint32 start, uint32 gid);
+extern uint32 sift_post_window_count(const SiftPostingCursor *c);
+extern int	sift_post_window_max_bound(const SiftPostingCursor *c, uint32 win);
 /* The largest bound of any posting of the term: that of its groups, which sift_post_bounds lists */
 extern uint8 sift_post_max_bound(const SiftPostingCursor *c);
 

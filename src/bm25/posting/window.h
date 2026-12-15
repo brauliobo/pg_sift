@@ -35,24 +35,36 @@ window_scores(SiftPostingCursor *c, SiftPostWindow *w, uint32 first)
 	return w->rows;
 }
 
-/* Count the packed rows to locate the TF stream. Reading backwards leaves the first windows ready. */
+/* Count the packed rows to locate the TF stream and capture per-window max_score_bound. Reading backwards leaves the first windows ready. */
 static void
 stream_scores(SiftPostingCursor *c)
 {
 	sift_phase_visit(sift_resource_id(bm25_rank_stream, stream_scores_visits, count));
 	SiftPostStream *s = c->stream;
+	uint32		nwin = (c->ng + SIFT_POST_WINDOW - 1) / SIFT_POST_WINDOW;
 
+	s->nwin = nwin;
+	if (nwin > 0)
+		s->wins = MemoryContextAllocZero(c->mcxt, (Size) nwin * sizeof(SiftPostWinSummary));	/* check-memory: allow 8 bytes per 8-group window */
 	for (uint32 end = c->ng; end > 0;)
 	{
 		uint32		first = (end - 1) / SIFT_POST_WINDOW * SIFT_POST_WINDOW;
-		SiftPostWindow *w = &s->win[first / SIFT_POST_WINDOW % 2];
+		uint32		wi = first / SIFT_POST_WINDOW;
+		SiftPostWindow *w = &s->win[wi % 2];
+		uint8		wmax = 0;
 
 		CHECK_FOR_INTERRUPTS();
 		s->nrows += window_scores(c, w, first);
 		metadata_decoded(w->n);
+		for (uint32 j = 0; j < w->n; j++)
+			wmax = Max(wmax, w->score[j].bound);
 		w->row = s->nrows;
+		s->wins[wi].row = s->nrows;
+		s->wins[wi].max_score_bound = wmax;
 		end = first;
 	}
+	for (uint32 wi = 0; wi < nwin; wi++)
+		s->wins[wi].row = s->nrows - s->wins[wi].row;
 	for (int i = 0; i < 2; i++)
 		s->win[i].row = s->nrows - s->win[i].row;
 }
@@ -62,34 +74,9 @@ window_seek(SiftPostingCursor *c, SiftPostWindow *w, uint32 first)
 {
 	sift_phase_visit(sift_resource_id(bm25_rank_stream, window_seek_visits, count));
 	SiftPostStream *s = c->stream;
-	uint32		at = 0, row = 0;
 
-	if (s->nrows == c->ng || !s->nrows)
-	{
-		at = first;
-		row = s->nrows ? first : 0;
-	}
-	else
-		for (int i = 0; i < 2; i++)
-		{
-			const SiftPostWindow *prev = &s->win[i];
-			uint32		end = prev->first + prev->n;
-
-			if (end > at && end <= first)
-			{
-				at = end;
-				row = prev->row + prev->rows;
-			}
-		}
-	while (at < first)
-	{
-		CHECK_FOR_INTERRUPTS();
-		row += window_scores(c, w, at);
-		metadata_decoded(w->n);
-		at += w->n;
-	}
 	window_scores(c, w, first);
-	w->row = row;
+	w->row = s->wins[first / SIFT_POST_WINDOW].row;
 }
 
 static void

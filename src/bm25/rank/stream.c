@@ -46,6 +46,7 @@ struct UnitStream
 	bool		exhausted;
 	bool		dead;			/* a required leaf has no term in the segment: no unit */
 	float4		seg_ub;			/* the sum of the leaves' lmax */
+	double		seg_ub_d;		/* exact double sum of the leaves' lmax */
 	uint32		sb_lo;			/* inclusive superblock lower bound (0 = start) */
 	uint32		sb_hi;			/* inclusive superblock upper bound (UINT32_MAX = all) */
 	SiftCandIter cand;			/* an inverted segment: ascending candidate superblocks of filter/bridge */
@@ -200,6 +201,7 @@ stream_make(SiftRanker *r, int s)
 		if (!p->leaves[i].scoring)
 			continue;
 		st->seg_ub += rs->lmax[i];
+		st->seg_ub_d += (double) rs->lmax[i];
 		if (p->leaves[i].nterms[s] == 0)
 		{
 			st->dead |= r->mode == SIFT_RM_CONJUNCTIVE && leaf_required(p, i);
@@ -307,9 +309,18 @@ seed_worst(const SeedEnt *ent)
 	return w;
 }
 
-static uint32 stream_aligned_gid(UnitStream *st);
+static uint32 stream_aligned_gid(UnitStream *st, float4 theta);
 
 #define SEED_CONJ_SAMPLES	256
+#define RANK_STREAM_SEED_WINS	2
+
+typedef struct WinSeed
+{
+	float4		ub;
+	int			seg;
+	uint32		wi;
+	const RkTerm *t;
+} WinSeed;
 
 /* Sample aligned SBs of a conjunctive segment via monotonic cursor advance (no per-SB binary search across every term). */
 static void
@@ -345,7 +356,7 @@ seed_conjunctive_seg(UnitStream *st, SeedEnt *ent, int *n, int *worst)
 	stride = (hi - lo) / SEED_CONJ_SAMPLES + 1;
 	while (probes < SEED_CONJ_SAMPLES)
 	{
-		uint32		gid = stream_aligned_gid(st);
+		uint32		gid = stream_aligned_gid(st, -INFINITY);
 		Unit		u;
 
 		if (gid == UINT32_MAX)
@@ -390,8 +401,10 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 {
 	const SiftPlan *p = r->plan;
 	SeedEnt		ent[RANK_SEED];
+	WinSeed		wseed[RANK_STREAM_SEED_WINS];
 	int			top[3],
 				ntop = 0,
+				nwseed = 0,
 				n = 0,
 				worst = 0,
 				nseed = 0;
@@ -435,7 +448,7 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 			}
 			continue;
 		}
-		if (r->mode == SIFT_RM_CONJUNCTIVE)
+		if (r->mode == SIFT_RM_CONJUNCTIVE && !r->windowed)
 		{
 			UnitStream *st = seg_stream(r, s);
 
@@ -450,6 +463,36 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 			{
 				const RkTerm *t = &r->seg[s].term[r->seg[s].first[leaf] + j];
 
+				if (!t->gb)
+				{
+					uint32		nwin = sift_post_window_count(t->pc);
+
+					for (uint32 wi = 0; wi < nwin; wi++)
+					{
+						int			wm = sift_post_window_max_bound(t->pc, wi);
+						float4		ub;
+
+						if (wm <= 0)
+							continue;
+						ub = t->ubw * (float4) wm;
+						if (nwseed < RANK_STREAM_SEED_WINS)
+							wseed[nwseed++] = (WinSeed) {ub, s, wi, t};
+						else
+						{
+							int			w = 0;
+
+							for (int q = 1; q < RANK_STREAM_SEED_WINS; q++)
+								if (wseed[q].ub < wseed[w].ub ||
+									(wseed[q].ub == wseed[w].ub &&
+									 (wseed[q].seg > wseed[w].seg ||
+									  (wseed[q].seg == wseed[w].seg && wseed[q].wi > wseed[w].wi))))
+									w = q;
+							if (ub > wseed[w].ub)
+								wseed[w] = (WinSeed) {ub, s, wi, t};
+						}
+					}
+					continue;
+				}
 				for (int g = 0; g < t->ngb; g++)
 				{
 					SeedEnt		e = {t->ubw * (float4) t->gb[g].bound, s, t->gb[g].gid};
@@ -464,6 +507,27 @@ rank_seed_units(SiftRanker *r, Unit *seed)
 						worst = seed_worst(ent);
 				}
 			}
+	}
+	for (int q = 0; q < nwseed; q++)
+	{
+		const RkTerm *t = wseed[q].t;
+		uint32		lo = wseed[q].wi * SIFT_POST_WINDOW,
+					hi = Min(lo + SIFT_POST_WINDOW, (uint32) t->ngb);
+
+		for (uint32 g = lo; g < hi; g++)
+		{
+			const SiftGroupBounds *b = rank_group_bound(t, g);
+			SeedEnt		e = {t->ubw * (float4) b->bound, (uint32) wseed[q].seg, b->gid};
+
+			if (n < RANK_SEED)
+				ent[n++] = e;
+			else if (e.ub > ent[worst].ub)
+				ent[worst] = e;
+			else
+				continue;
+			if (n == RANK_SEED)
+				worst = seed_worst(ent);
+		}
 	}
 	qsort(ent, n, sizeof(SeedEnt), seed_cmp);
 	for (int i = 0; i < n; i++)
@@ -557,17 +621,82 @@ stream_seeded(UnitStream *st, uint32 gid)
 	return st->seed_i < st->nseed && seed[st->seed_i].seg == s && seed[st->seed_i].gid == gid;
 }
 
+static inline int
+term_win_max_bound(const RkTerm *t, uint32 wi)
+{
+	if (!t->gb)
+		return sift_post_window_max_bound(t->pc, wi);
+	return t->win_max && wi < t->nwin ? (int) t->win_max[wi] : -1;
+}
+
+/* Skip whole 8-group windows whose max_score_bound + other_max cannot exceed theta */
+static int
+term_skip_windows(const RkTerm *t, int pos, double other_max, double slack, float4 theta, uint64 *skipped)
+{
+	if (pos >= t->ngb || theta == -INFINITY)
+		return pos;
+	while (pos < t->ngb)
+	{
+		uint32		wi = (uint32) pos / SIFT_POST_WINDOW;
+		int			wm = term_win_max_bound(t, wi);
+
+		if (wm < 0)
+			break;
+		if ((other_max + (double) (t->ubw * (float4) wm)) * slack > (double) theta)
+			break;
+		pos = Min((int) ((wi + 1) * SIFT_POST_WINDOW), t->ngb);
+		(*skipped)++;
+	}
+	return pos;
+}
+
+/* Advance the leaf's minimum-gid term(s) past 8-group windows that cannot reach theta */
+static bool
+lbcur_skip_windows(SiftLeafBoundCur *c, double other_max, double slack, float4 theta)
+{
+	uint64		skipped = 0;
+
+	if (theta == -INFINITY || c->nth == 0)
+		return false;
+	while (c->nth > 0)
+	{
+		int			i = c->theap[0].idx;
+		const RkTerm *t = &c->terms[i];
+		int			npos = term_skip_windows(t, c->tpos[i], other_max, slack, theta, &skipped);
+
+		if (npos == c->tpos[i])
+			break;
+		c->tpos[i] = npos;
+		gidheap_top_to(c->theap, &c->nth, npos < t->ngb ? rank_group_bound(t, npos)->gid : UINT32_MAX);
+	}
+	if (skipped > 0)
+	{
+		c->cur_gid = c->nth > 0 ? c->theap[0].gid : UINT32_MAX;
+#ifdef SIFT_TESTING
+		sift_rank_stats.bmw_window_skips += skipped;
+#endif
+		return true;
+	}
+	return false;
+}
 /* The next superblock all the leaves a root AND requires have postings in, UINT32_MAX when there is none */
 static uint32
-stream_aligned_gid(UnitStream *st)
+stream_aligned_gid(UnitStream *st, float4 theta)
 {
+	double		slack = sum_ub_slack(st->r->plan->nleaves);
+
 	for (;;)
 	{
 		uint32		gid = 0;
 		bool		same = true;
 
 		for (int k = 0; k < st->nreq; k++)
-			gid = Max(gid, st->req[k]->cur_gid);
+		{
+			SiftLeafBoundCur *c = st->req[k];
+
+			lbcur_skip_windows(c, st->seg_ub_d - (double) c->lmax, slack, theta);
+			gid = Max(gid, c->cur_gid);
+		}
 		if (gid == UINT32_MAX)
 			return gid;
 		for (int k = 0; k < st->nreq; k++)
@@ -613,7 +742,18 @@ stream_union_gid(UnitStream *st, float4 theta)
 		st->pivot = pivot;
 		ecur_build(st);
 	}
-	return ecur_min_gid(st);
+	for (;;)
+	{
+		uint32		gid = ecur_min_gid(st);
+		SiftLeafBoundCur *c;
+
+		if (gid == UINT32_MAX)
+			return UINT32_MAX;
+		c = &st->cur[st->eheap[0].idx];
+		if (!lbcur_skip_windows(c, st->seg_ub_d - (double) c->lmax, slack, theta))
+			return gid;
+		gidheap_top_to(st->eheap, &st->neh, c->cur_gid);
+	}
 }
 
 /* The unit of superblock gid, false when no unit is worth ranking; the leaves below the pivot are looked at only if the others do not rule it out */
@@ -669,7 +809,7 @@ unit_stream_next_theta(UnitStream *st, float4 theta, Unit *u)
 		if (rs->inverted)
 			gid = cand_iter_next(&st->cand);
 		else if (st->nreq > 0)
-			gid = stream_aligned_gid(st);
+			gid = stream_aligned_gid(st, theta);
 		else
 			gid = stream_union_gid(st, theta);
 		if (gid == UINT32_MAX || gid > st->sb_hi)
